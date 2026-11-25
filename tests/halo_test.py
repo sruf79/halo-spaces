@@ -10113,8 +10113,13 @@ def calendar_checks(m, results):
             x, y, wd, ht = (res.get("rects") or {}).get(str(n), [0, 0, 0, 0])
             m.pointer([{"type": "pointerMove", "duration": 0, "x": int(x + wd / 2), "y": int(y + ht / 2), "origin": "viewport"}])
             hv = m.js(r"""
-              await ruhig(250);
               const mm = d.getElementById("today-minimonth"), td = [...mm.querySelectorAll("td.minimonth-day:not([othermonth])")].find(c => c.textContent.trim() == "%d");
+              // Ist die Zahl das echte Heute (am 5. bzw. 25. des Monats), zeigt sie den roten Kreis mit weißen Ziffern
+              // statt des grauen Hovers: für die Messung heute/ausgewählt kurz wegnehmen, danach zurück
+              const saved = ["today", "selected"].filter(a => td.hasAttribute(a)).map(a => [a, td.getAttribute(a)]);
+              for (const [a] of saved) td.removeAttribute(a);
+              try {
+              await ruhig(250);
               const r = td.getBoundingClientRect(), cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
               cv.width = Math.round(r.width); cv.height = Math.round(r.height); const ctx = cv.getContext("2d");
               try { ctx.drawImage(await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), 1, "white"), 0, 0); }
@@ -10129,7 +10134,8 @@ def calendar_checks(m, results):
                 if (dark ? s > 500 : s < 250) add(tx, x, y);
               }
               const mid = b => b.r < 0 ? null : { x: (b.l + b.r + 1) / 2, y: (b.t + b.b + 1) / 2, w: b.r - b.l + 1, h: b.b - b.t + 1 };
-              return { hover: td.matches(":hover"), shape: mid(sh), text: mid(tx), cell: [r.width, r.height] };""" % n)
+              return { hover: td.matches(":hover"), shape: mid(sh), text: mid(tx), cell: [r.width, r.height], ohne: saved.map(s => s[0]) };
+              } finally { for (const [a, v] of saved) td.setAttribute(a, v); }""" % n)
             res["hover"][n] = hv
             sh, tx = hv.get("shape"), hv.get("text")
             ok = ok and hv.get("hover") and bool(sh and tx) and abs(sh["w"] - sh["h"]) <= 1 and abs(sh["x"] - tx["x"]) <= 1 and abs(sh["y"] - tx["y"]) <= 1
@@ -16934,9 +16940,13 @@ def run_checks(m, version, profile, results):
         # dieselbe Bewegung in einer Phase im Takt, in der nächsten nicht) – dort so viele Schritte, wie neben dem
         # längsten Bild in 250 ms bei der gemessenen Bildzeit möglich sind (im Takt weiter 6); Sprung, Mitgleiten und
         # Aufwand je Bild gelten überall
+        # Die Ausnahme gilt nur außerhalb von macOS (Entscheidung Fable 25.11.2026 zu 254e1a34): meldet der Mac einmal
+        # „WebRender (Software)“, bleibt der Takt dort trotzdem ein Fehler. Ohne Ausnahme gilt zusätzlich wieder die
+        # alte Grenze „kein Bild springt um die halbe Breite“ (maxJump < start/2), damit ein einzelnes langes Bild mit
+        # Grafikkarte nicht als Lastbild durchgeht
         # Suchfeld: gleitet von Anfang an mit, nie ein größerer Schritt als die Pane selbst (früher sprang es zu Beginn
         # an seine neue Stelle, weil seine Ausgangslage erst nach dem Umschalten gemessen wurde)
-        soft = bool(res.get("software"))
+        soft = bool(res.get("software")) and sys.platform != "darwin"
         def glatt(v, ende=True):
             takt = v["medianFrameMs"] <= min(res["idleFrameMs"], 17) * 1.5 + 2
             schritte = 6 if not soft else min(6, max(2, (250 - v["maxFrameMs"]) // max(17, v["medianFrameMs"])))
@@ -16945,7 +16955,7 @@ def run_checks(m, version, profile, results):
                     and v["searchWidthJump"] <= v["maxJump"] + 2
                     and all(x["first"] and x["first"][0] <= 2 and x["first"][1] >= 0.5 and x["fading"] for x in v["vanish"].values())
                     and v["titleMid"] is not False and (not ende or v.get("titleEnd", 0) <= 1)
-                    and (soft or takt))
+                    and (soft or (takt and v["maxJump"] < res["start"] / 2)))
         # verworfene Messungen (letztes Bild ausgefallen): alles außer titleEnd gilt weiter
         ok = all(glatt(res[p]) and all(glatt(x, False) for x in res[p].get("verworfen", [])) for p in phases) and res["end"] == res["start"]
         return ok, f"{res}"

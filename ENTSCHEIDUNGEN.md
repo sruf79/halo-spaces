@@ -1166,3 +1166,15 @@ Deutung von neon (kein Wortlaut): Die Entscheidung „Läuft die normale Arbeit 
 
 Herkunft: Maintainer in der Sitzung neon, 27.11.2026 morgens, zu GitHub #45 (Dialog im kleinen Fenster abgeschnitten, nie nachstellbar), auf den Vorschlag von neon, die Anzeige-Einstellung des Nutzers bei uns nachzubilden. Wortlaut: „Nein wir können nicht in jedes issue eines einzelnen users so viel zeit für den fix aufwenden“
 Deutung von neon (kein Wortlaut): Für ein Problem, das nur ein einzelner Nutzer meldet und das wir mit vertretbarem Aufwand nicht nachstellen können, bauen wir keine eigene Nachstellung seiner Umgebung. Wir setzen um, was sich aus Code und Verlauf belegen lässt, bitten den Nutzer um einen Test und die nötigen Angaben und warten auf seine Antwort. Für #45: Teil-Fix aus 3.38.1 bleibt, keine Nachbildung der Anzeige-Einstellung, Issue bleibt offen bis zur Antwort des Nutzers. Gilt sinngemäß wie „Betterbird-Fehler jagen wir nicht“ (AGENTS.md). Grenzen der Anwendung auf andere Fälle (viele Nutzer betroffen, Absturz, Datenverlust) sind nicht entschieden.
+
+## 27.11.2026 – Änderungen aus der Logikprüfung: umsetzen, Fable entscheidet Zeit und Weg
+
+Herkunft: Maintainer in der Sitzung neon, 27.11.2026 ca. 14:40, nach dem Bericht der Logikprüfung (`~/halo-berichte/2026-11-27-logikpruefung.md`). Wortlaut: „alle von fable vorgeschlagenen änderungen nach der logikprüfungen sollten wir umsetzen. fable soll sich darum kümmern wann und wie selbst entscheiden.“
+
+Folge (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Die im Bericht vorgeschlagenen Änderungen gelten als freigegeben, einschließlich des Status „Wartet auf Datum“ (Board-Eintrag …MZnjI). Reihenfolge, Zeitpunkt, Klasse (B oder C) und Ausführung legt ein Fable-Agent fest; die ausführende Sitzung (neon bzw. die Läufe) setzt um. Die Regeln „Klasse C: Sicherung, Probelauf, Freigabe“ und „Push-Sperre 01:30–09:00“ bleiben unberührt. Die frühere Begrenzung auf höchstens fünf „Ablauf: …“-Einträge nach der Schlussprüfung (Sammelfrage S8) ersetzt diese Entscheidung nur, soweit Fable es so festlegt.
+
+## 27.11.2026 – Sammelfrage S5: Release aus eigenem Worktree (P5) und Sitzung orga (P6)
+
+Herkunft: Maintainer in der Sitzung neon, 27.11.2026 ca. 18:50, auf die Sammelfrage S5 (zwei Sätze: P5 Release aus eigenem Worktree, P6 Sitzung orga anlegen, Probewoche; Empfehlung von neon jeweils „Ja“). Wortlaut: „ja ja“.
+
+Deutung von neon (kein Wortlaut): „ja ja“ gilt als Ja zu beiden Sätzen. P5: `release.sh` und `publish.sh` in eigenem Worktree (Stufe C: Sicherung, Probelauf, Freigabe; der alte Weg bleibt daneben, bis ein Release aus dem Worktree gelang). P6: Sitzung orga am Sa 28.11. 16:30, Sonnet medium, wie von Fable am 27.11.2026 festgelegt.

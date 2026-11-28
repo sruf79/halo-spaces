@@ -80,8 +80,14 @@
         "name": "sayThanks",
         "type": "function",
         "async": true,
-        "description": "„Danke sagen“: Spendenseite im Browser öffnen, Erinnerung gilt als erledigt",
-        "parameters": []
+        "description": "„Danke sagen“: Spendenseite (paypal oder bmc) im Browser öffnen, Erinnerung gilt als erledigt",
+        "parameters": [
+          {
+            "name": "provider",
+            "type": "string",
+            "optional": true
+          }
+        ]
       },
       {
         "name": "searchPlaces",

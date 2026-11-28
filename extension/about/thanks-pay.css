@@ -1,0 +1,92 @@
+/* „Say Thanks“: Kapseln PayPal und Buy Me a Coffee (thanks-pay.js), gemeinsam
+   für Info-Fenster und Einstellungen. Vorgaben des Maintainers vom 24.11.2026:
+   PayPal hell und dunkel weiß, Buy Me a Coffee hell weiß (offizieller weißer
+   Knopf), dunkel #212121 (Grundfarbe von black-button.png, damit der
+   Logo-Ausschnitt unverändert passt) mit feiner heller Kante oben.
+   Höhe und Logogrößen setzt die Seite über --mt-pay-h, --mt-pay-paypal-h,
+   --mt-pay-bmc-h */
+:root {
+  --mt-pay-h: 38px;
+  --mt-pay-paypal-h: 19px;
+  --mt-pay-bmc-h: 21px;
+  --mt-pay-bmc-dark-h: 22px;
+  --mt-pay-ring: rgba(0, 0, 0, 0.13);
+  --mt-pay-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --mt-pay-bmc-bg: #FFFFFF;
+  --mt-pay-bmc-edge: 0 0 transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-pay-ring: rgba(0, 0, 0, 0.5);
+    --mt-pay-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    --mt-pay-bmc-bg: #212121;
+    --mt-pay-bmc-edge: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+}
+
+.thanks-pay {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pay-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: var(--mt-pay-h);
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 1px var(--mt-pay-ring), var(--mt-pay-shadow);
+  cursor: default;
+  transition: filter 150ms ease;
+}
+
+.pay-btn.bmc {
+  background: var(--mt-pay-bmc-bg);
+  box-shadow: var(--mt-pay-bmc-edge), 0 0 0 1px var(--mt-pay-ring), var(--mt-pay-shadow);
+}
+
+.pay-btn:hover {
+  filter: brightness(0.97);
+}
+
+.pay-btn:active {
+  filter: brightness(0.92);
+}
+
+.pay-btn:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: 2px;
+}
+
+.pay-btn picture {
+  display: contents;
+}
+
+.pay-btn .logo {
+  display: block;
+  max-width: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.pay-btn.paypal .logo {
+  height: var(--mt-pay-paypal-h);
+}
+
+.pay-btn.bmc .logo {
+  height: var(--mt-pay-bmc-h);
+}
+
+@media (prefers-color-scheme: dark) {
+  .pay-btn.bmc .logo {
+    height: var(--mt-pay-bmc-dark-h);
+  }
+}

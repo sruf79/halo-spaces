@@ -206,8 +206,9 @@ class EnhancerHaloFenster {
       locationSettingsURL: LOCATION_SETTINGS_URL,
       openURL: url => Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
         .loadURI(Services.io.newURI(url), Services.scriptSecurityManager.getSystemPrincipal()),
-      // im Standardbrowser öffnen; gilt als erledigte Erinnerung
-      donate: () => Thanks.open(w),
+      // PayPal bzw. Buy Me a Coffee im Standardbrowser öffnen; erst das gilt
+      // als erledigte Erinnerung (das Aufklappen allein nicht)
+      donate: provider => Thanks.open(w, provider),
     };
     const hw = w.openDialog("resource://mailcards/about/halo.html", "halo-spaces",
       `chrome,dialog=yes,centerscreen,resizable=no,width=360,height=${395 + (platformNote ? 64 : 0)}`);
@@ -609,7 +610,71 @@ class EnhancerHaloFenster {
     ring();
     Thanks.listeners.add(ring);
     hw.addEventListener("unload", () => Thanks.listeners.delete(ring), { once: true });
-    donate.addEventListener("click", () => api.donate());
+    // Klick auf „Say Thanks“ klappt darunter die Fläche mit PayPal und Buy Me
+    // a Coffee auf bzw. wieder zu (auch Escape); ein Anbieter öffnet seine
+    // Seite und klappt zu. Das Fenster wächst und schrumpft Bild für Bild mit
+    // (wie die Fragen der Begrüßung). Ist die Erinnerung fällig, öffnet das
+    // Fenster gleich mit offener Fläche
+    const fold = $("thanks-fold");
+    const say = $("thanks-say");
+    say.replaceChildren(...tr("halo.spaces will always be free. If you like it, I’d appreciate a small contribution.")
+      .split(/(?<=[.!?])\s+/).map(text => {
+        const line = doc.createElement("span");
+        line.textContent = text;
+        return line;
+      }));
+    const mainEl = doc.querySelector("main");
+    let follow = null;
+    const setFold = show => {
+      if (fold.classList.contains("open") == show) {
+        return;
+      }
+      // Ausgangslage merken: das Fenster ändert sich genau um das, was main wächst
+      const base = { inner: hw.innerHeight, main: mainEl.getBoundingClientRect().height };
+      fold.classList.toggle("open", show);
+      fold.inert = !show;
+      donate.setAttribute("aria-expanded", String(show));
+      const end = Date.now() + 420;
+      const id = follow = {};
+      const step = () => {
+        if (hw.closed || follow != id) {
+          return;
+        }
+        const want = Math.round(base.inner + mainEl.getBoundingClientRect().height - base.main);
+        if (Math.abs(want - hw.innerHeight) >= 1) {
+          hw.resizeBy(0, want - hw.innerHeight);
+        }
+        if (Date.now() < end) {
+          hw.requestAnimationFrame(step);
+        }
+      };
+      hw.requestAnimationFrame(step);
+    };
+    donate.setAttribute("aria-expanded", "false");
+    donate.setAttribute("aria-controls", "thanks-fold");
+    donate.addEventListener("click", () => setFold(!fold.classList.contains("open")));
+    hw.addEventListener("keydown", event => {
+      if (event.key == "Escape" && fold.classList.contains("open")) {
+        event.preventDefault();
+        setFold(false);
+        donate.focus();
+      }
+    });
+    for (const pay of fold.querySelectorAll(".pay-btn")) {
+      pay.addEventListener("click", () => {
+        api.donate(pay.dataset.provider);
+        setFold(false);
+      });
+    }
+    // fällig: gleich offen (ohne Gleiten); die Höhe folgt unten mit dem Inhalt
+    const openAtStart = !api.welcome && Thanks.due();
+    if (openAtStart) {
+      fold.classList.add("instant", "open");
+      fold.inert = false;
+      donate.setAttribute("aria-expanded", "true");
+      void fold.offsetHeight;
+      fold.classList.remove("instant");
+    }
     // Weiterempfehlen: neue Mail mit Text und Link (api.recommend); geht das
     // nicht, kurzer Text mit Link in die Zwischenablage, 2,5 s Bestätigung im
     // Knopf (grün), danach wieder „Recommend“
@@ -653,7 +718,7 @@ class EnhancerHaloFenster {
     // Windows/Linux: die feste Höhe passt zu den Schriftmaßen von macOS –
     // mit anderen Systemschriften wäre das Fenster sonst scrollbar.
     // Begrüßung: Höhe genau nach dem Inhalt (Text je nach Sprache)
-    if (!api.mac || api.welcome) {
+    if (!api.mac || api.welcome || openAtStart) {
       const body = doc.body, style = hw.getComputedStyle(body);
       const need = api.welcome
         ? Math.ceil([...body.children].filter(e => !e.hidden).reduce((h, e) => Math.max(h, e.getBoundingClientRect().bottom), 0) + parseFloat(style.paddingBottom))

@@ -164,6 +164,8 @@ const FEEDBACK_ADDRESS = "halo.cat@icloud.com";
 // der Spendenseite, dass der Aufruf aus halo.spaces kam
 const DONATE_URL = "https://buymeacoffee.com/diversion"
   + "?utm_source=halo.spaces&utm_medium=thunderbird-addon&utm_campaign=donate&utm_content=about-window";
+// zweiter Weg neben Buy Me a Coffee, ohne vorbelegten Betrag
+const PAYPAL_URL = "https://paypal.me/neoskycat";
 const CACHE_FILE = "mail-cards-logos.json";
 const DAY = 24 * 60 * 60 * 1000;
 const HIT_TTL = 30 * DAY;
@@ -15933,9 +15935,10 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           out.weatherRecent = Weather.recent();
           return out;
         },
-        // „Danke sagen“ in den Einstellungen: Spendenseite öffnen, Erinnerung erledigt
-        async sayThanks() {
-          Thanks.open(Services.wm.getMostRecentWindow("mail:3pane"));
+        // „Danke sagen“ in den Einstellungen: PayPal bzw. Buy Me a Coffee
+        // öffnen, Erinnerung erledigt
+        async sayThanks(provider) {
+          Thanks.open(Services.wm.getMostRecentWindow("mail:3pane"), provider == "paypal" ? "paypal" : "bmc");
         },
         // Wetter: Ortsvorschläge beim Tippen und gewählten Ort übernehmen
         async searchPlaces(text) {

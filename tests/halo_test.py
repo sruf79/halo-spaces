@@ -255,6 +255,19 @@ def mark_check(name):
 # bekannt=True: offener Bug als Prüfung festgehalten (Konvention aus dem Comment Ranker, „Known gaps“). Sie heißt
 # „BEKANNTER FEHLER: …“, ist grün, solange der Fehler besteht (fn meldet Fehlschlag), und rot, sobald er – auch
 # nebenbei – behoben ist; dann in eine normale Prüfung umwandeln (bekannt=True weg). So fallen mitbehobene Bugs auf
+def save_shots(shots, prefix, dark):
+    """Bilder (base64-PNG je Zustand) mit HALO_SHOTS als <prefix>-<zustand>-hell|dunkel.png ablegen"""
+    if not shots or not os.environ.get("HALO_SHOTS"):
+        return
+    import base64
+    os.makedirs(os.environ["HALO_SHOTS"], exist_ok=True)
+    for name, data in shots.items():
+        if data:
+            path = os.path.join(os.environ["HALO_SHOTS"], f"{prefix}-{name}-{'dunkel' if dark else 'hell'}.png")
+            open(path, "wb").write(base64.b64decode(data))
+            print(f"Bild {path}", flush=True)
+
+
 def check(name, fn, results, immer=False, bekannt=False):
     global IN_CHECK, LAST_END
     if bekannt:
@@ -20480,15 +20493,53 @@ Neu
     check("Info-Fenster: „Install version …“ bleibt beim Darüberfahren blau, setzt das zurückgestellte Update gleich fort, meldet „Installed“ und schließt sich", info_install_now, results)
 
     def donate():
-        # „Say Thanks“ im Info-Fenster öffnet die Spendenseite (Aufruf abgefangen, kein echter Browser)
-        res = m.js('''
+        # „Say Thanks“ im Info-Fenster klappt darunter eine Fläche mit PayPal und Buy Me a Coffee auf (Maintainer 24.11.2026,
+        # Vorgaben im Board-Eintrag): Grund wie die Hinweise, Radius 14, Innenabstand 12, Satz 12 px mittig je Satz eine
+        # Zeile, zwei gleich breite Kapseln 38 px mit 10 px Abstand (links PayPal), Logos geladen; Fenster wächst mit und
+        # bleibt ohne Scrollen; ein Anbieter öffnet seine Seite (Aufruf abgefangen) und klappt zu, Escape klappt nur zu
+        # mit HALO_SHOTS Bilder des Fensters (zu und offen)
+        shot_js = ("const SHOT = %s; const snap = async (win, el) => { if (!SHOT) return null; const b = el?.getBoundingClientRect(); "
+                   "const rect = b ? new win.DOMRect(b.left - 20 + win.scrollX, b.top - 50 + win.scrollY, b.width + 40, b.height + 70) : new win.DOMRect(0, 0, win.innerWidth, win.innerHeight); "
+                   "const bm = await win.browsingContext.currentWindowGlobal.drawSnapshot(rect, 2, "
+                   "win.matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(30,30,30)' : 'white'); "
+                   "const cv = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas'); cv.width = bm.width; cv.height = bm.height; "
+                   "cv.getContext('2d').drawImage(bm, 0, 0); return cv.toDataURL('image/png').split(',')[1]; };\n") % ("true" if os.environ.get("HALO_SHOTS") else "false")
+        res = m.js(shot_js + '''
           await toMail();
-          const orig = w.openLinkExternally; let opened = null;
-          w.openLinkExternally = url => { opened = String(url); };
+          const orig = w.openLinkExternally; let opened = [];
+          w.openLinkExternally = url => { opened.push(String(url)); };
           d.getElementById("mcHaloSpaces").doCommand();
           const hw = await until(() => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html") && x.document.getElementById("version")?.textContent));
           await ruhig(500);
-          hw?.document.getElementById("donate")?.click(); await ruhig(300);
+          const fd = hw?.document, fold = fd?.getElementById("thanks-fold"), give = fd?.getElementById("donate");
+          const isOpen = () => fold.classList.contains("open");
+          const h0 = hw?.innerHeight, foldStart = fold ? { open: isOpen(), h: Math.round(fold.getBoundingClientRect().height), inert: fold.inert } : null;
+          let pay = null; const shots = {};
+          if (fold) {
+            shots.zu = await snap(hw);
+            const settled = async () => { await ruhig(300); await stabil(() => [hw.innerHeight, fold.getBoundingClientRect().height]); };
+            give.click(); await bis(() => isOpen(), "Fläche auf"); await settled();
+            const r = e => e.getBoundingClientRect(), cs = e => hw.getComputedStyle(e);
+            const box = fd.querySelector(".thanks-box"), say = fd.getElementById("thanks-say");
+            const [pp, bmc] = [fd.getElementById("pay-paypal"), fd.getElementById("pay-bmc")];
+            const logo = b => { const i = b.querySelector("img"); return { ok: i.complete && i.naturalWidth > 0, h: Math.round(r(i).height), src: (i.currentSrc || "").split("/").pop() }; };
+            const last = fd.querySelector("main").lastElementChild;
+            pay = { grew: hw.innerHeight - h0, overflow: fd.documentElement.scrollHeight - hw.innerHeight, room: Math.round(hw.innerHeight - r(last).bottom),
+              below: Math.round(r(fold).top - r(give).bottom), radius: cs(box).borderTopLeftRadius, pad: cs(box).paddingTop, bg: cs(box).backgroundColor,
+              say: { size: cs(say).fontSize, align: cs(say).textAlign, lines: say.children.length },
+              h: [r(pp).height, r(bmc).height].map(Math.round), w: Math.abs(r(pp).width - r(bmc).width), gap: Math.round(r(bmc).left - r(pp).right),
+              order: r(pp).left < r(bmc).left, ppBg: cs(pp).backgroundColor, bmcBg: cs(bmc).backgroundColor, logos: [logo(pp), logo(bmc)],
+              dark: hw.matchMedia("(prefers-color-scheme: dark)").matches };
+            shots.offen = await snap(hw);
+            pp.click(); await bis(() => !isOpen(), "Fläche zu nach PayPal"); await settled();
+            pay.closedAgain = { h: hw.innerHeight - h0, inert: fold.inert };
+            give.click(); await bis(() => isOpen(), "Fläche wieder auf"); await settled();
+            bmc.click(); await bis(() => !isOpen(), "Fläche zu nach Buy Me a Coffee"); await settled();
+            give.click(); await bis(() => isOpen(), "Fläche auf für Escape"); await settled();
+            fd.dispatchEvent(new hw.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await ruhig(300);
+            pay.escape = { open: isOpen(), window: !hw.closed };
+            await settled();
+          }
           // keine Mailadresse unten – dafür gibt es „Send Feedback“
           const address = /@/.test(hw?.document.body.textContent || "");
           const last = hw?.document.querySelector("main")?.lastElementChild?.getBoundingClientRect();
@@ -20511,9 +20562,27 @@ Neu
           const pw = await until(() => tm.currentTabInfo.mode.name == "preferencesTab" && tm.currentTabInfo.browser?.contentWindow?.document.getElementById("categories")?.selectedItem?.value == "paneMcHalo" && tm.currentTabInfo.browser.contentWindow, 8000);
           const settings = !!pw; if (pw) tm.closeTab(tm.currentTabInfo);
           w.openLinkExternally = orig; try { if (hw && !hw.closed) hw.close(); } catch {}
-          return { window: !!hw, opened, address, room, head, overflow, status, toggles, settings };''')
-        url = res.get("opened") or ""
-        ok = url.startswith("https://buymeacoffee.com/diversion?") and "utm_content=about-window" in url
+          return { window: !!hw, opened, address, room, head, overflow, status, toggles, settings, foldStart, pay, shots };''')
+        save_shots(res.pop("shots", None), "spenden-info", (res.get("pay") or {}).get("dark"))
+        urls = res.get("opened") or []
+        ok = (len(urls) == 2 and urls[0] == "https://paypal.me/neoskycat" and urls[1].startswith("https://buymeacoffee.com/diversion?")
+              and "utm_content=about-window" in urls[1])
+        pay = res.get("pay") or {}
+        dark = pay.get("dark")
+        lg = pay.get("logos") or [{}, {}]
+        fold_ok = (res.get("foldStart") == {"open": False, "h": 0, "inert": True}
+                   and 100 <= (pay.get("grew") or 0) <= 135 and pay.get("overflow") is not None and pay["overflow"] <= 0
+                   and 16 <= (pay.get("room") or 0) <= 22 and 6 <= (pay.get("below") or 0) <= 10
+                   and pay.get("radius") == "14px" and pay.get("pad") == "12px"
+                   and pay.get("bg") == ("rgba(255, 255, 255, 0.05)" if dark else "rgba(0, 0, 0, 0.035)")
+                   and pay.get("say") == {"size": "12px", "align": "center", "lines": 2}
+                   and pay.get("h") == [38, 38] and pay.get("w", 9) <= 1 and pay.get("gap") == 10 and pay.get("order")
+                   and pay.get("ppBg") == "rgb(255, 255, 255)" and pay.get("bmcBg") == ("rgb(33, 33, 33)" if dark else "rgb(255, 255, 255)")
+                   and lg[0].get("ok") and lg[1].get("ok") and lg[0].get("h") == 19 and lg[1].get("h") == (22 if dark else 21)
+                   and lg[0].get("src") == "paypal-color.svg" and lg[1].get("src") == ("bmc-logo-dunkel.png" if dark else "bmc-full-logo.svg")
+                   and abs((pay.get("closedAgain") or {}).get("h", 9)) <= 1 and (pay.get("closedAgain") or {}).get("inert")
+                   and pay.get("escape") == {"open": False, "window": True})
+        ok = ok and fold_ok
         head = res.get("head") or {}
         centered = head and all(o is not None and abs(o) <= 2 for o in head["offsets"]) and head["stacked"] and head["sizes"][1] < 12
         # Einstellungsseite (eingebettet, nicht per Marionette erreichbar): Sekundärfarbe ohne Alpha in der Datei
@@ -20522,7 +20591,8 @@ Neu
         opaque = not re.search(r"--text-secondary:\s*rgba", opts) and (res.get("status") or "").startswith("rgb(")
         return (ok and centered and not res["address"] and res["room"] is not None and 16 <= res["room"] <= 22
                 and res.get("overflow") is not None and res["overflow"] <= 0 and opaque and res["toggles"] == [] and res["settings"]), f"{res}"
-    check("Info-Fenster: Logo, Name und Version mittig untereinander; „Say Thanks“ öffnet die Spendenseite, keine Mailadresse unten; "
+    check("Info-Fenster: Logo, Name und Version mittig untereinander; „Say Thanks“ klappt PayPal und Buy Me a Coffee auf (Fläche 14/12 px, "
+          "Kapseln 38 px, Logos, Fenster wächst mit), jeder öffnet seine Seite, Escape klappt zu; keine Mailadresse unten; "
           "nicht scrollbar, unten 18 px; Emojis in Status und Hinweisen in voller Farbe; ohne Fotos/Emojis, „Settings…“ öffnet Einstellungen → halo.spaces", donate, results)
 
     def recommend():
@@ -20552,7 +20622,7 @@ Neu
           }
           const had = new Set(open());
           const hw = await haloWin(), btn = hw?.document.getElementById("recommend");
-          Object.assign(out, { before: btn?.querySelector(".label")?.textContent, capsule: btn?.classList.contains("capsule"), afterDonate: btn?.previousElementSibling?.id,
+          Object.assign(out, { before: btn?.querySelector(".label")?.textContent, capsule: btn?.classList.contains("capsule"), afterDonate: [btn?.previousElementSibling?.id, btn?.previousElementSibling?.previousElementSibling?.id].join(" "),
                                overflow: hw ? hw.document.documentElement.scrollHeight - hw.innerHeight : null });
           btn?.click();
           const cw = await until(() => open().find(x => !had.has(x) && x.document.readyState == "complete" && x.gMsgCompose && x.GetCurrentEditor?.()), 12000);
@@ -20577,7 +20647,7 @@ Neu
         else:
             fb_ok = True
         text = (res.get("text") or "").strip()
-        return (fb_ok and res.get("before") == "Recommend" and res.get("capsule") and res.get("afterDonate") == "donate"
+        return (fb_ok and res.get("before") == "Recommend" and res.get("capsule") and res.get("afterDonate") == "thanks-fold donate"
                 and res.get("compose") and res.get("haloClosed") and res.get("subject") == "halo.spaces for Thunderbird" and res.get("to") == 0
                 and text.endswith(link) and "Apple" not in text
                 and res.get("overflow") is not None and res["overflow"] <= 0), f"{res}"
@@ -20628,10 +20698,19 @@ Neu
             // fällig: Dampf steigt von selbst aus der Tasse (Knopf wie im Comment Ranker)
             out.ring = { due: btn.classList.contains("due"), shadow: hw.getComputedStyle(btn).boxShadow, coffee: btn.classList.contains("coffee-btn"),
                          wisps: btn.querySelectorAll(".cb-steam .cb-wisp").length, steam: hw.getComputedStyle(btn.querySelector(".cb-steam") || btn).opacity };
-            btn.click(); await ruhig(300);
-            btn.click(); await ruhig(300);
+            // fällig: das Fenster öffnet gleich mit aufgeklappter Fläche (PayPal, Buy Me a Coffee), ohne zu scrollen
+            const fold = hw.document.getElementById("thanks-fold"), isOpen = () => fold.classList.contains("open");
+            out.startOpen = isOpen() && fold.getBoundingClientRect().height > 100 && hw.document.documentElement.scrollHeight <= hw.innerHeight;
+            // Zu- und Aufklappen allein erledigt die Erinnerung nicht
+            btn.click(); await bis(() => !isOpen(), "Fläche zu"); await ruhig(300);
+            btn.click(); await bis(() => isOpen(), "Fläche auf"); await ruhig(300);
+            out.unfold = { count: Services.prefs.getIntPref(P + "count", 0), due: T.due(), ring: btn.classList.contains("due"), opened: opened.length };
+            // erst ein Anbieter erledigt sie (einmal am Tag)
+            hw.document.getElementById("pay-bmc").click(); await bis(() => !isOpen(), "Fläche zu nach Anbieter"); await ruhig(300);
+            btn.click(); await bis(() => isOpen(), "Fläche wieder auf"); await ruhig(300);
+            hw.document.getElementById("pay-paypal").click(); await ruhig(300);
             out.after = { count: Services.prefs.getIntPref(P + "count", 0), due: T.due(), ring: btn.classList.contains("due"),
-              image: item.getAttribute("image"), opened: opened.length, url: opened[0] || "" };
+              image: item.getAttribute("image"), opened: opened.length, url: opened[0] || "", url2: opened[1] || "" };
             hw.close();
             // unbeachtet: nach 7 Nutzungstagen von selbst erledigt (kein dauerhafter Punkt)
             Services.prefs.setIntPref(P + "count", 0); Services.prefs.setIntPref(P + "usageDays", 20); Services.prefs.setStringPref(P + "lastDay", "2000-01-01");
@@ -20654,19 +20733,27 @@ Neu
               and ring.get("due") and ring.get("shadow") not in (None, "", "none") and ring.get("coffee") and ring.get("wisps") == 5 and float(ring.get("steam") or 0) >= 0.9
               and after.get("count") == 1 and after.get("due") is False and after.get("ring") is False
               and (after.get("image") or "").endswith("/about/icon.svg") and after.get("opened") == 2
-              and after.get("url", "").startswith("https://buymeacoffee.com/diversion?")
+              and after.get("url", "").startswith("https://buymeacoffee.com/diversion?") and after.get("url2") == "https://paypal.me/neoskycat"
+              and res.get("startOpen") and res.get("unfold") == {"count": 0, "due": True, "ring": True, "opened": 0}
               and exp == {"days": 21, "count": 1, "due": False}
               and res.get("restored", {}).get("days") == 1 and (res["restored"].get("image") or "").endswith("/about/icon.svg"))
         return ok, f"{res}"
     check("Danke sagen: Nutzungstage zählen, Erinnerung am 14., 35., 67. … Tag als Punkt im Menü Help und Ring im Info-Fenster; "
-          "Klick öffnet die Spendenseite und erledigt sie (einmal am Tag), unbeachtet erlischt sie nach 7 Tagen; nicht am Tag eines Update-Hinweises", thanks_reminder, results)
+          "Info-Fenster öffnet dann mit PayPal und Buy Me a Coffee aufgeklappt, erst ein Anbieter erledigt sie (einmal am Tag), unbeachtet erlischt sie nach 7 Tagen; nicht am Tag eines Update-Hinweises", thanks_reminder, results)
 
     def thanks_settings():
         # Einstellungsseite: ganz unten „Support halo.spaces“ mit „Do you like halo.spaces?“ und „Say Thanks“ (Kaffeetasse),
         # Ring nur bei fälliger Erinnerung, Klick ruft sayThanks; Texte in allen Sprachtabellen (de, fr, es, it).
         # Die Seite läuft in einem Testfenster mit nachgebildeter Schnittstelle (wie bei „Einstellungen minimalistisch“)
-        res = m.js(r"""
-          let thanked = 0;
+        # mit HALO_SHOTS Bilder des Fensters (zu und offen)
+        shot_js = ("const SHOT = %s; const snap = async (win, el) => { if (!SHOT) return null; const b = el?.getBoundingClientRect(); "
+                   "const rect = b ? new win.DOMRect(b.left - 20 + win.scrollX, b.top - 50 + win.scrollY, b.width + 40, b.height + 70) : new win.DOMRect(0, 0, win.innerWidth, win.innerHeight); "
+                   "const bm = await win.browsingContext.currentWindowGlobal.drawSnapshot(rect, 2, "
+                   "win.matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(30,30,30)' : 'white'); "
+                   "const cv = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas'); cv.width = bm.width; cv.height = bm.height; "
+                   "cv.getContext('2d').drawImage(bm, 0, 0); return cv.toDataURL('image/png').split(',')[1]; };\n") % ("true" if os.environ.get("HALO_SHOTS") else "false")
+        res = m.js(shot_js + r"""
+          const thanked = [];
           const settings = { mac: true, darkReader: true, fullConversation: true, unreadTint: false, undoSend: 10, senderLogos: true,
             macContactPhotos: false, darkMessages: true, plainTextSystemFont: true, calendarEmoji: true,
             emojiCustom: "", weather: false, weatherPlace: "", calendarOffline: false, fifthSpace: "chat", fifthSpaceAddon: "",
@@ -20679,7 +20766,7 @@ Neu
               getTranslations: () => win.Promise.resolve(Cu.cloneInto({ lang: "en", table: {} }, win)),
               setSetting: (k, v) => win.Promise.resolve(v), searchPlaces: () => win.Promise.resolve(Cu.cloneInto([], win)),
               getPendingUpdate: () => win.Promise.resolve(null), installUpdateNow: () => win.Promise.resolve(),
-              choosePlace: () => win.Promise.resolve(), sayThanks: () => { thanked++; return win.Promise.resolve(); } } }, win, { cloneFunctions: true });
+              choosePlace: () => win.Promise.resolve(), sayThanks: p => { thanked.push(String(p)); return win.Promise.resolve(); } } }, win, { cloneFunctions: true });
           } };
           Services.obs.addObserver(obs, "document-element-inserted");
           const ow = w.openDialog("resource://mailcards/options/options.html", "", "chrome,dialog=no,width=700,height=900");
@@ -20688,7 +20775,7 @@ Neu
             await ruhig(400);
             const row = od.getElementById("row-thanks"), btn = od.getElementById("s-thanks");
             const img = btn.querySelector("img");
-            const out = { last: od.getElementById("settings").lastElementChild.contains(row), head: row.closest("section").previousElementSibling?.textContent,
+            const out = { last: od.getElementById("settings").lastElementChild.contains(row), head: row.closest(".support-wrap").previousElementSibling?.textContent,
               label: row.querySelector(".label")?.textContent, text: btn.textContent,
               // je Satz eine Zeile (sonst bricht der Text je nach Breite irgendwo um)
               lines: [...row.querySelectorAll(".hint > span")].map(e => [e.textContent, ow.getComputedStyle(e).display]), img: !!img && img.complete && img.naturalWidth > 0,
@@ -20697,22 +20784,63 @@ Neu
               coffee: { cls: btn.classList.contains("coffee-btn"), radius: parseFloat(ow.getComputedStyle(btn).borderTopLeftRadius), h: Math.round(btn.getBoundingClientRect().height),
                         gold: /230, 170, 0/.test(ow.getComputedStyle(btn).boxShadow), wisps: btn.querySelectorAll(".cb-wisp").length,
                         steam: ow.getComputedStyle(btn.querySelector(".cb-steam") || btn).opacity } };
-            btn.click(); await ruhig(300);
-            out.after = { thanked, due: btn.classList.contains("due") };
+            // Klick: Sprechblase unter dem Knopf, Spitze über seiner Mitte, Bauart wie die halo-Popover (Radius 20,
+            // Haarlinie, Innenabstand 14), nur die zwei Kapseln (32 px, 10 px Abstand, links PayPal); zählt noch nicht
+            const pop = od.getElementById("thanks-pop"), wrap = pop.parentElement, isOpen = () => wrap.classList.contains("open");
+            const cs = e => ow.getComputedStyle(e), r = e => e.getBoundingClientRect();
+            out.closed = { open: isOpen(), vis: cs(pop).visibility, inert: pop.inert };
+            // Bilder: Abschnitt mit Überschrift und Platz für die Blase
+            out.shots = { zu: await snap(ow, wrap) };
+            btn.click(); await bis(() => isOpen(), "Sprechblase auf"); await ruhig(300);
+            const pr = r(pop), br = r(btn), pp = od.getElementById("pay-paypal"), bmc = od.getElementById("pay-bmc");
+            out.shots.offen = await snap(ow, wrap);
+            const arrow = ow.getComputedStyle(pop, "::before");
+            const dark = ow.matchMedia("(prefers-color-scheme: dark)").matches;
+            out.pop = { vis: cs(pop).visibility, opacity: cs(pop).opacity, gapTop: Math.round(pr.top - br.bottom),
+              arrow: Math.round(pr.left + parseFloat(cs(pop).borderLeftWidth) + parseFloat(arrow.left) + parseFloat(arrow.width) / 2 - (br.left + br.width / 2)),
+              radius: cs(pop).borderTopLeftRadius, pad: cs(pop).paddingTop, bg: cs(pop).backgroundColor,
+              bgOk: cs(pop).backgroundColor == (dark ? "rgb(26, 26, 26)" : "rgb(249, 249, 249)"), shadow: cs(pop).boxShadow != "none",
+              h: [r(pp).height, r(bmc).height].map(Math.round), gap: Math.round(r(bmc).left - r(pp).right), order: r(pp).left < r(bmc).left,
+              inside: r(pp).left - pr.left >= 14 && pr.right - r(bmc).right >= 14, text: !!pop.querySelector("p"),
+              logos: [...pop.querySelectorAll("img")].every(i => i.complete && i.naturalWidth > 0),
+              // Platz unter der Blase (die Seite wächst mit, nichts abgeschnitten)
+              room: Math.round(r(wrap).bottom - pr.bottom), thanked: thanked.length, due: btn.classList.contains("due") };
+            // zu mit Escape, Klick daneben und erneutem Klick auf den Knopf
+            od.dispatchEvent(new ow.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await ruhig(200);
+            out.esc = isOpen();
+            btn.click(); await bis(() => isOpen(), "Sprechblase auf"); await ruhig(200);
+            od.querySelector("h2").dispatchEvent(new ow.PointerEvent("pointerdown", { bubbles: true })); await ruhig(200);
+            out.outside = isOpen();
+            btn.click(); await bis(() => isOpen(), "Sprechblase auf"); await ruhig(200);
+            btn.click(); await ruhig(200);
+            out.again = isOpen();
+            // erst ein Anbieter zählt: PayPal ruft sayThanks("paypal") und klappt zu
+            btn.click(); await bis(() => isOpen(), "Sprechblase auf"); await ruhig(200);
+            pp.click(); await ruhig(300);
+            out.after = { thanked: [...thanked], due: btn.classList.contains("due"), open: isOpen() };
             await ruhig(1700); out.afterSteam = ow.getComputedStyle(btn.querySelector(".cb-steam") || btn).opacity;
             return out;
           } finally { Services.obs.removeObserver(obs, "document-element-inserted"); ow.close(); }""")
+        save_shots(res.pop("shots", None), "spenden-einstellungen", m.js('return w.matchMedia("(prefers-color-scheme: dark)").matches;'))
         import re
         src = open(os.path.join(ROOT, "extension", "api", "texte.js")).read()
-        keys = ["Support halo.spaces", "Do you like halo.spaces?", "halo.spaces is free and made in spare time. A coffee helps keep it going."]
+        keys = ["Support halo.spaces", "Do you like halo.spaces?", "halo.spaces is free and made in spare time. A coffee helps keep it going.",
+                "halo.spaces will always be free. If you like it, I’d appreciate a small contribution."]
         counts = {k: len(re.findall(r'^\s*"' + re.escape(k) + r'":', src, re.M)) for k in keys}
         ok = (res.get("last") and res.get("head") == "Support halo.spaces" and res.get("label") == "Do you like halo.spaces?"
               and res.get("text") == "Say Thanks" and res.get("img")
               and res.get("lines") == [["halo.spaces is free and made in spare time.", "block"], ["A coffee helps keep it going.", "block"]] and res.get("due") and res.get("shadow") not in (None, "", "none")
-              and res.get("after") == {"thanked": 1, "due": False} and all(c == 4 for c in counts.values())
+              and res.get("after") == {"thanked": ["paypal"], "due": False, "open": False} and all(c == 4 for c in counts.values())
+              and res.get("closed") == {"open": False, "vis": "hidden", "inert": True}
+              and (lambda p: p.get("vis") == "visible" and p.get("opacity") == "1" and 8 <= p.get("gapTop", 0) <= 12 and abs(p.get("arrow", 9)) <= 2
+                   and p.get("radius") == "20px" and p.get("pad") == "14px" and p.get("bgOk") and p.get("shadow")
+                   and p.get("h") == [32, 32] and p.get("gap") == 10 and p.get("order") and p.get("inside") and not p.get("text")
+                   and p.get("logos") and p.get("room", -1) >= 0 and p.get("thanked") == 0 and p.get("due"))(res.get("pop") or {})
+              and res.get("esc") is False and res.get("outside") is False and res.get("again") is False
               and res.get("coffee") == {"cls": True, "radius": 999, "h": 32, "gold": True, "wisps": 5, "steam": "1"} and res.get("afterSteam") == "0")
         return ok, f"{res}, Übersetzungen {counts}"
-    check("Einstellungen: ganz unten „Do you like halo.spaces?“ mit „Say Thanks“ wie im Comment Ranker (goldener Ring, Tasse mit Dampf – von selbst nur bei fälliger Erinnerung), je Satz eine Zeile, übersetzt", thanks_settings, results)
+    check("Einstellungen: ganz unten „Do you like halo.spaces?“ mit „Say Thanks“ wie im Comment Ranker (goldener Ring, Tasse mit Dampf – von selbst nur bei fälliger Erinnerung), je Satz eine Zeile, übersetzt; "
+          "Klick öffnet eine Sprechblase mit PayPal und Buy Me a Coffee (Spitze zum Knopf), zu mit Escape, Klick daneben oder erneutem Klick", thanks_settings, results)
 
     def addons_manager():
         # Add-ons-Verwaltung (Thunderbird 140+, Bausteine im Schatten-DOM): Seitenleiste 34 px/13 px, Seite und Kopf in

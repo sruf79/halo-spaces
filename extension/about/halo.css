@@ -187,6 +187,7 @@ main {
 .welcome #update,
 .welcome #feedback,
 .welcome #donate,
+.welcome #thanks-fold,
 .welcome #recommend {
   /* (!important: der Danke-Knopf setzt seine Anzeige in coffee-button.css fest) */
   display: none !important;
@@ -442,4 +443,68 @@ body.archive .buttons .capsule {
 body.archive .buttons .capsule.primary {
   background: var(--accent);
   color: AccentColorText;
+}
+
+/* „Say Thanks“ klappt darunter eine Fläche mit PayPal und Buy Me a Coffee
+   auf (Entscheidung des Maintainers 24.11.2026: „Klappt unter dem Knopf
+   auf“): Grund wie die Hinweise, Radius 14 px, Innenabstand 12 px; gleitet
+   wie die Fragen der Begrüßung (.weather .more), das Fenster wächst mit
+   (halofenster.js). Zu hebt der negative Rand den Abstand von main auf */
+:root {
+  --mt-thanks-bg: rgba(0, 0, 0, 0.035);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-thanks-bg: rgba(255, 255, 255, 0.05);
+  }
+}
+
+.thanks-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: -8px;
+  opacity: 0;
+  transition: grid-template-rows 300ms ease, margin-top 300ms ease, opacity 220ms ease;
+}
+
+.thanks-fold.open {
+  grid-template-rows: 1fr;
+  margin-top: 0;
+  opacity: 1;
+}
+
+/* fällige Erinnerung: Fenster öffnet gleich mit offener Fläche, ohne Gleiten */
+.thanks-fold.instant {
+  transition: none;
+}
+
+.thanks-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.thanks-box {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--mt-thanks-bg);
+}
+
+.thanks-box .say {
+  margin: 0 2px 12px;
+  font-size: calc(12px * var(--mt-font-scale, 1));
+  line-height: 1.45;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+/* je Satz eine Zeile */
+.thanks-box .say span {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thanks-fold {
+    transition: none;
+  }
 }

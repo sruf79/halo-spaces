@@ -5,7 +5,9 @@
 <title>halo.spaces</title>
 <link rel="stylesheet" href="halo.css">
 <link rel="stylesheet" href="coffee-button.css">
+<link rel="stylesheet" href="thanks-pay.css">
 <script src="coffee-button.js" defer></script>
+<script src="thanks-pay.js" defer></script>
 <script src="halo.js" defer></script>
 </head>
 <body>
@@ -36,6 +38,13 @@
     <button id="donate" class="capsule donate">
       <span class="label" data-l10n-en="Say Thanks"></span>
     </button>
+    <div id="thanks-fold" class="thanks-fold" inert>
+      <div class="thanks-inner">
+        <div class="thanks-box">
+          <p class="say" id="thanks-say"></p>
+        </div>
+      </div>
+    </div>
     <button id="recommend" class="capsule">
       <span class="label" data-l10n-en="Recommend"></span>
     </button>

@@ -1454,11 +1454,12 @@ def maillist_checks(m, results):
         # gelesene bleiben ohne, Auswahl bleibt Akzent bzw. Grau
         res = m.js(MAILLIST_JS + r"""
           await showFolder(); await asCards(); await ruhig(600);
-          const unread = () => cards().find(c => !props(c).includes("dummy") && props(c).includes("unread") && !c.classList.contains("selected"));
-          const read = () => cards().find(c => !props(c).includes("dummy") && !props(c).includes("unread") && !c.classList.contains("selected"));
+          const unread = () => cards().find(c => !props(c).includes("dummy") && props(c).includes("unread") && !c.classList.contains("selected") && !c.matches(":hover"));
+          // ohne Karte unter dem Mauszeiger (beide Suchen): unter Linux (xvfb) steht er über der Liste, deren Hover-Fläche ist nicht die Tönung
+          const read = () => cards().find(c => !props(c).includes("dummy") && !props(c).includes("unread") && !c.classList.contains("selected") && !c.matches(":hover"));
           const bg = r => r ? cs(r.querySelector(".card-container")).backgroundColor : null;
           let selHdr = null;
-          const out = { off: { unread: bg(unread()), read: bg(read()) } };
+          const out = { off: { unread: bg(unread()), read: bg(read()) }, hover: cards().filter(c => c.matches(":hover")).length };
           Services.prefs.setBoolPref("extensions.mailcards.unreadTint", true); await ruhig(800);
           try {
             out.on = { unread: bg(unread()), read: bg(read()) };

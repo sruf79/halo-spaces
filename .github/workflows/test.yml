@@ -147,8 +147,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.test == 'true' && needs.changes.outputs.linux != '[]'
     runs-on: ubuntu-24.04
-    # ein Testlauf dauert rund 18 Minuten (Stand 3.18.0, gut 340 Prüfungen) – mit Luft für langsame Läufer
-    timeout-minutes: 50
+    # ein Testlauf dauert rund 35 Minuten (Stand 28.11.2026, rund 600 Prüfungen) – Grenze als Notlösung angehoben, bis die Testzeit wieder sinkt
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -169,7 +169,7 @@ jobs:
           tb/thunderbird/thunderbird --version
 
       - name: Test
-        timeout-minutes: 35
+        timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
         run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --shots shots --tb-log shots/thunderbird.log ${ONLY:+--only "$ONLY"}

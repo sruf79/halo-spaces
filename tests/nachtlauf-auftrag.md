@@ -65,20 +65,24 @@ Reihenfolge:
       zuerst), git merge --no-edit <Zweig> nach main (Merge statt Rebase: die
       Hashes in den Board-Notizen bleiben gültig, tests/aufraeumen.sh löscht den
       Zweig nach dem Push). Nur übernehmen, wenn der letzte Lauf des Zweigs
-      auf GitHub (Maintainer 23.11.2026: „Ich folge deinen Empfehlungen“,
-      ENTSCHEIDUNGEN.md „Umbau-Woche: S1 und Zweige der Tagesroutine“) auf
-      genau der Spitze des Zweigs grün ist: `gh run list -R sruf79/halo-spaces
-      --branch <Zweig> --limit 5 --json conclusion,headSha,status`, der
-      neueste Lauf mit `headSha` gleich `git rev-parse origin/<Zweig>` muss
-      `completed` und `success` sein (eine Wiederholung zählt, wenn sie grün
-      endet). Ist der Zweig nicht auf origin, hat keinen Lauf auf seiner
-      Spitze, ist der Lauf rot oder läuft er noch: nicht übernehmen, Zweig
-      stehen lassen, im Bericht unter „Mitgenommen“ mit Grund nennen (seine
-      Einträge mit Notiz zurück auf Todo). Ändert der Zweig nur Doku, Abläufe
-      oder `.claude/` (`tests/ci-noetig.sh origin/main <Zweig>` mit Exitcode
-      1), braucht er keinen Lauf und wird übernommen. Konflikt mit klarer Lösung: lösen; sonst git
-      merge --abort, Zweig stehen lassen und im Bericht unter „Mitgenommen“
-      nennen (seine Einträge mit Notiz zurück auf Todo). Die Commits gehen mit
+      auf genau seiner Spitze grün ist (Maintainer 23.11.2026: „Ich folge
+      deinen Empfehlungen“, ENTSCHEIDUNGEN.md „Umbau-Woche: S1 und Zweige der
+      Tagesroutine“): `git rev-parse <Zweig>` muss gleich `git rev-parse
+      origin/<Zweig>` sein (ungepushte Commits haben keinen Lauf), dann
+      `gh run list -R sruf79/halo-spaces --workflow test.yml --commit
+      "$(git rev-parse origin/<Zweig>)" --json conclusion,status,event,attempt
+      --limit 5`: es muss einen Lauf mit `event` `push` geben, der `completed`
+      und `success` ist (eine Wiederholung zählt, wenn sie grün endet);
+      gezielte Läufe über `workflow_dispatch` zählen nicht. Ist der Zweig nicht
+      auf origin, hat keinen solchen Lauf, ist der Lauf rot oder läuft er noch:
+      nicht übernehmen, Zweig stehen lassen, im Bericht unter „Mitgenommen“
+      mit Grund nennen (seine Einträge mit Notiz zurück auf Todo, in der
+      Umbau-Woche „Pausiert“). Ändert der Zweig nur Doku, Abläufe oder
+      `.claude/`, braucht er keinen Lauf und wird übernommen: Exitcode 1 von
+      `tests/ci-noetig.sh "$(git merge-base origin/main <Zweig>)" <Zweig>`;
+      jeder andere Exitcode (0, 2, 128) heißt nicht übernehmen. Konflikt mit
+      klarer Lösung: lösen; sonst git merge --abort, Zweig stehen lassen und
+      im Bericht unter „Mitgenommen“ nennen (Einträge wie oben). Die Commits gehen mit
       der CI-Runde dieser Nacht hinaus.
    c) Alle so übernommenen und alle seit dem letzten Lauf neuen Commits auf
       main durchsehen (Regeln aus AGENTS.md, offensichtliche Fehler, Doppeltes;

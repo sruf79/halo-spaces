@@ -8610,6 +8610,45 @@ class CardEnhancer {
       onLoadWindow: w => hookFindbarDone(w.document),
     });
     this.restorers.push(() => ExtensionSupport.unregisterWindowListener("mail-cards-findbar"));
+    // Konto einrichten: „Sign in with Thundermail“ steht unter den Feldern
+    // (spaces.css, order 2 in .email-form-body). Die ESR 153 hängt den Knopf
+    // noch über den Slot „middle-content“ in den Kopf über dem Titel, wo CSS
+    // ihn nicht unter die Felder bringt. Darum die Vorlage einmal je Fenster
+    // so umstellen wie ab Thunderbird 161 (Kopfteil als erstes Kind des
+    // Formulars); der Klick wird über closest() erkannt und wirkt weiter.
+    const hubTemplate = (d, back) => {
+      const t = d.getElementById("accountHubEmailAutoFormTemplate")?.content;
+      if (!t) {
+        return;
+      }
+      if (back) {
+        const moved = t.querySelector(".email-form-body > .account-hub-thundermail-header[mc-moved]");
+        if (moved) {
+          moved.removeAttribute("mc-moved");
+          moved.setAttribute("slot", "middle-content");
+          t.prepend(moved);
+        }
+        return;
+      }
+      // :scope greift in einem DocumentFragment nicht, darum über children
+      const head = [...t.children].find(e => e.matches('.account-hub-thundermail-header[slot="middle-content"]'));
+      const body = t.querySelector(".email-form-body");
+      if (head && body) {
+        head.removeAttribute("slot");
+        head.setAttribute("mc-moved", "true");
+        body.prepend(head);
+      }
+    };
+    ExtensionSupport.registerWindowListener("mail-cards-accounthub", {
+      chromeURLs: ["chrome://messenger/content/messenger.xhtml"],
+      onLoadWindow: w => hubTemplate(w.document, false),
+    });
+    this.restorers.push(() => {
+      ExtensionSupport.unregisterWindowListener("mail-cards-accounthub");
+      for (const w of Services.wm.getEnumerator("mail:3pane")) {
+        hubTemplate(w.document, true);
+      }
+    });
     this.watchChatVariant();
     this.watchPromptTitles();
     AccessCues.start(Services.appinfo.OS);

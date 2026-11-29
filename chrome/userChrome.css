@@ -16850,7 +16850,8 @@ dialog.account-hub-dialog .footer-links a:hover {
 }
 
 /* Knöpfe nach der Knopf-Familie: 30 px Kapsel, grauer Textknopf mit
-   Lichtkante; Continue ist der eine Hauptknopf, gesperrt grau und flach */
+   Lichtkante; Continue ist der eine Hauptknopf, gesperrt grau und flach
+   (Klasse primary-button, in der ESR 153 noch button-primary) */
 dialog.account-hub-dialog :is(.footer-button, .button.secondary-button, .button.primary-button):not(.link-button) {
   appearance: none !important;
   box-sizing: border-box !important;
@@ -16871,23 +16872,23 @@ dialog.account-hub-dialog :is(.footer-button, .button.secondary-button, .button.
   opacity: 1 !important;
 }
 
-dialog.account-hub-dialog :is(.footer-button, .button.secondary-button):not(.primary-button, .link-button, [disabled]):hover {
+dialog.account-hub-dialog :is(.footer-button, .button.secondary-button):not(.primary-button, .button-primary, .link-button, [disabled]):hover {
   background-color: var(--mt-control-hover) !important;
 }
 
-dialog.account-hub-dialog :is(.footer-button, .button.secondary-button):not(.primary-button, .link-button, [disabled]):hover:active {
+dialog.account-hub-dialog :is(.footer-button, .button.secondary-button):not(.primary-button, .button-primary, .link-button, [disabled]):hover:active {
   background-color: var(--mt-btn-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
 }
 
-dialog.account-hub-dialog .button.primary-button:not([disabled]) {
+dialog.account-hub-dialog .button:is(.primary-button, .button-primary.footer-button):not([disabled]) {
   background-color: var(--mt-accent) !important;
   background-image: var(--mt-primary-image) !important;
   box-shadow: var(--mt-primary-shadow) !important;
   color: var(--mt-accent-text) !important;
 }
 
-dialog.account-hub-dialog .button.primary-button:not([disabled]):hover:active {
+dialog.account-hub-dialog .button:is(.primary-button, .button-primary.footer-button):not([disabled]):hover:active {
   background-color: var(--mt-primary-press) !important;
   background-image: none !important;
   box-shadow: var(--mt-primary-press-shadow) !important;

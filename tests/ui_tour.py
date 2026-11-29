@@ -1424,8 +1424,15 @@ SURFACES = [
       'await pick("Inbox", "Treffen am Donnerstag"); later(() => cmd3("cmd_print")); await wait(4500);'),
     S("dlg-ueber", "dialoge", "fenster", "Über Thunderbird",
       'later(() => w.openAboutDialog());', cap="window", win="aboutDialog"),
-    S("dlg-aktivitaeten", "dialoge", "fenster", "Aktivitäten",
-      'later(() => w.openActivityMgr());', cap="window", win="activity"),
+    # zwei erfundene Ereignisse, damit die Liste nicht leer ist (beim Aufräumen wieder entfernt)
+    S("dlg-aktivitaeten", "dialoge", "fenster", "Aktivitäten (zwei erfundene Ereignisse)",
+      'const am = Cc["@mozilla.org/activity-manager;1"].getService(Ci.nsIActivityManager); w.__tourAct = [];'
+      ' for (const [t, i] of [["Checked for new messages", "syncMail"], ["Deleted 6 messages from Inbox", "deleteMail"]]) {'
+      ' const e = Cc["@mozilla.org/activity-event;1"].createInstance(Ci.nsIActivityEvent); e.init(t, null, "Local Folders", Date.now(), Date.now());'
+      ' e.iconClass = i; w.__tourAct.push(am.addActivity(e)); }'
+      ' later(() => w.openActivityMgr());', cap="window", win="activity",
+      close='const am = Cc["@mozilla.org/activity-manager;1"].getService(Ci.nsIActivityManager);'
+      ' for (const id of w.__tourAct || []) { try { am.removeActivity(id); } catch {} } w.__tourAct = null;'),
     S("dlg-downloads", "dialoge", "bereich", "Gespeicherte Dateien (about:downloads)",
       'await toMail(); await w.openSavedFilesWnd(); await wait(2500); if (tm.tabInfo.length < 2) throw new Error("kein Tab");'),
     S("dlg-openpgp", "dialoge", "fenster", "OpenPGP-Schlüssel verwalten",

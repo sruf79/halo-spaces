@@ -6094,19 +6094,56 @@ def dialog_checks(m, results):
           try { await ruhig(1000); const sd = sw.document, s = csOf(sd.getElementById("gray_horizontal_splitter"));
             out.search = rows(sd); out.split = { top: s.borderTopWidth, topColor: s.borderTopColor, bottom: s.borderBottomStyle, paneLine: colorOf(sd, "var(--mt-pane-line)") };
           } finally { await shut(sw); }
-          later(() => w.openActivityMgr());
-          const aw = await winUrl("activity.xhtml"); if (!aw) throw new Error("Aktivitäten nicht offen");
-          try { await ruhig(800); const ad = aw.document, r = ad.getElementById("clearListButton").getBoundingClientRect(), v = csOf(ad.getElementById("activityView"));
-            out.act = { left: r.left, bottom: aw.innerHeight - r.bottom, line: v.borderBottomColor, paneLine: colorOf(ad, "var(--mt-pane-line)") };
-          } finally { await shut(aw); }
           return out;""")
         rows_ok = lambda r: (r["img"] == "none" and same_color(r["bg"], r["control"]) and r["other"] and same_color(r["bg"], r["other"])
                              and r["gap"] is not None and r["gap"] >= 3)
-        sp, ac = res["split"], res["act"]
+        sp = res["split"]
         ok = (rows_ok(res["vf"]) and rows_ok(res["search"]) and sp["bottom"] == "none" and float(sp["top"].rstrip("px")) <= 1
-              and same_color(sp["topColor"], sp["paneLine"]) and ac["left"] >= 12 and ac["bottom"] >= 8 and same_color(ac["line"], ac["paneLine"]))
+              and same_color(sp["topColor"], sp["paneLine"]))
         return ok, f"{res}"
-    check("Bedingungszeilen: Auswahllisten einfach grau wie die übrigen, +/− mit Lücke; Suche: Teiler eine Haarlinie; Aktivitäten: „Clear List“ mit Luft, Haarlinie", rule_rows, results)
+    check("Bedingungszeilen: Auswahllisten einfach grau wie die übrigen, +/− mit Lücke; Suche: Teiler eine Haarlinie", rule_rows, results)
+
+    def activity_list():
+        # Aktivitäten (Freigabe 15.11.2026, „Kleine Original-Fenster“): graue Liste wie im Konto-Assistenten (Radius 12), Zeilen mit
+        # halo-Symbol im grauen 32-px-Quadrat statt der bunten Bilder, Zeit und Konto grau, feine Linie zwischen den Zeilen;
+        # „Clear List“ grauer Textknopf unten links mit 20 px Rand; leere Liste ohne graue Fläche. Zwei erfundene Ereignisse
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const am = Cc["@mozilla.org/activity-manager;1"].getService(Ci.nsIActivityManager);
+          const ids = [];
+          for (const [text, icon] of [["Checked for new messages", "syncMail"], ["Deleted 6 messages from Inbox", "deleteMail"]]) {
+            const e = Cc["@mozilla.org/activity-event;1"].createInstance(Ci.nsIActivityEvent);
+            e.init(text, null, "Local Folders", Date.now(), Date.now()); e.iconClass = icon; ids.push(am.addActivity(e));
+          }
+          later(() => w.openActivityMgr());
+          const aw = await winUrl("activity.xhtml"); if (!aw) throw new Error("Aktivitäten nicht offen");
+          const ad = aw.document, out = {};
+          try {
+            await bis(() => ad.querySelectorAll("li.activityitem").length >= 2, "zwei Zeilen", 4000); await ruhig(600);
+            const cs = e => aw.getComputedStyle(e), R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+            const list = ad.getElementById("activityView"), rows = [...ad.querySelectorAll("li.activityitem")], btn = ad.getElementById("clearListButton");
+            out.list = { radius: cs(list).borderTopLeftRadius, bg: cs(list).backgroundColor, border: cs(list).borderBottomWidth, rect: R(list) };
+            out.rows = rows.map(li => { const img = li.querySelector("img"), ic = cs(img);
+              return { img: ic.content.includes("resource://mailcards/icons/") ? ic.content.split("/").pop().replace(/[")]/g, "") : ic.content, box: R(img).slice(2),
+                       imgBg: ic.backgroundColor, status: cs(li.querySelector(".statusText")).color, time: cs(li.querySelector(".dateTime")).color,
+                       line: cs(li).backgroundImage != "none" }; });
+            out.btn = { left: R(btn)[0], bottom: aw.innerHeight - R(btn)[1] - R(btn)[3], h: R(btn)[3], radius: cs(btn).borderTopLeftRadius, bg: cs(btn).backgroundColor };
+            out.control = colorOf(ad, "var(--mt-control)", "backgroundColor"); out.hover = colorOf(ad, "var(--mt-control-hover)", "backgroundColor");
+            out.secondary = colorOf(ad, "var(--mt-text-secondary)");
+            for (const id of ids) am.removeActivity(id);
+            await bis(() => !ad.querySelector("li.activityitem"), "Liste leer", 3000); await ruhig(300);
+            out.emptyBg = cs(list).backgroundColor;
+          } finally { for (const id of ids) { try { am.removeActivity(id); } catch {} } await shut(aw); }
+          return out;""")
+        rows = res.get("rows") or []
+        ok = (res["list"]["radius"] == "12px" and same_color(res["list"]["bg"], res["control"]) and res["list"]["border"] == "0px"
+              and len(rows) == 2 and sorted(r["img"] for r in rows) == ["cloud-download.svg", "trash.svg"]
+              and all(r["box"] == [32, 32] and same_color(r["imgBg"], res["hover"]) and same_color(r["status"], res["secondary"])
+                      and same_color(r["time"], res["secondary"]) for r in rows)
+              and [r["line"] for r in rows] == [False, True] and res["list"]["rect"][0] == 20
+              and res["btn"]["left"] == 20 and res["btn"]["bottom"] == 20 and res["btn"]["h"] == 30 and res["btn"]["radius"] == "999px"
+              and same_color(res["btn"]["bg"], res["control"]) and rgba_alpha(res["emptyBg"]) == 0)
+        return ok, f"{res}"
+    check("Aktivitäten: graue Liste (Radius 12) mit halo-Symbolen im grauen Quadrat, Zeit und Konto grau, feine Linie zwischen den Zeilen; „Clear List“ grauer Textknopf unten links mit 20 px Rand", activity_list, results)
 
 
 FOLDER_JS = r"""

@@ -24,7 +24,8 @@ ERLAUBT = {
     "api.open-meteo.com": "Wetter in der Today-Pane (nur mit Ort, Einstellung „Weather“)",
     "geocoding-api.open-meteo.com": "Ortssuche fürs Wetter",
     "support.mozilla.org": "Link „Keyboard Shortcuts“ im Menü Help",
-    "buymeacoffee.com": "Link „Say Thanks“ (Spendenseite)",
+    "buymeacoffee.com": "Link „Say Thanks“ → Buy Me a Coffee (Spendenseite)",
+    "paypal.me": "Link „Say Thanks“ → PayPal (Spendenseite, ohne Betrag)",
     "${org}": "Absender-Logos: Domain des Absenders (Einstellung „Logos from sender websites“)",
     "www.${org}": "Absender-Logos: dieselbe Domain mit www.",
 }

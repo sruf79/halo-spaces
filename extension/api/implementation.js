@@ -164,6 +164,8 @@ const FEEDBACK_ADDRESS = "halo.cat@icloud.com";
 // der Spendenseite, dass der Aufruf aus halo.spaces kam
 const DONATE_URL = "https://buymeacoffee.com/diversion"
   + "?utm_source=halo.spaces&utm_medium=thunderbird-addon&utm_campaign=donate&utm_content=about-window";
+// zweiter Weg neben Buy Me a Coffee, ohne vorbelegten Betrag
+const PAYPAL_URL = "https://paypal.me/neoskycat";
 const CACHE_FILE = "mail-cards-logos.json";
 const DAY = 24 * 60 * 60 * 1000;
 const HIT_TTL = 30 * DAY;
@@ -183,6 +185,159 @@ function paneShortcut(pane, os) {
 function paneShortcutBlocked(pane, os, editing) {
   return os != "Darwin" && pane == "sidebar" && !!editing;
 }
+// Zugriffsbuchstaben (unterstrichener Buchstabe in Beschriftungen, Knöpfen, Menüs) unter Windows und Linux wie in
+// anderen Programmen dort erst mit Alt zeigen statt dauernd; die Tasten selbst wirken unverändert, nur der Strich
+// fehlt. macOS hat keine (ui.key.menuAccessKey 0), ebenso wenn die Systemeinstellung „Zugriffstasten immer
+// unterstreichen“ an ist (alwaysShown). Reine Funktionen, siehe tests/logik/zugriffstasten.test.mjs
+function accessCuesHidden(os, menuAccessKey, alwaysShown) {
+  return os != "Darwin" && menuAccessKey != 0 && !alwaysShown;
+}
+// Windows: SPI_GETKEYBOARDCUES steht als Bit 0x20 im ersten Byte von HKCU\Control Panel\Desktop\UserPreferencesMask
+// (readBinaryValue liefert die Bytes als Zeichen)
+function keyboardCuesFromMask(mask) {
+  return !!(mask && mask.charCodeAt(0) & 0x20);
+}
+// Zustand nach einem Ereignis: Alt gedrückt zeigt die Striche; Alt allein getippt lässt sie stehen („nach Alt“),
+// Alt mit einer anderen Taste (Zugriffstaste benutzt) nimmt sie beim Loslassen weg; Escape, Mausklick und Wechsel des
+// Fensters nehmen sie weg. AltGr (Strg+Alt) zählt nicht. ev: { type, key, altKey, ctrlKey }
+function accessCuesStep(state, ev) {
+  const s = { shown: !!state?.shown, combo: !!state?.combo };
+  if (ev.type == "keydown") {
+    if (ev.key == "Alt") {
+      return ev.ctrlKey ? s : { shown: true, combo: false };
+    }
+    if (ev.key == "Escape") {
+      return { shown: false, combo: false };
+    }
+    return ev.altKey ? { shown: s.shown, combo: true } : s;
+  }
+  if (ev.type == "keyup" && ev.key == "Alt") {
+    return s.combo ? { shown: false, combo: false } : s;
+  }
+  if (ev.type == "mousedown" || ev.type == "blur") {
+    return { shown: false, combo: false };
+  }
+  return s;
+}
+// Striche ausblenden: globales Benutzer-Stilblatt (gilt auch in Einstellungen, Kontoeinstellungen, Unterdialogen und
+// Verfassen), solange die Wurzel des Dokuments kein mc-access-cues trägt. Trifft Thunderbirds beide Wege: Beschriftung
+// mit Text (text.js, <span class="accesskey">) und mit value (-moz-label-content legt den Buchstaben als <u> in den
+// erzeugten Inhalt; dorthin reicht kein Stilblatt, darum steht dort solange der reine Text des value, Knöpfe und
+// Menüs bleiben gleich breit; nur fehlt ohne Alt das angehängte „(X)“, wo der Buchstabe nicht im Text vorkommt).
+// Die value-Regel darf nur Thunderbirds Grundregel (label[value]::before, UA-Stilblatt) ersetzen: ohne !important und
+// mit :where() (Spezifität 0) gewinnt jede eigene ::before-Regel des Designs (Benutzer-Stilblatt, z. B. der
+// Fortschrittsring vor „50% Completed“ im Aufgabenmenü); mit !important überschrieb sie diese (rote CI 23.11.2026,
+// „Aufgaben: ohne Schnelleingabe …“: Ring-Inhalt war der Text statt "")
+// Tasten fängt je Fenster ein Zuhörer in der Einfangphase: Ereignisse aus Inhalts-Tabs im selben Prozess
+// (about:preferences …) laufen durch das Fenster, in dem ihr Browser steht
+const AccessCues = {
+  ATTR: "mc-access-cues",
+  SHEET: "data:text/css," + encodeURIComponent(":root:not([mc-access-cues]) label span.accesskey { text-decoration: none !important; }" +
+    ":where(:root:not([mc-access-cues]) label[value][accesskey]:not([value='']))::before { content: attr(value); }"),
+  os: null,
+  state: { shown: false, combo: false },
+  sheet: null,
+  handlers: new Map(),
+  systemCues() {
+    if (this.os != "WINNT") {
+      return false;
+    }
+    try {
+      const key = Cc["@mozilla.org/windows-registry-key;1"].createInstance(Ci.nsIWindowsRegKey);
+      key.open(key.ROOT_KEY_CURRENT_USER, "Control Panel\\Desktop", key.ACCESS_READ);
+      try {
+        return keyboardCuesFromMask(key.readBinaryValue("UserPreferencesMask"));
+      } finally {
+        key.close();
+      }
+    } catch {
+      return false; // gewollt: Wert fehlt, dann wie Windows ab Werk (Striche erst mit Alt)
+    }
+  },
+  wanted() {
+    return accessCuesHidden(this.os, Services.prefs.getIntPref("ui.key.menuAccessKey", 0), this.systemCues());
+  },
+  updateSheet() {
+    const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
+    const uri = this.sheet || Services.io.newURI(this.SHEET);
+    const has = sss.sheetRegistered(uri, sss.USER_SHEET);
+    const want = this.os != null && this.wanted();
+    if (want && !has) {
+      sss.loadAndRegisterSheet(uri, sss.USER_SHEET);
+    } else if (!want && has) {
+      sss.unregisterSheet(uri, sss.USER_SHEET);
+    }
+    this.sheet = uri;
+  },
+  // alle Dokumente aller Fenster (auch Inhalts-Tabs und Unterdialoge)
+  mark(shown) {
+    for (const top of Services.wm.getEnumerator(null)) {
+      for (const bc of ThemeSheet.contexts(top)) {
+        bc.window?.document?.documentElement?.toggleAttribute(this.ATTR, shown);
+      }
+    }
+  },
+  onEvent(ev) {
+    if (ev.type == "activate") {
+      this.updateSheet(); // Systemeinstellung kann sich geändert haben
+      return;
+    }
+    const next = accessCuesStep(this.state, { type: ev.type == "deactivate" ? "blur" : ev.type, key: ev.key, altKey: ev.altKey, ctrlKey: ev.ctrlKey });
+    const changed = next.shown != this.state.shown;
+    this.state = next;
+    if (changed) {
+      this.mark(next.shown);
+    }
+  },
+  attach(w) {
+    if (this.handlers.has(w)) {
+      return;
+    }
+    const fn = ev => this.onEvent(ev);
+    for (const type of ["keydown", "keyup", "mousedown"]) {
+      w.addEventListener(type, fn, true);
+    }
+    w.addEventListener("activate", fn);
+    w.addEventListener("deactivate", fn);
+    this.handlers.set(w, fn);
+  },
+  detach(w) {
+    const fn = this.handlers.get(w);
+    if (!fn) {
+      return;
+    }
+    for (const type of ["keydown", "keyup", "mousedown"]) {
+      w.removeEventListener(type, fn, true);
+    }
+    w.removeEventListener("activate", fn);
+    w.removeEventListener("deactivate", fn);
+    this.handlers.delete(w);
+  },
+  start(os) {
+    this.stop();
+    this.os = os;
+    this.updateSheet();
+    if (os == "Darwin") {
+      return;
+    }
+    ExtensionSupport.registerWindowListener("mail-cards-access-cues", {
+      onLoadWindow: w => this.attach(w),
+      onUnloadWindow: w => this.detach(w),
+    });
+  },
+  stop() {
+    if (this.os != null && this.os != "Darwin") {
+      ExtensionSupport.unregisterWindowListener("mail-cards-access-cues");
+    }
+    for (const w of [...this.handlers.keys()]) {
+      this.detach(w);
+    }
+    this.mark(false);
+    this.state = { shown: false, combo: false };
+    this.os = null;
+    this.updateSheet();
+  },
+};
 // Faktor aus Thunderbirds Schriftgröße (≡ → Schriftgröße): gewählte durch
 // Standardgröße des Systems, 1 bei Standardgröße. Die Einstellung direkt
 // lesen: Thunderbirds eigener Beobachter kann nach unserem laufen
@@ -7638,8 +7793,15 @@ const CSS = `
 #threadTree tr[is="thread-card"][data-mc-dup] {
   display: none !important;
 }
+/* Absenderbild so hoch wie der Textblock daneben (Absender, Betreff, Vorschau)
+   und senkrecht mittig in der Karte; wächst mit der Schriftgröße mit. Bild zu
+   Text bleibt 10 px. Die Zeichen links (Punkt, Pfeile) stehen auf der Bildmitte
+   (--mc-status-top in userChrome.css). */
+#threadTree {
+  --mc-avatar-size: calc(44px * var(--mt-font-scale, 1));
+}
 #threadTree tr[is="thread-card"] .card-container {
-  grid-template-columns: 16px 46px minmax(0, 1fr) !important;
+  grid-template-columns: 16px calc(var(--mc-avatar-size) + 10px) minmax(0, 1fr) !important;
   /* Inhalt senkrecht mittig: Thunderbird stapelt ihn sonst oben, und der
      Rest der festen Zeilenhöhe landet unten (bei kompakter Dichte deutlich) */
   align-content: center !important;
@@ -7666,10 +7828,9 @@ const CSS = `
   top: -1px;
 }
 #threadTree tr[is="thread-card"] .mc-avatar {
-  width: 36px;
-  height: 36px;
-  margin-top: 3px;
-  align-self: start;
+  width: var(--mc-avatar-size);
+  height: var(--mc-avatar-size);
+  align-self: center;
   border-radius: 50%;
   overflow: hidden;
   display: flex;
@@ -7678,7 +7839,7 @@ const CSS = `
   /* wie Apple Mail: Verlauf Blaugrau → Lavendel, Initialen ~54 % des Kreises */
   background: linear-gradient(180deg, #B4CAE4, #8A97C5);
   color: #fff;
-  font: 600 19px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font: 600 calc(var(--mc-avatar-size) * 19 / 36) -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   letter-spacing: 0;
   user-select: none;
   pointer-events: none;
@@ -8209,15 +8370,33 @@ class CardEnhancer {
             ThemeSheet.apply(doc.defaultView);
           }
           dialogEdgeReset(doc.defaultView, url);
+          // Unterdialoge der Einstellungen (Schriften, Passwörter, Cookies, …):
+          // Kennzeichen für das gemeinsame Muster in spaces.css; ihr eigenes
+          // Dokument weiß sonst nicht, dass es in den Einstellungen steckt
+          // (dieselben Seiten öffnen auch als eigenes Fenster)
+          try {
+            const fe = doc.defaultView?.frameElement;
+            if (fe?.classList?.contains("dialogFrame") && fe.ownerDocument?.documentURI?.startsWith("about:preferences")) {
+              doc.documentElement?.setAttribute("mc-pref-dialog", "true");
+            }
+            // ihr Größengriff unsichtbar, Ziehen an der Ecke bleibt; der Griff
+            // ist ein anonymes Element, das nur ein Agent-Stilblatt erreicht
+            if (url.startsWith("about:preferences") && doc.defaultView) {
+              doc.defaultView.windowUtils.loadSheetUsingURIString("data:text/css,.dialogBox%20resizer%7Bopacity:0%20!important%7D", doc.defaultView.windowUtils.AGENT_SHEET);
+            }
+          } catch {}
           // Termin-Details: Fenster so groß, dass alles sichtbar ist
           if (url.startsWith("chrome://calendar/content/calendar-summary-dialog.xhtml") && doc.defaultView) {
             const dlg = doc.defaultView;
             // im selben Ladeschritt direkt nach Thunderbirds eigenem Aufbau (dessen
             // load-Handler steht erst nach DOMContentLoaded fest), also bevor das
             // Fenster erscheint – mit Verzögerung sprang es sichtbar auf die neue Größe
-            doc.documentElement.style.minWidth = "480px";
+            // Einladungen schmaler (halo-Design mit Karten, haloInvitationDialog)
+            const invite = !!dlg.arguments?.[0]?.isInvitation;
+            doc.documentElement.style.minWidth = invite ? "400px" : "480px";
             dlg.addEventListener("DOMContentLoaded", () => {
               dlg.addEventListener("load", () => {
+                this.haloInvitationDialog(dlg);
                 this.linkSummaryLocation(dlg);
                 this.fitSummaryDialog(dlg);
                 // Beschreibung steht hier in einem eigenen Inhaltsdokument
@@ -8293,6 +8472,9 @@ class CardEnhancer {
           if (url.startsWith("about:import") && doc.defaultView) {
             const iw = doc.defaultView;
             iw.addEventListener("load", () => {
+              try {
+                iw.browsingContext?.topChromeWindow?.__mcMarkImportTab?.();
+              } catch {}
               try {
                 PstImport.hookWizard(iw);
               } catch (e) {
@@ -8416,6 +8598,8 @@ class CardEnhancer {
     this.restorers.push(() => ExtensionSupport.unregisterWindowListener("mail-cards-findbar"));
     this.watchChatVariant();
     this.watchPromptTitles();
+    AccessCues.start(Services.appinfo.OS);
+    this.restorers.push(() => AccessCues.stop());
     // Datumsfelder (z. B. im Terminfenster) im Format des Systems: Thunderbirds
     // „Regionale Einstellungen des Systems verwenden“ als Vorgabe an – wer es
     // selbst eingestellt hat, behält seine Wahl
@@ -12031,6 +12215,17 @@ class CardEnhancer {
         tab.browser?.contentDocument?.documentElement?.toggleAttribute("mc-search", has);
       }
     };
+    // Import/Export-Tab (about:import): mc-import am Fenster, dort entfällt
+    // das Suchfeld im Kopf (spaces.css)
+    const markImportTab = () => {
+      if (w.closed) {
+        return;
+      }
+      const info = w.document.getElementById("tabmail")?.currentTabInfo;
+      const spec = info?.mode?.name == "contentTab" ? info.browser?.currentURI?.spec || "" : "";
+      w.document.documentElement.toggleAttribute("mc-import", spec.startsWith("about:import"));
+    };
+    w.__mcMarkImportTab = markImportTab;
     const markTab = () => {
       hookSearchForwarding();
       hookSuggestWidth();
@@ -12092,6 +12287,8 @@ class CardEnhancer {
         mode == "mail3PaneTab" || mode == "mailMessageTab"
       );
       w.document.documentElement.setAttribute("mc-tab", mode || "");
+      markImportTab();
+      w.setTimeout(markImportTab, 400); // Adresse des neuen Tabs steht evtl. erst später
       markSearch();
       if (mode == "calendar") {
         w.document.getElementById("month-view")?.__mcMoreRefresh?.();
@@ -15564,6 +15761,7 @@ class CardEnhancer {
     w.addEventListener("unload", () => this.mainWindows.delete(w), { once: true });
     this.restorers.push(() => w.document.documentElement.removeAttribute("mc-mail"));
     this.restorers.push(() => w.document.documentElement.removeAttribute("mc-tab"));
+    this.restorers.push(() => { w.document.documentElement.removeAttribute("mc-import"); delete w.__mcMarkImportTab; });
     this.restorers.push(() => w.clearInterval(interval));
   }
 
@@ -15737,9 +15935,10 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           out.weatherRecent = Weather.recent();
           return out;
         },
-        // „Danke sagen“ in den Einstellungen: Spendenseite öffnen, Erinnerung erledigt
-        async sayThanks() {
-          Thanks.open(Services.wm.getMostRecentWindow("mail:3pane"));
+        // „Danke sagen“ in den Einstellungen: PayPal bzw. Buy Me a Coffee
+        // öffnen, Erinnerung erledigt
+        async sayThanks(provider) {
+          Thanks.open(Services.wm.getMostRecentWindow("mail:3pane"), provider == "paypal" ? "paypal" : "bmc");
         },
         // Wetter: Ortsvorschläge beim Tippen und gewählten Ort übernehmen
         async searchPlaces(text) {

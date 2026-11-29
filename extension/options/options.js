@@ -354,9 +354,44 @@ async function render() {
   // Knopf wie im Comment Ranker: goldener Ring, Tasse mit Dampf (coffee-button.js)
   const thanks = coffeeButton(el("button", { type: "button", id: "s-thanks", class: settings.thanksDue ? "thanks due" : "thanks" }),
     t("Say Thanks"), "../about/coffee.svg");
-  thanks.addEventListener("click", () => {
-    thanks.classList.remove("due");
-    api.sayThanks();
+  // Klick öffnet unter dem Knopf eine Sprechblase mit PayPal und Buy Me a
+  // Coffee (Entscheidung des Maintainers 24.11.2026, Variante A), die Spitze
+  // zeigt auf den Knopf; zu mit Klick daneben, Escape oder erneutem Klick.
+  // Erst der Klick auf einen Anbieter erledigt die Erinnerung
+  const pop = el("div", { class: "thanks-pop", id: "thanks-pop", role: "dialog", "aria-label": t("Say Thanks") }, thanksPayButtons("../about/"));
+  pop.inert = true;
+  thanks.setAttribute("aria-expanded", "false");
+  thanks.setAttribute("aria-controls", "thanks-pop");
+  const setPop = show => {
+    if (show) {
+      // Spitze über die Mitte des Knopfs, Blase knapp darunter
+      const box = wrap.getBoundingClientRect(), b = thanks.getBoundingClientRect();
+      pop.style.top = `${Math.round(b.bottom - box.top + 11)}px`;
+      pop.style.setProperty("--mt-arrow-x", `${Math.round(b.left + b.width / 2 - (box.right - 6 - pop.offsetWidth))}px`);
+    }
+    wrap.classList.toggle("open", show);
+    pop.inert = !show;
+    thanks.setAttribute("aria-expanded", String(show));
+  };
+  thanks.addEventListener("click", () => setPop(!wrap.classList.contains("open")));
+  for (const pay of pop.querySelectorAll(".pay-btn")) {
+    pay.addEventListener("click", () => {
+      thanks.classList.remove("due");
+      api.sayThanks(pay.dataset.provider);
+      setPop(false);
+    });
+  }
+  document.addEventListener("pointerdown", event => {
+    if (wrap.classList.contains("open") && !pop.contains(event.target) && !thanks.contains(event.target)) {
+      setPop(false);
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key == "Escape" && wrap.classList.contains("open")) {
+      event.preventDefault();
+      setPop(false);
+      thanks.focus();
+    }
   });
   const thanksText = el("div", { class: "text" },
     el("span", { class: "label", textContent: t("Do you like halo.spaces?") }),
@@ -364,8 +399,9 @@ async function render() {
     // um (Deutsch schon bei 640 px, „Weitermachen.“ allein in Zeile zwei)
     el("span", { class: "hint sentences" }, ...t("halo.spaces is free and made in spare time. A coffee helps keep it going.")
       .split(/(?<=[.!?])\s+/).map(text => el("span", { textContent: text }))));
-  main.append(el("h2", { textContent: t("Support halo.spaces") }),
-    el("section", { class: "support" }, el("div", { class: "row", id: "row-thanks" }, thanksText, thanks)));
+  const wrap = el("div", { class: "support-wrap" },
+    el("section", { class: "support" }, el("div", { class: "row", id: "row-thanks" }, thanksText, thanks)), pop);
+  main.append(el("h2", { textContent: t("Support halo.spaces") }), wrap);
   updateDependent(false);
 }
 

@@ -19,7 +19,7 @@
 // erinnert. Ist eine Erinnerung fällig, bekommt das Symbol von Hilfe →
 // halo.spaces einen Punkt in der Spendenfarbe und „Danke sagen“ im
 // Info-Fenster und in den Einstellungen einen Ring. Ein Klick auf „Danke
-// sagen“ gilt als erledigt (höchstens einmal am Tag), ebenso eine Erinnerung,
+// sagen“ und dann auf PayPal oder Buy Me a Coffee gilt als erledigt (höchstens einmal am Tag), ebenso eine Erinnerung,
 // die THANKS_SHOW_DAYS Nutzungstage unbeachtet blieb – sie leuchtet also nie
 // dauerhaft. Ob jemand wirklich spendet, wissen wir nicht (gewollt).
 const THANKS_BRANCH = "extensions.mailcards.thanks.";
@@ -91,17 +91,19 @@ const Thanks = {
     Services.prefs.setStringPref(THANKS_ACK_DAY_PREF, today);
     Services.prefs.setIntPref(THANKS_COUNT_PREF, this.count() + 1);
   },
-  // Spendenseite im Standardbrowser öffnen (loadURI braucht seit Thunderbird
-  // 140 einen Principal und tat ohne ihn nichts)
-  open(w) {
+  // Spendenseite im Standardbrowser öffnen: „paypal“ oder sonst Buy Me a
+  // Coffee (loadURI braucht seit Thunderbird 140 einen Principal und tat ohne
+  // ihn nichts)
+  open(w, provider = "bmc") {
     this.ack();
+    const url = provider == "paypal" ? PAYPAL_URL : DONATE_URL;
     const main = Services.wm.getMostRecentWindow("mail:3pane") || w;
     if (typeof main?.openLinkExternally == "function") {
-      main.openLinkExternally(DONATE_URL);
+      main.openLinkExternally(url);
     } else {
       Cc["@mozilla.org/uriloader/external-protocol-service;1"]
         .getService(Ci.nsIExternalProtocolService)
-        .loadURI(Services.io.newURI(DONATE_URL), Services.scriptSecurityManager.getSystemPrincipal());
+        .loadURI(Services.io.newURI(url), Services.scriptSecurityManager.getSystemPrincipal());
     }
   },
   // Symbol mit Punkt für Hilfe → halo.spaces (macOS-Menüleiste kann nur ein

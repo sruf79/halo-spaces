@@ -393,3 +393,86 @@ button.accent {
   display: block;
 }
 
+
+/* „Say Thanks“ öffnet darunter eine Sprechblase mit PayPal und Buy Me a
+   Coffee (Entscheidung des Maintainers 24.11.2026, Variante A): Bauart wie
+   die halo-Popover (Grund und Haarlinie wie --mt-popover-* in
+   userChrome.css, Radius 20 px, Schatten wie #mcNewPopup .mc-pop, im
+   Dunkeln stärker), nur die zwei Kapseln (32 px, 10 px Abstand), Innenabstand
+   14 px. Lage und Spitze setzt options.js. Die Blase liegt außerhalb der
+   Karte (die schneidet mit overflow ab); unten wächst Platz für sie mit */
+:root {
+  --mt-popover-bg: #F9F9F9;
+  --mt-popover-border: #DBDBDB;
+  --mt-popover-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-popover-bg: #1A1A1A;
+    --mt-popover-border: rgba(166, 166, 166, 0.8);
+    --mt-popover-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), 0 1px 4px rgba(0, 0, 0, 0.4);
+  }
+}
+
+.support-wrap {
+  position: relative;
+  padding-bottom: 0;
+  transition: padding-bottom 200ms ease;
+}
+
+.support-wrap.open {
+  padding-bottom: 84px;
+}
+
+.thanks-pop {
+  /* Kapseln kleiner als im Info-Fenster (thanks-pay.css) */
+  --mt-pay-h: 32px;
+  --mt-pay-paypal-h: 17px;
+  --mt-pay-bmc-h: 19px;
+  --mt-pay-bmc-dark-h: 20px;
+  position: absolute;
+  inset-inline-end: 6px;
+  z-index: 5;
+  width: 330px;
+  max-width: calc(100% - 12px);
+  padding: 14px;
+  border: 0.5px solid var(--mt-popover-border);
+  border-radius: 20px;
+  background: var(--mt-popover-bg);
+  box-shadow: var(--mt-popover-shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 150ms ease, transform 150ms ease, visibility 0s linear 150ms;
+}
+
+.support-wrap.open .thanks-pop {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 150ms ease, transform 150ms ease, visibility 0s;
+}
+
+/* Spitze über der Mitte des Knopfs */
+.thanks-pop::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: calc(var(--mt-arrow-x, 50%) - 7px);
+  width: 13px;
+  height: 13px;
+  background: var(--mt-popover-bg);
+  border-top: 0.5px solid var(--mt-popover-border);
+  border-left: 0.5px solid var(--mt-popover-border);
+  border-top-left-radius: 3px;
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .support-wrap,
+  .thanks-pop,
+  .support-wrap.open .thanks-pop {
+    transition: none;
+  }
+}

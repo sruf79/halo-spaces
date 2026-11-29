@@ -12,3 +12,15 @@ Weather data by Open-Meteo.com (https://open-meteo.com/), licensed under
 Creative Commons Attribution 4.0 International (CC BY 4.0,
 https://creativecommons.org/licenses/by/4.0/). The weather symbols in
 extension/icons/weather are drawn for halo.spaces.
+
+Donation buttons (Say Thanks)
+
+paypal-color.svg is the PayPal logo, used unmodified, from
+https://www.paypalobjects.com/paypal-ui/logos/svg/paypal-color.svg.
+PayPal and the PayPal logo are trademarks of PayPal, Inc.
+
+bmc-full-logo.svg is "SVG Files/bmc-full-logo.svg" and bmc-logo-dunkel.png
+is a crop of "Buttons & Icons/black-button.png" (pixels unchanged), both
+from the Buy Me a Coffee brand package (https://buymeacoffee.com/brand,
+"LOGO AND GRAPHICS"). Buy Me a Coffee and its logo are trademarks of
+Buy Me a Coffee.

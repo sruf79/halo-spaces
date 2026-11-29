@@ -4628,6 +4628,30 @@ def compose_checks(m, results):
         return tokens and reorder_ok and ac_ok, f"{res}"
     check("Verfassen: Anhänge-anordnen-Panel als Popover (Fläche, Haarlinie, Radius 20) mit grauen halo-Symbolen, Adressvorschläge als Menü ohne bläulichen Rand", compose_panels, results)
 
+    def compose_smiley_rows():
+        # Smiley-Menü der Formatleiste mit denselben Zeilen wie das Einfügen-Menü daneben (Rundgang 28.11.2026: 26 statt 24 px)
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          Services.prefs.setBoolPref("extensions.mailcards.composeFormatBar", true);
+          try { return await withCompose({}, async (cw, cd) => {
+            const rows = async (popId, btnId) => { const p = cd.getElementById(popId), b = cd.getElementById(btnId);
+              if (!p || !b) return null; p.openPopup(b, "after_start"); await till(() => p.state == "open", 3000); await ruhig(300);
+              const it = [...p.children].filter(x => x.localName == "menuitem" && x.getBoundingClientRect().height > 0);
+              const r = { n: it.length, h: [...new Set(it.map(x => Math.round(x.getBoundingClientRect().height)))],
+                          icon: it[0] ? (() => { const ic = it[0].querySelector(".menu-icon"); const q = ic?.getBoundingClientRect();
+                            return ic ? [Math.round(q.width), Math.round(q.height), csOf(ic).marginTop, csOf(ic).marginBottom] : null; })() : null,
+                          pad: it[0] ? [csOf(it[0]).paddingTop, csOf(it[0]).paddingBottom, csOf(it[0]).minHeight] : null,
+                          cls: it[0]?.className,
+                          // Text nicht beschnitten: die Textzeile ragt nicht über die Menüzeile hinaus
+                          clip: it.filter(x => { const t = x.querySelector(".menu-text")?.getBoundingClientRect(), q = x.getBoundingClientRect();
+                            return t && (t.top < q.top - 0.5 || t.bottom > q.bottom + 0.5); }).length };
+              p.hidePopup(); await till(() => p.state == "closed", 3000); await ruhig(200); return r; };
+            return { smiley: await rows("smileyPopup", "smileButtonMenu"), insert: await rows("InsertPopup", "InsertPopupButton") }; });
+          } finally { Services.prefs.clearUserPref("extensions.mailcards.composeFormatBar"); }""")
+        s, i = res.get("smiley") or {}, res.get("insert") or {}
+        ok = bool(s.get("n")) and bool(i.get("n")) and s.get("h") == i.get("h") and not s.get("clip")
+        return ok, f"{res}"
+    check("Verfassen: Smiley-Menü der Formatleiste mit denselben Zeilenhöhen wie das Einfügen-Menü, Emoji nicht beschnitten", compose_smiley_rows, results)
+
     def compose_suggest_rows():
         # Empfänger-Vorschläge wie die übrigen Menüzeilen (22 px, 5 px vom Rand, 10 px Innenabstand, Radius 6, 13 px, Auswahl in
         # Akzentfarbe); je Zeile „Name — Adresse“ mit grauer Adresse (markiert alles weiß), ohne Namen nur die Adresse, kein

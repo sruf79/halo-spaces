@@ -1,0 +1,24 @@
+/* Standard-Tooltip eines Dokuments (title-Attribut, z. B. an den Knöpfen der
+   Toolbar): Thunderbird legt ihn als anonymen Inhalt an, dort wirken weder
+   theme.css (User-Sheet) noch parts.css (Author-Sheet), nur Stilblätter der
+   Stufe AGENT – darum dieses eigene Stilblatt (oberflaeche.js). Gestaltung wie
+   die übrigen Tooltips in userChrome.css: Fläche und Rand des Popovers,
+   12 px Radius, 12 px Schrift. Die --mt-Farben erbt er von der Wurzel des
+   Fensters; fehlen sie, gelten dieselben Werte als Ersatz */
+@namespace url("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul");
+
+tooltip[default][page] {
+  appearance: none !important;
+  background: var(--mt-popover-bg, light-dark(#F9F9F9, #1A1A1A)) !important;
+  color: var(--mt-text, light-dark(#1D1D1F, #F5F5F7)) !important;
+  border: 0.5px solid var(--mt-popover-border, light-dark(#DBDBDB, rgba(166, 166, 166, 0.8))) !important;
+  border-radius: var(--mt-radius-popup, 12px) !important;
+  box-shadow: none !important;
+  padding: 4px 10px !important;
+  font: calc(12px * var(--mt-font-scale, 1)) var(--mt-font, -apple-system, sans-serif) !important;
+}
+
+tooltip[default][page] > .tooltip-label {
+  color: inherit !important;
+  margin: 0 !important;
+}

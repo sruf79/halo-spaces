@@ -5672,8 +5672,17 @@ def dialog_checks(m, results):
           const dw = await winUrl("aboutDialog.xhtml"); if (!dw) throw new Error("About-Fenster nicht offen");
           try { const dd = dw.document; await bis(() => dd.getElementById("version")?.textContent && dw.__mcTheme, "About-Fenster mit Design", 8000); await ruhig(300);
             const cs = id => csOf(dd.getElementById(id));
-            const link = dd.querySelector("#bottomBox .text-link"), ls = csOf(link), btn = cs("checkForUpdatesButton");
-            return { head: cs("aboutDialogContainer").backgroundColor, client: cs("clientBox").backgroundColor,
+            // Verweis in Akzentfarbe: „Release notes“ neben der Version (die Rechtsverweise unten sind seit dem Umbau grau)
+            const link = dd.querySelector("#releasenotes"), ls = csOf(link), btn = cs("checkForUpdatesButton");
+            const R = id => { const r = dd.getElementById(id).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+            const mid = r => Math.round(r[0] + r[2] / 2);
+            const help = [...dd.querySelectorAll("#contributeDesc > a.text-link")].map(a => { const c = csOf(a), r = a.getBoundingClientRect();
+              return [Math.round(r.height), c.borderTopLeftRadius, c.backgroundColor]; });
+            const lay = { win: [dw.innerWidth, dw.innerHeight], scroll: dd.documentElement.scrollHeight, card: dd.documentElement.hasAttribute("mc-card-window"),
+              logo: R("leftBox"), right: R("rightBox"), help, bottomLink: csOf(dd.querySelector(".bottom-link")).color,
+              secondary: colorOf(dd, "var(--mt-text-secondary)") };
+            lay.mids = [mid(lay.logo), mid(lay.right), Math.round(dw.innerWidth / 2)];
+            return { lay, head: cs("aboutDialogContainer").backgroundColor, client: cs("clientBox").backgroundColor,
                      codename: cs("codenameLogo").display, link: ls.color, deco: ls.textDecorationLine,
                      btn: [btn.minHeight, btn.borderTopLeftRadius, btn.backgroundColor],
                      window: colorOf(dd, "var(--mt-window)", "backgroundColor"), accent: colorOf(dd, "var(--mt-accent)"),
@@ -5682,8 +5691,15 @@ def dialog_checks(m, results):
         ok = (same_color(res["head"], res["window"]) and same_color(res["client"], res["window"]) and res["codename"] == "none"
               and same_color(res["link"], res["accent"]) and res["deco"] == "none"
               and res["btn"][:2] == ["30px", "999px"] and same_color(res["btn"][2], res["control"]))
-        return ok, f"{res}"
-    check("Über Thunderbird: eine Fläche in Fensterfarbe ohne Codename-Plakette, Links ohne Unterstreichung, Knöpfe als Kapsel", about_dialog, results)
+        # Aufbau wie das Über-Fenster einer Mac-App (Freigabe 15.11.2026): eine Spalte mittig, Logo 96 px über dem Schriftzug,
+        # Spenden und Mitmachen als graue 30-px-Kapseln, Rechtsverweise grau, nichts abgeschnitten, ohne Titelleiste (macOS)
+        lay = res["lay"]
+        ok_lay = (lay["logo"][2:] == [96, 96] and lay["logo"][1] + 96 <= lay["right"][1] and max(lay["mids"]) - min(lay["mids"]) <= 2
+                  and len(lay["help"]) == 2 and all(h[0] == 30 and h[1] == "999px" and same_color(h[2], res["control"]) for h in lay["help"])
+                  and same_color(lay["bottomLink"], lay["secondary"]) and lay["scroll"] <= lay["win"][1] and lay["card"] == (sys.platform == "darwin"))
+        return ok and ok_lay, f"{res}"
+    check("Über Thunderbird: eine Fläche in Fensterfarbe ohne Codename-Plakette, Links ohne Unterstreichung, Knöpfe als Kapsel; "
+          "eine Spalte mittig (Logo 96 px, Schriftzug, Version), Spenden und Mitmachen als graue Kapseln, Rechtsverweise grau, ohne Titelleiste", about_dialog, results)
 
     def import_export():
         # Import und Export (about:import): Fläche in Fensterfarbe wie die übrigen Tabs, dunkel nicht Firefox-Blauschwarz #18181B
@@ -16945,6 +16961,126 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Rückfrage: Fenstertitel leer, wenn er die Überschrift im Dialog wiederholt (macOS), sonst Titel in der Titelleiste", prompt_title, results)
 
+    def prompt_pattern():
+        # Rückfragen nach einem Muster (Variante A, Maintainer 16.11.2026): als eigenes Fenster und als Kachel im Fenster
+        # ohne Symbol (kein Fragezeichen, kein Globus), fetter Titel, Text darunter, Beschriftung grau über dem Feld;
+        # das Fenster ohne Kopfstreifen (macOS), Rand 20 px, alles ganz sichtbar; „Ordner komprimieren“ ebenso ohne Symbol
+        m.js(r"""
+          w.__mcPattern = {};
+          const P = Services.prompt;
+          const measure = (sub, key) => {
+            try { measureIn(sub, key); } catch (e) { w.__mcPattern[key] = { error: String(e) }; }
+            try { sub.document.getElementById("commonDialog").cancelDialog(); } catch {}
+          };
+          const measureIn = (sub, key) => {
+            const dd = sub.document, dl = dd.getElementById("commonDialog"), cs = e => sub.getComputedStyle(e);
+            const R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+            const vis = e => !!e && cs(e).display != "none" && e.getBoundingClientRect().width > 0;
+            const icon = dd.getElementById("iconContainer"), globe = dd.querySelector("#titleContainer > .titleIcon");
+            const title = dd.getElementById("infoTitle").textContent ? dd.getElementById("infoTitle") : dd.querySelector("#titleContainer");
+            const label = dd.getElementById("loginLabel"), field = dd.getElementById("loginTextbox"), box = dd.getElementById("checkbox");
+            const btns = ["accept", "cancel", "extra1"].map(k => dl.getButton(k)).filter(b => b && !b.hidden && b.getBoundingClientRect().width).map(R);
+            const sec = dd.createElement("div"); sec.style.color = "var(--mt-text-secondary)"; dd.body.append(sec);
+            const secColor = cs(sec).color; sec.remove();
+            const out = { win: [sub.innerWidth, sub.innerHeight], card: dd.documentElement.hasAttribute("mc-card-window"),
+              sub: dd.documentElement.hasAttribute("subdialog"),
+              icon: vis(icon), globe: vis(globe), titleWeight: title ? cs(title).fontWeight : null, title: title ? R(title) : null,
+              body: R(dd.getElementById("infoBody")), label: vis(label) ? R(label) : null, field: vis(field) ? R(field) : null,
+              labelColor: vis(label) ? cs(label).color : null, secColor, btns, checkbox: vis(box) ? R(box) : null,
+              scroll: [dd.documentElement.scrollWidth, dd.documentElement.scrollHeight] };
+            w.__mcPattern[key] = out;
+          };
+          const obs = (sub, topic) => {
+            if (topic != "domwindowopened") return;
+            sub.addEventListener("load", () => {
+              if (!/commonDialog/.test(sub.location.href)) return;
+              Services.ww.unregisterNotification(obs);
+              sub.setTimeout(() => measure(sub, "window"), 900);
+            }, { once: true });
+          };
+          Services.ww.registerNotification(obs);
+          w.__mcPatternObs = obs;
+          // (Anmeldung und Eingabe als eigenes Fenster fängt Marionette als Nutzerdialog ab – hier Frage mit drei Knöpfen
+          // und Kästchen, die Felder prüft die Kachel unten)
+          w.setTimeout(() => P.asyncConfirmEx(w.browsingContext.top, P.MODAL_TYPE_WINDOW, "Nachricht speichern", "Möchten Sie die Nachricht speichern?",
+            P.BUTTON_TITLE_SAVE * P.BUTTON_POS_0 + P.BUTTON_TITLE_CANCEL * P.BUTTON_POS_1 + P.BUTTON_TITLE_DONT_SAVE * P.BUTTON_POS_2,
+            null, null, null, "Nicht mehr fragen", false), 0);
+          return 1;""")
+        # solange die Rückfrage offen ist, kein Marionette-Befehl (er würde sie als Nutzerdialog schließen);
+        # sie misst sich nach 900 ms selbst und schließt sich dann (feste Pause, darum hier abwarten)
+        time.sleep(2.5)
+        res = None
+        for _ in range(40):
+            res = m.js("return w.__mcPattern.window || null;")
+            if res:
+                break
+            time.sleep(0.25)
+        m.js("try { Services.ww.unregisterNotification(w.__mcPatternObs); } catch {} delete w.__mcPatternObs; return 1;")
+        out = {"window": res}
+        # dieselbe Anmeldung als Kachel im Hauptfenster: misst und schließt sich selbst (wie oben)
+        m.js(r"""
+          await toMail(); await wait(300);
+          const host = d.getElementById("mcDialogBox");
+          if (!host) { w.__mcPattern.sheet = "keine Kachel"; return 1; }
+          const onOpen = () => {
+            w.removeEventListener("dialogopen", onOpen, true);
+            w.setTimeout(() => {
+              const fr = host.querySelector(".dialogFrame"), sub = fr?.contentWindow, dd = sub?.document;
+              try {
+                const cs = e => sub.getComputedStyle(e), vis = e => !!e && cs(e).display != "none" && e.getBoundingClientRect().width > 0;
+                const R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+                const label = dd.getElementById("loginLabel"), sec = dd.createElement("div"); sec.style.color = "var(--mt-text-secondary)"; dd.body.append(sec);
+                w.__mcPattern.sheet = { icon: vis(dd.getElementById("iconContainer")), globe: vis(dd.querySelector("#titleContainer > .titleIcon")),
+                  title: dd.querySelector("#titleContainer")?.textContent?.trim(), label: R(label), field: R(dd.getElementById("loginTextbox")),
+                  labelColor: cs(label).color, secColor: cs(sec).color };
+                sec.remove();
+              } catch (e) { w.__mcPattern.sheet = { error: String(e) }; }
+              try { dd.getElementById("commonDialog").cancelDialog(); } catch {}
+            }, 900);
+          };
+          w.addEventListener("dialogopen", onOpen, true);
+          w.setTimeout(() => Services.prompt.asyncPromptUsernameAndPassword(w.browsingContext, Ci.nsIPromptService.MODAL_TYPE_INTERNAL_WINDOW, "Anmeldung",
+            "Bitte melden Sie sich bei mail.example.invalid an.", "", "", null, false).catch(() => {}), 100);
+          return 1;""")
+        time.sleep(3)
+        for _ in range(20):
+            out["sheet"] = m.js("return w.__mcPattern.sheet || null;")
+            if out["sheet"]:
+                break
+            time.sleep(0.25)
+        out["compact"] = m.js(COMPOSE_CHECK_JS + r"""
+          const bag = Cc["@mozilla.org/hash-property-bag;1"].createInstance(Ci.nsIWritablePropertyBag2); bag.setPropertyAsAString("compactSize", "120 MB");
+          later(() => w.openDialog("chrome://messenger/content/compactFoldersDialog.xhtml", "", "chrome,dialog,centerscreen", bag));
+          const dw = await winUrl("compactFoldersDialog"); if (!dw) throw new Error("Komprimieren nicht offen");
+          try {
+            await bis(() => dw.document.getElementById("compactFoldersText")?.textContent, "Komprimieren mit Text", 5000); await ruhig(700);
+            const dd = dw.document, dl = dd.getElementById("folderCompactDialog");
+            const R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+            const img = dd.querySelector("#contentWrapper > img");
+            return { win: [dw.innerWidth, dw.innerHeight], card: dd.documentElement.hasAttribute("mc-card-window"),
+              icon: dw.getComputedStyle(img).display != "none", text: R(dd.getElementById("compactFoldersText")),
+              btns: ["accept", "cancel", "extra1"].map(k => R(dl.getButton(k))), scroll: [dd.documentElement.scrollWidth, dd.documentElement.scrollHeight] };
+          } finally { dw.close(); await ruhig(300); }""")
+        mac = sys.platform == "darwin"
+
+        def edges(win, first, btns, below):
+            # Text und Knöpfe bündig mit demselben Rand links und rechts (20 px), Knöpfe unter dem Inhalt, nichts ragt heraus
+            left = first[0]
+            return (18 <= left <= 22 and min(b[0] for b in btns) == left and win[0] - max(b[2] for b in btns) == left
+                    and all(b[1] >= below for b in btns) and max(b[3] for b in btns) <= win[1] - 16)
+        wd, sh, cp = out.get("window") or {}, out.get("sheet") or {}, out.get("compact") or {}
+        ok_w = (isinstance(wd, dict) and not wd.get("error") and wd["card"] == mac and not wd["icon"] and int(wd["titleWeight"]) >= 600
+                and wd["title"][0] == wd["body"][0] == wd["checkbox"][0] and wd["title"][3] <= wd["body"][1] < wd["checkbox"][1]
+                and wd["body"][2] <= wd["win"][0] - wd["title"][0] and wd["scroll"] == wd["win"] and len(wd["btns"]) == 3
+                and edges(wd["win"], wd["title"], wd["btns"], wd["checkbox"][3] + 12) and (not mac or 30 <= wd["title"][1] <= 40))
+        ok_s = (isinstance(sh, dict) and not sh.get("error") and not sh["icon"] and not sh["globe"] and sh["title"] == "Anmeldung"
+                and sh["label"][3] <= sh["field"][1] and sh["label"][0] == sh["field"][0] and same_color(sh["labelColor"], sh["secColor"])
+                and sh["field"][3] - sh["field"][1] == 30)
+        ok_c = (isinstance(cp, dict) and cp["card"] == mac and not cp["icon"] and cp["scroll"] == cp["win"]
+                and cp["text"][2] <= cp["win"][0] - cp["text"][0] and edges(cp["win"], cp["text"], cp["btns"], cp["text"][3] + 12))
+        return ok_w and ok_s and ok_c, f"Fenster {ok_w}, Kachel {ok_s}, Komprimieren {ok_c}: {out}"
+    check("Rückfragen: ein Muster als Fenster und als Kachel – ohne Symbol und Globus, Titel fett, Beschriftung grau über dem Feld, Fenster ohne Kopfstreifen mit 20 px Rand, alles ganz sichtbar; „Ordner komprimieren“ ohne Symbol", prompt_pattern, results)
+
     def unsubscribe_identity():
         # nur Abmelde-Mail (mailto, z. B. LISTSERV): Absender ist die Identität,
         # an die die Mail ging, nicht die erste/Standard-Identität. Das
@@ -26743,10 +26879,10 @@ Neu
     check("Vorschau: HTML-Zeichen (&zwnj; …) aufgelöst", preview_entities, results)
 
     def tooltip_style():
-        # Tooltips nativ wie im System (keine eigene Fläche, kein Radius) – auch an der Toolbar; unter Windows
-        # zeichnet Thunderbird den Standard-Tooltip selbst (appearance none, Radius 4 px wie Windows 11), dort zählt nur der Kontrast;
-        # Schrift und Fläche aus denselben Systemfarben, also lesbar hell wie dunkel
-        # (früher dunkle Schrift auf dunklem Tooltip). Der Termin-Tooltip im Kalender ist eine eigene Prüfung.
+        # Tooltips wie die übrigen halo-Popups (Freigabe des Maintainers 15.11.2026, „Kleine Original-Fenster“): Fläche und
+        # Rand des Popovers, Radius 12 px, Schrift 12 px – überall gleich (Toolbar, Mailkopf, Standard-Tooltips), auf allen
+        # Systemen. Fläche und Schrift aus denselben --mt-Farben, also lesbar hell wie dunkel (früher dunkle Schrift auf
+        # dunklem System-Tooltip). Der Termin-Tooltip im Kalender ist eine eigene Prüfung.
         res = m.js(MESSAGE_JS + '''
           const md = a3.messageBrowser.contentDocument;
           const out = {};
@@ -26754,19 +26890,26 @@ Neu
                         ...[d, a3.document].flatMap(x => [...x.querySelectorAll("tooltip[default]")]).map((t, i) => ["default" + i, t])];
           for (const [name, tip] of tips) {
             if (!tip) continue;
-            const cs = tip.ownerDocument.defaultView.getComputedStyle(tip);
-            out[name] = { app: cs.appearance, bg: cs.backgroundColor, color: cs.color, radius: cs.borderTopLeftRadius };
+            const dv = tip.ownerDocument.defaultView, cs = dv.getComputedStyle(tip);
+            const ref = tip.ownerDocument.createElement("div"); ref.style.backgroundColor = "var(--mt-popover-bg)";
+            tip.ownerDocument.documentElement.append(ref); const want = dv.getComputedStyle(ref).backgroundColor; ref.remove();
+            out[name] = { app: cs.appearance, bg: cs.backgroundColor, want, color: cs.color, radius: cs.borderTopLeftRadius, size: cs.fontSize };
           }
           const li = md.querySelector("#messageHeader li.header-recipient");
           out.title = li?.title;
+          // Standard-Tooltip der Toolbar-Knöpfe ist anonymer Inhalt: nur das AGENT-Stilblatt erreicht ihn
+          const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const ext = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local");
+          out.agent = !!ext && sss.sheetRegistered(Services.io.newURI(`resource://mailcards/tooltip.css?v=${ext.version}`), sss.AGENT_SHEET);
           return out;''')
         tips = {k: v for k, v in res.items() if isinstance(v, dict)}
         bad = [k for k, t in tips.items()
-               if (sys.platform == "darwin" and t["app"] == "none")
-               or (sys.platform != "win32" and t["radius"] not in ("0px", "")) or contrast(t["color"], t["bg"]) < 4.5]
-        ok = "mail" in tips and "message" in tips and not bad and "@" in (res.get("title") or "")
+               if t["app"] != "none" or t["radius"] != "12px" or not same_color(t["bg"], t["want"]) or t["size"] != "12px"
+               or contrast(t["color"], t["bg"]) < 4.5]
+        ok = "mail" in tips and "message" in tips and not bad and "@" in (res.get("title") or "") and res.get("agent") is True
         return ok, f"abweichend={bad} " + ", ".join(f"{k}: Kontrast {contrast(t['color'], t['bg']):.1f}" for k, t in tips.items()) + f" {res}"
-    check("Tooltips: nativ wie im System mit lesbarer Schrift", tooltip_style, results)
+    check("Tooltips: wie die halo-Popups (Fläche und Rand des Popovers, Radius 12 px, Schrift 12 px) mit lesbarer Schrift", tooltip_style, results)
 
     def search_no_hover():
         # Suchfelder ohne Hover-Zustand (Entscheidung des Maintainers, AGENTS.md → CSS): Feld und Lupe

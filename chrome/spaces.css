@@ -8527,6 +8527,125 @@ dialog separator.groove:not([orient="vertical"]) {
   }
 }
 
+/* ---------- Rückfragen nach einem Muster (Variante A, 16.11.2026) ----------
+   als eigenes Fenster und als Kachel im Fenster innen gleich: kein Symbol
+   (weder Warndreieck noch Fragezeichen noch Globus), fetter Titel, darunter
+   der Text, Felder mit grauer Beschriftung darüber; „Ordner komprimieren“
+   ebenso. Das eigene Fenster hat keinen Kopfstreifen (Kartenfenster,
+   implementation.js CARD_WINDOWS), Rand 20 px */
+:root#commonDialogWindow:not([subdialog]) #iconContainer,
+#folderCompactDialog #contentWrapper > img {
+  display: none !important;
+}
+
+:root#commonDialogWindow #titleContainer > .titleIcon {
+  display: none !important;
+}
+
+:root#commonDialogWindow #titleContainer > #titleCropper {
+  translate: none !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) dialog#commonDialog {
+  /* 16 + 4 px: siehe parts.css (Knöpfe bündig mit dem Text) */
+  padding: 8px 16px 20px !important;
+  min-width: 0 !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) :is(#dialogGrid, .dialogRow:not([hidden])) {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #infoContainer {
+  margin: 0 !important;
+  /* Fenster mindestens 360 px: drei Knöpfe mit Abstand vor „Don't Save“ */
+  min-width: 320px !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #infoTitle {
+  margin: 0 0 4px !important;
+  font-weight: 600 !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #infoBody {
+  margin: 0 !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) :is(#loginContainer, #password1Container) {
+  margin-block-start: 12px !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #loginLabel[value=""] {
+  display: none !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) :is(#loginLabel, #password1Label) {
+  margin: 0 0 4px !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) :is(#loginTextbox, #password1Textbox) {
+  margin: 0 !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #checkboxContainer {
+  margin-block-start: 12px !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #checkboxContainer > div:empty {
+  display: none !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #checkbox {
+  margin: 0 !important;
+}
+
+/* Felder 30 px wie die Knöpfe (E28), beide Formen */
+:root#commonDialogWindow :is(#loginTextbox, #password1Textbox) {
+  box-sizing: border-box !important;
+  height: var(--mt-field-h, 30px) !important;
+}
+
+/* Beschriftung der Felder grau wie im Konto-Assistenten (beide Formen) */
+:root#commonDialogWindow :is(#loginLabel, #password1Label) {
+  color: var(--mt-text-secondary) !important;
+}
+
+/* Text und Kästchen mit der Maus markierbar statt das Fenster zu verschieben */
+:root#commonDialogWindow[mc-card-window] :is(#infoBody, #infoTitle, checkbox),
+#folderCompactDialog :is(#compactFoldersText, checkbox) {
+  -moz-window-dragging: no-drag;
+}
+
+#folderCompactDialog {
+  padding: 8px 16px 20px !important;
+}
+
+/* schmal wie eine Rückfrage (Thunderbird: 750 px breit) */
+:root:has(> body > #folderCompactDialog) {
+  min-inline-size: 0 !important;
+}
+
+body:has(> #folderCompactDialog) {
+  inline-size: 480px !important;
+  min-inline-size: 0 !important;
+}
+
+#folderCompactDialog #contentWrapper {
+  display: block !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+#folderCompactDialog #compactFoldersText {
+  margin: 0 0 12px !important;
+}
+
+#folderCompactDialog #neverAskCheckbox {
+  margin: 0 !important;
+}
+
 /* ---------- Termin- und Aufgaben-Fenster wie Apple Kalender ---------- */
 #event-toolbox,
 #event-toolbar {

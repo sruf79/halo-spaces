@@ -1083,7 +1083,7 @@ SURFACES = [
     S("tooltip-toolbar", "menues", "popup", "Tooltip an einem Toolbar-Knopf („Verfassen“)",
       'await toMail(); const b = toolbarItem("write-message")?.querySelector("button"); if (!b) throw new Error("Knopf fehlt"); return hoverAt(b);',
       cap="popup", after="return await openTip();", hover=1.4,
-      note="Standard-Tooltip des Dokuments (title-Attribut, anonymer Inhalt) – nicht #aHTMLTooltip; gemessen: appearance auto, grau, eckig"),
+      note="Standard-Tooltip des Dokuments (title-Attribut, anonymer Inhalt) – nicht #aHTMLTooltip; gestaltet über extension/tooltip.css (AGENT)"),
 
     # ------------------------------------------------------------ Kalender
     S("kal-tag", "kalender", "bereich", "Kalender: Tag",

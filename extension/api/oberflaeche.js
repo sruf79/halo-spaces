@@ -1584,6 +1584,17 @@ class EnhancerOberflaeche {
           sss.unregisterSheet(parts, sss.AUTHOR_SHEET);
         }
       });
+      // Standard-Tooltip (anonymer Inhalt) wie die übrigen Tooltips – dort
+      // wirken nur Stilblätter der Stufe AGENT (siehe tooltip.css)
+      const tip = Services.io.newURI(`resource://mailcards/tooltip.css?v=${extensionVersion}`);
+      if (!sss.sheetRegistered(tip, sss.AGENT_SHEET)) {
+        sss.loadAndRegisterSheet(tip, sss.AGENT_SHEET);
+      }
+      this.restorers.push(() => {
+        if (sss.sheetRegistered(tip, sss.AGENT_SHEET)) {
+          sss.unregisterSheet(tip, sss.AGENT_SHEET);
+        }
+      });
       // Textfläche des Verfassen-Fensters (about:blank?compose) dunkel in der
       // Fläche des Fensters – theme.css gilt dort nicht (siehe compose-body.css)
       const body = Services.io.newURI(`resource://mailcards/compose-body.css?v=${extensionVersion}`);

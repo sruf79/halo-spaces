@@ -2581,6 +2581,13 @@ const CARD_WINDOWS = [
   "chrome://messenger/content/folderProps.xhtml",
   "chrome://messenger/content/FilterListDialog.xhtml",
   "chrome://messenger/content/FilterEditor.xhtml",
+  // kleine Original-Fenster ohne eigenen Titel: Rückfragen (nur als eigenes
+  // Fenster, die Kachel im Fenster hat ohnehin keine Titelleiste), „Ordner
+  // komprimieren“ und „Über“
+  "chrome://global/content/commonDialog.xhtml",
+  "chrome://messenger/content/commonDialog.xhtml",
+  "chrome://messenger/content/compactFoldersDialog.xhtml",
+  "chrome://messenger/content/aboutDialog.xhtml",
 ];
 
 function cardWindow(win) {
@@ -2589,6 +2596,10 @@ function cardWindow(win) {
   }
   const root = win.document.documentElement;
   if (!root || root.hasAttribute("mc-card-window")) {
+    return;
+  }
+  // nur eigene Fenster: dieselbe Rückfrage als Kachel im Fenster (Unterdialog) bleibt unberührt
+  if (win.browsingContext?.parent) {
     return;
   }
   root.setAttribute("customtitlebar", "true");

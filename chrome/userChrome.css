@@ -4403,11 +4403,28 @@ menupopup:not(.autoscroller) {
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
 }
 
-/* Tooltips bleiben der native Tooltip des Systems – überall
-   gleich, auch an der Toolbar. Keine eigene Schriftfarbe: Fläche und Schrift
-   kommen beide aus den Systemfarben (InfoBackground/InfoText) derselben
-   Darstellung, so steht nie dunkle Schrift auf dunklem Grund. Ausnahme: der
-   Termin-Tooltip im Kalender (spaces.css) */
+/* Tooltips wie die übrigen halo-Popups (Freigabe 15.11.2026, „Kleine
+   Original-Fenster“): Fläche und Rand des Popovers, 12 px Radius, 12 px
+   Schrift; den leisen Schatten zeichnet macOS um die runde Fläche. Fläche und
+   Schrift kommen beide aus den --mt-Farben derselben Darstellung, so steht nie
+   dunkle Schrift auf dunklem Grund (früher: Fläche des Systems, Schrift aus
+   halo.spaces). Der Termin-Tooltip im Kalender hat eigene Regeln (spaces.css) */
+tooltip:not(#itemTooltip) {
+  appearance: none !important;
+  background: var(--mt-popover-bg) !important;
+  color: var(--mt-text) !important;
+  border: 0.5px solid var(--mt-popover-border) !important;
+  border-radius: var(--mt-radius-popup, 12px) !important;
+  box-shadow: none !important;
+  padding: 4px 10px !important;
+  font: calc(12px * var(--mt-font-scale, 1)) var(--mt-font, -apple-system) !important;
+}
+
+tooltip:not(#itemTooltip) :is(description, label, .tooltip-label) {
+  color: inherit !important;
+  background: transparent !important;
+  margin: 0 !important;
+}
 
 /* Suchfelder ohne Hover-Zustand: die Lupe der Suchleisten (Mailliste,
    Adressbuch, Toolbar; im Schatten-DOM von search-bar) bekommt beim
@@ -6164,12 +6181,134 @@ button[part~="dialog-button"][dlgtype]:not([default])[disabled],
   display: none !important;
 }
 
+/* Aufbau wie das Über-Fenster einer Mac-App (Freigabe 15.11.2026): alles in
+   einer Spalte mittig – Logo (96 px statt 220 px), Name als Schriftzug,
+   Version mit Release Notes, Hinweise; „Make a donation“ und „get involved“
+   als graue Textknöpfe; Rechtsverweise und Markenhinweis klein und grau.
+   Ohne Titelleiste (Kartenfenster, implementation.js CARD_WINDOWS) */
+/* auch der Streifen der Fensterknöpfe oben in Fensterfarbe (dunkel sonst weiß) */
+#aboutDialog,
+#aboutDialog > body {
+  background-color: var(--mt-window) !important;
+}
+
+#aboutDialog #clientBox {
+  flex-direction: column !important;
+  align-items: center !important;
+  padding: 4px 32px 0 !important;
+}
+
+#aboutDialog #leftBox {
+  flex: none !important;
+  min-inline-size: 0 !important;
+  inline-size: 96px !important;
+  min-block-size: 96px !important;
+  block-size: 96px !important;
+  background-size: contain !important;
+  background-position: center !important;
+}
+
+#aboutDialog #rightBox {
+  flex: none !important;
+  margin: 14px 0 0 !important;
+  padding-block-start: 34px !important;
+  background-position: top center !important;
+  background-size: 190px auto !important;
+  max-inline-size: 400px !important;
+  text-align: center !important;
+}
+
+#aboutDialog #rightBox > hbox,
+#aboutDialog #updateBox,
+#aboutDialog #updateBox > vbox > hbox {
+  justify-content: center !important;
+}
+
+#aboutDialog #version {
+  margin-block-start: 8px !important;
+  font-weight: normal !important;
+  color: var(--mt-text-secondary) !important;
+}
+
+#aboutDialog #detailsBox {
+  align-items: center !important;
+  padding-block-start: 4px !important;
+}
+
+#aboutDialog .update-deck-container {
+  position: static !important;
+  justify-content: center !important;
+}
+
+#aboutDialog #updateDeck > :not(.deck-selected) {
+  display: none !important;
+}
+
+#aboutDialog .text-blurb {
+  margin: 0 0 10px !important;
+  text-align: center !important;
+}
+
+#aboutDialog #communityDesc {
+  color: var(--mt-text-secondary) !important;
+}
+
+/* „Want to help? Make a donation or get involved!“: nur die beiden Verweise,
+   als graue Textknöpfe nebeneinander (der Satz drumherum entfällt, die Ziele
+   bleiben dieselben) */
+#aboutDialog #contributeDesc {
+  font-size: 0 !important;
+  display: flex !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  margin-block: 4px 14px !important;
+}
+
+#aboutDialog #contributeDesc > a.text-link {
+  display: inline-block !important;
+  line-height: var(--mt-btn-h, 30px) !important;
+  padding-inline: 16px !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background-color: var(--mt-control) !important;
+  box-shadow: var(--mt-btn-lite-shadow, none) !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 500 !important;
+  text-decoration: none !important;
+}
+
+#aboutDialog #contributeDesc > a.text-link::first-letter {
+  text-transform: uppercase !important;
+}
+
+#aboutDialog #contributeDesc > a.text-link:hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+#aboutDialog #contributeDesc > a.text-link:hover:active {
+  background-color: var(--mt-btn-press) !important;
+  box-shadow: var(--mt-btn-press-in) !important;
+}
+
 #aboutDialog #bottomBox {
-  border-top: var(--mt-hairline) solid var(--mt-pane-line) !important;
+  padding: 4px 24px 6px !important;
+}
+
+#aboutDialog #bottomBox > hbox {
+  gap: 20px !important;
+}
+
+#aboutDialog .bottom-link {
+  margin: 0 !important;
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(12px * var(--mt-font-scale, 1)) !important;
 }
 
 #aboutDialog #trademark {
-  color: var(--mt-text-secondary) !important;
+  color: var(--mt-text-tertiary, var(--mt-text-secondary)) !important;
+  opacity: 1 !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  margin-block: 8px 10px !important;
 }
 
 #aboutDialog #updateDeck button {
@@ -14939,6 +15078,125 @@ dialog separator.groove:not([orient="vertical"]) {
   :root#commonDialogWindow:not([subdialog]) {
     background-color: var(--mt-sheet) !important;
   }
+}
+
+/* ---------- Rückfragen nach einem Muster (Variante A, 16.11.2026) ----------
+   als eigenes Fenster und als Kachel im Fenster innen gleich: kein Symbol
+   (weder Warndreieck noch Fragezeichen noch Globus), fetter Titel, darunter
+   der Text, Felder mit grauer Beschriftung darüber; „Ordner komprimieren“
+   ebenso. Das eigene Fenster hat keinen Kopfstreifen (Kartenfenster,
+   implementation.js CARD_WINDOWS), Rand 20 px */
+:root#commonDialogWindow:not([subdialog]) #iconContainer,
+#folderCompactDialog #contentWrapper > img {
+  display: none !important;
+}
+
+:root#commonDialogWindow #titleContainer > .titleIcon {
+  display: none !important;
+}
+
+:root#commonDialogWindow #titleContainer > #titleCropper {
+  translate: none !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) dialog#commonDialog {
+  /* 16 + 4 px: siehe parts.css (Knöpfe bündig mit dem Text) */
+  padding: 8px 16px 20px !important;
+  min-width: 0 !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) :is(#dialogGrid, .dialogRow:not([hidden])) {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #infoContainer {
+  margin: 0 !important;
+  /* Fenster mindestens 360 px: drei Knöpfe mit Abstand vor „Don't Save“ */
+  min-width: 320px !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #infoTitle {
+  margin: 0 0 4px !important;
+  font-weight: 600 !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #infoBody {
+  margin: 0 !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) :is(#loginContainer, #password1Container) {
+  margin-block-start: 12px !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #loginLabel[value=""] {
+  display: none !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) :is(#loginLabel, #password1Label) {
+  margin: 0 0 4px !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) :is(#loginTextbox, #password1Textbox) {
+  margin: 0 !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #checkboxContainer {
+  margin-block-start: 12px !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #checkboxContainer > div:empty {
+  display: none !important;
+}
+
+:root#commonDialogWindow:not([subdialog]) #checkbox {
+  margin: 0 !important;
+}
+
+/* Felder 30 px wie die Knöpfe (E28), beide Formen */
+:root#commonDialogWindow :is(#loginTextbox, #password1Textbox) {
+  box-sizing: border-box !important;
+  height: var(--mt-field-h, 30px) !important;
+}
+
+/* Beschriftung der Felder grau wie im Konto-Assistenten (beide Formen) */
+:root#commonDialogWindow :is(#loginLabel, #password1Label) {
+  color: var(--mt-text-secondary) !important;
+}
+
+/* Text und Kästchen mit der Maus markierbar statt das Fenster zu verschieben */
+:root#commonDialogWindow[mc-card-window] :is(#infoBody, #infoTitle, checkbox),
+#folderCompactDialog :is(#compactFoldersText, checkbox) {
+  -moz-window-dragging: no-drag;
+}
+
+#folderCompactDialog {
+  padding: 8px 16px 20px !important;
+}
+
+/* schmal wie eine Rückfrage (Thunderbird: 750 px breit) */
+:root:has(> body > #folderCompactDialog) {
+  min-inline-size: 0 !important;
+}
+
+body:has(> #folderCompactDialog) {
+  inline-size: 480px !important;
+  min-inline-size: 0 !important;
+}
+
+#folderCompactDialog #contentWrapper {
+  display: block !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+#folderCompactDialog #compactFoldersText {
+  margin: 0 0 12px !important;
+}
+
+#folderCompactDialog #neverAskCheckbox {
+  margin: 0 !important;
 }
 
 /* ---------- Termin- und Aufgaben-Fenster wie Apple Kalender ---------- */

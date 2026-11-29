@@ -110,6 +110,9 @@
   --mt-tab-selected: #F9F9FA;
   /* gewähltes Segment eines Umschalters (heller als die Spur) */
   --mt-segment-selected: #FFFFFF;
+  /* Grund hinter dem Fenster „Werkzeugleiste anpassen“ (ruhig, Panel hebt sich ab) */
+  --mt-cust-backdrop: #E9E9EB;
+  --mt-cust-panel-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 12px 40px rgba(0, 0, 0, 0.18);
   /* Warnrot (überfällige Aufgaben, hohe Priorität) wie macOS systemRed */
   --mt-red: #FF3B30;
   /* Statuspunkte im Chat wie macOS systemGreen / systemOrange */
@@ -302,6 +305,8 @@
     --mt-tabbar: #262628;
     --mt-tab-selected: #3A3A3C;
     --mt-segment-selected: #636366;
+    --mt-cust-backdrop: #141415;
+    --mt-cust-panel-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2), 0 12px 40px rgba(0, 0, 0, 0.5);
     --mt-red: #FF6961;
     --mt-status-online: #30D158;
     --mt-status-away: #FF9F0A;
@@ -5412,13 +5417,425 @@ html:root.customizingUnifiedToolbar :is(#mcListHeader, #mcTodayToggle, #mcTodayT
   visibility: hidden !important;
 }
 
-/* die Zeile ohne Seitenleisten-Grau und Linien (Mail, Adressbuch) */
-html:root.customizingUnifiedToolbar #unifiedToolbarContainer {
-  background: var(--mt-window) !important;
-}
-
+/* die Zeile ohne Seitenleisten-Grau und Linien (Mail, Adressbuch), im Grund
+   hinter dem Anpassen-Fenster (unten) */
 html:root.customizingUnifiedToolbar #unifiedToolbarContainer::before {
   display: none !important;
+}
+
+/* ---------- Werkzeugleiste anpassen im halo-Design ----------
+   Variante A des Designers (Freigabe 15.11.2026, „ich folge deinen
+   empfehlungen“): ruhiges Panel in Sheet-Farbe (Radius 18) auf ruhigem Grund,
+   Titel klein mittig; die Spaces als Ansichtswahl (Kapsel mit Segmenten, das
+   gewählte hell abgesetzt, kein Halo); die Vorschauleiste mit den echten
+   Kapseln und Trennstrichen der Mail-Werkzeugleiste, Platzhalter als ruhige
+   gestrichelte Pillen mit „Flexible Space“; die verfügbaren Knöpfe als runde
+   Symbolknöpfe mit Namen darunter, ohne Kacheln; Überschriften klein, grau,
+   halbfett; Fußzeile mit allen Knöpfen nach der Knopf-Familie (Save ist der
+   Hauptknopf, gesperrt grau und flach bis zur ersten Änderung).
+   Reiter, Vorschauleiste und Auswahl liegen im Schatten-DOM
+   (unified-toolbar-tab, unified-toolbar-customization-pane): das User-Sheet
+   erreicht sie, aber nur ohne Vorfahren-Selektor über die Grenze hinweg */
+html:root.customizingUnifiedToolbar #unifiedToolbarContainer {
+  background: var(--mt-cust-backdrop) !important;
+}
+
+html:root.customizingUnifiedToolbar unified-toolbar-customization {
+  background: var(--mt-cust-backdrop) !important;
+  color: var(--mt-text) !important;
+  padding: 8px 30px 30px !important;
+  font-family: var(--mt-font) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+#unifiedToolbarCustomizationContainer {
+  background: var(--mt-sheet) !important;
+  border-radius: var(--mt-radius-panel, 18px) !important;
+  box-shadow: var(--mt-cust-panel-shadow) !important;
+  color: var(--mt-text) !important;
+}
+
+#customizationHeading {
+  margin: 16px 0 10px !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+  color: var(--mt-text) !important;
+}
+
+/* Ansichtswahl: graue Spur, Segmente 26 px, das gewählte hell mit leisem
+   Schatten wie ein Umschalter des Systems */
+#customizationTabs {
+  align-self: center !important;
+  max-inline-size: calc(100% - 40px) !important;
+  margin-block-end: 16px !important;
+  padding: 3px !important;
+  gap: 2px !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background: var(--mt-control) !important;
+  box-shadow: none !important;
+}
+
+button[role="tab"][aria-controls^="unified-toolbar-customization-pane"] {
+  block-size: 26px !important;
+  padding: 0 12px !important;
+  align-items: center !important;
+  gap: 6px !important;
+  border: none !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+button[role="tab"][aria-controls^="unified-toolbar-customization-pane"]::before {
+  display: none !important;
+}
+
+button[role="tab"][aria-controls^="unified-toolbar-customization-pane"]:not([aria-selected="true"]):hover {
+  background: var(--mt-cap-hover) !important;
+}
+
+button[role="tab"][aria-controls^="unified-toolbar-customization-pane"][aria-selected="true"] {
+  background: var(--mt-segment-selected) !important;
+  box-shadow: 0 0 0 0.5px var(--mt-cap-edge), 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+}
+
+button[role="tab"][aria-controls^="unified-toolbar-customization-pane"]:focus-visible {
+  outline: none !important;
+  box-shadow: var(--mt-focus-ring) !important;
+}
+
+unified-toolbar-customization-pane {
+  background: transparent !important;
+}
+
+/* Vorschauleiste: ein Streifen in Fensterfarbe zwischen zwei Haarlinien, so
+   hoch wie die echte Leiste */
+ul.toolbar-target:not(#unifiedToolbarContent) {
+  margin: 0 !important;
+  padding: 9px 20px !important;
+  gap: 6px !important;
+  align-items: center !important;
+  min-block-size: 56px !important;
+  max-inline-size: none !important;
+  box-sizing: border-box !important;
+  border: none !important;
+  border-block: var(--mt-hairline) solid var(--mt-pane-line) !important;
+  border-radius: 0 !important;
+  background: var(--mt-window) !important;
+  /* sehr schmale Fenster: die Zeile lässt sich seitlich schieben, kein
+     Knopf wird gestaucht (ohne sichtbaren Scrollbalken) */
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id] {
+  position: relative !important;
+  flex-shrink: 0 !important;
+}
+
+/* Knöpfe wie in der Leiste: 38 px hoch, Symbol in Textfarbe; die Vorschau
+   zeigt sie immer bereit (Thunderbird sperrt sie dort nur, damit ein Klick
+   nichts auslöst) */
+ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [item-id="spacer"]) button {
+  min-inline-size: 40px !important;
+  min-block-size: 38px !important;
+  block-size: 38px !important;
+  margin: 0 !important;
+  padding: 0 11px !important;
+  border: none !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--mt-text) !important;
+  opacity: 1 !important;
+  justify-content: center !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [item-id="spacer"]) button .button-icon {
+  inline-size: 20px !important;
+  block-size: 20px !important;
+}
+
+/* jede Kapsel plastisch wie in der Leiste; einzeln stehende Knöpfe (Ordner,
+   Stern, Termin, Aufgabe, Knöpfe von Add-ons) als eigene runde Kapsel */
+ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [item-id="spacer"]) {
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background: var(--mt-cap-fill) !important;
+  box-shadow: var(--mt-cap-solo-shadow) !important;
+}
+
+/* Kapseln aus mehreren Knöpfen: Stücke ohne Abstand, Rundung nur an den
+   Enden, dazwischen der feine Trennstrich der Leiste */
+ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="get-messages"], [item-id="reply"], [item-id="reply-all"], [item-id="archive"], [item-id="delete"]) {
+  margin-inline-end: -6px !important;
+  border-start-end-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="write-message"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="delete"], [item-id="junk"]) {
+  border-start-start-radius: 0 !important;
+  border-end-start-radius: 0 !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="get-messages"], [item-id="reply"], [item-id="archive"]):dir(ltr),
+ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="write-message"], [item-id="forward-inline"], [item-id="junk"]):dir(rtl) {
+  box-shadow: inset 0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="write-message"], [item-id="forward-inline"], [item-id="junk"]):dir(ltr),
+ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="get-messages"], [item-id="reply"], [item-id="archive"]):dir(rtl) {
+  box-shadow: inset -0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="reply-all"] {
+  box-shadow: var(--mt-cap-shadow) !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="delete"] {
+  box-shadow: var(--mt-cap-shadow) !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="write-message"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="delete"], [item-id="junk"])::before {
+  content: "" !important;
+  position: absolute !important;
+  z-index: 1 !important;
+  inset-inline-start: 0 !important;
+  top: calc(50% - var(--mt-cap-line-h) / 2) !important;
+  block-size: var(--mt-cap-line-h) !important;
+  inline-size: 1px !important;
+  background-color: var(--mt-cap-line) !important;
+  pointer-events: none !important;
+}
+
+/* Platzhalter („Flexible Space“): ruhige gestrichelte Pille mit Namen statt
+   gestrichelter Pfeile; der Name kommt aus Thunderbirds Vorschau des Eintrags */
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="spacer"] {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 1 1 96px !important;
+  min-inline-size: 96px !important;
+  block-size: 30px !important;
+  box-sizing: border-box !important;
+  border: 1px dashed color-mix(in srgb, var(--mt-text-tertiary) 70%, transparent) !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background: none !important;
+  color: var(--mt-text-tertiary) !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="spacer"]::before,
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="spacer"]::after,
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="spacer"] .preview-icon {
+  display: none !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="spacer"] > .preview {
+  display: flex !important;
+  gap: 0 !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="spacer"] .preview-label {
+  font-size: calc(12px * var(--mt-font-scale, 1)) !important;
+  white-space: nowrap !important;
+  -webkit-line-clamp: 1 !important;
+  padding-inline: 10px !important;
+}
+
+/* Suchfeld in der Vorschau wie in der Leiste: Kapsel 38 px, höchstens
+   333 px; bei Platzmangel schrumpft es zuerst bis auf die Lupe */
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="search-bar"] {
+  flex: 0 1 333px !important;
+  min-inline-size: 40px !important;
+  container-type: inline-size !important;
+}
+
+/* (nur die Lupe: kein angeschnittener Platzhalter) */
+@container (max-width: 100px) {
+  ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="search-bar"] .kbd-container {
+    visibility: hidden !important;
+  }
+}
+
+/* (Lupe links und „Search“ ohne Tastenhinweis wie in der Leiste: dort setzt
+   styleSearch das im Schatten-DOM; die Kopie in der Vorschau ist gesperrt,
+   nur dort ist das Feld innen gesperrt) */
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="search-bar"] .kbd-container > kbd {
+  display: none !important;
+}
+
+form > input[type="search"][disabled][required] ~ button#search-button.icon-button {
+  inset-inline-start: 4px !important;
+  inset-inline-end: auto !important;
+}
+
+form > input[type="search"][disabled][required] {
+  padding-inline: 30px 10px !important;
+}
+
+form > input[type="search"][disabled][required] ~ div[aria-hidden] {
+  inset-inline-start: 30px !important;
+  inset-inline-end: 10px !important;
+}
+
+/* gezogener Knopf: Einfügestelle als Strich in Akzentfarbe */
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id].drop-before {
+  border-inline-start-color: var(--mt-accent) !important;
+}
+
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id].drop-after {
+  border-inline-end-color: var(--mt-accent) !important;
+}
+
+/* Suche über der Auswahl: graue Kapsel wie die übrigen Suchfelder */
+search-bar.palette-search {
+  margin: 18px auto 4px !important;
+  max-inline-size: 360px !important;
+  block-size: auto !important;
+}
+
+.customization-palettes {
+  padding: 4px 20px 20px !important;
+}
+
+/* Abschnittsüberschriften klein, grau, halbfett */
+.customization-palettes > h2 {
+  margin: 14px 4px 8px !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+  color: var(--mt-text-secondary) !important;
+}
+
+/* Auswahl: runde Symbolknöpfe (40 px, grau mit Lichtkante) mit Namen
+   darunter, ohne Kacheln */
+ul[is="customization-palette"] {
+  margin: 0 !important;
+  gap: 6px 4px !important;
+}
+
+ul[is="customization-palette"] > li[is="customizable-element"] {
+  inline-size: 92px !important;
+  block-size: auto !important;
+  min-block-size: 76px !important;
+  padding: 6px 2px !important;
+  box-sizing: border-box !important;
+  border-radius: 12px !important;
+  background: none !important;
+  overflow: visible !important;
+}
+
+ul[is="customization-palette"] .preview {
+  gap: 6px !important;
+  overflow: visible !important;
+  color: var(--mt-text) !important;
+}
+
+ul[is="customization-palette"] .preview-icon {
+  box-sizing: content-box !important;
+  inline-size: 18px !important;
+  block-size: 18px !important;
+  padding: 11px !important;
+  border-radius: 50% !important;
+  background-color: var(--mt-control) !important;
+  box-shadow: var(--mt-btn-lite-shadow, none) !important;
+}
+
+ul[is="customization-palette"] > li[is="customizable-element"]:hover .preview-icon {
+  background-color: var(--mt-control-hover) !important;
+}
+
+ul[is="customization-palette"] .preview-label {
+  font-size: calc(12px * var(--mt-font-scale, 1)) !important;
+  line-height: 1.25 !important;
+  color: var(--mt-text) !important;
+}
+
+:is(ul[is="customization-palette"], ul.toolbar-target:not(#unifiedToolbarContent)):focus-within > li[is="customizable-element"][aria-selected="true"] {
+  outline: none !important;
+  box-shadow: var(--mt-focus-ring) !important;
+}
+
+/* Fußzeile: Haarlinie darüber, alle Knöpfe als 30-px-Kapseln nach der
+   Knopf-Familie; „Change Appearance…“ als grauer Knopf statt Link; Save ist
+   der eine Hauptknopf (gesperrt grau und flach) */
+#customizationFooter {
+  padding: 14px 20px !important;
+  gap: 12px !important;
+  border-block-start: var(--mt-hairline) solid var(--mt-pane-line) !important;
+  border-radius: 0 0 var(--mt-radius-panel, 18px) var(--mt-radius-panel, 18px) !important;
+  background: transparent !important;
+}
+
+#customizationFooter > div {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+#customizationFooter .button {
+  appearance: none !important;
+  box-sizing: border-box !important;
+  min-inline-size: 0 !important;
+  min-block-size: var(--mt-btn-h, 30px) !important;
+  block-size: var(--mt-btn-h, 30px) !important;
+  margin: 0 !important;
+  padding: 0 16px !important;
+  border: none !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background-color: var(--mt-control) !important;
+  background-image: none !important;
+  box-shadow: var(--mt-btn-lite-shadow, none) !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  text-decoration: none !important;
+  opacity: 1 !important;
+}
+
+#customizationFooter .button:not(.button-primary, [disabled]):hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+#customizationFooter .button:not(.button-primary, [disabled]):hover:active {
+  background-color: var(--mt-btn-press) !important;
+  box-shadow: var(--mt-btn-press-in) !important;
+}
+
+#customizationFooter .button.button-primary:not([disabled]) {
+  background-color: var(--mt-accent) !important;
+  background-image: var(--mt-primary-image) !important;
+  box-shadow: var(--mt-primary-shadow) !important;
+  color: var(--mt-accent-text) !important;
+}
+
+#customizationFooter .button.button-primary:not([disabled]):hover:active {
+  background-color: var(--mt-primary-press) !important;
+  background-image: none !important;
+  box-shadow: var(--mt-primary-press-shadow) !important;
+}
+
+#customizationFooter .button[disabled] {
+  background-color: var(--mt-control) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: var(--mt-btn-disabled-text) !important;
+}
+
+#customizationFooter .button:focus-visible {
+  outline: none !important;
+  box-shadow: var(--mt-focus-ring) !important;
+}
+
+#buttonStyleLabel {
+  color: var(--mt-text-secondary) !important;
+}
+
+#unifiedToolbarCustomizationUnsavedChanges {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
 }
 
 /* ---------- Globale Suche (Ergebnis-Tab glodaFacetView) ----------

@@ -6526,7 +6526,9 @@ def folder_checks(m, results):
             out.shown = IDS.filter(id => !gone(d.getElementById(id)));
             out.hits = [[w.innerWidth - 50, 10], [30, w.innerHeight - 20], [400, 10]]
               .map(([x, y]) => d.elementFromPoint(x, y)?.closest?.('[id^="mc"]')?.id).filter(Boolean);
-            out.row = [csOf(row).backgroundImage, csOf(row).backgroundColor, colorOf(d, "var(--mt-window)", "backgroundColor"), csOf(row, "::before").display];
+            // (Zeile im Grund hinter dem Anpassen-Fenster, wie dieses selbst)
+            out.row = [csOf(row).backgroundImage, csOf(row).backgroundColor, colorOf(d, "var(--mt-cust-backdrop)", "backgroundColor"), csOf(row, "::before").display,
+              csOf(d.querySelector("unified-toolbar-customization")).backgroundColor];
           } finally {
             d.querySelector("unified-toolbar-customization").toggle(false);
             out.off = !!await until(() => !d.documentElement.classList.contains("customizingUnifiedToolbar"));
@@ -6534,11 +6536,11 @@ def folder_checks(m, results):
           }
           out.back = ["mcListHeader"].filter(id => gone(d.getElementById(id)));
           return out;""")
-        r = res.get("row") or ["?", "", "", ""]
+        r = res.get("row") or ["?", "", "", "", ""]
         ok = (res["on"] and res["off"] and not res["shown"] and not res["hits"] and r[0] == "none" and same_color(r[1], r[2])
-              and r[3] == "none" and not res["back"])
+              and r[3] == "none" and same_color(r[4], r[2]) and not res["back"])
         return ok, f"{res}"
-    check("Toolbar anpassen: Listenkopf und Today-Knöpfe ausgeblendet, Zeile einfarbig; danach wieder da", customize_toolbar, results)
+    check("Toolbar anpassen: Listenkopf und Today-Knöpfe ausgeblendet, Zeile einfarbig im Grund des Anpassen-Fensters; danach wieder da", customize_toolbar, results)
 
     def customize_symbols():
         # E27 (Symbolsatz, 17.11.2026): „Symbolleiste anpassen“ zeigt in Vorschauzeile und Auswahl aller Spaces nur
@@ -6585,6 +6587,122 @@ def folder_checks(m, results):
         return not bad and not missing and not orig and len(zahl) >= 5 and min(zahl.values()) > 0, f"falsch={bad} fehlt={missing} original={orig} Symbole je Space={zahl}"
     check("Toolbar anpassen: nur eigene Symbole in Vorschauzeile und Auswahl aller Spaces außer der Aktivitätsanzeige (Abrufen Briefumschlag, Verschieben Ordner, Markieren Stern, Komprimieren eigener Ordner, freier Platz)",
           customize_symbols, results)
+
+    def customize_design():
+        # Werkzeugleiste anpassen im halo-Design (Variante A des Designers, Freigabe 15.11.2026 „ich folge deinen empfehlungen“):
+        # Panel in Sheet-Farbe (Radius 18) auf ruhigem Grund, Titel 13 px halbfett mittig; Spaces als Ansichtswahl (graue Spur,
+        # gewähltes Segment hell, kein Strich); Vorschauleiste mit den echten Kapseln (38 px, plastisch, ohne Lücke, Trennstrich
+        # 1 px), Platzhalter als gestrichelte Pille mit Namen, Suchfelder mit Lupe links; Auswahl als runde Symbolknöpfe (40 px)
+        # ohne Kachel, Überschriften 13 px halbfett grau; Fußzeile vollständig in 30-px-Kapseln, Save gesperrt grau und flach,
+        # nach der ersten Änderung Hauptknopf in der Systemfarbe; schmales Fenster ohne abgeschnittenen Knopf
+        res = m.js(FOLDER_JS + r"""
+          await toMail();
+          w.resizeTo(1500, 900); await ruhig(400);
+          d.querySelector("unified-toolbar").showCustomization();
+          const out = { on: !!await until(() => d.documentElement.classList.contains("customizingUnifiedToolbar")) };
+          const px = v => Math.round(parseFloat(v) * 10) / 10;
+          const box = el => { const r = el.getBoundingClientRect(); return [px(r.left), px(r.top), px(r.width), px(r.height)]; };
+          try {
+            await ruhig(800);
+            const cust = d.querySelector("unified-toolbar-customization");
+            const form = d.getElementById("unifiedToolbarCustomizationContainer");
+            out.grund = [csOf(cust).backgroundColor, csOf(d.getElementById("unifiedToolbarContainer")).backgroundColor, colorOf(d, "var(--mt-cust-backdrop)", "backgroundColor")];
+            out.panel = [csOf(form).backgroundColor, colorOf(d, "var(--mt-sheet)", "backgroundColor"), px(csOf(form).borderTopLeftRadius), csOf(form).boxShadow != "none"];
+            const h = d.getElementById("customizationHeading");
+            out.titel = [px(csOf(h).fontSize), csOf(h).fontWeight, Math.round(Math.abs((h.getBoundingClientRect().left + h.getBoundingClientRect().right) / 2 - (form.getBoundingClientRect().left + form.getBoundingClientRect().right) / 2))];
+            // Ansichtswahl: Spur grau, gewähltes Segment hell, übrige ohne Fläche, kein Strich (::before)
+            const tabs = d.getElementById("customizationTabs");
+            out.spur = [csOf(tabs).backgroundColor, colorOf(d, "var(--mt-control)", "backgroundColor"), px(csOf(tabs).borderTopLeftRadius) >= box(tabs)[3] / 2 - 0.5];
+            out.segmente = [...tabs.querySelectorAll("unified-toolbar-tab")].map(t => { const b = t.shadowRoot.querySelector("button");
+              return [b.getAttribute("aria-selected") == "true", csOf(b).backgroundColor, px(box(b)[3]), csOf(b, "::before").display]; });
+            out.hell = colorOf(d, "var(--mt-segment-selected)", "backgroundColor");
+            // Vorschauleiste der Mail
+            const pane = cust.querySelector('unified-toolbar-customization-pane[space="mail"]'), sr = pane.shadowRoot;
+            const t = sr.querySelector(".toolbar-target");
+            out.leiste = [px(csOf(t).borderTopLeftRadius), csOf(t).backgroundColor, colorOf(d, "var(--mt-window)", "backgroundColor")];
+            const li = id => t.querySelector(`li[item-id="${id}"]`);
+            const knopf = id => li(id)?.querySelector("button");
+            out.knoepfe = ["get-messages", "write-message", "reply", "reply-all", "forward-inline", "archive", "delete", "junk", "move-to", "mark-as"]
+              .map(id => [id, px(box(knopf(id))[3]), csOf(li(id)).backgroundImage.includes("gradient"), csOf(knopf(id)).opacity]);
+            // Kapseln ohne Lücke, Trennstrich 1 px zwischen den Stücken
+            out.stoss = [["get-messages", "write-message"], ["reply", "reply-all"], ["reply-all", "forward-inline"], ["archive", "delete"], ["delete", "junk"]]
+              .map(([a, b]) => [b, px(li(b).getBoundingClientRect().left - li(a).getBoundingClientRect().right), px(csOf(li(b), "::before").width), csOf(li(b), "::before").content]);
+            const sp = t.querySelector('li[item-id="spacer"]');
+            out.platzhalter = [csOf(sp).borderTopStyle, px(csOf(sp).borderTopLeftRadius) >= box(sp)[3] / 2 - 0.5, px(box(sp)[3]), csOf(sp, "::before").display,
+              gone(sp.querySelector(".preview-label")) ? "" : sp.querySelector(".preview-label").textContent.trim()];
+            // Suchfeld der Vorschau und Suche über der Auswahl: Lupe links
+            const lupeLinks = bar => { const s = bar?.shadowRoot; const btn = s?.querySelector("#search-button"), f = s?.querySelector("form");
+              return !!btn && btn.getBoundingClientRect().right - f.getBoundingClientRect().left < f.getBoundingClientRect().width / 2; };
+            out.lupe = [lupeLinks(li("search-bar").querySelector("global-search-bar")), lupeLinks(sr.querySelector("search-bar.palette-search")),
+              gone(li("search-bar").querySelector(".kbd-container kbd"))];
+            // Auswahl: runde Symbolknöpfe ohne Kachel, Überschriften klein, grau, halbfett
+            const it = sr.querySelector('.space-specific-palette > li[item-id="reply-to-list"]'), ic = it.querySelector(".preview-icon");
+            out.auswahl = [csOf(it).backgroundColor, box(ic)[2], box(ic)[3], csOf(ic).borderTopLeftRadius, csOf(ic).backgroundColor != "rgba(0, 0, 0, 0)",
+              it.querySelector(".preview-label").getBoundingClientRect().top >= ic.getBoundingClientRect().bottom];
+            const h2 = sr.querySelector(".space-specific-title");
+            out.ueberschrift = [px(csOf(h2).fontSize), csOf(h2).fontWeight, csOf(h2).color, colorOf(d, "var(--mt-text-secondary)")];
+            // Fußzeile: alles da (G2), Kapseln 30 px, „Change Appearance…“ grau statt Link, Save gesperrt grau und flach
+            const foot = d.getElementById("customizationFooter");
+            const save = foot.querySelector('button[type="submit"]'), link = d.getElementById("customizationToSettingsButton");
+            out.fuss = [...foot.querySelectorAll("button, select")].map(b => [b.id || b.type, px(box(b)[3]), !gone(b)]);
+            out.link = [csOf(link).backgroundColor, colorOf(d, "var(--mt-control)", "backgroundColor"), csOf(link).textDecorationLine];
+            out.saveAus = [save.disabled, csOf(save).backgroundColor, csOf(save).boxShadow];
+            // erste Änderung: Save wird der Hauptknopf in der Systemfarbe
+            const sel = d.getElementById("buttonStyle"), alt = sel.value;
+            sel.value = alt == "icons-only" ? "text-only" : "icons-only"; sel.dispatchEvent(new w.Event("change", { bubbles: true }));
+            await until(() => !save.disabled, 3000); await ruhig(200);
+            out.saveAn = [save.disabled, csOf(save).backgroundColor, colorOf(d, "var(--mt-accent)", "backgroundColor"), csOf(save).backgroundImage.includes("gradient")];
+            sel.value = alt; sel.dispatchEvent(new w.Event("change", { bubbles: true })); await ruhig(200);
+            // schmales Fenster: kein Knopf abgeschnitten, das Suchfeld schrumpft zuerst
+            w.resizeTo(900, 800); await ruhig(700);
+            const tr = t.getBoundingClientRect();
+            out.schmal = [...t.querySelectorAll("li[item-id]")].filter(x => !["spacer", "search-bar"].includes(x.getAttribute("item-id")))
+              .filter(x => { const r = x.getBoundingClientRect(); return r.left < tr.left - 0.5 || r.right > tr.right + 0.5 || r.width < 39; }).map(x => x.getAttribute("item-id"));
+            out.sucheSchmal = px(box(li("search-bar"))[2]);
+          } finally {
+            d.querySelector("unified-toolbar-customization").toggle(false);
+            await until(() => !d.documentElement.classList.contains("customizingUnifiedToolbar")); await ruhig(400);
+            w.resizeTo(1500, 900); await ruhig(400);
+          }
+          return out;
+""")
+        if not res or not res.get("on"):
+            return False, f"{res}"
+        segs = res.get("segmente") or []
+        sel = [x for x in segs if x[0]]
+        bad = []
+        g = res.get("grund") or ["", "", ""]
+        if not (same_color(g[0], g[2]) and same_color(g[1], g[2])): bad.append("grund")
+        p = res.get("panel") or ["", "", 0, False]
+        if not (same_color(p[0], p[1]) and p[2] == 18 and p[3]): bad.append("panel")
+        if res.get("titel", [0])[0] != 13 or res["titel"][1] != "600" or res["titel"][2] > 2: bad.append("titel")
+        sp = res.get("spur") or ["", "", False]
+        if not (same_color(sp[0], sp[1]) and sp[2]): bad.append("spur")
+        if len(segs) < 5 or len(sel) != 1 or not same_color(sel[0][1], res.get("hell")) or any(x[1] != "rgba(0, 0, 0, 0)" for x in segs if not x[0]) \
+                or any(x[2] != 26 or x[3] != "none" for x in segs): bad.append("segmente")
+        le = res.get("leiste") or [1, "", ""]
+        if le[0] != 0 or not same_color(le[1], le[2]): bad.append("leiste")
+        if any(k[1] != 38 or not k[2] or k[3] != "1" for k in res.get("knoepfe") or [["", 0]]): bad.append("knoepfe")
+        if any(abs(x[1]) > 0.5 or x[2] != 1 for x in res.get("stoss") or [["", 9, 0]]): bad.append("stoss")
+        ph = res.get("platzhalter") or []
+        if ph[:2] != ["dashed", True] or ph[2] != 30 or ph[3] != "none" or not ph[4]: bad.append("platzhalter")
+        if res.get("lupe") != [True, True, True]: bad.append("lupe")
+        a = res.get("auswahl") or []
+        if a != ["rgba(0, 0, 0, 0)", 40, 40, "50%", True, True]: bad.append("auswahl")
+        u = res.get("ueberschrift") or [0, "", "", ""]
+        if u[0] != 13 or u[1] != "600" or not same_color(u[2], u[3]): bad.append("ueberschrift")
+        fu = res.get("fuss") or []
+        if len(fu) != 5 or any(x[1] != 30 or not x[2] for x in fu): bad.append("fuss")
+        li = res.get("link") or ["", "", ""]
+        if not same_color(li[0], li[1]) or li[2] != "none": bad.append("link")
+        sa = res.get("saveAus") or [False, "", ""]
+        if not (sa[0] and same_color(sa[1], li[1]) and sa[2] == "none"): bad.append("saveAus")
+        sn = res.get("saveAn") or [True, "", "", False]
+        if sn[0] or not same_color(sn[1], sn[2]) or not sn[3]: bad.append("saveAn")
+        if res.get("schmal") != [] or (res.get("sucheSchmal") or 999) > 333: bad.append("schmal")
+        return not bad, f"abweichend={bad} {res}"
+    check("Toolbar anpassen: Panel im halo-Design (Ansichtswahl, Vorschauleiste mit echten Kapseln und Platzhalter-Pillen, runde Symbolknöpfe ohne Kacheln, Fußzeile vollständig mit Save als Hauptknopf)",
+          customize_design, results)
 
     def toolbar_reset():
         # „Zurücksetzen“ in „Symbolleiste anpassen“ stellt die halo.spaces-Anordnung her (nicht Thunderbirds Standard ohne

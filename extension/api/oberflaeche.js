@@ -949,8 +949,35 @@ class EnhancerOberflaeche {
           }, 0);
         }
       };
+      // Suche über der Auswahl wie jedes Suchfeld: Lupe links (wie styleSearch;
+      // liegt im Schatten-DOM des search-bar, CSS erreicht ihn nicht gezielt).
+      // initialize läuft bei jedem Öffnen der Anpassung erneut
+      const origInit = proto.initialize;
+      proto.initialize = function (...args) {
+        const result = origInit.apply(this, args);
+        try {
+          const sr = this.shadowRoot?.querySelector("search-bar.palette-search")?.shadowRoot;
+          if (sr && !sr.getElementById("mail-cards-search")) {
+            const style = top.document.createElementNS("http://www.w3.org/1999/xhtml", "style");
+            style.id = "mail-cards-search";
+            style.textContent = `
+              .button { inset-inline-start: 4px !important; inset-inline-end: auto !important; }
+              input { padding-inline: 30px 10px !important; }
+              div { inset-inline-start: 30px !important; inset-inline-end: 10px !important; }
+            `;
+            sr.appendChild(style);
+          }
+        } catch (e) {
+          log("toolbar search error", e);
+        }
+        return result;
+      };
       self.addWinRestorer(top, () => {
         proto.reset = orig;
+        proto.initialize = origInit;
+        for (const pane of top.document.querySelectorAll("unified-toolbar-customization-pane")) {
+          pane.shadowRoot?.querySelector("search-bar.palette-search")?.shadowRoot?.getElementById("mail-cards-search")?.remove();
+        }
         delete proto.__mcReset;
         delete top.__mcResetHook;
       });

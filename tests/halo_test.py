@@ -28305,6 +28305,57 @@ Neu
     check("Seitenleiste wie Dia 1/4: Ampel oben in der Bereiche-Leiste, Kacheln darunter und in jedem Bereich ganz sichtbar; Leiste aus → Ampel über der Ordnerliste; "
           "Bereiche-Leiste 88 px mit Kachelrand 20 px links und rechts, Linie von ganz oben rechts der Ampel", sidebar_column_top, results)
 
+    def toolbar_row_center():
+        # Toolbar-Zeile wie Apple Mail: immer 52 px hoch, alles darin senkrecht mittig auf der Linie der Ampel (Mitte
+        # 26 px unter der Oberkante der Zeile, ±0,5 px), unabhängig von Thunderbirds Dichte und Schriftgröße; der
+        # Inhalt beginnt direkt unter der Zeile. Vorher: bei Dichte „Compact“ war die Zeile 46 px hoch und Kapseln,
+        # Suchfeld, Seitenleisten-Knopf, Listenkopf und Today-Pane-Kopf lagen 3 px über der Ampel (Mitte 23 px), bei
+        # „Touch“ bzw. Schrift 16 px 3 px darunter; in den Einstellungen war die Zeile 51,6 px hoch
+        res = m.js(r"""
+          w.resizeTo(1500, 900); await wait(400); await toMail(); await ruhig(600);
+          const tb = () => d.querySelector("unified-toolbar").getBoundingClientRect();
+          const amp = d.querySelector("#unifiedToolbarContainer .titlebar-buttonbox-container");
+          const messen = () => {
+            const t = tb(), off = [], body = d.getElementById("messengerBody").getBoundingClientRect().top;
+            let n = 0;
+            for (const e of d.querySelectorAll("unified-toolbar button, unified-toolbar global-search-bar, #spacesPinnedButton, #mcListHeader .mc-lh-tools, #today-pane-panel button")) {
+              if (e.closest(".titlebar-buttonbox-container") || !e.checkVisibility({ visibilityProperty: true })) continue;
+              const b = e.getBoundingClientRect();
+              if (!b.width || b.height < 14 || b.top < t.top - 1 || b.bottom > t.bottom + 1) continue;
+              const mid = b.top + b.height / 2 - t.top; n++;
+              if (Math.abs(mid - 26) > 0.5) off.push(`${e.id || e.getAttribute("item-id") || e.className || e.localName} ${mid.toFixed(1)}`);
+            }
+            const a = amp?.getBoundingClientRect();
+            return { h: +t.height.toFixed(1), body: +(body - t.top).toFixed(1), n, off,
+                     ampel: Services.appinfo.OS == "Darwin" && a?.height ? +(a.top + a.height / 2 - t.top).toFixed(1) : null };
+          };
+          const tabs = {
+            mail: async () => { await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand(); },
+            kalender: async () => { await toCalendar(); },
+            aufgaben: async () => { tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks", "Aufgaben", 8000); },
+            adressbuch: async () => { tm.openTab("addressBookTab", {}); await bis(() => tm.currentTabInfo?.browser?.contentDocument?.getElementById("booksSplitter")?.getBoundingClientRect().width > 0, "Adressbuch", 8000); },
+            einstellungen: async () => { w.openPreferencesTab(); await bis(() => tm.currentTabInfo?.mode?.name == "preferencesTab", "Einstellungen", 8000); },
+          };
+          const out = {};
+          try {
+            for (const [name, setzen] of [["normal", () => Services.prefs.setIntPref("mail.uidensity", 1)], ["compact", () => Services.prefs.setIntPref("mail.uidensity", 0)],
+                                          ["touch", () => Services.prefs.setIntPref("mail.uidensity", 2)],
+                                          ["schrift16", () => { Services.prefs.setIntPref("mail.uidensity", 1); Services.prefs.setIntPref("mail.uifontsize", 16); }]]) {
+              setzen();
+              for (const [tab, oeffnen] of Object.entries(tabs)) { await oeffnen(); await ruhig(900); out[name + "/" + tab] = messen(); }
+            }
+          } finally {
+            Services.prefs.clearUserPref("mail.uidensity"); Services.prefs.clearUserPref("mail.uifontsize");
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+            await toMail(); await ruhig(600);
+          }
+          return out;""")
+        bad = [f"{k}: {v}" for k, v in res.items()
+               if v["h"] != 52 or v["body"] != 52 or v["n"] < 3 or v["off"] or (v["ampel"] is not None and abs(v["ampel"] - 26) > 0.5)]
+        return not bad and len(res) == 20, "; ".join(bad) or f"{len(res)} Lagen, je Zeile 52 px, alles auf 26 px"
+    check("Toolbar-Zeile: immer 52 px, Kapseln, Suchfeld, Seitenleisten-Knopf, Listenkopf und Today-Pane-Kopf senkrecht mittig auf der Linie der Ampel "
+          "(26 px), auch bei Dichte Compact/Touch und Schrift 16 px, in Mail, Kalender, Aufgaben, Adressbuch und Einstellungen", toolbar_row_center, results)
+
     def sidebar_column_toggle():
         # Seitenleiste wie Dia 2/4: ein Knopf, eine Animation für die ganze Spalte (Bereiche-Leiste und linke Leiste des
         # Bereichs gemeinsam, gleichzeitig); ein Klick währenddessen kehrt beide um; Thunderbirds eigene Wege

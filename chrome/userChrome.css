@@ -2552,6 +2552,24 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   align-items: center !important;
 }
 
+/* Toolbar-Zeile immer 52 px hoch wie die Fläche der Ampel, alles darin
+   senkrecht mittig (Mitte 26 px vom oberen Rand, auf der Linie der Ampel).
+   Thunderbird rechnet die Höhe sonst aus --unified-toolbar-padding (Dichte
+   „Compact“ 1 px, „Touch“ 7 px) und der Höhe des Suchfelds (wächst mit der
+   Schriftgröße): bei „Compact“ war die Zeile 46 px hoch und Kapseln,
+   Suchfeld und Seitenleisten-Knopf lagen 3 px über der Ampel */
+#unifiedToolbar,
+#unifiedToolbarContent {
+  box-sizing: border-box !important;
+  height: 52px !important;
+  min-height: 52px !important;
+  padding-block: 0 !important;
+}
+
+#unifiedToolbar {
+  align-items: center !important;
+}
+
 /* Erster Abstand = Breite von Ordnerliste + Mailliste → Knöpfe beginnen
    genau über der geöffneten Mail */
 /* erster sichtbarer Abstandhalter – davor können ausgeblendete Knöpfe

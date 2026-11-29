@@ -241,6 +241,12 @@ ONLY = None  # --only: nur Prüfungen, deren Name auf diesen regulären Ausdruck
 TEIL = None  # (k, n)
 TEIL_GELAUFEN = []  # Namen der Prüfungen dieses Teils (in Reihenfolge)
 TEIL_ANDERE = []  # Namen der Prüfungen, die anderen Teilen gehören
+# check(…, nach="<Name einer früheren Prüfung>"): die Prüfung braucht den Zustand, den jene hinterlässt (z. B. liest sie
+# deren Messung oder setzt die Breite voraus, die jene einstellt) und fällt deshalb in denselben Teil wie jene – ihr
+# Schlüssel für teil_von ist der Schlüssel des Ankers (auch über mehrere Stufen). Name → Schlüssel aller bisher
+# aufgerufenen Prüfungen (auch der übersprungenen); TEIL_ANKER nur die mit fremdem Schlüssel (für --teile-pruefen)
+TEIL_SCHLUESSEL = {}
+TEIL_ANKER = {}
 IN_CHECK = False
 LAST_END = None  # Ende der vorigen Prüfung: die Dauer einer Prüfung zählt ihre Vorbereitung mit
 CHECK_M = None  # Marionette des laufenden Tests (setzt main)
@@ -277,14 +283,32 @@ def save_shots(shots, prefix, dark):
             print(f"Bild {path}", flush=True)
 
 
-def check(name, fn, results, immer=False, bekannt=False):
+def teil_schluessel(name, nach=None):
+    """Schlüssel für teil_von: der eigene Name, mit nach= der Schlüssel der Anker-Prüfung (None: Anker noch nie
+    aufgerufen, also falsch geschrieben oder erst später – dann stimmt die Aufteilung nicht)."""
+    if nach is None:
+        return name
+    return TEIL_SCHLUESSEL.get(nach)
+
+
+def check(name, fn, results, immer=False, bekannt=False, nach=None):
     global IN_CHECK, LAST_END
     if bekannt:
         name = f"BEKANNTER FEHLER: {name}"
+    # vor jedem Filter merken: auch eine übersprungene Prüfung kann Anker einer späteren sein
+    schluessel = teil_schluessel(name, nach)
+    TEIL_SCHLUESSEL[name] = schluessel or name
+    if schluessel and schluessel != name:
+        TEIL_ANKER[name] = schluessel
     if ONLY and not ONLY.search(name) and not immer:
         return
     if TEIL and not immer:
-        if teil_von(name, TEIL[1]) != TEIL[0]:
+        if schluessel is None:  # Anker unbekannt: als Fehler melden statt still im falschen Teil laufen
+            TEIL_GELAUFEN.append(name)
+            results.append((name, False, f"Anker nach=„{nach[:70]}“ ist keine frühere Prüfung"))
+            print(f"FEHLER  {name} – Anker nach=„{nach[:70]}“ ist keine frühere Prüfung (Aufteilung --teil)", flush=True)
+            return
+        if teil_von(schluessel, TEIL[1]) != TEIL[0]:
             TEIL_ANDERE.append(name)
             return
         TEIL_GELAUFEN.append(name)
@@ -351,7 +375,11 @@ def teile_pruefen(ordner):
                 wo.setdefault(name, []).append(t["teil"])
         doppelt = sorted(x for x, k in wo.items() if len(k) > 1)
         fehlt = sorted(alle - set(wo))
-        falsch = sorted(x for x, k in wo.items() if any(teil_von(x, n) != i for i in k))
+        # Schlüssel: der Name oder (check(…, nach=…)) der Schlüssel der Anker-Prüfung, die in demselben Teil laufen muss
+        anker = {}
+        for t in teile:
+            anker.update(t.get("anker") or {})
+        falsch = sorted(x for x, k in wo.items() if any(teil_von(anker.get(x, x), n) != i for i in k))
         if doppelt:
             fehler.append(f"{len(doppelt)} in mehreren Teilen: " + "; ".join(x[:80] for x in doppelt[:5]))
         if fehlt:
@@ -1173,7 +1201,8 @@ def main():
         if args.shots:  # für den CI-Job teile (--teile-pruefen): zusammen müssen die Teile jede Prüfung genau einmal enthalten
             os.makedirs(args.shots, exist_ok=True)
             with open(os.path.join(args.shots, f"teil-{TEIL[0]}-von-{TEIL[1]}.json"), "w", encoding="utf-8") as f:
-                json.dump({"teil": TEIL[0], "n": TEIL[1], "only": args.only, "gelaufen": TEIL_GELAUFEN, "andere": TEIL_ANDERE},
+                json.dump({"teil": TEIL[0], "n": TEIL[1], "only": args.only, "gelaufen": TEIL_GELAUFEN, "andere": TEIL_ANDERE,
+                           "anker": TEIL_ANKER},
                           f, ensure_ascii=False, indent=0)
     failed = [r for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)} von {len(results)} Prüfungen OK" + (f", {len(failed)} FEHLER" if failed else ""))
@@ -5980,8 +6009,9 @@ def dialog_checks(m, results):
         PRIMARY_RES["res"] = res
         return ok, f"{res}"
     PRIMARY_RES = {}
-    check("Knöpfe: Hauptknopf der Dialoge in Systemfarbe mit Licht (Neuer Ordner, Ordner-Eigenschaften gleich), Maus ohne Änderung, gedrückt dunkler ohne Licht, "
-          "gesperrt grau und flach; höchstens ein leuchtender Knopf je Dialog", primary_button, results)
+    PRIMARY_NAME = ("Knöpfe: Hauptknopf der Dialoge in Systemfarbe mit Licht (Neuer Ordner, Ordner-Eigenschaften gleich), Maus ohne Änderung, "
+                    "gedrückt dunkler ohne Licht, gesperrt grau und flach; höchstens ein leuchtender Knopf je Dialog")
+    check(PRIMARY_NAME, primary_button, results)
 
     def text_button():
         # Textknopf der Dialoge („Cancel“ in Neuer Ordner und Ordner-Eigenschaften, gemessen in der Prüfung davor):
@@ -5998,7 +6028,9 @@ def dialog_checks(m, results):
                     and same_color(off["bg"], r["control"]) and off["sh"] == "none" and float(off["op"]) == 1 and not same_color(off["color"], r["text"]))
         ok = bool(res) and good(res.get("folderProps")) and good(res.get("newFolder"))
         return ok, f"{ {k: (v or {}).get('c') for k, v in (res or {}).items()} }"
-    check("Knöpfe: Textknopf der Dialoge plastisch mit Lichtkante (Cancel), Maus dunkler, gedrückt ohne Licht, gesperrt grau und flach", text_button, results)
+    # nach=: wertet die Messung der Prüfung davor aus (PRIMARY_RES), läuft deshalb im selben Teil
+    check("Knöpfe: Textknopf der Dialoge plastisch mit Lichtkante (Cancel), Maus dunkler, gedrückt ohne Licht, gesperrt grau und flach", text_button, results,
+          nach=PRIMARY_NAME)
 
     def primary_elsewhere():
         # Hauptknöpfe ohne Standard-Merkmal wie der Hauptknopf der Dialoge: Kontakt sichern (nur „Save“ leuchtet, der
@@ -7657,8 +7689,13 @@ def calendar_checks(m, results):
           const box = await till(() => [...d.querySelectorAll(VIEW == "week" ? "#week-view calendar-event-box" : "calendar-month-day-box-item")]
             .find(b => vis(b) && /Halo Hovertermin/.test(b.textContent)), 5000);
           if (!box) return null;
+          // Gecko öffnet Tooltips nur im aktiven Fenster (nsXULTooltipListener::ShowTooltip bricht bei
+          // IsTopLevelWindowInactive ohne popupshowing ab): ohne aktives Fenster gäbe es nichts abzusagen, die Prüfung
+          // bliebe ohne Beleg (CI-Lauf 46246707375, Hälfte 1: log leer). Wie im Alltag beim Überfahren: Fenster vorn
+          const aktiv = Services.focus.activeWindow == w;
+          if (!aktiv) { w.focus(); await until(() => Services.focus.activeWindow == w, 3000); await ruhig(300); }
           const r = box.getBoundingClientRect();
-          return [Math.round(r.left + r.width / 2), Math.round(r.top + Math.min(r.height / 2, 10))];"""
+          return [Math.round(r.left + r.width / 2), Math.round(r.top + Math.min(r.height / 2, 10)), aktiv, Services.focus.activeWindow == w];"""
         out = {}
         try:
             for view in ("week", "month"):
@@ -7672,6 +7709,7 @@ def calendar_checks(m, results):
                 # bewusst feste Zeit: Thunderbird öffnet Tooltips erst nach einer Verzögerung, gemessen wird, ob er dann offen ist
                 out[view] = m.js(CAL_CHECK_JS + r"""await pause(1500); const tip = d.getElementById("itemTooltip");
                   return { state: tip.state, log: [...w.__noTip.log] };""")
+                out[view]["aktiv"] = pt[2:4]  # [vorher aktiv, nach w.focus() aktiv]
                 m.pointer([{"type": "pointerMove", "duration": 0, "x": 5, "y": 5}])
         finally:
             m.js(CAL_CHECK_JS + r"""const h = w.__noTip; delete w.__noTip;
@@ -7679,7 +7717,9 @@ def calendar_checks(m, results):
               d.getElementById("itemTooltip").hidePopup(); w.switchToView("week"); await ruhig(400); return 1;""")
         ok = all(out.get(v) and out[v]["state"] == "closed" and out[v]["log"] and all(a and p for a, p in out[v]["log"]) for v in ("week", "month"))
         return ok, f"{out}"
-    check("Kalender: Termine in Woche und Monat ohne Tooltip beim Überfahren", event_no_hover_tooltip, results)
+    # nach=: im vollen Lauf folgt sie auf die Tooltip-Prüfung (im selben Teil wie im vollen Lauf, das Fenster ist dort aktiv)
+    check("Kalender: Termine in Woche und Monat ohne Tooltip beim Überfahren", event_no_hover_tooltip, results,
+          nach="Kalender: Termin-Tooltip als Popup-Fläche ohne Rand und Schatten, Titel fett, Zeit und Ort ohne Feldnamen")
 
     def narrow_heads():
         # schmales Fenster: Kopf nicht breiter als seine Spalte (Thunderbirds Inline-Mindestbreite), Text endet mit „…“
@@ -11890,7 +11930,11 @@ def calendar_checks(m, results):
               and all(karte_ok(res[k].get("karte"), k != "klein") for k in lay)
               and all(a and gleitet(a) for a in (res["einAnim"], res["ausAnim"])))
         return ok, f"{res}"
-    check("Mail: mit gewählter Mail und Today-Pane (1500 px und kleiner Bildschirm) läuft der Mailbereich nicht unter die Pane, Hinweiskarte rechts mit gleichem Abstand wie links; Mailliste gibt nach und hat ohne Pane wieder ihre Breite, beim Ein-/Ausblenden gleiten Liste, Knöpfe und Trennlinie ohne Sprung", mail_not_under_today, results)
+    # nach=: rechnet mit der Ordnerleiste in Apple-Breite 206 px, die erst der Doppelklick in „Ordnerleiste: Ziehen und
+    # Doppelklick“ einstellt (unter Linux sonst 240 px: Mail 34 px schmaler, die Liste weicht 51 statt 17 px, 7,8 px je
+    # Bild – CI-Lauf 46246707375, Hälfte 1)
+    check("Mail: mit gewählter Mail und Today-Pane (1500 px und kleiner Bildschirm) läuft der Mailbereich nicht unter die Pane, Hinweiskarte rechts mit gleichem Abstand wie links; Mailliste gibt nach und hat ohne Pane wieder ihre Breite, beim Ein-/Ausblenden gleiten Liste, Knöpfe und Trennlinie ohne Sprung", mail_not_under_today, results,
+          nach="Ordnerleiste: Ziehen und Doppelklick")
 
     def ab_sidebar_frames():
         # Adressbuch mit gewähltem Kontakt, so schmal wie möglich (bis 1280 px): Seitenleiste (ab Dia 2/4 samt Bereiche-Leiste) zehnmal aus- und
@@ -13999,7 +14043,10 @@ def run_checks(m, version, profile, results):
           return out;""")
         ok = res["display"] == "none" and res["h"] == 0 and res["toolbar"] == [True, True] and res["gap"] is not None and 0 <= res["gap"] <= 24
         return ok, f"{res}"
-    check("Ordnerliste: keine Knopfzeile über den Postfächern, Abrufen und Verfassen in der Toolbar", folder_header_hidden, results)
+    # nach=: liest die Ordnerliste mit dem Konto „Local Folders“, das erst die Prüfung davor anlegt (ohne sie ist die
+    # Liste leer, gap None – CI-Lauf 46246707375, Hälfte 1)
+    check("Ordnerliste: keine Knopfzeile über den Postfächern, Abrufen und Verfassen in der Toolbar", folder_header_hidden, results,
+          nach="Ordnerliste: im neuen Profil 206 px breit, „Local Folders“ ganz oder mit … gekürzt, Zahl sichtbar")
 
     def list_width():
         res = m.js("""
@@ -18466,7 +18513,11 @@ def run_checks(m, version, profile, results):
             bad.append("Titel nicht bündig: " + " ".join(f"{st['w']}:{st['off']}" for st in [a] + steps))
         info = f"Breite {a['w']} → {z['w']} px, Läufe {a['runs']} → {z['runs']}, Stücke {a['n']}, Versatz am Ende {z['off']}"
         return not bad, ("; ".join(bad) + " | " + info) if bad else info
-    check("Trennlinien: Kalender-Seitenleiste in der Mehrwochen-Ansicht ziehen ohne Neuauswertung aller Termine (nur Einzug der Balkentitel nachgemessen, Titel bleibt bündig)", drag_cal_multiweek, results)
+    # nach=: beginnt im vollen Lauf mit der gemeinsamen Breite 206 px aus „Ordnerleiste: Ziehen und Doppelklick“
+    # (Kalenderleiste auf ihrer Mindestbreite 228 px); ohne sie startete sie bei 240 px und zählte beim Ziehen einen
+    # vollen Lauf (CI-Lauf 46246707375, Hälfte 1)
+    check("Trennlinien: Kalender-Seitenleiste in der Mehrwochen-Ansicht ziehen ohne Neuauswertung aller Termine (nur Einzug der Balkentitel nachgemessen, Titel bleibt bündig)", drag_cal_multiweek, results,
+          nach="Ordnerleiste: Ziehen und Doppelklick")
 
     def anim_ende():
         # Nach dem Ein-/Ausblenden der Seitenleiste bewegt sich nichts mehr: sobald die Leiste ihre Endbreite hat, dürfen

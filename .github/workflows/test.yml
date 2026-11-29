@@ -25,6 +25,7 @@ on:
       - 'tests/testserver.py'
       - 'tests/adressen.py'
       - 'tests/addon_lint.py'
+      - 'tests/teile_test.py'
       - 'tests/logik/**'
       - '!**.md'
   pull_request:
@@ -39,6 +40,7 @@ on:
       - 'tests/testserver.py'
       - 'tests/adressen.py'
       - 'tests/addon_lint.py'
+      - 'tests/teile_test.py'
       - 'tests/logik/**'
       - '!**.md'
   # Von Hand auch gezielt: nur bestimmte Prüfungen und/oder nur ein System –
@@ -221,6 +223,9 @@ jobs:
 
       - name: Logik-Tests (ohne Thunderbird)
         run: node --test tests/logik/*.test.mjs
+
+      - name: Aufteilung der Prüfungen (Anker, Hälften)
+        run: python3 tests/teile_test.py
 
       - name: Adressen (Datenschutz)
         run: python3 tests/adressen.py

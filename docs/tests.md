@@ -32,6 +32,10 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   einmal ausgeführt haben, und gehört zur vollständig grünen Runde
   (`release.sh`, `tests/ci-runde.zsh`). Von Hand: `--teil 2/2` führt nur die
   zweite Hälfte aus, sonst wie der volle Lauf (keine Nachsicht wie bei `--only`).
+  Braucht eine Prüfung den Zustand einer früheren (deren Messung, eine dort
+  eingestellte Breite, ein dort angelegtes Konto), bekommt sie
+  `check(…, nach="<Name der früheren>")` und läuft im Teil jener;
+  `tests/teile_test.py` (Job `statisch`) prüft die Anker und die Balance (±10 %).
   Daneben prüft der Job `statisch` ohne Thunderbird die Logik-Tests
   (`tests/logik/`; neue reine Funktionen dort mit abdecken, auch ohne neon
   lauffähig), die Adressen im Netz

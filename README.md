@@ -187,6 +187,19 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.39.0
+
+- **Message list**: sender pictures in the card view are larger (44 px) and centred vertically in the card; a collapsed conversation with a new unread reply shows the blue unread dot again even when its top message was replied to or forwarded
+- **Mail search**: a person with several addresses appears only once in the suggestion menu and finds mail from all of their addresses; in the search across all mailboxes, selecting a message that exists in several folders (for example Gmail labels) shows the message instead of a "2 messages" summary, and Reply and Forward work on it
+- **Message view**: a blocked image inside a link (such as a logo link) shows its alternative text as a link again instead of a grey placeholder
+- **Settings**: the 20 sub-dialogs (Fonts, Notifications, Tags, Connection, Offline, Languages, Exceptions, Cookies, Saved Logins, Certificates and more) share one calm layout with grey cards, 13 px text and one main button each
+- **Calendar invitations**: the invitation window (double-click an invitation) has a calm new layout with title, time and invitee cards and Accept as the main button
+- **Import and Export**: the import assistant has no search field in its header anymore and shows its steps, sources and summary in grey cards
+- **Expert pages**: about:config and about:support use grey cards, capsule buttons and the halo icons; the row for adding a new preference in about:config is fully visible again
+- **Windows and Linux**: underlined access keys in menus, dialogs and settings appear only while Alt is held, unless Windows is set to always underline them
+- **Say Thanks**: the button opens a small panel with PayPal and Buy Me a Coffee instead of going straight to one page
+- **Calendar**: scrolling through many weeks in the multi-week view fills in events step by step and stays smoother
+
 ## What's new in 3.38.2
 
 - **Keyboard shortcuts**: on macOS the folder pane item in the View menu now shows the sidebar shortcut, like the Today pane item below it

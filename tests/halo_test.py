@@ -23864,6 +23864,60 @@ Neu
         return ok, f"{res}"
     check("Kalender: lehnt der Kalender das Speichern einer gemeldeten Erinnerung ab, kommt kein Fehlerfenster von selbst; bei einer Änderung des Nutzers zeigt Thunderbird es weiter", calendar_alarm_write_error, results)
 
+    def calendar_alarm_write_error_missed():
+        # Wie oben, aber auf dem Weg beim Öffnen von Thunderbird: eine während der Pause verpasste Erinnerung (Termin
+        # läuft noch) meldet Thunderbirds Erinnerungsdienst selbst, sobald er den Kalender lädt; halo.spaces zeigt sie
+        # als Mitteilung und speichert sie als erledigt, der Kalender lehnt ab. Auch dann kein Fehlerfenster von selbst
+        # (gemeldet beim Start auf Windows, Google-Kalender antwortet 400).
+        res = m.js(r'''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+          const AA = Cu.evalInSandbox("AlarmAlerts", g);
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://"));
+          c.name = "Halo Schreibfehler Start";
+          const raw = c.wrappedJSObject || c;
+          const out = { calls: 0 };
+          raw.modifyItem = async function () {
+            out.calls++;
+            this.notifyError(Ci.calIErrors.MODIFICATION_FAILED, "Server Replied with 400");
+            throw Components.Exception("Halo: Schreiben abgelehnt", Cr.NS_ERROR_FAILURE);
+          };
+          const e = new CalEvent(); e.title = "Halo verpasste Erinnerung"; e.calendar = c;
+          // vor 5 Minuten begonnen, läuft noch eine Stunde; Erinnerung 10 Minuten vor Beginn, also verpasst
+          const s = cal.dtz.now(); s.minute -= 5; s.second = 0; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
+          const al = new CalAlarm(); al.related = Ci.calIAlarm.ALARM_RELATED_START; const off = cal.createDuration(); off.minutes = -10; al.offset = off; al.action = "DISPLAY"; e.addAlarm(al);
+          const shown = [];
+          const fake = { showAlertWithCallbacks: n => shown.push(n.title), showAlert: n => shown.push(n.title) };
+          const prompts = () => [...Services.wm.getEnumerator(null)].filter(x => String(x.location?.href).includes("calendar-error-prompt"));
+          erwartet(/alarm dismiss failed, error window closed/);
+          const seen = [];
+          const watch = { observe(doc) { const w = doc.defaultView; if (w && String(doc.documentURI).includes("calendar-error-prompt") && !seen.includes(w)) { seen.push(w); } } };
+          Services.obs.addObserver(watch, "document-element-inserted");
+          AA.alerts = fake;
+          try {
+            // Thunderbirds Dienst prüft neue Termine mit derselben Funktion wie beim Laden der Kalender nach dem Start
+            // (addAlarmsForItem: verpasst, Termin läuft noch → melden)
+            cal.manager.registerCalendar(c);
+            await c.addItem(e);
+            await bis(() => out.calls == 1 && seen.length == 1, "verpasste Erinnerung vom Dienst gemeldet, Speichern abgelehnt, Fehlerfenster entstanden", 8000);
+            out.shown = shown.slice();
+            out.closedSelf = !!(await until(() => seen[0].closed && !prompts().length, 5000));
+            out.alarmWindow = !!Services.wm.getMostRecentWindow("Calendar:AlarmWindow");
+          } finally {
+            Services.obs.removeObserver(watch, "document-element-inserted");
+            AA.alerts = null; delete raw.modifyItem;
+            seen.forEach(w => { if (!w.closed) { w.close(); } });
+            try { cal.manager.removeCalendar(c); } catch {}
+            await until(() => !prompts().length, 3000);
+          }
+          out.windows = seen.length; out.left = prompts().length;
+          return out;''')
+        ok = (res.get("calls") == 1 and res.get("shown") == ["Halo verpasste Erinnerung"] and res.get("closedSelf")
+              and not res.get("alarmWindow") and res.get("windows") == 1 and res.get("left") == 0)
+        return ok, f"{res}"
+    check("Kalender: verpasste Erinnerung beim Laden des Kalenders (wie beim Start von Thunderbird), Speichern abgelehnt: kein Fehlerfenster von selbst", calendar_alarm_write_error_missed, results)
+
     def search_placeholder():
         # Suchfeld oben: Platzhalter je Bereich steht im eigenen <span slot="placeholder">
         # (das placeholder-Attribut wäre unsichtbar) und in der Sprache der Oberfläche;

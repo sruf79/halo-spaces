@@ -1755,7 +1755,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
   // am zurückgegebenen Fenster kommt nicht immer an)
   let tries = 0;
   const wait = () => {
-    if (hw.closed || tries++ > 100) {
+    if (Cu.isDeadWrapper(hw) || hw.closed || tries++ > 100) {
       return;
     }
     const doc = hw.document;
@@ -1846,8 +1846,10 @@ ArchiveAccount.openWizard = function (mailWin, server) {
       show();
     });
     // Fenster zu (Schließknopf, Update ohne Neustart): das Archivieren hält erst nach dem
-    // laufenden Ordner an – seine Meldungen nicht mehr in die Zeilen des toten Fensters schreiben
-    const gone = () => hw.closed || Cu.isDeadWrapper(doc);
+    // laufenden Ordner an – seine Meldungen nicht mehr in die Zeilen des toten Fensters schreiben.
+    // Zuerst prüfen, ob das Fenster selbst schon tot ist: unter Linux wirft sonst schon hw.closed
+    // „can't access dead object“
+    const gone = () => Cu.isDeadWrapper(hw) || hw.closed || Cu.isDeadWrapper(doc);
     const progress = (folder, st) => {
       const r = rows.get(folder.URI);
       if (!r || gone()) {
@@ -1886,7 +1888,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
       cancel.querySelector(".label").textContent = tr("Stop");
       const job = await ArchiveAccount.run(current, mailWin, text => !gone() && (summary.textContent = text), progress);
       phase = "finished";
-      if (hw.closed || !job) {
+      if (gone() || !job) {
         return;
       }
       const lines = [tr(job.stop ? "Archiving stopped." : "Archiving finished."),

@@ -739,9 +739,6 @@ SURFACES = [
     S("mail-dichte-gross", "mailliste", "zustand", "Dichte „Touch“ (groß)",
       'Services.prefs.setIntPref("mail.uidensity", 2); await pick("Inbox", "Treffen am Donnerstag"); await wait(800);',
       close='Services.prefs.clearUserPref("mail.uidensity"); await wait(800);'),
-    S("mail-layout-klassisch", "mailliste", "zustand", "Layout „klassisch“ (Liste oben, Mail unten)",
-      'await pick("Inbox", "Treffen am Donnerstag"); cmd3("cmd_viewClassicMailLayout"); await wait(1500);',
-      close='cmd3("cmd_viewVerticalMailLayout"); await wait(800);'),
     S("mail-ohne-leseansicht", "mailliste", "zustand", "Leseansicht ausgeblendet (nur Liste)",
       'await pick("Inbox", "Treffen am Donnerstag"); cmd3("cmd_toggleMessagePane"); await wait(1200);',
       close='cmd3("cmd_toggleMessagePane"); await wait(800);'),
@@ -1041,6 +1038,12 @@ SURFACES = [
       ' await pop("appMenu-popup", async () => { await w.PanelMultiView.openPopup(w.PanelUI.panel, anchor, { position: "bottomright topright" }); });'
       ' const item = d.getElementById("appmenu_View"); if (!item) throw new Error("Eintrag Ansicht fehlt"); item.click(); await wait(1200); return { popup: "appMenu-popup" };', cap="popup",
       note="Knopf ≡ ist in halo.spaces ausgeblendet – der Rundgang öffnet das Menü am Suchfeld"),
+    S("appmenu-ansicht-layout", "ordner", "popup", "App-Menü → Ansicht → Layout (Unteransicht)",
+      'await toMail(); const anchor = toolbarItem("search-bar") || d.getElementById("unifiedToolbarContent"); await w.PanelUI.ensureReady?.();'
+      ' await pop("appMenu-popup", async () => { await w.PanelMultiView.openPopup(w.PanelUI.panel, anchor, { position: "bottomright topright" }); });'
+      ' const item = d.getElementById("appmenu_View"); if (!item) throw new Error("Eintrag Ansicht fehlt"); item.click(); await wait(1200);'
+      ' const lay = d.getElementById("appmenu_MessagePaneLayout"); if (!lay) throw new Error("Eintrag Layout fehlt"); lay.click(); await wait(1200); return { popup: "appMenu-popup" };', cap="popup",
+      note="Knopf ≡ ist in halo.spaces ausgeblendet – der Rundgang öffnet das Menü am Suchfeld"),
 
     # ------------------------------------------------------------ Menüs und Kontextmenüs
     *_menubar(),
@@ -1294,15 +1297,6 @@ SURFACES = [
       # in halo.spaces über „…“ im Listenkopf oben (der Knopf im Kartenkopf ist ausgeblendet)
       'const ab = await toBook(); const more = [...d.querySelectorAll("#mcListHeader .mc-lh-more")].find(vis);'
       ' const b = more || ab.document.getElementById("displayButton"); return await pop(ab.document.getElementById("sortContext"), () => b.click());', cap="popup"),
-    # Listenoptionen → Tabellenansicht (bleibt im xulStore – beim Schließen zurück auf Karten)
-    S("ab-tabelle", "kontakte", "zustand", "Adressbuch als Tabelle (Listenoptionen → Tabellenansicht)",
-      'const ab = await toBook(); ab.cardsPane.toggleLayout(true); await wait(1200); await selectCard(ab, "Anna Beispiel");',
-      close='const ab = tm.currentTabInfo.browser?.contentWindow; ab?.cardsPane?.toggleLayout(false); await wait(600);'),
-    S("ab-tabelle-spalten", "kontakte", "popup", "Adressbuch-Tabelle: Spaltenauswahl",
-      'const ab = await toBook(); ab.cardsPane.toggleLayout(true); await wait(1200);'
-      ' const b = [...ab.document.querySelectorAll("#cards .button-column-picker")].find(vis); if (!b) throw new Error("Spaltenknopf fehlt");'
-      ' return await pop(ab.document.querySelector("#cards menupopup.menupopup-column-picker"), () => b.click());', cap="popup",
-      close='const ab = tm.currentTabInfo.browser?.contentWindow; ab?.cardsPane?.toggleLayout(false); await wait(600);'),
     S("ab-toolbar-neues-buch", "kontakte", "popup", "Adressbuch-Toolbar: „Neues Adressbuch“ (Menü)",
       'await toBook(); const li = toolbarItem("create-address-book"); if (!li) throw new Error("Knopf fehlt");'
       ' return await pop("unifiedToolbarCreateBook", () => (li.querySelector("button") || li.firstElementChild).click());', cap="popup"),

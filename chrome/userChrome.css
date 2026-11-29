@@ -143,10 +143,9 @@
   --mt-section-h: 22px;
   --mt-section-gap: 11px;
   --mt-section-acc-gap: 6px;
-  /* Tabellen (Mailliste als Tabelle, Adressbuch-Tabelle, Aufgabenliste): Schrift,
-     Zeilen- und Kopfhöhe, Tönung jeder zweiten Zeile – überall gleich wie die
-     Mail-Tabelle. Die Zeilenhöhe rechnet die Erweiterung zusätzlich in
-     ROW_HEIGHT (thread-row, ab-table-card-row) ein. */
+  /* Tabellen (Aufgabenliste): Schrift, Zeilen- und Kopfhöhe, Tönung jeder
+     zweiten Zeile (Maße der früheren Mail-Tabelle; Mail und Adressbuch gibt
+     es seit 25.11.2026 nur noch als Karten) */
   --mt-table-font: calc(13px * var(--mt-font-scale, 1));
   --mt-table-row-h: 28px;
   --mt-table-head-h: 30px;
@@ -1240,76 +1239,6 @@ hr[is="pane-splitter"]::after {
   fill: var(--mt-selection-text) !important;
 }
 
-/* Tabellenansicht: wie Absender und Betreff in der Kartenansicht und der
-   Spaltenkopf 13 px (Apple-Listenschrift; sonst erbt sie Thunderbirds Grundschrift) */
-#threadTree tr[is="thread-row"],
-#threadTree tr[is="thread-row"] td {
-  font-size: var(--mt-table-font) !important;
-}
-
-/* Gruppenköpfe der Tabelle („Gestern (1/2)“ bei „Gruppiert nach Sortierung“)
-   laufen über die leeren Nachbarzellen statt gekürzt zu werden – sonst fehlt
-   die Zählung; jede Ebene (Zelle, Thread-Container, Betreffzeile, Text) kann
-   bei Thunderbird selbst abschneiden. Halbfett wie in der Kartenansicht. */
-#threadTree tr[is="thread-row"][data-properties~="dummy"] td.subjectcol-column,
-#threadTree tr[is="thread-row"][data-properties~="dummy"] td.subjectcol-column * {
-  overflow: visible !important;
-  text-overflow: clip !important;
-}
-
-#threadTree tr[is="thread-row"][data-properties~="dummy"] td.subjectcol-column {
-  position: relative;
-  z-index: 1;
-}
-
-#threadTree tr[is="thread-row"][data-properties~="dummy"] .subject-line {
-  font-weight: 600 !important;
-}
-
-#threadTree thead th,
-#threadTree thead th button {
-  font-size: var(--mt-table-font) !important;
-}
-
-#threadTree thead th {
-  height: var(--mt-table-head-h) !important;
-}
-
-/* Spaltensymbole (Stern, Anhang, Spam, Spaltenauswahl) so groß wie die
-   Symbole in den Zeilen darunter */
-#threadTree thead th img {
-  width: 16px !important;
-  height: 16px !important;
-}
-
-/* abwechselnde Zeilenfarben und feine Trennlinien, damit sich die Mails
-   leichter unterscheiden lassen (data-mc-odd setzt die Erweiterung) */
-#threadTree tr[is="thread-row"] {
-  box-shadow: inset 0 -1px 0 var(--mt-separator) !important;
-}
-
-#threadTree tr[is="thread-row"][data-mc-odd]:not(.selected, [aria-selected="true"]) {
-  background-color: var(--mt-table-stripe) !important;
-}
-
-#threadTree tr[is="thread-row"]:not(.selected, [aria-selected="true"]):hover {
-  background-color: var(--mt-control) !important;
-}
-
-/* Schlagwortfarben als Schrift (Tabellenzeilen): die Grundfarben (#FF9900,
-   #3333FF …) sind auf Weiß bzw. Dunkelgrau kaum lesbar – hell abgedunkelt,
-   dunkel aufgehellt (Kontrast mind. 4,5:1). Ausgewählte Zeilen (Schrift in
-   Akzentkontrast) bleiben, wie sie sind. */
-#threadTree tr[is="thread-row"][data-properties~="tagged"] {
-  color: color-mix(in srgb, var(--tag-color) 60%, black) !important;
-}
-
-@media (prefers-color-scheme: dark) {
-  #threadTree tr[is="thread-row"][data-properties~="tagged"] {
-    color: color-mix(in srgb, var(--tag-color) 55%, white) !important;
-  }
-}
-
 /* Typografie in der Karte: Absender fett, Betreff normal, Rest grau */
 #threadTree tr[is="thread-card"] .sender {
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
@@ -1489,28 +1418,11 @@ hr[is="pane-splitter"]::after {
   color: var(--mt-selection-text) !important;
 }
 
-/* Tabelle: Ungelesen als voller Punkt in Akzentfarbe statt Thunderbirds
-   grünem Punkt bzw. blauem Ring (zugeklappte Konversation mit Ungelesenem);
-   ausgewählt mit Fokus weiß auf Akzent */
+/* Ungelesen als voller Punkt in Akzentfarbe statt Thunderbirds grünem Punkt
+   bzw. blauem Ring */
 #threadTree {
   --thread-pane-unread-fill: var(--mt-accent) !important;
   --thread-pane-unread-stroke: var(--mt-accent) !important;
-}
-
-#threadTree tr[is="thread-row"]:is([data-properties~="unread"], .children.collapsed[data-properties~="hasUnread"]) .tree-button-unread > img {
-  fill: var(--mt-accent) !important;
-  stroke: var(--mt-accent) !important;
-}
-
-#threadTree:focus-within tr[is="thread-row"]:is([data-properties~="unread"], .children.collapsed[data-properties~="hasUnread"]):is(.selected, [aria-selected="true"]) .tree-button-unread > img {
-  fill: currentColor !important;
-  stroke: currentColor !important;
-}
-
-/* Tabelle: kein Stern vor dem Betreff neuer Mails (wie in den Karten) – die
-   Symbole für beantwortet/weitergeleitet bleiben */
-#threadTree tr[is="thread-row"][data-properties~="new"]:not([data-properties~="replied"], [data-properties~="forwarded"], [data-properties~="redirected"]) .subject-line img {
-  visibility: hidden !important;
 }
 
 /* Zusammenfassung mehrerer Mails: Ungelesen-Punkt in Akzentfarbe statt Grün */
@@ -1537,7 +1449,7 @@ hr[is="pane-splitter"]::after {
 
 /* Stern wie Apples Fahne: einfarbig in --mt-star wie der Knopf der
    Symbolleiste (statt Thunderbirds zweier Orangetöne), in der gewählten
-   Zeile mit Fokus weiß wie Text und Datum; Karten und Tabelle */
+   Zeile mit Fokus weiß wie Text und Datum */
 #threadTree {
   --thread-pane-flag-fill: var(--mt-star) !important;
   --thread-pane-flag-stroke: var(--mt-star) !important;
@@ -1553,25 +1465,6 @@ hr[is="pane-splitter"]::after {
 #threadTree:focus-within tr[aria-selected="true"][data-properties~="flagged"] .button-star {
   fill: var(--mt-selection-text) !important;
   stroke: var(--mt-selection-text) !important;
-}
-
-/* Klassische Tabellenansicht (falls verwendet) */
-#threadTree tr:not([is="thread-card"]).selected,
-#threadTree tr:not([is="thread-card"])[aria-selected="true"] {
-  background: var(--mt-selected-unfocused) !important;
-}
-
-#threadTree:focus-within tr:not([is="thread-card"]).selected,
-#threadTree:focus-within tr:not([is="thread-card"])[aria-selected="true"] {
-  background: var(--mt-selection) !important;
-  color: var(--mt-selection-text) !important;
-}
-
-#threadTree thead th,
-#threadTree .tree-table-header {
-  background: var(--mt-window) !important;
-  border: none !important;
-  color: var(--mt-text-tertiary) !important;
 }
 
 /* Konto-Startseite (Klick auf ein Konto in der Ordnerliste): eine ruhige
@@ -10392,63 +10285,6 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   color: var(--mt-selection-text) !important;
 }
 
-/* Tabellenansicht der Kontakte wie die Mail-Tabelle: Schrift und Spaltenkopf
-   13 px, Kopf 30 px ohne graue Fläche, feine Trennlinien, jede zweite Zeile
-   leicht getönt (data-mc-odd setzt die Erweiterung, die auch die Zeilenhöhe
-   auf 28 px bringt), Auswahl in Akzentfarbe */
-#cards thead th,
-#cards .tree-table-header {
-  background: var(--mt-window) !important;
-  border: none !important;
-  color: var(--mt-text-tertiary) !important;
-}
-
-#cards thead th,
-#cards thead th button {
-  font-size: var(--mt-table-font) !important;
-}
-
-#cards thead th {
-  height: var(--mt-table-head-h) !important;
-}
-
-#cards thead th img {
-  width: 16px !important;
-  height: 16px !important;
-}
-
-#cards tr[is="ab-table-card-row"],
-#cards tr[is="ab-table-card-row"] td {
-  font-size: var(--mt-table-font) !important;
-}
-
-#cards tr[is="ab-table-card-row"] {
-  box-shadow: inset 0 -1px 0 var(--mt-separator) !important;
-}
-
-#cards tr[is="ab-table-card-row"][data-mc-odd]:not(.selected, [aria-selected="true"]) {
-  background-color: var(--mt-table-stripe) !important;
-}
-
-#cards tr[is="ab-table-card-row"]:not(.selected, [aria-selected="true"]):hover {
-  background-color: var(--mt-control) !important;
-}
-
-#cards tr[is="ab-table-card-row"]:is(.selected, [aria-selected="true"]) {
-  background: var(--mt-selected-unfocused) !important;
-  color: var(--mt-text) !important;
-}
-
-#cards:focus-within tr[is="ab-table-card-row"]:is(.selected, [aria-selected="true"]) {
-  background: var(--mt-selection) !important;
-  color: var(--mt-selection-text) !important;
-}
-
-#cards:focus-within tr[is="ab-table-card-row"]:is(.selected, [aria-selected="true"]) .mc-book {
-  background: color-mix(in srgb, var(--mt-selection-text) 25%, transparent) !important;
-  color: var(--mt-selection-text) !important;
-}
-
 /* Kontaktdetails: großes Foto mittig, Name darunter, Daten in Karten */
 #detailsPane {
   background: var(--mt-window) !important;
@@ -10516,21 +10352,6 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   background: linear-gradient(180deg, #B4CAE4, #8A97C5) !important;
   color: #fff !important;
   box-shadow: none !important;
-}
-
-/* Tabellenansicht: der Detailbereich unter der Tabelle ist niedrig – kleines
-   Foto, damit die Datenkarten ohne Scrollen sichtbar sind */
-body.layout-table #viewContactPhoto {
-  width: 96px !important;
-  height: 96px !important;
-}
-
-body.layout-table #viewContact > header {
-  padding-top: 16px !important;
-}
-
-body.layout-table #viewContactName {
-  font-size: calc(22px * var(--mt-font-scale, 1)) !important;
 }
 
 #viewContactName {
@@ -12066,7 +11887,7 @@ input[type="number"]:is(.size2, .size3, .size4, .size5)::-moz-number-spin-box {
   background-color: var(--mt-control-hover) !important;
 }
 
-/* Bilder der Darstellung (Ansicht Karten/Tabelle, Unterhaltungen, Hell/Dunkel/
+/* Bilder der Darstellung (Unterhaltungen, Hell/Dunkel/
    Auto): kleine halo-Fenster 118×76 mit Fensterknöpfen, Seitenleiste und
    Mailliste statt Thunderbirds „pictograph“-Bildern, alle gleich groß; kein
    Kasten um die Wahl, die gewählte zeigt einen Ring in der Systemfarbe mit
@@ -12076,8 +11897,6 @@ input[type="number"]:is(.size2, .size3, .size4, .size5)::-moz-number-spin-box {
    eigene Farben; die gewählte Ordnerzeile im Bild bleibt wie bei Hell/Dunkel/
    Auto ein festes Blau, ein Bild kennt die Systemfarbe nicht */
 #paneDeck {
-  --mt-pict-cards: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='118'%20height='76'%20viewBox='0%200%20118%2076'%3E%3Cdefs%3E%3CclipPath%20id='k'%3E%3Crect%20width='118'%20height='76'%20rx='8'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path='url%28%23k%29'%3E%3Crect%20width='118'%20height='76'%20fill='%23FFFFFF'/%3E%3Crect%20width='24'%20height='76'%20fill='%23ECECEE'/%3E%3Ccircle%20cx='4.5'%20cy='5.5'%20r='1.5'%20fill='%23FF5F57'/%3E%3Ccircle%20cx='9'%20cy='5.5'%20r='1.5'%20fill='%23FEBC2E'/%3E%3Ccircle%20cx='13.5'%20cy='5.5'%20r='1.5'%20fill='%2328C840'/%3E%3Crect%20x='3'%20y='12'%20width='12.6'%20height='2.5'%20rx='1.25'%20fill='%23007AFF'/%3E%3Crect%20x='3'%20y='17.5'%20width='9.9'%20height='2.5'%20rx='1.25'%20fill='%23D1D1D6'/%3E%3Crect%20x='3'%20y='23'%20width='11.2'%20height='2.5'%20rx='1.25'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='5'%20width='84'%20height='16'%20rx='4'%20fill='%23007AFF'/%3E%3Ccircle%20cx='36.5'%20cy='13'%20r='4.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='44'%20y='9'%20width='36.3'%20height='3'%20rx='1.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='44'%20y='14'%20width='56.1'%20height='3'%20rx='1.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='29'%20y='24'%20width='84'%20height='16'%20rx='4'%20fill='%23F4F4F6'/%3E%3Ccircle%20cx='36.5'%20cy='32'%20r='4.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='44'%20y='28'%20width='36.3'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='44'%20y='33'%20width='56.1'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='43'%20width='84'%20height='16'%20rx='4'%20fill='%23F4F4F6'/%3E%3Ccircle%20cx='36.5'%20cy='51'%20r='4.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='44'%20y='47'%20width='36.3'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='44'%20y='52'%20width='56.1'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3C/g%3E%3C/svg%3E");
-  --mt-pict-table: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='118'%20height='76'%20viewBox='0%200%20118%2076'%3E%3Cdefs%3E%3CclipPath%20id='k'%3E%3Crect%20width='118'%20height='76'%20rx='8'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path='url%28%23k%29'%3E%3Crect%20width='118'%20height='76'%20fill='%23FFFFFF'/%3E%3Crect%20width='24'%20height='76'%20fill='%23ECECEE'/%3E%3Ccircle%20cx='4.5'%20cy='5.5'%20r='1.5'%20fill='%23FF5F57'/%3E%3Ccircle%20cx='9'%20cy='5.5'%20r='1.5'%20fill='%23FEBC2E'/%3E%3Ccircle%20cx='13.5'%20cy='5.5'%20r='1.5'%20fill='%2328C840'/%3E%3Crect%20x='3'%20y='12'%20width='12.6'%20height='2.5'%20rx='1.25'%20fill='%23007AFF'/%3E%3Crect%20x='3'%20y='17.5'%20width='9.9'%20height='2.5'%20rx='1.25'%20fill='%23D1D1D6'/%3E%3Crect%20x='3'%20y='23'%20width='11.2'%20height='2.5'%20rx='1.25'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='12.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='7.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%238E8E93'/%3E%3Crect%20x='56.4'%20y='7.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%238E8E93'/%3E%3Crect%20x='96.2'%20y='7.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%238E8E93'/%3E%3Crect%20x='29'%20y='13'%20width='84'%20height='8'%20rx='2'%20fill='%23007AFF'/%3E%3Crect%20x='31'%20y='15.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='56.4'%20y='15.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='96.2'%20y='15.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='29'%20y='28.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='23.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='23.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='23.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='36.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='31.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='31.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='31.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='44.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='39.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='39.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='39.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='52.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='47.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='47.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='47.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3C/g%3E%3C/svg%3E");
   --mt-pict-unthreaded: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='118'%20height='76'%20viewBox='0%200%20118%2076'%3E%3Cdefs%3E%3CclipPath%20id='k'%3E%3Crect%20width='118'%20height='76'%20rx='8'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path='url%28%23k%29'%3E%3Crect%20width='118'%20height='76'%20fill='%23FFFFFF'/%3E%3Crect%20width='24'%20height='76'%20fill='%23ECECEE'/%3E%3Ccircle%20cx='4.5'%20cy='5.5'%20r='1.5'%20fill='%23FF5F57'/%3E%3Ccircle%20cx='9'%20cy='5.5'%20r='1.5'%20fill='%23FEBC2E'/%3E%3Ccircle%20cx='13.5'%20cy='5.5'%20r='1.5'%20fill='%2328C840'/%3E%3Crect%20x='3'%20y='12'%20width='12.6'%20height='2.5'%20rx='1.25'%20fill='%23007AFF'/%3E%3Crect%20x='3'%20y='17.5'%20width='9.9'%20height='2.5'%20rx='1.25'%20fill='%23D1D1D6'/%3E%3Crect%20x='3'%20y='23'%20width='11.2'%20height='2.5'%20rx='1.25'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='12.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='7.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='7.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='7.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='20.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='15.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='15.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='15.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='28.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='23.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='23.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='23.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='36.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='31.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='31.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='31.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='44.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='39.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='39.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='39.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='52.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='47.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='47.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='47.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3C/g%3E%3C/svg%3E");
   --mt-pict-threaded: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='118'%20height='76'%20viewBox='0%200%20118%2076'%3E%3Cdefs%3E%3CclipPath%20id='k'%3E%3Crect%20width='118'%20height='76'%20rx='8'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path='url%28%23k%29'%3E%3Crect%20width='118'%20height='76'%20fill='%23FFFFFF'/%3E%3Crect%20width='24'%20height='76'%20fill='%23ECECEE'/%3E%3Ccircle%20cx='4.5'%20cy='5.5'%20r='1.5'%20fill='%23FF5F57'/%3E%3Ccircle%20cx='9'%20cy='5.5'%20r='1.5'%20fill='%23FEBC2E'/%3E%3Ccircle%20cx='13.5'%20cy='5.5'%20r='1.5'%20fill='%2328C840'/%3E%3Crect%20x='3'%20y='12'%20width='12.6'%20height='2.5'%20rx='1.25'%20fill='%23007AFF'/%3E%3Crect%20x='3'%20y='17.5'%20width='9.9'%20height='2.5'%20rx='1.25'%20fill='%23D1D1D6'/%3E%3Crect%20x='3'%20y='23'%20width='11.2'%20height='2.5'%20rx='1.25'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='12.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='7.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='7.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='7.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='20.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='38'%20y='15.5'%20width='15.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='15.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='15.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='28.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='38'%20y='23.5'%20width='15.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='23.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='23.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='36.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='31.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='31.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='31.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='44.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='38'%20y='39.5'%20width='15.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='39.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='39.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='52.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='47.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='47.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='47.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3C/g%3E%3C/svg%3E");
   --mt-pict-grouped: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='118'%20height='76'%20viewBox='0%200%20118%2076'%3E%3Cdefs%3E%3CclipPath%20id='k'%3E%3Crect%20width='118'%20height='76'%20rx='8'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path='url%28%23k%29'%3E%3Crect%20width='118'%20height='76'%20fill='%23FFFFFF'/%3E%3Crect%20width='24'%20height='76'%20fill='%23ECECEE'/%3E%3Ccircle%20cx='4.5'%20cy='5.5'%20r='1.5'%20fill='%23FF5F57'/%3E%3Ccircle%20cx='9'%20cy='5.5'%20r='1.5'%20fill='%23FEBC2E'/%3E%3Ccircle%20cx='13.5'%20cy='5.5'%20r='1.5'%20fill='%2328C840'/%3E%3Crect%20x='3'%20y='12'%20width='12.6'%20height='2.5'%20rx='1.25'%20fill='%23007AFF'/%3E%3Crect%20x='3'%20y='17.5'%20width='9.9'%20height='2.5'%20rx='1.25'%20fill='%23D1D1D6'/%3E%3Crect%20x='3'%20y='23'%20width='11.2'%20height='2.5'%20rx='1.25'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='12.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='7.25'%20width='24'%20height='3.5'%20rx='1.75'%20fill='%236E6E73'/%3E%3Crect%20x='29'%20y='20.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='15.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='15.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='15.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='28.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='23.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='23.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='23.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='36.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='31.25'%20width='20.8'%20height='3.5'%20rx='1.75'%20fill='%236E6E73'/%3E%3Crect%20x='29'%20y='44.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='39.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='39.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='39.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='29'%20y='52.5'%20width='84'%20height='.5'%20fill='%23E2E2E6'/%3E%3Crect%20x='31'%20y='47.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='56.4'%20y='47.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3Crect%20x='96.2'%20y='47.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23D1D1D6'/%3E%3C/g%3E%3C/svg%3E");
@@ -12086,8 +11905,6 @@ input[type="number"]:is(.size2, .size3, .size4, .size5)::-moz-number-spin-box {
 
 @media (prefers-color-scheme: dark) {
   #paneDeck {
-    --mt-pict-cards: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='118'%20height='76'%20viewBox='0%200%20118%2076'%3E%3Cdefs%3E%3CclipPath%20id='k'%3E%3Crect%20width='118'%20height='76'%20rx='8'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path='url%28%23k%29'%3E%3Crect%20width='118'%20height='76'%20fill='%231E1E1E'/%3E%3Crect%20width='24'%20height='76'%20fill='%232A2A2C'/%3E%3Ccircle%20cx='4.5'%20cy='5.5'%20r='1.5'%20fill='%23FF5F57'/%3E%3Ccircle%20cx='9'%20cy='5.5'%20r='1.5'%20fill='%23FEBC2E'/%3E%3Ccircle%20cx='13.5'%20cy='5.5'%20r='1.5'%20fill='%2328C840'/%3E%3Crect%20x='3'%20y='12'%20width='12.6'%20height='2.5'%20rx='1.25'%20fill='%230A84FF'/%3E%3Crect%20x='3'%20y='17.5'%20width='9.9'%20height='2.5'%20rx='1.25'%20fill='%235A5A5E'/%3E%3Crect%20x='3'%20y='23'%20width='11.2'%20height='2.5'%20rx='1.25'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='5'%20width='84'%20height='16'%20rx='4'%20fill='%230A84FF'/%3E%3Ccircle%20cx='36.5'%20cy='13'%20r='4.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='44'%20y='9'%20width='36.3'%20height='3'%20rx='1.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='44'%20y='14'%20width='56.1'%20height='3'%20rx='1.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='29'%20y='24'%20width='84'%20height='16'%20rx='4'%20fill='%232C2C2E'/%3E%3Ccircle%20cx='36.5'%20cy='32'%20r='4.5'%20fill='%235A5A5E'/%3E%3Crect%20x='44'%20y='28'%20width='36.3'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='44'%20y='33'%20width='56.1'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='43'%20width='84'%20height='16'%20rx='4'%20fill='%232C2C2E'/%3E%3Ccircle%20cx='36.5'%20cy='51'%20r='4.5'%20fill='%235A5A5E'/%3E%3Crect%20x='44'%20y='47'%20width='36.3'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='44'%20y='52'%20width='56.1'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3C/g%3E%3C/svg%3E");
-    --mt-pict-table: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='118'%20height='76'%20viewBox='0%200%20118%2076'%3E%3Cdefs%3E%3CclipPath%20id='k'%3E%3Crect%20width='118'%20height='76'%20rx='8'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path='url%28%23k%29'%3E%3Crect%20width='118'%20height='76'%20fill='%231E1E1E'/%3E%3Crect%20width='24'%20height='76'%20fill='%232A2A2C'/%3E%3Ccircle%20cx='4.5'%20cy='5.5'%20r='1.5'%20fill='%23FF5F57'/%3E%3Ccircle%20cx='9'%20cy='5.5'%20r='1.5'%20fill='%23FEBC2E'/%3E%3Ccircle%20cx='13.5'%20cy='5.5'%20r='1.5'%20fill='%2328C840'/%3E%3Crect%20x='3'%20y='12'%20width='12.6'%20height='2.5'%20rx='1.25'%20fill='%230A84FF'/%3E%3Crect%20x='3'%20y='17.5'%20width='9.9'%20height='2.5'%20rx='1.25'%20fill='%235A5A5E'/%3E%3Crect%20x='3'%20y='23'%20width='11.2'%20height='2.5'%20rx='1.25'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='12.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='7.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%237C7C80'/%3E%3Crect%20x='56.4'%20y='7.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%237C7C80'/%3E%3Crect%20x='96.2'%20y='7.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%237C7C80'/%3E%3Crect%20x='29'%20y='13'%20width='84'%20height='8'%20rx='2'%20fill='%230A84FF'/%3E%3Crect%20x='31'%20y='15.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='56.4'%20y='15.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='96.2'%20y='15.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%23FFFFFF'%20fill-opacity='.75'/%3E%3Crect%20x='29'%20y='28.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='23.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='23.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='23.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='36.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='31.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='31.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='31.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='44.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='39.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='39.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='39.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='52.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='47.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='47.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='47.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3C/g%3E%3C/svg%3E");
     --mt-pict-unthreaded: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='118'%20height='76'%20viewBox='0%200%20118%2076'%3E%3Cdefs%3E%3CclipPath%20id='k'%3E%3Crect%20width='118'%20height='76'%20rx='8'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path='url%28%23k%29'%3E%3Crect%20width='118'%20height='76'%20fill='%231E1E1E'/%3E%3Crect%20width='24'%20height='76'%20fill='%232A2A2C'/%3E%3Ccircle%20cx='4.5'%20cy='5.5'%20r='1.5'%20fill='%23FF5F57'/%3E%3Ccircle%20cx='9'%20cy='5.5'%20r='1.5'%20fill='%23FEBC2E'/%3E%3Ccircle%20cx='13.5'%20cy='5.5'%20r='1.5'%20fill='%2328C840'/%3E%3Crect%20x='3'%20y='12'%20width='12.6'%20height='2.5'%20rx='1.25'%20fill='%230A84FF'/%3E%3Crect%20x='3'%20y='17.5'%20width='9.9'%20height='2.5'%20rx='1.25'%20fill='%235A5A5E'/%3E%3Crect%20x='3'%20y='23'%20width='11.2'%20height='2.5'%20rx='1.25'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='12.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='7.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='7.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='7.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='20.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='15.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='15.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='15.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='28.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='23.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='23.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='23.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='36.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='31.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='31.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='31.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='44.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='39.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='39.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='39.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='52.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='47.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='47.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='47.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3C/g%3E%3C/svg%3E");
     --mt-pict-threaded: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='118'%20height='76'%20viewBox='0%200%20118%2076'%3E%3Cdefs%3E%3CclipPath%20id='k'%3E%3Crect%20width='118'%20height='76'%20rx='8'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path='url%28%23k%29'%3E%3Crect%20width='118'%20height='76'%20fill='%231E1E1E'/%3E%3Crect%20width='24'%20height='76'%20fill='%232A2A2C'/%3E%3Ccircle%20cx='4.5'%20cy='5.5'%20r='1.5'%20fill='%23FF5F57'/%3E%3Ccircle%20cx='9'%20cy='5.5'%20r='1.5'%20fill='%23FEBC2E'/%3E%3Ccircle%20cx='13.5'%20cy='5.5'%20r='1.5'%20fill='%2328C840'/%3E%3Crect%20x='3'%20y='12'%20width='12.6'%20height='2.5'%20rx='1.25'%20fill='%230A84FF'/%3E%3Crect%20x='3'%20y='17.5'%20width='9.9'%20height='2.5'%20rx='1.25'%20fill='%235A5A5E'/%3E%3Crect%20x='3'%20y='23'%20width='11.2'%20height='2.5'%20rx='1.25'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='12.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='7.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='7.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='7.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='20.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='38'%20y='15.5'%20width='15.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='15.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='15.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='28.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='38'%20y='23.5'%20width='15.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='23.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='23.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='36.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='31.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='31.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='31.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='44.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='38'%20y='39.5'%20width='15.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='39.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='39.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='52.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='47.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='47.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='47.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3C/g%3E%3C/svg%3E");
     --mt-pict-grouped: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='118'%20height='76'%20viewBox='0%200%20118%2076'%3E%3Cdefs%3E%3CclipPath%20id='k'%3E%3Crect%20width='118'%20height='76'%20rx='8'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path='url%28%23k%29'%3E%3Crect%20width='118'%20height='76'%20fill='%231E1E1E'/%3E%3Crect%20width='24'%20height='76'%20fill='%232A2A2C'/%3E%3Ccircle%20cx='4.5'%20cy='5.5'%20r='1.5'%20fill='%23FF5F57'/%3E%3Ccircle%20cx='9'%20cy='5.5'%20r='1.5'%20fill='%23FEBC2E'/%3E%3Ccircle%20cx='13.5'%20cy='5.5'%20r='1.5'%20fill='%2328C840'/%3E%3Crect%20x='3'%20y='12'%20width='12.6'%20height='2.5'%20rx='1.25'%20fill='%230A84FF'/%3E%3Crect%20x='3'%20y='17.5'%20width='9.9'%20height='2.5'%20rx='1.25'%20fill='%235A5A5E'/%3E%3Crect%20x='3'%20y='23'%20width='11.2'%20height='2.5'%20rx='1.25'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='12.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='7.25'%20width='24'%20height='3.5'%20rx='1.75'%20fill='%23A1A1A6'/%3E%3Crect%20x='29'%20y='20.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='15.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='15.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='15.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='28.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='23.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='23.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='23.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='36.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='31.25'%20width='20.8'%20height='3.5'%20rx='1.75'%20fill='%23A1A1A6'/%3E%3Crect%20x='29'%20y='44.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='39.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='39.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='39.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='29'%20y='52.5'%20width='84'%20height='.5'%20fill='%233A3A3C'/%3E%3Crect%20x='31'%20y='47.5'%20width='22.4'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='56.4'%20y='47.5'%20width='36.8'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3Crect%20x='96.2'%20y='47.5'%20width='11.2'%20height='3'%20rx='1.5'%20fill='%235A5A5E'/%3E%3C/g%3E%3C/svg%3E");
@@ -12143,8 +11960,6 @@ input[type="number"]:is(.size2, .size3, .size4, .size5)::-moz-number-spin-box {
   font-weight: 600 !important;
 }
 
-#appearanceStyleCards .radio-icon { list-style-image: var(--mt-pict-cards) !important; }
-#appearanceStyleTable .radio-icon { list-style-image: var(--mt-pict-table) !important; }
 #defaultFlagUnthreaded .radio-icon { list-style-image: var(--mt-pict-unthreaded) !important; }
 #defaultFlagThreaded .radio-icon { list-style-image: var(--mt-pict-threaded) !important; }
 #defaultFlagGrouped .radio-icon { list-style-image: var(--mt-pict-grouped) !important; }
@@ -17229,12 +17044,6 @@ dialog.account-hub-dialog button.account-hub-option-button:focus:not(:focus-visi
 }
 
 /* Abschnittstitel in Menüs (z. B. Darstellungsmenü im Adressbuch) */
-/* Adressbuch-Tabelle zeigt keine Sortierung: Titel „Sort“ und die eigene
-   Linie vor „View“ weg – Thunderbirds erste Linie trennt dann schon */
-body.layout-table ~ #sortContext > :is(menucaption[mc-section="sort"], menuseparator.mc-caption-sep) {
-  display: none !important;
-}
-
 menucaption.mc-caption,
 menupopup menucaption {
   padding: 6px 12px 2px !important;
@@ -17566,7 +17375,7 @@ menupopup menucaption {
 /* feine Linie an der rechten Kante der Kontaktliste, wie über der Mailliste:
    genau über deren Rand (Haarlinie innen an der rechten Kante), sonst lief
    sie neben „…“ und „+“ breiter und versetzt */
-:root[mc-tab="addressBookTab"]:not([mc-ab-table]) #unifiedToolbarContainer::before {
+:root[mc-tab="addressBookTab"] #unifiedToolbarContainer::before {
   content: "" !important;
   position: absolute !important;
   inset-inline-start: calc(var(--mc-ab-list-right, -10px) - var(--mt-hairline)) !important;
@@ -19143,6 +18952,13 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 /* Karten immer zweizeilig (Betreff mit Büroklammer und Stern daneben) –
    Thunderbirds Wahl 2/3 Zeilen entfällt, dafür gibt es die Vorschauzeilen */
 #cardsViewOptions {
+  display: none !important;
+}
+
+/* Mailliste nur als Karten (Tabellenansicht gestrichen, Maintainer 25.11.2026):
+   der Abschnitt „Default Message List“ mit der Wahl Karten/Tabelle und den
+   Optionen der Tabelle entfällt ganz */
+#paneDeck fieldset:has(#appearanceViewStyle) {
   display: none !important;
 }
 

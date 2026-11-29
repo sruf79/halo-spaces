@@ -1439,17 +1439,34 @@ const ArchiveAccount = {
           }
         },
       };
+      let finished = false;
       const done = () => {
+        if (finished) {
+          return;
+        }
+        finished = true;
         win.clearTimeout(t);
         MailServices.mailSession.RemoveFolderListener(listener);
         resolve();
       };
       const t = win.setTimeout(done, 60000);
       MailServices.mailSession.AddFolderListener(listener, Ci.nsIFolderListener.event);
+      // zusätzlich das Ende des Abrufs selbst: „FolderLoaded“ kam manchmal nicht
+      // (etwa wenn Thunderbird den Ordner gerade selbst abrief), dann wartete das
+      // Archivieren 60 s an einem Ordner und der Assistent stand so lange auf „…“
       try {
-        folder.updateFolder(null);
+        folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
+          OnStartRunningUrl() {},
+          OnStopRunningUrl() {
+            done();
+          },
+        });
       } catch {
-        done();
+        try {
+          folder.updateFolder(null);
+        } catch {
+          done();
+        }
       }
     });
   },

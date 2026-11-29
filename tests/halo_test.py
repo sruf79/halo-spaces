@@ -5158,7 +5158,10 @@ def dialog_checks(m, results):
             const lw = await winUrl("virtualFolderListEdit"); if (!lw) return { ...out, picker: false };
             try {
               await pause(1200); const ld = lw.document, t = ld.getElementById("folderPickerTree");
-              const cb = await till(() => t.querySelector('input[type="checkbox"]:checked'), 4000);
+              // die Liste erzeugt nur sichtbare Zeilen: im vollen Lauf liegen so viele Testordner vor „Lesen“, dass dessen
+              // Zeile erst nach dem Scrollen entsteht – bis zur angehakten Zeile weiterscrollen
+              const cb = await till(() => { const c = t.querySelector('input[type="checkbox"]:checked');
+                if (!c && t.scrollTop + t.clientHeight < t.scrollHeight - 1) t.scrollTop += Math.max(20, t.clientHeight / 2); return c; }, 4000);
               const s = csOf(t), c = cb && csOf(cb);
               return { ...out, picker: true, bg: s.backgroundColor, window: colorOf(ld, "var(--mt-window)", "backgroundColor"), radius: s.borderTopLeftRadius,
                        line: s.borderTopColor, paneLine: colorOf(ld, "var(--mt-pane-line)"), cb: c && [c.appearance, c.backgroundImage, c.backgroundColor], accent: colorOf(ld, "AccentColor") };

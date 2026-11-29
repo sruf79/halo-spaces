@@ -17128,7 +17128,7 @@ def run_checks(m, version, profile, results):
             const secColor = cs(sec).color; sec.remove();
             const out = { win: [sub.innerWidth, sub.innerHeight], card: dd.documentElement.hasAttribute("mc-card-window"),
               sub: dd.documentElement.hasAttribute("subdialog"),
-              icon: vis(icon), globe: vis(globe), titleWeight: title ? cs(title).fontWeight : null, title: title ? R(title) : null,
+              icon: vis(icon), globe: vis(globe), titleWeight: title ? cs(title).fontWeight : null, title: vis(title) ? R(title) : null,
               body: R(dd.getElementById("infoBody")), label: vis(label) ? R(label) : null, field: vis(field) ? R(field) : null,
               labelColor: vis(label) ? cs(label).color : null, secColor, btns, checkbox: vis(box) ? R(box) : null,
               scroll: [dd.documentElement.scrollWidth, dd.documentElement.scrollHeight] };
@@ -17214,10 +17214,15 @@ def run_checks(m, version, profile, results):
             return (18 <= left <= 22 and abs(min(b[0] for b in btns) - left) <= tol and abs(win[0] - max(b[2] for b in btns) - left) <= tol
                     and all(b[1] >= below for b in btns) and max(b[3] for b in btns) <= win[1] - 16)
         wd, sh, cp = out.get("window") or {}, out.get("sheet") or {}, out.get("compact") or {}
-        ok_w = (isinstance(wd, dict) and not wd.get("error") and wd["card"] == mac and not wd["icon"] and int(wd["titleWeight"]) >= 600
-                and wd["title"][0] == wd["body"][0] == wd["checkbox"][0] and wd["title"][3] <= wd["body"][1] < wd["checkbox"][1]
-                and wd["body"][2] <= wd["win"][0] - wd["title"][0] and wd["scroll"] == wd["win"] and len(wd["btns"]) == 3
-                and edges(wd["win"], wd["title"], wd["btns"], wd["checkbox"][3] + 12) and (not mac or 30 <= wd["title"][1] <= 40))
+        # der Titel steht nur unter macOS fett im Fenster; Windows/Linux zeigen ihn allein in der Titelleiste
+        # (Prüfung „Rückfrage: Fenstertitel leer …“), dort beginnt der Inhalt mit dem Text
+        top = (wd.get("title") if mac else wd.get("body")) if isinstance(wd, dict) else None
+        ok_w = (isinstance(wd, dict) and not wd.get("error") and top is not None and (wd["title"] is None) != mac
+                and wd["card"] == mac and not wd["icon"] and int(wd["titleWeight"]) >= 600
+                and top[0] == wd["body"][0] == wd["checkbox"][0] and top[3] <= wd["body"][3] and wd["body"][1] < wd["checkbox"][1]
+                and (not mac or wd["title"][3] <= wd["body"][1])
+                and wd["body"][2] <= wd["win"][0] - top[0] and wd["scroll"] == wd["win"] and len(wd["btns"]) == 3
+                and edges(wd["win"], top, wd["btns"], wd["checkbox"][3] + 12) and (not mac or 30 <= wd["title"][1] <= 40))
         ok_s = (isinstance(sh, dict) and not sh.get("error") and not sh["icon"] and not sh["globe"] and sh["title"] == "Anmeldung"
                 and sh["label"][3] <= sh["field"][1] and sh["label"][0] == sh["field"][0] and same_color(sh["labelColor"], sh["secColor"])
                 and sh["field"][3] - sh["field"][1] == 30)

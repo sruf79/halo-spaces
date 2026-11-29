@@ -2263,6 +2263,12 @@ class EnhancerKalender {
       fillLabels();
       fillPeople();
       fillButtons();
+      // Beschreibung gleich messen, wenn ihr Text schon da ist (nach dem Füllen,
+      // fitHeight merkt sich die Breite der Knopfzeile): sonst setzte die erste
+      // Fenstergröße die 40 px an und das Fenster schrumpfte kurz danach
+      // sichtbar (unter Linux um 7 px nach rund 30 ms); die späteren Anläufe
+      // ziehen nur bei langsam ladender Beschreibung nach
+      fitFrame();
       // Thunderbird füllt Zeilen, Teilnehmer und Beschriftungen teils erst nach dem Laden
       const mo = new dlg.MutationObserver(() => {
         fillLabels();

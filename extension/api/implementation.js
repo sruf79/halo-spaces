@@ -8396,12 +8396,14 @@ class CardEnhancer {
             doc.documentElement.style.minWidth = invite ? "400px" : "480px";
             dlg.addEventListener("DOMContentLoaded", () => {
               dlg.addEventListener("load", () => {
+                // Beschreibung steht hier in einem eigenen Inhaltsdokument
+                // (iframe.item-description) – dunkel sonst schwarz auf grau; vor
+                // dem ersten Messen, damit ihre Zeilenhöhe schon stimmt, wenn
+                // die Fenstergröße gesetzt wird
+                this.styleItemDescription(dlg, 0, ".item-description");
                 this.haloInvitationDialog(dlg);
                 this.linkSummaryLocation(dlg);
                 this.fitSummaryDialog(dlg);
-                // Beschreibung steht hier in einem eigenen Inhaltsdokument
-                // (iframe.item-description) – dunkel sonst schwarz auf grau
-                this.styleItemDescription(dlg, 0, ".item-description");
               }, { once: true });
             }, { once: true });
           }

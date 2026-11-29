@@ -2202,34 +2202,85 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Konto-Startseite in einer ruhigen Fläche, Kacheln als Knöpfe", account_central, results)
 
-    def account_hub_fields():
-        # Account Hub: die Dialogfeld-Regel (28 px, Haarlinie, 7 px) gilt hier
-        # nicht – Felder behalten ihre Höhe, die Beschriftung sitzt in der
-        # Rahmenkerbe statt frei darüber (Gegenprobe 28 px: „Dialoge: Eingabefelder …“)
+    def account_hub_design():
+        # Konto einrichten und Adressbuch hinzufügen im halo-Design (Variante A,
+        # löst 0c8ef0d5 ab): ruhiges Panel Radius 18 ohne Leuchtrand und
+        # Hintergrundbild, Überschrift links 17 px halbfett, Beschriftung grau
+        # und rechtsbündig vor dem Feld ohne Stern, Felder 30 px mit Radius 7,
+        # Continue gesperrt grau und flach, gefüllt Hauptknopf mit Licht,
+        # Verweise klein links neben den Knöpfen; Adressbuch: eine graue Liste
+        # (Radius 12) mit Pfeil je Zeile, nicht verfügbare Zeile blass
         res = m.js(r"""
           await toMail();
           const hub = () => [...d.querySelectorAll("account-hub-container")].map(c => c.shadowRoot?.querySelector("dialog")).find(x => x?.open);
-          w.openAccountHub();
-          const dl = await until(hub, 8000);
+          const cs = (e, p) => w.getComputedStyle(e, p || null);
+          const R = e => e.getBoundingClientRect();
+          const vis = e => e && e.getClientRects().length > 0;
+          const out = {};
+          w.openAccountHub("MAIL");
+          let dl = await until(hub, 8000);
           if (!dl) return { open: false };
-          const root = dl.getRootNode();
-          const field = id => until(() => { const i = root.getElementById(id); return i?.getClientRects().length && i; }, 6000);
-          const out = { open: true, cls: dl.className };
-          for (const id of ["realName", "email"]) {
-            const i = await field(id); if (!i) { out[id] = null; continue; }
-            const lab = root.querySelector(`label[for="${id}"]`);
-            out[id] = { h: Math.round(i.getBoundingClientRect().height), top: i.getBoundingClientRect().top,
-                        labBottom: lab ? lab.getBoundingClientRect().bottom : null, pad: w.getComputedStyle(i).paddingTop };
-          }
+          const em = await until(() => dl.querySelector("account-hub-email"), 8000);
+          const auto = await until(() => vis(em?.querySelector("#emailAutoConfigSubview #realName")) && em.querySelector("#emailAutoConfigSubview"), 8000);
+          if (!auto) return { open: true, auto: false };
+          await ruhig(400);
+          const view = dl.querySelector(".account-hub-view");
+          out.panel = { radius: cs(dl).borderTopLeftRadius, glow: cs(dl, "::after").display, bild: cs(view).backgroundImage,
+                        rand: cs(view).borderTopWidth, breite: Math.round(R(dl).width) };
+          const title = [auto.shadowRoot?.querySelector("account-hub-header")?.shadowRoot?.querySelector("#accountHubHeaderTitle")].find(vis);
+          out.titel = title ? { size: cs(title).fontSize, weight: cs(title).fontWeight, links: Math.round(R(title).left - R(dl).left) } : null;
+          const name = auto.querySelector("#realName"), lab = auto.querySelector('label[for="realName"]');
+          out.feld = { h: Math.round(R(name).height), radius: cs(name).borderTopLeftRadius,
+                       labRechts: Math.round(R(lab).right), feldLinks: Math.round(R(name).left),
+                       mitteAbstand: Math.abs((R(lab).top + R(lab).bottom) / 2 - (R(name).top + R(name).bottom) / 2),
+                       labAlign: cs(lab).textAlign, labFarbe: cs(lab).color, text2: cs(dl).getPropertyValue("--mt-text-secondary").trim(),
+                       stern: cs(lab, "::after").content };
+          const fwd = em.querySelector("#forward");
+          out.gesperrt = { disabled: fwd.disabled, bild: cs(fwd).backgroundImage, bg: cs(fwd).backgroundColor, h: Math.round(R(fwd).height) };
+          name.value = "Halo Test"; name.dispatchEvent(new w.Event("input", { bubbles: true }));
+          const mail = auto.querySelector("#email"); mail.value = "halo@example.invalid"; mail.dispatchEvent(new w.Event("input", { bubbles: true }));
+          await until(() => !fwd.disabled, 3000); await ruhig(200);
+          out.bereit = { disabled: fwd.disabled, bild: cs(fwd).backgroundImage != "none" };
+          const links = em.querySelector(".footer-links");
+          const a = links?.querySelector("a");
+          out.fuss = a ? { size: cs(a).fontSize, linksVorKnopf: R(links).right <= R(fwd).left, gleicheZeile: R(links).bottom > R(fwd).top && R(links).top < R(fwd).bottom } : null;
+          const tmk = auto.querySelector(".account-hub-thundermail-button");
+          out.thundermail = vis(tmk) ? { unterFeldern: R(tmk).top > R(mail).bottom, radius: cs(tmk).borderTopLeftRadius } : "aus";
+          dl.close(); await ruhig(500);
+          w.openAccountHub("ADDRESS_BOOK");
+          dl = await until(hub, 8000);
+          const ab = await until(() => dl?.querySelector("account-hub-address-book"), 8000);
+          const remote = await until(() => vis(ab?.querySelector("#addRemoteAddressBook")) && ab.querySelector("#addRemoteAddressBook"), 8000);
+          if (!remote) { dl?.close(); return { ...out, ab: false }; }
+          await ruhig(400);
+          // Zeile ohne Fokus (der Hub fokussiert die erste verfügbare Zeile)
+          const liste = remote.parentElement, sync = ab.querySelector("#syncExistingAccounts"), img = remote.querySelector("img");
+          const zeile = ab.querySelector("#newLocalAddressBook");
+          out.liste = { radius: cs(liste).borderTopLeftRadius, bg: cs(liste).backgroundColor, zeileBg: cs(zeile).backgroundColor,
+                        zeileSchatten: cs(zeile).boxShadow, pfeil: cs(remote, "::after").backgroundImage.includes("nav-right"),
+                        blass: sync.disabled ? Number(cs(sync).opacity) : null,
+                        symbol: { w: Math.round(R(img).width), radius: cs(img).borderTopLeftRadius } };
           dl.close(); await ruhig(500);
           out.closed = !hub();
           return out;""")
-        rn, em = res.get("realName"), res.get("email")
-        ok = (res.get("open") and res.get("closed") and rn and em
-              and rn["h"] >= 36 and em["h"] >= 36 and rn["labBottom"] is not None
-              and rn["labBottom"] >= rn["top"] - 2)
+        p, t, f = res.get("panel") or {}, res.get("titel") or {}, res.get("feld") or {}
+        g, b, fu, li = res.get("gesperrt") or {}, res.get("bereit") or {}, res.get("fuss") or {}, res.get("liste") or {}
+        tm = res.get("thundermail")
+        ok = (p.get("radius") == "18px" and p.get("glow") == "none" and p.get("bild") == "none" and p.get("rand") == "0px"
+              and t.get("size") == "17px" and t.get("weight") == "600" and 0 < t.get("links", 0) <= 40
+              and f.get("h") == 30 and f.get("radius") == "7px" and f.get("labRechts", 999) <= f.get("feldLinks", 0)
+              and f.get("mitteAbstand", 99) <= 2 and f.get("labAlign") == "end" and f.get("stern") in ("none", "normal")
+              and g.get("disabled") and g.get("bild") == "none" and g.get("h") == 30
+              and b.get("disabled") is False and b.get("bild")
+              and fu.get("size") == "11px" and fu.get("linksVorKnopf") and fu.get("gleicheZeile")
+              and (tm == "aus" or (tm.get("unterFeldern") and tm.get("radius") != "0px"))
+              and li.get("radius") == "12px" and li.get("bg") not in ("rgba(0, 0, 0, 0)", "transparent")
+              and li.get("zeileBg") in ("rgba(0, 0, 0, 0)", "transparent") and li.get("zeileSchatten") == "none"
+              and li.get("pfeil") and (li.get("blass") is None or li.get("blass") < 1)
+              and (li.get("symbol") or {}).get("w") == 32 and (li.get("symbol") or {}).get("radius") == "8px"
+              and res.get("closed"))
         return ok, f"{res}"
-    check("Account Hub: Felder in eigener Höhe (≥ 36 px), Beschriftung „Full name“ in der Rahmenkerbe statt darüber", account_hub_fields, results)
+    check("Account Hub: ruhiges Panel (Radius 18, ohne Leuchtrand), Überschrift links 17 px halbfett, Beschriftung grau vor dem Feld ohne Stern, Felder 30 px, Continue gesperrt flach, Verweise links neben den Knöpfen, Adressbuch als graue Liste mit Pfeil", account_hub_design, results)
 
     # aufräumen: Testmails endgültig löschen (sonst fänden spätere Prüfungen wie
     # die Suche sie mit), Gesendet-Merkmal wieder entfernen

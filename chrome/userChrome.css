@@ -14393,8 +14393,9 @@ button.wizard-button[disabled] {
 }
 
 /* Eingabefelder und Auswahllisten in Dialogen und Assistenten. Der Account
-   Hub (dialog.account-hub-dialog) bleibt außen vor: seine Felder tragen die
-   Beschriftung schwebend in der Rahmenkerbe und brauchen ihre eigene Höhe */
+   Hub (dialog.account-hub-dialog) bleibt außen vor: er hat einen eigenen
+   Abschnitt („Konto einrichten und Adressbuch hinzufügen“) mit Beschriftung
+   vor dem Feld, Fehlerzustand und Auswahlfeldern im Schatten-DOM */
 :is(dialog:not(.account-hub-dialog), wizard) :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], [type="file"]), textarea),
 :is(dialog:not(.account-hub-dialog), wizard) search-textbox {
   /* 30 px samt Innenabstand und Rand – so hoch wie die Knöpfe und
@@ -15542,7 +15543,7 @@ dialog {
   --button-border-radius: var(--mt-radius-capsule, 999px) !important;
 }
 
-/* Account Hub behält seine eigenen Feldradien */
+/* Account Hub: Feldradien im eigenen Abschnitt unten */
 dialog:not(.account-hub-dialog) :is(input, textarea, menulist, select, richlistbox) {
   --button-border-radius: var(--mt-radius-field, 7px) !important;
 }
@@ -15551,6 +15552,842 @@ dialog:not(.account-hub-dialog) :is(input, textarea, menulist, select, richlistb
    ihre Ecken mit derselben Variable – sonst würden sie zur Ellipse */
 dialog:is([open], :modal) {
   border-radius: 16px !important;
+}
+
+/* ---------- Konto einrichten und Adressbuch hinzufügen (Account Hub) ----------
+   Variante A des Designers (15.11.2026, Freigabe „a“): ruhiges Panel in
+   Fensterfarbe (Radius 18) ohne Logo, Verlauf und Leuchtrand; Überschrift
+   links 17 px halbfett, Schließen rechts oben; Felder 30 px mit Haarlinie
+   und Radius 7, graue Beschriftung rechtsbündig davor ohne Doppelpunkt und
+   ohne roten Stern (wie im Termin-Fenster); Auswahlseiten als eine graue
+   Liste (Radius 12) mit Symbol im grauen Quadrat, Unterzeile und Pfeil;
+   Knöpfe nach der Knopf-Familie (Continue Hauptknopf, Back grauer
+   Textknopf); Support, Release notes, Donate und Privacy Policy klein und
+   grau unten links (G2). Der Hub liegt im Schatten-DOM von
+   account-hub-container; das User-Sheet erreicht ihn, Kopf und Auswahlfelder
+   liegen aber in weiteren Schatten-Bäumen (account-hub-step,
+   account-hub-header, account-hub-select) und gehen nur ohne Vorfahren-
+   Selektor über ihre ids und Klassen */
+dialog.account-hub-dialog {
+  --mt-hub-pad: 24px;
+  --mt-hub-label: 128px;
+  --mt-hub-gap: 10px;
+  inline-size: 580px !important;
+  max-inline-size: calc(100vw - 40px) !important;
+  min-block-size: 0 !important;
+  border: none !important;
+  border-radius: var(--mt-radius-panel, 18px) !important;
+  background: var(--mt-sheet) !important;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 12px 40px rgba(0, 0, 0, 0.22) !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  dialog.account-hub-dialog {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2), 0 12px 40px rgba(0, 0, 0, 0.5) !important;
+  }
+}
+
+/* verkleinert: der Knopf unten rechts, der das Fenster zurückholt, als
+   Kapsel in Fensterfarbe mit dem Schatten des Fensters */
+#accountHubPlaceholder:not([hidden]) {
+  gap: 8px !important;
+  padding: 6px 14px !important;
+  border: none !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background: var(--mt-sheet) !important;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 6px 20px rgba(0, 0, 0, 0.18) !important;
+  color: var(--mt-text) !important;
+}
+
+#accountHubPlaceholder:not([hidden]):hover {
+  background: var(--mt-sheet) !important;
+  color: var(--mt-text) !important;
+}
+
+#accountHubPlaceholder:not([hidden]) > span {
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+/* kein farbiger Leuchtrand unter dem Fenster */
+dialog.account-hub-dialog::after {
+  display: none !important;
+}
+
+/* Fläche ohne Hintergrundbild, ohne blauen Rand, Inhalt linksbündig */
+dialog.account-hub-dialog .account-hub-view {
+  padding: 20px var(--mt-hub-pad) 18px !important;
+  border: none !important;
+  background: var(--mt-sheet) !important;
+  text-align: start !important;
+  row-gap: 0 !important;
+}
+
+dialog.account-hub-dialog .account-hub-view #loadingOverlay {
+  background-color: var(--mt-sheet) !important;
+}
+
+/* eine Spalte in Fensterbreite: breiter Inhalt (drei Karten, lange Hinweise)
+   bricht um, statt das Fenster seitlich zu sprengen */
+dialog.account-hub-dialog {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+dialog.account-hub-dialog :is(.account-hub-view, .account-hub-step) {
+  grid-template-columns: minmax(0, 1fr) !important;
+  min-inline-size: 0 !important;
+}
+
+dialog.account-hub-dialog .account-hub-step {
+  gap: 16px !important;
+}
+
+/* Kopf: Logo und Markenzeile weg, Überschrift links 17 px halbfett */
+#accountHubHeader #brandingHeader,
+dialog.account-hub-dialog .start-header > img,
+dialog.account-hub-dialog .account-hub-thundermail-title {
+  display: none !important;
+}
+
+#accountHubHeader.hub-header {
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  line-height: normal !important;
+  text-align: start !important;
+  padding-inline-end: 64px !important;
+}
+
+#accountHubHeader #accountHubHeaderTitle {
+  display: block !important;
+  margin: 0 !important;
+  font-size: calc(17px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+  line-height: 1.3 !important;
+  color: var(--mt-text) !important;
+}
+
+#accountHubHeader #accountHubHeaderSubheader {
+  margin: 4px 0 0 !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  color: var(--mt-text-secondary) !important;
+}
+
+/* Verkleinern und Schließen rechts oben als runde Symbolknöpfe */
+#accountHubHeader #headerButtonsContainer {
+  inset-block-start: -6px !important;
+  inset-inline-end: -10px !important;
+  gap: 2px !important;
+}
+
+#accountHubHeader .modal-close-button {
+  appearance: none !important;
+  inline-size: 28px !important;
+  block-size: 28px !important;
+  min-inline-size: 0 !important;
+  min-block-size: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: grid !important;
+  place-items: center !important;
+  border: none !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--mt-text-secondary) !important;
+}
+
+#accountHubHeader .modal-close-button:hover {
+  background-color: var(--mt-control) !important;
+  box-shadow: var(--mt-btn-ring, none) !important;
+}
+
+#accountHubHeader .modal-close-button:hover:active {
+  background-color: var(--mt-btn-press) !important;
+  box-shadow: var(--mt-btn-press-in) !important;
+}
+
+#accountHubHeader .modal-close-button > img {
+  inline-size: 16px !important;
+  block-size: 16px !important;
+  -moz-context-properties: fill, stroke !important;
+  fill: currentColor !important;
+  stroke: currentColor !important;
+}
+
+/* Hinweise im Kopf (z. B. „Additional information is required …“) als
+   ruhige graue Fläche statt blauem Rahmen */
+#accountHubHeader .notification-bar {
+  margin-block: 12px 0 !important;
+  border: none !important;
+  border-radius: 10px !important;
+  background: var(--mt-control) !important;
+  color: var(--mt-text) !important;
+  box-shadow: none !important;
+}
+
+#accountHubHeader .notification-bar :is(.notification-title, .notification-text, #emailFormNotificationToggle) {
+  color: inherit !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  text-align: start !important;
+}
+
+/* Inhalt: volle Breite statt schmaler Spalte in der Mitte */
+dialog.account-hub-dialog .hub-body {
+  max-inline-size: none !important;
+  min-inline-size: 0 !important;
+  place-self: stretch !important;
+  gap: 12px !important;
+}
+
+dialog.account-hub-dialog :is(.account-hub-form, .account-hub-address-book-form) {
+  justify-content: start !important;
+  max-block-size: 60vh !important;
+}
+
+/* Felder: 30 px, Haarlinie, Radius 7, Fokusring wie überall */
+dialog.account-hub-dialog .input-field,
+dialog.account-hub-dialog input:is([type="text"], [type="email"], [type="password"], [type="number"], [type="url"], :not([type])) {
+  box-sizing: border-box !important;
+  block-size: var(--mt-field-h, 30px) !important;
+  min-block-size: var(--mt-field-h, 30px) !important;
+  padding-block: 0 !important;
+  padding-inline: 8px !important;
+  border: var(--mt-hairline) solid var(--mt-pane-line) !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  outline: none !important;
+  margin-block: 0 !important;
+  background-color: var(--mt-window) !important;
+  box-shadow: none !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  line-height: normal !important;
+}
+
+dialog.account-hub-dialog .input-field:focus,
+dialog.account-hub-dialog input:is([type="text"], [type="email"], [type="password"], [type="number"], [type="url"], :not([type])):focus {
+  border-color: var(--mt-accent) !important;
+  box-shadow: var(--mt-focus-ring) !important;
+}
+
+/* Fehler: rote Haarlinie und roter Text unter dem Feld statt dickem Rahmen */
+dialog.account-hub-dialog .input-field:is(:user-invalid, [aria-invalid="true"], .warning) {
+  border-color: var(--mt-red) !important;
+  outline: none !important;
+}
+
+dialog.account-hub-dialog .input-field:is(:user-invalid, [aria-invalid="true"], .warning):focus {
+  border-color: var(--mt-red) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mt-red) 22%, transparent) !important;
+}
+
+dialog.account-hub-dialog .input-error-message {
+  position: static !important;
+  inline-size: auto !important;
+  margin-block-start: 4px !important;
+  color: var(--mt-red) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  white-space: normal !important;
+}
+
+dialog.account-hub-dialog .form-icon {
+  inline-size: 14px !important;
+  block-size: 14px !important;
+}
+
+/* Kein roter Stern an Pflichtfeldern */
+dialog.account-hub-dialog label:has(+ .input-control input:required)::after,
+dialog.account-hub-dialog input:required + label::after {
+  content: none !important;
+}
+
+/* Feld mit Beschriftung: graue Beschriftung rechtsbündig vor dem Feld
+   (wie im Termin-Fenster), statt schwebend in der Rahmenkerbe */
+dialog.account-hub-dialog .input-control:has(> label.animated) {
+  display: grid !important;
+  grid-template-columns: var(--mt-hub-label) minmax(0, 1fr) !important;
+  column-gap: var(--mt-hub-gap) !important;
+  align-items: center !important;
+  padding-block-start: 0 !important;
+}
+
+dialog.account-hub-dialog .input-control > label.animated {
+  position: static !important;
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: none !important;
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  line-height: 1.25 !important;
+  text-align: end !important;
+  cursor: default !important;
+}
+
+dialog.account-hub-dialog .input-control:has(> label.animated) > input {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  inline-size: 100% !important;
+}
+
+dialog.account-hub-dialog .input-control:has(> label.animated) > .form-icon {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  justify-self: end !important;
+  margin-inline-end: 8px !important;
+  position: relative !important;
+  inset: auto !important;
+  z-index: 1 !important;
+}
+
+dialog.account-hub-dialog .input-control:has(> label.animated) > .input-error-message {
+  grid-column: 2 !important;
+  grid-row: 2 !important;
+}
+
+/* „Manual configuration“ als kleiner grauer Verweis unter dem Feld */
+dialog.account-hub-dialog .email-input-container {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+}
+
+dialog.account-hub-dialog .email-input-container > div:has(> #manualConfiguration) {
+  padding-inline-start: calc(var(--mt-hub-label) + var(--mt-hub-gap)) !important;
+}
+
+dialog.account-hub-dialog .link-button {
+  appearance: none !important;
+  min-block-size: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  background: none !important;
+  box-shadow: none !important;
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  text-transform: none !important;
+  text-decoration: none !important;
+}
+
+dialog.account-hub-dialog .link-button:hover {
+  color: var(--mt-text) !important;
+  text-decoration: underline !important;
+}
+
+/* Erste Seite: erst die Felder, darunter „or“ mit feiner Linie und
+   „Sign in with Thundermail“ als grauer Textknopf mit Symbol */
+dialog.account-hub-dialog .email-form-body .account-hub-thundermail-header {
+  order: 2 !important;
+  flex-direction: column-reverse !important;
+  align-items: center !important;
+  gap: 14px !important;
+  margin-block-start: 6px !important;
+}
+
+dialog.account-hub-dialog .account-hub-thundermail-divider {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  align-self: stretch !important;
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .account-hub-thundermail-divider::before,
+dialog.account-hub-dialog .account-hub-thundermail-divider::after {
+  flex: 1 !important;
+  inline-size: auto !important;
+  block-size: var(--mt-hairline) !important;
+  background: var(--mt-separator) !important;
+}
+
+dialog.account-hub-dialog .account-hub-thundermail-button {
+  appearance: none !important;
+  gap: 8px !important;
+  min-block-size: var(--mt-btn-h, 30px) !important;
+  margin: 0 !important;
+  padding: 0 16px !important;
+  border: none !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background-color: var(--mt-control) !important;
+  box-shadow: var(--mt-btn-lite-shadow, none) !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+}
+
+dialog.account-hub-dialog .account-hub-thundermail-button:hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+dialog.account-hub-dialog .account-hub-thundermail-button:hover:active {
+  background-color: var(--mt-btn-press) !important;
+  box-shadow: var(--mt-btn-press-in) !important;
+}
+
+/* Symbol einfarbig in der Schriftfarbe: Farbe trägt im Fenster nur der
+   Hauptknopf (G15) */
+dialog.account-hub-dialog .account-hub-thundermail-button > img {
+  inline-size: 16px !important;
+  block-size: 16px !important;
+  filter: grayscale(1) brightness(0.35) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  dialog.account-hub-dialog .account-hub-thundermail-button > img {
+    filter: grayscale(1) brightness(0) invert(0.92) !important;
+  }
+}
+
+/* Fuß: Verweise klein und grau unten links, Knöpfe rechts daneben */
+dialog.account-hub-dialog .hub-footer {
+  margin-block-start: 20px !important;
+}
+
+dialog.account-hub-dialog #accountHubFooter {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  column-gap: 16px !important;
+}
+
+dialog.account-hub-dialog #accountHubFooter > #accountHubFooterMenu {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+}
+
+dialog.account-hub-dialog #accountHubFooter > .footer-links {
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+}
+
+dialog.account-hub-dialog .hub-footer hr {
+  display: none !important;
+}
+
+dialog.account-hub-dialog #accountHubFooterMenu {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 8px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+dialog.account-hub-dialog #accountHubFooterMenu > li {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+dialog.account-hub-dialog .footer-links {
+  justify-content: flex-start !important;
+  gap: 4px 14px !important;
+  margin: 0 !important;
+}
+
+dialog.account-hub-dialog .footer-links li::before {
+  display: none !important;
+}
+
+dialog.account-hub-dialog .footer-links a {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  text-decoration: none !important;
+}
+
+dialog.account-hub-dialog .footer-links a:hover {
+  color: var(--mt-text) !important;
+  text-decoration: underline !important;
+}
+
+/* Knöpfe nach der Knopf-Familie: 30 px Kapsel, grauer Textknopf mit
+   Lichtkante; Continue ist der eine Hauptknopf, gesperrt grau und flach */
+dialog.account-hub-dialog :is(.footer-button, .button.secondary-button, .button.primary-button):not(.link-button) {
+  appearance: none !important;
+  box-sizing: border-box !important;
+  min-inline-size: 0 !important;
+  min-block-size: var(--mt-btn-h, 30px) !important;
+  block-size: var(--mt-btn-h, 30px) !important;
+  margin: 0 !important;
+  padding: 0 16px !important;
+  border: none !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background-color: var(--mt-control) !important;
+  background-image: none !important;
+  box-shadow: var(--mt-btn-lite-shadow, none) !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  line-height: normal !important;
+  opacity: 1 !important;
+}
+
+dialog.account-hub-dialog :is(.footer-button, .button.secondary-button):not(.primary-button, .link-button, [disabled]):hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+dialog.account-hub-dialog :is(.footer-button, .button.secondary-button):not(.primary-button, .link-button, [disabled]):hover:active {
+  background-color: var(--mt-btn-press) !important;
+  box-shadow: var(--mt-btn-press-in) !important;
+}
+
+dialog.account-hub-dialog .button.primary-button:not([disabled]) {
+  background-color: var(--mt-accent) !important;
+  background-image: var(--mt-primary-image) !important;
+  box-shadow: var(--mt-primary-shadow) !important;
+  color: var(--mt-accent-text) !important;
+}
+
+dialog.account-hub-dialog .button.primary-button:not([disabled]):hover:active {
+  background-color: var(--mt-primary-press) !important;
+  background-image: none !important;
+  box-shadow: var(--mt-primary-press-shadow) !important;
+}
+
+dialog.account-hub-dialog :is(.footer-button, .button.secondary-button, .button.primary-button)[disabled] {
+  background-color: var(--mt-control) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: var(--mt-btn-disabled-text) !important;
+}
+
+/* Auswahlseiten (Adressbuch hinzufügen, Adressbücher eines Kontos): eine
+   graue Liste mit Zeilen statt einzelner weißer Karten mit Schatten */
+dialog.account-hub-dialog :is(.option-select-body, .account-select-body) {
+  gap: 0 !important;
+  padding: 0 !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  overflow: hidden !important;
+}
+
+dialog.account-hub-dialog button.account-hub-option-button {
+  appearance: none !important;
+  grid-template-columns: 32px minmax(0, 1fr) auto !important;
+  column-gap: 12px !important;
+  row-gap: 1px !important;
+  align-items: center !important;
+  min-block-size: 0 !important;
+  margin: 0 !important;
+  padding: 9px 14px 9px 12px !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--mt-text) !important;
+  transition: none !important;
+}
+
+/* feine Trennlinie zwischen den Zeilen, ab der Schrift */
+dialog.account-hub-dialog button.account-hub-option-button + button.account-hub-option-button {
+  background-image: linear-gradient(var(--mt-separator), var(--mt-separator)) !important;
+  background-repeat: no-repeat !important;
+  background-position: 56px 0 !important;
+  background-size: calc(100% - 56px) var(--mt-hairline) !important;
+}
+
+dialog.account-hub-dialog button.account-hub-option-button:enabled:hover {
+  background-color: var(--mt-control) !important;
+}
+
+dialog.account-hub-dialog button.account-hub-option-button:enabled:hover:active {
+  background-color: var(--mt-btn-press) !important;
+}
+
+/* Pfeil rechts: es geht danach weiter */
+dialog.account-hub-dialog button.account-hub-option-button::after {
+  content: "" !important;
+  grid-column: 3 !important;
+  grid-row: 1 / span 2 !important;
+  inline-size: 12px !important;
+  block-size: 12px !important;
+  background: url("resource://mailcards/icons/nav-right-12.svg") center / 12px no-repeat !important;
+  -moz-context-properties: fill, stroke !important;
+  fill: transparent !important;
+  stroke: var(--mt-text-tertiary) !important;
+}
+
+dialog.account-hub-dialog button.account-hub-option-button.three-column::after {
+  grid-column: 4 !important;
+}
+
+dialog.account-hub-dialog button.account-hub-option-button.three-column {
+  grid-template-columns: 32px minmax(0, 1fr) auto auto !important;
+}
+
+/* nicht verfügbar: ganze Zeile blass */
+dialog.account-hub-dialog button.account-hub-option-button:disabled {
+  background-color: transparent !important;
+  opacity: 0.45 !important;
+}
+
+/* Symbol im grauen Quadrat (halo-Symbole) */
+dialog.account-hub-dialog button.account-hub-option-button img {
+  box-sizing: border-box !important;
+  inline-size: 32px !important;
+  block-size: 32px !important;
+  padding: 7px !important;
+  border-radius: 8px !important;
+  background-color: var(--mt-control-hover) !important;
+  box-shadow: none !important;
+  fill: transparent !important;
+  stroke: var(--mt-text) !important;
+  animation: none !important;
+}
+
+dialog.account-hub-dialog button.account-hub-option-button .option-title {
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  color: var(--mt-text) !important;
+  line-height: 1.3 !important;
+}
+
+dialog.account-hub-dialog button.account-hub-option-button .option-data {
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  color: var(--mt-text-secondary) !important;
+  line-height: 1.3 !important;
+}
+
+dialog.account-hub-dialog button.account-hub-option-button .account-address-book-count {
+  padding: 1px 7px !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background: var(--mt-control-hover) !important;
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+}
+
+/* Kontoart wählen (IMAP, Microsoft, POP3): graue Karten Radius 12, die
+   gewählte mit Ring in der Systemfarbe wie bei den Bildern der Darstellung */
+dialog.account-hub-dialog .account-hub-protocol-select-list {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) !important;
+  gap: 10px !important;
+}
+
+dialog.account-hub-dialog .account-hub-protocol-select-card {
+  inline-size: auto !important;
+  min-inline-size: 0 !important;
+  block-size: auto !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  box-shadow: none !important;
+}
+
+dialog.account-hub-dialog .account-hub-protocol-select-card:has(input:checked) {
+  box-shadow: inset 0 0 0 2px var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .account-hub-protocol-select-card:has(input:focus-visible) {
+  outline: none !important;
+  box-shadow: inset 0 0 0 2px var(--mt-accent), var(--mt-focus-ring) !important;
+}
+
+dialog.account-hub-dialog .account-hub-protocol-select-card-content {
+  grid-template-rows: auto auto !important;
+  border: none !important;
+  border-radius: 12px !important;
+  padding: 16px 10px 14px !important;
+  row-gap: 4px !important;
+}
+
+dialog.account-hub-dialog .account-hub-protocol-select-card .account-hub-protocol-select-card-header {
+  inset: auto !important;
+  inline-size: auto !important;
+  block-size: auto !important;
+  padding: 0 !important;
+  gap: 6px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+}
+
+dialog.account-hub-dialog .account-hub-protocol-select-card .account-hub-protocol-select-card-icon {
+  inline-size: 20px !important;
+  block-size: 20px !important;
+  fill: transparent !important;
+  stroke: var(--mt-text-secondary) !important;
+}
+
+dialog.account-hub-dialog .account-hub-protocol-select-card input:checked + .account-hub-protocol-select-card-content .account-hub-protocol-select-card-icon {
+  stroke: var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .account-hub-protocol-select-card .account-hub-protocol-select-card-body {
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+/* „Recommended“ als kleine graue Kapsel oben in der Karte */
+dialog.account-hub-dialog .account-hub-protocol-select-card .account-hub-protocol-select-card-badge {
+  inset-block-start: 6px !important;
+  padding: 1px 7px !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background: var(--mt-control-hover) !important;
+  box-shadow: none !important;
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(10px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+}
+
+dialog.account-hub-dialog .account-hub-protocol-select-card.recommended .account-hub-protocol-select-card-content {
+  padding-block-start: 28px !important;
+}
+
+dialog.account-hub-dialog fieldset {
+  min-inline-size: 0 !important;
+}
+
+/* Folgeseiten (Server, LDAP, CardDAV, Passwort): dieselbe Bauart, jedes Feld
+   eine Zeile mit grauer Beschriftung rechtsbündig davor; Thunderbirds
+   Raster mit zwei bis vier Spalten wird dafür zu einer Spalte (wie bei
+   großer Schrift, „stacked“) */
+dialog.account-hub-dialog :is(.hub-form-grid, .manual-form-body .form-row):not([hidden]) {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 12px !important;
+}
+
+dialog.account-hub-dialog :is(.manual-config-body, .manual-config-server-fields) {
+  gap: 12px !important;
+  padding-block: 0 !important;
+}
+
+dialog.account-hub-dialog :is(div, account-hub-input):has(> label + .input-control):not([hidden]),
+dialog.account-hub-dialog account-hub-select:not([hidden]) {
+  display: grid !important;
+  grid-template-columns: var(--mt-hub-label) minmax(0, 1fr) !important;
+  column-gap: var(--mt-hub-gap) !important;
+  row-gap: 4px !important;
+  align-items: center !important;
+  margin: 0 !important;
+}
+
+dialog.account-hub-dialog :is(div, account-hub-input):has(> label + .input-control) > label,
+label:has(+ .input-control > #securityWarning) {
+  grid-column: 1 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  line-height: 1.25 !important;
+  text-align: end !important;
+}
+
+dialog.account-hub-dialog :is(div, account-hub-input):has(> label + .input-control) > :not(label),
+.input-control:has(> #securityWarning),
+.input-control:has(> #securityWarning) ~ .account-hub-form-small-comment {
+  grid-column: 2 !important;
+  margin: 0 !important;
+}
+
+dialog.account-hub-dialog :is(div, account-hub-input):has(> label + .input-control) > .input-control > :is(input, select),
+.input-control:has(> #securityWarning) > select {
+  flex: 1 !important;
+  inline-size: 100% !important;
+}
+
+/* was Thunderbird nur in der erweiterten Ansicht zeigt (LDAP: Max results,
+   Login method …), bleibt in der einfachen Ansicht verborgen – das Raster
+   oben setzt sonst display: grid darüber */
+dialog.account-hub-dialog .hub-form-grid:not(.advanced) :is(.advanced-input, #simpleConfigurationLdap),
+dialog.account-hub-dialog .hub-form-grid.advanced #advancedConfigurationLdap {
+  display: none !important;
+}
+
+/* Hinweise unter dem Feld klein und grau */
+dialog.account-hub-dialog .account-hub-form-small-comment:not([hidden]),
+.input-control:has(> #securityWarning) ~ .account-hub-form-small-comment:not([hidden]) {
+  margin: 0 !important;
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+/* Abschnittstitel („Incoming server“) 13 px halbfett statt blau */
+dialog.account-hub-dialog .manual-config-server-header {
+  margin-block: 6px 0 !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+}
+
+/* Port als schlichtes Textfeld ohne Pfeilknöpfe (Eintippen bleibt) */
+dialog.account-hub-dialog input[type="number"] {
+  appearance: textfield !important;
+}
+
+/* Auswahlfelder wie alle halo-Auswahlfelder: 30 px, grau, Radius 7, ohne Rand */
+dialog.account-hub-dialog select,
+.input-control:has(> #securityWarning) > select {
+  appearance: none !important;
+  box-sizing: border-box !important;
+  block-size: var(--mt-field-h, 30px) !important;
+  min-block-size: var(--mt-field-h, 30px) !important;
+  padding-block: 0 !important;
+  padding-inline: 10px 29px !important;
+  border: none !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  background: var(--mt-control) url("resource://mailcards/icons/chevron-updown-14.svg") no-repeat right 7px center / 14px !important;
+  -moz-context-properties: stroke !important;
+  stroke: currentColor !important;
+  color: var(--mt-text) !important;
+  box-shadow: none !important;
+  outline: none !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+}
+
+.input-control:has(> #securityWarning) > select:not(:disabled):hover,
+dialog.account-hub-dialog select:not(:disabled):hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+.input-control:has(> #securityWarning) > select:focus-visible,
+dialog.account-hub-dialog select:focus-visible {
+  box-shadow: var(--mt-focus-ring) !important;
+}
+
+
+/* Schalter und Häkchen stehen in der Spalte der Felder */
+dialog.account-hub-dialog :is(.toggle-group, .remember-button-container, account-hub-checkbox) {
+  margin-inline-start: calc(var(--mt-hub-label) + var(--mt-hub-gap)) !important;
+}
+
+dialog.account-hub-dialog :is(.toggle-label, .checkbox-label) {
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+}
+
+/* Tastaturfokus in der Liste als Fokusring innen, nicht als blauer Rand */
+dialog.account-hub-dialog button.account-hub-option-button:focus-visible {
+  outline: none !important;
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--mt-accent) 35%, transparent) !important;
+}
+
+dialog.account-hub-dialog button.account-hub-option-button:focus:not(:focus-visible) {
+  outline: none !important;
 }
 
 /* Abschnittstitel in Menüs (z. B. Darstellungsmenü im Adressbuch) */

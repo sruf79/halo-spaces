@@ -61,7 +61,6 @@
      jedes Dokument diese Wurzel bekommt */
   --mt-radius-capsule: 999px;
   --mt-radius-popup: 12px;
-  --mt-menu-text-line: 16px; /* Textzeile einer Menüzeile: 16 px + 2 × 4 px Innenabstand = 24 px, auch mit Emoji */
   --mt-radius-field: 7px;
   /* Knopfhöhen: 30 px Dialog- und Textknöpfe, 24 px kleine Knöpfe in Leisten,
      Karten und Hinweisen; Fokusring der Eingabefelder (Knöpfe behalten den
@@ -4456,10 +4455,12 @@ menupopup > :is(menu, menuitem) {
 }
 
 /* Smiley-Menü der Formatleiste: das Emoji steht im Text und machte die
-   Textzeile 18 statt 16 px hoch (Zeilen 26 statt 24 px); jetzt so hoch wie
-   jede andere Menüzeile, das Emoji bleibt ganz sichtbar */
+   Textzeile höher als in jedem anderen Menü (macOS 18 statt 16 px, Zeilen 26
+   statt 24 px). 1lh ist die normale Zeilenhöhe der Systemschrift der
+   Menüzeile ohne Emoji (macOS 16 px, Linux 17 px), so ist jede Zeile so hoch
+   wie im Einfügen-Menü daneben; das Emoji bleibt ganz sichtbar */
 #smileyPopup > menuitem > .menu-text {
-  line-height: var(--mt-menu-text-line) !important;
+  line-height: 1lh !important;
 }
 
 /* Eine Textspalte in allen Menüs: Thunderbird hält in vielen Menüs (Anhänge,

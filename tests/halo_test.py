@@ -4691,7 +4691,7 @@ def compose_checks(m, results):
                           icon: it[0] ? (() => { const ic = it[0].querySelector(".menu-icon"); const q = ic?.getBoundingClientRect();
                             return ic ? [Math.round(q.width), Math.round(q.height), csOf(ic).marginTop, csOf(ic).marginBottom] : null; })() : null,
                           pad: it[0] ? [csOf(it[0]).paddingTop, csOf(it[0]).paddingBottom, csOf(it[0]).minHeight] : null,
-                          cls: it[0]?.className,
+                          cls: it[0]?.className, line: it[0] ? csOf(it[0].querySelector(".menu-text") || it[0]).lineHeight : null,
                           // Text nicht beschnitten: die Textzeile ragt nicht über die Menüzeile hinaus
                           clip: it.filter(x => { const t = x.querySelector(".menu-text")?.getBoundingClientRect(), q = x.getBoundingClientRect();
                             return t && (t.top < q.top - 0.5 || t.bottom > q.bottom + 0.5); }).length };

@@ -11726,12 +11726,19 @@ def calendar_checks(m, results):
           const toggle = async on => {
             if (!!w.TodayPane?.isVisible == on) return null;
             const frames = [];
-            let run = true; const loop = () => { if (!run) return; frames.push(gap()); w.requestAnimationFrame(loop); };
+            // (je Bild auch Innenabstand und Endkante des Mailbereichs und Breite der Mail – zeigt im Fehlerfall, ob
+            // die Endkante mitgeführt wurde)
+            const info = () => { const mp = a3.document.getElementById("messagePane"), r = mp?.getBoundingClientRect(); return r ? [Math.round(parseFloat(a3.getComputedStyle(mp).paddingInlineEnd) || 0), Math.round(off() + r.right), Math.round(a3.messageBrowser.getBoundingClientRect().width), Math.round(d.getElementById("today-pane-panel").getBoundingClientRect().width)] : null; };
+            const infos = [];
+            let run = true; const loop = () => { if (!run) return; frames.push(gap()); infos.push(info()); w.requestAnimationFrame(loop); };
             d.getElementById("mcTodayToggle").click(); w.requestAnimationFrame(loop);
             await bis(() => !!w.TodayPane?.isVisible == on && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane " + on, 4000);
             await ruhig(400); run = false;
             const end = gap(), seen = frames.filter(x => x != null);
-            return { n: seen.length, end, abw: Math.round(Math.max(...seen.map(x => Math.abs(x - end))) * 10) / 10 };
+            const abw = Math.round(Math.max(...seen.map(x => Math.abs(x - end))) * 10) / 10;
+            const worst = frames.findIndex(x => x != null && Math.round(Math.abs(x - end) * 10) / 10 == abw);
+            // [Innenabstand, Endkante Mailbereich, Breite Mail, Breite Pane]: erstes, schlechtestes, letztes Bild und Ende
+            return { n: seen.length, end, abw, bild: [worst, frames.length], info: [infos[0], infos[worst], infos[infos.length - 1], info()] };
           };
           try {
             for (const width of [1500, 1900]) {

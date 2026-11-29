@@ -12917,6 +12917,27 @@ def server_checks(m, results):
             return ok, f"{first} 2. Lauf: {second} Assistent: {wiz}"
         check("Testkonto: Konto lokal archivieren – Kontextmenü, Assistent mit Übersicht, Fortschritt und Abschluss, alle Ordner als Kopie in Lokale Ordner, zweiter Lauf ohne Duplikate", archive_account, results)
 
+        def archive_account_close():
+            # Assistent während des Archivierens schließen: das Archivieren hält an, ohne Fehler aus dem geschlossenen
+            # Fenster (der Fortschritt schrieb weiter in dessen Zeilen: „can't access dead object“ in der Fehlerkonsole)
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const server = MailServices.accounts.getAccount("%s").incomingServer;
+              const t0 = Date.now();
+              const hw = w.__mcArchiveWizard(server);
+              const doc = await until(() => hw.document?.querySelector("body.archive table tr") && hw.document, 8000);
+              if (!doc) return { open: false };
+              doc.querySelector(".buttons .primary").click();
+              const started = w.__mcArchiveRunning();
+              hw.close();
+              const ended = await until(() => !w.__mcArchiveRunning(), 30000);
+              await ruhig(300);
+              const errs = (Services.console.getMessageArray() || []).filter(x => x instanceof Ci.nsIScriptError && (x.timeStamp || 0) >= t0
+                && /dead object/.test(x.errorMessage || "") && /mailcards|import\.js|implementation\.js|halo/.test(x.sourceName || ""));
+              return { open: true, started, ended: !!ended, errors: errs.length, first: errs[0]?.errorMessage?.slice(0, 120) || null };""" % key)
+            return res.get("open") and res.get("started") and res.get("ended") and res.get("errors") == 0, f"{res}"
+        check("Testkonto: Konto lokal archivieren – Assistent während des Archivierens schließen hält es an, ohne Fehler aus dem geschlossenen Fenster", archive_account_close, results)
+
         def archive_account_new():
             # Konto lokal archivieren 3/3: ein weiterer Lauf nach neuen Mails am Server kopiert genau die neuen (Vergleich
             # über die Message-ID, keine Duplikate); CardDAV-Adressbuch (Benutzername = Adresse des Kontos) und Kalender mit

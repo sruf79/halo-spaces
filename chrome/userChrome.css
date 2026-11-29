@@ -6711,8 +6711,12 @@ button[part~="dialog-button"][dlgtype]:not([default])[disabled],
   padding: 4px 32px 0 !important;
 }
 
+/* margin: die ESR (Branding-Stil 153) rückt das Logo 30 px nach rechts und
+   20 px nach unten, ab 159 ohne Abstand – überall ohne, sonst steht das
+   Logo in der ESR 15 px neben der Mitte */
 #aboutDialog #leftBox {
   flex: none !important;
+  margin: 0 !important;
   min-inline-size: 0 !important;
   inline-size: 96px !important;
   min-block-size: 96px !important;

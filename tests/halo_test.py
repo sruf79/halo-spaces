@@ -19419,8 +19419,16 @@ Neu
               const viewBefore = [Services.prefs.getIntPref("mail.threadpane.listview", 0), Services.prefs.getIntPref("mail.pane_config.dynamic", 0)];
               try {
                 for (const [name, view, layout, width] of [["karten-eng", 0, 2, 1280], ["karten-breit", 0, 2, 1500], ["klassisch-eng", 1, 0, 1280]]) {
-                  w.resizeTo(width, 900);
                   Services.prefs.setIntPref("mail.threadpane.listview", view); Services.prefs.setIntPref("mail.pane_config.dynamic", layout);
+                  // Erst breit, dann auf die Zielbreite: die Mindestbreite des Fensters (hookMinWindowWidth) misst den freien
+                  // Platz über der Mindestbreite der Leseansicht; steht das Fenster schon zu schmal (Mailliste gestaucht,
+                  // freier Platz 0), bleibt sie bei der aktuellen Breite hängen, und unter Linux verbreitert nichts das
+                  // Fenster. Im vollen Lauf war es vorher breiter (Mindestbreite 1539 px, Mailliste 460 px), im Teil 2/2
+                  // des geteilten Linux-Tests nicht (1500 px, Mailliste 421 px, CI 29.11.2026, Läufe 46246707375 und
+                  // 46249211367, alle drei Kanäle rot). So steht „eng“ in jedem Lauf an der Mindestbreite der Leseansicht
+                  const breit = Math.min(1900, w.screen.availWidth);
+                  w.resizeTo(breit, 900); await toMail(); await until(() => w.outerWidth >= breit - 2, 3000); await ruhig(800);
+                  w.resizeTo(width, 900);
                   const a3 = await toMail(); await wait(1500);
                   // Auskunft (Diagnose CI 22.11.2026, Linux: Mailliste 39 px gestaucht): Fensterbreite gewünscht/erreicht,
                   // Breite der Mailansicht, Today-Pane offen und breit
@@ -22744,7 +22752,11 @@ Neu
               and bool(r) and r["main"].startswith("radial-gradient") and not r["dm"].startswith("radial-gradient")
               and out.get("menu") in ("open", "showing"))
         return ok, f"{res} {out}"
-    check("Aufgaben: „Complete“ mit Pfeil – beim Überfahren bekommt nur der Teil unter der Maus eine Fläche", tasks_cap_hover, results)
+    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Tabellenansicht, Aufgabe gewählt, Fenster aktiv);
+    # im Teil 2/2 des geteilten Linux-Tests ohne sie war unter ESR der Pfeil von „Complete“ gesperrt (disabled, Menü blieb zu;
+    # CI 29.11.2026, Läufe 46246707375 und 46249211367), im vollen Lauf nie – darum im Teil jener Prüfung
+    check("Aufgaben: „Complete“ mit Pfeil – beim Überfahren bekommt nur der Teil unter der Maus eine Fläche", tasks_cap_hover, results,
+          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, Spaltenköpfe ohne zweiten Strich, „Erledigt“ als geteilter Knopf, überfällig rot, kein Fokusrechteck")
 
     def tasks_actions_in_row():
         # Kartenansicht, Aufgabe per Mausklick gewählt: die Knöpfe „Complete“, „In eigenem Fenster öffnen“ und „…“ stehen
@@ -22799,7 +22811,11 @@ Neu
         ok = (ids == ["task-actions-markcompleted", "mcTaskOpenWindow", "mcTaskMore"] and in_row and between
               and out.get("auf") == "open" and out.get("zu") in ("closed", "hiding"))
         return ok, f"zeile={in_row} zwischen={between} {out}"
-    check("Aufgaben: Knöpfe der gewählten Aufgabe oben in der Toolbar-Zeile zwischen „+“ und Suchfeld, Pfeil von „Complete“ öffnet und schließt das Menü", tasks_actions_in_row, results)
+    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Tabellenansicht, Aufgabe gewählt, Fenster aktiv);
+    # im Teil 2/2 des geteilten Linux-Tests ohne sie war unter ESR der Pfeil von „Complete“ gesperrt (disabled, Menü blieb zu;
+    # CI 29.11.2026, Läufe 46246707375 und 46249211367), im vollen Lauf nie – darum im Teil jener Prüfung
+    check("Aufgaben: Knöpfe der gewählten Aufgabe oben in der Toolbar-Zeile zwischen „+“ und Suchfeld, Pfeil von „Complete“ öffnet und schließt das Menü", tasks_actions_in_row, results,
+          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, Spaltenköpfe ohne zweiten Strich, „Erledigt“ als geteilter Knopf, überfällig rot, kein Fokusrechteck")
 
     def task_cards():
         # Kartenansicht der Aufgaben nach Entwurf I (Entscheidung 6.11.2026): Menü heißt „Card View“; je Karte links der

@@ -25981,24 +25981,24 @@ Neu
         res = m.js(r"""
           w.resizeTo(1500, 900); await wait(400);
           // Thunderbird legt nach dem Laden der Einstellungen im Leerlauf alle Kategorien an (findInPage.js:
-          // requestIdleCallback → initializeCategories). Kommt das erst nach der Anmeldung unserer Kategorie (Linux-CI,
-          // langsamer Läufer), gibt es die halo.spaces-Seite schon vor „Show“ und der nachgestellte Fall entsteht nicht
-          // (Beta-CI 22.11.2026: fresh False, sonst alles grün). Deshalb abwarten, bis dieser Durchgang vorbei ist, und
-          // nur dann den Tab neu öffnen (höchstens viermal); „fresh“ bleibt Bedingung der Prüfung
-          const out = { versuche: 0 };
-          let pw, pd, box;
-          for (;;) {
-            out.versuche++;
-            w.openPreferencesTab("paneGeneral");
-            pw = await bis(() => tm.currentTabInfo.browser?.contentWindow?.document.getElementById("paneDeck") && tm.currentTabInfo.browser.contentWindow, "Einstellungen geladen", 8000);
-            pd = pw.document;
-            box = await bis(() => pd.getElementById("mcPane-paneMcHalo"), "halo.spaces-Kategorie", 6000);
-            await bis(() => pw.gSearchResultsPane?.categoriesInitialized, "Kategorien im Leerlauf angelegt", 10000);
-            // (die Kategorien werden nacheinander angelegt, jede mit await: warten, bis ihr Stand sich nicht mehr ändert)
-            await stabil(() => [...pw.gCategoryInits.values()].map(c => c.inited));
-            out.fresh = !box.querySelector("browser");
-            if (out.fresh || out.versuche >= 4) break;
-            tm.closeTab(tm.currentTabInfo); await ruhig(400);
+          // requestIdleCallback → initializeCategories), auch unsere, wenn sie vorher angemeldet war. Auf dem langsamen
+          // Linux-Beta-Läufer kam unsere Anmeldung immer davor (29.11.2026: vier neue Tabs, viermal fresh False), ein neuer
+          // Tab hilft also nicht. Deshalb diesen Durchgang abwarten und den Zustand „angemeldet, nie angelegt“ selbst
+          // herstellen: Seite entfernen, Thunderbirds Merker inited zurück (preferences.js register_module), unsere
+          // Merker am Kasten löschen. „fresh“ (kein Browser unmittelbar vor „Show“) bleibt Bedingung der Prüfung
+          const out = {};
+          w.openPreferencesTab("paneGeneral");
+          const pw = await bis(() => tm.currentTabInfo.browser?.contentWindow?.document.getElementById("paneDeck") && tm.currentTabInfo.browser.contentWindow, "Einstellungen geladen", 8000);
+          const pd = pw.document;
+          const box = await bis(() => pd.getElementById("mcPane-paneMcHalo"), "halo.spaces-Kategorie", 6000);
+          await bis(() => pw.gSearchResultsPane?.categoriesInitialized, "Kategorien im Leerlauf angelegt", 10000);
+          // (die Kategorien werden nacheinander angelegt, jede mit await: warten, bis ihr Stand sich nicht mehr ändert)
+          await stabil(() => [...pw.gCategoryInits.values()].map(c => c.inited));
+          out.vorher = !!box.querySelector("browser");
+          if (out.vorher) {
+            box.replaceChildren();
+            for (const k of ["__mcLoadStarted", "__mcHash", "__mcFocus"]) delete box[k];
+            pw.gCategoryInits.get("paneMcHalo").inited = false;
           }
           const input = pd.getElementById("searchInput");
           const fire = q => { input.value = q; input.dispatchEvent(new pw.Event("command", { bubbles: true })); input.dispatchEvent(new pw.Event("input", { bubbles: true })); };
@@ -26012,7 +26012,9 @@ Neu
           try {
             fire("logos");
             if (!await until(hit, 6000)) { fire(""); await ruhig(300); fire("logos"); }
-            (await bis(hit, "Treffer „Logos from sender websites“", 10000)).querySelector(".mc-halo-found-show").click();
+            const show = (await bis(hit, "Treffer „Logos from sender websites“", 10000)).querySelector(".mc-halo-found-show");
+            out.fresh = !box.querySelector("browser");
+            show.click();
             const b = await bis(() => box.querySelector("browser")?.messageManager && box.querySelector("browser"), "Browser der halo.spaces-Seite", 6000);
             // Frame-Skript (Seite läuft im Prozess der Erweiterung): meldet die hervorgehobene Zeile, dann nach dem Wachsen
             // die Lage, sobald Höhe, Scrollstand und Zeile 300 ms gleich bleiben

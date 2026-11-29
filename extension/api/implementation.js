@@ -8661,6 +8661,15 @@ class CardEnhancer {
     const regionalBefore = defaults.getBoolPref(REGIONAL, false);
     defaults.setBoolPref(REGIONAL, true);
     this.restorers.push(() => defaults.setBoolPref(REGIONAL, regionalBefore));
+    // Doppelklick auf einen Termin (Kalender, Today-Pane, Suche) öffnet wie Apple
+    // Kalender direkt das Bearbeiten-Fenster statt erst der Übersicht mit „Edit“ –
+    // Thunderbirds eigene Einstellung als Vorgabe, wer sie selbst gesetzt hat,
+    // behält seine Wahl. Einladungen und schreibgeschützte Termine zeigen weiter
+    // die Übersicht (Thunderbird selbst bzw. hookFollowingOccurrences ohne Rückfrage)
+    const EDIT_ON_OPEN = "calendar.events.defaultActionEdit";
+    const editOnOpenBefore = defaults.getBoolPref(EDIT_ON_OPEN, false);
+    defaults.setBoolPref(EDIT_ON_OPEN, true);
+    this.restorers.push(() => defaults.setBoolPref(EDIT_ON_OPEN, editOnOpenBefore));
     // Terminerinnerungen als Mitteilung des Systems (siehe AlarmAlerts)
     AlarmAlerts.start();
     this.restorers.push(() => AlarmAlerts.stop());

@@ -8952,6 +8952,65 @@ def calendar_checks(m, results):
     check("Kalender: Doppelklick auf eine Einladung öffnet das Einladungsfenster (Zusagen, Vielleicht, Absagen), kein Schnellfenster",
           invitation_double_click, results)
 
+    def event_double_click_edits():
+        # Doppelklick auf einen eigenen Termin öffnet wie in der Kalender-App direkt das Bearbeiten-Fenster, ohne den
+        # Zwischenschritt Übersicht mit „Edit“ (Thunderbirds calendar.events.defaultActionEdit als Vorgabe, nicht als
+        # Nutzerwert). Eine Einladung aus einer Serie zeigt weiter sofort ihre Übersicht, ohne vorherige Rückfrage
+        # „dieses / alle Vorkommen“. Kein Schnellfenster
+        res = m.js(CAL_CHECK_JS + r"""
+          const { CalAttendee } = ChromeUtils.importESModule("resource:///modules/CalAttendee.sys.mjs");
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const me = acc.identities[0].email;
+          const c = testCalendar(); c.setProperty("imip.identity.key", acc.identities[0].key);
+          const person = (mail, name, o = {}) => { const a = new CalAttendee(); a.id = "mailto:" + mail; a.commonName = name; Object.assign(a, o); return a; };
+          const make = (title, hour) => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = cal.dtz.now(); s.hour = hour; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en; return e; };
+          const own = await c.addItem(make("Halo Eigener Termin", 10));
+          const inv = make("Halo Serieneinladung", 13);
+          inv.organizer = person("anna@example.invalid", "Anna Beispiel", { isOrganizer: true });
+          inv.addAttendee(person(me, "Halo Test", { role: "REQ-PARTICIPANT", participationStatus: "NEEDS-ACTION", rsvp: "TRUE" }));
+          inv.recurrenceInfo = new CalRecurrenceInfo(inv);
+          inv.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=5"));
+          const series = await c.addItem(inv);
+          const out = { userValue: Services.prefs.prefHasUserValue("calendar.events.defaultActionEdit"),
+            pref: Services.prefs.getBoolPref("calendar.events.defaultActionEdit", false) };
+          const dblOpen = async title => {
+            const box = await till(() => [...d.querySelectorAll("#week-view calendar-event-box")].find(x => x.occurrence?.title == title && vis(x)), 4000);
+            if (!box) return { box: false };
+            const known = new Set([...Services.wm.getEnumerator(null)]);
+            const r = box.getBoundingClientRect(), x = r.left + Math.min(r.width / 2, 40), y = r.top + Math.min(r.height / 2, 10);
+            const ev = (type, detail) => new w.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: w, button: 0, detail,
+              clientX: x, clientY: y, screenX: w.mozInnerScreenX + x, screenY: w.mozInnerScreenY + y });
+            w.setTimeout(() => { for (const [type, detail] of [["mousedown", 1], ["mouseup", 1], ["click", 1], ["mousedown", 2], ["mouseup", 2], ["click", 2], ["dblclick", 2]]) box.dispatchEvent(ev(type, detail)); }, 0);
+            const dw = await till(() => [...Services.wm.getEnumerator(null)].find(x => !known.has(x) && x.document.readyState == "complete"), 6000);
+            await ruhig(800);
+            const res = { url: dw ? dw.location.href.split("/").pop() : null, quick: d.getElementById("mcQuickPanel")?.state || null,
+              windows: [...Services.wm.getEnumerator(null)].filter(x => !known.has(x)).length };
+            if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
+            w.focus(); await ruhig(400);
+            return res;
+          };
+          try {
+            await toWeek(); w.currentView().scrollToMinute(570); await ruhig(600);
+            out.own = await dblOpen("Halo Eigener Termin");
+            out.invite = await dblOpen("Halo Serieneinladung");
+          } finally {
+            for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+            w.focus(); await pause(300);
+            try { await c.deleteItem(own); } catch {}
+            try { await c.deleteItem(series); } catch {}
+            c.deleteProperty("imip.identity.key");
+          }
+          return out;""")
+        own, inv = res.get("own") or {}, res.get("invite") or {}
+        ok = (res.get("userValue") is False and res.get("pref") is True
+              and (own.get("url") or "").startswith("calendar-event-dialog") and own.get("windows") == 1 and own.get("quick") in (None, "closed")
+              and (inv.get("url") or "").startswith("calendar-summary-dialog") and inv.get("windows") == 1 and inv.get("quick") in (None, "closed"))
+        return ok, f"{res}"
+    check("Kalender: Doppelklick auf einen eigenen Termin öffnet direkt das Bearbeiten-Fenster (ohne Übersicht mit „Edit“), eine Serien-Einladung weiter ihre Übersicht ohne Rückfrage",
+          event_double_click_edits, results)
+
     def invitation_window_design():
         # Einladungsfenster im halo-Design (Variante A des Designers, Maintainer 15.11.2026; nach der Antwort Variante
         # „nach-a“, 17.11.2026): keine Werkzeugleiste und keine farbige Hinweisleiste, sondern oben eine ruhige graue Zeile

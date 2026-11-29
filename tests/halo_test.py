@@ -11677,8 +11677,14 @@ def calendar_checks(m, results):
             if (!!w.TodayPane?.isVisible == on) return null;
             const frames = [], off = br().left, sample = () => frames.push([off + ad.getElementById("threadPane").getBoundingClientRect().right,
               firstBtn()?.getBoundingClientRect().left ?? 0, lineVar()]);
+            // Die Bewegung selbst Bild für Bild im festen Takt (imTakt, wie „Seitenleiste (Mail): Ein-/Ausblenden ohne
+            // Ruck“): in Echtzeit braucht ein Bild unter xvfb in der CI 35–95 ms, die Animation rückt dann je Bild bis zu
+            // 50 ms weiter (BILD_MAX_MS) – auf 17 px Weg sind das ohne jeden Sprung bis zu 7,2 px in einem Bild (gemessen
+            // 4,8–7,2 bei Grenze 6, nur in der Wiederholung grün). Im festen Takt ist jedes Bild 16,7 ms (17 px Weg:
+            // höchstens 2,6 px je Bild), ein Sprung zeigt sich unabhängig vom Rechner. Danach in Echtzeit weiter abtasten:
+            // nach dem Ende darf sich nichts mehr bewegen
             let run = true; const loop = () => { if (!run) return; sample(); w.requestAnimationFrame(loop); };
-            sample(); d.getElementById("mcTodayToggle").click(); w.requestAnimationFrame(loop);
+            sample(); d.getElementById("mcTodayToggle").click(); await imTakt(600, sample); w.requestAnimationFrame(loop);
             await bis(() => !!w.TodayPane?.isVisible == on && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane " + on, 4000);
             await ruhig(1200); run = false; sample();
             // größter Schritt je Bild (Liste, Knopf, Linie) und Gesamtweg der Liste

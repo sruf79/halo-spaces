@@ -27,6 +27,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import zlib
 
 ADDON_ID = "mail-cards@sebastian.local"
 PORT = 2839
@@ -232,6 +233,14 @@ const erwartet = re => { const k = [...Services.wm.getEnumerator("mail:3pane")].
 
 
 ONLY = None  # --only: nur Prüfungen, deren Name auf diesen regulären Ausdruck passt
+# --teil k/n: nur die Prüfungen, deren Name in Teil k von n fällt (die CI teilt den Linux-Lauf so in zwei Jobs je Kanal).
+# Die Zuordnung hängt nur am Namen (CRC32 des Namens mod n), nicht an der Stelle in run_checks: eine Prüfung, die nur
+# unter einer Bedingung aufgerufen wird, verschiebt so keine andere in den falschen Teil, jede läuft in genau einem Teil.
+# Sonst wie der volle Lauf: keine Nachsicht für Vorbereitungen wie bei --only; Fehlerkonsole und Fehlerprotokoll
+# (immer=True) laufen in jedem Teil, weil sie den jeweiligen Thunderbird bewerten
+TEIL = None  # (k, n)
+TEIL_GELAUFEN = []  # Namen der Prüfungen dieses Teils (in Reihenfolge)
+TEIL_ANDERE = []  # Namen der Prüfungen, die anderen Teilen gehören
 IN_CHECK = False
 LAST_END = None  # Ende der vorigen Prüfung: die Dauer einer Prüfung zählt ihre Vorbereitung mit
 CHECK_M = None  # Marionette des laufenden Tests (setzt main)
@@ -274,6 +283,11 @@ def check(name, fn, results, immer=False, bekannt=False):
         name = f"BEKANNTER FEHLER: {name}"
     if ONLY and not ONLY.search(name) and not immer:
         return
+    if TEIL and not immer:
+        if teil_von(name, TEIL[1]) != TEIL[0]:
+            TEIL_ANDERE.append(name)
+            return
+        TEIL_GELAUFEN.append(name)
     start = LAST_END or time.time()
     mark_check(name)
     IN_CHECK = True
@@ -296,6 +310,63 @@ def check(name, fn, results, immer=False, bekannt=False):
         ok, detail = (not ok), (f"besteht noch – {detail}" if not ok else f"behoben? läuft jetzt durch – in eine normale Prüfung umwandeln – {detail}")
     results.append((name, ok, detail))
     print(f"{'OK     ' if ok else 'FEHLER '} {name}" + (f" – {detail}" if detail else ""), flush=True)
+
+
+def teil_von(name, n):
+    """Teil (1…n), in den eine Prüfung fällt: CRC32 des Namens (UTF-8) mod n – fest, auf jedem Rechner gleich
+    (nicht hash(), das je Python-Prozess anders würfelt)."""
+    return zlib.crc32(name.encode("utf-8")) % n + 1
+
+
+def teil_lesen(text):
+    """„k/n“ → (k, n); Fehler als ValueError mit Text für argparse."""
+    m = re.fullmatch(r"\s*(\d+)\s*/\s*(\d+)\s*", text or "")
+    if not m or not (1 <= int(m.group(1)) <= int(m.group(2))):
+        raise ValueError(f"--teil erwartet k/n mit 1 ≤ k ≤ n, nicht „{text}“")
+    return int(m.group(1)), int(m.group(2))
+
+
+def teile_pruefen(ordner):
+    """Prüft die Listen teil-<k>-von-<n>.json aller Teile (eine Gruppe je Unterordner ohne die Endung „-<k>“, z. B.
+    test-release-1 und test-release-2): je Gruppe alle Teile da, keine Prüfung in zwei Teilen, und jede Prüfung, die
+    irgendein Teil gezählt hat, lief in genau einem Teil. Gibt (Zeilen, ok) zurück."""
+    gruppen = {}
+    for pfad in sorted(glob.glob(os.path.join(ordner, "**", "teil-*-von-*.json"), recursive=True)):
+        gruppe = re.sub(r"-\d+$", "", os.path.basename(os.path.dirname(pfad)))
+        with open(pfad, encoding="utf-8") as f:
+            gruppen.setdefault(gruppe, []).append(json.load(f))
+    zeilen, ok = [], bool(gruppen)
+    if not gruppen:
+        zeilen.append(f"FEHLER  Teile: Listen der Teile vorhanden – keine teil-*-von-*.json unter {ordner}")
+    for gruppe, teile in sorted(gruppen.items()):
+        n = teile[0]["n"]
+        nummern = sorted(t["teil"] for t in teile)
+        fehler = []
+        if nummern != list(range(1, n + 1)) or any(t["n"] != n for t in teile):
+            fehler.append(f"Teile {nummern} statt 1 bis {n}")
+        alle = set().union(*(set(t["gelaufen"]) | set(t["andere"]) for t in teile))
+        wo = {}
+        for t in teile:
+            for name in set(t["gelaufen"]):
+                wo.setdefault(name, []).append(t["teil"])
+        doppelt = sorted(x for x, k in wo.items() if len(k) > 1)
+        fehlt = sorted(alle - set(wo))
+        falsch = sorted(x for x, k in wo.items() if any(teil_von(x, n) != i for i in k))
+        if doppelt:
+            fehler.append(f"{len(doppelt)} in mehreren Teilen: " + "; ".join(x[:80] for x in doppelt[:5]))
+        if fehlt:
+            fehler.append(f"{len(fehlt)} in keinem Teil gelaufen (nur von einem anderen Teil gezählt): " + "; ".join(x[:80] for x in fehlt[:5]))
+        if falsch:
+            fehler.append(f"{len(falsch)} im falschen Teil: " + "; ".join(x[:80] for x in falsch[:5]))
+        je = ", ".join(f"Teil {t['teil']}: {len(t['gelaufen'])}" for t in sorted(teile, key=lambda t: t["teil"]))
+        # Zeilen wie check(): „OK      <Name> – …“ bzw. „FEHLER  <Name> – …“ (CI-Wächter, ci-runde.zsh)
+        name = f"Teile ({gruppe}): jede Prüfung in genau einem Teil gelaufen"
+        if fehler:
+            ok = False
+            zeilen.append(f"FEHLER  {name} – {len(wo)} von {len(alle)} gelaufen ({je}); " + " · ".join(fehler))
+        else:
+            zeilen.append(f"OK      {name} – alle {len(alle)} ({je})")
+    return zeilen, ok
 
 
 # ---------------------------------------------------------------------------
@@ -871,7 +942,7 @@ def run_in_vm(args, xpi):
         shutil.copy(os.path.join(ROOT, "updates.json"), os.path.join(run, "updates.json"))  # für die Prüfung des Update-Wegs
         shutil.copy(xpi, os.path.join(run, os.path.basename(xpi)))
         inner = {"xpi": win + "\\" + os.path.basename(xpi), "tb": VM_TB["beta" if args.beta else "release"] if args.tb == DEFAULT_TB else args.tb,
-                 "port": args.port, "dark": args.dark, "keep": args.keep, "only": args.only, "eval": args.eval, "perf": args.perf,
+                 "port": args.port, "dark": args.dark, "keep": args.keep, "only": args.only, "teil": args.teil, "eval": args.eval, "perf": args.perf,
                  "tb_log": win + "\\thunderbird.log" if args.tb_log else None,
                  "shots": win + "\\shots" if args.shots else None, "compare": None,
                  "ohne_vergleich": args.ohne_vergleich, "vergleich_neu": args.vergleich_neu}
@@ -977,6 +1048,10 @@ def main():
     ap.add_argument("--port", type=int, default=PORT, help=f"Marionette-Port (Standard {PORT}; eigener Port erlaubt mehrere Testläufe gleichzeitig)")
     ap.add_argument("--compare", help="Ordner mit früheren Screenshots: zeigt, wo sich etwas verändert hat (braucht --shots)")
     ap.add_argument("--only", help="nur Prüfungen, deren Name auf diesen regulären Ausdruck passt (z. B. \"Anhänge\")")
+    ap.add_argument("--teil", help="nur Teil k von n der Prüfungen (k/n, z. B. 1/2; Zuordnung nach dem Namen, jede Prüfung in genau "
+                    "einem Teil; mit --shots zusätzlich die Liste teil-<k>-von-<n>.json für --teile-pruefen)")
+    ap.add_argument("--teile-pruefen", metavar="ORDNER", help="nur prüfen, ob die Listen der Teile unter ORDNER zusammen jede "
+                    "Prüfung genau einmal enthalten (CI-Job teile), ohne Thunderbird")
     ap.add_argument("--vm", nargs="?", const=VM_NAME, help=f"in der Windows-VM testen (Parallels, Standard „{VM_NAME}“, sonst $HALO_VM); "
                     "startet die VM vorher und fährt sie danach herunter (HALO_VM_KEIN_NEUSTART=1: kein Neustart bei gestörtem Bildtakt)")
     ap.add_argument("--linux-vm", action="store_true", help="in der Linux-VM testen (Parallels „Ubuntu“, tests/linux_vm.py; nur "
@@ -992,9 +1067,19 @@ def main():
     if args.vm_args:
         for k, v in json.load(open(args.vm_args)).items():
             setattr(args, k, v)
+    if args.teile_pruefen:
+        zeilen, ok = teile_pruefen(args.teile_pruefen)
+        print("\n".join(zeilen), flush=True)
+        sys.exit(0 if ok else 1)
     if args.only:
         global ONLY
         ONLY = re.compile(args.only, re.I)
+    if args.teil:
+        global TEIL
+        try:
+            TEIL = teil_lesen(args.teil)
+        except ValueError as e:
+            ap.error(str(e))
 
     if not args.xpi:
         # ohne Angabe immer den aktuellen Stand bauen (sonst testet man ein altes Paket)
@@ -1062,7 +1147,8 @@ def main():
             print(f"ruhig() bis zur Höchstzeit (frühere feste Pause): {sum(full.values())}×, aufgehalten durch (Grund ⟵ Prüfung):", flush=True)
             for why, n in sorted(full.items(), key=lambda x: -x[1])[:15]:
                 print(f"  {n:4d}×  {why[:160]}", flush=True)
-        if args.shots:
+        # mit --teil nur in Teil 1 (dieselben Bilder in jedem Teil brächten nichts, kosten nur Zeit)
+        if args.shots and (not TEIL or TEIL[0] == 1):
             mark_check("Screenshots")
             try:
                 take_shots(m, args.shots, "dark" if args.dark else "light")
@@ -1081,6 +1167,14 @@ def main():
     if SIGNAL_CODE:  # Signal kam während des Aufräumens: Aufräumen fertig, dann mit dem Signalcode enden
         sys.exit(SIGNAL_CODE)
 
+    if TEIL:
+        print(f"\nTeil {TEIL[0]}/{TEIL[1]}: {len(TEIL_GELAUFEN)} Prüfungen in diesem Teil, {len(TEIL_ANDERE)} in den übrigen "
+              f"Teilen (zusammen {len(TEIL_GELAUFEN) + len(TEIL_ANDERE)}; dazu Fehlerkonsole und Fehlerprotokoll in jedem Teil)", flush=True)
+        if args.shots:  # für den CI-Job teile (--teile-pruefen): zusammen müssen die Teile jede Prüfung genau einmal enthalten
+            os.makedirs(args.shots, exist_ok=True)
+            with open(os.path.join(args.shots, f"teil-{TEIL[0]}-von-{TEIL[1]}.json"), "w", encoding="utf-8") as f:
+                json.dump({"teil": TEIL[0], "n": TEIL[1], "only": args.only, "gelaufen": TEIL_GELAUFEN, "andere": TEIL_ANDERE},
+                          f, ensure_ascii=False, indent=0)
     failed = [r for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)} von {len(results)} Prüfungen OK" + (f", {len(failed)} FEHLER" if failed else ""))
     sys.exit(1 if failed else 0)

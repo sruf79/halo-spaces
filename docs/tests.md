@@ -24,6 +24,14 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   überspringen diesen Fall bewusst.
 - CI (`.github/workflows/test.yml`) läuft unter Linux mit xvfb gegen Release,
   Beta und ESR; Linux-spezifische Abweichungen der Toolbar sind dort Warnungen.
+  Je Kanal zwei Jobs `linux (<kanal>, 1/2)` und `linux (<kanal>, 2/2)`
+  (`halo_test.py --teil k/2`, Zuordnung nach CRC32 des Prüfungsnamens, jede
+  Prüfung in genau einem Teil; Fehlerkonsole und Fehlerprotokoll in jedem,
+  Screenshots nur in Teil 1). Der Job `teile` prüft danach mit
+  `halo_test.py --teile-pruefen`, dass die Hälften zusammen jede Prüfung genau
+  einmal ausgeführt haben, und gehört zur vollständig grünen Runde
+  (`release.sh`, `tests/ci-runde.zsh`). Von Hand: `--teil 2/2` führt nur die
+  zweite Hälfte aus, sonst wie der volle Lauf (keine Nachsicht wie bei `--only`).
   Daneben prüft der Job `statisch` ohne Thunderbird die Logik-Tests
   (`tests/logik/`; neue reine Funktionen dort mit abdecken, auch ohne neon
   lauffähig), die Adressen im Netz

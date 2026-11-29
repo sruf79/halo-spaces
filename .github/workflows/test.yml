@@ -143,16 +143,22 @@ jobs:
           ONLY: ${{ inputs.only }}
         run: echo "Nur Prüfungen „$ONLY“ – zählt nicht als vollständiger Windows-Lauf"
 
+  # Je Kanal zwei Jobs „linux (<kanal>, 1/2)“ und „linux (<kanal>, 2/2)“: jeder führt die Hälfte der Prüfungen aus
+  # (halo_test.py --teil, Zuordnung nach dem Namen), zusammen jede genau einmal – das prüft danach der Job teile.
+  # Die Jobnamen lesen release.sh (6 grüne linux-Jobs), tests/ci-runde.zsh (kernjobs) und tests/ci-waechter.sh.
   linux:
+    name: linux (${{ matrix.channel }}, ${{ matrix.teil }}/2)
     needs: changes
     if: needs.changes.outputs.test == 'true' && needs.changes.outputs.linux != '[]'
     runs-on: ubuntu-24.04
-    # ein Testlauf dauert rund 35 Minuten (Stand 28.11.2026, rund 600 Prüfungen) – Grenze als Notlösung angehoben, bis die Testzeit wieder sinkt
+    # ungeteilt dauerte ein Testlauf rund 35 Minuten (Stand 28.11.2026, rund 600 Prüfungen), eine Hälfte rund 18;
+    # die Grenzen (Testschritt 45, Job 60) bleiben vorerst wie bei der Notlösung vom 29.11.2026
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         channel: ${{ fromJSON(needs.changes.outputs.linux) }}
+        teil: [1, 2]
     steps:
       - uses: actions/checkout@v6
 
@@ -172,15 +178,34 @@ jobs:
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --shots shots --tb-log shots/thunderbird.log ${ONLY:+--only "$ONLY"}
+        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --teil "${{ matrix.teil }}/2" --shots shots --tb-log shots/thunderbird.log ${ONLY:+--only "$ONLY"}
 
       - name: Screenshots
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: test-${{ matrix.channel }}
+          name: test-${{ matrix.channel }}-${{ matrix.teil }}
           path: shots/
           if-no-files-found: ignore
+
+  # Beide Hälften zusammen = alle Prüfungen: je Kanal liegt aus jedem Teil die Liste teil-<k>-von-2.json (gelaufen und
+  # den anderen Teilen überlassen); rot, wenn eine Prüfung in keinem oder in zwei Teilen lief oder ein Teil fehlt.
+  # Nur nach grünem linux (bei Rot fehlen Listen ohnehin oder sind unvollständig, der Lauf ist dann schon rot)
+  teile:
+    needs: [changes, linux]
+    if: ${{ !cancelled() && needs.linux.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: test-*
+          path: teile
+
+      - name: Jede Prüfung genau einmal
+        run: python3 tests/halo_test.py --teile-pruefen teile
 
   # Prüfungen ohne Thunderbird (rund 1 Minute): Logik-Tests (tests/logik/,
   # Node), Mozillas Add-on-Prüfung (addons-linter, wie beim Store) und die

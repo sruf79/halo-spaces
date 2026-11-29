@@ -11,8 +11,9 @@
 #
 # Begriffe (über die Job-Ergebnisse, nie über die Gesamt-Conclusion – ein Lauf mit lauter
 # übersprungenen Jobs, z. B. reiner Release-Commit, endet auch mit „success“):
-#   Testjobs     linux (release), linux (beta), linux (esr), mac, windows (windows-github nicht:
-#                Versuchsjob mit continue-on-error)
+#   Testjobs     linux (release, 1/2), linux (release, 2/2), dasselbe für beta und esr, teile, mac, windows
+#                (windows-github nicht: Versuchsjob mit continue-on-error); Läufe vor der Teilung des Linux-Tests
+#                (Workflow ohne „, 1/2“ im Namen) mit linux (release), linux (beta), linux (esr), mac, windows
 #   Windows      läuft nicht mehr bei Push, sondern im Lauf von Hand (ziel=alle) bzw. im Windows-Lauf
 #                des Nachtlaufs (ziel=windows, gezielt, ohne „Nur Teil der Prüfungen“). Ein Lauf ohne
 #                eigenen Job windows zählt als Vollrunde bzw. grün nur, wenn ein solcher Windows-Lauf
@@ -35,7 +36,10 @@ CI_TROCKEN=${CI_TROCKEN:-}
 
 # Eingabe jedes Programms ist die Liste aller Läufe ($alle, für den Windows-Lauf zum selben Commit)
 CI_JQ='. as $alle |
-def kernjobs: ["linux (release)", "linux (beta)", "linux (esr)", "mac"];
+# Linux geteilt (je Kanal zwei Hälften und Job teile, test.yml), ältere Läufe ungeteilt – erkennbar am Jobnamen
+def geteilt: any(.jobs[]?; .name | test("^linux \\([a-z]+, [0-9]+/[0-9]+\\)$"));
+def kernjobs: if geteilt then [("release", "beta", "esr") as $k | (1, 2) as $t | "linux (\($k), \($t)/2)"] + ["teile", "mac"]
+              else ["linux (release)", "linux (beta)", "linux (esr)", "mac"] end;
 def testjobs: kernjobs + ["windows"];
 def job($n): [.jobs[]? | select(.name == $n)][0];
 def gezielt: any(.jobs[]?; .name == "changes" and any(.steps[]?; .name == "Gezielter Lauf" and .conclusion == "success"));

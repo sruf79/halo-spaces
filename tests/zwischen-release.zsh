@@ -156,7 +156,8 @@ rote_pruefungen() {   # <Lauf>
 wiederholen() {   # <Lauf> <Minuten>
   local id=$1 n a z i j
   ROT_TEXT=$(rote_pruefungen $id)
-  n=$(print -r -- $ROT_TEXT | awk -F': ' 'NF { c[$1]++ } END { m = 0; for (j in c) if (c[j] > m) m = c[j]; print m }')
+  # (die Hälften eines Linux-Kanals, „linux (esr, 1/2)“ und „…, 2/2)“, zählen zusammen wie früher ein Job)
+  n=$(print -r -- $ROT_TEXT | awk -F': ' 'NF { j = $1; sub(/, [0-9]+\/[0-9]+\)$/, ")", j); c[j]++ } END { m = 0; for (j in c) if (c[j] > m) m = c[j]; print m }')
   (( n > MAX_ROT )) && { WDH="nein: mehr als $MAX_ROT rote Prüfungen in einem Job (echter Fehler)"; return 1 }
   a=$(gh run view $id -R $R --json attempt --jq .attempt 2>/dev/null)
   if [[ $a == 1 ]]; then

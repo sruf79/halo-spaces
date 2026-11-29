@@ -1,0 +1,32 @@
+/* Quelltext einer Mail (view-source:, Inhaltsprozess, global als User-Sheet,
+   oberflaeche.js): Fläche des Fensters statt Firefox-Violettgrau (dunkel),
+   Systemschrift für Code (SF Mono bzw. Menlo) 12 px, 16 px Rand; die Namen
+   der Kopfzeilen markiert viewsource-child.mjs, sie stehen grau */
+@-moz-document url-prefix("view-source:") {
+  :root {
+    color-scheme: light dark !important;
+    background-color: light-dark(#FFFFFF, #1E1E1E) !important;
+    color: light-dark(#1D1D1F, #F5F5F7) !important;
+  }
+
+  body {
+    margin: 0 !important;
+    padding: 16px 18px !important;
+    background-color: transparent !important;
+    color: inherit !important;
+  }
+
+  body, pre {
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace !important;
+    font-size: 12px !important;
+    line-height: 1.55 !important;
+  }
+
+  pre {
+    margin: 0 !important;
+  }
+
+  .mc-src-name {
+    color: light-dark(#6E6E73, #A1A1A6) !important;
+  }
+}

@@ -26911,6 +26911,37 @@ Neu
         return ok, f"abweichend={bad} " + ", ".join(f"{k}: Kontrast {contrast(t['color'], t['bg']):.1f}" for k, t in tips.items()) + f" {res}"
     check("Tooltips: wie die halo-Popups (Fläche und Rand des Popovers, Radius 12 px, Schrift 12 px) mit lesbarer Schrift", tooltip_style, results)
 
+    def view_source():
+        # Quelltext einer Mail (Freigabe 15.11.2026, „Kleine Original-Fenster“): Systemschrift für Code 12 px, 16–18 px Rand,
+        # Fläche des Fensters (dunkel nicht Firefox-Violettgrau), Namen der Kopfzeilen grau bis zur Leerzeile, der Text darunter
+        # nicht. Der Inhalt liegt im Inhaltsprozess – gemessen mit einem Frame-Skript, das die Werte zurückschickt
+        res = m.js(MESSAGE_JS + r"""w.setTimeout(() => a3.goDoCommand("cmd_viewPageSource"), 0);
+          const vw = await bis(() => [...Services.wm.getEnumerator("navigator:view-source")][0], "Quelltext offen", 6000);
+          try {
+            await bis(() => vw.document.readyState == "complete" && vw.gBrowser?.currentURI?.spec?.startsWith("view-source:") && !vw.gBrowser.webProgress?.isLoadingDocument, "Quelltext geladen", 8000);
+            await ruhig(800);
+            const br = vw.gBrowser, mm = br.messageManager;
+            const probe = () => {
+              const doc = content.document, names = [...doc.querySelectorAll(".mc-src-name")], cs = e => content.getComputedStyle(e);
+              const pre = doc.querySelector("pre") || doc.body, b = cs(doc.body);
+              sendAsyncMessage("McTest:ViewSource", { url: doc.documentURI.slice(0, 12), names: names.map(n => n.textContent).slice(0, 4), count: names.length,
+                body: /Hallo/.test(names.map(n => n.textContent).join("")), nameColor: names[0] ? cs(names[0]).color : null,
+                textColor: cs(pre).color, font: cs(pre).fontFamily, size: cs(pre).fontSize, pad: [b.paddingTop, b.paddingLeft],
+                bg: cs(doc.documentElement).backgroundColor, dark: content.matchMedia("(prefers-color-scheme: dark)").matches });
+            };
+            const got = new Promise(resolve => mm.addMessageListener("McTest:ViewSource", function on(msg) { mm.removeMessageListener("McTest:ViewSource", on); resolve(msg.data); }));
+            mm.loadFrameScript("data:,(" + encodeURIComponent(probe.toString()) + ")()", false);
+            return await Promise.race([got, new Promise(r => w.setTimeout(() => r({ timeout: true }), 5000))]);
+          } finally { vw.close(); await ruhig(400); }""")
+        bg = [int(x) for x in re.findall(r"\d+", res.get("bg") or "")][:3]
+        want_bg = [30, 30, 30] if res.get("dark") else [255, 255, 255]
+        ok = (res.get("url") == "view-source:" and res.get("names", [])[:3] == ["From:", "To:", "Cc:"]
+              and res.get("count", 0) >= 6 and not res.get("body") and res.get("nameColor") and not same_color(res["nameColor"], res["textColor"])
+              and contrast(res["nameColor"], res.get("bg")) >= 3 and "SF Mono" in (res.get("font") or "") and res.get("size") == "12px"
+              and res.get("pad") == ["16px", "18px"] and bg == want_bg)
+        return ok, f"{res}"
+    check("Quelltext: Systemschrift für Code 12 px mit 16/18 px Rand auf der Fläche des Fensters, Namen der Kopfzeilen grau, Text der Mail nicht", view_source, results)
+
     def search_no_hover():
         # Suchfelder ohne Hover-Zustand (Entscheidung des Maintainers, AGENTS.md → CSS): Feld und Lupe
         # ändern beim Überfahren weder Fläche noch Rand, Schatten oder Farbe – früher bekam die Lupe der

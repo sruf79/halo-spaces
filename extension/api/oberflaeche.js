@@ -1584,6 +1584,29 @@ class EnhancerOberflaeche {
           sss.unregisterSheet(parts, sss.AUTHOR_SHEET);
         }
       });
+      // Quelltext einer Mail: Systemschrift für Code, Rand, Fläche des Fensters
+      // (viewsource.css); die Namen der Kopfzeilen markiert ein kleiner Actor
+      // im Inhaltsprozess (viewsource-child.mjs), damit sie grau stehen
+      const src = Services.io.newURI(`resource://mailcards/viewsource.css?v=${extensionVersion}`);
+      if (!sss.sheetRegistered(src, sss.USER_SHEET)) {
+        sss.loadAndRegisterSheet(src, sss.USER_SHEET);
+      }
+      try {
+        ChromeUtils.registerWindowActor("McViewSource", {
+          child: { esModuleURI: `resource://mailcards/viewsource-child.mjs?v=${extensionVersion}`, events: { DOMContentLoaded: {} } },
+          messageManagerGroups: ["browsers"],
+        });
+      } catch (e) {
+        log("viewsource actor", e);
+      }
+      this.restorers.push(() => {
+        if (sss.sheetRegistered(src, sss.USER_SHEET)) {
+          sss.unregisterSheet(src, sss.USER_SHEET);
+        }
+        try {
+          ChromeUtils.unregisterWindowActor("McViewSource");
+        } catch {} // gewollt: nicht registriert (Fehler beim Start), nichts zu tun
+      });
       // Standard-Tooltip (anonymer Inhalt) wie die übrigen Tooltips – dort
       // wirken nur Stilblätter der Stufe AGENT (siehe tooltip.css)
       const tip = Services.io.newURI(`resource://mailcards/tooltip.css?v=${extensionVersion}`);

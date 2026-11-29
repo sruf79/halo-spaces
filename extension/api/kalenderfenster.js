@@ -2204,18 +2204,27 @@ class EnhancerKalender {
       // passten. Feste Zielwerte statt sizeToContent: wiederholte Aufrufe ändern
       // nichts mehr (unter Linux setzt das Fenster Größen erst später)
       let width = 0;
+      // Der Inhalt bekommt dieselbe Mindestbreite wie das Fenster: unter Linux
+      // hat das Fenster beim Laden noch keine Größe (innen 1 × 1 px), der
+      // Inhalt schrumpfte dann auf seine kleinste Breite, die Beschreibung
+      // brach in zwei Zeilen um und die erste Fensterhöhe geriet eine Zeile
+      // (17 px) zu hoch, bis rund 35 ms später neu gemessen wurde
+      const fitWidth = () => {
+        if (!width) {
+          bar.style.width = "max-content";
+          const barW = Math.ceil(bar.getBoundingClientRect().width);
+          bar.style.removeProperty("width");
+          width = Math.min(dlg.screen.availWidth - 40, Math.max(400, barW));
+          root.style.minWidth = `${width}px`;
+          summary.style.minWidth = `${width}px`;
+        }
+      };
       const fitHeight = () => {
         try {
           if (dlg.closed) {
             return;
           }
-          if (!width) {
-            bar.style.width = "max-content";
-            const barW = Math.ceil(bar.getBoundingClientRect().width);
-            bar.style.removeProperty("width");
-            width = Math.min(dlg.screen.availWidth - 40, Math.max(400, barW));
-            root.style.minWidth = `${width}px`;
-          }
+          fitWidth();
           const dw = Math.max(0, dlg.outerWidth - dlg.innerWidth), dh = Math.max(0, dlg.outerHeight - dlg.innerHeight);
           if (Math.abs(dlg.innerWidth - width) >= 1) {
             dlg.resizeTo(width + dw, dlg.outerHeight);
@@ -2237,11 +2246,15 @@ class EnhancerKalender {
           if (!body || dlg.closed) {
             return;
           }
+          fitWidth();
+          // erst das Fenster neu auslegen (die Abfrage erzwingt es), dann im
+          // Inhaltsdokument messen: das rechnet von sich aus noch mit der
+          // alten, schmalen Breite des Feldes
+          const now = Math.round(frame.getBoundingClientRect().height);
           const r = fd.createRange();
           r.selectNodeContents(body);
           const pad = parseFloat(fd.defaultView.getComputedStyle(body).marginBottom) || 0;
           const want = Math.min(200, Math.max(18, Math.ceil(r.getBoundingClientRect().bottom + pad)));
-          const now = Math.round(frame.getBoundingClientRect().height);
           if (Math.abs(want - now) >= 2) {
             frame.style.setProperty("height", `${want}px`, "important");
             fitHeight();

@@ -25620,23 +25620,26 @@ Neu
           // Thunderbird legt nach dem Laden der Einstellungen im Leerlauf alle Kategorien an (findInPage.js:
           // requestIdleCallback → initializeCategories). Kommt das erst nach der Anmeldung unserer Kategorie (Linux-CI,
           // langsamer Läufer), gibt es die halo.spaces-Seite schon vor „Show“ und der nachgestellte Fall entsteht nicht
-          // (Beta-CI 22.11.2026: fresh False, sonst alles grün). Deshalb abwarten, bis dieser Durchgang vorbei ist, und
-          // nur dann den Tab neu öffnen (höchstens viermal); „fresh“ bleibt Bedingung der Prüfung
-          const out = { versuche: 0 };
-          let pw, pd, box;
-          for (;;) {
-            out.versuche++;
-            w.openPreferencesTab("paneGeneral");
-            pw = await bis(() => tm.currentTabInfo.browser?.contentWindow?.document.getElementById("paneDeck") && tm.currentTabInfo.browser.contentWindow, "Einstellungen geladen", 8000);
-            pd = pw.document;
-            box = await bis(() => pd.getElementById("mcPane-paneMcHalo"), "halo.spaces-Kategorie", 6000);
-            await bis(() => pw.gSearchResultsPane?.categoriesInitialized, "Kategorien im Leerlauf angelegt", 10000);
-            // (die Kategorien werden nacheinander angelegt, jede mit await: warten, bis ihr Stand sich nicht mehr ändert)
-            await stabil(() => [...pw.gCategoryInits.values()].map(c => c.inited));
-            out.fresh = !box.querySelector("browser");
-            if (out.fresh || out.versuche >= 4) break;
-            tm.closeTab(tm.currentTabInfo); await ruhig(400);
+          // (Beta-CI 22.11.2026: fresh False, sonst alles grün). Den Tab dann neu zu öffnen half auf einem langsamen
+          // Läufer nicht, die Reihenfolge blieb dieselbe (Beta-CI 29.11.2026: viermal hintereinander fresh False).
+          // Deshalb abwarten, bis dieser Durchgang vorbei ist, und die Seite dann selbst in den Stand „angemeldet, noch
+          // nicht angelegt“ zurücksetzen (Browser weg, Kategorie wieder offen: genau der Stand, den Thunderbird
+          // hinterlässt, wenn sein Durchgang vor unserer Anmeldung lief); „fresh“ bleibt Bedingung der Prüfung
+          const out = {};
+          w.openPreferencesTab("paneGeneral");
+          const pw = await bis(() => tm.currentTabInfo.browser?.contentWindow?.document.getElementById("paneDeck") && tm.currentTabInfo.browser.contentWindow, "Einstellungen geladen", 8000);
+          const pd = pw.document;
+          const box = await bis(() => pd.getElementById("mcPane-paneMcHalo"), "halo.spaces-Kategorie", 6000);
+          await bis(() => pw.gSearchResultsPane?.categoriesInitialized, "Kategorien im Leerlauf angelegt", 10000);
+          // (die Kategorien werden nacheinander angelegt, jede mit await: warten, bis ihr Stand sich nicht mehr ändert)
+          await stabil(() => [...pw.gCategoryInits.values()].map(c => c.inited));
+          out.schonDa = !!box.querySelector("browser");
+          if (out.schonDa) {
+            box.replaceChildren(); delete box.__mcLoadStarted; delete box.__mcHash; delete box.__mcFocus;
+            pw.gCategoryInits.get("paneMcHalo").inited = false;
+            await ruhig(400);
           }
+          out.fresh = !box.querySelector("browser") && pw.gCategoryInits.get("paneMcHalo").inited === false;
           const input = pd.getElementById("searchInput");
           const fire = q => { input.value = q; input.dispatchEvent(new pw.Event("command", { bubbles: true })); input.dispatchEvent(new pw.Event("input", { bubbles: true })); };
           const hit = () => [...pd.querySelectorAll("#paneDeck > .mc-halo-found")].find(e => !e.hidden && !e.classList.contains("visually-hidden")

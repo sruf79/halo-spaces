@@ -87,19 +87,31 @@ def popup_werte(p):
 def doc_werte(p):
     v = {"Hintergrund": p.get("bg"), "Schrift": p.get("font")}
     bs = p.get("buttons") or []
-    nb = [b for b in bs if not b.get("dflt")]
-    db = [b for b in bs if b.get("dflt")]
+    # Hauptknopf: der leuchtende Knopf, sonst der Standardknopf. halo.spaces macht auch Knöpfe ohne Merkmal
+    # „Standard“ zum Hauptknopf (Save Changes, Close) und Thunderbirds Standardknopf mitunter zum Textknopf (Allow)
+    db = [b for b in bs if b.get("accent")] or [b for b in bs if b.get("dflt")]
+    nb = [b for b in bs if b not in db[:1]]
     if nb:
         v["Knopf Höhe"] = nb[-1].get("h")
         v["Knopf Radius"] = nb[-1].get("radius")
         v["Knopf Hintergrund"] = nb[-1].get("bg")
     if db:
-        v["Hauptknopf Höhe"] = db[0].get("h")
-        v["Hauptknopf Radius"] = db[0].get("radius")
-        v["Hauptknopf in Akzentfarbe"] = "ja" if db[0].get("accent") else "nein (" + str(db[0].get("bg")) + ")"
-        unten = [b for b in bs if abs(b.get("h", 0) - db[0].get("h", 0)) <= 4]
+        h = db[0]
+        v["Hauptknopf Höhe"] = h.get("h")
+        v["Hauptknopf Radius"] = h.get("radius")
+        if h.get("dis"):
+            # gesperrt (leerer Dialog): nach G15 grau und flach, nicht in der Akzentfarbe (Rundgang 28.11.2026)
+            v["Hauptknopf gesperrt grau"] = "nein (" + str(h.get("bg")) + ")" if h.get("accent") else "ja"
+        else:
+            v["Hauptknopf in Akzentfarbe"] = "ja" if h.get("accent") else "nein (" + str(h.get("bg")) + ")"
+        # nur Knöpfe derselben Zeile (Knopfzeile unten); Listenaktionen daneben (New, Edit, Reload) zählen nicht.
+        # Ältere Messungen ohne Zeile: wie bisher nach der Höhe
+        if "y" in h:
+            unten = [b for b in bs if abs(b.get("y", -99) - h["y"]) <= 4 and abs(b.get("h", 0) - h.get("h", 0)) <= 4]
+        else:
+            unten = [b for b in bs if abs(b.get("h", 0) - h.get("h", 0)) <= 4]
         if len(unten) > 1:
-            v["Hauptknopf ganz rechts"] = "ja" if db[0].get("x", 0) >= max(b.get("x", 0) for b in unten) else "nein"
+            v["Hauptknopf ganz rechts"] = "ja" if h.get("x", 0) >= max(b.get("x", 0) for b in unten) else "nein"
     elif bs:
         v["Hauptknopf in Akzentfarbe"] = "kein Hauptknopf"
     ins = p.get("inputs") or []

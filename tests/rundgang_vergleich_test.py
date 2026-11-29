@@ -97,4 +97,31 @@ with tempfile.TemporaryDirectory() as tmp:
     r = radius_aus(auswerten(os.path.join(tmp, "x", "2026-11-09")))
     check("Rundgang-Vergleich: Abweichung vom Soll auch dann, wenn sie der häufigste Wert ist", sorted(r) == ["d1", "d2", "d3"], sorted(r))
 
+# Hauptknopf in Dialogen (Rundgang 28.11.2026): gesperrter Standardknopf, Listenaktionen neben der Knopfzeile,
+# leuchtender Knopf ohne Merkmal „Standard“
+sys.path.insert(0, HIER)
+import rundgang_vergleich as rv  # noqa: E402
+
+GRAU, BLAU = "rgba(0, 0, 0, 0.05)", "rgb(0, 122, 255)"
+
+
+def knopf(label, x, y, h=30, dflt=False, accent=False, dis=False):
+    return {"label": label, "h": h, "x": x, "y": y, "w": 80, "radius": "999px", "bg": BLAU if accent else GRAU,
+            "dflt": dflt, "accent": accent, "dis": dis}
+
+
+v = rv.doc_werte({"buttons": [knopf("Cancel", 20, 200), knopf("Create Folder", 110, 200, dflt=True, dis=True)]})
+check("Rundgang-Vergleich: gesperrter Standardknopf grau ist kein Akzentfarben-Ausreißer",
+      "Hauptknopf in Akzentfarbe" not in v and v.get("Hauptknopf gesperrt grau") == "ja", v)
+v = rv.doc_werte({"buttons": [knopf("Cancel", 20, 200), knopf("Allow", 110, 200, dflt=True, accent=True, dis=True)]})
+check("Rundgang-Vergleich: gesperrter Standardknopf in Akzentfarbe bleibt Ausreißer", v.get("Hauptknopf gesperrt grau", "").startswith("nein"), v)
+v = rv.doc_werte({"buttons": [knopf("New…", 335, 60), knopf("Edit…", 335, 95), knopf("Cancel", 238, 300), knopf("OK", 327, 300, dflt=True, accent=True)]})
+check("Rundgang-Vergleich: Listenaktionen neben der Liste zählen nicht für „ganz rechts“", v.get("Hauptknopf ganz rechts") == "ja", v)
+v = rv.doc_werte({"buttons": [knopf("Allow", 390, 100, dflt=True), knopf("Cancel", 270, 300), knopf("Save Changes", 355, 300, accent=True)]})
+check("Rundgang-Vergleich: leuchtender Knopf ohne Merkmal „Standard“ ist der Hauptknopf",
+      v.get("Hauptknopf in Akzentfarbe") == "ja" and v.get("Hauptknopf ganz rechts") == "ja", v)
+v = rv.doc_werte({"buttons": [{k: w for k, w in knopf("New…", 335, 60, h=27).items() if k not in ("y", "dis")},
+                              {k: w for k, w in knopf("OK", 327, 300, dflt=True, accent=True).items() if k not in ("y", "dis")}]})
+check("Rundgang-Vergleich: ältere Messung ohne Zeile wie bisher nach der Höhe", v.get("Hauptknopf ganz rechts") == "nein", v)
+
 sys.exit(1 if fehler else 0)

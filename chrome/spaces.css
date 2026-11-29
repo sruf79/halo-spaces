@@ -8646,6 +8646,68 @@ body:has(> #folderCompactDialog) {
   margin: 0 !important;
 }
 
+/* ---------- Chat-Konto einrichten (Assistent) ----------
+   Freigabe 15.11.2026 („Kleine Original-Fenster“): Netzwerke als eine graue
+   Liste wie im Konto-Assistenten (Radius 12, feine Linie ab der Schrift),
+   Logo des Netzwerks klein im grauen 32-px-Quadrat, das gewählte grau
+   hinterlegt (Radius 10); ohne Titelleiste (Kartenfenster) */
+/* Hinweis unter der Überschrift grau wie im Konto-Assistenten */
+#accountprotocol > description {
+  color: var(--mt-text-secondary) !important;
+}
+
+#protolist {
+  appearance: none !important;
+  margin: 0 !important;
+  padding: 4px !important;
+  border: none !important;
+  border-radius: 12px !important;
+  background-color: var(--mt-control) !important;
+  box-shadow: none !important;
+}
+
+#protolist > richlistitem {
+  gap: 12px !important;
+  align-items: center !important;
+  min-height: 0 !important;
+  padding: 7px 10px 7px 8px !important;
+  border-radius: var(--mt-radius-row, 10px) !important;
+  background-color: transparent !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+#protolist > richlistitem + richlistitem:not([selected]) {
+  background-image: linear-gradient(var(--mt-separator), var(--mt-separator)) !important;
+  background-repeat: no-repeat !important;
+  background-position: 52px 0 !important;
+  background-size: calc(100% - 58px) var(--mt-hairline) !important;
+}
+
+#protolist > richlistitem[selected] + richlistitem {
+  background-image: none !important;
+}
+
+#protolist > richlistitem[selected] {
+  background-color: var(--mt-control-hover) !important;
+  color: var(--mt-text) !important;
+}
+
+#protolist > richlistitem > .protoIcon {
+  box-sizing: border-box !important;
+  inline-size: 32px !important;
+  block-size: 32px !important;
+  padding: 8px !important;
+  margin: 0 !important;
+  border-radius: 8px !important;
+  background-color: var(--mt-control-hover) !important;
+  object-fit: contain !important;
+}
+
+#protolist > richlistitem > label {
+  margin: 0 !important;
+}
+
 /* ---------- Termin- und Aufgaben-Fenster wie Apple Kalender ---------- */
 #event-toolbox,
 #event-toolbar {

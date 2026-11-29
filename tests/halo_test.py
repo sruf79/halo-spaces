@@ -26867,7 +26867,13 @@ Neu
             const pl = wd.getElementById("protolist");
             if (pl) { const it = pl.querySelector("richlistitem[selected]") || pl.querySelector("richlistitem");
               if (it && !it.selected) { pl.selectedItem = it; await ruhig(200); }
-              r.list = [cs(pl).borderTopLeftRadius, rgba(cs(pl).borderTopColor)[3], it ? cs(it).borderTopLeftRadius : null]; }
+              r.list = [cs(pl).borderTopLeftRadius, cs(pl).borderTopWidth, it ? cs(it).borderTopLeftRadius : null];
+              const ref = (v, p = "backgroundColor") => { const e = wd.createElement("div"); e.style[p] = v; wd.documentElement.append(e); const c = cs(e)[p]; e.remove(); return c; };
+              const ic = it?.querySelector(".protoIcon");
+              r.card = { bg: cs(pl).backgroundColor, control: ref("var(--mt-control)"), hover: ref("var(--mt-control-hover)"),
+                sel: it ? cs(it).backgroundColor : null, icon: ic ? [Math.round(ic.getBoundingClientRect().width), Math.round(ic.getBoundingClientRect().height), cs(ic).backgroundColor] : null,
+                desc: cs(wd.querySelector("#accountprotocol > description")).color, secondary: ref("var(--mt-text-secondary)", "color"),
+                window: wd.documentElement.hasAttribute("mc-card-window") }; }
             out[name] = r;
             ww.close(); await ruhig(400);
           }
@@ -26877,10 +26883,16 @@ Neu
             r = res.get(name)
             ok = ok and isinstance(r, dict) and r["contrast"] >= 4.5 and r["border"] == "0px" and r["font"] == "13px" \
                 and r["h"] >= 30 and r["var"] == "transparent" and r["input"] == "7px"
+        # Chat-Netzliste (Freigabe 15.11.2026, „Kleine Original-Fenster“): graue Liste wie im Konto-Assistenten, Radius 12 ohne
+        # Rand, Zeilen Radius 10, gewähltes grau hinterlegt, Logo im grauen 32-px-Quadrat, Hinweis grau, ohne Titelleiste (macOS)
         c = res.get("chat")
-        ok = ok and isinstance(c, dict) and c.get("list") and c["list"][0] == "8px" and c["list"][1] <= 0.15 and c["list"][2] == "6px"
+        k = (c or {}).get("card") or {}
+        ok = (ok and isinstance(c, dict) and c.get("list") == ["12px", "0px", "10px"] and same_color(k.get("bg"), k.get("control"))
+              and same_color(k.get("sel"), k.get("hover")) and (k.get("icon") or [0])[:2] == [32, 32] and same_color(k["icon"][2], k["hover"])
+              and same_color(k.get("desc"), k.get("secondary")) and k.get("window") == (sys.platform == "darwin"))
         return ok, f"{res}"
-    check("Konto-Assistenten: Knöpfe flach, lesbar und 30 px, Felder 7 px, Chat-Netzliste mit Haarlinie und 8 px", account_wizards, results)
+    check("Konto-Assistenten: Knöpfe flach, lesbar und 30 px, Felder 7 px; Chat-Netze als graue Liste (Radius 12) mit Logo im grauen Quadrat, "
+          "gewähltes Netz grau hinterlegt, ohne Titelleiste", account_wizards, results)
 
     def no_placeholder_in_ui():
         # Platzhalter für blockierte Bilder nur in Mails – nicht in der Oberfläche (Lupe im Suchfeld)

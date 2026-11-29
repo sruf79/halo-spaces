@@ -2583,11 +2583,12 @@ const CARD_WINDOWS = [
   "chrome://messenger/content/FilterEditor.xhtml",
   // kleine Original-Fenster ohne eigenen Titel: Rückfragen (nur als eigenes
   // Fenster, die Kachel im Fenster hat ohnehin keine Titelleiste), „Ordner
-  // komprimieren“ und „Über“
+  // komprimieren“, „Über“ und der Chat-Konto-Assistent
   "chrome://global/content/commonDialog.xhtml",
   "chrome://messenger/content/commonDialog.xhtml",
   "chrome://messenger/content/compactFoldersDialog.xhtml",
   "chrome://messenger/content/aboutDialog.xhtml",
+  "chrome://messenger/content/chat/imAccountWizard.xhtml",
 ];
 
 function cardWindow(win) {

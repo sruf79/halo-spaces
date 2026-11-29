@@ -11696,15 +11696,18 @@ def calendar_checks(m, results):
             }
             return r;
           };
-          // Ein-/Ausblenden Bild für Bild: rechte Kante der Liste, erster Knopf, Trennlinie der Zeile
+          // Ein-/Ausblenden Bild für Bild: rechte Kante der Liste, erster Knopf, Trennlinie der Zeile. Im festen Bildtakt
+          // (imTakt): die Liste gleitet mit der Kurve der Pane (250 ms, Höchststeigung 2,3), je Bild bei 16,7 ms höchstens
+          // rund 2,6 px von 17 px Weg. In Echtzeit brauchte ein Bild unter xvfb bis zu 50 ms (BILD_MAX_MS), dann waren
+          // es bis 7,2 px je Bild ohne jeden Sprung (Linux ESR/Beta 4,8–6,6 px, Grenze 6: Flackern seit 28.11.2026)
           const toggle = async on => {
             if (!!w.TodayPane?.isVisible == on) return null;
             const frames = [], off = br().left, sample = () => frames.push([off + ad.getElementById("threadPane").getBoundingClientRect().right,
               firstBtn()?.getBoundingClientRect().left ?? 0, lineVar()]);
-            let run = true; const loop = () => { if (!run) return; sample(); w.requestAnimationFrame(loop); };
-            sample(); d.getElementById("mcTodayToggle").click(); w.requestAnimationFrame(loop);
+            sample(); d.getElementById("mcTodayToggle").click();
+            await imTakt(600, sample);
             await bis(() => !!w.TodayPane?.isVisible == on && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane " + on, 4000);
-            await ruhig(1200); run = false; sample();
+            await ruhig(1200); sample();
             // größter Schritt je Bild (Liste, Knopf, Linie) und Gesamtweg der Liste
             const step = k => Math.round(Math.max(0, ...frames.slice(1).map((f, i) => Math.abs(f[k] - frames[i][k]))) * 10) / 10;
             return { n: frames.length, list: step(0), btn: step(1), line: Number.isFinite(frames[0][2]) ? step(2) : 0,

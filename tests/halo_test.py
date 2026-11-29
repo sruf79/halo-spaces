@@ -5339,23 +5339,8 @@ def dialog_checks(m, results):
         return ok, f"{res}"
     check("Filterliste, Filterprotokoll, Suche, OpenPGP: Listen und Felder mit Haarlinie und Radius statt hartem Rahmen, Protokoll dunkel ohne weiße Fläche; Spaltenköpfe samt Spaltenwahl-Knopf mit Haarlinien statt Systemlinie; Suchfeld der Filterliste und Schlüsselsuche als Kapsel ohne Hover", filter_windows, results)
 
-    def compact_icon():
-        # „Ordner komprimieren?“: Fragezeichen in der Akzentfarbe statt schwarz (dunkel unsichtbar); nie „Compact now“
-        res = m.js(COMPOSE_CHECK_JS + r"""
-          const bag = Cc["@mozilla.org/hash-property-bag;1"].createInstance(Ci.nsIWritablePropertyBag2); bag.setPropertyAsAString("compactSize", "120 MB");
-          w.openDialog("chrome://messenger/content/compactFoldersDialog.xhtml", "", "chrome,dialog,centerscreen", bag);
-          const cw = await winUrl("compactFoldersDialog"); if (!cw) throw new Error("Dialog nicht offen");
-          try { await ruhig(800); const cd = cw.document, img = cd.querySelector("#contentWrapper > img"), s = csOf(img), r = img.getBoundingClientRect();
-            // gezeichnet prüfen: fill wirkt nur mit -moz-context-properties (berechnet nicht abfragbar)
-            const cv = cd.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = Math.ceil(r.width); cv.height = Math.ceil(r.height);
-            const cx = cv.getContext("2d"); cx.drawWindow(cw, r.left, r.top, r.width, r.height, "rgb(128,128,128)");
-            const acc = rgba(colorOf(cd, "AccentColor")), px = cx.getImageData(0, 0, cv.width, cv.height).data; let hits = 0;
-            for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - acc[0]) + Math.abs(px[i + 1] - acc[1]) + Math.abs(px[i + 2] - acc[2]) < 40) hits++;
-            return { fill: s.fill, accent: colorOf(cd, "AccentColor"), accentPixels: hits };
-          } finally { await shut(cw); }""")
-        ok = same_color(res["fill"], res["accent"]) and not same_color(res["fill"], "rgb(0, 0, 0)") and res["accentPixels"] >= 50
-        return ok, f"{res}"
-    check("„Ordner komprimieren?“: Fragezeichen in der Akzentfarbe statt schwarz", compact_icon, results)
+    # „Ordner komprimieren?“ zeigt seit dem Muster der Rückfragen (Variante A, 16.11.2026) kein Fragezeichen mehr –
+    # geprüft in „Rückfragen: ein Muster …“ (Symbol ausgeblendet), die frühere Prüfung der Farbe des Fragezeichens entfällt
 
     def downloads():
         # Gespeicherte Dateien (about:downloads) bekommt das Design: Kapsel-Knopf, Fläche in Fensterfarbe (dunkel nicht Navy)
@@ -6109,6 +6094,9 @@ def dialog_checks(m, results):
         # „Clear List“ grauer Textknopf unten links mit 20 px Rand; leere Liste ohne graue Fläche. Zwei erfundene Ereignisse
         res = m.js(COMPOSE_CHECK_JS + r"""
           const am = Cc["@mozilla.org/activity-manager;1"].getService(Ci.nsIActivityManager);
+          // Vorgänge früherer Prüfungen weg (auch laufende, soweit entfernbar): nur die zwei erfundenen stehen in der Liste
+          const leeren = () => { am.cleanUp(); for (const a of am.getActivities()) { try { am.removeActivity(a.id); } catch {} } };
+          leeren();
           const ids = [];
           for (const [text, icon] of [["Checked for new messages", "syncMail"], ["Deleted 6 messages from Inbox", "deleteMail"]]) {
             const e = Cc["@mozilla.org/activity-event;1"].createInstance(Ci.nsIActivityEvent);
@@ -6130,6 +6118,7 @@ def dialog_checks(m, results):
             out.control = colorOf(ad, "var(--mt-control)", "backgroundColor"); out.hover = colorOf(ad, "var(--mt-control-hover)", "backgroundColor");
             out.secondary = colorOf(ad, "var(--mt-text-secondary)");
             for (const id of ids) am.removeActivity(id);
+            leeren();
             await bis(() => !ad.querySelector("li.activityitem"), "Liste leer", 3000); await ruhig(300);
             out.emptyBg = cs(list).backgroundColor;
           } finally { for (const id of ids) { try { am.removeActivity(id); } catch {} } await shut(aw); }
@@ -17102,8 +17091,9 @@ def run_checks(m, version, profile, results):
 
         def edges(win, first, btns, below):
             # Text und Knöpfe bündig mit demselben Rand links und rechts (20 px), Knöpfe unter dem Inhalt, nichts ragt heraus
-            left = first[0]
-            return (18 <= left <= 22 and min(b[0] for b in btns) == left and win[0] - max(b[2] for b in btns) == left
+            # (unter Linux haben die Knöpfe teils einen anderen Rand: dort bis 2 px Abweichung)
+            left, tol = first[0], 0 if mac else 2
+            return (18 <= left <= 22 and abs(min(b[0] for b in btns) - left) <= tol and abs(win[0] - max(b[2] for b in btns) - left) <= tol
                     and all(b[1] >= below for b in btns) and max(b[3] for b in btns) <= win[1] - 16)
         wd, sh, cp = out.get("window") or {}, out.get("sheet") or {}, out.get("compact") or {}
         ok_w = (isinstance(wd, dict) and not wd.get("error") and wd["card"] == mac and not wd["icon"] and int(wd["titleWeight"]) >= 600

@@ -5639,6 +5639,7 @@ html:root.customizingUnifiedToolbar #unifiedToolbarContainer::before {
 #activityManager #clearListButton {
   margin: auto 0 0 !important;
   min-height: var(--mt-btn-h, 30px) !important;
+  padding-block: 0 !important;
   padding-inline: 16px !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
 }
@@ -5680,14 +5681,6 @@ html:root.customizingUnifiedToolbar #unifiedToolbarContainer::before {
     background-image: none !important;
     box-shadow: var(--mt-primary-press-shadow) !important;
   }
-}
-
-/* „Ordner komprimieren?“: Thunderbird zeichnet das Fragezeichen ohne
-   context-fill schwarz (dunkel unsichtbar) – in der Akzentfarbe */
-#folderCompactDialog #contentWrapper > img {
-  -moz-context-properties: fill, fill-opacity !important;
-  fill: var(--mt-accent) !important;
-  fill-opacity: 1 !important;
 }
 
 /* Suchordner → Ordner auswählen: Liste in der Inhaltsfläche mit Haarlinie

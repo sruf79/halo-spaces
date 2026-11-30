@@ -7747,7 +7747,7 @@ def calendar_checks(m, results):
             return { shown: spans.length, ellipsis: spans[0] ? csOf(spans[0]).textOverflow : null,
                      inside: !!r && r.right <= a.right + 0.5 && r.left >= a.left - 0.5, l: Math.round(a.left * 10) / 10, r: Math.round(a.right * 10) / 10 }; });
           const out = { width: w.outerWidth, heads };
-          w.resizeTo(1500, 900); await pause(900); return out;""")
+          await groesse(1500, 900, 900); return out;""")
         h = res["heads"]
         ok = (len(h) == 7 and all(x["shown"] == 1 and x["ellipsis"] == "ellipsis" and x["inside"] for x in h)
               and all(h[i]["r"] <= h[i + 1]["l"] + 0.5 for i in range(len(h) - 1)))
@@ -10613,7 +10613,7 @@ def calendar_checks(m, results):
     def print_minimonths():
         # Drucken: „Von“/„Bis“-Minikalender passen ins Formular, Pfeile sichtbar, Knöpfe ohne helle Fläche (dunkel)
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await pause(600); await toCalendar(); w.switchToView("week"); await ruhig(800);
+          await groesse(1500, 900, 600); await toCalendar(); w.switchToView("week"); await ruhig(800);
           later(() => w.goDoCommand("cmd_print"));
           const frame = await till(() => [...d.querySelectorAll(".dialogFrame, browser")].find(f => { try { return f.contentDocument?.querySelector("form#calendar-print #from-minimonth .months-forward-button"); } catch { return false; } }), 12000);
           if (!frame) return { print: false };
@@ -10647,7 +10647,7 @@ def calendar_checks(m, results):
     def month_views_no_scroll():
         # Monat und Mehrwochen füllen den Bereich ohne Bildlaufleiste (Zoom 1), Tage gleich hoch
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await pause(600); await toCalendar();
+          await groesse(1500, 900, 600); await toCalendar();
           const out = {};
           for (const v of ["month", "multiweek"]) {
             w.switchToView(v); await ruhig(1200);
@@ -10667,7 +10667,7 @@ def calendar_checks(m, results):
     def day_view_now():
         # Tagesansicht: eine Spalte über die ganze Breite, rote Jetzt-Linie wie Apple Kalender, Kopf mit dem heutigen Tag
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await pause(600); await toCalendar(); w.switchToView("day"); w.currentView().goToDay(cal.dtz.now()); await ruhig(1200);
+          await groesse(1500, 900, 600); await toCalendar(); w.switchToView("day"); w.currentView().goToDay(cal.dtz.now()); await ruhig(1200);
           const view = d.getElementById("day-view");
           const dayCols = [...view.querySelectorAll("calendar-event-column")].filter(vis);
           const ind = [...view.querySelectorAll(".timeIndicator")].find(vis);
@@ -11204,7 +11204,7 @@ def calendar_checks(m, results):
         # Aufgaben in Kartenansicht mit Details rechts: Wechsel Mail → Aufgaben zeigt die Details sofort (früher zuerst nur die
         # Liste über die ganze Breite, Details erst nach etwa einer Sekunde)
         res = m.js(r"""
-          w.resizeTo(1500, 900); await wait(600);
+          await groesse(1500, 900, 600);
           tm.openTab("tasks", {}); await ruhig(1800);
           const root = d.documentElement, out = { before: root.hasAttribute("mc-task-side") };
           await toMail(); await ruhig(800);
@@ -11224,7 +11224,7 @@ def calendar_checks(m, results):
         # Aufgaben: Details beginnen auf Höhe der ersten Karte (wie im Mail-Bereich; Oberkante der Kopfkarte, die Knöpfe
         # stehen oben in der Toolbar-Zeile), Beschriftungen groß
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await wait(600);
+          await groesse(1500, 900, 600);
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const c = testCalendar(); let made = null;
           if (!(await items("Halo Ausrichtung")).length) {
@@ -11261,7 +11261,7 @@ def calendar_checks(m, results):
         # Kopfkarte nach K2 (5b/5d): Streifen in Listenfarbe links, Titel linksbündig, Fortschrittsstrich rechts mit Zahl daneben
         # (keine Zeile „Progress“ mehr)
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await wait(600);
+          await groesse(1500, 900, 600);
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
           const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
@@ -11327,7 +11327,7 @@ def calendar_checks(m, results):
         # Aufgaben: Werte direkt in der Detailspalte ändern wie in Apple Erinnerungen – Menü (Priorität, Fortschritt,
         # Wiederholung), Feld (Ort, Titel), Datum mit „Remove“; gespeichert sofort; die ganze Spalte scrollt gemeinsam
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await wait(600);
+          await groesse(1500, 900, 600);
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const c = testCalendar();
           const t = new CalTodo(); t.title = "Halo Bearbeiten"; t.calendar = c;
@@ -14073,7 +14073,7 @@ def run_checks(m, version, profile, results):
             const a3 = await toMail(); out[width] = Math.round(a3.document.getElementById("threadPane").getBoundingClientRect().width);
             const mp = a3.document.getElementById("messagePane");
             msgAtMin[width] = mp.getBoundingClientRect().width <= (parseFloat(a3.getComputedStyle(mp).minWidth) || 0) + 1; }
-          w.resizeTo(1500, 900); await wait(800); return { out, msgAtMin };""")
+          await groesse(1500, 900, 800); return { out, msgAtMin };""")
         lists, at_min = res["out"], res["msgAtMin"]
         # Windows und Linux: die Fensterknöpfe stehen mit in der Toolbar-Zeile – bei 1500 px braucht die Leseansicht
         # dort etwas mehr Platz und die Liste gibt bis zu 30 px ab (gewollte Begrenzung im engen Fenster; unter Linux
@@ -14097,7 +14097,7 @@ def run_checks(m, version, profile, results):
             const spacer = d.querySelector('#unifiedToolbarContent > li[item-id="spacer"]').getBoundingClientRect().right;
             const search = Math.round(d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]').getBoundingClientRect().width);
             out.push({ width, line: Math.round(lineVar + rl) == paneRight || Math.abs(lineVar + rl - paneRight) <= 2, buttonsRightOfList: spacer >= paneRight, search }); }
-          w.resizeTo(1500, 900); await wait(800); return out;""")
+          await groesse(1500, 900, 800); return out;""")
         ok = all(r["line"] and r["buttonsRightOfList"] and r["search"] >= 40 for r in res)
         detail = " · ".join(f"{r['width']}px: Linie {'✓' if r['line'] else '✗'}, Knöpfe {'✓' if r['buttonsRightOfList'] else '✗'}, Suche {r['search']}" for r in res)
         return ok, detail
@@ -14114,7 +14114,7 @@ def run_checks(m, version, profile, results):
           w.resizeTo(1000, 900); await wait(1500); out.narrow = gap();
           w.resizeTo(2400, 900); await wait(1500); out.again = gap();
           out.overflow = d.getElementById("mcToolbarOverflow")?.nextElementSibling?.getAttribute("item-id") || null;
-          w.resizeTo(1500, 900); await wait(800);
+          await groesse(1500, 900, 800);
           return out;""")
         ok = res["wide"] == 69 and res["narrow"] < 69 and res["again"] == 69
         return ok, f"{res}"
@@ -14140,7 +14140,7 @@ def run_checks(m, version, profile, results):
           };
           await toMail(); w.resizeTo(2400, 900); await wait(1500); out.wide = measure();
           w.resizeTo(1000, 900); await wait(1500); out.narrow = measure();
-          w.resizeTo(1500, 900); await wait(800);
+          await groesse(1500, 900, 800);
           const { getState, storeState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
           const { EXTENSION_PREFIX } = ChromeUtils.importESModule("resource:///modules/CustomizableItems.sys.mjs");
           const saved = getState(), ext = EXTENSION_PREFIX + "halo-test-addon";
@@ -14188,7 +14188,7 @@ def run_checks(m, version, profile, results):
           // Today-Pane in jedem Bereich wieder so wie vorher (sie merkt sich den Zustand je Bereich)
           for (const name of opened) { await go[name](); await ruhig(500); if (w.TodayPane.isVisible) { tpCmd.doCommand(); await ruhig(800); } }
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
-          w.resizeTo(1500, 900); await wait(800);
+          await groesse(1500, 900, 800);
           return out;""")
         # (Pillen weichen ganz: danach hat die Suche höchstens eine Pille mehr Platz – die breiteste hat drei Knöpfe, 3 × 44 px)
         ok = (all((v["today"] > 0 or k == "calendar") and not v["clipped"] and (v["search"] is None or v["search"] >= 40)
@@ -14267,7 +14267,7 @@ def run_checks(m, version, profile, results):
         # Trennlinie zwischen Mailliste und Mail weit nach rechts ziehen: die Mail klappt nicht weg, bleibt mindestens
         # 300 px breit, Knöpfe der Toolbar ragen nicht aus der Zeile
         pre = m.js(r"""
-          const a3 = await toMail(); w.resizeTo(1500, 900); await wait(1000);
+          const a3 = await toMail(); await groesse(1500, 900, 1000);
           const sp = a3.document.getElementById("messagePaneSplitter"), fr = a3.frameElement.getBoundingClientRect(), r = sp.getBoundingClientRect();
           w.__mcPrevList = Services.prefs.getIntPref("extensions.mailcards.listWidth", 0);
           w.__mcPrevMsg = sp.width;
@@ -14420,7 +14420,7 @@ def run_checks(m, version, profile, results):
             sp.width = Math.round(a3.document.getElementById("messagePane").getBoundingClientRect().width - 240);
             await ruhig(800);
             if (opened) { tpCmd.doCommand(); await ruhig(800); }
-            w.resizeTo(1500, 900); await wait(800);
+            await groesse(1500, 900, 800);
           }
           return out;""")
         # hätte der zuletzt ausgeblendete Knopf (plus Abstand) noch neben die Suche gepasst, ist zu viel ausgeblendet
@@ -14736,7 +14736,7 @@ def run_checks(m, version, profile, results):
             if (getComputedStyle(vis[0]).borderStartStartRadius != "999px") bad.push(vis[0].getAttribute("item-id") + " links eckig");
             if (getComputedStyle(vis.at(-1)).borderStartEndRadius != "999px") bad.push(vis.at(-1).getAttribute("item-id") + " rechts eckig");
           }
-          w.resizeTo(1500, 900); await wait(800); return bad;""")
+          await groesse(1500, 900, 800); return bad;""")
         return not res, ", ".join(res) or "alle Gruppen rund"
     check("Toolbar-Kapseln auch mit ausgeblendeten Knöpfen rund", capsules, results)
 
@@ -14745,7 +14745,7 @@ def run_checks(m, version, profile, results):
           w.resizeTo(1280, 900); await wait(800); await toCalendar(); w.switchToView("week"); await ruhig(1200);
           const week = rect(d.getElementById("week-view")); const tab = rect(d.getElementById("tabmail"));
           const cols = d.querySelectorAll("#week-view .day-column-heading").length;
-          w.resizeTo(1500, 900); await wait(600); return { week: week.r, tab: tab.r, cols };""")
+          await groesse(1500, 900, 600); return { week: week.r, tab: tab.r, cols };""")
         return res["week"] <= res["tab"] + 1 and res["cols"] == 7, f"Woche endet bei {res['week']}, Tab bei {res['tab']}, {res['cols']} Tage"
     check("Wochenansicht passt ins Fenster (alle 7 Tage)", week_fits, results)
 
@@ -15251,7 +15251,7 @@ def run_checks(m, version, profile, results):
         res = m.js('''
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
-          w.resizeTo(1500, 900); await wait(600);
+          await groesse(1500, 900, 600);
           await toCalendar(); w.switchToView("month"); await Promise.race([w.currentView().ready, wait(4000)]); await ruhig(1200);
           const boxes = [...d.querySelectorAll("#month-view calendar-month-day-box")].filter(b => b.getBoundingClientRect().width);
           const out = { boxes: boxes.length };
@@ -16550,7 +16550,7 @@ def run_checks(m, version, profile, results):
         # Symbolleiste: Verschieben ohne Trennstrich; Markieren als geteilter Stern-Knopf – Stern
         # setzt/entfernt „Starred“ an der Testmail, der Pfeil öffnet das Menü, Hervorhebung je Hälfte
         res = m.js(MESSAGE_JS + '''
-          w.resizeTo(1500, 900); await wait(1000);
+          await groesse(1500, 900, 1000);
           const hdr = a3.gDBView.hdrForFirstSelectedMessage; if (hdr.isFlagged) { hdr.folder.markMessagesFlagged([hdr], false); await ruhig(300); }
           const li = d.querySelector('#unifiedToolbarContent > li[item-id="mark-as"]'); const btn = li.querySelector("button");
           const move = d.querySelector('#unifiedToolbarContent > li[item-id="move-to"] button');
@@ -16607,7 +16607,7 @@ def run_checks(m, version, profile, results):
         # in der Farbe (gefüllt = gesetzt, umrandet = nicht), Name ohne „1 “, Taste rechts; das Symbol beginnt bündig mit dem
         # Text der Einträge darüber; Klick setzt bzw. entfernt das Schlagwort (GitHub #50, nach PR #51)
         res = m.js(MESSAGE_JS + '''
-          w.resizeTo(1500, 900); await wait(600);
+          await groesse(1500, 900, 600);
           const hdr = a3.gDBView.hdrForFirstSelectedMessage;
           const keys = () => ` ${hdr.getStringProperty("keywords")} `;
           if (keys().includes(" $label1 ")) { hdr.folder.removeKeywordsFromMessages([hdr], "$label1"); await ruhig(300); }
@@ -17391,7 +17391,7 @@ def run_checks(m, version, profile, results):
           // Chat: früher sperrte der ausgeblendete Kalender die Breite (Fenster ließ sich nicht verkleinern)
           await probe("chat", async () => { tm.openTab("chat", {}); await ruhig(1500); }, () => d.getElementById("conversationsBox"));
           out.chat.inside = d.documentElement.getBoundingClientRect().width <= w.innerWidth + 1;
-          w.resizeTo(1500, 900); await wait(800); await toMail();
+          await groesse(1500, 900, 800); await toMail();
           return out;''')
         # Adressbuch (Bearbeiten): schmales Fenster und weit gezogener Teiler –
         # die Details bleiben mindestens so breit wie vorgegeben und im Fenster
@@ -17408,7 +17408,7 @@ def run_checks(m, version, profile, results):
             inside: r.right <= ab.innerWidth + 1 };
           ad.body.style.removeProperty("--sharedSplitter-width");
           ab.detailsPane.isDirty = false; ad.getElementById("cancelEditButton").click(); await ruhig(300);
-          tm.closeTab(tm.currentTabInfo); w.resizeTo(1500, 900); await wait(800); await toMail();
+          tm.closeTab(tm.currentTabInfo); await groesse(1500, 900, 800); await toMail();
           return out;''')
         # auf einem schmalen Bildschirm (Windows-VM: 1024 px) begrenzt halo.spaces die Mindestbreite auf den Bildschirm –
         # passt das Adressbuch dann nicht ganz hinein, ist das kein Fehler
@@ -17422,7 +17422,7 @@ def run_checks(m, version, profile, results):
         # (früher sperrte der ausgeblendete Kalender die Breite auf die aktuelle);
         # nach Wahl eines Kontakts bleiben die Details mindestens so breit wie vorgegeben
         res = m.js(r"""
-          w.resizeTo(1500, 900); await wait(800);
+          await groesse(1500, 900, 800);
           tm.openTab("addressBookTab", {});
           const tab = tm.currentTabInfo;
           const ab = await until(() => { const c = tab.browser?.contentWindow; return c?.document?.getElementById("cards")?.view?.rowCount && c; }, 8000);
@@ -17437,7 +17437,7 @@ def run_checks(m, version, profile, results):
             ab.booksList.selectedIndex = ab.booksList.getIndexForUID(empty.UID);
             // (im Volllauf braucht das Adressbuch länger: auf das Ausblenden der Details warten statt fester Ruhe)
             out.hidden = !!(await until(() => dp.hidden || !dp.getClientRects().length, 4000)); await ruhig(500);
-            w.resizeTo(1500, 900); await wait(1000);
+            await groesse(1500, 900, 1000);
             w.resizeTo(1250, 900); await wait(1200);
             out.narrow = w.outerWidth;
             ab.booksList.selectedIndex = 0; await bis(() => list.view?.rowCount > 0, "Kontaktliste", 4000); await ruhig(800);
@@ -17448,7 +17448,7 @@ def run_checks(m, version, profile, results):
             out.inside = r.right <= ab.innerWidth + 1; out.window = w.outerWidth;
             out.today = w.TodayPane?.isVisible ? Math.round(d.getElementById("today-pane-panel").getBoundingClientRect().width) : 0;
           } finally {
-            tm.closeTab(tab); w.resizeTo(1500, 900); await wait(800);
+            tm.closeTab(tab); await groesse(1500, 900, 800);
             MailServices.ab.deleteAddressBook(empty.URI); await ruhig(300);
           }
           return out;""")
@@ -17472,7 +17472,7 @@ def run_checks(m, version, profile, results):
           const search = () => q('#unifiedToolbarContent > li[item-id="search-bar"]').getBoundingClientRect();
           const out = {};
           try {
-            w.resizeTo(1500, 900); await wait(800);
+            await groesse(1500, 900, 800);
             tm.openTab("chat", {}); await ruhig(1500);
             // leerer Zustand: Gruppe voll deckend, Erklärtext 13 px grau, Knopf in Akzentfarbe, eigenes Info-Symbol in Tertiärgrau
             const box = d.getElementById("noConvBox"), btn = d.getElementById("openIMAccountWizardButton");
@@ -17532,7 +17532,7 @@ def run_checks(m, version, profile, results):
             }
           } finally {
             gus.setStatus(Ci.imIStatusInfo.STATUS_AVAILABLE, "");
-            w.resizeTo(1500, 900); await wait(800); await toMail();
+            await groesse(1500, 900, 800); await toMail();
           }
           return out;""")
         e, f, st, wd = res["empty"], res["focus"], res["status"], res["widths"]
@@ -17567,7 +17567,7 @@ def run_checks(m, version, profile, results):
             const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
             return (x, y) => { const i = (Math.round(y) * cv.width + Math.round(x)) * 4; return [data[i], data[i + 1], data[i + 2]]; }; };
           try {
-            w.resizeTo(1500, 900); await wait(800);
+            await groesse(1500, 900, 800);
             for (const [mode, id] of [["chat", "listPaneBox"], ["calendar", "calSidebar"]]) {
               tm.openTab(mode, {}); await ruhig(1500);
               const rowEl = d.getElementById("unifiedToolbarContainer"), row = rowEl.getBoundingClientRect();
@@ -19233,7 +19233,7 @@ def run_checks(m, version, profile, results):
           } finally {
             if (tm.currentAbout3Pane?.paneLayout?.folderPaneSplitter?.isCollapsed) { press(); await ruhig(700); }
             Services.prefs.setIntPref("mail.pane_config.dynamic", before); await ruhig(500);
-            w.resizeTo(1500, 900); await wait(400);
+            await groesse(1500, 900, 400);
           }
           return out;""")
         if all(r["steps"] <= 1 for r in res):
@@ -19477,7 +19477,7 @@ Neu
                 }
               } finally {
                 Services.prefs.setIntPref("mail.threadpane.listview", viewBefore[0]); Services.prefs.setIntPref("mail.pane_config.dynamic", viewBefore[1]);
-                w.resizeTo(1500, 900); await wait(800);
+                await groesse(1500, 900, 800);
               }
               return out;''')
         finally:
@@ -21805,7 +21805,7 @@ Neu
         # Aufgaben wie die Mailliste: „Listenansicht“ (Details rechts, nur Erledigt/Titel/Fälligkeit) oder „Tabellenansicht“
         # (alle Spalten, Details unten) im Filtermenü; im schmalen Fenster Details auch in der Liste unten
         res = m.js(r"""
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           const c = testCalendar();
           const todo = new CalTodo(); todo.title = "Halo Ansichtsaufgabe"; todo.calendar = c; const saved = await c.addItem(todo);
           tm.openTab("tasks", {}); await ruhig(1500);
@@ -21835,7 +21835,7 @@ Neu
           w.resizeTo(820, 900); await wait(900);
           const boxW = Math.round(tree.parentElement.getBoundingClientRect().width);
           out.narrow = { boxW, side: d.documentElement.hasAttribute("mc-task-side"), ...geo(), iw: w.innerWidth, tp: tpWas };
-          w.resizeTo(1500, 900); await wait(900); out.wideAgain = d.documentElement.hasAttribute("mc-task-side");
+          await groesse(1500, 900, 900); out.wideAgain = d.documentElement.hasAttribute("mc-task-side");
           await tp(tpWas);
           await pick("table"); out.tableAgain = cols();
           await pick(out.start);
@@ -21856,7 +21856,7 @@ Neu
         # nebeneinander nach Fortschritt (0 %, 1–99 %, 100 %) mit Titel und Anzahl, dieselben Karten; keine Detailspalte;
         # Klick wählt in Thunderbirds Liste; Doppelklick öffnet die Aufgabe; zurück zur Kartenansicht wie vorher
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await pause(400);
+          await groesse(1500, 900, 400);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const make = async (title, pct, done) => { const t = new CalTodo(); t.title = title; t.calendar = c;
@@ -21967,7 +21967,7 @@ Neu
         # „Completed“ der Kanban-Ansicht leer und zeigte „0“; jetzt bringt die Kanban-Ansicht die Erledigten mit,
         # zurück in der Kartenansicht zeigt „Open“ wieder nur Offene
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await pause(400);
+          await groesse(1500, 900, 400);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const make = async (title, done) => { const t = new CalTodo(); t.title = title; t.calendar = c;
@@ -22040,7 +22040,7 @@ Neu
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.taskView");
             for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
-            w.resizeTo(1500, 900); await wait(800); await toMail();
+            await groesse(1500, 900, 800); await toMail();
           }
           return out;""")
         def ganz(n):
@@ -22107,7 +22107,7 @@ Neu
         # „Complete“ und „…“; Bearbeiten wirkt sofort, ein zweites Öffnen holt das Fenster nach vorn, Löschen schließt es
         res = m.js(CAL_CHECK_JS + r"""
           const out = {};
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           tm.openTab("tasks", {}); await ruhig(1500);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
@@ -22180,7 +22180,7 @@ Neu
         # in der Spalte mit dem Titel zum Eintippen
         res = m.js(CAL_CHECK_JS + r"""
           const out = {};
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
           // alle Aufgaben (auch erledigte und abgesagte)
           w.taskViewUpdate?.("all"); await ruhig(600);
@@ -22334,7 +22334,7 @@ Neu
         # Rechtsklick auf den Fortschrittsstrich, „Cancelled“: auch eine erledigte Aufgabe wird abgesagt (vorher blieb sie
         # über Erledigt-Datum und 100 % erledigt, nur der Status wechselte unsichtbar)
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
           w.taskViewUpdate?.("all"); await ruhig(600);
           const c = testCalendar();
@@ -22370,7 +22370,7 @@ Neu
         # Die eigenen Ansichten (Heute, Offen …) zeigen von einer Serie nur Vorkommen: „Repeat“ → „Never“ in der Detailspalte
         # beendet die ganze Serie (vorher änderte es nur das gewählte Vorkommen, die Aufgabe wiederholte sich weiter)
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
@@ -22410,7 +22410,7 @@ Neu
         # Rückfrage nach – „Alle Vorkommen“ ändert die Serie, „Nur dieses“ legt eine Ausnahme an, Abbrechen ändert nichts
         # (vorher änderte es still nur das Vorkommen)
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           for (const x of [...Services.wm.getEnumerator(null)]) if (x.location.href.includes("calendar-occurrence-prompt")) x.close();
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
@@ -22558,7 +22558,7 @@ Neu
         # ohne Auswahl (auch ohne Aufgaben) behält die Liste ihre Breite wie in der Mail: Filter und „…“ über der Liste
         # liegen nie auf Plus und Suche der Toolbar
         res = m.js(r"""
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           tm.openTab("tasks", {}); await ruhig(1500);
           const tree = d.getElementById("calendar-task-tree"); tree.mTreeView?.selection?.clearSelection(); await ruhig(800);
           const r = e => { const b = e.getBoundingClientRect(); return b.width ? { l: b.left, r: b.right, t: b.top, b: b.bottom } : null; };
@@ -22956,7 +22956,7 @@ Neu
         # Suchfeld oben filtert die Aufgaben; die Treffer in Titel, Ort, Notiz und Kategorie sind wie in der Mail gelb
         # hinterlegt (auch, wenn sich beim Weitertippen die Treffermenge nicht ändert), nach dem Leeren keine Markierung
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await wait(600);
+          await groesse(1500, 900, 600);
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const c = testCalendar();
           const t = new CalTodo(); t.title = "Halo Gelbtreffer Einkauf"; t.calendar = c; t.descriptionText = "Milch und Gelbtreffer-Brot";
@@ -22997,7 +22997,7 @@ Neu
         # Haarlinie zur Detailspalte durchgehend (Toolbar-Zeile über dem Teiler), Details mindestens so breit wie ihre Knopfzeile,
         # ohne Auswahl „No Task Selected“
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await pause(600);
+          await groesse(1500, 900, 600);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const todo = new CalTodo(); todo.title = "Halo Kopfaufgabe"; todo.calendar = c; const saved = await c.addItem(todo);
@@ -23099,7 +23099,7 @@ Neu
         # rechts „In eigenem Fenster öffnen“ und „…“ mit Tooltips, Kategorie/Priorität/Löschen ohne Knopf; Fortschritt als Strich rechts in der Karte
         # (50 % halb gefüllt in der Farbe der Stufe, Rest rot gestrichelt), im Menü als Ring; erledigte Aufgabe über „Complete“ nach Rückfrage wieder offen (0 %)
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await pause(600);
+          await groesse(1500, 900, 600);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const half = new CalTodo(); half.title = "Halo Halbe Aufgabe"; half.calendar = c; half.percentComplete = 50;
@@ -23192,7 +23192,7 @@ Neu
         # Delete Task (rot); Duplicate legt eine Kopie an, ⌘D in der Liste ebenso, „In eigenem Fenster“ und ⌘O öffnen die
         # Aufgabe im Aufgabenfenster (5c/5d), Delete Task löscht
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1500, 900); await pause(600);
+          await groesse(1500, 900, 600);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const todo = new CalTodo(); todo.title = "Halo Mehr-Aufgabe"; todo.calendar = c; const saved = await c.addItem(todo);
@@ -23431,7 +23431,7 @@ Neu
             const list = d.getElementById("calendar-list"), mm = d.getElementById("minimonth-pane");
             const lr = list.getBoundingClientRect(), mr = mm.getBoundingClientRect();
             out.low = { h: list.clientHeight, mm: csOf(mm).display, mmTop: Math.round(mr.top), mmBottom: Math.round(mr.bottom), listBottom: Math.round(lr.bottom), win: w.innerHeight };
-            w.resizeTo(1500, 900); await pause(1000);
+            await groesse(1500, 900, 1000);
             out.high = { mm: csOf(mm).display, vis: vis(mm), h: list.clientHeight };
           } finally {
             if (prevAccent) Services.prefs.setStringPref("ui.accentcolor", prevAccent); else Services.prefs.clearUserPref("ui.accentcolor");
@@ -23484,7 +23484,7 @@ Neu
             const cnt = d.querySelector("#mcListHeader .mc-lh-count");
             out.narrow = { readOnly: field.readOnly, fieldW: Math.round(fr.width), search: sb?.width ? Math.round(sb.left) : null,
                            header: cnt.textContent, value: field.value, headerRight: Math.round(cnt.getBoundingClientRect().right) };
-          } finally { comp.defaultCalendar = before; w.resizeTo(1500, 900); await pause(800); }
+          } finally { comp.defaultCalendar = before; await groesse(1500, 900, 800); }
           return out;''')
         h, n = res.get("hint", {}), res.get("narrow", {})
         ok_hint = h.get("shows") and h.get("attr") and same_color(h.get("color", ""), h.get("tertiary", "x"))
@@ -24662,7 +24662,7 @@ Neu
           const root = MailServices.accounts.localFoldersServer.rootFolder;
           await ruhig(1500);
           Services.prefs.setIntPref("mail.threadpane.listview", 0);
-          w.resizeTo(1500, 950); await wait(400);
+          await groesse(1500, 950, 400);
           const a3 = await toMail(); const tree = a3.threadTree; a3.displayFolder(root.URI); await ruhig(800);
           const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
           const frame = () => new Promise(r => a3.requestAnimationFrame(r));
@@ -25195,7 +25195,7 @@ Neu
               .filter(e => e.getBoundingClientRect().width && e.getBoundingClientRect().right > right + 1).length;
             out.narrow[p] = [c.scrollWidth - c.clientWidth, over];
           }
-          w.resizeTo(1500, 950); await wait(500);
+          await groesse(1500, 950, 500);
           tm.closeTab(tm.currentTabInfo);
           return out;""")
         narrow_ok = all(v[0] <= 1 and v[1] == 0 for v in res["narrow"].values())
@@ -25418,7 +25418,7 @@ Neu
     check("Kontoeinstellungen: Seitenleiste aus- und wieder einblenden, Kontodetails bleiben sichtbar und nutzen die volle Breite", account_sidebar_toggle, results)
 
     PREFS_OPEN_JS = r"""
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           w.openPreferencesTab("paneGeneral");
           const pw = await until(() => tm.currentTabInfo.browser?.contentWindow?.document.getElementById("paneDeck") && tm.currentTabInfo.browser.contentWindow, 8000);
           await until(() => pw.document.getElementById("mcCat-paneMcHalo"), 6000);
@@ -25874,7 +25874,7 @@ Neu
         # später); begann die Suche schon vorher, sprang die Seite auf General und Suchfeld und Treffer waren weg (Mac-CI:
         # „update“ fand nichts). Nachgestellt: Tab ganz geladen (der echte Aufruf ist durch), suchen, dann derselbe Aufruf
         res = m.js(r"""
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           // (neuere Thunderbird-Versionen geben ein Versprechen zurück, das nach selectPrefPane erfüllt ist; sonst bis zum Laden warten)
           const opening = w.openPreferencesTab("paneGeneral");
           const pw = (opening && await opening) || await bis(() => tm.currentTabInfo.browser?.contentWindow?.document.readyState == "complete"
@@ -25972,7 +25972,7 @@ Neu
         # CI ist der neue Browser beim Sprung teils noch nicht bemessen), stand die Zeile danach halb über dem oberen Rand
         # (CI: first.inView False). Nachgestellt: der neue Browser ist beim Sprung 1 px hoch und wächst erst danach
         res = m.js(r"""
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           // Thunderbird legt nach dem Laden der Einstellungen im Leerlauf alle Kategorien an (findInPage.js:
           // requestIdleCallback → initializeCategories). Kommt das erst nach der Anmeldung unserer Kategorie (Linux-CI,
           // langsamer Läufer), gibt es die halo.spaces-Seite schon vor „Show“ und der nachgestellte Fall entsteht nicht
@@ -26053,7 +26053,7 @@ Neu
         # Kategorie anlegen und im selben Zug „Show“ klicken; war die Seite schon da (Leerlauf-Aufruf von Thunderbird),
         # neuer Tab (bis zu 5 Versuche)
         res = m.js(r"""
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           const out = { tries: [] };
           for (let i = 0; i < 5 && !out.state; i++) {
             w.openPreferencesTab("paneGeneral");
@@ -26792,7 +26792,7 @@ Neu
         # Einstellungsseite auch ohne halo.spaces noch eine Weile.)
         res = m.js(r"""
           const out = { before: w.__mcSubnavLive || 0 };
-          w.resizeTo(1500, 900); await wait(400);
+          await groesse(1500, 900, 400);
           for (let round = 0; round < 2; round++) {
             w.openPreferencesTab("paneGeneral");
             const pw = await until(() => tm.currentTabInfo.browser?.contentWindow?.document.getElementById("paneDeck") && tm.currentTabInfo.browser.contentWindow, 8000);

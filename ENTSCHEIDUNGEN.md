@@ -1235,3 +1235,11 @@ Deutung von neon (kein Wortlaut): Ein Fable-Agent beantwortet die Fragen der heu
 Herkunft: Maintainer in der Sitzung neon, 30.11.2026 ca. 17:00, nach der Aufteilung der Sammelfrage „Wartet auf OK“ auf einen Fable-Agenten. Wortlaut: „bitte das weekly limit berücksichtigen bei den fragen für fable. wenn das kontingent zu wenig ist lieber opus fragen statt fable.“
 
 Deutung von neon (kein Wortlaut): Vor jedem Fable-Auftrag liest neon das Wochenkontingent (`zsh tests/kontingent.sh`); reicht es nicht, fragt neon einen Opus-Agenten statt Fable. Als Schwelle gilt der Plan von heute: ab 95 % Woche nur noch Posten 9, ab 97 % nichts Neues, Fable über 60 % Fable-Anteil nur Opus. Gilt für heute; ob dauerhaft, entscheidet der Maintainer.
+
+## 30.11.2026 – S8: Umbau-Woche beendet (Entscheidung Fable)
+
+Herkunft: Maintainer in der Sitzung director, 30.11.2026 ca. 17:10 (über director an neon). Wortlaut: „aber wir sollten zumindest heute noch fable um 18 uhr den umbau offiziell als beendet abschliessen lassen“. Regel dazu: Maintainer 26.11.2026 (Abschnitt S8, Fable entscheidet).
+
+Entscheidung von Fable (Agent im Auftrag von neon, 30.11.2026 18:00, Bericht `~/halo-berichte/2026-11-30-s8-fable.md`, kein Wortlaut des Maintainers): JA, die Umbau-Woche darf enden. Begründung: Umbau im Kern umgesetzt (Schlussprüfung 29.11.); A1 erledigt (Nachtlauf übernimmt Tageszweige nur bei grünem Lauf), A2 ist dieser Schritt; Reste (P4, P5, A3 bis A9) sind kein Hindernis. Bleibt der Schalter stehen, endet die Lockerung Di 01:00 und die Nacht liefe mit starrem Filter. Risiko mittel: volles Board, eine CI-Runde dauert rund 1 Std. 46 Min.
+
+Umsetzung von neon (18:01): `tests/umbau-woche.sh aus` ausgeführt (Verlauf `umbau-woche-aus-20261130-180128.txt`). Offen für den director: die 16 „Pausiert“-Einträge mit Notiz „zuerst“ zurück auf In Progress, Zählung Pausiert = 0 bis 22:00. Organigramm, Eigene Sitzung je Rolle, Auto-Clear (#94) und die 10 Einträge (#96) bleiben auf Di 1.12. verschoben.

@@ -17,22 +17,27 @@ Zeiten in Wiener Zeit.
 
 Eine Quelle für die Zeiten der Stellen und Dienste; die Stellenkarten (`docs/stellen/`) verweisen hierher. Übernommen aus
 der Plan-Tabelle der Umbau-Woche (`~/halo-berichte/2026-11-25-plan-tabelle.md` Abschnitt 1, Satz P2 des Maintainers
-25.11.2026, Schritt K7); keine Startzeit wurde dabei geändert.
+25.11.2026, Schritt K7); keine Startzeit wurde dabei geändert. Ergänzt am 30.11.2026 nach der Entscheidung von Fable im Auftrag des Maintainers („Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“): Nachtlauf veröffentlicht zuerst, Übernahme-Wächter, Tag-Release (Probe 3.–9.12.2026).
 
 | Zeit | Wer | Was | Fundstelle |
 |---|---|---|---|
 | 00:00 | alle von Hand | kein Push mit Codeänderung mehr | AGENTS.md „Den Nachtlauf nicht behindern“ |
 | 00:45–01:14 | Sekretariat neon (CI-Wächter, 15-Min.-Takt → `vm-frisch.sh --taeglich`) | Windows-VM kalt starten, Kurztest, herunterfahren (bis zum ersten Erfolg je Tag); vorher verwaiste Test-Thunderbird beenden (unten) | Maintainer 18.11.2026, 19.11.2026 („6. ja“); `tests/ci-waechter.sh`, `tests/vm-frisch.sh` |
-| 01:30 | Nachtlauf (engineer, Plan-Schritt director) | Start (LaunchAgent), zuerst verwaiste Test-Thunderbird beenden, dann `nachtlauf_warten` (CI bis 03:30, Testlauf 60 Min.), Liste laden, Director plant | AGENTS.md „Nachtlauf“; `tests/nachtlauf.sh`, `tests/vorpruefung.zsh` |
-| bis 04:30 | Nachtlauf | neue Einträge beginnen | `docs/testrechner.md` „Director im Nachtlauf“ |
-| danach | Nachtlauf | Push, CI warten, bei Grün Release | `tests/nachtlauf-auftrag.md`, `tests/ci-runde.zsh` |
+| 01:30 | Nachtlauf (engineer, Plan-Schritt director) | Start (LaunchAgent), zuerst verwaiste Test-Thunderbird beenden, dann `nachtlauf_warten` (CI bis 03:30, Testlauf 60 Min.). **Dann zuerst: grüner Stand auf `main` → Windows-Lauf → Release (gegen 02:20).** Ohne grünen Stand: alter Ablauf | AGENTS.md „Nachtlauf“; `tests/nachtlauf.sh`, `tests/vorpruefung.zsh`; Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
+| nach dem Release bis 04:30 | Nachtlauf | Mitnehmen, Liste laden, Plan des directors, neue Einträge beginnen | `docs/testrechner.md` „Director im Nachtlauf“; Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
+| ab 04:30 | Nachtlauf | Push, CI warten (Linux, Mac). **Kein zweites Release in der Nacht**, wenn schon eines hinausging (sonst bei Grün Release). Danach Schritt 5 wie bisher | `tests/nachtlauf-auftrag.md`, `tests/ci-runde.zsh`; Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
 | ab 06:00 | Nachtlauf | kein neuer Designer-Unteragent mehr; vor der Fertig-Datei auf alle laufenden Unteragenten warten | `tests/nachtlauf-auftrag.md` Schritte 2a und 7 (Umbau P2 K5) |
 | bis 06:30 | Nachtlauf | Schritt 5: weitere Einträge ohne Push (Fortsetzungen) | `tests/vorpruefung.zsh:59`; ENTSCHEIDUNGEN.md:36 (8.11.2026) |
 | 08:00 | Nachtlauf | keine Fortsetzung mehr | `tests/nachtlauf.sh:56` |
-| 08:30 | orga (Morgenbrief) | ein Bericht, eine Meldung aufs iPhone; Zeilen „verbraucht/Budget“ (Nacht, Tag, Rest) und „fertig, nicht in main: n Zweige“ | `tests/morgenbrief.sh`, Budgets in `tests/budget.conf` (Umbau P2 K4) |
+| 08:30 | orga (Morgenbrief) | ein Bericht, eine Meldung aufs iPhone; Zeilen „verbraucht/Budget“ (Nacht, Tag, Rest) und „fertig, nicht in main: n Zweige“; neu: „Release der Nacht: x.y.z um hh:mm“ bzw. „keins, Grund“ und „Tag-Release heute: möglich / nein, Grund“ | `tests/morgenbrief.sh`, Budgets in `tests/budget.conf` (Umbau P2 K4); Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
 | 09:00 | Nachtlauf | claude hart beendet; Push-Sperre endet | `tests/nachtlauf.sh:58`; AGENTS.md „Push-Sperre“ |
 | 08:45 / 09:00 | Tagesroutine (engineer, Plan-Runde director) | LaunchAgent 08:45, wartet ohne Claude bis `START` 09:00 (Mo–So) | `tagesroutine.conf` `START`, `START_WOCHENENDE`; ENTSCHEIDUNGEN.md:505 (13.11.2026 „Start am Wochenende um 09:00“) |
 | 09:00–20:30 | Tagesroutine | je Runde verwaiste Test-Thunderbird beenden, dann `belegt_tag` (bis 60 Min.; in jeder 5-Min.-Warterunde mit Thunderbird mit Marionette bzw. belegtem Port als Grund erneut aufräumen); Ungespeichertes in `~/halo-spaces` hält nicht auf | `tests/tagesroutine.sh` (Umbau P2 K2, K3) |
+| 09:15–11:30 | Übernahme-Wächter | darf grüne Tagesarbeit nach `main` übernehmen (höchstens 3 je Tag insgesamt) | Tempo-Regel 3 (ENTSCHEIDUNGEN.md 26.11.2026); Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
+| 11:30 bis Ende Tag-Release bzw. bis zum Ausfall, spätestens 16:00 | Übernahme-Wächter | **keine Übernahme**, damit der Mac mini um 13:00 frei ist. Sitzungen von Hand pushen in der Zeit keinen Code nach `main`, außer Dringendes. Der Übernahme-Wächter beginnt keine Übernahme mit Mac-Lauf, die um 13:00 noch läuft; im Zweifel wartet das Tag-Release bis 15:00 | Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4); Zusätze Gegenprüfung 30.11.2026, sinngemäß nach Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
+| ab 12:00 bis Ende Tag-Release | Tagesroutine | keine Testläufe der Tagesroutine auf dem Mac mini (sonst belegt sie ihn um 13:00) | Gegenprüfung 30.11.2026, sinngemäß nach Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
+| 13:00 | Tagesroutine (engineer; director nur bei weniger als drei Commits) | **Tag-Release** (Probe 3.–9.12.2026): prüfen, Windows-Lauf 13:00–13:40, Release gegen 13:50. Letzter Beginn 15:00, veröffentlicht spätestens 16:00 | `docs/release.md` „Tag-Release“; Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
+| nach dem Tag-Release bis 21:30 | Übernahme-Wächter | Übernahmen wieder erlaubt; letzte um 21:30, damit der Lauf vor 00:00 grün ist | Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
 | 09:00, 14:00, 19:00 | comms (geplante Aufgabe `halo-github-kommunikation`) | GitHub-Antworten | `docs/testrechner.md`, `docs/github-komm.md` |
 | 09:15, 14:15, 19:15 | comms (`github-komm-waechter`) | Wächter, Zustellung | `tests/github-komm-waechter.sh` |
 | 20:30 | Tagesroutine | letzter Beginn eines neuen Eintrags | `tagesroutine.conf` `LETZTER_BEGINN`; `tests/tagesroutine.sh:78` |
@@ -137,7 +142,7 @@ Auch nach einem freien Reset in derselben Woche (Anker `~/halo-nacht/wochenanker
 | Schritt 5 | bis `NACHT_GRENZE` 06:30, höchstens `NACHT_MAX_COMMITS` 6 nicht gepushte Commits | `tests/vorpruefung.zsh:59–60` |
 | Fortsetzungen | höchstens `FORTSETZ_MAX` 4, Ende 08:00, hart 09:00 | `tests/nachtlauf.sh:56–58, 221, 242–243` |
 | Modelle | Opus; Fable nur nach „Rot bleibt rot“ (2. und 3. Versuch, ein Agent, 5 h < 50 %) | `docs/neon-sitzung.md` Schritte 0–6 („Rot bleibt rot“); ENTSCHEIDUNGEN.md:423 |
-| Release | höchstens eins je Tag, nur mit Testmarke; Windows einmal je Nacht | AGENTS.md „Release“ |
+| Release | höchstens eins je Nacht, zuerst der grüne Stand von `main`; nur mit Testmarke; Windows einmal je Nacht | AGENTS.md „Release“; Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 3, Frage 2) |
 | Worker-Einträge | „In Arbeit: worker-…“ sperrt 5 h; „committet auf pruef/worker-…“ per cherry-pick übernehmen | `tests/nachtlauf-auftrag.md` (Commit a83f7b1) |
 | Aufräumen | Pausen, abgelaufene Volldampf-Zeile, Zweige | `tests/nachtlauf.sh:172, 182, 276`; `tests/aufraeumen.sh` |
 
@@ -145,11 +150,11 @@ Auch nach einem freien Reset in derselben Woche (Anker `~/halo-nacht/wochenanker
 
 | Frage | Regel | Fundstelle |
 |---|---|---|
-| Wer pusht nach `main`? | Nachtlauf (nach 01:30), von Hand gestartete Sitzungen außerhalb der Sperren, Release unter Tage | AGENTS.md; `tests/release-unter-tage.sh` |
+| Wer pusht nach `main`? | Nachtlauf (nach 01:30), von Hand gestartete Sitzungen außerhalb der Sperren, Release unter Tage, Übernahme-Wächter (09:15–11:30 und nach dem Tag-Release bis 21:30) | AGENTS.md; `tests/release-unter-tage.sh` |
 | Wer wartet? | Tagesroutine wartet auf `lauf.lock` des Nachtlaufs und auf CI/Testläufe (`belegt_tag`) | `tests/tagesroutine.sh`; `docs/testrechner.md` |
 | Schutz 01:30 | ab 00:00 kein Code-Push, kein Testlauf über 01:30, Tagesroutine endet 22:00 | AGENTS.md „Den Nachtlauf nicht behindern“ |
 | Zwei Claude-Läufe zugleich? | nie im selben Repo; Tagesroutine beginnt erst nach dem Nachtlauf | `docs/testrechner.md` „Beginn der Tagesroutine“ |
-| Wächter, Worker | laufen im Alltag **nicht** (beenden sich ohne aktive Zeile) | `tests/auslastung-schleife.zsh:115`; `tests/zwischen-schleife.zsh` |
+| Wächter, Worker | Auslastungs- und Zwischen-Release-Wächter und Worker laufen im Alltag **nicht** (beenden sich ohne aktive Zeile). Der Übernahme-Wächter läuft (Tempo-Regel 3). Ein zweiter Arbeiter frühestens ab 10.12.2026 und nur nach den Bedingungen im Bericht `2026-11-30-release-entscheidung-fable.md` | `tests/auslastung-schleife.zsh:115`; `tests/zwischen-schleife.zsh` |
 
 ## Abweichungen und Fragen
 

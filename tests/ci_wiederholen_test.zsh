@@ -123,6 +123,19 @@ jobs 130 1 "linux (esr)=failure:Test"
 protokoll 130 1 "linux (esr)" A a "linux (esr)" B b "linux (esr)" C c "linux (esr)" D d "linux (esr)" E e "linux (esr)" F f
 los; los
 pruefe "6 rote Prüfungen in einem Job: keine Wiederholung, einmal „ausgelassen“" '[[ $(wdh) == 0 ]] && [[ $(grep -c "	ausgelassen	130	" $FLOG) == 1 ]]'
+# 6b. Linux geteilt: 3 + 3 rote Prüfungen in den beiden Hälften eines Kanals zählen zusammen (6 > 5), 3 + 2 nicht
+neu
+lauf 131 completed failure push 1 pruef/d2 > $T/gh/liste
+jobs 131 1 "linux (esr, 1/2)=failure:Test" "linux (esr, 2/2)=failure:Test"
+protokoll 131 1 "linux (esr, 1/2)" A a "linux (esr, 1/2)" B b "linux (esr, 1/2)" C c "linux (esr, 2/2)" D d "linux (esr, 2/2)" E e "linux (esr, 2/2)" F f
+los; los
+pruefe "geteilt: 3 + 3 rote Prüfungen in einem Kanal: keine Wiederholung, „ausgelassen“ nennt linux (esr)" '[[ $(wdh) == 0 ]] && grep -q "	ausgelassen	131	.*linux (esr): 6" $FLOG'
+neu
+lauf 132 completed failure push 1 pruef/d3 > $T/gh/liste
+jobs 132 1 "linux (esr, 1/2)=failure:Test" "linux (beta, 2/2)=failure:Test"
+protokoll 132 1 "linux (esr, 1/2)" A a "linux (esr, 1/2)" B b "linux (esr, 1/2)" C c "linux (beta, 2/2)" D d "linux (beta, 2/2)" E e "linux (beta, 2/2)" F f
+los
+pruefe "geteilt: je 3 rote Prüfungen in zwei Kanälen: einmal wiederholen, Jobname mit Hälfte im Protokoll" '[[ $(wdh) == 1 ]] && grep -q "	rot	132	1	pruef/d3	sha132	linux (beta, 2/2)	D	" $FLOG'
 
 # 7. roter Mac-Job: nachts nicht, ab 09:00 schon
 neu

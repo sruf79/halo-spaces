@@ -27,6 +27,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import zlib
 
 ADDON_ID = "mail-cards@sebastian.local"
 PORT = 2839
@@ -232,6 +233,20 @@ const erwartet = re => { const k = [...Services.wm.getEnumerator("mail:3pane")].
 
 
 ONLY = None  # --only: nur Prüfungen, deren Name auf diesen regulären Ausdruck passt
+# --teil k/n: nur die Prüfungen, deren Name in Teil k von n fällt (die CI teilt den Linux-Lauf so in zwei Jobs je Kanal).
+# Die Zuordnung hängt nur am Namen (CRC32 des Namens mod n), nicht an der Stelle in run_checks: eine Prüfung, die nur
+# unter einer Bedingung aufgerufen wird, verschiebt so keine andere in den falschen Teil, jede läuft in genau einem Teil.
+# Sonst wie der volle Lauf: keine Nachsicht für Vorbereitungen wie bei --only; Fehlerkonsole und Fehlerprotokoll
+# (immer=True) laufen in jedem Teil, weil sie den jeweiligen Thunderbird bewerten
+TEIL = None  # (k, n)
+TEIL_GELAUFEN = []  # Namen der Prüfungen dieses Teils (in Reihenfolge)
+TEIL_ANDERE = []  # Namen der Prüfungen, die anderen Teilen gehören
+# check(…, nach="<Name einer früheren Prüfung>"): die Prüfung braucht den Zustand, den jene hinterlässt (z. B. liest sie
+# deren Messung oder setzt die Breite voraus, die jene einstellt) und fällt deshalb in denselben Teil wie jene – ihr
+# Schlüssel für teil_von ist der Schlüssel des Ankers (auch über mehrere Stufen). Name → Schlüssel aller bisher
+# aufgerufenen Prüfungen (auch der übersprungenen); TEIL_ANKER nur die mit fremdem Schlüssel (für --teile-pruefen)
+TEIL_SCHLUESSEL = {}
+TEIL_ANKER = {}
 IN_CHECK = False
 LAST_END = None  # Ende der vorigen Prüfung: die Dauer einer Prüfung zählt ihre Vorbereitung mit
 CHECK_M = None  # Marionette des laufenden Tests (setzt main)
@@ -268,12 +283,35 @@ def save_shots(shots, prefix, dark):
             print(f"Bild {path}", flush=True)
 
 
-def check(name, fn, results, immer=False, bekannt=False):
+def teil_schluessel(name, nach=None):
+    """Schlüssel für teil_von: der eigene Name, mit nach= der Schlüssel der Anker-Prüfung (None: Anker noch nie
+    aufgerufen, also falsch geschrieben oder erst später – dann stimmt die Aufteilung nicht)."""
+    if nach is None:
+        return name
+    return TEIL_SCHLUESSEL.get(nach)
+
+
+def check(name, fn, results, immer=False, bekannt=False, nach=None):
     global IN_CHECK, LAST_END
     if bekannt:
         name = f"BEKANNTER FEHLER: {name}"
+    # vor jedem Filter merken: auch eine übersprungene Prüfung kann Anker einer späteren sein
+    schluessel = teil_schluessel(name, nach)
+    TEIL_SCHLUESSEL[name] = schluessel or name
+    if schluessel and schluessel != name:
+        TEIL_ANKER[name] = schluessel
     if ONLY and not ONLY.search(name) and not immer:
         return
+    if TEIL and not immer:
+        if schluessel is None:  # Anker unbekannt: als Fehler melden statt still im falschen Teil laufen
+            TEIL_GELAUFEN.append(name)
+            results.append((name, False, f"Anker nach=„{nach[:70]}“ ist keine frühere Prüfung"))
+            print(f"FEHLER  {name} – Anker nach=„{nach[:70]}“ ist keine frühere Prüfung (Aufteilung --teil)", flush=True)
+            return
+        if teil_von(schluessel, TEIL[1]) != TEIL[0]:
+            TEIL_ANDERE.append(name)
+            return
+        TEIL_GELAUFEN.append(name)
     start = LAST_END or time.time()
     mark_check(name)
     IN_CHECK = True
@@ -296,6 +334,67 @@ def check(name, fn, results, immer=False, bekannt=False):
         ok, detail = (not ok), (f"besteht noch – {detail}" if not ok else f"behoben? läuft jetzt durch – in eine normale Prüfung umwandeln – {detail}")
     results.append((name, ok, detail))
     print(f"{'OK     ' if ok else 'FEHLER '} {name}" + (f" – {detail}" if detail else ""), flush=True)
+
+
+def teil_von(name, n):
+    """Teil (1…n), in den eine Prüfung fällt: CRC32 des Namens (UTF-8) mod n – fest, auf jedem Rechner gleich
+    (nicht hash(), das je Python-Prozess anders würfelt)."""
+    return zlib.crc32(name.encode("utf-8")) % n + 1
+
+
+def teil_lesen(text):
+    """„k/n“ → (k, n); Fehler als ValueError mit Text für argparse."""
+    m = re.fullmatch(r"\s*(\d+)\s*/\s*(\d+)\s*", text or "")
+    if not m or not (1 <= int(m.group(1)) <= int(m.group(2))):
+        raise ValueError(f"--teil erwartet k/n mit 1 ≤ k ≤ n, nicht „{text}“")
+    return int(m.group(1)), int(m.group(2))
+
+
+def teile_pruefen(ordner):
+    """Prüft die Listen teil-<k>-von-<n>.json aller Teile (eine Gruppe je Unterordner ohne die Endung „-<k>“, z. B.
+    test-release-1 und test-release-2): je Gruppe alle Teile da, keine Prüfung in zwei Teilen, und jede Prüfung, die
+    irgendein Teil gezählt hat, lief in genau einem Teil. Gibt (Zeilen, ok) zurück."""
+    gruppen = {}
+    for pfad in sorted(glob.glob(os.path.join(ordner, "**", "teil-*-von-*.json"), recursive=True)):
+        gruppe = re.sub(r"-\d+$", "", os.path.basename(os.path.dirname(pfad)))
+        with open(pfad, encoding="utf-8") as f:
+            gruppen.setdefault(gruppe, []).append(json.load(f))
+    zeilen, ok = [], bool(gruppen)
+    if not gruppen:
+        zeilen.append(f"FEHLER  Teile: Listen der Teile vorhanden – keine teil-*-von-*.json unter {ordner}")
+    for gruppe, teile in sorted(gruppen.items()):
+        n = teile[0]["n"]
+        nummern = sorted(t["teil"] for t in teile)
+        fehler = []
+        if nummern != list(range(1, n + 1)) or any(t["n"] != n for t in teile):
+            fehler.append(f"Teile {nummern} statt 1 bis {n}")
+        alle = set().union(*(set(t["gelaufen"]) | set(t["andere"]) for t in teile))
+        wo = {}
+        for t in teile:
+            for name in set(t["gelaufen"]):
+                wo.setdefault(name, []).append(t["teil"])
+        doppelt = sorted(x for x, k in wo.items() if len(k) > 1)
+        fehlt = sorted(alle - set(wo))
+        # Schlüssel: der Name oder (check(…, nach=…)) der Schlüssel der Anker-Prüfung, die in demselben Teil laufen muss
+        anker = {}
+        for t in teile:
+            anker.update(t.get("anker") or {})
+        falsch = sorted(x for x, k in wo.items() if any(teil_von(anker.get(x, x), n) != i for i in k))
+        if doppelt:
+            fehler.append(f"{len(doppelt)} in mehreren Teilen: " + "; ".join(x[:80] for x in doppelt[:5]))
+        if fehlt:
+            fehler.append(f"{len(fehlt)} in keinem Teil gelaufen (nur von einem anderen Teil gezählt): " + "; ".join(x[:80] for x in fehlt[:5]))
+        if falsch:
+            fehler.append(f"{len(falsch)} im falschen Teil: " + "; ".join(x[:80] for x in falsch[:5]))
+        je = ", ".join(f"Teil {t['teil']}: {len(t['gelaufen'])}" for t in sorted(teile, key=lambda t: t["teil"]))
+        # Zeilen wie check(): „OK      <Name> – …“ bzw. „FEHLER  <Name> – …“ (CI-Wächter, ci-runde.zsh)
+        name = f"Teile ({gruppe}): jede Prüfung in genau einem Teil gelaufen"
+        if fehler:
+            ok = False
+            zeilen.append(f"FEHLER  {name} – {len(wo)} von {len(alle)} gelaufen ({je}); " + " · ".join(fehler))
+        else:
+            zeilen.append(f"OK      {name} – alle {len(alle)} ({je})")
+    return zeilen, ok
 
 
 # ---------------------------------------------------------------------------
@@ -871,7 +970,7 @@ def run_in_vm(args, xpi):
         shutil.copy(os.path.join(ROOT, "updates.json"), os.path.join(run, "updates.json"))  # für die Prüfung des Update-Wegs
         shutil.copy(xpi, os.path.join(run, os.path.basename(xpi)))
         inner = {"xpi": win + "\\" + os.path.basename(xpi), "tb": VM_TB["beta" if args.beta else "release"] if args.tb == DEFAULT_TB else args.tb,
-                 "port": args.port, "dark": args.dark, "keep": args.keep, "only": args.only, "eval": args.eval, "perf": args.perf,
+                 "port": args.port, "dark": args.dark, "keep": args.keep, "only": args.only, "teil": args.teil, "eval": args.eval, "perf": args.perf,
                  "tb_log": win + "\\thunderbird.log" if args.tb_log else None,
                  "shots": win + "\\shots" if args.shots else None, "compare": None,
                  "ohne_vergleich": args.ohne_vergleich, "vergleich_neu": args.vergleich_neu}
@@ -977,6 +1076,10 @@ def main():
     ap.add_argument("--port", type=int, default=PORT, help=f"Marionette-Port (Standard {PORT}; eigener Port erlaubt mehrere Testläufe gleichzeitig)")
     ap.add_argument("--compare", help="Ordner mit früheren Screenshots: zeigt, wo sich etwas verändert hat (braucht --shots)")
     ap.add_argument("--only", help="nur Prüfungen, deren Name auf diesen regulären Ausdruck passt (z. B. \"Anhänge\")")
+    ap.add_argument("--teil", help="nur Teil k von n der Prüfungen (k/n, z. B. 1/2; Zuordnung nach dem Namen, jede Prüfung in genau "
+                    "einem Teil; mit --shots zusätzlich die Liste teil-<k>-von-<n>.json für --teile-pruefen)")
+    ap.add_argument("--teile-pruefen", metavar="ORDNER", help="nur prüfen, ob die Listen der Teile unter ORDNER zusammen jede "
+                    "Prüfung genau einmal enthalten (CI-Job teile), ohne Thunderbird")
     ap.add_argument("--vm", nargs="?", const=VM_NAME, help=f"in der Windows-VM testen (Parallels, Standard „{VM_NAME}“, sonst $HALO_VM); "
                     "startet die VM vorher und fährt sie danach herunter (HALO_VM_KEIN_NEUSTART=1: kein Neustart bei gestörtem Bildtakt)")
     ap.add_argument("--linux-vm", action="store_true", help="in der Linux-VM testen (Parallels „Ubuntu“, tests/linux_vm.py; nur "
@@ -992,9 +1095,19 @@ def main():
     if args.vm_args:
         for k, v in json.load(open(args.vm_args)).items():
             setattr(args, k, v)
+    if args.teile_pruefen:
+        zeilen, ok = teile_pruefen(args.teile_pruefen)
+        print("\n".join(zeilen), flush=True)
+        sys.exit(0 if ok else 1)
     if args.only:
         global ONLY
         ONLY = re.compile(args.only, re.I)
+    if args.teil:
+        global TEIL
+        try:
+            TEIL = teil_lesen(args.teil)
+        except ValueError as e:
+            ap.error(str(e))
 
     if not args.xpi:
         # ohne Angabe immer den aktuellen Stand bauen (sonst testet man ein altes Paket)
@@ -1062,7 +1175,8 @@ def main():
             print(f"ruhig() bis zur Höchstzeit (frühere feste Pause): {sum(full.values())}×, aufgehalten durch (Grund ⟵ Prüfung):", flush=True)
             for why, n in sorted(full.items(), key=lambda x: -x[1])[:15]:
                 print(f"  {n:4d}×  {why[:160]}", flush=True)
-        if args.shots:
+        # mit --teil nur in Teil 1 (dieselben Bilder in jedem Teil brächten nichts, kosten nur Zeit)
+        if args.shots and (not TEIL or TEIL[0] == 1):
             mark_check("Screenshots")
             try:
                 take_shots(m, args.shots, "dark" if args.dark else "light")
@@ -1081,6 +1195,15 @@ def main():
     if SIGNAL_CODE:  # Signal kam während des Aufräumens: Aufräumen fertig, dann mit dem Signalcode enden
         sys.exit(SIGNAL_CODE)
 
+    if TEIL:
+        print(f"\nTeil {TEIL[0]}/{TEIL[1]}: {len(TEIL_GELAUFEN)} Prüfungen in diesem Teil, {len(TEIL_ANDERE)} in den übrigen "
+              f"Teilen (zusammen {len(TEIL_GELAUFEN) + len(TEIL_ANDERE)}; dazu Fehlerkonsole und Fehlerprotokoll in jedem Teil)", flush=True)
+        if args.shots:  # für den CI-Job teile (--teile-pruefen): zusammen müssen die Teile jede Prüfung genau einmal enthalten
+            os.makedirs(args.shots, exist_ok=True)
+            with open(os.path.join(args.shots, f"teil-{TEIL[0]}-von-{TEIL[1]}.json"), "w", encoding="utf-8") as f:
+                json.dump({"teil": TEIL[0], "n": TEIL[1], "only": args.only, "gelaufen": TEIL_GELAUFEN, "andere": TEIL_ANDERE,
+                           "anker": TEIL_ANKER},
+                          f, ensure_ascii=False, indent=0)
     failed = [r for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)} von {len(results)} Prüfungen OK" + (f", {len(failed)} FEHLER" if failed else ""))
     sys.exit(1 if failed else 0)
@@ -5983,8 +6106,9 @@ def dialog_checks(m, results):
         PRIMARY_RES["res"] = res
         return ok, f"{res}"
     PRIMARY_RES = {}
-    check("Knöpfe: Hauptknopf der Dialoge in Systemfarbe mit Licht (Neuer Ordner, Ordner-Eigenschaften gleich), Maus ohne Änderung, gedrückt dunkler ohne Licht, "
-          "gesperrt grau und flach; höchstens ein leuchtender Knopf je Dialog", primary_button, results)
+    PRIMARY_NAME = ("Knöpfe: Hauptknopf der Dialoge in Systemfarbe mit Licht (Neuer Ordner, Ordner-Eigenschaften gleich), Maus ohne Änderung, "
+                    "gedrückt dunkler ohne Licht, gesperrt grau und flach; höchstens ein leuchtender Knopf je Dialog")
+    check(PRIMARY_NAME, primary_button, results)
 
     def text_button():
         # Textknopf der Dialoge („Cancel“ in Neuer Ordner und Ordner-Eigenschaften, gemessen in der Prüfung davor):
@@ -6001,7 +6125,9 @@ def dialog_checks(m, results):
                     and same_color(off["bg"], r["control"]) and off["sh"] == "none" and float(off["op"]) == 1 and not same_color(off["color"], r["text"]))
         ok = bool(res) and good(res.get("folderProps")) and good(res.get("newFolder"))
         return ok, f"{ {k: (v or {}).get('c') for k, v in (res or {}).items()} }"
-    check("Knöpfe: Textknopf der Dialoge plastisch mit Lichtkante (Cancel), Maus dunkler, gedrückt ohne Licht, gesperrt grau und flach", text_button, results)
+    # nach=: wertet die Messung der Prüfung davor aus (PRIMARY_RES), läuft deshalb im selben Teil
+    check("Knöpfe: Textknopf der Dialoge plastisch mit Lichtkante (Cancel), Maus dunkler, gedrückt ohne Licht, gesperrt grau und flach", text_button, results,
+          nach=PRIMARY_NAME)
 
     def primary_elsewhere():
         # Hauptknöpfe ohne Standard-Merkmal wie der Hauptknopf der Dialoge: Kontakt sichern (nur „Save“ leuchtet, der
@@ -7660,8 +7786,13 @@ def calendar_checks(m, results):
           const box = await till(() => [...d.querySelectorAll(VIEW == "week" ? "#week-view calendar-event-box" : "calendar-month-day-box-item")]
             .find(b => vis(b) && /Halo Hovertermin/.test(b.textContent)), 5000);
           if (!box) return null;
+          // Gecko öffnet Tooltips nur im aktiven Fenster (nsXULTooltipListener::ShowTooltip bricht bei
+          // IsTopLevelWindowInactive ohne popupshowing ab): ohne aktives Fenster gäbe es nichts abzusagen, die Prüfung
+          // bliebe ohne Beleg (CI-Lauf 46246707375, Hälfte 1: log leer). Wie im Alltag beim Überfahren: Fenster vorn
+          const aktiv = Services.focus.activeWindow == w;
+          if (!aktiv) { w.focus(); await until(() => Services.focus.activeWindow == w, 3000); await ruhig(300); }
           const r = box.getBoundingClientRect();
-          return [Math.round(r.left + r.width / 2), Math.round(r.top + Math.min(r.height / 2, 10))];"""
+          return [Math.round(r.left + r.width / 2), Math.round(r.top + Math.min(r.height / 2, 10)), aktiv, Services.focus.activeWindow == w];"""
         out = {}
         try:
             for view in ("week", "month"):
@@ -7675,6 +7806,7 @@ def calendar_checks(m, results):
                 # bewusst feste Zeit: Thunderbird öffnet Tooltips erst nach einer Verzögerung, gemessen wird, ob er dann offen ist
                 out[view] = m.js(CAL_CHECK_JS + r"""await pause(1500); const tip = d.getElementById("itemTooltip");
                   return { state: tip.state, log: [...w.__noTip.log] };""")
+                out[view]["aktiv"] = pt[2:4]  # [vorher aktiv, nach w.focus() aktiv]
                 m.pointer([{"type": "pointerMove", "duration": 0, "x": 5, "y": 5}])
         finally:
             m.js(CAL_CHECK_JS + r"""const h = w.__noTip; delete w.__noTip;
@@ -7682,7 +7814,9 @@ def calendar_checks(m, results):
               d.getElementById("itemTooltip").hidePopup(); w.switchToView("week"); await ruhig(400); return 1;""")
         ok = all(out.get(v) and out[v]["state"] == "closed" and out[v]["log"] and all(a and p for a, p in out[v]["log"]) for v in ("week", "month"))
         return ok, f"{out}"
-    check("Kalender: Termine in Woche und Monat ohne Tooltip beim Überfahren", event_no_hover_tooltip, results)
+    # nach=: im vollen Lauf folgt sie auf die Tooltip-Prüfung (im selben Teil wie im vollen Lauf, das Fenster ist dort aktiv)
+    check("Kalender: Termine in Woche und Monat ohne Tooltip beim Überfahren", event_no_hover_tooltip, results,
+          nach="Kalender: Termin-Tooltip als Popup-Fläche ohne Rand und Schatten, Titel fett, Zeit und Ort ohne Feldnamen")
 
     def narrow_heads():
         # schmales Fenster: Kopf nicht breiter als seine Spalte (Thunderbirds Inline-Mindestbreite), Text endet mit „…“
@@ -10952,7 +11086,7 @@ def calendar_checks(m, results):
         prep = m.js(CAL_CHECK_JS + r"""
           const c = testCalendar(), ids = [];
           const now = today(), last = new Date(now.year, now.month + 1, 0).getDate();
-          for (let day = 1; day <= last; day += 2) { const e = new CalEvent(); e.title = "Halo Sprung " + day; e.calendar = c;
+          for (let day = 1; day <= last; day++) { if (day % 2 == 0 && day != now.day) continue; const e = new CalEvent(); e.title = "Halo Sprung " + day; e.calendar = c;
             const st = today(); st.day = day; st.isDate = false; st.hour = 10; const en = st.clone(); en.hour = 11; e.startDate = st; e.endDate = en; ids.push((await c.addItem(e)).id); }
           w.__mcSprungIds = ids;
           await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
@@ -11893,7 +12027,11 @@ def calendar_checks(m, results):
               and all(karte_ok(res[k].get("karte"), k != "klein") for k in lay)
               and all(a and gleitet(a) for a in (res["einAnim"], res["ausAnim"])))
         return ok, f"{res}"
-    check("Mail: mit gewählter Mail und Today-Pane (1500 px und kleiner Bildschirm) läuft der Mailbereich nicht unter die Pane, Hinweiskarte rechts mit gleichem Abstand wie links; Mailliste gibt nach und hat ohne Pane wieder ihre Breite, beim Ein-/Ausblenden gleiten Liste, Knöpfe und Trennlinie ohne Sprung", mail_not_under_today, results)
+    # nach=: rechnet mit der Ordnerleiste in Apple-Breite 206 px, die erst der Doppelklick in „Ordnerleiste: Ziehen und
+    # Doppelklick“ einstellt (unter Linux sonst 240 px: Mail 34 px schmaler, die Liste weicht 51 statt 17 px, 7,8 px je
+    # Bild – CI-Lauf 46246707375, Hälfte 1)
+    check("Mail: mit gewählter Mail und Today-Pane (1500 px und kleiner Bildschirm) läuft der Mailbereich nicht unter die Pane, Hinweiskarte rechts mit gleichem Abstand wie links; Mailliste gibt nach und hat ohne Pane wieder ihre Breite, beim Ein-/Ausblenden gleiten Liste, Knöpfe und Trennlinie ohne Sprung", mail_not_under_today, results,
+          nach="Ordnerleiste: Ziehen und Doppelklick")
 
     def ab_sidebar_frames():
         # Adressbuch mit gewähltem Kontakt, so schmal wie möglich (bis 1280 px): Seitenleiste (ab Dia 2/4 samt Bereiche-Leiste) zehnmal aus- und
@@ -14002,7 +14140,10 @@ def run_checks(m, version, profile, results):
           return out;""")
         ok = res["display"] == "none" and res["h"] == 0 and res["toolbar"] == [True, True] and res["gap"] is not None and 0 <= res["gap"] <= 24
         return ok, f"{res}"
-    check("Ordnerliste: keine Knopfzeile über den Postfächern, Abrufen und Verfassen in der Toolbar", folder_header_hidden, results)
+    # nach=: liest die Ordnerliste mit dem Konto „Local Folders“, das erst die Prüfung davor anlegt (ohne sie ist die
+    # Liste leer, gap None – CI-Lauf 46246707375, Hälfte 1)
+    check("Ordnerliste: keine Knopfzeile über den Postfächern, Abrufen und Verfassen in der Toolbar", folder_header_hidden, results,
+          nach="Ordnerliste: im neuen Profil 206 px breit, „Local Folders“ ganz oder mit … gekürzt, Zahl sichtbar")
 
     def list_width():
         res = m.js("""
@@ -18470,7 +18611,11 @@ def run_checks(m, version, profile, results):
             bad.append("Titel nicht bündig: " + " ".join(f"{st['w']}:{st['off']}" for st in [a] + steps))
         info = f"Breite {a['w']} → {z['w']} px, Läufe {a['runs']} → {z['runs']}, Stücke {a['n']}, Versatz am Ende {z['off']}"
         return not bad, ("; ".join(bad) + " | " + info) if bad else info
-    check("Trennlinien: Kalender-Seitenleiste in der Mehrwochen-Ansicht ziehen ohne Neuauswertung aller Termine (nur Einzug der Balkentitel nachgemessen, Titel bleibt bündig)", drag_cal_multiweek, results)
+    # nach=: beginnt im vollen Lauf mit der gemeinsamen Breite 206 px aus „Ordnerleiste: Ziehen und Doppelklick“
+    # (Kalenderleiste auf ihrer Mindestbreite 228 px); ohne sie startete sie bei 240 px und zählte beim Ziehen einen
+    # vollen Lauf (CI-Lauf 46246707375, Hälfte 1)
+    check("Trennlinien: Kalender-Seitenleiste in der Mehrwochen-Ansicht ziehen ohne Neuauswertung aller Termine (nur Einzug der Balkentitel nachgemessen, Titel bleibt bündig)", drag_cal_multiweek, results,
+          nach="Ordnerleiste: Ziehen und Doppelklick")
 
     def anim_ende():
         # Nach dem Ein-/Ausblenden der Seitenleiste bewegt sich nichts mehr: sobald die Leiste ihre Endbreite hat, dürfen
@@ -19372,8 +19517,16 @@ Neu
               const viewBefore = [Services.prefs.getIntPref("mail.threadpane.listview", 0), Services.prefs.getIntPref("mail.pane_config.dynamic", 0)];
               try {
                 for (const [name, view, layout, width] of [["karten-eng", 0, 2, 1280], ["karten-breit", 0, 2, 1500], ["klassisch-eng", 1, 0, 1280]]) {
-                  w.resizeTo(width, 900);
                   Services.prefs.setIntPref("mail.threadpane.listview", view); Services.prefs.setIntPref("mail.pane_config.dynamic", layout);
+                  // Erst breit, dann auf die Zielbreite: die Mindestbreite des Fensters (hookMinWindowWidth) misst den freien
+                  // Platz über der Mindestbreite der Leseansicht; steht das Fenster schon zu schmal (Mailliste gestaucht,
+                  // freier Platz 0), bleibt sie bei der aktuellen Breite hängen, und unter Linux verbreitert nichts das
+                  // Fenster. Im vollen Lauf war es vorher breiter (Mindestbreite 1539 px, Mailliste 460 px), im Teil 2/2
+                  // des geteilten Linux-Tests nicht (1500 px, Mailliste 421 px, CI 29.11.2026, Läufe 46246707375 und
+                  // 46249211367, alle drei Kanäle rot). So steht „eng“ in jedem Lauf an der Mindestbreite der Leseansicht
+                  const breit = Math.min(1900, w.screen.availWidth);
+                  w.resizeTo(breit, 900); await toMail(); await until(() => w.outerWidth >= breit - 2, 3000); await ruhig(800);
+                  w.resizeTo(width, 900);
                   const a3 = await toMail(); await wait(1500);
                   // Auskunft (Diagnose CI 22.11.2026, Linux: Mailliste 39 px gestaucht): Fensterbreite gewünscht/erreicht,
                   // Breite der Mailansicht, Today-Pane offen und breit
@@ -22697,7 +22850,11 @@ Neu
               and bool(r) and r["main"].startswith("radial-gradient") and not r["dm"].startswith("radial-gradient")
               and out.get("menu") in ("open", "showing"))
         return ok, f"{res} {out}"
-    check("Aufgaben: „Complete“ mit Pfeil – beim Überfahren bekommt nur der Teil unter der Maus eine Fläche", tasks_cap_hover, results)
+    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Tabellenansicht, Aufgabe gewählt, Fenster aktiv);
+    # im Teil 2/2 des geteilten Linux-Tests ohne sie war unter ESR der Pfeil von „Complete“ gesperrt (disabled, Menü blieb zu;
+    # CI 29.11.2026, Läufe 46246707375 und 46249211367), im vollen Lauf nie – darum im Teil jener Prüfung
+    check("Aufgaben: „Complete“ mit Pfeil – beim Überfahren bekommt nur der Teil unter der Maus eine Fläche", tasks_cap_hover, results,
+          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, Spaltenköpfe ohne zweiten Strich, „Erledigt“ als geteilter Knopf, überfällig rot, kein Fokusrechteck")
 
     def tasks_actions_in_row():
         # Kartenansicht, Aufgabe per Mausklick gewählt: die Knöpfe „Complete“, „In eigenem Fenster öffnen“ und „…“ stehen
@@ -22752,7 +22909,11 @@ Neu
         ok = (ids == ["task-actions-markcompleted", "mcTaskOpenWindow", "mcTaskMore"] and in_row and between
               and out.get("auf") == "open" and out.get("zu") in ("closed", "hiding"))
         return ok, f"zeile={in_row} zwischen={between} {out}"
-    check("Aufgaben: Knöpfe der gewählten Aufgabe oben in der Toolbar-Zeile zwischen „+“ und Suchfeld, Pfeil von „Complete“ öffnet und schließt das Menü", tasks_actions_in_row, results)
+    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Tabellenansicht, Aufgabe gewählt, Fenster aktiv);
+    # im Teil 2/2 des geteilten Linux-Tests ohne sie war unter ESR der Pfeil von „Complete“ gesperrt (disabled, Menü blieb zu;
+    # CI 29.11.2026, Läufe 46246707375 und 46249211367), im vollen Lauf nie – darum im Teil jener Prüfung
+    check("Aufgaben: Knöpfe der gewählten Aufgabe oben in der Toolbar-Zeile zwischen „+“ und Suchfeld, Pfeil von „Complete“ öffnet und schließt das Menü", tasks_actions_in_row, results,
+          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, Spaltenköpfe ohne zweiten Strich, „Erledigt“ als geteilter Knopf, überfällig rot, kein Fokusrechteck")
 
     def task_cards():
         # Kartenansicht der Aufgaben nach Entwurf I (Entscheidung 6.11.2026): Menü heißt „Card View“; je Karte links der

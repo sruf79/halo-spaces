@@ -7,7 +7,8 @@
 # Regeln:
 #   - nur Läufe aus Push oder Start von Hand (nie pull_request), abgeschlossen, rot, erster Versuch, höchstens
 #     CI_WDH_STUNDEN (6) alt; Läufe mit Auswahl von Prüfungen (Schritt „Nur Teil der Prüfungen“) nicht
-#   - mehr als CI_WDH_MAX_ROT (5) rote Prüfungen in einem Job gelten als echter Fehler: keine Wiederholung
+#   - mehr als CI_WDH_MAX_ROT (5) rote Prüfungen in einem Job gelten als echter Fehler: keine Wiederholung (die beiden
+#     Hälften eines Linux-Kanals, „linux (esr, 1/2)“ und „linux (esr, 2/2)“, zählen zusammen wie früher ein Job)
 #   - rote Jobs auf neon (mac, windows) nur zwischen 09:00 und 00:00 Wiener Zeit (gemeinsame Startgrenze mit dem
 #     Zwischen-Release-Wächter, neon 18.11.2026: eine Wiederholung dauert bis 50 Min., um 01:30 darf nichts mehr laufen,
 #     bis 09:00 gilt die Push-Sperre) und nicht, solange Nachtlauf oder Wochenprüfung laufen – die warten selbst
@@ -244,8 +245,9 @@ print -r -- $LISTE | while read -r run st erg beginn sha ev att br; do
   fi
   rot=$(rote_pruefungen $run 1 $jobs) || { RC=1; continue }
   [[ -z $rot ]] && continue
-  # mehr als MAX_ROT rote Prüfungen in einem Job: echter Fehler
-  viele=$(print -r -- $rot | awk -F'\t' -v m=$MAX_ROT '{ n[$1]++ } END { for (j in n) if (n[j] > m) { print j ": " n[j]; exit } }')
+  # mehr als MAX_ROT rote Prüfungen in einem Job: echter Fehler (Hälften eines Linux-Kanals zusammen: „, 1/2)“ → „)“)
+  viele=$(print -r -- $rot | awk -F'\t' -v m=$MAX_ROT '{ j = $1; sub(/, [0-9]+\/[0-9]+\)$/, ")", j); n[j]++ }
+    END { for (j in n) if (n[j] > m) { print j ": " n[j]; exit } }')
   neon=; for j in $NEON_JOBS; do awk -F'\t' -v j=$j '$1 == j { t = 1 } END { exit !t }' <<< $rot && neon=1; done
   grund=
   if [[ -n $viele ]]; then

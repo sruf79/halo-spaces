@@ -17548,6 +17548,27 @@ def run_checks(m, version, profile, results):
         return not bad, f"{bad} {res}"
     check("Statusleiste: Online-Symbol in jedem Bereich rechts der Seitenleiste, auch ohne Seitenleiste sichtbar", statusbar_edges, results)
 
+    def window_edges():
+        # Inhalt reicht in Mail, Kalender und Chat vom linken bis zum rechten Fensterrand: eine Regel der Statusleiste
+        # galt einmal auch für Fenster und Seitenkörper (gemeinsame Selektorliste) und rückte sie um den Innenabstand
+        # der Statusleiste ein – links ein weißer Streifen, rechts abgeschnitten, im Chat ein zu breites Fenster (4e980d00)
+        res = m.js(r"""
+          const body = d.body, root = d.documentElement;
+          const miss = () => { const r = body.getBoundingClientRect(), cr = root.getBoundingClientRect();
+            return { pad: [getComputedStyle(root).paddingInlineStart, getComputedStyle(root).paddingInlineEnd,
+                           getComputedStyle(body).paddingInlineStart, getComputedStyle(body).paddingInlineEnd],
+                     l: Math.round(r.left), r: Math.round(w.innerWidth - r.right), w: Math.round(cr.width - w.innerWidth) }; };
+          const out = {};
+          await toMail(); out.mail = miss();
+          await toCalendar(); out.calendar = miss();
+          tm.openTab("chat", {});
+          await bis(() => tm.currentTabInfo?.mode?.name == "chat", "Chat-Tab", 5000); await ruhig(1200); out.chat = miss();
+          tm.closeTab(tm.currentTabInfo); await toMail();
+          return out;""")
+        bad = [k for k, v in res.items() if any(p != "0px" for p in v["pad"]) or v["l"] != 0 or v["r"] != 0 or v["w"] != 0]
+        return len(res) == 3 and not bad, f"{bad} {res}"
+    check("Fenster: Inhalt in Mail, Kalender und Chat bündig vom linken bis zum rechten Fensterrand (Fenster und Seitenkörper ohne Innenabstand)", window_edges, results)
+
     def no_new_tab_items():
         # Kontextmenüs ohne „In neuem Tab/Fenster öffnen“ in allen Bereichen; keine doppelten oder Rand-Trennlinien
         res = m.js(r"""

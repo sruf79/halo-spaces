@@ -341,7 +341,8 @@ const SendLater = {
         const due = [];
         for (const hdr of db.enumerateMessages()) {
           const at = Number(hdr.getStringProperty(SEND_AT));
-          if (at && at <= now && !(hdr.flags & Ci.nsMsgMessageFlags.Expunged)) {
+          // IMAPDeleted: IMAP „nur als gelöscht markieren“ lässt den gesendeten Entwurf mit diesem Merkmal stehen
+          if (at && at <= now && !(hdr.flags & (Ci.nsMsgMessageFlags.Expunged | Ci.nsMsgMessageFlags.IMAPDeleted))) {
             due.push(hdr);
           }
         }
@@ -361,13 +362,19 @@ const SendLater = {
           try {
             if (await this.queueWithoutHeader(hdr, outbox)) {
               done.push(hdr);
+              // gleich als erledigt vermerken: scheitert das Löschen unten, ginge die Mail sonst in der nächsten Runde erneut
+              hdr.setStringProperty(SEND_AT, "");
             }
           } catch (e) {
             log("send later queue error", e);
           }
         }
         if (done.length) {
-          folder.deleteMessages(done, null, true, false, null, false);
+          try {
+            folder.deleteMessages(done, null, true, false, null, false);
+          } catch (e) {
+            log("send later delete error", e); // Entwurf bleibt liegen, ist aber nicht mehr fällig
+          }
         }
         moved += done.length;
       }

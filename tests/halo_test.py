@@ -10158,6 +10158,43 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: Mehrwochen-Ansicht scrollen 3/6 – Einrasten ohne Nachladen, Neuaufbau erst nach halbem Vorrat im Leerlauf, Pfeile danach an der Wochengrenze", multiweek_refill, results)
 
+    def multiweek_today_after_scroll():
+        # Rückmeldung 30.11.2026: „Today“ in der Mehrwochen-Ansicht bewirkte nichts, erst nach Space-Wechsel und zurück.
+        # Ursache: nach Scrollen innerhalb des Vorrats (ohne Neuaufbau) führt „Today“ auf denselben geladenen Bereich –
+        # Thunderbird baut dann nicht neu auf, die Verschiebung wurde nur intern auf null gesetzt, das Raster blieb stehen
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
+          const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
+          const out = {};
+          try {
+            const wk = (a, b) => Math.round((a.nativeTime - b.nativeTime) / 6048e8);
+            const head = () => mv.querySelector("calendar-day-label").getBoundingClientRect().bottom;
+            const aligned = () => { const f = mv.rangeStartDate.clone(); f.isDate = true; const b = mv.findDayBoxForDate(f); return b ? Math.round(b.getBoundingClientRect().top - head()) : null; };
+            const today = () => { const t = d.getElementById("todayViewButton"); t.click(); };
+            today(); await ruhig(600);
+            const first = mv.rangeStartDate.clone(); const s0 = mv.__mcScrollShifts;
+            const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
+            const target = mv.monthbody.querySelector("calendar-month-day-box");
+            const halt = el => { for (let i = 0; i < 13; i++)
+              el.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 0.1, deltaMode: 0 })); };
+            let n = 0;
+            const week1 = async () => { n++; for (let i = 0; i < 3; i++) { if (i) await new Promise(r => w.requestAnimationFrame(r)); target.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: rowH / 3, deltaMode: 0 })); }
+              halt(target);
+              await bis(() => wk(mv.rangeStartDate, first) == n, "eingerastet in Woche " + n, 3000); await ruhig(300); };
+            for (let i = 0; i < 2; i++) await week1();
+            out.scrolled = { weeks: wk(mv.rangeStartDate, first), shifts: mv.__mcScrollShifts - s0, pos: Math.round(mv.__mcScrollPos()) };
+            today(); await ruhig(600);
+            out.today = { weeks: wk(mv.rangeStartDate, first), aligned: aligned(), pos: Math.round(mv.__mcScrollPos()) };
+          } finally {
+            w.switchToView("week"); await ruhig(400);
+          }
+          return out;""")
+        sc, td = (res.get(k) or {} for k in ("scrolled", "today"))
+        ok = (sc.get("weeks") == 2 and sc.get("shifts") == 0 and sc.get("pos") not in (None, 0)
+              and td.get("weeks") == 0 and td.get("pos") == 0 and td.get("aligned") is not None and abs(td["aligned"]) <= 1)
+        return ok, f"{res}"
+    check("Kalender: Mehrwochen-Ansicht – „Today“ nach Scrollen ohne Neuaufbau springt sofort zur heutigen Woche (Raster an der Wochengrenze)", multiweek_today_after_scroll, results)
+
     def multiweek_momentum():
         # Mehrwochen-Ansicht scrollen 5/6 (seit 6/6 immer an, ohne Einstellung): nach einem schnellen Wischer
         # (Pixel-Bewegungen) läuft die Ansicht mit Schwung aus, ohne Zucken (nie zurück), und kommt genau auf einer

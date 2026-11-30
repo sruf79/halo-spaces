@@ -663,11 +663,23 @@ function hookMultiweekScroll(mv, win, B) {
   // genau an seiner Wochengrenze
   mv.__mcScrollReset = () => {
     if (!shifting) {
+      const off = pos || vis;
       pos = 0;
       vis = 0;
       if (later) {
         (win.cancelIdleCallback || win.clearTimeout).call(win, later);
         later = 0;
+      }
+      // laufendes Einrasten setzte pos sonst wieder auf sein Ziel
+      if (anim) {
+        win.cancelAnimationFrame(anim);
+        anim = 0;
+      }
+      // gleicher geladener Bereich (z. B. „Today“ nach Scrollen innerhalb des
+      // Vorrats): Thunderbird baut dann nicht neu auf, das Raster stünde ohne
+      // dieses Zeichnen weiter an der alten Stelle (Rückmeldung 30.11.2026)
+      if (off) {
+        paint();
       }
     }
   };

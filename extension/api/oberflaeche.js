@@ -1501,19 +1501,24 @@ class EnhancerOberflaeche {
     }
     // Leisten über dem Inhalt, nur beim Scrollen, auf jedem System und auch bei
     // der Systemeinstellung „immer“; ausblenden 1 s nach dem Scrollen (wie unter
-    // macOS). Als Vorgabe: eine eigene Einstellung in about:config bleibt
+    // macOS). Als Vorgabe: eine eigene Einstellung in about:config bleibt.
+    // Eine Vorgabe, die es vorher nicht gab, bleibt beim Zurücknehmen bis zum
+    // Neustart stehen (Vorgaben werden nicht gespeichert): nach deleteBranch
+    // scheiterte unter Thunderbird 153 ESR das erneute setIntPref beim
+    // Aus- und Einschalten mit NS_ERROR_UNEXPECTED, und halo.spaces lud nicht
     const scrollDefaults = Services.prefs.getDefaultBranch("");
     for (const [pref, value] of [["ui.useOverlayScrollbars", 1], ["ui.scrollbarFadeBeginDelay", 1000]]) {
-      const had = scrollDefaults.getPrefType(pref) == Ci.nsIPrefBranch.PREF_INT;
-      const before = had ? scrollDefaults.getIntPref(pref) : null;
-      scrollDefaults.setIntPref(pref, value);
-      this.restorers.push(() => {
+      try {
+        const had = scrollDefaults.getPrefType(pref) == Ci.nsIPrefBranch.PREF_INT;
+        const before = had ? scrollDefaults.getIntPref(pref) : null;
+        scrollDefaults.setIntPref(pref, value);
         if (had) {
-          scrollDefaults.setIntPref(pref, before);
-        } else {
-          scrollDefaults.deleteBranch(pref);
+          this.restorers.push(() => scrollDefaults.setIntPref(pref, before));
         }
-      });
+      } catch (e) {
+        // nie den Start des Designs abbrechen
+        log("scrollbar pref error", pref, String(e).slice(0, 120));
+      }
     }
     // Textmails in der Systemschrift – schaltet sofort mit der Einstellung um
     const plain = Services.io.newURI(`resource://mailcards/plaintext.css?v=${extensionVersion}`);

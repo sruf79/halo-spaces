@@ -22109,8 +22109,12 @@ def run_checks(m, version, profile, results):
                 for seite in seiten:
                     m.js(f'if (w.gSpacesToolbar.isHidden == !!{seite}) {{ d.getElementById("spacesPinnedButton").click(); await ruhig(1500); }} return 1;')
                     for richtung, reihe in (("kleiner", folge), ("groesser", list(reversed(folge)))):
-                        daten = m.js(T.MESS + f'''const out = []; for (const b of {json.dumps(reihe)}) {{ w.resizeTo(b, 900); await wait(40);
-                            await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r))); out.push(w.__mcTb.mess()); }}
+                        # Takt wie mit der Maus: Schritte mindestens 40 ms auseinander, ab Schrittbeginn gerechnet (die zwei
+                        # Bildwechsel zählen mit, unter Linux dauern sie allein schon 70 bis 190 ms); gemessen wird weiter
+                        # erst nach zwei Bildwechseln
+                        daten = m.js(T.MESS + f'''const out = []; for (const b of {json.dumps(reihe)}) {{ const t0 = performance.now(); w.resizeTo(b, 900);
+                            await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+                            await wait(Math.max(0, t0 + 40 - performance.now())); out.push(w.__mcTb.mess()); }}
                             await ruhig(800); out.push(Object.assign(w.__mcTb.mess(), {{ ruhe: 1 }})); return out;''')
                         n += 1
                         a = T.auswerten(daten, richtung)

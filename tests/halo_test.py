@@ -15890,6 +15890,46 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Deinstallieren: Einstellungen von halo.spaces weg, gesetzte Thunderbird-Werte zurück, eigene Anpassungen bleiben", uninstall_cleanup, results)
 
+    def uninstall_reinstall_prefs():
+        # Entfernen und gleich wieder installieren: das Aufräumen läuft 2 s nach dem Entfernen ein zweites Mal (ein
+        # ausstehender Zeitgeber schrieb die Breite der Seitenleiste neu). Es löschte früher alle extensions.mailcards.*
+        # und damit die Einstellungen der sofort folgenden Neuinstallation (d90e4683). Hier bleibt halo.spaces
+        # installiert: nach dem zweiten Durchgang müssen die danach geschriebenen Einstellungen noch da sein
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const { getState, storeState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const P = Services.prefs, B = "extensions.mailcards.";
+          const TB = ["mail.threadpane.cardsview.rowcount", "gloda.show_as_list_by_default", "toolbar.unifiedtoolbar.buttonstyle"];
+          const read = name => { const t = P.getPrefType(name); return !P.prefHasUserValue(name) ? undefined
+            : t == P.PREF_INT ? P.getIntPref(name) : t == P.PREF_BOOL ? P.getBoolPref(name) : P.getStringPref(name); };
+          const write = (name, v) => v === undefined ? P.clearUserPref(name) : typeof v == "number" ? P.setIntPref(name, v)
+            : typeof v == "boolean" ? P.setBoolPref(name, v) : P.setStringPref(name, v);
+          const ours = P.getChildList(B).filter(n => P.prefHasUserValue(n));
+          const saved = Object.fromEntries([...ours, ...TB].map(n => [n, read(n)]));
+          const state = getState();
+          const out = { before: ours.length };
+          try {
+            Cu.evalInSandbox("cleanupAfterUninstall", g)();
+            // die Neuinstallation schreibt ihre Einstellungen (hier: die gesicherten und eine neue)
+            for (const [n, v] of Object.entries(saved)) write(n, v);
+            P.setBoolPref(B + "testNeuinstallation", true);
+            // feste Pause: der zweite Durchgang hängt an einem Zeitgeber von 2 s und hinterlässt, wenn alles stimmt,
+            // kein Zeichen, auf das sich warten ließe
+            await wait(2600);
+            out.lost = [...ours, B + "testNeuinstallation"].filter(n => !P.prefHasUserValue(n));
+          } finally {
+            P.clearUserPref(B + "testNeuinstallation");
+            for (const [n, v] of Object.entries(saved)) write(n, v);
+            storeState(state);
+            // (wie oben: Thunderbird die Kartenhöhe neu berechnen lassen)
+            const rows = P.getIntPref(TB[0], 3);
+            P.setIntPref(TB[0], rows == 3 ? 2 : 3); await ruhig(300); write(TB[0], saved[TB[0]]); await ruhig(300);
+          }
+          return out;''' % ADDON_ID)
+        return res["before"] > 0 and res["lost"] == [], f"{res}"
+    check("Deinstallieren: zweites Aufräumen nach 2 s lässt die Einstellungen einer sofort folgenden Neuinstallation stehen", uninstall_reinstall_prefs, results)
+
     def account_dot_rename():
         # Farbpunkt vor dem Kontonamen: neue und umbenannte Konten bekommen ihn
         # sofort (früher nur die Konten vom Start). Feed-Konto ohne Abos – kein

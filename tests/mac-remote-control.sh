@@ -84,6 +84,15 @@
 #   HALO_RC_NAME=inspector mac-remote-control.sh ~/halo-inspector --nur-ordner
 # Neue Sitzungen arbeiten direkt im Checkout (--spawn=same-dir), nicht in
 # eigenen Worktrees – unabhängig davon, was zuletzt von Hand gewählt wurde.
+# Startart tmux (HALO_RC_ART=tmux, Standard server; docs/sitzungen-leeren.md,
+# Befund 30.11.2026): statt des Servers `claude remote-control` läuft eine
+# interaktive Sitzung `claude --remote-control <Name>` in einem eigenen
+# tmux-Server (Socket und Sitzung halo-<Name>). Nur so lässt sich die Sitzung
+# ohne den Maintainer leeren: tests/sitzungen-leeren.sh tippt dort /clear. Das
+# Skript bleibt als Aufpasser im Vordergrund (endet tmux, startet launchd neu)
+# und merkt sich die Kennung des Gesprächs in ~/halo-nacht/sitzung-<Name>.id;
+# ein Neustart setzt genau dieses Gespräch fort (--resume), die Unterhaltung in
+# der App bleibt dieselbe. Noch nicht eingeschaltet (Einschaltplan in der Doku).
 emulate -L zsh
 
 REPO=${1:?Aufruf: mac-remote-control.sh <Repo-Ordner>}
@@ -920,6 +929,48 @@ done
 export CLAUDE_CODE_SESSION_NAME=$NAME
 [[ -n $HALO_RC_MODELL ]] && export ANTHROPIC_MODEL=$HALO_RC_MODELL
 [[ -n $HALO_RC_EFFORT ]] && export CLAUDE_CODE_EFFORT_LEVEL=$HALO_RC_EFFORT
+if [[ ${HALO_RC_ART:-server} == tmux ]]; then
+  tmux=${commands[tmux]}
+  [[ -n $tmux ]] || { print -u2 "$(zeit) START VERWEIGERT: tmux nicht gefunden (HALO_RC_ART=tmux)"; sleep ${HALO_RC_WARTE_VERWEIGERT:-300}; exit 1 }
+  TS=halo-${NAME//./-}
+  MERK=${HALO_NACHT_DIR:-$HOME/halo-nacht}/sitzung-$NAME.id
+  PROJ=$HOME/.claude/projects/${${REPO:A}//[\/.]/-}
+  # Kennung des Gesprächs dieser Sitzung (lebender Prozess in unserem tmux), leer = noch keine
+  kennung() {
+    python3 -I - $NAME $TS <<'PY' 2>/dev/null
+import glob, json, os, sys
+for f in glob.glob(os.path.expanduser("~/.claude/sessions/*.json")):
+    try:
+        d = json.load(open(f)); os.kill(int(d["pid"]), 0)
+    except Exception:
+        continue
+    if d.get("name") == sys.argv[1] and str(d.get("tmux", "")).startswith(sys.argv[2] + ":"):
+        print(d.get("sessionId", ""), d.get("bridgeSessionId", "")); break
+PY
+  }
+  args=(--remote-control $NAME ${MODUS:+--permission-mode} ${MODUS})
+  sid=$(cat $MERK 2>/dev/null)
+  [[ -n $sid && -f $PROJ/$sid.jsonl ]] && args=(--resume $sid $args)
+  $tmux -L $TS kill-server 2>/dev/null
+  $tmux -L $TS new-session -d -s $TS -x 200 -y 50 -c $REPO -- $claude $args ||
+    { print -u2 "$(zeit) $NAME: tmux-Sitzung $TS nicht startbar"; sleep 60; exit 1 }
+  trap "$tmux -L $TS kill-server 2>/dev/null; exit 0" TERM INT
+  print "$(zeit) Start: $claude $args in tmux $TS, Ordner $REPO${HALO_RC_MODELL:+, Modell $HALO_RC_MODELL}${HALO_RC_EFFORT:+, Effort $HALO_RC_EFFORT}"
+  integer runde=0
+  while $tmux -L $TS has-session -t "=$TS" 2>/dev/null; do
+    k=($(kennung))
+    if [[ -n $k[1] && $k[1] != $sid ]]; then
+      mkdir -p ${MERK:h} && print -r -- $k[1] > $MERK.neu && mv -f $MERK.neu $MERK
+      sid=$k[1]; print "$(zeit) $NAME: Gespräch ${sid[1,8]}${k[2]:+, Unterhaltung $k[2]}"
+    fi
+    # nach 2 Minuten ohne Verbindung einmal zeigen, was auf dem Schirm steht (z. B. ein Dialog)
+    (( ++runde == 4 )) && [[ -z $k[2] ]] &&
+      print "$(zeit) $NAME: nach 2 min keine Remote-Control-Verbindung, Schirm: $($tmux -L $TS capture-pane -p -t "=$TS:" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -5 | tr '\n' '|')"
+    sleep 30 & wait $!
+  done
+  print "$(zeit) $NAME: tmux-Sitzung $TS beendet"
+  exit 1
+fi
 alt_env=$(grep -o 'env_[A-Za-z0-9]*' $LOGDATEI 2>/dev/null | tail -1)
 { sleep 120
   neu_env=$(grep -o 'env_[A-Za-z0-9]*' $LOGDATEI 2>/dev/null | tail -1)

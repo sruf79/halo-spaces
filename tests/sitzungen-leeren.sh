@@ -1,0 +1,209 @@
+#!/bin/zsh
+# NOCH NICHT EINGESCHALTET: Einschaltplan in docs/sitzungen-leeren.md (Klasse C,
+# zuerst eine Woche Trockenlauf). Ohne --scharf ändert das Skript nichts.
+# Leert die dauerhaften Sitzungen auf neon täglich ohne Handeln des Maintainers
+# (Wunsch des Maintainers vom 20.11.2026, Wortlaut: „ich brauche eine lösung für
+# clear welche automatisch und ohne mein handeln funktioniert“; vorgezogen am
+# 30.11.2026: „Bitte fable den task mit dem automatischen clear für jede session
+# so bald wie möglich zu erledigen und einzubauen“). Die Regeln unten sind die
+# Deutung des Agenten, übernommen aus tests/neon-neustart.sh.
+#   sitzungen-leeren.sh [--scharf] [<Repo-Ordner>]
+# Weg (Befund 30.11.2026, docs/sitzungen-leeren.md): Eine Sitzung lässt sich nur
+# leeren, wenn sie als interaktive Sitzung in tmux läuft (Startart
+# HALO_RC_ART=tmux in tests/mac-remote-control.sh). Dann tippt dieses Skript
+# /clear in ihr tmux-Fenster. Geleert ist belegt, wenn die Kennung des Gesprächs
+# in ~/.claude/sessions/<pid>.json danach eine andere ist. Die Unterhaltung in
+# der App bleibt dieselbe, der Name bleibt, nichts wird neu gestartet. Sitzungen
+# der alten Startart (Server) werden nur als übersprungen vermerkt.
+# Läuft alle 30 Minuten (LaunchAgent at.halo-spaces.sitzungen-leeren, Vorlage
+# tests/at.halo-spaces.sitzungen-leeren.plist) und entscheidet je Sitzung selbst.
+#
+# Sicherungen je Sitzung:
+# - erst nach dem Nachtlauf des Tages (Bericht da, Sperrdatei tot), samstags
+#   zusätzlich Doku-Prüfung und Rundgang, sonntags die Wochenprüfung;
+# - spätestens bis 12:00 (samstags 16:00), danach „übersprungen <Grund>“;
+# - nicht mitten in einer Runde: Status „idle“, seit HALO_LEEREN_RUHE Sekunden
+#   (Standard 1200) keine Statusänderung und kein Eintrag im Verlauf oder bei
+#   einem Unteragenten, kein laufender Befehl der Sitzung;
+# - keine offenen Aufträge ohne Stand-Notiz (neon: neon-stand.md, neon-board:
+#   board-stand.md; Zeile endet auf „Stand: angenommen“);
+# - neon nur, wenn der SessionStart-Hook im Checkout steht (sonst kämen die
+#   offenen Aufträge nicht zurück); comms nicht in den Stunden ihrer Läufe
+#   (9, 14, 19 Uhr);
+# - höchstens einmal je Tag und Sitzung (Marke ~/halo-nacht/leeren-<Name>.heute);
+# - Pause nur über ~/halo-nacht/pausen.txt, Routine „sitzungen-leeren“.
+# Protokoll ~/halo-nacht/sitzungen-leeren.log, je Tag und Sitzung eine Zeile
+# „geleert <Name> …“ oder „übersprungen <Name> <Grund>“ (Trockenlauf: davor
+# „TROCKEN“, eigene Marke, nichts in uebersprungen.log). Kein iPhone-Push; ein
+# gescheitertes Leeren steht als „FEHLER <Name> …“ im Protokoll und in
+# ~/halo-nacht/handeln.log.
+# Übergabe nach dem Leeren: neon, neon-board und designer bekommen Rolle und
+# offene Aufträge über den SessionStart-Hook (tests/neon-hook.sh, läuft auch bei
+# /clear); director, orga, inspector und comms lesen CLAUDE.md ihres Ordners
+# (Rolle, Stellenkarte, Gedächtnis-Datei), das Claude nach /clear neu lädt.
+emulate -L zsh
+
+SCHARF=
+[[ $1 == --scharf ]] && { SCHARF=1; shift }
+REPO=${1:-$HOME/halo-spaces}
+path=(~/.local/bin /opt/homebrew/bin /usr/local/bin $path)
+DIR=${HALO_NACHT_DIR:-$HOME/halo-nacht}
+BERICHTE=${HALO_BERICHTE_DIR:-$HOME/halo-berichte}
+AUFGABEN=${HALO_NEON_STAND:-$HOME/halo-aufgaben}
+CLAUDE_DIR=${HALO_CLAUDE_DIR:-$HOME/.claude}
+TMUX_BIN=${HALO_TMUX:-tmux}
+SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms inspector neon})
+RUHE=${HALO_LEEREN_RUHE:-1200}
+LOG=$DIR/sitzungen-leeren.log
+mkdir -p $DIR
+source ${0:A:h}/lauf-hilfen.zsh      # zeit, log, pause_aktiv
+source ${0:A:h}/vorpruefung.zsh      # uebersprungen
+
+# Zeitpunkt (für Probedaten überschreibbar: HALO_LEEREN_ZEIT="2026-11-07 09:30 6")
+jetzt() {
+  [[ -n $HALO_LEEREN_ZEIT ]] && { print -r -- $HALO_LEEREN_ZEIT; return }
+  date '+%F %H:%M %u'
+}
+
+# lief die Routine heute zu Ende? fertig <Tag> <Bericht-Name> <Sperrdatei-Name>
+fertig() {
+  [[ -e $BERICHTE/$1-$2.md ]] || return 1
+  [[ -e $DIR/$3 ]] && kill -0 $(<$DIR/$3) 2>/dev/null && return 1
+  return 0
+}
+
+# Grund aus den Läufen des Tages (leer = frei): lauf_grund <Tag> <Wochentag 1–7>
+lauf_grund() {
+  fertig $1 nachtlauf lauf.lock || { print "Nachtlauf $1 noch nicht beendet"; return }
+  if (( $2 == 6 )); then
+    fertig $1 dokupruefung doku.lock || { print "Doku-Prüfung $1 noch nicht beendet"; return }
+    fertig $1 rundgang rundgang.lock || { print "Design-Rundgang $1 noch nicht beendet"; return }
+  elif (( $2 == 7 )); then
+    fertig $1 wochenpruefung woche.lock || { print "Wochenprüfung $1 noch nicht beendet"; return }
+  fi
+}
+
+# lebende Sitzung <Name> in tmux: Ausgabe „<pid> <Kennung> <Status> <Sekunden seit
+# Statusänderung> <Ordner>“; Rückgabe 1 = nicht gefunden, 2 = läuft, aber nicht in tmux
+sitzung_info() {
+  python3 -I - $CLAUDE_DIR/sessions $1 <<'PY'
+import glob, json, os, sys, time
+ohne = False
+for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.json"))):
+    try:
+        d = json.load(open(f)); os.kill(int(d["pid"]), 0)
+    except Exception:
+        continue
+    if d.get("name") != sys.argv[2]:
+        continue
+    if not d.get("tmux"):
+        ohne = True; continue
+    alt = int(time.time() - float(d.get("statusUpdatedAt") or d.get("updatedAt") or 0) / 1000)
+    print(d["pid"], d.get("sessionId") or "?", d.get("status") or "unbekannt", alt, d.get("cwd", ""))
+    sys.exit(0)
+sys.exit(2 if ohne else 1)
+PY
+}
+
+# laufende Befehle der Sitzung (Kindprozesse mit Shell-Abbild von Claude); Rückgabe 0 = es läuft einer
+befehl_laeuft() {
+  [[ -n $HALO_LEEREN_OHNE_PS ]] && return 1
+  ps -axo ppid=,args= | awk -v p=$1 '$1 == p' | grep -q 'shell-snapshots'
+}
+
+# Grund, warum die Sitzung nicht ruhig ist (leer = ruhig): ruhe_grund <pid> <Kennung> <Status> <Sekunden> <Ordner>
+ruhe_grund() {
+  local pid=$1 sid=$2 zustand=$3 alt=$4 proj=$CLAUDE_DIR/projects/${5//[\/.]/-} frisch
+  [[ $zustand == idle ]] || { print "arbeitet gerade (Status $zustand)"; return }
+  (( alt >= RUHE )) || { print "erst seit $((alt / 60)) min ruhig (verlangt $((RUHE / 60)))"; return }
+  frisch=($proj/$sid.jsonl(N.ms-$RUHE) $proj/$sid/**/*(N.ms-$RUHE))
+  (( $#frisch )) && { print "Verlauf oder Unteragent schrieb vor weniger als $((RUHE / 60)) min"; return }
+  befehl_laeuft $pid && { print "ein Befehl der Sitzung läuft noch"; return }
+}
+
+# offene Aufträge ohne Stand-Notiz (leer = keine): stand_grund <Name>
+stand_grund() {
+  local datei nr
+  case $1 in
+    (neon) datei=$AUFGABEN/neon-stand.md ;;
+    (neon-board) datei=$AUFGABEN/board-stand.md ;;
+    (*) return ;;
+  esac
+  [[ -f $datei ]] || return
+  nr=$(grep -E '^- #[0-9]+ ' $datei | grep 'Stand: angenommen$' | sed -E 's/^- (#[0-9]+).*/\1/' | tr '\n' ' ')
+  [[ -n $nr ]] && print "offener Auftrag in ${datei:t} ohne Stand-Notiz: ${nr% }"
+}
+
+# Grund, der das Leeren von <Name> jetzt verhindert (leer = frei)
+sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
+  local name=$1 g rc INFO
+  g=$(lauf_grund $2 $3); [[ -n $g ]] && { print -r -- $g; return }
+  INFO=($(sitzung_info $name)); rc=$?
+  (( rc == 2 )) && { print "läuft noch in der alten Startart (Server), dort ist Leeren nicht möglich"; return }
+  (( rc )) && { print "Sitzung läuft nicht"; return }
+  if [[ $name == neon ]]; then
+    grep -qs neon-hook.sh $REPO/.claude/settings.json || { print "SessionStart-Hook fehlt in $REPO/.claude/settings.json"; return }
+  elif [[ $name == comms ]] && (( 10#$4 == 9 || 10#$4 == 14 || 10#$4 == 19 )); then
+    print "Stunde eines Laufs der GitHub-Kommunikation"; return
+  fi
+  g=$(ruhe_grund $INFO); [[ -n $g ]] && { print -r -- $g; return }
+  stand_grund $name
+}
+
+# /clear tippen und prüfen: leeren <Name> <pid> <alte Kennung>; Rückgabe 0 = geleert, setzt NEU
+leeren() {
+  local name=$1 ts=halo-${1//./-} i neu
+  NEU=
+  $TMUX_BIN -L $ts send-keys -t "=$ts:" -l '/clear' 2>/dev/null || return 1
+  sleep ${HALO_LEEREN_TIPP_PAUSE:-1}
+  $TMUX_BIN -L $ts send-keys -t "=$ts:" Enter 2>/dev/null || return 1
+  for i in {1..${HALO_LEEREN_WARTEN:-30}}; do
+    sleep ${HALO_LEEREN_TAKT:-2}
+    neu=(${=$(sitzung_info $name)})
+    [[ -n $neu[2] && $neu[2] != "?" && $neu[1] == $2 && $neu[2] != $3 ]] || continue
+    NEU=$neu[2]
+    # der Aufpasser der Sitzung setzt beim nächsten Start dieses Gespräch fort, nicht das alte
+    print -r -- $NEU > $DIR/sitzung-$name.id.neu && mv -f $DIR/sitzung-$name.id.neu $DIR/sitzung-$name.id
+    return 0
+  done
+  return 1
+}
+
+hauptlauf() {
+  local z tag hhmm wt h ende name grund marke vor=
+  z=(${=$(jetzt)}); tag=$z[1]; hhmm=$z[2]; wt=$z[3]; h=${hhmm%%:*}
+  pause_aktiv sitzungen-leeren >/dev/null && exit 0
+  [[ -z $SCHARF ]] && vor="TROCKEN "
+  ende=12; (( wt == 6 )) && ende=16
+  for name in $SITZUNGEN; do
+    marke=$DIR/leeren-$name.heute; [[ -z $SCHARF ]] && marke+=.trocken
+    [[ -r $marke && $(<$marke) == $tag* ]] && continue
+    grund=$(sitzung_grund $name $tag $wt $h)
+    INFO=(${=$(sitzung_info $name)})
+    if (( 10#$h >= ende )); then       # Zeitfenster vorbei: einmal vermerken
+      log "${vor}übersprungen $name ${grund:-Zeitfenster bis $ende:00 vorbei}"
+      [[ -n $SCHARF ]] && print -r -- "$(zeit) ÜBERSPRUNGEN sitzungen-leeren $name: ${grund:-Zeitfenster bis $ende:00 vorbei}" >> $UEBERSPRUNGEN_LOG
+      print -r -- "$tag ausgelassen" > $marke
+      continue
+    fi
+    [[ -n $grund ]] && continue        # nächster Versuch in 30 Minuten
+    if [[ -z $SCHARF ]]; then
+      log "TROCKEN würde leeren $name (Gespräch ${INFO[2][1,8]}, ruhig seit $((INFO[4] / 60)) min)"
+      print -r -- "$tag trocken" > $marke
+      continue
+    fi
+    print -r -- "$tag versucht" > $marke
+    if leeren $name $INFO[1] $INFO[2]; then
+      log "geleert $name (Gespräch ${INFO[2][1,8]} -> ${NEU[1,8]}, ruhig seit $((INFO[4] / 60)) min)"
+      print -r -- "$tag geleert" > $marke
+    else
+      log "FEHLER $name: /clear getippt, aber die Kennung des Gesprächs blieb ${INFO[2][1,8]}"
+      print -r -- "$(zeit) sitzungen-leeren: $name ließ sich nicht leeren (Protokoll $LOG)" >> $DIR/handeln.log
+    fi
+  done
+  exit 0
+}
+
+# HALO_LEEREN_TEST=1: nur die Funktionen laden (Probedaten-Tests)
+[[ -n $HALO_LEEREN_TEST ]] && return 0
+hauptlauf

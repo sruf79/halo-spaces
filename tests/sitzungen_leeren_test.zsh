@@ -1,0 +1,144 @@
+# Prüfung von tests/sitzungen-leeren.sh ohne Claude, ohne Netz, ohne tmux, im Wegwerf-Ordner:
+# Sitzungsdateien, Berichte, Stand-Dateien und tmux sind nachgebaut; echte Sitzungen bleiben unberührt.
+# Aufruf: zsh tests/sitzungen_leeren_test.zsh   → je Fall eine Zeile OK/FEHLER, Exitcode 1 bei einem Fehler
+emulate -L zsh
+HIER=${0:A:h}
+T=$(mktemp -d) || exit 1
+trap 'rm -rf $T' EXIT
+FEHLER=0
+ok() { print "OK      $1" }
+fehler() { print "FEHLER  $1"; FEHLER=1 }
+pruefe() { # <Name> <Bedingung>
+  local n=$1; shift
+  if eval "$@" >/dev/null 2>&1; then ok $n; else fehler $n; fi
+}
+K_ALT=11111111-0000-4000-8000-000000000000 K_NEU=22222222-0000-4000-8000-000000000000
+# tmux-Ersatz: schreibt die Aufrufe mit; bei „Enter“ bekommt die Sitzung (außer bei TMUX_STUMM) eine neue Kennung
+cat > $T/tmux <<'E'
+#!/bin/zsh
+print -r -- "$*" >> $T_DIR/tmux.args
+if [[ ${@[-1]} == Enter && -z $TMUX_STUMM ]]; then
+  name=${${2#halo-}}
+  sed -i '' "s/$K_ALT/$K_NEU/" $T_DIR/c/sessions/$name.json
+fi
+E
+chmod +x $T/tmux
+neu() {   # frische Umgebung je Fall: Nachtlauf fertig, Dienstag 1.12.2026 09:30
+  rm -rf $T/n $T/b $T/a $T/c $T/repo $T/tmux.args
+  mkdir -p $T/n $T/b $T/a $T/c/sessions $T/c/projects/-ordner $T/repo/.claude
+  export T_DIR=$T K_ALT K_NEU HALO_NACHT_DIR=$T/n HALO_BERICHTE_DIR=$T/b HALO_NEON_STAND=$T/a HALO_CLAUDE_DIR=$T/c \
+    HALO_TMUX=$T/tmux HALO_PAUSEN_DATEI=$T/n/pausen.txt HALO_UEBERSPRUNGEN_LOG=$T/n/uebersprungen.log \
+    HALO_LEEREN_OHNE_PS=1 HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
+    HALO_LEEREN_ZEIT="2026-12-01 09:30 2" HALO_LEEREN_SITZUNGEN=orga
+  unset TMUX_STUMM HALO_LEEREN_RUHE HALO_JETZT
+  : > $T/b/2026-12-01-nachtlauf.md
+  print -r -- '{"hooks":"neon-hook.sh"}' > $T/repo/.claude/settings.json
+}
+sitz() {  # <Name> <Status> <Sekunden seit Statusänderung> [ohne-tmux]: lebende Sitzung (pid dieses Tests)
+  local ms=$(( ($(date +%s) - $3) * 1000 )) tm="\"tmux\":\"halo-$1:@0.%0\","
+  [[ -n $4 ]] && tm=
+  print -r -- "{\"pid\":$$,\"sessionId\":\"$K_ALT\",\"cwd\":\"/ordner\",\"kind\":\"interactive\",$tm\"name\":\"$1\",\"status\":\"$2\",\"statusUpdatedAt\":$ms}" > $T/c/sessions/$1.json
+}
+lauf() { zsh $HIER/sitzungen-leeren.sh "$@" $T/repo >$T/aus 2>&1 }
+zeile() { grep -q -- "$1" $T/n/sitzungen-leeren.log 2>/dev/null }
+getippt() { [[ -e $T/tmux.args ]] }
+
+neu; sitz orga idle 3600
+lauf
+pruefe "Trockenlauf: frei wird nur vermerkt" 'zeile "TROCKEN würde leeren orga" && ! getippt'
+pruefe "Trockenlauf: eigene Marke, keine scharfe" '[[ -e $T/n/leeren-orga.heute.trocken && ! -e $T/n/leeren-orga.heute ]]'
+lauf
+pruefe "Trockenlauf: je Tag nur eine Zeile" '(( $(grep -c orga $T/n/sitzungen-leeren.log) == 1 ))'
+
+neu; sitz orga idle 3600
+lauf --scharf
+pruefe "scharf: /clear und Enter ins tmux der Sitzung" 'grep -q -- "-L halo-orga send-keys -t =halo-orga: -l /clear" $T/tmux.args && grep -q "Enter$" $T/tmux.args'
+pruefe "scharf: Zeile geleert mit alter und neuer Kennung" 'zeile "geleert orga (Gespräch 11111111 -> 22222222"'
+pruefe "scharf: neue Kennung für den Aufpasser gemerkt" '[[ $(<$T/n/sitzung-orga.id) == $K_NEU ]]'
+rm -f $T/tmux.args; sed -i '' "s/$K_NEU/$K_ALT/" $T/c/sessions/orga.json
+lauf --scharf
+pruefe "scharf: höchstens einmal je Tag" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-02 09:30 3"; : > $T/b/2026-12-02-nachtlauf.md
+lauf --scharf
+pruefe "scharf: am nächsten Tag wieder" 'getippt'
+
+neu; sitz orga idle 3600; rm $T/b/2026-12-01-nachtlauf.md
+lauf --scharf
+pruefe "Nachtlauf nicht fertig: wartet ohne Zeile" '! getippt && [[ ! -s $T/n/sitzungen-leeren.log ]]'
+HALO_LEEREN_ZEIT="2026-12-01 12:10 2" lauf --scharf
+pruefe "Zeitfenster vorbei: übersprungen mit Grund" 'zeile "übersprungen orga Nachtlauf 2026-12-01 noch nicht beendet" && grep -q "ÜBERSPRUNGEN sitzungen-leeren orga" $T/n/uebersprungen.log'
+: > $T/b/2026-12-01-nachtlauf.md
+HALO_LEEREN_ZEIT="2026-12-01 12:40 2" lauf --scharf
+pruefe "ausgelassen bleibt für den Tag ausgelassen" '! getippt && (( $(wc -l < $T/n/sitzungen-leeren.log) == 1 ))'
+
+neu; sitz orga idle 3600; print $$ > $T/n/lauf.lock
+lauf --scharf
+pruefe "Nachtlauf läuft noch (Sperrdatei lebt): wartet" '! getippt'
+
+neu; sitz orga idle 3600; export HALO_LEEREN_ZEIT="2026-12-05 09:30 6"; : > $T/b/2026-12-05-nachtlauf.md
+lauf --scharf
+pruefe "Samstag: wartet auf Doku-Prüfung und Rundgang" '! getippt'
+: > $T/b/2026-12-05-dokupruefung.md; : > $T/b/2026-12-05-rundgang.md
+HALO_LEEREN_ZEIT="2026-12-05 14:00 6" lauf --scharf
+pruefe "Samstag: Fenster bis 16:00" 'getippt && zeile "geleert orga"'
+
+neu; sitz orga busy 3600
+lauf --scharf
+pruefe "mitten in einer Runde: wartet" '! getippt'
+neu; sitz orga idle 300
+lauf --scharf
+pruefe "erst kurz ruhig: wartet" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
+pruefe "erst kurz ruhig bis Fensterende: Grund im Protokoll" 'zeile "übersprungen orga erst seit 5 min ruhig"'
+neu; sitz orga idle 3600; mkdir -p $T/c/projects/-ordner/$K_ALT/subagents; : > $T/c/projects/-ordner/$K_ALT/subagents/a.jsonl
+lauf --scharf
+pruefe "Unteragent schrieb gerade: wartet" '! getippt'
+touch -t 202611300100 $T/c/projects/-ordner/$K_ALT/subagents/a.jsonl
+lauf --scharf
+pruefe "Unteragent längst fertig: geleert" 'zeile "geleert orga"'
+
+neu; sitz orga idle 3600 ohne-tmux
+lauf --scharf
+pruefe "alte Startart: nichts getippt" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
+pruefe "alte Startart: übersprungen mit Grund" 'zeile "übersprungen orga läuft noch in der alten Startart"'
+neu
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
+pruefe "Sitzung läuft nicht: übersprungen mit Grund" 'zeile "übersprungen orga Sitzung läuft nicht"'
+
+neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600
+print -r -- "- #7 | 01.12. 08:00 | von Test | Probe | Stand: angenommen" > $T/a/neon-stand.md
+lauf --scharf
+pruefe "neon: offener Auftrag ohne Stand-Notiz hält auf" '! getippt'
+print -r -- "- #7 | 01.12. 08:00 | von Test | Probe | Stand: 09:00 Teil 1 fertig" > $T/a/neon-stand.md
+lauf --scharf
+pruefe "neon: Auftrag mit Stand-Notiz kommt über den Hook zurück, geleert" 'zeile "geleert neon"'
+neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600; rm $T/repo/.claude/settings.json
+lauf --scharf
+pruefe "neon: ohne SessionStart-Hook kein Leeren" '! getippt'
+
+neu; export HALO_LEEREN_SITZUNGEN=comms; sitz comms idle 3600
+lauf --scharf
+pruefe "comms: nicht in der Stunde eines Laufs (9 Uhr)" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 10:30 2" lauf --scharf
+pruefe "comms: danach geleert" 'zeile "geleert comms"'
+
+neu; export HALO_LEEREN_SITZUNGEN="orga neon"; sitz orga busy 60; sitz neon idle 3600
+lauf --scharf
+pruefe "mehrere Sitzungen: jede für sich" 'zeile "geleert neon" && ! zeile "orga"'
+
+neu; sitz orga idle 3600
+print -r -- "sitzungen-leeren 2999-12-31T00:00+01:00 Probe" > $T/n/pausen.txt
+lauf --scharf
+pruefe "Pause: nichts getan" '! getippt && [[ ! -s $T/n/sitzungen-leeren.log ]]'
+
+neu; sitz orga idle 3600; export TMUX_STUMM=1
+lauf --scharf
+pruefe "Kennung bleibt gleich: FEHLER im Protokoll und in handeln.log" 'zeile "FEHLER orga" && grep -q "orga ließ sich nicht leeren" $T/n/handeln.log && ! zeile "geleert"'
+rm -f $T/tmux.args; lauf --scharf
+pruefe "nach einem Fehler kein zweiter Versuch am selben Tag" '! getippt'
+
+pruefe "Dienstvorlage ist Trockenlauf (kein --scharf)" '! grep -q -- "<string>--scharf" $HIER/at.halo-spaces.sitzungen-leeren.plist && plutil -lint $HIER/at.halo-spaces.sitzungen-leeren.plist'
+pruefe "Startart tmux steht im Remote-Control-Skript und ist nicht Standard" 'grep -q "HALO_RC_ART:-server" $HIER/mac-remote-control.sh && zsh -n $HIER/mac-remote-control.sh'
+
+exit $FEHLER

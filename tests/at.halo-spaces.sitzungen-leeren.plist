@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Vorlage, NICHT eingerichtet (docs/sitzungen-leeren.md, Einschaltplan). Trockenlauf: so wie hier.
+     Scharf: nach einer Woche Trockenlauf ohne Fehler das Argument -scharf (mit zwei Bindestrichen) ergänzen. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>at.halo-spaces.sitzungen-leeren</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/zsh</string><string>/Users/neosky.cat/.config/halo-spaces/sitzungen-leeren.sh</string></array>
+  <key>StartInterval</key><integer>1800</integer>
+  <key>RunAtLoad</key><false/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>/Users/neosky.cat/Library/Logs/halo-sitzungen-leeren.log</string>
+  <key>StandardErrorPath</key><string>/Users/neosky.cat/Library/Logs/halo-sitzungen-leeren.log</string>
+</dict>
+</plist>

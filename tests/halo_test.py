@@ -12714,12 +12714,12 @@ def server_checks(m, results):
 
         def undo_send():
             # Senden rückgängig: Fenster verschwindet sofort, unten „Senden rückgängig“, nichts geht hinaus; rückgängig →
-            # Fenster wieder da; erneut senden → nach der Wartezeit beim Server, Fenster zu (Wartezeit hier 2 s)
+            # Fenster wieder da; erneut senden → nach der Wartezeit beim Server, Fenster zu (Wartezeit hier 3 s)
             before = len(servers.smtp.sent)
             res = m.js(r"""
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const acc = MailServices.accounts.getAccount("%s");
-              Services.prefs.setIntPref("extensions.mailcards.undoSend", 6);
+              Services.prefs.setIntPref("extensions.mailcards.undoSend", 3);
               const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
               const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
               fields.to = "ziel@example.invalid"; fields.subject = "Halo Rueckholprobe"; fields.body = "Noch nicht senden.";
@@ -12732,6 +12732,7 @@ def server_checks(m, results):
               cw.addEventListener("compose-send-message", e => out.types.push([e.detail?.msgType, e.defaultPrevented]), false);
               const cl = { observe: m => { if (m instanceof Ci.nsIScriptError && m.flags == 0) out.errs.push(m.errorMessage.slice(0, 160)); } };
               Services.console.registerListener(cl);
+              const tSend = Date.now();
               cw.goDoCommand("cmd_sendNow");
               const bar = await until(() => d.getElementById("mcUndoSend"), 4000);
               // (Windows und Linux ohne Fenstermanager melden das versteckte Fenster nicht – nur kurz warten)
@@ -12741,8 +12742,11 @@ def server_checks(m, results):
               bar?.querySelector(".mc-us-undo").click(); await until(() => !cw.document.hidden, 2000);
               out.undone = { visible: visible(), closed: cw.closed, bar: !!d.getElementById("mcUndoSend") };
               w.__mcUndoWin = cw;
+              out.seit = Date.now() - tSend;
               return out;""" % key)
-            time.sleep(7)
+            # Beobachtungsfenster (es soll nichts geschehen): bis Wartezeit 3 s + 2,5 s Rand nach dem Senden – so viel Rand
+            # wie früher (Wartezeit 6 s, Rückgängig nach rund 1,5 s, danach 7 s), nach Rückgängig darf nichts hinausgehen
+            time.sleep(max(0.0, 3 + 2.5 - res.get("seit", 0) / 1000))
             after_undo = len(servers.smtp.sent) - before
             res2 = m.js(r"""
               const cw = w.__mcUndoWin; delete w.__mcUndoWin;

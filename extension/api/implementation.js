@@ -13930,11 +13930,7 @@ class CardEnhancer {
           const view = a3?.gDBView;
           try {
             if (view && view.sortType == Ci.nsMsgViewSortType.byFlagged) {
-              // gleiche Sortierung noch einmal ist in Thunderbird wirkungslos –
-              // kurz nach Datum, dann wieder nach Stern
-              const order = view.sortOrder, column = a3.gViewWrapper.primarySortColumnId;
-              view.sort(Ci.nsMsgViewSortType.byDate, order);
-              a3.gViewWrapper.sort(column, order);
+              this.resortView(a3);
             }
           } catch (e) {
             log("resort starred", e);

@@ -767,8 +767,39 @@ class EnhancerMailliste {
       }
     });
     mo.observe(tree, { subtree: true, characterData: true, childList: true });
+    // Antwort in eine ältere Konversation bei einer Sortierung, die nicht nach
+    // Datum geht (z. B. nach Stern, „Markiert zuerst“): Thunderbird hängt die
+    // Mail an den Faden, lässt ihn aber an seinem alten Platz weit unten – erst
+    // ein Neuaufbau (Ordnerwechsel) rückt ihn nach oben. Betrifft jeden Ordner,
+    // spürbar vor allem in „All Inboxes“. Hier gleich neu sortieren
+    // viele Mails auf einmal (Abgleich): einmal für alle sortieren
+    let resort = 0, arrived = [];
+    const threadArrival = hdr => {
+      const view = win.gDBView, wrapper = win.gViewWrapper;
+      if (!view || !wrapper?.showThreaded || view.sortType == Ci.nsMsgViewSortType.byDate) {
+        return;
+      }
+      if (hdr.folder != win.gFolder && !(wrapper._underlyingFolders || []).includes(hdr.folder)) {
+        return;
+      }
+      arrived.push(hdr);
+      resort ||= win.setTimeout(() => {
+        const hdrs = arrived;
+        resort = 0;
+        arrived = [];
+        try {
+          // nur, wenn eine Mail zu einem Faden mit älteren Mails gehört
+          if (hdrs.some(h => (win.gDBView?.getThreadContainingMsgHdr(h)?.numChildren ?? 0) > 1)) {
+            this.resortView(win);
+          }
+        } catch (e) {
+          log("resort arrival", e);
+        }
+      }, 200);
+    };
     const listener = {
       msgAdded: hdr => {
+        threadArrival(hdr);
         if (hdr.folder != win.gFolder || motionMs(250) <= 1) {
           return;
         }
@@ -791,6 +822,39 @@ class EnhancerMailliste {
       MailServices.mfn.removeListener(listener);
       delete tree.__mcArrivals;
     });
+  }
+
+  // Liste in gleicher Sortierung neu einordnen (Auswahl und gewählte Mail
+  // bleiben). Dieselbe Sortierung noch einmal ist in Thunderbird wirkungslos –
+  // daher kurz nach der Nebensortierung, dann wieder nach der Hauptsortierung;
+  // so bleibt auch die Nebensortierung samt Richtung erhalten. In
+  // Sammel- und Suchordnern klappt Thunderbirds Sortieren alle Fäden auf –
+  // zugeklappte Fäden danach wieder zuklappen
+  resortView(a3) {
+    const view = a3?.gDBView, wrapper = a3?.gViewWrapper;
+    if (!view || !wrapper) {
+      return;
+    }
+    const T = Ci.nsMsgViewSortType;
+    const order = view.sortOrder, column = wrapper.primarySortColumnId;
+    let [type2, order2] = [view.secondarySortType, view.secondarySortOrder];
+    if (type2 == view.sortType || type2 == T.byNone || type2 == T.byCustom) {
+      [type2, order2] = [view.sortType == T.byDate ? T.byId : T.byDate, Ci.nsMsgViewSortOrder.descending];
+    }
+    const closed = [];
+    for (let i = 0; i < view.rowCount; i++) {
+      if (view.isContainer(i) && !view.isContainerOpen(i)) {
+        closed.push(view.getMsgHdrAt(i));
+      }
+    }
+    view.sort(type2, order2);
+    wrapper.sort(column, order);
+    for (const hdr of closed) {
+      const i = view.findIndexOfMsgHdr(hdr, false);
+      if (i >= 0 && view.isContainer(i) && view.isContainerOpen(i)) {
+        view.toggleOpenState(i);
+      }
+    }
   }
 
   // Schnellfilter-Leiste nie zeigen: Thunderbirds Befehle dafür (Knopf in

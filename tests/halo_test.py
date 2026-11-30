@@ -3707,6 +3707,82 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: neu eingegangene Mail erscheint in der gewählten Konversation, Einzelmail wird mit Antwort zur Konversation, kein Ordner-Hinweis bei eingeschalteter Suche", conversation_arrival, results)
 
+    def all_inboxes_arrival():
+        # Antwort in eine ältere Konversation, Liste nach Stern sortiert (Markierte oben, darunter nach Datum): Thunderbird
+        # hängt die Mail an den Faden, lässt ihn aber weit unten an seinem alten Platz – in „All Inboxes“ mit vielen Mails
+        # war die neue Mail damit nicht zu sehen, erst ein Neuaufbau rückte sie nach oben. Erwartet: der Faden steht
+        # sofort dort, wo er nach einem Ordnerwechsel stünde, gewählte Mail und Nebensortierung (Datum, neueste zuerst)
+        # bleiben; ebenso im einzelnen Posteingang. Stern setzen ordnet neu ein, ohne die Nebensortierung umzudrehen
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { SmartMailboxUtils } = ChromeUtils.importESModule("resource:///modules/SmartMailboxUtils.sys.mjs");
+          const { ThreadPaneColumns } = ChromeUtils.importESModule("chrome://messenger/content/ThreadPaneColumns.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
+          const lroot = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!lroot.containsChildNamed("Inbox")) lroot.createSubfolder("Inbox", null);
+          const inbox = await until(() => lroot.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+          const smart = await until(() => SmartMailboxUtils.getSmartMailbox().rootFolder.descendants.find(f => f.getFlag(Ci.nsMsgFolderFlags.Inbox)), 10000);
+          const mail = (subject, id, refs, minutesAgo) => unescape(encodeURIComponent(["From - Sat Oct 17 10:00:00 2026", "From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>",
+            `Subject: ${subject}`, `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text ${id}.`, ""].join("\r\n")));
+          const add = (...a) => inbox.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          const find = id => [...inbox.messages].find(h => h.messageId == id + "@example.invalid");
+          const a3 = await toMail();
+          const col = key => ThreadPaneColumns.getDefaultColumns().find(c => c.sortKey == key).id;
+          const O = Ci.nsMsgViewSortOrder;
+          const v = () => a3.gDBView;
+          const rows = run => [...Array(v().rowCount).keys()].map(i => v().getMsgHdrAt(i)?.messageId || "").filter(id => id.includes(run))
+            .map(id => id.split("@")[0].split("-").pop());
+          const sortState = () => [v().sortType, v().sortOrder, v().secondarySortType, v().secondarySortOrder];
+          // „All Inboxes“ wählbar erst, wenn seine Zeile in der Ordnerliste steht (Sammelordner kommen mit dem Posteingang)
+          const zeile = f => [...a3.document.querySelectorAll('#folderTree li[is="folder-tree-row"]')].find(l => l.uri == f.URI);
+          const show = async (f, run) => { await until(() => zeile(f), 8000); a3.displayFolder(f.URI);
+            if (!(await until(() => a3.gFolder?.URI == f.URI && v() && !a3.gViewWrapper.searching, 8000))) {
+              throw new Error(`${f.URI} nicht angezeigt: ${JSON.stringify({ g: a3.gFolder?.URI, zeile: !!zeile(f), modes: a3.folderPane?.activeModes, rows: v()?.rowCount })}`);
+            }
+            await ruhig(600);
+            a3.gViewWrapper.showThreaded = true; await ruhig(300); a3.threadTree.selectedIndex = -1; a3.goDoCommand?.("cmd_collapseAllThreads"); await ruhig(300);
+            if (!(await until(() => rows(run).length >= 3, 8000))) {
+              throw new Error(`Testmails fehlen in ${f.URI}: ${JSON.stringify({ rows: v().rowCount, flags: v().viewFlags, filter: a3.gViewWrapper.search?.hasSearchTerms, mine: rows(run) })}`);
+            } };
+          const out = {};
+          for (const [name, folder] of [["sammel", smart], ["eingang", inbox]]) {
+            const run = "hs" + name + Date.now().toString(36);
+            // alter Faden (vor 4 und 3 Tagen), neuere Einzelmail, markierte Mail
+            add("Halo Sammel Faden", `${run}-1`, null, 6000); add("Re: Halo Sammel Faden", `${run}-2`, `${run}-1`, 5000);
+            add("Halo Sammel Neuer", `${run}-n`, null, 60); add("Halo Sammel Stern", `${run}-s`, null, 3000);
+            await bis(() => find(`${run}-s`), "Testmails", 5000);
+            inbox.markMessagesFlagged([find(`${run}-s`)], true);
+            await show(folder, run);
+            a3.gViewWrapper.sort(col("byDate"), O.descending); a3.gViewWrapper.sort(col("byFlagged"), O.ascending); await ruhig(400);
+            a3.goDoCommand?.("cmd_collapseAllThreads"); await ruhig(300);
+            a3.threadTree.selectedIndex = v().findIndexOfMsgHdr(find(`${run}-n`), false); await ruhig(400);
+            const r = { sort: sortState(), vorher: rows(run) };
+            add("Re: Halo Sammel Faden", `${run}-3`, `${run}-2`, 0);
+            await bis(() => find(`${run}-3`), "Antwort", 5000);
+            await until(() => rows(run)[1] == "1", 3000); await ruhig(400);
+            r.nach = rows(run); r.sortNach = sortState(); r.gewaehlt = v().hdrForFirstSelectedMessage?.messageId?.split("@")[0].split("-").pop();
+            // Stern setzen ordnet neu ein, Nebensortierung bleibt Datum, neueste zuerst
+            inbox.markMessagesFlagged([find(`${run}-n`)], true); await ruhig(800);
+            r.stern = rows(run); r.sortStern = sortState();
+            // Vergleich: Neuaufbau
+            a3.displayFolder(lroot.getChildNamed("Trash").URI); await ruhig(500);
+            await show(folder, run); r.neuaufbau = rows(run);
+            out[name] = r;
+            a3.threadTree.selectedIndex = -1;
+            inbox.deleteMessages([...inbox.messages].filter(h => h.messageId.includes(run)), null, true, false, null, false); await ruhig(500);
+          }
+          a3.gViewWrapper.sort(col("byDate"), O.descending);
+          return out;""")
+        ok = True
+        for r in res.values():
+            ok = ok and (r.get("sort") == [26, 1, 18, 2] and r.get("vorher") == ["s", "n", "1"]
+                         and r.get("nach") == ["s", "1", "n"] and r.get("sortNach") == [26, 1, 18, 2] and r.get("gewaehlt") == "n"
+                         and r.get("stern") == ["n", "s", "1"] and r.get("sortStern") == [26, 1, 18, 2] and r.get("neuaufbau") == r.get("stern"))
+        return ok, f"{res}"
+    check("Mail: Antwort in eine ältere Konversation rückt bei Sortierung nach Stern sofort nach oben (All Inboxes und Posteingang), Auswahl und Nebensortierung bleiben", all_inboxes_arrival, results)
+
     def conversation_right_mail():
         # GitHub #60: die Karten zeigen die gewählte Mail – auch wenn sie in einer langen Konversation weiter unten
         # liegt und die Karten darüber erst nach dem Hinscrollen fertig laden (wachsen)

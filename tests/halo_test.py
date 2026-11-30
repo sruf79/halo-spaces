@@ -3264,10 +3264,11 @@ def reading_checks(m, results):
           const hdrs = f => [...f.messages];
           GlodaMsgIndexer.indexMessages([...hdrs(eingang), ...hdrs(gesendet)].map(h => [h.folder, h.messageKey]));
           const first = hdrs(eingang).find(h => h.messageId == "halo-konv-1@example.invalid");
-          for (let i = 0; i < 60; i++) { const ok = await new Promise(r => Gloda.getMessageCollectionForHeader(first, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {},
+          // Gloda-Index abfragen im 100-ms-Takt, höchstens 30 s wie früher (300 × 100 statt 60 × 500 ms)
+          for (let i = 0; i < 300; i++) { const ok = await new Promise(r => Gloda.getMessageCollectionForHeader(first, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {},
               onQueryCompleted: c => { const conv = c.items[0]?.conversation; if (!conv) return r(false);
                 conv.getMessagesCollection({ onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: m => r(m.items.filter(x => x.folderMessage).length >= 2) }); } }));
-            if (ok) break; await wait(500); }
+            if (ok) break; await wait(100); }
           const a3 = await toMail(); a3.displayFolder(eingang.URI); await bis(() => a3.gFolder?.URI == eingang.URI && a3.gDBView?.rowCount >= 2, "Ordner KonvEingang", 6000); await ruhig(900);
           a3.gViewWrapper.showThreaded = true; await ruhig(500);
           const select = id => { const i = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == id); a3.threadTree.selectedIndex = i ?? -1; return i; };
@@ -3529,7 +3530,8 @@ def reading_checks(m, results):
           GlodaMsgIndexer.indexMessages([h1, h2, h3].map(h => [h.folder, h.messageKey]));
           const indexed = h => new Promise(r => Gloda.getMessageCollectionForHeader(h, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {},
             onQueryCompleted: c => r(c.items.length > 0) }));
-          for (let i = 0; i < 60 && !((await indexed(h1)) && (await indexed(h2)) && (await indexed(h3))); i++) await wait(500);
+          // Gloda im 100-ms-Takt, höchstens 30 s wie früher (300 × 100 statt 60 × 500 ms)
+          for (let i = 0; i < 300 && !((await indexed(h1)) && (await indexed(h2)) && (await indexed(h3))); i++) await wait(100);
           const out = { indexed: (await indexed(h1)) && (await indexed(h3)) };
           // veralteter Index: Abfrage nach Ordner und Schlüssel trifft eine andere Mail
           const orig = Gloda.getMessageCollectionForHeader;
@@ -3586,7 +3588,8 @@ def reading_checks(m, results):
           const hdr = id => [...f.messages].find(h => h.messageId == id + "@example.invalid");
           GlodaMsgIndexer.indexMessages([...f.messages].map(h => [h.folder, h.messageKey]));
           const indexed = h => new Promise(r => Gloda.getMessageCollectionForHeader(h, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: c => r(c.items.length > 0) }));
-          for (let i = 0; i < 60 && !((await indexed(hdr("halo-ank-1"))) && (await indexed(hdr("halo-ank-2")))); i++) await wait(500);
+          // Gloda im 100-ms-Takt, höchstens 30 s wie früher (300 × 100 statt 60 × 500 ms)
+          for (let i = 0; i < 300 && !((await indexed(hdr("halo-ank-1"))) && (await indexed(hdr("halo-ank-2")))); i++) await wait(100);
           const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 2, "Ordner KonvNeuEin", 6000); await ruhig(900);
           a3.gViewWrapper.showThreaded = true; await ruhig(500); a3.threadTree.selectedIndex = -1; a3.goDoCommand?.("cmd_collapseAllThreads"); await ruhig(500);
           const pane = a3.document.getElementById("messagePane");
@@ -3712,7 +3715,8 @@ def reading_checks(m, results):
           GlodaMsgIndexer.indexMessages(hs.map(h => [h.folder, h.messageKey]));
           const indexed = h => new Promise(r => Gloda.getMessageCollectionForHeader(h, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {},
             onQueryCompleted: c => r(c.items.length > 0) }));
-          for (let i = 0; i < 60 && !(await Promise.all(hs.map(indexed))).every(Boolean); i++) await wait(500);
+          // Gloda im 100-ms-Takt, höchstens 30 s wie früher (300 × 100 statt 60 × 500 ms)
+          for (let i = 0; i < 300 && !(await Promise.all(hs.map(indexed))).every(Boolean); i++) await wait(100);
           const PREF = "mail.thread.conversation.enabled";
           const had = Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getBoolPref(PREF) : null;
           const out = {};
@@ -12779,7 +12783,8 @@ def server_checks(m, results):
               const out = { button: !!btn && btn.getBoundingClientRect().width > 0 };
               popup.dispatchEvent(new cw.Event("popupshowing"));
               out.menu = [...popup.querySelectorAll("menuitem")].map(i => i.getAttribute("label"));
-              SL.schedule(cw, new Date(Date.now() + 3000));
+              const due = Date.now() + 3000;
+              SL.schedule(cw, new Date(due));
               out.closed = !!(await until(() => cw.closed, 10000));
               // ESR 153 kennt getOrCreateDraftsFolderAsync noch nicht (wie SendLater.draftFolders)
               const ident = acc.defaultIdentity;
@@ -12791,7 +12796,9 @@ def server_checks(m, results):
               for (let t = 0; t < 30 && !found; t++) { try { drafts.updateFolder(null); } catch {}; await wait(300);
                 found = [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Spaeter"); }
               out.draft = found ? { at: !!Number(found.getStringProperty("x-halo-send-at")) } : null;
-              await wait(3500);
+              // Zeit soll vergehen: bis 500 ms nach dem geplanten Zeitpunkt (wie früher mindestens; die feste Pause von
+              // 3,5 s lief erst nach dem Schließen und der Suche nach dem Entwurf an)
+              await wait(Math.max(0, due + 500 - Date.now()));
               await SL.check(true);
               Services.prefs.clearUserPref("extensions.mailcards.undoSend");
               return out;""" % (ADDON_ID, key))
@@ -12917,11 +12924,14 @@ def server_checks(m, results):
               inner?.dispatchEvent(new a3.Event("popupshowing"));
               out.items = inner ? inner.querySelectorAll("menuitem").length : 0;
               const hdr = a3.gDBView.getMsgHdrAt(find());
-              await R.remind([hdr], new Date(Date.now() + 2000));
+              const due = Date.now() + 2000;
+              await R.remind([hdr], new Date(due));
               const box = await until(() => root.containsChildNamed("Remind Me") && root.getChildNamed("Remind Me"), 8000);
               out.moved = !!(await until(() => { try { box.updateFolder(null); } catch {} return box?.msgDatabase?.getMsgHdrForMessageID("srv-remind@example.invalid"); }, 10000));
               out.gone = find() < 0;
-              await wait(2500);
+              // Zeit soll vergehen: bis 500 ms nach der Fälligkeit (wie früher mindestens; die feste Pause von 2,5 s lief
+              // erst nach dem Verschieben an, das schon einen Teil der Zeit braucht)
+              await wait(Math.max(0, due + 500 - Date.now()));
               await R.check();
               const back = await until(() => { inbox.updateFolder(a3.msgWindow); return inbox.msgDatabase.getMsgHdrForMessageID("srv-remind@example.invalid"); }, 15000);
               out.back = !!back; out.unread = back ? !back.isRead : null;
@@ -22612,7 +22622,8 @@ Neu
           const doc = dlg.document, cs = el => dlg.getComputedStyle(el);
           const out = {};
           try {
-            dlg.addWidgetFor(e1, e1.getAlarms()[0]); await wait(700);
+            // Mitteilung gebaut (Datumsfeld von halo.spaces da), höchstens 700 ms wie früher die feste Pause, dann Ruhe
+            dlg.addWidgetFor(e1, e1.getAlarms()[0]); await until(() => doc.querySelector("#alarm-richlist > richlistitem .mc-alarm-date"), 700); await ruhig(400);
             const item = doc.querySelector("#alarm-richlist > richlistitem");
             const box = item?.querySelector(".mc-alarm-date");
             // Mitteilung wie Apple Kalender: Kalender als Kopf, Pfeil rechts oben, Knöpfe nebeneinander unten rechts,
@@ -22637,7 +22648,8 @@ Neu
                         bg: item ? cs(item).backgroundColor : null, allBar: cs(doc.getElementById("alarm-actionbar")).display,
                         card: doc.documentElement.hasAttribute("mc-alarm-card"), monthColor: box ? cs(box.firstChild).color : null,
                         fits: item ? item.getBoundingClientRect().bottom <= dlg.innerHeight + 1 : false };
-            dlg.addWidgetFor(e2, e2.getAlarms()[0]); await wait(700);
+            // zweite Mitteilung samt Datumsfeld da, höchstens 700 ms wie früher die feste Pause, dann Ruhe
+            dlg.addWidgetFor(e2, e2.getAlarms()[0]); await until(() => doc.querySelectorAll("#alarm-richlist > richlistitem .mc-alarm-date").length >= 2, 700); await ruhig(400);
             const bb = [...doc.querySelectorAll("#alarm-actionbar button")].map(b => b.getBoundingClientRect()).filter(r => r.height);
             out.two = { allBar: cs(doc.getElementById("alarm-actionbar")).display, days: [...doc.querySelectorAll(".mc-alarm-day")].map(e => e.textContent).sort(),
                         gap: bb.length ? [Math.round(dlg.innerHeight - Math.max(...bb.map(r => r.bottom))), Math.round(dlg.innerWidth - Math.max(...bb.map(r => r.right)))] : null };
@@ -24547,7 +24559,8 @@ Neu
           GlodaMsgIndexer.indexMessages([...A.messages, ...B.messages].map(h => [h.folder, h.messageKey]));
           const known = () => new Promise(r => { const q = Gloda.newQuery(GlodaConstants.NOUN_MESSAGE); q.fulltextMatches('"pelikan*"');
             q.getCollection({ onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: c => r(c.items.length) }); });
-          for (let i = 0; i < 60 && (out.indexed = await known()) < 3; i++) await wait(500);
+          // Gloda im 100-ms-Takt, höchstens 30 s wie früher (300 × 100 statt 60 × 500 ms)
+          for (let i = 0; i < 300 && (out.indexed = await known()) < 3; i++) await wait(100);
           if (out.indexed < 3) return out;
           // ganz neue Mail, die Gloda evtl. noch nicht kennt – die Ordnersuche ergänzt sie
           if (![...A.messages].some(h => h.messageId.startsWith("index-5"))) { la.addMessage(mail("index-5", "Pelikan ganz neu", "Neu.")); await bis(() => [...A.messages].some(h => h.messageId.startsWith("index-5")), "Mail index-5 gespeichert", 3000); await ruhig(600); }
@@ -26385,11 +26398,18 @@ Neu
           const L = "toolkit.legacyUserProfileCustomizations.stylesheets", E = "extensions.mailcards.earlyTheme";
           const read = async () => (await IOUtils.exists(path)) ? (await IOUtils.readUTF8(path)).slice(0, 200) : null;
           const out = { default: Services.prefs.getBoolPref(E, false), before: await read() };
-          Services.prefs.setBoolPref(E, true); for (let i = 0; i < 40 && !(await IOUtils.exists(path)); i++) await wait(100); await wait(600);
+          // fertig geschrieben = eigene Kopfzeile und Design in der Datei, Laden eingeschaltet (höchstens 600 ms wie früher
+          // die feste Pause; IOUtils ist asynchron, darum eine eigene Schleife statt until())
+          const fertig = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end && !(await fn().catch(() => false))) await wait(50); };
+          Services.prefs.setBoolPref(E, true); for (let i = 0; i < 40 && !(await IOUtils.exists(path)); i++) await wait(100);
+          await fertig(async () => Services.prefs.getBoolPref(L, false) && (await IOUtils.exists(path))
+            && (await IOUtils.readUTF8(path)).startsWith("/* halo.spaces: automatisch geschrieben")
+            && (await IOUtils.readUTF8(path)).includes("halo.spaces – ruhiges Design für Thunderbird"), 600);
           const on = await read(); out.on = { head: on?.split("\n")[0], legacy: Services.prefs.getBoolPref(L, false),
                                               design: (await IOUtils.readUTF8(path)).includes("halo.spaces – ruhiges Design für Thunderbird") };
-          Services.prefs.setBoolPref(E, false); await wait(800);
-          out.off = { file: await IOUtils.exists(path), legacy: Services.prefs.getBoolPref(L, false), set: Services.prefs.prefHasUserValue(L) };
+          // aus: Datei weg und Einstellung zurückgesetzt, höchstens 800 ms wie früher die feste Pause
+          Services.prefs.setBoolPref(E, false); await fertig(async () => !Services.prefs.prefHasUserValue(L) && !(await IOUtils.exists(path)), 800);
+          out.off ={ file: await IOUtils.exists(path), legacy: Services.prefs.getBoolPref(L, false), set: Services.prefs.prefHasUserValue(L) };
           // eigene userChrome.css des Nutzers: nie überschreiben, nie löschen
           await IOUtils.makeDirectory(PathUtils.join(PathUtils.profileDir, "chrome"), { ignoreExisting: true });
           await IOUtils.writeUTF8(path, "/* meine eigene */\n");
@@ -27353,7 +27373,8 @@ Neu
           book.addCard(VCardUtils.vCardToAbCard("BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nFN:Halo Applekontakt\\r\\nBDAY;X-APPLE-OMIT-YEAR=1604:1604-08-15\\r\\nEND:VCARD\\r\\n"));
           // der Kalender wird 3 s nach der Änderung neu gefüllt
           let c = null;
-          for (let i = 0; i < 30 && !c; i++) { await wait(500); c = cal.manager.getCalendarById(Services.prefs.getStringPref("extensions.mailcards.birthdayCalendarId", "")); }
+          // im 100-ms-Takt, höchstens 15 s wie früher (150 × 100 statt 30 × 500 ms)
+          for (let i = 0; i < 150 && !c; i++) { await wait(100); c = cal.manager.getCalendarById(Services.prefs.getStringPref("extensions.mailcards.birthdayCalendarId", "")); }
           if (!c) return { calendar: false };
           let all = [];
           for (let i = 0; i < 20; i++) {

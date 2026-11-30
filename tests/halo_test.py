@@ -12864,7 +12864,14 @@ def server_checks(m, results):
               }
               return { left: R.list().filter(e => e.id == ID).length };""")
             back = sum(mid.encode() in x.raw for x in servers.imap.boxes["Archive"].messages if "\\Deleted" not in x.flags)
-            ok = res2.get("left") == 1 and in_box == 1 and res3.get("left") == 0 and back == 1
+            # aufräumen: die Mail zurück in den Posteingang („Konto lokal archivieren“ zählt später die Mails in „Archive“)
+            res3["cleanup"] = m.js(setup + r"""
+              const archive = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Archive);
+              const hdr = await until(() => { try { archive.updateFolder(null); } catch {} return archive.msgDatabase.getMsgHdrForMessageID(ID); }, 10000);
+              if (!hdr) return false;
+              await R.move(archive, [hdr], inbox);
+              return !!(await until(() => { try { archive.updateFolder(null); } catch {} return !archive.msgDatabase.getMsgHdrForMessageID(ID); }, 10000));""")
+            ok = res2.get("left") == 1 and in_box == 1 and res3.get("left") == 0 and back == 1 and res3.get("cleanup")
             return ok, f"{res} abgelehnt: {res2}, in Remind Me: {in_box}; danach: {res3}, in Archive: {back}; IMAP: {servers.imap.log[-6:]}"
         check("Testkonto: Erinnern – lehnt der Server das Zurückschieben ab, bleibt die Erinnerung samt Mail in „Remind Me“ und klappt beim nächsten Versuch", remind_move_rejected, results)
 

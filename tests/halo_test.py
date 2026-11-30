@@ -19452,8 +19452,8 @@ Neu
                   // 46249211367, alle drei Kanäle rot). So steht „eng“ in jedem Lauf an der Mindestbreite der Leseansicht
                   const breit = Math.min(1900, w.screen.availWidth);
                   w.resizeTo(breit, 900); await toMail(); await until(() => w.outerWidth >= breit - 2, 3000); await ruhig(800);
-                  w.resizeTo(width, 900);
-                  const a3 = await toMail(); await wait(1500);
+                  await groesse(width, 900, 1500);
+                  const a3 = await toMail();
                   // Auskunft (Diagnose CI 22.11.2026, Linux: Mailliste 39 px gestaucht): Fensterbreite gewünscht/erreicht,
                   // Breite der Mailansicht, Today-Pane offen und breit
                   const tpP = d.getElementById("today-pane-panel");

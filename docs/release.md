@@ -4,7 +4,7 @@ Release in voller Länge (Ablauf, Marke, Hotfix, `publish.sh`, Bericht, Issues, 
 
 ## Höchstens zwei Releases pro Tag (Probe)
 
-**Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe ohne seinen Satz, gilt wieder eines) (im Volldampf Zwischen-Releases nach Abschnitt „Volldampf“). Was nach dem Tag-Release fertig wird, wartet auf den nächsten Nachtlauf. Notfall-Release nur bei einem schweren Fehler bei Nutzern. (Herkunft der Grundregel „höchstens ein reguläres Release pro Tag“: Freigabe des Maintainers vom 9.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`; gilt zusätzlich zu „Wann“ unten. Herkunft der Probe: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“, Bericht `~/halo-berichte/2026-11-30-release-entscheidung-fable.md`.)
+**Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe am Mi 9.12. ohne seinen Satz, gilt ab Do 10.12. wieder eines) (im Volldampf Zwischen-Releases nach Abschnitt „Volldampf“). Was nach dem Tag-Release fertig wird, wartet auf den nächsten Nachtlauf. Notfall-Release nur bei einem schweren Fehler bei Nutzern. (Herkunft der Grundregel „höchstens ein reguläres Release pro Tag“: Freigabe des Maintainers vom 9.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`; gilt zusätzlich zu „Wann“ unten. Herkunft der Probe: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“, Bericht `~/halo-berichte/2026-11-30-release-entscheidung-fable.md`.)
 
 ## Tag-Release (Probe 3.–9.12.2026)
 
@@ -30,7 +30,7 @@ Das Tag-Release und das Release unter Tage (unten) schließen sich aus: je Tag n
 
 **Messgrößen** (inspector, So 6.12. Zwischenstand, Do 10.12. Schluss): Stunden von Commit bis Release (Mitte; Ziel 16 oder weniger, heute 25); Releases je Woche; Minuten Mac mini je Tag-Release (Ziel 60 oder weniger); Wartezeit der Tagesroutine; Zahl der ausgefallenen Tag-Releases mit Grund; Korrektur-Releases; Kontingent je Release.
 
-**Nach der Probe:** Die Auswertung macht am Do 10.12. ein Fable-Agent (Opus, wenn der Fable-Anteil knapp ist). Ohne Abbruchgrund läuft die Probe weiter, bis der Maintainer geantwortet hat.
+**Nach der Probe:** Die Auswertung macht am Do 10.12. ein Fable-Agent (Opus, wenn der Fable-Anteil knapp ist). Die Probe endet am Mi 9.12.2026 auch ohne Abbruchgrund: ohne Satz des Maintainers gilt ab Do 10.12. wieder höchstens ein reguläres Release pro Tag (kein Tag-Release), bis er anders entscheidet. Die Auswertung ist nur eine Empfehlung an ihn.
 
 ## Volldampf: mehrere Releases je Tag, Zwischen-Release
 

@@ -201,8 +201,8 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   erst beheben. `update_test.py` läuft vor der Marke mit, rot heißt kein Release. Rote Release-CI:
   Rücknahme nur über `tests/rot-nebenzweig.sh` (`docs/release.md`).
 - **Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release
-  (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe ohne seinen Satz,
-  gilt wieder eines) (im Volldampf Zwischen-Releases nach `docs/release.md` „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
+  (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe am Mi 9.12. ohne seinen
+  Satz, gilt ab Do 10.12. wieder eines) (im Volldampf Zwischen-Releases nach `docs/release.md` „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
 - **Hotfix** nur auf ausdrückliche Anweisung des Maintainers und nur ohne Änderung am Aussehen:
   `HOTFIX="<Muster>" ./release.sh x.y.z`.
 - Zwischen `release.sh` und `publish.sh` nicht neu bauen (sonst passt der Hash nicht). Meldet

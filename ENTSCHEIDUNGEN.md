@@ -1255,3 +1255,5 @@ Inhalt (Angaben von orga, kein Wortlaut des Maintainers):
 4. Erinnerungen zwischen 01:30 und 09:00 warten bis 09:00.
 5. Vereinbar mit der Aussage vom 15.11. Klasse C, Umsetzung nicht vor Di 1.12. 09:00.
 Der Regeltext für `AGENTS.md` und `docs/alltagsmodus.md` steht im Bericht (Abschnitt „Regeländerung“); er wird noch nicht übernommen, das folgt mit der Umsetzung von Stufe 1.
+
+Ergänzung zu Punkt 2 (1.12.2026 kurz nach Mitternacht, Maintainer in der Sitzung director, über orga im Auftrag des directors übermittelt, neon hat es nicht selbst gehört): Stufe 2 (Erinnerung und Mahnung im Leitstand) kommt frühestens Di 15.12.2026, Klasse C. Auf die Frage „ab 10.12. oder ab 15.12.“ lautet der Wortlaut des Maintainers: „15.12“.

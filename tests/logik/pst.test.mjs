@@ -307,3 +307,50 @@ test("PST: Korrekturen an der gebündelten Bibliothek sind drin (tools/pst-bundl
   assert.ok(src.includes("BTHHEADER über den Verweis suchen"));
   assert.ok(!src.includes("const headerNodeInfo = this.getNodeInfo(32);"));
 });
+
+test("PST: zweite Datei nach „Zurück“ bleibt lesbar, wenn die erste geschlossen wird", () => {
+  const { PstFs, PstImport } = lade();
+  const offen = new Set();
+  PstFs.openSync = () => {
+    const fd = PstFs.next++;
+    PstFs.files.set(fd, {});
+    offen.add(fd);
+    return fd;
+  };
+  PstFs.closeSync = fd => {
+    PstFs.files.delete(fd);
+    offen.delete(fd);
+  };
+  // Attrappe der Bibliothek: öffnet beim Anlegen genau eine Datei
+  PstImport.lib = { PSTFile: class { constructor() { this.fd = PstFs.openSync(); } close() {} } };
+  const a = PstImport.openFile("/a.pst");
+  const b = PstImport.openFile("/b.pst");
+  a.close();
+  assert.ok(offen.has(b.pst.fd), "die zweite Datei wurde mit der ersten geschlossen");
+  assert.ok(!offen.has(a.pst.fd));
+  b.close();
+  assert.equal(offen.size, 0);
+  // scheitert die Bibliothek beim Öffnen, bleibt nichts offen, die andere Datei schon
+  const c = PstImport.openFile("/c.pst");
+  PstImport.lib = { PSTFile: class { constructor() { PstFs.openSync(); throw new Error("kaputt"); } } };
+  assert.throws(() => PstImport.openFile("/d.pst"));
+  assert.deepEqual([...offen], [c.pst.fd]);
+});
+
+test("PST: bricht das Lesen mitten im Ordner ab, gilt der Ordner als nicht vollständig", () => {
+  const { PstImport } = lade();
+  // Attrappe eines Ordners, dessen getNextChild nach zwei Elementen wirft
+  let i = 0;
+  const ordner = { contentCount: 5, moveChildCursorTo() {}, getNextChild() {
+    if (i >= 2) {
+      throw new Error("Baum beschädigt");
+    }
+    return { n: i++ };
+  } };
+  const erg = [...PstImport.items(ordner, x => x)];
+  assert.deepEqual(n(erg), [{ n: 0 }, { n: 1 }, { error: true }]);
+  // ohne Fehler endet der Ordner still
+  i = 0;
+  const heil = { contentCount: 2, moveChildCursorTo() {}, getNextChild: () => (i < 2 ? { n: i++ } : null) };
+  assert.deepEqual(n([...PstImport.items(heil, x => x)]), [{ n: 0 }, { n: 1 }]);
+});

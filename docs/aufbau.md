@@ -48,6 +48,7 @@ Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) unveränder
 | `tests/win-vm-setup.ps1`, `tests/win-display.ps1` | Windows-Seite der Test-VM (Energie, Sperre, Thunderbird, Python), aufgerufen von `mac-mini-setup.sh`; Bildschirmgröße der VM vor jedem Testlauf |
 | `tests/mac-remote-control.sh` | hält auf neon die Remote-Control-Sitzungen `neon` und `neon-board` offen (zwei LaunchAgents, `tests/MAC-MINI.md` Abschnitt 12) |
 | `tests/neon-neustart.sh` | Vorlage für einen täglichen Neustart von `neon`, **nicht aktiv** (siehe `docs/neon-sitzung.md`) |
+| `tests/sitzungen-leeren.sh`, `tests/sitzungen_leeren_test.zsh`, `tests/at.halo-spaces.sitzungen-leeren.plist` | tägliches Leeren der dauerhaften Sitzungen ohne den Maintainer (tippt `/clear` in die tmux-Sitzung, Startart `HALO_RC_ART=tmux` in `mac-remote-control.sh`), **noch nicht eingeschaltet**; Befund und Einschaltplan in `docs/sitzungen-leeren.md` |
 | `ENTSCHEIDUNGEN.md` | Wortlaute der Entscheidungen des Maintainers (Datum, Herkunft); `AGENTS.md` nennt nur Datum und Verweis; bei Bedarf lesen, nicht automatisch geladen |
 | `docs/neon-sitzung.md` | Arbeitsweise der Sitzungen `neon` und `neon-board` (Aufträge in `neon-stand.md`, Modelle, `/bereit`, Antworten); `tests/neon-hook.sh` weist darauf hin |
 | `docs/github-komm.md` | GitHub-Kommunikation mit Nutzern (Issues, Pull Requests, Forks, Routine); Kern in `AGENTS.md` |

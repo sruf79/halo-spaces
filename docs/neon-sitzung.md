@@ -187,6 +187,9 @@ für Nachtlauf und andere Läufe; `neon-board` arbeitet ebenso, nur mit
   eingerichtet (`mac-mini-setup.sh` meldet nur, falls er doch geladen ist). Den
   Kontext leert der Maintainer täglich selbst mit `/clear` in neon, vorher
   fragt er mit `/bereit`.
+  Automatisches Leeren ist seit 30.11.2026 gebaut, aber noch nicht eingeschaltet
+  (anderer Weg: interaktive Sitzung in tmux, `/clear` wird getippt; Befund und
+  Einschaltplan in `docs/sitzungen-leeren.md`). Bis dahin gilt dieser Punkt weiter.
 - **`/bereit`: ist neon frei für `/clear`?** (Frage des Maintainers vom 6.11.2026,
   Wortlaut in `ENTSCHEIDUNGEN.md`; die Umsetzung ist die Deutung der Cloud-Sitzung): Projekt-Befehl
   `.claude/commands/bereit.md` und Regel im Hinweis von `tests/neon-hook.sh`. Bei

@@ -18632,7 +18632,13 @@ def run_checks(m, version, profile, results):
             const ALLE = ["calendar", "tasks", "addressbook", "chat", "mail"];'''
         # (auch Adressbuch und Chat: dort schließt die Prüfung die Today-Pane – blieb sie zu, zeigte danach die Webseite
         # als fünfter Bereich, die sich den Zustand mit ihnen teilt, den Today-Knopf an anderer Stelle als die Mail)
-        m.js(TODAY_JS + 'w.__sprToday = {}; for (const mode of ALLE) { await geheZu(mode); w.__sprToday[mode] = todayOffen(); } for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); return 1;')
+        # VORLÄUFIG (Beleg für den Ersatz des Rundgangs, Hebel D): Lesart ohne Besuch (panel.isVisible je Bereich,
+        # collapsedinmodes) neben dem besuchten Zustand ausgeben; wird nach dem Beleg wieder entfernt
+        DIAG_JS = '''const diagVorab = () => { const tp = d.getElementById("today-pane-panel"); const o = {};
+              for (const mm of ["mail", "calendar", "task", "tasks", "addressbook", "chat", "special"]) { try { o[mm] = tp?.isVisible?.(mm); } catch (e) { o[mm] = "err"; } }
+              return { vis: o, cim: tp?.getAttribute("collapsedinmodes"), mode: tp?.getAttribute("mode"), cur: w.gCurrentMode }; };'''
+        diag = m.js(TODAY_JS + DIAG_JS + 'const vorab = diagVorab(); const besucht = []; w.__sprToday = {}; for (const mode of ALLE) { await geheZu(mode); w.__sprToday[mode] = todayOffen(); besucht.push([mode, w.gCurrentMode, todayOffen(), d.getElementById("today-pane-panel")?.isVisible?.(w.gCurrentMode)]); } for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); return JSON.stringify({ vorab, besucht });')
+        diag_ende = ""
         try:
             for name, modus, knoepfe, geh in bereiche:
                 m.js(geh + " return 1;")
@@ -18698,13 +18704,16 @@ def run_checks(m, version, profile, results):
                                     if box and (max(b[0] for b in box) - min(b[0] for b in box) > 0.5 or max(b[1] for b in box) - min(b[1] for b in box) > 0.5):
                                         bad.append(f"{lage}: Ampel-Fläche bewegt sich {min(b[0] for b in box)}–{max(b[0] for b in box)} / {min(b[1] for b in box)}–{max(b[1] for b in box)}")
         finally:
-            m.js(TODAY_JS + '''try { const [book, card] = w.__sprCard || []; if (card) book.deleteCards([card]); delete w.__sprCard; } catch {}
+            diag_ende = m.js(TODAY_JS + DIAG_JS + '''try { const [book, card] = w.__sprCard || []; if (card) book.deleteCards([card]); delete w.__sprCard; } catch {}
                 try { if (w.__sprTodo) { await testCalendar().deleteItem(w.__sprTodo); delete w.__sprTodo; } } catch {}
-                try { for (const mode of ALLE) { await geheZu(mode);
+                const vorab = diagVorab(); const besucht = [];
+                try { for (const mode of ALLE) { await geheZu(mode); besucht.push([mode, w.gCurrentMode, todayOffen(), d.getElementById("today-pane-panel")?.isVisible?.(w.gCurrentMode), w.__sprToday[mode]]);
                   if (todayOffen() != w.__sprToday[mode]) { d.getElementById("mcTodayToggle")?.click(); await ruhig(1500); } } } catch {}
                 for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
                 if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1500); }
-                w.resizeTo(1500, 900); await ruhig(800); await toMail(); return 1;''')
+                w.resizeTo(1500, 900); await ruhig(800); await toMail(); return JSON.stringify({ vorab, besucht });''')
+        print(f"DIAG-D Anfang {diag}")
+        print(f"DIAG-D Ende {diag_ende}")
         if not gemessen:
             return True, "nicht gemessen (Fenster verdeckt, Animationen pausieren)"
         return not bad, f"{gemessen} Messungen; " + ("; ".join(bad[:12]) if bad else "kein Sprung")

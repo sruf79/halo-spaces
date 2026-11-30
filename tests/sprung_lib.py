@@ -68,7 +68,9 @@ S.ende = async () => { S.stop = true; await until(() => S.fertig, 2000); return 
 
 def messen(m, modus, click_js, nachlauf_ms=600):
     """Fühler starten, Knopf drücken, nachlaufen lassen, Fühler beenden, Ruhezustand als letztes Bild anhängen."""
-    m.js(SAMPLER + f'w.__mcSpr.sammle("{modus}"); w.__mcSpr.start(); await wait(100); return 1;')
+    # Grundbilder vor dem Klick: mindestens zwei, höchstens so lange wie früher die feste Pause (100 ms)
+    m.js(SAMPLER + f'w.__mcSpr.sammle("{modus}"); w.__mcSpr.start(); await until(() => w.__mcSpr.daten.length >= 2, 100); return 1;')
+    # Nachlauf bleibt fest: Beobachtungsfenster für späte, kurz wieder verschwindende Sprünge nach der Bewegung
     m.js(click_js + " return 1;")
     m.js(f"await wait({nachlauf_ms}); return 1;")
     daten = m.js(SAMPLER + "return await w.__mcSpr.ende();")

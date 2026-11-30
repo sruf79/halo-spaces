@@ -9754,6 +9754,42 @@ def calendar_checks(m, results):
             pw = p.pw; press(p.b); await till(() => pw.closed, 4000);
             for (let t = 0; t < 60 && await c.getItem(f.id); t++) await wait(100);
             out.firstGone = !(await c.getItem(f.id));
+            // 5) Regel mit Zahl (3 Vorkommen) und späterem Zusatztermin: ab dem Zusatztermin löschen lässt die 3 Vorkommen
+            // (vorher wurde COUNT=3 zu UNTIL am Vortag, die Serie wuchs auf 20 Vorkommen)
+            const rd = await (async () => { const e = new CalEvent(); e.title = "Halo Ab Hier Zusatz"; e.calendar = c;
+              const s = cal.dtz.now(); s.day -= 3; s.hour = 10; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1;
+              e.startDate = s; e.endDate = en; e.recurrenceInfo = new CalRecurrenceInfo(e);
+              e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=3"));
+              const x = cal.createRecurrenceDate(); const xd = s.clone(); xd.day += 20; x.date = xd; e.recurrenceInfo.appendRecurrenceItem(x);
+              return c.addItem(e); })();
+            later(() => w.calendarViewController.deleteOccurrences([occAt(rd, 20)], false, false));
+            p = await prompt(); if (!p) return { ...out, prompt: "rdate" };
+            pw = p.pw; press(p.b); await till(() => pw.closed, 4000);
+            out.rdateCount = count(await fresh(rd.id, it => count(it) != 4));
+            // 6) Bearbeiten ab einem Vorkommen, das Anlegen des neuen Teils scheitert (Kalender lehnt ab): die alte Serie
+            // bleibt unverändert (vorher war sie schon gekürzt, alle späteren Vorkommen weg)
+            const g = await mk("Halo Ab Hier Abgelehnt");
+            const { CalAddTransaction } = ChromeUtils.importESModule("resource:///modules/CalTransactionManager.sys.mjs");
+            const origAdd = CalAddTransaction.prototype.doTransaction;
+            erwartet(/Halo Test: Anlegen abgelehnt/);
+            try {
+              CalAddTransaction.prototype.doTransaction = async () => { throw new Error("Halo Test: Anlegen abgelehnt"); };
+              later(() => w.modifyEventWithDialog(occAt(g, 5), true));
+              p = await prompt(); if (!p) return { ...out, prompt: "reject" };
+              pw = p.pw; press(p.b); await till(() => pw.closed, 4000);
+              dw = await winUrl("calendar-event-dialog"); if (!dw) return { ...out, rejectDialog: false };
+              const iw2 = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+                return f?.document.readyState == "complete" && f.document.getElementById("item-title") && f.gStartTime && f; }, 8000);
+              await ruhig(600);
+              iw2.document.getElementById("item-title").value = "Halo Ab Hier Abgelehnt Neu";
+              iw2.onCommandSave(false);
+              await ruhig(800);
+            } finally {
+              CalAddTransaction.prototype.doTransaction = origAdd;
+            }
+            out.rejectCount = count(await c.getItem(g.id));
+            out.rejectNew = (await all()).filter(i => i.title == "Halo Ab Hier Abgelehnt Neu").length;
+            if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
             // 4) Serieneinladung von Anna (man ist nur Teilnehmer): wie Apple Kalender ohne „… und alle zukünftigen“,
             // weder beim Löschen noch beim Bearbeiten; Abbrechen lässt die Serie unverändert
             const { CalAttendee } = ChromeUtils.importESModule("resource:///modules/CalAttendee.sys.mjs");
@@ -9786,12 +9822,13 @@ def calendar_checks(m, results):
           return out;""")
         ok = (res.get("del", {}).get("vis") and res.get("del", {}).get("inWin") and res.get("delCount") == 5 and res.get("delItems") == 1
               and res.get("edit", {}).get("vis") and res.get("dialogStart") and res.get("oldCount") == 5 and res.get("newCount") == 5
-              and res.get("newId") and res.get("newStart") and res.get("lastOld") and res.get("firstGone")
+              and res.get("newId") and res.get("newStart") and res.get("lastOld") and res.get("firstGone") and res.get("rdateCount") == 3
+              and res.get("rejectCount") == 10 and res.get("rejectNew") == 0
               and res.get("invIsInvitation") and res.get("invDel") and "accept-allfollowing-button" not in res["invDel"]
               and res.get("invEdit") and "accept-allfollowing-button" not in res["invEdit"]
               and res.get("invCount") == 10 and res.get("invItems") == 1)
         return ok, f"{res}"
-    check("Kalender: Vorkommen einer Serie „… und alle zukünftigen“ löschen bzw. bearbeiten teilt die Serie wie Apple Kalender, Einladungen anderer Organisatoren nicht", occurrence_following, results)
+    check("Kalender: Vorkommen einer Serie „… und alle zukünftigen“ löschen bzw. bearbeiten teilt die Serie wie Apple Kalender (Zahl der Wiederholungen bleibt, alte Serie bleibt bei abgelehntem Anlegen), Einladungen anderer Organisatoren nicht", occurrence_following, results)
 
     def quick_segment():
         # Schnellfenster: gewähltes Segment („Termin“/„Aufgabe“) heller als die Spur – dunkel früher dunkler (#1E1E1E)

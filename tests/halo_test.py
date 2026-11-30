@@ -22313,6 +22313,109 @@ Neu
         return ok, f"{res}"
     check("Aufgaben: Detailspalte statt Bearbeiten-Dialog – All Day als Schalter, Status mit „Completed On“, Beschreibung mit Formatleiste (bündig mit der Karte, Symbole, als HTML gespeichert), Anhänge mit „Remove“ und „Add Link…“, neue Aufgabe ohne Dialog mit Titel zum Eintippen", task_detail_fields, results)
 
+    def task_edit_then_other():
+        # Aufgaben: Titel, Fälligkeit oder Notiz von A in der Detailspalte ändern und ohne Enter gleich Aufgabe B in der
+        # Liste anklicken (echte Maus): A bekommt die Änderung, B bleibt unverändert (vorher las das Speichern erst nach dem
+        # Verlassen des Felds die gewählte Aufgabe – da war schon B gewählt und bekam Titel bzw. Datum von A, A blieb alt)
+        prep = m.js(CAL_CHECK_JS + r"""
+          w.resizeTo(1500, 900); await wait(400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+          w.taskViewUpdate?.("all"); await ruhig(600);
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const mk = async (title, days, hour, note) => { const t = new CalTodo(); t.title = title; t.calendar = c; t.descriptionText = note;
+            const due = cal.dtz.now(); due.day += days; due.hour = hour; due.minute = 0; due.second = 0; t.dueDate = due; return (await c.addItem(t)).id; };
+          w.__mcZiel = { a: await mk("Halo Ziel A", 2, 15, "Notiz A"), b: await mk("Halo Ziel B", 5, 10, "Notiz B") };
+          const tag = days => { const j = new Date(); j.setDate(j.getDate() + days); return j.getDate(); };
+          const days = { a: tag(2), aNext: tag(3), b: tag(5) };
+          const tree = d.getElementById("calendar-task-tree");
+          await bis(() => ["Halo Ziel A", "Halo Ziel B"].every(x => (tree.mTaskArray || []).some(y => y.title == x)), "beide Aufgaben in der Liste", 6000);
+          await bis(() => d.querySelectorAll("#mcTaskCards .mc-tc[data-index]").length >= 2, "Karten", 6000);
+          return days;""")
+        res = {"prep": prep, "steps": {}}
+        try:
+            for step in ("title", "due", "note"):
+                rect = m.js(CAL_CHECK_JS + r"""
+                  const step = "%s", ids = w.__mcZiel, c = testCalendar(), tree = d.getElementById("calendar-task-tree");
+                  const row = icon => d.querySelector(`#mcTaskInfo .mc-ti-row[data-icon="${icon}"]`);
+                  const idx = id => (tree.mTaskArray || []).findIndex(x => x.id == id);
+                  const card = () => d.querySelector(`#mcTaskCards .mc-tc[data-index="${idx(ids.b)}"]`);
+                  await bis(() => idx(ids.a) >= 0 && idx(ids.b) >= 0, "A und B in der Liste", 6000);
+                  tree.view.selection.select(idx(ids.a));
+                  await bis(() => tree.currentTask?.id == ids.a && row("clock") && card(), "A gewählt, Karte B da", 6000);
+                  await ruhig(400);
+                  card().scrollIntoView({ block: "nearest" });
+                  // (Fokuswechsel und damit das Speichern beim Verlassen gibt es nur im aktiven Fenster)
+                  w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
+                  const out = { active: Services.focus.activeWindow == w };
+                  if (step == "title") {
+                    d.getElementById("calendar-task-details-title").click();
+                    const inp = await bis(() => d.querySelector("#calendar-task-details-title input.mc-ti-input"), "Titelfeld", 3000);
+                    inp.value = "Halo Ziel A neu";
+                    out.focus = d.activeElement == inp;
+                  } else if (step == "due") {
+                    row("clock").querySelector(".mc-ti-value").click();
+                    const panel = await bis(() => [...d.querySelectorAll("panel.mc-date-panel")].find(p => p.state == "open"), "Monatskalender", 3000);
+                    const a = await c.getItem(ids.a);
+                    const nd = new Date(cal.dtz.dateTimeToJsDate(a.dueDate.getInTimezone(cal.dtz.defaultTimezone))); nd.setDate(nd.getDate() + 1);
+                    const key = [nd.getFullYear(), nd.getMonth(), nd.getDate()].join("-");
+                    if (!panel.querySelector(`.mc-mini-day[data-date="${key}"]`)) panel.querySelector(".mc-mini-next")?.click();
+                    (await bis(() => panel.querySelector(`.mc-mini-day[data-date="${key}"]`), "Tag im Monatskalender", 2000)).click();
+                    await bis(() => panel.state == "closed", "Monatskalender zu", 3000);
+                    out.focus = !!d.activeElement?.closest?.("#mcTaskInfo .mc-ti-dates");
+                  } else {
+                    const frame = d.getElementById("calendar-task-details-description");
+                    await bis(() => frame.contentDocument?.body?.textContent.includes("Notiz A"), "Notiz A", 3000);
+                    const nd = frame.contentDocument, nwin = frame.contentWindow;
+                    nd.body.dispatchEvent(new nwin.MouseEvent("click", { bubbles: true }));
+                    await bis(() => nd.designMode == "on", "Notiz bearbeitbar", 3000);
+                    nwin.focus(); nd.execCommand("selectAll", false, null); nd.execCommand("insertText", false, "Notiz A neu");
+                    out.focus = Services.focus.focusedWindow == nwin && nd.body.textContent.includes("Notiz A neu");
+                  }
+                  { const a = await c.getItem(ids.a), b = await c.getItem(ids.b); w.__mcZielVor = [a.title, String(a.dueDate), a.descriptionText, b.title, String(b.dueDate), b.descriptionText]; }
+                  const r = card().getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 14);
+                  out.hit = d.elementFromPoint(x, y)?.closest?.(".mc-tc") == card();
+                  out.xy = [Math.round(x), Math.round(y)];
+                  return out;""" % step)
+                xy = (rect or {}).get("xy") or [5, 5]
+                m.pointer([{"type": "pointerMove", "duration": 0, "x": xy[0], "y": xy[1], "origin": "viewport"},
+                           {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+                after = m.js(CAL_CHECK_JS + r"""
+                  const step = "%s", ids = w.__mcZiel, c = testCalendar(), tree = d.getElementById("calendar-task-tree");
+                  const selB = await until(() => tree.currentTask?.id == ids.b, 3000);
+                  const read = async () => { const a = await c.getItem(ids.a), b = await c.getItem(ids.b);
+                    const day = x => x?.dueDate ? cal.dtz.dateTimeToJsDate(x.dueDate.getInTimezone(cal.dtz.defaultTimezone)).getDate() : null;
+                    return { a: [a?.title, day(a), a?.descriptionText], b: [b?.title, day(b), b?.descriptionText],
+                             roh: [a?.title, String(a?.dueDate), a?.descriptionText, b?.title, String(b?.dueDate), b?.descriptionText] }; };
+                  // (Speichern geht über Thunderbirds Transaktion: warten, bis A oder B sich gegenüber dem Stand vor dem Klick
+                  // geändert hat, dann Ruhe, damit auch ein zweites, falsches Speichern ankäme)
+                  const vor = JSON.stringify(w.__mcZielVor);
+                  for (let t = 0; t < 4000 && JSON.stringify((await read()).roh) == vor; t += 100) await takt(100);
+                  await ruhig(600);
+                  const { a, b } = await read();
+                  return { selB: !!selB, a, b };""" % step)
+                res["steps"][step] = {"vor": rect, "nach": after}
+        finally:
+            m.pointer([{"type": "pointerMove", "duration": 0, "x": 5, "y": 5}])
+            m.js(CAL_CHECK_JS + r"""
+              for (const x of [...Services.wm.getEnumerator(null)]) if (/calendar-(event|occurrence)/.test(x.location.href)) x.close();
+              const c = testCalendar(); for (const id of Object.values(w.__mcZiel || {})) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+              delete w.__mcZiel; for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x); return true;""")
+        st, days = res["steps"], prep if isinstance(prep, dict) else {}
+        def ok_step(step, a, b):
+            s = st.get(step) or {}
+            vor, nach = s.get("vor") or {}, s.get("nach") or {}
+            return bool(vor.get("active") and vor.get("focus") and vor.get("hit") and nach.get("selB")) and nach.get("a") == a and nach.get("b") == b
+        # (A trägt die Änderungen der vorigen Schritte; B bleibt immer wie angelegt)
+        b0 = ["Halo Ziel B", days.get("b"), "Notiz B"]
+        ok = (bool(days)
+              and ok_step("title", ["Halo Ziel A neu", days.get("a"), "Notiz A"], b0)
+              and ok_step("due", ["Halo Ziel A neu", days.get("aNext"), "Notiz A"], b0)
+              and ok_step("note", ["Halo Ziel A neu", days.get("aNext"), "Notiz A neu"], b0))
+        return ok, f"{res}"
+    check("Aufgaben: Feld in der Detailspalte (Titel, Fälligkeit, Notiz) ändern und ohne Enter eine andere Aufgabe anklicken speichert in die bearbeitete Aufgabe, die angeklickte bleibt unverändert", task_edit_then_other, results)
+
     def task_bar_cancel():
         # Rechtsklick auf den Fortschrittsstrich, „Cancelled“: auch eine erledigte Aufgabe wird abgesagt (vorher blieb sie
         # über Erledigt-Datum und 100 % erledigt, nur der Status wechselte unsichtbar)

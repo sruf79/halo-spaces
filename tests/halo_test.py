@@ -12772,6 +12772,102 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Erinnern – Mail in „Remind Me“, kommt zur Zeit ungelesen zurück", remind_me, results)
 
+        # gemeinsamer Anfang der beiden folgenden Prüfungen (Remind aus der Erweiterung, Konto, Posteingang)
+        remind_setup_js = r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%(addon)s").experimentAPIManager.global;
+              const R = Cu.evalInSandbox("Remind", g);
+              const acc = MailServices.accounts.getAccount("%(key)s"), server = acc.incomingServer, root = server.rootFolder;
+              const inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+              const ID = "%(id)s";
+              const a3 = await toMail();
+              // die Prüfung ruft check() selbst auf; läuft gerade die des Zeitgebers, deren Ende abwarten
+              const pruefe = async () => { await until(() => !R.busy, 10000); await R.check(); };
+              """
+
+        def remind_imap_no_offline():
+            # Erinnern bei IMAP ohne Offline-Synchronisierung (häufig bei Gmail): der Ordner „Remind Me“ wird nie geöffnet,
+            # Thunderbird ruft ihn also nicht von selbst ab – die Mail muss trotzdem zur Zeit zurückkommen
+            mid = "srv-remind-nooffline@example.invalid"
+            servers.imap.add("INBOX", "From: Clara <clara@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Ohne Offline\n"
+                             f"Date: Sat, 24 Oct 2026 11:05:00 +0200\nMessage-ID: <{mid}>\n\nOhne Offline-Synchronisierung.\n", flags=["\\Seen"])
+            res = m.js(remind_setup_js % {"addon": ADDON_ID, "key": key, "id": mid} + r"""
+              const F = Ci.nsMsgFolderFlags, out = {};
+              const vorher = { dl: server.offlineDownload, flags: root.subFolders.filter(f => f.getFlag(F.Offline)).map(f => f.URI) };
+              try {
+                server.offlineDownload = false;
+                for (const f of root.subFolders) f.clearFlag(F.Offline);
+                const hdr = await until(() => { inbox.updateFolder(a3.msgWindow); return inbox.msgDatabase.getMsgHdrForMessageID(ID); }, 15000);
+                out.inbox = !!hdr;
+                if (!hdr) return out;
+                await R.remind([hdr], new Date(Date.now() + 1000));
+                out.entry = R.list().some(e => e.id == ID);
+                out.moved = !!(await until(() => { inbox.updateFolder(a3.msgWindow); return !inbox.msgDatabase.getMsgHdrForMessageID(ID); }, 15000));
+                // bewusst kein updateFolder() für „Remind Me“: genau das fehlt ohne Offline-Synchronisierung
+                await until(() => Date.now() > (R.list().find(e => e.id == ID)?.at || 0), 3000);
+                const ende = Date.now() + 30000;
+                while (Date.now() < ende && !out.back) {
+                  await pruefe();
+                  inbox.updateFolder(a3.msgWindow);
+                  out.back = !!inbox.msgDatabase.getMsgHdrForMessageID(ID);
+                  await wait(500); // Takt der Wiederholung (Abruf von Ordner und Server braucht einige hundert ms)
+                }
+                out.left = R.list().filter(e => e.id == ID).length;
+                return out;
+              } finally {
+                server.offlineDownload = vorher.dl;
+                for (const f of root.subFolders) if (vorher.flags.includes(f.URI)) f.setFlag(F.Offline);
+              }""")
+            box = servers.imap.boxes.get("Remind Me")
+            on_server = sum(mid.encode() in x.raw for x in box.messages if "\\Deleted" not in x.flags) if box else None
+            ok = res.get("inbox") and res.get("entry") and res.get("moved") and res.get("back") and res.get("left") == 0
+            return ok, f"{res} auf dem Server in Remind Me: {on_server}"
+        check("Testkonto: Erinnern bei IMAP ohne Offline-Synchronisierung – Mail kommt zur Zeit zurück, auch wenn der Ordner „Remind Me“ nie geöffnet wurde", remind_imap_no_offline, results)
+
+        def remind_move_rejected():
+            # Erinnern: lehnt der Server das Zurückschieben ab (hier: Zielordner auf dem Server gelöscht), bleiben die
+            # Erinnerung und die Mail in „Remind Me“; geht es wieder, kommt die Mail beim nächsten Versuch zurück
+            mid = "srv-remind-rejected@example.invalid"
+            servers.imap.add("INBOX", "From: Clara <clara@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Abgelehnt\n"
+                             f"Date: Sat, 24 Oct 2026 11:10:00 +0200\nMessage-ID: <{mid}>\n\nZurueckschieben abgelehnt.\n", flags=["\\Seen"])
+            setup = remind_setup_js % {"addon": ADDON_ID, "key": key, "id": mid}
+            res = m.js(setup + r"""
+              const out = {};
+              const hdr = await until(() => { inbox.updateFolder(a3.msgWindow); return inbox.msgDatabase.getMsgHdrForMessageID(ID); }, 15000);
+              out.inbox = !!hdr;
+              if (!hdr) return out;
+              await R.remind([hdr], new Date(Date.now() + 1000));
+              const box = root.getChildNamed("Remind Me");
+              out.moved = !!(await until(() => { try { box.updateFolder(null); } catch {} return box.msgDatabase.getMsgHdrForMessageID(ID); }, 10000));
+              // Ziel des Zurückschiebens: „Archive“ (Thunderbird kennt den Ordner, auf dem Server fehlt er gleich)
+              const archive = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Archive);
+              out.archive = !!archive;
+              if (archive) R.save(R.list().map(e => e.id == ID ? { ...e, back: archive.URI, at: Date.now() - 1000 } : e));
+              return out;""")
+            if not (res.get("inbox") and res.get("moved") and res.get("archive")):
+                return False, f"Vorbereitung: {res}"
+            archive = servers.imap.boxes.pop("Archive")
+            try:
+                res2 = m.js(setup + r"""
+                  await pruefe();
+                  await ruhig(500);
+                  return { left: R.list().filter(e => e.id == ID).length };""")
+            finally:
+                servers.imap.boxes["Archive"] = archive
+            in_box = sum(mid.encode() in x.raw for x in servers.imap.boxes["Remind Me"].messages if "\\Deleted" not in x.flags)
+            res3 = m.js(setup + r"""
+              const ende = Date.now() + 30000;
+              while (Date.now() < ende && R.list().some(e => e.id == ID)) {
+                await pruefe();
+                await wait(500); // Takt der Wiederholung
+              }
+              return { left: R.list().filter(e => e.id == ID).length };""")
+            back = sum(mid.encode() in x.raw for x in servers.imap.boxes["Archive"].messages if "\\Deleted" not in x.flags)
+            ok = res2.get("left") == 1 and in_box == 1 and res3.get("left") == 0 and back == 1
+            return ok, f"{res} abgelehnt: {res2}, in Remind Me: {in_box}; danach: {res3}, in Archive: {back}; IMAP: {servers.imap.log[-6:]}"
+        check("Testkonto: Erinnern – lehnt der Server das Zurückschieben ab, bleibt die Erinnerung samt Mail in „Remind Me“ und klappt beim nächsten Versuch", remind_move_rejected, results)
+
         def follow_up():
             # Nachfassen: eigene Mail von vor 5 Tagen ohne Antwort → Hinweis über dem Posteingang mit „Follow Up“; ✕ blendet aus
             five = time.strftime("%a, %d %b %Y 09:00:00 +0000", time.gmtime(time.time() - 5 * 86400))

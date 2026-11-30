@@ -45,10 +45,39 @@ test("Erinnern: eine Erinnerung, die während der Prüfung fälliger Mails dazuk
     const list = Remind.list();
     list.push({ id: "neu@x", at: Date.now() + 3600e3, back: inbox.URI, folder: remind.URI, subject: "Neu" });
     Remind.save(list);
+    return true;
   };
   await Remind.check();
   const ids = JSON.parse(prefs.get(PREF)).map(e => e.id);
   assert.deepEqual(ids, ["neu@x"]);
+});
+
+test("Erinnern: lehnt der Server das Zurückschieben ab, bleibt die Erinnerung (keine Mitteilung)", async () => {
+  const { Remind, prefs, context } = lade();
+  const remind = ordner("Remind Me", [{ messageId: "a@x" }]), inbox = ordner("INBOX");
+  const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
+  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
+  context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
+  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: 1, back: inbox.URI, folder: remind.URI, subject: "A" }]));
+  const mitteilungen = [];
+  Remind.notify = e => mitteilungen.push(e.id);
+  Remind.move = async () => false; // onStopCopy mit Fehlerstatus
+  await Remind.check();
+  assert.deepEqual(JSON.parse(prefs.get(PREF)).map(e => e.id), ["a@x"]);
+  assert.deepEqual(mitteilungen, []);
+});
+
+test("Erinnern: kennt die Datenbank des Ordners „Erinnern“ die Mail nicht (IMAP ohne Offline-Synchronisierung), wird der Ordner abgerufen", async () => {
+  const { Remind, prefs, context } = lade();
+  const remind = ordner("Remind Me"), inbox = ordner("INBOX");
+  let abgerufen = 0;
+  remind.updateFolder = () => abgerufen++;
+  const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
+  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
+  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 1000, back: inbox.URI, folder: remind.URI, subject: "A" }]));
+  await Remind.check();
+  assert.equal(abgerufen, 1);
+  assert.deepEqual(JSON.parse(prefs.get(PREF)).map(e => e.id), ["a@x"]);
 });
 
 test("Erinnern: nur für Mails, die man verschieben kann – Kontextmenü und Menüleiste fragen dieselbe Regel", () => {

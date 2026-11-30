@@ -15833,6 +15833,70 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Suche über alle Postfächer: dieselbe Mail in zwei Ordnern (zugeklappte Zeile) zeigt beim Wählen die Mail statt Thunderbirds Zusammenfassung, Antworten wirkt auf sie", copies_show_mail, results)
 
+    def copies_no_reload():
+        # Suche über alle Postfächer bzw. im Sammelordner: die Suche erneuert ihre Treffer, während eine Zeile aus Kopien
+        # derselben Mail gewählt ist (zweite Stufe mit dem Text, weitere Kopien gefunden) – Thunderbird meldet die Zeile
+        # dann erneut. Die Mail steht schon da und wird nicht neu geladen: vorher blitzte Thunderbirds ungestalteter
+        # Mailkopf auf (Absenderbild 26 statt 40 px, Betreff an anderer Stelle), die Mail flackerte zweimal
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { VirtualFolderHelper } = ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const folder = name => { if (!root.containsChildNamed(name)) root.createSubfolder(name, null); return root.getChildNamed(name); };
+          const fa = folder("FlackerA"), fb = folder("FlackerB"), fc = folder("FlackerC"); await ruhig(500);
+          const msg = "From - Sat Oct 17 10:00:00 2026\r\nFrom: Lena Kopie <lena@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: Flackerprobe Gutschein\r\nDate: Sat, 17 Oct 2026 10:07:00 +0200\r\nMessage-ID: <halo-flacker-1@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nInhalt der Flackerprobe.\r\n";
+          for (const f of [fa, fb]) if (!f.getTotalMessages(false)) f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(msg);
+          await bis(() => fa.getTotalMessages(false) >= 1 && fb.getTotalMessages(false) >= 1, "Kopien gespeichert", 4000);
+          let vf = root.containsChildNamed("FlackerSuche") ? root.getChildNamed("FlackerSuche") : null;
+          if (!vf) { vf = VirtualFolderHelper.createNewVirtualFolder("FlackerSuche", root, [fa, fb], "AND (subject,contains,Flackerprobe)", false).virtualFolder; await ruhig(500); }
+          const vw = VirtualFolderHelper.wrapVirtualFolder(vf); vw.searchFolders = [fa, fb];
+          Services.prefs.setIntPref("mail.threadpane.listview", 0);
+          const a3 = await toMail(); a3.displayFolder(vf.URI);
+          await bis(() => a3.gFolder?.URI == vf.URI && a3.gDBView?.rowCount >= 1 && !a3.gViewWrapper.searching, "Suchordner FlackerSuche", 8000); await ruhig(900);
+          a3.gViewWrapper.showThreaded = true; await ruhig(600);
+          a3.threadTree.selectedIndex = -1; await ruhig(300); a3.goDoCommand?.("cmd_collapseAllThreads"); await ruhig(600);
+          const mbw = a3.messageBrowser.contentWindow, mb = a3.document.getElementById("messageBrowser");
+          a3.threadTree.selectedIndex = 0;
+          await bis(() => mbw.gMessage?.messageId == "halo-flacker-1@example.invalid", "Mail angezeigt", 5000);
+          const avatar = () => mb.contentDocument?.querySelector("#fromRecipient0 .recipient-avatar");
+          await bis(() => avatar()?.classList.contains("mc-hdr-avatar"), "Mailkopf gestaltet", 4000); await ruhig(600);
+          const out = { numSelected: a3.gDBView.numSelected };
+          // ab jetzt jedes Bild: Leseansicht sichtbar, Absenderbild gestaltet und gleich groß
+          let loads = 0, again = 0; const load = mbw.displayMessage, pane = a3.document.getElementById("messagePane"), many = pane.displayMessages;
+          mbw.displayMessage = function (...a) { loads++; return load.apply(this, a); };
+          pane.displayMessages = function (...a) { again++; return many.apply(this, a); };
+          const seen = new Set(); let run = true;
+          const tick = () => { if (!run) return;
+            const r = avatar()?.getBoundingClientRect();
+            seen.add(`${a3.getComputedStyle(mb).visibility == "visible" && !mb.hidden ? "sichtbar" : "verdeckt"} ${avatar()?.classList.contains("mc-hdr-avatar") ? "gestaltet" : "roh"} ${r ? Math.round(r.width) : "-"}`);
+            a3.requestAnimationFrame(tick); };
+          a3.requestAnimationFrame(tick);
+          try {
+            // die Suche erneuert ihre Treffer (wie die zweite Stufe) und findet eine weitere Kopie
+            fc.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(msg);
+            await bis(() => fc.getTotalMessages(false) >= 1, "dritte Kopie", 4000);
+            vw.searchFolders = [fa, fb, fc]; a3.gViewWrapper.search.virtualFolderTerms = vw.searchTerms;
+            // Thunderbird meldet die gewählte Zeile erneut
+            await bis(() => !a3.gViewWrapper.searching && again > 0, "Suche erneuert, Zeile erneut gemeldet", 8000);
+            await ruhig(1200);
+          } finally { run = false; mbw.displayMessage = load; pane.displayMessages = many; }
+          out.after = a3.gDBView.numSelected; out.loads = loads; out.again = again; out.frames = [...seen];
+          out.mail = mbw.gMessage?.messageId || null;
+          out.text = mb.contentDocument?.getElementById("messagepane")?.contentDocument?.querySelector(".moz-text-plain, .moz-text-flowed, pre")?.textContent.trim() || null;
+          out.multi = !a3.document.getElementById("multiMessageBrowser")?.hidden;
+          const tbtn = id => d.querySelector(`#unifiedToolbarContent li[item-id="${id}"] button`);
+          out.reply = tbtn("reply") ? !tbtn("reply").disabled : null;
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          // aufräumen: der Suchordner sieht wieder nur zwei Kopien
+          vw.searchFolders = [fa, fb];
+          return out;""")
+        ok = (res.get("numSelected") == 2 and res.get("after", 0) >= 2 and res.get("again", 0) >= 1 and res.get("loads") == 0 and len(res.get("frames") or []) == 1
+              and (res.get("frames") or [""])[0].startswith("sichtbar gestaltet") and res.get("mail") == "halo-flacker-1@example.invalid"
+              and res.get("text") == "Inhalt der Flackerprobe." and not res.get("multi") and res.get("reply") is True)
+        return ok, f"{res}"
+    check("Suche über alle Postfächer: erneuert die Suche ihre Treffer, bleibt eine gewählte Mail aus Kopien stehen (kein Neuladen, Mailkopf flackert nicht)", copies_no_reload, results)
+
     def hover_actions():
         # wie Apple Mail: beim Überfahren der geöffneten Mail eine Kapsel mittig auf der Linie unter
         # dem Kopf (Löschen | Antworten, Allen antworten, Weiterleiten); in der Mailliste keine mehr

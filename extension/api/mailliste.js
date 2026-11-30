@@ -151,8 +151,21 @@ class EnhancerMailliste {
       return messages.find(m => m.folder && !m.folder.getFlag(F.Trash) && !m.folder.getFlag(F.Junk)) || messages[0];
     };
     pane.displayMessages = function (messages = []) {
-      conv.hide();
       const copy = copyOf(messages);
+      // dieselbe Zeile aus Kopien erneut gemeldet (die Suche erneuert ihre
+      // Treffer: zweite Stufe mit dem Text, weitere Kopien gefunden): die Mail
+      // steht schon da – nicht neu laden, sonst blitzte Thunderbirds
+      // ungestalteter Mailkopf auf (Absenderbild und Betreff an anderer Stelle)
+      const mb = win.document.getElementById("messageBrowser");
+      const kept = conv.copies;
+      if (copy?.messageId && kept?.messageId == copy.messageId && mb && !mb.hidden &&
+          messages.some(m => m?.folder == kept.folder && m.messageKey == kept.messageKey) &&
+          mb.contentWindow?.gMessage?.messageId == copy.messageId &&
+          win.document.getElementById("multiMessageBrowser")?.hidden !== false) {
+        conv.refreshToolbar();
+        return undefined;
+      }
+      conv.hide();
       if (copy?.folder) {
         if (conv.enabled()) {
           pane.classList.add("mc-conv-pending");

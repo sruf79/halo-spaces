@@ -762,6 +762,45 @@ EOF
   fi
 }
 
+# Siebte Remote-Control-Sitzung inspector (Stellenkarte docs/stellen/inspector.md, Arbeitsordner
+# ~/halo-inspector, Vorlage der plist tests/at.halo-spaces.inspector.plist, Einstellung 30.11.2026): wie
+# neon-board nur geprüft, nie eingerichtet oder geladen – das tut der Maintainer
+# (Fernsteuerungs-Agent, docs/dauerfreigaben.md B/C).
+IN_LABEL=at.halo-spaces.inspector
+IN_PLIST=$HOME/Library/LaunchAgents/$IN_LABEL.plist
+IN_DIR=$HOME/halo-inspector
+IN_LOG=$HOME/Library/Logs/halo-inspector.log
+pruefe_inspector() {
+  local dom=gui/$(id -u) vorlage=$ROOT/tests/$IN_LABEL.plist
+  if [[ ! -f $IN_PLIST ]]; then
+    hinweis "inspector" "nicht eingerichtet (Sitzung der Stelle inspector, Abschnitt 12)"
+    tun "cp $vorlage $IN_PLIST && launchctl bootstrap $dom $IN_PLIST"
+    return
+  fi
+  grep -q '<string>inspector</string>' $IN_PLIST ||
+    { offen "inspector" "$IN_PLIST setzt HALO_RC_NAME=inspector nicht"; tun "Vorlage $vorlage"; return }
+  [[ $HOME != /Users/neosky.cat ]] || cmp -s $vorlage $IN_PLIST ||
+    hinweis "inspector" "$IN_PLIST weicht von der Vorlage $vorlage ab"
+  if ! python3 - "$IN_DIR" <<'EOF' >/dev/null 2>&1
+import json, os, sys
+d = json.load(open(os.path.expanduser("~/.claude.json")))
+sys.exit(0 if d.get("projects", {}).get(sys.argv[1], {}).get("hasTrustDialogAccepted") else 1)
+EOF
+  then
+    hinweis "inspector" "$IN_DIR ist in Claude Code vermutlich noch nicht freigegeben"
+    tun "cd $IN_DIR && claude   („Trust this folder“ bestätigen, /exit)"
+  fi
+  if ! launchctl print $dom/$IN_LABEL 2>/dev/null | grep -q 'state = running'; then
+    offen "inspector" "LaunchAgent nicht geladen oder läuft nicht"
+    tun "launchctl bootstrap $dom $IN_PLIST bzw. launchctl kickstart -k $dom/$IN_LABEL; Protokoll $IN_LOG"
+  elif ! pgrep -f 'remote-control.*--name inspector' >/dev/null; then
+    offen "inspector" "LaunchAgent läuft, aber kein claude remote-control --name inspector"
+    tun "Protokoll $IN_LOG"
+  else
+    ok "inspector" "läuft als LaunchAgent in $IN_DIR ($IN_LOG)"
+  fi
+}
+
 # Tagesroutine täglich 08:45 (Maintainer 16.11.2026: „nur solange volldampf läuft“): ohne Volldampf wartet tagesroutine.sh bis 09:00.
 # Läufe als LaunchAgents (tests/MAC-MINI.md Abschnitte 13–18): Nachtlauf jede
 # Nacht 01:30, CI-Wächter und Bilder-Eingang alle 15 Minuten, Wochenprüfung sonntags 08:00,
@@ -851,6 +890,7 @@ RC_SOLL=(neon:at.halo-spaces.remote-control:sonnet:medium
          designer:at.halo-spaces.designer:opus:high
          director:at.halo-spaces.director:opus:medium
          orga:at.halo-spaces.orga:sonnet:medium
+         inspector:at.halo-spaces.inspector:opus:medium
          comms:at.halo-spaces.github-comm:sonnet:low)
 pruefe_rc_modelle() {
   local e n l m s p kind args pm ps plist
@@ -1151,6 +1191,7 @@ pruefe_github_comm
 pruefe_designer
 pruefe_director
 pruefe_orga
+pruefe_inspector
 pruefe_rc_modelle
 pruefe_laeufe
 pruefe_vm

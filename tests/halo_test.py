@@ -3235,6 +3235,43 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: Konversation verschwindet beim Ordnerwechsel ohne neue Auswahl", conversation_folder_switch, results)
 
+    def conversation_web_page():
+        # Webseite in der Leseansicht (Thunderbird: messagePane.displayWebPage, etwa die Startseite oder ein Link aus
+        # einem RSS-Feed): die Karten der vorher gezeigten Konversation dürfen nicht über der Seite stehen bleiben
+        # (15b42380). Gleiche Testmails wie die Prüfung davor
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const folder = name => { if (!root.containsChildNamed(name)) root.createSubfolder(name, null); return root.getChildNamed(name); };
+          const faden = folder("KonvWechselA"), leer = folder("KonvWechselB");
+          await ruhig(800);
+          const mail = (subject, id, refs, minutesAgo) => unescape(encodeURIComponent(["From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>",
+            `Subject: ${subject}`, `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Text.", ""].join("\r\n")));
+          if (!faden.getTotalMessages(false)) {
+            faden.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Halo Wechsel", "halo-wechsel-1", null, 90));
+            faden.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Re: Halo Wechsel", "halo-wechsel-2", "halo-wechsel-1", 80));
+            leer.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Halo Anderer Ordner", "halo-wechsel-3", null, 70));
+            await bis(() => faden.getTotalMessages(false) >= 2 && leer.getTotalMessages(false) >= 1, "Testmails gespeichert", 5000);
+          }
+          const a3 = await toMail(); a3.displayFolder(faden.URI); await bis(() => a3.gFolder?.URI == faden.URI && a3.gDBView?.rowCount >= 1, "Ordner KonvWechselA", 6000); await ruhig(900);
+          a3.gViewWrapper.showThreaded = true; await ruhig(500); a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(500);
+          const i = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == "halo-wechsel-2@example.invalid");
+          a3.threadTree.selectedIndex = i ?? -1;
+          const conv = () => a3.document.getElementById("mcConversation");
+          const out = { before: !!(await until(conv, 6000)) };
+          // (Seite ohne Netz; about:blank leerte nur den Browser für Webseiten, statt eine Seite zu zeigen)
+          a3.messagePane.displayWebPage("data:text/html,<p>Halo Webseite</p>");
+          const web = a3.document.getElementById("webBrowser");
+          out.web = !!(await until(() => web && !web.hidden, 4000)); await ruhig(1200);
+          out.after = !!conv();
+          a3.messagePane.clearWebPage(); a3.threadTree.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        ok = res.get("before") is True and res.get("web") is True and res.get("after") is False
+        return ok, f"{res}"
+    check("Leseansicht: Konversation verschwindet, wenn eine Webseite in der Leseansicht erscheint", conversation_web_page, results)
+
     def empty_reading_pane():
         # Leseansicht ohne gewählte Mail: statt Thunderbirds Startseite aus dem Netz mittig grau „No Message Selected“
         # (wie „No Task Selected“ in den Aufgaben); die Startseite ist nur als Vorgabe aus (Einstellung unverändert,
@@ -12981,6 +13018,37 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – weiterer Lauf kopiert nur neue Mails (Message-ID), Kontakte und Kalender des Kontos in lokales Adressbuch und lokalen Kalender, ohne Duplikate", archive_account_new, results)
 
+        def archive_no_folder_loaded():
+            # Konto lokal archivieren: Thunderbirds Meldung „Ordner geladen“ (FolderLoaded) blieb manchmal aus, etwa wenn
+            # Thunderbird den Ordner gerade selbst abrief; dann wartete das Archivieren 60 s an diesem Ordner und der
+            # Assistent stand so lange auf „…“ (5945f4bb). Hier wird die Meldung für die Dauer der Prüfung unterdrückt:
+            # das Abrufen des Ordners muss trotzdem mit dem Ende des Abrufs fertig sein, nach wenigen Sekunden
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const root = MailServices.accounts.getAccount("%s").incomingServer.rootFolder;
+              const inbox = await bis(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), "Posteingang des Testkontos", 10000);
+              // Beobachter bekommen alles außer „FolderLoaded“ (halo.spaces und Thunderbird nehmen denselben MailServices)
+              const echt = MailServices.mailSession, vorher = Object.getOwnPropertyDescriptor(MailServices, "mailSession"), ersetzt = new Map();
+              // (Ersatzobjekt statt Proxy: die Methoden des XPCOM-Objekts sind nicht überschreibbar)
+              const ohne = {};
+              for (const k in echt) { try { const v = echt[k]; ohne[k] = typeof v == "function" ? v.bind(echt) : v; } catch {} }
+              ohne.AddFolderListener = (l, f) => { const x = { onFolderEvent(fo, ev) { if (ev != "FolderLoaded") l.onFolderEvent?.(fo, ev); } };
+                ersetzt.set(l, x); echt.AddFolderListener(x, f); };
+              ohne.RemoveFolderListener = l => { echt.RemoveFolderListener(ersetzt.get(l) || l); ersetzt.delete(l); };
+              Object.defineProperty(MailServices, "mailSession", { value: ohne, configurable: true, writable: true });
+              const t0 = Date.now();
+              try {
+                const ende = await Promise.race([Cu.evalInSandbox("ArchiveAccount", g).update(inbox, w).then(() => "fertig"), wait(15000).then(() => "hängt")]);
+                return { ende, ms: Date.now() - t0 };
+              } finally {
+                Object.defineProperty(MailServices, "mailSession", vorher);
+                for (const x of ersetzt.values()) { try { echt.RemoveFolderListener(x); } catch {} }
+              }""" % (ADDON_ID, key))
+            return res.get("ende") == "fertig" and res.get("ms", 99999) < 10000, f"{res}"
+        check("Testkonto: Konto lokal archivieren – ein IMAP-Ordner gilt mit dem Ende seines Abrufs als fertig, auch ohne Thunderbirds Meldung „Ordner geladen“ (kein Warten von 60 s)", archive_no_folder_loaded, results)
+
         def send_error():
             # Server lehnt ab → halo.spaces meldet den Fehler als Dialog mit „Postausgang zeigen“ (statt nur in der
             # Aktivitätsanzeige). Der Dialog selbst unterbräche Marionette – mitgeschnitten wird sein Aufruf. (Unter Windows
@@ -15890,6 +15958,46 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Deinstallieren: Einstellungen von halo.spaces weg, gesetzte Thunderbird-Werte zurück, eigene Anpassungen bleiben", uninstall_cleanup, results)
 
+    def uninstall_reinstall_prefs():
+        # Entfernen und gleich wieder installieren: das Aufräumen läuft 2 s nach dem Entfernen ein zweites Mal (ein
+        # ausstehender Zeitgeber schrieb die Breite der Seitenleiste neu). Es löschte früher alle extensions.mailcards.*
+        # und damit die Einstellungen der sofort folgenden Neuinstallation (d90e4683). Hier bleibt halo.spaces
+        # installiert: nach dem zweiten Durchgang müssen die danach geschriebenen Einstellungen noch da sein
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const { getState, storeState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const P = Services.prefs, B = "extensions.mailcards.";
+          const TB = ["mail.threadpane.cardsview.rowcount", "gloda.show_as_list_by_default", "toolbar.unifiedtoolbar.buttonstyle"];
+          const read = name => { const t = P.getPrefType(name); return !P.prefHasUserValue(name) ? undefined
+            : t == P.PREF_INT ? P.getIntPref(name) : t == P.PREF_BOOL ? P.getBoolPref(name) : P.getStringPref(name); };
+          const write = (name, v) => v === undefined ? P.clearUserPref(name) : typeof v == "number" ? P.setIntPref(name, v)
+            : typeof v == "boolean" ? P.setBoolPref(name, v) : P.setStringPref(name, v);
+          const ours = P.getChildList(B).filter(n => P.prefHasUserValue(n));
+          const saved = Object.fromEntries([...ours, ...TB].map(n => [n, read(n)]));
+          const state = getState();
+          const out = { before: ours.length };
+          try {
+            Cu.evalInSandbox("cleanupAfterUninstall", g)();
+            // die Neuinstallation schreibt ihre Einstellungen (hier: die gesicherten und eine neue)
+            for (const [n, v] of Object.entries(saved)) write(n, v);
+            P.setBoolPref(B + "testNeuinstallation", true);
+            // feste Pause: der zweite Durchgang hängt an einem Zeitgeber von 2 s und hinterlässt, wenn alles stimmt,
+            // kein Zeichen, auf das sich warten ließe
+            await wait(2600);
+            out.lost = [...ours, B + "testNeuinstallation"].filter(n => !P.prefHasUserValue(n));
+          } finally {
+            P.clearUserPref(B + "testNeuinstallation");
+            for (const [n, v] of Object.entries(saved)) write(n, v);
+            storeState(state);
+            // (wie oben: Thunderbird die Kartenhöhe neu berechnen lassen)
+            const rows = P.getIntPref(TB[0], 3);
+            P.setIntPref(TB[0], rows == 3 ? 2 : 3); await ruhig(300); write(TB[0], saved[TB[0]]); await ruhig(300);
+          }
+          return out;''' % ADDON_ID)
+        return res["before"] > 0 and res["lost"] == [], f"{res}"
+    check("Deinstallieren: zweites Aufräumen nach 2 s lässt die Einstellungen einer sofort folgenden Neuinstallation stehen", uninstall_reinstall_prefs, results)
+
     def account_dot_rename():
         # Farbpunkt vor dem Kontonamen: neue und umbenannte Konten bekommen ihn
         # sofort (früher nur die Konten vom Start). Feed-Konto ohne Abos – kein
@@ -17476,6 +17584,27 @@ def run_checks(m, version, profile, results):
             bad.append("ohne Seitenleiste")
         return not bad, f"{bad} {res}"
     check("Statusleiste: Online-Symbol in jedem Bereich rechts der Seitenleiste, auch ohne Seitenleiste sichtbar", statusbar_edges, results)
+
+    def window_edges():
+        # Inhalt reicht in Mail, Kalender und Chat vom linken bis zum rechten Fensterrand: eine Regel der Statusleiste
+        # galt einmal auch für Fenster und Seitenkörper (gemeinsame Selektorliste) und rückte sie um den Innenabstand
+        # der Statusleiste ein – links ein weißer Streifen, rechts abgeschnitten, im Chat ein zu breites Fenster (4e980d00)
+        res = m.js(r"""
+          const body = d.body, root = d.documentElement;
+          const miss = () => { const r = body.getBoundingClientRect(), cr = root.getBoundingClientRect();
+            return { pad: [getComputedStyle(root).paddingInlineStart, getComputedStyle(root).paddingInlineEnd,
+                           getComputedStyle(body).paddingInlineStart, getComputedStyle(body).paddingInlineEnd],
+                     l: Math.round(r.left), r: Math.round(w.innerWidth - r.right), w: Math.round(cr.width - w.innerWidth) }; };
+          const out = {};
+          await toMail(); out.mail = miss();
+          await toCalendar(); out.calendar = miss();
+          tm.openTab("chat", {});
+          await bis(() => tm.currentTabInfo?.mode?.name == "chat", "Chat-Tab", 5000); await ruhig(1200); out.chat = miss();
+          tm.closeTab(tm.currentTabInfo); await toMail();
+          return out;""")
+        bad = [k for k, v in res.items() if any(p != "0px" for p in v["pad"]) or v["l"] != 0 or v["r"] != 0 or v["w"] != 0]
+        return len(res) == 3 and not bad, f"{bad} {res}"
+    check("Fenster: Inhalt in Mail, Kalender und Chat bündig vom linken bis zum rechten Fensterrand (Fenster und Seitenkörper ohne Innenabstand)", window_edges, results)
 
     def no_new_tab_items():
         # Kontextmenüs ohne „In neuem Tab/Fenster öffnen“ in allen Bereichen; keine doppelten oder Rand-Trennlinien
@@ -29275,6 +29404,33 @@ Neu
         return not bad, f"abweichend: {bad} {out}"
     check("Seitenleiste: Lichtschein und gefärbte Trennlinie in der Spacefarbe auf Höhe der aktiven Kachel (Mail, Adressbuch, Kalender, Aufgaben, Chat, "
           "auch schwebend), Einstellungen mit Mehrfarb-Hauch (auch schwebend), in Mail kein Abbruch an der Oberkante der Ordnerliste", sidebar_glow, results)
+
+    def sidebar_glow_switch():
+        # Beim Wechsel des Bereichs meldet Thunderbird den neuen Tab, bevor dessen Kachel „current“ wird; der Schein
+        # sprang dann kurz in Farbe und Höhe der vorigen Kachel im neuen Bereich (16d2ec4b). Jede Änderung am Schein der
+        # Bereiche-Leiste wird mitgeschrieben: steht er, dann in der Farbe der Kachel des gerade gezeigten Bereichs
+        res = m.js(r"""
+          const TILE = { mail3PaneTab: "mailButton", calendar: "calendarButton", tasks: "tasksButton", addressBookTab: "addressBookButton" };
+          const bar = d.getElementById("spacesToolbar"), farbe = id => getComputedStyle(d.getElementById(id)).getPropertyValue("--c").trim();
+          await toMail(); await ruhig(600);
+          if (w.gSpacesToolbar.isHidden) return { sichtbar: false };
+          const falsch = [], gesehen = new Set();
+          const obs = new w.MutationObserver(() => { const mode = tm.currentTabInfo?.mode?.name, c = bar.style.getPropertyValue("--mt-glow-c").trim();
+            if (!bar.hasAttribute("mc-glow") || !TILE[mode]) return;
+            gesehen.add(mode);
+            if (c != farbe(TILE[mode])) falsch.push([mode, c]); });
+          obs.observe(bar, { attributes: true, attributeFilter: ["style", "mc-glow"] });
+          const vorher = tm.tabInfo.length;
+          try {
+            for (const id of ["calendarButton", "addressBookButton", "tasksButton", "mailButton", "calendarButton", "mailButton"]) {
+              d.getElementById(id).click();
+              await bis(() => d.getElementById(id).classList.contains("current"), "Bereich " + id, 5000); await ruhig(700);
+            }
+          } finally { obs.disconnect(); while (tm.tabInfo.length > vorher) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]); await toMail(); }
+          return { sichtbar: true, falsch, gesehen: [...gesehen].sort() };""")
+        ok = res.get("sichtbar") and res.get("falsch") == [] and len(res.get("gesehen", [])) == 4
+        return ok, f"{res}"
+    check("Seitenleiste: Lichtschein springt beim Wechsel des Bereichs nicht kurz in die Farbe der vorigen Kachel", sidebar_glow_switch, results)
 
     def settings_side_gray_early():
         # Grau der Toolbar-Zeile und der Statusleiste über und unter der Seitenleiste der Einstellungen steht im selben

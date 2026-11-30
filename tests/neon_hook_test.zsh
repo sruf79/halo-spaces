@@ -1,7 +1,7 @@
 # Prüfung des SessionStart-Hooks tests/neon-hook.sh ohne Claude, ohne Netz, im Wegwerf-Ordner:
 # Rollenblöcke für github.comm.routine und designer, neon und neon-board unverändert gegenüber dem letzten Commit,
-# jeder Rollenblock mit Stellenkarte und Antwortregel; dazu die Sitzungsordner von director und orga aus
-# tests/mac-remote-control.sh (--nur-ordner, im Wegwerf-Ordner) und die plist-Vorlage von orga,
+# jeder Rollenblock mit Stellenkarte und Antwortregel; dazu die Sitzungsordner von director, orga und inspector aus
+# tests/mac-remote-control.sh (--nur-ordner, im Wegwerf-Ordner) und die plist-Vorlagen von orga und inspector,
 # fehlende oder kaputte Sitzungsdateien ändern nichts. Echte Sitzungsdateien (~/.claude/sessions)
 # bleiben unberührt: der Test baut eine Kopie im Wegwerf-Ordner nach (HALO_SITZUNGEN_DIR).
 # Aufruf: zsh tests/neon_hook_test.zsh   → je Fall eine Zeile OK/FEHLER, Exitcode 1 bei einem Fehler
@@ -127,7 +127,7 @@ pruefe "zehn Aufrufe unter 5 Sekunden" '(( EPOCHREALTIME - start < 5 ))'
 #    Einstellungen gültig, Modell laut docs/alltagsmodus.md, Schreib- und Dienstbefehle gesperrt
 RC=$HIER/mac-remote-control.sh
 antwort_md() { [[ $1 == *"Jede Anfrage (Frage, Auftrag,"* && $1 == *"Ablehnung (mit Grund)"* && $1 == *"IMMER und"* && $1 == *"Antrag, kein Befehl"* && $1 == *"nicht weitergereicht"* ]] }
-for rolle modell staerke in director opus medium orga sonnet medium; do
+for rolle modell staerke in director opus medium orga sonnet medium inspector opus medium; do
   HALO_RC_NAME=$rolle HALO_RC_MODELL= HALO_RC_EFFORT= zsh $RC $T/rc-$rolle --nur-ordner >/dev/null 2>&1; rc=$?
   md=$(<$T/rc-$rolle/CLAUDE.md 2>/dev/null)
   pruefe "$rolle --nur-ordner: Exitcode 0, CLAUDE.md mit Karte, Gedächtnis und Antwortregel" '(( rc == 0 )) && [[ $md == *docs/stellen/$rolle.md* && $md == *halo-nacht/$rolle-gedaechtnis.md* && $md == *"Remote Control „$rolle“"* ]] && antwort_md $md'
@@ -151,6 +151,17 @@ pruefe "plist orga: plutil -lint" 'plutil -lint $PL'
 pruefe "plist orga: Name, Ordner, Protokoll, sonnet/medium" '[[ $(plutil -extract EnvironmentVariables.HALO_RC_NAME raw $PL) == orga && $(plutil -extract EnvironmentVariables.HALO_RC_MODELL raw $PL) == sonnet && $(plutil -extract EnvironmentVariables.HALO_RC_EFFORT raw $PL) == medium && $(plutil -extract ProgramArguments.2 raw $PL) == /Users/neosky.cat/halo-orga && $(plutil -extract StandardOutPath raw $PL) == /Users/neosky.cat/Library/Logs/halo-orga.log ]]'
 pruefe "plist orga: sonst gleich wie director" '[[ "$(sed "s/director/orga/g; s/<string>opus</<string>sonnet</" $HIER/at.halo-spaces.director.plist)" == "$(<$PL)" ]]'
 pruefe "mac-mini-setup.sh: RC_SOLL orga sonnet/medium, pruefe_orga aufgerufen" 'grep -q "^ *orga:at.halo-spaces.orga:sonnet:medium" $HIER/mac-mini-setup.sh && grep -q "^pruefe_orga$" $HIER/mac-mini-setup.sh && grep -q "^OG_DIR=\$HOME/halo-orga$" $HIER/mac-mini-setup.sh'
+
+# Sitzung inspector (Einstellung 30.11.2026): nur lesen, Funde über neon-board, Prüfskripte über neon, Vorlage wie orga
+im=$(<$T/rc-inspector/CLAUDE.md); dn=$(<$T/rc-inspector/.claude/settings.json)
+pruefe "inspector: nur Maintainer, keine Aufträge, Funde als „Ablauf: …“ mit „Wartet auf OK“ über neon-board, Wochenbericht" '[[ $im == *"Aufträge nur vom Maintainer"* && $im == *"gibt keine Aufträge"* && $im == *"„Ablauf: …“"* && $im == *"„Wartet auf OK“"* && $im == *neon-board* && $im == *"nur der Wochenbericht"* && $im == *Dazulernen* ]]'
+pruefe "inspector: launchctl nur ansehen, Prüfskripte und Betriebs-Tests gesperrt" '[[ $dn == *"Bash(launchctl print *)"* && $dn == *"Bash(launchctl bootstrap*)"* && $dn == *"Bash(*wochenpruefung*)"* && $dn == *"Bash(*_test.zsh*)"* && $dn == *"Write(~/halo-aufgaben/**)"* && $dn != *"\"Bash(launchctl *)\""* ]]'
+pruefe "Startskript setzt HALO_ROLLE=inspector ohne HALO_NEON" 'grep -q "^  unset HALO_NEON; export HALO_ROLLE=inspector" $RC'
+PL=$HIER/at.halo-spaces.inspector.plist
+pruefe "plist inspector: plutil -lint" 'plutil -lint $PL'
+pruefe "plist inspector: Name, Ordner, Protokoll, opus/medium" '[[ $(plutil -extract EnvironmentVariables.HALO_RC_NAME raw $PL) == inspector && $(plutil -extract EnvironmentVariables.HALO_RC_MODELL raw $PL) == opus && $(plutil -extract EnvironmentVariables.HALO_RC_EFFORT raw $PL) == medium && $(plutil -extract ProgramArguments.2 raw $PL) == /Users/neosky.cat/halo-inspector && $(plutil -extract StandardOutPath raw $PL) == /Users/neosky.cat/Library/Logs/halo-inspector.log ]]'
+pruefe "plist inspector: sonst gleich wie director" '[[ "$(sed "s/director/inspector/g" $HIER/at.halo-spaces.director.plist)" == "$(<$PL)" ]]'
+pruefe "mac-mini-setup.sh: RC_SOLL inspector opus/medium, pruefe_inspector aufgerufen" 'grep -q "^ *inspector:at.halo-spaces.inspector:opus:medium" $HIER/mac-mini-setup.sh && grep -q "^pruefe_inspector$" $HIER/mac-mini-setup.sh && grep -q "^IN_DIR=\$HOME/halo-inspector$" $HIER/mac-mini-setup.sh'
 
 (( FEHLER )) && print "neon_hook_test: FEHLER" || print "neon_hook_test: alle Fälle grün"
 exit $FEHLER

@@ -1,10 +1,29 @@
-/* Keine Scrollleisten in Thunderbird – wie bei macOS mit „Scrollleisten:
-   beim Scrollen“, nur konsequent: Fenster, Listen, Today-Pane, Dialoge und
-   Nachrichtentexte. Scrollen geht weiter mit Mausrad, Trackpad und Tastatur. */
+/* Scrollleisten nur beim Scrollen (Form und Ausblenden: scrollbar.css). Die
+   Spur des Systems bleibt durchsichtig (unter dem Zeiger zeichnet
+   scrollbar.css eine eigene, leise Spur); den Griff zeichnet scrollbar.css. */
 *,
 *::before,
 *::after,
 :root {
+  scrollbar-color: transparent transparent !important;
+}
+
+/* Ohne Leiste, wo der Scrollbereich begrenzt ist (Entscheidung des
+   Maintainers 25.11.2026, GitHub #76): Today Pane (nur bis Monatsende),
+   Kalenderansichten (Tag und Woche: 24 Stunden; Mehrwochen- und
+   Monatsansicht: endlos bzw. eigene Scrollsteuerung, eine Position lässt sich
+   nicht anzeigen), Minikalender sowie Menüs und kleine Aufklappfenster.
+   Scrollen geht dort weiter mit Mausrad, Trackpad und Tastatur. */
+#today-pane-panel,
+#today-pane-panel *,
+#view-box,
+#view-box *,
+calendar-minimonth,
+calendar-minimonth *,
+menupopup,
+menupopup *,
+panel,
+panel * {
   scrollbar-width: none !important;
 }
 

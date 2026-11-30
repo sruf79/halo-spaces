@@ -1900,7 +1900,6 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   min-width: calc(3 * 240px + 2 * 12px + 32px);
   padding: 8px 16px 12px;
   overflow: auto hidden;
-  scrollbar-width: none;
 }
 
 .mc-tb-col {
@@ -1934,7 +1933,6 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: none;
   padding-bottom: 4px;
 }
 
@@ -14417,7 +14415,6 @@ datepicker[mc-inline] > menulist {
   flex: 1;
   min-height: 0;
   overflow-y: auto !important;
-  scrollbar-width: none;
 }
 
 :root[mc-task-window] #calendar-task-details {
@@ -14735,7 +14732,6 @@ tooltip#itemTooltip {
   min-height: 200px;
   max-height: 60vh;
   overflow-y: auto;
-  scrollbar-width: none;
   border: var(--mt-hairline) solid var(--mt-pane-line);
   border-radius: 6px;
   outline: none;
@@ -14818,7 +14814,6 @@ tooltip#itemTooltip {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-width: none;
   display: flex;
   flex-direction: column;
   background: var(--mt-cal-search-bg);

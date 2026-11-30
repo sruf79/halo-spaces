@@ -1,0 +1,124 @@
+/* Scrollleiste nur beim Scrollen, plastisch wie die Kapseln (GitHub #76,
+   Entscheidung des Maintainers 25.11.2026). Thunderbird legt die Leisten über
+   den Inhalt (ui.useOverlayScrollbars, gesetzt in oberflaeche.js) und blendet
+   sie etwa 1 s nach dem Scrollen weich aus; ohne Scrollen nehmen sie keine
+   Klicks an. Wo der Scrollbereich begrenzt ist, bleibt die Leiste ganz aus
+   (noscroll.css).
+
+   Als Agent-Stilblatt geladen: nur so erreicht ein Stilblatt die Teile der
+   Leiste (scrollbar, slider, thumb), auch in Nachrichtentexten und Dialogen.
+   Die Leiste selbst behält die Darstellung des Systems (nur so bekommt sie
+   ihre Breite, je nach System etwa 12 bis 17 px, die Spur des Systems ist
+   über scrollbar-color in noscroll.css durchsichtig); Griff und Spur zeichnen
+   Verläufe rechts bzw. unten in dieser Breite (keine Bilder: die Inhalts-
+   richtlinie vieler Thunderbird-Fenster ließe data:-Bilder nicht zu):
+   - beim Scrollen: Griff 6 px, 2 px vom Rand, 2 px vor den Enden
+   - unter dem Zeiger und beim Ziehen: Griff 7 px, 1 px vom Rand, dahinter eine
+     leise Spur in voller Länge (7 px, 3 px vor den Enden)
+   Griff senkrecht als Kapsel aus Ebenen: Innenfläche mit Verlauf (um 1 px
+   eingerückt), darunter die Kapsel mit Lichtkante oben und dunkler Kante unten
+   (so bleibt oben und unten je ein Sichelstreifen von 1 px wie bei einem
+   inneren Schatten), darunter der Rand 0,5 px; Schatten als drop-shadow.
+   Waagrecht (Spalten der Aufgabentafel) dieselben Werte, Licht oben entlang
+   der Länge. */
+scrollbar {
+  --mt-scroll-fill-top: #D6D6DA;
+  --mt-scroll-fill-bottom: #C4C4C9;
+  /* innen oben 1 px Weiß 65 %, innen unten 1 px Schwarz 8 % (über dem Verlauf) */
+  --mt-scroll-light: color-mix(in srgb, #FFFFFF 65%, #D6D6DA);
+  --mt-scroll-edge: color-mix(in srgb, #000000 8%, #C4C4C9);
+  --mt-scroll-rim: rgba(0, 0, 0, 0.1);
+  --mt-scroll-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  --mt-scroll-track: rgba(0, 0, 0, 0.04);
+}
+
+@media (prefers-color-scheme: dark) {
+  scrollbar {
+    --mt-scroll-fill-top: color-mix(in srgb, #FFFFFF 30%, #1E1E1E);
+    --mt-scroll-fill-bottom: color-mix(in srgb, #FFFFFF 20%, #1E1E1E);
+    --mt-scroll-light: color-mix(in srgb, #FFFFFF 45%, #1E1E1E);
+    --mt-scroll-edge: color-mix(in srgb, #FFFFFF 14%, #1E1E1E);
+    --mt-scroll-rim: rgba(255, 255, 255, 0.08);
+    --mt-scroll-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    --mt-scroll-track: rgba(255, 255, 255, 0.05);
+  }
+}
+
+/* Dicke und Abstand zum Rand; Radius halbe Dicke */
+scrollbar {
+  --b: 6px;
+  --g: 2px;
+  --r: calc(var(--b) / 2);
+}
+scrollbar:hover,
+scrollbar:has(thumb[active]) {
+  --b: 7px;
+  --g: 1px;
+}
+
+thumb {
+  appearance: none !important;
+  border: none !important;
+  min-height: 24px !important;
+  filter: drop-shadow(var(--mt-scroll-shadow)) !important;
+  background:
+    radial-gradient(circle var(--r) at 50% 100%, var(--mt-scroll-fill-top) calc(var(--r) - 0.5px), transparent var(--r))
+      right var(--g) top 3px / var(--b) var(--r) no-repeat,
+    radial-gradient(circle var(--r) at 50% 0, var(--mt-scroll-fill-bottom) calc(var(--r) - 0.5px), transparent var(--r))
+      right var(--g) bottom 3px / var(--b) var(--r) no-repeat,
+    linear-gradient(var(--mt-scroll-fill-top), var(--mt-scroll-fill-bottom))
+      right var(--g) top calc(3px + var(--r)) / var(--b) calc(100% - 6px - 2 * var(--r)) no-repeat,
+    radial-gradient(circle var(--r) at 50% 100%, var(--mt-scroll-light) calc(var(--r) - 0.5px), transparent var(--r))
+      right var(--g) top 2px / var(--b) var(--r) no-repeat,
+    radial-gradient(circle var(--r) at 50% 0, var(--mt-scroll-edge) calc(var(--r) - 0.5px), transparent var(--r))
+      right var(--g) bottom 2px / var(--b) var(--r) no-repeat,
+    linear-gradient(var(--mt-scroll-light) 50%, var(--mt-scroll-edge) 50%)
+      right var(--g) top calc(2px + var(--r)) / var(--b) calc(100% - 4px - 2 * var(--r)) no-repeat,
+    radial-gradient(circle calc(var(--r) + 0.5px) at 50% 100%, var(--mt-scroll-rim) calc(calc(var(--r) + 0.5px) - 0.5px), transparent calc(var(--r) + 0.5px))
+      right calc(var(--g) - 0.5px) top 1.5px / calc(var(--b) + 1px) calc(var(--r) + 0.5px) no-repeat,
+    radial-gradient(circle calc(var(--r) + 0.5px) at 50% 0, var(--mt-scroll-rim) calc(calc(var(--r) + 0.5px) - 0.5px), transparent calc(var(--r) + 0.5px))
+      right calc(var(--g) - 0.5px) bottom 1.5px / calc(var(--b) + 1px) calc(var(--r) + 0.5px) no-repeat,
+    linear-gradient(var(--mt-scroll-rim), var(--mt-scroll-rim))
+      right calc(var(--g) - 0.5px) top calc(1.5px + var(--r) + 0.5px) / calc(var(--b) + 1px) calc(100% - 4px - 2 * var(--r)) no-repeat !important;
+}
+scrollbar:not([vertical]) thumb {
+  min-height: 0 !important;
+  min-width: 24px !important;
+  background:
+    radial-gradient(circle var(--r) at 100% 50%, color-mix(in srgb, var(--mt-scroll-fill-top), var(--mt-scroll-fill-bottom)) calc(var(--r) - 0.5px), transparent var(--r))
+      left 2px bottom var(--g) / var(--r) var(--b) no-repeat,
+    radial-gradient(circle var(--r) at 0 50%, color-mix(in srgb, var(--mt-scroll-fill-top), var(--mt-scroll-fill-bottom)) calc(var(--r) - 0.5px), transparent var(--r))
+      right 2px bottom var(--g) / var(--r) var(--b) no-repeat,
+    linear-gradient(var(--mt-scroll-light) 0 1px, var(--mt-scroll-fill-top) 1px, var(--mt-scroll-fill-bottom) calc(100% - 1px), var(--mt-scroll-edge) calc(100% - 1px))
+      left calc(2px + var(--r)) bottom var(--g) / calc(100% - 4px - 2 * var(--r)) var(--b) no-repeat,
+    radial-gradient(circle calc(var(--r) + 0.5px) at 100% 50%, var(--mt-scroll-rim) var(--r), transparent calc(var(--r) + 0.5px))
+      left 1.5px bottom calc(var(--g) - 0.5px) / calc(var(--r) + 0.5px) calc(var(--b) + 1px) no-repeat,
+    radial-gradient(circle calc(var(--r) + 0.5px) at 0 50%, var(--mt-scroll-rim) var(--r), transparent calc(var(--r) + 0.5px))
+      right 1.5px bottom calc(var(--g) - 0.5px) / calc(var(--r) + 0.5px) calc(var(--b) + 1px) no-repeat,
+    linear-gradient(var(--mt-scroll-rim), var(--mt-scroll-rim))
+      left calc(2px + var(--r)) bottom calc(var(--g) - 0.5px) / calc(100% - 4px - 2 * var(--r)) calc(var(--b) + 1px) no-repeat !important;
+}
+
+slider {
+  background: none !important;
+}
+scrollbar:hover slider,
+scrollbar:has(thumb[active]) slider {
+  background:
+    radial-gradient(circle var(--r) at 50% 100%, var(--mt-scroll-track) calc(var(--r) - 0.5px), transparent var(--r))
+      right var(--g) top 3px / var(--b) var(--r) no-repeat,
+    radial-gradient(circle var(--r) at 50% 0, var(--mt-scroll-track) calc(var(--r) - 0.5px), transparent var(--r))
+      right var(--g) bottom 3px / var(--b) var(--r) no-repeat,
+    linear-gradient(var(--mt-scroll-track), var(--mt-scroll-track))
+      right var(--g) top calc(3px + var(--r)) / var(--b) calc(100% - 6px - 2 * var(--r)) no-repeat !important;
+}
+scrollbar:not([vertical]):hover slider,
+scrollbar:not([vertical]):has(thumb[active]) slider {
+  background:
+    radial-gradient(circle var(--r) at 100% 50%, var(--mt-scroll-track) calc(var(--r) - 0.5px), transparent var(--r))
+      left 3px bottom var(--g) / var(--r) var(--b) no-repeat,
+    radial-gradient(circle var(--r) at 0 50%, var(--mt-scroll-track) calc(var(--r) - 0.5px), transparent var(--r))
+      right 3px bottom var(--g) / var(--r) var(--b) no-repeat,
+    linear-gradient(var(--mt-scroll-track), var(--mt-scroll-track))
+      left calc(3px + var(--r)) bottom var(--g) / calc(100% - 6px - 2 * var(--r)) var(--b) no-repeat !important;
+}

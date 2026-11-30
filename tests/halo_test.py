@@ -2301,6 +2301,103 @@ READING_JS = r"""
   const over = (fg, bg) => { const al = fg[3] ?? 1; return fg.slice(0, 3).map((v, i) => v * al + bg[i] * (1 - al)); };"""
 
 
+SCROLL_JS = MAILLIST_JS + r"""
+  // Ordner mit 80 Mails: die Mailliste ist sicher länger als das Fenster
+  const viele = []; for (let i = 0; i < 80; i++) viele.push({ id: "halo-sl-" + i, from: "Ben Muster <ben@example.invalid>", subject: "Halo Scrollleiste " + i, date: ago(i % 40, 9), read: true });
+  const lang = await folder("Scrollleiste", viele);
+  await showFolder(lang); await asCards();
+  const sc = a3.threadTree;
+  // Teile der Leiste (eigener Inhalt des Elements, nur über InspectorUtils erreichbar)
+  const teile = (n, tiefe = 0) => tiefe > 4 ? [] : [...InspectorUtils.getChildrenForNode(n, true, false)].flatMap(c => [c, ...teile(c, tiefe + 1)]);
+  const leiste = () => teile(sc).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical"));
+  const teil = name => teile(leiste()).find(n => n.localName == name);
+  const stil = n => a3.getComputedStyle(n);
+  const lage = () => { const b = leiste(), r = b.getBoundingClientRect(), t = teil("thumb").getBoundingClientRect(), s = stil(b);
+    return { aktiv: b.hasAttribute("active"), deckkraft: Number(s.opacity), zeiger: s.pointerEvents, breite: Math.round(r.width), rechts: Math.round(r.right),
+             mitte: Math.round(t.top + t.height / 2), dicke: s.getPropertyValue("--b").trim(), griffBild: /radial-gradient/.test(stil(teil("thumb")).backgroundImage),
+             spur: /gradient/.test(stil(teil("slider")).backgroundImage), hover: b.matches(":hover") }; };
+  // Spalten (CSS-Pixel, von rechts gezählt) in Höhe der Griffmitte, die sich deutlich vom Grund unterscheiden, und die Farbe in der Griffmitte
+  const spalten = async () => { const b = leiste().getBoundingClientRect(), y = lage().mitte, k = 2;
+    const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(b.right - 16, y - 2, 16, 4), k, "white");
+    const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0);
+    const p = cx.getImageData(0, 2 * k, cv.width, 1).data, grund = [p[0], p[1], p[2]];
+    const anders = []; for (let x = 0; x < 16; x++) { const i = (x * k + 1) * 4; if (Math.max(...[0, 1, 2].map(c => Math.abs(p[i + c] - grund[c]))) > 24) anders.push(16 - x); }
+    const i = ((16 - (anders.length ? (anders[0] + anders[anders.length - 1]) / 2 : 5)) * k) * 4;
+    return { von: anders[0] ?? 0, bis: anders[anders.length - 1] ?? 0, n: anders.length, farbe: [p[i], p[i + 1], p[i + 2]], grund }; };
+  const off = a3.browsingContext.embedderElement.getBoundingClientRect();
+  const dunkel = a3.matchMedia("(prefers-color-scheme: dark)").matches;
+"""
+
+
+def scrollbar_checks(m, results):
+    """Scrollleiste nur beim Scrollen, plastisch (GitHub #76): Form, Zeiger, Ausblenden, Stellen ohne Leiste."""
+
+    def mailliste():
+        # Mailliste mit 80 Mails: ohne Scrollen keine Leiste (durchsichtig, nimmt keine Klicks an); beim Scrollen der
+        # Griff 6 px breit, 2 px vom Rand, als gezeichnete Kapsel (hell grau, dunkel gedämpft), in den 8 px Luft rechts
+        # der Karten; unter dem Zeiger 7 px, 1 px vom Rand, mit leiser Spur; etwa 1 s nach dem Scrollen wieder weg.
+        # Leisten über dem Inhalt auf jedem System (ui.useOverlayScrollbars)
+        res = m.js(SCROLL_JS + r"""
+          const out = { dunkel, ueber: a3.matchMedia("(-moz-overlay-scrollbars)").matches, breiteSoll: stil(sc).scrollbarWidth };
+          sc.scrollTop = 0; await wait(100); /* bewusst feste Zeit: das Einblenden nach dem Sprung nach oben beginnt erst im nächsten Bild */
+          await bis(() => !leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 0, "Leiste aus", 5000);
+          out.vorher = lage();
+          // Karte und Leiste: Abstand rechts der Karte zum Rand der Liste
+          const karte = sc.querySelector("[is=thread-card] .card-container, .card-container");
+          out.luft = karte ? Math.round(sc.getBoundingClientRect().right - karte.getBoundingClientRect().right) : null;
+          // beim Scrollen: Leiste ganz eingeblendet (bis zu dreimal anstoßen, falls ein langsamer Rechner das Ausblenden schon erreicht)
+          for (let i = 0; i < 3 && !out.beim; i++) { const t0 = Date.now(); sc.scrollBy(0, 300);
+            if (await until(() => leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 1, 800)) { const l = lage(), s = await spalten(); if (Date.now() - t0 < 900) out.beim = { ...l, ...s }; } }
+          // ausblenden: Zeit vom letzten Scrollen bis die Leiste nicht mehr aktiv ist
+          const t1 = Date.now(); sc.scrollBy(0, 40); await bis(() => leiste().hasAttribute("active"), "Leiste wieder aktiv", 2000);
+          await bis(() => !leiste().hasAttribute("active"), "Leiste blendet aus", 6000); out.aus = Date.now() - t1;
+          await bis(() => Number(stil(leiste()).opacity) == 0, "Leiste unsichtbar", 2000); out.danach = lage();
+          const r = sc.getBoundingClientRect();
+          out.zeiger = [Math.round(off.left + r.right - 4), Math.round(off.top + r.top + r.height / 2), Math.round(off.left + r.left + r.width / 2)];
+          return out;""")
+        x, y, x0 = res.pop("zeiger")
+        # unter dem Zeiger: der Zeiger steht schon über der Leiste, dann scrollen – die Leiste erscheint unter ihm und bleibt
+        m.pointer([{"type": "pointerMove", "duration": 0, "x": x, "y": y, "origin": "viewport"}])
+        res["zeiger"] = m.js(SCROLL_JS + r"""
+          sc.scrollBy(0, 60); await bis(() => leiste().hasAttribute("active"), "Leiste unter dem Zeiger", 2000); return true;""")
+        m.pointer([{"type": "pointerMove", "duration": 0, "x": x - 1, "y": y, "origin": "viewport"}, {"type": "pointerMove", "duration": 50, "x": x, "y": y, "origin": "viewport"}])
+        res["unter"] = m.js(SCROLL_JS + r"""
+          await until(() => leiste().matches(":hover") && Number(stil(leiste()).opacity) == 1, 2000);
+          const l = lage(), s = await spalten();
+          // bleibt unter dem Zeiger stehen (Ausblenden erst, wenn der Zeiger weg ist)
+          await wait(1600); /* bewusst feste Zeit: länger als die Ausblendzeit nach dem Scrollen */
+          return { ...l, ...s, bleibt: leiste().hasAttribute("active") };""")
+        m.pointer([{"type": "pointerMove", "duration": 0, "x": x0, "y": y, "origin": "viewport"}])
+        res["weg"] = m.js(SCROLL_JS + r"""await bis(() => !leiste().hasAttribute("active"), "Leiste aus nach dem Zeiger", 4000); return lage().spur;""")
+        v, b, u, n = res["vorher"], res.get("beim") or {}, res["unter"], res["danach"]
+        hell = lambda c: sum(c) / 3
+        farbe_ok = lambda c: (55 <= hell(c) <= 115) if res["dunkel"] else (180 <= hell(c) <= 228)
+        ok = (res["ueber"] and res["breiteSoll"] == "auto" and v["deckkraft"] == 0 and v["zeiger"] == "none" and not v["aktiv"]
+              and res["luft"] is not None and res["luft"] >= 8
+              and b.get("aktiv") and b.get("griffBild") and b.get("dicke") == "6px" and not b.get("spur") and b.get("breite", 0) >= 10
+              and b.get("bis") == 3 and b.get("von") in (8, 9) and farbe_ok(b.get("farbe", [0, 0, 0]))
+              and 600 <= res["aus"] <= 3000 and n["deckkraft"] == 0 and n["zeiger"] == "none"
+              and u["hover"] and u["dicke"] == "7px" and u["spur"] and u["bis"] == 2 and u["von"] in (8, 9) and farbe_ok(u["farbe"])
+              and u["bleibt"] and res["weg"] is False)
+        return ok, f"{res}"
+    check("Scrollleiste: Mailliste nur beim Scrollen, plastisch 6 px 2 px vom Rand, unter dem Zeiger 7 px mit Spur, nach etwa 1 s weg (GitHub #76)",
+          mailliste, results)
+
+    def ohne_leiste():
+        # Mit Leiste, wo der Scrollbereich nicht begrenzt ist (stellvertretend Mailliste und Ordnerliste);
+        # ohne Leiste im Today Pane (nur bis Monatsende), in den Kalenderansichten, im Minikalender und in Menüs
+        res = m.js(MAILLIST_JS + r"""
+          const sw = (doc, sel) => { const e = typeof sel == "string" ? doc.querySelector(sel) : sel; return e ? doc.defaultView.getComputedStyle(e).scrollbarWidth : "fehlt"; };
+          const out = { mit: { mailliste: sw(ad, "#threadTree"), ordner: sw(ad, "#folderTree") },
+                        ohne: Object.fromEntries(["#agenda", "#today-pane-panel", "#today-minimonth", "#view-box", "#multiweek-view", "#week-view", "#month-view",
+                                                  "#menu_FilePopup"].map(s => [s, sw(d, s)])) };
+          return out;""")
+        ok = all(v == "auto" for v in res["mit"].values()) and all(v == "none" for v in res["ohne"].values())
+        return ok, f"{res}"
+    check("Scrollleiste: Mailliste und Ordnerliste mit Leiste; Today Pane, Kalenderansichten, Minikalender und Menüs ohne (GitHub #76)",
+          ohne_leiste, results)
+
+
 def reading_checks(m, results):
     """Leseansicht und Mailkopf: langer Absender, Einladung, Anhänge, Suchleiste, Kontakt-Panel, Mail im Tab, Datum, Linie, „Mehr“, Kommas."""
 
@@ -16142,6 +16239,7 @@ def run_checks(m, version, profile, results):
     check("Mailkarte und Mailkopf: Absendername aus der Domain, ganzes Datum, Abstände oben/unten gleich", card_sender_date, results)
 
     maillist_checks(m, results)
+    scrollbar_checks(m, results)
 
     def reading():
         res = m.js(MESSAGE_JS + '''

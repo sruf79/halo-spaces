@@ -187,7 +187,13 @@ Einspruchsrechts in Abschnitt 7 und in E, 14.11.2026). Jede Regel mit Quelle:
   bis auf die Lupe, 3. Pillen ganz ausblenden mit Chevron-Menü links vom Suchfeld; Pillen nie
   abschneiden, Suchfeld wird beim Verkleinern nie wieder größer (9.11. und 11.11.2026, E).
 - **G11 Hell und dunkel, Systemakzent.** Werte für Hell und Dunkel, Akzent über `AccentColor`, keine
-  sichtbaren Scrollbalken (A Konventionen „CSS“). Der Hauptknopf bleibt in der Systemfarbe (G15 Halo-Licht).
+  dauerhaften Scrollbalken (A Konventionen „CSS“). Der Hauptknopf bleibt in der Systemfarbe (G15 Halo-Licht).
+  Seit 25.11.2026: Scrollleiste nur beim Scrollen, plastisch wie die Kapseln, über dem Inhalt, und nur wo der
+  Scrollbereich nicht begrenzt ist (Maintainer 25.11.2026, Gesprächskanal designer: „Alle bereiche wo der
+  scrollbereich nicht limitiert ist (durch ende des monats zb) können die neue scrollbar kriegen. Aber vielleicht
+  wäre ein plastischer look wie unsere plastischen kapseln besser?“, auf die Vorschau flach oder plastisch: „ja
+  plastisch“; ohne Leiste im Today Pane: „Nein im today pane möchte ich das nicht weil da kann sowieso nur bis
+  ende des monats gescrollt werden“). Umsetzung `extension/scrollbar.css`, Ausnahmen `extension/noscroll.css`.
 - **G12 Kein „Apple“ nach außen.** UI, README, Store, Releases, Issues, Commit-Texte nennen Apple
   nicht (27.10.2026, M `kein-apple-nach-aussen`).
 - **G13 Oberflächentexte.** Keine Gedankenstriche, Einstellungen und Onboarding schrittweise

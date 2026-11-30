@@ -1482,17 +1482,39 @@ class EnhancerOberflaeche {
     }
     this.restorers.push(() => ThemeSheet.removeAll());
     const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
-    // Scrollleisten überall ausblenden – global, damit auch Nachrichtentexte
-    // und Dialoge ohne eigenes Design-Stylesheet erfasst sind
+    // Scrollleisten nur beim Scrollen, plastisch (GitHub #76) – global, damit
+    // auch Nachrichtentexte und Dialoge ohne eigenes Design-Stylesheet erfasst
+    // sind: noscroll.css nimmt sie dort ganz weg, wo der Scrollbereich begrenzt
+    // ist, scrollbar.css (Agent-Stilblatt, nur das erreicht die Teile der
+    // Leiste) zeichnet Griff und Spur
     const noScroll = Services.io.newURI(`resource://mailcards/noscroll.css?v=${extensionVersion}`);
-    if (!sss.sheetRegistered(noScroll, sss.USER_SHEET)) {
-      sss.loadAndRegisterSheet(noScroll, sss.USER_SHEET);
-    }
-    this.restorers.push(() => {
-      if (sss.sheetRegistered(noScroll, sss.USER_SHEET)) {
-        sss.unregisterSheet(noScroll, sss.USER_SHEET);
+    const scrollbar = Services.io.newURI(`resource://mailcards/scrollbar.css?v=${extensionVersion}`);
+    for (const [uri, type] of [[noScroll, sss.USER_SHEET], [scrollbar, sss.AGENT_SHEET]]) {
+      if (!sss.sheetRegistered(uri, type)) {
+        sss.loadAndRegisterSheet(uri, type);
       }
-    });
+      this.restorers.push(() => {
+        if (sss.sheetRegistered(uri, type)) {
+          sss.unregisterSheet(uri, type);
+        }
+      });
+    }
+    // Leisten über dem Inhalt, nur beim Scrollen, auf jedem System und auch bei
+    // der Systemeinstellung „immer“; ausblenden 1 s nach dem Scrollen (wie unter
+    // macOS). Als Vorgabe: eine eigene Einstellung in about:config bleibt
+    const scrollDefaults = Services.prefs.getDefaultBranch("");
+    for (const [pref, value] of [["ui.useOverlayScrollbars", 1], ["ui.scrollbarFadeBeginDelay", 1000]]) {
+      const had = scrollDefaults.getPrefType(pref) == Ci.nsIPrefBranch.PREF_INT;
+      const before = had ? scrollDefaults.getIntPref(pref) : null;
+      scrollDefaults.setIntPref(pref, value);
+      this.restorers.push(() => {
+        if (had) {
+          scrollDefaults.setIntPref(pref, before);
+        } else {
+          scrollDefaults.deleteBranch(pref);
+        }
+      });
+    }
     // Textmails in der Systemschrift – schaltet sofort mit der Einstellung um
     const plain = Services.io.newURI(`resource://mailcards/plaintext.css?v=${extensionVersion}`);
     const applyPlain = () => {

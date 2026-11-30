@@ -705,6 +705,32 @@ cp ~/halo-spaces/tests/at.halo-spaces.orga.plist ~/Library/LaunchAgents/ &&
 Danach muss `orga` in `ListAgents` erscheinen. Neu starten, abschalten: wie neon-board mit dem Label
 `at.halo-spaces.orga`; `tests/notfall.sh stopp --hart` hält sie an (nicht in `BLEIBEN`).
 
+### Siebte Sitzung `inspector` (interne Revision)
+
+Stellenkarte `docs/stellen/inspector.md` (Einstellung mit Probewoche, Maintainer 20.11.2026), eingerichtet
+am 30.11.2026 wie die Sitzung `orga`: LaunchAgent `at.halo-spaces.inspector` (Vorlage
+`tests/at.halo-spaces.inspector.plist`) startet dasselbe Skript mit `HALO_RC_NAME=inspector`, Arbeitsordner
+`~/halo-inspector` (kein Checkout), Protokoll `~/Library/Logs/halo-inspector.log`, `HALO_RC_MODELL=opus`
+und `HALO_RC_EFFORT=medium` (`docs/alltagsmodus.md` „Modelle je Stelle und Sitzung“). `mac-remote-control.sh`
+schreibt bei jedem Start `CLAUDE.md` (Rolle: nur lesen, Wochenbericht an den Maintainer, Funde als
+„Ablauf: …“ mit „Wartet auf OK“ über neon-board, Aufträge nur vom Maintainer, gibt keine; Gedächtnis
+`~/halo-nacht/inspector-gedaechtnis.md` nur lesen) und `.claude/settings.json` (Lese-Rechte und Sperren wie
+`orga`, dazu Prüfskripte und Betriebs-Tests gesperrt; Ausführung als Auftrag an neon). Kein `HALO_NEON`,
+dafür `HALO_ROLLE=inspector`; kein SessionStart-Hook (`tests/neon-hook.sh` kennt die Rolle nicht).
+`mac-mini-setup.sh --check` prüft sie nur (`pruefe_inspector`, Modell über `RC_SOLL`); geladen wird sie nur
+vom Maintainer (`docs/dauerfreigaben.md`). Test: `zsh tests/neon_hook_test.zsh` (Abschnitt 6).
+
+```bash
+cd ~/halo-spaces && tests/mac-mini-setup.sh          # Skripte nach ~/.config/halo-spaces/
+HALO_RC_NAME=inspector zsh ~/.config/halo-spaces/remote-control.sh ~/halo-inspector --nur-ordner
+cd ~/halo-inspector && claude                         # „Trust this folder“, dann /exit
+cp ~/halo-spaces/tests/at.halo-spaces.inspector.plist ~/Library/LaunchAgents/ &&
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/at.halo-spaces.inspector.plist
+```
+
+Danach muss `inspector` in `ListAgents` erscheinen. Neu starten, abschalten: wie neon-board mit dem Label
+`at.halo-spaces.inspector`; `tests/notfall.sh stopp --hart` hält sie an (nicht in `BLEIBEN`).
+
 ### Kein täglicher Neustart von `neon`, `/clear` von Hand
 
 Entscheidung des Maintainers (Cloud-Sitzung global.design.comparison,

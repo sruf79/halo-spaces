@@ -1229,3 +1229,9 @@ Deutung von neon (kein Wortlaut): Die Entscheidung von Fable gilt wie in der Anw
 Herkunft: Maintainer in der Sitzung neon, 30.11.2026 ca. 16:50, auf die Frage des directors (über neon), ob die Vollmacht vom 29.11. auch die 21 Einträge von heute deckt. Wortlaut: „ja es gilt für die 21 einträge von heute. bezüglich breitenautomatik sollte man das mit dem designer klären.“
 
 Deutung von neon (kein Wortlaut): Ein Fable-Agent beantwortet die Fragen der heutigen Sammelfrage (frühestens nach dem Fable-Auftrag von 18:00, nie zwei Fable-Agenten zugleich); nur „nur der Maintainer“ kommt zurück. Die Frage zur Breitenautomatik (Eintrag F57aw, ob sie trotz geschlossenem #31 noch kommt) klärt der director mit dem designer; neon-board schließt oder übergibt F57aw erst nach deren Antwort.
+
+## 30.11.2026 – Fable-Fragen nur nach Wochenkontingent, sonst Opus
+
+Herkunft: Maintainer in der Sitzung neon, 30.11.2026 ca. 17:00, nach der Aufteilung der Sammelfrage „Wartet auf OK“ auf einen Fable-Agenten. Wortlaut: „bitte das weekly limit berücksichtigen bei den fragen für fable. wenn das kontingent zu wenig ist lieber opus fragen statt fable.“
+
+Deutung von neon (kein Wortlaut): Vor jedem Fable-Auftrag liest neon das Wochenkontingent (`zsh tests/kontingent.sh`); reicht es nicht, fragt neon einen Opus-Agenten statt Fable. Als Schwelle gilt der Plan von heute: ab 95 % Woche nur noch Posten 9, ab 97 % nichts Neues, Fable über 60 % Fable-Anteil nur Opus. Gilt für heute; ob dauerhaft, entscheidet der Maintainer.

@@ -14,7 +14,7 @@ Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) unveränder
 | `chrome/spaces.css` | Kalender, Aufgaben, Adressbuch, Chat, Einstellungen |
 | `chrome/merge_spaces.py` | fügt `spaces.css` als markierten Block in `userChrome.css` ein |
 | `extension/manifest.json` | Version, Add-on-ID `mail-cards@sebastian.local`, `update_url` |
-| `extension/api/implementation.js` | Experiment-API `mailCards` – die eigentliche Logik (~22.400 Zeilen); lädt ihre Teile aus `extension/api/` mit `loadPart()` (bisher `texte.js`: Oberflächentexte `DE`, `FR`, `ES`, `IT`; `mail.js`: Mail-Zusätze wie Senden rückgängig, Später senden, Erinnern; `bereiche.js`: Bereiche und Hinweise wie Danke sagen, Wetter, Reihenfolge der Bereiche, fünfter Bereich, Update-Hinweis) |
+| `extension/api/implementation.js` | Experiment-API `mailCards` – die eigentliche Logik (~16.000 Zeilen, Stand 30.11.2026, 14 Teile in `extension/api/`); lädt ihre Teile aus `extension/api/` mit `loadPart()` (bisher `texte.js`: Oberflächentexte `DE`, `FR`, `ES`, `IT`; `mail.js`: Mail-Zusätze wie Senden rückgängig, Später senden, Erinnern; `bereiche.js`: Bereiche und Hinweise wie Danke sagen, Wetter, Reihenfolge der Bereiche, fünfter Bereich, Update-Hinweis) |
 | `extension/api/schema.json` | Schema der Experiment-API |
 | `extension/background.js` | startet die Experiment-API (`browser.mailCards.start()`) und meldet bereitliegende Updates (`updateReady`); geladen über `extension/background.html` |
 | `extension/*.css` | zusätzliche Stilblätter der Erweiterung (`parts.css`, `noscroll.css`, `plaintext.css`, `print.css`, `icon-vars.css`, `compose-body.css`, `dialog-box.css`, `event-description.css`, `taskdesc.css`, `unread-tint.css`) |

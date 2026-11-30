@@ -2560,10 +2560,14 @@ function appleForwardHeader(win) {
         rows[0].before(from);
       }
     }
-    if (compose && !wasModified) {
-      compose.bodyModified = false;
+    // nur zurücksetzen, wenn vorher nichts geändert war: wer schon getippt hat,
+    // muss beim Schließen weiter „Änderungen speichern?“ bekommen
+    if (!wasModified) {
+      if (compose) {
+        compose.bodyModified = false;
+      }
+      win.GetCurrentEditor?.()?.resetModificationCount?.();
     }
-    win.GetCurrentEditor?.()?.resetModificationCount?.();
     return true;
   } catch (e) {
     log("forward header error", String(e).slice(0, 120));
@@ -7011,7 +7015,7 @@ function dialogEdgeReset(win, url) {
 
 // Großer Termin-/Aufgaben-Dialog beim Anlegen: oben der Umschalter
 // „Event | Task“ wie im Schnell-Dialog. Umschalten legt den neuen Eintrag
-// als die andere Art an (Titel, Datum und Kalender bleiben) – ohne Rückfrage,
+// als die andere Art an (Titel, Datum, Kalender, Ort und Notiz bleiben) – ohne Rückfrage,
 // es ist ja noch nichts gespeichert. Beim Bearbeiten gibt es ihn nicht
 function addTypeSwitch(iw) {
   const dlg = iw.parent;
@@ -7044,14 +7048,43 @@ function addTypeSwitch(iw) {
       } catch {} // gewollt: Fenster ohne Kalenderwahl
       const start = iw.gStartTime?.clone?.() || null;
       const end = iw.gEndTime?.clone?.() || null;
+      // Ort und Notiz gehen mit (der Dialog schließt ohne Rückfrage, sonst wären sie weg)
+      let saved = null;
+      try {
+        saved = iw.saveItem?.() || null;
+      } catch (e) {
+        log("type switch save error", String(e).slice(0, 120));
+      }
+      const location = saved?.getProperty?.("LOCATION") || "";
+      const description = saved?.descriptionText ? saved : null;
+      // Vorlage für die andere Art wie Thunderbird sie ohne Vorlage anlegt, plus Ort und Notiz
+      const template = (Cls, ...dates) => {
+        if ((!location && !description) || typeof main.setDefaultItemValues != "function") {
+          return null;
+        }
+        const item = new Cls();
+        main.setDefaultItemValues(item, calendar, ...dates);
+        item.title = title;
+        if (location) {
+          item.setProperty("LOCATION", location);
+        }
+        if (description) {
+          item.descriptionHTML = description.descriptionHTML;
+        }
+        return item;
+      };
       // ohne „Änderungen speichern?“ schließen
       iw.gConfirmCancel = false;
       dlg.close();
       main.setTimeout(() => {
         if (mode == "task") {
-          (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, null, title, null, start);
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const todo = template(CalTodo, null, null, start);
+          (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, null, title, todo, start);
         } else {
-          main.createEventWithDialog(calendar, start, end, title);
+          const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
+          const event = template(CalEvent, start, end, main.currentView?.()?.selectedDay?.clone?.() || null);
+          main.createEventWithDialog(calendar, start, end, title, event);
         }
       }, 0);
     });

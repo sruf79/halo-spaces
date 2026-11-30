@@ -1243,3 +1243,15 @@ Herkunft: Maintainer in der Sitzung director, 30.11.2026 ca. 17:10 (über direct
 Entscheidung von Fable (Agent im Auftrag von neon, 30.11.2026 18:00, Bericht `~/halo-berichte/2026-11-30-s8-fable.md`, kein Wortlaut des Maintainers): JA, die Umbau-Woche darf enden. Begründung: Umbau im Kern umgesetzt (Schlussprüfung 29.11.); A1 erledigt (Nachtlauf übernimmt Tageszweige nur bei grünem Lauf), A2 ist dieser Schritt; Reste (P4, P5, A3 bis A9) sind kein Hindernis. Bleibt der Schalter stehen, endet die Lockerung Di 01:00 und die Nacht liefe mit starrem Filter. Risiko mittel: volles Board, eine CI-Runde dauert rund 1 Std. 46 Min.
 
 Umsetzung von neon (18:01): `tests/umbau-woche.sh aus` ausgeführt (Verlauf `umbau-woche-aus-20261130-180128.txt`). Offen für den director: die 16 „Pausiert“-Einträge mit Notiz „zuerst“ zurück auf In Progress, Zählung Pausiert = 0 bis 22:00. Organigramm, Eigene Sitzung je Rolle, Auto-Clear (#94) und die 10 Einträge (#96) bleiben auf Di 1.12. verschoben.
+
+## Tagesliste mit Uhrzeiten gegen vergessene Termine (30.11.2026)
+
+Herkunft: Maintainer in der Sitzung director, 30.11.2026 ca. 23:55, über orga im Auftrag des directors an neon übermittelt (neon hat es nicht selbst gehört). Beleg: Bericht `~/halo-berichte/2026-11-30-vorschlag-tagesliste-orga.md`. Wortlaut: „Ja alle Empfehlungen sind ok aber warum Stufe zwei erst ab 15.12?“
+
+Inhalt (Angaben von orga, kein Wortlaut des Maintainers):
+1. Zwei Stufen.
+2. Stufe 1 (`~/halo-nacht/termine.txt`, Pflicht für Pläne mit festen Uhrzeiten, Morgenbrief-Zeile „Termine von gestern offen“) gilt als Ausnahme von der Ablauf-Ruhe schon vor dem 15.12. Stufe 2 (Erinnerung zur Uhrzeit und Mahnung nach 15 Minuten im Leitstand) ab 15.12.; der Termin kann sich noch ändern, der director erklärt es dem Maintainer.
+3. Die Mahnung geht auch an den director.
+4. Erinnerungen zwischen 01:30 und 09:00 warten bis 09:00.
+5. Vereinbar mit der Aussage vom 15.11. Klasse C, Umsetzung nicht vor Di 1.12. 09:00.
+Der Regeltext für `AGENTS.md` und `docs/alltagsmodus.md` steht im Bericht (Abschnitt „Regeländerung“); er wird noch nicht übernommen, das folgt mit der Umsetzung von Stufe 1.

@@ -29265,6 +29265,33 @@ Neu
     check("Seitenleiste: Lichtschein und gefärbte Trennlinie in der Spacefarbe auf Höhe der aktiven Kachel (Mail, Adressbuch, Kalender, Aufgaben, Chat, "
           "auch schwebend), Einstellungen mit Mehrfarb-Hauch (auch schwebend), in Mail kein Abbruch an der Oberkante der Ordnerliste", sidebar_glow, results)
 
+    def sidebar_glow_switch():
+        # Beim Wechsel des Bereichs meldet Thunderbird den neuen Tab, bevor dessen Kachel „current“ wird; der Schein
+        # sprang dann kurz in Farbe und Höhe der vorigen Kachel im neuen Bereich (16d2ec4b). Jede Änderung am Schein der
+        # Bereiche-Leiste wird mitgeschrieben: steht er, dann in der Farbe der Kachel des gerade gezeigten Bereichs
+        res = m.js(r"""
+          const TILE = { mail3PaneTab: "mailButton", calendar: "calendarButton", tasks: "tasksButton", addressBookTab: "addressBookButton" };
+          const bar = d.getElementById("spacesToolbar"), farbe = id => getComputedStyle(d.getElementById(id)).getPropertyValue("--c").trim();
+          await toMail(); await ruhig(600);
+          if (w.gSpacesToolbar.isHidden) return { sichtbar: false };
+          const falsch = [], gesehen = new Set();
+          const obs = new w.MutationObserver(() => { const mode = tm.currentTabInfo?.mode?.name, c = bar.style.getPropertyValue("--mt-glow-c").trim();
+            if (!bar.hasAttribute("mc-glow") || !TILE[mode]) return;
+            gesehen.add(mode);
+            if (c != farbe(TILE[mode])) falsch.push([mode, c]); });
+          obs.observe(bar, { attributes: true, attributeFilter: ["style", "mc-glow"] });
+          const vorher = tm.tabInfo.length;
+          try {
+            for (const id of ["calendarButton", "addressBookButton", "tasksButton", "mailButton", "calendarButton", "mailButton"]) {
+              d.getElementById(id).click();
+              await bis(() => d.getElementById(id).classList.contains("current"), "Bereich " + id, 5000); await ruhig(700);
+            }
+          } finally { obs.disconnect(); while (tm.tabInfo.length > vorher) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]); await toMail(); }
+          return { sichtbar: true, falsch, gesehen: [...gesehen].sort() };""")
+        ok = res.get("sichtbar") and res.get("falsch") == [] and len(res.get("gesehen", [])) == 4
+        return ok, f"{res}"
+    check("Seitenleiste: Lichtschein springt beim Wechsel des Bereichs nicht kurz in die Farbe der vorigen Kachel", sidebar_glow_switch, results)
+
     def settings_side_gray_early():
         # Grau der Toolbar-Zeile und der Statusleiste über und unter der Seitenleiste der Einstellungen steht im selben
         # (spätestens im nächsten) Bild wie die Seitenleiste selbst. Vorher richtete die Erweiterung nur beim Tabwechsel

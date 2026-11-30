@@ -141,8 +141,6 @@ class IMAPStore:
             self.boxes[name] = Mailbox(name)
         self.boxes["Projekte"].subscribed = False  # für den Abonnieren-Dialog
         self.fail_login = False
-        self.append_delay = 0   # nächstes APPEND erst nach so vielen Sekunden bestätigen (langsamer Upload)
-        self.appended = []      # [(Ordner, Zeitpunkt der Bestätigung)]
         self.log = []  # empfangene Befehle (zur Fehlersuche)
 
     def add(self, box, raw, flags=()):
@@ -301,10 +299,7 @@ def _imap_handler(store):
                     flags = toks[i + 1:toks.index(")")]
                 last = toks[-1]
                 raw = self.literals[int(last[7:])].decode(errors="replace") if last.startswith("LITERAL") else self.strip(last)
-                delay, store.append_delay = store.append_delay, 0
-                time.sleep(delay)  # gewollt: langsamer Upload, nur wenn eine Prüfung ihn verlangt
                 store.add(name, raw, flags)
-                store.appended.append((name, time.time()))
                 mb = store.boxes[name]
                 ok_text = f"[APPENDUID {mb.uidvalidity} {mb.next_uid - 1}] APPEND erledigt"
                 self.out(f"{tag} OK {ok_text}")

@@ -33,6 +33,13 @@ dann nicht sortieren, keine neuen Features und Design-Einträge beginnen und im 
 fehlt“ melden.
 
 Reihenfolge:
+Zuerst veröffentlichen (Fable 30.11.2026 im Auftrag des Maintainers, Wortlaut: „Fable soll das überprüfen und
+entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“; Bericht
+~/halo-berichte/2026-11-30-release-entscheidung-fable.md, Frage 2; erste Nacht Mi 2.12.2026 01:30, wenn die
+Gegenprüfung bis Di 22:00 da ist, sonst Do 3.12.): Liegt auf `origin/main` ein vollständig grüner Stand mit
+Produkt-Commits seit dem letzten Release, Windows-Lauf starten und bei Grün veröffentlichen wie Schritt 4 b. Danach
+Schritt 0. In derselben Nacht kein zweites Release; der Stand aus Schritt 4 wartet auf das Tag-Release. Kein grüner
+Stand: Ablauf wie bisher.
 0. Zuerst alle offenen Änderungen mitnehmen (Entscheidung des Maintainers
    vom 4.11.2026), ohne Rückfrage, bevor ein Eintrag beginnt:
    a) Ungespeicherte Änderungen im Checkout (git status): Sie stammen von
@@ -682,7 +689,8 @@ Reihenfolge:
    Reparaturrunden – die letzte beginnt spätestens 07:30, ihre CI endet vor
    09:00); weiter geht es erst nach grüner CI in Schritt 5.
 4. Wurde mindestens ein Bug/Feature committet: pushen und die schnelle CI
-   abwarten (Entscheidung des Maintainers vom 3.11.2026), dann veröffentlichen.
+   abwarten (Entscheidung des Maintainers vom 3.11.2026), dann veröffentlichen, wenn in dieser Nacht
+   noch kein Release hinausging.
    a) Steht oben „CI-Vollrunde: fällig“ und testet der Push nicht ohnehin
       dunkel (keine Farben betroffen, tests/farben-betroffen.sh), „[dunkel]“
       in die Nachricht des letzten Commits: Die Runde deines Pushs ist dann

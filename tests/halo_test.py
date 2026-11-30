@@ -12655,9 +12655,11 @@ def server_checks(m, results):
               const SL = Cu.evalInSandbox("SendLater", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
               const acc = MailServices.accounts.getAccount("%s"), imap = acc.incomingServer.QueryInterface(Ci.nsIImapIncomingServer);
               const ident = acc.defaultIdentity;
-              // ESR 153 kennt getOrCreateDraftsFolderAsync noch nicht (wie SendLater.draftFolders)
-              const drafts = typeof ident.getOrCreateDraftsFolderAsync == "function" ? await ident.getOrCreateDraftsFolderAsync()
-                : MailServices.folderLookup.getFolderForURL(ident.draftsFolderURI) || acc.incomingServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts);
+              // Entwürfe ausdrücklich auf dem IMAP-Server (die ESR legt sie sonst in „Lokale Ordner“ ab); cleanup() stellt zurück
+              const draftProp = "draftsFolderURI" in ident ? "draftsFolderURI" : "draftFolder";
+              w.__mcDraftOld ??= ident[draftProp] || "";
+              const drafts = await bis(() => MailServices.folderLookup.getFolderForURL(acc.incomingServer.rootFolder.URI + "/Drafts"), "IMAP-Ordner Drafts", 8000);
+              ident[draftProp] = drafts.URI;
               const findDraft = async subject => { let f = null;
                 for (let t = 0; t < 30 && !f; t++) { try { drafts.updateFolder(null); } catch {}; await wait(300);
                   f = [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == subject); }
@@ -12676,6 +12678,7 @@ def server_checks(m, results):
                 Services.prefs.clearUserPref("extensions.mailcards.undoSend");
                 for (const x of [...Services.wm.getEnumerator("msgcompose")]) x.close();
                 imap.deleteModel = Ci.nsMsgImapDeleteModels.MoveToTrash;
+                ident[draftProp] = w.__mcDraftOld; delete w.__mcDraftOld;
                 try { drafts.updateFolder(null); } catch {}; await ruhig(500);
                 const left = [...drafts.msgDatabase.enumerateMessages()].filter(h => h.mime2DecodedSubject == subject);
                 if (left.length) drafts.deleteMessages(left, null, true, false, null, false);
@@ -12722,15 +12725,16 @@ def server_checks(m, results):
         def send_later_slow_save():
             # Teil c: halo.spaces schloss das Verfassen-Fenster spätestens nach 10 s, auch wenn der Entwurf noch nicht
             # gespeichert war (langsamer Upload, großer Anhang) – der geplante Entwurf fehlte dann, die Mail ging nie hinaus.
-            # Erwartet: Fenster schließt erst, wenn der Server den Entwurf bestätigt hat (hier nach 12 s)
+            # Erwartet: Fenster schließt erst, wenn der Server den Entwurf bestätigt hat (hier nach 18 s: die alte Schleife
+            # aus 100 Pausen zu 100 ms dauerte in der CI über 12 s, 18 s liegen sicher darüber)
             n = len(servers.imap.appended)
             try:
-                servers.imap.append_delay = 12
+                servers.imap.append_delay = 18
                 res = m.js(later_compose % (ADDON_ID, key) + r"""
                   const cw = await openCompose("Halo Langsam");
                   const start = Date.now();
                   SL.schedule(cw, new Date(Date.now() + 3600 * 1000));
-                  await until(() => cw.closed, 25000);
+                  await until(() => cw.closed, 28000);
                   return { closed: cw.closed, closedAt: Date.now() / 1000, after: (Date.now() - start) / 1000 };""")
             finally:
                 servers.imap.append_delay = 0

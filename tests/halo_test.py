@@ -466,9 +466,12 @@ KONSOLE_JS = r"""
 """ + open(os.path.join(ROOT, "tests", "logik", "konsole-schluessel.js"), encoding="utf-8").read()
 
 
-def konsole_start(m):
+def konsole_start(m, startphase_bis=None):
     """Mitschrift starten: was seit dem Start in der Konsole steht, dann jede neue Meldung (der Puffer der Konsole
-    läuft in einem langen Lauf über – ohne Mitschrift fielen gerade die Startfehler heraus)."""
+    läuft in einem langen Lauf über – ohne Mitschrift fielen gerade die Startfehler heraus). startphase_bis
+    (time.time()): bis dahin zählen neue Meldungen von Thunderbird noch zur Startphase (Vergleich ohne halo.spaces) –
+    so reicht sie wie früher bis 8 s nach dem Port, auch wenn die Prüfungen früher beginnen (start_abwarten)."""
+    rest_ms = max(0, int(((startphase_bis or 0) - time.time()) * 1000))
     try:
         m.js(KONSOLE_JS + f"""
           if ({KONSOLE_FIND}) return 1;
@@ -477,7 +480,10 @@ def konsole_start(m):
           k.voll = snap.length >= {KONSOLE_PUFFER}; k.start = snap.length;
           k.sammleFremd = true;  // Startphase: bis hierher (wie im Vergleichslauf ohne halo.spaces, vergleich_aufnehmen)
           for (const msg of snap) add(k, msg);
-          k.sammleFremd = false;
+          // Rest der Startphase über einen Zeitgeber des Moduls (nicht des Fensters: ruhig() zählt Fenster-Zeitgeber)
+          if ({rest_ms} > 0) {{ const {{ setTimeout: t }} = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+            t(() => {{ k.sammleFremd = false; }}, {rest_ms}); }}
+          else k.sammleFremd = false;
           setze(k, "Start (nach dem Verbinden)");
           k.listener = {{ observe: msg => {{ try {{ add(k, msg); }} catch {{}} }} }};
           Services.console.registerListener(k.listener);
@@ -709,6 +715,40 @@ def wait_port(port, timeout=60):
         except OSError:
             time.sleep(0.5)
     return False
+
+
+def start_abwarten(m, t_port, hoechst=20):
+    """Statt fester 8 s nach dem Port: warten, bis das Hauptfenster steht, halo.spaces darin geladen ist (Knopf der
+    Today-Pane, Farbvariablen des Designs) und – im frischen Profil – die Begrüßung offen ist (halo.spaces öffnet sie
+    6 s nach dem eigenen Start; sie fiel bisher in die feste Pause und darf die ersten Prüfungen nicht stören), dann
+    Ruhe (ruhig, höchstens 3 s). Höchstens hoechst Sekunden ab dem Port (nie kürzer als die frühere Pause), danach geht
+    es auch ohne die Marken weiter. Gibt eine Zeile mit den gemessenen Zeiten aus."""
+    def run(body):
+        return m.cmd("WebDriver:ExecuteScript", {"script": "return (async () => {" + body + "})();", "args": []}).get("value")
+    ende, zeiten, ohne_begruessung = t_port + hoechst, {}, None
+    while time.time() < ende:
+        try:
+            st = run(r"""const w = Services.wm.getMostRecentWindow("mail:3pane"), d = w?.document;
+              const fenster = d?.readyState === "complete";
+              const halo = !!(fenster && d.getElementById("mcTodayToggle") && w.getComputedStyle(d.documentElement).getPropertyValue("--mt-text").trim());
+              const begruessung = [...Services.wm.getEnumerator(null)].some(x => x.location?.href.startsWith("resource://mailcards/about/halo.html") && x.document.readyState === "complete");
+              return { fenster, halo, begruessung, gezeigt: Services.prefs.getBoolPref("extensions.mailcards.welcomeShown", false) };""") or {}
+        except Exception:  # Fenster im Aufbau: nächster Versuch
+            st = {}
+        if ohne_begruessung is None and st:
+            ohne_begruessung = bool(st.get("gezeigt"))  # schon vor dem Start gezeigt (kein frisches Profil): keine kommt
+        for k in ("fenster", "halo", "begruessung"):
+            if st.get(k) and k not in zeiten:
+                zeiten[k] = time.time() - t_port
+        if st.get("fenster") and st.get("halo") and (st.get("begruessung") or ohne_begruessung):
+            break
+        time.sleep(0.2)
+    try:
+        m.js("await ruhig(3000); return 1;")
+    except Exception as e:
+        print(f"Hinweis: Ruhe nach dem Start nicht abgewartet – {e}", flush=True)
+    print("Start nach dem Port: " + ", ".join(f"{k} {v:.1f} s" for k, v in zeiten.items())
+          + f", Prüfungen ab {time.time() - t_port:.1f} s" + ("" if time.time() < ende else " (Höchstzeit erreicht)"), flush=True)
 
 
 def local_https(host):
@@ -1164,8 +1204,10 @@ def main():
         proc = start_thunderbird(args.tb, profile, args.tb_log)
         if not wait_port(args.port):
             sys.exit("Thunderbird hat Marionette nicht geöffnet")
-        time.sleep(8)  # Erweiterung und Fenster fertig aufbauen lassen
+        t_port = time.time()
         m = Marionette(args.port)
+        # Erweiterung und Fenster fertig aufbauen lassen (früher fest 8 s): Hauptfenster, halo.spaces, Begrüßung, Ruhe
+        start_abwarten(m, t_port)
         if args.perf:
             args.eval = open(os.path.join(ROOT, "tests", "perf.js")).read()
         if args.eval:
@@ -1173,7 +1215,7 @@ def main():
             print(json.dumps(m.js(args.eval), indent=1, ensure_ascii=False))
             return
         KONSOLE_DUNKEL = bool(args.dark)
-        konsole_start(m)
+        konsole_start(m, startphase_bis=t_port + 8)  # Startphase wie früher bis 8 s nach dem Port
         LAST_END = started = time.time()
         CHECK_M = m
         try:

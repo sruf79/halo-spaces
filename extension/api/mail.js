@@ -106,13 +106,21 @@ const UndoSend = {
       return;
     }
     this.quitObserver = {
-      observe: async subject => {
+      observe: async (subject, topic, data) => {
         if (!this.pending.size) {
           return;
         }
-        subject.QueryInterface(Ci.nsISupportsPRBool).data = true;
+        // hat schon jemand das Beenden abgebrochen, nichts tun (die Mail
+        // wartet weiter, Thunderbird bleibt offen)
+        const cancel = subject.QueryInterface(Ci.nsISupportsPRBool);
+        if (cancel.data) {
+          return;
+        }
+        cancel.data = true;
+        // Neustart (Update installieren) bleibt ein Neustart
+        const mode = Ci.nsIAppStartup.eAttemptQuit | (data == "restart" ? Ci.nsIAppStartup.eRestart : 0);
         await Promise.all([...this.pending.keys()].map(w => this.send(w)));
-        Services.tm.dispatchToMainThread(() => Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit));
+        Services.tm.dispatchToMainThread(() => Services.startup.quit(mode));
       },
     };
     Services.obs.addObserver(this.quitObserver, "quit-application-requested");

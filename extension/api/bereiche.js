@@ -243,7 +243,9 @@ const Weather = {
       this.observer = { observe: () => this.refresh(true) };
       Services.prefs.addObserver(WEATHER_PREF, this.observer);
       Services.prefs.addObserver(WEATHER_PLACE_PREF, this.observer);
-      this.timer = Services.wm.getMostRecentWindow("mail:3pane")?.setInterval(() => this.refresh(), 5 * 60 * 1000);
+      // Zeitgeber im Erweiterungs-Scope, nicht an einem Fenster: schließt das
+      // Fenster, an dem er hing, liefe sonst kein Abruf mehr bis zum Neustart
+      this.timer = setInterval(() => this.refresh(), 5 * 60 * 1000);
       enhancer?.restorers.push(() => this.stop());
     }
     this.show();
@@ -255,9 +257,8 @@ const Weather = {
       Services.prefs.removeObserver(WEATHER_PLACE_PREF, this.observer);
       this.observer = null;
     }
-    for (const w of Services.wm.getEnumerator("mail:3pane")) {
-      w.clearInterval(this.timer);
-    }
+    clearInterval(this.timer);
+    this.timer = null;
     for (const t of this.titles) {
       t.removeAttribute("data-weather");
       t.removeAttribute("data-weather-off");
@@ -423,7 +424,9 @@ const Weather = {
       if (wanted) {
         where = st.for == wanted && st.lat != null ? { lat: st.lat, lon: st.lon, place: st.place } : await this.geocode(win, wanted);
         if (!where) {
-          if (latest()) this.save({ ...st, for: wanted, status: "notfound", time: Date.now(), kind: null });
+          // Koordinaten des alten Orts verwerfen, sonst gälte beim nächsten
+          // Abruf wieder er statt des Hinweises „City not found“
+          if (latest()) this.save({ ...st, for: wanted, status: "notfound", time: Date.now(), kind: null, lat: null, lon: null, place: null });
           this.show();
           return;
         }

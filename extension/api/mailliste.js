@@ -1526,7 +1526,10 @@ class EnhancerMailliste {
         const gmail = /^imap:\/\/[^/]*@?imap\.(gmail|googlemail)\.com\//i.test(li.uri || "");
         const directChild = folder?.parent && (folder.parent.isServer || /^\[(Gmail|Google Mail)\]$/.test(folder.parent.name));
         if (gmail && directChild && !roleOf(folder)) {
-          if (/^(Markiert|Mit Stern|Starred|Notes|Notizen)$/i.test(folder.name)) {
+          // Gmails eigener Ordner „Markiert“ liegt immer unter „[Gmail]“; ein
+          // gleichnamiges eigenes Label direkt unter dem Konto bleibt sichtbar
+          const inGmailBox = /^\[(Gmail|Google Mail)\]$/.test(folder.parent.name || "");
+          if ((inGmailBox && /^(Markiert|Mit Stern|Starred)$/i.test(folder.name)) || /^(Notes|Notizen)$/i.test(folder.name)) {
             setAttr(li, "data-mc-hide", true);
             continue;
           }

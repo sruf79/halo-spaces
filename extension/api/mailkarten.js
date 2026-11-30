@@ -773,9 +773,29 @@ class EnhancerMailkarten {
   // Deinstallieren wird er wieder entfernt.
   hookBirthdays() {
     let timer = null;
+    // nie zwei Abgleiche zugleich: sonst setzt das Ende des ersten den
+    // Kalender schreibgeschützt, während der zweite noch einträgt, und es
+    // fehlen Geburtstage. Kommt währenddessen eine Änderung, läuft danach
+    // genau ein weiterer Abgleich
+    let running = false, again = false;
+    const run = async () => {
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      try {
+        do {
+          again = false;
+          await this.syncBirthdays().catch(e => log("birthdays error", e));
+        } while (again);
+      } finally {
+        running = false;
+      }
+    };
     const schedule = (ms = 3000) => {
       clearTimeout(timer);
-      timer = setTimeout(() => this.syncBirthdays().catch(e => log("birthdays error", e)), ms);
+      timer = setTimeout(run, ms);
     };
     schedule(9000);
     const topics = ["addrbook-contact-created", "addrbook-contact-updated", "addrbook-contact-deleted", "addrbook-directory-created", "addrbook-directory-deleted"];
@@ -952,6 +972,12 @@ class EnhancerMailkarten {
         const rule = cal.createRecurrenceRule();
         rule.type = "YEARLY";
         rule.interval = 1;
+        // 29. Februar: jährlich am letzten Februartag, sonst fiele er nach
+        // RFC 5545 in Nicht-Schaltjahren aus (Apple zeigt ihn am 28.2.)
+        if (b.month == 2 && b.day == 29) {
+          rule.setComponent("BYMONTH", [2]);
+          rule.setComponent("BYMONTHDAY", [-1]);
+        }
         info.appendRecurrenceItem(rule);
         e.recurrenceInfo = info;
         if (b.year) {

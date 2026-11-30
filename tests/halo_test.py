@@ -9526,7 +9526,7 @@ def calendar_checks(m, results):
           const out = { start: { attr: title.dataset.weather || null, setting: (await api.getSettings()).weather, icon: shown() } };
           Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout; globalThis.__mcUrls = [];
             fetchWithTimeout = async (win, url) => { __mcUrls.push(url);
-              const body = url.includes("geocoding") ? { results: [{ name: "Wien", country: "Österreich", latitude: 48.20849, longitude: 16.37208 }] }
+              const body = url.includes("geocoding") ? (url.includes("Nirgendwo") ? { results: [] } : { results: [{ name: "Wien", country: "Österreich", latitude: 48.20849, longitude: 16.37208 }] })
                 : { current: { weather_code: 61, is_day: 1, temperature_2m: 12.3 } };
               return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };
             globalThis.__mcRealLocate = Weather.locate; Weather.locate = async () => ({ error: "denied" });
@@ -9541,6 +9541,13 @@ def calendar_checks(m, results):
             Cu.evalInSandbox(`regionLocale = () => "en-US"; Weather.show();`, g);
             out.city.tipUS = icon?.getAttribute("title");
             Cu.evalInSandbox(`regionLocale = () => "de-AT"; Weather.show();`, g);
+            // unbekannter Ort nach Wien: der Hinweis bleibt auch beim nächsten Abruf, kein Wetter vom alten Ort
+            await api.setSetting("weatherPlace", "Nirgendwo"); await ruhig(400);
+            const nf1 = (await api.getSettings()).weatherStatus;
+            Cu.evalInSandbox("__mcUrls = [];", g);
+            await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g)); await ruhig(200);
+            out.notfound = { first: nf1, again: (await api.getSettings()).weatherStatus, attr: title.dataset.weather || null,
+                             forecast: Cu.evalInSandbox("__mcUrls.some(u => u.includes('forecast'))", g) };
             await api.setSetting("weatherPlace", ""); await ruhig(400);
             out.city.icon = shown();
             const ls = await api.getSettings();
@@ -9574,9 +9581,10 @@ def calendar_checks(m, results):
               and l.get("link") is (sys.platform in ("darwin", "win32")) and l.get("iconTip") == l.get("status")
               and (res.get("recent") or [None])[0] == "Graz, Österreich" and res.get("okTone") == "ok" and "Graz" in (res.get("okStatus") or "")
               and (res.get("realLocate") or {}).get("answered") is True
+              and res.get("notfound") == {"first": "City not found", "again": "City not found", "attr": None, "forecast": False}
               and o.get("attr") is None and o.get("tip") == "Go to Today" and o.get("iconTip") is None)
         return ok, f"{res}"
-    check("Today-Pane: Wetter (Option) – Stadt → Symbol, Temperatur (Region USA in Fahrenheit) und Zustand im Tooltip des Symbols (Titel: „Go to Today“), Standort verweigert → Hinweis mit Link (auch im Tooltip), gewählte Orte im Menü, Standortdienst antwortet, aus → kein Symbol neben dem Titel", today_weather, results)
+    check("Today-Pane: Wetter (Option) – Stadt → Symbol, Temperatur (Region USA in Fahrenheit) und Zustand im Tooltip des Symbols (Titel: „Go to Today“), unbekannter Ort bleibt „City not found“ auch beim nächsten Abruf, Standort verweigert → Hinweis mit Link (auch im Tooltip), gewählte Orte im Menü, Standortdienst antwortet, aus → kein Symbol neben dem Titel", today_weather, results)
 
     def agenda_days():
         # Today-Pane: Tagesspalte (ca. 38 px) eines Tags mit nur einem Eintrag ragte bis auf 2–6 px an den nächsten Tag
@@ -28089,6 +28097,8 @@ Neu
           book.addCard(card);
           // Apple (Kontakte/iCloud): Geburtstag ohne Jahr als 1604 mit X-APPLE-OMIT-YEAR
           book.addCard(VCardUtils.vCardToAbCard("BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nFN:Halo Applekontakt\\r\\nBDAY;X-APPLE-OMIT-YEAR=1604:1604-08-15\\r\\nEND:VCARD\\r\\n"));
+          // 29. Februar: in Nicht-Schaltjahren am 28.2. wie Apple, nicht ausfallen
+          book.addCard(VCardUtils.vCardToAbCard("BEGIN:VCARD\\r\\nVERSION:4.0\\r\\nFN:Halo Schaltkontakt\\r\\nBDAY:1992-02-29\\r\\nEND:VCARD\\r\\n"));
           // der Kalender wird 3 s nach der Änderung neu gefüllt
           let c = null;
           for (let i = 0; i < 30 && !c; i++) { await wait(500); c = cal.manager.getCalendarById(Services.prefs.getStringPref("extensions.mailcards.birthdayCalendarId", "")); }
@@ -28097,16 +28107,24 @@ Neu
           for (let i = 0; i < 20; i++) {
             await wait(400);
             all = await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null);
-            if (all.some(i => /Halo Testkontakt/.test(i.title)) && all.some(i => /Halo Applekontakt/.test(i.title))) break;
+            if (["Testkontakt", "Applekontakt", "Schaltkontakt"].every(n => all.some(i => i.title.includes("Halo " + n)))) break;
           }
           const it = all.find(i => /Halo Testkontakt/.test(i.title));
           const apple = all.find(i => /Halo Applekontakt/.test(i.title));
+          const leap = all.find(i => /Halo Schaltkontakt/.test(i.title));
+          const leapDays = [];
+          for (const y of [2027, 2028]) {
+            const from = cal.createDateTime(); from.resetTo(y, 0, 1, 0, 0, 0, cal.dtz.floating); from.isDate = true;
+            const to = from.clone(); to.year += 1;
+            for (const o of leap?.recurrenceInfo?.getOccurrenceDates(from, to, 0) || []) leapDays.push(`${o.day}.${o.month + 1}.${o.year}`);
+          }
           return { calendar: true, name: c.name, readOnly: c.readOnly, title: it?.title, yearly: it?.recurrenceInfo?.getRecurrenceItems()[0]?.type, allDay: it?.startDate.isDate,
-                   born: it?.getProperty("DESCRIPTION") || null, apple: apple ? { year: apple.startDate.year, desc: apple.getProperty("DESCRIPTION") || null } : null };''')
+                   born: it?.getProperty("DESCRIPTION") || null, apple: apple ? { year: apple.startDate.year, desc: apple.getProperty("DESCRIPTION") || null } : null, leapDays };''')
         ok = res.get("calendar") and res.get("readOnly") and res.get("yearly") == "YEARLY" and res.get("allDay") and "Halo Testkontakt" in (res.get("title") or "") \
-            and "1990" in (res.get("born") or "") and res.get("apple") == {"year": 2000, "desc": None}
+            and "1990" in (res.get("born") or "") and res.get("apple") == {"year": 2000, "desc": None} \
+            and res.get("leapDays") == ["28.2.2027", "29.2.2028"]
         return ok, f"{res}"
-    check("Geburtstage aus dem Adressbuch als Kalender (Apple ohne Jahr ohne „Geboren 1604“)", birthdays, results)
+    check("Geburtstage aus dem Adressbuch als Kalender (Apple ohne Jahr ohne „Geboren 1604“, 29.2. in Nicht-Schaltjahren am 28.2.)", birthdays, results)
 
     def birthdays_toggle():
         # wie Apple Kalender: „Geburtstage“ steht in der Kalenderliste und wird über das Häkchen

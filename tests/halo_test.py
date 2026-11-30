@@ -731,16 +731,19 @@ def start_abwarten(m, t_port, hoechst=20):
             st = run(r"""const w = Services.wm.getMostRecentWindow("mail:3pane"), d = w?.document;
               const fenster = d?.readyState === "complete";
               const halo = !!(fenster && d.getElementById("mcTodayToggle") && w.getComputedStyle(d.documentElement).getPropertyValue("--mt-text").trim());
-              const begruessung = [...Services.wm.getEnumerator(null)].some(x => x.location?.href.startsWith("resource://mailcards/about/halo.html") && x.document.readyState === "complete");
-              return { fenster, halo, begruessung, gezeigt: Services.prefs.getBoolPref("extensions.mailcards.welcomeShown", false) };""") or {}
+              const hw = [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html") && x.document.readyState === "complete");
+              return { fenster, halo, begruessung: !!hw, aktiv: !!hw && Services.focus.activeWindow == hw,
+                       gezeigt: Services.prefs.getBoolPref("extensions.mailcards.welcomeShown", false) };""") or {}
         except Exception:  # Fenster im Aufbau: nächster Versuch
             st = {}
         if ohne_begruessung is None and st:
             ohne_begruessung = bool(st.get("gezeigt"))  # schon vor dem Start gezeigt (kein frisches Profil): keine kommt
-        for k in ("fenster", "halo", "begruessung"):
+        for k in ("fenster", "halo", "begruessung", "aktiv"):
             if st.get(k) and k not in zeiten:
                 zeiten[k] = time.time() - t_port
-        if st.get("fenster") and st.get("halo") and (st.get("begruessung") or ohne_begruessung):
+        # Begrüßung offen und schon das aktive Fenster: schließt eine Prüfung sie gleich wieder, bevor die Fenster unter
+        # xvfb den Fokus geordnet haben, blieb das Hauptfenster inaktiv (kein focusout, „Suchfeld als Lupe …“ rot)
+        if st.get("fenster") and st.get("halo") and (st.get("aktiv") or ohne_begruessung):
             break
         time.sleep(0.2)
     try:

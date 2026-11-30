@@ -184,8 +184,9 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 ```
 
 - **Wann:** Jede Sitzung darf ohne Rückfrage veröffentlichen, auch nachts; Fehler werden mit einem
-  neuen Update nach vorn korrigiert. Tagsüber nur, was Nutzer gerade spüren; alles andere
-  veröffentlicht der nächste Nachtlauf, sobald die CI grün ist. Patch für Korrekturen, Minor für
+  neuen Update nach vorn korrigiert. Tagsüber höchstens ein Tag-Release (13:00, `docs/release.md`
+  „Tag-Release“; Probe 3.–9.12.2026), sonst tagsüber nur, was Nutzer gerade spüren; alles andere
+  veröffentlicht der nächste Nachtlauf. Patch für Korrekturen, Minor für
   Funktionen; Versionshinweise im `README.md` (eigener Commit) und als englische Notizen-Datei.
   Ausnahme nach einem Nachtlauf ohne Release: Release unter Tage entscheidet der director (Karte
   director, Maintainer 15.11.2026), nur über `tests/release-unter-tage.sh`. Die Karten engen das ein:
@@ -199,8 +200,9 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   passende Marke nicht; `SKIP_TESTS=1` erzeugt keine Marke. Die Sperre nicht umgehen; ist ein Test rot,
   erst beheben. `update_test.py` läuft vor der Marke mit, rot heißt kein Release. Rote Release-CI:
   Rücknahme nur über `tests/rot-nebenzweig.sh` (`docs/release.md`).
-- **Höchstens ein reguläres Release pro Tag** (im Volldampf Zwischen-Releases nach `docs/release.md`
-  „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
+- **Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release
+  (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe ohne seinen Satz,
+  gilt wieder eines) (im Volldampf Zwischen-Releases nach `docs/release.md` „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
 - **Hotfix** nur auf ausdrückliche Anweisung des Maintainers und nur ohne Änderung am Aussehen:
   `HOTFIX="<Muster>" ./release.sh x.y.z`.
 - Zwischen `release.sh` und `publish.sh` nicht neu bauen (sonst passt der Hash nicht). Meldet

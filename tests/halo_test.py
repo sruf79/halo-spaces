@@ -11644,7 +11644,7 @@ def calendar_checks(m, results):
         # Aufgaben: „…“ im Listenkopf bleibt beim Verkleinern im Fenster und links vom „+“ (früher an alter Stelle
         # stehen, über den Aufgaben-Knöpfen, wenn die Details bei schmalem Fenster unter die Liste rutschen)
         res = m.js(CAL_CHECK_JS + r"""
-          w.resizeTo(1920, 1000); await wait(600);
+          await groesse(1920, 1000, 600);
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const c = testCalendar(); let made = null;
           if (!(await items("Halo Kopfzeile")).length) {
@@ -14069,7 +14069,7 @@ def run_checks(m, version, profile, results):
         res = m.js("""
           const out = {};
           const msgAtMin = {};
-          for (const width of [1500, 2000, 2600]) { w.resizeTo(width, 900); await wait(1300);
+          for (const width of [1500, 2000, 2600]) { await groesse(width, 900, 1300);
             const a3 = await toMail(); out[width] = Math.round(a3.document.getElementById("threadPane").getBoundingClientRect().width);
             const mp = a3.document.getElementById("messagePane");
             msgAtMin[width] = mp.getBoundingClientRect().width <= (parseFloat(a3.getComputedStyle(mp).minWidth) || 0) + 1; }
@@ -14089,7 +14089,7 @@ def run_checks(m, version, profile, results):
     def toolbar_edges():
         res = m.js("""
           const out = [];
-          for (const width of [1280, 1500, 2400]) { w.resizeTo(width, 900); await wait(1300);
+          for (const width of [1280, 1500, 2400]) { await groesse(width, 900, 1300);
             const a3 = await toMail(); const off = a3.browsingContext.embedderElement.getBoundingClientRect();
             const row = d.getElementById("unifiedToolbarContainer"); const rl = row.getBoundingClientRect().left;
             const paneRight = Math.round(off.left + a3.document.getElementById("threadPane").getBoundingClientRect().right);
@@ -14176,14 +14176,14 @@ def run_checks(m, version, profile, results):
                      squeezed: name == "mail" ? [...d.querySelectorAll("#unifiedToolbarContent > li[mc-squeezed][item-id]")].map(l => l.getAttribute("item-id")) : [],
                      clipped: items.filter(l => { const r = l.getBoundingClientRect(); return r.width && r.right > row.right + 1; }).map(l => l.getAttribute("item-id")) };
           };
-          w.resizeTo(1512, 900); await wait(800);
+          await groesse(1512, 900, 800);
           for (const [name, open] of Object.entries(go)) {
             await open(); await ruhig(700);
             if (!w.TodayPane.isVisible) { tpCmd.doCommand(); await ruhig(1500); opened.push(name); }
             await ruhig(800);
             out[name] = state(name);
           }
-          await toMail(); w.resizeTo(1728, 1000); await wait(1800);
+          await toMail(); await groesse(1728, 1000, 1800);
           out.mail16 = state("mail");
           // Today-Pane in jedem Bereich wieder so wie vorher (sie merkt sich den Zustand je Bereich)
           for (const name of opened) { await go[name](); await ruhig(500); if (w.TodayPane.isVisible) { tpCmd.doCommand(); await ruhig(800); } }
@@ -14389,7 +14389,7 @@ def run_checks(m, version, profile, results):
           const PREF = "extensions.mailcards.listWidth", before = Services.prefs.getIntPref(PREF, 0);
           const sp = a3.paneLayout?.messagePaneSplitter;
           const tbItems = () => [...d.querySelectorAll("#unifiedToolbarContent > li[item-id]")].filter(l => !["spacer", "search-bar"].includes(l.getAttribute("item-id")));
-          w.resizeTo(1728, 1000); await wait(1800);
+          await groesse(1728, 1000, 1800);
           const widths = Object.fromEntries(tbItems().filter(l => !l.hasAttribute("mc-squeezed")).map(l => [l.getAttribute("item-id"), l.getBoundingClientRect().width]));
           const search = () => Math.round(d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]').getBoundingClientRect().width);
           const out = { searchStart: search(), steps: [] };
@@ -14727,7 +14727,7 @@ def run_checks(m, version, profile, results):
 
     def capsules():
         res = m.js("""
-          w.resizeTo(1280, 900); await wait(1300); await toMail();
+          await groesse(1280, 900, 1300); await toMail();
           const GROUPS = [["get-messages","write-message"],["reply","reply-all","forward-inline"],["archive","delete","junk"],["move-to"],["mark-as"]];
           const bad = [];
           for (const g of GROUPS) {
@@ -14742,7 +14742,7 @@ def run_checks(m, version, profile, results):
 
     def week_fits():
         res = m.js("""
-          w.resizeTo(1280, 900); await wait(800); await toCalendar(); w.switchToView("week"); await ruhig(1200);
+          await groesse(1280, 900, 800); await toCalendar(); w.switchToView("week"); await ruhig(1200);
           const week = rect(d.getElementById("week-view")); const tab = rect(d.getElementById("tabmail"));
           const cols = d.querySelectorAll("#week-view .day-column-heading").length;
           await groesse(1500, 900, 600); return { week: week.r, tab: tab.r, cols };""")
@@ -17438,7 +17438,7 @@ def run_checks(m, version, profile, results):
             // (im Volllauf braucht das Adressbuch länger: auf das Ausblenden der Details warten statt fester Ruhe)
             out.hidden = !!(await until(() => dp.hidden || !dp.getClientRects().length, 4000)); await ruhig(500);
             await groesse(1500, 900, 1000);
-            w.resizeTo(1250, 900); await wait(1200);
+            await groesse(1250, 900, 1200);
             out.narrow = w.outerWidth;
             ab.booksList.selectedIndex = 0; await bis(() => list.view?.rowCount > 0, "Kontaktliste", 4000); await ruhig(800);
             list.selectedIndex = 0; await ruhig(1000);
@@ -18218,7 +18218,7 @@ def run_checks(m, version, profile, results):
             m.cmd("WebDriver:ReleaseActions", {})
         out = {}
         # Kalender
-        p = m.js(r"""w.resizeTo(1400, 900); await wait(500); await toCalendar(); await ruhig(1000);
+        p = m.js(r"""await groesse(1400, 900, 500); await toCalendar(); await ruhig(1000);
           const sb = d.getElementById("calSidebar"), sp = d.getElementById("calsidebar_splitter"); const r = sp.getBoundingClientRect();
           return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + 300), w: Math.round(sb.getBoundingClientRect().width), hidden: sb.classList.contains("mc-side-hidden") };""")
         if p.get("hidden"):
@@ -18344,7 +18344,7 @@ def run_checks(m, version, profile, results):
                 bad.append(f"{name}: Breite {r['start']} → {r['wider']} → {r['max']} (Höchstbreite 360)")
         # (1522 px: 1500 plus die 22 px, um die die Bereiche-Leiste auf 89 px wuchs – mit Today-Pane stößt die
         # Ordnerliste sonst vor der Höchstbreite an die Mindestbreiten von Mailliste und Leseansicht)
-        m.js('w.resizeTo(1522, 900); await wait(500); await toCalendar(); await ruhig(800); return 1;')
+        m.js('await groesse(1522, 900, 500); await toCalendar(); await ruhig(800); return 1;')
         out["max"] = m.js(cal_js)["max"]
         if out["max"] != 360:
             bad.append(f"--mt-sidebar-max-width {out['max']}")
@@ -18441,7 +18441,7 @@ def run_checks(m, version, profile, results):
         # Mindestbreite der Kalenderleiste
         def act(steps):
             m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
-        old_size = m.js("const o = [w.screenX, w.screenY, w.outerWidth, w.outerHeight]; w.resizeTo(1522, 900); await wait(800); await toCalendar(); await ruhig(1000); return o;")
+        old_size = m.js("const o = [w.screenX, w.screenY, w.outerWidth, w.outerHeight]; await groesse(1522, 900, 800); await toCalendar(); await ruhig(1000); return o;")
         st = r"""const sb = d.getElementById("calSidebar"), sp = d.getElementById("calsidebar_splitter").getBoundingClientRect();
           return { hidden: sb.classList.contains("mc-side-hidden"), w: Math.round(sb.getBoundingClientRect().width), x: Math.round(sp.left + sp.width / 2), y: Math.round(sp.top + 300),
             left: Math.round(sb.getBoundingClientRect().left), min: parseFloat(getComputedStyle(sb).minWidth) || 0 };"""
@@ -18487,7 +18487,7 @@ def run_checks(m, version, profile, results):
         # Titel eines mehrtägigen Termins läuft bei jeder Breite bündig über die Stücke weiter
         def act(steps):
             m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
-        old_size = m.js("const o = [w.screenX, w.screenY, w.outerWidth, w.outerHeight]; w.resizeTo(1522, 900); await wait(800); return o;")
+        old_size = m.js("const o = [w.screenX, w.screenY, w.outerWidth, w.outerHeight]; await groesse(1522, 900, 800); return o;")
         s = m.js(r"""
           const c = testCalendar();
           const s = cal.createDateTime(); s.resetTo(2026, 9, 19, 8, 0, 0, cal.dtz.defaultTimezone); const en = s.clone(); en.resetTo(2026, 9, 21, 10, 0, 0, cal.dtz.defaultTimezone);
@@ -19214,7 +19214,7 @@ def run_checks(m, version, profile, results):
         # eine Richtung und springen nie zurück – beim Einblenden standen sie ein Bild lang am Endplatz (Flackern oben)
         res = m.js(r"""
           const before = Services.prefs.getIntPref("mail.pane_config.dynamic", 0);
-          w.resizeTo(1600, 950); await wait(500);
+          await groesse(1600, 950, 500);
           Services.prefs.setIntPref("mail.pane_config.dynamic", 2);
           await toMail(); await ruhig(900);
           const btn = d.getElementById("spacesPinnedButton");
@@ -19556,7 +19556,7 @@ Neu
           // 1600 px: mit Today-Pane bleibt dann im Adressbuch neben der Liste in Mailbreite Platz für die Mindestbreite
           // der Kontaktdetails (480 px) – bei 1500 px und 88 px Bereiche-Leiste kürzt die Erweiterung die Liste
           // dafür bewusst
-          w.resizeTo(1600, 900); await wait(500);
+          await groesse(1600, 900, 500);
           const a3 = await toMail(); await ruhig(800);
           const mailList = Math.round(a3.document.getElementById("threadPane").getBoundingClientRect().width);
           const mailAvatar = a3.document.querySelector('#threadTree tr[is="thread-card"] .mc-avatar');
@@ -23427,7 +23427,7 @@ Neu
             out.open = [tree.mTreeView.rowCount, !box.hidden, box.querySelector(".mc-te-text")?.textContent];
             d.getElementById("opt_all_filter")?.click(); await till(() => tree.mTreeView.rowCount > 0, 4000); await ruhig(300);
             // niedriges Fenster: Kalenderliste mindestens drei Zeilen, kein Monatskalender
-            w.resizeTo(1136, 700); await pause(1000);
+            await groesse(1136, 700, 1000);
             const list = d.getElementById("calendar-list"), mm = d.getElementById("minimonth-pane");
             const lr = list.getBoundingClientRect(), mr = mm.getBoundingClientRect();
             out.low = { h: list.clientHeight, mm: csOf(mm).display, mmTop: Math.round(mr.top), mmBottom: Math.round(mr.bottom), listBottom: Math.round(lr.bottom), win: w.innerHeight };
@@ -23477,7 +23477,7 @@ Neu
             comp.defaultCalendar = testCalendar(); await ruhig(600);
             out.hint = { shows: field.showsInstructions, attr: field.hasAttribute("mc-hint"), color: csOf(field).color,
                          tertiary: colorOf(d, "var(--mt-text-tertiary)"), focused: d.activeElement == field };
-            w.resizeTo(1136, 760); await pause(900);
+            await groesse(1136, 760, 900);
             comp.defaultCalendar = ro; await ruhig(900);
             const sb = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]:not([hidden])')?.getBoundingClientRect();
             const fr = field.getBoundingClientRect();
@@ -28466,7 +28466,7 @@ Neu
         # grüne Knopf auf der Grenze, die Linie begann erst unter der Ampel); ab Dia 2/4 blendet der Knopf
         # Bereiche-Leiste und Ordnerliste gemeinsam aus
         res = m.js(r"""
-          w.resizeTo(1300, 800); await wait(400); await toMail(); await ruhig(600);
+          await groesse(1300, 800, 400); await toMail(); await ruhig(600);
           const R = e => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), h: Math.round(r.height) }; };
           const bar = d.getElementById("spacesToolbar"), box = d.querySelector("#unifiedToolbarContainer .titlebar-buttonbox");
           const tiles = () => [...bar.querySelectorAll(".spaces-toolbar-button")].filter(b => !b.hidden && b.getBoundingClientRect().height > 0).map(R);
@@ -28793,7 +28793,7 @@ Neu
         def mitte():
             to(400)
             return m.js("await wait(200); return w.__mcSideFloatState?.();")
-        m.js(MAILLIST_JS + """w.resizeTo(1300, 800); await wait(400); w.__mcVorOrdner = a3.gFolder?.URI;
+        m.js(MAILLIST_JS + """await groesse(1300, 800, 400); w.__mcVorOrdner = a3.gFolder?.URI;
           await showFolder(); a3.threadTree.selectedIndex = 0;
           await bis(() => ad.getElementById("messageBrowser")?.getBoundingClientRect().width > 0, "Mail im Lesebereich", 4000);
           const sp = tm.currentAbout3Pane.paneLayout.folderPaneSplitter;
@@ -28897,7 +28897,7 @@ Neu
             return m.js(f"""try {{ await bis(() => w.__mcSideFloatState?.() == "{want}", "schwebt {want}", 2000); }} catch {{}}
               await wait({600 if want == "off" else 20}); return w.__mcSideFloatState?.();""")
         out = {}
-        m.js(MAILLIST_JS + """w.resizeTo(1300, 800); await wait(400); w.__mcVorOrdner = a3.gFolder?.URI;
+        m.js(MAILLIST_JS + """await groesse(1300, 800, 400); w.__mcVorOrdner = a3.gFolder?.URI;
           await showFolder(); a3.threadTree.selectedIndex = 0;
           await bis(() => ad.getElementById("messageBrowser")?.getBoundingClientRect().width > 0, "Mail im Lesebereich", 4000);
           const sp = tm.currentAbout3Pane.paneLayout.folderPaneSplitter;
@@ -29163,7 +29163,7 @@ Neu
             dark: w.matchMedia("(prefers-color-scheme: dark)").matches,
             right: Math.round(d.getElementById("mcSideCatch")?.getBoundingClientRect().left ?? -1) };"""
         out = {}
-        m.js("""w.resizeTo(1300, 800); await wait(400); await toMail(); await ruhig(600);
+        m.js("""await groesse(1300, 800, 400); await toMail(); await ruhig(600);
           const sp = tm.currentAbout3Pane.paneLayout.folderPaneSplitter;
           if (w.gSpacesToolbar.isHidden || sp.isCollapsed) { w.__mcColumnMigrate(false, false); await ruhig(600); }
           d.getElementById("spacesPinnedButton").click();
@@ -29284,7 +29284,7 @@ Neu
             seen: [...(w.__mcHopSeen || [])].sort(), hidden: w.gSpacesToolbar.isHidden,
             right: Math.round(d.getElementById("mcSideCatch")?.getBoundingClientRect().left ?? -1) };"""
         out = {}
-        m.js("""w.resizeTo(1300, 800); await wait(400); await toMail(); await ruhig(600);
+        m.js("""await groesse(1300, 800, 400); await toMail(); await ruhig(600);
           const sp = tm.currentAbout3Pane.paneLayout.folderPaneSplitter;
           if (w.gSpacesToolbar.isHidden || sp.isCollapsed) { w.__mcColumnMigrate(false, false); await ruhig(600); }
           d.getElementById("spacesPinnedButton").click();
@@ -29742,7 +29742,7 @@ Neu
         try:
             for space, go, split in (("adressbuch", 'tm.openTab("addressBookTab", {}); await ruhig(1500);', "booksSplitter"),
                                      ("mail", "await toMail(); await ruhig(600);", "folderPaneSplitter")):
-                start = m.js(f"""w.resizeTo(1300, 800); await wait(300); {go}
+                start = m.js(f"""await groesse(1300, 800, 300); {go}
                   // (einmal per Knopf aus und wieder ein: die Animation hinterlässt ihre Werte an der Toolbar-Zeile)
                   const pin = d.getElementById("spacesPinnedButton");
                   if (!w.gSpacesToolbar.isHidden) {{ pin.click(); await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating, "aus", 3000); await ruhig(400); }}

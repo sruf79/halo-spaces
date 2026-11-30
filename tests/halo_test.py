@@ -15545,7 +15545,11 @@ def server_checks(m, results):
               conv?.sendMsg("Hallo zurück");
               w.__mcChatAcc = acc.id;
               return out;""" % servers.irc_port)
-            time.sleep(2)
+            # Raum bereit, sobald die eigene Nachricht beim Server ankam (höchstens 2 s wie früher die feste Pause; die
+            # Prüfung verlangt sie unten ohnehin)
+            ende = time.time() + 2
+            while time.time() < ende and ("#halo", "Hallo zurück") not in servers.irc.said:
+                time.sleep(0.05)
             servers.irc.say("#halo", "anna", "Hallo aus dem Testchat")
             res2 = m.js(r"""
               const { IMServices } = ChromeUtils.importESModule("resource:///modules/IMServices.sys.mjs");
@@ -15602,6 +15606,7 @@ def server_checks(m, results):
         def wrong_password():
             # Server lehnt die Anmeldung ab → Thunderbirds Nachfrage erscheint als Kachel im Fenster (wie ein macOS-Sheet)
             servers.imap.fail_login = True
+            log_vorher = len(servers.imap.log)
             res = m.js(r"""
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const acc = MailServices.accounts.getAccount("%s"), server = acc.incomingServer;
@@ -15626,7 +15631,14 @@ def server_checks(m, results):
               w.setTimeout(() => w.GetMessagesForInboxOnServer(server), 100);
               w.__mcPwTest = out;
               return 1;""" % key)
-            time.sleep(8)
+            # Marionette darf während der Nachfrage nicht abfragen (sie bräche sie ab), darum hier ohne Marionette warten:
+            # bis der Testserver den abgelehnten Anmeldeversuch sieht (höchstens 8 s wie früher die feste Pause) …
+            ende = time.time() + 8
+            while time.time() < ende and not any(re.search(r"^\S+ (LOGIN|AUTHENTICATE)\b", z, re.I) for z in servers.imap.log[log_vorher:]):
+                time.sleep(0.05)
+            # … dann fest 3 s, nicht über 8 s nach dem Abruf hinaus: Nachfrage öffnen, 900 ms bis zum Messen und Abbrechen
+            # (onOpen oben), Rand
+            time.sleep(max(0.0, min(3.0, ende - time.time())))
             res = m.js(r"""
               const out = w.__mcPwTest || {}; delete w.__mcPwTest;
               w.__mcPwOff?.(); delete w.__mcPwOff;
@@ -24750,7 +24762,7 @@ Neu
         # offene Nachfrage beim nächsten Befehl selbst ab (und verliert dabei dessen Antwort) – darum misst und schließt
         # die Prüfung sie selbst, nachdem der erste Befehl schon zurückgekehrt ist
         m.js(r"""
-          await toMail(); w.resizeTo(1500, 900); await wait(400);
+          await toMail(); await groesse(1500, 900, 400);
           const host = d.getElementById("mcDialogBox");
           const t = w.__mcPromptTest = { host: !!host, box: !!w.gDialogBox, before: [...Services.wm.getEnumerator(null)].length, seen: null, answer: "offen" };
           if (!host) return 1;
@@ -24772,7 +24784,9 @@ Neu
           w.setTimeout(() => Services.prompt.asyncConfirm(w.browsingContext, Ci.nsIPromptService.MODAL_TYPE_INTERNAL_WINDOW, "Halo Nachfrage", "Wirklich löschen?")
             .then(bag => { t.answer = bag.getProperty("ok"); }), 100);
           return 1;""")
-        time.sleep(3)
+        # feste Pause ohne Marionette (sie bräche die Nachfrage ab): 100 ms bis zur Nachfrage, 900 ms bis zum Messen und
+        # Abbrechen (onOpen oben), 1 s Rand; zu knapp hieße rot (Kachel nicht gemessen), nie falsch grün
+        time.sleep(2)
         res = m.js(r"""
           const host = d.getElementById("mcDialogBox"), t = w.__mcPromptTest || {};
           await until(() => t.answer !== "offen", 3000); await ruhig(300);

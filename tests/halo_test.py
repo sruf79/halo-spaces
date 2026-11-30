@@ -7877,7 +7877,7 @@ def calendar_checks(m, results):
           // höchstens so breit wie der Bildschirm (Windows-VM: 1024 px) – sonst läge das „+“ außerhalb
           w.moveTo(w.screen.availLeft, w.screen.availTop); w.resizeTo(Math.min(1500, w.screen.availWidth), 900); out.left = await measure();
           // rechter Fensterrand am Bildschirmrand (wie maximiert): Gecko schiebt das Popover nach links
-          w.resizeTo(Math.min(1300, w.screen.availWidth), 900); await pause(800); w.moveTo(w.screen.availLeft + w.screen.availWidth - w.outerWidth, w.screen.availTop);
+          await groesse(Math.min(1300, w.screen.availWidth), 900, 800); w.moveTo(w.screen.availLeft + w.screen.availWidth - w.outerWidth, w.screen.availTop);
           // das „+“ selbst 26 px vor dem Bildschirmrand wie im maximierten Fenster unter macOS (unter Linux/Windows
           // liegt es wegen Menü und Fensterknöpfen weiter innen, Gecko klappte das Popover dort nie um)
           await pause(800); const nb = d.getElementById("mcTodayNew");
@@ -7885,7 +7885,7 @@ def calendar_checks(m, results):
           const shift = w.screen.availLeft + w.screen.availWidth - 26 - (w.mozInnerScreenX + nb.getBoundingClientRect().right);
           if (Math.abs(shift) > 2) { w.moveTo(w.screenX + Math.round(shift), w.screen.availTop); await pause(800); }
           out.edge = await measure();
-          w.moveTo(sx, sy); w.resizeTo(sw, sh); await pause(800);
+          w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
           out.token = colorOf(d, "var(--mt-popover-bg)", "backgroundColor"); out.rimToken = colorOf(d, "var(--mt-popover-border)", "backgroundColor");
           return out;""")
         shots = [res["left"], res["edge"]]
@@ -12211,16 +12211,18 @@ def calendar_checks(m, results):
           const pause = t => new Promise(r => w.setTimeout(r, t));
           const old = [w.screenX, w.screenY, w.outerWidth, w.outerHeight], sc = w.screen;
           try {
+            // feste Pause mit Absicht (nicht groesse()): Beobachtungsfenster, in dem die Erweiterung das zu große Fenster
+            // selbst einpassen soll – eine Bedingung auf die Größe würde zu früh aufhören
             w.resizeTo(sc.availWidth + 500, w.outerHeight); await pause(1500);
             const out = { w: w.outerWidth, avail: sc.availWidth, x: w.screenX, left: sc.availLeft };
-            w.resizeTo(old[2], old[3]); w.moveTo(old[0], old[1]); await pause(800);
+            await groesse(old[2], old[3], 800, { lage: [old[0], old[1]] });
             // Maximieren bleibt (unter Windows ist das maximierte Fenster breiter als availWidth);
             // ohne Fenstermanager (xvfb) bleibt der Zustand eben normal – Hauptsache gleich
             w.maximize(); await pause(100); const first = w.windowState; await pause(1500);
             out.max = [first, w.windowState, w.outerWidth];
             if (w.windowState == w.STATE_MAXIMIZED) { w.restore(); await pause(800); }
             return out;
-          } finally { w.resizeTo(old[2], old[3]); w.moveTo(old[0], old[1]); await pause(800); }""")
+          } finally { await groesse(old[2], old[3], 800, { lage: [old[0], old[1]] }); }""")
         ok = res.get("max", [0, 1])[0] == res["max"][1]
         # unter Linux passt halo.spaces das Fenster nicht selbst ein (Wayland-Schatten, Tiling-Fenstermanager)
         if not sys.platform.startswith("linux"):
@@ -12243,6 +12245,8 @@ def calendar_checks(m, results):
               const sideBtn = () => d.getElementById("spacesPinnedButton").dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, button: 0 }));
               const out = { autoPref: Services.prefs.prefHasUserValue("extensions.mailcards.autoCollapsed") };
               try {
+                // feste Pausen nach resizeTo hier mit Absicht (nicht groesse()): Beobachtungsfenster, in dem die Leisten
+                // offen bzw. zu bleiben müssen – eine frühere Automatik klappte sie erst verzögert ein
                 w.moveTo(sc.availLeft, sc.availTop); w.resizeTo(Math.min(sc.availWidth, 1900), 900); await pause(1500);
                 if (sp().isCollapsed || w.gSpacesToolbar.isHidden) { sideBtn(); await ruhig(900); }
                 out.start = state();
@@ -12264,7 +12268,7 @@ def calendar_checks(m, results):
                 sideBtn(); await ruhig(900); w.resizeTo(1500, 900); await pause(1500); out.userClosed = state().folder || state().spaces;
                 sideBtn(); await ruhig(900); out.end = state();
               } finally {
-                w.resizeTo(old[2], old[3]); w.moveTo(old[0], old[1]); await pause(1200);
+                await groesse(old[2], old[3], 1200, { lage: [old[0], old[1]] });
               }
               return out;""")
         finally:
@@ -13919,7 +13923,7 @@ def run_checks(m, version, profile, results):
     # Vorbereitung: Fenstergröße, Testkalender, Fenster ohne Dialoge
     m.js("""
       for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
-      w.moveTo(0, 0); w.resizeTo(1500, 900); await wait(500);
+      w.moveTo(0, 0); await groesse(1500, 900, 500, { lage: [0, 0] });
       // Marionette sperrt Add-on-Updates – für die Prüfung „Updates beim Start“ erlauben. Die Update-Liste
       // (updates.json auf GitHub) bleibt im Testprofil aber unerreichbar: ein veröffentlichtes Update
       // ersetzte sonst mitten im Lauf Design und Logik des geprüften Pakets
@@ -14110,9 +14114,9 @@ def run_checks(m, version, profile, results):
         res = m.js("""
           const gap = () => Math.round(parseFloat(getComputedStyle(d.querySelector('#unifiedToolbarContent > li[item-id="write-message"]')).marginInlineEnd));
           const out = {};
-          await toMail(); w.resizeTo(2400, 900); await wait(1500); out.wide = gap();
-          w.resizeTo(1000, 900); await wait(1500); out.narrow = gap();
-          w.resizeTo(2400, 900); await wait(1500); out.again = gap();
+          await toMail(); await groesse(2400, 900, 1500); out.wide = gap();
+          await groesse(1000, 900, 1500); out.narrow = gap();
+          await groesse(2400, 900, 1500); out.again = gap();
           out.overflow = d.getElementById("mcToolbarOverflow")?.nextElementSibling?.getAttribute("item-id") || null;
           await groesse(1500, 900, 800);
           return out;""")
@@ -14138,8 +14142,8 @@ def run_checks(m, version, profile, results):
                      search: Math.round(R(search).width), squeezed: content.querySelectorAll(":scope > li[mc-squeezed][item-id]").length,
                      clipped: shown.filter(l => R(l).right > row.right + 1).length };
           };
-          await toMail(); w.resizeTo(2400, 900); await wait(1500); out.wide = measure();
-          w.resizeTo(1000, 900); await wait(1500); out.narrow = measure();
+          await toMail(); await groesse(2400, 900, 1500); out.wide = measure();
+          await groesse(1000, 900, 1500); out.narrow = measure();
           await groesse(1500, 900, 800);
           const { getState, storeState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
           const { EXTENSION_PREFIX } = ChromeUtils.importESModule("resource:///modules/CustomizableItems.sys.mjs");
@@ -17442,7 +17446,7 @@ def run_checks(m, version, profile, results):
             out.narrow = w.outerWidth;
             ab.booksList.selectedIndex = 0; await bis(() => list.view?.rowCount > 0, "Kontaktliste", 4000); await ruhig(800);
             list.selectedIndex = 0; await ruhig(1000);
-            w.resizeTo(600, 900); await wait(1500);
+            await groesse(600, 900, 1500);
             const r = dp.getBoundingClientRect();
             out.pane = Math.round(r.width); out.min = parseFloat(ab.getComputedStyle(dp).minWidth);
             out.inside = r.right <= ab.innerWidth + 1; out.window = w.outerWidth;
@@ -17526,7 +17530,7 @@ def run_checks(m, version, profile, results):
             out.long = { vb: Math.round(q("#chat-status-selector > vbox").getBoundingClientRect().width), to: cs(lbl).textOverflow, ox: cs(lbl).overflowX };
             out.widths = {};
             for (const W of [1500, 1280, 1150, 1000, 900]) {
-              w.resizeTo(W, 900); await wait(1200);
+              await groesse(W, 900, 1200);
               const tb = d.getElementById("chat-view-toolbox").getBoundingClientRect(), s = search(), lp = d.getElementById("listPaneBox").getBoundingClientRect();
               out.widths[W] = { win: w.outerWidth, tbl: Math.round(tb.left), tbr: Math.round(tb.right), sl: Math.round(s.left), lpr: Math.round(lp.right), inner: w.innerWidth };
             }
@@ -17967,7 +17971,7 @@ def run_checks(m, version, profile, results):
         res = m.js('''
           await toMail(); const sx = w.screenX, sy = w.screenY, sw = w.outerWidth, sh = w.outerHeight;
           const right = w.screen.availLeft + w.screen.availWidth;
-          w.moveTo(right - 1300, w.screen.availTop); w.resizeTo(1300, 900); await wait(1200);
+          w.moveTo(right - 1300, w.screen.availTop); await groesse(1300, 900, 1200, { lage: [right - 1300, w.screen.availTop] });
           if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(800); }
           const out = { visibility: d.visibilityState, screenRight: right };
           for (const id of ["mcNewEvent", "mcNewTask"]) {
@@ -17978,7 +17982,7 @@ def run_checks(m, version, profile, results):
             out[id] = { state: qp.state, mode: qp.querySelector(".mc-qc-seg > button[selected]")?.dataset.mode, width: Math.round(r.width), right: Math.round(r.left + r.width) };
             qp.hidePopup(); await until(() => qp.state == "closed", 2000);
           }
-          w.moveTo(sx, sy); w.resizeTo(sw, sh); await wait(800);
+          w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
           return out;''')
         panels = [res["mcNewEvent"], res["mcNewTask"]]
         if any(p["state"] != "open" for p in panels) and res["visibility"] == "hidden":
@@ -18291,7 +18295,7 @@ def run_checks(m, version, profile, results):
         out, bad = {}, []
         # festes, breites Fenster (frühere Prüfungen hinterlassen teils ein schmales mit Today-Pane – dann fehlt der
         # Platz und die Seitenleiste hält zu Recht vor der Höchstbreite an)
-        old_size = m.js("const s = w.screen; const o = [w.screenX, w.screenY, w.outerWidth, w.outerHeight]; w.moveTo(s.availLeft, s.availTop); w.resizeTo(1500, 900); await wait(1200); return o;")
+        old_size = m.js("const s = w.screen; const o = [w.screenX, w.screenY, w.outerWidth, w.outerHeight]; w.moveTo(s.availLeft, s.availTop); await groesse(1500, 900, 1200, { lage: [s.availLeft, s.availTop] }); return o;")
         def side(name, state, widen, keep=100):
             # breiter ziehen, ganz nach rechts (Höchstbreite), nach links (aus), zurück (ein), wieder aus und loslassen,
             # dann an der Greifzone herausziehen
@@ -18412,7 +18416,7 @@ def run_checks(m, version, profile, results):
              {"type": "pause", "duration": 80}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
         m.cmd("WebDriver:ReleaseActions", {})
         m.js("await ruhig(1000); return 1;")
-        m.js("w.resizeTo(%d, %d); w.moveTo(%d, %d); await wait(800); return 1;" % (old_size[2], old_size[3], old_size[0], old_size[1]))
+        m.js("await groesse(%d, %d, 800, { lage: [%d, %d] }); return 1;" % (old_size[2], old_size[3], old_size[0], old_size[1]))
         return not bad, ("; ".join(bad) + f" {out}") if bad else f"{out}"
     check("Trennlinien: Seitenleisten aller Bereiche und Today-Pane bis zur gemeinsamen Höchstbreite ziehbar, im selben Zug wieder ein, ausgeblendet am Rand wieder herausziehbar, ohne Animation", drag_reshow, results)
 
@@ -18474,7 +18478,7 @@ def run_checks(m, version, profile, results):
                 bad.append(f"{px}: {ws[-1]} statt {want}")
         if end["hidden"] or abs(end["w"] - s["w"]) > 2:
             bad.append(f"zurückgezogen {end['hidden']} {end['w']} statt {s['w']}")
-        m.js("w.resizeTo(%d, %d); w.moveTo(%d, %d); await wait(800); return 1;" % (old_size[2], old_size[3], old_size[0], old_size[1]))
+        m.js("await groesse(%d, %d, 800, { lage: [%d, %d] }); return 1;" % (old_size[2], old_size[3], old_size[0], old_size[1]))
         info = f"Mindestbreite {mn}, Start {s['w']}, " + " ".join(f"{px}:{ws[-1]}" for px, ws in rows)
         return not bad, ("; ".join(bad[:8]) + " | " + info) if bad else info
     check("Trennlinien: Kalender-Seitenleiste folgt beim Zuziehen dem Zeiger bis zur Mindestbreite ohne Ruckeln und klappt erst bei deren Hälfte ein", drag_cal_min, results)
@@ -18517,7 +18521,7 @@ def run_checks(m, version, profile, results):
         # Ansicht und Datum zurück: die verdeckte Mehrwochen-Ansicht zeigte sonst Termine späterer Prüfungen im Oktober 2026 mit
         m.js("await ruhig(600); try { await testCalendar().deleteItem(w.__mwDrag); } catch {} delete w.__mwDrag; w.currentView().goToDay(cal.dtz.now()); "
              "w.switchToView(w.__mwView || 'week'); delete w.__mwView; await ruhig(400); return 1;")
-        m.js("w.resizeTo(%d, %d); w.moveTo(%d, %d); await wait(800); return 1;" % (old_size[2], old_size[3], old_size[0], old_size[1]))
+        m.js("await groesse(%d, %d, 800, { lage: [%d, %d] }); return 1;" % (old_size[2], old_size[3], old_size[0], old_size[1]))
         z = steps[-1]
         bad = []
         if z["w"] - a["w"] < 120:
@@ -19401,7 +19405,10 @@ Neu
               a3n.displayFolder(trash.URI);
               await until(() => a3n.gFolder?.URI == trash.URI && a3n.document.getElementById("threadPane").getBoundingClientRect().width > 0, 5000);
             }
-            nw.resizeTo(1500, 900); await wait(4000);
+            // (früher feste 4 s: auch Einrichtung des neuen Fensters durch die Erweiterung – darum zuerst auf
+            // Schreibrichtung und Listenkopf warten, dann auf die Größe und Ruhe)
+            await until(() => nw.getComputedStyle(nw.document.documentElement).direction == "rtl" && nw.document.getElementById("mcListHeader")?.getBoundingClientRect().width > 0, 4000);
+            await groesse(1500, 900, 4000, { x: nw });
             const nd = nw.document, a3 = nd.getElementById("tabmail").currentAbout3Pane, off = a3.browsingContext.embedderElement.getBoundingClientRect();
             const R = e => { const r = e?.getBoundingClientRect(); return r && r.width ? { l: Math.round(r.left), r: Math.round(r.right) } : null; };
             const shift = (r) => r && { l: Math.round(r.l + off.left), r: Math.round(r.r + off.left) };
@@ -21832,7 +21839,7 @@ Neu
           const tpWas = !!w.TodayPane?.isVisible;
           const tp = async on => { if (!!w.TodayPane?.isVisible != on) { d.getElementById("mcTodayToggle")?.click(); await until(() => !!w.TodayPane?.isVisible == on, 3000); await ruhig(600); } };
           await tp(false);
-          w.resizeTo(820, 900); await wait(900);
+          await groesse(820, 900, 900);
           const boxW = Math.round(tree.parentElement.getBoundingClientRect().width);
           out.narrow = { boxW, side: d.documentElement.hasAttribute("mc-task-side"), ...geo(), iw: w.innerWidth, tp: tpWas };
           await groesse(1500, 900, 900); out.wideAgain = d.documentElement.hasAttribute("mc-task-side");
@@ -22090,7 +22097,7 @@ Neu
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.taskView");
             for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
-            w.moveTo(sc.availLeft, w.screenY); w.resizeTo(1500, 900); await wait(800); await toMail();
+            w.moveTo(sc.availLeft, w.screenY); await groesse(1500, 900, 800, { lage: [sc.availLeft, w.screenY] }); await toMail();
           }
           out.end = end;
           return out;""")
@@ -24858,7 +24865,7 @@ Neu
           return { x: Math.round(b.left + r.left + r.width / 2), y: Math.round(b.top + r.top + r.height / 2) };''')
         m.pointer([{"type": "pointerMove", "x": cat["x"], "y": cat["y"]}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
         spot = m.js(r'''
-          await until(() => [...d.querySelectorAll(".mc-embed-page")].find(p => !p.hidden)?.contentDocument?.getElementById("contentFrame")?.contentDocument?.readyState == "complete", 8000); await ruhig(3000); w.resizeTo(1500, 380); await wait(1500);
+          await until(() => [...d.querySelectorAll(".mc-embed-page")].find(p => !p.hidden)?.contentDocument?.getElementById("contentFrame")?.contentDocument?.readyState == "complete", 8000); await ruhig(3000); await groesse(1500, 380, 1500);
           const br = tm.currentTabInfo.browser, cd = br.contentDocument, b = br.getBoundingClientRect();
           const page = [...d.querySelectorAll(".mc-embed-page")].find(p => !p.hidden);
           if (!page) return { pages: [...d.querySelectorAll(".mc-embed-page")].map(p => [p.hidden, p.currentURI?.spec]) };
@@ -25184,7 +25191,7 @@ Neu
           out.days = [days.length, Math.max(...days.map((b, i) => Math.abs(mid(b.querySelector(".checkbox-check").getBoundingClientRect()) - mid(labs[i])))),
             Math.min(...labs.slice(1).map((l, i) => l.left - labs[i].right))];
           // kleinste Fensterbreite: keine Seite breiter als der Inhaltsbereich
-          w.resizeTo(800, 900); await wait(800);
+          await groesse(800, 900, 800);
           out.narrow = {};
           for (const p of ["paneGeneral", "paneAppearance", "paneCompose", "panePrivacy", "paneChat", "paneCalendar", "paneQrExport"]) {
             cw.gotoPref(p); await ruhig(700);
@@ -27400,7 +27407,7 @@ Neu
             out.title = { value: tl?.value || "", vis: tl ? mw.getComputedStyle(tl).visibility : null,
                           strip: Math.round(mw.document.getElementById("titlebar")?.getBoundingClientRect().height || 0) };
             for (const W of [900, 560]) {
-              mw.resizeTo(W, 700); await wait(1000);
+              await groesse(W, 700, 1000, { x: mw });
               const md = mw.document.getElementById("messageBrowser").contentDocument;
               const r = id => { const b = md.getElementById(id)?.getBoundingClientRect(); return b && b.width ? { t: Math.round(b.top), b: Math.round(b.bottom), l: Math.round(b.left), r: Math.round(b.right), h: Math.round(b.height) } : null; };
               const btns = [...md.querySelectorAll("#header-view-toolbar > toolbarbutton, #header-view-toolbar toolbarbutton")].filter(b => b.getBoundingClientRect().width);

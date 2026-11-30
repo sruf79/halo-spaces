@@ -4735,9 +4735,13 @@ function hookTaskInfo(win, restorers, solo = null) {
   // series: immer die ganze Serie (Wiederholung, Liste); occurrence: immer nur
   // dieses Vorkommen ohne Rückfrage (Erledigen, Status – wie Apple Erinnerungen);
   // sonst fragt ein Vorkommen nach. shift: Datumsfeld, das bei „Alle“ die Serie
-  // um dieselbe Spanne verschiebt wie das Vorkommen (statt sie auf dessen Tag zu setzen)
-  const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null } = {}) => {
-    const cur = tree.currentTask;
+  // um dieselbe Spanne verschiebt wie das Vorkommen (statt sie auf dessen Tag zu setzen).
+  // target: die Aufgabe, deren Feld bearbeitet wurde – gespeichert wird beim
+  // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann
+  const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
+    // (dann ihr aktueller Stand aus der Liste, falls sie seit dem Öffnen gespeichert wurde)
+    const sel = tree.currentTask;
+    const cur = target && sel?.hashId != target.hashId ? tree.mTaskArray?.find(x => x.hashId == target.hashId) || target : sel;
     let scope = series ? "series" : "occurrence";
     if (!series && !occurrence && cur && cur.parentItem && cur.parentItem != cur && writable(cur)) {
       scope = askOccurrence(cur, "edit");
@@ -4911,7 +4915,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         if (keep && value.getTime() !== before) {
           const dt = cal.dtz.jsDateToDateTime(value, cal.dtz.defaultTimezone);
           dt.isDate = isDate;
-          save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate" });
+          save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
         } else {
           v.replaceChildren(...old);
         }
@@ -5108,8 +5112,10 @@ function hookTaskInfo(win, restorers, solo = null) {
       const cur = item.priority >= 1 && item.priority <= 4 ? 1 : item.priority == 5 ? 5 : item.priority >= 6 ? 9 : 0;
       return { label: tr(label), type: "radio", checked: cur == v, run: () => save(it => (it.priority = v)) };
     })));
-    on("location", (r, v) => editText(v, item.getProperty("LOCATION") || "", text => save(it => (text ? it.setProperty("LOCATION", text) : it.deleteProperty("LOCATION")))));
-    on("link", (r, v) => editText(v, item.getProperty("URL") || "", text => save(it => (text ? it.setProperty("URL", text) : it.deleteProperty("URL")))));
+    on("location", (r, v) => editText(v, item.getProperty("LOCATION") || "",
+      text => save(it => (text ? it.setProperty("LOCATION", text) : it.deleteProperty("LOCATION")), null, { target: item })));
+    on("link", (r, v) => editText(v, item.getProperty("URL") || "",
+      text => save(it => (text ? it.setProperty("URL", text) : it.deleteProperty("URL")), null, { target: item })));
   };
   // Titel in der Kopfkarte: Klick bearbeitet ihn
   const titleCell = doc.getElementById("calendar-task-details-title");
@@ -5118,7 +5124,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!item || !writable(item) || titleCell.querySelector("input")) {
       return;
     }
-    editText(titleCell, item.title || "", text => text.trim() && save(it => (it.title = text.trim())));
+    editText(titleCell, item.title || "", text => text.trim() && save(it => (it.title = text.trim()), null, { target: item }));
   };
   titleCell?.addEventListener("click", onTitle);
   // (neue Aufgabe ohne Dialog: Titel gleich zum Eintippen, siehe createTaskDirect)
@@ -5210,30 +5216,36 @@ function hookTaskInfo(win, restorers, solo = null) {
     doc.documentElement.setAttribute("mc-task-note-edit", "");
     place();
     let finished = false;
-    const onBlur = () => win.setTimeout(() => {
-      if (finished || noteBusy || frame.contentDocument != ndoc) {
-        return;
-      }
-      finished = true;
-      frame.contentWindow.removeEventListener("blur", onBlur);
-      ndoc.removeEventListener("selectionchange", noteState);
-      ndoc.designMode = "off";
-      noteBar.hidden = true;
-      doc.documentElement.removeAttribute("mc-task-note-edit");
-      if (ndoc.body.innerHTML == before) {
-        place();
-        return;
-      }
-      const text = ndoc.body.innerText.replace(/\n+$/, "");
-      const html = ndoc.body.querySelector(FORMATTED) ? ndoc.body.innerHTML : null;
-      save(it => {
-        if (html && text.trim()) {
-          it.descriptionHTML = html;
-        } else {
-          it.descriptionText = text;
+    // Text schon beim Verlassen festhalten: ein Klick auf eine andere Aufgabe
+    // lädt deren Notiz in dasselbe Dokument, bevor hier gespeichert wird
+    const onBlur = () => {
+      const snap = ndoc.body ? { inner: ndoc.body.innerHTML, text: ndoc.body.innerText.replace(/\n+$/, ""),
+        formatted: !!ndoc.body.querySelector(FORMATTED) } : null;
+      win.setTimeout(() => {
+        if (finished || noteBusy || frame.contentDocument != ndoc || !snap) {
+          return;
         }
-      }).catch(() => {});
-    }, 0);
+        finished = true;
+        frame.contentWindow.removeEventListener("blur", onBlur);
+        ndoc.removeEventListener("selectionchange", noteState);
+        ndoc.designMode = "off";
+        noteBar.hidden = true;
+        doc.documentElement.removeAttribute("mc-task-note-edit");
+        if (snap.inner == before) {
+          place();
+          return;
+        }
+        const { text } = snap;
+        const html = snap.formatted ? snap.inner : null;
+        save(it => {
+          if (html && text.trim()) {
+            it.descriptionHTML = html;
+          } else {
+            it.descriptionText = text;
+          }
+        }, null, { target: item }).catch(() => {});
+      }, 0);
+    };
     frame.contentWindow.addEventListener("blur", onBlur);
   };
   const noteDoc = () => frame.contentDocument;

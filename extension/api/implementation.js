@@ -12339,6 +12339,11 @@ class CardEnhancer {
           w.document.querySelector("menupopup[open], panel[open]")) {
         return;
       }
+      // Kontakt wird bearbeitet (auch ein neuer): Esc schließt den Tab nicht,
+      // sonst wären die Änderungen ohne Rückfrage weg
+      if (tab.browser?.contentWindow?.detailsPane?.isEditing) {
+        return;
+      }
       event.preventDefault();
       tabmail.closeTab(tab);
     };

@@ -648,7 +648,8 @@ const Remind = {
         getMessageId() {
           return null;
         },
-        onStopCopy: () => resolve(),
+        // Erfolg melden: ein abgelehntes Verschieben darf die Erinnerung nicht löschen
+        onStopCopy: status => resolve(Components.isSuccessCode(status)),
       }, null, false);
     });
   },
@@ -734,7 +735,11 @@ const Remind = {
         // übernimmt die Markierung beim Kopieren)
         folder.markMessagesRead([hdr], false);
         await new Promise(r => setTimeout(r, 500));
-        await this.move(folder, [hdr], back);
+        if (!(await this.move(folder, [hdr], back))) {
+          // vom Server abgelehnt: Eintrag bleibt, die nächste Prüfung versucht es wieder
+          log("remind move failed", e.back);
+          continue;
+        }
         done.add(key(e));
         this.notify(e);
       }

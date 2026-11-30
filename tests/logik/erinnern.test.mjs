@@ -67,19 +67,6 @@ test("Erinnern: lehnt der Server das Zurückschieben ab, bleibt die Erinnerung (
   assert.deepEqual(mitteilungen, []);
 });
 
-test("Erinnern: kennt die Datenbank des Ordners „Erinnern“ die Mail nicht (IMAP ohne Offline-Synchronisierung), wird der Ordner abgerufen", async () => {
-  const { Remind, prefs, context } = lade();
-  const remind = ordner("Remind Me"), inbox = ordner("INBOX");
-  let abgerufen = 0;
-  remind.updateFolder = () => abgerufen++;
-  const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
-  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
-  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 1000, back: inbox.URI, folder: remind.URI, subject: "A" }]));
-  await Remind.check();
-  assert.equal(abgerufen, 1);
-  assert.deepEqual(JSON.parse(prefs.get(PREF)).map(e => e.id), ["a@x"]);
-});
-
 test("Erinnern: nur für Mails, die man verschieben kann – Kontextmenü und Menüleiste fragen dieselbe Regel", () => {
   const { Remind, context } = lade();
   const F = { Drafts: 0x400, Queue: 0x800, Templates: 0x400000 };

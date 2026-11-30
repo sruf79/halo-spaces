@@ -1193,6 +1193,10 @@ class EnhancerMailliste {
     // anderen Ordner gewählt, während gesucht wurde: wie Apple Mail dort
     // weitersuchen (Sammelordner: wieder in allen Postfächern)
     const leave = () => {
+      // Suchordner geöffnet: Klammern der Bedingungen wiederherstellen
+      if (self.isSearchFolder(win.gFolder)) {
+        self.searchGroupView(win);
+      }
       if ((self.mailSearchTerm || self.mailSearchFilters?.length) && win.gFolder && !self.isSearchFolder(win.gFolder)) {
         self.searchAllMailboxes = false; // Suche aus dem Kontakt: jetzt im gewählten Ordner
         self.searchPrevURI = win.gFolder.URI;

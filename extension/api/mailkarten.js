@@ -427,10 +427,42 @@ class EnhancerMailkarten {
         add(A.Date, O.Is, v => (v.date = date.getTime() * 1000));
       }
     }
+    // eine Person mit mehreren Adressen: ODER-Gruppe ihrer Adressen
     for (const spec of searchFilterSpecs(filters)) {
-      add(A[spec.attrib], O.Contains, v => (v.str = spec.value), true);
+      (spec.values || [spec.value]).forEach((value, i) => add(A[spec.attrib], O.Contains, v => (v.str = value), i == 0));
     }
+    searchGroupTerms(terms);
     return terms;
+  }
+
+  // Bedingungen des Suchordners für die Ansicht: der Ordner speichert sie
+  // ohne Klammern; steht eine ODER-Gruppe nicht am Anfang (Person mit
+  // mehreren Adressen und freier Text), braucht die Ansicht sie mit Klammern
+  // (searchGroupTerms). null, wenn die gespeicherten so stimmen
+  searchViewTerms(wrapper) {
+    const terms = wrapper.searchTerms;
+    return searchGroupTerms(terms) ? terms : null;
+  }
+
+  // gerade geöffneter Suchordner: Thunderbird hat die gespeicherten
+  // Bedingungen ohne Klammern übernommen – wenn nötig mit Klammern neu
+  // suchen (vorher die gemerkten Treffer der falschen Suche leeren)
+  searchGroupView(win) {
+    try {
+      const view = win.gViewWrapper;
+      if (!this.isSearchFolder(win.gFolder) || !view?.search) {
+        return;
+      }
+      const { VirtualFolderHelper } = ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs");
+      const wrapper = VirtualFolderHelper.wrapVirtualFolder(win.gFolder);
+      const terms = this.searchViewTerms(wrapper);
+      if (terms) {
+        this.clearSearchCache(win.gFolder, wrapper.searchFolders);
+        view.search.virtualFolderTerms = terms;
+      }
+    } catch (e) {
+      log("search group error", e);
+    }
   }
 
   // Suchfeld oben in der Mail: Treffer aus allen Postfächern in der
@@ -559,7 +591,7 @@ class EnhancerMailkarten {
       }
       if (this.isSearchFolder(a3.gFolder) && a3.gViewWrapper?.search && !this.searchScopeChanged) {
         // Suche läuft schon: neue Begriffe direkt in die Ansicht
-        a3.gViewWrapper.search.virtualFolderTerms = wrapper.searchTerms;
+        a3.gViewWrapper.search.virtualFolderTerms = this.searchViewTerms(wrapper) || wrapper.searchTerms;
       } else {
         this.searchScopeChanged = false;
         if (a3.gFolder && !this.isSearchFolder(a3.gFolder)) {

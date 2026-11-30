@@ -81,18 +81,46 @@ test("Suchvorschläge: Personen zuerst (jede Adresse einmal, höchstens drei), d
   assert.equal(zeilen.length, 8);
 });
 
-test("Suchvorschläge: dieselbe Person mit mehreren Adressen nur einmal, mit allen Adressen; die Kapsel sucht dann nach dem Namen", () => {
+test("Suchvorschläge: ein Kontakt mit mehreren Adressen nur einmal, mit allen Adressen; gleichnamige Kontakte getrennt; die Kapsel sucht nach den Adressen", () => {
   const { searchSuggestRows, searchFilterSpecs } = lade();
-  const personen = [{ name: "Marta Muster", address: "marta@eins.example.invalid" }, { name: "marta muster ", address: "marta@zwei.example.invalid" },
-    { name: "Mark", address: "mark@example.invalid" }, { name: "", address: "m@example.invalid" }, { name: "Mia", address: "mia@example.invalid" },
-    { name: "Marta Muster", address: "marta@drei.example.invalid" }, { name: "", address: "m2@example.invalid" }];
+  const personen = [{ name: "Marta Muster", address: "marta@eins.example.invalid", card: "ab/1" }, { name: "Marta Muster", address: "marta@zwei.example.invalid", card: "ab/1" },
+    // gleicher Name, anderer Kontakt: eigene Zeile
+    { name: "Marta Muster", address: "namensvetterin@example.invalid", card: "ab/2" },
+    // dieselbe Adresse in einem zweiten Adressbuch: dieselbe Person, ihre weitere Adresse kommt dazu
+    { name: "M. Muster", address: "MARTA@eins.example.invalid", card: "ab2/7" }, { name: "M. Muster", address: "marta@drei.example.invalid", card: "ab2/7" },
+    { name: "Mark", address: "mark@example.invalid", card: "ab/3" }, { name: "", address: "m@example.invalid" }];
   const zeilen = Array.from(searchSuggestRows("mar", personen), z => ({ ...z, addresses: [...z.addresses || []] }));
   assert.deepEqual(zeilen.filter(z => z.kind == "person").map(z => [z.name, z.addresses.join()]), [
     ["Marta Muster", "marta@eins.example.invalid,marta@zwei.example.invalid,marta@drei.example.invalid"],
-    ["Mark", "mark@example.invalid"], ["m@example.invalid", "m@example.invalid"]]);
+    ["Marta Muster", "namensvetterin@example.invalid"], ["Mark", "mark@example.invalid"]]);
+  // ohne Kontakt (gesammelte Adresse, andere Suche): gleicher Name heißt nicht dieselbe Person
+  const ohne = Array.from(searchSuggestRows("an", [{ name: "Anna", address: "anna@a.example.invalid" }, { name: "Anna", address: "anna@b.example.invalid" }]));
+  assert.deepEqual(ohne.filter(z => z.kind == "person").map(z => z.value), ["anna@a.example.invalid", "anna@b.example.invalid"]);
   const marta = { kind: "person", field: "from", value: zeilen[0].value, name: zeilen[0].name, addresses: zeilen[0].addresses };
   assert.deepEqual(Array.from(searchFilterSpecs([marta, { ...marta, field: "to" }, { kind: "person", field: "any", value: "mark@example.invalid", name: "Mark", addresses: ["mark@example.invalid"] }]),
-    s => [s.attrib, s.value]), [["Sender", "Marta Muster"], ["ToOrCC", "Marta Muster"], ["AllAddresses", "mark@example.invalid"]]);
+    s => [s.attrib, s.value, s.values && [...s.values].join()]), [
+    ["Sender", "marta@eins.example.invalid", "marta@eins.example.invalid,marta@zwei.example.invalid,marta@drei.example.invalid"],
+    ["ToOrCC", "marta@eins.example.invalid", "marta@eins.example.invalid,marta@zwei.example.invalid,marta@drei.example.invalid"],
+    ["AllAddresses", "mark@example.invalid", undefined]]);
+});
+
+test("Suchbedingungen: Klammern um jede ODER-Gruppe, Gruppen mit UND; nötig nur, wenn eine ODER-Gruppe nicht am Anfang steht", () => {
+  const { searchGroupTerms } = lade();
+  const liste = ands => ands.map(booleanAnd => ({ booleanAnd }));
+  const klammern = terms => terms.map(t => (t.beginsGrouping ? "(" : "") + (t.booleanAnd ? "&" : "|") + (t.endsGrouping ? ")" : "")).join(" ");
+  // freier Text (vier ODER), Person mit zwei Adressen, Betreff-Kapsel
+  let t = liste([false, false, false, false, true, false, true]);
+  assert.equal(searchGroupTerms(t), true);
+  assert.equal(klammern(t), "(& | | |) (& |) &");
+  // nur freier Text und einfache Kapseln: der Reihe nach stimmt es schon
+  t = liste([false, false, false, true, true]);
+  assert.equal(searchGroupTerms(t), false);
+  assert.equal(klammern(t), "(& | |) & &");
+  // nur die Person mit drei Adressen (ohne freien Text)
+  t = liste([true, false, false, true]);
+  assert.equal(searchGroupTerms(t), false);
+  assert.equal(klammern(t), "(& | |) &");
+  assert.equal(searchGroupTerms([]), false);
 });
 
 test("Suchvorschläge: leerer Text ohne Zeilen, ohne Personen nur Betreff und Text", () => {

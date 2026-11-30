@@ -24669,7 +24669,8 @@ Neu
 
     def search_suggest():
         # Mail-Suche: beim Tippen ein Vorschlagsmenü unter dem Suchfeld zum Eingrenzen (Personen aus dem Adressbuch,
-        # „Subject contains“, „Message contains“, frühere Suchen; dieselbe Person mit mehreren Adressen nur einmal); ↓ ↑ wählen, ↩ übernimmt die Wahl als graue Kapsel
+        # „Subject contains“, „Message contains“, frühere Suchen; ein Kontakt mit mehreren Adressen nur einmal, gleichnamige Kontakte getrennt;
+        # die Personen-Kapsel sucht nach allen Adressen des Kontakts, nicht nach dem Namen); ↓ ↑ wählen, ↩ übernimmt die Wahl als graue Kapsel
         # ins Feld, ⎋ schließt nur das Menü, ⌫ am Feldanfang und das × entfernen Kapseln; Klick auf die Kapsel wechselt
         # den Bereich (Subject/Message bzw. From/To/Any). Kapseln und freier Text müssen gemeinsam zutreffen
         res = m.js(r"""
@@ -24689,7 +24690,12 @@ Neu
             lv.addMessage(mail("Halo Gruss", "sv-4", { to: bert }));
             // dieselbe Person mit zweiter Adresse (zweite Adresse im Kontakt): eine Zeile im Menü, die Kapsel trifft beide
             lv.addMessage(mail("Halo Zweitadresse", "sv-5", { from: "Vera Suchfeld <vera2@zweit.example.invalid>" }));
-            await bis(() => V.getTotalMessages(false) >= 5, "Testmails gespeichert", 4000); await ruhig(1000);
+            // Zweitadresse ohne Anzeigenamen bzw. mit anderem Namen: trifft die Kapsel trotzdem (sie sucht nach den Adressen)
+            lv.addMessage(mail("Halo ohne Namen", "sv-6", { from: "vera2@zweit.example.invalid" }));
+            lv.addMessage(mail("Halo anderer Name", "sv-7", { from: "V. S. <vera2@zweit.example.invalid>" }));
+            // Namensvetterin (eigener Kontakt mit gleichem Namen): eigene Zeile, die Kapsel von Vera trifft sie nicht
+            lv.addMessage(mail("Halo Kolibri Namensvetterin", "sv-8", { from: "Vera Suchfeld <vs@andere.example.invalid>" }));
+            await bis(() => V.getTotalMessages(false) >= 8, "Testmails gespeichert", 4000); await ruhig(1000);
           }
           const a3 = await toMail(); const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
           const input = bar.shadowRoot.querySelector("input"), html = a3.document.documentElement;
@@ -24711,10 +24717,15 @@ Neu
           let card = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
           card.setProperty("FirstName", "Vera"); card.setProperty("LastName", "Suchfeld"); card.displayName = "Vera Suchfeld"; card.primaryEmail = "vera@suche.example.invalid";
           card.setProperty("SecondEmail", "vera2@zweit.example.invalid");
+          // (beliebter als die Namensvetterin: steht im Menü zuerst)
+          card.setProperty("PopularityIndex", 5);
           card = book.addCard(card);
+          let card2 = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+          card2.setProperty("FirstName", "Vera"); card2.setProperty("LastName", "Suchfeld"); card2.displayName = "Vera Suchfeld"; card2.primaryEmail = "vs@andere.example.invalid";
+          card2 = book.addCard(card2);
           Services.prefs.clearUserPref("extensions.mailcards.searchRecent");
           try {
-            a3.displayFolder(V.URI); await bis(() => a3.gFolder?.URI == V.URI && a3.gDBView?.rowCount >= 5, "SucheV offen"); await ruhig(600);
+            a3.displayFolder(V.URI); await bis(() => a3.gFolder?.URI == V.URI && a3.gDBView?.rowCount >= 8, "SucheV offen"); await ruhig(600);
             // 0. Fokus schon im Feld, das Feld aber nur die Lupe (unter Linux in der CI: kein focusin, das es öffnet) – Tippen
             // öffnet es trotzdem, sonst tippt man in 40 px, und die Kapsel steht außerhalb des Felds
             const li = bar.closest("li"), content = d.getElementById("unifiedToolbarContent");
@@ -24760,8 +24771,8 @@ Neu
             input.setSelectionRange(0, 0); out.bsStop = key("Backspace");
             await bis(() => a3.gFolder?.URI == V.URI, "zurück im Ordner nach ⌫", 6000); await ruhig(600); out.capsAfterBs = caps().length; out.attrAfterBs = bar.hasAttribute("mc-caps");
             // 7. Person aus dem Adressbuch: nur der Name, als Kapsel „From“; To und Any über das Menü der Kapsel
-            type("vera"); await bis(() => panel.state == "open" && rows().some(r => r.startsWith("person:")), "Personenzeile", 6000); await ruhig(400);
-            await ruhig(500); out.rowsAnna = rows(); key("ArrowDown"); key("Enter");
+            type("vera"); await bis(() => panel.state == "open" && rows().filter(r => r.startsWith("person:")).length >= 2, "Personenzeilen", 6000); await ruhig(900);
+            out.rowsAnna = rows(); key("ArrowDown"); key("Enter");
             await bis(() => caps().length == 1, "Personen-Kapsel"); await fertig("From"); out.capFrom = caps(); out.from = hits();
             out.menu2 = await choose("To"); await fertig("To"); out.capTo = caps(); out.to = hits();
             await choose("Any"); await fertig("Any"); out.any = hits();
@@ -24775,7 +24786,7 @@ Neu
             await bis(() => a3.gFolder?.URI == V.URI, "zurück im Ordner nach ×", 6000); await ruhig(600);
             out.end = { caps: caps().length, text: input.value, panel: panel.state, attr: bar.hasAttribute("mc-caps") };
           } finally {
-            try { book.deleteCards([card]); } catch {}
+            try { book.deleteCards([card, card2]); } catch {}
             Services.prefs.clearUserPref("extensions.mailcards.searchRecent");
             try { d.getElementById("mcSearchCapMenu")?.hidePopup(); panel.hidePopup(); } catch {}
             input.value = ""; bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(600);
@@ -24789,14 +24800,16 @@ Neu
               and 0 <= g.get("below", -1) <= 8 and g.get("rowH") == 22 and g.get("rowIn") == 5 and g.get("icon") == 15 and g.get("iconW") == 16 and g.get("text") == 39
               and res.get("grey") and res.get("escStop") and res.get("escText") == "kolibri"
               and res.get("sel1") == 0 and res.get("selColor") and res.get("selNone") == 0 and res.get("selLast") == 1 and res.get("enterStop")
-              and res.get("cap1") == ["Subject|kolibri"] and res.get("textAfter") == "" and res.get("closed") == "closed" and res.get("subject") == "sv-1,sv-3"
+              and res.get("cap1") == ["Subject|kolibri"] and res.get("textAfter") == "" and res.get("closed") == "closed" and res.get("subject") == "sv-1,sv-3,sv-8"
               and c.get("h") == 20 and c.get("radius") == "10px" and c.get("inside") and 0 <= c.get("pad", -1) <= 8 and c.get("ph") == "none"
-              and res.get("both") == "sv-1" and res.get("capOnly") == "sv-1,sv-3"
+              and res.get("both") == "sv-1" and res.get("capOnly") == "sv-1,sv-3,sv-8"
               and res.get("menu1") == "Subject*,Message" and res.get("cap2") == ["Message|kolibri"] and res.get("body") == "sv-2"
               and res.get("bsStop") and res.get("capsAfterBs") == 0 and res.get("attrAfterBs") is False
-              and [r for r in (res.get("rowsAnna") or []) if r.startswith("person:")] == ["person:Vera Suchfeld"]
-              and res.get("capFrom") == ["From|Vera Suchfeld"] and res.get("from") == "sv-1,sv-2,sv-4,sv-5"
-              and res.get("menu2") == "From*,To,Any" and res.get("capTo") == ["To|Vera Suchfeld"] and res.get("to") == "sv-3" and res.get("any") == "sv-1,sv-2,sv-3,sv-4,sv-5"
+              and (res.get("rowsAnna") or [""])[0] == "person:Vera Suchfeld"
+              and [r for r in (res.get("rowsAnna") or []) if r.startswith("person:")] == ["person:Vera Suchfeld", "person:Vera Suchfeld"]
+              and res.get("capFrom") == ["From|Vera Suchfeld"] and res.get("from") == "sv-1,sv-2,sv-4,sv-5,sv-6,sv-7"
+              and res.get("menu2") == "From*,To,Any" and res.get("capTo") == ["To|Vera Suchfeld"] and res.get("to") == "sv-3"
+              and res.get("any") == "sv-1,sv-2,sv-3,sv-4,sv-5,sv-6,sv-7"
               and res.get("fromText") == "sv-1,sv-2" and "recent:rechnung" in (res.get("rowsRecent") or [])
               and res.get("xShown") == "block" and res.get("end") == {"caps": 0, "text": "", "panel": "closed", "attr": False})
         return ok, f"{res}"

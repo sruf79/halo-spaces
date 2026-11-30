@@ -10989,7 +10989,7 @@ def calendar_checks(m, results):
         prep = m.js(CAL_CHECK_JS + r"""
           const c = testCalendar(), ids = [];
           const now = today(), last = new Date(now.year, now.month + 1, 0).getDate();
-          for (let day = 1; day <= last; day += 2) { const e = new CalEvent(); e.title = "Halo Sprung " + day; e.calendar = c;
+          for (let day = 1; day <= last; day++) { if (day % 2 == 0 && day != now.day) continue; const e = new CalEvent(); e.title = "Halo Sprung " + day; e.calendar = c;
             const st = today(); st.day = day; st.isDate = false; st.hour = 10; const en = st.clone(); en.hour = 11; e.startDate = st; e.endDate = en; ids.push((await c.addItem(e)).id); }
           w.__mcSprungIds = ids;
           await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();

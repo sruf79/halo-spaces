@@ -7192,6 +7192,85 @@ def folder_checks(m, results):
         return ok, f"{res}"
     check("Menüs: unter macOS durchscheinend, unter Linux und Windows (und bei „Transparenz reduzieren“) deckend und gut lesbar, die frühere Option „Solid menus“ wirkt nicht mehr (GitHub #73)", solid_menus, results)
 
+    def app_menu_build():
+        # App-Menü ≡ (Windows und Linux; am Mac nur mit einer Meldung am Knopf, hier dafür kurz eingeblendet) in der Bauart
+        # der übrigen Menüs: Zeilen 22 px, 13 px, Ecken 6 px, eine Textkante 15 px vom Rand (5 px Einzug + 10 px) ohne
+        # Symbole, Häkchen links davor im Rand (Feld 9 px); Trennlinien 1 px wie in Menüs 14 px vom Rand; Dichte als
+        # Segmentschalter (Kapsel, gewähltes Segment --mt-segment-selected); Kopf der Unteransicht (Zurück-Pfeil, Titel)
+        # 13 px in Textfarbe, Titel halbfett; jede Unteransicht so hoch wie ihr Inhalt (vorher so hoch wie die
+        # Hauptansicht, darunter leer); Thundermail-Zeile wie die übrigen, ohne fetten Namen
+        res = m.js(r"""
+          const btn = d.getElementById("button-appmenu"), pop = d.getElementById("appMenu-popup");
+          const hadBadge = btn.hasAttribute("badge-status");
+          if (!hadBadge) btn.setAttribute("badge-status", "halo-test");
+          const cs = e => w.getComputedStyle(e);
+          const probe = (v, p = "color") => { const e = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); e.style[p] = v; d.documentElement.append(e); const c = cs(e)[p]; e.remove(); return c; };
+          const out = { text: probe("var(--mt-text)"), sep: probe("var(--mt-separator)"), seg: probe("var(--mt-segment-selected)"),
+                        fs: probe("calc(13px * var(--mt-font-scale, 1))", "fontSize"), views: {} };
+          const open = async ids => {
+            if (pop.state != "closed") { pop.hidePopup(); await bis(() => pop.state == "closed", "App-Menü zu", 3000); }
+            w.PanelUI.show(); await bis(() => pop.state == "open", "App-Menü offen", 5000); await ruhig(400);
+            for (const id of ids) { d.getElementById(id).click(); await bis(() => d.getElementById(id).closest("panelview")?.getAttribute("visible") != "true"
+                                     && pop.querySelector("panelmultiview")?.getAttribute("transitioning") != "true", "Unteransicht " + id, 4000); await ruhig(400); }
+            return pop.querySelector("panelmultiview").getBoundingClientRect();
+          };
+          const rows = (v, edge) => [...v.querySelectorAll(".subviewbutton:not(.toolbaritem-combined-buttons > *, .subviewbutton-back)")].filter(e => e.getBoundingClientRect().height > 0).map(e => {
+            const b = e.getBoundingClientRect(), ic = e.querySelector(":scope > .toolbarbutton-icon"), t = e.querySelector(":scope > .toolbarbutton-text, :scope > .tbpro-header-content");
+            const ib = ic && cs(ic).display != "none" && ic.getBoundingClientRect().width > 0 ? ic.getBoundingClientRect() : null;
+            return { id: e.id || e.className.split(" ").pop(), check: ["checkbox", "radio"].includes(e.getAttribute("type")), combined: e.classList.contains("toolbaritem-combined-buttons"),
+                     h: Math.round(b.height), x: t ? Math.round(t.getBoundingClientRect().left - edge) : null, icon: ib ? [Math.round(ib.left - edge), Math.round(ib.width)] : null,
+                     fs: cs(e).fontSize, r: cs(e).borderTopLeftRadius };
+          });
+          try {
+            let mv = await open([]);
+            const main = d.getElementById("appMenu-mainView");
+            out.mainH = Math.round(pop.getBoundingClientRect().height);
+            out.main = rows(main, mv.left);
+            out.seps = [...main.querySelectorAll("toolbarseparator")].filter(s => s.getBoundingClientRect().width > 0).map(s => { const b = s.getBoundingClientRect();
+              return { w: cs(s).borderTopWidth, c: cs(s).borderTopColor, l: Math.round(b.left - mv.left), r: Math.round(mv.right - b.right) }; });
+            const tb = main.querySelector(".tbpro-header-button");
+            out.tb = tb && { weights: [...tb.querySelectorAll("span")].map(s => cs(s).fontWeight), line: (() => { const l = tb.querySelector(".tbpro-divider"); if (!l) return null;
+              const lb = l.getBoundingClientRect(), bb = tb.getBoundingClientRect(), nx = tb.nextElementSibling && [...main.querySelectorAll(".subviewbutton")].find(e => e.getBoundingClientRect().top > bb.bottom);
+              return { above: Math.round(lb.top - bb.bottom), below: nx ? Math.round(nx.getBoundingClientRect().top - lb.bottom) : null, l: Math.round(lb.left - mv.left), h: Math.round(lb.height) }; })() };
+            const dens = d.getElementById("appMenu-uiDensity-controls"), sel = dens?.querySelector(".subviewbutton[checked] > .toolbarbutton-icon");
+            out.density = dens && { sel: sel && cs(sel).backgroundColor, selR: sel && cs(sel).borderTopLeftRadius, trackR: cs(dens.querySelector(".subviewbutton")).borderTopLeftRadius };
+            for (const [n, ids] of [["tools", ["appmenu_toolsMenu"]], ["help", ["appmenu_help"]], ["layout", ["appmenu_View", "appmenu_MessagePaneLayout"]]]) {
+              mv = await open(ids);
+              const v = [...pop.querySelectorAll("panelview")].find(x => x.getAttribute("visible") == "true" && x.getBoundingClientRect().width > 0 && x.id != "appMenu-mainView"
+                                                                      && (ids.length == 1 || x.id != "appMenu-viewView"));
+              if (!v) { out.views[n] = null; continue; }
+              const hd = v.querySelector(".panel-header"), h1 = hd?.querySelector("h1"), back = hd?.querySelector(".subviewbutton-back");
+              const last = [...v.querySelectorAll(".subviewbutton:not(.subviewbutton-back)")].filter(e => e.getBoundingClientRect().height > 0).pop();
+              out.views[n] = { id: v.id, h: Math.round(pop.getBoundingClientRect().height), below: Math.round(mv.bottom - last.getBoundingClientRect().bottom), rows: rows(v, mv.left),
+                head: hd && { fs: cs(h1).fontSize, fw: cs(h1).fontWeight, color: cs(h1).color, back: cs(back).color, sameFont: cs(h1).fontFamily == cs(last).fontFamily } };
+            }
+          } finally {
+            if (pop.state != "closed") pop.hidePopup();
+            if (!hadBadge) btn.removeAttribute("badge-status");
+          }
+          return out;""")
+        def row_ok(r):
+            if r["combined"]:  # Dichte und Schriftgröße: Beschriftung an der Textkante, Höhe der Knöpfe darin
+                return r["x"] == 15 and r["icon"] is None and r["h"] >= 22
+            icon = r["icon"] == [5, 9] if r["check"] else r["icon"] is None
+            return r["h"] == 22 and r["x"] == 15 and icon and r["fs"] == res["fs"] and r["r"] == "6px"
+        main, views = res.get("main") or [], res.get("views") or {}
+        bad = [r["id"] for v in [main] + [x.get("rows", []) for x in views.values() if x] for r in v if not row_ok(r)]
+        dens, tb = res.get("density") or {}, res.get("tb")
+        line = (tb or {}).get("line")
+        ok = (len(main) >= 12 and not bad
+              and bool(res.get("seps")) and all(s["w"] == "1px" and same_color(s["c"], res["sep"]) and s["l"] == 14 and s["r"] == 14 for s in res["seps"])
+              and same_color(dens.get("sel") or "", res["seg"]) and dens.get("selR") == dens.get("trackR") == "999px"
+              # (ohne die Thundermail-Erweiterung der jeweiligen Version entfällt die Zeile)
+              and (tb is None or (len(set(tb["weights"])) == 1 and (line is None or (line["above"] == 5 and line["below"] == 5 and line["l"] == 14))))
+              and all(views.get(n) for n in ("tools", "help", "layout"))
+              and all(v["below"] <= 6 and v["h"] < res["mainH"] and v["head"] and v["head"]["fs"] == res["fs"] and v["head"]["fw"] == "600"
+                      and same_color(v["head"]["color"], res["text"]) and same_color(v["head"]["back"], res["text"]) and v["head"]["sameFont"] for v in views.values())
+              and any(r["check"] for r in views["layout"]["rows"]))
+        return ok, f"abweichend {bad}; {res}"
+    check("App-Menü ≡ (Windows/Linux) in der Bauart unserer Menüs: Zeilen 22 px, eine Textkante ohne Symbole, Häkchen im Rand, "
+          "Trennlinien wie in Menüs, Dichte als Segmentschalter, Unteransichten so hoch wie ihr Inhalt, Kopf in Schrift und Farbe der Einträge", app_menu_build, results)
+
     def starred_scope_gmail():
         # „Markiert“: bei Gmail nur „[Gmail]/Alle Nachrichten“ durchsuchen (jede Mail einmal), sonst fand der Suchordner
         # jede Mail bis zu viermal und zeigte beim Anklicken die Sammelansicht; andere Konten alle Ordner wie bisher

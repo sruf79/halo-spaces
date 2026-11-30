@@ -12981,6 +12981,37 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – weiterer Lauf kopiert nur neue Mails (Message-ID), Kontakte und Kalender des Kontos in lokales Adressbuch und lokalen Kalender, ohne Duplikate", archive_account_new, results)
 
+        def archive_no_folder_loaded():
+            # Konto lokal archivieren: Thunderbirds Meldung „Ordner geladen“ (FolderLoaded) blieb manchmal aus, etwa wenn
+            # Thunderbird den Ordner gerade selbst abrief; dann wartete das Archivieren 60 s an diesem Ordner und der
+            # Assistent stand so lange auf „…“ (5945f4bb). Hier wird die Meldung für die Dauer der Prüfung unterdrückt:
+            # das Abrufen des Ordners muss trotzdem mit dem Ende des Abrufs fertig sein, nach wenigen Sekunden
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const root = MailServices.accounts.getAccount("%s").incomingServer.rootFolder;
+              const inbox = await bis(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), "Posteingang des Testkontos", 10000);
+              // Beobachter bekommen alles außer „FolderLoaded“ (halo.spaces und Thunderbird nehmen denselben MailServices)
+              const echt = MailServices.mailSession, vorher = Object.getOwnPropertyDescriptor(MailServices, "mailSession"), ersetzt = new Map();
+              // (Ersatzobjekt statt Proxy: die Methoden des XPCOM-Objekts sind nicht überschreibbar)
+              const ohne = {};
+              for (const k in echt) { try { const v = echt[k]; ohne[k] = typeof v == "function" ? v.bind(echt) : v; } catch {} }
+              ohne.AddFolderListener = (l, f) => { const x = { onFolderEvent(fo, ev) { if (ev != "FolderLoaded") l.onFolderEvent?.(fo, ev); } };
+                ersetzt.set(l, x); echt.AddFolderListener(x, f); };
+              ohne.RemoveFolderListener = l => { echt.RemoveFolderListener(ersetzt.get(l) || l); ersetzt.delete(l); };
+              Object.defineProperty(MailServices, "mailSession", { value: ohne, configurable: true, writable: true });
+              const t0 = Date.now();
+              try {
+                const ende = await Promise.race([Cu.evalInSandbox("ArchiveAccount", g).update(inbox, w).then(() => "fertig"), wait(15000).then(() => "hängt")]);
+                return { ende, ms: Date.now() - t0 };
+              } finally {
+                Object.defineProperty(MailServices, "mailSession", vorher);
+                for (const x of ersetzt.values()) { try { echt.RemoveFolderListener(x); } catch {} }
+              }""" % (ADDON_ID, key))
+            return res.get("ende") == "fertig" and res.get("ms", 99999) < 10000, f"{res}"
+        check("Testkonto: Konto lokal archivieren – ein IMAP-Ordner gilt mit dem Ende seines Abrufs als fertig, auch ohne Thunderbirds Meldung „Ordner geladen“ (kein Warten von 60 s)", archive_no_folder_loaded, results)
+
         def send_error():
             # Server lehnt ab → halo.spaces meldet den Fehler als Dialog mit „Postausgang zeigen“ (statt nur in der
             # Aktivitätsanzeige). Der Dialog selbst unterbräche Marionette – mitgeschnitten wird sein Aufruf. (Unter Windows

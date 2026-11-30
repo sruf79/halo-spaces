@@ -6884,6 +6884,63 @@ def folder_checks(m, results):
         return ok, f"{res}"
     check("Adressbuch: Menü „+“ graut aus, was gerade nicht geht (nur lesbares Buch, Buch ohne Listen, während des Bearbeitens)", addressbook_plus_disabled, results)
 
+    def addressbook_escape_editing():
+        # Esc schließt Nicht-Mail-Tabs (onEscape); während ein Kontakt bearbeitet wird, darf Esc den Adressbuch-Tab nicht
+        # schließen – sonst sind die Änderungen ohne Rückfrage weg. Fokus außerhalb des Formulars (Klick auf eine leere
+        # Stelle), dort fängt Thunderbird Esc nicht ab. Gegenprobe: nach dem Bearbeiten schließt Esc den Tab wie gewohnt
+        # (zeigt zugleich, dass die echte Taste ankommt).
+        def esc():
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "tasten", "actions": [
+                {"type": "keyDown", "value": ""}, {"type": "keyUp", "value": ""}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          await toMail(); await ruhig(300);
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+          c.firstName = "Halo"; c.lastName = "Esc"; c.displayName = "Halo Esc"; c.primaryEmail = "esc@example.invalid";
+          const card = book.addCard(c);
+          const tab = tm.openTab("addressBookTab", {});
+          const cw = await bis(() => { const x = tab.browser?.contentWindow; return x?.cardsPane?.cardsList && x.detailsPane && x; }, "Adressbuch", 8000);
+          const list = cw.document.getElementById("cards");
+          const row = () => [...Array(list.view?.rowCount || 0).keys()].find(k => list.view.getCardFromRow(k)?.UID == card.UID);
+          await bis(() => row() !== undefined, "Testkontakt in der Liste", 6000);
+          list.selectedIndex = row(); await bis(() => cw.detailsPane.currentCard?.UID == card.UID, "Testkontakt angezeigt", 3000);
+          cw.detailsPane.editCurrent(); await bis(() => cw.detailsPane.isEditing, "Bearbeiten", 3000); await ruhig(400);
+          const form = cw.detailsPane.form;
+          const field = [...form.querySelectorAll("input")].find(i => (i.type == "text" || i.type == "email") && i.value == "Halo");
+          field.value = "Halo Geändert"; field.dispatchEvent(new cw.Event("input", { bubbles: true }));
+          // Klick auf eine leere Stelle: Fokus im Adressbuch, aber nicht im Formular
+          tab.browser.focus(); cw.focus(); cw.document.activeElement?.blur(); await ruhig(200);
+          const ae = cw.document.activeElement;
+          return { tabs: tm.tabInfo.length, dirty: cw.detailsPane.isDirty, focus: ae?.localName, inForm: form.contains(ae) };""")
+        esc()
+        res.update(m.js(r"""
+          await wait(800);  // „bleibt offen“: Zeit für ein (falsches) Schließen des Tabs
+          const tab = tm.currentTabInfo, cw = tab.browser?.contentWindow;
+          const out = { afterEsc: tab.mode.name, editing: !!cw?.detailsPane?.isEditing, stillDirty: !!cw?.detailsPane?.isDirty };
+          if (tab.mode.name == "addressBookTab" && cw) {
+            cw.detailsPane.isDirty = false; cw.detailsPane.cancelEditButton?.click();
+            await bis(() => !cw.detailsPane.isEditing, "Bearbeiten beendet", 3000);
+            tab.browser.focus(); cw.focus(); cw.document.activeElement?.blur(); await ruhig(200);
+          }
+          return out;"""))
+        if res.get("afterEsc") == "addressBookTab":
+            esc()
+        res.update(m.js(r"""
+          const out = { control: await until(() => tm.currentTabInfo.mode.name != "addressBookTab", 3000) ? tm.currentTabInfo.mode.name : "addressBookTab" };
+          for (const t of [...tm.tabInfo].slice(1)) if (t.mode.name == "addressBookTab") tm.closeTab(t);
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          const left = book.childCards.filter(c => c.primaryEmail == "esc@example.invalid");
+          if (left.length) book.deleteCards(left);
+          await toMail(); return out;"""))
+        ok = (res.get("tabs", 0) >= 2 and res.get("dirty") and res.get("inForm") is False
+              and res.get("afterEsc") == "addressBookTab" and res.get("editing") and res.get("stillDirty")
+              and res.get("control") == "mail3PaneTab")
+        return ok, f"{res}"
+    check("Adressbuch: Esc schließt den Tab nicht, solange ein Kontakt bearbeitet wird (Fokus außerhalb des Formulars), sonst wie gewohnt", addressbook_escape_editing, results)
+
     def addressbook_line_straight():
         # Trennlinie rechts der Kontaktliste läuft gerade von der Toolbar-Zeile in die Liste: Linie in der Toolbar-Zeile
         # so breit wie der Rand der Liste (Haarlinie) und an derselben Stelle (vorher 1 px breit, rechts neben dem Rand –

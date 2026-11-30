@@ -9754,6 +9754,30 @@ def calendar_checks(m, results):
             pw = p.pw; press(p.b); await till(() => pw.closed, 4000);
             for (let t = 0; t < 60 && await c.getItem(f.id); t++) await wait(100);
             out.firstGone = !(await c.getItem(f.id));
+            // 4) Serieneinladung von Anna (man ist nur Teilnehmer): wie Apple Kalender ohne „… und alle zukünftigen“,
+            // weder beim Löschen noch beim Bearbeiten; Abbrechen lässt die Serie unverändert
+            const { CalAttendee } = ChromeUtils.importESModule("resource:///modules/CalAttendee.sys.mjs");
+            c.setProperty("imip.identity.key", acc.identities[0].key);
+            const person = (mail, name, o = {}) => { const x = new CalAttendee(); x.id = "mailto:" + mail; x.commonName = name; Object.assign(x, o); return x; };
+            const ie = new CalEvent(); ie.title = "Halo Ab Hier Einladung"; ie.calendar = c;
+            const is = cal.dtz.now(); is.day -= 3; is.hour = 10; is.minute = 0; is.second = 0; const ien = is.clone(); ien.hour += 1;
+            ie.startDate = is; ie.endDate = ien; ie.recurrenceInfo = new CalRecurrenceInfo(ie);
+            ie.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=10"));
+            ie.organizer = person("anna@example.invalid", "Anna Beispiel", { isOrganizer: true });
+            ie.addAttendee(person(acc.identities[0].email, "Halo Test", { role: "REQ-PARTICIPANT", participationStatus: "ACCEPTED" }));
+            const inv = await c.addItem(ie);
+            out.invIsInvitation = c.isInvitation(occAt(inv, 5));
+            const cancelPrompt = async q => { q.pw.document.querySelector("dialog").cancelDialog(); await till(() => q.pw.closed, 4000);
+              // erst weiter, wenn das Fenster ganz weg ist – sonst fände winUrl() die geschlossene Rückfrage erneut
+              await till(() => ![...Services.wm.getEnumerator(null)].includes(q.pw), 4000); };
+            later(() => w.calendarViewController.deleteOccurrences([occAt(inv, 5)], false, false));
+            p = await prompt(); if (!p) return { ...out, prompt: "invDelete" };
+            pw = p.pw; out.invDel = p.info.shown; await cancelPrompt(p);
+            later(() => w.modifyEventWithDialog(occAt(inv, 5), true));
+            p = await prompt(); if (!p) return { ...out, prompt: "invEdit" };
+            pw = p.pw; out.invEdit = p.info.shown; await cancelPrompt(p);
+            await ruhig(300);
+            out.invCount = count(await c.getItem(inv.id)); out.invItems = (await all()).filter(i => i.title == "Halo Ab Hier Einladung").length;
           } finally {
             for (const x of [pw, dw]) if (x && !x.closed) { x.close(); await till(() => x.closed, 4000); }
             await ruhig(300);
@@ -9762,9 +9786,12 @@ def calendar_checks(m, results):
           return out;""")
         ok = (res.get("del", {}).get("vis") and res.get("del", {}).get("inWin") and res.get("delCount") == 5 and res.get("delItems") == 1
               and res.get("edit", {}).get("vis") and res.get("dialogStart") and res.get("oldCount") == 5 and res.get("newCount") == 5
-              and res.get("newId") and res.get("newStart") and res.get("lastOld") and res.get("firstGone"))
+              and res.get("newId") and res.get("newStart") and res.get("lastOld") and res.get("firstGone")
+              and res.get("invIsInvitation") and res.get("invDel") and "accept-allfollowing-button" not in res["invDel"]
+              and res.get("invEdit") and "accept-allfollowing-button" not in res["invEdit"]
+              and res.get("invCount") == 10 and res.get("invItems") == 1)
         return ok, f"{res}"
-    check("Kalender: Vorkommen einer Serie „… und alle zukünftigen“ löschen bzw. bearbeiten teilt die Serie wie Apple Kalender", occurrence_following, results)
+    check("Kalender: Vorkommen einer Serie „… und alle zukünftigen“ löschen bzw. bearbeiten teilt die Serie wie Apple Kalender, Einladungen anderer Organisatoren nicht", occurrence_following, results)
 
     def quick_segment():
         # Schnellfenster: gewähltes Segment („Termin“/„Aufgabe“) heller als die Spur – dunkel früher dunkler (#1E1E1E)

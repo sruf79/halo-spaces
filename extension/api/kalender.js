@@ -3260,11 +3260,15 @@ function hookFollowingOccurrences(win, restorers) {
   win.__mcFollowing = true;
   // nur ein Vorkommen eines Termins einer beschreibbaren Serie; der neue
   // Termin-Dialog von Thunderbird (Einstellung, aus) kennt keinen neuen Termin im
-  // Bearbeiten-Modus – dort bleibt alles wie bei Thunderbird
+  // Bearbeiten-Modus – dort bleibt alles wie bei Thunderbird. Einladungen anderer
+  // Organisatoren nie teilen (wie Apple Kalender): die neue Serie hätte eine UID, die der
+  // Organisator nicht kennt, und sein nächstes Update stellte die alte Serie wieder her
   const occurrenceOf = item => {
     try {
       const one = Array.isArray(item) ? (item.length == 1 ? item[0] : null) : item;
+      const invitation = it => it.calendar instanceof Ci.calISchedulingSupport && it.calendar.isInvitation(it);
       return one && one.isEvent() && one.parentItem && one.parentItem != one && one.recurrenceId &&
+        !invitation(one) && !invitation(one.parentItem) &&
         cal.acl.isCalendarWritable(one.calendar) && cal.acl.userCanModifyItem(one.parentItem) &&
         !Services.prefs.getBoolPref("calendar.event.createEditDialog.enabled", false) ? one : null;
     } catch {

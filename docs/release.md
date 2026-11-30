@@ -2,9 +2,35 @@
 
 Release in voller Länge (Ablauf, Marke, Hotfix, `publish.sh`, Bericht, Issues, Store), aus `AGENTS.md` ausgelagert (9.11.2026). Vor jedem Release lesen; `release.sh` und `publish.sh` nur auf neon.
 
-## Höchstens ein Release pro Tag
+## Höchstens zwei Releases pro Tag (Probe)
 
-**Höchstens ein reguläres Release pro Tag** (im Volldampf nicht, Abschnitt „Volldampf“). Was danach fertig wird, wartet auf den nächsten Nachtlauf. Notfall-Release nur bei einem schweren Fehler bei Nutzern. (Freigabe des Maintainers vom 9.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`; gilt zusätzlich zu „Wann“ unten.)
+**Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe ohne seinen Satz, gilt wieder eines) (im Volldampf Zwischen-Releases nach Abschnitt „Volldampf“). Was nach dem Tag-Release fertig wird, wartet auf den nächsten Nachtlauf. Notfall-Release nur bei einem schweren Fehler bei Nutzern. (Herkunft der Grundregel „höchstens ein reguläres Release pro Tag“: Freigabe des Maintainers vom 9.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`; gilt zusätzlich zu „Wann“ unten. Herkunft der Probe: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“, Bericht `~/halo-berichte/2026-11-30-release-entscheidung-fable.md`.)
+
+## Tag-Release (Probe 3.–9.12.2026)
+
+Herkunft: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“; Entscheidung Fable im Bericht `~/halo-berichte/2026-11-30-release-entscheidung-fable.md` (Abschnitt 3, Frage 1). Dauerhaft ersetzt die Kernregel vom 9.11.2026 („höchstens ein reguläres Release pro Tag“) nur ein eigener Satz des Maintainers.
+
+1. Höchstens **zwei** reguläre Releases je Kalendertag: eines vom Nachtlauf, eines am Tag. Nie mehr (Volldampf bleibt, wie er ist).
+2. **Gegenbedingung Mac mini:** Das Tag-Release macht keinen eigenen Push mit Code. Es nimmt nur einen Stand, der um 13:00 schon auf `main` liegt und dort vollständig grün ist (Linux und Mac). Es startet nur den Windows-Lauf und danach `release.sh` und `publish.sh`.
+3. **Zeit:** Prüfung um 13:00. Ist der Mac mini belegt, wartet es, längstens bis 15:00. Veröffentlicht spätestens 16:00. Sonst fällt es an dem Tag aus, ohne Nachholen.
+4. **Inhalt:** mindestens **drei** Commits mit Produktcode (`extension/`, `chrome/`) seit dem letzten Release. Bei weniger nur, wenn der director einen Fehler nach den Kriterien 1 bis 4 in „Release am Tag: Kriterien“ (unten) sieht. Eine einzelne Schönheitskorrektur wartet weiter auf die Nacht. Damit bleibt der Satz des Maintainers vom 20.11. („… mit einer einzigen änderung welche auch nicht kritisch war, war jetzt eigentlich unnötig“) gewahrt.
+5. **Tests unverändert:** volle CI samt Windows, Update-Test, Testmarke, `NUR_CI=1`. Nie `SKIP_TESTS`, nie Hotfix, nie eine Marke von Hand.
+6. **Rot:** Der Windows-Lauf wird einmal wiederholt (wie bisher). Bleibt er rot: kein Tag-Release, Eintrag „Tests: …“, die Nacht macht weiter.
+7. **Kontingent:** Liegt die Woche um 13:00 mehr als 10 Punkte über dem Soll, fällt das Tag-Release aus.
+8. **Kein neuer LaunchAgent.** Die Tagesroutine prüft um 13:00 in ihrer Runde. Der Weg ist das vorhandene `tests/release-unter-tage.sh` mit einem neuen Schalter (baut der engineer; bis dahin gibt es kein Tag-Release).
+
+Das Tag-Release und das Release unter Tage (unten) schließen sich aus: je Tag nur eines von beiden. Der Übernahme-Wächter (Tempo-Regel 3, `ENTSCHEIDUNGEN.md` 26.11.2026) löst selbst kein Release aus; was er bis 11:30 grün nach `main` gebracht hat, darf ins Tag-Release.
+
+**Abbruch der Probe** (jeder Punkt allein genügt, neon meldet es im Gespräch):
+
+- Ein Tag-Release braucht ein Korrektur-Release, weil es einen Fehler zu Nutzern brachte.
+- Der Nachtlauf fällt aus oder startet verspätet, weil ein Tag-Release noch lief.
+- Drei Tag-Releases hintereinander scheitern an Rot.
+- Die Tagesroutine wartet an drei Tagen im Schnitt über 90 Minuten auf den Mac mini.
+
+**Messgrößen** (inspector, So 6.12. Zwischenstand, Do 10.12. Schluss): Stunden von Commit bis Release (Mitte; Ziel 16 oder weniger, heute 25); Releases je Woche; Minuten Mac mini je Tag-Release (Ziel 60 oder weniger); Wartezeit der Tagesroutine; Zahl der ausgefallenen Tag-Releases mit Grund; Korrektur-Releases; Kontingent je Release.
+
+**Nach der Probe:** Die Auswertung macht am Do 10.12. ein Fable-Agent (Opus, wenn der Fable-Anteil knapp ist). Ohne Abbruchgrund läuft die Probe weiter, bis der Maintainer geantwortet hat.
 
 ## Volldampf: mehrere Releases je Tag, Zwischen-Release
 
@@ -83,11 +109,13 @@ des direktors im morgenbericht stehen damit ich es weiss“.
   `nein <Grund>`. Bei „ja“ entscheidet der Director endgültig nach den Kriterien unten, begründet in Bericht und
   Plan-Datei (Abweichung vom Wunsch mit Grund) und veröffentlicht nur über `tests/release-unter-tage.sh` (Ablauf
   Schritt für Schritt: `tests/tagesroutine-auftrag.md` „Release unter Tage“).
-- **Bedingungen unverändert, vom Skript erzwungen:** 09:00–22:00, höchstens ein Release pro Tag, nichts belegt
+- **Bedingungen unverändert, vom Skript erzwungen:** 09:00–22:00, höchstens ein Release am Tag zusätzlich zu dem der Nacht, nichts belegt
   (Runner.Worker, Testlauf, andere Sitzung, Ungespeichertes, Nachtlauf), lokale Commits über `origin/main` ohne
   Thunderbird-Änderung, README-Commit „What's new in x.y.z“, Notizdatei; dann `NUR_CI=1 ./release.sh` (Marke nur
   bei vollständig grüner CI samt Windows, keine eigenen Tests als Ersatz) und `./publish.sh`. Rot oder Marke fehlt:
   kein Release, Grund im Bericht, Eintrag „Tests: …“ (vorhanden oder neu).
+- **Tag-Release** (Fable 30.11.2026, Probe 3.–9.12.2026): Das Release unter Tage und das Tag-Release (oben) schließen
+  sich aus: je Tag nur eines von beiden.
 
 ### Release am Tag: Kriterien
 
@@ -157,7 +185,7 @@ der neue Weg nur mit dem Schalter `HALO_RELEASE_WORKTREE=1`, bis ein Release aus
   bzw. `tests/release-unter-tage.sh`.
 - Mit Schalter prüfen alle drei `tests/release-worktree.zsh pruefen` (eigener Worktree, nicht `main`, Upstream `origin/main`,
   darüber nichts für Thunderbird, nichts Ungespeichertes; `publish.sh` erlaubt nur die Release-Dateien) statt „Zweig main“;
-  `publish.sh` pusht über den Upstream. Unverändert: Testmarke, `NUR_CI`, Windows, Zeitfenster, Push-Sperre, ein Release pro Tag.
+  `publish.sh` pusht über den Upstream. Unverändert: Testmarke, `NUR_CI`, Windows, Zeitfenster, Push-Sperre, Grenze der Releases je Tag (Abschnitt „Höchstens zwei Releases pro Tag (Probe)“).
 - Prüfung (Wegwerf-Repo, Attrappen für gh und curl, kein Netz): `zsh tests/release_worktree_test.zsh`.
 
 ## Rote Änderung auf einen Nebenzweig (Maintainer 18.11.2026)

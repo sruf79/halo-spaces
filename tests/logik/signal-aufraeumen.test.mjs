@@ -1,8 +1,7 @@
 // halo_test.py räumt auch bei SIGTERM und SIGHUP auf (pkill, Zeitgrenze eines Werkzeugs, beendete Sitzung): Thunderbird
 // beenden, Testprofil löschen, Exitcode 128 + Signal. Vorfall 24./25.11.2026: ohne Signal-Abfang starb Python sofort, der
 // Test-Thunderbird lief unter launchd weiter und hielt den Nachtlauf auf. Statt Thunderbird startet hier ein kleines
-// Python-Programm, das Marionette nur nachahmt (jede Verbindung eigen, jeder Befehl ohne Ergebnis) und sich beim
-// Beenden-Befehl (Services.startup.quit) schließt – halo_test.py fragt beim Start schon über Marionette nach dem Aufbau.
+// Python-Programm, das nur den Anfang von Marionette spricht und sich beim ersten Befehl (Beenden) schließt.
 // Läuft ohne Thunderbird unter macOS und Linux (CI, Job statisch).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const FAKE_TB = `#!/usr/bin/env python3
-import json, os, re, socket, sys, threading
+import json, os, re, socket, sys
 prof = sys.argv[sys.argv.index("-profile") + 1]
 port = int(re.search(r'"marionette.port", (\\d+)', open(os.path.join(prof, "user.js")).read()).group(1))
 info = os.environ["FAKE_TB_INFO"]
@@ -27,33 +26,17 @@ s.listen(5)
 with open(info + ".neu", "w") as f:
     f.write(f"{os.getpid()}\\n{prof}\\n")
 os.replace(info + ".neu", info)
-def senden(c, daten):
-    b = json.dumps(daten).encode()
-    c.sendall(str(len(b)).encode() + b":" + b)
-def verbindung(c):
-    try:
-        senden(c, {"applicationType": "gecko", "marionetteProtocol": 3})
-        f = c.makefile("rb")
-        while True:
-            kopf = b""
-            while not kopf.endswith(b":"):
-                z = f.read(1)
-                if not z:
-                    return  # wait_port() verbindet nur und schließt gleich wieder
-                kopf += z
-            _, nr, name, params = json.loads(f.read(int(kopf[:-1])))
-            if "Services.startup.quit" in str((params or {}).get("script", "")):
-                # Beenden: schließen wie Thunderbird nach dem Beenden
-                open(info + ".beendet", "w").write("ja")
-                os._exit(0)
-            senden(c, [1, nr, None, {"sessionId": "attrappe", "capabilities": {}} if name == "WebDriver:NewSession" else {"value": None}])
-    except OSError:
-        pass
-    finally:
-        c.close()
+hallo = json.dumps({"applicationType": "gecko", "marionetteProtocol": 3}).encode()
 while True:
     c, _ = s.accept()
-    threading.Thread(target=verbindung, args=(c,), daemon=True).start()
+    try:
+        c.sendall(str(len(hallo)).encode() + b":" + hallo)
+        if c.recv(1):  # erster Befehl (beim Aufräumen: Beenden): schließen wie Thunderbird nach dem Beenden
+            open(info + ".beendet", "w").write("ja")
+            os._exit(0)
+    except OSError:
+        pass  # wait_port() verbindet nur und schließt gleich wieder
+    c.close()
 `;
 
 function freierPort() {
@@ -90,7 +73,7 @@ async function lauf(signal) {
     assert.ok(fs.existsSync(info), `Ersatz-Thunderbird nicht gestartet. Ausgabe:\n${aus}`);
     const [pid, profil] = fs.readFileSync(info, "utf8").trim().split("\n");
     assert.ok(path.basename(profil).startsWith("halo-test-") && fs.existsSync(profil), `Profil ${profil} fehlt`);
-    await warte(500);  // halo_test.py wartet jetzt auf den Port bzw. auf den Aufbau (start_abwarten, höchstens 20 s)
+    await warte(500);  // halo_test.py wartet jetzt auf den Port bzw. auf den Aufbau (time.sleep(8))
     kind.kill(signal);
     let uhr;
     const { code, sig } = await Promise.race([ende, new Promise((r) => { uhr = setTimeout(() => r({ code: "zeit", sig: null }), 60000); })]);

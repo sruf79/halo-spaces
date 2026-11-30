@@ -1987,6 +1987,20 @@ function decorateInvitation(target) {
   }
 }
 
+// Aufräumer für Teile ohne eigene restorers-Liste (Anhangs-Kacheln, Höhe kurzer Mails): stop() ruft sie auf,
+// sonst liefen ihre Beobachter nach Deaktivieren oder Update ohne Neustart mit dem alten Code weiter. Ein
+// Eintrag je Dokument, er fällt beim Entladen des Dokuments wieder heraus
+const DOC_CLEANUPS = new Set();
+function onStop(win, fn) {
+  const drop = () => DOC_CLEANUPS.delete(entry);
+  const entry = () => {
+    win.removeEventListener("unload", drop);
+    fn();
+  };
+  DOC_CLEANUPS.add(entry);
+  win.addEventListener("unload", drop, { once: true });
+}
+
 // Die Liste baut Thunderbird erst nach „MsgLoaded“ fertig – daher über einen
 // Beobachter der Liste
 function decorateAttachments(target) {
@@ -2110,11 +2124,31 @@ function decorateAttachments(target) {
     };
     // (für das Fenster einer geöffneten Mail: Höhe gleich beim Umschalten)
     view.__mcFitHeight = fitHeight;
-    new win.MutationObserver(update).observe(list, { childList: true });
-    new win.MutationObserver(bigIcons).observe(list, { subtree: true, attributes: true, attributeFilter: ["srcset"] });
-    new win.MutationObserver(tips).observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["name", "hidden"] });
-    new win.MutationObserver(fitHeight).observe(view, { attributeFilter: ["class"] });
-    new win.ResizeObserver(fitHeight).observe(list);
+    const watchers = [
+      [new win.MutationObserver(update), list, { childList: true }],
+      [new win.MutationObserver(bigIcons), list, { subtree: true, attributes: true, attributeFilter: ["srcset"] }],
+      [new win.MutationObserver(tips), list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["name", "hidden"] }],
+      [new win.MutationObserver(fitHeight), view, { attributeFilter: ["class"] }],
+      [new win.ResizeObserver(fitHeight), list],
+    ];
+    for (const [obs, node, opts] of watchers) {
+      obs.observe(node, opts);
+    }
+    onStop(win, () => {
+      watchers.forEach(([obs]) => obs.disconnect());
+      for (const item of list.querySelectorAll(":scope > .attachmentItem")) {
+        item.querySelector(":scope > .mc-att-save")?.remove();
+        const text = item.querySelector(":scope > .mc-att-text");
+        if (text) {
+          text.before(...text.querySelectorAll(".attachmentcell-name, .attachmentcell-extension, .attachmentcell-size"));
+          text.remove();
+        }
+      }
+      view.removeAttribute("mc-single");
+      view.style.removeProperty("--mt-att-cols-right");
+      delete view.__mcFitHeight;
+      delete list.__mcDecorated;
+    });
     update();
   } catch (e) {
     log("attachments decorate error", e);
@@ -2172,27 +2206,44 @@ function fitShortMessage(target) {
         }
       }
     };
-    const later = () => win.requestAnimationFrame(apply);
+    // (nach stop() nichts mehr anpassen: Zeitgeber und Beobachter der alten Version liefen sonst weiter)
+    const later = () => win.requestAnimationFrame(() => box.__mcShortFit && apply());
     // neue Mail: erst ohne feste Höhe messen
     mp.style.removeProperty("flex");
     mp.style.removeProperty("height");
-    later();
-    win.setTimeout(apply, 300);
     if (!box.__mcShortFit) {
-      box.__mcShortFit = new win.ResizeObserver(later);
-      box.__mcShortFit.observe(box);
+      const state = { ro: new win.ResizeObserver(later), inner: null };
+      box.__mcShortFit = state;
+      state.ro.observe(box);
       const view = doc.getElementById("attachmentView");
       if (view) {
-        box.__mcShortFit.observe(view);
+        state.ro.observe(view);
       }
+      onStop(win, () => {
+        state.ro.disconnect();
+        state.inner?.();
+        delete box.__mcShortFit;
+        mp.style.removeProperty("flex");
+        mp.style.removeProperty("height");
+      });
     }
+    later();
+    win.setTimeout(() => box.__mcShortFit && apply(), 300);
     const iw = mp.contentWindow;
     const mdoc = mp.contentDocument;
     if (iw && mdoc && !mdoc.__mcShortFit) {
       mdoc.__mcShortFit = true;
-      // nachgeladene Bilder, aufgeklappte Zitate
-      new iw.ResizeObserver(later).observe(mdoc.body || mdoc.documentElement);
+      // nachgeladene Bilder, aufgeklappte Zitate (nur die gerade gezeigte Mail; ihr Dokument geht mit der nächsten)
+      const ro = new iw.ResizeObserver(later);
+      ro.observe(mdoc.body || mdoc.documentElement);
       mdoc.addEventListener("load", later, true);
+      box.__mcShortFit.inner = () => {
+        try {
+          ro.disconnect();
+          mdoc.removeEventListener("load", later, true);
+          delete mdoc.__mcShortFit;
+        } catch {} // gewollt: Dokument der Mail schon entladen
+      };
     }
   } catch {} // gewollt: Mail schon entladen, keine Anpassung nötig
 }
@@ -3740,13 +3791,19 @@ function hookMenubar(win, restorers) {
   // ganze Menüs ohne Aufgabe
   const offMenus = ["menu_Go", "menu_Event_Task", "tasksMenu"].map($).filter(Boolean);
   const managed = ["menu_FilePopup", "menu_EditPopup", "menu_View_Popup", "messageMenuPopup", "menu_HelpPopup"].map($).filter(Boolean);
+  // Ursprünglicher Zustand jedes Eintrags, den wir ein- oder ausblenden (auch beim Öffnen der Menüs), damit
+  // Deaktivieren ihn zurückstellt
   const offState = new Map();
-  const hide = (el, on) => {
+  const remember = el => {
     if (!offState.has(el)) {
       offState.set(el, el.hidden);
     }
+  };
+  const hide = (el, on) => {
+    remember(el);
     el.hidden = on;
   };
+  let starState = null;
   const sweep = () => {
     for (const m of offMenus) {
       hide(m, true);
@@ -3790,7 +3847,7 @@ function hookMenubar(win, restorers) {
       for (const id of ["viewSortMenu", "viewMessageViewMenu", "viewMessagesMenu", "menu_FolderViews"]) {
         const el = $(id);
         if (el) {
-          el.hidden = false; // Thunderbird blendet „Messages“ als alte Ansicht aus
+          hide(el, false); // Thunderbird blendet „Messages“ als alte Ansicht aus
           el.setAttribute("disabled", String(!mail));
         }
       }
@@ -3829,7 +3886,7 @@ function hookMenubar(win, restorers) {
       const set = (id, on) => {
         const el = $(id);
         if (el) {
-          el.hidden = !on;
+          hide(el, !on);
         }
       };
       set("markReadMenuItem", unread);
@@ -3838,10 +3895,11 @@ function hookMenubar(win, restorers) {
       set("menu_markAsNotJunk", junk);
       // „Reply“ für Mails, „Reply to Sender“ zeigt Thunderbird nur bei Newsgroups
       if (!$("replySenderMainMenu")?.hidden && !$("replyMainMenu")?.hidden) {
-        $("replySenderMainMenu").hidden = true;
+        hide($("replySenderMainMenu"), true);
       }
       const star = $("markFlaggedMenuItem");
       if (star) {
+        starState ??= [star, star.getAttribute("type")]; // (Beschriftung stellt relabeled zurück)
         star.removeAttribute("type");
         star.setAttribute("label", tr(hdrs[0]?.isFlagged ? "Remove Star" : "Star"));
       }
@@ -3869,6 +3927,12 @@ function hookMenubar(win, restorers) {
     doc.removeEventListener("popupshowing", onShowing);
     for (const [el, hidden] of offState) {
       el.hidden = hidden;
+    }
+    if (starState) {
+      const [star, type] = starState;
+      if (type != null) {
+        star.setAttribute("type", type);
+      }
     }
     for (const [el, label, l10n, key] of relabeled) {
       if (label != null) {
@@ -5175,7 +5239,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   // hervorgehoben wird; Thunderbird öffnet das Menü dann nicht mehr von allein, also hier
   const completeBtn = doc.getElementById("task-actions-markcompleted");
   const completeArrow = completeBtn?.querySelector(".toolbarbutton-menubutton-dropmarker");
-  completeArrow?.addEventListener("mousedown", event => {
+  const onCompleteArrow = event => {
     const popup = completeBtn.querySelector("menupopup");
     if (event.button != 0 || completeBtn.disabled || !popup) {
       return;
@@ -5187,7 +5251,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     } else {
       popup.openPopup(completeBtn, "after_start");
     }
-  });
+  };
+  completeArrow?.addEventListener("mousedown", onCompleteArrow);
   const openBtn = solo ? null : btn("mcTaskOpenWindow", "Open in New Window");
   const moreBtn = btn("mcTaskMore", "More");
   moreBtn.setAttribute("aria-haspopup", "menu");
@@ -5319,6 +5384,8 @@ function hookTaskInfo(win, restorers, solo = null) {
   win.addEventListener("keydown", onKey, true);
   restorers.push(() => {
     win.removeEventListener("keydown", onKey, true);
+    // (sonst hängt nach einem Update ohne Neustart ein zweiter Listener am Pfeil, das Menü geht auf und gleich wieder zu)
+    completeArrow?.removeEventListener("mousedown", onCompleteArrow);
     moreMenu?.remove();
     openBtn?.remove();
     moreBtn.remove();
@@ -15800,9 +15867,19 @@ class CardEnhancer {
         }
       }
     };
+    // Nach stop() (Deaktivieren, Update ohne Neustart) dürfen verspätete Zeitgeber nichts mehr neu einhängen
+    let stopped = false;
+    this.restorers.push(() => {
+      stopped = true;
+    });
+    const later = (fn, ms) => w.setTimeout(() => stopped || fn(), ms);
     scan();
     let runs = 0;
     const interval = w.setInterval(() => {
+      if (stopped) {
+        w.clearInterval(interval);
+        return;
+      }
       scan();
       if (++runs >= 30) {
         w.clearInterval(interval);
@@ -15810,10 +15887,13 @@ class CardEnhancer {
     }, 1000);
     const monitor = {
       monitorName: "mail-cards",
-      onTabOpened: () => w.setTimeout(scan, 300),
+      onTabOpened: () => later(scan, 300),
       onTabSwitched: () => {
+        if (stopped) {
+          return;
+        }
         scan(); // ruft markTab() selbst auf
-        w.setTimeout(hookEscape, 800); // Inhalt des neuen Tabs ist evtl. erst jetzt geladen
+        later(hookEscape, 800); // Inhalt des neuen Tabs ist evtl. erst jetzt geladen
       },
       onTabTitleChanged() {},
       onTabClosing() {},
@@ -15826,7 +15906,7 @@ class CardEnhancer {
         tabmail.registerTabMonitor(monitor);
         this.restorers.push(() => tabmail.unregisterTabMonitor(monitor));
       } else {
-        w.setTimeout(attach, 500);
+        later(attach, 500);
       }
     };
     attach();
@@ -15850,6 +15930,20 @@ class CardEnhancer {
       } catch {} // Kandidat fürs Protokoll: Zurücksetzen beim Entladen fehlgeschlagen (Fenster schon geschlossen ist gewollt)
     }
     this.windows.clear();
+    for (const cleanup of [...DOC_CLEANUPS]) {
+      try {
+        cleanup();
+      } catch {} // gewollt: Dokument schon entladen, übrige Aufräumer laufen weiter
+    }
+    DOC_CLEANUPS.clear();
+    // offene Aufgabenfenster schließen: sie liefen sonst mit dem alten Code weiter, ihr Kalender-Beobachter
+    // bliebe angemeldet (er geht beim Schließen mit)
+    for (const nw of [...TASK_WINDOWS.values()]) {
+      try {
+        nw.closed || nw.close();
+      } catch {} // gewollt: Fenster schließt sich schon
+    }
+    TASK_WINDOWS.clear();
     // offenes Info-Fenster schließen: es überlebt sonst ein Update ohne Neustart mit der alten Seite und dem
     // alten Code, und „halo.spaces“ im Menü holt nur dieses Fenster nach vorn (mit 3.26.0 fehlte so
     // „Recommend“ bis zum Neustart)

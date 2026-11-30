@@ -27000,6 +27000,96 @@ Neu
         return ok, f"{out}"
     check("Add-ons: ausgeblendete Seitenleiste schwebt nach Deaktivieren und Aktivieren von halo.spaces mit allen Einträgen ein", addons_reenable_float, results)
 
+    def addons_disable_restores():
+        # Deaktivieren ohne Neustart stellt alles zurück, was halo.spaces außerhalb seiner Stilblätter verändert:
+        # Menüleiste (beim Öffnen des Menüs „Mail“ umgeblendete Einträge, „Star“ ohne Häkchen), offene Aufgabenfenster,
+        # Anhangs-Kacheln (Sichern-Knopf, Textblock, Beobachter) und den Tooltip „… is available“ der Einstellungen-Kachel;
+        # nach erneutem Aktivieren (wie ein Update ohne Neustart) öffnet der „Complete“-Pfeil sein Menü und es bleibt offen
+        # (vorher hing ein zweiter Listener der alten Version daran, das Menü ging auf und gleich wieder zu)
+        out = {}
+        TASK = "Halo Entladen"
+        try:
+            out["aufgabe"] = m.js(r"""
+              const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+              const c = testCalendar();
+              let t = (await items("%s"))[0];
+              if (!t) { const x = new CalTodo(); x.title = "%s"; x.calendar = c; t = await c.addItem(x); }
+              tm.openTab("tasks", {}); await bis(() => d.getElementById("mcTaskInfo"), "Aufgaben-Details", 8000); await ruhig(600);
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const nw = await Cu.evalInSandbox("openTaskWindow", g)(w, t);
+              await bis(() => nw?.document?.getElementById("mcTaskInfo"), "Aufgabenfenster", 8000);
+              w.__mcTestTaskWin = nw;
+              const tree = d.getElementById("calendar-task-tree");
+              const row = await bis(() => { for (let i = 0; i < tree.mTreeView.rowCount; i++) if (tree.getTaskAtRow?.(i)?.title == "%s") return i + 1; return 0; }, "Aufgabe in der Liste", 6000) - 1;
+              w.focus(); tree.focus(); tree.mTreeView.selection.select(row);
+              const btn = d.getElementById("task-actions-markcompleted");
+              // (Aufgabe gewählt: so hängt der Listener der alten Version am Pfeil, „Complete“ ist nach dem Aktivieren bereit)
+              await bis(() => tree.currentTask?.title == "%s" && !btn.disabled, "Complete bereit", 4000).catch(() => {});
+              return { win: !!nw && !nw.closed, bereit: !btn.disabled };""" % (TASK, TASK, ADDON_ID, TASK, TASK))
+            out["mail"] = m.js(READING_JS + r"""
+              // (frisch anzeigen: war die Mail schon gewählt, lädt sie nicht neu)
+              await showMail("Halo Jetzt");
+              const doc = await showMail("Halo Anhänge");
+              await bis(() => doc.querySelector("#attachmentList .mc-att-save"), "Sichern-Knöpfe", 4000);
+              w.__mcTestMsgDoc = doc;
+              // Menü „Mail“ öffnen nachgestellt (halo.spaces blendet beim Öffnen Einträge um), Update bereit nachgestellt
+              for (const id of ["menu_View_Popup", "messageMenuPopup"]) d.getElementById(id)?.dispatchEvent(new w.Event("popupshowing", { bubbles: true }));
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              Cu.evalInSandbox(`UpdateNote.pending = { version: "77.0.0" }; UpdateNote.mark(Services.wm.getMostRecentWindow("mail:3pane"));`, g);
+              const star = d.getElementById("markFlaggedMenuItem");
+              return { star: star?.getAttribute("type"), tip: d.getElementById("settingsButton")?.getAttribute("title"),
+                       hidden: ["markReadMenuItem", "markUnreadMenuItem", "menu_markAsJunk", "menu_markAsNotJunk"].filter(id => d.getElementById(id)?.hidden) };""" % ADDON_ID)
+            out["aus"] = m.js(r"""
+              const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+              const a = await AddonManager.getAddonByID("%s"); await a.disable();
+              await bis(() => !a.isActive, "halo.spaces entladen", 8000);
+              const nw = w.__mcTestTaskWin, doc = w.__mcTestMsgDoc;
+              await bis(() => !nw || Cu.isDeadWrapper(nw) || nw.closed, "Aufgabenfenster zu", 4000).catch(() => {});
+              await ruhig(800);
+              const star = d.getElementById("markFlaggedMenuItem");
+              const list = doc?.getElementById("attachmentList");
+              return { taskWin: !(!nw || Cu.isDeadWrapper(nw) || nw.closed),
+                       star: star?.getAttribute("type"), tip: d.getElementById("settingsButton")?.getAttribute("title") || "",
+                       hidden: ["markReadMenuItem", "markUnreadMenuItem", "menu_markAsJunk", "menu_markAsNotJunk", "viewMessagesMenu"].filter(id => d.getElementById(id)?.hidden),
+                       saves: list ? list.querySelectorAll(".mc-att-save, .mc-att-text").length : -1,
+                       names: list ? list.querySelectorAll(":scope > .attachmentItem > .attachmentcell-name").length : -1,
+                       height: doc?.getElementById("messagepane")?.style.height ?? "?" };""" % ADDON_ID)
+            out["an"] = m.js(r"""
+              const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+              const a = await AddonManager.getAddonByID("%s"); await a.enable();
+              await bis(() => typeof w.__mcSideFloatState == "function", "halo.spaces geladen", 10000); await ruhig(1200);
+              tm.openTab("tasks", {}); await bis(() => d.getElementById("mcTaskInfo"), "Aufgaben-Details", 8000);
+              const tree = d.getElementById("calendar-task-tree");
+              const row = await bis(() => { for (let i = 0; i < tree.mTreeView.rowCount; i++) if (tree.getTaskAtRow?.(i)?.title == "%s") return i + 1; return 0; }, "Aufgabe in der Liste", 6000) - 1;
+              tree.focus(); tree.mTreeView.selection.select(row);
+              const btn = d.getElementById("task-actions-markcompleted");
+              await bis(() => tree.currentTask?.title == "%s" && !btn.disabled, "Complete bereit", 4000).catch(() => {});
+              await ruhig(500);
+              const dm = btn.querySelector(".toolbarbutton-menubutton-dropmarker").getBoundingClientRect();
+              return { dm: [Math.round(dm.left + dm.width / 2), Math.round(dm.top + dm.height / 2)], disabled: btn.disabled };""" % (ADDON_ID, TASK, TASK))
+            dm = out["an"]["dm"]
+            m.pointer([{"type": "pointerMove", "duration": 100, "x": dm[0], "y": dm[1]}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+            out["an"]["state"] = m.js(r"""const popup = d.querySelector("#task-actions-markcompleted menupopup");
+              await bis(() => popup.state == "open", "Complete-Menü offen", 2000).catch(() => {}); await ruhig(400);
+              const state = popup.state; popup.hidePopup(); return state;""")
+        finally:
+            m.js(r"""
+              const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+              const a = await AddonManager.getAddonByID("%s"); if (!a.isActive) { await a.enable(); await bis(() => typeof w.__mcSideFloatState == "function", "halo.spaces geladen", 10000).catch(() => {}); }
+              try { const nw = w.__mcTestTaskWin; if (nw && !Cu.isDeadWrapper(nw) && !nw.closed) nw.close(); } catch {}
+              delete w.__mcTestTaskWin; delete w.__mcTestMsgDoc;
+              for (const t of await items("%s")) await testCalendar().deleteItem(t);
+              await toMail(); await ruhig(400); return 1;""" % (ADDON_ID, TASK))
+        v, a, n = out.get("mail") or {}, out.get("aus") or {}, out.get("an") or {}
+        ok = ((out.get("aufgabe") or {}).get("win") and v.get("star") is None and "77.0.0" in (v.get("tip") or "")
+              and a.get("taskWin") is False and a.get("star") == "checkbox" and a.get("hidden") == [] and "77.0.0" not in a.get("tip", "")
+              and a.get("saves") == 0 and a.get("names", 0) > 0 and a.get("height") == "" and n.get("state") == "open")
+        return ok, f"{out}"
+    check("Add-ons: Deaktivieren ohne Neustart stellt Menüleiste, Aufgabenfenster, Anhangs-Kacheln und Tooltip der Einstellungen zurück; "
+          "nach Aktivieren bleibt das Menü des „Complete“-Pfeils offen", addons_disable_restores, results)
+
     def pref_embedded_late_l10n():
         # langsamer Start (GitHub-Issue #32, Linux-CI): ist die Fußzeile mit „Account Settings“/„Add-ons and Themes“
         # beim Aufbau noch nicht übersetzt, kommen die Kategorien nach, sobald sie es ist – nie halo.spaces allein,

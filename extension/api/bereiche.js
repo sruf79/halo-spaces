@@ -1026,12 +1026,25 @@ const UpdateNote = {
       if (this.pending) {
         btn.dataset.mcTitle ??= btn.getAttribute("title") || "";
         btn.setAttribute("title", tr("halo.spaces {version} is available", { version: this.pending.version }));
+      } else {
+        this.unmark(btn);
       }
     }
     // Einstellungen (falls offen): Punkt am Eintrag „halo.spaces“
     for (const tab of d.getElementById("tabmail")?.tabInfo || []) {
       const cat = tab.browser?.contentDocument?.getElementById("mcCat-" + HALO_PANE);
       cat?.toggleAttribute("mc-update", !!this.pending);
+    }
+  },
+  // ursprünglichen Tooltip der Kachel zurück (kein Update mehr bzw. Deaktivieren)
+  unmark(btn) {
+    if (btn.dataset.mcTitle != null) {
+      if (btn.dataset.mcTitle) {
+        btn.setAttribute("title", btn.dataset.mcTitle);
+      } else {
+        btn.removeAttribute("title");
+      }
+      delete btn.dataset.mcTitle;
     }
   },
   // Kachel „Einstellungen“ führt bei bereitliegendem Update gleich zu halo.spaces
@@ -1054,6 +1067,7 @@ const UpdateNote = {
     restorers.push(() => {
       btn.removeEventListener("click", onClick, true);
       btn.removeAttribute("mc-update");
+      this.unmark(btn);
       delete btn.__mcUpdateHook;
     });
   },

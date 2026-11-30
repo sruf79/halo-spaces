@@ -20085,16 +20085,17 @@ Neu
 
     def contact_edit():
         # Kontakt bearbeiten wie Apple Kontakte: eine Schrift, Überschriften über den Feldern,
-        # volle Breite; zuerst nur Vor-/Nachname, E-Mail, Telefon, Adressen und Ausgefülltes
+        # volle Breite; zuerst nur Vor-/Nachname, E-Mail, Telefon, Adressen und Ausgefülltes.
+        # Schriftnamen ohne Anführungszeichen vergleichen: --mt-font nennt „"Inter"“, die Felder „Inter“
         res = m.js(ADDRESS_EDIT_JS + r"""
           // unter Last kommen die „Mehr“-Knöpfe erst nach den festen Wartezeiten dazu
           await until(() => ad.querySelector("#addr-book-edit-n .mc-more-button") && ad.querySelector("vcard-edit + .mc-more-button"), 6000);
-          const font = ab.getComputedStyle(ad.documentElement).getPropertyValue("--mt-font").trim().split(",")[0];
+          const font = ab.getComputedStyle(ad.documentElement).getPropertyValue("--mt-font").split(",")[0].replace(/["']/g, "").trim();
           const ve = ad.querySelector("#editContactForm vcard-edit");
           const scroll = ve.parentElement;
           const ctrls = [...ad.querySelectorAll("#editContactForm :is(input:not([type=checkbox]), select, legend:not(.screen-reader-only), label:not(.screen-reader-only), .add-property-button:not(.only-icon))")]
             .filter(e => e.getClientRects().length);
-          const fonts = [...new Set(ctrls.map(e => ab.getComputedStyle(e).fontFamily.split(",")[0]))];
+          const fonts = [...new Set(ctrls.map(e => ab.getComputedStyle(e).fontFamily.split(",")[0].replace(/["']/g, "").trim()))];
           const sizes = [...new Set(ctrls.filter(e => !e.matches("label, legend")).map(e => ab.getComputedStyle(e).fontSize))];
           const tel = ad.getElementById("addr-book-edit-tel");
           const lg = tel.querySelector(":scope > legend").getBoundingClientRect(), inp = tel.querySelector("input[type=tel]").getBoundingClientRect();

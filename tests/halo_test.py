@@ -5709,6 +5709,40 @@ def compose_checks(m, results):
         return ok, f"{res}"
     check("Verfassen wie Apple Mail: Symbole mittig, Senden rund rechts, „Aa“ für die Formatleiste, Bezeichnungen links, Absender-Menü mit 24-px-Zeilen; Weiterleitung mit Apple-Kopf; Anhänge als Kacheln", apple_compose, results)
 
+    def forward_keeps_typing():
+        # Weiterleiten: wer tippt, bevor der Weiterleitungskopf umgebaut ist, verliert die Änderung nicht – die Mail bleibt
+        # „geändert“ (sonst schließt das Fenster ohne „Änderungen speichern?“ und das Getippte ist weg). Der Kopf erscheint
+        # hier erst nach dem Tippen; der Umbau läuft über die Abfrage alle 250 ms wie bei einem spät geladenen Mailtext
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+          const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+          fields.to = "Anna Beispiel <anna@example.invalid>"; fields.subject = "Halo Weiterleiten getippt"; fields.body = "<p>Hallo</p>";
+          params.composeFields = fields; params.identity = acc.identities[0]; params.format = Ci.nsIMsgCompFormat.HTML;
+          const before = new Set(Services.wm.getEnumerator("msgcompose"));
+          MailServices.compose.OpenComposeWindowWithParams(null, params);
+          // nur bis Thunderbird und halo.spaces fertig sind (gLoadingComplete, „Aa“, Mailtext geladen), nicht länger: die Abfrage läuft 10 s
+          const cw = await till(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !before.has(x) && x.document.readyState == "complete" && x.gMsgCompose), 12000);
+          if (!cw) return { open: false };
+          try {
+            const ready = await till(() => cw.gLoadingComplete && cw.document.getElementById("mcFormatToggle") && /Hallo/.test(cw.GetCurrentEditorElement?.()?.contentDocument?.body?.textContent || "") && cw.GetCurrentEditor?.(), 6000);
+            if (!ready) return { open: true, ready: false };
+            await ruhig(300);
+            const ed = cw.GetCurrentEditorElement().contentDocument;
+            const out = { open: true, clean: cw.gMsgCompose.bodyModified };
+            cw.GetCurrentEditor().insertText("Halo getippt");
+            out.typed = cw.gMsgCompose.bodyModified;
+            const box = ed.createElement("div");
+            box.className = "moz-forward-container";
+            box.append(ed.createElement("br"), ed.createTextNode("-------- Forwarded Message --------"));
+            ed.body.append(box);
+            out.rebuilt = !!(await till(() => [...box.childNodes].some(n => n.nodeType == 3 && /Begin forwarded message:/.test(n.data)), 4000));
+            out.modified = cw.gMsgCompose.bodyModified;
+            return out;
+          } finally { await closeCompose(cw); }""")
+        ok = res.get("open") and res.get("clean") is False and res.get("typed") is True and res.get("rebuilt") and res.get("modified") is True
+        return ok, f"{res}"
+    check("Weiterleiten: vor dem Umbau des Weiterleitungskopfs Getipptes bleibt „geändert“ (Rückfrage beim Schließen)", forward_keeps_typing, results)
+
     def compose_family():
         # Knopf-Familie im Verfassen-Fenster: Senden einziger leuchtender Knopf (Systemfarbe mit Verlauf und Licht), Maus
         # ohne Änderung, gedrückt dunkler ohne Licht; Kapseln mit Lichtkante, unter der Maus etwas dunkler mit Kante,
@@ -23444,6 +23478,50 @@ Neu
               and res.get("closed") and t.get("isTask") and t.get("title") == "Halo Umschalten" and t.get("sel") == [False, True])
         return ok, f"{res}"
     check("Termin/Aufgabe anlegen: Umschalter „Event | Task“ oben im großen Dialog, „Task“ macht daraus eine Aufgabe mit demselben Titel", type_switch, results)
+
+    def type_switch_keeps():
+        # Umschalter „Event | Task“: Ort und Notiz gehen mit (Termin → Aufgabe → Termin); vorher übernahm er nur Titel,
+        # Kalender, Beginn und Ende und schloss den Dialog ohne Rückfrage, Ort und Notiz waren weg
+        res = m.js(CAL_CHECK_JS + r"""
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const c = testCalendar(); await toCalendar();
+          const dialogs = () => [...Services.wm.getEnumerator(null)].filter(x => x.location.href.includes("calendar-event-dialog"));
+          const inner = dw => till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+            return f?.document.readyState == "complete" && f.document.getElementById("item-title") && f.document.getElementById("item-description")?.contentDocument?.body && f; }, 8000);
+          const fields = async iw => { const id = iw.document;
+            const desc = await till(() => { const t = id.getElementById("item-description")?.contentDocument?.body?.textContent || ""; return /Halo Notiz/.test(t) && t; }, 4000);
+            return { isTask: !!iw.calendarItem?.isTodo?.(), title: id.getElementById("item-title")?.value, loc: id.getElementById("item-location")?.value, desc: desc || "" }; };
+          const switchTo = async (dw, i) => { const before = new Set(dialogs());
+            (await till(() => dw.document.getElementById("mcTypeSwitch"), 8000))?.children[i].click();
+            return till(() => dialogs().find(x => !before.has(x)), 8000); };
+          const out = {};
+          const known = new Set(dialogs());
+          w.createEventWithDialog(c, null, null, "Halo Mitnehmen");
+          const dw = await till(() => dialogs().find(x => !known.has(x)), 8000);
+          if (!dw) return { open: false };
+          const iw = await inner(dw);
+          if (!iw) return { open: false, inner: false };
+          await ruhig(600);
+          iw.document.getElementById("item-location").value = "Halo Ort";
+          const de = iw.document.getElementById("item-description"), editor = de.getHTMLEditor(de.contentWindow);
+          editor.insertText("Halo Notiz");
+          out.typed = editor.documentModified;
+          const tw = await switchTo(dw, 1);
+          if (!tw) return { ...out, task: null };
+          const tiw = await inner(tw); await ruhig(600);
+          out.task = tiw ? await fields(tiw) : null;
+          const ew = tiw ? await switchTo(tw, 0) : null;
+          if (ew) {
+            const eiw = await inner(ew); await ruhig(600);
+            out.event = eiw ? await fields(eiw) : null;
+            if (eiw) eiw.gConfirmCancel = false;
+            ew.close(); await ruhig(400);
+          } else if (tiw) { tiw.gConfirmCancel = false; tw.close(); await ruhig(400); }
+          return out;""")
+        good = lambda x, task: bool(x) and x.get("isTask") == task and x.get("title") == "Halo Mitnehmen" and x.get("loc") == "Halo Ort" and "Halo Notiz" in x.get("desc", "")
+        ok = res.get("typed") and good(res.get("task"), True) and good(res.get("event"), False)
+        return ok, f"{res}"
+    check("Termin/Aufgabe anlegen: Umschalter „Event | Task“ nimmt Ort und Notiz mit (Termin → Aufgabe → Termin)", type_switch_keeps, results)
 
     def card_windows():
         # Dialogfenster ohne sichtbare Titelleiste (macOS): Ordner-Eigenschaften mit Streifen oben, nichts abgeschnitten;

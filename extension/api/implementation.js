@@ -1444,6 +1444,11 @@ function isFieldLabel(el) {
   if (ctrl && ctrl.matches(FIELD_SEL)) {
     return true;
   }
+  // Zusammenfassung der Konto-Assistenten: Beschriftung vor ihrem Wert
+  // („account.name.label“ vor „account.name.text“)
+  if (el.id?.endsWith(".label") && doc.getElementById(el.id.slice(0, -6) + ".text")) {
+    return true;
+  }
   // Feld in einer eigenen Spalte, das sich auf diese Beschriftung bezieht
   // (Bild-Dialog: Option „Alternate text“ links, Feld rechts)
   const labelled = el.id && doc.querySelector(`[aria-labelledby~="${doc.defaultView.CSS.escape(el.id)}"]`);
@@ -1524,6 +1529,63 @@ function restoreFieldColons() {
     } catch {}
   }
   colonDocs.clear();
+}
+
+// Neuer Kalender wie die übrigen kleinen Assistenten (Variante A, Maintainer
+// 16.11.2026): Überschrift aus dem Fenstertitel (mc-title, Gestaltung in
+// spaces.css), Cancel links, Back und Hauptknopf rechts, das Fenster so hoch
+// wie die höchste der drei Hauptseiten (Art wählen, lokal, im Netz) statt
+// Thunderbirds fester Mindesthöhe von 380 px mit großer Leerfläche. Läuft im
+// load-Ereignis direkt nach dem des Dialogs.
+//
+// Bauregel Höhe (Linux-VM, 30.11.2026): nicht beim load-Ereignis messen und
+// nachträglich verkleinern. Unter Linux und Windows bemisst der Dialog sein
+// Fenster erst nach allen load-Handlern (dialog.js _postLoadInit, direkte
+// Aufgabe), beim load-Ereignis ist es dort noch 1 px hoch; und Thunderbirds
+// Mindesthöhe von 380 px am Wurzelelement bleibt unter GTK Grenze des
+// Fensters und zieht es nach jedem Verkleinern wieder auf 380 px. Daher gilt
+// diese Mindesthöhe von Anfang an nicht (spaces.css), und während des
+// Bemessens steht der Dialog im Zustand mc-sizing: die drei Hauptseiten
+// liegen unsichtbar übereinander, ohne 100vh, so dass Thunderbirds eigenes
+// sizeToContent gleich die richtige Höhe findet. Unter macOS hat der Dialog
+// schon im eigenen load-Handler bemessen, dort wird einmal nachbemessen (vor
+// dem ersten Bild). Danach endet mc-sizing; die Seiten nach der Suche im Netz
+// behalten ihre Listen (100vh, die Liste füllt die Seite wie bei Thunderbird).
+function calendarCreationLayout(win) {
+  const doc = win.document, dlg = doc.getElementById("calendar-creation-dialog");
+  if (!dlg || dlg.hasAttribute("mc-title")) {
+    return;
+  }
+  if (doc.title) {
+    dlg.setAttribute("mc-title", doc.title);
+  }
+  for (const [type, order] of [["cancel", -1], ["extra2", 1], ["accept", 2]]) {
+    const b = dlg.getButton?.(type);
+    if (b) {
+      b.style.order = order;
+    }
+  }
+  // Seiten übereinander im Raster des Inhaltsbereichs (Schatten-DOM des
+  // Dialogs); 13 px Zugabe ergeben mit dem Abstand der Seite 20 px Luft über
+  // der Knopfzeile (30 px bis zu den Knöpfen) auf der höchsten Seite
+  const box = dlg.shadowRoot?.querySelector('[part="content-box"]');
+  if (!box) {
+    return;
+  }
+  dlg.setAttribute("mc-sizing", "true");
+  box.style.display = "grid";
+  box.style.paddingBlockEnd = "13px";
+  if (IS_MAC) {
+    win.sizeToContent();
+  }
+  // die Mindesthöhe des Fensters (statt Thunderbirds 380 px, spaces.css) ist
+  // danach die bemessene Höhe
+  Services.tm.dispatchDirectTaskToCurrentThread(() => {
+    doc.documentElement.style.setProperty("--mt-calendar-creation-min", `${Math.floor(doc.documentElement.getBoundingClientRect().height)}px`);
+    dlg.removeAttribute("mc-sizing");
+    box.style.removeProperty("display");
+    box.style.removeProperty("padding-block-end");
+  });
 }
 
 // Add-ons-Verwaltung: Im Menü „…“ einer Karte steht „Remove“ wie im Vorbild
@@ -8489,6 +8551,18 @@ class CardEnhancer {
             const cw = doc.defaultView;
             cw.addEventListener("DOMContentLoaded", () => cardWindow(cw), { once: true });
           }
+          // Neuer Kalender: Überschrift, Knöpfe und Höhe wie die übrigen Assistenten
+          // (load-Handler nach dem des Dialogs, Bauregel bei calendarCreationLayout)
+          if (url.startsWith("chrome://calendar/content/calendar-creation.xhtml") && doc.defaultView) {
+            const cw = doc.defaultView;
+            cw.addEventListener("DOMContentLoaded", () => cw.addEventListener("load", () => {
+              try {
+                calendarCreationLayout(cw);
+              } catch (e) {
+                log("calendar creation layout error", String(e).slice(0, 120));
+              }
+            }, { once: true }), { once: true });
+          }
           // Erinnerungen: Fenster so hoch wie die Einträge (Thunderbird merkt
           // sich sonst eine feste Größe – bei einem Eintrag viel Leerraum)
           if (url.startsWith("chrome://calendar/content/calendar-alarm-dialog.xhtml") && doc.defaultView) {
@@ -8499,7 +8573,7 @@ class CardEnhancer {
           if (url.startsWith("chrome://calendar/content/calendar-error-prompt.xhtml") && doc.defaultView && AlarmAlerts.quietWriteError(doc.defaultView)) {
             return;
           }
-          if (!/^(chrome:\/\/(messenger|calendar|messenger-newsblog)\/|about:(addressbook|preferences|addons|accountsettings|accountsetup|message|3pane))/.test(url)) {
+          if (!/^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(addressbook|preferences|addons|accountsettings|accountsetup|message|3pane))/.test(url)) {
             return;
           }
           const win = doc.defaultView;
@@ -8508,7 +8582,7 @@ class CardEnhancer {
           }
           // Beschriftungen ohne Doppelpunkt in Fenstern, Dialogen und Einstellungen
           // (nicht Hauptfenster, Mailansicht, Adressbuch und Verfassen-Fenster)
-          if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog)\/|about:(preferences|accountsettings))/.test(url) &&
+          if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(preferences|accountsettings))/.test(url) &&
               !/^chrome:\/\/messenger\/content\/(messenger|messageWindow|messengercompose\/messengercompose)\.xhtml/.test(url)) {
             win.addEventListener("DOMContentLoaded", () => hookFieldColons(win), { once: true });
           }

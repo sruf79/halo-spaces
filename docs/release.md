@@ -109,7 +109,7 @@ des direktors im morgenbericht stehen damit ich es weiss“.
   `nein <Grund>`. Bei „ja“ entscheidet der Director endgültig nach den Kriterien unten, begründet in Bericht und
   Plan-Datei (Abweichung vom Wunsch mit Grund) und veröffentlicht nur über `tests/release-unter-tage.sh` (Ablauf
   Schritt für Schritt: `tests/tagesroutine-auftrag.md` „Release unter Tage“).
-- **Bedingungen unverändert, vom Skript erzwungen:** 09:00–22:00, höchstens ein Release am Tag zusätzlich zu dem der Nacht, nichts belegt
+- **Bedingungen unverändert, vom Skript erzwungen:** 09:00–22:00, höchstens ein Release am Tag zusätzlich zu dem der Nacht (das Skript erzwingt bis zum Schalter des engineers weiter höchstens eines am Tag), nichts belegt
   (Runner.Worker, Testlauf, andere Sitzung, Ungespeichertes, Nachtlauf), lokale Commits über `origin/main` ohne
   Thunderbird-Änderung, README-Commit „What's new in x.y.z“, Notizdatei; dann `NUR_CI=1 ./release.sh` (Marke nur
   bei vollständig grüner CI samt Windows, keine eigenen Tests als Ersatz) und `./publish.sh`. Rot oder Marke fehlt:

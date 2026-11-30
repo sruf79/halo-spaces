@@ -12854,7 +12854,9 @@ def server_checks(m, results):
               const draftProp = "draftsFolderURI" in ident ? "draftsFolderURI" : "draftFolder";
               w.__mcDraftOld ??= ident[draftProp] || "";
               const root = acc.incomingServer.rootFolder;
-              const drafts = await bis(() => root.subFolders.find(f => f.name == "Drafts"), `IMAP-Ordner Drafts (da: ${root.subFolders.map(f => f.name)})`, 8000);
+              // die Ordnerliste (LIST) holt Thunderbird erst beim ersten Öffnen des Kontos – mit --only ggf. noch nicht geschehen
+              if (!root.subFolders.some(f => f.name == "Drafts")) acc.incomingServer.performExpand(null);
+              const drafts = await bis(() => root.subFolders.find(f => f.name == "Drafts"), "IMAP-Ordner Drafts", 15000);
               ident[draftProp] = drafts.URI;
               const findDraft = async subject => { let f = null;
                 for (let t = 0; t < 30 && !f; t++) { try { drafts.updateFolder(null); } catch {}; await wait(300);

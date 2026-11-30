@@ -12844,6 +12844,97 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: {len(got)} mit X-Halo-Send-At: {len(leak)}"
         check("Testkonto: Später senden – Menü am Senden-Knopf, geplante Mail als Entwurf, zur Zeit gesendet ohne interne Kopfzeile", send_later, results)
 
+        later_compose = r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const SL = Cu.evalInSandbox("SendLater", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+              const acc = MailServices.accounts.getAccount("%s"), imap = acc.incomingServer.QueryInterface(Ci.nsIImapIncomingServer);
+              const ident = acc.defaultIdentity;
+              // ESR 153 kennt getOrCreateDraftsFolderAsync noch nicht (wie SendLater.draftFolders)
+              const drafts = typeof ident.getOrCreateDraftsFolderAsync == "function" ? await ident.getOrCreateDraftsFolderAsync()
+                : MailServices.folderLookup.getFolderForURL(ident.draftsFolderURI) || acc.incomingServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts);
+              const findDraft = async subject => { let f = null;
+                for (let t = 0; t < 30 && !f; t++) { try { drafts.updateFolder(null); } catch {}; await wait(300);
+                  f = [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == subject); }
+                return f; };
+              const openCompose = async subject => {
+                Services.prefs.setIntPref("extensions.mailcards.undoSend", 0);
+                const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                fields.to = "ziel@example.invalid"; fields.subject = subject; fields.body = "Probe.";
+                params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = ident;
+                MailServices.compose.OpenComposeWindowWithParams(null, params);
+                const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000); await ruhig(1500);
+                return cw; };
+              const cleanup = async subject => {
+                Services.prefs.clearUserPref("extensions.mailcards.undoSend");
+                for (const x of [...Services.wm.getEnumerator("msgcompose")]) x.close();
+                imap.deleteModel = Ci.nsMsgImapDeleteModels.MoveToTrash;
+                try { drafts.updateFolder(null); } catch {}; await ruhig(500);
+                const left = [...drafts.msgDatabase.enumerateMessages()].filter(h => h.mime2DecodedSubject == subject);
+                if (left.length) drafts.deleteMessages(left, null, true, false, null, false);
+                try { drafts.expunge(null, null); } catch {};
+                return left.length; };
+        """
+
+        def send_later_imap_deleted():
+            # Teil a: IMAP-Konto mit „Beim Löschen: nur als gelöscht markieren“ – Thunderbird löscht den gesendeten Entwurf
+            # nicht, er bleibt mit dem Merkmal IMAPDeleted in der Datenbank. halo.spaces fand ihn in jeder Runde (alle 30 s)
+            # wieder fällig und schickte die Mail erneut hinaus. Erwartet: genau einmal gesendet
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Mehrfach" in g[2]]
+            try:
+                res = m.js(later_compose % (ADDON_ID, key) + r"""
+                  imap.deleteModel = Ci.nsMsgImapDeleteModels.IMAPDelete;
+                  const cw = await openCompose("Halo Mehrfach");
+                  SL.schedule(cw, new Date(Date.now() + 3000));
+                  const out = { closed: !!(await until(() => cw.closed, 20000)) };
+                  const found = await findDraft("Halo Mehrfach");
+                  out.draft = found ? { at: !!Number(found.getStringProperty("x-halo-send-at")) } : null;
+                  await bis(() => Date.now() >= Number(found?.getStringProperty("x-halo-send-at")), "Sendezeit erreicht", 6000);
+                  await SL.check(true);
+                  return out;""")
+                for _ in range(40):
+                    if sent():
+                        break
+                    time.sleep(0.5)
+                first = len(sent())
+                # zweite Runde wie der 30-s-Zeitgeber; Thunderbird sendet den Postausgang nach rund 1 s (s. outbox_held),
+                # 6 s ohne weitere Mail belegen, dass nichts nachkommt (feste Wartezeit: es soll nichts geschehen)
+                res2 = m.js(later_compose % (ADDON_ID, key) + r"""
+                  await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
+                  await SL.check(true);
+                  const h = [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Mehrfach");
+                  return h ? { imapDeleted: !!(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted), at: h.getStringProperty("x-halo-send-at") } : null;""")
+                time.sleep(6)
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + 'return await cleanup("Halo Mehrfach");')
+            ok = res.get("closed") and res.get("draft") == {"at": True} and first == 1 and len(sent()) == 1
+            return ok, f"{res} nach der ersten Runde gesendet: {first}, Entwurf danach {res2}, insgesamt gesendet: {len(sent())}"
+        check("Testkonto: Später senden mit IMAP „nur als gelöscht markieren“ – die Mail geht genau einmal hinaus, nicht in jeder Runde erneut", send_later_imap_deleted, results)
+
+        def send_later_slow_save():
+            # Teil c: halo.spaces schloss das Verfassen-Fenster spätestens nach 10 s, auch wenn der Entwurf noch nicht
+            # gespeichert war (langsamer Upload, großer Anhang) – der geplante Entwurf fehlte dann, die Mail ging nie hinaus.
+            # Erwartet: Fenster schließt erst, wenn der Server den Entwurf bestätigt hat (hier nach 12 s)
+            n = len(servers.imap.appended)
+            try:
+                servers.imap.append_delay = 12
+                res = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const cw = await openCompose("Halo Langsam");
+                  const start = Date.now();
+                  SL.schedule(cw, new Date(Date.now() + 3600 * 1000));
+                  await until(() => cw.closed, 25000);
+                  return { closed: cw.closed, closedAt: Date.now() / 1000, after: (Date.now() - start) / 1000 };""")
+            finally:
+                servers.imap.append_delay = 0
+                m.js(later_compose % (ADDON_ID, key) + 'return await cleanup("Halo Langsam");')
+            done = [t for name, t in servers.imap.appended[n:] if name == "Drafts"]
+            ok = res.get("closed") and len(done) == 1 and res["closedAt"] >= done[0]
+            return ok, f"{res} Entwurf bestätigt um: {done}"
+        check("Testkonto: Später senden – Verfassen-Fenster schließt erst, wenn der Entwurf gespeichert ist (langsamer Upload)", send_later_slow_save, results)
+
         def outbox_held():
             # Thunderbirds „Später senden“ (Datei-Menü, Postausgang) hält die Mail zurück; halo.spaces sendet im Hintergrund
             # über den Postausgang und leerte ihn dabei ganz – die zurückgehaltene Mail ging mit der nächsten gesendeten

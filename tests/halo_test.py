@@ -18698,16 +18698,16 @@ def run_checks(m, version, profile, results):
         TODAY_JS = '''const todayOffen = () => { const tp = d.getElementById("today-pane-panel"); return !!(tp && !tp.collapsed && tp.getBoundingClientRect().width > 0); };
             const geheZu = async (mode) => { if (mode == "calendar") await toCalendar(); else if (mode == "mail") await toMail();
               else { const tab = { tasks: "tasks", addressbook: "addressBookTab", chat: "chat" }[mode]; tm.openTab(tab, {}); await bis(() => tm.currentTabInfo?.mode?.name == tab, tab, 8000); } await ruhig(800); };
-            const ALLE = ["calendar", "tasks", "addressbook", "chat", "mail"];'''
+            const ALLE = ["calendar", "tasks", "addressbook", "chat", "mail"];
+            const MODUS = { calendar: "calendar", tasks: "task", addressbook: "special", chat: "chat", mail: "mail" };'''
         # (auch Adressbuch und Chat: dort schließt die Prüfung die Today-Pane – blieb sie zu, zeigte danach die Webseite
         # als fünfter Bereich, die sich den Zustand mit ihnen teilt, den Today-Knopf an anderer Stelle als die Mail)
-        # VORLÄUFIG (Beleg für den Ersatz des Rundgangs, Hebel D): Lesart ohne Besuch (panel.isVisible je Bereich,
-        # collapsedinmodes) neben dem besuchten Zustand ausgeben; wird nach dem Beleg wieder entfernt
-        DIAG_JS = '''const diagVorab = () => { const tp = d.getElementById("today-pane-panel"); const o = {};
-              for (const mm of ["mail", "calendar", "task", "tasks", "addressbook", "chat", "special"]) { try { o[mm] = tp?.isVisible?.(mm); } catch (e) { o[mm] = "err"; } }
-              return { vis: o, cim: tp?.getAttribute("collapsedinmodes"), mode: tp?.getAttribute("mode"), cur: w.gCurrentMode }; };'''
-        diag = m.js(TODAY_JS + DIAG_JS + 'const vorab = diagVorab(); const besucht = []; w.__sprToday = {}; for (const mode of ALLE) { await geheZu(mode); w.__sprToday[mode] = todayOffen(); besucht.push([mode, w.gCurrentMode, todayOffen(), d.getElementById("today-pane-panel")?.isVisible?.(w.gCurrentMode)]); } for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); return JSON.stringify({ vorab, besucht });')
-        diag_ende = ""
+        # Zustand je Bereich ohne Besuch gelesen (früher ein Rundgang durch alle fünf Bereiche): Thunderbirds Lesart
+        # today-pane-panel.isVisible(Modus) – Adressbuch hat den Modus „special“ (wie die Webseite), Aufgaben „task“.
+        # Beleg (Lauf 46410800745, Linux release/beta/esr): vor und nach der Prüfung gleich dem besuchten Zustand in allen
+        # fünf Bereichen
+        m.js(TODAY_JS + 'const tp = d.getElementById("today-pane-panel"); w.__sprToday = {}; for (const mode of ALLE) w.__sprToday[mode] = !!tp?.isVisible?.(MODUS[mode]);'
+             ' for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await toMail(); return 1;')
         try:
             for name, modus, knoepfe, geh in bereiche:
                 m.js(geh + " return 1;")
@@ -18773,16 +18773,15 @@ def run_checks(m, version, profile, results):
                                     if box and (max(b[0] for b in box) - min(b[0] for b in box) > 0.5 or max(b[1] for b in box) - min(b[1] for b in box) > 0.5):
                                         bad.append(f"{lage}: Ampel-Fläche bewegt sich {min(b[0] for b in box)}–{max(b[0] for b in box)} / {min(b[1] for b in box)}–{max(b[1] for b in box)}")
         finally:
-            diag_ende = m.js(TODAY_JS + DIAG_JS + '''try { const [book, card] = w.__sprCard || []; if (card) book.deleteCards([card]); delete w.__sprCard; } catch {}
+            m.js(TODAY_JS + '''try { const [book, card] = w.__sprCard || []; if (card) book.deleteCards([card]); delete w.__sprCard; } catch {}
                 try { if (w.__sprTodo) { await testCalendar().deleteItem(w.__sprTodo); delete w.__sprTodo; } } catch {}
-                const vorab = diagVorab(); const besucht = [];
-                try { for (const mode of ALLE) { await geheZu(mode); besucht.push([mode, w.gCurrentMode, todayOffen(), d.getElementById("today-pane-panel")?.isVisible?.(w.gCurrentMode), w.__sprToday[mode]]);
+                // nur Bereiche besuchen, deren Today-Pane (gleiche Lesart wie oben) vom gemerkten Zustand abweicht
+                const tp = d.getElementById("today-pane-panel");
+                try { for (const mode of ALLE) { if (!!tp?.isVisible?.(MODUS[mode]) == w.__sprToday[mode]) continue; await geheZu(mode);
                   if (todayOffen() != w.__sprToday[mode]) { d.getElementById("mcTodayToggle")?.click(); await ruhig(1500); } } } catch {}
                 for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
                 if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1500); }
-                w.resizeTo(1500, 900); await ruhig(800); await toMail(); return JSON.stringify({ vorab, besucht });''')
-        print(f"DIAG-D Anfang {diag}")
-        print(f"DIAG-D Ende {diag_ende}")
+                w.resizeTo(1500, 900); await ruhig(800); await toMail(); return 1;''')
         if not gemessen:
             return True, "nicht gemessen (Fenster verdeckt, Animationen pausieren)"
         return not bad, f"{gemessen} Messungen; " + ("; ".join(bad[:12]) if bad else "kein Sprung")

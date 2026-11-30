@@ -229,6 +229,23 @@ const rect = el => { const r = el.getBoundingClientRect(); return { l: Math.roun
 // Prüfungen, die absichtlich einen Fehler in halo.spaces auslösen (kein Netz, kaputte Daten, ersetzte Funktionen), melden
 // ihn hier an: Meldungen, die auf das Muster passen, zählen in der Prüfung der Fehlerkonsole nur für diese Prüfung nicht
 const erwartet = re => { const k = [...Services.wm.getEnumerator("mail:3pane")].find(x => x.__haloKonsole)?.__haloKonsole; if (k) k.erwartet.push({ check: k.check, re: re.source, fl: re.flags }); };
+// groesse() setzt die Fenstergröße und wartet auf das Ergebnis statt einer festen Pause: bis outerWidth/outerHeight die
+// Zielgröße haben (unter xvfb meldet outerWidth teils ungenau, darum gilt auch innerWidth/innerHeight), mit lage: [X, Y]
+// schiebt es das Fenster nach der Größenänderung dorthin (moveTo) und wartet auch, bis screenX/screenY stimmen. Erreicht das Fenster das Ziel nicht (Mindestbreite oder
+// -höhe, Bildschirmrand, Fensterverwaltung), wartet es, bis sich Größe oder Lage geändert haben, und dann, bis sie
+// stillstehen. Danach zwei Bildwechsel (resize-Ereignis, ResizeObserver) und ruhig() im Rest der früheren Pause ms
+// (mindestens 300 ms). Höchstzeit nie kürzer als die frühere Pause; nimmt nie an, dass das Fenster vorher 1500 × 900 hatte.
+// x: anderes Fenster (Nachrichtenfenster, neues Hauptfenster).
+const groesse = async (B, H, ms = 800, { x = w, lage } = {}) => {
+  const t0 = Date.now(), rest = () => Math.max(0, ms - (Date.now() - t0));
+  const da = () => (x.outerWidth == B || x.innerWidth == B) && (x.outerHeight == H || x.innerHeight == H)
+    && (!lage || (x.screenX == lage[0] && x.screenY == lage[1]));
+  const mass = () => [x.outerWidth, x.outerHeight, x.innerWidth, x.innerHeight, x.screenX, x.screenY];
+  const vor = JSON.stringify(mass()); x.resizeTo(B, H); if (lage) x.moveTo(...lage);
+  if (!da()) { await until(() => da() || JSON.stringify(mass()) != vor, rest());
+    if (!da()) await stabil(mass, Math.max(400, rest())); }
+  await Promise.race([new Promise(r => x.requestAnimationFrame(() => x.requestAnimationFrame(r))), takt(200)]);
+  await ruhig(Math.max(rest(), 300)); };
 """
 
 
@@ -7544,7 +7561,7 @@ def menu_checks(m, results):
 # Kalender: Woche mit heute (auf 8 Uhr gescrollt), Spalten, Popups öffnen/schließen, Inhaltsteil eines Panels
 CAL_CHECK_JS = COMPOSE_CHECK_JS + r"""
   const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
-  const toWeek = async (width = 1500) => { w.resizeTo(width, 900); await pause(900); await toCalendar(); w.switchToView("week");
+  const toWeek = async (width = 1500) => { await groesse(width, 900, 900); await toCalendar(); w.switchToView("week");
     w.currentView().goToDay(cal.dtz.now()); await Promise.race([w.currentView().ready, wait(4000)]); await ruhig(1200); w.currentView().scrollToMinute(480); await ruhig(700); return w.currentView(); };
   const cols = () => [...d.querySelectorAll("#week-view .day-column-container")]
     .map(c => ({ h: c.querySelector(".day-column-heading"), hc: c.querySelector("calendar-header-container") })).filter(x => vis(x.h));

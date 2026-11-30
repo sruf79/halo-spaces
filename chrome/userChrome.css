@@ -237,6 +237,51 @@
   }
 }
 
+/* Schrift: am Mac die Systemschrift (--mt-font oben), unter Windows und Linux
+   die mitgelieferte Inter (vendor/inter, SIL Open Font License 1.1) mit der
+   Systemschrift als Ersatz – dieselbe ruhige Schrift auf jedem System statt
+   Segoe UI bzw. der Schrift des Desktops. Adresse chrome://mailcards/content/
+   meldet die Erweiterung an (registerIconVars); Thunderbird lädt die Datei
+   nur, wo die Schrift gebraucht wird, am Mac also nie. „block“: bis die
+   Datei da ist (lokal, wenige ms) unsichtbar statt erst in der Systemschrift
+   und dann mit anderen Breiten springend */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("chrome://mailcards/content/InterVariable.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("chrome://mailcards/content/InterVariable-Italic.woff2") format("woff2");
+}
+
+/* ==== Schrift Windows/Linux ==== */
+@media not (-moz-platform: macos) {
+  :root {
+    --mt-font: "Inter", system-ui, sans-serif;
+  }
+
+  /* überall, wo am Mac die Systemschrift steht: an der Wurzel jedes Dokuments
+     (Thunderbird setzt dort „font: message-box“) und an den Bedienelementen,
+     die ihre Schrift selbst vom System holen. Ohne !important und mit
+     :where() (keine Gewichtung): eigene Schriften Thunderbirds (Monospace in
+     Protokollen und Quelltext) und die übrigen Regeln dieses Designs gehen vor */
+  :root {
+    font-family: var(--mt-font) !important;
+  }
+
+  :where(button, input, select, textarea, menulist, menupopup, panel, tooltip, menu, menuitem, menucaption, toolbarbutton) {
+    font-family: var(--mt-font);
+  }
+}
+/* ==== Ende Schrift Windows/Linux ==== */
+
 @media (prefers-color-scheme: dark) {
   :root {
     /* Knopf-Familie dunkel: schwächere Lichtkante, kräftigerer Schatten */
@@ -7091,14 +7136,6 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   margin-block-start: 12px !important;
 }
 
-/* Windows/Linux: die Systemschrift ist dort höher, mit 12 px stünde
-   „Repeat“ 1,5 px unter der Mitte der Liste */
-@media not (-moz-platform: macos) {
-  #calendar-event-dialog-recurrence .recurrence-pattern-hbox-label {
-    margin-block-start: 10.5px !important;
-  }
-}
-
 #calendar-event-dialog-recurrence input.input-inline {
   box-sizing: border-box !important;
   height: var(--mt-field-h, 30px) !important;
@@ -7985,6 +8022,7 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   height: 24px !important;
   padding: 0 6px !important;
   border-radius: 6px !important;
+  font-family: var(--mt-font) !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
   background-color: transparent !important;
 }
@@ -13143,23 +13181,17 @@ addon-card .addon-inline-options {
 /* Kopfzeilen: jede Zeile mittig. Beschriftung und Feld so hoch wie die Zeile
    ohne Haarlinie (37 px − Linie), Texte, Pillen und das Absender-Feld darin
    senkrecht mittig. Das Empfängerfeld bekommt oben und unten so viel Luft,
-   dass eine Zeile Pillen mittig steht (Höhe einer Pillenzeile: Mac 26 px,
-   Windows 30 px, Linux 25 px – in der Linux-CI gemessen, mit 30 px stand die
-   erste Pille 2,5 px über der Beschriftung); umbrochene Pillen machen nur das
-   Feld höher, die erste Pillenzeile bleibt auf der Höhe der Beschriftung */
+   dass eine Zeile Pillen mittig steht (Höhe einer Pillenzeile: Mac 26 px
+   in der Systemschrift, Windows und Linux 27 px in Inter – am Mac mit Inter
+   gemessen; früher mit Segoe UI 30 px, Linux 25 px); umbrochene Pillen machen
+   nur das Feld höher, die erste Pillenzeile bleibt auf der Höhe der Beschriftung */
 #MsgHeadersToolbar {
   --mt-compose-line-h: 26px;
 }
 
-@media (-moz-platform: windows) {
+@media not (-moz-platform: macos) {
   #MsgHeadersToolbar {
-    --mt-compose-line-h: 30px;
-  }
-}
-
-@media (-moz-platform: linux) {
-  #MsgHeadersToolbar {
-    --mt-compose-line-h: 25px;
+    --mt-compose-line-h: 27px;
   }
 }
 
@@ -13532,7 +13564,7 @@ addon-card .addon-inline-options {
   background: linear-gradient(180deg, #B4CAE4, #8A97C5) !important;
   color: #fff !important;
   box-shadow: none !important;
-  font: 600 calc(19px * var(--mt-font-scale, 1)) -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
+  font: 600 calc(19px * var(--mt-font-scale, 1)) var(--mt-font) !important;
   letter-spacing: 0 !important;
 }
 
@@ -21281,7 +21313,7 @@ tooltip#itemTooltip {
   background: var(--mt-cal-search-bg);
   border-inline-start: 1px solid var(--mt-pane-line);
   font: menu;
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family: var(--mt-font);
   -moz-window-dragging: no-drag;
 }
 

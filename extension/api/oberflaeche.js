@@ -1462,6 +1462,17 @@ class EnhancerOberflaeche {
     const res = Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler);
     res.setSubstitution("mailcards", extensionRoot);
     this.restorers.push(() => res.setSubstitution("mailcards", null));
+    // Schrift Inter (Windows, Linux; @font-face in theme.css) als chrome://mailcards/content/…: von
+    // resource:// lädt Thunderbird keine Schriften (NetworkError, gemessen), von chrome:// schon. Nur der
+    // Schriftordner, ohne contentaccessible – Webseiten in Mails erreichen ihn nicht
+    try {
+      const aom = Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup);
+      const fonts = aom.registerChrome(Services.io.newURI("manifest.json", null, extensionRoot),
+        [["content", "mailcards", "vendor/inter/"]]);
+      this.restorers.push(() => fonts.destruct());
+    } catch (e) {
+      log("font chrome error", String(e).slice(0, 120));
+    }
     // Stilblätter mit fester Adresse (Info-Fenster, Einstellungsseite: <link> ohne Version): nach einem
     // Paketwechsel ohne Neustart lieferte Thunderbirds Zwischenspeicher dort noch die alte Fassung – leeren
     try {

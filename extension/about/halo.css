@@ -22,6 +22,24 @@
   }
 }
 
+/* Schrift: am Mac die Systemschrift, unter Windows und Linux die mitgelieferte
+   Inter (vendor/inter) – -apple-system gibt es nur am Mac, dort lädt Inter nie */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("../vendor/inter/InterVariable.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("../vendor/inter/InterVariable-Italic.woff2") format("woff2");
+}
+
 * {
   box-sizing: border-box;
 }
@@ -35,7 +53,7 @@ body {
   margin: 0;
   background: var(--window);
   color: var(--text);
-  font: calc(13px * var(--mt-font-scale, 1))/1.4 -apple-system, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif;
+  font: calc(13px * var(--mt-font-scale, 1))/1.4 -apple-system, "SF Pro Text", "Inter", system-ui, "Helvetica Neue", sans-serif;
   -moz-user-select: none;
   user-select: none;
 }

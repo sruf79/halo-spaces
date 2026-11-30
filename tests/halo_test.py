@@ -13680,6 +13680,88 @@ def server_checks(m, results):
         servers.close()
 
 
+# Schrift (Board-Eintrag „Inter unter Windows und Linux“, Maintainer 19.11.2026): am Mac die Systemschrift, unter Windows
+# und Linux die mitgelieferte Inter (chrome://mailcards/content/, theme.css). Am Mac lädt die Prüfung zusätzlich den
+# Abschnitt „Schrift Windows/Linux“ aus theme.css ohne Plattformweiche in dieselben Dokumente nach (Benutzer-Stilblatt
+# je Fenster wie theme.css) – so prüft auch der Mac, dass die Datei lädt und die Regeln Mailliste, Seitenleiste,
+# Einstellungen und Verfassen-Kopf erreichen. Der Mailtext beim Verfassen bekommt nie Inter (geht an Empfänger).
+SCHRIFT_JS = r"""
+  const mac = Services.appinfo.OS == "Darwin";
+  const used = el => { if (!el) return null; const doc = el.ownerDocument, r = doc.createRange(); r.selectNodeContents(el);
+    return InspectorUtils.getUsedFontFaces(r, 1, false).map(f => f.name).join("+"); };
+  const isInter = n => /^Inter\b/.test(n || "");
+  let forcedUrl = null;
+  if (mac) {
+    const css = await (await fetch("resource://mailcards/theme.css")).text();
+    const a = css.indexOf("/* ==== Schrift Windows/Linux ==== */"), b = css.indexOf("/* ==== Ende Schrift Windows/Linux ==== */");
+    if (a < 0 || b < a) throw new Error("Abschnitt „Schrift Windows/Linux“ fehlt in theme.css");
+    const part = css.slice(a, b).replace("@media not (-moz-platform: macos)", "@media all").replace(/(--mt-font:[^;]*);/, "$1 !important;");
+    forcedUrl = "data:text/css;charset=utf-8," + encodeURIComponent(part);
+  }
+  const forced = [];
+  const force = win => { if (!forcedUrl || forced.includes(win)) return; win.windowUtils.loadSheetUsingURIString(forcedUrl, win.windowUtils.USER_SHEET); forced.push(win); };
+  const unforce = () => { for (const win of forced.splice(0)) { try { win.windowUtils.removeSheetUsingURIString(forcedUrl, win.windowUtils.USER_SHEET); } catch {} } };
+"""
+
+
+def schrift_checks(m, results):
+    def schrift():
+        res = m.js(MAILLIST_JS + SCHRIFT_JS + r"""
+          const out = { mac, plain: {}, inter: {} };
+          await showFolder(); await asCards();
+          const card = await bis(() => cards().find(x => !props(x).includes("dummy") && x.querySelector(".sender")?.textContent), "Mailkarte", 5000);
+          const folderName = () => [...ad.querySelectorAll('#folderTree li[is="folder-tree-row"] > .container .name')].find(n => n.clientWidth && n.textContent);
+          const probe = () => ({ card: used(card.querySelector(".sender")), subject: used(card.querySelector(".subject, .subject-line span")),
+                                 folder: used(folderName()), status: used(d.querySelector("#mcListHeader, #status-bar")) });
+          out.plain = probe();
+          try {
+            force(w); force(a3);
+            out.inter = await until(() => { const p = probe(); return Object.values(p).every(isInter) && p; }, 5000) || probe();
+          } finally { unforce(); }
+          // Einstellungen
+          w.openPreferencesTab("paneGeneral");
+          const pw = await bis(() => { const b = tm.currentTabInfo?.browser; const doc = b?.contentDocument;
+            return doc?.readyState == "complete" && doc.querySelector("#category-general .category-name") && b.contentWindow; }, "Einstellungen offen", 8000);
+          await ruhig(800);
+          try {
+            const pd = pw.document, pprobe = () => ({ category: used(pd.querySelector("#category-general .category-name")),
+              heading: used([...pd.querySelectorAll("#paneDeck h1, #paneDeck legend")].find(e => e.getClientRects().length)) });
+            out.plain.prefs = pprobe();
+            force(pw);
+            out.inter.prefs = await until(() => { const p = pprobe(); return Object.values(p).every(isInter) && p; }, 5000) || pprobe();
+          } finally { unforce(); tm.closeTab(tm.currentTabInfo); await ruhig(300); }
+          return out;""")
+        res2 = m.js(COMPOSE_CHECK_JS + SCHRIFT_JS + r"""
+          return await withCompose({ subject: "Halo Schrift" }, async (cw, cd) => {
+            const ed = await till(() => { const e = cd.getElementById("messageEditor")?.contentDocument; return e?.body?.textContent.includes("Hallo") && e; }, 6000);
+            const cprobe = () => ({ cc: used(cd.getElementById("addr_ccShowAddressRowButton")), body: used(ed.body) });
+            const out = { plain: cprobe(), mtFont: cw.getComputedStyle(cd.documentElement).getPropertyValue("--mt-font").trim(),
+                          inputFont: cw.getComputedStyle(cd.getElementById("msgSubject")).fontFamily };
+            try {
+              force(cw);
+              out.inter = await until(() => { const p = cprobe(); return isInter(p.cc) && p; }, 5000) || cprobe();
+              out.interInput = cw.getComputedStyle(cd.getElementById("msgSubject")).fontFamily;
+            } finally { unforce(); }
+            return out; });""")
+        res["compose"] = res2
+        mac = res.get("mac")
+        plain, inter, c = res.get("plain", {}), res.get("inter", {}), res2 or {}
+        is_inter = lambda n: str(n or "").startswith("Inter")
+        flat = lambda d: [v for k, v in d.items() if k != "prefs"] + list((d.get("prefs") or {}).values())
+        # ohne Nachladen: am Mac nirgends Inter, unter Windows/Linux überall
+        plain_vals = flat(plain) + [(c.get("plain") or {}).get("cc")]
+        plain_ok = all(v and not is_inter(v) for v in plain_vals) if mac else all(is_inter(v) for v in plain_vals)
+        # mit Inter (Windows/Linux bzw. am Mac nachgeladen): überall Inter
+        # (Thunderbird 153 schreibt den Namen in Anführungszeichen: "Inter", system-ui …)
+        first = lambda f: str(f or "").split(",")[0].strip().strip('"')
+        inter_ok = all(is_inter(v) for v in flat(inter) + [(c.get("inter") or {}).get("cc")]) and first(c.get("interInput" if mac else "inputFont")) == "Inter"
+        # Mailtext beim Verfassen nie Inter
+        body_ok = all(x and not is_inter(x) for x in [(c.get("plain") or {}).get("body"), (c.get("inter") or {}).get("body")])
+        mt_ok = first(c.get("mtFont")) == ("-apple-system" if mac else "Inter")
+        return plain_ok and inter_ok and body_ok and mt_ok, f"{res}"
+    check("Schrift: unter Windows und Linux Inter (mitgeliefert) in Mailliste, Seitenleiste, Einstellungen und Verfassen-Kopf, am Mac die Systemschrift; Mailtext beim Verfassen ohne Inter", schrift, results)
+
+
 def run_checks(m, version, profile, results):
     global SCREEN_W
     # verfügbare Bildschirmbreite (Windows-VM: 1024 px) – einige Breitenprüfungen hängen davon ab
@@ -17526,6 +17608,7 @@ def run_checks(m, version, profile, results):
 
     reading_checks(m, results)
     compose_checks(m, results)
+    schrift_checks(m, results)
     folder_checks(m, results)
     dialog_checks(m, results)
     menu_checks(m, results)

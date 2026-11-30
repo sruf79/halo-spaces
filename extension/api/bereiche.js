@@ -966,6 +966,9 @@ const FifthSpace = {
     const prefs = [FIFTH_PREF, FIFTH_ADDON_PREF, FIFTH_URL_PREF];
     const obs = { observe: later };
     prefs.forEach(p => Services.prefs.addObserver(p, obs));
+    // geschlossenes Hauptfenster: gleich austragen, nicht erst beim Deaktivieren
+    const unobserve = () => prefs.forEach(p => Services.prefs.removeObserver(p, obs));
+    w.addEventListener("unload", unobserve, { once: true });
     apply();
     restorers?.push(() => {
       bar.removeEventListener("click", onBarClick, true);
@@ -973,7 +976,8 @@ const FifthSpace = {
       tm.unregisterTabMonitor(monitor);
       scheme.removeEventListener("change", onScheme);
       mo?.disconnect();
-      prefs.forEach(p => Services.prefs.removeObserver(p, obs));
+      unobserve();
+      w.removeEventListener("unload", unobserve);
       reset();
       for (const t of [...webTabs]) {
         unplaceWeb(t);

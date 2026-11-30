@@ -4057,6 +4057,8 @@ function hookTaskView(win, restorers) {
     syncTaskListFilter(win);
   };
   Services.prefs.addObserver(TASK_VIEW_PREF, prefObs);
+  // geschlossenes Hauptfenster: gleich austragen, nicht erst beim Deaktivieren
+  win.addEventListener("unload", () => Services.prefs.removeObserver(TASK_VIEW_PREF, prefObs), { once: true });
   apply();
   restorers?.push(() => {
     ro.disconnect();
@@ -6251,6 +6253,7 @@ function hookTaskCards(win, restorers) {
   });
   const prefObs = () => schedule();
   Services.prefs.addObserver(TASK_VIEW_PREF, prefObs);
+  win.addEventListener("unload", () => Services.prefs.removeObserver(TASK_VIEW_PREF, prefObs), { once: true });
   // Suchbegriff geändert: Markierungen neu (auch wenn die Treffer gleich bleiben)
   const filterField = doc.getElementById("task-text-filter-field");
   filterField?.addEventListener("input", schedule);
@@ -9313,6 +9316,9 @@ class CardEnhancer {
     };
     this.statusMinUpdaters ??= new Set();
     this.statusMinUpdaters.add(updateStatusMin);
+    // gemeinsame Listen am Enhancer: ein geschlossenes Hauptfenster trägt sich
+    // gleich aus, nicht erst beim Deaktivieren (hielte sonst das tote Fenster fest)
+    w.addEventListener("unload", () => this.statusMinUpdaters?.delete(updateStatusMin), { once: true });
     this.restorers.push(() => {
       this.statusMinUpdaters?.delete(updateStatusMin);
       const status = w.document.getElementById("status-bar");
@@ -9819,6 +9825,7 @@ class CardEnhancer {
     });
     this.sideEdgeUpdaters ??= new Set();
     this.sideEdgeUpdaters.add(updateSideEdge);
+    w.addEventListener("unload", () => this.sideEdgeUpdaters?.delete(updateSideEdge), { once: true });
     const sideRO = new w.ResizeObserver(updateSideEdge);
     // (chat-view-toolbox: andere Breite der Chat-Knöpfe, z. B. neuer Statustext)
     // (unifiedToolbarContent: Innenabstand für das Hinweis-Symbol einer Add-on-Installation, siehe Mail-Layout)
@@ -11974,6 +11981,7 @@ class CardEnhancer {
       };
       markThanks();
       Thanks.listeners.add(markThanks);
+      w.addEventListener("unload", () => Thanks.listeners.delete(markThanks), { once: true });
       this.restorers.push(() => {
         Thanks.listeners.delete(markThanks);
         sep.remove();
@@ -13647,10 +13655,16 @@ class CardEnhancer {
         Services.prefs.addObserver(GLOW_PREF, glowSoon);
         this.sideEdgeUpdaters ??= new Set();
         this.sideEdgeUpdaters.add(glowSoon);
-        this.restorers.push(() => {
-          mo.disconnect();
+        // geschlossenes Hauptfenster: Beobachter gleich austragen (nicht erst beim Deaktivieren)
+        const unglow = () => {
           Services.prefs.removeObserver(GLOW_PREF, glowSoon);
           this.sideEdgeUpdaters?.delete(glowSoon);
+        };
+        w.addEventListener("unload", unglow, { once: true });
+        this.restorers.push(() => {
+          mo.disconnect();
+          unglow();
+          w.removeEventListener("unload", unglow);
           delete bar.__mcGlowMo;
           w.removeEventListener("resize", glowSoon);
           w.cancelAnimationFrame(glowFrame);

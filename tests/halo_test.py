@@ -14264,6 +14264,36 @@ def run_checks(m, version, profile, results):
         return res.get("opened") and res.get("closed") and res.get("mainOpen"), f"{res}"
     check("halo.spaces-Fenster schließt mit seinem Hauptfenster (Thunderbird lässt sich unter Windows/Linux beenden)", halo_window_closes_with_main, results)
 
+    def closed_main_window_unregisters():
+        # Ein geschlossenes zweites Hauptfenster trägt sich aus den gemeinsamen Listen des Enhancers (Ausrichtung der
+        # Seitenleiste samt Lichtschein, Statusleiste) und bei „Danke sagen“ gleich aus, nicht erst beim Deaktivieren –
+        # sonst hielten sie das tote Fenster bis zum Beenden im Speicher und liefen für es weiter
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const enh = Cu.evalInSandbox("enhancer", g);
+          const sizes = () => ({ side: enh.sideEdgeUpdaters?.size || 0, status: enh.statusMinUpdaters?.size || 0,
+                                 thanks: Cu.evalInSandbox("Thanks.listeners.size", g) });
+          const before = sizes();
+          const second = w.openDialog("chrome://messenger/content/messenger.xhtml", "_blank", "chrome,all,dialog=no");
+          await until(() => second.document.readyState == "complete" && second.document.getElementById("tabmail")?.currentTabInfo, 15000);
+          // eingehängt ist das Fenster, wenn die Ausrichtung und der Lichtschein (zwei Einträge) dazugekommen sind
+          await until(() => sizes().side >= before.side + 2 && sizes().status > before.status, 15000);
+          await ruhig(1000);
+          const open = sizes();
+          second.close();
+          await until(() => second.closed, 5000);
+          await until(() => sizes().side == before.side && sizes().status == before.status && sizes().thanks == before.thanks, 5000);
+          // die übrigen Ausrichtungen laufen weiter ohne Fehler
+          let err = null;
+          try { enh.sideEdgeUpdaters?.forEach(fn => fn()); } catch (e) { err = String(e); }
+          return { before, open, after: sizes(), err, mainOpen: !w.closed };""" % ADDON_ID)
+        b, o, a = res.get("before") or {}, res.get("open") or {}, res.get("after") or {}
+        ok = (bool(b) and o.get("side", 0) >= b.get("side", 0) + 2 and o.get("status", 0) > b.get("status", 0)
+              and o.get("thanks", 0) > b.get("thanks", 0) and a == b and not res.get("err") and res.get("mainOpen"))
+        return ok, f"{res}"
+    check("Fenster: ein geschlossenes zweites Hauptfenster trägt Ausrichtung, Lichtschein, Statusleiste und „Danke sagen“ gleich aus (nicht erst beim Deaktivieren)", closed_main_window_unregisters, results)
+
     def welcome_steps():
         # Begrüßung schrittweise (KISS): Wetter und Chat erst nur Ja/Nein; Ja beim Wetter bzw. Nein beim Chat lässt die
         # Einzelheiten aufgleiten und das Fenster wächst mit; Stadt mit Vorschlägen beim Tippen; keine Gedankenstriche

@@ -11670,6 +11670,17 @@ def calendar_checks(m, results):
               const mbl = off + mb.getBoundingClientRect().left;
               r.inset = [Math.round(nr.left * 10) / 10, Math.round((Math.min(end, off + mp.right) - (mbl + nr.right)) * 10) / 10];
             }
+            // Karte der Mail in der (gestauchten) Liste: Absenderbild in voller Größe, Name und Betreff sichtbar und
+            // nichts ragt über den Rand der Liste (Maße gegenüber der Liste: links, rechts überstehend, Breite)
+            const row = ad.querySelector('#threadTree tr[is="thread-card"]'), lp = ad.getElementById("threadPane").getBoundingClientRect();
+            const box = el => { const x = el?.getBoundingClientRect(); return x ? [Math.round(x.left - lp.left), Math.round(Math.max(0, x.right - lp.right) * 10) / 10, Math.round(x.width), Math.round(x.height)] : null; };
+            // abgeschnitten: der Text des Namens ist breiter als sein Feld bzw. der Betreff ragt aus seinem Feld (wie in
+            // „Gruppenköpfe …“); das Datum daneben behält immer seine volle Breite, der Name bekommt den Rest
+            const textW = el => { const g = ad.createRange(); g.selectNodeContents(el); return Math.round(g.getBoundingClientRect().width); };
+            const sn = row?.querySelector(".sender"), sb = row?.querySelector(".subject"), sc = row?.querySelector(".thread-card-subject-container");
+            r.karte = row && { bild: box(row.querySelector(".mc-avatar")), name: box(sn), betreff: box(sb), zeile: box(row),
+              nameText: sn ? textW(sn) : null, nameCut: !sn || textW(sn) > sn.clientWidth + 1,
+              betreffCut: !sb || !sc || sc.scrollWidth > sc.clientWidth + 1 || sb.getBoundingClientRect().right > sc.getBoundingClientRect().right + 1 };
             return r;
           };
           // Ein-/Ausblenden Bild für Bild: rechte Kante der Liste, erster Knopf, Trennlinie der Zeile
@@ -11677,14 +11688,23 @@ def calendar_checks(m, results):
             if (!!w.TodayPane?.isVisible == on) return null;
             const frames = [], off = br().left, sample = () => frames.push([off + ad.getElementById("threadPane").getBoundingClientRect().right,
               firstBtn()?.getBoundingClientRect().left ?? 0, lineVar()]);
+            // Die Bewegung selbst Bild für Bild im festen Takt (imTakt, wie „Seitenleiste (Mail): Ein-/Ausblenden ohne
+            // Ruck“): in Echtzeit braucht ein Bild unter xvfb in der CI 35–95 ms, die Animation rückt dann je Bild bis zu
+            // 50 ms weiter (BILD_MAX_MS) – auf 17 px Weg sind das ohne jeden Sprung bis zu 7,2 px in einem Bild (gemessen
+            // 4,8–7,2 bei Grenze 6, nur in der Wiederholung grün). Im festen Takt ist jedes Bild 16,7 ms (17 px Weg:
+            // höchstens 2,6 px je Bild), ein Sprung zeigt sich unabhängig vom Rechner. Danach in Echtzeit weiter abtasten:
+            // nach dem Ende darf sich nichts mehr bewegen
             let run = true; const loop = () => { if (!run) return; sample(); w.requestAnimationFrame(loop); };
-            sample(); d.getElementById("mcTodayToggle").click(); w.requestAnimationFrame(loop);
+            sample(); d.getElementById("mcTodayToggle").click(); await imTakt(600, sample); w.requestAnimationFrame(loop);
             await bis(() => !!w.TodayPane?.isVisible == on && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane " + on, 4000);
             await ruhig(1200); run = false; sample();
             // größter Schritt je Bild (Liste, Knopf, Linie) und Gesamtweg der Liste
             const step = k => Math.round(Math.max(0, ...frames.slice(1).map((f, i) => Math.abs(f[k] - frames[i][k]))) * 10) / 10;
-            return { n: frames.length, list: step(0), btn: step(1), line: Number.isFinite(frames[0][2]) ? step(2) : 0,
-                     weg: Math.round(Math.abs(frames.at(-1)[0] - frames[0][0]) * 10) / 10 };
+            // Weg je Spur (Liste, Knopf, Linie) und Zahl der Bilder, in denen sich die Liste bewegt hat (Dauer der Bewegung
+            // im festen Takt: 250 ms sind 15 Bilder, gleich für jeden Weg)
+            const way = k => Math.round(Math.abs(frames.at(-1)[k] - frames[0][k]) * 10) / 10, hasLine = Number.isFinite(frames[0][2]);
+            return { n: frames.length, list: step(0), btn: step(1), line: hasLine ? step(2) : 0, weg: way(0), wegBtn: way(1), wegLine: hasLine ? way(2) : 0,
+                     bilder: frames.slice(1).filter((f, i) => Math.abs(f[0] - frames[i][0]) > 0.05).length };
           };
           const settle = () => stabil(() => [meas(), w.innerWidth], 4000);
           try {
@@ -11704,11 +11724,40 @@ def calendar_checks(m, results):
           }
           return out;""")
         lay = ("zu", "auf", "zuWieder", "aufWieder", "klein")
+
+        # Ohne Sprung, am Weg bemessen (Urteil des designers 29.11.2026): Die Bewegung dauert für jeden Weg gleich lang
+        # (250 ms, Kurve cubic-bezier(0.25, 0.1, 0.25, 1)), im festen Takt rückt sie je Bild höchstens 15,1 % des Wegs
+        # weiter. Erlaubt sind 18 % je Bild (mindestens 1 px für Rundung und Spuren ohne Weg), ein Sprung ist ein Bild
+        # über 25 %. Die frühere feste Grenze von 6 px passte nur zu 17 px Weg: dort ließ sie 35 % in einem Bild zu,
+        # bei 51 px Weg (frisches Fenster mit 1500 px unter Linux) war schon die fehlerfreie Bewegung mit 7,7 px rot.
+        # Dazu die Dauer: die Liste bewegt sich in 10 bis 16 Bildern (15 gerechnet, an den Enden unter 0,05 px je Bild),
+        # ein kurzer Weg ist also nicht schneller vorbei als ein langer
+        def gleitet(a):
+            spuren = (("list", "weg"), ("btn", "wegBtn"), ("line", "wegLine"))
+            return (all(a[s] <= max(1.0, 0.18 * a[w]) + 0.05 for s, w in spuren)
+                    and (a["weg"] < 2 or 10 <= a["bilder"] <= 16))
+
+        # Karte in der (gestauchten) Liste bleibt lesbar (designer 29.11.2026: Stauchen ist in Ordnung, solange Name,
+        # Betreff und Absenderbild nicht abgeschnitten sind): in jeder Lage Absenderbild 44 × 44 px und nichts ragt über
+        # den Rand der Liste; im Fenster mit 1500 px (mit und ohne Pane) stehen Name und Betreff der Testmail ganz da.
+        # Am Text gemessen, nicht an einer festen Feldbreite: eine Mindestbreite von 60 px für das Namensfeld war unter
+        # Linux in der CI rot, ohne dass sich etwas geändert hatte (Lauf 46309463415: Feld 53 px bei 300 px Liste, das
+        # Datum ist dort mit der Linux-Schrift breiter, auf dem Mac 90 px). Auf dem kleinen Bildschirm (Liste an
+        # Thunderbirds Grenze von 300 px) darf der Name deshalb mit „…“ enden, wie jeder lange Name in jeder Breite;
+        # ob das so bleiben soll, ist eine offene Frage an den designer (Maße stehen in der Meldung unter „karte“)
+        def karte_ok(k, ganz):
+            return bool(k and k["bild"] and k["name"] and k["betreff"]
+                        and k["bild"][2:] == [44, 44] and k["bild"][0] >= 0
+                        and all(k[t][1] <= 0.5 for t in ("bild", "name", "betreff", "zeile"))
+                        and k["name"][2] > 0 and k["betreff"][2] > 0
+                        and (not ganz or (k["nameCut"] is False and k["betreffCut"] is False)))
+
         ok = (all(res[k]["over"] <= 0.5 for k in lay)
               and all("inset" not in res[k] or abs(res[k]["inset"][0] - res[k]["inset"][1]) <= 2 for k in lay)
               and all(res[k]["list"] >= 299.5 and res[k]["msg"] >= 300 for k in lay)
               and abs(res["zu"]["list"] - res["want"]) <= 1 and abs(res["zuWieder"]["list"] - res["want"]) <= 1
-              and all(a and a["list"] <= 6 and a["btn"] <= 6 and a["line"] <= 6 for a in (res["einAnim"], res["ausAnim"])))
+              and all(karte_ok(res[k].get("karte"), k != "klein") for k in lay)
+              and all(a and gleitet(a) for a in (res["einAnim"], res["ausAnim"])))
         return ok, f"{res}"
     check("Mail: mit gewählter Mail und Today-Pane (1500 px und kleiner Bildschirm) läuft der Mailbereich nicht unter die Pane, Hinweiskarte rechts mit gleichem Abstand wie links; Mailliste gibt nach und hat ohne Pane wieder ihre Breite, beim Ein-/Ausblenden gleiten Liste, Knöpfe und Trennlinie ohne Sprung", mail_not_under_today, results)
 

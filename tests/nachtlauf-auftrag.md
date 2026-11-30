@@ -73,7 +73,15 @@ Reihenfolge:
       "$(git rev-parse origin/<Zweig>)" --json conclusion,status,event,attempt
       --limit 5`: es muss einen Lauf mit `event` `push` geben, der `completed`
       und `success` ist (eine Wiederholung zählt, wenn sie grün endet);
-      gezielte Läufe über `workflow_dispatch` zählen nicht. Ist der Zweig nicht
+      gezielte Läufe über `workflow_dispatch` zählen nicht. Besteht das Ende des Zweigs nur aus Commits ohne CI-Bedarf (Doku,
+      Abläufe, `.claude/`), hat die Spitze keinen Push-Lauf (`paths:` in
+      test.yml); dann ist der Bezug der neueste Commit des Zweigs, der CI
+      braucht: `for c in $(git rev-list origin/main..origin/<Zweig>)`, der erste
+      mit Exitcode 0 von `tests/ci-noetig.sh "$c^" "$c"`; für diesen Commit
+      gilt dieselbe Prüfung des Push-Laufs, und der Zweig wird als Ganzes
+      übernommen (Maintainer 23.11.2026 und Hinweis der Tagesroutine 30.11.:
+      der Wortlaut „letzter Prüfzweig-Lauf grün“ meint den letzten Lauf, den
+      die Regeln des Zweigs überhaupt erzeugen). Ist der Zweig nicht
       auf origin, hat keinen solchen Lauf, ist der Lauf rot oder läuft er noch:
       nicht übernehmen, Zweig stehen lassen, im Bericht unter „Mitgenommen“
       mit Grund nennen (seine Einträge mit Notiz zurück auf Todo, in der

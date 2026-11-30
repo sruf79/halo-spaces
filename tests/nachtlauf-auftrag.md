@@ -36,7 +36,9 @@ Reihenfolge:
 Zuerst veröffentlichen (Fable 30.11.2026 im Auftrag des Maintainers, Wortlaut: „Fable soll das überprüfen und
 entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“; Bericht
 ~/halo-berichte/2026-11-30-release-entscheidung-fable.md, Frage 2; erste Nacht Mi 2.12.2026 01:30, wenn die
-Gegenprüfung bis Di 22:00 da ist, sonst Do 3.12.): Liegt auf `origin/main` ein vollständig grüner Stand mit
+Gegenprüfung bis Di 22:00 da ist, sonst Do 3.12.): Gilt nur, wenn die Datei ~/halo-nacht/release-regeln-geprueft.ok
+existiert (neon legt sie an, sobald die Regeln nach der Gegenprüfung auf main sind); fehlt sie, gilt der alte Ablauf
+ohne Zuerst-Release (weiter mit Schritt 0, Release nur in Schritt 4). Liegt auf `origin/main` ein vollständig grüner Stand mit
 Produkt-Commits seit dem letzten Release, Windows-Lauf starten und bei Grün veröffentlichen wie Schritt 4 b. Danach
 Schritt 0. In derselben Nacht kein zweites Release; der Stand aus Schritt 4 wartet auf das Tag-Release. Kein grüner
 Stand: Ablauf wie bisher.
@@ -789,9 +791,13 @@ Stand: Ablauf wie bisher.
    origin/main..main zeigt Commits: trotzdem pushen und abwarten wie a), bei
    Rot wie c).
    Release dann wie b) nur, wenn darunter Bug- oder Feature-Commits sind
-   (sonst kein Release, AGENTS.md „Release“). Gar keine Commits: nichts
-   pushen.
-   Unabhängig davon: Liegen seit dem letzten Release (git log
+   (sonst kein Release, AGENTS.md „Release“) und in dieser Nacht noch kein
+   Release hinausging (auch nicht als Zuerst-Release). Gar keine Commits:
+   nichts pushen.
+   Mit oder ohne eigene Commits, aber nur, wenn in dieser Nacht noch kein
+   Release hinausging (nach dem Zuerst-Release ist dieser Absatz kein Weg zu
+   einem zweiten Release; solche Commits warten auf das Tag-Release):
+   Liegen seit dem letzten Release (git log
    v<letzte Version>..origin/main, Version aus updates.json) schon gepushte,
    noch nicht veröffentlichte Bug- oder Feature-Commits anderer Sitzungen,
    dann veröffentlichen wie b), sobald der CI-Lauf für origin/main grün ist

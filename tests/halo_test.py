@@ -8851,7 +8851,7 @@ def calendar_checks(m, results):
           } finally {
             if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
             // Hauptfenster wieder nach vorn, sonst klappt macOS spätere Menüs sofort zu
-            w.focus(); await pause(300);
+            w.focus(); await until(() => Services.focus.activeWindow == w, 1000); await ruhig(300);
             try { await c.deleteItem(saved); } catch {}
           }
           return out;""")
@@ -8899,7 +8899,7 @@ def calendar_checks(m, results):
               out.buttons = ["mc-inv-accept", "mc-inv-tentative", "mc-inv-decline"].map(id => vis(doc.getElementById(id))); }
           } finally {
             if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
-            w.focus(); await pause(300);
+            w.focus(); await until(() => Services.focus.activeWindow == w, 1000); await ruhig(300);
             try { await c.deleteItem(saved); } catch {}
             c.deleteProperty("imip.identity.key");
           }
@@ -8954,8 +8954,8 @@ def calendar_checks(m, results):
             }
             dw.mcSeen = seen;
             await till(() => dw.document.documentElement.hasAttribute("mc-invite"), 4000);
-            let last = "", calm = 0;
-            for (let i = 0; i < 40 && calm < 3; i++) { await pause(100); const st = [dw.outerWidth, dw.outerHeight].join(); calm = st == last ? calm + 1 : 0; last = st; }
+            // Fenstergröße steht still (höchstens 4 s wie früher die Schleife), danach Ruhe für Nachzügler
+            await stabil(() => [dw.outerWidth, dw.outerHeight], 4000);
             await ruhig(600); return dw; };
           const shoot = async (dw, name) => { if (!shots) return;
             const bmp = await dw.browsingContext.currentWindowGlobal.drawSnapshot(null, 2, "white");
@@ -9029,7 +9029,8 @@ def calendar_checks(m, results):
             await shoot(dw, "zugesagt");
           } finally {
             if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
-            w.focus(); await pause(300);
+            // Hauptfenster wieder nach vorn (aktiv, dann Ruhe), sonst klappt macOS spätere Menüs sofort zu
+            w.focus(); await until(() => Services.focus.activeWindow == w, 1000); await ruhig(300);
             for (const it of made) { try { await c.deleteItem(it); } catch {} }
             c.deleteProperty("imip.identity.key");
           }

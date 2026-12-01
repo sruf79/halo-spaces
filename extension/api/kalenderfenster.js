@@ -970,7 +970,11 @@ class EnhancerKalender {
     // ihm zurück, der Mini-Kalender stellt den Kreis dabei selbst zurück
     // (Thunderbird setzt bei jedem Klick ein neues Datumsobjekt; meldete es
     // dabei eine Änderung, ist es dasselbe wie beim letzten „change“ – ein
-    // bloßer Merker blieb nach setDay() ohne Klick stehen)
+    // bloßer Merker blieb nach setDay() ohne Klick stehen). Der Merker gilt nur
+    // für den Klick, der die Änderung meldete: Thunderbird baut die Tage eines
+    // schon gezeigten Monats nicht neu, ein späterer Klick auf denselben Tag
+    // liefert dasselbe Datumsobjekt und sah sonst wie schon erledigt aus (Tag
+    // anklicken, wegscrollen, wieder anklicken: die Liste blieb stehen)
     let mmChanged = null;
     const onMmChange = () => (mmChanged = mm.value);
     const onMmSelect = () => {
@@ -978,6 +982,7 @@ class EnhancerKalender {
         delete agenda.__mcAtEnd;
         agenda.__mcScrollToAnchor();
       }
+      mmChanged = null;
     };
     mm?.addEventListener("change", onMmChange);
     mm?.addEventListener("select", onMmSelect);

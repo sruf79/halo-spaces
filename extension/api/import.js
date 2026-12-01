@@ -885,6 +885,13 @@ const PstImport = {
       this.running = null;
     }
   },
+  // Kurz an die Oberfläche abgeben (der Assistent bleibt bedienbar). Über einen Zeitgeber, der an keinem Fenster
+  // hängt, statt über den des Assistenten: wird dessen Tab bzw. Fenster geschlossen, feuert sein Zeitgeber nie, der Import hinge und bliebe für
+  // die Sitzung gesperrt
+  pause() {
+    const { setTimeout: later } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+    return new Promise(r => later(r, 0));
+  },
   // Lokale Ordner (ohne sie – neues Profil, nur Konten – legt Thunderbird sie erst bei Bedarf an)
   localRoot() {
     let server = null;
@@ -954,7 +961,7 @@ const PstImport = {
         }
         progress(f, { state: "busy", copied: mine, total: f.count });
         // (der Assistent bleibt bedienbar, auch wenn ein Ordner lang ist)
-        await new Promise(r => win.setTimeout(r, 0));
+        await PstImport.pause();
       }
       job.failedMessages += failed;
       if (failed) {
@@ -996,7 +1003,7 @@ const PstImport = {
             job.contacts.failed++;
           }
         }
-        await new Promise(r => win.setTimeout(r, 0));
+        await PstImport.pause();
       }
     }
   },
@@ -1050,7 +1057,7 @@ const PstImport = {
           log("pst event error", String(e).slice(0, 160));
           job.events.failed++;
         }
-        await new Promise(r => win.setTimeout(r, 0));
+        await PstImport.pause();
       }
     }
   },
@@ -1685,7 +1692,8 @@ const ArchiveAccount = {
     const job = { stop: false, folders: 0, copied: 0, skipped: 0, contacts: 0, events: 0, failed: [], done: [] };
     this.running = job;
     try {
-      const local = MailServices.accounts.localFoldersServer.rootFolder;
+      // Lokale Ordner wie beim PST-Import (in einem Profil nur mit Konten legt Thunderbird sie erst bei Bedarf an)
+      const local = PstImport.localRoot();
       const target = await this.child(local, this.targetName(server), win);
       if (!target) {
         job.failed.push(this.targetName(server));
@@ -1738,6 +1746,16 @@ const ArchiveAccount = {
         await this.runExtras(server, job, progress);
       }
       job.target = target;
+      return job;
+    } catch (e) {
+      // Unerwarteter Fehler: als „Nicht kopiert“ melden, statt den Assistenten im Zustand „läuft“ hängen zu lassen
+      // (Start gesperrt, „Stop“ ohne Wirkung)
+      let name = "";
+      try {
+        name = this.targetName(server);
+      } catch {}
+      job.failed.push(name || tr("Archive"));
+      job.error = String(e?.message || e);
       return job;
     } finally {
       this.running = null;

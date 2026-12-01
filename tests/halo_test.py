@@ -13792,6 +13792,18 @@ def server_checks(m, results):
             return res.get("open") and res.get("started") and res.get("ended") and res.get("errors") == 0, f"{res}"
         check("Testkonto: Konto lokal archivieren – Assistent während des Archivierens schließen hält es an, ohne Fehler aus dem geschlossenen Fenster", archive_account_close, results)
 
+        def archive_account_error():
+            # Ein unerwarteter Fehler beim Archivieren (z. B. Lokale Ordner fehlen, eine Ausnahme mitten im Lauf) ließ den
+            # Lauf im Zustand „läuft“ hängen: Start gesperrt, „Stop“ ohne Wirkung, keine Meldung. Nachgestellt mit einem
+            # Konto, dessen Name beim Lesen einen Fehler wirft: der Lauf endet mit „Nicht kopiert“, ein neuer Start geht
+            res = m.js(r"""
+              const fake = { get prettyName() { throw new Error("halo-Test: Fehler beim Lesen"); }, get rootFolder() { throw new Error("halo-Test"); } };
+              const job = await Promise.race([w.__mcArchiveAccount(fake), wait(15000).then(() => "haengt")]);
+              const frei = !w.__mcArchiveRunning();
+              return { job: job == "haengt" ? job : !!job, failed: job?.failed?.length ?? null, error: job?.error?.slice(0, 80) ?? null, frei };""")
+            return res.get("job") is True and (res.get("failed") or 0) > 0 and res.get("frei") is True, f"{res}"
+        check("Testkonto: Konto lokal archivieren – ein unerwarteter Fehler endet mit „Nicht kopiert“ statt im Zustand „läuft“, ein neuer Start ist möglich", archive_account_error, results)
+
         def archive_account_new():
             # Konto lokal archivieren 3/3: ein weiterer Lauf nach neuen Mails am Server kopiert genau die neuen (Vergleich
             # über die Message-ID, keine Duplikate); CardDAV-Adressbuch (Benutzername = Adresse des Kontos) und Kalender mit

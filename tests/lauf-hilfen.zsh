@@ -831,8 +831,39 @@ except (KeyError, ValueError):
 sys.exit(1 if alt.total_seconds() > 7200 and not os.environ.get("FRISCH") else 0)
 '
 }
+# aufrufende_sitzung – ID der Claude-Sitzung, aus der dieser Prozess stammt; Rückgabe 1, wenn keine.
+# Beleg statt Behauptung (Freigabe des Maintainers 1.12.2026): nur ein echter Vorfahre im Prozessbaum ($$ aufwärts über
+# ps -o ppid=), für den Claude Code selbst ~/.claude/sessions/<pid>.json geschrieben hat (interaktive Sitzungen und
+# claude -p, belegt 1.12.2026), mit derselben PID und derselben Startzeit wie der laufende Prozess („procStart“ in UTC =
+# ps -o lstart= unter TZ=UTC; eine alte Datei einer wiederverwendeten PID passt nicht). Keine Umgebungsvariable
+# (CLAUDE_CODE_SESSION_ID, HALO_BELEGT o. ä. kann jede Sitzung setzen) und kein Argument entscheidet darüber.
+aufrufende_sitzung() {
+  local p=$$ n=0 f start
+  while (( p > 1 && n++ < 50 )); do
+    f=$HOME/.claude/sessions/$p.json
+    if [[ -f $f ]]; then
+      start=$(TZ=UTC ps -o lstart= -p $p 2>/dev/null)
+      python3 -I -c '
+import json, re, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except (OSError, ValueError):
+    sys.exit(1)
+s = d.get("sessionId") or ""
+ok = (d.get("pid") == int(sys.argv[2]) and sys.argv[3].split() and " ".join(str(d.get("procStart", "")).split()) == " ".join(sys.argv[3].split())
+      and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", s))
+print(s) if ok else None
+sys.exit(0 if ok else 1)
+' $f $p "$start" && return 0
+    fi
+    p=$(ps -o ppid= -p $p 2>/dev/null); p=${p//[^0-9]/}
+    [[ -n $p ]] || break
+  done
+  return 1
+}
+# aktive_sitzung [<ausgenommene Sitzungs-ID>] – nur belegt --ohne-aufrufer übergibt die belegte aufrufende Sitzung
 aktive_sitzung() {
-  local f id letzte neu unter board=${${HALO_BOARD_DIR:-$HOME/halo-board}//[\/.]/-}
+  local f id letzte neu unter board=${${HALO_BOARD_DIR:-$HOME/halo-board}//[\/.]/-} ausser=${1:-}
   local github=${${HALO_GITHUB_DIR:-$HOME/halo-github}//[\/.]/-}
   local designer=${${HALO_DESIGNER_DIR:-$HOME/halo-designer}//[\/.]/-}
   local director=${${HALO_DIRECTOR_DIR:-$HOME/halo-director}//[\/.]/-}
@@ -844,7 +875,8 @@ aktive_sitzung() {
     neu=($f(N.mh-2) $unter)
     (( $#neu )) || continue
     id=${f:t:r}
-    grep -qs -- "Sitzung $id" $HOME/halo-nacht/*.log(N) && continue
+    [[ -n $ausser && $id == $ausser ]] && continue
+    grep -qs -- "Sitzung $id" $HOME/halo-nacht/*.log(N) </dev/null && continue   # ohne Protokolle nicht auf stdin warten
     letzte=$(grep '"role":"user","content":"' $f | tail -n 1)
     [[ $letzte == *'"content":"Aufgabe ohne Rückfrage: Lade bei Bedarf'* ]] && continue
     [[ $letzte == *'\">\nPUSH: '* ]] && continue
@@ -863,9 +895,14 @@ BELEGT_TB_MUSTER='^/.*/(thunderbird|thunderbird-bin) .*-marionette'
 BELEGT_CI_MUSTER='actions-runner/bin[^/ ]*/Runner\.Worker'
 # BELEGT_OHNE_REPO=1: Ungespeichertes in $REPO zählt nicht als belegt (Tagesroutine, arbeitet seit 18.11.2026 in
 # ~/halo-tagesroutine; Umbau-Woche P2 K3, Satz P2 des Maintainers 25.11.2026); CI, Testläufe usw. zählen weiter
+# belegt --ohne-aufrufer (nur tests/release-unter-tage.sh): die aufrufende Sitzung selbst zählt nicht, sonst scheiterte
+# ein Release aus einer laufenden neon-Runde immer an sich selbst („Claude-Sitzung 904fd5df arbeitet gerade am Repo“,
+# Freigabe des Maintainers 1.12.2026); nur über aufrufende_sitzung belegt, alle fremden Sitzungen und alle Prozess-,
+# Port-, VM- und Release-Sperren unten bleiben unverändert.
 belegt() {
-  local s
-  s=$(aktive_sitzung) && { print "Claude-Sitzung ${s[1,8]} arbeitet gerade am Repo"; return 0 }
+  local s a=
+  [[ $1 == --ohne-aufrufer ]] && a=$(aufrufende_sitzung)
+  s=$(aktive_sitzung $a) && { print "Claude-Sitzung ${s[1,8]} arbeitet gerade am Repo"; return 0 }
   pgrep -f -- "$BELEGT_CI_MUSTER" >/dev/null && { print "CI-Lauf auf dem GitHub-Runner"; return 0 }
   # nur echte Prozesse am Anfang der Befehlszeile, nicht Auftragstexte laufender claude -p-Sitzungen (Worker,
   # Tagesroutine): die nennen „tests/halo_test.py“ und „release.sh“ und hielten sonst Nachtlauf und Testsperre an (17.11.2026)

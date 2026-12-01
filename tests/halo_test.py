@@ -10073,9 +10073,19 @@ def calendar_checks(m, results):
             later(() => w.calendarViewController.deleteOccurrences([occAt(inv, 5)], false, false));
             p = await prompt(); if (!p) return { ...out, prompt: "invDelete" };
             pw = p.pw; out.invDel = p.info.shown; await cancelPrompt(p);
+            // Bearbeiten einer fremden Einladung: seit Doppelklick direkt bearbeitet (calendar.events.defaultActionEdit)
+            // zeigt sie gleich ihre Übersicht ohne Rückfrage (hookFollowingOccurrences, viewOnly); kommt doch eine
+            // Rückfrage, darf sie kein „… und alle zukünftigen“ anbieten
             later(() => w.modifyEventWithDialog(occAt(inv, 5), true));
-            p = await prompt(); if (!p) return { ...out, prompt: "invEdit" };
-            pw = p.pw; out.invEdit = p.info.shown; await cancelPrompt(p);
+            const invWin = await till(() => [...Services.wm.getEnumerator(null)].find(x => /calendar-occurrence-prompt|calendar-summary-dialog/.test(x.location.href)
+              && x.document.readyState == "complete"), 10000);
+            if (!invWin) return { ...out, prompt: "invEdit" };
+            if (/calendar-summary-dialog/.test(invWin.location.href)) {
+              out.invEdit = "uebersicht"; invWin.close(); await till(() => invWin.closed, 4000);
+            } else {
+              p = await prompt(); if (!p) return { ...out, prompt: "invEdit" };
+              pw = p.pw; out.invEdit = p.info.shown; await cancelPrompt(p);
+            }
             await ruhig(300);
             out.invCount = count(await c.getItem(inv.id)); out.invItems = (await all()).filter(i => i.title == "Halo Ab Hier Einladung").length;
           } finally {
@@ -10089,7 +10099,7 @@ def calendar_checks(m, results):
               and res.get("newId") and res.get("newStart") and res.get("lastOld") and res.get("firstGone") and res.get("rdateCount") == 3
               and res.get("rejectCount") == 10 and res.get("rejectNew") == 0
               and res.get("invIsInvitation") and res.get("invDel") and "accept-allfollowing-button" not in res["invDel"]
-              and res.get("invEdit") and "accept-allfollowing-button" not in res["invEdit"]
+              and (res.get("invEdit") == "uebersicht" or (res.get("invEdit") and "accept-allfollowing-button" not in res["invEdit"]))
               and res.get("invCount") == 10 and res.get("invItems") == 1)
         return ok, f"{res}"
     check("Kalender: Vorkommen einer Serie „… und alle zukünftigen“ löschen bzw. bearbeiten teilt die Serie wie Apple Kalender (Zahl der Wiederholungen bleibt, alte Serie bleibt bei abgelehntem Anlegen), Einladungen anderer Organisatoren nicht", occurrence_following, results)
@@ -11430,7 +11440,9 @@ def calendar_checks(m, results):
     def today_minimonth_circles():
         # Kreise im Mini-Kalender der Today-Pane exakt um die Zahl: der rote Heute-Kreis und der graue Hover-Kreis
         # sind rund (gleich breit wie hoch) und ihre Mitte liegt auf der Mitte der gezeichneten Ziffern, bei ein- und
-        # zweistelligen Zahlen (Bildpunkte gemessen; „heute“ dafür kurz an einen Tag 5 und einen Tag 25 gesetzt). Vorher
+        # zweistelligen Zahlen (Bildpunkte gemessen; „heute“ dafür kurz an einen Werktag 3–9 und einen Werktag 22–28 gesetzt:
+        # Samstag und Sonntag sind im Mini-Kalender gewollt grau, die Messung sucht schwarze Ziffern – fester 5. und 25.
+        # traf im Dezember 2026 einen Samstag). Vorher
         # füllte der Hover das breitere Kästchen als Kapsel (32 × 30 px). Toleranz 1 Bildpunkt: Die Prüfung misst in 1×,
         # die Kästchen liegen auf Bruchteilen von Pixeln
         res = m.js(r"""
@@ -11439,6 +11451,8 @@ def calendar_checks(m, results):
           const mm = d.getElementById("today-minimonth"); mm.showMonth?.(new Date()); await ruhig(400);
           const cells = [...mm.querySelectorAll("td.minimonth-day:not([othermonth])")];
           const cell = n => cells.find(c => c.textContent.trim() == String(n));
+          const jetzt = new Date(), werktag = n => ![0, 6].includes(new Date(jetzt.getFullYear(), jetzt.getMonth(), n).getDay());
+          const tage = [3, 22].map(von => [0, 1, 2, 3, 4, 5, 6].map(i => von + i).find(werktag));
           // gemalte Fläche und Ziffern in einem Tag messen: Hintergrund = Ecke des Kästchens
           const measure = async (td, isText) => {
             const r = td.getBoundingClientRect(), cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
@@ -11463,29 +11477,29 @@ def calendar_checks(m, results):
             return { shape: mid(shape), text: mid(text) };
           };
           const dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
-          const out = { dark, today: {}, hover: {} };
+          const out = { dark, today: {}, hover: {}, tage };
           const real = mm.querySelector("td.minimonth-day[today]");
           real?.removeAttribute("today");
           try {
-            for (const n of [5, 25]) {
+            for (const n of tage) {
               const td = cell(n); td.setAttribute("today", "true"); await ruhig(150);
               // Ziffern: weiß (hell) bzw. schwarz (dunkel) im roten Kreis
               out.today[n] = await measure(td, c => dark ? c[0] + c[1] + c[2] < 120 : c[1] > 200 && c[2] > 200);
               td.removeAttribute("today");
             }
           } finally { real?.setAttribute("today", "true"); }
-          out.rects = Object.fromEntries([5, 25].map(n => { const r = cell(n).getBoundingClientRect(); return [n, [r.left, r.top, r.width, r.height]]; }));
+          out.rects = Object.fromEntries(tage.map(n => { const r = cell(n).getBoundingClientRect(); return [n, [r.left, r.top, r.width, r.height]]; }));
           return out;""")
         ok = True
         for n, t in (res.get("today") or {}).items():
             sh, tx = t.get("shape"), t.get("text")
             ok = ok and bool(sh and tx) and abs(sh["w"] - sh["h"]) <= 1 and abs(sh["x"] - tx["x"]) <= 1 and abs(sh["y"] - tx["y"]) <= 1
-        for n in (5, 25):
+        for n in (res.get("tage") or [5, 25]):
             x, y, wd, ht = (res.get("rects") or {}).get(str(n), [0, 0, 0, 0])
             m.pointer([{"type": "pointerMove", "duration": 0, "x": int(x + wd / 2), "y": int(y + ht / 2), "origin": "viewport"}])
             hv = m.js(r"""
               const mm = d.getElementById("today-minimonth"), td = [...mm.querySelectorAll("td.minimonth-day:not([othermonth])")].find(c => c.textContent.trim() == "%d");
-              // Ist die Zahl das echte Heute (am 5. bzw. 25. des Monats), zeigt sie den roten Kreis mit weißen Ziffern
+              // Ist die Zahl das echte Heute, zeigt sie den roten Kreis mit weißen Ziffern
               // statt des grauen Hovers: für die Messung heute/ausgewählt kurz wegnehmen, danach zurück
               const saved = ["today", "selected"].filter(a => td.hasAttribute(a)).map(a => [a, td.getAttribute(a)]);
               for (const [a] of saved) td.removeAttribute(a);

@@ -122,6 +122,21 @@ pruefe "Tag-Release und Volldampf nicht zusammen" "$(ZUS=--volldampf RT)" 'ABBRU
 pruefe "Release unter Tage nach einem Release heute: Abbruch (Ausschluss in Gegenrichtung)" \
   "$(HOME=$H HALO_REPO=$R HALO_BERICHTE=$T/b HALO_HEUTE=2026-12-03 HALO_JETZT=1400 HALO_BELEGT= HALO_GESCHEITERT='ja Test' \
       zsh $HIER/release-unter-tage.sh --pruefen 3.41.0 $T/notes.md 2>&1; print rc=$?)" 'ABBRUCH: heute schon ein Release' 'rc=1'
+# --vorab (Vorprüfung der Tagesroutine ohne Sprachmodell): alles außer Version, README und Notizen, ändert nichts
+RTV() { HOME=$H HALO_REPO=$R HALO_BERICHTE=$T/b HALO_HEUTE=${HT:-2026-12-03} HALO_JETZT=${JZ:-1300} HALO_BELEGT=${BL:-} \
+    HALO_TAG_KONTINGENT=${KT:-40 35} HALO_TAG_CI=${CI:-success 2026-12-03T11:50:00Z mac} \
+    zsh $HIER/release-unter-tage.sh --tag --vorab 2>&1; print rc=$? }
+aufbau 3; git -C $R reset -q --hard origin/main   # ohne README-Commit: die Runde schreibt ihn erst
+VK=$(git -C $R rev-parse HEAD)
+pruefe "--vorab: 3 Produkt-Commits, grün um 13:00 → OK ohne Version, README und Notizen" "$(RTV)" \
+  'OK: Bedingungen erfüllt \(Tag-Release.*3 Commits mit Produktcode.*Vorprüfung ohne Version, README und Notizen' 'rc=0'
+pruefe "--vorab ändert nichts im Repo" "$(git -C $R rev-parse HEAD; git -C $R status --porcelain)" "^$VK\$"
+pruefe "--vorab: belegt → Abbruch mit Grund (Tagesroutine wiederholt)" "$(BL='Testlauf (halo_test.py o. ä.)' RTV)" 'ABBRUCH: neon belegt: Testlauf' 'rc=1'
+pruefe "--vorab: vor 13:00 → Abbruch" "$(JZ=1255 RTV)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' 'rc=1'
+pruefe "--vorab: Stand nach 13:00 → Abbruch" "$(CI='success 2026-12-03T12:10:00Z mac' RTV)" 'ABBRUCH: Stand .* kam erst nach 13:00' 'rc=1'
+aufbau 1; git -C $R reset -q --hard origin/main
+pruefe "--vorab: 1 Produkt-Commit → Abbruch, Director-Urteil nötig" "$(RTV)" 'ABBRUCH: nur 1 Commits mit Produktcode' 'rc=1'
+pruefe "--vorab nur mit --tag" "$(HOME=$H HALO_REPO=$R zsh $HIER/release-unter-tage.sh --vorab 2>&1; print rc=$?)" '--vorab nur mit --tag' 'rc=2'
 pruefe "Skript: Tag-Release nie SKIP_TESTS, release.sh nur mit NUR_CI, Veröffentlichung spätestens 16:00" \
   "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -cE 'SKIP_TESTS|FORCE_TESTS|HOTFIX='; grep -c '^NUR_CI=1 ./release.sh' $HIER/release-unter-tage.sh; grep -c 'nach 16:00' $HIER/release-unter-tage.sh)" '^0$' '^1$' '^[1-9]'
 exit $FEHLER

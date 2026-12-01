@@ -20,6 +20,9 @@
 #     Mac, mindestens 3 Commits mit Produktcode (extension/, chrome/) seit dem letzten Release – weniger nur mit
 #     --director-fehler <Grund> (Fehler nach „Release am Tag: Kriterien“ 1–4). Danach Windows-Lauf zum Stand starten
 #     (einmal wiederholt), NUR_CI=1 ./release.sh, ./publish.sh nur vor 16:00. Alles andere wie unten.
+#   tests/release-unter-tage.sh --tag --vorab
+#     Vorprüfung der Tagesroutine ohne Sprachmodell (tests/tagesroutine.sh, ab 13:00): alle Bedingungen des Tag-Release
+#     außer Version, README und Notizdatei (die schreibt erst die Runde); ändert nichts, veröffentlicht nie.
 # Bedingungen (eine nicht erfüllt: „ABBRUCH: <Grund>“, Exitcode 1, nichts veröffentlicht):
 #   - 09:00 bis 22:00 Wiener Zeit, mit --volldampf bis 24:00 (nie in der Push-Sperre 01:30–09:00)
 #   - tests/release-nachtlauf-gescheitert.sh meldet „ja“ (letzter Nachtlauf ohne Release)
@@ -38,19 +41,21 @@ emulate -L zsh
 export TZ=Europe/Vienna
 HIER=${0:A:h}
 REPO=${HALO_REPO:-${HIER:h}}
-PRUEFEN= VOLLDAMPF= TAGREL= DFEHLER=
+PRUEFEN= VOLLDAMPF= TAGREL= DFEHLER= VORAB=
 while [[ $1 == --* ]]; do
   case $1 in
     (--volldampf) VOLLDAMPF=1; shift ;;
     (--tag) TAGREL=1; shift ;;
     (--director-fehler) DFEHLER=$2; shift 2 ;;
     (--pruefen) PRUEFEN=1; shift ;;
+    (--vorab) VORAB=1 PRUEFEN=1; shift ;;
     (*) break ;;
   esac
 done
 VERSION=$1 NOTIZEN=$2
 abbruch() { print -r -- "ABBRUCH: $1 – ${TAGREL:+kein Tag-Release}${TAGREL:-kein Release unter Tage}"; exit 1 }
-[[ -n $VERSION && -n $NOTIZEN ]] || { print -u2 "Aufruf: ${0:t} [--volldampf | --tag [--director-fehler <Grund>]] [--pruefen] <version> <notizen.md>"; exit 2 }
+[[ -n $VORAB && -z $TAGREL ]] && { print -u2 -- "--vorab nur mit --tag"; exit 2 }
+[[ -n $VORAB || ( -n $VERSION && -n $NOTIZEN ) ]] || { print -u2 "Aufruf: ${0:t} [--volldampf | --tag [--director-fehler <Grund>]] [--pruefen] <version> <notizen.md> | --tag --vorab"; exit 2 }
 [[ -n $TAGREL && -n $VOLLDAMPF ]] && abbruch "--tag und --volldampf schließen sich aus (Volldampf bleibt, wie er ist)"
 [[ -n $DFEHLER && -z $TAGREL ]] && abbruch "--director-fehler nur mit --tag"
 cd $REPO || abbruch "kein Checkout unter $REPO"
@@ -133,12 +138,14 @@ fi
 [[ -z $(git status --porcelain --untracked-files=no) ]] || abbruch "ungespeicherte Änderungen im Repo"
 git merge-base --is-ancestor origin/main HEAD || abbruch "origin/main ist nicht in main enthalten (erst abgleichen)"
 zsh tests/ci-noetig.sh origin/main HEAD && abbruch "lokale Commits über origin/main ändern Thunderbird (ungeprüft, der Nachtlauf nimmt sie mit)"
-# Version, README, Notizen
+# Version, README, Notizen (nicht in der Vorprüfung --vorab: die schreibt erst die Runde)
+[[ -z $VORAB ]] && {
 [[ $VERSION == <->.<->.<-> ]] || abbruch "Version „$VERSION“ ist nicht x.y.z"
 [[ $(print -l ${LETZT#v} $VERSION | sort -V | tail -1) == $VERSION && v$VERSION != $LETZT ]] || abbruch "Version $VERSION nicht höher als $LETZT"
 git rev-parse -q --verify "v$VERSION" >/dev/null && abbruch "Tag v$VERSION gibt es schon"
 git show HEAD:README.md | grep -qF "What's new in $VERSION" || abbruch "README ohne „What's new in $VERSION“ (eigener Commit „README: Versionshinweise $VERSION“)"
 [[ -s $NOTIZEN ]] || abbruch "Notizdatei $NOTIZEN fehlt oder ist leer"
+}
 if [[ -n $TAGREL ]]; then
   # Stand (Punkt 2): origin/main lag um 13:00 schon auf main, Push-Lauf grün samt Mac (Linux und Mac; Windows folgt unten)
   SHA=$(git rev-parse origin/main)
@@ -163,7 +170,7 @@ print("ja" if c.strftime("%F %H%M") <= sys.argv[2] + " 1300" else "nein")' $CI[2
     G+=", $NP Commits mit Produktcode"
   fi
 fi
-print -r -- "OK: Bedingungen erfüllt ($G; letztes Release $LETZT)"
+print -r -- "OK: Bedingungen erfüllt ($G; letztes Release $LETZT${VORAB:+; Vorprüfung ohne Version, README und Notizen})"
 [[ -n $PRUEFEN ]] && exit 0
 
 # Echtes Rot (Push-Lauf zu origin/main rot, auch nach der Wiederholung durch den CI-Wächter, Versuch ≥ 2): Zähler

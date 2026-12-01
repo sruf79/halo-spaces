@@ -5,7 +5,8 @@
  * Mail-Suche: Vorschlagsmenü unter dem Suchfeld oben zum Eingrenzen der Suche
  * (Personen, „Subject contains“, „Message contains“, frühere Suchen) und die
  * gewählten Eingrenzungen als graue Kapseln im Feld. Reine Hilfen stehen oben
- * (searchSuggestRows, searchRecentAdd, searchFilterSpecs, searchCapText), die
+ * (searchSuggestRows, searchRecentAdd, searchFilterSpecs, searchGroupTerms,
+ * searchCapText), die
  * Oberfläche in der Klasse EnhancerSuchvorschlag; implementation.js übernimmt
  * deren Methoden auf CardEnhancer.prototype.
  */
@@ -31,9 +32,10 @@ const SEARCH_PERSON_FIELDS = {
 };
 
 // Zeilen des Vorschlagsmenüs zum getippten Text: zuerst Personen (jede
-// Adresse nur einmal, eine Zeile je Name – dieselbe Person mit mehreren
-// Adressen, aus mehreren Adressbüchern oder gesammelten Adressen erscheint
-// nur einmal –, höchstens drei, nur der Name), dann „Subject contains“
+// Adresse nur einmal, eine Zeile je Kontakt – alle Adressen desselben
+// Kontakts und dieselbe Adresse aus mehreren Adressbüchern oder gesammelten
+// Adressen in einer Zeile; zwei Kontakte mit gleichem Namen bleiben zwei
+// Zeilen –, höchstens drei, nur der Name), dann „Subject contains“
 // und „Message contains“, zuletzt frühere Suchen, die den Text enthalten
 function searchSuggestRows(text, persons = [], recent = [], max = SEARCH_SUGGEST_MAX) {
   const term = (text || "").trim();
@@ -41,28 +43,39 @@ function searchSuggestRows(text, persons = [], recent = [], max = SEARCH_SUGGEST
     return [];
   }
   const rows = [];
-  const seen = new Set();
-  const byName = new Map();
+  const seen = new Map(); // Adresse → Zeile
+  const byCard = new Map(); // Kontakt → Zeile
   for (const p of persons || []) {
     const address = (p?.address || "").trim();
     const key = address.toLowerCase();
-    if (!address.includes("@") || seen.has(key)) {
+    if (!address.includes("@")) {
       continue;
     }
-    seen.add(key);
-    const name = (p.name || "").trim();
-    const same = name && byName.get(name.toLowerCase());
+    const card = p.card || "";
+    const known = seen.get(key);
+    if (known !== undefined) {
+      // dieselbe Adresse in einem weiteren Kontakt (anderes Adressbuch):
+      // dessen übrige Adressen gehören zur selben Person
+      if (card && !byCard.has(card)) {
+        byCard.set(card, known);
+      }
+      continue;
+    }
+    const same = card && byCard.get(card);
     if (same) {
       same.addresses.push(address);
+      seen.set(key, same);
       continue;
     }
     if (rows.length >= SEARCH_SUGGEST_PERSONS) {
       continue; // (weitere Adressen schon gezeigter Personen zählen noch)
     }
+    const name = (p.name || "").trim();
     const row = { kind: "person", value: address, name: name || address, addresses: [address] };
     rows.push(row);
-    if (name) {
-      byName.set(name.toLowerCase(), row);
+    seen.set(key, row);
+    if (card) {
+      byCard.set(card, row);
     }
   }
   rows.push({ kind: "subject", value: term });
@@ -91,22 +104,56 @@ function searchRecentAdd(list, text, max = SEARCH_RECENT_MAX) {
 }
 
 // Eingrenzungen als Suchbedingungen: Name des Suchfelds (nsMsgSearchAttrib)
-// und Wert; Unbekanntes und Leeres fällt weg
+// und Wert; Unbekanntes und Leeres fällt weg. Eine Person mit mehreren
+// Adressen sucht nach allen ihren Adressen (values, eine ODER-Gruppe), nie
+// nach dem Namen: der träfe Mails ohne oder mit anderem Anzeigenamen nicht
+// und dafür Namensvettern
 function searchFilterSpecs(filters) {
   const specs = [];
   for (const f of filters || []) {
-    // eine Person mit mehreren Adressen: nach dem Namen suchen (Thunderbird
-    // vergleicht bei From/To/Any Name und Adresse); eine ODER-Gruppe der
-    // Adressen ginge nicht, Suchordner speichern die Bedingungen ohne Klammern
-    const several = f?.kind == "person" && Array.isArray(f.addresses) && f.addresses.length > 1 && (f.name || "").trim();
-    const value = (several || f?.value || "").trim();
     const attrib = f?.kind == "person" ? (SEARCH_PERSON_FIELDS[f.field] || SEARCH_PERSON_FIELDS.from).attrib
       : SEARCH_FILTER_KINDS[f?.kind]?.attrib;
-    if (value && attrib) {
-      specs.push({ attrib, value });
+    const values = [];
+    for (const v of f?.kind == "person" && Array.isArray(f.addresses) ? [f.value, ...f.addresses] : [f?.value]) {
+      const value = (typeof v == "string" ? v : "").trim();
+      if (value && !values.some(x => x.toLowerCase() == value.toLowerCase())) {
+        values.push(value);
+      }
+    }
+    if (values.length && attrib) {
+      specs.push(values.length > 1 ? { attrib, value: values[0], values } : { attrib, value: values[0] });
     }
   }
   return specs;
+}
+
+// Klammern für die Suchbedingungen: Thunderbird wertet eine Liste ohne
+// Klammern der Reihe nach aus, (((a ODER b) UND c) ODER d) – eine zweite
+// ODER-Gruppe (Adressen einer Person nach dem freien Text) gälte dann für
+// alles davor. Gruppe = eine Bedingung und die direkt folgenden mit ODER;
+// die Gruppen werden mit UND verbunden. Setzt beginsGrouping/endsGrouping
+// und liefert true, wenn eine ODER-Gruppe nicht am Anfang steht (nur dann
+// rechnet die Liste ohne Klammern falsch). Suchordner speichern die Klammern
+// nicht, die Ansicht braucht dann diese Bedingungen (searchViewTerms)
+function searchGroupTerms(terms) {
+  let needed = false;
+  const list = Array.from(terms || []);
+  for (let i = 0; i < list.length;) {
+    let end = i;
+    while (end + 1 < list.length && !list[end + 1].booleanAnd) {
+      end++;
+    }
+    list[i].booleanAnd = true;
+    for (let k = i; k <= end; k++) {
+      list[k].beginsGrouping = k == i && end > i;
+      list[k].endsGrouping = k == end && end > i;
+    }
+    if (end > i && i > 0) {
+      needed = true;
+    }
+    i = end + 1;
+  }
+  return needed;
 }
 
 // Kapsel im Feld: Bezeichnung (grau) und Begriff, z. B. „Subject“ + „rechnung“,
@@ -155,9 +202,15 @@ class EnhancerSuchvorschlag {
         search.startSearch(text, "{}", null, {
           onSearchResult(s, result) {
             for (let i = 0; i < result.matchCount; i++) {
+              // Kontakt dazu: seine Adressen gehören in eine Zeile
+              let card = "";
+              try {
+                const c = result instanceof Ci.nsIAbAutoCompleteResult ? result.getCardAt(i) : null;
+                card = c ? `${c.directoryUID || ""}/${c.UID || ""}` : "";
+              } catch {} // gewollt: Ergebnis ohne Kontakt (andere Suche), jede Adresse für sich
               for (const a of MailServices.headerParser.makeFromDisplayAddress(result.getValueAt(i))) {
                 if (a.email?.includes("@")) {
-                  found.push({ name: a.name || "", address: a.email });
+                  found.push({ name: a.name || "", address: a.email, card });
                 }
               }
             }

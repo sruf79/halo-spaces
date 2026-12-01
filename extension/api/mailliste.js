@@ -151,8 +151,21 @@ class EnhancerMailliste {
       return messages.find(m => m.folder && !m.folder.getFlag(F.Trash) && !m.folder.getFlag(F.Junk)) || messages[0];
     };
     pane.displayMessages = function (messages = []) {
-      conv.hide();
       const copy = copyOf(messages);
+      // dieselbe Zeile aus Kopien erneut gemeldet (die Suche erneuert ihre
+      // Treffer: zweite Stufe mit dem Text, weitere Kopien gefunden): die Mail
+      // steht schon da – nicht neu laden, sonst blitzte Thunderbirds
+      // ungestalteter Mailkopf auf (Absenderbild und Betreff an anderer Stelle)
+      const mb = win.document.getElementById("messageBrowser");
+      const kept = conv.copies;
+      if (copy?.messageId && kept?.messageId == copy.messageId && mb && !mb.hidden &&
+          messages.some(m => m?.folder == kept.folder && m.messageKey == kept.messageKey) &&
+          mb.contentWindow?.gMessage?.messageId == copy.messageId &&
+          win.document.getElementById("multiMessageBrowser")?.hidden !== false) {
+        conv.refreshToolbar();
+        return undefined;
+      }
+      conv.hide();
       if (copy?.folder) {
         if (conv.enabled()) {
           pane.classList.add("mc-conv-pending");
@@ -745,8 +758,39 @@ class EnhancerMailliste {
       }
     });
     mo.observe(tree, { subtree: true, characterData: true, childList: true });
+    // Antwort in eine ältere Konversation bei einer Sortierung, die nicht nach
+    // Datum geht (z. B. nach Stern, „Markiert zuerst“): Thunderbird hängt die
+    // Mail an den Faden, lässt ihn aber an seinem alten Platz weit unten – erst
+    // ein Neuaufbau (Ordnerwechsel) rückt ihn nach oben. Betrifft jeden Ordner,
+    // spürbar vor allem in „All Inboxes“. Hier gleich neu sortieren
+    // viele Mails auf einmal (Abgleich): einmal für alle sortieren
+    let resort = 0, arrived = [];
+    const threadArrival = hdr => {
+      const view = win.gDBView, wrapper = win.gViewWrapper;
+      if (!view || !wrapper?.showThreaded || view.sortType == Ci.nsMsgViewSortType.byDate) {
+        return;
+      }
+      if (hdr.folder != win.gFolder && !(wrapper._underlyingFolders || []).includes(hdr.folder)) {
+        return;
+      }
+      arrived.push(hdr);
+      resort ||= win.setTimeout(() => {
+        const hdrs = arrived;
+        resort = 0;
+        arrived = [];
+        try {
+          // nur, wenn eine Mail zu einem Faden mit älteren Mails gehört
+          if (hdrs.some(h => (win.gDBView?.getThreadContainingMsgHdr(h)?.numChildren ?? 0) > 1)) {
+            this.resortView(win);
+          }
+        } catch (e) {
+          log("resort arrival", e);
+        }
+      }, 200);
+    };
     const listener = {
       msgAdded: hdr => {
+        threadArrival(hdr);
         if (hdr.folder != win.gFolder || motionMs(250) <= 1) {
           return;
         }
@@ -769,6 +813,39 @@ class EnhancerMailliste {
       MailServices.mfn.removeListener(listener);
       delete tree.__mcArrivals;
     });
+  }
+
+  // Liste in gleicher Sortierung neu einordnen (Auswahl und gewählte Mail
+  // bleiben). Dieselbe Sortierung noch einmal ist in Thunderbird wirkungslos –
+  // daher kurz nach der Nebensortierung, dann wieder nach der Hauptsortierung;
+  // so bleibt auch die Nebensortierung samt Richtung erhalten. In
+  // Sammel- und Suchordnern klappt Thunderbirds Sortieren alle Fäden auf –
+  // zugeklappte Fäden danach wieder zuklappen
+  resortView(a3) {
+    const view = a3?.gDBView, wrapper = a3?.gViewWrapper;
+    if (!view || !wrapper) {
+      return;
+    }
+    const T = Ci.nsMsgViewSortType;
+    const order = view.sortOrder, column = wrapper.primarySortColumnId;
+    let [type2, order2] = [view.secondarySortType, view.secondarySortOrder];
+    if (type2 == view.sortType || type2 == T.byNone || type2 == T.byCustom) {
+      [type2, order2] = [view.sortType == T.byDate ? T.byId : T.byDate, Ci.nsMsgViewSortOrder.descending];
+    }
+    const closed = [];
+    for (let i = 0; i < view.rowCount; i++) {
+      if (view.isContainer(i) && !view.isContainerOpen(i)) {
+        closed.push(view.getMsgHdrAt(i));
+      }
+    }
+    view.sort(type2, order2);
+    wrapper.sort(column, order);
+    for (const hdr of closed) {
+      const i = view.findIndexOfMsgHdr(hdr, false);
+      if (i >= 0 && view.isContainer(i) && view.isContainerOpen(i)) {
+        view.toggleOpenState(i);
+      }
+    }
   }
 
   // Schnellfilter-Leiste nie zeigen: Thunderbirds Befehle dafür (Knopf in
@@ -1094,6 +1171,10 @@ class EnhancerMailliste {
     // anderen Ordner gewählt, während gesucht wurde: wie Apple Mail dort
     // weitersuchen (Sammelordner: wieder in allen Postfächern)
     const leave = () => {
+      // Suchordner geöffnet: Klammern der Bedingungen wiederherstellen
+      if (self.isSearchFolder(win.gFolder)) {
+        self.searchGroupView(win);
+      }
       if ((self.mailSearchTerm || self.mailSearchFilters?.length) && win.gFolder && !self.isSearchFolder(win.gFolder)) {
         self.searchAllMailboxes = false; // Suche aus dem Kontakt: jetzt im gewählten Ordner
         self.searchPrevURI = win.gFolder.URI;
@@ -1410,7 +1491,10 @@ class EnhancerMailliste {
         const gmail = /^imap:\/\/[^/]*@?imap\.(gmail|googlemail)\.com\//i.test(li.uri || "");
         const directChild = folder?.parent && (folder.parent.isServer || /^\[(Gmail|Google Mail)\]$/.test(folder.parent.name));
         if (gmail && directChild && !roleOf(folder)) {
-          if (/^(Markiert|Mit Stern|Starred|Notes|Notizen)$/i.test(folder.name)) {
+          // Gmails eigener Ordner „Markiert“ liegt immer unter „[Gmail]“; ein
+          // gleichnamiges eigenes Label direkt unter dem Konto bleibt sichtbar
+          const inGmailBox = /^\[(Gmail|Google Mail)\]$/.test(folder.parent.name || "");
+          if ((inGmailBox && /^(Markiert|Mit Stern|Starred)$/i.test(folder.name)) || /^(Notes|Notizen)$/i.test(folder.name)) {
             setAttr(li, "data-mc-hide", true);
             continue;
           }

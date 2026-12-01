@@ -1444,6 +1444,11 @@ function isFieldLabel(el) {
   if (ctrl && ctrl.matches(FIELD_SEL)) {
     return true;
   }
+  // Zusammenfassung der Konto-Assistenten: Beschriftung vor ihrem Wert
+  // („account.name.label“ vor „account.name.text“)
+  if (el.id?.endsWith(".label") && doc.getElementById(el.id.slice(0, -6) + ".text")) {
+    return true;
+  }
   // Feld in einer eigenen Spalte, das sich auf diese Beschriftung bezieht
   // (Bild-Dialog: Option „Alternate text“ links, Feld rechts)
   const labelled = el.id && doc.querySelector(`[aria-labelledby~="${doc.defaultView.CSS.escape(el.id)}"]`);
@@ -1524,6 +1529,63 @@ function restoreFieldColons() {
     } catch {}
   }
   colonDocs.clear();
+}
+
+// Neuer Kalender wie die übrigen kleinen Assistenten (Variante A, Maintainer
+// 16.11.2026): Überschrift aus dem Fenstertitel (mc-title, Gestaltung in
+// spaces.css), Cancel links, Back und Hauptknopf rechts, das Fenster so hoch
+// wie die höchste der drei Hauptseiten (Art wählen, lokal, im Netz) statt
+// Thunderbirds fester Mindesthöhe von 380 px mit großer Leerfläche. Läuft im
+// load-Ereignis direkt nach dem des Dialogs.
+//
+// Bauregel Höhe (Linux-VM, 30.11.2026): nicht beim load-Ereignis messen und
+// nachträglich verkleinern. Unter Linux und Windows bemisst der Dialog sein
+// Fenster erst nach allen load-Handlern (dialog.js _postLoadInit, direkte
+// Aufgabe), beim load-Ereignis ist es dort noch 1 px hoch; und Thunderbirds
+// Mindesthöhe von 380 px am Wurzelelement bleibt unter GTK Grenze des
+// Fensters und zieht es nach jedem Verkleinern wieder auf 380 px. Daher gilt
+// diese Mindesthöhe von Anfang an nicht (spaces.css), und während des
+// Bemessens steht der Dialog im Zustand mc-sizing: die drei Hauptseiten
+// liegen unsichtbar übereinander, ohne 100vh, so dass Thunderbirds eigenes
+// sizeToContent gleich die richtige Höhe findet. Unter macOS hat der Dialog
+// schon im eigenen load-Handler bemessen, dort wird einmal nachbemessen (vor
+// dem ersten Bild). Danach endet mc-sizing; die Seiten nach der Suche im Netz
+// behalten ihre Listen (100vh, die Liste füllt die Seite wie bei Thunderbird).
+function calendarCreationLayout(win) {
+  const doc = win.document, dlg = doc.getElementById("calendar-creation-dialog");
+  if (!dlg || dlg.hasAttribute("mc-title")) {
+    return;
+  }
+  if (doc.title) {
+    dlg.setAttribute("mc-title", doc.title);
+  }
+  for (const [type, order] of [["cancel", -1], ["extra2", 1], ["accept", 2]]) {
+    const b = dlg.getButton?.(type);
+    if (b) {
+      b.style.order = order;
+    }
+  }
+  // Seiten übereinander im Raster des Inhaltsbereichs (Schatten-DOM des
+  // Dialogs); 13 px Zugabe ergeben mit dem Abstand der Seite 20 px Luft über
+  // der Knopfzeile (30 px bis zu den Knöpfen) auf der höchsten Seite
+  const box = dlg.shadowRoot?.querySelector('[part="content-box"]');
+  if (!box) {
+    return;
+  }
+  dlg.setAttribute("mc-sizing", "true");
+  box.style.display = "grid";
+  box.style.paddingBlockEnd = "13px";
+  if (IS_MAC) {
+    win.sizeToContent();
+  }
+  // die Mindesthöhe des Fensters (statt Thunderbirds 380 px, spaces.css) ist
+  // danach die bemessene Höhe
+  Services.tm.dispatchDirectTaskToCurrentThread(() => {
+    doc.documentElement.style.setProperty("--mt-calendar-creation-min", `${Math.floor(doc.documentElement.getBoundingClientRect().height)}px`);
+    dlg.removeAttribute("mc-sizing");
+    box.style.removeProperty("display");
+    box.style.removeProperty("padding-block-end");
+  });
 }
 
 // Add-ons-Verwaltung: Im Menü „…“ einer Karte steht „Remove“ wie im Vorbild
@@ -1906,6 +1968,20 @@ function decorateInvitation(target) {
   }
 }
 
+// Aufräumer für Teile ohne eigene restorers-Liste (Anhangs-Kacheln, Höhe kurzer Mails): stop() ruft sie auf,
+// sonst liefen ihre Beobachter nach Deaktivieren oder Update ohne Neustart mit dem alten Code weiter. Ein
+// Eintrag je Dokument, er fällt beim Entladen des Dokuments wieder heraus
+const DOC_CLEANUPS = new Set();
+function onStop(win, fn) {
+  const drop = () => DOC_CLEANUPS.delete(entry);
+  const entry = () => {
+    win.removeEventListener("unload", drop);
+    fn();
+  };
+  DOC_CLEANUPS.add(entry);
+  win.addEventListener("unload", drop, { once: true });
+}
+
 // Die Liste baut Thunderbird erst nach „MsgLoaded“ fertig – daher über einen
 // Beobachter der Liste
 function decorateAttachments(target) {
@@ -2029,11 +2105,31 @@ function decorateAttachments(target) {
     };
     // (für das Fenster einer geöffneten Mail: Höhe gleich beim Umschalten)
     view.__mcFitHeight = fitHeight;
-    new win.MutationObserver(update).observe(list, { childList: true });
-    new win.MutationObserver(bigIcons).observe(list, { subtree: true, attributes: true, attributeFilter: ["srcset"] });
-    new win.MutationObserver(tips).observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["name", "hidden"] });
-    new win.MutationObserver(fitHeight).observe(view, { attributeFilter: ["class"] });
-    new win.ResizeObserver(fitHeight).observe(list);
+    const watchers = [
+      [new win.MutationObserver(update), list, { childList: true }],
+      [new win.MutationObserver(bigIcons), list, { subtree: true, attributes: true, attributeFilter: ["srcset"] }],
+      [new win.MutationObserver(tips), list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["name", "hidden"] }],
+      [new win.MutationObserver(fitHeight), view, { attributeFilter: ["class"] }],
+      [new win.ResizeObserver(fitHeight), list],
+    ];
+    for (const [obs, node, opts] of watchers) {
+      obs.observe(node, opts);
+    }
+    onStop(win, () => {
+      watchers.forEach(([obs]) => obs.disconnect());
+      for (const item of list.querySelectorAll(":scope > .attachmentItem")) {
+        item.querySelector(":scope > .mc-att-save")?.remove();
+        const text = item.querySelector(":scope > .mc-att-text");
+        if (text) {
+          text.before(...text.querySelectorAll(".attachmentcell-name, .attachmentcell-extension, .attachmentcell-size"));
+          text.remove();
+        }
+      }
+      view.removeAttribute("mc-single");
+      view.style.removeProperty("--mt-att-cols-right");
+      delete view.__mcFitHeight;
+      delete list.__mcDecorated;
+    });
     update();
   } catch (e) {
     log("attachments decorate error", e);
@@ -2091,27 +2187,44 @@ function fitShortMessage(target) {
         }
       }
     };
-    const later = () => win.requestAnimationFrame(apply);
+    // (nach stop() nichts mehr anpassen: Zeitgeber und Beobachter der alten Version liefen sonst weiter)
+    const later = () => win.requestAnimationFrame(() => box.__mcShortFit && apply());
     // neue Mail: erst ohne feste Höhe messen
     mp.style.removeProperty("flex");
     mp.style.removeProperty("height");
-    later();
-    win.setTimeout(apply, 300);
     if (!box.__mcShortFit) {
-      box.__mcShortFit = new win.ResizeObserver(later);
-      box.__mcShortFit.observe(box);
+      const state = { ro: new win.ResizeObserver(later), inner: null };
+      box.__mcShortFit = state;
+      state.ro.observe(box);
       const view = doc.getElementById("attachmentView");
       if (view) {
-        box.__mcShortFit.observe(view);
+        state.ro.observe(view);
       }
+      onStop(win, () => {
+        state.ro.disconnect();
+        state.inner?.();
+        delete box.__mcShortFit;
+        mp.style.removeProperty("flex");
+        mp.style.removeProperty("height");
+      });
     }
+    later();
+    win.setTimeout(() => box.__mcShortFit && apply(), 300);
     const iw = mp.contentWindow;
     const mdoc = mp.contentDocument;
     if (iw && mdoc && !mdoc.__mcShortFit) {
       mdoc.__mcShortFit = true;
-      // nachgeladene Bilder, aufgeklappte Zitate
-      new iw.ResizeObserver(later).observe(mdoc.body || mdoc.documentElement);
+      // nachgeladene Bilder, aufgeklappte Zitate (nur die gerade gezeigte Mail; ihr Dokument geht mit der nächsten)
+      const ro = new iw.ResizeObserver(later);
+      ro.observe(mdoc.body || mdoc.documentElement);
       mdoc.addEventListener("load", later, true);
+      box.__mcShortFit.inner = () => {
+        try {
+          ro.disconnect();
+          mdoc.removeEventListener("load", later, true);
+          delete mdoc.__mcShortFit;
+        } catch {} // gewollt: Dokument der Mail schon entladen
+      };
     }
   } catch {} // gewollt: Mail schon entladen, keine Anpassung nötig
 }
@@ -3671,13 +3784,19 @@ function hookMenubar(win, restorers) {
   // ganze Menüs ohne Aufgabe
   const offMenus = ["menu_Go", "menu_Event_Task", "tasksMenu"].map($).filter(Boolean);
   const managed = ["menu_FilePopup", "menu_EditPopup", "menu_View_Popup", "messageMenuPopup", "menu_HelpPopup"].map($).filter(Boolean);
+  // Ursprünglicher Zustand jedes Eintrags, den wir ein- oder ausblenden (auch beim Öffnen der Menüs), damit
+  // Deaktivieren ihn zurückstellt
   const offState = new Map();
-  const hide = (el, on) => {
+  const remember = el => {
     if (!offState.has(el)) {
       offState.set(el, el.hidden);
     }
+  };
+  const hide = (el, on) => {
+    remember(el);
     el.hidden = on;
   };
+  let starState = null;
   const sweep = () => {
     for (const m of offMenus) {
       hide(m, true);
@@ -3721,7 +3840,7 @@ function hookMenubar(win, restorers) {
       for (const id of ["viewSortMenu", "viewMessageViewMenu", "viewMessagesMenu", "menu_FolderViews"]) {
         const el = $(id);
         if (el) {
-          el.hidden = false; // Thunderbird blendet „Messages“ als alte Ansicht aus
+          hide(el, false); // Thunderbird blendet „Messages“ als alte Ansicht aus
           el.setAttribute("disabled", String(!mail));
         }
       }
@@ -3760,7 +3879,7 @@ function hookMenubar(win, restorers) {
       const set = (id, on) => {
         const el = $(id);
         if (el) {
-          el.hidden = !on;
+          hide(el, !on);
         }
       };
       set("markReadMenuItem", unread);
@@ -3769,10 +3888,11 @@ function hookMenubar(win, restorers) {
       set("menu_markAsNotJunk", junk);
       // „Reply“ für Mails, „Reply to Sender“ zeigt Thunderbird nur bei Newsgroups
       if (!$("replySenderMainMenu")?.hidden && !$("replyMainMenu")?.hidden) {
-        $("replySenderMainMenu").hidden = true;
+        hide($("replySenderMainMenu"), true);
       }
       const star = $("markFlaggedMenuItem");
       if (star) {
+        starState ??= [star, star.getAttribute("type")]; // (Beschriftung stellt relabeled zurück)
         star.removeAttribute("type");
         star.setAttribute("label", tr(hdrs[0]?.isFlagged ? "Remove Star" : "Star"));
       }
@@ -3800,6 +3920,12 @@ function hookMenubar(win, restorers) {
     doc.removeEventListener("popupshowing", onShowing);
     for (const [el, hidden] of offState) {
       el.hidden = hidden;
+    }
+    if (starState) {
+      const [star, type] = starState;
+      if (type != null) {
+        star.setAttribute("type", type);
+      }
     }
     for (const [el, label, l10n, key] of relabeled) {
       if (label != null) {
@@ -3924,6 +4050,8 @@ function hookTaskView(win, restorers) {
     syncTaskListFilter(win);
   };
   Services.prefs.addObserver(TASK_VIEW_PREF, prefObs);
+  // geschlossenes Hauptfenster: gleich austragen, nicht erst beim Deaktivieren
+  win.addEventListener("unload", () => Services.prefs.removeObserver(TASK_VIEW_PREF, prefObs), { once: true });
   apply();
   restorers?.push(() => {
     ro.disconnect();
@@ -5106,7 +5234,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   // hervorgehoben wird; Thunderbird öffnet das Menü dann nicht mehr von allein, also hier
   const completeBtn = doc.getElementById("task-actions-markcompleted");
   const completeArrow = completeBtn?.querySelector(".toolbarbutton-menubutton-dropmarker");
-  completeArrow?.addEventListener("mousedown", event => {
+  const onCompleteArrow = event => {
     const popup = completeBtn.querySelector("menupopup");
     if (event.button != 0 || completeBtn.disabled || !popup) {
       return;
@@ -5118,7 +5246,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     } else {
       popup.openPopup(completeBtn, "after_start");
     }
-  });
+  };
+  completeArrow?.addEventListener("mousedown", onCompleteArrow);
   const openBtn = solo ? null : btn("mcTaskOpenWindow", "Open in New Window");
   const moreBtn = btn("mcTaskMore", "More");
   moreBtn.setAttribute("aria-haspopup", "menu");
@@ -5250,6 +5379,8 @@ function hookTaskInfo(win, restorers, solo = null) {
   win.addEventListener("keydown", onKey, true);
   restorers.push(() => {
     win.removeEventListener("keydown", onKey, true);
+    // (sonst hängt nach einem Update ohne Neustart ein zweiter Listener am Pfeil, das Menü geht auf und gleich wieder zu)
+    completeArrow?.removeEventListener("mousedown", onCompleteArrow);
     moreMenu?.remove();
     openBtn?.remove();
     moreBtn.remove();
@@ -6115,6 +6246,7 @@ function hookTaskCards(win, restorers) {
   });
   const prefObs = () => schedule();
   Services.prefs.addObserver(TASK_VIEW_PREF, prefObs);
+  win.addEventListener("unload", () => Services.prefs.removeObserver(TASK_VIEW_PREF, prefObs), { once: true });
   // Suchbegriff geändert: Markierungen neu (auch wenn die Treffer gleich bleiben)
   const filterField = doc.getElementById("task-text-filter-field");
   filterField?.addEventListener("input", schedule);
@@ -8483,6 +8615,18 @@ class CardEnhancer {
             const cw = doc.defaultView;
             cw.addEventListener("DOMContentLoaded", () => cardWindow(cw), { once: true });
           }
+          // Neuer Kalender: Überschrift, Knöpfe und Höhe wie die übrigen Assistenten
+          // (load-Handler nach dem des Dialogs, Bauregel bei calendarCreationLayout)
+          if (url.startsWith("chrome://calendar/content/calendar-creation.xhtml") && doc.defaultView) {
+            const cw = doc.defaultView;
+            cw.addEventListener("DOMContentLoaded", () => cw.addEventListener("load", () => {
+              try {
+                calendarCreationLayout(cw);
+              } catch (e) {
+                log("calendar creation layout error", String(e).slice(0, 120));
+              }
+            }, { once: true }), { once: true });
+          }
           // Erinnerungen: Fenster so hoch wie die Einträge (Thunderbird merkt
           // sich sonst eine feste Größe – bei einem Eintrag viel Leerraum)
           if (url.startsWith("chrome://calendar/content/calendar-alarm-dialog.xhtml") && doc.defaultView) {
@@ -8493,7 +8637,7 @@ class CardEnhancer {
           if (url.startsWith("chrome://calendar/content/calendar-error-prompt.xhtml") && doc.defaultView && AlarmAlerts.quietWriteError(doc.defaultView)) {
             return;
           }
-          if (!/^(chrome:\/\/(messenger|calendar|messenger-newsblog)\/|about:(addressbook|preferences|addons|accountsettings|accountsetup|message|3pane))/.test(url)) {
+          if (!/^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(addressbook|preferences|addons|accountsettings|accountsetup|message|3pane))/.test(url)) {
             return;
           }
           const win = doc.defaultView;
@@ -8502,7 +8646,7 @@ class CardEnhancer {
           }
           // Beschriftungen ohne Doppelpunkt in Fenstern, Dialogen und Einstellungen
           // (nicht Hauptfenster, Mailansicht, Adressbuch und Verfassen-Fenster)
-          if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog)\/|about:(preferences|accountsettings))/.test(url) &&
+          if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(preferences|accountsettings))/.test(url) &&
               !/^chrome:\/\/messenger\/content\/(messenger|messageWindow|messengercompose\/messengercompose)\.xhtml/.test(url)) {
             win.addEventListener("DOMContentLoaded", () => hookFieldColons(win), { once: true });
           }
@@ -9211,6 +9355,9 @@ class CardEnhancer {
     };
     this.statusMinUpdaters ??= new Set();
     this.statusMinUpdaters.add(updateStatusMin);
+    // gemeinsame Listen am Enhancer: ein geschlossenes Hauptfenster trägt sich
+    // gleich aus, nicht erst beim Deaktivieren (hielte sonst das tote Fenster fest)
+    w.addEventListener("unload", () => this.statusMinUpdaters?.delete(updateStatusMin), { once: true });
     this.restorers.push(() => {
       this.statusMinUpdaters?.delete(updateStatusMin);
       const status = w.document.getElementById("status-bar");
@@ -9709,6 +9856,7 @@ class CardEnhancer {
     });
     this.sideEdgeUpdaters ??= new Set();
     this.sideEdgeUpdaters.add(updateSideEdge);
+    w.addEventListener("unload", () => this.sideEdgeUpdaters?.delete(updateSideEdge), { once: true });
     const sideRO = new w.ResizeObserver(updateSideEdge);
     // (chat-view-toolbox: andere Breite der Chat-Knöpfe, z. B. neuer Statustext)
     // (unifiedToolbarContent: Innenabstand für das Hinweis-Symbol einer Add-on-Installation, siehe Mail-Layout)
@@ -11833,6 +11981,7 @@ class CardEnhancer {
       };
       markThanks();
       Thanks.listeners.add(markThanks);
+      w.addEventListener("unload", () => Thanks.listeners.delete(markThanks), { once: true });
       this.restorers.push(() => {
         Thanks.listeners.delete(markThanks);
         sep.remove();
@@ -13475,10 +13624,16 @@ class CardEnhancer {
         Services.prefs.addObserver(GLOW_PREF, glowSoon);
         this.sideEdgeUpdaters ??= new Set();
         this.sideEdgeUpdaters.add(glowSoon);
-        this.restorers.push(() => {
-          mo.disconnect();
+        // geschlossenes Hauptfenster: Beobachter gleich austragen (nicht erst beim Deaktivieren)
+        const unglow = () => {
           Services.prefs.removeObserver(GLOW_PREF, glowSoon);
           this.sideEdgeUpdaters?.delete(glowSoon);
+        };
+        w.addEventListener("unload", unglow, { once: true });
+        this.restorers.push(() => {
+          mo.disconnect();
+          unglow();
+          w.removeEventListener("unload", unglow);
           delete bar.__mcGlowMo;
           w.removeEventListener("resize", glowSoon);
           w.cancelAnimationFrame(glowFrame);
@@ -13825,11 +13980,7 @@ class CardEnhancer {
           const view = a3?.gDBView;
           try {
             if (view && view.sortType == Ci.nsMsgViewSortType.byFlagged) {
-              // gleiche Sortierung noch einmal ist in Thunderbird wirkungslos –
-              // kurz nach Datum, dann wieder nach Stern
-              const order = view.sortOrder, column = a3.gViewWrapper.primarySortColumnId;
-              view.sort(Ci.nsMsgViewSortType.byDate, order);
-              a3.gViewWrapper.sort(column, order);
+              this.resortView(a3);
             }
           } catch (e) {
             log("resort starred", e);
@@ -15699,9 +15850,19 @@ class CardEnhancer {
         }
       }
     };
+    // Nach stop() (Deaktivieren, Update ohne Neustart) dürfen verspätete Zeitgeber nichts mehr neu einhängen
+    let stopped = false;
+    this.restorers.push(() => {
+      stopped = true;
+    });
+    const later = (fn, ms) => w.setTimeout(() => stopped || fn(), ms);
     scan();
     let runs = 0;
     const interval = w.setInterval(() => {
+      if (stopped) {
+        w.clearInterval(interval);
+        return;
+      }
       scan();
       if (++runs >= 30) {
         w.clearInterval(interval);
@@ -15709,10 +15870,13 @@ class CardEnhancer {
     }, 1000);
     const monitor = {
       monitorName: "mail-cards",
-      onTabOpened: () => w.setTimeout(scan, 300),
+      onTabOpened: () => later(scan, 300),
       onTabSwitched: () => {
+        if (stopped) {
+          return;
+        }
         scan(); // ruft markTab() selbst auf
-        w.setTimeout(hookEscape, 800); // Inhalt des neuen Tabs ist evtl. erst jetzt geladen
+        later(hookEscape, 800); // Inhalt des neuen Tabs ist evtl. erst jetzt geladen
       },
       onTabTitleChanged() {},
       onTabClosing() {},
@@ -15725,7 +15889,7 @@ class CardEnhancer {
         tabmail.registerTabMonitor(monitor);
         this.restorers.push(() => tabmail.unregisterTabMonitor(monitor));
       } else {
-        w.setTimeout(attach, 500);
+        later(attach, 500);
       }
     };
     attach();
@@ -15749,6 +15913,20 @@ class CardEnhancer {
       } catch {} // Kandidat fürs Protokoll: Zurücksetzen beim Entladen fehlgeschlagen (Fenster schon geschlossen ist gewollt)
     }
     this.windows.clear();
+    for (const cleanup of [...DOC_CLEANUPS]) {
+      try {
+        cleanup();
+      } catch {} // gewollt: Dokument schon entladen, übrige Aufräumer laufen weiter
+    }
+    DOC_CLEANUPS.clear();
+    // offene Aufgabenfenster schließen: sie liefen sonst mit dem alten Code weiter, ihr Kalender-Beobachter
+    // bliebe angemeldet (er geht beim Schließen mit)
+    for (const nw of [...TASK_WINDOWS.values()]) {
+      try {
+        nw.closed || nw.close();
+      } catch {} // gewollt: Fenster schließt sich schon
+    }
+    TASK_WINDOWS.clear();
     // offenes Info-Fenster schließen: es überlebt sonst ein Update ohne Neustart mit der alten Seite und dem
     // alten Code, und „halo.spaces“ im Menü holt nur dieses Fenster nach vorn (mit 3.26.0 fehlte so
     // „Recommend“ bis zum Neustart)

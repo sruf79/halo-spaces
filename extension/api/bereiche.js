@@ -243,7 +243,9 @@ const Weather = {
       this.observer = { observe: () => this.refresh(true) };
       Services.prefs.addObserver(WEATHER_PREF, this.observer);
       Services.prefs.addObserver(WEATHER_PLACE_PREF, this.observer);
-      this.timer = Services.wm.getMostRecentWindow("mail:3pane")?.setInterval(() => this.refresh(), 5 * 60 * 1000);
+      // Zeitgeber im Erweiterungs-Scope, nicht an einem Fenster: schließt das
+      // Fenster, an dem er hing, liefe sonst kein Abruf mehr bis zum Neustart
+      this.timer = setInterval(() => this.refresh(), 5 * 60 * 1000);
       enhancer?.restorers.push(() => this.stop());
     }
     this.show();
@@ -255,9 +257,8 @@ const Weather = {
       Services.prefs.removeObserver(WEATHER_PLACE_PREF, this.observer);
       this.observer = null;
     }
-    for (const w of Services.wm.getEnumerator("mail:3pane")) {
-      w.clearInterval(this.timer);
-    }
+    clearInterval(this.timer);
+    this.timer = null;
     for (const t of this.titles) {
       t.removeAttribute("data-weather");
       t.removeAttribute("data-weather-off");
@@ -423,7 +424,9 @@ const Weather = {
       if (wanted) {
         where = st.for == wanted && st.lat != null ? { lat: st.lat, lon: st.lon, place: st.place } : await this.geocode(win, wanted);
         if (!where) {
-          if (latest()) this.save({ ...st, for: wanted, status: "notfound", time: Date.now(), kind: null });
+          // Koordinaten des alten Orts verwerfen, sonst gälte beim nächsten
+          // Abruf wieder er statt des Hinweises „City not found“
+          if (latest()) this.save({ ...st, for: wanted, status: "notfound", time: Date.now(), kind: null, lat: null, lon: null, place: null });
           this.show();
           return;
         }
@@ -966,6 +969,9 @@ const FifthSpace = {
     const prefs = [FIFTH_PREF, FIFTH_ADDON_PREF, FIFTH_URL_PREF];
     const obs = { observe: later };
     prefs.forEach(p => Services.prefs.addObserver(p, obs));
+    // geschlossenes Hauptfenster: gleich austragen, nicht erst beim Deaktivieren
+    const unobserve = () => prefs.forEach(p => Services.prefs.removeObserver(p, obs));
+    w.addEventListener("unload", unobserve, { once: true });
     apply();
     restorers?.push(() => {
       bar.removeEventListener("click", onBarClick, true);
@@ -973,7 +979,8 @@ const FifthSpace = {
       tm.unregisterTabMonitor(monitor);
       scheme.removeEventListener("change", onScheme);
       mo?.disconnect();
-      prefs.forEach(p => Services.prefs.removeObserver(p, obs));
+      unobserve();
+      w.removeEventListener("unload", unobserve);
       reset();
       for (const t of [...webTabs]) {
         unplaceWeb(t);
@@ -1026,12 +1033,25 @@ const UpdateNote = {
       if (this.pending) {
         btn.dataset.mcTitle ??= btn.getAttribute("title") || "";
         btn.setAttribute("title", tr("halo.spaces {version} is available", { version: this.pending.version }));
+      } else {
+        this.unmark(btn);
       }
     }
     // Einstellungen (falls offen): Punkt am Eintrag „halo.spaces“
     for (const tab of d.getElementById("tabmail")?.tabInfo || []) {
       const cat = tab.browser?.contentDocument?.getElementById("mcCat-" + HALO_PANE);
       cat?.toggleAttribute("mc-update", !!this.pending);
+    }
+  },
+  // ursprünglichen Tooltip der Kachel zurück (kein Update mehr bzw. Deaktivieren)
+  unmark(btn) {
+    if (btn.dataset.mcTitle != null) {
+      if (btn.dataset.mcTitle) {
+        btn.setAttribute("title", btn.dataset.mcTitle);
+      } else {
+        btn.removeAttribute("title");
+      }
+      delete btn.dataset.mcTitle;
     }
   },
   // Kachel „Einstellungen“ führt bei bereitliegendem Update gleich zu halo.spaces
@@ -1054,6 +1074,7 @@ const UpdateNote = {
     restorers.push(() => {
       btn.removeEventListener("click", onClick, true);
       btn.removeAttribute("mc-update");
+      this.unmark(btn);
       delete btn.__mcUpdateHook;
     });
   },

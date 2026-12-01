@@ -1489,6 +1489,17 @@ class EnhancerOberflaeche {
     const res = Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler);
     res.setSubstitution("mailcards", extensionRoot);
     this.restorers.push(() => res.setSubstitution("mailcards", null));
+    // Schrift Inter (Windows, Linux; @font-face in theme.css) als chrome://mailcards/content/…: von
+    // resource:// lädt Thunderbird keine Schriften (NetworkError, gemessen), von chrome:// schon. Nur der
+    // Schriftordner, ohne contentaccessible – Webseiten in Mails erreichen ihn nicht
+    try {
+      const aom = Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup);
+      const fonts = aom.registerChrome(Services.io.newURI("manifest.json", null, extensionRoot),
+        [["content", "mailcards", "vendor/inter/"]]);
+      this.restorers.push(() => fonts.destruct());
+    } catch (e) {
+      log("font chrome error", String(e).slice(0, 120));
+    }
     // Stilblätter mit fester Adresse (Info-Fenster, Einstellungsseite: <link> ohne Version): nach einem
     // Paketwechsel ohne Neustart lieferte Thunderbirds Zwischenspeicher dort noch die alte Fassung – leeren
     try {
@@ -1509,17 +1520,44 @@ class EnhancerOberflaeche {
     }
     this.restorers.push(() => ThemeSheet.removeAll());
     const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
-    // Scrollleisten überall ausblenden – global, damit auch Nachrichtentexte
-    // und Dialoge ohne eigenes Design-Stylesheet erfasst sind
+    // Scrollleisten nur beim Scrollen, plastisch (GitHub #76) – global, damit
+    // auch Nachrichtentexte und Dialoge ohne eigenes Design-Stylesheet erfasst
+    // sind: noscroll.css nimmt sie dort ganz weg, wo der Scrollbereich begrenzt
+    // ist, scrollbar.css (Agent-Stilblatt, nur das erreicht die Teile der
+    // Leiste) zeichnet Griff und Spur
     const noScroll = Services.io.newURI(`resource://mailcards/noscroll.css?v=${extensionVersion}`);
-    if (!sss.sheetRegistered(noScroll, sss.USER_SHEET)) {
-      sss.loadAndRegisterSheet(noScroll, sss.USER_SHEET);
-    }
-    this.restorers.push(() => {
-      if (sss.sheetRegistered(noScroll, sss.USER_SHEET)) {
-        sss.unregisterSheet(noScroll, sss.USER_SHEET);
+    const scrollbar = Services.io.newURI(`resource://mailcards/scrollbar.css?v=${extensionVersion}`);
+    for (const [uri, type] of [[noScroll, sss.USER_SHEET], [scrollbar, sss.AGENT_SHEET]]) {
+      if (!sss.sheetRegistered(uri, type)) {
+        sss.loadAndRegisterSheet(uri, type);
       }
-    });
+      this.restorers.push(() => {
+        if (sss.sheetRegistered(uri, type)) {
+          sss.unregisterSheet(uri, type);
+        }
+      });
+    }
+    // Leisten über dem Inhalt, nur beim Scrollen, auf jedem System und auch bei
+    // der Systemeinstellung „immer“; ausblenden 1 s nach dem Scrollen (wie unter
+    // macOS). Als Vorgabe: eine eigene Einstellung in about:config bleibt.
+    // Eine Vorgabe, die es vorher nicht gab, bleibt beim Zurücknehmen bis zum
+    // Neustart stehen (Vorgaben werden nicht gespeichert): nach deleteBranch
+    // scheiterte unter Thunderbird 153 ESR das erneute setIntPref beim
+    // Aus- und Einschalten mit NS_ERROR_UNEXPECTED, und halo.spaces lud nicht
+    const scrollDefaults = Services.prefs.getDefaultBranch("");
+    for (const [pref, value] of [["ui.useOverlayScrollbars", 1], ["ui.scrollbarFadeBeginDelay", 1000]]) {
+      try {
+        const had = scrollDefaults.getPrefType(pref) == Ci.nsIPrefBranch.PREF_INT;
+        const before = had ? scrollDefaults.getIntPref(pref) : null;
+        scrollDefaults.setIntPref(pref, value);
+        if (had) {
+          this.restorers.push(() => scrollDefaults.setIntPref(pref, before));
+        }
+      } catch (e) {
+        // nie den Start des Designs abbrechen
+        log("scrollbar pref error", pref, String(e).slice(0, 120));
+      }
+    }
     // Textmails in der Systemschrift – schaltet sofort mit der Einstellung um
     const plain = Services.io.newURI(`resource://mailcards/plaintext.css?v=${extensionVersion}`);
     const applyPlain = () => {

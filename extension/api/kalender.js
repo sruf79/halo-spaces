@@ -663,11 +663,23 @@ function hookMultiweekScroll(mv, win, B) {
   // genau an seiner Wochengrenze
   mv.__mcScrollReset = () => {
     if (!shifting) {
+      const off = pos || vis;
       pos = 0;
       vis = 0;
       if (later) {
         (win.cancelIdleCallback || win.clearTimeout).call(win, later);
         later = 0;
+      }
+      // laufendes Einrasten setzte pos sonst wieder auf sein Ziel
+      if (anim) {
+        win.cancelAnimationFrame(anim);
+        anim = 0;
+      }
+      // gleicher geladener Bereich (z. B. „Today“ nach Scrollen innerhalb des
+      // Vorrats): Thunderbird baut dann nicht neu auf, das Raster stünde ohne
+      // dieses Zeichnen weiter an der alten Stelle (Rückmeldung 30.11.2026)
+      if (off) {
+        paint();
       }
     }
   };
@@ -3155,7 +3167,10 @@ function splitSeries(parent, rid) {
   for (const r of hi.getRecurrenceItems()) {
     const c = r.clone();
     if (isRule(c)) {
-      if (!c.isNegative && (c.isByCount || !c.untilDate || c.untilDate.compare(until) > 0)) {
+      // Regel mit Zahl nur kürzen, wenn sie noch Vorkommen ab rid hat – sonst würde
+      // UNTIL sie bis vor rid verlängern (z. B. COUNT=3 und ein späterer Zusatztermin)
+      const byCountReaches = () => r.getOccurrences(start, start, at, 0).filter(d => d.compare(at) < 0).length < c.count;
+      if (!c.isNegative && (c.isByCount ? byCountReaches() : !c.untilDate || c.untilDate.compare(until) > 0)) {
         c.count = 0;
         c.untilDate = until;
       }
@@ -3239,6 +3254,7 @@ function askOccurrenceFollowing(win, item, action) {
 
 function hookFollowingOccurrences(win, restorers) {
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+  const { CalModifyTransaction } = ChromeUtils.importESModule("resource:///modules/CalTransactionManager.sys.mjs");
   const ctrl = win.calendarViewController;
   const origModify = win.modifyEventWithDialog;
   // einmal je Fenster (hookTaskOpen legt seine Hülle darüber oder darunter)
@@ -3248,11 +3264,15 @@ function hookFollowingOccurrences(win, restorers) {
   win.__mcFollowing = true;
   // nur ein Vorkommen eines Termins einer beschreibbaren Serie; der neue
   // Termin-Dialog von Thunderbird (Einstellung, aus) kennt keinen neuen Termin im
-  // Bearbeiten-Modus – dort bleibt alles wie bei Thunderbird
+  // Bearbeiten-Modus – dort bleibt alles wie bei Thunderbird. Einladungen anderer
+  // Organisatoren nie teilen (wie Apple Kalender): die neue Serie hätte eine UID, die der
+  // Organisator nicht kennt, und sein nächstes Update stellte die alte Serie wieder her
   const occurrenceOf = item => {
     try {
       const one = Array.isArray(item) ? (item.length == 1 ? item[0] : null) : item;
+      const invitation = it => it.calendar instanceof Ci.calISchedulingSupport && it.calendar.isInvitation(it);
       return one && one.isEvent() && one.parentItem && one.parentItem != one && one.recurrenceId &&
+        !invitation(one) && !invitation(one.parentItem) &&
         cal.acl.isCalendarWritable(one.calendar) && cal.acl.userCanModifyItem(one.parentItem) &&
         !Services.prefs.getBoolPref("calendar.event.createEditDialog.enabled", false) ? one : null;
     } catch {
@@ -3303,23 +3323,31 @@ function hookFollowingOccurrences(win, restorers) {
     if (!split) {
       return undefined;
     }
-    // Bearbeiten-Dialog für den neuen Teil; erst beim Speichern endet die alte
-    // Serie vor dem Vorkommen und der neue Teil kommt dazu (ein Schritt zum Rückgängigmachen);
-    // „Speichern“ ohne Schließen ein weiteres Mal ändert nur noch den neuen Teil
+    // Bearbeiten-Dialog für den neuen Teil; erst beim Speichern kommt der neue Teil
+    // dazu und erst danach endet die alte Serie vor dem Vorkommen (ein Schritt zum
+    // Rückgängigmachen) – scheitert das Anlegen (z. B. Server lehnt ab), bleibt die alte
+    // Serie unverändert; „Speichern“ ohne Schließen ein weiteres Mal ändert nur noch den neuen Teil
     let added = false;
     const onSave = (newItem, calendar, originalItem, listener, extResponse = null) => {
       if (added) {
-        win.doTransaction("modify", newItem, calendar, originalItem, listener, extResponse);
-        return;
+        return win.doTransaction("modify", newItem, calendar, originalItem, listener, extResponse);
       }
       added = true;
       win.startBatchTransaction();
+      const batch = win.gCalBatchTransaction;
+      let adding;
       try {
-        win.doTransaction("modify", split.head, parent.calendar, parent, null);
-        win.doTransaction("add", newItem, calendar, null, listener, extResponse);
+        adding = win.doTransaction("add", newItem, calendar, null, listener, extResponse);
       } finally {
         win.endBatchTransaction();
       }
+      return adding.then(
+        () => batch.commit(new CalModifyTransaction(split.head, parent.calendar, parent, null)),
+        e => {
+          added = false;
+          throw e;
+        }
+      );
     };
     win.openEventDialog(split.tail, parent.calendar, "modify", onSave, initialDate);
     return undefined;

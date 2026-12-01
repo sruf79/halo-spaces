@@ -703,14 +703,6 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   margin-block-start: 12px !important;
 }
 
-/* Windows/Linux: die Systemschrift ist dort höher, mit 12 px stünde
-   „Repeat“ 1,5 px unter der Mitte der Liste */
-@media not (-moz-platform: macos) {
-  #calendar-event-dialog-recurrence .recurrence-pattern-hbox-label {
-    margin-block-start: 10.5px !important;
-  }
-}
-
 #calendar-event-dialog-recurrence input.input-inline {
   box-sizing: border-box !important;
   height: var(--mt-field-h, 30px) !important;
@@ -1597,6 +1589,7 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   height: 24px !important;
   padding: 0 6px !important;
   border-radius: 6px !important;
+  font-family: var(--mt-font) !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
   background-color: transparent !important;
 }
@@ -1900,7 +1893,6 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   min-width: calc(3 * 240px + 2 * 12px + 32px);
   padding: 8px 16px 12px;
   overflow: auto hidden;
-  scrollbar-width: none;
 }
 
 .mc-tb-col {
@@ -1934,7 +1926,6 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: none;
   padding-bottom: 4px;
 }
 
@@ -6679,23 +6670,17 @@ addon-card .addon-inline-options {
 /* Kopfzeilen: jede Zeile mittig. Beschriftung und Feld so hoch wie die Zeile
    ohne Haarlinie (37 px − Linie), Texte, Pillen und das Absender-Feld darin
    senkrecht mittig. Das Empfängerfeld bekommt oben und unten so viel Luft,
-   dass eine Zeile Pillen mittig steht (Höhe einer Pillenzeile: Mac 26 px,
-   Windows 30 px, Linux 25 px – in der Linux-CI gemessen, mit 30 px stand die
-   erste Pille 2,5 px über der Beschriftung); umbrochene Pillen machen nur das
-   Feld höher, die erste Pillenzeile bleibt auf der Höhe der Beschriftung */
+   dass eine Zeile Pillen mittig steht (Höhe einer Pillenzeile: Mac 26 px
+   in der Systemschrift, Windows und Linux 27 px in Inter – am Mac mit Inter
+   gemessen; früher mit Segoe UI 30 px, Linux 25 px); umbrochene Pillen machen
+   nur das Feld höher, die erste Pillenzeile bleibt auf der Höhe der Beschriftung */
 #MsgHeadersToolbar {
   --mt-compose-line-h: 26px;
 }
 
-@media (-moz-platform: windows) {
+@media not (-moz-platform: macos) {
   #MsgHeadersToolbar {
-    --mt-compose-line-h: 30px;
-  }
-}
-
-@media (-moz-platform: linux) {
-  #MsgHeadersToolbar {
-    --mt-compose-line-h: 25px;
+    --mt-compose-line-h: 27px;
   }
 }
 
@@ -7068,7 +7053,7 @@ addon-card .addon-inline-options {
   background: linear-gradient(180deg, #B4CAE4, #8A97C5) !important;
   color: #fff !important;
   box-shadow: none !important;
-  font: 600 calc(19px * var(--mt-font-scale, 1)) -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
+  font: 600 calc(19px * var(--mt-font-scale, 1)) var(--mt-font) !important;
   letter-spacing: 0 !important;
 }
 
@@ -7900,6 +7885,117 @@ button.wizard-button[disabled] {
   font-weight: 400 !important;
 }
 
+/* Kleine Assistenten (Feed-Konto, Newsgruppen-Konto, neuer Kalender) in der
+   Bauart des Konto-Hubs (Variante A, Maintainer 16.11.2026): Überschrift
+   links 22 px fett, Hilfetext grau 13 px, Beschriftung grau rechtsbündig in
+   einer Spalte vor dem Feld (Doppelpunkt entfernt hookFieldColons), in der
+   Zusammenfassung der Wert in Textfarbe. Die Überschrift der <wizard> liegt
+   im Schatten-DOM, daher ohne Vorfahren-Selektor (wie die Knöpfe oben) */
+.wizard-header-box-text {
+  padding: 0 0 6px !important;
+}
+
+.wizard-header-label {
+  margin-inline-start: 0 !important;
+  font-size: calc(22px * var(--mt-font-scale, 1)) !important;
+  font-weight: 700 !important;
+  color: var(--mt-text) !important;
+}
+
+:is(wizardpage, #calendar-creation-dialog) description {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+wizardpage :is(.awIdentityLabel, #newsServerLabel, #prettyNameLabel, label[id$=".label"]),
+#calendar-creation-dialog th label {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  text-align: end !important;
+}
+
+wizardpage :is(.awIdentityLabel, #newsServerLabel, #prettyNameLabel) {
+  inline-size: 9em !important;
+  margin-inline-end: 8px !important;
+}
+
+wizardpage label[id$=".text"] {
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+/* Feed- und Newsgruppen-Assistent: so hoch wie die höchste Seite (die Seiten
+   liegen im Assistenten übereinander) statt großer Leerfläche über den
+   Knöpfen; Thunderbird setzt den Newsgruppen-Assistenten fest auf 38em */
+#AccountWizard {
+  height: auto !important;
+}
+
+/* dazu die Mindesthöhe aller Assistenten (30em, Thunderbird); der Chat-
+   Assistent mit seiner Netzliste behält sie */
+:is(#FeedAccountWizard, #AccountWizard) wizard {
+  min-height: 0 !important;
+}
+
+/* OpenPGP-Schlüssel erzeugen: Aufbau bleibt; Hilfetexte grau, Hilfetexte
+   und Beschriftungen 13 px wie die Felder daneben (Thunderbird 11 px), die
+   Doppelpunkte entfernt hookFieldColons */
+#openPgpKeyWizardDialog description {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+#openPgpKeyWizardDialog label:not(.dialogheader-title, .text-link) {
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+/* Neuer Kalender: Überschrift aus dem Fenstertitel (mc-title setzt
+   calendarCreationLayout), 22 px fett links über jeder Seite */
+#calendar-creation-dialog[mc-title]::before {
+  content: attr(mc-title);
+  display: block;
+  margin-block-end: 10px;
+  color: var(--mt-text) !important;
+  font-size: calc(22px * var(--mt-font-scale, 1)) !important;
+  font-weight: 700;
+}
+
+/* Neuer Kalender, Höhe: nur während Thunderbird das Fenster bemisst
+   (mc-sizing, calendarCreationLayout) liegen die drei Hauptseiten unsichtbar
+   übereinander (Raster im Inhaltsbereich des Dialogs setzt
+   calendarCreationLayout, ::part erreicht ihn aus diesem Stilblatt nicht),
+   ohne die feste Mindesthöhe von 380 px und ohne 100vh; das Fenster wird so
+   hoch wie die höchste Seite mit 20 px Luft über der Knopfzeile. Danach gilt wieder Thunderbirds Aufbau (eine Seite, 100vh), die
+   Fensterhöhe bleibt */
+/* die Mindesthöhe von 380 px (Stil am Wurzelelement) gilt von Anfang an
+   nicht: unter Linux bleibt sie sonst als Grenze des Fensters stehen und
+   zieht es nach dem Bemessen wieder auf 380 px (Linux-VM, 30.11.2026); nach
+   dem Bemessen ist die Mindesthöhe die Fensterhöhe (--mt-calendar-creation-min) */
+:root:has(> body > #calendar-creation-dialog) {
+  min-height: var(--mt-calendar-creation-min, 0px) !important;
+}
+
+#calendar-creation-dialog[mc-sizing] {
+  height: auto !important;
+}
+
+#calendar-creation-dialog[mc-sizing] > * {
+  grid-area: 1 / 1 !important;
+}
+
+#calendar-creation-dialog[mc-sizing] > :is(#panel-select-calendar-type, #panel-local-calendar-settings, #panel-network-calendar-settings)[hidden] {
+  visibility: hidden !important;
+}
+
+#calendar-creation-dialog[mc-sizing] > vbox:is(#panel-select-calendar-type, #panel-local-calendar-settings)[hidden] {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+#calendar-creation-dialog[mc-sizing] > #panel-network-calendar-settings[hidden] {
+  display: table !important;
+}
+
 /* Eingabefelder und Auswahllisten in Dialogen und Assistenten. Der Account
    Hub (dialog.account-hub-dialog) bleibt außen vor: er hat einen eigenen
    Abschnitt („Konto einrichten und Adressbuch hinzufügen“) mit Beschriftung
@@ -7916,6 +8012,14 @@ button.wizard-button[disabled] {
   border-radius: var(--mt-radius-field, 7px) !important;
   background-color: var(--mt-window) !important;
   box-shadow: none !important;
+}
+
+/* Zahlenfelder in Dialogen (OpenPGP: „Key expires in“) 30 px wie die übrigen
+   Felder; die Feldregel der Dialoge davor zählt content-box und machte sie
+   mit border-box nur 24 px hoch */
+:is(dialog, wizard) input[type="number"]:is(.size2, .size3, .size4, .size5) {
+  min-height: var(--mt-field-h, 30px) !important;
+  padding-block: 0 !important;
 }
 
 /* Suchfelder in Dialogen (Gespeicherte Passwörter, Cookies und weitere
@@ -10091,8 +10195,9 @@ menupopup menucaption {
 }
 
 /* ---------- App-Menü (≡) ---------- */
-/* Dichte als macOS-Segmentschalter: graue Spur, gewähltes Segment als
-   weiße Kapsel mit leichtem Schatten statt blau gefüllter Kachel */
+/* Dichte als Segmentschalter wie die übrigen (Schnellfenster): graue Spur
+   als Kapsel, gewähltes Segment als helle Kapsel (--mt-segment-selected)
+   mit leichtem Schatten statt blau gefüllter Kachel */
 #appMenu-uiDensity-controls > .subviewbutton {
   margin: 0 !important;
   padding: 2px !important;
@@ -10108,14 +10213,14 @@ menupopup menucaption {
 }
 
 #appMenu-uiDensity-controls > .subviewbutton:first-of-type {
-  border-start-start-radius: 8px !important;
-  border-end-start-radius: 8px !important;
+  border-start-start-radius: var(--mt-radius-capsule, 999px) !important;
+  border-end-start-radius: var(--mt-radius-capsule, 999px) !important;
   padding-inline-start: 2px !important;
 }
 
 #appMenu-uiDensity-controls > .subviewbutton:last-of-type {
-  border-start-end-radius: 8px !important;
-  border-end-end-radius: 8px !important;
+  border-start-end-radius: var(--mt-radius-capsule, 999px) !important;
+  border-end-end-radius: var(--mt-radius-capsule, 999px) !important;
 }
 
 #appMenu-uiDensity-controls > .subviewbutton > .toolbarbutton-icon {
@@ -10123,7 +10228,7 @@ menupopup menucaption {
   height: 22px !important;
   padding: 3px 11px !important;
   margin: 0 !important;
-  border-radius: 6px !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
   transition: background-color 250ms cubic-bezier(0.25, 0.1, 0.25, 1), box-shadow 250ms cubic-bezier(0.25, 0.1, 0.25, 1) !important;
 }
 
@@ -10132,8 +10237,8 @@ menupopup menucaption {
 }
 
 #appMenu-uiDensity-controls > .subviewbutton[checked] > .toolbarbutton-icon {
-  background: light-dark(#fff, rgba(255, 255, 255, 0.22)) !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.06) !important;
+  background: var(--mt-segment-selected) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12) !important;
 }
 
 /* Schriftgröße: runde graue Knöpfe und Wert als Kapsel */
@@ -10855,8 +10960,12 @@ menupopup menucaption {
 }
 
 /* ---------- App-Menü wie die übrigen Menüs (macOS 27) ----------
-   durchscheinender Hintergrund, 13-px-Schrift, kompakte Zeilen, Symbole in
-   Textfarbe ohne Füllung, markierte Zeile in Akzentfarbe mit weißer Schrift */
+   (nur Windows und Linux; am Mac erscheint der Knopf nur mit einer Meldung)
+   durchscheinender Hintergrund, 13-px-Schrift, Zeilen 22 px, 5 px Einzug,
+   markierte Zeile in Akzentfarbe mit weißer Schrift, Ecken 6 px. Eine
+   Textkante wie in allen Menüs: keine Symbole vor den Einträgen, der Text
+   steht 15 px vom Rand (5 px Einzug + 10 px), das Häkchen eingeschalteter
+   Einträge links davor im Rand */
 #appMenu-popup {
   appearance: auto !important;
   -moz-default-appearance: menupopup !important;
@@ -10870,44 +10979,92 @@ menupopup menucaption {
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
 }
 
-#appMenu-popup :is(.subviewbutton, .subview-subheader):not(.toolbaritem-combined-buttons > *) {
+/* Jede Unteransicht so hoch wie ihr Inhalt: Thunderbird hält eine
+   Unteransicht mindestens so hoch wie die Ansicht davor (min-height am
+   Behälter und beim Ausmessen), darunter blieb eine große leere Fläche */
+#appMenu-popup :is(.panel-viewcontainer, .panel-viewstack) {
+  min-height: 0 !important;
+}
+
+/* (Höhe fest über min-height, Text mittig: Segoe UI unter Windows hat eine
+   höhere Zeile, mit 3 px Innenabstand wurden die Zeilen dort 23 px) */
+#appMenu-popup :is(.subviewbutton, .subview-subheader):not(.toolbaritem-combined-buttons > *, .subviewbutton-back) {
   min-height: 22px !important;
   margin: 0 5px !important;
-  padding: 3px 8px !important;
+  padding: 0 10px !important;
+  align-items: center !important;
   border-radius: 6px !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
   color: var(--mt-text) !important;
 }
 
-#appMenu-popup .subviewbutton:not(.toolbaritem-combined-buttons > *) > .toolbarbutton-icon {
-  width: 16px !important;
-  height: 16px !important;
+/* Dichte und Schriftgröße: Knöpfe mit 3 px Luft darüber und darunter */
+#appMenu-popup .subviewbutton.toolbaritem-combined-buttons {
+  padding-block: 3px !important;
+}
+
+/* keine Symbole (auch nicht vor Dichte, Schriftgröße und Thundermail) */
+#appMenu-popup .subviewbutton:not(.toolbaritem-combined-buttons > *, .subviewbutton-back, [type="checkbox"], [type="radio"]) > .toolbarbutton-icon,
+#appMenu-popup .toolbaritem-combined-buttons > .toolbarbutton-icon {
+  display: none !important;
+}
+
+#appMenu-popup .subviewbutton:not(.toolbaritem-combined-buttons > *, .subviewbutton-back) > .toolbarbutton-text {
+  margin-inline-start: 0 !important;
+  padding-inline-start: 0 !important;
+}
+
+/* Häkchen (Ansicht → Layout, Symbolleisten, Ordner, Vorschauzeilen) links
+   vor der Textkante im Rand wie in den übrigen Menüs, Feld 9 px und 1 px
+   Luft; ausgeschaltet bleibt das Feld leer, der Text springt nicht */
+#appMenu-popup .subviewbutton:is([type="checkbox"], [type="radio"]):not(.toolbaritem-combined-buttons > *) > .toolbarbutton-icon {
+  box-sizing: border-box !important;
+  width: var(--mt-menu-check-size) !important;
+  min-width: 0 !important;
+  height: var(--mt-menu-check-size) !important;
+  padding: 0 !important;
+  margin-block: 0 !important;
+  margin-inline: calc(-1 * (var(--mt-menu-check-size) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
   fill: transparent !important;
   fill-opacity: 0 !important;
   stroke: currentColor !important;
 }
 
-#appMenu-popup .subviewbutton-iconic:not(.toolbaritem-combined-buttons > *) > .toolbarbutton-text {
-  padding-inline-start: 8px !important;
+/* Thundermail-Zeile: eine Zeile wie die übrigen (ohne fetten Namen), ihre
+   Trennlinie mit 5 px Luft darüber und darunter wie die übrigen und
+   außerhalb der Markierung */
+#appMenu-popup .subviewbutton.tbpro-header-button:not(.toolbaritem-combined-buttons > *) {
+  position: relative !important;
+  margin-bottom: 11px !important;
 }
 
-/* Abstand unter der Thundermail-Zeile */
-#appMenu-popup .subviewbutton.tbpro-header-button:not(.toolbaritem-combined-buttons > *) {
-  padding-top: 7px !important;
-  padding-bottom: 14px !important;
-  margin-bottom: 9px !important;
+#appMenu-popup .tbpro-header-button .tbpro-menu-item-bold-text {
+  font-weight: inherit !important;
+}
+
+#appMenu-popup .tbpro-header-button > .tbpro-divider {
+  position: absolute !important;
+  top: auto !important;
+  bottom: -6px !important;
+  left: 9px !important;
+  width: calc(100% - 18px) !important;
+  margin: 0 !important;
 }
 
 /* Markierung wie in Kontextmenüs – nicht für die Dichte-/Schriftgrößen-Zeilen */
-#appMenu-popup toolbarbutton.subviewbutton:not(.toolbaritem-combined-buttons > *):not([disabled]):is(:hover, :focus-visible, [open]) {
+#appMenu-popup toolbarbutton.subviewbutton:not(.toolbaritem-combined-buttons > *, .subviewbutton-back):not([disabled]):is(:hover, :focus-visible, [open]) {
   background-color: var(--mt-accent) !important;
   color: var(--mt-accent-text) !important;
   box-shadow: none !important;
 }
 
-#appMenu-popup toolbarbutton.subviewbutton:not(.toolbaritem-combined-buttons > *):not([disabled]):is(:hover, :focus-visible, [open]) :is(.toolbarbutton-icon, .toolbarbutton-text) {
+#appMenu-popup toolbarbutton.subviewbutton:not(.toolbaritem-combined-buttons > *, .subviewbutton-back):not([disabled]):is(:hover, :focus-visible, [open]) :is(.toolbarbutton-icon, .toolbarbutton-text) {
   color: var(--mt-accent-text) !important;
   stroke: var(--mt-accent-text) !important;
+}
+
+#appMenu-popup .subviewbutton[disabled] {
+  color: var(--mt-text-tertiary) !important;
 }
 
 #appMenu-popup .toolbaritem-combined-buttons:hover,
@@ -10918,11 +11075,11 @@ menupopup menucaption {
 /* Tastenkürzel und Pfeile grau wie bei macOS */
 #appMenu-popup .subviewbutton[shortcut]::after,
 #appMenu-popup .subviewbutton-nav::after {
-  color: var(--mt-text-tertiary) !important;
-  stroke: var(--mt-text-tertiary) !important;
+  color: var(--mt-text-secondary) !important;
+  stroke: var(--mt-text-secondary) !important;
 }
 
-#appMenu-popup toolbarbutton.subviewbutton:not(.toolbaritem-combined-buttons > *):hover::after {
+#appMenu-popup toolbarbutton.subviewbutton:not(.toolbaritem-combined-buttons > *, .subviewbutton-back):not([disabled]):hover::after {
   color: var(--mt-accent-text) !important;
   stroke: var(--mt-accent-text) !important;
 }
@@ -10935,23 +11092,44 @@ menupopup menucaption {
   height: 0 !important;
 }
 
-/* Kopf der Untermenüs: Titel halbfett, Zurück-Knopf schlicht */
+/* Kopf der Unteransichten: Zurück-Pfeil und Titel in Schrift und Farbe der
+   Einträge (13 px, Textfarbe, Titel halbfett), darunter eine Trennlinie wie
+   die übrigen (14 px vom Rand) */
 #appMenu-popup .panel-header {
   min-height: 32px !important;
-  padding: 2px 6px !important;
-  border-bottom: 1px solid var(--mt-separator) !important;
-  margin-bottom: 4px !important;
+  padding: 0 5px 1px !important;
+  border-bottom: none !important;
+  margin-bottom: 5px !important;
+  background: linear-gradient(var(--mt-separator), var(--mt-separator)) no-repeat center bottom / calc(100% - 28px) 1px !important;
+  color: var(--mt-text) !important;
+}
+
+/* (angemeldet: der Kopf der Thundermail-Unteransicht bringt eine eigene
+   Linie mit, die zweite fällt weg) */
+#appMenu-popup .panel-header > .tbpro-divider {
+  display: none !important;
 }
 
 #appMenu-popup .panel-header h1 {
+  font-family: var(--mt-font) !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
+  color: var(--mt-text) !important;
 }
 
 #appMenu-popup .subviewbutton-back {
   margin: 0 !important;
   padding: 4px !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
+  color: var(--mt-text) !important;
+}
+
+#appMenu-popup .subviewbutton-back > .toolbarbutton-icon {
+  stroke: var(--mt-text) !important;
+}
+
+#appMenu-popup .subviewbutton-back:hover {
+  background-color: var(--mt-control-hover) !important;
 }
 
 
@@ -15240,7 +15418,6 @@ datepicker[mc-inline] > menulist {
   flex: 1;
   min-height: 0;
   overflow-y: auto !important;
-  scrollbar-width: none;
 }
 
 :root[mc-task-window] #calendar-task-details {
@@ -15558,7 +15735,6 @@ tooltip#itemTooltip {
   min-height: 200px;
   max-height: 60vh;
   overflow-y: auto;
-  scrollbar-width: none;
   border: var(--mt-hairline) solid var(--mt-pane-line);
   border-radius: 6px;
   outline: none;
@@ -15641,13 +15817,12 @@ tooltip#itemTooltip {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-width: none;
   display: flex;
   flex-direction: column;
   background: var(--mt-cal-search-bg);
   border-inline-start: 1px solid var(--mt-pane-line);
   font: menu;
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family: var(--mt-font);
   -moz-window-dragging: no-drag;
 }
 

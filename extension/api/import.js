@@ -71,12 +71,15 @@ const PstImport = {
   },
   // Datei öffnen: { pst, close }. Scheitert die Bibliothek schon beim Öffnen,
   // schließt sie die Datei nicht (unter Windows blieb sie dann gesperrt) –
-  // alles, was ab hier geöffnet wird, schließt close() sicher
+  // close() schließt sicher alles, was die Bibliothek beim Öffnen dieser Datei
+  // geöffnet hat, aber nichts einer später geöffneten zweiten Datei (sonst
+  // las die zweite Datei nach „Zurück“ und neuer Wahl nichts mehr)
   openFile(path) {
     const lib = this.load();
     const firstFd = PstFs.next;
+    let endFd = Infinity;
     const closeAll = () => {
-      for (const fd of [...PstFs.files.keys()].filter(fd => fd >= firstFd)) {
+      for (const fd of [...PstFs.files.keys()].filter(fd => fd >= firstFd && fd < endFd)) {
         try {
           PstFs.closeSync(fd);
         } catch {}
@@ -88,6 +91,8 @@ const PstImport = {
     } catch (e) {
       closeAll();
       throw e;
+    } finally {
+      endFd = PstFs.next;
     }
     return {
       pst,
@@ -679,7 +684,10 @@ const PstImport = {
       try {
         item = folder.getNextChild();
       } catch (e) {
+        // der Rest des Ordners ist nicht lesbar: als Fehler melden, damit der
+        // Ordner nicht als vollständig gilt („Not copied“)
         log("pst item error", String(e).slice(0, 160));
+        yield { error: true };
         return;
       }
       if (!item) {

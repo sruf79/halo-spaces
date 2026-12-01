@@ -825,12 +825,21 @@ const Remind = {
 // Eigene Mails, auf die nach 3 Tagen (bis 14) noch keine Antwort kam, zeigt
 // halo.spaces als Hinweis über dem Posteingang: „Keine Antwort: „Betreff“ an
 // Anna“ – „Nachfassen“ öffnet die Antwort an dieselben Empfänger, ✕ blendet
-// ihn für diese Mail aus. Geantwortet = irgendeine Mail in einem Posteingang
-// der letzten 30 Tage verweist auf sie (References/In-Reply-To).
+// ihn für diese Mail aus. Geantwortet = eine fremde Mail in irgendeinem Ordner
+// (auch Archiv, per Filter verschoben, Papierkorb; nicht Spam) verweist auf sie
+// (References/In-Reply-To).
+// Die Suche läuft im Hintergrund in Häppchen von höchstens 10 ms, damit
+// große Postfächer die Oberfläche nicht anhalten; fremde Ordner liest sie nur,
+// solange es offene eigene Mails gibt, und hört auf, sobald alle beantwortet
+// sind. (Thunderbird schließt selten benutzte Ordner-Datenbanken selbst wieder.)
 const FOLLOWUP_PREF = "extensions.mailcards.followUp"; // Schalter „Follow-Up Suggestions“
 const FOLLOWUP_DISMISSED_PREF = "extensions.mailcards.followUpDismissed";
 const FollowUp = {
-  cache: null,
+  cache: null, // { time, hdr } – Ergebnis der letzten Suche
+  running: null, // laufende Suche (Promise)
+  gen: 0, // zählt Suchen; ein veraltetes Ergebnis wird verworfen
+  windows: new Set(), // Mailansichten mit Hinweis
+  listener: null,
   dismissed() {
     try {
       return new Set(JSON.parse(Services.prefs.getStringPref(FOLLOWUP_DISMISSED_PREF, "[]")));
@@ -841,57 +850,172 @@ const FollowUp = {
   dismiss(id) {
     const set = [...this.dismissed(), id].slice(-300);
     Services.prefs.setStringPref(FOLLOWUP_DISMISSED_PREF, JSON.stringify(set));
-    this.cache = null;
+    this.invalidate(false);
   },
-  // die neueste unbeantwortete eigene Mail (oder null); höchstens alle 10 Minuten neu
-  candidate() {
-    if (this.cache && Date.now() - this.cache.time < 10 * 60 * 1000) {
-      return this.cache.hdr;
+  // Mail noch vorhanden (nicht gelöscht, verschoben oder inzwischen beantwortet)?
+  alive(hdr) {
+    try {
+      const db = hdr.folder?.msgDatabase;
+      return !!db && db.containsKey(hdr.messageKey) && db.getMsgHdrForKey(hdr.messageKey).messageId == hdr.messageId &&
+        !(hdr.flags & Ci.nsMsgMessageFlags.Replied);
+    } catch {
+      return false;
     }
+  },
+  // Ergebnis verwerfen; mit render=true alle Hinweise neu (Suche startet dabei)
+  invalidate(render = true) {
+    this.cache = null;
+    this.gen++;
+    if (render) {
+      this.renderAll();
+    }
+  },
+  renderAll() {
+    for (const a3 of this.windows) {
+      if (a3.closed) {
+        this.windows.delete(a3);
+      } else {
+        a3.setTimeout(() => this.render(a3), 0);
+      }
+    }
+  },
+  // die neueste unbeantwortete eigene Mail (oder null) aus dem Puffer; ist er
+  // älter als 10 Minuten oder leer, startet im Hintergrund eine neue Suche
+  current() {
+    const c = this.cache;
+    if (!c || Date.now() - c.time >= 10 * 60 * 1000) {
+      this.refresh();
+    }
+    return c?.hdr && this.alive(c.hdr) ? c.hdr : null;
+  },
+  refresh() {
+    if (this.running) {
+      return;
+    }
+    const gen = this.gen;
+    const done = hdr => {
+      if (gen == this.gen) {
+        this.cache = { time: Date.now(), hdr };
+      }
+    };
+    this.running = this.scan().then(done, e => {
+      log("follow up error", e);
+      done(null);
+    }).finally(() => {
+      this.running = null;
+      this.renderAll();
+    });
+  },
+  async scan() {
     const F = Ci.nsMsgFolderFlags;
     const now = Date.now() * 1000; // PRTime
     const DAY = 24 * 60 * 60 * 1000 * 1000;
-    const answered = new Set();
     const mine = new Set([...MailServices.accounts.allIdentities].map(i => (i.email || "").toLowerCase()).filter(Boolean));
-    const sent = [];
-    for (const server of MailServices.accounts.allServers) {
-      let root;
-      try {
-        root = server.rootFolder;
-      } catch {
-        continue;
+    const addr = s => (String(s || "").toLowerCase().match(/[^<\s",]+@[^>\s",]+/) || [""])[0];
+    let slice = Date.now();
+    const breathe = async () => {
+      if (Date.now() - slice > 10) {
+        await new Promise(resolve => Services.tm.idleDispatchToMainThread(resolve, 100));
+        slice = Date.now();
       }
-      for (const folder of root.descendants) {
-        const inbox = folder.getFlag(F.Inbox), isSent = folder.getFlag(F.SentMail);
-        if (!inbox && !isSent) {
-          continue;
+    };
+    const folders = [];
+    for (const server of MailServices.accounts.allServers) {
+      try {
+        folders.push(...server.rootFolder.descendants);
+      } catch {} // gewollt: Konto ohne lesbare Ordner überspringen
+    }
+    const db = folder => {
+      try {
+        return folder.msgDatabase;
+      } catch {
+        return null;
+      }
+    };
+    // 1. eigene Mails von vor 3 bis 14 Tagen aus „Gesendet“
+    const dismissed = this.dismissed();
+    const others = h => (h.recipients + "," + h.ccList).split(",").some(a => {
+      const m = addr(a);
+      return m && !mine.has(m);
+    });
+    const open = new Map(); // Message-ID → Kopf
+    let oldest = Infinity;
+    for (const folder of folders.filter(f => f.getFlag(F.SentMail))) {
+      for (const hdr of db(folder)?.enumerateMessages() || []) {
+        const age = now - hdr.date;
+        if (age >= 3 * DAY && age <= 14 * DAY && hdr.messageId && !dismissed.has(hdr.messageId) &&
+            !(hdr.flags & Ci.nsMsgMessageFlags.Replied) && others(hdr)) {
+          open.set(hdr.messageId, hdr);
+          oldest = Math.min(oldest, hdr.date);
         }
-        let db;
-        try {
-          db = folder.msgDatabase;
-        } catch {
-          continue;
-        }
-        for (const hdr of db.enumerateMessages()) {
-          if (inbox && now - hdr.date < 30 * DAY) {
-            for (let i = 0; i < hdr.numReferences; i++) {
-              answered.add(hdr.getStringReference(i));
-            }
-          } else if (isSent && now - hdr.date >= 3 * DAY && now - hdr.date <= 14 * DAY) {
-            sent.push(hdr);
-          }
-        }
+        await breathe();
       }
     }
-    const dismissed = this.dismissed();
-    const others = h => (h.recipients + "," + h.ccList).toLowerCase().split(",").some(a => {
-      const m = a.match(/[^<\s"]+@[^>\s"]+/);
-      return m && !mine.has(m[0]);
-    });
-    const open = sent.filter(h => !answered.has(h.messageId) && !dismissed.has(h.messageId) &&
-      !(h.flags & Ci.nsMsgMessageFlags.Replied) && others(h)).sort((a, b) => b.date - a.date);
-    this.cache = { time: Date.now(), hdr: open[0] || null };
-    return this.cache.hdr;
+    // 2. Antworten in allen übrigen Ordnern, Posteingänge zuerst; nur Mails ab
+    // einem Tag vor der ältesten offenen (Antworten sind jünger) und nicht von mir
+    const skip = F.SentMail | F.Drafts | F.Templates | F.Queue | F.Junk | F.Virtual | F.ImapNoselect;
+    const rest = folders.filter(f => !f.isServer && !(f.flags & skip))
+      .sort((a, b) => Number(b.getFlag(F.Inbox)) - Number(a.getFlag(F.Inbox)));
+    for (const folder of rest) {
+      if (!open.size) {
+        break;
+      }
+      if (folder.getTotalMessages(false) <= 0) {
+        continue;
+      }
+      for (const hdr of db(folder)?.enumerateMessages() || []) {
+        if (hdr.date >= oldest - DAY && hdr.numReferences && !mine.has(addr(hdr.author))) {
+          for (let i = 0; i < hdr.numReferences; i++) {
+            open.delete(hdr.getStringReference(i));
+          }
+          if (!open.size) {
+            break;
+          }
+        }
+        await breathe();
+      }
+    }
+    return [...open.values()].filter(h => this.alive(h)).sort((a, b) => b.date - a.date)[0] || null;
+  },
+  // Gelöscht, verschoben oder eine Antwort kam: Hinweis gleich neu, nicht erst nach 10 Minuten
+  watch() {
+    if (this.listener) {
+      return;
+    }
+    const shown = hdrs => {
+      const id = this.cache?.hdr?.messageId;
+      return !!id && [...(hdrs || [])].some(h => {
+        try {
+          return h.messageId == id;
+        } catch {
+          return true; // gewollt: Kopf schon ungültig – lieber neu suchen
+        }
+      });
+    };
+    this.listener = {
+      msgsDeleted: hdrs => shown(hdrs) && this.invalidate(),
+      msgsMoveCopyCompleted: (move, hdrs) => move && shown(hdrs) && this.invalidate(),
+      msgAdded: hdr => {
+        const id = this.cache?.hdr?.messageId;
+        if (!id) {
+          return;
+        }
+        for (let i = 0; i < hdr.numReferences; i++) {
+          if (hdr.getStringReference(i) == id) {
+            this.invalidate();
+            return;
+          }
+        }
+      },
+    };
+    const mfn = MailServices.mfn;
+    mfn.addListener(this.listener, mfn.msgsDeleted | mfn.msgsMoveCopyCompleted | mfn.msgAdded);
+  },
+  unwatch() {
+    if (this.listener && ![...this.windows].some(w => !w.closed)) {
+      MailServices.mfn.removeListener(this.listener);
+      this.listener = null;
+    }
   },
   // Hinweis über der Mailliste, nur im Posteingang bzw. allen Posteingängen
   render(a3) {
@@ -907,7 +1031,7 @@ const FollowUp = {
       (folder.getFlag(Ci.nsMsgFolderFlags.Virtual) && /inbox/i.test(folder.URI)));
     let hdr = null;
     try {
-      hdr = inbox && Services.prefs.getBoolPref(FOLLOWUP_PREF, true) ? this.candidate() : null;
+      hdr = inbox && Services.prefs.getBoolPref(FOLLOWUP_PREF, true) ? this.current() : null;
     } catch (e) {
       log("follow up error", e);
     }
@@ -939,8 +1063,20 @@ const FollowUp = {
     const days = Math.floor((Date.now() * 1000 - hdr.date) / (24 * 60 * 60 * 1e6));
     bar.querySelector(".mc-fu-text").textContent = tr("No reply for {d} days: “{s}” to {to}", { d: days, s: hdr.mime2DecodedSubject || "", to });
     bar.querySelector(".mc-fu-go").onclick = () => {
-      const uri = hdr.folder.getUriForMsg(hdr);
-      MailServices.compose.OpenComposeWindow(null, hdr, uri, Ci.nsIMsgCompType.ReplyAll, Ci.nsIMsgCompFormat.Default, null, null, a3.msgWindow);
+      // Mail inzwischen gelöscht oder beantwortet: keine Antwort auf eine
+      // verschwundene Mail öffnen, sondern den Hinweis neu bestimmen
+      if (!this.alive(hdr)) {
+        this.invalidate();
+        return;
+      }
+      try {
+        const uri = hdr.folder.getUriForMsg(hdr);
+        MailServices.compose.OpenComposeWindow(null, hdr, uri, Ci.nsIMsgCompType.ReplyAll, Ci.nsIMsgCompFormat.Default, null, null, a3.msgWindow);
+      } catch (e) {
+        log("follow up error", e);
+        this.invalidate();
+        return;
+      }
       this.dismiss(hdr.messageId);
       this.render(a3);
     };
@@ -954,6 +1090,8 @@ const FollowUp = {
       return;
     }
     a3.__mcFollowUp = true;
+    this.windows.add(a3);
+    this.watch();
     // (Fenster schon zu: kein Zeitgeber mehr – sonst NS_ERROR_NOT_INITIALIZED)
     const update = () => !a3.closed && a3.setTimeout(() => this.render(a3), 0);
     a3.addEventListener("folderURIChanged", update);
@@ -961,13 +1099,19 @@ const FollowUp = {
     const prefObs = { observe: update };
     Services.prefs.addObserver(FOLLOWUP_PREF, prefObs);
     // Tab geschlossen: Beobachter abmelden – er hielt sonst die geschlossene Mailansicht im Speicher
-    a3.addEventListener("unload", () => Services.prefs.removeObserver(FOLLOWUP_PREF, prefObs), { once: true });
+    a3.addEventListener("unload", () => {
+      Services.prefs.removeObserver(FOLLOWUP_PREF, prefObs);
+      this.windows.delete(a3);
+      this.unwatch();
+    }, { once: true });
     update();
     enhancer?.addWinRestorer(a3, () => {
       Services.prefs.removeObserver(FOLLOWUP_PREF, prefObs);
       a3.removeEventListener("folderURIChanged", update);
       a3.document.getElementById("mcFollowUp")?.remove();
       delete a3.__mcFollowUp;
+      this.windows.delete(a3);
+      this.unwatch();
     });
   },
 };

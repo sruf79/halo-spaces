@@ -1513,22 +1513,39 @@ class EnhancerMailliste {
       }
     };
 
-    let pending = false;
-    const observer = new win.MutationObserver(() => {
+    let pending = false, countTimer = 0;
+    const run = () => {
+      pending = false;
+      win.clearTimeout(countTimer);
+      countTimer = 0;
+      observer.disconnect();
+      try {
+        tree.__mcApplyCount = (tree.__mcApplyCount || 0) + 1; // für die Prüfung „Ordnerliste: Zahlen …“
+        apply();
+      } catch (e) {
+        log("decorateFolders error", e);
+      }
+      observer.observe(tree, { childList: true, subtree: true, characterData: true });
+    };
+    // Nur eine Zahl geändert (ungelesen, gesamt, Größe – beim Abruf vieler
+    // Ordner hunderte Male): Thunderbird zeigt die Zahl selbst; der Durchlauf
+    // über alle Zeilen und Ordner (leere „Lokale Ordner“, „Markiert“) reicht
+    // dann gesammelt höchstens einmal je Sekunde statt in jedem Bild
+    const COUNTS = ".unread-count, .total-count, .folder-size";
+    const onlyCounts = records => records.every(rec => {
+      const el = rec.target.nodeType == 1 ? rec.target : rec.target.parentElement;
+      return !!el?.closest?.(COUNTS);
+    });
+    const observer = new win.MutationObserver(records => {
       if (pending) {
         return;
       }
+      if (onlyCounts(records)) {
+        countTimer ||= win.setTimeout(run, 1000);
+        return;
+      }
       pending = true;
-      win.requestAnimationFrame(() => {
-        pending = false;
-        observer.disconnect();
-        try {
-          apply();
-        } catch (e) {
-          log("decorateFolders error", e);
-        }
-        observer.observe(tree, { childList: true, subtree: true, characterData: true });
-      });
+      win.requestAnimationFrame(run);
     });
     try {
       apply();
@@ -1601,6 +1618,8 @@ class EnhancerMailliste {
       top?.removeEventListener("deactivate", syncActive);
       doc.documentElement.removeAttribute("mc-inactive");
       observer.disconnect();
+      win.clearTimeout(countTimer);
+      delete tree.__mcApplyCount;
       undrag();
       Services.prefs.removeObserver(ACCOUNTS_ORDERED_PREF, orderedObs);
       tree.removeAttribute("mc-accounts-ordered");

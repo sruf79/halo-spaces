@@ -13795,6 +13795,86 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Nachfassen – Hinweis über dem Posteingang zu eigener Mail ohne Antwort als graue Karte wie die Hinweiskarte über der Mail, „Follow Up“ graue Textkapsel 24 px mit Lichtkante, Schließen grauer Kreis 24 px, 8 px Luft zur Mailliste, Schließen blendet aus, Schalter wirkt sofort", follow_up, results)
 
+        def follow_up_folders():
+            # Nachfassen: Antwort, die ein Filter in einen anderen Ordner verschoben hat, zählt als Antwort; die Suche
+            # läuft im Hintergrund (hält die Oberfläche nicht an); die gezeigte Mail gelöscht → Hinweis sofort weg (ohne
+            # Ordnerwechsel, nicht erst nach 10 Minuten). Ordnerliste: geänderte Ungelesen-Zahl baut die Liste nicht in
+            # jedem Bild neu auf, sondern gesammelt höchstens einmal je Sekunde
+            four = time.strftime("%a, %d %b %Y 09:00:00 +0000", time.gmtime(time.time() - 4 * 86400))
+            three = time.strftime("%a, %d %b %Y 09:00:00 +0000", time.gmtime(time.time() - 3 * 86400))
+            six = time.strftime("%a, %d %b %Y 09:00:00 +0000", time.gmtime(time.time() - 6 * 86400))
+            # eigene ältere Mail ohne Antwort (die Prüfung läuft so auch allein mit --only, ohne „Angebot Fenster“ davor)
+            servers.imap.add("Sent", f"From: Halo Test <halo@example.invalid>\nTo: Kunde <kunde@example.invalid>\nSubject: Angebot Tor\n"
+                             f"Date: {six}\nMessage-ID: <srv-follow-tor@example.invalid>\n\nWie besprochen.\n", flags=["\\Seen"])
+            servers.imap.add("Sent", f"From: Halo Test <halo@example.invalid>\nTo: Kundin <kundin@example.invalid>\nSubject: Angebot Tuer\n"
+                             f"Date: {four}\nMessage-ID: <srv-follow-tuer@example.invalid>\n\nWie besprochen.\n", flags=["\\Seen"])
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const FU = Cu.evalInSandbox("FollowUp", g);
+              const acc = MailServices.accounts.getAccount("%s"), root = acc.incomingServer.rootFolder;
+              const sent = root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail), inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+              const a3 = await toMail();
+              const out = {};
+              a3.displayFolder(sent.URI);
+              await until(() => { sent.updateFolder(a3.msgWindow); const db = sent.msgDatabase;
+                return db.getMsgHdrForMessageID("srv-follow-tuer@example.invalid") && db.getMsgHdrForMessageID("srv-follow-tor@example.invalid"); }, 15000);
+              // Antwort der Kundin auf „Angebot Tuer“ liegt (per Filter verschoben) in einem eigenen lokalen Ordner
+              const local = MailServices.accounts.localFoldersServer.rootFolder;
+              if (!local.containsChildNamed("Kunden Nachfassen")) local.createSubfolder("Kunden Nachfassen", null);
+              const kunden = await until(() => local.containsChildNamed("Kunden Nachfassen") && local.getChildNamed("Kunden Nachfassen"), 5000);
+              kunden.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(
+                "From - Mon Jan  1 00:00:00 2024\r\nFrom: Kundin <kundin@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\n" +
+                "Subject: Re: Angebot Tuer\r\nDate: %s\r\nMessage-ID: <srv-follow-tuer-re@example.invalid>\r\n" +
+                "In-Reply-To: <srv-follow-tuer@example.invalid>\r\nReferences: <srv-follow-tuer@example.invalid>\r\n\r\nPasst.\r\n");
+              out.reply = !!kunden.msgDatabase.getMsgHdrForMessageID("srv-follow-tuer-re@example.invalid");
+              Services.prefs.clearUserPref("extensions.mailcards.followUpDismissed");
+              FU.invalidate(false);
+              // Suche im Hintergrund: der Aufruf kehrt sofort (ohne Ergebnis) zurück, das Ergebnis kommt danach
+              out.background = FU.current() === null && !!FU.running && typeof FU.running.then == "function";
+              a3.displayFolder(inbox.URI);
+              const bar = await until(() => { const b = a3.document.getElementById("mcFollowUp"); return b && !FU.running && b; }, 8000);
+              out.bar = bar?.textContent || null;
+              // gezeigte Mail („Angebot Fenster“ aus der Prüfung davor bzw. „Angebot Tor“) in „Gesendet“ löschen:
+              // Hinweis ohne Ordnerwechsel gleich weg bzw. bei der nächsten offenen Mail
+              const shown = FU.cache?.hdr;
+              out.shown = shown?.messageId || null;
+              if (shown) {
+                const subj = shown.mime2DecodedSubject, t0 = Date.now();
+                shown.folder.deleteMessages([shown], a3.msgWindow, true, false, null, false);
+                out.gone = !!(await until(() => { const b = a3.document.getElementById("mcFollowUp"); return !b || !b.textContent.includes(subj); }, 8000));
+                out.goneMs = Date.now() - t0;
+                out.after = a3.document.getElementById("mcFollowUp")?.textContent || null;
+              }
+              // Ordnerliste: zehnmal gelesen/ungelesen im Posteingang → Neuaufbau höchstens zweimal (gesammelt)
+              const tree = a3.document.getElementById("folderTree");
+              const hdr = [...inbox.msgDatabase.enumerateMessages()][0];
+              await ruhig(1500);
+              const before = tree.__mcApplyCount || 0;
+              // (zählt mit, dass sich die Zahl in der Liste wirklich geändert hat)
+              let badge = 0;
+              const mo = new a3.MutationObserver(recs => { badge += recs.filter(r => (r.target.nodeType == 1 ? r.target : r.target.parentElement)?.closest(".unread-count")).length; });
+              mo.observe(tree, { subtree: true, characterData: true, childList: true });
+              for (let i = 0; i < 10; i++) { inbox.markMessagesRead([hdr], !hdr.isRead); await new Promise(r => a3.requestAnimationFrame(r)); }
+              await ruhig(1500);
+              mo.disconnect();
+              out.badge = badge;
+              out.applies = (tree.__mcApplyCount || 0) - before;
+              out.counted = typeof tree.__mcApplyCount == "number";
+              FU.invalidate(false);
+              // eigenen lokalen Ordner wieder entfernen (spätere Prüfungen erwarten leere „Lokale Ordner“)
+              try { local.propagateDelete(kunden, true); } catch (e) { out.cleanError = String(e); }
+              const trash = local.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash);
+              out.cleaned = !local.containsChildNamed("Kunden Nachfassen") && !(trash && trash.containsChildNamed("Kunden Nachfassen"));
+              return out;""" % (ADDON_ID, key, three))
+            ok = (res.get("reply") and res.get("background") and res.get("bar") and ("Angebot Fenster" in res["bar"] or "Angebot Tor" in res["bar"])
+                  and "Angebot Tuer" not in res["bar"]
+                  and res.get("shown") in ("srv-follow@example.invalid", "srv-follow-tor@example.invalid") and res.get("gone") and res.get("goneMs", 99999) < 5000
+                  and "Angebot Tuer" not in (res.get("after") or "") and res.get("counted") and res.get("badge", 0) >= 5 and res.get("applies", 99) <= 2 and res.get("cleaned"))
+            return ok, f"{res}"
+        check("Testkonto: Nachfassen – Antwort in anderem Ordner (per Filter verschoben) zählt, Suche im Hintergrund, gelöschte Mail verschwindet sofort aus dem Hinweis; Ordnerliste: geänderte Ungelesen-Zahl baut die Liste höchstens einmal je Sekunde neu auf", follow_up_folders, results)
+
         def subscribe_dialog():
             # Abonnieren-Dialog (nur mit IMAP-Konto): öffnet, zeigt den nicht abonnierten Ordner „Projekte“, ohne harte Rahmen
             res = m.js(r"""

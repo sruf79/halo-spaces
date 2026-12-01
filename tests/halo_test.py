@@ -5937,7 +5937,22 @@ def dialog_checks(m, results):
           const box = el => { const s = csOf(el), r = el.getBoundingClientRect(); return { h: Math.round(r.height), w: Math.round(r.width), x: Math.round(r.left), y: Math.round(r.top),
             radius: s.borderTopLeftRadius, bg: s.backgroundColor, img: s.backgroundImage, border: [s.borderTopWidth, s.borderLeftWidth, s.borderBottomWidth], sh: s.boxShadow,
             color: s.color, size: s.fontSize, weight: s.fontWeight, align: s.textAlign, display: s.display, deco: s.textDecorationLine }; };
-          const isDark = w.matchMedia("(prefers-color-scheme: dark)").matches;"""
+          const isDark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          // Haarlinie über einer Zeile in Pixeln gemessen (doppelt aufgelöst): Beginn und Ende relativ zum Kartenrand,
+          // Bezug ist die Kartenfläche 4 px innerhalb des linken Rands in derselben Pixelzeile
+          const lineSpan = async (t, card, row) => { const c = card.getBoundingClientRect(), y = row.getBoundingClientRect().top;
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
+            cv.width = Math.round(c.width) * 2; cv.height = 6; ctx.fillStyle = "white"; ctx.fillRect(0, 0, cv.width, cv.height);
+            ctx.drawImage(await t.browser.browsingContext.currentWindowGlobal.drawSnapshot(new t.browser.contentWindow.DOMRect(c.left, y - 1.5, Math.round(c.width), 3), 2, "white"), 0, 0);
+            const img = ctx.getImageData(0, 0, cv.width, cv.height).data; let best = null;
+            for (let r = 0; r < cv.height; r++) { const at = x => (r * cv.width + x) * 4, ref = at(8); let first = -1, last = -1, n = 0;
+              for (let x = 0; x < cv.width; x++) if (Math.max(...[0, 1, 2].map(k => Math.abs(img[at(x) + k] - img[ref + k]))) >= 8) { if (first < 0) first = x; last = x; n++; }
+              if (n && (!best || n > best.n)) best = { n, w: Math.round(c.width), start: first / 2, end: (cv.width - 1 - last) / 2, inRow: y >= 0 && y < t.browser.contentWindow.innerHeight }; }
+            return best; };"""
+
+    def line_ok(sp):
+        # Haarlinie zwischen den Zeilen von der Textkante (14 px) bis 14 px vor dem Kartenrand, ohne Lücke
+        return bool(sp) and sp["inRow"] and abs(sp["start"] - 14) <= 0.5 and abs(sp["end"] - 14) <= 0.5 and sp["n"] >= (sp["w"] - 28) * 2 - 2
 
     def support_page():
         # Fehlerbehebungsseite (about:support) im halo-Stil: Überschrift links 22 px, Einleitung grau, Knöpfe 30 px
@@ -5952,12 +5967,13 @@ def dialog_checks(m, results):
             const inRow = [...dd.querySelectorAll("#contents table button")].filter(b => b.getClientRects().length).slice(0, 3).map(box);
             const table = dd.querySelector("#contents table"), rows = [...table.querySelectorAll("tr")].filter(r => r.getClientRects().length);
             const th = [...table.querySelectorAll("th.column")].slice(0, 2).map(box), td = [...table.querySelectorAll("td")].slice(0, 2).map(box);
-            const line = rows.slice(0, 2).map(r => { const c = r.firstElementChild, s = csOf(c); return [s.borderTopWidth, s.borderTopColor]; });
+            const line = rows.slice(0, 2).map(r => { const c = r.firstElementChild, s = csOf(c); return [s.borderTopWidth, s.backgroundImage]; });
+            const span = await lineSpan(t, table, rows[1]);
             const tables = [...dd.querySelectorAll("#contents table")].filter(x => x.getClientRects().length).map(x => [csOf(x).backgroundColor, csOf(x).borderTopWidth, csOf(x).borderTopLeftRadius]);
             const heads = [...dd.querySelectorAll("#contents thead th")].filter(x => x.getClientRects().length).slice(0, 3).map(box);
             const link = box(dd.getElementById("supportLink"));
             const out = { dark: isDark, h1: box(dd.querySelector("h1")), sub: box(dd.querySelector(".page-subtitle")), section: box(dd.querySelector("h2.major-section")),
-              action: box(dd.querySelector(".action-box")), top, inRow, th, td, line, tables: tables.length, tablesOk: tables.every(x => x[1] == "0px" && x[2] == "12px"),
+              action: box(dd.querySelector(".action-box")), top, inRow, th, td, line, span, tables: tables.length, tablesOk: tables.every(x => x[1] == "0px" && x[2] == "12px"),
               tableBg: tables[0], heads, link, ...vars(dd) };
             out.png = await snap(t, 900);
             return out;
@@ -5972,11 +5988,12 @@ def dialog_checks(m, results):
               and all(same_color(x["color"], res["secondary"]) and x["border"][1:] == ["0px", "0px"] and x["weight"] == "400"
                       and x["bg"] in ("rgba(0, 0, 0, 0)", "transparent") for x in res["th"])
               and all(x["border"][1] == "0px" and x["bg"] in ("rgba(0, 0, 0, 0)", "transparent") for x in res["td"])
-              and res["line"][0][0] == "0px" and res["line"][1][0] != "0px" and same_color(res["line"][1][1], res["separator"])
+              and res["line"][0][0] == "0px" and res["line"][0][1] == "none" and res["line"][1][0] == "0px" and "gradient" in res["line"][1][1]
+              and line_ok(res["span"])
               and all(same_color(x["color"], res["secondary"]) and x["bg"] in ("rgba(0, 0, 0, 0)", "transparent") for x in res["heads"])
               and same_color(res["link"]["color"], res["accent"]) and res["link"]["deco"] == "none")
         return ok, f"{res}"
-    check("Fehlerbehebung: about:support im halo-Stil – Überschrift links 22 px, Einleitung grau, Knöpfe 30 px (in Zeilen 24 px) als graue Kapsel, Diagnose und Abschnitte als graue Karten ohne Rahmen, Beschriftung grau ohne blaue Fläche, feine Linien", support_page, results)
+    check("Fehlerbehebung: about:support im halo-Stil – Überschrift links 22 px, Einleitung grau, Knöpfe 30 px (in Zeilen 24 px) als graue Kapsel, Diagnose und Abschnitte als graue Karten ohne Rahmen, Beschriftung grau ohne blaue Fläche, feine Linien von der Textkante bis 14 px vor dem Kartenrand", support_page, results)
 
     def config_page():
         # Konfiguration (about:config) im halo-Stil: beim Öffnen das graue halo-Warnsymbol 40 px über dem grauen Hinweis,
@@ -5999,7 +6016,8 @@ def dialog_checks(m, results):
             await bis(() => dd.querySelector("#prefs .button-toggle") && dd.querySelector("#prefs .button-delete"), "Tabelle", 8000); await ruhig(400);
             const prefs = dd.getElementById("prefs"), rows = [...prefs.querySelectorAll(":scope > tr")].filter(r => !r.classList.contains("add"));
             const card = box(prefs), rowH = rows.slice(0, 6).map(r => Math.round(r.getBoundingClientRect().height));
-            const cells = rows.slice(0, 2).map(r => { const s = csOf(r.firstElementChild); return [s.borderTopWidth, s.borderTopColor, s.borderLeftWidth, s.borderBottomWidth]; });
+            const cells = rows.slice(0, 2).map(r => { const s = csOf(r.firstElementChild); return [s.borderTopWidth, s.backgroundImage, s.borderLeftWidth, s.borderBottomWidth]; });
+            const span = await lineSpan(t, prefs, rows[1]), addSpan = await lineSpan(t, prefs, prefs.querySelector(":scope > tr.add"));
             const odd = rows.find(r => r.classList.contains("odd")), oddBg = odd ? csOf(odd).backgroundColor : null;
             const mod = rows.find(r => r.classList.contains("has-user-value")), plain = rows.find(r => !r.classList.contains("has-user-value"));
             const weights = [csOf(mod.firstElementChild).fontWeight, csOf(plain.firstElementChild).fontWeight];
@@ -6011,7 +6029,7 @@ def dialog_checks(m, results):
             const addRow = prefs.querySelector(":scope > tr.add"), addR = addRow.getBoundingClientRect(), lastR = rows.at(-1).getBoundingClientRect();
             const addCells = [...addRow.children].map(c => { const b = t.browser.contentWindow.getComputedStyle(c, "::before"), s = csOf(c);
               const on = b.content !== "none" && b.display !== "none";
-              return { cover: on ? Math.round(parseFloat(b.height) || 0) - Math.round(parseFloat(s.paddingTop)) : 0, pad: s.paddingTop, line: [s.borderTopWidth, s.borderTopColor] }; });
+              return { cover: on ? Math.round(parseFloat(b.height) || 0) - Math.round(parseFloat(s.paddingTop)) : 0, pad: s.paddingTop, line: [s.borderTopWidth, s.backgroundImage] }; });
             const radios = [...addRow.querySelectorAll("input[type=radio]")].map(r => { const q = r.getBoundingClientRect(); return [Math.round(q.top - addR.top), Math.round(addR.bottom - q.bottom), Math.round(q.height)]; });
             const ab = addRow.querySelector(".button-add"), abR = ab.getBoundingClientRect();
             const hit = t.browser.contentWindow.document.elementFromPoint(abR.left + abR.width / 2, abR.top + abR.height / 2);
@@ -6019,7 +6037,7 @@ def dialog_checks(m, results):
               name: addRow.querySelector("th")?.textContent, nameTop: Math.round(addRow.querySelector("th > span, th").getBoundingClientRect().top - addR.top) };
             const shotTable = await snap(t, Math.ceil(card.y + card.h + 20));
             InspectorUtils.removePseudoClassLock(hb, ":hover"); InspectorUtils.removePseudoClassLock(hr, ":hover");
-            const out = { dark: isDark, field, hover, icon, help, show, card, rowH, add, cells, oddBg, weights, btns, btnHover, rowHover, ...vars(dd) };
+            const out = { dark: isDark, field, hover, icon, help, show, card, rowH, add, cells, span, addSpan, oddBg, weights, btns, btnHover, rowHover, ...vars(dd) };
             out.png = shotEmpty; out.png2 = shotTable;
             return out;
           } finally { tm.closeTab(t); Services.prefs.clearUserPref("browser.aboutConfig.showWarning");
@@ -6036,7 +6054,8 @@ def dialog_checks(m, results):
               and ic["y"] < res["help"]["y"] < res["show"]["y"] and same_color(res["help"]["color"], res["secondary"])
               and res["show"]["h"] == 30 and res["show"]["radius"] == "999px" and same_color(res["show"]["bg"], res["control"])
               and same_color(res["card"]["bg"], res["control"]) and res["card"]["radius"] == "12px" and res["card"]["border"][0] == "0px"
-              and res["cells"][0][0] == "0px" and res["cells"][1][0] != "0px" and same_color(res["cells"][1][1], res["separator"])
+              and res["cells"][0][0] == "0px" and res["cells"][0][1] == "none" and res["cells"][1][0] == "0px" and "gradient" in res["cells"][1][1]
+              and line_ok(res["span"]) and line_ok(res["addSpan"])
               and all(c[2] == "0px" and c[3] == "0px" for c in res["cells"]) and (res["oddBg"] is None or res["oddBg"] in clear)
               and int(res["weights"][0]) >= 600 and int(res["weights"][1]) == 400 and all(28 <= h <= 30 for h in res["rowH"])
               and set(b) >= {"edit", "toggle", "reset", "delete"}
@@ -6045,11 +6064,11 @@ def dialog_checks(m, results):
               and "icons/restore.svg" in b["reset"]["img"] and "icons/trash.svg" in b["delete"]["img"]
               and same_color(res["btnHover"], res["control"]) and res["rowHover"] not in clear
               and a["name"] == "mail.biff" and a["gap"] == 0 and 28 <= a["h"] <= 30
-              and all(c["cover"] <= 0 and c["line"][0] != "0px" and same_color(c["line"][1], res["separator"]) for c in a["cells"])
+              and all(c["cover"] <= 0 and "gradient" in c["line"][1] for c in a["cells"])
               and len(a["radios"]) == 3 and all(top >= 2 and bottom >= 2 and h >= 12 for top, bottom, h in a["radios"])
               and a["btn"]["w"] == 24 and a["btn"]["h"] == 24 and "icons/add.svg" in a["btn"]["img"] and a["hit"])
         return ok, f"{res}"
-    check("Konfiguration: about:config im halo-Stil – graues Warnsymbol 40 px über dem Hinweis, Show All 30 px, Suchfeld graue 30-px-Kapsel mit Lupe ohne Hover, Liste als graue Karte mit feinen Linien, geänderte Werte fett, Zeile unter der Maus grau, runde 24-px-Symbolknöpfe, Zeile zum Anlegen ganz sichtbar ohne Lücke", config_page, results)
+    check("Konfiguration: about:config im halo-Stil – graues Warnsymbol 40 px über dem Hinweis, Show All 30 px, Suchfeld graue 30-px-Kapsel mit Lupe ohne Hover, Liste als graue Karte mit feinen Linien von der Textkante bis 14 px vor dem Kartenrand, geänderte Werte fett, Zeile unter der Maus grau, runde 24-px-Symbolknöpfe, Zeile zum Anlegen ganz sichtbar ohne Lücke", config_page, results)
 
     def about_dialog():
         # „About Thunderbird“: Kopf und Linkleiste in Fensterfarbe (kein grauer Kopf über weißer Leiste), keine

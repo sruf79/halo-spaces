@@ -6395,13 +6395,32 @@ button[part~="dialog-button"][dlgtype]:not([default])[disabled],
     padding-block: 5px !important;
     padding-inline: 14px !important;
   }
-  /* feine Linie zwischen den Zeilen, nicht über der ersten */
+  /* feine Linie zwischen den Zeilen, nicht über der ersten; sie beginnt an der
+     Textkante und endet 14 px vor dem Kartenrand wie in den übrigen Karten
+     (Einladungsfenster, Import): als Hintergrundlinie der Zellen, die erste
+     und letzte Zelle je Zeile um die 14 px kürzer */
   tr > :is(th, td) {
-    border-block-start: var(--mt-hairline) solid var(--mt-separator) !important;
+    background-image: linear-gradient(var(--mt-separator), var(--mt-separator)) !important;
+    background-repeat: no-repeat !important;
+    background-position: left top !important;
+    background-size: 100% var(--mt-hairline) !important;
+  }
+  tr > :is(th, td):first-child:dir(ltr),
+  tr > :is(th, td):last-child:dir(rtl) {
+    background-position: right top !important;
+    background-size: calc(100% - 14px) var(--mt-hairline) !important;
+  }
+  tr > :is(th, td):last-child:dir(ltr),
+  tr > :is(th, td):first-child:dir(rtl) {
+    background-size: calc(100% - 14px) var(--mt-hairline) !important;
+  }
+  tr > :is(th, td):first-child:last-child {
+    background-position: center top !important;
+    background-size: calc(100% - 28px) var(--mt-hairline) !important;
   }
   table > :first-child > tr:first-child > :is(th, td),
   table > caption + * > tr:first-child > :is(th, td) {
-    border-block-start: none !important;
+    background-image: none !important;
   }
   th {
     background-color: transparent !important;
@@ -6540,9 +6559,22 @@ button[part~="dialog-button"][dlgtype]:not([default])[disabled],
     border: none !important;
     padding-block: 2px !important;
   }
-  /* feine Linie zwischen den Zeilen, nicht über der ersten */
+  /* feine Linie zwischen den Zeilen, nicht über der ersten; von der Textkante
+     bis 14 px vor dem Kartenrand (Hintergrundlinie der Zellen wie in about:support) */
   #prefs > tr + tr > :is(th, td) {
-    border-block-start: var(--mt-hairline) solid var(--mt-separator) !important;
+    background-image: linear-gradient(var(--mt-separator), var(--mt-separator)) !important;
+    background-repeat: no-repeat !important;
+    background-position: left top !important;
+    background-size: 100% var(--mt-hairline) !important;
+  }
+  #prefs > tr + tr > :is(th, td):first-child:dir(ltr),
+  #prefs > tr + tr > :is(th, td):last-child:dir(rtl) {
+    background-position: right top !important;
+    background-size: calc(100% - 14px) var(--mt-hairline) !important;
+  }
+  #prefs > tr + tr > :is(th, td):last-child:dir(ltr),
+  #prefs > tr + tr > :is(th, td):first-child:dir(rtl) {
+    background-size: calc(100% - 14px) var(--mt-hairline) !important;
   }
   #prefs > tr:first-child > :first-child {
     border-start-start-radius: var(--mt-radius-card, 12px) !important;

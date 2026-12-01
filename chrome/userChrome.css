@@ -12,6 +12,10 @@
   --mt-accent: AccentColor;
   /* Trennlinien: auf Retina ein Bildpunkt (0,5 px) wie bei Apple, sonst 1 px */
   --mt-hairline: 1px;
+  /* unsichtbare Greifzone der Trennlinien zwischen den Bereichen: so weit
+     greift sie links und rechts über Thunderbirds 5 px hinaus
+     (Fingerbedienung, Maintainer 29.11.2026) */
+  --mt-grip-reach: 4px;
   --mt-accent-text: AccentColorText;
   /* Auswahl in Listen mit Fokus (Mailliste, Kontakte, Aufgaben-Rahmen, getönte
      Seitenleisten): unter macOS die Auswahlfarbe des Systems (tiefer als die
@@ -1205,14 +1209,13 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
   stroke: currentColor !important;
 }
 
-/* Pfeile nur beim Überfahren der Seitenleiste */
+/* Pfeile immer leise sichtbar im Grau der Ungelesen-Zahlen, mit und ohne
+   Maus gleich (Fingerbedienung: Überfahren ist nie der einzige Weg;
+   Maintainer 29.11.2026, Variante A 30.11.2026, Nachtrag E29); bei „Kontrast
+   erhöhen“ folgt --mt-folder-count dem Grau der Sekundärtexte */
 #folderTree .twisty {
-  opacity: 0 !important;
-  transition: opacity 0.15s !important;
-}
-
-#folderPane:hover #folderTree .twisty {
   opacity: 1 !important;
+  color: var(--mt-folder-count) !important;
 }
 
 /* Ungelesen-Zähler: grau, halbfett und ohne Hintergrund, wie in Apple Mail
@@ -1312,6 +1315,22 @@ hr[is="pane-splitter"],
   background: transparent !important;
   border: none !important;
   --splitter-color: transparent !important;
+}
+
+/* Greifzone breiter als die 5 px des Teilers, unsichtbar und für alle gleich
+   (Fingerbedienung, Maintainer 29.11.2026): die Fläche davor bleibt
+   durchsichtig, nur der Zeiger zeigt den Teiler an */
+hr[is="pane-splitter"][resize-direction="horizontal"] {
+  position: relative !important;
+  /* (ein <hr> schneidet sonst ab, was über ihn hinausragt) */
+  overflow: visible !important;
+}
+
+hr[is="pane-splitter"][resize-direction="horizontal"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: calc(-1 * var(--mt-grip-reach));
 }
 
 /* zugezogene Leiste ohne Thunderbirds blauen Balken an der Trennlinie (zeigt
@@ -1622,6 +1641,20 @@ hr[is="pane-splitter"]::after {
   display: none !important;
 }
 
+/* Tippfläche des Sterns unsichtbar nach links, oben und unten 6 px größer
+   (Fingerbedienung, Maintainer 29.11.2026); nach rechts nicht, dort folgen
+   Rand der Zeile, Listenrand und Rollbalken */
+#threadTree tr[is="thread-card"] .tree-button-flag {
+  position: relative !important;
+  overflow: visible !important;
+}
+
+#threadTree tr[is="thread-card"] .tree-button-flag::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0 -6px -6px;
+}
+
 /* Stern wie Apples Fahne: einfarbig in --mt-star wie der Knopf der
    Symbolleiste (statt Thunderbirds zweier Orangetöne), in der gewählten
    Zeile mit Fokus weiß wie Text und Datum */
@@ -1929,6 +1962,18 @@ body:has(> #accountCentral),
   height: 14px;
   background: var(--mt-text-secondary);
   mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3.5v11M7.5 10.5 12 15l4.5-4.5M4.5 14.5v3a2.5 2.5 0 0 0 2.5 2.5h10a2.5 2.5 0 0 0 2.5-2.5v-3%22/%3E%3C/svg%3E") center / 14px 14px no-repeat;
+}
+
+/* Tippfläche unsichtbar je Seite 6 px größer als der Kreis (Fingerbedienung,
+   Maintainer 29.11.2026); bleibt innerhalb der Kachel (rechts 8 px Rand) */
+#attachmentList .attachmentItem > .mc-att-save {
+  position: relative !important;
+}
+
+#attachmentList .attachmentItem > .mc-att-save::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
 }
 
 #attachmentList .attachmentItem > .mc-att-save:hover {
@@ -7298,12 +7343,12 @@ menuseparator[mc-tidy-hidden] {
   text-transform: none !important;
 }
 
+/* Pfeil immer leise sichtbar wie die Pfeile der Ordnerliste (Grau der
+   Ungelesen-Zahlen), nicht erst beim Überfahren (Fingerbedienung,
+   Maintainer 29.11.2026) */
 #toggleCalendarIcon {
-  opacity: 0 !important;
-}
-
-#calendarListHeader:hover #toggleCalendarIcon {
-  opacity: 0.6 !important;
+  opacity: 1 !important;
+  color: var(--mt-folder-count) !important;
 }
 
 #calendar-list {
@@ -10353,6 +10398,13 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 
 #books .bookRow.noDelete:not(:first-child):last-child .bookRow-icon {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%228.5%22/%3E%3Cpath d=%22M12 7.4V12l3.1 2%22/%3E%3C/svg%3E") !important;
+}
+
+/* Aufklapp-Pfeil vor einem Buch mit Verteilerlisten im Grau der Pfeile der
+   Ordnerliste (--mt-folder-count), immer sichtbar (Variante A, 30.11.2026) */
+#books .twisty {
+  opacity: 1 !important;
+  color: var(--mt-folder-count) !important;
 }
 
 /* Name direkt 6 px hinter dem Symbol – auch bei Verteilerlisten, deren Symbol

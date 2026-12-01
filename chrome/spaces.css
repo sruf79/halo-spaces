@@ -128,12 +128,12 @@
   text-transform: none !important;
 }
 
+/* Pfeil immer leise sichtbar wie die Pfeile der Ordnerliste (Grau der
+   Ungelesen-Zahlen), nicht erst beim Überfahren (Fingerbedienung,
+   Maintainer 29.11.2026) */
 #toggleCalendarIcon {
-  opacity: 0 !important;
-}
-
-#calendarListHeader:hover #toggleCalendarIcon {
-  opacity: 0.6 !important;
+  opacity: 1 !important;
+  color: var(--mt-folder-count) !important;
 }
 
 #calendar-list {
@@ -3183,6 +3183,13 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 
 #books .bookRow.noDelete:not(:first-child):last-child .bookRow-icon {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%228.5%22/%3E%3Cpath d=%22M12 7.4V12l3.1 2%22/%3E%3C/svg%3E") !important;
+}
+
+/* Aufklapp-Pfeil vor einem Buch mit Verteilerlisten im Grau der Pfeile der
+   Ordnerliste (--mt-folder-count), immer sichtbar (Variante A, 30.11.2026) */
+#books .twisty {
+  opacity: 1 !important;
+  color: var(--mt-folder-count) !important;
 }
 
 /* Name direkt 6 px hinter dem Symbol – auch bei Verteilerlisten, deren Symbol

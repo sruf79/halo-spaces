@@ -1712,6 +1712,167 @@ def maillist_checks(m, results):
         return ok, f"{out}"
     check("Ordnerliste: Ungelesen-Zahl 11 px halbfett im Grau der Vorlage, bei „Kontrast erhöhen“ kräftiger, schwebend gleich (GitHub #65)", folder_unread_count, results)
 
+    def finger_friendly():
+        # Fingerfreundlich, Stufe 1 und 2 (Maintainer 29.11.2026, Kanal designer: „einverstanden mit allen vorschlägen“;
+        # Ordnerpfeile Variante A, 30.11.2026: „Ich folge deinen Empfehlungen“; Regel „Überfahren ist nie der einzige Weg“,
+        # docs/design-vorgaben.md Abschnitt 10, Nachtrag E29): die Aufklapp-Pfeile der Ordnerliste (Abschnittstitel, Konten,
+        # Ordner mit Unterordnern) und der Adressbuchliste (Buch mit Verteilerliste) sind immer leise sichtbar, im Grau der
+        # Ungelesen-Zahlen (--mt-folder-count), mit und ohne Maus über der Seitenleiste gleich, schwebend gleich; der Pfeil
+        # der Kalenderliste ebenso. Die Trennlinien zwischen den Bereichen (Mail, Adressbuch) greifen je 4 px links und
+        # rechts über Thunderbirds 5 px hinaus, unsichtbar. Mit HALO_SHOTS Bilder von Ordner- und Adressbuchliste
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        def to(x, y=420):
+            act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        shot = "true" if os.environ.get("HALO_SHOTS") else "false"
+        # Pfeile lesen: doc, Liste und Fläche je Bereich; nur Pfeile, die Thunderbird zeigt (Zeile mit Unterordnern bzw. Listen)
+        read = r"""
+          const SHOT = %s;
+          const ab = tm.currentTabInfo?.mode?.name == "addressBookTab";
+          const win = ab ? tm.currentTabInfo.browser.contentWindow : tm.currentAbout3Pane, doc = win.document;
+          const pane = doc.getElementById(ab ? "booksPane" : "folderPane");
+          const v = name => { const e = doc.createElement("div"); e.style.color = `var(${name})`; doc.documentElement.append(e); const c = win.getComputedStyle(e).color; e.remove(); return c; };
+          const tws = [...doc.querySelectorAll(ab ? "#books .twisty" : "#folderTree .twisty")].filter(t => win.getComputedStyle(t).visibility != "hidden" && t.getBoundingClientRect().width > 0);
+          const kind = t => t.classList.contains("mc-mode-twisty") ? "mode" : t.closest("li")?.hasAttribute("data-server-type") ? "acc" : ab ? "book" : "folder";
+          const out = { tw: tws.map(t => { const img = t.querySelector(".twisty-icon") || t; return [kind(t), win.getComputedStyle(t).opacity, win.getComputedStyle(img).opacity, win.getComputedStyle(img).color]; }),
+            want: v("--mt-folder-count"), dark: w.matchMedia("(prefers-color-scheme: dark)").matches,
+            hover: pane.matches(":hover"), float: pane.classList.contains("mc-float-pane") };
+          if (SHOT) {
+            const p = pane.getBoundingClientRect();
+            const bm = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(p.left, p.top, p.width, Math.min(p.height, 360)), 2, "white");
+            const cv = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); out.png = cv.toDataURL("image/png").split(",")[1];
+          }
+          return out;""" % shot
+        # Greifzone: was liegt 4 px vor bzw. hinter Thunderbirds Teiler (x im Dokument der Fläche)
+        grip = r"""
+          const ab = tm.currentTabInfo?.mode?.name == "addressBookTab";
+          const win = ab ? tm.currentTabInfo.browser.contentWindow : tm.currentAbout3Pane, doc = win.document;
+          const out = {};
+          for (const id of ab ? ["booksSplitter", "sharedSplitter"] : ["folderPaneSplitter", "messagePaneSplitter"]) {
+            const s = doc.getElementById(id), r = s?.getBoundingClientRect();
+            if (!r?.width) { out[id] = null; continue; }
+            const y = r.top + Math.min(r.height / 2, 300), hit = x => doc.elementFromPoint(x, y) == s;
+            out[id] = { w: Math.round(r.width), before: hit(r.left - 4), after: hit(r.right + 3), out: hit(r.left - 6) || hit(r.right + 5) };
+          }
+          return out;"""
+        out = {}
+        m.js(r"""const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
+          // ein Ordner mit Unterordner, damit es neben Abschnitt und Konto einen Ordnerpfeil gibt
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Halo Finger")) { root.createSubfolder("Halo Finger", null); await bis(() => root.containsChildNamed("Halo Finger"), "Ordner Halo Finger", 4000); }
+          const f = root.getChildNamed("Halo Finger");
+          if (!f.containsChildNamed("Unterordner")) { f.createSubfolder("Unterordner", null); await bis(() => f.containsChildNamed("Unterordner"), "Unterordner", 4000); }
+          // ein Buch mit Verteilerliste, damit es in der Adressbuchliste einen Pfeil gibt
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          if (!book.childNodes.some(l => l.dirName == "Halo Finger")) {
+            const l = Cc["@mozilla.org/addressbook/directoryproperty;1"].createInstance(Ci.nsIAbDirectory); l.isMailList = true; l.dirName = "Halo Finger"; book.addMailList(l); }
+          const a3 = await toMail(); await ruhig(500);
+          await bis(() => [...a3.document.querySelectorAll("#folderTree .name")].some(n => n.textContent == "Halo Finger"), "Ordner in der Liste", 5000);
+          return 1;""")
+        try:
+            to(900)
+            out["mail"] = m.js(read)
+            to(120)
+            out["mailHover"] = m.js("await ruhig(400);" + read)
+            to(900)
+            out["mailGrip"] = m.js(grip)
+            # schwebend: Seitenleiste ausblenden, Zeiger an den linken Rand
+            m.js("""const sp = tm.currentAbout3Pane.paneLayout.folderPaneSplitter;
+              if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && sp.isCollapsed && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(600); return 1;""")
+            to(400); to(1)
+            m.js('try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(400); return 1;')
+            out["mailFloat"] = m.js(read)
+            to(900)
+            m.js('try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {} return 1;')
+        finally:
+            m.js("""await toMail(); await ruhig(300); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+              await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+              await ruhig(400); return 1;""")
+        m.js('tm.openTab("addressBookTab", {}); await bis(() => tm.currentTabInfo?.browser?.contentDocument?.querySelector("#books .listRow"), "Adressbuch mit Liste", 8000); await ruhig(1500); return 1;')
+        to(900)
+        out["ab"] = m.js(read)
+        bx = m.js('const r = tm.currentTabInfo.browser.getBoundingClientRect(), p = tm.currentTabInfo.browser.contentDocument.getElementById("booksPane").getBoundingClientRect(); return Math.round(r.left + p.left + 60);')
+        to(bx)
+        out["abHover"] = m.js("await ruhig(400);" + read)
+        to(900)
+        out["abGrip"] = m.js(grip)
+        out["cal"] = m.js(r"""await toCalendar(); await ruhig(400); const h = d.getElementById("calendarListHeader"), i = h?.querySelector(":scope > img");
+          const v = name => { const e = d.createElement("div"); e.style.color = `var(${name})`; d.documentElement.append(e); const c = w.getComputedStyle(e).color; e.remove(); return c; };
+          return { op: i ? w.getComputedStyle(i).opacity : null, color: i ? w.getComputedStyle(i).color : null, shown: !!i && i.getBoundingClientRect().width > 0,
+                   hover: h?.matches(":hover"), want: v("--mt-folder-count") };""")
+        # Tippflächen (Stufe 2, unsichtbar): Sichern-Knopf am Anhang je Seite 6 px größer, innerhalb der Kachel; Stern
+        # in der Mailliste nach links, oben und unten 6 px größer, nach rechts nicht (dort Listenrand und Rollbalken)
+        out["tap"] = m.js(READING_JS + r"""
+          const doc = await showMail("Halo Anhänge"), mw = doc.defaultView;
+          const hdr = a3.gDBView.hdrForFirstSelectedMessage, was = hdr.isFlagged;
+          const res = {};
+          try {
+            const list = doc.getElementById("attachmentList");
+            await until(() => list.querySelectorAll(".attachmentItem .mc-att-save").length, 3000);
+            const it = list.querySelector(".attachmentItem"), sv = it.querySelector(".mc-att-save"), r = sv.getBoundingClientRect(), t = it.getBoundingClientRect();
+            const hit = (x, y) => { const e = doc.elementFromPoint(x, y); return !!e && (e == sv || sv.contains(e)); };
+            const my = r.top + r.height / 2, mx = r.left + r.width / 2;
+            res.save = { w: Math.round(r.width), l: hit(r.left - 5, my), r: hit(r.right + 5, my), t: hit(mx, r.top - 5), b: hit(mx, r.bottom + 5),
+                         far: hit(r.left - 9, my), inTile: [Math.round(r.top - 6 - t.top), Math.round(t.right - r.right - 6), Math.round(t.bottom - r.bottom - 6)] };
+            hdr.folder.markMessagesFlagged([hdr], true); await ruhig(600);
+            const ad = a3.document, row = ad.querySelector("#threadTree tr.selected, #threadTree tr[aria-selected='true']");
+            const st = row?.querySelector(".tree-button-flag"), sr = st?.getBoundingClientRect();
+            if (sr?.width) {
+              const sh = (x, y) => { const e = ad.elementFromPoint(x, y); return !!e && (e == st || st.contains(e)); };
+              const y = sr.top + sr.height / 2, x = sr.left + sr.width / 2;
+              res.star = { w: Math.round(sr.width), h: Math.round(sr.height), pos: a3.getComputedStyle(st).position, l: sh(sr.left - 5, y), t: sh(x, sr.top - 5), b: sh(x, sr.bottom + 5),
+                           r: sh(sr.right + 2, y), far: sh(sr.left - 9, y), edge: Math.round(row.getBoundingClientRect().right - sr.right) };
+            } else res.star = null;
+          } finally { hdr.folder.markMessagesFlagged([hdr], was); await ruhig(300); }
+          return res;""")
+        m.js("await toMail(); return 1;")
+        if os.environ.get("HALO_SHOTS"):
+            import base64
+            os.makedirs(os.environ["HALO_SHOTS"], exist_ok=True)
+            for name in ("mail", "mailHover", "mailFloat", "ab", "abHover"):
+                if (out.get(name) or {}).get("png"):
+                    path = os.path.join(os.environ["HALO_SHOTS"], f"finger-pfeile-{name}-{'dunkel' if out[name].get('dark') else 'hell'}.png")
+                    open(path, "wb").write(base64.b64decode(out[name].pop("png")))
+                    print(f"Bild {path}", flush=True)
+        for v in out.values():
+            if isinstance(v, dict):
+                v.pop("png", None)
+        bad = []
+        for name in ("mail", "mailHover", "mailFloat", "ab", "abHover"):
+            s = out.get(name) or {}
+            kinds = {t[0] for t in s.get("tw") or []}
+            need = {"folder"} if name.startswith("mail") else {"book"}
+            if not need <= kinds:
+                bad.append(f"{name}: Pfeile {sorted(kinds)} statt {sorted(need)}")
+            for t in s.get("tw") or []:
+                if not (t[1] == "1" and t[2] == "1" and same_color(t[3], s.get("want"))):
+                    bad.append(f"{name}: Pfeil {t} statt Deckkraft 1 im Grau {s.get('want')}")
+                    break
+        if not (out["mailHover"].get("hover") and out["abHover"].get("hover") and out["mailFloat"].get("float")):
+            bad.append("Maus über der Seitenleiste bzw. schwebend nicht erreicht")
+        c = out.get("cal") or {}
+        if not (c.get("shown") and not c.get("hover") and c.get("op") == "1" and same_color(c.get("color"), c.get("want"))):
+            bad.append(f"Kalenderliste: Pfeil {c}")
+        for name in ("mailGrip", "abGrip"):
+            for sid, g in (out.get(name) or {}).items():
+                if g is not None and not (g["before"] and g["after"] and not g["out"]):
+                    bad.append(f"Greifzone {sid}: {g}")
+        if not (out.get("mailGrip") or {}).get("folderPaneSplitter") or not (out.get("abGrip") or {}).get("booksSplitter"):
+            bad.append(f"Teiler fehlt: {out.get('mailGrip')} {out.get('abGrip')}")
+        sv, st = (out.get("tap") or {}).get("save") or {}, (out.get("tap") or {}).get("star") or {}
+        if not (sv.get("w") == 24 and sv.get("l") and sv.get("r") and sv.get("t") and sv.get("b") and not sv.get("far")
+                and min(sv.get("inTile") or [-1]) >= 0):
+            bad.append(f"Sichern-Knopf: {sv}")
+        if not (st.get("l") and st.get("t") and st.get("b") and not st.get("r") and not st.get("far")):
+            bad.append(f"Stern: {st}")
+        return not bad, "; ".join(bad) or f"{out}"
+    check("Fingerfreundlich: Aufklapp-Pfeile in Ordnerliste, Adressbuchliste und Kalenderliste immer leise sichtbar im Grau der Ungelesen-Zahl, mit Maus und schwebend gleich; Trennlinien, Sichern am Anhang und Stern in der Mailliste mit größerer unsichtbarer Tippfläche", finger_friendly, results)
+
     def view_choice_menu():
         # Tabellenansicht gestrichen (Maintainer 25.11.2026): im Drei-Punkte-Menü keine Wahl Tabelle/Karten, unter
         # Ansicht → Layout (Menüleiste, App-Menü) kein Classic/Wide/Vertical und kein „Message List Header“, Ordner- und

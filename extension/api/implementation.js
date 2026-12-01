@@ -11595,6 +11595,10 @@ class CardEnhancer {
     const SIDE_MIN = 160;
     const SIDE_ROOM = 400; // mindestens so viel Platz bleibt der Ansicht daneben
     const SIDE_GRIP = 5; // so breit wie die Trennlinien
+    // an einer sichtbaren Leiste ohne eigenen Teiler (Einstellungen) so breit wie
+    // deren Greifzone (--mt-grip-reach je Seite dazu, userChrome.css); am
+    // Fensterrand der ausgeblendeten Leiste bleibt es bei 5 px
+    const SIDE_GRIP_WIDE = SIDE_GRIP + 2 * 4;
     const setSideHidden = (mode, el, splitter, hidden) => {
       if (!hidden) {
         unCollapse(el, splitter);
@@ -11792,7 +11796,9 @@ class CardEnhancer {
         grip.style.display = "none";
         return;
       }
-      grip.style.left = `${Math.round(hidden ? box.left : box.right - SIDE_GRIP / 2)}px`;
+      const gw = hidden ? SIDE_GRIP : SIDE_GRIP_WIDE;
+      grip.style.width = `${gw}px`;
+      grip.style.left = `${Math.round(hidden ? box.left : box.right - gw / 2)}px`;
       grip.style.top = `${Math.round(box.top)}px`;
       grip.style.height = `${Math.round(box.height)}px`;
       grip.style.cursor = hidden ? "e-resize" : "col-resize";

@@ -3663,6 +3663,104 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: neu eingegangene Mail erscheint in der gewählten Konversation, Einzelmail wird mit Antwort zur Konversation, kein Ordner-Hinweis bei eingeschalteter Suche", conversation_arrival, results)
 
+    def conversation_arrival_all_inboxes():
+        # wie conversation_arrival, aber im Sammelordner „All Inboxes“ (Mehrordner-Ansicht), Liste nach Datum, neueste
+        # zuerst: eine Antwort kommt in die gewählte, zugeklappte Konversation. Erwartet: die Karte erscheint, die
+        # Auswahl bleibt auf der Konversation, Thunderbirds Zusammenfassung erscheint nie, die Konversation steht oben.
+        # Danach „In Abschnitten“ (Today, Yesterday …): Thunderbirds Faden ist dort der Abschnitt – vorher zeigte die
+        # Konversation alle Mails des Tages (fremde Mails als Karten), frisch eingegangene Mails besonders, weil der
+        # Suchindex sie noch nicht kennt. Erwartet: neue Antwort im Abschnitt „Today“, eine fremde Mail ohne Karten,
+        # die Antwort mit ihrer ganzen Konversation
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { SmartMailboxUtils } = ChromeUtils.importESModule("resource:///modules/SmartMailboxUtils.sys.mjs");
+          const { ThreadPaneColumns } = ChromeUtils.importESModule("chrome://messenger/content/ThreadPaneColumns.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
+          const lroot = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!lroot.containsChildNamed("Inbox")) lroot.createSubfolder("Inbox", null);
+          const inbox = await until(() => lroot.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+          const smart = await until(() => SmartMailboxUtils.getSmartMailbox().rootFolder.descendants.find(f => f.getFlag(Ci.nsMsgFolderFlags.Inbox)), 10000);
+          const run = "hka" + Date.now().toString(36);
+          const mail = (subject, id, refs, minutesAgo) => unescape(encodeURIComponent(["From - Sat Oct 17 10:00:00 2026", "From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>",
+            `Subject: ${subject}`, `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${run}-${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${run}-${refs}@example.invalid>`, `References: <${run}-${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text ${id}.`, ""].join("\r\n")));
+          const add = (...a) => inbox.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          const find = id => [...inbox.messages].find(h => h.messageId == `${run}-${id}@example.invalid`);
+          add("Halo Sammel Konv", "1", null, 3000); add("Re: Halo Sammel Konv", "2", "1", 1500); add("Halo Sammel Neuer", "n", null, 60);
+          await bis(() => find("n"), "Testmails", 5000);
+          const a3 = await toMail();
+          const v = () => a3.gDBView;
+          const zeile = f => [...a3.document.querySelectorAll('#folderTree li[is="folder-tree-row"]')].find(l => l.uri == f.URI);
+          await until(() => zeile(smart), 8000); a3.displayFolder(smart.URI);
+          await bis(() => a3.gFolder?.URI == smart.URI && v() && !a3.gViewWrapper.searching, "All Inboxes", 8000); await ruhig(600);
+          a3.gViewWrapper.showThreaded = true; await ruhig(300);
+          const col = ThreadPaneColumns.getDefaultColumns().find(c => c.sortKey == "byDate").id;
+          a3.gViewWrapper.sort(col, Ci.nsMsgViewSortOrder.descending); await ruhig(300);
+          a3.threadTree.selectedIndex = -1; a3.goDoCommand?.("cmd_collapseAllThreads"); await ruhig(400);
+          const pane = a3.document.getElementById("messagePane");
+          const box = () => a3.document.getElementById("mcConversation");
+          const ids = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])].map(c => c.dataset.messageId.split("@")[0].split("-").pop());
+          const mine = () => [...Array(v().rowCount).keys()].map(i => v().getMsgHdrAt(i)?.messageId || "").filter(id => id.includes(run)).map(id => id.split("@")[0].split("-").pop());
+          // Thunderbirds Zusammenfassung sichtbar: nicht von den Karten verdeckt
+          const summary = () => a3.document.getElementById("multiMessageBrowser")?.hidden === false && !box()?.isConnected;
+          const state = () => ({ cards: ids(), summary: summary(), rows: mine(), selCount: v().selection?.count,
+            sel: v().hdrForFirstSelectedMessage?.messageId?.split("@")[0].split("-").pop(), pending: pane.classList.contains("mc-conv-pending") });
+          const out = {};
+          a3.threadTree.selectedIndex = v().findIndexOfMsgHdr(find("1"), false);
+          await until(() => !pane.classList.contains("mc-conv-pending") && ids().length == 2, 6000); await ruhig(500);
+          out.vorher = state(); const b0 = box();
+          // Thunderbirds Zusammenfassung zwischendurch mitschreiben
+          let flash = false; const obs = setInterval(() => { flash ||= summary() && !box(); }, 20);
+          add("Re: Halo Sammel Konv", "3", "2", 0);
+          await bis(() => find("3"), "Antwort", 5000);
+          await until(() => ids().length >= 3, 4000); await ruhig(800);
+          clearInterval(obs);
+          out.nach = { ...state(), sameBox: box() == b0, flash };
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          a3.threadTree.selectedIndex = v().findIndexOfMsgHdr(find("1"), false);
+          await until(() => !pane.classList.contains("mc-conv-pending") && ids().length >= 2, 6000); await ruhig(500);
+          out.neu = state();
+          // „In Abschnitten“ (Today, Yesterday …): Konversation von gestern gewählt, Antwort kommt heute
+          a3.threadTree.selectedIndex = -1; await ruhig(200);
+          a3.gViewWrapper.showGroupedBySort = true; await ruhig(600);
+          a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(400);
+          const dump = () => [...Array(v().rowCount).keys()].map(i => { const h = v().getMsgHdrAt(i); const id = h?.messageId || "";
+            return (v().getFlagsAt(i) & 0x20000000 ? "G:" : "") + (id.includes(run) ? id.split("@")[0].split("-").pop() : "x") + (v().isContainer(i) ? (v().isContainerOpen(i) ? "+" : "-") : ""); });
+          out.gruppenVorher = dump();
+          const i2 = v().findIndexOfMsgHdr(find("2"), false);
+          a3.threadTree.selectedIndex = i2;
+          await until(() => !pane.classList.contains("mc-conv-pending"), 6000); await ruhig(600);
+          out.gruppeGewaehlt = { ...state(), i2 };
+          flash = false; const obs2 = setInterval(() => { flash ||= summary(); }, 20);
+          add("Re: Halo Sammel Konv", "4", "3", 0);
+          await bis(() => find("4"), "Antwort 2", 5000); await ruhig(1500);
+          clearInterval(obs2);
+          out.gruppeNach = { ...state(), flash, dump: dump(), selIdx: a3.threadTree.selectedIndex };
+          // fremde Mail im selben Abschnitt gewählt: keine Konversation aus dem Abschnitt
+          a3.threadTree.selectedIndex = -1; await ruhig(200);
+          a3.threadTree.selectedIndex = v().findIndexOfMsgHdr(find("n"), false);
+          await until(() => !pane.classList.contains("mc-conv-pending"), 6000); await ruhig(600);
+          out.gruppeFremd = state();
+          a3.threadTree.selectedIndex = -1; await ruhig(200);
+          a3.threadTree.selectedIndex = v().findIndexOfMsgHdr(find("4"), false);
+          await until(() => !pane.classList.contains("mc-conv-pending"), 6000); await ruhig(600);
+          out.gruppeKonv = state();
+          a3.threadTree.selectedIndex = -1; await ruhig(200);
+          a3.gViewWrapper.showGroupedBySort = false; await ruhig(400);
+          inbox.deleteMessages([...inbox.messages].filter(h => h.messageId.includes(run)), null, true, false, null, false); await ruhig(500);
+          return out;""")
+        v, n, nu = (res.get(k) or {} for k in ("vorher", "nach", "neu"))
+        ok = (v.get("cards") == ["2", "1"] and v.get("summary") is False
+              and n.get("cards") == ["3", "2", "1"] and n.get("summary") is False and n.get("flash") is False and n.get("sameBox") is True
+              and n.get("selCount") == 1 and n.get("rows", [None])[0] in ("1", "3")
+              and nu.get("cards") == ["3", "2", "1"] and nu.get("summary") is False
+              and (res.get("gruppeNach") or {}).get("dump", [None])[0] == "G:4+"
+              and (res.get("gruppeFremd") or {}).get("cards") == []
+              and (res.get("gruppeKonv") or {}).get("cards") == ["4", "3", "2", "1"] and (res.get("gruppeKonv") or {}).get("summary") is False)
+        return ok, f"{res}"
+    check("Leseansicht: in „All Inboxes“ erscheint eine neu eingegangene Antwort in der gewählten Konversation, nie Thunderbirds Zusammenfassung; „In Abschnitten“ zeigt die Konversation statt aller Mails des Tages", conversation_arrival_all_inboxes, results)
+
     def all_inboxes_arrival():
         # Antwort in eine ältere Konversation, Liste nach Stern sortiert (Markierte oben, darunter nach Datum): Thunderbird
         # hängt die Mail an den Faden, lässt ihn aber weit unten an seinem alten Platz – in „All Inboxes“ mit vielen Mails

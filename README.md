@@ -187,6 +187,28 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.40.0
+
+- **Mail**: Send Later sends a scheduled message only once, even with IMAP "only mark as deleted" or when deleting the draft fails
+- **Mail search**: the person capsule of a contact with several addresses searches all of their addresses again and no longer finds namesakes; a message chosen from copies of the same message is not reloaded when the search refreshes its results
+- **Message list**: a reply arriving in an older conversation moves it to its place at the top right away when the list is not sorted by date (for example by star)
+- **Table view**: removed in Mail and Contacts; the message list and contacts use cards or the list only
+- **Address Book**: Esc no longer closes the tab while a contact is being edited, so changes are not lost
+- **Calendar**: "This and all future events" keeps a series with a fixed count at its count and ends the old series only when you save; for invitations from other organisers it is no longer offered, so the series stays intact
+- **Calendar**: double-clicking your own event opens the Edit window directly; "Today" in the multi-week view jumps straight to the current week
+- **Today pane**: clicking the selected day in the mini calendar scrolls the event list back to it
+- **Import**: a second Outlook data file chosen after "Back" is imported completely instead of "0 messages imported"; an unexpected error while archiving an account locally ends with "Not copied" instead of hanging
+- **Weather**: an unknown location stays "City not found" instead of showing the old weather again, and weather keeps updating after the main window it started in is closed
+- **Windows and Linux**: the whole interface uses the bundled Inter font; the app menu has the calm look of the other menus
+- **Scrollbars**: they appear only while scrolling, as a slim capsule, and fade out about a second later
+- **Add-on updates**: after turning halo.spaces off, on or updating it without restarting, nothing old stays active and the theme loads completely again in Thunderbird 153 ESR; a closed second main window is released at once
+- **Dialogs**: questions (Save, Compress folders and more) are small calm windows with text and buttons 20 px from the edge, and on Windows the third button sits on the left and Cancel before the main button like on macOS and Linux
+- **Account setup**: the account and address book dialogs, the feed, newsgroup and chat account assistants and the activity list share the calm layout with grey cards
+- **Customize toolbar**: a calm panel with a view switch and a preview bar with the real capsules
+- **View Source**: code in the system monospace font with a grey header column
+- **Compose**: the smiley menu rows are as tall as in the other menus
+- **Toolbars**: the toolbar row is always 52 px high with capsules and the search field centred on the line of the window buttons
+
 ## What's new in 3.39.0
 
 - **Message list**: sender pictures in the card view are larger (44 px) and centred vertically in the card; a collapsed conversation with a new unread reply shows the blue unread dot again even when its top message was replied to or forwarded

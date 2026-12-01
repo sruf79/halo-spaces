@@ -139,7 +139,7 @@ pruefe "Aufrufer wochenpruefung.sh: vor woche_warten" 'vor wochenpruefung.sh "^ 
 pruefe "Aufrufer rundgang-woche.sh: vor der Warteschleife" 'vor rundgang-woche.sh "verwaiste_tb_beenden" "^while GRUND=\\$\\(belegt_rundgang"'
 pruefe "Aufrufer rundgang-woche.sh: in der Warterunde bei Thunderbird" 'grep -q "Marionette-Port\*) \]\] && verwaiste_tb_beenden" $H/rundgang-woche.sh'
 pruefe "Aufrufer vm-frisch.sh: im Zweig --taeglich vor vm_frisch.py" 'vor vm-frisch.sh "verwaiste_tb_beenden" "opt=\\(--marke"'
-pruefe "Aufrufer release-unter-tage.sh: vor belegt" 'vor release-unter-tage.sh "^  verwaiste_tb_beenden" "GR=\\$\\(belegt\\)"'
+pruefe "Aufrufer release-unter-tage.sh: vor belegt" 'vor release-unter-tage.sh "^  verwaiste_tb_beenden" "GR=\\$\\(belegt( --ohne-aufrufer)?\\)"'
 pruefe "Aufrufer tagesroutine.sh: vor der Warteschleife und in jeder Warterunde bei Thunderbird" \
   '[[ $(sed -n "/^  while GRUND=\$(belegt_tag)/,/^  done/p" $H/tagesroutine.sh | grep -c "VW_ZEILE=\$(verwaiste_tb_beenden)") == 1 ]] && vor tagesroutine.sh "VW_ZEILE=" "^  while GRUND=\\$\\(belegt_tag"'
 

@@ -2726,7 +2726,8 @@ function cardWindow(win) {
 // Rückfrage und „Ordner komprimieren“ als eigenes Fenster unter Windows: Thunderbird stellt dort den dritten Knopf
 // („Nicht speichern“, extra1) zwischen OK und Abbrechen und packt alle Knöpfe nach rechts (dialog.js, Aufbau ohne
 // XP_UNIX); unter macOS und Linux steht er links, durch einen Zwischenraum von den übrigen getrennt. Dasselbe Muster
-// auch unter Windows, damit Text und Knöpfe links und rechts bündig 20 px vom Rand stehen.
+// auch unter Windows, damit Text und Knöpfe links und rechts bündig 20 px vom Rand stehen. Rechts davon Abbrechen vor
+// OK, OK ganz rechts wie unter macOS und Linux und in den Assistenten (Windows hätte OK vor Abbrechen; Designer 1.12.2026)
 function dialogExtraLeft(win) {
   if (Services.appinfo.OS != "WINNT" || win.browsingContext?.parent) {
     return;
@@ -2755,6 +2756,11 @@ function dialogExtraLeft(win) {
     }
     if (spacer.getAttribute("flex") != "1") {
       spacer.setAttribute("flex", "1");
+    }
+    const ok = dlg.getButton?.("accept"), cancel = dlg.getButton?.("cancel");
+    // (nur wenn OK vor Abbrechen steht: kein Verschieben ohne Not, sonst weckt jede Änderung den Beobachter erneut)
+    if (ok?.parentNode == box && cancel?.parentNode == box && cancel.compareDocumentPosition(ok) & win.Node.DOCUMENT_POSITION_PRECEDING) {
+      ok.before(cancel);
     }
   };
   box.__mcExtraLeft = true;

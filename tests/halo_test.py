@@ -18420,6 +18420,10 @@ def run_checks(m, version, profile, results):
             left, tol = first[0], 0 if mac else 2
             return (18 <= left <= 22 and abs(min(b[0] for b in btns) - left) <= tol and abs(win[0] - max(b[2] for b in btns) - left) <= tol
                     and all(b[1] >= below for b in btns) and max(b[3] for b in btns) <= win[1] - 16)
+        def order(btns):
+            # Reihenfolge auf jedem System wie unter macOS: dritter Knopf links, dann Abbrechen, OK ganz rechts
+            # (Windows stellte OK vor Abbrechen; Designer 1.12.2026); btns in der Folge accept, cancel, extra1
+            return len(btns) == 3 and btns[2][2] <= btns[1][0] and btns[1][2] <= btns[0][0]
         wd, sh, cp = out.get("window") or {}, out.get("sheet") or {}, out.get("compact") or {}
         # der Titel steht nur unter macOS fett im Fenster; Windows/Linux zeigen ihn allein in der Titelleiste
         # (Prüfung „Rückfrage: Fenstertitel leer …“), dort beginnt der Inhalt mit dem Text
@@ -18429,14 +18433,15 @@ def run_checks(m, version, profile, results):
                 and top[0] == wd["body"][0] == wd["checkbox"][0] and top[3] <= wd["body"][3] and wd["body"][1] < wd["checkbox"][1]
                 and (not mac or wd["title"][3] <= wd["body"][1])
                 and wd["body"][2] <= wd["win"][0] - top[0] and wd["scroll"] == wd["win"] and len(wd["btns"]) == 3
-                and edges(wd["win"], top, wd["btns"], wd["checkbox"][3] + 12) and (not mac or 30 <= wd["title"][1] <= 40))
+                and edges(wd["win"], top, wd["btns"], wd["checkbox"][3] + 12) and order(wd["btns"]) and (not mac or 30 <= wd["title"][1] <= 40))
         ok_s = (isinstance(sh, dict) and not sh.get("error") and not sh["icon"] and not sh["globe"] and sh["title"] == "Anmeldung"
                 and sh["label"][3] <= sh["field"][1] and sh["label"][0] == sh["field"][0] and same_color(sh["labelColor"], sh["secColor"])
                 and sh["field"][3] - sh["field"][1] == 30)
         ok_c = (isinstance(cp, dict) and cp["card"] == mac and not cp["icon"] and cp["scroll"] == cp["win"]
-                and cp["text"][2] <= cp["win"][0] - cp["text"][0] and edges(cp["win"], cp["text"], cp["btns"], cp["text"][3] + 12))
+                and cp["text"][2] <= cp["win"][0] - cp["text"][0] and edges(cp["win"], cp["text"], cp["btns"], cp["text"][3] + 12)
+                and order(cp["btns"]))
         return ok_w and ok_s and ok_c, f"Fenster {ok_w}, Kachel {ok_s}, Komprimieren {ok_c}: {out}"
-    check("Rückfragen: ein Muster als Fenster und als Kachel – ohne Symbol und Globus, Titel fett, Beschriftung grau über dem Feld, Fenster ohne Kopfstreifen mit 20 px Rand, alles ganz sichtbar; „Ordner komprimieren“ ohne Symbol", prompt_pattern, results)
+    check("Rückfragen: ein Muster als Fenster und als Kachel – ohne Symbol und Globus, Titel fett, Beschriftung grau über dem Feld, Fenster ohne Kopfstreifen mit 20 px Rand, alles ganz sichtbar, Abbrechen vor OK auf jedem System; „Ordner komprimieren“ ohne Symbol", prompt_pattern, results)
 
     def unsubscribe_identity():
         # nur Abmelde-Mail (mailto, z. B. LISTSERV): Absender ist die Identität,

@@ -3761,6 +3761,72 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: in „All Inboxes“ erscheint eine neu eingegangene Antwort in der gewählten Konversation, nie Thunderbirds Zusammenfassung; „In Abschnitten“ zeigt die Konversation statt aller Mails des Tages", conversation_arrival_all_inboxes, results)
 
+    def sections_single_folder():
+        # GitHub #78: in einem gewöhnlichen Posteingang mit „In Abschnitten“ (Today, Yesterday …) standen beim Wählen
+        # einer Mail alle Mails desselben Tages als Karten darunter und darüber – und wurden dadurch als gelesen markiert.
+        # Thunderbirds Faden ist dort der Abschnitt. Erwartet: eine Einzelmail allein (keine Karten), die Nachbarmails
+        # bleiben ungelesen; eine echte Konversation zeigt nur ihre eigenen Mails. Flach und mit Fäden
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Abschnitte78")) root.createSubfolder("Abschnitte78", null);
+          const f = root.getChildNamed("Abschnitte78");
+          await ruhig(600);
+          const run = "abs" + Date.now().toString(36);
+          const mail = (subject, id, refs, minutesAgo) => unescape(encodeURIComponent(["From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>",
+            `Subject: ${subject}`, `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${run}-${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${run}-${refs}@example.invalid>`, `References: <${run}-${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text ${id}.`, ""].join("\r\n")));
+          const add = (...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          // alles innerhalb der letzten Minuten: sicher im selben Abschnitt „Today“
+          add("Kauf bestaetigt", "a", null, 5); add("Vertrag", "b", null, 4); add("Rechnung", "c", null, 3);
+          add("Halo Abschnitt Konv", "k1", null, 6); add("Re: Halo Abschnitt Konv", "k2", "k1", 2);
+          const find = id => [...f.messages].find(h => h.messageId == `${run}-${id}@example.invalid`);
+          await bis(() => ["a", "b", "c", "k1", "k2"].every(find), "Testmails", 5000);
+          const a3 = await toMail(); a3.displayFolder(f.URI);
+          await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 2, "Ordner Abschnitte78", 6000); await ruhig(600);
+          const v = () => a3.gDBView;
+          const pane = a3.document.getElementById("messagePane");
+          const box = () => a3.document.getElementById("mcConversation");
+          const ids = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])].map(c => c.dataset.messageId.split("@")[0].split("-").pop());
+          const read = () => Object.fromEntries(["a", "b", "c", "k1", "k2"].map(id => [id, !!find(id)?.isRead]));
+          const unread = () => f.markMessagesRead(["a", "b", "c", "k1", "k2"].map(find), false);
+          const pick = async id => {
+            a3.threadTree.selectedIndex = -1; await ruhig(200);
+            a3.threadTree.selectedIndex = v().findIndexOfMsgHdr(find(id), true);
+            await until(() => !pane.classList.contains("mc-conv-pending") && a3.document.getElementById("messageBrowser")?.contentWindow?.gMessage?.messageId == find(id).messageId, 6000);
+            // Karten laden nach und markieren dabei gelesen: Zeit lassen, bis nichts mehr nachkommt
+            await ruhig(1200);
+            return { cards: ids(), read: read(), sel: v().hdrForFirstSelectedMessage?.messageId?.split("@")[0].split("-").pop() };
+          };
+          const out = {};
+          for (const threaded of [false, true]) {
+            a3.threadTree.selectedIndex = -1; await ruhig(200);
+            a3.gViewWrapper.showThreaded = threaded; await ruhig(300);
+            a3.gViewWrapper.showGroupedBySort = true; await ruhig(500);
+            a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(400);
+            const key = threaded ? "faeden" : "flach";
+            unread(); await ruhig(200);
+            out[key] = { grouped: !!(v().viewFlags & Ci.nsMsgViewFlagsType.kGroupBySort), einzel: await pick("b") };
+            unread(); await ruhig(200);
+            out[key].konv = await pick("k2");
+          }
+          a3.threadTree.selectedIndex = -1; await ruhig(200);
+          a3.gViewWrapper.showGroupedBySort = false; await ruhig(400);
+          f.deleteMessages([...f.messages].filter(h => h.messageId.includes(run)), null, true, false, null, false); await ruhig(400);
+          return out;""")
+        ok = True
+        for key in ("flach", "faeden"):
+            r = res.get(key) or {}
+            e, k = r.get("einzel") or {}, r.get("konv") or {}
+            ok = ok and r.get("grouped") is True \
+                and e.get("sel") == "b" and e.get("cards") == [] \
+                and e.get("read") == {"a": False, "b": True, "c": False, "k1": False, "k2": False} \
+                and k.get("sel") == "k2" and k.get("cards") == ["k2", "k1"] \
+                and not any((k.get("read") or {}).get(x) for x in ("a", "b", "c"))
+        return ok, f"{res}"
+    check("Leseansicht: „In Abschnitten“ im normalen Ordner zeigt nur die gewählte Mail bzw. ihre Konversation, Nachbarmails desselben Tages bleiben ungelesen (GitHub #78)", sections_single_folder, results)
+
     def all_inboxes_arrival():
         # Antwort in eine ältere Konversation, Liste nach Stern sortiert (Markierte oben, darunter nach Datum): Thunderbird
         # hängt die Mail an den Faden, lässt ihn aber weit unten an seinem alten Platz – in „All Inboxes“ mit vielen Mails

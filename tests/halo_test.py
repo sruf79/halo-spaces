@@ -19276,7 +19276,15 @@ def run_checks(m, version, profile, results):
             const seen = pl.slice(1, iMove + 1).filter(p => p && p[1] >= 1).length;
             const overlap = Math.max(0, ...pl.map((p, i) => p && p[1] >= 1 ? tg[i][1] - p[0] : 0));
             out[phase].plus = { seen, first: pl[1], fin: finP, step: Math.round(stepOf(pl) * 10) / 10, toggleStep: Math.round(stepOf(tg) * 10) / 10, overlap: Math.round(overlap * 10) / 10 };
-            out[phase].nach = { knoepfe: nachK, today: nachG, plus: nachP };
+            // Suchfeld-Kapsel (sichtbare Breite) und Überschrift „Today Pane“: nach dem letzten Bild der Pane ändert sich
+            // weder die Breite der Kapsel noch die Lage der Überschrift (Board: Kapsel wurde am Ende ein paar Pixel
+            // breiter, die Überschrift sprang ein paar Pixel nach links)
+            const finS = sWidth(), finT = title?.getBoundingClientRect().width ? Math.round(title.getBoundingClientRect().left * 10) / 10 : null;
+            const postS = iMove < 0 ? [] : [...sw.slice(iMove + 1), finS];
+            const nachS = Math.max(0, ...postS.map(v => Math.abs(v - finS)));
+            const postT = iMove < 0 ? [] : [...tl.slice(iMove).map(([l], i) => tt[iMove + i][1] ? l : null), finT];   // (tl/tt ohne Lage vor dem Klick)
+            const nachT = finT == null ? 0 : Math.round(Math.max(0, ...postT.map(v => v == null ? 0 : Math.abs(v - finT))) * 10) / 10;
+            out[phase].nach = { knoepfe: nachK, today: nachG, plus: nachP, suchfeld: nachS, titel: nachT };
             // Einblenden: Titel steht im letzten Bild der Animation schon an seinem Endplatz (kein Sprung nach links;
             // im Volllauf bleibt in einem Zustand 1 px – Rest im Board-Eintrag)
             const lastAnim = tl.filter(([, a]) => a).at(-1);
@@ -19346,7 +19354,7 @@ def run_checks(m, version, profile, results):
         lage = res.get("breitW") == 1500 and res.get("sel") == 0
         ok = lage and all(glatt(res[p], ein=p.startswith("ein")) and all(glatt(x, False, p.startswith("ein")) for x in res[p].get("verworfen", [])) for p in phases) and res["end"] == res["start"] and schmal
         return ok, f"{res}"
-    check("Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld und alle Knöpfe gleiten mit, Suchfeld ändert seine Breite stufenlos, einklappende Knöpfe blenden aus, Überschrift während der Bewegung da und am Ende ohne Ruck, „+“ gleitet mit der Pane herein und hinaus, nach dem letzten Bild springt kein Knopf nach", today_animation, results)
+    check("Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld und alle Knöpfe gleiten mit, Suchfeld ändert seine Breite stufenlos, einklappende Knöpfe blenden aus, Überschrift während der Bewegung da und am Ende ohne Ruck, „+“ gleitet mit der Pane herein und hinaus, nach dem letzten Bild springt kein Knopf nach und ändern sich Suchfeld-Breite und Überschrift nicht", today_animation, results)
 
     def today_tasks_end():
         # Aufgaben: am Ende des Ein-/Ausblendens springen Suchfeld (Lage, Breite), „+“ und Überschrift nicht noch einmal –

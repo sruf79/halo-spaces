@@ -6717,12 +6717,24 @@ def folder_checks(m, results):
               const bar = await bis(() => [...d.querySelectorAll("#unifiedToolbarContent global-search-bar")].find(b => b.getBoundingClientRect().width > 0), "Suchfeld", 4000);
               const inp = bar.shadowRoot.querySelector("input"), p = d.getElementById("PopupGlodaAutocomplete");
               const R = e => { const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), w: Math.round(r.width) }; };
-              const out = { fenster: w.innerWidth };
+              const out = { fenster: w.innerWidth, fokusWeg: [] };
+              // Thunderbird schließt die Liste, sobald das Fenster den Fokus verliert, und öffnet sie erst bei neuer Eingabe
+              // wieder (CI 30.11.2026 einmal rot mit „Vorschläge offen“; nachgestellt: fremdes Fenster nach vorn → Liste zu,
+              // bleibt zu). Darum das Fenster vor jeder Eingabe aktivieren und nach fremdem Fokusverlust einmal neu tippen;
+              // gemessen wird wie bisher an der offenen Liste
+              const aktiv = async () => { if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Fenster aktiv", 3000); } };
+              const offen = () => p.state == "open" && [...p.querySelectorAll("richlistitem")].some(x => x.getBoundingClientRect().height > 0);
+              const tippen = () => { inp.focus(); inp.value = "Anna"; inp.dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true })); };
               for (const [k, fw, min] of [["voll", null, null], ["schmal", 120, null], ["eng", 120, "5000px"]]) {
                 if (fw) { bar.style.setProperty("max-width", fw + "px", "important"); await ruhig(300); }
                 if (min) p.style.setProperty("--mt-suggest-min", min); else p.style.removeProperty("--mt-suggest-min");
-                inp.focus(); inp.value = "Anna"; inp.dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true }));
-                await bis(() => p.state == "open" && [...p.querySelectorAll("richlistitem")].some(x => x.getBoundingClientRect().height > 0), "Vorschläge offen", 5000);
+                await aktiv(); tippen();
+                try { await bis(offen, "Vorschläge offen", 5000); }
+                catch (e) {
+                  const lage = `${k}: Liste ${p.state}, Fenster aktiv ${Services.focus.activeWindow == w}, Fokus ${d.activeElement?.localName}`;
+                  if (Services.focus.activeWindow == w) throw new Error(`${e.message} (${lage})`);
+                  out.fokusWeg.push(lage); await aktiv(); tippen(); await bis(offen, `Vorschläge offen nach erneutem Tippen (${lage})`, 5000);
+                }
                 await ruhig(300);
                 const items = [...p.querySelectorAll("richlistitem")].filter(x => x.getBoundingClientRect().height > 0);
                 out[k] = { feld: R(bar), popup: R(p), liste: R(p.querySelector("richlistbox")), items: items.map(x => R(x).w),

@@ -2737,15 +2737,29 @@ function dialogExtraLeft(win) {
   }
   const dlg = win.document.querySelector("dialog");
   const box = dlg?.shadowRoot?.querySelector(".dialog-button-box");
-  const extra1 = dlg?.getButton?.("extra1"), spacer = box?.querySelector(".button-spacer");
-  if (!extra1 || !spacer || extra1.parentNode != box) {
+  const spacer = box?.querySelector(".button-spacer");
+  if (!spacer || box.__mcExtraLeft) {
     return;
   }
-  spacer.before(extra1);
-  spacer.removeAttribute("hidden");
-  // (dialog.js setzt flex des Zwischenraums bei jeder Änderung der Knöpfe unter Windows auf 0; der Stil des Elements
-  // geht dem Attribut vor)
-  spacer.style.flexGrow = "1";
+  // dialog.js (_configureButtons) setzt unter Windows bei jeder Änderung der Knöpfe flex="0" am Zwischenraum, und
+  // xul.css macht daraus „flex: none !important“ – eine Regel des Browsers mit !important, gegen die weder der Stil
+  // des Elements noch ein Stilblatt ankommt. Darum das Attribut selbst auf 1 halten und den Knopf vor dem
+  // Zwischenraum, auch wenn Thunderbird die Knöpfe später neu einrichtet
+  const fix = () => {
+    const extra1 = dlg.getButton?.("extra1");
+    if (extra1?.parentNode == box && spacer.parentNode == box && spacer.previousElementSibling != extra1) {
+      spacer.before(extra1);
+    }
+    if (spacer.hasAttribute("hidden")) {
+      spacer.removeAttribute("hidden");
+    }
+    if (spacer.getAttribute("flex") != "1") {
+      spacer.setAttribute("flex", "1");
+    }
+  };
+  box.__mcExtraLeft = true;
+  fix();
+  new win.MutationObserver(fix).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["flex", "hidden"] });
 }
 
 // Platzhalter für die Fensterknöpfe (Ampel): Zeichnet ein Fenster seine Titelleiste selbst, setzt macOS die Knöpfe

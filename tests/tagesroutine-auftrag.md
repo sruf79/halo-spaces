@@ -13,8 +13,8 @@ eigenen Prüfzweig legen statt auf main? Meine Empfehlung: ja, das verhindert di
 Release.“: „hier folge ich deiner empfehlung“, ENTSCHEIDUNGEN.md): Du arbeitest und committest nur im Ordner der
 Zeile „Arbeitsordner:“ oben (eigene Arbeitskopie ~/halo-tagesroutine, Zweig pruef/tagesroutine-<datum>, vom Skript
 von origin/main angelegt), nie in ~/halo-spaces auf main; main bleibt frei von Commits der Tagesroutine. Alle Befehle
-(build.sh, Testläufe, git commit) dort ausführen. Einzige Ausnahme: Release unter Tage (Schritte 2–4) in
-~/halo-spaces auf main. Fehlt die Zeile „Arbeitsordner:“ (ältere Kopie des Skripts), gilt noch das Bisherige: in
+(build.sh, Testläufe, git commit) dort ausführen. Einzige Ausnahmen: Release unter Tage (Schritte 2–4) und
+Tag-Release (Abschnitt „Tag-Release“) in ~/halo-spaces auf main. Fehlt die Zeile „Arbeitsordner:“ (ältere Kopie des Skripts), gilt noch das Bisherige: in
 ~/halo-spaces auf main committen.
 
 Umbau-Woche (Freigabe des Maintainers 20.11.2026; Plan bestätigt 21.11.2026, Empfehlung zu Frage 3: Tagesroutine in
@@ -49,7 +49,8 @@ Regeln:
    solange machbare Einträge da sind; Bremse bleibt nur das Wochenlimit.
 2. Es pusht nur der Nachtlauf (ein Push, eine CI, ein Release). Kein git push, kein gh workflow run,
    kein release.sh/publish.sh. Ausnahmen: Abschnitt „Release unter Tage“ (nur erste Plan-Runde,
-   nur über tests/release-unter-tage.sh) und, nur im Volldampf, Abschnitt „Zwischen-Release (Volldampf)“
+   nur über tests/release-unter-tage.sh), Abschnitt „Tag-Release“ (nur Tag-Release-Runde, nur über
+   tests/release-unter-tage.sh --tag) und, nur im Volldampf, Abschnitt „Zwischen-Release (Volldampf)“
    (Push und Release macht der Wächter tests/zwischen-schleife.zsh, nicht du). Vor 22:00 enden; nichts darf um 01:30 noch laufen.
 3. Prüfzweig: Fertiges schiebt das Skript selbst (ohne Force) aus dem Arbeitsordner auf den gleichnamigen
    Prüfzweig pruef/tagesroutine-<datum> auf GitHub. Du pushst auch dorthin nicht. Meldet das Skript „Prüfzweig rot“,
@@ -179,6 +180,37 @@ Plan-Runde, ältere Kopie des Skripts): nichts tun.
   normale Weg vermutlich nicht binnen 12 Stunden behebt (docs/notfall.md Abschnitt 1 Punkt 4), schreibe nur einen Satz
   „Möglicher Notfall: …“ in den Bericht; nie auslösen, nie „verordnen“.
 - Die iPhone-Meldung ([info]) und die Zeile im Bericht schreibt das Skript aus der Ergebnisdatei.
+
+Tag-Release (Probe Do 3.12. bis Mi 9.12.2026; Fable 30.11.2026 im Auftrag des Maintainers, Regeln docs/release.md
+„Tag-Release“ Punkte 1–8). Nur in der Runde „JETZT: Tag-Release-Runde“. Das Skript hat vorher ohne Sprachmodell
+tests/release-unter-tage.sh --tag --vorab geprüft (Zeile „Vorprüfung“ oben: Probetag, 13:00 bis 15:00, Kontingent
+höchstens 10 Punkte über dem Soll, nichts belegt, heute noch kein Release am Tag, Stand von origin/main um 13:00 grün
+samt Mac, Zahl der Commits mit Produktcode). Es wartet selbst, wenn neon belegt ist. Du bist der Director:
+- Kein eigener Push mit Code, kein gh workflow run (den Windows-Lauf startet das Skript), nie SKIP_TESTS, FORCE_TESTS,
+  HOTFIX, keine Marke von Hand, Sperren nie umgehen. Nichts aus dem Arbeitsordner kommt mit.
+- Alles in ~/halo-spaces auf main. Meldet die Vorprüfung „origin/main ist nicht in main enthalten“: nur wenn main
+  sauber ist, git -C ~/halo-spaces merge --ff-only origin/main (sonst Ergebnis „belegt <Grund>“).
+- Steht in der Vorprüfung „nur 1 (oder 2) Commits mit Produktcode“: Commits seit dem letzten Release lesen (wie beim
+  Release unter Tage) und nach docs/release.md „Release am Tag: Kriterien“ 1–4 entscheiden. Kein solcher Fehler:
+  Ergebnis „nicht_noetig <ein Satz>“, nichts weiter (eine Schönheitskorrektur wartet auf die Nacht). Sonst gilt der
+  Fehler als Grund: alle Aufrufe unten mit --director-fehler "<Grund in wenigen Worten>".
+- Schritt für Schritt (zügig: der Aufruf in 4 muss vor 15:00 beginnen):
+  1. Version wie beim Release unter Tage: Patch des letzten Tags für Korrekturen, Minor bei neuen Funktionen.
+  2. Versionshinweise im README.md (Abschnitt „What's new in <version>“, Englisch, nach docs/release.md), eigener
+     Commit „README: Versionshinweise <version>“ (nur README.md). Englische Notizdatei mit gleichem Inhalt nach
+     ~/halo-nacht/<datum>-notes-<version>.md (außerhalb des Repos). Inhalte der Aufgabenliste nie hinein.
+  3. zsh tests/release-unter-tage.sh --tag [--director-fehler "<Grund>"] --pruefen <version> <notizen>.
+  4. Bei OK: zsh tests/release-unter-tage.sh --tag [--director-fehler "<Grund>"] <version> <notizen> – prüft alles
+     erneut, startet den Windows-Lauf zum Stand (einmal wiederholt), ruft NUR_CI=1 ./release.sh und vor 16:00
+     ./publish.sh auf. Meldet publish.sh „FEHLER“: sofort klären (docs/release.md), im Bericht nennen.
+  5. Ergebnisdatei (Pfad oben), eine Zeile: „release <version> <Commit>“.
+  6. Kein Release (ABBRUCH, Windows auch in der Wiederholung rot, Marke fehlt, nach 16:00): den README-Commit aus 2
+     mit git revert zurücknehmen und Ergebnis „kein_release <Grund>“; bei „neon belegt“ stattdessen „belegt <Grund>“
+     (das Skript versucht es bis 14:50 erneut). Ist die Ursache eine rote oder flackernde Prüfung: Eintrag
+     „Tests: …“ wie beim Release unter Tage (vorhanden verweisen oder neu anlegen); die Nacht macht weiter.
+- Ergebnisdatei immer schreiben; Begründung und Verlauf (höchstens 5 Sätze, einfache Worte) in den Berichtsabschnitt
+  (Pfad oben, Überschrift „## Tag-Release“). Tag-Release und Release unter Tage schließen sich aus; das Skript erzwingt
+  es (höchstens zwei Releases je Tag, das der Nacht zuerst). Die iPhone-Meldung ([info]) schreibt das Skript.
 
 Eintragsrunde („JETZT: genau einen Eintrag bearbeiten“):
 - Status In Progress (tests/board.sh status <id> arbeit), Ursache klären, beheben, Prüfung in

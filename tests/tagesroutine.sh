@@ -26,6 +26,17 @@ export HALO_LAUF=tagesroutine
 #   Erste Plan-Runde bekommt rut_zeile (tests/release-nachtlauf-gescheitert.sh); bei „ja“ entscheidet der Director
 #   und veröffentlicht nur über tests/release-unter-tage.sh (erzwingt Uhrzeit, ein Release je Tag, belegt, grüne CI
 #   samt Windows über NUR_CI=1 release.sh). Ergebnis in <datum>-release-unter-tage.erg → Bericht, iPhone [info].
+# Tag-Release (Probe Do 3.12. bis Mi 9.12.2026; Fable 30.11.2026 im Auftrag des Maintainers, docs/release.md „Tag-Release“
+#   Punkte 1–8; verdrahtet im Auftrag des director 1.12.2026): ab TAGREL_BEGINN (13:00) zwischen zwei Runden zuerst die
+#   Vorprüfung ohne Sprachmodell tests/release-unter-tage.sh --tag --vorab. Belegt (Mac mini, Ungespeichertes, Fetch): ohne
+#   Claude warten, alle TAGREL_ABSTAND Minuten erneut, neue Versuche bis TAGREL_LETZTER_VERSUCH (14:50, damit die Runde das
+#   Skript vor 15:00 aufruft); sonst fällt es aus. Passt der Stand (oder entscheidet der Director über weniger als drei
+#   Produkt-Commits), eine Tag-Release-Runde (Auftrag „Tag-Release“): Version, README-Commit, Notizen, dann
+#   tests/release-unter-tage.sh --tag (erzwingt alles erneut, Windows einmal wiederholt, Veröffentlichung bis 16:00).
+#   Endet der Lauf vorher, wartet das Skript ohne Claude auf 13:00 bzw. den nächsten Versuch. Ergebnis
+#   <datum>-tag-release.erg → Bericht „## Tag-Release“, iPhone [info]. Außerhalb der Probetage nichts.
+#   Probe: HALO_JETZT=<ISO> tagesroutine.sh --tag-release faellig <stand: -|warten|fertig> <bis Unix-Sek.> [<Repo>]
+#          tagesroutine.sh --tag-release deuten "<Zeile der Vorprüfung>" [<Repo>]
 # Zwischen-Releases im Volldampf (Maintainer 17.11.2026) macht nicht dieses Skript, sondern der eigenständige Wächter
 #   tests/zwischen-schleife.zsh (von Hand gestartet, eigener Worktree); hier nur sein Zustand in Trockenlauf und Bericht.
 # Kontingent vor jedem neuen Eintrag (tests/kontingent.sh), Sollkurve statt Tagesanteil:
@@ -92,6 +103,8 @@ TROCKEN= ZAEHLEN= NICHTSPASSEND= AK_PROBE=
 FP_PROBE= AUSLASSEN_PROBE=()
 [[ $1 == --fingerabdruck ]] && { FP_PROBE=1; shift }
 [[ $1 == --auslassen ]] && { AUSLASSEN_PROBE=("$2" "$3" "$4"); shift 4 }
+TR_PROBE=()
+[[ $1 == --tag-release ]] && { TR_PROBE=("$2" "$3" "$4"); [[ $2 == deuten ]] && shift 3 || shift 4 }
 [[ $1 == --trocken ]] && { TROCKEN=1; shift }
 [[ $1 == --zaehlen ]] && { ZAEHLEN=1; shift }
 REPO=${1:-$HOME/halo-spaces}
@@ -114,6 +127,7 @@ KONF=(
   MODELL_STARK opus  MODELL_ROUTINE sonnet  MODELL_FABLE fable  FABLE_5H_MAX 50  FABLE_JE_LAUF 1
   MAX_COMMITS_TAG 40 BELEGT_WARTEN 60  MAX_COMMITS_VOLLDAMPF 0
   FABLE_5H_MAX_VOLLDAMPF 100  FABLE_WOCHE_MAX 100  VOLLDAMPF_WOCHE_ENDE 98
+  TAGREL_BEGINN 13:00  TAGREL_LETZTER_VERSUCH 14:50  TAGREL_ABSTAND 15
 )
 KONF_DATEI=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}
 [[ -r $KONF_DATEI ]] || KONF_DATEI=$HIER/tagesroutine.conf
@@ -173,6 +187,45 @@ rut_zeile() {   # <datum> → eine Zeile für den Auftrag der ersten Plan-Runde
   else
     print -r -- "${g} – nichts zu entscheiden"
   fi
+}
+# Tag-Release (Probe 3.–9.12.2026, Kopf der Datei). tagrel_faellig: reine Zeitlogik, gibt aus
+#   „nein <Grund>“ (heute nichts mehr), „spaeter <Unix-Sek.>“ (vor 13:00, normale Arbeit geht weiter),
+#   „warten <Unix-Sek.>“ (belegt, ohne Claude bis zum nächsten Versuch warten) oder „jetzt“ (Vorprüfung fällig).
+tagrel_faellig() {   # <jetzt Unix-Sek.> <datum> <stand: leer|-|warten|fertig> <nächster Versuch Unix-Sek.>
+  local b l
+  [[ $2 > 2026-12-02 && $2 < 2026-12-10 ]] || { print -r -- "nein kein Probetag (Tag-Release nur 2026-12-03 bis 2026-12-09)"; return 0 }
+  [[ $3 == fertig ]] && { print -r -- "nein heute schon entschieden"; return 0 }
+  b=$(date -j -f '%F %H:%M:%S' "$2 $KONF[TAGREL_BEGINN]:00" +%s) l=$(date -j -f '%F %H:%M:%S' "$2 $KONF[TAGREL_LETZTER_VERSUCH]:00" +%s)
+  (( $1 < b )) && { print -r -- "spaeter $b"; return 0 }
+  (( $1 > l )) && { print -r -- "nein nach $KONF[TAGREL_LETZTER_VERSUCH] kein neuer Versuch (Beginn bis 15:00)"; return 0 }
+  [[ $3 == warten ]] && (( $1 < $4 )) && { print -r -- "warten $4"; return 0 }
+  print jetzt
+}
+# tagrel_deuten <letzte Zeile der Vorprüfung> → „runde“ (Tag-Release-Runde mit Claude), „warten <Grund>“ (später erneut)
+# oder „ende <Grund>“ (heute kein Tag-Release, ohne Claude)
+tagrel_deuten() {
+  case $1 in
+    (OK:*) print runde ;;
+    # weniger als drei Produkt-Commits: nur mit Fehler-Urteil des Directors (Punkt 4), das fällt die Runde; ohne einen nie
+    ("ABBRUCH: nur 0 Commits mit Produktcode"*) print -r -- "ende keine Commits mit Produktcode seit dem letzten Release" ;;
+    ("ABBRUCH: nur "<->" Commits mit Produktcode"*) print runde ;;
+    # main in ~/halo-spaces hinter origin/main: die Runde gleicht vorwärts ab (git merge --ff-only), dann prüft das Skript neu
+    ("ABBRUCH: origin/main ist nicht in main enthalten"*) print runde ;;
+    ("ABBRUCH: neon belegt"*|"ABBRUCH: git fetch gescheitert"*|"ABBRUCH: ungespeicherte Änderungen"*|"ABBRUCH: nicht auf Zweig main"*)
+      print -r -- "warten ${${1#ABBRUCH: }% – kein Tag-Release}" ;;
+    (ABBRUCH:*) print -r -- "ende ${${1#ABBRUCH: }% – kein Tag-Release}" ;;
+    (*) print -r -- "ende Vorprüfung ohne Ergebnis (${1[1,120]})" ;;
+  esac
+}
+# Zeile für Trockenlauf und Auftrag
+tagrel_text() {   # <jetzt Unix-Sek.> <datum>
+  local f=$(tagrel_faellig $1 $2 - 0)
+  case $f in
+    (nein\ kein*) print -r -- "inaktiv (${f#nein }; danach gilt wieder ein reguläres Release je Tag)" ;;
+    (spaeter\ *)  print -r -- "Probetag: Vorprüfung ab $KONF[TAGREL_BEGINN] zwischen den Runden (tests/release-unter-tage.sh --tag --vorab), belegt: alle $KONF[TAGREL_ABSTAND] Min. erneut bis $KONF[TAGREL_LETZTER_VERSUCH], dann Tag-Release-Runde; Veröffentlichung bis 16:00" ;;
+    (jetzt)        print -r -- "fällig: Vorprüfung jetzt (tests/release-unter-tage.sh --tag --vorab), belegt: alle $KONF[TAGREL_ABSTAND] Min. erneut bis $KONF[TAGREL_LETZTER_VERSUCH]" ;;
+    (*)            print -r -- "heute nicht mehr (${f#nein })" ;;
+  esac
 }
 # Häufung vor einer Plan-Runde: gibt die Zeile für den Auftrag aus (Erfolg oder Rückfall), scheitert nie
 haeufung_zeile() {
@@ -646,6 +699,11 @@ fi
 # Proben zum Auslassen leerer Plan-Runden (tests/tagesroutine_test.zsh), ohne Claude, ohne Fetch, schreiben nichts:
 #   HALO_NACHT_DIR=<Ordner> HALO_TAG=<datum> [HALO_UMBAU_DATEI=… HALO_UMBAU_LOCKERUNG=…] tagesroutine.sh --fingerabdruck <Repo>
 #   [HALO_JETZT=<ISO>] tagesroutine.sh --auslassen <Abdruck alt> <Abdruck neu> <Beginn letzte Runde, Unix-Sek.> <Repo>
+if (( $#TR_PROBE )); then   # Proben zum Tag-Release (tests/tagesroutine_test.zsh), kein Claude, kein Netz, schreiben nichts
+  if [[ $TR_PROBE[1] == deuten ]]; then tagrel_deuten "$TR_PROBE[2]"; exit 0; fi
+  j=$(python3 -I -c 'import sys,datetime as d,zoneinfo as z;n=d.datetime.fromisoformat(sys.argv[1]).astimezone(z.ZoneInfo("Europe/Vienna")) if sys.argv[1] else d.datetime.now();print(int(n.timestamp()), n.strftime("%F"))' "${HALO_JETZT:-}")
+  tagrel_faellig ${j% *} ${j#* } "$TR_PROBE[2]" "$TR_PROBE[3]"; exit 0
+fi
 if [[ -n $FP_PROBE ]]; then
   DIR=${HALO_NACHT_DIR:-$DIR} TAG=${HALO_TAG:-$(date +%F)}
   plan_fingerabdruck; exit 0
@@ -711,6 +769,7 @@ if [[ -n $TROCKEN ]]; then
   print "5 Stunden:    ${K_5H:-?} % (Grenze $KONF[FUENF_STUNDEN_MAX] %${${VD:#nein}:+, Fenster-Takt mit Reserve $KONF[FENSTER_RESERVE] Punkte})${K_5H_ENDE:+, Fensterende $K_5H_ENDE}"
   print "Volldampf:    ${VD_STATUS:-keine Zeile in ${HALO_VOLLDAMPF_DATEI:-~/halo-nacht/volldampf.txt}}; $(tageslimit_text)"
   print -r -- "Zwischen-Release: $(zs_zustand)"
+  print -r -- "Tag-Release: $(tagrel_text $(python3 -I -c 'import sys,datetime as d;print(int(d.datetime.fromisoformat(sys.argv[1]).timestamp()) if sys.argv[1] else int(d.datetime.now().timestamp()))' "${HALO_JETZT:-}") $E[TAG])"
   print "Modellwahl:   komplexe Einträge: $E[M_KOMPLEX], Routine: $E[M_ROUTINE]; Fable: $( [[ $E[FABLE] == ja ]] && print "erlaubt ($KONF[MODELL_FABLE], nur nach Opus-Fehlschlag, nacheinander, höchstens $KONF[FABLE_JE_LAUF])" || print nein ); Fable-Woche: ${K_FABLE:-nicht lesbar}"
   print "Designer:     Einträge „design“ $( m=$(designer_modell $E[M_KOMPLEX]) && print "mit $m (Director beauftragt den Designer, Designfragen sofort aufs iPhone)" || print "heute nicht (Modellstufe $E[M_KOMPLEX] unter Opus)" )"
   [[ -n $E[SPAR_RATE] ]] && print -r -- "Sparen:       $(spar_zeile); Modell $E[SPAR_MODELL]; Messungen $SPAR_DATEI"
@@ -764,6 +823,7 @@ HART=$(uhr $KONF[ENDE])
 VERWAIST_N=0   # verwaiste Test-Thunderbird, die verwaiste_tb_beenden heute beendet hat
 ENDGRUND= ERLEDIGT=0 ZURUECK=0 ENTSCHEIDUNG_NOETIG=0 FABLE_LAEUFE=0 N=0 SPAR_MESSUNG= DESIGNFRAGEN=
 RUT_INFO= RUT_ERG=   # Release unter Tage (Maintainer 15.11.2026)
+TR_STAND= TR_BIS=0 TR_INFO= TR_VERSUCHE=0 TR_RC=0   # Tag-Release (Probe 3.–9.12.2026): Stand leer|warten|fertig, nächster Versuch
 PLANRUNDE=0 OHNE_ERGEBNIS=0 ERLEDIGT_VOR_PLAN=0 PLAN_RUNDEN=   # Neuplanen nach abgearbeitetem Plan (13.11.2026)
 FP_LEER= FP_ZEIT= FP_NEU= FP_RUNDE= FP_START=   # Auslassen leerer Plan-Runden (plan_fingerabdruck, plan_auslassen)
 typeset -a MODELLE_GENUTZT ABSCHNITTE
@@ -791,6 +851,12 @@ bericht_schreiben() {
       print "## Release unter Tage"
       print
       print -r -- "- $RUT_INFO (Begründung im Abschnitt „Plan“)"
+      print
+    fi
+    if [[ -n $TR_INFO ]]; then
+      print "## Tag-Release"
+      print
+      print -r -- "$TR_INFO"
       print
     fi
     [[ $VD == ja ]] && print -r -- "- Zwischen-Release: $(zs_zustand), Protokoll ~/halo-nacht/$TAG-zwischen-schleife.log" && print
@@ -882,7 +948,7 @@ kopf() {
   print -r -- "Heute: $TAG. Protokoll: $LOG. Plan: $PLAN. Jetzt: $(date +%H:%M); kein neuer Eintrag nach $KONF[LETZTER_BEGINN], harte Grenze $KONF[ENDE].
 Kontingent (Skript): $(kontingent_zeile)${UMBAU_ZEILE:+
 Umbau-Woche: $UMBAU_ZEILE (nur P4 und spürbare Nutzer-Bugs, Abschnitt „Umbau-Woche“ des Auftrags)}
-Arbeitsordner: $WT (Zweig $PRUEF) – nur hier arbeiten und committen, nie in $REPO auf main; Release unter Tage nur in $REPO auf main.
+Arbeitsordner: $WT (Zweig $PRUEF) – nur hier arbeiten und committen, nie in $REPO auf main; Release unter Tage und Tag-Release nur in $REPO auf main.
 
 $(<$AUFTRAG_DATEI)"
 }
@@ -899,6 +965,65 @@ pruef_pushen() {
 pruef_rot() {   # gibt „<Lauf-ID> <Commit>“ aus, wenn der letzte abgeschlossene Lauf rot ist
   gh run list -R sruf79/halo-spaces -b $PRUEF -L 1 --json databaseId,headSha,status,conclusion \
     --jq '.[0] | select(.status == "completed" and .conclusion == "failure") | "\(.databaseId) \(.headSha[:7])"' 2>/dev/null
+}
+
+# Tag-Release (Probe 3.–9.12.2026, Kopf der Datei): ein Versuch = Vorprüfung ohne Claude, bei Erfolg eine Tag-Release-Runde
+tagrel_info() { TR_INFO+="${TR_INFO:+
+}- $(date +%H:%M) $*"; log "Tag-Release: $*" }
+tagrel_versuch() {
+  local v d z erg=$DIR/$TAG-tag-release.erg md=$DIR/$TAG-tag-release.md
+  TR_VERSUCHE=$((TR_VERSUCHE + 1)) TR_RC=0
+  v=$(zsh $REPO/tests/release-unter-tage.sh --tag --vorab 2>&1 | tail -1)
+  d=$(tagrel_deuten "$v")
+  case $d in
+    (warten*)
+      TR_STAND=warten TR_BIS=$(( $(date +%s) + KONF[TAGREL_ABSTAND] * 60 ))
+      tagrel_info "Vorprüfung $TR_VERSUCHE: ${d#warten } – nächster Versuch $(date -r $TR_BIS +%H:%M) (neue Versuche bis $KONF[TAGREL_LETZTER_VERSUCH])"
+      return 0 ;;
+    (ende*) TR_STAND=fertig; tagrel_info "Vorprüfung $TR_VERSUCHE: kein Tag-Release – ${d#ende }"; return 0 ;;
+  esac
+  tagrel_info "Vorprüfung $TR_VERSUCHE: ${v[1,200]} – Tag-Release-Runde"
+  TR_STAND=fertig
+  rm -f $erg
+  (( ${ABSCHNITTE[(Ie)$md]} )) || ABSCHNITTE+=($md)
+  MODELLE_GENUTZT+=("Tag-Release-Runde $TR_VERSUCHE: $E[M_KOMPLEX]")
+  runde $E[M_KOMPLEX] "$(kopf)
+
+JETZT: Tag-Release-Runde (Abschnitt „Tag-Release“ des Auftrags). Keinen Eintrag der Liste bearbeiten. Vorprüfung (Skript, $(date +%H:%M)): $v
+Das Skript tests/release-unter-tage.sh --tag muss vor 15:00 aufgerufen werden. Ergebnisdatei Tag-Release: $erg. Berichtsabschnitt: $md." \
+    $DIR/$TAG-tag-release-$TR_VERSUCHE.txt
+  TR_RC=$?
+  z=$(head -1 $erg 2>/dev/null)
+  case $z in
+    (belegt*)
+      TR_STAND=warten TR_BIS=$(( $(date +%s) + KONF[TAGREL_ABSTAND] * 60 ))
+      tagrel_info "Runde: $z – nächster Versuch $(date -r $TR_BIS +%H:%M)" ;;
+    (release\ *)
+      tagrel_info "Runde: $z"
+      push "Tagesroutine $TAG: Tag-Release ${${z#release }%% *} veröffentlicht – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine ;;
+    ('') tagrel_info "Runde ohne Ergebnisdatei (Exitcode $TR_RC) – kein Tag-Release" ;;
+    (*) tagrel_info "Runde: $z" ;;
+  esac
+  return 0
+}
+# tagrel_schritt [nach_ende] – 0 nichts zu tun (normale Arbeit), 1 gewartet oder versucht, 2 heute nichts mehr, 9 Limit.
+# Im Lauf wartet nur ein belegter Versuch (ohne Claude, Punkt 3); vor 13:00 geht die normale Arbeit weiter, nach dem
+# Ende des Laufs (nach_ende) wartet das Skript auch auf 13:00
+tagrel_schritt() {
+  local f=$(tagrel_faellig $(date +%s) $TAG "$TR_STAND" $TR_BIS) bis
+  case $f in
+    (jetzt) tagrel_versuch; (( TR_RC == 9 )) && return 9; return 1 ;;
+    (warten\ *|spaeter\ *)
+      [[ $f == spaeter* && -z $1 ]] && return 0
+      bis=${f#* }
+      log "Tag-Release: warte ohne Claude bis $(date -r $bis +%H:%M)${1:+ (Lauf zu Ende: $ENDGRUND)}"
+      while (( $(date +%s) < bis )); do sleep 60; done
+      return 1 ;;
+    (nein\ nach*)
+      [[ $TR_STAND != fertig ]] && { TR_STAND=fertig; tagrel_info "fällt heute aus: ${f#nein } (Vorprüfungen bis dahin: $TR_VERSUCHE)" }
+      return 2 ;;
+    (*) return 2 ;;
+  esac
 }
 
 # offene Zeilen des aktuellen Plans: ohne Kommentare, Leerzeilen und heute schon Bearbeitetes
@@ -945,6 +1070,8 @@ while true; do
     sleep 300; w=$((w + 5))
   done
   if GRUND=$(belegt_tag); then log "belegt nach $w Min.: $GRUND – später erneut"; continue; fi
+  # Tag-Release (Probe 3.–9.12.2026): ab 13:00 vor jeder neuen Runde; belegt → ohne Claude warten bis zum nächsten Versuch
+  tagrel_schritt; case $? in (1) continue ;; (9) ENDGRUND="Limit in der Tag-Release-Runde"; break ;; esac
   if (( MAX_COMMITS > 0 && $(eigene_commits_zahl) >= MAX_COMMITS )); then   # im Volldampf MAX_COMMITS_VOLLDAMPF (0 = keine)
     ENDGRUND="$MAX_COMMITS eigene Commits heute erreicht"; break   # Ende, kein Warten
   fi
@@ -1180,6 +1307,12 @@ JETZT: Fable-Runde (Fable-Regel des Auftrags) für $ID „$TITEL“: Opus hat ih
   esac
   (( rc == 9 )) && { ENDGRUND="Limit erreicht"; break }
 done
+
+# Tag-Release nach einem frühen Ende (Tageslimit, nichts Neues, Leerlauf …): ohne Claude auf 13:00 bzw. den nächsten
+# Versuch warten, damit die Prüfung um 13:00 nicht ausfällt; nicht bei Pause oder Limit
+if [[ $ENDGRUND != (Pause*|Limit*) ]]; then
+  while ! pause_aktiv tagesroutine >/dev/null; do tagrel_schritt nach_ende; (( $? == 1 )) || break; done
+fi
 
 # --- Abschluss: Prüfzweig auswerten, Kontingent, Bericht, eine Zeile aufs iPhone ---
 # Den Prüfzweig auf GitHub nur löschen, wenn er schon in origin/main steckt (Zwischen-Release); sonst bleibt er, bis

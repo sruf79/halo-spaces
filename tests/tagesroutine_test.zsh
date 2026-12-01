@@ -466,4 +466,69 @@ SKRIPTTEXT=$(<$SKRIPT)
 if [[ $SKRIPTTEXT == *'if [[ $a == auslassen ]]; then'*'nach_plan 0 0 $OHNE_ERGEBNIS'*'Plan-Runde ausgelassen: nichts geändert'*'continue'* ]]; then
   print "OK     Auslassen in der Schleife: wartet wie ein leerer Plan (nach_plan 0 0), kein Ende"
 else print "FEHLER Auslassen in der Schleife: Verdrahtung nicht gefunden"; FEHLER=1; fi
+# --- Tag-Release (Probe Do 3.12. bis Mi 9.12.2026, docs/release.md „Tag-Release“; verdrahtet im Auftrag des director 1.12.2026):
+# Zeitlogik über die Probe --tag-release (HALO_JETZT), Versuch und Runde mit Attrappen (kein Claude, kein Netz, kein Release)
+trf() { HALO_JETZT=$1 HALO_TAGESROUTINE_CONF=$T/leer.conf zsh $SKRIPT --tag-release faellig "$2" "${3:-0}" $REPO 2>&1 }
+trd() { HALO_TAGESROUTINE_CONF=$T/leer.conf zsh $SKRIPT --tag-release deuten "$1" $REPO 2>&1 }
+pruefe "Tag-Release: Mi 2.12. (vor der Probe) inaktiv" "$(trf 2026-12-02T13:30:00+01:00 -)" '^nein kein Probetag'
+pruefe "Tag-Release: Do 10.12. (nach der Probe) inaktiv" "$(trf 2026-12-10T13:30:00+01:00 -)" '^nein kein Probetag'
+pruefe "Tag-Release: Do 3.12. 12:59 → später (13:00), normale Arbeit geht weiter" "$(trf 2026-12-03T12:59:00+01:00 -)" \
+  "^spaeter $(date -j -f '%F %T' '2026-12-03 13:00:00' +%s)\$"
+pruefe "Tag-Release: Do 3.12. 13:00 → Vorprüfung jetzt" "$(trf 2026-12-03T13:00:00+01:00 -)" '^jetzt$'
+pruefe "Tag-Release: Mi 9.12. 14:50 → letzter Versuch" "$(trf 2026-12-09T14:50:00+01:00 -)" '^jetzt$'
+pruefe "Tag-Release: 14:51 → kein neuer Versuch (Beginn bis 15:00)" "$(trf 2026-12-03T14:51:00+01:00 -)" '^nein nach 14:50'
+B15=$(date -j -f '%F %T' '2026-12-03 13:15:00' +%s)
+pruefe "Tag-Release: belegt um 13:00 → bis 13:15 ohne Claude warten" "$(trf 2026-12-03T13:05:00+01:00 warten $B15)" "^warten $B15\$"
+pruefe "Tag-Release: 13:15 → Wiederholung" "$(trf 2026-12-03T13:15:00+01:00 warten $B15)" '^jetzt$'
+pruefe "Tag-Release: entschieden → heute nichts mehr (höchstens ein Tag-Release)" "$(trf 2026-12-03T13:30:00+01:00 fertig)" '^nein heute schon entschieden'
+pruefe "Tag-Release: Vorprüfung OK → Runde" "$(trd 'OK: Bedingungen erfüllt (Tag-Release, 3 Commits mit Produktcode; letztes Release v3.40.0)')" '^runde$'
+pruefe "Tag-Release: belegt → warten" "$(trd 'ABBRUCH: neon belegt: CI-Lauf auf dem GitHub-Runner – kein Tag-Release')" '^warten neon belegt: CI-Lauf auf dem GitHub-Runner$'
+pruefe "Tag-Release: Ungespeichertes → warten" "$(trd 'ABBRUCH: ungespeicherte Änderungen im Repo – kein Tag-Release')" '^warten ungespeicherte'
+pruefe "Tag-Release: 1–2 Produkt-Commits → Runde (Fehler-Urteil des Directors)" "$(trd 'ABBRUCH: nur 2 Commits mit Produktcode seit v3.40.0 (mindestens 3, sonst nur mit --director-fehler <Grund>) – kein Tag-Release')" '^runde$'
+pruefe "Tag-Release: 0 Produkt-Commits → ohne Claude aus" "$(trd 'ABBRUCH: nur 0 Commits mit Produktcode seit v3.40.0 (mindestens 3) – kein Tag-Release')" '^ende keine Commits'
+pruefe "Tag-Release: Kontingent über Soll → ohne Claude aus" "$(trd 'ABBRUCH: Kontingent: Woche 50 % liegt 11 Punkte über dem Soll 39 % (höchstens 10) – kein Tag-Release')" '^ende Kontingent: Woche 50 %'
+pruefe "Tag-Release: Release unter Tage heute → ohne Claude aus (Ausschluss)" "$(trd 'ABBRUCH: heute gab es schon ein Release am Tag (v3.40.1, 0930) – kein Tag-Release')" '^ende heute gab es schon ein Release am Tag'
+pruefe "Tag-Release: main hinter origin/main → Runde gleicht ab" "$(trd 'ABBRUCH: origin/main ist nicht in main enthalten (erst abgleichen) – kein Tag-Release')" '^runde$'
+pruefe "Trockenlauf Do 3.12. 12:00: Zeile Tag-Release (Probetag)" "$(lauf 2026-12-03T12:00:00+01:00 30)" \
+  '^Tag-Release: Probetag: Vorprüfung ab 13:00 .*--tag --vorab.*alle 15 Min\. erneut bis 14:50.*bis 16:00'
+pruefe "Trockenlauf Do 10.12.: Tag-Release inaktiv" "$(lauf 2026-12-10T12:00:00+01:00 30)" '^Tag-Release: inaktiv \(kein Probetag'
+# Versuch mit Attrappen: Vorprüfung aus einem Ersatz-Skript, runde() schreibt die Ergebnisdatei; die Runde läuft über runde()
+# (claude -p --session-id, ID im Protokoll), deshalb übergeht belegt --ohne-aufrufer sie (tests/tag_release_test.zsh)
+TV=$(sed -n '/^tagrel_info() {/,/^}/p;/^tagrel_versuch() {/,/^}/p;/^tagrel_schritt() {/,/^}/p' $SKRIPT)
+TF=$(sed -n '/^tagrel_faellig() {/,/^}/p;/^tagrel_deuten() {/,/^}/p' $SKRIPT)
+mkdir -p $T/tr-repo/tests $T/tr-nacht
+tv() {   # <Zeile der Vorprüfung> <Ergebnis der Runde|-> → Zustand, Runden, Meldungen
+  print -r -- "print -r -- ${(q)1}" > $T/tr-repo/tests/release-unter-tage.sh
+  (
+    typeset -A KONF E; KONF=(TAGREL_ABSTAND 15) E=(M_KOMPLEX opus); typeset -a ABSCHNITTE MODELLE_GENUTZT
+    TR_STAND= TR_BIS=0 TR_INFO= TR_VERSUCHE=0 TR_RC=0 REPO=$T/tr-repo DIR=$T/tr-nacht TAG=2026-12-03 LOG=/dev/null RUNDEN=0 PUSHES=0
+    log() { :; }; kopf() { print KOPF }; push() { PUSHES=$((PUSHES + 1)); print -r -- "PUSH $1" }
+    runde() { RUNDEN=$((RUNDEN + 1)); print -r -- "RUNDE $1: ${${2#*JETZT: }%%.*}"; [[ $ERGEBNIS != - ]] && print -r -- $ERGEBNIS > $DIR/$TAG-tag-release.erg; return 0 }
+    eval $TF; eval $TV; ERGEBNIS=$2
+    tagrel_versuch
+    print -r -- "stand=$TR_STAND runden=$RUNDEN pushes=$PUSHES warten=$(( TR_BIS > 0 ? (TR_BIS - $(date +%s) + 30) / 60 : 0 ))min abschnitte=${#ABSCHNITTE}"
+    print -r -- "$TR_INFO"
+  )
+}
+pruefe "Versuch: Vorprüfung OK → eine Tag-Release-Runde über runde(), Release gemeldet" \
+  "$(tv 'OK: Bedingungen erfüllt (Tag-Release, 3 Commits mit Produktcode; letztes Release v3.40.0)' 'release 3.41.0 abc1234')" \
+  '^RUNDE opus: Tag-Release-Runde \(Abschnitt „Tag-Release“ des Auftrags\)' 'PUSH Tagesroutine 2026-12-03: Tag-Release 3\.41\.0 veröffentlicht' \
+  '^stand=fertig runden=1 pushes=1 .*abschnitte=1' 'Runde: release 3\.41\.0 abc1234'
+pruefe "Versuch: belegt → keine Runde, nächster Versuch in 15 Min." "$(tv 'ABBRUCH: neon belegt: Testlauf (halo_test.py o. ä.) – kein Tag-Release' -)" \
+  '^stand=warten runden=0 pushes=0 warten=15min' 'Vorprüfung 1: neon belegt: Testlauf .* nächster Versuch'
+pruefe "Versuch: Kontingent über Soll → keine Runde, heute aus" "$(tv 'ABBRUCH: Kontingent: Woche 50 % liegt 11 Punkte über dem Soll 39 % (höchstens 10) – kein Tag-Release' -)" \
+  '^stand=fertig runden=0' 'kein Tag-Release – Kontingent'
+pruefe "Versuch: Runde meldet belegt → später erneut" "$(tv 'OK: Bedingungen erfüllt (x)' 'belegt neon belegt: CI-Lauf')" '^stand=warten runden=1 pushes=0 warten=15min'
+pruefe "Versuch: Runde ohne Ergebnisdatei → kein Tag-Release, kein zweiter Versuch" "$(tv 'OK: Bedingungen erfüllt (x)' -)" \
+  '^stand=fertig runden=1' 'Runde ohne Ergebnisdatei'
+pruefe "Versuch: Director sagt nein → nicht_noetig, keine Meldung" "$(tv 'ABBRUCH: nur 1 Commits mit Produktcode seit v3.40.0 – kein Tag-Release' 'nicht_noetig nur eine Schönheitskorrektur')" \
+  '^stand=fertig runden=1 pushes=0' 'Runde: nicht_noetig'
+# Verdrahtung in der Schleife: nach belegt_tag und vor Tageslimit/Kontingent, nach dem Ende ohne Claude auf 13:00 warten
+SKRIPTTEXT=$(<$SKRIPT)
+if [[ $SKRIPTTEXT == *'if GRUND=$(belegt_tag); then log "belegt nach'*'tagrel_schritt; case $? in (1) continue ;; (9) ENDGRUND='*'if (( MAX_COMMITS > 0'* \
+   && $SKRIPTTEXT == *'if [[ $ENDGRUND != (Pause*|Limit*) ]]; then'*'tagrel_schritt nach_ende'*'# --- Abschluss: Prüfzweig'*'bericht_schreiben "$ERLEDIGT erledigt"'* \
+   && $SKRIPTTEXT == *'print "## Tag-Release"'* ]]; then
+  print "OK     Tag-Release in der Schleife: nach belegt_tag vor jeder neuen Runde, nach dem Ende bis 14:50, Abschnitt im Bericht"
+else print "FEHLER Tag-Release in der Schleife: Verdrahtung nicht gefunden"; FEHLER=1; fi
+
 exit $FEHLER

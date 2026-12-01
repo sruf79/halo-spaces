@@ -179,6 +179,44 @@ def vm_bildtakt(vm, run, win):
         return []
 
 
+BILDSCHIRM = (1920, 1080)
+BILDSCHIRM_VERSUCHE = 5
+
+
+def bildschirm_ok(text, soll=BILDSCHIRM):
+    """Inhalt von display.txt („<Rückgabe> <Breite> <Höhe>“) hat die Sollgröße."""
+    teile = (text or "").split()
+    return len(teile) == 3 and teile[1:] == [str(soll[0]), str(soll[1])]
+
+
+def vm_bildschirm(vm, run, win):
+    """Bildschirm der VM auf 1920 × 1080 (ohne Fenster der VM wählt Parallels 1024 × 768 oder behält eine kleinere
+    Größe). Gleich nach dem Start scheitert ein Befehl in der VM manchmal sofort („PrlJob … Invalid argument“), dann
+    fehlt display.txt und die VM bleibt z. B. 1671 px breit – im Windows-Lauf 46228484658 (Versuch 1) passte das
+    2400-px-Testfenster nicht, drei Toolbar-Prüfungen waren rot. Darum wiederholen, bis die Größe zurückgemeldet ist."""
+    aus = os.path.join(run, "display.txt")
+    text = ""
+    for versuch in range(1, BILDSCHIRM_VERSUCHE + 1):
+        if os.path.exists(aus):
+            os.remove(aus)
+        try:
+            vm_exec(vm, "powershell", "-ExecutionPolicy", "Bypass", "-File", win + "\\tests\\win-display.ps1", win + "\\display.txt",
+                    check=False)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            text = open(aus).read()
+        except OSError:
+            text = ""
+        if bildschirm_ok(text):
+            return True
+        if versuch < BILDSCHIRM_VERSUCHE:
+            print(f"HINWEIS Bildschirm der VM noch nicht {BILDSCHIRM[0]} × {BILDSCHIRM[1]} ({text.strip() or 'keine Antwort'}),"
+                  f" Versuch {versuch + 1} …", flush=True)
+            time.sleep(2)  # feste Pause gewollt: der Befehl in der VM scheiterte, kurz Luft für die Sitzung
+    return False
+
+
 def vm_vorbereiten(vm, run, win, frisch=False):
     """Bereitet die VM vor: Bildschirm 1920 × 1080 und Kurztest Bildtakt (run/tests braucht win-display.ps1 und
     win-bildtakt.ps1). Lauf (frisch=False): VM starten (aus „stopped“; läuft sie schon, etwa nach Übergabe oder
@@ -191,8 +229,7 @@ def vm_vorbereiten(vm, run, win, frisch=False):
             vm_kaltstart(vm)
         else:
             vm_ready(vm)
-        # Bildschirm 1920 × 1080 (ohne Fenster der VM wählt Parallels 1024 × 768)
-        vm_exec(vm, "powershell", "-ExecutionPolicy", "Bypass", "-File", win + "\\tests\\win-display.ps1", win + "\\display.txt", check=False)
+        vm_bildschirm(vm, run, win)
         gestoert, text = bildtakt_gestoert(vm_bildtakt(vm, run, win))
         print(f"VM Bildtakt: {text}", flush=True)
         if not gestoert:  # (None: Kurztest nicht messbar, es geht trotzdem weiter)

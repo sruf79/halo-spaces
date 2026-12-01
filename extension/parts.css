@@ -69,6 +69,16 @@ dialog::part(dialog-button) {
   font-weight: 500 !important;
 }
 
+/* Rückfragen als eigenes Fenster und „Ordner komprimieren“ (Muster in
+   spaces.css): der Dialog hat 16 px Rand, die Knöpfe je 4 px – der Inhalt
+   rückt 4 px ein, damit Text und Knöpfe bündig 20 px vom Fensterrand stehen;
+   Knöpfe 20 px unter dem Inhalt */
+:root#commonDialogWindow:not([subdialog]) dialog#commonDialog::part(content-box),
+#folderCompactDialog::part(content-box) {
+  padding-inline: 4px !important;
+  padding-block-end: 10px !important;
+}
+
 /* „Neu“-Menü: das Popup selbst unsichtbar, die Karte zeichnet .mc-pop */
 #mcNewPopup::part(content) {
   appearance: none !important;

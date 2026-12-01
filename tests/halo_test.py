@@ -1417,7 +1417,6 @@ MAILLIST_JS = r"""
   const cs = (el, pseudo) => a3.getComputedStyle(el, pseudo);
   const showFolder = async (f = list) => { if (a3.gFolder?.URI != f.URI) { a3.displayFolder(f.URI); await until(() => a3.gFolder?.URI == f.URI && a3.gDBView, 6000); await ruhig(900); await until(() => !a3.gViewWrapper?.searching, 5000); } };
   const cards = () => [...ad.querySelectorAll('#threadTree tr[is="thread-card"]')];
-  const tableRows = () => [...ad.querySelectorAll('#threadTree tr[is="thread-row"]')];
   const props = r => (r.dataset.properties || "").split(" ");
   const subjectOf = r => r.querySelector(".subject, .subject-line span")?.textContent || "";
   // Farben: rgb()/rgba() und color(srgb …) auf 0–255, dazu die Deckkraft
@@ -1428,8 +1427,7 @@ MAILLIST_JS = r"""
   const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return Math.round((x + 0.05) / (y + 0.05) * 100) / 100; };
   const same = (a, b) => { const [x, y] = [rgba(a), rgba(b)]; return x.every((v, i) => Math.abs(v - y[i]) <= (i == 3 ? 0.02 : 2)); };
   const accent = (() => { const e = ad.createElement("div"); e.style.color = "AccentColor"; ad.body.append(e); const c = cs(e).color; e.remove(); return c; })();
-  const asCards = async () => { if (Services.prefs.getIntPref("mail.threadpane.listview", 0) != 0) { cmd("cmd_threadPaneViewCards"); await ruhig(1000); } };
-  const asTable = async () => { if (Services.prefs.getIntPref("mail.threadpane.listview", 0) != 1) { cmd("cmd_threadPaneViewTable"); await ruhig(1200); } };"""
+  const asCards = async () => { if (Services.prefs.getIntPref("mail.threadpane.listview", 0) != 0) { cmd("cmd_threadPaneViewCards"); await ruhig(1000); } };"""
 
 
 def maillist_checks(m, results):
@@ -1486,37 +1484,6 @@ def maillist_checks(m, results):
                    anims: [...a3.document.querySelectorAll("#threadTree .card-container")].flatMap(c => c.getAnimations()).length };""")
         return res.get("wrapped") is False and res.get("anims") == 0, f"{res}"
     check("Mailliste: Archivieren und Löschen ohne Seitwärtsbewegung der Karten (kein Flackern nach links)", cards_no_exit_slide, results)
-
-    def group_headers_table():
-        # Tabelle gruppiert: Gruppenköpfe laufen über die leeren Nachbarzellen,
-        # die Zählung „(ungelesen/gesamt)“ bleibt sichtbar (früher „Gestern (1…“)
-        res = m.js(MAILLIST_JS + r"""
-          await showFolder(); await asTable();
-          const v = a3.gViewWrapper; v.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending);
-          v.showGroupedBySort = true; await ruhig(1200);
-          const out = [];
-          try {
-            const heads = await until(() => { const h = tableRows().filter(r => props(r).includes("dummy")); return h.length >= 2 && h; }, 8000) || [];
-            const tree = ad.getElementById("threadTree").getBoundingClientRect();
-            for (const r of heads) {
-              const td = r.querySelector("td.subjectcol-column"), line = td.querySelector(".subject-line"), span = line.querySelector("span");
-              const rg = ad.createRange(); rg.selectNodeContents(span); const t = rg.getBoundingClientRect();
-              // jede Ebene zwischen Text und Zelle: entweder sichtbar überlaufend oder breit genug
-              const clip = []; for (let e = span; e && e != r; e = e.parentElement) {
-                const c = cs(e); if ((c.overflowX != "visible" || c.textOverflow == "ellipsis") && e.getBoundingClientRect().right < t.right - 1) clip.push(e.className || e.localName); }
-              // Nachbarzellen unter dem überlaufenden Text: ohne eigene Fläche, die ihn verdecken könnte
-              const cover = [...r.children].filter(c => c != td && !c.hidden && rgba(cs(c).backgroundColor)[3] > 0)
-                .filter(c => { const b = c.getBoundingClientRect(); return b.right > t.left && b.left < t.right; }).map(c => c.className);
-              out.push({ text: span.textContent, clip, cover, right: Math.round(t.right), treeRight: Math.round(tree.right), weight: cs(line).fontWeight });
-            }
-          } finally { v.showGroupedBySort = false; v.showThreaded = true; await ruhig(800); }
-          return out;""")
-        # Zählung „(n)“ bzw. „(ungelesen/gesamt)“; mindestens ein Kopf mit Ungelesenem
-        ok = (len(res) >= 2 and any("/" in h["text"] for h in res)
-              and all(not h["clip"] and not h["cover"] and h["right"] <= h["treeRight"] and re.search(r"\(\d+(/\d+)?\)$", h["text"])
-                      and int(h["weight"]) >= 600 for h in res))
-        return ok, f"{res}"
-    check("Mailliste: Gruppenköpfe der Tabelle ganz lesbar samt Zählung, halbfett", group_headers_table, results)
 
     def card_alignment():
         # Betreff bündig mit Absender und Vorschau (früher 3 px eingerückt durch
@@ -1746,51 +1713,44 @@ def maillist_checks(m, results):
     check("Ordnerliste: Ungelesen-Zahl 11 px halbfett im Grau der Vorlage, bei „Kontrast erhöhen“ kräftiger, schwebend gleich (GitHub #65)", folder_unread_count, results)
 
     def view_choice_menu():
-        # Ansicht und Layout als eine Auswahl: Kartenansicht (immer vertikal), Tabelle klassisch – im Drei-Punkte-Menü
-        # und unter Ansicht → Layout; „breit“ nirgends wählbar und wird umgestellt (Tabelle → klassisch, Karten bleiben);
-        # ungültige Kombinationen werden ausgeglichen; „Message List Header“ weg
+        # Tabellenansicht gestrichen (Maintainer 25.11.2026): im Drei-Punkte-Menü keine Wahl Tabelle/Karten, unter
+        # Ansicht → Layout (Menüleiste, App-Menü) kein Classic/Wide/Vertical und kein „Message List Header“, Ordner- und
+        # Nachrichtenbereich bleiben; eine Tabelle (Einstellung oder Thunderbirds Befehl) und jedes andere Layout werden
+        # sofort auf Karten/vertikal umgestellt, die Einstellung der Tabelle entfernt
         res = m.js(MAILLIST_JS + r"""
           await showFolder(); await asCards(); await ruhig(500);
-          const P = n => Services.prefs.getIntPref(n, -1), state = () => [P("mail.threadpane.listview"), P("mail.pane_config.dynamic")];
+          const P = n => Services.prefs.getIntPref(n, -1);
+          const state = () => [P("mail.threadpane.listview"), P("mail.pane_config.dynamic"), Services.prefs.prefHasUserValue("mail.threadpane.listview"),
+                               ad.querySelectorAll('#threadTree tr[is="thread-row"]').length, ad.querySelectorAll('#threadTree tr[is="thread-card"]').length > 0];
           const popup = ad.getElementById("threadPaneDisplayContext");
-          popup.openPopup(ad.getElementById("threadPaneDisplayButton") || ad.getElementById("threadTree"), "after_end");
+          popup.openPopup(ad.getElementById("threadTree"), "after_end");
           await until(() => popup.state == "open", 3000); await ruhig(300);
           const vis = el => el && !el.hidden && el.getBoundingClientRect().height > 0;
-          const out = { items: [...popup.children].filter(e => e.localName == "menuitem" && vis(e) && e.closest("menupopup") == popup).map(e => e.getAttribute("label") || e.textContent),
-                        checked: [...popup.querySelectorAll("[name=mcviewchoice]")].filter(e => e.hasAttribute("checked") && e.getAttribute("checked") != "false").map(e => e.id) };
+          const out = { items: [...popup.children].filter(vis).map(e => e.localName == "menuseparator" ? "|" : e.getAttribute("label") || e.id) };
           popup.hidePopup(); await ruhig(300);
-          const pick = async id => { ad.getElementById(id).doCommand(); await ruhig(700); return state(); };
           try {
-            out.classic = await pick("mcViewChoiceClassic"); out.wideItem = !!ad.getElementById("mcViewChoiceWide");
-            // „breit“ wie aus einer alten Einstellung oder Thunderbirds Befehl
-            Services.prefs.setIntPref("mail.pane_config.dynamic", 1); await ruhig(400); out.wideFromTable = state();
-            out.cards = await pick("mcViewChoiceCards");
-            Services.prefs.setIntPref("mail.pane_config.dynamic", 1); await ruhig(400); out.wideFromCards = state();
-            // Tabelle + vertikal (z. B. per Menüleiste „Vertical“ aus der Tabelle): wird Karten
-            Services.prefs.setIntPref("mail.threadpane.listview", 1); await ruhig(400); out.tableAfter = state();
-            Services.prefs.setIntPref("mail.pane_config.dynamic", 2); await ruhig(400); out.vertical = state();
-            // Karten + klassisch (Menüleiste „Classic“): wird Tabelle
-            Services.prefs.setIntPref("mail.pane_config.dynamic", 0); await ruhig(400); out.classicFromCards = state();
-          } finally { ad.getElementById("mcViewChoiceCards").doCommand(); await ruhig(700); }
-          const menu = id => d.getElementById(id);
-          out.menubar = [...(menu("view_layout_popup")?.children || [])].filter(e => e.localName == "menuitem" && !e.hidden).map(e => e.getAttribute("label") || e.id);
-          out.appWide = menu("appmenu_messagePaneWide") ? menu("appmenu_messagePaneWide").hidden : true;
-          out.header = [menu("menu_toggleThreadPaneHeader")?.hidden, menu("appmenu_toggleThreadPaneHeader")?.hidden];
+            Services.prefs.setIntPref("mail.threadpane.listview", 1); await ruhig(800); out.table = state();
+            cmd("cmd_threadPaneViewTable"); await ruhig(800); out.cmdTable = state();
+            Services.prefs.setIntPref("mail.pane_config.dynamic", 0); await ruhig(600); out.classic = state();
+            Services.prefs.setIntPref("mail.pane_config.dynamic", 1); await ruhig(600); out.wide = state();
+          } finally { Services.prefs.clearUserPref("mail.threadpane.listview"); Services.prefs.setIntPref("mail.pane_config.dynamic", 2); await ruhig(600); }
+          const el = id => d.getElementById(id);
+          out.hidden = ["messagePaneClassic", "messagePaneWide", "messagePaneVertical", "viewMenuAfterPaneVerticalSeparator", "menu_toggleThreadPaneHeader",
+                        "appmenu_messagePaneClassic", "appmenu_messagePaneWide", "appmenu_messagePaneVertical", "appmenu_viewMenuAfterPaneVerticalSeparator",
+                        "appmenu_toggleThreadPaneHeader"].filter(id => el(id) && !el(id).hidden);
+          out.kept = ["menu_showFolderPane", "menu_showMessage", "appmenu_showFolderPane", "appmenu_showMessage"].filter(id => el(id) && !el(id).hidden);
           return out;""")
-        no_wide = lambda items: not any("Wide" in i or "messagePaneWide" in i for i in items)
-        ok = (res["items"][:2] == ["Card View", "Table View: Classic"] and no_wide(res["items"]) and not res["wideItem"]
-              and not any(i in ("Table View", "Cards View", "Hide Message List Header") for i in res["items"])
-              and res["checked"] == ["mcViewChoiceCards"]
-              and res["classic"] == [1, 0] and res["wideFromTable"] == [1, 0] and res["cards"] == [0, 2] and res["wideFromCards"] == [0, 2]
-              and res["tableAfter"] == [1, 0] and res["vertical"] == [0, 2] and res["classicFromCards"] == [1, 0]
-              and res["menubar"][:2] == ["Card View", "Table View: Classic"] and no_wide(res["menubar"]) and res["appWide"]
-              and res["header"] == [True, True])
+        good = [0, 2, False, 0, True]
+        ok = (res["items"][:2] == ["Show Contact Photo", "|"]
+              and not any(i in ("Table View", "Cards View", "Card View", "Table View: Classic", "Hide Message List Header") for i in res["items"])
+              and all(res[k] == good for k in ("table", "cmdTable", "classic", "wide"))
+              and res["hidden"] == [] and len(res["kept"]) == 4)
         return ok, f"{res}"
-    check("Mailliste: Ansicht und Layout als eine Auswahl (Karten, Tabelle klassisch), „breit“ nicht wählbar und umgestellt, ungültige Kombinationen ausgeglichen, ohne Listenkopf-Schalter", view_choice_menu, results)
+    check("Mailliste: nur Kartenansicht, keine Wahl Tabelle/Layout im Drei-Punkte-Menü und unter Ansicht → Layout, gespeicherte Tabelle und andere Layouts werden auf Karten umgestellt", view_choice_menu, results)
 
     def contact_photo_menu():
         # Drei-Punkte-Menü: „Show Contact Photo“ zum Abhaken; aus: kein Bild, Text rückt an die Punkt-Spalte (16 px);
-        # wirkt sofort und bleibt als Einstellung; in der Tabelle ausgegraut
+        # wirkt sofort und bleibt als Einstellung; oberster Eintrag des Menüs (die Wahl Tabelle/Karten ist gestrichen)
         res = m.js(MAILLIST_JS + r"""
           await showFolder(); await asCards(); await ruhig(500);
           const PREF = "extensions.mailcards.contactPhotos";
@@ -1805,24 +1765,23 @@ def maillist_checks(m, results):
             const dot = bt + parseFloat(cs(r.querySelector(".read-status")).top) + 5;
             return { avatar: av ? cs(av).display : null, indent: Math.round(main.getBoundingClientRect().left - box.getBoundingClientRect().left),
                      dotInSender: !!sr && dot >= sr.top && dot <= sr.bottom, dot: Math.round(dot - bt), sender: sr && [Math.round(sr.top - bt), Math.round(sr.bottom - bt)] }; };
-          const out = { label: item?.getAttribute("label"), sepBefore: item?.previousElementSibling?.localName,
-                        afterViews: item?.previousElementSibling?.previousElementSibling?.id };
+          const shownItems = () => [...popup.children].filter(e => !e.hidden).map(e => e.id || e.localName);
+          const out = { label: item?.getAttribute("label"), order: shownItems().slice(0, 2) };
           try {
             out.on = { ...(await open()), ...look() };
             item.doCommand(); await ruhig(600);
             out.off = { ...(await open()), ...look(), pref: Services.prefs.getBoolPref(PREF, true) };
-            await asTable(); out.table = await open(); await asCards();
             item.doCommand(); await ruhig(600);
             out.back = { ...look(), pref: Services.prefs.prefHasUserValue(PREF) };
           } finally { Services.prefs.clearUserPref(PREF); await ruhig(300); }
           return out;""")
         on, off, back = res.get("on", {}), res.get("off", {}), res.get("back", {})
-        ok = (res["label"] == "Show Contact Photo" and res["sepBefore"] == "menuseparator" and res["afterViews"] == "mcViewChoiceClassic"
+        ok = (res["label"] == "Show Contact Photo" and res["order"][0] == "mcContactPhoto" and res["order"][1] == "separatorBeforeHideThreadHeaderOption"
               and on.get("checked") and not on.get("disabled") and on.get("avatar") == "flex" and on.get("indent", 0) - off.get("indent", 0) >= 40
               and not off.get("checked") and off.get("avatar") == "none" and off.get("indent", 99) <= 30 and off.get("pref") is False and off.get("dotInSender")
-              and res["table"]["disabled"] and back.get("avatar") == "flex" and back.get("pref") is False)
+              and back.get("avatar") == "flex" and back.get("pref") is False)
         return ok, f"{res}"
-    check("Mailliste: Kontaktfoto im Drei-Punkte-Menü ein-/ausschaltbar (sofort, als Einstellung gespeichert, in der Tabelle ausgegraut, ohne Foto Punkt neben dem Absender)", contact_photo_menu, results)
+    check("Mailliste: Kontaktfoto im Drei-Punkte-Menü ein-/ausschaltbar (sofort, als Einstellung gespeichert, oberster Eintrag, ohne Foto Punkt neben dem Absender)", contact_photo_menu, results)
 
     def thread_sender():
         # zugeklappt: Name und Bild der neuesten Mail (Carla), aufgeklappt die Wurzel (Ben)
@@ -2031,43 +1990,6 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Gesendet zeigt Bild des Empfängers, Mailkopf weiter den Absender", sent_avatar, results)
 
-    def table_font():
-        res = m.js(MAILLIST_JS + r"""
-          await showFolder(); await asCards();
-          const card = await until(() => cards().find(x => !props(x).includes("dummy")), 5000);
-          const out = { card: cs(card.querySelector(".sender")).fontSize };
-          await asTable();
-          const row = await until(() => tableRows()[0], 5000);
-          out.row = cs(row.querySelector("td")).fontSize; out.head = cs(ad.querySelector("#threadTree thead th")).fontSize;
-          await asCards(); return out;""")
-        return res["card"] == res["row"] == res["head"] == "13px", f"Karte/Tabelle/Spaltenkopf {res}"
-    check("Mailliste: Tabelle in 13 px wie Karten und Spaltenkopf", table_font, results)
-
-    def table_unread():
-        # Ungelesen als Punkt in Akzentfarbe (kein Grün), kein Stern vor neuen Mails
-        res = m.js(MAILLIST_JS + r"""
-          await showFolder(); await asTable(); a3.threadTree.selectedIndex = -1; await ruhig(500);
-          if (!tableRows().some(r => props(r).includes("new"))) {
-            // neue Mail, solange der Ordner angezeigt wird (sonst setzt Thunderbird „neu“ zurück)
-            list.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw({ id: "halo-ml-new-" + Date.now(), from: "Ida Viel <ida@example.invalid>", subject: "Halo Neu", date: ago(0, 7) }));
-            await until(() => tableRows().some(r => props(r).includes("new")), 5000); await ruhig(1200);
-          }
-          const unread = await until(() => tableRows().find(r => props(r).includes("unread") && !r.classList.contains("selected")), 5000);
-          const fresh = tableRows().find(r => props(r).includes("new") && !["replied", "forwarded", "redirected"].some(p => props(r).includes(p)));
-          const img = unread?.querySelector(".tree-button-unread > img");
-          const out = { fill: img && cs(img).fill, accent, newStar: fresh ? cs(fresh.querySelector(".subject-line img")).visibility : "keine neue Mail" };
-          await asCards();
-          // Zusammenfassung: eine ungelesene und eine gelesene Mail auswählen
-          const v = a3.gDBView, ids = ["halo-ml-5@example.invalid", "halo-ml-6@example.invalid"];
-          a3.threadTree.selectedIndices = [...Array(v.rowCount).keys()].filter(k => ids.includes(v.getMsgHdrAt(k)?.messageId)); await ruhig(1500);
-          // statt Thunderbirds Zusammenfassung zeigt halo.spaces den Stapel (eigene Prüfung „Mehrfachauswahl als Stapel“)
-          out.stack = !!(await until(() => a3.document.querySelector("#mcConversation.mc-stack"), 5000));
-          a3.threadTree.selectedIndex = -1; await ruhig(300);
-          return out;""")
-        ok = same_color(res["fill"], res["accent"]) and res["newStar"] == "hidden" and res.get("stack")
-        return ok, f"{res}"
-    check("Mailliste: Tabelle mit Ungelesen-Punkt in Akzentfarbe, ohne Stern; zwei markierte Mails zeigen den Stapel statt der Zusammenfassung", table_unread, results)
-
     def multi_stack():
         # Mehrfachauswahl wie Apple Mail: oberste markierte Mail als Karte (geladen), dahinter je nach Anzahl ein bis
         # drei Blätter als Stapel, ohne Zahl, über Thunderbirds Zusammenfassung; Einzelauswahl wieder ohne Stapel
@@ -2184,21 +2106,6 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Gruppenkopf bei „In Abschnitten“ zeigt die Übersicht der Gruppe, nie den Inhalt der ersten Mail – auch nach geöffneter Mail und beim Wechsel zwischen Gruppen (GitHub #57)", group_header_summary, results)
 
-    def tag_contrast():
-        # Schlagwortfarben als Schrift in der Tabelle mit Kontrast ≥ 4,5:1
-        res = m.js(MAILLIST_JS + r"""
-          await showFolder(); await asTable(); a3.threadTree.selectedIndex = -1; await ruhig(600);
-          const treeBg = rgba(cs(ad.getElementById("threadTree")).backgroundColor);
-          const out = { rows: {} };
-          for (const r of tableRows().filter(x => subjectOf(x).includes("Halo Schlagwort")))
-            out.rows[subjectOf(r)] = contrast(over(rgba(cs(r).color), treeBg), over(rgba(cs(r).backgroundColor), treeBg));
-          await asCards();
-          return out;""")
-        values = list(res["rows"].values())
-        ok = len(res["rows"]) == 2 and all(v >= 4.5 for v in values)
-        return ok, f"Kontrast {res}"
-    check("Mailliste: Schlagwortfarben in der Tabelle lesbar (Kontrast ≥ 4,5:1)", tag_contrast, results)
-
     def unread_filter():
         # Filterknopf über der Liste wie Apple Mail: nur ungelesene Mails, erneut alle; bleibt beim Ordnerwechsel;
         # Thunderbirds Schnellfilter-Leiste erscheint nie (Knopf, Befehle, ⇧⌘K) und hat keine Menüeinträge mehr
@@ -2291,22 +2198,20 @@ def maillist_checks(m, results):
     check("Mailliste: Filter-Bedingungen per Rechtsklick wie Apple Mail (Ungelesen, Markiert, Kontakte, Anhänge), „Filtered by: …“ unter dem Titel", filter_criteria, results)
 
     def layout_lines():
+        # nur Kartenansicht, vertikal (Tabellenansicht gestrichen, Maintainer 25.11.2026): Thunderbirds Befehle für
+        # „klassisch“ und „breit“ landen wieder in „vertikal“, die Leseansicht ohne Linie darüber
         res = m.js(MAILLIST_JS + r"""
           await showFolder(); await asCards();
-          const before = Services.prefs.getIntPref("mail.pane_config.dynamic", 2);
-          const line = () => { const p = ad.getElementById("messagePane"); return { width: parseFloat(cs(p).borderTopWidth), style: cs(p).borderTopStyle,
-            left: Math.round(p.getBoundingClientRect().left), folders: Math.round(ad.getElementById("folderPane").getBoundingClientRect().left) }; };
+          const line = () => { const p = ad.getElementById("messagePane"); return { width: parseFloat(cs(p).borderTopWidth),
+            pane: Services.prefs.getIntPref("mail.pane_config.dynamic", -1), cards: cards().length > 0 }; };
           const out = {};
           cmd("cmd_viewClassicMailLayout"); await ruhig(1200); out.classic = line();
-          // Thunderbirds Befehl für „breit“ landet in „klassisch“
-          cmd("cmd_viewWideMailLayout"); await ruhig(1200); out.wide = line(); out.widePane = Services.prefs.getIntPref("mail.pane_config.dynamic", -1);
+          cmd("cmd_viewWideMailLayout"); await ruhig(1200); out.wide = line();
           cmd("cmd_viewVerticalMailLayout"); await ruhig(1200); out.vertical = line();
-          Services.prefs.setIntPref("mail.pane_config.dynamic", before); await ruhig(800);
           return out;""")
-        c, v = res["classic"], res["vertical"]
-        ok = (c["width"] > 0 and c["style"] == "solid" and res["widePane"] != 1 and v["width"] == 0)
+        ok = all(res[k] == {"width": 0, "pane": 2, "cards": True} for k in ("classic", "wide", "vertical"))
         return ok, f"{res}"
-    check("Mailliste: Layout „klassisch“ mit Linie über der Leseansicht, „vertikal“ ohne, „breit“ nicht mehr erreichbar", layout_lines, results)
+    check("Mailliste: Befehle für „klassisch“ und „breit“ landen in „vertikal“ mit Karten, Leseansicht ohne Linie darüber", layout_lines, results)
 
     def account_central():
         res = m.js(MAILLIST_JS + r"""
@@ -2325,34 +2230,85 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Konto-Startseite in einer ruhigen Fläche, Kacheln als Knöpfe", account_central, results)
 
-    def account_hub_fields():
-        # Account Hub: die Dialogfeld-Regel (28 px, Haarlinie, 7 px) gilt hier
-        # nicht – Felder behalten ihre Höhe, die Beschriftung sitzt in der
-        # Rahmenkerbe statt frei darüber (Gegenprobe 28 px: „Dialoge: Eingabefelder …“)
+    def account_hub_design():
+        # Konto einrichten und Adressbuch hinzufügen im halo-Design (Variante A,
+        # löst 0c8ef0d5 ab): ruhiges Panel Radius 18 ohne Leuchtrand und
+        # Hintergrundbild, Überschrift links 17 px halbfett, Beschriftung grau
+        # und rechtsbündig vor dem Feld ohne Stern, Felder 30 px mit Radius 7,
+        # Continue gesperrt grau und flach, gefüllt Hauptknopf mit Licht,
+        # Verweise klein links neben den Knöpfen; Adressbuch: eine graue Liste
+        # (Radius 12) mit Pfeil je Zeile, nicht verfügbare Zeile blass
         res = m.js(r"""
           await toMail();
           const hub = () => [...d.querySelectorAll("account-hub-container")].map(c => c.shadowRoot?.querySelector("dialog")).find(x => x?.open);
-          w.openAccountHub();
-          const dl = await until(hub, 8000);
+          const cs = (e, p) => w.getComputedStyle(e, p || null);
+          const R = e => e.getBoundingClientRect();
+          const vis = e => e && e.getClientRects().length > 0;
+          const out = {};
+          w.openAccountHub("MAIL");
+          let dl = await until(hub, 8000);
           if (!dl) return { open: false };
-          const root = dl.getRootNode();
-          const field = id => until(() => { const i = root.getElementById(id); return i?.getClientRects().length && i; }, 6000);
-          const out = { open: true, cls: dl.className };
-          for (const id of ["realName", "email"]) {
-            const i = await field(id); if (!i) { out[id] = null; continue; }
-            const lab = root.querySelector(`label[for="${id}"]`);
-            out[id] = { h: Math.round(i.getBoundingClientRect().height), top: i.getBoundingClientRect().top,
-                        labBottom: lab ? lab.getBoundingClientRect().bottom : null, pad: w.getComputedStyle(i).paddingTop };
-          }
+          const em = await until(() => dl.querySelector("account-hub-email"), 8000);
+          const auto = await until(() => vis(em?.querySelector("#emailAutoConfigSubview #realName")) && em.querySelector("#emailAutoConfigSubview"), 8000);
+          if (!auto) return { open: true, auto: false };
+          await ruhig(400);
+          const view = dl.querySelector(".account-hub-view");
+          out.panel = { radius: cs(dl).borderTopLeftRadius, glow: cs(dl, "::after").display, bild: cs(view).backgroundImage,
+                        rand: cs(view).borderTopWidth, breite: Math.round(R(dl).width) };
+          const title = [auto.shadowRoot?.querySelector("account-hub-header")?.shadowRoot?.querySelector("#accountHubHeaderTitle")].find(vis);
+          out.titel = title ? { size: cs(title).fontSize, weight: cs(title).fontWeight, links: Math.round(R(title).left - R(dl).left) } : null;
+          const name = auto.querySelector("#realName"), lab = auto.querySelector('label[for="realName"]');
+          out.feld = { h: Math.round(R(name).height), radius: cs(name).borderTopLeftRadius,
+                       labRechts: Math.round(R(lab).right), feldLinks: Math.round(R(name).left),
+                       mitteAbstand: Math.abs((R(lab).top + R(lab).bottom) / 2 - (R(name).top + R(name).bottom) / 2),
+                       labAlign: cs(lab).textAlign, labFarbe: cs(lab).color, text2: cs(dl).getPropertyValue("--mt-text-secondary").trim(),
+                       stern: cs(lab, "::after").content };
+          const fwd = em.querySelector("#forward");
+          out.gesperrt = { disabled: fwd.disabled, bild: cs(fwd).backgroundImage, bg: cs(fwd).backgroundColor, h: Math.round(R(fwd).height) };
+          name.value = "Halo Test"; name.dispatchEvent(new w.Event("input", { bubbles: true }));
+          const mail = auto.querySelector("#email"); mail.value = "halo@example.invalid"; mail.dispatchEvent(new w.Event("input", { bubbles: true }));
+          await until(() => !fwd.disabled, 3000); await ruhig(200);
+          out.bereit = { disabled: fwd.disabled, bild: cs(fwd).backgroundImage != "none" };
+          const links = em.querySelector(".footer-links");
+          const a = links?.querySelector("a");
+          out.fuss = a ? { size: cs(a).fontSize, linksVorKnopf: R(links).right <= R(fwd).left, gleicheZeile: R(links).bottom > R(fwd).top && R(links).top < R(fwd).bottom } : null;
+          const tmk = auto.querySelector(".account-hub-thundermail-button");
+          out.thundermail = vis(tmk) ? { unterFeldern: R(tmk).top > R(mail).bottom, radius: cs(tmk).borderTopLeftRadius } : "aus";
+          dl.close(); await ruhig(500);
+          w.openAccountHub("ADDRESS_BOOK");
+          dl = await until(hub, 8000);
+          const ab = await until(() => dl?.querySelector("account-hub-address-book"), 8000);
+          const remote = await until(() => vis(ab?.querySelector("#addRemoteAddressBook")) && ab.querySelector("#addRemoteAddressBook"), 8000);
+          if (!remote) { dl?.close(); return { ...out, ab: false }; }
+          await ruhig(400);
+          // Zeile ohne Fokus (der Hub fokussiert die erste verfügbare Zeile)
+          const liste = remote.parentElement, sync = ab.querySelector("#syncExistingAccounts"), img = remote.querySelector("img");
+          const zeile = ab.querySelector("#newLocalAddressBook");
+          out.liste = { radius: cs(liste).borderTopLeftRadius, bg: cs(liste).backgroundColor, zeileBg: cs(zeile).backgroundColor,
+                        zeileSchatten: cs(zeile).boxShadow, pfeil: cs(remote, "::after").backgroundImage.includes("nav-right"),
+                        blass: sync.disabled ? Number(cs(sync).opacity) : null,
+                        symbol: { w: Math.round(R(img).width), radius: cs(img).borderTopLeftRadius } };
           dl.close(); await ruhig(500);
           out.closed = !hub();
           return out;""")
-        rn, em = res.get("realName"), res.get("email")
-        ok = (res.get("open") and res.get("closed") and rn and em
-              and rn["h"] >= 36 and em["h"] >= 36 and rn["labBottom"] is not None
-              and rn["labBottom"] >= rn["top"] - 2)
+        p, t, f = res.get("panel") or {}, res.get("titel") or {}, res.get("feld") or {}
+        g, b, fu, li = res.get("gesperrt") or {}, res.get("bereit") or {}, res.get("fuss") or {}, res.get("liste") or {}
+        tm = res.get("thundermail")
+        ok = (p.get("radius") == "18px" and p.get("glow") == "none" and p.get("bild") == "none" and p.get("rand") == "0px"
+              and t.get("size") == "17px" and t.get("weight") == "600" and 0 < t.get("links", 0) <= 40
+              and f.get("h") == 30 and f.get("radius") == "7px" and f.get("labRechts", 999) <= f.get("feldLinks", 0)
+              and f.get("mitteAbstand", 99) <= 2 and f.get("labAlign") == "end" and f.get("stern") in ("none", "normal")
+              and g.get("disabled") and g.get("bild") == "none" and g.get("h") == 30
+              and b.get("disabled") is False and b.get("bild")
+              and fu.get("size") == "11px" and fu.get("linksVorKnopf") and fu.get("gleicheZeile")
+              and (tm == "aus" or (tm.get("unterFeldern") and tm.get("radius") != "0px"))
+              and li.get("radius") == "12px" and li.get("bg") not in ("rgba(0, 0, 0, 0)", "transparent")
+              and li.get("zeileBg") in ("rgba(0, 0, 0, 0)", "transparent") and li.get("zeileSchatten") == "none"
+              and li.get("pfeil") and (li.get("blass") is None or li.get("blass") < 1)
+              and (li.get("symbol") or {}).get("w") == 32 and (li.get("symbol") or {}).get("radius") == "8px"
+              and res.get("closed"))
         return ok, f"{res}"
-    check("Account Hub: Felder in eigener Höhe (≥ 36 px), Beschriftung „Full name“ in der Rahmenkerbe statt darüber", account_hub_fields, results)
+    check("Account Hub: ruhiges Panel (Radius 18, ohne Leuchtrand), Überschrift links 17 px halbfett, Beschriftung grau vor dem Feld ohne Stern, Felder 30 px, Continue gesperrt flach, Verweise links neben den Knöpfen, Adressbuch als graue Liste mit Pfeil", account_hub_design, results)
 
     # aufräumen: Testmails endgültig löschen (sonst fänden spätere Prüfungen wie
     # die Suche sie mit), Gesendet-Merkmal wieder entfernen
@@ -4788,6 +4744,30 @@ def compose_checks(m, results):
         return tokens and reorder_ok and ac_ok, f"{res}"
     check("Verfassen: Anhänge-anordnen-Panel als Popover (Fläche, Haarlinie, Radius 20) mit grauen halo-Symbolen, Adressvorschläge als Menü ohne bläulichen Rand", compose_panels, results)
 
+    def compose_smiley_rows():
+        # Smiley-Menü der Formatleiste mit denselben Zeilen wie das Einfügen-Menü daneben (Rundgang 28.11.2026: 26 statt 24 px)
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          Services.prefs.setBoolPref("extensions.mailcards.composeFormatBar", true);
+          try { return await withCompose({}, async (cw, cd) => {
+            const rows = async (popId, btnId) => { const p = cd.getElementById(popId), b = cd.getElementById(btnId);
+              if (!p || !b) return null; p.openPopup(b, "after_start"); await till(() => p.state == "open", 3000); await ruhig(300);
+              const it = [...p.children].filter(x => x.localName == "menuitem" && x.getBoundingClientRect().height > 0);
+              const r = { n: it.length, h: [...new Set(it.map(x => Math.round(x.getBoundingClientRect().height)))],
+                          icon: it[0] ? (() => { const ic = it[0].querySelector(".menu-icon"); const q = ic?.getBoundingClientRect();
+                            return ic ? [Math.round(q.width), Math.round(q.height), csOf(ic).marginTop, csOf(ic).marginBottom] : null; })() : null,
+                          pad: it[0] ? [csOf(it[0]).paddingTop, csOf(it[0]).paddingBottom, csOf(it[0]).minHeight] : null,
+                          cls: it[0]?.className, line: it[0] ? csOf(it[0].querySelector(".menu-text") || it[0]).lineHeight : null,
+                          // Text nicht beschnitten: die Textzeile ragt nicht über die Menüzeile hinaus
+                          clip: it.filter(x => { const t = x.querySelector(".menu-text")?.getBoundingClientRect(), q = x.getBoundingClientRect();
+                            return t && (t.top < q.top - 0.5 || t.bottom > q.bottom + 0.5); }).length };
+              p.hidePopup(); await till(() => p.state == "closed", 3000); await ruhig(200); return r; };
+            return { smiley: await rows("smileyPopup", "smileButtonMenu"), insert: await rows("InsertPopup", "InsertPopupButton") }; });
+          } finally { Services.prefs.clearUserPref("extensions.mailcards.composeFormatBar"); }""")
+        s, i = res.get("smiley") or {}, res.get("insert") or {}
+        ok = bool(s.get("n")) and bool(i.get("n")) and s.get("h") == i.get("h") and not s.get("clip")
+        return ok, f"{res}"
+    check("Verfassen: Smiley-Menü der Formatleiste mit denselben Zeilenhöhen wie das Einfügen-Menü, Emoji nicht beschnitten", compose_smiley_rows, results)
+
     def compose_suggest_rows():
         # Empfänger-Vorschläge wie die übrigen Menüzeilen (22 px, 5 px vom Rand, 10 px Innenabstand, Radius 6, 13 px, Auswahl in
         # Akzentfarbe); je Zeile „Name — Adresse“ mit grauer Adresse (markiert alles weiß), ohne Namen nur die Adresse, kein
@@ -5424,23 +5404,8 @@ def dialog_checks(m, results):
         return ok, f"{res}"
     check("Filterliste, Filterprotokoll, Suche, OpenPGP: Listen und Felder mit Haarlinie und Radius statt hartem Rahmen, Protokoll dunkel ohne weiße Fläche; Spaltenköpfe samt Spaltenwahl-Knopf mit Haarlinien statt Systemlinie; Suchfeld der Filterliste und Schlüsselsuche als Kapsel ohne Hover", filter_windows, results)
 
-    def compact_icon():
-        # „Ordner komprimieren?“: Fragezeichen in der Akzentfarbe statt schwarz (dunkel unsichtbar); nie „Compact now“
-        res = m.js(COMPOSE_CHECK_JS + r"""
-          const bag = Cc["@mozilla.org/hash-property-bag;1"].createInstance(Ci.nsIWritablePropertyBag2); bag.setPropertyAsAString("compactSize", "120 MB");
-          w.openDialog("chrome://messenger/content/compactFoldersDialog.xhtml", "", "chrome,dialog,centerscreen", bag);
-          const cw = await winUrl("compactFoldersDialog"); if (!cw) throw new Error("Dialog nicht offen");
-          try { await ruhig(800); const cd = cw.document, img = cd.querySelector("#contentWrapper > img"), s = csOf(img), r = img.getBoundingClientRect();
-            // gezeichnet prüfen: fill wirkt nur mit -moz-context-properties (berechnet nicht abfragbar)
-            const cv = cd.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = Math.ceil(r.width); cv.height = Math.ceil(r.height);
-            const cx = cv.getContext("2d"); cx.drawWindow(cw, r.left, r.top, r.width, r.height, "rgb(128,128,128)");
-            const acc = rgba(colorOf(cd, "AccentColor")), px = cx.getImageData(0, 0, cv.width, cv.height).data; let hits = 0;
-            for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - acc[0]) + Math.abs(px[i + 1] - acc[1]) + Math.abs(px[i + 2] - acc[2]) < 40) hits++;
-            return { fill: s.fill, accent: colorOf(cd, "AccentColor"), accentPixels: hits };
-          } finally { await shut(cw); }""")
-        ok = same_color(res["fill"], res["accent"]) and not same_color(res["fill"], "rgb(0, 0, 0)") and res["accentPixels"] >= 50
-        return ok, f"{res}"
-    check("„Ordner komprimieren?“: Fragezeichen in der Akzentfarbe statt schwarz", compact_icon, results)
+    # „Ordner komprimieren?“ zeigt seit dem Muster der Rückfragen (Variante A, 16.11.2026) kein Fragezeichen mehr –
+    # geprüft in „Rückfragen: ein Muster …“ (Symbol ausgeblendet), die frühere Prüfung der Farbe des Fragezeichens entfällt
 
     def downloads():
         # Gespeicherte Dateien (about:downloads) bekommt das Design: Kapsel-Knopf, Fläche in Fensterfarbe (dunkel nicht Navy)
@@ -5757,8 +5722,17 @@ def dialog_checks(m, results):
           const dw = await winUrl("aboutDialog.xhtml"); if (!dw) throw new Error("About-Fenster nicht offen");
           try { const dd = dw.document; await bis(() => dd.getElementById("version")?.textContent && dw.__mcTheme, "About-Fenster mit Design", 8000); await ruhig(300);
             const cs = id => csOf(dd.getElementById(id));
-            const link = dd.querySelector("#bottomBox .text-link"), ls = csOf(link), btn = cs("checkForUpdatesButton");
-            return { head: cs("aboutDialogContainer").backgroundColor, client: cs("clientBox").backgroundColor,
+            // Verweis in Akzentfarbe: „Release notes“ neben der Version (die Rechtsverweise unten sind seit dem Umbau grau)
+            const link = dd.querySelector("#releasenotes"), ls = csOf(link), btn = cs("checkForUpdatesButton");
+            const R = id => { const r = dd.getElementById(id).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+            const mid = r => Math.round(r[0] + r[2] / 2);
+            const help = [...dd.querySelectorAll("#contributeDesc > a.text-link")].map(a => { const c = csOf(a), r = a.getBoundingClientRect();
+              return [Math.round(r.height), c.borderTopLeftRadius, c.backgroundColor]; });
+            const lay = { win: [dw.innerWidth, dw.innerHeight], scroll: dd.documentElement.scrollHeight, card: dd.documentElement.hasAttribute("mc-card-window"),
+              logo: R("leftBox"), right: R("rightBox"), help, bottomLink: csOf(dd.querySelector(".bottom-link")).color,
+              secondary: colorOf(dd, "var(--mt-text-secondary)") };
+            lay.mids = [mid(lay.logo), mid(lay.right), Math.round(dw.innerWidth / 2)];
+            return { lay, head: cs("aboutDialogContainer").backgroundColor, client: cs("clientBox").backgroundColor,
                      codename: cs("codenameLogo").display, link: ls.color, deco: ls.textDecorationLine,
                      btn: [btn.minHeight, btn.borderTopLeftRadius, btn.backgroundColor],
                      window: colorOf(dd, "var(--mt-window)", "backgroundColor"), accent: colorOf(dd, "var(--mt-accent)"),
@@ -5767,8 +5741,15 @@ def dialog_checks(m, results):
         ok = (same_color(res["head"], res["window"]) and same_color(res["client"], res["window"]) and res["codename"] == "none"
               and same_color(res["link"], res["accent"]) and res["deco"] == "none"
               and res["btn"][:2] == ["30px", "999px"] and same_color(res["btn"][2], res["control"]))
-        return ok, f"{res}"
-    check("Über Thunderbird: eine Fläche in Fensterfarbe ohne Codename-Plakette, Links ohne Unterstreichung, Knöpfe als Kapsel", about_dialog, results)
+        # Aufbau wie das Über-Fenster einer Mac-App (Freigabe 15.11.2026): eine Spalte mittig, Logo 96 px über dem Schriftzug,
+        # Spenden und Mitmachen als graue 30-px-Kapseln, Rechtsverweise grau, nichts abgeschnitten, ohne Titelleiste (macOS)
+        lay = res["lay"]
+        ok_lay = (lay["logo"][2:] == [96, 96] and lay["logo"][1] + 96 <= lay["right"][1] and max(lay["mids"]) - min(lay["mids"]) <= 2
+                  and len(lay["help"]) == 2 and all(h[0] == 30 and h[1] == "999px" and same_color(h[2], res["control"]) for h in lay["help"])
+                  and same_color(lay["bottomLink"], lay["secondary"]) and lay["scroll"] <= lay["win"][1] and lay["card"] == (sys.platform == "darwin"))
+        return ok and ok_lay, f"{res}"
+    check("Über Thunderbird: eine Fläche in Fensterfarbe ohne Codename-Plakette, Links ohne Unterstreichung, Knöpfe als Kapsel; "
+          "eine Spalte mittig (Logo 96 px, Schriftzug, Version), Spenden und Mitmachen als graue Kapseln, Rechtsverweise grau, ohne Titelleiste", about_dialog, results)
 
     def import_export():
         # Import und Export (about:import): Fläche in Fensterfarbe wie die übrigen Tabs, dunkel nicht Firefox-Blauschwarz #18181B
@@ -6166,19 +6147,60 @@ def dialog_checks(m, results):
           try { await ruhig(1000); const sd = sw.document, s = csOf(sd.getElementById("gray_horizontal_splitter"));
             out.search = rows(sd); out.split = { top: s.borderTopWidth, topColor: s.borderTopColor, bottom: s.borderBottomStyle, paneLine: colorOf(sd, "var(--mt-pane-line)") };
           } finally { await shut(sw); }
-          later(() => w.openActivityMgr());
-          const aw = await winUrl("activity.xhtml"); if (!aw) throw new Error("Aktivitäten nicht offen");
-          try { await ruhig(800); const ad = aw.document, r = ad.getElementById("clearListButton").getBoundingClientRect(), v = csOf(ad.getElementById("activityView"));
-            out.act = { left: r.left, bottom: aw.innerHeight - r.bottom, line: v.borderBottomColor, paneLine: colorOf(ad, "var(--mt-pane-line)") };
-          } finally { await shut(aw); }
           return out;""")
         rows_ok = lambda r: (r["img"] == "none" and same_color(r["bg"], r["control"]) and r["other"] and same_color(r["bg"], r["other"])
                              and r["gap"] is not None and r["gap"] >= 3)
-        sp, ac = res["split"], res["act"]
+        sp = res["split"]
         ok = (rows_ok(res["vf"]) and rows_ok(res["search"]) and sp["bottom"] == "none" and float(sp["top"].rstrip("px")) <= 1
-              and same_color(sp["topColor"], sp["paneLine"]) and ac["left"] >= 12 and ac["bottom"] >= 8 and same_color(ac["line"], ac["paneLine"]))
+              and same_color(sp["topColor"], sp["paneLine"]))
         return ok, f"{res}"
-    check("Bedingungszeilen: Auswahllisten einfach grau wie die übrigen, +/− mit Lücke; Suche: Teiler eine Haarlinie; Aktivitäten: „Clear List“ mit Luft, Haarlinie", rule_rows, results)
+    check("Bedingungszeilen: Auswahllisten einfach grau wie die übrigen, +/− mit Lücke; Suche: Teiler eine Haarlinie", rule_rows, results)
+
+    def activity_list():
+        # Aktivitäten (Freigabe 15.11.2026, „Kleine Original-Fenster“): graue Liste wie im Konto-Assistenten (Radius 12), Zeilen mit
+        # halo-Symbol im grauen 32-px-Quadrat statt der bunten Bilder, Zeit und Konto grau, feine Linie zwischen den Zeilen;
+        # „Clear List“ grauer Textknopf unten links mit 20 px Rand; leere Liste ohne graue Fläche. Zwei erfundene Ereignisse
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const am = Cc["@mozilla.org/activity-manager;1"].getService(Ci.nsIActivityManager);
+          // Vorgänge früherer Prüfungen weg (auch laufende, soweit entfernbar): nur die zwei erfundenen stehen in der Liste
+          const leeren = () => { am.cleanUp(); for (const a of am.getActivities()) { try { am.removeActivity(a.id); } catch {} } };
+          leeren();
+          const ids = [];
+          for (const [text, icon] of [["Checked for new messages", "syncMail"], ["Deleted 6 messages from Inbox", "deleteMail"]]) {
+            const e = Cc["@mozilla.org/activity-event;1"].createInstance(Ci.nsIActivityEvent);
+            e.init(text, null, "Local Folders", Date.now(), Date.now()); e.iconClass = icon; ids.push(am.addActivity(e));
+          }
+          later(() => w.openActivityMgr());
+          const aw = await winUrl("activity.xhtml"); if (!aw) throw new Error("Aktivitäten nicht offen");
+          const ad = aw.document, out = {};
+          try {
+            await bis(() => ad.querySelectorAll("li.activityitem").length >= 2, "zwei Zeilen", 4000); await ruhig(600);
+            const cs = e => aw.getComputedStyle(e), R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+            const list = ad.getElementById("activityView"), rows = [...ad.querySelectorAll("li.activityitem")], btn = ad.getElementById("clearListButton");
+            out.list = { radius: cs(list).borderTopLeftRadius, bg: cs(list).backgroundColor, border: cs(list).borderBottomWidth, rect: R(list) };
+            out.rows = rows.map(li => { const img = li.querySelector("img"), ic = cs(img);
+              return { img: ic.content.includes("resource://mailcards/icons/") ? ic.content.split("/").pop().replace(/[")]/g, "") : ic.content, box: R(img).slice(2),
+                       imgBg: ic.backgroundColor, status: cs(li.querySelector(".statusText")).color, time: cs(li.querySelector(".dateTime")).color,
+                       line: cs(li).backgroundImage != "none" }; });
+            out.btn = { left: R(btn)[0], bottom: aw.innerHeight - R(btn)[1] - R(btn)[3], h: R(btn)[3], radius: cs(btn).borderTopLeftRadius, bg: cs(btn).backgroundColor };
+            out.control = colorOf(ad, "var(--mt-control)", "backgroundColor"); out.hover = colorOf(ad, "var(--mt-control-hover)", "backgroundColor");
+            out.secondary = colorOf(ad, "var(--mt-text-secondary)");
+            for (const id of ids) am.removeActivity(id);
+            leeren();
+            await bis(() => !ad.querySelector("li.activityitem"), "Liste leer", 3000); await ruhig(300);
+            out.emptyBg = cs(list).backgroundColor;
+          } finally { for (const id of ids) { try { am.removeActivity(id); } catch {} } await shut(aw); }
+          return out;""")
+        rows = res.get("rows") or []
+        ok = (res["list"]["radius"] == "12px" and same_color(res["list"]["bg"], res["control"]) and res["list"]["border"] == "0px"
+              and len(rows) == 2 and sorted(r["img"] for r in rows) == ["cloud-download.svg", "trash.svg"]
+              and all(r["box"] == [32, 32] and same_color(r["imgBg"], res["hover"]) and same_color(r["status"], res["secondary"])
+                      and same_color(r["time"], res["secondary"]) for r in rows)
+              and [r["line"] for r in rows] == [False, True] and res["list"]["rect"][0] == 20
+              and res["btn"]["left"] == 20 and res["btn"]["bottom"] == 20 and res["btn"]["h"] == 30 and res["btn"]["radius"] == "999px"
+              and same_color(res["btn"]["bg"], res["control"]) and rgba_alpha(res["emptyBg"]) == 0)
+        return ok, f"{res}"
+    check("Aktivitäten: graue Liste (Radius 12) mit halo-Symbolen im grauen Quadrat, Zeit und Konto grau, feine Linie zwischen den Zeilen; „Clear List“ grauer Textknopf unten links mit 20 px Rand", activity_list, results)
 
 
 FOLDER_JS = r"""
@@ -6572,7 +6594,9 @@ def folder_checks(m, results):
             out.shown = IDS.filter(id => !gone(d.getElementById(id)));
             out.hits = [[w.innerWidth - 50, 10], [30, w.innerHeight - 20], [400, 10]]
               .map(([x, y]) => d.elementFromPoint(x, y)?.closest?.('[id^="mc"]')?.id).filter(Boolean);
-            out.row = [csOf(row).backgroundImage, csOf(row).backgroundColor, colorOf(d, "var(--mt-window)", "backgroundColor"), csOf(row, "::before").display];
+            // (Zeile im Grund hinter dem Anpassen-Fenster, wie dieses selbst)
+            out.row = [csOf(row).backgroundImage, csOf(row).backgroundColor, colorOf(d, "var(--mt-cust-backdrop)", "backgroundColor"), csOf(row, "::before").display,
+              csOf(d.querySelector("unified-toolbar-customization")).backgroundColor];
           } finally {
             d.querySelector("unified-toolbar-customization").toggle(false);
             out.off = !!await until(() => !d.documentElement.classList.contains("customizingUnifiedToolbar"));
@@ -6580,11 +6604,11 @@ def folder_checks(m, results):
           }
           out.back = ["mcListHeader"].filter(id => gone(d.getElementById(id)));
           return out;""")
-        r = res.get("row") or ["?", "", "", ""]
+        r = res.get("row") or ["?", "", "", "", ""]
         ok = (res["on"] and res["off"] and not res["shown"] and not res["hits"] and r[0] == "none" and same_color(r[1], r[2])
-              and r[3] == "none" and not res["back"])
+              and r[3] == "none" and same_color(r[4], r[2]) and not res["back"])
         return ok, f"{res}"
-    check("Toolbar anpassen: Listenkopf und Today-Knöpfe ausgeblendet, Zeile einfarbig; danach wieder da", customize_toolbar, results)
+    check("Toolbar anpassen: Listenkopf und Today-Knöpfe ausgeblendet, Zeile einfarbig im Grund des Anpassen-Fensters; danach wieder da", customize_toolbar, results)
 
     def customize_symbols():
         # E27 (Symbolsatz, 17.11.2026): „Symbolleiste anpassen“ zeigt in Vorschauzeile und Auswahl aller Spaces nur
@@ -6631,6 +6655,122 @@ def folder_checks(m, results):
         return not bad and not missing and not orig and len(zahl) >= 5 and min(zahl.values()) > 0, f"falsch={bad} fehlt={missing} original={orig} Symbole je Space={zahl}"
     check("Toolbar anpassen: nur eigene Symbole in Vorschauzeile und Auswahl aller Spaces außer der Aktivitätsanzeige (Abrufen Briefumschlag, Verschieben Ordner, Markieren Stern, Komprimieren eigener Ordner, freier Platz)",
           customize_symbols, results)
+
+    def customize_design():
+        # Werkzeugleiste anpassen im halo-Design (Variante A des Designers, Freigabe 15.11.2026 „ich folge deinen empfehlungen“):
+        # Panel in Sheet-Farbe (Radius 18) auf ruhigem Grund, Titel 13 px halbfett mittig; Spaces als Ansichtswahl (graue Spur,
+        # gewähltes Segment hell, kein Strich); Vorschauleiste mit den echten Kapseln (38 px, plastisch, ohne Lücke, Trennstrich
+        # 1 px), Platzhalter als gestrichelte Pille mit Namen, Suchfelder mit Lupe links; Auswahl als runde Symbolknöpfe (40 px)
+        # ohne Kachel, Überschriften 13 px halbfett grau; Fußzeile vollständig in 30-px-Kapseln, Save gesperrt grau und flach,
+        # nach der ersten Änderung Hauptknopf in der Systemfarbe; schmales Fenster ohne abgeschnittenen Knopf
+        res = m.js(FOLDER_JS + r"""
+          await toMail();
+          w.resizeTo(1500, 900); await ruhig(400);
+          d.querySelector("unified-toolbar").showCustomization();
+          const out = { on: !!await until(() => d.documentElement.classList.contains("customizingUnifiedToolbar")) };
+          const px = v => Math.round(parseFloat(v) * 10) / 10;
+          const box = el => { const r = el.getBoundingClientRect(); return [px(r.left), px(r.top), px(r.width), px(r.height)]; };
+          try {
+            await ruhig(800);
+            const cust = d.querySelector("unified-toolbar-customization");
+            const form = d.getElementById("unifiedToolbarCustomizationContainer");
+            out.grund = [csOf(cust).backgroundColor, csOf(d.getElementById("unifiedToolbarContainer")).backgroundColor, colorOf(d, "var(--mt-cust-backdrop)", "backgroundColor")];
+            out.panel = [csOf(form).backgroundColor, colorOf(d, "var(--mt-sheet)", "backgroundColor"), px(csOf(form).borderTopLeftRadius), csOf(form).boxShadow != "none"];
+            const h = d.getElementById("customizationHeading");
+            out.titel = [px(csOf(h).fontSize), csOf(h).fontWeight, Math.round(Math.abs((h.getBoundingClientRect().left + h.getBoundingClientRect().right) / 2 - (form.getBoundingClientRect().left + form.getBoundingClientRect().right) / 2))];
+            // Ansichtswahl: Spur grau, gewähltes Segment hell, übrige ohne Fläche, kein Strich (::before)
+            const tabs = d.getElementById("customizationTabs");
+            out.spur = [csOf(tabs).backgroundColor, colorOf(d, "var(--mt-control)", "backgroundColor"), px(csOf(tabs).borderTopLeftRadius) >= box(tabs)[3] / 2 - 0.5];
+            out.segmente = [...tabs.querySelectorAll("unified-toolbar-tab")].map(t => { const b = t.shadowRoot.querySelector("button");
+              return [b.getAttribute("aria-selected") == "true", csOf(b).backgroundColor, px(box(b)[3]), csOf(b, "::before").display]; });
+            out.hell = colorOf(d, "var(--mt-segment-selected)", "backgroundColor");
+            // Vorschauleiste der Mail
+            const pane = cust.querySelector('unified-toolbar-customization-pane[space="mail"]'), sr = pane.shadowRoot;
+            const t = sr.querySelector(".toolbar-target");
+            out.leiste = [px(csOf(t).borderTopLeftRadius), csOf(t).backgroundColor, colorOf(d, "var(--mt-window)", "backgroundColor")];
+            const li = id => t.querySelector(`li[item-id="${id}"]`);
+            const knopf = id => li(id)?.querySelector("button");
+            out.knoepfe = ["get-messages", "write-message", "reply", "reply-all", "forward-inline", "archive", "delete", "junk", "move-to", "mark-as"]
+              .map(id => [id, px(box(knopf(id))[3]), csOf(li(id)).backgroundImage.includes("gradient"), csOf(knopf(id)).opacity]);
+            // Kapseln ohne Lücke, Trennstrich 1 px zwischen den Stücken
+            out.stoss = [["get-messages", "write-message"], ["reply", "reply-all"], ["reply-all", "forward-inline"], ["archive", "delete"], ["delete", "junk"]]
+              .map(([a, b]) => [b, px(li(b).getBoundingClientRect().left - li(a).getBoundingClientRect().right), px(csOf(li(b), "::before").width), csOf(li(b), "::before").content]);
+            const sp = t.querySelector('li[item-id="spacer"]');
+            out.platzhalter = [csOf(sp).borderTopStyle, px(csOf(sp).borderTopLeftRadius) >= box(sp)[3] / 2 - 0.5, px(box(sp)[3]), csOf(sp, "::before").display,
+              gone(sp.querySelector(".preview-label")) ? "" : sp.querySelector(".preview-label").textContent.trim()];
+            // Suchfeld der Vorschau und Suche über der Auswahl: Lupe links
+            const lupeLinks = bar => { const s = bar?.shadowRoot; const btn = s?.querySelector("#search-button"), f = s?.querySelector("form");
+              return !!btn && btn.getBoundingClientRect().right - f.getBoundingClientRect().left < f.getBoundingClientRect().width / 2; };
+            out.lupe = [lupeLinks(li("search-bar").querySelector("global-search-bar")), lupeLinks(sr.querySelector("search-bar.palette-search")),
+              gone(li("search-bar").querySelector(".kbd-container kbd"))];
+            // Auswahl: runde Symbolknöpfe ohne Kachel, Überschriften klein, grau, halbfett
+            const it = sr.querySelector('.space-specific-palette > li[item-id="reply-to-list"]'), ic = it.querySelector(".preview-icon");
+            out.auswahl = [csOf(it).backgroundColor, box(ic)[2], box(ic)[3], csOf(ic).borderTopLeftRadius, csOf(ic).backgroundColor != "rgba(0, 0, 0, 0)",
+              it.querySelector(".preview-label").getBoundingClientRect().top >= ic.getBoundingClientRect().bottom];
+            const h2 = sr.querySelector(".space-specific-title");
+            out.ueberschrift = [px(csOf(h2).fontSize), csOf(h2).fontWeight, csOf(h2).color, colorOf(d, "var(--mt-text-secondary)")];
+            // Fußzeile: alles da (G2), Kapseln 30 px, „Change Appearance…“ grau statt Link, Save gesperrt grau und flach
+            const foot = d.getElementById("customizationFooter");
+            const save = foot.querySelector('button[type="submit"]'), link = d.getElementById("customizationToSettingsButton");
+            out.fuss = [...foot.querySelectorAll("button, select")].map(b => [b.id || b.type, px(box(b)[3]), !gone(b)]);
+            out.link = [csOf(link).backgroundColor, colorOf(d, "var(--mt-control)", "backgroundColor"), csOf(link).textDecorationLine];
+            out.saveAus = [save.disabled, csOf(save).backgroundColor, csOf(save).boxShadow];
+            // erste Änderung: Save wird der Hauptknopf in der Systemfarbe
+            const sel = d.getElementById("buttonStyle"), alt = sel.value;
+            sel.value = alt == "icons-only" ? "text-only" : "icons-only"; sel.dispatchEvent(new w.Event("change", { bubbles: true }));
+            await until(() => !save.disabled, 3000); await ruhig(200);
+            out.saveAn = [save.disabled, csOf(save).backgroundColor, colorOf(d, "var(--mt-accent)", "backgroundColor"), csOf(save).backgroundImage.includes("gradient")];
+            sel.value = alt; sel.dispatchEvent(new w.Event("change", { bubbles: true })); await ruhig(200);
+            // schmales Fenster: kein Knopf abgeschnitten, das Suchfeld schrumpft zuerst
+            w.resizeTo(900, 800); await ruhig(700);
+            const tr = t.getBoundingClientRect();
+            out.schmal = [...t.querySelectorAll("li[item-id]")].filter(x => !["spacer", "search-bar"].includes(x.getAttribute("item-id")))
+              .filter(x => { const r = x.getBoundingClientRect(); return r.left < tr.left - 0.5 || r.right > tr.right + 0.5 || r.width < 39; }).map(x => x.getAttribute("item-id"));
+            out.sucheSchmal = px(box(li("search-bar"))[2]);
+          } finally {
+            d.querySelector("unified-toolbar-customization").toggle(false);
+            await until(() => !d.documentElement.classList.contains("customizingUnifiedToolbar")); await ruhig(400);
+            w.resizeTo(1500, 900); await ruhig(400);
+          }
+          return out;
+""")
+        if not res or not res.get("on"):
+            return False, f"{res}"
+        segs = res.get("segmente") or []
+        sel = [x for x in segs if x[0]]
+        bad = []
+        g = res.get("grund") or ["", "", ""]
+        if not (same_color(g[0], g[2]) and same_color(g[1], g[2])): bad.append("grund")
+        p = res.get("panel") or ["", "", 0, False]
+        if not (same_color(p[0], p[1]) and p[2] == 18 and p[3]): bad.append("panel")
+        if res.get("titel", [0])[0] != 13 or res["titel"][1] != "600" or res["titel"][2] > 2: bad.append("titel")
+        sp = res.get("spur") or ["", "", False]
+        if not (same_color(sp[0], sp[1]) and sp[2]): bad.append("spur")
+        if len(segs) < 5 or len(sel) != 1 or not same_color(sel[0][1], res.get("hell")) or any(x[1] != "rgba(0, 0, 0, 0)" for x in segs if not x[0]) \
+                or any(x[2] != 26 or x[3] != "none" for x in segs): bad.append("segmente")
+        le = res.get("leiste") or [1, "", ""]
+        if le[0] != 0 or not same_color(le[1], le[2]): bad.append("leiste")
+        if any(k[1] != 38 or not k[2] or k[3] != "1" for k in res.get("knoepfe") or [["", 0]]): bad.append("knoepfe")
+        if any(abs(x[1]) > 0.5 or x[2] != 1 for x in res.get("stoss") or [["", 9, 0]]): bad.append("stoss")
+        ph = res.get("platzhalter") or []
+        if ph[:2] != ["dashed", True] or ph[2] != 30 or ph[3] != "none" or not ph[4]: bad.append("platzhalter")
+        if res.get("lupe") != [True, True, True]: bad.append("lupe")
+        a = res.get("auswahl") or []
+        if a != ["rgba(0, 0, 0, 0)", 40, 40, "50%", True, True]: bad.append("auswahl")
+        u = res.get("ueberschrift") or [0, "", "", ""]
+        if u[0] != 13 or u[1] != "600" or not same_color(u[2], u[3]): bad.append("ueberschrift")
+        fu = res.get("fuss") or []
+        if len(fu) != 5 or any(x[1] != 30 or not x[2] for x in fu): bad.append("fuss")
+        li = res.get("link") or ["", "", ""]
+        if not same_color(li[0], li[1]) or li[2] != "none": bad.append("link")
+        sa = res.get("saveAus") or [False, "", ""]
+        if not (sa[0] and same_color(sa[1], li[1]) and sa[2] == "none"): bad.append("saveAus")
+        sn = res.get("saveAn") or [True, "", "", False]
+        if sn[0] or not same_color(sn[1], sn[2]) or not sn[3]: bad.append("saveAn")
+        if res.get("schmal") != [] or (res.get("sucheSchmal") or 999) > 333: bad.append("schmal")
+        return not bad, f"abweichend={bad} {res}"
+    check("Toolbar anpassen: Panel im halo-Design (Ansichtswahl, Vorschauleiste mit echten Kapseln und Platzhalter-Pillen, runde Symbolknöpfe ohne Kacheln, Fußzeile vollständig mit Save als Hauptknopf)",
+          customize_design, results)
 
     def toolbar_reset():
         # „Zurücksetzen“ in „Symbolleiste anpassen“ stellt die halo.spaces-Anordnung her (nicht Thunderbirds Standard ohne
@@ -8944,6 +9084,65 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: Doppelklick auf eine Einladung öffnet das Einladungsfenster (Zusagen, Vielleicht, Absagen), kein Schnellfenster",
           invitation_double_click, results)
+
+    def event_double_click_edits():
+        # Doppelklick auf einen eigenen Termin öffnet wie in der Kalender-App direkt das Bearbeiten-Fenster, ohne den
+        # Zwischenschritt Übersicht mit „Edit“ (Thunderbirds calendar.events.defaultActionEdit als Vorgabe, nicht als
+        # Nutzerwert). Eine Einladung aus einer Serie zeigt weiter sofort ihre Übersicht, ohne vorherige Rückfrage
+        # „dieses / alle Vorkommen“. Kein Schnellfenster
+        res = m.js(CAL_CHECK_JS + r"""
+          const { CalAttendee } = ChromeUtils.importESModule("resource:///modules/CalAttendee.sys.mjs");
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const me = acc.identities[0].email;
+          const c = testCalendar(); c.setProperty("imip.identity.key", acc.identities[0].key);
+          const person = (mail, name, o = {}) => { const a = new CalAttendee(); a.id = "mailto:" + mail; a.commonName = name; Object.assign(a, o); return a; };
+          const make = (title, hour) => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = cal.dtz.now(); s.hour = hour; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en; return e; };
+          const own = await c.addItem(make("Halo Eigener Termin", 10));
+          const inv = make("Halo Serieneinladung", 13);
+          inv.organizer = person("anna@example.invalid", "Anna Beispiel", { isOrganizer: true });
+          inv.addAttendee(person(me, "Halo Test", { role: "REQ-PARTICIPANT", participationStatus: "NEEDS-ACTION", rsvp: "TRUE" }));
+          inv.recurrenceInfo = new CalRecurrenceInfo(inv);
+          inv.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=5"));
+          const series = await c.addItem(inv);
+          const out = { userValue: Services.prefs.prefHasUserValue("calendar.events.defaultActionEdit"),
+            pref: Services.prefs.getBoolPref("calendar.events.defaultActionEdit", false) };
+          const dblOpen = async title => {
+            const box = await till(() => [...d.querySelectorAll("#week-view calendar-event-box")].find(x => x.occurrence?.title == title && vis(x)), 4000);
+            if (!box) return { box: false };
+            const known = new Set([...Services.wm.getEnumerator(null)]);
+            const r = box.getBoundingClientRect(), x = r.left + Math.min(r.width / 2, 40), y = r.top + Math.min(r.height / 2, 10);
+            const ev = (type, detail) => new w.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: w, button: 0, detail,
+              clientX: x, clientY: y, screenX: w.mozInnerScreenX + x, screenY: w.mozInnerScreenY + y });
+            w.setTimeout(() => { for (const [type, detail] of [["mousedown", 1], ["mouseup", 1], ["click", 1], ["mousedown", 2], ["mouseup", 2], ["click", 2], ["dblclick", 2]]) box.dispatchEvent(ev(type, detail)); }, 0);
+            const dw = await till(() => [...Services.wm.getEnumerator(null)].find(x => !known.has(x) && x.document.readyState == "complete"), 6000);
+            await ruhig(800);
+            const res = { url: dw ? dw.location.href.split("/").pop() : null, quick: d.getElementById("mcQuickPanel")?.state || null,
+              windows: [...Services.wm.getEnumerator(null)].filter(x => !known.has(x)).length };
+            if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
+            w.focus(); await ruhig(400);
+            return res;
+          };
+          try {
+            await toWeek(); w.currentView().scrollToMinute(570); await ruhig(600);
+            out.own = await dblOpen("Halo Eigener Termin");
+            out.invite = await dblOpen("Halo Serieneinladung");
+          } finally {
+            for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+            w.focus(); await pause(300);
+            try { await c.deleteItem(own); } catch {}
+            try { await c.deleteItem(series); } catch {}
+            c.deleteProperty("imip.identity.key");
+          }
+          return out;""")
+        own, inv = res.get("own") or {}, res.get("invite") or {}
+        ok = (res.get("userValue") is False and res.get("pref") is True
+              and (own.get("url") or "").startswith("calendar-event-dialog") and own.get("windows") == 1 and own.get("quick") in (None, "closed")
+              and (inv.get("url") or "").startswith("calendar-summary-dialog") and inv.get("windows") == 1 and inv.get("quick") in (None, "closed"))
+        return ok, f"{res}"
+    check("Kalender: Doppelklick auf einen eigenen Termin öffnet direkt das Bearbeiten-Fenster (ohne Übersicht mit „Edit“), eine Serien-Einladung weiter ihre Übersicht ohne Rückfrage",
+          event_double_click_edits, results)
 
     def invitation_window_design():
         # Einladungsfenster im halo-Design (Variante A des Designers, Maintainer 15.11.2026; nach der Antwort Variante
@@ -11911,21 +12110,18 @@ def calendar_checks(m, results):
               betreffCut: !sb || !sc || sc.scrollWidth > sc.clientWidth + 1 || sb.getBoundingClientRect().right > sc.getBoundingClientRect().right + 1 };
             return r;
           };
-          // Ein-/Ausblenden Bild für Bild: rechte Kante der Liste, erster Knopf, Trennlinie der Zeile
+          // Ein-/Ausblenden Bild für Bild: rechte Kante der Liste, erster Knopf, Trennlinie der Zeile. Im festen Bildtakt
+          // (imTakt): die Liste gleitet mit der Kurve der Pane (250 ms, Höchststeigung 2,3), je Bild bei 16,7 ms höchstens
+          // rund 2,6 px von 17 px Weg. In Echtzeit brauchte ein Bild unter xvfb bis zu 50 ms (BILD_MAX_MS), dann waren
+          // es bis 7,2 px je Bild ohne jeden Sprung (Linux ESR/Beta 4,8–6,6 px, Grenze 6: Flackern seit 28.11.2026)
           const toggle = async on => {
             if (!!w.TodayPane?.isVisible == on) return null;
             const frames = [], off = br().left, sample = () => frames.push([off + ad.getElementById("threadPane").getBoundingClientRect().right,
               firstBtn()?.getBoundingClientRect().left ?? 0, lineVar()]);
-            // Die Bewegung selbst Bild für Bild im festen Takt (imTakt, wie „Seitenleiste (Mail): Ein-/Ausblenden ohne
-            // Ruck“): in Echtzeit braucht ein Bild unter xvfb in der CI 35–95 ms, die Animation rückt dann je Bild bis zu
-            // 50 ms weiter (BILD_MAX_MS) – auf 17 px Weg sind das ohne jeden Sprung bis zu 7,2 px in einem Bild (gemessen
-            // 4,8–7,2 bei Grenze 6, nur in der Wiederholung grün). Im festen Takt ist jedes Bild 16,7 ms (17 px Weg:
-            // höchstens 2,6 px je Bild), ein Sprung zeigt sich unabhängig vom Rechner. Danach in Echtzeit weiter abtasten:
-            // nach dem Ende darf sich nichts mehr bewegen
-            let run = true; const loop = () => { if (!run) return; sample(); w.requestAnimationFrame(loop); };
-            sample(); d.getElementById("mcTodayToggle").click(); await imTakt(600, sample); w.requestAnimationFrame(loop);
+            sample(); d.getElementById("mcTodayToggle").click();
+            await imTakt(600, sample);
             await bis(() => !!w.TodayPane?.isVisible == on && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane " + on, 4000);
-            await ruhig(1200); run = false; sample();
+            await ruhig(1200); sample();
             // größter Schritt je Bild (Liste, Knopf, Linie) und Gesamtweg der Liste
             const step = k => Math.round(Math.max(0, ...frames.slice(1).map((f, i) => Math.abs(f[k] - frames[i][k]))) * 10) / 10;
             // Weg je Spur (Liste, Knopf, Linie) und Zahl der Bilder, in denen sich die Liste bewegt hat (Dauer der Bewegung
@@ -11992,6 +12188,53 @@ def calendar_checks(m, results):
     # Bild – CI-Lauf 46246707375, Hälfte 1)
     check("Mail: mit gewählter Mail und Today-Pane (1500 px und kleiner Bildschirm) läuft der Mailbereich nicht unter die Pane, Hinweiskarte rechts mit gleichem Abstand wie links; Mailliste gibt nach und hat ohne Pane wieder ihre Breite, beim Ein-/Ausblenden gleiten Liste, Knöpfe und Trennlinie ohne Sprung", mail_not_under_today, results,
           nach="Ordnerleiste: Ziehen und Doppelklick")
+
+    def mail_follows_today():
+        # Geöffnete Mail beim Ein-/Ausblenden der Today-Pane: Die Pane lag nur über der Mail, deren rechte Seite (Datum,
+        # Knöpfe, Zeilenumbruch) sprang am Ende des Einblendens bzw. am Anfang des Ausblendens um die ganze Breite der
+        # Pane. Jetzt folgt die Endkante der Mail der Pane Bild für Bild: Abstand Datum → Kante der Pane bleibt in jedem
+        # Bild gleich, auch wenn die Mailliste nachgibt (1500 px) und wenn sie ihre Breite behält (1900 px)
+        res = m.js(MESSAGE_JS + r"""
+          const tpWas = !!w.TodayPane?.isVisible, out = {}, off = () => a3.browsingContext.embedderElement.getBoundingClientRect().left;
+          const gap = () => {
+            const mb = a3.messageBrowser, dl = mb.contentDocument.getElementById("dateLabel"), r = dl?.getBoundingClientRect();
+            if (!r?.width) return null;
+            const right = off() + mb.getBoundingClientRect().left + r.right;
+            const edge = w.TodayPane?.isVisible || d.getElementById("today-pane-panel").__mcAnimating ? d.getElementById("today-pane-panel").getBoundingClientRect().left : w.innerWidth;
+            return Math.round((edge - right) * 10) / 10;
+          };
+          const toggle = async on => {
+            if (!!w.TodayPane?.isVisible == on) return null;
+            const frames = [];
+            // (je Bild auch Innenabstand und Endkante des Mailbereichs und Breite der Mail – zeigt im Fehlerfall, ob
+            // die Endkante mitgeführt wurde)
+            const info = () => { const mp = a3.document.getElementById("messagePane"), r = mp?.getBoundingClientRect(); return r ? [Math.round(parseFloat(a3.getComputedStyle(mp).paddingInlineEnd) || 0), Math.round(off() + r.right), Math.round(a3.messageBrowser.getBoundingClientRect().width), Math.round(d.getElementById("today-pane-panel").getBoundingClientRect().width)] : null; };
+            const infos = [];
+            let run = true; const loop = () => { if (!run) return; frames.push(gap()); infos.push(info()); w.requestAnimationFrame(loop); };
+            d.getElementById("mcTodayToggle").click(); w.requestAnimationFrame(loop);
+            await bis(() => !!w.TodayPane?.isVisible == on && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane " + on, 4000);
+            await ruhig(400); run = false;
+            const end = gap(), seen = frames.filter(x => x != null);
+            const abw = Math.round(Math.max(...seen.map(x => Math.abs(x - end))) * 10) / 10;
+            const worst = frames.findIndex(x => x != null && Math.round(Math.abs(x - end) * 10) / 10 == abw);
+            // [Innenabstand, Endkante Mailbereich, Breite Mail, Breite Pane]: erstes, schlechtestes, letztes Bild und Ende
+            return { n: seen.length, end, abw, bild: [worst, frames.length], info: [infos[0], infos[worst], infos[infos.length - 1], info()] };
+          };
+          try {
+            for (const width of [1500, 1900]) {
+              w.resizeTo(width, 900); await until(() => w.outerWidth == width, 3000); await ruhig(400);
+              await toggle(false); await stabil(gap, 3000);
+              out["ein" + width] = await toggle(true);
+              out["aus" + width] = await toggle(false);
+            }
+          } finally {
+            w.resizeTo(1500, 900); await until(() => w.outerWidth == 1500, 3000); if (!!w.TodayPane?.isVisible != tpWas) await toggle(tpWas);
+          }
+          return out;""")
+        ok = all(res.get(k) and res[k]["n"] >= 5 and res[k]["end"] is not None and res[k]["abw"] <= 3
+                 for k in ("ein1500", "aus1500", "ein1900", "aus1900"))
+        return ok, f"{res}"
+    check("Today-Pane: beim Ein-/Ausblenden folgt die geöffnete Mail der Kante der Pane Bild für Bild (Datum rechts mit gleichem Abstand, kein Sprung am Ende), mit nachgebender und mit fester Mailliste", mail_follows_today, results)
 
     def ab_sidebar_frames():
         # Adressbuch mit gewähltem Kontakt, so schmal wie möglich (bis 1280 px): Seitenleiste (ab Dia 2/4 samt Bereiche-Leiste) zehnmal aus- und
@@ -12315,56 +12558,6 @@ def calendar_checks(m, results):
               and t("back") == both and res.get("runs") == [[False, False, True, True]] * 2 and res.get("userClosed") is False and t("end") == both)
         return ok, f"{res}"
     check("Leisten: Seitenleiste und Bereichsleiste nur über den Knopf, bleiben im breiten Fenster offen (auch nach Größenänderung und Bereichswechsel)", bars_stay, results)
-
-    def classic_drag():
-        # klassisches Layout (Liste über der Mail): Ziehen der Trennlinie weit über beide Grenzen – die Höhe der
-        # Leseansicht folgt der Maus bis zum Anschlag bzw. Zuklappen und ändert sich danach ohne Bewegung nicht mehr;
-        # die gemerkte Breite der Mailliste (vertikales Layout) bleibt dabei unverändert
-        res = m.js(r"""
-          const a3 = tm.currentTabInfo.chromeBrowser.contentWindow;
-          const before = Services.prefs.getIntPref("mail.pane_config.dynamic", 0);
-          Services.prefs.setIntPref("mail.pane_config.dynamic", 0); await ruhig(1500);
-          const sp = a3.document.getElementById("messagePaneSplitter"), mp = a3.document.getElementById("messagePane");
-          // (Größen des Teilers merken: sonst behielte die Mailansicht danach die gezogene Größe)
-          const LW = "extensions.mailcards.listWidth";
-          const keep = { h: sp.height, w: sp.width, coll: sp.isCollapsed, list: Services.prefs.prefHasUserValue(LW) ? Services.prefs.getIntPref(LW) : null };
-          const H = () => Math.round(mp.getBoundingClientRect().height);
-          const frames = async n => { const s = []; for (let i = 0; i < n; i++) { await new Promise(r => a3.requestAnimationFrame(r)); s.push(H()); } return s; };
-          const out = {};
-          try {
-            for (const [name, dir] of [["up", -1], ["down", 1]]) {
-              const r = sp.getBoundingClientRect(), x = r.left + r.width / 2, y0 = r.top + r.height / 2, h0 = H();
-              sp.dispatchEvent(new a3.MouseEvent("mousedown", { bubbles: true, cancelable: true, view: a3, clientX: x, clientY: y0, button: 0, buttons: 1 }));
-              const steps = [];
-              for (const d of [50, 150, 300, 600, 900]) {
-                a3.dispatchEvent(new a3.MouseEvent("mousemove", { bubbles: true, cancelable: true, view: a3, clientX: x, clientY: y0 + dir * d, buttons: 1 }));
-                const f = await frames(3); steps.push([d, h0 - dir * d, f[0], f.at(-1)]);
-              }
-              const hold = await frames(15);
-              a3.dispatchEvent(new a3.MouseEvent("mouseup", { bubbles: true, view: a3, clientX: x, clientY: y0 + dir * 900, button: 0, buttons: 0 }));
-              const rel = await frames(15);
-              out[name] = { h0, steps, hold: [Math.min(...hold), Math.max(...hold)], rel: [Math.min(...rel), Math.max(...rel)], coll: sp.isCollapsed };
-              if (sp.isCollapsed) { sp.expand(); await ruhig(400); }
-              await ruhig(300);
-            }
-          } finally {
-            if (sp.isCollapsed && !keep.coll) sp.expand();
-            sp.height = keep.h; sp.width = keep.w;
-            Services.prefs.setIntPref("mail.pane_config.dynamic", before); await ruhig(1200);
-            // im klassischen Layout gezogen: die gemerkte Listenbreite bleibt (dort ist die Liste fensterbreit)
-            out.listKept = (Services.prefs.prefHasUserValue(LW) ? Services.prefs.getIntPref(LW) : null) === keep.list;
-          }
-          return out;""")
-        ok = True
-        for name in ("up", "down"):
-            r = res.get(name) or {}
-            steps = r.get("steps") or []
-            # erster Schritt (50 px) folgt der Maus genau; danach nie Bewegung ohne Maus
-            ok = ok and bool(steps) and abs(steps[0][2] - steps[0][1]) <= 2 and all(s[2] == s[3] for s in steps)
-            ok = ok and r.get("hold", [0, 1])[0] == r["hold"][1] == r.get("rel", [0, 1])[0] == r["rel"][1]
-        ok = ok and (res.get("down") or {}).get("coll") is True and res.get("listKept")
-        return ok, f"{res}"
-    check("Leseansicht klassisch: Höhe folgt beim Ziehen über die Grenzen der Maus und bleibt danach stehen", classic_drag, results)
 
 def rgba_alpha(c):
     """Deckkraft aus rgb()/rgba()/color(srgb …) – 1, wenn keine angegeben ist."""
@@ -13202,6 +13395,27 @@ def server_checks(m, results):
                          and all(n.endswith("✓") for n in we.get("nums", [])) and "already archived" in (we.get("summary") or ""))
             return ok, f"{first} 2. Lauf: {second} Assistent: {wiz}"
         check("Testkonto: Konto lokal archivieren – Kontextmenü, Assistent mit Übersicht, Fortschritt und Abschluss, alle Ordner als Kopie in Lokale Ordner, zweiter Lauf ohne Duplikate", archive_account, results)
+
+        def archive_account_close():
+            # Assistent während des Archivierens schließen: das Archivieren hält an, ohne Fehler aus dem geschlossenen
+            # Fenster (der Fortschritt schrieb weiter in dessen Zeilen: „can't access dead object“ in der Fehlerkonsole)
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const server = MailServices.accounts.getAccount("%s").incomingServer;
+              const t0 = Date.now();
+              const hw = w.__mcArchiveWizard(server);
+              const doc = await until(() => hw.document?.querySelector("body.archive table tr") && hw.document, 8000);
+              if (!doc) return { open: false };
+              doc.querySelector(".buttons .primary").click();
+              const started = w.__mcArchiveRunning();
+              hw.close();
+              const ended = await until(() => !w.__mcArchiveRunning(), 30000);
+              await ruhig(300);
+              const errs = (Services.console.getMessageArray() || []).filter(x => x instanceof Ci.nsIScriptError && (x.timeStamp || 0) >= t0
+                && /dead object/.test(x.errorMessage || "") && /mailcards|import\.js|implementation\.js|halo/.test(x.sourceName || ""));
+              return { open: true, started, ended: !!ended, errors: errs.length, first: errs[0]?.errorMessage?.slice(0, 120) || null };""" % key)
+            return res.get("open") and res.get("started") and res.get("ended") and res.get("errors") == 0, f"{res}"
+        check("Testkonto: Konto lokal archivieren – Assistent während des Archivierens schließen hält es an, ohne Fehler aus dem geschlossenen Fenster", archive_account_close, results)
 
         def archive_account_new():
             # Konto lokal archivieren 3/3: ein weiterer Lauf nach neuen Mails am Server kopiert genau die neuen (Vergleich
@@ -15920,8 +16134,8 @@ def run_checks(m, version, profile, results):
         return cv.toDataURL("image/png").split(",")[1]; };""" % ("true" if os.environ.get("HALO_SHOTS") else "false")
 
     def appearance_pictures():
-        # Seltene Symbole Teil 2 (Freigabe „Ja A passt“, 15.11.2026): die Bilder der Darstellung (Card view, Table view,
-        # Unthreaded, Threaded, Grouped by Sort) sind kleine halo-Fenster 118×76 statt Thunderbirds „pictograph“-Bilder,
+        # Seltene Symbole Teil 2 (Freigabe „Ja A passt“, 15.11.2026): die Bilder der Darstellung (Unthreaded, Threaded,
+        # Grouped by Sort; Card/Table view entfallen mit der Tabellenansicht, Maintainer 25.11.2026) sind kleine halo-Fenster 118×76 statt Thunderbirds „pictograph“-Bilder,
         # Hell/Dunkel/Auto gleich groß; kein Kasten um die Wahl, die gewählte zeigt einen Ring in der Systemfarbe mit
         # Abstand zum Bild, der Name steht darunter mittig in Textfarbe, gewählt halbfett. Themes unter Add-ons: Vorschau
         # als abgerundetes Bild mit feiner Kante in der Karte statt randlos mit Strich darunter. Mit HALO_SHOTS Bilder
@@ -15934,7 +16148,10 @@ def run_checks(m, version, profile, results):
           const t = tm.currentTabInfo, cd = t.browser.contentDocument, pw = t.browser.contentWindow, cs = e => pw.getComputedStyle(e);
           const probe = (v, p = "color") => { const e = cd.createElementNS("http://www.w3.org/1999/xhtml", "div"); e.style[p] = v; cd.documentElement.append(e); const c = cs(e)[p]; e.remove(); return c; };
           const out = { dark: pw.matchMedia("(prefers-color-scheme: dark)").matches, accent: probe("AccentColor"), text: probe("var(--mt-text)"), png: {} };
-          const ids = ["mcAppearance-light", "mcAppearance-dark", "mcAppearance-auto", "appearanceStyleCards", "appearanceStyleTable",
+          // Wahl Karten/Tabelle gestrichen (Maintainer 25.11.2026): der Abschnitt „Default Message List“ ist ausgeblendet
+          const vs = cd.getElementById("appearanceViewStyle"), vf = vs?.closest("fieldset");
+          out.viewStyle = vs ? { h: Math.round(vs.getBoundingClientRect().height), fieldset: vf ? cs(vf).display : null } : "fehlt";
+          const ids = ["mcAppearance-light", "mcAppearance-dark", "mcAppearance-auto",
                        "defaultFlagUnthreaded", "defaultFlagThreaded", "defaultFlagGrouped"];
           out.tiles = ids.map(id => { const r = cd.getElementById(id); if (!r) return { id, fehlt: true };
             const i = r.querySelector(".radio-icon"), l = r.querySelector(".radio-label"), b = i.getBoundingClientRect(), lb = l.getBoundingClientRect(), s = cs(i), rs = cs(r);
@@ -15942,7 +16159,7 @@ def run_checks(m, version, profile, results):
               pict: /pictograph/.test(s.listStyleImage), rad: s.borderTopLeftRadius, ring: [s.outlineStyle, parseFloat(s.outlineWidth), parseFloat(s.outlineOffset), s.outlineColor],
               edge: s.boxShadow, box: [rs.borderTopWidth, rs.backgroundColor, rs.boxShadow, rs.outlineStyle],
               label: [cs(l).fontWeight, cs(l).color, cs(l).fontSize], mid: Math.round(Math.abs((lb.left + lb.right) / 2 - (b.left + b.right) / 2)), under: Math.round(lb.top - b.bottom) }; });
-          out.png.darstellung = await snap(pw, [cd.getElementById("mcAppearance"), cd.getElementById("appearanceViewStyle"), cd.getElementById("defaultViewFlags")]);
+          out.png.darstellung = await snap(pw, [cd.getElementById("mcAppearance"), cd.getElementById("defaultViewFlags")]);
           tm.closeTab(t); await ruhig(400);
           // Add-ons: Themes
           w.openAddonsMgr("addons://list/theme");
@@ -15966,10 +16183,11 @@ def run_checks(m, version, profile, results):
                     and ((ring[0] == "solid" and ring[1] >= 2 and ring[2] >= 2 and same_color(ring[3], res["accent"])) if x["sel"] else ring[0] == "none")
                     and int(x["label"][0]) == (600 if x["sel"] else 400) and same_color(x["label"][1], res["text"]) and x["label"][2] == "13px"
                     and x["mid"] <= 1 and 4 <= x["under"] <= 12)
-        ok = (len(ts) == 8 and all(tile(x) for x in ts) and sum(1 for x in ts if x.get("sel") and x["id"].startswith("mcAppearance")) == 1
+        vs = res.get("viewStyle")
+        ok = ((vs == "fehlt" or (vs["h"] == 0 and vs["fieldset"] == "none")) and len(ts) == 6 and all(tile(x) for x in ts) and sum(1 for x in ts if x.get("sel") and x["id"].startswith("mcAppearance")) == 1
               and bool(th) and all(x["rad"] == "8px" and x["bottom"] == "0px" and x["edge"] != "none" and x["inset"] >= 8 for x in th))
         return ok, f"{res}"
-    check("Einstellungen: Bilder der Darstellung (Karten, Tabelle, Unterhaltungen, Hell/Dunkel/Auto) als halo-Fenster 118×76 ohne Kasten, "
+    check("Einstellungen: Bilder der Darstellung (Unterhaltungen, Hell/Dunkel/Auto) als halo-Fenster 118×76 ohne Kasten, ohne Wahl Karten/Tabelle, "
           "Wahl als Ring in der Systemfarbe, Name darunter, gewählt halbfett; Theme-Vorschau unter Add-ons abgerundet mit feiner Kante", appearance_pictures, results)
 
     def rare_icons():
@@ -17229,6 +17447,132 @@ def run_checks(m, version, profile, results):
             (res["title"] == "" and res["headShown"]) if res["mac"] else (res["title"] == res["head"] and not res["headShown"]))
         return ok, f"{res}"
     check("Rückfrage: Fenstertitel leer, wenn er die Überschrift im Dialog wiederholt (macOS), sonst Titel in der Titelleiste", prompt_title, results)
+
+    def prompt_pattern():
+        # Rückfragen nach einem Muster (Variante A, Maintainer 16.11.2026): als eigenes Fenster und als Kachel im Fenster
+        # ohne Symbol (kein Fragezeichen, kein Globus), fetter Titel, Text darunter, Beschriftung grau über dem Feld;
+        # das Fenster ohne Kopfstreifen (macOS), Rand 20 px, alles ganz sichtbar; „Ordner komprimieren“ ebenso ohne Symbol
+        m.js(r"""
+          w.__mcPattern = {};
+          const P = Services.prompt;
+          const measure = (sub, key) => {
+            try { measureIn(sub, key); } catch (e) { w.__mcPattern[key] = { error: String(e) }; }
+            try { sub.document.getElementById("commonDialog").cancelDialog(); } catch {}
+          };
+          const measureIn = (sub, key) => {
+            const dd = sub.document, dl = dd.getElementById("commonDialog"), cs = e => sub.getComputedStyle(e);
+            const R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+            const vis = e => !!e && cs(e).display != "none" && e.getBoundingClientRect().width > 0;
+            const icon = dd.getElementById("iconContainer"), globe = dd.querySelector("#titleContainer > .titleIcon");
+            const title = dd.getElementById("infoTitle").textContent ? dd.getElementById("infoTitle") : dd.querySelector("#titleContainer");
+            const label = dd.getElementById("loginLabel"), field = dd.getElementById("loginTextbox"), box = dd.getElementById("checkbox");
+            const btns = ["accept", "cancel", "extra1"].map(k => dl.getButton(k)).filter(b => b && !b.hidden && b.getBoundingClientRect().width).map(R);
+            const sec = dd.createElement("div"); sec.style.color = "var(--mt-text-secondary)"; dd.body.append(sec);
+            const secColor = cs(sec).color; sec.remove();
+            const out = { win: [sub.innerWidth, sub.innerHeight], card: dd.documentElement.hasAttribute("mc-card-window"),
+              sub: dd.documentElement.hasAttribute("subdialog"),
+              icon: vis(icon), globe: vis(globe), titleWeight: title ? cs(title).fontWeight : null, title: vis(title) ? R(title) : null,
+              body: R(dd.getElementById("infoBody")), label: vis(label) ? R(label) : null, field: vis(field) ? R(field) : null,
+              labelColor: vis(label) ? cs(label).color : null, secColor, btns, checkbox: vis(box) ? R(box) : null,
+              scroll: [dd.documentElement.scrollWidth, dd.documentElement.scrollHeight] };
+            w.__mcPattern[key] = out;
+          };
+          const obs = (sub, topic) => {
+            if (topic != "domwindowopened") return;
+            sub.addEventListener("load", () => {
+              if (!/commonDialog/.test(sub.location.href)) return;
+              Services.ww.unregisterNotification(obs);
+              sub.setTimeout(() => measure(sub, "window"), 900);
+            }, { once: true });
+          };
+          Services.ww.registerNotification(obs);
+          w.__mcPatternObs = obs;
+          // (Anmeldung und Eingabe als eigenes Fenster fängt Marionette als Nutzerdialog ab – hier Frage mit drei Knöpfen
+          // und Kästchen, die Felder prüft die Kachel unten)
+          w.setTimeout(() => P.asyncConfirmEx(w.browsingContext.top, P.MODAL_TYPE_WINDOW, "Nachricht speichern", "Möchten Sie die Nachricht speichern?",
+            P.BUTTON_TITLE_SAVE * P.BUTTON_POS_0 + P.BUTTON_TITLE_CANCEL * P.BUTTON_POS_1 + P.BUTTON_TITLE_DONT_SAVE * P.BUTTON_POS_2,
+            null, null, null, "Nicht mehr fragen", false), 0);
+          return 1;""")
+        # solange die Rückfrage offen ist, kein Marionette-Befehl (er würde sie als Nutzerdialog schließen);
+        # sie misst sich nach 900 ms selbst und schließt sich dann (feste Pause, darum hier abwarten)
+        time.sleep(2.5)
+        res = None
+        for _ in range(40):
+            res = m.js("return w.__mcPattern.window || null;")
+            if res:
+                break
+            time.sleep(0.25)
+        m.js("try { Services.ww.unregisterNotification(w.__mcPatternObs); } catch {} delete w.__mcPatternObs; return 1;")
+        out = {"window": res}
+        # dieselbe Anmeldung als Kachel im Hauptfenster: misst und schließt sich selbst (wie oben)
+        m.js(r"""
+          await toMail(); await wait(300);
+          const host = d.getElementById("mcDialogBox");
+          if (!host) { w.__mcPattern.sheet = "keine Kachel"; return 1; }
+          const onOpen = () => {
+            w.removeEventListener("dialogopen", onOpen, true);
+            w.setTimeout(() => {
+              const fr = host.querySelector(".dialogFrame"), sub = fr?.contentWindow, dd = sub?.document;
+              try {
+                const cs = e => sub.getComputedStyle(e), vis = e => !!e && cs(e).display != "none" && e.getBoundingClientRect().width > 0;
+                const R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+                const label = dd.getElementById("loginLabel"), sec = dd.createElement("div"); sec.style.color = "var(--mt-text-secondary)"; dd.body.append(sec);
+                w.__mcPattern.sheet = { icon: vis(dd.getElementById("iconContainer")), globe: vis(dd.querySelector("#titleContainer > .titleIcon")),
+                  title: dd.querySelector("#titleContainer")?.textContent?.trim(), label: R(label), field: R(dd.getElementById("loginTextbox")),
+                  labelColor: cs(label).color, secColor: cs(sec).color };
+                sec.remove();
+              } catch (e) { w.__mcPattern.sheet = { error: String(e) }; }
+              try { dd.getElementById("commonDialog").cancelDialog(); } catch {}
+            }, 900);
+          };
+          w.addEventListener("dialogopen", onOpen, true);
+          w.setTimeout(() => Services.prompt.asyncPromptUsernameAndPassword(w.browsingContext, Ci.nsIPromptService.MODAL_TYPE_INTERNAL_WINDOW, "Anmeldung",
+            "Bitte melden Sie sich bei mail.example.invalid an.", "", "", null, false).catch(() => {}), 100);
+          return 1;""")
+        time.sleep(3)
+        for _ in range(20):
+            out["sheet"] = m.js("return w.__mcPattern.sheet || null;")
+            if out["sheet"]:
+                break
+            time.sleep(0.25)
+        out["compact"] = m.js(COMPOSE_CHECK_JS + r"""
+          const bag = Cc["@mozilla.org/hash-property-bag;1"].createInstance(Ci.nsIWritablePropertyBag2); bag.setPropertyAsAString("compactSize", "120 MB");
+          later(() => w.openDialog("chrome://messenger/content/compactFoldersDialog.xhtml", "", "chrome,dialog,centerscreen", bag));
+          const dw = await winUrl("compactFoldersDialog"); if (!dw) throw new Error("Komprimieren nicht offen");
+          try {
+            await bis(() => dw.document.getElementById("compactFoldersText")?.textContent, "Komprimieren mit Text", 5000); await ruhig(700);
+            const dd = dw.document, dl = dd.getElementById("folderCompactDialog");
+            const R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+            const img = dd.querySelector("#contentWrapper > img");
+            return { win: [dw.innerWidth, dw.innerHeight], card: dd.documentElement.hasAttribute("mc-card-window"),
+              icon: dw.getComputedStyle(img).display != "none", text: R(dd.getElementById("compactFoldersText")),
+              btns: ["accept", "cancel", "extra1"].map(k => R(dl.getButton(k))), scroll: [dd.documentElement.scrollWidth, dd.documentElement.scrollHeight] };
+          } finally { dw.close(); await ruhig(300); }""")
+        mac = sys.platform == "darwin"
+
+        def edges(win, first, btns, below):
+            # Text und Knöpfe bündig mit demselben Rand links und rechts (20 px), Knöpfe unter dem Inhalt, nichts ragt heraus
+            # (unter Linux haben die Knöpfe teils einen anderen Rand: dort bis 2 px Abweichung)
+            left, tol = first[0], 0 if mac else 2
+            return (18 <= left <= 22 and abs(min(b[0] for b in btns) - left) <= tol and abs(win[0] - max(b[2] for b in btns) - left) <= tol
+                    and all(b[1] >= below for b in btns) and max(b[3] for b in btns) <= win[1] - 16)
+        wd, sh, cp = out.get("window") or {}, out.get("sheet") or {}, out.get("compact") or {}
+        # der Titel steht nur unter macOS fett im Fenster; Windows/Linux zeigen ihn allein in der Titelleiste
+        # (Prüfung „Rückfrage: Fenstertitel leer …“), dort beginnt der Inhalt mit dem Text
+        top = (wd.get("title") if mac else wd.get("body")) if isinstance(wd, dict) else None
+        ok_w = (isinstance(wd, dict) and not wd.get("error") and top is not None and (wd["title"] is None) != mac
+                and wd["card"] == mac and not wd["icon"] and int(wd["titleWeight"]) >= 600
+                and top[0] == wd["body"][0] == wd["checkbox"][0] and top[3] <= wd["body"][3] and wd["body"][1] < wd["checkbox"][1]
+                and (not mac or wd["title"][3] <= wd["body"][1])
+                and wd["body"][2] <= wd["win"][0] - top[0] and wd["scroll"] == wd["win"] and len(wd["btns"]) == 3
+                and edges(wd["win"], top, wd["btns"], wd["checkbox"][3] + 12) and (not mac or 30 <= wd["title"][1] <= 40))
+        ok_s = (isinstance(sh, dict) and not sh.get("error") and not sh["icon"] and not sh["globe"] and sh["title"] == "Anmeldung"
+                and sh["label"][3] <= sh["field"][1] and sh["label"][0] == sh["field"][0] and same_color(sh["labelColor"], sh["secColor"])
+                and sh["field"][3] - sh["field"][1] == 30)
+        ok_c = (isinstance(cp, dict) and cp["card"] == mac and not cp["icon"] and cp["scroll"] == cp["win"]
+                and cp["text"][2] <= cp["win"][0] - cp["text"][0] and edges(cp["win"], cp["text"], cp["btns"], cp["text"][3] + 12))
+        return ok_w and ok_s and ok_c, f"Fenster {ok_w}, Kachel {ok_s}, Komprimieren {ok_c}: {out}"
+    check("Rückfragen: ein Muster als Fenster und als Kachel – ohne Symbol und Globus, Titel fett, Beschriftung grau über dem Feld, Fenster ohne Kopfstreifen mit 20 px Rand, alles ganz sichtbar; „Ordner komprimieren“ ohne Symbol", prompt_pattern, results)
 
     def unsubscribe_identity():
         # nur Abmelde-Mail (mailto, z. B. LISTSERV): Absender ist die Identität,
@@ -19540,7 +19884,7 @@ Neu
     check("Rechts-nach-links: Listenkopf, Seitenleisten-Knopf und Knöpfe gespiegelt; Regeln fürs Kontrastdesign vorhanden", rtl_and_contrast, results)
 
     def sidebar_no_jump():
-        # Mail: Ordnerliste ein-/ausblenden ohne Ruck in den letzten Bildern – vertikal und klassisch, enges Fenster
+        # Mail: Ordnerliste ein-/ausblenden ohne Ruck in den letzten Bildern – vertikal (klassisch gibt es nicht mehr), enges Fenster
         # (Leseansicht an ihrer Mindestbreite) und breites: Ordnerliste, Mailliste und Leseansicht ändern sich je Bild
         # nur in eine Richtung, der Zustand nach dem Ende entspricht dem letzten Bild
         # (Neumessungen bei zu großem Bildabstand brauchen unter Last mehr als die üblichen 30 s)
@@ -19551,7 +19895,7 @@ Neu
               const out = { visibility: d.visibilityState };
               const viewBefore = [Services.prefs.getIntPref("mail.threadpane.listview", 0), Services.prefs.getIntPref("mail.pane_config.dynamic", 0)];
               try {
-                for (const [name, view, layout, width] of [["karten-eng", 0, 2, 1280], ["karten-breit", 0, 2, 1500], ["klassisch-eng", 1, 0, 1280]]) {
+                for (const [name, view, layout, width] of [["karten-eng", 0, 2, 1280], ["karten-breit", 0, 2, 1500]]) {
                   Services.prefs.setIntPref("mail.threadpane.listview", view); Services.prefs.setIntPref("mail.pane_config.dynamic", layout);
                   // Erst breit, dann auf die Zielbreite: die Mindestbreite des Fensters (hookMinWindowWidth) misst den freien
                   // Platz über der Mindestbreite der Leseansicht; steht das Fenster schon zu schmal (Mailliste gestaucht,
@@ -19610,7 +19954,7 @@ Neu
         lage = {k: v for k, v in res.items() if k.endswith("/lage")}
         bad = [f"{k}: {v}" for k, v in res.items() if k != "visibility" and k not in lage and (v["steps"] < 6 or ruck(v))]
         return not bad, ("; ".join(bad) + f" – Lage {lage}" if bad else f"{res}")
-    check("Seitenleiste (Mail): Ein-/Ausblenden ohne Ruck in den letzten Bildern (vertikal und klassisch, enges und breites Fenster)", sidebar_no_jump, results)
+    check("Seitenleiste (Mail): Ein-/Ausblenden ohne Ruck in den letzten Bildern (enges und breites Fenster)", sidebar_no_jump, results)
 
     def address_book():
         # Person und Firma (example.invalid) im persönlichen Adressbuch
@@ -20064,10 +20408,16 @@ Neu
     for (const c of book.childCards) if (["Anna Beispiel", "Ben Muster", "Jonas Ärmel"].includes(c.displayName)) ml.addCard(c);
   }
   if (!MailServices.ab.directories.some(b => b.dirName == "Halo Leer")) MailServices.ab.newAddressBook("Halo Leer", "", Ci.nsIAbManager.JS_DIRECTORY_TYPE);
+  // gespeicherte Tabellenansicht (Tabellenansicht gestrichen, Maintainer 25.11.2026): beim Öffnen wird sie zur Liste
+  for (const t of [...tm.tabInfo]) if (t.mode?.name == "addressBookTab") tm.closeTab(t);
+  await ruhig(500);
+  Services.xulStore.setValue("about:addressbook", "cardsPane", "layout", "table");
   tm.openTab("addressBookTab", {});
   const ab = await until(() => tm.currentTabInfo.browser?.contentWindow?.cardsPane && tm.currentTabInfo.browser.contentWindow, 8000);
   await bis(() => ab.document.getElementById("cards")?.view?.rowCount >= 3, "Kontaktliste", 8000); await ruhig(1500);
   const abTab = tm.currentTabInfo;
+  const abOut = { layout: { table: ab.document.body.classList.contains("layout-table"), rows: ab.document.querySelectorAll('#cards tr[is="ab-table-card-row"]').length,
+    store: Services.xulStore.getValue("about:addressbook", "cardsPane", "layout"), item: ab.document.getElementById("sortContextTableLayout")?.hidden } };
   const ad = ab.document, cs = e => ab.getComputedStyle(e);
   const R = e => e.getBoundingClientRect(), mid = e => { const r = R(e); return (r.left + r.right) / 2; };
   const list = ad.getElementById("cards");
@@ -20076,7 +20426,7 @@ Neu
   // Hilfselement für die berechnete Akzentfarbe
   const probe = ad.createElement("span"); probe.style.color = "AccentColor"; ad.body.append(probe);
   const accent = cs(probe).color; probe.remove();
-  const out = { accent };
+  const out = { accent, ...abOut };
   try {
     // Kontakt: Kopf mittig, Links in Akzentfarbe, eine Kante in den Karten
     await pick("Jonas Ärmel");
@@ -20130,27 +20480,7 @@ Neu
     // breiter Detailbereich (> 64em): Kopf bleibt auf der Achse
     const dp = ad.getElementById("detailsPane");
     out.wide = { pane: Math.round(R(dp).width) };
-    // Tabellenansicht: kleines Foto, erste Karte ohne Scrollen sichtbar, Kopf auf der Achse
-    ab.cardsPane.toggleLayout(true); await ruhig(1500); await pick("Jonas Ärmel"); await ruhig(600);
-    // Darstellungsmenü in der Tabelle: ohne Sortierung kein leerer Titel „Sort“
-    {
-      w.focus(); abTab.browser.focus(); await wait(200);
-      const shown = new Promise(r => sc.addEventListener("popupshown", r, { once: true }));
-      sc.openPopup(list, "after_start"); await Promise.race([shown, wait(3000)]); await ruhig(300);
-      out.sortMenuState = sc.state;
-      out.sortMenuTable = [...sc.children].filter(e => !e.hidden && e.getClientRects().length > 0)
-        .map(e => e.localName == "menuseparator" ? "|" : e.localName == "menucaption" ? "#" + e.getAttribute("mc-section") : (e.getAttribute("value") || e.id || "item"));
-      const hid = new Promise(r => sc.addEventListener("popuphidden", r, { once: true }));
-      sc.hidePopup(); await Promise.race([hid, wait(2000)]);
-    }
     const lh2 = d.querySelector("#mcListHeader .mc-lh-more"), search = d.querySelector("#unifiedToolbarContent global-search-bar, #unifiedToolbarContent search-bar, #unifiedToolbarContent .search-bar");
-    out.table = { photoW: Math.round(R(photo).width), photoMid: Math.round(mid(photo) - mid(body)),
-      emTop: Math.round(R(em).top), paneBottom: Math.round(R(dp).bottom), dpW: Math.round(R(dp).width),
-      more: lh2 && [Math.round(lh2.getBoundingClientRect().left), Math.round(lh2.getBoundingClientRect().right)],
-      search: search && [search.localName, Math.round(search.getBoundingClientRect().left), Math.round(search.getBoundingClientRect().width)],
-      line: w.getComputedStyle(d.getElementById("unifiedToolbarContainer"), "::before").content,
-      firstBtn: [...d.querySelectorAll("#unifiedToolbarContent > li:not([item-id=spacer])")].filter(e => e.getClientRects().length && e.getBoundingClientRect().width).map(e => [e.getAttribute("item-id"), Math.round(e.getBoundingClientRect().left)]).slice(0, 6) };
-    ab.cardsPane.toggleLayout(false); await ruhig(1500);
     out.cardsView = { photoW: Math.round(R(photo).width),
       more: lh2 && [Math.round(lh2.getBoundingClientRect().left), Math.round(lh2.getBoundingClientRect().right)],
       search: search && [Math.round(search.getBoundingClientRect().left), Math.round(search.getBoundingClientRect().width)],
@@ -20222,6 +20552,7 @@ Neu
     ab.booksList.selectedIndex = 0; await ruhig(1200);
   } finally {
     tm.closeTab(abTab);
+    Services.xulStore.setValue("about:addressbook", "cardsPane", "layout", "list");
     const ml = book.childNodes.find(l => l.dirName == "Halo Liste"); if (ml) book.deleteDirectory(ml);
     if (made.length) book.deleteCards(made);
     const eb = MailServices.ab.directories.find(b => b.dirName == "Halo Leer"); if (eb) MailServices.ab.deleteAddressBook(eb.URI);
@@ -20233,16 +20564,16 @@ Neu
     def ab_heads():
         # Verteilerliste und Mehrfachauswahl: kein leerer Kontaktkreis, Kopf mittig
         # und groß (Liste im Verlauf der Initialen-Kreise); Mitglieder-Kreise wie
-        # in der Liste; Kontaktkopf auch im breiten Detailbereich (Tabelle) mittig
+        # in der Liste
         res = ab_views()
-        li, mu, ta = res["list"], res["multi"], res["table"]
+        li, mu = res["list"], res["multi"]
         ok = (li["headerDisplay"] == "none" and li["photoRects"] == 0 and abs(li["listMid"]) <= 2
               and li["font"] == ["28px", "700"] and li["avatar"][0] == 120 and li["avatar"][1] == "linear-gradient" and abs(li["avatar"][2]) <= 2
               and mu["headerDisplay"] == "none" and mu["photoRects"] == 0 and abs(mu["countMid"]) <= 2 and mu["font"] == "28px"
               and mu["n"] >= 3 and all(a == [True, "rgb(255, 255, 255)", "15px"] for a in mu["avatars"])
-              and abs(res["contact"]["photoMid"]) <= 2 and abs(ta["photoMid"]) <= 2 and ta["dpW"] > 840)
+              and abs(res["contact"]["photoMid"]) <= 2)
         return ok, f"{res}"
-    check("Adressbuch: Verteilerliste und Mehrfachauswahl ohne leeren Kreis, Kopf mittig; Mitglieder-Kreise im Verlauf; Kontaktkopf auch breit mittig", ab_heads, results)
+    check("Adressbuch: Verteilerliste und Mehrfachauswahl ohne leeren Kreis, Kopf mittig; Mitglieder-Kreise im Verlauf; Kontaktkopf mittig", ab_heads, results)
 
     def ab_details_cards():
         # Detailkarten: Links in der Akzentfarbe ohne Unterstrich, Überschrift,
@@ -20273,17 +20604,14 @@ Neu
     check("Adressbuch: Papierkorb im Knopf „Delete“ mit Abstand zum Text; Verteilerliste in der Bücherliste mit gleichem Namensabstand wie Bücher; leeres Buch rechts im Grund der Kontaktliste", ab_footer_gaps, results)
 
     def ab_table():
-        # Tabellenansicht: kleines Foto, erste Karte ohne Scrollen sichtbar;
-        # „…“ des Listenkopfs nicht über dem Suchfeld, Knöpfe rechts davon,
-        # Suche so breit wie in der Kartenansicht, ohne Trennlinie ohne Spalte
+        # Tabellenansicht gestrichen (Maintainer 25.11.2026): eine gespeicherte Tabelle öffnet als Liste (Thunderbird merkt
+        # sich „list“), keine Tabellenzeilen, „Table Layout“ im Darstellungsmenü ausgeblendet; Suche und Kopflinie wie gehabt
         res = ab_views()
-        ta, cv = res["table"], res["cardsView"]
-        btns = [b[1] for b in ta["firstBtn"]]
-        ok = (ta["photoW"] <= 100 and ta["emTop"] < ta["paneBottom"] and cv["photoW"] == 260
-              and ta["more"] and ta["search"] and ta["more"][1] <= ta["search"][1] and btns and min(btns) >= ta["more"][1]
-              and ta["search"][2] >= cv["search"][1] - 2 and ta["line"] == "none" and cv["line"] != "none")
-        return ok, f"{res}"
-    check("Adressbuch-Tabelle: kleines Foto mit sichtbaren Karten; „…“ nicht über der Suche, Knöpfe an ihrem Platz", ab_table, results)
+        lay, cv = res.get("layout") or {}, res.get("cardsView") or {}
+        ok = (lay.get("table") is False and lay.get("rows") == 0 and lay.get("store") == "list" and lay.get("item") is True
+              and cv.get("photoW") == 260 and cv.get("line") != "none")
+        return ok, f"layout={lay} cardsView={cv}"
+    check("Adressbuch: nur Listenansicht, gespeicherte Tabelle öffnet als Liste, „Table Layout“ nicht wählbar", ab_table, results)
 
     def ab_list_menu():
         # Notiz in 14 px wie die übrigen Werte; Verteilerliste in der Kontaktliste
@@ -20296,29 +20624,22 @@ Neu
         ok = (c.get("noteFont") == ["14px", "14px"]
               and bool(la) and la["bg"] and la["color"] == "rgb(255, 255, 255)" and la["img"] is not None and la["img"] <= 24
               and sm.count("|") == 2 and view > 0 and sm[view - 1] == "|" and "|" not in sm[view:]
-              and "mcHideDuplicates" in sm[view:] and "sortContextTableLayout" in sm[view:] and "addrbook" in sm[view:])
+              and "mcHideDuplicates" in sm[view:] and "sortContextTableLayout" not in sm and "addrbook" in sm[view:])
         return ok, f"note={c.get('noteFont')} listAvatar={la} sortMenu={sm}"
     check("Adressbuch: Notiz so groß wie die Werte; Verteilerliste in der Liste im Verlaufskreis; Darstellungsmenü mit je einer Trennlinie zwischen den Abschnitten", ab_list_menu, results)
 
     def ab_list_select_new():
         # Verteilerliste in der Bücherliste: Auswahl unfokussiert grau, fokussiert
-        # akzentgetönt wie die Ordnerliste, Symbol in der Akzentfarbe; Tabellen-
-        # ansicht ohne leeren Titel „Sort“ und ohne doppelte Linie; neuer
+        # akzentgetönt wie die Ordnerliste, Symbol in der Akzentfarbe; neuer
         # Kontakt ohne Namen mit Silhouette statt „NC“, danach mit Initialen
         res = ab_views()
-        ls, st, nc = res.get("listSel") or {}, res.get("sortMenuTable") or [], res.get("newContact") or {}
-        # keine Linie am Rand oder doppelt; jeder Titel nach dem ersten mit Linie davor und Eintrag danach
-        seps_ok = (bool(st) and st[0] != "|" and st[-1] != "|" and "#sort" not in st
-                   and all(not (x == "|" and y == "|") for x, y in zip(st, st[1:]))
-                   and all(i + 1 < len(st) and st[i + 1] != "|" and not st[i + 1].startswith("#") and (i == 0 or st[i - 1] == "|")
-                           for i, x in enumerate(st) if x.startswith("#")))
+        ls, nc = res.get("listSel") or {}, res.get("newContact") or {}
         ok = (bool(ls) and same_color(ls["bgBlur"], ls["unfocused"]) and same_color(ls["bgFocus"], ls["focused"])
               and not same_color(ls["bgFocus"], ls["bgBlur"])
               and same_color(ls["icon"][0], res["accent"]) and ls["icon"][1] and ls["icon"][2] == 18
-              and seps_ok and "sortContextTableLayout" in st
               and nc.get("person") is True and nc.get("initials") is True)
-        return ok, f"listSel={ls} sortMenuTable={st} state={res.get('sortMenuState')} newContact={nc}"
-    check("Adressbuch: Verteilerliste in der Bücherliste fokussiert akzentgetönt mit Akzentsymbol; Tabellen-Darstellungsmenü ohne leeres „Sort“; neuer Kontakt mit Silhouette statt „NC“", ab_list_select_new, results)
+        return ok, f"listSel={ls} newContact={nc}"
+    check("Adressbuch: Verteilerliste in der Bücherliste fokussiert akzentgetönt mit Akzentsymbol; neuer Kontakt mit Silhouette statt „NC“", ab_list_select_new, results)
 
     def ab_search_dialog():
         # Adressen suchen: Bedingungen und Ergebnisse als Flächen mit Haarlinie
@@ -23369,44 +23690,16 @@ Neu
     check("Aufgaben: „…“ über der Aufgabe mit Duplicate, Move to List, Open in New Window, Delete Task (rot); ⌘D dupliziert, ⌘O und Fenster-Knopf öffnen die Aufgabe", task_more_menu, results)
 
     def tables_like_mail():
-        # Tabellenansichten in Adressbuch und Aufgaben wie die Mail-Tabelle: gleiche Schrift, Zeilen- und Kopfhöhe,
-        # Kopf in Fensterfarbe und leiser Schrift, Trennlinie je Zeile, jede zweite Zeile getönt (--mt-table-*);
-        # Auswahl mit Fokus in der Auswahlfarbe --mt-selection (nur geprüft, wenn das Fenster den Fokus hat)
+        # Tabellenansicht der Aufgaben nach den Tabellenmaßen (--mt-table-*: Schrift, Zeilen- und Kopfhöhe, jede zweite
+        # Zeile getönt), Kopf in leiser Schrift auf Fensterfarbe. Mail und Adressbuch haben keine Tabelle mehr
+        # (Maintainer 25.11.2026); die Maße sind die der früheren Mail-Tabelle (docs/design-vorgaben.md Abschnitt 4)
         res = m.js(MAILLIST_JS + r"""
           const out = {};
           const R = el => Math.round(el.getBoundingClientRect().height);
           const rootCs = cs(ad.documentElement);
           out.vars = ["--mt-table-font", "--mt-table-row-h", "--mt-table-head-h", "--mt-table-stripe"].map(v => rootCs.getPropertyValue(v).trim());
-          // Vorgabe: Mail-Tabelle
-          await showFolder(); await asTable();
-          const mrow = await until(() => tableRows().find(r => r.hasAttribute("data-mc-odd") && !r.classList.contains("selected")), 5000);
-          const mth = [...ad.querySelectorAll("#threadTree thead th")].find(t => t.getClientRects().length);
-          out.mail = mrow && { font: cs(mrow.querySelector("td")).fontSize, rowH: R(mrow), headH: R(mth), headFont: cs(mth).fontSize,
-            headColor: cs(mth).color, headBg: cs(mth).backgroundColor, line: cs(mrow).boxShadow, odd: cs(mrow).backgroundColor };
-          await asCards();
-          // Adressbuch (Tabellenansicht)
-          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
-          for (const n of ["Tabea Eins", "Tobias Zwei", "Theo Drei"]) if (!book.childCards.some(c => c.displayName == n)) {
-            const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
-            c.displayName = n; c.primaryEmail = n.split(" ")[0].toLowerCase() + "@example.invalid"; book.addCard(c); }
-          tm.openTab("addressBookTab", {}); await ruhig(2000);
-          const ab = tm.currentTabInfo.browser.contentWindow, abd = ab.document, acs = el => ab.getComputedStyle(el);
-          ab.cardsPane.toggleLayout(true); await ruhig(1500);
-          try {
-            const rows = () => [...abd.querySelectorAll('#cards tr[is="ab-table-card-row"]')];
-            const odd = await until(() => rows().find(r => r.hasAttribute("data-mc-odd") && !r.classList.contains("selected")), 5000);
-            const th = [...abd.querySelectorAll("#cards thead th")].find(t => t.getClientRects().length);
-            out.ab = odd && th && { font: acs(odd.querySelector("td")).fontSize, rowH: R(odd), headH: R(th), headFont: acs(th).fontSize,
-              headColor: acs(th).color, headBg: acs(th).backgroundColor, line: acs(odd).boxShadow, odd: acs(odd).backgroundColor,
-              even: acs(rows().find(r => !r.hasAttribute("data-mc-odd") && !r.classList.contains("selected"))).backgroundColor };
-            const list = abd.getElementById("cards");
-            w.focus(); tm.currentTabInfo.browser.focus(); list.focus(); list.selectedIndex = 0; await wait(500);
-            const sel = rows().find(r => r.classList.contains("selected"));
-            out.abFocus = list.matches(":focus-within") && Services.focus.activeWindow == w;
-            // Auswahlfarbe wie die Mailliste: --mt-selection (macOS SelectedItem, sonst Knopffarbe), Schrift --mt-selection-text
-            const probe = (v, prop) => { const e = abd.createElement("div"); e.style[prop] = v; abd.documentElement.append(e); const c = acs(e)[prop]; e.remove(); return c; };
-            out.abSel = sel && [acs(sel).backgroundColor, acs(sel).color, probe("var(--mt-selection)", "backgroundColor"), probe("var(--mt-selection-text)", "color")];
-          } finally { ab.cardsPane.toggleLayout(false); await ruhig(800); tm.closeTab(tm.currentTabInfo); }
+          const probe = (v, prop) => { const e = d.createElement("div"); e.style[prop] = v; d.documentElement.append(e); const c = w.getComputedStyle(e)[prop]; e.remove(); return c; };
+          out.mail = { headBg: probe("var(--mt-window)", "backgroundColor"), headColor: probe("var(--mt-text-tertiary)", "color") };
           // Aufgaben (Tabellenansicht)
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const c = testCalendar(), saved = [];
@@ -23445,27 +23738,23 @@ Neu
             for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           }
           return out;""".replace("csOf(", "w.getComputedStyle("))
-        mail, ab, t = res.get("mail") or {}, res.get("ab") or {}, res.get("tasks") or {}
+        mail, t = res.get("mail") or {}, res.get("tasks") or {}
         font, rowh, headh, stripe = (res.get("vars") or [""] * 4)
         # --mt-table-font ist „calc(13px * var(--mt-font-scale, 1))“ – bei Standardschrift gilt die Pixelzahl
         font = (re.search(r"[\d.]+px", font or "") or [""])[0]
-        if not (mail and ab and t):
+        if not (mail and t):
             return False, f"{res}"
         rgb = lambda c: [float(x) for x in re.findall(r"[\d.]+", c)]
         # erwartete Farbe der ungeraden Aufgabenzeile: Fensterfarbe mit der Tönung darüber
         win, st = rgb(mail["headBg"]), rgb(stripe)
         want = [st[i] * st[3] + win[i] * (1 - st[3]) for i in range(3)] if len(st) == 4 and len(win) >= 3 else None
-        ok_mail = mail["font"] == font and mail["rowH"] == int(rowh.rstrip("px") or 0) and mail["headH"] == int(headh.rstrip("px") or 0)
-        ok_ab = all(ab[k] == mail[k] for k in ("font", "rowH", "headH", "headFont")) and same_color(ab["headColor"], mail["headColor"]) \
-            and same_color(ab["headBg"], mail["headBg"]) and ab["line"] == mail["line"] and same_color(ab["odd"], mail["odd"]) and rgba_alpha(ab["even"]) == 0
-        sel = res.get("abSel")
-        ok_sel = not res.get("abFocus") or (bool(sel) and same_color(sel[0], sel[2]) and same_color(sel[1], sel[3]))
-        ok_tasks = (not t["list"] and t["rowH"] == mail["rowH"] and t["headFont"] == mail["font"] and abs(t["headH"] - mail["headH"]) <= 1
+        ok_vars = font == "13px" and rowh == "28px" and headh == "30px"
+        ok_tasks = (not t["list"] and t["rowH"] == int(rowh.rstrip("px") or 0) and t["headFont"] == font and abs(t["headH"] - int(headh.rstrip("px") or 0)) <= 1
                     and same_color(t["headColor"], mail["headColor"]) and want is not None
                     and max(abs(a - b) for a, b in zip(t["odd"], want)) <= 3 and max(abs(a - b) for a, b in zip(t["even"], win)) <= 3)
-        ok = ok_mail and ok_ab and ok_sel and ok_tasks
-        return ok, f"mail={ok_mail} adressbuch={ok_ab} auswahl={ok_sel} aufgaben={ok_tasks} erwartet={want} {res}"
-    check("Bereiche: Tabellen in Adressbuch und Aufgaben wie die Mail-Tabelle (Schrift, Zeilen- und Kopfhöhe, Trennlinien, getönte Zeilen, Auswahl)", tables_like_mail, results)
+        ok = ok_vars and ok_tasks
+        return ok, f"maße={ok_vars} aufgaben={ok_tasks} erwartet={want} {res}"
+    check("Bereiche: Tabelle der Aufgaben nach den Tabellenmaßen (Schrift 13 px, Zeile 28 px, Kopf 30 px, getönte Zeilen, Kopf leise auf Fensterfarbe)", tables_like_mail, results)
 
     def tasks_list_states():
         # erledigte Aufgaben aufrecht (Thunderbird: kursiv) mit Kreis in der Systemakzentfarbe statt fest #007AFF;
@@ -24244,6 +24533,60 @@ Neu
         return ok, f"{res}"
     check("Kalender: lehnt der Kalender das Speichern einer gemeldeten Erinnerung ab, kommt kein Fehlerfenster von selbst; bei einer Änderung des Nutzers zeigt Thunderbird es weiter", calendar_alarm_write_error, results)
 
+    def calendar_alarm_write_error_missed():
+        # Wie oben, aber auf dem Weg beim Öffnen von Thunderbird: eine während der Pause verpasste Erinnerung (Termin
+        # läuft noch) meldet Thunderbirds Erinnerungsdienst selbst, sobald er den Kalender lädt; halo.spaces zeigt sie
+        # als Mitteilung und speichert sie als erledigt, der Kalender lehnt ab. Auch dann kein Fehlerfenster von selbst
+        # (gemeldet beim Start auf Windows, Google-Kalender antwortet 400).
+        res = m.js(r'''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+          const AA = Cu.evalInSandbox("AlarmAlerts", g);
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://"));
+          c.name = "Halo Schreibfehler Start";
+          const raw = c.wrappedJSObject || c;
+          const out = { calls: 0 };
+          raw.modifyItem = async function () {
+            out.calls++;
+            this.notifyError(Ci.calIErrors.MODIFICATION_FAILED, "Server Replied with 400");
+            throw Components.Exception("Halo: Schreiben abgelehnt", Cr.NS_ERROR_FAILURE);
+          };
+          const e = new CalEvent(); e.title = "Halo verpasste Erinnerung"; e.calendar = c;
+          // vor 5 Minuten begonnen, läuft noch eine Stunde; Erinnerung 10 Minuten vor Beginn, also verpasst
+          const s = cal.dtz.now(); s.minute -= 5; s.second = 0; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
+          const al = new CalAlarm(); al.related = Ci.calIAlarm.ALARM_RELATED_START; const off = cal.createDuration(); off.minutes = -10; al.offset = off; al.action = "DISPLAY"; e.addAlarm(al);
+          const shown = [];
+          const fake = { showAlertWithCallbacks: n => shown.push(n.title), showAlert: n => shown.push(n.title) };
+          const prompts = () => [...Services.wm.getEnumerator(null)].filter(x => String(x.location?.href).includes("calendar-error-prompt"));
+          erwartet(/alarm dismiss failed, error window closed/);
+          const seen = [];
+          const watch = { observe(doc) { const w = doc.defaultView; if (w && String(doc.documentURI).includes("calendar-error-prompt") && !seen.includes(w)) { seen.push(w); } } };
+          Services.obs.addObserver(watch, "document-element-inserted");
+          AA.alerts = fake;
+          try {
+            // Thunderbirds Dienst prüft neue Termine mit derselben Funktion wie beim Laden der Kalender nach dem Start
+            // (addAlarmsForItem: verpasst, Termin läuft noch → melden)
+            cal.manager.registerCalendar(c);
+            await c.addItem(e);
+            await bis(() => out.calls == 1 && seen.length == 1, "verpasste Erinnerung vom Dienst gemeldet, Speichern abgelehnt, Fehlerfenster entstanden", 8000);
+            out.shown = shown.slice();
+            out.closedSelf = !!(await until(() => seen[0].closed && !prompts().length, 5000));
+            out.alarmWindow = !!Services.wm.getMostRecentWindow("Calendar:AlarmWindow");
+          } finally {
+            Services.obs.removeObserver(watch, "document-element-inserted");
+            AA.alerts = null; delete raw.modifyItem;
+            seen.forEach(w => { if (!w.closed) { w.close(); } });
+            try { cal.manager.removeCalendar(c); } catch {}
+            await until(() => !prompts().length, 3000);
+          }
+          out.windows = seen.length; out.left = prompts().length;
+          return out;''')
+        ok = (res.get("calls") == 1 and res.get("shown") == ["Halo verpasste Erinnerung"] and res.get("closedSelf")
+              and not res.get("alarmWindow") and res.get("windows") == 1 and res.get("left") == 0)
+        return ok, f"{res}"
+    check("Kalender: verpasste Erinnerung beim Laden des Kalenders (wie beim Start von Thunderbird), Speichern abgelehnt: kein Fehlerfenster von selbst", calendar_alarm_write_error_missed, results)
+
     def search_placeholder():
         # Suchfeld oben: Platzhalter je Bereich steht im eigenen <span slot="placeholder">
         # (das placeholder-Attribut wäre unsichtbar) und in der Sprache der Oberfläche;
@@ -25010,7 +25353,7 @@ Neu
           const box = cd.getElementById("preferencesContainer").getBoundingClientRect();
           const checked = [...cd.querySelectorAll("#paneDeck checkbox[checked]")].find(c => c.getBoundingClientRect().width)?.querySelector(".checkbox-check");
           const radio = cd.querySelector("#paneDeck radio:not(.appearance-options radio) .radio-check");
-          const tileCheck = cd.querySelector("#appearanceStyleCards .radio-check");
+          const tileCheck = cd.querySelector("#defaultFlagUnthreaded .radio-check");
           // verschachtelte Unterüberschriften („Card view options“, „Display width“) wie der Kartentitel 13 px
           const legends = [...new Set([...cd.querySelectorAll("#paneDeck legend")].map(l => cs(l).fontSize))];
           cw.gotoPref("paneChat"); await ruhig(1200);
@@ -26124,7 +26467,9 @@ Neu
           try {
             fire("logos");
             if (!await until(hit, 6000)) { fire(""); await ruhig(300); fire("logos"); }
-            (await bis(hit, "Treffer „Logos from sender websites“", 10000)).querySelector(".mc-halo-found-show").click();
+            const show = (await bis(hit, "Treffer „Logos from sender websites“", 10000)).querySelector(".mc-halo-found-show");
+            out.fresh = !box.querySelector("browser");
+            show.click();
             const b = await bis(() => box.querySelector("browser")?.messageManager && box.querySelector("browser"), "Browser der halo.spaces-Seite", 6000);
             // Frame-Skript (Seite läuft im Prozess der Erweiterung): meldet die hervorgehobene Zeile, dann nach dem Wachsen
             // die Lage, sobald Höhe, Scrollstand und Zeile 300 ms gleich bleiben
@@ -26452,10 +26797,6 @@ Neu
                      checked: [...popup.children].filter(i => i.hasAttribute("checked")).map(i => i.getAttribute("value")) };
           };
           const out = { place, labels, three: await pick(3), none: await pick(0), one: await pick(1) };
-          // in der Tabelle ausgegraut
-          Services.prefs.setIntPref("mail.threadpane.listview", 1); await ruhig(600);
-          d.getElementById("menu_View_Popup").dispatchEvent(new w.Event("popupshowing"));
-          out.tableDisabled = menu.disabled;
           Services.prefs.setIntPref("mail.threadpane.listview", viewBefore); await ruhig(600);
           d.getElementById("menu_View_Popup").dispatchEvent(new w.Event("popupshowing"));
           out.cardsEnabled = !menu.disabled;
@@ -26469,7 +26810,7 @@ Neu
               and z["pref"] == 0 and z["previews"] == 0 and z["checked"] == ["0"]
               and o["pref"] == "standard" and o["clamp"] == "1" and o["checked"] == ["1"] and o["previews"] > 0
               and t["height"] - o["height"] == 32 and z["height"] < o["height"]
-              and res["tableDisabled"] and res["cardsEnabled"])
+              and res["cardsEnabled"])
         return ok, f"{res}"
     check("Ansicht → Vorschauzeilen: Untermenü (Menüleiste und App-Menü), Auswahl ändert Vorschau und Kartenhöhe sofort ohne Neustart", preview_menu, results)
 
@@ -26969,7 +27310,13 @@ Neu
             const pl = wd.getElementById("protolist");
             if (pl) { const it = pl.querySelector("richlistitem[selected]") || pl.querySelector("richlistitem");
               if (it && !it.selected) { pl.selectedItem = it; await ruhig(200); }
-              r.list = [cs(pl).borderTopLeftRadius, rgba(cs(pl).borderTopColor)[3], it ? cs(it).borderTopLeftRadius : null]; }
+              r.list = [cs(pl).borderTopLeftRadius, cs(pl).borderTopWidth, it ? cs(it).borderTopLeftRadius : null];
+              const ref = (v, p = "backgroundColor") => { const e = wd.createElement("div"); e.style[p] = v; wd.documentElement.append(e); const c = cs(e)[p]; e.remove(); return c; };
+              const ic = it?.querySelector(".protoIcon");
+              r.card = { bg: cs(pl).backgroundColor, control: ref("var(--mt-control)"), hover: ref("var(--mt-control-hover)"),
+                sel: it ? cs(it).backgroundColor : null, icon: ic ? [Math.round(ic.getBoundingClientRect().width), Math.round(ic.getBoundingClientRect().height), cs(ic).backgroundColor] : null,
+                desc: cs(wd.querySelector("#accountprotocol > description")).color, secondary: ref("var(--mt-text-secondary)", "color"),
+                window: wd.documentElement.hasAttribute("mc-card-window") }; }
             out[name] = r;
             ww.close(); await ruhig(400);
           }
@@ -26979,10 +27326,16 @@ Neu
             r = res.get(name)
             ok = ok and isinstance(r, dict) and r["contrast"] >= 4.5 and r["border"] == "0px" and r["font"] == "13px" \
                 and r["h"] >= 30 and r["var"] == "transparent" and r["input"] == "7px"
+        # Chat-Netzliste (Freigabe 15.11.2026, „Kleine Original-Fenster“): graue Liste wie im Konto-Assistenten, Radius 12 ohne
+        # Rand, Zeilen Radius 10, gewähltes grau hinterlegt, Logo im grauen 32-px-Quadrat, Hinweis grau, ohne Titelleiste (macOS)
         c = res.get("chat")
-        ok = ok and isinstance(c, dict) and c.get("list") and c["list"][0] == "8px" and c["list"][1] <= 0.15 and c["list"][2] == "6px"
+        k = (c or {}).get("card") or {}
+        ok = (ok and isinstance(c, dict) and c.get("list") == ["12px", "0px", "10px"] and same_color(k.get("bg"), k.get("control"))
+              and same_color(k.get("sel"), k.get("hover")) and (k.get("icon") or [0])[:2] == [32, 32] and same_color(k["icon"][2], k["hover"])
+              and same_color(k.get("desc"), k.get("secondary")) and k.get("window") == (sys.platform == "darwin"))
         return ok, f"{res}"
-    check("Konto-Assistenten: Knöpfe flach, lesbar und 30 px, Felder 7 px, Chat-Netzliste mit Haarlinie und 8 px", account_wizards, results)
+    check("Konto-Assistenten: Knöpfe flach, lesbar und 30 px, Felder 7 px; Chat-Netze als graue Liste (Radius 12) mit Logo im grauen Quadrat, "
+          "gewähltes Netz grau hinterlegt, ohne Titelleiste", account_wizards, results)
 
     def no_placeholder_in_ui():
         # Platzhalter für blockierte Bilder nur in Mails – nicht in der Oberfläche (Lupe im Suchfeld)
@@ -27018,10 +27371,10 @@ Neu
     check("Vorschau: HTML-Zeichen (&zwnj; …) aufgelöst", preview_entities, results)
 
     def tooltip_style():
-        # Tooltips nativ wie im System (keine eigene Fläche, kein Radius) – auch an der Toolbar; unter Windows
-        # zeichnet Thunderbird den Standard-Tooltip selbst (appearance none, Radius 4 px wie Windows 11), dort zählt nur der Kontrast;
-        # Schrift und Fläche aus denselben Systemfarben, also lesbar hell wie dunkel
-        # (früher dunkle Schrift auf dunklem Tooltip). Der Termin-Tooltip im Kalender ist eine eigene Prüfung.
+        # Tooltips wie die übrigen halo-Popups (Freigabe des Maintainers 15.11.2026, „Kleine Original-Fenster“): Fläche und
+        # Rand des Popovers, Radius 12 px, Schrift 12 px – überall gleich (Toolbar, Mailkopf, Standard-Tooltips), auf allen
+        # Systemen. Fläche und Schrift aus denselben --mt-Farben, also lesbar hell wie dunkel (früher dunkle Schrift auf
+        # dunklem System-Tooltip). Der Termin-Tooltip im Kalender ist eine eigene Prüfung.
         res = m.js(MESSAGE_JS + '''
           const md = a3.messageBrowser.contentDocument;
           const out = {};
@@ -27029,19 +27382,57 @@ Neu
                         ...[d, a3.document].flatMap(x => [...x.querySelectorAll("tooltip[default]")]).map((t, i) => ["default" + i, t])];
           for (const [name, tip] of tips) {
             if (!tip) continue;
-            const cs = tip.ownerDocument.defaultView.getComputedStyle(tip);
-            out[name] = { app: cs.appearance, bg: cs.backgroundColor, color: cs.color, radius: cs.borderTopLeftRadius };
+            const dv = tip.ownerDocument.defaultView, cs = dv.getComputedStyle(tip);
+            const ref = tip.ownerDocument.createElement("div"); ref.style.backgroundColor = "var(--mt-popover-bg)";
+            tip.ownerDocument.documentElement.append(ref); const want = dv.getComputedStyle(ref).backgroundColor; ref.remove();
+            out[name] = { app: cs.appearance, bg: cs.backgroundColor, want, color: cs.color, radius: cs.borderTopLeftRadius, size: cs.fontSize };
           }
           const li = md.querySelector("#messageHeader li.header-recipient");
           out.title = li?.title;
+          // Standard-Tooltip der Toolbar-Knöpfe ist anonymer Inhalt: nur das AGENT-Stilblatt erreicht ihn
+          const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const ext = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local");
+          out.agent = !!ext && sss.sheetRegistered(Services.io.newURI(`resource://mailcards/tooltip.css?v=${ext.version}`), sss.AGENT_SHEET);
           return out;''')
         tips = {k: v for k, v in res.items() if isinstance(v, dict)}
         bad = [k for k, t in tips.items()
-               if (sys.platform == "darwin" and t["app"] == "none")
-               or (sys.platform != "win32" and t["radius"] not in ("0px", "")) or contrast(t["color"], t["bg"]) < 4.5]
-        ok = "mail" in tips and "message" in tips and not bad and "@" in (res.get("title") or "")
+               if t["app"] != "none" or t["radius"] != "12px" or not same_color(t["bg"], t["want"]) or t["size"] != "12px"
+               or contrast(t["color"], t["bg"]) < 4.5]
+        ok = "mail" in tips and "message" in tips and not bad and "@" in (res.get("title") or "") and res.get("agent") is True
         return ok, f"abweichend={bad} " + ", ".join(f"{k}: Kontrast {contrast(t['color'], t['bg']):.1f}" for k, t in tips.items()) + f" {res}"
-    check("Tooltips: nativ wie im System mit lesbarer Schrift", tooltip_style, results)
+    check("Tooltips: wie die halo-Popups (Fläche und Rand des Popovers, Radius 12 px, Schrift 12 px) mit lesbarer Schrift", tooltip_style, results)
+
+    def view_source():
+        # Quelltext einer Mail (Freigabe 15.11.2026, „Kleine Original-Fenster“): Systemschrift für Code 12 px, 16–18 px Rand,
+        # Fläche des Fensters (dunkel nicht Firefox-Violettgrau), Namen der Kopfzeilen grau bis zur Leerzeile, der Text darunter
+        # nicht. Der Inhalt liegt im Inhaltsprozess – gemessen mit einem Frame-Skript, das die Werte zurückschickt
+        res = m.js(MESSAGE_JS + r"""w.setTimeout(() => a3.goDoCommand("cmd_viewPageSource"), 0);
+          const vw = await bis(() => [...Services.wm.getEnumerator("navigator:view-source")][0], "Quelltext offen", 6000);
+          try {
+            await bis(() => vw.document.readyState == "complete" && vw.gBrowser?.currentURI?.spec?.startsWith("view-source:") && !vw.gBrowser.webProgress?.isLoadingDocument, "Quelltext geladen", 8000);
+            await ruhig(800);
+            const br = vw.gBrowser, mm = br.messageManager;
+            const probe = () => {
+              const doc = content.document, names = [...doc.querySelectorAll(".mc-src-name")], cs = e => content.getComputedStyle(e);
+              const pre = doc.querySelector("pre") || doc.body, b = cs(doc.body);
+              sendAsyncMessage("McTest:ViewSource", { url: doc.documentURI.slice(0, 12), names: names.map(n => n.textContent).slice(0, 4), count: names.length,
+                body: /Hallo/.test(names.map(n => n.textContent).join("")), nameColor: names[0] ? cs(names[0]).color : null,
+                textColor: cs(pre).color, font: cs(pre).fontFamily, size: cs(pre).fontSize, pad: [b.paddingTop, b.paddingLeft],
+                bg: cs(doc.documentElement).backgroundColor, dark: content.matchMedia("(prefers-color-scheme: dark)").matches });
+            };
+            const got = new Promise(resolve => mm.addMessageListener("McTest:ViewSource", function on(msg) { mm.removeMessageListener("McTest:ViewSource", on); resolve(msg.data); }));
+            mm.loadFrameScript("data:,(" + encodeURIComponent(probe.toString()) + ")()", false);
+            return await Promise.race([got, new Promise(r => w.setTimeout(() => r({ timeout: true }), 5000))]);
+          } finally { vw.close(); await ruhig(400); }""")
+        bg = [int(x) for x in re.findall(r"\d+", res.get("bg") or "")][:3]
+        want_bg = [30, 30, 30] if res.get("dark") else [255, 255, 255]
+        ok = (res.get("url") == "view-source:" and res.get("names", [])[:3] == ["From:", "To:", "Cc:"]
+              and res.get("count", 0) >= 6 and not res.get("body") and res.get("nameColor") and not same_color(res["nameColor"], res["textColor"])
+              and contrast(res["nameColor"], res.get("bg")) >= 3 and "SF Mono" in (res.get("font") or "") and res.get("size") == "12px"
+              and res.get("pad") == ["16px", "18px"] and bg == want_bg)
+        return ok, f"{res}"
+    check("Quelltext: Systemschrift für Code 12 px mit 16/18 px Rand auf der Fläche des Fensters, Namen der Kopfzeilen grau, Text der Mail nicht", view_source, results)
 
     def search_no_hover():
         # Suchfelder ohne Hover-Zustand (Entscheidung des Maintainers, AGENTS.md → CSS): Feld und Lupe
@@ -28633,6 +29024,57 @@ Neu
         return ok, f"{res}"
     check("Seitenleiste wie Dia 1/4: Ampel oben in der Bereiche-Leiste, Kacheln darunter und in jedem Bereich ganz sichtbar; Leiste aus → Ampel über der Ordnerliste; "
           "Bereiche-Leiste 88 px mit Kachelrand 20 px links und rechts, Linie von ganz oben rechts der Ampel", sidebar_column_top, results)
+
+    def toolbar_row_center():
+        # Toolbar-Zeile wie Apple Mail: immer 52 px hoch, alles darin senkrecht mittig auf der Linie der Ampel (Mitte
+        # 26 px unter der Oberkante der Zeile, ±0,5 px), unabhängig von Thunderbirds Dichte und Schriftgröße; der
+        # Inhalt beginnt direkt unter der Zeile. Vorher: bei Dichte „Compact“ war die Zeile 46 px hoch und Kapseln,
+        # Suchfeld, Seitenleisten-Knopf, Listenkopf und Today-Pane-Kopf lagen 3 px über der Ampel (Mitte 23 px), bei
+        # „Touch“ bzw. Schrift 16 px 3 px darunter; in den Einstellungen war die Zeile 51,6 px hoch
+        res = m.js(r"""
+          w.resizeTo(1500, 900); await wait(400); await toMail(); await ruhig(600);
+          const tb = () => d.querySelector("unified-toolbar").getBoundingClientRect();
+          const amp = d.querySelector("#unifiedToolbarContainer .titlebar-buttonbox-container");
+          const messen = () => {
+            const t = tb(), off = [], body = d.getElementById("messengerBody").getBoundingClientRect().top;
+            let n = 0;
+            for (const e of d.querySelectorAll("unified-toolbar button, unified-toolbar global-search-bar, #spacesPinnedButton, #mcListHeader .mc-lh-tools, #today-pane-panel button")) {
+              if (e.closest(".titlebar-buttonbox-container") || !e.checkVisibility({ visibilityProperty: true })) continue;
+              const b = e.getBoundingClientRect();
+              if (!b.width || b.height < 14 || b.top < t.top - 1 || b.bottom > t.bottom + 1) continue;
+              const mid = b.top + b.height / 2 - t.top; n++;
+              if (Math.abs(mid - 26) > 0.5) off.push(`${e.id || e.getAttribute("item-id") || e.className || e.localName} ${mid.toFixed(1)}`);
+            }
+            const a = amp?.getBoundingClientRect();
+            return { h: +t.height.toFixed(1), body: +(body - t.top).toFixed(1), n, off,
+                     ampel: Services.appinfo.OS == "Darwin" && a?.height ? +(a.top + a.height / 2 - t.top).toFixed(1) : null };
+          };
+          const tabs = {
+            mail: async () => { await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand(); },
+            kalender: async () => { await toCalendar(); },
+            aufgaben: async () => { tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks", "Aufgaben", 8000); },
+            adressbuch: async () => { tm.openTab("addressBookTab", {}); await bis(() => tm.currentTabInfo?.browser?.contentDocument?.getElementById("booksSplitter")?.getBoundingClientRect().width > 0, "Adressbuch", 8000); },
+            einstellungen: async () => { w.openPreferencesTab(); await bis(() => tm.currentTabInfo?.mode?.name == "preferencesTab", "Einstellungen", 8000); },
+          };
+          const out = {};
+          try {
+            for (const [name, setzen] of [["normal", () => Services.prefs.setIntPref("mail.uidensity", 1)], ["compact", () => Services.prefs.setIntPref("mail.uidensity", 0)],
+                                          ["touch", () => Services.prefs.setIntPref("mail.uidensity", 2)],
+                                          ["schrift16", () => { Services.prefs.setIntPref("mail.uidensity", 1); Services.prefs.setIntPref("mail.uifontsize", 16); }]]) {
+              setzen();
+              for (const [tab, oeffnen] of Object.entries(tabs)) { await oeffnen(); await ruhig(900); out[name + "/" + tab] = messen(); }
+            }
+          } finally {
+            Services.prefs.clearUserPref("mail.uidensity"); Services.prefs.clearUserPref("mail.uifontsize");
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+            await toMail(); await ruhig(600);
+          }
+          return out;""")
+        bad = [f"{k}: {v}" for k, v in res.items()
+               if v["h"] != 52 or v["body"] != 52 or v["n"] < 3 or v["off"] or (v["ampel"] is not None and abs(v["ampel"] - 26) > 0.5)]
+        return not bad and len(res) == 20, "; ".join(bad) or f"{len(res)} Lagen, je Zeile 52 px, alles auf 26 px"
+    check("Toolbar-Zeile: immer 52 px, Kapseln, Suchfeld, Seitenleisten-Knopf, Listenkopf und Today-Pane-Kopf senkrecht mittig auf der Linie der Ampel "
+          "(26 px), auch bei Dichte Compact/Touch und Schrift 16 px, in Mail, Kalender, Aufgaben, Adressbuch und Einstellungen", toolbar_row_center, results)
 
     def sidebar_column_toggle():
         # Seitenleiste wie Dia 2/4: ein Knopf, eine Animation für die ganze Spalte (Bereiche-Leiste und linke Leiste des

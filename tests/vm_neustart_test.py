@@ -66,6 +66,17 @@ elif a[0] == "exec":
         schreib("bereit", str(n))
         if n > int(os.environ.get("FAKE_BEREIT_NACH", "0")):  # Windows braucht so viele Abfragen bis zur Anmeldung
             print("bereit")
+    elif any(x.endswith("win-display.ps1") for x in a):
+        # FAKE_BILDSCHIRM: Antworten je Aufruf, „leer“ = Befehl scheitert sofort ohne display.txt (Standard: gleich gut)
+        folge = os.environ.get("FAKE_BILDSCHIRM", "0 1920 1080").split(",")
+        n = int(lies("bildschirm", "0"))
+        schreib("bildschirm", str(n + 1))
+        art = folge[min(n, len(folge) - 1)]
+        if art == "leer":
+            sys.exit(1)
+        aus = a[a.index(next(x for x in a if x.endswith("win-display.ps1"))) + 1]
+        aus = os.path.join(os.environ["FAKE_SHARE"], *aus[len("\\\\Mac\\halo\\"):].split("\\"))
+        open(aus, "w").write(art + "\n")
     elif any(x.endswith("win-bildtakt.ps1") for x in a):
         aus = a[a.index(next(x for x in a if x.endswith("win-bildtakt.ps1"))) + 1]
         aus = os.path.join(os.environ["FAKE_SHARE"], *aus[len("\\\\Mac\\halo\\"):].split("\\"))
@@ -192,6 +203,17 @@ check("Lauf: auch nach dem Neustart gestört, Abbruch FEHLER VM gestört", isins
 res, out, aufrufe, z, _ = lauf("stopped", env={"FAKE_TAKT": "gestoert", "HALO_VM_KEIN_NEUSTART": "1"}, ziel=vorbereiten)
 check("Lauf mit HALO_VM_KEIN_NEUSTART=1: gestörter Takt nur Hinweis, kein Neustart", not isinstance(res, SystemExit)
       and "stop" not in aufrufe and aufrufe.count("start") == 1 and "kein Neustart" in out, f"{aufrufe} {out!r}")
+
+# Bildschirm 1920 × 1080: ein gleich nach dem Start gescheiterter Befehl (keine display.txt) wird wiederholt
+# (Windows-Lauf 46228484658, Versuch 1: VM blieb 1671 px breit, drei Toolbar-Prüfungen rot)
+anzahl = lambda: int(open(os.path.join(os.environ["FAKE_DIR"], "bildschirm")).read())
+res, out, aufrufe, z, share = lauf("stopped", env={"FAKE_BILDSCHIRM": "leer,0 1671 1050,0 1920 1080"},
+                                   ziel=lambda s: (vorbereiten(s), anzahl())[1])
+inhalt = open(os.path.join(share, "lauf-test", "display.txt")).read().split()
+check("Lauf: Bildschirm-Befehl scheitert erst bzw. meldet 1671 px, wird wiederholt bis 1920 × 1080", res == 3
+      and inhalt == ["0", "1920", "1080"] and out.count("HINWEIS Bildschirm der VM noch nicht") == 2, f"{res!r} {inhalt} {out!r}")
+res, out, aufrufe, z, _ = lauf("running", env={"FAKE_BILDSCHIRM": "leer"}, ziel=lambda s: (vmf.vm_bildschirm(VM, os.path.join(s, "lauf-test"), WIN), anzahl()))
+check("Lauf: Bildschirm-Befehl scheitert immer, nach 5 Versuchen weiter (halo_test.py meldet die Größe)", res == (False, 5), f"{res!r} {out!r}")
 
 # Herunterfahren
 res, out, aufrufe, z, _ = lauf("running", ziel=lambda s: vmf.vm_stoppen(VM))

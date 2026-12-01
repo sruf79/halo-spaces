@@ -1755,7 +1755,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
   // am zurückgegebenen Fenster kommt nicht immer an)
   let tries = 0;
   const wait = () => {
-    if (hw.closed || tries++ > 100) {
+    if (Cu.isDeadWrapper(hw) || hw.closed || tries++ > 100) {
       return;
     }
     const doc = hw.document;
@@ -1826,7 +1826,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         rows.set(x.URI, { tr: tr0, num, count: x.count });
         if (x.count == null) {
           ArchiveAccount.events(x.source).then(list => {
-            if (num.textContent == "…") {
+            if (!gone() && num.textContent == "…") {
               num.textContent = String(list.length);
             }
           });
@@ -1845,9 +1845,14 @@ ArchiveAccount.openWizard = function (mailWin, server) {
       current = servers.find(sv => sv.key == pickAccount.value) || current;
       show();
     });
+    // Fenster zu (Schließknopf, Update ohne Neustart): das Archivieren hält erst nach dem
+    // laufenden Ordner an – seine Meldungen nicht mehr in die Zeilen des toten Fensters schreiben.
+    // Zuerst prüfen, ob das Fenster selbst schon tot ist: unter Linux wirft sonst schon hw.closed
+    // „can't access dead object“
+    const gone = () => Cu.isDeadWrapper(hw) || hw.closed || Cu.isDeadWrapper(doc);
     const progress = (folder, st) => {
       const r = rows.get(folder.URI);
-      if (!r) {
+      if (!r || gone()) {
         return;
       }
       r.tr.dataset.state = st.state;
@@ -1881,9 +1886,9 @@ ArchiveAccount.openWizard = function (mailWin, server) {
       pickAccount.disabled = true;
       start.disabled = true;
       cancel.querySelector(".label").textContent = tr("Stop");
-      const job = await ArchiveAccount.run(current, mailWin, text => (summary.textContent = text), progress);
+      const job = await ArchiveAccount.run(current, mailWin, text => !gone() && (summary.textContent = text), progress);
       phase = "finished";
-      if (hw.closed || !job) {
+      if (gone() || !job) {
         return;
       }
       const lines = [tr(job.stop ? "Archiving stopped." : "Archiving finished."),
@@ -1924,6 +1929,7 @@ function hookArchiveAccount(a3, restorers) {
   // für den automatischen Test: Kopieren ohne Assistent anstoßen bzw. ihn öffnen
   mailWin.__mcArchiveAccount = server => ArchiveAccount.run(server, mailWin);
   mailWin.__mcArchiveWizard = server => ArchiveAccount.openWizard(mailWin, server);
+  mailWin.__mcArchiveRunning = () => !!ArchiveAccount.running;
   const item = doc.createXULElement("menuitem");
   item.id = "mcArchiveAccount";
   const anchor = doc.getElementById("folderPaneContext-properties") || popup.lastElementChild;
@@ -1955,5 +1961,6 @@ function hookArchiveAccount(a3, restorers) {
     item.remove();
     delete mailWin.__mcArchiveAccount;
     delete mailWin.__mcArchiveWizard;
+    delete mailWin.__mcArchiveRunning;
   });
 }

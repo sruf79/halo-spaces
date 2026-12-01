@@ -1687,42 +1687,23 @@ function hookLooseTabs(w, restorers = null) {
   });
 }
 
-// Ansicht der Mailliste: nur zwei gültige Kombinationen aus Ansicht
-// (mail.threadpane.listview: 0 Karten, 1 Tabelle) und Layout
-// (mail.pane_config.dynamic: 0 klassisch, 1 breit, 2 vertikal). Karten gehen
-// nur vertikal, Tabelle nur klassisch; „breit“ passt nicht zum Design und
-// wird nicht angeboten
+// Mailliste nur als Karten (Maintainer 25.11.2026, Tabellenansicht in Mail
+// und Adressbuch gestrichen: „fassung 2 und auch addressbuch. ich folge hierbei
+// deinen empfehlungen.“): Ansicht immer Karten (mail.threadpane.listview 0),
+// Layout immer vertikal (mail.pane_config.dynamic 2). Eine gespeicherte Tabelle
+// oder ein anderes Layout (alte Einstellung, Thunderbirds Befehle) wird beim
+// Start und bei jeder Änderung umgestellt; die Tabelle wird dabei entfernt
 const LISTVIEW_PREF = "mail.threadpane.listview";
 const PANE_PREF = "mail.pane_config.dynamic";
-const VIEW_CHOICES = [["cards", "Card View", 0, 2], ["classic", "Table View: Classic", 1, 0]];
-function viewChoice() {
-  return Services.prefs.getIntPref(LISTVIEW_PREF, 0) == 0 ? "cards" : "classic";
-}
-function setViewChoice(key) {
-  const [, , list, pane] = VIEW_CHOICES.find(c => c[0] == key) || VIEW_CHOICES[0];
-  Services.prefs.setIntPref(PANE_PREF, pane);
-  Services.prefs.setIntPref(LISTVIEW_PREF, list);
-}
-// passend halten: wer (Menü, Tastenkürzel, Thunderbird) das Layout wählt,
-// bekommt die Ansicht dazu – und umgekehrt
-function syncViewChoice(changed) {
-  const list = Services.prefs.getIntPref(LISTVIEW_PREF, 0);
-  const pane = Services.prefs.getIntPref(PANE_PREF, 0);
-  // „breit“ (alte Einstellung oder Thunderbirds Befehl): Tabelle wird
-  // klassisch, Karten bleiben vertikal
-  if (pane == 1) {
-    Services.prefs.setIntPref(PANE_PREF, list == 0 ? 2 : 0);
-    return;
-  }
-  if (changed == PANE_PREF) {
-    const want = pane == 2 ? 0 : 1;
-    if (list != want) {
-      Services.prefs.setIntPref(LISTVIEW_PREF, want);
+function syncListView() {
+  if (Services.prefs.getIntPref(LISTVIEW_PREF, 0) != 0) {
+    Services.prefs.clearUserPref(LISTVIEW_PREF);
+    if (Services.prefs.getIntPref(LISTVIEW_PREF, 0) != 0) {
+      Services.prefs.setIntPref(LISTVIEW_PREF, 0); // Vorgabe des Programms ist nicht Karten
     }
-  } else if (list == 0 && pane != 2) {
+  }
+  if (Services.prefs.getIntPref(PANE_PREF, 0) != 2) {
     Services.prefs.setIntPref(PANE_PREF, 2);
-  } else if (list == 1 && pane == 2) {
-    Services.prefs.setIntPref(PANE_PREF, 0);
   }
 }
 
@@ -2581,6 +2562,14 @@ const CARD_WINDOWS = [
   "chrome://messenger/content/folderProps.xhtml",
   "chrome://messenger/content/FilterListDialog.xhtml",
   "chrome://messenger/content/FilterEditor.xhtml",
+  // kleine Original-Fenster ohne eigenen Titel: Rückfragen (nur als eigenes
+  // Fenster, die Kachel im Fenster hat ohnehin keine Titelleiste), „Ordner
+  // komprimieren“, „Über“ und der Chat-Konto-Assistent
+  "chrome://global/content/commonDialog.xhtml",
+  "chrome://messenger/content/commonDialog.xhtml",
+  "chrome://messenger/content/compactFoldersDialog.xhtml",
+  "chrome://messenger/content/aboutDialog.xhtml",
+  "chrome://messenger/content/chat/imAccountWizard.xhtml",
 ];
 
 function cardWindow(win) {
@@ -2589,6 +2578,10 @@ function cardWindow(win) {
   }
   const root = win.document.documentElement;
   if (!root || root.hasAttribute("mc-card-window")) {
+    return;
+  }
+  // nur eigene Fenster: dieselbe Rückfrage als Kachel im Fenster (Unterdialog) bleibt unberührt
+  if (win.browsingContext?.parent) {
     return;
   }
   root.setAttribute("customtitlebar", "true");
@@ -8235,10 +8228,11 @@ class CardEnhancer {
     const photosObs = { observe: () => this.applyContactPhotos() };
     Services.prefs.addObserver(CONTACT_PHOTOS_PREF, photosObs);
     this.restorers.push(() => Services.prefs.removeObserver(CONTACT_PHOTOS_PREF, photosObs));
-    // Ansicht und Layout der Mailliste nur in gültigen Kombinationen (Karten
-    // vertikal, Tabelle klassisch) – beim Start bestehende Profile umstellen
-    syncViewChoice(LISTVIEW_PREF);
-    const viewObs = { observe: (_s, _t, pref) => syncViewChoice(pref) };
+    // Mailliste nur als Karten, vertikal – beim Start bestehende Profile umstellen
+    syncListView();
+    // (nach der laufenden Meldung umstellen: Thunderbird baut die Liste erst
+    // fertig um – zurück mitten im eigenen Umbau ließ die Karten verschoben stehen)
+    const viewObs = { observe: () => Services.tm.dispatchToMainThread(syncListView) };
     Services.prefs.addObserver(LISTVIEW_PREF, viewObs);
     Services.prefs.addObserver(PANE_PREF, viewObs);
     this.restorers.push(() => {
@@ -8598,6 +8592,45 @@ class CardEnhancer {
       onLoadWindow: w => hookFindbarDone(w.document),
     });
     this.restorers.push(() => ExtensionSupport.unregisterWindowListener("mail-cards-findbar"));
+    // Konto einrichten: „Sign in with Thundermail“ steht unter den Feldern
+    // (spaces.css, order 2 in .email-form-body). Die ESR 153 hängt den Knopf
+    // noch über den Slot „middle-content“ in den Kopf über dem Titel, wo CSS
+    // ihn nicht unter die Felder bringt. Darum die Vorlage einmal je Fenster
+    // so umstellen wie ab Thunderbird 161 (Kopfteil als erstes Kind des
+    // Formulars); der Klick wird über closest() erkannt und wirkt weiter.
+    const hubTemplate = (d, back) => {
+      const t = d.getElementById("accountHubEmailAutoFormTemplate")?.content;
+      if (!t) {
+        return;
+      }
+      if (back) {
+        const moved = t.querySelector(".email-form-body > .account-hub-thundermail-header[mc-moved]");
+        if (moved) {
+          moved.removeAttribute("mc-moved");
+          moved.setAttribute("slot", "middle-content");
+          t.prepend(moved);
+        }
+        return;
+      }
+      // :scope greift in einem DocumentFragment nicht, darum über children
+      const head = [...t.children].find(e => e.matches('.account-hub-thundermail-header[slot="middle-content"]'));
+      const body = t.querySelector(".email-form-body");
+      if (head && body) {
+        head.removeAttribute("slot");
+        head.setAttribute("mc-moved", "true");
+        body.prepend(head);
+      }
+    };
+    ExtensionSupport.registerWindowListener("mail-cards-accounthub", {
+      chromeURLs: ["chrome://messenger/content/messenger.xhtml"],
+      onLoadWindow: w => hubTemplate(w.document, false),
+    });
+    this.restorers.push(() => {
+      ExtensionSupport.unregisterWindowListener("mail-cards-accounthub");
+      for (const w of Services.wm.getEnumerator("mail:3pane")) {
+        hubTemplate(w.document, true);
+      }
+    });
     this.watchChatVariant();
     this.watchPromptTitles();
     AccessCues.start(Services.appinfo.OS);
@@ -8610,6 +8643,15 @@ class CardEnhancer {
     const regionalBefore = defaults.getBoolPref(REGIONAL, false);
     defaults.setBoolPref(REGIONAL, true);
     this.restorers.push(() => defaults.setBoolPref(REGIONAL, regionalBefore));
+    // Doppelklick auf einen Termin (Kalender, Today-Pane, Suche) öffnet wie Apple
+    // Kalender direkt das Bearbeiten-Fenster statt erst der Übersicht mit „Edit“ –
+    // Thunderbirds eigene Einstellung als Vorgabe, wer sie selbst gesetzt hat,
+    // behält seine Wahl. Einladungen und schreibgeschützte Termine zeigen weiter
+    // die Übersicht (Thunderbird selbst bzw. hookFollowingOccurrences ohne Rückfrage)
+    const EDIT_ON_OPEN = "calendar.events.defaultActionEdit";
+    const editOnOpenBefore = defaults.getBoolPref(EDIT_ON_OPEN, false);
+    defaults.setBoolPref(EDIT_ON_OPEN, true);
+    this.restorers.push(() => defaults.setBoolPref(EDIT_ON_OPEN, editOnOpenBefore));
     // Terminerinnerungen als Mitteilung des Systems (siehe AlarmAlerts)
     AlarmAlerts.start();
     this.restorers.push(() => AlarmAlerts.stop());
@@ -8889,9 +8931,6 @@ class CardEnhancer {
         }
         if (!shown(cp)) {
           return { watch };
-        }
-        if (bd.body.classList.contains("layout-table")) {
-          return { width: cp.getBoundingClientRect().width, min, watch };
         }
         return { width: cw.innerWidth - cp.getBoundingClientRect().right, min, watch };
       }
@@ -9346,8 +9385,7 @@ class CardEnhancer {
         const cl = rectOf(cards);
         // (nicht im Trockenlauf der Seitenleisten-Animation: der stellt den Endzustand nur zum Messen her – eine
         // Breite, die dort gesetzt wird, bliebe und ließe die Kontaktliste im ersten Bild um 260 px springen)
-        if (this.mcButtonsLeft && shared && "width" in shared && !shared.__mcDragging && cl && !el.__mcShowing && !w.__mcDry &&
-            !el.ownerDocument.body.classList.contains("layout-table")) {
+        if (this.mcButtonsLeft && shared && "width" in shared && !shared.__mcDragging && cl && !el.__mcShowing && !w.__mcDry) {
           // … aber nie so breit, dass die Kontaktdetails unter ihre Mindestbreite
           // kämen (mit Today-Pane ist das Adressbuch enger als die Mail – sonst
           // drückte das Raster die Adressbuchliste zusammen)
@@ -9363,14 +9401,7 @@ class CardEnhancer {
           }
         }
         const cr = rectOf(cards);
-        // Tabellenansicht: die Liste reicht bis zum Fensterrand – Knöpfe und
-        // Suche bleiben an ihrem Platz, die Kopfzeile endet davor, und die
-        // Trennlinie entfällt (keine Spaltenkante darunter)
-        const table = el.ownerDocument.body.classList.contains("layout-table");
-        d.documentElement.toggleAttribute("mc-ab-table", table);
-        if (cr?.width && table) {
-          setBarVar(d, "--mc-ab-list-right", `${Math.round(edge - 6 - rowLeft)}px`);
-        } else if (cr?.width) {
+        if (cr?.width) {
           // Knöpfe nie über der Kontaktliste
           edge = Math.max(this.mcButtonsLeft ? edge : 0, shift + cr.right + 6);
           // (ungerundet: die Linie darüber setzt auf den Haarlinien-Rand der Liste auf)
@@ -10470,59 +10501,9 @@ class CardEnhancer {
         });
       }
 
-      // Tabellenansicht: Thunderbirds Spalte „Adressbuch“ zeigt dieselben
-      // Konto-Etiketten wie die Karten – bei zusammengeführten Kontakten alle
-      // Bücher, nicht nur eines. Einmalig eingeblendet.
+      // (die Tabellenansicht ist gestrichen, Maintainer 25.11.2026; die Spalte
+      // „Adressbuch“ schaltet in der Liste die Konto-Etiketten der Karten)
       const TableRow = cw.customElements.get("ab-table-card-row");
-      if (TableRow && !TableRow.prototype.__mcBooks) {
-        const origTableFill = TableRow.prototype.fillRow;
-        TableRow.prototype.fillRow = function (...args) {
-          const result = origTableFill.apply(this, args);
-          try {
-            const cell = this.querySelector(".addrbook-column");
-            const row = this.view?._rowMap?.[this._index];
-            const sources = row?.mcSources?.length ? row.mcSources : [row?.directory?.dirName].filter(Boolean);
-            if (cell && !cell.hidden && sources.length) {
-              const box = cw.document.createElement("span");
-              box.className = "mc-books";
-              box.replaceChildren(...bookPills(cw.document, sources));
-              cell.replaceChildren(box);
-              cell.title = sources.join(", ");
-            }
-          } catch (e) {
-            log("table labels error", e);
-          }
-          // jede zweite Zeile leicht getönt wie in der Mail-Tabelle (nach der
-          // echten Listenposition – die Zeilen werden beim Scrollen wiederverwendet)
-          this.toggleAttribute("data-mc-odd", this._index % 2 == 1);
-          return result;
-        };
-        TableRow.prototype.__mcBooks = true;
-        restorers.push(() => {
-          TableRow.prototype.fillRow = origTableFill;
-          delete TableRow.prototype.__mcBooks;
-        });
-      }
-      // Tabellenzeilen so hoch wie in der Mail-Tabelle (13-px-Schrift, 28 px);
-      // Thunderbird setzt ROW_HEIGHT je nach Dichte neu – der Wert bleibt
-      // gemerkt, gelesen wird mindestens 28
-      if (TableRow && !Object.getOwnPropertyDescriptor(TableRow, "ROW_HEIGHT")?.get) {
-        let tbHeight = TableRow.ROW_HEIGHT || 22;
-        Object.defineProperty(TableRow, "ROW_HEIGHT", {
-          configurable: true,
-          get: () => Math.max(tbHeight, 28),
-          set: v => {
-            tbHeight = v;
-          },
-        });
-        try {
-          cw.cardsPane?.cardsList?.reset?.();
-        } catch {} // gewollt: Liste noch nicht aufgebaut, baut sich beim Öffnen mit der neuen Höhe auf
-        restorers.push(() => {
-          delete TableRow.ROW_HEIGHT;
-          TableRow.ROW_HEIGHT = tbHeight;
-        });
-      }
       if (TableRow) {
         const COLUMN_PREF = "extensions.mailcards.abLabelColumn";
         const pane = cw.cardsPane;
@@ -10541,6 +10522,25 @@ class CardEnhancer {
 
       // Schalter im Darstellungsmenü („…“ neben der Suche)
       const menu = cw.document.getElementById("sortContext");
+      // Kontakte nur als Liste (Tabellenansicht gestrichen, Maintainer
+      // 25.11.2026: „fassung 2 und auch addressbuch.“): eine gespeicherte
+      // Tabelle wird zur Liste (Thunderbird merkt sich dann „list“), der Schalter
+      // „Table Layout“ ist ausgeblendet
+      if (Services.xulStore.getValue("about:addressbook", "cardsPane", "layout") == "table") {
+        Services.xulStore.setValue("about:addressbook", "cardsPane", "layout", "list");
+      }
+      if (cw.document.body?.classList.contains("layout-table")) {
+        try {
+          cw.cardsPane?.toggleLayout(false);
+        } catch (e) {
+          log("ab layout error", e);
+        }
+      }
+      const tableItem = cw.document.getElementById("sortContextTableLayout");
+      if (tableItem && !tableItem.hidden) {
+        tableItem.hidden = true;
+        restorers.push(() => (tableItem.hidden = false));
+      }
       // Abschnittstitel, damit klar ist, dass „Anzeigename“ eine Auswahl ist
       if (menu && !menu.querySelector(".mc-caption")) {
         const caption = (label, before, sep, section) => {
@@ -11968,14 +11968,6 @@ class CardEnhancer {
         menu.append(popup);
         layout.after(menu);
         added.push(menu);
-        const viewPopup = d.getElementById("menu_View_Popup");
-        const onView = event => {
-          if (event.target == viewPopup) {
-            menu.disabled = viewChoice() != "cards";
-          }
-        };
-        viewPopup?.addEventListener("popupshowing", onView);
-        this.restorers.push(() => viewPopup?.removeEventListener("popupshowing", onView));
       }
       // App-Menü → Ansicht: Knopf mit eigener Unteransicht wie „Layout“
       const appLayout = d.getElementById("appmenu_MessagePaneLayout");
@@ -12015,11 +12007,6 @@ class CardEnhancer {
         nav.addEventListener("command", () => w.PanelUI.showSubView("mcPreviewLinesView", nav));
         appLayout.after(nav);
         added.push(view, nav);
-        const onAppView = () => {
-          nav.disabled = viewChoice() != "cards";
-        };
-        viewView.addEventListener("ViewShowing", onAppView);
-        this.restorers.push(() => viewView.removeEventListener("ViewShowing", onAppView));
       }
       this.restorers.push(() => added.forEach(el => el.remove()));
     };
@@ -12158,52 +12145,29 @@ class CardEnhancer {
       });
     };
 
-    // Ansicht → Layout (Menüleiste, App-Menü): nur noch die zwei gültigen
-    // Kombinationen – Kartenansicht (immer vertikal), Tabelle klassisch.
-    // Thunderbirds Punkte bleiben (Häkchen über mail.pane_config.dynamic,
-    // syncViewChoice hält die Ansicht passend), nur umbenannt und Karten zuerst;
-    // „breit“ und „Message List Header“ (ohne Wirkung, eigener Listenkopf) ausgeblendet
+    // Ansicht → Layout (Menüleiste, App-Menü): die Mailliste gibt es nur als
+    // Karten (Tabellenansicht gestrichen, Maintainer 25.11.2026), also keine
+    // Wahl der Anordnung mehr – „Classic“, „Wide“, „Vertical“ samt Trenner
+    // ausgeblendet (syncListView hält Karten/vertikal), ebenso „Message List
+    // Header“ (ohne Wirkung, eigener Listenkopf); Ordner- und Nachrichtenbereich bleiben
     const hookLayoutMenus = () => {
       const d = w.document;
       if (d.getElementById("messagePaneVertical")?.__mcLayout) {
         return;
       }
-      const relabel = [
-        ["messagePaneVertical", "appmenu_messagePaneVertical", tr("Card View")],
-        ["messagePaneClassic", "appmenu_messagePaneClassic", tr("Table View: Classic")],
-      ];
-      for (const [menuId, appId, label] of relabel) {
-        for (const el of [d.getElementById(menuId), d.getElementById(appId)]) {
-          if (!el) {
-            continue;
-          }
-          const old = { label: el.getAttribute("label"), accesskey: el.getAttribute("accesskey") };
-          el.setAttribute("label", label);
-          el.removeAttribute("accesskey");
-          el.__mcLayout = true;
-          this.restorers.push(() => {
-            el.setAttribute("label", old.label);
-            if (old.accesskey) {
-              el.setAttribute("accesskey", old.accesskey);
-            }
-            delete el.__mcLayout;
-          });
-        }
-      }
-      for (const [firstId, beforeId] of [["messagePaneVertical", "messagePaneClassic"], ["appmenu_messagePaneVertical", "appmenu_messagePaneClassic"]]) {
-        const el = d.getElementById(firstId), before = d.getElementById(beforeId);
-        if (el && before && el.nextElementSibling !== null) {
-          const next = el.nextElementSibling;
-          before.before(el);
-          this.restorers.push(() => next?.before(el));
-        }
-      }
-      for (const id of ["messagePaneWide", "appmenu_messagePaneWide", "menu_toggleThreadPaneHeader", "appmenu_toggleThreadPaneHeader"]) {
+      for (const id of ["messagePaneClassic", "messagePaneWide", "messagePaneVertical", "viewMenuAfterPaneVerticalSeparator",
+        "appmenu_messagePaneClassic", "appmenu_messagePaneWide", "appmenu_messagePaneVertical", "appmenu_viewMenuAfterPaneVerticalSeparator",
+        "menu_toggleThreadPaneHeader", "appmenu_toggleThreadPaneHeader"]) {
         const el = d.getElementById(id);
         if (el && !el.hidden) {
           el.hidden = true;
           this.restorers.push(() => (el.hidden = false));
         }
+      }
+      const mark = d.getElementById("messagePaneVertical");
+      if (mark) {
+        mark.__mcLayout = true;
+        this.restorers.push(() => delete mark.__mcLayout);
       }
     };
 

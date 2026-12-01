@@ -3260,7 +3260,30 @@ function hookFollowingOccurrences(win, restorers) {
     }
   };
 
+  // Einladung oder nicht änderbarer Termin: Thunderbird zeigt dafür ohnehin nur die
+  // Übersicht – ohne vorherige Rückfrage „dieses / alle Vorkommen“ (sonst stünde vor
+  // der Übersicht einer Serien-Einladung eine Frage, deren „folgende“ die fremde Serie
+  // teilen würde). Seit Doppelklick direkt bearbeitet (calendar.events.defaultActionEdit)
+  // kommen Einladungen hier an und sehen so weiter genau ihr bisheriges Fenster
+  const viewOnly = item => {
+    try {
+      const one = Array.isArray(item) ? (item.length == 1 ? item[0] : null) : item;
+      if (!one?.isEvent?.() || !one.calendar) {
+        return null;
+      }
+      const c = one.calendar;
+      const invitation = c.supportsScheduling && c.getSchedulingSupport().isInvitation(one);
+      return invitation || !cal.acl.isCalendarWritable(c) || !cal.acl.userCanModifyItem(one) ? one : null;
+    } catch {
+      return null; // gewollt: kein Kalenderobjekt – Thunderbird entscheidet
+    }
+  };
+
   const modify = function (item, prompt, initialDate = null, counter, ...rest) {
+    const only = prompt !== false && !counter ? viewOnly(item) : null;
+    if (only && typeof win.openEventDialogForViewing == "function") {
+      return win.openEventDialogForViewing(only);
+    }
     const occ = prompt !== false && !counter ? occurrenceOf(item) : null;
     if (!occ) {
       return origModify.call(this, item, prompt, initialDate, counter, ...rest);

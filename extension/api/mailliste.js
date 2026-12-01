@@ -480,13 +480,13 @@ class EnhancerMailliste {
     });
   }
 
-  // Drei-Punkte-Menü über der Mailliste: Ansicht und Layout als eine Auswahl
-  // (Kartenansicht, Tabelle klassisch) statt Tabelle/Karten;
-  // „Hide Message List Header“ ohne Wirkung (eigener Listenkopf) – ausgeblendet;
-  // darunter „Show Contact Photo“ zum Abhaken (nur Kartenansicht)
+  // Drei-Punkte-Menü über der Mailliste: die Mailliste gibt es nur als Karten
+  // (Tabellenansicht gestrichen, Maintainer 25.11.2026), Thunderbirds Wahl
+  // Tabelle/Karten ist ausgeblendet; an ihrer Stelle „Show Contact Photo“ zum
+  // Abhaken. „Hide Message List Header“ ohne Wirkung (eigener Listenkopf) – ausgeblendet
   hookViewChoice(doc) {
     const popup = doc.getElementById("threadPaneDisplayContext");
-    if (!popup || ownedElement(doc, "mcViewChoiceCards")) {
+    if (!popup || ownedElement(doc, "mcContactPhoto")) {
       return;
     }
     const restorers = { push: fn => this.addWinRestorer(doc.defaultView, fn) };
@@ -495,24 +495,9 @@ class EnhancerMailliste {
     if (!anchor) {
       return;
     }
-    const items = VIEW_CHOICES.map(([key, label]) => {
-      const item = doc.createXULElement("menuitem");
-      item.id = "mcViewChoice" + key.charAt(0).toUpperCase() + key.slice(1);
-      item.__mcOwner = HOOK_OWNER;
-      item.setAttribute("type", "radio");
-      item.setAttribute("name", "mcviewchoice");
-      item.setAttribute("label", tr(label));
-      item.addEventListener("command", () => setViewChoice(key));
-      anchor.before(item);
-      return [key, item];
-    });
-    for (const el of tb) {
-      el.hidden = true;
-    }
-    const photoSep = doc.createXULElement("menuseparator");
-    photoSep.id = "mcContactPhotoSeparator";
     const photo = doc.createXULElement("menuitem");
     photo.id = "mcContactPhoto";
+    photo.__mcOwner = HOOK_OWNER;
     photo.setAttribute("type", "checkbox");
     photo.setAttribute("label", tr("Show Contact Photo"));
     photo.addEventListener("command", () => {
@@ -522,10 +507,10 @@ class EnhancerMailliste {
         Services.prefs.clearUserPref(CONTACT_PHOTOS_PREF); // Standard: nichts im Profil speichern
       }
     });
-    items.at(-1)[1].after(photoSep, photo);
+    anchor.before(photo);
     const hideItem = popup.querySelector('menuitem[data-l10n-id="thread-pane-header-context-hide"]');
     const sep = doc.getElementById("separatorAfterSortOptions");
-    for (const el of [hideItem, sep]) {
+    for (const el of [...tb, hideItem, sep]) {
       if (el) {
         el.hidden = true;
       }
@@ -534,18 +519,11 @@ class EnhancerMailliste {
       if (event.target != popup) {
         return;
       }
-      const current = viewChoice();
-      for (const [key, item] of items) {
-        item.toggleAttribute("checked", key == current);
-      }
       photo.toggleAttribute("checked", Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true));
-      photo.disabled = current != "cards";
     };
     popup.addEventListener("popupshowing", onShowing);
     restorers.push(() => {
       popup.removeEventListener("popupshowing", onShowing);
-      items.forEach(([, item]) => item.remove());
-      photoSep.remove();
       photo.remove();
       for (const el of [...tb, hideItem, sep]) {
         if (el) {
@@ -1027,26 +1005,13 @@ class EnhancerMailliste {
       }
       Card.ROW_HEIGHT = Math.max(Math.round((base + extra) * scale), 52);
       this.mcCardHeight = Card.ROW_HEIGHT; // Kontaktkarten im Adressbuch gleich hoch
-      // Tabellenansicht: 14-px-Schrift (userChrome.css) braucht luftigere Zeilen
-      const Row = win.customElements.get("thread-row");
-      if (Row) {
-        Row.ROW_HEIGHT = Math.max(Row.ROW_HEIGHT, 28);
-      }
     };
     threadPane.densityChange = density;
 
-    // Tabellenansicht: jede zweite Zeile leicht getönt (data-mc-odd nach der
-    // echten Listenposition – die Zeilen werden beim Scrollen wiederverwendet)
+    // Die Tabellenansicht ist gestrichen (Maintainer 25.11.2026): Thunderbirds
+    // Tabellenzeile bleibt unverändert (eine frühere Version hatte sie getönt)
     if (TableRow && reg.rowFill) {
-      TableRow.prototype.fillRow = function (...args) {
-        if (rowGone(this)) {
-          return undefined;
-        }
-        const result = reg.rowFill.apply(this, args);
-        // als Attribut – Thunderbird setzt die Klassen der Zeile neu
-        this.toggleAttribute("data-mc-odd", this._index % 2 == 1);
-        return result;
-      };
+      TableRow.prototype.fillRow = reg.rowFill;
     }
 
     this.addWinRestorer(win, () => {

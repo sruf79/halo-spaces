@@ -7944,7 +7944,7 @@ const CSS = `
   display: none !important;
 }
 /* Absenderbild so hoch wie der Textblock daneben (Absender, Betreff, Vorschau)
-   und senkrecht mittig in der Karte; wächst mit der Schriftgröße mit. Bild zu
+   und genau senkrecht mittig in der Karte; wächst mit der Schriftgröße mit. Bild zu
    Text bleibt 10 px. Die Zeichen links (Punkt, Pfeile) stehen auf der Bildmitte
    (--mc-status-top in userChrome.css). */
 #threadTree {
@@ -7972,12 +7972,16 @@ const CSS = `
 }
 /* optisch gleiche Abstände oben/unten wie bei Apple: oben zählt das Auge ab
    der Oberkante der Großbuchstaben, unten bis zur Grundlinie der Vorschau –
-   der Inhalt sitzt daher 1 px höher als rechnerisch mittig */
-#threadTree tr[is="thread-card"] .card-container > :is(.thread-card-column, .mc-avatar) {
+   der Text sitzt daher 1 px höher als rechnerisch mittig. Das Absenderbild
+   nicht: ein Kreis wirkt nur genau mittig mittig (sein Schatten unten
+   verschwindet auf der Auswahl, 1 px höher wirkt dort zu hoch) */
+#threadTree tr[is="thread-card"] .card-container > .thread-card-column {
   position: relative;
   top: -1px;
 }
 #threadTree tr[is="thread-card"] .mc-avatar {
+  /* Bezug für die Auflage ::after */
+  position: relative;
   width: var(--mc-avatar-size);
   height: var(--mc-avatar-size);
   align-self: center;

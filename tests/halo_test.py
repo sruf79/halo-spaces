@@ -16550,7 +16550,8 @@ def run_checks(m, version, profile, results):
     check("Mailliste: zugeklappte Konversation mit beantworteter oder weitergeleiteter oberster Mail und neuer ungelesener Antwort zeigt den blauen Punkt statt eines blauen Pfeils", reply_marks_collapsed_unread, results)
 
     def card_avatar_centered():
-        # Absenderbild 44 px (mal Schriftfaktor) senkrecht mittig in der Karte, 1 px über rechnerisch mittig wie der Text;
+        # Absenderbild 44 px (mal Schriftfaktor) genau senkrecht mittig in der Karte (oben und unten gleich viel Abstand,
+        # bis 1.12.2026 stand es 1 px darüber und wirkte auf der Auswahl zu hoch), auch in der ausgewählten Karte;
         # Punkt und Pfeile links genau auf der Bildmitte, auch in einer aufgeklappten Unterhaltung; Text 10 px neben dem
         # Bild; bei größerer Schrift wächst das Bild mit und bleibt mittig (vorher 36 px mit 5 px Abstand oben)
         res = m.js(r"""
@@ -16600,6 +16601,10 @@ def run_checks(m, version, profile, results):
             return o;
           };
           const out = { normal: look() };
+          for (let i = 0; i < a3.gDBView.rowCount; i++) if (a3.gDBView.getMsgHdrAt(i)?.messageId == "bm-rp@example.invalid") a3.threadTree.selectedIndex = i;
+          await ruhig(600);
+          out.auswahl = look(); out.auswahl.sel = !!ad.querySelector('#threadTree tr[is="thread-card"]:is(.selected, [aria-selected="true"])');
+          a3.threadTree.selectedIndex = -1; await ruhig(400);
           try {
             Services.prefs.setIntPref("mail.uifontsize", (UIFontSize.osValue || 13) + 3); await ruhig(1500);
             out.gross = look();
@@ -16610,13 +16615,13 @@ def run_checks(m, version, profile, results):
         def good(o):
             want = 44 * o.get("scale", 1)
             rows = [o.get(i) or {} for i in ("bm-un", "bm-rp", "bm-fw", "bm-k1", "bm-k2")]
-            return (all(r.get("size") and all(abs(v - want) <= 1 for v in r["size"]) and abs(r.get("mid", 99) + 1) <= 0.6
+            return (all(r.get("size") and all(abs(v - want) <= 1 for v in r["size"]) and abs(r.get("mid", 99)) <= 0.5
                         and abs(r.get("gap", 99) - 10) <= 3 for r in rows)
                     and all(r.get("mark") is not None and abs(r["mark"]) <= 0.6 for r in rows if r is not rows[3]))
-        n, g = res.get("normal") or {}, res.get("gross") or {}
-        ok = good(n) and good(g) and g.get("scale", 1) > 1.05
+        n, s, g = res.get("normal") or {}, res.get("auswahl") or {}, res.get("gross") or {}
+        ok = good(n) and good(s) and s.get("sel") and good(g) and g.get("scale", 1) > 1.05
         return ok, f"{res}"
-    check("Mailliste: Absenderbild 44 px (wächst mit der Schrift) senkrecht mittig in der Karte, Punkt und Pfeile links auf der Bildmitte, auch in der aufgeklappten Unterhaltung", card_avatar_centered, results)
+    check("Mailliste: Absenderbild 44 px (wächst mit der Schrift) genau senkrecht mittig in der Karte, auch ausgewählt, Punkt und Pfeile links auf der Bildmitte, auch in der aufgeklappten Unterhaltung", card_avatar_centered, results)
 
     def list_date_future():
         # Datum in der Mailliste: heute nur die Uhrzeit, in der Zukunft (falsche Uhr,

@@ -11712,7 +11712,10 @@ def calendar_checks(m, results):
             res["back"] = m.js(r"""
               const agenda = d.getElementById("agenda"), mm = d.getElementById("today-minimonth");
               await ruhig(400); await stabil(() => [agenda.scrollTop, agenda.scrollHeight], 3000);
-              const row = [...agenda.querySelectorAll(":scope > li.agenda-listitem")].find(li => li.textContent.includes("Halo Folgen"));
+              // erster Eintrag des gewählten Tags (am Monatsersten, wenn er heute ist, stehen dort auch Termine anderer
+              // Prüfungen vor den eigenen: am 1.12.2026 lag die erste eigene Zeile darum 63 px tiefer, obwohl die Liste
+              // richtig am Tag stand)
+              const row = [...agenda.querySelectorAll(":scope > li.agenda-listitem")].find(li => (li.dateString || "").slice(6, 8) == "01");
               return { sel: [...mm.querySelectorAll("td.minimonth-day[selected]")].map(td => td.textContent.trim()),
                        off: Math.round(row.getBoundingClientRect().top - agenda.getBoundingClientRect().top), start: w.TodayPane.start.day };""")
         finally:

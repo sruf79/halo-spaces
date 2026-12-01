@@ -14945,6 +14945,20 @@ wizardpage label[id$=".text"] {
   min-height: 0 !important;
 }
 
+/* Assistenten unter Windows: Thunderbird stellt Cancel dort rechts neben
+   Next/Finish (wizard.js, Aufbau für Windows); wie unter Linux vor Back,
+   damit der Hauptknopf ganz rechts steht (Schatten-DOM der <wizard>, daher
+   ohne Vorfahren-Selektor) */
+@media (-moz-platform: windows) {
+  .wizard-buttons-box-2 > spacer {
+    order: -2 !important;
+  }
+
+  .wizard-buttons-box-2 > button.wizard-button[dlgtype="cancel"] {
+    order: -1 !important;
+  }
+}
+
 /* OpenPGP-Schlüssel erzeugen: Aufbau bleibt; Hilfetexte grau, Hilfetexte
    und Beschriftungen 13 px wie die Felder daneben (Thunderbird 11 px), die
    Doppelpunkte entfernt hookFieldColons */

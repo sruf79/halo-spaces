@@ -8641,6 +8641,19 @@ class CardEnhancer {
             cw.addEventListener("DOMContentLoaded", () => cardWindow(cw), { once: true });
             cw.addEventListener("load", () => dialogExtraLeft(cw), { once: true });
           }
+          // OpenPGP-Schlüssel erzeugen unter Windows: Cancel vor dem Hauptknopf wie unter macOS und Linux
+          if (url.startsWith("chrome://openpgp/content/ui/keyWizard.xhtml") && doc.defaultView && Services.appinfo.OS == "WINNT") {
+            const cw = doc.defaultView;
+            cw.addEventListener("load", () => {
+              const dlg = cw.document.querySelector("dialog");
+              for (const [type, order] of [["cancel", -1], ["accept", 1]]) {
+                const b = dlg?.getButton?.(type);
+                if (b) {
+                  b.style.order = order;
+                }
+              }
+            }, { once: true });
+          }
           // Neuer Kalender: Überschrift, Knöpfe und Höhe wie die übrigen Assistenten
           // (load-Handler nach dem des Dialogs, Bauregel bei calendarCreationLayout)
           if (url.startsWith("chrome://calendar/content/calendar-creation.xhtml") && doc.defaultView) {

@@ -14438,6 +14438,43 @@ def server_checks(m, results):
             return res.get("ende") == "fertig" and res.get("ms", 99999) < 10000, f"{res}"
         check("Testkonto: Konto lokal archivieren – ein IMAP-Ordner gilt mit dem Ende seines Abrufs als fertig, auch ohne Thunderbirds Meldung „Ordner geladen“ (kein Warten von 60 s)", archive_no_folder_loaded, results)
 
+        def archive_incomplete_source():
+            # Konto lokal archivieren: eine nicht vollständig gelesene Quelle zeigte „✓“ – nach gescheitertem Abruf eines
+            # IMAP-Ordners (bzw. 60 s ohne Ende) ging es mit der Teilliste weiter, ein nicht lesbarer Kalender galt als
+            # leer („0 ✓“). Wer danach das Konto löschte, verlor Mails und Termine. Attrappen: ein IMAP-Ordner, dessen
+            # Abruf scheitert, und ein Kalender, der beim Lesen einen Fehler wirft; dazu ein Lauf, in dem jeder Abruf
+            # scheitert: alle Ordner stehen unter „Nicht kopiert“
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const AA = Cu.evalInSandbox("ArchiveAccount", g);
+              const server = MailServices.accounts.getAccount("%s").incomingServer;
+              const out = {};
+              // 1) Abruf scheitert: Thunderbird meldet das Ende mit Fehlercode
+              const kaputt = { server: { type: "imap" }, getFlag: () => false,
+                QueryInterface: () => ({ updateFolderWithListener: (win, l) => l.OnStopRunningUrl(null, Cr.NS_ERROR_FAILURE) }) };
+              out.abruf = await Promise.race([AA.update(kaputt, w), wait(10000).then(() => "haengt")]);
+              const heil = { server: { type: "imap" }, getFlag: () => false,
+                QueryInterface: () => ({ updateFolderWithListener: (win, l) => l.OnStopRunningUrl(null, Cr.NS_OK) }) };
+              out.heil = await AA.update(heil, w);
+              // 2) Kalender nicht lesbar: Fehler statt leerer Quelle
+              const kal = { getItemsAsArray: async () => { throw new Error("halo-Test: Server nicht erreichbar"); } };
+              out.kalStreng = await AA.events(kal, true).then(() => "leer", () => "fehler");
+              // 3) ganzer Lauf, jeder Abruf scheitert
+              const orig = AA.update; AA.update = async () => false;
+              try {
+                const job = await Promise.race([w.__mcArchiveAccount(server), wait(60000).then(() => null)]);
+                const ordner = job ? job.done.map(x => x.folder.prettyName) : [];
+                out.lauf = { ende: !!job, ordner: ordner.length, nichtKopiert: ordner.filter(n => job.failed.includes(n)).length };
+              } finally { AA.update = orig; }
+              return out;""" % (ADDON_ID, key))
+            l = res.get("lauf") or {}
+            ok = (res.get("abruf") is False and res.get("heil") is True and res.get("kalStreng") == "fehler"
+                  and l.get("ende") and l.get("ordner", 0) > 0 and l.get("nichtKopiert") == l.get("ordner"))
+            return ok, f"{res}"
+        check("Testkonto: Konto lokal archivieren – nicht vollständig gelesene Ordner (Abruf gescheitert) und nicht lesbare Kalender stehen unter „Nicht kopiert“ statt „✓“", archive_incomplete_source, results)
+
         def send_error():
             # Server lehnt ab → halo.spaces meldet den Fehler als Dialog mit „Postausgang zeigen“ (statt nur in der
             # Aktivitätsanzeige). Der Dialog selbst unterbräche Marionette – mitgeschnitten wird sein Aufruf. (Unter Windows

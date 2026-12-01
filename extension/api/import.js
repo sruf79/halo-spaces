@@ -1479,30 +1479,35 @@ const ArchiveAccount = {
   },
   // IMAP: Kopfzeilen des Ordners auf den Stand des Servers bringen (fertig,
   // wenn Thunderbird „FolderLoaded“ meldet)
+  // Ergebnis: true, wenn der Ordner vollständig vom Server gelesen ist; false bei
+  // Zeitüberschreitung (60 s) oder gescheitertem Abruf – dann ist der Stand der
+  // Quelle unvollständig und der Ordner gilt als nicht kopiert, statt mit einer
+  // Teilliste „✓“ zu zeigen
   update(folder, win) {
     return new Promise(resolve => {
-      if (folder.server.type != "imap") {
-        resolve();
+      // (Ordner ohne eigene Mails wie „[Gmail]“ lassen sich nicht abrufen und sind leer vollständig)
+      if (folder.server.type != "imap" || folder.getFlag(Ci.nsMsgFolderFlags.ImapNoselect)) {
+        resolve(true);
         return;
       }
       const listener = {
         onFolderEvent(f, event) {
           if (f == folder && event == "FolderLoaded") {
-            done();
+            done(true);
           }
         },
       };
       let finished = false;
-      const done = () => {
+      const done = complete => {
         if (finished) {
           return;
         }
         finished = true;
         win.clearTimeout(t);
         MailServices.mailSession.RemoveFolderListener(listener);
-        resolve();
+        resolve(complete);
       };
-      const t = win.setTimeout(done, 60000);
+      const t = win.setTimeout(() => done(false), 60000);
       MailServices.mailSession.AddFolderListener(listener, Ci.nsIFolderListener.event);
       // zusätzlich das Ende des Abrufs selbst: „FolderLoaded“ kam manchmal nicht
       // (etwa wenn Thunderbird den Ordner gerade selbst abrief), dann wartete das
@@ -1510,15 +1515,15 @@ const ArchiveAccount = {
       try {
         folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
           OnStartRunningUrl() {},
-          OnStopRunningUrl() {
-            done();
+          OnStopRunningUrl(url, exitCode) {
+            done(Components.isSuccessCode(exitCode));
           },
         });
       } catch {
         try {
           folder.updateFolder(null);
         } catch {
-          done();
+          done(false);
         }
       }
     });
@@ -1600,10 +1605,15 @@ const ArchiveAccount = {
       return [];
     }
   },
-  async events(calendar) {
+  // strict: ein nicht lesbarer Kalender (z. B. CalDAV-Server nicht erreichbar)
+  // ist ein Fehler, keine leere Quelle – sonst zeigte er „0 ✓“
+  async events(calendar, strict = false) {
     try {
       return await calendar.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null);
-    } catch {
+    } catch (e) {
+      if (strict) {
+        throw e;
+      }
       return [];
     }
   },
@@ -1654,7 +1664,7 @@ const ArchiveAccount = {
           archived = total - this.newOnly(src, this.cards(book), c => c.UID).fresh.length;
         } else {
           calendar ||= this.targetCalendar(server);
-          const src = await this.events(x.source);
+          const src = await this.events(x.source, true);
           total = src.length;
           const { fresh } = this.newOnly(src, await this.events(calendar), i => i.id);
           for (const item of fresh) {
@@ -1753,19 +1763,22 @@ const ArchiveAccount = {
           job.folders++;
           status(tr("Archiving {folder}…", { folder: sub.prettyName }));
           progress(sub, { state: "busy", copied: 0 });
-          await this.update(sub, win);
+          const complete = await this.update(sub, win);
           const hdrs = this.messages(sub);
           // nur Mails, deren Message-ID im Archivordner noch fehlt
           const { fresh, known } = this.newOnly(hdrs, this.messages(dest), h => this.msgKey(h));
           job.skipped += known;
-          let mine = 0, failed = false;
+          let mine = 0, failed = !complete;
+          if (failed) {
+            job.failed.push(sub.prettyName);
+          }
           for (let i = 0; i < fresh.length && !job.stop; i += 100) {
             const part = fresh.slice(i, i + 100);
             if (await this.copy(sub, part, dest, win)) {
               job.copied += part.length;
               mine += part.length;
             } else {
-              job.failed.push(sub.prettyName);
+              failed || job.failed.push(sub.prettyName);
               failed = true;
               break;
             }
@@ -1925,7 +1938,8 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         r.tr.scrollIntoView({ block: "nearest" });
       } else if (st.archived != null) {
         // Abschluss: Quelle und Archiv nebeneinander
-        r.num.textContent = st.archived >= st.total ? `${st.total} ✓` : `${st.archived} / ${st.total}`;
+        // (nicht vollständig gelesen: kein „✓“, auch wenn die bekannte Teilliste ganz im Archiv liegt)
+        r.num.textContent = st.state != "failed" && st.archived >= st.total ? `${st.total} ✓` : `${st.archived} / ${st.total}`;
         if (st.archived < st.total && st.state == "done") {
           r.tr.dataset.state = "failed";
         }

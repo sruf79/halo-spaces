@@ -246,21 +246,29 @@
    meldet die Erweiterung an (registerIconVars); Thunderbird lädt die Datei
    nur, wo die Schrift gebraucht wird, am Mac also nie. „block“: bis die
    Datei da ist (lokal, wenige ms) unsichtbar statt erst in der Systemschrift
-   und dann mit anderen Breiten springend */
-@font-face {
-  font-family: "Inter";
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: block;
-  src: url("chrome://mailcards/content/InterVariable.woff2") format("woff2");
-}
+   und dann mit anderen Breiten springend.
+   Nicht in Thunderbirds leerer Seite dummy.xhtml (Trägerseite der
+   Hintergrundseiten von Erweiterungen, Aufgabenfenster): ihre Sicherheitsregel
+   „default-src 'none'“ verbietet das Laden, Thunderbird meldete
+   „Content-Security-Policy … (font-src)“ und „downloadable font: failed to
+   start download“; das Aufgabenfenster bekommt Inter aus der Erweiterung
+   (openTaskWindow) */
+@-moz-document regexp("^(?!chrome://extensions/content/dummy\\.xhtml).*$") {
+  @font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: block;
+    src: url("chrome://mailcards/content/InterVariable.woff2") format("woff2");
+  }
 
-@font-face {
-  font-family: "Inter";
-  font-style: italic;
-  font-weight: 100 900;
-  font-display: block;
-  src: url("chrome://mailcards/content/InterVariable-Italic.woff2") format("woff2");
+  @font-face {
+    font-family: "Inter";
+    font-style: italic;
+    font-weight: 100 900;
+    font-display: block;
+    src: url("chrome://mailcards/content/InterVariable-Italic.woff2") format("woff2");
+  }
 }
 
 /* ==== Schrift Windows/Linux ==== */

@@ -5603,6 +5603,25 @@ async function createTaskDirect(win, calendar, dueDate, summary, todo, initialDa
   return true;
 }
 
+// Schrift Inter im Aufgabenfenster: die Seite verbietet per Sicherheitsregel das Laden von Schriften (das @font-face
+// in theme.css lässt sie deshalb aus), Schriften aus übergebenen Daten erlaubt sie – die Dateien einmal lesen und als
+// FontFace übergeben. Auch am Mac (dort ungenutzt, die Prüfung „Schrift: Aufgabenfenster …“ blendet Inter ein)
+let taskFontData = null;
+async function addTaskWindowFont(main, nw) {
+  try {
+    taskFontData ??= Promise.all(["InterVariable.woff2", "InterVariable-Italic.woff2"].map(async name =>
+      (await main.fetch(`chrome://mailcards/content/${name}`)).arrayBuffer()));
+    const [normal, italic] = await taskFontData;
+    for (const [data, style] of [[normal, "normal"], [italic, "italic"]]) {
+      const face = new nw.FontFace("Inter", data.slice(0), { style, weight: "100 900", display: "block" });
+      nw.document.fonts.add(face);
+    }
+  } catch (e) {
+    taskFontData = null;
+    log("task window font error", String(e).slice(0, 120));
+  }
+}
+
 async function openTaskWindow(main, item) {
   const key = `${item.calendar?.id}:${item.hashId}`;
   const open = TASK_WINDOWS.get(key);
@@ -5634,6 +5653,7 @@ async function openTaskWindow(main, item) {
     if (ThemeSheet.active && nw.__mcTheme != ThemeSheet.uri) {
       nw.windowUtils.loadSheetUsingURIString(ThemeSheet.uri, nw.windowUtils.USER_SHEET);
       nw.__mcTheme = ThemeSheet.uri;
+      await addTaskWindowFont(main, nw);
     }
     // Körper wie bisher (Stilregeln „:root[mc-task-window] > body“)
     const body = doc.createElementNS("http://www.w3.org/1999/xhtml", "body");

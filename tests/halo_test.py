@@ -14432,6 +14432,42 @@ def schrift_checks(m, results):
         return plain_ok and inter_ok and body_ok and mt_ok, f"{res}"
     check("Schrift: unter Windows und Linux Inter (mitgeliefert) in Mailliste, Seitenleiste, Einstellungen und Verfassen-Kopf, am Mac die Systemschrift; Mailtext beim Verfassen ohne Inter", schrift, results)
 
+    def schrift_aufgabenfenster():
+        # Das Aufgabenfenster ist Thunderbirds leere Seite dummy.xhtml (Sicherheitsregel „default-src 'none'“, verbietet
+        # das Laden von Schriften); dieselbe Seite trägt unsichtbar die Hintergrundseiten der Erweiterungen. Dort lud
+        # das Design die Schrift Inter und Thunderbird meldete beim Start „Content-Security-Policy … (font-src)“ und
+        # „downloadable font: failed to start download“ (CI unter Linux). Erwartet: die leere Seite bekommt das Design
+        # nur als Aufgabenfenster, Inter steht dort trotzdem (am Mac nachgeladen wie oben), ohne jede solche Meldung
+        res = m.js(SCHRIFT_JS + r"""
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const TASK = "Halo Schrift Aufgabe", c = testCalendar();
+          let t = (await items(TASK))[0];
+          if (!t) { const x = new CalTodo(); x.title = TASK; x.calendar = c; t = await c.addItem(x); }
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          // (Meldungen über einen Zuhörer: die Sicherheitsmeldung trägt nicht verlässlich einen Zeitstempel ab dem Öffnen)
+          const meldungen = [], hoerer = { observe: x => { const s = x.message || x.errorMessage || "";
+            if (/font-src|downloadable font|InterVariable/.test(s)) meldungen.push(s.slice(0, 160)); } };
+          Services.console.registerListener(hoerer);
+          const out = { hinten: Cu.evalInSandbox(`ThemeSheet.wanted({ documentURI: "chrome://extensions/content/dummy.xhtml" })`, g) };
+          const nw = await Cu.evalInSandbox("openTaskWindow", g)(w, t);
+          try {
+            const title = await bis(() => { const e = nw?.document?.getElementById("calendar-task-details-title"); return e?.textContent && e; }, "Aufgabenfenster", 8000);
+            out.design = !!nw.__mcTheme;
+            out.plain = used(title);
+            force(nw);
+            out.inter = await until(() => { const n = used(title); return isInter(n) && n; }, 5000) || used(title);
+            await ruhig(500);
+          } finally { unforce(); nw?.close(); await ruhig(300); Services.console.unregisterListener(hoerer); }
+          out.meldungen = meldungen;
+          return out;""" % ADDON_ID)
+        mac = sys.platform == "darwin"
+        is_inter = lambda n: str(n or "").startswith("Inter")
+        ok = (res.get("hinten") is False and res.get("design") and is_inter(res.get("inter")) and not res.get("meldungen")
+              and (is_inter(res.get("plain")) != mac))
+        return ok, f"{res}"
+    check("Schrift: Aufgabenfenster unter Windows und Linux in Inter ohne Sicherheitsmeldung zur Schrift; die leere Trägerseite der Hintergrundseiten bekommt kein Design", schrift_aufgabenfenster, results)
+
 
 def run_checks(m, version, profile, results):
     global SCREEN_W

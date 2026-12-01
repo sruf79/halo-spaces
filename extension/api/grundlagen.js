@@ -1899,9 +1899,15 @@ const ThemeSheet = {
     this.active = true;
   },
   // alle Thunderbird-eigenen Dokumente (wie userChrome.css: chrome://-Seiten)
-  // sowie die Inhalts-Tabs Adressbuch, Einstellungen, Add-ons …
+  // sowie die Inhalts-Tabs Adressbuch, Einstellungen, Add-ons …; nicht die leere
+  // Seite dummy.xhtml: sie trägt unsichtbar die Hintergrundseiten der Erweiterungen
+  // (dort lud das Design nur die Schrift und scheiterte an ihrer Sicherheitsregel);
+  // das Aufgabenfenster auf derselben Seite lädt das Design selbst (openTaskWindow)
   wanted(doc) {
     const url = doc?.documentURI || "";
+    if (url == "chrome://extensions/content/dummy.xhtml") {
+      return false;
+    }
     return url.startsWith("chrome://") ||
       /^about:(addressbook|preferences|addons|accountsettings|accountsetup|message|3pane|import|profiling|downloads|support|config)/.test(url);
   },

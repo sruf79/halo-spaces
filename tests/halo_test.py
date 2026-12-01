@@ -27651,7 +27651,12 @@ Neu
               await bis(() => doc.querySelector("#attachmentList .mc-att-save"), "Sichern-Knöpfe", 4000);
               w.__mcTestMsgDoc = doc;
               // Menü „Mail“ öffnen nachgestellt (halo.spaces blendet beim Öffnen Einträge um), Update bereit nachgestellt
+              // (danach die Menüleiste wieder wie vorher: unter Windows und Linux blendet „popupshowing“ die automatisch
+              // versteckte Menüleiste ein, und nur ein echtes Schließen des Menüs blendet sie wieder aus – sonst sähen alle
+              // folgenden Prüfungen sie über Bereiche-Leiste und Toolbar-Zeile, z. B. „Seitenleiste wie Dia 3/4“ 22 px tiefer)
+              const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
               for (const id of ["menu_View_Popup", "messageMenuPopup"]) d.getElementById(id)?.dispatchEvent(new w.Event("popupshowing", { bubbles: true }));
+              if (inactive !== null && inactive !== undefined) tbm?.setAttribute("inactive", inactive);
               const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
               const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
               Cu.evalInSandbox(`UpdateNote.pending = { version: "77.0.0" }; UpdateNote.mark(Services.wm.getMostRecentWindow("mail:3pane"));`, g);

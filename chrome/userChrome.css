@@ -106,6 +106,23 @@
   --mt-check-bg: #FFFFFF;
   --mt-check-border: rgba(0, 0, 0, 0.22);
   --mt-pane-line: rgba(0, 0, 0, 0.11);
+  /* Kante zwischen Bereichen (Seitenleiste, Mailliste, Today Pane, Adressbuch):
+     der höhere Bereich wirft einen Schatten auf den tieferen, deutlicher als die
+     leise Stufe innerhalb eines Bereichs („Innen leiser als außen“, 25.11.2026).
+     Als Verlauf ab der Kante gezeichnet, gleich wie box-shadow 3px 0 10px -2px
+     rgba(0,0,0,.14) (dunkel 3px 0 10px rgba(0,0,0,.5)), aber ohne Ausklingen
+     an den Enden, damit er über Toolbar-Zeile, Inhalt und Statusleiste ohne
+     Stoß durchläuft. Die Stufen sind die Gauß-Werte dieses Schattens alle 2 px,
+     in Prozent der Streifenbreite --mt-area-shadow-w (18 px): wird der Streifen
+     am Ende einer Animation schmaler, wird der Schatten kürzer statt abgeschnitten */
+  --mt-area-shadow-0: rgba(0, 0, 0, 0.081);
+  --mt-area-shadow: var(--mt-area-shadow-0) 0, rgba(0, 0, 0, 0.059) 11.11%, rgba(0, 0, 0, 0.038) 22.22%, rgba(0, 0, 0, 0.022) 33.33%,
+    rgba(0, 0, 0, 0.011) 44.44%, rgba(0, 0, 0, 0.005) 55.56%, rgba(0, 0, 0, 0.002) 66.67%, transparent 77.78%;
+  --mt-area-shadow-w: 18px;
+  /* helle Innenkante der höheren Fläche (nur dunkel) und Linie zwischen
+     Mailliste und Mail (hell wie bisher, dunkel dunkle Haarlinie statt heller) */
+  --mt-area-edge: transparent;
+  --mt-area-line: var(--mt-pane-line);
   --mt-tabbar: #E9E9EB;
   --mt-tab-selected: #F9F9FA;
   /* gewähltes Segment eines Umschalters (heller als die Spur) */
@@ -354,6 +371,11 @@
     --mt-check-bg: rgba(255, 255, 255, 0.08);
     --mt-check-border: rgba(255, 255, 255, 0.28);
     --mt-pane-line: rgba(255, 255, 255, 0.10);
+    --mt-area-shadow-0: rgba(0, 0, 0, 0.363);
+    --mt-area-shadow: var(--mt-area-shadow-0) 0, rgba(0, 0, 0, 0.29) 11.11%, rgba(0, 0, 0, 0.21) 22.22%, rgba(0, 0, 0, 0.137) 33.33%,
+      rgba(0, 0, 0, 0.079) 44.44%, rgba(0, 0, 0, 0.04) 55.56%, rgba(0, 0, 0, 0.018) 66.67%, rgba(0, 0, 0, 0.007) 77.78%, transparent 100%;
+    --mt-area-edge: rgba(255, 255, 255, 0.06);
+    --mt-area-line: rgba(0, 0, 0, 0.6);
     --mt-tabbar: #262628;
     --mt-tab-selected: #3A3A3C;
     --mt-segment-selected: #636366;
@@ -756,7 +778,8 @@ global-search-bar {
   /* Seitenleisten-Grau bis zur Ordnerliste, dann je eine feine Linie an der
      rechten Kante von Ordnerliste und Mailliste – wie in Apple Mail. Die
      Linie der Mailliste liegt wie deren Rand innen an der Kante und ist
-     genauso dünn, sonst sitzt sie oben versetzt zur Linie darunter.
+     genauso dünn und gleich gefärbt (--mt-area-line, dunkel die dunkle
+     Haarlinie der Kante zur Mail), sonst sitzt sie oben versetzt zur Linie darunter.
      --mc-sidebar-right ist die Außenkante der Ordnerliste samt ihrer 1-px-
      Linie: die Linie oben liegt auf dem letzten Pixel davor über dem Grau,
      wie unten (lag 1 px rechts davon auf Weiß, heller; GitHub #55) */
@@ -764,7 +787,7 @@ global-search-bar {
     linear-gradient(
       to right,
       transparent 0 calc(var(--mc-list-right, -10px) - var(--mt-hairline)),
-      var(--mt-pane-line) calc(var(--mc-list-right, -10px) - var(--mt-hairline)) var(--mc-list-right, -10px),
+      var(--mt-area-line) calc(var(--mc-list-right, -10px) - var(--mt-hairline)) var(--mc-list-right, -10px),
       transparent var(--mc-list-right, -10px)
     ),
     linear-gradient(
@@ -778,6 +801,39 @@ global-search-bar {
       var(--mt-sidebar) var(--mc-sidebar-right, 0px),
       var(--mt-window) var(--mc-sidebar-right, 0px)
     ) !important;
+}
+
+/* Die Seitenleiste liegt über dem Inhalt: ihr Schatten (--mt-area-shadow) fällt
+   von ganz oben bis unten auf Liste bzw. Inhalt, wie ihr Grau durch Toolbar-
+   Zeile und Statusleiste läuft. Eine Ebene ab der Toolbar-Zeile über das ganze
+   Fenster, an der Außenkante der Seitenleiste, die die Erweiterung auch beim
+   Ein- und Ausblenden Bild für Bild misst (--mc-sidebar-right in Mail,
+   --mc-side-right sonst); in den letzten 18 px wird er mit ihr kürzer, ohne
+   Seitenleiste (Breite 0, auch schwebend) ist er weg. Dunkel dazu die helle
+   Innenkante vor der Linie */
+:root[mc-mail]:not(.customizingUnifiedToolbar) #unifiedToolbarContainer::after {
+  --mc-area-x: var(--mc-sidebar-right, 0px);
+}
+
+:root:is([mc-tab="calendar"], [mc-tab="tasks"], [mc-tab="chat"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="contentTab"]):not([mc-mail], .customizingUnifiedToolbar) #unifiedToolbarContainer::after {
+  --mc-area-x: var(--mc-side-right, 0px);
+}
+
+:root:is([mc-mail], [mc-tab="calendar"], [mc-tab="tasks"], [mc-tab="chat"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="contentTab"]):not(.customizingUnifiedToolbar) #unifiedToolbarContainer::after {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: calc(var(--mc-area-x) + var(--mt-area-shadow-w)) !important;
+  height: 100vh !important;
+  z-index: 1 !important;
+  pointer-events: none !important;
+  background:
+    linear-gradient(var(--mt-area-edge), var(--mt-area-edge))
+      calc(var(--mc-area-x) - 2px) 0 / 1px 100% no-repeat,
+    linear-gradient(to right, var(--mt-area-shadow))
+      100% 0 / clamp(0px, var(--mc-area-x), var(--mt-area-shadow-w)) 100% no-repeat !important;
 }
 
 #spacesToolbar .spaces-toolbar-button {
@@ -860,12 +916,14 @@ global-search-bar {
   padding-inline-start: max(calc(var(--mc-sidebar-right, 0px) + 12px), var(--mc-status-min, 0px)) !important;
   background:
     linear-gradient(var(--mt-pane-line), var(--mt-pane-line))
-      right top / calc(100% - var(--mc-sidebar-right, 0px) - 1px) var(--mt-hairline) no-repeat,
+      right top / calc(100% - var(--mc-sidebar-right, 0px)) var(--mt-hairline) no-repeat,
+    /* die Linie auf dem letzten Punkt der Seitenleiste wie in Toolbar-Zeile und
+       Ordnerliste (lag 1 px weiter rechts, dort beginnt der Schatten) */
     linear-gradient(
       to right,
-      var(--mt-sidebar) 0 var(--mc-sidebar-right, 0px),
-      var(--mt-sidebar-border) var(--mc-sidebar-right, 0px) calc(var(--mc-sidebar-right, 0px) + 1px),
-      var(--mt-window) calc(var(--mc-sidebar-right, 0px) + 1px)
+      var(--mt-sidebar) 0 calc(var(--mc-sidebar-right, 0px) - 1px),
+      var(--mt-sidebar-border) calc(var(--mc-sidebar-right, 0px) - 1px) var(--mc-sidebar-right, 0px),
+      var(--mt-window) var(--mc-sidebar-right, 0px)
     ) !important;
 }
 
@@ -1173,7 +1231,71 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
 /* Senkrechte Linie zwischen Mailliste und geöffneter Mail wie in Apple Mail
    (nur bei Ansicht „Vertikal“, wo die Mail rechts neben der Liste steht) */
 body.layout-vertical #threadPane {
-  border-inline-end: var(--mt-hairline) solid var(--mt-pane-line) !important;
+  border-inline-end: var(--mt-hairline) solid var(--mt-area-line) !important;
+}
+
+/* dunkel: helle Innenkante der Liste an der Kante zur Mail (über der Liste,
+   ein Innenschatten läge unter ihren Zeilen) */
+body.layout-vertical #threadPane::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: 1px;
+  background: var(--mt-area-edge);
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* Die Mailliste liegt über der Mail: Schatten der Kante (--mt-area-shadow) auf
+   die Mail, unter der Toolbar-Zeile (die Linie dort bleibt), über einzelner
+   Mail und Unterhaltung. Der erste Bildpunkt nach der Linie gehört noch dem
+   Teiler (Lücke zwischen Liste und Mail), dort steht die erste Stufe; in der
+   Mail geht der Verlauf um diesen Punkt versetzt weiter */
+body.layout-vertical #messagePaneSplitter {
+  background: linear-gradient(var(--mt-area-shadow-0), var(--mt-area-shadow-0)) 100% 0 / 1px 100% no-repeat !important;
+}
+
+/* Ebenso die Seitenleiste auf die Mailliste (die Toolbar-Zeile darüber zeichnet
+   #unifiedToolbarContainer::after); die Lücke nach der Linie ist hier der
+   erste Punkt des Teilers links. Beim Ein- und Ausblenden schiebt sich die
+   Liste über die Ordner, der Schatten läuft an ihrer Kante mit und wird in den
+   letzten 18 px mit der Ordnerliste kürzer (--folderPaneSplitter-width führt
+   die Animation); schwebend hat die Ordnerliste ihren eigenen Schatten */
+#threadPane {
+  position: relative !important;
+}
+
+/* dunkel: helle Innenkante der Ordnerliste an ihrer Außenkante (hell
+   durchsichtig); schwebend gilt ihr eigener Rand */
+#folderPane:not(.mc-float-pane) {
+  box-shadow: inset -1px 0 0 var(--mt-area-edge) !important;
+}
+
+#folderPane:not(.collapsed-by-splitter, .mc-float-pane) ~ #folderPaneSplitter {
+  background: linear-gradient(var(--mt-area-shadow-0), var(--mt-area-shadow-0)) 0 0 / 1px 100% no-repeat !important;
+}
+
+#folderPane:not(.collapsed-by-splitter, .mc-float-pane) ~ #threadPane::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: clamp(0px, calc(var(--folderPaneSplitter-width, 18px) - 1px), calc(var(--mt-area-shadow-w) - 1px));
+  background: linear-gradient(to right, var(--mt-area-shadow)) 100% 0 / calc(100% + 1px) 100% no-repeat;
+  z-index: 5;
+  pointer-events: none;
+}
+
+body.layout-vertical #messagePane::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc(var(--mt-area-shadow-w) - 1px);
+  background: linear-gradient(to right, var(--mt-area-shadow)) -1px 0 / var(--mt-area-shadow-w) 100% no-repeat;
+  z-index: 5;
+  pointer-events: none;
 }
 
 /* Layout „klassisch“ und „breit“ (Mail unter der Liste): waagerechte Linie
@@ -7081,6 +7203,28 @@ menuseparator[mc-tidy-hidden] {
   background: transparent !important;
 }
 
+/* Die Seitenleiste liegt über dem Kalender bzw. den Aufgaben: Schatten der
+   Kante (--mt-area-shadow) ab ihrer Außenkante nach rechts, unter der Toolbar-
+   Zeile (die zeichnet #unifiedToolbarContainer::after); die Fläche rechts
+   daneben läuft beim Ein- und Ausblenden an der Kante mit, ausgeblendet ist
+   der Schatten weg, schwebend hat die Leiste ihren eigenen. (Am Teiler selbst
+   zeichnet Thunderbird keinen Inhalt davor/danach.) Die Aufgabenliste in der
+   Fläche hat ihren eigenen positionierten Rahmen, sie verschiebt sich nicht */
+#calendarDisplayBox {
+  position: relative !important;
+}
+
+#calSidebar:not(.mc-float-pane, .mc-side-hidden) ~ #calendarDisplayBox::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: var(--mt-area-shadow-w);
+  background: linear-gradient(to right, var(--mt-area-shadow));
+  z-index: 11;
+  pointer-events: none;
+}
+
 #primaryButtonSidePanel {
   order: 0 !important;
   justify-content: flex-start !important;
@@ -10059,6 +10203,30 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 #today-pane-panel {
   background: var(--mt-sidebar) !important;
   border-inline-start: 1px solid var(--mt-sidebar-border) !important;
+  /* dunkel: helle Innenkante an der Kante zur Mail (wie die Seitenleiste) */
+  box-shadow: inset 1px 0 0 var(--mt-area-edge) !important;
+}
+
+/* Die Today-Pane liegt über dem Inhalt: ihr Schatten (--mt-area-shadow) fällt
+   nach links, wie ihre Fläche (#mcTodayTop) von ganz oben, also auch über die
+   Toolbar-Zeile (immer 52 px, E41). Beim Ein- und Ausblenden liegt die Pane
+   absolut und gleitet, der Schatten hängt an ihrer Kante und wird erst in den
+   letzten 18 px mit ihr kürzer */
+#today-pane-panel:not([data-mc-anim]) {
+  position: relative;
+}
+
+#today-pane-panel::before {
+  content: "";
+  position: absolute;
+  top: -52px;
+  bottom: 0;
+  /* (ab der Außenkante: 100 % ist die Innenkante hinter der 1-px-Linie) */
+  right: calc(100% + 1px);
+  width: min(var(--mt-area-shadow-w), 100%);
+  background: linear-gradient(to left, var(--mt-area-shadow));
+  z-index: 11;
+  pointer-events: none;
 }
 
 #today-splitter {
@@ -10254,7 +10422,55 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 /* Kontaktliste */
 #cardsPane {
   background: var(--mt-window) !important;
-  border-inline-end: var(--mt-hairline) solid var(--mt-pane-line) !important;
+  border-inline-end: var(--mt-hairline) solid var(--mt-area-line) !important;
+}
+
+/* dunkel: helle Innenkante der Liste an der Kante zum Kontakt (über der Liste) */
+body:not(.layout-table) #cardsPane::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: 1px;
+  background: var(--mt-area-edge);
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* Die Kontaktliste liegt über dem Kontakt: Schatten der Kante wie zwischen
+   Mailliste und Mail (--mt-area-shadow, userChrome.css #messagePane::before);
+   der erste Bildpunkt nach der Linie gehört dem Teiler (hier sein erster) */
+#sharedSplitter[resize-direction="horizontal"] {
+  background: linear-gradient(var(--mt-area-shadow-0), var(--mt-area-shadow-0)) 0 0 / 1px 100% no-repeat !important;
+}
+
+/* Adressbuchliste auf die Kontaktliste: wie Ordnerliste und Mailliste
+   (userChrome.css #threadPane::before), die Toolbar-Zeile darüber zeichnet
+   #unifiedToolbarContainer::after */
+#booksPane:not(.collapsed-by-splitter, .mc-float-pane, .mc-side-hidden) ~ #booksSplitter {
+  background: linear-gradient(var(--mt-area-shadow-0), var(--mt-area-shadow-0)) 0 0 / 1px 100% no-repeat !important;
+}
+
+#booksPane:not(.collapsed-by-splitter, .mc-float-pane, .mc-side-hidden) ~ #cardsPane::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: clamp(0px, calc(var(--booksSplitter-width, 18px) - 1px), calc(var(--mt-area-shadow-w) - 1px));
+  background: linear-gradient(to right, var(--mt-area-shadow)) 100% 0 / calc(100% + 1px) 100% no-repeat;
+  z-index: 5;
+  pointer-events: none;
+}
+
+body:not(.layout-table) #cardsPane:not([hidden]) ~ #detailsPane::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc(var(--mt-area-shadow-w) - 1px);
+  background: linear-gradient(to right, var(--mt-area-shadow)) -1px 0 / var(--mt-area-shadow-w) 100% no-repeat;
+  z-index: 5;
+  pointer-events: none;
 }
 
 #cardsPaneHeader {
@@ -10702,6 +10918,23 @@ search-bar {
   background: transparent !important;
 }
 
+/* Chat: die Kontaktliste liegt über dem Gespräch, Schatten wie im Kalender
+   (#calendarDisplayBox::before) */
+#chat-notification-top {
+  position: relative !important;
+}
+
+#listPaneBox:not(.mc-float-pane, .mc-side-hidden) ~ #chat-notification-top::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: var(--mt-area-shadow-w);
+  background: linear-gradient(to right, var(--mt-area-shadow));
+  z-index: 11;
+  pointer-events: none;
+}
+
 #contactlistbox {
   background: transparent !important;
   border: none !important;
@@ -10999,6 +11232,31 @@ splitter.splitter:has(+ .conv-bottom) {
   border-inline-end: 1px solid var(--mt-sidebar-border) !important;
   /* erster Eintrag auf derselben Höhe wie „Favoriten“ in der Mail */
   padding-top: 3px !important;
+}
+
+/* Die Kategorien liegen über den Einstellungen: Schatten der Kante
+   (--mt-area-shadow) ab ihrer Außenkante nach rechts wie im Kalender, unter
+   der Toolbar-Zeile (die zeichnet #unifiedToolbarContainer::after) */
+#pref-category-box:not(.mc-float-pane) {
+  position: relative !important;
+}
+
+/* dunkel: helle Innenkante der Seitenleisten an der Kante zum Inhalt (hell
+   durchsichtig); schwebend gilt ihr eigener Rand */
+:is(#booksPane, #calSidebar, #listPaneBox, #pref-category-box):not(.mc-float-pane) {
+  box-shadow: inset -1px 0 0 var(--mt-area-edge) !important;
+}
+
+#pref-category-box:not(.mc-float-pane, .mc-side-hidden)::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  /* (ab der Außenkante: 100 % ist die Innenkante vor der 1-px-Linie) */
+  left: calc(100% + 1px);
+  width: var(--mt-area-shadow-w);
+  background: linear-gradient(to right, var(--mt-area-shadow));
+  z-index: 11;
+  pointer-events: none;
 }
 
 /* Lichtschein in den Einstellungen als leiser Mehrfarb-Hauch (Maintainer 14.11.2026, „ja mehrfarb hauch
@@ -17586,8 +17844,9 @@ menupopup menucaption {
   top: 0 !important;
   bottom: 0 !important;
   width: var(--mt-hairline) !important;
-  background-color: var(--mt-pane-line) !important;
+  background-color: var(--mt-area-line) !important;
   pointer-events: none !important;
+  /* (gleich gefärbt wie der Rand der Liste, dunkel die dunkle Haarlinie) */
 }
 
 /* ---------- Kontofarben (überall gleich, --mc-acc setzt die Erweiterung) ---------- */
@@ -19626,6 +19885,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   width: var(--mc-tp-w, 0px);
   background: var(--mt-sidebar);
   border-inline-start: 1px solid var(--mt-sidebar-border);
+  box-shadow: inset 1px 0 0 var(--mt-area-edge);
   box-sizing: border-box;
   pointer-events: none;
   display: flex;

@@ -18999,6 +18999,115 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Today-Pane: Fläche oben in der Toolbar-Zeile bündig mit der Pane darunter (linke und rechte Kante)", today_top_flush, results)
 
+    def area_edges():
+        # Kanten zwischen Bereichen (Entscheidung des Maintainers 25.11.2026, Fassung 2): der höhere Bereich wirft einen
+        # Schatten auf den tieferen – Seitenleiste auf Liste bzw. Inhalt (bis ganz oben und unten), Mailliste auf Mail,
+        # Today-Pane auf Mail (nach links, auch in der Toolbar-Zeile), im Adressbuch Bücher auf Kontaktliste und
+        # Kontaktliste auf Kontakt, im Kalender und in den Einstellungen die Seitenleiste. Gemessen wird eine Bildzeile
+        # quer zur Kante ab dem ersten Punkt nach der Linie: dort deutlich dunkler als 18 px weiter, nach außen stetig
+        # heller, 18 px weiter wie der Grund. Innen leiser als außen: an der Kante Kachelspalte/Ordner kein Schatten.
+        # Schwebend behält die Ordnerliste ihren eigenen Schatten (kein Kantenschatten auf die Liste)
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        def to(x, y=420):
+            act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        res = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); w.resizeTo(1500, 900); await ruhig(800);
+          const cmd2 = d.getElementById("calendar_toggle_todaypane_command"); const tpWas = w.TodayPane?.isVisible;
+          if (!tpWas) { cmd2.doCommand(); await ruhig(1200); }
+          const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          // Helligkeit einer Bildzeile (Fensterkoordinaten), von x0 aus in Richtung dir, n Punkte
+          const zeile = async (x0, y, dir, n = 20) => { const x = dir > 0 ? x0 : x0 - n + 1;
+            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x, y, n, 1), 1, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
+            const v = []; for (let i = 0; i < n; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3));
+            return dir > 0 ? v : v.reverse(); };
+          const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
+            const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { l: Math.round(b.left + r.left), r: Math.round(b.left + r.right), t: Math.round(b.top + r.top), b: Math.round(b.top + r.bottom) }; };
+          const out = { dunkel };
+          const a3d = a3.document;
+          const fp = off(a3d.getElementById("folderPane")), tp = off(a3d.getElementById("threadPane")), tod = off(d.getElementById("today-pane-panel"));
+          const mid = tp.b - 40;  // (unter dem Inhalt der Mail, nur Grund)
+          const oben = 49;  // Toolbar-Zeile unter den Kapseln (52 px, Kapseln 38 px mittig)
+          // Seitenleiste: erster Punkt nach ihrer Linie = ihre rechte Kante (Linie liegt innen)
+          out.seite = await zeile(fp.r, mid, 1); out.seiteOben = await zeile(fp.r, oben, 1); out.seiteUnten = await zeile(fp.r, w.innerHeight - 6, 1);
+          out.liste = await zeile(tp.r, mid, 1);
+          out.listeOben = await zeile(tp.r, oben, 1);  // in der Toolbar-Zeile kein Schatten Liste/Mail (beginnt darunter)
+          out.heute = await zeile(tod.l - 1, mid, -1); out.heuteOben = await zeile(tod.l - 1, oben, -1);
+          // innen: Kachelspalte auf Ordner (ohne Lichtschein, weit unter der aktiven Kachel)
+          const sp = d.getElementById("spacesToolbar").getBoundingClientRect();
+          out.innen = await zeile(Math.round(sp.right), w.innerHeight - 120, 1);
+          // schwebend: Seitenleiste aus, Zeiger an den linken Rand
+          const fsp = a3.paneLayout.folderPaneSplitter;
+          if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+          await bis(() => w.gSpacesToolbar.isHidden && fsp.isCollapsed && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste aus", 3000);
+          await ruhig(600);
+          out.ausVor = a3.getComputedStyle(a3d.getElementById("threadPane"), "::before").content;
+          out.ausLeiste = await zeile(off(a3d.getElementById("threadPane")).l, mid, 1);
+          return out;""")
+        to(400); to(1)
+        res["schwebend"] = m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(400);
+          const a3 = tm.currentAbout3Pane; const fp = a3.document.getElementById("folderPane");
+          return { an: w.__mcSideFloatState?.() == "on" && fp.classList.contains("mc-float-pane"), vor: a3.getComputedStyle(a3.document.getElementById("threadPane"), "::before").content,
+                   leiste: a3.getComputedStyle(d.getElementById("unifiedToolbarContainer"), "::after").backgroundSize };""")
+        to(900)
+        res.update(m.js(r"""
+          try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+          await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+            await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+          await ruhig(400);
+          const zeile = async (x0, y, n = 20) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x0, y, n, 1), 1, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
+            const v = []; for (let i = 0; i < n; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3)); return v; };
+          const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
+            const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { r: Math.round(b.left + r.right), t: Math.round(b.top + r.top), b: Math.round(b.top + r.bottom) }; };
+          const out = {};
+          // Adressbuch mit gewähltem Kontakt
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          if (!book.childCards.some(c => c.displayName == "Kante Beispiel")) { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+            c.displayName = "Kante Beispiel"; c.primaryEmail = "kante@example.invalid"; book.addCard(c); }
+          tm.openTab("addressBookTab", {});
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("cards")?.view?.rowCount, "Adressbuch mit Kontakt", 6000); await ruhig(800);
+          const ad = tm.currentTabInfo.browser.contentDocument; ad.getElementById("cards").selectedIndex = 0;
+          await bis(() => !ad.getElementById("detailsPane").hidden, "Kontakt gewählt", 4000); await ruhig(600);
+          const bp = off(ad.getElementById("booksPane")), cp = off(ad.getElementById("cardsPane")); const y = cp.b - 40;
+          out.abBuecher = await zeile(bp.r, y); out.abBuecherOben = await zeile(bp.r, 49); out.abKontakt = await zeile(cp.r, y);
+          await toCalendar(); w.switchToView("week"); await ruhig(800);
+          const cs = d.getElementById("calSidebar").getBoundingClientRect();
+          out.kalender = await zeile(Math.round(cs.right), Math.round((cs.top + cs.bottom) / 2)); out.kalenderOben = await zeile(Math.round(cs.right), 49);
+          w.openPreferencesTab(); await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("pref-category-box")?.getBoundingClientRect().width, "Einstellungen", 6000); await ruhig(1200);
+          const pc = off(tm.currentTabInfo.browser.contentDocument.getElementById("pref-category-box"));
+          out.einst = await zeile(pc.r, Math.round((pc.t + pc.b) / 2));
+          await toMail();
+          return out;"""))
+        dk = res["dunkel"]
+        tief = 7 if dk else 12  # Mindestabstand des ersten Punkts zum Grund 18 px weiter (gemessen hell 19, dunkel 10)
+        def schatten(v):
+            # v[0] erster Punkt nach der Linie, v[18] Grund: dunkler an der Kante, nach außen stetig heller (±1 Rundung)
+            return v[18] - v[0] >= tief and all(v[i + 1] >= v[i] - 1 for i in range(1, 17)) and abs(v[18] - v[19]) <= 1
+        def flach(v):
+            return max(v[1:12]) - min(v[1:12]) <= 2
+        namen = ["seite", "seiteOben", "seiteUnten", "liste", "heute", "heuteOben", "abBuecher", "abBuecherOben", "abKontakt",
+                 "kalender", "kalenderOben", "einst"]
+        bad = [n for n in namen if not schatten(res[n])]
+        if not flach(res["listeOben"]):
+            bad.append("listeOben (Schatten Liste/Mail erst unter der Toolbar-Zeile)")
+        # innen leiser als außen: an der Kachelspalte höchstens eine leise Stufe, deutlich schwächer als an der Kante
+        innen = max(res["innen"][1:6]) - min(res["innen"][1:6]); aussen = res["seite"][18] - res["seite"][0]
+        if not innen + 5 < aussen:
+            bad.append(f"innen {innen} nicht leiser als außen {aussen}")
+        if res["ausVor"] != "none" or not flach(res["ausLeiste"]):
+            bad.append("ausgeblendet noch Schatten")
+        sw = res["schwebend"]
+        if not sw["an"] or sw["vor"] != "none" or not sw["leiste"].endswith("0px 100%"):
+            bad.append(f"schwebend {sw}")
+        return not bad, f"{bad}; " + ", ".join(f"{k}={res[k]}" for k in namen + ["listeOben", "innen", "ausLeiste"])
+    check("Fenster: Kanten zwischen Bereichen mit Schatten des höheren Bereichs (Seitenleiste bis oben und unten, Mailliste auf Mail, Today-Pane auch oben, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
+
     def toolbar_icons_only_any_style():
         # GitHub #62: mit „Symbol und Text“, „Text unter Symbol“ oder „Nur Text“ in „Symbolleiste anpassen“ wurden die
         # Knöpfe breiter bzw. höher und überdeckten den Titel der Today-Pane; jetzt immer nur Symbole (Maintainer

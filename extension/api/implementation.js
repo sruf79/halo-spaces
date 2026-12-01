@@ -2723,6 +2723,31 @@ function cardWindow(win) {
   }, { once: true });
 }
 
+// Rückfrage und „Ordner komprimieren“ als eigenes Fenster unter Windows: Thunderbird stellt dort den dritten Knopf
+// („Nicht speichern“, extra1) zwischen OK und Abbrechen und packt alle Knöpfe nach rechts (dialog.js, Aufbau ohne
+// XP_UNIX); unter macOS und Linux steht er links, durch einen Zwischenraum von den übrigen getrennt. Dasselbe Muster
+// auch unter Windows, damit Text und Knöpfe links und rechts bündig 20 px vom Rand stehen.
+function dialogExtraLeft(win) {
+  if (Services.appinfo.OS != "WINNT" || win.browsingContext?.parent) {
+    return;
+  }
+  const url = win.location?.href || "";
+  if (!/(commonDialog|compactFoldersDialog)\.xhtml/.test(url)) {
+    return;
+  }
+  const dlg = win.document.querySelector("dialog");
+  const box = dlg?.shadowRoot?.querySelector(".dialog-button-box");
+  const extra1 = dlg?.getButton?.("extra1"), spacer = box?.querySelector(".button-spacer");
+  if (!extra1 || !spacer || extra1.parentNode != box) {
+    return;
+  }
+  spacer.before(extra1);
+  spacer.removeAttribute("hidden");
+  // (dialog.js setzt flex des Zwischenraums bei jeder Änderung der Knöpfe unter Windows auf 0; der Stil des Elements
+  // geht dem Attribut vor)
+  spacer.style.flexGrow = "1";
+}
+
 // Platzhalter für die Fensterknöpfe (Ampel): Zeichnet ein Fenster seine Titelleiste selbst, setzt macOS die Knöpfe
 // dorthin, wo ein Element mit -moz-window-button-box liegt; fehlt es, schiebt Gecko sie über den Fensterrand und sie
 // sind weg (nsCocoaWindow.mm, FrameView__closeButtonOrigin: „Empty rect. Let's hide the buttons.“). Haupt-, Mail- und
@@ -8614,6 +8639,7 @@ class CardEnhancer {
           if (CARD_WINDOWS.some(u => url.startsWith(u)) && doc.defaultView) {
             const cw = doc.defaultView;
             cw.addEventListener("DOMContentLoaded", () => cardWindow(cw), { once: true });
+            cw.addEventListener("load", () => dialogExtraLeft(cw), { once: true });
           }
           // Neuer Kalender: Überschrift, Knöpfe und Höhe wie die übrigen Assistenten
           // (load-Handler nach dem des Dialogs, Bauregel bei calendarCreationLayout)

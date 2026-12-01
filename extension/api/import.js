@@ -1087,6 +1087,37 @@ const PstImport = {
   },
 };
 
+// Import-Assistent im halo-Stil, alle Bereiche (Thunderbird-Profil, Adressbuch,
+// Kalender, Outlook-Datendatei): Beschriftungen der Übersicht (dl > dt, z. B.
+// „Profile name:“) stehen ohne Doppelpunkt (E28). Fluent setzt die Texte erst
+// nach und nach (nachgeladene Bereiche, Sprachwechsel), daher der Beobachter.
+// Der Hauptknopf eines Abschnitts („Start Import“, „Finish“) kommt in die
+// Knopfzeile seines Bereichs rechts neben „Back“; die Steuerung des Assistenten
+// sucht ihre Knöpfe im ganzen Bereich (this._el) bzw. per id und findet sie dort
+PstImport.tidyWizard = function (cw) {
+  const doc = cw.document;
+  const main = doc.getElementById("main");
+  if (!main || cw.__mcImportTidy) {
+    return;
+  }
+  cw.__mcImportTidy = true;
+  const colon = /\s*[:\uFF1A]\s*$/;
+  const tidy = () => {
+    for (const dt of main.querySelectorAll("dl dt")) {
+      if (colon.test(dt.textContent)) {
+        dt.textContent = dt.textContent.replace(colon, "");
+      }
+    }
+    for (const footer of main.querySelectorAll(":scope > .tabPane > footer.buttons-container")) {
+      for (const b of footer.parentElement.querySelectorAll(":scope > section > button.primary.center-button")) {
+        footer.append(b);
+      }
+    }
+  };
+  tidy();
+  new cw.MutationObserver(tidy).observe(main, { childList: true, subtree: true, characterData: true });
+};
+
 // Outlook-Datendatei im Import-Assistenten von Thunderbird (about:import, wie
 // „Import from Apple Mail“): Schritt 1 eigene Auswahl unter den Quellen,
 // Schritt 2 Datei wählen, Ordnerbaum mit Anzahl und Häkchen je Ordner (dazu
@@ -1140,7 +1171,9 @@ PstImport.hookWizard = function (cw) {
   const fileRow = () => {
     const dl = el("dl");
     const dd = el("dd", "mc-pst-file");
-    dl.append(l10n(el("dt"), "addr-book-directories-pane-source"), dd);
+    const row = el("div");
+    row.append(l10n(el("dt"), "addr-book-directories-pane-source"), dd);
+    dl.append(row);
     return [dl, dd];
   };
   const items = el("section");
@@ -1155,7 +1188,12 @@ PstImport.hookWizard = function (cw) {
   summary.id = "halopst-summary";
   const [sumDl, sumFile] = fileRow();
   const dest = el("dd", "mc-pst-dest");
-  sumDl.append(el("dt", null, tr("Destination:")), dest);
+  // je Paar eine Zeile wie Thunderbirds „Profile name“ (div als Teilraster),
+  // sonst liegen „Source file“ und „Destination“ übereinander (dt/dd mit
+  // grid-area)
+  const destRow = el("div");
+  destRow.append(el("dt", null, tr("Destination")), dest);
+  sumDl.append(destRow);
   const sumList = el("ul", "summary-items indent");
   const note = el("p", "description");
   const startBtn = l10n(el("button", "primary before-progress center-button"), "summary-pane-start");

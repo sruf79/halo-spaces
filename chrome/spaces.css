@@ -5605,7 +5605,8 @@ categories-box moz-page-nav-button {
 }
 
 /* Knöpfe: rechts unten, „Back“ links neben dem Hauptknopf, 30 px Kapseln;
-   „Start Import“, „Export“, „Finish“ im Abschnitt ebenfalls rechts */
+   „Start Import“ und „Finish“ setzt tidyWizard (import.js) in die Knopfzeile
+   rechts neben „Back“, „Export“ steht rechts in der Zeile der Hilfe */
 :root:has(#stepNav) #main .buttons-container {
   grid-column: 2;
   order: 2;
@@ -5632,6 +5633,16 @@ categories-box moz-page-nav-button {
 
 :root:has(#stepNav) .tabPane .center-button.btn-link {
   margin-block-start: 8px !important;
+}
+
+:root:has(#stepNav) .tabPane .buttons-container > .center-button {
+  margin: 0 !important;
+}
+
+/* „Start Import“ steht seit dem Umzug nicht mehr im Abschnitt der Übersicht
+   und erscheint daher nur in deren Schritt (final-step) */
+:root:has(#stepNav) .tabPane:not(.final-step) > .buttons-container > .before-progress {
+  display: none !important;
 }
 
 :root:has(#stepNav) .tabPane :is(.center, .progressPane) {

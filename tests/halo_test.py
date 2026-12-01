@@ -6205,6 +6205,82 @@ def dialog_checks(m, results):
           "Quellen in grauer Karte mit Zeilen, Hilfe grau in der Zeile der Knöpfe; PST-Anzahl in der Ordnerzeile; Export ebenso",
           import_wizard_style, results)
 
+    def import_wizard_confirm():
+        # Abnahme-Mangel 30.11.2026: im Schritt „Confirm“ stehen die Beschriftungen ohne Doppelpunkt (E28: „Profile name“,
+        # „Directory“, „Source file“, „Destination“), und „Back“ steht links neben dem Hauptknopf „Start Import“ in
+        # derselben Knopfzeile (8 px Abstand, mittig mit der Hilfe, rechts bündig mit der Karte), nicht „Start Import“
+        # im Abschnitt und „Back“ darunter; Thunderbirds Profil-Import und die eigene Outlook-Datendatei (PST).
+        # Mit HALO_SHOTS Bilder beider Bestätigungen (Testprofil, keine echten Daten)
+        shot = "true" if os.environ.get("HALO_SHOTS") else "false"
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const SHOT = %s;
+          tm.switchToTab(0); await ruhig(300); const out = {};
+          const findT = () => tm.tabInfo.find(x => x.browser?.currentURI?.spec?.startsWith("about:import"));
+          const shownC = e => !!e && csOf(e).display != "none" && e.getBoundingClientRect().width > 0;
+          const midY = r => r.top + r.height / 2;
+          const snap = async t => { if (!SHOT) return null; const cw = t.browser.contentWindow;
+            const bm = await t.browser.browsingContext.currentWindowGlobal.drawSnapshot(new cw.DOMRect(0, 0, cw.innerWidth, Math.min(720, cw.innerHeight)), 2, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); return cv.toDataURL("image/png").split(",")[1]; };
+          const measure = async (dc, pane, t) => {
+            const r = e => e.getBoundingClientRect(), sec = pane.querySelector(":scope > section:not([hidden])");
+            const btns = [...pane.querySelectorAll("button")].filter(shownC);
+            const start = btns.find(b => b.matches(".primary")), back = btns.find(b => b.matches(".back"));
+            const help = dc.getElementById("importFooter"), dl = sec.querySelector("dl");
+            const dts = [...dl.querySelectorAll("dt")].filter(shownC);
+            const o = { dt: dts.map(x => x.textContent.trim()), dtTop: dts.map(x => Math.round(r(x).top)),
+              start: start?.textContent.trim(), back: !!back, n: btns.filter(b => !b.matches(".btn-link")).length };
+            if (start && back) {
+              const s = r(start), b = r(back), c = r(dl);
+              o.row = [Math.round(Math.abs(midY(s) - midY(b))), Math.round(s.left - b.right), Math.round(Math.abs(midY(s) - midY(r(help)))),
+                       Math.round(Math.abs(s.right - c.right)), Math.round(s.height), Math.round(b.height)];
+            }
+            o.png = await snap(t);
+            return o;
+          };
+          // Thunderbird-Profil: Bestätigung über die Steuerung des Assistenten (Testprofil, ausgedachter Pfad)
+          w.toImport(); let t = await bis(findT, "Tab about:import", 6000);
+          try {
+            const dd = t.browser.contentDocument, iw = dd.defaultView;
+            await bis(() => iw.__haloImportBridge?.profile && iw.__mcTheme, "Assistent", 8000);
+            const B = iw.__haloImportBridge, pc = B.profile();
+            pc._sourceAppName = "thunderbird"; pc._sourceProfile = { name: "Probe", dir: { path: "/Users/probe/Thunderbird/Probe" } };
+            pc._itemCheckboxes = {}; B.showTab("app");
+            await bis(() => !dd.getElementById("app-profiles").hidden, "Profile", 5000); await ruhig(200);
+            out.appBefore = [...dd.querySelectorAll("#tabPane-app button.primary")].filter(shownC).map(b => b.textContent.trim());
+            pc._showSummary();
+            await bis(() => shownC(dd.getElementById("appStartImport")) && dd.querySelector("#app-summary dt")?.textContent, "Confirm", 5000); await ruhig(400);
+            out.app = await measure(dd, dd.getElementById("tabPane-app"), t);
+          } finally { tm.closeTab(t); await ruhig(400); }
+          // Outlook-Datendatei: Bestätigung nach „Continue“ im Ordnerschritt
+          const cw = await w.__mcPstWizard({ name: "Probe", mail: [{ name: "Inbox", count: 12, depth: 0, path: ["Inbox"], items: [] }] });
+          t = await bis(findT, "Tab PST", 6000);
+          try {
+            const dc = cw.document, pane = dc.getElementById("tabPane-halopst");
+            await bis(() => pane.dataset.step == "items" && shownC(pane.querySelector(".next-button")), "Ordner", 5000);
+            out.pstBefore = [...pane.querySelectorAll("button.primary")].filter(shownC).map(b => b.textContent.trim());
+            pane.querySelector(".next-button").click();
+            await bis(() => pane.dataset.step == "summary" && dc.querySelector("#halopst-summary dt")?.textContent, "Confirm PST", 5000); await ruhig(400);
+            out.pst = await measure(dc, pane, t);
+          } finally { tm.closeTab(t); await ruhig(400); }
+          out.dark = matchMedia("(prefers-color-scheme: dark)").matches;
+          return out;""" % shot)
+        shots = {}
+        for k in ("app", "pst"):
+            shots[k] = res[k].pop("png", None)
+        save_shots(shots, "import-bestaetigung", res.get("dark"))
+        def ok1(o):
+            # jede Beschriftung in eigener Zeile (keine übereinander liegenden Texte)
+            tops = o["dtTop"]
+            return (o["dt"] and all(not x.rstrip().endswith((":", "：")) for x in o["dt"]) and o["back"] and o["n"] == 2
+                    and len(tops) == len(o["dt"]) and all(b - a >= 16 for a, b in zip(tops, tops[1:]))
+                    and "row" in o and o["row"][0] <= 1 and 6 <= o["row"][1] <= 10 and o["row"][2] <= 2 and o["row"][3] <= 1
+                    and o["row"][4] == 30 and o["row"][5] == 30)
+        # davor (Profil bzw. Ordner wählen) nur „Continue“, „Start Import“ erst in der Bestätigung
+        return ok1(res["app"]) and ok1(res["pst"]) and len(res["appBefore"]) == 1 and len(res["pstBefore"]) == 1, f"{res}"
+    check("Import-Assistent: Bestätigung mit Beschriftungen ohne Doppelpunkt, „Back“ links neben „Start Import“ in der Knopfzeile "
+          "neben der Hilfe und je Beschriftung eine Zeile (Thunderbird-Profil und Outlook-Datendatei), davor nur „Continue“", import_wizard_confirm, results)
+
     def dark_window_surfaces():
         # Dunkel: Fensterflächen einheitlich #1E1E1E wie macOS – Mail-Hauptfenster (Liste, Leseansicht), Kalender,
         # Dialog, halo.spaces-Fenster und Mailtext; nicht #18181B (Thunderbird) bzw. #282828 (-moz-Dialog) oder #1E1E20
@@ -14780,11 +14856,11 @@ def run_checks(m, version, profile, results):
             pane.querySelector("footer .continue").click();
             await until(() => vis(doc.getElementById("halopst-summary")), 5000);
             out.wiz.sum = { dest: doc.querySelector(".mc-pst-dest")?.textContent, list: [...doc.querySelectorAll("#halopst-summary .summary-items li")].map(l => l.textContent),
-              confirm: doc.getElementById("navConfirm")?.classList.contains("current"), start: vis(doc.querySelector("#halopst-summary .before-progress")) };
-            doc.querySelector("#halopst-summary .before-progress").click();
+              confirm: doc.getElementById("navConfirm")?.classList.contains("current"), start: vis(doc.querySelector("#tabPane-halopst .before-progress")) };
+            doc.querySelector("#tabPane-halopst .before-progress").click();
             await until(() => pane.classList.contains("complete"), 30000);
             out.wiz.end = { result: pane.dataset.result, report: doc.querySelector(".mc-pst-report")?.textContent,
-              finish: vis(doc.querySelector("#halopst-summary .progressFinish.primary")), bar: doc.querySelector("#halopst-summary progress")?.value };
+              finish: vis(doc.querySelector("#tabPane-halopst .progressFinish.primary")), bar: doc.querySelector("#halopst-summary progress")?.value };
             cw.close();
           }
           // echte Datei (nur von Hand mit HALO_PST): Anzahl je Ordner wie in der Datei
@@ -14869,7 +14945,7 @@ def run_checks(m, version, profile, results):
             next.click();
             await until(() => !doc.getElementById("halopst-summary").hidden, 5000);
             out.wiz.list = [...doc.querySelectorAll("#halopst-summary .summary-items li")].map(l => l.textContent);
-            doc.querySelector("#halopst-summary .before-progress").click();
+            doc.querySelector("#tabPane-halopst .before-progress").click();
             await until(() => pane.classList.contains("complete"), 30000);
             out.wiz.end = doc.querySelector(".mc-pst-report")?.textContent;
             try { out.wiz.localMail = !!MailServices.accounts.localFoldersServer.rootFolder.getChildNamed(name); } catch { out.wiz.localMail = false; }

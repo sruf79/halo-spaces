@@ -8677,6 +8677,11 @@ class CardEnhancer {
               } catch (e) {
                 log("pst wizard error", e);
               }
+              try {
+                PstImport.tidyWizard(iw);
+              } catch (e) {
+                log("import wizard error", e);
+              }
             }, { once: true });
           }
           // Dialogfenster als ruhige Karte ohne sichtbare Titelleiste (macOS)

@@ -1280,6 +1280,28 @@ class EnhancerKalender {
         delete panel.__mcEdgeNow;
       }
     };
+    // Platzaufteilung der Toolbar (Einzug, Abstand nach „Verfassen“, Suchfeld,
+    // eingeklappte Knöpfe) für das Endmaß, bis sie still steht: ein Durchgang
+    // gibt dem Abstand nach „Verfassen“ nur den Platz, den der Abstandhalter
+    // vor dem Suchfeld gerade hat – den Rest holte erst das Nachmessen nach der
+    // Animation, und alle Knöpfe rechts von „Verfassen“ sprangen dann (Mail mit
+    // gewählter Nachricht, 1500 px, Ausblenden: 13 px)
+    const offsetsNow = () => {
+      const bar = barTarget(d).style;
+      const vars = ["--mc-toolbar-offset", "--mc-write-gap", "--mc-mid-gap"];
+      for (let i = 0, before = null; i < 4; i++) {
+        for (const f of this.offsetUpdaters || []) {
+          try {
+            f();
+          } catch {} // Kandidat fürs Protokoll: Aktualisierung eines Abstands fehlgeschlagen (Fenster schon geschlossen ist gewollt)
+        }
+        const now = vars.map(v => bar.getPropertyValue(v)).join("|");
+        if (now == before) {
+          break;
+        }
+        before = now;
+      }
+    };
     if (showing) {
       d.getElementById("unifiedToolbarContainer")?.style.setProperty("--mc-tp-room", `${Math.round(full)}px`);
       panel.__mcSliding = "in";
@@ -1292,20 +1314,27 @@ class EnhancerKalender {
       // sprang um 120 px)
       w.__mcTodayTopSync?.();
       d.getElementById("unifiedToolbarContainer")?.removeAttribute("data-mc-tp-open");
-      for (const f of this.offsetUpdaters || []) {
-        try {
-          f();
-        } catch {} // Kandidat fürs Protokoll: Aktualisierung eines Abstands fehlgeschlagen (Fenster schon geschlossen ist gewollt)
-      }
+      offsetsNow();
       // Endmaß der Mailliste (die Pane liegt noch im Fluss)
       listToNow();
       msgEndNarrow = msgEnd();
     }
     panel.__mcAnimating = true;
     panel.setAttribute("data-mc-anim", "true"); // Mindestbreite (CSS) solange aussetzen
-    // „+“ beim Ausblenden gleich zu Beginn weg – sonst gleitet der Today-Knopf darüber
+    // „+“ und Today-Knopf gleiten wie die Überschrift mit der Kante der Pane
+    // herein bzw. hinaus, im Abstand ihres Endplatzes (--mc-tp-full, CSS).
+    // Früher erschien das „+“ erst nach dem letzten Bild (sprang ins Bild) und
+    // verschwand beim Ausblenden gleich im ersten; unter Windows rückte der
+    // Today-Knopf am Ende des Einblendens mit ihm nach (gemessen 9 px im
+    // schmalen Fenster; Abstand zum „+“ nur bei data-mc-tp-open). Gleiten
+    // beide, überholt der Knopf das „+“ nie.
     if (!showing) {
       d.getElementById("unifiedToolbarContainer")?.removeAttribute("data-mc-tp-open");
+    }
+    {
+      const bar = d.getElementById("unifiedToolbarContainer");
+      bar?.style.setProperty("--mc-tp-full", `${Math.round(full)}px`);
+      bar?.setAttribute("data-mc-tp-slide", "");
     }
     // Platz für die Today-Pane in der Toolbar beim Einblenden gleich am Anfang
     // (beim Ausblenden erst am Ende, über todayTopSync) – nicht mittendrin
@@ -1362,7 +1391,7 @@ class EnhancerKalender {
     const editBlock = d.getElementById("tabmail")?.currentTabInfo?.browser?.contentDocument?.querySelector("#detailsActions .edit-block");
     // Überschrift: Endzustand (Breite, nur Sonne oder ganzer Titel) jetzt
     // messen, solange die Pane ihre volle Breite hat, und dort festhalten
-    // (beim Ausblenden gilt er schon; das „+“ erscheint wie bisher erst am Ende)
+    // (beim Ausblenden gilt er schon; das „+“ gleitet mit, siehe data-mc-tp-slide)
     // Die Toolbar-Zeile bekommt gleich ihr Endmaß (einmal neu anordnen),
     // Suchfeld und Knöpfe rechts werden dann vom alten an den neuen Platz
     // geschoben – in beide Richtungen gleich
@@ -1382,11 +1411,7 @@ class EnhancerKalender {
     // schon oben, solange die Pane im Fluss lag)
     if (!showing) {
       panel.__mcAnimating = false;
-      for (const f of this.offsetUpdaters || []) {
-        try {
-          f();
-        } catch {} // Kandidat fürs Protokoll: Aktualisierung eines Abstands fehlgeschlagen (Fenster schon geschlossen ist gewollt)
-      }
+      offsetsNow();
       panel.__mcAnimating = true;
       // Endmaß der Mailliste (die Pane liegt schon über dem Inhalt)
       listToNow();
@@ -1487,6 +1512,12 @@ class EnhancerKalender {
     if (showing) {
       setW(0);
       ride(0);
+      // Fläche, Überschrift, Today-Knopf und „+“ der Toolbar-Zeile schon im
+      // ersten Bild auf Breite 0 (die Bewegung beginnt erst zwei Bilder
+      // später): sync() oben hatte für die Messungen die volle Breite gesetzt,
+      // und bis zum ersten Schritt standen Kopf, Knopf und „+“ ein, zwei
+      // Bilder lang schon am Endplatz und sprangen dann zurück
+      w.__mcTodayTopSync?.(0);
     } else {
       ride(full);
     }
@@ -1571,6 +1602,8 @@ class EnhancerKalender {
         }
       }
       delete panel.__mcListRide;
+      row?.removeAttribute("data-mc-tp-slide");
+      row?.style.removeProperty("--mc-tp-full");
       // Toolbar einmal neu anordnen (während der Animation ausgesetzt)
       for (const f of [...(this.sideEdgeUpdaters || []), ...(this.offsetUpdaters || [])]) {
         try {

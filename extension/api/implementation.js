@@ -13891,6 +13891,8 @@ class CardEnhancer {
       this.restorers.push(() => {
         plus.remove();
         row?.removeAttribute("data-mc-tp-open");
+        row?.removeAttribute("data-mc-tp-slide");
+        row?.style.removeProperty("--mc-tp-full");
         row?.removeAttribute("data-mc-tp-none");
       });
       // Verlauf am Kartenboden nur, solange unten noch Termine verborgen sind
@@ -13931,6 +13933,8 @@ class CardEnhancer {
           // langsamen Rechnern reichte die Zeit eines Bildes nicht mehr)
           setVar(top, "--mc-tp-w", `${Math.round(animWidth)}px`);
           setVar(btn, "--mc-tp-w", `${Math.round(animWidth)}px`);
+          // „+“ gleitet mit (data-mc-tp-slide), braucht die Breite im Bild ebenso
+          setVar(plus, "--mc-tp-w", `${Math.round(animWidth)}px`);
           row.toggleAttribute("data-mc-tp-none", Math.round(animWidth) <= 0);
           return;
         }
@@ -13942,6 +13946,7 @@ class CardEnhancer {
         setVar(row, "--mc-tp-w", `${width}px`);
         top.style.removeProperty("--mc-tp-w");
         btn.style.removeProperty("--mc-tp-w");
+        plus.style.removeProperty("--mc-tp-w");
         setVar(row, "--mc-tp-room", `${width}px`);
         row.toggleAttribute("data-mc-tp-open", width > 0);
         // ohne Today-Pane auch keine Fläche oben (ihr Innenabstand ließe

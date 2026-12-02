@@ -15800,6 +15800,83 @@ def run_checks(m, version, profile, results):
         return ok, f"Listenbreite je Fensterbreite {lists} (soll 460), Leseansicht auf Mindestbreite {at_min}"
     check("Mailliste behält ihre Breite", list_width, results)
 
+    def window_width_auto():
+        # Breitenautomatik: beim Verkleinern gibt zuerst die Mailliste nach (bis 300 px), danach die Mail (bis 300 px);
+        # mit ausgeblendeter Seitenleiste wird das Fenster bis 700 px schmal (vorher 800, und die Liste gab gar nicht
+        # nach: das Fenster blieb bei Liste 460 + Mail 480 stehen). Im schmalen Mailbereich (unter 480 px) weicht der
+        # Ordner im Kopf, der Absendername bleibt lesbar; mit Today-Pane läuft nichts unter die Pane; wieder breit hat
+        # die Liste ihre Breite zurück. Kalender und Chat ebenso bis 700 px, im Chat ohne Knopf unter der Suche
+        res = m.js(MESSAGE_JS + r"""
+          const out = {};
+          const R = e => e && e.getBoundingClientRect();
+          const tpCmd = d.getElementById("calendar_toggle_todaypane_command");
+          const size = async W => { const before = w.outerWidth; w.resizeTo(W, 800);
+            if (before != W) await until(() => w.outerWidth != before, 1500);
+            await stabil(() => [w.outerWidth, w.innerWidth, d.documentElement.style.minWidth], 3000); await ruhig(800); };
+          const mail = () => { const a = tm.currentAbout3Pane, ad = a.document, md = a.messageBrowser?.contentDocument;
+            const list = R(ad.getElementById("threadPane")), msg = R(ad.getElementById("messagePane")), tp = d.getElementById("today-pane-panel");
+            const name = md && R([...md.querySelectorAll("#expandedfromBox :is(.recipient-multi-line-name, .recipient-single-line)")].find(e => R(e).width));
+            const date = md && R(md.querySelector("#mcHdrMeta #dateLabel"));
+            const folder = md?.querySelector("#mcHdrMeta .mc-hdr-folder");
+            return { inner: w.innerWidth, list: Math.round(list.width), msg: Math.round(msg.width),
+                     msgRight: Math.round(R(a.browsingContext.embedderElement).left + msg.right),
+                     tpLeft: w.TodayPane.isVisible && R(tp).width ? Math.round(R(tp).left) : null,
+                     name: name ? Math.round(name.width) : 0, nameEnd: name && date ? Math.round(date.left - name.right) : null,
+                     folder: folder && !folder.hidden ? Math.round(R(folder).width) : 0 }; };
+          const sp = tm.currentAbout3Pane.paneLayout.folderPaneSplitter;
+          const tpBefore = w.TodayPane.isVisible;
+          let hidden = false;
+          try {
+            if (w.TodayPane.isVisible) { tpCmd.doCommand(); await ruhig(1500); }
+            await size(1500); out.leiste1500 = mail();
+            await size(200); out.leisteMin = mail();
+            d.getElementById("spacesPinnedButton").click(); hidden = true;
+            await bis(() => w.gSpacesToolbar.isHidden && sp.isCollapsed && !w.__mcSpacesAnimating, "Seitenleiste aus", 3000); await ruhig(800);
+            await size(1500); out.w1500 = mail();
+            await size(900); out.w900 = mail();
+            await size(200); out.min = mail();
+            tpCmd.doCommand(); await ruhig(1500);
+            await size(200); out.today = mail();
+            tpCmd.doCommand(); await ruhig(1500);
+            await size(1500); out.back = mail();
+            const bar = () => { const c = d.getElementById("unifiedToolbarContent"), row = R(c);
+              const lis = [...c.children].filter(l => !l.hidden && l.getAttribute("item-id") != "spacer" && getComputedStyle(l).display != "none" && R(l).width > 0);
+              const overlap = [];
+              for (let i = 1; i < lis.length; i++) if (R(lis[i]).left < R(lis[i - 1]).right - 1) overlap.push(i);
+              return { inner: w.innerWidth, overlap, clipped: lis.filter(l => R(l).right > Math.min(row.right, w.innerWidth) + 1).length }; };
+            await toCalendar(); await size(1500); await size(200); out.kalender = bar();
+            tm.openTab("chat", {}); await ruhig(1500); await size(1500); await size(200);
+            const tb = R(d.getElementById("chat-view-toolbox")), s = R(d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]'));
+            out.chat = { ...bar(), gap: tb?.width && s?.width ? Math.round(s.left - tb.right) : null };
+            tm.closeTab(tm.currentTabInfo);
+          } finally {
+            await toMail();
+            if (hidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1200); }
+            if (w.TodayPane.isVisible != tpBefore) { tpCmd.doCommand(); await ruhig(1000); }
+            await groesse(1500, 900, 800);
+          }
+          return out;""")
+        a, mn, t, b = res.get("w1500", {}), res.get("min", {}), res.get("today", {}), res.get("back", {})
+        w9, lm = res.get("w900", {}), res.get("leisteMin", {})
+        k, c = res.get("kalender", {}), res.get("chat", {})
+        # bei 900 px: die Liste hat schon nachgegeben, die Mail steht noch auf 480 (Reihenfolge Liste vor Mail)
+        order = w9.get("list", 0) < a.get("list", 0) - 20 and abs(w9.get("msg", 0) - 480) <= 2
+        # Untergrenze 700 px (Linux/Windows: Fensterknöpfe in der Toolbar-Zeile, dort höchstens 760)
+        floor = 698 <= mn.get("inner", 0) <= (702 if sys.platform == "darwin" else 760)
+        narrow = (abs(mn.get("list", 0) - 300) <= 1 and mn.get("msg", 0) >= 299 and mn.get("folder") == 0
+                  and mn.get("name", 0) >= 60 and (mn.get("nameEnd") or 0) >= 0)
+        side = abs(lm.get("list", 0) - 300) <= 1 and abs(lm.get("msg", 0) - 300) <= 2 and lm.get("inner", 9999) < 1000
+        today = (t.get("list", 0) >= 299 and t.get("msg", 0) >= 299 and t.get("tpLeft") is not None
+                 and t.get("msgRight", 9999) <= t["tpLeft"] + 1 and t.get("folder") == 0 and t.get("name", 0) >= 60)
+        back = abs(b.get("list", 0) - a.get("list", -9)) <= 1 and b.get("folder", 0) > 0
+        # (Chat mit seiner Today-Pane, falls dort eingeblendet: breiter als 700, aber ohne Knopf unter der Suche)
+        others = (698 <= k.get("inner", 0) <= (702 if sys.platform == "darwin" else 760) and c.get("inner", 9999) < 1000
+                  and all(not x.get("overlap") and not x.get("clipped") for x in (k, c)) and (c.get("gap") is None or c["gap"] >= 0))
+        ok = order and floor and narrow and side and today and back and others
+        return ok, (f"Reihenfolge {order}, Untergrenze {floor}, schmal {narrow}, mit Seitenleiste {side}, Today-Pane {today}, "
+                    f"zurück {back}, Kalender/Chat {others}: {res}")
+    check("Fenster: Breitenautomatik – erst gibt die Mailliste nach, dann die Mail (je bis 300 px), ohne Seitenleiste bis 700 px schmal, Absendername bleibt lesbar, nichts unter der Today-Pane, Kalender und Chat bis 700 px ohne Überlappung", window_width_auto, results)
+
     def toolbar_edges():
         res = m.js("""
           const out = [];

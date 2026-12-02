@@ -9366,6 +9366,7 @@ class CardEnhancer {
     const d = w.document;
     const root = d.documentElement;
     const tabmail = d.getElementById("tabmail");
+    const MIN_WINDOW = 700;
     const FLEX = ["messagePane", "detailsPane", "preferencesContainer", "calendar-task-details-container", "calendarDisplayBox", "conversationsBox"];
     // Elemente im Hauptdokument nur im passenden Tab (ausgeblendete Tabs behalten
     // ihre Breite: der Kalender maß sonst 560×0 px und sperrte die Fensterbreite)
@@ -9423,7 +9424,28 @@ class CardEnhancer {
           }
           const el = doc.getElementById(id);
           if (shown(el)) {
-            const min = parseFloat(el.ownerDocument.defaultView.getComputedStyle(el).minWidth) || 0;
+            const cw = el.ownerDocument.defaultView;
+            const min = parseFloat(cw.getComputedStyle(el).minWidth) || 0;
+            // Mail neben der Liste: beim Verkleinern gibt erst die Mailliste
+            // nach, dann die Mail, je bis zu ihrer Untergrenze (spaces.css,
+            // --mt-list-min / --mt-msg-min). Die Mindestbreite der Mail im CSS
+            // hängt von der Fensterbreite ab, darum zählen beide Spalten
+            // zusammen mit ihren Untergrenzen statt der aktuellen min-width
+            const list = id == "messagePane" && doc.body?.classList.contains("layout-vertical") ? doc.getElementById("threadPane") : null;
+            if (shown(list)) {
+              const bs = cw.getComputedStyle(doc.body);
+              const listW = list.getBoundingClientRect().width;
+              const listMin = Math.min(listW, parseFloat(bs.getPropertyValue("--mt-list-min")) || listW);
+              const msgMin = Math.min(min, parseFloat(bs.getPropertyValue("--mt-msg-min")) || min);
+              // läuft die Mail schon unter die Today-Pane bzw. aus dem Fenster
+              // (Pane im schmalen Fenster eingeblendet), fehlt dieser Platz:
+              // dann wird das Fenster breiter (wie beim Kanban)
+              const tp = d.getElementById("today-pane-panel");
+              const end = shown(tp) ? tp.getBoundingClientRect().left : w.innerWidth;
+              const right = (cw.browsingContext?.embedderElement?.getBoundingClientRect().left || 0) + el.getBoundingClientRect().right;
+              const over = Math.max(0, right - end);
+              return { width: el.getBoundingClientRect().width + listW - over, min: msgMin + listMin, watch: [el, list, tp].filter(Boolean), overflow: true };
+            }
             return { width: el.getBoundingClientRect().width, min, watch: [el] };
           }
         }
@@ -9466,23 +9488,28 @@ class CardEnhancer {
         }
         // (Kanban: der Platz kann kleiner als die Mindestbreite sein, dann wird das Fenster breiter)
         const slack = overflow ? width - min : Math.max(0, width - min);
-        // nie unter 800 px (dann wäre schon die Toolbar zu eng)
-        let value = Math.max(800, Math.round(w.innerWidth - slack));
+        // nie unter 700 px (Untergrenze des Fensters, gemessen mit
+        // ausgeblendeter Seitenleiste; darunter wäre die Toolbar zu eng)
+        let value = Math.max(MIN_WINDOW, Math.round(w.innerWidth - slack));
         // Chat: Kontaktspalte + Chat-Knöpfe + kleinstes Suchfeld (40 px) + was
-        // rechts der Suche liegt müssen nebeneinander passen
+        // rechts der Suche liegt müssen nebeneinander passen; mit
+        // ausgeblendeter Seitenleiste (keine Kontaktspalte) zählt der Platz ab
+        // dem Anfang der Chat-Knöpfe (sonst lief „Available“ unter die Suche)
         if (tabmail?.currentTabInfo?.mode?.name == "chat") {
           const lp = d.getElementById("listPaneBox")?.getBoundingClientRect();
           const tb = d.getElementById("chat-view-toolbox")?.getBoundingClientRect();
           const s = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]')?.getBoundingClientRect();
-          if (lp?.width && tb?.width && s?.width) {
-            value = Math.max(value, Math.ceil(lp.right + 12 + tb.width + 12 + 40 + (w.innerWidth - s.right)));
+          const tog = d.getElementById("spacesPinnedButton")?.getBoundingClientRect();
+          const start = lp?.width ? lp.right + 12 : tog?.width ? tog.right + 12 : tb?.left;
+          if (tb?.width && s?.width && Number.isFinite(start)) {
+            value = Math.max(value, Math.ceil(start + tb.width + 12 + 40 + (w.innerWidth - s.right)));
           }
         }
         // nie breiter als der Bildschirm: auf kleinen Bildschirmen (oder mit
         // Today-Pane) ließe sich das Fenster sonst nicht mehr einpassen
         const screenWidth = w.screen?.availWidth;
         if (screenWidth > 0) {
-          value = Math.min(value, Math.max(800, screenWidth - (w.outerWidth - w.innerWidth)));
+          value = Math.min(value, Math.max(MIN_WINDOW, screenWidth - (w.outerWidth - w.innerWidth)));
         }
         // nur bei echter Änderung schreiben (jedes Setzen gestaltet das Fenster neu)
         if (Math.abs((parseFloat(root.style.minWidth) || 0) - value) >= 2) {

@@ -14081,6 +14081,15 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   display: none !important;
 }
 
+/* schmaler Mailbereich (unter 480 px, Fenster nahe seiner Untergrenze, siehe
+   --mt-msg-min unten): der Ordner weicht, damit der Absendername lesbar
+   bleibt; er steht weiter über der Mailliste und in der Ordnerliste */
+@media (max-width: 479.98px) {
+  #mcHdrMeta .mc-hdr-folder {
+    display: none !important;
+  }
+}
+
 #mcHdrMeta .mc-hdr-folder::before {
   content: "" !important;
   flex: none !important;
@@ -14252,9 +14261,13 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
    und die Mail gibt nach, bis 300 px; während des Ziehens gilt nur 300/300,
    sonst ließ sich die Trennlinie bei wenig Platz (Today-Pane offen, schmales
    Fenster) in keine Richtung bewegen. --mt-msg-want: gewünschte Mailbreite,
-   ohne gezogene Liste wie bisher 480 px */
+   ohne gezogene Liste wie bisher 480 px.
+   Dasselbe gilt beim Verkleinern des Fensters: hookMinWindowWidth
+   (implementation.js) lässt es so schmal werden, bis Liste und Mail an
+   --mt-list-min und --mt-msg-min stehen (Untergrenze des Fensters 700 px) */
 body.layout-vertical {
   --mt-list-min: 300px;
+  --mt-msg-min: 300px;
   --mt-3p-room: calc(100vw - var(--folderPaneSplitter-width, 0px) - 2px);
   --mt-msg-want: clamp(300px, calc(var(--mt-3p-room) - var(--mt-list-want, 0px)), 480px);
 }
@@ -14264,7 +14277,7 @@ body.layout-vertical #threadPane {
 }
 
 body.layout-vertical #messagePane {
-  min-width: max(300px, min(var(--mt-msg-want), calc(var(--mt-3p-room) - var(--mt-list-min)))) !important;
+  min-width: max(var(--mt-msg-min), min(var(--mt-msg-want), calc(var(--mt-3p-room) - var(--mt-list-min)))) !important;
 }
 
 /* Absendername etwas größer, wie bei Apple – einzeilig, notfalls mit „…“ */

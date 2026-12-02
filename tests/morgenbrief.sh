@@ -456,7 +456,8 @@ fi
 # <Datum>“ mit Datum ab heute steht (abgelaufen: Frage kommt wieder; die Zeile zählt dann auch nicht als Antwort).
 # Zuordnung: Fragen-Dateien über die Kennung PVTI_…, Zeilen aus handeln.log nur über einen Titel in „…“, der genau gleich
 # einem Board-Titel ist (Reihen n/m also nie verwechselt); ohne Zuordnung bleibt die Frage. Die Sammelzeile „N Einträge
-# brauchen eine Entscheidung“ nennt keinen Eintrag und bleibt. Board nicht lesbar: alles bleibt, Hinweis „nicht geprüft“.
+# brauchen eine Entscheidung“ ohne Kennung bleibt; mit Kennungen (Tagesroutine, Maintainer über director 2.12.2026)
+# entfällt sie nur, wenn alle genannten Einträge entschieden sind. Board nicht lesbar: alles bleibt, Hinweis „nicht geprüft“.
 # Läuft vor der Festlegung von [handeln]: entfallene Fragen machen die Meldung nicht dringend.
 ENTSCHIEDEN_PY='
 import re, datetime as dt
@@ -504,18 +505,21 @@ if items is None:
     for z in zeilen: print("K\t" + z)
     raise SystemExit
 nach_id = {it.get("id"): it for it in items}
+def nach_kennung(z, k):
+    it = nach_id.get(k.group(0))
+    if it is None: return "nicht mehr auf der Aufgabenliste"
+    if (it.get("status") or "") == "Done": return "erledigt (Done)"
+    rest = z[k.end():].strip(); t = it.get("title") or ""
+    for tk in (t, t[:59]):
+        if tk and rest.startswith(tk): rest = rest[len(tk):].lstrip("…").lstrip(": "); break
+    return entschieden(it.get("body"), heute, rest)
 for z in zeilen:
     grund = None
-    k = re.search(r"\bPVTI_\w+", z)
-    if k:
-        it = nach_id.get(k.group(0))
-        if it is None: grund = "nicht mehr auf der Aufgabenliste"
-        elif (it.get("status") or "") == "Done": grund = "erledigt (Done)"
-        else:
-            rest = z[k.end():].strip(); t = it.get("title") or ""
-            for tk in (t, t[:59]):
-                if tk and rest.startswith(tk): rest = rest[len(tk):].lstrip("…").lstrip(": "); break
-            grund = entschieden(it.get("body"), heute, rest)
+    ks = list(re.finditer(r"\bPVTI_\w+", z))
+    if ks:
+        # Sammelzeile der Tagesroutine mit mehreren Kennungen: entfällt nur, wenn alle Einträge entschieden sind
+        gr = [nach_kennung(z, k) for k in ks]
+        if all(gr): grund = gr[0] if len(gr) == 1 else "alle Einträge entschieden: " + "; ".join(gr)
     else:
         for q in re.findall(r"„([^“]+)“", z):
             treffer = [it for it in items if (it.get("title") or "") == q]

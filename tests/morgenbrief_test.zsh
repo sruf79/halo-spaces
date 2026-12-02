@@ -347,6 +347,22 @@ print "kaputt" > $T/board.json
 A=$(HALO_ABN_FRAGEN=$T/fr-e.md HALO_AUF_FRAGEN=$T/af-e.md HALO_MB_WINDOWS=success lauf $SO $T/e2.md)
 EA2=$(sed -n '/<summary>Morgenbrief: alle Zeilen</,/<\/details>/p' $T/e2.md)
 pruefe "Board nicht lesbar: alle Fragen bleiben, Hinweis „nicht geprüft“" '[[ $(print -r -- $EA2 | grep -cE "Frage beantwortet|wartet bewusst|nicht mehr auf der Liste|Seitenleiste 4/5|Seitenleiste 5/5") == 5 ]] && grep -q "Fragen gegen die Aufgabenliste: nicht geprüft" $T/e2.md && ! grep -q "Schon entschieden" $T/e2.md'
+# Kennung aus der Tagesroutine (Maintainer über director 2.12.2026: „ja ich folge deiner empfehlung“): Designfrage mit
+# Kennung „Designfrage: <Kennung> <Titel>: <Frage>“, Sammelzeile mit allen Kennungen; ohne Kennung wie bisher
+cp $T/board-e.json $T/board.json
+print -l -- "2026-11-14 20:00:00 tagesroutine Designfrage: PVTI_e1 Mail: Frage beantwortet: A oder B?" \
+  "2026-11-14 20:01:00 tagesroutine Designfrage: PVTI_e2 Mail: nur Entscheidung fehlt: Soll X so bleiben?" \
+  "2026-11-14 20:02:00 tagesroutine Tagesroutine 2026-11-14: 2 Einträge brauchen eine Entscheidung (PVTI_e1, PVTI_e2) – Bericht ~/halo-berichte/2026-11-14-tagesroutine.md" \
+  "2026-11-14 20:03:00 tagesroutine Tagesroutine 2026-11-14: 4 Einträge brauchen eine Entscheidung (PVTI_e1, PVTI_e6) – Bericht ~/halo-berichte/2026-11-14-tagesroutine.md" \
+  "2026-11-14 20:04:00 tagesroutine Tagesroutine 2026-11-14: 3 Einträge brauchen eine Entscheidung – Bericht ~/halo-berichte/2026-11-14-tagesroutine.md" > $T/nacht/handeln.log
+A=$(HALO_MB_WINDOWS=success lauf $SO $T/k.md)
+KA=$(sed -n '/<summary>Morgenbrief: alle Zeilen</,/<\/details>/p' $T/k.md)
+KE=$(sed -n '/<summary>Schon entschieden, nicht mehr gefragt</,/<\/details>/p' $T/k.md)
+pruefe "Kennung: Designfrage mit Kennung, beantwortet – entfällt; offen – bleibt" '! print -r -- $KA | grep -q "Frage beantwortet" && print -r -- $KE | grep -q "Frage beantwortet" && print -r -- $KA | grep -q "nur Entscheidung fehlt"'
+pruefe "Kennung: Sammelzeile bleibt, solange einer ihrer Einträge offen ist" 'print -r -- $KA | grep -q "2 Einträge brauchen eine Entscheidung" && ! print -r -- $KE | grep -q "2 Einträge"'
+pruefe "Kennung: Sammelzeile entfällt, wenn alle ihre Einträge entschieden sind" '! print -r -- $KA | grep -q "4 Einträge" && print -r -- $KE | grep -q "4 Einträge"'
+pruefe "Kennung: Sammelzeile ohne Kennung bleibt wie bisher" 'print -r -- $KA | grep -q "3 Einträge brauchen eine Entscheidung" && ! print -r -- $KE | grep -q "3 Einträge"'
+pruefe "Kennung: Kurzfassung ohne Kennung" '[[ -s $T/k.md ]] && ! sed -n "/^## Kurzfassung/,/^## Details/p" $T/k.md | grep -q PVTI_'
 # nur entfallene Fragen (e1 beantwortet, e4 wartet bewusst): keine Meldung „handeln“
 cp $T/board-e.json $T/board.json; rm -f $T/nacht/handeln.log
 print -l -- "- 2026-11-14 20:00 | v3.27.1 | PVTI_e1 | Mail: Frage beantwortet | A oder B?" \

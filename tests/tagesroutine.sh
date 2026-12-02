@@ -760,21 +760,30 @@ design_zuerst() {
 }
 # Designfragen sofort aufs iPhone (Maintainer 14.11.2026: „wenn unklarheiten bezüglich design auftreten die ich
 # sofort entscheiden muss möchte ich die nachricht aufs iphone geschickt haben“). designfrage_melden <Art> <Titel>
-# <Ergebniszeile>: bei „vorschau …“ (immer) und bei „entscheidung …“ eines Design-Eintrags sofort eine
+# <Ergebniszeile> [<Kennung>]: bei „vorschau …“ (immer) und bei „entscheidung …“ eines Design-Eintrags sofort eine
 # [handeln]-Meldung über push() (lauf-hilfen.zsh), Ausgabe „sofort“; sonst nichts (Meldung am Tagesende wie bisher).
+# Mit Kennung des Board-Eintrags (Maintainer über director 2.12.2026: „ja ich folge deiner empfehlung“) steht die Zeile
+# wie kennung_titel im Morgenbrief: „Designfrage: <Kennung> <Titel>: <Frage>“; ohne Kennung unverändert.
 designfrage_melden() {
-  local art=$1 titel=$2 z=$3 rest link frage
+  local art=$1 titel=$2 z=$3 rest link frage kopf="Designfrage „$2“"
+  [[ -n $4 ]] && kopf="Designfrage: $4 $2"
   case $z in
     vorschau\ *)
       rest=${z#vorschau }; rest=${rest#*[[:space:]]}          # <id> weg
       link=${rest%%[[:space:]]*}; frage=${rest#$link}; frage=${frage# }
-      push "Designfrage „$titel“: ${frage:-siehe Eintrag} – Bilder: ${link:-fehlt}" tagesroutine handeln
+      push "$kopf: ${frage:-siehe Eintrag} – Bilder: ${link:-fehlt}" tagesroutine handeln
       print sofort ;;
     entscheidung*)
       [[ $art == design ]] || return 0
-      push "Designfrage „$titel“: ${${z#entscheidung}# }" tagesroutine handeln
+      push "$kopf: ${${z#entscheidung}# }" tagesroutine handeln
       print sofort ;;
   esac
+}
+
+# entscheidung_kennungen <Kennung …>: „ (PVTI_a, PVTI_b)“ für die Sammelzeile in handeln.log, damit der Morgenbrief sie gegen
+# die Aufgabenliste prüfen kann (Maintainer über director 2.12.2026); ohne Kennungen nichts (Zeile wie bisher)
+entscheidung_kennungen() {
+  (( $# )) && print -r -- " (${(j:, :)@})"
 }
 
 # =================================== Trockenlauf ===================================
@@ -847,6 +856,7 @@ uhr() { date -j -f '%F %H:%M' "$TAG $1" +%s }
 LETZTER=$(uhr $KONF[LETZTER_BEGINN])
 HART=$(uhr $KONF[ENDE])
 VERWAIST_N=0   # verwaiste Test-Thunderbird, die verwaiste_tb_beenden heute beendet hat
+typeset -a ENTSCHEIDUNG_IDS   # Kennungen der Einträge mit „entscheidung“ für die Sammelzeile
 ENDGRUND= ERLEDIGT=0 ZURUECK=0 ENTSCHEIDUNG_NOETIG=0 FABLE_LAEUFE=0 N=0 SPAR_MESSUNG= DESIGNFRAGEN=
 RUT_INFO= RUT_ERG=   # Release unter Tage (Maintainer 15.11.2026)
 TR_STAND= TR_BIS=0 TR_INFO= TR_VERSUCHE=0 TR_RC=0   # Tag-Release (Probe 3.–9.12.2026): Stand leer|warten|fertig, nächster Versuch
@@ -1165,7 +1175,7 @@ Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, 
     [[ -n $EID ]] && print -r -- "$EID	$ERGZ" >> $DIR/$TAG-tagesroutine-erledigt.txt
     case $ERGW in
       erledigt)       ERLEDIGT=$((ERLEDIGT + 1)); pruef_pushen ;;
-      entscheidung)   ENTSCHEIDUNG_NOETIG=$((ENTSCHEIDUNG_NOETIG + 1)) ;;
+      entscheidung)   ENTSCHEIDUNG_NOETIG=$((ENTSCHEIDUNG_NOETIG + 1)); [[ -n $EID ]] && ENTSCHEIDUNG_IDS+=($EID) ;;
       nichts_passend)
         # kein Ende: ohne Claude bis zur nächsten vollen Stunde warten, Kontingent neu lesen, neu entscheiden
         w=$(nichts_passend_weiter $(date +%s) $LETZTER)
@@ -1317,14 +1327,14 @@ Ergebnisdatei: $ERG (eine Zeile, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-ta
   [[ -n $ROT ]] && ROT_GEMELDET=$ROT
   print -r -- "$ID	$(head -1 $ERG 2>/dev/null)" >> $DIR/$TAG-tagesroutine-erledigt.txt
   # Designfragen sofort melden, die Routine arbeitet danach mit dem nächsten Eintrag weiter
-  if [[ $(designfrage_melden $ART "$TITEL" "$(head -1 $ERG 2>/dev/null)") == sofort ]]; then
+  if [[ $(designfrage_melden $ART "$TITEL" "$(head -1 $ERG 2>/dev/null)" $ID) == sofort ]]; then
     DESIGNFRAGEN=$(( ${DESIGNFRAGEN:-0} + 1 )); log "Designfrage zu $ID sofort aufs iPhone gemeldet"
     (( rc == 9 )) && { ENDGRUND="Limit erreicht"; break }
     continue
   fi
   case $(head -1 $ERG 2>/dev/null) in
     erledigt*)    ERLEDIGT=$((ERLEDIGT + 1)); pruef_pushen ;;
-    entscheidung*) ENTSCHEIDUNG_NOETIG=$((ENTSCHEIDUNG_NOETIG + 1)) ;;
+    entscheidung*) ENTSCHEIDUNG_NOETIG=$((ENTSCHEIDUNG_NOETIG + 1)); [[ -n $ID ]] && ENTSCHEIDUNG_IDS+=($ID) ;;
     fable*)
       # Fable-Regel: nur weit unter dem Soll, 5-Stunden-Fenster unter FABLE_5H_MAX, nacheinander, höchstens FABLE_JE_LAUF;
       # im Volldampf ohne Soll-Bedingung, 5-Stunden-Fenster unter FABLE_5H_MAX_VOLLDAMPF, „Fable only“ höchstens FABLE_WOCHE_MAX
@@ -1385,7 +1395,7 @@ log "Kontingent Ende: $K_ENDE"
 log "Ende: $ENDGRUND"
 bericht_schreiben "$ERLEDIGT erledigt"
 if (( ENTSCHEIDUNG_NOETIG )); then
-  push "Tagesroutine $TAG: $ENTSCHEIDUNG_NOETIG Einträge brauchen eine Entscheidung${DESIGNFRAGEN:+ (dazu $DESIGNFRAGEN Designfragen, schon gemeldet)} – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine handeln
+  push "Tagesroutine $TAG: $ENTSCHEIDUNG_NOETIG Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_IDS)${DESIGNFRAGEN:+ (dazu $DESIGNFRAGEN Designfragen, schon gemeldet)} – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine handeln
 else
   push "Tagesroutine $TAG: $ERLEDIGT erledigt, $ZURUECK zurück${DESIGNFRAGEN:+, $DESIGNFRAGEN Designfragen (schon gemeldet)}, Ende: $ENDGRUND – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine
 fi

@@ -331,6 +331,24 @@ pruefe "Designer: entscheidung eines Design-Eintrags sofort" "$(dm design 'Sideb
   'push \[handeln\] Designfrage „Sidebar: Schrift“: Größe wie Mail oder wie Kalender\?' '^sofort$'
 pruefe "Designer: entscheidung ohne Design bleibt fürs Tagesende (keine Meldung)" "$(dm komplex 'Code: Module' 'entscheidung Reihenfolge?'; print ende)" '^ende$'
 pruefe "Designer: erledigt meldet nichts" "$(dm design 'X' 'erledigt abc123'; print ende)" '^ende$'
+# Kennung des Board-Eintrags in handeln.log (Maintainer über director 2.12.2026: „ja ich folge deiner empfehlung“):
+# mit Kennung „Designfrage: <Kennung> <Titel>: <Frage>“ wie kennung_titel im Morgenbrief, ohne Kennung unverändert
+pruefe "Kennung: vorschau mit Kennung schreibt „Designfrage: <Kennung> <Titel>: <Frage>“ nach handeln.log" \
+  "$(dm design 'Mail-Toolbar: Spacer' 'vorschau PVTI_x https://claude.ai/artifact/abc Welche Variante, A oder B?' PVTI_x >/dev/null; <$T/handeln.log)" \
+  'tagesroutine Designfrage: PVTI_x Mail-Toolbar: Spacer: Welche Variante, A oder B\? – Bilder: https://claude.ai/artifact/abc$'
+pruefe "Kennung: entscheidung eines Design-Eintrags mit Kennung" \
+  "$(dm design 'Sidebar: Schrift' 'entscheidung Größe wie Mail?' PVTI_k7 >/dev/null; <$T/handeln.log)" \
+  'tagesroutine Designfrage: PVTI_k7 Sidebar: Schrift: Größe wie Mail\?$'
+pruefe "Kennung: ohne Kennung bleibt die Zeile wie bisher" \
+  "$(dm design 'Sidebar: Farbe' 'entscheidung Grau oder Blau?' >/dev/null; tail -1 $T/handeln.log)" \
+  'tagesroutine Designfrage „Sidebar: Farbe“: Grau oder Blau\?$'
+eval "$(sed -n '/^entscheidung_kennungen()/,/^}/p' $SKRIPT)"
+pruefe "Kennung: Sammelzeile nennt die Kennungen, ohne Kennungen nichts" \
+  "$(print -r -- "[$(entscheidung_kennungen PVTI_a PVTI_b)]"; print -r -- "[$(entscheidung_kennungen)]")" '^\[ \(PVTI_a, PVTI_b\)\]$' '^\[\]$'
+pruefe "Kennung: Sammelzeile und Designfrage geben die Kennung weiter, beide Eintragsrunden merken sie" \
+  "$(print -r -- $(grep -cF 'Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_IDS)' $SKRIPT) \
+    $(grep -cF 'ENTSCHEIDUNG_IDS+=' $SKRIPT) $(grep -cF 'designfrage_melden $ART "$TITEL" "$(head -1 $ERG 2>/dev/null)" $ID' $SKRIPT))" \
+  '^1 2 1$'
 pruefe "Designer: Auftrag kennt vorschau, Einstufung design und den Designer-Auftrag" "$(<$REPO/tests/tagesroutine-auftrag.md)" \
   'vorschau <id> <Link> <Frage>' '<komplex\|routine\|design>' 'tests/designer-auftrag.md' 'SOFORT als' 'kein Design-Eintrag'
 pruefe "Designer: Eintragsrunde gibt Design-Einträgen den Designer-Kopf" "$(grep -c 'Design-Eintrag: Du bist der Director' $SKRIPT)" '^1$'

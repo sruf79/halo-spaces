@@ -500,7 +500,7 @@ mkdir -p $T/tr-repo/tests $T/tr-nacht
 tv() {   # <Zeile der Vorprüfung> <Ergebnis der Runde|-> → Zustand, Runden, Meldungen
   print -r -- "print -r -- ${(q)1}" > $T/tr-repo/tests/release-unter-tage.sh
   (
-    typeset -A KONF E; KONF=(TAGREL_ABSTAND 15) E=(M_KOMPLEX opus); typeset -a ABSCHNITTE MODELLE_GENUTZT
+    typeset -A KONF E; KONF=(TAGREL_ABSTAND 15) E=(M_KOMPLEX ${TV_M:-opus}); typeset -a ABSCHNITTE MODELLE_GENUTZT
     TR_STAND= TR_BIS=0 TR_INFO= TR_VERSUCHE=0 TR_RC=0 REPO=$T/tr-repo DIR=$T/tr-nacht TAG=2026-12-03 LOG=/dev/null RUNDEN=0 PUSHES=0
     log() { :; }; kopf() { print KOPF }; push() { PUSHES=$((PUSHES + 1)); print -r -- "PUSH $1" }
     runde() { RUNDEN=$((RUNDEN + 1)); print -r -- "RUNDE $1: ${${2#*JETZT: }%%.*}"; [[ $ERGEBNIS != - ]] && print -r -- $ERGEBNIS > $DIR/$TAG-tag-release.erg; return 0 }
@@ -514,6 +514,13 @@ pruefe "Versuch: Vorprüfung OK → eine Tag-Release-Runde über runde(), Releas
   "$(tv 'OK: Bedingungen erfüllt (Tag-Release, 3 Commits mit Produktcode; letztes Release v3.40.0)' 'release 3.41.0 abc1234')" \
   '^RUNDE opus: Tag-Release-Runde \(Abschnitt „Tag-Release“ des Auftrags\)' 'PUSH Tagesroutine 2026-12-03: Tag-Release 3\.41\.0 veröffentlicht' \
   '^stand=fertig runden=1 pushes=1 .*abschnitte=1' 'Runde: release 3\.41\.0 abc1234'
+# Modell der Tag-Release-Runde: immer Opus (docs/alltagsmodus.md „Modelle je Stelle und Sitzung“: Nachtlauf bzw. Abnahme
+# und Aufräumen nach dem Release „Opus, nie darunter“), nicht die Modellwahl der letzten Entscheidung (Sparmodus: haiku;
+# Warten wegen Sollkurve oder 5-Stunden-Fenster: „-“)
+pruefe "Versuch: Sparmodus (M_KOMPLEX haiku) → Tag-Release-Runde trotzdem mit opus" \
+  "$(TV_M=haiku tv 'OK: Bedingungen erfüllt (x)' 'release 3.41.0 abc1234')" '^RUNDE opus: Tag-Release-Runde' '^stand=fertig runden=1 pushes=1'
+pruefe "Versuch: Warten (M_KOMPLEX -) → Tag-Release-Runde trotzdem mit opus" \
+  "$(TV_M=- tv 'OK: Bedingungen erfüllt (x)' 'release 3.41.0 abc1234')" '^RUNDE opus: Tag-Release-Runde' '^stand=fertig runden=1 pushes=1'
 pruefe "Versuch: belegt → keine Runde, nächster Versuch in 15 Min." "$(tv 'ABBRUCH: neon belegt: Testlauf (halo_test.py o. ä.) – kein Tag-Release' -)" \
   '^stand=warten runden=0 pushes=0 warten=15min' 'Vorprüfung 1: neon belegt: Testlauf .* nächster Versuch'
 pruefe "Versuch: Kontingent über Soll → keine Runde, heute aus" "$(tv 'ABBRUCH: Kontingent: Woche 50 % liegt 11 Punkte über dem Soll 39 % (höchstens 10) – kein Tag-Release' -)" \

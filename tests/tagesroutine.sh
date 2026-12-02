@@ -1012,8 +1012,11 @@ tagrel_versuch() {
   TR_STAND=fertig
   rm -f $erg
   (( ${ABSCHNITTE[(Ie)$md]} )) || ABSCHNITTE+=($md)
-  MODELLE_GENUTZT+=("Tag-Release-Runde $TR_VERSUCHE: $E[M_KOMPLEX]")
-  runde $E[M_KOMPLEX] "$(kopf)
+  # Modell immer opus (docs/alltagsmodus.md „Modelle je Stelle und Sitzung“: Releases im Nachtlauf und Abnahme nach dem
+  # Release „Opus, nie darunter“), nicht E[M_KOMPLEX] der letzten Entscheidung: das wäre im Sparmodus haiku und beim
+  # Warten (Sollkurve, 5-Stunden-Fenster) „-“; ob das Kontingent ein Tag-Release erlaubt, prüft schon die Vorprüfung
+  MODELLE_GENUTZT+=("Tag-Release-Runde $TR_VERSUCHE: opus")
+  runde opus "$(kopf)
 
 JETZT: Tag-Release-Runde (Abschnitt „Tag-Release“ des Auftrags). Keinen Eintrag der Liste bearbeiten. Vorprüfung (Skript, $(date +%H:%M)): $v
 Das Skript tests/release-unter-tage.sh --tag muss vor 15:00 aufgerufen werden. Ergebnisdatei Tag-Release: $erg. Berichtsabschnitt: $md." \

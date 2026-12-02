@@ -52,6 +52,9 @@ export HALO_LAUF=tagesroutine
 #   Eintrag decken (SPAR_KOSTEN_JE_EINTRAG, ab 3 Messungen deren Mittel), sonst bis zur vollen Stunde
 #   warten; nur SPAR_MODELL, nur Einträge, die es sicher schafft, höchstens SPAR_MAX_EINTRAEGE_TAG je Tag
 #   bis 3 gemessen sind; Messungen in ~/halo-nacht/tagesroutine-spar.tsv (HALO_SPAR_DATEI).
+#   Design-Ausnahme (Maintainer „Ja“ 2.12.2026): steht das heutige Datum in ~/halo-nacht/design-ausnahme.txt
+#   (HALO_DESIGN_AUSNAHME; eine Zeile JJJJ-MM-TT, „#“ Kommentar), bearbeitet der Sparmodus Einträge „design“ mit
+#   MODELL_STARK (eine Plan-Runde, falls noch kein Plan); alle anderen Einträge bleiben im Sparmodus.
 #   < −WEIT_DARUNTER → alle mit Opus (Fable nur nach Regel); sonst komplexe Opus, Routine Sonnet.
 #   Im Volldampf zusätzlich der Fenster-Takt (18.11.2026, fenster_takt in lauf-hilfen.zsh, wie der Auslastungswächter):
 #   5-Stunden-Fenster über verstrichenem Anteil + FENSTER_RESERVE (25) → nichts Neues, bis der Takt aufholt (höchstens volle Stunde).
@@ -407,6 +410,21 @@ else:
                    GRUND="5-Stunden-Fenster %.0f %% ≥ %g %% – nichts Neues, Fensterende %s%s, nächster Versuch %s" % (
                        h5, h5max, fe.strftime("%H:%M"), "" if ende else " (unbekannt, %g Min.)" % zahl("K_PAUSE_OHNE_ENDE", 60),
                        bis.strftime("%H:%M")))
+# Design-Ausnahme (Maintainer „Ja“ 2.12.2026, über director): nur im Sparmodus (0 < Abstand ≤ SPAR_MAX, Rate > 0, kein
+# 5-Stunden-Fenster, kein Volldampf) und nur an einem Datum aus design-ausnahme.txt (eine Zeile JJJJ-MM-TT, „#“ Kommentar):
+# Einträge der Art „design“ mit MODELL_STARK (D_KOMPLEX), alle anderen bleiben im Sparmodus (Schleife: design_ausnahme_pruefen)
+da = "nein"
+if not volldampf and aus.get("STUFE", "").startswith("Sparmodus") and aus.get("ENTSCHEIDUNG") in ("spar", "spar_warten", "nichts") \
+   and (fl(aus.get("SPAR_RATE", "0")) or 0.0) > 0:
+    try:
+        with open(e.get("K_DESIGN_AUSNAHME", ""), encoding="utf-8") as f:
+            if jetzt.strftime("%Y-%m-%d") in {z.split("#")[0].strip() for z in f}:
+                da = "ja"
+    except OSError:
+        pass
+aus["DESIGN_AUSNAHME"] = da
+if da == "ja":
+    aus["D_KOMPLEX"] = stark
 for k, v in aus.items():
     print("%s=%s" % (k, v))
 '
@@ -467,6 +485,7 @@ entscheiden() {
     K_MODELL_STARK=$KONF[MODELL_STARK] K_MODELL_ROUTINE=$KONF[MODELL_ROUTINE] \
     K_VOLLDAMPF=$VD K_FABLE_5H_MAX_VOLLDAMPF=$KONF[FABLE_5H_MAX_VOLLDAMPF] K_FABLE_WOCHE_MAX=$KONF[FABLE_WOCHE_MAX] \
     K_FABLE_WOCHE=${${K_FABLE##*=}%\%} \
+    K_DESIGN_AUSNAHME=${HALO_DESIGN_AUSNAHME:-$DIR/design-ausnahme.txt} \
     K_WOCHENANKER=$(wochenanker_datei) K_KONT_JSON=${HALO_KONTINGENT_JSON:-$KONT_JSON} python3 -I -c "$WOCHE_DEF_PY$FENSTER_DEF_PY$ENTSCHEID_PY")
   # Kontingent-Drossel (Maintainer 19.11.2026, drossel_stufe in lauf-hilfen.zsh, dieselbe Stufe wie der Auslastungswächter):
   # seit 20.11.2026 Verbrauch gegen vergangene Zeit der Kalenderwoche (kontingent.json dieses Laufs);
@@ -735,6 +754,10 @@ fi
 designer_modell() {
   [[ ${1:l} == *(opus|fable)* ]] && print -r -- $1
 }
+# Design-Ausnahme (Maintainer „Ja“ 2.12.2026): design_zuerst <1|leer> filtert Planzeilen (id, Art, Titel) auf die Art „design“
+design_zuerst() {
+  if [[ -n $1 ]]; then awk -F'\t' '$2 == "design"'; else cat; fi
+}
 # Designfragen sofort aufs iPhone (Maintainer 14.11.2026: „wenn unklarheiten bezüglich design auftreten die ich
 # sofort entscheiden muss möchte ich die nachricht aufs iphone geschickt haben“). designfrage_melden <Art> <Titel>
 # <Ergebniszeile>: bei „vorschau …“ (immer) und bei „entscheidung …“ eines Design-Eintrags sofort eine
@@ -772,6 +795,7 @@ if [[ -n $TROCKEN ]]; then
   print -r -- "Tag-Release: $(tagrel_text $(python3 -I -c 'import sys,datetime as d;print(int(d.datetime.fromisoformat(sys.argv[1]).timestamp()) if sys.argv[1] else int(d.datetime.now().timestamp()))' "${HALO_JETZT:-}") $E[TAG])"
   print "Modellwahl:   komplexe Einträge: $E[M_KOMPLEX], Routine: $E[M_ROUTINE]; Fable: $( [[ $E[FABLE] == ja ]] && print "erlaubt ($KONF[MODELL_FABLE], nur nach Opus-Fehlschlag, nacheinander, höchstens $KONF[FABLE_JE_LAUF])" || print nein ); Fable-Woche: ${K_FABLE:-nicht lesbar}"
   print "Designer:     Einträge „design“ $( m=$(designer_modell $E[M_KOMPLEX]) && print "mit $m (Director beauftragt den Designer, Designfragen sofort aufs iPhone)" || print "heute nicht (Modellstufe $E[M_KOMPLEX] unter Opus)" )"
+  print -r -- "Design-Ausnahme: $E[DESIGN_AUSNAHME]$( [[ $E[DESIGN_AUSNAHME] == ja ]] && print -rn -- " (${HALO_DESIGN_AUSNAHME:-~/halo-nacht/design-ausnahme.txt}: heute Einträge „design“ mit $E[D_KOMPLEX], übrige Einträge Sparmodus)")"
   [[ -n $E[SPAR_RATE] ]] && print -r -- "Sparen:       $(spar_zeile); Modell $E[SPAR_MODELL]; Messungen $SPAR_DATEI"
   [[ $VD == ja ]] && print -r -- "Drossel:      ${E[DROSSEL]:-Woche nicht lesbar, keine Drossel}$( (( DROSSEL_STUFE == 2 )) && print -r -- " (diese Runde läuft, die nächste wird ausgesetzt)")"
   drossel_anwenden
@@ -781,6 +805,8 @@ if [[ -n $TROCKEN ]]; then
     print "              tagesroutine $E[PAUSE_BIS] 5-Stunden-Fenster ${K_5H} % ≥ $KONF[FUENF_STUNDEN_MAX] %, keine neuen Einträge"
   fi
   if g=$(pause_aktiv tagesroutine); then print "Pause aktiv:  $g"; else print "Pause aktiv:  nein"; fi
+  [[ $E[FENSTER] == ja && $E[DESIGN_AUSNAHME] == ja ]] && \
+    print -r -- "Würde:        Design-Ausnahme: einmal Plan-Runde mit $E[D_KOMPLEX] (ohne Plan), dann nur Einträge „design“ mit $E[D_KOMPLEX]; sonst wie folgt"
   if [[ $E[FENSTER] != ja && -n $E[WARTE_START] ]]; then
     print "Würde:        ohne Claude warten bis ${${E[WARTE_START]}[12,16]} (Beginn ohne Volldampf), dann neu entscheiden"
   elif [[ $E[FENSTER] != ja ]]; then
@@ -1027,6 +1053,21 @@ tagrel_schritt() {
 }
 
 # offene Zeilen des aktuellen Plans: ohne Kommentare, Leerzeilen und heute schon Bearbeitetes
+# Design-Ausnahme nach entscheiden (E[DESIGN_AUSNAHME]=ja nur im Sparmodus an einem freigegebenen Datum): offener
+# Design-Eintrag im Plan, oder noch kein Plan und heute noch keine Ausnahme-Plan-Runde → Entscheidung „neu“ mit D_KOMPLEX,
+# NUR_DESIGN=1 (nur Einträge „design“); sonst bleibt alles beim Sparmodus
+NUR_DESIGN= DA_GEPLANT=
+design_ausnahme_pruefen() {
+  NUR_DESIGN=
+  if [[ $E[DESIGN_AUSNAHME] != ja ]]; then log "Design-Ausnahme: nein"; return 0; fi
+  if [[ -n $GEPLANT ]]; then
+    [[ -n $(offene_planzeilen | design_zuerst 1 | head -1) ]] || { log "Design-Ausnahme: ja – kein offener Eintrag „design“ im Plan, weiter Sparmodus"; return 0 }
+  elif [[ -n $DA_GEPLANT ]]; then
+    log "Design-Ausnahme: ja – Plan-Runde der Ausnahme heute schon gelaufen, weiter Sparmodus"; return 0
+  fi
+  NUR_DESIGN=1 E[ENTSCHEIDUNG]=neu E[M_KOMPLEX]=$E[D_KOMPLEX] E[M_ROUTINE]=$E[D_KOMPLEX]
+  log "Design-Ausnahme: ja – Einträge „design“ mit $E[D_KOMPLEX], übrige Einträge Sparmodus"
+}
 offene_planzeilen() {
   grep -v -e '^#' -e '^[[:space:]]*$' $PLAN 2>/dev/null \
     | grep -vFf <(cut -f1 $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null; print -- '@@')
@@ -1077,6 +1118,7 @@ while true; do
   fi
   # Kontingent vor jedem neuen Eintrag
   entscheiden; drossel_anwenden; log "Kontingent: $(kontingent_zeile)"
+  design_ausnahme_pruefen
   # --- Kontingentgrenzen (über dem Soll > SPAR_MAX, 5-Stunden-Fenster, Sparmodus noch nicht angespart):
   # ohne Claude warten (bis zur vollen Stunde bzw. zum Fensterende), dann neu entscheiden; nur bis LETZTER_BEGINN ---
   if [[ $E[ENTSCHEIDUNG] == (warten|spar_warten) ]]; then
@@ -1170,6 +1212,7 @@ Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, 
     FP_RUNDE=$FP_NEU FP_START=$(date +%s)
     # Plan-Runde: Commits durchsehen, Liste laden, Plan schreiben (komplexe zuerst). Ab der zweiten Runde
     # (vorheriger Plan abgearbeitet, Maintainer 13.11.2026) eigene Dateien und heute Bearbeitetes ausgeschlossen
+    [[ -n $NUR_DESIGN ]] && DA_GEPLANT=1
     PLANRUNDE=$((PLANRUNDE + 1))
     if (( PLANRUNDE == 1 )); then
       PLANMD=$DIR/$TAG-tagesroutine-plan.md UEB="## Plan" NEUPLAN= PTXT=$DIR/$TAG-tagesroutine-plan.txt
@@ -1226,7 +1269,7 @@ Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen E
   fi
 
   # nächster offener Eintrag aus dem Plan (Spalten: id, komplex|routine, Titel)
-  ZEILE=$(offene_planzeilen | head -1)
+  ZEILE=$(offene_planzeilen | design_zuerst $NUR_DESIGN | head -1)
   if [[ -z $ZEILE ]]; then
     # Plan abgearbeitet (Maintainer 13.11.2026, „Ja“): kein Ende, sondern wie nach „nichts_passend“ ohne Claude
     # bis zur nächsten vollen Stunde warten, dann Kontingent neu lesen und neu planen (nur vor LETZTER_BEGINN).

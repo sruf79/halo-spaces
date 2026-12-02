@@ -24632,7 +24632,13 @@ Neu
             w.focus(); await till(() => Services.focus.activeWindow == w, 3000); tree.focus(); await ruhig(400);
             out.focused = Services.focus.activeWindow == w && (d.activeElement == tree || tree.contains(d.activeElement));
             out.rule = /treechildren::-moz-tree-row\(current, focus\)\s*\{\s*outline: none !important/.test(await (await fetch(`resource://mailcards/theme.css`)).text());
-            const px1 = await pixels({ left: tr.left, top, width: 12, height: rh });
+            // ohne den Schatten der Seitenleiste auf der Liste (gewollt, E43; eigene Prüfung „Fenster: Kanten zwischen
+            // Bereichen …“): sein Verlauf über den linken 18 px sähe sonst wie ein Rand aus
+            const ohneSchatten = d.createElementNS("http://www.w3.org/1999/xhtml", "style");
+            ohneSchatten.textContent = "#calendarDisplayBox::before { display: none !important; }";
+            d.documentElement.append(ohneSchatten);
+            let px1;
+            try { await ruhig(150); px1 = await pixels({ left: tr.left, top, width: 12, height: rh }); } finally { ohneSchatten.remove(); }
             out.edge = [px1(0, rh / 2), px1(4, rh / 2), px1(6, 0), px1(6, 3)];
             // ohne Auswahl: Text der überfälligen Zeile rot
             tree.mTreeView.selection.clearSelection(); await ruhig(600);

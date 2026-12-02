@@ -19675,6 +19675,60 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Today-Pane: Kopf aufgeräumt – oben nur der Today-Knopf, „Today“ mittig zwischen Mini-Kalender und Liste, „+“ fest mittig unten unter der Liste (Mail, Aufgaben, Adressbuch, Chat, Einstellungen)", today_head_tidy, results)
 
+    def today_glass_edge():
+        # Glasrand der Terminliste (Maintainer 23.11.2026, Variante A „auch für die today pane am oberen und unteren ende
+        # der liste von events“): wo die Liste weiterläuft, verschwimmt der Inhalt auf 26 px und blendet zum Grund der
+        # Karte aus – oben nur gescrollt, unten nur, solange unten noch Termine verborgen sind; ganz oben bzw. ganz
+        # unten nichts. Keine Schattenkante (über der Liste liegt nichts). Der Streifen nimmt keinen Platz (die Zeilen
+        # springen beim Einblenden nicht) und die oberste Bildzeile der Karte hat gescrollt die Farbe des Grunds.
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(), added = [];
+          for (let i = 0; i < 30; i++) { const e = new CalEvent(); e.title = "Halo Glas " + i; e.calendar = c; const s = today(); s.isDate = false; s.hour = 8 + (i % 9); s.day += 1 + Math.floor(i / 4);
+            const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en; added.push(await c.addItem(e)); }
+          const out = {};
+          try {
+            await toMail(); const cmd = d.getElementById("calendar_toggle_todaypane_command"), was = w.TodayPane?.isVisible;
+            if (!was) cmd.doCommand();
+            await bis(() => w.TodayPane?.isVisible && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane offen", 3000);
+            const agenda = d.getElementById("agenda");
+            await bis(() => agenda.scrollHeight > agenda.clientHeight + 150, "Liste länger als die Karte", 6000); await ruhig(300);
+            const P = k => { const s = getComputedStyle(agenda, k); return { content: s.content, pos: s.position, h: s.height, bf: s.backdropFilter, mask: s.maskImage != "none", shadow: s.boxShadow, bg: s.backgroundImage.startsWith("linear-gradient") }; };
+            const zustand = () => ({ scrolled: agenda.hasAttribute("data-mc-scrolled"), more: agenda.hasAttribute("data-mc-more"), vor: P("::before"), nach: P("::after") });
+            const roll = async y => { agenda.scrollTop = y; agenda.dispatchEvent(new w.Event("scroll")); await ruhig(300); };
+            await roll(0); out.oben = zustand();
+            await roll(137); out.mitte = zustand();
+            // kein Sprung: Lage der Zeilen mit und ohne Streifen gleich
+            const lage = () => [...agenda.children].slice(0, 6).map(li => Math.round((li.getBoundingClientRect().top) * 10) / 10);
+            const mit = lage(); agenda.removeAttribute("data-mc-scrolled"); agenda.removeAttribute("data-mc-more"); await ruhig(100);
+            const ohne = lage(); await roll(137); out.sprung = mit.map((v, i) => Math.round((v - ohne[i]) * 10) / 10);
+            // Bildzeile 2 px unter der Kante (ohne Ecken): mit Glasrand fast der Grund (Verlauf dort ca. 95 %), ohne ihn
+            // schneidet die Kante die Schrift hart ab – größte Abweichung vom Grund mit und ohne Streifen
+            const r = agenda.getBoundingClientRect(), grund = getComputedStyle(agenda).backgroundColor.match(/\d+/g).slice(0, 3).map(Number);
+            const abw = async () => { const bmp = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left + 16, r.top + 2, r.width - 32, 1), 1, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bmp.width; cv.height = bmp.height; const cx = cv.getContext("2d"); cx.drawImage(bmp, 0, 0);
+              const px = cx.getImageData(0, 0, cv.width, 1).data; let ab = 0;
+              for (let i = 0; i < px.length; i += 4) ab = Math.max(ab, ...[0, 1, 2].map(j => Math.abs(px[i + j] - grund[j]))); return ab; };
+            // Lage so, dass eine Zeile Schrift genau unter der Kante liegt (Titel der ersten Zeile, die über die Kante ragt)
+            const t = [...agenda.querySelectorAll(".agenda-listitem-title")].find(e => { const q = e.getBoundingClientRect(); return q.bottom > r.top + 30; });
+            if (t) { agenda.scrollTop += Math.round(t.getBoundingClientRect().top + t.getBoundingClientRect().height / 2 - (r.top + 2)); agenda.dispatchEvent(new w.Event("scroll")); await ruhig(300); }
+            const mitGlas = await abw(); agenda.removeAttribute("data-mc-scrolled"); await ruhig(100);
+            out.kante = { mit: mitGlas, ohne: await abw() }; await roll(137);
+            await roll(99999); out.unten = zustand();
+            await roll(0);
+            if (!was) { cmd.doCommand(); await bis(() => !w.TodayPane?.isVisible && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane zu", 3000); }
+          } finally { for (const e of added) { try { await c.deleteItem(e); } catch {} } }
+          return out;""")
+        def streifen(p):
+            return (p["pos"] == "sticky" and p["h"] == "26px" and p["bf"] == "blur(5px)" and p["mask"] and p["bg"] and p["shadow"] == "none")
+        o, mi, u = res.get("oben", {}), res.get("mitte", {}), res.get("unten", {})
+        ok = (not o.get("scrolled") and o.get("more") and o["vor"]["content"] == "none" and streifen(o["nach"])
+              and mi.get("scrolled") and mi.get("more") and streifen(mi["vor"]) and streifen(mi["nach"])
+              and u.get("scrolled") and not u.get("more") and streifen(u["vor"]) and u["nach"]["content"] == "none"
+              and all(abs(x) <= 0.5 for x in res.get("sprung", [9]))
+              and res.get("kante", {}).get("ohne", 0) >= 60 and res["kante"]["mit"] <= 32)
+        return ok, f"{res}"
+    check("Today-Pane: Glasrand der Terminliste – oben nur gescrollt, unten nur solange Termine verborgen sind (26 px, weichgezeichnet, zum Grund der Karte, ohne Schattenkante, ohne Sprung)", today_glass_edge, results)
+
     def minimonth_heading():
         # Monat und Jahr über dem Mini-Kalender so groß wie die Überschrift „Today“ der Today-Pane (gemeinsamer Wert
         # --mt-cal-heading-size, Maintainer 1.12.2026), halbfett, grau, in der Schrift des übrigen Texts statt der der

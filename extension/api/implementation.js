@@ -14175,7 +14175,8 @@ class CardEnhancer {
         row?.style.removeProperty("--mc-tp-full");
         row?.removeAttribute("data-mc-tp-none");
       });
-      // Verlauf am Kartenboden nur, solange unten noch Termine verborgen sind
+      // Glasrand am Kartenboden nur, solange unten noch Termine verborgen sind,
+      // oben nur, solange gescrollt ist
       const agenda = d.getElementById("agenda");
       if (agenda) {
         const fade = () => {
@@ -14183,6 +14184,8 @@ class CardEnhancer {
             return; // nach der Animation misst sync() ohnehin neu
           }
           agenda.toggleAttribute("data-mc-more", agenda.scrollTop + agenda.clientHeight < agenda.scrollHeight - 2);
+          // Glasrand oben nur, wenn gescrollt ist (ganz oben nichts)
+          agenda.toggleAttribute("data-mc-scrolled", agenda.scrollTop > 0);
         };
         const fadeRo = new w.ResizeObserver(fade);
         const fadeMo = new w.MutationObserver(fade);
@@ -14195,6 +14198,7 @@ class CardEnhancer {
           fadeRo.disconnect();
           fadeMo.disconnect();
           agenda.removeAttribute("data-mc-more");
+          agenda.removeAttribute("data-mc-scrolled");
         });
       }
       // Breite der Today-Pane (0, wenn aus) an die Toolbar-Zeile – Suchfeld,

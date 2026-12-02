@@ -7793,17 +7793,49 @@ addon-card .addon-inline-options {
   background: var(--mt-window) !important;
 }
 
-/* weicher Ausklang unten: klebt am Kartenboden, in der Kartenfarbe – nur
-   solange unten noch Termine verborgen sind (data-mc-more setzt die Erweiterung) */
+/* Glasrand oben und unten (Maintainer 23.11.2026, Variante A): wo die Liste
+   weiterläuft, verschwimmt der Inhalt auf --mt-glass-edge und blendet zum
+   Grund der Karte (--mt-window) aus, statt an der Kante hart abgeschnitten
+   zu werden. Oben nur gescrollt (data-mc-scrolled), unten nur, solange
+   unten noch Termine verborgen sind (data-mc-more); beides setzt die
+   Erweiterung. Keine Schattenkante: über der Liste liegt nichts, das einen
+   Schatten werfen könnte (Tiefenordnung, docs/design-vorgaben.md).
+   Bauregel: Vorbild sind zwei Schichten, Weichzeichner blur(5px) mit Maske
+   (#000 30 % → transparent) und darüber ein Verlauf Grund 100 % → 70 % (45 %)
+   → 0. Ein Element hat nur eine Maske; Maske M' = G + M − G·M und Verlauf
+   G' = G / M' ergeben dasselbe Bild (Deckkraft von Grund, Weichzeichner und
+   Inhalt stimmen an jeder Stelle), darum die krummen Werte. Klebt mit
+   negativem Rand am Kartenrand (Innenabstand 4,5 / 25 px, seitlich 6 / 10 px)
+   und nimmt mit negativem Rand keinen Platz (kein Sprung beim Einblenden). */
+#agenda[data-mc-scrolled]::before,
 #agenda[data-mc-more]::after {
   content: "" !important;
   display: block !important;
   position: sticky !important;
-  bottom: -25px !important;
-  height: 28px !important;
-  margin-top: -28px !important;
+  z-index: 1 !important;
+  height: var(--mt-glass-edge) !important;
+  margin-inline: -6px -10px !important;
   pointer-events: none !important;
-  background: linear-gradient(to bottom, transparent, var(--mt-window)) !important;
+  backdrop-filter: blur(var(--mt-glass-blur)) !important;
+  --mc-glass-mask: #000 30%, rgba(0,0,0,.936) 45%, rgba(0,0,0,.79) 60%, rgba(0,0,0,.562) 75%, rgba(0,0,0,.252) 90%, transparent;
+  --mc-glass-fill: var(--mt-window), color-mix(in srgb, var(--mt-window) 80%, transparent) 30%,
+    color-mix(in srgb, var(--mt-window) 75%, transparent) 45%, color-mix(in srgb, var(--mt-window) 64.5%, transparent) 60%,
+    color-mix(in srgb, var(--mt-window) 56.5%, transparent) 75%, color-mix(in srgb, var(--mt-window) 50.5%, transparent) 90%,
+    color-mix(in srgb, var(--mt-window) 47%, transparent);
+}
+
+#agenda[data-mc-scrolled]::before {
+  top: -4.5px !important;
+  margin-bottom: calc(-1 * var(--mt-glass-edge)) !important;
+  mask-image: linear-gradient(to bottom, var(--mc-glass-mask)) !important;
+  background: linear-gradient(to bottom, var(--mc-glass-fill)) !important;
+}
+
+#agenda[data-mc-more]::after {
+  bottom: -25px !important;
+  margin-top: calc(-1 * var(--mt-glass-edge)) !important;
+  mask-image: linear-gradient(to top, var(--mc-glass-mask)) !important;
+  background: linear-gradient(to top, var(--mc-glass-fill)) !important;
 }
 
 /* jede Zeile: links Platz für die Tagesspalte, rechts der Farbblock */

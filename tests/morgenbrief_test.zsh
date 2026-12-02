@@ -55,7 +55,8 @@ cat > $T/board.json <<'EOF'
  {"id":"A7","typ":"Feature","status":"Todo","title":"Import: PST 2/3 – Mails","body":""},
  {"id":"A8","typ":"Feature","status":"Todo","title":"Import: PST 3/3 – Kontakte","body":""},
  {"id":"A9","typ":"Bug","status":"Todo","title":"Adressbuch: alter Fehler","body":"Maintainer 1.11.2026"},
- {"id":"A10","typ":"Bug","status":"Todo","title":"Chat: neuer Fehler","body":"Maintainer 15.11.2026"}
+ {"id":"A10","typ":"Bug","status":"Todo","title":"Chat: neuer Fehler","body":"Maintainer 15.11.2026"},
+ {"id":"PVTI_f","typ":"Feature","status":"Wartet auf OK","title":"Optik: Ungelesen-Zahl","body":""}
 ]}
 EOF
 print '[{"tagName":"v3.27.0","publishedAt":"2026-11-14T07:32:00Z","isDraft":false}]' > $T/rel.json
@@ -304,4 +305,53 @@ print -r -- "2026-11-14T09:00+01:00${TB}neon${TB}Samstag offen${TB}Plan${TB}offe
 A=$(HALO_MB_WINDOWS=success lauf 2026-11-15T08:30:00+01:00 $T/te2.md)
 pruefe "Termine: Sonntag mit offenem Samstag-Termin: Zeile, trotzdem keine Meldung" 'grep -qxF -- "- Termine von gestern offen: 1 – 14.11. 09:00 neon: Samstag offen" $T/te2.md && print -r -- $A | grep -q "Bericht ja, keine Meldung"'
 rm -f $T/nacht/termine.txt
+# Schon entschiedene Fragen fallen weg (Bericht orga 2.12.2026, Vorschlag (a)–(c); Freigabe des Maintainers 2.12.2026:
+# „ja neon darf den morgenbrief heute schon korrigieren“). Sonntag 15.11.: seit Sa 14.11. 08:30, Nacht ohne Rückfragen.
+SO=2026-11-15T08:30:00+01:00
+cp $T/board.json $T/board-normal.json
+cat > $T/board.json <<'EOF'
+{"items":[
+ {"id":"PVTI_e1","typ":"Bug","status":"Todo","title":"Mail: Frage beantwortet","body":"Text\n\nRückfrage Designer 2026-11-14: A oder B?\n\nEntscheidung director 14.11.2026 abends, Halt aufgehoben: A."},
+ {"id":"PVTI_e2","typ":"Bug","status":"Todo","title":"Mail: nur Entscheidung fehlt","body":"Entscheidung fehlt seit 2026-11-14: Soll X so bleiben?"},
+ {"id":"PVTI_e3","typ":"Bug","status":"Todo","title":"Mail: neue Frage von Fable","body":"Entscheidung fehlt seit 2026-11-14: Soll Y so bleiben?\n\nEntscheidung Fable 14.11.2026: Vorschlag B, passt das?"},
+ {"id":"PVTI_e4","typ":"Bug","status":"Todo","title":"Kalender: wartet bewusst","body":"Entscheidung fehlt seit 2026-11-14: Noch da?\n\nMaintainer 14.11.2026: nicht aufgefallen; Wartet bewusst bis 2026-11-20, dann erneut fragen."},
+ {"id":"PVTI_e5","typ":"Bug","status":"Todo","title":"Kalender: wartet abgelaufen","body":"Entscheidung fehlt seit 2026-11-12: Noch da?\n\nWartet bewusst bis 2026-11-14"},
+ {"id":"PVTI_r4","typ":"Feature","status":"Todo","title":"Seitenleiste 4/5: Kacheln","body":"Rückfrage Designer 2026-11-14: Kacheln rund oder eckig?\n\nDesigner 14.11.2026, Antwort auf die Rückfrage vom 14.11.: rund."},
+ {"id":"PVTI_r5","typ":"Feature","status":"Todo","title":"Seitenleiste 5/5: Schein","body":"Rückfrage Designer 2026-11-14: Soll der Schein so bleiben?"},
+ {"id":"PVTI_e7","typ":"Bug","status":"Todo","title":"Adressbuch: alt beantwortet","body":"Entscheidung fehlt seit 2026-11-01: Welche Reihenfolge?\n\nEntscheidung director 3.11.2026: so machen."},
+ {"id":"PVTI_e8","typ":"Bug","status":"Wartet auf OK","title":"Adressbuch: alt wartet abgelaufen","body":"Rückfrage Director 2026-11-01: Welche Farbe?\n\nWartet bewusst bis 2026-11-10"}
+]}
+EOF
+cp $T/board.json $T/board-e.json
+print -l -- "- 2026-11-14 20:00 | v3.27.1 | PVTI_e1 | Mail: Frage beantwortet | A oder B?" \
+  "- 2026-11-14 20:00 | v3.27.1 | PVTI_e2 | Mail: nur Entscheidung fehlt | Soll X so bleiben?" \
+  "- 2026-11-14 20:00 | v3.27.1 | PVTI_e3 | Mail: neue Frage von Fable | Soll Y so bleiben?" \
+  "- 2026-11-14 20:00 | v3.27.1 | PVTI_e4 | Kalender: wartet bewusst | Noch da?" > $T/fr-e.md
+print -l -- "- 2026-11-14 20:00 | v3.27.1 | PVTI_e5 | Kalender: wartet abgelaufen | Noch da, abgelaufen?" \
+  "- 2026-11-14 20:00 | v3.27.1 | PVTI_e6 | Mail: nicht mehr auf der Liste | Schließen?" > $T/af-e.md
+print -l -- "2026-11-14 20:00:00 tagesroutine Designfrage „Seitenleiste 5/5: Schein“: Soll der Schein so bleiben?" \
+  "2026-11-14 20:01:00 tagesroutine Designfrage „Seitenleiste 4/5: Kacheln“: Kacheln rund oder eckig?" > $T/nacht/handeln.log
+A=$(HALO_ABN_FRAGEN=$T/fr-e.md HALO_AUF_FRAGEN=$T/af-e.md HALO_MB_WINDOWS=success lauf $SO $T/e.md)
+EA=$(sed -n '/<summary>Morgenbrief: alle Zeilen</,/<\/details>/p' $T/e.md)
+EE=$(sed -n '/<summary>Schon entschieden, nicht mehr gefragt</,/<\/details>/p' $T/e.md)
+EU=$(sed -n '/<summary>Überfällig: Entscheidungen über 7 Tage offen</,/<\/details>/p' $T/e.md)
+pruefe "Entschieden: Antwort „Entscheidung director … Halt aufgehoben“ unter der Frage – Frage entfällt" '! print -r -- $EA | grep -q "Frage beantwortet" && print -r -- $EE | grep -q "Frage beantwortet"'
+pruefe "Entschieden: nur „Entscheidung fehlt seit …“ – Frage bleibt" 'print -r -- $EA | grep -q "nur Entscheidung fehlt" && ! print -r -- $EE | grep -q "nur Entscheidung fehlt"'
+pruefe "Entschieden: „Entscheidung Fable …?“ (neue Frage) unter der Frage – Frage bleibt" 'print -r -- $EA | grep -q "neue Frage von Fable" && ! print -r -- $EE | grep -q "neue Frage von Fable"'
+pruefe "Entschieden: „Wartet bewusst bis“ in der Zukunft entfällt, abgelaufen bleibt" '! print -r -- $EA | grep -q "wartet bewusst" && print -r -- $EE | grep -q "wartet bewusst" && print -r -- $EA | grep -q "wartet abgelaufen"'
+pruefe "Entschieden: Eintrag nicht mehr auf der Liste – Frage entfällt" '! print -r -- $EA | grep -q "nicht mehr auf der Liste" && print -r -- $EE | grep -q "nicht mehr auf der Liste"'
+pruefe "Entschieden: Reihe 4/5 beantwortet entfällt, Frage zu 5/5 bleibt (Titel genau gleich)" '! print -r -- $EA | grep -q "4/5" && print -r -- $EE | grep -q "Seitenleiste 4/5" && print -r -- $EA | grep -q "Seitenleiste 5/5"'
+pruefe "Entschieden: Kurzfassung ohne Kennung" '[[ -s $T/e.md ]] && ! sed -n "/^## Kurzfassung/,/^## Details/p" $T/e.md | grep -q PVTI_'
+pruefe "Überfällig: beantwortete Entscheidung nicht gezählt, abgelaufenes „Wartet bewusst“ zählt" '! print -r -- $EU | grep -q "alt beantwortet" && print -r -- $EU | grep -q "alt wartet abgelaufen"'
+print "kaputt" > $T/board.json
+A=$(HALO_ABN_FRAGEN=$T/fr-e.md HALO_AUF_FRAGEN=$T/af-e.md HALO_MB_WINDOWS=success lauf $SO $T/e2.md)
+EA2=$(sed -n '/<summary>Morgenbrief: alle Zeilen</,/<\/details>/p' $T/e2.md)
+pruefe "Board nicht lesbar: alle Fragen bleiben, Hinweis „nicht geprüft“" '[[ $(print -r -- $EA2 | grep -cE "Frage beantwortet|wartet bewusst|nicht mehr auf der Liste|Seitenleiste 4/5|Seitenleiste 5/5") == 5 ]] && grep -q "Fragen gegen die Aufgabenliste: nicht geprüft" $T/e2.md && ! grep -q "Schon entschieden" $T/e2.md'
+# nur entfallene Fragen (e1 beantwortet, e4 wartet bewusst): keine Meldung „handeln“
+cp $T/board-e.json $T/board.json; rm -f $T/nacht/handeln.log
+print -l -- "- 2026-11-14 20:00 | v3.27.1 | PVTI_e1 | Mail: Frage beantwortet | A oder B?" \
+  "- 2026-11-14 20:00 | v3.27.1 | PVTI_e4 | Kalender: wartet bewusst | Noch da?" > $T/fr-nur.md
+A=$(HALO_ABN_FRAGEN=$T/fr-nur.md HALO_MB_WINDOWS=success lauf $SO $T/e3.md)
+pruefe "Nur entfallene Fragen: iPhone-Meldung nicht „handeln“ (Sonntag: keine Meldung)" 'print -r -- $A | grep -q "Art \[info\]" && ! print -r -- $A | grep -q "^TROCKEN: push" && grep -q "Schon entschieden, nicht mehr gefragt" $T/e3.md'
+mv $T/board-normal.json $T/board.json
 exit $FEHLER

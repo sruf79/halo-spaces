@@ -163,5 +163,15 @@ pruefe "plist inspector: Name, Ordner, Protokoll, opus/medium" '[[ $(plutil -ext
 pruefe "plist inspector: sonst gleich wie director" '[[ "$(sed "s/director/inspector/g" $HIER/at.halo-spaces.director.plist)" == "$(<$PL)" ]]'
 pruefe "mac-mini-setup.sh: RC_SOLL inspector opus/medium, pruefe_inspector aufgerufen" 'grep -q "^ *inspector:at.halo-spaces.inspector:opus:medium" $HIER/mac-mini-setup.sh && grep -q "^pruefe_inspector$" $HIER/mac-mini-setup.sh && grep -q "^IN_DIR=\$HOME/halo-inspector$" $HIER/mac-mini-setup.sh'
 
+# Starttext von neon unter 8 KB, auch bei sehr langem Stand (orga-Auftrag 2.12.2026, Maintainer 1.12. „ja“):
+# 40 Aufträge mit je 600 Zeichen; angezeigt werden die neuesten 15, je höchstens 80 Zeichen des Auftrags
+mkdir -p $T/stand-gross
+for n in {1..40}; do print -r -- "- #$n | 15.11. 10:00 | von Test$n | Auftrag$n ${(l:600::x:)} | Stand: ${(l:300::y:)}" ; done > $T/stand-gross/neon-stand.md
+grossneu=$(eingabe $SID_NEON clear | HALO_NEON_STAND=$T/stand-gross HALO_SITZUNGEN_DIR=$T/gibtsnicht HALO_NEON=1 sh $HOOK 2>&1)
+grosskomp=$(eingabe $SID_NEON compact | HALO_NEON_STAND=$T/stand-gross HALO_SITZUNGEN_DIR=$T/gibtsnicht HALO_NEON=1 sh $HOOK 2>&1)
+pruefe "neon mit 40 langen Aufträgen: Starttext unter 8 KB (clear und compact)" '(( ${#grossneu} < 8000 && ${#grosskomp} < 8000 ))'
+pruefe "neon mit 40 langen Aufträgen: neueste 15, ältere gezählt, Auftrag auf 80 Zeichen gekürzt" '[[ $grossneu == *"#40 (Test40)"* && $grossneu == *"#26 (Test26)"* && $grossneu != *"#25 (Test25)"* && $grossneu == *"25 ältere in"* && $grossneu != *xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx* ]]'
+pruefe "neon: erste 1,5 KB nennen Rolle, Karte, Antwortregel und neon-stand.md" 'k=${grossneu[1,1500]}; [[ $k == *neon* && $k == *docs/stellen/sekretariat.md* && $k == *Antwortregel* ]] && [[ $grossneu == *neon-stand.md* ]]'
+
 (( FEHLER )) && print "neon_hook_test: FEHLER" || print "neon_hook_test: alle Fälle grün"
 exit $FEHLER

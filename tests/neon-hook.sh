@@ -143,5 +143,18 @@ offen_n=$( [ -f "$dir/apple/index.md" ] || [ -f "$dir/bilder/index.md" ] && cat 
 ein_n=$(ls "$dir/eingang" 2>/dev/null | grep -c .)
 echo "Vorlagen: apple/index.md $apple_n (${apps:-leer}), bilder/index.md $bilder_n, unbeschrieben ${offen_n:-0}, im Eingang $ein_n (Details: docs/board.md)"
 echo "Offene Aufträge:"
-if [ -f "$stand" ] && grep -q '^- #' "$stand"; then grep '^- #' "$stand" | cut -c1-240; else echo "keine"; fi
+# Kurzliste (orga-Auftrag 2.12.2026, Starttext unter 8 KB): Nummer, Auftraggeber und höchstens 80 Zeichen
+# des Auftrags, die neuesten 15 Zeilen; Einzelheiten und Stand stehen in neon-stand.md
+if [ -f "$stand" ] && grep -q '^- #' "$stand"; then
+  grep '^- #' "$stand" | awk -F' [|] ' -v max=15 '
+    { z[NR] = $0 }
+    END {
+      if (NR > max) print (NR - max) " ältere in ~/halo-aufgaben/neon-stand.md"
+      for (i = (NR > max ? NR - max + 1 : 1); i <= NR; i++) {
+        n = split(z[i], f, / [|] /); t = f[4]; if (length(t) > 80) t = substr(t, 1, 79) "…"
+        v = f[3]; sub(/^von /, "", v); print f[1] " (" v "): " t
+      }
+    }'
+  echo "(Alle Einzelheiten und der Stand je Auftrag: ~/halo-aufgaben/neon-stand.md)"
+else echo "keine"; fi
 exit 0

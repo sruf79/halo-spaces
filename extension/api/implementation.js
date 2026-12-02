@@ -8265,17 +8265,20 @@ const CSS = `
   background: #fff;
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
 }
-/* Absenderkreis plastisch wie die Knöpfe (Variante A, Maintainer 18.11.2026:
-   „bezüglich knöpfe - variante A bitte“): Verlauf mit hellerer Oberkante,
-   Lichtkante oben, dunklere Unterkante und feiner Rand als Auflage über dem
-   Kreis (::after, damit sie auch über Foto und Logo liegt), leiser Schatten
-   wie die Kapseln; kein farbiger Schein (bleibt dem Hauptknopf) */
+/* Absenderkreis wie die aktive Kachel (Variante C, Maintainer 1.12.2026:
+   „ja deine variante c ist gut“): Körper, Auflage (::after, damit sie auch
+   über Foto und Logo liegt) und Schatten aus den Token --mt-av-* von
+   theme.css; der Schatten richtet sich nach dem Untergrund, auf der blauen
+   Auswahl in hell und dunkel gleich (--mt-av-shadow-sel) */
 #threadTree tr[is="thread-card"] .mc-avatar:not(.mc-has-img) {
-  background: linear-gradient(to bottom, color-mix(in srgb, #B4CAE4 86%, #fff), #A0B0D6 55%, color-mix(in srgb, #8A97C5 92%, #000));
+  background: var(--mt-av-fill);
 }
 #threadTree tr[is="thread-card"] .mc-avatar,
 #threadTree tr[is="thread-card"] .mc-avatar.mc-has-img {
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.14), 0 3px 5px -3px rgba(0, 0, 0, 0.32);
+  box-shadow: var(--mt-av-shadow);
+}
+#threadTree:focus-within tr[is="thread-card"]:is(.selected, [aria-selected="true"]) .mc-avatar {
+  box-shadow: var(--mt-av-shadow-sel);
 }
 #threadTree tr[is="thread-card"] .mc-avatar::after {
   content: "";
@@ -8283,22 +8286,10 @@ const CSS = `
   inset: 0;
   border-radius: 50%;
   pointer-events: none;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62), inset 0 -1px 0 color-mix(in srgb, #8A97C5 62%, #000), inset 0 0 0 0.5px color-mix(in srgb, #8A97C5 70%, #000);
+  box-shadow: var(--mt-av-rim);
 }
 #threadTree tr[is="thread-card"] .mc-avatar.mc-has-img::after {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(0, 0, 0, 0.13), inset 0 0 0 0.5px rgba(0, 0, 0, 0.16);
-}
-@media (prefers-color-scheme: dark) {
-  #threadTree tr[is="thread-card"] .mc-avatar,
-  #threadTree tr[is="thread-card"] .mc-avatar.mc-has-img {
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
-  }
-  #threadTree tr[is="thread-card"] .mc-avatar::after {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 color-mix(in srgb, #8A97C5 55%, #000), inset 0 0 0 0.5px color-mix(in srgb, #8A97C5 70%, #000);
-  }
-  #threadTree tr[is="thread-card"] .mc-avatar.mc-has-img::after {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.25), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
-  }
+  box-shadow: var(--mt-av-rim-img);
 }
 #threadTree tr[is="thread-card"] .mc-avatar img {
   width: 100%;

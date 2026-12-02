@@ -7262,9 +7262,9 @@ addon-card .addon-inline-options {
   background: url("resource://mailcards/icons/company-avatar.svg") center / cover no-repeat !important;
 }
 
-/* Kreise plastisch wie die Knöpfe und die Absenderkreise der Mailliste
-   (Variante A, 18.11.2026): Verlauf, Auflage als ::after über Initialen bzw.
-   Foto (mc-has-img setzt die Erweiterung), Schatten wie die Kapseln */
+/* Kreise wie die Absenderkreise der Mailliste (Variante C, 1.12.2026, Werte
+   --mt-av-*): Verlauf, Auflage als ::after über Initialen bzw. Foto und
+   Firma (mc-has-img setzt die Erweiterung), Schatten nach dem Untergrund */
 :is(#cards, #selectedCards) contact-avatar:not(.mc-company, .mc-has-img),
 #viewContact .list-header .recipient-avatar {
   background: var(--mt-av-fill) !important;
@@ -7286,8 +7286,14 @@ addon-card .addon-inline-options {
   box-shadow: var(--mt-av-rim) !important;
 }
 
-:is(#cards, #selectedCards) contact-avatar.mc-has-img::after {
+:is(#cards, #selectedCards) contact-avatar:is(.mc-has-img, .mc-company)::after {
   box-shadow: var(--mt-av-rim-img) !important;
+}
+
+/* auf der blauen Auswahl derselbe Schatten in hell und dunkel (Variante C,
+   1.12.2026), wie in der Mailliste */
+#cards:focus-within .card-layout.selected contact-avatar {
+  box-shadow: var(--mt-av-shadow-sel) !important;
 }
 
 /* Seitenleisten der Bereiche ein-/ausblenden (Klasse setzt die Erweiterung) */
@@ -10571,22 +10577,22 @@ menupopup menucaption {
 /* „Neuer Termin | Neue Aufgabe“ zusammen: Kante nur an den Enden */
 #unifiedToolbarContent > li[item-id="new-event"]:has(+ li[item-id="new-task"]:not([hidden])):dir(ltr),
 #unifiedToolbarContent > li[item-id="new-event"]:not([hidden]) + li[item-id="new-task"]:dir(rtl) {
-  box-shadow: inset 0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #unifiedToolbarContent > li[item-id="new-event"]:not([hidden]) + li[item-id="new-task"]:dir(ltr),
 #unifiedToolbarContent > li[item-id="new-event"]:has(+ li[item-id="new-task"]:not([hidden])):dir(rtl) {
-  box-shadow: inset -0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #unifiedToolbarContent > li[item-id="create-address-book"]:dir(ltr),
 #unifiedToolbarContent > li[item-id="create-list"]:dir(rtl) {
-  box-shadow: inset 0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #unifiedToolbarContent > li[item-id="create-list"]:dir(ltr),
 #unifiedToolbarContent > li[item-id="create-address-book"]:dir(rtl) {
-  box-shadow: inset -0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #unifiedToolbarContent > li:is(
@@ -11056,12 +11062,12 @@ menupopup menucaption {
 
 #chat-toolbar > #button-join-chat:dir(ltr),
 #chat-toolbar > #button-chat-accounts:dir(rtl) {
-  box-shadow: inset 0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #chat-toolbar > #button-chat-accounts:dir(ltr),
 #chat-toolbar > #button-join-chat:dir(rtl) {
-  box-shadow: inset -0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #chat-toolbar > #button-add-buddy[disabled],
@@ -13897,8 +13903,8 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   background: #fff !important;
 }
 
-/* plastisch wie die Knöpfe (Variante A, 18.11.2026), Auflage über Initialen
-   bzw. Foto als ::after, Werte --mt-av-* */
+/* wie die Absenderkreise der Mailliste (Variante C, 1.12.2026), Auflage über
+   Initialen bzw. Foto als ::after, Werte --mt-av-* */
 #messageHeader .recipient-avatar.mc-hdr-avatar:not(.mc-has-img) {
   background: var(--mt-av-fill) !important;
 }

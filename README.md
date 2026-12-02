@@ -187,6 +187,26 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.41.0
+
+- **Reading pane**: selecting a message in a list grouped by date (Today, Yesterday …) shows only that message or its conversation; neighbouring messages of the same day are no longer shown and no longer marked as read; a new reply appears in the selected conversation
+- **Reading pane**: with no message selected, "No Message Selected" is centred again in the full width
+- **Follow Up**: the search for unanswered messages runs in small steps in the background and no longer stalls Thunderbird with large mailboxes; replies in other folders (archive, moved by a filter, trash) count, and a deleted or moved message disappears from the hint at once
+- **Folder list**: a changed unread count no longer rebuilds the list on every frame
+- **Mail**: text typed while a forwarded message is still being prepared stays "modified", so closing the window asks before discarding it
+- **Tasks**: a field in the details (title, location, URL, date, note) edited without Enter and then left by clicking another task is saved to the task you edited, not to the one you clicked
+- **Calendar**: switching between "Event" and "Task" while creating an item keeps location and note
+- **Archive account locally**: a folder that cannot be fetched from the server or times out, and a calendar that cannot be read, end with "Not copied" instead of a check mark
+- **Message list**: the sender picture in the card view sits exactly in the vertical centre of the card
+- **Touch friendly**: disclosure arrows in the folder, address book and calendar lists are always faintly visible; dividers, the attachment Save button and the star in the message list have larger invisible touch areas
+- **Scrollbars**: right after scrolling, the message list scrollbar can be grabbed at the right edge again instead of the divider next to it
+- **Window**: the higher area casts a soft shadow onto the lower one (sidebar, message list, Today pane, Address Book, Calendar, Tasks, Chat and Settings)
+- **Today pane**: "+" and the Today button slide in and out with the pane, and the buttons next to Compose no longer jump at the end
+- **Windows**: in questions, Cancel comes before OK and OK sits on the right, like on macOS and Linux
+- **Windows and Linux**: Thunderbird no longer reports a blocked Inter font at start, and the task window uses Inter
+- **Import**: the confirmation page lists its labels without colons, and the buttons sit in the button row
+- **about:support and about:config**: row lines start at the text and end before the card edge like everywhere else
+
 ## What's new in 3.40.0
 
 - **Mail**: Send Later sends a scheduled message only once, even with IMAP "only mark as deleted" or when deleting the draft fails

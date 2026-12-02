@@ -1524,7 +1524,9 @@ def maillist_checks(m, results):
               const sn = T(single, ".sender").left;
               const sub = L(star, ".subject"), icons = L(star, ".thread-card-icon-info");
               out[density] = { subject: Math.round(T(single, ".subject").left - sn), preview: Math.round(T(single, ".mc-preview").left - sn),
-                               twisty: Math.round(L(conv, ".thread-card-subject-container").left - L(conv, "button.twisty").right),
+                               // Unterhaltung: Betreff bündig unter dem Namen, Knopf (Zahl und Pfeil) rechts daneben
+                               convSubject: Math.round(T(conv, ".subject").left - T(conv, ".sender").left),
+                               twisty: Math.round(L(conv, "button.twisty").left - L(conv, ".thread-card-subject-container").right),
                                icons: icons.width > 0 ? Math.round(icons.left - sub.right) : null };
             }
           } finally {
@@ -1547,7 +1549,7 @@ def maillist_checks(m, results):
           return out;""")
         grp = res.get("gruppiert", {})
         dens = [v for k, v in res.items() if k != "gruppiert"]
-        ok = (len(dens) == 3 and all("fehlt" not in v and abs(v["subject"]) <= 1 and abs(v["preview"]) <= 1 and v["twisty"] >= 2
+        ok = (len(dens) == 3 and all("fehlt" not in v and abs(v["subject"]) <= 1 and abs(v["preview"]) <= 1 and v["twisty"] >= 2 and abs(v["convSubject"]) <= 1
                                      and v["icons"] is not None and v["icons"] >= 2 for v in dens)
               and "fehlt" not in grp and abs(grp.get("subject", 9)) <= 0.5 and abs(grp.get("preview", 9)) <= 0.5)
         return ok, f"{res}"
@@ -2095,7 +2097,8 @@ def maillist_checks(m, results):
           for (const density of [1, 0]) {
             Services.prefs.setIntPref("mail.uidensity", density); await ruhig(1200);
             const r = await until(row, 5000); const t = r.querySelector("button.twisty");
-            out.gaps[density] = Math.round(r.querySelector(".subject").getBoundingClientRect().left - t.getBoundingClientRect().right);
+            // Knopf rechts vom Betreff (Unterhaltung A2, Maintainer 1.12.2026)
+            out.gaps[density] = Math.round(t.getBoundingClientRect().left - r.querySelector(".thread-card-subject-container").getBoundingClientRect().right);
           }
           Services.prefs.clearUserPref("mail.uidensity"); await ruhig(1000);
           const r = row(), t = r.querySelector("button.twisty"), dot = r.querySelector(".read-status");
@@ -2112,6 +2115,70 @@ def maillist_checks(m, results):
               and all(g >= 2 for g in res["gaps"].values()) and res["selected"] and rgba_alpha(res["selected"]) < 1)
         return ok, f"{res}"
     check("Mailliste: Thread-Knopf ohne Stern und Akzentrahmen, Ungelesen-Punkt an zugeklappter Konversation", thread_button, results)
+
+    def conversation_open():
+        # Unterhaltung wie Variante A2 (Maintainer 30.11. und 1.12.2026): erste Karte mit Zahl der Mails und Pfeil im
+        # Kreis rechts (zu nach rechts, offen nach unten; Akzentfarbe, gewählt weiß), Antworten ohne Betreff, ohne
+        # Einzug und gepunktete Linie, Bild 36 px auf der Mitte des 44-px-Bilds, auf einer gemeinsamen Fläche (Akzent
+        # 6 % / 14 % bei gewählter Unterhaltung, sonst grau), unten gerundet, ohne Linie zur ersten Karte; Tastatur
+        # klappt weiter auf und zu und erreicht die Antworten
+        res = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); const v = a3.gViewWrapper; v.showThreaded = true;
+          v.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(600); cmd("cmd_collapseAllThreads"); await ruhig(800);
+          const view = () => a3.gDBView, tree = a3.threadTree;
+          const at = id => [...Array(view().rowCount).keys()].find(k => view().getMsgHdrAt(k)?.messageId == id + "@example.invalid");
+          const rowAt = i => cards().find(r => r._index == i);
+          const R = (r, sel) => r.querySelector(sel).getBoundingClientRect();
+          const T = (r, sel) => { const g = ad.createRange(); g.selectNodeContents(r.querySelector(sel)); return g.getBoundingClientRect().left; };
+          const dark = a3.matchMedia("(prefers-color-scheme: dark)").matches;
+          const knob = r => { const t = r.querySelector("button.twisty"), ic = t.querySelector(".twisty-icon");
+            return { count: cs(t, "::after").content, color: cs(t).color, rot: cs(ic).transform, iconW: Math.round(R(r, ".twisty-icon").width),
+                     right: Math.round(R(r, "button.twisty").right - R(r, ".date").right), gap: Math.round(R(r, "button.twisty").left - R(r, ".thread-card-subject-container").right),
+                     subject: Math.round(T(r, ".subject") - T(r, ".sender")) }; };
+          const out = {};
+          tree.selectedIndex = at("halo-ml-3"); tree.focus(); await ruhig(600);
+          out.zu = knob(await until(() => rowAt(at("halo-ml-1")), 4000));
+          // per Tastatur: Unterhaltung wählen, rechts auf, links zu, rechts auf, ab in die Antwort
+          const key = k => tree.table.body.dispatchEvent(new a3.KeyboardEvent("keydown", { key: k, bubbles: true }));
+          tree.selectedIndex = at("halo-ml-1"); tree.focus(); await ruhig(600);
+          key("ArrowRight"); await ruhig(700); out.rechtsAuf = view().isContainerOpen(at("halo-ml-1"));
+          key("ArrowLeft"); await ruhig(700); out.linksZu = !view().isContainerOpen(at("halo-ml-1"));
+          key("ArrowRight"); await ruhig(700);
+          const top = await until(() => rowAt(at("halo-ml-1")), 4000), rep = await until(() => rowAt(at("halo-ml-2")), 4000);
+          const reply = r => ({ props: r.dataset.properties, line: cs(r.querySelector("td"), "::before").display, dotLine: cs(r.querySelector("td"), "::after").display,
+            subject: cs(r.querySelector(".thread-card-subject-container")).display, twisty: cs(r.querySelector("button.twisty")).display,
+            sender: Math.round(T(r, ".sender") - T(top, ".sender")), avatar: Math.round(R(r, ".mc-avatar").width / (R(top, ".mc-avatar").width / 44)),
+            avatarMid: Math.round(R(r, ".mc-avatar").left + R(r, ".mc-avatar").width / 2 - (R(top, ".mc-avatar").left + R(top, ".mc-avatar").width / 2)),
+            height: Math.round(r.getBoundingClientRect().height - top.getBoundingClientRect().height), bg: cs(r.querySelector(".card-container")).backgroundColor,
+            sel: r.hasAttribute("data-mc-conv-sel"), radius: cs(r.querySelector(".card-container")).borderEndStartRadius,
+            topLine: cs(r.querySelector(".card-container"), "::before").display, gapTop: Math.round(R(r, ".card-container").top - r.getBoundingClientRect().top) });
+          out.auf = { knob: knob(top), selColor: cs(top.querySelector("button.twisty")).color, senderColor: cs(top.querySelector(".sender")).color, reply: reply(rep) };
+          key("ArrowDown"); await ruhig(700);
+          out.ab = { selected: tree.selectedIndex == at("halo-ml-2"), after: cs(rep.querySelector(".card-container"), "::after").backgroundColor, reply: reply(rep) };
+          tree.selectedIndex = at("halo-ml-3"); tree.focus(); await ruhig(700);
+          out.andere = reply(rep);
+          out.control = (() => { const e = ad.createElement("div"); e.style.background = "var(--mt-control)"; ad.body.append(e); const c = cs(e).backgroundColor; e.remove(); return c; })();
+          out.dark = dark; out.accent = accent;
+          cmd("cmd_collapseAllThreads"); tree.selectedIndex = -1; await ruhig(500);
+          return out;""")
+        z, a, ab, an = res.get("zu") or {}, res.get("auf") or {}, res.get("ab") or {}, res.get("andere") or {}
+        rp = a.get("reply") or {}
+        want = 0.14 if res.get("dark") else 0.06
+        def tint(c):
+            return abs(rgba_alpha(c) - want) < 0.015 and not same_color(c, res.get("control", ""))
+        ok = (z.get("count") == '"2"' and same_color(z.get("color", ""), res.get("accent", "x")) and "matrix" in z.get("rot", "")
+              and abs(z.get("right", 9)) <= 1 and z.get("gap", 0) >= 2 and abs(z.get("subject", 9)) <= 1 and z.get("iconW", 0) >= 14
+              and res.get("rechtsAuf") is True and res.get("linksZu") is True
+              and a.get("knob", {}).get("rot") == "none" and same_color(a.get("selColor", ""), a.get("senderColor", "x"))
+              and "thread-children" in rp.get("props", "") and rp.get("line") == "none" and rp.get("dotLine") == "none"
+              and rp.get("subject") == "none" and rp.get("twisty") == "none" and abs(rp.get("sender", 9)) <= 1
+              and rp.get("avatar") == 36 and abs(rp.get("avatarMid", 9)) <= 1 and rp.get("height") == 0 and rp.get("gapTop") == 0
+              and rp.get("sel") is True and tint(rp.get("bg", "")) and rp.get("radius") == "10px" and rp.get("topLine") == "none"
+              and ab.get("selected") is True and rgba_alpha(ab.get("after", "rgba(0, 0, 0, 0)")) == 1 and tint((ab.get("reply") or {}).get("bg", ""))
+              and (ab.get("reply") or {}).get("radius") == "10px" and an.get("radius") == "10px"
+              and an.get("sel") is False and same_color(an.get("bg", ""), res.get("control", "x")) and rgba_alpha(an.get("bg", "rgba(0, 0, 0, 0)")) > 0)
+        return ok, f"{res}"
+    check("Mailliste: aufgeklappte Unterhaltung mit Zahl und Pfeil im Kreis rechts, Antworten ohne Betreff und Einzug, Bild 36 px, gemeinsame Fläche (Akzent bei gewählter Unterhaltung, sonst grau), Tastatur klappt auf und zu", conversation_open, results)
 
     def conversation_fast_switch():
         # schnelles Durchklicken: Konversation verlassen, solange ihre Mailansicht noch lädt – die Karten
@@ -17318,15 +17385,19 @@ def run_checks(m, version, profile, results):
           }
           return out;""")
         def good(o):
-            want = 44 * o.get("scale", 1)
+            # Antwort in der aufgeklappten Unterhaltung (bm-k2): Bild 36 px auf der Mitte des 44-px-Bilds, Text bleibt
+            # bündig, also 4 px mehr Abstand (Variante A2, Maintainer 1.12.2026)
+            sc = o.get("scale", 1)
             rows = [o.get(i) or {} for i in ("bm-un", "bm-rp", "bm-fw", "bm-k1", "bm-k2")]
-            return (all(r.get("size") and all(abs(v - want) <= 1 for v in r["size"]) and abs(r.get("mid", 99)) <= 0.5
-                        and abs(r.get("gap", 99) - 10) <= 3 for r in rows)
+            want = lambda j: (36 if j == 4 else 44) * sc
+            gap = lambda j: 10 + (4 * sc if j == 4 else 0)
+            return (all(r.get("size") and all(abs(v - want(j)) <= 1 for v in r["size"]) and abs(r.get("mid", 99)) <= 0.5
+                        and abs(r.get("gap", 99) - gap(j)) <= 3 for j, r in enumerate(rows))
                     and all(r.get("mark") is not None and abs(r["mark"]) <= 0.6 for r in rows if r is not rows[3]))
         n, s, g = res.get("normal") or {}, res.get("auswahl") or {}, res.get("gross") or {}
         ok = good(n) and good(s) and s.get("sel") and good(g) and g.get("scale", 1) > 1.05
         return ok, f"{res}"
-    check("Mailliste: Absenderbild 44 px (wächst mit der Schrift) genau senkrecht mittig in der Karte, auch ausgewählt, Punkt und Pfeile links auf der Bildmitte, auch in der aufgeklappten Unterhaltung", card_avatar_centered, results)
+    check("Mailliste: Absenderbild 44 px (wächst mit der Schrift, Antworten einer aufgeklappten Unterhaltung 36 px) genau senkrecht mittig in der Karte, auch ausgewählt, Punkt und Pfeile links auf der Bildmitte, auch in der aufgeklappten Unterhaltung", card_avatar_centered, results)
 
     def list_date_future():
         # Datum in der Mailliste: heute nur die Uhrzeit, in der Zukunft (falsche Uhr,

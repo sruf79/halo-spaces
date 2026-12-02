@@ -14,11 +14,29 @@
 
 "use strict";
 
+// Erste Zeile der Unterhaltung, zu der Zeile i gehört (Antworten haben eine
+// Stufe über 0); -1, wenn die Ansicht die Zeile nicht kennt
+function conversationRoot(view, i) {
+  try {
+    for (let n = 0; i > 0 && n < 10000 && view.getLevel(i) > 0; n++) {
+      i--;
+    }
+    return i;
+  } catch {
+    return -1; // gewollt: Zeile nicht mehr in der Ansicht
+  }
+}
+
 class EnhancerMailkarten {
   // Stylesheet der Kartenansicht samt Höhe der Vorschau
   cardStyle() {
     return CSS +
       `#threadTree tr[is="thread-card"] .mc-preview { -webkit-line-clamp: ${this.previewLines}; min-height: calc(${this.previewLines * 16}px * var(--mt-font-scale, 1)); }` +
+      // Antworten einer aufgeklappten Unterhaltung haben keinen Betreff: die
+      // Vorschau bekommt dessen Zeile dazu (gleiche Kartenhöhe, Name immer
+      // an derselben Stelle)
+      (this.previewLines ? `
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] .mc-preview { -webkit-line-clamp: ${this.previewLines + 1}; min-height: calc(${(this.previewLines + 1) * 16}px * var(--mt-font-scale, 1)); }` : "") +
       // ohne Kontaktfoto wie Apple Mail: Text direkt neben dem Ungelesen-Punkt,
       // Punkt bzw. Pfeil auf Höhe der Absenderzeile statt auf der Bildmitte
       (this.contactPhotos ? "" : `
@@ -93,6 +111,7 @@ class EnhancerMailkarten {
     if ((row.dataset.properties || "").split(" ").includes("dummy")) {
       return;
     }
+    this.markConversation(win, row);
 
     const hdr = this.hdrForRow(row);
     if (!hdr) {
@@ -1085,6 +1104,62 @@ class EnhancerMailkarten {
       }
     }
     return false;
+  }
+
+  // Unterhaltung (Variante A2, Maintainer 1.12.2026): an der ersten Karte
+  // die Zahl der Mails für den Knopf rechts (data-mc-count, CSS ::after);
+  // jede Karte einer gewählten Unterhaltung bekommt data-mc-conv-sel (die
+  // Fläche der Antworten wird dann in der Akzentfarbe getönt, sonst grau)
+  markConversation(win, row) {
+    const twisty = row.querySelector("button.twisty");
+    if (twisty) {
+      let count = 0;
+      if (row.classList.contains("children") && !(row.dataset.properties || "").split(" ").includes("thread-children")) {
+        // Thunderbirds eigene Zahl der Antworten (fillRow setzt sie direkt davor)
+        count = (win.document.l10n?.getAttributes(row.querySelector(".thread-replies"))?.args?.count ?? 0) + 1;
+        if (count < 2) {
+          try {
+            count = row.view.getThreadContainingIndex(row._index).numChildren;
+          } catch {} // gewollt: ohne Faden keine Zahl
+        }
+      }
+      if (count > 1) {
+        twisty.setAttribute("data-mc-count", count);
+      } else {
+        twisty.removeAttribute("data-mc-count");
+      }
+    }
+    const roots = this.selectedConversations(win);
+    row.toggleAttribute("data-mc-conv-sel", roots.size > 0 && roots.has(conversationRoot(row.view, row._index)));
+  }
+
+  // Erste Zeilen der Unterhaltungen, in denen gerade etwas gewählt ist; je
+  // Auswahl und Zeilenzahl einmal berechnet (fillRow fragt für jede Zeile).
+  // Nur in der Ansicht nach Unterhaltungen; bei sehr großer Auswahl (alles
+  // markiert) keine Tönung
+  selectedConversations(win) {
+    const tree = win.threadTree, view = tree?.view;
+    let indices = [];
+    try {
+      indices = win.gViewWrapper?.showThreaded && !win.gViewWrapper.showGroupedBySort ? tree.selectedIndices : [];
+    } catch {} // gewollt: Ansicht im Aufbau, dann keine Tönung
+    const key = indices.length > 200 ? "" : indices.join(",") + "|" + (view?.rowCount ?? 0);
+    const cache = (win.__mcConvSel ??= { key: null, roots: new Set() });
+    if (cache.key !== key) {
+      cache.key = key;
+      cache.roots = new Set(key ? indices.map(i => conversationRoot(view, i)).filter(i => i >= 0) : []);
+    }
+    return cache.roots;
+  }
+
+  // Auswahl geändert: Merkmal an den sichtbaren Karten nachziehen
+  updateConversationSelection(win) {
+    const roots = this.selectedConversations(win);
+    for (const row of win.document.querySelectorAll('#threadTree tr[is="thread-card"]')) {
+      if (row.view && !rowGone(row)) {
+        row.toggleAttribute("data-mc-conv-sel", roots.size > 0 && roots.has(conversationRoot(row.view, row._index)));
+      }
+    }
   }
 
   hdrForRow(row) {

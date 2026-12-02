@@ -1122,6 +1122,24 @@ class EnhancerMailliste {
     };
     threadPane.densityChange = density;
 
+    // Unterhaltung: Tönung der Antworten folgt der Auswahl (markConversation)
+    const convSelect = () => {
+      try {
+        enhancer.updateConversationSelection(win);
+      } catch (e) {
+        log("conversation select error", e);
+      }
+    };
+    win.threadTree?.addEventListener("select", convSelect);
+    this.addWinRestorer(win, () => {
+      win.threadTree?.removeEventListener("select", convSelect);
+      delete win.__mcConvSel;
+      for (const el of doc.querySelectorAll("#threadTree [data-mc-conv-sel], #threadTree [data-mc-count]")) {
+        el.removeAttribute("data-mc-conv-sel");
+        el.removeAttribute("data-mc-count");
+      }
+    });
+
     // Die Tabellenansicht ist gestrichen (Maintainer 25.11.2026): Thunderbirds
     // Tabellenzeile bleibt unverändert (eine frühere Version hatte sie getönt)
     if (TableRow && reg.rowFill) {

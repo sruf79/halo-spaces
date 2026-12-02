@@ -61,6 +61,11 @@
   --mt-att-save-hover: rgba(0, 0, 0, 0.12);
   --mt-control: rgba(0, 0, 0, 0.05);
   --mt-control-hover: rgba(0, 0, 0, 0.09);
+  /* aufgeklappte Unterhaltung: Fläche unter den Antworten, grau wie
+     --mt-control, bei gewählter Unterhaltung leise in der Akzentfarbe
+     (Variante A2, Maintainer 1.12.2026) */
+  --mt-conv-tint: rgba(0, 0, 0, 0.05);
+  --mt-conv-tint-selected: color-mix(in srgb, AccentColor 6%, transparent);
   --mt-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 10px rgba(0, 0, 0, 0.06);
   /* Rand und Schatten der Menüs, die halo selbst zeichnet (Add-ons-Verwaltung),
      wie die Menüs des Systems: Rand nach dem UI-Kit („Menus“: 0,5 px Schwarz
@@ -374,6 +379,8 @@
     --mt-att-save-hover: rgba(255, 255, 255, 0.18);
     --mt-control: rgba(255, 255, 255, 0.07);
     --mt-control-hover: rgba(255, 255, 255, 0.12);
+    --mt-conv-tint: rgba(255, 255, 255, 0.07);
+    --mt-conv-tint-selected: color-mix(in srgb, AccentColor 14%, transparent);
     --mt-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 2px 12px rgba(0, 0, 0, 0.35);
     /* UI-Kit „Menus“ dunkel: 0,5 px Schwarz 80 %, 1 px #666 40 % */
     --mt-menu-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(102, 102, 102, 0.4), 0 4px 14px rgba(0, 0, 0, 0.35);
@@ -1656,6 +1663,188 @@ hr[is="pane-splitter"]::after {
 #threadTree:focus-within tr[is="thread-card"]:is(.selected, [aria-selected="true"]) button.twisty {
   background-color: color-mix(in srgb, var(--mt-selection-text) 22%, transparent) !important;
   color: var(--mt-selection-text) !important;
+}
+
+/* Unterhaltung als eine Karte mit Antworten darunter (Variante A2 der
+   Vorschau vom 1.12.2026; Maintainer 30.11.2026 „deine empfehlung passt“,
+   1.12.2026 „ich folge deiner empfehlung nachdem neon geantwortet hat“).
+   Erste Karte: Betreff bündig unter dem Namen, rechts unter dem Datum die
+   Zahl der Mails (data-mc-count setzt die Erweiterung) und ein Pfeil im
+   Kreis, zu nach rechts, offen nach unten; in der Akzentfarbe, auf der
+   gewählten Karte weiß. Klick und Pfeiltasten wie bisher (Thunderbirds Knopf) */
+#threadTree tr[is="thread-card"].children:not([data-properties~="dummy"], [data-properties~="thread-children"]) .thread-card-dynamic-row {
+  grid-template: "subject info button" max-content / minmax(0, 1fr) auto auto !important;
+}
+
+#threadTree tr[is="thread-card"].children:not([data-properties~="dummy"], [data-properties~="thread-children"]) button.twisty,
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].children.collapsed button.twisty {
+  display: flex !important;
+  align-items: center !important;
+  gap: calc(3px * var(--mt-font-scale, 1)) !important;
+  margin: 0 !important;
+  margin-inline-start: 6px !important;
+  padding: 0 !important;
+  border-width: 0 !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--mt-accent) !important;
+  opacity: 1 !important;
+}
+
+#threadTree tr[is="thread-card"].children:not([data-properties~="dummy"], [data-properties~="thread-children"]) button.twisty:hover,
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].children.collapsed button.twisty:hover,
+#threadTree:not([data-show-grouped-by-sort="true"]):focus-within tr[is="thread-card"][data-properties~="thread-children"].children.collapsed:is(.selected, [aria-selected="true"]) button.twisty,
+#threadTree:focus-within tr[is="thread-card"].children:not([data-properties~="dummy"], [data-properties~="thread-children"]):is(.selected, [aria-selected="true"]) button.twisty {
+  background: transparent !important;
+}
+
+#threadTree:focus-within tr[is="thread-card"].children:not([data-properties~="dummy"], [data-properties~="thread-children"]):is(.selected, [aria-selected="true"]) button.twisty,
+#threadTree:not([data-show-grouped-by-sort="true"]):focus-within tr[is="thread-card"][data-properties~="thread-children"].children.collapsed:is(.selected, [aria-selected="true"]) button.twisty {
+  color: var(--mt-selection-text) !important;
+}
+
+#threadTree tr[is="thread-card"].children:not([data-properties~="dummy"], [data-properties~="thread-children"]) button.twisty :is(.replies-icon, .thread-replies),
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].children.collapsed button.twisty :is(.replies-icon, .thread-replies) {
+  display: none !important;
+}
+
+#threadTree tr[is="thread-card"].children:not([data-properties~="dummy"], [data-properties~="thread-children"]) button.twisty::after {
+  content: attr(data-mc-count);
+  order: -1;
+  font-size: calc(12px * var(--mt-font-scale, 1));
+  font-weight: 400;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+#threadTree tr[is="thread-card"].children:not([data-properties~="dummy"], [data-properties~="thread-children"]) button.twisty .twisty-icon,
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].children.collapsed button.twisty .twisty-icon {
+  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'/%3E") !important;
+  width: calc(16px * var(--mt-font-scale, 1)) !important;
+  height: calc(16px * var(--mt-font-scale, 1)) !important;
+  background-color: currentColor !important;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='7'/%3E%3Cpath d='M5.2 6.8 8 9.6l2.8-2.8'/%3E%3C/svg%3E") center / contain no-repeat !important;
+  transform: none !important;
+}
+
+#threadTree tr[is="thread-card"].children:not([data-properties~="dummy"], [data-properties~="thread-children"]).collapsed button.twisty .twisty-icon,
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].children.collapsed button.twisty .twisty-icon {
+  transform: rotate(-90deg) !important;
+}
+
+#threadTree tr[is="thread-card"].children:not([data-properties~="dummy"], [data-properties~="thread-children"]).collapsed:dir(rtl) button.twisty .twisty-icon,
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].children.collapsed:dir(rtl) button.twisty .twisty-icon {
+  transform: rotate(90deg) !important;
+}
+
+/* Antworten der aufgeklappten Unterhaltung: so hoch wie eine Karte (die
+   Liste kennt nur eine Zeilenhöhe), ohne Betreff, ohne Einzug und ohne
+   Thunderbirds gepunktete Linie; Bild 36 px auf der Mitte des 44-px-Bilds
+   der Karten (Text bleibt bündig, Punkt und Pfeile links auf der Bildmitte);
+   alle Antworten auf einer gemeinsamen Fläche, die an die erste Karte
+   anschließt und unten gerundet endet: grau, bei gewählter Unterhaltung leise
+   in der Akzentfarbe (data-mc-conv-sel). Überfahren und Auswahl liegen als
+   gerundete Fläche darauf (::after), Haarlinie nur zwischen den Antworten.
+   Eine Unterhaltung in einer Antwort zeigt den Pfeil im Kreis nur, wenn sie
+   zugeklappt ist (ohne Zahl: Thunderbird liefert sie dort nicht), sonst
+   stehen ihre Antworten ohnehin darunter */
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] > td {
+  /* wie jede Karte (Thunderbird: 3 px), oben und unten ohne Abstand, damit
+     die Fläche durchgeht; die Auswahl bleibt so hoch wie bei jeder Karte */
+  --mc-conv-pad: var(--card-container-padding-block, 2px);
+  padding-inline-start: 3px !important;
+  padding-block: 0 !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] > td::before,
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] > td::after {
+  display: none !important;
+  content: none !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] .card-container,
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"]:is(:hover, .selected, [aria-selected="true"]) .card-container,
+#threadTree:not([data-show-grouped-by-sort="true"]):focus-within tr[is="thread-card"][data-properties~="thread-children"]:is(.selected, [aria-selected="true"]) .card-container {
+  block-size: 100% !important;
+  background: var(--mt-conv-tint) !important;
+  border-radius: 0 !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"][data-mc-conv-sel] .card-container,
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"][data-mc-conv-sel]:is(:hover, .selected, [aria-selected="true"]) .card-container,
+#threadTree:not([data-show-grouped-by-sort="true"]):focus-within tr[is="thread-card"][data-properties~="thread-children"][data-mc-conv-sel]:is(.selected, [aria-selected="true"]) .card-container {
+  background: var(--mt-conv-tint-selected) !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"]:not(:has(+ tr[data-properties~="thread-children"])) .card-container,
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"]:not(:has(+ tr[data-properties~="thread-children"])):is(:hover, .selected, [aria-selected="true"]) .card-container,
+#threadTree:not([data-show-grouped-by-sort="true"]):focus-within tr[is="thread-card"][data-properties~="thread-children"]:not(:has(+ tr[data-properties~="thread-children"])):is(.selected, [aria-selected="true"]) .card-container {
+  border-end-start-radius: var(--mt-radius-row) !important;
+  border-end-end-radius: var(--mt-radius-row) !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] .card-container::after {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  inset: var(--mc-conv-pad, 0px) 0 !important;
+  border-radius: var(--mt-radius-row) !important;
+  background: transparent;
+  pointer-events: none !important;
+  z-index: -1 !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"]:hover .card-container::after {
+  background: var(--mt-hover);
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"]:is(.selected, [aria-selected="true"]) .card-container::after {
+  background: var(--mt-selected-unfocused);
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]):focus-within tr[is="thread-card"][data-properties~="thread-children"]:is(.selected, [aria-selected="true"]) .card-container::after {
+  background: var(--mt-selection);
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"].children:not(.collapsed) + tr[data-properties~="thread-children"] .card-container::before {
+  display: none !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] .mc-avatar {
+  --mc-avatar-size: calc(36px * var(--mt-font-scale, 1));
+  margin-inline-start: calc(4px * var(--mt-font-scale, 1));
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] .card-container > .thread-card-column:not(.read-status-column, :has(> .read-status)) {
+  display: grid !important;
+  grid-template: "row row row" auto "preview info button" auto / minmax(0, 1fr) auto auto;
+  align-content: start;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] .thread-card-row {
+  grid-area: row;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] .thread-card-dynamic-row {
+  display: contents !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] :is(.thread-card-subject-container, .sort-header-details, button.twisty) {
+  display: none !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] .thread-card-icon-info {
+  grid-area: info;
+  align-self: start;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].children.collapsed button.twisty {
+  grid-area: button;
+  align-self: start;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"] .mc-preview {
+  grid-area: preview;
 }
 
 /* Ungelesen als voller Punkt in Akzentfarbe statt Thunderbirds grünem Punkt

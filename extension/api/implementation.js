@@ -2729,6 +2729,64 @@ function hookComposeRows(win, cleanups) {
   });
 }
 
+// Kontopunkt vor dem Absender (GitHub #74): derselbe Punkt wie in der
+// Ordnerliste (8 px, Kontofarbe accountColor) vor dem gewählten Absender und
+// vor jeder Adresse im Menü, bei jedem Konto, nicht nur bei einer in
+// Thunderbird gesetzten Farbe. --mc-acc an Eintrag und Feld, gezeichnet von
+// userChrome.css (Menü) und parts.css (Feld, ::part); Thunderbirds eigener
+// 6-px-Punkt weicht ihm. „Lokale Ordner“ bleiben wie in der Ordnerliste ohne
+// Punkt, halten aber den Platz frei, damit die Adressen untereinander stehen
+function hookComposeIdentityDots(win, cleanups) {
+  const doc = win.document;
+  const list = doc.getElementById("msgIdentity");
+  const popup = doc.getElementById("msgIdentityPopup");
+  if (!list || !popup || list.__mcAccDots) {
+    return;
+  }
+  list.__mcAccDots = true;
+  const colorFor = key => {
+    try {
+      const server = MailServices.accounts.getAccount(key)?.incomingServer;
+      return server && server.type != "none" ? accountColor(server.prettyName) : "";
+    } catch {
+      return ""; // gewollt: Konto inzwischen entfernt, Eintrag ohne Punkt
+    }
+  };
+  const set = (el, color) => {
+    if (color) {
+      if (el.style.getPropertyValue("--mc-acc") != color) {
+        el.style.setProperty("--mc-acc", color);
+      }
+    } else if (el.style.getPropertyValue("--mc-acc")) {
+      el.style.removeProperty("--mc-acc");
+    }
+  };
+  const paint = () => {
+    let any = false;
+    for (const item of popup.querySelectorAll(":scope > menuitem[accountkey]")) {
+      const color = colorFor(item.getAttribute("accountkey"));
+      set(item, color);
+      any ||= !!color;
+    }
+    list.toggleAttribute("mc-acc-dots", any);
+    set(list, colorFor(list.getAttribute("accountkey")));
+  };
+  // Thunderbird füllt das Menü erst nach dem Laden (und neu bei geänderter
+  // Kontofarbe), die Auswahl setzt accountkey am Feld
+  const mo = new win.MutationObserver(paint);
+  mo.observe(popup, { childList: true });
+  mo.observe(list, { attributes: true, attributeFilter: ["accountkey"] });
+  paint();
+  cleanups?.add(() => {
+    mo.disconnect();
+    for (const el of [list, ...popup.children]) {
+      el.style?.removeProperty("--mc-acc");
+    }
+    list.removeAttribute("mc-acc-dots");
+    delete list.__mcAccDots;
+  });
+}
+
 // false: noch kein Weiterleitungstext da (später erneut versuchen)
 const appleForwardDone = new WeakSet();
 
@@ -9093,6 +9151,11 @@ class CardEnhancer {
           hookComposeRows(w, cleanups);
         } catch (e) {
           log("compose rows error", e);
+        }
+        try {
+          hookComposeIdentityDots(w, cleanups);
+        } catch (e) {
+          log("compose identity dots error", e);
         }
         try {
           hookFindbarDone(w.document);

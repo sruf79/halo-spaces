@@ -6234,6 +6234,38 @@ addon-card .addon-inline-options {
   padding-block: 0 !important;
 }
 
+/* Kontopunkt vor jeder Adresse im Absender-Menü wie in der Ordnerliste:
+   8 px in der Kontofarbe (--mc-acc setzt die Erweiterung), 7 px bis zum Text;
+   ersetzt Thunderbirds 6-px-Punkt (der nur bei gesetzter Kontofarbe kommt).
+   Einträge ohne Punkt („Lokale Ordner“) halten den Platz frei. Das Feld
+   selbst zeichnet parts.css (::part) */
+#msgIdentity[mc-acc-dots] #msgIdentityPopup > menuitem[accountkey]::before {
+  content: "" !important;
+  display: block !important;
+  position: static !important;
+  flex: none !important;
+  inline-size: 8px !important;
+  block-size: 8px !important;
+  border: none !important;
+  border-radius: 50% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  margin-inline-end: 7px !important;
+  visibility: visible !important;
+  background: var(--mc-acc, transparent) !important;
+}
+
+/* markierte Zeile (Akzentfläche): ein Ring in der Schrift der Auswahl hebt
+   den Punkt ab, sonst verschwindet ein blaues Konto in der blauen Fläche */
+#msgIdentity[mc-acc-dots] #msgIdentityPopup > menuitem[accountkey][style*="--mc-acc"]:is([selected], [_moz-menuactive])::before {
+  box-shadow: 0 0 0 1px var(--mt-accent-text) !important;
+}
+
+/* ohne halo-Punkt (nur „Lokale Ordner“) auch keinen von Thunderbird */
+#msgIdentity:not([mc-acc-dots]) #msgIdentityPopup > menuitem::before {
+  display: none !important;
+}
+
 /* Formatleiste dezent */
 #FormatToolbox {
   background: var(--mt-window) !important;

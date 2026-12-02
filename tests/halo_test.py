@@ -5802,6 +5802,75 @@ def compose_checks(m, results):
         return ok, f"{res}"
     check("Verfassen wie Apple Mail: Symbole mittig, Senden rund rechts, „Aa“ für die Formatleiste, Bezeichnungen links, Absender-Menü mit 24-px-Zeilen; Weiterleitung mit Apple-Kopf; Anhänge als Kacheln", apple_compose, results)
 
+    def compose_identity_dots():
+        # Kontopunkt vor dem Absender (GitHub #74): 8-px-Punkt, 7 px bis zur Adresse, in derselben Farbe wie der Punkt
+        # des Kontos in der Ordnerliste – auch ohne in Thunderbird gesetzte Kontofarbe (vorher Thunderbirds 6-px-Punkt
+        # in Systemblau, 1 px Abstand, nur mit gesetzter Farbe). Im Menü vor jeder Adresse derselbe Punkt; „Lokale
+        # Ordner“ ohne Punkt, aber mit freigehaltenem Platz (Adressen bündig); Wechsel des Absenders färbt das Feld um
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const { FolderTreeProperties } = ChromeUtils.importESModule("resource:///modules/FolderTreeProperties.sys.mjs");
+          const made = [];
+          for (const [n, col] of [["Halo Punkt Eins", null], ["Halo Punkt Zwei", "#ff8a00"]]) {
+            const srv = MailServices.accounts.createIncomingServer("nobody", n.replace(/ /g, "-").toLowerCase() + ".invalid", "rss");
+            srv.prettyName = n; srv.doBiff = false;
+            const a = MailServices.accounts.createAccount(); a.incomingServer = srv;
+            const id = MailServices.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = n.split(" ").pop().toLowerCase() + "@example.invalid"; a.addIdentity(id);
+            if (col) FolderTreeProperties.setColor(srv.rootFolder.URI, col);
+            made.push({ a, id, n });
+          }
+          const before = new Set(Services.wm.getEnumerator("msgcompose"));
+          let cw = null;
+          try {
+            // Ordnerliste: Farbe der Kontopunkte derselben Konten (Maßstab, G14)
+            const a3 = tm.currentAbout3Pane;
+            const folderColor = n => [...a3.document.querySelectorAll("#folderTree li[style*='--mc-acc']")].find(li => li.querySelector(":scope > .container .name")?.textContent.trim() == n)?.style.getPropertyValue("--mc-acc");
+            await till(() => made.every(x => folderColor(x.n)), 4000);
+            const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+            const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+            fields.to = "Anna Beispiel <anna@example.invalid>"; fields.subject = "Halo Kontopunkt"; fields.body = "<p>Hallo</p>";
+            params.composeFields = fields; params.identity = made[0].id; params.format = Ci.nsIMsgCompFormat.HTML;
+            MailServices.compose.OpenComposeWindowWithParams(null, params);
+            cw = await till(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !before.has(x) && x.document.readyState == "complete" && x.gMsgCompose), 12000);
+            if (!cw) return { open: false };
+            const cd = cw.document, list = cd.getElementById("msgIdentity");
+            await till(() => list.style.getPropertyValue("--mc-acc"), 6000); await ruhig(600);
+            const before_ = el => [...InspectorUtils.getChildrenForNode(el, true, false)].find(k => k.nodeName == "_moz_generated_content_before");
+            const r1 = v => Math.round(v * 10) / 10;
+            const field = () => { const lb = list.shadowRoot.querySelector('[part~="label-box"]'), lab = list.shadowRoot.querySelector('[part~="label"]');
+              const d = before_(lb)?.getBoundingClientRect(), l = lab.getBoundingClientRect(), s = cw.getComputedStyle(lb, "::before");
+              return d ? { size: [r1(d.width), r1(d.height)], gap: r1(l.left - d.right), mid: r1((d.top + d.height / 2) - (l.top + l.height / 2)), color: s.backgroundColor, radius: s.borderTopLeftRadius } : { size: null, display: s.display }; };
+            const out = { open: true, folder: made.map(x => colorOf(cd, folderColor(x.n) || "transparent", "backgroundColor")), field: field() };
+            list.open = true;
+            out.popup = !!(await till(() => list.menupopup.state == "open", 3000)); await ruhig(400);
+            out.items = [...list.menupopup.children].filter(e => e.localName == "menuitem" && e.hasAttribute("accountkey")).map(it => {
+              const d = before_(it)?.getBoundingClientRect(), t = it.querySelector(".menu-text").getBoundingClientRect(), s = cw.getComputedStyle(it, "::before");
+              return { key: it.getAttribute("identitykey"), size: d ? [r1(d.width), r1(d.height)] : null, gap: d ? r1(t.left - d.right) : null, textX: r1(t.left - it.getBoundingClientRect().left),
+                       color: s.backgroundColor, vis: s.visibility, radius: s.borderTopLeftRadius }; });
+            // anderen Absender wählen: das Feld nimmt dessen Farbe
+            const second = [...list.menupopup.children].find(e => e.getAttribute("identitykey") == made[1].id.key);
+            list.open = false; await till(() => list.menupopup.state == "closed", 3000);
+            list.selectedItem = second; cw.LoadIdentity(false); await ruhig(400);
+            out.switched = field();
+            return out;
+          } finally {
+            if (cw && !cw.closed) await closeCompose(cw);
+            for (const x of made) { try { FolderTreeProperties.setColor(x.a.incomingServer.rootFolder.URI, null); } catch {} MailServices.accounts.removeAccount(x.a, true); }
+            await ruhig(600);
+          }""")
+        if not res.get("open"):
+            return False, f"{res}"
+        f, s, its = res["field"], res["switched"], res.get("items") or []
+        dotted = [x for x in its if rgba_alpha(x["color"]) > 0]
+        ok = (all(rgba_alpha(c) > 0 for c in res["folder"])
+              and f["size"] == [8, 8] and abs(f["gap"] - 7) <= 0.5 and abs(f["mid"]) <= 1 and f["radius"] == "50%" and same_color(f["color"], res["folder"][0])
+              and s["size"] == [8, 8] and same_color(s["color"], res["folder"][1])
+              and res["popup"] and len(dotted) >= 2 and len(its) >= 3
+              and all(x["size"] == [8, 8] and abs(x["gap"] - 7) <= 0.5 and x["vis"] == "visible" and x["radius"] == "50%" for x in its)
+              and len({x["textX"] for x in its}) == 1
+              and any(same_color(x["color"], res["folder"][0]) for x in dotted) and any(same_color(x["color"], res["folder"][1]) for x in dotted))
+        return ok, f"{res}"
+    check("Verfassen: Kontopunkt vor dem Absender und vor jeder Adresse im Menü, 8 px, 7 px bis zur Adresse, Farbe wie in der Ordnerliste (auch ohne gesetzte Kontofarbe); Lokale Ordner ohne Punkt, Adressen bündig (GitHub #74)", compose_identity_dots, results)
+
     def forward_keeps_typing():
         # Weiterleiten: wer tippt, bevor der Weiterleitungskopf umgebaut ist, verliert die Änderung nicht – die Mail bleibt
         # „geändert“ (sonst schließt das Fenster ohne „Änderungen speichern?“ und das Getippte ist weg). Der Kopf erscheint

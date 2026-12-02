@@ -20278,40 +20278,70 @@ def run_checks(m, version, profile, results):
     check("Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld und alle Knöpfe gleiten mit, Suchfeld ändert seine Breite stufenlos, einklappende Knöpfe blenden aus, Überschrift während der Bewegung da und am Ende ohne Ruck, „+“ gleitet mit der Pane herein und hinaus, nach dem letzten Bild springt kein Knopf nach und ändern sich Suchfeld-Breite und Überschrift nicht", today_animation, results)
 
     def today_tasks_end():
-        # Aufgaben: am Ende des Ein-/Ausblendens springen Suchfeld (Lage, Breite), „+“ und Überschrift nicht noch einmal –
-        # die Endplätze stehen von Anfang an fest (früher rechnete die Aufgabenansicht hinter der hereingleitenden Pane mit
-        # und sprang danach um bis zu 70 px zurück)
+        # Aufgaben, Adressbuch, Einstellungen und Chat: am Ende des Ein-/Ausblendens springen Suchfeld (Lage, Breite der
+        # Kapsel), die Knöpfe der Leiste und die Überschrift „Today“ nicht noch einmal – die Endplätze stehen von Anfang
+        # an fest (früher rechnete die Aufgabenansicht hinter der hereingleitenden Pane mit und sprang danach um bis zu
+        # 70 px zurück; Board: Kapsel des Suchfelds wurde am Ende ein paar Pixel breiter, die Überschrift sprang nach
+        # links). Während der Bewegung ändert die Kapsel ihre Breite stufenlos (kein Schritt größer als der der Pane).
+        # In Mail misst das die Prüfung „Today-Pane: Ein-/Ausblenden flüssig …“
         res = m.js(r"""
-          tm.openTab("tasks", {}); await ruhig(1500);
           const panel = d.getElementById("today-pane-panel"), btn = d.getElementById("mcTodayToggle"), title = d.getElementById("mcTodayTitle");
           if (!panel || !btn) return { skipped: true };
           const R = e => { const r = e?.getBoundingClientRect(); return r?.width ? [Math.round(r.left * 2) / 2, Math.round(r.width * 2) / 2] : null; };
           const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
-          const sample = () => ({ pw: Math.round(panel.getBoundingClientRect().width), s: R(li("search-bar")), p: R(li("new-task")) || R(li("new-event")), t: R(title) });
+          // Kapsel: das sichtbare Feld (global-search-bar), sonst der Eintrag der Leiste
+          const kapsel = () => { const s = li("search-bar"); return R(s?.querySelector("global-search-bar")) || R(s); };
+          const knoepfe = () => Object.fromEntries([...d.getElementById("unifiedToolbarContent").children].map(e => [e.getAttribute("item-id") || e.id, R(e)])
+            .filter(([k, r]) => k && k != "spacer" && k != "search-bar" && r));
+          const sample = () => ({ pw: Math.round(panel.getBoundingClientRect().width * 2) / 2, s: kapsel(), k: knoepfe(), t: R(title) });
           const out = { visibility: d.visibilityState };
-          for (const phase of ["eins", "zwei"]) {
-            const frames = []; btn.click();
-            const t0 = performance.now();
-            while (performance.now() - t0 < 700) { frames.push(sample()); await new Promise(r => w.requestAnimationFrame(r)); }
-            await ruhig(400); const fin = sample();
-            // letztes Bild, in dem sich die Pane noch bewegte
-            let k = frames.length - 1; while (k > 0 && frames[k].pw == frames[k - 1].pw) k--;
-            const last = frames[k];
-            const diff = (a, b, i) => (a && b ? Math.abs(a[i] - b[i]) : (a || b ? 99 : 0));
-            const open = fin.pw > 2;  // (zu: 1 px Rand)
-            out[phase] = { steps: k, open, s: [diff(last.s, fin.s, 0), diff(last.s, fin.s, 1)], p: diff(last.p, fin.p, 0),
-              t: open ? diff(last.t, fin.t, 0) : 0, last, fin };
+          const bereiche = { tasks: async () => { tm.openTab("tasks", {}); await ruhig(1500); },
+                             addressbook: async () => { tm.openTab("addressBookTab", {}); await ruhig(2000); },
+                             settings: async () => { w.openPreferencesTab("paneGeneral"); await ruhig(2000); },
+                             chat: async () => { tm.openTab("chat", {}); await ruhig(1500); } };
+          for (const [name, oeffnen] of Object.entries(bereiche)) {
+            await oeffnen(); const o = out[name] = {};
+            if (!w.TodayPane?.isVisible) { btn.click(); await ruhig(900); }   // (Anfangszustand: Pane offen)
+            if (!(panel.getBoundingClientRect().width > 2)) { o.skipped = "Pane zu"; continue; }
+            for (const phase of ["aus", "ein"]) {
+              const frames = [sample()]; btn.click();
+              const t0 = performance.now();
+              while (performance.now() - t0 < 700) { await new Promise(r => w.requestAnimationFrame(r)); frames.push(sample()); }
+              await ruhig(400); const fin = sample();
+              // letztes Bild, in dem sich die Pane noch bewegte; danach (bis zur Ruhe) bleibt alles stehen
+              let k = frames.length - 1; while (k > 0 && frames[k].pw == frames[k - 1].pw) k--;
+              const diff = (a, b, i) => (a && b ? Math.abs(a[i] - b[i]) : (a || b ? 99 : 0));
+              const nach = { s: 0, k: 0, t: 0 };
+              for (const f of [...frames.slice(k), fin]) {
+                nach.s = Math.max(nach.s, diff(f.s, fin.s, 0), diff(f.s, fin.s, 1));
+                for (const key of Object.keys(fin.k)) if (key in f.k) nach.k = Math.max(nach.k, diff(f.k[key], fin.k[key], 0));
+                if (fin.t && f.t) nach.t = Math.max(nach.t, diff(f.t, fin.t, 0));
+              }
+              // während der Bewegung: Kapselbreite nie in größerem Schritt als die Pane (stufenlos)
+              let paneStep = 0, kapselStep = 0;
+              for (let i = 1; i <= k; i++) { paneStep = Math.max(paneStep, Math.abs(frames[i].pw - frames[i - 1].pw));
+                kapselStep = Math.max(kapselStep, diff(frames[i].s, frames[i - 1].s, 1)); }
+              o[phase] = { steps: k, open: fin.pw > 2, nach, paneStep, kapselStep, kapsel: [frames[0].s, fin.s], titel: fin.t };
+            }
           }
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          await toMail(); await ruhig(600);
           return out;""")
         if res.get("skipped"):
             return True, "keine Today-Pane – übersprungen"
-        ph = [res.get("eins") or {}, res.get("zwei") or {}]
+        bereiche = ("tasks", "addressbook", "settings", "chat")
+        ph = [p for b in bereiche for p in ((res.get(b) or {}).get("aus") or {}, (res.get(b) or {}).get("ein") or {})]
         if res.get("visibility") == "hidden" and all(p.get("steps", 0) <= 1 for p in ph):
             return True, "Testfenster verdeckt – übersprungen"
-        ok = (ph[0].get("open") != ph[1].get("open")
-              and all(p.get("steps", 0) >= 4 and max(p["s"]) <= 2 and p["p"] <= 2 and p["t"] <= 1 for p in ph))
+        def gut(b):
+            r = res.get(b) or {}
+            a, e = r.get("aus") or {}, r.get("ein") or {}
+            return (a.get("open") is False and e.get("open") is True
+                    and all(p.get("steps", 0) >= 4 and p["nach"]["s"] <= 1 and p["nach"]["k"] <= 1 and p["nach"]["t"] <= 1
+                            and p["kapselStep"] <= p["paneStep"] + 2 for p in (a, e)))
+        ok = all(gut(b) for b in bereiche)
         return ok, f"{res}"
-    check("Today-Pane: in Aufgaben springen Suchfeld, „+“ und Überschrift am Ende des Ein-/Ausblendens nicht nach", today_tasks_end, results)
+    check("Today-Pane: in Aufgaben, Adressbuch, Einstellungen und Chat springen Suchfeld-Kapsel (Lage, Breite), Knöpfe und Überschrift am Ende des Ein-/Ausblendens nicht nach, die Kapsel ändert ihre Breite stufenlos", today_tasks_end, results)
 
     def drag_hide():
         # Trennlinien zuziehen: Kalender-Seitenleiste verschwindet schon beim Ziehen (ohne Animation) und kommt mit der

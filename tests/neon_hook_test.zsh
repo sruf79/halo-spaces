@@ -141,6 +141,18 @@ for x in (\"Bash(git push*)\", \"Bash(git commit*)\", \"Bash(*release.sh*)\", \"
 " $T/rc-$rolle/.claude/settings.json $modell $staerke'
 done
 dn=$(<$T/rc-orga/.claude/settings.json)
+# designer: Protokolle der Prüfläufe nur lesen (gh run view, gh run list), nichts ändern, neu starten oder abbrechen
+# (Maintainer 2.12.2026, ENTSCHEIDUNGEN.md)
+HALO_RC_NAME=designer HALO_RC_MODELL= HALO_RC_EFFORT= zsh $RC $T/rc-designer --nur-ordner >/dev/null 2>&1
+pruefe "designer: gh run view und gh run list erlaubt, jede andere gh-Ausnahme gesperrt" 'python3 -c "
+import json, sys
+p = json.load(open(sys.argv[1]))[\"permissions\"]
+for x in (\"Bash(gh run view *)\", \"Bash(gh run list *)\"):
+    assert x in p[\"allow\"], x
+assert \"Bash(gh *)\" not in p[\"deny\"]
+for x in (\"Bash(gh run rerun*)\", \"Bash(gh run cancel*)\", \"Bash(gh run delete*)\", \"Bash(gh api*)\", \"Bash(gh workflow*)\", \"Bash(gh pr*)\", \"Bash(gh issue*)\", \"Bash(gh release*)\", \"Bash(gh auth*)\"):
+    assert x in p[\"deny\"], x
+" $T/rc-designer/.claude/settings.json'
 pruefe "orga: launchctl nur ansehen (print/list erlaubt, bootstrap/bootout/kickstart gesperrt)" '[[ $dn == *"Bash(launchctl print *)"* && $dn == *"Bash(launchctl bootstrap*)"* && $dn == *"Bash(launchctl bootout*)"* && $dn == *"Bash(launchctl kickstart*)"* && $dn != *"\"Bash(launchctl *)\""* ]]'
 pruefe "orga: Opus-Unteragent für Umbau und Regeln, Ausführung über neon" '[[ $(<$T/rc-orga/CLAUDE.md) == *Opus-Unteragenten* && $(<$T/rc-orga/CLAUDE.md) == *"Auftrag an
 neon"* ]]'

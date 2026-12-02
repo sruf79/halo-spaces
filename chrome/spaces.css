@@ -1086,7 +1086,7 @@ calendar-month-day-box {
 
 /* Wochenende wie bei Apple leicht grau */
 calendar-month-day-box.calendar-month-day-box-day-off {
-  background: color-mix(in srgb, var(--mt-sidebar) 55%, var(--mt-window)) !important;
+  background: var(--mt-day-off) !important;
 }
 
 calendar-month-day-box[relation="today"],
@@ -1097,7 +1097,7 @@ calendar-month-day-box[selected] {
 
 calendar-month-day-box.calendar-month-day-box-day-off[relation="today"],
 calendar-month-day-box.calendar-month-day-box-day-off[selected] {
-  background: color-mix(in srgb, var(--mt-sidebar) 55%, var(--mt-window)) !important;
+  background: var(--mt-day-off) !important;
 }
 
 calendar-month-day-box .calendar-month-day-box-dates {

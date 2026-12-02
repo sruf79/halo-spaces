@@ -19503,6 +19503,59 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Today-Pane: Fläche oben in der Toolbar-Zeile bündig mit der Pane darunter (linke und rechte Kante)", today_top_flush, results)
 
+    def sidebar_ground_tiles():
+        # Seitenleiste Variante C und Kachelspalte höher (Maintainer 23.11.2026, „ja c ist am besten“, Kachelspalte
+        # Variante B „ja“): Ordnerbereich #F9F9FA / #232323, Kachelspalte eine Stufe heller (#FFFFFF / #2A2A2A) mit
+        # leisem Schatten nach rechts auf die Ordner (innen leiser als außen), dunkel mit heller Kante innen am rechten
+        # Rand; gleich eingeblendet und schwebend (G7). Gemessen am Bild unten, weit unter der aktiven Kachel
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        def to(x, y=420):
+            act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        MESS = r"""
+          const zeile = async (x0, y, n) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x0, y, n, 1), 1, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
+            const v = []; for (let i = 0; i < n; i++) v.push([p[i * 4], p[i * 4 + 1], p[i * 4 + 2]]); return v; };
+          const sp = d.getElementById("spacesToolbar").getBoundingClientRect();
+          const x0 = Math.round(sp.right) - 6, y = w.innerHeight - 120;
+          // 6 Punkte Kachelspalte (der letzte ist ihre Trennlinie), dann 40 Punkte Ordnerbereich
+          const v = await zeile(x0, y, 46);
+          return { v, dunkel: w.matchMedia("(prefers-color-scheme: dark)").matches,
+                   tiles: getComputedStyle(d.getElementById("spacesToolbar")).backgroundColor };"""
+        res = {"an": m.js(r"""await toMail(); w.resizeTo(1500, 900); await ruhig(800);
+          if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+            await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(600); }
+          """ + MESS)}
+        m.js(r"""d.getElementById("spacesPinnedButton").click();
+          await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(600); return 1;""")
+        to(400); to(1)
+        res["schwebend"] = m.js(r"""await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); await ruhig(500);""" + MESS)
+        to(900)
+        m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+          d.getElementById("spacesPinnedButton").click();
+          await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); await ruhig(400); return 1;""")
+        dk = res["an"]["dunkel"]
+        grund, kachel = ((35, 35, 35), (42, 42, 42)) if dk else ((249, 249, 250), (255, 255, 255))
+        hell = lambda c: sum(c) / 3
+        bad = []
+        for zust in ("an", "schwebend"):
+            v = res[zust]["v"]
+            if any(abs(a - b) > 1 for a, b in zip(v[0], kachel)):
+                bad.append(f"{zust}: Kachelspalte {v[0]} statt {kachel}")
+            if any(abs(a - b) > 1 for a, b in zip(v[44], grund)):
+                bad.append(f"{zust}: Ordnergrund {v[44]} statt {grund}")
+            tief = hell(v[44]) - hell(v[6])
+            # leiser Schatten: am ersten Punkt der Ordner dunkler als der Grund, nach rechts stetig heller, aber
+            # deutlich leiser als die Kante der Seitenleiste zur Liste (hell 19, dunkel 10 Stufen)
+            if not (3 <= tief <= (14 if not dk else 7)) or any(hell(v[i + 1]) < hell(v[i]) - 1 for i in range(6, 30)):
+                bad.append(f"{zust}: Schatten {tief:.0f} Stufen {[round(hell(c)) for c in v[5:20]]}")
+            if dk and not hell(v[4]) > hell(v[0]) + 5:
+                bad.append(f"{zust}: helle Innenkante fehlt {v[3:6]}")
+        return not bad, f"{bad}; an {[round(hell(c)) for c in res['an']['v'][:20]]}, schwebend {[round(hell(c)) for c in res['schwebend']['v'][:20]]}"
+    check("Seitenleiste: Grund fast weiß (#F9F9FA / #232323), Kachelspalte eine Stufe heller mit leisem Schatten auf die Ordner (dunkel mit heller Innenkante), eingeblendet und schwebend gleich", sidebar_ground_tiles, results)
+
     def area_edges():
         # Kanten zwischen Bereichen (Entscheidung des Maintainers 25.11.2026, Fassung 2): der höhere Bereich wirft einen
         # Schatten auf den tieferen – Seitenleiste auf Liste bzw. Inhalt (bis ganz oben und unten), Mailliste auf Mail,

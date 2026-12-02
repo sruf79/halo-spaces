@@ -32,7 +32,18 @@
   --mt-glass-blur: 5px;
   /* Grund der Konversation: Karten (Fensterfarbe) heben sich davon ab wie in Apple Mail */
   --mt-conv-bg: #F5F5F7;
-  --mt-sidebar: #F2F2F4;
+  /* Seitenleisten-Grund (Variante C, Maintainer 23.11.2026: „ja c ist am besten“; vorher #F2F2F4 / #282828):
+     fast weiß, damit der Lichtkegel im Hellen frisch statt trüb wirkt; gilt für alle Seitenleisten,
+     die Today-Pane und die Flächen in derselben Rolle */
+  --mt-sidebar: #F9F9FA;
+  /* Kachelspalte eine Stufe höher als die Ordner (Variante B, Maintainer 23.11.2026): eigener, hellerer
+     Grund und ein leiser Schatten nach rechts auf die Ordner, dunkel dazu eine helle Kante innen am
+     rechten Rand; innen leiser als außen (bleibt schwächer als der Schatten der Seitenleiste) */
+  --mt-tiles-bg: #FFFFFF;
+  --mt-tiles-shadow: 2px 0 6px -1px rgba(0, 0, 0, 0.08);
+  /* Wochenende in der Monatsansicht: eigene Fläche im Inhalt, nicht das Seitenleisten-Grau
+     (Wert unverändert wie vor Variante C, Mischung aus #F2F2F4 55 % und Weiß) */
+  --mt-day-off: #F8F8F9;
   --mt-sidebar-border: rgba(0, 0, 0, 0.06);
   --mt-text: #1D1D1F;
   --mt-text-secondary: #6E6E73;
@@ -342,7 +353,10 @@
     --mt-primary-shadow: inset 0 1px 0 var(--mt-primary-top), inset 0 -1px 0 var(--mt-primary-bottom), inset 0 0 0 0.5px color-mix(in srgb, var(--mt-accent) 65%, #000), var(--mt-primary-drop), 0 7px 12px -6px color-mix(in srgb, var(--mt-accent) var(--mt-primary-halo), transparent);
     --mt-window: #1E1E1E;
     --mt-conv-bg: #141416;
-    --mt-sidebar: #282828;
+    --mt-sidebar: #232323;
+    --mt-tiles-bg: #2A2A2A;
+    --mt-tiles-shadow: 2px 0 8px rgba(0, 0, 0, 0.25), inset -1px 0 0 rgba(255, 255, 255, 0.06);
+    --mt-day-off: #242424;
     --mt-sidebar-border: rgba(255, 255, 255, 0.07);
     /* auf dunklem Grund trägt der Schatten mehr, die Kante weniger */
     --mt-float-shadow: 0 0 15px rgba(0, 0, 0, 0.5);
@@ -795,7 +809,7 @@ global-search-bar {
 
 /* Spaces-Leiste links unauffällig */
 #spacesToolbar {
-  background: var(--mt-sidebar) !important;
+  background: var(--mt-tiles-bg) !important;
   border-inline-end: none !important;
 }
 
@@ -3856,7 +3870,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    und unter der linken Leiste (::after, ::before) und die linke Leiste des
    Bereichs in ihrem Dokument (.mc-float-pane). Die Ränder zwischen den Teilen
    schneidet clip-path ab, damit kein Schatten auf den Nachbarn fällt; die
-   Bereiche-Leiste selbst wirft keinen (er fiele über die Ordnerliste) */
+   Bereiche-Leiste wirft nur ihren leisen Schatten der Kachelspalte auf die
+   Ordner wie eingeblendet (G7) */
 #spacesToolbar[mc-float] {
   position: fixed !important;
   z-index: 30 !important;
@@ -3868,7 +3883,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   overflow: visible !important;
   border-start-start-radius: var(--mt-float-radius) !important;
   border-end-start-radius: var(--mt-float-radius) !important;
-  box-shadow: inset 1px 0 0 var(--mt-float-rim) !important;
+  box-shadow: inset 1px 0 0 var(--mt-float-rim), var(--mt-tiles-shadow) !important;
 }
 
 /* Thunderbird rückt den Inhalt neben eine sichtbare Bereiche-Leiste (Regel
@@ -3958,17 +3973,18 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    Höhe, Neigung und Farbe setzt implementation.js (mc-glow); nur Anstrich, keine Maße.
    Gleich eingeblendet und schwebend (höhere Spezifität als .mc-float-pane) */
 :root {
-  /* (hell 22 / 11 / 40 %, Variante C 17.11.2026, vorher 16 / 8 / 35 %) */
-  --mt-glow-g: 22%;
+  /* (hell 18 / 11 / 38 % auf dem Grund #F9F9FA, Variante C 23.11.2026; davor 22 / 11 / 40 %, Variante C
+     17.11.2026, davor 16 / 8 / 35 %) */
+  --mt-glow-g: 18%;
   --mt-glow-g-hauch: 11%;
-  --mt-glow-line: 40%;
+  --mt-glow-line: 38%;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --mt-glow-g: 20%;
+    --mt-glow-g: 18%;
     --mt-glow-g-hauch: 10%;
-    --mt-glow-line: 30%;
+    --mt-glow-line: 29%;
   }
 }
 
@@ -4300,7 +4316,9 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 }
 
 #spacesToolbar {
-  background: var(--mt-sidebar) !important;
+  background: var(--mt-tiles-bg) !important;
+  /* leiser Schatten auf die Ordner (Kachelspalte höher, Variante B) */
+  box-shadow: var(--mt-tiles-shadow) !important;
   padding: 8px 20px !important;
   inline-size: 89px !important;
   /* während der Animation schiebt sich die Leiste von links herein */
@@ -4380,7 +4398,7 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   box-sizing: border-box;
   border-radius: 50%;
   background: #FF3B30;
-  box-shadow: 0 0 0 2px var(--mt-sidebar);
+  box-shadow: 0 0 0 2px var(--mt-tiles-bg);
   pointer-events: none;
 }
 
@@ -8333,7 +8351,7 @@ calendar-month-day-box {
 
 /* Wochenende wie bei Apple leicht grau */
 calendar-month-day-box.calendar-month-day-box-day-off {
-  background: color-mix(in srgb, var(--mt-sidebar) 55%, var(--mt-window)) !important;
+  background: var(--mt-day-off) !important;
 }
 
 calendar-month-day-box[relation="today"],
@@ -8344,7 +8362,7 @@ calendar-month-day-box[selected] {
 
 calendar-month-day-box.calendar-month-day-box-day-off[relation="today"],
 calendar-month-day-box.calendar-month-day-box-day-off[selected] {
-  background: color-mix(in srgb, var(--mt-sidebar) 55%, var(--mt-window)) !important;
+  background: var(--mt-day-off) !important;
 }
 
 calendar-month-day-box .calendar-month-day-box-dates {

@@ -29671,11 +29671,13 @@ Neu
             const other = [...d.querySelectorAll("#spacesToolbar .spaces-toolbar-button:not(.current)")].find(e => e.getBoundingClientRect().width);
             const cs = w.getComputedStyle(b), after = w.getComputedStyle(b, "::after");
             const ob = w.getComputedStyle(other).backgroundColor;
-            InspectorUtils.addPseudoClassLock(other, ":hover"); const hov = w.getComputedStyle(other).backgroundColor; InspectorUtils.removePseudoClassLock(other, ":hover");
+            const os = w.getComputedStyle(other).boxShadow;
+            InspectorUtils.addPseudoClassLock(other, ":hover"); const hov = w.getComputedStyle(other).backgroundColor, hs = w.getComputedStyle(other).boxShadow; InspectorUtils.removePseudoClassLock(other, ":hover");
             out[name] = { bg: pct(cs.backgroundColor), grad: (cs.backgroundImage.match(/linear-gradient/g) || []).length, shadow: cs.boxShadow, icon: (/icons\/([\w-]+-fill)\.svg/.exec(w.getComputedStyle(b.querySelector("img")).maskImage) || [])[1] || null,
                           fill: w.getComputedStyle(b.querySelector("img")).maskImage.includes("-fill.svg"),
                           chevron: after.content != "none" && after.width != "auto", tile: Math.round(b.getBoundingClientRect().width),
-                          other: { bg: pct(ob), hover: pct(hov), fill: w.getComputedStyle(other.querySelector("img")).maskImage.includes("-fill.svg"), shadow: w.getComputedStyle(other).boxShadow != "none" } };
+                          z: cs.zIndex,
+                          other: { bg: pct(ob), hover: pct(hov), fill: w.getComputedStyle(other.querySelector("img")).maskImage.includes("-fill.svg"), shadow: os, hoverShadow: hs } };
           }
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           await toMail();
@@ -29685,11 +29687,16 @@ Neu
         icons = {"mail": "envelope-fill", "calendar": "calendar-fill", "addressbook": "contacts-fill", "settings": "settings-fill"}
         # Schatten kurz (2 px 4 px – nicht bis in die Nachbarkachel), feine Kante innen, Lichthof 6 px nach rechts
         # (hell Variante C, 17.11.2026: 54 %; seit Variante A, 20.11.2026, hell und dunkel mit Verlauf und Restverlauf, dunkel 42 %)
+        # inaktive Kacheln leise plastisch (Variante A, Maintainer 23.11.2026: „ja variante a passt“): Lichtkante oben (Weiß 70 % / 9 %),
+        # feine Kante und Kontaktschatten, beim Überfahren unverändert; die aktive Kachel liegt über den Nachbarn (z-index 1)
+        edge = "rgba(255, 255, 255, 0.09) 0px 1px 0px 0px inset" if dark else "rgba(255, 255, 255, 0.7) 0px 1px 0px 0px inset"
         ok = all(v["bg"] == (42 if dark else 54) and v["grad"] == 2 and "2px 4px" in v["shadow"] and "inset" in v["shadow"] and "6px 0px 12px -4px" in v["shadow"]
-                 and v["icon"] == icons[k] and v["fill"] and not v["chevron"] and v["tile"] == 48
-                 and v["other"]["bg"] == v["other"]["hover"] == 8 and not v["other"]["fill"] and not v["other"]["shadow"] for k, v in res.items())
+                 and v["icon"] == icons[k] and v["fill"] and not v["chevron"] and v["tile"] == 48 and v["z"] == "1"
+                 and v["other"]["bg"] == v["other"]["hover"] == 8 and not v["other"]["fill"]
+                 and v["other"]["shadow"].startswith(edge) and "0px 0.5px 0px 0.5px" in v["other"]["shadow"]
+                 and v["other"]["hoverShadow"] == v["other"]["shadow"] for k, v in res.items())
         return ok, f"{res}"
-    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante, kurzem Schatten und Lichthof statt Chevron, inaktive Kacheln 8 %; Überfahren ändert nichts", spaces_current_fill, results)
+    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante, kurzem Schatten und Lichthof statt Chevron, inaktive Kacheln 8 % leise plastisch (Lichtkante, Kontaktschatten), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
 
     def fifth_space_web_bar():
         # fünfter Bereich als Webseite: Zurück/Vor und Adresse stehen oben in der Toolbar-Zeile wie beim Chat, die Seite
@@ -32337,7 +32344,11 @@ Neu
       return { id: tile.id, float: bar.hasAttribute("mc-float"), c: hex(tile), oc: hex(other),
         bg: px(tr.left - 10, oy), obg: px(orr.left - 10, oy), ringL: px(tr.left - 3, cy), ringT: px(tr.left + tr.width / 2, tr.top - 2),
         faceL: px(tr.left + 6, cy), faceR: px(tr.right - 9, cy), faceT: px(tr.left + 6, tr.top + 5), faceB: px(tr.left + 6, tr.bottom - 5), edgeL: px(tr.left, cy), edgeR: px(tr.right - 1, cy),
-        halo: px(tr.right + 3, cy), idle: px(orr.left + 6, oy) };"""
+        halo: px(tr.right + 3, cy), idle: px(orr.left + 6, oy),
+        // inaktive Kachel leise plastisch (Variante A, 23.11.2026): Kontaktschatten unter der Kachel, daneben der Grund
+        idleBelow: px(orr.left + orr.width / 2, Math.ceil(orr.bottom)), idleGap: px(orr.left + orr.width / 2, Math.ceil(orr.bottom) + 3),
+        // aktive Kachel über den Nachbarn, damit ihr Hof oben und unten gleich auf deren Ränder fällt
+        z: getComputedStyle(tile).zIndex };"""
 
     # mit HALO_SHOTS: Ausschnitt der Leiste mit der aktiven Kachel (Faktor 2) für Vorher-/Nachher-Bilder des Designers
     tile_shot = r"""
@@ -32417,6 +32428,13 @@ Neu
                 bad.append(f"{k}-Verlauf")
             if abs(a["idle"] - 0.08) > 0.03:
                 bad.append(f"{k}-inaktiv")
+            # inaktive Kacheln leise plastisch („ja variante a passt“, Maintainer 23.11.2026): unter der Kachel ein Kontaktschatten
+            # (gemessen hell 227–234 auf 255, dunkel 21–26 auf 42), die aktive Kachel liegt über den Nachbarn (z-index 1)
+            a["schatten"] = round(sum(r["idleGap"]) / 3 - sum(r["idleBelow"]) / 3, 1)
+            if a["schatten"] < 6:
+                bad.append(f"{k}-inaktiv ohne Kontaktschatten")
+            if r.get("z") != "1":
+                bad.append(f"{k}-aktive Kachel nicht über den Nachbarn")
             # Lichthof rechts: neben der Kachel zur Spacefarbe hin getönt, links (Grund) nicht
             if not (dist(r["halo"], r["bg"]) >= 4 and dist(r["halo"], r["c"]) < dist(r["bg"], r["c"])):
                 bad.append(f"{k}-Lichthof")
@@ -32433,7 +32451,7 @@ Neu
                 bad.append(f"{tile}-schwebend anders")
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: aktive Kachel d2h am Bild – Fläche 54 % (dunkel 42 bis 49 %) mit Verlauf von oben nach unten, Kante rechts kräftiger, Lichthof rechts, "
-          "farbiger Hof rundum (dunkel leiser), inaktive Kacheln 8 %, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
+          "farbiger Hof rundum (dunkel leiser) und über den Nachbarn, inaktive Kacheln 8 % mit Kontaktschatten, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
 
     def sidebar_glow_switch_line():
         # Schalter für den Lichtschein aus (Maintainer 14.11.2026: „wenn wir via settings den lichtkegel deaktivieren muss natürlich

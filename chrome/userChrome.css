@@ -4355,7 +4355,8 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   border: none !important;
   border-radius: 12px !important;
   background-color: color-mix(in srgb, var(--c) var(--mt-tile-idle), transparent) !important;
-  box-shadow: none !important;
+  /* inaktive Kacheln leise plastisch (bereit, nicht gesperrt): Lichtkante oben, feine Kante, Kontaktschatten */
+  box-shadow: var(--mt-tile-idle-shadow) !important;
   color: color-mix(in srgb, var(--c) 70%, #3a3a3c) !important;
   justify-content: center !important;
   align-items: center !important;
@@ -4451,6 +4452,11 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
    Lichtkante 28 % und leiser farbiger Hof rundum wie hell */
 :root {
   --mt-tile-idle: 8%;
+  /* inaktive Kacheln leise plastisch wie die leisen Kapseln (Variante A, Maintainer 23.11.2026: „ja variante a passt“;
+     vorher flach, flach heißt in der Knopfsprache „gesperrt“); drei leere Innenschatten als Platzhalter, damit die
+     Liste Stelle für Stelle zu der der aktiven Kachel passt und der Wechsel weich überblendet statt umzuspringen */
+  --mt-tile-idle-pad: inset 0 0 0 transparent, inset 0 0 0 transparent, inset 0 0 0 transparent;
+  --mt-tile-idle-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), var(--mt-tile-idle-pad), 0 0.5px 0 0.5px rgba(0, 0, 0, 0.05), 0 1px 1.5px rgba(0, 0, 0, 0.07);
   /* (hell leuchtend statt pastellig, Variante C, Maintainer 17.11.2026: „ja c ist gut“; vorher Fläche 34 %, Kante
      28 / 55 %, Saum 30 %, Hof 40 %, weißer Glanz .26, Lichtkante .7; dazu ein farbiger Hof rundum) */
   --mt-tile-face: 54%;
@@ -4468,6 +4474,7 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 @media (prefers-color-scheme: dark) {
   :root {
     /* (Variante A 20.11.2026; vorher 36 %, Verlauf Weiß 10 % / Schwarz 12 %, Lichtkante .22, kein Hof rundum) */
+    --mt-tile-idle-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), var(--mt-tile-idle-pad), 0 0.5px 0 0.5px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.35);
     --mt-tile-face: 42%;
     /* über 42 % gelegt ergibt rechts rund 49 % */
     --mt-tile-face-lift: 12.5%;
@@ -4493,6 +4500,10 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 }
 
 #spacesToolbar .spaces-toolbar-button.current {
+  /* über den Nachbarn: der farbige Hof fällt oben und unten gleich auf deren Ränder, statt dass die Lichtkante
+     der Kachel darunter ihn als harte Linie abschneidet (Variante A, 23.11.2026); ohne !important, damit der
+     gezogene Knopf (style.zIndex 2) darüber liegt */
+  z-index: 1;
   background-color: color-mix(in srgb, var(--c) var(--mt-tile-face), transparent) !important;
   background-image: var(--mt-tile-gloss), linear-gradient(to right, transparent, color-mix(in srgb, var(--c) var(--mt-tile-face-lift), transparent)) !important;
   box-shadow: inset 0 1px 0 var(--mt-tile-top),

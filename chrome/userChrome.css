@@ -13206,13 +13206,6 @@ addon-card .addon-inline-options {
   align-items: center !important;
 }
 
-/* oben Platz für die Titelzeile mit der Ampel – nur auf dem Mac (unter
-   Windows/Linux hat das Verfassen-Fenster eine eigene Titelleiste) */
-@media (-moz-platform: macos) {
-  #composeToolbar2 {
-    padding-top: 26px !important;
-  }
-}
 
 #composeToolbar2 > toolbarbutton,
 #composeToolbar2 > toolbarbutton > .toolbarbutton-menubutton-button {
@@ -13578,45 +13571,17 @@ addon-card .addon-inline-options {
   padding-inline-start: 0 !important;
 }
 
-/* Cc, Bcc und „…“ rechts in der ersten Zeile (To) wie beim Mac statt in der
-   Absender-Zeile; grau wie die Beschriftungen, ohne Trennstrich davor. Die
-   To-Zeile hält rechts Platz für sie frei */
+/* Keine Knöpfe in den Kopfzeilen wie beim Mac (Variante B, Maintainer
+   21.11.2026): Cc steht immer als eigene Zeile unter To, Bcc, Reply-To,
+   Newsgroup und Followup-To schaltet das Menü View ein (implementation.js,
+   hookComposeRows); Thunderbirds Knöpfe Cc, Bcc und „…“ entfallen */
 #MsgHeadersToolbar #extraAddressRowsArea {
-  position: absolute !important;
-  inset-block-start: 0 !important;
-  inset-inline-end: 12px !important;
-  height: calc(var(--mt-compose-row-h, 37px) - var(--mt-hairline)) !important;
-  margin: 0 !important;
-  gap: 4px !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsArea::before {
   display: none !important;
 }
 
-#MsgHeadersToolbar #extraAddressRowsArea > .recipient-button {
-  box-sizing: border-box !important;
-  height: var(--mt-btn-h-small, 24px) !important;
-  padding: 0 6px !important;
-  border: none !important;
-  border-radius: var(--mt-radius-capsule, 999px) !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: var(--mt-text-secondary) !important;
-  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsArea > .recipient-button:hover {
-  background: var(--mt-control) !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsArea > .recipient-button:hover:active {
-  background: var(--mt-control-hover) !important;
-}
-
-#recipientsContainer > #addressRowTo,
-#recipientsContainer:not(:has(> #addressRowTo:not(.hidden))) > #addressRowNewsgroups {
-  padding-inline-end: var(--mt-compose-extra-w, 120px) !important;
+/* Cc lässt sich nicht ausblenden: kein × am Ende der Zeile */
+#MsgHeadersToolbar #addressRowCc > .aw-firstColBox > .remove-field-button {
+  visibility: hidden !important;
 }
 
 /* Empfänger-Pillen dunkel heller als die Fläche wie die übrigen Kapseln
@@ -13632,50 +13597,6 @@ addon-card .addon-inline-options {
 /* Trennlinien über die ganze Breite */
 #MsgHeadersToolbar > * {
   margin-inline-end: 0 !important;
-}
-
-/* Weitere Kopfzeilen (Reply-To, Followup-To …): halo-Symbol „…“ statt »
-   (» steht in halo für ausgeblendete Knöpfe der Werkzeugleiste) als runder
-   Symbolknopf 24 px, in Ruhe ohne Fläche, unter der Maus ein grauer Kreis,
-   gedrückt bzw. mit offenem Menü dunkler */
-#MsgHeadersToolbar #extraAddressRowsMenuButton {
-  display: inline-flex;
-  align-items: center !important;
-  justify-content: center !important;
-  box-sizing: border-box !important;
-  width: 24px !important;
-  min-width: 24px !important;
-  height: var(--mt-btn-h-small, 24px) !important;
-  min-height: var(--mt-btn-h-small, 24px) !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  border: none !important;
-  border-radius: 50% !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: var(--mt-text-secondary) !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsMenuButton[hidden] {
-  display: none !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsMenuButton:hover {
-  background: var(--mt-control) !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsMenuButton:is(:hover:active, [aria-expanded="true"]) {
-  background: var(--mt-control-hover) !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsMenuButton > .overflow-icon {
-  content: url("resource://mailcards/icons/more.svg") !important;
-  width: 16px !important;
-  height: 16px !important;
-  -moz-context-properties: stroke, fill, fill-opacity !important;
-  stroke: var(--mt-text-secondary) !important;
-  fill: transparent !important;
-  transform: none !important;
 }
 
 /* Kopfzeile entfernen: kleiner grauer Kreis (16 px) mit ausgespartem
@@ -13993,6 +13914,70 @@ addon-card .addon-inline-options {
 #composeToolbar2 > #mcSendLater {
   height: var(--mt-cap-h) !important;
   min-height: var(--mt-cap-h) !important;
+}
+
+/* Mac: Ampel, Kapseln und Senden auf einer Linie wie im Verfassen-Fenster
+   des Vorbilds (Maintainer 21.11.2026: „pixelgenau hier die positionierung
+   von apple mail … übernehmen“): Mitte der Ampel 26 px vom oberen und vom
+   linken Rand, Mitte der Kapseln und des Senden-Knopfs ebenfalls 26 px von
+   oben, die Senden-Gruppe (Knopf und Pfeil „Später senden“) endet 8 px vor
+   dem rechten Rand. Die Kapseln bleiben mittig und halten links den Platz
+   der Ampel, rechts den der Senden-Gruppe frei. Unter Windows und Linux
+   zeichnet das System die Titelleiste, dort bleiben Höhe und Senden-Knopf */
+@media (-moz-platform: macos) {
+  #composeToolbar2 {
+    padding-top: calc(var(--mt-compose-tl-mid, 26px) - var(--mt-cap-h, 38px) / 2) !important;
+    padding-inline: var(--mt-compose-tl-room, 86px) var(--mt-compose-send-room, 70px) !important;
+  }
+
+  /* macOS setzt die Ampel auf das Element mit -moz-window-button-box (die
+     Knöpfe senkrecht mittig darin): ein Streifen von 2 × 26 px Höhe, die
+     erste Knopfmitte 26 px vom Rand (Knopf 14 px breit); ist die Symbolleiste
+     ausgeschaltet, bleibt die Ampel in Thunderbirds schmalem Titelstreifen */
+  :root[windowtype="msgcompose"]:not([sizemode="fullscreen"]):has(#composeToolbar2:not([collapsed="true"], [hidden])) #titlebar .titlebar-buttonbox-container {
+    position: fixed !important;
+    z-index: 5 !important;
+    top: 0 !important;
+    inset-inline-start: 0 !important;
+    height: calc(var(--mt-compose-tl-mid, 26px) * 2) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    padding-inline-start: calc(var(--mt-compose-tl-mid, 26px) - 7px) !important;
+    align-items: center !important;
+    pointer-events: none !important;
+  }
+
+  :root[windowtype="msgcompose"]:not([sizemode="fullscreen"]):has(#composeToolbar2:not([collapsed="true"], [hidden])) #titlebar .titlebar-buttonbox {
+    margin: 0 !important;
+  }
+
+  /* der leere Titelstreifen (Titel ausgeblendet) liegt über dem oberen Teil
+     der Kapseln: Klicks gehen durch zu den Knöpfen, Ziehen am Fenster bleibt
+     über der Leiste möglich (Symbolleisten ziehen das Fenster) */
+  :root[windowtype="msgcompose"] #titlebar {
+    pointer-events: none !important;
+  }
+
+  #composeToolbar2 > #mcSendLater {
+    inset-inline-end: 8px !important;
+  }
+
+  #composeToolbar2:has(> #mcSendLater) > #button-send {
+    inset-inline-end: 26px !important;
+  }
+
+  #composeToolbar2:not(:has(> #mcSendLater)) > #button-send {
+    inset-inline-end: 8px !important;
+  }
+}
+
+/* Windows und Linux: die Kapseln halten rechts den Platz der Senden-Gruppe
+   frei (sonst lag die letzte Kapsel im schmalen Fenster unter dem Senden-
+   Knopf), links gleich viel, damit sie mittig bleiben */
+@media not (-moz-platform: macos) {
+  #composeToolbar2 {
+    padding-inline: var(--mt-compose-send-room-sys, 74px) !important;
+  }
 }
 
 /* Verfassen-Kapseln plastisch wie die Mail-Symbolleiste (plastische

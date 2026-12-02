@@ -5469,45 +5469,80 @@ def compose_checks(m, results):
     check("Verfassen: Empfänger-Pillen dunkel heller als die Fläche; Auswahl und Warnfarbe ungültiger Adressen bleiben", pill_color, results)
 
     def compose_header_symbols():
-        # Kopfzeilen: „…“ (halo-Symbol) statt » als runder Symbolknopf 24 px (in Ruhe ohne Fläche, unter der Maus grau),
-        # öffnet weiter das Menü der weiteren Kopfzeilen; Entfernen als grauer Kreis 16 px mit ausgespartem halo-× rechts
-        # am Ende der Zeile, weiter nur unter der Maus sichtbar und weiter wirksam; Beschriftungen bleiben bündig mit „From“
+        # Kopfzeilen wie beim Mac (Variante B, Maintainer 21.11.2026: „variante B“): keine Knöpfe in den Kopfzeilen
+        # (Thunderbirds Cc, Bcc und „…“ sind weg), Cc immer als eigene Zeile ohne × (auch nachdem Thunderbird sie leer
+        # ausblenden will); Bcc, Reply-To, Newsgroup und Followup-To über Häkchen-Punkte im Menü View, eine eingeschaltete
+        # Zeile bleibt für die nächste Mail eingeschaltet (Einstellung), Ausschalten blendet sie wieder aus; Thunderbirds
+        # Punkte „To/Cc/Bcc Field“ sind ausgeblendet. Entfernen als grauer Kreis 16 px mit ausgespartem halo-× rechts am
+        # Ende der Zeile, nur unter der Maus, schaltet die Zeile auch für die nächste Mail aus; Beschriftungen bündig
         res = m.js(COMPOSE_CHECK_JS + r"""
-          return await withCompose({}, async (cw, cd) => {
-            const R = e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; };
-            const btn = cd.getElementById("extraAddressRowsMenuButton"), img = btn.querySelector("img"), b = R(btn);
-            const out = { more: { w: b.w, h: b.h, radius: csOf(btn).borderTopLeftRadius, rest: csOf(btn).backgroundColor, content: csOf(img).content,
-                                  control: colorOf(cd, "var(--mt-control)", "backgroundColor") } };
-            InspectorUtils.addPseudoClassLock(btn, ":hover"); await ruhig(200);
-            out.more.hover = csOf(btn).backgroundColor; InspectorUtils.removePseudoClassLock(btn, ":hover");
-            const menu = cd.getElementById("extraAddressRowsMenu");
-            btn.click(); out.more.menu = await till(() => menu.state == "open" && "open", 3000) || menu.state; menu.hidePopup(); await ruhig(300);
-            cw.showAndFocusAddressRow("addressRowReply"); await ruhig(500); cd.getElementById("msgSubject").focus(); await ruhig(400);
+          const P = "extensions.mailcards.composeRow.";
+          for (const k of ["bcc", "replyTo", "newsgroups", "followupTo"]) Services.prefs.clearUserPref(P + k);
+          const R = e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; };
+          const shown = (cd, id) => !cd.getElementById(id).classList.contains("hidden") && vis(cd.getElementById(id));
+          const out = {};
+          out.first = await withCompose({}, async (cw, cd) => {
+            const o = { extra: vis(cd.getElementById("extraAddressRowsArea")), buttons: [...cd.querySelectorAll("#MsgHeadersToolbar .recipient-button, #extraAddressRowsMenuButton")].filter(vis).map(b => b.id),
+                        cc: shown(cd, "addressRowCc"), bcc: shown(cd, "addressRowBcc"), reply: shown(cd, "addressRowReply"),
+                        ccX: csOf(cd.querySelector("#addressRowCc .remove-field-button")).visibility };
+            // Thunderbird blendet ein leeres Cc aus (letzter Empfänger entfernt, Rücktaste): Cc bleibt
+            cw.addressRowSetVisibility(cd.getElementById("addressRowCc"), false); await ruhig(300); o.ccAfterHide = shown(cd, "addressRowCc");
+            // Tab-Reihenfolge wie bisher (Notiz 17.11.2026): To, Cc, Subject (Bcc aus)
+            cd.getElementById("toAddrInput").focus(); await ruhig(200); o.tab = [];
+            for (let i = 0; i < 2; i++) { Services.focus.moveFocus(cw, null, Services.focus.MOVEFOCUS_FORWARD, 0); await ruhig(150); o.tab.push(cd.activeElement?.id); }
+            const popup = cd.getElementById("menu_View_Popup");
+            popup.dispatchEvent(new cw.Event("popupshowing"));
+            const item = id => cd.getElementById("mcShow-" + id);
+            o.items = ["addressRowBcc", "addressRowReply", "addressRowNewsgroups", "addressRowFollowup"].map(id => item(id) && [item(id).getAttribute("label"), item(id).getAttribute("type"), item(id).getAttribute("checked")]);
+            o.tbHidden = ["menu_showToField", "menu_showCcField", "menu_showBccField"].map(id => cd.getElementById(id)?.hidden);
+            item("addressRowBcc").doCommand(); await ruhig(400);
+            popup.dispatchEvent(new cw.Event("popupshowing"));
+            o.bccOn = [shown(cd, "addressRowBcc"), Services.prefs.getBoolPref(P + "bcc", false), item("addressRowBcc").getAttribute("checked")];
+            // Reply-To über View einschalten, dann mit dem × wieder entfernen
+            item("addressRowReply").doCommand(); await ruhig(500); cd.getElementById("msgSubject").focus(); await ruhig(400);
             const row = cd.getElementById("addressRowReply"), rm = row.querySelector(".remove-field-button"), col = rm.parentElement;
             const r = R(rm), rr = R(row), lab = R(row.querySelector(".address-label-container > label")), from = R(cd.getElementById("identityLabel"));
-            out.remove = { w: r.w, h: r.h, radius: csOf(rm).borderTopLeftRadius, bg: csOf(rm).backgroundColor, content: csOf(rm.querySelector("img")).content,
-                           tertiary: colorOf(cd, "var(--mt-text-tertiary)", "backgroundColor"), fromRowEnd: Math.round((rr.r - r.r) * 10) / 10,
-                           afterLabel: r.l > lab.r, labelLeft: Math.round((lab.l - from.l) * 10) / 10, rest: csOf(col).opacity };
+            o.remove = { w: r.w, h: r.h, radius: csOf(rm).borderTopLeftRadius, bg: csOf(rm).backgroundColor, content: csOf(rm.querySelector("img")).content,
+                         tertiary: colorOf(cd, "var(--mt-text-tertiary)", "backgroundColor"), fromRowEnd: Math.round((rr.r - r.r) * 10) / 10,
+                         afterLabel: r.l > lab.r, labelLeft: Math.round((lab.l - from.l) * 10) / 10, rest: csOf(col).opacity };
             InspectorUtils.addPseudoClassLock(row, ":hover"); col.style.transition = "none"; await ruhig(200);
-            out.remove.hover = csOf(col).opacity; InspectorUtils.removePseudoClassLock(row, ":hover"); col.style.transition = "";
+            o.remove.hover = csOf(col).opacity; InspectorUtils.removePseudoClassLock(row, ":hover"); col.style.transition = "";
             rm.click(); await ruhig(500);
-            out.remove.removed = row.classList.contains("hidden") || row.hidden || R(row).h == 0;
-            return out; });""")
-        mo, rm = res.get("more", {}), res.get("remove", {})
-        ok = (mo.get("w") == 24 and mo.get("h") == 24 and mo.get("radius") == "50%" and "more.svg" in mo.get("content", "")
-              and same_color(mo.get("rest"), "rgba(0, 0, 0, 0)") and same_color(mo.get("hover"), mo.get("control")) and mo.get("menu") == "open"
+            o.remove.removed = row.classList.contains("hidden") || R(row).h == 0;
+            o.remove.pref = Services.prefs.getBoolPref(P + "replyTo", true);
+            return o; });
+          // nächste Mail: Bcc gemerkt, im Menü wieder aus
+          out.second = await withCompose({}, async (cw, cd) => {
+            const o = { bcc: shown(cd, "addressRowBcc"), reply: shown(cd, "addressRowReply") };
+            cd.getElementById("mcShow-addressRowBcc").doCommand(); await ruhig(400);
+            o.bccOff = [shown(cd, "addressRowBcc"), Services.prefs.getBoolPref(P + "bcc", true)];
+            return o; });
+          out.third = await withCompose({}, async (cw, cd) => ({ bcc: shown(cd, "addressRowBcc") }));
+          for (const k of ["bcc", "replyTo", "newsgroups", "followupTo"]) Services.prefs.clearUserPref(P + k);
+          return out;""")
+        f, sc, th = res.get("first", {}), res.get("second", {}), res.get("third", {})
+        rm = f.get("remove", {})
+        items = f.get("items") or []
+        ok = (not f.get("extra") and not f.get("buttons") and f.get("cc") and not f.get("bcc") and not f.get("reply")
+              and f.get("ccX") == "hidden" and f.get("ccAfterHide") and f.get("tab") == ["ccAddrInput", "msgSubject"]
+              and len(items) == 4 and all(i and i[1] == "checkbox" and i[0] for i in items)
+              and all(i and i[2] != "true" for i in items) and f.get("tbHidden") == [True, True, True]
+              and f.get("bccOn") == [True, True, "true"]
               and rm.get("w") == 16 and rm.get("h") == 16 and rm.get("radius") == "50%" and "close-12.svg" in rm.get("content", "")
               and same_color(rm.get("bg"), rm.get("tertiary")) and 0 <= rm.get("fromRowEnd", 99) <= 8 and rm.get("afterLabel")
-              and abs(rm.get("labelLeft", 99)) <= 0.5 and rm.get("rest") == "0" and rm.get("hover") == "1" and rm.get("removed"))
+              and abs(rm.get("labelLeft", 99)) <= 0.5 and rm.get("rest") == "0" and rm.get("hover") == "1" and rm.get("removed")
+              and rm.get("pref") is False
+              and sc.get("bcc") and not sc.get("reply") and sc.get("bccOff") == [False, False] and th.get("bcc") is False)
         return ok, f"{res}"
-    check("Verfassen: weitere Kopfzeilen über „…“ als runden Symbolknopf, Entfernen als grauer Kreis mit × rechts am Ende der Zeile (nur unter der Maus), Beschriftungen bündig", compose_header_symbols, results)
+    check("Verfassen: keine Knöpfe in den Kopfzeilen, Cc immer als eigene Zeile ohne ×; Bcc, Reply-To, Newsgroup und Followup-To über das Menü View (gemerkt für die nächste Mail); Entfernen als grauer Kreis mit × rechts am Ende der Zeile (nur unter der Maus), Beschriftungen bündig", compose_header_symbols, results)
 
     def compose_header_rows():
         # Kopfzeilen wie beim Mac (Variante A, Maintainer 15.11.2026): kein Fenstertitel im Fenster (der Titel bleibt
         # für Fensterliste und Menü „Window“), Reihenfolge To, Cc, Bcc, Subject, From; jede Zeile 37 px mit Haarlinie
         # 20 px vom Rand bis zum rechten Rand; Beschriftung und Wert jeder Zeile auf derselben Höhe mittig in der
-        # Zeile; Cc/Bcc rechts in der To-Zeile; ohne Formatleiste keine zweite Linie unter From (nur die Darstellung ist umgestellt, die Reihenfolge im Dokument und
-        # damit Tab bleiben Thunderbirds). Mit HALO_SHOTS zusätzlich Bilder des Fensters ohne und mit Cc/Bcc.
+        # Zeile; Cc immer als eigene Zeile unter To (Variante B, 21.11.2026), keine Knöpfe rechts in der To-Zeile; ohne
+        # Formatleiste keine zweite Linie unter From (nur die Darstellung ist umgestellt, die Reihenfolge im Dokument und
+        # damit Tab bleiben Thunderbirds). Mit HALO_SHOTS zusätzlich Bilder des Fensters ohne und mit Bcc.
         shots = os.environ.get("HALO_SHOTS", "")
         res = m.js(COMPOSE_CHECK_JS + r"""
           const shots = %s;
@@ -5520,10 +5555,12 @@ def compose_checks(m, results):
               const blob = await new Promise(r => c.toBlob(r)); await IOUtils.write(PathUtils.join(shots, `verfassen-kopfzeilen-${name}-${dark ? "dunkel" : "hell"}.png`), new Uint8Array(await blob.arrayBuffer())); };
             const tl = cd.getElementById("titlebar-title-label"), bar = R(cd.getElementById("MsgHeadersToolbar"));
             const out = { title: { vis: tl && vis(tl) ? csOf(tl).visibility : null, doc: cd.title } };
-            const extra = cd.getElementById("extraAddressRowsArea"), toRow = cd.getElementById("addressRowTo");
-            out.extra = vis(extra) ? { mid: r1(mid(extra) - (R(toRow).t + R(toRow).h / 2)), inRow: R(extra).l > R(toRow.querySelector(".address-container mail-address-pill")).r } : null;
-            await shoot("ohne-cc");
-            cw.showAndFocusAddressRow("addressRowCc"); cw.showAndFocusAddressRow("addressRowBcc"); await ruhig(600);
+            const toRow = cd.getElementById("addressRowTo"), ccRow = cd.getElementById("addressRowCc");
+            // Cc steht von Anfang an da (ohne Einblenden), direkt unter To; keine Knöpfe rechts in der To-Zeile
+            out.ccFirst = { shown: !ccRow.classList.contains("hidden") && vis(ccRow), below: r1(R(ccRow).t - R(toRow).b),
+                            buttons: [...cd.querySelectorAll("#MsgHeadersToolbar .recipient-button, #extraAddressRowsMenuButton")].filter(vis).length };
+            await shoot("neu");
+            cw.showAndFocusAddressRow("addressRowBcc"); await ruhig(600);
             cd.getElementById("msgSubject").focus(); await ruhig(400);
             const rowOf = { to: toRow, cc: cd.getElementById("addressRowCc"), bcc: cd.getElementById("addressRowBcc"),
                             subject: cd.getElementById("subject-box"), from: cd.getElementById("top-gradient-box") };
@@ -5540,7 +5577,7 @@ def compose_checks(m, results):
             // ohne Formatleiste (Standard) keine zweite Linie unter der Haarlinie von From
             const box = cd.getElementById("FormatToolbox");
             out.fmtLine = csOf(box).borderBottomStyle == "none" ? 0 : parseFloat(csOf(box).borderBottomWidth);
-            await shoot("mit-cc-bcc");
+            await shoot("mit-bcc");
             return out; });""" % json.dumps(shots))
         t, rows = res.get("title", {}), res.get("rows", {})
         order = [rows.get(k, {}).get("top", 0) for k in ("to", "cc", "bcc", "subject", "from")]
@@ -5549,11 +5586,50 @@ def compose_checks(m, results):
         rows_ok = all(abs(r.get("h", 0) - 37) <= 0.5 and r.get("line") and abs(r.get("inset", 0) - 20) <= 0.5 and abs(r.get("toRight", 9)) <= 0.5
                       and abs(r.get("lab", 9)) <= 1 and abs(r.get("val", 9)) <= 1 and same_color(r.get("labCol"), res.get("secondary"))
                       for r in rows.values()) and len(rows) == 5
-        ex = res.get("extra") or {}
-        ok = (title_ok and rows_ok and order == sorted(order) and len(set(order)) == 5 and abs(ex.get("mid", 9)) <= 1 and ex.get("inRow")
-              and res.get("fmtLine") == 0)
+        cf = res.get("ccFirst") or {}
+        ok = (title_ok and rows_ok and order == sorted(order) and len(set(order)) == 5 and cf.get("shown") and abs(cf.get("below", 9)) <= 0.5
+              and cf.get("buttons") == 0 and res.get("fmtLine") == 0)
         return ok, f"{res}"
-    check("Verfassen: kein Fenstertitel; Kopfzeilen To, Cc, Bcc, Subject, From je 37 px mit Haarlinie ab 20 px, Beschriftung und Wert mittig in der Zeile, Cc/Bcc rechts in der To-Zeile, ohne Formatleiste keine zweite Linie", compose_header_rows, results)
+    check("Verfassen: kein Fenstertitel; Kopfzeilen To, Cc, Bcc, Subject, From je 37 px mit Haarlinie ab 20 px, Beschriftung und Wert mittig in der Zeile, Cc von Anfang an als eigene Zeile unter To ohne Knöpfe, ohne Formatleiste keine zweite Linie", compose_header_rows, results)
+
+    def compose_toolbar_line():
+        # Ampel, Kapseln und Senden wie beim Mac (Maintainer 21.11.2026: „pixelgenau hier die positionierung von apple mail
+        # (screenshot 2) übernehmen“): Mitte der Kapseln und des Senden-Knopfs 26 px unter der Oberkante, Senden-Gruppe
+        # (Knopf und Pfeil „Später senden“) endet 8 px vor dem rechten Rand, die Ampel mit der Mitte 26 px von oben und
+        # von links (die Ampel zeichnet macOS auf das Element mit -moz-window-button-box: Knöpfe 14 px, senkrecht mittig;
+        # am Bild des Testfensters nachgemessen 2.12.2026); keine Kapsel unter der Ampel, auch schmal. Ein Klick in den
+        # oberen Teil einer Kapsel trifft die Kapsel (nicht den leeren Titelstreifen). Unter Windows und Linux zeichnet
+        # das System die Titelleiste: dort nur Kapseln und Senden auf einer Linie und der Klick
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const mac = Services.appinfo.OS == "Darwin";
+          return await withCompose({}, async (cw, cd) => {
+            const R = e => e.getBoundingClientRect(), r1 = x => Math.round(x * 10) / 10;
+            const bar = cd.getElementById("composeToolbar2"), send = cd.getElementById("button-send"), later = cd.getElementById("mcSendLater");
+            const caps = [...bar.querySelectorAll(":scope > toolbarbutton")].filter(b => vis(b) && b != send && b != later);
+            const bb = cd.querySelector("#titlebar .titlebar-buttonbox");
+            const measure = () => { const t = R(bar);
+              const o = { caps: caps.map(c => r1(R(c).top + R(c).height / 2 - t.top)), send: r1(R(send).top + R(send).height / 2 - t.top),
+                          groupEnd: r1(cw.innerWidth - Math.max(R(send).right, later && vis(later) ? R(later).right : 0)),
+                          firstCap: r1(Math.min(...caps.map(c => R(c).left))), overflow: bar.scrollWidth - bar.clientWidth,
+                          lastCapToSend: r1(R(send).left - Math.max(...caps.map(c => R(c).right))) };
+              if (mac && bb && vis(bb)) { const b = R(bb); o.light = [r1(b.left + 7), r1(b.top + b.height / 2)]; o.lightsEnd = r1(b.left + 14 + 2 * 20); }
+              return o; };
+            const out = { mac, wide: measure() };
+            const c = caps[1] || caps[0], cr = R(c), hit = cd.elementFromPoint(cr.left + cr.width / 2, cr.top + 4);
+            out.hit = !!hit && (hit == c || c.contains(hit));
+            cw.resizeTo(600, 700); await till(() => cw.innerWidth == 600, 3000); await ruhig(900);
+            out.narrow = measure();
+            return out; });""")
+        ok = res.get("hit")
+        for k in ("wide", "narrow"):
+            o = res.get(k, {})
+            ok = ok and all(abs(c - o.get("send", 0)) <= 0.5 for c in o.get("caps", [9])) and o.get("overflow", 9) <= 1 and o.get("lastCapToSend", -1) >= 4
+            if res.get("mac"):
+                lt = o.get("light") or [0, 0]
+                ok = (ok and abs(o.get("send", 0) - 26) <= 0.5 and abs(o.get("groupEnd", 0) - 8) <= 0.5
+                      and abs(lt[0] - 26) <= 0.5 and abs(lt[1] - 26) <= 0.5 and o.get("firstCap", 0) >= o.get("lightsEnd", 999) + 6)
+        return ok, f"{res}"
+    check("Verfassen: Ampel (Mac), Kapseln und Senden auf einer Linie 26 px unter der Oberkante, Ampel 26 px vom linken Rand, Senden-Gruppe 8 px vor dem rechten Rand, keine Kapsel unter der Ampel; Klick oben in die Kapsel trifft sie", compose_toolbar_line, results)
 
     def compose_no_title():
         # Kein Titeltext („Write: …“) im Verfassen-Fenster (Maintainer 19.11.2026: „das fenster hat eine überschrift
@@ -14901,7 +14977,10 @@ def schrift_checks(m, results):
         res2 = m.js(COMPOSE_CHECK_JS + SCHRIFT_JS + r"""
           return await withCompose({ subject: "Halo Schrift" }, async (cw, cd) => {
             const ed = await till(() => { const e = cd.getElementById("messageEditor")?.contentDocument; return e?.body?.textContent.includes("Hallo") && e; }, 6000);
-            const cprobe = () => ({ cc: used(cd.getElementById("addr_ccShowAddressRowButton")), body: used(ed.body) });
+            // (Probe-Text in der Beschriftungsspalte der Cc-Zeile: die Beschriftungen selbst zeichnen ihr value-Attribut)
+            const probe = cd.createElementNS("http://www.w3.org/1999/xhtml", "span"); probe.textContent = "Cc";
+            cd.getElementById("ccAddrLabel").parentElement.append(probe);
+            const cprobe = () => ({ cc: used(probe), body: used(ed.body) });
             const out = { plain: cprobe(), mtFont: cw.getComputedStyle(cd.documentElement).getPropertyValue("--mt-font").trim(),
                           inputFont: cw.getComputedStyle(cd.getElementById("msgSubject")).fontFamily };
             try {

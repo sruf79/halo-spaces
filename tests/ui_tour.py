@@ -919,8 +919,6 @@ SURFACES = [
       'const cw = await compose(); return await openBtnPop(cw.document.getElementById("button-savePopup"), cw.document.getElementById("button-save"));', cap="popup"),
     S("verfassen-rechtschreibung-menue", "verfassen", "popup", "Symbolleiste: Rechtschreibung/Sprache",
       'const cw = await compose(); return await openBtnPop(cw.document.getElementById("languageMenuList"), cw.document.getElementById("spellingButton"));', cap="popup"),
-    S("verfassen-weitere-felder", "verfassen", "popup", "Adressfelder: weitere Felder (…)",
-      'const cw = await compose(); const b = cw.document.getElementById("extraAddressRowsMenuButton"); return await openBtnPop(cw.document.getElementById("extraAddressRowsMenu"), b);', cap="popup"),
     S("verfassen-farbe", "verfassen", "dialog", "Verfassen: Textfarbe wählen",
       'const cw = await compose(); later(() => cw.EditorSelectColor("Text", null));', cap="window", win="EdColorPicker"),
     S("verfassen-link", "verfassen", "dialog", "Verfassen: Link einfügen",

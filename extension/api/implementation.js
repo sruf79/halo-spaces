@@ -2609,6 +2609,126 @@ function hookComposeApple(win, cleanups) {
   });
 }
 
+// Kopfzeilen beim Verfassen wie beim Mac (Variante B, Maintainer 21.11.2026:
+// „cc und bcc … hier bitte ebenfalls die formulare von apple mail übernehmen“,
+// „bei apple mail ist das bcc feld per default ausgeblendet und kann via menü
+// view -> BCC Address Field eingeblendet werden“, „variante B“): Cc steht immer
+// als eigene Zeile unter To; Bcc, Reply-To, Newsgroup und Followup-To schaltet
+// das Menü View als Häkchen-Punkte ein und aus (statt der Knöpfe Cc, Bcc und
+// „…“ rechts in der To-Zeile, die CSS ausblendet). Eine eingeschaltete Zeile
+// bleibt für die nächsten Mails eingeschaltet. Zeilen mit Empfängern (Antwort,
+// Entwurf, Vorlage) zeigt Thunderbird wie bisher von selbst
+const COMPOSE_ROW_PREF = "extensions.mailcards.composeRow.";
+const COMPOSE_ROWS = [
+  ["addressRowBcc", "bcc", "Bcc Address Field"],
+  ["addressRowReply", "replyTo", "Reply-To Address Field"],
+  ["addressRowNewsgroups", "newsgroups", "Newsgroup Address Field"],
+  ["addressRowFollowup", "followupTo", "Followup-To Address Field"],
+];
+
+function hookComposeRows(win, cleanups) {
+  const doc = win.document;
+  const cc = doc.getElementById("addressRowCc");
+  const popup = doc.getElementById("menu_View_Popup");
+  if (!cc || !popup || popup.__mcRows || typeof win.addressRowSetVisibility != "function") {
+    return;
+  }
+  popup.__mcRows = true;
+  const rows = COMPOSE_ROWS.map(([id, key, label]) => ({ row: doc.getElementById(id), pref: COMPOSE_ROW_PREF + key, label })).filter(r => r.row);
+  const wanted = r => Services.prefs.getBoolPref(r.pref, false);
+  // Cc und eingeschaltete Zeilen bleiben stehen, auch wenn Thunderbird sie
+  // leer ausblendet (letzter Empfänger entfernt, Rücktaste im leeren Feld);
+  // nur das Menü und das × blenden aus (closing). Während des Sendens sperrt
+  // Thunderbird das Einblenden, dann bleibt es beim Stand
+  const keep = [{ row: cc, always: true }, ...rows];
+  const restore = () => {
+    for (const r of keep) {
+      if (r.row.classList.contains("hidden") && !r.closing && (r.always || wanted(r))) {
+        win.addressRowSetVisibility(r.row, true);
+      }
+    }
+  };
+  const observer = new win.MutationObserver(restore);
+  for (const r of keep) {
+    observer.observe(r.row, { attributes: true, attributeFilter: ["class"] });
+  }
+  restore();
+  const closeRow = async r => {
+    r.closing = true;
+    try {
+      // wie Thunderbirds ×: bei eingetragenen Empfängern erst nachfragen
+      await win.hideAddressRowFromWithin(r.row);
+      if (r.row.classList.contains("hidden")) {
+        Services.prefs.setBoolPref(r.pref, false);
+      }
+    } finally {
+      r.closing = false;
+    }
+  };
+  // Menü View: Thunderbirds „To Field“, „Cc Field“, „Bcc Field“ (nur Einblenden
+  // und Fokus; die Tastenkürzel bleiben) weichen den Häkchen-Punkten
+  const before = doc.getElementById("viewMenuBeforeAddressSidebarSeparator");
+  const tbItems = ["menu_showToField", "menu_showCcField", "menu_showBccField"].map(id => doc.getElementById(id)).filter(Boolean);
+  for (const item of tbItems) {
+    item.hidden = true;
+  }
+  const items = rows.map(r => {
+    const item = doc.createXULElement("menuitem");
+    item.id = `mcShow-${r.row.id}`;
+    item.setAttribute("type", "checkbox");
+    item.setAttribute("label", tr(r.label));
+    item.addEventListener("command", () => {
+      if (!r.row.classList.contains("hidden")) {
+        closeRow(r);
+      } else {
+        win.showAndFocusAddressRow(r.row.id);
+        Services.prefs.setBoolPref(r.pref, !r.row.classList.contains("hidden"));
+      }
+    });
+    popup.insertBefore(item, before);
+    return { item, ...r };
+  });
+  const onShowing = event => {
+    if (event.target != popup) {
+      return;
+    }
+    for (const { item, row } of items) {
+      item.setAttribute("checked", String(!row.classList.contains("hidden")));
+      const tbItem = doc.getElementById(row.dataset.showSelfMenuitem);
+      item.disabled = !!tbItem?.hasAttribute("disabled");
+    }
+    const bccKey = doc.getElementById("menu_showBccField")?.getAttribute("acceltext");
+    if (bccKey) {
+      items[0]?.item.setAttribute("acceltext", bccKey);
+    }
+  };
+  popup.addEventListener("popupshowing", onShowing);
+  // × am Ende einer solchen Zeile: statt Thunderbirds Ausblenden dasselbe wie
+  // im Menü, die Zeile bleibt auch für die nächsten Mails aus. Am Cc gibt es
+  // kein × (CSS)
+  const onRemove = event => {
+    const r = rows.find(x => x.row.contains(event.target));
+    if (r && event.target.closest?.(".remove-field-button")) {
+      event.stopPropagation();
+      event.preventDefault();
+      closeRow(r);
+    }
+  };
+  doc.addEventListener("click", onRemove, true);
+  cleanups?.add(() => {
+    observer.disconnect();
+    popup.removeEventListener("popupshowing", onShowing);
+    doc.removeEventListener("click", onRemove, true);
+    for (const { item } of items) {
+      item.remove();
+    }
+    for (const item of tbItems) {
+      item.hidden = false;
+    }
+    delete popup.__mcRows;
+  });
+}
+
 // false: noch kein Weiterleitungstext da (später erneut versuchen)
 const appleForwardDone = new WeakSet();
 
@@ -8968,6 +9088,11 @@ class CardEnhancer {
           hookComposeApple(w, cleanups);
         } catch (e) {
           log("compose apple error", e);
+        }
+        try {
+          hookComposeRows(w, cleanups);
+        } catch (e) {
+          log("compose rows error", e);
         }
         try {
           hookFindbarDone(w.document);

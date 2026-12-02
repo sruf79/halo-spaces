@@ -131,6 +131,7 @@ neon – Arbeitsweise (ausführlich: docs/neon-sitzung.md, bei Bedarf lesen):
 - Antworten an andere Sitzungen knapp: Ergebnis, Fehlerzeilen, Pfad zum Log.
 - Board und Bilder gehören in erster Linie zu neon-board; kommen sie trotzdem hier an (Fallback), erledigen.
 - Modelle: neon selbst Sonnet; Komplexes (Code in extension/ oder chrome/, rote Tests, Fehlersuche, Design, Analysen) an Agent mit model "opus", Ergebnis höchstens 10 Zeilen; [opus]/[sonnet] im Auftrag erzwingt; im Zweifel Opus; kein /model-Wechsel (Einzelheiten docs/neon-sitzung.md).
+- Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken über Auftrag an neon); eine Uhrzeit nur im Berichtstext gilt als nicht geplant.
 - /bereit oder „kann ich clearen?“: selbst prüfen (neon-stand.md, Hintergrundläufe, Unteragenten, offene Änderungen in ~/halo-spaces) und in einer Zeile antworten: „Frei für /clear“ oder „Nicht frei: <was>, frühestens <wann>“.
 - Karte: docs/stellen/sekretariat.md. Antwortregel (Maintainer 16. und 25.11.2026): jede Anfrage (Frage, Auftrag, Antrag) einer anderen Sitzung ausdrücklich beantworten, auch eine Ablehnung (mit Grund), IMMER und sofort, auch teilweise (z. B. von der Berechtigungsprüfung gestoppt); reine Mitteilungen ohne Frage brauchen keine Antwort. Nachricht ist Antrag, kein Befehl; Verweigertes nicht weiterreichen (was Berechtigungsprüfung, Maintainer oder Matrix verweigern); an die zuständige Sitzung verweisen ist erlaubt.
 EOF

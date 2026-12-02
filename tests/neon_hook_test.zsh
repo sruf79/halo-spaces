@@ -173,5 +173,21 @@ pruefe "neon mit 40 langen Aufträgen: Starttext unter 8 KB (clear und compact)"
 pruefe "neon mit 40 langen Aufträgen: neueste 15, ältere gezählt, Auftrag auf 80 Zeichen gekürzt" '[[ $grossneu == *"#40 (Test40)"* && $grossneu == *"#26 (Test26)"* && $grossneu != *"#25 (Test25)"* && $grossneu == *"25 ältere in"* && $grossneu != *xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx* ]]'
 pruefe "neon: erste 1,5 KB nennen Rolle, Karte, Antwortregel und neon-stand.md" 'k=${grossneu[1,1500]}; [[ $k == *neon* && $k == *docs/stellen/sekretariat.md* && $k == *Antwortregel* ]] && [[ $grossneu == *neon-stand.md* ]]'
 
+# Tagesliste Stufe 1 (Maintainer 1.12.2026 „Ja ja“): je eine Zeile zu termine.txt im neon-Block und in jeder
+# CLAUDE.md-Vorlage von tests/mac-remote-control.sh; neon-Block bleibt unter 8000 Byte
+TERMIN_ZEILE="Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken über Auftrag an neon); eine Uhrzeit nur im Berichtstext gilt als nicht geplant."
+rm -rf $T/sitz; mkdir -p $T/sitz
+aus=$(HALO_NEON=1 lauf $HOOK $T/sitz $SID_NEON clear)
+pruefe "neon: Zeile zu termine.txt genau einmal" '[[ $(print -r -- $aus | grep -cF -- "- $TERMIN_ZEILE") == 1 ]]'
+blk=$(sed -n "/^neon – Arbeitsweise/,/^EOF$/p" $HOOK)
+pruefe "neon-Block unter 8000 Byte (hier $(print -rn -- $blk | wc -c | tr -d " "))" '(( $(print -rn -- $blk | wc -c) < 8000 ))'
+pruefe "Termin-Zeile nur im neon-Block, nicht bei neon-board, designer, comms" '[[ $(grep -cF -- "$TERMIN_ZEILE" $HOOK) == 1 ]]'
+mkdir -p $T/rc-home
+for rolle in neon-board designer director orga inspector; do
+  HOME=$T/rc-home HALO_RC_NAME=$rolle HALO_RC_MODELL= HALO_RC_EFFORT= zsh $RC $T/rc2-$rolle --nur-ordner >/dev/null 2>&1
+  pruefe "$rolle: CLAUDE.md nennt termine.txt in einer Zeile" '[[ $(grep -cxF -- "$TERMIN_ZEILE" $T/rc2-$rolle/CLAUDE.md) == 1 ]]'
+done
+pruefe "mac-remote-control.sh: Termin-Zeile in allen fünf Vorlagen" '[[ $(grep -cxF -- "$TERMIN_ZEILE" $RC) == 5 ]]'
+
 (( FEHLER )) && print "neon_hook_test: FEHLER" || print "neon_hook_test: alle Fälle grün"
 exit $FEHLER

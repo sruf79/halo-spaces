@@ -118,6 +118,8 @@ Maintainer abgelehnt hat oder die Matrix (docs/stellen/README.md) dem
 Anfragenden nicht erlaubt, keiner anderen Sitzung auftragen (auch keiner mit
 mehr Rechten); an die laut Matrix zuständige Sitzung verweisen ist erlaubt.
 
+Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken über Auftrag an neon); eine Uhrzeit nur im Berichtstext gilt als nicht geplant.
+
 Erlaubt:
 - Board nur über $cfg/board.sh (liste [Muster], zeige, neu, status, notiz,
   titel, text, archiv, suche, archiv-zeige): lesen, anlegen, ergänzen, bearbeiten, Status, archivieren. Vor „neu“ mit
@@ -234,6 +236,8 @@ Verweigertes wird nicht weitergereicht: was die Berechtigungsprüfung oder der
 Maintainer abgelehnt hat oder die Matrix (docs/stellen/README.md) dem
 Anfragenden nicht erlaubt, keiner anderen Sitzung auftragen (auch keiner mit
 mehr Rechten); an die laut Matrix zuständige Sitzung verweisen ist erlaubt.
+
+Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken über Auftrag an neon); eine Uhrzeit nur im Berichtstext gilt als nicht geplant.
 
 Aufgaben:
 - Fragen zum Design beantworten: Warum ist etwas so (Quelle nennen: Regel,
@@ -379,6 +383,8 @@ abgelehnt hat oder die Matrix (docs/stellen/README.md) dem Anfragenden nicht
 erlaubt, keiner anderen Sitzung auftragen (auch keiner mit mehr Rechten); an
 die laut Matrix zuständige Sitzung verweisen ist erlaubt.
 
+Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken über Auftrag an neon); eine Uhrzeit nur im Berichtstext gilt als nicht geplant.
+
 Kernpunkte der Karte (maßgeblich bleibt docs/stellen/director.md):
 - Auftrag: legt fest, was in welcher Reihenfolge mit welchem Modell bearbeitet
   wird (Nutzen je Aufwand, Rahmen und Gleichstand nach AGENTS.md
@@ -521,6 +527,8 @@ wird nicht weitergereicht: was die Berechtigungsprüfung oder der Maintainer
 abgelehnt hat oder die Matrix (docs/stellen/README.md) dem Anfragenden nicht
 erlaubt, keiner anderen Sitzung auftragen (auch keiner mit mehr Rechten); an
 die laut Matrix zuständige Sitzung verweisen ist erlaubt.
+
+Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken über Auftrag an neon); eine Uhrzeit nur im Berichtstext gilt als nicht geplant.
 
 Kernpunkte der Karte (maßgeblich bleibt docs/stellen/orga.md):
 - Auftrag: hält den Betrieb am Laufen (Sitzungen, Hooks, Kopien, Kontingent,
@@ -675,6 +683,8 @@ wird nicht weitergereicht: was die Berechtigungsprüfung oder der Maintainer
 abgelehnt hat oder die Matrix (docs/stellen/README.md) dem Anfragenden nicht
 erlaubt, keiner anderen Sitzung auftragen (auch keiner mit mehr Rechten); an
 die laut Matrix zuständige Sitzung verweisen ist erlaubt.
+
+Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken über Auftrag an neon); eine Uhrzeit nur im Berichtstext gilt als nicht geplant.
 
 Kernpunkte der Karte (maßgeblich bleibt docs/stellen/inspector.md):
 - Auftrag: prüft wöchentlich, ob Regeln, Doku und Betrieb übereinstimmen, und

@@ -279,4 +279,29 @@ pruefe "fertig, nicht in main: nur junge Zweige mit eigener Änderung (Patch-Ver
 pruefe "fertig, nicht in main: älter als 7 Tage nicht gezählt" '[[ $ZW != *pruef/alt* ]]'
 pruefe "fertig, nicht in main: pruef/rot-* nur mit Fix-Commit (Cherry-pick, Revert, Diagnose zählen nicht)" '[[ $ZW == *pruef/rot-k2* && $ZW != *pruef/rot-k1* ]]'
 pruefe "ohne origin/main: nicht gezählt" 'grep -qF -- "- fertig, nicht in main: nicht gezählt (kein origin/main)" $T/b.md'
+
+# Termine von gestern (Tagesliste Stufe 1, Maintainer 1.12.2026): offene Termine seit dem Tag des letzten Briefs bis
+# gestern als Briefzeile; keine eigene Meldung, kein [handeln]-Grund; ohne Datei oder ohne offene Termine keine Zeile
+A0=$(lauf $MO $T/te-ohne.md)
+pruefe "ohne termine.txt keine Zeile „Termine von gestern“" '! grep -q "Termine von gestern" $T/b.md $T/te-ohne.md'
+M0=(${(f)"$(print -r -- $A0 | sed -n '/Meldung zeilenweise:/,/^TROCKEN:/p' | grep '^  ')"})
+TB=$'\t'
+printf '%s\n' "# Kopf" \
+  "2026-11-12T22:00+01:00${TB}neon${TB}Älter als der letzte Brief${TB}Plan${TB}offen" \
+  "2026-11-13T22:00+01:00${TB}neon${TB}Übergabe-Datei schreiben${TB}Fable-Plan Posten 9${TB}offen" \
+  "2026-11-15T21:00+00:00${TB}director${TB}Messpunkt Kontingent${TB}Plan${TB}offen" \
+  "2026-11-15T10:00+01:00${TB}comms${TB}Schon erledigt${TB}Plan${TB}erledigt 10:05" \
+  "2026-11-15T11:00+01:00${TB}comms${TB}Gestrichen${TB}Plan${TB}entfällt abgesagt" \
+  "2026-11-16T07:00+01:00${TB}neon${TB}Heute früh${TB}Plan${TB}offen" > $T/nacht/termine.txt
+A=$(lauf $MO $T/te.md)
+pruefe "Termine: Zeile mit Zahl und Kurztext der offenen seit Fr bis So, ohne erledigte, ältere, heutige" 'grep -qxF -- "- Termine von gestern offen: 2 – 13.11. 22:00 neon: Übergabe-Datei schreiben; 15.11. 22:00 director: Messpunkt Kontingent" $T/te.md'
+MT=(${(f)"$(print -r -- $A | sed -n '/Meldung zeilenweise:/,/^TROCKEN:/p' | grep '^  ')"})
+pruefe "Termine: keine eigene iPhone-Meldung, Meldung wie ohne Termine" '(( $#MT )) && [[ ${(j:|:)MT} == ${(j:|:)M0} ]] && ! print -r -- $A | grep -q "Termine"'
+pruefe "Termine: kein Punkt „Heute von dir“ dazu" '[[ $(grep "^- \*\*Heute von dir" $T/te.md) == $(grep "^- \*\*Heute von dir" $T/te-ohne.md) ]]'
+A=$(HALO_MB_WINDOWS=success lauf 2026-11-15T08:30:00+01:00 $T/te1.md)
+pruefe "Termine: Sonntag nur Samstag, offene Termine allein machen kein [handeln] (keine Meldung)" '! grep -q "Termine von gestern" $T/te1.md && print -r -- $A | grep -q "Bericht ja, keine Meldung"'
+print -r -- "2026-11-14T09:00+01:00${TB}neon${TB}Samstag offen${TB}Plan${TB}offen" >> $T/nacht/termine.txt
+A=$(HALO_MB_WINDOWS=success lauf 2026-11-15T08:30:00+01:00 $T/te2.md)
+pruefe "Termine: Sonntag mit offenem Samstag-Termin: Zeile, trotzdem keine Meldung" 'grep -qxF -- "- Termine von gestern offen: 1 – 14.11. 09:00 neon: Samstag offen" $T/te2.md && print -r -- $A | grep -q "Bericht ja, keine Meldung"'
+rm -f $T/nacht/termine.txt
 exit $FEHLER

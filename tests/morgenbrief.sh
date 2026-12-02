@@ -22,6 +22,7 @@ export HALO_LAUF=morgenbrief
 #   ~/halo-berichte/<Datum>-halo.spaces-<Version>.md (FEHLER von publish.sh)
 #   gh release list, gh run list (test.yml auf main; workflow_dispatch = Windows-Lauf der Nacht)
 #   ~/halo-nacht/handeln.log (ohne eigene Zeilen „morgenbrief“), ~/halo-nacht/pausen.txt
+#   ~/halo-nacht/termine.txt (offene Termine vom Tag des letzten Briefs bis gestern; nur Briefzeile, kein [handeln])
 #   Kontingent: tests/kontingent.sh; Soll = Stunden seit Reset (Di 00:00 UTC) / 168 × 100 %, auch nach einem freien
 #   Reset (wochen_soll, lauf-hilfen.zsh, Maintainer 23.11.2026)
 #   tests/board.sh export (Vorschau), ~/halo-nacht/volldampf.txt, ~/.config/halo-spaces/tagesroutine.conf (Schwellen)
@@ -34,7 +35,7 @@ export HALO_LAUF=morgenbrief
 # [handeln], wenn der Maintainer etwas tun muss, sonst [info]. push() macht aus Zeilenumbrüchen
 # Leerzeichen; die Zeilen werden darum mit „ / “ verbunden, der Bericht behält sie einzeln.
 # Zum Proben (auch ohne --trocken): HALO_JETZT=<ISO-Zeit mit Zone>; HALO_MB_BERICHTE, HALO_MB_NACHT
-# (Ordner), HALO_MB_HANDELN (handeln.log zum Lesen), HALO_PAUSEN_DATEI; HALO_KONTINGENT_WOCHE /
+# (Ordner), HALO_MB_HANDELN (handeln.log zum Lesen), HALO_PAUSEN_DATEI, HALO_TERMINE; HALO_KONTINGENT_WOCHE /
 # HALO_KONTINGENT_5H (Prozent); HALO_MB_RELEASES und HALO_MB_CI (JSON-Dateien wie `gh release list
 # --json tagName,publishedAt` bzw. `gh run list --json databaseId,headSha,status,conclusion,event,createdAt`);
 # HALO_BUDGET_CONF, HALO_MB_UMBAU=ja|nein (statt tests/umbau-woche.sh aktiv), HALO_MB_ZWEIGE_REPO (Repo für die Zweige);
@@ -106,6 +107,8 @@ print("WT=%d" % jetzt.isoweekday()); print("SEIT=" + seit.isoformat(timespec="mi
 print("VORTAG=" + d.isoformat()); print("SOLL=%.1f" % min(100, std / 1.68))
 print("BIS_RESET_H=%.0f" % ((naechster - jetzt).total_seconds() / 3600))
 print("NAECHSTER=" + naechster.strftime("%d.%m. %H:%M"))
+print("TERMIN_VON=" + dt.datetime(s.year, s.month, s.day, tzinfo=W).isoformat(timespec="minutes"))
+print("TERMIN_BIS=" + dt.datetime(jetzt.year, jetzt.month, jetzt.day, tzinfo=W).isoformat(timespec="minutes"))
 ')
 [[ -n $T[HEUTE] ]] || { print -u2 "FEHLER: Zeitberechnung (python3/zoneinfo?)"; exit 1 }
 # Soll aus dem gemeinsamen Rechenstück (lauf-hilfen.zsh): immer 168 h ab dem Reset Di 01:00, auch nach einem freien
@@ -184,6 +187,12 @@ while d < h: print(d.isoformat()); d += dt.timedelta(days=1)
   TB_LISTE+=($TB)
   k=$(grep -m1 '^Kurz:' $TB); INFO+=("Tag ${td[9,10]}.${td[6,7]}.: $(kurz ${${k#Kurz: }:-ohne Kurzzeile} 120)")
 done
+
+# --- 4-Termine. Termine von gestern (Tagesliste Stufe 1, Maintainer 1.12.2026 „Ja ja“): offene Zeilen aus termine.txt
+# vom Tag des letzten Briefs bis gestern (wie die Tagesroutine-Berichte oben); nur eine Briefzeile, keine eigene Meldung
+# und kein Grund für [handeln]; ohne Datei oder ohne offene Termine keine Zeile
+te=(${(f)"$(HALO_TERMINE=${HALO_TERMINE:-$NACHT/termine.txt} termine_offen $T[TERMIN_VON] $T[TERMIN_BIS])"})
+(( $#te )) && INFO+=("Termine von gestern offen: $#te – $(kurz ${(j:; :)te} 300)")
 
 # --- 4a. GitHub-Issues wegen Inaktivität geschlossen (tests/inaktivitaet.sh in der GitHub-Routine, Maintainer
 # 15.11.2026): Zeilen „<Datum> <Zeit> geschlossen #n …“ aus ~/halo-nacht/inaktivitaet.log seit dem letzten Brief

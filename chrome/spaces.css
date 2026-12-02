@@ -3275,7 +3275,7 @@ body:not(.layout-table) #cardsPane::after {
 }
 
 /* Die Kontaktliste liegt über dem Kontakt: Schatten der Kante wie zwischen
-   Mailliste und Mail (--mt-area-shadow, userChrome.css #messagePane::before);
+   Mailliste und Mail (--mt-area-shadow, userChrome.css #messagePane::after);
    der erste Bildpunkt nach der Linie gehört dem Teiler (hier sein erster) */
 #sharedSplitter[resize-direction="horizontal"] {
   background: linear-gradient(var(--mt-area-shadow-0), var(--mt-area-shadow-0)) 0 0 / 1px 100% no-repeat !important;

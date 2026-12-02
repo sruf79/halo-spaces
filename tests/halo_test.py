@@ -3692,6 +3692,8 @@ def reading_checks(m, results):
               and "Treffen am Donnerstag" in res.get("mail", {}).get("subject", "") and res["mail"].get("shown") and txt(res["mail"].get("pseudo")) == "none"
               and want and res["empty"].get("attr") == want and txt(res["empty"].get("pseudo")) == f'"{want}"' and res["empty"].get("web") is True
               and res["empty"]["ink"]["mid"]["n"] > 30 and res["empty"]["ink"]["top"]["n"] == 0
+              # Text in voller Breite und mittig (nicht vom Schatten der Leseansicht auf einen Streifen am Rand gedrückt)
+              and (lambda b, w: bool(b) and b[2] - b[0] >= 80 and abs((b[0] + b[2]) / 2 - w / 2) <= w * 0.15)(res["empty"]["ink"]["mid"]["box"], res["empty"]["ink"]["w"])
               and res.get("narrow", {}).get("pseudo") == f'"{want}"' and res["narrow"]["align"] == "center" and res["narrow"]["ws"] == "normal"
               and 0 < res["narrow"]["text"] and res["narrow"]["min"] >= 300 and res["narrow"]["text"] + res["narrow"]["pad"] <= res["narrow"]["min"]
               and res.get("start", {}).get("shown") and res["start"].get("pseudo") == "none" and res.get("after") == f'"{want}"')

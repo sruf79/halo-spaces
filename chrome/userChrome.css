@@ -1290,7 +1290,9 @@ body.layout-vertical #messagePaneSplitter {
   pointer-events: none;
 }
 
-body.layout-vertical #messagePane::before {
+/* ::after, nicht ::before: das ::before trägt den Text „No Message Selected“ der
+   leeren Leseansicht, der Schatten würde ihn sonst auf seine Breite zusammendrücken */
+body.layout-vertical #messagePane::after {
   content: "";
   position: absolute;
   inset-block: 0;
@@ -1331,6 +1333,13 @@ hr[is="pane-splitter"][resize-direction="horizontal"]::before {
   position: absolute;
   inset-block: 0;
   inset-inline: calc(-1 * var(--mt-grip-reach));
+}
+
+/* nach dem Scrollen einer Liste gewinnt deren Scrollleiste am Rand: die Zone
+   greift dann nicht in die Fläche davor (Klasse setzt die Erweiterung, solange
+   die Leiste zu sehen ist bzw. der Zeiger auf ihr steht; GitHub #76) */
+:root.mc-bar-wins hr[is="pane-splitter"][resize-direction="horizontal"]::before {
+  inset-inline-start: 0;
 }
 
 /* zugezogene Leiste ohne Thunderbirds blauen Balken an der Trennlinie (zeigt
@@ -10490,7 +10499,7 @@ body:not(.layout-table) #cardsPane::after {
 }
 
 /* Die Kontaktliste liegt über dem Kontakt: Schatten der Kante wie zwischen
-   Mailliste und Mail (--mt-area-shadow, userChrome.css #messagePane::before);
+   Mailliste und Mail (--mt-area-shadow, userChrome.css #messagePane::after);
    der erste Bildpunkt nach der Linie gehört dem Teiler (hier sein erster) */
 #sharedSplitter[resize-direction="horizontal"] {
   background: linear-gradient(var(--mt-area-shadow-0), var(--mt-area-shadow-0)) 0 0 / 1px 100% no-repeat !important;

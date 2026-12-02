@@ -532,9 +532,27 @@ unified-toolbar,
   max-inline-size: calc(100vw - 16px) !important;
 }
 
+/* Verfassen-Fenster: unten weder Leiste noch Linie, solange die Statusleiste
+   nichts zeigt (der Text reicht bis zum Fensterrand). Sobald etwas darin steht
+   (Meldungstext, Fortschritt beim Senden oder Speichern, Sprachknopf der
+   Rechtschreibprüfung, Felder anderer Erweiterungen), erscheint sie wie bisher
+   mit Haarlinie oben. Das Ausschalten über View > Toolbars gilt je Fenster. */
+:root[windowtype="msgcompose"] #status-bar:not(:has(> #statusText:not(:empty), > :not(#statusText, [hidden], [collapsed="true"]))) {
+  display: none !important;
+}
+
+/* sichtbar: 22 px hoch, Haarlinie oben als Fläche (ein Rand machte sie 23 px) */
+:root[windowtype="msgcompose"] #status-bar.statusbar {
+  border-top: none !important;
+  background:
+    linear-gradient(var(--mt-pane-line), var(--mt-pane-line)) top / 100% var(--mt-hairline) no-repeat,
+    var(--mt-window) !important;
+}
+
 /* übrige Bereiche wie die Mail: Inhalt der Statusleiste beginnt rechts der
-   Seitenleiste des Bereichs (--mc-status-side), darunter läuft ihr Grau weiter */
-:root:not([mc-mail]) #status-bar.statusbar {
+   Seitenleiste des Bereichs (--mc-status-side), darunter läuft ihr Grau weiter;
+   nicht im Verfassen-Fenster (kein mc-mail, aber auch kein Bereich) */
+:root:not([mc-mail], [windowtype="msgcompose"]) #status-bar.statusbar {
   border-top: none !important;
   padding-inline-start: max(calc(var(--mc-status-side, 0px) + 12px), var(--mc-status-min, 0px)) !important;
   background:

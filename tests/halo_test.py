@@ -5646,6 +5646,28 @@ def compose_checks(m, results):
         return ok, f"{res}"
     check("Verfassen: kein Titeltext im Fenster, der Fenstertitel bleibt für Fensterliste und Menü „Window“", compose_no_title, results)
 
+    def compose_empty_statusbar():
+        # Leere Statusleiste unten ohne Strich und Streifen (Maintainer 1.12.2026 im Gesprächskanal designer: Frage nach
+        # dem waagrechten Strich unten im Verfassen-Fenster; Soll des Designers): der Text reicht bis zum Fensterrand.
+        # Meldungstext oder Fortschritt (Senden, Speichern) bringen die Leiste wie bisher zurück, 22 px mit Haarlinie oben.
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          return await withCompose({}, async (cw, cd) => {
+            const sb = cd.getElementById("status-bar"), text = cd.getElementById("statusText"), prog = cd.getElementById("compose-progressmeter");
+            const meas = () => { const s = csOf(sb), r = sb.getBoundingClientRect();
+              return { display: s.display, h: r.height, gap: Math.round((cw.innerHeight - r.bottom) * 10) / 10,
+                       border: parseFloat(s.borderTopWidth), line: /^linear-gradient/.test(s.backgroundImage) }; };
+            const out = { empty: meas() };
+            text.textContent = "Halo Statustext"; await ruhig(300); out.text = meas();
+            text.textContent = ""; await ruhig(300); out.cleared = meas();
+            prog.hidden = false; prog.value = 40; await ruhig(300); out.progress = meas();
+            prog.hidden = true; sb.hidden = true; await ruhig(300); out.off = meas(); sb.hidden = false;
+            return out; });""")
+        shown = lambda o: o.get("display") != "none" and abs(o.get("h", 0) - 22) <= 0.5 and o.get("gap", 9) <= 0.5 and o.get("line") and o.get("border", 9) == 0
+        ok = (all(res.get(k, {}).get("display") == "none" for k in ("empty", "cleared", "off"))
+              and shown(res.get("text", {})) and shown(res.get("progress", {})))
+        return ok, f"{res}"
+    check("Verfassen: leere Statusleiste unsichtbar (kein Strich unten), mit Meldung oder Fortschritt 22 px mit Haarlinie oben", compose_empty_statusbar, results)
+
     def compose_find_bar():
         res = m.js(COMPOSE_CHECK_JS + FIND_SHAPE_JS + r"""
           return await withCompose({ body: "<p>Hallo Anna,</p><p>das ist ein Testentwurf mit einer Liste.</p>" }, async (cw, cd) => {

@@ -354,7 +354,8 @@ print -l -- "2026-11-14 20:00:00 tagesroutine Designfrage: PVTI_e1 Mail: Frage b
   "2026-11-14 20:01:00 tagesroutine Designfrage: PVTI_e2 Mail: nur Entscheidung fehlt: Soll X so bleiben?" \
   "2026-11-14 20:02:00 tagesroutine Tagesroutine 2026-11-14: 2 Einträge brauchen eine Entscheidung (PVTI_e1, PVTI_e2) – Bericht ~/halo-berichte/2026-11-14-tagesroutine.md" \
   "2026-11-14 20:03:00 tagesroutine Tagesroutine 2026-11-14: 4 Einträge brauchen eine Entscheidung (PVTI_e1, PVTI_e6) – Bericht ~/halo-berichte/2026-11-14-tagesroutine.md" \
-  "2026-11-14 20:04:00 tagesroutine Tagesroutine 2026-11-14: 3 Einträge brauchen eine Entscheidung – Bericht ~/halo-berichte/2026-11-14-tagesroutine.md" > $T/nacht/handeln.log
+  "2026-11-14 20:04:00 tagesroutine Tagesroutine 2026-11-14: 3 Einträge brauchen eine Entscheidung – Bericht ~/halo-berichte/2026-11-14-tagesroutine.md" \
+  "2026-11-14 20:05:00 tagesroutine Tagesroutine 2026-11-14: 5 Einträge brauchen eine Entscheidung (PVTI_e1, PVTI_e6, +3 ohne Kennung) – Bericht ~/halo-berichte/2026-11-14-tagesroutine.md" > $T/nacht/handeln.log
 A=$(HALO_MB_WINDOWS=success lauf $SO $T/k.md)
 KA=$(sed -n '/<summary>Morgenbrief: alle Zeilen</,/<\/details>/p' $T/k.md)
 KE=$(sed -n '/<summary>Schon entschieden, nicht mehr gefragt</,/<\/details>/p' $T/k.md)
@@ -362,6 +363,7 @@ pruefe "Kennung: Designfrage mit Kennung, beantwortet – entfällt; offen – b
 pruefe "Kennung: Sammelzeile bleibt, solange einer ihrer Einträge offen ist" 'print -r -- $KA | grep -q "2 Einträge brauchen eine Entscheidung" && ! print -r -- $KE | grep -q "2 Einträge"'
 pruefe "Kennung: Sammelzeile entfällt, wenn alle ihre Einträge entschieden sind" '! print -r -- $KA | grep -q "4 Einträge" && print -r -- $KE | grep -q "4 Einträge"'
 pruefe "Kennung: Sammelzeile ohne Kennung bleibt wie bisher" 'print -r -- $KA | grep -q "3 Einträge brauchen eine Entscheidung" && ! print -r -- $KE | grep -q "3 Einträge"'
+pruefe "Kennung: Sammelzeile mit „+k ohne Kennung“ bleibt, auch wenn alle genannten Kennungen entschieden sind" 'print -r -- $KA | grep -q "5 Einträge brauchen eine Entscheidung" && ! print -r -- $KE | grep -q "5 Einträge"'
 pruefe "Kennung: Kurzfassung ohne Kennung" '[[ -s $T/k.md ]] && ! sed -n "/^## Kurzfassung/,/^## Details/p" $T/k.md | grep -q PVTI_'
 # nur entfallene Fragen (e1 beantwortet, e4 wartet bewusst): keine Meldung „handeln“
 cp $T/board-e.json $T/board.json; rm -f $T/nacht/handeln.log

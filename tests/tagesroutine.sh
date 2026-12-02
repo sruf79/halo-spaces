@@ -765,25 +765,42 @@ design_zuerst() {
 # Mit Kennung des Board-Eintrags (Maintainer über director 2.12.2026: „ja ich folge deiner empfehlung“) steht die Zeile
 # wie kennung_titel im Morgenbrief: „Designfrage: <Kennung> <Titel>: <Frage>“; ohne Kennung unverändert.
 designfrage_melden() {
-  local art=$1 titel=$2 z=$3 rest link frage kopf="Designfrage „$2“"
-  [[ -n $4 ]] && kopf="Designfrage: $4 $2"
+  local art=$1 titel=$2 z=$3 rest link frage text kopf="Designfrage „$2“" klog
+  klog=$kopf; [[ -n $4 ]] && klog="Designfrage: $4 $2"
   case $z in
     vorschau\ *)
       rest=${z#vorschau }; rest=${rest#*[[:space:]]}          # <id> weg
       link=${rest%%[[:space:]]*}; frage=${rest#$link}; frage=${frage# }
-      push "$kopf: ${frage:-siehe Eintrag} – Bilder: ${link:-fehlt}" tagesroutine handeln
+      text="${frage:-siehe Eintrag} – Bilder: ${link:-fehlt}"
+      push_handeln "$kopf: $text" "$klog: $text"
       print sofort ;;
     entscheidung*)
       [[ $art == design ]] || return 0
-      push "$kopf: ${${z#entscheidung}# }" tagesroutine handeln
+      text=${${z#entscheidung}# }
+      push_handeln "$kopf: $text" "$klog: $text"
       print sofort ;;
   esac
 }
 
-# entscheidung_kennungen <Kennung …>: „ (PVTI_a, PVTI_b)“ für die Sammelzeile in handeln.log, damit der Morgenbrief sie gegen
-# die Aufgabenliste prüfen kann (Maintainer über director 2.12.2026); ohne Kennungen nichts (Zeile wie bisher)
+# push_handeln <Text fürs iPhone> <Zeile für handeln.log>: [handeln]-Meldung über push() (lauf-hilfen.zsh); die Kennung
+# steht nur in handeln.log, nicht im Text der iPhone-Meldung (orga, 2.12.2026), push() schreibt dabei nichts nach handeln.log
+push_handeln() {
+  local hlog=${HALO_HANDELN_LOG:-$HOME/halo-nacht/handeln.log}
+  mkdir -p ${hlog:h} 2>/dev/null
+  print -r -- "$(zeit) tagesroutine $2" >> $hlog
+  HALO_HANDELN_LOG=/dev/null push "$1" tagesroutine handeln
+}
+
+# entscheidung_kennungen <Anzahl> <Kennung …>: „ (PVTI_a, PVTI_b)“ für die Sammelzeile in handeln.log, damit der Morgenbrief
+# sie gegen die Aufgabenliste prüfen kann (Maintainer über director 2.12.2026); ohne Kennungen nichts (Zeile wie bisher).
+# Jede Kennung nur einmal (Reihenfolge bleibt); zählt die Anzahl mehr Einträge als Kennungen, folgt „+k ohne Kennung“,
+# damit der Morgenbrief die Zeile nicht wegfallen lässt, solange ein Eintrag ohne Kennung offen ist (orga, 2.12.2026)
 entscheidung_kennungen() {
-  (( $# )) && print -r -- " (${(j:, :)@})"
+  local n=$1; shift
+  local -aU ids; ids=("$@")
+  (( $#ids )) || return 0
+  (( n > $#ids )) && ids+=("+$(( n - $#ids )) ohne Kennung")
+  print -r -- " (${(j:, :)ids})"
 }
 
 # =================================== Trockenlauf ===================================
@@ -1395,7 +1412,8 @@ log "Kontingent Ende: $K_ENDE"
 log "Ende: $ENDGRUND"
 bericht_schreiben "$ERLEDIGT erledigt"
 if (( ENTSCHEIDUNG_NOETIG )); then
-  push "Tagesroutine $TAG: $ENTSCHEIDUNG_NOETIG Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_IDS)${DESIGNFRAGEN:+ (dazu $DESIGNFRAGEN Designfragen, schon gemeldet)} – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine handeln
+  push_handeln "Tagesroutine $TAG: $ENTSCHEIDUNG_NOETIG Einträge brauchen eine Entscheidung${DESIGNFRAGEN:+ (dazu $DESIGNFRAGEN Designfragen, schon gemeldet)} – Bericht ~/halo-berichte/$TAG-tagesroutine.md" \
+    "Tagesroutine $TAG: $ENTSCHEIDUNG_NOETIG Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_NOETIG $ENTSCHEIDUNG_IDS)${DESIGNFRAGEN:+ (dazu $DESIGNFRAGEN Designfragen, schon gemeldet)} – Bericht ~/halo-berichte/$TAG-tagesroutine.md"
 else
   push "Tagesroutine $TAG: $ERLEDIGT erledigt, $ZURUECK zurück${DESIGNFRAGEN:+, $DESIGNFRAGEN Designfragen (schon gemeldet)}, Ende: $ENDGRUND – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine
 fi

@@ -517,9 +517,10 @@ for z in zeilen:
     grund = None
     ks = list(re.finditer(r"\bPVTI_\w+", z))
     if ks:
-        # Sammelzeile der Tagesroutine mit mehreren Kennungen: entfällt nur, wenn alle Einträge entschieden sind
+        # Sammelzeile der Tagesroutine mit mehreren Kennungen: entfällt nur, wenn alle Einträge entschieden sind;
+        # „+k ohne Kennung“ (Einträge ohne Kennung, nicht prüfbar) lässt sie immer stehen (orga, 2.12.2026)
         gr = [nach_kennung(z, k) for k in ks]
-        if all(gr): grund = gr[0] if len(gr) == 1 else "alle Einträge entschieden: " + "; ".join(gr)
+        if all(gr) and not re.search(r"\+\d+ ohne Kennung", z): grund = gr[0] if len(gr) == 1 else "alle Einträge entschieden: " + "; ".join(gr)
     else:
         for q in re.findall(r"„([^“]+)“", z):
             treffer = [it for it in items if (it.get("title") or "") == q]

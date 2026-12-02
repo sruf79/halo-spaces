@@ -318,7 +318,7 @@ pruefe "Häufung: Skript scheitert → Rückfall-Zeile, Plan-Runde läuft trotzd
 # Designer (Freigabe des Maintainers 14.11.2026): Design-Einträge mit mindestens Opus, Designfragen sofort aufs iPhone
 pruefe "Designer: Trockenlauf nennt Design-Einträge mit Opus" "$(lauf 2026-11-15T09:05:00+01:00 30)" \
   'Designer: +Einträge „design“ mit opus \(Director beauftragt den Designer, Designfragen sofort aufs iPhone\)'
-eval "$(sed -n '/^designer_modell()/,/^}/p;/^designfrage_melden()/,/^}/p' $SKRIPT)"
+eval "$(sed -n '/^designer_modell()/,/^}/p;/^designfrage_melden()/,/^}/p;/^push_handeln()/,/^}/p' $SKRIPT)"
 pruefe "Designer: Modell opus bleibt, sonnet wird nicht beauftragt" \
   "$(designer_modell opus; designer_modell claude-opus-5-5; designer_modell fable; print -n x; designer_modell sonnet; print y)" \
   '^opus$' '^claude-opus-5-5$' '^fable$' '^xy$'
@@ -344,11 +344,33 @@ pruefe "Kennung: ohne Kennung bleibt die Zeile wie bisher" \
   'tagesroutine Designfrage „Sidebar: Farbe“: Grau oder Blau\?$'
 eval "$(sed -n '/^entscheidung_kennungen()/,/^}/p' $SKRIPT)"
 pruefe "Kennung: Sammelzeile nennt die Kennungen, ohne Kennungen nichts" \
-  "$(print -r -- "[$(entscheidung_kennungen PVTI_a PVTI_b)]"; print -r -- "[$(entscheidung_kennungen)]")" '^\[ \(PVTI_a, PVTI_b\)\]$' '^\[\]$'
+  "$(print -r -- "[$(entscheidung_kennungen 2 PVTI_a PVTI_b)]"; print -r -- "[$(entscheidung_kennungen 3)]")" '^\[ \(PVTI_a, PVTI_b\)\]$' '^\[\]$'
+# Nachbesserung (orga, 2.12.2026): Einträge ohne Kennung zählen sichtbar mit, damit der Morgenbrief die Sammelzeile
+# nicht wegfallen lässt, solange einer davon offen ist; dieselbe Kennung steht nur einmal (Reihenfolge bleibt)
+pruefe "Kennung: Sammelzeile zählt Einträge ohne Kennung als „+k ohne Kennung“" \
+  "$(print -r -- "[$(entscheidung_kennungen 4 PVTI_a PVTI_b)]"; print -r -- "[$(entscheidung_kennungen 1 PVTI_a)]")" \
+  '^\[ \(PVTI_a, PVTI_b, \+2 ohne Kennung\)\]$' '^\[ \(PVTI_a\)\]$'
+pruefe "Kennung: dieselbe Kennung steht in der Sammelzeile nur einmal, Reihenfolge bleibt" \
+  "[$(entscheidung_kennungen 3 PVTI_b PVTI_a PVTI_b)]" '^\[ \(PVTI_b, PVTI_a, \+1 ohne Kennung\)\]$'
 pruefe "Kennung: Sammelzeile und Designfrage geben die Kennung weiter, beide Eintragsrunden merken sie" \
-  "$(print -r -- $(grep -cF 'Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_IDS)' $SKRIPT) \
+  "$(print -r -- $(grep -cF 'Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_NOETIG $ENTSCHEIDUNG_IDS)' $SKRIPT) \
     $(grep -cF 'ENTSCHEIDUNG_IDS+=' $SKRIPT) $(grep -cF 'designfrage_melden $ART "$TITEL" "$(head -1 $ERG 2>/dev/null)" $ID' $SKRIPT))" \
   '^1 2 1$'
+# Die Kennung steht nur in handeln.log, nicht im Text der iPhone-Meldung (orga, 2.12.2026)
+rm -f $T/handeln.log
+pruefe "Kennung: iPhone-Text der Designfrage ohne Kennung, handeln.log mit Kennung" \
+  "$(dm design 'Mail-Toolbar: Spacer' 'vorschau PVTI_x https://claude.ai/artifact/abc Welche Variante?' PVTI_x | grep -c PVTI_; \
+     dm design 'Sidebar: Schrift' 'entscheidung Größe?' PVTI_k7; <$T/handeln.log)" \
+  '^0$' '^TROCKEN: push \[handeln\] Designfrage „Sidebar: Schrift“: Größe\?$' \
+  'tagesroutine Designfrage: PVTI_x Mail-Toolbar: Spacer: Welche Variante\? – Bilder' 'tagesroutine Designfrage: PVTI_k7 Sidebar: Schrift: Größe\?$'
+pruefe "Kennung: handeln.log bekommt jede Designfrage genau einmal" "$(grep -c 'Designfrage' $T/handeln.log)" '^2$'
+pruefe "Kennung: Sammelzeile geht ohne Klammer aufs iPhone, mit Kennungen nach handeln.log" \
+  "$(grep -c 'push_handeln "Tagesroutine $TAG: $ENTSCHEIDUNG_NOETIG Einträge brauchen eine Entscheidung${DESIGNFRAGEN:+' $SKRIPT)" '^1$'
+rm -f $T/handeln.log
+pruefe "Kennung: push_handeln trennt iPhone-Text und Zeile in handeln.log" \
+  "$( ( source $REPO/tests/lauf-hilfen.zsh; LOG=/dev/null HALO_PUSH_TROCKEN=1 HALO_HANDELN_LOG=$T/handeln.log push_handeln 'ohne (x)' 'mit (PVTI_a)' ) 2>&1; <$T/handeln.log)" \
+  '^TROCKEN: push \[handeln\] ohne \(x\)$' 'tagesroutine mit \(PVTI_a\)$'
+pruefe "Kennung: push_handeln schreibt eine Zeile nach handeln.log" "$(wc -l < $T/handeln.log | tr -d ' ')" '^1$'
 pruefe "Designer: Auftrag kennt vorschau, Einstufung design und den Designer-Auftrag" "$(<$REPO/tests/tagesroutine-auftrag.md)" \
   'vorschau <id> <Link> <Frage>' '<komplex\|routine\|design>' 'tests/designer-auftrag.md' 'SOFORT als' 'kein Design-Eintrag'
 pruefe "Designer: Eintragsrunde gibt Design-Einträgen den Designer-Kopf" "$(grep -c 'Design-Eintrag: Du bist der Director' $SKRIPT)" '^1$'

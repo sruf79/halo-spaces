@@ -1018,6 +1018,43 @@ class EnhancerMailliste {
       win.threadTree.addEventListener("scroll", onScroll, { passive: true, capture: true });
       this.addWinRestorer(win, () => win.threadTree?.removeEventListener("scroll", onScroll, { capture: true }));
     });
+    safely("grip yields", () => {
+      // Die Greifzone der Trennlinien ragt 4 px in die Fläche davor (Fingerbedienung)
+      // und läge dort über dem Rand der Scrollleiste: solange eine Liste gerade
+      // gescrollt wurde bzw. der Zeiger danach auf ihrer Leiste steht, gewinnt die
+      // Leiste (Klasse mc-bar-wins, die Zone greift dann nur nach hinten), sonst
+      // die Trennlinie (wie macOS)
+      const root = doc.documentElement;
+      let timer = null, last = null, px = -1, py = -1;
+      const check = () => {
+        timer = null;
+        const r = last?.isConnected ? last.getBoundingClientRect() : null;
+        if (r && px >= r.right - 10 && px <= r.right && py >= r.top && py <= r.bottom) {
+          timer = win.setTimeout(check, 300);
+          return;
+        }
+        root.classList.remove("mc-bar-wins");
+      };
+      const onScroll = e => {
+        if (!(e.target instanceof win.Element)) return;
+        last = e.target;
+        root.classList.add("mc-bar-wins");
+        if (timer) win.clearTimeout(timer);
+        timer = win.setTimeout(check, 1200);
+      };
+      const onMove = e => ((px = e.clientX), (py = e.clientY));
+      const onOut = e => !e.relatedTarget && ((px = -1), (py = -1));
+      doc.addEventListener("scroll", onScroll, { passive: true, capture: true });
+      doc.addEventListener("mousemove", onMove, { passive: true, capture: true });
+      doc.addEventListener("mouseout", onOut, { passive: true, capture: true });
+      this.addWinRestorer(win, () => {
+        doc.removeEventListener("scroll", onScroll, { capture: true });
+        doc.removeEventListener("mousemove", onMove, { capture: true });
+        doc.removeEventListener("mouseout", onOut, { capture: true });
+        if (timer) win.clearTimeout(timer);
+        root.classList.remove("mc-bar-wins");
+      });
+    });
     safely("account rows", () => colorAccountRows(doc, { push: fn => this.addWinRestorer(win, fn) }));
     safely("search pause", () => this.hookSearchPause(win));
     safely("search stages", () => this.hookSearchStages(win));

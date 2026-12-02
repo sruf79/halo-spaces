@@ -663,7 +663,8 @@ const Remind = {
         getMessageId() {
           return null;
         },
-        onStopCopy: () => resolve(),
+        // Erfolg melden: ein abgelehntes Verschieben darf die Erinnerung nicht löschen
+        onStopCopy: status => resolve(Components.isSuccessCode(status)),
       }, null, false);
     });
   },
@@ -737,10 +738,26 @@ const Remind = {
           folder = MailServices.folderLookup.getFolderForURL(e.folder);
           back = MailServices.folderLookup.getFolderForURL(e.back);
         } catch {} // gewollt: Ordner gibt es nicht mehr, Eintrag fällt weg
+        // höchstens einen Tag lang weiter versuchen (Mail noch nicht da bzw.
+        // Zurückschieben vom Server abgelehnt), danach aufgeben
+        const giveUp = now - e.at >= 24 * 60 * 60 * 1000;
         const hdr = folder?.msgDatabase?.getMsgHdrForMessageID(e.id);
         if (!hdr || !back) {
-          // noch nicht da (Server) – höchstens einen Tag lang weiter versuchen
-          if (now - e.at >= 24 * 60 * 60 * 1000) {
+          // noch nicht da: bei IMAP ohne Offline-Synchronisierung kennt die
+          // Datenbank des Ordners die Mail erst nach einem Abruf – den Ordner
+          // darum abrufen, je Ordner höchstens alle 5 Minuten
+          if (folder && back && !giveUp) {
+            const last = (this.fetched ??= new Map()).get(e.folder) || 0;
+            if (now - last >= 5 * 60 * 1000) {
+              this.fetched.set(e.folder, now);
+              try {
+                folder.updateFolder(null);
+              } catch (err) {
+                log("remind fetch error", err);
+              }
+            }
+          }
+          if (giveUp) {
             done.add(key(e));
           }
           continue;
@@ -749,7 +766,15 @@ const Remind = {
         // übernimmt die Markierung beim Kopieren)
         folder.markMessagesRead([hdr], false);
         await new Promise(r => setTimeout(r, 500));
-        await this.move(folder, [hdr], back);
+        if (!(await this.move(folder, [hdr], back))) {
+          // vom Server abgelehnt: Eintrag bleibt, die nächste Prüfung versucht
+          // es wieder (höchstens einen Tag lang, siehe oben)
+          log("remind move failed", e.back);
+          if (giveUp) {
+            done.add(key(e));
+          }
+          continue;
+        }
         done.add(key(e));
         this.notify(e);
       }

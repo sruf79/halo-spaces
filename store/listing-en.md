@@ -1,10 +1,10 @@
 ## Summary
 
-A calm, tidy macOS-style design for Thunderbird: colourful spaces, message cards with sender logos and previews, a calendar with a quick event window, a Today pane with agenda, and a unified address book.
+A beautiful, colourful design for Thunderbird. Clear order for mail, calendar and contacts, and features no theme can offer.
 
 ## Description
 
-<b>halo.spaces</b> gives Thunderbird a calm, tidy look in the style of macOS – one package with the design, its own icons and an extension for everything CSS alone can't do.
+<b>halo.spaces</b> gives Thunderbird a calm, tidy look: one package with the design, its own icons and an extension for everything CSS alone can't do.
 
 <b>Mail</b>
 <ul>

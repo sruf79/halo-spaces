@@ -2654,10 +2654,14 @@ function appleForwardHeader(win) {
         rows[0].before(from);
       }
     }
-    if (compose && !wasModified) {
-      compose.bodyModified = false;
+    // nur zurücksetzen, wenn vorher nichts geändert war: wer schon getippt hat,
+    // muss beim Schließen weiter „Änderungen speichern?“ bekommen
+    if (!wasModified) {
+      if (compose) {
+        compose.bodyModified = false;
+      }
+      win.GetCurrentEditor?.()?.resetModificationCount?.();
     }
-    win.GetCurrentEditor?.()?.resetModificationCount?.();
     return true;
   } catch (e) {
     log("forward header error", String(e).slice(0, 120));
@@ -2726,7 +2730,8 @@ function cardWindow(win) {
 // Rückfrage und „Ordner komprimieren“ als eigenes Fenster unter Windows: Thunderbird stellt dort den dritten Knopf
 // („Nicht speichern“, extra1) zwischen OK und Abbrechen und packt alle Knöpfe nach rechts (dialog.js, Aufbau ohne
 // XP_UNIX); unter macOS und Linux steht er links, durch einen Zwischenraum von den übrigen getrennt. Dasselbe Muster
-// auch unter Windows, damit Text und Knöpfe links und rechts bündig 20 px vom Rand stehen.
+// auch unter Windows, damit Text und Knöpfe links und rechts bündig 20 px vom Rand stehen. Rechts davon Abbrechen vor
+// OK, OK ganz rechts wie unter macOS und Linux und in den Assistenten (Windows hätte OK vor Abbrechen; Designer 1.12.2026)
 function dialogExtraLeft(win) {
   if (Services.appinfo.OS != "WINNT" || win.browsingContext?.parent) {
     return;
@@ -2755,6 +2760,11 @@ function dialogExtraLeft(win) {
     }
     if (spacer.getAttribute("flex") != "1") {
       spacer.setAttribute("flex", "1");
+    }
+    const ok = dlg.getButton?.("accept"), cancel = dlg.getButton?.("cancel");
+    // (nur wenn OK vor Abbrechen steht: kein Verschieben ohne Not, sonst weckt jede Änderung den Beobachter erneut)
+    if (ok?.parentNode == box && cancel?.parentNode == box && cancel.compareDocumentPosition(ok) & win.Node.DOCUMENT_POSITION_PRECEDING) {
+      ok.before(cancel);
     }
   };
   box.__mcExtraLeft = true;
@@ -4729,9 +4739,13 @@ function hookTaskInfo(win, restorers, solo = null) {
   // series: immer die ganze Serie (Wiederholung, Liste); occurrence: immer nur
   // dieses Vorkommen ohne Rückfrage (Erledigen, Status – wie Apple Erinnerungen);
   // sonst fragt ein Vorkommen nach. shift: Datumsfeld, das bei „Alle“ die Serie
-  // um dieselbe Spanne verschiebt wie das Vorkommen (statt sie auf dessen Tag zu setzen)
-  const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null } = {}) => {
-    const cur = tree.currentTask;
+  // um dieselbe Spanne verschiebt wie das Vorkommen (statt sie auf dessen Tag zu setzen).
+  // target: die Aufgabe, deren Feld bearbeitet wurde – gespeichert wird beim
+  // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann
+  const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
+    // (dann ihr aktueller Stand aus der Liste, falls sie seit dem Öffnen gespeichert wurde)
+    const sel = tree.currentTask;
+    const cur = target && sel?.hashId != target.hashId ? tree.mTaskArray?.find(x => x.hashId == target.hashId) || target : sel;
     let scope = series ? "series" : "occurrence";
     if (!series && !occurrence && cur && cur.parentItem && cur.parentItem != cur && writable(cur)) {
       scope = askOccurrence(cur, "edit");
@@ -4905,7 +4919,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         if (keep && value.getTime() !== before) {
           const dt = cal.dtz.jsDateToDateTime(value, cal.dtz.defaultTimezone);
           dt.isDate = isDate;
-          save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate" });
+          save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
         } else {
           v.replaceChildren(...old);
         }
@@ -5102,8 +5116,10 @@ function hookTaskInfo(win, restorers, solo = null) {
       const cur = item.priority >= 1 && item.priority <= 4 ? 1 : item.priority == 5 ? 5 : item.priority >= 6 ? 9 : 0;
       return { label: tr(label), type: "radio", checked: cur == v, run: () => save(it => (it.priority = v)) };
     })));
-    on("location", (r, v) => editText(v, item.getProperty("LOCATION") || "", text => save(it => (text ? it.setProperty("LOCATION", text) : it.deleteProperty("LOCATION")))));
-    on("link", (r, v) => editText(v, item.getProperty("URL") || "", text => save(it => (text ? it.setProperty("URL", text) : it.deleteProperty("URL")))));
+    on("location", (r, v) => editText(v, item.getProperty("LOCATION") || "",
+      text => save(it => (text ? it.setProperty("LOCATION", text) : it.deleteProperty("LOCATION")), null, { target: item })));
+    on("link", (r, v) => editText(v, item.getProperty("URL") || "",
+      text => save(it => (text ? it.setProperty("URL", text) : it.deleteProperty("URL")), null, { target: item })));
   };
   // Titel in der Kopfkarte: Klick bearbeitet ihn
   const titleCell = doc.getElementById("calendar-task-details-title");
@@ -5112,7 +5128,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!item || !writable(item) || titleCell.querySelector("input")) {
       return;
     }
-    editText(titleCell, item.title || "", text => text.trim() && save(it => (it.title = text.trim())));
+    editText(titleCell, item.title || "", text => text.trim() && save(it => (it.title = text.trim()), null, { target: item }));
   };
   titleCell?.addEventListener("click", onTitle);
   // (neue Aufgabe ohne Dialog: Titel gleich zum Eintippen, siehe createTaskDirect)
@@ -5204,30 +5220,36 @@ function hookTaskInfo(win, restorers, solo = null) {
     doc.documentElement.setAttribute("mc-task-note-edit", "");
     place();
     let finished = false;
-    const onBlur = () => win.setTimeout(() => {
-      if (finished || noteBusy || frame.contentDocument != ndoc) {
-        return;
-      }
-      finished = true;
-      frame.contentWindow.removeEventListener("blur", onBlur);
-      ndoc.removeEventListener("selectionchange", noteState);
-      ndoc.designMode = "off";
-      noteBar.hidden = true;
-      doc.documentElement.removeAttribute("mc-task-note-edit");
-      if (ndoc.body.innerHTML == before) {
-        place();
-        return;
-      }
-      const text = ndoc.body.innerText.replace(/\n+$/, "");
-      const html = ndoc.body.querySelector(FORMATTED) ? ndoc.body.innerHTML : null;
-      save(it => {
-        if (html && text.trim()) {
-          it.descriptionHTML = html;
-        } else {
-          it.descriptionText = text;
+    // Text schon beim Verlassen festhalten: ein Klick auf eine andere Aufgabe
+    // lädt deren Notiz in dasselbe Dokument, bevor hier gespeichert wird
+    const onBlur = () => {
+      const snap = ndoc.body ? { inner: ndoc.body.innerHTML, text: ndoc.body.innerText.replace(/\n+$/, ""),
+        formatted: !!ndoc.body.querySelector(FORMATTED) } : null;
+      win.setTimeout(() => {
+        if (finished || noteBusy || frame.contentDocument != ndoc || !snap) {
+          return;
         }
-      }).catch(() => {});
-    }, 0);
+        finished = true;
+        frame.contentWindow.removeEventListener("blur", onBlur);
+        ndoc.removeEventListener("selectionchange", noteState);
+        ndoc.designMode = "off";
+        noteBar.hidden = true;
+        doc.documentElement.removeAttribute("mc-task-note-edit");
+        if (snap.inner == before) {
+          place();
+          return;
+        }
+        const { text } = snap;
+        const html = snap.formatted ? snap.inner : null;
+        save(it => {
+          if (html && text.trim()) {
+            it.descriptionHTML = html;
+          } else {
+            it.descriptionText = text;
+          }
+        }, null, { target: item }).catch(() => {});
+      }, 0);
+    };
     frame.contentWindow.addEventListener("blur", onBlur);
   };
   const noteDoc = () => frame.contentDocument;
@@ -5603,6 +5625,25 @@ async function createTaskDirect(win, calendar, dueDate, summary, todo, initialDa
   return true;
 }
 
+// Schrift Inter im Aufgabenfenster: die Seite verbietet per Sicherheitsregel das Laden von Schriften (das @font-face
+// in theme.css lässt sie deshalb aus), Schriften aus übergebenen Daten erlaubt sie – die Dateien einmal lesen und als
+// FontFace übergeben. Auch am Mac (dort ungenutzt, die Prüfung „Schrift: Aufgabenfenster …“ blendet Inter ein)
+let taskFontData = null;
+async function addTaskWindowFont(main, nw) {
+  try {
+    taskFontData ??= Promise.all(["InterVariable.woff2", "InterVariable-Italic.woff2"].map(async name =>
+      (await main.fetch(`chrome://mailcards/content/${name}`)).arrayBuffer()));
+    const [normal, italic] = await taskFontData;
+    for (const [data, style] of [[normal, "normal"], [italic, "italic"]]) {
+      const face = new nw.FontFace("Inter", data.slice(0), { style, weight: "100 900", display: "block" });
+      nw.document.fonts.add(face);
+    }
+  } catch (e) {
+    taskFontData = null;
+    log("task window font error", String(e).slice(0, 120));
+  }
+}
+
 async function openTaskWindow(main, item) {
   const key = `${item.calendar?.id}:${item.hashId}`;
   const open = TASK_WINDOWS.get(key);
@@ -5634,6 +5675,7 @@ async function openTaskWindow(main, item) {
     if (ThemeSheet.active && nw.__mcTheme != ThemeSheet.uri) {
       nw.windowUtils.loadSheetUsingURIString(ThemeSheet.uri, nw.windowUtils.USER_SHEET);
       nw.__mcTheme = ThemeSheet.uri;
+      await addTaskWindowFont(main, nw);
     }
     // Körper wie bisher (Stilregeln „:root[mc-task-window] > body“)
     const body = doc.createElementNS("http://www.w3.org/1999/xhtml", "body");
@@ -7175,7 +7217,7 @@ function dialogEdgeReset(win, url) {
 
 // Großer Termin-/Aufgaben-Dialog beim Anlegen: oben der Umschalter
 // „Event | Task“ wie im Schnell-Dialog. Umschalten legt den neuen Eintrag
-// als die andere Art an (Titel, Datum und Kalender bleiben) – ohne Rückfrage,
+// als die andere Art an (Titel, Datum, Kalender, Ort und Notiz bleiben) – ohne Rückfrage,
 // es ist ja noch nichts gespeichert. Beim Bearbeiten gibt es ihn nicht
 function addTypeSwitch(iw) {
   const dlg = iw.parent;
@@ -7208,14 +7250,43 @@ function addTypeSwitch(iw) {
       } catch {} // gewollt: Fenster ohne Kalenderwahl
       const start = iw.gStartTime?.clone?.() || null;
       const end = iw.gEndTime?.clone?.() || null;
+      // Ort und Notiz gehen mit (der Dialog schließt ohne Rückfrage, sonst wären sie weg)
+      let saved = null;
+      try {
+        saved = iw.saveItem?.() || null;
+      } catch (e) {
+        log("type switch save error", String(e).slice(0, 120));
+      }
+      const location = saved?.getProperty?.("LOCATION") || "";
+      const description = saved?.descriptionText ? saved : null;
+      // Vorlage für die andere Art wie Thunderbird sie ohne Vorlage anlegt, plus Ort und Notiz
+      const template = (Cls, ...dates) => {
+        if ((!location && !description) || typeof main.setDefaultItemValues != "function") {
+          return null;
+        }
+        const item = new Cls();
+        main.setDefaultItemValues(item, calendar, ...dates);
+        item.title = title;
+        if (location) {
+          item.setProperty("LOCATION", location);
+        }
+        if (description) {
+          item.descriptionHTML = description.descriptionHTML;
+        }
+        return item;
+      };
       // ohne „Änderungen speichern?“ schließen
       iw.gConfirmCancel = false;
       dlg.close();
       main.setTimeout(() => {
         if (mode == "task") {
-          (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, null, title, null, start);
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const todo = template(CalTodo, null, null, start);
+          (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, null, title, todo, start);
         } else {
-          main.createEventWithDialog(calendar, start, end, title);
+          const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
+          const event = template(CalEvent, start, end, main.currentView?.()?.selectedDay?.clone?.() || null);
+          main.createEventWithDialog(calendar, start, end, title, event);
         }
       }, 0);
     });
@@ -7958,7 +8029,7 @@ const CSS = `
   display: none !important;
 }
 /* Absenderbild so hoch wie der Textblock daneben (Absender, Betreff, Vorschau)
-   und senkrecht mittig in der Karte; wächst mit der Schriftgröße mit. Bild zu
+   und genau senkrecht mittig in der Karte; wächst mit der Schriftgröße mit. Bild zu
    Text bleibt 10 px. Die Zeichen links (Punkt, Pfeile) stehen auf der Bildmitte
    (--mc-status-top in userChrome.css). */
 #threadTree {
@@ -7986,12 +8057,16 @@ const CSS = `
 }
 /* optisch gleiche Abstände oben/unten wie bei Apple: oben zählt das Auge ab
    der Oberkante der Großbuchstaben, unten bis zur Grundlinie der Vorschau –
-   der Inhalt sitzt daher 1 px höher als rechnerisch mittig */
-#threadTree tr[is="thread-card"] .card-container > :is(.thread-card-column, .mc-avatar) {
+   der Text sitzt daher 1 px höher als rechnerisch mittig. Das Absenderbild
+   nicht: ein Kreis wirkt nur genau mittig mittig (sein Schatten unten
+   verschwindet auf der Auswahl, 1 px höher wirkt dort zu hoch) */
+#threadTree tr[is="thread-card"] .card-container > .thread-card-column {
   position: relative;
   top: -1px;
 }
 #threadTree tr[is="thread-card"] .mc-avatar {
+  /* Bezug für die Auflage ::after */
+  position: relative;
   width: var(--mc-avatar-size);
   height: var(--mc-avatar-size);
   align-self: center;
@@ -8646,6 +8721,11 @@ class CardEnhancer {
                 PstImport.hookWizard(iw);
               } catch (e) {
                 log("pst wizard error", e);
+              }
+              try {
+                PstImport.tidyWizard(iw);
+              } catch (e) {
+                log("import wizard error", e);
               }
             }, { once: true });
           }
@@ -11560,6 +11640,10 @@ class CardEnhancer {
     const SIDE_MIN = 160;
     const SIDE_ROOM = 400; // mindestens so viel Platz bleibt der Ansicht daneben
     const SIDE_GRIP = 5; // so breit wie die Trennlinien
+    // an einer sichtbaren Leiste ohne eigenen Teiler (Einstellungen) so breit wie
+    // deren Greifzone (--mt-grip-reach je Seite dazu, userChrome.css); am
+    // Fensterrand der ausgeblendeten Leiste bleibt es bei 5 px
+    const SIDE_GRIP_WIDE = SIDE_GRIP + 2 * 4;
     const setSideHidden = (mode, el, splitter, hidden) => {
       if (!hidden) {
         unCollapse(el, splitter);
@@ -11757,7 +11841,9 @@ class CardEnhancer {
         grip.style.display = "none";
         return;
       }
-      grip.style.left = `${Math.round(hidden ? box.left : box.right - SIDE_GRIP / 2)}px`;
+      const gw = hidden ? SIDE_GRIP : SIDE_GRIP_WIDE;
+      grip.style.width = `${gw}px`;
+      grip.style.left = `${Math.round(hidden ? box.left : box.right - gw / 2)}px`;
       grip.style.top = `${Math.round(box.top)}px`;
       grip.style.height = `${Math.round(box.height)}px`;
       grip.style.cursor = hidden ? "e-resize" : "col-resize";
@@ -13887,6 +13973,8 @@ class CardEnhancer {
       this.restorers.push(() => {
         plus.remove();
         row?.removeAttribute("data-mc-tp-open");
+        row?.removeAttribute("data-mc-tp-slide");
+        row?.style.removeProperty("--mc-tp-full");
         row?.removeAttribute("data-mc-tp-none");
       });
       // Verlauf am Kartenboden nur, solange unten noch Termine verborgen sind
@@ -13927,6 +14015,8 @@ class CardEnhancer {
           // langsamen Rechnern reichte die Zeit eines Bildes nicht mehr)
           setVar(top, "--mc-tp-w", `${Math.round(animWidth)}px`);
           setVar(btn, "--mc-tp-w", `${Math.round(animWidth)}px`);
+          // „+“ gleitet mit (data-mc-tp-slide), braucht die Breite im Bild ebenso
+          setVar(plus, "--mc-tp-w", `${Math.round(animWidth)}px`);
           row.toggleAttribute("data-mc-tp-none", Math.round(animWidth) <= 0);
           return;
         }
@@ -13938,6 +14028,7 @@ class CardEnhancer {
         setVar(row, "--mc-tp-w", `${width}px`);
         top.style.removeProperty("--mc-tp-w");
         btn.style.removeProperty("--mc-tp-w");
+        plus.style.removeProperty("--mc-tp-w");
         setVar(row, "--mc-tp-room", `${width}px`);
         row.toggleAttribute("data-mc-tp-open", width > 0);
         // ohne Today-Pane auch keine Fläche oben (ihr Innenabstand ließe

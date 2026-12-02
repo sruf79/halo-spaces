@@ -138,7 +138,13 @@ class ConversationCards {
 
   fromThread(hdr) {
     try {
-      const thread = this.win.gDBView?.getThreadContainingMsgHdr(hdr) || hdr.folder?.msgDatabase?.getThreadContainingMsgHdr(hdr);
+      // „In Abschnitten“ (nach Sortierung gruppiert): der Faden der Ansicht ist
+      // der Abschnitt (alle Mails von „Today“ usw.) – sonst standen fremde Mails
+      // desselben Tages als Konversation da, gerade bei frisch eingegangenen
+      // Mails, die der Suchindex noch nicht kennt. Dann der Faden im Ordner
+      const view = this.win.gDBView;
+      const grouped = !!(view && view.viewFlags & Ci.nsMsgViewFlagsType.kGroupBySort);
+      const thread = (!grouped && view?.getThreadContainingMsgHdr(hdr)) || hdr.folder?.msgDatabase?.getThreadContainingMsgHdr(hdr);
       if (!thread) {
         return [hdr];
       }

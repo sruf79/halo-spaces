@@ -106,8 +106,9 @@ jobs:
           if [ "${{ github.event_name }}" = push ]; then
             # zuletzt dunkel grün getesteter Stand: Lauf auf main, dessen Schritt „Test dunkel“ gelang
             base=""
-            for id in $(gh run list -R "$GITHUB_REPOSITORY" -w test.yml -b main -L 30 --json databaseId --jq '.[].databaseId' 2>/dev/null); do
-              base=$(gh run view "$id" -R "$GITHUB_REPOSITORY" --json headSha,jobs --jq 'select(any(.jobs[]; .name == "mac" and any(.steps[]?; .name == "Test dunkel" and .conclusion == "success"))) | .headSha' 2>/dev/null)
+            # ein kurzer Fehler von gh (bash -e) darf den Schritt nicht abbrechen: dann gilt „unbekannt“ = dunkel testen
+            for id in $(gh run list -R "$GITHUB_REPOSITORY" -w test.yml -b main -L 30 --json databaseId --jq '.[].databaseId' 2>/dev/null || true); do
+              base=$(gh run view "$id" -R "$GITHUB_REPOSITORY" --json headSha,jobs --jq 'select(any(.jobs[]; .name == "mac" and any(.steps[]?; .name == "Test dunkel" and .conclusion == "success"))) | .headSha' 2>/dev/null) || base=""
               [ -n "$base" ] && break
             done
             echo "zuletzt dunkel getestet: ${base:-unbekannt}"

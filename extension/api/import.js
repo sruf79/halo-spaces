@@ -1087,6 +1087,37 @@ const PstImport = {
   },
 };
 
+// Import-Assistent im halo-Stil, alle Bereiche (Thunderbird-Profil, Adressbuch,
+// Kalender, Outlook-Datendatei): Beschriftungen der Übersicht (dl > dt, z. B.
+// „Profile name:“) stehen ohne Doppelpunkt (E28). Fluent setzt die Texte erst
+// nach und nach (nachgeladene Bereiche, Sprachwechsel), daher der Beobachter.
+// Der Hauptknopf eines Abschnitts („Start Import“, „Finish“) kommt in die
+// Knopfzeile seines Bereichs rechts neben „Back“; die Steuerung des Assistenten
+// sucht ihre Knöpfe im ganzen Bereich (this._el) bzw. per id und findet sie dort
+PstImport.tidyWizard = function (cw) {
+  const doc = cw.document;
+  const main = doc.getElementById("main");
+  if (!main || cw.__mcImportTidy) {
+    return;
+  }
+  cw.__mcImportTidy = true;
+  const colon = /\s*[:\uFF1A]\s*$/;
+  const tidy = () => {
+    for (const dt of main.querySelectorAll("dl dt")) {
+      if (colon.test(dt.textContent)) {
+        dt.textContent = dt.textContent.replace(colon, "");
+      }
+    }
+    for (const footer of main.querySelectorAll(":scope > .tabPane > footer.buttons-container")) {
+      for (const b of footer.parentElement.querySelectorAll(":scope > section > button.primary.center-button")) {
+        footer.append(b);
+      }
+    }
+  };
+  tidy();
+  new cw.MutationObserver(tidy).observe(main, { childList: true, subtree: true, characterData: true });
+};
+
 // Outlook-Datendatei im Import-Assistenten von Thunderbird (about:import, wie
 // „Import from Apple Mail“): Schritt 1 eigene Auswahl unter den Quellen,
 // Schritt 2 Datei wählen, Ordnerbaum mit Anzahl und Häkchen je Ordner (dazu
@@ -1140,7 +1171,9 @@ PstImport.hookWizard = function (cw) {
   const fileRow = () => {
     const dl = el("dl");
     const dd = el("dd", "mc-pst-file");
-    dl.append(l10n(el("dt"), "addr-book-directories-pane-source"), dd);
+    const row = el("div");
+    row.append(l10n(el("dt"), "addr-book-directories-pane-source"), dd);
+    dl.append(row);
     return [dl, dd];
   };
   const items = el("section");
@@ -1155,7 +1188,12 @@ PstImport.hookWizard = function (cw) {
   summary.id = "halopst-summary";
   const [sumDl, sumFile] = fileRow();
   const dest = el("dd", "mc-pst-dest");
-  sumDl.append(el("dt", null, tr("Destination:")), dest);
+  // je Paar eine Zeile wie Thunderbirds „Profile name“ (div als Teilraster),
+  // sonst liegen „Source file“ und „Destination“ übereinander (dt/dd mit
+  // grid-area)
+  const destRow = el("div");
+  destRow.append(el("dt", null, tr("Destination")), dest);
+  sumDl.append(destRow);
   const sumList = el("ul", "summary-items indent");
   const note = el("p", "description");
   const startBtn = l10n(el("button", "primary before-progress center-button"), "summary-pane-start");
@@ -1441,30 +1479,35 @@ const ArchiveAccount = {
   },
   // IMAP: Kopfzeilen des Ordners auf den Stand des Servers bringen (fertig,
   // wenn Thunderbird „FolderLoaded“ meldet)
+  // Ergebnis: true, wenn der Ordner vollständig vom Server gelesen ist; false bei
+  // Zeitüberschreitung (60 s) oder gescheitertem Abruf – dann ist der Stand der
+  // Quelle unvollständig und der Ordner gilt als nicht kopiert, statt mit einer
+  // Teilliste „✓“ zu zeigen
   update(folder, win) {
     return new Promise(resolve => {
-      if (folder.server.type != "imap") {
-        resolve();
+      // (Ordner ohne eigene Mails wie „[Gmail]“ lassen sich nicht abrufen und sind leer vollständig)
+      if (folder.server.type != "imap" || folder.getFlag(Ci.nsMsgFolderFlags.ImapNoselect)) {
+        resolve(true);
         return;
       }
       const listener = {
         onFolderEvent(f, event) {
           if (f == folder && event == "FolderLoaded") {
-            done();
+            done(true);
           }
         },
       };
       let finished = false;
-      const done = () => {
+      const done = complete => {
         if (finished) {
           return;
         }
         finished = true;
         win.clearTimeout(t);
         MailServices.mailSession.RemoveFolderListener(listener);
-        resolve();
+        resolve(complete);
       };
-      const t = win.setTimeout(done, 60000);
+      const t = win.setTimeout(() => done(false), 60000);
       MailServices.mailSession.AddFolderListener(listener, Ci.nsIFolderListener.event);
       // zusätzlich das Ende des Abrufs selbst: „FolderLoaded“ kam manchmal nicht
       // (etwa wenn Thunderbird den Ordner gerade selbst abrief), dann wartete das
@@ -1472,15 +1515,15 @@ const ArchiveAccount = {
       try {
         folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
           OnStartRunningUrl() {},
-          OnStopRunningUrl() {
-            done();
+          OnStopRunningUrl(url, exitCode) {
+            done(Components.isSuccessCode(exitCode));
           },
         });
       } catch {
         try {
           folder.updateFolder(null);
         } catch {
-          done();
+          done(false);
         }
       }
     });
@@ -1562,10 +1605,15 @@ const ArchiveAccount = {
       return [];
     }
   },
-  async events(calendar) {
+  // strict: ein nicht lesbarer Kalender (z. B. CalDAV-Server nicht erreichbar)
+  // ist ein Fehler, keine leere Quelle – sonst zeigte er „0 ✓“
+  async events(calendar, strict = false) {
     try {
       return await calendar.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null);
-    } catch {
+    } catch (e) {
+      if (strict) {
+        throw e;
+      }
       return [];
     }
   },
@@ -1616,7 +1664,7 @@ const ArchiveAccount = {
           archived = total - this.newOnly(src, this.cards(book), c => c.UID).fresh.length;
         } else {
           calendar ||= this.targetCalendar(server);
-          const src = await this.events(x.source);
+          const src = await this.events(x.source, true);
           total = src.length;
           const { fresh } = this.newOnly(src, await this.events(calendar), i => i.id);
           for (const item of fresh) {
@@ -1715,19 +1763,22 @@ const ArchiveAccount = {
           job.folders++;
           status(tr("Archiving {folder}…", { folder: sub.prettyName }));
           progress(sub, { state: "busy", copied: 0 });
-          await this.update(sub, win);
+          const complete = await this.update(sub, win);
           const hdrs = this.messages(sub);
           // nur Mails, deren Message-ID im Archivordner noch fehlt
           const { fresh, known } = this.newOnly(hdrs, this.messages(dest), h => this.msgKey(h));
           job.skipped += known;
-          let mine = 0, failed = false;
+          let mine = 0, failed = !complete;
+          if (failed) {
+            job.failed.push(sub.prettyName);
+          }
           for (let i = 0; i < fresh.length && !job.stop; i += 100) {
             const part = fresh.slice(i, i + 100);
             if (await this.copy(sub, part, dest, win)) {
               job.copied += part.length;
               mine += part.length;
             } else {
-              job.failed.push(sub.prettyName);
+              failed || job.failed.push(sub.prettyName);
               failed = true;
               break;
             }
@@ -1887,7 +1938,8 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         r.tr.scrollIntoView({ block: "nearest" });
       } else if (st.archived != null) {
         // Abschluss: Quelle und Archiv nebeneinander
-        r.num.textContent = st.archived >= st.total ? `${st.total} ✓` : `${st.archived} / ${st.total}`;
+        // (nicht vollständig gelesen: kein „✓“, auch wenn die bekannte Teilliste ganz im Archiv liegt)
+        r.num.textContent = st.state != "failed" && st.archived >= st.total ? `${st.total} ✓` : `${st.archived} / ${st.total}`;
         if (st.archived < st.total && st.state == "done") {
           r.tr.dataset.state = "failed";
         }

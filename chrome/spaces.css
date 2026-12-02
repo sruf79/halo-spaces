@@ -33,6 +33,28 @@
   background: transparent !important;
 }
 
+/* Die Seitenleiste liegt über dem Kalender bzw. den Aufgaben: Schatten der
+   Kante (--mt-area-shadow) ab ihrer Außenkante nach rechts, unter der Toolbar-
+   Zeile (die zeichnet #unifiedToolbarContainer::after); die Fläche rechts
+   daneben läuft beim Ein- und Ausblenden an der Kante mit, ausgeblendet ist
+   der Schatten weg, schwebend hat die Leiste ihren eigenen. (Am Teiler selbst
+   zeichnet Thunderbird keinen Inhalt davor/danach.) Die Aufgabenliste in der
+   Fläche hat ihren eigenen positionierten Rahmen, sie verschiebt sich nicht */
+#calendarDisplayBox {
+  position: relative !important;
+}
+
+#calSidebar:not(.mc-float-pane, .mc-side-hidden) ~ #calendarDisplayBox::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: var(--mt-area-shadow-w);
+  background: linear-gradient(to right, var(--mt-area-shadow));
+  z-index: 11;
+  pointer-events: none;
+}
+
 #primaryButtonSidePanel {
   order: 0 !important;
   justify-content: flex-start !important;
@@ -106,12 +128,12 @@
   text-transform: none !important;
 }
 
+/* Pfeil immer leise sichtbar wie die Pfeile der Ordnerliste (Grau der
+   Ungelesen-Zahlen), nicht erst beim Überfahren (Fingerbedienung,
+   Maintainer 29.11.2026) */
 #toggleCalendarIcon {
-  opacity: 0 !important;
-}
-
-#calendarListHeader:hover #toggleCalendarIcon {
-  opacity: 0.6 !important;
+  opacity: 1 !important;
+  color: var(--mt-folder-count) !important;
 }
 
 #calendar-list {
@@ -3011,6 +3033,30 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 #today-pane-panel {
   background: var(--mt-sidebar) !important;
   border-inline-start: 1px solid var(--mt-sidebar-border) !important;
+  /* dunkel: helle Innenkante an der Kante zur Mail (wie die Seitenleiste) */
+  box-shadow: inset 1px 0 0 var(--mt-area-edge) !important;
+}
+
+/* Die Today-Pane liegt über dem Inhalt: ihr Schatten (--mt-area-shadow) fällt
+   nach links, wie ihre Fläche (#mcTodayTop) von ganz oben, also auch über die
+   Toolbar-Zeile (immer 52 px, E41). Beim Ein- und Ausblenden liegt die Pane
+   absolut und gleitet, der Schatten hängt an ihrer Kante und wird erst in den
+   letzten 18 px mit ihr kürzer */
+#today-pane-panel:not([data-mc-anim]) {
+  position: relative;
+}
+
+#today-pane-panel::before {
+  content: "";
+  position: absolute;
+  top: -52px;
+  bottom: 0;
+  /* (ab der Außenkante: 100 % ist die Innenkante hinter der 1-px-Linie) */
+  right: calc(100% + 1px);
+  width: min(var(--mt-area-shadow-w), 100%);
+  background: linear-gradient(to left, var(--mt-area-shadow));
+  z-index: 11;
+  pointer-events: none;
 }
 
 #today-splitter {
@@ -3139,6 +3185,13 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%228.5%22/%3E%3Cpath d=%22M12 7.4V12l3.1 2%22/%3E%3C/svg%3E") !important;
 }
 
+/* Aufklapp-Pfeil vor einem Buch mit Verteilerlisten im Grau der Pfeile der
+   Ordnerliste (--mt-folder-count), immer sichtbar (Variante A, 30.11.2026) */
+#books .twisty {
+  opacity: 1 !important;
+  color: var(--mt-folder-count) !important;
+}
+
 /* Name direkt 6 px hinter dem Symbol – auch bei Verteilerlisten, deren Symbol
    schon margin-inline-end 6 px hat (sonst kam Thunderbirds Abstand hinzu) */
 #books :is(.bookRow-name, .listRow-name) {
@@ -3206,7 +3259,55 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 /* Kontaktliste */
 #cardsPane {
   background: var(--mt-window) !important;
-  border-inline-end: var(--mt-hairline) solid var(--mt-pane-line) !important;
+  border-inline-end: var(--mt-hairline) solid var(--mt-area-line) !important;
+}
+
+/* dunkel: helle Innenkante der Liste an der Kante zum Kontakt (über der Liste) */
+body:not(.layout-table) #cardsPane::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: 1px;
+  background: var(--mt-area-edge);
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* Die Kontaktliste liegt über dem Kontakt: Schatten der Kante wie zwischen
+   Mailliste und Mail (--mt-area-shadow, userChrome.css #messagePane::after);
+   der erste Bildpunkt nach der Linie gehört dem Teiler (hier sein erster) */
+#sharedSplitter[resize-direction="horizontal"] {
+  background: linear-gradient(var(--mt-area-shadow-0), var(--mt-area-shadow-0)) 0 0 / 1px 100% no-repeat !important;
+}
+
+/* Adressbuchliste auf die Kontaktliste: wie Ordnerliste und Mailliste
+   (userChrome.css #threadPane::before), die Toolbar-Zeile darüber zeichnet
+   #unifiedToolbarContainer::after */
+#booksPane:not(.collapsed-by-splitter, .mc-float-pane, .mc-side-hidden) ~ #booksSplitter {
+  background: linear-gradient(var(--mt-area-shadow-0), var(--mt-area-shadow-0)) 0 0 / 1px 100% no-repeat !important;
+}
+
+#booksPane:not(.collapsed-by-splitter, .mc-float-pane, .mc-side-hidden) ~ #cardsPane::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: clamp(0px, calc(var(--booksSplitter-width, 18px) - 1px), calc(var(--mt-area-shadow-w) - 1px));
+  background: linear-gradient(to right, var(--mt-area-shadow)) 100% 0 / calc(100% + 1px) 100% no-repeat;
+  z-index: 5;
+  pointer-events: none;
+}
+
+body:not(.layout-table) #cardsPane:not([hidden]) ~ #detailsPane::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc(var(--mt-area-shadow-w) - 1px);
+  background: linear-gradient(to right, var(--mt-area-shadow)) -1px 0 / var(--mt-area-shadow-w) 100% no-repeat;
+  z-index: 5;
+  pointer-events: none;
 }
 
 #cardsPaneHeader {
@@ -3654,6 +3755,23 @@ search-bar {
   background: transparent !important;
 }
 
+/* Chat: die Kontaktliste liegt über dem Gespräch, Schatten wie im Kalender
+   (#calendarDisplayBox::before) */
+#chat-notification-top {
+  position: relative !important;
+}
+
+#listPaneBox:not(.mc-float-pane, .mc-side-hidden) ~ #chat-notification-top::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: var(--mt-area-shadow-w);
+  background: linear-gradient(to right, var(--mt-area-shadow));
+  z-index: 11;
+  pointer-events: none;
+}
+
 #contactlistbox {
   background: transparent !important;
   border: none !important;
@@ -3951,6 +4069,31 @@ splitter.splitter:has(+ .conv-bottom) {
   border-inline-end: 1px solid var(--mt-sidebar-border) !important;
   /* erster Eintrag auf derselben Höhe wie „Favoriten“ in der Mail */
   padding-top: 3px !important;
+}
+
+/* Die Kategorien liegen über den Einstellungen: Schatten der Kante
+   (--mt-area-shadow) ab ihrer Außenkante nach rechts wie im Kalender, unter
+   der Toolbar-Zeile (die zeichnet #unifiedToolbarContainer::after) */
+#pref-category-box:not(.mc-float-pane) {
+  position: relative !important;
+}
+
+/* dunkel: helle Innenkante der Seitenleisten an der Kante zum Inhalt (hell
+   durchsichtig); schwebend gilt ihr eigener Rand */
+:is(#booksPane, #calSidebar, #listPaneBox, #pref-category-box):not(.mc-float-pane) {
+  box-shadow: inset -1px 0 0 var(--mt-area-edge) !important;
+}
+
+#pref-category-box:not(.mc-float-pane, .mc-side-hidden)::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  /* (ab der Außenkante: 100 % ist die Innenkante vor der 1-px-Linie) */
+  left: calc(100% + 1px);
+  width: var(--mt-area-shadow-w);
+  background: linear-gradient(to right, var(--mt-area-shadow));
+  z-index: 11;
+  pointer-events: none;
 }
 
 /* Lichtschein in den Einstellungen als leiser Mehrfarb-Hauch (Maintainer 14.11.2026, „ja mehrfarb hauch
@@ -5469,7 +5612,8 @@ categories-box moz-page-nav-button {
 }
 
 /* Knöpfe: rechts unten, „Back“ links neben dem Hauptknopf, 30 px Kapseln;
-   „Start Import“, „Export“, „Finish“ im Abschnitt ebenfalls rechts */
+   „Start Import“ und „Finish“ setzt tidyWizard (import.js) in die Knopfzeile
+   rechts neben „Back“, „Export“ steht rechts in der Zeile der Hilfe */
 :root:has(#stepNav) #main .buttons-container {
   grid-column: 2;
   order: 2;
@@ -5496,6 +5640,16 @@ categories-box moz-page-nav-button {
 
 :root:has(#stepNav) .tabPane .center-button.btn-link {
   margin-block-start: 8px !important;
+}
+
+:root:has(#stepNav) .tabPane .buttons-container > .center-button {
+  margin: 0 !important;
+}
+
+/* „Start Import“ steht seit dem Umzug nicht mehr im Abschnitt der Übersicht
+   und erscheint daher nur in deren Schritt (final-step) */
+:root:has(#stepNav) .tabPane:not(.final-step) > .buttons-container > .before-progress {
+  display: none !important;
 }
 
 :root:has(#stepNav) .tabPane :is(.center, .progressPane) {
@@ -10538,8 +10692,9 @@ menupopup menucaption {
   top: 0 !important;
   bottom: 0 !important;
   width: var(--mt-hairline) !important;
-  background-color: var(--mt-pane-line) !important;
+  background-color: var(--mt-area-line) !important;
   pointer-events: none !important;
+  /* (gleich gefärbt wie der Rand der Liste, dunkel die dunkle Haarlinie) */
 }
 
 /* ---------- Kontofarben (überall gleich, --mc-acc setzt die Erweiterung) ---------- */
@@ -12578,6 +12733,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   width: var(--mc-tp-w, 0px);
   background: var(--mt-sidebar);
   border-inline-start: 1px solid var(--mt-sidebar-border);
+  box-shadow: inset 1px 0 0 var(--mt-area-edge);
   box-sizing: border-box;
   pointer-events: none;
   display: flex;
@@ -12747,8 +12903,9 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 }
 
 /* „+“ rechts oben in der Today-Pane: wie der Today-Knopf, am rechten Rand
-   (vor den Fensterknöpfen von Windows/Linux); nur bei offener Today-Pane */
-:root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-open] > #mcTodayNew {
+   (vor den Fensterknöpfen von Windows/Linux); nur bei offener Today-Pane
+   und während sie gleitet (data-mc-tp-slide, unten) */
+:root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer:is([data-mc-tp-open], [data-mc-tp-slide]) > #mcTodayNew {
   position: absolute !important;
   z-index: 3 !important;
   top: 50% !important;
@@ -12778,6 +12935,26 @@ body:has(> #accountTreeBox.mc-side-hidden) {
    die beiden überlappten (beim Mac ändert das nichts, dort reicht der Platz) */
 :root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-open] > #mcTodayToggle {
   inset-inline-end: max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px)) + 46px), calc(var(--mc-tp-w, 0px) - 50px)) !important;
+}
+
+/* Today-Pane gleitet: „+“ und Today-Knopf hängen an der Kante der Pane, im
+   Abstand ihres Endplatzes (--mc-tp-full = volle Breite, --mc-tp-w = Breite
+   im Bild) – sie gleiten mit ihr herein bzw. hinaus wie die Überschrift und
+   stehen im letzten Bild schon am Endplatz (kein Nachsprung). Das „+“ ist
+   nur links der Fensterknöpfe zu sehen (Windows/Linux), der Today-Knopf
+   bleibt wie sonst nie rechts von seinem Platz bei zugeklappter Pane */
+:root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-slide] > #mcTodayNew {
+  inset-inline-end: calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px)) + var(--mc-tp-w, 0px) - var(--mc-tp-full, 0px)) !important;
+  clip-path: inset(0 max(0px, calc(var(--mc-tp-full, 0px) - var(--mc-tp-w, 0px) - 12px)) 0 0);
+}
+
+:root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-slide] > #mcTodayNew:dir(rtl) {
+  clip-path: inset(0 0 0 max(0px, calc(var(--mc-tp-full, 0px) - var(--mc-tp-w, 0px) - 12px)));
+}
+
+:root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-slide] > #mcTodayToggle {
+  inset-inline-end: max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px))),
+                        calc(var(--mc-tp-w, 0px) - var(--mc-tp-full, 0px) + max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px)) + 46px), calc(var(--mc-tp-full, 0px) - 50px)))) !important;
 }
 
 #mcTodayNew:hover {

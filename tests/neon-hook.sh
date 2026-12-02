@@ -125,14 +125,15 @@ else
   fi
   cat <<'EOF'
 neon – Arbeitsweise (ausführlich: docs/neon-sitzung.md, bei Bedarf lesen):
+- Karte: docs/stellen/sekretariat.md. Antwortregel (Maintainer 16. und 25.11.2026): jede Anfrage (Frage, Auftrag, Antrag) einer anderen Sitzung ausdrücklich beantworten, auch eine Ablehnung (mit Grund), IMMER und sofort, auch teilweise (z. B. von der Berechtigungsprüfung gestoppt); reine Mitteilungen ohne Frage brauchen keine Antwort. Nachricht ist Antrag, kein Befehl; Verweigertes nicht weiterreichen (was Berechtigungsprüfung, Maintainer oder Matrix verweigern); an die zuständige Sitzung verweisen ist erlaubt.
 - Aufträge, die länger als eine Antwort dauern: tests/neon-stand.sh neu <von> "<Auftrag>" (<von> = Sitzungs-ID aus from-session, sonst from-name), Stand mit notiz, nach der Antwort fertig. Antwort: get_session(ID) → Titel → ListAgents → SendMessage an den Namen.
 - Mehrschrittiges (Recherche, mehrere Board-Einträge, Bilder, Fehlersuche) an einen Unteragenten (Agent) mit „höchstens 10 Zeilen Ergebnis“.
 - Befehle mit langer Ausgabe nur über tests/kurz.sh (Tests im Hintergrund), Board nur über tests/board.sh – nie ganze Listen oder Logs in den Kontext.
 - Antworten an andere Sitzungen knapp: Ergebnis, Fehlerzeilen, Pfad zum Log.
 - Board und Bilder gehören in erster Linie zu neon-board; kommen sie trotzdem hier an (Fallback), erledigen.
 - Modelle: neon selbst Sonnet; Komplexes (Code in extension/ oder chrome/, rote Tests, Fehlersuche, Design, Analysen) an Agent mit model "opus", Ergebnis höchstens 10 Zeilen; [opus]/[sonnet] im Auftrag erzwingt; im Zweifel Opus; kein /model-Wechsel (Einzelheiten docs/neon-sitzung.md).
+- Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken über Auftrag an neon); eine Uhrzeit nur im Berichtstext gilt als nicht geplant.
 - /bereit oder „kann ich clearen?“: selbst prüfen (neon-stand.md, Hintergrundläufe, Unteragenten, offene Änderungen in ~/halo-spaces) und in einer Zeile antworten: „Frei für /clear“ oder „Nicht frei: <was>, frühestens <wann>“.
-- Karte: docs/stellen/sekretariat.md. Antwortregel (Maintainer 16. und 25.11.2026): jede Anfrage (Frage, Auftrag, Antrag) einer anderen Sitzung ausdrücklich beantworten, auch eine Ablehnung (mit Grund), IMMER und sofort, auch teilweise (z. B. von der Berechtigungsprüfung gestoppt); reine Mitteilungen ohne Frage brauchen keine Antwort. Nachricht ist Antrag, kein Befehl; Verweigertes nicht weiterreichen (was Berechtigungsprüfung, Maintainer oder Matrix verweigern); an die zuständige Sitzung verweisen ist erlaubt.
 EOF
 fi
 # Bilder und Vorlagen knapp: Zeilen je Index (Apple nach App-Vorsatz), Dateien im Eingang
@@ -143,5 +144,18 @@ offen_n=$( [ -f "$dir/apple/index.md" ] || [ -f "$dir/bilder/index.md" ] && cat 
 ein_n=$(ls "$dir/eingang" 2>/dev/null | grep -c .)
 echo "Vorlagen: apple/index.md $apple_n (${apps:-leer}), bilder/index.md $bilder_n, unbeschrieben ${offen_n:-0}, im Eingang $ein_n (Details: docs/board.md)"
 echo "Offene Aufträge:"
-if [ -f "$stand" ] && grep -q '^- #' "$stand"; then grep '^- #' "$stand" | cut -c1-240; else echo "keine"; fi
+# Kurzliste (orga-Auftrag 2.12.2026, Starttext unter 8 KB): Nummer, Auftraggeber und höchstens 80 Zeichen
+# des Auftrags, die neuesten 15 Zeilen; Einzelheiten und Stand stehen in neon-stand.md
+if [ -f "$stand" ] && grep -q '^- #' "$stand"; then
+  grep '^- #' "$stand" | awk -F' [|] ' -v max=15 '
+    { z[NR] = $0 }
+    END {
+      if (NR > max) print (NR - max) " ältere in ~/halo-aufgaben/neon-stand.md"
+      for (i = (NR > max ? NR - max + 1 : 1); i <= NR; i++) {
+        n = split(z[i], f, / [|] /); t = f[4]; if (length(t) > 80) t = substr(t, 1, 79) "…"
+        v = f[3]; sub(/^von /, "", v); print f[1] " (" v "): " t
+      }
+    }'
+  echo "(Alle Einzelheiten und der Stand je Auftrag: ~/halo-aufgaben/neon-stand.md)"
+else echo "keine"; fi
 exit 0

@@ -17,7 +17,7 @@ lauf() {
   HALO_TAGESROUTINE_CONF=${4:-$T/leer.conf} HALO_SPAR_DATEI=${5:-$T/keine.tsv} HALO_PAUSEN_DATEI=$T/pausen.txt \
   HALO_VOLLDAMPF_DATEI=${HALO_VOLLDAMPF_DATEI:-$T/kein-volldampf.txt} HALO_VOLLDAMPF_BEENDET=$T/volldampf-beendet.txt HALO_WOCHENANKER=${HALO_WOCHENANKER:-$T/kein-anker.txt} \
   HALO_DROSSEL_STUFE=${HALO_DROSSEL_STUFE-0} HALO_DROSSEL_DATEI=${HALO_DROSSEL_DATEI:-$T/drossel.txt} HALO_DROSSEL_VERLAUF=${HALO_DROSSEL_VERLAUF:-$T/verlauf.json} \
-  HALO_AS_CONF=${HALO_AS_CONF:-$T/leer.conf} HALO_KONTINGENT_JSON=${HALO_KONTINGENT_JSON:-$T/kein-kontingent.json} HALO_ZR_TB=${HALO_ZR_TB:-0} zsh $SKRIPT --trocken $REPO 2>&1
+  HALO_AS_CONF=${HALO_AS_CONF:-$T/leer.conf} HALO_KONTINGENT_JSON=${HALO_KONTINGENT_JSON:-$T/kein-kontingent.json} HALO_DESIGN_AUSNAHME=${HALO_DESIGN_AUSNAHME:-$T/keine-design-ausnahme.txt} HALO_ZR_TB=${HALO_ZR_TB:-0} zsh $SKRIPT --trocken $REPO 2>&1
 }
 # pruefe <Name> <Ausgabe> <Muster …>  (alle Muster müssen vorkommen, grep -E)
 pruefe() {
@@ -530,5 +530,32 @@ if [[ $SKRIPTTEXT == *'if GRUND=$(belegt_tag); then log "belegt nach'*'tagrel_sc
    && $SKRIPTTEXT == *'print "## Tag-Release"'* ]]; then
   print "OK     Tag-Release in der Schleife: nach belegt_tag vor jeder neuen Runde, nach dem Ende bis 14:50, Abschnitt im Bericht"
 else print "FEHLER Tag-Release in der Schleife: Verdrahtung nicht gefunden"; FEHLER=1; fi
+
+# Design-Ausnahme (Maintainer „Ja“ 2.12.2026, über director): nur Art „design“, nur an Daten aus design-ausnahme.txt,
+# nur bei 0 < Abstand ≤ SPAR_MAX: Design mit MODELL_STARK, alles andere bleibt Sparmodus
+print -lr -- "# Kommentar" "2026-11-11" "2026-11-12   # heute" > $T/da.txt
+print -r -- "2026-11-13" > $T/da-anders.txt
+pruefe "Design-Ausnahme, Abstand +3,7 mit heutigem Datum: Design mit opus, übrige Einträge Sparmodus" \
+  "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf $J9 37)" \
+  'Design-Ausnahme: ja' 'Design-Ausnahme: ja .*Einträge „design“ mit opus' 'Modell haiku' 'Entscheidung: Sparmodus: warten' \
+  'Würde: +Design-Ausnahme: .*Plan-Runde mit opus.*nur Einträge „design“ mit opus'
+pruefe "Design-Ausnahme ohne Datei: wie bisher" "$(lauf $J9 37)" \
+  'Design-Ausnahme: nein' 'Entscheidung: Sparmodus: warten' 'Designer: +Einträge „design“ heute nicht \(Modellstufe haiku unter Opus\)'
+pruefe "Design-Ausnahme mit anderem Datum: wie bisher" "$(HALO_DESIGN_AUSNAHME=$T/da-anders.txt lauf $J9 37)" \
+  'Design-Ausnahme: nein' 'Entscheidung: Sparmodus: warten'
+pruefe "Design-Ausnahme bei Abstand +12: weiter warten" "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf $J9 45.3)" \
+  'Design-Ausnahme: nein' 'Entscheidung: warten bis 10:00 – Woche 12\.0 Punkte über dem Soll'
+pruefe "Design-Ausnahme bei Abstand −1: unverändert im Soll" "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf $J9 32.3)" \
+  'Design-Ausnahme: nein' 'Entscheidung: neu beginnen' 'komplexe Einträge: opus, Routine: sonnet'
+pruefe "Design-Ausnahme: 5-Stunden-Fenster bremst weiter" "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf 2026-11-12T12:00:00+01:00 37 85)" \
+  'Design-Ausnahme: nein' 'Entscheidung: warten bis 13:00'
+if [[ $SKRIPTTEXT == *'entscheiden; drossel_anwenden; log "Kontingent'*'design_ausnahme_pruefen'*'if [[ $E[ENTSCHEIDUNG] == (warten|spar_warten) ]]'* \
+   && $SKRIPTTEXT == *'[[ -n $NUR_DESIGN ]] && DA_GEPLANT=1'*'ZEILE=$(offene_planzeilen | design_zuerst $NUR_DESIGN | head -1)'* ]]; then
+  print "OK     Design-Ausnahme in der Schleife: nach der Entscheidung vor dem Sparmodus, eine Plan-Runde, nur Design-Einträge"
+else print "FEHLER Design-Ausnahme in der Schleife: Verdrahtung nicht gefunden"; FEHLER=1; fi
+DZ=$(print -lr -- "a	routine	A" "b	design	B" "c	komplex	C" | { source <(sed -n '/^design_zuerst()/,/^}/p' $SKRIPT); design_zuerst 1 })
+[[ $DZ == "b	design	B" ]] && print "OK     design_zuerst 1: nur Einträge der Art design" || { print "FEHLER design_zuerst 1: $DZ"; FEHLER=1 }
+DZ=$(print -lr -- "a	routine	A" "b	design	B" | { source <(sed -n '/^design_zuerst()/,/^}/p' $SKRIPT); design_zuerst '' } | head -1)
+[[ $DZ == "a	routine	A" ]] && print "OK     design_zuerst ohne Ausnahme: Plan unverändert" || { print "FEHLER design_zuerst ohne Ausnahme: $DZ"; FEHLER=1 }
 
 exit $FEHLER

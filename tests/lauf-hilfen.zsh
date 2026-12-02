@@ -147,6 +147,101 @@ pause_setzen() {   # <Routine> <bis ISO-Zeit mit Zone> <Grund>
   mkdir -p ${datei:h}; print -r -- "$1 $2 ${*[3,-1]}" >> $datei
 }
 
+# Termine mit fester Uhrzeit (Vorschlag Tagesliste, Stufe 1; Maintainer 1.12.2026: „Ja ja“): ~/halo-nacht/termine.txt,
+# eine Zeile je Termin, Felder mit Tab:
+#   <Zeit mit Zone wie in pausen.txt> <wer (Sitzung oder Routine)> <was (ein Satz)> <Quelle> <Status>
+# Status: „offen“, „erledigt hh:mm“ (Wiener Zeit) oder „entfällt <Grund>“. Sitzungen außerhalb von neon tragen über
+# einen Auftrag an neon ein. Der Morgenbrief nennt, was seit dem letzten Brief offen blieb. Kein Claude, keine Meldung.
+#   termin_eintragen <Zeit> <wer> <was> <Quelle>   gleiche Zeit + wer + was steht schon da: nur Hinweis, Exitcode 0
+#   termin_abhaken <Zeit oder Suchmuster> ["entfällt <Grund>"]
+#                         genau ein offener Termin muss passen (Zeit genau oder Muster als Text in Zeit, wer, was);
+#                         sonst Exitcode 1 und nichts geändert (bei mehreren werden die Treffer genannt)
+#   termine_offen <von> <bis>   offene Termine mit von <= Zeit < bis als „TT.MM. hh:mm wer: was“ (Wiener Zeit), nach Zeit
+# Zum Proben: HALO_TERMINE (Datei), HALO_JETZT (Uhr).
+TERMINE_PY='
+import sys, os, datetime as dt
+from zoneinfo import ZoneInfo
+W = ZoneInfo("Europe/Vienna")
+datei, modus, a = sys.argv[1], sys.argv[2], sys.argv[3:]
+def zeit(s):
+    z = dt.datetime.fromisoformat(s)
+    if z.tzinfo is None: raise ValueError(s)
+    return z
+def jetzt():
+    j = os.environ.get("HALO_JETZT")
+    return (dt.datetime.fromisoformat(j) if j else dt.datetime.now(dt.timezone.utc)).astimezone(W)
+def lesen():
+    try: return open(datei, encoding="utf-8").read().splitlines()
+    except OSError: return None
+def felder(z):
+    t = z.split("\t")
+    if len(t) != 5 or z.lstrip().startswith("#"): return None
+    try: zeit(t[0])
+    except ValueError: return None
+    return t
+def zeigen(t): return "%s %s – %s" % (t[0], t[1], t[2])
+if modus == "eintragen":
+    if len(a) != 4 or not all(x.strip() for x in a) or any(c in x for x in a for c in "\t\n\r"):
+        print("termin_eintragen: vier Felder ohne Tab nötig (Zeit, wer, was, Quelle)", file=sys.stderr); sys.exit(2)
+    try: zeit(a[0])
+    except ValueError:
+        print("termin_eintragen: Zeit nicht lesbar (Form wie 2026-12-01T22:00+01:00)", file=sys.stderr); sys.exit(1)
+    for z in lesen() or []:
+        t = felder(z)
+        if t and zeit(t[0]) == zeit(a[0]) and t[1] == a[1] and t[2] == a[2]:
+            print("Termin schon eingetragen: %s (%s)" % (zeigen(t), t[4])); sys.exit(0)
+    os.makedirs(os.path.dirname(os.path.abspath(datei)), exist_ok=True)
+    with open(datei, "a", encoding="utf-8") as f: f.write("\t".join(a + ["offen"]) + "\n")
+    print("Termin eingetragen: " + zeigen(a)); sys.exit(0)
+if modus == "abhaken":
+    if not a or not a[0].strip() or len(a) > 2:
+        print("Aufruf: termin_abhaken <Zeit oder Suchmuster> [\"entfällt <Grund>\"]", file=sys.stderr); sys.exit(2)
+    if len(a) == 2:
+        grund = a[1].strip()[len("entfällt"):].strip() if a[1].strip().startswith("entfällt") else ""
+        if not grund or any(c in grund for c in "\t\n\r"):
+            print("termin_abhaken: zweites Feld nur „entfällt <Grund>“", file=sys.stderr); sys.exit(2)
+        status = "entfällt " + grund
+    else:
+        status = "erledigt " + jetzt().strftime("%H:%M")
+    zeilen = lesen()
+    if zeilen is None:
+        print("termin_abhaken: keine Termin-Datei " + datei, file=sys.stderr); sys.exit(1)
+    try: gesucht = zeit(a[0])
+    except ValueError: gesucht = None
+    treffer = []
+    for i, z in enumerate(zeilen):
+        t = felder(z)
+        if not t or t[4] != "offen": continue
+        if (gesucht is not None and zeit(t[0]) == gesucht) or (gesucht is None and a[0].lower() in "\t".join(t[:3]).lower()):
+            treffer.append(i)
+    if len(treffer) != 1:
+        print("termin_abhaken: %s" % ("kein offener Termin passt zu „%s“" % a[0] if not treffer else
+              "%d offene Termine passen, genauer angeben: " % len(treffer) + "; ".join(zeigen(felder(zeilen[i])) for i in treffer)), file=sys.stderr)
+        sys.exit(1)
+    t = felder(zeilen[treffer[0]]); t[4] = status; zeilen[treffer[0]] = "\t".join(t)
+    with open(datei + ".neu", "w", encoding="utf-8") as f: f.write("".join(z + "\n" for z in zeilen))
+    os.replace(datei + ".neu", datei)
+    print(("Termin entfällt (%s): " % grund if len(a) == 2 else "Termin %s: " % status) + zeigen(t)); sys.exit(0)
+if modus == "offen":
+    von, bis, aus = zeit(a[0]), zeit(a[1]), []
+    for z in lesen() or []:
+        t = felder(z)
+        if t and t[4] == "offen" and von <= zeit(t[0]) < bis: aus.append((zeit(t[0]), t))
+    for z, t in sorted(aus, key=lambda x: x[0]):
+        print("%s %s: %s" % (z.astimezone(W).strftime("%d.%m. %H:%M"), t[1], t[2]))
+'
+termine_datei() { print -r -- ${HALO_TERMINE:-$HOME/halo-nacht/termine.txt} }
+termin_eintragen() {   # <Zeit mit Zone> <wer> <was> <Quelle>
+  python3 -X utf8 -I -c $TERMINE_PY $(termine_datei) eintragen "$@"
+}
+termin_abhaken() {     # <Zeit oder Suchmuster> ["entfällt <Grund>"]
+  python3 -X utf8 -I -c $TERMINE_PY $(termine_datei) abhaken "$@"
+}
+termine_offen() {      # <von> <bis>
+  [[ -r $(termine_datei) ]] || return 0
+  python3 -X utf8 -I -c $TERMINE_PY $(termine_datei) offen "$@" 2>/dev/null
+}
+
 # Volldampf (Maintainer 13.11.2026, Wortlaute in ENTSCHEIDUNGEN.md, docs/testrechner.md „Volldampf“): ein
 # Override-Schalter für Sparmodus, Sollkurve, Reserve und Vorsicht der Planung („Ist wie ein override
 # schalter“). Wie die Pausen eine Datei mit Zeitfenster, aber umgekehrt – sie gibt Kontingent frei.

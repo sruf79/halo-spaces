@@ -18152,15 +18152,21 @@ def run_checks(m, version, profile, results):
     check("Mailkopf: setzt ein Add-on die Uhrzeit an ihren alten Platz, liegt sie nie über dem Ordner (GitHub #52)", header_date_moved, results)
 
     def avatars_plastic():
-        # Absenderkreise plastisch wie die Knöpfe (Variante A, Maintainer 18.11.2026): Mailliste, Mailkopf und
-        # Adressbuch mit Verlauf in drei Stufen, Schatten außen und Auflage (::after) mit Lichtkante oben, Unterkante
-        # und feinem Rand; Fotos mit eigener, neutraler Auflage über dem Bild (Klasse mc-has-img), Initialen ohne
+        # Kontaktbilder wie die aktive Kachel (Variante C, Maintainer 1.12.2026: „ja deine variante c ist gut“):
+        # Mailliste, Mailkopf und Adressbuch mit Verlauf über #A4B4DB (hell und dunkel gleich), Auflage (::after) mit
+        # Lichtkante oben und feiner Kante rundum, keine dunkle Unterkante; Fotos mit eigener, neutraler Auflage
+        # (Klasse mc-has-img); Schatten nach dem Untergrund: weiß bzw. dunkelgrau je Modus, auf der blauen Auswahl
+        # in hell und dunkel derselbe (Mailliste und Adressbuch)
         res = m.js(MESSAGE_JS + r"""
           const info = (win, el) => { if (!el) return null; const cs = win.getComputedStyle(el), af = win.getComputedStyle(el, "::after");
-            return { bg: cs.backgroundImage, shadow: cs.boxShadow, after: af.content, afterPos: af.position, rim: af.boxShadow,
+            return { bg: cs.backgroundImage, bgColor: cs.backgroundColor, shadow: cs.boxShadow, after: af.content, afterPos: af.position, rim: af.boxShadow,
                      w: Math.round(el.getBoundingClientRect().width), afterW: Math.round(parseFloat(af.width) || 0), img: el.classList.contains("mc-has-img") }; };
           const out = {};
           out.list = info(a3, a3.document.querySelector('#threadTree tr[is="thread-card"] .mc-avatar'));
+          // blaue Auswahl: Liste mit Fokus, gewählte Karte
+          a3.threadTree.focus(); await ruhig(300);
+          const selRow = await until(() => a3.document.querySelector('#threadTree:focus-within tr[is="thread-card"].selected .mc-avatar'), 4000).catch(() => null);
+          out.listSel = selRow && { shadow: a3.getComputedStyle(selRow).boxShadow, rowBg: a3.getComputedStyle(selRow.closest(".card-container")).backgroundColor };
           const md = a3.messageBrowser.contentWindow.document;
           out.header = info(a3.messageBrowser.contentWindow, await until(() => md.querySelector("#fromRecipient0 .recipient-avatar.mc-hdr-avatar")));
           // Adressbuch: Kontakt mit Initialen und einer mit Foto (Datei im Profil)
@@ -18182,6 +18188,12 @@ def run_checks(m, version, profile, results):
               if (key == "abPhoto" && av) await bis(() => av.classList.contains("mc-has-img"), "Foto geladen", 4000).catch(() => {});
               out[key] = info(ab, av);
             }
+            // Adressbuch: gewählte Karte mit Fokus in der Liste (blaue Auswahl)
+            const list = ad.getElementById("cards"); list.focus();
+            const idaRow = [...ad.querySelectorAll("#cards tr")].find(r => r.querySelector(".name")?.textContent == "Ida Initial");
+            if (idaRow) list.selectedIndex = idaRow.index; await ruhig(300);
+            const selAv = await until(() => ad.querySelector("#cards:focus-within .card-layout.selected contact-avatar"), 4000).catch(() => null);
+            out.abSel = selAv && { shadow: ab.getComputedStyle(selAv).boxShadow };
             tm.closeTab(tm.currentTabInfo);
           } finally {
             book.deleteCards(cards);
@@ -18192,20 +18204,27 @@ def run_checks(m, version, profile, results):
         def plastic(v, photo):
             if not v:
                 return False
-            # Auflage: drei innere Schatten über dem Kreis, so groß wie der Kreis
-            rim_ok = v["after"] in ('""', "''") and v["afterPos"] == "absolute" and v["rim"].count("inset") == 3 and abs(v["afterW"] - v["w"]) <= 1
-            # Schatten außen (ohne inneren Schatten am Kreis selbst)
-            drop_ok = v["shadow"] != "none" and "inset" not in v["shadow"]
+            # Auflage: Lichtkante oben (Weiß 35 %) und Kante rundum, keine dunkle Unterkante, so groß wie der Kreis
+            rim_ok = (v["after"] in ('""', "''") and v["afterPos"] == "absolute" and v["rim"].count("inset") == 2
+                      and "rgba(255, 255, 255, 0.35) 0px 1px 0px 0px inset" in v["rim"] and "0px -1px" not in v["rim"]
+                      and abs(v["afterW"] - v["w"]) <= 1)
+            # Schatten außen nach dem Untergrund (weiß bzw. dunkelgrau), ohne inneren Schatten am Kreis selbst
+            drop_ok = v["shadow"] == (drop_dark if dark else drop_light)
             if photo:
-                # Foto: neutrale Auflage (hell Unterkante schwarz 13 %, dunkel Rand weiß 12 %)
-                fill_ok = v["img"] and ("rgba(255, 255, 255, 0.12)" in v["rim"] if dark else "rgba(0, 0, 0, 0.13)" in v["rim"])
+                # Foto: neutrale Auflage, Kante schwarz 14 % in beiden Modi
+                fill_ok = v["img"] and "rgba(0, 0, 0, 0.14) 0px 0px 0px 1px inset" in v["rim"]
             else:
-                # Initialen: Verlauf in drei Stufen (heller oben, Mitte #A0B0D6, dunkler unten)
-                fill_ok = not v["img"] and v["bg"].count("rgb") >= 3 and "160, 176, 214" in v["bg"]
+                # Initialen: Verlauf (Licht oben, satter unten) über #A4B4DB, in beiden Modi gleich
+                fill_ok = (not v["img"] and v["bg"].startswith("linear-gradient(rgba(255, 255, 255, 0.14)")
+                           and same_color(v["bgColor"], "rgb(164, 180, 219)"))
             return rim_ok and drop_ok and fill_ok
-        ok = all(plastic(res.get(k), k == "abPhoto") for k in ("list", "header", "abInitials", "abPhoto"))
-        return ok, f"{res}"
-    check("Absenderkreise: plastisch wie die Knöpfe in Mailliste, Mailkopf und Adressbuch (Verlauf, Lichtkante, Unterkante, Schatten), Fotos mit eigener Auflage", avatars_plastic, results)
+        drop_light = "rgba(0, 0, 0, 0.16) 0px 1px 1.5px 0px, rgba(0, 0, 0, 0.09) 0px 2px 4px 0px"
+        drop_dark = "rgba(0, 0, 0, 0.4) 0px 1px 1.5px 0px, rgba(0, 0, 0, 0.2) 0px 2px 4px 0px"
+        drop_sel = "rgba(0, 0, 0, 0.2) 0px 1px 1.5px 0px, rgba(0, 0, 0, 0.1) 0px 2px 4px 0px"
+        sel_ok = all((res.get(k) or {}).get("shadow") == drop_sel for k in ("listSel", "abSel"))
+        ok = all(plastic(res.get(k), k == "abPhoto") for k in ("list", "header", "abInitials", "abPhoto")) and sel_ok
+        return ok, f"auswahl={sel_ok} {res}"
+    check("Absenderkreise: plastisch wie die aktive Kachel in Mailliste, Mailkopf und Adressbuch (Verlauf, Lichtkante, Kante rundum, Schatten nach dem Untergrund, auf der Auswahl hell und dunkel gleich), Fotos mit eigener Auflage", avatars_plastic, results)
 
     def code_banner():
         # Codes in E-Mails (GitHub #54): Bestätigungscode über der Mail mit „Kopieren“ (Baustein des

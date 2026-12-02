@@ -245,7 +245,8 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   4. einfache Features, 5. zuletzt Reihen (n/m, nur der nächste Schritt). „Aus einem Guss“ vor neuen
   reinen Funktionen. Doppelte zusammenlegen; „Wartet auf OK“ bleibt liegen. Bereichsfolge global, Mail,
   Kalender, Adressbuch, Aufgaben, Einstellungen, Chat; Schwere vor Bereich; Alterszuschlag nach
-  `tests/haeufung.py`; ausdrückliche Wünsche im Gespräch haben Vorrang. Einzelheiten: `docs/board.md`.
+  `tests/haeufung.py`; ausdrückliche Wünsche im Gespräch haben Vorrang; bei gleicher Wichtigkeit
+  Begonnenes vor Neuem (Maintainer 2.12.2026). Einzelheiten: `docs/board.md`.
 - **Wer die Liste abarbeitet:** die Läufe (Karte engineer), jede andere Sitzung nur auf Aufforderung des
   Maintainers (dann ohne Rückfrage je Eintrag; je Eintrag committen, gesammelt pushen).
 - **Wünsche und Meldungen von Nutzern** kommen nie sofort ins Board: erst Einschätzung zu Machbarkeit
@@ -258,8 +259,11 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
 - **Status:** In Progress bei Beginn; nach dem Commit Notiz mit Hash („committet, wartet auf
   Push/CI“); Done erst, wenn der Commit auf `main` ist und die CI grün war. **Done heißt immer auch
   archivieren** (`tests/board.sh status <id> done [<Hash>]`). Höchstens drei Einträge in Arbeit je
-  Sitzung. Unfertiges am Ende mit Notiz zurück auf Todo; solange der Schalter der Umbau-Woche
-  (`~/halo-nacht/umbau-woche.txt`) steht, stattdessen „Pausiert“.
+  Sitzung; insgesamt höchstens fünf begonnene (Status In Progress, Arbeit noch nicht auf `main`; Todo,
+  auch mit „Rest: …“, und Veröffentlichtes, das nur auf Abnahme wartet, zählen nicht; Ausnahmen Regel 0
+  und Wünsche des Maintainers). Ist ein erster Teil veröffentlicht, mit Notiz „Rest: …“ zurück auf Todo
+  (Maintainer 2.12.2026). Unfertiges am Ende mit Notiz zurück auf Todo; solange der Schalter der
+  Umbau-Woche (`~/halo-nacht/umbau-woche.txt`) steht, stattdessen „Pausiert“.
 - **Entscheidungen des Maintainers wörtlich:** mit Zitat und Herkunft eintragen (neu auch in
   `ENTSCHEIDUNGEN.md`), nie umschreiben; ändern oder aufheben nur mit neuem Zitat; eigene Deutungen
   kennzeichnen.

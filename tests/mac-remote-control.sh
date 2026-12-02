@@ -405,6 +405,7 @@ Gedächtnis (Maintainer 14.11.2026): ~/halo-nacht/director-gedaechtnis.md beim
 Start lesen (Zeilen der letzten vier Wochen). Diese Sitzung schreibt nur in
 ihren Ordner $d; neue Zeilen fürs Gedächtnis gehen als Auftrag an neon, neue
 Regeln nur als Vorschlag an den Maintainer, bis er sie bestätigt.
+Nach jedem Start und jedem /clear zuerst $d/offen.md lesen (offene Punkte des directors) und sie aktuell halten.
 
 Umsetzen: Diese Sitzung ändert keinen Code und keine Datei in $r, committet,
 pusht und veröffentlicht nicht, startet keine Tests, Builds oder Dienste und
@@ -509,6 +510,8 @@ orga_ordner() {
   mkdir -p $d/.claude || return 1
   cat > $d/.CLAUDE.md.neu <<TEXT || return 1
 # orga – Betrieb und Abläufe von halo.spaces
+
+Nach jedem Start und nach jedem /clear zuerst $d/offen.md lesen (offene Zusagen mit Fristen und Quellen) und aktuell halten; danach die Karte docs/stellen/orga.md und ~/halo-nacht/orga-gedaechtnis.md.
 
 Diese Sitzung (Remote Control „orga“ auf dem Mac mini neon) ist die Stelle orga.
 Rolle laut docs/stellen/orga.md im Checkout $r (zuerst lesen, nur lesen);

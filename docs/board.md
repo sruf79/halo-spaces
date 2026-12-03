@@ -2,8 +2,8 @@
 
 Aufgabenliste (GitHub-Project „halo.spaces Aufgaben“), Bilder und Apple-Vorlagen: Einzelheiten, aus
 `AGENTS.md` „Aufgabenliste“ ausgelagert (Stufe 5 des Stufenplans, 6.11.2026). Die Pflichtregeln
-(Board nie öffentlich, Reihenfolge eines Laufs, Status-Pflege, höchstens drei in Arbeit, Zitate erst nach
-Zustimmung) stehen weiter in `AGENTS.md`. Wortlaute: `ENTSCHEIDUNGEN.md`.
+(Board nie öffentlich, Reihenfolge eines Laufs, Status-Pflege, höchstens drei in Arbeit, Grenze von fünf
+begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`. Wortlaute: `ENTSCHEIDUNGEN.md`.
 
 ## Neue Bugs und Wünsche, Bilder
 
@@ -143,6 +143,31 @@ Zeichen; Text nicht leer. Der alte Wert steht vorher einzeilig in `~/halo-nacht/
 id, alter Wert, neuer Wert gekürzt auf 200 Zeichen; Umbrüche als `\n`), damit sich ein Versehen rückgängig machen
 lässt. Scheitert das Schreiben, gilt die Warteschlange wie bei `notiz`; steht der Wert schon, tut der Befehl nichts.
 
+## Fertigmachen vor Neuanfangen
+
+Entscheidung des Maintainers vom 2.12.2026 („alles ja“, Gespräch director; Wortlaut der drei Fragen in
+`ENTSCHEIDUNGEN.md`, Bewertung `~/halo-director/2026-12-02-fable-fertigmachen.md` Abschnitt 2).
+
+- **Gleichstand:** Bei gleicher Wichtigkeit kommt ein begonnener Eintrag vor einem neuen, innerhalb derselben
+  Stufe (Bugs, einfache Features, Reihen). Regel 0 (rote Prüfung), Testzeit-Einträge, Schwere und ausdrückliche
+  Wünsche des Maintainers gehen weiter vor; es ist keine neue Stufe.
+- **Grenze von fünf:** Insgesamt (alle Sitzungen und Läufe) sind höchstens fünf begonnene Einträge offen.
+  Gezählt wird, was auf In Progress steht und dessen Arbeit noch nicht auf `main` ist (begonnen oder
+  committet, nicht übernommen; Zählung nach Möglichkeit wie in `tests/board.sh` bzw. `tests/haeufung.py`, damit
+  jede Sitzung gleich zählt). Einträge auf Todo, auch mit „Rest: …“, zählen nicht: ihr veröffentlichter Teil ist
+  auf `main`. Veröffentlichtes, das nur auf Abnahme wartet, zählt nicht. Ausnahmen: Regel 0 und ausdrückliche
+  Wünsche des Maintainers. Die Grenze von drei je Sitzung (`AGENTS.md` „Status“) bleibt daneben bestehen.
+- **Teil-Erledigtes mit veröffentlichtem ersten Teil** geht mit Notiz „Rest: …“ zurück auf Todo (z. B. „Teil in
+  vX.Y.Z veröffentlicht, Rest: …“) statt auf In Progress zu bleiben; damit ist der Rest wieder planbar. Das ersetzt
+  für diesen Fall den Satz „Teilweise Erledigtes bleibt In Progress mit Notiz, was fehlt“ im Wortlaut-Abschnitt
+  unten (der Abschnitt bleibt als Stand vom 9.11.2026 stehen, mit Verweis hierher). Ist noch nichts
+  veröffentlicht, gilt weiter „Offen: …“ (Abschnitt „Archiv“); `tests/board-nach-release.zsh` erkennt „Rest“ wie
+  „offen“ und lässt den Eintrag offen.
+- **Alte Abnahme-Notiz:** Mit der Notiz „Rest: …“ gilt ein früheres „zur Abnahme“ als erledigt; ein neues „zur
+  Abnahme“ schreibt der designer erst, wenn der Rest fertig ist. Ob `tests/abnahme-nach-release.zsh` (Z. 154,
+  158 bis 178) das so liest, bestätigt oder passt der designer als Halter der Abnahme an (Ablauf-Datei,
+  Ablauf-Ruhe bis 14./15.12.).
+
 ## Archiv und „War das schon einmal da?“
 
 **Done heißt immer auch archivieren** (Entscheidung des Maintainers vom 12.11.2026): `board.sh status <id> done [<Hash>]`
@@ -154,7 +179,8 @@ archiviert im selben Zug.
 Release setzt `publish.sh` über `tests/board-nach-release.zsh` die Einträge auf Done und archiviert sie, deren
 Commit-Hash aus einer Notiz „committet, wartet auf Push/CI (<Hash>)“ oder deren „GitHub #n“ im Titel (Commit
 „(GitHub #n)“) im Release steckt. Deshalb den Hash immer in die „committet“-Notiz schreiben; Teil-Fixe mit
-„teilweise“ im Commit kennzeichnen und offene Reste als „Offen: …“ notieren, dann bleibt der Eintrag offen.
+„teilweise“ im Commit kennzeichnen und offene Reste als „Offen: …“ notieren, dann bleibt der Eintrag offen;
+nach dem Release mit Notiz „Rest: …“ zurück auf Todo (Abschnitt „Fertigmachen vor Neuanfangen“).
 Unberührt bleiben „Wartet auf OK“, Reihen n/m (nur Notiz „Schritt n in vX.Y.Z enthalten“) und Zweifelsfälle
 (`~/halo-aufgaben/board-nach-release-zweifel.md`, Morgenbrief). Sitzungen dürfen Done weiter selbst setzen.
 
@@ -298,7 +324,8 @@ offenen Aufträge aus `neon-stand.md`.
   `neon-board`, ersatzweise `neon`).
   Wird ein Commit bei roter CI zurückgenommen (`git revert`), bleibt der
   Eintrag offen mit Notiz zum Grund. Teilweise Erledigtes bleibt
-  In Progress mit Notiz, was fehlt.
+  In Progress mit Notiz, was fehlt (gilt nicht, wenn ein erster Teil veröffentlicht ist: siehe Abschnitt
+  „Fertigmachen vor Neuanfangen“).
 - **Höchstens drei Einträge in Arbeit je Sitzung** (Entscheidung des
   Maintainers vom 5.11.2026): gleichzeitig In Progress, an denen gerade
   gearbeitet wird; Einträge mit Notiz „committet, wartet auf Push/CI“ zählen

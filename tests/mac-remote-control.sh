@@ -296,7 +296,9 @@ TEXT
       "Bash($cfg/board.sh zeige *)",
       "Bash($cfg/board.sh archiv-zeige *)",
       "Bash($cfg/board.sh suche *)",
-      "Bash($cfg/board.sh liste *)"
+      "Bash($cfg/board.sh liste *)",
+      "Bash(gh run view *)",
+      "Bash(gh run list *)"
     ],
     "deny": [
       "Edit(~/halo-spaces/**)",
@@ -334,7 +336,36 @@ TEXT
       "Bash(*board.sh status*)",
       "Bash(*board.sh notiz*)",
       "Bash(*board.sh archiv *)",
-      "Bash(gh *)",
+      "Bash(gh run rerun*)",
+      "Bash(gh run cancel*)",
+      "Bash(gh run delete*)",
+      "Bash(gh run watch*)",
+      "Bash(gh run download*)",
+      "Bash(gh api*)",
+      "Bash(gh workflow*)",
+      "Bash(gh pr*)",
+      "Bash(gh issue*)",
+      "Bash(gh release*)",
+      "Bash(gh repo*)",
+      "Bash(gh auth*)",
+      "Bash(gh secret*)",
+      "Bash(gh variable*)",
+      "Bash(gh project*)",
+      "Bash(gh gist*)",
+      "Bash(gh label*)",
+      "Bash(gh cache*)",
+      "Bash(gh codespace*)",
+      "Bash(gh extension*)",
+      "Bash(gh alias*)",
+      "Bash(gh config*)",
+      "Bash(gh ssh-key*)",
+      "Bash(gh gpg-key*)",
+      "Bash(gh ruleset*)",
+      "Bash(gh org*)",
+      "Bash(gh search*)",
+      "Bash(gh status*)",
+      "Bash(gh browse*)",
+      "Bash(gh attestation*)",
       "Bash(launchctl *)",
       "Bash(prlctl *)",
       "Bash(security *)",
@@ -405,6 +436,7 @@ Gedächtnis (Maintainer 14.11.2026): ~/halo-nacht/director-gedaechtnis.md beim
 Start lesen (Zeilen der letzten vier Wochen). Diese Sitzung schreibt nur in
 ihren Ordner $d; neue Zeilen fürs Gedächtnis gehen als Auftrag an neon, neue
 Regeln nur als Vorschlag an den Maintainer, bis er sie bestätigt.
+Nach jedem Start und jedem /clear zuerst $d/offen.md lesen (offene Punkte des directors) und sie aktuell halten.
 
 Umsetzen: Diese Sitzung ändert keinen Code und keine Datei in $r, committet,
 pusht und veröffentlicht nicht, startet keine Tests, Builds oder Dienste und
@@ -509,6 +541,8 @@ orga_ordner() {
   mkdir -p $d/.claude || return 1
   cat > $d/.CLAUDE.md.neu <<TEXT || return 1
 # orga – Betrieb und Abläufe von halo.spaces
+
+Nach jedem Start und nach jedem /clear zuerst $d/offen.md lesen (offene Zusagen mit Fristen und Quellen) und aktuell halten; danach die Karte docs/stellen/orga.md und ~/halo-nacht/orga-gedaechtnis.md.
 
 Diese Sitzung (Remote Control „orga“ auf dem Mac mini neon) ist die Stelle orga.
 Rolle laut docs/stellen/orga.md im Checkout $r (zuerst lesen, nur lesen);

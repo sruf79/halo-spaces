@@ -141,9 +141,26 @@ for x in (\"Bash(git push*)\", \"Bash(git commit*)\", \"Bash(*release.sh*)\", \"
 " $T/rc-$rolle/.claude/settings.json $modell $staerke'
 done
 dn=$(<$T/rc-orga/.claude/settings.json)
+# designer: Protokolle der Prüfläufe nur lesen (gh run view, gh run list), nichts ändern, neu starten oder abbrechen
+# (Maintainer 2.12.2026, ENTSCHEIDUNGEN.md)
+HALO_RC_NAME=designer HALO_RC_MODELL= HALO_RC_EFFORT= zsh $RC $T/rc-designer --nur-ordner >/dev/null 2>&1
+pruefe "designer: gh run view und gh run list erlaubt, jede andere gh-Ausnahme gesperrt" 'python3 -c "
+import json, sys
+p = json.load(open(sys.argv[1]))[\"permissions\"]
+for x in (\"Bash(gh run view *)\", \"Bash(gh run list *)\"):
+    assert x in p[\"allow\"], x
+assert \"Bash(gh *)\" not in p[\"deny\"]
+for x in (\"Bash(gh run rerun*)\", \"Bash(gh run cancel*)\", \"Bash(gh run delete*)\", \"Bash(gh api*)\", \"Bash(gh workflow*)\", \"Bash(gh pr*)\", \"Bash(gh issue*)\", \"Bash(gh release*)\", \"Bash(gh auth*)\"):
+    assert x in p[\"deny\"], x
+" $T/rc-designer/.claude/settings.json'
 pruefe "orga: launchctl nur ansehen (print/list erlaubt, bootstrap/bootout/kickstart gesperrt)" '[[ $dn == *"Bash(launchctl print *)"* && $dn == *"Bash(launchctl bootstrap*)"* && $dn == *"Bash(launchctl bootout*)"* && $dn == *"Bash(launchctl kickstart*)"* && $dn != *"\"Bash(launchctl *)\""* ]]'
 pruefe "orga: Opus-Unteragent für Umbau und Regeln, Ausführung über neon" '[[ $(<$T/rc-orga/CLAUDE.md) == *Opus-Unteragenten* && $(<$T/rc-orga/CLAUDE.md) == *"Auftrag an
 neon"* ]]'
+# offen.md nach Start und /clear zuerst lesen (Maintainer 2.12.2026, ENTSCHEIDUNGEN.md)
+pruefe "director: offen.md nach Start und /clear zuerst lesen" '[[ $(<$T/rc-director/CLAUDE.md) == *"Nach jedem Start und jedem /clear zuerst $T/rc-director/offen.md lesen (offene Punkte des directors) und sie aktuell halten."* ]]'
+pruefe "orga: offen.md nach Start und /clear zuerst lesen, dann Karte und Gedächtnis" '[[ $(<$T/rc-orga/CLAUDE.md) == *"# orga – Betrieb und Abläufe von halo.spaces
+
+Nach jedem Start und nach jedem /clear zuerst $T/rc-orga/offen.md lesen (offene Zusagen mit Fristen und Quellen) und aktuell halten; danach die Karte docs/stellen/orga.md und ~/halo-nacht/orga-gedaechtnis.md."* ]]'
 pruefe "Startskript setzt HALO_ROLLE=orga ohne HALO_NEON" 'grep -q "^  unset HALO_NEON; export HALO_ROLLE=orga" $RC'
 # plist-Vorlage orga: gültig, wie director bis auf Name und Modell, Soll in mac-mini-setup.sh (RC_SOLL) passend
 PL=$HIER/at.halo-spaces.orga.plist

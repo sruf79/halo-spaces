@@ -318,7 +318,7 @@ pruefe "Häufung: Skript scheitert → Rückfall-Zeile, Plan-Runde läuft trotzd
 # Designer (Freigabe des Maintainers 14.11.2026): Design-Einträge mit mindestens Opus, Designfragen sofort aufs iPhone
 pruefe "Designer: Trockenlauf nennt Design-Einträge mit Opus" "$(lauf 2026-11-15T09:05:00+01:00 30)" \
   'Designer: +Einträge „design“ mit opus \(Director beauftragt den Designer, Designfragen sofort aufs iPhone\)'
-eval "$(sed -n '/^designer_modell()/,/^}/p;/^designfrage_melden()/,/^}/p' $SKRIPT)"
+eval "$(sed -n '/^designer_modell()/,/^}/p;/^designfrage_melden()/,/^}/p;/^push_handeln()/,/^}/p' $SKRIPT)"
 pruefe "Designer: Modell opus bleibt, sonnet wird nicht beauftragt" \
   "$(designer_modell opus; designer_modell claude-opus-5-5; designer_modell fable; print -n x; designer_modell sonnet; print y)" \
   '^opus$' '^claude-opus-5-5$' '^fable$' '^xy$'
@@ -331,6 +331,46 @@ pruefe "Designer: entscheidung eines Design-Eintrags sofort" "$(dm design 'Sideb
   'push \[handeln\] Designfrage „Sidebar: Schrift“: Größe wie Mail oder wie Kalender\?' '^sofort$'
 pruefe "Designer: entscheidung ohne Design bleibt fürs Tagesende (keine Meldung)" "$(dm komplex 'Code: Module' 'entscheidung Reihenfolge?'; print ende)" '^ende$'
 pruefe "Designer: erledigt meldet nichts" "$(dm design 'X' 'erledigt abc123'; print ende)" '^ende$'
+# Kennung des Board-Eintrags in handeln.log (Maintainer über director 2.12.2026: „ja ich folge deiner empfehlung“):
+# mit Kennung „Designfrage: <Kennung> <Titel>: <Frage>“ wie kennung_titel im Morgenbrief, ohne Kennung unverändert
+pruefe "Kennung: vorschau mit Kennung schreibt „Designfrage: <Kennung> <Titel>: <Frage>“ nach handeln.log" \
+  "$(dm design 'Mail-Toolbar: Spacer' 'vorschau PVTI_x https://claude.ai/artifact/abc Welche Variante, A oder B?' PVTI_x >/dev/null; <$T/handeln.log)" \
+  'tagesroutine Designfrage: PVTI_x Mail-Toolbar: Spacer: Welche Variante, A oder B\? – Bilder: https://claude.ai/artifact/abc$'
+pruefe "Kennung: entscheidung eines Design-Eintrags mit Kennung" \
+  "$(dm design 'Sidebar: Schrift' 'entscheidung Größe wie Mail?' PVTI_k7 >/dev/null; <$T/handeln.log)" \
+  'tagesroutine Designfrage: PVTI_k7 Sidebar: Schrift: Größe wie Mail\?$'
+pruefe "Kennung: ohne Kennung bleibt die Zeile wie bisher" \
+  "$(dm design 'Sidebar: Farbe' 'entscheidung Grau oder Blau?' >/dev/null; tail -1 $T/handeln.log)" \
+  'tagesroutine Designfrage „Sidebar: Farbe“: Grau oder Blau\?$'
+eval "$(sed -n '/^entscheidung_kennungen()/,/^}/p' $SKRIPT)"
+pruefe "Kennung: Sammelzeile nennt die Kennungen, ohne Kennungen nichts" \
+  "$(print -r -- "[$(entscheidung_kennungen 2 PVTI_a PVTI_b)]"; print -r -- "[$(entscheidung_kennungen 3)]")" '^\[ \(PVTI_a, PVTI_b\)\]$' '^\[\]$'
+# Nachbesserung (orga, 2.12.2026): Einträge ohne Kennung zählen sichtbar mit, damit der Morgenbrief die Sammelzeile
+# nicht wegfallen lässt, solange einer davon offen ist; dieselbe Kennung steht nur einmal (Reihenfolge bleibt)
+pruefe "Kennung: Sammelzeile zählt Einträge ohne Kennung als „+k ohne Kennung“" \
+  "$(print -r -- "[$(entscheidung_kennungen 4 PVTI_a PVTI_b)]"; print -r -- "[$(entscheidung_kennungen 1 PVTI_a)]")" \
+  '^\[ \(PVTI_a, PVTI_b, \+2 ohne Kennung\)\]$' '^\[ \(PVTI_a\)\]$'
+pruefe "Kennung: dieselbe Kennung steht in der Sammelzeile nur einmal, Reihenfolge bleibt" \
+  "[$(entscheidung_kennungen 3 PVTI_b PVTI_a PVTI_b)]" '^\[ \(PVTI_b, PVTI_a, \+1 ohne Kennung\)\]$'
+pruefe "Kennung: Sammelzeile und Designfrage geben die Kennung weiter, beide Eintragsrunden merken sie" \
+  "$(print -r -- $(grep -cF 'Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_NOETIG $ENTSCHEIDUNG_IDS)' $SKRIPT) \
+    $(grep -cF 'ENTSCHEIDUNG_IDS+=' $SKRIPT) $(grep -cF 'designfrage_melden $ART "$TITEL" "$(head -1 $ERG 2>/dev/null)" $ID' $SKRIPT))" \
+  '^1 2 1$'
+# Die Kennung steht nur in handeln.log, nicht im Text der iPhone-Meldung (orga, 2.12.2026)
+rm -f $T/handeln.log
+pruefe "Kennung: iPhone-Text der Designfrage ohne Kennung, handeln.log mit Kennung" \
+  "$(dm design 'Mail-Toolbar: Spacer' 'vorschau PVTI_x https://claude.ai/artifact/abc Welche Variante?' PVTI_x | grep -c PVTI_; \
+     dm design 'Sidebar: Schrift' 'entscheidung Größe?' PVTI_k7; <$T/handeln.log)" \
+  '^0$' '^TROCKEN: push \[handeln\] Designfrage „Sidebar: Schrift“: Größe\?$' \
+  'tagesroutine Designfrage: PVTI_x Mail-Toolbar: Spacer: Welche Variante\? – Bilder' 'tagesroutine Designfrage: PVTI_k7 Sidebar: Schrift: Größe\?$'
+pruefe "Kennung: handeln.log bekommt jede Designfrage genau einmal" "$(grep -c 'Designfrage' $T/handeln.log)" '^2$'
+pruefe "Kennung: Sammelzeile geht ohne Klammer aufs iPhone, mit Kennungen nach handeln.log" \
+  "$(grep -c 'push_handeln "Tagesroutine $TAG: $ENTSCHEIDUNG_NOETIG Einträge brauchen eine Entscheidung${DESIGNFRAGEN:+' $SKRIPT)" '^1$'
+rm -f $T/handeln.log
+pruefe "Kennung: push_handeln trennt iPhone-Text und Zeile in handeln.log" \
+  "$( ( source $REPO/tests/lauf-hilfen.zsh; LOG=/dev/null HALO_PUSH_TROCKEN=1 HALO_HANDELN_LOG=$T/handeln.log push_handeln 'ohne (x)' 'mit (PVTI_a)' ) 2>&1; <$T/handeln.log)" \
+  '^TROCKEN: push \[handeln\] ohne \(x\)$' 'tagesroutine mit \(PVTI_a\)$'
+pruefe "Kennung: push_handeln schreibt eine Zeile nach handeln.log" "$(wc -l < $T/handeln.log | tr -d ' ')" '^1$'
 pruefe "Designer: Auftrag kennt vorschau, Einstufung design und den Designer-Auftrag" "$(<$REPO/tests/tagesroutine-auftrag.md)" \
   'vorschau <id> <Link> <Frage>' '<komplex\|routine\|design>' 'tests/designer-auftrag.md' 'SOFORT als' 'kein Design-Eintrag'
 pruefe "Designer: Eintragsrunde gibt Design-Einträgen den Designer-Kopf" "$(grep -c 'Design-Eintrag: Du bist der Director' $SKRIPT)" '^1$'
@@ -500,7 +540,7 @@ mkdir -p $T/tr-repo/tests $T/tr-nacht
 tv() {   # <Zeile der Vorprüfung> <Ergebnis der Runde|-> → Zustand, Runden, Meldungen
   print -r -- "print -r -- ${(q)1}" > $T/tr-repo/tests/release-unter-tage.sh
   (
-    typeset -A KONF E; KONF=(TAGREL_ABSTAND 15) E=(M_KOMPLEX opus); typeset -a ABSCHNITTE MODELLE_GENUTZT
+    typeset -A KONF E; KONF=(TAGREL_ABSTAND 15) E=(M_KOMPLEX ${TV_M:-opus}); typeset -a ABSCHNITTE MODELLE_GENUTZT
     TR_STAND= TR_BIS=0 TR_INFO= TR_VERSUCHE=0 TR_RC=0 REPO=$T/tr-repo DIR=$T/tr-nacht TAG=2026-12-03 LOG=/dev/null RUNDEN=0 PUSHES=0
     log() { :; }; kopf() { print KOPF }; push() { PUSHES=$((PUSHES + 1)); print -r -- "PUSH $1" }
     runde() { RUNDEN=$((RUNDEN + 1)); print -r -- "RUNDE $1: ${${2#*JETZT: }%%.*}"; [[ $ERGEBNIS != - ]] && print -r -- $ERGEBNIS > $DIR/$TAG-tag-release.erg; return 0 }
@@ -514,6 +554,13 @@ pruefe "Versuch: Vorprüfung OK → eine Tag-Release-Runde über runde(), Releas
   "$(tv 'OK: Bedingungen erfüllt (Tag-Release, 3 Commits mit Produktcode; letztes Release v3.40.0)' 'release 3.41.0 abc1234')" \
   '^RUNDE opus: Tag-Release-Runde \(Abschnitt „Tag-Release“ des Auftrags\)' 'PUSH Tagesroutine 2026-12-03: Tag-Release 3\.41\.0 veröffentlicht' \
   '^stand=fertig runden=1 pushes=1 .*abschnitte=1' 'Runde: release 3\.41\.0 abc1234'
+# Modell der Tag-Release-Runde: immer Opus (docs/alltagsmodus.md „Modelle je Stelle und Sitzung“: Nachtlauf bzw. Abnahme
+# und Aufräumen nach dem Release „Opus, nie darunter“), nicht die Modellwahl der letzten Entscheidung (Sparmodus: haiku;
+# Warten wegen Sollkurve oder 5-Stunden-Fenster: „-“)
+pruefe "Versuch: Sparmodus (M_KOMPLEX haiku) → Tag-Release-Runde trotzdem mit opus" \
+  "$(TV_M=haiku tv 'OK: Bedingungen erfüllt (x)' 'release 3.41.0 abc1234')" '^RUNDE opus: Tag-Release-Runde' '^stand=fertig runden=1 pushes=1'
+pruefe "Versuch: Warten (M_KOMPLEX -) → Tag-Release-Runde trotzdem mit opus" \
+  "$(TV_M=- tv 'OK: Bedingungen erfüllt (x)' 'release 3.41.0 abc1234')" '^RUNDE opus: Tag-Release-Runde' '^stand=fertig runden=1 pushes=1'
 pruefe "Versuch: belegt → keine Runde, nächster Versuch in 15 Min." "$(tv 'ABBRUCH: neon belegt: Testlauf (halo_test.py o. ä.) – kein Tag-Release' -)" \
   '^stand=warten runden=0 pushes=0 warten=15min' 'Vorprüfung 1: neon belegt: Testlauf .* nächster Versuch'
 pruefe "Versuch: Kontingent über Soll → keine Runde, heute aus" "$(tv 'ABBRUCH: Kontingent: Woche 50 % liegt 11 Punkte über dem Soll 39 % (höchstens 10) – kein Tag-Release' -)" \

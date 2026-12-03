@@ -18162,7 +18162,8 @@ def run_checks(m, version, profile, results):
             return { bg: cs.backgroundImage, bgColor: cs.backgroundColor, shadow: cs.boxShadow, after: af.content, afterPos: af.position, rim: af.boxShadow,
                      w: Math.round(el.getBoundingClientRect().width), afterW: Math.round(parseFloat(af.width) || 0), img: el.classList.contains("mc-has-img") }; };
           const out = {};
-          out.list = info(a3, a3.document.querySelector('#threadTree tr[is="thread-card"] .mc-avatar'));
+          // ungewählte Karte: hat die Liste schon den Fokus (Linux), trägt die gewählte Karte den Auswahl-Schatten
+          out.list = info(a3, a3.document.querySelector('#threadTree tr[is="thread-card"]:not(.selected, [aria-selected="true"]) .mc-avatar'));
           // blaue Auswahl: Liste mit Fokus, gewählte Karte
           a3.threadTree.focus(); await ruhig(300);
           const selRow = await until(() => a3.document.querySelector('#threadTree:focus-within tr[is="thread-card"].selected .mc-avatar'), 4000).catch(() => null);

@@ -187,6 +187,19 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.42.0
+
+- **Compose**: on the Mac the window controls, the toolbar capsules and the Send button sit on one line; Cc always has its own row under To, and Bcc, Reply-To, Newsgroup and Followup-To are switched on in the View menu
+- **Compose**: the sender and every address in the sender menu show the account dot like the folder list, so you can tell the account at a glance
+- **Compose**: an empty status bar at the bottom is no longer shown; it appears with a message, send or save progress or the language button
+- **Today pane**: only the Today button sits at the top; "Today" with the weather sits between the mini calendar and the event list and jumps to today, and "+" sits centred at the bottom
+- **Today pane**: events fade softly at the top (when scrolled) and bottom (while more events follow) instead of being cut off at the card edge
+- **Sidebar**: an almost white background in all sidebars and the Today pane, a lighter glow, and the space tiles sit one step higher with a soft shadow
+- **Sidebar**: inactive space tiles are softly raised, and the active tile lies above its neighbours
+- **Message list**: a conversation shows the number of messages with an arrow in a circle on the right; opened, its replies sit without subject and indent on a shared, rounded area
+- **Window**: toolbar capsules and contact pictures get the same raised look as the active tile, in light and dark mode
+- **Remind Me**: if the server refuses to move a reminded message back, the reminder is kept and retried for up to a day instead of being dropped silently; with IMAP folders that are not kept offline, the "Remind Me" folder is fetched at most every 5 minutes so the message comes back
+
 ## What's new in 3.41.0
 
 - **Reading pane**: selecting a message in a list grouped by date (Today, Yesterday …) shows only that message or its conversation; neighbouring messages of the same day are no longer shown and no longer marked as read; a new reply appears in the selected conversation

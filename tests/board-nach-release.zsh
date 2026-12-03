@@ -219,7 +219,7 @@ for it in items:
     if st == "Pausiert": aus("pausiert", iid, kurz, titel, ""); continue   # (22.11.2026: bewusst zurückgestellt, nie schließen)
     # Design-Einträge: „zur Abnahme“ in der Notiz des Designers ohne spätere „abgenommen“ ist ein Zweifel mit Frist von
     # 7 Tagen und hat Vorrang vor jedem Hash-Treffer (Maintainer 18.11.2026); keine Regel „Abnahme vor Done“, nur die Markierung
-    # Folgt auf das letzte „zur Abnahme“ ein „Abnahme: Rest offen“ oder „Abnahme: Mangel“, liegt der Eintrag beim Designer:
+    # Folgt auf das letzte „zur Abnahme“ ein „Abnahme: Rest offen“ oder „Abnahme: Mangel“, liegt der Eintrag beim Eigentümer des Rests:
     # Zweifel ohne Frist, nie geschlossen (director 3.12.2026)
     if za and not abgen and any(NACHB.search(a) for a in abs_[za[-1] + 1:]):
         aus("zweifel", iid, kurz, titel, "wartet auf Nachbesserung (Abnahme: Rest oder Mangel nach „zur Abnahme“)"); continue

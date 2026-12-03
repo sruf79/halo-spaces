@@ -672,7 +672,9 @@ try:
     _sp = importlib.util.spec_from_file_location("haeufung", E("MB_HAEUFUNG") or "")
     _hf = importlib.util.module_from_spec(_sp); _sp.loader.exec_module(_hf)
     _git = _hf.Git(E("MB_REPO") or "")
-    def belegt(it): return _hf.belegung(it, _git, {})[2] != "veraltet"
+    def belegt(it):   # wirft belegung() bei einem einzelnen Eintrag: belegt wie bisher, der Brief läuft weiter
+        try: return _hf.belegung(it, _git, {})[2] != "veraltet"
+        except Exception: return True
 except Exception:
     def belegt(it): return True
 vorschau, liste, hinweis_board = [], [], ""

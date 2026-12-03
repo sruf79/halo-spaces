@@ -420,5 +420,10 @@ A=$(HALO_MB_ZWEIGE_REPO=$R HALO_MB_WINDOWS=success lauf $SO $T/v.md)
 VV=$(sed -n '/Vorschau Tagesroutine: offene/,/<\/details>/p' $T/v.md)
 pruefe "Vorschau: „wartet auf Push/CI“ mit Commit auf origin/main erscheint, ohne bleibt draußen" 'print -r -- $VV | grep -q "Mail: schon auf main" && ! print -r -- $VV | grep -q "noch nicht auf main"'
 pruefe "Vorschau: spätere Notiz „auf main seit …“ ersetzt „wartet auf Push/CI“" 'print -r -- $VV | grep -q "Mail: Notiz auf main seit"'
+# belegung() wirft (Kennung als Liste, nicht hashbar): der Brief läuft weiter, der Eintrag gilt als belegt
+jq --arg H $HM '.items += [{"id":["kaputt"],"typ":"Bug","status":"In Progress","title":"Mail: Belegung wirft","body":("committet, wartet auf Push/CI (" + $H + ")")}]' $T/board.json > $T/x && mv $T/x $T/board.json
+A=$(HALO_MB_ZWEIGE_REPO=$R HALO_MB_WINDOWS=success lauf $SO $T/v2.md)
+VV2=$(sed -n '/Vorschau Tagesroutine: offene/,/<\/details>/p' $T/v2.md 2>/dev/null)
+pruefe "Vorschau: belegung() wirft – Brief entsteht, Eintrag gilt als belegt, übrige unverändert" 'print -r -- $VV2 | grep -q "Mail: schon auf main" && ! print -r -- $VV2 | grep -q "Belegung wirft"'
 mv $T/board-normal.json $T/board.json
 exit $FEHLER

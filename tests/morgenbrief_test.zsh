@@ -385,14 +385,16 @@ cat > $T/board.json <<'EOF'
  {"id":"PVTI_m2","typ":"Feature","status":"Todo","title":"Fenster: Kanten mit Schatten","body":"Fassung 2\n\nauf main seit 14.11.2026 (abc1234), Release v3.27.0\n\nDesigner 14.11.2026: Frage zum Schatten der Leiste entschieden, bleibt wie im Release."},
  {"id":"PVTI_m3","typ":"Feature","status":"Todo","title":"Fenster: Abnahme ohne Antwort","body":"Designer 13.11.2026: Frage zur Farbe entschieden, grau.\n\nauf main seit 14.11.2026 (abc1234), wartet auf Abnahme"},
  {"id":"PVTI_m4","typ":"Bug","status":"Todo","title":"Mail: Rückfrage mit Maintainer-Antwort","body":"Rückfrage neon 2026-11-14: Tritt es noch auf?\n\nMaintainer: nein, seit v3.27.0 weg (14.11.2026)"},
- {"id":"PVTI_m5","typ":"Bug","status":"Todo","title":"Mail: Aufräumen ohne Fragezeile","body":"auf main seit 14.11.2026 (abc1234)\n\nDesigner 14.11.2026: Frage zum Rand entschieden, 8 px."}
+ {"id":"PVTI_m5","typ":"Bug","status":"Todo","title":"Mail: Aufräumen ohne Fragezeile","body":"auf main seit 14.11.2026 (abc1234)\n\nDesigner 14.11.2026: Frage zum Rand entschieden, 8 px."},
+ {"id":"PVTI_m6","typ":"Bug","status":"Todo","title":"Mail: Maintainer noch offen","body":"Rückfrage neon 2026-11-14: Tritt es noch auf?\n\nMaintainer: noch offen (14.11.2026)"}
 ]}
 EOF
 print -l -- "- 2026-11-14 20:00 | v3.27.0 | PVTI_m1 | Import: Assistent im neuen Stil | Darf die Zeile 40 px vom Kartenrand stehen?" \
   "- 2026-11-14 20:00 | v3.27.0 | PVTI_m2 | Fenster: Kanten mit Schatten | Darf der Schatten der Leiste wie im Release bleiben?" \
   "- 2026-11-14 20:00 | v3.27.0 | PVTI_m3 | Fenster: Abnahme ohne Antwort | Passt die Farbe so?" > $T/fr-m.md
 print -l -- "- 2026-11-14 20:00 | v3.27.0 | PVTI_m4 | Mail: Rückfrage mit Maintainer-Antwort | Tritt es noch auf?" \
-  "- 2026-11-14 20:00 | v3.27.0 | PVTI_m5 | Mail: Aufräumen ohne Fragezeile | Rand so lassen?" > $T/af-m.md
+  "- 2026-11-14 20:00 | v3.27.0 | PVTI_m5 | Mail: Aufräumen ohne Fragezeile | Rand so lassen?" \
+  "- 2026-11-14 20:00 | v3.27.0 | PVTI_m6 | Mail: Maintainer noch offen | Tritt es noch auf?" > $T/af-m.md
 A=$(HALO_ABN_FRAGEN=$T/fr-m.md HALO_AUF_FRAGEN=$T/af-m.md HALO_MB_WINDOWS=success lauf $SO $T/m.md)
 MA=$(sed -n '/<summary>Morgenbrief: alle Zeilen</,/<\/details>/p' $T/m.md)
 ME=$(sed -n '/<summary>Schon entschieden, nicht mehr gefragt</,/<\/details>/p' $T/m.md)
@@ -400,6 +402,7 @@ pruefe "Abnahme ohne Fragezeile: „wartet auf Abnahme“, darunter „Maintaine
 pruefe "Abnahme ohne Fragezeile: „auf main seit“, darunter „Designer <Datum>: Frage … entschieden“ – entfällt" '! print -r -- $MA | grep -q "Kanten mit Schatten" && print -r -- $ME | grep -q "Kanten mit Schatten"'
 pruefe "Abnahme: Antwort nur über der Abnahme-Notiz – Frage bleibt" 'print -r -- $MA | grep -q "Abnahme ohne Antwort" && ! print -r -- $ME | grep -q "Abnahme ohne Antwort"'
 pruefe "Rückfrage, darunter „Maintainer: … (<Datum>)“ – entfällt" '! print -r -- $MA | grep -q "Rückfrage mit Maintainer-Antwort" && print -r -- $ME | grep -q "Rückfrage mit Maintainer-Antwort"'
+pruefe "„Maintainer: noch offen (<Datum>)“ ist keine Antwort – Frage bleibt" 'print -r -- $MA | grep -q "Maintainer noch offen" && ! print -r -- $ME | grep -q "Maintainer noch offen"'
 pruefe "Aufräumen-Frage ohne Fragezeile: „auf main seit“ zählt nur bei der Abnahme – Frage bleibt" 'print -r -- $MA | grep -q "Aufräumen ohne Fragezeile" && ! print -r -- $ME | grep -q "Aufräumen ohne Fragezeile"'
 # Vorschau: „wartet auf Push/CI“ wird per git gegen origin/main geprüft (tests/haeufung.py, Belegung), nicht geglaubt
 R=$T/repo; mkdir -p $R

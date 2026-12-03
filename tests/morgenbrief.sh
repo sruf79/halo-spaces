@@ -480,7 +480,8 @@ def antwort(z):
     if re.match(r"Entscheidung\b", z): return not re.match(r"Entscheidung\s+(?:fehlt|offen)\b", z)
     # „Maintainer: ja, 14 px (2.12.2026, …)“ (Datum nach dem Doppelpunkt) und „Designer <Datum>: Frage … entschieden“
     # (director 3.12.2026)
-    if re.match(r"Maintainer:.*" + EDATUM, z): return True
+    if re.match(r"Maintainer:.*" + EDATUM, z):   # „Maintainer: noch offen (2.12.2026)“ bleibt Frage
+        return not re.search(r"offen|fehlt|keine Antwort|Rückfrage|noch nicht", z, re.I)
     if re.match(r"Designer (?:\d{1,2}\.\d{1,2}\.(?:20\d\d)?|20\d\d-\d\d-\d\d):\s*Frage\b.*\bentschieden\b", z): return True
     return bool(re.search(r"Freigabe|Wortlaut des Maintainers|Maintainer (?:\d{1,2}\.\d{1,2}\.(?:20\d\d)?|20\d\d-\d\d-\d\d):"
                           r"|Antwort auf die Rückfrage|Halt aufgehoben", z))

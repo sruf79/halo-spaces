@@ -129,7 +129,9 @@ jq --arg A $a '.items += [
  {id: "PVTI_abn4", status: "In Progress", title: "Optik: vier", body: "committet, wartet auf Push/CI (\($A)); zur Abnahme 2026-11-16\n\nabgenommen\n\nÜberarbeitet, committet (\($A)); zur Abnahme 2026-11-17"},
  {id: "PVTI_abn5", status: "In Progress", title: "Optik: fünf", body: "committet (\($A)); ZUR ABNAHME 2026-11-01\n\nABGENOMMEN vom Designer"},
  {id: "PVTI_abn6", status: "In Progress", title: "Optik: sechs (ohne Datum)", body: "committet, wartet auf Push/CI (\($A)); zur Abnahme"},
- {id: "PVTI_abn7", status: "In Progress", title: "Optik: sieben (Datum deutsch)", body: "committet (\($A)); Zur Abnahme am 3.11.2026"}
+ {id: "PVTI_abn7", status: "In Progress", title: "Optik: sieben (Datum deutsch)", body: "committet (\($A)); Zur Abnahme am 3.11.2026"},
+ {id: "PVTI_abn8", status: "Todo", title: "Optik: acht (Rest offen)", body: "committet (\($A)); zur Abnahme 2026-11-01\n\nAbnahme: Rest offen – Abstand unten, Eigentümer designer (geprüft: Höhe 28 px; automatische Abnahme v1.0.9, 2026-11-02)"},
+ {id: "PVTI_abn9", status: "Todo", title: "Optik: neun (Mangel)", body: "committet (\($A)); zur Abnahme 2026-11-01\n\nAbnahme: Mangel – Rand 2 px zu breit (automatische Abnahme v1.0.9, 2026-11-02)"}
 ]' $T/board.json > $T/x && mv $T/x $T/board.json
 print -r -- "- 2026-11-05 10:00 | v1.0.5 | PVTI_abn6 | Optik: sechs | Abnahme steht aus (zur Abnahme seit 2026-11-05, Frist bis 2026-11-12) (abc1234)" >> $T/zweifel.md
 : > $T/folge.log
@@ -140,6 +142,8 @@ pruefe "Abnahme: Frist abgelaufen: Zweifel „Abnahme überfällig, seit“" '! 
 pruefe "Abnahme: Mischfall (abgenommen, dann erneut zur Abnahme): Zweifel, nicht geschlossen" '! grep -q PVTI_abn4 $T/folge.log && grep -q "| PVTI_abn4 | .*Abnahme steht aus (zur Abnahme seit 2026-11-17" $T/zweifel.md'
 pruefe "Abnahme: Groß-/Kleinschreibung egal (ZUR ABNAHME, ABGENOMMEN)" 'grep -q "^status PVTI_abn5 done" $T/folge.log'
 pruefe "Abnahme: ohne Datum in der Notiz zählt das erste Auftreten im Protokoll" '! grep -q PVTI_abn6 $T/folge.log && grep -q "| v1.1.0 | PVTI_abn6 | .*Abnahme überfällig, seit 2026-11-05" $T/zweifel.md'
+pruefe "Abnahme: „Abnahme: Rest offen“ nach „zur Abnahme“: Zweifel ohne Frist „wartet auf Nachbesserung“, nicht geschlossen" '! grep -q PVTI_abn8 $T/folge.log && grep -q "| PVTI_abn8 | .*wartet auf Nachbesserung" $T/zweifel.md && ! grep -qE "PVTI_abn8 .*Abnahme (überfällig|steht aus)" $T/zweifel.md'
+pruefe "Abnahme: „Abnahme: Mangel“ nach „zur Abnahme“: Zweifel ohne Frist „wartet auf Nachbesserung“, nicht geschlossen" '! grep -q PVTI_abn9 $T/folge.log && grep -q "| PVTI_abn9 | .*wartet auf Nachbesserung" $T/zweifel.md && ! grep -qE "PVTI_abn9 .*Abnahme (überfällig|steht aus)" $T/zweifel.md'
 pruefe "Abnahme: deutsches Datum in der Notiz (3.11.2026)" 'grep -q "| PVTI_abn7 | .*Abnahme überfällig, seit 2026-11-03" $T/zweifel.md'
 : > $T/folge.log; cp $T/zweifel.md $T/zweifel.vorher
 aus=$(HALO_BNR_HEUTE=2026-11-18 lauf 1.1.0)

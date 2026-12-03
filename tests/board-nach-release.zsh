@@ -170,6 +170,7 @@ def reihe(titel):   # „(2/5)“, „Teil 3/n“ – keine Maße wie „30/24 p
     return None
 ABN = re.compile(r"zur\s+Abnahme", re.I)
 ABG = re.compile(r"abgenommen", re.I)
+NACHB = re.compile(r"Abnahme:\s*(?:Rest|Mangel)", re.I)
 def abnahme_seit(iid, absatz):
     """Datum, ab dem die Frist läuft: aus der Notiz, sonst erstes Auftreten im Zweifel-Protokoll, sonst heute"""
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})", absatz)
@@ -218,6 +219,10 @@ for it in items:
     if st == "Pausiert": aus("pausiert", iid, kurz, titel, ""); continue   # (22.11.2026: bewusst zurückgestellt, nie schließen)
     # Design-Einträge: „zur Abnahme“ in der Notiz des Designers ohne spätere „abgenommen“ ist ein Zweifel mit Frist von
     # 7 Tagen und hat Vorrang vor jedem Hash-Treffer (Maintainer 18.11.2026); keine Regel „Abnahme vor Done“, nur die Markierung
+    # Folgt auf das letzte „zur Abnahme“ ein „Abnahme: Rest offen“ oder „Abnahme: Mangel“, liegt der Eintrag beim Designer:
+    # Zweifel ohne Frist, nie geschlossen (director 3.12.2026)
+    if za and not abgen and any(NACHB.search(a) for a in abs_[za[-1] + 1:]):
+        aus("zweifel", iid, kurz, titel, "wartet auf Nachbesserung (Abnahme: Rest oder Mangel nach „zur Abnahme“)"); continue
     if za and not abgen:
         seit = abnahme_seit(iid, abs_[za[-1]])
         if (heute - seit).days > 7: aus("zweifel", iid, kurz, titel, "Abnahme überfällig, seit %s" % seit.isoformat())

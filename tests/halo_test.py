@@ -14235,7 +14235,11 @@ def server_checks(m, results):
               let badge = 0;
               const mo = new a3.MutationObserver(recs => { badge += recs.filter(r => (r.target.nodeType == 1 ? r.target : r.target.parentElement)?.closest(".unread-count")).length; });
               mo.observe(tree, { subtree: true, characterData: true, childList: true });
+              const tToggle = Date.now();
               for (let i = 0; i < 10; i++) { inbox.markMessagesRead([hdr], !hdr.isRead); await new Promise(r => a3.requestAnimationFrame(r)); }
+              // Dauer der zehn Wechsel: auf langsamen Rechnern (Windows-VM) dauern zehn Bilder über eine Sekunde, dann
+              // darf der Sekundentakt entsprechend öfter laufen
+              out.toggleMs = Date.now() - tToggle;
               await ruhig(1500);
               mo.disconnect();
               out.badge = badge;
@@ -14250,7 +14254,8 @@ def server_checks(m, results):
             ok = (res.get("reply") and res.get("background") and res.get("bar") and ("Angebot Fenster" in res["bar"] or "Angebot Tor" in res["bar"])
                   and "Angebot Tuer" not in res["bar"]
                   and res.get("shown") in ("srv-follow@example.invalid", "srv-follow-tor@example.invalid") and res.get("gone") and res.get("goneMs", 99999) < 5000
-                  and "Angebot Tuer" not in (res.get("after") or "") and res.get("counted") and res.get("badge", 0) >= 5 and res.get("applies", 99) <= 2 and res.get("cleaned"))
+                  and "Angebot Tuer" not in (res.get("after") or "") and res.get("counted") and res.get("badge", 0) >= 5
+                  and res.get("applies", 99) <= 2 + res.get("toggleMs", 0) // 1000 and res.get("cleaned"))
             return ok, f"{res}"
         check("Testkonto: Nachfassen – Antwort in anderem Ordner (per Filter verschoben) zählt, Suche im Hintergrund, gelöschte Mail verschwindet sofort aus dem Hinweis; Ordnerliste: geänderte Ungelesen-Zahl baut die Liste höchstens einmal je Sekunde neu auf", follow_up_folders, results)
 

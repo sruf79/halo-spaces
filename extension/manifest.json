@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "halo.spaces",
   "description": "A beautiful, colourful design for Thunderbird. Clear order for mail, calendar and contacts, and features no theme can offer.",
-  "version": "3.41.0",
+  "version": "3.42.0",
   "author": "halo.spaces",
   "browser_specific_settings": {
     "gecko": {

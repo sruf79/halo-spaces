@@ -2124,7 +2124,8 @@ def maillist_checks(m, results):
         # klappt weiter auf und zu und erreicht die Antworten
         res = m.js(MAILLIST_JS + r"""
           await showFolder(); await asCards(); const v = a3.gViewWrapper; v.showThreaded = true;
-          v.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(600); cmd("cmd_collapseAllThreads"); await ruhig(800);
+          // nach Datum über die Spalte (seit den Spalten-ids hinterließ sort(byDate, …) den Ordner auf „ohne Sortierung“, 17)
+          a3.sortController.sortThreadPane("dateCol"); a3.sortController.sortDescending(); await ruhig(600); cmd("cmd_collapseAllThreads"); await ruhig(800);
           const view = () => a3.gDBView, tree = a3.threadTree;
           const at = id => [...Array(view().rowCount).keys()].find(k => view().getMsgHdrAt(k)?.messageId == id + "@example.invalid");
           const rowAt = i => cards().find(r => r._index == i);
@@ -2132,7 +2133,7 @@ def maillist_checks(m, results):
           const T = (r, sel) => { const g = ad.createRange(); g.selectNodeContents(r.querySelector(sel)); return g.getBoundingClientRect().left; };
           const dark = a3.matchMedia("(prefers-color-scheme: dark)").matches;
           const knob = r => { const t = r.querySelector("button.twisty"), ic = t.querySelector(".twisty-icon");
-            return { count: cs(t, "::after").content, color: cs(t).color, rot: cs(ic).transform, iconW: Math.round(R(r, ".twisty-icon").width),
+            return { count: cs(t, "::after").content, countAttr: t.closest("[data-mc-count]")?.getAttribute("data-mc-count") ?? null, color: cs(t).color, rot: cs(ic).transform, iconW: Math.round(R(r, ".twisty-icon").width),
                      right: Math.round(R(r, "button.twisty").right - R(r, ".date").right), gap: Math.round(R(r, "button.twisty").left - R(r, ".thread-card-subject-container").right),
                      subject: Math.round(T(r, ".subject") - T(r, ".sender")) }; };
           const out = {};
@@ -2166,7 +2167,9 @@ def maillist_checks(m, results):
         want = 0.14 if res.get("dark") else 0.06
         def tint(c):
             return abs(rgba_alpha(c) - want) < 0.015 and not same_color(c, res.get("control", ""))
-        ok = (z.get("count") == '"2"' and same_color(z.get("color", ""), res.get("accent", "x")) and "matrix" in z.get("rot", "")
+        # ESR liefert für content mit attr() den Ausdruck statt des Werts: dann zählt der Wert am Element
+        count_ok = z.get("count") == '"2"' or (z.get("count") == "attr(data-mc-count)" and z.get("countAttr") == "2")
+        ok = (count_ok and same_color(z.get("color", ""), res.get("accent", "x")) and "matrix" in z.get("rot", "")
               and abs(z.get("right", 9)) <= 1 and z.get("gap", 0) >= 2 and abs(z.get("subject", 9)) <= 1 and z.get("iconW", 0) >= 14
               and res.get("rechtsAuf") is True and res.get("linksZu") is True
               and a.get("knob", {}).get("rot") == "none" and same_color(a.get("selColor", ""), a.get("senderColor", "x"))

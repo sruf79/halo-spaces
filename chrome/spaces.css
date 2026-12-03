@@ -473,6 +473,12 @@
 }
 
 /* Minikalender wie unten links bei Apple */
+/* Überschriften im Kalender-Umfeld: „Today“ der Today-Pane und Monat/Jahr
+   über jedem Mini-Kalender (hell und dunkel gleich) */
+:root {
+  --mt-cal-heading-size: calc(15px * var(--mt-font-scale, 1));
+}
+
 :is(#calMinimonth, #today-minimonth, #from-minimonth, #to-minimonth) {
   background: transparent !important;
   border: none !important;
@@ -573,7 +579,12 @@
   background: transparent !important;
   /* native Feldfläche der Monat/Jahr-Inputs (Druckvorschau) abschalten */
   appearance: none !important;
-  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  /* so groß wie die Überschrift „Today“ der Today-Pane (gemeinsamer Wert,
+     Maintainer 1.12.2026: Monat war kleiner als die Überschrift darüber);
+     Schrift wie der übrige Text, nicht die der Eingabefelder */
+  font-size: var(--mt-cal-heading-size, calc(15px * var(--mt-font-scale, 1))) !important;
+  font-family: inherit !important;
+  letter-spacing: normal !important;
   font-weight: 600 !important;
   /* grau und halbfett wie die Pfeile daneben: Monat und Pfeile sind
      Navigation, die Tage darunter der Inhalt */
@@ -1075,7 +1086,7 @@ calendar-month-day-box {
 
 /* Wochenende wie bei Apple leicht grau */
 calendar-month-day-box.calendar-month-day-box-day-off {
-  background: color-mix(in srgb, var(--mt-sidebar) 55%, var(--mt-window)) !important;
+  background: var(--mt-day-off) !important;
 }
 
 calendar-month-day-box[relation="today"],
@@ -1086,7 +1097,7 @@ calendar-month-day-box[selected] {
 
 calendar-month-day-box.calendar-month-day-box-day-off[relation="today"],
 calendar-month-day-box.calendar-month-day-box-day-off[selected] {
-  background: color-mix(in srgb, var(--mt-sidebar) 55%, var(--mt-window)) !important;
+  background: var(--mt-day-off) !important;
 }
 
 calendar-month-day-box .calendar-month-day-box-dates {
@@ -5982,13 +5993,6 @@ addon-card .addon-inline-options {
   align-items: center !important;
 }
 
-/* oben Platz für die Titelzeile mit der Ampel – nur auf dem Mac (unter
-   Windows/Linux hat das Verfassen-Fenster eine eigene Titelleiste) */
-@media (-moz-platform: macos) {
-  #composeToolbar2 {
-    padding-top: 26px !important;
-  }
-}
 
 #composeToolbar2 > toolbarbutton,
 #composeToolbar2 > toolbarbutton > .toolbarbutton-menubutton-button {
@@ -6241,6 +6245,38 @@ addon-card .addon-inline-options {
   padding-block: 0 !important;
 }
 
+/* Kontopunkt vor jeder Adresse im Absender-Menü wie in der Ordnerliste:
+   8 px in der Kontofarbe (--mc-acc setzt die Erweiterung), 7 px bis zum Text;
+   ersetzt Thunderbirds 6-px-Punkt (der nur bei gesetzter Kontofarbe kommt).
+   Einträge ohne Punkt („Lokale Ordner“) halten den Platz frei. Das Feld
+   selbst zeichnet parts.css (::part) */
+#msgIdentity[mc-acc-dots] #msgIdentityPopup > menuitem[accountkey]::before {
+  content: "" !important;
+  display: block !important;
+  position: static !important;
+  flex: none !important;
+  inline-size: 8px !important;
+  block-size: 8px !important;
+  border: none !important;
+  border-radius: 50% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  margin-inline-end: 7px !important;
+  visibility: visible !important;
+  background: var(--mc-acc, transparent) !important;
+}
+
+/* markierte Zeile (Akzentfläche): ein Ring in der Schrift der Auswahl hebt
+   den Punkt ab, sonst verschwindet ein blaues Konto in der blauen Fläche */
+#msgIdentity[mc-acc-dots] #msgIdentityPopup > menuitem[accountkey][style*="--mc-acc"]:is([selected], [_moz-menuactive])::before {
+  box-shadow: 0 0 0 1px var(--mt-accent-text) !important;
+}
+
+/* ohne halo-Punkt (nur „Lokale Ordner“) auch keinen von Thunderbird */
+#msgIdentity:not([mc-acc-dots]) #msgIdentityPopup > menuitem::before {
+  display: none !important;
+}
+
 /* Formatleiste dezent */
 #FormatToolbox {
   background: var(--mt-window) !important;
@@ -6354,45 +6390,17 @@ addon-card .addon-inline-options {
   padding-inline-start: 0 !important;
 }
 
-/* Cc, Bcc und „…“ rechts in der ersten Zeile (To) wie beim Mac statt in der
-   Absender-Zeile; grau wie die Beschriftungen, ohne Trennstrich davor. Die
-   To-Zeile hält rechts Platz für sie frei */
+/* Keine Knöpfe in den Kopfzeilen wie beim Mac (Variante B, Maintainer
+   21.11.2026): Cc steht immer als eigene Zeile unter To, Bcc, Reply-To,
+   Newsgroup und Followup-To schaltet das Menü View ein (implementation.js,
+   hookComposeRows); Thunderbirds Knöpfe Cc, Bcc und „…“ entfallen */
 #MsgHeadersToolbar #extraAddressRowsArea {
-  position: absolute !important;
-  inset-block-start: 0 !important;
-  inset-inline-end: 12px !important;
-  height: calc(var(--mt-compose-row-h, 37px) - var(--mt-hairline)) !important;
-  margin: 0 !important;
-  gap: 4px !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsArea::before {
   display: none !important;
 }
 
-#MsgHeadersToolbar #extraAddressRowsArea > .recipient-button {
-  box-sizing: border-box !important;
-  height: var(--mt-btn-h-small, 24px) !important;
-  padding: 0 6px !important;
-  border: none !important;
-  border-radius: var(--mt-radius-capsule, 999px) !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: var(--mt-text-secondary) !important;
-  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsArea > .recipient-button:hover {
-  background: var(--mt-control) !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsArea > .recipient-button:hover:active {
-  background: var(--mt-control-hover) !important;
-}
-
-#recipientsContainer > #addressRowTo,
-#recipientsContainer:not(:has(> #addressRowTo:not(.hidden))) > #addressRowNewsgroups {
-  padding-inline-end: var(--mt-compose-extra-w, 120px) !important;
+/* Cc lässt sich nicht ausblenden: kein × am Ende der Zeile */
+#MsgHeadersToolbar #addressRowCc > .aw-firstColBox > .remove-field-button {
+  visibility: hidden !important;
 }
 
 /* Empfänger-Pillen dunkel heller als die Fläche wie die übrigen Kapseln
@@ -6408,50 +6416,6 @@ addon-card .addon-inline-options {
 /* Trennlinien über die ganze Breite */
 #MsgHeadersToolbar > * {
   margin-inline-end: 0 !important;
-}
-
-/* Weitere Kopfzeilen (Reply-To, Followup-To …): halo-Symbol „…“ statt »
-   (» steht in halo für ausgeblendete Knöpfe der Werkzeugleiste) als runder
-   Symbolknopf 24 px, in Ruhe ohne Fläche, unter der Maus ein grauer Kreis,
-   gedrückt bzw. mit offenem Menü dunkler */
-#MsgHeadersToolbar #extraAddressRowsMenuButton {
-  display: inline-flex;
-  align-items: center !important;
-  justify-content: center !important;
-  box-sizing: border-box !important;
-  width: 24px !important;
-  min-width: 24px !important;
-  height: var(--mt-btn-h-small, 24px) !important;
-  min-height: var(--mt-btn-h-small, 24px) !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  border: none !important;
-  border-radius: 50% !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: var(--mt-text-secondary) !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsMenuButton[hidden] {
-  display: none !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsMenuButton:hover {
-  background: var(--mt-control) !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsMenuButton:is(:hover:active, [aria-expanded="true"]) {
-  background: var(--mt-control-hover) !important;
-}
-
-#MsgHeadersToolbar #extraAddressRowsMenuButton > .overflow-icon {
-  content: url("resource://mailcards/icons/more.svg") !important;
-  width: 16px !important;
-  height: 16px !important;
-  -moz-context-properties: stroke, fill, fill-opacity !important;
-  stroke: var(--mt-text-secondary) !important;
-  fill: transparent !important;
-  transform: none !important;
 }
 
 /* Kopfzeile entfernen: kleiner grauer Kreis (16 px) mit ausgespartem
@@ -6769,6 +6733,70 @@ addon-card .addon-inline-options {
 #composeToolbar2 > #mcSendLater {
   height: var(--mt-cap-h) !important;
   min-height: var(--mt-cap-h) !important;
+}
+
+/* Mac: Ampel, Kapseln und Senden auf einer Linie wie im Verfassen-Fenster
+   des Vorbilds (Maintainer 21.11.2026: „pixelgenau hier die positionierung
+   von apple mail … übernehmen“): Mitte der Ampel 26 px vom oberen und vom
+   linken Rand, Mitte der Kapseln und des Senden-Knopfs ebenfalls 26 px von
+   oben, die Senden-Gruppe (Knopf und Pfeil „Später senden“) endet 8 px vor
+   dem rechten Rand. Die Kapseln bleiben mittig und halten links den Platz
+   der Ampel, rechts den der Senden-Gruppe frei. Unter Windows und Linux
+   zeichnet das System die Titelleiste, dort bleiben Höhe und Senden-Knopf */
+@media (-moz-platform: macos) {
+  #composeToolbar2 {
+    padding-top: calc(var(--mt-compose-tl-mid, 26px) - var(--mt-cap-h, 38px) / 2) !important;
+    padding-inline: var(--mt-compose-tl-room, 86px) var(--mt-compose-send-room, 70px) !important;
+  }
+
+  /* macOS setzt die Ampel auf das Element mit -moz-window-button-box (die
+     Knöpfe senkrecht mittig darin): ein Streifen von 2 × 26 px Höhe, die
+     erste Knopfmitte 26 px vom Rand (Knopf 14 px breit); ist die Symbolleiste
+     ausgeschaltet, bleibt die Ampel in Thunderbirds schmalem Titelstreifen */
+  :root[windowtype="msgcompose"]:not([sizemode="fullscreen"]):has(#composeToolbar2:not([collapsed="true"], [hidden])) #titlebar .titlebar-buttonbox-container {
+    position: fixed !important;
+    z-index: 5 !important;
+    top: 0 !important;
+    inset-inline-start: 0 !important;
+    height: calc(var(--mt-compose-tl-mid, 26px) * 2) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    padding-inline-start: calc(var(--mt-compose-tl-mid, 26px) - 7px) !important;
+    align-items: center !important;
+    pointer-events: none !important;
+  }
+
+  :root[windowtype="msgcompose"]:not([sizemode="fullscreen"]):has(#composeToolbar2:not([collapsed="true"], [hidden])) #titlebar .titlebar-buttonbox {
+    margin: 0 !important;
+  }
+
+  /* der leere Titelstreifen (Titel ausgeblendet) liegt über dem oberen Teil
+     der Kapseln: Klicks gehen durch zu den Knöpfen, Ziehen am Fenster bleibt
+     über der Leiste möglich (Symbolleisten ziehen das Fenster) */
+  :root[windowtype="msgcompose"] #titlebar {
+    pointer-events: none !important;
+  }
+
+  #composeToolbar2 > #mcSendLater {
+    inset-inline-end: 8px !important;
+  }
+
+  #composeToolbar2:has(> #mcSendLater) > #button-send {
+    inset-inline-end: 26px !important;
+  }
+
+  #composeToolbar2:not(:has(> #mcSendLater)) > #button-send {
+    inset-inline-end: 8px !important;
+  }
+}
+
+/* Windows und Linux: die Kapseln halten rechts den Platz der Senden-Gruppe
+   frei (sonst lag die letzte Kapsel im schmalen Fenster unter dem Senden-
+   Knopf), links gleich viel, damit sie mittig bleiben */
+@media not (-moz-platform: macos) {
+  #composeToolbar2 {
+    padding-inline: var(--mt-compose-send-room-sys, 74px) !important;
+  }
 }
 
 /* Verfassen-Kapseln plastisch wie die Mail-Symbolleiste (plastische
@@ -7234,9 +7262,9 @@ addon-card .addon-inline-options {
   background: url("resource://mailcards/icons/company-avatar.svg") center / cover no-repeat !important;
 }
 
-/* Kreise plastisch wie die Knöpfe und die Absenderkreise der Mailliste
-   (Variante A, 18.11.2026): Verlauf, Auflage als ::after über Initialen bzw.
-   Foto (mc-has-img setzt die Erweiterung), Schatten wie die Kapseln */
+/* Kreise wie die Absenderkreise der Mailliste (Variante C, 1.12.2026, Werte
+   --mt-av-*): Verlauf, Auflage als ::after über Initialen bzw. Foto und
+   Firma (mc-has-img setzt die Erweiterung), Schatten nach dem Untergrund */
 :is(#cards, #selectedCards) contact-avatar:not(.mc-company, .mc-has-img),
 #viewContact .list-header .recipient-avatar {
   background: var(--mt-av-fill) !important;
@@ -7258,8 +7286,14 @@ addon-card .addon-inline-options {
   box-shadow: var(--mt-av-rim) !important;
 }
 
-:is(#cards, #selectedCards) contact-avatar.mc-has-img::after {
+:is(#cards, #selectedCards) contact-avatar:is(.mc-has-img, .mc-company)::after {
   box-shadow: var(--mt-av-rim-img) !important;
+}
+
+/* auf der blauen Auswahl derselbe Schatten in hell und dunkel (Variante C,
+   1.12.2026), wie in der Mailliste */
+#cards:focus-within .card-layout.selected contact-avatar {
+  box-shadow: var(--mt-av-shadow-sel) !important;
 }
 
 /* Seitenleisten der Bereiche ein-/ausblenden (Klasse setzt die Erweiterung) */
@@ -7765,17 +7799,49 @@ addon-card .addon-inline-options {
   background: var(--mt-window) !important;
 }
 
-/* weicher Ausklang unten: klebt am Kartenboden, in der Kartenfarbe – nur
-   solange unten noch Termine verborgen sind (data-mc-more setzt die Erweiterung) */
+/* Glasrand oben und unten (Maintainer 23.11.2026, Variante A): wo die Liste
+   weiterläuft, verschwimmt der Inhalt auf --mt-glass-edge und blendet zum
+   Grund der Karte (--mt-window) aus, statt an der Kante hart abgeschnitten
+   zu werden. Oben nur gescrollt (data-mc-scrolled), unten nur, solange
+   unten noch Termine verborgen sind (data-mc-more); beides setzt die
+   Erweiterung. Keine Schattenkante: über der Liste liegt nichts, das einen
+   Schatten werfen könnte (Tiefenordnung, docs/design-vorgaben.md).
+   Bauregel: Vorbild sind zwei Schichten, Weichzeichner blur(5px) mit Maske
+   (#000 30 % → transparent) und darüber ein Verlauf Grund 100 % → 70 % (45 %)
+   → 0. Ein Element hat nur eine Maske; Maske M' = G + M − G·M und Verlauf
+   G' = G / M' ergeben dasselbe Bild (Deckkraft von Grund, Weichzeichner und
+   Inhalt stimmen an jeder Stelle), darum die krummen Werte. Klebt mit
+   negativem Rand am Kartenrand (Innenabstand 4,5 / 25 px, seitlich 6 / 10 px)
+   und nimmt mit negativem Rand keinen Platz (kein Sprung beim Einblenden). */
+#agenda[data-mc-scrolled]::before,
 #agenda[data-mc-more]::after {
   content: "" !important;
   display: block !important;
   position: sticky !important;
-  bottom: -25px !important;
-  height: 28px !important;
-  margin-top: -28px !important;
+  z-index: 1 !important;
+  height: var(--mt-glass-edge) !important;
+  margin-inline: -6px -10px !important;
   pointer-events: none !important;
-  background: linear-gradient(to bottom, transparent, var(--mt-window)) !important;
+  backdrop-filter: blur(var(--mt-glass-blur)) !important;
+  --mc-glass-mask: #000 30%, rgba(0,0,0,.936) 45%, rgba(0,0,0,.79) 60%, rgba(0,0,0,.562) 75%, rgba(0,0,0,.252) 90%, transparent;
+  --mc-glass-fill: var(--mt-window), color-mix(in srgb, var(--mt-window) 80%, transparent) 30%,
+    color-mix(in srgb, var(--mt-window) 75%, transparent) 45%, color-mix(in srgb, var(--mt-window) 64.5%, transparent) 60%,
+    color-mix(in srgb, var(--mt-window) 56.5%, transparent) 75%, color-mix(in srgb, var(--mt-window) 50.5%, transparent) 90%,
+    color-mix(in srgb, var(--mt-window) 47%, transparent);
+}
+
+#agenda[data-mc-scrolled]::before {
+  top: -4.5px !important;
+  margin-bottom: calc(-1 * var(--mt-glass-edge)) !important;
+  mask-image: linear-gradient(to bottom, var(--mc-glass-mask)) !important;
+  background: linear-gradient(to bottom, var(--mc-glass-fill)) !important;
+}
+
+#agenda[data-mc-more]::after {
+  bottom: -25px !important;
+  margin-top: calc(-1 * var(--mt-glass-edge)) !important;
+  mask-image: linear-gradient(to top, var(--mc-glass-mask)) !important;
+  background: linear-gradient(to top, var(--mc-glass-fill)) !important;
 }
 
 /* jede Zeile: links Platz für die Tagesspalte, rechts der Farbblock */
@@ -10511,22 +10577,22 @@ menupopup menucaption {
 /* „Neuer Termin | Neue Aufgabe“ zusammen: Kante nur an den Enden */
 #unifiedToolbarContent > li[item-id="new-event"]:has(+ li[item-id="new-task"]:not([hidden])):dir(ltr),
 #unifiedToolbarContent > li[item-id="new-event"]:not([hidden]) + li[item-id="new-task"]:dir(rtl) {
-  box-shadow: inset 0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #unifiedToolbarContent > li[item-id="new-event"]:not([hidden]) + li[item-id="new-task"]:dir(ltr),
 #unifiedToolbarContent > li[item-id="new-event"]:has(+ li[item-id="new-task"]:not([hidden])):dir(rtl) {
-  box-shadow: inset -0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #unifiedToolbarContent > li[item-id="create-address-book"]:dir(ltr),
 #unifiedToolbarContent > li[item-id="create-list"]:dir(rtl) {
-  box-shadow: inset 0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #unifiedToolbarContent > li[item-id="create-list"]:dir(ltr),
 #unifiedToolbarContent > li[item-id="create-address-book"]:dir(rtl) {
-  box-shadow: inset -0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #unifiedToolbarContent > li:is(
@@ -10996,12 +11062,12 @@ menupopup menucaption {
 
 #chat-toolbar > #button-join-chat:dir(ltr),
 #chat-toolbar > #button-chat-accounts:dir(rtl) {
-  box-shadow: inset 0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #chat-toolbar > #button-chat-accounts:dir(ltr),
 #chat-toolbar > #button-join-chat:dir(rtl) {
-  box-shadow: inset -0.5px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #chat-toolbar > #button-add-buddy[disabled],
@@ -12503,7 +12569,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   top: -2px !important;
 }
 
-/* der Titel steht jetzt oben in der Toolbar-Zeile (#mcTodayTitle) */
+/* der Titel „Today“ steht zwischen Mini-Kalender und Terminliste (#mcTodayTitle) */
 #today-pane-header {
   display: none !important;
 }
@@ -12518,8 +12584,8 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   display: none !important;
 }
 
-/* Thunderbirds „Neuer Termin“ unten entfällt – das „+“ sitzt oben rechts
-   in der Today-Pane (#mcTodayNew, setzt die Erweiterung) */
+/* Thunderbirds „Neuer Termin“ unten entfällt – das „+“ sitzt fest mittig
+   am unteren Rand der Today-Pane (#mcTodayFoot > #mcTodayNew, setzt die Erweiterung) */
 #today-pane-panel > #todaypane-new-event-button {
   display: none !important;
 }
@@ -12558,7 +12624,8 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 #mcNewPopup.mc-up .mc-pop::before {
   top: auto !important;
   bottom: -7px !important;
-  inset-inline-start: calc(50% - 7px) !important;
+  /* über der Mitte des „+“ (gemessen wie oben, sonst die Mitte) */
+  inset-inline-start: var(--mc-arrow-x, calc(50% - 7px)) !important;
   transform: rotate(225deg) !important;
 }
 
@@ -12736,52 +12803,11 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   box-shadow: inset 1px 0 0 var(--mt-area-edge);
   box-sizing: border-box;
   pointer-events: none;
-  display: flex;
-  align-items: center;
-  /* Titel mittig in der Fläche, links und rechts Platz für den Knopf */
-  justify-content: center;
-  padding-inline: min(62px, var(--mc-tp-w, 0px));
-  /* rechts Platz für „+“ und davor ≡/Fensterknöpfe von Windows/Linux –
-     der Titel rückt nie darunter; zusammen mit der Linie links (1 px) nie
-     mehr als die Breite, sonst wüchse die Fläche trotz border-box über die
-     Today-Pane hinaus (unter Windows um genau diesen Pixel nach links) */
-  padding-inline-end: min(calc(min(62px, var(--mc-tp-w, 0px)) + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px))),
-                          max(0px, calc(var(--mc-tp-w, 0px) - min(62px, var(--mc-tp-w, 0px)) - 1px)));
   overflow: hidden;
 }
 
-/* während die Today-Pane gleitet: Überschrift an ihrem Endplatz (gemessen,
-   --mc-tt-off ab der linken Kante der Fläche), die Fläche deckt sie nur auf –
-   sie gleitet so mit der Pane herein bzw. hinaus */
-#unifiedToolbarContainer[data-mc-tp-anim] > #mcTodayTop {
-  justify-content: flex-start !important;
-  padding-inline: 0 !important;
-}
-
-#unifiedToolbarContainer[data-mc-tp-anim] > #mcTodayTop > #mcTodayTitle {
-  flex: none !important;
-  margin-inline-start: var(--mc-tt-off, 0px) !important;
-}
-
-/* (ohne Wetter gibt es kein Symbol: dann der Text, notfalls mit „…“) */
-#mcTodayTitle[data-narrow]:not([data-weather-off]) {
-  font-size: 0;
-  gap: 0;
-}
-
-/* Windows/Linux mit wenig Platz neben ≡ und Fensterknöpfen: Überschrift als
-   eigene Zeile oben in der Today-Pane (setzt die Erweiterung dorthin) */
-#mcTodayTitle[data-below] {
-  flex: none;
-  justify-content: center;
-  padding: 8px 12px 6px;
-  font-size: calc(15px * var(--mt-font-scale, 1));
-  gap: 7px;
-}
-
-/* die Toolbar-Leiste liegt über der Überschrift der Today-Pane: ihre leere
-   Fläche reicht Klicks durch (darunter zieht die Zeile weiter das Fenster),
-   ihre Knöpfe bleiben bedienbar */
+/* die leere Fläche der Toolbar-Leiste reicht Klicks durch (darunter zieht
+   die Zeile weiter das Fenster), ihre Knöpfe bleiben bedienbar */
 #unifiedToolbar,
 #unifiedToolbarContent {
   pointer-events: none;
@@ -12792,17 +12818,22 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   pointer-events: auto;
 }
 
+/* „Today“ mit Sonne bzw. Wetter mittig zwischen Mini-Kalender und Liste
+   (unter der Linie, über der Karte); Klick springt zu heute */
 #mcTodayTitle {
-  /* die Fläche darum lässt Klicks durch (Fenster ziehen); der Titel selbst
-     nimmt Klick und Tooltip an, Doppelklick zoomt hier nicht das Fenster */
-  pointer-events: auto;
   -moz-window-dragging: no-drag;
   cursor: default;
+  flex: none;
+  align-self: center;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
   min-width: 0;
-  font-size: calc(15px * var(--mt-font-scale, 1));
+  max-width: calc(100% - 24px);
+  /* Abstand zur Linie darüber 10 px, zur Karte darunter deren 8 px */
+  padding-top: 10px;
+  font-size: var(--mt-cal-heading-size, calc(15px * var(--mt-font-scale, 1)));
   font-weight: 600;
   color: var(--mt-text);
   white-space: nowrap;
@@ -12902,15 +12933,17 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   appearance: none !important;
 }
 
-/* „+“ rechts oben in der Today-Pane: wie der Today-Knopf, am rechten Rand
-   (vor den Fensterknöpfen von Windows/Linux); nur bei offener Today-Pane
-   und während sie gleitet (data-mc-tp-slide, unten) */
-:root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer:is([data-mc-tp-open], [data-mc-tp-slide]) > #mcTodayNew {
-  position: absolute !important;
-  z-index: 3 !important;
-  top: 50% !important;
-  transform: translateY(-50%) !important;
-  inset-inline-end: calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px))) !important;
+/* „+“ fest mittig am unteren Rand der Today-Pane in eigenem Streifen: die
+   Karte mit der Liste endet darüber (ihr Außenabstand 8 px + 4 px), die
+   Liste rollt in der Karte und läuft unten aus; wie der Today-Knopf 40 × 38 */
+#mcTodayFoot {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 10px;
+}
+
+#mcTodayNew {
   margin: 0 !important;
   width: 40px !important;
   height: 38px !important;
@@ -12926,35 +12959,14 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   appearance: none !important;
 }
 
-#mcTodayNew {
-  display: none;
-}
-
-/* „+“ sichtbar: der Today-Knopf hält Abstand dazu – unter Windows lassen die
-   breiten Fensterknöpfe in der Today-Pane sonst nur Platz für einen Knopf,
-   die beiden überlappten (beim Mac ändert das nichts, dort reicht der Platz) */
-:root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-open] > #mcTodayToggle {
-  inset-inline-end: max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px)) + 46px), calc(var(--mc-tp-w, 0px) - 50px)) !important;
-}
-
-/* Today-Pane gleitet: „+“ und Today-Knopf hängen an der Kante der Pane, im
-   Abstand ihres Endplatzes (--mc-tp-full = volle Breite, --mc-tp-w = Breite
-   im Bild) – sie gleiten mit ihr herein bzw. hinaus wie die Überschrift und
-   stehen im letzten Bild schon am Endplatz (kein Nachsprung). Das „+“ ist
-   nur links der Fensterknöpfe zu sehen (Windows/Linux), der Today-Knopf
-   bleibt wie sonst nie rechts von seinem Platz bei zugeklappter Pane */
-:root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-slide] > #mcTodayNew {
-  inset-inline-end: calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px)) + var(--mc-tp-w, 0px) - var(--mc-tp-full, 0px)) !important;
-  clip-path: inset(0 max(0px, calc(var(--mc-tp-full, 0px) - var(--mc-tp-w, 0px) - 12px)) 0 0);
-}
-
-:root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-slide] > #mcTodayNew:dir(rtl) {
-  clip-path: inset(0 0 0 max(0px, calc(var(--mc-tp-full, 0px) - var(--mc-tp-w, 0px) - 12px)));
-}
-
+/* Today-Pane gleitet: der Today-Knopf hängt an der Kante der Pane, im
+   Abstand seines Endplatzes (--mc-tp-full = volle Breite, --mc-tp-w = Breite
+   im Bild) – er gleitet mit ihr herein bzw. hinaus und steht im letzten Bild
+   schon am Endplatz (kein Nachsprung); nie rechts von seinem Platz bei
+   zugeklappter Pane */
 :root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-slide] > #mcTodayToggle {
   inset-inline-end: max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px))),
-                        calc(var(--mc-tp-w, 0px) - var(--mc-tp-full, 0px) + max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px)) + 46px), calc(var(--mc-tp-full, 0px) - 50px)))) !important;
+                        calc(var(--mc-tp-w, 0px) - var(--mc-tp-full, 0px) + max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px))), calc(var(--mc-tp-full, 0px) - 50px)))) !important;
 }
 
 #mcTodayNew:hover {
@@ -13891,8 +13903,8 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   background: #fff !important;
 }
 
-/* plastisch wie die Knöpfe (Variante A, 18.11.2026), Auflage über Initialen
-   bzw. Foto als ::after, Werte --mt-av-* */
+/* wie die Absenderkreise der Mailliste (Variante C, 1.12.2026), Auflage über
+   Initialen bzw. Foto als ::after, Werte --mt-av-* */
 #messageHeader .recipient-avatar.mc-hdr-avatar:not(.mc-has-img) {
   background: var(--mt-av-fill) !important;
 }

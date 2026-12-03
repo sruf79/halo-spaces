@@ -420,6 +420,30 @@ addon-card moz-button:not(.more-options-button)[disabled]::part(button) {
   display: none;
 }
 
+/* Kontopunkt vor dem gewählten Absender (GitHub #74) wie in der Ordnerliste:
+   8 px in der Kontofarbe (--mc-acc setzt die Erweiterung), 7 px bis zur
+   Adresse; ersetzt Thunderbirds 6-px-Punkt, der nur bei gesetzter Kontofarbe
+   kommt. Ohne Kontofarbe („Lokale Ordner“) kein Punkt. Menü: userChrome.css */
+#msgIdentity::part(label-box)::before {
+  display: none !important;
+}
+
+#msgIdentity[style*="--mc-acc"]::part(label-box)::before {
+  content: "" !important;
+  display: block !important;
+  position: static !important;
+  flex: none !important;
+  inline-size: 8px !important;
+  block-size: 8px !important;
+  border: none !important;
+  border-radius: 50% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  margin-inline-end: 7px !important;
+  visibility: visible !important;
+  background: var(--mc-acc) !important;
+}
+
 /* Auswahlfelder (Wert wählen): rechts der halo-Doppelpfeil (oben und unten)
    in Textfarbe statt Thunderbirds Pfeil nach unten (arrow-down-12.svg →
    nav-down-sm.svg), Schrift normal statt halbfett; Feld in spaces.css.

@@ -2609,6 +2609,184 @@ function hookComposeApple(win, cleanups) {
   });
 }
 
+// Kopfzeilen beim Verfassen wie beim Mac (Variante B, Maintainer 21.11.2026:
+// „cc und bcc … hier bitte ebenfalls die formulare von apple mail übernehmen“,
+// „bei apple mail ist das bcc feld per default ausgeblendet und kann via menü
+// view -> BCC Address Field eingeblendet werden“, „variante B“): Cc steht immer
+// als eigene Zeile unter To; Bcc, Reply-To, Newsgroup und Followup-To schaltet
+// das Menü View als Häkchen-Punkte ein und aus (statt der Knöpfe Cc, Bcc und
+// „…“ rechts in der To-Zeile, die CSS ausblendet). Eine eingeschaltete Zeile
+// bleibt für die nächsten Mails eingeschaltet. Zeilen mit Empfängern (Antwort,
+// Entwurf, Vorlage) zeigt Thunderbird wie bisher von selbst
+const COMPOSE_ROW_PREF = "extensions.mailcards.composeRow.";
+const COMPOSE_ROWS = [
+  ["addressRowBcc", "bcc", "Bcc Address Field"],
+  ["addressRowReply", "replyTo", "Reply-To Address Field"],
+  ["addressRowNewsgroups", "newsgroups", "Newsgroup Address Field"],
+  ["addressRowFollowup", "followupTo", "Followup-To Address Field"],
+];
+
+function hookComposeRows(win, cleanups) {
+  const doc = win.document;
+  const cc = doc.getElementById("addressRowCc");
+  const popup = doc.getElementById("menu_View_Popup");
+  if (!cc || !popup || popup.__mcRows || typeof win.addressRowSetVisibility != "function") {
+    return;
+  }
+  popup.__mcRows = true;
+  const rows = COMPOSE_ROWS.map(([id, key, label]) => ({ row: doc.getElementById(id), pref: COMPOSE_ROW_PREF + key, label })).filter(r => r.row);
+  const wanted = r => Services.prefs.getBoolPref(r.pref, false);
+  // Cc und eingeschaltete Zeilen bleiben stehen, auch wenn Thunderbird sie
+  // leer ausblendet (letzter Empfänger entfernt, Rücktaste im leeren Feld);
+  // nur das Menü und das × blenden aus (closing). Während des Sendens sperrt
+  // Thunderbird das Einblenden, dann bleibt es beim Stand
+  const keep = [{ row: cc, always: true }, ...rows];
+  const restore = () => {
+    for (const r of keep) {
+      if (r.row.classList.contains("hidden") && !r.closing && (r.always || wanted(r))) {
+        win.addressRowSetVisibility(r.row, true);
+      }
+    }
+  };
+  const observer = new win.MutationObserver(restore);
+  for (const r of keep) {
+    observer.observe(r.row, { attributes: true, attributeFilter: ["class"] });
+  }
+  restore();
+  const closeRow = async r => {
+    r.closing = true;
+    try {
+      // wie Thunderbirds ×: bei eingetragenen Empfängern erst nachfragen
+      await win.hideAddressRowFromWithin(r.row);
+      if (r.row.classList.contains("hidden")) {
+        Services.prefs.setBoolPref(r.pref, false);
+      }
+    } finally {
+      r.closing = false;
+    }
+  };
+  // Menü View: Thunderbirds „To Field“, „Cc Field“, „Bcc Field“ (nur Einblenden
+  // und Fokus; die Tastenkürzel bleiben) weichen den Häkchen-Punkten
+  const before = doc.getElementById("viewMenuBeforeAddressSidebarSeparator");
+  const tbItems = ["menu_showToField", "menu_showCcField", "menu_showBccField"].map(id => doc.getElementById(id)).filter(Boolean);
+  for (const item of tbItems) {
+    item.hidden = true;
+  }
+  const items = rows.map(r => {
+    const item = doc.createXULElement("menuitem");
+    item.id = `mcShow-${r.row.id}`;
+    item.setAttribute("type", "checkbox");
+    item.setAttribute("label", tr(r.label));
+    item.addEventListener("command", () => {
+      if (!r.row.classList.contains("hidden")) {
+        closeRow(r);
+      } else {
+        win.showAndFocusAddressRow(r.row.id);
+        Services.prefs.setBoolPref(r.pref, !r.row.classList.contains("hidden"));
+      }
+    });
+    popup.insertBefore(item, before);
+    return { item, ...r };
+  });
+  const onShowing = event => {
+    if (event.target != popup) {
+      return;
+    }
+    for (const { item, row } of items) {
+      item.setAttribute("checked", String(!row.classList.contains("hidden")));
+      const tbItem = doc.getElementById(row.dataset.showSelfMenuitem);
+      item.disabled = !!tbItem?.hasAttribute("disabled");
+    }
+    const bccKey = doc.getElementById("menu_showBccField")?.getAttribute("acceltext");
+    if (bccKey) {
+      items[0]?.item.setAttribute("acceltext", bccKey);
+    }
+  };
+  popup.addEventListener("popupshowing", onShowing);
+  // × am Ende einer solchen Zeile: statt Thunderbirds Ausblenden dasselbe wie
+  // im Menü, die Zeile bleibt auch für die nächsten Mails aus. Am Cc gibt es
+  // kein × (CSS)
+  const onRemove = event => {
+    const r = rows.find(x => x.row.contains(event.target));
+    if (r && event.target.closest?.(".remove-field-button")) {
+      event.stopPropagation();
+      event.preventDefault();
+      closeRow(r);
+    }
+  };
+  doc.addEventListener("click", onRemove, true);
+  cleanups?.add(() => {
+    observer.disconnect();
+    popup.removeEventListener("popupshowing", onShowing);
+    doc.removeEventListener("click", onRemove, true);
+    for (const { item } of items) {
+      item.remove();
+    }
+    for (const item of tbItems) {
+      item.hidden = false;
+    }
+    delete popup.__mcRows;
+  });
+}
+
+// Kontopunkt vor dem Absender (GitHub #74): derselbe Punkt wie in der
+// Ordnerliste (8 px, Kontofarbe accountColor) vor dem gewählten Absender und
+// vor jeder Adresse im Menü, bei jedem Konto, nicht nur bei einer in
+// Thunderbird gesetzten Farbe. --mc-acc an Eintrag und Feld, gezeichnet von
+// userChrome.css (Menü) und parts.css (Feld, ::part); Thunderbirds eigener
+// 6-px-Punkt weicht ihm. „Lokale Ordner“ bleiben wie in der Ordnerliste ohne
+// Punkt, halten aber den Platz frei, damit die Adressen untereinander stehen
+function hookComposeIdentityDots(win, cleanups) {
+  const doc = win.document;
+  const list = doc.getElementById("msgIdentity");
+  const popup = doc.getElementById("msgIdentityPopup");
+  if (!list || !popup || list.__mcAccDots) {
+    return;
+  }
+  list.__mcAccDots = true;
+  const colorFor = key => {
+    try {
+      const server = MailServices.accounts.getAccount(key)?.incomingServer;
+      return server && server.type != "none" ? accountColor(server.prettyName) : "";
+    } catch {
+      return ""; // gewollt: Konto inzwischen entfernt, Eintrag ohne Punkt
+    }
+  };
+  const set = (el, color) => {
+    if (color) {
+      if (el.style.getPropertyValue("--mc-acc") != color) {
+        el.style.setProperty("--mc-acc", color);
+      }
+    } else if (el.style.getPropertyValue("--mc-acc")) {
+      el.style.removeProperty("--mc-acc");
+    }
+  };
+  const paint = () => {
+    let any = false;
+    for (const item of popup.querySelectorAll(":scope > menuitem[accountkey]")) {
+      const color = colorFor(item.getAttribute("accountkey"));
+      set(item, color);
+      any ||= !!color;
+    }
+    list.toggleAttribute("mc-acc-dots", any);
+    set(list, colorFor(list.getAttribute("accountkey")));
+  };
+  // Thunderbird füllt das Menü erst nach dem Laden (und neu bei geänderter
+  // Kontofarbe), die Auswahl setzt accountkey am Feld
+  const mo = new win.MutationObserver(paint);
+  mo.observe(popup, { childList: true });
+  mo.observe(list, { attributes: true, attributeFilter: ["accountkey"] });
+  paint();
+  cleanups?.add(() => {
+    mo.disconnect();
+    for (const el of [list, ...popup.children]) {
+      el.style?.removeProperty("--mc-acc");
+    }
+    list.removeAttribute("mc-acc-dots");
+    delete list.__mcAccDots;
+  });
+}
+
 // false: noch kein Weiterleitungstext da (später erneut versuchen)
 const appleForwardDone = new WeakSet();
 
@@ -8087,17 +8265,20 @@ const CSS = `
   background: #fff;
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
 }
-/* Absenderkreis plastisch wie die Knöpfe (Variante A, Maintainer 18.11.2026:
-   „bezüglich knöpfe - variante A bitte“): Verlauf mit hellerer Oberkante,
-   Lichtkante oben, dunklere Unterkante und feiner Rand als Auflage über dem
-   Kreis (::after, damit sie auch über Foto und Logo liegt), leiser Schatten
-   wie die Kapseln; kein farbiger Schein (bleibt dem Hauptknopf) */
+/* Absenderkreis wie die aktive Kachel (Variante C, Maintainer 1.12.2026:
+   „ja deine variante c ist gut“): Körper, Auflage (::after, damit sie auch
+   über Foto und Logo liegt) und Schatten aus den Token --mt-av-* von
+   theme.css; der Schatten richtet sich nach dem Untergrund, auf der blauen
+   Auswahl in hell und dunkel gleich (--mt-av-shadow-sel) */
 #threadTree tr[is="thread-card"] .mc-avatar:not(.mc-has-img) {
-  background: linear-gradient(to bottom, color-mix(in srgb, #B4CAE4 86%, #fff), #A0B0D6 55%, color-mix(in srgb, #8A97C5 92%, #000));
+  background: var(--mt-av-fill);
 }
 #threadTree tr[is="thread-card"] .mc-avatar,
 #threadTree tr[is="thread-card"] .mc-avatar.mc-has-img {
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.14), 0 3px 5px -3px rgba(0, 0, 0, 0.32);
+  box-shadow: var(--mt-av-shadow);
+}
+#threadTree:focus-within tr[is="thread-card"]:is(.selected, [aria-selected="true"]) .mc-avatar {
+  box-shadow: var(--mt-av-shadow-sel);
 }
 #threadTree tr[is="thread-card"] .mc-avatar::after {
   content: "";
@@ -8105,22 +8286,10 @@ const CSS = `
   inset: 0;
   border-radius: 50%;
   pointer-events: none;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62), inset 0 -1px 0 color-mix(in srgb, #8A97C5 62%, #000), inset 0 0 0 0.5px color-mix(in srgb, #8A97C5 70%, #000);
+  box-shadow: var(--mt-av-rim);
 }
 #threadTree tr[is="thread-card"] .mc-avatar.mc-has-img::after {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(0, 0, 0, 0.13), inset 0 0 0 0.5px rgba(0, 0, 0, 0.16);
-}
-@media (prefers-color-scheme: dark) {
-  #threadTree tr[is="thread-card"] .mc-avatar,
-  #threadTree tr[is="thread-card"] .mc-avatar.mc-has-img {
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
-  }
-  #threadTree tr[is="thread-card"] .mc-avatar::after {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 color-mix(in srgb, #8A97C5 55%, #000), inset 0 0 0 0.5px color-mix(in srgb, #8A97C5 70%, #000);
-  }
-  #threadTree tr[is="thread-card"] .mc-avatar.mc-has-img::after {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.25), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
-  }
+  box-shadow: var(--mt-av-rim-img);
 }
 #threadTree tr[is="thread-card"] .mc-avatar img {
   width: 100%;
@@ -8968,6 +9137,16 @@ class CardEnhancer {
           hookComposeApple(w, cleanups);
         } catch (e) {
           log("compose apple error", e);
+        }
+        try {
+          hookComposeRows(w, cleanups);
+        } catch (e) {
+          log("compose rows error", e);
+        }
+        try {
+          hookComposeIdentityDots(w, cleanups);
+        } catch (e) {
+          log("compose identity dots error", e);
         }
         try {
           hookFindbarDone(w.document);
@@ -13803,7 +13982,7 @@ class CardEnhancer {
       // Einfügungen einer älteren Fassung (Update oder Neustart der Erweiterung,
       // deren Aufräumen nicht lief) ersetzen statt eine zweite Überschrift
       // mit zweiter Sonne daneben zu setzen
-      for (const id of ["mcTodayToggle", "mcTodayTop", "mcTodayTitle", "mcTodayNew", "mcTodayGrip"]) {
+      for (const id of ["mcTodayToggle", "mcTodayTop", "mcTodayTitle", "mcTodayNew", "mcTodayFoot", "mcTodayGrip"]) {
         for (const el of d.querySelectorAll("#" + id)) {
           el.remove();
         }
@@ -13926,25 +14105,31 @@ class CardEnhancer {
       });
       placeTodayGrip = placeGrip;
       // in die Toolbar-Zeile; darüber reicht die Today-Pane bis ganz oben
-      // (#mcTodayTop in ihrer Breite) – wie die Seitenleiste links
+      // (#mcTodayTop in ihrer Breite) – wie die Seitenleiste links. Oben steht
+      // nur der Today-Knopf (unter Windows/Linux rechts die Fensterknöpfe)
       const row = d.getElementById("unifiedToolbarContainer");
       const top = d.createElementNS("http://www.w3.org/1999/xhtml", "div");
       top.id = "mcTodayTop";
-      // Überschrift „Today Pane“ oben in der Toolbar-Zeile, neben dem Knopf
+      row?.prepend(top);
+      // „Today“ mit Sonne bzw. Wetter mittig zwischen Mini-Kalender und
+      // Terminliste (über der Karte); Klick springt zum heutigen Tag
       const title = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
       title.id = "mcTodayTitle";
       // Text und Sonne/Wetter als eigene Elemente: jedes mit eigenem Tooltip
       const titleText = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
       titleText.className = "mc-tt-text";
-      titleText.textContent = tr("Today Pane");
+      titleText.textContent = tr("Today");
       const weatherIcon = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
       weatherIcon.id = "mcTodayWeather";
       title.append(titleText, weatherIcon);
-      top.append(title);
-      row?.prepend(top);
+      const agendaList = d.getElementById("agenda");
+      if (agendaList?.parentNode) {
+        agendaList.before(title);
+      } else {
+        panel?.prepend(title);
+      }
       // Wetter statt der festen Sonne (Option, Standard aus)
       Weather.attach(w, title);
-      // Klick auf die Überschrift springt zum heutigen Tag, Liste nach oben
       title.setAttribute("role", "button");
       title.tabIndex = 0;
       title.title = tr("Go to Today");
@@ -13958,8 +14143,11 @@ class CardEnhancer {
       title.addEventListener("click", goToday);
       title.addEventListener("keydown", goToday);
       (row || d.body).append(btn);
-      // „+“ oben rechts in der Today-Pane, gleiche Größe und Höhe wie der
-      // Today-Knopf – fragt nach Termin oder Aufgabe (statt unten unter der Liste)
+      // „+“ fest mittig am unteren Rand der Today-Pane in eigenem Streifen
+      // (#mcTodayFoot): die Liste rollt darüber und läuft aus, das „+“ bewegt
+      // sich nie – fragt nach Termin oder Aufgabe (Popover nach oben)
+      const foot = d.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      foot.id = "mcTodayFoot";
       const plus = d.createElementNS("http://www.w3.org/1999/xhtml", "button");
       plus.id = "mcTodayNew";
       plus.type = "button";
@@ -13967,17 +14155,19 @@ class CardEnhancer {
       plus.setAttribute("aria-label", plus.title);
       plus.addEventListener("click", event => {
         event.stopPropagation();
-        newPopup?.below(plus);
+        newPopup?.above(plus);
       });
-      btn.after(plus);
+      foot.append(plus);
+      (panel || d.body).append(foot);
       this.restorers.push(() => {
-        plus.remove();
+        foot.remove();
         row?.removeAttribute("data-mc-tp-open");
         row?.removeAttribute("data-mc-tp-slide");
         row?.style.removeProperty("--mc-tp-full");
         row?.removeAttribute("data-mc-tp-none");
       });
-      // Verlauf am Kartenboden nur, solange unten noch Termine verborgen sind
+      // Glasrand am Kartenboden nur, solange unten noch Termine verborgen sind,
+      // oben nur, solange gescrollt ist
       const agenda = d.getElementById("agenda");
       if (agenda) {
         const fade = () => {
@@ -13985,6 +14175,8 @@ class CardEnhancer {
             return; // nach der Animation misst sync() ohnehin neu
           }
           agenda.toggleAttribute("data-mc-more", agenda.scrollTop + agenda.clientHeight < agenda.scrollHeight - 2);
+          // Glasrand oben nur, wenn gescrollt ist (ganz oben nichts)
+          agenda.toggleAttribute("data-mc-scrolled", agenda.scrollTop > 0);
         };
         const fadeRo = new w.ResizeObserver(fade);
         const fadeMo = new w.MutationObserver(fade);
@@ -13997,6 +14189,7 @@ class CardEnhancer {
           fadeRo.disconnect();
           fadeMo.disconnect();
           agenda.removeAttribute("data-mc-more");
+          agenda.removeAttribute("data-mc-scrolled");
         });
       }
       // Breite der Today-Pane (0, wenn aus) an die Toolbar-Zeile – Suchfeld,
@@ -14037,22 +14230,6 @@ class CardEnhancer {
         setVar(row, "--mc-caption-w", `${caption}px`);
         const tail = rowTail(d);
         setVar(row, "--mc-row-tail", `${tail}px`);
-        // neben Knopf und Fensterknöpfen zu wenig Platz: nur die Sonne
-        // links Today-Knopf (12 + 40 + 8), rechts „+“ (8 + 40 + 12) und ggf. ≡/Fensterknöpfe
-        const room = width - 60 - (60 + Math.max(caption, tail));
-        title.toggleAttribute("data-narrow", room < 110);
-        // nicht einmal für die Sonne Platz (Windows/Linux: ≡ und Fensterknöpfe
-        // liegen über der Today-Pane): Überschrift als eigene Zeile oben in der
-        // Today-Pane statt unsichtbar unter „+“
-        const below = width > 0 && room < 32;
-        if (below != (title.parentNode == panel)) {
-          if (below) {
-            panel.prepend(title);
-          } else {
-            top.append(title);
-          }
-        }
-        title.toggleAttribute("data-below", below);
       };
       w.__mcTodayTopSync = sync;
       const ro = panel ? new w.ResizeObserver(sync) : null;
@@ -15687,6 +15864,8 @@ class CardEnhancer {
         popup.classList.add("mc-up");
         lastAnchor = anchor;
         const width = 294; // Breite des Popovers samt Rand für den Schatten
+        // am Bildschirmrand schiebt Gecko es ein – Pfeil danach nachmessen
+        popup.addEventListener("popupshown", () => aimArrow(anchor), { once: true });
         popup.openPopup(anchor, "before_start", Math.round(anchor.getBoundingClientRect().width / 2 - width / 2), 12);
       };
       // Pfeil über die Mitte des Knopfs – nach dem Öffnen gemessen, so stimmt

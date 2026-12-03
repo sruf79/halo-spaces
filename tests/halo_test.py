@@ -1524,7 +1524,9 @@ def maillist_checks(m, results):
               const sn = T(single, ".sender").left;
               const sub = L(star, ".subject"), icons = L(star, ".thread-card-icon-info");
               out[density] = { subject: Math.round(T(single, ".subject").left - sn), preview: Math.round(T(single, ".mc-preview").left - sn),
-                               twisty: Math.round(L(conv, ".thread-card-subject-container").left - L(conv, "button.twisty").right),
+                               // Unterhaltung: Betreff bündig unter dem Namen, Knopf (Zahl und Pfeil) rechts daneben
+                               convSubject: Math.round(T(conv, ".subject").left - T(conv, ".sender").left),
+                               twisty: Math.round(L(conv, "button.twisty").left - L(conv, ".thread-card-subject-container").right),
                                icons: icons.width > 0 ? Math.round(icons.left - sub.right) : null };
             }
           } finally {
@@ -1547,7 +1549,7 @@ def maillist_checks(m, results):
           return out;""")
         grp = res.get("gruppiert", {})
         dens = [v for k, v in res.items() if k != "gruppiert"]
-        ok = (len(dens) == 3 and all("fehlt" not in v and abs(v["subject"]) <= 1 and abs(v["preview"]) <= 1 and v["twisty"] >= 2
+        ok = (len(dens) == 3 and all("fehlt" not in v and abs(v["subject"]) <= 1 and abs(v["preview"]) <= 1 and v["twisty"] >= 2 and abs(v["convSubject"]) <= 1
                                      and v["icons"] is not None and v["icons"] >= 2 for v in dens)
               and "fehlt" not in grp and abs(grp.get("subject", 9)) <= 0.5 and abs(grp.get("preview", 9)) <= 0.5)
         return ok, f"{res}"
@@ -2095,7 +2097,8 @@ def maillist_checks(m, results):
           for (const density of [1, 0]) {
             Services.prefs.setIntPref("mail.uidensity", density); await ruhig(1200);
             const r = await until(row, 5000); const t = r.querySelector("button.twisty");
-            out.gaps[density] = Math.round(r.querySelector(".subject").getBoundingClientRect().left - t.getBoundingClientRect().right);
+            // Knopf rechts vom Betreff (Unterhaltung A2, Maintainer 1.12.2026)
+            out.gaps[density] = Math.round(t.getBoundingClientRect().left - r.querySelector(".thread-card-subject-container").getBoundingClientRect().right);
           }
           Services.prefs.clearUserPref("mail.uidensity"); await ruhig(1000);
           const r = row(), t = r.querySelector("button.twisty"), dot = r.querySelector(".read-status");
@@ -2112,6 +2115,73 @@ def maillist_checks(m, results):
               and all(g >= 2 for g in res["gaps"].values()) and res["selected"] and rgba_alpha(res["selected"]) < 1)
         return ok, f"{res}"
     check("Mailliste: Thread-Knopf ohne Stern und Akzentrahmen, Ungelesen-Punkt an zugeklappter Konversation", thread_button, results)
+
+    def conversation_open():
+        # Unterhaltung wie Variante A2 (Maintainer 30.11. und 1.12.2026): erste Karte mit Zahl der Mails und Pfeil im
+        # Kreis rechts (zu nach rechts, offen nach unten; Akzentfarbe, gewählt weiß), Antworten ohne Betreff, ohne
+        # Einzug und gepunktete Linie, Bild 36 px auf der Mitte des 44-px-Bilds, auf einer gemeinsamen Fläche (Akzent
+        # 6 % / 14 % bei gewählter Unterhaltung, sonst grau), unten gerundet, ohne Linie zur ersten Karte; Tastatur
+        # klappt weiter auf und zu und erreicht die Antworten
+        res = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); const v = a3.gViewWrapper; v.showThreaded = true;
+          // nach Datum über die Spalte (seit den Spalten-ids hinterließ sort(byDate, …) den Ordner auf „ohne Sortierung“, 17)
+          a3.sortController.sortThreadPane("dateCol"); a3.sortController.sortDescending(); await ruhig(600); cmd("cmd_collapseAllThreads"); await ruhig(800);
+          const view = () => a3.gDBView, tree = a3.threadTree;
+          const at = id => [...Array(view().rowCount).keys()].find(k => view().getMsgHdrAt(k)?.messageId == id + "@example.invalid");
+          const rowAt = i => cards().find(r => r._index == i);
+          const R = (r, sel) => r.querySelector(sel).getBoundingClientRect();
+          const T = (r, sel) => { const g = ad.createRange(); g.selectNodeContents(r.querySelector(sel)); return g.getBoundingClientRect().left; };
+          const dark = a3.matchMedia("(prefers-color-scheme: dark)").matches;
+          const knob = r => { const t = r.querySelector("button.twisty"), ic = t.querySelector(".twisty-icon");
+            return { count: cs(t, "::after").content, countAttr: t.closest("[data-mc-count]")?.getAttribute("data-mc-count") ?? null, color: cs(t).color, rot: cs(ic).transform, iconW: Math.round(R(r, ".twisty-icon").width),
+                     right: Math.round(R(r, "button.twisty").right - R(r, ".date").right), gap: Math.round(R(r, "button.twisty").left - R(r, ".thread-card-subject-container").right),
+                     subject: Math.round(T(r, ".subject") - T(r, ".sender")) }; };
+          const out = {};
+          tree.selectedIndex = at("halo-ml-3"); tree.focus(); await ruhig(600);
+          out.zu = knob(await until(() => rowAt(at("halo-ml-1")), 4000));
+          // per Tastatur: Unterhaltung wählen, rechts auf, links zu, rechts auf, ab in die Antwort
+          const key = k => tree.table.body.dispatchEvent(new a3.KeyboardEvent("keydown", { key: k, bubbles: true }));
+          tree.selectedIndex = at("halo-ml-1"); tree.focus(); await ruhig(600);
+          key("ArrowRight"); await ruhig(700); out.rechtsAuf = view().isContainerOpen(at("halo-ml-1"));
+          key("ArrowLeft"); await ruhig(700); out.linksZu = !view().isContainerOpen(at("halo-ml-1"));
+          key("ArrowRight"); await ruhig(700);
+          const top = await until(() => rowAt(at("halo-ml-1")), 4000), rep = await until(() => rowAt(at("halo-ml-2")), 4000);
+          const reply = r => ({ props: r.dataset.properties, line: cs(r.querySelector("td"), "::before").display, dotLine: cs(r.querySelector("td"), "::after").display,
+            subject: cs(r.querySelector(".thread-card-subject-container")).display, twisty: cs(r.querySelector("button.twisty")).display,
+            sender: Math.round(T(r, ".sender") - T(top, ".sender")), avatar: Math.round(R(r, ".mc-avatar").width / (R(top, ".mc-avatar").width / 44)),
+            avatarMid: Math.round(R(r, ".mc-avatar").left + R(r, ".mc-avatar").width / 2 - (R(top, ".mc-avatar").left + R(top, ".mc-avatar").width / 2)),
+            height: Math.round(r.getBoundingClientRect().height - top.getBoundingClientRect().height), bg: cs(r.querySelector(".card-container")).backgroundColor,
+            sel: r.hasAttribute("data-mc-conv-sel"), radius: cs(r.querySelector(".card-container")).borderEndStartRadius,
+            topLine: cs(r.querySelector(".card-container"), "::before").display, gapTop: Math.round(R(r, ".card-container").top - r.getBoundingClientRect().top) });
+          out.auf = { knob: knob(top), selColor: cs(top.querySelector("button.twisty")).color, senderColor: cs(top.querySelector(".sender")).color, reply: reply(rep) };
+          key("ArrowDown"); await ruhig(700);
+          out.ab = { selected: tree.selectedIndex == at("halo-ml-2"), after: cs(rep.querySelector(".card-container"), "::after").backgroundColor, reply: reply(rep) };
+          tree.selectedIndex = at("halo-ml-3"); tree.focus(); await ruhig(700);
+          out.andere = reply(rep);
+          out.control = (() => { const e = ad.createElement("div"); e.style.background = "var(--mt-control)"; ad.body.append(e); const c = cs(e).backgroundColor; e.remove(); return c; })();
+          out.dark = dark; out.accent = accent;
+          cmd("cmd_collapseAllThreads"); tree.selectedIndex = -1; await ruhig(500);
+          return out;""")
+        z, a, ab, an = res.get("zu") or {}, res.get("auf") or {}, res.get("ab") or {}, res.get("andere") or {}
+        rp = a.get("reply") or {}
+        want = 0.14 if res.get("dark") else 0.06
+        def tint(c):
+            return abs(rgba_alpha(c) - want) < 0.015 and not same_color(c, res.get("control", ""))
+        # ESR liefert für content mit attr() den Ausdruck statt des Werts: dann zählt der Wert am Element
+        count_ok = z.get("count") == '"2"' or (z.get("count") == "attr(data-mc-count)" and z.get("countAttr") == "2")
+        ok = (count_ok and same_color(z.get("color", ""), res.get("accent", "x")) and "matrix" in z.get("rot", "")
+              and abs(z.get("right", 9)) <= 1 and z.get("gap", 0) >= 2 and abs(z.get("subject", 9)) <= 1 and z.get("iconW", 0) >= 14
+              and res.get("rechtsAuf") is True and res.get("linksZu") is True
+              and a.get("knob", {}).get("rot") == "none" and same_color(a.get("selColor", ""), a.get("senderColor", "x"))
+              and "thread-children" in rp.get("props", "") and rp.get("line") == "none" and rp.get("dotLine") == "none"
+              and rp.get("subject") == "none" and rp.get("twisty") == "none" and abs(rp.get("sender", 9)) <= 1
+              and rp.get("avatar") == 36 and abs(rp.get("avatarMid", 9)) <= 1 and rp.get("height") == 0 and rp.get("gapTop") == 0
+              and rp.get("sel") is True and tint(rp.get("bg", "")) and rp.get("radius") == "10px" and rp.get("topLine") == "none"
+              and ab.get("selected") is True and rgba_alpha(ab.get("after", "rgba(0, 0, 0, 0)")) == 1 and tint((ab.get("reply") or {}).get("bg", ""))
+              and (ab.get("reply") or {}).get("radius") == "10px" and an.get("radius") == "10px"
+              and an.get("sel") is False and same_color(an.get("bg", ""), res.get("control", "x")) and rgba_alpha(an.get("bg", "rgba(0, 0, 0, 0)")) > 0)
+        return ok, f"{res}"
+    check("Mailliste: aufgeklappte Unterhaltung mit Zahl und Pfeil im Kreis rechts, Antworten ohne Betreff und Einzug, Bild 36 px, gemeinsame Fläche (Akzent bei gewählter Unterhaltung, sonst grau), Tastatur klappt auf und zu", conversation_open, results)
 
     def conversation_fast_switch():
         # schnelles Durchklicken: Konversation verlassen, solange ihre Mailansicht noch lädt – die Karten
@@ -5469,45 +5539,80 @@ def compose_checks(m, results):
     check("Verfassen: Empfänger-Pillen dunkel heller als die Fläche; Auswahl und Warnfarbe ungültiger Adressen bleiben", pill_color, results)
 
     def compose_header_symbols():
-        # Kopfzeilen: „…“ (halo-Symbol) statt » als runder Symbolknopf 24 px (in Ruhe ohne Fläche, unter der Maus grau),
-        # öffnet weiter das Menü der weiteren Kopfzeilen; Entfernen als grauer Kreis 16 px mit ausgespartem halo-× rechts
-        # am Ende der Zeile, weiter nur unter der Maus sichtbar und weiter wirksam; Beschriftungen bleiben bündig mit „From“
+        # Kopfzeilen wie beim Mac (Variante B, Maintainer 21.11.2026: „variante B“): keine Knöpfe in den Kopfzeilen
+        # (Thunderbirds Cc, Bcc und „…“ sind weg), Cc immer als eigene Zeile ohne × (auch nachdem Thunderbird sie leer
+        # ausblenden will); Bcc, Reply-To, Newsgroup und Followup-To über Häkchen-Punkte im Menü View, eine eingeschaltete
+        # Zeile bleibt für die nächste Mail eingeschaltet (Einstellung), Ausschalten blendet sie wieder aus; Thunderbirds
+        # Punkte „To/Cc/Bcc Field“ sind ausgeblendet. Entfernen als grauer Kreis 16 px mit ausgespartem halo-× rechts am
+        # Ende der Zeile, nur unter der Maus, schaltet die Zeile auch für die nächste Mail aus; Beschriftungen bündig
         res = m.js(COMPOSE_CHECK_JS + r"""
-          return await withCompose({}, async (cw, cd) => {
-            const R = e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; };
-            const btn = cd.getElementById("extraAddressRowsMenuButton"), img = btn.querySelector("img"), b = R(btn);
-            const out = { more: { w: b.w, h: b.h, radius: csOf(btn).borderTopLeftRadius, rest: csOf(btn).backgroundColor, content: csOf(img).content,
-                                  control: colorOf(cd, "var(--mt-control)", "backgroundColor") } };
-            InspectorUtils.addPseudoClassLock(btn, ":hover"); await ruhig(200);
-            out.more.hover = csOf(btn).backgroundColor; InspectorUtils.removePseudoClassLock(btn, ":hover");
-            const menu = cd.getElementById("extraAddressRowsMenu");
-            btn.click(); out.more.menu = await till(() => menu.state == "open" && "open", 3000) || menu.state; menu.hidePopup(); await ruhig(300);
-            cw.showAndFocusAddressRow("addressRowReply"); await ruhig(500); cd.getElementById("msgSubject").focus(); await ruhig(400);
+          const P = "extensions.mailcards.composeRow.";
+          for (const k of ["bcc", "replyTo", "newsgroups", "followupTo"]) Services.prefs.clearUserPref(P + k);
+          const R = e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; };
+          const shown = (cd, id) => !cd.getElementById(id).classList.contains("hidden") && vis(cd.getElementById(id));
+          const out = {};
+          out.first = await withCompose({}, async (cw, cd) => {
+            const o = { extra: vis(cd.getElementById("extraAddressRowsArea")), buttons: [...cd.querySelectorAll("#MsgHeadersToolbar .recipient-button, #extraAddressRowsMenuButton")].filter(vis).map(b => b.id),
+                        cc: shown(cd, "addressRowCc"), bcc: shown(cd, "addressRowBcc"), reply: shown(cd, "addressRowReply"),
+                        ccX: csOf(cd.querySelector("#addressRowCc .remove-field-button")).visibility };
+            // Thunderbird blendet ein leeres Cc aus (letzter Empfänger entfernt, Rücktaste): Cc bleibt
+            cw.addressRowSetVisibility(cd.getElementById("addressRowCc"), false); await ruhig(300); o.ccAfterHide = shown(cd, "addressRowCc");
+            // Tab-Reihenfolge wie bisher (Notiz 17.11.2026): To, Cc, Subject (Bcc aus)
+            cd.getElementById("toAddrInput").focus(); await ruhig(200); o.tab = [];
+            for (let i = 0; i < 2; i++) { Services.focus.moveFocus(cw, null, Services.focus.MOVEFOCUS_FORWARD, 0); await ruhig(150); o.tab.push(cd.activeElement?.id); }
+            const popup = cd.getElementById("menu_View_Popup");
+            popup.dispatchEvent(new cw.Event("popupshowing"));
+            const item = id => cd.getElementById("mcShow-" + id);
+            o.items = ["addressRowBcc", "addressRowReply", "addressRowNewsgroups", "addressRowFollowup"].map(id => item(id) && [item(id).getAttribute("label"), item(id).getAttribute("type"), item(id).getAttribute("checked")]);
+            o.tbHidden = ["menu_showToField", "menu_showCcField", "menu_showBccField"].map(id => cd.getElementById(id)?.hidden);
+            item("addressRowBcc").doCommand(); await ruhig(400);
+            popup.dispatchEvent(new cw.Event("popupshowing"));
+            o.bccOn = [shown(cd, "addressRowBcc"), Services.prefs.getBoolPref(P + "bcc", false), item("addressRowBcc").getAttribute("checked")];
+            // Reply-To über View einschalten, dann mit dem × wieder entfernen
+            item("addressRowReply").doCommand(); await ruhig(500); cd.getElementById("msgSubject").focus(); await ruhig(400);
             const row = cd.getElementById("addressRowReply"), rm = row.querySelector(".remove-field-button"), col = rm.parentElement;
             const r = R(rm), rr = R(row), lab = R(row.querySelector(".address-label-container > label")), from = R(cd.getElementById("identityLabel"));
-            out.remove = { w: r.w, h: r.h, radius: csOf(rm).borderTopLeftRadius, bg: csOf(rm).backgroundColor, content: csOf(rm.querySelector("img")).content,
-                           tertiary: colorOf(cd, "var(--mt-text-tertiary)", "backgroundColor"), fromRowEnd: Math.round((rr.r - r.r) * 10) / 10,
-                           afterLabel: r.l > lab.r, labelLeft: Math.round((lab.l - from.l) * 10) / 10, rest: csOf(col).opacity };
+            o.remove = { w: r.w, h: r.h, radius: csOf(rm).borderTopLeftRadius, bg: csOf(rm).backgroundColor, content: csOf(rm.querySelector("img")).content,
+                         tertiary: colorOf(cd, "var(--mt-text-tertiary)", "backgroundColor"), fromRowEnd: Math.round((rr.r - r.r) * 10) / 10,
+                         afterLabel: r.l > lab.r, labelLeft: Math.round((lab.l - from.l) * 10) / 10, rest: csOf(col).opacity };
             InspectorUtils.addPseudoClassLock(row, ":hover"); col.style.transition = "none"; await ruhig(200);
-            out.remove.hover = csOf(col).opacity; InspectorUtils.removePseudoClassLock(row, ":hover"); col.style.transition = "";
+            o.remove.hover = csOf(col).opacity; InspectorUtils.removePseudoClassLock(row, ":hover"); col.style.transition = "";
             rm.click(); await ruhig(500);
-            out.remove.removed = row.classList.contains("hidden") || row.hidden || R(row).h == 0;
-            return out; });""")
-        mo, rm = res.get("more", {}), res.get("remove", {})
-        ok = (mo.get("w") == 24 and mo.get("h") == 24 and mo.get("radius") == "50%" and "more.svg" in mo.get("content", "")
-              and same_color(mo.get("rest"), "rgba(0, 0, 0, 0)") and same_color(mo.get("hover"), mo.get("control")) and mo.get("menu") == "open"
+            o.remove.removed = row.classList.contains("hidden") || R(row).h == 0;
+            o.remove.pref = Services.prefs.getBoolPref(P + "replyTo", true);
+            return o; });
+          // nächste Mail: Bcc gemerkt, im Menü wieder aus
+          out.second = await withCompose({}, async (cw, cd) => {
+            const o = { bcc: shown(cd, "addressRowBcc"), reply: shown(cd, "addressRowReply") };
+            cd.getElementById("mcShow-addressRowBcc").doCommand(); await ruhig(400);
+            o.bccOff = [shown(cd, "addressRowBcc"), Services.prefs.getBoolPref(P + "bcc", true)];
+            return o; });
+          out.third = await withCompose({}, async (cw, cd) => ({ bcc: shown(cd, "addressRowBcc") }));
+          for (const k of ["bcc", "replyTo", "newsgroups", "followupTo"]) Services.prefs.clearUserPref(P + k);
+          return out;""")
+        f, sc, th = res.get("first", {}), res.get("second", {}), res.get("third", {})
+        rm = f.get("remove", {})
+        items = f.get("items") or []
+        ok = (not f.get("extra") and not f.get("buttons") and f.get("cc") and not f.get("bcc") and not f.get("reply")
+              and f.get("ccX") == "hidden" and f.get("ccAfterHide") and f.get("tab") == ["ccAddrInput", "msgSubject"]
+              and len(items) == 4 and all(i and i[1] == "checkbox" and i[0] for i in items)
+              and all(i and i[2] != "true" for i in items) and f.get("tbHidden") == [True, True, True]
+              and f.get("bccOn") == [True, True, "true"]
               and rm.get("w") == 16 and rm.get("h") == 16 and rm.get("radius") == "50%" and "close-12.svg" in rm.get("content", "")
               and same_color(rm.get("bg"), rm.get("tertiary")) and 0 <= rm.get("fromRowEnd", 99) <= 8 and rm.get("afterLabel")
-              and abs(rm.get("labelLeft", 99)) <= 0.5 and rm.get("rest") == "0" and rm.get("hover") == "1" and rm.get("removed"))
+              and abs(rm.get("labelLeft", 99)) <= 0.5 and rm.get("rest") == "0" and rm.get("hover") == "1" and rm.get("removed")
+              and rm.get("pref") is False
+              and sc.get("bcc") and not sc.get("reply") and sc.get("bccOff") == [False, False] and th.get("bcc") is False)
         return ok, f"{res}"
-    check("Verfassen: weitere Kopfzeilen über „…“ als runden Symbolknopf, Entfernen als grauer Kreis mit × rechts am Ende der Zeile (nur unter der Maus), Beschriftungen bündig", compose_header_symbols, results)
+    check("Verfassen: keine Knöpfe in den Kopfzeilen, Cc immer als eigene Zeile ohne ×; Bcc, Reply-To, Newsgroup und Followup-To über das Menü View (gemerkt für die nächste Mail); Entfernen als grauer Kreis mit × rechts am Ende der Zeile (nur unter der Maus), Beschriftungen bündig", compose_header_symbols, results)
 
     def compose_header_rows():
         # Kopfzeilen wie beim Mac (Variante A, Maintainer 15.11.2026): kein Fenstertitel im Fenster (der Titel bleibt
         # für Fensterliste und Menü „Window“), Reihenfolge To, Cc, Bcc, Subject, From; jede Zeile 37 px mit Haarlinie
         # 20 px vom Rand bis zum rechten Rand; Beschriftung und Wert jeder Zeile auf derselben Höhe mittig in der
-        # Zeile; Cc/Bcc rechts in der To-Zeile; ohne Formatleiste keine zweite Linie unter From (nur die Darstellung ist umgestellt, die Reihenfolge im Dokument und
-        # damit Tab bleiben Thunderbirds). Mit HALO_SHOTS zusätzlich Bilder des Fensters ohne und mit Cc/Bcc.
+        # Zeile; Cc immer als eigene Zeile unter To (Variante B, 21.11.2026), keine Knöpfe rechts in der To-Zeile; ohne
+        # Formatleiste keine zweite Linie unter From (nur die Darstellung ist umgestellt, die Reihenfolge im Dokument und
+        # damit Tab bleiben Thunderbirds). Mit HALO_SHOTS zusätzlich Bilder des Fensters ohne und mit Bcc.
         shots = os.environ.get("HALO_SHOTS", "")
         res = m.js(COMPOSE_CHECK_JS + r"""
           const shots = %s;
@@ -5520,10 +5625,12 @@ def compose_checks(m, results):
               const blob = await new Promise(r => c.toBlob(r)); await IOUtils.write(PathUtils.join(shots, `verfassen-kopfzeilen-${name}-${dark ? "dunkel" : "hell"}.png`), new Uint8Array(await blob.arrayBuffer())); };
             const tl = cd.getElementById("titlebar-title-label"), bar = R(cd.getElementById("MsgHeadersToolbar"));
             const out = { title: { vis: tl && vis(tl) ? csOf(tl).visibility : null, doc: cd.title } };
-            const extra = cd.getElementById("extraAddressRowsArea"), toRow = cd.getElementById("addressRowTo");
-            out.extra = vis(extra) ? { mid: r1(mid(extra) - (R(toRow).t + R(toRow).h / 2)), inRow: R(extra).l > R(toRow.querySelector(".address-container mail-address-pill")).r } : null;
-            await shoot("ohne-cc");
-            cw.showAndFocusAddressRow("addressRowCc"); cw.showAndFocusAddressRow("addressRowBcc"); await ruhig(600);
+            const toRow = cd.getElementById("addressRowTo"), ccRow = cd.getElementById("addressRowCc");
+            // Cc steht von Anfang an da (ohne Einblenden), direkt unter To; keine Knöpfe rechts in der To-Zeile
+            out.ccFirst = { shown: !ccRow.classList.contains("hidden") && vis(ccRow), below: r1(R(ccRow).t - R(toRow).b),
+                            buttons: [...cd.querySelectorAll("#MsgHeadersToolbar .recipient-button, #extraAddressRowsMenuButton")].filter(vis).length };
+            await shoot("neu");
+            cw.showAndFocusAddressRow("addressRowBcc"); await ruhig(600);
             cd.getElementById("msgSubject").focus(); await ruhig(400);
             const rowOf = { to: toRow, cc: cd.getElementById("addressRowCc"), bcc: cd.getElementById("addressRowBcc"),
                             subject: cd.getElementById("subject-box"), from: cd.getElementById("top-gradient-box") };
@@ -5540,7 +5647,7 @@ def compose_checks(m, results):
             // ohne Formatleiste (Standard) keine zweite Linie unter der Haarlinie von From
             const box = cd.getElementById("FormatToolbox");
             out.fmtLine = csOf(box).borderBottomStyle == "none" ? 0 : parseFloat(csOf(box).borderBottomWidth);
-            await shoot("mit-cc-bcc");
+            await shoot("mit-bcc");
             return out; });""" % json.dumps(shots))
         t, rows = res.get("title", {}), res.get("rows", {})
         order = [rows.get(k, {}).get("top", 0) for k in ("to", "cc", "bcc", "subject", "from")]
@@ -5549,11 +5656,50 @@ def compose_checks(m, results):
         rows_ok = all(abs(r.get("h", 0) - 37) <= 0.5 and r.get("line") and abs(r.get("inset", 0) - 20) <= 0.5 and abs(r.get("toRight", 9)) <= 0.5
                       and abs(r.get("lab", 9)) <= 1 and abs(r.get("val", 9)) <= 1 and same_color(r.get("labCol"), res.get("secondary"))
                       for r in rows.values()) and len(rows) == 5
-        ex = res.get("extra") or {}
-        ok = (title_ok and rows_ok and order == sorted(order) and len(set(order)) == 5 and abs(ex.get("mid", 9)) <= 1 and ex.get("inRow")
-              and res.get("fmtLine") == 0)
+        cf = res.get("ccFirst") or {}
+        ok = (title_ok and rows_ok and order == sorted(order) and len(set(order)) == 5 and cf.get("shown") and abs(cf.get("below", 9)) <= 0.5
+              and cf.get("buttons") == 0 and res.get("fmtLine") == 0)
         return ok, f"{res}"
-    check("Verfassen: kein Fenstertitel; Kopfzeilen To, Cc, Bcc, Subject, From je 37 px mit Haarlinie ab 20 px, Beschriftung und Wert mittig in der Zeile, Cc/Bcc rechts in der To-Zeile, ohne Formatleiste keine zweite Linie", compose_header_rows, results)
+    check("Verfassen: kein Fenstertitel; Kopfzeilen To, Cc, Bcc, Subject, From je 37 px mit Haarlinie ab 20 px, Beschriftung und Wert mittig in der Zeile, Cc von Anfang an als eigene Zeile unter To ohne Knöpfe, ohne Formatleiste keine zweite Linie", compose_header_rows, results)
+
+    def compose_toolbar_line():
+        # Ampel, Kapseln und Senden wie beim Mac (Maintainer 21.11.2026: „pixelgenau hier die positionierung von apple mail
+        # (screenshot 2) übernehmen“): Mitte der Kapseln und des Senden-Knopfs 26 px unter der Oberkante, Senden-Gruppe
+        # (Knopf und Pfeil „Später senden“) endet 8 px vor dem rechten Rand, die Ampel mit der Mitte 26 px von oben und
+        # von links (die Ampel zeichnet macOS auf das Element mit -moz-window-button-box: Knöpfe 14 px, senkrecht mittig;
+        # am Bild des Testfensters nachgemessen 2.12.2026); keine Kapsel unter der Ampel, auch schmal. Ein Klick in den
+        # oberen Teil einer Kapsel trifft die Kapsel (nicht den leeren Titelstreifen). Unter Windows und Linux zeichnet
+        # das System die Titelleiste: dort nur Kapseln und Senden auf einer Linie und der Klick
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const mac = Services.appinfo.OS == "Darwin";
+          return await withCompose({}, async (cw, cd) => {
+            const R = e => e.getBoundingClientRect(), r1 = x => Math.round(x * 10) / 10;
+            const bar = cd.getElementById("composeToolbar2"), send = cd.getElementById("button-send"), later = cd.getElementById("mcSendLater");
+            const caps = [...bar.querySelectorAll(":scope > toolbarbutton")].filter(b => vis(b) && b != send && b != later);
+            const bb = cd.querySelector("#titlebar .titlebar-buttonbox");
+            const measure = () => { const t = R(bar);
+              const o = { caps: caps.map(c => r1(R(c).top + R(c).height / 2 - t.top)), send: r1(R(send).top + R(send).height / 2 - t.top),
+                          groupEnd: r1(cw.innerWidth - Math.max(R(send).right, later && vis(later) ? R(later).right : 0)),
+                          firstCap: r1(Math.min(...caps.map(c => R(c).left))), overflow: bar.scrollWidth - bar.clientWidth,
+                          lastCapToSend: r1(R(send).left - Math.max(...caps.map(c => R(c).right))) };
+              if (mac && bb && vis(bb)) { const b = R(bb); o.light = [r1(b.left + 7), r1(b.top + b.height / 2)]; o.lightsEnd = r1(b.left + 14 + 2 * 20); }
+              return o; };
+            const out = { mac, wide: measure() };
+            const c = caps[1] || caps[0], cr = R(c), hit = cd.elementFromPoint(cr.left + cr.width / 2, cr.top + 4);
+            out.hit = !!hit && (hit == c || c.contains(hit));
+            cw.resizeTo(600, 700); await till(() => cw.innerWidth == 600, 3000); await ruhig(900);
+            out.narrow = measure();
+            return out; });""")
+        ok = res.get("hit")
+        for k in ("wide", "narrow"):
+            o = res.get(k, {})
+            ok = ok and all(abs(c - o.get("send", 0)) <= 0.5 for c in o.get("caps", [9])) and o.get("overflow", 9) <= 1 and o.get("lastCapToSend", -1) >= 4
+            if res.get("mac"):
+                lt = o.get("light") or [0, 0]
+                ok = (ok and abs(o.get("send", 0) - 26) <= 0.5 and abs(o.get("groupEnd", 0) - 8) <= 0.5
+                      and abs(lt[0] - 26) <= 0.5 and abs(lt[1] - 26) <= 0.5 and o.get("firstCap", 0) >= o.get("lightsEnd", 999) + 6)
+        return ok, f"{res}"
+    check("Verfassen: Ampel (Mac), Kapseln und Senden auf einer Linie 26 px unter der Oberkante, Ampel 26 px vom linken Rand, Senden-Gruppe 8 px vor dem rechten Rand, keine Kapsel unter der Ampel; Klick oben in die Kapsel trifft sie", compose_toolbar_line, results)
 
     def compose_no_title():
         # Kein Titeltext („Write: …“) im Verfassen-Fenster (Maintainer 19.11.2026: „das fenster hat eine überschrift
@@ -5569,6 +5715,28 @@ def compose_checks(m, results):
         ok = (lab is None or not lab.get("shown") or lab.get("visibility") == "hidden") and "Halo Entwurf Titel" in res.get("doc", "")
         return ok, f"{res}"
     check("Verfassen: kein Titeltext im Fenster, der Fenstertitel bleibt für Fensterliste und Menü „Window“", compose_no_title, results)
+
+    def compose_empty_statusbar():
+        # Leere Statusleiste unten ohne Strich und Streifen (Maintainer 1.12.2026 im Gesprächskanal designer: Frage nach
+        # dem waagrechten Strich unten im Verfassen-Fenster; Soll des Designers): der Text reicht bis zum Fensterrand.
+        # Meldungstext oder Fortschritt (Senden, Speichern) bringen die Leiste wie bisher zurück, 22 px mit Haarlinie oben.
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          return await withCompose({}, async (cw, cd) => {
+            const sb = cd.getElementById("status-bar"), text = cd.getElementById("statusText"), prog = cd.getElementById("compose-progressmeter");
+            const meas = () => { const s = csOf(sb), r = sb.getBoundingClientRect();
+              return { display: s.display, h: r.height, gap: Math.round((cw.innerHeight - r.bottom) * 10) / 10,
+                       border: parseFloat(s.borderTopWidth), line: /^linear-gradient/.test(s.backgroundImage) }; };
+            const out = { empty: meas() };
+            text.textContent = "Halo Statustext"; await ruhig(300); out.text = meas();
+            text.textContent = ""; await ruhig(300); out.cleared = meas();
+            prog.hidden = false; prog.value = 40; await ruhig(300); out.progress = meas();
+            prog.hidden = true; sb.hidden = true; await ruhig(300); out.off = meas(); sb.hidden = false;
+            return out; });""")
+        shown = lambda o: o.get("display") != "none" and abs(o.get("h", 0) - 22) <= 0.5 and o.get("gap", 9) <= 0.5 and o.get("line") and o.get("border", 9) == 0
+        ok = (all(res.get(k, {}).get("display") == "none" for k in ("empty", "cleared", "off"))
+              and shown(res.get("text", {})) and shown(res.get("progress", {})))
+        return ok, f"{res}"
+    check("Verfassen: leere Statusleiste unsichtbar (kein Strich unten), mit Meldung oder Fortschritt 22 px mit Haarlinie oben", compose_empty_statusbar, results)
 
     def compose_find_bar():
         res = m.js(COMPOSE_CHECK_JS + FIND_SHAPE_JS + r"""
@@ -5725,6 +5893,75 @@ def compose_checks(m, results):
               and fw["bar"] == "2px" and not fw["modified"] and at["w"] == 96 and at["icon"] == 32 and at["src"])
         return ok, f"{res}"
     check("Verfassen wie Apple Mail: Symbole mittig, Senden rund rechts, „Aa“ für die Formatleiste, Bezeichnungen links, Absender-Menü mit 24-px-Zeilen; Weiterleitung mit Apple-Kopf; Anhänge als Kacheln", apple_compose, results)
+
+    def compose_identity_dots():
+        # Kontopunkt vor dem Absender (GitHub #74): 8-px-Punkt, 7 px bis zur Adresse, in derselben Farbe wie der Punkt
+        # des Kontos in der Ordnerliste – auch ohne in Thunderbird gesetzte Kontofarbe (vorher Thunderbirds 6-px-Punkt
+        # in Systemblau, 1 px Abstand, nur mit gesetzter Farbe). Im Menü vor jeder Adresse derselbe Punkt; „Lokale
+        # Ordner“ ohne Punkt, aber mit freigehaltenem Platz (Adressen bündig); Wechsel des Absenders färbt das Feld um
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const { FolderTreeProperties } = ChromeUtils.importESModule("resource:///modules/FolderTreeProperties.sys.mjs");
+          const made = [];
+          for (const [n, col] of [["Halo Punkt Eins", null], ["Halo Punkt Zwei", "#ff8a00"]]) {
+            const srv = MailServices.accounts.createIncomingServer("nobody", n.replace(/ /g, "-").toLowerCase() + ".invalid", "rss");
+            srv.prettyName = n; srv.doBiff = false;
+            const a = MailServices.accounts.createAccount(); a.incomingServer = srv;
+            const id = MailServices.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = n.split(" ").pop().toLowerCase() + "@example.invalid"; a.addIdentity(id);
+            if (col) FolderTreeProperties.setColor(srv.rootFolder.URI, col);
+            made.push({ a, id, n });
+          }
+          const before = new Set(Services.wm.getEnumerator("msgcompose"));
+          let cw = null;
+          try {
+            // Ordnerliste: Farbe der Kontopunkte derselben Konten (Maßstab, G14)
+            const a3 = tm.currentAbout3Pane;
+            const folderColor = n => [...a3.document.querySelectorAll("#folderTree li[style*='--mc-acc']")].find(li => li.querySelector(":scope > .container .name")?.textContent.trim() == n)?.style.getPropertyValue("--mc-acc");
+            await till(() => made.every(x => folderColor(x.n)), 4000);
+            const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+            const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+            fields.to = "Anna Beispiel <anna@example.invalid>"; fields.subject = "Halo Kontopunkt"; fields.body = "<p>Hallo</p>";
+            params.composeFields = fields; params.identity = made[0].id; params.format = Ci.nsIMsgCompFormat.HTML;
+            MailServices.compose.OpenComposeWindowWithParams(null, params);
+            cw = await till(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !before.has(x) && x.document.readyState == "complete" && x.gMsgCompose), 12000);
+            if (!cw) return { open: false };
+            const cd = cw.document, list = cd.getElementById("msgIdentity");
+            await till(() => list.style.getPropertyValue("--mc-acc"), 6000); await ruhig(600);
+            const before_ = el => [...InspectorUtils.getChildrenForNode(el, true, false)].find(k => k.nodeName == "_moz_generated_content_before");
+            const r1 = v => Math.round(v * 10) / 10;
+            const field = () => { const lb = list.shadowRoot.querySelector('[part~="label-box"]'), lab = list.shadowRoot.querySelector('[part~="label"]');
+              const d = before_(lb)?.getBoundingClientRect(), l = lab.getBoundingClientRect(), s = cw.getComputedStyle(lb, "::before");
+              return d ? { size: [r1(d.width), r1(d.height)], gap: r1(l.left - d.right), mid: r1((d.top + d.height / 2) - (l.top + l.height / 2)), color: s.backgroundColor, radius: s.borderTopLeftRadius } : { size: null, display: s.display }; };
+            const out = { open: true, folder: made.map(x => colorOf(cd, folderColor(x.n) || "transparent", "backgroundColor")), field: field() };
+            list.open = true;
+            out.popup = !!(await till(() => list.menupopup.state == "open", 3000)); await ruhig(400);
+            out.items = [...list.menupopup.children].filter(e => e.localName == "menuitem" && e.hasAttribute("accountkey")).map(it => {
+              const d = before_(it)?.getBoundingClientRect(), t = it.querySelector(".menu-text").getBoundingClientRect(), s = cw.getComputedStyle(it, "::before");
+              return { key: it.getAttribute("identitykey"), size: d ? [r1(d.width), r1(d.height)] : null, gap: d ? r1(t.left - d.right) : null, textX: r1(t.left - it.getBoundingClientRect().left),
+                       color: s.backgroundColor, vis: s.visibility, radius: s.borderTopLeftRadius }; });
+            // anderen Absender wählen: das Feld nimmt dessen Farbe
+            const second = [...list.menupopup.children].find(e => e.getAttribute("identitykey") == made[1].id.key);
+            list.open = false; await till(() => list.menupopup.state == "closed", 3000);
+            list.selectedItem = second; cw.LoadIdentity(false); await ruhig(400);
+            out.switched = field();
+            return out;
+          } finally {
+            if (cw && !cw.closed) await closeCompose(cw);
+            for (const x of made) { try { FolderTreeProperties.setColor(x.a.incomingServer.rootFolder.URI, null); } catch {} MailServices.accounts.removeAccount(x.a, true); }
+            await ruhig(600);
+          }""")
+        if not res.get("open"):
+            return False, f"{res}"
+        f, s, its = res["field"], res["switched"], res.get("items") or []
+        dotted = [x for x in its if rgba_alpha(x["color"]) > 0]
+        ok = (all(rgba_alpha(c) > 0 for c in res["folder"])
+              and f["size"] == [8, 8] and abs(f["gap"] - 7) <= 0.5 and abs(f["mid"]) <= 1 and f["radius"] == "50%" and same_color(f["color"], res["folder"][0])
+              and s["size"] == [8, 8] and same_color(s["color"], res["folder"][1])
+              and res["popup"] and len(dotted) >= 2 and len(its) >= 3
+              and all(x["size"] == [8, 8] and abs(x["gap"] - 7) <= 0.5 and x["vis"] == "visible" and x["radius"] == "50%" for x in its)
+              and len({x["textX"] for x in its}) == 1
+              and any(same_color(x["color"], res["folder"][0]) for x in dotted) and any(same_color(x["color"], res["folder"][1]) for x in dotted))
+        return ok, f"{res}"
+    check("Verfassen: Kontopunkt vor dem Absender und vor jeder Adresse im Menü, 8 px, 7 px bis zur Adresse, Farbe wie in der Ordnerliste (auch ohne gesetzte Kontofarbe); Lokale Ordner ohne Punkt, Adressen bündig (GitHub #74)", compose_identity_dots, results)
 
     def forward_keeps_typing():
         # Weiterleiten: wer tippt, bevor der Weiterleitungskopf umgebaut ist, verliert die Änderung nicht – die Mail bleibt
@@ -12243,8 +12480,11 @@ def calendar_checks(m, results):
             const out = { C, title: !!d.getElementById("mcAgendaTitle"),
               head: [w.getComputedStyle(name).color, w.getComputedStyle(name).fontWeight, w.getComputedStyle(year).color,
                      w.getComputedStyle(mm.querySelector(".months-back-button")).color, w.getComputedStyle(mm.querySelector(".months-forward-button")).color],
-              // zwischen Mini-Kalender und Liste steht nichts mehr (die Karte beginnt 8 px unter der Linie)
-              gap: Math.round(agenda.getBoundingClientRect().top - d.getElementById("agenda-container").getBoundingClientRect().top) };
+              // zwischen Mini-Kalender und Liste steht nur noch „Today“ (keine Monatszeile), die Karte beginnt
+              // höchstens 12 px darunter bzw. unter der Linie
+              between: [...d.getElementById("agenda-container").children].filter(k => k != agenda && k.compareDocumentPosition(agenda) & 4 && k.getBoundingClientRect().height > 0).map(k => k.id),
+              gap: Math.round(agenda.getBoundingClientRect().top - (d.getElementById("mcTodayTitle")?.closest("#agenda-container")
+                ? d.getElementById("mcTodayTitle").getBoundingClientRect().bottom : d.getElementById("agenda-container").getBoundingClientRect().top)) };
             // Mini-Kalender: Farben je Spalte bei Wochenbeginn Sonntag (0) und Montag (1); die 2. und 3. Woche liegen
             // immer ganz im Monat, genommen wird die ohne heute (rot)
             out.days = {};
@@ -12282,7 +12522,7 @@ def calendar_checks(m, results):
         longs = res.get("long") or []
         ok = (res.get("title") is False and bool(C) and C.get("fourth") not in (C.get("third"), C.get("text"), "")
               and res.get("head") == [C["second"], "600", C["second"], C["second"], C["second"]]
-              and 0 <= (res.get("gap") or -1) <= 12
+              and 0 <= (res.get("gap") or -1) <= 12 and res.get("between") == ["mcTodayTitle"]
               and len(days) == 4 and all(v["ok"] and v["we"] == 2 and v["other"] == C["fourth"] for v in days.values())
               and [v["wkst"] for v in days.values()] == ["0", "0", "1", "1"]
               and sorted(x["allDay"] for x in longs) == [False, True]
@@ -14906,7 +15146,10 @@ def schrift_checks(m, results):
         res2 = m.js(COMPOSE_CHECK_JS + SCHRIFT_JS + r"""
           return await withCompose({ subject: "Halo Schrift" }, async (cw, cd) => {
             const ed = await till(() => { const e = cd.getElementById("messageEditor")?.contentDocument; return e?.body?.textContent.includes("Hallo") && e; }, 6000);
-            const cprobe = () => ({ cc: used(cd.getElementById("addr_ccShowAddressRowButton")), body: used(ed.body) });
+            // (Probe-Text in der Beschriftungsspalte der Cc-Zeile: die Beschriftungen selbst zeichnen ihr value-Attribut)
+            const probe = cd.createElementNS("http://www.w3.org/1999/xhtml", "span"); probe.textContent = "Cc";
+            cd.getElementById("ccAddrLabel").parentElement.append(probe);
+            const cprobe = () => ({ cc: used(probe), body: used(ed.body) });
             const out = { plain: cprobe(), mtFont: cw.getComputedStyle(cd.documentElement).getPropertyValue("--mt-font").trim(),
                           inputFont: cw.getComputedStyle(cd.getElementById("msgSubject")).fontFamily };
             try {
@@ -17150,15 +17393,19 @@ def run_checks(m, version, profile, results):
           }
           return out;""")
         def good(o):
-            want = 44 * o.get("scale", 1)
+            # Antwort in der aufgeklappten Unterhaltung (bm-k2): Bild 36 px auf der Mitte des 44-px-Bilds, Text bleibt
+            # bündig, also 4 px mehr Abstand (Variante A2, Maintainer 1.12.2026)
+            sc = o.get("scale", 1)
             rows = [o.get(i) or {} for i in ("bm-un", "bm-rp", "bm-fw", "bm-k1", "bm-k2")]
-            return (all(r.get("size") and all(abs(v - want) <= 1 for v in r["size"]) and abs(r.get("mid", 99)) <= 0.5
-                        and abs(r.get("gap", 99) - 10) <= 3 for r in rows)
+            want = lambda j: (36 if j == 4 else 44) * sc
+            gap = lambda j: 10 + (4 * sc if j == 4 else 0)
+            return (all(r.get("size") and all(abs(v - want(j)) <= 1 for v in r["size"]) and abs(r.get("mid", 99)) <= 0.5
+                        and abs(r.get("gap", 99) - gap(j)) <= 3 for j, r in enumerate(rows))
                     and all(r.get("mark") is not None and abs(r["mark"]) <= 0.6 for r in rows if r is not rows[3]))
         n, s, g = res.get("normal") or {}, res.get("auswahl") or {}, res.get("gross") or {}
         ok = good(n) and good(s) and s.get("sel") and good(g) and g.get("scale", 1) > 1.05
         return ok, f"{res}"
-    check("Mailliste: Absenderbild 44 px (wächst mit der Schrift) genau senkrecht mittig in der Karte, auch ausgewählt, Punkt und Pfeile links auf der Bildmitte, auch in der aufgeklappten Unterhaltung", card_avatar_centered, results)
+    check("Mailliste: Absenderbild 44 px (wächst mit der Schrift, Antworten einer aufgeklappten Unterhaltung 36 px) genau senkrecht mittig in der Karte, auch ausgewählt, Punkt und Pfeile links auf der Bildmitte, auch in der aufgeklappten Unterhaltung", card_avatar_centered, results)
 
     def list_date_future():
         # Datum in der Mailliste: heute nur die Uhrzeit, in der Zukunft (falsche Uhr,
@@ -17913,15 +18160,24 @@ def run_checks(m, version, profile, results):
     check("Mailkopf: setzt ein Add-on die Uhrzeit an ihren alten Platz, liegt sie nie über dem Ordner (GitHub #52)", header_date_moved, results)
 
     def avatars_plastic():
-        # Absenderkreise plastisch wie die Knöpfe (Variante A, Maintainer 18.11.2026): Mailliste, Mailkopf und
-        # Adressbuch mit Verlauf in drei Stufen, Schatten außen und Auflage (::after) mit Lichtkante oben, Unterkante
-        # und feinem Rand; Fotos mit eigener, neutraler Auflage über dem Bild (Klasse mc-has-img), Initialen ohne
+        # Kontaktbilder wie die aktive Kachel (Variante C, Maintainer 1.12.2026: „ja deine variante c ist gut“):
+        # Mailliste, Mailkopf und Adressbuch mit Verlauf über #A4B4DB (hell und dunkel gleich), Auflage (::after) mit
+        # Lichtkante oben und feiner Kante rundum, keine dunkle Unterkante; Fotos mit eigener, neutraler Auflage
+        # (Klasse mc-has-img); Schatten nach dem Untergrund: weiß bzw. dunkelgrau je Modus, auf der blauen Auswahl
+        # in hell und dunkel derselbe (Mailliste und Adressbuch)
         res = m.js(MESSAGE_JS + r"""
           const info = (win, el) => { if (!el) return null; const cs = win.getComputedStyle(el), af = win.getComputedStyle(el, "::after");
-            return { bg: cs.backgroundImage, shadow: cs.boxShadow, after: af.content, afterPos: af.position, rim: af.boxShadow,
+            return { bg: cs.backgroundImage, bgColor: cs.backgroundColor, shadow: cs.boxShadow, after: af.content, afterPos: af.position, rim: af.boxShadow,
                      w: Math.round(el.getBoundingClientRect().width), afterW: Math.round(parseFloat(af.width) || 0), img: el.classList.contains("mc-has-img") }; };
           const out = {};
+          // ohne Fokus in der Liste messen: hat sie ihn schon (Linux), trägt die gewählte Karte den Auswahl-Schatten
+          a3.document.getElementById("folderTree")?.focus(); await ruhig(300);
+          out.listFocus = !!a3.document.querySelector("#threadTree:focus-within");
           out.list = info(a3, a3.document.querySelector('#threadTree tr[is="thread-card"] .mc-avatar'));
+          // blaue Auswahl: Liste mit Fokus, gewählte Karte
+          a3.threadTree.focus(); await ruhig(300);
+          const selRow = await until(() => a3.document.querySelector('#threadTree:focus-within tr[is="thread-card"].selected .mc-avatar'), 4000).catch(() => null);
+          out.listSel = selRow && { shadow: a3.getComputedStyle(selRow).boxShadow, rowBg: a3.getComputedStyle(selRow.closest(".card-container")).backgroundColor };
           const md = a3.messageBrowser.contentWindow.document;
           out.header = info(a3.messageBrowser.contentWindow, await until(() => md.querySelector("#fromRecipient0 .recipient-avatar.mc-hdr-avatar")));
           // Adressbuch: Kontakt mit Initialen und einer mit Foto (Datei im Profil)
@@ -17943,6 +18199,12 @@ def run_checks(m, version, profile, results):
               if (key == "abPhoto" && av) await bis(() => av.classList.contains("mc-has-img"), "Foto geladen", 4000).catch(() => {});
               out[key] = info(ab, av);
             }
+            // Adressbuch: gewählte Karte mit Fokus in der Liste (blaue Auswahl)
+            const list = ad.getElementById("cards"); list.focus();
+            const idaRow = [...ad.querySelectorAll("#cards tr")].find(r => r.querySelector(".name")?.textContent == "Ida Initial");
+            if (idaRow) list.selectedIndex = idaRow.index; await ruhig(300);
+            const selAv = await until(() => ad.querySelector("#cards:focus-within .card-layout.selected contact-avatar"), 4000).catch(() => null);
+            out.abSel = selAv && { shadow: ab.getComputedStyle(selAv).boxShadow };
             tm.closeTab(tm.currentTabInfo);
           } finally {
             book.deleteCards(cards);
@@ -17953,20 +18215,27 @@ def run_checks(m, version, profile, results):
         def plastic(v, photo):
             if not v:
                 return False
-            # Auflage: drei innere Schatten über dem Kreis, so groß wie der Kreis
-            rim_ok = v["after"] in ('""', "''") and v["afterPos"] == "absolute" and v["rim"].count("inset") == 3 and abs(v["afterW"] - v["w"]) <= 1
-            # Schatten außen (ohne inneren Schatten am Kreis selbst)
-            drop_ok = v["shadow"] != "none" and "inset" not in v["shadow"]
+            # Auflage: Lichtkante oben (Weiß 35 %) und Kante rundum, keine dunkle Unterkante, so groß wie der Kreis
+            rim_ok = (v["after"] in ('""', "''") and v["afterPos"] == "absolute" and v["rim"].count("inset") == 2
+                      and "rgba(255, 255, 255, 0.35) 0px 1px 0px 0px inset" in v["rim"] and "0px -1px" not in v["rim"]
+                      and abs(v["afterW"] - v["w"]) <= 1)
+            # Schatten außen nach dem Untergrund (weiß bzw. dunkelgrau), ohne inneren Schatten am Kreis selbst
+            drop_ok = v["shadow"] == (drop_dark if dark else drop_light)
             if photo:
-                # Foto: neutrale Auflage (hell Unterkante schwarz 13 %, dunkel Rand weiß 12 %)
-                fill_ok = v["img"] and ("rgba(255, 255, 255, 0.12)" in v["rim"] if dark else "rgba(0, 0, 0, 0.13)" in v["rim"])
+                # Foto: neutrale Auflage, Kante schwarz 14 % in beiden Modi
+                fill_ok = v["img"] and "rgba(0, 0, 0, 0.14) 0px 0px 0px 1px inset" in v["rim"]
             else:
-                # Initialen: Verlauf in drei Stufen (heller oben, Mitte #A0B0D6, dunkler unten)
-                fill_ok = not v["img"] and v["bg"].count("rgb") >= 3 and "160, 176, 214" in v["bg"]
+                # Initialen: Verlauf (Licht oben, satter unten) über #A4B4DB, in beiden Modi gleich
+                fill_ok = (not v["img"] and v["bg"].startswith("linear-gradient(rgba(255, 255, 255, 0.14)")
+                           and same_color(v["bgColor"], "rgb(164, 180, 219)"))
             return rim_ok and drop_ok and fill_ok
-        ok = all(plastic(res.get(k), k == "abPhoto") for k in ("list", "header", "abInitials", "abPhoto"))
-        return ok, f"{res}"
-    check("Absenderkreise: plastisch wie die Knöpfe in Mailliste, Mailkopf und Adressbuch (Verlauf, Lichtkante, Unterkante, Schatten), Fotos mit eigener Auflage", avatars_plastic, results)
+        drop_light = "rgba(0, 0, 0, 0.16) 0px 1px 1.5px 0px, rgba(0, 0, 0, 0.09) 0px 2px 4px 0px"
+        drop_dark = "rgba(0, 0, 0, 0.4) 0px 1px 1.5px 0px, rgba(0, 0, 0, 0.2) 0px 2px 4px 0px"
+        drop_sel = "rgba(0, 0, 0, 0.2) 0px 1px 1.5px 0px, rgba(0, 0, 0, 0.1) 0px 2px 4px 0px"
+        sel_ok = all((res.get(k) or {}).get("shadow") == drop_sel for k in ("listSel", "abSel"))
+        ok = all(plastic(res.get(k), k == "abPhoto") for k in ("list", "header", "abInitials", "abPhoto")) and sel_ok
+        return ok, f"auswahl={sel_ok} {res}"
+    check("Absenderkreise: plastisch wie die aktive Kachel in Mailliste, Mailkopf und Adressbuch (Verlauf, Lichtkante, Kante rundum, Schatten nach dem Untergrund, auf der Auswahl hell und dunkel gleich), Fotos mit eigener Auflage", avatars_plastic, results)
 
     def code_banner():
         # Codes in E-Mails (GitHub #54): Bestätigungscode über der Mail mit „Kopieren“ (Baustein des
@@ -19335,6 +19604,59 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Today-Pane: Fläche oben in der Toolbar-Zeile bündig mit der Pane darunter (linke und rechte Kante)", today_top_flush, results)
 
+    def sidebar_ground_tiles():
+        # Seitenleiste Variante C und Kachelspalte höher (Maintainer 23.11.2026, „ja c ist am besten“, Kachelspalte
+        # Variante B „ja“): Ordnerbereich #F9F9FA / #232323, Kachelspalte eine Stufe heller (#FFFFFF / #2A2A2A) mit
+        # leisem Schatten nach rechts auf die Ordner (innen leiser als außen), dunkel mit heller Kante innen am rechten
+        # Rand; gleich eingeblendet und schwebend (G7). Gemessen am Bild unten, weit unter der aktiven Kachel
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        def to(x, y=420):
+            act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        MESS = r"""
+          const zeile = async (x0, y, n) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x0, y, n, 1), 1, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
+            const v = []; for (let i = 0; i < n; i++) v.push([p[i * 4], p[i * 4 + 1], p[i * 4 + 2]]); return v; };
+          const sp = d.getElementById("spacesToolbar").getBoundingClientRect();
+          const x0 = Math.round(sp.right) - 6, y = w.innerHeight - 120;
+          // 6 Punkte Kachelspalte (der letzte ist ihre Trennlinie), dann 40 Punkte Ordnerbereich
+          const v = await zeile(x0, y, 46);
+          return { v, dunkel: w.matchMedia("(prefers-color-scheme: dark)").matches,
+                   tiles: getComputedStyle(d.getElementById("spacesToolbar")).backgroundColor };"""
+        res = {"an": m.js(r"""await toMail(); w.resizeTo(1500, 900); await ruhig(800);
+          if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+            await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(600); }
+          """ + MESS)}
+        m.js(r"""d.getElementById("spacesPinnedButton").click();
+          await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(600); return 1;""")
+        to(400); to(1)
+        res["schwebend"] = m.js(r"""await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); await ruhig(500);""" + MESS)
+        to(900)
+        m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+          d.getElementById("spacesPinnedButton").click();
+          await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); await ruhig(400); return 1;""")
+        dk = res["an"]["dunkel"]
+        grund, kachel = ((35, 35, 35), (42, 42, 42)) if dk else ((249, 249, 250), (255, 255, 255))
+        hell = lambda c: sum(c) / 3
+        bad = []
+        for zust in ("an", "schwebend"):
+            v = res[zust]["v"]
+            if any(abs(a - b) > 1 for a, b in zip(v[0], kachel)):
+                bad.append(f"{zust}: Kachelspalte {v[0]} statt {kachel}")
+            if any(abs(a - b) > 1 for a, b in zip(v[44], grund)):
+                bad.append(f"{zust}: Ordnergrund {v[44]} statt {grund}")
+            tief = hell(v[44]) - hell(v[6])
+            # leiser Schatten: am ersten Punkt der Ordner dunkler als der Grund, nach rechts stetig heller, aber
+            # deutlich leiser als die Kante der Seitenleiste zur Liste (hell 19, dunkel 10 Stufen)
+            if not (3 <= tief <= (14 if not dk else 7)) or any(hell(v[i + 1]) < hell(v[i]) - 1 for i in range(6, 30)):
+                bad.append(f"{zust}: Schatten {tief:.0f} Stufen {[round(hell(c)) for c in v[5:20]]}")
+            if dk and not hell(v[4]) > hell(v[0]) + 5:
+                bad.append(f"{zust}: helle Innenkante fehlt {v[3:6]}")
+        return not bad, f"{bad}; an {[round(hell(c)) for c in res['an']['v'][:20]]}, schwebend {[round(hell(c)) for c in res['schwebend']['v'][:20]]}"
+    check("Seitenleiste: Grund fast weiß (#F9F9FA / #232323), Kachelspalte eine Stufe heller mit leisem Schatten auf die Ordner (dunkel mit heller Innenkante), eingeblendet und schwebend gleich", sidebar_ground_tiles, results)
+
     def area_edges():
         # Kanten zwischen Bereichen (Entscheidung des Maintainers 25.11.2026, Fassung 2): der höhere Bereich wirft einen
         # Schatten auf den tieferen – Seitenleiste auf Liste bzw. Inhalt (bis ganz oben und unten), Mailliste auf Mail,
@@ -19443,6 +19765,158 @@ def run_checks(m, version, profile, results):
             bad.append(f"schwebend {sw}")
         return not bad, f"{bad}; " + ", ".join(f"{k}={res[k]}" for k in namen + ["listeOben", "innen", "ausLeiste"])
     check("Fenster: Kanten zwischen Bereichen mit Schatten des höheren Bereichs (Seitenleiste bis oben und unten, Mailliste auf Mail, Today-Pane auch oben, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
+
+    def today_head_tidy():
+        # Today-Pane-Kopf aufgeräumt (Mac und Windows gleich): oben in der Zeile über der Pane nur der Today-Knopf links
+        # (unter Windows/Linux rechts die Fensterknöpfe), kein Titel, kein „+“; „Today“ (mit Sonne bzw. Wetter) mittig
+        # zwischen Mini-Kalender und Liste und anklickbar; „+“ fest mittig unten in eigenem Streifen unter der Karte –
+        # die Liste rollt darüber, das „+“ bewegt sich dabei nicht (Mail, Aufgaben, Adressbuch, Chat, Einstellungen)
+        # Einstellungen öffnen ohne auf openPreferencesTab() zu warten: seine Zusage erfüllt sich nur beim Laden eines neuen
+        # Tabs – ist aus einer früheren Prüfung schon ein Einstellungen-Tab offen (voller Lauf), wechselt Thunderbird nur
+        # dorthin und die Zusage bleibt für immer offen (unter Linux hing die Prüfung so bis zur Skriptgrenze von 90 s;
+        # mit diesem Warten CI 19.11. Lauf 44567895659 in allen drei Linux-Jobs grün)
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(), added = [];
+          for (let i = 0; i < 36; i++) { const e = new CalEvent(); e.title = "Halo Kopf " + i; e.calendar = c; const s = today(); s.isDate = false; s.hour = 8 + (i % 10); s.day += i % 7;
+            const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en; added.push(await c.addItem(e)); }
+          const out = {};
+          try {
+          const cmd = d.getElementById("calendar_toggle_todaypane_command");
+          const go = { mail: toMail, tasks: async () => tm.openTab("tasks", {}), book: async () => tm.openTab("addressBookTab", {}),
+                       chat: async () => tm.openTab("chat", {}), prefs: async () => { w.openPreferencesTab();
+                         await bis(() => tm.currentTabInfo?.mode?.name == "preferencesTab" && tm.currentTabInfo.browser?.contentDocument?.getElementById("preferencesContainer"), "Einstellungen", 6000); } };
+          const R = e => { const r = e?.getBoundingClientRect(); return r?.width ? r : null; };
+          for (const [name, fn] of Object.entries(go)) {
+            await fn(); await ruhig(1200);
+            if (!w.TodayPane?.isVisible) { cmd.doCommand(); await ruhig(1200); }
+            const panel = d.getElementById("today-pane-panel"), row = d.getElementById("unifiedToolbarContainer");
+            const pr = R(panel), rr = R(row), tg = R(d.getElementById("mcTodayToggle")), title = d.getElementById("mcTodayTitle"), ti = R(title);
+            const plus = d.getElementById("mcTodayNew"), pl = R(plus), agenda = d.getElementById("agenda"), ag = R(agenda);
+            const mm = R(d.getElementById("today-minimonth-box"));
+            if (!pr || !rr) { out[name] = { pane: false }; continue; }
+            // eigene Elemente in der Zeile über der Pane (außer der Fläche #mcTodayTop): nur der Today-Knopf
+            const inRow = [...row.querySelectorAll("[id^='mc']")].filter(e => e.id != "mcTodayTop" && !e.closest("#unifiedToolbarContent")
+              && !e.closest("#mcListHeader") && (r => r && r.left >= pr.left - 1 && r.top < rr.bottom && r.bottom > rr.top)(R(e))).map(e => e.id);
+            const v = { inRow, toggle: tg ? Math.round(tg.left - pr.left) : null,
+              title: ti ? { text: title.querySelector(".mc-tt-text")?.textContent, mid: Math.round((ti.left + ti.width / 2 - (pr.left + pr.width / 2)) * 10) / 10,
+                            belowMini: mm ? Math.round(ti.top - mm.bottom) : null, aboveCard: ag ? Math.round(ag.top - ti.bottom) : null,
+                            hit: (el => el == title || title.contains(el))(d.elementFromPoint(ti.left + ti.width / 2, ti.top + ti.height / 2)) } : null,
+              plus: pl ? { mid: Math.round((pl.left + pl.width / 2 - (pr.left + pr.width / 2)) * 10) / 10, size: [Math.round(pl.width), Math.round(pl.height)],
+                           underCard: ag ? Math.round(pl.top - ag.bottom) : null, toBottom: Math.round(pr.bottom - pl.bottom), inPane: pl.top >= pr.top && pl.bottom <= pr.bottom + 0.5,
+                           hit: d.elementFromPoint(pl.left + pl.width / 2, pl.top + pl.height / 2) == plus } : null };
+            // Liste rollen: das „+“ bleibt stehen, die Liste läuft unten aus (Verlauf, solange unten noch Termine verborgen sind)
+            agenda.scrollTop = 0; await ruhig(300);
+            const more = agenda.scrollHeight > agenda.clientHeight + 2;
+            const before = R(plus)?.top; v.fade = !more || agenda.hasAttribute("data-mc-more");
+            agenda.scrollTop = 120; agenda.dispatchEvent(new w.Event("scroll")); await ruhig(300);
+            v.scroll = { more, moved: agenda.scrollTop, plusShift: Math.round(((R(plus)?.top ?? 0) - (before ?? 0)) * 10) / 10 };
+            agenda.scrollTop = 0;
+            out[name] = v;
+          }
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          await toMail(); await ruhig(600);
+          return out;
+          } finally { for (const e of added) { try { await c.deleteItem(e); } catch {} } }""")
+        def gut(v):
+            t, p = v.get("title") or {}, v.get("plus") or {}
+            return (v.get("inRow") == ["mcTodayToggle"] and v.get("toggle") is not None and 0 <= v["toggle"] <= 14
+                    and t.get("text") == "Today" and abs(t.get("mid", 99)) <= 1 and t.get("hit")
+                    and t.get("belowMini") is not None and 0 <= t["belowMini"] <= 12 and t.get("aboveCard") is not None and 4 <= t["aboveCard"] <= 12
+                    and abs(p.get("mid", 99)) <= 1 and p.get("size") == [40, 38] and p.get("inPane") and p.get("hit")
+                    and p.get("underCard") is not None and 8 <= p["underCard"] <= 16 and p.get("toBottom") is not None and 6 <= p["toBottom"] <= 14
+                    and v.get("fade") and v["scroll"]["plusShift"] == 0)
+        ok = len(res) == 5 and all(gut(v) for v in res.values()) and any(v["scroll"]["more"] and v["scroll"]["moved"] > 0 for v in res.values())
+        return ok, f"{res}"
+    check("Today-Pane: Kopf aufgeräumt – oben nur der Today-Knopf, „Today“ mittig zwischen Mini-Kalender und Liste, „+“ fest mittig unten unter der Liste (Mail, Aufgaben, Adressbuch, Chat, Einstellungen)", today_head_tidy, results)
+
+    def today_glass_edge():
+        # Glasrand der Terminliste (Maintainer 23.11.2026, Variante A „auch für die today pane am oberen und unteren ende
+        # der liste von events“): wo die Liste weiterläuft, verschwimmt der Inhalt auf 26 px und blendet zum Grund der
+        # Karte aus – oben nur gescrollt, unten nur, solange unten noch Termine verborgen sind; ganz oben bzw. ganz
+        # unten nichts. Keine Schattenkante (über der Liste liegt nichts). Der Streifen nimmt keinen Platz (die Zeilen
+        # springen beim Einblenden nicht) und die oberste Bildzeile der Karte hat gescrollt die Farbe des Grunds.
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(), added = [];
+          for (let i = 0; i < 30; i++) { const e = new CalEvent(); e.title = "Halo Glas " + i; e.calendar = c; const s = today(); s.isDate = false; s.hour = 8 + (i % 9); s.day += 1 + Math.floor(i / 4);
+            const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en; added.push(await c.addItem(e)); }
+          const out = {};
+          try {
+            await toMail(); const cmd = d.getElementById("calendar_toggle_todaypane_command"), was = w.TodayPane?.isVisible;
+            if (!was) cmd.doCommand();
+            await bis(() => w.TodayPane?.isVisible && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane offen", 3000);
+            const agenda = d.getElementById("agenda");
+            await bis(() => agenda.scrollHeight > agenda.clientHeight + 150, "Liste länger als die Karte", 6000); await ruhig(300);
+            const P = k => { const s = getComputedStyle(agenda, k); return { content: s.content, pos: s.position, h: s.height, bf: s.backdropFilter, mask: s.maskImage != "none", shadow: s.boxShadow, bg: s.backgroundImage.startsWith("linear-gradient") }; };
+            const zustand = () => ({ scrolled: agenda.hasAttribute("data-mc-scrolled"), more: agenda.hasAttribute("data-mc-more"), vor: P("::before"), nach: P("::after") });
+            const roll = async y => { agenda.scrollTop = y; agenda.dispatchEvent(new w.Event("scroll")); await ruhig(300); };
+            await roll(0); out.oben = zustand();
+            await roll(137); out.mitte = zustand();
+            // kein Sprung: Lage der Zeilen mit und ohne Streifen gleich
+            const lage = () => [...agenda.children].slice(0, 6).map(li => Math.round((li.getBoundingClientRect().top) * 10) / 10);
+            const mit = lage(); agenda.removeAttribute("data-mc-scrolled"); agenda.removeAttribute("data-mc-more"); await ruhig(100);
+            const ohne = lage(); await roll(137); out.sprung = mit.map((v, i) => Math.round((v - ohne[i]) * 10) / 10);
+            // Bildzeile 2 px unter der Kante (ohne Ecken): mit Glasrand fast der Grund (Verlauf dort ca. 95 %), ohne ihn
+            // schneidet die Kante die Schrift hart ab – größte Abweichung vom Grund mit und ohne Streifen
+            const r = agenda.getBoundingClientRect(), grund = getComputedStyle(agenda).backgroundColor.match(/\d+/g).slice(0, 3).map(Number);
+            const abw = async () => { const bmp = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left + 16, r.top + 2, r.width - 32, 1), 1, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bmp.width; cv.height = bmp.height; const cx = cv.getContext("2d"); cx.drawImage(bmp, 0, 0);
+              const px = cx.getImageData(0, 0, cv.width, 1).data; let ab = 0;
+              for (let i = 0; i < px.length; i += 4) ab = Math.max(ab, ...[0, 1, 2].map(j => Math.abs(px[i + j] - grund[j]))); return ab; };
+            // Lage so, dass eine Zeile Schrift genau unter der Kante liegt (Titel der ersten Zeile, die über die Kante ragt)
+            const t = [...agenda.querySelectorAll(".agenda-listitem-title")].find(e => { const q = e.getBoundingClientRect(); return q.bottom > r.top + 30; });
+            if (t) { agenda.scrollTop += Math.round(t.getBoundingClientRect().top + t.getBoundingClientRect().height / 2 - (r.top + 2)); agenda.dispatchEvent(new w.Event("scroll")); await ruhig(300); }
+            // ohne Glasrand: unter ESR löst das Entfernen des Attributs Scroll-Ereignisse aus (Lage unverändert), auf die
+            // die Erweiterung den Rand sofort wieder setzt – darum Scroll-Ereignisse für die Messung vor der Liste abfangen
+            const mitGlas = await abw(), st = agenda.scrollTop, halt = e => { if (e.target == agenda) e.stopPropagation(); };
+            agenda.parentNode.addEventListener("scroll", halt, true);
+            try { agenda.removeAttribute("data-mc-scrolled"); await ruhig(100);
+              out.kante = { mit: mitGlas, ohne: await abw(), aus: !agenda.hasAttribute("data-mc-scrolled"), lage: agenda.scrollTop - st };
+            } finally { agenda.parentNode.removeEventListener("scroll", halt, true); }
+            await roll(137);
+            await roll(99999); out.unten = zustand();
+            await roll(0);
+            if (!was) { cmd.doCommand(); await bis(() => !w.TodayPane?.isVisible && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane zu", 3000); }
+          } finally { for (const e of added) { try { await c.deleteItem(e); } catch {} } }
+          return out;""")
+        def streifen(p):
+            return (p["pos"] == "sticky" and p["h"] == "26px" and p["bf"] == "blur(5px)" and p["mask"] and p["bg"] and p["shadow"] == "none")
+        o, mi, u = res.get("oben", {}), res.get("mitte", {}), res.get("unten", {})
+        ok = (not o.get("scrolled") and o.get("more") and o["vor"]["content"] == "none" and streifen(o["nach"])
+              and mi.get("scrolled") and mi.get("more") and streifen(mi["vor"]) and streifen(mi["nach"])
+              and u.get("scrolled") and not u.get("more") and streifen(u["vor"]) and u["nach"]["content"] == "none"
+              and all(abs(x) <= 0.5 for x in res.get("sprung", [9]))
+              and res.get("kante", {}).get("aus") and res["kante"]["lage"] == 0 and res["kante"]["ohne"] >= 60 and res["kante"]["mit"] <= 32)
+        return ok, f"{res}"
+    check("Today-Pane: Glasrand der Terminliste – oben nur gescrollt, unten nur solange Termine verborgen sind (26 px, weichgezeichnet, zum Grund der Karte, ohne Schattenkante, ohne Sprung)", today_glass_edge, results)
+
+    def minimonth_heading():
+        # Monat und Jahr über dem Mini-Kalender so groß wie die Überschrift „Today“ der Today-Pane (gemeinsamer Wert
+        # --mt-cal-heading-size, Maintainer 1.12.2026), halbfett, grau, in der Schrift des übrigen Texts statt der der
+        # Eingabefelder – in der Today-Pane und im Kalender-Space gleich; bei größerer Schrift bleibt der Kopf eine Zeile
+        res = m.js(r"""
+          const F = el => { const s = el.ownerDocument.defaultView.getComputedStyle(el); return [s.fontSize, s.fontWeight, s.fontFamily, s.letterSpacing, s.color]; };
+          const kopf = mm => { const r = k => mm.querySelector(k).getBoundingClientRect(); const ms = [".minimonth-month-name", ".minimonth-year-name", ".months-back-button", ".months-forward-button"].map(r);
+            return { mitten: ms.map(x => Math.round((x.top + x.height / 2) * 10) / 10), monat: F(mm.querySelector(".minimonth-month-name")), jahr: F(mm.querySelector(".minimonth-year-name")) }; };
+          await toMail(); const cmd = d.getElementById("calendar_toggle_todaypane_command"), was = w.TodayPane?.isVisible;
+          if (!was) { cmd.doCommand(); await bis(() => w.TodayPane?.isVisible && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane offen", 3000); }
+          await ruhig(400);
+          const titel = d.querySelector("#mcTodayTitle .mc-tt-text"), out = { titel: titel ? F(titel) : null, today: kopf(d.getElementById("today-minimonth")) };
+          await toCalendar(); await ruhig(600); out.kalender = kopf(d.getElementById("calMinimonth"));
+          // größere Schrift (Thunderbird: Schriftgröße der Oberfläche)
+          const vor = parseFloat(out.kalender.monat[0]);
+          Services.prefs.setIntPref("mail.uifontsize", 18);
+          try { await bis(() => parseFloat(getComputedStyle(d.querySelector("#calMinimonth .minimonth-month-name")).fontSize) > vor + 4, "Schrift größer", 4000); await ruhig(500);
+            out.gross = kopf(d.getElementById("calMinimonth"));
+          } finally { Services.prefs.clearUserPref("mail.uifontsize"); }
+          await bis(() => parseFloat(getComputedStyle(d.querySelector("#calMinimonth .minimonth-month-name")).fontSize) == vor, "Schrift zurück", 4000);
+          await toMail(); if (!was) { cmd.doCommand(); await bis(() => !w.TodayPane?.isVisible && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane zu", 3000); }
+          return out;""")
+        t = res.get("titel")
+        einzeilig = lambda k: max(k["mitten"]) - min(k["mitten"]) <= 1.5
+        gleich = lambda k: (k["monat"][:4] == [t[0], "600", t[2], "normal"] and k["jahr"] == k["monat"] and k["monat"][4] != t[4])
+        ok = bool(t) and gleich(res["today"]) and gleich(res["kalender"]) and einzeilig(res["today"]) and einzeilig(res["kalender"]) and einzeilig(res["gross"])
+        return ok, f"{res}"
+    check("Mini-Kalender: Monat und Jahr so groß wie „Today“ der Today-Pane, halbfett und grau in der Schrift des übrigen Texts (Today-Pane und Kalender), bei größerer Schrift in einer Zeile", minimonth_heading, results)
 
     def toolbar_icons_only_any_style():
         # GitHub #62: mit „Symbol und Text“, „Text unter Symbol“ oder „Nur Text“ in „Symbolleiste anpassen“ wurden die
@@ -19815,19 +20289,20 @@ def run_checks(m, version, profile, results):
           const gcPref = "javascript.options.mem.notify", gcPrefVorher = Services.prefs.getBoolPref(gcPref, false);
           const procCpu = async () => { try { const i = await ChromeUtils.requestProcInfo(); const o = { main: i.cpuTime };
             for (const c of i.children || []) o[c.type] = (o[c.type] || 0) + c.cpuTime; return o; } catch (e) { return null; } };
-          // „+“ und Today-Knopf (absolut in der Zeile): Lage und sichtbare Breite – das „+“ ist rechts nur bis zur Kante vor
-          // ≡/Fensterknöpfen (Windows/Linux) bzw. bis zum Fensterrand zu sehen
+          // „+“ (fest unten in der Today-Pane) und Today-Knopf (absolut in der Zeile): Lage und sichtbare Breite – das „+“
+          // ist nur innerhalb der Pane zu sehen (sie schneidet beim Gleiten ab)
           const plus = d.getElementById("mcTodayNew");
-          const pt = () => { const r = plus?.getBoundingClientRect(); if (!r?.width || getComputedStyle(plus).display == "none") return null;
-            const edge = row.getBoundingClientRect().right - Math.max(parseFloat(getComputedStyle(row).getPropertyValue("--mc-caption-w")) || 0, parseFloat(getComputedStyle(row).getPropertyValue("--mc-row-tail")) || 0);
-            return [Math.round(r.left * 10) / 10, Math.round(Math.max(0, Math.min(r.right, edge) - r.left) * 10) / 10]; };
+          const pt = () => { const r = plus?.getBoundingClientRect(); if (!r?.width || getComputedStyle(plus).display == "none" || !w.TodayPane?.isVisible && !panel.__mcAnimating) return null;
+            const pr = panel.getBoundingClientRect();
+            return [Math.round(r.left * 10) / 10, Math.round(Math.max(0, Math.min(r.right, pr.right) - Math.max(r.left, pr.left)) * 10) / 10]; };
           const gt = () => { const r = btn.getBoundingClientRect(); return [Math.round(r.left * 10) / 10, Math.round(r.right * 10) / 10]; };
           const record = async () => { const ws = [], ts = [], ss = [], tt = [], tl = [], kk = [], sw = [], op = [], bt = [], rf = [], cp = [], pl = [], tg = []; let bild = performance.now(); const t0 = performance.now(); while (performance.now() - t0 < 600) { rf.push(reflows()); bt.push(bild); const pw = panel.getBoundingClientRect().width; ws.push(Math.round(pw)); ts.push(performance.now()); cp.push(cpuNow());
             ss.push(Math.round(search()?.getBoundingClientRect().left ?? 0)); sw.push(sWidth()); op.push(ops()); pl.push(pt()); tg.push(gt());
             kk.push(Object.fromEntries([...d.getElementById("unifiedToolbarContent").children].map(li => [li.getAttribute("item-id") || li.id, li.getBoundingClientRect()])
               .filter(([k, r]) => k && k != "spacer" && r.width).map(([k, r]) => [k, Math.round(r.left)])));
             const tr = title?.getBoundingClientRect(); tt.push([Math.round(pw), !!tr && tr.width > 0, title?.hasAttribute("data-narrow")]);
-            tl.push([tr ? Math.round(tr.left * 10) / 10 : 0, row.hasAttribute("data-mc-tp-anim")]);
+            // (Überschrift „Today“ liegt in der Pane und gleitet mit ihr; data-mc-anim: Bild der Animation)
+            tl.push([tr ? Math.round(tr.left * 10) / 10 : 0, panel.hasAttribute("data-mc-anim"), Math.round(panel.getBoundingClientRect().left * 10) / 10]);
             bild = await new Promise(r => w.requestAnimationFrame(r)); } return { ws, ts, ss, tt, tl, kk, sw, op, bt, rf, cp, pl, tg }; };
           // Bewegungskurve und Dauer der Animation (animateTodayPane: 250 ms, cubic-bezier(0.25, 0.1, 0.25, 1)): der weiteste
           // Weg (Anteil der Breite), den die Pane in einer Zeitspanne zurücklegen darf – an der steilsten Stelle der Kurve
@@ -19940,7 +20415,16 @@ def run_checks(m, version, profile, results):
             // im Volllauf bleibt in einem Zustand 1 px – Rest im Board-Eintrag)
             const lastAnim = tl.filter(([, a]) => a).at(-1);
             if (phase.startsWith("ein")) out[phase].tl = [lastAnim, tl.at(-1), tl.length, getComputedStyle(row).getPropertyValue("--mc-row-tail")];
-            if (phase.startsWith("ein") && lastAnim) out[phase].titleEnd = Math.round(Math.abs(lastAnim[0] - (title?.getBoundingClientRect().left ?? 0)) * 10) / 10;
+            // Die Überschrift liegt in der Pane und gleitet mit ihr: im letzten Bild der Animation fehlt der Pane noch ihr
+            // letzter, kleiner Schritt der Kurve (0,6–1,2 px), die Überschrift steht dort also absolut nie ganz am Endplatz.
+            // Gemessen wird daher ihre Lage in der Pane (kein Ruck, wenn am Ende min-width und data-mc-anim wegfallen) und
+            // dass sie absolut nicht weiter rückt als die Pane in ihrem letzten Schritt
+            if (phase.startsWith("ein") && lastAnim) {
+              const tNow = title?.getBoundingClientRect().left ?? 0, pNow = panel.getBoundingClientRect().left;
+              out[phase].titleEnd = Math.round(Math.abs((lastAnim[0] - lastAnim[2]) - (tNow - pNow)) * 10) / 10;
+              out[phase].titleEndAbs = Math.round(Math.abs(lastAnim[0] - tNow) * 10) / 10;
+              out[phase].paneEnd = Math.round(Math.abs(lastAnim[2] - pNow) * 10) / 10;
+            }
             // Lücke nach dem letzten Bild der Animation (tl und ts gehören zum selben Bild)
             const iLast = tl.findLastIndex(([, a]) => a);
             if (phase.startsWith("ein") && iLast >= 0 && iLast + 1 < ts.length) out[phase].endGapMs = Math.round(ts[iLast + 1] - ts[iLast]);
@@ -19994,7 +20478,7 @@ def run_checks(m, version, profile, results):
                     and v.get("buttonJump", 0) <= v["searchJump"] + 2
                     and v["searchWidthJump"] <= v["maxJump"] + 2
                     and all(x["first"] and x["first"][0] <= 2 and x["first"][1] >= 0.5 and x["fading"] for x in v["vanish"].values())
-                    and v["titleMid"] is not False and (not ende or v.get("titleEnd", 0) <= 1)
+                    and v["titleMid"] is not False and (not ende or v.get("titleEnd", 0) <= 1 and v.get("titleEndAbs", 0) <= v.get("paneEnd", 0) + 1)
                     and v["plus"]["step"] <= v["maxJump"] + 2 and v["plus"]["toggleStep"] <= v["maxJump"] + 2 and v["plus"]["overlap"] <= 0
                     and v["plus"]["seen"] >= 2 and bool(v["plus"]["fin"]) == ein and (ein or (v["plus"]["first"] or [0, 0])[1] >= 1)
                     and (not ende or max(v["nach"].values()) <= 1)
@@ -20008,40 +20492,70 @@ def run_checks(m, version, profile, results):
     check("Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld und alle Knöpfe gleiten mit, Suchfeld ändert seine Breite stufenlos, einklappende Knöpfe blenden aus, Überschrift während der Bewegung da und am Ende ohne Ruck, „+“ gleitet mit der Pane herein und hinaus, nach dem letzten Bild springt kein Knopf nach und ändern sich Suchfeld-Breite und Überschrift nicht", today_animation, results)
 
     def today_tasks_end():
-        # Aufgaben: am Ende des Ein-/Ausblendens springen Suchfeld (Lage, Breite), „+“ und Überschrift nicht noch einmal –
-        # die Endplätze stehen von Anfang an fest (früher rechnete die Aufgabenansicht hinter der hereingleitenden Pane mit
-        # und sprang danach um bis zu 70 px zurück)
+        # Aufgaben, Adressbuch, Einstellungen und Chat: am Ende des Ein-/Ausblendens springen Suchfeld (Lage, Breite der
+        # Kapsel), die Knöpfe der Leiste und die Überschrift „Today“ nicht noch einmal – die Endplätze stehen von Anfang
+        # an fest (früher rechnete die Aufgabenansicht hinter der hereingleitenden Pane mit und sprang danach um bis zu
+        # 70 px zurück; Board: Kapsel des Suchfelds wurde am Ende ein paar Pixel breiter, die Überschrift sprang nach
+        # links). Während der Bewegung ändert die Kapsel ihre Breite stufenlos (kein Schritt größer als der der Pane).
+        # In Mail misst das die Prüfung „Today-Pane: Ein-/Ausblenden flüssig …“
         res = m.js(r"""
-          tm.openTab("tasks", {}); await ruhig(1500);
           const panel = d.getElementById("today-pane-panel"), btn = d.getElementById("mcTodayToggle"), title = d.getElementById("mcTodayTitle");
           if (!panel || !btn) return { skipped: true };
           const R = e => { const r = e?.getBoundingClientRect(); return r?.width ? [Math.round(r.left * 2) / 2, Math.round(r.width * 2) / 2] : null; };
           const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
-          const sample = () => ({ pw: Math.round(panel.getBoundingClientRect().width), s: R(li("search-bar")), p: R(li("new-task")) || R(li("new-event")), t: R(title) });
+          // Kapsel: das sichtbare Feld (global-search-bar), sonst der Eintrag der Leiste
+          const kapsel = () => { const s = li("search-bar"); return R(s?.querySelector("global-search-bar")) || R(s); };
+          const knoepfe = () => Object.fromEntries([...d.getElementById("unifiedToolbarContent").children].map(e => [e.getAttribute("item-id") || e.id, R(e)])
+            .filter(([k, r]) => k && k != "spacer" && k != "search-bar" && r));
+          const sample = () => ({ pw: Math.round(panel.getBoundingClientRect().width * 2) / 2, s: kapsel(), k: knoepfe(), t: R(title) });
           const out = { visibility: d.visibilityState };
-          for (const phase of ["eins", "zwei"]) {
-            const frames = []; btn.click();
-            const t0 = performance.now();
-            while (performance.now() - t0 < 700) { frames.push(sample()); await new Promise(r => w.requestAnimationFrame(r)); }
-            await ruhig(400); const fin = sample();
-            // letztes Bild, in dem sich die Pane noch bewegte
-            let k = frames.length - 1; while (k > 0 && frames[k].pw == frames[k - 1].pw) k--;
-            const last = frames[k];
-            const diff = (a, b, i) => (a && b ? Math.abs(a[i] - b[i]) : (a || b ? 99 : 0));
-            const open = fin.pw > 2;  // (zu: 1 px Rand)
-            out[phase] = { steps: k, open, s: [diff(last.s, fin.s, 0), diff(last.s, fin.s, 1)], p: diff(last.p, fin.p, 0),
-              t: open ? diff(last.t, fin.t, 0) : 0, last, fin };
+          const bereiche = { tasks: async () => { tm.openTab("tasks", {}); await ruhig(1500); },
+                             addressbook: async () => { tm.openTab("addressBookTab", {}); await ruhig(2000); },
+                             settings: async () => { w.openPreferencesTab("paneGeneral"); await ruhig(2000); },
+                             chat: async () => { tm.openTab("chat", {}); await ruhig(1500); } };
+          for (const [name, oeffnen] of Object.entries(bereiche)) {
+            await oeffnen(); const o = out[name] = {};
+            if (!w.TodayPane?.isVisible) { btn.click(); await ruhig(900); }   // (Anfangszustand: Pane offen)
+            if (!(panel.getBoundingClientRect().width > 2)) { o.skipped = "Pane zu"; continue; }
+            for (const phase of ["aus", "ein"]) {
+              const frames = [sample()]; btn.click();
+              const t0 = performance.now();
+              while (performance.now() - t0 < 700) { await new Promise(r => w.requestAnimationFrame(r)); frames.push(sample()); }
+              await ruhig(400); const fin = sample();
+              // letztes Bild, in dem sich die Pane noch bewegte; danach (bis zur Ruhe) bleibt alles stehen
+              let k = frames.length - 1; while (k > 0 && frames[k].pw == frames[k - 1].pw) k--;
+              const diff = (a, b, i) => (a && b ? Math.abs(a[i] - b[i]) : (a || b ? 99 : 0));
+              const nach = { s: 0, k: 0, t: 0 };
+              for (const f of [...frames.slice(k), fin]) {
+                nach.s = Math.max(nach.s, diff(f.s, fin.s, 0), diff(f.s, fin.s, 1));
+                for (const key of Object.keys(fin.k)) if (key in f.k) nach.k = Math.max(nach.k, diff(f.k[key], fin.k[key], 0));
+                if (fin.t && f.t) nach.t = Math.max(nach.t, diff(f.t, fin.t, 0));
+              }
+              // während der Bewegung: Kapselbreite nie in größerem Schritt als die Pane (stufenlos)
+              let paneStep = 0, kapselStep = 0;
+              for (let i = 1; i <= k; i++) { paneStep = Math.max(paneStep, Math.abs(frames[i].pw - frames[i - 1].pw));
+                kapselStep = Math.max(kapselStep, diff(frames[i].s, frames[i - 1].s, 1)); }
+              o[phase] = { steps: k, open: fin.pw > 2, nach, paneStep, kapselStep, kapsel: [frames[0].s, fin.s], titel: fin.t };
+            }
           }
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          await toMail(); await ruhig(600);
           return out;""")
         if res.get("skipped"):
             return True, "keine Today-Pane – übersprungen"
-        ph = [res.get("eins") or {}, res.get("zwei") or {}]
+        bereiche = ("tasks", "addressbook", "settings", "chat")
+        ph = [p for b in bereiche for p in ((res.get(b) or {}).get("aus") or {}, (res.get(b) or {}).get("ein") or {})]
         if res.get("visibility") == "hidden" and all(p.get("steps", 0) <= 1 for p in ph):
             return True, "Testfenster verdeckt – übersprungen"
-        ok = (ph[0].get("open") != ph[1].get("open")
-              and all(p.get("steps", 0) >= 4 and max(p["s"]) <= 2 and p["p"] <= 2 and p["t"] <= 1 for p in ph))
+        def gut(b):
+            r = res.get(b) or {}
+            a, e = r.get("aus") or {}, r.get("ein") or {}
+            return (a.get("open") is False and e.get("open") is True
+                    and all(p.get("steps", 0) >= 4 and p["nach"]["s"] <= 1 and p["nach"]["k"] <= 1 and p["nach"]["t"] <= 1
+                            and p["kapselStep"] <= p["paneStep"] + 2 for p in (a, e)))
+        ok = all(gut(b) for b in bereiche)
         return ok, f"{res}"
-    check("Today-Pane: in Aufgaben springen Suchfeld, „+“ und Überschrift am Ende des Ein-/Ausblendens nicht nach", today_tasks_end, results)
+    check("Today-Pane: in Aufgaben, Adressbuch, Einstellungen und Chat springen Suchfeld-Kapsel (Lage, Breite), Knöpfe und Überschrift am Ende des Ein-/Ausblendens nicht nach, die Kapsel ändert ihre Breite stufenlos", today_tasks_end, results)
 
     def drag_hide():
         # Trennlinien zuziehen: Kalender-Seitenleiste verschwindet schon beim Ziehen (ohne Animation) und kommt mit der
@@ -26151,15 +26665,15 @@ Neu
           out.books = (await until(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("mcBooksHeader"), 8000))?.textContent;
           await step("settings", async () => { w.openPreferencesTab(); await ruhig(1500); });
           out.attr = bar?.getAttribute("placeholder");
-          out.today = [d.getElementById("mcTodayTitle")?.textContent, d.getElementById("today-pane-header")?.dataset.mcTitle];
+          out.today = [d.getElementById("mcTodayTitle")?.textContent];  // („Today“ zwischen Mini-Kalender und Liste)
           for (const t of [...tm.tabInfo]) { if (!before.has(t)) tm.closeTab(t); }
           await toMail(); await ruhig(300); out.back = text();
           return out;''')
         expect = {
             "de": ["durchsuchen", "Kalender durchsuchen", "Aufgaben durchsuchen", "Kontakte durchsuchen",
-                   "Einstellungen durchsuchen", "Adressbücher", "Heute-Leiste"],
+                   "Einstellungen durchsuchen", "Adressbücher", "Heute"],
             "en": ["Search ", "Search Calendar", "Search Tasks", "Search Contacts", "Search Settings",
-                   "Address Books", "Today Pane"],
+                   "Address Books", "Today"],
         }.get(res["locale"].split("-")[0])
         got = [res["mail"], res["calendar"], res["tasks"], res["addressbook"], res["settings"], res["books"]]
         ok = (res["slotted"] and not res["l10n"] and not res["attr"] and res["back"] == res["mail"]
@@ -26167,7 +26681,7 @@ Neu
         if expect:
             # Mail: je nach Ordner „Search Inbox“ bzw. „Search All Mailboxes“ (eigene Prüfung)
             ok = (ok and expect[0] in (got[0] or "") and got[1:] == expect[1:6]
-                  and all(t in (None, expect[6]) for t in res["today"]) and expect[6] in res["today"])
+                  and res["today"] == [expect[6]])
         else:  # andere Sprache: Thunderbirds eigener Platzhalter, nur Überschrift prüfen
             ok = bool(res["books"])
         return ok, f"{res}"
@@ -29264,11 +29778,13 @@ Neu
             const other = [...d.querySelectorAll("#spacesToolbar .spaces-toolbar-button:not(.current)")].find(e => e.getBoundingClientRect().width);
             const cs = w.getComputedStyle(b), after = w.getComputedStyle(b, "::after");
             const ob = w.getComputedStyle(other).backgroundColor;
-            InspectorUtils.addPseudoClassLock(other, ":hover"); const hov = w.getComputedStyle(other).backgroundColor; InspectorUtils.removePseudoClassLock(other, ":hover");
+            const os = w.getComputedStyle(other).boxShadow;
+            InspectorUtils.addPseudoClassLock(other, ":hover"); const hov = w.getComputedStyle(other).backgroundColor, hs = w.getComputedStyle(other).boxShadow; InspectorUtils.removePseudoClassLock(other, ":hover");
             out[name] = { bg: pct(cs.backgroundColor), grad: (cs.backgroundImage.match(/linear-gradient/g) || []).length, shadow: cs.boxShadow, icon: (/icons\/([\w-]+-fill)\.svg/.exec(w.getComputedStyle(b.querySelector("img")).maskImage) || [])[1] || null,
                           fill: w.getComputedStyle(b.querySelector("img")).maskImage.includes("-fill.svg"),
                           chevron: after.content != "none" && after.width != "auto", tile: Math.round(b.getBoundingClientRect().width),
-                          other: { bg: pct(ob), hover: pct(hov), fill: w.getComputedStyle(other.querySelector("img")).maskImage.includes("-fill.svg"), shadow: w.getComputedStyle(other).boxShadow != "none" } };
+                          z: cs.zIndex,
+                          other: { bg: pct(ob), hover: pct(hov), fill: w.getComputedStyle(other.querySelector("img")).maskImage.includes("-fill.svg"), shadow: os, hoverShadow: hs } };
           }
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           await toMail();
@@ -29278,11 +29794,16 @@ Neu
         icons = {"mail": "envelope-fill", "calendar": "calendar-fill", "addressbook": "contacts-fill", "settings": "settings-fill"}
         # Schatten kurz (2 px 4 px – nicht bis in die Nachbarkachel), feine Kante innen, Lichthof 6 px nach rechts
         # (hell Variante C, 17.11.2026: 54 %; seit Variante A, 20.11.2026, hell und dunkel mit Verlauf und Restverlauf, dunkel 42 %)
+        # inaktive Kacheln leise plastisch (Variante A, Maintainer 23.11.2026: „ja variante a passt“): Lichtkante oben (Weiß 70 % / 9 %),
+        # feine Kante und Kontaktschatten, beim Überfahren unverändert; die aktive Kachel liegt über den Nachbarn (z-index 1)
+        edge = "rgba(255, 255, 255, 0.09) 0px 1px 0px 0px inset" if dark else "rgba(255, 255, 255, 0.7) 0px 1px 0px 0px inset"
         ok = all(v["bg"] == (42 if dark else 54) and v["grad"] == 2 and "2px 4px" in v["shadow"] and "inset" in v["shadow"] and "6px 0px 12px -4px" in v["shadow"]
-                 and v["icon"] == icons[k] and v["fill"] and not v["chevron"] and v["tile"] == 48
-                 and v["other"]["bg"] == v["other"]["hover"] == 8 and not v["other"]["fill"] and not v["other"]["shadow"] for k, v in res.items())
+                 and v["icon"] == icons[k] and v["fill"] and not v["chevron"] and v["tile"] == 48 and v["z"] == "1"
+                 and v["other"]["bg"] == v["other"]["hover"] == 8 and not v["other"]["fill"]
+                 and v["other"]["shadow"].startswith(edge) and "0px 0.5px 0px 0.5px" in v["other"]["shadow"]
+                 and v["other"]["hoverShadow"] == v["other"]["shadow"] for k, v in res.items())
         return ok, f"{res}"
-    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante, kurzem Schatten und Lichthof statt Chevron, inaktive Kacheln 8 %; Überfahren ändert nichts", spaces_current_fill, results)
+    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante, kurzem Schatten und Lichthof statt Chevron, inaktive Kacheln 8 % leise plastisch (Lichtkante, Kontaktschatten), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
 
     def fifth_space_web_bar():
         # fünfter Bereich als Webseite: Zurück/Vor und Adresse stehen oben in der Toolbar-Zeile wie beim Chat, die Seite
@@ -31930,7 +32451,15 @@ Neu
       return { id: tile.id, float: bar.hasAttribute("mc-float"), c: hex(tile), oc: hex(other),
         bg: px(tr.left - 10, oy), obg: px(orr.left - 10, oy), ringL: px(tr.left - 3, cy), ringT: px(tr.left + tr.width / 2, tr.top - 2),
         faceL: px(tr.left + 6, cy), faceR: px(tr.right - 9, cy), faceT: px(tr.left + 6, tr.top + 5), faceB: px(tr.left + 6, tr.bottom - 5), edgeL: px(tr.left, cy), edgeR: px(tr.right - 1, cy),
-        halo: px(tr.right + 3, cy), idle: px(orr.left + 6, oy) };"""
+        halo: px(tr.right + 3, cy), idle: px(orr.left + 6, oy),
+        // inaktive Kachel leise plastisch (Variante A, 23.11.2026): Kontaktschatten in der ersten Bildzeile unter der Kachel,
+        // drei Zeilen tiefer der Grund. Die Zeile, in der der Schatten liegt, ist die mit der Mitte bis 1 px unter der
+        // Unterkante (Math.round). Vorher Math.ceil: bei Unterkanten mit Rest knapp über ganz (891.0000153 bei jeder dritten
+        // Fensterhöhe, 190.17 bei doppelter Dichte) eine Zeile zu tief, unter dem Schatten, gemessen 3 statt 28 Stufen
+        // (CI Linux 2.12.2026 Lauf 46886027329 „schatten: 4.0“, obwohl der Schatten gezeichnet war)
+        idleBelow: px(orr.left + orr.width / 2, Math.round(orr.bottom)), idleGap: px(orr.left + orr.width / 2, Math.round(orr.bottom) + 3),
+        // aktive Kachel über den Nachbarn, damit ihr Hof oben und unten gleich auf deren Ränder fällt
+        z: getComputedStyle(tile).zIndex };"""
 
     # mit HALO_SHOTS: Ausschnitt der Leiste mit der aktiven Kachel (Faktor 2) für Vorher-/Nachher-Bilder des Designers
     tile_shot = r"""
@@ -32010,6 +32539,13 @@ Neu
                 bad.append(f"{k}-Verlauf")
             if abs(a["idle"] - 0.08) > 0.03:
                 bad.append(f"{k}-inaktiv")
+            # inaktive Kacheln leise plastisch („ja variante a passt“, Maintainer 23.11.2026): unter der Kachel ein Kontaktschatten
+            # (gemessen hell 227–234 auf 255, dunkel 21–26 auf 42), die aktive Kachel liegt über den Nachbarn (z-index 1)
+            a["schatten"] = round(sum(r["idleGap"]) / 3 - sum(r["idleBelow"]) / 3, 1)
+            if a["schatten"] < 6:
+                bad.append(f"{k}-inaktiv ohne Kontaktschatten")
+            if r.get("z") != "1":
+                bad.append(f"{k}-aktive Kachel nicht über den Nachbarn")
             # Lichthof rechts: neben der Kachel zur Spacefarbe hin getönt, links (Grund) nicht
             if not (dist(r["halo"], r["bg"]) >= 4 and dist(r["halo"], r["c"]) < dist(r["bg"], r["c"])):
                 bad.append(f"{k}-Lichthof")
@@ -32026,7 +32562,7 @@ Neu
                 bad.append(f"{tile}-schwebend anders")
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: aktive Kachel d2h am Bild – Fläche 54 % (dunkel 42 bis 49 %) mit Verlauf von oben nach unten, Kante rechts kräftiger, Lichthof rechts, "
-          "farbiger Hof rundum (dunkel leiser), inaktive Kacheln 8 %, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
+          "farbiger Hof rundum (dunkel leiser) und über den Nachbarn, inaktive Kacheln 8 % mit Kontaktschatten, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
 
     def sidebar_glow_switch_line():
         # Schalter für den Lichtschein aus (Maintainer 14.11.2026: „wenn wir via settings den lichtkegel deaktivieren muss natürlich

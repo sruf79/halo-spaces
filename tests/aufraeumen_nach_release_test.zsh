@@ -127,6 +127,15 @@ pruefe "Probe: Exitcode 0" '(( rc == 0 ))'
 pruefe "Probe: offene Einträge und Issues" 'zeile "^würde prüfen: PVTI_a \[Todo\] Mail: Fehler A" && zeile "^würde prüfen: PVTI_abg " && zeile "^würde prüfen: Issue #10 Fehler B"'
 pruefe "Probe: ohne Wartet auf OK, Pausiert, Wartet bewusst bis und offene Abnahme" '! zeile PVTI_ok && ! zeile PVTI_pau && ! zeile PVTI_bew && ! zeile PVTI_abn'
 pruefe "Probe: Summe mit Release-Bereich" 'zeile "Probe gegen v1.0.0..v1.1.0, 9 Board-Einträge und 7 offene Issues würden geprüft"'
+# „Abnahme: Rest offen“ nach „zur Abnahme“ beendet die Abnahme wie „Abnahme: Mangel“ (director 3.12.2026)
+cp $T/board.json $T/board.sic
+jq --arg A ${A[1,7]} '.items += [
+ {id: "PVTI_rest", status: "Todo", title: "Optik: Rest offen", body: "committet (\($A)); zur Abnahme 2026-11-18\n\nAbnahme: Rest offen – Abstand unten, Eigentümer designer (geprüft: Höhe 28 px; automatische Abnahme v1.0.9, 2026-11-19)"},
+ {id: "PVTI_man", status: "Todo", title: "Optik: Mangel", body: "committet (\($A)); zur Abnahme 2026-11-18\n\nAbnahme: Mangel – Rand zu breit (automatische Abnahme v1.0.9, 2026-11-19)"}
+]' $T/board.sic > $T/board.json
+aus=$(lauf --probe 1.1.0)
+pruefe "Probe: „Abnahme: Rest offen“ nach „zur Abnahme“ wie „Abnahme: Mangel“ behandelt (Kandidat, keine offene Abnahme)" 'zeile "^würde prüfen: PVTI_rest " && zeile "^würde prüfen: PVTI_man " && ! zeile PVTI_abn'
+mv $T/board.sic $T/board.json
 pruefe "Probe: kein Claude, nichts geschrieben" '[[ ! -e $T/claude.args && ! -e $T/folge.log ]] && cmp -s $T/board.json $T/board.anfang.json && cmp -s $T/issues.json $T/issues.anfang.json'
 pruefe "Probe: nur offene Issues, ohne Pull Requests (gh issue list --state open)" 'grep -q "issue list -R sruf79/halo-spaces --state open" $T/gh.args'
 

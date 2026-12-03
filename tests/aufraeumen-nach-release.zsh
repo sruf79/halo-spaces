@@ -6,7 +6,7 @@
 # publish.sh startet dieses Skript nach tests/abnahme-nach-release.zsh im Hintergrund (--hintergrund); es wartet, bis die
 # Abnahme fertig ist (sie schließt Abgenommenes, das Aufräumen sieht danach nur noch den Rest; nie zwei Opus-Läufe zugleich).
 # Fehler halten das Release nie auf. Läuft nur auf neon. Von der engeren Abnahme abgegrenzt: Einträge mit offenem
-# „zur Abnahme“ (ohne spätere „abgenommen“/„Abnahme: Mangel“) gehören der Abnahme und werden hier nicht angefasst.
+# „zur Abnahme“ (ohne spätere „abgenommen“/„Abnahme: Mangel“/„Abnahme: Rest“) gehören der Abnahme und werden hier nicht angefasst.
 #
 #   tests/aufraeumen-nach-release.zsh [--probe|--hintergrund] <version>
 #     --probe        zeigt nur, wie viele Einträge und Issues geprüft würden (liest Board und Issues, kein Claude, schreibt nichts)
@@ -137,7 +137,7 @@ board_kandidaten() {   # <Ausgabe>
   python3 -I - $T/board.json > $1 <<'PY' || ende "Auswertung des Boards gescheitert, nichts getan" 1
 import hashlib, json, re, sys
 ABN = re.compile(r"zur\s+Abnahme", re.I)
-ZU = re.compile(r"abgenommen|Abnahme:\s*Mangel", re.I)
+ZU = re.compile(r"abgenommen|Abnahme:\s*(?:Mangel|Rest)", re.I)
 for it in json.load(open(sys.argv[1], encoding="utf-8"))["items"]:
     st = it.get("status") or ""
     body = it.get("body") or ""

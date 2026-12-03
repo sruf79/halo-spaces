@@ -19860,8 +19860,14 @@ def run_checks(m, version, profile, results):
             // Lage so, dass eine Zeile Schrift genau unter der Kante liegt (Titel der ersten Zeile, die über die Kante ragt)
             const t = [...agenda.querySelectorAll(".agenda-listitem-title")].find(e => { const q = e.getBoundingClientRect(); return q.bottom > r.top + 30; });
             if (t) { agenda.scrollTop += Math.round(t.getBoundingClientRect().top + t.getBoundingClientRect().height / 2 - (r.top + 2)); agenda.dispatchEvent(new w.Event("scroll")); await ruhig(300); }
-            const mitGlas = await abw(); agenda.removeAttribute("data-mc-scrolled"); await ruhig(100);
-            out.kante = { mit: mitGlas, ohne: await abw() }; await roll(137);
+            // ohne Glasrand: unter ESR löst das Entfernen des Attributs Scroll-Ereignisse aus (Lage unverändert), auf die
+            // die Erweiterung den Rand sofort wieder setzt – darum Scroll-Ereignisse für die Messung vor der Liste abfangen
+            const mitGlas = await abw(), st = agenda.scrollTop, halt = e => { if (e.target == agenda) e.stopPropagation(); };
+            agenda.parentNode.addEventListener("scroll", halt, true);
+            try { agenda.removeAttribute("data-mc-scrolled"); await ruhig(100);
+              out.kante = { mit: mitGlas, ohne: await abw(), aus: !agenda.hasAttribute("data-mc-scrolled"), lage: agenda.scrollTop - st };
+            } finally { agenda.parentNode.removeEventListener("scroll", halt, true); }
+            await roll(137);
             await roll(99999); out.unten = zustand();
             await roll(0);
             if (!was) { cmd.doCommand(); await bis(() => !w.TodayPane?.isVisible && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane zu", 3000); }
@@ -19874,7 +19880,7 @@ def run_checks(m, version, profile, results):
               and mi.get("scrolled") and mi.get("more") and streifen(mi["vor"]) and streifen(mi["nach"])
               and u.get("scrolled") and not u.get("more") and streifen(u["vor"]) and u["nach"]["content"] == "none"
               and all(abs(x) <= 0.5 for x in res.get("sprung", [9]))
-              and res.get("kante", {}).get("ohne", 0) >= 60 and res["kante"]["mit"] <= 32)
+              and res.get("kante", {}).get("aus") and res["kante"]["lage"] == 0 and res["kante"]["ohne"] >= 60 and res["kante"]["mit"] <= 32)
         return ok, f"{res}"
     check("Today-Pane: Glasrand der Terminliste – oben nur gescrollt, unten nur solange Termine verborgen sind (26 px, weichgezeichnet, zum Grund der Karte, ohne Schattenkante, ohne Sprung)", today_glass_edge, results)
 

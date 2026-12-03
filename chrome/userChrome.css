@@ -41,6 +41,10 @@
      rechten Rand; innen leiser als außen (bleibt schwächer als der Schatten der Seitenleiste) */
   --mt-tiles-bg: #FFFFFF;
   --mt-tiles-shadow: 2px 0 6px -1px rgba(0, 0, 0, 0.08);
+  /* (derselbe Schatten innen am linken Rand der schwebenden Flächen über und unter der Seitenleiste: sie
+     liegen als Kinder der Bereiche-Leiste über deren Schatten und deckten ihn sonst ab, der Schatten brach an
+     der Ober- und Unterkante der Seitenleiste ab; Versatz wie außen, am Bild deckungsgleich) */
+  --mt-tiles-shadow-in: inset 2px 0 6px -1px rgba(0, 0, 0, 0.08);
   /* Wochenende in der Monatsansicht: eigene Fläche im Inhalt, nicht das Seitenleisten-Grau
      (Wert unverändert wie vor Variante C, Mischung aus #F2F2F4 55 % und Weiß) */
   --mt-day-off: #F8F8F9;
@@ -379,6 +383,7 @@
     --mt-sidebar: #232323;
     --mt-tiles-bg: #2A2A2A;
     --mt-tiles-shadow: 2px 0 8px rgba(0, 0, 0, 0.25), inset -1px 0 0 rgba(255, 255, 255, 0.06);
+    --mt-tiles-shadow-in: inset 2px 0 8px rgba(0, 0, 0, 0.25);
     --mt-day-off: #242424;
     --mt-sidebar-border: rgba(255, 255, 255, 0.07);
     /* auf dunklem Grund trägt der Schatten mehr, die Kante weniger */
@@ -4137,7 +4142,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   inset-inline-start: calc(100% + 1px);
   width: var(--mc-float-w, 0px);
   background: var(--mt-sidebar);
-  box-shadow: var(--mt-float-shadow), inset -1px 0 0 var(--mt-float-rim);
+  box-shadow: var(--mt-float-shadow), inset -1px 0 0 var(--mt-float-rim), var(--mt-tiles-shadow-in);
   pointer-events: auto;
 }
 

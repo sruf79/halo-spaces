@@ -32,8 +32,12 @@ Fable-Agenten auf Weisung des Maintainers, kein Wortlaut): je volle 7 Tage seit 
 tests/board.sh export) +0,5 Nutzenstufe, höchstens +1,5; ohne Datum 0. Wirkt wie die Häufung nur im Nutzen
 (Obergrenze 5 setzt der Planer), unterhalb von Regel 0, Schwere, Testzeit-Verkürzung und Nutzer-Bugs.
 Ausgabe: Abschnitt „Alter (Skript)“ in der .md, Zeilen „alter“ in der .tsv.
-Alters-Platz (gleicher Eintrag, Schritt D): die drei ältesten machbaren Einträge (Todo oder In Progress, nicht „wartet
-auf Push/CI“, keine Notiz „Entscheidung fehlt seit …“, kein laufender Worker, keine Ablauf-, Release- oder Store-Einträge,
+Belegung (Fable-Bericht 2.12.2026 Punkt 4 b/c, Auftrag des directors 3.12.2026): „wartet auf Push/CI“ sperrt nur, solange
+die Hashes dieser Notiz nicht auf origin/main sind (git: Vorfahr, cherry-pick oder gleicher Patch) und keine spätere
+Notiz „auf main seit …“ steht; Zeilen in ~/halo-nacht/in-arbeit.tsv sperren nur unter 24 Stunden; begonnen (Grenze von
+fünf) zählt nur In Progress mit Aktualisierung unter 24 Stunden. Abschnitt „Belegung (Skript)“, Zeilen „belegung“.
+Alters-Platz (gleicher Eintrag, Schritt D): die drei ältesten machbaren Einträge (Todo oder In Progress, nicht belegt
+laut „Belegung“, keine Notiz „Entscheidung fehlt seit …“, kein laufender Worker, keine Ablauf-, Release- oder Store-Einträge,
 von Reihen nur der kleinste offene Schritt, mit Anlagedatum); Unterabschnitt in der .md, Zeilen „aeltest“ in der .tsv.
 Der Planer setzt den ersten, der in Zeit und Kontingent passt, als „Alters-Platz“ in den Plan.
 
@@ -290,6 +294,131 @@ def alter_liste(eintraege, datum):
     return sorted(aus, key=lambda x: (-x[1], x[0].id))
 
 
+HEX = re.compile(r'(?<![0-9A-Za-z#])[0-9a-f]{7,40}(?![0-9A-Za-z])')
+PUSH_NOTIZ = re.compile(r'wartet auf Push/CI', re.I)
+AUF_MAIN_NOTIZ = re.compile(r'\bauf main seit\b', re.I)
+BELEGUNG_S = 24 * 3600
+
+
+class Git:
+    """Ist ein Commit auf <ref> (Standard origin/main)? Vorfahr, „cherry picked from“ oder gleicher Patch unter den
+    letzten 400 Commits von <ref> (neon übernimmt Prüfzweige per cherry-pick). Ohne Repo oder Ref: None (nicht prüfbar)."""
+
+    def __init__(self, repo, ref='origin/main'):
+        self.repo, self.ref, self._cache, self._patches, self._texte = repo, ref, {}, None, None
+        self.ok = bool(repo) and self._git('rev-parse', '-q', '--verify', ref + '^{commit}')[0] == 0
+
+    def _git(self, *a, eingabe=None):
+        try:
+            r = subprocess.run(['git', '-C', self.repo, *a], capture_output=True, text=True, input=eingabe, timeout=120)
+            return r.returncode, r.stdout
+        except (OSError, subprocess.SubprocessError):
+            return 1, ''
+
+    def _patch_id(self, rev):
+        rc, diff = self._git('show', rev)
+        p = self._git('patch-id', '--stable', eingabe=diff)[1].split() if rc == 0 else []
+        return p[0] if p else None
+
+    def auf_main(self, h):   # True | False | None (Commit unbekannt oder kein Repo)
+        if not self.ok:
+            return None
+        if h in self._cache:
+            return self._cache[h]
+        rc, sha = self._git('rev-parse', '-q', '--verify', h + '^{commit}')
+        erg = None
+        if rc == 0 and sha.strip():
+            sha = sha.strip()
+            erg = self._git('merge-base', '--is-ancestor', sha, self.ref)[0] == 0
+            if not erg:
+                if self._texte is None:
+                    self._texte = self._git('log', '-n', '400', '--format=%B', self.ref)[1]
+                erg = ('cherry picked from commit ' + sha) in self._texte
+            if not erg:
+                if self._patches is None:
+                    log = self._git('log', '-n', '400', '-p', '--format=commit %H', self.ref)[1]
+                    self._patches = {z.split()[0] for z in
+                                     self._git('patch-id', '--stable', eingabe=log)[1].splitlines() if z.strip()}
+                p = self._patch_id(sha)
+                erg = bool(p) and p in self._patches
+        self._cache[h] = erg
+        return erg
+
+
+def _zeit(s):
+    """ISO-Zeit (statusSeit aus board.sh export) → Epoche, sonst None."""
+    if not s:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(str(s).replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
+
+
+def in_arbeit_lesen(pfad):
+    """in-arbeit.tsv von tests/board.sh („<Epoche>\\t<id>\\t…“) → {id: jüngste Epoche}."""
+    aus = {}
+    try:
+        with open(pfad) as f:
+            for z in f:
+                t = z.rstrip('\n').split('\t')
+                if len(t) >= 2 and t[0].isdigit():
+                    aus[t[1]] = max(aus.get(t[1], 0), int(t[0]))
+    except OSError:
+        pass
+    return aus
+
+
+def belegung(d, git=None, arbeit=None, jetzt=None):
+    """Belegung eines Eintrags für den Plan (Fable-Bericht 2.12.2026 Punkt 4 b/c, Auftrag des directors 3.12.2026).
+    Gibt (belegt, begonnen, art, grund) zurück; art ∈ belegt, veraltet, verfallen, begonnen, frei.
+    - „wartet auf Push/CI“ (In Progress): gilt nur, solange nicht alle Hashes dieser Notiz auf origin/main sind (git) und
+      keine spätere Notiz „auf main seit …“ steht; sonst „veraltet“ (frei, beim Übernehmen Notiz ersetzen). Ohne Hash
+      oder ohne Repo nicht prüfbar: belegt wie bisher.
+    - Zeile in in-arbeit.tsv: belegt nur unter 24 Stunden, älter „verfallen“.
+    - Begonnen (Grenze von fünf): In Progress, Arbeit nicht auf main, letzte Aktualisierung (Statuswechsel oder Zeile in
+      in-arbeit.tsv) unter 24 Stunden; ohne Zeitangabe zählt der Eintrag (vorsichtig)."""
+    st = d.get('status') or ''
+    text = d.get('body') if 'body' in d else ((d.get('content') or {}).get('body') or '')
+    text = text or ''
+    jetzt = jetzt if jetzt is not None else datetime.datetime.now().timestamp()
+    arbeit = arbeit or {}
+    if st not in ('Todo', 'In Progress'):
+        return False, False, '', ''
+    belegt, grund, auf_main = False, '', False
+    abs_ = re.split(r'\n\s*\n', text)
+    wi = [i for i, a in enumerate(abs_) if PUSH_NOTIZ.search(a)]
+    if st == 'In Progress' and wi:
+        if any(AUF_MAIN_NOTIZ.search(a) for a in abs_[wi[-1] + 1:]):
+            auf_main, grund = True, 'Notiz „auf main seit …“'
+        else:
+            hs = [m.group(0) for m in HEX.finditer(abs_[wi[-1]]) if not m.group(0).isdigit()]
+            erg = [git.auf_main(h) for h in hs] if git else []
+            if hs and erg and all(e is True for e in erg):
+                auf_main, grund = True, 'auf origin/main: ' + ', '.join(hs)
+            else:
+                belegt = True
+                nein = [h for h, e in zip(hs, erg) if e is False]
+                unbek = [h for h, e in zip(hs, erg) if e is None]
+                grund = 'wartet auf Push/CI' + (', nicht auf origin/main: ' + ', '.join(nein) if nein else '') \
+                    + (', Commit unbekannt: ' + ', '.join(unbek) if unbek and git and git.ok else '') \
+                    + (', nicht prüfbar (ohne Hash)' if not hs else '') \
+                    + (', nicht prüfbar (kein Checkout mit origin/main)' if hs and not (git and git.ok) else '')
+    seit = arbeit.get(d.get('id'))
+    frisch = seit is not None and jetzt - seit < BELEGUNG_S
+    if frisch and not auf_main:
+        belegt, grund = True, (grund + '; ' if grund else '') + 'Lauf sitzt daran (in-arbeit.tsv, unter 24 h)'
+    if auf_main:
+        return False, False, 'veraltet', grund
+    letzte = max([t for t in (_zeit(d.get('statusSeit')), seit) if t is not None], default=None)
+    begonnen = st == 'In Progress' and (letzte is None or jetzt - letzte < BELEGUNG_S)
+    if belegt:
+        return True, begonnen, 'belegt', grund
+    if (st == 'In Progress' and not begonnen) or (st != 'In Progress' and seit is not None and not frisch):
+        return False, False, 'verfallen', 'ohne Aktualisierung seit über 24 h'
+    return False, begonnen, 'begonnen' if begonnen else 'frei', ''
+
+
 def _worker_laeuft(text):
     a = [m.start() for m in re.finditer(r'In Arbeit: worker-', text)]
     b = [m.start() for m in re.finditer(r'In Arbeit beendet', text)]
@@ -306,7 +435,7 @@ def _reihen_schritt(titel):
         return None
 
 
-def aelteste_machbar(items, datum, n=3):
+def aelteste_machbar(items, datum, n=3, git=None, arbeit=None, jetzt=None):
     """Die n ältesten machbaren Einträge als [(id, Tage, Titel)], älteste zuerst (Gleichstand nach id)."""
     kandidaten, kleinster = [], {}
     for d in items:
@@ -323,7 +452,7 @@ def aelteste_machbar(items, datum, n=3):
         text = text or ''
         if st not in ('Todo', 'In Progress'):
             continue
-        if st == 'In Progress' and re.search(r'wartet auf Push/CI', text, re.I):
+        if belegung(d, git, arbeit, jetzt)[0]:   # wartet auf Push/CI (nicht auf main) oder Lauf sitzt daran (< 24 h)
             continue
         if re.search(r'Entscheidung fehlt seit', text) or _worker_laeuft(text):
             continue
@@ -359,7 +488,17 @@ def board_lesen():
     raise SystemExit('FEHLER: board.sh export scheiterte (' + ('; '.join(meldungen) or 'board.sh nicht gefunden') + ')')
 
 
-def schreiben(gruppen, zahl, aus, datum, alter=(), aelteste=()):
+def belegung_liste(items, git=None, arbeit=None, jetzt=None):
+    """[(id, art, begonnen, grund, titel)] für alle Einträge mit Todo/In Progress außer „frei“, nach id."""
+    aus = []
+    for d in items:
+        belegt, begonnen, art, grund = belegung(d, git, arbeit, jetzt)
+        if art and art != 'frei':
+            aus.append((d['id'], art, begonnen, grund, d.get('title') or ''))
+    return sorted(aus)
+
+
+def schreiben(gruppen, zahl, aus, datum, alter=(), aelteste=(), belegungen=()):
     os.makedirs(aus, exist_ok=True)
     md, tsv = os.path.join(aus, f'{datum}-haeufung.md'), os.path.join(aus, f'{datum}-haeufung.tsv')
     jetzt = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
@@ -401,6 +540,28 @@ def schreiben(gruppen, zahl, aus, datum, alter=(), aelteste=()):
     for rang, (i, tage, titel) in enumerate(aelteste, 1):
         z.append(f'{rang}. {i} {tage} Tage: {titel}')
         t.append('\t'.join(['aeltest', str(rang), i, str(tage), '', '', titel]))
+    z += ['', '## Belegung (Skript)', '',
+          'Verbindlich für den Plan statt der Notiz: „wartet auf Push/CI“ sperrt nur, solange der Hash nicht auf '
+          'origin/main ist (git); Belegungen (in-arbeit.tsv, Statuswechsel) verfallen nach 24 Stunden ohne '
+          'Aktualisierung. „veraltet“ ist planbar: beim Übernehmen die Notiz „auf main seit <Datum> (<Hash>)“ '
+          'schreiben (Fable-Bericht 2.12.2026 Punkt 4 b/c, Auftrag des directors 3.12.2026).', '']
+    n_beg = sum(1 for b in belegungen if b[2])
+    z.append(f'Begonnen (zählt zur Grenze von fünf): {n_beg}')
+    z.append('')
+    namen = (('belegt', 'Belegt (nicht planen)'), ('veraltet', 'Notiz veraltet, Arbeit auf main (planbar)'),
+             ('verfallen', 'Verfallen, über 24 h ohne Aktualisierung (planbar, zählt nicht)'),
+             ('begonnen', 'Begonnen, nicht belegt (planbar, zählt)'))
+    for art, name in namen:
+        teil = [b for b in belegungen if b[1] == art]
+        if teil:
+            z += [f'### {name}', '']
+            z += [f'- {i}{" (begonnen)" if beg and art == "belegt" else ""}: {titel}{" – " + gr if gr else ""}'
+                  for i, _, beg, gr, titel in teil]
+            z.append('')
+    for i, art, beg, gr, titel in belegungen:
+        t.append('\t'.join(['belegung', art, i, gr, '', '', titel]))
+        if beg and art != 'begonnen':
+            t.append('\t'.join(['belegung', 'begonnen', i, gr, '', '', titel]))
     z.append('')
     for pfad, zeilen in ((md, z), (tsv, t)):
         with open(pfad + '.neu', 'w') as f:
@@ -414,7 +575,18 @@ def main():
     ap.add_argument('--eingabe', default=os.environ.get('HALO_HAEUFUNG_EINGABE') or None)   # Probe ohne Board
     ap.add_argument('--aus', default=os.path.expanduser('~/halo-nacht'))
     ap.add_argument('--datum', default=datetime.date.today().isoformat())
+    hier = os.path.dirname(os.path.abspath(__file__))
+    repo = os.environ.get('HALO_REPO') or (os.path.dirname(hier) if os.path.exists(os.path.join(os.path.dirname(hier), '.git'))
+                                           else os.path.expanduser('~/halo-spaces'))
+    ap.add_argument('--repo', default=repo)   # Checkout für „auf main?“ (Kopie in ~/.config: ~/halo-spaces)
+    ap.add_argument('--ref', default='origin/main')
+    ap.add_argument('--in-arbeit', default=os.environ.get('HALO_IN_ARBEIT') or os.path.expanduser('~/halo-nacht/in-arbeit.tsv'))
+    ap.add_argument('--jetzt', default=None)   # Epoche oder ISO-Zeit (Probe), sonst jetzt
     a = ap.parse_args()
+    jetzt = None
+    if a.jetzt:
+        jetzt = float(a.jetzt) if re.fullmatch(r'\d+(\.\d+)?', a.jetzt) else _zeit(a.jetzt)
+    git, arbeit = Git(a.repo, a.ref), in_arbeit_lesen(a.in_arbeit)
     if a.eingabe:
         with open(a.eingabe) as f:
             d = json.load(f)
@@ -424,13 +596,17 @@ def main():
     eintraege = offen(items)
     gruppen = gruppen_bilden(eintraege)
     alter = alter_liste(eintraege, a.datum)
-    aelteste = aelteste_machbar(items, a.datum)
-    md, tsv = schreiben(gruppen, len(eintraege), a.aus, a.datum, alter, aelteste)
+    aelteste = aelteste_machbar(items, a.datum, git=git, arbeit=arbeit, jetzt=jetzt)
+    belegungen = belegung_liste(items, git, arbeit, jetzt)
+    md, tsv = schreiben(gruppen, len(eintraege), a.aus, a.datum, alter, aelteste, belegungen)
     teile = [f'{g["name"]} {len(g["eintraege"])}' for g in gruppen]
     print(f'Häufung: {len(gruppen)} Gruppen aus {len(eintraege)} offenen Einträgen'
           + (f' ({", ".join(teile)})' if teile else '')
           + f'; Alter: {len(alter)} Einträge mit Zuschlag, Alters-Platz: {len(aelteste)} Kandidaten'
-          + f' (Abschnitt „Alter (Skript)“) – {md}')
+          + f' (Abschnitt „Alter (Skript)“)'
+          + '; Belegung: ' + ', '.join(f'{sum(1 for b in belegungen if b[1] == k)} {k}'
+                                       for k in ('belegt', 'veraltet', 'verfallen'))
+          + f', begonnen {sum(1 for b in belegungen if b[2])} (Abschnitt „Belegung (Skript)“) – {md}')
 
 
 if __name__ == '__main__':

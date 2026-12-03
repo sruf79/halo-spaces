@@ -119,6 +119,16 @@ Stand: Ablauf wie bisher.
    Status „Todo“ und „In Progress“; „Wartet auf OK“ nicht anfassen. Einträge mit
    Status „Pausiert“ (seit 22.11.2026, Umbau-Woche) werden nicht geplant, nicht
    bearbeitet und nicht geschlossen.
+   Belegt ist ein Eintrag nur laut Abschnitt „Belegung (Skript)“ in
+   ~/halo-nacht/<datum>-haeufung.md (tests/haeufung.py, Schritt 1a b): „wartet
+   auf Push/CI“ sperrt nur, solange der Hash der Notiz nicht auf origin/main
+   ist (git, nicht die Notiz); Belegungen (in-arbeit.tsv, Statuswechsel)
+   verfallen nach 24 Stunden ohne Aktualisierung und zählen dann nicht zur
+   Grenze von fünf begonnenen Einträgen (Zahl „Begonnen“ dort). Wer einen
+   Eintrag aus „Notiz veraltet“ übernimmt, schreibt zuerst tests/board.sh
+   notiz <id> „auf main seit <Datum> (<Hash>)“; die alte Notiz zählt danach
+   nicht mehr (Fable-Bericht 2.12.2026 Punkt 4 b/c, Auftrag des directors
+   3.12.2026).
    Zuerst nach Bereich (Titelpräfix) gruppieren und Zusammenhänge prüfen:
    Doppelte zusammenlegen, Bugs, die ein Feature ohnehin behebt, an dieses
    hängen (Notiz in beiden Einträgen; Feature und Bug dann zusammen erledigen).
@@ -347,7 +357,7 @@ Stand: Ablauf wie bisher.
           „Älteste machbare Einträge (Alters-Platz)“, Zeilen „aeltest“) im
           Plan, Begründung „Alters-Platz“; passt der erste nicht, der nächste
           der drei. Machbar heißt: nicht „Wartet auf OK“, nicht gesperrt
-          (Worker, wartet auf Push/CI), keine Entscheidung offen; ein
+          (Worker, belegt laut „Belegung (Skript)“), keine Entscheidung offen; ein
           Design-Eintrag geht an den Designer (g). Passt keiner in Zeit oder
           Kontingent, steht der Grund im Plan, und am ältesten steht die Notiz
           „Entscheidung fehlt seit …“ (Schritt 1a a), wenn eine Entscheidung

@@ -88,7 +88,14 @@ Plan-Runde („JETZT: Plan-Runde“):
   nachtlauf.sh an neon), Fix als Commit auf dem Zweig, mit --only prüfen, dann den Zweig nach main mergen (die Karte
   aus der Notiz). Zurückgenommen wird wegen roter Release-CI nur über tests/rot-nebenzweig.sh, nie mit git revert.
 - Schritt 2: Liste laden (tests/board.sh bzw. gh project item-list 1 --owner sruf79 --limit 200
-  --format json), nur „Todo“ und „In Progress“ ohne Notiz „wartet auf Push/CI“. Nach Bereich
+  --format json), nur „Todo“ und „In Progress“, die laut Abschnitt „Belegung (Skript)“ in
+  ~/halo-nacht/<datum>-haeufung.md nicht belegt sind. Dort prüft tests/haeufung.py mit git, ob die Arbeit auf
+  origin/main ist, statt der Notiz zu glauben: „wartet auf Push/CI“ sperrt nur, solange der Hash nicht auf main ist;
+  Belegungen (in-arbeit.tsv, Statuswechsel) verfallen nach 24 Stunden ohne Aktualisierung und zählen dann auch nicht
+  zur Grenze von fünf begonnenen Einträgen (Zahl „Begonnen“ dort). Übernimmst du einen Eintrag aus „Notiz veraltet“,
+  schreibe zuerst tests/board.sh notiz <id> „auf main seit <Datum> (<Hash>)“; die alte Notiz zählt danach nicht mehr
+  (Fable-Bericht 2.12.2026 Punkt 4 b/c, Auftrag des directors 3.12.2026). Fehlt der Abschnitt (ältere Kopie), wie
+  bisher: ohne Notiz „wartet auf Push/CI“. Nach Bereich
   gruppieren, Doppelte zusammenlegen. Einträge, die eine Entscheidung des Maintainers brauchen,
   Features mit „[GitHub #n]“ ohne Freigabe und Reihen über den nächsten Schritt hinaus nicht planen.
   Überfällige Entscheidungen (Board-Eintrag „Ablauf: Alter der Einträge wirksam machen …“, 20.11.2026; Festlegung
@@ -129,7 +136,7 @@ Plan-Runde („JETZT: Plan-Runde“):
   Schritt 1b, Schwere, Testzeit-Verkürzung und Nutzer-Bugs steht der älteste machbare Eintrag aus „Älteste machbare
   Einträge (Alters-Platz)“ derselben Datei (Zeilen „aeltest“ der .tsv) im Plan, im Abschnitt „## Plan“ gekennzeichnet
   „Alters-Platz“; passt der erste nicht, der nächste der drei. Machbar heißt: nicht „Wartet auf OK“, nicht gesperrt
-  (Worker, wartet auf Push/CI, heute schon bearbeitet), keine Entscheidung offen; Design-Einträge als „design“ (Designer).
+  (Worker, belegt laut „Belegung (Skript)“, heute schon bearbeitet), keine Entscheidung offen; Design-Einträge als „design“ (Designer).
   Passt keiner in Zeit oder Kontingent, steht der Grund im Plan, und bei fehlender Entscheidung die Notiz „Entscheidung
   fehlt seit …“ (oben) am Eintrag. Steht er schon aus anderem Grund im Plan, zählt das als Alters-Platz.
 - Plan-Datei (Pfad oben), eine Zeile je Eintrag, Tabulator-getrennt, in Bearbeitungsreihenfolge:

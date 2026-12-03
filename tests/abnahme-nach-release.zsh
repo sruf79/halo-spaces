@@ -11,7 +11,7 @@
 #     --hintergrund  startet sich selbst abgekoppelt (eigene Sitzung, Ausgabe ~/halo-nacht/abnahme-v<version>.out)
 #
 # Einträge (ohne Claude ausgewählt): nicht Done, nicht „Wartet auf OK“, mit „zur Abnahme“ in einer Notiz und danach
-# weder „abgenommen“ noch „Abnahme: Mangel“; alle Commit-Hashes der „committet“-Absätze stecken in v<version> oder früher
+# weder „abgenommen“ noch „Abnahme: Mangel“ noch „Abnahme: Rest“ (erst ein neues „zur Abnahme“ legt ihn wieder vor); alle Commit-Hashes der „committet“-Absätze stecken in v<version> oder früher
 # (Vorfahr des Tags oder derselbe Patch), mindestens einer. Schon an den Maintainer gegebene Fragen (gleiche Notiz)
 # werden nicht nochmals gestellt (~/halo-nacht/abnahme-gefragt.txt).
 # Ablauf: Pause „abnahme“ (pausen.txt) beachten; warten, bis 09:00–23:00 ist (der Nachtlauf hat Vorrang, um 01:30 läuft
@@ -24,6 +24,10 @@
 # Skript schreibt ins Board (Board vorher neu gelesen, nur Einträge, die noch offen sind):
 #   abgenommen  → Notiz „abgenommen <Datum> (automatische Abnahme v<version>): <Begründung>“
 #   mangel      → Notiz „Abnahme: Mangel – <…> (automatische Abnahme v<version>, <Datum>)“ und Status todo
+#   rest        → Notiz „Abnahme: Rest offen – <Rest mit Eigentümer> (geprüft: <Teil mit Messwerten und Version>;
+#                 automatische Abnahme v<version>, <Datum>)“, Status todo und Zeile in ~/halo-aufgaben/abnahme-rest.md
+#                 (Morgenbrief „teilweise fertig, Rest: …“); Abnahme-Urteil „rest“, Maintainer „alles ja“ 2.12.2026,
+#                 Punkte des designers: Mangel geht vor Rest (hat Claude für einen Eintrag beides, gilt „mangel“)
 #   maintainer  → kein Board, Zeile in ~/halo-aufgaben/abnahme-maintainer.md (Morgenbrief, [handeln])
 #   ausgelassen → nichts (nächstes Release versucht es erneut)
 # Nie Done (das macht board-nach-release.zsh --nur-abgenommen gleich danach), nie Code, nie Push.
@@ -31,7 +35,7 @@
 # mehr; ein Lauf je Zeit (Sperre ~/halo-nacht/abnahme.lock.d). Protokoll ~/halo-nacht/abnahme-nach-release.log, Bericht
 # ~/halo-berichte/<datum>-abnahme-v<version>.md.
 # Zum Proben: HALO_REPO, HALO_ABN_BOARD (statt „zsh tests/board.sh“), HALO_ABN_CLAUDE (statt „claude“), HALO_ABN_NACHT,
-# HALO_ABN_BERICHTE, HALO_ABN_FRAGEN, HALO_ABN_WT (Ordner der Arbeitskopien), HALO_ABN_KONTINGENT (Zeile wie
+# HALO_ABN_BERICHTE, HALO_ABN_FRAGEN, HALO_ABN_REST, HALO_ABN_WT (Ordner der Arbeitskopien), HALO_ABN_KONTINGENT (Zeile wie
 # kontingent.sh), HALO_ABN_SOLL (Soll %), HALO_ABN_FREI (1 frei, sonst Grund), HALO_ABN_UHR (HHMM), HALO_ABN_TAKT
 # (Sekunden je Warterunde), ABN_WARTEN_MAX (Stunden), HALO_ABN_HEUTE, HALO_PUSH_TROCKEN=1.
 # Test: zsh tests/abnahme_nach_release_test.zsh.
@@ -44,6 +48,7 @@ CLAUDE_CMD=(${=${HALO_ABN_CLAUDE:-claude}})
 NACHT=${HALO_ABN_NACHT:-$HOME/halo-nacht}
 BERICHTE=${HALO_ABN_BERICHTE:-$HOME/halo-berichte}
 FRAGEN=${HALO_ABN_FRAGEN:-$HOME/halo-aufgaben/abnahme-maintainer.md}
+REST=${HALO_ABN_REST:-$HOME/halo-aufgaben/abnahme-rest.md}
 GEFRAGT=$NACHT/abnahme-gefragt.txt
 GEDAECHTNIS=$NACHT/abnahme-gedaechtnis.md
 WT_BASIS=${HALO_ABN_WT:-$HOME/halo-abnahme}
@@ -151,7 +156,7 @@ def im_release(tok):   # True | False (Commit, aber nicht im Release) | None (ke
     cache[tok] = erg
     return erg
 ABN = re.compile(r"zur\s+Abnahme", re.I)
-ZU = re.compile(r"abgenommen|Abnahme:\s*Mangel", re.I)
+ZU = re.compile(r"abgenommen|Abnahme:\s*(?:Mangel|Rest)", re.I)
 HEX = re.compile(r"(?<![0-9A-Za-z#])[0-9a-f]{7,40}(?![0-9A-Za-z])")
 PUSH = re.compile(r"\bgepusht(?:\s+(?:bis|als|mit|auf))?\s*\(?\s*([0-9a-f]{7,40})(?![0-9A-Za-z])", re.I)
 PICK = re.compile(r"\bcherry[- ]pick(?:ed)?(?:\s+(?:von|from|aus))?\s*\(?\s*([0-9a-f]{7,40})(?![0-9A-Za-z])", re.I)
@@ -256,7 +261,7 @@ TAG=${HALO_ABN_HEUTE:-$(TZ=Europe/Vienna date +%F)}
 BERICHT=$BERICHTE/$TAG-abnahme-v$VERSION.md
 ERGEBNIS=$NACHT/abnahme-v$VERSION.ergebnis
 BILDER=$HOME/halo-aufgaben/abnahme/$TAG-v$VERSION
-mkdir -p $BERICHTE ${FRAGEN:h}
+mkdir -p $BERICHTE ${FRAGEN:h} ${REST:h}
 rm -f $ERGEBNIS
 MARKE=$REPO/dist/release-$VERSION.ok
 CI_ZEILE=$(sed -n 's/^test=//p' $MARKE 2>/dev/null | grep -m1 '^CI-Lauf .* grün')
@@ -297,7 +302,7 @@ fi
 kandidaten $T/kand2
 typeset -A OFFEN TITEL SCHL
 while IFS=$'\t' read -r id titel hashes schl; do OFFEN[$id]=1 TITEL[$id]=$titel SCHL[$id]=$schl; done < $T/kand2
-typeset -i ABG=0 MAN=0 FRA=0 AUSG=0 FEHL=0 BEANTWORTET=0
+typeset -i ABG=0 MAN=0 RST=0 FRA=0 AUSG=0 FEHL=0 BEANTWORTET=0
 typeset -a FEHLTEXT ZEILEN
 typeset -A ERLEDIGT
 schreibe() {
@@ -311,8 +316,12 @@ saeubern() {   # <Text> <Höchstlänge>: einzeilig, ohne Markierungswörter
   print -r -- ${s[1,$2]}
 }
 DATUM=$(TZ=Europe/Vienna date +%F) JETZT=$(TZ=Europe/Vienna date '+%F %H:%M')
+# Mangel geht vor Rest (designer 2.12.2026): hat ein Eintrag beide Urteile, zählt nur „mangel“
+typeset -A HAT_MANGEL
+while IFS=$'\t' read -r art id text; do [[ $art == mangel ]] && HAT_MANGEL[$id]=1; done < $ERGEBNIS
 while IFS=$'\t' read -r art id text; do
   [[ -n $art ]] || continue
+  [[ $art == rest && -n $HAT_MANGEL[$id] ]] && { log "v$VERSION Rest übergangen, Mangel geht vor: $id"; continue }
   if [[ -z $OFFEN[$id] ]]; then log "v$VERSION übergangen (nicht mehr offen oder nicht verlangt): $art $id"; continue; fi
   [[ -n $ERLEDIGT[$id] ]] && continue
   ERLEDIGT[$id]=1 BEANTWORTET+=1
@@ -324,6 +333,15 @@ while IFS=$'\t' read -r art id text; do
       text=$(saeubern "${text//(#i)abgenommen/ab-genommen}" 400)
       schreibe notiz $id "Abnahme: Mangel – $text (automatische Abnahme v$VERSION, $DATUM)" && schreibe status $id todo \
         && { MAN+=1; ZEILEN+=("Mangel: $TITEL[$id] – $text") } ;;
+    rest)   # „<geprüfter Teil mit Messwerten und Version>; Rest: <Rest mit Eigentümer>“
+      text=$(saeubern "${text//(#i)abgenommen/ab-genommen}" 500)
+      RREST=${text##*(#i)Rest[[:space:]]#:[[:space:]]#} RTEIL=${text%(#i)Rest[[:space:]]#:*}
+      [[ $RREST == $text ]] && RTEIL=
+      RTEIL=${${RTEIL%%[[:space:];,.–-]#}:-ohne Angabe}
+      schreibe notiz $id "Abnahme: Rest offen – $RREST (geprüft: $RTEIL; automatische Abnahme v$VERSION, $DATUM)" \
+        && schreibe status $id todo \
+        && { print -r -- "- $JETZT | v$VERSION | $id | $TITEL[$id] | $RREST" >> $REST
+             RST+=1; ZEILEN+=("teilweise fertig: $TITEL[$id] – Rest: $RREST") } ;;
     maintainer)
       text=$(saeubern "$text" 300)
       print -r -- "- $JETZT | v$VERSION | $id | $TITEL[$id] | $text" >> $FRAGEN
@@ -342,7 +360,7 @@ if (( ABG )); then
   BNR=$(HALO_REPO=$REPO zsh $HIER/board-nach-release.zsh --nur-abgenommen $VERSION 2>&1 | tail -1)
   log "v$VERSION $BNR"
 fi
-SUMME="abgenommen $ABG, Mangel $MAN, an den Maintainer $FRA, ausgelassen $AUSG, ohne Ergebnis $OHNE"
+SUMME="abgenommen $ABG, Mangel $MAN, Rest offen $RST, an den Maintainer $FRA, ausgelassen $AUSG, ohne Ergebnis $OHNE"
 (( FEHL )) && SUMME+=", nicht geschrieben $FEHL"
 {
   print -r -- "## Ergebnis (Skript)"

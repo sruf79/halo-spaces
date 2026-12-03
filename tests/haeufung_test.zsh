@@ -105,6 +105,53 @@ python3 $HIER/haeufung.py --eingabe $T/platz.json --aus $T/platz --datum 2026-11
 pruefe "Alters-Platz: drei älteste machbare (ohne Entscheidung offen, Wartet auf OK, Push/CI, Ablauf, Worker, späteren Reihenschritt)" \
   '(( rc == 0 )) && [[ $(grep "^aeltest	" $T/platz/2026-11-20-haeufung.tsv | cut -f2-4) == $(print -l "1	P7	50" "2	P8	49" "3	P9	48") ]]'
 pruefe "Alters-Platz: Unterabschnitt in der .md, Kurzzeile nennt Kandidaten" 'grep -q "^### Älteste machbare Einträge (Alters-Platz)" $T/platz/2026-11-20-haeufung.md && grep -q "Alters-Platz: 3 Kandidaten" $T/platz.aus'
+# Belegung (Fable-Bericht 2.12.2026 Punkt 4 b/c, Auftrag des directors 3.12.): „auf main?“ per git statt der Notiz,
+# Belegungen verfallen nach 24 h. Kleines Repo: M auf main, P nur auf einem Prüfzweig, Q per cherry-pick auf main.
+R=$T/repo; mkdir -p $R
+git -C $R init -q -b main && git -C $R config user.email t@t && git -C $R config user.name t
+print 0 > $R/a; git -C $R add a; git -C $R commit -q -m Start
+git -C $R checkout -q -b pruef/x
+print 1 > $R/p; git -C $R add p; git -C $R commit -q -m P; P=$(git -C $R rev-parse --short=8 HEAD)
+print 1 > $R/q; git -C $R add q; git -C $R commit -q -m Q; Q=$(git -C $R rev-parse --short=8 HEAD)
+git -C $R checkout -q main
+print 1 > $R/m; git -C $R add m; git -C $R commit -q -m M; M=$(git -C $R rev-parse --short=8 HEAD)
+git -C $R cherry-pick $Q >/dev/null 2>&1
+git -C $R update-ref refs/remotes/origin/main main
+J=1764800000   # „jetzt“ (Epoche), alles relativ dazu
+st() { date -u -r $(( J - $1 * 3600 )) +%Y-%m-%dT%H:%M:%SZ }   # statusSeit vor <Stunden>
+cat > $T/beleg.json <<EOF
+{"items":[
+ {"id":"W1","status":"In Progress","title":"Mail: auf main, Notiz veraltet","body":"committet, wartet auf Push/CI ($M)","createdAt":"2026-09-01T10:00:00Z","statusSeit":"$(st 1)"},
+ {"id":"W2","status":"In Progress","title":"Mail: nur Prüfzweig","body":"committet, wartet auf Push/CI ($P)","createdAt":"2026-09-02T10:00:00Z","statusSeit":"$(st 1)"},
+ {"id":"W3","status":"In Progress","title":"Mail: per cherry-pick auf main","body":"committet, wartet auf Push/CI ($Q)","createdAt":"2026-09-03T10:00:00Z","statusSeit":"$(st 1)"},
+ {"id":"W4","status":"In Progress","title":"Mail: Notiz ersetzt","body":"committet, wartet auf Push/CI ($P)\n\nauf main seit 2026-11-19 ($M)","createdAt":"2026-09-04T10:00:00Z","statusSeit":"$(st 1)"},
+ {"id":"W5","status":"In Progress","title":"Mail: ohne Hash","body":"committet, wartet auf Push/CI","createdAt":"2026-09-05T10:00:00Z","statusSeit":"$(st 1)"},
+ {"id":"A1","status":"In Progress","title":"Kalender: Lauf sitzt daran","body":"","createdAt":"2026-09-06T10:00:00Z","statusSeit":"$(st 1)"},
+ {"id":"A2","status":"In Progress","title":"Kalender: alte Belegung","body":"","createdAt":"2026-09-07T10:00:00Z","statusSeit":"$(st 30)"},
+ {"id":"A3","status":"In Progress","title":"Kalender: frisch begonnen","body":"","createdAt":"2026-09-08T10:00:00Z","statusSeit":"$(st 2)"},
+ {"id":"A4","status":"In Progress","title":"Kalender: liegt seit Tagen","body":"","createdAt":"2026-09-09T10:00:00Z","statusSeit":"$(st 72)"}
+]}
+EOF
+print -l -- "$(( J - 3600 ))	A1	Kalender: Lauf sitzt daran	1,2	pruef/x	/tmp/x" "$(( J - 30*3600 ))	A2	Kalender: alte Belegung	1,2	pruef/x	/tmp/x" > $T/in-arbeit.tsv
+python3 $HIER/haeufung.py --eingabe $T/beleg.json --aus $T/beleg --datum 2026-12-03 --repo $R --in-arbeit $T/in-arbeit.tsv --jetzt $J > $T/beleg.aus 2>&1; rc=$?
+BT=$T/beleg/2026-12-03-haeufung.tsv BM=$T/beleg/2026-12-03-haeufung.md
+art() { grep "^belegung	" $BT | awk -F'\t' -v i=$1 '$3 == i { print $2 }' | sort | xargs }
+pruefe "Belegung: Exitcode 0, Abschnitt in der .md" '(( rc == 0 )) && grep -q "^## Belegung (Skript)" $BM'
+pruefe "Belegung: Hash auf origin/main → Notiz veraltet, frei, zählt nicht" '[[ $(art W1) == veraltet ]]'
+pruefe "Belegung: Hash nur auf Prüfzweig → belegt (wartet auf Push/CI)" '[[ $(art W2) == "begonnen belegt" ]]'
+pruefe "Belegung: per cherry-pick auf main (gleicher Patch) → veraltet" '[[ $(art W3) == veraltet ]]'
+pruefe "Belegung: spätere Notiz „auf main seit …“ ersetzt „wartet auf Push/CI“" '[[ $(art W4) == veraltet ]]'
+pruefe "Belegung: „wartet auf Push/CI“ ohne Hash bleibt belegt" '[[ $(art W5) == "begonnen belegt" ]]'
+pruefe "Belegung: frische Zeile in in-arbeit.tsv → belegt und begonnen" '[[ $(art A1) == "begonnen belegt" ]]'
+pruefe "Belegung: Zeile in in-arbeit.tsv älter als 24 h → verfallen, frei" '[[ $(art A2) == verfallen ]]'
+pruefe "Begonnen: Statuswechsel unter 24 h zählt zur Grenze von fünf" '[[ $(art A3) == begonnen ]]'
+pruefe "Begonnen: In Progress ohne Aktualisierung seit über 24 h verfällt" '[[ $(art A4) == verfallen ]]'
+pruefe "Begonnen: Zahl in der .md (W2, W5, A1, A3)" 'grep -q "^Begonnen (zählt zur Grenze von fünf): 4$" $BM'
+pruefe "Alters-Platz: veraltete Notiz und verfallene Belegung sind machbar, belegte nicht" \
+  '[[ $(grep "^aeltest	" $BT | cut -f3 | xargs) == "W1 W3 W4" ]]'
+python3 $HIER/haeufung.py --eingabe $T/beleg.json --aus $T/beleg2 --datum 2026-12-03 --repo $R --in-arbeit $T/in-arbeit.tsv --jetzt $(( J + 7200 )) >/dev/null 2>&1
+pruefe "Belegung: .md ohne Uhrzeiten (Fingerabdruck der Tagesroutine bleibt stabil)" 'cmp -s <(sed 1,3d $BM) <(sed 1,3d $T/beleg2/2026-12-03-haeufung.md)'
+
 print kaputt > $T/kaputt.json
 kaputt=$(python3 $HIER/haeufung.py --eingabe $T/kaputt.json --aus $T/x 2>&1); rc=$?
 pruefe "kaputte Eingabe → Exitcode 1, Meldung FEHLER" '(( rc == 1 )) && [[ $kaputt == FEHLER* ]]'

@@ -43,17 +43,24 @@ Urteil (genau eines je Eintrag)
   Radius 7 px nach Abschnitt 4, dunkel geprüft, schwebend gleich“).
 - mangel: ein belegter Verstoß gegen Vorlage, Regel oder Eichfall; nenne Regel bzw. Eichfall und Soll/Ist-Messwert.
   Der Eintrag geht zurück auf Todo, der Designer bessert nach.
+- rest: Der gelieferte Teil erfüllt die Pflichtprüfungen (Messwerte), aber das Soll des Eintrags nennt noch offene
+  Teile. Nenne den Rest in einem Satz mit seinem Eigentümer (z. B. „Rest: README-Absatz, kein Design“ oder „Rest:
+  Symbol in der Leiste, Design“) und den geprüften Teil mit Messwerten und Version. Der Eintrag geht zurück auf Todo,
+  die Abnahme prüft erst wieder nach neuem „zur Abnahme“. Mangel geht vor Rest: hat der gelieferte Teil einen belegten
+  Mangel, lautet das Urteil „mangel“, nicht „rest“ (Abnahme-Urteil „rest“, Maintainer „alles ja“ 2.12.2026, Punkte des
+  designers).
 - maintainer: eine Geschmacksfrage, die weder Vorlage noch Regel entscheidet. Eine Frage in einem Satz, die sich mit
   „ja“ oder „nein“ eindeutig beantworten lässt (Lehre des Designers vom 18.11.2026). Kommt in den Morgenbrief.
 - ausgelassen: nicht prüfbar (Grund, z. B. neon dauerhaft belegt, Vorlage fehlt, Commit nicht im Release). Wird
-  beim nächsten Release erneut versucht.
+  beim nächsten Release erneut versucht. Halb fertige Einträge sind prüfbar: Urteil „rest“, nicht „ausgelassen“.
 Im Zweifel nicht „abgenommen“. Ein Mangel braucht einen Messwert oder eine zitierte Regel, sonst „maintainer“ oder
-„ausgelassen“. Die Wörter „zur Abnahme“ und im Mangel „abgenommen“ nicht verwenden (das Skript läse sie als Markierung).
+„ausgelassen“. Die Wörter „zur Abnahme“ und in Mangel und Rest „abgenommen“ nicht verwenden (das Skript läse sie als Markierung).
 
 Ausgabe
 - Ergebnisdatei (Pfad oben), eine Zeile je Eintrag, Felder mit einem Tabulator getrennt:
     abgenommen<TAB><id><TAB><Begründung mit Messwerten, höchstens 400 Zeichen>
     mangel<TAB><id><TAB><Mangel mit Regel und Soll/Ist, höchstens 400 Zeichen>
+    rest<TAB><id><TAB><geprüfter Teil mit Messwerten und Version>; Rest: <Rest mit Eigentümer>, höchstens 500 Zeichen
     maintainer<TAB><id><TAB><Ja/Nein-Frage, höchstens 300 Zeichen>
     ausgelassen<TAB><id><TAB><Grund>
 - Bericht (Pfad oben, nur anhängen): je Eintrag „## Abnahme: <Titel>“ mit Soll-Zustand, Vorlage, Messwerten, Pfaden
@@ -66,6 +73,8 @@ und aus ihren Fehlern und Erfolgen dazulernen“)
   „<Datum> | <Lehre> | Quelle: <Eintrag/Commit/Messung> | Ablauf: <Datum + 30 Tage>“, nur Belegtes, keine Deutung als
   Tatsache; abgelaufene Zeilen entfernen; höchstens 60 Zeilen (älteste zuerst weg). Schreiben nur mit
   lockf -t 60 ~/halo-nacht/abnahme-gedaechtnis.lock ….
+- Die Zeile vom 2026-11-20 „Teilfertige Einträge (Notiz ‚Offen: …‘) nicht abnehmen, … Urteil ausgelassen“ entfällt
+  (abgelöst durch das Urteil „rest“, 2.12.2026); steht sie noch im Gedächtnis, entferne sie beim nächsten Schreiben.
 - Regeln für Aufträge nur als Vorschlag im Bericht („Vorschlag: …“), nie selbst einführen. Beobachtungen zum Design
   ohne Entscheidung des Maintainers unter „Vorschlag Abschnitt 10“ im Bericht (wie der Designer, Schritt 9); in
   docs/design-vorgaben.md trägst du nichts ein.

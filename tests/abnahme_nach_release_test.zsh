@@ -64,7 +64,10 @@ jq -n --arg S $S --arg A $A --arg B $B --arg C $C --arg X $X '{items: [
  {id: "PVTI_alt", status: "Todo", title: "Optik: Mangel alt", body: "committet (\($A)); zur Abnahme 2026-11-18\n\nAbnahme: Mangel – Radius 6 statt 7 px"},
  {id: "PVTI_ok", status: "Wartet auf OK", title: "Optik: wartet", body: "committet (\($A)); zur Abnahme 2026-11-18"},
  {id: "PVTI_pau", status: "Pausiert", title: "Optik: zurückgestellt", body: "committet (\($A)); zur Abnahme 2026-11-18"},
- {id: "PVTI_ohne", status: "In Progress", title: "Mail: kein Design", body: "committet (\($A)), wartet auf Push/CI"}
+ {id: "PVTI_ohne", status: "In Progress", title: "Mail: kein Design", body: "committet (\($A)), wartet auf Push/CI"},
+ {id: "PVTI_rz", status: "Todo", title: "Optik: Rest offen", body: "committet (\($A)); zur Abnahme 2026-11-18\n\nAbnahme: Rest offen – README-Absatz, kein Design (geprüft: Knopf 28 px, v1.0.0)"},
+ {id: "PVTI_rn", status: "In Progress", title: "Optik: Rest nachgeliefert", body: "committet (\($A)); zur Abnahme 2026-11-18\n\nAbnahme: Rest offen – Leiste fehlt, Design\n\nNachgebessert, committet (\($B)); zur Abnahme 2026-11-19"},
+ {id: "PVTI_rm", status: "In Progress", title: "Optik: Mangel und Rest", body: "committet (\($C)); zur Abnahme 2026-11-18"}
 ]}' > $T/board.json
 cp $T/board.json $T/board.anfang.json
 print -l -- \
@@ -73,10 +76,13 @@ print -l -- \
   $'maintainer\tPVTI_k3\tSoll das Grau so blass bleiben wie in der Vorlage?' \
   $'ausgelassen\tPVTI_k4\tVorlage fehlt' \
   $'abgenommen\tPVTI_frueh\tAbstand 8 px wie Vorlage' \
-  $'abgenommen\tPVTI_x\tdarf nicht geschrieben werden' > $T/antwort
+  $'abgenommen\tPVTI_x\tdarf nicht geschrieben werden' \
+  $'rest\tPVTI_rn\tLeiste 28 px wie Vorlage 28 px, dunkel geprüft, Stand v1.1.0; Rest: Store-Text, kein Design (comms)' \
+  $'rest\tPVTI_rm\tFarbe wie Vorlage; Rest: Symbol, Design' \
+  $'mangel\tPVTI_rm\tRadius 5 px statt 7 px (Abschnitt 4)' > $T/antwort
 
 export HALO_REPO=$R HALO_ABN_BOARD="zsh $T/board.sh" HALO_ABN_CLAUDE="zsh $T/claude.sh" HALO_ABN_NACHT=$T/nacht \
-  HALO_ABN_BERICHTE=$T/berichte HALO_ABN_FRAGEN=$T/fragen.md HALO_ABN_WT=$T/wt HALO_ABN_HEUTE=2026-11-20 \
+  HALO_ABN_BERICHTE=$T/berichte HALO_ABN_FRAGEN=$T/fragen.md HALO_ABN_REST=$T/rest.md HALO_ABN_WT=$T/wt HALO_ABN_HEUTE=2026-11-20 \
   HALO_ABN_KONTINGENT="Woche 40 % (Zurücksetzen 01:00), 5 Stunden 20 %, Status allowed" HALO_ABN_SOLL=50 HALO_ABN_FREI=1 \
   HALO_ABN_UHR=1200 HALO_ABN_TAKT=0 HALO_PUSH_TROCKEN=1 HALO_PAUSEN_DATEI=$T/pausen.txt HALO_VOLLDAMPF_DATEI=$T/kein-volldampf.txt \
   HALO_TAGESROUTINE_CONF=$T/keine.conf HALO_BNR_ZWEIFEL=$T/zweifel.md HALO_BNR_LOG=$T/bnr.log
@@ -90,7 +96,9 @@ pruefe "Probe: Exitcode 0" '(( rc == 0 ))'
 pruefe "Probe: Kandidaten mit Commit im Release" 'zeile "^würde prüfen: PVTI_k1 " && zeile "^würde prüfen: PVTI_k5 "'
 pruefe "Probe: Commit aus früherem Release zählt" 'zeile "^würde prüfen: PVTI_frueh "'
 pruefe "Probe: keine Kandidaten ohne Release-Commit, abgenommen, mit Mangel, Wartet auf OK, Pausiert, ohne Markierung" '! zeile "PVTI_x " && ! zeile PVTI_xa && ! zeile PVTI_abg && ! zeile PVTI_alt && ! zeile PVTI_ok && ! zeile PVTI_ohne && ! zeile PVTI_pau'
-pruefe "Probe: Summe" 'zeile "Probe, 6 Einträge würden geprüft"'
+pruefe "Probe: Rest offen danach: kein Kandidat" '! zeile PVTI_rz'
+pruefe "Probe: Rest offen und danach neues „zur Abnahme“: Kandidat" 'zeile "^würde prüfen: PVTI_rn "'
+pruefe "Probe: Summe" 'zeile "Probe, 8 Einträge würden geprüft"'
 pruefe "Probe: kein Claude, nichts geschrieben" '[[ ! -e $T/claude.args && ! -e $T/folge.log ]] && cmp -s $T/board.json $T/board.anfang.json'
 
 # --- echter Lauf ---
@@ -103,12 +111,15 @@ pruefe "abgenommen: Notiz mit Datum, Version und Begründung (ohne „zur Abnahm
 pruefe "abgenommen: gleich danach geschlossen (board-nach-release --nur-abgenommen)" 'grep -q "^status PVTI_k1 done $A" $T/folge.log'
 pruefe "abgenommen, früheres Release: geschlossen mit „erledigt bis“" 'grep -q "^notiz PVTI_frueh erledigt bis v1.1.0 ($S, nach Abnahme)" $T/folge.log && grep -q "^status PVTI_frueh done $S" $T/folge.log'
 pruefe "Mangel: Notiz und Status todo, „abgenommen“ im Text entschärft" 'grep -q "^notiz PVTI_k2 Abnahme: Mangel – Radius 6 px statt 7 px (Abschnitt 4), nicht ab-genommen (automatische Abnahme v1.1.0, $heute)" $T/folge.log && grep -q "^status PVTI_k2 todo" $T/folge.log && ! grep -q "^status PVTI_k2 done" $T/folge.log'
+pruefe "Rest: Notiz mit Rest (Eigentümer), geprüftem Teil mit Messwerten und Version, Status todo" 'grep -q "^notiz PVTI_rn Abnahme: Rest offen – Store-Text, kein Design (comms) (geprüft: Leiste 28 px wie Vorlage 28 px, dunkel geprüft, Stand v1.1.0; automatische Abnahme v1.1.0, $heute)" $T/folge.log && grep -q "^status PVTI_rn todo" $T/folge.log && ! grep -q "^status PVTI_rn done" $T/folge.log'
+pruefe "Rest: Zeile für den Morgenbrief" 'grep -q "| v1.1.0 | PVTI_rn | Optik: Rest nachgeliefert | Store-Text, kein Design (comms)" $T/rest.md'
+pruefe "Mangel geht vor Rest" 'grep -q "^notiz PVTI_rm Abnahme: Mangel – Radius 5 px" $T/folge.log && ! grep -q "PVTI_rm Abnahme: Rest" $T/folge.log && ! grep -q PVTI_rm $T/rest.md'
 pruefe "Maintainer: Zeile für den Morgenbrief, nichts im Board" 'grep -q "| v1.1.0 | PVTI_k3 | Optik: Farbe | Soll das Grau so blass bleiben" $T/fragen.md && ! grep -q PVTI_k3 $T/folge.log'
 pruefe "ausgelassen und ohne Ergebnis: nichts im Board" '! grep -q "PVTI_k4\|PVTI_k5" $T/folge.log'
 pruefe "nicht verlangter Eintrag aus der Ergebnisdatei: übergangen" '! grep -q PVTI_x $T/folge.log'
 pruefe "nie Done ohne Abnahme (von Hand abgenommener Eintrag schließt mit)" '[[ $(grep "^status .* done" $T/folge.log | cut -d" " -f2 | sort | xargs) == "PVTI_abg PVTI_frueh PVTI_k1" ]]'
 pruefe "keine Zweifel-Zeilen aus dem zweiten Board-Lauf" '[[ ! -s $T/zweifel.md ]]'
-pruefe "Summe" 'zeile "abgenommen 2, Mangel 1, an den Maintainer 1, ausgelassen 1, ohne Ergebnis 1; Board nach Abnahme, Release v1.1.0 .*geschlossen 3,"'
+pruefe "Summe" 'zeile "abgenommen 2, Mangel 2, Rest offen 1, an den Maintainer 1, ausgelassen 1, ohne Ergebnis 1; Board nach Abnahme, Release v1.1.0 .*geschlossen 3,"'
 pruefe "Bericht mit Kopf und Ergebnis" 'grep -q "^# Automatische Abnahme v1.1.0" $T/berichte/2026-11-20-abnahme-v1.1.0.md && grep -q "^## Ergebnis (Skript)" $T/berichte/2026-11-20-abnahme-v1.1.0.md'
 pruefe "Arbeitskopie und Sperre entfernt" '[[ $(git -C $R worktree list | wc -l) -eq 1 && ! -e $T/nacht/abnahme.lock.d ]]'
 pruefe "Protokoll nennt die Sitzung (aktive_sitzung übergeht sie)" 'grep -q "Start Claude (opus), Sitzung " $T/nacht/abnahme-nach-release.log'

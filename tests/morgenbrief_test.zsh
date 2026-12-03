@@ -376,5 +376,49 @@ print -l -- "- 2026-11-14 20:00 | v3.27.1 | PVTI_e1 | Mail: Frage beantwortet | 
   "- 2026-11-14 20:00 | v3.27.1 | PVTI_e4 | Kalender: wartet bewusst | Noch da?" > $T/fr-nur.md
 A=$(HALO_ABN_FRAGEN=$T/fr-nur.md HALO_MB_WINDOWS=success lauf $SO $T/e3.md)
 pruefe "Nur entfallene Fragen: iPhone-Meldung nicht „handeln“ (Sonntag: keine Meldung)" 'print -r -- $A | grep -q "Art \[info\]" && ! print -r -- $A | grep -q "^TROCKEN: push" && grep -q "Schon entschieden, nicht mehr gefragt" $T/e3.md'
+# Antwortformen „Maintainer: … (<Datum>)“ und „Designer <Datum>: Frage … entschieden“; Abnahme-Fragen ohne Fragezeile:
+# die letzte Zeile mit „auf main seit“ oder „wartet auf Abnahme“ zählt als Fragezeile (director 3.12.2026, nachgebildet
+# nach zwei echten Einträgen vom 2.12.2026: Import-Assistent mit „Maintainer: ja, 14 px (…)“, Kanten ohne Fragezeile)
+cat > $T/board.json <<'EOF'
+{"items":[
+ {"id":"PVTI_m1","typ":"Feature","status":"Todo","title":"Import: Assistent im neuen Stil","body":"Soll: wie Vorlage\n\nAbnahme v3.27.0: Mängel behoben, wartet auf Abnahme (Zeile Zusammenfassung 40 px vom Rand)\n\nMaintainer: ja, 14 px (14.11.2026, über director)"},
+ {"id":"PVTI_m2","typ":"Feature","status":"Todo","title":"Fenster: Kanten mit Schatten","body":"Fassung 2\n\nauf main seit 14.11.2026 (abc1234), Release v3.27.0\n\nDesigner 14.11.2026: Frage zum Schatten der Leiste entschieden, bleibt wie im Release."},
+ {"id":"PVTI_m3","typ":"Feature","status":"Todo","title":"Fenster: Abnahme ohne Antwort","body":"Designer 13.11.2026: Frage zur Farbe entschieden, grau.\n\nauf main seit 14.11.2026 (abc1234), wartet auf Abnahme"},
+ {"id":"PVTI_m4","typ":"Bug","status":"Todo","title":"Mail: Rückfrage mit Maintainer-Antwort","body":"Rückfrage neon 2026-11-14: Tritt es noch auf?\n\nMaintainer: nein, seit v3.27.0 weg (14.11.2026)"},
+ {"id":"PVTI_m5","typ":"Bug","status":"Todo","title":"Mail: Aufräumen ohne Fragezeile","body":"auf main seit 14.11.2026 (abc1234)\n\nDesigner 14.11.2026: Frage zum Rand entschieden, 8 px."}
+]}
+EOF
+print -l -- "- 2026-11-14 20:00 | v3.27.0 | PVTI_m1 | Import: Assistent im neuen Stil | Darf die Zeile 40 px vom Kartenrand stehen?" \
+  "- 2026-11-14 20:00 | v3.27.0 | PVTI_m2 | Fenster: Kanten mit Schatten | Darf der Schatten der Leiste wie im Release bleiben?" \
+  "- 2026-11-14 20:00 | v3.27.0 | PVTI_m3 | Fenster: Abnahme ohne Antwort | Passt die Farbe so?" > $T/fr-m.md
+print -l -- "- 2026-11-14 20:00 | v3.27.0 | PVTI_m4 | Mail: Rückfrage mit Maintainer-Antwort | Tritt es noch auf?" \
+  "- 2026-11-14 20:00 | v3.27.0 | PVTI_m5 | Mail: Aufräumen ohne Fragezeile | Rand so lassen?" > $T/af-m.md
+A=$(HALO_ABN_FRAGEN=$T/fr-m.md HALO_AUF_FRAGEN=$T/af-m.md HALO_MB_WINDOWS=success lauf $SO $T/m.md)
+MA=$(sed -n '/<summary>Morgenbrief: alle Zeilen</,/<\/details>/p' $T/m.md)
+ME=$(sed -n '/<summary>Schon entschieden, nicht mehr gefragt</,/<\/details>/p' $T/m.md)
+pruefe "Abnahme ohne Fragezeile: „wartet auf Abnahme“, darunter „Maintainer: ja, 14 px (<Datum>, …)“ – entfällt" '! print -r -- $MA | grep -q "Assistent im neuen Stil" && print -r -- $ME | grep -q "Assistent im neuen Stil"'
+pruefe "Abnahme ohne Fragezeile: „auf main seit“, darunter „Designer <Datum>: Frage … entschieden“ – entfällt" '! print -r -- $MA | grep -q "Kanten mit Schatten" && print -r -- $ME | grep -q "Kanten mit Schatten"'
+pruefe "Abnahme: Antwort nur über der Abnahme-Notiz – Frage bleibt" 'print -r -- $MA | grep -q "Abnahme ohne Antwort" && ! print -r -- $ME | grep -q "Abnahme ohne Antwort"'
+pruefe "Rückfrage, darunter „Maintainer: … (<Datum>)“ – entfällt" '! print -r -- $MA | grep -q "Rückfrage mit Maintainer-Antwort" && print -r -- $ME | grep -q "Rückfrage mit Maintainer-Antwort"'
+pruefe "Aufräumen-Frage ohne Fragezeile: „auf main seit“ zählt nur bei der Abnahme – Frage bleibt" 'print -r -- $MA | grep -q "Aufräumen ohne Fragezeile" && ! print -r -- $ME | grep -q "Aufräumen ohne Fragezeile"'
+# Vorschau: „wartet auf Push/CI“ wird per git gegen origin/main geprüft (tests/haeufung.py, Belegung), nicht geglaubt
+R=$T/repo; mkdir -p $R
+git -C $R init -q -b main && git -C $R config user.email t@t && git -C $R config user.name t
+print 0 > $R/a; git -C $R add a; git -C $R commit -q -m Start
+print 1 > $R/m; git -C $R add m; git -C $R commit -q -m M; HM=$(git -C $R rev-parse --short=8 HEAD)
+git -C $R checkout -q -b pruef/x
+print 1 > $R/p; git -C $R add p; git -C $R commit -q -m P; HP=$(git -C $R rev-parse --short=8 HEAD)
+git -C $R checkout -q main; git -C $R update-ref refs/remotes/origin/main main
+cat > $T/board.json <<EOF
+{"items":[
+ {"id":"V1","typ":"Bug","status":"In Progress","title":"Mail: schon auf main","body":"committet, wartet auf Push/CI ($HM)"},
+ {"id":"V2","typ":"Bug","status":"In Progress","title":"Mail: noch nicht auf main","body":"committet, wartet auf Push/CI ($HP)"},
+ {"id":"V3","typ":"Bug","status":"In Progress","title":"Mail: Notiz auf main seit","body":"committet, wartet auf Push/CI (abc1234)\n\nauf main seit 14.11.2026 (abc1234)"}
+]}
+EOF
+A=$(HALO_MB_ZWEIGE_REPO=$R HALO_MB_WINDOWS=success lauf $SO $T/v.md)
+VV=$(sed -n '/Vorschau Tagesroutine: offene/,/<\/details>/p' $T/v.md)
+pruefe "Vorschau: „wartet auf Push/CI“ mit Commit auf origin/main erscheint, ohne bleibt draußen" 'print -r -- $VV | grep -q "Mail: schon auf main" && ! print -r -- $VV | grep -q "noch nicht auf main"'
+pruefe "Vorschau: spätere Notiz „auf main seit …“ ersetzt „wartet auf Push/CI“" 'print -r -- $VV | grep -q "Mail: Notiz auf main seit"'
 mv $T/board-normal.json $T/board.json
 exit $FEHLER

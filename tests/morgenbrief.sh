@@ -478,10 +478,15 @@ def edatum(s):
 def antwort(z):
     if "?" in z: return False
     if re.match(r"Entscheidung\b", z): return not re.match(r"Entscheidung\s+(?:fehlt|offen)\b", z)
+    # „Maintainer: ja, 14 px (2.12.2026, …)“ (Datum nach dem Doppelpunkt) und „Designer <Datum>: Frage … entschieden“
+    # (director 3.12.2026)
+    if re.match(r"Maintainer:.*" + EDATUM, z): return True
+    if re.match(r"Designer (?:\d{1,2}\.\d{1,2}\.(?:20\d\d)?|20\d\d-\d\d-\d\d):\s*Frage\b.*\bentschieden\b", z): return True
     return bool(re.search(r"Freigabe|Wortlaut des Maintainers|Maintainer (?:\d{1,2}\.\d{1,2}\.(?:20\d\d)?|20\d\d-\d\d-\d\d):"
                           r"|Antwort auf die Rückfrage|Halt aufgehoben", z))
-def entschieden(body, heute, frage="", ganz=False):
-    # Grund, warum die Frage nicht mehr gestellt wird, sonst None. ganz: ohne Fragezeile zählt „Wartet bewusst“ überall
+def entschieden(body, heute, frage="", ganz=False, abnahme=False):
+    # Grund, warum die Frage nicht mehr gestellt wird, sonst None. ganz: ohne Fragezeile zählt „Wartet bewusst“ überall.
+    # abnahme: ohne Fragezeile zählt die letzte Zeile mit „auf main seit“ oder „wartet auf Abnahme“ (director 3.12.2026)
     zl = [re.sub(r"^[\s>*-]*(?:\d+\.\s+)?", "", z).replace("**", "").strip() for z in (body or "").split("\n")]
     f = re.sub(r"\s+", " ", frage or "").strip()[:50]
     pos = None
@@ -489,6 +494,9 @@ def entschieden(body, heute, frage="", ganz=False):
         if not z or "Wartet bewusst bis " in z or antwort(z): continue
         if re.match(r"Entscheidung\s+(?:fehlt|offen)\b", z) or "Rückfrage" in z or (len(f) >= 20 and f in re.sub(r"\s+", " ", z)):
             pos = i
+    if pos is None and abnahme:
+        for i, z in enumerate(zl):
+            if re.search(r"auf main seit|wartet auf Abnahme", z, re.I): pos = i
     if pos is None and not ganz: return None
     for z in zl[0 if pos is None else pos + 1:]:
         m = re.search(r"Wartet bewusst bis " + EDATUM, z)
@@ -520,7 +528,7 @@ def nach_kennung(z, k):
     rest = z[k.end():].strip(); t = it.get("title") or ""
     for tk in (t, t[:59]):
         if tk and rest.startswith(tk): rest = rest[len(tk):].lstrip("…").lstrip(": "); break
-    return entschieden(it.get("body"), heute, rest)
+    return entschieden(it.get("body"), heute, rest, abnahme=z.startswith("Abnahme, deine Entscheidung:"))
 for z in zeilen:
     grund = None
     ks = list(re.finditer(r"\bPVTI_\w+", z))
@@ -657,6 +665,16 @@ def alter_tage(body, created=None):
         except ValueError: pass
     ds = [d for d in ds if d <= HEUTE]
     return (HEUTE - min(ds)).days if ds else None
+# „wartet auf Push/CI“ nicht glauben: belegt nur, solange die Hashes nicht auf origin/main sind und keine spätere Notiz
+# „auf main seit …“ steht (Belegung aus tests/haeufung.py, director 3.12.2026); ohne haeufung.py oder Repo wie bisher belegt
+try:
+    import importlib.util
+    _sp = importlib.util.spec_from_file_location("haeufung", E("MB_HAEUFUNG") or "")
+    _hf = importlib.util.module_from_spec(_sp); _sp.loader.exec_module(_hf)
+    _git = _hf.Git(E("MB_REPO") or "")
+    def belegt(it): return _hf.belegung(it, _git, {})[2] != "veraltet"
+except Exception:
+    def belegt(it): return True
 vorschau, liste, hinweis_board = [], [], ""
 B = E("MB_BOARD") or ""
 try:
@@ -675,7 +693,7 @@ else:
     for it in items:
         t, st, body = it.get("title", ""), it.get("status") or "", it.get("body") or ""
         if st not in ("Todo", "In Progress"): continue
-        if st == "In Progress" and re.search(r"wartet auf Push/CI", body, re.I): continue
+        if st == "In Progress" and re.search(r"wartet auf Push/CI", body, re.I) and belegt(it): continue
         if re.match(r"\s*(Ablauf|Release)\b", t): continue
         m = re.search(r"\b(\d+)[a-z]?/(\d+)[a-z]?\b", t)
         if m and reihen.get((t[:m.start()].strip(" –-:"), m.group(2)), (0, it["id"]))[1] != it["id"]: continue
@@ -813,6 +831,7 @@ AUSGABE=$BERICHTE/$HEUTE-bericht.md
 ZEILEN=(${(f)"$(MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
   MB_INFO=${(F)INFO} MB_TB=${(F)TB_LISTE} MB_KW=$KW MB_K5=$K5 MB_SOLL=$T[SOLL] MB_SOLL_TEXT=$SOLL_TEXT MB_WIN=$WIN MB_CI=$CI_ZEILE \
   MB_PAUSE=$TR_PAUSE MB_VOLLDAMPF=$TR_VD MB_BOARD=$BOARD_JSON MB_BOARD_INFO=$BOARD_INFO MB_START=$TR_START \
+  MB_HAEUFUNG=$HIER/haeufung.py MB_REPO=$ZR \
   MB_IM_SOLL=$(cv IM_SOLL 3) MB_SPAR_MAX=$(cv SPAR_MAX 10) MB_5H_MAX=$(cv FUENF_STUNDEN_MAX 80) MB_ENTFALLEN=${(F)ENTFALLEN} \
   python3 -X utf8 -I -c $ENTSCHIEDEN_PY$BERICHT_PY "$AUSGABE")"})
 [[ -z $HALO_MB_BOARD && -n $BOARD_JSON ]] && rm -f $BOARD_JSON

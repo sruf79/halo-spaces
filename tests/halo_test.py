@@ -32441,8 +32441,12 @@ Neu
         bg: px(tr.left - 10, oy), obg: px(orr.left - 10, oy), ringL: px(tr.left - 3, cy), ringT: px(tr.left + tr.width / 2, tr.top - 2),
         faceL: px(tr.left + 6, cy), faceR: px(tr.right - 9, cy), faceT: px(tr.left + 6, tr.top + 5), faceB: px(tr.left + 6, tr.bottom - 5), edgeL: px(tr.left, cy), edgeR: px(tr.right - 1, cy),
         halo: px(tr.right + 3, cy), idle: px(orr.left + 6, oy),
-        // inaktive Kachel leise plastisch (Variante A, 23.11.2026): Kontaktschatten unter der Kachel, daneben der Grund
-        idleBelow: px(orr.left + orr.width / 2, Math.ceil(orr.bottom)), idleGap: px(orr.left + orr.width / 2, Math.ceil(orr.bottom) + 3),
+        // inaktive Kachel leise plastisch (Variante A, 23.11.2026): Kontaktschatten in der ersten Bildzeile unter der Kachel,
+        // drei Zeilen tiefer der Grund. Die Zeile, in der der Schatten liegt, ist die mit der Mitte bis 1 px unter der
+        // Unterkante (Math.round). Vorher Math.ceil: bei Unterkanten mit Rest knapp über ganz (891.0000153 bei jeder dritten
+        // Fensterhöhe, 190.17 bei doppelter Dichte) eine Zeile zu tief, unter dem Schatten, gemessen 3 statt 28 Stufen
+        // (CI Linux 2.12.2026 Lauf 46886027329 „schatten: 4.0“, obwohl der Schatten gezeichnet war)
+        idleBelow: px(orr.left + orr.width / 2, Math.round(orr.bottom)), idleGap: px(orr.left + orr.width / 2, Math.round(orr.bottom) + 3),
         // aktive Kachel über den Nachbarn, damit ihr Hof oben und unten gleich auf deren Ränder fällt
         z: getComputedStyle(tile).zIndex };"""
 

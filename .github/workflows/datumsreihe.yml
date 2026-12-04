@@ -1,0 +1,77 @@
+# Datumsreihe (Plan Prüfzeit Nr. 8, Stufe 8a; Fable 4.12.2026 im Auftrag des Maintainers, docs/tests.md „Datumsreihe“):
+# die Prüfungen mit Kalender-, Termin- und Fristbezug unter Linux auf GitHub mit verstellter Uhr an sieben Grenztagen
+# (Monatsletzter, Monatserster, 31.12., 29.2., Beginn und Ende der Sommerzeit, Sonntag). Nur von Hand:
+#   gh workflow run datumsreihe.yml --ref <zweig>
+# Belegt neon nicht. Die Uhr wird nur für Test und Thunderbird verstellt (libfaketime, „@“: Start zur Grenzzeit, dann
+# läuft sie normal weiter; die monotone Uhr bleibt echt, damit Wartezeiten stimmen), nicht für den ganzen Rechner und
+# nicht für die übrigen Schritte (Hochladen über TLS mit echter Zeit).
+# Zeitzone Europe/Vienna wie beim Maintainer. Rot wie rote CI: Ursache belegen, beheben, nie die Prüfung abschwächen.
+name: Datumsreihe
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Prüfungen (regulärer Ausdruck für --only); leer: alle mit Kalender-, Termin- und Fristbezug"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  datum:
+    name: datum (${{ matrix.tag }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tag: monatsletzter, zeit: "2027-04-30 14:00:00" }
+          - { tag: monatserster, zeit: "2027-05-01 09:00:00" }
+          - { tag: silvester, zeit: "2026-12-31 20:00:00" }
+          - { tag: schalttag, zeit: "2028-02-29 12:00:00" }
+          - { tag: sommerzeit-beginn, zeit: "2027-03-28 10:00:00" }
+          - { tag: sommerzeit-ende, zeit: "2027-10-31 10:00:00" }
+          - { tag: sonntag, zeit: "2027-01-10 12:00:00" }
+    env:
+      TZ: Europe/Vienna
+      # Prüfungen mit Kalender-, Termin- und Fristbezug (nach dem Namen)
+      AUSWAHL: "Kalender|Termin|Today|Aufgabe|Frist|Datum|Erinner|Später|Einladung|Serie|Woche|Monat|Heute|Uhrzeit|Zeitzone"
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Pakete
+        run: sudo apt-get -o Acquire::Retries=5 update -q && sudo apt-get -o Acquire::Retries=5 install -yq zsh zip xvfb faketime libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 fonts-noto-color-emoji
+
+      - name: Thunderbird (release)
+        run: |
+          curl -sSfL -o tb.tar "https://download.mozilla.org/?product=thunderbird-latest-SSL&os=linux64&lang=en-US"
+          mkdir tb && tar -xf tb.tar -C tb
+          tb/thunderbird/thunderbird --version
+
+      - name: Uhr verstellen (${{ matrix.zeit }})
+        run: |
+          LIB=$(find /usr/lib -name 'libfaketime.so.1' -path '*faketime*' | grep -v MT | head -1)
+          [ -n "$LIB" ] || { echo "libfaketime fehlt"; exit 1; }
+          echo "FAKE_LIB=$LIB" >> "$GITHUB_ENV"
+          echo "echte Zeit: $(date)"
+          LD_PRELOAD=$LIB FAKETIME="@${{ matrix.zeit }}" date
+
+      - name: Uhr in Thunderbird
+        run: xvfb-run -a -s "-screen 0 1920x1200x24" env LD_PRELOAD="$FAKE_LIB" FAKETIME="@${{ matrix.zeit }}" FAKETIME_DONT_FAKE_MONOTONIC=1 python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --port 2846 --ohne-vergleich --eval 'return new Date().toString()'
+
+      - name: Test
+        timeout-minutes: 45
+        env:
+          ONLY: ${{ inputs.only }}
+        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" env LD_PRELOAD="$FAKE_LIB" FAKETIME="@${{ matrix.zeit }}" FAKETIME_DONT_FAKE_MONOTONIC=1 python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --ohne-vergleich --shots shots --tb-log shots/thunderbird.log --only "${ONLY:-$AUSWAHL}"
+
+      - name: Bilder und Protokoll
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: datum-${{ matrix.tag }}
+          path: shots/
+          if-no-files-found: ignore

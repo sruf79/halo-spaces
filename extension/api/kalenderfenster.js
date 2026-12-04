@@ -1346,7 +1346,7 @@ class EnhancerKalender {
     }
     const DURATION = motionMs(250);
     const curve = cubicBezier(0.25, 0.1, 0.25, 1);
-    const PROPS = ["overflow", "min-width", "width", "max-width", "position", "inset-block", "inset-inline-end", "z-index"];
+    const PROPS = ["overflow", "clip-path", "min-width", "width", "max-width", "position", "inset-block", "inset-inline-end", "z-index"];
     const saved = PROPS.map(p => [p, panel.style.getPropertyValue(p), panel.style.getPropertyPriority(p)]);
     const box = panel.parentElement;
     const savedBox = box.style.getPropertyValue("position");
@@ -1357,7 +1357,14 @@ class EnhancerKalender {
     panel.style.setProperty("inset-block", "0", "important");
     panel.style.setProperty("inset-inline-end", "0", "important");
     panel.style.setProperty("z-index", "2", "important");
-    panel.style.setProperty("overflow", "hidden", "important");
+    // Inhalt, der über die schmale Fläche hinausreicht, nur am Ende und unten abschneiden, nicht zur Mail hin und nicht
+    // nach oben (Toolbar-Zeile): Schatten links der Linie (::before, auch durch die Toolbar-Zeile) liegt außerhalb der Pane – mit
+    // overflow: hidden fehlte er die ganze Bewegung über und tauchte beim Einblenden erst am Ende auf (bzw. verschwand
+    // beim Ausblenden gleich zu Beginn)
+    const startPad = "-80px", topPad = "-80px";
+    const panelRtl = w.getComputedStyle(panel).direction == "rtl";
+    panel.style.setProperty("overflow", "visible", "important");
+    panel.style.setProperty("clip-path", panelRtl ? `inset(${topPad} ${startPad} 0 0)` : `inset(${topPad} 0 0 ${startPad})`, "important");
     panel.style.setProperty("min-width", "0px", "important");
     const setW = v => {
       panel.style.setProperty("width", `${v}px`, "important");

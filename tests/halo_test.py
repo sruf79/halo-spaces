@@ -13507,6 +13507,81 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Today-Pane: ohne gewählte Mail gleitet „No Message Selected“ beim Ein-/Ausblenden Bild für Bild mittig im sichtbaren Mailbereich mit (kein Sprung am Anfang oder Ende), mit nachgebender und mit fester Mailliste", empty_text_follows_today, results)
 
+    def today_edge_while_sliding():
+        # Trennstrich und Schatten an der Kante der Today-Pane gleiten beim Ein-/Ausblenden mit: Während der Bewegung
+        # schnitt die Pane alles außerhalb ihrer Fläche ab (overflow: hidden) – der Schatten links der Linie (::before,
+        # auch durch die Toolbar-Zeile) fehlte die ganze Bewegung über und erschien beim Einblenden erst am Ende (bzw.
+        # verschwand beim Ausblenden gleich zu Beginn). Die Animation wird bei rund 30 und 65 % angehalten (Bilder der
+        # Seite zurückgehalten, dann weiter), gemessen werden in Mail-Höhe und in der Toolbar-Zeile: Linie an der Kante
+        # (Unterschied zur Fläche daneben) und Schatten (Summe der Abdunklung über 16 px links davon) im Vergleich zur
+        # ruhenden, ganz eingeblendeten Pane
+        res = m.js(MESSAGE_JS + r"""
+          const tpWas = !!w.TodayPane?.isVisible, panel = d.getElementById("today-pane-panel");
+          a3.threadTree.selectedIndex = -1;
+          await bis(() => a3.messageBrowser.hidden && !a3.gDBView.numSelected, "Auswahl leer", 4000); await ruhig(600);
+          const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
+          const lum = (img, x) => 0.2126 * img[x * 4] + 0.7152 * img[x * 4 + 1] + 0.0722 * img[x * 4 + 2];
+          // Linie: Abstand der Kantenspalte zur Fläche der Pane 2 px dahinter; Schatten: Abdunklung gegenüber 30 px links
+          const edge = async () => {
+            const L = Math.round(panel.getBoundingClientRect().left), out = {};
+            for (const [name, y] of [["mail", Math.round(panel.getBoundingClientRect().top + 300)], ["leiste", 5]]) {
+              cv.width = 36; cv.height = 1; ctx.fillStyle = "white"; ctx.fillRect(0, 0, 36, 1);
+              ctx.drawImage(await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(L - 32, y, 36, 1), 1, "white"), 0, 0);
+              const img = ctx.getImageData(0, 0, 36, 1).data, ref = lum(img, 2);
+              let sh = 0; for (let x = 16; x < 32; x++) sh += Math.max(0, ref - lum(img, x));
+              out[name] = { linie: Math.round(Math.abs(lum(img, 32) - lum(img, 34)) * 10) / 10, schatten: Math.round(sh * 10) / 10 };
+            }
+            return out;
+          };
+          const raf = w.requestAnimationFrame;
+          // Ein-/Ausblenden, bei den Anteilen der vollen Breite anhalten und messen
+          const toggle = async (on, full) => {
+            if (!!w.TodayPane?.isVisible == on) return null;
+            const marks = on ? [0.3, 0.65] : [0.65, 0.3], seen = [];
+            let held = [], hold = false;
+            w.requestAnimationFrame = fn => {
+              if (hold) { held.push(fn); return 0; }
+              const wpx = panel.__mcAnimating ? panel.getBoundingClientRect().width : null;
+              if (wpx != null && marks.length && (on ? wpx >= marks[0] * full : wpx <= marks[0] * full)) { marks.shift(); hold = true; held.push(fn); return 0; }
+              return raf.call(w, fn);
+            };
+            try {
+              d.getElementById("mcTodayToggle").click();
+              const t0 = Date.now();
+              while ((panel.__mcAnimating || marks.length && hold) && Date.now() - t0 < 6000) {
+                if (hold) {
+                  await new Promise(r => setTimeout(r, 150)); // (Bild der angehaltenen Lage zeichnen lassen)
+                  seen.push({ anteil: Math.round(panel.getBoundingClientRect().width / full * 100) / 100, ...(await edge()) });
+                  hold = false; const fns = held; held = []; fns.forEach(fn => raf.call(w, fn));
+                }
+                await new Promise(r => setTimeout(r, 4)); // (Abfrage, ob die nächste Marke erreicht ist)
+              }
+            } finally { w.requestAnimationFrame = raf; held.forEach(fn => raf.call(w, fn)); }
+            await bis(() => !!w.TodayPane?.isVisible == on && !panel.__mcAnimating, "Today-Pane " + on, 4000); await ruhig(400);
+            return seen;
+          };
+          const out = {};
+          try {
+            w.resizeTo(1500, 900); await until(() => w.outerWidth == 1500, 3000); await ruhig(400);
+            if (!w.TodayPane?.isVisible) await toggle(true, 280);
+            await ruhig(400);
+            const full = panel.getBoundingClientRect().width;
+            out.ruhe = await edge();
+            out.aus = await toggle(false, full);
+            out.ein = await toggle(true, full);
+          } finally {
+            w.requestAnimationFrame = raf;
+            if (!!w.TodayPane?.isVisible != tpWas) await toggle(tpWas, 280);
+          }
+          return out;""")
+        r0 = res.get("ruhe") or {}
+        def gut(s):
+            return all(s.get(k) and s[k]["linie"] >= 0.6 * r0[k]["linie"] and s[k]["schatten"] >= 0.6 * r0[k]["schatten"] for k in ("mail", "leiste"))
+        ok = (all(r0.get(k) and r0[k]["linie"] >= 2 and r0[k]["schatten"] >= 10 for k in ("mail", "leiste"))
+              and all(len(res.get(x) or []) == 2 and all(gut(s) for s in res[x]) for x in ("ein", "aus")))
+        return ok, f"{res}"
+    check("Today-Pane: Trennstrich und Schatten an der Kante gleiten beim Ein-/Ausblenden mit (auch in der Toolbar-Zeile), statt erst am Ende aufzutauchen", today_edge_while_sliding, results)
+
     def ab_sidebar_frames():
         # Adressbuch mit gewähltem Kontakt, so schmal wie möglich (bis 1280 px): Seitenleiste (ab Dia 2/4 samt Bereiche-Leiste) zehnmal aus- und
         # einblenden – keine verlorenen Bilder (Abstand über dem 1,6-Fachen des üblichen) und kein Sprung der Bücherliste

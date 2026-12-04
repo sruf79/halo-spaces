@@ -10,6 +10,9 @@
 name: Datumsreihe
 
 on:
+  # PROBE (voller Lauf, wird gleich zurückgenommen)
+  push:
+    branches: ['pruef/pruefzeit-2']
   workflow_dispatch:
     inputs:
       only:

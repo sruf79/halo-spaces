@@ -114,6 +114,17 @@ pruefe "neon: offener Auftrag ohne Stand-Notiz hält auf" '! getippt'
 print -r -- "- #7 | 01.12. 08:00 | von Test | Probe | Stand: 09:00 Teil 1 fertig" > $T/a/neon-stand.md
 lauf --scharf
 pruefe "neon: Auftrag mit Stand-Notiz kommt über den Hook zurück, geleert" 'zeile "geleert neon"'
+neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600
+print -r -- "- #3 | 06.11. 08:00 | von Test | uralt | Stand: angenommen" > $T/a/neon-stand.md
+print -r -- "- #9 | 30.11. 08:00 | von Test | vom Vortag des Vortags | Stand: angenommen" >> $T/a/neon-stand.md
+lauf --scharf
+pruefe "neon: „angenommen“ älter als 24 h hält nicht auf (B2)" 'zeile "geleert neon"'
+neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600
+print -r -- "- #10 | 30.11. 12:30 | von Test | gestern | Stand: angenommen" > $T/a/neon-stand.md
+lauf --scharf
+pruefe "neon: „angenommen“ von gestern (unter 24 h) hält auf" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
+pruefe "neon: Grund nennt die Nummer" 'zeile "übersprungen neon offener Auftrag in neon-stand.md ohne Stand-Notiz, jünger als 24 h: #10"'
 neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600; rm $T/repo/.claude/settings.json
 lauf --scharf
 pruefe "neon: ohne SessionStart-Hook kein Leeren" '! getippt'

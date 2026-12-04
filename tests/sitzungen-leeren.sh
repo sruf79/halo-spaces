@@ -59,6 +59,7 @@ CLAUDE_DIR=${HALO_CLAUDE_DIR:-$HOME/.claude}
 TMUX_BIN=${HALO_TMUX:-tmux}
 SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms inspector neon})
 RUHE=${HALO_LEEREN_RUHE:-1200}
+STAND_ALTER=${HALO_LEEREN_STAND_ALTER:-86400}   # „Stand: angenommen“ hält nur so lange auf (Sekunden)
 LOG=$DIR/sitzungen-leeren.log
 PAUSEN_SITZUNG=$DIR/sitzungen-leeren-pausen.txt   # Pause je Sitzung nach einem Fehler
 mkdir -p $DIR
@@ -136,8 +137,23 @@ stand_grund() {
     (*) return ;;
   esac
   [[ -f $datei ]] || return
-  nr=$(grep -E '^- #[0-9]+ ' $datei | grep 'Stand: angenommen$' | sed -E 's/^- (#[0-9]+).*/\1/' | tr '\n' ' ')
-  [[ -n $nr ]] && print "offener Auftrag in ${datei:t} ohne Stand-Notiz: ${nr% }"
+  # nur frisch angenommene Aufträge halten auf (Fable 1.12.2026, B2: 17 von 40 Aufträgen standen seit Tagen auf
+  # „angenommen“ und hätten neon nie leeren lassen); ältere kommen über den Hook zurück und halten nicht auf
+  nr=$(grep -E '^- #[0-9]+ ' $datei | grep 'Stand: angenommen$' | python3 -I -c '
+import sys, re, datetime as dt
+jetzt = dt.datetime.strptime(" ".join(sys.argv[1:3]), "%Y-%m-%d %H:%M")
+alter = int(sys.argv[3])
+for z in sys.stdin:
+    m = re.match(r"- (#\d+) \| (\d\d)\.(\d\d)\. (\d\d):(\d\d) ", z)
+    if not m:
+        print(z.split()[1]); continue          # Datum nicht lesbar: hält auf (sichere Richtung)
+    t = dt.datetime(jetzt.year, int(m[3]), int(m[2]), int(m[4]), int(m[5]))
+    if t > jetzt + dt.timedelta(days=1):
+        t = t.replace(year=t.year - 1)         # Dezember im Januar gelesen
+    if (jetzt - t).total_seconds() < alter:
+        print(m[1])
+' ${=JETZT[1,2]} $STAND_ALTER 2>/dev/null | tr '\n' ' ')
+  [[ -n $nr ]] && print "offener Auftrag in ${datei:t} ohne Stand-Notiz, jünger als $((STAND_ALTER / 3600)) h: ${nr% }"
 }
 
 # Grund, der das Leeren von <Name> jetzt verhindert (leer = frei)
@@ -192,7 +208,7 @@ fehler_melden() {   # <Name> <Text>
 
 hauptlauf() {
   local z tag hhmm wt h ende name grund marke vor=
-  z=(${=$(jetzt)}); tag=$z[1]; hhmm=$z[2]; wt=$z[3]; h=${hhmm%%:*}
+  z=(${=$(jetzt)}); tag=$z[1]; hhmm=$z[2]; wt=$z[3]; h=${hhmm%%:*}; JETZT=($z)
   pause_aktiv sitzungen-leeren >/dev/null && exit 0
   [[ -z $SCHARF ]] && vor="TROCKEN "
   ende=12; (( wt == 6 )) && ende=16

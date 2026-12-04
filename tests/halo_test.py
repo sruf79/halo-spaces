@@ -12120,6 +12120,12 @@ def calendar_checks(m, results):
           const tr0 = tt.getBoundingClientRect(), wr = wi.getBoundingClientRect();
           // (Wetter ist aus: kein Symbol neben dem Titel)
           out.parts = out.below ? null : [d.elementFromPoint(tr0.left + 6, y) == tt, wr.width > 0 ? d.elementFromPoint(wr.left + wr.width / 2, y) == wi : null];
+          // Tooltip: Thunderbird nimmt den nächsten Vorfahren mit Attribut „tooltip“ – seit „Today“ zwischen Mini-Kalender
+          // und Terminliste steht, lag darüber die Termin-Quickinfo der Liste (Board: über dem Wettersymbol erschien ein
+          // Termin statt des Wetters); Text und Symbol müssen ihren eigenen title zeigen (Thunderbirds Seiten-Tooltip)
+          const tipOwner = el => { for (let n = el; n?.getAttribute; n = n.parentNode) { if (n.hasAttribute("tooltip")) return n.getAttribute("tooltip"); } return null; };
+          out.tipOwner = [tipOwner(tt), tipOwner(wi)];
+          out.pageTip = out.tipOwner.map(id => !!id && d.getElementById(id)?.getAttribute("page") == "true");
           d.elementFromPoint(r.left + r.width / 2, y)?.click(); await ruhig(600);
           out.click = [isToday(), atToday()];
           if (past) { await bis(() => rows().some(li => li.textContent.includes("Halo Agenda Gestern")), "Termin gestern in der Liste", 6000); await ruhig(300);
@@ -12134,6 +12140,7 @@ def calendar_checks(m, results):
           } finally { if (added) await c.deleteItem(added); }""")
         ok = (res.get("role") == "button" and res.get("tip") == "Go to Today" and res.get("tab") == 0 and res.get("awayOk")
               and res.get("parts") in (None, [True, None])
+              and res.get("tipOwner") == ["aHTMLTooltip", "aHTMLTooltip"] and res.get("pageTip") == [True, True]
               and res.get("hit") == [True, True] and res.get("width", 0) >= 20 and (sys.platform != "darwin" or not res.get("below"))
               and res.get("click") == [True, True] and res.get("enter") == [True, True]
               and (res.get("past") is None or res["past"] == {"dim": True, "opacity": "0.55", "above": True, "today": True, "upShown": True}))

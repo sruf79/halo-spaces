@@ -14115,6 +14115,12 @@ class CardEnhancer {
       // Terminliste (über der Karte); Klick springt zum heutigen Tag
       const title = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
       title.id = "mcTodayTitle";
+      // Tooltip aus dem eigenen title (Thunderbirds Seiten-Tooltip): über der
+      // Terminliste gilt sonst deren Termin-Quickinfo (itemTooltip am Vorfahren),
+      // und über dem Wettersymbol erschien ein Termin statt des Wetters
+      if (d.getElementById("aHTMLTooltip")) {
+        title.setAttribute("tooltip", "aHTMLTooltip");
+      }
       // Text und Sonne/Wetter als eigene Elemente: jedes mit eigenem Tooltip
       const titleText = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
       titleText.className = "mc-tt-text";

@@ -9,9 +9,6 @@
 name: Datumsreihe
 
 on:
-  # PROBE (Fehlersuche, wird gleich zurückgenommen)
-  push:
-    branches: ['pruef/pruefzeit-2']
   workflow_dispatch:
     inputs:
       only:
@@ -64,34 +61,6 @@ jobs:
           cat tb/thunderbird/thunderbird-uhr
           echo "echte Zeit: $(date)"
           LD_PRELOAD=$LIB FAKETIME="@${{ matrix.zeit }}" date
-
-      - name: PROBE Varianten
-        if: matrix.tag == 'silvester'
-        continue-on-error: true
-        run: |
-          sudo apt-get install -yq strace >/dev/null
-          D=/usr/lib/x86_64-linux-gnu/faketime
-          ls -la tb/thunderbird/ | grep -i 'thunderbird'
-          file tb/thunderbird/thunderbird
-          probe() {  # $1 Name, $2 Programm, Rest: Umgebung
-            n=$1; p=$2; shift 2
-            printf '#!/bin/sh\nexec env %s "$(dirname "$0")/%s" "$@"\n' "$*" "$p" > tb/thunderbird/thunderbird-probe; chmod +x tb/thunderbird/thunderbird-probe
-            echo "=== $n ($p): $*"
-            timeout 120 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird-probe --port 2847 --ohne-vergleich --tb-log /tmp/tb-$n.log --eval 'return new Date().toString()' 2>&1 | tail -2
-            echo "--- Protokoll $n:"; tail -8 /tmp/tb-$n.log 2>/dev/null | cut -c1-200
-          }
-          probe nocache thunderbird LD_PRELOAD=$D/libfaketimeMT.so.1 'FAKETIME="@2026-12-31 20:00:00"' FAKETIME_NO_CACHE=1 FAKETIME_FORCE_MONOTONIC_FIX=0
-          [ -x tb/thunderbird/thunderbird-bin ] && probe bin thunderbird-bin LD_PRELOAD=$D/libfaketimeMT.so.1 'FAKETIME="@2026-12-31 20:00:00"'
-          echo "=== strace (mt, 25 s)"
-          LD_PRELOAD=$D/libfaketimeMT.so.1 FAKETIME="@2026-12-31 20:00:00" timeout 25 strace -f -o /tmp/st.txt xvfb-run -a tb/thunderbird/thunderbird --headless -profile "$(mktemp -d)" -no-remote about:blank; echo "rc=$?"
-          wc -l /tmp/st.txt; tail -25 /tmp/st.txt | cut -c1-200
-          echo "=== Systemuhr (sudo date)"
-          sudo timedatectl set-ntp false || true
-          sudo date -s "2026-12-31 20:00:00" && date
-          timeout 120 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --port 2848 --ohne-vergleich --eval 'return new Date().toString()' 2>&1 | tail -2
-          sudo timedatectl set-ntp true || true
-          sudo date -s "@$(curl -sI https://api.github.com | grep -i '^date:' | cut -d' ' -f2- | xargs -I{} date -d {} +%s)" || true
-          date
 
       - name: Uhr in Thunderbird
         run: xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird-uhr --port 2846 --ohne-vergleich --eval 'return new Date().toString()'

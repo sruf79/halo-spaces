@@ -605,4 +605,15 @@ DZ=$(print -lr -- "a	routine	A" "b	design	B" "c	komplex	C" | { source <(sed -n '
 DZ=$(print -lr -- "a	routine	A" "b	design	B" | { source <(sed -n '/^design_zuerst()/,/^}/p' $SKRIPT); design_zuerst '' } | head -1)
 [[ $DZ == "a	routine	A" ]] && print "OK     design_zuerst ohne Ausnahme: Plan unverändert" || { print "FEHLER design_zuerst ohne Ausnahme: $DZ"; FEHLER=1 }
 
+# Sparmodus-Arbeit (Lauf B, 4.12.2026): Standard aus, Schalter aus der Konfiguration, Aufruf an allen fünf Wartestellen
+print -r -- "SPAR_ARBEIT=trocken" > $T/spar-arbeit.conf
+pruefe "Sparmodus-Arbeit: Standard aus" "$(HALO_VORRANG=$T/kein-vorrang.txt lauf $J9 31.3)" '^Sparmodus-Arbeit: aus ' 'Vorrang-Liste: 0 Einträge, 0 spar-Zeilen'
+print -rl -- "PVTI_x zuerst" "spar: windows pruef/y" > $T/vorrang.txt
+pruefe "Sparmodus-Arbeit: Schlüssel SPAR_ARBEIT aus tagesroutine.conf, Vorrang-Liste gezählt" "$(HALO_VORRANG=$T/vorrang.txt lauf $J9 31.3 10 $T/spar-arbeit.conf)" '^Sparmodus-Arbeit: trocken ' 'Vorrang-Liste: 1 Einträge, 1 spar-Zeilen'
+SA_N=$(grep -c '^ *spar_arbeit \$bis ' $SKRIPT)
+(( SA_N == 5 )) && print "OK     Sparmodus-Arbeit an allen fünf Wartestellen (warten, nichts_passend, ausgelassen, leerer Plan, abgearbeitet)" || { print "FEHLER Sparmodus-Arbeit: $SA_N statt 5 Wartestellen"; FEHLER=1 }
+SA_W=$(grep -n -A1 '^ *spar_arbeit \$bis ' $SKRIPT | grep -c 'while (( \$(date +%s) < bis ))')
+(( SA_W == 5 )) && print "OK     Sparmodus-Arbeit jeweils direkt vor dem Schlafen bis zum nächsten Versuch" || { print "FEHLER Sparmodus-Arbeit nicht direkt vor dem Schlafen ($SA_W von 5)"; FEHLER=1 }
+grep -q 'log "Wartezeit ohne Claude bis $(date -r $1 +%H:%M) ($2)"' $SKRIPT && print "OK     Wartezeit-Zeile für den Wecker im Protokoll" || { print "FEHLER Wartezeit-Zeile fehlt"; FEHLER=1 }
+
 exit $FEHLER

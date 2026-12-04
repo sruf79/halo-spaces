@@ -72,6 +72,13 @@ export HALO_LAUF=tagesroutine
 #   hintereinander mit Einträgen, aber ohne erledigten (leere Pläne zählen nicht; nach_plan).
 #   Nach einem leeren Plan wird die nächste Plan-Runde ohne Claude ausgelassen, solange sich nichts geändert hat
 #   (Fingerabdruck, plan_fingerabdruck; Logikprüfung 27.11.2026 Punkt 7), spätestens nach 4 Stunden wieder echt.
+# Sparmodus-Arbeit (Maintainer 2.12.2026, Entwurf orga ~/halo-orga/vorschlag-sparmodus.md, Bau Fr 4.12., scharf Mo 7.12. 09:00):
+#   an jeder Wartestelle ohne Claude (warten/spar_warten, nichts_passend, ausgelassene, leere bzw. abgearbeitete Plan-Runde)
+#   schreibt das Skript „Wartezeit ohne Claude bis HH:MM (<Grund>)“ ins Protokoll (der Wecker im Leitstand liest sie) und ruft
+#   bei SPAR_ARBEIT=an|trocken tests/sparmodus-arbeit.zsh <bis> <Grund> auf (kein Sprachmodell, kehrt sofort zurück);
+#   Bericht „## Sparmodus-Arbeit“ aus ~/halo-nacht/<datum>-sparmodus-arbeit.md. Standard SPAR_ARBEIT=aus.
+#   Vorrang-Liste des directors (~/halo-nacht/vorrang.txt, vorrang_eintraege in lauf-hilfen.zsh): Board-Zeilen gehen jeder
+#   Plan-Runde als „zuerst planen“ mit; Zeilen „spar: …“ liest nur die Sparmodus-Arbeit.
 # Häufung (Maintainer 14.11.2026, „der automatismus soll natürlich bei der tagesroutine und auch bei der
 #   nachtroutine automatisch eingesetzt werden“): vor jeder Plan-Runde (auch beim stündlichen Neuplanen)
 #   tests/haeufung.py; Gruppen und Zuschläge aus ~/halo-nacht/<datum>-haeufung.md sind für den Plan verbindlich.
@@ -131,6 +138,7 @@ KONF=(
   MAX_COMMITS_TAG 40 BELEGT_WARTEN 60  MAX_COMMITS_VOLLDAMPF 0
   FABLE_5H_MAX_VOLLDAMPF 100  FABLE_WOCHE_MAX 100  VOLLDAMPF_WOCHE_ENDE 98
   TAGREL_BEGINN 13:00  TAGREL_LETZTER_VERSUCH 14:50  TAGREL_ABSTAND 15
+  SPAR_ARBEIT aus  SPAR_ARBEIT_MAC_MIN_TAG 240  SPAR_ARBEIT_MAC_STARTS_TAG 6
 )
 KONF_DATEI=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}
 [[ -r $KONF_DATEI ]] || KONF_DATEI=$HIER/tagesroutine.conf
@@ -818,6 +826,7 @@ if [[ -n $TROCKEN ]]; then
   print "5 Stunden:    ${K_5H:-?} % (Grenze $KONF[FUENF_STUNDEN_MAX] %${${VD:#nein}:+, Fenster-Takt mit Reserve $KONF[FENSTER_RESERVE] Punkte})${K_5H_ENDE:+, Fensterende $K_5H_ENDE}"
   print "Volldampf:    ${VD_STATUS:-keine Zeile in ${HALO_VOLLDAMPF_DATEI:-~/halo-nacht/volldampf.txt}}; $(tageslimit_text)"
   print -r -- "Zwischen-Release: $(zs_zustand)"
+  print -r -- "Sparmodus-Arbeit: $KONF[SPAR_ARBEIT] (an jeder Wartestelle ohne Claude tests/sparmodus-arbeit.zsh; Mac mini höchstens $KONF[SPAR_ARBEIT_MAC_MIN_TAG] Min. und $KONF[SPAR_ARBEIT_MAC_STARTS_TAG] Starts am Tag); Vorrang-Liste: $(vorrang_eintraege | grep -c .) Einträge, $(vorrang_spar | grep -c .) spar-Zeilen"
   print -r -- "Tag-Release: $(tagrel_text $(python3 -I -c 'import sys,datetime as d;print(int(d.datetime.fromisoformat(sys.argv[1]).timestamp()) if sys.argv[1] else int(d.datetime.now().timestamp()))' "${HALO_JETZT:-}") $E[TAG])"
   print "Modellwahl:   komplexe Einträge: $E[M_KOMPLEX], Routine: $E[M_ROUTINE]; Fable: $( [[ $E[FABLE] == ja ]] && print "erlaubt ($KONF[MODELL_FABLE], nur nach Opus-Fehlschlag, nacheinander, höchstens $KONF[FABLE_JE_LAUF])" || print nein ); Fable-Woche: ${K_FABLE:-nicht lesbar}"
   print "Designer:     Einträge „design“ $( m=$(designer_modell $E[M_KOMPLEX]) && print "mit $m (Director beauftragt den Designer, Designfragen sofort aufs iPhone)" || print "heute nicht (Modellstufe $E[M_KOMPLEX] unter Opus)" )"
@@ -910,6 +919,12 @@ bericht_schreiben() {
       print "## Tag-Release"
       print
       print -r -- "$TR_INFO"
+      print
+    fi
+    if [[ -s $SA_MD ]]; then
+      print "## Sparmodus-Arbeit"
+      print
+      print -r -- "$(<$SA_MD)"
       print
     fi
     [[ $VD == ja ]] && print -r -- "- Zwischen-Release: $(zs_zustand), Protokoll ~/halo-nacht/$TAG-zwischen-schleife.log" && print
@@ -1104,6 +1119,19 @@ offene_planzeilen() {
 }
 
 
+# Sparmodus-Arbeit an einer Wartestelle (Kopf der Datei): Zeile für den Wecker, dann ggf. tests/sparmodus-arbeit.zsh
+SA_MD=
+spar_arbeit() {   # <bis Unix-Sek.> <Grund>
+  local sa=$HIER/sparmodus-arbeit.zsh
+  [[ -r $sa ]] || sa=$REPO/tests/sparmodus-arbeit.zsh
+  log "Wartezeit ohne Claude bis $(date -r $1 +%H:%M) ($2)"
+  [[ $KONF[SPAR_ARBEIT] == (an|trocken) ]] || return 0
+  SA_MD=$DIR/$TAG-sparmodus-arbeit.md
+  SPAR_ARBEIT=$KONF[SPAR_ARBEIT] SPAR_ARBEIT_MAC_MIN_TAG=$KONF[SPAR_ARBEIT_MAC_MIN_TAG] SPAR_ARBEIT_MAC_STARTS_TAG=$KONF[SPAR_ARBEIT_MAC_STARTS_TAG] \
+    LOG=$LOG zsh $sa $1 $2 $REPO >/dev/null 2>>$LOG || log "Sparmodus-Arbeit: Exitcode $?"
+  return 0
+}
+
 # belegt() plus die Routinen mit Sperrdatei (Nachtlauf, Wochen- und Doku-Prüfung, Rundgang): am Wochenende
 # laufen Doku-Prüfung (Sa 08:00) bzw. Wochenprüfung (So 08:00) evtl. noch, wenn die Tagesroutine um 09:00 beginnt
 # (Doku-Prüfung 7.11.2026 bis 09:57); der Rundgang (Sa 10:00, derzeit pausiert) wartet bis 14:00. Sie sehen
@@ -1160,6 +1188,7 @@ while true; do
       pause_setzen tagesroutine $E[PAUSE_BIS] "5-Stunden-Fenster ${K_5H} % ≥ $KONF[FUENF_STUNDEN_MAX] %, keine neuen Einträge" 2>>$LOG
       log "Pause bis $E[PAUSE_BIS] (pausen.txt)"
     fi
+    spar_arbeit $bis $E[ENTSCHEIDUNG]
     while (( $(date +%s) < bis )); do sleep 120; done
     continue
   fi
@@ -1200,6 +1229,7 @@ Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, 
         bis=${w#warten }
         log "Sparmodus: nichts Passendes für $E[SPAR_MODELL]; warte bis $(date -r $bis +%H:%M) ohne Claude, dann neu entscheiden"
         (( rc == 9 )) && { ENDGRUND="Limit erreicht"; break }
+        spar_arbeit $bis nichts_passend
         while (( $(date +%s) < bis )); do sleep 120; done
         continue ;;
       *)              ZURUECK=$((ZURUECK + 1)) ;;
@@ -1234,6 +1264,7 @@ Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, 
         log "Plan-Runde ausgelassen: nichts geändert"
         PLAN_RUNDEN+="
   - Plan-Runde ausgelassen $(date +%H:%M): nichts geändert, nächste Planung $(date -r $bis +%H:%M)"
+        spar_arbeit $bis ausgelassen
         while (( $(date +%s) < bis )); do sleep 120; done
         continue    # Zeitgrenze, Pause, belegt, Tageslimit und Kontingent prüft der Schleifenanfang
       fi
@@ -1257,11 +1288,13 @@ Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, 
 "
     fi
     ABSCHNITTE+=($PLANMD)
+    VORRANG=$(vorrang_eintraege | head -20)
     MODELLE_GENUTZT+=("Plan-Runde $PLANRUNDE: $E[M_KOMPLEX]")
     T0=$(date +%H:%M)
     runde $E[M_KOMPLEX] "$(kopf)
 
-JETZT: Plan-Runde (Schritte 1–2 des Auftrags). ${NEUPLAN}Häufung (Skript): $HAEUFUNG
+JETZT: Plan-Runde (Schritte 1–2 des Auftrags). ${NEUPLAN}Häufung (Skript): $HAEUFUNG${VORRANG:+
+Vorrang des directors (~/halo-nacht/vorrang.txt, zuerst planen, sofern heute noch nicht bearbeitet und nicht „Wartet auf OK“): ${VORRANG//$'\n'/; }}
 Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen Eintrag bearbeiten." \
       $PTXT
     rc=$?
@@ -1291,6 +1324,7 @@ Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen E
       log "Plan-Runde $PLANRUNDE: 0 Einträge, nächste Planung $(date -r $bis +%H:%M)"
       PLAN_RUNDEN+="
   - Plan-Runde $PLANRUNDE: 0 Einträge, nächste Planung $(date -r $bis +%H:%M)"
+      spar_arbeit $bis leerer_plan
       while (( $(date +%s) < bis )); do sleep 120; done
       GEPLANT=
       continue    # Zeitgrenze, Pause, belegt, Tageslimit und Kontingent prüft der Schleifenanfang
@@ -1317,6 +1351,7 @@ Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen E
     bis=$w[2]
     log "Plan abgearbeitet: warte bis $(date -r $bis +%H:%M), dann neu planen"
     PLAN_RUNDEN+=", warte bis $(date -r $bis +%H:%M), dann neu planen"
+    spar_arbeit $bis abgearbeitet
     while (( $(date +%s) < bis )); do sleep 120; done
     GEPLANT=
     continue      # Zeitgrenze, Pause, belegt, Tageslimit und Kontingent prüft der Schleifenanfang

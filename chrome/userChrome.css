@@ -13080,20 +13080,22 @@ categories-box moz-page-nav-button {
   line-height: 16px !important;
 }
 
-/* Übersicht („Confirm“): Zeilen ohne grüne Häkchen, Text an derselben Kante
-   wie die Auswahlzeilen */
+/* Übersicht („Confirm“): Zeilen ohne grüne Häkchen, ohne Knopf davor; Text
+   und Haarlinie 14 px vom Kartenrand wie „Source file/Destination“ in der
+   Karte darüber (Maintainer 2.12.2026) */
 :root:has(#stepNav) .tabPane ul.summary-items {
   list-style: none !important;
   line-height: 18px !important;
 }
 
 :root:has(#stepNav) .tabPane ul.summary-items > li {
-  padding: 10px 14px 10px 40px !important;
+  padding: 10px 14px !important;
   font-size: 13px !important;
 }
 
 :root:has(#stepNav) .tabPane ul.summary-items > li + li {
-  background-position: 40px 0;
+  background-position: 14px 0;
+  background-size: calc(100% - 28px) var(--mt-hairline, 1px);
 }
 
 /* Quelle, Verzeichnis, Ziel: Zeilen in grauer Karte, Beschriftung grau */

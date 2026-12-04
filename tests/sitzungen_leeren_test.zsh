@@ -243,6 +243,41 @@ print -r -- "2026-12-01T09:00+01:00	neon	fremder Termin	Probe	offen" >> $HALO_TE
 lauf --scharf
 pruefe "Termin erledigt, morgen oder fremd: geleert" 'zeile "geleert orga"'
 
+# Verlauf nachbauen: <Datei> <Zeilen „art:Sekunden vorher:Text“> (art mensch, peer, antwort)
+verlauf() {
+  local f=$1 e art vor text; shift
+  mkdir -p ${f:h}; : > $f
+  for e in "$@"; do
+    art=${e%%:*} e=${e#*:} vor=${e%%:*} text=${e#*:}
+    python3 -I -c '
+import json, sys, time, datetime
+art, vor, text = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+ts = datetime.datetime.fromtimestamp(time.time() - vor, datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+if art == "antwort":
+    d = {"type": "assistant", "timestamp": ts, "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}
+else:
+    d = {"type": "user", "timestamp": ts, "origin": {"kind": "human" if art == "mensch" else "peer"}, "message": {"role": "user", "content": text}}
+print(json.dumps(d, ensure_ascii=False))
+' $art $vor $text >> $f
+  done
+  touch -t 202611300100 $f   # Ruhe der Datei selbst ist nicht Gegenstand dieser Fälle
+}
+VL=$T/c/projects/${T//[\/.]/-}-ordner/$K_ALT.jsonl
+neu; export HALO_LEEREN_SITZUNGEN=director; sitz director idle 3600
+verlauf $VL "mensch:1800:Wie weit ist das?" "antwort:50000:Fertig."
+lauf --scharf
+pruefe "director: Maintainer schrieb vor 30 min, wartet 60 min (Bedingung 8)" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
+pruefe "director: Grund im Protokoll" 'zeile "übersprungen director letzte Nachricht des Maintainers vor 30 min (verlangt 60)"'
+neu; export HALO_LEEREN_SITZUNGEN=director; sitz director idle 3600
+verlauf $VL "mensch:4000:Wie weit ist das?" "peer:600:Nachricht von neon" "antwort:50000:Fertig."
+lauf --scharf
+pruefe "director: Maintainer vor 66 min, andere Sitzung vor 10 min: geleert" 'zeile "geleert director"'
+neu; sitz orga idle 3600
+verlauf $VL "mensch:1800:Wie weit ist das?" "antwort:50000:Fertig."
+lauf --scharf
+pruefe "orga: 60 min gelten nur für neon, director, designer" 'zeile "geleert orga"'
+
 neu; sitz orga idle 3600; export TMUX_STUMM=1
 lauf --scharf
 pruefe "Kennung bleibt gleich: FEHLER im Protokoll, nichts geleert" 'zeile "FEHLER orga" && ! zeile "geleert"'

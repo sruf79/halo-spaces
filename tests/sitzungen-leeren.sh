@@ -60,6 +60,7 @@ CLAUDE_DIR=${HALO_CLAUDE_DIR:-$HOME/.claude}
 TMUX_BIN=${HALO_TMUX:-tmux}
 SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms inspector neon})
 RUHE=${HALO_LEEREN_RUHE:-1200}
+MAINTAINER_RUHE=${HALO_LEEREN_MAINTAINER_RUHE:-3600}   # neon, director, designer: Ruhe nach seiner Nachricht (s)
 STAND_ALTER=${HALO_LEEREN_STAND_ALTER:-86400}   # „Stand: angenommen“ hält nur so lange auf (Sekunden)
 LOG=$DIR/sitzungen-leeren.log
 PAUSEN_SITZUNG=$DIR/sitzungen-leeren-pausen.txt   # Pause je Sitzung nach einem Fehler
@@ -217,6 +218,44 @@ termin_grund() {   # <Name> <Tag JJJJ-MM-TT>
   termine_offen ${2}T00:00$z ${morgen}T00:00$z | awk -v n="$1" '{ w = $3; sub(/:$/, "", w) } w == n { print "offener Termin heute: " $0; exit }'
 }
 
+# Verlauf der Sitzung lesen: Ausgabe „<Sekunden seit der letzten Nachricht des Maintainers> <Sekunden seit der letzten
+# Antwort> <1 = letzte Antwort enthält ein Fragezeichen>“, -1 = keine solche Zeile. Nachrichten des Maintainers tragen
+# origin.kind „human“ (Nachrichten anderer Sitzungen „peer“, belegt im Verlauf von director 4.12.2026); Antwort = letzter
+# Text des Assistenten außerhalb von Unteragenten. Zum Proben: HALO_LEEREN_JETZT_S (Unix-Sekunden).
+verlauf_lesen() {   # <Verlaufsdatei>
+  [[ -f $1 ]] || { print -- "-1 -1 0"; return }
+  tail -n 3000 $1 | python3 -I -c '
+import sys, json, os, time
+from datetime import datetime
+jetzt = float(os.environ.get("HALO_LEEREN_JETZT_S") or time.time())
+mensch = antwort = None; frage = 0
+def zeit(d):
+    try: return datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
+    except (KeyError, ValueError): return None
+for z in sys.stdin:
+    try: d = json.loads(z)
+    except ValueError: continue
+    if d.get("isSidechain") or d.get("isMeta"): continue
+    if d.get("type") == "user" and (d.get("origin") or {}).get("kind") == "human":
+        mensch = zeit(d) or mensch
+    elif d.get("type") == "assistant":
+        c = (d.get("message") or {}).get("content")
+        text = c if isinstance(c, str) else "".join(x.get("text", "") for x in c or [] if isinstance(x, dict) and x.get("type") == "text")
+        if text.strip():
+            antwort = zeit(d) or antwort; frage = 1 if "?" in text else 0
+alt = lambda t: -1 if t is None else int(jetzt - t)
+print(alt(mensch), alt(antwort), frage)
+'
+}
+
+# Gespräch mit dem Maintainer (Fable 1.12.2026 Bedingung 8): neon, director und designer erst 60 Minuten nach seiner
+# letzten Nachricht leeren (übrige Sitzungen: die allgemeine Ruhe). Leer = frei.
+gespraech_grund() {   # <Name> <Verlauf: Ausgabe von verlauf_lesen>
+  local v=(${=2})
+  [[ $1 == (neon|director|designer) ]] || return
+  (( v[1] >= 0 && v[1] < MAINTAINER_RUHE )) && print "letzte Nachricht des Maintainers vor $((v[1] / 60)) min (verlangt $((MAINTAINER_RUHE / 60)))"
+}
+
 # Merkliste der übrigen Sitzungen (Fable 1.12.2026 B3 und Bedingung 7, Maintainer 1.12.2026 „7. ja“: jede Sitzung
 # führt offene Zusagen im Abschnitt „Offen“): eine Zeile mit dem heutigen Datum (z. B. „4.12.“) ohne „erledigt“,
 # „entfällt“ oder „Stand“ hält auf. Gelesen werden offen.md (ganz) und stand.md (Abschnitt „Offen“) im Ordner der
@@ -273,6 +312,8 @@ sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
   g=$(ordner_grund $INFO[5]); [[ -n $g ]] && { print -r -- $g; return }
   g=$(board_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
   g=$(termin_grund $name $2); [[ -n $g ]] && { print -r -- $g; return }
+  local verlauf=$(verlauf_lesen $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}/$INFO[2].jsonl)
+  g=$(gespraech_grund $name "$verlauf"); [[ -n $g ]] && { print -r -- $g; return }
   g=$(stand_grund $name); [[ -n $g ]] && { print -r -- $g; return }
   merkliste_grund $name $2
 }

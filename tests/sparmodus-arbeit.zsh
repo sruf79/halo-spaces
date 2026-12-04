@@ -31,7 +31,7 @@
 # Fehler: Zeile in Protokoll und Bericht, dieselbe Arbeit heute nicht wieder; zweimal hintereinander Fehler derselben Art →
 # Art bis morgen aus. Pause: pause_setzen sparmodus-arbeit <bis> <Grund>. Im Volldampf nichts.
 # Zum Proben: HALO_JETZT=<ISO-Zeit>, HALO_NACHT_DIR, HALO_SA_BELEGT (Grund, „-“ = frei), HALO_SA_SCHLANGE (0|1),
-# HALO_SA_ZWEIG_SHA, HALO_SA_ZWEIG_LINUX, HALO_SA_MAIN_SHA, HALO_PUSH_TROCKEN=1; gh über PATH ersetzbar.
+# HALO_SA_ZWEIG_SHA, HALO_SA_ZWEIG_LINUX, HALO_SA_MAIN_SHA, HALO_SA_BILDER_DIR (Ordner der D2-Bilder; besteht der Zielordner, -2, -3 …), HALO_PUSH_TROCKEN=1; gh über PATH ersetzbar.
 emulate -L zsh
 setopt extendedglob
 export TZ=Europe/Vienna
@@ -172,7 +172,13 @@ for art, ziel, warum in kand:
     if g: gruende.append("%s %s: %s" % (art, ziel, g)); continue
     est = SCHAETZ.get(art, 0)
     if art == "rundgang": text = "Rundgang-Aufnahme (D1) nach ~/halo-nacht/rundgang-%s-%s/ (Bilder und Vergleichsliste)" % (tag, main7)
-    elif art == "bilder": text = "Bilder (D2) zu „%s“ nach ~/halo-aufgaben/bilder/%s-%s-%s/ (hell und dunkel)" % (ziel, ziel, tag, main7)
+    elif art == "bilder":
+        # nie über Bestehendes (Bedingung 3, Nachtrag designer 4.12.2026): gibt es den Ordner schon, neuer Ordner mit -2, -3 …
+        basis = os.path.expanduser(e.get("S_BILDER_DIR") or "~/halo-aufgaben/bilder")
+        name, n = "%s-%s-%s" % (ziel, tag, main7), 1
+        while os.path.exists(os.path.join(basis, name if n == 1 else "%s-%d" % (name, n))): n += 1
+        if n > 1: name = "%s-%d" % (name, n)
+        text = "Bilder (D2) zu „%s“ nach ~/halo-aufgaben/bilder/%s/ (hell und dunkel)" % (ziel, name)
     elif art == "messung": text = "Messungen (E1) auf main %s" % main7
     elif art == "flacker": text = "Linux-Wiederholung (ziel=linux-release) der Prüfung „%s“" % ziel[:120]
     elif art == "voll": text = "voller Lauf (ziel=alle) auf %s" % ziel
@@ -187,7 +193,7 @@ waehlen() {
   S_J=$JETZT S_BIS=$BIS S_TAG=$TAG S_GRUND=$GRUND S_TSV=$TSV S_FREI=$FREI S_BELEGT=$BELEGT S_SCHLANGE=$SCHLANGE \
   S_STARTS=${SPAR_ARBEIT_MAC_STARTS_TAG:-6} S_MIN=${SPAR_ARBEIT_MAC_MIN_TAG:-240} S_VORRANG="$(vorrang_spar)" \
   S_ZWEIG=$ZWEIG S_ZWEIG_SHA=$ZWEIG_SHA S_ZWEIG_LINUX=$ZWEIG_LINUX S_MAIN_SHA=$MAIN_SHA S_FLACKERN=$N/flackern.log \
-  S_RUNDGANG_LETZT=$RUNDGANG_LETZT S_MESSUNG_LETZT=$MESSUNG_LETZT python3 -X utf8 -I -c $SPAR_PY
+  S_RUNDGANG_LETZT=$RUNDGANG_LETZT S_MESSUNG_LETZT=$MESSUNG_LETZT S_BILDER_DIR=${HALO_SA_BILDER_DIR:-$HOME/halo-aufgaben/bilder} python3 -X utf8 -I -c $SPAR_PY
 }
 linux_gruen() {   # <Zweig>: letzter Push-Lauf von test.yml grün
   [[ $(gh run list -R $GH -w test.yml -b $1 -e push -L 1 --json conclusion --jq '.[0].conclusion' 2>/dev/null) == success ]]

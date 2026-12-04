@@ -39,7 +39,7 @@ neu() {   # <ISO-Zeit> <Modus>
   export HALO_NACHT_DIR=$T/n HALO_JETZT=$1 SPAR_ARBEIT=$2 LOG=$T/n/tr.log FAKE_GH_LOG=$T/gh.log HALO_PUSH_TROCKEN=1
   export HALO_PAUSEN_DATEI=$T/n/pausen.txt HALO_VOLLDAMPF_DATEI=$T/n/volldampf.txt HALO_UEBERSPRUNGEN_LOG=$T/n/ueb.log HALO_VORRANG=$T/n/vorrang.txt
   export HALO_SA_BELEGT=- HALO_SA_SCHLANGE=0 HALO_SA_ZWEIG_SHA=1234567890abcdef1234567890abcdef12345678 HALO_SA_ZWEIG_LINUX=success
-  export HALO_SA_MAIN_SHA=abcdef0123456789abcdef0123456789abcdef01 HALO_SA_PAUSE=0
+  export HALO_SA_MAIN_SHA=abcdef0123456789abcdef0123456789abcdef01 HALO_SA_PAUSE=0 HALO_SA_BILDER_DIR=$T/n/bilder
   unset FAKE_VIEW FAKE_LINUX FAKE_RUN_RC
   print -rl -- "2026-12-09 17:01:37${TAB}zweimal${TAB}1${TAB}2${TAB}main${TAB}10447ae${TAB}linux${TAB}Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld${TAB}x" \
     "2026-11-20 10:00:00${TAB}zweimal${TAB}1${TAB}2${TAB}main${TAB}aaaaaaa${TAB}linux${TAB}Zu alt${TAB}x" > $T/n/flackern.log
@@ -127,5 +127,11 @@ pruefe "Vorrang: spar-Zeile zuerst; Linux nicht grün → Fehler, kein Start" '[
 pruefe "Vorrang: Bildauftrag (D2) nur Trockenlauf mit Ablage bilder/<Thema>-<Datum>-<Commit>, hell und dunkel" '[[ $(mdt) == *"würde: Bilder (D2) zu „seitenleiste“ nach ~/halo-aufgaben/bilder/seitenleiste-2026-12-10-abcdef0/ (hell und dunkel)"*"nur Trockenlauf"* ]]'
 HALO_JETZT=2026-12-10T15:05+01:00 lauf $(u "2026-12-10 16:00")
 pruefe "Fehler: dieselbe Arbeit heute nicht wieder" '(( $(grep -c "pruef/foo" <<< "$(tsv)") == 1 ))'
+
+neu 2026-12-10T15:00+01:00 trocken
+print -r -- "spar: bilder seitenleiste" > $T/n/vorrang.txt
+mkdir -p $T/n/bilder/seitenleiste-2026-12-10-abcdef0 $T/n/bilder/seitenleiste-2026-12-10-abcdef0-2
+lauf $(u "2026-12-10 16:00")
+pruefe "D2: Ordner (und -2) gibt es schon → neuer Ordner -3, nie hinein" '[[ $(mdt) == *"bilder/seitenleiste-2026-12-10-abcdef0-3/ (hell und dunkel)"* ]] && [[ -z $(ls -A $T/n/bilder/seitenleiste-2026-12-10-abcdef0) ]]'
 
 exit $FEHLER

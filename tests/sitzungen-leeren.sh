@@ -392,7 +392,7 @@ fehler_melden() {   # <Name> <Text>
 }
 
 hauptlauf() {
-  local z tag hhmm wt h ende name grund marke vor=
+  local z tag hhmm wt h ende name grund marke rc vor=
   z=(${=$(jetzt)}); tag=$z[1]; hhmm=$z[2]; wt=$z[3]; h=${hhmm%%:*}; JETZT=($z)
   pause_aktiv sitzungen-leeren >/dev/null && exit 0
   [[ -z $SCHARF ]] && vor="TROCKEN "
@@ -416,8 +416,11 @@ hauptlauf() {
       continue
     fi
     print -r -- "$tag versucht" > $marke
-    leeren $name $INFO[1] $INFO[2] $INFO[5]
-    case $? in
+    leeren $name $INFO[1] $INFO[2] $INFO[5]; rc=$?
+    # Rückholen (Fable 1.12.2026 Bedingung 11): volle Kennungen alt und neu, Ordner; ob ein Start mit --resume <alt>
+    # den Verlauf zurückbringt, klärt erst die Probe (docs/sitzungen-leeren.md)
+    [[ -n $NEU ]] && print -r -- "$(zeit)	$name	$INFO[2]	$NEU	$INFO[5]" >> $DIR/sitzungen-leeren-gespraeche.tsv
+    case $rc in
       (0) log "geleert $name (Gespräch ${INFO[2][1,8]} -> ${NEU[1,8]}, ruhig seit $((INFO[4] / 60)) min)"
           print -r -- "$tag geleert" > $marke ;;
       (2) print -r -- "$tag geleert, Nachprüfung gescheitert" > $marke

@@ -64,6 +64,7 @@ lauf --scharf
 pruefe "scharf: /clear und Enter ins tmux der Sitzung" 'grep -q -- "-L halo-orga send-keys -t =halo-orga: -l /clear" $T/tmux.args && grep -q "Enter$" $T/tmux.args'
 pruefe "scharf: Zeile geleert mit alter und neuer Kennung" 'zeile "geleert orga (Gespräch 11111111 -> 22222222"'
 pruefe "scharf: neue Kennung für den Aufpasser gemerkt" '[[ $(<$T/n/sitzung-orga.id) == $K_NEU ]]'
+pruefe "scharf: alte und neue Kennung voll zum Rückholen vermerkt (Bedingung 11)" '[[ $(cut -f2-4 $T/n/sitzungen-leeren-gespraeche.tsv) == "orga	$K_ALT	$K_NEU" ]]'
 rm -f $T/tmux.args; sed -i '' "s/$K_NEU/$K_ALT/" $T/c/sessions/orga.json
 lauf --scharf
 pruefe "scharf: höchstens einmal je Tag" '! getippt'

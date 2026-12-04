@@ -61,6 +61,7 @@ TMUX_BIN=${HALO_TMUX:-tmux}
 SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms inspector neon})
 RUHE=${HALO_LEEREN_RUHE:-1200}
 MAINTAINER_RUHE=${HALO_LEEREN_MAINTAINER_RUHE:-3600}   # neon, director, designer: Ruhe nach seiner Nachricht (s)
+LESE_ALTER=${HALO_LEEREN_LESE_ALTER:-43200}   # letzte Antwort gilt erst nach 12 h als gelesen (Variante b)
 STAND_ALTER=${HALO_LEEREN_STAND_ALTER:-86400}   # „Stand: angenommen“ hält nur so lange auf (Sekunden)
 LOG=$DIR/sitzungen-leeren.log
 PAUSEN_SITZUNG=$DIR/sitzungen-leeren-pausen.txt   # Pause je Sitzung nach einem Fehler
@@ -256,6 +257,18 @@ gespraech_grund() {   # <Name> <Verlauf: Ausgabe von verlauf_lesen>
   (( v[1] >= 0 && v[1] < MAINTAINER_RUHE )) && print "letzte Nachricht des Maintainers vor $((v[1] / 60)) min (verlangt $((MAINTAINER_RUHE / 60)))"
 }
 
+# „ungelesen“ (Maintainer 1.12.2026 auf Frage 4: „nein“, eine Sitzung mit ungelesener letzter Antwort wird nicht
+# geleert; Erkennung nach Wahl des director 2.12.2026, Variante (b): eine Sitzung gilt als gelesen, wenn ihre letzte
+# Antwort älter als 12 Stunden ist und keine Frage an den Maintainer enthält; sonst wird nicht geleert). Frage = ein
+# Fragezeichen im Text der letzten Antwort (Deutung, sichere Richtung). Ohne Antwort im Verlauf: nichts Ungelesenes.
+# Das Feld „unread“ des Servers zählt nicht (Fable 1.12.2026 B7: bei 9 von 12 Sitzungen gesetzt). Leer = frei.
+gelesen_grund() {   # <Verlauf: Ausgabe von verlauf_lesen>
+  local v=(${=1})
+  (( v[2] < 0 )) && return
+  (( v[3] )) && { print "letzte Antwort enthält eine Frage an den Maintainer (gilt als ungelesen)"; return }
+  (( v[2] < LESE_ALTER )) && print "letzte Antwort erst vor $((v[2] / 3600)) h (gilt bis $((LESE_ALTER / 3600)) h als ungelesen)"
+}
+
 # Merkliste der übrigen Sitzungen (Fable 1.12.2026 B3 und Bedingung 7, Maintainer 1.12.2026 „7. ja“: jede Sitzung
 # führt offene Zusagen im Abschnitt „Offen“): eine Zeile mit dem heutigen Datum (z. B. „4.12.“) ohne „erledigt“,
 # „entfällt“ oder „Stand“ hält auf. Gelesen werden offen.md (ganz) und stand.md (Abschnitt „Offen“) im Ordner der
@@ -314,6 +327,7 @@ sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
   g=$(termin_grund $name $2); [[ -n $g ]] && { print -r -- $g; return }
   local verlauf=$(verlauf_lesen $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}/$INFO[2].jsonl)
   g=$(gespraech_grund $name "$verlauf"); [[ -n $g ]] && { print -r -- $g; return }
+  g=$(gelesen_grund "$verlauf"); [[ -n $g ]] && { print -r -- $g; return }
   g=$(stand_grund $name); [[ -n $g ]] && { print -r -- $g; return }
   merkliste_grund $name $2
 }

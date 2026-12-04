@@ -278,6 +278,21 @@ verlauf $VL "mensch:1800:Wie weit ist das?" "antwort:50000:Fertig."
 lauf --scharf
 pruefe "orga: 60 min gelten nur für neon, director, designer" 'zeile "geleert orga"'
 
+neu; sitz orga idle 3600
+verlauf $VL "antwort:7200:Erledigt, Commit abc."
+lauf --scharf
+pruefe "ungelesen (b): Antwort vor 2 h wird nicht geleert" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
+pruefe "ungelesen (b): Grund im Protokoll" 'zeile "übersprungen orga letzte Antwort erst vor 2 h (gilt bis 12 h als ungelesen)"'
+neu; sitz orga idle 3600
+verlauf $VL "antwort:50000:Soll ich pushen?"
+lauf --scharf
+pruefe "ungelesen (b): alte Antwort mit Frage wird nicht geleert" '! getippt'
+neu; sitz orga idle 3600
+verlauf $VL "antwort:50000:Soll ich pushen?" "antwort:44000:Erledigt."
+lauf --scharf
+pruefe "gelesen (b): letzte Antwort älter als 12 h ohne Frage, geleert" 'zeile "geleert orga"'
+
 neu; sitz orga idle 3600; export TMUX_STUMM=1
 lauf --scharf
 pruefe "Kennung bleibt gleich: FEHLER im Protokoll, nichts geleert" 'zeile "FEHLER orga" && ! zeile "geleert"'

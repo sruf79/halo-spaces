@@ -26,6 +26,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 import zlib
@@ -279,6 +280,8 @@ CHECK_M = None  # Marionette des laufenden Tests (setzt main)
 DURATIONS = []
 ZEITKONTO = []  # je Prüfung samt Vorbereitung: (Name, Dauer s, {Warte-Hilfe: [Zahl, ms]}) – Auswertung zeitkonto_zeilen()
 SCHLAF = [0, 0.0]  # time.sleep seit dem Ende der vorigen Prüfung: Zahl, Sekunden (main zählt mit, schlaf_zaehlen)
+FRUEH = None  # Frühmeldung: Datei, in die jede FEHLER-Zeile sofort kommt (fruehmeldung_datei)
+FRUEH_ART = ""  # „<System> hell|dunkel“ vor jeder Zeile der Frühmeldung
 
 
 FRAMES_WARN = os.environ.get("HALO_FRAMES_WARN") == "1"
@@ -342,6 +345,36 @@ def schlaf_zaehlen():
     time.sleep = gezaehlt
 
 
+def fruehmeldung_datei(env, nacht, nacht_da):
+    """Datei der Frühmeldung (tests/ci-warten.sh liest sie, solange der Lauf noch läuft): $HALO_FRUEHMELDUNG (leer oder
+    „aus“: keine), sonst in einem CI-Job auf neon (GITHUB_RUN_ID gesetzt, Ordner nacht = ~/halo-nacht vorhanden)
+    <nacht>/ci-laufend-<Lauf>-<Versuch>.log; sonst None. Rein (tests/logik/fruehmeldung.test.mjs)."""
+    if "HALO_FRUEHMELDUNG" in env:
+        wert = env["HALO_FRUEHMELDUNG"].strip()
+        return None if wert in ("", "aus") else wert
+    lauf = env.get("GITHUB_RUN_ID", "").strip()
+    if not lauf.isdigit() or not nacht_da:
+        return None
+    versuch = env.get("GITHUB_RUN_ATTEMPT", "").strip()
+    return os.path.join(nacht, f"ci-laufend-{lauf}-{versuch if versuch.isdigit() else '1'}.log")
+
+
+def fruehmeldung_zeile(zeile, art, jetzt):
+    """Eine Zeile der Frühmeldung: „<UTC-Zeit> <art> <FEHLER-Zeile>“ (eine Zeile, höchstens 400 Zeichen)."""
+    return f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(jetzt))} {art} " + re.sub(r"\s*[\r\n]+\s*", " ", str(zeile).strip())[:400] + "\n"
+
+
+def fehler_ausgeben(zeile):
+    """FEHLER-Zeile ausgeben und, wenn eingeschaltet, sofort an die Frühmeldung anhängen (Fehler dabei nie fatal)."""
+    print(zeile, flush=True)
+    if FRUEH:
+        try:
+            with open(FRUEH, "a", encoding="utf-8") as f:
+                f.write(fruehmeldung_zeile(zeile, FRUEH_ART, time.time()))
+        except OSError as e:
+            print(f"HINWEIS Frühmeldung nicht schreibbar ({FRUEH}): {e}", flush=True)
+
+
 # bekannt=True: offener Bug als Prüfung festgehalten (Konvention aus dem Comment Ranker, „Known gaps“). Sie heißt
 # „BEKANNTER FEHLER: …“, ist grün, solange der Fehler besteht (fn meldet Fehlschlag), und rot, sobald er – auch
 # nebenbei – behoben ist; dann in eine normale Prüfung umwandeln (bekannt=True weg). So fallen mitbehobene Bugs auf
@@ -381,7 +414,7 @@ def check(name, fn, results, immer=False, bekannt=False, nach=None):
         if schluessel is None:  # Anker unbekannt: als Fehler melden statt still im falschen Teil laufen
             TEIL_GELAUFEN.append(name)
             results.append((name, False, f"Anker nach=„{nach[:70]}“ ist keine frühere Prüfung"))
-            print(f"FEHLER  {name} – Anker nach=„{nach[:70]}“ ist keine frühere Prüfung (Aufteilung --teil)", flush=True)
+            fehler_ausgeben(f"FEHLER  {name} – Anker nach=„{nach[:70]}“ ist keine frühere Prüfung (Aufteilung --teil)")
             return
         if teil_von(schluessel, TEIL[1]) != TEIL[0]:
             TEIL_ANDERE.append(name)
@@ -412,7 +445,11 @@ def check(name, fn, results, immer=False, bekannt=False, nach=None):
     if bekannt:
         ok, detail = (not ok), (f"besteht noch – {detail}" if not ok else f"behoben? läuft jetzt durch – in eine normale Prüfung umwandeln – {detail}")
     results.append((name, ok, detail))
-    print(f"{'OK     ' if ok else 'FEHLER '} {name}" + (f" – {detail}" if detail else ""), flush=True)
+    zeile = f"{'OK     ' if ok else 'FEHLER '} {name}" + (f" – {detail}" if detail else "")
+    if ok:
+        print(zeile, flush=True)
+    else:
+        fehler_ausgeben(zeile)
 
 
 def teil_von(name, n):
@@ -1028,6 +1065,28 @@ def wait_turn(mine):
         time.sleep(10)
 
 
+def fruehmeldung_weiterreichen(quelle, stopp):
+    """(Windows-VM) Neue ganze Zeilen der Frühmeldung aus der VM alle 2 s an FRUEH anhängen, bis stopp gesetzt ist."""
+    pos = 0
+    while True:
+        ende = stopp.wait(2)
+        try:
+            with open(quelle, "rb") as f:
+                f.seek(pos)
+                neu = f.read()
+            neu = neu[:neu.rfind(b"\n") + 1]
+            if neu:
+                with open(FRUEH, "ab") as f:
+                    f.write(neu)
+                pos += len(neu)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            print(f"HINWEIS Frühmeldung aus der VM nicht weitergereicht: {e}", flush=True)
+        if ende:
+            return
+
+
 def run_in_vm(args, xpi):
     """Führt diesen Test in der Windows-VM aus: Dateien über die Freigabe, Python und Thunderbird in der VM,
     Marionette dort lokal (Port wie --port, nur in der VM erreichbar). Screenshots kommen zurück auf den Mac."""
@@ -1037,6 +1096,7 @@ def run_in_vm(args, xpi):
     os.makedirs(VM_SHARE, exist_ok=True)
     wait_turn("vm")  # nimmt die Sperre ~/halo-vm/lauf.lock atomar (vm_frisch.lock_nehmen)
     run = tempfile.mkdtemp(prefix="lauf-", dir=VM_SHARE)
+    stopp, faden = threading.Event(), None  # Frühmeldung aus der VM (fruehmeldung_weiterreichen)
     win = VM_UNC + "\\" + os.path.basename(run)
     before = theme = None
     try:
@@ -1052,7 +1112,8 @@ def run_in_vm(args, xpi):
                  "port": args.port, "dark": args.dark, "keep": args.keep, "only": args.only, "teil": args.teil, "eval": args.eval, "perf": args.perf,
                  "tb_log": win + "\\thunderbird.log" if args.tb_log else None,
                  "shots": win + "\\shots" if args.shots else None, "compare": None,
-                 "ohne_vergleich": args.ohne_vergleich, "vergleich_neu": args.vergleich_neu}
+                 "ohne_vergleich": args.ohne_vergleich, "vergleich_neu": args.vergleich_neu,
+                 "fruehmeldung": win + "\\fehler-frueh.log" if FRUEH else None}
         if args.compare:
             shutil.copytree(args.compare, os.path.join(run, "vorher"))
             inner["compare"] = win + "\\vorher"
@@ -1072,6 +1133,10 @@ def run_in_vm(args, xpi):
         if set(theme.values()) != {want}:
             vm_theme(vm, {k: want for k in theme})
             time.sleep(3)  # Windows färbt Fensterrahmen und Taskleiste um
+        # Frühmeldung: die VM schreibt ihre FEHLER-Zeilen in die Freigabe, ein Faden reicht sie an FRUEH weiter
+        if FRUEH:
+            faden = threading.Thread(target=fruehmeldung_weiterreichen, args=(os.path.join(run, "fehler-frueh.log"), stopp), daemon=True)
+            faden.start()
         for attempt in (1, 2):
             began = time.time()
             proc = subprocess.Popen(["prlctl", "exec", vm, "--current-user", VM_PY, "-u", win + "\\tests\\halo_test.py",
@@ -1082,7 +1147,7 @@ def run_in_vm(args, xpi):
                 proc.kill()
                 vm_exec(vm, "taskkill", "/f", "/im", "thunderbird.exe", check=False)
                 rc = 1
-                print("FEHLER  Testlauf in der VM nach einer Stunde abgebrochen", flush=True)
+                fehler_ausgeben("FEHLER  Testlauf in der VM nach einer Stunde abgebrochen")
             # 255 nach wenigen Sekunden: prlctl hat den Lauf gar nicht gestartet (Gastwerkzeuge
             # nach dem Fortsetzen noch nicht bereit) – einmal warten und neu versuchen
             if rc != 255 or time.time() - began > 60 or attempt == 2:
@@ -1096,6 +1161,9 @@ def run_in_vm(args, xpi):
             shutil.copy(os.path.join(run, "thunderbird.log"), args.tb_log)
         return rc
     finally:
+        stopp.set()
+        if faden:  # letzte Zeilen übernehmen, bevor der Ordner der VM gelöscht wird
+            faden.join(10)
         try:
             if theme and before:
                 try:
@@ -1141,7 +1209,7 @@ def signale_abfangen():
 
 
 def main():
-    global LAST_END, CHECK_M, KONSOLE_DUNKEL, KONSOLE_VERGLEICH, VERGLEICH_AUS, AUFRAEUMEN
+    global LAST_END, CHECK_M, KONSOLE_DUNKEL, KONSOLE_VERGLEICH, VERGLEICH_AUS, AUFRAEUMEN, FRUEH, FRUEH_ART
     signale_abfangen()
     ap = argparse.ArgumentParser()
     ap.add_argument("--xpi", help="Paket (Standard: neuestes dist/halo-spaces-*.xpi)")
@@ -1174,6 +1242,10 @@ def main():
     if args.vm_args:
         for k, v in json.load(open(args.vm_args)).items():
             setattr(args, k, v)
+    # Frühmeldung (tests/ci-warten.sh meldet Rot ab der ersten FEHLER-Zeile); in der VM die Datei, die der Mac weiterreicht
+    nacht = os.path.expanduser("~/halo-nacht")
+    FRUEH = getattr(args, "fruehmeldung", None) if args.vm_args else fruehmeldung_datei(os.environ, nacht, os.path.isdir(nacht))
+    FRUEH_ART = f"{'windows' if os.name == 'nt' else sys.platform} {'dunkel' if args.dark else 'hell'}"
     if args.teile_pruefen:
         zeilen, ok = teile_pruefen(args.teile_pruefen)
         print("\n".join(zeilen), flush=True)

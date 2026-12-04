@@ -8,7 +8,11 @@
 #     wartet statt auf den Push-Lauf auf den letzten Lauf von Hand zum Commit (der Nachtlauf startet
 #     ihn mit `gh workflow run test.yml -f ziel=windows --ref main`, Job windows läuft nicht mehr bei
 #     Push); das Ergebnis richtet sich nur nach dem Job windows (windows-github zählt nicht)
-# Exitcode: 0 grün (oder kein Lauf nötig, tests/ci-noetig.sh), 1 rot, 2 läuft noch, 3 abgebrochen, 4 kein Lauf zum Commit
+# Frühmeldung: Rot schon, solange der Lauf noch läuft – sobald ein Job oder ein Schritt (z. B. „Test hell“) gescheitert
+# ist oder halo_test.py auf neon eine FEHLER-Zeile in ~/halo-nacht/ci-laufend-<Lauf>-<Versuch>.log geschrieben hat
+# (die Datei wird alle 10 s gelesen, GitHub jede Minute). Der Lauf selbst läuft zu Ende (bis dahin keine eigenen
+# Testläufe auf neon, Runner.Worker).
+# Exitcode: 0 grün (oder kein Lauf nötig, tests/ci-noetig.sh), 1 rot (auch Frühmeldung), 2 läuft noch, 3 abgebrochen, 4 kein Lauf zum Commit
 emulate -L zsh
 path=(/opt/homebrew/bin /usr/local/bin $path)
 R=sruf79/halo-spaces
@@ -24,26 +28,58 @@ jobs_zeilen() {
     (if .status == "completed" and .startedAt and .completedAt then ", \((((.completedAt | fromdate) - (.startedAt | fromdate)) / 60 | floor)) Min." else "" end)'
 }
 
-RUN=
-while true; do
-  [[ -z $RUN ]] && RUN=$(gh run list -R $R -w test.yml -c $SHA -e $EVENT -L 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null)
-  if [[ -n $RUN ]]; then
-    INFO=$(gh run view $RUN -R $R --json status,conclusion,createdAt,updatedAt \
-      --jq '"\(.status) \(.conclusion) \((((.updatedAt | fromdate) - (.createdAt | fromdate)) / 60 | floor))"' 2>/dev/null)
-    [[ ${INFO%% *} == completed ]] && break
+NACHT=~/halo-nacht
+[[ -d $NACHT ]] && find $NACHT -maxdepth 1 -name 'ci-laufend-*.log' -mtime +7 -delete 2>/dev/null
+
+# Frühmeldung: Rot melden, obwohl der Lauf noch läuft, und mit Exitcode 1 enden ($1 Ursache)
+frueh_rot() {
+  [[ -n $WINDOWS ]] && print -n "Windows-"
+  print "CI-Lauf $RUN für ${SHA:0:7}: rot (Frühmeldung: $1; der Lauf läuft noch zu Ende, bis dahin keine eigenen Testläufe auf neon) (https://github.com/$R/actions/runs/$RUN)"
+  jobs_zeilen $RUN
+  if [[ -s $FRUEH ]]; then
+    print "Erste FEHLER-Zeilen (neon, $FRUEH):"
+    head -20 $FRUEH | cut -c1-240 | sed 's/^/  /'
   fi
-  if [[ -z $RUN && -z $WINDOWS ]]; then
-    # Kein Lauf, weil seit dem letzten grün getesteten Stand nichts Thunderbird direkt
-    # betrifft (paths in test.yml, tests/ci-noetig.sh)? Dann gibt es nichts abzuwarten.
-    BASIS=""
-    for B in $(gh run list -R $R -w test.yml -b main -e push -s success -L 30 --json headSha --jq '.[].headSha' 2>/dev/null); do
-      [[ $B != $SHA ]] && git -C ${0:A:h:h} merge-base --is-ancestor $B $SHA 2>/dev/null && { BASIS=$B; break }
-    done
-    if [[ -n $BASIS ]] && ! $(dirname $0)/ci-noetig.sh $BASIS $SHA; then
-      print "Kein CI-Lauf nötig für ${SHA:0:7}: seit ${BASIS:0:7} nichts geändert, was Thunderbird direkt betrifft"
-      exit 0
+  local J
+  for J in ${(f)GESCHEITERT}; do  # schon beendete rote Jobs (z. B. Linux auf GitHub): ihre FEHLER-Zeilen
+    [[ $J == *" (läuft)" ]] && continue  # Protokoll eines laufenden Jobs gibt es erst an seinem Ende
+    gh run view -R $R --job ${J%% *} --log 2>/dev/null | grep -a 'FEHLER  ' \
+      | sed -E 's/^([^	]*)	[^	]*	[^ ]* FEHLER  (.*)$/  \1: \2/' | cut -c1-220 | head -10
+  done
+  exit 1
+}
+
+RUN= VERSUCH= FRUEH= GH_NAECHST=0
+while true; do
+  if (( $(date +%s) >= GH_NAECHST )); then
+    GH_NAECHST=$(( $(date +%s) + 60 ))
+    [[ -z $RUN ]] && RUN=$(gh run list -R $R -w test.yml -c $SHA -e $EVENT -L 1 --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null)
+    if [[ -n $RUN ]]; then
+      INFO=$(gh run view $RUN -R $R --json status,conclusion,createdAt,updatedAt,attempt \
+        --jq '"\(.status) \(.conclusion) \((((.updatedAt | fromdate) - (.createdAt | fromdate)) / 60 | floor)) \(.attempt)"' 2>/dev/null)
+      [[ ${INFO%% *} == completed ]] && break
+      [[ -n $INFO ]] && VERSUCH=${INFO##* } && FRUEH=$NACHT/ci-laufend-$RUN-$VERSUCH.log
+      # gescheiterte Jobs bzw. Schritte des laufenden Versuchs („<Job-ID> <Name>“; mit --windows nur der Job windows)
+      GESCHEITERT=$(NUR_WINDOWS=$WINDOWS gh run view $RUN -R $R --json jobs --jq '.jobs[]
+          | select(env.NUR_WINDOWS == "" or .name == "windows")
+          | select(.conclusion == "failure" or any(.steps[]?; .conclusion == "failure"))
+          | "\(.databaseId) \(.name)\(if .status == "completed" then "" else " (läuft)" end)"' 2>/dev/null)
+      [[ -n $GESCHEITERT ]] && frueh_rot "gescheitert: ${(j:, :)${(f)GESCHEITERT}#* }"
+    fi
+    if [[ -z $RUN && -z $WINDOWS ]]; then
+      # Kein Lauf, weil seit dem letzten grün getesteten Stand nichts Thunderbird direkt
+      # betrifft (paths in test.yml, tests/ci-noetig.sh)? Dann gibt es nichts abzuwarten.
+      BASIS=""
+      for B in $(gh run list -R $R -w test.yml -b main -e push -s success -L 30 --json headSha --jq '.[].headSha' 2>/dev/null); do
+        [[ $B != $SHA ]] && git -C ${0:A:h:h} merge-base --is-ancestor $B $SHA 2>/dev/null && { BASIS=$B; break }
+      done
+      if [[ -n $BASIS ]] && ! $(dirname $0)/ci-noetig.sh $BASIS $SHA; then
+        print "Kein CI-Lauf nötig für ${SHA:0:7}: seit ${BASIS:0:7} nichts geändert, was Thunderbird direkt betrifft"
+        exit 0
+      fi
     fi
   fi
+  [[ -n $FRUEH && -s $FRUEH ]] && frueh_rot "FEHLER-Zeile auf neon"
   if (( $(date +%s) >= BIS )); then
     if [[ -z $RUN ]]; then
       if [[ -n $WINDOWS ]]; then
@@ -57,10 +93,10 @@ while true; do
     jobs_zeilen $RUN
     exit 2
   fi
-  sleep 60
+  sleep 10
 done
 
-read -r _ ERGEBNIS DAUER <<< $INFO
+read -r _ ERGEBNIS DAUER _ <<< $INFO
 case $ERGEBNIS in
   success)   T=grün RC=0 ;;
   failure)   T=rot RC=1 ;;

@@ -115,6 +115,12 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   (`ruhig`, `ruhig` bis zur Höchstzeit, `bis`/`until`, `stabil`, `wait`,
   `time.sleep`) Zahl, Summe und Anteil, danach je Prüfung eine Zeile
   `ZEIT  <Warten> s von <Dauer> s  <Name>  [<je Hilfe>]`.
+  Frühmeldung (seit 4.12.2026): In CI-Jobs auf neon (Mac, Windows-VM) schreibt
+  `halo_test.py` jede FEHLER-Zeile sofort nach
+  `~/halo-nacht/ci-laufend-<Lauf>-<Versuch>.log` (von Hand:
+  `HALO_FRUEHMELDUNG=<datei>`); `tests/ci-warten.sh` meldet damit Rot
+  (Exitcode 1), sobald die erste FEHLER-Zeile da ist oder ein Job bzw. Schritt
+  gescheitert ist, auch wenn der Lauf noch läuft. Er läuft trotzdem zu Ende.
 
 Zum Ausprobieren im echten Profil: `./install.sh` (Thunderbird vorher beenden).
 Das betrifft das echte Profil des Nutzers – nur auf ausdrücklichen Wunsch.

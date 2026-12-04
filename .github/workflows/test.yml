@@ -60,7 +60,8 @@ on:
         type: choice
         # mac-windows: Mac (hell und dunkel) und Windows in einem Lauf, ohne Linux – für die gezielte Reparaturrunde
         # (docs/release.md, Plan Prüfzeit Nr. 3) mit only
-        options: [alle, linux, linux-release, linux-beta, linux-esr, mac, windows, mac-windows]
+        # mac-hell: nur Mac hell, für den Abendlauf des Tageszweigs (tests/abendlauf.zsh, Plan Prüfzeit Nr. 4)
+        options: [alle, linux, linux-release, linux-beta, linux-esr, mac, windows, mac-windows, mac-hell]
         default: alle
 
 jobs:
@@ -105,8 +106,10 @@ jobs:
       - id: dark
         env:
           GH_TOKEN: ${{ github.token }}
+          ZIEL: ${{ inputs.ziel }}
         run: |
           dark=true
+          [ "$ZIEL" = mac-hell ] && dark=false
           if [ "${{ github.event_name }}" = push ]; then
             # zuletzt dunkel grün getesteter Stand: Lauf auf main, dessen Schritt „Test dunkel“ gelang
             base=""
@@ -138,6 +141,7 @@ jobs:
             mac) linux='[]'; windows=false ;;
             windows) linux='[]'; mac=false ;;
             mac-windows) linux='[]' ;;
+            mac-hell) linux='[]'; windows=false ;;
           esac
           echo "Linux: $linux, Mac: $mac, Windows: $windows"
           { echo "linux=$linux"; echo "mac=$mac"; echo "windows=$windows"; } >> "$GITHUB_OUTPUT"

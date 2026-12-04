@@ -496,4 +496,21 @@ ok_wenn "Push nach halo-status läuft über mit_wiederholung" grep -q 'mit_wiede
 # Soll der Kalenderwoche (Maintainer 20.11.2026): Leitstand nimmt kalender_soll mit kontingent.json, nicht mehr wochen_soll
 if grep -q 'kalender_soll \$KJ' $HIER/leitstand-status.zsh && ! grep -q 'wochen_soll 168' $HIER/leitstand-status.zsh; then print "OK      Soll aus kalender_soll (Kalenderwoche, resetsAt)"
 else print "FEHLER  Soll aus kalender_soll (Kalenderwoche, resetsAt)"; FEHLER=1; fi
+# Sparmodus-Arbeit und Wecker (Lauf B 4.12.2026): Felder aus den Dateien in ~/halo-nacht, Wecker-Aufruf nur im echten Lauf
+rm -rf $T/n; mkdir -p $T/n
+TB=$'\t'
+print -rl -- "08:00${TB}windows${TB}pruef/a${TB}40${TB}gestartet${TB}1${TB}x" "08:00${TB}flacker${TB}P${TB}0${TB}gestartet${TB}2${TB}y" "08:30${TB}ergebnis${TB}1${TB}0${TB}success${TB}1${TB}z" > $T/n/2026-11-19-sparmodus-arbeit.tsv
+print -rl -- "- 08:00 gestartet: Windows-Lauf" "- 08:30 Ergebnis windows pruef/a: success (Lauf 1)" > $T/n/2026-11-19-sparmodus-arbeit.md
+print -r -- "windows pruef/a seit 08:00 bis 08:40 lauf 1" > $T/n/sparmodus-arbeit.txt
+print -rl -- "# Probe" "trocken" > $T/n/wecker.txt
+print -rl -- "2026-11-19${TB}anstoss${TB}abc${TB}07:30" "2026-11-19${TB}anstoss-nachricht${TB}1${TB}07:30" "2026-11-19${TB}director-wecken${TB}09:40${TB}09:40" "2026-11-18${TB}anstoss-nachricht${TB}1${TB}10:00" > $T/n/wecker-stand.tsv
+HALO_LS_VOLLDAMPF= HALO_LS_SOLL= lauf
+pruefe "Sparmodus-Arbeit: laufende Arbeit, Starts und Minuten Mac mini heute, letzte Berichtszeile" '.sparmodus_arbeit.laeuft == "windows pruef/a seit 08:00 bis 08:40 lauf 1" and .sparmodus_arbeit.starts_mac_heute == 1 and .sparmodus_arbeit.mac_minuten_heute == 40 and .sparmodus_arbeit.arbeiten_heute == 2 and (.sparmodus_arbeit.zuletzt | startswith("08:30 Ergebnis"))'
+pruefe "Wecker: Schalter trocken, nur heutige Anstöße und Weckrufe gezählt" '.wecker.schalter == "trocken" and .wecker.anstoesse_heute == 1 and .wecker.director_heute == 1 and .wecker.hinweise_heute == 0'
+rm -rf $T/n; mkdir -p $T/n
+HALO_LS_VOLLDAMPF= HALO_LS_SOLL= lauf
+pruefe "Wecker ohne Datei: aus, Sparmodus-Arbeit ohne Dateien: nichts läuft" '.wecker.schalter == "aus" and .wecker.anstoesse_heute == 0 and .sparmodus_arbeit.laeuft == null and .sparmodus_arbeit.arbeiten_heute == 0'
+if grep -q 'wecker_pruefen \$REPO' $HIER/leitstand-status.zsh && (( $(grep -n 'wecker_pruefen \$REPO' $HIER/leitstand-status.zsh | cut -d: -f1) > $(grep -n 'if \[\[ -n \$TROCKEN\$OHNE_PUSH \]\]; then cat' $HIER/leitstand-status.zsh | cut -d: -f1) )); then
+  print "OK      Wecker nur im echten Lauf (nach dem Ausstieg für --trocken/--ohne-push)"
+else print "FEHLER  Wecker nur im echten Lauf"; FEHLER=1; fi
 exit $FEHLER

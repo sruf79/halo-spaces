@@ -475,6 +475,34 @@ def drossel():
     return {"stufe": s, "text": (z[1].strip() if len(z) > 1 else "") or None, "grund": (z[2].strip() if len(z) > 2 else "") or None,
             "seit": iso(t[3]) if len(t) > 3 else g, "max_worker": 0 if s >= 1 else None}
 
+def sparmodus_arbeit():
+    """Sparmodus-Arbeit (tests/sparmodus-arbeit.zsh, Lauf B 4.12.2026): Schalter aus tagesroutine.conf (Kopie bzw. Repo), laufende
+    Arbeit (sparmodus-arbeit.txt), heute Starts und geschätzte Minuten Mac mini, letzte Zeile des Berichts"""
+    tag = jetzt_w.strftime("%Y-%m-%d")
+    sch = "aus"
+    for k in (os.path.expanduser("~/.config/halo-spaces/tagesroutine.conf"), os.path.join(N, "..", "halo-spaces", "tests", "tagesroutine.conf")):
+        for z in (lies(k) or "").splitlines():
+            m = re.match(r"\s*SPAR_ARBEIT=(an|trocken|aus)\b", z)
+            if m: sch = m.group(1)
+        if lies(k) is not None: break
+    rows = [z.split("\t") for z in (lies(N + "/" + tag + "-sparmodus-arbeit.tsv") or "").splitlines()]
+    mac = [r for r in rows if len(r) >= 6 and r[3].isdigit() and int(r[3]) > 0 and r[4] in ("gestartet", "trocken")]
+    lf = (lies(N + "/sparmodus-arbeit.txt") or "").strip() or None
+    md = [z[2:] for z in (lies(N + "/" + tag + "-sparmodus-arbeit.md") or "").splitlines() if z.startswith("- ")]
+    return {"schalter": sch, "laeuft": lf, "starts_mac_heute": len(mac), "mac_minuten_heute": sum(int(r[3]) for r in mac),
+            "arbeiten_heute": sum(1 for r in rows if len(r) >= 6 and r[1] not in ("ergebnis", "meldung")), "zuletzt": md[-1] if md else None}
+
+def wecker():
+    """Wecker (wecker_pruefen in lauf-hilfen.zsh): Schalter, heute Anstöße an neon, Weckrufe und Meldungen an den director"""
+    tag = jetzt_w.strftime("%Y-%m-%d")
+    w = [z for z in (lies(N + "/wecker.txt") or "").splitlines() if z.strip() and not z.lstrip().startswith("#")]
+    sch = w[0].split()[0] if w and w[0].split()[0] in ("an", "trocken") else "aus"
+    st = [z.split("\t") for z in (lies(N + "/wecker-stand.tsv") or "").splitlines()]
+    st = [r for r in st if len(r) >= 4 and r[0] == tag]
+    return {"schalter": sch, "anstoesse_heute": sum(1 for r in st if r[1] == "anstoss-nachricht"),
+            "director_heute": sum(1 for r in st if r[1] in ("director-wecken", "director-meldung")),
+            "hinweise_heute": sum(1 for r in st if r[1] in ("schweigen", "spar-hinweis"))}
+
 def volldampf():
     v = (lies(Q + "/volldampf.txt") or "").strip()
     return {"1": True, "0": False}.get(v)
@@ -937,6 +965,7 @@ st = {"stand": iso(JETZT), "agenten": sicher(agenten), "laeufe": sicher(laeufe),
       "kontingent": sicher(kontingent), "schalter": sicher(schalter), "board": sicher(board),
       "rueckmeldungen": sicher(rueckmeldungen), "ci": sicher(ci), "ci_main": sicher(ci_main),
       "github_limit": sicher(github_limit), "drossel": sicher(drossel),
+      "sparmodus_arbeit": sicher(sparmodus_arbeit), "wecker": sicher(wecker),
       "commits": sicher(commits), "zuletzt": sicher(zuletzt)}
 with open(OUT + ".neu", "w", encoding="utf-8") as f: json.dump(st, f, ensure_ascii=False, indent=1)
 os.replace(OUT + ".neu", OUT)
@@ -981,6 +1010,9 @@ for ziel in (HIST, VERLAUF):
 python3 -I -c $LS_PY $Q $N $A $JETZT $D/status.json $N/leitstand-verlauf.json $D/verlauf.json 2>>$LOG || { log "FEHLER status.json nicht gebaut"; exit 1 }
 if [[ -n $TROCKEN$OHNE_PUSH ]]; then cat $D/status.json; exit 0; fi
 [[ -n $HALO_LS_OHNE_NETZ ]] && exit 0
+# Wecker (Lauf B 4.12.2026, wecker_pruefen in lauf-hilfen.zsh): ein Prüfschritt je Lauf; Schalter ~/halo-nacht/wecker.txt (ohne Datei
+# „aus“: nichts), Protokoll ~/halo-nacht/wecker.log; nur im echten Lauf, nie mit --trocken/--ohne-push
+( LOG=$N/wecker.log HALO_NACHT_DIR=$N; source $HIER/lauf-hilfen.zsh 2>/dev/null && wecker_pruefen $REPO ) 2>>$LOG || log "FEHLER Wecker-Prüfschritt"
 
 # --- nach sruf79/halo-status: immer genau ein Commit (force-push), nur solange das Repo privat ist ---
 privat() { [[ $(gh repo view $STATUS_REPO --json visibility --jq .visibility 2>/dev/null) == PRIVATE ]] }

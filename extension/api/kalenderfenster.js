@@ -854,12 +854,30 @@ class EnhancerKalender {
           panel.moveTo(at.x, at.y);
         }
         tipAt(again);
-        // erst zeigen, wenn das Fenster wirklich an der neuen Stelle steht: unter Linux kommt moveTo erst einige
-        // Bilder später an, beim ersten Öffnen (noch keine Höhe vom letzten Mal) war es sonst kurz oben zu sehen
+        // erst zeigen, wenn Höhe und Stelle stehen: beim ersten Öffnen (noch keine Höhe vom letzten Mal) wächst der
+        // Inhalt unter Linux noch einige Bilder nach popupshown, und moveTo kommt verzögert an – sonst stand das
+        // Fenster kurz tiefer und rückte dann nach oben. Wächst es noch, mit der neuen Höhe neu setzen
         const t0 = Date.now();
+        let last = height, same = 0;
         const settle = () => {
           const o = panel.getOuterScreenRect();
-          if ((Math.abs(Math.round(o.x) - at.x) <= 1 && Math.abs(Math.round(o.y) - at.y) <= 1) || Date.now() - t0 > 400) {
+          if (o.height && o.height == last) {
+            same++;
+          } else {
+            same = 0;
+            last = o.height;
+          }
+          const want = o.height ? place(o.height) : at;
+          if (want.x != at.x || want.y != at.y) {
+            at = want;
+            panel.__mcPlaced = at;
+            panel.__mcHeight = o.height;
+            panel.moveTo(at.x, at.y);
+            tipAt(at);
+            same = 0;
+          }
+          const there = Math.abs(Math.round(o.x) - at.x) <= 1 && Math.abs(Math.round(o.y) - at.y) <= 1;
+          if ((there && same >= 2) || Date.now() - t0 > 400) {
             reveal();
           } else {
             w.requestAnimationFrame(settle);

@@ -36,6 +36,11 @@ Regeln:
    python3 tests/halo_test.py --port 2850 --only "…" (hell; --dark nur bei Farben), keine Testläufe,
    solange Runner.Worker läuft (pgrep -f Runner.Worker; dann warten, nicht umgehen – HALO_LAUF
    schaltet den Zeitfenster-Hook für diesen Lauf ab, die Regel gilt trotzdem).
+1-0. Übergabe des directors (Maintainer 4.12.2026, Ausnahme von der Ablauf-Ruhe, Wortlaut in ENTSCHEIDUNGEN.md):
+   Lies vor der Planung die neueste Datei ~/halo-nacht/uebergabe-*.md (nach Datum im Namen). Ihre Punkte gehen nach
+   Regel 0 vor allen anderen Einträgen, in ihrer Reihenfolge, soweit Modell und Sparmodus sie erlauben (ein Punkt, den
+   das Modell der Runde nicht schafft oder den der Sparmodus nicht zulässt, bleibt stehen; im Bericht je Punkt gemacht
+   oder mit Grund nicht). Sie gehen auch vor Belegung und Abnahme-Ausschluss. Gibt es keine Übergabe-Datei, gilt Regel 1.
 1a. Redesign-Woche (gilt nur bis 24.11.2026 01:00, Ende der Zeile in ~/halo-nacht/volldampf.txt; Freigabe des
    Maintainers 16.11.2026, Wortlaut in ENTSCHEIDUNGEN.md, Plan ~/halo-aufgaben/vorschau/nachtlauf-plan-2026-11-17.md,
    Schritt 1d in tests/nachtlauf-auftrag.md): Design-Einträge nur in der Reihenfolge des Plans (Paket Kachel d2h + Lichtschein

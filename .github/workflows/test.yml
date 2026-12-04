@@ -193,7 +193,7 @@ jobs:
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --teil "${{ matrix.teil }}/4" --shots shots --tb-log shots/thunderbird.log ${ONLY:+--only "$ONLY"}
+        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --wiederholen --tb tb/thunderbird/thunderbird --teil "${{ matrix.teil }}/4" --shots shots --tb-log shots/thunderbird.log ${ONLY:+--only "$ONLY"}
 
       - name: Screenshots
         if: always()
@@ -281,14 +281,14 @@ jobs:
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots/hell && python3 -u tests/halo_test.py --xpi "$XPI" $PORT_OPT --shots shots/hell --tb-log shots/hell/thunderbird.log ${ONLY:+--only "$ONLY"}
+        run: mkdir -p shots/hell && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --shots shots/hell --tb-log shots/hell/thunderbird.log ${ONLY:+--only "$ONLY"}
 
       - name: Test dunkel
         if: ${{ !cancelled() && needs.changes.outputs.dark == 'true' }}
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots/dunkel && python3 -u tests/halo_test.py --xpi "$XPI" $PORT_OPT --dark --shots shots/dunkel --tb-log shots/dunkel/thunderbird.log ${ONLY:+--only "$ONLY"}
+        run: mkdir -p shots/dunkel && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --dark --shots shots/dunkel --tb-log shots/dunkel/thunderbird.log ${ONLY:+--only "$ONLY"}
 
       - name: Screenshots
         if: always()
@@ -325,7 +325,7 @@ jobs:
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots/windows && python3 -u tests/halo_test.py --xpi "$XPI" --vm --port 2845 --shots shots/windows --tb-log shots/windows/thunderbird.log ${ONLY:+--only "$ONLY"}
+        run: mkdir -p shots/windows && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" --vm --port 2845 --shots shots/windows --tb-log shots/windows/thunderbird.log ${ONLY:+--only "$ONLY"}
 
       # VM herunterfahren auch nach Zeitüberschreitung oder Abbruch (sonst tut es schon halo_test.py; dann tut dieser
       # Schritt nichts), gelöst vom Job im Hintergrund

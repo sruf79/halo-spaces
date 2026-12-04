@@ -1452,4 +1452,12 @@ if (( ENTSCHEIDUNG_NOETIG )); then
 else
   push "Tagesroutine $TAG: $ERLEDIGT erledigt, $ZURUECK zurück${DESIGNFRAGEN:+, $DESIGNFRAGEN Designfragen (schon gemeldet)}, Ende: $ENDGRUND – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine
 fi
+# Abendlauf des Tageszweigs (Plan Prüfzeit Nr. 4, Fable 4.12.2026 im Auftrag des Maintainers; docs/testrechner.md):
+# einmal nach dem Ende Mac hell und Windows zur Spitze des Tageszweigs, nur vor 22:30, ohne Runner.Worker und mit
+# Thunderbird-Änderungen auf dem Zweig; wartet höchstens bis 00:00, Rot geht in die Übergabe, Zeilen in den Bericht
+if [[ -z $TROCKEN && -r $REPO/tests/abendlauf.zsh ]]; then
+  ABEND=$(zsh $REPO/tests/abendlauf.zsh $PRUEF $TAG 2>>$LOG)
+  log "Abendlauf: ${ABEND:-keine Ausgabe}"
+  [[ -n $ABEND ]] && print -r -- $'\n## Abendlauf des Tageszweigs\n\n'"$ABEND" >> $BERICHT
+fi
 exit 0

@@ -290,6 +290,11 @@ print -r -- $LISTE | while read -r run st erg beginn sha ev att br; do
   fi
   [[ $st == completed && $erg == failure ]] || continue
   [[ $ev == push || $ev == workflow_dispatch ]] || continue
+  # Abendlauf des Tageszweigs (tests/abendlauf.zsh, Plan Prüfzeit Nr. 4): keine Wiederholung, Rot geht in die Übergabe
+  if [[ -r $NACHT/abendlauf-laeufe.txt ]] && awk -F'\t' -v r=$run '$1 == r { t = 1 } END { exit !t }' $NACHT/abendlauf-laeufe.txt; then
+    schreibe ausgelassen $run 1 $br $sha "-" "-" "Abendlauf des Tageszweigs: keine Wiederholung (Plan Prüfzeit Nr. 4)"
+    stand_setzen $run fertig; continue
+  fi
   (( att == 1 )) || continue                    # schon einmal wiederholt (von Hand): ein zweites Rot bleibt rot
   if [[ -z $NUR ]]; then
     (( JETZT - beginn > STUNDEN * 3600 )) && continue

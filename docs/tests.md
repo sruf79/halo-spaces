@@ -121,6 +121,13 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   `HALO_FRUEHMELDUNG=<datei>`); `tests/ci-warten.sh` meldet damit Rot
   (Exitcode 1), sobald die erste FEHLER-Zeile da ist oder ein Job bzw. Schritt
   gescheitert ist, auch wenn der Lauf noch läuft. Er läuft trotzdem zu Ende.
+  Geänderte Prüfungen vorab (seit 4.12.2026, Werkzeug, keine Pflicht):
+  `python3 tests/geaenderte_pruefungen.py [--basis origin/main]` nennt die
+  neuen und geänderten Prüfungen eines Stands (Abschnitt samt Vorbereitung,
+  dazu Prüfungen, die eine geänderte Hilfe nennen; PRELUDE oder `check()`
+  geändert heißt voller Lauf), den Ausdruck für `--only` und die Läufe für
+  Mac, Windows-VM und Linux/ESR (gezielter GitHub-Lauf); nennt eine davon
+  Farbe, Schatten, Licht oder Kante, auch dunkel.
 
 Zum Ausprobieren im echten Profil: `./install.sh` (Thunderbird vorher beenden).
 Das betrifft das echte Profil des Nutzers – nur auf ausdrücklichen Wunsch.

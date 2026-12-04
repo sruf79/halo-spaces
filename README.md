@@ -187,6 +187,14 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.43.0
+
+- **Menu bar**: View has a "Text Size" submenu with "Bigger", "Smaller" and "Default Size" to change the text size of the interface (on the Mac with ⌥⌘+ and ⌥⌘−)
+- **Menu bar**: "Show Status Bar" only shows a check mark while the status bar is visible; the same for Bcc and Reply-To in the View menu of the compose window and for "Find Events" in the calendar
+- **Message list**: in the Outbox the context menu of a message starts with "Send", so a message stuck after a network interruption can be sent from there
+- **Today pane**: hovering the weather symbol shows the weather again instead of the details of an event
+- **Today pane**: while the pane slides in, the grey circle in the mini calendar already sits on the first day of the event list instead of jumping there at the end
+
 ## What's new in 3.42.0
 
 - **Compose**: on the Mac the window controls, the toolbar capsules and the Send button sit on one line; Cc always has its own row under To, and Bcc, Reply-To, Newsgroup and Followup-To are switched on in the View menu

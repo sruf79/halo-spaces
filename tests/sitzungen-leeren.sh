@@ -200,6 +200,15 @@ ordner_grund() {   # <Ordner>
   [[ -n $(git -C $1 status --porcelain --untracked-files=no 2>/dev/null) ]] && print -r -- "ungespeicherte Änderungen in ${1/#$HOME/~}"
 }
 
+# Board-Eintrag in Arbeit (Fable 1.12.2026 Bedingung 5): hält die Sitzung laut in-arbeit.tsv (board.sh, Prozesskette in
+# Spalte 4) einen Eintrag „In Progress“, wird sie nicht geleert. Strenger als die Empfehlung (dort: leeren, wenn der
+# Eintrag eine Notiz mit Hash oder Stand hat): Die Notizen stehen nur im Board, und das liest dieses Skript nicht.
+board_grund() {   # <pid>
+  local datei=${HALO_IN_ARBEIT:-$HOME/halo-nacht/in-arbeit.tsv}
+  [[ -s $datei ]] || return
+  awk -F'\t' -v p=$1 '{ n = split($4, k, ","); for (i = 1; i <= n; i++) if (k[i] == p) { print "hält Board-Eintrag in Arbeit: " substr($3, 1, 60); exit } }' $datei
+}
+
 # Merkliste der übrigen Sitzungen (Fable 1.12.2026 B3 und Bedingung 7, Maintainer 1.12.2026 „7. ja“: jede Sitzung
 # führt offene Zusagen im Abschnitt „Offen“): eine Zeile mit dem heutigen Datum (z. B. „4.12.“) ohne „erledigt“,
 # „entfällt“ oder „Stand“ hält auf. Gelesen werden offen.md (ganz) und stand.md (Abschnitt „Offen“) im Ordner der
@@ -254,6 +263,7 @@ sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
   g=$(ruhe_grund $INFO); [[ -n $g ]] && { print -r -- $g; return }
   g=$(abgekoppelt_grund); [[ -n $g ]] && { print -r -- $g; return }
   g=$(ordner_grund $INFO[5]); [[ -n $g ]] && { print -r -- $g; return }
+  g=$(board_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
   g=$(stand_grund $name); [[ -n $g ]] && { print -r -- $g; return }
   merkliste_grund $name $2
 }

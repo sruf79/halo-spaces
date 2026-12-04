@@ -15,7 +15,9 @@
 # Rollenhinweis für github.comm.routine nach /clear“; Maintainer 9.11.2026: „ja
 # soll in sonntagsablauf eingebaut werden“). Erkannt über ~/.claude/sessions/<pid>.json
 # mit name „github.comm.routine“ (pid aus der Prozesskette, ersatzweise sessionId
-# aus der Hook-Eingabe) oder „--name github.comm.routine“ am remote-control.
+# aus der Hook-Eingabe) oder „--name github.comm.routine“ am remote-control; seit 4.12.2026 auch am Namen „comms“
+# und in der Startart tmux (docs/sitzungen-leeren.md) an „claude --remote-control comms“ ohne --name, sonst bekäme
+# comms dort die Rolle von neon (Plan orga 2.12.2026, Abschnitt 1.4). Ebenso designer und neon-board in tmux.
 # Ebenso die Sitzung designer (Gesprächskanal zum Designer, ~/halo-designer;
 # Auftrag des Maintainers vom 15.11.2026): erkannt an HALO_ROLLE=designer, am
 # Namen „designer“ in der Sitzungsdatei, an „--name designer“ am remote-control
@@ -31,7 +33,7 @@ sitz=${HALO_SITZUNGEN_DIR:-$HOME/.claude/sessions}
 # Rolle aus einer Sitzungsdatei: github bzw. designer, sonst Rückgabe 1
 rolle_von() {
   [ -f "$1" ] || return 1
-  if grep -q '"name" *: *"github\.comm\.routine"' "$1" 2>/dev/null; then echo github
+  if grep -q '"name" *: *"\(github\.comm\.routine\|comms\)"' "$1" 2>/dev/null; then echo github
   elif grep -q '"name" *: *"designer"' "$1" 2>/dev/null; then echo designer
   else return 1; fi
 }
@@ -43,8 +45,9 @@ while [ -z "$rolle" ] && [ "$i" -lt 8 ] && [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/
   if [ -z "$rc" ]; then
     case $(ps -o args= -p "$pid" 2>/dev/null) in
       *claude*remote-control*--name\ comms*|*claude*remote-control*--name\ github.comm.routine*) rolle=github; break ;;
-      *claude*remote-control*--name\ designer*) rolle=designer; break ;;
-      *claude*remote-control*--name\ neon-board*) rc=board ;;
+      *claude*--remote-control\ comms*|*claude*--remote-control\ github.comm.routine*) rolle=github; break ;;
+      *claude*remote-control*--name\ designer*|*claude*--remote-control\ designer*) rolle=designer; break ;;
+      *claude*remote-control*--name\ neon-board*|*claude*--remote-control\ neon-board*) rc=board ;;
       *claude*remote-control*) rc=1 ;;
     esac
   fi
@@ -96,6 +99,9 @@ comms – Rolle (gilt auch nach /clear; ~/halo-github/CLAUDE.md, docs/github-kom
 EOF
   exit 0
 fi
+# director, orga, inspector haben keinen Rollenblock hier (Rolle aus CLAUDE.md ihres Ordners); in der Startart tmux
+# sähe ihre Prozesskette sonst wie neon aus
+case ${HALO_ROLLE:-} in director|orga|inspector) exit 0 ;; esac
 # neon wie bisher: HALO_NEON oder – nur auf macOS – ein „claude remote-control“ in der Prozesskette
 [ -n "$neon" ] || [ "$(uname)" != Darwin ] || neon=$rc
 [ -n "$neon" ] || exit 0

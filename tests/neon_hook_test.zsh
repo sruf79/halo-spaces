@@ -52,6 +52,23 @@ rm -f $T/sitz/*; sitzung $T/sitz/$$.json alte-id github.comm.routine
 aus=$(HALO_NEON=1 lauf $HOOK $T/sitz $SID_NEON startup)
 pruefe "github per Prozesskette: Rollenblock" '[[ $aus == *PushNotification* && $aus != *"Offene Aufträge"* ]]'
 
+# 2a. comms unter dem neuen Namen und in der Startart tmux (docs/sitzungen-leeren.md): HALO_NEON ist für comms
+#     gelöscht (mac-remote-control.sh), die Befehlszeile lautet „claude --remote-control comms“ ohne --name
+rm -f $T/sitz/*; sitzung $T/sitz/40001.json $SID_GH comms
+aus=$(HALO_NEON= lauf $HOOK $T/sitz $SID_GH clear)
+pruefe "comms per sessionId (Name comms): Rollenblock, nicht neon" '[[ $aus == *"comms – Rolle"* && $aus != *"neon – Arbeitsweise"* && $aus != *"Offene Aufträge"* ]]'
+rm -f $T/sitz/*
+ln -sf /bin/sh $T/claude
+aus=$(eingabe $SID_GH clear | HALO_NEON= HALO_SITZUNGEN_DIR=$T/sitz $T/claude -c 'sh "$0"; :' $HOOK --remote-control comms --permission-mode auto 2>&1)
+pruefe "comms in tmux per Prozesskette (claude --remote-control comms): Rollenblock, nicht neon" '[[ $aus == *"comms – Rolle"* && $aus != *"neon – Arbeitsweise"* && $aus != *Probeauftrag* ]]'
+aus=$(eingabe $SID_NEON clear | HALO_NEON= HALO_SITZUNGEN_DIR=$T/sitz $T/claude -c 'sh "$0"; :' $HOOK --remote-control neon-board 2>&1)
+pruefe "neon-board in tmux per Prozesskette: eigene Hinweise" '[[ $aus == *"neon-board – nur Board"* && $aus != *"neon – Arbeitsweise"* ]]'
+aus=$(eingabe $SID_NEON clear | HALO_NEON= HALO_ROLLE=orga HALO_SITZUNGEN_DIR=$T/sitz $T/claude -c 'sh "$0"; :' $HOOK --remote-control orga 2>&1)
+pruefe "orga in tmux (HALO_ROLLE=orga): keine Ausgabe, nicht neon" '[[ -z $aus ]]'
+aus=$(eingabe $SID_NEON clear | HALO_NEON= HALO_SITZUNGEN_DIR=$T/sitz $T/claude -c 'sh "$0"; :' $HOOK --remote-control neon 2>&1)
+pruefe "neon in tmux per Prozesskette: neon-Hinweise" '[[ $aus == *"neon – Arbeitsweise"* && $aus == *Probeauftrag* ]]'
+sitzung $T/sitz/40002.json $SID_NEON neon
+
 # 3. andere Sitzungen: Ausgabe wie ohne Sitzungsdateien (neon-Hinweise, keine Rolle)
 rm -f $T/sitz/*; sitzung $T/sitz/40002.json $SID_NEON neon; sitzung $T/sitz/40001.json $SID_GH github.comm.routine
 for q in startup clear compact; do

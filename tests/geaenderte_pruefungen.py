@@ -11,12 +11,15 @@ des designers 4.12.2026).
 
   python3 tests/geaenderte_pruefungen.py [--basis origin/main] [--ziel HEAD|arbeitskopie] [--ref <zweig>]
   python3 tests/geaenderte_pruefungen.py --regex      nur den Ausdruck für --only (leer: nichts zu prüfen)
+  python3 tests/geaenderte_pruefungen.py --json       Ergebnis als JSON (für tests/gezielte_runde.py), mit „fremd“: geänderte
+                                                      Zeilen außerhalb jedes Prüfabschnitts (Hilfen, PRELUDE, Kopf)
 
 Startet selbst nichts: Testläufe auf neon nur, solange keine CI läuft (AGENTS.md, „Gemeinsame Sperren“).
 Exitcode 0: ausgegeben, 2: Fehler (Basis unbekannt, Quelltext nicht lesbar).
 """
 import argparse
 import ast
+import json
 import os
 import re
 import subprocess
@@ -103,7 +106,8 @@ def betroffen(neu_quelle, alt_quelle, zeilen):
     namen = {p["name"] for p in liste}
     # PRELUDE oder check() selbst geändert: jede Prüfung betroffen, nur der volle Lauf hilft
     voll = prelude_geaendert or "check" in geaenderte_hilfen
-    return {"voll": voll, "neu": [p["name"] for p in treffer if p["name"] not in alt],
+    fremd = sorted(z for z in zeilen if not any(p["von"] <= z <= p["bis"] for p in liste))
+    return {"voll": voll, "fremd": fremd, "neu": [p["name"] for p in treffer if p["name"] not in alt],
             "geaendert": [p["name"] for p in treffer if p["name"] in alt],
             "entfernt": sorted(alt - namen), "hilfen": geaenderte_hilfen, "prelude": prelude_geaendert, "liste": treffer}
 
@@ -133,6 +137,7 @@ def main():
     ap.add_argument("--ziel", default="HEAD", help="Stand (Standard HEAD; „arbeitskopie“: ungespeicherte Änderungen mit)")
     ap.add_argument("--ref", help="Zweig für den gezielten GitHub-Lauf (Standard: aktueller Zweig)")
     ap.add_argument("--regex", action="store_true", help="nur den Ausdruck für --only ausgeben")
+    ap.add_argument("--json", action="store_true", help="Ergebnis als JSON (Namen, Ausdrücke, fremde Zeilen, dunkel)")
     args = ap.parse_args()
     if _git("cat-file", "-e", f"{args.basis}^{{commit}}").returncode:
         print(f"Basis unbekannt: {args.basis}", file=sys.stderr)
@@ -153,6 +158,12 @@ def main():
     ausdruck = "" if erg["voll"] else only_ausdruck(erg["liste"])
     if args.regex:
         print(ausdruck)
+        return 0
+    if args.json:
+        print(json.dumps({**{k: v for k, v in erg.items() if k != "liste"},
+                          "pruefungen": [{"name": p["name"], "ausdruck": p["ausdruck"]} for p in erg["liste"]],
+                          "dunkel": dunkel_noetig(erg["liste"]), "produkt": produkt, "ausdruck_only": ausdruck},
+                         ensure_ascii=False))
         return 0
     dunkel = dunkel_noetig(erg["liste"])
     ref = args.ref or _git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()

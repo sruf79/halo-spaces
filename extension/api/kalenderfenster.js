@@ -1495,6 +1495,10 @@ class EnhancerKalender {
         const share = Math.min(1, Math.max(0, value / full));
         const extra = Math.max(0, (msgEnd() ?? msgEndWide) - (msgEndWide - (msgEndWide - msgEndNarrow) * share));
         msgEl.style.setProperty("padding-inline-end", `${(msgPadBase + extra).toFixed(2)}px`, "important");
+        // „No Message Selected“ (::before, absolut über dem ganzen Mailbereich samt Innenabstand) ebenso an der Kante
+        // der Pane enden lassen: sonst stand der Text mittig samt der Fläche unter der Pane und sprang am Ende des
+        // Einblendens bzw. am Anfang des Ausblendens um die halbe Breite der Pane
+        msgEl.style.setProperty("--mc-empty-end", `${extra.toFixed(2)}px`);
       }
     };
     // Grauer Kreis im Mini-Kalender schon jetzt auf den obersten sichtbaren
@@ -1590,6 +1594,7 @@ class EnhancerKalender {
         msgEl.style.removeProperty("transform");
       }
       if (msgEdgeRide) {
+        msgEl.style.removeProperty("--mc-empty-end");
         for (const [prop, saved] of [["padding-inline-end", msgPadSaved], ["margin-inline-start", msgMarginSaved]]) {
           if (saved[0]) {
             msgEl.style.setProperty(prop, ...saved);

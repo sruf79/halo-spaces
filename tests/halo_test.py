@@ -13458,6 +13458,55 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Today-Pane: beim Ein-/Ausblenden folgt die geöffnete Mail der Kante der Pane Bild für Bild (Datum rechts mit gleichem Abstand, kein Sprung am Ende), mit nachgebender und mit fester Mailliste", mail_follows_today, results)
 
+    def empty_text_follows_today():
+        # Leseansicht ohne gewählte Mail beim Ein-/Ausblenden der Today-Pane: „No Message Selected“ steht mittig im
+        # sichtbaren Mailbereich (Anfang des Mailbereichs bis Kante der Pane) und gleitet Bild für Bild mit, wie die
+        # Mail. Vorher lag der Text mittig im ganzen Mailbereich samt der Fläche unter der Pane und sprang am Ende des
+        # Einblendens bzw. am Anfang des Ausblendens um die halbe Breite der Pane. Gemessen wird die Mitte des Textfelds
+        # (::before) gegen die Mitte des sichtbaren Bereichs, je Bild; 1500 und 1900 px (nachgebende und feste Liste)
+        res = m.js(MESSAGE_JS + r"""
+          const tpWas = !!w.TodayPane?.isVisible, out = {}, off = () => a3.browsingContext.embedderElement.getBoundingClientRect().left;
+          a3.threadTree.selectedIndex = -1;
+          await bis(() => a3.messageBrowser.hidden && !a3.gDBView.numSelected, "Auswahl leer", 4000); await ruhig(600);
+          const pane = a3.document.getElementById("messagePane"), panel = d.getElementById("today-pane-panel");
+          // Abstand Mitte des Textfelds → Mitte des sichtbaren Mailbereichs (null, wenn kein Text gezeichnet wird)
+          const gap = () => {
+            const s = a3.getComputedStyle(pane, "::before");
+            if (s.content == "none" || s.display == "none") return null;
+            const r = pane.getBoundingClientRect(), ps = a3.getComputedStyle(pane);
+            const left = off() + r.left + parseFloat(ps.borderLeftWidth) + parseFloat(s.left);
+            const mid = left + (parseFloat(s.paddingLeft) + parseFloat(s.width) + parseFloat(s.paddingRight)) / 2;
+            const edge = w.TodayPane?.isVisible || panel.__mcAnimating ? panel.getBoundingClientRect().left : w.innerWidth;
+            return Math.round((mid - (off() + r.left + edge) / 2) * 10) / 10;
+          };
+          const toggle = async on => {
+            if (!!w.TodayPane?.isVisible == on) return null;
+            const frames = [];
+            let run = true; const loop = () => { if (!run) return; frames.push(gap()); w.requestAnimationFrame(loop); };
+            d.getElementById("mcTodayToggle").click(); w.requestAnimationFrame(loop);
+            await bis(() => !!w.TodayPane?.isVisible == on && !panel.__mcAnimating, "Today-Pane " + on, 4000);
+            await ruhig(400); run = false;
+            const end = gap(), seen = frames.filter(x => x != null);
+            const abw = Math.round(Math.max(...seen.map(x => Math.abs(x - end))) * 10) / 10;
+            return { n: seen.length, leer: frames.length - seen.length, end, abw, bild: [frames.findIndex(x => x != null && Math.round(Math.abs(x - end) * 10) / 10 == abw), frames.length] };
+          };
+          try {
+            for (const width of [1500, 1900]) {
+              w.resizeTo(width, 900); await until(() => w.outerWidth == width, 3000); await ruhig(400);
+              await toggle(false); await stabil(gap, 3000);
+              out["ein" + width] = await toggle(true);
+              out["aus" + width] = await toggle(false);
+            }
+          } finally {
+            w.resizeTo(1500, 900); await until(() => w.outerWidth == 1500, 3000); if (!!w.TodayPane?.isVisible != tpWas) await toggle(tpWas);
+          }
+          return out;""")
+        ok = all(res.get(k) and res[k]["n"] >= 5 and res[k]["leer"] == 0 and res[k]["end"] is not None
+                 and abs(res[k]["end"]) <= 2 and res[k]["abw"] <= 2
+                 for k in ("ein1500", "aus1500", "ein1900", "aus1900"))
+        return ok, f"{res}"
+    check("Today-Pane: ohne gewählte Mail gleitet „No Message Selected“ beim Ein-/Ausblenden Bild für Bild mittig im sichtbaren Mailbereich mit (kein Sprung am Anfang oder Ende), mit nachgebender und mit fester Mailliste", empty_text_follows_today, results)
+
     def ab_sidebar_frames():
         # Adressbuch mit gewähltem Kontakt, so schmal wie möglich (bis 1280 px): Seitenleiste (ab Dia 2/4 samt Bereiche-Leiste) zehnmal aus- und
         # einblenden – keine verlorenen Bilder (Abstand über dem 1,6-Fachen des üblichen) und kein Sprung der Bücherliste

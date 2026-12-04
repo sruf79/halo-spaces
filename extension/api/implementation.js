@@ -3907,6 +3907,72 @@ function hookMenubar(win, restorers) {
   // macOS unsichtbar); Befehl bleibt der von Thunderbird (ausgegraut, solange die Symbolleiste nicht geladen ist)
   const customize = make("menuitem", "mcViewCustomizeToolbar", "Customize Toolbar…");
   customize.setAttribute("command", "cmd_CustomizeMailToolbar");
+  // Textgröße der Oberfläche im Menü „View“: dieselbe Wirkung wie Thunderbirds „Schriftgröße“ im ≡-Menü
+  // (mail.uifontsize über UIFontSize, je Schritt 1 px in dessen Grenzen); am Mac ist ≡ ausgeblendet, ohne diese
+  // Punkte wäre die Textgröße dort nur über den Konfigurationseditor erreichbar. Befehle als <command>, damit
+  // Menüpunkt und Kürzel zusammen ausgegraut sind (an der Grenze bzw. „Default Size“ bei Standardgröße).
+  // Kürzel ⌥⌘+ / ⌥⌘− nur am Mac (dort frei); unter Windows und Linux wäre Strg+Alt zugleich AltGr (z. B. „~“
+  // auf deutscher Tastatur), dort ohne Kürzel
+  let fontSize = null;
+  try {
+    ({ UIFontSize: fontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs"));
+  } catch {} // gewollt: ohne UIFontSize keine Punkte zur Textgröße
+  const textCmds = make("commandset");
+  const textKeys = make("keyset");
+  const textItem = (id, label, run, keys) => {
+    const cmd = make("command", `${id}Cmd`);
+    cmd.addEventListener("command", () => {
+      try {
+        run();
+      } catch (e) {
+        log("text size error", e);
+      }
+    });
+    textCmds.append(cmd);
+    const item = make("menuitem", id, label);
+    item.setAttribute("command", cmd.id);
+    for (const [i, key] of (MENUBAR_MAC ? keys : []).entries()) {
+      const k = make("key", i ? null : `${id}Key`);
+      k.setAttribute("key", key);
+      k.setAttribute("modifiers", "accel,alt");
+      k.setAttribute("command", cmd.id);
+      textKeys.append(k);
+      if (!i) {
+        item.setAttribute("key", k.id);
+      }
+    }
+    return item;
+  };
+  const textBigger = textItem("mcViewTextBigger", "Bigger", () => fontSize.increaseSize(), ["+", "="]);
+  const textSmaller = textItem("mcViewTextSmaller", "Smaller", () => fontSize.reduceSize(), ["-"]);
+  const textDefault = textItem("mcViewTextDefault", "Default Size", () => fontSize.resetSize(), []);
+  const textMenu = make("menu", "mcViewTextSizeMenu", "Text Size");
+  const textPopup = make("menupopup", "mcViewTextSizePopup");
+  textMenu.append(textPopup);
+  const textState = () => {
+    const size = fontSize.size;
+    // am Befehl (sperrt auch das Kürzel) und am Punkt selbst (Thunderbird überträgt es vom erst später
+    // eingehängten <command> nicht verlässlich); entfernen statt „false“: ein Kürzel gilt schon bei
+    // disabled="false" als gesperrt
+    const set = (item, off) => [$(item.getAttribute("command")), item].forEach(el => off ? el?.setAttribute("disabled", "true") : el?.removeAttribute("disabled"));
+    set(textBigger, size >= fontSize.MAX_VALUE);
+    set(textSmaller, size <= fontSize.MIN_VALUE);
+    set(textDefault, fontSize.isDefault);
+  };
+  if (fontSize) {
+    doc.documentElement.append(textCmds, textKeys);
+    // Zustand auch ohne geöffnetes Menü aktuell halten (sonst bliebe ein Kürzel nach einem Schritt ausgegraut)
+    const textObs = () => {
+      if (win.closed) {
+        Services.prefs.removeObserver("mail.uifontsize", textObs);
+      } else {
+        win.setTimeout(textState, 0);
+      }
+    };
+    Services.prefs.addObserver("mail.uifontsize", textObs);
+    restorers.push(() => Services.prefs.removeObserver("mail.uifontsize", textObs));
+    textState();
+  }
   const space = (id, label, button) => {
     const item = own(id, label, () => $(button)?.click());
     item.dataset.space = button;
@@ -3944,8 +4010,10 @@ function hookMenubar(win, restorers) {
       L("viewSortMenu"), L("viewMessageViewMenu", "Filter"), L("viewMessagesMenu"), L("menu_FolderViews", "Folder List"), [msgMenu], S,
       L("calChangeViewDay"), L("calChangeViewWeek"), L("calChangeViewMonth"), L("calendar-go-to-today-menuitem", "Go to Today"), S,
       L("menu_fullZoomEnlarge"), L("menu_fullZoomReduce"), L("menu_fullZoomReset", "Actual Size"),
+      ...(fontSize ? [S, [textMenu]] : []),
       ...(MENUBAR_MAC ? [] : [S, ...spaces.map(x => [x])]),
     ]],
+    ["mcViewTextSizePopup", [[textBigger], [textSmaller], S, [textDefault]]],
     ["mcViewMessagePopup", [
       L("bodyAllowHTML"), L("bodySanitized"), L("bodyAsPlaintext"), S,
       L("viewallheaders", "All Headers"), L("viewnormalheaders", "Normal Headers"), S, L("pageSourceMenuItem"),
@@ -4063,10 +4131,13 @@ function hookMenubar(win, restorers) {
   };
   const onShowing = event => {
     const popup = event.target;
-    if (!bar.contains(popup) && popup != msgPopup && popup != troublePopup) {
+    if (!bar.contains(popup) && popup != msgPopup && popup != troublePopup && popup != textPopup) {
       return;
     }
     sweep();
+    if ((popup == textPopup || popup.id == "menu_View_Popup") && fontSize) {
+      textState();
+    }
     const mail = inMail(), calendar = inCalendar();
     if (popup.id == "menu_View_Popup") {
       for (const id of ["viewSortMenu", "viewMessageViewMenu", "viewMessagesMenu", "menu_FolderViews"]) {
@@ -4151,7 +4222,7 @@ function hookMenubar(win, restorers) {
   };
   doc.addEventListener("popupshowing", onShowing);
   sweep();
-  for (const popup of [...managed, msgPopup, troublePopup]) {
+  for (const popup of [...managed, msgPopup, troublePopup, textPopup]) {
     tidy(popup);
   }
   restorers.push(() => {

@@ -16,6 +16,7 @@ import argparse
 import base64
 import glob
 import json
+import math
 import os
 import platform
 import re
@@ -13634,6 +13635,79 @@ def calendar_checks(m, results):
         ok = res.get("item") and res.get("shown") == [True, True] and res.get("hidden") == [False, False]
         return ok, f"{res}"
     check("Menüleiste: „View → Today Pane“ mit Häkchen genau dann, wenn die Today-Pane zu sehen ist", today_menu_check, results)
+
+    def text_size_menu_check():
+        # Menü „View → Text Size“: Textgröße der Oberfläche (am Mac ist ≡ mit Thunderbirds „Schriftgröße“ ausgeblendet);
+        # je Klick mail.uifontsize ±1, --mt-font-scale folgt, „Default Size“ setzt zurück, an den Grenzen ausgegraut
+        res = m.js(r"""
+          await toMail();
+          const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
+          const view = d.getElementById("menu_View_Popup"), menu = d.getElementById("mcViewTextSizeMenu");
+          const popup = d.getElementById("mcViewTextSizePopup");
+          const ids = ["mcViewTextBigger", "mcViewTextSmaller", "mcViewTextDefault"];
+          const out = { menu: !!menu && menu.parentNode == view && !menu.hidden };
+          if (!out.menu) return out;
+          // direkt nach „Actual Size“, getrennt durch einen Strich
+          const vis = [...view.children].filter(e => !e.hidden);
+          const at = vis.indexOf(menu);
+          out.order = [vis[at - 2]?.id, vis[at - 1]?.localName, menu.getAttribute("label")];
+          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const look = async () => { popup.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(100);
+            const st = ids.map(id => d.getElementById(id)?.getAttribute("disabled") == "true");
+            popup.dispatchEvent(new w.Event("popuphidden", { bubbles: true })); await ruhig(100);
+            if (inactive !== null && inactive !== undefined) tbm?.setAttribute("inactive", inactive); return st; };
+          out.items = [...popup.children].filter(e => !e.hidden).map(e => e.localName == "menuseparator" ? "-" : e.getAttribute("label"));
+          out.keys = ids.map(id => { const k = d.getElementById(d.getElementById(id)?.getAttribute("key") || "");
+            return k ? `${k.getAttribute("modifiers")}+${k.getAttribute("key")}` : ""; });
+          const scale = () => w.getComputedStyle(d.documentElement).getPropertyValue("--mt-font-scale").trim() || "1";
+          const click = async id => { d.getElementById(id).doCommand(); await ruhig(300); };
+          const pref = () => Services.prefs.getIntPref("mail.uifontsize", 0);
+          try {
+            Services.prefs.clearUserPref("mail.uifontsize"); await ruhig(300);
+            out.start = [UIFontSize.size, await look()];
+            await click("mcViewTextBigger");
+            out.bigger = [pref() - UIFontSize.osValue, scale(), await look()];
+            await click("mcViewTextSmaller"); await click("mcViewTextSmaller");
+            out.smaller = [pref() - UIFontSize.osValue, await look()];
+            await click("mcViewTextDefault");
+            out.reset = [pref(), scale(), await look()];
+            Services.prefs.setIntPref("mail.uifontsize", UIFontSize.MAX_VALUE); await ruhig(300);
+            out.max = await look();
+            Services.prefs.setIntPref("mail.uifontsize", UIFontSize.MIN_VALUE); await ruhig(300);
+            out.min = await look();
+            if (Services.appinfo.OS == "Darwin") {
+              // Kürzel ⌥⌘+ und ⌥⌘− wirken (ein ausgegrauter Befehl sperrte sie schon mit disabled="false")
+              Services.prefs.clearUserPref("mail.uifontsize"); await ruhig(300);
+              const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+              tip.beginInputTransactionForTests(w);
+              const K = (key, code, keyCode) => new w.KeyboardEvent("", { key, code, keyCode });
+              const META = K("Meta", "MetaLeft", 224), ALT = K("Alt", "AltLeft", 18);
+              const press = async (key, code, kc) => { tip.keydown(META); tip.keydown(ALT); tip.keydown(K(key, code, kc));
+                tip.keyup(K(key, code, kc)); tip.keyup(ALT); tip.keyup(META); await ruhig(300); return pref() - UIFontSize.osValue; };
+              d.getElementById("threadTree")?.focus();
+              out.keyPress = [await press("=", "Equal", 187), await press("-", "Minus", 189), await press("-", "Minus", 189)];
+            }
+          } finally {
+            Services.prefs.clearUserPref("mail.uifontsize"); await ruhig(300);
+          }
+          out.os = UIFontSize.osValue; out.mac = Services.appinfo.OS == "Darwin";
+          return out;""")
+        mac = res.get("mac")
+        os_ = res.get("os") or 0
+        want_scale = f"{math.floor((os_ + 1) / os_ * 1000 + 0.5) / 1000:g}" if os_ else None  # wie Math.round in fontScale()
+        ok = (res.get("menu")
+              and res.get("order") == ["menu_fullZoomReset", "menuseparator", "Text Size"]
+              and res.get("items") == ["Bigger", "Smaller", "-", "Default Size"]
+              and res.get("keys") == (["accel,alt++", "accel,alt+-", ""] if mac else ["", "", ""])
+              and res.get("start", [None, None])[1] == [False, False, True]
+              and res.get("bigger", [None])[0] == 1 and res.get("bigger")[1] == want_scale
+              and res.get("bigger")[2] == [False, False, False]
+              and res.get("smaller", [None])[0] == -1
+              and res.get("reset", [None])[0] == 0 and res.get("reset")[1] == "1" and res.get("reset")[2] == [False, False, True]
+              and res.get("max") == [True, False, False] and res.get("min") == [False, True, False]
+              and (not mac or res.get("keyPress") == [1, 0, -1]))
+        return ok, f"{res}"
+    check("Menüleiste: „View → Text Size“ mit Bigger, Smaller und Default Size ändert die Textgröße der Oberfläche um je einen Schritt, setzt sie zurück und graut an den Grenzen aus (am Mac ⌥⌘+ und ⌥⌘−)", text_size_menu_check, results)
 
     check("Today-Pane: Klick oder Enter auf die Überschrift springt zum heutigen Tag, heute ganz oben, vergangene Termine des Monats blasser darüber; Titel und Wettersymbol nehmen Maus und Tooltip an statt der Fensterzeile", today_title_click, results)
 

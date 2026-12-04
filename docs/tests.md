@@ -167,3 +167,7 @@ von macOS (Entscheidung Fable 25.11.2026, `ENTSCHEIDUNGEN.md`); ohne sie verlang
 Bild um die halbe Breite der Pane springt (`maxJump < start/2`).
 Weitere Prüfungen erst umstellen, wenn sie nachweislich an ausgefallenen Bildern scheitern. Wer nur
 prüft, ob Animationen gleichzeitig laufen, nimmt eine Stichprobe je Bild (`requestAnimationFrame`) statt einer festen Pause.
+
+## Datumsreihe (`.github/workflows/datumsreihe.yml`)
+
+Eigener Lauf unter Linux auf GitHub (Plan Prüfzeit Nr. 8, Fable 4.12.2026 im Auftrag des Maintainers): führt die Prüfungen mit Kalender-, Termin- und Fristbezug mit verstellter Uhr an sieben Grenztagen aus (Monatsletzter, Monatserster, 31.12., 29.2., Beginn und Ende der Sommerzeit, Sonntag). Start nur von Hand (`gh workflow run datumsreihe.yml --ref <zweig>`); belegt neon nicht. Rot wird wie rote CI behandelt: Ursache belegen, beheben, nie die Prüfung abschwächen.

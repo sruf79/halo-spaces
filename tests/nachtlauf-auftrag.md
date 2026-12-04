@@ -775,6 +775,11 @@ Stand: Ablauf wie bisher.
    die Meldung auf Done.
    c) Rot (Exitcode 1): Die Ausgabe nennt die gescheiterten Prüfungen,
       Einzelheiten mit gh run view <id> -R sruf79/halo-spaces --log-failed.
+      Meldet ci-warten.sh Rot mit dem Zusatz „Frühmeldung“, läuft der CI-Lauf noch. Dann zuerst bis zu
+      seinem Ende warten (gh run watch <Lauf> -R sruf79/halo-spaces; erneutes ci-warten.sh hilft nicht, es
+      meldet sofort wieder Rot) und erst danach eigene Testläufe auf diesem Mac starten oder eine
+      Reparatur pushen; währenddessen nur lesen, Ursache in der Ausgabe und in der Datei
+      ~/halo-nacht/ci-laufend-<Lauf>-<Versuch>.log suchen und den Fix vorbereiten.
       Ins Board trägt die roten Prüfungen nach deinem Ende nachtlauf.sh ein
       (tests/ci-runde.zsh über ci-waechter.sh --lauf) – nicht selbst eintragen.
       Zeigt ein späterer Lauf derselben Nacht nach deinem Fix die Prüfung grün,

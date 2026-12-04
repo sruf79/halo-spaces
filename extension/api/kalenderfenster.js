@@ -843,10 +843,7 @@ class EnhancerKalender {
       const reveal = () => panel.style.removeProperty("opacity");
       panel.__mcReplace = () => {
         panel.removeEventListener("popupshown", panel.__mcReplace);
-        // Höhe aus dem Layout: die Fenstergröße (getOuterScreenRect) kommt unter Linux erst einige Bilder später an,
-        // beim ersten Öffnen (noch keine Höhe vom letzten Mal) stand das Fenster sonst kurz tiefer und rückte nach
-        const measure = () => Math.max(panel.getOuterScreenRect().height, panel.getBoundingClientRect().height);
-        const height = measure();
+        const height = panel.getOuterScreenRect().height;
         if (height) {
           panel.__mcHeight = height;
         }
@@ -857,42 +854,8 @@ class EnhancerKalender {
           panel.moveTo(at.x, at.y);
         }
         tipAt(again);
-        // erst zeigen, wenn Höhe und Stelle stehen (moveTo kommt unter Linux verzögert an); wächst der Inhalt noch,
-        // mit der neuen Höhe neu setzen
-        const t0 = Date.now();
-        let last = height, same = 0, ticks = 0;
-        const settle = () => {
-          ticks++;
-          if (panel.state != "open") {
-            reveal();
-            return;
-          }
-          const h = measure(), o = panel.getOuterScreenRect();
-          if (h && h == last) {
-            same++;
-          } else {
-            same = 0;
-            last = h;
-          }
-          const want = h ? place(h) : at;
-          if (want.x != at.x || want.y != at.y) {
-            at = want;
-            panel.__mcPlaced = at;
-            panel.__mcHeight = h;
-            panel.moveTo(at.x, at.y);
-            tipAt(at);
-            same = 0;
-          }
-          const there = Math.abs(Math.round(o.x) - at.x) <= 1 && Math.abs(Math.round(o.y) - at.y) <= 1;
-          if ((there && same >= 2) || Date.now() - t0 > 700) {
-            reveal();
-          } else {
-            w.requestAnimationFrame(settle);
-          }
-        };
-        w.requestAnimationFrame(() => w.requestAnimationFrame(settle));
-        // verdecktes Fenster: ohne Bilder läuft settle nicht
-        w.setTimeout(() => ticks || reveal(), 300);
+        w.requestAnimationFrame(() => w.requestAnimationFrame(reveal));
+        w.setTimeout(reveal, 200); // (verdecktes Fenster: ohne Bilder)
       };
       panel.addEventListener("popupshown", panel.__mcReplace);
       panel.openPopupAtScreen(at.x, at.y, false);

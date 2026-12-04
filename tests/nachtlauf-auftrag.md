@@ -168,6 +168,12 @@ Stand: Ablauf wie bisher.
    liste kann ich eventuell 2,3 schwere pro nacht macht oder stattdessen
    vielleicht 30 kleine punkte“). Zügig, ohne Code zu ändern: höchstens etwa
    15 Minuten; nur lesen (Eintragstext, ggf. kurzer Blick in den Code).
+   0) Übergabe des directors (Maintainer 4.12.2026, Ausnahme von der Ablauf-Ruhe, Wortlaut in
+      ENTSCHEIDUNGEN.md): Lies die neueste Datei ~/halo-nacht/uebergabe-*.md (nach Datum im Namen). Ihre
+      Punkte gehen nach Regel 0 vor allen anderen Einträgen, in ihrer Reihenfolge; sie gehen auch vor
+      Belegung und Abnahme-Ausschluss („Arbeit auf main, wartet auf Abnahme“) der Planung. Der Bericht
+      nennt sie ausdrücklich: je Punkt gemacht oder mit Grund nicht. Gibt es keine Übergabe-Datei, gilt
+      nur a) bis f).
    a) Bewertet wird jeder offene Eintrag (Todo, In Progress) außer: „Wartet
       auf OK“ (bleibt liegen), Einträge, die nach AGENTS.md bzw.
       docs/dauerfreigaben.md nicht der Nachtlauf macht (Stufe C/D, Entscheidung

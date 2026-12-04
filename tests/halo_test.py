@@ -1477,7 +1477,15 @@ def take_shots(m, folder, scheme):
           InspectorUtils.addPseudoClassLock(hd.documentElement, ":hover");"""),
         ("message-remote", """const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs"); await toMail();
           const hd = tm.currentAbout3Pane.messageBrowser.contentDocument; InspectorUtils.clearPseudoClassLocks(hd.documentElement);
-          hd.getElementById("mcHoverActions")?.style.removeProperty("transition"); const f = MailServices.accounts.localFoldersServer.rootFolder.getChildNamed("Schrift");
+          hd.getElementById("mcHoverActions")?.style.removeProperty("transition");
+          // „Schrift 1“ legt sonst „Mails in Systemschrift …“ an; mit --teil kann sie in einem anderen Teil laufen
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Schrift")) { root.createSubfolder("Schrift", null); await bis(() => root.containsChildNamed("Schrift"), "Ordner Schrift angelegt", 4000); }
+          const f = root.getChildNamed("Schrift");
+          if (![...f.messages].some(h => h.subject == "Schrift 1")) {
+            f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From: Halo <h@example.invalid>\r\nSubject: Schrift 1\r\nDate: Sat, 17 Oct 2026 10:01:00 +0200\r\nMessage-ID: <halo-font-1@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<html><body><p id='t'>Ohne eigene Schrift</p><img src='https://example.invalid/bild.png' width='1' height='1'></body></html>\r\n\r\n");
+            await bis(() => [...f.messages].some(h => h.subject == "Schrift 1"), "Mail Schrift 1 angelegt", 4000);
+          }
           const a3 = tm.currentAbout3Pane; a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount, "Ordner Schrift", 5000); await ruhig(800);
           for (let i = 0; i < a3.gDBView.rowCount; i++) if (a3.gDBView.getMsgHdrAt(i).subject == "Schrift 1") a3.threadTree.selectedIndex = i;
           await bis(() => a3.messageBrowser?.contentWindow?.gMessage?.subject == "Schrift 1", "Mail Schrift 1 geladen", 8000); await ruhig(6000);"""),
@@ -15341,7 +15349,10 @@ def server_checks(m, results):
                   # nur ein Beobachter baut die Ordnerliste neu auf (zwei zählten jede Änderung doppelt)
                   and len({x.split()[0] for x in res.get("why", [])}) <= 1)
             return ok, f"{res}"
-        check("Testkonto: Nachfassen – Antwort in anderem Ordner (per Filter verschoben) zählt, Suche im Hintergrund, gelöschte Mail verschwindet sofort aus dem Hinweis; Ordnerliste: geänderte Ungelesen-Zahl baut die Liste höchstens einmal je Sekunde neu auf", follow_up_folders, results)
+        # nach=: der Teil zur Ordnerliste liest eine Mail im Posteingang des Testkontos, die erst die Prüfungen davor
+        # hinterlassen (allein im eigenen Teil war er leer: „hdr is undefined“, Plan Prüfzeit Nr. 7)
+        check("Testkonto: Nachfassen – Antwort in anderem Ordner (per Filter verschoben) zählt, Suche im Hintergrund, gelöschte Mail verschwindet sofort aus dem Hinweis; Ordnerliste: geänderte Ungelesen-Zahl baut die Liste höchstens einmal je Sekunde neu auf", follow_up_folders, results,
+              nach="Testkonto: Nachfassen – Hinweis über dem Posteingang zu eigener Mail ohne Antwort als graue Karte wie die Hinweiskarte über der Mail, „Follow Up“ graue Textkapsel 24 px mit Lichtkante, Schließen grauer Kreis 24 px, 8 px Luft zur Mailliste, Schließen blendet aus, Schalter wirkt sofort")
 
         def subscribe_dialog():
             # Abonnieren-Dialog (nur mit IMAP-Konto): öffnet, zeigt den nicht abonnierten Ordner „Projekte“, ohne harte Rahmen
@@ -20192,7 +20203,9 @@ def run_checks(m, version, profile, results):
               and res["closeBg"] not in ("rgba(0, 0, 0, 0)", "transparent")
               and inside(b) and inside(x) and inside(t) and b["l"] >= t["r"] - 1 and x["l"] >= b["r"] and b["t"] < t["b"])
         return ok, f"{res}"
-    check("Hinweis über der Mail: „Externe Inhalte blockiert“ als graue Karte (10 px Rand, Radius 10), Knopf 24 px neben dem Text, runder Schließen-Knopf, nichts abgeschnitten", remote_bar, results)
+    # nach=: liest „Schrift 1“ im Ordner Schrift, den „Mails in Systemschrift …“ anlegt (Plan Prüfzeit Nr. 7)
+    check("Hinweis über der Mail: „Externe Inhalte blockiert“ als graue Karte (10 px Rand, Radius 10), Knopf 24 px neben dem Text, runder Schließen-Knopf, nichts abgeschnitten", remote_bar, results,
+          nach="Mails in Systemschrift, eigene Schrift bleibt, keine Kapsel im Kopf")
 
     def blocked_image():
         res = m.js(r"""

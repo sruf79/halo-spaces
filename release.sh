@@ -110,6 +110,21 @@ if [[ -z "$SKIP_TESTS" && -z "$FORCE_TESTS" && -z "$HOTFIX" ]] && command -v gh 
     done
   fi
 fi
+# Gezielte Reparaturrunde (docs/release.md „Gezielte Reparaturrunde“, Plan Prüfzeit Nr. 3; Fable 4.12.2026 im Auftrag des
+# Maintainers): GEZIELT=<Vorstand> ./release.sh x.y.z – nur, wenn keine vollständig grüne CI zu diesem Stand vorliegt.
+# tests/gezielte_runde.py prüft die Punkte 1, 2, 3, 6 und 7; fehlt einer, keine Marke (Vollrunde wie bisher). Die Punkte
+# 4 und 5 (lockert nichts, Beleg mit Messung oder Bild) stehen im Nachtbericht.
+if [[ -n "$GEZIELT" && -z "$CI_OK" && -z "$SKIP_TESTS" && -z "$FORCE_TESTS" && -z "$HOTFIX" ]]; then
+  [[ -z "$(git status --porcelain --untracked-files=no)" ]] || fehlschlag "Gezielte Reparaturrunde: Ungespeichertes im Repo – keine Marke"
+  GZ_AUS=$(python3 tests/gezielte_runde.py --vorstand "$GEZIELT" --repo "$GITHUB_REPO" --branch "$BRANCH" 2>&1) \
+    || fehlschlag "$GZ_AUS"$'\n'"Gezielte Reparaturrunde nicht belegt – kein Release, keine Marke (Vollrunde nötig)"
+  echo "$GZ_AUS" | grep -vE '^(test|gezielt|dunkel)='
+  TESTS+=("${$(echo "$GZ_AUS" | grep '^test=')#test=}")
+  GEZIELT_MARKE="${$(echo "$GZ_AUS" | grep '^gezielt=')#gezielt=}"
+  DUNKEL="${$(echo "$GZ_AUS" | grep '^dunkel=')#dunkel=}"
+  SKIP_TESTS=1
+  CI_OK=1
+fi
 # NUR_CI=1 (Release unter Tage, tests/release-unter-tage.sh): nur mit vollständig grüner CI samt Windows,
 # keine eigenen Tests als Ersatz (sie belegen neon lange und ersetzen den Windows-Lauf nicht)
 [[ -n "$NUR_CI" && -z "$CI_OK" ]] && fehlschlag "NUR_CI: keine vollständig grüne CI (Linux, Mac, Windows) zu diesem Stand – kein Release, keine Marke"
@@ -207,6 +222,7 @@ if [[ -n "$CI_OK" || -n "$HOTFIX_OK" || ( -z "$SKIP_TESTS" && "$OSTYPE" == darwi
     echo "sha256=$HASH"
     echo "commit=$(git rev-parse HEAD)"
     echo "dunkel=$DUNKEL"
+    [[ -n "$GEZIELT_MARKE" ]] && echo "gezielte Reparaturrunde=$GEZIELT_MARKE"
     echo "zeit=$(date '+%Y-%m-%d %H:%M')"
     for T in "${TESTS[@]}"; do echo "test=$T"; done
   } > "$MARK"

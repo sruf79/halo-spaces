@@ -8,6 +8,10 @@
 #     wartet statt auf den Push-Lauf auf den letzten Lauf von Hand zum Commit (der Nachtlauf startet
 #     ihn mit `gh workflow run test.yml -f ziel=windows --ref main`, Job windows läuft nicht mehr bei
 #     Push); das Ergebnis richtet sich nur nach dem Job windows (windows-github zählt nicht)
+#   tests/ci-warten.sh --gezielt [<commit>] [<minuten>]
+#     gezielte Reparaturrunde (docs/release.md, Plan Prüfzeit Nr. 3): wartet auf den letzten Lauf von Hand zum Commit
+#     (gh workflow run test.yml -f ziel=mac-windows -f only=<Ausdruck> --ref main); grün nur, wenn darin die Jobs mac
+#     und windows gelaufen und grün sind. Ob es die richtigen Prüfungen waren, prüft release.sh (tests/gezielte_runde.py)
 # Frühmeldung (Schalter, Standard aus: nur mit der Datei ~/halo-nacht/fruehmeldung-an; ohne sie wie früher Rot erst nach
 # Ende des Laufs): Rot schon, solange der Lauf noch läuft – sobald ein Job oder ein Schritt (z. B. „Test hell“)
 # gescheitert ist oder halo_test.py auf neon eine FEHLER-Zeile in ~/halo-nacht/ci-laufend-<Lauf>-<Versuch>.log
@@ -19,8 +23,9 @@
 emulate -L zsh
 path=(${HALO_CI_WARTEN_PFAD:+$HALO_CI_WARTEN_PFAD} /opt/homebrew/bin /usr/local/bin $path)
 R=sruf79/halo-spaces
-EVENT=push WINDOWS=
+EVENT=push WINDOWS= GEZIELT=
 [[ $1 == --windows ]] && { WINDOWS=1 EVENT=workflow_dispatch; shift }
+[[ $1 == --gezielt ]] && { GEZIELT=1 EVENT=workflow_dispatch; shift }
 SHA=$(git -C ${0:A:h:h} rev-parse ${1:-HEAD} 2>/dev/null) || { print -u2 "Unbekannter Commit: $1"; exit 4 }
 MIN=${2:-9}
 BIS=$(( $(date +%s) + MIN * 60 ))
@@ -75,7 +80,7 @@ while true; do
         [[ -n $GESCHEITERT ]] && frueh_rot "gescheitert: ${(j:, :)${(f)GESCHEITERT}#* }"
       fi
     fi
-    if [[ -z $RUN && -z $WINDOWS ]]; then
+    if [[ -z $RUN && -z $WINDOWS && -z $GEZIELT ]]; then
       # Kein Lauf, weil seit dem letzten grün getesteten Stand nichts Thunderbird direkt
       # betrifft (paths in test.yml, tests/ci-noetig.sh)? Dann gibt es nichts abzuwarten.
       BASIS=""
@@ -91,7 +96,9 @@ while true; do
   [[ -n $FRUEH && -s $FRUEH ]] && frueh_rot "FEHLER-Zeile auf neon"
   if (( $(date +%s) >= BIS )); then
     if [[ -z $RUN ]]; then
-      if [[ -n $WINDOWS ]]; then
+      if [[ -n $GEZIELT ]]; then
+        print "Kein Lauf von Hand (gezielte Reparaturrunde) für ${SHA:0:7} gefunden (gh workflow run test.yml -f ziel=mac-windows -f only=… --ref main gestartet? Läufe erscheinen nach einigen Sekunden)"
+      elif [[ -n $WINDOWS ]]; then
         print "Kein Windows-Lauf von Hand für ${SHA:0:7} gefunden (gh workflow run test.yml -f ziel=windows --ref main gestartet? Läufe erscheinen nach einigen Sekunden)"
       else
         print "Kein CI-Lauf für ${SHA:0:7} gefunden (gepusht? Läufe erscheinen nach einigen Sekunden)"
@@ -122,6 +129,15 @@ if [[ -n $WINDOWS ]]; then
     *)         T="rot (Job windows: $W)" RC=1 ;;
   esac
   print -n "Windows-"
+elif [[ -n $GEZIELT ]]; then
+  # gezielte Reparaturrunde: mac und windows müssen gelaufen und grün sein
+  MW=$(gh run view $RUN -R $R --json jobs --jq '[([.jobs[] | select(.name == "mac") | .conclusion][0] // "fehlt"), ([.jobs[] | select(.name == "windows") | .conclusion][0] // "fehlt")] | join(" ")' 2>/dev/null)
+  case $MW in
+    "success success") T=grün RC=0 ;;
+    *cancelled*)       T=abgebrochen RC=3 ;;
+    *)                 T="rot (Jobs mac, windows: ${MW:-nicht lesbar})" RC=1 ;;
+  esac
+  print -n "Gezielter "
 fi
 print "CI-Lauf $RUN für ${SHA:0:7}: $T nach $DAUER Min. (https://github.com/$R/actions/runs/$RUN)"
 jobs_zeilen $RUN

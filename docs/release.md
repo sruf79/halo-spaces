@@ -274,6 +274,20 @@ Testfehler setzt `release.sh` Manifest und `updates.json` zurück und bricht
 ab. `publish.sh` veröffentlicht ohne passende Marke nicht. `SKIP_TESTS=1`
 ist nur zum Ausprobieren – ohne Marke kein Release.
 Die Sperre nicht umgehen; ist ein Test rot, erst beheben.
+
+**Gezielte Reparaturrunde** (Plan Prüfzeit Nr. 3; Fable 4.12.2026 im Auftrag des Maintainers, Bedingungen (a) bis (d) vom designer). `release.sh` schreibt die Marke auch dann, wenn alle folgenden Punkte belegt sind:
+1. Der Vorstand hat eine Vollrunde (Linux, `mac`, `windows`), in der auf Mac und Windows genau die jetzt korrigierten Prüfungen rot und alle anderen grün waren.
+2. Die Reparatur ändert nur `tests/halo_test.py`, dort nur die zuvor roten Prüfungen; die Hilfen in `PRELUDE` sind unverändert, keine Prüfung kommt hinzu oder entfällt.
+3. Das Paket ist bytegleich (Hash des Pakets vor und nach der Reparatur gleich).
+4. Die Korrektur lockert keine Schwelle, keine Toleranz, keinen Messpunkt und keinen Messzeitpunkt. Tut sie es, gilt dieser Abschnitt nicht (Vollrunde); bei Design-Prüfungen urteilt vorher der designer. Ein Agent, der die Korrektur nicht geschrieben hat, bestätigt den Punkt im Nachtbericht.
+5. Der Nachtbericht belegt mit Messung oder Bild, warum die Prüfung falsch war; „flackert“ allein genügt nicht.
+6. Auf dem neuen Stand sind grün: Linux voll (alle Kanäle, alle Teile, Job `teile`) und auf Mac und Windows die zuvor roten Prüfungen (`only`); auf dem Mac hell und dunkel, wenn sie Farbe, Schatten, Licht oder Kante berühren.
+7. Höchstens eine gezielte Runde je Release; ist danach wieder etwas rot, folgt eine Vollrunde.
+
+Die Marke vermerkt „gezielte Reparaturrunde“ mit dem Vorstand und den Namen der Prüfungen. Die nächste Nacht prüft wieder alles. Fehlt ein Punkt, gilt die Vollrunde wie bisher.
+
+Umsetzung (engineer, keine zusätzliche Regel): Der Reparatur-Commit trägt „[gezielt]“ in der Nachricht (der Push-Lauf prüft dann Linux voll ohne `mac`); danach `gh workflow run test.yml -f ziel=mac-windows -f only="$(python3 tests/geaenderte_pruefungen.py --basis <Vorstand> --regex)" --ref main` (Mac hell und dunkel, Windows) und `tests/ci-warten.sh --gezielt HEAD 9`; Release mit `GEZIELT=<Vorstand> ./release.sh x.y.z`. `tests/gezielte_runde.py` prüft die Punkte 1, 2, 3 (Inhalt des Pakets, beide Stände frisch gebaut), 6 und 7 und gibt die Zeilen der Marke aus; die Punkte 4 und 5 prüft kein Skript. Ohne die beiden Zeilen im Nachtbericht startet der Nachtlauf die Vollrunde.
+
 **Hotfix** (Entscheidung des Maintainers vom 4.11.2026): nur auf seine
 ausdrückliche Anweisung und nur für dringende Korrekturen ohne Änderung am
 Aussehen `HOTFIX="<Muster der betroffenen Prüfungen>" ./release.sh x.y.z` –

@@ -19,20 +19,35 @@
 # Läuft alle 30 Minuten (LaunchAgent at.halo-spaces.sitzungen-leeren, Vorlage
 # tests/at.halo-spaces.sitzungen-leeren.plist) und entscheidet je Sitzung selbst.
 #
-# Sicherungen je Sitzung:
+# Sicherungen je Sitzung (in dieser Reihenfolge, Fable 1.12.2026 B2–B6 und Bedingungen 1–11; jede nicht erfüllte heißt
+# überspringen, nächster Versuch in 30 Minuten):
 # - erst nach dem Nachtlauf des Tages (Bericht da, Sperrdatei tot), samstags
 #   zusätzlich Doku-Prüfung und Rundgang, sonntags die Wochenprüfung;
 # - spätestens bis 12:00 (samstags 16:00), danach „übersprungen <Grund>“;
-# - nicht mitten in einer Runde: Status „idle“, seit HALO_LEEREN_RUHE Sekunden
-#   (Standard 1200) keine Statusänderung und kein Eintrag im Verlauf oder bei
-#   einem Unteragenten, kein laufender Befehl der Sitzung;
-# - keine offenen Aufträge ohne Stand-Notiz (neon: neon-stand.md, neon-board:
-#   board-stand.md; Zeile endet auf „Stand: angenommen“);
+# - nicht im Volldampf, keine Testmarke ohne Veröffentlichung; Notfall-Stopp
+#   (Pause „alle“) hält alles an;
 # - neon nur, wenn der SessionStart-Hook im Checkout steht (sonst kämen die
 #   offenen Aufträge nicht zurück); comms nicht in den Stunden ihrer Läufe
 #   (9, 14, 19 Uhr);
+# - nicht mitten in einer Runde: Status „idle“, seit HALO_LEEREN_RUHE Sekunden
+#   (Standard 1200) keine Statusänderung und kein Eintrag im Verlauf oder bei
+#   einem Unteragenten, kein laufender Befehl im ganzen Prozessbaum der Sitzung;
+# - keine abgekoppelte Arbeit (belegt aus lauf-hilfen.zsh, kurz.sh, ci-warten.sh);
+# - keine ungespeicherten Änderungen im Arbeitsordner der Sitzung;
+# - kein Board-Eintrag der Sitzung in Arbeit (in-arbeit.tsv);
+# - kein heute offener Termin der Sitzung (termine.txt);
+# - neon, director, designer: 60 Minuten nach der letzten Nachricht des Maintainers;
+# - nichts Ungelesenes: letzte Antwort älter als 12 h und ohne Frage (Variante b);
+# - keine frisch (unter 24 h) angenommenen Aufträge ohne Stand (neon-stand.md,
+#   board-stand.md); keine heute fälligen Punkte in der Merkliste der übrigen
+#   Sitzungen (offen.md, stand.md, github-komm-stand.md, Gedächtnis-Datei);
 # - höchstens einmal je Tag und Sitzung (Marke ~/halo-nacht/leeren-<Name>.heute);
-# - Pause nur über ~/halo-nacht/pausen.txt, Routine „sitzungen-leeren“.
+# - Pause über ~/halo-nacht/pausen.txt (Routine „sitzungen-leeren“) und je Sitzung
+#   über ~/halo-nacht/sitzungen-leeren-pausen.txt (nach einem Fehler).
+# Nach dem Leeren: Kennung gewechselt und Starttext angekommen (Zeile des Hooks in
+# hook-start.log unter 8000 Bytes, ohne Hook CLAUDE.md im Ordner); alte und neue
+# Kennung in sitzungen-leeren-gespraeche.tsv. Die Abfrage beim Server (Bedingung 9:
+# status_bucket, needs_action) ist nicht gebaut; „unread“ zählt nicht (B7).
 # Protokoll ~/halo-nacht/sitzungen-leeren.log, je Tag und Sitzung eine Zeile
 # „geleert <Name> …“ oder „übersprungen <Name> <Grund>“ (Trockenlauf: davor
 # „TROCKEN“, eigene Marke, nichts in uebersprungen.log). Kein iPhone-Push und
@@ -43,10 +58,10 @@
 # der Sitzung; Zeile löschen hebt die Pause auf) und geht per an_neon an neon
 # (scheitert die Zustellung, legt an_neon die Meldung als offenen Auftrag in
 # neon-stand.md ab).
-# Übergabe nach dem Leeren: neon, neon-board und designer bekommen Rolle und
-# offene Aufträge über den SessionStart-Hook (tests/neon-hook.sh, läuft auch bei
-# /clear); director, orga, inspector und comms lesen CLAUDE.md ihres Ordners
-# (Rolle, Stellenkarte, Gedächtnis-Datei), das Claude nach /clear neu lädt.
+# Übergabe nach dem Leeren: neon, neon-board, designer und comms bekommen Rolle
+# und offene Aufträge über den SessionStart-Hook (tests/neon-hook.sh, läuft auch
+# bei /clear); director, orga und inspector lesen CLAUDE.md ihres Ordners (Rolle,
+# Stellenkarte, Gedächtnis-Datei, offen.md), das Claude nach /clear neu lädt.
 emulate -L zsh
 
 SCHARF=

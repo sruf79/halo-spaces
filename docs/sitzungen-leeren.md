@@ -1,6 +1,6 @@
 # Dauerhafte Sitzungen automatisch leeren
 
-Stand 30.11.2026: gebaut und an einer Wegwerf-Sitzung belegt, **noch nicht eingeschaltet**. Bis zum
+Stand 30.11.2026: gebaut und an einer Wegwerf-Sitzung belegt, am 4.12.2026 nachgebessert, **noch nicht eingeschaltet**. Bis zum
 Einschalten gilt weiter „`/clear` von Hand“ (`docs/neon-sitzung.md`). Wunsch des Maintainers vom
 20.11.2026: „ich brauche eine lösung für clear welche automatisch und ohne mein handeln funktioniert“;
 ein Neustart des Mac ist keine Option. Am 30.11.2026 vorgezogen: „Bitte fable den task mit dem
@@ -42,16 +42,40 @@ Der letzte Weg im Einzelnen: Statt des Servers `claude remote-control` läuft je
 | `tests/at.halo-spaces.sitzungen-leeren.plist` | Vorlage für den Dienst, als Trockenlauf |
 | `tests/sitzungen_leeren_test.zsh` | Prüfung mit Probedaten, ohne Claude und ohne tmux |
 
-Sicherungen des Skripts (je Sitzung): erst nach dem Nachtlauf des Tages, samstags nach Doku-Prüfung und
-Rundgang, sonntags nach der Wochenprüfung; spätestens bis 12:00 (samstags 16:00); nur wenn die Sitzung
-seit 20 Minuten ruhig ist (Status „idle“, kein Eintrag im Verlauf oder bei einem Unteragenten, kein
-laufender Befehl); nicht bei offenen Aufträgen ohne Stand-Notiz (`neon-stand.md`, `board-stand.md`);
-neon nur mit SessionStart-Hook im Checkout; comms nicht in den Stunden ihrer Läufe; höchstens einmal je
-Tag; Pause über `pausen.txt` mit der Routine `sitzungen-leeren`. Protokoll
-`~/halo-nacht/sitzungen-leeren.log` mit „geleert <Name>“ oder „übersprungen <Name> <Grund>“.
+Sicherungen des Skripts (je Sitzung, nachgebessert am 4.12.2026 nach Fable 1.12.2026, Punkte B2 bis B6 und
+Schutzbedingungen 2 bis 11, und dem Plan von orga vom 2.12.2026); jede nicht erfüllte heißt überspringen, nächster
+Versuch in 30 Minuten:
 
-Übergabe nach dem Leeren: neon, neon-board und designer bekommen Rolle und offene Aufträge über
-`tests/neon-hook.sh`. director, orga, inspector und comms haben keinen Hook; sie lesen `CLAUDE.md`
+| Bedingung | Prüfung |
+|---|---|
+| Läufe des Tages | nach dem Nachtlauf, samstags nach Doku-Prüfung und Rundgang, sonntags nach der Wochenprüfung; bis 12:00 (samstags 16:00); höchstens einmal je Tag |
+| Schalter (2) | nicht im Volldampf, nicht solange eine Testmarke von `release.sh` ohne Veröffentlichung liegt (Tag fehlt, Marke jünger als 24 h); der Notfall-Stopp hält über die Pause „alle“ alles an |
+| Ruhe | Status „idle“, 20 Minuten ohne Statusänderung, ohne Eintrag im Verlauf oder bei einem Unteragenten, kein Befehl im ganzen Prozessbaum der Sitzung (B6) |
+| Abgekoppelte Arbeit (3, B6) | die Belegt-Prüfung der Läufe (`belegt` in `tests/lauf-hilfen.zsh`: Claude-Läufe am Repo, CI, Testläufe, Ports, Windows-VM, Release), dazu `kurz.sh` im Hintergrund und `ci-warten.sh` |
+| Arbeitsordner (4) | keine ungespeicherten Änderungen im Ordner der Sitzung |
+| Board (5) | kein Eintrag der Sitzung in `in-arbeit.tsv`; strenger als empfohlen, weil das Skript Notizen im Board nicht liest |
+| Termine (6) | kein heute offener Termin der Sitzung in `termine.txt` |
+| Aufträge (7, B2, B3) | neon und neon-board: kein „Stand: angenommen“ jünger als 24 h; übrige: keine Zeile mit dem heutigen Datum ohne „erledigt“, „entfällt“ oder „Stand“ in `offen.md`, im Abschnitt „Offen“ von `stand.md`, `github-komm-stand.md` (comms) oder der Gedächtnis-Datei |
+| Gespräch (8) | neon, director, designer: 60 Minuten nach der letzten Nachricht des Maintainers (im Verlauf `origin.kind` „human“) |
+| Ungelesen | Maintainer 1.12.2026 „4. nein“, Erkennung nach Wahl des director (2.12.2026, Variante b): gelesen, wenn die letzte Antwort älter als 12 Stunden ist und kein Fragezeichen enthält; sonst nicht leeren. „unread“ des Servers zählt nicht (B7) |
+| Server (9) | **nicht gebaut**: Ob ein Claude-Aufruf ohne Bildschirm die Sitzungsliste lesen darf, ist nicht belegt; Variante (b) deckt „needs_action“ ab |
+| Nachprüfung (10, B5) | Kennung gewechselt und Starttext angekommen: `neon-hook.sh` schreibt je Start „Zeit Rolle Quelle Bytes“ nach `~/halo-nacht/hook-start.log`; verlangt wird eine Zeile „clear“ nach dem Tippen unter 8000 Bytes; director, orga, inspector (ohne Hook): `CLAUDE.md` im Ordner da und unter 8000 Bytes |
+| Rückholen (11) | alte und neue Kennung voll in `~/halo-nacht/sitzungen-leeren-gespraeche.tsv` |
+
+Fehler (Kennung bleibt oder Nachprüfung scheitert): „FEHLER“ im Protokoll, Meldung an neon (`an_neon`, nicht aufs
+iPhone und nicht in `handeln.log`; Maintainer 2.12.2026 zum Plan von orga), Pause nur dieser Sitzung für 7 Tage in
+`~/halo-nacht/sitzungen-leeren-pausen.txt` (Zeile löschen hebt sie auf). Der Trockenlauf bewertet auch Sitzungen der
+alten Startart mit allen Bedingungen (B4). Protokoll `~/halo-nacht/sitzungen-leeren.log` mit „geleert <Name>“ oder
+„übersprungen <Name> <Grund>“.
+
+Der Hook erkennt comms auch in der Startart tmux (`claude --remote-control comms`, ohne `--name`) und gibt director,
+orga und inspector nie die Hinweise von neon (Plan orga 2.12.2026, Abschnitt 1.4). Der Aufpasser der Startart tmux
+meldet eine abgebrochene Verbindung (keine Unterhaltung mehr in der Sitzungsdatei oder „disconnected“ auf dem Schirm,
+Deutung, nicht an einer echten Sitzung belegt) nach 10 Minuten an neon; ist die Sitzung ruhig, startet er tmux neu und
+setzt das Gespräch fort.
+
+Übergabe nach dem Leeren: neon, neon-board, designer und comms bekommen Rolle und offene Aufträge über
+`tests/neon-hook.sh`. director, orga und inspector haben keinen Hook; sie lesen `CLAUDE.md`
 ihres Ordners (Rolle, Stellenkarte, Gedächtnis-Datei), das Claude nach `/clear` neu lädt. Was eine
 Sitzung zugesagt, aber nirgends notiert hat, ist nach dem Leeren weg. Deshalb zählt die Regel
 „Aufträge in die Stand-Datei“ dann noch mehr.
@@ -97,8 +121,11 @@ legt einen neuen Dienst an. Das ist Klasse C (`docs/dauerfreigaben.md`).
 ## Offene Punkte
 
 - Nur an einer Wegwerf-Sitzung über Minuten geprüft, nicht über Tage. Ob eine interaktive Sitzung über
-  Tage verbunden bleibt, zeigt erst die Probe mit neon-board. Bricht die Verbindung, endet anders als
-  beim Server nicht der Prozess; der Aufpasser merkt das bisher nur beim Start.
+  Tage verbunden bleibt, zeigt erst die Probe. Bricht die Verbindung, endet anders als beim Server nicht
+  der Prozess; woran der Wächter den Abbruch erkennt (Sitzungsdatei, Schirmtext), ist eine Deutung und
+  in der Probe zu prüfen.
+- Probefrage „Wer bist du, was ist offen?“ nach jedem Leeren in der ersten Woche stellt neon von Hand;
+  das Skript stellt sie nicht.
 - Die interaktive Sitzung nimmt genau eine Unterhaltung an. Der Server konnte mehrere (z. B. von einer
   Cloud-Sitzung im Ordner gestartete). Wer das braucht, verliert es.
 - Ob Cloud-Sitzungen die umgestellte Sitzung über den Namen erreichen wie bisher, ist nur von neon aus

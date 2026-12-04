@@ -92,7 +92,9 @@
 # Skript bleibt als Aufpasser im Vordergrund (endet tmux, startet launchd neu)
 # und merkt sich die Kennung des Gesprächs in ~/halo-nacht/sitzung-<Name>.id;
 # ein Neustart setzt genau dieses Gespräch fort (--resume), die Unterhaltung in
-# der App bleibt dieselbe. Noch nicht eingeschaltet (Einschaltplan in der Doku).
+# der App bleibt dieselbe. Bricht die Verbindung ab (rc_abbruch), meldet der
+# Aufpasser das nach 10 Minuten an neon und startet eine ruhige Sitzung neu.
+# Noch nicht eingeschaltet (Einschaltplan in der Doku).
 emulate -L zsh
 
 REPO=${1:?Aufruf: mac-remote-control.sh <Repo-Ordner>}

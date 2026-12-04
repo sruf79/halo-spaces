@@ -34,9 +34,14 @@
 # - Pause nur über ~/halo-nacht/pausen.txt, Routine „sitzungen-leeren“.
 # Protokoll ~/halo-nacht/sitzungen-leeren.log, je Tag und Sitzung eine Zeile
 # „geleert <Name> …“ oder „übersprungen <Name> <Grund>“ (Trockenlauf: davor
-# „TROCKEN“, eigene Marke, nichts in uebersprungen.log). Kein iPhone-Push; ein
-# gescheitertes Leeren steht als „FEHLER <Name> …“ im Protokoll und in
-# ~/halo-nacht/handeln.log.
+# „TROCKEN“, eigene Marke, nichts in uebersprungen.log). Kein iPhone-Push und
+# nichts in handeln.log (Maintainer 2.12.2026 zum Plan von orga: Fehler beim Leeren
+# nur an neon, nicht aufs iPhone): ein gescheitertes Leeren steht als „FEHLER
+# <Name> …“ im Protokoll, pausiert diese eine Sitzung für 7 Tage
+# (~/halo-nacht/sitzungen-leeren-pausen.txt, Form wie pausen.txt, Routine = Name
+# der Sitzung; Zeile löschen hebt die Pause auf) und geht per an_neon an neon
+# (scheitert die Zustellung, legt an_neon die Meldung als offenen Auftrag in
+# neon-stand.md ab).
 # Übergabe nach dem Leeren: neon, neon-board und designer bekommen Rolle und
 # offene Aufträge über den SessionStart-Hook (tests/neon-hook.sh, läuft auch bei
 # /clear); director, orga, inspector und comms lesen CLAUDE.md ihres Ordners
@@ -55,6 +60,7 @@ TMUX_BIN=${HALO_TMUX:-tmux}
 SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms inspector neon})
 RUHE=${HALO_LEEREN_RUHE:-1200}
 LOG=$DIR/sitzungen-leeren.log
+PAUSEN_SITZUNG=$DIR/sitzungen-leeren-pausen.txt   # Pause je Sitzung nach einem Fehler
 mkdir -p $DIR
 source ${0:A:h}/lauf-hilfen.zsh      # zeit, log, pause_aktiv
 source ${0:A:h}/vorpruefung.zsh      # uebersprungen
@@ -169,6 +175,21 @@ leeren() {
   return 1
 }
 
+# Pause je Sitzung (nach einem Fehler): Zeilen „<Name> <bis> <Grund>“, gelesen wie pausen.txt
+sitzung_pausiert() {   # <Name>; gibt „bis … – Grund“ aus, Rückgabe 0 = pausiert
+  HALO_ROUTINEN="$SITZUNGEN" HALO_PAUSEN_DATEI=$PAUSEN_SITZUNG pause_aktiv $1
+}
+# Fehler beim Leeren: Sitzung 7 Tage pausieren, an neon melden (nicht aufs iPhone, nicht handeln.log)
+fehler_melden() {   # <Name> <Text>
+  local bis
+  bis=$(date -v+7d '+%Y-%m-%dT%H:%M%z' 2>/dev/null || date -d '+7 days' '+%Y-%m-%dT%H:%M%z'); bis=${bis[1,-3]}:${bis[-2,-1]}
+  log "FEHLER $1: $2"
+  HALO_ROUTINEN="$SITZUNGEN" HALO_PAUSEN_DATEI=$PAUSEN_SITZUNG pause_setzen $1 $bis "Fehler beim Leeren: $2" 2>/dev/null ||
+    log "FEHLER $1: Pause nicht gesetzt"
+  an_neon "sitzungen-leeren: $1 ließ sich nicht leeren ($2). Diese Sitzung wird bis $bis nicht mehr geleert; Pause aufheben: Zeile „$1 …“ in ${PAUSEN_SITZUNG/#$HOME/~} löschen. Protokoll ${LOG/#$HOME/~}." sitzungen-leeren ||
+    log "FEHLER $1: Meldung an neon nicht zugestellt (liegt als Auftrag in neon-stand.md)"
+}
+
 hauptlauf() {
   local z tag hhmm wt h ende name grund marke vor=
   z=(${=$(jetzt)}); tag=$z[1]; hhmm=$z[2]; wt=$z[3]; h=${hhmm%%:*}
@@ -178,6 +199,7 @@ hauptlauf() {
   for name in $SITZUNGEN; do
     marke=$DIR/leeren-$name.heute; [[ -z $SCHARF ]] && marke+=.trocken
     [[ -r $marke && $(<$marke) == $tag* ]] && continue
+    sitzung_pausiert $name >/dev/null && continue   # nach einem Fehler: wartet auf neon
     grund=$(sitzung_grund $name $tag $wt $h)
     INFO=(${=$(sitzung_info $name)})
     if (( 10#$h >= ende )); then       # Zeitfenster vorbei: einmal vermerken
@@ -197,8 +219,7 @@ hauptlauf() {
       log "geleert $name (Gespräch ${INFO[2][1,8]} -> ${NEU[1,8]}, ruhig seit $((INFO[4] / 60)) min)"
       print -r -- "$tag geleert" > $marke
     else
-      log "FEHLER $name: /clear getippt, aber die Kennung des Gesprächs blieb ${INFO[2][1,8]}"
-      print -r -- "$(zeit) sitzungen-leeren: $name ließ sich nicht leeren (Protokoll $LOG)" >> $DIR/handeln.log
+      fehler_melden $name "/clear getippt, aber die Kennung des Gesprächs blieb ${INFO[2][1,8]}"
     fi
   done
   exit 0

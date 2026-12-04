@@ -29,7 +29,7 @@ neu() {   # frische Umgebung je Fall: Nachtlauf fertig, Dienstag 1.12.2026 09:30
   export T_DIR=$T K_ALT K_NEU HALO_NACHT_DIR=$T/n HALO_BERICHTE_DIR=$T/b HALO_NEON_STAND=$T/a HALO_CLAUDE_DIR=$T/c \
     HALO_TMUX=$T/tmux HALO_PAUSEN_DATEI=$T/n/pausen.txt HALO_UEBERSPRUNGEN_LOG=$T/n/uebersprungen.log \
     HALO_LEEREN_OHNE_PS=1 HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
-    HALO_LEEREN_ZEIT="2026-12-01 09:30 2" HALO_LEEREN_SITZUNGEN=orga
+    HALO_LEEREN_ZEIT="2026-12-01 09:30 2" HALO_LEEREN_SITZUNGEN=orga HALO_PUSH_TROCKEN=1 HALO_HANDELN_LOG=$T/n/handeln.log
   unset TMUX_STUMM HALO_LEEREN_RUHE HALO_JETZT
   : > $T/b/2026-12-01-nachtlauf.md
   print -r -- '{"hooks":"neon-hook.sh"}' > $T/repo/.claude/settings.json
@@ -42,6 +42,7 @@ sitz() {  # <Name> <Status> <Sekunden seit Statusänderung> [ohne-tmux]: lebende
 lauf() { zsh $HIER/sitzungen-leeren.sh "$@" $T/repo >$T/aus 2>&1 }
 zeile() { grep -q -- "$1" $T/n/sitzungen-leeren.log 2>/dev/null }
 getippt() { [[ -e $T/tmux.args ]] }
+getippt_fuer() { grep -q -- "-L halo-$1 " $T/tmux.args 2>/dev/null }
 
 neu; sitz orga idle 3600
 lauf
@@ -134,9 +135,17 @@ pruefe "Pause: nichts getan" '! getippt && [[ ! -s $T/n/sitzungen-leeren.log ]]'
 
 neu; sitz orga idle 3600; export TMUX_STUMM=1
 lauf --scharf
-pruefe "Kennung bleibt gleich: FEHLER im Protokoll und in handeln.log" 'zeile "FEHLER orga" && grep -q "orga ließ sich nicht leeren" $T/n/handeln.log && ! zeile "geleert"'
+pruefe "Kennung bleibt gleich: FEHLER im Protokoll, nichts geleert" 'zeile "FEHLER orga" && ! zeile "geleert"'
+pruefe "Fehler: an neon, nicht aufs iPhone und nicht in handeln.log" 'grep -q "TROCKEN: an_neon sitzungen-leeren: orga ließ sich nicht leeren" $T/aus && ! grep -q "push" $T/aus && [[ ! -e $T/n/handeln.log ]]'
+pruefe "Fehler: Pause nur für diese Sitzung, 7 Tage" 'grep -q "^orga 20[0-9-]*T[0-9:]*[+-][0-9][0-9]:[0-9][0-9] Fehler beim Leeren" $T/n/sitzungen-leeren-pausen.txt && ! grep -qs "sitzungen-leeren" $T/n/pausen.txt </dev/null'
 rm -f $T/tmux.args; lauf --scharf
 pruefe "nach einem Fehler kein zweiter Versuch am selben Tag" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-02 09:30 3"; : > $T/b/2026-12-02-nachtlauf.md; unset TMUX_STUMM
+lauf --scharf
+pruefe "Pause der Sitzung: auch am nächsten Tag nichts getippt" '! getippt'
+export HALO_LEEREN_SITZUNGEN="orga neon"; sitz neon idle 3600
+lauf --scharf
+pruefe "Pause der Sitzung: andere Sitzungen laufen weiter" 'zeile "geleert neon" && ! getippt_fuer orga'
 
 pruefe "Dienstvorlage ist Trockenlauf (kein --scharf)" '! grep -q -- "<string>--scharf" $HIER/at.halo-spaces.sitzungen-leeren.plist && plutil -lint $HIER/at.halo-spaces.sitzungen-leeren.plist'
 pruefe "Startart tmux steht im Remote-Control-Skript und ist nicht Standard" 'grep -q "HALO_RC_ART:-server" $HIER/mac-remote-control.sh && zsh -n $HIER/mac-remote-control.sh'

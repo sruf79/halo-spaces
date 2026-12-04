@@ -5563,11 +5563,11 @@ def compose_checks(m, results):
             const popup = cd.getElementById("menu_View_Popup");
             popup.dispatchEvent(new cw.Event("popupshowing"));
             const item = id => cd.getElementById("mcShow-" + id);
-            o.items = ["addressRowBcc", "addressRowReply", "addressRowNewsgroups", "addressRowFollowup"].map(id => item(id) && [item(id).getAttribute("label"), item(id).getAttribute("type"), item(id).getAttribute("checked")]);
+            o.items = ["addressRowBcc", "addressRowReply", "addressRowNewsgroups", "addressRowFollowup"].map(id => item(id) && [item(id).getAttribute("label"), item(id).getAttribute("type"), item(id).hasAttribute("checked")]);   // (Häkchen = Attribut vorhanden, auch „false“)
             o.tbHidden = ["menu_showToField", "menu_showCcField", "menu_showBccField"].map(id => cd.getElementById(id)?.hidden);
             item("addressRowBcc").doCommand(); await ruhig(400);
             popup.dispatchEvent(new cw.Event("popupshowing"));
-            o.bccOn = [shown(cd, "addressRowBcc"), Services.prefs.getBoolPref(P + "bcc", false), item("addressRowBcc").getAttribute("checked")];
+            o.bccOn = [shown(cd, "addressRowBcc"), Services.prefs.getBoolPref(P + "bcc", false), item("addressRowBcc").hasAttribute("checked")];
             // Reply-To über View einschalten, dann mit dem × wieder entfernen
             item("addressRowReply").doCommand(); await ruhig(500); cd.getElementById("msgSubject").focus(); await ruhig(400);
             const row = cd.getElementById("addressRowReply"), rm = row.querySelector(".remove-field-button"), col = rm.parentElement;
@@ -5596,8 +5596,8 @@ def compose_checks(m, results):
         ok = (not f.get("extra") and not f.get("buttons") and f.get("cc") and not f.get("bcc") and not f.get("reply")
               and f.get("ccX") == "hidden" and f.get("ccAfterHide") and f.get("tab") == ["ccAddrInput", "msgSubject"]
               and len(items) == 4 and all(i and i[1] == "checkbox" and i[0] for i in items)
-              and all(i and i[2] != "true" for i in items) and f.get("tbHidden") == [True, True, True]
-              and f.get("bccOn") == [True, True, "true"]
+              and all(i and i[2] is False for i in items) and f.get("tbHidden") == [True, True, True]
+              and f.get("bccOn") == [True, True, True]
               and rm.get("w") == 16 and rm.get("h") == 16 and rm.get("radius") == "50%" and "close-12.svg" in rm.get("content", "")
               and same_color(rm.get("bg"), rm.get("tertiary")) and 0 <= rm.get("fromRowEnd", 99) <= 8 and rm.get("afterLabel")
               and abs(rm.get("labelLeft", 99)) <= 0.5 and rm.get("rest") == "0" and rm.get("hover") == "1" and rm.get("removed")
@@ -8489,7 +8489,8 @@ def menu_checks(m, results):
           const state = async () => { p.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
             const vis = [...p.children].filter(el => !el.hidden && !el.collapsed).map(el => el.localName == "menuseparator" ? "|" : (el.getAttribute("label") || el.id));
             const item = d.getElementById("menu_showTaskbar");
-            const r = { vis, checked: item?.getAttribute("checked"), hidden: sb.hidden, shown: !!sb.getClientRects().length };
+            // Häkchen = Attribut vorhanden (Thunderbird 161 zeigt auch bei checked="false" eins; Board: immer ein Häkchen)
+            const r = { vis, checked: item?.hasAttribute("checked"), hidden: sb.hidden, shown: !!sb.getClientRects().length };
             p.dispatchEvent(new w.Event("popuphiding", { bubbles: true })); return r; };
           // die Menüleiste unter Windows/Linux blendet sich bei „popupshowing“ ein (wie mit Alt) – danach wieder wie
           // vorher, sonst messen spätere Prüfungen mit eingeblendeter Menüleiste (Trennlinie der Seitenleiste: Pixel verschoben)
@@ -8512,9 +8513,9 @@ def menu_checks(m, results):
         vis = res.get("before", {}).get("vis", [])
         i = vis.index("Show Status Bar") if "Show Status Bar" in vis else -1
         ok = i > 0 and "Today" in vis[i - 1] \
-            and res["before"]["checked"] == "true" and res["before"]["shown"] \
-            and res["off"]["checked"] == "false" and res["off"]["hidden"] and not res["off"]["shown"] \
-            and res["on"]["checked"] == "true" and res["on"]["shown"]
+            and res["before"]["checked"] is True and res["before"]["shown"] \
+            and res["off"]["checked"] is False and res["off"]["hidden"] and not res["off"]["shown"] \
+            and res["on"]["checked"] is True and res["on"]["shown"]
         return ok, f"{res}"
     check("Menüleiste: Ansicht → „Show Status Bar“ unter der Today-Pane blendet die Statusleiste aus und wieder ein, Häkchen nach dem Zustand", menubar_status_bar, results)
 
@@ -10988,11 +10989,12 @@ def calendar_checks(m, results):
           await toCalendar(); w.switchToView("week"); await ruhig(800);
           const box = d.getElementById("bottom-events-box"), shown = () => box.getBoundingClientRect().height > 20;
           const cmd = d.getElementById("calendar_show_unifinder_command");
-          const out = { start: shown() };
-          cmd.doCommand(); await ruhig(700); out.open = shown(); out.checked = cmd.getAttribute("checked");
-          cmd.doCommand(); await ruhig(700); out.closed = !shown();
+          // Häkchen am Befehl = Attribut vorhanden (auch „false“ zeigte eins)
+          const out = { start: shown(), startChecked: cmd.hasAttribute("checked") };
+          cmd.doCommand(); await ruhig(700); out.open = shown(); out.checked = cmd.hasAttribute("checked");
+          cmd.doCommand(); await ruhig(700); out.closed = !shown(); out.closedChecked = cmd.hasAttribute("checked");
           return out;""")
-        ok = res.get("start") is False and res.get("open") and res.get("closed")
+        ok = res.get("start") is False and res.get("open") and res.get("closed") and res.get("startChecked") is False and res.get("closedChecked") is False
         return ok, f"{res}"
     check("Kalender: „Find Events“ öffnet und schließt die Terminliste (beim Start zu)", unifinder_toggle, results)
 

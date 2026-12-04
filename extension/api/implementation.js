@@ -2693,7 +2693,12 @@ function hookComposeRows(win, cleanups) {
       return;
     }
     for (const { item, row } of items) {
-      item.setAttribute("checked", String(!row.classList.contains("hidden")));
+      // (Attribut da = Häkchen, auch bei „false“ – darum aus ganz entfernen)
+      if (!row.classList.contains("hidden")) {
+        item.setAttribute("checked", "true");
+      } else {
+        item.removeAttribute("checked");
+      }
       const tbItem = doc.getElementById(row.dataset.showSelfMenuitem);
       item.disabled = !!tbItem?.hasAttribute("disabled");
     }
@@ -4082,7 +4087,13 @@ function hookMenubar(win, restorers) {
       // sonst erst beim Öffnen seines Untermenüs „Symbolleisten“, das hier fehlt)
       const sb = $("menu_showTaskbar");
       if (sb) {
-        sb.setAttribute("checked", String(!$("status-bar")?.hidden));
+        // (Häkchen gilt in neueren Thunderbird schon, wenn das Attribut da ist –
+        // auch checked="false" zeigte eins): an "true", aus ganz entfernen
+        if (!$("status-bar")?.hidden) {
+          sb.setAttribute("checked", "true");
+        } else {
+          sb.removeAttribute("checked");
+        }
       }
       const tp = $("calShowTodayPane-2");
       if (tp) {
@@ -15586,7 +15597,8 @@ class CardEnhancer {
           if (splitter) {
             splitter.hidden = true;
           }
-          d.getElementById("calendar_show_unifinder_command")?.setAttribute("checked", "false");
+          // (Attribut entfernen: auch checked="false" zeigt ein Häkchen)
+          d.getElementById("calendar_show_unifinder_command")?.removeAttribute("checked");
         }
       } catch (e) {
         log("unifinder hide error", e);

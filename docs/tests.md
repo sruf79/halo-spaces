@@ -110,7 +110,11 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   wo bewusst Zeit vergehen soll (Doppelklick-Abstand, „bleibt offen“,
   Animationsbilder) – mit Kommentar. Bei Prüfungen auf Abwesenheit („keine
   Linie“) zuerst auf die fertig aufgebaute Ansicht warten. Am Ende eines Laufs
-  stehen Gesamtdauer und die langsamsten Prüfungen.
+  stehen Gesamtdauer und die langsamsten Prüfungen, alle Gründe für `ruhig()`
+  bis zur Höchstzeit und das Zeitkonto (seit 4.12.2026): je Warte-Hilfe
+  (`ruhig`, `ruhig` bis zur Höchstzeit, `bis`/`until`, `stabil`, `wait`,
+  `time.sleep`) Zahl, Summe und Anteil, danach je Prüfung eine Zeile
+  `ZEIT  <Warten> s von <Dauer> s  <Name>  [<je Hilfe>]`.
 
 Zum Ausprobieren im echten Profil: `./install.sh` (Thunderbird vorher beenden).
 Das betrifft das echte Profil des Nutzers – nur auf ausdrücklichen Wunsch.

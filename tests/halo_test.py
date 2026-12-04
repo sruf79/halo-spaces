@@ -125,18 +125,23 @@ def faktisch_setzen(version):
 
 PRELUDE = r"""
 const w = Services.wm.getMostRecentWindow("mail:3pane"); const d = w.document;
+// Zeitkonto: Zahl und Wartezeit (ms) je Warte-Hilfe seit der letzten Abfrage durch check() (Auswertung am Laufende).
+// Was über eine Prüfungsgrenze hinaus läuft (wait() als Zeitgrenze in Promise.race, nicht abgewartet), zählt nicht
+const zeitBuchen = (art, t0, c0) => { if (c0 !== w.__haloCheck) return;
+  const z = (w.__haloZeit ||= {}), e = (z[art] ||= [0, 0]); e[0]++; e[1] += Date.now() - t0; };
+const gebucht = (art, fn) => async (...a) => { const t0 = Date.now(), c0 = w.__haloCheck; try { return await fn(...a); } finally { zeitBuchen(art, t0, c0); } };
 // (ungezählter Zeitgeber, siehe ruhig())
-const wait = ms => new Promise(r => (w.__haloSetTimeout || w.setTimeout).call(w, r, ms));
+const wait = gebucht("wait", ms => new Promise(r => (w.__haloSetTimeout || w.setTimeout).call(w, r, ms)));
 // Abfrage-Takt der Warte-Hilfen: Zeitgeber des Moduls, läuft auch, solange ein modaler Dialog das Hauptfenster anhält
 const takt = (ms => { const { setTimeout: t } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs"); return ms => new Promise(r => t(r, ms)); })();
 // Warten auf Bedingungen statt fester Zeiten (AGENTS.md, „Bauen und testen“):
 // until() wartet, bis fn() etwas liefert, und gibt sonst den letzten Wert zurück
-const until = async (fn, ms = 6000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await takt(25); } return fn(); };
+const until = gebucht("bis", async (fn, ms = 6000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await takt(25); } return fn(); });
 // bis() wie until(), bricht aber bei Zeitüberschreitung mit einer verständlichen Meldung ab (kein stilles Weiterlaufen)
 const bis = async (fn, was, ms = 5000) => { const v = await until(fn, ms); if (v) return v; throw new Error(`Zeitüberschreitung nach ${ms} ms: ${was}`); };
 // stabil() wartet, bis fn() (z. B. Lage und Größe eines Elements) bei drei Abfragen im Abstand von 40 ms gleich bleibt
-const stabil = async (fn, ms = 3000) => { const end = Date.now() + ms; let last, same = 0;
-  while (Date.now() < end) { const v = JSON.stringify(fn()); same = v === last ? same + 1 : 0; last = v; if (same >= 2) return true; await takt(40); } return false; };
+const stabil = gebucht("stabil", async (fn, ms = 3000) => { const end = Date.now() + ms; let last, same = 0;
+  while (Date.now() < end) { const v = JSON.stringify(fn()); same = v === last ? same + 1 : 0; last = v; if (same >= 2) return true; await takt(40); } return false; });
 const tm = d.getElementById("tabmail");
 // imTakt() misst eine Animation Bild für Bild im festen Takt von 60 Hz statt in Echtzeit: der Test selbst löst jedes
 // Bild aus (windowUtils.advanceTimeAndRefresh, die Uhr der Animationen läuft je Bild genau 16,7 ms weiter) und ruft
@@ -164,7 +169,10 @@ const bildKosten = (kosten, bewegt) => { const k = kosten.filter((_, i) => beweg
 // (auch Dialoge), ihre eingebetteten Seiten (Mail, Adressbuch, Einstellungen) und Rahmen.
 // Nicht für Abläufe ohne sichtbares Zeichen (Datenbank, Server, Suche): dort bis() mit dem passenden Fertig-Zeichen,
 // und nicht, wo Zeit vergehen soll (Doppelklick-Abstand, „bleibt offen“, Animationsbilder): dort wait().
-const ruhig = async (ms = 1000) => {
+// (Zeitkonto: ruhig() und ruhig() bis zur Höchstzeit getrennt gebucht)
+const ruhig = async (ms = 1000) => { const t0 = Date.now(), c0 = w.__haloCheck; let ok;
+  try { return (ok = await ruhigInnen(ms)); } finally { zeitBuchen(ok ? "ruhig" : "ruhig bis Höchstzeit", t0, c0); } };
+const ruhigInnen = async (ms) => {
   const end = Date.now() + ms, wins = new Set();
   const add = x => { try { if (!x || x.closed || !x.document || wins.has(x)) return; wins.add(x);
     for (const b of x.document.querySelectorAll("browser, iframe")) { try { add(b.contentWindow); } catch {} } } catch {} };
@@ -269,20 +277,69 @@ IN_CHECK = False
 LAST_END = None  # Ende der vorigen Prüfung: die Dauer einer Prüfung zählt ihre Vorbereitung mit
 CHECK_M = None  # Marionette des laufenden Tests (setzt main)
 DURATIONS = []
+ZEITKONTO = []  # je Prüfung samt Vorbereitung: (Name, Dauer s, {Warte-Hilfe: [Zahl, ms]}) – Auswertung zeitkonto_zeilen()
+SCHLAF = [0, 0.0]  # time.sleep seit dem Ende der vorigen Prüfung: Zahl, Sekunden (main zählt mit, schlaf_zaehlen)
 
 
 FRAMES_WARN = os.environ.get("HALO_FRAMES_WARN") == "1"
 FRAME_CHECK = re.compile(r"flüssig|verlorene Bilder|Bildzeit|ohne Ruck|ruckelfrei", re.I)
 
 
-def mark_check(name):
-    """Name der laufenden Prüfung für ruhig() und die Mitschrift der Fehlerkonsole (wer eine Meldung auslöste)."""
+def mark_check(name, zeit=False):
+    """Name der laufenden Prüfung für ruhig() und die Mitschrift der Fehlerkonsole (wer eine Meldung auslöste).
+    zeit=True: liefert das Zeitkonto der Warte-Hilfen seit der letzten Abfrage ({Art: [Zahl, ms]}) und leert es."""
     if CHECK_M:
         try:
-            CHECK_M.cmd("WebDriver:ExecuteScript", {"script": PRELUDE.split("const wait")[0] + f"w.__haloCheck = {json.dumps(name[:70])}; "
-                        + konsole_setze_js(name) + " return 1;", "args": []})
+            return CHECK_M.cmd("WebDriver:ExecuteScript", {"script": PRELUDE.split("const wait")[0] + f"w.__haloCheck = {json.dumps(name[:70])}; "
+                               + konsole_setze_js(name) + (" const z = w.__haloZeit || {}; w.__haloZeit = {}; return z;" if zeit else " return 1;"),
+                               "args": []}).get("value") or {}
         except Exception:
             pass
+    return {}
+
+
+# Reihenfolge der Warte-Hilfen im Zeitkonto
+ZEIT_ARTEN = ("ruhig", "ruhig bis Höchstzeit", "bis", "stabil", "wait", "time.sleep")
+
+
+def zeitkonto_zeilen(eintraege, gesamt):
+    """Zeitkonto am Laufende: je Warte-Hilfe Zahl, Summe und Anteil an der Dauer der Prüfungen (gesamt, Sekunden), danach
+    je Prüfung (meiste Wartezeit zuerst) eine Zeile „ZEIT  <Warten> s von <Dauer> s  <Name>  [<je Hilfe>]“.
+    eintraege: [(Name, Dauer s, {Art: [Zahl, ms]})]. Rein, ohne Thunderbird (tests/logik/zeitkonto.test.mjs)."""
+    rang = lambda a: (ZEIT_ARTEN.index(a) if a in ZEIT_ARTEN else len(ZEIT_ARTEN), a)
+    summe = {}
+    for _, _, konto in eintraege:
+        for art, (n, ms) in konto.items():
+            s = summe.setdefault(art, [0, 0])
+            s[0] += n
+            s[1] += ms
+    warten = lambda konto: sum(ms for _, ms in konto.values()) / 1000
+    anteil = lambda sek: f"{100 * sek / gesamt:.0f} %" if gesamt > 0 else "?"
+    alle = warten(summe)
+    zeilen = [f"Zeitkonto der Warte-Hilfen: {alle / 60:.1f} von {gesamt / 60:.1f} Min. ({anteil(alle)}; wait() als Zeitgrenze in "
+              "Promise.race zählt voll, soweit es in derselben Prüfung endet):"]
+    for art in sorted(summe, key=rang):
+        n, ms = summe[art]
+        zeilen.append(f"  {art:<21} {n:6d}×  {ms / 60000:6.1f} Min.  ({anteil(ms / 1000)})")
+    zeilen.append("Wartezeit je Prüfung (samt Vorbereitung; je Hilfe Zahl×/Sekunden):")
+    for name, dauer, konto in sorted(eintraege, key=lambda e: -warten(e[2])):
+        je = ", ".join(f"{art} {konto[art][0]}×/{konto[art][1] / 1000:.1f} s" for art in sorted(konto, key=rang))
+        zeilen.append(f"ZEIT  {warten(konto):6.1f} s von {dauer:6.1f} s  {name[:90]}" + (f"  [{je}]" if je else ""))
+    return zeilen
+
+
+def schlaf_zaehlen():
+    """time.sleep ab jetzt mitzählen (SCHLAF, je Prüfung ins Zeitkonto); nur im Testlauf (main), nicht beim Import."""
+    roh = time.sleep
+
+    def gezaehlt(sek):
+        t0 = time.time()
+        try:
+            roh(sek)
+        finally:
+            SCHLAF[0] += 1
+            SCHLAF[1] += time.time() - t0
+    time.sleep = gezaehlt
 
 
 # bekannt=True: offener Bug als Prüfung festgehalten (Konvention aus dem Comment Ranker, „Known gaps“). Sie heißt
@@ -340,9 +397,13 @@ def check(name, fn, results, immer=False, bekannt=False, nach=None):
     finally:
         IN_CHECK = False
     # Meldungen bis zur nächsten Prüfung stammen aus deren Vorbereitung (bei --only teils übersprungen)
-    mark_check("nach " + name)
+    konto = mark_check("nach " + name, zeit=True)
     LAST_END = time.time()
     DURATIONS.append((LAST_END - start, name))
+    if SCHLAF[0]:
+        konto["time.sleep"] = [SCHLAF[0], round(SCHLAF[1] * 1000)]
+        SCHLAF[:] = [0, 0.0]
+    ZEITKONTO.append((name, LAST_END - start, konto))
     # Rechner ohne Grafikkarte (HALO_FRAMES_WARN=1, Windows-Job auf GitHub): Prüfungen, die am Bildtakt hängen
     # (flüssig, verlorene Bilder, Bildzeiten), nur als Warnung – Bewegungsabläufe (Sprung, Endplatz) bleiben Fehler
     if not ok and FRAMES_WARN and FRAME_CHECK.search(name):
@@ -1175,6 +1236,7 @@ def main():
             return
         KONSOLE_DUNKEL = bool(args.dark)
         konsole_start(m)
+        schlaf_zaehlen()
         LAST_END = started = time.time()
         CHECK_M = m
         try:
@@ -1190,9 +1252,10 @@ def main():
         for sec, name in sorted(DURATIONS, reverse=True)[:10]:
             print(f"  {sec:5.1f} s  {name[:90]}", flush=True)
         if isinstance(full, dict):
-            print(f"ruhig() bis zur Höchstzeit (frühere feste Pause): {sum(full.values())}×, aufgehalten durch (Grund ⟵ Prüfung):", flush=True)
-            for why, n in sorted(full.items(), key=lambda x: -x[1])[:15]:
+            print(f"ruhig() bis zur Höchstzeit (frühere feste Pause): {sum(full.values())}×, aufgehalten durch (Grund ⟵ Prüfung, alle):", flush=True)
+            for why, n in sorted(full.items(), key=lambda x: -x[1]):
                 print(f"  {n:4d}×  {why[:160]}", flush=True)
+        print("\n".join(zeitkonto_zeilen(ZEITKONTO, sum(d for _, d, _ in ZEITKONTO))), flush=True)
         # mit --teil nur in Teil 1 (dieselben Bilder in jedem Teil brächten nichts, kosten nur Zeit)
         if args.shots and (not TEIL or TEIL[0] == 1):
             mark_check("Screenshots")

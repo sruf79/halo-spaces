@@ -31,7 +31,7 @@ neu() {   # frische Umgebung je Fall: Nachtlauf fertig, Dienstag 1.12.2026 09:30
     HALO_TMUX=$T/tmux HALO_PAUSEN_DATEI=$T/n/pausen.txt HALO_UEBERSPRUNGEN_LOG=$T/n/uebersprungen.log \
     HALO_ORGA_DIR=$T/orga HALO_DIRECTOR_DIR=$T/director HALO_INSPECTOR_DIR=$T/inspector HALO_DESIGNER_DIR=$T/designer \
     HALO_GITHUB_DIR=$T/github HALO_LEEREN_OHNE_PS=1 HALO_LEEREN_BELEGT=1 HALO_VOLLDAMPF_DATEI=$T/n/volldampf.txt \
-    HALO_VOLLDAMPF_BEENDET=$T/n/volldampf-beendet.txt HALO_WOCHENANKER=$T/n/wochenanker.txt HALO_IN_ARBEIT=$T/n/in-arbeit.tsv HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
+    HALO_VOLLDAMPF_BEENDET=$T/n/volldampf-beendet.txt HALO_WOCHENANKER=$T/n/wochenanker.txt HALO_TERMINE=$T/n/termine.txt HALO_IN_ARBEIT=$T/n/in-arbeit.tsv HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
     HALO_LEEREN_ZEIT="2026-12-01 09:30 2" HALO_LEEREN_SITZUNGEN=orga HALO_PUSH_TROCKEN=1 HALO_HANDELN_LOG=$T/n/handeln.log
   unset TMUX_STUMM HALO_LEEREN_RUHE HALO_JETZT
   : > $T/b/2026-12-01-nachtlauf.md
@@ -228,6 +228,20 @@ pruefe "Board-Eintrag in Arbeit der Sitzung: wartet (Bedingung 5)" '! getippt'
 print -r -- "1796344351	PVTI_x	Mail: Probe	1,99999999	main	/ordner" > $HALO_IN_ARBEIT
 lauf --scharf
 pruefe "Board-Eintrag einer anderen Sitzung: geleert" 'zeile "geleert orga"'
+
+neu; sitz orga idle 3600; export HALO_TERMINE=$T/n/termine.txt
+print -r -- "2026-12-01T17:00+01:00	orga	Bericht an director	Probe	offen" > $HALO_TERMINE
+print -r -- "2026-12-01T08:00+01:00	neon	fremder Termin	Probe	offen" >> $HALO_TERMINE
+lauf --scharf
+pruefe "offener Termin der Sitzung heute: wartet (Bedingung 6)" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
+pruefe "offener Termin: Grund im Protokoll" 'zeile "übersprungen orga offener Termin heute: 01.12. 17:00 orga: Bericht an director"'
+neu; sitz orga idle 3600; export HALO_TERMINE=$T/n/termine.txt
+print -r -- "2026-12-01T17:00+01:00	orga	Bericht an director	Probe	erledigt 08:00" > $HALO_TERMINE
+print -r -- "2026-12-02T09:00+01:00	orga	morgen	Probe	offen" >> $HALO_TERMINE
+print -r -- "2026-12-01T09:00+01:00	neon	fremder Termin	Probe	offen" >> $HALO_TERMINE
+lauf --scharf
+pruefe "Termin erledigt, morgen oder fremd: geleert" 'zeile "geleert orga"'
 
 neu; sitz orga idle 3600; export TMUX_STUMM=1
 lauf --scharf

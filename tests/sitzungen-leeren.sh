@@ -209,6 +209,14 @@ board_grund() {   # <pid>
   awk -F'\t' -v p=$1 '{ n = split($4, k, ","); for (i = 1; i <= n; i++) if (k[i] == p) { print "hält Board-Eintrag in Arbeit: " substr($3, 1, 60); exit } }' $datei
 }
 
+# offener Termin der Sitzung heute (Fable 1.12.2026 Bedingung 6; ~/halo-nacht/termine.txt, termine_offen aus
+# lauf-hilfen.zsh): bis der Termin abgehakt ist, nicht leeren. Leer = frei.
+termin_grund() {   # <Name> <Tag JJJJ-MM-TT>
+  local z=$(date -j -f %F $2 +%z 2>/dev/null || date -d $2 +%z); z=${z[1,3]}:${z[4,5]}
+  local morgen=$(date -j -v+1d -f %F $2 +%F 2>/dev/null || date -d "$2 + 1 day" +%F)
+  termine_offen ${2}T00:00$z ${morgen}T00:00$z | awk -v n="$1" '{ w = $3; sub(/:$/, "", w) } w == n { print "offener Termin heute: " $0; exit }'
+}
+
 # Merkliste der übrigen Sitzungen (Fable 1.12.2026 B3 und Bedingung 7, Maintainer 1.12.2026 „7. ja“: jede Sitzung
 # führt offene Zusagen im Abschnitt „Offen“): eine Zeile mit dem heutigen Datum (z. B. „4.12.“) ohne „erledigt“,
 # „entfällt“ oder „Stand“ hält auf. Gelesen werden offen.md (ganz) und stand.md (Abschnitt „Offen“) im Ordner der
@@ -264,6 +272,7 @@ sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
   g=$(abgekoppelt_grund); [[ -n $g ]] && { print -r -- $g; return }
   g=$(ordner_grund $INFO[5]); [[ -n $g ]] && { print -r -- $g; return }
   g=$(board_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
+  g=$(termin_grund $name $2); [[ -n $g ]] && { print -r -- $g; return }
   g=$(stand_grund $name); [[ -n $g ]] && { print -r -- $g; return }
   merkliste_grund $name $2
 }

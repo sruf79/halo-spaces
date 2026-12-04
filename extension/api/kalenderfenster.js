@@ -843,7 +843,10 @@ class EnhancerKalender {
       const reveal = () => panel.style.removeProperty("opacity");
       panel.__mcReplace = () => {
         panel.removeEventListener("popupshown", panel.__mcReplace);
-        const height = panel.getOuterScreenRect().height;
+        // Höhe aus dem Layout: die Fenstergröße (getOuterScreenRect) kommt unter Linux erst einige Bilder später an,
+        // beim ersten Öffnen (noch keine Höhe vom letzten Mal) stand das Fenster sonst kurz tiefer und rückte nach
+        const measure = () => Math.max(panel.getOuterScreenRect().height, panel.getBoundingClientRect().height);
+        const height = measure();
         if (height) {
           panel.__mcHeight = height;
         }
@@ -854,37 +857,42 @@ class EnhancerKalender {
           panel.moveTo(at.x, at.y);
         }
         tipAt(again);
-        // erst zeigen, wenn Höhe und Stelle stehen: beim ersten Öffnen (noch keine Höhe vom letzten Mal) wächst der
-        // Inhalt unter Linux noch einige Bilder nach popupshown, und moveTo kommt verzögert an – sonst stand das
-        // Fenster kurz tiefer und rückte dann nach oben. Wächst es noch, mit der neuen Höhe neu setzen
+        // erst zeigen, wenn Höhe und Stelle stehen (moveTo kommt unter Linux verzögert an); wächst der Inhalt noch,
+        // mit der neuen Höhe neu setzen
         const t0 = Date.now();
-        let last = height, same = 0;
+        let last = height, same = 0, ticks = 0;
         const settle = () => {
-          const o = panel.getOuterScreenRect();
-          if (o.height && o.height == last) {
+          ticks++;
+          if (panel.state != "open") {
+            reveal();
+            return;
+          }
+          const h = measure(), o = panel.getOuterScreenRect();
+          if (h && h == last) {
             same++;
           } else {
             same = 0;
-            last = o.height;
+            last = h;
           }
-          const want = o.height ? place(o.height) : at;
+          const want = h ? place(h) : at;
           if (want.x != at.x || want.y != at.y) {
             at = want;
             panel.__mcPlaced = at;
-            panel.__mcHeight = o.height;
+            panel.__mcHeight = h;
             panel.moveTo(at.x, at.y);
             tipAt(at);
             same = 0;
           }
           const there = Math.abs(Math.round(o.x) - at.x) <= 1 && Math.abs(Math.round(o.y) - at.y) <= 1;
-          if ((there && same >= 2) || Date.now() - t0 > 400) {
+          if ((there && same >= 2) || Date.now() - t0 > 700) {
             reveal();
           } else {
             w.requestAnimationFrame(settle);
           }
         };
         w.requestAnimationFrame(() => w.requestAnimationFrame(settle));
-        w.setTimeout(reveal, 500); // (verdecktes Fenster: ohne Bilder)
+        // verdecktes Fenster: ohne Bilder läuft settle nicht
+        w.setTimeout(() => ticks || reveal(), 300);
       };
       panel.addEventListener("popupshown", panel.__mcReplace);
       panel.openPopupAtScreen(at.x, at.y, false);

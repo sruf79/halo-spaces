@@ -24,11 +24,12 @@ fi
 E
 chmod +x $T/tmux
 neu() {   # frische Umgebung je Fall: Nachtlauf fertig, Dienstag 1.12.2026 09:30
-  rm -rf $T/n $T/b $T/a $T/c $T/repo $T/tmux.args
-  mkdir -p $T/n $T/b $T/a $T/c/sessions $T/c/projects/-ordner $T/repo/.claude
+  rm -rf $T/n $T/b $T/a $T/c $T/repo $T/tmux.args $T/orga $T/director
+  mkdir -p $T/orga $T/director $T/n $T/b $T/a $T/c/sessions $T/c/projects/-ordner $T/repo/.claude
   export T_DIR=$T K_ALT K_NEU HALO_NACHT_DIR=$T/n HALO_BERICHTE_DIR=$T/b HALO_NEON_STAND=$T/a HALO_CLAUDE_DIR=$T/c \
     HALO_TMUX=$T/tmux HALO_PAUSEN_DATEI=$T/n/pausen.txt HALO_UEBERSPRUNGEN_LOG=$T/n/uebersprungen.log \
-    HALO_LEEREN_OHNE_PS=1 HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
+    HALO_ORGA_DIR=$T/orga HALO_DIRECTOR_DIR=$T/director HALO_INSPECTOR_DIR=$T/inspector HALO_DESIGNER_DIR=$T/designer \
+    HALO_GITHUB_DIR=$T/github HALO_LEEREN_OHNE_PS=1 HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
     HALO_LEEREN_ZEIT="2026-12-01 09:30 2" HALO_LEEREN_SITZUNGEN=orga HALO_PUSH_TROCKEN=1 HALO_HANDELN_LOG=$T/n/handeln.log
   unset TMUX_STUMM HALO_LEEREN_RUHE HALO_JETZT
   : > $T/b/2026-12-01-nachtlauf.md
@@ -128,6 +129,30 @@ pruefe "neon: Grund nennt die Nummer" 'zeile "übersprungen neon offener Auftrag
 neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600; rm $T/repo/.claude/settings.json
 lauf --scharf
 pruefe "neon: ohne SessionStart-Hook kein Leeren" '! getippt'
+
+neu; sitz orga idle 3600
+printf '%s\n' "# orga" "| Wann | Was |" "| Do 3.12. | gestern |" "| ERLEDIGT 1.12. | fertig |" > $T/orga/offen.md
+printf '%s\n' "## Offen" "| 2.12. | morgen |" "## Erledigt" "| 1.12. | alter Punkt |" > $T/orga/stand.md
+lauf --scharf
+pruefe "orga: Merkliste ohne heutiges Offenes, geleert (B3)" 'zeile "geleert orga"'
+neu; sitz orga idle 3600
+printf '%s\n' "## Offen" "| Di 1.12. 12:00 | Antwort an director |" > $T/orga/stand.md
+lauf --scharf
+pruefe "orga: heute Offenes in stand.md (Abschnitt Offen) hält auf (Bedingung 7)" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
+pruefe "orga: Grund nennt die Merkliste" 'zeile "übersprungen orga Merkliste .*/orga/stand.md nennt heute Offenes: | Di 1.12. 12:00"'
+neu; sitz orga idle 3600
+printf '%s\n' "## Erledigt" "| 1.12. | fertig ohne Wort |" "## Offen" "| 11.12. | später |" "| 01.12. | Stand: 09:00 übergeben |" > $T/orga/stand.md
+lauf --scharf
+pruefe "orga: heutiges Datum nur außerhalb von Offen oder mit Stand, 11.12. ist nicht 1.12." 'zeile "geleert orga"'
+neu; export HALO_LEEREN_SITZUNGEN=director; sitz director idle 3600
+print -r -- "- Di 01.12.2026: Bericht an Maintainer zusagen" > $T/director/offen.md
+lauf --scharf
+pruefe "director: offen.md zählt ganz" '! getippt'
+neu; export HALO_LEEREN_SITZUNGEN=comms; sitz comms idle 3600
+printf '%s\n' "## Offen" "- 1.12. Issue #5 Antwort zugesagt" > $T/a/github-komm-stand.md
+HALO_LEEREN_ZEIT="2026-12-01 10:30 2" lauf --scharf
+pruefe "comms: github-komm-stand.md Abschnitt Offen hält auf" '! getippt'
 
 neu; export HALO_LEEREN_SITZUNGEN=comms; sitz comms idle 3600
 lauf --scharf

@@ -8,13 +8,16 @@
 #     wartet statt auf den Push-Lauf auf den letzten Lauf von Hand zum Commit (der Nachtlauf startet
 #     ihn mit `gh workflow run test.yml -f ziel=windows --ref main`, Job windows läuft nicht mehr bei
 #     Push); das Ergebnis richtet sich nur nach dem Job windows (windows-github zählt nicht)
-# Frühmeldung: Rot schon, solange der Lauf noch läuft – sobald ein Job oder ein Schritt (z. B. „Test hell“) gescheitert
-# ist oder halo_test.py auf neon eine FEHLER-Zeile in ~/halo-nacht/ci-laufend-<Lauf>-<Versuch>.log geschrieben hat
-# (die Datei wird alle 10 s gelesen, GitHub jede Minute). Der Lauf selbst läuft zu Ende (bis dahin keine eigenen
-# Testläufe auf neon, Runner.Worker).
+# Frühmeldung (Schalter, Standard aus: nur mit der Datei ~/halo-nacht/fruehmeldung-an; ohne sie wie früher Rot erst nach
+# Ende des Laufs): Rot schon, solange der Lauf noch läuft – sobald ein Job oder ein Schritt (z. B. „Test hell“)
+# gescheitert ist oder halo_test.py auf neon eine FEHLER-Zeile in ~/halo-nacht/ci-laufend-<Lauf>-<Versuch>.log
+# geschrieben hat (die Datei wird alle 10 s gelesen, GitHub jede Minute). Einmal je Lauf und Versuch (Marke
+# ci-laufend-<Lauf>-<Versuch>.gemeldet): ein erneuter Aufruf wartet wie sonst aufs Ende (Exitcode 2, dann Ergebnis).
+# Der Lauf selbst läuft zu Ende (bis dahin keine eigenen Testläufe auf neon, Runner.Worker).
+# HALO_CI_WARTEN_PFAD: Ordner vor allen anderen im Suchpfad (nur für den Logik-Test, nachgebautes gh)
 # Exitcode: 0 grün (oder kein Lauf nötig, tests/ci-noetig.sh), 1 rot (auch Frühmeldung), 2 läuft noch, 3 abgebrochen, 4 kein Lauf zum Commit
 emulate -L zsh
-path=(/opt/homebrew/bin /usr/local/bin $path)
+path=(${HALO_CI_WARTEN_PFAD:+$HALO_CI_WARTEN_PFAD} /opt/homebrew/bin /usr/local/bin $path)
 R=sruf79/halo-spaces
 EVENT=push WINDOWS=
 [[ $1 == --windows ]] && { WINDOWS=1 EVENT=workflow_dispatch; shift }
@@ -29,10 +32,13 @@ jobs_zeilen() {
 }
 
 NACHT=~/halo-nacht
-[[ -d $NACHT ]] && find $NACHT -maxdepth 1 -name 'ci-laufend-*.log' -mtime +7 -delete 2>/dev/null
+FRUEH_AN=; [[ -e $NACHT/fruehmeldung-an ]] && FRUEH_AN=1
+[[ -d $NACHT ]] && find $NACHT -maxdepth 1 -name 'ci-laufend-*' -mtime +7 -delete 2>/dev/null
 
 # Frühmeldung: Rot melden, obwohl der Lauf noch läuft, und mit Exitcode 1 enden ($1 Ursache)
 frueh_rot() {
+  [[ -z $FRUEH_AN || -e ${FRUEH%.log}.gemeldet ]] && return 0  # Schalter aus oder schon gemeldet: aufs Ende warten
+  : > ${FRUEH%.log}.gemeldet
   [[ -n $WINDOWS ]] && print -n "Windows-"
   print "CI-Lauf $RUN für ${SHA:0:7}: rot (Frühmeldung: $1; der Lauf läuft noch zu Ende, bis dahin keine eigenen Testläufe auf neon) (https://github.com/$R/actions/runs/$RUN)"
   jobs_zeilen $RUN
@@ -59,12 +65,15 @@ while true; do
         --jq '"\(.status) \(.conclusion) \((((.updatedAt | fromdate) - (.createdAt | fromdate)) / 60 | floor)) \(.attempt)"' 2>/dev/null)
       [[ ${INFO%% *} == completed ]] && break
       [[ -n $INFO ]] && VERSUCH=${INFO##* } && FRUEH=$NACHT/ci-laufend-$RUN-$VERSUCH.log
-      # gescheiterte Jobs bzw. Schritte des laufenden Versuchs („<Job-ID> <Name>“; mit --windows nur der Job windows)
-      GESCHEITERT=$(NUR_WINDOWS=$WINDOWS gh run view $RUN -R $R --json jobs --jq '.jobs[]
-          | select(env.NUR_WINDOWS == "" or .name == "windows")
-          | select(.conclusion == "failure" or any(.steps[]?; .conclusion == "failure"))
-          | "\(.databaseId) \(.name)\(if .status == "completed" then "" else " (läuft)" end)"' 2>/dev/null)
-      [[ -n $GESCHEITERT ]] && frueh_rot "gescheitert: ${(j:, :)${(f)GESCHEITERT}#* }"
+      # gescheiterte Jobs bzw. Schritte des laufenden Versuchs („<Job-ID> <Name>“; mit --windows nur der Job windows),
+      # nur mit eingeschalteter Frühmeldung und noch nicht gemeldet
+      if [[ -n $FRUEH_AN && -n $FRUEH && ! -e ${FRUEH%.log}.gemeldet ]]; then
+        GESCHEITERT=$(NUR_WINDOWS=$WINDOWS gh run view $RUN -R $R --json jobs --jq '.jobs[]
+            | select(env.NUR_WINDOWS == "" or .name == "windows")
+            | select(.conclusion == "failure" or any(.steps[]?; .conclusion == "failure"))
+            | "\(.databaseId) \(.name)\(if .status == "completed" then "" else " (läuft)" end)"' 2>/dev/null)
+        [[ -n $GESCHEITERT ]] && frueh_rot "gescheitert: ${(j:, :)${(f)GESCHEITERT}#* }"
+      fi
     fi
     if [[ -z $RUN && -z $WINDOWS ]]; then
       # Kein Lauf, weil seit dem letzten grün getesteten Stand nichts Thunderbird direkt

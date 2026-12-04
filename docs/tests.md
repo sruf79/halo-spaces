@@ -118,9 +118,13 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   Frühmeldung (seit 4.12.2026): In CI-Jobs auf neon (Mac, Windows-VM) schreibt
   `halo_test.py` jede FEHLER-Zeile sofort nach
   `~/halo-nacht/ci-laufend-<Lauf>-<Versuch>.log` (von Hand:
-  `HALO_FRUEHMELDUNG=<datei>`); `tests/ci-warten.sh` meldet damit Rot
-  (Exitcode 1), sobald die erste FEHLER-Zeile da ist oder ein Job bzw. Schritt
-  gescheitert ist, auch wenn der Lauf noch läuft. Er läuft trotzdem zu Ende.
+  `HALO_FRUEHMELDUNG=<datei>`). Nur wenn `~/halo-nacht/fruehmeldung-an`
+  existiert (Schalter, Standard aus; director 4.12.2026), meldet
+  `tests/ci-warten.sh` damit Rot (Exitcode 1), sobald die erste FEHLER-Zeile
+  da ist oder ein Job bzw. Schritt gescheitert ist, auch wenn der Lauf noch
+  läuft – einmal je Lauf und Versuch, ein erneuter Aufruf wartet aufs Ende.
+  Ohne die Datei Rot wie bisher erst nach Ende des Laufs. Der Lauf läuft in
+  jedem Fall zu Ende.
   Geänderte Prüfungen vorab (seit 4.12.2026, Werkzeug, keine Pflicht):
   `python3 tests/geaenderte_pruefungen.py [--basis origin/main]` nennt die
   neuen und geänderten Prüfungen eines Stands (Abschnitt samt Vorbereitung,

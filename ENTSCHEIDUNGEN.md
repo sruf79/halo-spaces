@@ -1306,3 +1306,4 @@ Herkunft jeweils: Maintainer im Gespräch mit director (bzw. orga), über diese 
 ## 4.12.2026: Wortlaut des Maintainers (direkt in neon)
 
 - **Nachtlauf liest die Übergabe** (Maintainer direkt in neon, 4.12.2026 ca. 08:20, wörtlich): „Ausnahme von der Ablauf-Ruhe: Der Nachtlauf-Auftrag liest ab sofort die neueste ~/halo-nacht/uebergabe-*.md; ihre Punkte gehen nach Regel 0 vor allen anderen Einträgen.“ Umsetzung: `tests/nachtlauf-auftrag.md` Schritt 1a Punkt 0. Auslöser: Der Nachtlauf 4.12. hat die Übergabe vom 3.12. nicht befolgt, weil nichts im Auftrag sie nannte.
+- **Tagesroutine liest die Übergabe** (Maintainer direkt in neon, 4.12.2026 ca. 08:25, wörtlich): „Ausnahme von der Ablauf-Ruhe: Auch der Tagesroutine-Auftrag liest ab sofort die neueste ~/halo-nacht/uebergabe-*.md; ihre Punkte gehen nach Regel 0 vor allen anderen Einträgen, soweit Modell und Sparmodus sie erlauben.“ Umsetzung: `tests/tagesroutine-auftrag.md` Regel 1-0.

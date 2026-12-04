@@ -79,13 +79,15 @@ if [[ -z "$SKIP_TESTS" && -z "$FORCE_TESTS" && -z "$HOTFIX" ]] && command -v gh 
       if tests/ci-noetig.sh "$SHA" HEAD; then
         break                              # Code seit dem grünen Lauf geändert
       fi
-      # vollständig: Linux (3 Kanäle, je zwei Hälften „linux (<kanal>, 1/2)“ und „…, 2/2“, dazu Job teile; ältere Läufe
-      # ungeteilt „linux (<kanal>)“) und mac gelaufen (nicht übersprungen), kein gezielter Lauf von Hand
+      # vollständig: Linux (3 Kanäle, je vier Teile „linux (<kanal>, 1/4)“ bis „…, 4/4“, dazu Job teile; ältere Läufe
+      # mit zwei Hälften „…, 1/2“ und „…, 2/2“ oder ungeteilt „linux (<kanal>)“) und mac gelaufen (nicht übersprungen),
+      # kein gezielter Lauf von Hand
       # (Windows-Läufe von Hand sind gezielt und werden hier übersprungen)
       gh run view "$RUN" -R "$GITHUB_REPO" --json jobs --jq '(any(.jobs[]; .name == "mac" and .conclusion == "success")
           and ([.jobs[] | select(.name | startswith("linux")) | select(.conclusion == "success") | .name]
-               | (length == 6 and all(test(", [12]/2\\)$"))) or (length == 3 and all(test(",") | not)))
-          and ((any(.jobs[]; .name | test(", [12]/2\\)$")) | not) or any(.jobs[]; .name == "teile" and .conclusion == "success"))
+               | (length == 12 and all(test(", [1-4]/4\\)$"))) or (length == 6 and all(test(", [12]/2\\)$")))
+                 or (length == 3 and all(test(",") | not)))
+          and ((any(.jobs[]; .name | test(", [0-9]+/[0-9]+\\)$")) | not) or any(.jobs[]; .name == "teile" and .conclusion == "success"))
           and (any(.jobs[]; .name == "changes" and any(.steps[]?; .name == "Gezielter Lauf" and .conclusion == "success")) | not))' \
         | grep -q true || continue
       windows_lauf "$SHA" \

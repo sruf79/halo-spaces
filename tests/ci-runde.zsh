@@ -11,9 +11,10 @@
 #
 # Begriffe (über die Job-Ergebnisse, nie über die Gesamt-Conclusion – ein Lauf mit lauter
 # übersprungenen Jobs, z. B. reiner Release-Commit, endet auch mit „success“):
-#   Testjobs     linux (release, 1/2), linux (release, 2/2), dasselbe für beta und esr, teile, mac, windows
-#                (windows-github nicht: Versuchsjob mit continue-on-error); Läufe vor der Teilung des Linux-Tests
-#                (Workflow ohne „, 1/2“ im Namen) mit linux (release), linux (beta), linux (esr), mac, windows
+#   Testjobs     linux (release, 1/4) bis linux (release, 4/4), dasselbe für beta und esr, teile, mac, windows
+#                (windows-github nicht: Versuchsjob mit continue-on-error); Läufe vom 29.11. bis 4.12.2026 mit zwei
+#                Hälften „, 1/2“ und „, 2/2“; Läufe vor der Teilung des Linux-Tests (ohne „, k/n“ im Namen) mit
+#                linux (release), linux (beta), linux (esr), mac, windows
 #   Windows      läuft nicht mehr bei Push, sondern im Lauf von Hand (ziel=alle) bzw. im Windows-Lauf
 #                des Nachtlaufs (ziel=windows, gezielt, ohne „Nur Teil der Prüfungen“). Ein Lauf ohne
 #                eigenen Job windows zählt als Vollrunde bzw. grün nur, wenn ein solcher Windows-Lauf
@@ -36,9 +37,11 @@ CI_TROCKEN=${CI_TROCKEN:-}
 
 # Eingabe jedes Programms ist die Liste aller Läufe ($alle, für den Windows-Lauf zum selben Commit)
 CI_JQ='. as $alle |
-# Linux geteilt (je Kanal zwei Hälften und Job teile, test.yml), ältere Läufe ungeteilt – erkennbar am Jobnamen
+# Linux geteilt (je Kanal vier Teile, bis 4.12.2026 zwei Hälften, und Job teile, test.yml), ältere Läufe ungeteilt –
+# erkennbar am Jobnamen; die Zahl der Teile steht im Namen („, k/n)“)
 def geteilt: any(.jobs[]?; .name | test("^linux \\([a-z]+, [0-9]+/[0-9]+\\)$"));
-def kernjobs: if geteilt then [("release", "beta", "esr") as $k | (1, 2) as $t | "linux (\($k), \($t)/2)"] + ["teile", "mac"]
+def teilzahl: [.jobs[]? | .name | capture("^linux \\([a-z]+, [0-9]+/(?<n>[0-9]+)\\)$")? | .n | tonumber] | max // 2;
+def kernjobs: if geteilt then (teilzahl as $n | [("release", "beta", "esr") as $k | range(1; $n + 1) as $t | "linux (\($k), \($t)/\($n))"]) + ["teile", "mac"]
               else ["linux (release)", "linux (beta)", "linux (esr)", "mac"] end;
 def testjobs: kernjobs + ["windows"];
 def job($n): [.jobs[]? | select(.name == $n)][0];

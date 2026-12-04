@@ -372,8 +372,8 @@ rot() {   # <Lauf-ID>
     ci_laeufe_holen $laeufe 40 || { melde "  Läufe der Nacht nicht lesbar – ohne Prüfung auf Reparatur"; nacht_bis= }
   fi
   for name in $namen; do
-    # „linux (release), linux (esr), linux (beta)“ → „linux“ (ebenso geteilt: „linux (release, 1/2), linux (esr, 1/2), …“ –
-    # eine Prüfung läuft je Kanal nur in einer Hälfte, steht also höchstens dreimal da)
+    # „linux (release), linux (esr), linux (beta)“ → „linux“ (ebenso geteilt: „linux (release, 1/4), linux (esr, 1/4), …“ –
+    # eine Prüfung läuft je Kanal nur in einem Teil, steht also höchstens dreimal da)
     jobs=${jobs_von[$name]}
     [[ $jobs == "linux ("*"), linux ("*"), linux ("*")"* ]] && jobs=${jobs/linux \(*\), linux \(*\), linux \(*\)/linux}
     zustand=rot notiz=

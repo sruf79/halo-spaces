@@ -40,6 +40,9 @@ lauf() {
     # Linux geteilt (test.yml seit 29.11.2026): je Kanal zwei Hälften, dazu Job teile; $r: Ergebnis von „linux (esr, 2/2)“
     def geteilt($r; $t; $m): [("release", "beta", "esr") as $k | (1, 2) as $n | "linux (\($k), \($n)/2)"
                                | j(.; (if . == "linux (esr, 2/2)" then $r else "success" end))] + [j("teile"; $t), j("mac"; $m), j("windows"; "success")];
+    # vier Teile je Kanal (test.yml seit 4.12.2026, Plan Prüfzeit Nr. 7); $r: Ergebnis von „linux (beta, 3/4)“
+    def viertel($r; $t; $m): [("release", "beta", "esr") as $k | (1, 2, 3, 4) as $n | "linux (\($k), \($n)/4)"
+                               | j(.; (if . == "linux (beta, 3/4)" then $r else "success" end))] + [j("teile"; $t), j("mac"; $m), j("windows"; "success")];
     ({gruen: testjobs("success"; "success"; "success"), macrot: testjobs("success"; "failure"; "success"),
       linuxrot: [j("linux (release)"; "success"), j("linux (beta)"; "failure"), j("linux (esr)"; "success"), j("mac"; "skipped"), j("windows"; "skipped")],
       release: testjobs("skipped"; "skipped"; "skipped"), gezielt: testjobs("skipped"; "success"; "skipped"),
@@ -47,11 +50,14 @@ lauf() {
       ohnewin: testjobs("success"; "success"; "skipped"), wingruen: testjobs("skipped"; "skipped"; "success"),
       winrot: testjobs("skipped"; "skipped"; "failure"), winteil: testjobs("skipped"; "skipped"; "success"),
       tgruen: geteilt("success"; "success"; "success"), thalbrot: geteilt("failure"; "skipped"; "skipped"),
-      tteilerot: geteilt("success"; "failure"; "success"), tohneteile: geteilt("success"; "success"; "success") | map(select(.name != "teile"))}[$art]) as $tj
+      tteilerot: geteilt("success"; "failure"; "success"), tohneteile: geteilt("success"; "success"; "success") | map(select(.name != "teile")),
+      vgruen: viertel("success"; "success"; "success"), vrot: viertel("failure"; "skipped"; "skipped"),
+      vohne4: viertel("success"; "success"; "success") | map(select(.name | test(", 4/4\\)$") | not))}[$art]) as $tj
     | {databaseId: $id, createdAt: $t, updatedAt: $t, status: (if $art == "laeuft" then "in_progress" else "completed" end),
        conclusion: ({gruen: "success", macrot: "failure", linuxrot: "failure", release: "success", gezielt: "success", wgrot: "success", laeuft: "",
                      ohnewin: "success", wingruen: "success", winrot: "failure", winteil: "success",
-                     tgruen: "success", thalbrot: "failure", tteilerot: "failure", tohneteile: "success"}[$art]),
+                     tgruen: "success", thalbrot: "failure", tteilerot: "failure", tohneteile: "success",
+                     vgruen: "success", vrot: "failure", vohne4: "success"}[$art]),
        event: $ev, headSha: $sha, displayTitle: "Lauf \($id) \($art)",
        jobs: ([{name: "changes", conclusion: "success", status: "completed",
                 steps: (if ($art | IN("gezielt", "wingruen", "winrot", "winteil")) then [{name: "Gezielter Lauf", conclusion: "success"}] else [{name: "Gezielter Lauf", conclusion: "skipped"}] end)
@@ -127,6 +133,13 @@ lauf 47 3 tteilerot | daten
 pruefe "geteilt: Job teile rot → rot, nicht grün" '[[ $(ci_einstufen $T/d.json | grep "^47 ") == "47 rot"* ]] && ! ci_tage_seit_gruen $T/d.json'
 lauf 48 3 tohneteile | daten
 pruefe "geteilt: ohne Job teile nicht grün" '! ci_tage_seit_gruen $T/d.json && ! ci_vollrunde_24h $T/d.json'
+# 8d. vier Teile je Kanal („linux (<kanal>, 1/4)“ bis „…, 4/4“, Plan Prüfzeit Nr. 7): alle zwölf Teile, teile und mac zählen
+lauf 49 3 vgruen | daten
+pruefe "vier Teile: alle zwölf, teile und mac grün → grün und Vollrunde" '[[ $(ci_einstufen $T/d.json | grep "^49 ") == "49 grün"* && $(ci_vollrunde_24h $T/d.json) == 49 ]]'
+lauf 50 3 vrot | daten
+pruefe "vier Teile: ein Teil rot → rot, keine Vollrunde" '[[ $(ci_einstufen $T/d.json | grep "^50 ") == "50 rot"* ]] && ! ci_vollrunde_24h $T/d.json'
+lauf 51 3 vohne4 | daten
+pruefe "vier Teile: fehlt ein Teil je Kanal, nicht grün" '! ci_tage_seit_gruen $T/d.json && ! ci_vollrunde_24h $T/d.json'
 
 # 9. nach 04:30 nicht neu starten (Grenze in Wiener Zeit)
 lauf 12 26 gruen | daten

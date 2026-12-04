@@ -148,22 +148,24 @@ jobs:
           ONLY: ${{ inputs.only }}
         run: echo "Nur Prüfungen „$ONLY“ – zählt nicht als vollständiger Windows-Lauf"
 
-  # Je Kanal zwei Jobs „linux (<kanal>, 1/2)“ und „linux (<kanal>, 2/2)“: jeder führt die Hälfte der Prüfungen aus
-  # (halo_test.py --teil, Zuordnung nach dem Namen), zusammen jede genau einmal – das prüft danach der Job teile.
-  # Die Jobnamen lesen release.sh (6 grüne linux-Jobs), tests/ci-runde.zsh (kernjobs) und tests/ci-waechter.sh.
+  # Je Kanal vier Jobs „linux (<kanal>, 1/4)“ bis „linux (<kanal>, 4/4)“: jeder führt ein Viertel der Prüfungen aus
+  # (halo_test.py --teil, Zuordnung nach dem Namen), zusammen jede genau einmal – das prüft danach der Job teile
+  # (Plan Prüfzeit Nr. 7, Fable 4.12.2026 im Auftrag des Maintainers).
+  # Die Jobnamen lesen release.sh (12 grüne linux-Jobs), tests/ci-runde.zsh (kernjobs) und tests/ci-waechter.sh.
   linux:
-    name: linux (${{ matrix.channel }}, ${{ matrix.teil }}/2)
+    name: linux (${{ matrix.channel }}, ${{ matrix.teil }}/4)
     needs: changes
     if: needs.changes.outputs.test == 'true' && needs.changes.outputs.linux != '[]'
     runs-on: ubuntu-24.04
-    # ungeteilt dauerte ein Testlauf rund 35 Minuten (Stand 28.11.2026, rund 600 Prüfungen), eine Hälfte rund 18;
-    # die Grenzen (Testschritt 45, Job 60) bleiben vorerst wie bei der Notlösung vom 29.11.2026
+    # ungeteilt dauerte ein Testlauf rund 35 Minuten (Stand 28.11.2026, rund 600 Prüfungen), eine Hälfte 18 bis 22
+    # (4.12.2026, 643 Prüfungen), ein Viertel erwartet rund 10 bis 13; die Grenzen (Testschritt 45, Job 60) bleiben
+    # vorerst wie bei der Notlösung vom 29.11.2026
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         channel: ${{ fromJSON(needs.changes.outputs.linux) }}
-        teil: [1, 2]
+        teil: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v6
 
@@ -183,7 +185,7 @@ jobs:
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --teil "${{ matrix.teil }}/2" --shots shots --tb-log shots/thunderbird.log ${ONLY:+--only "$ONLY"}
+        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --teil "${{ matrix.teil }}/4" --shots shots --tb-log shots/thunderbird.log ${ONLY:+--only "$ONLY"}
 
       - name: Screenshots
         if: always()
@@ -193,7 +195,7 @@ jobs:
           path: shots/
           if-no-files-found: ignore
 
-  # Beide Hälften zusammen = alle Prüfungen: je Kanal liegt aus jedem Teil die Liste teil-<k>-von-2.json (gelaufen und
+  # Alle vier Teile zusammen = alle Prüfungen: je Kanal liegt aus jedem Teil die Liste teil-<k>-von-4.json (gelaufen und
   # den anderen Teilen überlassen); rot, wenn eine Prüfung in keinem oder in zwei Teilen lief oder ein Teil fehlt.
   # Nur nach grünem linux (bei Rot fehlen Listen ohnehin oder sind unvollständig, der Lauf ist dann schon rot)
   teile:
@@ -227,7 +229,7 @@ jobs:
       - name: Logik-Tests (ohne Thunderbird)
         run: node --test tests/logik/*.test.mjs
 
-      - name: Aufteilung der Prüfungen (Anker, Hälften)
+      - name: Aufteilung der Prüfungen (Anker, vier Teile)
         run: python3 tests/teile_test.py
 
       - name: Adressen (Datenschutz)

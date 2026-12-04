@@ -11,6 +11,8 @@ name: Test
 # Workflow nicht (Entscheidung des Maintainers vom 6.11.2026, Wortlaut: „alle
 # änderungen, die nichts mit thunderbird direkt zu tun haben, benötigen keinen
 # ci lauf mehr“). Gleiche Liste in tests/ci-noetig.sh – bei Änderungen beide anpassen.
+# Daneben die Datumsreihe (.github/workflows/datumsreihe.yml, Plan Prüfzeit Nr. 8): Prüfungen mit Datumsbezug an
+# sieben Grenztagen, nur von Hand (workflow_dispatch), löst bei Push nichts aus.
 on:
   push:
     branches: [main, 'pruef/**']

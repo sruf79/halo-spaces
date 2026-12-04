@@ -20761,6 +20761,88 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Today-Pane: in Aufgaben, Adressbuch, Einstellungen und Chat springen Suchfeld-Kapsel (Lage, Breite), Knöpfe und Überschrift am Ende des Ein-/Ausblendens nicht nach, die Kapsel ändert ihre Breite stufenlos", today_tasks_end, results)
 
+    def today_end_breiten():
+        # Board „Today-Pane: am Ende der Animation springen alle Toolbar-Knöpfe …“: die übrigen Prüfungen messen je
+        # Bereich nur eine Fensterbreite. Hier mehrere schmale Breiten, je Bild Lage und Breite aller Einträge der Leiste
+        # und der Kapsel des Suchfelds (0,1 px genau): vom letzten Bild, in dem sich die Pane bewegt, bis zur Ruhe ändert
+        # sich nichts. Früher: Aufgaben bei 1100/1200 px, Ausblenden – das Suchfeld sprang erst am Ende von der Lupe auf
+        # volle Breite (84 px); Mail 1100–1220 px, Ausblenden – Leiste und Abstand nach „Verfassen“ sprangen am Ende um
+        # 1 px; wich die Breite der Pane von der an ihr gespeicherten ab (hier 320 statt 280 px), sprangen Suchfeld und
+        # Knöpfe am Ende des Einblendens um die Differenz. Mail in 60-px-Schritten statt 20 (Testzeit; die Fälle dazwischen verhielten sich gleich)
+        m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+        try:
+            res = m.js(r"""
+          const panel = d.getElementById("today-pane-panel"), btn = d.getElementById("mcTodayToggle");
+          if (!panel || !btn) return { skipped: true };
+          const w0 = w.outerWidth, h0 = w.outerHeight;
+          const R = e => { const r = e?.getBoundingClientRect(); return r?.width ? [Math.round(r.left * 10) / 10, Math.round(r.width * 10) / 10] : null; };
+          const kapsel = () => { const s = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]'); return R(s?.querySelector("global-search-bar")) || R(s); };
+          const sample = () => { const k = {}; for (const e of d.getElementById("unifiedToolbarContent").children) { const id = e.getAttribute("item-id") || e.id, r = R(e);
+              if (id && id != "spacer" && r && parseFloat(getComputedStyle(e).opacity) > 0.5) k[id] = r; }
+            k.kapsel = kapsel(); return { pw: Math.round(panel.getBoundingClientRect().width * 10) / 10, k }; };
+          const messen = async () => {
+            const frames = [sample()]; btn.click();
+            const t0 = performance.now();
+            while (performance.now() - t0 < 700) { await new Promise(r => w.requestAnimationFrame(r)); frames.push(sample()); }
+            await ruhig(400); const fin = sample();
+            let i = frames.length - 1; while (i > 0 && frames[i].pw == frames[i - 1].pw) i--;
+            let nach = 0, wer = null;
+            for (const f of [...frames.slice(i), fin]) for (const key of Object.keys(fin.k)) {
+              const a = f.k[key], b = fin.k[key]; if (!a || !b) continue;
+              const dd = Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])); if (dd > nach) { nach = Math.round(dd * 10) / 10; wer = key; } }
+            return { steps: i, open: fin.pw > 2, nach, wer };
+          };
+          const out = { visibility: d.visibilityState };
+          const fall = async (name, oeffnen, breite, vorbereiten) => {
+            await groesse(breite, h0, 1000); await oeffnen();
+            if (!w.TodayPane?.isVisible) { btn.click(); await ruhig(900); }
+            const aufheben = vorbereiten ? await vorbereiten() : null;
+            const o = out[name] = { breite: w.outerWidth };
+            o.aus = await messen(); await ruhig(300); o.ein = await messen();
+            if (aufheben) { aufheben(); await ruhig(600); }
+          };
+          // Startseite des Kontos (ohne Mailliste und Leseansicht): mit geöffneter Mail steht das Fenster schon an seiner
+          // Mindestbreite und erreicht die schmalen Breiten nicht (wie „Today-Pane: Ein-/Ausblenden flüssig …“)
+          await toMail(); let vorher = null; { const a3 = tm.currentAbout3Pane, f = a3?.gFolder;
+            if (f && !f.isServer) { vorher = { uri: f.URI, sel: a3.threadTree?.selectedIndex ?? -1 }; a3.displayFolder(f.server.rootFolder.URI); await until(() => a3.gFolder?.isServer, 5000); await ruhig(800); } }
+          const aufgaben = async () => { tm.openTab("tasks", {}); await ruhig(1500); };
+          for (const b of [1100, 1200]) await fall("tasks " + b, aufgaben, b);
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          await toMail(); await ruhig(600);
+          for (let b = 1100; b <= 1220; b += 60) await fall("mail " + b, async () => {}, b);
+          // (ab hier wieder Ordner und Auswahl von vorher, mit Mailliste: ohne sie trat der Sprung unten nicht auf)
+          await groesse(1728, h0, 1000);
+          if (vorher) { const a3 = tm.currentAbout3Pane; a3.displayFolder(vorher.uri); await until(() => a3.gFolder?.URI == vorher.uri && a3.gDBView, 5000);
+            if (vorher.sel >= 0 && a3.gDBView?.rowCount > vorher.sel) a3.threadTree.selectedIndex = vorher.sel; await ruhig(800); }
+          // Breite der Pane anders als die, die Thunderbird an ihr gespeichert hat (280 px): 320 px über ein eigenes
+          // Stilblatt, das wie die feste Breite von halo.spaces während der Animation (data-mc-anim) nicht gilt. Die
+          // Vorberechnung am Anfang des Einblendens maß früher erneut, während data-mc-anim schon stand, bekam die
+          // gespeicherte Breite, und am Ende sprangen Suchfeld und Knöpfe um die Differenz (gemessen 29–38 px)
+          await fall("mail 1728 pane 320", async () => {}, 1728, async () => {
+            // (Nutzer-Stilblatt mit höherer Spezifität: die feste Breite von halo.spaces ist selbst eins mit !important)
+            const uri = "data:text/css," + encodeURIComponent("#today-pane-panel#today-pane-panel:not([data-mc-anim]) { width: 320px !important; min-width: 320px !important; max-width: 320px !important; }");
+            // gespeicherte Breite wie nach Thunderbirds eigenem Einblenden: Attribut width und Breite an der Pane
+            const vor = [panel.style.getPropertyValue("width"), panel.style.getPropertyPriority("width")], vorAttr = panel.getAttribute("width");
+            panel.setAttribute("width", "280"); panel.style.setProperty("width", "280px");
+            w.windowUtils.loadSheetUsingURIString(uri, w.windowUtils.USER_SHEET); await ruhig(600); out.pane320 = Math.round(panel.getBoundingClientRect().width);
+            return () => { w.windowUtils.removeSheetUsingURIString(uri, w.windowUtils.USER_SHEET);
+              vorAttr == null ? panel.removeAttribute("width") : panel.setAttribute("width", vorAttr);
+              vor[0] ? panel.style.setProperty("width", ...vor) : panel.style.removeProperty("width"); }; });
+          await groesse(w0, h0, 1000);
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        if res.get("skipped"):
+            return True, "keine Today-Pane – übersprungen"
+        faelle = [k for k in res if k.startswith(("tasks", "mail"))]
+        if res.get("visibility") == "hidden" and all(res[f]["aus"]["steps"] <= 1 for f in faelle):
+            return True, "Testfenster verdeckt – übersprungen"
+        # (die Fenster erreichen ihre Breite wirklich; sonst maß die Prüfung unbemerkt ein breiteres Fenster)
+        ok = all(res[f]["breite"] <= int(f.split()[1]) + 2 for f in faelle) and all(res[f]["aus"]["open"] is False and res[f]["ein"]["open"] is True
+                 and all(res[f][p]["steps"] >= 4 and res[f][p]["nach"] <= 1 for p in ("aus", "ein")) for f in faelle)
+        return ok, f"{res}"
+    check("Today-Pane: bei schmalen Fenstern (Aufgaben 1100/1200 px, Mail 1100–1220 px) und abweichender Breite der Pane springen Suchfeld und Knöpfe der Leiste am Ende des Ein-/Ausblendens nicht nach", today_end_breiten, results)
+
     def drag_hide():
         # Trennlinien zuziehen: Kalender-Seitenleiste verschwindet schon beim Ziehen (ohne Animation) und kommt mit der
         # alten Breite wieder; Mail ohne Thunderbirds blauen Balken an der zugeklappten Trennlinie; Today-Pane fest

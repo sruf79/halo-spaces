@@ -1156,6 +1156,8 @@ class EnhancerKalender {
     if (!panel || panel.__mcAnimating) {
       return;
     }
+    // Nachgleiten vom letzten Mal (settleToolbar) beenden, bevor gemessen wird
+    panel.__mcSettleStop?.();
     const showing = !w.TodayPane?.isVisible;
     const startMode = panel.currentMode;
     // Lage und Breite von Suchfeld und Knöpfen rechts davon VOR dem Umschalten
@@ -1395,7 +1397,9 @@ class EnhancerKalender {
     // geschoben – in beide Richtungen gleich
     if (showing) {
       panel.__mcAnimating = false; // (sync misst sonst nicht)
+      panel.__mcFullW = full; // (die feste Breite gilt mit data-mc-anim nicht – nicht neu messen)
       w.__mcTodayTopSync?.();
+      delete panel.__mcFullW;
       panel.__mcAnimating = true;
       row?.removeAttribute("data-mc-tp-open");
     } else {
@@ -1530,6 +1534,9 @@ class EnhancerKalender {
         return;
       }
       const shown = showing == (k >= 1);
+      // Lage von Knöpfen und Suchfeld im letzten Bild (samt Verschiebung) – Ausgang für das Nachgleiten unten
+      const lastShown = shown == showing ? riders.map(li => (li.isConnected ? place(li) : null)) : null;
+      const lastSearchW = lastShown && toSearchW != null && searchLi.isConnected ? searchLi.getBoundingClientRect().width : null;
       delete panel.__mcReverse;
       for (const [prop, value, prio] of saved) {
         if (value) {
@@ -1600,8 +1607,73 @@ class EnhancerKalender {
           f();
         } catch {} // Kandidat fürs Protokoll: Neuanordnung der Toolbar fehlgeschlagen (Fenster schon geschlossen ist gewollt)
       }
+      // Sicherheitsnetz: Weicht die Neuanordnung jetzt von der Endlage ab, die am Anfang vorberechnet wurde und an der
+      // Knöpfe und Suchfeld im letzten Bild standen, gleitet der Rest in 120 ms nach statt zu springen (Board: auf dem
+      // Rechner des Maintainers sprangen am Ende alle Knöpfe, im Testprofil nicht nachstellbar). Mit
+      // extensions.mailcards.debug steht dann eine Zeile mit den Maßen im Protokoll (ohne Inhalte)
+      if (lastShown) {
+        settleToolbar(lastShown, lastSearchW);
+      }
       d.getElementById("agenda")?.dispatchEvent(new w.Event("scroll"));
       onDone?.();
+    };
+    const settleToolbar = (lastShown, lastSearchW) => {
+      const nowAll = riders.map(li => (li.isConnected ? place(li) : null));
+      const shifts = nowAll.map((now, i) => (now == null || lastShown[i] == null ? 0 : lastShown[i] - now));
+      const nowSearchW = lastSearchW != null && place(searchLi) != null ? searchLi.getBoundingClientRect().width : null;
+      const searchRest = nowSearchW != null ? lastSearchW - nowSearchW : 0;
+      if (!shifts.some(s => Math.abs(s) >= 1) && Math.abs(searchRest) < 1) {
+        return;
+      }
+      // (Abweichung von der vorberechneten Endlage; ein Rest unter 1 px aus dem letzten Bild der Kurve ist keine)
+      const off = nowAll.map((now, i) => [riders[i].getAttribute("item-id") || riders[i].id, now == null ? 0 : Math.round((to[i] - now) * 10) / 10])
+        .filter(([, s]) => Math.abs(s) >= 1);
+      if (off.length || nowSearchW != null && Math.abs(toSearchW - nowSearchW) >= 1) try {
+        const bar = barTarget(d).style;
+        debugLog("today-pane: Leiste weicht am Ende ab", JSON.stringify({
+          showing, win: w.outerWidth, dpr: w.devicePixelRatio, pane: Math.round(full),
+          paneNow: Math.round(panel.getBoundingClientRect().width), list: listTo && Math.round(listTo),
+          font: Services.prefs.getIntPref("mail.uifontsize", 0), density: Services.prefs.getIntPref("mail.uidensity", -1),
+          search: [fromSearchW && Math.round(fromSearchW), toSearchW && Math.round(toSearchW), nowSearchW && Math.round(nowSearchW)],
+          off, vars: ["--mc-toolbar-offset", "--mc-write-gap", "--mc-mid-gap", "--mc-tab-offset"].map(v => bar.getPropertyValue(v)),
+        }));
+      } catch {} // Kandidat fürs Protokoll: Diagnose der Endlage fehlgeschlagen (nur Protokoll)
+      const SETTLE = motionMs(120);
+      let t0 = null, stopped = false;
+      const apply = p => {
+        riders.forEach((li, i) => {
+          const s = shifts[i] * (1 - p);
+          li.style.transform = Math.abs(shifts[i]) >= 1 && Math.abs(s) >= 0.25 ? `translateX(${s.toFixed(2)}px)` : "";
+        });
+        if (Math.abs(searchRest) >= 1) {
+          const s = searchRest * (1 - p);
+          if (Math.abs(s) >= 0.25) {
+            searchLi.style.setProperty("--mc-search-extra", `${s.toFixed(2)}px`);
+          } else {
+            searchLi.style.removeProperty("--mc-search-extra");
+          }
+        }
+      };
+      panel.__mcSettleStop = () => {
+        stopped = true;
+        delete panel.__mcSettleStop;
+        apply(1);
+      };
+      apply(0);
+      const tick = now => {
+        if (stopped) {
+          return;
+        }
+        t0 ??= now;
+        const k = SETTLE ? Math.min(1, (now - t0) / SETTLE) : 1;
+        apply(curve(k));
+        if (k < 1) {
+          w.requestAnimationFrame(tick);
+        } else {
+          panel.__mcSettleStop?.();
+        }
+      };
+      w.requestAnimationFrame(tick);
     };
     w.requestAnimationFrame(() => w.requestAnimationFrame(step));
   }

@@ -9,9 +9,6 @@
 name: Datumsreihe
 
 on:
-  # PROBE (Fehlersuche, wird gleich zurückgenommen)
-  push:
-    branches: ['pruef/pruefzeit-2']
   workflow_dispatch:
     inputs:
       only:
@@ -64,25 +61,6 @@ jobs:
           cat tb/thunderbird/thunderbird-uhr
           echo "echte Zeit: $(date)"
           LD_PRELOAD=$LIB FAKETIME="@${{ matrix.zeit }}" date
-
-      - name: PROBE Varianten
-        if: matrix.tag == 'silvester'
-        continue-on-error: true
-        run: |
-          D=/usr/lib/x86_64-linux-gnu/faketime
-          probe() {  # $1 Name, Rest: Umgebung
-            n=$1; shift
-            printf '#!/bin/sh\nexec env %s "$(dirname "$0")/thunderbird" "$@"\n' "$*" > tb/thunderbird/thunderbird-probe; chmod +x tb/thunderbird/thunderbird-probe
-            echo "=== $n: $*"
-            timeout 120 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird-probe --port 2847 --ohne-vergleich --tb-log /tmp/tb-$n.log --eval 'return new Date().toString()' 2>&1 | tail -3
-            echo "--- Protokoll $n:"; tail -15 /tmp/tb-$n.log 2>/dev/null | cut -c1-200
-          }
-          probe ohne
-          probe mt LD_PRELOAD=$D/libfaketimeMT.so.1 'FAKETIME="@2026-12-31 20:00:00"'
-          probe mt-mono LD_PRELOAD=$D/libfaketimeMT.so.1 'FAKETIME="@2026-12-31 20:00:00"' FAKETIME_DONT_FAKE_MONOTONIC=1
-          probe st LD_PRELOAD=$D/libfaketime.so.1 'FAKETIME="@2026-12-31 20:00:00"'
-          probe mt-sandbox LD_PRELOAD=$D/libfaketimeMT.so.1 'FAKETIME="@2026-12-31 20:00:00"' MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
-          probe mt-relativ LD_PRELOAD=$D/libfaketimeMT.so.1 'FAKETIME="+27d"'
 
       - name: Uhr in Thunderbird
         run: xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird-uhr --port 2846 --ohne-vergleich --eval 'return new Date().toString()'

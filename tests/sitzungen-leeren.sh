@@ -129,6 +129,20 @@ befehl_laeuft() {
     }'
 }
 
+# Schalter (Fable 1.12.2026 Bedingung 2): nicht im Volldampf und nicht, solange eine Testmarke von release.sh ohne
+# Veröffentlichung liegt (dist/release-<Version>.ok jünger als 24 h, Tag v<Version> fehlt im Checkout: zwischen release.sh
+# und publish.sh). Ein Notfall-Stopp pausiert „alle“ und damit auch diese Routine (pause_aktiv im Hauptlauf); ein
+# laufendes release.sh/publish.sh meldet belegt. Leer = frei.
+schalter_grund() {
+  local m v
+  volldampf_aktiv >/dev/null 2>&1 && { print "Volldampf aktiv"; return }
+  for m in $REPO/dist/release-*.ok(N.mh-24); do
+    v=${${m:t:r}#release-}
+    git -C $REPO rev-parse -q --verify refs/tags/v$v >/dev/null 2>&1 ||
+      { print "Testmarke ${m:t} ohne Veröffentlichung (zwischen release.sh und publish.sh)"; return }
+  done
+}
+
 # Arbeit, die abgekoppelt von jeder Sitzung läuft (Fable 1.12.2026 B6 und Bedingung 3): die Belegt-Prüfung der Läufe
 # (belegt aus lauf-hilfen.zsh: Claude-Läufe am Repo, CI auf neon, Testläufe, Thunderbird mit Marionette, Ports, Windows-VM,
 # release.sh/publish.sh; ungespeicherte Änderungen prüft sitzung_grund je Sitzung), dazu Hintergrundläufe über
@@ -220,6 +234,7 @@ for datei in sys.argv[2:]:
 sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
   local name=$1 g rc INFO
   g=$(lauf_grund $2 $3); [[ -n $g ]] && { print -r -- $g; return }
+  g=$(schalter_grund); [[ -n $g ]] && { print -r -- $g; return }
   INFO=($(sitzung_info $name)); rc=$?
   (( rc )) && { print "Sitzung läuft nicht"; return }
   # alte Startart: scharf gleich überspringen; im Trockenlauf alle Bedingungen bewerten (Fable 1.12.2026 B4)

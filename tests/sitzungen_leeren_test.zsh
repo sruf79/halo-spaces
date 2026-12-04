@@ -25,11 +25,13 @@ E
 chmod +x $T/tmux
 neu() {   # frische Umgebung je Fall: Nachtlauf fertig, Dienstag 1.12.2026 09:30
   rm -rf $T/n $T/b $T/a $T/c $T/repo $T/tmux.args $T/orga $T/director
+  unset HALO_LEEREN_BELEGT
   mkdir -p $T/orga $T/director $T/n $T/b $T/a $T/c/sessions $T/c/projects/-ordner $T/repo/.claude
   export T_DIR=$T K_ALT K_NEU HALO_NACHT_DIR=$T/n HALO_BERICHTE_DIR=$T/b HALO_NEON_STAND=$T/a HALO_CLAUDE_DIR=$T/c \
     HALO_TMUX=$T/tmux HALO_PAUSEN_DATEI=$T/n/pausen.txt HALO_UEBERSPRUNGEN_LOG=$T/n/uebersprungen.log \
     HALO_ORGA_DIR=$T/orga HALO_DIRECTOR_DIR=$T/director HALO_INSPECTOR_DIR=$T/inspector HALO_DESIGNER_DIR=$T/designer \
-    HALO_GITHUB_DIR=$T/github HALO_LEEREN_OHNE_PS=1 HALO_LEEREN_BELEGT=1 HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
+    HALO_GITHUB_DIR=$T/github HALO_LEEREN_OHNE_PS=1 HALO_LEEREN_BELEGT=1 HALO_VOLLDAMPF_DATEI=$T/n/volldampf.txt \
+    HALO_VOLLDAMPF_BEENDET=$T/n/volldampf-beendet.txt HALO_WOCHENANKER=$T/n/wochenanker.txt HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
     HALO_LEEREN_ZEIT="2026-12-01 09:30 2" HALO_LEEREN_SITZUNGEN=orga HALO_PUSH_TROCKEN=1 HALO_HANDELN_LOG=$T/n/handeln.log
   unset TMUX_STUMM HALO_LEEREN_RUHE HALO_JETZT
   : > $T/b/2026-12-01-nachtlauf.md
@@ -188,6 +190,27 @@ neu; sitz orga idle 3600
 print -r -- "sitzungen-leeren 2999-12-31T00:00+01:00 Probe" > $T/n/pausen.txt
 lauf --scharf
 pruefe "Pause: nichts getan" '! getippt && [[ ! -s $T/n/sitzungen-leeren.log ]]'
+
+neu; sitz orga idle 3600
+print -r -- "alle 2999-12-31T00:00+01:00 NOTFALL Probe" > $T/n/pausen.txt
+lauf --scharf
+pruefe "Notfall-Stopp (Pause alle): nichts getan (Bedingung 2)" '! getippt && [[ ! -s $T/n/sitzungen-leeren.log ]]'
+neu; sitz orga idle 3600
+print -r -- "volldampf 2000-01-01T00:00+01:00 2999-12-31T00:00+01:00 Probe" > $T/n/volldampf.txt
+lauf --scharf
+pruefe "Volldampf: wartet (Bedingung 2)" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
+pruefe "Volldampf: Grund im Protokoll" 'zeile "übersprungen orga Volldampf aktiv"'
+neu; sitz orga idle 3600; mkdir -p $T/repo/dist; : > $T/repo/dist/release-9.9.9.ok
+git -C $T/repo init -q && git -C $T/repo -c user.name=t -c user.email=t@t commit -q --allow-empty -m probe
+lauf --scharf
+pruefe "Testmarke ohne Veröffentlichung: wartet (Bedingung 2)" '! getippt'
+git -C $T/repo tag v9.9.9
+lauf --scharf
+pruefe "Testmarke mit Tag (veröffentlicht): geleert" 'zeile "geleert orga"'
+neu; sitz orga idle 3600; mkdir -p $T/repo/dist; touch -t 202611200000 $T/repo/dist/release-9.9.8.ok
+lauf --scharf
+pruefe "alte Testmarke (über 24 h) hält nicht auf" 'zeile "geleert orga"'
 
 neu; sitz orga idle 3600; export TMUX_STUMM=1
 lauf --scharf

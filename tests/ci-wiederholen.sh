@@ -35,8 +35,15 @@
 #   Zeit  Ereignis  Lauf  Versuch  Zweig  Commit  Job  Prüfung  Fehlerzeile/Messwert
 #   Ereignisse: rot (Prüfung im ersten Versuch rot), wiederholt (Wiederholung gestartet), flackert (in der
 #   Wiederholung grün), flackert-alt (ebenso, aber auf einem Stand ohne die Änderungen von main: zählt nicht),
-#   bleibt-rot (auch in der Wiederholung rot), ausgelassen (keine Wiederholung, mit Grund), zweimal (an neon gemeldet)
-# Stand ~/halo-nacht/flackern.stand: „<Lauf> wiederholt|fertig“ je Zeile.
+#   bleibt-rot (auch in der Wiederholung rot), ausgelassen (keine Wiederholung, mit Grund), zweimal (an neon gemeldet),
+#   reihenfolgeabhängig (Wiederholung im selben Job: mit den vorangehenden Prüfungen des Bereichs wieder rot, allein grün)
+# Wiederholung im selben Job (Plan Prüfzeit Nr. 6; Fable 4.12.2026 im Auftrag des Maintainers, Form des designers;
+# docs/testrechner.md): halo_test.py --wiederholen wiederholt höchstens 5 rote Prüfungen schon im Job (Zeilen FLACKERT,
+# REIHENFOLGEABHÄNGIG, BLEIBT-ROT im Protokoll). Dieses Skript trägt sie als Ereignisse flackert, reihenfolgeabhängig und
+# bleibt-rot ein (Versuch 1, je Lauf einmal; „zum zweiten Mal in 7 Tagen“ wie bisher, auch für reihenfolgeabhängig) und
+# wiederholt nur noch Jobs, die ohne FEHLER-Zeile rot wurden (Absturz, Umgebung); ein Job mit FEHLER-Zeile, der die
+# Wiederholung im Job schon hinter sich hat, bleibt rot (zweites Rot bleibt rot).
+# Stand ~/halo-nacht/flackern.stand: „<Lauf> wiederholt|fertig“ je Zeile; flackern-job.stand: ausgewertete Läufe (Wiederholung im Job).
 # Exitcode: 0, 1 wenn gh nicht lesbar war.
 emulate -L zsh
 setopt extendedglob pipefail
@@ -58,6 +65,7 @@ R=sruf79/halo-spaces
 NACHT=${HALO_NACHT_DIR:-$HOME/halo-nacht}
 FLOG=${HALO_FLACKERN_LOG:-$NACHT/flackern.log}
 FSTAND=${HALO_FLACKERN_STAND:-$NACHT/flackern.stand}
+JSTAND=${HALO_FLACKERN_JOBSTAND:-$NACHT/flackern-job.stand}   # Läufe, deren Wiederholung im Job schon ausgewertet ist
 WLOG=${HALO_WAECHTER_LOG:-$HOME/halo-aufgaben/ci-waechter.log}
 WSTAND=${HALO_WAECHTER_STAND:-$HOME/halo-aufgaben/ci-waechter.stand}
 STUNDEN=${CI_WDH_STUNDEN:-6}
@@ -153,10 +161,10 @@ veraltet() {   # <Zweig> <Commit>
 # Wochentakt“): dieselbe Prüfung (Name, gleich auf welcher Plattform) hat schon eine Zeile „flackert“ aus einem
 # anderen Lauf, nicht älter als 7 Tage. Sammelt je Lauf in ZWEIT, auswerten() meldet einmal an neon.
 ZWEIT=()
-zweit() {   # <Lauf> <Job> <Prüfung>
-  local frueher ab=$(date -r $(( JETZT - 7 * 86400 )) '+%F %T')
-  frueher=$(awk -F'\t' -v r=$1 -v n="$3" -v ab="$ab" '$2 == "flackert" && $8 == n && $3 != r && $1 >= ab { print "Lauf " $3 " (" substr($1, 1, 16) ", " $7 ")" }' $FLOG 2>/dev/null | tail -3 | paste -sd ';' -)
-  [[ -n $frueher ]] && ZWEIT+=("$2: $3 – vorher nur durch Wiederholung grün: ${frueher//;/; }")
+zweit() {   # <Lauf> <Job> <Prüfung> [<Ereignis>, Standard flackert]
+  local frueher ab=$(date -r $(( JETZT - 7 * 86400 )) '+%F %T') ev=${4:-flackert}
+  frueher=$(awk -F'\t' -v r=$1 -v n="$3" -v ab="$ab" -v ev=$ev '$2 == ev && $8 == n && $3 != r && $1 >= ab { print "Lauf " $3 " (" substr($1, 1, 16) ", " $7 ")" }' $FLOG 2>/dev/null | tail -3 | paste -sd ';' -)
+  [[ -n $frueher ]] && ZWEIT+=("$2: $3 – vorher $([[ $ev == flackert ]] && print "nur durch Wiederholung grün" || print "schon reihenfolgeabhängig"): ${frueher//;/; }")
   return 0
 }
 # Meldung an die Sitzung neon (an_neon aus lauf-hilfen.zsh, Zustellweg wie push(), ohne „PUSH:“); erreicht sie neon
@@ -210,6 +218,46 @@ wlog() {   # <Lauf> <Commit> <Job> <Prüfung>
   print -r -- "$(zeit)   flackert: $3: ${4[1,150]} (rot: Lauf $1, grün: Lauf $1 in der automatischen Wiederholung, gleicher Commit $2)" >> $WLOG
 }
 
+# Wiederholung im selben Job (halo_test.py --wiederholen) eines abgeschlossenen Laufs einmal auswerten: Zeilen FLACKERT,
+# REIHENFOLGEABHÄNGIG und BLEIBT-ROT aus dem Protokoll ins flackern.log; zweimal in 7 Tagen → Meldung an neon wie bisher
+jobwdh() {   # <Lauf> <Zweig> <Commit>
+  local run=$1 br=$2 sha=$3 log job art name z erg
+  [[ -r $JSTAND ]] && grep -qx "$run" $JSTAND && return 0
+  log=$(gh_wdh run view $run -R $R --attempt 1 --log 2>/dev/null) || return 1
+  ZWEIT=()
+  print -r -- $log | grep -aE '	[^	]*	[^ ]* (FLACKERT|REIHENFOLGEABHÄNGIG|BLEIBT-ROT)  ' | awk -F'\t' '{
+      job = $1; z = $3; sub(/^[^ ]* /, "", z); art = z; sub(/  .*$/, "", art); sub(/^[^ ]*  /, "", z)
+      n = z; t = ""; i = index(z, " – "); if (i) { n = substr(z, 1, i - 1); t = substr(z, i + length(" – ")) }
+      print job "\t" art "\t" n "\t" substr(t, 1, 300) }' | while IFS=$'\t' read -r job art name z; do
+    [[ -z $job ]] && continue
+    case $art in
+      FLACKERT) erg=flackert ;;
+      REIHENFOLGEABHÄNGIG) erg=reihenfolgeabhängig ;;
+      *) erg=bleibt-rot ;;
+    esac
+    WLOG_ZWEIG=$br
+    if [[ $erg != bleibt-rot ]] && ! veraltet $br $sha; then
+      zweit $run $job $name $erg
+      [[ $erg == flackert ]] && wlog $run $sha $job $name
+    elif [[ $erg == flackert ]]; then
+      erg=flackert-alt z="$z; zählt nicht: $ALT_GRUND"
+    fi
+    schreibe $erg $run 1 $br $sha $job $name "Wiederholung im Job: $z"
+  done
+  if (( $#ZWEIT )); then
+    for z in $ZWEIT; do schreibe zweimal $run 1 $br $sha "${z%%: *}" "${${z#*: }%% – vorher*}" "zum zweiten Mal in 7 Tagen (Wiederholung im Job), an neon gemeldet"; done
+    local -a zz=("- "${^ZWEIT})
+    [[ -z $TROCKEN ]] && neon_melden "[flackern] Prüfung zum zweiten Mal in 7 Tagen nur durch Wiederholung grün bzw. reihenfolgeabhängig (Lauf $run, Zweig $br, Commit $sha):
+${(F)zz}
+Wiederholung im selben Job (halo_test.py --wiederholen). Gilt als Fehler: bitte Board-Eintrag als Bug anlegen bzw. ergänzen; neon kümmert sich."
+  fi
+  if [[ -z $TROCKEN ]]; then
+    print -r -- $run >> $JSTAND
+    (( $(wc -l < $JSTAND) > 400 )) && { tail -n 300 $JSTAND > $JSTAND.neu && mv $JSTAND.neu $JSTAND }
+  fi
+  return 0
+}
+
 LISTE=$(gh_wdh run list -R $R -w test.yml -L ${CI_WDH_LISTE:-60} --json databaseId,status,conclusion,createdAt,headSha,headBranch,event,attempt \
   --jq 'sort_by(.databaseId) | .[] | "\(.databaseId) \(.status) \(.conclusion // "-") \(.createdAt | fromdate) \(.headSha[:7]) \(.event) \(.attempt) \(.headBranch)"') \
   || { print -u2 "FEHLER: gh run list gescheitert"; exit 1 }
@@ -223,6 +271,10 @@ print -r -- $LISTE | while read -r run st erg beginn sha ev att br; do
   [[ -z $run ]] && continue
   [[ -n $NUR && $run != $NUR ]] && continue
   WLOG_ZWEIG=$br
+  # Wiederholung im selben Job: einmal je abgeschlossenen Lauf (Versuch 1) auswerten, nicht älter als STUNDEN
+  if [[ $st == completed && ( $ev == push || $ev == workflow_dispatch ) ]] && { [[ -n $NUR ]] || (( JETZT - beginn <= STUNDEN * 3600 )) }; then
+    jobwdh $run $br $sha || RC=1
+  fi
   zustand=$(stand_von $run)
   [[ $zustand == fertig ]] && continue
   if [[ $zustand == wiederholt ]]; then
@@ -267,13 +319,29 @@ print -r -- $LISTE | while read -r run st erg beginn sha ev att br; do
     fi
     continue
   fi
+  # Wiederholung im selben Job: Jobs mit FEHLER-Zeile, deren Protokoll die Wiederholung im Job zeigt, bleiben rot;
+  # wiederholt wird nur, was ohne FEHLER-Zeile rot wurde (bzw. Läufe ohne Wiederholung im Job, ältere Stände)
+  ohne=(${(f)"$(print -r -- $rot | awk -F'\t' '$2 ~ /^\(Job ohne FEHLER-Zeile/ { print $1 }' | sort -u)"})
+  mitwdh=(${(f)"$(gh_wdh run view $run -R $R --attempt 1 --log-failed 2>/dev/null | awk -F'\t' '/Wiederholung im Job: / { print $1 }' | sort -u)"})
+  imjob=(${(f)"$(print -r -- $rot | awk -F'\t' '$2 !~ /^\(Job ohne FEHLER-Zeile/ { print $1 }' | sort -u)"})
+  imjob=(${imjob:*mitwdh})
+  if (( $#imjob && ! $#ohne )); then
+    schreibe ausgelassen $run 1 $br $sha "${(j:, :)imjob}" "-" "Wiederholung im Job schon gelaufen (halo_test.py --wiederholen), zweites Rot bleibt rot"
+    stand_setzen $run fertig
+    continue
+  fi
   print -u2 -- "Lauf $run ($br, $sha): rot im ersten Versuch – wird einmal wiederholt"
   while IFS=$'\t' read -r job name text; do
     [[ -n $job ]] && schreibe rot $run 1 $br $sha $job $name $text
   done <<< $rot
   if [[ -z $TROCKEN ]]; then
-    if gh_wdh run rerun $run -R $R --failed >/dev/null 2>&1; then
-      schreibe wiederholt $run 2 $br $sha "-" "-" "gh run rerun --failed"
+    wdh_art=(--failed) wdh_text="gh run rerun --failed"
+    if (( $#imjob )); then   # nur die Jobs ohne FEHLER-Zeile (GitHub wiederholt je Aufruf einen Job: den ersten)
+      jid=$(jq -r --arg j "${ohne[1]}" '[.jobs[] | select(.name == $j) | .databaseId][0] // empty' <<< $jobs)
+      [[ -n $jid ]] && wdh_art=(--job $jid) wdh_text="gh run rerun --job $jid (${ohne[1]}, ohne FEHLER-Zeile; mit Wiederholung im Job: ${(j:, :)imjob})"
+    fi
+    if gh_wdh run rerun $run -R $R $wdh_art >/dev/null 2>&1; then
+      schreibe wiederholt $run 2 $br $sha "-" "-" $wdh_text
       stand_setzen $run wiederholt
     else
       schreibe ausgelassen $run 1 $br $sha "-" "-" "gh run rerun gescheitert"

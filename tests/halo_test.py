@@ -1113,7 +1113,7 @@ def run_in_vm(args, xpi):
                  "tb_log": win + "\\thunderbird.log" if args.tb_log else None,
                  "shots": win + "\\shots" if args.shots else None, "compare": None,
                  "ohne_vergleich": args.ohne_vergleich, "vergleich_neu": args.vergleich_neu,
-                 "fruehmeldung": win + "\\fehler-frueh.log" if FRUEH else None}
+                 "fruehmeldung": win + "\\fehler-frueh.log" if FRUEH else None, "wiederholen": getattr(args, "wiederholen", False)}
         if args.compare:
             shutil.copytree(args.compare, os.path.join(run, "vorher"))
             inner["compare"] = win + "\\vorher"
@@ -1237,6 +1237,8 @@ def main():
                     "Thunderbird in der Fehlerkonsole werden dann nicht verglichen)")
     ap.add_argument("--vergleich-neu", action="store_true", help="Vergleichslauf ohne halo.spaces neu aufnehmen (ergänzt die "
                     f"gespeicherte Liste in {VERGLEICH_ORDNER})")
+    ap.add_argument("--wiederholen", action="store_true", help="höchstens 5 rote Prüfungen am Ende einmal im frischen Profil "
+                    "wiederholen, jede mit allen vorangehenden Prüfungen ihres Bereichs (CI; docs/testrechner.md „Wiederholung im selben Job“)")
     ap.add_argument("--vm-args", help=argparse.SUPPRESS)  # in der VM: Optionen aus der Datei (prlctl reicht keine Anführungszeichen weiter)
     args = ap.parse_args()
     if args.vm_args:
@@ -1358,8 +1360,95 @@ def main():
                            "anker": TEIL_ANKER},
                           f, ensure_ascii=False, indent=0)
     failed = [r for r in results if not r[1]]
+    if failed and getattr(args, "wiederholen", False) and not ABGEBROCHEN:
+        gruen = wiederholung(args, xpi, results)
+        if gruen:
+            results = [(n, True if n in gruen else ok, d) for n, ok, d in results]
+            failed = [r for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)} von {len(results)} Prüfungen OK" + (f", {len(failed)} FEHLER" if failed else ""))
     sys.exit(1 if failed else 0)
+
+
+# Wiederholung im selben Job (Plan Prüfzeit Nr. 6; Fable 4.12.2026 im Auftrag des Maintainers, Form des designers;
+# docs/testrechner.md „Wiederholung im selben Job“): höchstens WDH_MAX rote Prüfungen am Ende einmal in einem frischen
+# Profil, jede zusammen mit allen vorangehenden Prüfungen ihres Bereichs in der ursprünglichen Reihenfolge, nie allein.
+# Dort grün: „FLACKERT“ (der Job wird grün, der Eintrag bleibt offen). Wieder rot: die Prüfung bleibt rot; dann einmal
+# allein – nur allein grün: „REIHENFOLGEABHÄNGIG“ (bleibt rot). Die Ereignisse trägt tests/ci-wiederholen.sh auf neon in
+# flackern.log ein. Die Ausgabe der Wiederholungen steht eingerückt mit „WDH “ (keine OK-/FEHLER-Zeile am Zeilenanfang:
+# die Auswertungen der CI lesen nur den ersten Durchgang).
+WDH_MAX = 5
+
+
+def bereich_von(name):
+    """Bereich einer Prüfung: der Teil des Namens vor dem ersten Doppelpunkt (ohne „BEKANNTER FEHLER: “)"""
+    n = name[len("BEKANNTER FEHLER: "):] if name.startswith("BEKANNTER FEHLER: ") else name
+    return n.split(":", 1)[0].strip() if ":" in n else n
+
+
+def wiederholung_plan(results, max_rot=WDH_MAX):
+    """[(rote Prüfung, [vorangehende Prüfungen desselben Bereichs in der Reihenfolge des Durchgangs])], oder None bei mehr
+    als max_rot roten (echter Fehler, keine Wiederholung)"""
+    rot = [n for n, ok, _ in results if not ok]
+    if not rot or len(rot) > max_rot:
+        return None
+    namen = [n for n, _, _ in results]
+    plan = []
+    for x in dict.fromkeys(rot):
+        i = namen.index(x)
+        plan.append((x, [n for n in dict.fromkeys(namen[:i]) if n != x and bereich_von(n) == bereich_von(x)]))
+    return plan
+
+
+def wiederholung_lauf(args, xpi, namen):
+    """Teillauf im frischen Profil mit genau diesen Prüfungen (--only), Ausgabe eingerückt; → {Name: OK True/False}"""
+    import tempfile
+    neu = {k: v for k, v in vars(args).items() if k not in ("vm_args", "teile_pruefen")}
+    neu.update({"xpi": xpi, "only": "^(?:" + "|".join(re.escape(n) for n in namen) + ")$", "teil": None, "shots": None,
+                "compare": None, "wiederholen": False, "fruehmeldung": None, "ohne_vergleich": True, "vergleich_neu": False,
+                "tb_log": None, "eval": None, "perf": False, "vm": None, "linux_vm": False})
+    erg = {}
+    with tempfile.TemporaryDirectory(prefix="halo-wdh-") as t:
+        datei = os.path.join(t, "args.json")
+        json.dump(neu, open(datei, "w"))
+        env = {**os.environ, "HALO_FRUEHMELDUNG": ""}
+        proc = subprocess.Popen([sys.executable, "-u", os.path.abspath(__file__), "--vm-args", datei], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, env=env, cwd=ROOT)
+        for zeile in proc.stdout:
+            zeile = zeile.rstrip("\n")
+            print("WDH   " + zeile, flush=True)
+            for kenn, ok in (("OK      ", True), ("FEHLER  ", False)):
+                if zeile.startswith(kenn):
+                    rest = zeile[len(kenn):]
+                    for n in namen:
+                        if rest == n or rest.startswith(n + " – "):
+                            erg[n] = ok and erg.get(n, True)
+        proc.wait()
+    return erg
+
+
+def wiederholung(args, xpi, results):
+    """Rote Prüfungen wiederholen (siehe oben); → Menge der Namen, die mit ihren Vorgängern grün wurden"""
+    plan = wiederholung_plan(results)
+    rot = [n for n, ok, _ in results if not ok]
+    if plan is None:
+        print(f"\nWiederholung im Job: keine – {len(rot)} rote Prüfungen (mehr als {WDH_MAX}: echter Fehler)", flush=True)
+        return set()
+    print(f"\nWiederholung im Job: {len(plan)} rote Prüfung(en), jede mit den vorangehenden Prüfungen ihres Bereichs im frischen Profil", flush=True)
+    gruen = set()
+    for x, vor in plan:
+        b = bereich_von(x)
+        e = wiederholung_lauf(args, xpi, vor + [x])
+        if e.get(x) is True:
+            gruen.add(x)
+            print(f"FLACKERT  {x} – in der Wiederholung mit {len(vor)} vorangehenden Prüfungen des Bereichs „{b}“ grün (frisches Profil)", flush=True)
+            continue
+        allein = wiederholung_lauf(args, xpi, [x]) if vor else {}
+        if allein.get(x) is True:
+            print(f"REIHENFOLGEABHÄNGIG  {x} – mit {len(vor)} vorangehenden Prüfungen des Bereichs „{b}“ wieder rot, allein grün", flush=True)
+        else:
+            print(f"BLEIBT-ROT  {x} – auch in der Wiederholung mit {len(vor)} vorangehenden Prüfungen des Bereichs „{b}“ rot"
+                  + ("" if x in e else " (nicht gelaufen)"), flush=True)
+    return gruen
 
 
 def take_shots(m, folder, scheme):

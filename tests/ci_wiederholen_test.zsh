@@ -24,11 +24,12 @@ if [[ $1 == run && $2 == rerun ]]; then print -r -- "$*" >> $D/../aufrufe; exit 
 if [[ $1 == run && $2 == view ]]; then
   id=$3 att= art=
   while (( $# )); do
-    case $1 in --attempt) shift; att=$1 ;; --log-failed) art=log ;; --json) shift; art=json; feld=$1 ;; esac
+    case $1 in --attempt) shift; att=$1 ;; --log-failed) art=log ;; --log) art=voll ;; --json) shift; art=json; feld=$1 ;; esac
     shift
   done
   [[ -z $att ]] && att=$(<$D/versuch-$id)
   if [[ $art == log ]]; then cat $D/log-$id-$att 2>/dev/null; exit 0; fi
+  if [[ $art == voll ]]; then cat $D/voll-$id-$att 2>/dev/null; exit 0; fi
   [[ $feld == databaseId* ]] && { grep "^$id " $D/liste; exit 0 }
   jq --argjson a $att '. + {attempt: $a}' $D/jobs-$id-$att; exit 0
 fi
@@ -61,7 +62,7 @@ protokoll() {
   while (( $# >= 3 )); do print -r -- "$1	Test	2026-11-18T13:00:00.0000000Z FEHLER  $2 – $3" >> $T/gh/log-$id-$att; shift 3; done
 }
 los() { HALO_JETZT=${JETZT:-$JETZT_ISO} HALO_PUSH_TROCKEN=1 zsh $HIER/ci-wiederholen.sh "$@" 2>$T/err >$T/out }
-neu() { rm -f $FLOG $FSTAND $T/aufrufe $T/aufgaben/*(N) $T/gh/liste $T/gh/jobs-*(N) $T/gh/log-*(N) $T/nacht/*.lock(N); print 0 > $T/gh/rerun-rc; JETZT= }
+neu() { rm -f $FLOG $FSTAND $T/nacht/flackern-job.stand $T/gh/voll-*(N) $T/aufrufe $T/aufgaben/*(N) $T/gh/liste $T/gh/jobs-*(N) $T/gh/log-*(N) $T/nacht/*.lock(N); print 0 > $T/gh/rerun-rc; JETZT= }
 wdh() { [[ -r $T/aufrufe ]] && wc -l < $T/aufrufe | tr -d ' ' || print 0 }
 P="Today-Pane: Ein-/Ausblenden flüssig (kein Sprung)"
 
@@ -295,6 +296,39 @@ protokoll 340 1 "linux (esr)" $P "$(python3 -I -c 'print("a" + "ü" * 400)')"
 los
 pruefe "langer Messwert mit Umlauten: gültiges UTF-8, genau 300 Zeichen" \
   'python3 -I -c "import sys; z = [l for l in open(sys.argv[1], encoding=\"utf-8\").read().splitlines() if \"\trot\t340\t\" in l]; sys.exit(not (len(z) == 1 and z[0].split(\"\t\")[8] == \"a\" + \"ü\" * 299))" $FLOG'
+
+# 20. Wiederholung im selben Job (halo_test.py --wiederholen, Plan Prüfzeit Nr. 6): Zeilen FLACKERT, REIHENFOLGEABHÄNGIG
+# aus dem Protokoll ins flackern.log, zweimal in 7 Tagen an neon; Jobs mit FEHLER-Zeile und Wiederholung im Job nicht neu
+voll() { local id=$1; shift; : > $T/gh/voll-$id-1; for z in "$@"; do print -r -- "linux (esr, 2/4)	Test	2026-11-18T13:00:00.0000000Z $z" >> $T/gh/voll-$id-1; done }
+neu
+lauf 400 completed success push 1 pruef/w > $T/gh/liste; jobs 400 1 "linux (esr, 2/4)=success"
+voll 400 "FEHLER  $P – 1001 > 1000" "FLACKERT  $P – in der Wiederholung mit 3 vorangehenden Prüfungen des Bereichs „Today-Pane“ grün (frisches Profil)"
+los
+pruefe "im Job geflackert: Ereignis flackert (Versuch 1), keine Wiederholung des Laufs" \
+  'awk -F"\t" -v p="$P" '"'"'$2 == "flackert" && $3 == 400 && $4 == 1 && $8 == p && $9 ~ /^Wiederholung im Job: / { t = 1 } END { exit !t }'"'"' $FLOG && [[ $(wdh) == 0 ]]'
+los
+pruefe "im Job geflackert: je Lauf nur einmal eingetragen" '[[ $(grep -c "	flackert	400	" $FLOG) == 1 ]]'
+lauf 401 completed success push 1 pruef/w > $T/gh/liste; jobs 401 1 "linux (esr, 2/4)=success"
+voll 401 "FLACKERT  $P – in der Wiederholung grün"
+los
+pruefe "zum zweiten Mal in 7 Tagen im Job geflackert: zweimal" 'grep -q "	zweimal	401	" $FLOG'
+neu
+lauf 402 completed failure push 1 pruef/w > $T/gh/liste; jobs 402 1 "linux (esr, 2/4)=failure:Test"
+protokoll 402 1 "linux (esr, 2/4)" $P "1001 > 1000"
+print -r -- "linux (esr, 2/4)	Test	2026-11-18T13:00:00.0000000Z Wiederholung im Job: 1 rote Prüfung(en)" >> $T/gh/log-402-1
+voll 402 "FEHLER  $P – 1001 > 1000" "REIHENFOLGEABHÄNGIG  $P – mit 3 vorangehenden Prüfungen des Bereichs „Today-Pane“ wieder rot, allein grün"
+los
+pruefe "Job mit FEHLER-Zeile nach Wiederholung im Job: keine Wiederholung des Laufs, ausgelassen" \
+  '[[ $(wdh) == 0 ]] && grep -q "	ausgelassen	402	.*Wiederholung im Job schon gelaufen" $FLOG && grep -qx "402 fertig" $FSTAND'
+pruefe "reihenfolgeabhängig steht als eigenes Ereignis im flackern.log, nicht als flackert" \
+  'grep -q "	reihenfolgeabhängig	402	1	" $FLOG && ! grep -q "	flackert	402	" $FLOG'
+neu
+lauf 403 completed failure push 1 pruef/w > $T/gh/liste; jobs 403 1 "linux (esr, 2/4)=failure:Test" "linux (beta, 1/4)=failure:Pakete"
+protokoll 403 1 "linux (esr, 2/4)" $P "1001 > 1000"
+print -r -- "linux (esr, 2/4)	Test	2026-11-18T13:00:00.0000000Z Wiederholung im Job: 1 rote Prüfung(en)" >> $T/gh/log-403-1
+print '{"jobs":[{"name":"linux (esr, 2/4)","conclusion":"failure","databaseId":71,"steps":[]},{"name":"linux (beta, 1/4)","conclusion":"failure","databaseId":72,"steps":[{"name":"Pakete","conclusion":"failure"}]}]}' > $T/gh/jobs-403-1
+los
+pruefe "Job ohne FEHLER-Zeile daneben: nur dieser Job wird wiederholt (--job)" '[[ $(wdh) == 1 ]] && grep -q "run rerun 403 .*--job 72" $T/aufrufe'
 
 print "\n$N Prüfungen, $( (( FEHLER )) && print "mit Fehlern" || print "alle OK")"
 exit $FEHLER

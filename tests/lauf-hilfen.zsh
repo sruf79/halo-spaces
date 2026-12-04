@@ -24,7 +24,7 @@ log() { print -r -- "$(zeit) $*" >> $LOG }
 #                              ins Protokoll und in uebersprungen.log (läuft am Ende des Nachtlaufs)
 #   pause_setzen <Routine> <bis> <Grund>
 # Zum Proben: HALO_JETZT=<ISO-Zeit> ersetzt die Uhr, HALO_PAUSEN_DATEI die Datei.
-PAUSEN_ROUTINEN=(nachtlauf tagesroutine rundgang dokupruefung wochenpruefung github-komm ci-waechter bilder-eingang zwischen-release auslastung abnahme release-aufraeumen sitzungen-leeren)
+PAUSEN_ROUTINEN=(nachtlauf tagesroutine rundgang dokupruefung wochenpruefung github-komm ci-waechter bilder-eingang zwischen-release auslastung abnahme release-aufraeumen sitzungen-leeren sparmodus-arbeit wecker)
 export HALO_ROUTINEN="$PAUSEN_ROUTINEN"
 PAUSEN_PY='
 import sys, os, datetime
@@ -1168,3 +1168,210 @@ thunderbird_aktualisieren() {
   fi
   return $rc
 }
+
+# ============ Wecker und Sperrfenster der Sparmodus-Arbeit (Lauf B, Fr 4.12.2026) ============
+# Wecker (Fable-Bericht ~/halo-director/2026-12-01-fable-leerlauf.md, Maintainer 1.12.2026 „alle ja“; Bau Fr 4.12., Sa/So
+# nur mitschreiben, scharf Mo 7.12. 09:00): EIN Prüfschritt, den der Leitstand (alle 5 Min., tests/leitstand-status.zsh)
+# aufruft. Kein eigener Dienst, kein Zeitplan, startet selbst nichts, schickt nur Nachrichten an bestehende Sitzungen
+# (an_neon, Ziel über HALO_NEON_SITZUNG), nie aufs iPhone. Zeilen:
+#   A  neon untätig (Gesprächsdatei: Runde beendet und älter als 15 Min.) und heute fällige offene Termine für neon in
+#      ~/halo-nacht/termine.txt → ein Anstoß an neon (je Termin einmal, gebündelt); 60 Min. danach noch offen → einmal
+#      Meldung an den director, dann Ruhe bis morgen. Höchstens WECKER_MAX_ANSTOESSE (8) Anstöße je Tag.
+#   B  director wecken um 09:40, 14:00, 20:30 (je einmal, nur in den 30 Minuten danach)
+#   S  Schweige-Wächter: ~/halo-nacht/release-urteil.txt „ja <ISO-Zeit>“ (release_urteil_setzen) und 2 Stunden danach
+#      kein neueres Release → einmal Hinweis an neon und director
+#   Sp Tagesroutine wartet länger als 60 Min. ohne Claude (Zeile „Wartezeit ohne Claude bis …“), Mac mini frei und seither
+#      keine Sparmodus-Arbeit → einmal am Tag Hinweis an neon (zählt nicht zu den Anstößen)
+# Ruhe für A, S, Sp: 21:30–09:00; für A zusätzlich an Probetagen des Tag-Release 12:45 bis zu dessen Ende (spätestens 16:00),
+# solange release.sh/publish.sh läuft und solange die letzte Zeile der Tagesroutine „warte: Claude-Sitzung“ ist.
+# Vermerk VOR dem Senden in ~/halo-nacht/wecker-stand.tsv („<Datum> <Art> <Schlüssel> <HH:MM>“, Tab), Protokoll
+# ~/halo-nacht/wecker.log. Schalter ~/halo-nacht/wecker.txt (HALO_WECKER_SCHALTER), erstes Wort: „aus“ (auch ohne Datei),
+# „trocken“ (nur mitschreiben: „würde senden“, kein Claude) oder „an“. Pause: pause_setzen wecker <bis> <Grund>.
+# Zum Proben: HALO_JETZT, HALO_TERMINE, HALO_NACHT_DIR, HALO_WECKER_NEON_MIN (Minuten untätig, „-“ = arbeitet),
+# HALO_WECKER_MAC_FREI (1|0), HALO_WECKER_RELEASE (1|0), HALO_WECKER_RELEASE_ZEIT (Unix-Sek. des neuesten Release).
+WECKER_MAX_ANSTOESSE=${WECKER_MAX_ANSTOESSE:-8}
+wecker_schalter() {
+  local w=$(grep -v '^[[:space:]]*#' ${HALO_WECKER_SCHALTER:-${HALO_NACHT_DIR:-$HOME/halo-nacht}/wecker.txt} 2>/dev/null | awk 'NF { print $1; exit }')
+  case $w in (an|trocken) print -r -- $w ;; (*) print -r -- aus ;; esac
+}
+# sitzung_datei <Name> – Gesprächsdatei (~/.claude/projects/<Ordner>/<ID>.jsonl) der lebenden Sitzung dieses Namens
+# (gleicher Name, sonst alle Wörter wie sitzung_finden); Rückgabe 1 ohne Treffer. HALO_PROJEKTE_DIR zum Proben.
+sitzung_datei() {
+  python3 -I - "$1" "${HALO_SITZUNGEN_DIR:-$HOME/.claude/sessions}" "${HALO_PROJEKTE_DIR:-$HOME/.claude/projects}" <<'PY'
+import json, os, re, sys, glob
+want, ordner, proj = sys.argv[1:4]
+lebend = []
+for f in glob.glob(os.path.join(ordner, "*.json")):
+    try:
+        d = json.load(open(f)); os.kill(int(d["pid"]), 0)
+    except (OSError, ValueError, KeyError, TypeError):
+        continue
+    if d.get("name") and d.get("sessionId") and d.get("cwd"): lebend.append(d)
+def woerter(s): return set(w for w in re.split(r"[.\-_ :]+", s.lower()) if w)
+t = [d for d in lebend if d["name"] == want] or [d for d in lebend if woerter(want) and woerter(want) <= woerter(d["name"])]
+for d in sorted(t, key=lambda d: d.get("updatedAt", 0), reverse=True):
+    p = os.path.join(proj, re.sub(r"[/.]", "-", d["cwd"]), d["sessionId"] + ".jsonl")
+    if os.path.isfile(p): print(p); sys.exit(0)
+sys.exit(1)
+PY
+}
+# neon_untaetig_min – Minuten seit dem letzten Eintrag der Gesprächsdatei von neon, „-“ = arbeitet oder nicht gefunden
+neon_untaetig_min() {
+  [[ -n ${HALO_WECKER_NEON_MIN+x} ]] && { print -r -- $HALO_WECKER_NEON_MIN; return 0 }
+  local f; zmodload -F zsh/stat b:zstat
+  f=$(sitzung_datei neon) || { print -- -; return 0 }
+  sitzung_arbeitet $f && { print -- -; return 0 }
+  print $(( ($(date +%s) - $(zstat +mtime $f)) / 60 ))
+}
+# release_urteil_setzen [<ISO-Zeit>] – „Urteil Release JA“ des directors festhalten (Schweige-Wächter, 2 Stunden)
+release_urteil_setzen() {
+  local d=${HALO_NACHT_DIR:-$HOME/halo-nacht}/release-urteil.txt
+  print -r -- "ja ${1:-$(date +%FT%T%z | sed -E 's/([0-9]{2})([0-9]{2})$/\1:\2/')}" > $d.neu && mv -f $d.neu $d
+}
+WECKER_PY='
+import os, re, sys, hashlib, datetime as dt
+from zoneinfo import ZoneInfo
+W = ZoneInfo("Europe/Vienna"); e = os.environ
+j = e.get("HALO_JETZT")
+jetzt = (dt.datetime.fromisoformat(j) if j else dt.datetime.now(dt.timezone.utc)).astimezone(W)
+tag, hm = jetzt.strftime("%Y-%m-%d"), jetzt.strftime("%H:%M")
+minute = jetzt.hour * 60 + jetzt.minute
+def lies(p):
+    try: return open(p, encoding="utf-8").read().splitlines()
+    except (OSError, TypeError): return []
+stand = [z.split("\t") for z in lies(e.get("W_STAND"))]
+heute = [s for s in stand if len(s) >= 4 and s[0] == tag]
+neu = []
+def hat(art, k=None): return [s for s in heute if s[1] == art and (k is None or s[2] == k)]
+def vermerk(art, k):
+    s = [tag, art, k, hm]; heute.append(s); neu.append(s)
+def hhmm(t): return int(t[:2]) * 60 + int(t[3:5])
+aus = []
+nacht = minute >= 21 * 60 + 30 or minute < 9 * 60
+probe = "2026-12-03" <= tag <= "2026-12-09"
+mittag = probe and 12 * 60 + 45 <= minute < 16 * 60 and e.get("W_TR_ENDE") != "1"
+trlog = lies(e.get("W_TR_LOG"))
+tr_letzte = trlog[-1] if trlog else ""
+# --- Termine ---
+termine = []
+for z in lies(e.get("W_TERMINE")):
+    t = z.split("\t")
+    if len(t) != 5 or z.lstrip().startswith("#"): continue
+    try: zt = dt.datetime.fromisoformat(t[0]).astimezone(W)
+    except ValueError: continue
+    termine.append((zt, t))
+offen_heute = [(zt, t) for zt, t in termine if t[4] == "offen" and zt.strftime("%Y-%m-%d") == tag and zt <= jetzt]
+def schl(zt, t): return hashlib.sha1((t[0] + "|" + t[1] + "|" + t[2]).encode()).hexdigest()[:10]
+def zeile(zt, t): return "- %s %s: %s" % (zt.strftime("%H:%M"), t[1], t[2][:300])
+# A: Anstoß an neon
+neon_fall = [(zt, t) for zt, t in offen_heute if t[1].strip().lower() == "neon" and not hat("anstoss", schl(zt, t))]
+nm = e.get("W_NEON_MIN", "-")
+ruhe_a = ("Nachtruhe 21:30–09:00" if nacht else "Tag-Release-Fenster" if mittag else
+          "Release läuft" if e.get("W_RELEASE") == "1" else "Tagesroutine wartet auf eine Claude-Sitzung" if "warte: Claude-Sitzung" in tr_letzte else "")
+if neon_fall:
+    if ruhe_a: pass
+    elif not (nm.isdigit() and int(nm) >= 15): pass
+    elif len(hat("anstoss-nachricht")) >= int(e.get("W_MAX", "8")):
+        if not hat("obergrenze"): vermerk("obergrenze", tag); aus.append(("log", "Obergrenze %s Anstöße heute erreicht, keine weiteren" % e.get("W_MAX", "8")))
+    else:
+        for zt, t in neon_fall: vermerk("anstoss", schl(zt, t))
+        vermerk("anstoss-nachricht", str(len(hat("anstoss-nachricht")) + 1))
+        aus.append(("neon", "Wecker (Leitstand) %s: neon seit %s Min. ohne Arbeit, fällige Termine offen:\n%s\nBitte erledigen und abhaken (termin_abhaken), sonst Grund oder „wartet auf X bis hh:mm“ an director. Nie zwei Fable zugleich; ab 00:00 kein Push mit Codeänderung; den Nachtlauf nicht behindern." % (hm, nm, "\n".join(zeile(zt, t) for zt, t in neon_fall))))
+# A: 60 Minuten nach dem Anstoß noch offen → director
+if not nacht:
+    spaet = [(zt, t) for zt, t in offen_heute if t[1].strip().lower() == "neon" and hat("anstoss", schl(zt, t))
+             and minute - hhmm(hat("anstoss", schl(zt, t))[0][3]) >= 60 and not hat("director-meldung", schl(zt, t))]
+    if spaet:
+        for zt, t in spaet: vermerk("director-meldung", schl(zt, t))
+        aus.append(("director", "Wecker (Leitstand) %s: neon wurde vor über 60 Min. angestoßen, Termine weiter offen:\n%s\nKein weiterer Anstoß heute." % (hm, "\n".join(zeile(zt, t) for zt, t in spaet))))
+# B: director wecken
+for zeit_b, zweck in (("09:40", "Abgleich Übergabe und Tagesplan"), ("14:00", "Tag-Release und Zugesagtes passiert?"), ("20:30", "Abendstand und Übergabe")):
+    if 0 <= minute - hhmm(zeit_b) < 30 and not hat("director-wecken", zeit_b):
+        vermerk("director-wecken", zeit_b)
+        n = sum(1 for zt, t in termine if t[4] == "offen" and zt.strftime("%Y-%m-%d") == tag)
+        aus.append(("director", "Wecker (Leitstand) %s: %s – Plan und Stand vergleichen. Offene Termine heute: %d (~/halo-nacht/termine.txt)." % (zeit_b, zweck, n)))
+# S: Schweige-Wächter
+u = (lies(e.get("W_URTEIL")) or [""])[0].split()
+if len(u) >= 2 and u[0].lower() == "ja" and not nacht:
+    try: ut = dt.datetime.fromisoformat(u[1]).astimezone(W)
+    except ValueError: ut = None
+    rz = e.get("W_RELEASE_ZEIT", "")
+    letztes = dt.datetime.fromtimestamp(int(rz), W) if rz.isdigit() else None
+    if ut and jetzt - ut >= dt.timedelta(hours=2) and (letztes is None or letztes < ut) and not hat("schweigen", u[1]):
+        vermerk("schweigen", u[1])
+        txt = "Wecker (Leitstand) %s: Schweige-Wächter – Urteil „Release JA“ von %s, seit über 2 Stunden kein Release. Bitte Release anstoßen oder Grund an director." % (hm, ut.strftime("%d.%m. %H:%M"))
+        aus += [("neon", txt), ("director", txt)]
+# Sp: Tagesroutine wartet ohne Claude, Mac mini frei, keine Sparmodus-Arbeit
+if not nacht and not hat("spar-hinweis") and e.get("W_MAC_FREI") == "1":
+    for i in range(len(trlog) - 1, -1, -1):
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) Wartezeit ohne Claude bis (\d\d:\d\d) \(([^)]*)\)", trlog[i])
+        if not m: continue
+        beginn = dt.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=W)
+        arbeit = any("Sparmodus-Arbeit: Start" in z for z in trlog[i + 1:])
+        if beginn.strftime("%Y-%m-%d") == tag and jetzt - beginn >= dt.timedelta(minutes=60) and hhmm(m.group(2)) > minute and not arbeit:
+            vermerk("spar-hinweis", tag)
+            aus.append(("neon", "Wecker (Leitstand) %s: Tagesroutine wartet seit %s ohne Claude (%s, bis %s), Mac mini frei, aber keine Sparmodus-Arbeit. Schalter SPAR_ARBEIT in tagesroutine.conf und Protokoll %s-tagesroutine.log prüfen." % (hm, beginn.strftime("%H:%M"), m.group(3), m.group(2), tag)))
+        break
+if neu:
+    with open(e["W_STAND"], "a", encoding="utf-8") as f: f.write("".join("\t".join(s) + "\n" for s in neu))
+for ziel, txt in aus: print(ziel + "\t" + txt.replace("\n", "\x1f"))
+'
+# wecker_pruefen [<Repo>] – ein Prüfschritt; Ausgabe nichts, Protokoll in wecker.log
+wecker_pruefen() {
+  local modus=$(wecker_schalter) n=${HALO_NACHT_DIR:-$HOME/halo-nacht} repo=${1:-${REPO:-$HOME/halo-spaces}} tag ziel text r wlog
+  [[ $modus == aus ]] && return 0
+  pause_aktiv wecker >/dev/null && return 0
+  wlog=${HALO_WECKER_LOG:-$n/wecker.log}
+  tag=$(python3 -I -c 'import os,datetime as d,zoneinfo as z;j=os.environ.get("HALO_JETZT");print((d.datetime.fromisoformat(j) if j else d.datetime.now(d.timezone.utc)).astimezone(z.ZoneInfo("Europe/Vienna")).strftime("%Y-%m-%d"))')
+  local trlog=$n/$tag-tagesroutine.log rel=${HALO_WECKER_RELEASE:-} frei=${HALO_WECKER_MAC_FREI:-} trende=0 rz=${HALO_WECKER_RELEASE_ZEIT:-}
+  [[ -n $rel ]] || { pgrep -f "$BELEGT_RELEASE_MUSTER" >/dev/null && rel=1 || rel=0 }
+  [[ -n $frei ]] || { BELEGT_OHNE_REPO=1 REPO=$repo belegt >/dev/null && frei=0 || frei=1 }
+  [[ -e $n/$tag-tag-release.erg ]] || grep -qs -e 'Tag-Release: fällt heute aus' -e 'kein Tag-Release' $trlog && trende=1
+  [[ -n $rz ]] || rz=$(git -C $repo for-each-ref --sort=-creatordate --count=1 --format='%(creatordate:unix)' 'refs/tags/v*' 2>/dev/null)
+  W_STAND=${HALO_WECKER_STAND:-$n/wecker-stand.tsv} W_TERMINE=$(termine_datei) W_TR_LOG=$trlog W_NEON_MIN=$(neon_untaetig_min) \
+  W_RELEASE=$rel W_TR_ENDE=$trende W_MAC_FREI=$frei W_URTEIL=$n/release-urteil.txt W_RELEASE_ZEIT=$rz W_MAX=$WECKER_MAX_ANSTOESSE \
+    python3 -X utf8 -I -c $WECKER_PY 2>>$wlog | while IFS=$'\t' read -r ziel text; do
+    text=${text//$'\x1f'/$'\n'}
+    if [[ $ziel == log ]]; then print -r -- "$(zeit) $text" >> $wlog; continue; fi
+    if [[ $modus == an ]]; then
+      HALO_NEON_SITZUNG=$ziel an_neon "$text" wecker >/dev/null && r=gesendet || r="nicht zugestellt"
+    else r="würde senden (Probe, nur mitschreiben)"; fi
+    print -r -- "$(zeit) $modus an $ziel: $r: ${text//$'\n'/ | }" >> $wlog
+  done
+  return 0
+}
+
+# Sperrfenster für Arbeit mit dem Mac mini (Sparmodus-Arbeit, Entwurf orga 2.12.2026 Teil 2; Listen und reine Linux-Läufe
+# sind frei): vor 09:15 (Nachtlauf, Übernahme-Wächter); an Probetagen des Tag-Release (3.–9.12.2026) 12:00 bis zu dessen
+# Ende (Ergebnisdatei bzw. „fällt heute aus“, spätestens 16:00); kein Start ab 21:00 (Sa ab 20:30, Rundgang 22:15),
+# Ende spätestens 23:00 (Sa 22:00).
+#   mac_frei_bis <Unix-Sek.> [<Nacht-Ordner>]  → „frei <letzter Start Unix> <Ende spätestens Unix>“ (0) oder „gesperrt <Grund>“ (1)
+mac_frei_bis() {
+  local n=${2:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} tag trende=0
+  tag=$(date -r $1 +%F)
+  [[ -e $n/$tag-tag-release.erg ]] || grep -qs -e 'Tag-Release: fällt heute aus' -e 'kein Tag-Release' $n/$tag-tagesroutine.log && trende=1
+  python3 -I -c '
+import sys, datetime as dt
+from zoneinfo import ZoneInfo
+W = ZoneInfo("Europe/Vienna")
+j = dt.datetime.fromtimestamp(int(sys.argv[1]), W); trende = sys.argv[2] == "1"
+tag = j.strftime("%Y-%m-%d"); sa = j.isoweekday() == 6
+def u(h, m): return int(j.replace(hour=h, minute=m, second=0, microsecond=0).timestamp())
+t = int(sys.argv[1]); probe = "2026-12-03" <= tag <= "2026-12-09"
+if t < u(9, 15): print("gesperrt vor 09:15 (Nachtlauf, Übernahme)"); sys.exit(1)
+letzter, ende = (u(20, 30), u(22, 0)) if sa else (u(21, 0), u(23, 0))
+if probe and not trende:
+    if u(12, 0) <= t < u(16, 0): print("gesperrt Tag-Release-Fenster (12:00 bis Ende Tag-Release, spätestens 16:00)"); sys.exit(1)
+    if t < u(12, 0): letzter, ende = u(12, 0), u(12, 0)
+if t >= letzter: print("gesperrt kein Start ab %s" % ("20:30 am Samstag" if sa else "21:00")); sys.exit(1)
+print("frei %d %d" % (letzter, ende))
+' $1 $trende
+}
+# Vorrang-Liste des directors für die Tagesroutine (Fable 1.12. U3, Maintainer „alle ja“; Entwurf orga Teil 3: eine Datei,
+# ein Format): ~/halo-nacht/vorrang.txt (HALO_VORRANG), „#“ Kommentar, je Zeile entweder
+#   <Board-Kennung> [Satz]          Eintrag, den die Plan-Runde zuerst nimmt
+#   spar: <Art> <Ziel> [Satz]       Wunsch an die Sparmodus-Arbeit (Rang 0): windows <Zweig>, voll <Zweig>, flacker <Prüfung>,
+#                                   bilder <Thema> [<ids>]
+vorrang_datei() { print -r -- ${HALO_VORRANG:-${HALO_NACHT_DIR:-$HOME/halo-nacht}/vorrang.txt} }
+vorrang_eintraege() { grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' -e '^[[:space:]]*spar:' $(vorrang_datei) 2>/dev/null }
+vorrang_spar() { sed -n 's/^[[:space:]]*spar:[[:space:]]*//p' $(vorrang_datei) 2>/dev/null }

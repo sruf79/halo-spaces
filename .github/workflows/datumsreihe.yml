@@ -9,6 +9,9 @@
 name: Datumsreihe
 
 on:
+  # PROBE (Fehlersuche, wird gleich zurückgenommen)
+  push:
+    branches: ['pruef/pruefzeit-2']
   workflow_dispatch:
     inputs:
       only:
@@ -61,6 +64,26 @@ jobs:
           cat tb/thunderbird/thunderbird-uhr
           echo "echte Zeit: $(date)"
           LD_PRELOAD=$LIB FAKETIME="@${{ matrix.zeit }}" date
+
+      - name: PROBE Systemuhr und strace
+        if: matrix.tag == 'silvester' || matrix.tag == 'schalttag'
+        continue-on-error: true
+        run: |
+          set +e
+          sudo apt-get install -yq strace >/dev/null
+          D=/usr/lib/x86_64-linux-gnu/faketime
+          if [ "${{ matrix.tag }}" = silvester ]; then
+            echo "=== strace thunderbird-bin unter libfaketimeMT (20 s)"
+            xvfb-run -a sh -c "timeout 20 strace -f -E LD_PRELOAD=$D/libfaketimeMT.so.1 -E 'FAKETIME=@2026-12-31 20:00:00' -o /tmp/st.txt tb/thunderbird/thunderbird-bin --headless -profile $(mktemp -d) -no-remote about:blank"
+            echo "rc=$?"; wc -l /tmp/st.txt; grep -c futex /tmp/st.txt; tail -20 /tmp/st.txt | cut -c1-180
+          fi
+          echo "=== Systemuhr (sudo date) auf ${{ matrix.zeit }}"
+          sudo timedatectl set-ntp false; sudo systemctl stop systemd-timesyncd 2>/dev/null
+          sudo date -s "${{ matrix.zeit }}"; date
+          timeout 150 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --port 2848 --ohne-vergleich --eval 'return new Date().toString()' 2>&1 | tail -2
+          echo "rc=$?"
+          sudo date -s "$(TZ=UTC date -d "$(curl -skI https://api.github.com | tr -d '\r' | sed -n 's/^[Dd]ate: //p')" '+%Y-%m-%d %H:%M:%S UTC')"
+          sudo timedatectl set-ntp true; date
 
       - name: Uhr in Thunderbird
         run: xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird-uhr --port 2846 --ohne-vergleich --eval 'return new Date().toString()'

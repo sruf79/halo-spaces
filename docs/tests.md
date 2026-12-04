@@ -137,7 +137,8 @@ zuerst auf einen Zweig `pruef/<name>` (z. B. `pruef/probe-20261109`), nie mit Fo
 übersprungen und belegen neon nicht (`if:`-Bedingungen unverändert, sie verlangen `main` bzw. `workflow_dispatch`). Bei Grün
 kommen die Commits nach `main` (Fast-Forward oder Rebase, kein Force), danach wird der Zweig auf GitHub und lokal gelöscht
 (`git push origin --delete pruef/<name>`). Nicht getestet wird dort: macOS, Windows und der Dunkelmodus der Mac-Jobs; diese
-Prüfung läuft erst mit dem Push auf `main`. Es gelten dieselben Push-Sperren wie für `main` (01:30–09:00, ab 00:00 keine
+Prüfung läuft erst mit dem Push auf `main`. Ausnahme: der Tageszweig `pruef/tagesroutine-<datum>` bekommt abends einen Lauf auf Mac hell und Windows
+(`docs/testrechner.md` „Abendlauf des Tageszweigs“). Es gelten dieselben Push-Sperren wie für `main` (01:30–09:00, ab 00:00 keine
 Codeänderung); Release und `release.sh` bleiben ausschließlich auf neon.
 
 ## Animationen messen: fester Bildtakt (`imTakt`, 18.11.2026)

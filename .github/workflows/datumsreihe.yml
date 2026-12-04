@@ -9,6 +9,9 @@
 name: Datumsreihe
 
 on:
+  # PROBE (nur für den ersten Lauf, workflow_dispatch geht erst auf main; der nächste Commit nimmt es zurück)
+  push:
+    branches: ['pruef/pruefzeit-2']
   workflow_dispatch:
     inputs:
       only:

@@ -2,7 +2,8 @@
 """Test für die Aufteilung von halo_test.py (--teil k/n, check(…, nach=…), --teile-pruefen) ohne Thunderbird.
 
 Prüft die Zuordnung über Anker, die Fehlermeldung bei unbekanntem Anker, --teile-pruefen mit Ankern und statisch im
-Quelltext: jeder Anker nach=… ist der Name einer Prüfung, die Hälften bleiben bei ±10 %.
+Quelltext: jeder Anker nach=… ist der Name einer Prüfung, die vier Teile der CI (test.yml, Plan Prüfzeit Nr. 7) bleiben
+bei ±10 %.
   python3 tests/teile_test.py      → eine Zeile OK/FEHLER je Prüfung, Exitcode 0 nur bei Erfolg
 """
 import ast
@@ -37,17 +38,19 @@ def lauf(teil, aufrufe):
     return list(ht.TEIL_GELAUFEN), list(ht.TEIL_ANDERE), res, dict(ht.TEIL_ANKER)
 
 
-# zwei Namen in verschiedenen Hälften suchen, damit der Anker wirklich etwas verschiebt
+N = 4  # Zahl der Teile je Kanal in der CI (test.yml)
+# zwei Namen in verschiedenen Teilen suchen, damit der Anker wirklich etwas verschiebt
 namen = [f"Probe {i}" for i in range(40)]
-a = next(x for x in namen if ht.teil_von(x, 2) == 1)
-b = next(x for x in namen if ht.teil_von(x, 2) == 2)
+a = next(x for x in namen if ht.teil_von(x, N) == 1)
+b = next(x for x in namen if ht.teil_von(x, N) == 2)
 aufrufe = [(a, None), (b, a), ("Stufe zwei", b)]
-g1, o1, r1, k1 = lauf((1, 2), aufrufe)
-g2, o2, r2, k2 = lauf((2, 2), aufrufe)
+lauefe = [lauf((k, N), aufrufe) for k in range(1, N + 1)]
+g1, o1, r1, k1 = lauefe[0]
 check("Anker: abhängige Prüfung läuft im Teil ihres Ankers (auch über zwei Stufen)",
-      g1 == [a, b, "Stufe zwei"] and o1 == [] and g2 == [] and o2 == [a, b, "Stufe zwei"], f"{g1} {o1} {g2} {o2}")
+      g1 == [a, b, "Stufe zwei"] and o1 == [] and all(g == [] and o == [a, b, "Stufe zwei"] for g, o, _, _ in lauefe[1:]),
+      str([(g, o) for g, o, _, _ in lauefe]))
 check("Anker: Liste der Anker für --teile-pruefen", k1 == {b: a, "Stufe zwei": a}, str(k1))
-_, _, r3, _ = lauf((1, 2), [("Ohne Anker davor", "Gibt es nicht")])
+_, _, r3, _ = lauf((1, N), [("Ohne Anker davor", "Gibt es nicht")])
 check("Anker: unbekannter Anker ist ein FEHLER, keine stille Zuordnung", len(r3) == 1 and r3[0][1] is False, str(r3))
 _, _, r4, _ = lauf(None, [("Voller Lauf", "Gibt es nicht")])
 check("Anker: ohne --teil läuft die Prüfung normal", len(r4) == 1 and r4[0][1] is True, str(r4))
@@ -58,17 +61,19 @@ def teile(daten):
     with tempfile.TemporaryDirectory() as t:
         for k, d in daten.items():
             os.makedirs(os.path.join(t, f"test-release-{k}"))
-            with open(os.path.join(t, f"test-release-{k}", f"teil-{k}-von-2.json"), "w", encoding="utf-8") as f:
+            with open(os.path.join(t, f"test-release-{k}", f"teil-{k}-von-{N}.json"), "w", encoding="utf-8") as f:
                 json.dump(d, f, ensure_ascii=False)
         return ht.teile_pruefen(t)
 
 
-gut = {1: {"teil": 1, "n": 2, "gelaufen": g1, "andere": [], "anker": k1}, 2: {"teil": 2, "n": 2, "gelaufen": [], "andere": g1, "anker": k1}}
+gut = {k: {"teil": k, "n": N, "gelaufen": g1 if k == 1 else [], "andere": [] if k == 1 else g1, "anker": k1} for k in range(1, N + 1)}
 z, ok = teile(gut)
 check("--teile-pruefen: Prüfungen im Teil ihres Ankers sind richtig", ok, " ".join(z))
 ohne = {k: {**v, "anker": {}} for k, v in gut.items()}
 z, ok = teile(ohne)
 check("--teile-pruefen: ohne Ankerliste gilt die Prüfung als im falschen Teil", not ok and "falschen Teil" in z[0], " ".join(z))
+z, ok = teile({k: v for k, v in gut.items() if k != N})
+check("--teile-pruefen: fehlt ein Teil, ist das ein FEHLER", not ok, " ".join(z))
 
 # statisch: alle check(…)-Aufrufe in halo_test.py
 quelle = open(os.path.join(HIER, "halo_test.py"), encoding="utf-8").read()
@@ -120,12 +125,12 @@ def schluessel(nm, nach):
     return nm
 
 
-je = {1: 0, 2: 0}
+je = {k: 0 for k in range(1, N + 1)}
 for ln, nm, nach in aufrufe:
     if nm:
-        je[ht.teil_von(schluessel(nm, nach), 2)] += 1
-gesamt = je[1] + je[2]
-check("Quelltext: Hälften mit Ankern bei ±10 % (ohne die f-String-Namen)", abs(je[1] - gesamt / 2) <= 0.1 * gesamt / 2,
-      f"{je} von {gesamt}, {unbekannt} f-Strings")
-print(f"Verteilung statisch: Teil 1 {je[1]}, Teil 2 {je[2]} ({unbekannt} Namen erst zur Laufzeit)")
+        je[ht.teil_von(schluessel(nm, nach), N)] += 1
+gesamt = sum(je.values())
+check(f"Quelltext: {N} Teile mit Ankern je bei ±10 % (ohne die f-String-Namen)",
+      all(abs(x - gesamt / N) <= 0.1 * gesamt / N for x in je.values()), f"{je} von {gesamt}, {unbekannt} f-Strings")
+print("Verteilung statisch: " + ", ".join(f"Teil {k} {x}" for k, x in je.items()) + f" ({unbekannt} Namen erst zur Laufzeit)")
 sys.exit(1 if fehler else 0)

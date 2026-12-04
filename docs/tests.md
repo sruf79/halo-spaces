@@ -24,14 +24,7 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   überspringen diesen Fall bewusst.
 - CI (`.github/workflows/test.yml`) läuft unter Linux mit xvfb gegen Release,
   Beta und ESR; Linux-spezifische Abweichungen der Toolbar sind dort Warnungen.
-  Je Kanal zwei Jobs `linux (<kanal>, 1/2)` und `linux (<kanal>, 2/2)`
-  (`halo_test.py --teil k/2`, Zuordnung nach CRC32 des Prüfungsnamens, jede
-  Prüfung in genau einem Teil; Fehlerkonsole und Fehlerprotokoll in jedem,
-  Screenshots nur in Teil 1). Der Job `teile` prüft danach mit
-  `halo_test.py --teile-pruefen`, dass die Hälften zusammen jede Prüfung genau
-  einmal ausgeführt haben, und gehört zur vollständig grünen Runde
-  (`release.sh`, `tests/ci-runde.zsh`). Von Hand: `--teil 2/2` führt nur die
-  zweite Hälfte aus, sonst wie der volle Lauf (keine Nachsicht wie bei `--only`).
+  Je Kanal vier Jobs `linux (<kanal>, 1/4)` bis `linux (<kanal>, 4/4)` (`halo_test.py --teil k/4`, Zuordnung nach CRC32 des Prüfungsnamens, jede Prüfung in genau einem Teil; Fehlerkonsole und Fehlerprotokoll in jedem, Screenshots nur in Teil 1; Plan Prüfzeit Nr. 7, Fable 4.12.2026 im Auftrag des Maintainers). Der Job `teile` prüft danach mit `halo_test.py --teile-pruefen`, dass die vier Teile zusammen jede Prüfung genau einmal ausgeführt haben, und gehört zur vollständig grünen Runde (`release.sh`, `tests/ci-runde.zsh`). Von Hand: `--teil 2/4` führt nur das zweite Viertel aus, sonst wie der volle Lauf (keine Nachsicht wie bei `--only`).
   Braucht eine Prüfung den Zustand einer früheren (deren Messung, eine dort
   eingestellte Breite, ein dort angelegtes Konto), bekommt sie
   `check(…, nach="<Name der früheren>")` und läuft im Teil jener;

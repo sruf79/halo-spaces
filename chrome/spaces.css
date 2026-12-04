@@ -20,6 +20,32 @@
     ) !important;
 }
 
+/* Adressbuch: die Kontaktliste reicht optisch bis oben, ihr Schatten auf den
+   Kontakt (--mt-area-shadow) läuft wie ihre Linie (#unifiedToolbarContainer::before)
+   durch die Toolbar-Zeile, mit denselben Werten wie darunter (#detailsPane::before),
+   dunkel mit der hellen Innenkante auf dem letzten Punkt der Liste (über der
+   Linie zeichnet sie das ::before selbst). Ohne Wert (-10px, keine Linie) sind
+   beide Ebenen 0 breit; sonst wie oben Grau und Linie der Seitenleiste */
+:root[mc-tab="addressBookTab"] #unifiedToolbarContainer {
+  --mc-ab-on: clamp(0px, calc((var(--mc-ab-list-right, -10px) + 10px) * 100), 1px);
+  background:
+    linear-gradient(var(--mt-area-edge), var(--mt-area-edge))
+      calc(var(--mc-ab-list-right, -10px) - 1px) 0 / var(--mc-ab-on) 100% no-repeat,
+    linear-gradient(to right, var(--mt-area-shadow))
+      var(--mc-ab-list-right, -10px) 0 / clamp(0px, calc((var(--mc-ab-list-right, -10px) + 10px) * 100), var(--mt-area-shadow-w)) 100% no-repeat,
+    linear-gradient(
+      to right,
+      transparent calc(var(--mc-side-right, 0px) - 1px),
+      var(--mt-sidebar-border) calc(var(--mc-side-right, 0px) - 1px) var(--mc-side-right, 0px),
+      transparent var(--mc-side-right, 0px)
+    ),
+    linear-gradient(
+      to right,
+      var(--mt-sidebar) var(--mc-side-right, 0px),
+      var(--mt-window) var(--mc-side-right, 0px)
+    ) !important;
+}
+
 /* ---------- Kalender wie Apple Kalender ---------- */
 
 /* Seitenleiste: grau, Kalenderliste oben, Minikalender unten */
@@ -10761,6 +10787,8 @@ menupopup menucaption {
   bottom: 0 !important;
   width: var(--mt-hairline) !important;
   background-color: var(--mt-area-line) !important;
+  /* dunkel die helle Innenkante über der Linie wie darunter (#cardsPane::after) */
+  background-image: linear-gradient(var(--mt-area-edge), var(--mt-area-edge)) !important;
   pointer-events: none !important;
   /* (gleich gefärbt wie der Rand der Liste, dunkel die dunkle Haarlinie) */
 }

@@ -19740,8 +19740,9 @@ def run_checks(m, version, profile, results):
             const paneEl = a3.document.getElementById("folderPane"), pr = paneEl.getBoundingClientRect(), right = fr.left + pr.right;
             const px = await pixels(new w.DOMRect(Math.round(right) - 3, row.top + 2, 5, row.height + 2));
             const col = x => ({ top: px(x, 2), up: px(x, row.height - 3), down: px(x, row.height + 1) });
+            // (Ebenen ohne die drei der Mailliste: ihre Linie, ihre helle Innenkante und ihr Schatten auf die Mail)
             return { off: row.left + side - right, border: a3.getComputedStyle(paneEl).borderInlineEndWidth,
-              layers: (w.getComputedStyle(rowEl).backgroundImage.match(/linear-gradient/g) || []).length - 1, cols: [col(1), col(2), col(3)] }; };
+              layers: (w.getComputedStyle(rowEl).backgroundImage.match(/linear-gradient/g) || []).length - 3, cols: [col(1), col(2), col(3)] }; };
           out.mail = await mailLine();
           // (gemeinsame Breite der Seitenleisten wie nach dem Ziehen; übernommen beim Wechsel in die Mail)
           try { Services.prefs.setIntPref(WP, was + 100); tm.openTab("calendar", {}); await ruhig(500); await toMail();
@@ -19852,11 +19853,15 @@ def run_checks(m, version, profile, results):
     def area_edges():
         # Kanten zwischen Bereichen (Entscheidung des Maintainers 25.11.2026, Fassung 2): der höhere Bereich wirft einen
         # Schatten auf den tieferen – Seitenleiste auf Liste bzw. Inhalt (bis ganz oben und unten), Mailliste auf Mail,
-        # Today-Pane auf Mail (nach links, auch in der Toolbar-Zeile), im Adressbuch Bücher auf Kontaktliste und
+        # Today-Pane auf Mail (nach links), im Adressbuch Bücher auf Kontaktliste und
         # Kontaktliste auf Kontakt, im Kalender und in den Einstellungen die Seitenleiste. Gemessen wird eine Bildzeile
         # quer zur Kante ab dem ersten Punkt nach der Linie: dort deutlich dunkler als 18 px weiter, nach außen stetig
         # heller, 18 px weiter wie der Grund. Innen leiser als außen: an der Kante Kachelspalte/Ordner kein Schatten.
-        # Schwebend behält die Ordnerliste ihren eigenen Schatten (kein Kantenschatten auf die Liste)
+        # Schwebend behält die Ordnerliste ihren eigenen Schatten (kein Kantenschatten auf die Liste).
+        # Bis ganz oben (Notiz designer 3.12.2026, ersetzt Fassung 2 Punkt 4 und die Korrektur vom 2.12.): Liste auf
+        # Mail, Today-Pane auf Mail und Kontaktliste auf Kontakt auch in der Toolbar-Zeile (Höhe 10 und 40 px) mit
+        # denselben Werten wie darunter, je Punkt höchstens 2 Stufen Unterschied; gemessen die ersten 10 Punkte nach der
+        # Linie (dort liegt der Schatten, weiter außen können Knöpfe der Leiste stehen, der Schatten liegt unter ihnen)
         def act(steps):
             m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
             m.cmd("WebDriver:ReleaseActions", {})
@@ -19884,8 +19889,10 @@ def run_checks(m, version, profile, results):
           // Seitenleiste: erster Punkt nach ihrer Linie = ihre rechte Kante (Linie liegt innen)
           out.seite = await zeile(fp.r, mid, 1); out.seiteOben = await zeile(fp.r, oben, 1); out.seiteUnten = await zeile(fp.r, w.innerHeight - 6, 1);
           out.liste = await zeile(tp.r, mid, 1);
-          out.listeOben = await zeile(tp.r, oben, 1);  // in der Toolbar-Zeile kein Schatten Liste/Mail (beginnt darunter)
+          out.listeOben = await zeile(tp.r, oben, 1);
+          out.liste10 = await zeile(tp.r, 10, 1); out.liste40 = await zeile(tp.r, 40, 1);
           out.heute = await zeile(tod.l - 1, mid, -1); out.heuteOben = await zeile(tod.l - 1, oben, -1);
+          out.heute10 = await zeile(tod.l - 1, 10, -1); out.heute40 = await zeile(tod.l - 1, 40, -1);
           // innen: Kachelspalte auf Ordner (ohne Lichtschein, weit unter der aktiven Kachel)
           const sp = d.getElementById("spacesToolbar").getBoundingClientRect();
           out.innen = await zeile(Math.round(sp.right), w.innerHeight - 120, 1);
@@ -19926,6 +19933,7 @@ def run_checks(m, version, profile, results):
           await bis(() => !ad.getElementById("detailsPane").hidden, "Kontakt gewählt", 4000); await ruhig(600);
           const bp = off(ad.getElementById("booksPane")), cp = off(ad.getElementById("cardsPane")); const y = cp.b - 40;
           out.abBuecher = await zeile(bp.r, y); out.abBuecherOben = await zeile(bp.r, 49); out.abKontakt = await zeile(cp.r, y);
+          out.abKontakt10 = await zeile(cp.r, 10); out.abKontakt40 = await zeile(cp.r, 40);
           await toCalendar(); w.switchToView("week"); await ruhig(800);
           const cs = d.getElementById("calSidebar").getBoundingClientRect();
           out.kalender = await zeile(Math.round(cs.right), Math.round((cs.top + cs.bottom) / 2)); out.kalenderOben = await zeile(Math.round(cs.right), 49);
@@ -19941,11 +19949,15 @@ def run_checks(m, version, profile, results):
             return v[18] - v[0] >= tief and all(v[i + 1] >= v[i] - 1 for i in range(1, 17)) and abs(v[18] - v[19]) <= 1
         def flach(v):
             return max(v[1:12]) - min(v[1:12]) <= 2
-        namen = ["seite", "seiteOben", "seiteUnten", "liste", "heute", "heuteOben", "abBuecher", "abBuecherOben", "abKontakt",
+        namen = ["seite", "seiteOben", "seiteUnten", "liste", "listeOben", "heute", "heuteOben", "abBuecher", "abBuecherOben", "abKontakt",
                  "kalender", "kalenderOben", "einst"]
         bad = [n for n in namen if not schatten(res[n])]
-        if not flach(res["listeOben"]):
-            bad.append("listeOben (Schatten Liste/Mail erst unter der Toolbar-Zeile)")
+        # Toolbar-Zeile: dieselben Werte wie darunter (erste 10 Punkte nach der Linie)
+        oben = [f"{k}{h}" for k in ("liste", "heute", "abKontakt") for h in (10, 40)]
+        for n in oben:
+            unten = res[n[:-2]]
+            if max(abs(a - b) for a, b in zip(res[n][:10], unten[:10])) > 2:
+                bad.append(f"{n} {res[n][:10]} statt wie unten {unten[:10]}")
         # innen leiser als außen: an der Kachelspalte höchstens eine leise Stufe, deutlich schwächer als an der Kante
         innen = max(res["innen"][1:6]) - min(res["innen"][1:6]); aussen = res["seite"][18] - res["seite"][0]
         if not innen + 5 < aussen:
@@ -19955,8 +19967,8 @@ def run_checks(m, version, profile, results):
         sw = res["schwebend"]
         if not sw["an"] or sw["vor"] != "none" or not sw["leiste"].endswith("0px 100%"):
             bad.append(f"schwebend {sw}")
-        return not bad, f"{bad}; " + ", ".join(f"{k}={res[k]}" for k in namen + ["listeOben", "innen", "ausLeiste"])
-    check("Fenster: Kanten zwischen Bereichen mit Schatten des höheren Bereichs (Seitenleiste bis oben und unten, Mailliste auf Mail, Today-Pane auch oben, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
+        return not bad, f"{bad}; " + ", ".join(f"{k}={res[k]}" for k in namen + oben + ["innen", "ausLeiste"])
+    check("Fenster: Kanten zwischen Bereichen mit Schatten des höheren Bereichs (Seitenleiste, Mailliste auf Mail, Today-Pane und Kontaktliste auf Kontakt bis ganz oben durch die Toolbar-Zeile, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
 
     def today_head_tidy():
         # Today-Pane-Kopf aufgeräumt (Mac und Windows gleich): oben in der Zeile über der Pane nur der Today-Knopf links

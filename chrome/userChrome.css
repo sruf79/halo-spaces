@@ -858,8 +858,17 @@ global-search-bar {
      Haarlinie der Kante zur Mail), sonst sitzt sie oben versetzt zur Linie darunter.
      --mc-sidebar-right ist die Außenkante der Ordnerliste samt ihrer 1-px-
      Linie: die Linie oben liegt auf dem letzten Pixel davor über dem Grau,
-     wie unten (lag 1 px rechts davon auf Weiß, heller; GitHub #55) */
+     wie unten (lag 1 px rechts davon auf Weiß, heller; GitHub #55).
+     Die Liste reicht optisch bis oben: ihr Schatten auf die Mail
+     (--mt-area-shadow) läuft wie die Linie durch die Toolbar-Zeile, ab dem
+     ersten Punkt nach der Linie wie darunter (Teiler, dann #messagePane::after),
+     dunkel mit der hellen Innenkante; unter den Knöpfen der Leiste wie der
+     Schatten der Today-Pane. --mc-list-right -10px heißt „keine Linie“:
+     dann ist die Breite beider Ebenen 0 */
+  --mc-list-on: clamp(0px, calc((var(--mc-list-right, -10px) + 10px) * 100), 1px);
   background:
+    linear-gradient(var(--mt-area-edge), var(--mt-area-edge))
+      calc(var(--mc-list-right, -10px) - 1px) 0 / var(--mc-list-on) 100% no-repeat,
     linear-gradient(
       to right,
       transparent 0 calc(var(--mc-list-right, -10px) - var(--mt-hairline)),
@@ -872,6 +881,8 @@ global-search-bar {
       var(--mt-sidebar-border) calc(var(--mc-sidebar-right, 0px) - 1px) var(--mc-sidebar-right, 0px),
       transparent var(--mc-sidebar-right, 0px)
     ),
+    linear-gradient(to right, var(--mt-area-shadow))
+      var(--mc-list-right, -10px) 0 / clamp(0px, calc((var(--mc-list-right, -10px) + 10px) * 100), var(--mt-area-shadow-w)) 100% no-repeat,
     linear-gradient(
       to right,
       var(--mt-sidebar) var(--mc-sidebar-right, 0px),
@@ -1323,7 +1334,8 @@ body.layout-vertical #threadPane::after {
 }
 
 /* Die Mailliste liegt über der Mail: Schatten der Kante (--mt-area-shadow) auf
-   die Mail, unter der Toolbar-Zeile (die Linie dort bleibt), über einzelner
+   die Mail (in der Toolbar-Zeile darüber zeichnet ihn :root[mc-mail]
+   #unifiedToolbarContainer mit denselben Werten), über einzelner
    Mail und Unterhaltung. Der erste Bildpunkt nach der Linie gehört noch dem
    Teiler (Lücke zwischen Liste und Mail), dort steht die erste Stufe; in der
    Mail geht der Verlauf um diesen Punkt versetzt weiter */
@@ -7500,6 +7512,32 @@ menuseparator[mc-tidy-hidden] {
    darunter, ohne Versatz und ohne Farbsprung an der Toolbar-Kante. */
 :root:is([mc-tab="calendar"], [mc-tab="tasks"], [mc-tab="chat"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="contentTab"]) #unifiedToolbarContainer {
   background:
+    linear-gradient(
+      to right,
+      transparent calc(var(--mc-side-right, 0px) - 1px),
+      var(--mt-sidebar-border) calc(var(--mc-side-right, 0px) - 1px) var(--mc-side-right, 0px),
+      transparent var(--mc-side-right, 0px)
+    ),
+    linear-gradient(
+      to right,
+      var(--mt-sidebar) var(--mc-side-right, 0px),
+      var(--mt-window) var(--mc-side-right, 0px)
+    ) !important;
+}
+
+/* Adressbuch: die Kontaktliste reicht optisch bis oben, ihr Schatten auf den
+   Kontakt (--mt-area-shadow) läuft wie ihre Linie (#unifiedToolbarContainer::before)
+   durch die Toolbar-Zeile, mit denselben Werten wie darunter (#detailsPane::before),
+   dunkel mit der hellen Innenkante auf dem letzten Punkt der Liste (über der
+   Linie zeichnet sie das ::before selbst). Ohne Wert (-10px, keine Linie) sind
+   beide Ebenen 0 breit; sonst wie oben Grau und Linie der Seitenleiste */
+:root[mc-tab="addressBookTab"] #unifiedToolbarContainer {
+  --mc-ab-on: clamp(0px, calc((var(--mc-ab-list-right, -10px) + 10px) * 100), 1px);
+  background:
+    linear-gradient(var(--mt-area-edge), var(--mt-area-edge))
+      calc(var(--mc-ab-list-right, -10px) - 1px) 0 / var(--mc-ab-on) 100% no-repeat,
+    linear-gradient(to right, var(--mt-area-shadow))
+      var(--mc-ab-list-right, -10px) 0 / clamp(0px, calc((var(--mc-ab-list-right, -10px) + 10px) * 100), var(--mt-area-shadow-w)) 100% no-repeat,
     linear-gradient(
       to right,
       transparent calc(var(--mc-side-right, 0px) - 1px),
@@ -18254,6 +18292,8 @@ menupopup menucaption {
   bottom: 0 !important;
   width: var(--mt-hairline) !important;
   background-color: var(--mt-area-line) !important;
+  /* dunkel die helle Innenkante über der Linie wie darunter (#cardsPane::after) */
+  background-image: linear-gradient(var(--mt-area-edge), var(--mt-area-edge)) !important;
   pointer-events: none !important;
   /* (gleich gefärbt wie der Rand der Liste, dunkel die dunkle Haarlinie) */
 }

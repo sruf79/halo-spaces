@@ -68,12 +68,12 @@ S.ende = async () => { S.stop = true; await until(() => S.fertig, 2000); return 
 
 def messen(m, modus, click_js, nachlauf_ms=600):
     """Fühler starten, Knopf drücken, nachlaufen lassen, Fühler beenden, Ruhezustand als letztes Bild anhängen."""
-    m.js(SAMPLER + f'w.__mcSpr.sammle("{modus}"); w.__mcSpr.start(); await wait(100); return 1;')
-    m.js(click_js + " return 1;")
-    m.js(f"await wait({nachlauf_ms}); return 1;")
-    daten = m.js(SAMPLER + "return await w.__mcSpr.ende();")
-    m.js("await ruhig(1500); return 1;")
-    daten.append(m.js(SAMPLER + "return w.__mcSpr.mess();"))
+    # Zwei Aufrufe statt fünf (jeder Aufruf über Marionette kostet Zeit, die Prüfung in halo_test.py misst 44-mal).
+    # Gedrückt wird, sobald drei Bilder der Ausgangslage aufgezeichnet sind, höchstens nach 100 ms (früher fest 100 ms);
+    # Nachlauf, Ruhe und Ruhezustand wie bisher
+    daten = m.js(SAMPLER + f'w.__mcSpr.sammle("{modus}"); w.__mcSpr.start(); await until(() => w.__mcSpr.daten.length >= 3, 100); '
+                 + click_js + f' await wait({nachlauf_ms}); return await w.__mcSpr.ende();')
+    daten.append(m.js(SAMPLER + "await ruhig(1500); return w.__mcSpr.mess();"))
     return daten
 
 

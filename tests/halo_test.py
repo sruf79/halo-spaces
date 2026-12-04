@@ -11201,10 +11201,11 @@ def calendar_checks(m, results):
             const t0 = Date.now();
             while (Date.now() - t0 < 900) {
               await new Promise(res => w.requestAnimationFrame(res));
-              if (qp.state == "open" && w.getComputedStyle(qp).opacity != "0") { const o = qp.getOuterScreenRect(); seen.push([Math.round(o.x), Math.round(o.y)]); }
+              if (qp.state == "open" && w.getComputedStyle(qp).opacity != "0") { const o = qp.getOuterScreenRect(); seen.push([Math.round(o.x), Math.round(o.y), Math.round(o.height)]); }
             }
             const ys = [...new Set(seen.map(p => p[1]))], xs = [...new Set(seen.map(p => p[0]))];
-            runs.push({ frames: seen.length, ys, xs });
+            // (Höhen nur zur Auskunft: wächst das Fenster noch, während es sichtbar ist?)
+            runs.push({ frames: seen.length, ys, xs, hs: [...new Set(seen.map(p => p[2]))] });
             await shutPop(qp); await ruhig(300);
           }
           return { cell: true, runs };""" % ADDON_ID)

@@ -12499,6 +12499,69 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Today-Pane: grauer Kreis im Mini-Kalender folgt beim Scrollen dem obersten sichtbaren Tag der Liste, Klick auf den gewählten Tag bringt die Liste zurück", agenda_minimonth_follow, results)
 
+    def agenda_minimonth_follow_show():
+        # Einblenden der Today-Pane (Animation): Stehen grauer Kreis im Mini-Kalender und oberster sichtbarer Tag der Liste
+        # vorher auseinander (beim Maintainer am 3.12.2026: Kreis 28., Liste 11.), stand der Kreis die ganze Animation auf
+        # dem alten Tag und sprang erst am Ende. Soll: ab dem ersten Bild mit sichtbarer Pane Kreis = oberster Tag, danach
+        # kein Wechsel bis 500 ms nach dem Ende
+        prep = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(), ids = [];
+          const now = today(), last = new Date(now.year, now.month + 1, 0).getDate();
+          for (let day = 1; day <= last; day++) for (const hour of [9, 14]) { const e = new CalEvent(); e.title = `Halo Einblenden ${day}/${hour}`; e.calendar = c;
+            const st = today(); st.day = day; st.isDate = false; st.hour = hour; const en = st.clone(); en.hour = hour + 1; e.startDate = st; e.endDate = en; ids.push((await c.addItem(e)).id); }
+          w.__mcEinblendenIds = ids;
+          await toMail(); if (!w.TodayPane?.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(1200); }
+          const agenda = d.getElementById("agenda");
+          await bis(() => agenda.querySelectorAll(":scope > li.agenda-listitem").length >= last * 2, "Termine in der Liste", 8000);
+          const first = today(); first.day = 1; w.TodayPane.setDay(first);
+          await bis(() => w.TodayPane.start.day == 1, "Today-Pane auf dem 1.", 3000); await ruhig(500);
+          await stabil(() => [agenda.scrollTop, agenda.scrollHeight], 3000);
+          return { last, scrolls: agenda.scrollHeight > agenda.clientHeight * 2 };""")
+        res = {"prep": prep}
+        try:
+            res["run"] = m.js(r"""
+              const agenda = d.getElementById("agenda"), mm = d.getElementById("today-minimonth");
+              const panel = d.getElementById("today-pane-panel"), btn = d.getElementById("mcTodayToggle");
+              const sel = () => [...mm.querySelectorAll("td.minimonth-day[selected]")].map(td => +td.textContent.trim()).join(",");
+              const topDay = () => { const t = agenda.getBoundingClientRect().top + 1;
+                const li = [...agenda.querySelectorAll(":scope > li.agenda-listitem")].find(li => li.getBoundingClientRect().bottom > t);
+                return +(li?.dateString || "").slice(6, 8) || null; };
+              // Liste per Mausrad (löst die Bindung an den gewählten Tag) auf den 11.
+              const r11 = [...agenda.querySelectorAll(":scope > li.agenda-listitem")].find(li => (li.dateString || "").slice(6, 8) == "11");
+              agenda.dispatchEvent(new w.WheelEvent("wheel", { deltaY: 1 }));
+              agenda.scrollTop += r11.getBoundingClientRect().top - agenda.getBoundingClientRect().top;
+              await ruhig(300);
+              const out = { scrolled: [sel(), topDay()] };
+              btn.click();
+              await bis(() => !w.TodayPane.isVisible && !panel.__mcAnimating, "Pane zu", 3000); await ruhig(300);
+              // Kreis und Liste auseinander wie beim Maintainer: Kreis auf den 28. (Liste bleibt)
+              const box = [...mm.querySelectorAll("td.minimonth-day:not([othermonth])")].find(td => td.textContent.trim() == "28");
+              mm.mSelected?.removeAttribute("selected"); mm.mSelected = box; box.setAttribute("selected", "true");
+              out.hidden = sel();
+              const frames = [];
+              let end = null;
+              const rec = () => { const wNow = Math.round(panel.getBoundingClientRect().width);
+                if (wNow > 0) frames.push([wNow, sel(), topDay()]);
+                if (!panel.__mcAnimating && end == null) end = w.performance.now();
+                if (end == null || w.performance.now() - end < 500) w.requestAnimationFrame(rec); };
+              btn.click(); rec();
+              await bis(() => end != null && w.performance.now() - end >= 520, "Animation zu Ende", 4000);
+              out.frames = frames;
+              return out;""")
+        finally:
+            m.js(CAL_CHECK_JS + r"""
+              const c = testCalendar(); for (const id of w.__mcEinblendenIds || []) { const it = await c.getItem(id); if (it) await c.deleteItem(it); }
+              delete w.__mcEinblendenIds; if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(1200); }
+              try { w.TodayPane.setDay(today()); } catch {} return true;""")
+        r = res.get("run") or {}
+        fr = r.get("frames") or []
+        # (Bilder mit Breite 0 vor dem Anfang zählen nicht; der Kreis darf nur mit der Liste wandern)
+        ok = (bool(prep.get("scrolls")) and r.get("scrolled") == ["11", 11] and r.get("hidden") == "28" and len(fr) >= 5
+              and all(f[1] == str(f[2]) for f in fr) and len({f[1] for f in fr}) == 1)
+        bad = [f for f in fr if f[1] != str(f[2])]
+        return ok, f"{ {k: v for k, v in r.items() if k != 'frames'} } Bilder {len(fr)}, abweichend {bad[:6]}, erstes {fr[:1]}, letztes {fr[-1:]}"
+    check("Today-Pane: beim Einblenden steht der graue Kreis im Mini-Kalender ab dem ersten Bild auf dem obersten sichtbaren Tag der Liste und springt nicht", agenda_minimonth_follow_show, results)
+
     def today_month_once():
         # Today-Pane (Board „Monat nur einmal“, Variante A): der Monat steht nur über dem Mini-Kalender, grau und halbfett
         # wie die Pfeile daneben (keine zweite, große Monatszeile mit eigenen Pfeilen über der Liste); im Mini-Kalender

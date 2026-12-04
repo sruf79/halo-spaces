@@ -965,6 +965,9 @@ class EnhancerKalender {
       }
     };
     agenda.addEventListener("scroll", follow, { passive: true });
+    // (auch für das Einblenden der Pane: das Scroll-Ereignis kommt dort erst
+    // am Ende, der Kreis stand bis dahin auf einem alten Tag und sprang dann)
+    agenda.__mcFollow = follow;
     // Klick auf den noch gewählten Tag, während der Kreis woanders steht:
     // Thunderbird meldet keine Änderung – die Liste springt hier selbst zu
     // ihm zurück, der Mini-Kalender stellt den Kreis dabei selbst zurück
@@ -1041,6 +1044,7 @@ class EnhancerKalender {
       delete agenda.update;
       delete agenda.__mcAnchor;
       delete agenda.__mcScrollToAnchor;
+      delete agenda.__mcFollow;
       delete agenda.__mcAtEnd;
       pinEvents.forEach(type => agenda.removeEventListener(type, unpin));
       agenda.removeEventListener("scroll", follow);
@@ -1489,6 +1493,13 @@ class EnhancerKalender {
         msgEl.style.setProperty("padding-inline-end", `${(msgPadBase + extra).toFixed(2)}px`, "important");
       }
     };
+    // Grauer Kreis im Mini-Kalender schon jetzt auf den obersten sichtbaren
+    // Tag der Liste (beim Einblenden; während der Bewegung je Bild, falls
+    // der Mini-Kalender sich neu zeichnet), nicht erst mit dem Scroll-
+    // Ereignis am Ende: sonst stand er die ganze Animation auf einem alten
+    // Tag und sprang dann
+    const agendaFollow = showing ? d.getElementById("agenda")?.__mcFollow : null;
+    agendaFollow?.();
     if (showing) {
       setW(0);
       ride(0);
@@ -1512,6 +1523,7 @@ class EnhancerKalender {
       const value = full * (showing ? curve(k) : 1 - curve(k));
       setW(value);
       w.__mcTodayTopSync?.(value);
+      agendaFollow?.();
       if (dir > 0 ? k < 1 : k > 0) {
         ride(value);
         w.requestAnimationFrame(step);

@@ -330,6 +330,26 @@ export HALO_LEEREN_SITZUNGEN="orga neon"; sitz neon idle 3600
 lauf --scharf
 pruefe "Pause der Sitzung: andere Sitzungen laufen weiter" 'zeile "geleert neon" && ! getippt_fuer orga'
 
+# Wächter gegen abgebrochene Verbindung (mac-remote-control.sh, Startart tmux): Entscheidung rc_abbruch mit Probedaten
+eval "$(sed -n '/^  rc_abbruch() {/,/^  }/p' $HIER/mac-remote-control.sh)"
+abbruch() { rc_abbruch "$@"; print -r -- "${RC_AKTION:-nichts}" }
+RC_VERBUNDEN= RC_WEG_SEIT=
+pruefe "Wächter: nie verbunden meldet nichts (dafür die 2-min-Zeile)" '[[ $(abbruch 1000 "" "" idle) == nichts ]]'
+abbruch 1000 env_x "Remote Control active" idle >/dev/null
+pruefe "Wächter: verbunden, nichts zu tun" '[[ -n $RC_VERBUNDEN && -z $RC_WEG_SEIT ]]'
+abbruch 2000 "" "" busy >/dev/null
+pruefe "Wächter: Verbindung weg, erst nach 10 min handeln" '[[ $RC_WEG_SEIT == 2000 && $RC_AKTION == "" ]]'
+abbruch 2600 "" "" busy >/dev/null
+pruefe "Wächter: nach 10 min, Sitzung arbeitet: nur melden" '[[ $RC_AKTION == melden ]]'
+abbruch 2700 "" "" idle >/dev/null
+pruefe "Wächter: nach 10 min, Sitzung ruhig: Neustart" '[[ $RC_AKTION == neustart ]]'
+abbruch 2800 env_x "Remote Control active" idle >/dev/null
+pruefe "Wächter: wieder verbunden setzt zurück" '[[ -z $RC_WEG_SEIT && -z $RC_AKTION ]]'
+abbruch 3000 env_x "Remote Control Disconnected, reconnecting" idle >/dev/null
+abbruch 3700 env_x "Remote Control Disconnected, reconnecting" idle >/dev/null
+pruefe "Wächter: Schirm „disconnected“ zählt als weg, auch mit Unterhaltung" '[[ $RC_AKTION == neustart ]]'
+pruefe "Wächter: meldet an neon, nicht aufs iPhone" '! sed -n "/^  RC_VERBUNDEN= RC_WEG_SEIT= gemeldet=/,/^  done/p" $HIER/mac-remote-control.sh | grep -q "push " && sed -n "/^  RC_VERBUNDEN= RC_WEG_SEIT= gemeldet=/,/^  done/p" $HIER/mac-remote-control.sh | grep -q an_neon'
+
 pruefe "Dienstvorlage ist Trockenlauf (kein --scharf)" '! grep -q -- "<string>--scharf" $HIER/at.halo-spaces.sitzungen-leeren.plist && plutil -lint $HIER/at.halo-spaces.sitzungen-leeren.plist'
 pruefe "Startart tmux steht im Remote-Control-Skript und ist nicht Standard" 'grep -q "HALO_RC_ART:-server" $HIER/mac-remote-control.sh && zsh -n $HIER/mac-remote-control.sh'
 

@@ -945,8 +945,23 @@ for f in glob.glob(os.path.expanduser("~/.claude/sessions/*.json")):
     except Exception:
         continue
     if d.get("name") == sys.argv[1] and str(d.get("tmux", "")).startswith(sys.argv[2] + ":"):
-        print(d.get("sessionId", ""), d.get("bridgeSessionId", "")); break
+        print(d.get("sessionId", "") or "-", d.get("bridgeSessionId", "") or "-", d.get("status", "") or "-"); break
 PY
+  }
+  # Wächter gegen eine abgebrochene Verbindung (Fable 1.12.2026 „Risiken“, Plan orga 2.12.2026: der Aufpasser merkte
+  # einen Abbruch bisher nur beim Start). Deutung, an einer echten Sitzung noch nicht belegt: abgebrochen heißt, die
+  # Sitzungsdatei nennt keine Unterhaltung mehr oder der Schirm zeigt „disconnected“, „reconnecting“ bzw. „connection
+  # lost“, nachdem die Sitzung schon verbunden war. Nach HALO_RC_ABBRUCH Sekunden (Standard 600) einmal an neon melden
+  # (nicht aufs iPhone); ist die Sitzung dabei ruhig (Status idle), tmux beenden: launchd startet neu und setzt dasselbe
+  # Gespräch fort (--resume). Setzt RC_AKTION: leer, „melden“ oder „neustart“ (kein $(…), der Zustand muss bleiben).
+  rc_abbruch() {   # <Unix-Zeit> <Unterhaltung, leer = keine> <Schirm> <Status>
+    local t=$1 schirm=${3:l}
+    RC_AKTION=
+    if [[ -n $2 && $schirm != *(disconnected|reconnecting|connection\ lost)* ]]; then RC_VERBUNDEN=1 RC_WEG_SEIT=; return; fi
+    [[ -n $RC_VERBUNDEN ]] || return   # noch nie verbunden: das meldet die Zeile nach 2 min
+    [[ -n $RC_WEG_SEIT ]] || RC_WEG_SEIT=$t
+    (( t - RC_WEG_SEIT >= ${HALO_RC_ABBRUCH:-600} )) || return
+    [[ $4 == idle ]] && RC_AKTION=neustart || RC_AKTION=melden
   }
   args=(--remote-control $NAME ${MODUS:+--permission-mode} ${MODUS})
   sid=$(cat $MERK 2>/dev/null)
@@ -957,15 +972,28 @@ PY
   trap "$tmux -L $TS kill-server 2>/dev/null; exit 0" TERM INT
   print "$(zeit) Start: $claude $args in tmux $TS, Ordner $REPO${HALO_RC_MODELL:+, Modell $HALO_RC_MODELL}${HALO_RC_EFFORT:+, Effort $HALO_RC_EFFORT}"
   integer runde=0
+  RC_VERBUNDEN= RC_WEG_SEIT= gemeldet=
   while $tmux -L $TS has-session -t "=$TS" 2>/dev/null; do
-    k=($(kennung))
+    k=(${(s: :)$(kennung)}); [[ $k[1] == - ]] && k[1]=; [[ $k[2] == - ]] && k[2]=
     if [[ -n $k[1] && $k[1] != $sid ]]; then
       mkdir -p ${MERK:h} && print -r -- $k[1] > $MERK.neu && mv -f $MERK.neu $MERK
       sid=$k[1]; print "$(zeit) $NAME: Gespräch ${sid[1,8]}${k[2]:+, Unterhaltung $k[2]}"
     fi
+    schirm=$($tmux -L $TS capture-pane -p -t "=$TS:" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -5 | tr '\n' '|')
     # nach 2 Minuten ohne Verbindung einmal zeigen, was auf dem Schirm steht (z. B. ein Dialog)
-    (( ++runde == 4 )) && [[ -z $k[2] ]] &&
-      print "$(zeit) $NAME: nach 2 min keine Remote-Control-Verbindung, Schirm: $($tmux -L $TS capture-pane -p -t "=$TS:" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -5 | tr '\n' '|')"
+    (( ++runde == 4 )) && [[ -z $k[2] ]] && print "$(zeit) $NAME: nach 2 min keine Remote-Control-Verbindung, Schirm: $schirm"
+    jetzt_s=$(date +%s)
+    rc_abbruch $jetzt_s "$k[2]" "$schirm" "$k[3]"
+    case $RC_AKTION in
+      (melden) if [[ -z $gemeldet ]]; then gemeldet=1
+                 print "$(zeit) VERBINDUNG WEG $NAME seit $(( (jetzt_s - RC_WEG_SEIT) / 60 )) min, Sitzung arbeitet (Status $k[3]), Schirm: $schirm"
+                 zsh -c "source $HOME/.config/halo-spaces/lauf-hilfen.zsh && an_neon 'Sitzung $NAME (tmux): Remote-Control-Verbindung seit über 10 min weg, die Sitzung arbeitet noch; Neustart erst, wenn sie ruhig ist. Protokoll ${HALO_RC_LOG:-~/Library/Logs/halo-remote-control.log}' remote-control" 2>/dev/null
+               fi ;;
+      (neustart) print "$(zeit) VERBINDUNG WEG $NAME seit $(( (jetzt_s - RC_WEG_SEIT) / 60 )) min, Sitzung ruhig: tmux beendet, launchd startet neu (--resume ${sid[1,8]}), Schirm: $schirm"
+                 zsh -c "source $HOME/.config/halo-spaces/lauf-hilfen.zsh && an_neon 'Sitzung $NAME (tmux): Remote-Control-Verbindung war über 10 min weg, Sitzung ruhig, wird neu gestartet und setzt ihr Gespräch fort. Bitte danach prüfen, ob der Name erreichbar ist.' remote-control" 2>/dev/null
+                 $tmux -L $TS kill-server 2>/dev/null; break ;;
+      (*) [[ -n $k[2] ]] && gemeldet= ;;
+    esac
     sleep 30 & wait $!
   done
   print "$(zeit) $NAME: tmux-Sitzung $TS beendet"

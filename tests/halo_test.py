@@ -1470,7 +1470,7 @@ def take_shots(m, folder, scheme):
           if (!root.containsChildNamed("Schrift")) { root.createSubfolder("Schrift", null); await bis(() => root.containsChildNamed("Schrift"), "Ordner Schrift angelegt", 4000); }
           const f = root.getChildNamed("Schrift");
           if (![...f.messages].some(h => h.subject == "Schrift 1")) {
-            f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From: Halo <h@example.invalid>\r\nSubject: Schrift 1\r\nDate: Sat, 17 Oct 2026 10:01:00 +0200\r\nMessage-ID: <halo-font-1@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<html><body><p id='t'>Ohne eigene Schrift</p><img src='https://example.invalid/bild.png' width='1' height='1'></body></html>\r\n\r\n");
+            f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From: Halo <h@example.invalid>\\r\\nSubject: Schrift 1\\r\\nDate: Sat, 17 Oct 2026 10:01:00 +0200\\r\\nMessage-ID: <halo-font-1@example.invalid>\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/html; charset=UTF-8\\r\\n\\r\\n<html><body><p id='t'>Ohne eigene Schrift</p><img src='https://example.invalid/bild.png' width='1' height='1'></body></html>\\r\\n\\r\\n");
             await bis(() => [...f.messages].some(h => h.subject == "Schrift 1"), "Mail Schrift 1 angelegt", 4000);
           }
           const a3 = tm.currentAbout3Pane; a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount, "Ordner Schrift", 5000); await ruhig(800);

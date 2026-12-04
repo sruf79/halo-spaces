@@ -24,7 +24,7 @@ fi
 E
 chmod +x $T/tmux
 neu() {   # frische Umgebung je Fall: Nachtlauf fertig, Dienstag 1.12.2026 09:30
-  rm -rf $T/n $T/b $T/a $T/c $T/repo $T/tmux.args $T/orga $T/director
+  rm -rf $T/n $T/b $T/a $T/c $T/repo $T/tmux.args $T/orga $T/director $T/ordner
   unset HALO_LEEREN_BELEGT
   mkdir -p $T/orga $T/director $T/n $T/b $T/a $T/c/sessions $T/c/projects/-ordner $T/repo/.claude
   export T_DIR=$T K_ALT K_NEU HALO_NACHT_DIR=$T/n HALO_BERICHTE_DIR=$T/b HALO_NEON_STAND=$T/a HALO_CLAUDE_DIR=$T/c \
@@ -40,7 +40,7 @@ neu() {   # frische Umgebung je Fall: Nachtlauf fertig, Dienstag 1.12.2026 09:30
 sitz() {  # <Name> <Status> <Sekunden seit Statusänderung> [ohne-tmux]: lebende Sitzung (pid dieses Tests)
   local ms=$(( ($(date +%s) - $3) * 1000 )) tm="\"tmux\":\"halo-$1:@0.%0\","
   [[ -n $4 ]] && tm=
-  print -r -- "{\"pid\":$$,\"sessionId\":\"$K_ALT\",\"cwd\":\"/ordner\",\"kind\":\"interactive\",$tm\"name\":\"$1\",\"status\":\"$2\",\"statusUpdatedAt\":$ms}" > $T/c/sessions/$1.json
+  print -r -- "{\"pid\":$$,\"sessionId\":\"$K_ALT\",\"cwd\":\"$T/ordner\",\"kind\":\"interactive\",$tm\"name\":\"$1\",\"status\":\"$2\",\"statusUpdatedAt\":$ms}" > $T/c/sessions/$1.json
 }
 lauf() { zsh $HIER/sitzungen-leeren.sh "$@" $T/repo >$T/aus 2>&1 }
 zeile() { grep -q -- "$1" $T/n/sitzungen-leeren.log 2>/dev/null }
@@ -94,10 +94,10 @@ lauf --scharf
 pruefe "erst kurz ruhig: wartet" '! getippt'
 HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
 pruefe "erst kurz ruhig bis Fensterende: Grund im Protokoll" 'zeile "übersprungen orga erst seit 5 min ruhig"'
-neu; sitz orga idle 3600; mkdir -p $T/c/projects/-ordner/$K_ALT/subagents; : > $T/c/projects/-ordner/$K_ALT/subagents/a.jsonl
+neu; sitz orga idle 3600; mkdir -p $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents; : > $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents/a.jsonl
 lauf --scharf
 pruefe "Unteragent schrieb gerade: wartet" '! getippt'
-touch -t 202611300100 $T/c/projects/-ordner/$K_ALT/subagents/a.jsonl
+touch -t 202611300100 $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents/a.jsonl
 lauf --scharf
 pruefe "Unteragent längst fertig: geleert" 'zeile "geleert orga"'
 
@@ -211,6 +211,15 @@ pruefe "Testmarke mit Tag (veröffentlicht): geleert" 'zeile "geleert orga"'
 neu; sitz orga idle 3600; mkdir -p $T/repo/dist; touch -t 202611200000 $T/repo/dist/release-9.9.8.ok
 lauf --scharf
 pruefe "alte Testmarke (über 24 h) hält nicht auf" 'zeile "geleert orga"'
+
+neu; sitz orga idle 3600; git -C $T/ordner init -q 2>/dev/null || { mkdir -p $T/ordner; git -C $T/ordner init -q }
+print a > $T/ordner/datei; git -C $T/ordner add datei; git -C $T/ordner -c user.name=t -c user.email=t@t commit -q -m a
+print b > $T/ordner/datei
+lauf --scharf
+pruefe "ungespeicherte Änderungen im Ordner der Sitzung: wartet (Bedingung 4)" '! getippt'
+git -C $T/ordner checkout -q datei
+lauf --scharf
+pruefe "Ordner sauber: geleert" 'zeile "geleert orga"'
 
 neu; sitz orga idle 3600; export TMUX_STUMM=1
 lauf --scharf

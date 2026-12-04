@@ -193,6 +193,13 @@ for z in sys.stdin:
   [[ -n $nr ]] && print "offener Auftrag in ${datei:t} ohne Stand-Notiz, jünger als $((STAND_ALTER / 3600)) h: ${nr% }"
 }
 
+# ungespeicherte Änderungen im Arbeitsordner der Sitzung (Fable 1.12.2026 Bedingung 4, gleiche Prüfung wie /bereit);
+# Ordner ohne git zählen als frei. Leer = frei.
+ordner_grund() {   # <Ordner>
+  [[ -d $1 ]] || return
+  [[ -n $(git -C $1 status --porcelain --untracked-files=no 2>/dev/null) ]] && print -r -- "ungespeicherte Änderungen in ${1/#$HOME/~}"
+}
+
 # Merkliste der übrigen Sitzungen (Fable 1.12.2026 B3 und Bedingung 7, Maintainer 1.12.2026 „7. ja“: jede Sitzung
 # führt offene Zusagen im Abschnitt „Offen“): eine Zeile mit dem heutigen Datum (z. B. „4.12.“) ohne „erledigt“,
 # „entfällt“ oder „Stand“ hält auf. Gelesen werden offen.md (ganz) und stand.md (Abschnitt „Offen“) im Ordner der
@@ -246,6 +253,7 @@ sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
   fi
   g=$(ruhe_grund $INFO); [[ -n $g ]] && { print -r -- $g; return }
   g=$(abgekoppelt_grund); [[ -n $g ]] && { print -r -- $g; return }
+  g=$(ordner_grund $INFO[5]); [[ -n $g ]] && { print -r -- $g; return }
   g=$(stand_grund $name); [[ -n $g ]] && { print -r -- $g; return }
   merkliste_grund $name $2
 }

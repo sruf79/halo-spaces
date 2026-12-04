@@ -854,8 +854,19 @@ class EnhancerKalender {
           panel.moveTo(at.x, at.y);
         }
         tipAt(again);
-        w.requestAnimationFrame(() => w.requestAnimationFrame(reveal));
-        w.setTimeout(reveal, 200); // (verdecktes Fenster: ohne Bilder)
+        // erst zeigen, wenn das Fenster wirklich an der neuen Stelle steht: unter Linux kommt moveTo erst einige
+        // Bilder später an, beim ersten Öffnen (noch keine Höhe vom letzten Mal) war es sonst kurz oben zu sehen
+        const t0 = Date.now();
+        const settle = () => {
+          const o = panel.getOuterScreenRect();
+          if ((Math.abs(Math.round(o.x) - at.x) <= 1 && Math.abs(Math.round(o.y) - at.y) <= 1) || Date.now() - t0 > 400) {
+            reveal();
+          } else {
+            w.requestAnimationFrame(settle);
+          }
+        };
+        w.requestAnimationFrame(() => w.requestAnimationFrame(settle));
+        w.setTimeout(reveal, 500); // (verdecktes Fenster: ohne Bilder)
       };
       panel.addEventListener("popupshown", panel.__mcReplace);
       panel.openPopupAtScreen(at.x, at.y, false);

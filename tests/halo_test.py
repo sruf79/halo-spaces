@@ -21708,11 +21708,22 @@ Message-ID: <halo-move-new-${Date.now()}@example.invalid>
 
 Neu
 `);
-            let arrived = 0, popped = 0;
-            for (let t = 0; t < 1500 && !(arrived && popped); t += 30) { await wait(30);
-              arrived ||= [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"] .card-container')].filter(c => c.getAnimations().length).length;
-              popped ||= [...a3.document.querySelectorAll("#folderTree .unread-count")].filter(c => c.getAnimations().length).length; }
-            out.arrival = { arrived, popped };
+            // Das Hüpfen der Zahl dauert nur 220 ms: unter Linux (xvfb, Software-Rendering) blockiert das Einsortieren der
+            // neuen Karte den Hauptthread zeitweise länger, eine Abfrage alle 30 ms verpasste es dann ganz (CI 30.11.
+            // Lauf 46416859248, 2.12. Lauf 46871683295: arrived 1, popped 0, Wiederholung grün). Darum zählt zusätzlich
+            // der Start der Animation an einer sichtbaren Zahl (animate() am Element), die Abfrage bleibt; maxGap zeigt die
+            // längste Lücke zwischen zwei Abfragen
+            let arrived = 0, popped = 0, started = 0, maxGap = 0;
+            const EP = a3.Element.prototype, animOrig = EP.animate;
+            EP.animate = function (...a) { if (this.matches?.("#folderTree .unread-count") && this.getClientRects().length) started++; return animOrig.apply(this, a); };
+            try {
+              let t0 = Date.now();
+              for (let t = 0; t < 1500 && !(arrived && (popped || started)); t += 30) { await wait(30);
+                const jetzt = Date.now(); maxGap = Math.max(maxGap, jetzt - t0); t0 = jetzt;
+                arrived ||= [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"] .card-container')].filter(c => c.getAnimations().length).length;
+                popped ||= [...a3.document.querySelectorAll("#folderTree .unread-count")].filter(c => c.getAnimations().length).length; }
+            } finally { EP.animate = animOrig; }
+            out.arrival = { arrived, popped: popped || started, polled: popped, started, maxGap };
             Services.prefs.setIntPref("ui.prefersReducedMotion", 1); await ruhig(500);
             await toMail(); a3.displayFolder(f.URI); await ruhig(900);
             out.reduced = await del();

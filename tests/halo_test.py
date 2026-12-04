@@ -21300,11 +21300,19 @@ def run_checks(m, version, profile, results):
               else { const tab = { tasks: "tasks", addressbook: "addressBookTab", chat: "chat" }[mode]; tm.openTab(tab, {}); await bis(() => tm.currentTabInfo?.mode?.name == tab, tab, 8000); } await ruhig(800); };
             const ALLE = ["calendar", "tasks", "addressbook", "chat", "mail"];'''
         # (auch Adressbuch und Chat: dort schließt die Prüfung die Today-Pane – blieb sie zu, zeigte danach die Webseite
-        # als fünfter Bereich, die sich den Zustand mit ihnen teilt, den Today-Knopf an anderer Stelle als die Mail)
-        m.js(TODAY_JS + 'w.__sprToday = {}; for (const mode of ALLE) { await geheZu(mode); w.__sprToday[mode] = todayOffen(); } for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); return 1;')
+        # als fünfter Bereich, die sich den Zustand mit ihnen teilt, den Today-Knopf an anderer Stelle als die Mail).
+        # Gemerkt wird beim ersten Besuch jedes Bereichs, vor jedem Umschalten (früher ein eigener Rundgang durch alle
+        # fünf Bereiche vorab, ~6 s). Teilen sich zwei Bereiche den Zustand, gilt der Wert des zuerst besuchten; am Ende
+        # öffnet die Prüfung die Today-Pane nur dort wieder, wo sie zu Beginn offen war (zu ist sie nach der Messung
+        # überall: der letzte Durchgang je Bereich misst ohne Today-Pane), so stellt das Öffnen im zuerst besuchten
+        # Bereich den geteilten Zustand wieder her
+        # (bricht die Prüfung mitten in einem Bereich ab, stellt das Aufräumen dort den gemerkten Zustand in beide
+        # Richtungen her: fertig = Bereiche, deren letzter Durchgang gelaufen ist)
+        m.js('w.__sprToday = {}; for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); return 1;')
+        fertig = []
         try:
             for name, modus, knoepfe, geh in bereiche:
-                m.js(geh + " return 1;")
+                m.js(TODAY_JS + geh + f' w.__sprToday["{modus}"] = todayOffen(); return 1;')
                 for breite in (1280, 1728):
                     m.js(f"w.resizeTo({breite}, 900); await until(() => w.outerWidth == {breite}, 3000); await ruhig(1000); return 1;")
                     for today in ((1, 0) if modus in ("calendar", "tasks", "mail") else (0,)):
@@ -21366,10 +21374,11 @@ def run_checks(m, version, profile, results):
                                     box = [f["e"][k] for f in fr for k in f["e"] if "titlebar-buttonbox." in k]
                                     if box and (max(b[0] for b in box) - min(b[0] for b in box) > 0.5 or max(b[1] for b in box) - min(b[1] for b in box) > 0.5):
                                         bad.append(f"{lage}: Ampel-Fläche bewegt sich {min(b[0] for b in box)}–{max(b[0] for b in box)} / {min(b[1] for b in box)}–{max(b[1] for b in box)}")
+                fertig.append(modus)
         finally:
-            m.js(TODAY_JS + '''try { const [book, card] = w.__sprCard || []; if (card) book.deleteCards([card]); delete w.__sprCard; } catch {}
+            m.js(TODAY_JS + f'const fertig = {json.dumps(fertig)};' + '''try { const [book, card] = w.__sprCard || []; if (card) book.deleteCards([card]); delete w.__sprCard; } catch {}
                 try { if (w.__sprTodo) { await testCalendar().deleteItem(w.__sprTodo); delete w.__sprTodo; } } catch {}
-                try { for (const mode of ALLE) { await geheZu(mode);
+                try { for (const mode of ALLE.filter(x => x in w.__sprToday && (w.__sprToday[x] || !fertig.includes(x)))) { await geheZu(mode);
                   if (todayOffen() != w.__sprToday[mode]) { d.getElementById("mcTodayToggle")?.click(); await ruhig(1500); } } } catch {}
                 for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
                 if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1500); }

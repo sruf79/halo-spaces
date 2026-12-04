@@ -24,7 +24,7 @@ jobs:
   datum:
     name: datum (${{ matrix.tag }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -60,13 +60,24 @@ jobs:
           sudo date -s "${{ matrix.zeit }}"
 
       - name: Uhr in Thunderbird
-        run: xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --port 2846 --ohne-vergleich --eval 'return new Date().toString()'
+        run: timeout -k 30 5m xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --port 2846 --ohne-vergleich --eval 'return new Date().toString()'
 
       - name: Test
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --ohne-vergleich --shots shots --tb-log shots/thunderbird.log --only "${ONLY:-$AUSWAHL}"
+        # Eigene Zeitgrenze (coreutils timeout, 40 Min.): mit verstellter Systemuhr griffen timeout-minutes nicht, zwei
+        # Jobs hingen über 2 h (Probelauf 47384835726); bei Überschreitung eine Zeile „HÄNGT“
+        run: |
+          mkdir -p shots
+          set +e
+          timeout -k 30 40m xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --ohne-vergleich --shots shots --tb-log shots/thunderbird.log --only "${ONLY:-$AUSWAHL}"
+          rc=$?
+          if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then
+            echo "HÄNGT  Datumsreihe ${{ matrix.tag }} (${{ matrix.zeit }}): Test nach 40 Min. abgebrochen"
+            pkill -f 'thunderbird' || true
+          fi
+          exit $rc
 
       # echte Zeit vom Server von GitHub (Kopfzeile Date), dann Zeitabgleich wieder an – vor dem Hochladen
       - name: Uhr zurück

@@ -104,6 +104,12 @@ lauf --scharf
 pruefe "alte Startart: nichts getippt" '! getippt'
 HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
 pruefe "alte Startart: übersprungen mit Grund" 'zeile "übersprungen orga läuft noch in der alten Startart"'
+neu; sitz orga idle 3600 ohne-tmux
+lauf
+pruefe "alte Startart im Trockenlauf: alle Bedingungen bewertet, Startart vermerkt (B4)" 'zeile "TROCKEN würde leeren orga (Gespräch 11111111, ruhig seit 60 min) – läuft noch in der alten Startart" && ! getippt'
+neu; sitz orga busy 3600 ohne-tmux
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf
+pruefe "alte Startart im Trockenlauf: echter Grund statt nur Startart" 'zeile "TROCKEN übersprungen orga arbeitet gerade"'
 neu
 HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
 pruefe "Sitzung läuft nicht: übersprungen mit Grund" 'zeile "übersprungen orga Sitzung läuft nicht"'

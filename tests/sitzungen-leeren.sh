@@ -14,7 +14,8 @@
 # /clear in ihr tmux-Fenster. Geleert ist belegt, wenn die Kennung des Gesprächs
 # in ~/.claude/sessions/<pid>.json danach eine andere ist. Die Unterhaltung in
 # der App bleibt dieselbe, der Name bleibt, nichts wird neu gestartet. Sitzungen
-# der alten Startart (Server) werden nur als übersprungen vermerkt.
+# der alten Startart (Server) werden scharf übersprungen; der Trockenlauf bewertet
+# sie mit allen Bedingungen und vermerkt die Startart in der Zeile.
 # Läuft alle 30 Minuten (LaunchAgent at.halo-spaces.sitzungen-leeren, Vorlage
 # tests/at.halo-spaces.sitzungen-leeren.plist) und entscheidet je Sitzung selbst.
 #
@@ -90,12 +91,12 @@ lauf_grund() {
   fi
 }
 
-# lebende Sitzung <Name> in tmux: Ausgabe „<pid> <Kennung> <Status> <Sekunden seit
-# Statusänderung> <Ordner>“; Rückgabe 1 = nicht gefunden, 2 = läuft, aber nicht in tmux
+# lebende Sitzung <Name>: Ausgabe „<pid> <Kennung> <Status> <Sekunden seit Statusänderung> <Ordner> <Startart>“
+# (Startart tmux oder server; läuft beides, gilt die in tmux); Rückgabe 1 = nicht gefunden
 sitzung_info() {
   python3 -I - $CLAUDE_DIR/sessions $1 <<'PY'
 import glob, json, os, sys, time
-ohne = False
+server = None
 for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.json"))):
     try:
         d = json.load(open(f)); os.kill(int(d["pid"]), 0)
@@ -103,12 +104,14 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.json"))):
         continue
     if d.get("name") != sys.argv[2]:
         continue
-    if not d.get("tmux"):
-        ohne = True; continue
     alt = int(time.time() - float(d.get("statusUpdatedAt") or d.get("updatedAt") or 0) / 1000)
-    print(d["pid"], d.get("sessionId") or "?", d.get("status") or "unbekannt", alt, d.get("cwd", ""))
-    sys.exit(0)
-sys.exit(2 if ohne else 1)
+    z = [d["pid"], d.get("sessionId") or "?", d.get("status") or "unbekannt", alt, d.get("cwd") or "?"]
+    if d.get("tmux"):
+        print(*z, "tmux"); sys.exit(0)
+    server = server or z
+if server:
+    print(*server, "server"); sys.exit(0)
+sys.exit(1)
 PY
 }
 
@@ -198,8 +201,9 @@ sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
   local name=$1 g rc INFO
   g=$(lauf_grund $2 $3); [[ -n $g ]] && { print -r -- $g; return }
   INFO=($(sitzung_info $name)); rc=$?
-  (( rc == 2 )) && { print "läuft noch in der alten Startart (Server), dort ist Leeren nicht möglich"; return }
   (( rc )) && { print "Sitzung läuft nicht"; return }
+  # alte Startart: scharf gleich überspringen; im Trockenlauf alle Bedingungen bewerten (Fable 1.12.2026 B4)
+  [[ $INFO[6] == server && -n $SCHARF ]] && { print "läuft noch in der alten Startart (Server), dort ist Leeren nicht möglich"; return }
   if [[ $name == neon ]]; then
     grep -qs neon-hook.sh $REPO/.claude/settings.json || { print "SessionStart-Hook fehlt in $REPO/.claude/settings.json"; return }
   elif [[ $name == comms ]] && (( 10#$4 == 9 || 10#$4 == 14 || 10#$4 == 19 )); then
@@ -264,7 +268,7 @@ hauptlauf() {
     fi
     [[ -n $grund ]] && continue        # nächster Versuch in 30 Minuten
     if [[ -z $SCHARF ]]; then
-      log "TROCKEN würde leeren $name (Gespräch ${INFO[2][1,8]}, ruhig seit $((INFO[4] / 60)) min)"
+      log "TROCKEN würde leeren $name (Gespräch ${INFO[2][1,8]}, ruhig seit $((INFO[4] / 60)) min)${${INFO[6]:#tmux}:+ – läuft noch in der alten Startart, leeren erst nach der Umstellung möglich}"
       print -r -- "$tag trocken" > $marke
       continue
     fi

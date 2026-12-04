@@ -29,6 +29,28 @@
 # POSIX-sh, damit es in Cloud-Sitzungen ohne zsh still endet.
 
 eingabe=$(cat 2>/dev/null)
+# Startzeile für die Nachprüfung nach dem automatischen Leeren (tests/sitzungen-leeren.sh, Fable 1.12.2026 B5 und
+# Bedingung 10): Die Ausgabe geht erst in eine Datei; am Ende steht sie unverändert auf stdout und, nur auf neon
+# (Ordner ~/halo-nacht vorhanden), als Zeile „<Unix-Zeit> <Rolle> <Quelle> <Bytes>“ in ~/halo-nacht/hook-start.log.
+startlog=${HALO_NACHT_DIR:-$HOME/halo-nacht}/hook-start.log
+ausgabe=$(mktemp "${TMPDIR:-/tmp}/neon-hook.XXXXXX" 2>/dev/null) || ausgabe=
+if [ -n "$ausgabe" ]; then
+  exec 3>&1 >"$ausgabe"
+  hook_ende() {
+    exec 1>&3
+    cat "$ausgabe"
+    n=$(wc -c <"$ausgabe" | tr -d ' ')
+    r=${rolle:-}; [ -n "$r" ] || { [ "${neon:-}" = board ] && r=board; } || true
+    [ -n "$r" ] || { [ -n "${neon:-}" ] && r=neon; } || true
+    if [ "$n" -gt 0 ] && [ -n "$r" ] && [ -d "${startlog%/*}" ]; then
+      echo "$(date +%s) $r ${quelle:-unbekannt} $n" >>"$startlog" 2>/dev/null
+      [ "$(wc -l <"$startlog" 2>/dev/null)" -gt 2000 ] 2>/dev/null &&
+        tail -n 500 "$startlog" >"$startlog.neu" 2>/dev/null && mv -f "$startlog.neu" "$startlog"
+    fi
+    rm -f "$ausgabe"
+  }
+  trap hook_ende 0
+fi
 sitz=${HALO_SITZUNGEN_DIR:-$HOME/.claude/sessions}
 # Rolle aus einer Sitzungsdatei: github bzw. designer, sonst Rückgabe 1
 rolle_von() {

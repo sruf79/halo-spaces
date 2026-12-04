@@ -62,7 +62,9 @@ SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms ins
 RUHE=${HALO_LEEREN_RUHE:-1200}
 MAINTAINER_RUHE=${HALO_LEEREN_MAINTAINER_RUHE:-3600}   # neon, director, designer: Ruhe nach seiner Nachricht (s)
 LESE_ALTER=${HALO_LEEREN_LESE_ALTER:-43200}   # letzte Antwort gilt erst nach 12 h als gelesen (Variante b)
-STAND_ALTER=${HALO_LEEREN_STAND_ALTER:-86400}   # „Stand: angenommen“ hält nur so lange auf (Sekunden)
+STAND_ALTER=${HALO_LEEREN_STAND_ALTER:-86400}
+GRENZE=${HALO_LEEREN_GRENZE:-8000}   # Starttext höchstens so groß (Freigabe des Maintainers 1.12.2026 08:45, unter 8 KB)
+HOOK_LOG=${HALO_HOOK_START_LOG:-$DIR/hook-start.log}   # Startzeilen von tests/neon-hook.sh   # „Stand: angenommen“ hält nur so lange auf (Sekunden)
 LOG=$DIR/sitzungen-leeren.log
 PAUSEN_SITZUNG=$DIR/sitzungen-leeren-pausen.txt   # Pause je Sitzung nach einem Fehler
 mkdir -p $DIR
@@ -332,10 +334,29 @@ sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
   merkliste_grund $name $2
 }
 
-# /clear tippen und prüfen: leeren <Name> <pid> <alte Kennung>; Rückgabe 0 = geleert, setzt NEU
+# Nachprüfung nach dem Leeren (Fable 1.12.2026 B5 und Bedingung 10; am 30.11. kam ein Starttext von 11,5 KB nur als
+# 2-KB-Vorschau an): Sitzungen mit Hook (neon, neon-board, designer, comms) brauchen eine Zeile von tests/neon-hook.sh in
+# hook-start.log mit Quelle „clear“, nach dem Tippen geschrieben, unter GRENZE Bytes; director, orga und inspector haben
+# keinen Hook, bei ihnen muss CLAUDE.md im Ordner der Sitzung da und kleiner als GRENZE sein. Leer = belegt.
+nach_grund() {   # <Name> <Unix-Zeit vor dem Tippen> <Ordner>
+  local r z b
+  case $1 in
+    (neon) r=neon ;; (neon-board) r=board ;; (designer) r=designer ;; (comms) r=github ;;
+    (*) [[ -f $3/CLAUDE.md ]] || { print "CLAUDE.md fehlt in ${3/#$HOME/~}"; return }
+        b=$(wc -c < $3/CLAUDE.md); (( b < GRENZE )) || print "CLAUDE.md hat $b Bytes (Grenze $GRENZE)"
+        return ;;
+  esac
+  z=$(awk -v r=$r -v t=$2 '$2 == r && $3 == "clear" && $1 >= t { z = $0 } END { print z }' $HOOK_LOG 2>/dev/null)
+  [[ -n $z ]] || { print "keine Startzeile des Hooks nach dem Leeren (Rolle und Aufträge nicht belegt)"; return }
+  b=${z##* }
+  (( b < GRENZE )) || print "Starttext des Hooks $b Bytes (Grenze $GRENZE), kommt womöglich nur als Vorschau an"
+}
+
+# /clear tippen und prüfen: leeren <Name> <pid> <alte Kennung> <Ordner>; Rückgabe 0 = geleert, 1 = Kennung blieb,
+# 2 = geleert, aber die Nachprüfung scheiterte (Grund in NACH); setzt NEU
 leeren() {
-  local name=$1 ts=halo-${1//./-} i neu
-  NEU=
+  local name=$1 ts=halo-${1//./-} i neu start=$(date +%s)
+  NEU= NACH=
   $TMUX_BIN -L $ts send-keys -t "=$ts:" -l '/clear' 2>/dev/null || return 1
   sleep ${HALO_LEEREN_TIPP_PAUSE:-1}
   $TMUX_BIN -L $ts send-keys -t "=$ts:" Enter 2>/dev/null || return 1
@@ -346,7 +367,11 @@ leeren() {
     NEU=$neu[2]
     # der Aufpasser der Sitzung setzt beim nächsten Start dieses Gespräch fort, nicht das alte
     print -r -- $NEU > $DIR/sitzung-$name.id.neu && mv -f $DIR/sitzung-$name.id.neu $DIR/sitzung-$name.id
-    return 0
+    for i in {1..${HALO_LEEREN_WARTEN:-30}}; do
+      NACH=$(nach_grund $name $start $4); [[ -z $NACH ]] && return 0
+      sleep ${HALO_LEEREN_TAKT:-2}
+    done
+    return 2
   done
   return 1
 }
@@ -391,12 +416,14 @@ hauptlauf() {
       continue
     fi
     print -r -- "$tag versucht" > $marke
-    if leeren $name $INFO[1] $INFO[2]; then
-      log "geleert $name (Gespräch ${INFO[2][1,8]} -> ${NEU[1,8]}, ruhig seit $((INFO[4] / 60)) min)"
-      print -r -- "$tag geleert" > $marke
-    else
-      fehler_melden $name "/clear getippt, aber die Kennung des Gesprächs blieb ${INFO[2][1,8]}"
-    fi
+    leeren $name $INFO[1] $INFO[2] $INFO[5]
+    case $? in
+      (0) log "geleert $name (Gespräch ${INFO[2][1,8]} -> ${NEU[1,8]}, ruhig seit $((INFO[4] / 60)) min)"
+          print -r -- "$tag geleert" > $marke ;;
+      (2) print -r -- "$tag geleert, Nachprüfung gescheitert" > $marke
+          fehler_melden $name "geleert (Gespräch ${INFO[2][1,8]} -> ${NEU[1,8]}), aber Nachprüfung gescheitert: $NACH" ;;
+      (*) fehler_melden $name "/clear getippt, aber die Kennung des Gesprächs blieb ${INFO[2][1,8]}" ;;
+    esac
   done
   exit 0
 }

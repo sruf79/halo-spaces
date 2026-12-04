@@ -20,7 +20,11 @@ print -r -- "$*" >> $T_DIR/tmux.args
 if [[ ${@[-1]} == Enter && -z $TMUX_STUMM ]]; then
   name=${${2#halo-}}
   sed -i '' "s/$K_ALT/$K_NEU/" $T_DIR/c/sessions/$name.json
+  # wie tests/neon-hook.sh nach /clear: Startzeile mit Rolle und Größe (nicht bei TMUX_OHNE_HOOK)
+  case $name in (neon) r=neon ;; (neon-board) r=board ;; (designer) r=designer ;; (comms) r=github ;; (*) r= ;; esac
+  [[ -n $r && -z $TMUX_OHNE_HOOK ]] && print -r -- "$(date +%s) $r clear ${TMUX_HOOK_BYTES:-3000}" >> $T_DIR/n/hook-start.log
 fi
+exit 0
 E
 chmod +x $T/tmux
 neu() {   # frische Umgebung je Fall: Nachtlauf fertig, Dienstag 1.12.2026 09:30
@@ -33,9 +37,10 @@ neu() {   # frische Umgebung je Fall: Nachtlauf fertig, Dienstag 1.12.2026 09:30
     HALO_GITHUB_DIR=$T/github HALO_LEEREN_OHNE_PS=1 HALO_LEEREN_BELEGT=1 HALO_VOLLDAMPF_DATEI=$T/n/volldampf.txt \
     HALO_VOLLDAMPF_BEENDET=$T/n/volldampf-beendet.txt HALO_WOCHENANKER=$T/n/wochenanker.txt HALO_TERMINE=$T/n/termine.txt HALO_IN_ARBEIT=$T/n/in-arbeit.tsv HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
     HALO_LEEREN_ZEIT="2026-12-01 09:30 2" HALO_LEEREN_SITZUNGEN=orga HALO_PUSH_TROCKEN=1 HALO_HANDELN_LOG=$T/n/handeln.log
-  unset TMUX_STUMM HALO_LEEREN_RUHE HALO_JETZT
+  unset TMUX_STUMM TMUX_OHNE_HOOK TMUX_HOOK_BYTES HALO_LEEREN_RUHE HALO_JETZT
   : > $T/b/2026-12-01-nachtlauf.md
   print -r -- '{"hooks":"neon-hook.sh"}' > $T/repo/.claude/settings.json
+  mkdir -p $T/ordner; print -r -- "Rolle orga (Probe)" > $T/ordner/CLAUDE.md
 }
 sitz() {  # <Name> <Status> <Sekunden seit Statusänderung> [ohne-tmux]: lebende Sitzung (pid dieses Tests)
   local ms=$(( ($(date +%s) - $3) * 1000 )) tm="\"tmux\":\"halo-$1:@0.%0\","
@@ -292,6 +297,23 @@ neu; sitz orga idle 3600
 verlauf $VL "antwort:50000:Soll ich pushen?" "antwort:44000:Erledigt."
 lauf --scharf
 pruefe "gelesen (b): letzte Antwort älter als 12 h ohne Frage, geleert" 'zeile "geleert orga"'
+
+neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600; export TMUX_OHNE_HOOK=1
+lauf --scharf
+pruefe "Nachprüfung: ohne Startzeile des Hooks FEHLER an neon und Pause (B5)" 'zeile "FEHLER neon: geleert (Gespräch 11111111 -> 22222222), aber Nachprüfung gescheitert: keine Startzeile" && grep -q "TROCKEN: an_neon" $T/aus && grep -q "^neon " $T/n/sitzungen-leeren-pausen.txt'
+neu; export HALO_LEEREN_SITZUNGEN=comms; sitz comms idle 3600; export TMUX_HOOK_BYTES=11500
+HALO_LEEREN_ZEIT="2026-12-01 10:30 2" lauf --scharf
+pruefe "Nachprüfung: Starttext über 8000 Bytes ist FEHLER (Bedingung 10)" 'zeile "FEHLER comms: .*Starttext des Hooks 11500 Bytes (Grenze 8000)"'
+neu; export HALO_LEEREN_SITZUNGEN=comms; sitz comms idle 3600
+print -r -- "1000 github clear 3000" > $T/n/hook-start.log; export TMUX_OHNE_HOOK=1
+HALO_LEEREN_ZEIT="2026-12-01 10:30 2" lauf --scharf
+pruefe "Nachprüfung: alte Startzeile von vor dem Leeren zählt nicht" 'zeile "FEHLER comms"'
+neu; sitz orga idle 3600; rm $T/ordner/CLAUDE.md
+lauf --scharf
+pruefe "Nachprüfung orga (ohne Hook): CLAUDE.md muss da sein" 'zeile "FEHLER orga: .*CLAUDE.md fehlt"'
+neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600
+lauf --scharf
+pruefe "Nachprüfung bestanden: geleert ohne FEHLER" 'zeile "geleert neon" && ! zeile FEHLER'
 
 neu; sitz orga idle 3600; export TMUX_STUMM=1
 lauf --scharf

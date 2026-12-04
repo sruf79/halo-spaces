@@ -24,7 +24,8 @@ mkdir -p $T/stand/apple $T/stand/bilder $T/stand/eingang $T/sitz $T/leer
 print -r -- "- #7 | 15.11. 10:00 | von Test | Probeauftrag | offen" > $T/stand/neon-stand.md
 print -r -- "- #8 | 15.11. 10:00 | von Test | Board-Probe | offen" > $T/stand/board-stand.md
 printf '%s\n' "| Datei | Inhalt |" "|---|---|" "| mail-a.png | unbeschrieben |" > $T/stand/apple/index.md
-export HALO_NEON_STAND=$T/stand HALO_BOARD_DIR=$T/kein-board CLAUDE_PROJECT_DIR=$T
+export HALO_NEON_STAND=$T/stand HALO_BOARD_DIR=$T/kein-board CLAUDE_PROJECT_DIR=$T HALO_NACHT_DIR=$T/nacht
+mkdir -p $T/nacht
 SID_GH=2777b112-0000-4000-8000-00000000aaaa SID_NEON=8d45f69e-0000-4000-8000-00000000bbbb
 eingabe() { print -r -- "{\"session_id\":\"$1\",\"hook_event_name\":\"SessionStart\",\"source\":\"${2:-clear}\"}" }
 lauf() { # <Hook> <Sitzungsordner> <sessionId> [source] → Ausgabe
@@ -68,6 +69,20 @@ pruefe "orga in tmux (HALO_ROLLE=orga): keine Ausgabe, nicht neon" '[[ -z $aus ]
 aus=$(eingabe $SID_NEON clear | HALO_NEON= HALO_SITZUNGEN_DIR=$T/sitz $T/claude -c 'sh "$0"; :' $HOOK --remote-control neon 2>&1)
 pruefe "neon in tmux per Prozesskette: neon-Hinweise" '[[ $aus == *"neon – Arbeitsweise"* && $aus == *Probeauftrag* ]]'
 sitzung $T/sitz/40002.json $SID_NEON neon
+
+# 2b. Startzeile für die Nachprüfung von tests/sitzungen-leeren.sh: Rolle, Quelle, Größe der Ausgabe; Ausgabe unverändert
+rm -f $T/nacht/hook-start.log
+aus=$(HALO_NEON=1 lauf $HOOK $T/sitz $SID_NEON clear); rc=$?
+z=$(tail -1 $T/nacht/hook-start.log 2>/dev/null)
+pruefe "Startzeile: neon, clear, Bytes der Ausgabe (B5)" '[[ $z == <->" neon clear "<-> ]] && (( ${z##* } == $(print -r -- $aus | wc -c) )) && (( rc == 0 ))'
+sitzung $T/sitz/40001.json $SID_GH comms
+aus=$(HALO_NEON= lauf $HOOK $T/sitz $SID_GH compact)
+pruefe "Startzeile: comms als github, compact" '[[ $(tail -1 $T/nacht/hook-start.log) == <->" github compact "<-> && $aus == *"comms – Rolle"* ]]'
+zeilen_vor=$(wc -l < $T/nacht/hook-start.log)
+aus=$(HALO_NEON= HALO_ROLLE=orga lauf $HOOK $T/sitz $SID_NEON clear)
+pruefe "ohne Ausgabe keine Startzeile" '[[ -z $aus ]] && (( $(wc -l < $T/nacht/hook-start.log) == zeilen_vor ))'
+aus=$(HALO_NACHT_DIR=$T/gibtsnicht HALO_NEON=1 lauf $HOOK $T/sitz $SID_NEON clear)
+pruefe "ohne ~/halo-nacht (Cloud): Ausgabe da, keine Datei angelegt" '[[ $aus == *"neon – Arbeitsweise"* && ! -e $T/gibtsnicht ]]'
 
 # 3. andere Sitzungen: Ausgabe wie ohne Sitzungsdateien (neon-Hinweise, keine Rolle)
 rm -f $T/sitz/*; sitzung $T/sitz/40002.json $SID_NEON neon; sitzung $T/sitz/40001.json $SID_GH github.comm.routine

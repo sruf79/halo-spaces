@@ -793,7 +793,11 @@ Stand: Ablauf wie bisher.
       Zeigt ein späterer Lauf derselben Nacht nach deinem Fix die Prüfung grün,
       entsteht kein Eintrag (in derselben Nacht repariert, Entscheidung vom 7.11.2026).
       Kleine, klare Ursache: beheben, mit --only prüfen (Windows-Job: zusätzlich
-      --vm --port 2851), committen, pushen, erneut abwarten. Sonst ist jede
+      --vm --port 2851), committen, pushen, erneut abwarten. War nur die
+      Prüfung falsch und bleibt das Paket bytegleich, gilt statt der Vollrunde
+      die gezielte Reparaturrunde, wenn alle Punkte in docs/release.md
+      „Gezielte Reparaturrunde“ belegt sind (Ablauf dort unter „Umsetzung“;
+      Punkt 4 und 5 als zwei Zeilen im Bericht, ohne sie die Vollrunde). Sonst ist jede
       Rücknahme wegen dieser roten CI ein Nebenzweig-Fall, auch wenn danach der
       Rest veröffentlicht wird (docs/release.md „Rote Änderung auf einen
       Nebenzweig“, Maintainer 18.11.2026): zsh tests/rot-nebenzweig.sh --lauf <id>

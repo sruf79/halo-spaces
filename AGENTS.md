@@ -198,7 +198,10 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 - **Einzige Bedingung: grüne Tests.** `release.sh` schreibt die Marke `dist/release-<version>.ok`
   nur nach grünen Tests bzw. vollständig grüner CI desselben Stands; `publish.sh` veröffentlicht ohne
   passende Marke nicht; `SKIP_TESTS=1` erzeugt keine Marke. Die Sperre nicht umgehen; ist ein Test rot,
-  erst beheben. `update_test.py` läuft vor der Marke mit, rot heißt kein Release. Rote Release-CI:
+  erst beheben. `update_test.py` läuft vor der Marke mit, rot heißt kein Release. Ausnahme gezielte
+  Reparaturrunde (Fable 4.12.2026 im Auftrag des Maintainers): Ändert eine Reparatur nur zuvor rote Prüfungen in
+  `tests/halo_test.py` und bleibt das Paket bytegleich, genügen Linux voll und die zuvor roten Prüfungen auf Mac und
+  Windows; Bedingungen in `docs/release.md` „Gezielte Reparaturrunde“. Rote Release-CI:
   Rücknahme nur über `tests/rot-nebenzweig.sh` (`docs/release.md`).
 - **Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release
   (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe am Mi 9.12. ohne seinen

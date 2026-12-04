@@ -58,7 +58,9 @@ on:
       ziel:
         description: Nur dieses System bzw. diese Thunderbird-Version
         type: choice
-        options: [alle, linux, linux-release, linux-beta, linux-esr, mac, windows]
+        # mac-windows: Mac (hell und dunkel) und Windows in einem Lauf, ohne Linux – für die gezielte Reparaturrunde
+        # (docs/release.md, Plan Prüfzeit Nr. 3) mit only
+        options: [alle, linux, linux-release, linux-beta, linux-esr, mac, windows, mac-windows]
         default: alle
 
 jobs:
@@ -120,16 +122,22 @@ jobs:
       - id: ziel
         env:
           ZIEL: ${{ inputs.ziel }}
+          NACHRICHT: ${{ github.event.head_commit.message }}
         run: |
           linux='["release","beta","esr"]'; mac=true; windows=true
           # bei Push kein Windows: den Lauf startet der Nachtlauf vor dem Release per ziel=windows
           # (tests/nachtlauf-auftrag.md Schritt 4a; release.sh verlangt ihn zusätzlich)
           [ "${{ github.event_name }}" = push ] && windows=false
+          # gezielte Reparaturrunde (docs/release.md, Plan Prüfzeit Nr. 3): „[gezielt]“ in der Nachricht des letzten
+          # Commits – bei Push Linux voll, kein mac (die zuvor roten Prüfungen prüft danach ein Lauf ziel=mac-windows);
+          # der Lauf zählt dann nicht als vollständig grün (release.sh, tests/ci-runde.zsh)
+          if [ "${{ github.event_name }}" = push ] && printf '%s' "$NACHRICHT" | grep -qF '[gezielt]'; then mac=false; fi
           case "$ZIEL" in
             linux) mac=false; windows=false ;;
             linux-*) linux="[\"${ZIEL#linux-}\"]"; mac=false; windows=false ;;
             mac) linux='[]'; windows=false ;;
             windows) linux='[]'; mac=false ;;
+            mac-windows) linux='[]' ;;
           esac
           echo "Linux: $linux, Mac: $mac, Windows: $windows"
           { echo "linux=$linux"; echo "mac=$mac"; echo "windows=$windows"; } >> "$GITHUB_OUTPUT"

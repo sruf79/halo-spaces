@@ -3686,7 +3686,9 @@ def reading_checks(m, results):
         # context-fill: deutlich vom Knopf abgesetzt, nicht unsichtbar
         ok = res.get("btn") and green and abs(sum(r) / 3 - sum(b) / 3) > 40
         return ok, f"{res}"
-    check("Mailkopf: Symbol einer Erweiterung im Mailkopf sichtbar (feste Farbe und context-fill)", addon_icon, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Mailkopf: Symbol einer Erweiterung im Mailkopf sichtbar (feste Farbe und context-fill)", addon_icon, results,
+          nach="Mailkopf: Knöpfe anderer Erweiterungen (z. B. Übersetzen) bleiben sichtbar, eigene Knöpfe nicht; ohne sie und in Konversationskarten keine Knopfzeile")
 
     def only_text_icons():
         # Kopf-Knöpfe auf „Nur Text“ (Thunderbird blendet dann die Symbole aus, wir den Text): Symbole bleiben,
@@ -13836,7 +13838,9 @@ def calendar_checks(m, results):
           return out;""")
         ok = res.get("before", 0) > 200 and abs(res.get("hidden", 0) - res["before"]) <= 3 and res.get("narrow", 9999) < 1700 - 150
         return ok, f"{res}"
-    check("Adressbuch: Adressbuchliste ausblenden – Kontaktliste behält ihre Breite, das Fenster wird schmaler", ab_list_keeps_width, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Adressbuch: Adressbuchliste ausblenden – Kontaktliste behält ihre Breite, das Fenster wird schmaler", ab_list_keeps_width, results,
+          nach="Adressbuch: „All Address Books“ heißt „All Contacts“ (Alle Kontakte)")
 
     def update_note():
         # bereitliegendes Update: roter Punkt an der Einstellungen-Kachel (Kachel sonst unverändert), Tooltip mit Version,

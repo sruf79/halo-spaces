@@ -2,9 +2,9 @@
 # die Prüfungen mit Kalender-, Termin- und Fristbezug unter Linux auf GitHub mit verstellter Uhr an sieben Grenztagen
 # (Monatsletzter, Monatserster, 31.12., 29.2., Beginn und Ende der Sommerzeit, Sonntag). Nur von Hand:
 #   gh workflow run datumsreihe.yml --ref <zweig>
-# Belegt neon nicht. Die Uhr wird nur für Test und Thunderbird verstellt (libfaketime, „@“: Start zur Grenzzeit, dann
-# läuft sie normal weiter; die monotone Uhr bleibt echt, damit Wartezeiten stimmen), nicht für den ganzen Rechner und
-# nicht für die übrigen Schritte (Hochladen über TLS mit echter Zeit).
+# Belegt neon nicht. Die Uhr wird nur für Thunderbird verstellt (libfaketime über das Startskript thunderbird-uhr neben
+# dem Programm; „@“: Start zur Grenzzeit, dann läuft sie normal weiter), nicht für den Rechner, nicht für halo_test.py
+# (Python-time.sleep scheitert unter libfaketime mit EINVAL, Probelauf 47380036043) und nicht fürs Hochladen.
 # Zeitzone Europe/Vienna wie beim Maintainer. Rot wie rote CI: Ursache belegen, beheben, nie die Prüfung abschwächen.
 name: Datumsreihe
 
@@ -53,20 +53,23 @@ jobs:
 
       - name: Uhr verstellen (${{ matrix.zeit }})
         run: |
-          LIB=$(find /usr/lib -name 'libfaketime.so.1' -path '*faketime*' | grep -v MT | head -1)
+          # (MT: Fassung für Programme mit mehreren Fäden wie Thunderbird)
+          LIB=$(find /usr/lib -name 'libfaketimeMT.so.1' | head -1)
           [ -n "$LIB" ] || { echo "libfaketime fehlt"; exit 1; }
-          echo "FAKE_LIB=$LIB" >> "$GITHUB_ENV"
+          printf '#!/bin/sh\nexec env LD_PRELOAD=%s FAKETIME="@%s" "$(dirname "$0")/thunderbird" "$@"\n' "$LIB" "${{ matrix.zeit }}" > tb/thunderbird/thunderbird-uhr
+          chmod +x tb/thunderbird/thunderbird-uhr
+          cat tb/thunderbird/thunderbird-uhr
           echo "echte Zeit: $(date)"
           LD_PRELOAD=$LIB FAKETIME="@${{ matrix.zeit }}" date
 
       - name: Uhr in Thunderbird
-        run: xvfb-run -a -s "-screen 0 1920x1200x24" env LD_PRELOAD="$FAKE_LIB" FAKETIME="@${{ matrix.zeit }}" FAKETIME_DONT_FAKE_MONOTONIC=1 python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --port 2846 --ohne-vergleich --eval 'return new Date().toString()'
+        run: xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird-uhr --port 2846 --ohne-vergleich --eval 'return new Date().toString()'
 
       - name: Test
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" env LD_PRELOAD="$FAKE_LIB" FAKETIME="@${{ matrix.zeit }}" FAKETIME_DONT_FAKE_MONOTONIC=1 python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --ohne-vergleich --shots shots --tb-log shots/thunderbird.log --only "${ONLY:-$AUSWAHL}"
+        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird-uhr --ohne-vergleich --shots shots --tb-log shots/thunderbird.log --only "${ONLY:-$AUSWAHL}"
 
       - name: Bilder und Protokoll
         if: always()

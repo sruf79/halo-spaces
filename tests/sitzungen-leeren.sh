@@ -115,10 +115,30 @@ sys.exit(1)
 PY
 }
 
-# laufende Befehle der Sitzung (Kindprozesse mit Shell-Abbild von Claude); Rückgabe 0 = es läuft einer
+# laufende Befehle der Sitzung (Nachkommen in jeder Tiefe mit Shell-Abbild von Claude, Fable 1.12.2026 B6: vorher nur
+# direkte Kinder); Rückgabe 0 = es läuft einer. Abgekoppelte Läufe (Elternprozess launchd) sieht erst abgekoppelt_grund.
 befehl_laeuft() {
   [[ -n $HALO_LEEREN_OHNE_PS ]] && return 1
-  ps -axo ppid=,args= | awk -v p=$1 '$1 == p' | grep -q 'shell-snapshots'
+  ps -axo pid=,ppid=,args= | awk -v p=$1 '
+    { pid[NR] = $1; pp[NR] = $2; a = $0; sub(/^ *[0-9]+ +[0-9]+ /, "", a); arg[NR] = a }
+    END {
+      baum[p] = 1
+      do { neu = 0; for (i = 1; i <= NR; i++) if (!(pid[i] in baum) && (pp[i] in baum)) { baum[pid[i]] = 1; neu = 1 } } while (neu)
+      for (i = 1; i <= NR; i++) if (pid[i] != p && (pid[i] in baum) && arg[i] ~ /shell-snapshots/) exit 0
+      exit 1
+    }'
+}
+
+# Arbeit, die abgekoppelt von jeder Sitzung läuft (Fable 1.12.2026 B6 und Bedingung 3): die Belegt-Prüfung der Läufe
+# (belegt aus lauf-hilfen.zsh: Claude-Läufe am Repo, CI auf neon, Testläufe, Thunderbird mit Marionette, Ports, Windows-VM,
+# release.sh/publish.sh; ungespeicherte Änderungen prüft sitzung_grund je Sitzung), dazu Hintergrundläufe über
+# tests/kurz.sh und Warten auf die CI (ci-warten.sh). Leer = frei. Zum Proben: HALO_LEEREN_BELEGT (1 = frei, sonst Grund).
+abgekoppelt_grund() {
+  if [[ -n ${HALO_LEEREN_BELEGT+x} ]]; then [[ $HALO_LEEREN_BELEGT == 1 ]] || print -r -- $HALO_LEEREN_BELEGT; return; fi
+  local g
+  g=$(BELEGT_OHNE_REPO=1 belegt) && { print -r -- "Mac mini belegt: $g"; return }
+  pgrep -f '(^|/)kurz\.sh( |$)|tests/kurz\.sh ' >/dev/null && { print "Hintergrundlauf über kurz.sh"; return }
+  pgrep -f '(^|/)ci-warten\.sh( |$)' >/dev/null && { print "Warten auf die CI (ci-warten.sh)"; return }
 }
 
 # Grund, warum die Sitzung nicht ruhig ist (leer = ruhig): ruhe_grund <pid> <Kennung> <Status> <Sekunden> <Ordner>
@@ -210,6 +230,7 @@ sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
     print "Stunde eines Laufs der GitHub-Kommunikation"; return
   fi
   g=$(ruhe_grund $INFO); [[ -n $g ]] && { print -r -- $g; return }
+  g=$(abgekoppelt_grund); [[ -n $g ]] && { print -r -- $g; return }
   g=$(stand_grund $name); [[ -n $g ]] && { print -r -- $g; return }
   merkliste_grund $name $2
 }

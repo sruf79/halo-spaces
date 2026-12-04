@@ -29,7 +29,7 @@ neu() {   # frische Umgebung je Fall: Nachtlauf fertig, Dienstag 1.12.2026 09:30
   export T_DIR=$T K_ALT K_NEU HALO_NACHT_DIR=$T/n HALO_BERICHTE_DIR=$T/b HALO_NEON_STAND=$T/a HALO_CLAUDE_DIR=$T/c \
     HALO_TMUX=$T/tmux HALO_PAUSEN_DATEI=$T/n/pausen.txt HALO_UEBERSPRUNGEN_LOG=$T/n/uebersprungen.log \
     HALO_ORGA_DIR=$T/orga HALO_DIRECTOR_DIR=$T/director HALO_INSPECTOR_DIR=$T/inspector HALO_DESIGNER_DIR=$T/designer \
-    HALO_GITHUB_DIR=$T/github HALO_LEEREN_OHNE_PS=1 HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
+    HALO_GITHUB_DIR=$T/github HALO_LEEREN_OHNE_PS=1 HALO_LEEREN_BELEGT=1 HALO_LEEREN_TAKT=0 HALO_LEEREN_WARTEN=3 HALO_LEEREN_TIPP_PAUSE=0 \
     HALO_LEEREN_ZEIT="2026-12-01 09:30 2" HALO_LEEREN_SITZUNGEN=orga HALO_PUSH_TROCKEN=1 HALO_HANDELN_LOG=$T/n/handeln.log
   unset TMUX_STUMM HALO_LEEREN_RUHE HALO_JETZT
   : > $T/b/2026-12-01-nachtlauf.md
@@ -98,6 +98,20 @@ pruefe "Unteragent schrieb gerade: wartet" '! getippt'
 touch -t 202611300100 $T/c/projects/-ordner/$K_ALT/subagents/a.jsonl
 lauf --scharf
 pruefe "Unteragent längst fertig: geleert" 'zeile "geleert orga"'
+
+neu; sitz orga idle 3600; export HALO_LEEREN_BELEGT="Mac mini belegt: CI-Lauf auf dem GitHub-Runner"
+lauf --scharf
+pruefe "abgekoppelte Arbeit (CI, Testlauf, VM, kurz.sh): wartet (B6)" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
+pruefe "abgekoppelte Arbeit: Grund im Protokoll" 'zeile "übersprungen orga Mac mini belegt: CI-Lauf"'
+# Prozessbaum: ein Befehl der Sitzung als Enkel (Shell-Abbild), nicht nur als Kind
+mkdir -p $T/shell-snapshots; print 'sleep 30' > $T/shell-snapshots/probe.sh; print "sh $T/shell-snapshots/probe.sh & wait" > $T/mitte.sh
+zsh -c "zsh $T/mitte.sh; :" & BAUM=$!
+sleep 30 & FREMD=$!
+sleep 1   # Prozesse anlaufen lassen (kurz, kein Warten auf eine Bedingung möglich)
+pruefe "Befehl als Enkel der Sitzung wird erkannt (B6)" "HALO_LEEREN_OHNE_PS= HALO_LEEREN_TEST=1 zsh -c 'source $HIER/sitzungen-leeren.sh; befehl_laeuft $BAUM'"
+pruefe "fremder Prozessbaum zählt nicht" "! HALO_LEEREN_OHNE_PS= HALO_LEEREN_TEST=1 zsh -c 'source $HIER/sitzungen-leeren.sh; befehl_laeuft $FREMD'"
+kill $BAUM $FREMD 2>/dev/null; pkill -f "$T/shell-snapshots/probe.sh" 2>/dev/null
 
 neu; sitz orga idle 3600 ohne-tmux
 lauf --scharf

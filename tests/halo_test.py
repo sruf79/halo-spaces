@@ -19007,8 +19007,14 @@ def run_checks(m, version, profile, results):
         # mit heller Fläche (Verlauf, Lichtkante oben und Kante unten als deckende Streifen) und leisem Schatten, die
         # Enden mit feiner Kante innen, Stücke in der Mitte ohne Seitenkante; am Stoß derselbe Farbton wie in der
         # Kapsel (kein Strich). Unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Licht mit innerem Schatten;
-        # Verschieben eine Fläche 3 px innen; ohne gewählte Mail ist die gesperrte Kapsel flach
-        res = m.js(MESSAGE_JS + """
+        # Verschieben eine Fläche 3 px innen; ohne gewählte Mail ist die gesperrte Kapsel flach.
+        # Vorbedingung: eine Identität (ohne sie sperrt Thunderbird Verfassen und Antworten); im vollen Lauf legen sie
+        # frühere Prüfungen an, mit --teil oder --only fehlte sie (Plan Prüfzeit Nr. 7)
+        res = m.js("""{ const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MS.accounts.localFoldersServer; } catch { MS.accounts.createLocalMailAccount(); await ruhig(500); }
+          if (!MS.accounts.allIdentities.length) { const acc = MS.accounts.findAccountForServer(MS.accounts.localFoldersServer);
+            const id = MS.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); } }
+        """ + MESSAGE_JS + """
           const cs = (e, p) => w.getComputedStyle(e, p);
           const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
           // (Verfassen ist immer bereit; Antworten ist mit --only je nach Fokus noch gesperrt)

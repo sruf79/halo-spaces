@@ -1764,11 +1764,26 @@ class EnhancerOberflaeche {
     const filters = own("mcContextRunFilters", "Apply Rules", "cmd_applyFiltersToSelection");
     // Filter aus dieser Mail anlegen – stand nur im ausgeblendeten Menü Message
     const makeFilter = own("mcContextCreateFilter", "Create Rule from Message…", "cmd_createFilterFromMenu");
+    // Postausgang: „Send“ sendet die wartenden Mails (z. B. nach einer
+    // Netzunterbrechung steckengeblieben) – wie Thunderbirds „Send Unsent
+    // Messages“, das sonst nur im Menü File steht
+    const sendOutbox = doc.createXULElement("menuitem");
+    sendOutbox.id = "mcContextSendOutbox";
+    sendOutbox.setAttribute("label", tr("Send"));
+    sendOutbox.addEventListener("command", event => {
+      event.stopPropagation();
+      const top = win.browsingContext?.topChromeWindow;
+      if (typeof top?.SendUnsentMessages == "function") {
+        top.SendUnsentMessages();
+      } else {
+        sendOutboxInBackground();
+      }
+    });
     const remindSep = doc.createXULElement("menuseparator");
     remindSep.id = "mcContextRemindSep";
     const S = "-";
     const order = [
-      open, "mailContext-editAsNew", S,
+      sendOutbox, open, "mailContext-editAsNew", S,
       relabel("mailContext-replySender", "Reply"), relabel("mailContext-replyAll", "Reply All"), "mailContext-replyList",
       "mailContext-replyNewsgroup", "mailContext-forward", relabel("mailContext-forwardAsAttachment", "Forward as Attachment"),
       "mailContext-redirect", remindSep, S,
@@ -1840,6 +1855,11 @@ class EnhancerOberflaeche {
         sub.hidden = !reply;
       }
       open.hidden = !messages || !enabled("cmd_openMessage");
+      let queued = false;
+      try {
+        queued = hdrs.length > 0 && hdrs.every(h => h.folder?.getFlag(Ci.nsMsgFolderFlags.Queue));
+      } catch {} // gewollt: Mail ohne lesbaren Ordner, dann kein „Send“
+      sendOutbox.hidden = !messages || !queued;
       filters.hidden = !messages || !enabled("cmd_applyFiltersToSelection");
       // „Erinnern“ (Remind.hookMenu) hinter die Antworten
       const remind = $("mcRemindMenu");
@@ -1859,7 +1879,7 @@ class EnhancerOberflaeche {
       off.forEach(el => el.removeAttribute("mc-ctx-off"));
       for (const [el, parent, next] of moved.reverse()) {
         // (auch „Create Rule from Message…“: blieb sonst stehen und stand nach einem Update ohne Neustart doppelt)
-        if (el == open || el == filters || el == makeFilter || el.classList.contains("mc-ctx-sep")) {
+        if (el == open || el == filters || el == makeFilter || el == sendOutbox || el.classList.contains("mc-ctx-sep")) {
           el.remove();
         } else if (parent) {
           parent.insertBefore(el, next?.parentNode == parent ? next : null);

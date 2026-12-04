@@ -8633,7 +8633,7 @@ def menu_checks(m, results):
           hdr.folder.markMessagesFlagged([hdr], false); await ruhig(300);
           return out;""")
         rows = [r for r in res.get("rows", []) if r != "|"]
-        order = ["mcContextOpen", "mailContext-editAsNew", "mailContext-replySender", "mailContext-replyAll", "mailContext-replyList",
+        order = ["mcContextSendOutbox", "mcContextOpen", "mailContext-editAsNew", "mailContext-replySender", "mailContext-replyAll", "mailContext-replyList",
                  "mailContext-replyNewsgroup", "mailContext-forward", "mailContext-forwardAsAttachment", "mailContext-redirect", "mcRemindMenu",
                  "mailContext-markRead", "mailContext-markUnread", "mailContext-markFlagged", "mailContext-markAsJunk", "mailContext-markAsNotJunk",
                  "mailContext-ignoreThread", "mailContext-ignoreSubthread", "mailContext-watchThread", "navContext-delete",
@@ -8647,6 +8647,43 @@ def menu_checks(m, results):
               and res.get("flagged") is True and res.get("starLabel") == "Remove Star" and (hs[0] == 0 or hs[1] - hs[0] < 0.5))
         return ok, f"{res}"
     check("Kontextmenü Mailliste: flach wie Apple Mail (Antworten, Stern, Spam, Löschen direkt), Stern wechselt mit „Remove Star“, Filter aus der Mail anlegen", context_flat, results)
+
+    def context_send_outbox():
+        # Postausgang: „Send“ ganz oben im Kontextmenü sendet die wartenden Mails (Thunderbirds „Send Unsent Messages“, sonst
+        # nur im Menü File) – eine nach einer Netzunterbrechung steckengebliebene Mail lässt sich so von dort aus senden
+        # (Board: im Kontextmenü des Postausgangs fehlte „Send“); in anderen Ordnern kein „Send“
+        res = m.js(MENU_JS + r"""
+          const item = ad.getElementById("mcContextSendOutbox"), top = a3.browsingContext.topChromeWindow;
+          const firstShown = () => [...P.children].find(el => el.localName != "menuseparator" && el.getClientRects().length && el.getBoundingClientRect().height > 0);
+          const out = { normal: await openContext() };
+          out.normalShown = !!item && !item.hidden; P.hidePopup(); await ruhig(400);
+          let outbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue), made = false;
+          if (!outbox) { root.createSubfolder("Unsent Messages", null); await bis(() => root.containsChildNamed("Unsent Messages"), "Postausgang angelegt", 4000);
+            outbox = root.getChildNamed("Unsent Messages"); outbox.setFlag(Ci.nsMsgFolderFlags.Queue); made = true; }
+          const n0 = outbox.getTotalMessages(false);
+          outbox.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From - Sat Oct 17 10:00:00 2026\r\nFrom: Halo Test <halo@example.invalid>\r\nTo: Anna Beispiel <anna@example.invalid>\r\nSubject: Steckt fest\r\nDate: Sat, 17 Oct 2026 10:00:00 +0200\r\nMessage-ID: <halo-outbox-" + Date.now() + "@example.invalid>\r\n\r\nText\r\n");
+          await bis(() => outbox.getTotalMessages(false) > n0, "Mail im Postausgang", 4000);
+          const real = top.SendUnsentMessages; let called = 0;
+          top.SendUnsentMessages = () => { called++; };
+          try {
+            a3.displayFolder(outbox.URI); await bis(() => a3.gFolder?.URI == outbox.URI && a3.gDBView?.rowCount > 0, "Postausgang angezeigt", 6000); await ruhig(600);
+            a3.threadTree.selectedIndex = 0; await ruhig(800);
+            out.outbox = await openContext();
+            out.shown = !!item && !item.hidden; out.first = firstShown()?.id; out.label = item?.getAttribute("label");
+            if (out.shown) item.click(); else P.hidePopup();
+            await ruhig(400); out.called = called;
+          } finally {
+            top.SendUnsentMessages = real;
+            if (P.state == "open") P.hidePopup();
+            const hdrs = [...outbox.messages]; if (hdrs.length) outbox.deleteMessages(hdrs, null, true, false, null, false);
+            a3.displayFolder(f.URI); await ruhig(600);
+          }
+          out.made = made;   // (ein neu angelegter Postausgang bleibt wie Thunderbirds eigener)
+          return out;""")
+        ok = (res.get("normal") == "open" and res.get("normalShown") is False and res.get("outbox") == "open" and res.get("shown") is True
+              and res.get("first") == "mcContextSendOutbox" and res.get("label") == "Send" and res.get("called") == 1)
+        return ok, f"{res}"
+    check("Kontextmenü Mailliste: im Postausgang steht „Send“ ganz oben und sendet die wartenden Mails, in anderen Ordnern nicht", context_send_outbox, results)
 
     def context_no_icons():
         # Kontextmenü der Mailliste ohne Symbole und mit einer Textspalte: Steht ein angehakter Eintrag im Menü (Watch/Ignore

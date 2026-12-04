@@ -717,17 +717,25 @@ Stand: Ablauf wie bisher.
       git push. Den CI-Lauf für genau diesen Commit abwarten:
       tests/ci-warten.sh HEAD 9 – wartet höchstens 9 Minuten und meldet je Job
       Ergebnis und Dauer; Exitcode 2 heißt „läuft noch“, dann erneut aufrufen.
-      Ein Lauf dauert etwa 60 Minuten, mit Dunkelmodus etwa 90 (erst Linux
-      ~30, danach mac hell ~30 bzw. hell und dunkel ~60; bei Rot unter Linux
-      läuft mac nicht). Der Job windows läuft nicht mehr bei Push.
-      Nach grünem Push-Lauf (Exitcode 0, Linux und mac) den Windows-Lauf
-      starten: gh workflow run test.yml -f ziel=windows --ref main, dann
-      tests/ci-warten.sh --windows HEAD 9 (wie oben erneut aufrufen,
-      solange Exitcode 2; ~19 Minuten). Erst bei Grün weiter mit b) –
-      release.sh verlangt den grünen Windows-Lauf zum Pushstand, ohne ihn
-      kein Release. Rot: wie rote CI behandeln (Schritt 5), nicht
-      veröffentlichen. Kein Release nötig (nichts CI-Auslösendes gepusht):
-      kein Windows-Lauf.
+      Ein Lauf dauert etwa 80 Minuten, mit Dunkelmodus etwa 120 (Linux auf
+      GitHub ~22 und gleichzeitig Windows auf neon ~41, danach mac hell ~38
+      bzw. hell und dunkel ~76; bei Rot unter Linux läuft mac nicht; Plan
+      Prüfzeit, Runde vom 4.12.2026). Der Job windows läuft nicht mehr bei Push.
+      Gleich nach dem git push den Windows-Lauf zum selben Stand starten:
+      gh workflow run test.yml -f ziel=windows --ref main (Plan Prüfzeit
+      Nr. 2, Entscheid Fable 4.12.2026). Er läuft auf neon, während Linux auf
+      GitHub prüft; der Job mac folgt danach von selbst (ein Runner,
+      wait_turn), Mac und Windows laufen weiter nie gleichzeitig. Abwarten:
+      tests/ci-warten.sh --windows HEAD 9 und tests/ci-warten.sh HEAD 9, je
+      erneut aufrufen, solange Exitcode 2. Erst wenn beide Läufe grün sind
+      (je Exitcode 0), weiter mit b); release.sh verlangt den grünen
+      Windows-Lauf zum Pushstand, ohne ihn kein Release. Rot in einem der
+      beiden: wie rote CI behandeln (Schritt 5), nicht veröffentlichen; das
+      Ergebnis des anderen Laufs abwarten und in dieselbe Reparatur nehmen.
+      Ist der Reparatur-Push fertig, bevor der Windows-Lauf des alten Stands
+      endet, diesen abbrechen (gh run cancel) und zum neuen Stand neu
+      starten. Kein Release nötig (nichts CI-Auslösendes gepusht): kein
+      Windows-Lauf.
       Solange ein Lauf läuft, keine eigenen Testläufe auf diesem Mac (auch
       nicht --vm): die Jobs mac und windows laufen hier.
       Nach dem Start eines Wartebefehls im Hintergrund einmal prüfen, dass er

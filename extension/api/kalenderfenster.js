@@ -512,7 +512,8 @@ class EnhancerKalender {
       // zu (Abbrechen, Esc, Klick daneben): vorläufigen Termin entfernen – nach
       // „Add“ erst, wenn der echte Termin da ist (sonst kurz eine Lücke)
       panel.addEventListener("popuphidden", event => {
-        if (event.target != panel) {
+        // (__mcReopen: nur unsichtbar zum Neuöffnen an der richtigen Stelle geschlossen, siehe openQuickCreate)
+        if (event.target != panel || panel.__mcReopen) {
           return;
         }
         panel.removeAttribute("mc-tip");
@@ -785,6 +786,11 @@ class EnhancerKalender {
       }
     }
     panel.removeEventListener("popupshown", panel.__mcReplace);
+    if (panel.__mcBack) {
+      panel.removeEventListener("popuphidden", panel.__mcBack);
+      panel.__mcBack = null;
+    }
+    panel.__mcReopen = false;
     if (preset?.at?.rect) {
       // neben dem angeklickten Tag wie in Apple Kalender: auf der Seite zur
       // Fenstermitte hin (Tag rechts → links daneben), senkrecht mittig zur
@@ -841,14 +847,42 @@ class EnhancerKalender {
       tipAt(at);
       panel.style.opacity = "0";
       const reveal = () => panel.style.removeProperty("opacity");
-      panel.__mcReplace = () => {
+      let reopened = false;
+      panel.__mcReplace = event => {
+        if (event && event.target != panel) {
+          return;
+        }
         panel.removeEventListener("popupshown", panel.__mcReplace);
         const height = panel.getOuterScreenRect().height;
         if (height) {
           panel.__mcHeight = height;
         }
         const again = height ? place(height) : at;
-        if (again.x != at.x || again.y != at.y) {
+        if ((again.x != at.x || again.y != at.y) && !reopened && Services.appinfo.OS != "Darwin") {
+          // beim ersten Öffnen (noch keine Höhe vom letzten Mal) nicht nachrücken: unter Linux kam moveTo sichtbar
+          // verspätet an (das Fenster stand kurz tiefer). Unsichtbar schließen und mit der jetzt bekannten Höhe
+          // gleich an der richtigen Stelle neu öffnen, wie beim zweiten Öffnen
+          reopened = true;
+          at = again;
+          panel.__mcPlaced = at;
+          tipAt(at);
+          panel.__mcReopen = true;
+          const back = e => {
+            if (e.target != panel) {
+              return;
+            }
+            panel.removeEventListener("popuphidden", back);
+            panel.__mcBack = null;
+            panel.__mcReopen = false;
+            panel.addEventListener("popupshown", panel.__mcReplace);
+            panel.openPopupAtScreen(at.x, at.y, false);
+            w.setTimeout(() => f.title.focus(), 50);
+          };
+          panel.__mcBack = back;
+          panel.addEventListener("popuphidden", back);
+          panel.hidePopup();
+          return;
+        } else if (again.x != at.x || again.y != at.y) {
           at = again;
           panel.__mcPlaced = at;
           panel.moveTo(at.x, at.y);

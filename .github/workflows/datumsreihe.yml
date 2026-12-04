@@ -2,9 +2,10 @@
 # die Prüfungen mit Kalender-, Termin- und Fristbezug unter Linux auf GitHub mit verstellter Uhr an sieben Grenztagen
 # (Monatsletzter, Monatserster, 31.12., 29.2., Beginn und Ende der Sommerzeit, Sonntag). Nur von Hand:
 #   gh workflow run datumsreihe.yml --ref <zweig>
-# Belegt neon nicht. Die Uhr wird nur für Thunderbird verstellt (libfaketime über das Startskript thunderbird-uhr neben
-# dem Programm; „@“: Start zur Grenzzeit, dann läuft sie normal weiter), nicht für den Rechner, nicht für halo_test.py
-# (Python-time.sleep scheitert unter libfaketime mit EINVAL, Probelauf 47380036043) und nicht fürs Hochladen.
+# Belegt neon nicht. Verstellt wird die Systemuhr des GitHub-Rechners (sudo date, Zeitabgleich aus), nur für den Test;
+# danach wieder echte Zeit (vor dem Hochladen). Sie läuft ab der Grenzzeit normal weiter. libfaketime geht nicht:
+# Thunderbird hängt damit schon beim Laden der Bibliotheken (strace, Probeläufe 47381075053 bis 47384083906), die
+# Systemuhr dagegen wirkt (Thunderbird zeigt „Tue Feb 29 2028“, Probelauf 47384083906).
 # Zeitzone Europe/Vienna wie beim Maintainer. Rot wie rote CI: Ursache belegen, beheben, nie die Prüfung abschwächen.
 name: Datumsreihe
 
@@ -43,7 +44,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Pakete
-        run: sudo apt-get -o Acquire::Retries=5 update -q && sudo apt-get -o Acquire::Retries=5 install -yq zsh zip xvfb faketime libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 fonts-noto-color-emoji
+        run: sudo apt-get -o Acquire::Retries=5 update -q && sudo apt-get -o Acquire::Retries=5 install -yq zsh zip xvfb libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 fonts-noto-color-emoji
 
       - name: Thunderbird (release)
         run: |
@@ -53,23 +54,27 @@ jobs:
 
       - name: Uhr verstellen (${{ matrix.zeit }})
         run: |
-          # (MT: Fassung für Programme mit mehreren Fäden wie Thunderbird)
-          LIB=$(find /usr/lib -name 'libfaketimeMT.so.1' | head -1)
-          [ -n "$LIB" ] || { echo "libfaketime fehlt"; exit 1; }
-          printf '#!/bin/sh\nexec env LD_PRELOAD=%s FAKETIME="@%s" "$(dirname "$0")/thunderbird" "$@"\n' "$LIB" "${{ matrix.zeit }}" > tb/thunderbird/thunderbird-uhr
-          chmod +x tb/thunderbird/thunderbird-uhr
-          cat tb/thunderbird/thunderbird-uhr
           echo "echte Zeit: $(date)"
-          LD_PRELOAD=$LIB FAKETIME="@${{ matrix.zeit }}" date
+          sudo timedatectl set-ntp false
+          sudo systemctl stop systemd-timesyncd 2>/dev/null || true
+          sudo date -s "${{ matrix.zeit }}"
 
       - name: Uhr in Thunderbird
-        run: xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird-uhr --port 2846 --ohne-vergleich --eval 'return new Date().toString()'
+        run: xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --port 2846 --ohne-vergleich --eval 'return new Date().toString()'
 
       - name: Test
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird-uhr --ohne-vergleich --shots shots --tb-log shots/thunderbird.log --only "${ONLY:-$AUSWAHL}"
+        run: mkdir -p shots && xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --ohne-vergleich --shots shots --tb-log shots/thunderbird.log --only "${ONLY:-$AUSWAHL}"
+
+      # echte Zeit vom Server von GitHub (Kopfzeile Date), dann Zeitabgleich wieder an – vor dem Hochladen
+      - name: Uhr zurück
+        if: always()
+        run: |
+          sudo date -s "$(TZ=UTC date -d "$(curl -skI https://api.github.com | tr -d '\r' | sed -n 's/^[Dd]ate: //p')" '+%Y-%m-%d %H:%M:%S UTC')"
+          sudo timedatectl set-ntp true || true
+          date
 
       - name: Bilder und Protokoll
         if: always()

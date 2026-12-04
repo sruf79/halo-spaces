@@ -6797,6 +6797,7 @@ def dialog_checks(m, results):
         # „Directory“, „Source file“, „Destination“), und „Back“ steht links neben dem Hauptknopf „Start Import“ in
         # derselben Knopfzeile (8 px Abstand, mittig mit der Hilfe, rechts bündig mit der Karte), nicht „Start Import“
         # im Abschnitt und „Back“ darunter; Thunderbirds Profil-Import und die eigene Outlook-Datendatei (PST).
+        # Maintainer 2.12.2026: Übersichtszeile („12 messages in 1 folders“) 14 px vom Kartenrand wie die Karte darüber.
         # Mit HALO_SHOTS Bilder beider Bestätigungen (Testprofil, keine echten Daten)
         shot = "true" if os.environ.get("HALO_SHOTS") else "false"
         res = m.js(COMPOSE_CHECK_JS + r"""
@@ -6817,6 +6818,10 @@ def dialog_checks(m, results):
             const dts = [...dl.querySelectorAll("dt")].filter(shownC);
             const o = { dt: dts.map(x => x.textContent.trim()), dtTop: dts.map(x => Math.round(r(x).top)),
               start: start?.textContent.trim(), back: !!back, n: btns.filter(b => !b.matches(".btn-link")).length };
+            // Textkante je Karte: Beschriftungen (dl) und Übersichtszeilen (z. B. „12 messages in 1 folders“) 14 px vom Kartenrand
+            const textLeft = e => { const g = dc.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().left; };
+            const ul = sec.querySelector("ul.summary-items"), lis = ul ? [...ul.children].filter(shownC) : [];
+            o.edge = { dl: dts.map(x => +(textLeft(x) - r(dl).left).toFixed(1)), sum: lis.map(x => +(textLeft(x) - r(ul).left).toFixed(1)) };
             if (start && back) {
               const s = r(start), b = r(back), c = r(dl);
               o.row = [Math.round(Math.abs(midY(s) - midY(b))), Math.round(s.left - b.right), Math.round(Math.abs(midY(s) - midY(r(help)))),
@@ -6862,11 +6867,15 @@ def dialog_checks(m, results):
             return (o["dt"] and all(not x.rstrip().endswith((":", "：")) for x in o["dt"]) and o["back"] and o["n"] == 2
                     and len(tops) == len(o["dt"]) and all(b - a >= 16 for a, b in zip(tops, tops[1:]))
                     and "row" in o and o["row"][0] <= 1 and 6 <= o["row"][1] <= 10 and o["row"][2] <= 2 and o["row"][3] <= 1
-                    and o["row"][4] == 30 and o["row"][5] == 30)
+                    and o["row"][4] == 30 and o["row"][5] == 30
+                    and all(abs(x - 14) <= 0.5 for x in o["edge"]["dl"] + o["edge"]["sum"]))
         # davor (Profil bzw. Ordner wählen) nur „Continue“, „Start Import“ erst in der Bestätigung
-        return ok1(res["app"]) and ok1(res["pst"]) and len(res["appBefore"]) == 1 and len(res["pstBefore"]) == 1, f"{res}"
+        # PST: die Übersichtszeile muss gemessen sein (sonst prüft die Kante nichts)
+        return (ok1(res["app"]) and ok1(res["pst"]) and res["pst"]["edge"]["sum"]
+                and len(res["appBefore"]) == 1 and len(res["pstBefore"]) == 1), f"{res}"
     check("Import-Assistent: Bestätigung mit Beschriftungen ohne Doppelpunkt, „Back“ links neben „Start Import“ in der Knopfzeile "
-          "neben der Hilfe und je Beschriftung eine Zeile (Thunderbird-Profil und Outlook-Datendatei), davor nur „Continue“", import_wizard_confirm, results)
+          "neben der Hilfe und je Beschriftung eine Zeile (Thunderbird-Profil und Outlook-Datendatei), davor nur „Continue“; "
+          "Text beider Karten 14 px vom Kartenrand", import_wizard_confirm, results)
 
     def dark_window_surfaces():
         # Dunkel: Fensterflächen einheitlich #1E1E1E wie macOS – Mail-Hauptfenster (Liste, Leseansicht), Kalender,

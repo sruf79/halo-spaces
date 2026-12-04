@@ -1494,10 +1494,11 @@ class EnhancerKalender {
       }
     };
     // Grauer Kreis im Mini-Kalender schon jetzt auf den obersten sichtbaren
-    // Tag der Liste (beim Einblenden; während der Bewegung je Bild, falls
-    // der Mini-Kalender sich neu zeichnet), nicht erst mit dem Scroll-
-    // Ereignis am Ende: sonst stand er die ganze Animation auf einem alten
-    // Tag und sprang dann
+    // Tag der Liste (beim Einblenden, einmal vor dem ersten Bild), nicht erst
+    // mit dem Scroll-Ereignis am Ende: sonst stand er die ganze Animation auf
+    // einem alten Tag und sprang dann. Nicht je Bild: das ordnete in jedem
+    // Bild neu an (Windows-CI 4.12. Lauf 47255927032: Neuanordnung je Bild
+    // beim Einblenden 1001 statt rund 880, Prüfung „flüssig“ rot)
     const agendaFollow = showing ? d.getElementById("agenda")?.__mcFollow : null;
     agendaFollow?.();
     if (showing) {
@@ -1523,7 +1524,6 @@ class EnhancerKalender {
       const value = full * (showing ? curve(k) : 1 - curve(k));
       setW(value);
       w.__mcTodayTopSync?.(value);
-      agendaFollow?.();
       if (dir > 0 ? k < 1 : k > 0) {
         ride(value);
         w.requestAnimationFrame(step);

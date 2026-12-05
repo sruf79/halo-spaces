@@ -21808,6 +21808,13 @@ body.layout-vertical #messagePane {
   min-width: max(300px, min(var(--mt-msg-want), calc(var(--mt-3p-room) - var(--mt-list-min)))) !important;
 }
 
+/* Leseansicht ausgeblendet (F8, Ansicht > Layout > Nachrichtenvorschau): die
+   Mailliste nimmt die ganze Breite, statt bei ihrer Breite neben einer leeren
+   Fläche stehen zu bleiben (GitHub #81) */
+body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
+  max-width: none !important;
+}
+
 /* Absendername etwas größer, wie bei Apple – einzeilig, notfalls mit „…“ */
 #expandedfromBox :is(.recipient-multi-line-name, .recipient-single-line) {
   font-size: calc(15px * var(--mt-font-scale, 1)) !important;

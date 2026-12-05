@@ -3203,6 +3203,28 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Anhänge: Kontextmenü mit „Quick Look“ unter „Öffnen“ (Thunderbirds Vorschau mit dem gewählten Anhang, ohne sie verborgen)", attachment_quicklook, results)
 
+    def message_pane_toggle():
+        # F8 bzw. Ansicht > Layout > Nachrichtenvorschau: die Leseansicht klappt zu, die Mailliste nimmt die ganze Breite,
+        # erneut F8 bringt sie in der alten Breite zurück (GitHub #81: mit halo.spaces blieb der Bereich stehen, nur leer)
+        res = m.js(READING_JS + r"""
+          await showMail("Halo Anhänge");
+          const ad = a3.document, mp = ad.getElementById("messagePane"), tp = ad.getElementById("threadPane");
+          const box = () => ({ mp: Math.round(mp.getBoundingClientRect().width), tp: Math.round(tp.getBoundingClientRect().right),
+            right: Math.round(ad.documentElement.getBoundingClientRect().right), shown: a3.paneLayout?.messagePaneVisible });
+          const out = { vorher: box() };
+          try {
+            w.goDoCommand("cmd_toggleMessagePane"); await until(() => !a3.paneLayout?.messagePaneVisible, 3000); await stabil(box);
+            out.aus = box();
+          } finally {
+            if (!a3.paneLayout?.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await until(() => a3.paneLayout?.messagePaneVisible, 3000); await stabil(box); }
+          }
+          out.wieder = box(); return out;""")
+        v, a, z = res["vorher"], res.get("aus", {}), res["wieder"]
+        ok = (v["shown"] and v["mp"] > 100 and a.get("shown") is False and a.get("mp", 999) <= 1
+              and a.get("tp", 0) >= a.get("right", 1) - 2 and z["shown"] and abs(z["mp"] - v["mp"]) <= 2)
+        return ok, str(res)
+    check("Mail: F8 bzw. Ansicht > Layout > Nachrichtenvorschau klappt die Leseansicht zu, die Mailliste nimmt die ganze Breite, erneut F8 bringt sie in alter Breite zurück (GitHub #81)", message_pane_toggle, results)
+
     def menu_text_column():
         # Eine Textspalte in allen Menüs: „Save All“ der Anhänge und das Kontextmenü eines Anhangs hielten eine leere
         # Symbolspalte frei (Text rund 22 px weiter rechts), im Kontextmenü der Mailliste standen nur „Ignore Thread“ und

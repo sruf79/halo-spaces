@@ -13940,6 +13940,45 @@ def calendar_checks(m, results):
 
     check("Today-Pane: Klick oder Enter auf die Überschrift springt zum heutigen Tag, heute ganz oben, vergangene Termine des Monats blasser darüber; Titel und Wettersymbol nehmen Maus und Tooltip an statt der Fensterzeile", today_title_click, results)
 
+    def today_weather_tooltip():
+        # Zeiger über dem Wettersymbol bzw. „Today“: es öffnet sich der eigene Tooltip (Wetter bzw. „Go to Today“), nicht
+        # die Termin-Quickinfo der Liste. Gemessen mit echtem Zeiger (Mausbewegung), nicht am Attribut „tooltip“: an
+        # einem HTML-Element wertet Thunderbird es nicht aus (Abnahme 3.43.0 auf dem Gerät des Maintainers nicht bestanden)
+        res = m.js(CAL_CHECK_JS + r"""
+          const vorher = Services.prefs.prefHasUserValue("extensions.mailcards.weather") ? Services.prefs.getBoolPref("extensions.mailcards.weather") : null;
+          Services.prefs.setBoolPref("extensions.mailcards.weather", true);
+          const offen = [], hin = e => offen.push([e.target.id || e.target.localName, e.target.label || e.target.textContent?.trim().slice(0, 60) || ""]);
+          d.addEventListener("popupshown", hin, true);
+          const out = {};
+          try {
+            await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
+            await ruhig(800);
+            const wi = await till(() => { const x = d.getElementById("mcTodayWeather"); return x && x.getBoundingClientRect().width ? x : null; }, 4000);
+            const tt = d.querySelector("#mcTodayTitle .mc-tt-text");
+            out.wiTitle = wi?.getAttribute("title");
+            const bewege = (x, y) => w.synthesizeMouseEvent ? w.synthesizeMouseEvent("mousemove", x, y, {}, {}) : w.windowUtils.sendMouseEvent("mousemove", x, y, 0, 0, 0);
+            const zeige = async el => {
+              offen.length = 0; const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+              bewege(x - 30, y - 60); await ruhig(300);
+              for (const dx of [0, 1, 0]) { bewege(x + dx, y); await wait(40); }
+              await until(() => offen.length, 3000); const r0 = offen.slice();
+              for (const id of ["itemTooltip", "aHTMLTooltip"]) d.getElementById(id)?.hidePopup?.();
+              bewege(x - 30, y - 60); await ruhig(300);
+              return r0; };
+            out.wetter = wi ? await zeige(wi) : null;
+            out.titel = tt ? await zeige(tt) : null;
+          } finally {
+            d.removeEventListener("popupshown", hin, true);
+            if (vorher === null) Services.prefs.clearUserPref("extensions.mailcards.weather"); else Services.prefs.setBoolPref("extensions.mailcards.weather", vorher);
+          }
+          return out;""")
+        def eigen(shown, text):
+            # (Thunderbird zeigt dafür seine Quickinfo-Fläche itemTooltip; maßgeblich ist, dass darin nur der eigene Text steht)
+            return bool(shown) and bool(text) and all(t[1] == text for t in shown)
+        ok = eigen(res.get("wetter"), res.get("wiTitle")) and eigen(res.get("titel"), "Go to Today")
+        return ok, str(res)
+    check("Today-Pane: Zeiger über Wettersymbol bzw. „Today“ zeigt deren eigenen Tooltip (Wetter bzw. „Go to Today“), nicht die Termin-Quickinfo", today_weather_tooltip, results)
+
     def window_fit_screen():
         # Hauptfenster nie breiter als der Bildschirm (Doppelklick auf die Titelleiste dehnte es darüber hinaus)
         res = m.js(r"""

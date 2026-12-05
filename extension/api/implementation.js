@@ -14230,6 +14230,37 @@ class CardEnhancer {
       };
       title.addEventListener("click", goToday);
       title.addEventListener("keydown", goToday);
+      // Tooltip über „Today“ und dem Wettersymbol: der Titel liegt in
+      // #agenda-container (tooltip="itemTooltip", Termin-Quickinfo); ein
+      // Attribut „tooltip“ am HTML-Titel wertet Thunderbird nicht aus, und die
+      // Liste füllt die Quickinfo über dem Titel nicht (leer) bzw. mit dem
+      // Termin darunter. Darum hier vor der Liste: über dem Titel zeigt die
+      // Quickinfo den eigenen title (Wetter bzw. „Go to Today“)
+      const itemTip = d.getElementById("itemTooltip");
+      const titleTip = event => {
+        if (event.target != itemTip) {
+          return;
+        }
+        const at = d.elementFromPoint(event.clientX, event.clientY);
+        const node = title.contains(at) ? at : title.contains(itemTip.triggerNode) ? itemTip.triggerNode : null;
+        if (!node) {
+          return;
+        }
+        event.stopImmediatePropagation();
+        const text = node.closest?.("[title]")?.getAttribute("title") || title.title;
+        if (!text) {
+          event.preventDefault();
+          return;
+        }
+        const label = d.createXULElement("description");
+        label.className = "mc-title-tip";
+        label.textContent = text;
+        itemTip.replaceChildren(label);
+      };
+      if (itemTip) {
+        d.addEventListener("popupshowing", titleTip, true);
+        this.restorers.push(() => d.removeEventListener("popupshowing", titleTip, true));
+      }
       (row || d.body).append(btn);
       // „+“ fest mittig am unteren Rand der Today-Pane in eigenem Streifen
       // (#mcTodayFoot): die Liste rollt darüber und läuft aus, das „+“ bewegt

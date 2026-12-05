@@ -7477,7 +7477,7 @@ function dialogEdgeReset(win, url) {
 
 // Großer Termin-/Aufgaben-Dialog beim Anlegen: oben der Umschalter
 // „Event | Task“ wie im Schnell-Dialog. Umschalten legt den neuen Eintrag
-// als die andere Art an (Titel, Datum, Kalender, Ort und Notiz bleiben) – ohne Rückfrage,
+// als die andere Art an (Titel, Datum, Kalender, Ort, Notiz, Teilnehmer, Erinnerungen, Kategorien und Anhänge bleiben) – ohne Rückfrage,
 // es ist ja noch nichts gespeichert. Beim Bearbeiten gibt es ihn nicht
 function addTypeSwitch(iw) {
   const dlg = iw.parent;
@@ -7519,9 +7519,22 @@ function addTypeSwitch(iw) {
       }
       const location = saved?.getProperty?.("LOCATION") || "";
       const description = saved?.descriptionText ? saved : null;
-      // Vorlage für die andere Art wie Thunderbird sie ohne Vorlage anlegt, plus Ort und Notiz
+      // dazu Teilnehmer (mit Organisator), Erinnerungen, Kategorien und Anhänge – auch sie wären sonst ohne Rückfrage weg
+      const list = fn => {
+        try {
+          return (saved && fn(saved)) || [];
+        } catch {
+          return [];
+        }
+      };
+      const attendees = list(x => x.getAttendees());
+      const alarms = list(x => x.getAlarms());
+      const categories = list(x => x.getCategories());
+      const attachments = list(x => x.getAttachments());
+      const more = attendees.length || alarms.length || categories.length || attachments.length;
+      // Vorlage für die andere Art wie Thunderbird sie ohne Vorlage anlegt, plus Ort, Notiz und das Übrige
       const template = (Cls, ...dates) => {
-        if ((!location && !description) || typeof main.setDefaultItemValues != "function") {
+        if ((!location && !description && !more) || typeof main.setDefaultItemValues != "function") {
           return null;
         }
         const item = new Cls();
@@ -7532,6 +7545,22 @@ function addTypeSwitch(iw) {
         }
         if (description) {
           item.descriptionHTML = description.descriptionHTML;
+        }
+        try {
+          if (attendees.length && saved.organizer) {
+            item.organizer = saved.organizer.clone();
+          }
+          attendees.forEach(a => item.addAttendee(a.clone()));
+          if (alarms.length) {
+            item.clearAlarms();
+            alarms.forEach(a => item.addAlarm(a.clone()));
+          }
+          if (categories.length) {
+            item.setCategories(categories);
+          }
+          attachments.forEach(a => item.addAttachment(a.clone()));
+        } catch (e) {
+          log("type switch copy error", String(e).slice(0, 120));
         }
         return item;
       };

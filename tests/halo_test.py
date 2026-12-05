@@ -24523,7 +24523,9 @@ Neu
             return f?.document.readyState == "complete" && f.document.getElementById("item-title") && f.document.getElementById("item-description")?.contentDocument?.body && f; }, 8000);
           const fields = async iw => { const id = iw.document;
             const desc = await till(() => { const t = id.getElementById("item-description")?.contentDocument?.body?.textContent || ""; return /Halo Notiz/.test(t) && t; }, 4000);
-            return { isTask: !!iw.calendarItem?.isTodo?.(), title: id.getElementById("item-title")?.value, loc: id.getElementById("item-location")?.value, desc: desc || "" }; };
+            let saved = null; try { saved = iw.saveItem(); } catch {}
+            return { isTask: !!iw.calendarItem?.isTodo?.(), title: id.getElementById("item-title")?.value, loc: id.getElementById("item-location")?.value, desc: desc || "",
+                     cats: saved?.getCategories?.() || [], att: (saved?.getAttendees?.() || []).map(a => a.id) }; };
           const switchTo = async (dw, i) => { const before = new Set(dialogs());
             (await till(() => dw.document.getElementById("mcTypeSwitch"), 8000))?.children[i].click();
             return till(() => dialogs().find(x => !before.has(x)), 8000); };
@@ -24539,6 +24541,12 @@ Neu
           const de = iw.document.getElementById("item-description"), editor = de.getHTMLEditor(de.contentWindow);
           editor.insertText("Halo Notiz");
           out.typed = editor.documentModified;
+          // Kategorie und Teilnehmer (gingen bis 3.43.1 beim Umschalten ohne Rückfrage verloren)
+          const cp = iw.document.getElementById("item-categories-popup"), mi = iw.document.createXULElement("menuitem");
+          mi.className = "calendar-category"; mi.setAttribute("label", "Halo Kategorie"); mi.setAttribute("checked", "true"); cp?.append(mi);
+          const { CalAttendee } = ChromeUtils.importESModule("resource:///modules/CalAttendee.sys.mjs");
+          const gast = new CalAttendee(); gast.id = "mailto:gast@example.invalid"; gast.commonName = "Halo Gast";
+          iw.attendees = [gast];
           const tw = await switchTo(dw, 1);
           if (!tw) return { ...out, task: null };
           const tiw = await inner(tw); await ruhig(600);
@@ -24551,10 +24559,11 @@ Neu
             ew.close(); await ruhig(400);
           } else if (tiw) { tiw.gConfirmCancel = false; tw.close(); await ruhig(400); }
           return out;""")
-        good = lambda x, task: bool(x) and x.get("isTask") == task and x.get("title") == "Halo Mitnehmen" and x.get("loc") == "Halo Ort" and "Halo Notiz" in x.get("desc", "")
+        good = lambda x, task: (bool(x) and x.get("isTask") == task and x.get("title") == "Halo Mitnehmen" and x.get("loc") == "Halo Ort" and "Halo Notiz" in x.get("desc", "")
+                                and "Halo Kategorie" in x.get("cats", []) and "mailto:gast@example.invalid" in x.get("att", []))
         ok = res.get("typed") and good(res.get("task"), True) and good(res.get("event"), False)
         return ok, f"{res}"
-    check("Termin/Aufgabe anlegen: Umschalter „Event | Task“ nimmt Ort und Notiz mit (Termin → Aufgabe → Termin)", type_switch_keeps, results)
+    check("Termin/Aufgabe anlegen: Umschalter „Event | Task“ nimmt Ort, Notiz, Kategorie und Teilnehmer mit (Termin → Aufgabe → Termin)", type_switch_keeps, results)
 
     def card_windows():
         # Dialogfenster ohne sichtbare Titelleiste (macOS): Ordner-Eigenschaften mit Streifen oben, nichts abgeschnitten;

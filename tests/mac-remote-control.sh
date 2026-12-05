@@ -806,7 +806,11 @@ TEXT
       "Bash(head *)",
       "Bash(tail *)",
       "Bash(ls *)",
-      "Bash(wc *)"
+      "Bash(wc *)",
+      "Edit($HOME/halo-nacht/inspector-gedaechtnis.md)",
+      "Write($HOME/halo-nacht/inspector-gedaechtnis.md)",
+      "Edit($d/gedaechtnis.md)",
+      "Write($d/gedaechtnis.md)"
     ],
     "deny": [
       "Edit(~/halo-spaces/**)", "Write(~/halo-spaces/**)",

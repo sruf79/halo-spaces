@@ -308,7 +308,7 @@ Neue Werte nur aus einer Vorlage gemessen (Abschnitt 6) oder vom Maintainer ents
 |---|---|---|
 | Strichstärke | 1.7 bei 16 px; gestaffelt nach Eigengröße `{8: 2.8, 12: 2.1, 16: 1.7, 20: 1.6, 24: 1.5}` (viewBox 24), Enden rund | `icons/make_icons.py:18`, `icons/make_iconvars.py:210–217`; Befund B `…GYrXA` (8.11.2026): Staffelung gewollt; siehe F5 |
 | Gefüllte Symbole | „müssen fein gezeichnet werden (ausdrücklich verlangt)“ | M `spaces-leiste-aktiv` (2.11.2026) |
-| Eigene Symbole | „Its own icons throughout: toolbar, folders, menus“ | README.md Z. 66 |
+| Eigene Symbole | „Its own icons throughout: toolbar, folders, menus“ | README.md Z. 68 |
 | Form und Farbe | Apples Bildidee und Ruhe in eigener halo-Geometrie (keine Nachzeichnung), Farbe nach Ort (Leiste Textfarbe, Seitenleiste Akzent, Zeilen grau, Zustände farbig) | Eichfall E27 (Maintainer 16.11.2026) |
 
 ### Pixelgenau verlangt

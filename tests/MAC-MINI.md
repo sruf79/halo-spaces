@@ -430,8 +430,8 @@ python3 tests/halo_test.py --vm --beta --port 2851                          # Th
   `~/halo-vm/lauf.lock` (höchstens eine Stunde).
 - `prlctl exec` reicht keine Anführungszeichen weiter; deshalb gehen die
   Optionen als `args.json` über die Freigabe in die VM.
-- CI: Job `windows` in `.github/workflows/test.yml` läuft nach `mac` mit
-  derselben Bedingung (nur Push auf `main` und von Hand) auf demselben Runner
+- CI: Job `windows` in `.github/workflows/test.yml` läuft nur von Hand
+  (`workflow_dispatch`, `ziel=alle|windows`), nach `mac` auf demselben Runner
   und Wächter, vorerst nur hell (`--vm --port 2845`), Screenshots als Artefakt
   `test-windows`.
 - Windows-Abweichungen werden wie die Linux-Abweichungen behandelt: in der VM
@@ -804,8 +804,8 @@ abarbeiten, je Eintrag nur die betroffenen Prüfungen (`--only`), ab 04:30
 kein neuer Eintrag mehr; dann pushen und den CI-Lauf für genau diesen Commit
 abwarten (`tests/ci-warten.sh`, etwa 50 Minuten, mit Dunkelmodus etwa 70:
 erst Linux ~17, danach `mac` hell ~17 bzw. hell und dunkel ~35, `windows` ~19). Grün: Versionshinweise, `release.sh` (überspringt die Tests
-dank grüner CI), `publish.sh`. Rot: kleine Ursache beheben oder den Commit
-mit `git revert` zurücknehmen, erneut pushen und warten – höchstens zwei
+dank grüner CI), `publish.sh`. Rot: kleine Ursache beheben oder den Verursacher
+über `tests/rot-nebenzweig.sh` zurücknehmen (nie ein nacktes `git revert`), erneut pushen und warten – höchstens zwei
 Reparaturrunden, keine neue ab 07:30, sonst kein Release. Nach grüner CI
 und Release arbeitet er vor 06:30 alle machbaren Einträge des Plans weiter ab
 (Entscheidungen des Maintainers vom 5. und 8.11.2026, Wortlaut in

@@ -4158,18 +4158,22 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   pointer-events: auto;
 }
 
+/* (die Flächen reichen 12 px über die Stoßstelle in die Ordnerliste hinein und clip-path schneidet diesen Teil
+   wieder ab: der innere Kachelschatten (--mt-tiles-shadow-in) dunkelt sonst mit seiner Unschärfe auch die Kante zur
+   Ordnerliste ab, ein feiner Strich quer über die Ordnerbreite (GitHub #80); min(…, 1px) * 12 lässt eine Fläche der
+   Höhe 0 bei 0) */
 #spacesToolbar[mc-float]::after {
   top: 0;
-  height: var(--mc-float-top, 0px);
+  height: calc(var(--mc-float-top, 0px) + min(var(--mc-float-top, 0px), 1px) * 12);
   border-start-end-radius: var(--mt-float-radius);
-  clip-path: inset(-40px -40px 0 0);
+  clip-path: inset(-40px -40px calc(min(var(--mc-float-top, 0px), 1px) * 12) 0);
 }
 
 #spacesToolbar[mc-float]::before {
   bottom: 0;
-  height: var(--mc-float-bottom, 0px);
+  height: calc(var(--mc-float-bottom, 0px) + min(var(--mc-float-bottom, 0px), 1px) * 12);
   border-end-end-radius: var(--mt-float-radius);
-  clip-path: inset(0 -40px -40px 0);
+  clip-path: inset(calc(min(var(--mc-float-bottom, 0px), 1px) * 12) -40px -40px 0);
 }
 
 :is(#folderPane, #calSidebar, #listPaneBox, #booksPane, #pref-category-box, #accountTreeBox, #sidebar).mc-float-pane.mc-float-pane {
@@ -21806,6 +21810,13 @@ body.layout-vertical #threadPane {
 
 body.layout-vertical #messagePane {
   min-width: max(300px, min(var(--mt-msg-want), calc(var(--mt-3p-room) - var(--mt-list-min)))) !important;
+}
+
+/* Leseansicht ausgeblendet (F8, Ansicht > Layout > Nachrichtenvorschau): die
+   Mailliste nimmt die ganze Breite, statt bei ihrer Breite neben einer leeren
+   Fläche stehen zu bleiben (GitHub #81) */
+body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
+  max-width: none !important;
 }
 
 /* Absendername etwas größer, wie bei Apple – einzeilig, notfalls mit „…“ */

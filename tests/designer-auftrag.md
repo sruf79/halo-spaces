@@ -59,8 +59,8 @@ Ablauf (je Eintrag genau einer)
    (stimmt es mit der Vorlage überein, ist es ruhig nach Abschnitt 2c). Bei Zweifel verwerfen
    (git checkout) und Weg „zurück“ oder „Vorschau“.
 7. Abgleich mit Eichfällen und Gegenbeispielen: Ähnelt die Lösung einem verworfenen Gegenbeispiel
-   (V1–V3: Linie entfernt, Rahmen/Glimmen/Tönung, doppelte Symbole, auffordernde Leuchtstreifen) oder
-   widerspricht sie einem erledigten Eichfall (E1–E16)? Dann nicht committen, überarbeiten bzw.
+   (V1–V4: Linie entfernt, Rahmen/Glimmen/Tönung, doppelte Symbole, auffordernde Leuchtstreifen) oder
+   widerspricht sie einem erledigten Eichfall (E1–E50)? Dann nicht committen, überarbeiten bzw.
    verwerfen. Konflikte zwischen Regeln nach der Rangfolge in Abschnitt 2b lösen.
 8. Commit: ein Satz, Bereich vorneweg, sichtbares Verhalten, Deutsch, ohne „Apple“; nur eigene Hunks.
    Danach tests/board.sh notiz <id> „committet, wartet auf Push/CI (<Hash>)“.

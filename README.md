@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3350">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3431">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -171,7 +171,7 @@ On first install halo.spaces sets **Themes** to **System theme – auto**
 Dark stay if you chose one; themes from the add-on store paint their own colours
 over the design.
 
-Updates arrive automatically (Thunderbird checks every 24 hours). To check
+Updates arrive automatically (halo.spaces checks when Thunderbird starts, at most every 6 hours, and Thunderbird every 24 hours). To check
 right away: **Help → halo.spaces → Check for Updates**.
 
 No `userChrome.css` is needed. An older copy of this theme in your profile's

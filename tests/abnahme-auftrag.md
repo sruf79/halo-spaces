@@ -35,7 +35,7 @@ Prüfung je Eintrag (in der Reihenfolge der Liste oben)
    Repo.
 4. Ansehen (designer-auftrag.md Schritt 6): Bild neben Vorlage und passende Eichfälle legen und betrachten; stimmt es
    mit der Vorlage überein, ist es ruhig nach Abschnitt 2c?
-5. Abgleich (Schritt 7): ähnelt es einem Gegenbeispiel V1–V4 oder widerspricht es einem Eichfall E1–E16? Konflikte nach
+5. Abgleich (Schritt 7): ähnelt es einem Gegenbeispiel V1–V4 oder widerspricht es einem Eichfall E1–E50? Konflikte nach
    der Rangfolge in Abschnitt 2b.
 
 Urteil (genau eines je Eintrag)

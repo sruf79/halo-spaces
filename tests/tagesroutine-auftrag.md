@@ -253,8 +253,8 @@ höchstens eine Sparmodus-Runde mit dem niedrigsten Modell auf (Rate = Restkonti
 Reserve für Nachtlauf, Windows, Release und Reparaturen, verteilt auf die Stunden bis zum Reset; begonnen
 wird erst, wenn das seit Tagesbeginn Angesparte die geschätzten Kosten eines Eintrags deckt). Mehr als 10
 Punkte darüber oder 5-Stunden-Fenster ab 80 %: nichts Neues; das Skript wartet ohne Claude bis zur vollen
-Stunde, liest das Kontingent neu und entscheidet erneut (bis 20:30, Maintainer 12.11.2026). Nach 8 eigenen
-Commits des Laufs endet er.
+Stunde, liest das Kontingent neu und entscheidet erneut (bis 20:30, Maintainer 12.11.2026). Nach 40 eigenen
+Commits des Laufs (`MAX_COMMITS_TAG`) beginnt er keinen neuen Eintrag.
 
 Sparmodus-Runde („JETZT: Sparmodus-Runde“):
 - Liste laden wie in Schritt 2 (nur „Todo“, ohne „Wartet auf OK“, ohne Heute-schon-bearbeitete). VOR dem

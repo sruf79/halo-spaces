@@ -1357,6 +1357,22 @@ class EnhancerKalender {
     panel.style.setProperty("z-index", "2", "important");
     panel.style.setProperty("overflow", "hidden", "important");
     panel.style.setProperty("min-width", "0px", "important");
+    // Neuanordnung je Bild eingrenzen (Mail): Die Breite der Pane (absolut in #tabmail-container) und Suchfeld bzw.
+    // Fläche oben in der Toolbar ändern sich in jedem Bild; ohne Grenze ordnete Thunderbird dafür jedes Mal das
+    // Fenster vom Wurzelelement an neu an (rund 280 Rahmen je Bild im Hauptfenster). „contain: size layout“ macht
+    // Toolbar-Kasten und Mailbereich für die Dauer der Bewegung zu eigenen Wurzeln der Neuanordnung; beide behalten
+    // ihre Größe (Toolbar-Kasten mit seiner gemessenen Höhe, der Mailbereich füllt den Rest), das Bild bleibt gleich
+    // (gemessen: kein Element und kein Bildpunkt verschoben). Nur in Mail: in Aufgaben liegt das Suchfeld der
+    // Aufgaben fest positioniert im Mailbereich und hätte sich mit der Grenze verschoben
+    const containMode = d.getElementById("tabmail")?.currentTabInfo?.mode?.name;
+    const containEls = ["mail3PaneTab", "mailMessageTab"].includes(containMode) ? [d.getElementById("navigation-toolbox"), box].filter(Boolean) : [];
+    const containSaved = containEls.map(el => ["contain", "height"].map(prop => [prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]));
+    containEls.forEach(el => {
+      if (el != box) {
+        el.style.setProperty("height", `${el.getBoundingClientRect().height}px`, "important");
+      }
+      el.style.setProperty("contain", "size layout", "important");
+    });
     const setW = v => {
       panel.style.setProperty("width", `${v}px`, "important");
       panel.style.setProperty("max-width", `${v}px`, "important");
@@ -1464,6 +1480,15 @@ class EnhancerKalender {
         editBlock.style.transform = value ? `translateX(${-value * rtl}px)` : "";
       }
       moveBanner(value);
+      if (msgEdgeRide && msgEl.isConnected) {
+        // Ziel: Endkante mit Pane (ganz eingeblendet) bis ohne Pane, im Anteil ihrer Breite. Außen- und Innenabstand
+        // ändern die Außenkante nicht, sie bleibt die ganze Bewegung bei msgEndWide (gemessen: in jedem Bild gleich) –
+        // darum ohne Messen und vor der Liste unten setzen: msgStart() ordnet dann Liste und Mail in einem Durchgang neu
+        // an; stand der Innenabstand dahinter, ordnete er den Mailbereich in jedem Bild ein zweites Mal an (66 Rahmen)
+        const share = Math.min(1, Math.max(0, value / full));
+        const extra = Math.max(0, msgEndWide - (msgEndWide - (msgEndWide - msgEndNarrow) * share));
+        msgEl.style.setProperty("padding-inline-end", `${(msgPadBase + extra).toFixed(2)}px`, "important");
+      }
       if (listRide && listEl.isConnected) {
         listEl.style.setProperty("--mt-list-hold", `${(listFrom + (listTo - listFrom) * p).toFixed(2)}px`);
         if (lineRide) {
@@ -1484,13 +1509,6 @@ class EnhancerKalender {
             msgEl.style.transform = Math.abs(shift) >= 1 ? `translateX(${((msgRtl ? -1 : 1) * shift).toFixed(2)}px)` : "";
           }
         }
-      }
-      if (msgEdgeRide && msgEl.isConnected) {
-        // Ziel: Endkante mit Pane (ganz eingeblendet) bis ohne Pane, im Anteil ihrer Breite; gemessen samt Verschiebung
-        // der Mail oben, der Innenabstand ändert die Außenkante nicht
-        const share = Math.min(1, Math.max(0, value / full));
-        const extra = Math.max(0, (msgEnd() ?? msgEndWide) - (msgEndWide - (msgEndWide - msgEndNarrow) * share));
-        msgEl.style.setProperty("padding-inline-end", `${(msgPadBase + extra).toFixed(2)}px`, "important");
       }
     };
     // Grauer Kreis im Mini-Kalender schon jetzt auf den obersten sichtbaren
@@ -1544,6 +1562,15 @@ class EnhancerKalender {
       } else {
         box.style.removeProperty("position");
       }
+      containEls.forEach((el, i) => {
+        for (const [prop, value, prio] of containSaved[i]) {
+          if (value) {
+            el.style.setProperty(prop, value, prio);
+          } else {
+            el.style.removeProperty(prop);
+          }
+        }
+      });
       if (!shown && panel.currentMode != startMode && typeof panel.isVisible == "function") {
         // inzwischen Bereich gewechselt: im Ausgangsbereich zuklappen
         // (sonst bliebe die Pane dort offen, das Kommando gilt nur für den aktuellen)

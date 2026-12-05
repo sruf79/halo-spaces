@@ -17,7 +17,7 @@ Herkunft: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. 
 5. **Tests unverändert:** volle CI samt Windows, Update-Test, Testmarke, `NUR_CI=1`. Nie `SKIP_TESTS`, nie Hotfix, nie eine Marke von Hand.
 6. **Rot:** Der Windows-Lauf wird einmal wiederholt (wie bisher). Bleibt er rot: kein Tag-Release, Eintrag „Tests: …“, die Nacht macht weiter.
 7. **Kontingent:** Liegt die Woche um 13:00 mehr als 10 Punkte über dem Soll, fällt das Tag-Release aus.
-8. **Kein neuer LaunchAgent.** Die Tagesroutine prüft um 13:00 in ihrer Runde. Der Weg ist das vorhandene `tests/release-unter-tage.sh` mit einem neuen Schalter (baut der engineer; bis dahin gibt es kein Tag-Release).
+8. **Kein neuer LaunchAgent.** Die Tagesroutine prüft um 13:00 in ihrer Runde. Der Weg ist `tests/release-unter-tage.sh --tag` (Vorprüfung `--tag --vorab`; Schalter freigegeben 1.12.2026).
 
 Das Tag-Release und das Release unter Tage (unten) schließen sich aus: je Tag nur eines von beiden. Der Übernahme-Wächter (Tempo-Regel 3, `ENTSCHEIDUNGEN.md` 26.11.2026) löst selbst kein Release aus; was er bis 11:30 grün nach `main` gebracht hat, darf ins Tag-Release.
 
@@ -109,7 +109,7 @@ des direktors im morgenbericht stehen damit ich es weiss“.
   `nein <Grund>`. Bei „ja“ entscheidet der Director endgültig nach den Kriterien unten, begründet in Bericht und
   Plan-Datei (Abweichung vom Wunsch mit Grund) und veröffentlicht nur über `tests/release-unter-tage.sh` (Ablauf
   Schritt für Schritt: `tests/tagesroutine-auftrag.md` „Release unter Tage“).
-- **Bedingungen unverändert, vom Skript erzwungen:** 09:00–22:00, höchstens ein Release am Tag zusätzlich zu dem der Nacht (das Skript erzwingt bis zum Schalter des engineers weiter höchstens eines am Tag), nichts belegt
+- **Bedingungen unverändert, vom Skript erzwungen:** 09:00–22:00, höchstens ein Release am Tag zusätzlich zu dem der Nacht (Release unter Tage oder Tag-Release mit `--tag`, das Skript erzwingt es), nichts belegt
   (Runner.Worker, Testlauf, andere Sitzung, Ungespeichertes, Nachtlauf), lokale Commits über `origin/main` ohne
   Thunderbird-Änderung, README-Commit „What's new in x.y.z“, Notizdatei; dann `NUR_CI=1 ./release.sh` (Marke nur
   bei vollständig grüner CI samt Windows, keine eigenen Tests als Ersatz) und `./publish.sh`. Rot oder Marke fehlt:

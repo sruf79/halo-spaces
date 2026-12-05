@@ -3,8 +3,8 @@
 ## Supported versions
 
 Only the latest release of halo.spaces gets fixes. Thunderbird installs
-updates automatically (every 24 hours, or right away via
-**Help → halo.spaces → Check for Updates**), so please update before
+updates automatically (at start, at most every 6 hours, and every 24 hours,
+or right away via **Help → halo.spaces → Check for Updates**), so please update before
 reporting.
 
 | Version | Supported |

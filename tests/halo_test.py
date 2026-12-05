@@ -20007,6 +20007,76 @@ def run_checks(m, version, profile, results):
         return not bad, f"{bad}; an {[round(hell(c)) for c in res['an']['v'][:20]]}, schwebend {[round(hell(c)) for c in res['schwebend']['v'][:20]]}"
     check("Seitenleiste: Grund fast weiß (#F9F9FA / #232323), Kachelspalte eine Stufe heller mit leisem Schatten auf die Ordner (dunkel mit heller Innenkante), eingeblendet und schwebend gleich", sidebar_ground_tiles, results)
 
+    def sidebar_float_seam():
+        # Schwebende Seitenleiste ohne Naht (GitHub #80; designer 4.12.2026, Maintainer „ich stimme zu“): die Flächen
+        # über und unter der linken Leiste (Bereiche-Leiste ::after/::before) und die linke Leiste bilden eine Fläche wie
+        # eingeblendet (G7), auch der Lichtschein läuft glatt durch; Mail, Kalender, Adressbuch. Gemessen je eine
+        # Bildspalte an drei Stellen der Leistenbreite über die obere und untere Stoßstelle: von Punkt zu Punkt höchstens
+        # 2 Stufen, die 6 Punkte der Fläche der Bereiche-Leiste an der Stoßstelle höchstens 2 Stufen auseinander (vorher
+        # dunkler Strich, hell bis 9, dunkel 2–4 Stufen)
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        def to(x, y=420):
+            act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        shots = 1 if os.environ.get("HALO_SHOTS") else 0
+        m.js(r"""await toMail(); w.resizeTo(1500, 900); await ruhig(800);
+          if (!w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+            await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(600); }
+          return 1;""")
+        res = {}
+        for name, go in (("mail", "await toMail();"), ("kalender", "await toCalendar();"),
+                         ("adressbuch", 'tm.openTab("addressBookTab", {}); await bis(() => tm.currentTabInfo?.mode?.name == "addressBookTab" && tm.currentTabInfo.browser?.contentDocument?.getElementById("booksPane"), "Adressbuch-Tab", 8000); await ruhig(1200);')):
+            m.js(go + " return 1;")
+            to(400); to(1)
+            res[name] = m.js(r"""await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); await ruhig(500);
+              const SHOT = %d;
+              const bild = async (r, s) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(r, s, "white");
+                const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                cv.getContext("2d").drawImage(bm, 0, 0); return cv; };
+              const spalte = async (x, y0, n) => { const p = (await bild(new w.DOMRect(x, y0, 1, n), 1)).getContext("2d").getImageData(0, 0, 1, n).data;
+                const v = []; for (let i = 0; i < n; i++) v.push([p[i * 4], p[i * 4 + 1], p[i * 4 + 2]]); return v; };
+              const kand = [tm.currentAbout3Pane?.document.getElementById("folderPane"), d.getElementById("calSidebar"),
+                            tm.currentTabInfo.browser?.contentDocument?.getElementById("booksPane")];
+              const el = kand.find(e => e?.classList.contains("mc-float-pane"));
+              if (!el) return { an: false, state: w.__mcSideFloatState?.() };
+              const off = el.ownerDocument == d ? { left: 0, top: 0 } : el.ownerDocument.defaultView.browsingContext.embedderElement.getBoundingClientRect();
+              const r = el.getBoundingClientRect();
+              const oben = Math.round(off.top + r.top), unten = Math.round(off.top + r.bottom);
+              const l = Math.round(off.left + r.left), b = Math.round(r.width);
+              const out = { an: true, el: el.id, oben, unten, h: w.innerHeight, s: {} };
+              for (const x of [l + 20, l + Math.round(b / 2), l + b - 20]) {
+                out.s[x] = { oben: oben > 8 ? await spalte(x, oben - 8, 12) : null, unten: unten < w.innerHeight - 8 ? await spalte(x, unten - 4, 12) : null };
+              }
+              if (SHOT) out.png = (await bild(new w.DOMRect(0, 0, l + b + 40, w.innerHeight), 1)).toDataURL("image/png").split(",")[1];
+              return out;""" % shots)
+            to(900)
+            m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {} return 1;""")
+        m.js(r"""await toMail(); d.getElementById("spacesPinnedButton").click();
+          await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); await ruhig(400); return 1;""")
+        dark = m.js('return w.matchMedia("(prefers-color-scheme: dark)").matches;')
+        save_pngs("seitenleiste-schwebend-naht", {"png": {k: v.pop("png", None) for k, v in res.items()}, "dark": dark})
+        hell = lambda c: sum(c) / 3
+        bad, zeig = [], {}
+        for name, r in res.items():
+            if not r["an"]:
+                bad.append(f"{name}: schwebt nicht {r}")
+                continue
+            for x, s in r["s"].items():
+                for wo, v, naht in (("oben", s["oben"], 8), ("unten", s["unten"], 4)):
+                    if v is None:
+                        continue
+                    h = [round(hell(c), 1) for c in v]
+                    zeig[f"{name} {wo}@{x}"] = [round(c) for c in h]
+                    # an der Stoßstelle: der Teil, der zur Fläche der Bereiche-Leiste gehört
+                    vor = h[naht - 6:naht] if wo == "oben" else h[naht:naht + 6]
+                    if any(abs(h[i + 1] - h[i]) > 2 for i in range(len(h) - 1)) or max(vor) - min(vor) > 2:
+                        bad.append(f"{name} {wo}@{x}")
+        if not zeig:
+            return False, f"keine Stoßstelle gefunden: {[(k, r.get('oben'), r.get('unten')) for k, r in res.items()]}"
+        return not bad, f"Naht {bad}; {zeig}"
+    check("Seitenleiste schwebend: Flächen über und unter der linken Leiste ohne Naht, eine Fläche wie eingeblendet, Lichtschein glatt durch (Mail, Kalender, Adressbuch; GitHub #80)", sidebar_float_seam, results)
+
     def area_edges():
         # Kanten zwischen Bereichen (Entscheidung des Maintainers 25.11.2026, Fassung 2): der höhere Bereich wirft einen
         # Schatten auf den tieferen – Seitenleiste auf Liste bzw. Inhalt (bis ganz oben und unten), Mailliste auf Mail,

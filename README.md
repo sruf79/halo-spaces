@@ -187,6 +187,12 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.43.1
+
+- **Today pane**: sliding the pane in and out next to an open message is smoother, the window only re-lays out the toolbar and the mail area in each frame
+- **Window**: the soft shadow between message list and message, and between contact list and contact, runs all the way up through the toolbar row
+- **Import**: on the confirmation page the summary line ("12 messages in 1 folders") starts at the same edge as the card above it
+
 ## What's new in 3.43.0
 
 - **Menu bar**: View has a "Text Size" submenu with "Bigger", "Smaller" and "Default Size" to change the text size of the interface (on the Mac with ⌥⌘+ and ⌥⌘−)

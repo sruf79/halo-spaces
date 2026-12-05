@@ -10044,21 +10044,29 @@ class CardEnhancer {
       tabs?.addEventListener("TabSelect", onSelect);
       tabs?.addEventListener("TabClose", onClose);
     };
-    // je Bild prüfen, ob die Seitenleiste der Seite Breite hat, dann einmal
-    // ausrichten; endet beim Tabwechsel, wenn die Seite fertig geladen ist und
-    // keine Seitenleiste hat, spätestens nach 5 s
+    // sobald die Seitenleiste der Seite Breite hat, einmal ausrichten; endet
+    // beim Tabwechsel, wenn die Seite fertig geladen ist und keine Seitenleiste
+    // hat, spätestens nach 5 s. Solange es die Leiste noch nicht gibt, je Bild
+    // nachsehen; gibt es sie schon ohne Breite (noch nicht aufgebaut oder
+    // eingeklappt), meldet ein Größenbeobachter die Breite im selben Bild –
+    // vorher lief die Abfrage bei eingeklappter Leiste 5 s lang in jedem Bild
+    // (Plan Prüfzeit Nr. 5b: hielt ruhig() der Prüfungen bis zur Höchstzeit auf)
     const awaitSidebar = tab => {
       if (tab.__mcSideWait) {
         return;
       }
       tab.__mcSideWait = true;
       const t0 = Date.now();
-      const poll = () => {
-        const done = () => delete tab.__mcSideWait;
-        if (w.closed || w.document.getElementById("tabmail")?.currentTabInfo != tab || Date.now() - t0 > 5000) {
-          return done();
-        }
-        const el = SIDEBARS[tab.mode?.name]?.(tab);
+      let ro = null, timer = 0;
+      const done = () => {
+        ro?.disconnect();
+        ro = null;
+        w.clearTimeout(timer);
+        tab.browser?.removeEventListener("load", reload, true);
+        delete tab.__mcSideWait;
+      };
+      const away = () => w.closed || w.document.getElementById("tabmail")?.currentTabInfo != tab || Date.now() - t0 > 5000;
+      const ready = el => {
         if (el && rectOf(el)?.width) {
           done();
           updateSideEdge();
@@ -10067,11 +10075,43 @@ class CardEnhancer {
           if (tab.mode?.name == "contentTab") {
             watchSideGrow(tab, el, 5000 - (Date.now() - t0));
           }
+          return true;
+        }
+        return false;
+      };
+      // Seite neu geladen, während der Beobachter an der alten Leiste hängt: wieder je Bild nachsehen
+      const reload = () => {
+        if (ro) {
+          ro.disconnect();
+          ro = null;
+          w.requestAnimationFrame(poll);
+        }
+      };
+      const poll = () => {
+        if (away()) {
+          return done();
+        }
+        const el = SIDEBARS[tab.mode?.name]?.(tab);
+        if (ready(el)) {
           return;
         }
         const doc = tab.browser?.contentDocument;
         if (!el && doc?.readyState == "complete" && doc.documentURI != "about:blank") {
           return done();
+        }
+        if (el) {
+          ro = new el.ownerDocument.defaultView.ResizeObserver(() => {
+            if (away()) {
+              done();
+            } else {
+              ready(el);
+            }
+          });
+          ro.observe(el);
+          tab.browser?.addEventListener("load", reload, true);
+          // (Ende wie bisher nach 5 s; Zeitgeber statt Abfrage je Bild)
+          timer = w.setTimeout(done, Math.max(0, 5000 - (Date.now() - t0)));
+          return;
         }
         w.requestAnimationFrame(poll);
       };

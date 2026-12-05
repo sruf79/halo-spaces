@@ -20095,6 +20095,15 @@ def run_checks(m, version, profile, results):
                 for (const x of [l + 20, l + Math.round(b / 2), l + b - 20]) {
                   out.s[x] = { oben: oben > 8 ? await spalte(x, oben - 8, 12) : null, unten: unten < w.innerHeight - 8 ? await spalte(x, unten - 4, 12) : null };
                 }
+                // Angaben zur Lage der Stoßstelle für die Fehlermeldung (Windows 5.12.2026: dunkle Zeile genau unter
+                // der Unterkante): ungerundete Kanten, Statusleiste, was dort liegt, dieselbe Zeile außerhalb der Leiste
+                const bar = d.getElementById("spacesToolbar"), br = bar.getBoundingClientRect(), sb = d.getElementById("status-bar")?.getBoundingClientRect();
+                const fb = parseFloat(bar.style.getPropertyValue("--mc-float-bottom")) || 0;
+                const hier = d.elementFromPoint(l + Math.round(b / 2), unten);
+                const grau = async (x) => unten < w.innerHeight - 8 ? (await spalte(x, unten - 4, 12)).map(c => Math.round((c[0] + c[1] + c[2]) / 3)) : null;
+                out.diag = { offTop: off.top, rTop: r.top, rBottom: r.bottom, H: w.innerHeight, dpr: w.devicePixelRatio,
+                  barBottom: br.bottom, vorTop: br.bottom - fb, fb, sbTop: sb?.top, sbH: sb?.height,
+                  hier: hier ? hier.localName + "#" + hier.id : null, x600: await grau(600), xRechts: await grau(w.innerWidth - 60) };
               } finally {
                 for (const [c, v, p] of inhalt) v ? c.style.setProperty("visibility", v, p) : c.style.removeProperty("visibility");
               }
@@ -20124,7 +20133,7 @@ def run_checks(m, version, profile, results):
                         bad.append(f"{name} {wo}@{x}")
         if not zeig:
             return False, f"keine Stoßstelle gefunden: {[(k, r.get('oben'), r.get('unten')) for k, r in res.items()]}"
-        return not bad, f"Naht {bad}; {zeig}"
+        return not bad, f"Naht {bad}; {zeig}; Lage {({k: r.get('diag') for k, r in res.items()} if bad else '')}"
     check("Seitenleiste schwebend: Flächen über und unter der linken Leiste ohne Naht, eine Fläche wie eingeblendet, Lichtschein glatt durch (Mail, Kalender, Adressbuch; GitHub #80)", sidebar_float_seam, results)
 
     def area_edges():

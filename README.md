@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3432">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3431">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,13 +186,6 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
-
-## What's new in 3.43.2
-
-- **Mail**: F8 or View > Layout > Message Pane hides the reading pane again, the message list then takes the full width instead of standing next to an empty area
-- **Sidebar**: when the sidebar floats, the areas above and below it run into it without a dark line at the seam, like when it is shown, and the light glow runs through smoothly (Mail, Calendar, Address Book, light and dark)
-- **Today pane**: hovering the weather symbol shows the weather, and hovering "Today" shows "Go to Today", instead of an empty tooltip or the event below
-- **Calendar**: switching between "Event" and "Task" in the large dialog keeps attendees (with the organizer), reminders, categories and attachments instead of dropping them without asking
 
 ## What's new in 3.43.1
 

@@ -21834,7 +21834,10 @@ def run_checks(m, version, profile, results):
         try:
             for name, modus, knoepfe, geh in bereiche:
                 m.js(TODAY_JS + geh + f' w.__sprToday["{modus}"] = todayOffen(); return 1;')
-                for breite in (1280, 1728):
+                # Adressbuch und Chat nur in 1280 px (Prüfzeit Nr. 12, director und designer 5.12.2026): zwischen 1280 und
+                # 1728 px gibt es dort keine Schwelle (@media nur 680/1250 px für Formatleiste und Kalender, Überlauf der
+                # Leiste gemessen statt fest), und das einzige Rot dort (CI 18.11.2026) trat in beiden Breiten gleich auf
+                for breite in ((1280,) if modus in ("addressbook", "chat") else (1280, 1728)):
                     m.js(f"w.resizeTo({breite}, 900); await until(() => w.outerWidth == {breite}, 3000); await ruhig(1000); return 1;")
                     for today in ((1, 0) if modus in ("calendar", "tasks", "mail") else (0,)):
                         m.js(f'''const tp = d.getElementById("today-pane-panel"); const offen = () => tp && !tp.collapsed && tp.getBoundingClientRect().width > 0;

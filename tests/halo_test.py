@@ -20084,8 +20084,19 @@ def run_checks(m, version, profile, results):
               const oben = Math.round(off.top + r.top), unten = Math.round(off.top + r.bottom);
               const l = Math.round(off.left + r.left), b = Math.round(r.width);
               const out = { an: true, el: el.id, oben, unten, h: w.innerHeight, s: {} };
-              for (const x of [l + 20, l + Math.round(b / 2), l + b - 20]) {
-                out.s[x] = { oben: oben > 8 ? await spalte(x, oben - 8, 12) : null, unten: unten < w.innerHeight - 8 ? await spalte(x, unten - 4, 12) : null };
+              // Inhalt der Leiste (Ordner, Kalender, Adressbücher) für die Aufnahmen verbergen, Fläche, Schatten und
+              // Lichtschein der Leiste selbst bleiben: reicht die Liste bis an den unteren Rand (CI, viele Ordner aus
+              // früheren Prüfungen), lag sonst ein angeschnittener Buchstabe in den Messpunkten über der Stoßstelle
+              // und galt als Naht (CI 5.12.2026: 'mail unten' 84,84,84,84 nur in der mittleren Spalte)
+              const inhalt = [...el.children].map(c => [c, c.style.getPropertyValue("visibility"), c.style.getPropertyPriority("visibility")]);
+              try {
+                for (const [c] of inhalt) c.style.setProperty("visibility", "hidden", "important");
+                await ruhig(150);
+                for (const x of [l + 20, l + Math.round(b / 2), l + b - 20]) {
+                  out.s[x] = { oben: oben > 8 ? await spalte(x, oben - 8, 12) : null, unten: unten < w.innerHeight - 8 ? await spalte(x, unten - 4, 12) : null };
+                }
+              } finally {
+                for (const [c, v, p] of inhalt) v ? c.style.setProperty("visibility", v, p) : c.style.removeProperty("visibility");
               }
               if (SHOT) out.png = (await bild(new w.DOMRect(0, 0, l + b + 40, w.innerHeight), 1)).toDataURL("image/png").split(",")[1];
               return out;""" % shots)

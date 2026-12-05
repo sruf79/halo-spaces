@@ -4173,7 +4173,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   bottom: 0;
   height: calc(var(--mc-float-bottom, 0px) + min(var(--mc-float-bottom, 0px), 1px) * 12);
   border-end-end-radius: var(--mt-float-radius);
-  clip-path: inset(calc(min(var(--mc-float-bottom, 0px), 1px) * 12) -40px -40px 0);
+  /* 11 statt 12: die Fläche überdeckt die Kante zur Ordnerliste um 1 px, sonst scheint unter Windows die
+     Haarlinie der Statusleiste in der obersten Zeile durch (GitHub #80) */
+  clip-path: inset(calc(min(var(--mc-float-bottom, 0px), 1px) * 11) -40px -40px 0);
 }
 
 :is(#folderPane, #calSidebar, #listPaneBox, #booksPane, #pref-category-box, #accountTreeBox, #sidebar).mc-float-pane.mc-float-pane {

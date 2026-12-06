@@ -10180,7 +10180,10 @@ class CardEnhancer {
     const squeezeSpace = () => {
       const d = w.document;
       const tpPanel = d.getElementById("today-pane-panel");
-      if (w.__mcSpacesAnimating || tpPanel?.__mcAnimating || tpPanel?.__mcSliding) {
+      // Ausnahme: die Vorberechnung der Endlage zu Beginn des Gleitens der Today-Pane (__mcEdgeNow, animateTodayPane)
+      // – ohne sie wurde in Aufgaben erst nach dem letzten Bild eingeklappt bzw. aufgeklappt, und das Suchfeld sprang
+      // dann von der Lupe auf volle Breite (Ausblenden, 1200 px: 84 px)
+      if (w.__mcSpacesAnimating || (tpPanel?.__mcAnimating || tpPanel?.__mcSliding) && !tpPanel.__mcEdgeNow) {
         return;
       }
       const mode = d.getElementById("tabmail")?.currentTabInfo?.mode?.name;
@@ -14364,7 +14367,11 @@ class CardEnhancer {
         if (panel?.__mcAnimating) {
           return; // Größen-Beobachter während der Animation: nichts vermessen
         }
-        const width = panel && w.TodayPane?.isVisible ? Math.round(panel.getBoundingClientRect().width) : 0;
+        // (während der Vorberechnung am Anfang der Animation die dort gemessene volle Breite: data-mc-anim hebt die
+        // feste Breite auf, gemessen wurde sonst Thunderbirds gespeicherte Breite der Pane – weicht sie von der festen
+        // ab, standen Suchfeld und Knöpfe während des Einblendens am falschen Platz und sprangen am Ende um die
+        // Differenz)
+        const width = panel && w.TodayPane?.isVisible ? Math.round(panel.__mcFullW ?? panel.getBoundingClientRect().width) : 0;
         const caption = captionWidth(d);
         setVar(row, "--mc-tp-w", `${width}px`);
         top.style.removeProperty("--mc-tp-w");

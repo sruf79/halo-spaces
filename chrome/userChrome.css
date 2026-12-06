@@ -7355,6 +7355,9 @@ message-pane[data-mc-empty]:not(:has(> :is(browser, conversation-view, #mcConver
   content: attr(data-mc-empty);
   position: absolute;
   inset: 0;
+  /* beim Ein-/Ausblenden der Today-Pane endet der Text an ihrer Kante (setzt die
+     Erweiterung je Bild, sonst 0) und gleitet so mittig mit wie die Mail */
+  inset-inline-end: var(--mc-empty-end, 0px);
   display: flex;
   align-items: center;
   justify-content: center;

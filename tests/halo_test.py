@@ -14327,6 +14327,72 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Seitenleisten: Zeilen 13 px, gewählter Eintrag halbfett in Mail, Kalender, Aufgaben und Adressbuch, übrige und ungelesene normal", sidebar_fonts, results)
 
+        def sidebar_blocks():
+            # Seitenleisten aller Spaces aus denselben Bausteinen (Gesamtentwurf 4/5, Variante B, Maintainer 17.11.2026: „ich
+            # richte mich nach deinen empfehlungen!“): Zeilen 32 px ohne Lücken, gewählte Fläche 8 px vom Rand mit Radius 10 px,
+            # Symbole 22 px (Kästchen 16 px mittig im 22-px-Feld), Text 11 px nach dem Symbolfeld; mit Pfeilspalte (Mail,
+            # Adressbuch) Symbol x = 44, Text x = 77; ohne (Kalender, Aufgaben samt eigenen Listen und „New List“, Einstellungen
+            # samt Gruppenabstand 16 px) Symbol x = 16, Text x = 49; Einstellungen 206 px breit, gewählt halbfett. Eingeblendet
+            # und schwebend gleich (Prüfung „Seitenleiste wie Dia 3/4“ u. a.; hier die Maße eingeblendet)
+            res = m.js(r"""
+              const out = {};
+              const txt = el => { if (!el) return null; const r = el.ownerDocument.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); return b.width ? b : null; };
+              const box = (pane, row, icon, name) => { if (!pane || !row) return null; const L = pane.getBoundingClientRect().left, v = row.ownerDocument.defaultView;
+                const b = row.getBoundingClientRect(), i = icon?.getBoundingClientRect(), t = txt(name);
+                return { inL: Math.round(b.left - L), h: Math.round(b.height), r: v.getComputedStyle(row).borderTopLeftRadius,
+                         icon: i ? [Math.round(i.left - L), Math.round(i.width), Math.round(i.height)] : null, text: t ? Math.round(t.left - L) : null,
+                         weight: name ? v.getComputedStyle(name).fontWeight : null }; };
+              const pitch = rows => rows.filter(r => r.getBoundingClientRect().height).slice(0, 4).map(r => Math.round(r.getBoundingClientRect().top))
+                .map((t, i, a) => i ? t - a[i - 1] : null).slice(1);
+              const go = async id => { d.getElementById(id).click(); await until(() => d.getElementById(id).classList.contains("current"), 8000); await ruhig(800); };
+              const a3 = await toMail(), ad = a3.document;
+              // (eine sichtbare Ordnerzeile; Einzug, Höhe und Radius gelten für alle Zeilen, auch die gewählte)
+              const sel = await until(() => [...ad.querySelectorAll('#folderTree li[is="folder-tree-row"]:not([data-server-type]) > .container')]
+                .find(c => c.getBoundingClientRect().height && c.querySelector(".icon")?.getBoundingClientRect().width), 6000);
+              out.mail = box(ad.getElementById("folderPane"), sel, sel?.querySelector(".icon"), sel?.querySelector(".name"));
+              await go("calendarButton");
+              const cr = await until(() => d.querySelector("#calendar-list > li.selected"), 4000);
+              out.cal = box(d.getElementById("calSidebar"), cr, cr?.querySelector(".calendar-color"), cr?.querySelector(".calendar-name"));
+              out.calPitch = pitch([...d.querySelectorAll("#calendar-list > li")]);
+              await go("tasksButton");
+              const tr = await until(() => d.querySelector("#mcTaskLists .mc-tl-row.selected"), 4000);
+              out.tasks = box(d.getElementById("calSidebar"), tr, tr?.querySelector(".mc-tl-icon"), tr?.querySelector(".mc-tl-name"));
+              out.tasksPitch = pitch([...d.querySelectorAll("#mcTaskLists .mc-tl-row")]);
+              const tl = [...d.querySelectorAll("#calendar-list > li")].find(r => r.getBoundingClientRect().height);
+              out.taskList = box(d.getElementById("calSidebar"), tl, tl?.querySelector(".calendar-color"), tl?.querySelector(".calendar-name"));
+              const nl = d.getElementById("mcNewList"), np = nl?.querySelector(".mc-nl-plus");
+              out.newList = nl && np ? [Math.round(np.getBoundingClientRect().left - d.getElementById("calSidebar").getBoundingClientRect().left),
+                Math.round(txt(nl.querySelector(".mc-nl-name"))?.left - d.getElementById("calSidebar").getBoundingClientRect().left)] : null;
+              await go("addressBookButton");
+              const ab = await until(() => tm.currentTabInfo.browser?.contentDocument?.querySelector("#books .bookRow.selected") && tm.currentTabInfo.browser.contentDocument, 6000);
+              const ar = ab?.querySelector("#books .bookRow.selected > .bookRow-container");
+              out.ab = box(ab?.getElementById("booksPane"), ar, ar?.querySelector(".bookRow-icon"), ar?.querySelector(".bookRow-name"));
+              out.abPitch = pitch([...(ab?.querySelectorAll("#books > li.bookRow > .bookRow-container") || [])]);
+              await toMail();
+              w.openPreferencesTab("paneGeneral");
+              const pd = await until(() => tm.currentTabInfo.browser?.contentDocument?.querySelector("#categories > richlistitem.category[selected]") && tm.currentTabInfo.browser.contentDocument, 8000);
+              await ruhig(800);
+              const pr = pd?.querySelector("#categories > richlistitem.category[selected]"), pane = pd?.getElementById("pref-category-box");
+              out.set = box(pane, pr, pr?.querySelector(".category-icon"), pr?.querySelector(".category-name"));
+              out.setW = pane && Math.round(pane.getBoundingClientRect().width);
+              out.setPitch = pitch([...(pd?.querySelectorAll("#categories > richlistitem.category") || [])]);
+              const g = id => pd?.getElementById(id)?.getBoundingClientRect();
+              out.setGroup = g("category-privacy") && g("category-calendar") ? Math.round(g("category-privacy").top - [...pd.querySelectorAll("#categories > richlistitem.category")]
+                .map(e => e.getBoundingClientRect()).filter(b => b.height && b.bottom <= g("category-privacy").top + 1).sort((a, b) => b.bottom - a.bottom)[0].bottom) : null;
+              await toMail();
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              return out;""")
+            def ok_box(b, icon, text, iw=22):
+                return bool(b) and b["inL"] == 8 and b["h"] == 32 and b["r"] == "10px" and b["icon"] == [icon, iw, iw] and b["text"] == text
+            ok = (ok_box(res.get("mail"), 44, 77) and ok_box(res.get("cal"), 19, 49, 16) and ok_box(res.get("tasks"), 16, 49)
+                  and ok_box(res.get("taskList"), 19, 49, 16) and res.get("newList") == [19, 49]
+                  and ok_box(res.get("ab"), 44, 77) and ok_box(res.get("set"), 16, 49)
+                  and all(res.get(k) and all(v == 32 for v in res[k]) for k in ("calPitch", "tasksPitch", "abPitch", "setPitch"))
+                  and res.get("setW") == 206 and (res.get("set") or {}).get("weight") == "600" and res.get("setGroup") == 16)
+            return ok, f"{res}"
+        check("Seitenleisten: Bausteine aller Spaces gleich – Zeilen 32 px ohne Lücken, gewählte Fläche 8 px vom Rand mit Radius 10, Symbole 22 px, "
+              "Text 11 px dahinter (Mail und Adressbuch 44/77, Kalender, Aufgaben und Einstellungen 16/49), Einstellungen 206 px", sidebar_blocks, results)
+
         def local_hidden():
             # wie Apple Mail: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind (es gibt ein anderes Konto);
             # liegt dort etwas, ist es wieder da
@@ -20582,7 +20648,7 @@ def run_checks(m, version, profile, results):
             const vis = el => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
             out.sidebar = { lists: vis(box), minimonth: vis(d.getElementById("minimonth-pane")), filters: vis(d.getElementById("task-filter-pane")),
                             header: d.getElementById("calendar-list-header-label")?.textContent, filterBtn: vis(d.querySelector("#mcListHeader .mc-lh-filter")),
-                            // Today: Kalenderblatt ohne Tageszahl; Symbole alle 24 px, In Progress als Ring ohne Glyphe
+                            // Today: Kalenderblatt ohne Tageszahl; Symbole alle 22 px (Gesamtentwurf 4/5, vorher 24), In Progress als Ring ohne Glyphe
                             today: box?.querySelector(".mc-tl-today")?.textContent == "",
                             icons: [...box.querySelectorAll(".mc-tl-icon")].map(e => [e.className.split("mc-tl-").pop(), Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]),
                             colors: Object.fromEntries(["all", "completed"].map(k => [k, csOf(box.querySelector(".mc-tl-" + k)).backgroundColor])),
@@ -20609,14 +20675,14 @@ def run_checks(m, version, profile, results):
                   "archived": "Archived"}
         ok = (sb.get("lists") and not sb.get("minimonth") and not sb.get("filters") and sb.get("header") == "Task Lists" and not sb.get("filterBtn")
               and sb.get("today") and list(v) == list(want)
-              and [i[0] for i in sb.get("icons", [])] == list(want) and all(i[1] == 24 and i[2] == 24 for i in sb.get("icons", []))
+              and [i[0] for i in sb.get("icons", [])] == list(want) and all(i[1] == 22 and i[2] == 22 for i in sb.get("icons", []))
               and sb.get("colors") in ({"all": "rgb(88, 86, 214)", "completed": "rgb(52, 199, 89)"}, {"all": "rgb(94, 92, 230)", "completed": "rgb(48, 209, 88)"})
               and sb.get("progress") == "conic-gradient"
               and all(v[k]["mine"] == want[k] and v[k]["selected"] and v[k]["title"] == titles[k] and v[k]["count"] == (str(v[k]["n"]) if v[k]["n"] else "")
                       for k in want)
               and res.get("pref") == "archived")
         return ok, f"{res}"
-    check("Aufgaben: Ansichten in der Seitenleiste (Today, Scheduled, Open, In Progress, Completed, Important, Archived) mit Anzahl, Symbole 24 px, filtern die Liste, ohne Filterknopf und Minimonat", task_lists, results)
+    check("Aufgaben: Ansichten in der Seitenleiste (Today, Scheduled, Open, In Progress, Completed, Important, Archived) mit Anzahl, Symbole 22 px, filtern die Liste, ohne Filterknopf und Minimonat", task_lists, results)
 
     def task_archive():
         # Aufgaben archivieren wie Mails: „Archive“ im Kontextmenü (unter „Mark Completed“) und Taste A setzen das Merkmal
@@ -22993,7 +23059,7 @@ Neu
         c, lr, e = res["contact"], res["listRow"], res["empty"]
         edges = c["edges"]
         ok = (c["link"] == ["none", res["accent"]] and None not in edges and max(edges) - min(edges) <= 1
-              and lr["border"] == "0px" and lr["radius"] == "8px" and lr["font"] == "13px" and abs(lr["h"] - lr["bookH"]) <= 1 and lr["indent"] >= 16
+              and lr["border"] == "0px" and lr["radius"] == "10px" and lr["font"] == "13px" and abs(lr["h"] - lr["bookH"]) <= 1 and lr["indent"] >= 16
               and e["opacity"] == "1" and e["btn"] == [1, "13px", res["accent"]])
         return ok, f"{res}"
     check("Adressbuch: Links in Akzentfarbe, Karteninhalt an einer Kante, Verteilerliste in der Bücherliste wie Buchzeilen, leeres Buch mit kräftigem Knopf", ab_details_cards, results)
@@ -23007,7 +23073,7 @@ Neu
         dl, ng, eb, lr = res.get("del") or {}, res.get("nameGap") or {}, res.get("emptyBg") or {}, res.get("listRow") or {}
         ok = (dl.get("visible") and dl["gap"] >= 4 and dl["bx"] >= 10 and dl["textGap"] is not None and dl["textGap"] >= 4
               and abs(dl["left"] - dl["right"]) <= 6
-              and ng and abs(ng["list"] - ng["book"]) <= 1 and 4 <= ng["book"] <= 8 and lr.get("indent", 0) > 0
+              and ng and abs(ng["list"] - ng["book"]) <= 1 and ng["book"] == 11 and lr.get("indent", 0) > 0
               and eb.get("detailsHidden") and same_color(eb["root"], eb["cards"]) and same_color(eb["right"][1], eb["cards"]))
         return ok, f"del={dl} nameGap={ng} emptyBg={eb}"
     check("Adressbuch: Papierkorb im Knopf „Delete“ mit Abstand zum Text; Verteilerliste in der Bücherliste mit gleichem Namensabstand wie Bücher; leeres Buch rechts im Grund der Kontaktliste", ab_footer_gaps, results)
@@ -23045,7 +23111,7 @@ Neu
         ls, nc = res.get("listSel") or {}, res.get("newContact") or {}
         ok = (bool(ls) and same_color(ls["bgBlur"], ls["unfocused"]) and same_color(ls["bgFocus"], ls["focused"])
               and not same_color(ls["bgFocus"], ls["bgBlur"])
-              and same_color(ls["icon"][0], res["accent"]) and ls["icon"][1] and ls["icon"][2] == 18
+              and same_color(ls["icon"][0], res["accent"]) and ls["icon"][1] and ls["icon"][2] == 22
               and nc.get("person") is True and nc.get("initials") is True)
         return ok, f"listSel={ls} newContact={nc}"
     check("Adressbuch: Verteilerliste in der Bücherliste fokussiert akzentgetönt mit Akzentsymbol; neuer Kontakt mit Silhouette statt „NC“", ab_list_select_new, results)
@@ -28664,13 +28730,13 @@ Neu
           return out;""")
         want = {"general": "rgb(142, 142, 147)", "appearance": "rgb(15, 163, 184)", "composition": "rgb(255, 149, 0)", "calendar": "rgb(255, 59, 48)", "privacy": "rgb(10, 132, 255)",
                 "chat": "rgb(175, 82, 222)", "export": "rgb(52, 199, 89)", "account": "rgb(94, 92, 230)", "addons": "rgb(255, 45, 85)", "rules": "rgb(142, 142, 147)"}
-        bad = [k for k, c in want.items() if not (res.get(k) and res[k]["bg"] == c and res[k]["grad"] and res[k]["glyph"] and res[k]["size"] == 24
+        bad = [k for k, c in want.items() if not (res.get(k) and res[k]["bg"] == c and res[k]["grad"] and res[k]["glyph"] and res[k]["size"] == 22
                                                  and (("rgba(255, 255, 255, 0.16)" in res[k]["shadow"]) == bool(res["dark"])))]
         h = res["halo"]
-        halo_ok = (h["bg"] == ("rgb(28, 28, 30)" if res["dark"] else "rgb(255, 255, 255)") and not h["grad"] and h["size"] == 24 and h["radius"] == "6px"
+        halo_ok = (h["bg"] == ("rgb(28, 28, 30)" if res["dark"] else "rgb(255, 255, 255)") and not h["grad"] and h["size"] == 22 and h["radius"] == "6px"
                    and h["logo"] and ("rgba(255, 255, 255, 0.16)" if res["dark"] else "rgba(0, 0, 0, 0.12)") in h["shadow"] and "0.5px inset" in h["shadow"])
         k = res.get("konten") or [None, None]
-        konten_ok = (k[0] == {"bg": "rgb(142, 142, 147)", "size": 24, "gear": True} and bool(k[1]) and k[1]["bg"] == "rgb(255, 45, 85)" and not k[1]["gear"])
+        konten_ok = (k[0] == {"bg": "rgb(142, 142, 147)", "size": 22, "gear": True} and bool(k[1]) and k[1]["bg"] == "rgb(255, 45, 85)" and not k[1]["gear"])
         ok = not bad and halo_ok and konten_ok and res["footer"] == [True, True]
         return ok, f"{bad} halo={halo_ok} konten={konten_ok} {res}"
     check("Einstellungen: Symbole der Seitenleiste neu gezeichnet (weiß auf eigenen Kachelfarben mit Verlauf, General und „Settings“ der Kontoeinstellungen mit Zahnrad, halo.spaces-Logo auf neutraler Kachel), im Dunkeln helle Innenkante", pref_symbols, results)

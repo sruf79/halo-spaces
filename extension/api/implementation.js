@@ -11364,7 +11364,7 @@ class CardEnhancer {
     };
     const busy = (el, win) => !el || el.__mcAnimating || win?.__mcAnimating || el.classList.contains("mc-side-hidden");
     const applyCommonWidth = tab => {
-      // Einstellungen: eigene feste Breite (240 px wie die Systemeinstellungen)
+      // Einstellungen: eigene feste Breite (206 px wie die Startbreite der übrigen, Gesamtentwurf 4/5; vorher 240 px)
       if (tab?.mode?.name == "preferencesTab") {
         return;
       }
@@ -13534,7 +13534,7 @@ class CardEnhancer {
         // (GitHub #64); dort gilt die Höhe des Fensters
         const pr = tab.mode.name == "contentTab" && win.getComputedStyle(el).position == "sticky" ? { top: 0, bottom: win.innerHeight }
           : el.parentNode.getBoundingClientRect();
-        W = tab.mode.name == "preferencesTab" ? 240 : Math.min(sideMax(el), Services.prefs.getIntPref(WIDTH_PREF, 0) || 206);
+        W = tab.mode.name == "preferencesTab" ? 206 : Math.min(sideMax(el), Services.prefs.getIntPref(WIDTH_PREF, 0) || 206);
         const top = Math.max(pr.top, I - off.top);
         const bottom = Math.min(pr.bottom, H - I - off.top);
         if (bottom - top < 50) {

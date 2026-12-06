@@ -201,6 +201,16 @@
      dunkel gleich) */
   --mt-sidebar-font: calc(13px * var(--mt-font-scale, 1));
   --mt-sidebar-selected-weight: 600;
+  /* Bausteine der Seitenleisten aller Spaces (Gesamtentwurf 4/5, Variante B,
+     17.11.2026; hell und dunkel gleich): Zeile 32 px ohne Lücken, gewählte
+     Fläche 8 px vom Rand mit --mt-radius-row, Symbolfeld 22 px, Text 11 px
+     dahinter. Ohne Pfeilspalte (Kalender, Aufgaben, Einstellungen) Symbol bei
+     16 px, Text bei 49 px; mit Pfeilspalte (Mail, Adressbuch, Chat) Symbol bei
+     44 px, Text bei 77 px */
+  --mt-side-row: 32px;
+  --mt-side-inset: 8px;
+  --mt-side-icon: 22px;
+  --mt-side-gap: 11px;
   /* Kapseln mit mehreren Knöpfen wie Apple Mail (an Bildschirmfotos von Mail
      gemessen): Trennstrich 1 px, 53 % der Kapselhöhe (38 → 20 px), mittig;
      beim Überfahren verschwinden die Trennstriche neben dem Knopf unter der
@@ -1061,7 +1071,7 @@ body.layout-wide {
   min-height: 32px !important; /* Apple Mail: 32 px pro Zeile */
   margin: 0 8px !important;
   padding-inline-end: 8px !important;
-  border-radius: 6px !important;
+  border-radius: var(--mt-radius-row) !important;
   color: var(--mt-text) !important;
   font-size: var(--mt-sidebar-font) !important;
 }
@@ -7723,11 +7733,11 @@ menuseparator[mc-tidy-hidden] {
 :root[mc-tab="tasks"] #mcNewList {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 32px;
+  gap: var(--mt-side-gap);
+  min-height: var(--mt-side-row);
   margin: 0 8px 8px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: var(--mt-radius-row);
   font-size: calc(13px * var(--mt-font-scale, 1));
   color: var(--mt-text-tertiary);
   cursor: default;
@@ -7740,12 +7750,14 @@ menuseparator[mc-tidy-hidden] {
 }
 
 :root[mc-tab="tasks"] #mcNewList:not([data-editing]):hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent);
+  background: var(--mt-hover);
 }
 
+/* Plus und Farbpunkt 16 px mittig im Symbolfeld (22 px) wie die Kästchen der Listen */
 #mcNewList .mc-nl-plus {
   width: 16px;
   height: 16px;
+  margin-inline: 3px;
   background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.3'/%3E%3Cpath d='M8 5v6M5 8h6'/%3E%3C/svg%3E") center / contain no-repeat;
 }
@@ -7754,6 +7766,7 @@ menuseparator[mc-tidy-hidden] {
   width: 16px;
   min-width: 16px;
   height: 16px;
+  margin-inline: 3px;
   border-radius: 4px;
 }
 
@@ -7779,17 +7792,18 @@ menuseparator[mc-tidy-hidden] {
 #mcTaskLists .mc-tl-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 32px;
+  gap: var(--mt-side-gap);
+  min-height: var(--mt-side-row);
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: var(--mt-radius-row);
   font-size: var(--mt-sidebar-font);
   color: var(--mt-text);
   cursor: default;
 }
 
 #mcTaskLists .mc-tl-row:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent);
+  /* Fläche unter der Maus wie in der Ordnerliste der Mail (Gesamtentwurf 4/5) */
+  background: var(--mt-hover);
 }
 
 #mcTaskLists .mc-tl-row.selected {
@@ -7816,7 +7830,8 @@ menuseparator[mc-tidy-hidden] {
   font-variant-numeric: tabular-nums;
 }
 
-/* runde Symbole wie in den Erinnerungen, alle 24 px (Vorlage „aufgaben-gesamt“):
+/* runde Symbole wie in den Erinnerungen, alle 22 px wie die Symbole der übrigen
+   Seitenleisten (Gesamtentwurf 4/5; vorher 24 px nach der Vorlage „aufgaben-gesamt“):
    Today Blau (Kalenderblatt mit großem Punkt statt Tageszahl – die Zahl sah aus wie eine
    Anzahl), Scheduled Rot (gestapelte Blätter: viele Tage), Open Indigo,
    In Progress als Ring aus vier Vierteln in den Fortschrittsfarben,
@@ -7824,8 +7839,8 @@ menuseparator[mc-tidy-hidden] {
 #mcTaskLists .mc-tl-icon {
   position: relative;
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: var(--mt-side-icon);
+  height: var(--mt-side-icon);
   border-radius: 50%;
   background: var(--mc-tl-c, #8E8E93);
 }
@@ -7833,7 +7848,7 @@ menuseparator[mc-tidy-hidden] {
 #mcTaskLists .mc-tl-icon::after {
   content: "";
   position: absolute;
-  inset: 5px;
+  inset: 4.5px;
   background-color: white;
   mask: var(--mc-tl-glyph) center / contain no-repeat;
 }
@@ -7855,7 +7870,7 @@ menuseparator[mc-tidy-hidden] {
   --mc-tl-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23000' stroke='%23000' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='M12 3.8 9.71 9.24l-5.89.5 4.47 3.87-1.34 5.75L12 16.3l5.05 3.06-1.34-5.75 4.47-3.87-5.89-.5z'/%3E%3C/svg%3E");
 }
 #mcTaskLists .mc-tl-important::after {
-  inset: 4.5px;
+  inset: 4px;
 }
 /* angefangen: vier Viertel mit kleinen Lücken, innen leer */
 #mcTaskLists .mc-tl-progress {
@@ -7891,11 +7906,11 @@ menuseparator[mc-tidy-hidden] {
 
 #calendar-list > li {
   position: relative !important;
-  min-height: 32px !important;
+  min-height: var(--mt-side-row) !important;
   padding: 0 8px !important;
   margin: 0 !important;
-  border-radius: 8px !important;
-  gap: 8px !important;
+  border-radius: var(--mt-radius-row) !important;
+  gap: var(--mt-side-gap) !important;
   align-items: center !important;
   font-size: var(--mt-sidebar-font) !important;
   color: var(--mt-text) !important;
@@ -7903,7 +7918,7 @@ menuseparator[mc-tidy-hidden] {
 }
 
 #calendar-list > li:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent) !important;
+  background: var(--mt-hover) !important;
 }
 
 #calendar-list > li.selected {
@@ -7914,12 +7929,13 @@ menuseparator[mc-tidy-hidden] {
   font-weight: var(--mt-sidebar-selected-weight) !important;
 }
 
-/* farbiges Häkchen-Kästchen statt Punkt + Checkbox rechts */
+/* farbiges Häkchen-Kästchen statt Punkt + Checkbox rechts, 16 px mittig im
+   Symbolfeld (22 px) der Seitenleisten */
 #calendar-list > li .calendar-color {
   width: 16px !important;
   height: 16px !important;
   min-width: 16px !important;
-  margin: 0 !important;
+  margin: 0 3px !important;
   border-radius: 4px !important;
   position: relative !important;
 }
@@ -7964,7 +7980,7 @@ menuseparator[mc-tidy-hidden] {
 /* die eigentliche Checkbox liegt unsichtbar über dem Kästchen */
 #calendar-list > li input.calendar-displayed {
   position: absolute !important;
-  inset-inline-start: 8px !important;
+  inset-inline-start: 11px !important;
   width: 16px !important;
   height: 16px !important;
   margin: 0 !important;
@@ -10684,10 +10700,18 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   background: transparent !important;
 }
 
+/* Zeilen wie in allen Seitenleisten (Gesamtentwurf 4/5): 32 px ohne Lücken
+   (auch nicht unter „All Contacts“), gewählte Fläche 8 px vom Rand, Pfeilspalte
+   wie in der Mail: Symbol bei 44 px, Text bei 77 px */
+#books > li.bookRow {
+  margin-block: 0 !important;
+}
+
 #books .bookRow > .bookRow-container {
-  min-height: 34px !important;
+  min-height: var(--mt-side-row) !important;
+  margin-inline: 0 !important;
   padding-inline: 8px !important;
-  border-radius: 8px !important;
+  border-radius: var(--mt-radius-row) !important;
   background: transparent !important;
   color: var(--mt-text) !important;
   font-size: var(--mt-sidebar-font) !important;
@@ -10695,7 +10719,7 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 }
 
 #books .bookRow > .bookRow-container:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent) !important;
+  background: var(--mt-hover) !important;
 }
 
 #books .bookRow > .bookRow-container {
@@ -10715,9 +10739,9 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 #books .bookRow-icon {
   display: block !important;
   flex: none !important;
-  width: 22px !important;
-  height: 22px !important;
-  margin-inline: -2px 6px !important;
+  width: var(--mt-side-icon) !important;
+  height: var(--mt-side-icon) !important;
+  margin-inline: 6px var(--mt-side-gap) !important;
   content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E") !important;
   background-color: var(--mt-accent) !important;
   mask: var(--mi-addressbook) center / contain no-repeat !important;
@@ -10740,19 +10764,31 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   color: var(--mt-folder-count) !important;
 }
 
-/* Name direkt 6 px hinter dem Symbol – auch bei Verteilerlisten, deren Symbol
-   schon margin-inline-end 6 px hat (sonst kam Thunderbirds Abstand hinzu) */
+/* Pfeilspalte wie in der Ordnerliste der Mail: Pfeil bei x = 29–41, Symbol bei 44 */
+#books .bookRow > .bookRow-container > .twisty {
+  margin-inline-start: 8px !important;
+}
+
+#books .bookRow-icon {
+  margin-inline-start: -2px !important;
+}
+
+/* Name direkt 11 px (--mt-side-gap) hinter dem Symbol – auch bei Verteilerlisten,
+   deren Symbol den Abstand schon als margin-inline-end hat (sonst kam
+   Thunderbirds Abstand hinzu) */
 #books :is(.bookRow-name, .listRow-name) {
   margin-inline-start: 0 !important;
 }
 
 /* Verteilerlisten unter dem Buch wie die Buchzeilen: rund, ohne Rahmen */
 #books .listRow > .listRow-container {
-  min-height: 34px !important;
-  /* Einrückung unter dem Buch (Thunderbird: 51 px) bleibt */
+  min-height: var(--mt-side-row) !important;
+  margin-inline: 0 !important;
+  /* Einrückung unter dem Buch: Symbol 16 px rechts vom Buchsymbol (Thunderbird: 51 px) */
+  padding-inline-start: 52px !important;
   padding-inline-end: 8px !important;
   border: none !important;
-  border-radius: 8px !important;
+  border-radius: var(--mt-radius-row) !important;
   outline: none !important;
   background: transparent !important;
   color: var(--mt-text) !important;
@@ -10761,7 +10797,7 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 }
 
 #books .listRow > .listRow-container:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent) !important;
+  background: var(--mt-hover) !important;
 }
 
 #books .listRow.selected > .listRow-container {
@@ -10779,9 +10815,9 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 /* Listensymbol in der Akzentfarbe wie die Buchsymbole (Personen-Umriss) */
 #books .listRow-icon {
   flex: none !important;
-  width: 18px !important;
-  height: 18px !important;
-  margin-inline-end: 6px !important;
+  width: var(--mt-side-icon) !important;
+  height: var(--mt-side-icon) !important;
+  margin-inline-end: var(--mt-side-gap) !important;
   background-image: none !important;
   background-color: var(--mt-accent) !important;
   mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%229.5%22 cy=%228.6%22 r=%223.3%22/%3E%3Cpath d=%22M3.5 19.5c.8-3.3 3-5 6-5s5.2 1.7 6 5%22/%3E%3Cpath d=%22M15.5 5.6a3.2 3.2 0 0 1 0 6.1M17.6 14.8c1.5.8 2.4 2.4 2.9 4.7%22/%3E%3C/svg%3E") center / contain no-repeat !important;
@@ -11607,9 +11643,10 @@ splitter.splitter:has(+ .conv-bottom) {
 
 /* ---------- Einstellungen wie die macOS-Systemeinstellungen ---------- */
 /* feste Breite nicht während der Ein-/Ausblend-Animation (sonst springt sie) */
+/* (Startbreite 206 px wie Mail, Adressbuch und Chat, Gesamtentwurf 4/5; vorher 240 px) */
 #pref-category-box:not(.mc-side-anim) {
-  width: 240px !important;
-  min-width: 240px !important;
+  width: 206px !important;
+  min-width: 206px !important;
 }
 
 #pref-category-box {
@@ -11670,17 +11707,19 @@ splitter.splitter:has(+ .conv-bottom) {
 
 #categories {
   background: transparent !important;
-  padding: 0 10px !important;
+  padding: 0 var(--mt-side-inset) !important;
   margin: 0 !important;
 }
 
+/* Zeilen wie in allen Seitenleisten (Gesamtentwurf 4/5): 32 px ohne Lücken,
+   Symbol bei 16 px, Text bei 49 px; Gruppen nur durch Abstand getrennt (unten) */
 #categories > richlistitem.category {
-  /* luftig wie die Systemeinstellungen: höhere Zeilen, etwas mehr Abstand */
-  min-height: 38px !important;
-  margin: 2px 0 !important;
-  padding: 0 8px !important;
-  border-radius: 8px !important;
-  gap: 10px !important;
+  min-height: var(--mt-side-row) !important;
+  margin: 0 !important;
+  /* (7 px: Thunderbird gibt der Zeile 1 px durchsichtigen Rand) */
+  padding: 0 8px 0 7px !important;
+  border-radius: var(--mt-radius-row) !important;
+  gap: var(--mt-side-gap) !important;
   background: transparent !important;
   color: var(--mt-text) !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
@@ -11688,12 +11727,12 @@ splitter.splitter:has(+ .conv-bottom) {
 }
 
 #categories > richlistitem.category:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent) !important;
+  background: var(--mt-hover) !important;
 }
 
 #categories > richlistitem.category[selected] {
   background: var(--mt-selected-unfocused) !important;
-  font-weight: 500 !important;
+  font-weight: var(--mt-sidebar-selected-weight) !important;
 }
 
 /* Kategorienamen 13 px und ohne Thunderbirds Einrückung (common-shared.css) –
@@ -11709,8 +11748,8 @@ splitter.splitter:has(+ .conv-bottom) {
 #categories .category-icon,
 .sidebar-footer-list .sidebar-footer-icon {
   --tile: #8E8E93;
-  width: 24px !important;
-  height: 24px !important;
+  width: var(--mt-side-icon) !important;
+  height: var(--mt-side-icon) !important;
   padding: 3px !important;
   margin: 0 !important;
   box-sizing: border-box !important;
@@ -11795,7 +11834,8 @@ splitter.splitter:has(+ .conv-bottom) {
    Kategorien anderer Add-ons, Export for Mobile. Selektor so genau wie der
    Zeilenabstand oben, sonst gilt dessen margin */
 #categories > richlistitem.category:is(#category-privacy, #mcCat-paneMcAddons) {
-  margin-top: 14px !important;
+  /* (Gruppenabstand wie vorher 16 px, seit die Zeilen keinen eigenen Rand mehr haben) */
+  margin-top: 16px !important;
 }
 
 /* halo.spaces: das Logo auf eigener neutraler Kachel (weiß bzw. im Dunkeln
@@ -11907,34 +11947,36 @@ splitter.splitter:has(+ .conv-bottom) {
   margin: 0 0 4px !important;
 }
 
+/* Unterpunkte (Konten) wie die Kategorien: Zeile 32 px ohne Lücken, Text an
+   der Textkante der Kategorien (49 px vom Rand der Leiste) */
 .mc-subcat {
-  margin: 1px 0;
-  padding-inline: 42px 8px;
-  border-radius: 8px;
+  margin: 0;
+  padding-inline: 41px 8px;
+  border-radius: var(--mt-radius-row);
   color: var(--mt-text);
   font-size: calc(13px * var(--mt-font-scale, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   display: block;
-  line-height: calc(30px * var(--mt-font-scale, 1));
+  line-height: calc(var(--mt-side-row) * var(--mt-font-scale, 1));
   cursor: default;
   outline: none;
 }
 
 .mc-subcat[level="2"] {
-  padding-inline-start: 58px;
+  padding-inline-start: 57px;
   color: var(--mt-text-secondary, var(--mt-text));
 }
 
 .mc-subcat:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent);
+  background: var(--mt-hover);
 }
 
 .mc-subcat[current] {
   background: var(--mt-selected-unfocused);
   color: var(--mt-text);
-  font-weight: 500;
+  font-weight: var(--mt-sidebar-selected-weight);
 }
 
 .mc-subcat:focus-visible {

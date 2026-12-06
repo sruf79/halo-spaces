@@ -105,6 +105,11 @@ neu 2026-12-10T15:00+01:00 trocken
 print -r -- "sparmodus-arbeit 2026-12-10T18:00+01:00 Probe" > $T/n/pausen.txt
 lauf $(u "2026-12-10 16:00")
 pruefe "Pause sparmodus-arbeit: nichts" '[[ -z $(tsv) ]] && grep -q "pausiert" $T/n/tr.log'
+neu 2026-12-10T15:00+01:00 trocken
+# abgeschnittene Zeile mit halbem UTF-8-Zeichen (wie flackern.log vom 2.12.2026): kein Absturz, Plantext vollständig
+printf '2026-12-02 13:56:00\tzweimal\t1\t2\tmain\taaaaaaa\tlinux\tToday-Pane True, zur\xc3\n' >> $T/n/flackern.log
+zsh $HIER/sparmodus-arbeit.zsh $(u "2026-12-10 16:00") - $T/repo > $T/aus.txt 2>&1
+pruefe "flackern.log mit ungültigem Byte: kein Absturz, „würde …“ vollständig" '! grep -qE "Traceback|UnicodeDecodeError" $T/aus.txt $T/n/tr.log && grep -q "Start (trocken) windows pruef/tagesroutine-20261210: würde Windows-Lauf auf pruef/tagesroutine-20261210" $T/n/tr.log'
 
 # --- an ---
 neu 2026-12-10T15:00+01:00 an

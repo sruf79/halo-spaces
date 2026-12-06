@@ -114,7 +114,7 @@ jetzt = dt.datetime.fromtimestamp(J, W)
 SCHAETZ = {"voll": 110, "windows": 40, "rundgang": 90, "bilder": 20, "messung": 30}
 NUR_TROCKEN = {"rundgang", "bilder", "messung"}
 def lies(p):
-    try: return open(p, encoding="utf-8").read().splitlines()
+    try: return open(p, encoding="utf-8", errors="replace").read().splitlines()
     except OSError: return []
 rows = [z.split("\t") for z in lies(e["S_TSV"])]
 rows = [r for r in rows if len(r) >= 6]

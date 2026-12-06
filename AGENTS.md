@@ -55,6 +55,11 @@ Für alle Stellen und Sitzungen gilt:
   nur als Vorschlag im Bericht, bis der Maintainer sie bestätigt (Maintainer 14.11.2026).
 - Aufs iPhone melden nach der Umbau-Woche nur orga (Morgenbrief, „handeln“), comms (GitHub), inspector
   (Wochenbericht) und NOTFALL; alle anderen melden an neon (Maintainer 24.11.2026).
+- **Stand frisch lesen:** Vor jeder Auskunft zum Stand an den Maintainer jede genannte Sache (Issue, PR,
+  Board-Eintrag, CI-Lauf, Termin, Punkt aus offen.md) an ihrer Quelle neu lesen: gezielt, mit den eigenen Leserechten,
+  nie die ganze Liste. Was nicht neu gelesen ist, weglassen oder mit dem Alter der Quelle nennen. Nichts aus dem
+  Verlauf oder aus älteren Briefen übernehmen. Zahlen aus Briefen und Berichten vor dem Weitergeben an der Quelle
+  prüfen, sonst mit dem Datum des Briefs nennen.
 - Dauerfreigaben A bis D: `docs/dauerfreigaben.md`; im Zweifel wie C.
 
 ## Aufbau
@@ -218,7 +223,13 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 - **Betterbird** (Maintainer 17.11.2026: „ja ergänze in agents.md“, auf neons Vorschlag): halo.spaces wird nur für Thunderbird entworfen und getestet; für Betterbird gibt es kein eigenes Design. Fehler von Betterbird-Nutzern beheben wir, wenn sie sich in Thunderbird nachstellen lassen; was nur in Betterbird auftritt, jagen wir nicht.
 - **Optionen nur in sehr seltenen Fällen:** nur wo auch die Apple-App eine bietet; Wünsche nach
   „Thunderbird wie vorher“ werden abgelehnt.
-- **Sprache:** Kommentare, Commits und Skriptausgaben Deutsch; `README.md` und Store Englisch.
+- **Sprache:** Kommentare, Commits und Skriptausgaben Deutsch. Mit dem Maintainer immer Deutsch, auch nach /clear,
+  nach Nachrichten anderer Sitzungen und wenn Werkzeuge englisch ausgeben (Maintainer 5.12.2026,
+  `ENTSCHEIDUNGEN.md`). Englisch nur für GitHub, `README.md` und Store.
+- **Gespräch mit dem Maintainer:** Antworten an den Maintainer im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis
+  zwei Sätze, nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis, Prüfstand, Board-ID, bei
+  Ablehnung der Grund. Gilt nicht für Berichtsdateien, Morgenbrief, verlangte Belege, Zitate und Aufträge an andere
+  Sitzungen (Maintainer 3.12.2026 „extrem kurz“, `ENTSCHEIDUNGEN.md`).
 - **Commit-Nachrichten:** ein Satz, Bereich vorneweg (`Mailkopf: …`, `Tests: …`), sichtbares
   Verhalten, mehrere Änderungen mit `;`. Behebt er ein GitHub-Issue, endet er auf „(GitHub #n)“,
   ein Teil-Fix auf „(GitHub #n, teilweise)“.
@@ -255,7 +266,9 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
 - **Eigene Bugs/Wünsche des Maintainers** aus dem Gespräch sofort als Entwurf anlegen (Typ, Status
   Todo), nicht nebenbei umsetzen; gehört der Punkt zu einem offenen Eintrag, diesen ergänzen.
 - **Regeländerungen** als Eintrag „Ablauf: …“ mit „Wartet auf OK“ sammeln (Ausnahme: Sicherheit und
-  Datenschutz sofort; ausdrückliche Entscheidung im Gespräch gilt gleich).
+  Datenschutz sofort; ausdrückliche Entscheidung im Gespräch gilt gleich). Sagt der Maintainer zu einem Vorschlag
+  „anlegen“, „eintragen“ oder „ja“, ist das sein OK: Eintrag sofort mit Status Todo und seinem Wortlaut, nicht
+  „Wartet auf OK“. „Wartet auf OK“ nur für Vorschläge, die eine Sitzung von sich aus macht.
 - **Status:** In Progress bei Beginn; nach dem Commit Notiz mit Hash („committet, wartet auf
   Push/CI“); Done erst, wenn der Commit auf `main` ist und die CI grün war. **Done heißt immer auch
   archivieren** (`tests/board.sh status <id> done [<Hash>]`). Höchstens drei Einträge in Arbeit je

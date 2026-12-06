@@ -610,10 +610,14 @@ def protokoll_lesen(m):
       // nur Zeilen dieser Thunderbird-Sitzung (der Update-Test startet dasselbe Profil mehrmals, zuerst mit der alten Version)
       let t0 = 0; try {{ t0 = Services.startup.getStartupInfo().process.getTime() - 1000; }} catch {{}}
       const out = [];
+      // Folgezeilen eines mehrzeiligen Eintrags haben keinen Zeitstempel: sie gehören zur Zeile davor (sonst fielen sie
+      // nie unter t0 und landeten immer bei „Start“, im Update-Test auch aus der vorigen Sitzung)
+      let vorher = NaN;
       for (const l of lines) {{
+        let ts = Date.parse(l.split(" ")[0]);
+        if (Number.isNaN(ts)) ts = vorher; else vorher = ts;
         if (!/error|fehler/i.test(l) || /preview stats/.test(l)) continue;
-        const ts = Date.parse(l.split(" ")[0]);
-        if (t0 && ts < t0) continue;
+        if (t0 && !(ts >= t0)) continue;
         let check = "Start"; for (const [t, n] of plan) {{ if (t <= ts) check = n; else break; }}
         out.push({{ text: norm(l.replace(/^\\S+Z /, "")).slice(0, 300), wo: "", check }});
       }}

@@ -12665,6 +12665,52 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Today-Pane: grauer Kreis im Mini-Kalender folgt beim Scrollen dem obersten sichtbaren Tag der Liste, Klick auf den gewählten Tag bringt die Liste zurück", agenda_minimonth_follow, results)
 
+    def agenda_month_end_ahead():
+        # Monatsletzter gewählt (Datumsreihe 47384835726: am 31.12., 29.2. und 31.10. zeigte die Liste für morgen und die
+        # nächsten Tage nichts, weil sie am Monatsende aufhörte): die Liste behält den ganzen Monat (Termin am 1. darüber)
+        # und zeigt ab dem gewählten Tag die Vorschautage (calendar.agenda.days, 14) bis in den Folgemonat, nicht weiter;
+        # der Mini-Kalender bleibt dabei im Monat, Scrollen in den Folgemonat lädt nichts neu und wechselt keinen Monat
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(), added = [];
+          const now = today(), last = new Date(now.year, now.month + 1, 0).getDate();
+          const plan = [[0, 1], [0, last], [1, 1], [1, 2], [1, 7], [1, 12], [1, 20]];
+          for (const [mo, day] of plan) { const e = new CalEvent(); e.title = `Halo Vorschau ${mo}-${day}`; e.calendar = c;
+            const st = today(); st.day = 1; st.month += mo; st.day = day; st.isDate = false; st.hour = 10; const en = st.clone(); en.hour = 11;
+            e.startDate = st; e.endDate = en; added.push(await c.addItem(e)); }
+          // Füllung im Folgemonat, damit die Liste länger als die Karte ist (Scrollen in den Folgemonat)
+          for (let i = 0; i < 24; i++) { const e = new CalEvent(); e.title = "Halo Füllung " + i; e.calendar = c;
+            const st = today(); st.day = 1; st.month += 1; st.day = 1 + (i % 8); st.isDate = false; st.hour = 12 + Math.floor(i / 8); const en = st.clone(); en.hour += 1;
+            e.startDate = st; e.endDate = en; added.push(await c.addItem(e)); }
+          const out = {};
+          try {
+            await toMail(); if (!w.TodayPane?.isVisible) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1200); }
+            const agenda = d.getElementById("agenda"), mm = d.getElementById("today-minimonth");
+            const lastDay = today(); lastDay.day = last; w.TodayPane.setDay(lastDay);
+            await bis(() => w.TodayPane.start.day == last, "Today-Pane auf dem Monatsletzten", 3000);
+            const titles = () => [...agenda.querySelectorAll(":scope > li.agenda-listitem")].map(li => li.textContent).join("|");
+            await bis(() => titles().includes("Halo Vorschau 1-12"), "Termine des Folgemonats in der Liste", 6000).catch(() => {});
+            await ruhig(400); await stabil(() => [agenda.scrollTop, agenda.scrollHeight], 3000);
+            const t = titles();
+            out.shown = plan.map(([mo, day]) => `${mo}-${day}`).filter(k => new RegExp(`Halo Vorschau ${k}(?!\\d)`).test(t));
+            out.month = [mm.getAttribute("month"), now.month]; out.last = last;
+            let reloads = 0; const mob = new w.MutationObserver(r => r.forEach(x => (reloads += x.removedNodes.length))); mob.observe(agenda, { childList: true });
+            agenda.dispatchEvent(new w.WheelEvent("wheel", { deltaY: 1 })); agenda.scrollTop = 99999; agenda.dispatchEvent(new w.Event("scroll")); await ruhig(500);
+            mob.disconnect();
+            out.after = { reloads, start: w.TodayPane.start.day, month: mm.getAttribute("month"), atBottom: agenda.scrollTop > 0 };
+          } finally {
+            for (const e of added) { try { await c.deleteItem(e); } catch {} }
+            try { w.TodayPane.setDay(today()); } catch {}
+          }
+          return out;""")
+        a = res.get("after") or {}
+        shown = res.get("shown") or []
+        ok = (all(k in shown for k in ("0-1", "1-1", "1-2", "1-7", "1-12")) and "1-20" not in shown
+              and len([k for k in shown if k.startswith("0-")]) == 2
+              and res.get("month") and str(res["month"][0]) == str(res["month"][1])
+              and a.get("reloads") == 0 and a.get("start") == res.get("last") and a.get("month") == res["month"][0] and a.get("atBottom"))
+        return ok, f"{res}"
+    check("Today-Pane: am Monatsletzten zeigt die Terminliste weiter den ganzen Monat und dazu die nächsten zwei Wochen bis in den Folgemonat, Mini-Kalender und Liste bleiben dabei stehen", agenda_month_end_ahead, results)
+
     def agenda_minimonth_follow_show():
         # Einblenden der Today-Pane (Animation): Stehen grauer Kreis im Mini-Kalender und oberster sichtbarer Tag der Liste
         # vorher auseinander (beim Maintainer am 3.12.2026: Kreis 28., Liste 11.), stand der Kreis die ganze Animation auf

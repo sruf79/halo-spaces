@@ -875,8 +875,11 @@ class EnhancerKalender {
     w.setTimeout(() => f.title.focus(), 50);
   }
 
-  // Terminliste der Today-Pane: vom Starttag bis zum Monatsende (statt einer
-  // festen Anzahl Tage) – passt zum Monat im Titel
+  // Terminliste der Today-Pane: der ganze Monat des gewählten Tags (passt zum
+  // Monat über dem Mini-Kalender), dazu ab dem gewählten Tag immer mindestens
+  // calendar.agenda.days Tage (Thunderbird: 14) – auch über das Monatsende
+  // hinaus, sonst sah man am Monatsletzten für morgen und die nächsten Tage
+  // nichts (Datumsreihe 47384835726: Silvester, Schalttag, Monatsende)
   hookAgendaMonthRange(w) {
     // (beim Start ist TodayPane.agenda manchmal noch nicht gesetzt – dann
     // blieb die Liste bei Thunderbirds 14 Tagen ab heute)
@@ -891,7 +894,11 @@ class EnhancerKalender {
         try {
           const start = this.startDate || w.TodayPane.start;
           const last = new Date(start.year, start.month + 1, 0).getDate();
-          return Math.max(1, last - start.day + 1);
+          const a = this.__mcAnchor;
+          const ahead = a && a.year == start.year && a.month == start.month
+            ? a.day - start.day + Math.max(1, Services.prefs.getIntPref("calendar.agenda.days", 14))
+            : 0;
+          return Math.max(1, last - start.day + 1, ahead);
         } catch {
           return 14;
         }
@@ -957,7 +964,12 @@ class EnhancerKalender {
       if (!/^\d{8}$/.test(s)) {
         return;
       }
-      const box = mm.getBoxForDate(new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)));
+      // (Tage des Folgemonats hinter dem Monatsende: nur die blassen Tage im
+      // Mini-Kalender haben ein Feld, für spätere bleibt der Kreis stehen)
+      let box = null;
+      try {
+        box = mm.getBoxForDate(new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)));
+      } catch {} // gewollt: Tag nicht im gezeigten Monat
       if (box && box != mm.mSelected) {
         mm.mSelected?.removeAttribute("selected");
         mm.mSelected = box;
@@ -993,8 +1005,9 @@ class EnhancerKalender {
     // Monatszeile über der Liste gibt es nicht mehr): zeigt er einen anderen
     // Monat als die Liste, wechselt sie in diesen Monat. Klick auf einen Tag
     // und setDay() stellen Liste und Mini-Kalender selbst auf denselben Monat,
-    // dann ist nichts zu tun. (Die Liste reicht nur bis zum Monatsende, beim
-    // Scrollen verlässt sie den Monat des Mini-Kalenders also nie)
+    // dann ist nichts zu tun. (Die Liste reicht höchstens die Vorschautage über
+    // das Monatsende hinaus; beim Scrollen dorthin wandert der graue Kreis auf
+    // die blassen Tage des Folgemonats, der Monat des Mini-Kalenders bleibt)
     const onMmMonth = () => {
       w.setTimeout(() => {
         const y = Number(mm.getAttribute("year"));
@@ -1008,7 +1021,7 @@ class EnhancerKalender {
     };
     mm?.addEventListener("monthchange", onMmMonth);
     // Thunderbird zeigt für andere Tage als heute nur diesen einen Tag –
-    // hier immer den Monat des Tags bis zum Monatsende
+    // hier immer den Monat des Tags (mit den Vorschautagen, s. numberOfDays)
     agenda.update = async function (date) {
       // (Thunderbird lädt neu mit startDate – das ist hier der Monatserste.
       // Nur genau dieses Objekt zählt als Neuladen: ein gewählter Monatserster

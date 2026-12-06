@@ -13615,6 +13615,130 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Today-Pane: beim Ein-/Ausblenden folgt die geöffnete Mail der Kante der Pane Bild für Bild (Datum rechts mit gleichem Abstand, kein Sprung am Ende), mit nachgebender und mit fester Mailliste", mail_follows_today, results)
 
+    def empty_text_follows_today():
+        # Leseansicht ohne gewählte Mail beim Ein-/Ausblenden der Today-Pane: „No Message Selected“ steht mittig im
+        # sichtbaren Mailbereich (Anfang des Mailbereichs bis Kante der Pane) und gleitet Bild für Bild mit, wie die
+        # Mail. Vorher lag der Text mittig im ganzen Mailbereich samt der Fläche unter der Pane und sprang am Ende des
+        # Einblendens bzw. am Anfang des Ausblendens um die halbe Breite der Pane. Gemessen wird die Mitte des Textfelds
+        # (::before) gegen die Mitte des sichtbaren Bereichs, je Bild; 1500 und 1900 px (nachgebende und feste Liste)
+        res = m.js(MESSAGE_JS + r"""
+          const tpWas = !!w.TodayPane?.isVisible, out = {}, off = () => a3.browsingContext.embedderElement.getBoundingClientRect().left;
+          a3.threadTree.selectedIndex = -1;
+          await bis(() => a3.messageBrowser.hidden && !a3.gDBView.numSelected, "Auswahl leer", 4000); await ruhig(600);
+          const pane = a3.document.getElementById("messagePane"), panel = d.getElementById("today-pane-panel");
+          // Abstand Mitte des Textfelds → Mitte des sichtbaren Mailbereichs (null, wenn kein Text gezeichnet wird)
+          const gap = () => {
+            const s = a3.getComputedStyle(pane, "::before");
+            if (s.content == "none" || s.display == "none") return null;
+            const r = pane.getBoundingClientRect(), ps = a3.getComputedStyle(pane);
+            const left = off() + r.left + parseFloat(ps.borderLeftWidth) + parseFloat(s.left);
+            const mid = left + (parseFloat(s.paddingLeft) + parseFloat(s.width) + parseFloat(s.paddingRight)) / 2;
+            const edge = w.TodayPane?.isVisible || panel.__mcAnimating ? panel.getBoundingClientRect().left : w.innerWidth;
+            return Math.round((mid - (off() + r.left + edge) / 2) * 10) / 10;
+          };
+          const toggle = async on => {
+            if (!!w.TodayPane?.isVisible == on) return null;
+            const frames = [];
+            let run = true; const loop = () => { if (!run) return; frames.push(gap()); w.requestAnimationFrame(loop); };
+            d.getElementById("mcTodayToggle").click(); w.requestAnimationFrame(loop);
+            await bis(() => !!w.TodayPane?.isVisible == on && !panel.__mcAnimating, "Today-Pane " + on, 4000);
+            await ruhig(400); run = false;
+            const end = gap(), seen = frames.filter(x => x != null);
+            const abw = Math.round(Math.max(...seen.map(x => Math.abs(x - end))) * 10) / 10;
+            return { n: seen.length, leer: frames.length - seen.length, end, abw, bild: [frames.findIndex(x => x != null && Math.round(Math.abs(x - end) * 10) / 10 == abw), frames.length] };
+          };
+          try {
+            for (const width of [1500, 1900]) {
+              w.resizeTo(width, 900); await until(() => w.outerWidth == width, 3000); await ruhig(400);
+              await toggle(false); await stabil(gap, 3000);
+              out["ein" + width] = await toggle(true);
+              out["aus" + width] = await toggle(false);
+            }
+          } finally {
+            w.resizeTo(1500, 900); await until(() => w.outerWidth == 1500, 3000); if (!!w.TodayPane?.isVisible != tpWas) await toggle(tpWas);
+          }
+          return out;""")
+        ok = all(res.get(k) and res[k]["n"] >= 5 and res[k]["leer"] == 0 and res[k]["end"] is not None
+                 and abs(res[k]["end"]) <= 2 and res[k]["abw"] <= 2
+                 for k in ("ein1500", "aus1500", "ein1900", "aus1900"))
+        return ok, f"{res}"
+    check("Today-Pane: ohne gewählte Mail gleitet „No Message Selected“ beim Ein-/Ausblenden Bild für Bild mittig im sichtbaren Mailbereich mit (kein Sprung am Anfang oder Ende), mit nachgebender und mit fester Mailliste", empty_text_follows_today, results)
+
+    def today_edge_while_sliding():
+        # Trennstrich und Schatten an der Kante der Today-Pane gleiten beim Ein-/Ausblenden mit: Während der Bewegung
+        # schnitt die Pane alles außerhalb ihrer Fläche ab (overflow: hidden) – der Schatten links der Linie (::before,
+        # auch durch die Toolbar-Zeile) fehlte die ganze Bewegung über und erschien beim Einblenden erst am Ende (bzw.
+        # verschwand beim Ausblenden gleich zu Beginn). Die Animation wird bei rund 30 und 65 % angehalten (Bilder der
+        # Seite zurückgehalten, dann weiter), gemessen werden in Mail-Höhe und in der Toolbar-Zeile: Linie an der Kante
+        # (Unterschied zur Fläche daneben) und Schatten (Summe der Abdunklung über 16 px links davon) im Vergleich zur
+        # ruhenden, ganz eingeblendeten Pane
+        res = m.js(MESSAGE_JS + r"""
+          const tpWas = !!w.TodayPane?.isVisible, panel = d.getElementById("today-pane-panel");
+          a3.threadTree.selectedIndex = -1;
+          await bis(() => a3.messageBrowser.hidden && !a3.gDBView.numSelected, "Auswahl leer", 4000); await ruhig(600);
+          const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
+          const lum = (img, x) => 0.2126 * img[x * 4] + 0.7152 * img[x * 4 + 1] + 0.0722 * img[x * 4 + 2];
+          // Linie: Abstand der Kantenspalte zur Fläche der Pane 2 px dahinter; Schatten: Abdunklung gegenüber 30 px links
+          const edge = async () => {
+            const L = Math.round(panel.getBoundingClientRect().left), out = {};
+            for (const [name, y] of [["mail", Math.round(panel.getBoundingClientRect().top + 300)], ["leiste", 5]]) {
+              cv.width = 36; cv.height = 1; ctx.fillStyle = "white"; ctx.fillRect(0, 0, 36, 1);
+              ctx.drawImage(await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(L - 32, y, 36, 1), 1, "white"), 0, 0);
+              const img = ctx.getImageData(0, 0, 36, 1).data, ref = lum(img, 2);
+              let sh = 0; for (let x = 16; x < 32; x++) sh += Math.max(0, ref - lum(img, x));
+              out[name] = { linie: Math.round(Math.abs(lum(img, 32) - lum(img, 34)) * 10) / 10, schatten: Math.round(sh * 10) / 10 };
+            }
+            return out;
+          };
+          const raf = w.requestAnimationFrame;
+          // Ein-/Ausblenden, bei den Anteilen der vollen Breite anhalten und messen
+          const toggle = async (on, full) => {
+            if (!!w.TodayPane?.isVisible == on) return null;
+            const marks = on ? [0.3, 0.65] : [0.65, 0.3], seen = [];
+            let held = [], hold = false;
+            w.requestAnimationFrame = fn => {
+              if (hold) { held.push(fn); return 0; }
+              const wpx = panel.__mcAnimating ? panel.getBoundingClientRect().width : null;
+              if (wpx != null && marks.length && (on ? wpx >= marks[0] * full : wpx <= marks[0] * full)) { marks.shift(); hold = true; held.push(fn); return 0; }
+              return raf.call(w, fn);
+            };
+            try {
+              d.getElementById("mcTodayToggle").click();
+              const t0 = Date.now();
+              while ((panel.__mcAnimating || marks.length && hold) && Date.now() - t0 < 6000) {
+                if (hold) {
+                  await new Promise(r => setTimeout(r, 150)); // (Bild der angehaltenen Lage zeichnen lassen)
+                  seen.push({ anteil: Math.round(panel.getBoundingClientRect().width / full * 100) / 100, ...(await edge()) });
+                  hold = false; const fns = held; held = []; fns.forEach(fn => raf.call(w, fn));
+                }
+                await new Promise(r => setTimeout(r, 4)); // (Abfrage, ob die nächste Marke erreicht ist)
+              }
+            } finally { w.requestAnimationFrame = raf; held.forEach(fn => raf.call(w, fn)); }
+            await bis(() => !!w.TodayPane?.isVisible == on && !panel.__mcAnimating, "Today-Pane " + on, 4000); await ruhig(400);
+            return seen;
+          };
+          const out = {};
+          try {
+            w.resizeTo(1500, 900); await until(() => w.outerWidth == 1500, 3000); await ruhig(400);
+            if (!w.TodayPane?.isVisible) await toggle(true, 280);
+            await ruhig(400);
+            const full = panel.getBoundingClientRect().width;
+            out.ruhe = await edge();
+            out.aus = await toggle(false, full);
+            out.ein = await toggle(true, full);
+          } finally {
+            w.requestAnimationFrame = raf;
+            if (!!w.TodayPane?.isVisible != tpWas) await toggle(tpWas, 280);
+          }
+          return out;""")
+        r0 = res.get("ruhe") or {}
+        def gut(s):
+            return all(s.get(k) and s[k]["linie"] >= 0.6 * r0[k]["linie"] and s[k]["schatten"] >= 0.6 * r0[k]["schatten"] for k in ("mail", "leiste"))
+        ok = (all(r0.get(k) and r0[k]["linie"] >= 2 and r0[k]["schatten"] >= 10 for k in ("mail", "leiste"))
+              and all(len(res.get(x) or []) == 2 and all(gut(s) for s in res[x]) for x in ("ein", "aus")))
+        return ok, f"{res}"
+    check("Today-Pane: Trennstrich und Schatten an der Kante gleiten beim Ein-/Ausblenden mit (auch in der Toolbar-Zeile), statt erst am Ende aufzutauchen", today_edge_while_sliding, results)
+
     def ab_sidebar_frames():
         # Adressbuch mit gewähltem Kontakt, so schmal wie möglich (bis 1280 px): Seitenleiste (ab Dia 2/4 samt Bereiche-Leiste) zehnmal aus- und
         # einblenden – keine verlorenen Bilder (Abstand über dem 1,6-Fachen des üblichen) und kein Sprung der Bücherliste
@@ -21112,6 +21236,96 @@ def run_checks(m, version, profile, results):
         ok = all(gut(b) for b in bereiche)
         return ok, f"{res}"
     check("Today-Pane: in Aufgaben, Adressbuch, Einstellungen und Chat springen Suchfeld-Kapsel (Lage, Breite), Knöpfe und Überschrift am Ende des Ein-/Ausblendens nicht nach, die Kapsel ändert ihre Breite stufenlos", today_tasks_end, results)
+
+    def today_end_breiten():
+        # Board „Today-Pane: am Ende der Animation springen alle Toolbar-Knöpfe …“: die übrigen Prüfungen messen je
+        # Bereich nur eine Fensterbreite. Hier mehrere schmale Breiten, je Bild Lage und Breite aller Einträge der Leiste
+        # und der Kapsel des Suchfelds (0,1 px genau): vom letzten Bild, in dem sich die Pane bewegt, bis zur Ruhe ändert
+        # sich nichts. Früher: Aufgaben bei 1100/1200 px, Ausblenden – das Suchfeld sprang erst am Ende von der Lupe auf
+        # volle Breite (84 px); Mail 1100–1220 px, Ausblenden – Leiste und Abstand nach „Verfassen“ sprangen am Ende um
+        # 1 px; wich die Breite der Pane von der an ihr gespeicherten ab (hier 320 statt 280 px), sprangen Suchfeld und
+        # Knöpfe am Ende des Einblendens um die Differenz. Mail in 60-px-Schritten statt 20 (Testzeit; die Fälle dazwischen verhielten sich gleich)
+        m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+        try:
+            res = m.js(r"""
+          const panel = d.getElementById("today-pane-panel"), btn = d.getElementById("mcTodayToggle");
+          if (!panel || !btn) return { skipped: true };
+          const w0 = w.outerWidth, h0 = w.outerHeight;
+          const R = e => { const r = e?.getBoundingClientRect(); return r?.width ? [Math.round(r.left * 10) / 10, Math.round(r.width * 10) / 10] : null; };
+          const kapsel = () => { const s = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]'); return R(s?.querySelector("global-search-bar")) || R(s); };
+          const sample = () => { const k = {}; for (const e of d.getElementById("unifiedToolbarContent").children) { const id = e.getAttribute("item-id") || e.id, r = R(e);
+              if (id && id != "spacer" && r && parseFloat(getComputedStyle(e).opacity) > 0.5) k[id] = r; }
+            k.kapsel = kapsel(); return { pw: Math.round(panel.getBoundingClientRect().width * 10) / 10, k }; };
+          const messen = async () => {
+            const frames = [sample()]; btn.click();
+            const t0 = performance.now();
+            while (performance.now() - t0 < 700) { await new Promise(r => w.requestAnimationFrame(r)); frames.push(sample()); }
+            await ruhig(400); const fin = sample();
+            let i = frames.length - 1; while (i > 0 && frames[i].pw == frames[i - 1].pw) i--;
+            let nach = 0, wer = null;
+            for (const f of [...frames.slice(i), fin]) for (const key of Object.keys(fin.k)) {
+              const a = f.k[key], b = fin.k[key]; if (!a || !b) continue;
+              const dd = Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])); if (dd > nach) { nach = Math.round(dd * 10) / 10; wer = key; } }
+            return { steps: i, open: fin.pw > 2, nach, wer };
+          };
+          const out = { visibility: d.visibilityState };
+          const fall = async (name, oeffnen, breite, vorbereiten) => {
+            await groesse(breite, h0, 1000); await oeffnen();
+            if (!w.TodayPane?.isVisible) { btn.click(); await ruhig(900); }
+            const aufheben = vorbereiten ? await vorbereiten() : null;
+            const o = out[name] = { breite: w.outerWidth };
+            o.aus = await messen(); await ruhig(300); o.ein = await messen();
+            if (aufheben) { aufheben(); await ruhig(600); }
+          };
+          // Startseite des Kontos (ohne Mailliste und Leseansicht): mit geöffneter Mail steht das Fenster schon an seiner
+          // Mindestbreite und erreicht die schmalen Breiten nicht (wie „Today-Pane: Ein-/Ausblenden flüssig …“)
+          await toMail(); let vorher = null; { const a3 = tm.currentAbout3Pane, f = a3?.gFolder;
+            if (f && !f.isServer) { vorher = { uri: f.URI, sel: a3.threadTree?.selectedIndex ?? -1 }; a3.displayFolder(f.server.rootFolder.URI); await until(() => a3.gFolder?.isServer, 5000); await ruhig(800); } }
+          const aufgaben = async () => { tm.openTab("tasks", {}); await ruhig(1500); };
+          for (const b of [1100, 1200]) await fall("tasks " + b, aufgaben, b);
+          // Teiler vor der Pane (#today-splitter) 6 px breit im Fluss wie in der Linux-CI (macOS: 1 px): er lag beim
+          // Ausblenden bis zum Ende im Fluss, die Vorberechnung rechnete mit ihm, und am Ende rückte „+“ (new-event)
+          // um seine Breite nach (Linux-CI 4.12. Lauf 47332078705: 6 px, macOS 1 px)
+          await fall("tasks 1200 teiler6", aufgaben, 1200, async () => {
+            const uri = "data:text/css," + encodeURIComponent("#today-splitter { min-width: 6px !important; width: 6px !important; margin-inline: 0 !important; }");
+            w.windowUtils.loadSheetUsingURIString(uri, w.windowUtils.USER_SHEET); await ruhig(600);
+            const s = d.getElementById("today-splitter")?.getBoundingClientRect(); out.teiler = s ? Math.round(s.width) : null;
+            return () => w.windowUtils.removeSheetUsingURIString(uri, w.windowUtils.USER_SHEET); });
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          await toMail(); await ruhig(600);
+          for (let b = 1100; b <= 1220; b += 60) await fall("mail " + b, async () => {}, b);
+          // (ab hier wieder Ordner und Auswahl von vorher, mit Mailliste: ohne sie trat der Sprung unten nicht auf)
+          await groesse(1728, h0, 1000);
+          if (vorher) { const a3 = tm.currentAbout3Pane; a3.displayFolder(vorher.uri); await until(() => a3.gFolder?.URI == vorher.uri && a3.gDBView, 5000);
+            if (vorher.sel >= 0 && a3.gDBView?.rowCount > vorher.sel) a3.threadTree.selectedIndex = vorher.sel; await ruhig(800); }
+          // Breite der Pane anders als die, die Thunderbird an ihr gespeichert hat (280 px): 320 px über ein eigenes
+          // Stilblatt, das wie die feste Breite von halo.spaces während der Animation (data-mc-anim) nicht gilt. Die
+          // Vorberechnung am Anfang des Einblendens maß früher erneut, während data-mc-anim schon stand, bekam die
+          // gespeicherte Breite, und am Ende sprangen Suchfeld und Knöpfe um die Differenz (gemessen 29–38 px)
+          await fall("mail 1728 pane 320", async () => {}, 1728, async () => {
+            // (Nutzer-Stilblatt mit höherer Spezifität: die feste Breite von halo.spaces ist selbst eins mit !important)
+            const uri = "data:text/css," + encodeURIComponent("#today-pane-panel#today-pane-panel:not([data-mc-anim]) { width: 320px !important; min-width: 320px !important; max-width: 320px !important; }");
+            // gespeicherte Breite wie nach Thunderbirds eigenem Einblenden: Attribut width und Breite an der Pane
+            const vor = [panel.style.getPropertyValue("width"), panel.style.getPropertyPriority("width")], vorAttr = panel.getAttribute("width");
+            panel.setAttribute("width", "280"); panel.style.setProperty("width", "280px");
+            w.windowUtils.loadSheetUsingURIString(uri, w.windowUtils.USER_SHEET); await ruhig(600); out.pane320 = Math.round(panel.getBoundingClientRect().width);
+            return () => { w.windowUtils.removeSheetUsingURIString(uri, w.windowUtils.USER_SHEET);
+              vorAttr == null ? panel.removeAttribute("width") : panel.setAttribute("width", vorAttr);
+              vor[0] ? panel.style.setProperty("width", ...vor) : panel.style.removeProperty("width"); }; });
+          await groesse(w0, h0, 1000);
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        if res.get("skipped"):
+            return True, "keine Today-Pane – übersprungen"
+        faelle = [k for k in res if k.startswith(("tasks", "mail"))]
+        if res.get("visibility") == "hidden" and all(res[f]["aus"]["steps"] <= 1 for f in faelle):
+            return True, "Testfenster verdeckt – übersprungen"
+        # (die Fenster erreichen ihre Breite wirklich; sonst maß die Prüfung unbemerkt ein breiteres Fenster)
+        ok = all(res[f]["breite"] <= int(f.split()[1]) + 2 for f in faelle) and all(res[f]["aus"]["open"] is False and res[f]["ein"]["open"] is True
+                 and all(res[f][p]["steps"] >= 4 and res[f][p]["nach"] <= 1 for p in ("aus", "ein")) for f in faelle)
+        return ok, f"{res}"
+    check("Today-Pane: bei schmalen Fenstern (Aufgaben 1100/1200 px, Mail 1100–1220 px), breiterem Teiler vor der Pane und abweichender Breite der Pane springen Suchfeld und Knöpfe der Leiste am Ende des Ein-/Ausblendens nicht nach", today_end_breiten, results)
 
     def drag_hide():
         # Trennlinien zuziehen: Kalender-Seitenleiste verschwindet schon beim Ziehen (ohne Animation) und kommt mit der

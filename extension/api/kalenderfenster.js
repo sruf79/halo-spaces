@@ -1156,6 +1156,8 @@ class EnhancerKalender {
     if (!panel || panel.__mcAnimating) {
       return;
     }
+    // Nachgleiten vom letzten Mal (settleToolbar) beenden, bevor gemessen wird
+    panel.__mcSettleStop?.();
     const showing = !w.TodayPane?.isVisible;
     const startMode = panel.currentMode;
     // Lage und Breite von Suchfeld und Knöpfen rechts davon VOR dem Umschalten
@@ -1344,7 +1346,7 @@ class EnhancerKalender {
     }
     const DURATION = motionMs(250);
     const curve = cubicBezier(0.25, 0.1, 0.25, 1);
-    const PROPS = ["overflow", "min-width", "width", "max-width", "position", "inset-block", "inset-inline-end", "z-index"];
+    const PROPS = ["overflow", "clip-path", "min-width", "width", "max-width", "position", "inset-block", "inset-inline-end", "z-index"];
     const saved = PROPS.map(p => [p, panel.style.getPropertyValue(p), panel.style.getPropertyPriority(p)]);
     const box = panel.parentElement;
     const savedBox = box.style.getPropertyValue("position");
@@ -1355,8 +1357,23 @@ class EnhancerKalender {
     panel.style.setProperty("inset-block", "0", "important");
     panel.style.setProperty("inset-inline-end", "0", "important");
     panel.style.setProperty("z-index", "2", "important");
-    panel.style.setProperty("overflow", "hidden", "important");
+    // Inhalt, der über die schmale Fläche hinausreicht, nur am Ende und unten abschneiden, nicht zur Mail hin und nicht
+    // nach oben (Toolbar-Zeile): Schatten links der Linie (::before, auch durch die Toolbar-Zeile) liegt außerhalb der Pane – mit
+    // overflow: hidden fehlte er die ganze Bewegung über und tauchte beim Einblenden erst am Ende auf (bzw. verschwand
+    // beim Ausblenden gleich zu Beginn)
+    const startPad = "-80px", topPad = "-80px";
+    const panelRtl = w.getComputedStyle(panel).direction == "rtl";
+    panel.style.setProperty("overflow", "visible", "important");
+    panel.style.setProperty("clip-path", panelRtl ? `inset(${topPad} ${startPad} 0 0)` : `inset(${topPad} 0 0 ${startPad})`, "important");
     panel.style.setProperty("min-width", "0px", "important");
+    // Ausblenden: Thunderbirds Teiler vor der Pane (#today-splitter) lag die ganze Bewegung über noch im Fluss am
+    // rechten Rand und verschwand erst mit dem Kommando am Ende – die Vorberechnung der Endlage (sideEdgesNow,
+    // offsetsNow) rechnete mit seiner Breite, und am Ende rückten Liste, „+“ und Knöpfe um sie nach (Aufgaben
+    // 1200 px: macOS 1 px, Linux-CI 6 px). Er ist durchsichtig und liegt dann ohnehin nicht an der Kante der Pane:
+    // schon jetzt aus dem Fluss nehmen, am Ende zurück (Thunderbird blendet ihn mit der Pane aus)
+    const splitterEl = showing ? null : d.getElementById("today-splitter");
+    const splitterSaved = splitterEl ? [splitterEl.style.getPropertyValue("display"), splitterEl.style.getPropertyPriority("display")] : null;
+    splitterEl?.style.setProperty("display", "none", "important");
     // Neuanordnung je Bild eingrenzen (Mail): Die Breite der Pane (absolut in #tabmail-container) und Suchfeld bzw.
     // Fläche oben in der Toolbar ändern sich in jedem Bild; ohne Grenze ordnete Thunderbird dafür jedes Mal das
     // Fenster vom Wurzelelement an neu an (rund 280 Rahmen je Bild im Hauptfenster). „contain: size layout“ macht
@@ -1411,7 +1428,9 @@ class EnhancerKalender {
     // geschoben – in beide Richtungen gleich
     if (showing) {
       panel.__mcAnimating = false; // (sync misst sonst nicht)
+      panel.__mcFullW = full; // (die feste Breite gilt mit data-mc-anim nicht – nicht neu messen)
       w.__mcTodayTopSync?.();
+      delete panel.__mcFullW;
       panel.__mcAnimating = true;
       row?.removeAttribute("data-mc-tp-open");
     } else {
@@ -1488,6 +1507,10 @@ class EnhancerKalender {
         const share = Math.min(1, Math.max(0, value / full));
         const extra = Math.max(0, msgEndWide - (msgEndWide - (msgEndWide - msgEndNarrow) * share));
         msgEl.style.setProperty("padding-inline-end", `${(msgPadBase + extra).toFixed(2)}px`, "important");
+        // „No Message Selected“ (::before, absolut über dem ganzen Mailbereich samt Innenabstand) ebenso an der Kante
+        // der Pane enden lassen: sonst stand der Text mittig samt der Fläche unter der Pane und sprang am Ende des
+        // Einblendens bzw. am Anfang des Ausblendens um die halbe Breite der Pane
+        msgEl.style.setProperty("--mc-empty-end", `${extra.toFixed(2)}px`);
       }
       if (listRide && listEl.isConnected) {
         listEl.style.setProperty("--mt-list-hold", `${(listFrom + (listTo - listFrom) * p).toFixed(2)}px`);
@@ -1548,6 +1571,9 @@ class EnhancerKalender {
         return;
       }
       const shown = showing == (k >= 1);
+      // Lage von Knöpfen und Suchfeld im letzten Bild (samt Verschiebung) – Ausgang für das Nachgleiten unten
+      const lastShown = shown == showing ? riders.map(li => (li.isConnected ? place(li) : null)) : null;
+      const lastSearchW = lastShown && toSearchW != null && searchLi.isConnected ? searchLi.getBoundingClientRect().width : null;
       delete panel.__mcReverse;
       for (const [prop, value, prio] of saved) {
         if (value) {
@@ -1557,6 +1583,11 @@ class EnhancerKalender {
         }
       }
       kids.forEach(k2 => k2.style.removeProperty("min-width"));
+      if (splitterSaved?.[0]) {
+        splitterEl.style.setProperty("display", ...splitterSaved);
+      } else {
+        splitterEl?.style.removeProperty("display");
+      }
       if (savedBox) {
         box.style.setProperty("position", savedBox);
       } else {
@@ -1610,6 +1641,7 @@ class EnhancerKalender {
         msgEl.style.removeProperty("transform");
       }
       if (msgEdgeRide) {
+        msgEl.style.removeProperty("--mc-empty-end");
         for (const [prop, saved] of [["padding-inline-end", msgPadSaved], ["margin-inline-start", msgMarginSaved]]) {
           if (saved[0]) {
             msgEl.style.setProperty(prop, ...saved);
@@ -1627,8 +1659,73 @@ class EnhancerKalender {
           f();
         } catch {} // Kandidat fürs Protokoll: Neuanordnung der Toolbar fehlgeschlagen (Fenster schon geschlossen ist gewollt)
       }
+      // Sicherheitsnetz: Weicht die Neuanordnung jetzt von der Endlage ab, die am Anfang vorberechnet wurde und an der
+      // Knöpfe und Suchfeld im letzten Bild standen, gleitet der Rest in 120 ms nach statt zu springen (Board: auf dem
+      // Rechner des Maintainers sprangen am Ende alle Knöpfe, im Testprofil nicht nachstellbar). Mit
+      // extensions.mailcards.debug steht dann eine Zeile mit den Maßen im Protokoll (ohne Inhalte)
+      if (lastShown) {
+        settleToolbar(lastShown, lastSearchW);
+      }
       d.getElementById("agenda")?.dispatchEvent(new w.Event("scroll"));
       onDone?.();
+    };
+    const settleToolbar = (lastShown, lastSearchW) => {
+      const nowAll = riders.map(li => (li.isConnected ? place(li) : null));
+      const shifts = nowAll.map((now, i) => (now == null || lastShown[i] == null ? 0 : lastShown[i] - now));
+      const nowSearchW = lastSearchW != null && place(searchLi) != null ? searchLi.getBoundingClientRect().width : null;
+      const searchRest = nowSearchW != null ? lastSearchW - nowSearchW : 0;
+      if (!shifts.some(s => Math.abs(s) >= 1) && Math.abs(searchRest) < 1) {
+        return;
+      }
+      // (Abweichung von der vorberechneten Endlage; ein Rest unter 1 px aus dem letzten Bild der Kurve ist keine)
+      const off = nowAll.map((now, i) => [riders[i].getAttribute("item-id") || riders[i].id, now == null ? 0 : Math.round((to[i] - now) * 10) / 10])
+        .filter(([, s]) => Math.abs(s) >= 1);
+      if (off.length || nowSearchW != null && Math.abs(toSearchW - nowSearchW) >= 1) try {
+        const bar = barTarget(d).style;
+        debugLog("today-pane: Leiste weicht am Ende ab", JSON.stringify({
+          showing, win: w.outerWidth, dpr: w.devicePixelRatio, pane: Math.round(full),
+          paneNow: Math.round(panel.getBoundingClientRect().width), list: listTo && Math.round(listTo),
+          font: Services.prefs.getIntPref("mail.uifontsize", 0), density: Services.prefs.getIntPref("mail.uidensity", -1),
+          search: [fromSearchW && Math.round(fromSearchW), toSearchW && Math.round(toSearchW), nowSearchW && Math.round(nowSearchW)],
+          off, vars: ["--mc-toolbar-offset", "--mc-write-gap", "--mc-mid-gap", "--mc-tab-offset"].map(v => bar.getPropertyValue(v)),
+        }));
+      } catch {} // Kandidat fürs Protokoll: Diagnose der Endlage fehlgeschlagen (nur Protokoll)
+      const SETTLE = motionMs(120);
+      let t0 = null, stopped = false;
+      const apply = p => {
+        riders.forEach((li, i) => {
+          const s = shifts[i] * (1 - p);
+          li.style.transform = Math.abs(shifts[i]) >= 1 && Math.abs(s) >= 0.25 ? `translateX(${s.toFixed(2)}px)` : "";
+        });
+        if (Math.abs(searchRest) >= 1) {
+          const s = searchRest * (1 - p);
+          if (Math.abs(s) >= 0.25) {
+            searchLi.style.setProperty("--mc-search-extra", `${s.toFixed(2)}px`);
+          } else {
+            searchLi.style.removeProperty("--mc-search-extra");
+          }
+        }
+      };
+      panel.__mcSettleStop = () => {
+        stopped = true;
+        delete panel.__mcSettleStop;
+        apply(1);
+      };
+      apply(0);
+      const tick = now => {
+        if (stopped) {
+          return;
+        }
+        t0 ??= now;
+        const k = SETTLE ? Math.min(1, (now - t0) / SETTLE) : 1;
+        apply(curve(k));
+        if (k < 1) {
+          w.requestAnimationFrame(tick);
+        } else {
+          panel.__mcSettleStop?.();
+        }
+      };
+      w.requestAnimationFrame(tick);
     };
     w.requestAnimationFrame(() => w.requestAnimationFrame(step));
   }

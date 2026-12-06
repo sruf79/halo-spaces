@@ -229,7 +229,13 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 - **Gespräch mit dem Maintainer:** Antworten an den Maintainer im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis
   zwei Sätze, nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis, Prüfstand, Board-ID, bei
   Ablehnung der Grund. Gilt nicht für Berichtsdateien, Morgenbrief, verlangte Belege, Zitate und Aufträge an andere
-  Sitzungen (Maintainer 3.12.2026 „extrem kurz“, `ENTSCHEIDUNGEN.md`).
+  Sitzungen (Maintainer 3.12.2026 „extrem kurz“, `ENTSCHEIDUNGEN.md`). Auf „warum“ die Ursache nennen, keinen
+  Stand. Auf „wie verhindern wir das“ neue Vorschläge machen (höchstens drei, mit Empfehlung); Bestehendes nur nennen,
+  wenn es erklärt, warum es nicht gegriffen hat; nichts davon ohne sein OK einführen. Ist unklar, worauf sich ein
+  „Nein“ bezieht, mit einer einzigen kurzen Frage klären, nicht raten. Verlangt der Maintainer sofort eine Regel oder
+  Aktion, nicht erst untersuchen: Stufe A oder B sofort tun, danach in einem Satz berichten; Klasse C sofort den
+  fertigen Satz vorlegen, den er direkt in neon sagen muss. Die Ursache erst danach und nur, wenn er sie wissen will.
+  Ausnahme: rote Prüfungen („Rot bleibt rot“) (Fable 6.12.2026, Maintainer S16).
 - **Commit-Nachrichten:** ein Satz, Bereich vorneweg (`Mailkopf: …`, `Tests: …`), sichtbares
   Verhalten, mehrere Änderungen mit `;`. Behebt er ein GitHub-Issue, endet er auf „(GitHub #n)“,
   ein Teil-Fix auf „(GitHub #n, teilweise)“.

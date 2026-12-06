@@ -12,6 +12,8 @@ from your trusted devices“), scheitern immer und schicken dem Maintainer eine 
 und Hintergrundläufe im selben Zug warten (`gh run view` in einer kurzen Schleife, Hintergrundbefehl mit
 Benachrichtigung) oder dem Maintainer sagen, dass beim nächsten Gespräch nachgesehen wird. Wiederkehrende Arbeit
 gehört in die LaunchAgents auf neon (Nachtlauf, Tagesroutine, Morgenbrief), nicht in geplante Aufgaben dieser Sitzung.
+Nach dem Start eines Wartebefehls im Hintergrund einmal prüfen, dass er läuft und etwas ausgibt. Endet er ohne
+Ergebnis, einmal neu starten und im Bericht nennen (Fable 6.12.2026).
 
 **Antworten von neon:** neon muss im Modus „Auto“ laufen wie die
 Cloud-Sitzungen (in der Cloud gibt es kein `bypassPermissions`). Bei

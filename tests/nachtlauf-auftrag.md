@@ -730,6 +730,9 @@ Stand: Ablauf wie bisher.
       kein Windows-Lauf.
       Solange ein Lauf läuft, keine eigenen Testläufe auf diesem Mac (auch
       nicht --vm): die Jobs mac und windows laufen hier.
+      Nach dem Start eines Wartebefehls im Hintergrund einmal prüfen, dass er
+      läuft und etwas ausgibt. Endet er ohne Ergebnis, einmal neu starten und
+      im Bericht nennen (Fable 6.12.2026).
    b) Grün (Push-Lauf und Windows-Lauf, je Exitcode 0): Versionshinweise im README.md (eigener Commit, nur
       README.md – zählt nicht als neuer Stand; steht oben schon ein Abschnitt „What's new in …“ für eine Version
       ohne Tag – nie veröffentlicht, z. B. ein abgebrochenes Zwischen-Release –, dessen Punkte in den Abschnitt
@@ -891,7 +894,8 @@ Stand: Ablauf wie bisher.
    Maintainer, 21.11.2026 – bei einem schweren Fehler bei Nutzern, den der normale Weg vermutlich nicht binnen 12 Stunden
    behebt, nur ein Satz „Möglicher Notfall: …“ unter „## Rückfragen an den Maintainer“), Thunderbird (Zeile „Thunderbird auf neon vor dem Lauf“
    oben; wurde aktualisiert und ist die CI rot, prüfen, ob die neue Version
-   der Grund ist, und das im Bericht sagen), Aufgeräumt (Schritt 6a), Probleme. Den Bericht immer schreiben – auch wenn nichts zu
+   der Grund ist, und das im Bericht sagen), Aufgeräumt (Schritt 6a), Probleme. Je geplantem Unteragenten eine Zeile:
+   gestartet hh:mm oder nicht gestartet mit Grund (Fable 6.12.2026). Den Bericht immer schreiben – auch wenn nichts zu
    tun war oder alles gescheitert ist.
 7. Vorher auf alle noch laufenden Unteragenten warten (Designer und andere): erst
    wenn jeder sein Ergebnis geliefert hat und du die Ergebnisdateien und

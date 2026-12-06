@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3432">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3433">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,12 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.43.3
+
+- **Today pane**: the event list always shows the next two weeks from the selected day, also past the end of the month, so on the last day of a month the events of tomorrow and the following days appear
+- **Today pane**: sliding the pane in and out no longer makes the search field and toolbar buttons jump at the end, the shadow at the edge of the message slides along, and "No Message Selected" stays centered
+- **Sidebar**: Calendar, Tasks, Address Book and Settings use the same rows as Mail, with 32 px rows, the same rounded selection and hover, and 22 px icons; the Settings sidebar has the same width as the others
 
 ## What's new in 3.43.2
 

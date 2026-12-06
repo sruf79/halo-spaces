@@ -13,6 +13,10 @@
 # Abbruch, wenn neon offene Aufträge hat (tests/neon-stand.sh), die CI auf neon
 # läuft (Runner.Worker), die Tagesroutine läuft (tagesroutine.lock) oder es
 # zwischen 01:20 und 09:00 Wiener Zeit ist (Nachtlauf, Push-Sperre).
+# Rückweg immer (Maintainer 6.12.2026, ENTSCHEIDUNGEN.md S14): --zurueck --jetzt läuft
+# ohne diese Vorprüfung und nennt ihre Gründe nur als Hinweis; für --jetzt (Umstellung)
+# und jedes --trocken gilt sie weiter.
+# Test: zsh tests/neon_umstellen_test.zsh (Ersatz für launchctl, HALO_NU_PLIST, HALO_NU_SICHERUNG).
 emulate -L zsh
 setopt pipe_fail
 
@@ -124,7 +128,12 @@ diff -u --label "$PLIST (jetzt)" --label "$PLIST (danach)" $PLIST $NEU
 print -r -- "-- launchctl, in dieser Reihenfolge (nur dieser Dienst)"
 print -l "  "${^BEFEHLE}
 print -r -- "-- Vorprüfung"
-if (( ${#GRUENDE} )); then
+# Rückweg immer: --zurueck --jetzt übergeht die Vorprüfung (Gründe nur als Hinweis)
+RUECKWEG=0; (( ZURUECK && JETZT )) && RUECKWEG=1
+if (( ${#GRUENDE} && RUECKWEG )); then
+  for g in $GRUENDE; do print "  HINWEIS: $g"; done
+  print "  Rückweg immer: Vorprüfung übergangen (ENTSCHEIDUNGEN.md S14)"
+elif (( ${#GRUENDE} )); then
   for g in $GRUENDE; do print "  ABBRUCH: $g"; done
 else
   print "  OK: keine offenen Aufträge, keine CI, keine Tagesroutine, Zeit $(TZ=Europe/Vienna date +%H:%M) Wiener Zeit"
@@ -135,7 +144,7 @@ if (( TROCKEN )); then
   (( ${#GRUENDE} )) && exit 3
   exit 0
 fi
-if (( ${#GRUENDE} )); then
+if (( ${#GRUENDE} && ! RUECKWEG )); then
   print -u2 "ABGEBROCHEN: Vorprüfung nicht bestanden, nichts geändert"
   exit 3
 fi

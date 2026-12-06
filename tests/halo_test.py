@@ -26707,10 +26707,14 @@ Neu
           if (!root.containsChildNamed("Suchtest")) { root.createSubfolder("Suchtest", null); await bis(() => root.containsChildNamed("Suchtest"), "Ordner Suchtest angelegt", 3000); await ruhig(800); }
           const f = root.getChildNamed("Suchtest"); const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
           const mail = (n, date, subject, body) => `From: Shop <shop@example.invalid>\r\nTo: Halo <h@example.invalid>\r\nSubject: ${subject}\r\nDate: ${date}\r\nMessage-ID: <halo-search-${n}@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${body}\r\n`;
+          // „12.10“ ohne Jahr sucht das letzte vergangene Vorkommen (searchDate): die Testmails liegen im Jahr dieses
+          // Vorkommens, sonst fand die Suche ab dem 12.10.2027 (Datumsreihe: Schalttag, Ende der Sommerzeit) die Mail
+          // vom 12.10.2026 nicht mehr; Wochentag weggelassen (im Kopf freigestellt), damit er zu jedem Jahr passt
+          const now = new Date(), year = now >= new Date(now.getFullYear(), 9, 12) ? now.getFullYear() : now.getFullYear() - 1;
           if (!f.getTotalMessages(false)) {
-            lf.addMessage(mail(1, "Thu, 15 Oct 2026 16:30:00 +0200", "Versendet: Paket", "Lieferung am 12.10 erfolgt, danke."));
-            lf.addMessage(mail(2, "Mon, 12 Oct 2026 09:00:00 +0200", "Rechnung Oktober", "Ihre Rechnung."));
-            lf.addMessage(mail(3, "Tue, 13 Oct 2026 09:00:00 +0200", "Ganz anderes Thema", "Nichts zu sehen."));
+            lf.addMessage(mail(1, `15 Oct ${year} 16:30:00 +0200`, "Versendet: Paket", "Lieferung am 12.10 erfolgt, danke."));
+            lf.addMessage(mail(2, `12 Oct ${year} 09:00:00 +0200`, "Rechnung Oktober", "Ihre Rechnung."));
+            lf.addMessage(mail(3, `13 Oct ${year} 09:00:00 +0200`, "Ganz anderes Thema", "Nichts zu sehen."));
             await bis(() => f.getTotalMessages(false) >= 3, "Testmails in Suchtest gespeichert", 4000); await ruhig(1000);
           }
           const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 3, "Ordner Suchtest angezeigt", 5000); await ruhig(1000);

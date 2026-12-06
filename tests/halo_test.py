@@ -21217,6 +21217,14 @@ def run_checks(m, version, profile, results):
             if (f && !f.isServer) { vorher = { uri: f.URI, sel: a3.threadTree?.selectedIndex ?? -1 }; a3.displayFolder(f.server.rootFolder.URI); await until(() => a3.gFolder?.isServer, 5000); await ruhig(800); } }
           const aufgaben = async () => { tm.openTab("tasks", {}); await ruhig(1500); };
           for (const b of [1100, 1200]) await fall("tasks " + b, aufgaben, b);
+          // Teiler vor der Pane (#today-splitter) 6 px breit im Fluss wie in der Linux-CI (macOS: 1 px): er lag beim
+          // Ausblenden bis zum Ende im Fluss, die Vorberechnung rechnete mit ihm, und am Ende rückte „+“ (new-event)
+          // um seine Breite nach (Linux-CI 4.12. Lauf 47332078705: 6 px, macOS 1 px)
+          await fall("tasks 1200 teiler6", aufgaben, 1200, async () => {
+            const uri = "data:text/css," + encodeURIComponent("#today-splitter { min-width: 6px !important; width: 6px !important; margin-inline: 0 !important; }");
+            w.windowUtils.loadSheetUsingURIString(uri, w.windowUtils.USER_SHEET); await ruhig(600);
+            const s = d.getElementById("today-splitter")?.getBoundingClientRect(); out.teiler = s ? Math.round(s.width) : null;
+            return () => w.windowUtils.removeSheetUsingURIString(uri, w.windowUtils.USER_SHEET); });
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           await toMail(); await ruhig(600);
           for (let b = 1100; b <= 1220; b += 60) await fall("mail " + b, async () => {}, b);
@@ -21251,7 +21259,7 @@ def run_checks(m, version, profile, results):
         ok = all(res[f]["breite"] <= int(f.split()[1]) + 2 for f in faelle) and all(res[f]["aus"]["open"] is False and res[f]["ein"]["open"] is True
                  and all(res[f][p]["steps"] >= 4 and res[f][p]["nach"] <= 1 for p in ("aus", "ein")) for f in faelle)
         return ok, f"{res}"
-    check("Today-Pane: bei schmalen Fenstern (Aufgaben 1100/1200 px, Mail 1100–1220 px) und abweichender Breite der Pane springen Suchfeld und Knöpfe der Leiste am Ende des Ein-/Ausblendens nicht nach", today_end_breiten, results)
+    check("Today-Pane: bei schmalen Fenstern (Aufgaben 1100/1200 px, Mail 1100–1220 px), breiterem Teiler vor der Pane und abweichender Breite der Pane springen Suchfeld und Knöpfe der Leiste am Ende des Ein-/Ausblendens nicht nach", today_end_breiten, results)
 
     def drag_hide():
         # Trennlinien zuziehen: Kalender-Seitenleiste verschwindet schon beim Ziehen (ohne Animation) und kommt mit der

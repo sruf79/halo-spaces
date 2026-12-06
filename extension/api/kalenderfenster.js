@@ -1366,6 +1366,14 @@ class EnhancerKalender {
     panel.style.setProperty("overflow", "visible", "important");
     panel.style.setProperty("clip-path", panelRtl ? `inset(${topPad} ${startPad} 0 0)` : `inset(${topPad} 0 0 ${startPad})`, "important");
     panel.style.setProperty("min-width", "0px", "important");
+    // Ausblenden: Thunderbirds Teiler vor der Pane (#today-splitter) lag die ganze Bewegung über noch im Fluss am
+    // rechten Rand und verschwand erst mit dem Kommando am Ende – die Vorberechnung der Endlage (sideEdgesNow,
+    // offsetsNow) rechnete mit seiner Breite, und am Ende rückten Liste, „+“ und Knöpfe um sie nach (Aufgaben
+    // 1200 px: macOS 1 px, Linux-CI 6 px). Er ist durchsichtig und liegt dann ohnehin nicht an der Kante der Pane:
+    // schon jetzt aus dem Fluss nehmen, am Ende zurück (Thunderbird blendet ihn mit der Pane aus)
+    const splitterEl = showing ? null : d.getElementById("today-splitter");
+    const splitterSaved = splitterEl ? [splitterEl.style.getPropertyValue("display"), splitterEl.style.getPropertyPriority("display")] : null;
+    splitterEl?.style.setProperty("display", "none", "important");
     // Neuanordnung je Bild eingrenzen (Mail): Die Breite der Pane (absolut in #tabmail-container) und Suchfeld bzw.
     // Fläche oben in der Toolbar ändern sich in jedem Bild; ohne Grenze ordnete Thunderbird dafür jedes Mal das
     // Fenster vom Wurzelelement an neu an (rund 280 Rahmen je Bild im Hauptfenster). „contain: size layout“ macht
@@ -1575,6 +1583,11 @@ class EnhancerKalender {
         }
       }
       kids.forEach(k2 => k2.style.removeProperty("min-width"));
+      if (splitterSaved?.[0]) {
+        splitterEl.style.setProperty("display", ...splitterSaved);
+      } else {
+        splitterEl?.style.removeProperty("display");
+      }
       if (savedBox) {
         box.style.setProperty("position", savedBox);
       } else {

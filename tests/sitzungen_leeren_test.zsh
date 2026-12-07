@@ -511,5 +511,6 @@ pruefe "Wächter: meldet an neon, nicht aufs iPhone" '! sed -n "/^  RC_VERBUNDEN
 
 pruefe "Dienstvorlage ist Trockenlauf (kein --scharf)" '! grep -q -- "<string>--scharf" $HIER/at.halo-spaces.sitzungen-leeren.plist && plutil -lint $HIER/at.halo-spaces.sitzungen-leeren.plist'
 pruefe "Startart tmux steht im Remote-Control-Skript und ist nicht Standard" 'grep -q "HALO_RC_ART:-server" $HIER/mac-remote-control.sh && zsh -n $HIER/mac-remote-control.sh'
+pruefe "CLAUDE.md-Vorlagen von director, orga und inspector nennen ihre Datei der offenen Fragen" 'for r in director orga inspector; do grep -q "~/halo-nacht/$r-offene-fragen.md lesen" $HIER/mac-remote-control.sh || exit 1; done'
 
 exit $FEHLER

@@ -523,6 +523,12 @@ Ordner: Diese Sitzung bleibt in ihrem Ordner $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln. Nach einem
 versehentlichen Wechsel sofort zurück.
 
+Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
+~/halo-nacht/director-offene-fragen.md lesen, falls die Datei besteht: dort sichert das
+automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
+Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
+Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
+
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
 Namen), nie aus dem Gedächtnis. Ist die Kennung nicht lesbar, das sagen.
@@ -708,6 +714,12 @@ sonst mit dem Datum des Briefs nennen.
 Ordner: Diese Sitzung bleibt in ihrem Ordner $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln. Nach einem
 versehentlichen Wechsel sofort zurück.
+
+Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
+~/halo-nacht/orga-offene-fragen.md lesen, falls die Datei besteht: dort sichert das
+automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
+Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
+Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -903,6 +915,12 @@ sonst mit dem Datum des Briefs nennen.
 Ordner: Diese Sitzung bleibt in ihrem Ordner $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln. Nach einem
 versehentlichen Wechsel sofort zurück.
+
+Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
+~/halo-nacht/inspector-offene-fragen.md lesen, falls die Datei besteht: dort sichert das
+automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
+Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
+Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den

@@ -162,4 +162,25 @@ with tempfile.TemporaryDirectory() as t:
           falsch == ("Board-Eintrag", "PVTI_listeA")
           and tb.aufgabe_von("PVTI_listeA", "nachtlauf", False, "x") == ("Lauf nachtlauf", ""))
 
+    # Zuordnung nach Arbeitsordner, Titel schlägt Ordner, wecker gegen push
+    def art(erste="Hallo", cwd="/x/anders", ti="", sid="s"):
+        return tb.sitzung_art({"id": sid, "cwd": cwd, "titel": ti, "erste": erste}, {})
+    for ordner, soll in [("halo-designer", "designer"), ("halo-director", "director"), ("halo-orga", "orga"),
+                         ("halo-inspector", "inspector"), ("halo-comms", "comms"), ("halo-github", "comms"),
+                         ("halo-board", "neon-board"), ("halo-tagesroutine", "tagesroutine")]:
+        check("Ordner " + ordner + " → " + soll, art(cwd="/h/" + ordner + "/") == soll, art(cwd="/h/" + ordner))
+    check("Titel schlägt Ordner (Art neon, Name director)", art(cwd="/h/halo-orga", ti="neon") == "neon"
+          and tb.sitzung_name("director", "orga") == "director")
+    check("Ordner ohne Treffer bleibt sonstige", art(cwd="/h/halo-sonst") == "sonstige")
+    check("Ordner greift nach Auftragsmarke und Lauf-Log",
+          art("Unbeaufsichtigter Nachtlauf", cwd="/h/halo-orga") == "nachtlauf"
+          and tb.sitzung_art({"id": "L", "cwd": "/h/halo-orga", "titel": "", "erste": ""}, {"L": "rundgang"}) == "rundgang")
+    check("Sitzungsname je Ordner-Art", tb.sitzung_name("", "tagesroutine") == "tagesroutine"
+          and tb.sitzung_name("tagesroutine", "sonstige") == "tagesroutine")
+    pre = "Aufgabe ohne Rückfrage: Lade bei Bedarf mit ToolSearch die Werkzeuge. Schicke:\n"
+    check("wecker: Hilfsaufruf mit Wecker (Leitstand)", art(pre + "Wecker (Leitstand) 10:00: neon …") == "wecker")
+    check("push: Hilfsaufruf ohne Wecker bleibt push", art(pre + "PUSH: CI rot") == "push")
+    check("Wecker-Text ohne Hilfsaufruf-Anfang ist nicht wecker", art("Wecker (Leitstand) 10:00") == "sonstige")
+    check("ARTEN kennt wecker und tagesroutine", "wecker" in tb.ARTEN and "tagesroutine" in tb.ARTEN)
+
 sys.exit(1 if fehler else 0)

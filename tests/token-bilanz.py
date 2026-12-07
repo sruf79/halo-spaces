@@ -30,7 +30,9 @@ Unteragent gehört zur Art seiner Hauptsitzung):
                  „Unbeaufsichtigte Wochenprüfung“, „Unbeaufsichtigte Doku-Prüfung“
                  bzw. „Unbeaufsichtigter Design-Rundgang“ (Auftragstexte)
   4. push        erste Eingabe beginnt mit „Aufgabe ohne Rückfrage: Lade bei
-                 Bedarf“ (push() in tests/lauf-hilfen.zsh, haiku)
+                 Bedarf“ (push() in tests/lauf-hilfen.zsh, haiku); enthält sie
+                 „Wecker (Leitstand)“, ist es die Art wecker (Wecker-Meldung an
+                 eine Sitzung), sonst push (iPhone-Meldung)
   5. github-komm erste Eingabe beginnt mit <scheduled-task name="halo-github-
                  kommunikation" oder Sitzungsname enthält „GitHub-Kommunikation“
                  bzw. „github.comm“
@@ -41,7 +43,11 @@ Unteragent gehört zur Art seiner Hauptsitzung):
                  <cross-session-message> oder leer ist (Remote Control nach
                  /clear bzw. Verdichtung); Hand-Sitzungen mit eigenem Text bleiben
                  sonstige
-  7. sonstige    alles andere (von Hand gestartete Sitzungen, Sitzungen anderer
+  7. Ordner      Arbeitsordner (cwd) endet auf halo-designer designer, halo-director
+                 director, halo-orga orga, halo-inspector inspector, halo-comms oder
+                 halo-github comms, halo-tagesroutine tagesroutine (Titel gewinnt
+                 vorher; greift erst vor „sonstige“)
+  8. sonstige    alles andere (von Hand gestartete Sitzungen, Sitzungen anderer
                  Ordner, Unteragenten ohne Hauptdatei)
 Sitzungsname = letzter Eintrag „custom-title“ der Datei, sonst der Name der
 noch laufenden Sitzung aus ~/.claude/sessions/<pid>.json (neon heißt dort
@@ -107,13 +113,17 @@ HOME = os.path.expanduser("~")
 PROJEKTE = os.path.join(HOME, ".claude", "projects")
 LOGS = os.path.join(HOME, "halo-nacht")
 STANDARD_JSON = os.path.join(HOME, "halo-aufgaben", "token-kennzahlen.json")
-LAUFARTEN = ("nachtlauf", "wochenpruefung", "dokupruefung", "rundgang", "github-komm", "push")
-ROLLEN = ("director", "designer", "orga", "inspector", "comms", "neon-board", "neon")
+LAUFARTEN = ("nachtlauf", "wochenpruefung", "dokupruefung", "rundgang", "github-komm", "push", "wecker")
+ROLLEN = ("director", "designer", "orga", "inspector", "comms", "tagesroutine", "neon-board", "neon")
+ORDNER_ARTEN = [("halo-designer", "designer"), ("halo-director", "director"), ("halo-orga", "orga"),
+                ("halo-inspector", "inspector"), ("halo-comms", "comms"), ("halo-github", "comms"),
+                ("halo-tagesroutine", "tagesroutine")]
 BOARD_RE = re.compile(r"PVTI_[A-Za-z0-9_-]+")
 TERMIN_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 TOP_AUFGABEN = 15
 ARTEN = ["nachtlauf", "wochenpruefung", "dokupruefung", "rundgang",
-         "github-komm", "neon", "neon-board", "push", "sonstige"]
+         "github-komm", "neon", "neon-board", "push", "wecker",
+         "designer", "director", "orga", "inspector", "comms", "tagesroutine", "sonstige"]
 FELDER = ["input_tokens", "output_tokens",
           "cache_creation_input_tokens", "cache_read_input_tokens"]
 KURZ = {"input_tokens": "Eingabe", "output_tokens": "Ausgabe",
@@ -216,7 +226,7 @@ def sitzung_art(meta, log_arten):
         if marke in erste:
             return art
     if erste.startswith("Aufgabe ohne Rückfrage: Lade bei Bedarf"):
-        return "push"
+        return "wecker" if "Wecker (Leitstand)" in erste else "push"
     if (erste.startswith('<scheduled-task name="halo-github-kommunikation"')
             or "GitHub-Kommunikation" in titel or "github.comm" in titel):
         return "github-komm"
@@ -228,6 +238,10 @@ def sitzung_art(meta, log_arten):
     if not titel and cwd.rstrip("/").endswith("halo-spaces") and (
             not erste.strip() or erste.startswith(NEON_ANFAENGE)):
         return "neon"
+    ende = cwd.rstrip("/")
+    for suffix, art in ORDNER_ARTEN:
+        if ende.endswith(suffix):
+            return art
     return "sonstige"
 
 

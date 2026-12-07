@@ -1235,6 +1235,10 @@ thunderbird_aktualisieren() {
 #      kein neueres Release → einmal Hinweis an neon und director
 #   Sp Tagesroutine wartet länger als 60 Min. ohne Claude (Zeile „Wartezeit ohne Claude bis …“), Mac mini frei und seither
 #      keine Sparmodus-Arbeit → einmal am Tag Hinweis an neon (zählt nicht zu den Anstößen)
+#   Blind: neon-Sitzung nicht gefunden oder Tagesroutine-Log unlesbar → je Tag einmal Zeile im wecker.log und Meldung in
+#      handeln.log (Morgenbrief), kein iPhone, kein Abbruch. (Probe: HALO_WECKER_NEON_FEHLT=1|0, HALO_HANDELN_LOG)
+#   S wird von diesem Wecker-Lauf selbst geprüft; gesetzt wird release-urteil.txt vom director per release_urteil_setzen
+#      (bisher ohne Aufruf in einem Ablauf: Vorschlag im Bericht, kein neuer Dienst).
 # Ruhe für A, S, Sp: 21:30–09:00; für A zusätzlich an Probetagen des Tag-Release 12:45 bis zu dessen Ende (spätestens 16:00),
 # solange release.sh/publish.sh läuft und solange die letzte Zeile der Tagesroutine „warte: Claude-Sitzung“ ist.
 # Vermerk VOR dem Senden in ~/halo-nacht/wecker-stand.tsv („<Datum> <Art> <Schlüssel> <HH:MM>“, Tab), Protokoll
@@ -1305,6 +1309,16 @@ probe = "2026-12-03" <= tag <= "2026-12-09"
 mittag = probe and 12 * 60 + 45 <= minute < 16 * 60 and e.get("W_TR_ENDE") != "1"
 trlog = lies(e.get("W_TR_LOG"))
 tr_letzte = trlog[-1] if trlog else ""
+# Nichts gefunden: neon-Sitzung fehlt oder Tagesroutine-Log unlesbar → je Tag einmal Zeile im Wecker-Protokoll und Meldung
+# für den Morgenbrief (handeln.log), kein iPhone, der Wecker läuft weiter
+_trp = e.get("W_TR_LOG") or ""
+_fehlt = []
+if e.get("W_NEON_FEHLT") == "1": _fehlt.append("Sitzung neon nicht gefunden")
+if _trp and os.path.exists(_trp) and not os.access(_trp, os.R_OK): _fehlt.append("Tagesroutine-Log unlesbar")
+if _fehlt and not hat("blind", tag):
+    vermerk("blind", tag)
+    aus.append(("log", "Wecker blind: " + ", ".join(_fehlt) + "; Anstöße an neon unsicher"))
+    aus.append(("handeln", "Wecker blind: " + ", ".join(_fehlt) + " (Leitstand), Anstöße an neon unsicher; bitte prüfen"))
 # --- Termine ---
 termine = []
 unlesbar = []
@@ -1400,11 +1414,19 @@ wecker_pruefen() {
   [[ -n $frei ]] || { BELEGT_OHNE_REPO=1 REPO=$repo belegt >/dev/null && frei=0 || frei=1 }
   [[ -e $n/$tag-tag-release.erg ]] || grep -qs -e 'Tag-Release: fällt heute aus' -e 'kein Tag-Release' $trlog && trende=1
   [[ -n $rz ]] || rz=$(git -C $repo for-each-ref --sort=-creatordate --count=1 --format='%(creatordate:unix)' 'refs/tags/v*' 2>/dev/null)
-  W_STAND=${HALO_WECKER_STAND:-$n/wecker-stand.tsv} W_TERMINE=$(termine_datei) W_TR_LOG=$trlog W_NEON_MIN=$(neon_untaetig_min) \
+  local nfehlt=0
+  [[ -n ${HALO_WECKER_NEON_MIN+x} ]] || sitzung_datei neon >/dev/null || nfehlt=1
+  [[ -n ${HALO_WECKER_NEON_FEHLT:-} ]] && nfehlt=$HALO_WECKER_NEON_FEHLT
+  W_NEON_FEHLT=$nfehlt W_STAND=${HALO_WECKER_STAND:-$n/wecker-stand.tsv} W_TERMINE=$(termine_datei) W_TR_LOG=$trlog W_NEON_MIN=$(neon_untaetig_min) \
   W_RELEASE=$rel W_TR_ENDE=$trende W_MAC_FREI=$frei W_URTEIL=$n/release-urteil.txt W_RELEASE_ZEIT=$rz W_MAX=$WECKER_MAX_ANSTOESSE \
     python3 -X utf8 -I -c $WECKER_PY 2>>$wlog | while IFS=$'\t' read -r ziel text; do
     text=${text//$'\x1f'/$'\n'}
     if [[ $ziel == log ]]; then print -r -- "$(zeit) $text" >> $wlog; continue; fi
+    if [[ $ziel == handeln ]]; then   # Morgenbrief-Meldung, Format wie push(…, handeln); nie aufs iPhone
+      local hlog=${HALO_HANDELN_LOG:-$HOME/halo-nacht/handeln.log}
+      mkdir -p ${hlog:h} 2>/dev/null; print -r -- "$(zeit) wecker $text" >> $hlog
+      print -r -- "$(zeit) $modus handeln.log: $text" >> $wlog; continue
+    fi
     if [[ $modus == an ]]; then
       HALO_NEON_SITZUNG=$ziel an_neon "$text" wecker >/dev/null && r=gesendet || r="nicht zugestellt"
     else r="würde senden (Probe, nur mitschreiben)"; fi

@@ -207,6 +207,25 @@ pruefe "unlesbar: je Zeile und Tag nur einmal" '(( $(zahl "kaputt ohne Tabs") ==
 HALO_JETZT=2026-12-06T10:05+01:00 wecker_pruefen $T
 pruefe "unlesbar: am nächsten Tag wieder" '(( $(zahl "kaputt ohne Tabs") == 2 ))'
 
+# --- Blind: neon nicht gefunden / Log unlesbar ---
+neu 2026-12-05T10:00+01:00
+export HALO_HANDELN_LOG=$T/n/handeln.log HALO_WECKER_NEON_FEHLT=1
+wecker_pruefen $T; HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
+pruefe "blind: neon nicht gefunden, eine Zeile im wecker.log je Tag" '(( $(zahl "gefunden; Anstöße an neon unsicher") == 1 ))'
+pruefe "blind: eine Meldung in handeln.log, Format Zeit wecker Text" '(( $(grep -c " wecker Wecker blind: Sitzung neon" $HALO_HANDELN_LOG) == 1 ))'
+HALO_JETZT=2026-12-06T10:05+01:00 wecker_pruefen $T
+pruefe "blind: am nächsten Tag wieder" '(( $(grep -c " wecker Wecker blind" $HALO_HANDELN_LOG) == 2 ))'
+neu 2026-12-05T10:00+01:00
+export HALO_HANDELN_LOG=$T/n/handeln.log HALO_WECKER_NEON_FEHLT=0
+: > $T/n/2026-12-05-tagesroutine.log; chmod 000 $T/n/2026-12-05-tagesroutine.log
+wecker_pruefen $T; chmod 600 $T/n/2026-12-05-tagesroutine.log
+pruefe "blind: Tagesroutine-Log unlesbar" '(( $(grep -c "Tagesroutine-Log unlesbar" $HALO_HANDELN_LOG) == 1 )) || [[ $(id -u) == 0 ]]'
+neu 2026-12-05T10:00+01:00
+export HALO_HANDELN_LOG=$T/n/handeln.log HALO_WECKER_NEON_FEHLT=0
+wecker_pruefen $T
+pruefe "blind: neon gefunden, nichts gemeldet" '[[ ! -e $HALO_HANDELN_LOG ]] && (( $(zahl "Wecker blind") == 0 ))'
+unset HALO_WECKER_NEON_FEHLT
+
 # --- sitzung_datei ---
 mkdir -p $T/s $T/p/-Users-x-halo-spaces
 print -r -- "{\"pid\": $$, \"sessionId\": \"abc\", \"cwd\": \"/Users/x/halo-spaces\", \"name\": \"neon\", \"updatedAt\": 1}" > $T/s/1.json

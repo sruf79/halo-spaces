@@ -100,6 +100,18 @@ lauf --scharf
 pruefe "erst kurz ruhig: wartet" '! getippt'
 HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
 pruefe "erst kurz ruhig bis Fensterende: Grund im Protokoll" 'zeile "übersprungen orga erst seit 5 min ruhig"'
+gz() { grep -q -- "$1" $T/n/sitzungen-leeren-gruende.log 2>/dev/null }
+neu; sitz orga idle 300
+lauf --scharf
+pruefe "Grund je Lauf: wartende Sitzung bekommt eine Zeile mit Grund, Protokoll bleibt leer" 'gz "orga übersprungen erst seit 5 min ruhig.* (nächster Versuch in 30 Minuten)" && [[ ! -s $T/n/sitzungen-leeren.log ]]'
+neu; sitz orga idle 3600
+lauf
+pruefe "Grund je Lauf: Trockenlauf mit TROCKEN und würde leeren" 'gz " TROCKEN orga würde leeren alle Bedingungen erfüllt"'
+lauf
+pruefe "Grund je Lauf: zweiter Lauf am Tag nennt den Grund statt zu schweigen" 'gz "orga übersprungen heute schon erledigt"'
+neu; sitz orga idle 3600
+lauf --scharf
+pruefe "Grund je Lauf: scharf geleert mit Kennungen" 'gz " orga geleert alle Bedingungen erfüllt, Kennung 11111111 -> 22222222" && ! gz TROCKEN'
 neu; sitz orga idle 3600; mkdir -p $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents; : > $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents/a.jsonl
 lauf --scharf
 pruefe "Unteragent schrieb gerade: wartet" '! getippt'

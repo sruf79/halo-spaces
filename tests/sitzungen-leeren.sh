@@ -48,6 +48,8 @@
 # hook-start.log unter 8000 Bytes, ohne Hook CLAUDE.md im Ordner); alte und neue
 # Kennung in sitzungen-leeren-gespraeche.tsv. Die Abfrage beim Server (Bedingung 9:
 # status_bucket, needs_action) ist nicht gebaut; „unread“ zählt nicht (B7).
+# Grund je Lauf: ~/halo-nacht/sitzungen-leeren-gruende.log, je Lauf und Sitzung eine Zeile
+# (geleert / würde leeren / übersprungen / FEHLER, mit Grund).
 # Protokoll ~/halo-nacht/sitzungen-leeren.log, je Tag und Sitzung eine Zeile
 # „geleert <Name> …“ oder „übersprungen <Name> <Grund>“ (Trockenlauf: davor
 # „TROCKEN“, eigene Marke, nichts in uebersprungen.log). Kein iPhone-Push und
@@ -81,6 +83,7 @@ STAND_ALTER=${HALO_LEEREN_STAND_ALTER:-86400}
 GRENZE=${HALO_LEEREN_GRENZE:-8000}   # Starttext höchstens so groß (Freigabe des Maintainers 1.12.2026 08:45, unter 8 KB)
 HOOK_LOG=${HALO_HOOK_START_LOG:-$DIR/hook-start.log}   # Startzeilen von tests/neon-hook.sh   # „Stand: angenommen“ hält nur so lange auf (Sekunden)
 LOG=$DIR/sitzungen-leeren.log
+GRUENDE=$DIR/sitzungen-leeren-gruende.log   # je Lauf und Sitzung eine Zeile mit Grund (director 7.12.2026)
 PAUSEN_SITZUNG=$DIR/sitzungen-leeren-pausen.txt   # Pause je Sitzung nach einem Fehler
 mkdir -p $DIR
 source ${0:A:h}/lauf-hilfen.zsh      # zeit, log, pause_aktiv
@@ -406,6 +409,12 @@ fehler_melden() {   # <Name> <Text>
     log "FEHLER $1: Meldung an neon nicht zugestellt (liegt als Auftrag in neon-stand.md)"
 }
 
+# Je Lauf und Sitzung eine Zeile „Zeit [TROCKEN ]Name Ergebnis Grund“ (Ergebnis: geleert, würde leeren, übersprungen,
+# FEHLER); das Protokoll sitzungen-leeren.log behält sein Format (je Tag und Sitzung eine Zeile)
+grund_zeile() {   # <Name> <Ergebnis> <Grund>
+  print -r -- "$(zeit) ${vor}$1 $2 $3" >> $GRUENDE
+}
+
 hauptlauf() {
   local z tag hhmm wt h ende name grund marke rc vor=
   z=(${=$(jetzt)}); tag=$z[1]; hhmm=$z[2]; wt=$z[3]; h=${hhmm%%:*}; JETZT=($z)
@@ -414,19 +423,21 @@ hauptlauf() {
   ende=12; (( wt == 6 )) && ende=16
   for name in $SITZUNGEN; do
     marke=$DIR/leeren-$name.heute; [[ -z $SCHARF ]] && marke+=.trocken
-    [[ -r $marke && $(<$marke) == $tag* ]] && continue
-    sitzung_pausiert $name >/dev/null && continue   # nach einem Fehler: wartet auf neon
+    if [[ -r $marke && $(<$marke) == $tag* ]]; then grund_zeile $name übersprungen "heute schon erledigt ($(<$marke))"; continue; fi
+    if sitzung_pausiert $name >/dev/null; then grund_zeile $name übersprungen "Pause der Sitzung: $(sitzung_pausiert $name)"; continue; fi   # nach einem Fehler: wartet auf neon
     grund=$(sitzung_grund $name $tag $wt $h)
     INFO=(${=$(sitzung_info $name)})
     if (( 10#$h >= ende )); then       # Zeitfenster vorbei: einmal vermerken
       log "${vor}übersprungen $name ${grund:-Zeitfenster bis $ende:00 vorbei}"
+      grund_zeile $name übersprungen "${grund:-Zeitfenster bis $ende:00 vorbei} (Fenster zu)"
       [[ -n $SCHARF ]] && print -r -- "$(zeit) ÜBERSPRUNGEN sitzungen-leeren $name: ${grund:-Zeitfenster bis $ende:00 vorbei}" >> $UEBERSPRUNGEN_LOG
       print -r -- "$tag ausgelassen" > $marke
       continue
     fi
-    [[ -n $grund ]] && continue        # nächster Versuch in 30 Minuten
+    if [[ -n $grund ]]; then grund_zeile $name übersprungen "$grund (nächster Versuch in 30 Minuten)"; continue; fi
     if [[ -z $SCHARF ]]; then
       log "TROCKEN würde leeren $name (Gespräch ${INFO[2][1,8]}, ruhig seit $((INFO[4] / 60)) min)${${INFO[6]:#tmux}:+ – läuft noch in der alten Startart, leeren erst nach der Umstellung möglich}"
+      grund_zeile $name "würde leeren" "alle Bedingungen erfüllt, ruhig seit $((INFO[4] / 60)) min${${INFO[6]:#tmux}:+, Startart ${INFO[6]} (leeren erst nach der Umstellung möglich)}"
       print -r -- "$tag trocken" > $marke
       continue
     fi
@@ -436,11 +447,14 @@ hauptlauf() {
     # den Verlauf zurückbringt, klärt erst die Probe (docs/sitzungen-leeren.md)
     [[ -n $NEU ]] && print -r -- "$(zeit)	$name	$INFO[2]	$NEU	$INFO[5]" >> $DIR/sitzungen-leeren-gespraeche.tsv
     case $rc in
-      (0) log "geleert $name (Gespräch ${INFO[2][1,8]} -> ${NEU[1,8]}, ruhig seit $((INFO[4] / 60)) min)"
+      (0) grund_zeile $name geleert "alle Bedingungen erfüllt, Kennung ${INFO[2][1,8]} -> ${NEU[1,8]}"
+          log "geleert $name (Gespräch ${INFO[2][1,8]} -> ${NEU[1,8]}, ruhig seit $((INFO[4] / 60)) min)"
           print -r -- "$tag geleert" > $marke ;;
-      (2) print -r -- "$tag geleert, Nachprüfung gescheitert" > $marke
+      (2) grund_zeile $name FEHLER "geleert, Nachprüfung gescheitert: $NACH"
+          print -r -- "$tag geleert, Nachprüfung gescheitert" > $marke
           fehler_melden $name "geleert (Gespräch ${INFO[2][1,8]} -> ${NEU[1,8]}), aber Nachprüfung gescheitert: $NACH" ;;
-      (*) fehler_melden $name "/clear getippt, aber die Kennung des Gesprächs blieb ${INFO[2][1,8]}" ;;
+      (*) grund_zeile $name FEHLER "Kennung des Gesprächs blieb ${INFO[2][1,8]}"
+          fehler_melden $name "/clear getippt, aber die Kennung des Gesprächs blieb ${INFO[2][1,8]}" ;;
     esac
   done
   exit 0

@@ -294,6 +294,10 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   und Wünsche des Maintainers). Ist ein erster Teil veröffentlicht, mit Notiz „Rest: …“ zurück auf Todo
   (Maintainer 2.12.2026). Unfertiges am Ende mit Notiz zurück auf Todo; solange der Schalter der
   Umbau-Woche (`~/halo-nacht/umbau-woche.txt`) steht, stattdessen „Pausiert“.
+- **Verwandte Einträge nach jedem Release:** neon-board sucht nach jedem Release zu jedem erledigten Eintrag die verwandten
+  offenen Einträge (gleicher Fehler, gleiche Stelle, gleiches GitHub-Issue). Ist deren Soll durch die Korrektur nachweislich
+  erfüllt, schließt neon-board sie mit Verweis (Done heißt archivieren); sonst Notiz „vermutlich mit <Version> erledigt,
+  prüfen“ (Maintainer 7.12.2026, `ENTSCHEIDUNGEN.md`; Ablauf nach dem Release: `docs/release.md`).
 - **Entscheidungen des Maintainers wörtlich:** mit Zitat und Herkunft eintragen (neu auch in
   `ENTSCHEIDUNGEN.md`), nie umschreiben; ändern oder aufheben nur mit neuem Zitat; eigene Deutungen
   kennzeichnen.

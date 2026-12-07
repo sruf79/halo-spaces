@@ -148,25 +148,24 @@ neu
 HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
 pruefe "Sitzung läuft nicht: übersprungen mit Grund" 'zeile "übersprungen orga Sitzung läuft nicht"'
 
-neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600
+neu; export HALO_LEEREN_SITZUNGEN=neon HALO_LEEREN_ZEIT="2026-12-01 07:30 2"; sitz neon idle 3600
 print -r -- "- #7 | 01.12. 08:00 | von Test | Probe | Stand: angenommen" > $T/a/neon-stand.md
 lauf --scharf
 pruefe "neon: offener Auftrag ohne Stand-Notiz hält auf" '! getippt'
 print -r -- "- #7 | 01.12. 08:00 | von Test | Probe | Stand: 09:00 Teil 1 fertig" > $T/a/neon-stand.md
 lauf --scharf
-pruefe "neon: Auftrag mit Stand-Notiz kommt über den Hook zurück, geleert" 'zeile "geleert neon"'
-neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600
+pruefe "neon (Fenster): auch ein Auftrag MIT Stand-Notiz hält auf (neon-stand.sh „keine offenen Aufträge“)" '! getippt'
+rm $T/a/neon-stand.md
+lauf --scharf
+pruefe "neon: keine offenen Aufträge, geleert" 'zeile "geleert neon"'
+neu; export HALO_LEEREN_SITZUNGEN=neon HALO_LEEREN_ZEIT="2026-12-01 07:30 2"; sitz neon idle 3600
 print -r -- "- #3 | 06.11. 08:00 | von Test | uralt | Stand: angenommen" > $T/a/neon-stand.md
-print -r -- "- #9 | 30.11. 08:00 | von Test | vom Vortag des Vortags | Stand: angenommen" >> $T/a/neon-stand.md
+print -r -- "- #10 | 30.11. 12:30 | von Test | gestern | Stand: angenommen" >> $T/a/neon-stand.md
 lauf --scharf
-pruefe "neon: „angenommen“ älter als 24 h hält nicht auf (B2)" 'zeile "geleert neon"'
-neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600
-print -r -- "- #10 | 30.11. 12:30 | von Test | gestern | Stand: angenommen" > $T/a/neon-stand.md
-lauf --scharf
-pruefe "neon: „angenommen“ von gestern (unter 24 h) hält auf" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 12:00 2" lauf --scharf
-pruefe "neon: Grund nennt die Nummer" 'zeile "übersprungen neon offener Auftrag in neon-stand.md ohne Stand-Notiz, jünger als 24 h: #10"'
-neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600; rm $T/repo/.claude/settings.json
+pruefe "neon (Fenster): auch alte „angenommen“ halten auf, nicht nur die unter 24 h" '! getippt'
+HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
+pruefe "neon: Grund im Protokoll nennt die Nummern" 'zeile "übersprungen neon Fenster verpasst (07:00 bis 09:00): neon hat offene Aufträge (neon-stand.sh zeige): #3 #10"'
+neu; export HALO_LEEREN_SITZUNGEN=neon HALO_LEEREN_ZEIT="2026-12-01 07:30 2"; sitz neon idle 3600; rm $T/repo/.claude/settings.json
 lauf --scharf
 pruefe "neon: ohne SessionStart-Hook kein Leeren" '! getippt'
 
@@ -200,7 +199,7 @@ pruefe "comms: nicht in der Stunde eines Laufs (9 Uhr)" '! getippt'
 HALO_LEEREN_ZEIT="2026-12-01 10:30 2" lauf --scharf
 pruefe "comms: danach geleert" 'zeile "geleert comms"'
 
-neu; export HALO_LEEREN_SITZUNGEN="orga neon"; sitz orga busy 60; sitz neon idle 3600
+neu; export HALO_LEEREN_SITZUNGEN="orga neon" HALO_LEEREN_ZEIT="2026-12-01 07:30 2"; sitz orga busy 60; sitz neon idle 3600
 lauf --scharf
 pruefe "mehrere Sitzungen: jede für sich" 'zeile "geleert neon" && ! zeile "orga"'
 
@@ -305,13 +304,13 @@ pruefe "ungelesen (b): Grund im Protokoll" 'zeile "übersprungen orga letzte Ant
 neu; sitz orga idle 3600
 verlauf $VL "antwort:50000:Soll ich pushen?"
 lauf --scharf
-pruefe "ungelesen (b): alte Antwort mit Frage wird nicht geleert" '! getippt'
+pruefe "Frage in alter Antwort verhindert das Leeren nicht mehr (Sichern klappte, Maintainer 7.12.2026)" 'getippt && zeile "geleert orga" && grep -q "Soll ich pushen?" $T/n/orga-offene-fragen.md'
 neu; sitz orga idle 3600
 verlauf $VL "antwort:50000:Soll ich pushen?" "antwort:44000:Erledigt."
 lauf --scharf
 pruefe "gelesen (b): letzte Antwort älter als 12 h ohne Frage, geleert" 'zeile "geleert orga"'
 
-neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600; export TMUX_OHNE_HOOK=1
+neu; export HALO_LEEREN_SITZUNGEN=neon HALO_LEEREN_ZEIT="2026-12-01 07:30 2"; sitz neon idle 3600; export TMUX_OHNE_HOOK=1
 lauf --scharf
 pruefe "Nachprüfung: ohne Startzeile des Hooks FEHLER an neon und Pause (B5)" 'zeile "FEHLER neon: geleert (Gespräch 11111111 -> 22222222), aber Nachprüfung gescheitert: keine Startzeile" && grep -q "TROCKEN: an_neon" $T/aus && grep -q "^neon " $T/n/sitzungen-leeren-pausen.txt'
 neu; export HALO_LEEREN_SITZUNGEN=comms; sitz comms idle 3600; export TMUX_HOOK_BYTES=11500
@@ -324,7 +323,7 @@ pruefe "Nachprüfung: alte Startzeile von vor dem Leeren zählt nicht" 'zeile "F
 neu; sitz orga idle 3600; rm $T/ordner/CLAUDE.md
 lauf --scharf
 pruefe "Nachprüfung orga (ohne Hook): CLAUDE.md muss da sein" 'zeile "FEHLER orga: .*CLAUDE.md fehlt"'
-neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600
+neu; export HALO_LEEREN_SITZUNGEN=neon HALO_LEEREN_ZEIT="2026-12-01 07:30 2"; sitz neon idle 3600
 lauf --scharf
 pruefe "Nachprüfung bestanden: geleert ohne FEHLER" 'zeile "geleert neon" && ! zeile FEHLER'
 
@@ -338,9 +337,157 @@ pruefe "nach einem Fehler kein zweiter Versuch am selben Tag" '! getippt'
 HALO_LEEREN_ZEIT="2026-12-02 09:30 3"; : > $T/b/2026-12-02-nachtlauf.md; unset TMUX_STUMM
 lauf --scharf
 pruefe "Pause der Sitzung: auch am nächsten Tag nichts getippt" '! getippt'
-export HALO_LEEREN_SITZUNGEN="orga neon"; sitz neon idle 3600
+export HALO_LEEREN_SITZUNGEN="orga neon" HALO_LEEREN_ZEIT="2026-12-02 07:30 3"; sitz neon idle 3600
 lauf --scharf
 pruefe "Pause der Sitzung: andere Sitzungen laufen weiter" 'zeile "geleert neon" && ! getippt_fuer orga'
+
+# --- neon: zwei feste Fenster (00:00 bis 01:15, 07:00 bis 09:00), je Fenster höchstens ein Leeren (director 7.12.2026)
+nz() { export HALO_LEEREN_ZEIT="2026-12-02 $1 3"; }
+nneu() { neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600; nz $1 }
+zuruecksetzen() { rm -f $T/tmux.args; sed -i '' "s/$K_NEU/$K_ALT/" $T/c/sessions/neon.json }
+nneu 00:00
+lauf --scharf
+pruefe "neon Fenster 00:00: ohne Nachtlauf-Bericht des Tages geleert, Marke des Fensters" 'zeile "geleert neon" && [[ -e $T/n/leeren-neon-00.heute ]] && ! [[ -e $T/b/2026-12-02-nachtlauf.md ]]'
+zuruecksetzen; nz 00:30; lauf --scharf
+pruefe "neon Fenster 00:00: kein zweites Leeren im selben Fenster" '! getippt'
+zuruecksetzen; nz 07:00; lauf --scharf
+pruefe "neon Fenster 07:00: leert noch einmal (eigene Marke je Fenster)" 'getippt && [[ -e $T/n/leeren-neon-07.heute ]] && (( $(grep -c "geleert neon" $T/n/sitzungen-leeren.log) == 2 ))'
+zuruecksetzen; nz 07:30; lauf --scharf
+pruefe "neon Fenster 07:00: kein zweites Leeren im selben Fenster" '! getippt'
+zuruecksetzen; nz 09:00; lauf --scharf
+pruefe "neon nach beiden Fenstern: nichts mehr am Tag, kein „verpasst“ für erledigte Fenster" '! getippt && ! zeile "verpasst"'
+nneu 07:00; lauf --scharf
+pruefe "neon Fenster 07:00 allein: geleert (Fenster 00:00 war vor dem Lauf, wird als verpasst vermerkt)" 'zeile "geleert neon" && zeile "Fenster verpasst (00:00 bis 01:15): kein Lauf im Fenster"'
+nneu 00:00; print -r -- "- #7 | 01.12. 08:00 | von Test | Probe | Stand: 09:00 läuft" > $T/a/neon-stand.md
+lauf --scharf
+pruefe "neon: offener Auftrag verschiebt" '! getippt && gz "neon übersprungen neon hat offene Aufträge (neon-stand.sh zeige): #7 .*(Fenster 00:00, nächster Versuch in 30 Minuten)"'
+rm $T/a/neon-stand.md; nz 00:30; lauf --scharf
+pruefe "neon: nach Erledigung im selben Fenster geleert" 'zeile "geleert neon"'
+nneu 00:00; print -r -- "- #7 | 01.12. 08:00 | von Test | Probe | Stand: 09:00 läuft" > $T/a/neon-stand.md
+lauf --scharf; nz 01:00; lauf --scharf; nz 01:30; lauf --scharf
+pruefe "neon: Fenster 00:00 nicht erreicht, ab 01:15 nicht mehr: „Fenster verpasst“ mit Grund im Protokoll" '! getippt && zeile "übersprungen neon Fenster verpasst (00:00 bis 01:15): neon hat offene Aufträge" && gz "neon übersprungen Fenster verpasst (00:00 bis 01:15): neon hat offene Aufträge" && grep -q "ÜBERSPRUNGEN sitzungen-leeren neon: Fenster 00:00 verpasst" $T/n/uebersprungen.log'
+rm $T/a/neon-stand.md; nz 02:00; lauf --scharf
+pruefe "neon: nach dem Fenster nichts mehr nachgeholt (auch ohne Auftrag), Verpasst nur einmal" '! getippt && (( $(grep -c "Fenster verpasst (00:00" $T/n/sitzungen-leeren.log) == 1 ))'
+nneu 01:15
+lauf --scharf
+pruefe "neon: Fenster 00:00 endet 01:15 (Ende ausgeschlossen)" '! getippt && zeile "Fenster verpasst (00:00 bis 01:15)"'
+nneu 01:00
+lauf --scharf
+pruefe "neon: 01:00 liegt noch im Fenster 00:00" 'zeile "geleert neon"'
+nneu 06:30
+lauf --scharf
+pruefe "neon: vor 07:00 außerhalb der Fenster nichts" '! getippt && gz "Fenster verpasst (00:00" '
+nneu 07:00; print -r -- "- #7 | 01.12. 08:00 | von Test | Probe | Stand: x" > $T/a/neon-stand.md
+lauf --scharf; nz 08:30; lauf --scharf; nz 09:00; lauf --scharf
+pruefe "neon: Fenster 07:00 endet 09:00: verpasst mit Grund" '! getippt && zeile "Fenster verpasst (07:00 bis 09:00): neon hat offene Aufträge"'
+# keine 12-h-Regel, keine 20 Minuten Ruhe, aber 60 Minuten Maintainer und Sperren
+nneu 07:00; sitz neon idle 300
+verlauf $VL "mensch:7200:Wie weit ist das?" "antwort:600:Soll ich pushen?"
+lauf --scharf
+pruefe "neon: Antwort vor 10 min mit Frage und nur 5 min ruhig: geleert (12-h-Regel und 20 min gelten nicht)" 'zeile "geleert neon"'
+pruefe "neon: die Frage ist vorher gesichert" 'grep -q "Soll ich pushen?" $T/n/neon-offene-fragen.md'
+nneu 07:00; verlauf $VL "mensch:1800:Wie weit ist das?" "antwort:600:Fertig."
+lauf --scharf
+pruefe "neon: Maintainer schrieb vor 30 min: 60 min Ruhe gelten" '! getippt && gz "letzte Nachricht des Maintainers vor 30 min"'
+nneu 07:00; sitz neon busy 3600
+lauf --scharf
+pruefe "neon: arbeitet gerade: wartet" '! getippt'
+nneu 07:00; print $$ > $T/n/tagesroutine.lock
+lauf --scharf
+pruefe "neon: Tagesroutine-Sperre hält auf" '! getippt && gz "Tagesroutine läuft"'
+nneu 07:00; print $$ > $T/n/lauf.lock
+lauf --scharf
+pruefe "neon: Nachtlauf aktiv hält auf" '! getippt && gz "Nachtlauf läuft"'
+nneu 07:00; export HALO_LEEREN_BELEGT="Mac mini belegt: CI-Lauf auf dem GitHub-Runner"
+lauf --scharf
+pruefe "neon: CI (Runner.Worker) hält auf" '! getippt && gz "CI-Lauf"'
+nneu 07:00; unset HALO_LEEREN_OHNE_PS HALO_LEEREN_BELEGT; mkdir -p $T/ci/actions-runner/bin
+export HALO_LEEREN_BELEGT=1; print 'sleep 20' > $T/ci/actions-runner/bin/Runner.Worker; sh $T/ci/actions-runner/bin/Runner.Worker & CIPID=$!
+sleep 1   # Prozess anlaufen lassen (kurz, kein Warten auf eine Bedingung möglich)
+HALO_LEEREN_OHNE_PS= lauf --scharf
+kill $CIPID 2>/dev/null; export HALO_LEEREN_OHNE_PS=1
+pruefe "neon: laufender Runner.Worker hält auf (echter Prozess)" '! getippt && gz "CI läuft auf neon (Runner.Worker)"'
+nneu 07:00; export HALO_TERMINE=$T/n/termine.txt
+print -r -- "2026-12-02T13:00+01:00	neon	Tag-Release	Probe	offen" > $HALO_TERMINE
+lauf --scharf
+pruefe "neon: Termin am Nachmittag hält das Morgenfenster nicht auf" 'zeile "geleert neon"'
+nneu 07:00; print -r -- "2026-12-02T06:00+01:00	neon	fällig	Probe	offen" > $HALO_TERMINE
+lauf --scharf
+pruefe "neon: schon fälliger offener Termin hält auf" '! getippt'
+nneu 00:00; print -r -- "sitzungen-leeren 2999-12-31T00:00+01:00 Probe" > $T/n/pausen.txt
+lauf --scharf
+pruefe "neon: Pausen-Schalter (Routine) wirkt in den Fenstern" '! getippt && [[ ! -s $T/n/sitzungen-leeren.log ]]'
+nneu 00:00; print -r -- "neon 2999-12-31T00:00+01:00 Fehler beim Leeren: Probe" > $T/n/sitzungen-leeren-pausen.txt
+lauf --scharf
+pruefe "neon: Pause der Sitzung wirkt in den Fenstern" '! getippt && gz "neon übersprungen Pause der Sitzung"'
+nneu 00:00
+lauf
+pruefe "neon Trockenlauf: würde leeren im Fenster, eigene Marke, nichts getippt" 'zeile "TROCKEN würde leeren neon (Fenster 00:00" && [[ -e $T/n/leeren-neon-00.heute.trocken && ! -e $T/n/leeren-neon-00.heute ]] && ! getippt'
+neu; export HALO_LEEREN_SITZUNGEN=orga; sitz orga idle 3600
+lauf --scharf
+pruefe "übrige Sitzungen unverändert: orga am Vormittag mit Tagesmarke" 'zeile "geleert orga" && [[ -e $T/n/leeren-orga.heute ]]'
+neu; export HALO_LEEREN_SITZUNGEN=neon HALO_LEEREN_ZEIT="2026-12-01 09:30 2"; sitz neon idle 3600
+lauf --scharf
+pruefe "neon: zu den Zeiten der übrigen Sitzungen (09:30) kein Leeren mehr, nur Fenster" '! getippt'
+
+# --- offene Fragen sichern (alle Sitzungen, director 7.12.2026, Maintainer „ja“)
+neu; sitz orga idle 3600
+verlauf $VL "mensch:90000:Wie weit?" "antwort:60000:Erster Stand, erledigt." "antwort:50000:Soll ich pushen oder erst testen?"
+lauf --scharf
+pruefe "orga: Frage in der letzten Antwort wörtlich mit Zeitstempel gesichert, dann geleert" 'zeile "geleert orga" && [[ $(grep -c "^## 20[0-9-]*T[0-9:.]*Z (gesichert" $T/n/orga-offene-fragen.md) == 1 ]] && grep -qx "Soll ich pushen oder erst testen?" $T/n/orga-offene-fragen.md && ! grep -q "Erster Stand" $T/n/orga-offene-fragen.md'
+neu; sitz orga idle 3600
+verlauf $VL "antwort:60000:Soll ich pushen?" "mensch:50000:Ja" "antwort:44000:Erledigt."
+lauf --scharf
+pruefe "orga: beantwortete Frage (seither Nachricht des Maintainers) wird nicht gesichert" 'zeile "geleert orga" && [[ ! -e $T/n/orga-offene-fragen.md ]]'
+neu; sitz orga idle 3600
+verlauf $VL "antwort:60000:Erledigt, Commit abc."
+lauf --scharf
+pruefe "orga: ohne Frage keine Datei" 'zeile "geleert orga" && [[ ! -e $T/n/orga-offene-fragen.md ]]'
+neu; sitz orga idle 3600
+verlauf $VL "antwort:60000:Soll ich pushen?" "antwort:50000:Und das auch noch: darf ich löschen?"
+print -r -- "ältere Frage, bleibt" > $T/n/orga-offene-fragen.md
+lauf --scharf
+HALO_LEEREN_TEST=1 zsh -c "source $HIER/sitzungen-leeren.sh $T/repo; fragen_sichern orga $VL; fragen_sichern orga $VL"
+pruefe "orga: nur ergänzen (Älteres bleibt), beide Fragen, kein Eintrag doppelt" '[[ $(head -1 $T/n/orga-offene-fragen.md) == "ältere Frage, bleibt" && $(grep -c "^## " $T/n/orga-offene-fragen.md) == 2 ]] && grep -q "Soll ich pushen?" $T/n/orga-offene-fragen.md && grep -q "darf ich löschen?" $T/n/orga-offene-fragen.md'
+neu; sitz orga idle 3600
+verlauf $VL "antwort:7200:Soll ich pushen?"
+lauf --scharf
+pruefe "orga: junge Antwort (unter 12 h) mit Frage: Altersregel bleibt, nicht geleert, nichts gesichert" '! getippt && [[ ! -e $T/n/orga-offene-fragen.md ]]'
+neu; sitz orga idle 3600; mkdir -p $T/n/gibt-es-nicht-als-ordner; print x > $T/n/ist-eine-datei
+export HALO_OFFENE_FRAGEN_DIR=$T/n/ist-eine-datei
+verlauf $VL "antwort:60000:Soll ich pushen?"
+lauf --scharf
+pruefe "Schreibfehler (Zielordner unbrauchbar): nicht geleert, Protokoll nennt den Grund, später erneut" '! getippt && gz "orga übersprungen Sichern der offenen Fragen gescheitert.*(nächster Versuch in 30 Minuten)" && ! zeile "geleert"'
+lauf
+pruefe "Schreibfehler: auch der Trockenlauf meldet es (prüft ohne zu schreiben)" 'gz "TROCKEN orga übersprungen Sichern der offenen Fragen nicht möglich"'
+unset HALO_OFFENE_FRAGEN_DIR
+neu; sitz orga idle 3600; verlauf $VL "antwort:60000:Soll ich pushen?"
+: > $T/n/orga-offene-fragen.md; chmod 444 $T/n/orga-offene-fragen.md
+lauf --scharf
+pruefe "Schreibfehler (Datei schreibgeschützt): nicht geleert" '! getippt && gz "Sichern der offenen Fragen gescheitert"'
+chmod 644 $T/n/orga-offene-fragen.md
+lauf --scharf
+pruefe "Schreibfehler behoben: beim nächsten Lauf gesichert und geleert" 'zeile "geleert orga" && grep -q "Soll ich pushen?" $T/n/orga-offene-fragen.md'
+neu; export HALO_LEEREN_SITZUNGEN=comms HALO_LEEREN_ZEIT="2026-12-01 10:30 2"; sitz comms idle 3600
+verlauf $VL "antwort:60000:Soll ich antworten?"
+lauf --scharf
+pruefe "Sitzung mit Hook (comms): Frage gesichert unter dem Namen der Sitzung, geleert" 'zeile "geleert comms" && grep -q "Soll ich antworten?" $T/n/comms-offene-fragen.md'
+neu; sitz orga idle 3600
+verlauf $VL "antwort:60000:Soll ich pushen?"
+HALO_OFFENE_FRAGEN_DIR=$T/frei lauf --scharf
+pruefe "Pfad der Fragen-Datei über HALO_OFFENE_FRAGEN_DIR überschreibbar" 'grep -q "Soll ich pushen?" $T/frei/orga-offene-fragen.md && [[ ! -e $T/n/orga-offene-fragen.md ]]'
+
+nneu 00:00; export HALO_TERMINE=$T/n/termine.txt
+print -r -- "2026-12-01T22:30+01:00	neon	Vortag offen	Probe	offen" > $HALO_TERMINE
+lauf --scharf
+pruefe "neon Fenster 00:00: offener Termin vom Vortag 22:30 hält auf" '! getippt && gz "offener Termin von neon: 01.12. 22:30"'
+nneu 00:00; print -r -- "2026-12-01T22:30+01:00	neon	Vortag	Probe	erledigt 23:00" > $HALO_TERMINE
+lauf --scharf
+pruefe "neon Fenster 00:00: erledigter Termin vom Vortag hält nicht auf" 'zeile "geleert neon"'
+neu; sitz orga idle 3600; verlauf $VL "antwort:60000:Erledigt."
+printf '## 2026-01-01T10:00:00Z (gesichert x)\nalt?\n\n## %s (gesichert x)\njung?\n' $(date -u +%Y-%m-%dT%H:%M:%SZ) > $T/n/orga-offene-fragen.md
+lauf --scharf
+pruefe "Fragen-Datei: Eintrag älter als 14 Tage wird im Protokoll gekennzeichnet, nichts gelöscht" 'zeile "Offene Fragen orga: 1 Einträge älter als 14 Tage, prüfen" && [[ $(grep -c "^## " $T/n/orga-offene-fragen.md) == 2 ]]'
 
 # Wächter gegen abgebrochene Verbindung (mac-remote-control.sh, Startart tmux): Entscheidung rc_abbruch mit Probedaten
 eval "$(sed -n '/^  rc_abbruch() {/,/^  }/p' $HIER/mac-remote-control.sh)"

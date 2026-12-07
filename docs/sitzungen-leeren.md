@@ -57,10 +57,36 @@ Versuch in 30 Minuten:
 | Termine (6) | kein heute offener Termin der Sitzung in `termine.txt` |
 | Aufträge (7, B2, B3) | neon und neon-board: kein „Stand: angenommen“ jünger als 24 h; übrige: keine Zeile mit dem heutigen Datum ohne „erledigt“, „entfällt“ oder „Stand“ in `offen.md`, im Abschnitt „Offen“ von `stand.md`, `github-komm-stand.md` (comms) oder der Gedächtnis-Datei |
 | Gespräch (8) | neon, director, designer: 60 Minuten nach der letzten Nachricht des Maintainers (im Verlauf `origin.kind` „human“) |
-| Ungelesen | Maintainer 1.12.2026 „4. nein“, Erkennung nach Wahl des director (2.12.2026, Variante b): gelesen, wenn die letzte Antwort älter als 12 Stunden ist und kein Fragezeichen enthält; sonst nicht leeren. „unread“ des Servers zählt nicht (B7) |
+| Ungelesen | Maintainer 1.12.2026 „4. nein“, Erkennung nach Wahl des director (2.12.2026, Variante b): gelesen, wenn die letzte Antwort älter als 12 Stunden ist. Ein Fragezeichen in der letzten Antwort hält nicht mehr auf, wenn die offenen Fragen vorher gesichert sind (7.12.2026, siehe unten); für neon gilt die Regel nicht. „unread“ des Servers zählt nicht (B7) |
 | Server (9) | **nicht gebaut**: Ob ein Claude-Aufruf ohne Bildschirm die Sitzungsliste lesen darf, ist nicht belegt; Variante (b) deckt „needs_action“ ab |
 | Nachprüfung (10, B5) | Kennung gewechselt und Starttext angekommen: `neon-hook.sh` schreibt je Start „Zeit Rolle Quelle Bytes“ nach `~/halo-nacht/hook-start.log`; verlangt wird eine Zeile „clear“ nach dem Tippen unter 8000 Bytes; director, orga, inspector (ohne Hook): `CLAUDE.md` im Ordner da und unter 8000 Bytes |
 | Rückholen (11) | alte und neue Kennung voll in `~/halo-nacht/sitzungen-leeren-gespraeche.tsv` |
+
+**neon: zwei feste Fenster** (director 7.12.2026; Maintainer: „wir bräuchten eigentlich 2 automatische clears für neon pro
+tag“, „ich möchte kein separates script hier“): ab 00:00 (spätestens bis 01:15, vor Nachtlauf und 01:20-Sperre) und ab
+07:00 (bis 09:00), je Fenster höchstens ein Leeren (Marke `leeren-neon-00.heute` bzw. `-07.heute`). Statt der Tagesregel
+oben gelten für neon: keine offenen Aufträge laut `tests/neon-stand.sh zeige` (auch solche mit Stand-Notiz), keine CI
+(`Runner.Worker`), keine Sperre von Tagesroutine und Nachtlauf, 60 Minuten kein Gespräch des Maintainers, Status „idle“ ohne
+laufenden Befehl, dazu Schalter, Hook, Termine (nur bereits fällige), Arbeitsordner, Board und abgekoppelte Arbeit wie bei den
+übrigen. Die 12-h-Regel „ungelesen“ und die 20 Minuten Ruhe gelten für neon nicht. Nicht erfüllt: alle 30 Minuten erneut; endet
+das Fenster ohne Leeren, steht „Fenster verpasst (<von> bis <bis>): <Grund>“ im Protokoll und in
+`sitzungen-leeren-gruende.log` (Grund = der letzte aus dem Fenster). Pausen-Schalter und Notfall-Stopp wirken weiter. Nichts
+wird nachgeholt.
+
+**Offene Fragen sichern (alle Sitzungen)** (Maintainer 7.12.2026 „ja für neon gilt die 12-stunden-regel nicht, allerdings
+sollen weiterhin alle offenen fragen an den maintainer vor dem clear … vermerkt werden“ und „ja.“ zur Ausweitung): Als letzten
+Schritt vor dem Leeren schreibt das Skript ohne Claude alle Antworten der Sitzung seit der letzten Nachricht des Maintainers,
+die ein Fragezeichen enthalten, wörtlich mit Zeitstempel nach `~/halo-nacht/<Sitzung>-offene-fragen.md` (nur ergänzen, kein
+Eintrag doppelt; anderer Ordner über `HALO_OFFENE_FRAGEN_DIR`). Klappt das nicht (Datei oder Ordner nicht beschreibbar), wird
+nicht geleert; das Protokoll nennt den Grund, der nächste Lauf versucht es erneut. Nach dem Leeren lädt `tests/neon-hook.sh`
+die Datei (neon, neon-board, designer, comms) unter „Offene Fragen an den Maintainer (vor dem Leeren gesichert)“, höchstens
+die letzten 2000 Bytes; gestrichen wird erst nach der Antwort des Maintainers. director, orga und inspector haben keinen Hook:
+eine Zeile in ihrer `CLAUDE.md` („nach dem Start zuerst `~/halo-nacht/<Rolle>-offene-fragen.md` lesen“) ist Klasse C und
+steht noch aus.
+Jedes „?“ in einem Antworttext zählt als Frage an den Maintainer; die Datei kann also auch unechte Fragen sammeln
+(Rückfragen an andere Sitzungen, Zitate). Streichen darf nur die Sitzung selbst, erst nach der Antwort des Maintainers.
+Obergrenze: Einträge älter als 14 Tage meldet das Skript nur als „Offene Fragen <Name>: n Einträge älter als 14 Tage, prüfen“
+im Protokoll, gelöscht wird nichts.
 
 Fehler (Kennung bleibt oder Nachprüfung scheitert): „FEHLER“ im Protokoll, Meldung an neon (`an_neon`, nicht aufs
 iPhone und nicht in `handeln.log`; Maintainer 2.12.2026 zum Plan von orga), Pause nur dieser Sitzung für 7 Tage in

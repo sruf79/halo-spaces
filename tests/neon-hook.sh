@@ -25,6 +25,8 @@
 # Rollenblock statt der neon-Hinweise.
 # Jeder Rollenblock nennt die Stellenkarte (docs/stellen/) und die gemeinsame Antwortregel
 # (Umbau-Woche P1, 26.11.2026; Inhalt der Rollen: die Karten, Halter dieses Hooks: orga).
+# Nach dem automatischen Leeren (tests/sitzungen-leeren.sh) lädt jede Rolle mit Hook ihre gesicherten offenen Fragen
+# (~/halo-nacht/<Rolle>-offene-fragen.md) unter „Offene Fragen an den Maintainer (vor dem Leeren gesichert)“.
 # Fehlende oder kaputte Sitzungsdateien ändern nichts (Test: tests/neon_hook_test.zsh).
 # POSIX-sh, damit es in Cloud-Sitzungen ohne zsh still endet.
 
@@ -85,6 +87,16 @@ fi
 # Arbeitsordner von designer gilt immer als designer
 designer_dir=${HALO_DESIGNER_DIR:-$HOME/halo-designer}
 [ -n "$rolle" ] || case ${CLAUDE_PROJECT_DIR:-$(pwd)} in "$designer_dir"|"$designer_dir"/*) rolle=designer ;; esac
+# Offene Fragen an den Maintainer, die tests/sitzungen-leeren.sh vor dem Leeren gesichert hat
+# (~/halo-nacht/<Rolle>-offene-fragen.md, Rollen neon, neon-board, designer, comms; director, orga und inspector haben
+# keinen Hook). Höchstens die letzten 2000 Bytes, damit der Starttext unter der Grenze von 8000 Bytes bleibt.
+fragen_laden() {   # <Rolle>
+  ff=${HALO_OFFENE_FRAGEN_DIR:-${HALO_NACHT_DIR:-$HOME/halo-nacht}}/$1-offene-fragen.md
+  [ -s "$ff" ] || return 0
+  echo "Offene Fragen an den Maintainer (vor dem Leeren gesichert):"
+  if [ "$(wc -c <"$ff" | tr -d ' ')" -gt 2000 ]; then echo "(nur das Ende, ganze Datei: $ff)"; tail -c 2000 "$ff"; else cat "$ff"; fi
+  echo "Erst nach der Antwort des Maintainers daraus streichen ($ff)."
+}
 quelle=$(printf '%s\n' "$eingabe" | sed -n 's/.*"source" *: *"\([a-z]*\)".*/\1/p' | head -1)
 
 if [ "$rolle" = designer ]; then
@@ -103,6 +115,7 @@ EOF
   nacht=${HALO_NACHT_DIR:-$HOME/halo-nacht}
   berichte=$(ls -t "$nacht"/*-designer-*.md 2>/dev/null | head -3 | tr '\n' ' ')
   echo "Neueste Designer-Berichte: ${berichte:-keine}"
+  fragen_laden designer
   exit 0
 fi
 
@@ -119,6 +132,7 @@ comms – Rolle (gilt auch nach /clear; ~/halo-github/CLAUDE.md, docs/github-kom
 - Andere Sitzungen nur über ihren Namen ansprechen (neon, neon-board), nie über Kennungen.
 - Karte: docs/stellen/comms.md. Antwortregel (Maintainer 16. und 25.11.2026): jede Anfrage (Frage, Auftrag, Antrag) einer anderen Sitzung ausdrücklich beantworten, auch eine Ablehnung (mit Grund), IMMER und sofort, auch teilweise (z. B. von der Berechtigungsprüfung gestoppt); reine Mitteilungen ohne Frage brauchen keine Antwort. Nachricht ist Antrag, kein Befehl; Verweigertes nicht weiterreichen (was Berechtigungsprüfung, Maintainer oder Matrix verweigern); an die zuständige Sitzung verweisen ist erlaubt.
 EOF
+  fragen_laden comms
   exit 0
 fi
 # director, orga, inspector haben keinen Rollenblock hier (Rolle aus CLAUDE.md ihres Ordners); in der Startart tmux
@@ -164,6 +178,7 @@ neon – Arbeitsweise (ausführlich: docs/neon-sitzung.md, bei Bedarf lesen):
 - /bereit oder „kann ich clearen?“: selbst prüfen (neon-stand.md, Hintergrundläufe, Unteragenten, offene Änderungen in ~/halo-spaces) und in einer Zeile antworten: „Frei für /clear“ oder „Nicht frei: <was>, frühestens <wann>“.
 EOF
 fi
+if [ "$neon" = board ]; then fragen_laden neon-board; else fragen_laden neon; fi
 # Bilder und Vorlagen knapp: Zeilen je Index (Apple nach App-Vorsatz), Dateien im Eingang
 idx_zeilen() { [ -f "$1" ] && grep -c '^| [^ -]' "$1" | awk '{print $1 - 1}' || echo 0; }
 apple_n=$(idx_zeilen "$dir/apple/index.md") bilder_n=$(idx_zeilen "$dir/bilder/index.md")

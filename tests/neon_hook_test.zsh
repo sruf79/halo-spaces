@@ -238,5 +238,29 @@ for rolle in neon-board designer director orga inspector; do
 done
 pruefe "mac-remote-control.sh: Termin-Zeile in allen fünf Vorlagen" '[[ $(grep -cxF -- "$TERMIN_ZEILE" $RC) == 5 ]]'
 
+# 4. gesicherte offene Fragen (tests/sitzungen-leeren.sh vor dem Leeren): jede Rolle mit Hook lädt ihre Datei
+rm -rf $T/sitz; mkdir -p $T/sitz; rm -f $T/nacht/*-offene-fragen.md(N)
+FR="Soll ich den Release-Stand pushen?"
+for r in neon neon-board designer comms; do printf '## 2026-12-07T10:00:00Z (gesichert x)\n%s (%s)\n\n' $FR $r > $T/nacht/$r-offene-fragen.md; done
+sitzung $T/sitz/40002.json $SID_NEON neon
+aus=$(HALO_NEON=1 lauf $HOOK $T/sitz $SID_NEON clear)
+pruefe "offene Fragen: neon lädt seine Datei unter der Überschrift, nicht die der anderen" '[[ $aus == *"Offene Fragen an den Maintainer (vor dem Leeren gesichert):"* && $aus == *"$FR (neon)"* && $aus != *"(designer)"* && $aus != *"(neon-board)"* && $aus != *"(comms)"* ]]'
+aus=$(HALO_NEON=board lauf $HOOK $T/sitz $SID_NEON clear)
+pruefe "offene Fragen: neon-board lädt seine Datei" '[[ $aus == *"Offene Fragen an den Maintainer (vor dem Leeren gesichert):"* && $aus == *"$FR (neon-board)"* && $aus != *"$FR (neon)"* ]]'
+aus=$(HALO_ROLLE=designer lauf $HOOK $T/sitz $SID_NEON startup)
+pruefe "offene Fragen: designer lädt seine Datei" '[[ $aus == *"Offene Fragen an den Maintainer (vor dem Leeren gesichert):"* && $aus == *"$FR (designer)"* ]]'
+sitzung $T/sitz/40001.json $SID_GH comms
+aus=$(HALO_NEON= lauf $HOOK $T/sitz $SID_GH clear)
+pruefe "offene Fragen: comms lädt seine Datei" '[[ $aus == *"Offene Fragen an den Maintainer (vor dem Leeren gesichert):"* && $aus == *"$FR (comms)"* ]]'
+rm -f $T/nacht/*-offene-fragen.md(N)
+aus=$(HALO_NEON=1 lauf $HOOK $T/sitz $SID_NEON clear)
+pruefe "offene Fragen: ohne Datei kein Abschnitt (Gegenprobe)" '[[ $aus != *"Offene Fragen an den Maintainer"* ]]'
+head -c 6000 /dev/zero | tr '\0' 'x' > $T/nacht/neon-offene-fragen.md
+aus=$(HALO_NEON=1 lauf $HOOK $T/sitz $SID_NEON clear)
+pruefe "offene Fragen: große Datei wird gekürzt, Starttext bleibt unter 8000 Byte" '[[ $aus == *"nur das Ende"* ]] && (( $(print -rn -- $aus | wc -c) < 8000 ))'
+rm -f $T/nacht/*-offene-fragen.md(N)
+aus=$(HALO_ROLLE=orga lauf $HOOK $T/sitz $SID_NEON clear)
+pruefe "offene Fragen: orga ohne Hook, keine Ausgabe" '[[ -z $aus ]]'
+
 (( FEHLER )) && print "neon_hook_test: FEHLER" || print "neon_hook_test: alle Fälle grün"
 exit $FEHLER

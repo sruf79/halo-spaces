@@ -20425,8 +20425,11 @@ def run_checks(m, version, profile, results):
           out.liste = await zeile(tp.r, mid, 1);
           out.listeOben = await zeile(tp.r, oben, 1);
           out.liste10 = await zeile(tp.r, 10, 1); out.liste40 = await zeile(tp.r, 40, 1);
+          // Linie samt heller Innenkante (dunkel) oben wie unten: ab zwei Punkten vor der Kante (GitHub #83)
+          out.kante = await zeile(tp.r - 3, mid, 1, 8); out.kante10 = await zeile(tp.r - 3, 10, 1, 8); out.kante40 = await zeile(tp.r - 3, 40, 1, 8);
           out.heute = await zeile(tod.l - 1, mid, -1); out.heuteOben = await zeile(tod.l - 1, oben, -1);
           out.heute10 = await zeile(tod.l - 1, 10, -1); out.heute40 = await zeile(tod.l - 1, 40, -1);
+          out.heuteKante = await zeile(tod.l + 2, mid, -1, 8); out.heuteKante10 = await zeile(tod.l + 2, 10, -1, 8); out.heuteKante40 = await zeile(tod.l + 2, 40, -1, 8);
           // innen: Kachelspalte auf Ordner (ohne Lichtschein, weit unter der aktiven Kachel)
           const sp = d.getElementById("spacesToolbar").getBoundingClientRect();
           out.innen = await zeile(Math.round(sp.right), w.innerHeight - 120, 1);
@@ -20468,6 +20471,7 @@ def run_checks(m, version, profile, results):
           const bp = off(ad.getElementById("booksPane")), cp = off(ad.getElementById("cardsPane")); const y = cp.b - 40;
           out.abBuecher = await zeile(bp.r, y); out.abBuecherOben = await zeile(bp.r, 49); out.abKontakt = await zeile(cp.r, y);
           out.abKontakt10 = await zeile(cp.r, 10); out.abKontakt40 = await zeile(cp.r, 40);
+          out.abKante = await zeile(cp.r - 3, y, 8); out.abKante10 = await zeile(cp.r - 3, 10, 8); out.abKante40 = await zeile(cp.r - 3, 40, 8);
           await toCalendar(); w.switchToView("week"); await ruhig(800);
           const cs = d.getElementById("calSidebar").getBoundingClientRect();
           out.kalender = await zeile(Math.round(cs.right), Math.round((cs.top + cs.bottom) / 2)); out.kalenderOben = await zeile(Math.round(cs.right), 49);
@@ -20477,10 +20481,13 @@ def run_checks(m, version, profile, results):
           await toMail();
           return out;"""))
         dk = res["dunkel"]
-        tief = 7 if dk else 12  # Mindestabstand des ersten Punkts zum Grund 18 px weiter (gemessen hell 19, dunkel 10)
+        # Abstand des ersten Punkts zum Grund 18 px weiter: leiser seit 5.12.2026 (Variante B, Designvorgaben E43,
+        # Soll hell 13, dunkel 8, je ±1), Reichweite etwa 8 px: 10 px nach der Kante höchstens 1 Stufe vom Grund
+        tief, hoch = (7, 9) if dk else (12, 14)
         def schatten(v):
             # v[0] erster Punkt nach der Linie, v[18] Grund: dunkler an der Kante, nach außen stetig heller (±1 Rundung)
-            return v[18] - v[0] >= tief and all(v[i + 1] >= v[i] - 1 for i in range(1, 17)) and abs(v[18] - v[19]) <= 1
+            return (tief <= v[18] - v[0] <= hoch and all(v[i + 1] >= v[i] - 1 for i in range(1, 17)) and abs(v[18] - v[19]) <= 1
+                    and v[18] - v[10] <= 1)
         def flach(v):
             return max(v[1:12]) - min(v[1:12]) <= 2
         namen = ["seite", "seiteOben", "seiteUnten", "liste", "listeOben", "heute", "heuteOben", "abBuecher", "abBuecherOben", "abKontakt",
@@ -20492,17 +20499,21 @@ def run_checks(m, version, profile, results):
             unten = res[n[:-2]]
             if max(abs(a - b) for a, b in zip(res[n][:10], unten[:10])) > 2:
                 bad.append(f"{n} {res[n][:10]} statt wie unten {unten[:10]}")
+        for n in ("kante10", "kante40", "abKante10", "abKante40", "heuteKante10", "heuteKante40"):
+            if max(abs(a - b) for a, b in zip(res[n], res[n[:-2]])) > 2:
+                bad.append(f"{n} {res[n]} statt wie unten {res[n[:-2]]}")
         # innen leiser als außen: an der Kachelspalte höchstens eine leise Stufe, deutlich schwächer als an der Kante
         innen = max(res["innen"][1:6]) - min(res["innen"][1:6]); aussen = res["seite"][18] - res["seite"][0]
-        if not innen + 5 < aussen:
+        # (Abstand mindestens 3 Stufen: mit den leiseren Kanten seit 5.12.2026 misst außen dunkel nur noch 8, innen 3)
+        if not innen + 3 <= aussen:
             bad.append(f"innen {innen} nicht leiser als außen {aussen}")
         if res["ausVor"] != "none" or not flach(res["ausLeiste"]):
             bad.append("ausgeblendet noch Schatten")
         sw = res["schwebend"]
         if not sw["an"] or sw["vor"] != "none" or not sw["leiste"].endswith("0px 100%"):
             bad.append(f"schwebend {sw}")
-        return not bad, f"{bad}; " + ", ".join(f"{k}={res[k]}" for k in namen + oben + ["innen", "ausLeiste"])
-    check("Fenster: Kanten zwischen Bereichen mit Schatten des höheren Bereichs (Seitenleiste, Mailliste auf Mail, Today-Pane und Kontaktliste auf Kontakt bis ganz oben durch die Toolbar-Zeile, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
+        return not bad, f"{bad}; " + ", ".join(f"{k}={res[k]}" for k in namen + oben + ["kante", "kante10", "kante40", "abKante", "abKante10", "abKante40", "heuteKante", "heuteKante10", "heuteKante40", "innen", "ausLeiste"])
+    check("Fenster: Kanten zwischen Bereichen mit leisem Schatten des höheren Bereichs (Seitenleiste, Mailliste auf Mail, Today-Pane und Kontaktliste auf Kontakt bis ganz oben durch die Toolbar-Zeile, Linie Mailliste/Mail und Kontaktliste/Kontakt oben wie unten, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
 
     def today_head_tidy():
         # Today-Pane-Kopf aufgeräumt (Mac und Windows gleich): oben in der Zeile über der Pane nur der Today-Knopf links

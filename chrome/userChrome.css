@@ -138,16 +138,20 @@
   /* Kante zwischen Bereichen (Seitenleiste, Mailliste, Today Pane, Adressbuch):
      der höhere Bereich wirft einen Schatten auf den tieferen, deutlicher als die
      leise Stufe innerhalb eines Bereichs („Innen leiser als außen“, 25.11.2026).
-     Als Verlauf ab der Kante gezeichnet, gleich wie box-shadow 3px 0 10px -2px
-     rgba(0,0,0,.14) (dunkel 3px 0 10px rgba(0,0,0,.5)), aber ohne Ausklingen
-     an den Enden, damit er über Toolbar-Zeile, Inhalt und Statusleiste ohne
-     Stoß durchläuft. Die Stufen sind die Gauß-Werte dieses Schattens alle 2 px,
-     in Prozent der Streifenbreite --mt-area-shadow-w (18 px): wird der Streifen
-     am Ende einer Animation schmaler, wird der Schatten kürzer statt abgeschnitten */
-  --mt-area-shadow-0: rgba(0, 0, 0, 0.081);
-  --mt-area-shadow: var(--mt-area-shadow-0) 0, rgba(0, 0, 0, 0.059) 11.11%, rgba(0, 0, 0, 0.038) 22.22%, rgba(0, 0, 0, 0.022) 33.33%,
-    rgba(0, 0, 0, 0.011) 44.44%, rgba(0, 0, 0, 0.005) 55.56%, rgba(0, 0, 0, 0.002) 66.67%, transparent 77.78%;
-  --mt-area-shadow-w: 18px;
+     Als Verlauf ab der Kante gezeichnet, gleich wie box-shadow 2px 0 7px -2px
+     rgba(0,0,0,.10) (dunkel 2px 0 7px rgba(0,0,0,.35); leiser seit 5.12.2026,
+     E43), aber ohne Ausklingen an den Enden, damit er über Toolbar-Zeile,
+     Inhalt und Statusleiste ohne Stoß durchläuft. Die Stufen sind die Gauß-Werte
+     dieses Schattens alle 2 px, in Prozent der Streifenbreite --mt-area-shadow-w
+     (12 px): wird der Streifen am Ende einer Animation schmaler, wird der
+     Schatten kürzer statt abgeschnitten. Die erste Stufe gilt für den ersten
+     Bildpunkt des Bildschirms nach der Linie (--mt-hairline, Retina 0,5 px),
+     danach fällt der Verlauf ohne Absatz ab: ein ganzer Punkt in der ersten
+     Stufe stand auf Retina als zweiter Strich neben der Linie (GitHub #83) */
+  --mt-area-shadow-0: rgba(0, 0, 0, 0.05);
+  --mt-area-shadow: var(--mt-area-shadow-0) 0, var(--mt-area-shadow-0) var(--mt-hairline), rgba(0, 0, 0, 0.028) 16.667%,
+    rgba(0, 0, 0, 0.013) 33.333%, rgba(0, 0, 0, 0.004) 50%, transparent 66.667%;
+  --mt-area-shadow-w: 12px;
   /* helle Innenkante der höheren Fläche (nur dunkel) und Linie zwischen
      Mailliste und Mail (hell wie bisher, dunkel dunkle Haarlinie statt heller) */
   --mt-area-edge: transparent;
@@ -434,9 +438,9 @@
     --mt-check-bg: rgba(255, 255, 255, 0.08);
     --mt-check-border: rgba(255, 255, 255, 0.28);
     --mt-pane-line: rgba(255, 255, 255, 0.10);
-    --mt-area-shadow-0: rgba(0, 0, 0, 0.363);
-    --mt-area-shadow: var(--mt-area-shadow-0) 0, rgba(0, 0, 0, 0.29) 11.11%, rgba(0, 0, 0, 0.21) 22.22%, rgba(0, 0, 0, 0.137) 33.33%,
-      rgba(0, 0, 0, 0.079) 44.44%, rgba(0, 0, 0, 0.04) 55.56%, rgba(0, 0, 0, 0.018) 66.67%, rgba(0, 0, 0, 0.007) 77.78%, transparent 100%;
+    --mt-area-shadow-0: rgba(0, 0, 0, 0.251);
+    --mt-area-shadow: var(--mt-area-shadow-0) 0, var(--mt-area-shadow-0) var(--mt-hairline), rgba(0, 0, 0, 0.175) 16.667%,
+      rgba(0, 0, 0, 0.099) 33.333%, rgba(0, 0, 0, 0.044) 50%, rgba(0, 0, 0, 0.015) 66.667%, rgba(0, 0, 0, 0.004) 83.333%, transparent 100%;
     --mt-area-edge: rgba(255, 255, 255, 0.06);
     --mt-area-line: rgba(0, 0, 0, 0.6);
     --mt-tabbar: #262628;
@@ -872,13 +876,15 @@ global-search-bar {
      Die Liste reicht optisch bis oben: ihr Schatten auf die Mail
      (--mt-area-shadow) läuft wie die Linie durch die Toolbar-Zeile, ab dem
      ersten Punkt nach der Linie wie darunter (Teiler, dann #messagePane::after),
-     dunkel mit der hellen Innenkante; unter den Knöpfen der Leiste wie der
+     dunkel mit der hellen Innenkante auf dem Punkt vor der Linie wie darunter
+     (lag sie auf der Linie, war die oben heller und unten stand ein Strich
+     mehr, GitHub #83); unter den Knöpfen der Leiste wie der
      Schatten der Today-Pane. --mc-list-right -10px heißt „keine Linie“:
      dann ist die Breite beider Ebenen 0 */
   --mc-list-on: clamp(0px, calc((var(--mc-list-right, -10px) + 10px) * 100), 1px);
   background:
     linear-gradient(var(--mt-area-edge), var(--mt-area-edge))
-      calc(var(--mc-list-right, -10px) - 1px) 0 / var(--mc-list-on) 100% no-repeat,
+      calc(var(--mc-list-right, -10px) - var(--mt-hairline) - 1px) 0 / var(--mc-list-on) 100% no-repeat,
     linear-gradient(
       to right,
       transparent 0 calc(var(--mc-list-right, -10px) - var(--mt-hairline)),
@@ -1347,10 +1353,12 @@ body.layout-vertical #threadPane::after {
    die Mail (in der Toolbar-Zeile darüber zeichnet ihn :root[mc-mail]
    #unifiedToolbarContainer mit denselben Werten), über einzelner
    Mail und Unterhaltung. Der erste Bildpunkt nach der Linie gehört noch dem
-   Teiler (Lücke zwischen Liste und Mail), dort steht die erste Stufe; in der
-   Mail geht der Verlauf um diesen Punkt versetzt weiter */
+   Teiler (Lücke zwischen Liste und Mail), dort beginnt der Verlauf (der Rest
+   des Bilds ragt über den Teiler hinaus und fällt weg); in der Mail geht er um
+   diesen Punkt versetzt weiter, ohne Absatz wie in der Toolbar-Zeile (GitHub #83) */
 body.layout-vertical #messagePaneSplitter {
-  background: linear-gradient(var(--mt-area-shadow-0), var(--mt-area-shadow-0)) 100% 0 / 1px 100% no-repeat !important;
+  background: linear-gradient(to right, var(--mt-area-shadow))
+    calc(100% + var(--mt-area-shadow-w) - 1px) 0 / var(--mt-area-shadow-w) 100% no-repeat !important;
 }
 
 /* Ebenso die Seitenleiste auf die Mailliste (die Toolbar-Zeile darüber zeichnet
@@ -7547,14 +7555,14 @@ menuseparator[mc-tidy-hidden] {
 /* Adressbuch: die Kontaktliste reicht optisch bis oben, ihr Schatten auf den
    Kontakt (--mt-area-shadow) läuft wie ihre Linie (#unifiedToolbarContainer::before)
    durch die Toolbar-Zeile, mit denselben Werten wie darunter (#detailsPane::before),
-   dunkel mit der hellen Innenkante auf dem letzten Punkt der Liste (über der
-   Linie zeichnet sie das ::before selbst). Ohne Wert (-10px, keine Linie) sind
+   dunkel mit der hellen Innenkante auf dem Punkt vor der Linie wie darunter
+   (#cardsPane::after). Ohne Wert (-10px, keine Linie) sind
    beide Ebenen 0 breit; sonst wie oben Grau und Linie der Seitenleiste */
 :root[mc-tab="addressBookTab"] #unifiedToolbarContainer {
   --mc-ab-on: clamp(0px, calc((var(--mc-ab-list-right, -10px) + 10px) * 100), 1px);
   background:
     linear-gradient(var(--mt-area-edge), var(--mt-area-edge))
-      calc(var(--mc-ab-list-right, -10px) - 1px) 0 / var(--mc-ab-on) 100% no-repeat,
+      calc(var(--mc-ab-list-right, -10px) - var(--mt-hairline) - 1px) 0 / var(--mc-ab-on) 100% no-repeat,
     linear-gradient(to right, var(--mt-area-shadow))
       var(--mc-ab-list-right, -10px) 0 / clamp(0px, calc((var(--mc-ab-list-right, -10px) + 10px) * 100), var(--mt-area-shadow-w)) 100% no-repeat,
     linear-gradient(
@@ -18343,8 +18351,9 @@ menupopup menucaption {
   bottom: 0 !important;
   width: var(--mt-hairline) !important;
   background-color: var(--mt-area-line) !important;
-  /* dunkel die helle Innenkante über der Linie wie darunter (#cardsPane::after) */
-  background-image: linear-gradient(var(--mt-area-edge), var(--mt-area-edge)) !important;
+  /* (die helle Innenkante dunkel liegt wie darunter auf dem Punkt vor der
+     Linie, :root[mc-tab="addressBookTab"] #unifiedToolbarContainer; über der
+     Linie hellte sie diese auf und unten stand ein Strich mehr, GitHub #83) */
   pointer-events: none !important;
   /* (gleich gefärbt wie der Rand der Liste, dunkel die dunkle Haarlinie) */
 }

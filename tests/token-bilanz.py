@@ -72,7 +72,9 @@ dieser Reihenfolge; gelesen wird nur das Kennzeichen, nie ein Text ausgegeben:
   1. Board-ID   „PVTI_…“ in der ersten Eingabe (Unteragenten und Hand-Sitzungen;
                 der Nachtlauf beauftragt je Board-Eintrag einen Unteragenten)
   2. Termin     Zeitstempel „JJJJ-MM-TTThh:mm“ der Zeile aus termine.txt
-  3. sonst      Unteragent: „Lauf <Art>“; Hauptsitzung eines Laufs: „Lauf <Art>“;
+  3. Unteragent Kurzbeschreibung (Feld description der .meta.json, sonst erste
+                Zeile des Auftrags), auf 60 Zeichen gekürzt
+  4. sonst      Unteragent: „Lauf <Art>“; Hauptsitzung eines Laufs: „Lauf <Art>“;
                 übrige Hauptsitzung ohne Unteragent: „Abstimmung <Sitzung>“
 Je Sitzung (zweite Liste): Rollenname aus dem Sitzungstitel (director, designer,
 orga, inspector, comms, neon-board, neon), sonst die Art (jede Laufart einzeln,
@@ -236,6 +238,7 @@ def lese_alles(von):
     Unteragenten (nur zum Erkennen)."""
     metas = {}      # Sitzungs-ID → Meta aus der Hauptdatei
     agenten = {}    # Pfad der Unteragenten-Datei → erste Eingabe
+    beschreibungen = {}  # Pfad der Unteragenten-Datei → description aus .meta.json
     antworten = {}
     dateien = glob.glob(os.path.join(PROJEKTE, "*", "*.jsonl")) + \
         glob.glob(os.path.join(PROJEKTE, "*", "*", "subagents", "*.jsonl"))
@@ -257,6 +260,13 @@ def lese_alles(von):
             continue
         if unter:
             agenten[pfad] = None
+            try:
+                with open(pfad[:-6] + ".meta.json", encoding="utf-8") as mf:
+                    bs = json.load(mf).get("description")
+                if isinstance(bs, str):
+                    beschreibungen[pfad] = bs
+            except (OSError, ValueError, AttributeError):
+                pass
         with f:
             for zeile in f:
                 if not unter and "neon-hook.sh" in zeile and '"hook_success"' in zeile:
@@ -298,11 +308,23 @@ def lese_alles(von):
                                                  {k: int(u.get(k) or 0) for k in FELDER},
                                                  sid_datei, unter, pfad)
     metas["_agenten"] = agenten
+    metas["_beschr"] = beschreibungen
     return metas, antworten
 
 
-def aufgabe_von(erste, art, unter, name):
-    """(Aufgabe, Board-ID) aus der ersten Eingabe; nur das Kennzeichen, kein Text."""
+def kurz_von(beschr, erste):
+    """Kurzbeschreibung des Unteragenten (Feld description der .meta.json), sonst
+    erste nichtleere Zeile des Auftrags; auf 60 Zeichen gekürzt (Zeichen, nicht Bytes)."""
+    text = (beschr or "").strip()
+    if not text:
+        text = next((z.strip() for z in (erste or "").splitlines() if z.strip()), "")
+    text = " ".join(text.split())
+    return text[:60]
+
+
+def aufgabe_von(erste, art, unter, name, beschr=None):
+    """(Aufgabe, Board-ID) aus der ersten Eingabe; Board-ID und Termin nur als
+    Kennzeichen. Unteragenten ohne beides: Kurzbeschreibung (siehe kurz_von)."""
     erste = erste or ""
     lauf = art in LAUFARTEN
     if unter or not lauf:
@@ -312,6 +334,10 @@ def aufgabe_von(erste, art, unter, name):
         m = TERMIN_RE.search(erste)
         if m:
             return "Termin " + m.group(0), ""
+    if unter:
+        k = kurz_von(beschr, erste)
+        if k:
+            return k, ""
     if unter or lauf:
         return "Lauf " + art, ""
     return "Abstimmung " + name, ""
@@ -351,6 +377,7 @@ def bilanz(tage, detail=False):
     vor_von = von - timedelta(days=tage)
     metas, antworten = lese_alles(vor_von)
     agenten = metas.pop("_agenten", {})
+    beschr = metas.pop("_beschr", {})
     arten_je_sitzung = {sid: sitzung_art(m, log_arten) for sid, m in metas.items()}
     namen_je_sitzung = {sid: sitzung_name(m.get("titel") or (NAMEN or {}).get(sid), arten_je_sitzung[sid])
                         for sid, m in metas.items()}
@@ -376,7 +403,7 @@ def bilanz(tage, detail=False):
             continue
         je_sitzung.setdefault(sname, [0, 0])[0] += sum(u.values())
         erste = agenten.get(pfad) if unter else (metas.get(sid) or {}).get("erste")
-        schl = aufgabe_von(erste, art, unter, sname)
+        schl = aufgabe_von(erste, art, unter, sname, beschr.get(pfad) if unter else None)
         je_aufgabe[schl] = je_aufgabe.get(schl, 0) + sum(u.values())
         tag = lokal.strftime("%Y-%m-%d")
         addiere(je_art.setdefault(art, {}).setdefault(modell, leer()), u)

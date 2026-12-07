@@ -76,6 +76,16 @@ with tempfile.TemporaryDirectory() as t:
              [user("Eintrag PVTI_BBB-2 umsetzen"), antwort(4, 500)])
     schreibe(os.path.join(p, sid_nacht, "subagents", "agent-c.jsonl"),
              [user("irgendwas ohne Kennzeichen"), antwort(5, 40)])
+    # Kurzbeschreibung aus der meta.json (hat Vorrang), zeichenweise auf 60 gekürzt (Umlaute)
+    lang = "Ä" * 70
+    schreibe(os.path.join(p, sid_nacht, "subagents", "agent-e.jsonl"),
+             [user("Erste Zeile egal\nzweite"), antwort(13, 7)])
+    with open(os.path.join(p, sid_nacht, "subagents", "agent-e.meta.json"), "w", encoding="utf-8") as mf:
+        json.dump({"description": "Statusleiste prüfen"}, mf)
+    schreibe(os.path.join(p, sid_nacht, "subagents", "agent-f.jsonl"),
+             [user("\n" + lang + "\nzweite Zeile"), antwort(14, 3)])
+    schreibe(os.path.join(p, sid_nacht, "subagents", "agent-g.jsonl"),
+             [user(""), antwort(15, 2)])
     # Unteragent mit Termin einer Hand-Sitzung director
     sid_dir = "22222222-2222-2222-2222-222222222222"
     schreibe(os.path.join(p, sid_dir + ".jsonl"),
@@ -101,7 +111,11 @@ with tempfile.TemporaryDirectory() as t:
           auf.get(("Board-Eintrag", "PVTI_AAA_1")) == 2020 + 100, str(auf))
     check("zweite Board-ID mit Bindestrich", auf.get(("Board-Eintrag", "PVTI_BBB-2")) == 510, str(auf))
     check("Nachtlauf-Hauptsitzung zählt als Lauf, nicht als Board-ID der Liste",
-          auf.get(("Lauf nachtlauf", "")) == 110 + 50, str(auf))
+          auf.get(("Lauf nachtlauf", "")) == 110 + 12, str(auf))
+    check("Unteragent ohne meta: erste Zeile des Auftrags", auf.get(("irgendwas ohne Kennzeichen", "")) == 50, str(auf))
+    check("Unteragent mit meta: description statt erster Zeile", auf.get(("Statusleiste prüfen", "")) == 17, str(auf))
+    check("Kürzung auf 60 Zeichen (nicht Bytes), leere Anfangszeile übersprungen",
+          auf.get(("Ä" * 60, "")) == 13, str(list(auf)))
     check("Termin des Unteragenten", auf.get(("Termin 2026-12-08T17:00", "")) == 60, str(auf))
     check("Hauptsitzung ohne Kennzeichen: Abstimmung <Sitzung>",
           auf.get(("Abstimmung director", "")) == 520 and auf.get(("Abstimmung designer", "")) == 410, str(auf))
@@ -113,12 +127,12 @@ with tempfile.TemporaryDirectory() as t:
     sz = b["je_sitzung"]
     check("Sitzung je Rolle und Laufart einzeln", {"director", "designer", "orga", "nachtlauf", "sonstige"} <= set(sz),
           str(list(sz)))
-    check("Unteragenten gehören zur Sitzung (nachtlauf)", sz["nachtlauf"]["tokens"] == 110 + 2020 + 510 + 50, str(sz))
+    check("Unteragenten gehören zur Sitzung (nachtlauf)", sz["nachtlauf"]["tokens"] == 110 + 2020 + 510 + 50 + 17 + 13 + 12, str(sz))
     check("director samt Unteragent", sz["director"]["tokens"] == 520 + 60, str(sz))
     check("Vorwoche je Sitzung", sz["designer"]["vorwoche"] == 810 and sz["designer"]["tokens"] == 410, str(sz))
     check("Vorwoche leer bei neuer Sitzung", sz["orga"]["vorwoche"] == 0, str(sz))
     check("Bestehende Summen je Art unverändert (nur Woche)",
-          b["gesamt"]["output_tokens"] == 100 + 2000 + 500 + 40 + 500 + 50 + 400 + 20 + 90, str(b["gesamt"]))
+          b["gesamt"]["output_tokens"] == 100 + 2000 + 500 + 40 + 500 + 50 + 400 + 20 + 90 + 7 + 3 + 2, str(b["gesamt"]))
 
     aus = io.StringIO()
     with contextlib.redirect_stdout(aus):
@@ -141,6 +155,9 @@ with tempfile.TemporaryDirectory() as t:
 
     # Gegenprobe: falsche Zuordnung (Lauf-Hauptsitzung mit PVTI_ der Liste) würde rot
     falsch = tb.aufgabe_von("Unbeaufsichtigter Nachtlauf PVTI_listeA", "sonstige", False, "x")
+    check("aufgabe_von: Kurzbeschreibung nur ohne Board-ID und Termin, beides fehlt: Lauf",
+          tb.aufgabe_von("x PVTI_Z", "nachtlauf", True, "x", "Kurz") == ("Board-Eintrag", "PVTI_Z")
+          and tb.aufgabe_von("", "nachtlauf", True, "x", None) == ("Lauf nachtlauf", ""))
     check("Gegenprobe: Hand-Sitzung mit PVTI_ ist ein Board-Eintrag, Lauf nicht",
           falsch == ("Board-Eintrag", "PVTI_listeA")
           and tb.aufgabe_von("PVTI_listeA", "nachtlauf", False, "x") == ("Lauf nachtlauf", ""))

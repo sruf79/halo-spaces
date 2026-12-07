@@ -63,6 +63,19 @@ Beschreibung der Sitzung von sich selbst, vom Maintainer am 7.12.2026 erbeten; d
 - Nach dem Schreiben den Prüfbericht lesen: `data/users/me` → `check`, `runs`, `page`. Fehlen sie, hat niemand die Seite
   offen; dann die nur lesenden Abfragen selbst ausführen und vergleichen.
 
+## Größe im Blick (M 7.12.2026)
+
+Maintainer (7.12.2026) auf die Frage, wie das File beim Leitstand nicht unkontrolliert wächst: „Einen zusätzlichen
+wächter möchte ich vermeiden“; zum Vorschlag unten: „Ja“. Kein eigener Lauf, kein Wächter, keine Bestellung bei neon.
+
+- Bei jeder Änderung am Dashboard die Größe prüfen: Seite (`files/index.html`, Grenze des Speichers 256 KB je Dokument)
+  sowie `status.json` und `verlauf.json` im Repo `halo-status`. Dem Maintainer melden, wenn eine deutlich wächst; die
+  Seite ab 180 KB **(D: ab 200 KB Stil und Skripte in eigene Dateien auslagern)**.
+- Neue Felder in `verlauf.json` nur als Zahl, nie als Text, und nur, wenn eine Kurve sie zeigt; ungenutzte Felder bei
+  neon wieder abbestellen.
+- Vergleichswerte 7.12.2026: Seite 114 KB, `status.json` 20 KB, `verlauf.json` 62 KB (324 von höchstens 336 Punkten),
+  Repo `halo-status` immer ein Commit.
+
 ## Gedächtnis und Dazulernen
 
 Je Zeile Datum, Beleg, Lehre; höchstens 60 Zeilen; älter als 8 Wochen fällt heraus, außer „bleibt“. Am Ende jedes

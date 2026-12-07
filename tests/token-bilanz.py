@@ -66,6 +66,19 @@ command und die ersten Zeichen der Hook-Ausgabe, nie Nachrichtentexte. Das gilt
 erst, seit der Hook im Checkout eingetragen ist; ältere Sitzungen erkennen
 weiter Name und Auftrag.
 
+Zuordnung je Aufgabe (Maintainer 7.12.2026: „ja aber ich möchte sehen für welche
+aufgaben, nicht von welcher session.“) nach der ersten Eingabe der Datei, in
+dieser Reihenfolge; gelesen wird nur das Kennzeichen, nie ein Text ausgegeben:
+  1. Board-ID   „PVTI_…“ in der ersten Eingabe (Unteragenten und Hand-Sitzungen;
+                der Nachtlauf beauftragt je Board-Eintrag einen Unteragenten)
+  2. Termin     Zeitstempel „JJJJ-MM-TTThh:mm“ der Zeile aus termine.txt
+  3. sonst      Unteragent: „Lauf <Art>“; Hauptsitzung eines Laufs: „Lauf <Art>“;
+                übrige Hauptsitzung ohne Unteragent: „Abstimmung <Sitzung>“
+Je Sitzung (zweite Liste): Rollenname aus dem Sitzungstitel (director, designer,
+orga, inspector, comms, neon-board, neon), sonst die Art (jede Laufart einzeln,
+Unteragenten sind dabei), „sonstige“ nur für Unbekanntes; dazu die Vorwoche
+(die N Tage davor).
+
 Aufruf:
   tests/token-bilanz.py [--tage N] [--json [DATEI]] [--basis] [--sonstige [ZEILEN]]
     --tage N       letzte N Tage inklusive heute (Standard 7)
@@ -92,6 +105,11 @@ HOME = os.path.expanduser("~")
 PROJEKTE = os.path.join(HOME, ".claude", "projects")
 LOGS = os.path.join(HOME, "halo-nacht")
 STANDARD_JSON = os.path.join(HOME, "halo-aufgaben", "token-kennzahlen.json")
+LAUFARTEN = ("nachtlauf", "wochenpruefung", "dokupruefung", "rundgang", "github-komm", "push")
+ROLLEN = ("director", "designer", "orga", "inspector", "comms", "neon-board", "neon")
+BOARD_RE = re.compile(r"PVTI_[A-Za-z0-9_-]+")
+TERMIN_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+TOP_AUFGABEN = 15
 ARTEN = ["nachtlauf", "wochenpruefung", "dokupruefung", "rundgang",
          "github-komm", "neon", "neon-board", "push", "sonstige"]
 FELDER = ["input_tokens", "output_tokens",
@@ -213,9 +231,11 @@ def sitzung_art(meta, log_arten):
 
 def lese_alles(von):
     """Liest alle Protokolle. Gibt (Sitzungsmeta, Antworten) zurück.
-    Antworten: (message.id, requestId) → (ausgabe, zeit, modell, usage, sitzung,
-    unteragent)."""
+    Antworten: (message.id, requestId, Datei) → (ausgabe, zeit, modell, usage,
+    sitzung, unteragent, Datei). metas["_agenten"]: Datei → erste Eingabe der
+    Unteragenten (nur zum Erkennen)."""
     metas = {}      # Sitzungs-ID → Meta aus der Hauptdatei
+    agenten = {}    # Pfad der Unteragenten-Datei → erste Eingabe
     antworten = {}
     dateien = glob.glob(os.path.join(PROJEKTE, "*", "*.jsonl")) + \
         glob.glob(os.path.join(PROJEKTE, "*", "*", "subagents", "*.jsonl"))
@@ -235,6 +255,8 @@ def lese_alles(von):
             f = open(pfad, encoding="utf-8", errors="replace")
         except OSError:
             continue
+        if unter:
+            agenten[pfad] = None
         with f:
             for zeile in f:
                 if not unter and "neon-hook.sh" in zeile and '"hook_success"' in zeile:
@@ -243,7 +265,8 @@ def lese_alles(von):
                         meta["hook"] = h
                     continue
                 if '"assistant"' not in zeile and '"custom-title"' not in zeile \
-                        and ('"user"' not in zeile or unter or meta["erste"] is not None):
+                        and ('"user"' not in zeile
+                             or (agenten[pfad] is not None if unter else meta["erste"] is not None)):
                     continue
                 try:
                     d = json.loads(zeile)
@@ -252,6 +275,8 @@ def lese_alles(von):
                 t = d.get("type")
                 if t == "custom-title" and not unter:
                     meta["titel"] = d.get("customTitle") or meta["titel"]
+                elif t == "user" and unter and agenten[pfad] is None:
+                    agenten[pfad] = erste_eingabe_text(d)[:6000]
                 elif t == "user" and not unter and meta["erste"] is None \
                         and not d.get("isSidechain"):
                     meta["erste"] = erste_eingabe_text(d)[:6000]
@@ -265,14 +290,44 @@ def lese_alles(von):
                     zeit = d.get("timestamp")
                     if not zeit:
                         continue
-                    schluessel = (m.get("id") or d.get("uuid"), d.get("requestId"), sid_datei)
+                    schluessel = (m.get("id") or d.get("uuid"), d.get("requestId"), pfad)
                     ausgabe = u.get("output_tokens") or 0
                     alt = antworten.get(schluessel)
                     if alt is None or ausgabe > alt[0]:
                         antworten[schluessel] = (ausgabe, zeit, m["model"],
                                                  {k: int(u.get(k) or 0) for k in FELDER},
-                                                 sid_datei, unter)
+                                                 sid_datei, unter, pfad)
+    metas["_agenten"] = agenten
     return metas, antworten
+
+
+def aufgabe_von(erste, art, unter, name):
+    """(Aufgabe, Board-ID) aus der ersten Eingabe; nur das Kennzeichen, kein Text."""
+    erste = erste or ""
+    lauf = art in LAUFARTEN
+    if unter or not lauf:
+        m = BOARD_RE.search(erste)
+        if m:
+            return "Board-Eintrag", m.group(0)
+        m = TERMIN_RE.search(erste)
+        if m:
+            return "Termin " + m.group(0), ""
+    if unter or lauf:
+        return "Lauf " + art, ""
+    return "Abstimmung " + name, ""
+
+
+def sitzung_name(titel, art):
+    """Rolle aus dem Sitzungstitel, sonst die Art (Laufarten einzeln, sonstige nur für Unbekanntes)."""
+    t = (titel or "").lower()
+    if "github.comm" in t:
+        return "comms"
+    for r in ROLLEN:
+        if t == r or t.startswith(r + " ") or t.startswith(r + "-") or t.startswith(r + "."):
+            if r == "neon" and t.startswith("neon-board"):
+                continue
+            return r
+    return art
 
 
 def leer():
@@ -293,8 +348,14 @@ def bilanz(tage, detail=False):
     von = heute - timedelta(days=tage - 1)
     bis_tag = heute.strftime("%Y-%m-%d")
     log_arten = lauf_sitzungen()
-    metas, antworten = lese_alles(von)
+    vor_von = von - timedelta(days=tage)
+    metas, antworten = lese_alles(vor_von)
+    agenten = metas.pop("_agenten", {})
     arten_je_sitzung = {sid: sitzung_art(m, log_arten) for sid, m in metas.items()}
+    namen_je_sitzung = {sid: sitzung_name(m.get("titel") or (NAMEN or {}).get(sid), arten_je_sitzung[sid])
+                        for sid, m in metas.items()}
+    je_aufgabe = {}  # (Aufgabe, Board-ID) → Summe (aktuelle Woche)
+    je_sitzung = {}  # Sitzungsname → [Woche, Vorwoche]
 
     je_art = {}      # Art → Modell → Zahlen
     je_tag = {}      # Tag → Art → Zahlen
@@ -302,14 +363,21 @@ def bilanz(tage, detail=False):
     sitzungen = {}   # Art → Menge der Sitzungs-IDs
     n_antworten = 0
     sonst = {}       # (Ordner, Titel) → [Sitzungs-IDs, Ausgabe-Tokens, Summe]
-    for ausgabe, zeit, modell, u, sid, unter in antworten.values():
+    for ausgabe, zeit, modell, u, sid, unter, pfad in antworten.values():
         try:
             lokal = datetime.fromisoformat(zeit.replace("Z", "+00:00")).astimezone()
         except ValueError:
             continue
-        if lokal < von:
-            continue
         art = arten_je_sitzung.get(sid, "sonstige")
+        sname = namen_je_sitzung.get(sid, art)
+        if lokal < von:
+            if lokal >= vor_von:
+                je_sitzung.setdefault(sname, [0, 0])[1] += sum(u.values())
+            continue
+        je_sitzung.setdefault(sname, [0, 0])[0] += sum(u.values())
+        erste = agenten.get(pfad) if unter else (metas.get(sid) or {}).get("erste")
+        schl = aufgabe_von(erste, art, unter, sname)
+        je_aufgabe[schl] = je_aufgabe.get(schl, 0) + sum(u.values())
         tag = lokal.strftime("%Y-%m-%d")
         addiere(je_art.setdefault(art, {}).setdefault(modell, leer()), u)
         addiere(je_tag.setdefault(tag, {}).setdefault(art, leer()), u)
@@ -354,6 +422,10 @@ def bilanz(tage, detail=False):
         "unteragenten_art_modell": {a: dict(sorted(unter_art[a].items()))
                                     for a in ARTEN if a in unter_art},
         "je_tag": {t: {a: je_tag[t][a] for a in ARTEN if a in je_tag[t]} for t in sorted(je_tag)},
+        "je_aufgabe": [{"aufgabe": a, "board_id": bid, "tokens": n}
+                       for (a, bid), n in sorted(je_aufgabe.items(), key=lambda x: (-x[1], x[0]))],
+        "je_sitzung": {n: {"tokens": v[0], "vorwoche": v[1]}
+                       for n, v in sorted(je_sitzung.items(), key=lambda x: (-x[1][0], x[0]))},
     }
     if detail:
         b["_sonstige"] = sorted(((o, t, len(e[0]), e[1], e[2]) for (o, t), e in sonst.items()),
@@ -426,6 +498,35 @@ def tabelle(b):
         print("  ".join(c.ljust(breiten[i]) if i < 2 else c.rjust(breiten[i]) for i, c in enumerate(r)))
 
 
+def tabelle_aufgaben(b, n=TOP_AUFGABEN):
+    """Liste Aufgabe | Board-ID | Tokens | Anteil an der Woche, größte zuerst (nur Zahlen)."""
+    liste = b.get("je_aufgabe") or []
+    gesamt = sum(x["tokens"] for x in liste) or 1
+    print(f"Je Aufgabe (größte {min(n, len(liste))} von {len(liste)}, Summe inkl. Cache-Lesen):")
+    kopf = ["Aufgabe", "Board-ID", "Tokens", "Anteil an der Woche"]
+    tab = [[x["aufgabe"], x["board_id"] or "-", zahl(x["tokens"]), f"{100 * x['tokens'] / gesamt:.1f} %"]
+           for x in liste[:n]]
+    breiten = [max(len(r[i]) for r in [kopf] + tab) for i in range(len(kopf))]
+    for r in [kopf] + tab:
+        print("  ".join(c.ljust(breiten[i]) if i < 2 else c.rjust(breiten[i]) for i, c in enumerate(r)))
+
+
+def tabelle_sitzungen(b):
+    """Liste Sitzung | Tokens | Anteil an der Woche | Vorwoche (nur Zahlen)."""
+    je = b.get("je_sitzung") or {}
+    gesamt = sum(v["tokens"] for v in je.values()) or 1
+    print("Je Sitzung (Laufarten einzeln, Unteragenten enthalten):")
+    kopf = ["Sitzung", "Tokens", "Anteil an der Woche", "Vorwoche"]
+    tab = []
+    for name, v in je.items():
+        vw = v["vorwoche"]
+        diff = f" ({100 * (v['tokens'] - vw) / vw:+.0f} %)" if vw else ""
+        tab.append([name, zahl(v["tokens"]), f"{100 * v['tokens'] / gesamt:.1f} %", zahl(vw) + diff])
+    breiten = [max(len(r[i]) for r in [kopf] + tab) for i in range(len(kopf))]
+    for r in [kopf] + tab:
+        print("  ".join(c.ljust(breiten[i]) if i == 0 else c.rjust(breiten[i]) for i, c in enumerate(r)))
+
+
 def schreibe_json(pfad, b, basis):
     daten = {}
     try:
@@ -466,6 +567,8 @@ def main():
     b = bilanz(a.tage, detail=a.sonstige is not None)
     sonst_b = b.pop("_sonstige", None)
     tabelle(b)
+    tabelle_aufgaben(b)
+    tabelle_sitzungen(b)
     if sonst_b is not None:
         b["_sonstige"] = sonst_b
         tabelle_sonstige(b, a.sonstige)

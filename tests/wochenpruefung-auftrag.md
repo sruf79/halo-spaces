@@ -195,6 +195,12 @@ push, sonstige) und legt sie als Wochenwert in
 Sparmaßnahmen vom 6.11.2026, nie überschreiben). Im Bericht knapp: Summe und
 Ausgabe-Tokens je Art gegen „basis“ und Vorwoche (in %), Anteil „sonstige“;
 nur Zählwerte, keine Inhalte. Zuordnungsregeln im Kopf des Skripts.
+Die Ausgabe enthält außerdem (Maintainer 7.12.2026: „ich möchte sehen für welche
+aufgaben, nicht von welcher session“ und „wobei es wäre auch gut für jede session den
+verbrauch zu sehen“) die Liste je Aufgabe (Aufgabe, Board-ID, Tokens, Anteil an der
+Woche; 15 größte) und die Liste je Sitzung (Tokens, Anteil, Vorwoche); beide mit den
+größten Zeilen knapp in den Bericht übernehmen, nur Zahlen, keine Texte. Gilt ab der
+Wochenprüfung So 13.12.2026.
 
 ## 3. Selbst beheben (nur im normalen Lauf)
 

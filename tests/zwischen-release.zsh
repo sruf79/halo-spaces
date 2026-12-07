@@ -138,11 +138,15 @@ warte_lauf() {
 }
 # rote Prüfungen des letzten Versuchs von <Lauf>: „<Job>: <Prüfung>“ je Zeile (windows-github zählt nicht); rote Jobs
 # ohne FEHLER-Zeile (Pakete, Start, Zeitüberschreitung) als „<Job>: (Job ohne FEHLER-Zeile)“
+# awk-Funktion utf8_kurz(s, n): s auf höchstens n Zeichen kürzen, nie mitten in einem UTF-8-Zeichen (awk zählt auf macOS
+# Bytes, ein Byte-Schnitt zerteilte Umlaute; mit LC_ALL=C zählt auch gawk Bytes und erkennt Folgebytes \200–\277)
+UTF8_KURZ_AWK='function utf8_kurz(s, n,   i, z, c) { for (i = 1; i <= length(s); i++) { c = substr(s, i, 1)
+  if (!(c >= "\200" && c < "\300") && ++z > n) return substr(s, 1, i - 1) } return s }'
 rote_pruefungen() {   # <Lauf>
   local flog j
   flog=$(gh run view $1 -R $R --log-failed 2>/dev/null)
-  print -r -- $flog | grep -a 'FEHLER  ' | awk -F'\t' '$1 != "windows-github" { z = $3; sub(/^.*FEHLER  /, "", z)
-    i = index(z, " – "); if (i) z = substr(z, 1, i - 1); print $1 ": " substr(z, 1, 160) }' | sort -u
+  print -r -- $flog | grep -a 'FEHLER  ' | LC_ALL=C awk -F'\t' "$UTF8_KURZ_AWK"'$1 != "windows-github" { z = $3; sub(/^.*FEHLER  /, "", z)
+    i = index(z, " – "); if (i) z = substr(z, 1, i - 1); print $1 ": " utf8_kurz(z, 160) }' | sort -u
   for j in ${(f)"$(gh run view $1 -R $R --json jobs --jq '.jobs[] | select(.conclusion == "failure" and .name != "windows-github") | .name' 2>/dev/null)"}; do
     [[ -z $j ]] && continue
     awk -F'\t' -v j=$j '$1 == j && /FEHLER  / { t = 1 } END { exit !t }' <<< $flog || print -r -- "$j: (Job ohne FEHLER-Zeile)"

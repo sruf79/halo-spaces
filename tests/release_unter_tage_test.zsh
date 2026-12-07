@@ -83,6 +83,11 @@ pruefe "Zwischen-Release: nie SKIP_TESTS/FORCE_TESTS/HOTFIX/NUR_CI-Umgehung, kei
 pruefe "Zwischen-Release: Windows-Lauf muss grün sein, Prüfzweig grün vor dem Push" \
   "$(<$HIER/zwischen-release.zsh)" 'gh workflow run test.yml -R \$R -f ziel=windows --ref main' '\.name == "windows" and \.conclusion == "success"' 'Prüfzweig \$PZ nicht grün'
 pruefe "Name ohne „release.sh“ (belegt() sucht release\.sh|publish\.sh)" "$(print -r -- zwischen-release.zsh release-unter-tage.sh | grep -cE 'release\.sh|publish\.sh')" '^0$'
+# rote Prüfungen mit langem Namen voller Umlaute: auf 160 Zeichen gekürzt, nie mitten in einem UTF-8-Zeichen
+python3 -I -c 'print("linux (esr)\tTest\t2026-12-02T13:00:00Z FEHLER  a" + "ü" * 200 + " – Messwert")' > $T/zr-log
+ZR_AUS=$(R=x; gh() { [[ $* == *--log-failed* ]] && cat $T/zr-log }; eval "$(sed -n -e '/^UTF8_KURZ_AWK=/,/return s }.$/p' -e '/^rote_pruefungen()/,/^}/p' $HIER/zwischen-release.zsh)"; rote_pruefungen 1 2>&1)
+pruefe "Zwischen-Release: rote Prüfung mit Umlauten zeichenweise auf 160 Zeichen gekürzt (gültiges UTF-8)" \
+  "$(print -r -- $ZR_AUS | python3 -I -c 'import sys; z = sys.stdin.buffer.read().decode("utf-8").strip(); print("gueltig" if z == "linux (esr): a" + "ü" * 159 else "falsch")' 2>&1)" '^gueltig$'
 
 # --- Tagesroutine: Zeile nur in der ersten Plan-Runde ---
 SKRIPT=$HIER/tagesroutine.sh

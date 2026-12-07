@@ -62,6 +62,9 @@ WLOG=${HALO_WAECHTER_LOG:-$HOME/halo-aufgaben/ci-waechter.log}
 WSTAND=${HALO_WAECHTER_STAND:-$HOME/halo-aufgaben/ci-waechter.stand}
 STUNDEN=${CI_WDH_STUNDEN:-6}
 MAX_ROT=${CI_WDH_MAX_ROT:-5}
+# awk-Funktion utf8_kurz(s, n): s auf höchstens n Zeichen kürzen, nie mitten in einem UTF-8-Zeichen (awk mit LC_ALL=C)
+UTF8_KURZ_AWK='function utf8_kurz(s, n,   i, z, c) { for (i = 1; i <= length(s); i++) { c = substr(s, i, 1)
+  if (!(c >= "\200" && c < "\300") && ++z > n) return substr(s, 1, i - 1) } return s }'
 NEON_JOBS=(mac windows)
 REPO=${HALO_REPO:-$HOME/halo-spaces}        # nur lesend (git fetch, merge-base, diff) für veraltet()
 ALT_PFADE=(tests/halo_test.py chrome extension)
@@ -113,10 +116,12 @@ rote_pruefungen() {   # <Lauf> <Versuch> <JSON der Jobs>
   local run=$1 att=$2 jobs=$3 flog j
   flog=$(gh_wdh run view $run -R $R --attempt $att --log-failed 2>/dev/null) || return 1
   # Zeilen „<Job><Tab><Schritt><Tab><Zeit> FEHLER  <Prüfung> – <Text>“
-  print -r -- $flog | grep -a 'FEHLER  ' | awk -F'\t' '{
+  # (Messwert zeichenweise auf 300 Zeichen gekürzt: awk zählt auf macOS Bytes, ein Byte-Schnitt zerteilte Umlaute;
+  # LC_ALL=C, damit auch gawk Bytes zählt und Folgebytes \200–\277 erkennt)
+  print -r -- $flog | grep -a 'FEHLER  ' | LC_ALL=C awk -F'\t' "$UTF8_KURZ_AWK"'{
     job = $1; z = $3; sub(/^.*FEHLER  /, "", z); n = z; t = ""
     i = index(z, " – "); if (i) { n = substr(z, 1, i - 1); t = substr(z, i + length(" – ")) }
-    if (job != "windows-github") print job "\t" n "\t" substr(t, 1, 300) }'
+    if (job != "windows-github") print job "\t" n "\t" utf8_kurz(t, 300) }'
   for j in ${(f)"$(jq -r '.jobs[] | select(.conclusion == "failure" and .name != "windows-github") | .name' <<< $jobs)"}; do
     [[ -z $j ]] && continue
     # (ein awk statt zweier grep: mit pipefail scheitert die Kette, wenn grep -q früh aufhört)

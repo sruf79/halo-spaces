@@ -288,5 +288,13 @@ los; lauf 330 completed success push 2 pruef/q > $T/gh/liste; jobs 330 2 "linux 
 pruefe "„flackert-alt“ zählt nicht als früheres Flackern; ohne Repo bzw. mit unbekanntem Commit zählt der Lauf wie bisher" \
   'grep -q "	flackert	330	" $FLOG && ! grep -q "zweimal" $FLOG && [[ ! -s $T/out ]]'
 
+# langer Messwert mit Umlauten (flackern.log vom 2.12.2026): auf 300 Zeichen gekürzt, nie mitten in einem UTF-8-Zeichen
+neu
+lauf 340 completed failure push 1 pruef/u > $T/gh/liste; jobs 340 1 "linux (esr)=failure:Test"
+protokoll 340 1 "linux (esr)" $P "$(python3 -I -c 'print("a" + "ü" * 400)')"
+los
+pruefe "langer Messwert mit Umlauten: gültiges UTF-8, genau 300 Zeichen" \
+  'python3 -I -c "import sys; z = [l for l in open(sys.argv[1], encoding=\"utf-8\").read().splitlines() if \"\trot\t340\t\" in l]; sys.exit(not (len(z) == 1 and z[0].split(\"\t\")[8] == \"a\" + \"ü\" * 299))" $FLOG'
+
 print "\n$N Prüfungen, $( (( FEHLER )) && print "mit Fehlern" || print "alle OK")"
 exit $FEHLER

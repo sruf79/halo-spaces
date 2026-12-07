@@ -81,6 +81,9 @@ PUSH=(git -c http.postBuffer=157286400 push -q)
 if [[ "$HALO_RELEASE_WORKTREE" == 1 ]]; then
   zsh tests/release-worktree.zsh pruefen --release-dateien || exit 1
   PUSH=(git -c http.postBuffer=157286400 -c push.default=upstream push -q)
+else
+  # Standardweg: der Push nähme alle lokalen Commits mit, daher nur Release-Dateien über origin/main erlauben
+  zsh tests/release-worktree.zsh haupt || exit 1
 fi
 
 # Bericht für den Morgen: wird am Ende geschrieben, auch wenn etwas schiefgeht

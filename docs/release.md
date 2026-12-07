@@ -186,6 +186,7 @@ der neue Weg nur mit dem Schalter `HALO_RELEASE_WORKTREE=1`, bis ein Release aus
 - Mit Schalter prüfen alle drei `tests/release-worktree.zsh pruefen` (eigener Worktree, nicht `main`, Upstream `origin/main`,
   darüber nichts für Thunderbird, nichts Ungespeichertes; `publish.sh` erlaubt nur die Release-Dateien) statt „Zweig main“;
   `publish.sh` pusht über den Upstream. Unverändert: Testmarke, `NUR_CI`, Windows, Zeitfenster, Push-Sperre, Grenze der Releases je Tag (Abschnitt „Höchstens zwei Releases pro Tag (Probe)“).
+- Ohne Schalter (Standardweg im Hauptordner) bricht `release.sh` und `publish.sh` ab (`tests/release-worktree.zsh haupt`), wenn über `origin/main` lokale Commits mit anderen Dateien als `README.md` liegen (oder `origin/main` nicht in `HEAD` ist): sie würden ungeprüft mitveröffentlicht. Erst pushen und CI abwarten oder im Worktree arbeiten.
 - Prüfung (Wegwerf-Repo, Attrappen für gh und curl, kein Netz): `zsh tests/release_worktree_test.zsh`.
 
 ## Rote Änderung auf einen Nebenzweig (Maintainer 18.11.2026)

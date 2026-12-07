@@ -46,6 +46,16 @@ pruefen)
   [[ -z $AEND ]] || abbruch "ungespeicherte Änderungen: $(print -r -- "$AEND" | awk '{print $2}' | tr '\n' ' ')"
   print -r -- "OK: Worktree $W, Zweig $Z auf origin/main $(git rev-parse --short origin/main), $(git rev-list --count origin/main..HEAD) Commit(s) darüber ohne Thunderbird-Änderung"
   ;;
+haupt)
+  # Standardweg (ohne Schalter) im Hauptordner: harte Vorprüfung, damit keine ungeprüften lokalen Commits mitveröffentlicht werden.
+  # Erlaubt über origin/main nur die Release-Dateien (README-Commit mit den Versionshinweisen, manifest.json, updates.json).
+  W=$(git rev-parse --show-toplevel 2>/dev/null) || abbruch "kein Git-Checkout"
+  git fetch -q origin main 2>/dev/null || abbruch "git fetch origin main gescheitert, Stand nicht prüfbar"
+  git merge-base --is-ancestor origin/main HEAD || abbruch "origin/main ist nicht in HEAD enthalten (erst abgleichen)"
+  FREMD=$(git diff --name-only origin/main HEAD | grep -vE '^(extension/manifest\.json|updates\.json|README\.md)$')
+  [[ -z $FREMD ]] || abbruch "lokale, ungepushte Commits über origin/main mit anderen Dateien als README.md ($(print -r -- "$FREMD" | head -5 | tr '\n' ' ')): erst pushen und CI abwarten oder im Worktree arbeiten (zsh tests/release-worktree.zsh anlegen <version>)"
+  print -r -- "OK: Hauptordner $W, über origin/main $(git rev-parse --short origin/main) nur Release-Dateien ($(git rev-list --count origin/main..HEAD) Commit(s))"
+  ;;
 *)
-  print -u2 "Aufruf: ${0:t} anlegen <version> | pruefen [--release-dateien]"; exit 2 ;;
+  print -u2 "Aufruf: ${0:t} anlegen <version> | pruefen [--release-dateien] | haupt"; exit 2 ;;
 esac

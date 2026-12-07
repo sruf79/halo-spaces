@@ -21,6 +21,9 @@ VERSION="$1"
 # eigener Worktree auf sauberem origin/main liegt; ohne Schalter unverändert
 if [[ "$HALO_RELEASE_WORKTREE" == 1 ]]; then
   zsh tests/release-worktree.zsh pruefen || exit 1
+else
+  # Standardweg: keine ungeprüften lokalen Commits über origin/main (nur README.md, tests/release-worktree.zsh haupt)
+  zsh tests/release-worktree.zsh haupt || exit 1
 fi
 [[ -f repo.conf ]] || { echo "repo.conf fehlt (GITHUB_REPO=\"besitzer/repo\")"; exit 1; }
 source ./repo.conf

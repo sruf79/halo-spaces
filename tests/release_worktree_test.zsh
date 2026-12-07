@@ -166,6 +166,34 @@ git -C $W fetch -q origin; git -C $H fetch -q origin
 git -C $W reset -q --hard $BASIS
 pruefe "origin/main nicht enthalten → ABBRUCH" "$(P)" 'ABBRUCH: origin/main ist nicht in rel/1\.1\.0 enthalten' 'rc=1'
 
+# --- Standardweg (ohne Schalter) im Hauptordner: ungeprüfter lokaler Commit wird nicht mitveröffentlicht ---
+L=$T/lokal; git clone -q $T/origin.git $L; cp $H/repo.conf $L/repo.conf
+print -r -- 'ungeprüft' > $L/extension/code.js; git -C $L commit -q -am 'Mailkopf: ungeprüfter lokaler Commit'
+pruefe "ohne Schalter: release.sh bricht bei lokalem Commit über origin/main ab, vor jeder Änderung" \
+  "$(cd $L && zsh ./release.sh 1.9.0 2>&1; print rc=$?; [[ -e dist ]] && print dist-angelegt; git diff --quiet -- extension/manifest.json updates.json && print manifest-unberuehrt)" \
+  '^ABBRUCH: lokale, ungepushte Commits .*extension/code\.js' '^rc=1$' '^manifest-unberuehrt$'
+pruefe "ohne Schalter: keine Marke, kein dist/" "$([[ -e $L/dist ]] && print ja || print nein)" '^nein$'
+mkdir -p $L/dist; print x > $L/dist/halo-spaces-1.9.0.xpi
+python3 - $L 1.9.0 $(shasum -a 256 $L/dist/halo-spaces-1.9.0.xpi | cut -d' ' -f1) <<'PY'
+import json, sys
+w, v, h = sys.argv[1:4]
+p = w + "/extension/manifest.json"; m = json.load(open(p)); m["version"] = v; json.dump(m, open(p, "w"))
+json.dump({"addons": {"probe@example.invalid": {"updates": [{"version": v, "update_hash": "sha256:" + h}]}}}, open(w + "/updates.json", "w"))
+PY
+print -l version=1.9.0 sha256=$(shasum -a 256 $L/dist/halo-spaces-1.9.0.xpi | cut -d' ' -f1) zeit=p test=P > $L/dist/release-1.9.0.ok
+pruefe "ohne Schalter: publish.sh bricht bei lokalem Commit ab, nichts gepusht" \
+  "$(cd $L && HOME=$T/home-l zsh ./publish.sh 1.9.0 $T/notes.md 2>&1; print rc=$?; git -C $T/origin.git log --format=%s main | grep -c ungeprüft)" \
+  'ABBRUCH: lokale, ungepushte Commits' '^rc=1$' '^0$'
+# Gegenprobe: nur README.md über origin/main ist erlaubt (Versionshinweise-Commit)
+G=$T/gegen; git clone -q $T/origin.git $G
+print -r -- 'Hinweise' >> $G/README.md; git -C $G commit -q -am 'README: Versionshinweise'
+pruefe "ohne Schalter: nur README-Commit über origin/main → OK" "$(cd $G && zsh tests/release-worktree.zsh haupt 2>&1; print rc=$?)" '^OK: Hauptordner' '^rc=0$'
+print -r -- 'x' > $G/extension/code.js; git -C $G commit -q -am 'Mailkopf: fremd'
+pruefe "ohne Schalter: zusätzlicher Code-Commit → ABBRUCH" "$(cd $G && zsh tests/release-worktree.zsh haupt 2>&1; print rc=$?)" '^ABBRUCH' '^rc=1$'
+git -C $G reset -q --hard origin/main
+pruefe "ohne Schalter: origin/main voraus → ABBRUCH" "$(cd $G && git commit -q --allow-empty -m x && git push -q origin HEAD:main && git reset -q --hard HEAD~1; zsh tests/release-worktree.zsh haupt 2>&1; print rc=$?)" '^ABBRUCH.*nicht in HEAD' '^rc=1$'
+git -C $H fetch -q origin
+
 # --- alter Weg unverändert: ohne Schalter dieselben Befehle wie vorher ---
 pruefe "publish.sh ohne Schalter: Push wie bisher (ohne push.default)" "$(grep -c '^PUSH=(git -c http.postBuffer=157286400 push -q)$' $HIER/../publish.sh)" '^1$'
 pruefe "Schalter nur als HALO_RELEASE_WORKTREE == 1" \

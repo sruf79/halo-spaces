@@ -34,6 +34,9 @@ Kontingent stehen nur in `docs/alltagsmodus.md` und `docs/regelwerk-kontingent.m
 | comms | GitHub; Reddit, Store, README nur als Entwurf | `docs/stellen/comms.md` |
 | Sekretariat | neon (Tests, CI, Release), neon-board (Board, Bilder) | `docs/stellen/sekretariat.md` |
 
+Keine Stelle: Die Cloud-Sitzung `dashboard` betreut die private Seite „halo.spaces dashboard“; Auftrag, Art und
+Gedächtnis in `docs/dashboard-sitzung.md` (zu Beginn und nach jedem `/clear` lesen; Maintainer 7.12.2026).
+
 Für alle Stellen und Sitzungen gilt:
 - **Antwortregel:** Jede Anfrage (Frage, Auftrag, Antrag) einer anderen Sitzung wird ausdrücklich
   beantwortet, auch eine Ablehnung (mit Grund); reine Mitteilungen ohne Frage brauchen keine Antwort.

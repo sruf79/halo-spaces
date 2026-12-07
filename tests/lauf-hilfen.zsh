@@ -926,14 +926,16 @@ except (KeyError, ValueError):
 sys.exit(1 if alt.total_seconds() > 7200 and not os.environ.get("FRISCH") else 0)
 '
 }
-# aufrufende_sitzung – ID der Claude-Sitzung, aus der dieser Prozess stammt; Rückgabe 1, wenn keine.
+# aufrufende_sitzung – IDs aller Claude-Sitzungen, aus denen dieser Prozess stammt (eine je Zeile, innerste zuerst); Rückgabe 1, wenn keine.
+# Alle Vorfahren, nicht nur der nächste: startet eine neon-Sitzung im Gespräch eine Runde (claude -p mit eigener Sitzungsdatei),
+# ist die Gesprächssitzung selbst „aktiv“ (wartet auf die Runde) und hielt das Release sonst von innen immer auf.
 # Beleg statt Behauptung (Freigabe des Maintainers 1.12.2026): nur ein echter Vorfahre im Prozessbaum ($$ aufwärts über
 # ps -o ppid=), für den Claude Code selbst ~/.claude/sessions/<pid>.json geschrieben hat (interaktive Sitzungen und
 # claude -p, belegt 1.12.2026), mit derselben PID und derselben Startzeit wie der laufende Prozess („procStart“ in UTC =
 # ps -o lstart= unter TZ=UTC; eine alte Datei einer wiederverwendeten PID passt nicht). Keine Umgebungsvariable
 # (CLAUDE_CODE_SESSION_ID, HALO_BELEGT o. ä. kann jede Sitzung setzen) und kein Argument entscheidet darüber.
 aufrufende_sitzung() {
-  local p=$$ n=0 f start
+  local p=$$ n=0 f start g=0
   while (( p > 1 && n++ < 50 )); do
     f=$HOME/.claude/sessions/$p.json
     if [[ -f $f ]]; then
@@ -949,12 +951,12 @@ ok = (d.get("pid") == int(sys.argv[2]) and sys.argv[3].split() and " ".join(str(
       and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", s))
 print(s) if ok else None
 sys.exit(0 if ok else 1)
-' $f $p "$start" && return 0
+' $f $p "$start" && g=1   # weiter aufwärts: auch die Sitzung, die diese Runde gestartet hat, ist Vorfahre
     fi
     p=$(ps -o ppid= -p $p 2>/dev/null); p=${p//[^0-9]/}
     [[ -n $p ]] || break
   done
-  return 1
+  (( g ))
 }
 # aktive_sitzung [<ausgenommene Sitzungs-ID>] – nur belegt --ohne-aufrufer übergibt die belegte aufrufende Sitzung
 aktive_sitzung() {
@@ -970,7 +972,7 @@ aktive_sitzung() {
     neu=($f(N.mh-2) $unter)
     (( $#neu )) || continue
     id=${f:t:r}
-    [[ -n $ausser && $id == $ausser ]] && continue
+    [[ -n $ausser && ${${(f)ausser}[(Ie)$id]} != 0 ]] && continue   # ausser: eine ID je Zeile (aufrufende_sitzung)
     grep -qs -- "Sitzung $id" $HOME/halo-nacht/*.log(N) </dev/null && continue   # ohne Protokolle nicht auf stdin warten
     letzte=$(grep '"role":"user","content":"' $f | tail -n 1)
     [[ $letzte == *'"content":"Aufgabe ohne Rückfrage: Lade bei Bedarf'* ]] && continue

@@ -71,6 +71,14 @@ rm $H/halo-nacht/2026-12-03-tagesroutine.log; sitzungsdatei $$ $RUNDE
 pruefe "Tagesroutine-Runde als Vorfahre (ohne Protokollzeile) hält das Tag-Release nicht auf" "$(L 'belegt --ohne-aufrufer; print rc=$?')" "!Claude-Sitzung ${RUNDE[1,8]}"
 pruefe "Tagesroutine: Runde schreibt die Sitzungs-ID ins Protokoll unter ~/halo-nacht" "$(<$HIER/tagesroutine.sh)" \
   '^DIR=\$HOME/halo-nacht' 'LOG=\$DIR/\$TAG-tagesroutine\.log' 'log "Runde mit \$1, Sitzung \$sid"' 'claude -p --model \$1 --session-id \$sid'
+# neon im Gespräch startet eine Runde (claude -p): die Gesprächssitzung ist ein weiterer Vorfahre und wartet auf die Runde
+rm -f ${PROJ:?}/${EIGEN:?}.jsonl
+GESPR=44444444-aaaa-4bbb-8ccc-000000000004; transkript $GESPR; sitzungsdatei $PPID $GESPR
+pruefe "Runde aus neon-Gespräch: beide Vorfahren erkannt" "$(L 'aufrufende_sitzung; print rc=$?')" "^$RUNDE\$" "^$GESPR\$" '^rc=0$'
+pruefe "Runde aus neon-Gespräch: wartende Gesprächssitzung hält das Release nicht auf" "$(L 'belegt --ohne-aufrufer; print rc=$?')" "!Claude-Sitzung" '^rc=1$'
+transkript $FREMD
+pruefe "Runde aus neon-Gespräch: fremde Sitzung bleibt belegt" "$(L 'belegt --ohne-aufrufer')" "Claude-Sitzung ${FREMD[1,8]} arbeitet"
+rm -f $PROJ/$FREMD.jsonl
 rm -f $PROJ/*.jsonl $H/.claude/sessions/*.json
 pruefe "release-unter-tage.sh ruft belegt --ohne-aufrufer" "$(grep -c 'GR=\$(belegt --ohne-aufrufer)' $HIER/release-unter-tage.sh)" '^1$'
 

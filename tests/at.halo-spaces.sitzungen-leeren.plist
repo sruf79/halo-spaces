@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Vorlage, NICHT eingerichtet (docs/sitzungen-leeren.md, Einschaltplan). Trockenlauf: so wie hier.
-     Scharf: nach einer Woche Trockenlauf ohne Fehler das Argument -scharf (mit zwei Bindestrichen) ergänzen. -->
+<!-- Vorlage (docs/sitzungen-leeren.md, Einschaltplan); der Dienst läuft seit 5.12.2026 als Trockenlauf: so wie hier.
+     Scharf: nach zwei bis drei Tagen Trockenlauf ohne Fehler und mit Satz des Maintainers das Argument -scharf (mit zwei Bindestrichen) ergänzen. -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>at.halo-spaces.sitzungen-leeren</string>

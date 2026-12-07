@@ -1,6 +1,6 @@
 #!/bin/zsh
 # NOCH NICHT EINGESCHALTET: Einschaltplan in docs/sitzungen-leeren.md (Klasse C,
-# zuerst eine Woche Trockenlauf). Ohne --scharf ändert das Skript nichts.
+# zuerst zwei bis drei Tage Trockenlauf, Maintainer 7.12.2026). Ohne --scharf ändert das Skript nichts.
 # Leert die dauerhaften Sitzungen auf neon täglich ohne Handeln des Maintainers
 # (Wunsch des Maintainers vom 20.11.2026, Wortlaut: „ich brauche eine lösung für
 # clear welche automatisch und ohne mein handeln funktioniert“; vorgezogen am

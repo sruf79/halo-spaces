@@ -67,6 +67,7 @@ iPhone und nicht in `handeln.log`; Maintainer 2.12.2026 zum Plan von orga), Paus
 `~/halo-nacht/sitzungen-leeren-pausen.txt` (Zeile löschen hebt sie auf). Der Trockenlauf bewertet auch Sitzungen der
 alten Startart mit allen Bedingungen (B4). Protokoll `~/halo-nacht/sitzungen-leeren.log` mit „geleert <Name>“ oder
 „übersprungen <Name> <Grund>“.
+Zusätzlich je Lauf und Sitzung eine Zeile mit Ergebnis und Grund in `~/halo-nacht/sitzungen-leeren-gruende.log` (geleert, würde leeren, übersprungen, FEHLER; director 7.12.2026).
 
 Der Hook erkennt comms auch in der Startart tmux (`claude --remote-control comms`, ohne `--name`) und gibt director,
 orga und inspector nie die Hinweise von neon (Plan orga 2.12.2026, Abschnitt 1.4). Der Aufpasser der Startart tmux
@@ -93,17 +94,19 @@ legt einen neuen Dienst an. Das ist Klasse C (`docs/dauerfreigaben.md`).
    tmux“, Nachricht an den Namen kommt an, der Maintainer sieht die Sitzung in der App und kann
    schreiben. Die bisherige Unterhaltung „neon-board“ bleibt in der App stehen und ist dann ohne
    Verbindung; die neue heißt gleich.
-3. **Trockenlauf eine Woche:** Dienst `at.halo-spaces.sitzungen-leeren` aus der Vorlage laden (ohne
-   `--scharf`). Er schreibt je Tag „TROCKEN würde leeren …“ oder „TROCKEN übersprungen …“. In dieser
-   Woche läuft nur neon-board in der neuen Startart; für sie einmal von Hand scharf proben
-   (`HALO_LEEREN_SITZUNGEN=neon-board sitzungen-leeren.sh --scharf`).
+3. **Trockenlauf zwei bis drei Tage** (Maintainer 7.12.2026: „ja kürzerer probebetrieb“, statt einer Woche):
+   Dienst `at.halo-spaces.sitzungen-leeren` aus der Vorlage laden (ohne `--scharf`); er läuft seit Sa 5.12.2026.
+   Er schreibt je Tag „TROCKEN würde leeren …“ oder „TROCKEN übersprungen …“. Gezählt wird ab Mo 7.12.2026,
+   nachdem die Probe an neon-board (einmal von Hand scharf, `HALO_LEEREN_SITZUNGEN=neon-board
+   sitzungen-leeren.sh --scharf`) am 7.12.2026 11:36 bestanden war. Die übrigen Sitzungen laufen seit
+   5.12.2026 in der neuen Startart. Auswertung nach zwei bis drei Läufen (geplant Mi 9.12.2026).
 4. **Übrige Sitzungen umstellen**, je eine, jeweils wenn sie ruhig ist: designer, director, orga,
    inspector, comms (nicht in den Stunden 9, 14, 19), zuletzt neon. neon nur nach `/bereit` mit „Frei
    für /clear“ und nie, während der Maintainer mit ihr arbeitet; neon kann sich nicht selbst umstellen,
    das macht ein Lauf von außen (z. B. orga über ein Skript) oder der Maintainer stößt ihn an.
-5. **Scharf:** nach einer Woche Trockenlauf ohne Fehler in der Dienst-Datei `--scharf` ergänzen und neu
-   laden. Zeitpunkt des Leerens: erster freier Lauf nach dem Nachtlauf, in der Regel zwischen 06:00 und
-   09:00, neon damit meist bevor der Maintainer beginnt.
+5. **Scharf:** nach zwei bis drei Tagen Trockenlauf ohne Fehler und mit Satz des Maintainers in der
+   Dienst-Datei `--scharf` ergänzen und neu laden. Zeitpunkt des Leerens: erster freier Lauf nach dem
+   Nachtlauf, in der Regel zwischen 06:00 und 09:00, neon damit meist bevor der Maintainer beginnt.
 6. **Rückweg:** Pause setzen (`pause_setzen sitzungen-leeren <bis> <Grund>`) hält das Leeren sofort an.
    Ganz zurück: `HALO_RC_ART` aus der Dienst-Datei nehmen und neu laden, dann läuft wieder der Server;
    Dienst `sitzungen-leeren` entladen; Sicherung zurück. Laut Doku von Claude Code nimmt der Server
@@ -124,8 +127,8 @@ legt einen neuen Dienst an. Das ist Klasse C (`docs/dauerfreigaben.md`).
   Tage verbunden bleibt, zeigt erst die Probe. Bricht die Verbindung, endet anders als beim Server nicht
   der Prozess; woran der Wächter den Abbruch erkennt (Sitzungsdatei, Schirmtext), ist eine Deutung und
   in der Probe zu prüfen.
-- Probefrage „Wer bist du, was ist offen?“ nach jedem Leeren in der ersten Woche stellt neon von Hand;
-  das Skript stellt sie nicht.
+- Probefrage „Wer bist du, was ist offen?“ nach jedem Leeren in der ersten Woche nach dem
+  Scharfschalten stellt neon von Hand; das Skript stellt sie nicht.
 - Die interaktive Sitzung nimmt genau eine Unterhaltung an. Der Server konnte mehrere (z. B. von einer
   Cloud-Sitzung im Ordner gestartete). Wer das braucht, verliert es.
 - Ob Cloud-Sitzungen die umgestellte Sitzung über den Namen erreichen wie bisher, ist nur von neon aus

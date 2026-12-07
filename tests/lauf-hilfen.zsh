@@ -1325,7 +1325,8 @@ for z, grund in unlesbar:
         vermerk("termin-unlesbar", k)
         aus.append(("neon", "Wecker (Leitstand) %s: Zeile in termine.txt unlesbar (%s) und übergangen: %s" % (hm, grund, z.replace("\t", " | ")[:200])))
 # A: Anstoß an neon
-neon_fall = [(zt, t) for zt, t in offen_heute if t[1].strip().lower() == "neon" and not hat("anstoss", schl(zt, t))]
+def nacht_schon(zt, t): return any(s[1] == "nacht-meldung" and s[2] == schl(zt, t) for s in stand if len(s) >= 4)
+neon_fall = [(zt, t) for zt, t in offen_heute if t[1].strip().lower() == "neon" and not hat("anstoss", schl(zt, t)) and not nacht_schon(zt, t)]
 nm = e.get("W_NEON_MIN", "-")
 ruhe_a = ("Nachtruhe 21:30–09:00" if nacht else "Tag-Release-Fenster" if mittag else
           "Release läuft" if e.get("W_RELEASE") == "1" else "Tagesroutine wartet auf eine Claude-Sitzung" if "warte: Claude-Sitzung" in tr_letzte else "")
@@ -1338,6 +1339,16 @@ if neon_fall:
         for zt, t in neon_fall: vermerk("anstoss", schl(zt, t))
         vermerk("anstoss-nachricht", str(len(hat("anstoss-nachricht")) + 1))
         aus.append(("neon", "Wecker (Leitstand) %s: neon seit %s Min. ohne Arbeit, fällige Termine offen:\n%s\nBitte erledigen und abhaken (termin_abhaken), sonst Grund oder „wartet auf X bis hh:mm“ an director. Nie zwei Fable zugleich; ab 00:00 kein Push mit Codeänderung; den Nachtlauf nicht behindern." % (hm, nm, "\n".join(zeile(zt, t) for zt, t in neon_fall))))
+# A (Nacht): 21:30–01:20 offene neon-Termine bis morgen 09:00 (auch überfällige von heute Abend) einmal je Termin nur an
+# neon; ab 01:20 bis 09:00 (Nachtlauf) schweigt der Wecker, danach gilt A für heute. Vermerk gilt tagübergreifend.
+if nacht and (minute >= 21 * 60 + 30 or minute < 80):
+    ende = (jetzt if minute >= 21 * 60 + 30 else jetzt - dt.timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0) + dt.timedelta(days=1)
+    anfang = ende - dt.timedelta(days=1, hours=9)   # Mitternacht des Abend-Tages
+    n_fall = [(zt, t) for zt, t in termine if t[4] == "offen" and t[1].strip().lower() == "neon" and anfang <= zt <= ende
+              and not nacht_schon(zt, t) and not hat("anstoss", schl(zt, t))]
+    if n_fall and not (e.get("W_RELEASE") == "1") and nm.isdigit() and int(nm) >= 15:
+        for zt, t in n_fall: vermerk("nacht-meldung", schl(zt, t))
+        aus.append(("neon", "Wecker (Leitstand) %s: Termine bis morgen 09:00 bzw. in der Nacht überfällig:\n%s\nNur zur Kenntnis und zum Einplanen: den Nachtlauf (01:30) nicht behindern, ab 00:00 kein Push mit Codeänderung." % (hm, "\n".join("- %s %s: %s" % (zt.strftime("%d.%m. %H:%M"), t[1], t[2][:300]) for zt, t in n_fall))))
 # A: 60 Minuten nach dem Anstoß noch offen → director
 if not nacht:
     spaet = [(zt, t) for zt, t in offen_heute if t[1].strip().lower() == "neon" and hat("anstoss", schl(zt, t))

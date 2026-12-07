@@ -77,7 +77,37 @@ pruefe "A: danach Anstoß" '(( $(zahl "trocken an neon") == 1 ))'
 neu 2026-12-05T21:40+01:00
 termin_eintragen 2026-12-05T21:00+01:00 neon "abends" Plan >/dev/null
 wecker_pruefen $T
-pruefe "Ruhe 21:30–09:00: kein Anstoß" '(( $(zahl "trocken an neon") == 0 ))'
+pruefe "Ruhe 21:30–09:00: Termin von heute löst keinen Tages-Anstoß aus (Nachtmeldung statt dessen)" '(( $(zahl "Termine bis morgen 09:00") == 1 && $(grep -c "anstoss-nachricht" $T/n/wecker-stand.tsv) == 0 ))'
+
+# --- Nacht: Termine bis morgen 09:00, überfällige, nur an neon, Nachtlauf-Schutz ---
+neu 2026-12-05T21:40+01:00
+termin_eintragen 2026-12-06T08:30+01:00 neon "morgen früh" Plan >/dev/null
+termin_eintragen 2026-12-06T09:30+01:00 neon "morgen nach neun" Plan >/dev/null
+termin_eintragen 2026-12-06T08:00+01:00 director "für director" Plan >/dev/null
+termin_eintragen 2026-12-05T21:10+01:00 neon "überfällig abends" Plan >/dev/null
+termin_eintragen 2026-12-04T21:10+01:00 neon "vorgestern offen" Plan >/dev/null
+wecker_pruefen $T
+pruefe "Nacht 21:40: morgen früh und überfälliger Abendtermin an neon, nur diese" '(( $(zahl "trocken an neon") == 1 )) && [[ $(wlog) == *"morgen früh"*"überfällig abends"* && $(wlog) != *"nach neun"* && $(wlog) != *"für director"* && $(wlog) != *"vorgestern"* ]]'
+pruefe "Nacht: nie an director oder iPhone" '(( $(zahl "an director") == 0 )) && [[ $(wlog) != *iphone* && $(wlog) != *push* ]]'
+HALO_JETZT=2026-12-05T23:00+01:00 wecker_pruefen $T
+pruefe "Nacht: je Termin höchstens einmal" '(( $(zahl "trocken an neon") == 1 ))'
+HALO_JETZT=2026-12-06T00:30+01:00 wecker_pruefen $T
+pruefe "Nacht nach Mitternacht: kein zweites Mal (Vermerk tagübergreifend)" '(( $(zahl "trocken an neon") == 1 ))'
+termin_eintragen 2026-12-06T00:10+01:00 neon "Mitternacht" Plan >/dev/null
+HALO_JETZT=2026-12-06T00:30+01:00 wecker_pruefen $T
+pruefe "Nacht 00:30: neuer überfälliger Nachttermin einmal gemeldet" '(( $(zahl "trocken an neon") == 2 )) && [[ $(tail -1 $T/n/wecker.log) == *"Mitternacht"* ]]'
+termin_eintragen 2026-12-06T01:00+01:00 neon "eins" Plan >/dev/null
+for h in 01:20 02:30 08:59; do HALO_JETZT=2026-12-06T$h+01:00 wecker_pruefen $T; done
+pruefe "Nachtlauf-Schutz: 01:20 bis 09:00 keine Meldung und kein Anstoß" '(( $(zahl "trocken an neon") == 2 )) && ! grep -q eins $T/n/wecker.log'
+neu 2026-12-05T21:40+01:00
+termin_eintragen 2026-12-06T08:30+01:00 neon "morgen früh" Plan >/dev/null
+HALO_WECKER_NEON_MIN=- wecker_pruefen $T
+HALO_WECKER_RELEASE=1 wecker_pruefen $T
+pruefe "Nacht: neon arbeitet oder Release läuft → keine Meldung" '(( $(zahl "trocken an neon") == 0 ))'
+neu 2026-12-05T21:40+01:00 aus
+termin_eintragen 2026-12-06T08:30+01:00 neon "morgen früh" Plan >/dev/null
+wecker_pruefen $T
+pruefe "Nacht: Schalter aus → nichts" '[[ ! -e $T/n/wecker.log ]]'
 neu 2026-12-07T13:00+01:00
 termin_eintragen 2026-12-07T12:50+01:00 neon "mittags" Plan >/dev/null
 wecker_pruefen $T

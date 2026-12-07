@@ -480,6 +480,7 @@ rc_plist() {
   <dict>
     <key>HALO_RC_MODELL</key><string>sonnet</string>
     <key>HALO_RC_EFFORT</key><string>medium</string>
+    <key>HALO_RC_ART</key><string>tmux</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

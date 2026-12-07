@@ -1237,7 +1237,7 @@ jetzt = (dt.datetime.fromisoformat(j) if j else dt.datetime.now(dt.timezone.utc)
 tag, hm = jetzt.strftime("%Y-%m-%d"), jetzt.strftime("%H:%M")
 minute = jetzt.hour * 60 + jetzt.minute
 def lies(p):
-    try: return open(p, encoding="utf-8").read().splitlines()
+    try: return open(p, encoding="utf-8", errors="replace").read().splitlines()
     except (OSError, TypeError): return []
 stand = [z.split("\t") for z in lies(e.get("W_STAND"))]
 heute = [s for s in stand if len(s) >= 4 and s[0] == tag]

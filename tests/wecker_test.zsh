@@ -137,6 +137,11 @@ neu 2026-12-05T14:30+01:00
 print -r -- "2026-12-05 14:00:05 Wartezeit ohne Claude bis 16:00 (nichts_passend)" > $T/n/2026-12-05-tagesroutine.log
 wecker_pruefen $T
 pruefe "Sp: erst 30 Min. → kein Hinweis" '[[ ! -s $T/n/wecker.log ]]'
+# kaputtes Byte im Tagesroutine-Protokoll (halbes UTF-8-Zeichen): Wecker bricht nicht still ab, Hinweis kommt trotzdem
+neu 2026-12-05T15:10+01:00
+{ print -r -- "2026-12-05 14:00:05 Wartezeit ohne Claude bis 16:00 (nichts_passend)"; printf '2026-12-05 14:00:06 Zeile mit halbem Zeichen zur\xc3\n' } > $T/n/2026-12-05-tagesroutine.log
+wecker_pruefen $T
+pruefe "Sp: ungültiges Byte im Protokoll → kein Absturz, Hinweis an neon" '[[ $(wlog) != *Traceback* && $(wlog) != *UnicodeDecodeError* && $(wlog) == *"an neon"*"Sparmodus-Arbeit"* ]]'
 
 # --- an: Zustellung über an_neon (Trockenschalter von an_neon), Ziel director über HALO_NEON_SITZUNG ---
 neu 2026-12-05T09:41+01:00 an

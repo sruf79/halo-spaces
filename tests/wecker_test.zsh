@@ -168,7 +168,8 @@ pruefe "Vorrang: spar-Zeilen ohne Vorsatz" '[[ $(HALO_VORRANG=$T/vorrang.txt vor
 # --- unlesbare Terminzeilen: einmal je Zeile und Tag an neon, Leser läuft weiter ---
 neu 2026-12-05T10:00+01:00
 printf '%s\n' "kaputt ohne Tabs" "morgen${TAB}neon${TAB}Zeit falsch${TAB}Plan${TAB}offen" > $T/n/termine.txt
-termin_eintragen 2026-12-05T09:30+01:00 neon "Übergabe lesen" Plan >/dev/null
+# gesunde Zeile von Hand anhängen: termin_eintragen meldet unlesbare Zeilen selbst (gemeinsamer Vermerk), hier soll der Wecker melden
+print -r -- "2026-12-05T09:30+01:00${TAB}neon${TAB}Übergabe lesen${TAB}Plan${TAB}offen" >> $T/n/termine.txt
 wecker_pruefen $T
 pruefe "unlesbar: beide Zeilen an neon gemeldet, gesunder Termin trotzdem angestoßen" '[[ $(wlog) == *"unlesbar (nicht fünf Felder mit Tab)"*"kaputt ohne Tabs"* && $(wlog) == *"unlesbar (Zeit nicht lesbar)"* && $(wlog) == *"Übergabe lesen"* ]]'
 HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T

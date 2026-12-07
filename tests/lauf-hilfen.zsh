@@ -173,12 +173,32 @@ def jetzt():
 def lesen():
     try: return open(datei, encoding="utf-8", errors="replace").read().splitlines()
     except OSError: return None
+unlesbar = {}
 def felder(z):
     t = z.split("\t")
-    if len(t) != 5 or z.lstrip().startswith("#"): return None
+    if not z.strip() or z.lstrip().startswith("#"): return None
+    if len(t) != 5: unlesbar[z] = "nicht fünf Felder mit Tab"; return None
     try: zeit(t[0])
-    except ValueError: return None
+    except ValueError: unlesbar[z] = "Zeit nicht lesbar"; return None
     return t
+# unlesbare Zeilen wie der Wecker melden (Vermerk in wecker-stand.tsv, je Zeile und Tag einmal); die Zeilen landen in
+# HALO_T_MELDUNG, die Shell-Hülle schickt sie an neon. Fehler hier ändern weder Ausgabe noch Exitcode.
+def melden():
+    try:
+        mf, stand = os.environ.get("HALO_T_MELDUNG"), os.environ.get("HALO_T_STAND")
+        if not unlesbar or not mf or not stand or not os.path.isdir(os.path.dirname(os.path.abspath(stand))): return
+        import hashlib
+        j = jetzt(); tag = j.strftime("%Y-%m-%d")
+        try: bekannt = set(s.split("\t")[2] for s in open(stand, encoding="utf-8", errors="replace").read().splitlines() if s.split("\t")[0] == tag and len(s.split("\t")) >= 4 and s.split("\t")[1] == "termin-unlesbar")
+        except OSError: bekannt = set()
+        with open(mf, "w", encoding="utf-8") as m:
+            for z, grund in unlesbar.items():
+                k = hashlib.sha1(z.encode()).hexdigest()[:10]
+                if k in bekannt: continue
+                with open(stand, "a", encoding="utf-8") as f: f.write("\t".join([tag, "termin-unlesbar", k, j.strftime("%H:%M")]) + "\n")
+                m.write(grund + "\x1f" + z.replace("\t", " | ")[:200] + "\n")
+    except Exception: pass
+import atexit; atexit.register(melden)
 def zeigen(t): return "%s %s – %s" % (t[0], t[1], t[2])
 if modus == "eintragen":
     if len(a) != 4 or not all(x.strip() for x in a) or any(c in x for x in a for c in "\t\n\r"):
@@ -238,15 +258,39 @@ if modus == "offen":
         print("%s %s: %s" % (z.astimezone(W).strftime("%d.%m. %H:%M"), t[1], t[2]))
 '
 termine_datei() { print -r -- ${HALO_TERMINE:-$HOME/halo-nacht/termine.txt} }
+# Hülle um TERMINE_PY: unlesbare Zeilen (Meldung wie der Wecker, Vermerk gemeinsam in wecker-stand.tsv neben termine.txt)
+# höchstens einmal je Zeile und Tag an neon (an_neon, nie iPhone). Der Versand läuft im Hintergrund (Leser wie
+# Morgenbrief und Leeren warten nicht auf Claude), die Ausgabe der Leser bleibt unverändert; HALO_T_SYNC=1 wartet (Proben).
+# Ohne Zustellung: Zeile im Lauf-Protokoll ($LOG).
+_termine_py() {
+  local d=$(termine_datei) m=$(mktemp) rc grund z
+  HALO_T_MELDUNG=$m HALO_T_STAND=${HALO_WECKER_STAND:-${d:h}/wecker-stand.tsv} python3 -X utf8 -I -c $TERMINE_PY $d "$@"
+  rc=$?
+  # Versand nur für die echte termine.txt oder im Trockenlauf (HALO_PUSH_TROCKEN): Proben mit Wegwerf-Dateien starten nie eine Sitzung
+  if [[ -s $m && ( -n $HALO_PUSH_TROCKEN || $d == $HOME/halo-nacht/termine.txt ) ]]; then
+    local texte=()
+    while IFS=$'\x1f' read -r grund z; do
+      texte+=("Termin-Leser $(date +%H:%M): Zeile in termine.txt unlesbar ($grund) und übergangen: $z")
+    done < $m
+    local t
+    if [[ -n $HALO_T_SYNC ]]; then
+      for t in $texte; do an_neon $t termine >>${LOG:-/dev/null} 2>&1 || log "Termin-Leser: Meldung an neon nicht zugestellt: ${t[1,120]}"; done
+    else
+      ( for t in $texte; do an_neon $t termine >>${LOG:-/dev/null} 2>&1 || log "Termin-Leser: Meldung an neon nicht zugestellt: ${t[1,120]}"; done ) </dev/null >/dev/null 2>&1 &!
+    fi
+  fi
+  rm -f $m
+  return $rc
+}
 termin_eintragen() {   # <Zeit mit Zone> <wer> <was> <Quelle>
-  python3 -X utf8 -I -c $TERMINE_PY $(termine_datei) eintragen "$@"
+  _termine_py eintragen "$@"
 }
 termin_abhaken() {     # <Zeit oder Suchmuster> ["entfällt <Grund>"]
-  python3 -X utf8 -I -c $TERMINE_PY $(termine_datei) abhaken "$@"
+  _termine_py abhaken "$@"
 }
 termine_offen() {      # <von> <bis>
   [[ -r $(termine_datei) ]] || return 0
-  python3 -X utf8 -I -c $TERMINE_PY $(termine_datei) offen "$@" 2>/dev/null
+  _termine_py offen "$@" 2>/dev/null
 }
 
 # Volldampf (Maintainer 13.11.2026, Wortlaute in ENTSCHEIDUNGEN.md, docs/testrechner.md „Volldampf“): ein

@@ -14,7 +14,7 @@ pruefe() { # <Name> <Befehl …>: Erfolg = Exitcode 0
 }
 neu() {   # frische Umgebung je Fall
   rm -f $T/termine.txt
-  export HALO_TERMINE=$T/termine.txt LOG=$T/lauf.log HALO_JETZT=2026-12-01T22:07+01:00
+  export HALO_TERMINE=$T/termine.txt LOG=$T/lauf.log HALO_JETZT=2026-12-01T22:07+01:00 HALO_PUSH_TROCKEN=1
   : > $LOG
 }
 TAB=$'\t'
@@ -78,4 +78,39 @@ termin_eintragen 2026-12-01T23:00+01:00 neon "Neu dran" Plan >/dev/null
 pruefe "eintragen: fehlendes Zeilenende am Dateiende ergänzt, zwei eigene Zeilen" '[[ $(wc -l < $HALO_TERMINE) -eq 2 && $(sed -n 2p $HALO_TERMINE) == "2026-12-01T23:00+01:00${TAB}neon${TAB}Neu dran${TAB}Plan${TAB}offen" ]]'
 termin_eintragen 2026-12-01T23:30+01:00 neon "Noch einer" Plan >/dev/null
 pruefe "eintragen: mit Zeilenende am Ende keine Leerzeile" '[[ $(wc -l < $HALO_TERMINE) -eq 3 && -z $(grep -c "^$" $HALO_TERMINE | grep -v "^0$") ]]'
+
+# Unlesbare Zeilen: Leser melden sie wie der Wecker an neon (je Zeile und Tag einmal, Vermerk in wecker-stand.tsv),
+# ohne dass sich Ausgabe oder Exitcode ändern. Gegenprobe: alter Stand meldete nichts.
+neu
+export HALO_T_SYNC=1 HALO_WECKER_STAND=$T/stand.tsv
+rm -f $HALO_WECKER_STAND
+printf '%s\n' "kaputt ohne Tabs" "morgen${TAB}neon${TAB}Zeit falsch${TAB}Plan${TAB}offen" "# Kommentar" "" \
+  "2026-12-01T22:00+01:00${TAB}neon${TAB}Gesund${TAB}Plan${TAB}offen" > $HALO_TERMINE
+aus=$(termine_offen 2026-12-01T00:00+01:00 2026-12-02T00:00+01:00); rc=$?
+pruefe "unlesbar: Ausgabe und Exitcode der Leser unverändert" '(( rc == 0 )) && [[ $aus == "01.12. 22:00 neon: Gesund" ]]'
+pruefe "unlesbar: beide Zeilen an neon gemeldet (Kommentar und Leerzeile nicht)" '[[ $(grep -c "an_neon Termin-Leser" $LOG) == 2 && $(<$LOG) == *"(nicht fünf Felder mit Tab)"*"kaputt ohne Tabs"* && $(<$LOG) == *"(Zeit nicht lesbar)"*"morgen | neon | Zeit falsch"* ]]'
+pruefe "unlesbar: Vermerke je Zeile mit Tag in wecker-stand.tsv" '[[ $(grep -c "^2026-12-01${TAB}termin-unlesbar${TAB}" $HALO_WECKER_STAND) == 2 ]]'
+: > $LOG
+termine_offen 2026-12-01T00:00+01:00 2026-12-02T00:00+01:00 >/dev/null
+termin_abhaken Gesund >/dev/null
+pruefe "unlesbar: je Zeile und Tag nur einmal (auch über abhaken)" '[[ ! -s $LOG ]] && [[ $(grep -c termin-unlesbar $HALO_WECKER_STAND) == 2 ]]'
+HALO_JETZT=2026-12-02T10:00+01:00 termine_offen 2026-12-01T00:00+01:00 2026-12-02T00:00+01:00 >/dev/null
+pruefe "unlesbar: am nächsten Tag wieder" '[[ $(grep -c "an_neon Termin-Leser" $LOG) == 2 ]]'
+neu
+printf '%s\n' "kaputt" "2026-12-01T22:00+01:00${TAB}neon${TAB}Gesund${TAB}Plan${TAB}offen" > $HALO_TERMINE
+rm -f $HALO_WECKER_STAND
+HALO_T_STAND=/gibt/es/nicht termin_abhaken Gesund >/dev/null; rc=$?
+pruefe "unlesbar: abhaken meldet ebenfalls, Zeile wird abgehakt, Exitcode 0" '(( rc == 0 )) && grep -q "Gesund${TAB}Plan${TAB}erledigt" $HALO_TERMINE && grep -q "kaputt" $LOG'
+neu
+print -r -- "kaputt" > $HALO_TERMINE
+HALO_WECKER_STAND=/gibt/es/nicht/stand.tsv termine_offen 2026-12-01T00:00+01:00 2026-12-02T00:00+01:00 >/dev/null; rc=$?
+pruefe "unlesbar: Stand-Ordner fehlt, kein Abbruch, keine Meldung" '(( rc == 0 )) && [[ ! -s $LOG ]]'
+# Sicherung: ohne Trockenlauf und mit Wegwerf-Datei startet der Leser nie eine Sitzung (Attrappe „claude“ schreibt eine Marke)
+mkdir -p $T/bin; print -r -- '#!/bin/sh\ntouch "$HALO_MARKE"' > $T/bin/claude; chmod +x $T/bin/claude
+neu; unset HALO_PUSH_TROCKEN
+print -r -- "kaputt" > $HALO_TERMINE
+rm -f $T/marke $HALO_WECKER_STAND
+PATH=$T/bin:$PATH HALO_MARKE=$T/marke HALO_NEON_STAND=/nicht/da HALO_UEBERSPRUNGEN_LOG=$T/ue.log termine_offen 2026-12-01T00:00+01:00 2026-12-02T00:00+01:00 >/dev/null
+pruefe "unlesbar: Wegwerf-Datei ohne Trockenlauf startet keine Sitzung (keine Meldung, kein claude)" '[[ ! -e $T/marke && ! -s $LOG ]]'
+unset HALO_T_SYNC HALO_WECKER_STAND
 exit $FEHLER

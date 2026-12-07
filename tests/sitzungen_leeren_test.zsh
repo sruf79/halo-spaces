@@ -184,6 +184,10 @@ neu; sitz orga idle 3600
 printf '%s\n' "## Erledigt" "| 1.12. | fertig ohne Wort |" "## Offen" "| 11.12. | später |" "| 01.12. | Stand: 09:00 übergeben |" > $T/orga/stand.md
 lauf --scharf
 pruefe "orga: heutiges Datum nur außerhalb von Offen oder mit Stand, 11.12. ist nicht 1.12." 'zeile "geleert orga"'
+neu; sitz orga idle 3600
+printf '%s\n' "## Offen" "| 1.12. | Stand-Abgleich mit director |" > $T/orga/stand.md
+lauf --scharf
+pruefe "orga: „Stand-Abgleich“ ist keine Erledigt-Marke, hält auf" '! getippt'
 neu; export HALO_LEEREN_SITZUNGEN=director; sitz director idle 3600
 print -r -- "- Di 01.12.2026: Bericht an Maintainer zusagen" > $T/director/offen.md
 lauf --scharf

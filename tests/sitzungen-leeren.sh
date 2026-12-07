@@ -372,7 +372,7 @@ merkliste_grund() {   # <Name> <Tag JJJJ-MM-TT>
 import sys, re, os
 j, m, t = (int(x) for x in sys.argv[1].split("-"))
 heute = re.compile(r"(?<![\d.])0?%d\.0?%d\." % (t, m))
-frei = re.compile(r"erledigt|entfällt|Stand", re.I)
+frei = re.compile(r"erledigt|entfällt|(?<![\w-])Stand(?![\w-])", re.I)   # „Stand-Abgleich“ zählt nicht
 for datei in sys.argv[2:]:
     try:
         zeilen = open(datei, encoding="utf-8", errors="replace").read().splitlines()

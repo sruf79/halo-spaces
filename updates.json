@@ -711,6 +711,16 @@
               "strict_min_version": "153.0"
             }
           }
+        },
+        {
+          "version": "3.43.4",
+          "update_link": "https://github.com/sruf79/halo-spaces/releases/download/v3.43.4/halo-spaces-3.43.4.xpi",
+          "update_hash": "sha256:17612bc9b3940963e4cfa3f6b022870a8e6dd871b0a92bdbf125eaee565e5b27",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "153.0"
+            }
+          }
         }
       ]
     }

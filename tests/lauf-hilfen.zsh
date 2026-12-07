@@ -191,7 +191,14 @@ if modus == "eintragen":
         if t and zeit(t[0]) == zeit(a[0]) and t[1] == a[1] and t[2] == a[2]:
             print("Termin schon eingetragen: %s (%s)" % (zeigen(t), t[4])); sys.exit(0)
     os.makedirs(os.path.dirname(os.path.abspath(datei)), exist_ok=True)
-    with open(datei, "a", encoding="utf-8") as f: f.write("\t".join(a + ["offen"]) + "\n")
+    # fehlt am Ende der Datei das Zeilenende, vorher ergänzen (sonst klebt die neue Zeile an die letzte)
+    try:
+        with open(datei, "rb") as f:
+            f.seek(0, 2)
+            if f.tell(): f.seek(-1, 2); davor = "" if f.read(1) == b"\n" else "\n"
+            else: davor = ""
+    except OSError: davor = ""
+    with open(datei, "a", encoding="utf-8") as f: f.write(davor + "\t".join(a + ["offen"]) + "\n")
     print("Termin eingetragen: " + zeigen(a)); sys.exit(0)
 if modus == "abhaken":
     if not a or not a[0].strip() or len(a) > 2:
@@ -1256,15 +1263,23 @@ trlog = lies(e.get("W_TR_LOG"))
 tr_letzte = trlog[-1] if trlog else ""
 # --- Termine ---
 termine = []
+unlesbar = []
 for z in lies(e.get("W_TERMINE")):
     t = z.split("\t")
-    if len(t) != 5 or z.lstrip().startswith("#"): continue
+    if not z.strip() or z.lstrip().startswith("#"): continue
+    if len(t) != 5: unlesbar.append((z, "nicht fünf Felder mit Tab")); continue
     try: zt = dt.datetime.fromisoformat(t[0]).astimezone(W)
-    except ValueError: continue
+    except ValueError: unlesbar.append((z, "Zeit nicht lesbar")); continue
     termine.append((zt, t))
 offen_heute = [(zt, t) for zt, t in termine if t[4] == "offen" and zt.strftime("%Y-%m-%d") == tag and zt <= jetzt]
 def schl(zt, t): return hashlib.sha1((t[0] + "|" + t[1] + "|" + t[2]).encode()).hexdigest()[:10]
 def zeile(zt, t): return "- %s %s: %s" % (zt.strftime("%H:%M"), t[1], t[2][:300])
+# Unlesbare Terminzeilen: höchstens einmal je Zeile und Tag an neon (kein iPhone), der Leser läuft weiter
+for z, grund in unlesbar:
+    k = hashlib.sha1(z.encode()).hexdigest()[:10]
+    if not hat("termin-unlesbar", k):
+        vermerk("termin-unlesbar", k)
+        aus.append(("neon", "Wecker (Leitstand) %s: Zeile in termine.txt unlesbar (%s) und übergangen: %s" % (hm, grund, z.replace("\t", " | ")[:200])))
 # A: Anstoß an neon
 neon_fall = [(zt, t) for zt, t in offen_heute if t[1].strip().lower() == "neon" and not hat("anstoss", schl(zt, t))]
 nm = e.get("W_NEON_MIN", "-")

@@ -70,4 +70,12 @@ printf '%s\n' "# Kopf" "" "kaputt ohne Tabs" \
 aus=$(termine_offen 2026-12-01T00:00+01:00 2026-12-02T00:00+01:00)
 pruefe "offen: nur offene im Zeitraum, nach Zeit, Wiener Uhrzeit" '[[ $aus == $(print -l "01.12. 22:00 neon: Übergabe" "01.12. 22:00 director: Spät in UTC") ]]'
 pruefe "offen: ohne Datei leer, Exitcode 0" '[[ -z $(HALO_TERMINE=$T/gibtsnicht termine_offen 2026-12-01T00:00+01:00 2026-12-02T00:00+01:00) ]]'
+
+# Letzte Zeile ohne Zeilenende: neue Zeile klebt nicht an
+neu
+printf '%s' "2026-12-01T20:00+01:00${TAB}neon${TAB}Ohne Ende${TAB}Plan${TAB}offen" > $HALO_TERMINE
+termin_eintragen 2026-12-01T23:00+01:00 neon "Neu dran" Plan >/dev/null
+pruefe "eintragen: fehlendes Zeilenende am Dateiende ergänzt, zwei eigene Zeilen" '[[ $(wc -l < $HALO_TERMINE) -eq 2 && $(sed -n 2p $HALO_TERMINE) == "2026-12-01T23:00+01:00${TAB}neon${TAB}Neu dran${TAB}Plan${TAB}offen" ]]'
+termin_eintragen 2026-12-01T23:30+01:00 neon "Noch einer" Plan >/dev/null
+pruefe "eintragen: mit Zeilenende am Ende keine Leerzeile" '[[ $(wc -l < $HALO_TERMINE) -eq 3 && -z $(grep -c "^$" $HALO_TERMINE | grep -v "^0$") ]]'
 exit $FEHLER

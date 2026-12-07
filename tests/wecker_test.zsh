@@ -165,6 +165,17 @@ print -rl -- "# Liste des directors" "PVTI_abc Seitenleiste zuerst" "" "spar: wi
 pruefe "Vorrang: Board-Zeilen ohne spar und Kommentar" '[[ $(HALO_VORRANG=$T/vorrang.txt vorrang_eintraege) == "PVTI_abc Seitenleiste zuerst" ]]'
 pruefe "Vorrang: spar-Zeilen ohne Vorsatz" '[[ $(HALO_VORRANG=$T/vorrang.txt vorrang_spar) == "windows pruef/foo Abnahme"$'"'"'\n'"'"'"flacker Today-Pane" ]]'
 
+# --- unlesbare Terminzeilen: einmal je Zeile und Tag an neon, Leser läuft weiter ---
+neu 2026-12-05T10:00+01:00
+printf '%s\n' "kaputt ohne Tabs" "morgen${TAB}neon${TAB}Zeit falsch${TAB}Plan${TAB}offen" > $T/n/termine.txt
+termin_eintragen 2026-12-05T09:30+01:00 neon "Übergabe lesen" Plan >/dev/null
+wecker_pruefen $T
+pruefe "unlesbar: beide Zeilen an neon gemeldet, gesunder Termin trotzdem angestoßen" '[[ $(wlog) == *"unlesbar (nicht fünf Felder mit Tab)"*"kaputt ohne Tabs"* && $(wlog) == *"unlesbar (Zeit nicht lesbar)"* && $(wlog) == *"Übergabe lesen"* ]]'
+HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
+pruefe "unlesbar: je Zeile und Tag nur einmal" '(( $(zahl "kaputt ohne Tabs") == 1 ))'
+HALO_JETZT=2026-12-06T10:05+01:00 wecker_pruefen $T
+pruefe "unlesbar: am nächsten Tag wieder" '(( $(zahl "kaputt ohne Tabs") == 2 ))'
+
 # --- sitzung_datei ---
 mkdir -p $T/s $T/p/-Users-x-halo-spaces
 print -r -- "{\"pid\": $$, \"sessionId\": \"abc\", \"cwd\": \"/Users/x/halo-spaces\", \"name\": \"neon\", \"updatedAt\": 1}" > $T/s/1.json

@@ -99,7 +99,7 @@ legt einen neuen Dienst an. Das ist Klasse C (`docs/dauerfreigaben.md`).
    Er schreibt je Tag „TROCKEN würde leeren …“ oder „TROCKEN übersprungen …“. Gezählt wird ab Mo 7.12.2026,
    nachdem die Probe an neon-board (einmal von Hand scharf, `HALO_LEEREN_SITZUNGEN=neon-board
    sitzungen-leeren.sh --scharf`) am 7.12.2026 11:36 bestanden war. Die übrigen Sitzungen laufen seit
-   5.12.2026 in der neuen Startart. Auswertung nach zwei bis drei Läufen (geplant Mi 9.12.2026).
+   5.12.2026 in der neuen Startart, außer neon (Umstellung Mo 7.12.2026 22:30). Auswertung nach zwei bis drei Läufen (geplant Mi 9.12.2026).
 4. **Übrige Sitzungen umstellen**, je eine, jeweils wenn sie ruhig ist: designer, director, orga,
    inspector, comms (nicht in den Stunden 9, 14, 19), zuletzt neon. neon nur nach `/bereit` mit „Frei
    für /clear“ und nie, während der Maintainer mit ihr arbeitet; neon kann sich nicht selbst umstellen,

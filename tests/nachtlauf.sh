@@ -165,6 +165,16 @@ rot_abschluss() {
   { print; print "## Rote Nebenzweige (nachtlauf.sh)"; print; print -r -- $zeilen } >> $BERICHT
 }
 
+# Kopien in ~/.config/halo-spaces gegen den Repo-Stand prüfen (nur lesen, tests/sk-paare.zsh): veraltete oder fehlende
+# Kopie geht per an_neon an neon (Maintainer 7.12.2026); nichts zu melden, wenn alles aktuell ist. Nie ein Abbruch.
+kopien_abschluss() {
+  local sk=$REPO/tests/sk-paare.zsh
+  [[ -r $sk ]] || { log "Kopien: $sk fehlt"; return 0 }
+  ( source $sk && sk_kopien_melden $REPO/tests $SK_DIR ) >/dev/null 2>&1
+  log "Kopien-Prüfung beendet"
+  return 0
+}
+
 if [[ -n $TROCKEN ]]; then
   # Probelauf: Protokoll in eine Wegwerf-Datei (die echte würde der CI-Wächter als Nachtfenster lesen),
   # Beginn der Nacht = heute 01:30
@@ -419,6 +429,7 @@ kill $WACHE 2>/dev/null                   # Claude ist fertig; der CI-Abschluss 
 aufraeumen_abschluss
 ci_abschluss
 rot_abschluss
+kopien_abschluss
 log "Ende"
 push "Nachtlauf $TAG: $KURZ – Bericht ~/halo-berichte/$TAG-nachtlauf.md"
 exit 0

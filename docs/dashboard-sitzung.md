@@ -76,3 +76,7 @@ Auftrags prüfen, ob etwas dazugekommen ist, und hier eintragen (eigener Commit,
   wäre müsste man den text nicht abkürzen“). bleibt
 - 7.12.2026, diese Sitzung nach `/clear`: Der Auftrag stand nirgends, der Maintainer musste ihn neu nennen; der Zweig
   lag 514 Commits hinter `main`. Zu Beginn `git fetch origin main` und vorziehen, dann diese Datei lesen. bleibt
+- 7.12.2026, Seite Version 82, Frage des Maintainers („warum ist im dashboard der status kritisch wegen wochenkontingent
+  obwohl wir gemessen an der verbrauchten wochenzeit exakt im plan liegen“): Eine feste Schwelle (ab 90 % verbraucht =
+  kritisch) widerspricht dem Vergleich Verbrauch gegen Wochenzeit; jetzt kritisch nur über 15 Punkte darüber oder ab
+  90 % bei mehr als 1 Punkt darüber. Keine festen Füllstand-Schwellen für die Woche mehr einbauen. bleibt

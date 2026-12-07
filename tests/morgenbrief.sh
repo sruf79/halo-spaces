@@ -375,7 +375,7 @@ from zoneinfo import ZoneInfo
 conf, ber = sys.argv[1], sys.argv[2]
 k = {}
 try:
-    for z in open(conf, encoding="utf-8"):
+    for z in open(conf, encoding="utf-8", errors="replace"):
         m = re.match(r"\s*([A-Z_]+)\s*=\s*([0-9]+)", z)
         if m: k[m.group(1)] = int(m.group(2))
 except OSError:

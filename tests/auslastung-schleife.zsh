@@ -197,7 +197,7 @@ board, heute, d = sys.argv[1:4]
 items = json.load(open(board, encoding="utf-8"))["items"]
 plan = ""
 for f in [os.path.join(d, heute + "-plan.md")] + sorted(glob.glob(os.path.join(d, heute + "-tagesroutine-plan*.tsv"))):
-    try: plan += open(f, encoding="utf-8").read() + "\n"
+    try: plan += open(f, encoding="utf-8", errors="replace").read() + "\n"
     except OSError: pass
 def geplant(i):
     for k in (i, i[-5:]):
@@ -217,7 +217,7 @@ for e in items:
     kand.append((i, t, hashlib.sha256(b.encode()).hexdigest()[:12]))
 vergeben = set()
 try:
-    for z in open(os.path.join(d, "auslastung-vergeben.txt"), encoding="utf-8"):
+    for z in open(os.path.join(d, "auslastung-vergeben.txt"), encoding="utf-8", errors="replace"):
         if z.split(): vergeben.add(z.split()[-1])
 except OSError: pass
 faelle = []

@@ -168,7 +168,7 @@ def laufende_namen():
     res = {}
     for pfad in glob.glob(os.path.join(HOME, ".claude", "sessions", "*.json")):
         try:
-            with open(pfad, encoding="utf-8") as f:
+            with open(pfad, encoding="utf-8", errors="replace") as f:
                 d = json.load(f)
         except (OSError, ValueError):
             continue

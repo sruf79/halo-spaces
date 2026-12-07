@@ -74,7 +74,7 @@ beleg=$(python3 - "$STAND" "$PROTO" <<'PY'
 import re, sys, datetime, os
 best = 0
 try:
-    for z in open(sys.argv[1], encoding="utf-8"):
+    for z in open(sys.argv[1], encoding="utf-8", errors="replace"):
         m = re.match(r"Letzte Prüfung: (\d{4}-\d\d-\d\dT\d\d:\d\dZ)", z)
         if m:
             t = datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%MZ").replace(tzinfo=datetime.timezone.utc).timestamp()
@@ -82,7 +82,7 @@ try:
 except OSError:
     pass
 try:
-    for z in open(sys.argv[2], encoding="utf-8"):
+    for z in open(sys.argv[2], encoding="utf-8", errors="replace"):
         m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) ÜBERSPRUNGEN github-kommunikation nichts neu", z)
         if m:
             t = datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()

@@ -82,7 +82,7 @@ kz = lade_json(e["KENNZAHLEN"], {})
 # --- Kontingent: Höchstwert je Reset-Woche (Di 01:00), Woche nach dem Dienstag benannt ---
 kont = {}
 try:
-    for z in open(e["KONT"], encoding="utf-8"):
+    for z in open(e["KONT"], encoding="utf-8", errors="replace"):
         t = z.split("\t")
         if len(t) < 2: continue
         try: d = dt.date.fromisoformat(t[0]); v = float(t[1])

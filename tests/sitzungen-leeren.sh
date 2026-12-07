@@ -308,7 +308,7 @@ heute = re.compile(r"(?<![\d.])0?%d\.0?%d\." % (t, m))
 frei = re.compile(r"erledigt|entfällt|Stand", re.I)
 for datei in sys.argv[2:]:
     try:
-        zeilen = open(datei, encoding="utf-8").read().splitlines()
+        zeilen = open(datei, encoding="utf-8", errors="replace").read().splitlines()
     except OSError:
         continue
     ganz = os.path.basename(datei) == "offen.md"

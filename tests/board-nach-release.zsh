@@ -82,7 +82,7 @@ trap 'rm -rf $T' EXIT
 git log --format='%H%x1f%s%x1f%b%x1e' $VON..$BIS > $T/log || melde "git log $VON..$BIS gescheitert"
 python3 -I -c '
 import re, sys
-for rec in open(sys.argv[1], encoding="utf-8").read().split("\x1e"):
+for rec in open(sys.argv[1], encoding="utf-8", errors="replace").read().split("\x1e"):
     f = rec.strip("\n").split("\x1f")
     if len(f) < 3: continue
     rev = " ".join(re.findall(r"This reverts commit ([0-9a-f]{7,40})", f[2]))
@@ -104,14 +104,14 @@ heute = dt.date.fromisoformat(os.environ["HEUTE"])
 nur = bool(os.environ.get("NUR"))
 items = json.load(open(board, encoding="utf-8"))["items"]
 commits, reverted = [], set()          # neueste zuerst
-for z in open(commits_f, encoding="utf-8").read().splitlines():
+for z in open(commits_f, encoding="utf-8", errors="replace").read().splitlines():
     sha, subj, rev = (z.split("\x1f") + ["", ""])[:3]
     commits.append((sha, subj))
     reverted.update(rev.split())
 im_bereich = {sha: i for i, (sha, _) in enumerate(commits)}
 betreff = dict(commits)
 patch = {}
-for z in open(patch_f, encoding="utf-8").read().splitlines():
+for z in open(patch_f, encoding="utf-8", errors="replace").read().splitlines():
     p, c = (z.split() + [""])[:2]
     if c in im_bereich: patch[p] = c
 
@@ -180,7 +180,7 @@ def abnahme_seit(iid, absatz):
         d = m and (m.group(3), m.group(2).zfill(2), m.group(1).zfill(2))
     if not d:
         try:
-            for z in open(zweifel_f, encoding="utf-8"):
+            for z in open(zweifel_f, encoding="utf-8", errors="replace"):
                 m = re.match(r"- (\d{4}-\d{2}-\d{2}) [0-9:]+ \| v\S+ \| " + re.escape(iid) + r" \|.*Abnahme", z)
                 if m: d = tuple(m.group(1).split("-")); break
         except OSError: pass

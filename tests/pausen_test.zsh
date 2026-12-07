@@ -37,6 +37,11 @@ neu
 printf '%s\n' "nachtlauf 2026-11-07T13:00+01:00 kurz" "nachtlauf 2026-11-09T09:00+01:00 lang" > $HALO_PAUSEN_DATEI
 pruefe "mehrere Zeilen: spätester Ablauf gilt" '[[ $(pause_aktiv nachtlauf) == "bis 2026-11-09T09:00+01:00 – lang" ]]'
 
+neu
+# ungültiges Byte (halbes UTF-8-Zeichen) im Grund einer anderen Zeile: Pause gilt trotzdem
+{ print -r -- "nachtlauf 2026-11-07T14:05+01:00 Test"; printf 'rundgang 2026-11-07T14:05+01:00 Gr\xc3\n' } > $HALO_PAUSEN_DATEI
+pruefe "ungültiges Byte in pausen.txt: Pause gilt trotzdem" 'pause_aktiv nachtlauf && pause_aktiv rundgang'
+
 # Sommerzeit-Umstellung 2027-03-28 (MEZ → MESZ): 01:45 MEZ = 00:45 UTC, Ablauf 03:30 MESZ = 01:30 UTC
 neu
 print -r -- "nachtlauf 2027-03-28T03:30+02:00 Umstellung" > $HALO_PAUSEN_DATEI

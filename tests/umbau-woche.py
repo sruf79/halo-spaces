@@ -334,7 +334,7 @@ def sortieren(args):
             raise SystemExit("unbekannte Option " + o)
     gruen = []
     if gruen_datei:
-        gruen = [(z.split() + [""])[:2] for z in open(gruen_datei, encoding="utf-8") if z.strip()]
+        gruen = [(z.split() + [""])[:2] for z in open(gruen_datei, encoding="utf-8", errors="replace") if z.strip()]
     items = json.load(open(export, encoding="utf-8"))["items"]
     f = Fakten(repo, main, gruen)
     now = jetzt()

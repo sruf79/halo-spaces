@@ -292,7 +292,7 @@ def spar_rate(ist, std_bis_reset, reserve):
 # Sparmodus-Messungen (Tabulator: Datum Zeit Item Modell vor nach Kosten Minuten Ergebnis), nur lesen
 zeilen = []
 try:
-    with open(e.get("K_SPAR_DATEI", ""), encoding="utf-8") as f:
+    with open(e.get("K_SPAR_DATEI", ""), encoding="utf-8", errors="replace") as f:
         zeilen = [t for t in (z.rstrip("\n").split("\t") for z in f if z.strip() and not z.startswith("#")) if len(t) >= 9]
 except OSError:
     pass
@@ -425,7 +425,7 @@ da = "nein"
 if not volldampf and aus.get("STUFE", "").startswith("Sparmodus") and aus.get("ENTSCHEIDUNG") in ("spar", "spar_warten", "nichts") \
    and (fl(aus.get("SPAR_RATE", "0")) or 0.0) > 0:
     try:
-        with open(e.get("K_DESIGN_AUSNAHME", ""), encoding="utf-8") as f:
+        with open(e.get("K_DESIGN_AUSNAHME", ""), encoding="utf-8", errors="replace") as f:
             if jetzt.strftime("%Y-%m-%d") in {z.split("#")[0].strip() for z in f}:
                 da = "ja"
     except OSError:

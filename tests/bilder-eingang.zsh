@@ -134,7 +134,7 @@ INDEX_PY='
 import sys, os, re
 modus = sys.argv[1]
 def lesen(p):
-    try: return open(p, encoding="utf-8").read().splitlines()
+    try: return open(p, encoding="utf-8", errors="replace").read().splitlines()
     except OSError: return []
 def schreiben(p, zeilen):
     t = p + ".neu"

@@ -39,7 +39,7 @@ def lesen(z):
         raise ValueError(z)
     return t[0], datetime.datetime.fromisoformat(t[1]).astimezone(), t[1], t[2]
 try:
-    zeilen = open(datei, encoding="utf-8").read().splitlines()
+    zeilen = open(datei, encoding="utf-8", errors="replace").read().splitlines()
 except OSError:
     zeilen = []
 if modus == "aktiv":
@@ -171,7 +171,7 @@ def jetzt():
     j = os.environ.get("HALO_JETZT")
     return (dt.datetime.fromisoformat(j) if j else dt.datetime.now(dt.timezone.utc)).astimezone(W)
 def lesen():
-    try: return open(datei, encoding="utf-8").read().splitlines()
+    try: return open(datei, encoding="utf-8", errors="replace").read().splitlines()
     except OSError: return None
 def felder(z):
     t = z.split("\t")
@@ -305,7 +305,7 @@ def letzter_reset(jetzt, rt=2, rh=0, rm=0):
 def anker_liste(datei):
     a = []
     try:
-        for z in open(datei, encoding="utf-8"):
+        for z in open(datei, encoding="utf-8", errors="replace"):
             t = z.split()
             if len(t) >= 2 and t[0] == "anker":
                 try:
@@ -367,7 +367,7 @@ def lesen(z):
     return ab.astimezone(), bis.astimezone(), t[1], t[2], t[3]
 def zeilen_von(p):
     try:
-        return open(p, encoding="utf-8").read().splitlines()
+        return open(p, encoding="utf-8", errors="replace").read().splitlines()
     except OSError:
         return []
 zeilen = zeilen_von(datei)
@@ -419,7 +419,7 @@ if modus == "erkennen":
     stand, woche, sprung = sys.argv[5], float(sys.argv[6]), float(sys.argv[7])
     vor = None
     try:
-        t = open(stand, encoding="utf-8").read().split()
+        t = open(stand, encoding="utf-8", errors="replace").read().split()
         vor = (datetime.datetime.fromisoformat(t[0]), float(t[1]))
     except (OSError, ValueError, IndexError):
         pass
@@ -589,7 +589,7 @@ _std, zeit, quelle, naechster, beginn = kalender_woche(n, kont)
 # Zustand nur ab dem Wochenbeginn gültig (Vorwoche verworfen)
 alt, seit, alt_d = 0, None, 0.0
 try:
-    t = open(zustand, encoding="utf-8").readline().split()
+    t = open(zustand, encoding="utf-8", errors="replace").readline().split()
     za = dt.datetime.fromisoformat(t[2]).astimezone(U)
     if beginn <= za <= n and t[0] in ("0", "1", "2", "3"):
         alt, alt_d = int(t[0]), float(t[1])

@@ -28,6 +28,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import zipfile
 import zlib
 
@@ -84,7 +85,9 @@ class Marionette:
         self.sock.sendall(str(len(data)).encode() + b":" + data)
         reply = self._read()
         if reply[2]:
-            raise RuntimeError(reply[2].get("message", reply[2]))
+            fehler = RuntimeError(reply[2].get("message", reply[2]))
+            fehler.stapel = reply[2].get("stacktrace") or ""  # JS-Aufrufstapel (für Hinweise mit Fundstelle)
+            raise fehler
         return reply[3]
 
     def js(self, body):
@@ -99,7 +102,10 @@ class Marionette:
         except RuntimeError as e:
             # mit --only fehlen Vorarbeiten übersprungener Prüfungen – Vorbereitungen außerhalb einer Prüfung dürfen dann scheitern
             if ONLY and not IN_CHECK:
-                print(f"Hinweis (--only): Vorbereitung übersprungen – {e}", flush=True)
+                stapel = " | ".join(z.strip() for z in getattr(e, "stapel", "").splitlines()[:3] if z.strip())
+                # Fundstelle im Testskript: erste Zeile außerhalb von js() (die aufrufende Vorbereitung in run_checks)
+                zeile = next((f.lineno for f in reversed(traceback.extract_stack()[:-1]) if f.name != "js"), "?")
+                print(f"Hinweis (--only): Vorbereitung übersprungen (halo_test.py:{zeile}) – {e}" + (f" ({stapel})" if stapel else ""), flush=True)
                 return {}
             raise
 
@@ -2701,7 +2707,9 @@ def maillist_checks(m, results):
     # aufräumen: Testmails endgültig löschen (sonst fänden spätere Prüfungen wie
     # die Suche sie mit), Gesendet-Merkmal wieder entfernen
     m.js(MAILLIST_JS + r"""
-      a3.threadTree.selectedIndex = -1; await asCards();
+      // ohne geladene Liste (mit --only übersprungene Prüfungen) hat der Baum keine Auswahl: nichts abzuwählen
+      if (a3.threadTree.view?.selection) a3.threadTree.selectedIndex = -1;
+      await asCards();
       for (const f of [list, sent]) { const hs = [...f.messages]; if (hs.length) f.deleteMessages(hs, null, true, false, null, false); }
       sent.clearFlag(Ci.nsMsgFolderFlags.SentMail); await ruhig(800); return 1;""")
 

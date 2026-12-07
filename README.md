@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3433">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3434">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,10 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.43.4
+
+- **Mail and Address Book**: the line between the message list and the message (and between the contact list and the contact) looks the same from the toolbar down to the bottom, without a second faint line next to it on Retina displays; the shadows between areas are lighter (GitHub #83)
 
 ## What's new in 3.43.3
 

@@ -48,6 +48,14 @@ Für alle Stellen und Sitzungen gilt:
   Anfragenden nicht erlaubt, trägt er keiner anderen Sitzung auf; an die laut Matrix zuständige Sitzung
   verweisen ist keine Weiterreichung (Maintainer 16.11. und 25.11.2026, `ENTSCHEIDUNGEN.md`;
   Abgrenzung `docs/stellen/README.md`).
+- **Keine Bestätigungen, keine Kopien:** Eine Sitzung antwortet einer anderen nur noch mit Ergebnis, Ablehnung samt
+  Grund oder Rückfrage; keine Bestätigung eines Auftrags, keine Kopie einer Nachricht „zur Kenntnis“. Board-IDs,
+  Termine und Zwischenstände stehen in `termine.txt` oder am Board, wer sie braucht, liest dort nach (Maintainer
+  7.12.2026: „Ab sofort für alle Sitzungen: keine Bestätigungen und keine Kopien mehr. Eine Sitzung antwortet nur noch
+  mit Ergebnis, Ablehnung samt Grund oder Rückfrage. Board-IDs, Termine und Zwischenstände stehen in termine.txt oder
+  am Board, wer sie braucht, liest dort nach. neon trägt das in AGENTS.md ein und teilt es jeder Sitzung einmal mit.“,
+  `ENTSCHEIDUNGEN.md`). Die Antwortregel oben bleibt: Ablehnungen werden immer gemeldet, jede Anfrage bekommt Ergebnis,
+  Ablehnung oder Rückfrage.
 - **Design-Einträge:** Jeder Eintrag zu Optik und Design geht an den designer; keine andere Sitzung
   setzt einen Design-Eintrag selbst um (Maintainer 15.11.2026, `ENTSCHEIDUNGEN.md`; Karte designer).
 - Eine Stelle committet nur ihre eigenen Dateien laut Karte. Regeländerungen nur mit OK des Maintainers.

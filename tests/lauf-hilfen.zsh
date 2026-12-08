@@ -1229,9 +1229,11 @@ thunderbird_aktualisieren() {
 # (an_neon, Ziel über HALO_NEON_SITZUNG; Termine für neon direkt in dessen tmux-Fenster), nie aufs iPhone. Zeilen:
 #   A  (Umbau 8.12.2026, Auftrag des Maintainers) jeder offene Termin für neon in ~/halo-nacht/termine.txt wird zu seiner
 #      Zeit (bis 24 Std. danach) mit Zeit und Text direkt in neons tmux-Fenster halo-neon getippt (wecker_tippen; fehlt
-#      das Fenster, ersatzweise an_neon), rund um die Uhr, auch im Nachtlauf, ohne Ruhezeiten und ohne Tagesgrenze. War
-#      neon dabei beschäftigt (HALO_WECKER_NEON_MIN bzw. neon_untaetig_min „-“), nach 5 Min. erneut, höchstens dreimal je
-#      Termin; 5 Min. nach dem dritten noch offen → einmal Meldung an den director. Der Anstoß sagt: nicht ausführbar →
+#      das Fenster, ersatzweise an_neon), rund um die Uhr, auch im Nachtlauf, ohne Tagesgrenze. Ist neon beschäftigt
+#      (HALO_WECKER_NEON_MIN bzw. neon_untaetig_min „-“), wartet der Anstoß, bis neon frei ist; ist der Zustand nicht
+#      erkennbar (Sitzung nicht gefunden), höchstens drei Anstöße im 5-Min.-Abstand, danach einmal Meldung an den director.
+#      Tagsüber (09:00–21:30) wartet er auch, solange ein Release läuft (release.sh, publish.sh, release-unter-tage.sh;
+#      HALO_WECKER_RELEASE) oder an Probetagen das Tag-Release-Fenster offen ist. Der Anstoß sagt: nicht ausführbar →
 #      Termin mit neuer Uhrzeit und Grund verschieben (termin_abhaken „entfällt verschoben auf …“ + termin_eintragen).
 #   B  director wecken um 09:40, 14:00, 20:30 (je einmal, nur in den 30 Minuten danach)
 #   S  Schweige-Wächter: ~/halo-nacht/release-urteil.txt „ja <ISO-Zeit>“ (release_urteil_setzen) und 2 Stunden danach
@@ -1242,12 +1244,12 @@ thunderbird_aktualisieren() {
 #      handeln.log (Morgenbrief), kein iPhone, kein Abbruch. (Probe: HALO_WECKER_NEON_FEHLT=1|0, HALO_HANDELN_LOG)
 #   S wird von diesem Wecker-Lauf selbst geprüft; gesetzt wird release-urteil.txt vom director per release_urteil_setzen
 #      (bisher ohne Aufruf in einem Ablauf: Vorschlag im Bericht, kein neuer Dienst).
-# Ruhe für S, Sp: 21:30–09:00 (A hat keine Ruhezeit).
+# Ruhe für S, Sp: 21:30–09:00 (A hat keine Nachtruhe).
 # Vermerk VOR dem Senden in ~/halo-nacht/wecker-stand.tsv („<Datum> <Art> <Schlüssel> <HH:MM>“, Tab), Protokoll
 # ~/halo-nacht/wecker.log. Schalter ~/halo-nacht/wecker.txt (HALO_WECKER_SCHALTER), erstes Wort: „aus“ (auch ohne Datei),
 # „trocken“ (nur mitschreiben: „würde senden“, kein Claude) oder „an“. Pause: pause_setzen wecker <bis> <Grund>.
 # Zum Proben: HALO_JETZT, HALO_TERMINE, HALO_NACHT_DIR, HALO_WECKER_NEON_MIN (Minuten untätig, „-“ = arbeitet),
-# HALO_WECKER_MAC_FREI (1|0), HALO_WECKER_RELEASE_ZEIT (Unix-Sek. des neuesten Release), HALO_TMUX (tmux-Attrappe),
+# HALO_WECKER_MAC_FREI (1|0), HALO_WECKER_RELEASE (1|0), HALO_WECKER_RELEASE_ZEIT (Unix-Sek. des neuesten Release), HALO_TMUX (tmux-Attrappe),
 # HALO_WECKER_TMUX (Fenster, Standard halo-neon), HALO_WECKER_TIPP_PAUSE (Sek. zwischen Text und Enter).
 wecker_schalter() {
   local w=$(grep -v '^[[:space:]]*#' ${HALO_WECKER_SCHALTER:-${HALO_NACHT_DIR:-$HOME/halo-nacht}/wecker.txt} 2>/dev/null | awk 'NF { print $1; exit }')
@@ -1336,27 +1338,42 @@ for z, grund in unlesbar:
     if not hat("termin-unlesbar", k):
         vermerk("termin-unlesbar", k)
         aus.append(("neon", "Wecker (Leitstand) %s: Zeile in termine.txt unlesbar (%s) und übergangen: %s" % (hm, grund, z.replace("\t", " | ")[:200])))
-# A: jeder offene neon-Termin wird zu seiner Zeit direkt in neons tmux-Fenster getippt, rund um die Uhr (auch im
-# Nachtlauf, keine Ruhezeiten). War neon beim Anstoß beschäftigt, nach 5 Min. erneut, höchstens 3 Anstöße je Termin;
-# ist er danach (5 Min. nach dem dritten) noch offen, einmal an den director. Fällig: Terminzeit erreicht, höchstens 24 Std.
-# alt. Vermerke „anstoss“ (neon untätig, fertig) bzw. „anstoss-belegt“ (neon beschäftigt) gelten tagübergreifend.
+# A: jeder offene neon-Termin wird zu seiner Zeit direkt in neons tmux-Fenster getippt (termine.txt wird bei jedem
+# Prüfschritt neu gelesen, nur „offen“ zählt), auch im Nachtlauf. Fällig: Terminzeit erreicht, höchstens 24 Std. alt.
+#   neon frei (W_NEON_MIN Minuten) → tippen, fertig (Vermerk „anstoss“).
+#   neon beschäftigt (W_NEON_MIN „-“) → nicht in die Warteschlange tippen, warten bis frei (einmal „anstoss-wartet“ ins Protokoll).
+#   Zustand unbekannt (Sitzung nicht gefunden, W_NEON_FEHLT=1 oder W_NEON_MIN „?“) → tippen, alle 5 Min. erneut, höchstens
+#   dreimal („anstoss-blind“); 5 Min. nach dem dritten noch offen → einmal an den director.
+# Ruhe nur tagsüber (09:00–21:30): läuft ein Release (release.sh/publish.sh/release-unter-tage.sh, W_RELEASE=1) oder an
+# Probetagen das Tag-Release-Fenster, wartet der Anstoß, bis es fertig ist; um Mitternacht und nachts blockiert nichts.
 def alle(art, k): return [s for s in stand + neu if len(s) >= 4 and s[1] == art and s[2] == k]
 def wann(s): return dt.datetime.fromisoformat(s[0] + "T" + s[3]).replace(tzinfo=W)
 nm = e.get("W_NEON_MIN", "-")
-belegt = not nm.isdigit()
+unbekannt = e.get("W_NEON_FEHLT") == "1" or nm == "?"
+frei = nm.isdigit() and not unbekannt
+probe = "2026-12-03" <= tag <= "2026-12-09"
+ruhe_rel = "" if nacht else ("Release läuft" if e.get("W_RELEASE") == "1" else
+    "Tag-Release-Fenster" if probe and 12 * 60 + 45 <= minute < 16 * 60 and e.get("W_TR_ENDE") != "1" else "")
 for zt, t in sorted(termine, key=lambda x: x[0]):
     if t[4] != "offen" or t[1].strip().lower() != "neon" or not (zt <= jetzt and jetzt - zt <= dt.timedelta(hours=24)): continue
     k = schl(zt, t)
     if alle("anstoss", k) or alle("director-meldung", k): continue
-    vers = sorted(alle("anstoss-belegt", k), key=wann)
-    if vers and jetzt - wann(vers[-1]) < dt.timedelta(minutes=5): continue
-    if len(vers) >= 3:
-        vermerk("director-meldung", k)
-        aus.append(("director", "Wecker (Leitstand) %s: neon war bei allen drei Anstößen beschäftigt (zuletzt %s), Termin weiter offen:\n%s\nBitte klären (neon erinnern, Termin verschieben oder entfallen lassen)." % (hm, vers[-1][3], zeile(zt, t))))
+    vers = sorted(alle("anstoss-blind", k) + alle("anstoss-belegt", k), key=wann)
+    warten = ruhe_rel or ("" if frei or unbekannt else "neon beschäftigt")
+    if warten:
+        if not alle("anstoss-wartet", k):
+            vermerk("anstoss-wartet", k)
+            aus.append(("log", "Termin %s %s wartet: %s, Anstoß sobald frei" % (zt.strftime("%d.%m. %H:%M"), " ".join(t[2].split())[:80], warten)))
         continue
-    vermerk("anstoss-belegt" if belegt else "anstoss", k)
+    if not frei:
+        if vers and jetzt - wann(vers[-1]) < dt.timedelta(minutes=5): continue
+        if len(vers) >= 3:
+            vermerk("director-meldung", k)
+            aus.append(("director", "Wecker (Leitstand) %s: Zustand von neon bei allen drei Anstößen nicht erkennbar (zuletzt %s), Termin weiter offen:\n%s\nBitte klären (neon erinnern, Termin verschieben oder entfallen lassen)." % (hm, vers[-1][3], zeile(zt, t))))
+            continue
+    vermerk("anstoss" if frei else "anstoss-blind", k)
     vermerk("anstoss-nachricht", str(len(hat("anstoss-nachricht")) + 1))
-    aus.append(("tmux", "Wecker %s, Termin %s (Anstoß %d/3%s): %s [Quelle %s]. Erledigen und abhaken (termin_abhaken %s); nicht ausführbar → termin verschieben mit neuer Uhrzeit und Grund statt offen lassen: termin_abhaken %s \"entfällt verschoben auf <neue Zeit>: <Grund>\" und termin_eintragen <neue Zeit mit Zone> neon \"<Text>\" <Quelle>. Den Nachtlauf nicht behindern, ab 00:00 kein Push mit Codeänderung." % (hm, zt.strftime("%d.%m. %H:%M"), len(vers) + 1, ", neon war beschäftigt" if vers else "", " ".join(t[2].split())[:300], t[3], t[0], t[0])))
+    aus.append(("tmux", "Wecker %s, Termin %s (Anstoß %d/3%s): %s [Quelle %s]. Erledigen und abhaken (termin_abhaken %s); nicht ausführbar → termin verschieben mit neuer Uhrzeit und Grund statt offen lassen: termin_abhaken %s \"entfällt verschoben auf <neue Zeit>: <Grund>\" und termin_eintragen <neue Zeit mit Zone> neon \"<Text>\" <Quelle>. Den Nachtlauf nicht behindern, ab 00:00 kein Push mit Codeänderung." % (hm, zt.strftime("%d.%m. %H:%M"), len(vers) + 1, "" if frei else ", Zustand von neon unbekannt", " ".join(t[2].split())[:300], t[3], t[0], t[0])))
 # B: director wecken
 for zeit_b, zweck in (("09:40", "Abgleich Übergabe und Tagesplan"), ("14:00", "Tag-Release und Zugesagtes passiert?"), ("20:30", "Abendstand und Übergabe")):
     if 0 <= minute - hhmm(zeit_b) < 30 and not hat("director-wecken", zeit_b):
@@ -1405,14 +1422,18 @@ wecker_pruefen() {
   pause_aktiv wecker >/dev/null && return 0
   wlog=${HALO_WECKER_LOG:-$n/wecker.log}
   tag=$(python3 -I -c 'import os,datetime as d,zoneinfo as z;j=os.environ.get("HALO_JETZT");print((d.datetime.fromisoformat(j) if j else d.datetime.now(d.timezone.utc)).astimezone(z.ZoneInfo("Europe/Vienna")).strftime("%Y-%m-%d"))')
-  local trlog=$n/$tag-tagesroutine.log frei=${HALO_WECKER_MAC_FREI:-} rz=${HALO_WECKER_RELEASE_ZEIT:-}
+  local trlog=$n/$tag-tagesroutine.log frei=${HALO_WECKER_MAC_FREI:-} rel=${HALO_WECKER_RELEASE:-} trende=0 rz=${HALO_WECKER_RELEASE_ZEIT:-}
+  if [[ -z $rel ]]; then   # Release, Tag-Release oder Release unter Tage läuft
+    rel=0; { pgrep -f "$BELEGT_RELEASE_MUSTER" || pgrep -f 'release-unter-tage\.sh' } >/dev/null && rel=1
+  fi
+  [[ -e $n/$tag-tag-release.erg ]] || grep -qs -e 'Tag-Release: fällt heute aus' -e 'kein Tag-Release' $trlog && trende=1
   [[ -n $frei ]] || { BELEGT_OHNE_REPO=1 REPO=$repo belegt >/dev/null && frei=0 || frei=1 }
   [[ -n $rz ]] || rz=$(git -C $repo for-each-ref --sort=-creatordate --count=1 --format='%(creatordate:unix)' 'refs/tags/v*' 2>/dev/null)
   local nfehlt=0
   [[ -n ${HALO_WECKER_NEON_MIN+x} ]] || sitzung_datei neon >/dev/null || nfehlt=1
   [[ -n ${HALO_WECKER_NEON_FEHLT:-} ]] && nfehlt=$HALO_WECKER_NEON_FEHLT
   W_NEON_FEHLT=$nfehlt W_STAND=${HALO_WECKER_STAND:-$n/wecker-stand.tsv} W_TERMINE=$(termine_datei) W_TR_LOG=$trlog W_NEON_MIN=$(neon_untaetig_min) \
-  W_MAC_FREI=$frei W_URTEIL=$n/release-urteil.txt W_RELEASE_ZEIT=$rz \
+  W_RELEASE=$rel W_TR_ENDE=$trende W_MAC_FREI=$frei W_URTEIL=$n/release-urteil.txt W_RELEASE_ZEIT=$rz \
     python3 -X utf8 -I -c $WECKER_PY 2>>$wlog | while IFS=$'\t' read -r ziel text; do
     text=${text//$'\x1f'/$'\n'}
     if [[ $ziel == log ]]; then print -r -- "$(zeit) $text" >> $wlog; continue; fi

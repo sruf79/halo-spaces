@@ -666,8 +666,12 @@ Schalter `~/halo-nacht/wecker.txt` (`aus` | `trocken` | `an`), Protokoll `~/halo
 `~/halo-nacht/wecker-stand.tsv`. Termine für neon (Umbau 8.12.2026, Auftrag des Maintainers): Jeder offene Termin in
 `~/halo-nacht/termine.txt` mit Sitzung `neon` wird zu seiner Zeit (bis 24 Std. danach) mit Zeit und Text direkt in neons
 tmux-Fenster `halo-neon` getippt (`wecker_tippen`, Startart tmux von `tests/mac-remote-control.sh`; fehlt das Fenster,
-ersatzweise `an_neon`), rund um die Uhr, auch im Nachtlauf, ohne Ruhezeiten. War neon dabei beschäftigt, nach 5 Minuten
-erneut, höchstens dreimal je Termin; 5 Minuten nach dem dritten noch offen → einmal Meldung an den director. Der Anstoß
+ersatzweise `an_neon`), rund um die Uhr, auch im Nachtlauf. `termine.txt` wird bei jedem Schritt neu gelesen, nur „offen“
+zählt. Ist neon beschäftigt, wird nicht in die Warteschlange getippt, sondern gewartet, bis neon frei ist; ist der Zustand
+nicht erkennbar (Sitzung nicht gefunden), höchstens drei Anstöße im 5-Minuten-Abstand, 5 Minuten nach dem dritten noch
+offen → einmal Meldung an den director. Tagsüber (09:00–21:30) wartet der Anstoß auch, solange ein Release läuft
+(`release.sh`, `publish.sh`, `release-unter-tage.sh`) oder an Probetagen das Tag-Release-Fenster offen ist; nachts und um
+Mitternacht blockiert nichts (auch nicht der Nachtlauf). Keine Tagesobergrenze. Der Anstoß
 verlangt: nicht ausführbar → Termin mit neuer Uhrzeit und Grund verschieben (`termin_abhaken … "entfällt verschoben auf …"`
 und `termin_eintragen`), nicht offen lassen. Weckrufe des directors, Schweige-Wächter und Sparmodus-Hinweis wie bisher
 (diese mit Ruhe 21:30–09:00). Prüfen: `zsh tests/wecker_test.zsh` (tmux-Attrappe über `HALO_TMUX`).

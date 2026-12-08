@@ -54,11 +54,15 @@ pruefe "A: neuer fälliger Termin → nur er" '(( $(tippzahl) == 3 )) && [[ $(ta
 HALO_JETZT=2026-12-05T11:30+01:00 wecker_pruefen $T
 pruefe "A: kein director, wenn neon untätig angestoßen wurde; 11:00 zu seiner Zeit" '(( $(zahl "Anstößen beschäftigt") == 0 )) && (( $(tippzahl) == 4 ))'
 
-# rund um die Uhr: Nachtlauf, Abend, Tag-Release-Fenster, Release, wartende Tagesroutine halten nichts auf
+# rund um die Uhr: Nachtlauf, Abend, wartende Tagesroutine halten nichts auf
 neu 2026-12-06T02:30+01:00
 termin_eintragen 2026-12-06T02:30+01:00 neon "mitten im Nachtlauf" Plan >/dev/null
-wecker_pruefen $T
-pruefe "A: 02:30 im Nachtlauf getippt (keine Schweigezeit mehr)" '(( $(tippzahl) == 1 )) && [[ $(wlog) == *"02:30"*"mitten im Nachtlauf"* ]]'
+HALO_WECKER_RELEASE=1 wecker_pruefen $T
+pruefe "A: 02:30 im Nachtlauf getippt, auch wenn dabei ein Release läuft" '(( $(tippzahl) == 1 )) && [[ $(wlog) == *"02:30"*"mitten im Nachtlauf"* ]]'
+neu 2026-12-05T23:59+01:00
+termin_eintragen 2026-12-05T23:59+01:00 neon "Mitternacht" Plan >/dev/null
+HALO_WECKER_RELEASE=1 wecker_pruefen $T
+pruefe "A: um Mitternacht blockiert ein Release nicht" '(( $(tippzahl) == 1 ))'
 neu 2026-12-05T21:40+01:00
 termin_eintragen 2026-12-05T21:40+01:00 neon "abends" Plan >/dev/null
 termin_eintragen 2026-12-06T08:30+01:00 neon "morgen früh" Plan >/dev/null
@@ -66,49 +70,85 @@ wecker_pruefen $T
 pruefe "A: 21:40 Abendtermin getippt, morgiger erst zu seiner Zeit" '(( $(tippzahl) == 1 )) && [[ $(wlog) == *abends* && $(wlog) != *"morgen früh"* ]]'
 HALO_JETZT=2026-12-06T08:30+01:00 wecker_pruefen $T
 pruefe "A: 08:30 morgiger Termin zu seiner Zeit" '(( $(tippzahl) == 2 )) && [[ $(tail -1 $T/n/wecker.log) == *"morgen früh"* ]]'
+neu 2026-12-10T13:00+01:00
+termin_eintragen 2026-12-10T12:50+01:00 neon "mittags" Plan >/dev/null
+print -r -- "2026-12-10 12:58:00 warte: Claude-Sitzung 904fd5df arbeitet gerade am Repo" > $T/n/2026-12-10-tagesroutine.log
+wecker_pruefen $T
+pruefe "A: wartende Tagesroutine hält den Anstoß nicht auf" '(( $(tippzahl) == 1 ))'
+
+# Ruhe während eines Releases (tagsüber): Anstoß wartet, bis es fertig ist
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T09:58+01:00 neon "nach dem Release" Plan >/dev/null
+HALO_WECKER_RELEASE=1 wecker_pruefen $T; HALO_WECKER_RELEASE=1 HALO_JETZT=2026-12-05T10:30+01:00 wecker_pruefen $T
+pruefe "Release läuft: kein Anstoß, einmal „wartet: Release läuft“ im Protokoll" '(( $(tippzahl) == 0 && $(zahl "wartet: Release läuft") == 1 ))'
+HALO_JETZT=2026-12-05T10:35+01:00 wecker_pruefen $T
+pruefe "Release fertig: Anstoß folgt" '(( $(tippzahl) == 1 )) && [[ $(tail -1 $T/n/wecker.log) == *"nach dem Release"* ]]'
 neu 2026-12-07T13:00+01:00
 termin_eintragen 2026-12-07T12:50+01:00 neon "mittags" Plan >/dev/null
-print -r -- "2026-12-07 12:58:00 warte: Claude-Sitzung 904fd5df arbeitet gerade am Repo" > $T/n/2026-12-07-tagesroutine.log
-HALO_WECKER_RELEASE=1 wecker_pruefen $T
-pruefe "A: Tag-Release-Fenster, Release und wartende Tagesroutine → trotzdem getippt" '(( $(tippzahl) == 1 ))'
+wecker_pruefen $T
+pruefe "Probetag 12:45 bis Ende Tag-Release: kein Anstoß" '(( $(tippzahl) == 0 ))'
+: > $T/n/2026-12-07-tag-release.erg
+wecker_pruefen $T
+pruefe "Probetag nach dem Tag-Release (Ergebnisdatei): Anstoß" '(( $(tippzahl) == 1 ))'
 
-# neon beschäftigt: nach 5 Min. erneut, höchstens dreimal, dann director
+# neon beschäftigt: nicht in die Warteschlange tippen, warten bis frei
+neu 2026-12-05T10:00+01:00
+export HALO_WECKER_NEON_MIN=-
+termin_eintragen 2026-12-05T09:58+01:00 neon "Bericht lesen" Plan >/dev/null
+for z in 10:00 10:05 10:10 10:15 10:20 11:00; do HALO_JETZT=2026-12-05T$z+01:00 wecker_pruefen $T; done
+pruefe "beschäftigt: nichts getippt, kein director, einmal „wartet: neon beschäftigt“" '(( $(tippzahl) == 0 && $(zahl "nicht erkennbar") == 0 && $(zahl "wartet: neon beschäftigt") == 1 ))'
+HALO_WECKER_NEON_MIN=0 HALO_JETZT=2026-12-05T11:05+01:00 wecker_pruefen $T
+pruefe "beschäftigt, dann frei: genau ein Anstoß" '(( $(tippzahl) == 1 )) && grep -q "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv'
+HALO_WECKER_NEON_MIN=20 HALO_JETZT=2026-12-05T11:30+01:00 wecker_pruefen $T
+pruefe "frei angestoßen: kein zweiter Anstoß" '(( $(tippzahl) == 1 ))'
 neu 2026-12-05T10:00+01:00
 export HALO_WECKER_NEON_MIN=-
 termin_eintragen 2026-12-05T09:58+01:00 neon "Bericht lesen" Plan >/dev/null
 wecker_pruefen $T
-pruefe "beschäftigt: erster Anstoß trotzdem, Vermerk anstoss-belegt" '(( $(tippzahl) == 1 )) && grep -q "${TAB}anstoss-belegt${TAB}" $T/n/wecker-stand.tsv'
+HALO_JETZT=2026-12-05T10:06+01:00 termin_abhaken "Bericht lesen" >/dev/null
+HALO_WECKER_NEON_MIN=5 HALO_JETZT=2026-12-05T10:10+01:00 wecker_pruefen $T
+pruefe "beschäftigt, inzwischen abgehakt (termine.txt neu gelesen): kein Anstoß, wenn neon frei wird" '(( $(tippzahl) == 0 ))'
+
+# Zustand von neon nicht erkennbar: höchstens drei Anstöße im 5-Min.-Abstand, dann director
+neu 2026-12-05T10:00+01:00
+export HALO_WECKER_NEON_MIN='?'
+termin_eintragen 2026-12-05T09:58+01:00 neon "Bericht lesen" Plan >/dev/null
+wecker_pruefen $T
+pruefe "unbekannt: erster Anstoß, Vermerk anstoss-blind" '(( $(tippzahl) == 1 )) && grep -q "${TAB}anstoss-blind${TAB}" $T/n/wecker-stand.tsv'
 HALO_JETZT=2026-12-05T10:04+01:00 wecker_pruefen $T
-pruefe "beschäftigt: vor Ablauf von 5 Min. kein neuer Anstoß" '(( $(tippzahl) == 1 ))'
+pruefe "unbekannt: vor Ablauf von 5 Min. kein neuer Anstoß" '(( $(tippzahl) == 1 ))'
 HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
-pruefe "beschäftigt: nach 5 Min. Anstoß 2/3" '(( $(tippzahl) == 2 )) && [[ $(tail -1 $T/n/wecker.log) == *"Anstoß 2/3, neon war beschäftigt"* ]]'
+pruefe "unbekannt: nach 5 Min. Anstoß 2/3" '(( $(tippzahl) == 2 )) && [[ $(tail -1 $T/n/wecker.log) == *"Anstoß 2/3, Zustand von neon unbekannt"* ]]'
 HALO_JETZT=2026-12-05T10:10+01:00 wecker_pruefen $T
 HALO_JETZT=2026-12-05T10:15+01:00 wecker_pruefen $T
-pruefe "beschäftigt: höchstens drei Anstöße, danach einmal an director" '(( $(tippzahl) == 3 && $(zahl "Anstößen beschäftigt") == 1 )) && [[ $(grep "Anstößen beschäftigt" $T/n/wecker.log) == *"Bericht lesen"* ]]'
+pruefe "unbekannt: höchstens drei Anstöße, danach einmal an director" '(( $(tippzahl) == 3 && $(zahl "nicht erkennbar") == 1 )) && [[ $(grep "nicht erkennbar" $T/n/wecker.log) == *"Bericht lesen"* ]]'
 HALO_JETZT=2026-12-05T10:20+01:00 wecker_pruefen $T; HALO_JETZT=2026-12-05T11:00+01:00 wecker_pruefen $T
-pruefe "beschäftigt: danach Ruhe (kein vierter Anstoß, director nur einmal)" '(( $(tippzahl) == 3 && $(zahl "Anstößen beschäftigt") == 1 ))'
+pruefe "unbekannt: danach Ruhe (kein vierter Anstoß, director nur einmal)" '(( $(tippzahl) == 3 && $(zahl "nicht erkennbar") == 1 ))'
 neu 2026-12-05T10:00+01:00
-export HALO_WECKER_NEON_MIN=-
-termin_eintragen 2026-12-05T09:58+01:00 neon "Bericht lesen" Plan >/dev/null
-wecker_pruefen $T
-HALO_WECKER_NEON_MIN=3 HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
-HALO_JETZT=2026-12-05T10:10+01:00 wecker_pruefen $T; HALO_JETZT=2026-12-05T10:20+01:00 wecker_pruefen $T
-pruefe "beschäftigt, dann untätig: zweiter Anstoß ist der letzte, kein director" '(( $(tippzahl) == 2 && $(zahl "Anstößen beschäftigt") == 0 ))'
-neu 2026-12-05T10:00+01:00
-export HALO_WECKER_NEON_MIN=-
+export HALO_WECKER_NEON_MIN='?'
 termin_eintragen 2026-12-05T09:58+01:00 neon "Bericht lesen" Plan >/dev/null
 wecker_pruefen $T; HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
 HALO_JETZT=2026-12-05T10:06+01:00 termin_abhaken "Bericht lesen" >/dev/null
 HALO_JETZT=2026-12-05T10:10+01:00 wecker_pruefen $T; HALO_JETZT=2026-12-05T10:20+01:00 wecker_pruefen $T
-pruefe "beschäftigt, abgehakt: kein weiterer Anstoß, kein director" '(( $(tippzahl) == 2 && $(zahl "Anstößen beschäftigt") == 0 ))'
+pruefe "unbekannt, abgehakt: kein weiterer Anstoß, kein director" '(( $(tippzahl) == 2 && $(zahl "nicht erkennbar") == 0 ))'
+neu 2026-12-05T10:00+01:00
+export HALO_WECKER_NEON_MIN=30 HALO_WECKER_NEON_FEHLT=1 HALO_HANDELN_LOG=$T/n/handeln.log
+termin_eintragen 2026-12-05T09:58+01:00 neon "Bericht lesen" Plan >/dev/null
+wecker_pruefen $T
+pruefe "Sitzung nicht gefunden gilt als unbekannt (Anstoß 1/3, blind)" 'grep -q "Anstoß 1/3, Zustand von neon unbekannt" $T/n/wecker.log && grep -q "${TAB}anstoss-blind${TAB}" $T/n/wecker-stand.tsv'
+unset HALO_WECKER_NEON_FEHLT HALO_HANDELN_LOG
 neu 2026-12-05T23:58+01:00
-export HALO_WECKER_NEON_MIN=-
+export HALO_WECKER_NEON_MIN='?'
 termin_eintragen 2026-12-05T23:58+01:00 neon "um Mitternacht" Plan >/dev/null
 wecker_pruefen $T; HALO_JETZT=2026-12-06T00:01+01:00 wecker_pruefen $T
-pruefe "beschäftigt über Mitternacht: 5-Min.-Abstand gilt tagübergreifend" '(( $(tippzahl) == 1 ))'
+pruefe "unbekannt über Mitternacht: 5-Min.-Abstand gilt tagübergreifend" '(( $(tippzahl) == 1 ))'
 HALO_JETZT=2026-12-06T00:03+01:00 wecker_pruefen $T
-pruefe "beschäftigt über Mitternacht: Anstoß 2/3 am neuen Tag" '(( $(tippzahl) == 2 )) && [[ $(tail -1 $T/n/wecker.log) == *"Anstoß 2/3"* ]]'
+pruefe "unbekannt über Mitternacht: Anstoß 2/3 am neuen Tag" '(( $(tippzahl) == 2 )) && [[ $(tail -1 $T/n/wecker.log) == *"Anstoß 2/3"* ]]'
 export HALO_WECKER_NEON_MIN=30
+neu 2026-12-05T10:00+01:00
+for i in {1..9}; do termin_eintragen 2026-12-05T09:0${i}+01:00 neon "Termin $i" Plan >/dev/null; done
+wecker_pruefen $T
+pruefe "keine Tagesobergrenze: neun fällige Termine, neun Anstöße" '(( $(tippzahl) == 9 )) && [[ $(wlog) != *Obergrenze* ]]'
 
 neu 2026-12-05T10:00+01:00
 termin_eintragen 2026-12-05T09:30+01:00 neon "Übergabe lesen" Plan >/dev/null

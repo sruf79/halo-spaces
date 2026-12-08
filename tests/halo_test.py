@@ -8591,6 +8591,35 @@ def menu_checks(m, results):
         return ok, f"{res}"
     check("Menüleiste: sieben feste Menüs wie die Apple-Apps, Einträge je Menü, Bereiche im Fenster-Menü (aktiver mit Häkchen), Kalender-Ansichten außerhalb des Kalenders ausgegraut", menubar_layout, results)
 
+    def menubar_view_layout():
+        # View › Layout (darin „Message Pane“, Kürzel F8) und „Preview Lines“ stehen im Mail-Space sichtbar und bedienbar
+        # direkt nach „Folder List“; außerhalb von Mail ausgegraut. Bis 3.43.4 fehlten beide (ausgeblendet, nur F8 und
+        # App-Menü), die Prüfung der Vorschauzeilen sah nur die Stelle im DOM, nicht die Sichtbarkeit
+        res = m.js(r"""
+          const vis = p => [...p.children].filter(el => !el.hidden && !el.collapsed).map(el => el.localName == "menuseparator" ? "|" : el.id);
+          const open = async p => { p.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300); const r = vis(p);
+            p.dispatchEvent(new w.Event("popuphiding", { bubbles: true })); return r; };
+          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const vp = d.getElementById("menu_View_Popup"), layout = d.getElementById("menu_MessagePaneLayout");
+          const out = {};
+          await toMail();
+          out.mail = await open(vp);
+          out.mailOff = ["menu_MessagePaneLayout", "mcPreviewLines"].map(id => d.getElementById(id)?.getAttribute("disabled") == "true");
+          out.sub = layout ? await open(layout.menupopup) : null;
+          out.f8 = d.getElementById("menu_showMessage")?.getAttribute("key");
+          await toCalendar(); await open(vp);
+          out.calOff = ["menu_MessagePaneLayout", "mcPreviewLines"].map(id => d.getElementById(id)?.getAttribute("disabled") == "true");
+          await toMail();
+          if (inactive != null) tbm.setAttribute("inactive", inactive);
+          return out;""")
+        mail = res.get("mail", [])
+        i = mail.index("menu_FolderViews") if "menu_FolderViews" in mail else -1
+        ok = (i >= 0 and mail[i + 1:i + 3] == ["menu_MessagePaneLayout", "mcPreviewLines"]
+              and res.get("mailOff") == [False, False] and res.get("calOff") == [True, True]
+              and "menu_showMessage" in (res.get("sub") or []) and res.get("f8") == "key_toggleMessagePane")
+        return ok, f"{res}"
+    check("Menüleiste: View zeigt im Mail-Space „Layout“ (mit „Message Pane“, F8) und „Preview Lines“ nach „Folder List“, außerhalb von Mail ausgegraut", menubar_view_layout, results)
+
     def menubar_find_group():
         # Edit › Suchen-Gruppe: „Search…“ zeigt Thunderbirds Kürzel fürs Suchfeld (⌘K bzw. Strg+K) und führt wie das
         # Kürzel ins Suchfeld oben, ohne eine getrennte Suchansicht zu öffnen; „Find Previous“ steht mit Thunderbirds

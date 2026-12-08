@@ -4007,7 +4007,10 @@ function hookMenubar(win, restorers) {
     ]],
     ["menu_View_Popup", [
       L("menu_showFolderPane", "Show Folder List"), L("calShowTodayPane-2"), L("menu_showTaskbar", "Show Status Bar"), [customize], S,
-      L("viewSortMenu"), L("viewMessageViewMenu", "Filter"), L("viewMessagesMenu"), L("menu_FolderViews", "Folder List"), [msgMenu], S,
+      L("viewSortMenu"), L("viewMessageViewMenu", "Filter"), L("viewMessagesMenu"), L("menu_FolderViews", "Folder List"),
+      // „Layout“ (darin „Message Pane“, F8) und „Preview Lines“ (hookPreviewMenu, läuft vorher): fehlten bis 3.43.4
+      // im Menü, F8 und das App-Menü waren der einzige Weg
+      L("menu_MessagePaneLayout"), L("mcPreviewLines"), [msgMenu], S,
       L("calChangeViewDay"), L("calChangeViewWeek"), L("calChangeViewMonth"), L("calendar-go-to-today-menuitem", "Go to Today"), S,
       L("menu_fullZoomEnlarge"), L("menu_fullZoomReduce"), L("menu_fullZoomReset", "Actual Size"),
       ...(fontSize ? [S, [textMenu]] : []),
@@ -4148,6 +4151,18 @@ function hookMenubar(win, restorers) {
         }
       }
       msgMenu.setAttribute("disabled", String(!mail));
+      // Layout und Vorschauzeilen wirken nur in Mail; entfernen statt „false“ (Thunderbird wertet das Attribut aus)
+      for (const id of ["menu_MessagePaneLayout", "mcPreviewLines"]) {
+        const el = $(id);
+        if (el) {
+          hide(el, false);
+          if (mail) {
+            el.removeAttribute("disabled");
+          } else {
+            el.setAttribute("disabled", "true");
+          }
+        }
+      }
       for (const id of ["calChangeViewDay", "calChangeViewWeek", "calChangeViewMonth", "calendar-go-to-today-menuitem"]) {
         $(id)?.setAttribute("disabled", String(!calendar));
       }

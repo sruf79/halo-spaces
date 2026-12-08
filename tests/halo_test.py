@@ -20948,6 +20948,9 @@ def run_checks(m, version, profile, results):
               `halo-glasrand-f${i}`, `Sun, 01 Nov 2026 1${i}:00:00 +0100`, i > 1 ? `halo-glasrand-f${i - 1}` : null, 12));
             await bis(() => f.getTotalMessages(false) >= 29, "Testmails gespeichert", 6000);
           }
+          // Zustand vorher (Fenstergröße, Ordner): am Ende zurück, sonst laufen spätere Prüfungen mit der langen
+          // Unterhaltung in der Leseansicht (unter Linux bremste ihr Neuumbruch je Bild das Ein-/Ausblenden der Seitenleiste)
+          const vorW = w.outerWidth, vorH = w.outerHeight, vorOrdner = (await toMail()).gFolder?.URI;
           w.resizeTo(1500, 900); await until(() => w.outerWidth == 1500 || w.innerWidth == 1500, 3000);
           const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 26, "Ordner Glasrand", 6000); await ruhig(800);
           const snap = async (win, x, y, wd, h) => { const bm = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(x, y, wd, h), 1, "white");
@@ -21031,6 +21034,8 @@ def run_checks(m, version, profile, results):
               async y => { cards.scrollTo({ top: y, behavior: "instant" }); }, Math.round(br().left + cards.getBoundingClientRect().left), Math.round(cards.getBoundingClientRect().width) - 20,
               () => cards.querySelector("tbody tr")?.getBoundingClientRect().top ?? 0);
           } finally { tm.closeTab(tab); await toMail(); }
+          a3.threadTree.selectedIndices = []; if (vorOrdner) a3.displayFolder(vorOrdner);
+          w.resizeTo(vorW, vorH); await until(() => w.outerWidth == vorW, 3000); await ruhig(500);
           return out;""")
         def stelle_ok(o, kante=True):
             if not o:

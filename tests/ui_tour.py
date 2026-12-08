@@ -1003,7 +1003,7 @@ SURFACES = [
     # Mail, Kalender, Aufgaben, Adressbuch und Einstellungen durchsucht halo.spaces selbst (SEARCH_TARGETS in
     # implementation.js) – die Gloda-Vorschlagsliste erscheint nur noch im Chat
     S("suche-vorschlaege", "ordner", "popup", "Suchfeld oben außerhalb der Mailansicht: Vorschlagsliste (Chat-Tab)",
-      'w.showChatTab(); await wait(2000); const bar = [...d.querySelectorAll("#unifiedToolbarContent global-search-bar")].find(vis); const inp = bar?.shadowRoot?.querySelector("input");'
+      '(typeof w.showChatTab == "function" ? w.showChatTab() : await w.toChat()); await wait(2000); const bar = [...d.querySelectorAll("#unifiedToolbarContent global-search-bar")].find(vis); const inp = bar?.shadowRoot?.querySelector("input");'
       ' if (!inp) throw new Error("Suchfeld fehlt"); return await pop("PopupGlodaAutocomplete", async () => { inp.focus(); inp.value = "Anna";'
       ' inp.dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true })); });', cap="popup",
       close='const inp = [...d.querySelectorAll("#unifiedToolbarContent global-search-bar")].find(vis)?.shadowRoot?.querySelector("input");'
@@ -1320,7 +1320,7 @@ SURFACES = [
 
     # ------------------------------------------------------------ Chat
     S("chat-start", "chat", "bereich", "Chat ohne Konto (Startseite)",
-      'w.showChatTab(); await wait(2000);'),
+      '(typeof w.showChatTab == "function" ? w.showChatTab() : await w.toChat()); await wait(2000);'),
 
     # ------------------------------------------------------------ Einstellungen
     *_prefs_pages(),

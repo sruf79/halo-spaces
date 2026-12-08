@@ -288,6 +288,7 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   Kalender, Adressbuch, Aufgaben, Einstellungen, Chat; Schwere vor Bereich; Alterszuschlag nach
   `tests/haeufung.py`; ausdrückliche Wünsche im Gespräch haben Vorrang; bei gleicher Wichtigkeit
   Begonnenes vor Neuem (Maintainer 2.12.2026). Einzelheiten: `docs/board.md`.
+- **Vorzug nur auf Nennung:** Ein Eintrag wird nur vorgezogen, wenn der Maintainer den Vorzug ausdrücklich nennt; sonst gilt die Reihenfolge oben. Das gilt für alle Sitzungen, Nachtlauf, Tagesroutine und Sparmodus; ein neuer Eintrag oder eine Nennung durch eine Sitzung ist kein Vorzug (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
 - **Wer die Liste abarbeitet:** die Läufe (Karte engineer), jede andere Sitzung nur auf Aufforderung des
   Maintainers (dann ohne Rückfrage je Eintrag; je Eintrag committen, gesammelt pushen).
 - **Wünsche und Meldungen von Nutzern** kommen nie sofort ins Board: erst Einschätzung zu Machbarkeit

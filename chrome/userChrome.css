@@ -2506,6 +2506,10 @@ body:has(> #accountCentral),
    statt abgeschnitten zu werden, „Done“ bleibt oben rechts. Höhe 24 px
    (Knopfstufe 24) */
 findbar {
+  /* Thunderbirds Maß für den Behälter (bis 162 28 px, ab 163 32 px: die
+     Leiste zog den Behälter höher, das Feld rutschte 1 px unter die
+     Trefferzahl) */
+  --findbar-container-height: 28px !important;
   --mt-find-h: 24px;
   --mt-find-field-w: 220px;
   /* Abstand des Felds vom Rand des Behälters: Platz für den Fokusring */
@@ -2715,6 +2719,9 @@ findbar :is(#findbar-replaceButton, .findbar-closebutton[data-mc-label]) {
   min-height: var(--mt-find-h) !important;
   width: auto !important;
   min-width: 0 !important;
+  /* (Thunderbird 163 macht den Schließen-Knopf quadratisch, aspect-ratio 1:
+     sonst bliebe „Done“ 24 px breit) */
+  aspect-ratio: auto !important;
   padding: 0 12px !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;

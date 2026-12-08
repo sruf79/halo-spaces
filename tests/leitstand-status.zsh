@@ -914,6 +914,8 @@ def zuletzt():
         # Endzeit), „nichts Machbares mehr …“, „…Commit(s)-Grenze erreicht …“ und „Ende laut Fertig-Datei: …“; rote CI bzw. Fehler →
         # fehler; sonst (dreimal ohne Fertig-Datei, harte Endzeit, höchstens n Fortsetzungen) abgebrochen. Release-Version nur,
         # wenn das Protokoll dieser Nacht sie nennt („Release 3.38.1“, „…halo.spaces-3.39.0.md“), nie aus releases.txt.
+        # Hinweis orga 8.12.: „(Release …)“ ist die letzte im Protokoll genannte Version, nicht zwingend die der Nacht
+        # (z. B. nennt „Unverändert gilt: Release 3.38.1 ist draußen“ vom 27.11. eine ältere).
         regulaer = r"^\d\d:\d\d erreicht$|^nichts Machbares mehr|Commits?-Grenze erreicht|laut Fertig-Datei"
         grund, vor, rel = None, None, None
         for t, z in log_zeilen("{tag}.log"):

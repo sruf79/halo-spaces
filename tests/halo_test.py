@@ -17648,6 +17648,49 @@ def run_checks(m, version, profile, results):
         return res == ["🎂", "⚽", "🎂"], f"eingebaut {res[0]}, eigenes Stichwort {res[1]}, wieder {res[2]}"
     check("Emoji vor Termintitel", emoji, results)
 
+    def emoji_symbol():
+        # GitHub #82: eigenes Stichwort mit einfarbigem Symbol statt Emoji – „= Dr“
+        # zeigt nichts, „= ★“ den Stern in Schrift und Farbe des Titels, ohne die
+        # Zeile höher zu machen
+        res = m.js("""
+          const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
+          const e = new CalEvent(); e.title = "Kontrolle Symbolprobe";
+          const s = cal.dtz.now(); s.hour = 11; s.minute = 0; const en = s.clone(); en.hour = 12;
+          e.startDate = s; e.endDate = en; await testCalendar().addItem(e);
+          await toCalendar(); w.switchToView("week");
+          const PREF = "extensions.mailcards.emojiCustom";
+          const find = () => [...d.querySelectorAll("#view-box .event-name-label")].find(l => /Symbolprobe/.test(l.textContent));
+          const label = await until(find);
+          const out = {};
+          try {
+            Services.prefs.setStringPref(PREF, "Symbolprobe = Dr");
+            await ruhig(1000);
+            out.dr = label?.getAttribute("data-mc-emoji") ?? null;
+            // Vergleich mit einem Emoji davor (der Titel bricht gleich um)
+            Services.prefs.setStringPref(PREF, "Symbolprobe = \u26bd");
+            await until(() => label?.getAttribute("data-mc-emoji") == "\u26bd", 3000);
+            const h0 = label?.getBoundingClientRect().height;
+            Services.prefs.setStringPref(PREF, "Symbolprobe = \u2605");
+            await until(() => label?.getAttribute("data-mc-emoji") == "\u2605", 3000);
+            out.star = label?.getAttribute("data-mc-emoji") ?? null;
+            out.symbol = !!label?.hasAttribute("data-mc-symbol");
+            const before = w.getComputedStyle(label, "::before"), own = w.getComputedStyle(label);
+            out.font = before.fontFamily == own.fontFamily && !/Color Emoji/.test(before.fontFamily);
+            out.color = before.color == own.color;
+            out.size = before.fontSize == own.fontSize;
+            out.grow = Math.round((label.getBoundingClientRect().height - h0) * 10) / 10;
+            Services.prefs.setStringPref(PREF, "Symbolprobe = \u26BD");
+            await until(() => label?.getAttribute("data-mc-emoji") == "\u26BD" && !label.hasAttribute("data-mc-symbol"), 3000);
+            out.emojiSymbol = !!label?.hasAttribute("data-mc-symbol");
+          } finally {
+            Services.prefs.clearUserPref(PREF);
+          }
+          return out;""")
+        ok = (res.get("dr") is None and res.get("star") == "\u2605" and res.get("symbol") and res.get("font") and res.get("color")
+              and res.get("size") and (res.get("grow") if res.get("grow") is not None else 9) <= 0 and res.get("emojiSymbol") is False)
+        return ok, f"{res}"
+    check("Emoji vor Termintitel: eigenes Stichwort mit Symbol statt Emoji (\u201eDr\u201c nichts, \u201e\u2605\u201c in Schrift und Farbe des Titels, Zeile nicht h\u00f6her als mit Emoji)", emoji_symbol, results)
+
     def emoji_rules():
         # emojiFor direkt über das Experiment-Modul: „Ordination“ nicht in
         # „Koordination“, „Steuer“ nicht in „Steuerung“

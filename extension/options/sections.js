@@ -48,7 +48,7 @@ var SECTIONS = t => [
     { key: "calendarEmoji", label: t("Emojis before event titles"),
       hint: t("🎂 birthday, 🏋️ training, 🦷 dentist …") },
     { key: "emojiCustom", type: "textarea", showIf: ["calendarEmoji", true], label: t("Own keywords"),
-      hint: t("One per line: keyword = emoji. They take precedence."),
+      hint: t("One per line: keyword = emoji or symbol. They take precedence."),
       placeholder: t("Book club = 📖\nChoir = 🎶") },
     { key: "weather", label: t("Weather in the Today Pane"),
       hint: t("The symbol next to the title shows the weather."),

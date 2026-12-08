@@ -33,3 +33,26 @@ test("Emoji: eigene Stichwörter zuerst, ungültige Zeilen werden ignoriert", ()
   resetEmojiRules();
   assert.equal(emojiFor("Zahnarzt"), "🦷");
 });
+
+test("Emoji: eigene Stichwörter nehmen auch ein einfarbiges Symbol an (GitHub #82)", () => {
+  const PREF = "extensions.mailcards.emojiCustom";
+  const { emojiFor, isTextSymbol } = lade({ prefs: { [PREF]: "Arzt = Dr\nKarate = \u{F082C}\nKonzert = ♪\nYoga = ★\nTelefon = ☎\nZwei = ★★" } });
+  // Buchstaben und mehrere Symbole gelten nicht
+  assert.equal(emojiFor("Arzt"), "🩺");
+  assert.equal(emojiFor("Zwei Sachen"), "");
+  // Nerd-Font-Glyphe (privater Bereich) und Symbolzeichen
+  assert.equal(emojiFor("Karate Kurs"), "\u{F082C}");
+  assert.equal(emojiFor("Konzert"), "♪");
+  assert.equal(emojiFor("Yoga"), "★");
+  // Symbol vorn im Titel: kein automatisches Emoji dazu
+  assert.equal(emojiFor("★ Zahnarzt"), "");
+  assert.equal(emojiFor("\u{F082C} Zahnarzt"), "");
+  // Schrift des Titels nur für einzelne Symbole ohne Emoji-Darstellung
+  assert.equal(isTextSymbol("★"), true);
+  assert.equal(isTextSymbol("\u{F082C}"), true);
+  assert.equal(isTextSymbol("☎"), true);
+  assert.equal(isTextSymbol("☎\u{FE0F}"), false);
+  assert.equal(isTextSymbol("⚽"), false);
+  assert.equal(isTextSymbol("🦷"), false);
+  assert.equal(isTextSymbol("Dr"), false);
+});

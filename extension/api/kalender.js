@@ -2549,16 +2549,28 @@ const EMOJI_RULES = [
   word: words.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join("|")})(?![\\p{L}\\p{N}])`, "iu") : null,
 }));
 const HAS_EMOJI = /\p{Extended_Pictographic}/u;
+// einfarbiges Symbol statt Emoji (GitHub #82): genau ein Symbolzeichen
+// (Unicode-Kategorie So, z. B. ★ ✓ ☎ ♪) oder ein Zeichen aus dem privaten
+// Bereich (Nerd-Font-Glyphen), höchstens mit Textdarstellungs-Selektor
+const SYMBOL_CHAR = "[\\p{So}\\u{E000}-\\u{F8FF}\\u{F0000}-\\u{FFFFD}]";
+const ONE_SYMBOL = new RegExp(`^${SYMBOL_CHAR}\\u{FE0E}?$`, "u");
+const LEADING_SYMBOL = new RegExp(`^${SYMBOL_CHAR}`, "u");
+// Zeichen, das in der Schrift des Titels steht statt in der Emoji-Schrift:
+// ein einzelnes Symbol ohne Emoji-Darstellung (☎ ja, ⚽ und ☎️ nein)
+function isTextSymbol(s) {
+  return ONE_SYMBOL.test(s || "") && !/\p{Emoji_Presentation}|\u{FE0F}/u.test(s);
+}
 const EMOJI_CUSTOM_PREF = "extensions.mailcards.emojiCustom";
 const emojiCache = new Map();
 // eigene Stichwörter aus den Einstellungen: je Zeile „Stichwort = Emoji“
+// oder „Stichwort = Symbol“
 let customEmoji = null;
 function customEmojiRules() {
   if (!customEmoji) {
     customEmoji = [];
     for (const line of Services.prefs.getStringPref(EMOJI_CUSTOM_PREF, "").split(/\r?\n/)) {
       const m = line.match(/^\s*(.+?)\s*[=:]\s*(\S+)\s*$/u);
-      if (m && HAS_EMOJI.test(m[2])) {
+      if (m && (HAS_EMOJI.test(m[2]) || ONE_SYMBOL.test(m[2]))) {
         customEmoji.push({ stem: m[1].toLocaleLowerCase(), emoji: m[2] });
       }
     }
@@ -2571,8 +2583,8 @@ function resetEmojiRules() {
 }
 function emojiFor(title) {
   const text = String(title || "").trim();
-  if (!text || HAS_EMOJI.test(text)) {
-    return ""; // schon ein Emoji im Titel – nichts zusätzlich
+  if (!text || HAS_EMOJI.test(text) || LEADING_SYMBOL.test(text)) {
+    return ""; // schon ein Emoji im Titel bzw. ein Symbol vorn – nichts zusätzlich
   }
   if (emojiCache.has(text)) {
     return emojiCache.get(text);

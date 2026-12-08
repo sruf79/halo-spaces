@@ -12045,7 +12045,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
    (Text aus data-mc-label, Thunderbirds eigener Text bleibt unsichtbar) */
 #calendar-summary-dialog[mc-invite] .calendar-summary-table th {
   font-size: 0 !important;
-  line-height: 0 !important;
+  line-height: 1 !important;
   text-align: end !important;
   align-self: center !important;
 }
@@ -13920,6 +13920,14 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   margin-inline-end: 4px !important;
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif !important;
   font-weight: 400 !important;
+}
+/* einfarbiges Symbol statt Emoji (eigenes Stichwort, z. B. ★ oder eine
+   Nerd-Font-Glyphe): Schrift, Größe und Farbe des Titels, Ersatz durch das
+   System; mittig zur Schrift, macht die Zeile auch mit hohen Glyphen nicht höher */
+:is(.event-name-label, .agenda-listitem-title)[data-mc-emoji][data-mc-symbol]::before {
+  font-family: inherit !important;
+  font-weight: inherit !important;
+  line-height: 1 !important;
 }
 
 /* ---------------------------------------------------------------------------

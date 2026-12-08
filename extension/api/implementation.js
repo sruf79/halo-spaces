@@ -15481,6 +15481,11 @@ class CardEnhancer {
         } else if (label.hasAttribute("data-mc-emoji")) {
           label.removeAttribute("data-mc-emoji");
         }
+        // einfarbiges Symbol (eigenes Stichwort): in der Schrift des Titels (GitHub #82)
+        const symbol = !!emoji && isTextSymbol(emoji);
+        if (label.hasAttribute("data-mc-symbol") != symbol) {
+          label.toggleAttribute("data-mc-symbol", symbol);
+        }
       }
     };
     // Mehrtägige Termine in Monat/Mehrwochen als durchgehender Balken wie in
@@ -15778,6 +15783,7 @@ class CardEnhancer {
           unobserve();
           for (const label of root.querySelectorAll("[data-mc-emoji]")) {
             label.removeAttribute("data-mc-emoji");
+            label.removeAttribute("data-mc-symbol");
           }
           for (const el of root.querySelectorAll("[data-mc-join-l], [data-mc-join-r], [data-mc-span]")) {
             el.removeAttribute("data-mc-join-l");

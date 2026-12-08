@@ -1308,7 +1308,10 @@ def main():
         proc = start_thunderbird(args.tb, profile, args.tb_log)
         if not wait_port(args.port):
             sys.exit("Thunderbird hat Marionette nicht geöffnet")
-        time.sleep(8)  # Erweiterung und Fenster fertig aufbauen lassen
+        # Erweiterung und Fenster fertig aufbauen lassen. Feste Pause mit Absicht: eine Bedingung (Hauptfenster, halo.spaces
+        # geladen, Begrüßung offen und aktiv, Ruhe – erreicht nach rund 6,3 s) ließ unter Linux in Teil 2 „Toolbar: Suchfeld
+        # als Lupe öffnet sich …“ jedes Mal rot werden (Feld schließt beim Verlassen nicht), Ursache nicht belegt (30.11.2026)
+        time.sleep(8)
         m = Marionette(args.port)
         if args.perf:
             args.eval = open(os.path.join(ROOT, "tests", "perf.js")).read()

@@ -58,7 +58,9 @@ Für alle Stellen und Sitzungen gilt:
   Ablehnung oder Rückfrage.
 - **Nachrichtenkopf:** Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
   Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
-  nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
+  nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+  Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+  eine Zeile (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
 - **Design-Einträge:** Jeder Eintrag zu Optik und Design geht an den designer; keine andere Sitzung
   setzt einen Design-Eintrag selbst um (Maintainer 15.11.2026, `ENTSCHEIDUNGEN.md`; Karte designer).
 - Eine Stelle committet nur ihre eigenen Dateien laut Karte. Regeländerungen nur mit OK des Maintainers.

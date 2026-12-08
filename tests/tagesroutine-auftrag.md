@@ -266,7 +266,9 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   keine Vorsortierung“. VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen
   gelten, im Zweifel nicht:
   1. Eintrag an der App (Fehler oder kleine Funktion) mit klarer Beschreibung (Wo, Schritte, Erwartet,
-     Ist), Ursache benannt, genau ein Bereich;
+     Ist), genau ein Bereich; die Ursache muss nicht benannt sein, sie sucht der Sparmodus selbst: findet er
+     nach 20 Minuten keinen Befund, bricht er ab, schreibt eine Notiz an den Eintrag und meldet „nichts_passend“
+     (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md);
   2. Änderung nur in einer Datei;
   3. eine vorhandene Prüfung deckt es ab; Prüfungen bleiben unverändert;
   4. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Test-/Betriebs-/Release-Eintrag;

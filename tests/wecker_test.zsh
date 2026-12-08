@@ -285,11 +285,19 @@ pruefe "blind: neon nicht gefunden, eine Zeile im wecker.log je Tag" '(( $(zahl 
 pruefe "blind: eine Meldung in handeln.log, Format Zeit wecker Text" '(( $(grep -c " wecker Wecker blind: Sitzung neon" $HALO_HANDELN_LOG) == 1 ))'
 HALO_JETZT=2026-12-06T10:05+01:00 wecker_pruefen $T
 pruefe "blind: am nächsten Tag wieder" '(( $(grep -c " wecker Wecker blind" $HALO_HANDELN_LOG) == 2 ))'
+pruefe "blind: je Tag einmal Meldung an neon und an director (trocken: würde senden)" '(( $(zahl "trocken an neon: würde senden.*Wecker blind (Leitstand)") == 2 && $(zahl "trocken an director: würde senden.*Wecker blind (Leitstand)") == 2 ))'
+# scharf: Zustellung über an_neon mit Ziel neon bzw. director (Attrappe, keine echte Meldung), nie push/iPhone
+neu 2026-12-05T10:00+01:00 an
+export HALO_HANDELN_LOG=$T/n/handeln.log HALO_WECKER_NEON_FEHLT=1
+( an_neon() { print -r -- "$HALO_NEON_SITZUNG|$2|$1" >> $T/n/an_neon.txt }; push() { print -r -- "$*" >> $T/n/push.txt }
+  wecker_pruefen $T; HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T )
+pruefe "blind scharf: an_neon je einmal an neon und director (Routine wecker), kein push" '(( $(grep -c "^neon|wecker|Wecker blind (Leitstand)" $T/n/an_neon.txt) == 1 && $(grep -c "^director|wecker|Wecker blind (Leitstand)" $T/n/an_neon.txt) == 1 )) && [[ ! -e $T/n/push.txt ]] && (( $(zahl "an director: gesendet: Wecker blind") == 1 ))'
 neu 2026-12-05T10:00+01:00
 export HALO_HANDELN_LOG=$T/n/handeln.log HALO_WECKER_NEON_FEHLT=0
 : > $T/n/2026-12-05-tagesroutine.log; chmod 000 $T/n/2026-12-05-tagesroutine.log
 wecker_pruefen $T; chmod 600 $T/n/2026-12-05-tagesroutine.log
 pruefe "blind: Tagesroutine-Log unlesbar" '(( $(grep -c "Tagesroutine-Log unlesbar" $HALO_HANDELN_LOG) == 1 )) || [[ $(id -u) == 0 ]]'
+pruefe "blind: Tagesroutine-Log unlesbar an neon und director" '(( $(zahl "an neon: würde senden.*Tagesroutine-Log unlesbar") == 1 && $(zahl "an director: würde senden.*Tagesroutine-Log unlesbar") == 1 )) || [[ $(id -u) == 0 ]]'
 neu 2026-12-05T10:00+01:00
 export HALO_HANDELN_LOG=$T/n/handeln.log HALO_WECKER_NEON_FEHLT=0
 wecker_pruefen $T

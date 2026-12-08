@@ -62,6 +62,7 @@ pruefe "trocken: Reihenfolge windows, flacker, zweige, aufraeumen; Rundgang/Mess
 pruefe "trocken: alte Flacker-Zeile (über 7 Tage) nicht dabei" '[[ $(tsv) != *"Zu alt"* ]]'
 pruefe "trocken: kein gh workflow run, nur „würde“ im Bericht" '! grep -q "workflow run" $T/gh.log && [[ $(mdt) == *"würde: Windows-Lauf auf pruef/tagesroutine-20261210"* ]]'
 pruefe "trocken: Protokollzeile „Sparmodus-Arbeit: Start (trocken)“ (für den Wecker)" 'grep -q "Sparmodus-Arbeit: Start (trocken) windows" $T/n/tr.log'
+pruefe "Gegenprobe Auswahl: ohne Absturz kein „Fehler Auswahl“ und keine Meldung an neon" '! grep -q "Fehler Auswahl" $T/n/tr.log && [[ $(tsv) != *"${TAB}meldung${TAB}"* ]]'
 HALO_JETZT=2026-12-10T15:10+01:00 lauf $(u "2026-12-10 16:00")
 pruefe "zweiter Aufruf: Windows je Zweig und Tag nur einmal, Listen nur einmal" '(( $(grep -c "${TAB}windows${TAB}" <<< "$(tsv)") == 1 && $(grep -c "${TAB}zweige${TAB}" <<< "$(tsv)") == 1 ))'
 pruefe "zweiter Aufruf: Linux-Lauf läuft noch (20 Min.) → kein zweiter Flacker-Lauf" '(( $(grep -c "${TAB}flacker${TAB}" <<< "$(tsv)") == 1 ))'
@@ -144,11 +145,28 @@ pruefe "an: Zeile gestartet mit Lauf-ID, laufende Arbeit für den Leitstand" '[[
 pruefe "an: Flacker-Lauf nur Linux auf main mit maskiertem Namen" 'grep -q -- "--ref main -f ziel=linux-release -f only=Today\\\\-Pane:" $T/gh.log'
 pruefe "an: Zweig-Liste und Aufräum-Liste geschrieben (nichts gelöscht)" 'grep -q "origin/pruef/alt" $T/n/2026-12-10-zweige.txt && grep -q "Liste (Probe)" $T/n/2026-12-10-aufraeumen-liste.txt'
 pruefe "an: Protokoll „Sparmodus-Arbeit: Start windows“" 'grep -q "Sparmodus-Arbeit: Start windows" $T/n/tr.log'
+pruefe "Gegenprobe Listen: ohne Fehler keine Fehlerzeile und keine Meldung an neon" '! grep -qE "Fehler (zweige|aufraeumen)" $T/n/tr.log && [[ $(tsv) != *"${TAB}meldung${TAB}"* ]]'
 FAKE_VIEW="completed failure" HALO_JETZT=2026-12-10T15:45+01:00 lauf $(u "2026-12-10 17:00")
 pruefe "an: Ergebnis abgeholt (rot) → Zeile im Bericht und gebündelte Meldung an neon" '[[ $(mdt) == *"Ergebnis windows pruef/tagesroutine-20261210: failure (Lauf 4711)"* ]] && [[ $(tsv) == *"${TAB}meldung${TAB}"* ]]'
 pruefe "an: laufende Arbeit nach dem Ergebnis entfernt" '[[ ! -e $T/n/sparmodus-arbeit.txt ]]'
 HALO_JETZT=2026-12-10T15:50+01:00 lauf $(u "2026-12-10 17:00")
 pruefe "an: Ergebnis nur einmal abgeholt" '(( $(grep -c "Ergebnis windows" <<< "$(mdt)") == 1 ))'
+
+# Fehlerpfad (director 7.12.2026): Zweig- und Aufräum-Liste scheitern → Protokollzeile und Meldung an neon; nie iPhone,
+# HALO_PUSH_TROCKEN aus neu() verhindert echten Versand
+git init -q -b main $T/kaputt && git -C $T/kaputt remote add origin $T/gibt-es-nicht.git
+mkdir -p $T/kaputt/tests && print -r -- 'print "kaputt (Probe)"; exit 1' > $T/kaputt/tests/aufraeumen.sh
+neu 2026-12-10T15:00+01:00 an
+zsh $HIER/sparmodus-arbeit.zsh $(u "2026-12-10 16:00") - $T/kaputt > $T/aus.txt 2>&1
+pruefe "Zweig-Liste scheitert: Protokollzeile und Meldung an neon" 'grep -q "Sparmodus-Arbeit: Fehler zweige" $T/n/tr.log && [[ $(tsv) == *"${TAB}meldung${TAB}"*"Zweig-Liste gescheitert"* ]]'
+pruefe "Aufräum-Liste scheitert: Protokollzeile und Meldung an neon" 'grep -q "Sparmodus-Arbeit: Fehler aufraeumen" $T/n/tr.log && [[ $(tsv) == *"${TAB}meldung${TAB}"*"Aufräum-Liste gescheitert"* ]]'
+pruefe "Listen scheitern: kein push-Weg (iPhone)" '! grep -q "TROCKEN: push" $T/aus.txt $T/n/tr.log'
+
+# Absturz der Python-Auswahl (hier: ungültige Startgrenze) → Protokollzeile und Meldung an neon statt stillem Abbruch
+neu 2026-12-10T15:00+01:00 trocken
+SPAR_ARBEIT_MAC_STARTS_TAG=x lauf $(u "2026-12-10 16:00")
+pruefe "Auswahl stürzt ab: Protokollzeile und Meldung an neon" 'grep -q "Sparmodus-Arbeit: Fehler Auswahl (python3, Exitcode 1)" $T/n/tr.log && [[ $(tsv) == *"${TAB}meldung${TAB}"*"Auswahl abgestürzt"* ]]'
+pruefe "Auswahl stürzt ab: keine Arbeitszeile mit leerer Art, Fehler im Bericht" '[[ $(arten) == "meldung:gesendet " && $(mdt) == *"Fehler: Auswahl"* ]]'
 
 neu 2026-12-10T15:00+01:00 an
 print -rl -- "# director" "spar: windows pruef/foo Abnahme" "spar: bilder seitenleiste" > $T/n/vorrang.txt

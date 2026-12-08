@@ -1240,10 +1240,11 @@ thunderbird_aktualisieren() {
 #      kein neueres Release → einmal Hinweis an neon und director
 #   Sp Tagesroutine wartet länger als 60 Min. ohne Claude (Zeile „Wartezeit ohne Claude bis …“), Mac mini frei und seither
 #      keine Sparmodus-Arbeit → einmal am Tag Hinweis an neon (zählt nicht zu den Anstößen)
-#   Blind: neon-Sitzung nicht gefunden oder Tagesroutine-Log unlesbar → je Tag einmal Zeile im wecker.log und Meldung in
-#      handeln.log (Morgenbrief), kein iPhone, kein Abbruch. (Probe: HALO_WECKER_NEON_FEHLT=1|0, HALO_HANDELN_LOG)
-#   S wird von diesem Wecker-Lauf selbst geprüft; gesetzt wird release-urteil.txt vom director per release_urteil_setzen
-#      (bisher ohne Aufruf in einem Ablauf: Vorschlag im Bericht, kein neuer Dienst).
+#   Blind: neon-Sitzung nicht gefunden oder Tagesroutine-Log unlesbar → je Tag einmal Zeile im wecker.log, Meldung in
+#      handeln.log (Morgenbrief) und Meldung an neon und director (an_neon), kein iPhone, kein Abbruch.
+#      (Probe: HALO_WECKER_NEON_FEHLT=1|0, HALO_HANDELN_LOG)
+#   S wird von diesem Wecker-Lauf selbst geprüft; gesetzt wird release-urteil.txt per release_urteil_setzen von
+#      tests/release-unter-tage.sh, sobald nach dem Urteil des directors die Bedingungen erfüllt sind (vor release.sh).
 # Ruhe für S, Sp: 21:30–09:00 (A hat keine Nachtruhe).
 # Vermerk VOR dem Senden in ~/halo-nacht/wecker-stand.tsv („<Datum> <Art> <Schlüssel> <HH:MM>“, Tab), Protokoll
 # ~/halo-nacht/wecker.log. Schalter ~/halo-nacht/wecker.txt (HALO_WECKER_SCHALTER), erstes Wort: „aus“ (auch ohne Datei),
@@ -1320,6 +1321,9 @@ if _fehlt and not hat("blind", tag):
     vermerk("blind", tag)
     aus.append(("log", "Wecker blind: " + ", ".join(_fehlt) + "; Anstöße an neon unsicher"))
     aus.append(("handeln", "Wecker blind: " + ", ".join(_fehlt) + " (Leitstand), Anstöße an neon unsicher; bitte prüfen"))
+    # dazu je Tag einmal an neon und director (an_neon, nie iPhone; Auftrag orga 6.12.2026, director 8.12.2026)
+    _txt = "Wecker blind (Leitstand) %s, Anstöße an neon unsicher: %s. Bitte prüfen (Sitzung neon, Rechte von %s)." % (hm, ", ".join(_fehlt), os.path.basename(_trp) or "Tagesroutine-Log")
+    aus += [("neon", _txt), ("director", _txt)]
 # --- Termine ---
 termine = []
 unlesbar = []

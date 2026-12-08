@@ -51,6 +51,27 @@ pruefe "andere Sitzung arbeitet → kein Release" "$(BL='Claude-Sitzung abc arbe
 pruefe "Skript: nie SKIP_TESTS/FORCE_TESTS/HOTFIX, release.sh mit NUR_CI" "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -cE 'SKIP_TESTS|FORCE_TESTS|HOTFIX='; grep -c '^NUR_CI=1 ./release.sh' $HIER/release-unter-tage.sh)" '^0$' '^1$'
 pruefe "release.sh: NUR_CI ohne grüne CI samt Windows → keine Marke" "$(grep -c 'NUR_CI" && -z "\$CI_OK" ]] && fehlschlag' $HIER/../release.sh)" '^1$'
 
+# --- Schweige-Wächter: nach dem Urteil (Bedingungen erfüllt, kein --pruefen) setzt das Skript release_urteil_setzen,
+#     ein Fehler dabei hält das Release nicht auf. Wegwerf-Repo mit lokalem origin, release.sh-Attrappe (exit 1), kein Netz.
+SO=$T/su-origin.git SW=$T/su-repo
+git init -q --bare $SO && git init -q -b main $SW
+mkdir -p $SW/tests $T/su-n && cp $HIER/ci-noetig.sh $SW/tests/
+print -r -- "What's new in 3.27.1" > $SW/README.md
+print -l '#!/bin/zsh' 'print -r -- "release.sh-Attrappe"; exit 1' > $SW/release.sh && chmod +x $SW/release.sh
+git -C $SW add -A && GIT_COMMITTER_DATE=2026-11-01T10:00:00+01:00 git -C $SW -c user.name=t -c user.email=t@t commit -qm init \
+  && git -C $SW tag v3.27.0 && git -C $SW remote add origin $SO && git -C $SW push -q origin main --tags 2>/dev/null
+print -r -- "Notes" > $T/notes.md
+SU() { HALO_REPO=$SW HALO_NACHT_DIR=${SND:-$T/su-n} HALO_BERICHTE=$T/b HALO_GESCHEITERT='ja Test' HALO_BELEGT= HALO_JETZT=1000 \
+         HALO_RUT_CI='success 1' HALO_PUSH_TROCKEN=1 zsh $HIER/release-unter-tage.sh "$@" 3.27.1 $T/notes.md 2>&1; print rc=$? }
+SU_P=$(SU --pruefen)
+pruefe "Schweige-Wächter: --pruefen setzt kein Urteil" "$SU_P$([[ -e $T/su-n/release-urteil.txt ]] || print ' kein-urteil')" '^OK: Bedingungen erfüllt' 'kein-urteil' 'rc=0'
+SU_A=$(SU)
+pruefe "Schweige-Wächter: nach dem Urteil release_urteil_setzen („ja <ISO-Zeit>“), dann release.sh" \
+  "$SU_A
+urteil: $(cat $T/su-n/release-urteil.txt 2>/dev/null)" '^OK: Bedingungen erfüllt' 'release\.sh-Attrappe' 'ABBRUCH: release\.sh 3\.27\.1 gescheitert' '^urteil: ja 20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{2}:[0-9]{2}$'
+SU_F=$(SND=$T/su-fehlt/x SU)
+pruefe "Schweige-Wächter: Urteil nicht schreibbar → Hinweis, Release läuft weiter" "$SU_F" 'Hinweis: Release-Urteil für den Schweige-Wächter nicht gesetzt' 'release\.sh-Attrappe'
+
 # --- Volldampf (Maintainer 17.11.2026): --volldampf hebt nur „Nachtlauf ohne Release“ und „ein Release pro Tag“ auf ---
 print -r -- "volldampf 2026-11-17T01:00+01:00 2026-11-24T01:00+01:00 Probe" > $T/vd.txt
 V() { HALO_VOLLDAMPF_DATEI=${VDD:-$T/vd.txt} HALO_VOLLDAMPF_BEENDET=$T/vd-beendet.txt HALO_VOLLDAMPF_JETZT=2026-11-17T10:00+01:00 \

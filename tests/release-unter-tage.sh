@@ -172,6 +172,10 @@ print("ja" if c.strftime("%F %H%M") <= sys.argv[2] + " 1300" else "nein")' $CI[2
 fi
 print -r -- "OK: Bedingungen erfüllt ($G; letztes Release $LETZT${VORAB:+; Vorprüfung ohne Version, README und Notizen})"
 [[ -n $PRUEFEN ]] && exit 0
+# Urteil „Release JA“ für den Schweige-Wächter festhalten (release_urteil_setzen in tests/lauf-hilfen.zsh; der Wecker meldet
+# an neon und director, wenn 2 Stunden danach kein neueres Release da ist). In einer Unterschale, ein Fehler hält nichts auf.
+( LOG=${LOG:-/dev/null}; (( $+functions[release_urteil_setzen] )) || source $HIER/lauf-hilfen.zsh; release_urteil_setzen ) 2>/dev/null \
+  || print -r -- "Hinweis: Release-Urteil für den Schweige-Wächter nicht gesetzt (${HALO_NACHT_DIR:-$HOME/halo-nacht}/release-urteil.txt), Release geht weiter"
 
 # Echtes Rot (Push-Lauf zu origin/main rot, auch nach der Wiederholung durch den CI-Wächter, Versuch ≥ 2): Zähler
 # ~/halo-nacht/rot-zaehler.txt (rot_eintragen, Schlüssel „Stand <Hash>“) und Meldung an neon mit der Modellstufe

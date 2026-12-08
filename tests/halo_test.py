@@ -34842,6 +34842,34 @@ Neu
     check("Seitenleiste Adressbuch: Kante im selben Bild, Leiste erst eingeklappt – nach Mail und zurück innerhalb 1 s über die "
           "Greifzone herausgezogen, Grau höchstens 1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", side_edge_collapsed_first, results)
 
+    def side_edge_first_open(oeffnen, leiste):
+        # Fall 2 derselben Beschreibung (designer 6.12.2026): Seite frisch geöffnet – ihre Seitenleiste gibt es zuerst gar
+        # nicht oder ohne Breite. Bild für Bild ab dem Öffnen, gleiche Grenze wie Fall 1. Selbstbeweis: im ersten Bild nach
+        # dem Öffnen hat die Leiste noch keine Breite, sonst „Fall nicht erreicht“
+        try:
+            r = m.js(r"""await toMail(); await ruhig(400);""" + KANTE_JS + r"""
+              kanteStart(""" + leiste + r""", 150); """ + oeffnen + r"""
+              const rec = w.__mcKante; await until(() => rec.bilder.length >= 150, 4000); rec.aus = true;
+              return { bilder: rec.bilder };""")
+        finally:
+            m.js("""if (w.__mcKante) w.__mcKante.aus = true; while (tm.tabInfo.length > 1) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
+              await toMail(); await ruhig(300); return 1;""")
+        bilder = r.get("bilder", [])
+        if not bilder or bilder[0]["r"]:
+            return False, f"Fall nicht erreicht (Leiste schon im ersten Bild breit): {bilder[:3]}"
+        ok, u = kante_urteil(bilder)
+        return ok, f"{u} Bilder={len(bilder)} (Bild, Breite, Außenkante, Kante) {[(i, f['b'], f['r'], f['k']) for i, f in enumerate(bilder) if f['b'] > 0][:6]}"
+    LEISTE_KONTEN = 'tab => { const doc = tab.browser?.contentDocument; return doc?.documentURI?.startsWith("about:accountsettings") ? doc.getElementById("accountTreeBox") : null; }'
+    LEISTE_ADDONS = 'tab => { const doc = tab.browser?.contentDocument; return doc?.documentURI?.startsWith("about:addons") ? doc.getElementById("sidebar") : null; }'
+    check("Seitenleiste Kontoeinstellungen: Kante im selben Bild beim ersten Öffnen (Leiste zuerst ohne Breite), Grau höchstens "
+          "1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", lambda: side_edge_first_open("w.MsgAccountManager(null);", LEISTE_KONTEN), results)
+    # Bekannter Fehler (gefunden 8.12.2026 mit Plan Prüfzeit Nr. 5b, Fall 2, auch vor fb2835c5): die Seitenleiste der Add-ons
+    # hat im ersten Bild erst 63 px und wächst ein Bild später auf 191 px; die Erweiterung richtet beim ersten Bild mit
+    # Breite einmal aus und endet, die Kante bleibt rund 14 Bilder (bis zum Zeitgeber nach 300 ms) 128 px zu weit links
+    check("Seitenleiste Add-ons: Kante im selben Bild beim ersten Öffnen (Leiste zuerst ohne Breite), Grau höchstens "
+          "1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", lambda: side_edge_first_open('w.openAddonsMgr("addons://list/extension");', LEISTE_ADDONS),
+          results, bekannt=True)
+
     def sidebar_glow_switch():
         # Schalter „Light glow in the sidebar“ in den halo.spaces-Einstellungen (Maintainer 13.11.2026: „ja aus schaltet auch
         # die gefärbte trennlinie ab“): aus kein Schein in der Seitenleiste und Trennlinie neutral (Mail, Kalender), die

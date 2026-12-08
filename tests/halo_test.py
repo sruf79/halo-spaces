@@ -266,6 +266,29 @@ const groesse = async (B, H, ms = 800, { x = w, lage } = {}) => {
 
 
 ONLY = None  # --only: nur Prüfungen, deren Name auf diesen regulären Ausdruck passt
+# --nur-farben: nur die Farbprüfungen – Name nennt Farbe, Dunkelmodus, Kontrast, Akzent, Tönung, Licht, Schein, Schatten,
+# Lesbarkeit oder einen Farbwert. Kurzer Dunkel-Lauf der Mac-CI bei Push (Board „Dunkel-Lauf verkleinern“ Schritt 2); der
+# volle Dunkel-Lauf (Nachtlauf mit „[dunkel]“, Start von Hand) bleibt für jeden Release-Stand Pflicht (release.sh zählt
+# den kurzen nicht). Neue Prüfung zu Farben: ein Wort aus dem Muster in den Namen. Wirkt wie --only (auch für
+# Vorbereitungen und die Fehlerkonsole), mit --only zusammen muss der Name auf beide passen
+FARB_MUSTER = r"farb|dunkel|\bdark\b|kontrast|akzent|tönt|tönung|\blicht|(?<!er)schein|schatten|lesbar|#[0-9a-f]{6}\b|4,5 ?:"
+
+
+class Auswahl:
+    """Mehrere Muster wie ein re-Objekt für ONLY: search() passt, wenn der Name auf jedes Muster passt."""
+    def __init__(self, *muster):
+        self.muster = [re.compile(m, re.I) for m in muster]
+
+    def search(self, text):
+        return all(m.search(text) for m in self.muster)
+
+
+def auswahl(only=None, nur_farben=False):
+    """ONLY aus --only und --nur-farben; None, wenn keins von beiden gilt (dann laufen alle Prüfungen)."""
+    muster = [m for m in (only, FARB_MUSTER if nur_farben else None) if m]
+    return Auswahl(*muster) if muster else None
+
+
 # --teil k/n: nur die Prüfungen, deren Name in Teil k von n fällt (die CI teilt den Linux-Lauf so in zwei Jobs je Kanal).
 # Die Zuordnung hängt nur am Namen (CRC32 des Namens mod n), nicht an der Stelle in run_checks: eine Prüfung, die nur
 # unter einer Bedingung aufgerufen wird, verschiebt so keine andere in den falschen Teil, jede läuft in genau einem Teil.
@@ -1119,7 +1142,7 @@ def run_in_vm(args, xpi):
         shutil.copy(os.path.join(ROOT, "updates.json"), os.path.join(run, "updates.json"))  # für die Prüfung des Update-Wegs
         shutil.copy(xpi, os.path.join(run, os.path.basename(xpi)))
         inner = {"xpi": win + "\\" + os.path.basename(xpi), "tb": VM_TB["beta" if args.beta else "release"] if args.tb == DEFAULT_TB else args.tb,
-                 "port": args.port, "dark": args.dark, "keep": args.keep, "only": args.only, "teil": args.teil, "eval": args.eval, "perf": args.perf,
+                 "port": args.port, "dark": args.dark, "keep": args.keep, "only": args.only, "nur_farben": args.nur_farben, "teil": args.teil, "eval": args.eval, "perf": args.perf,
                  "tb_log": win + "\\thunderbird.log" if args.tb_log else None,
                  "shots": win + "\\shots" if args.shots else None, "compare": None,
                  "ohne_vergleich": args.ohne_vergleich, "vergleich_neu": args.vergleich_neu,
@@ -1233,6 +1256,8 @@ def main():
     ap.add_argument("--port", type=int, default=PORT, help=f"Marionette-Port (Standard {PORT}; eigener Port erlaubt mehrere Testläufe gleichzeitig)")
     ap.add_argument("--compare", help="Ordner mit früheren Screenshots: zeigt, wo sich etwas verändert hat (braucht --shots)")
     ap.add_argument("--only", help="nur Prüfungen, deren Name auf diesen regulären Ausdruck passt (z. B. \"Anhänge\")")
+    ap.add_argument("--nur-farben", action="store_true", help="nur die Farbprüfungen (Name passt auf FARB_MUSTER; kurzer "
+                    "Dunkel-Lauf der Mac-CI, zählt für release.sh nicht als voller Dunkel-Lauf)")
     ap.add_argument("--teil", help="nur Teil k von n der Prüfungen (k/n, z. B. 1/2; Zuordnung nach dem Namen, jede Prüfung in genau "
                     "einem Teil; mit --shots zusätzlich die Liste teil-<k>-von-<n>.json für --teile-pruefen)")
     ap.add_argument("--teile-pruefen", metavar="ORDNER", help="nur prüfen, ob die Listen der Teile unter ORDNER zusammen jede "
@@ -1260,9 +1285,11 @@ def main():
         zeilen, ok = teile_pruefen(args.teile_pruefen)
         print("\n".join(zeilen), flush=True)
         sys.exit(0 if ok else 1)
-    if args.only:
+    if args.only or args.nur_farben:
         global ONLY
-        ONLY = re.compile(args.only, re.I)
+        ONLY = auswahl(args.only, args.nur_farben)
+        if args.nur_farben:
+            print("Nur Farbprüfungen (--nur-farben) – zählt nicht als voller Dunkel-Lauf", flush=True)
     if args.teil:
         global TEIL
         try:

@@ -91,6 +91,14 @@ if [[ -z "$SKIP_TESTS" && -z "$FORCE_TESTS" && -z "$HOTFIX" ]] && command -v gh 
           and ((any(.jobs[]; .name | test(", [12]/2\\)$")) | not) or any(.jobs[]; .name == "teile" and .conclusion == "success"))
           and (any(.jobs[]; .name == "changes" and any(.steps[]?; .name == "Gezielter Lauf" and .conclusion == "success")) | not))' \
         | grep -q true || continue
+      # nur die Farbprüfungen dunkel (Schritt „Test dunkel (nur Farben)“, Push ohne „[dunkel]“): Farben seit dem zuletzt
+      # voll dunkel getesteten Stand geändert, der volle Dunkel-Lauf fehlt – zählt nicht (Dunkel bleibt bei jedem
+      # Release-Stand Pflicht, Board „Dunkel-Lauf verkleinern“); ein älterer Lauf desselben Stands (z. B. ziel=alle) kann zählen
+      if gh run view "$RUN" -R "$GITHUB_REPO" --json jobs --jq 'any(.jobs[]; .name == "mac" and any(.steps[]?; .name == "Test dunkel (nur Farben)" and .conclusion != "skipped" and .conclusion != null)
+          and (any(.steps[]?; .name == "Test dunkel" and .conclusion == "success") | not))' | grep -q true; then
+        echo "CI-Lauf $RUN für ${SHA:0:7}: dunkel nur die Farbprüfungen – zählt nicht, voller Dunkel-Lauf fehlt (Push mit „[dunkel]“ oder gh workflow run test.yml -f ziel=alle --ref $BRANCH)"
+        continue
+      fi
       windows_lauf "$SHA" \
         || fehlschlag "CI-Lauf $RUN für ${SHA:0:7} ist grün (Linux, Mac), aber kein grüner Windows-Lauf zu diesem Stand (gh workflow run test.yml -f ziel=windows --ref $BRANCH; tests/ci-warten.sh --windows) – kein Release, keine Marke"
       echo "CI-Lauf $RUN für ${SHA:0:7} grün (Linux, Mac), Windows-Lauf $WIN_RUN für ${WIN_SHA:0:7} grün – Tests übersprungen (FORCE_TESTS=1 testet trotzdem)"
@@ -110,7 +118,7 @@ if [[ -z "$SKIP_TESTS" && -z "$FORCE_TESTS" && -z "$HOTFIX" ]] && command -v gh 
 fi
 # NUR_CI=1 (Release unter Tage, tests/release-unter-tage.sh): nur mit vollständig grüner CI samt Windows,
 # keine eigenen Tests als Ersatz (sie belegen neon lange und ersetzen den Windows-Lauf nicht)
-[[ -n "$NUR_CI" && -z "$CI_OK" ]] && fehlschlag "NUR_CI: keine vollständig grüne CI (Linux, Mac, Windows) zu diesem Stand – kein Release, keine Marke"
+[[ -n "$NUR_CI" && -z "$CI_OK" ]] && fehlschlag "NUR_CI: keine vollständig grüne CI (Linux, Mac samt vollem Dunkel-Lauf bei Farben, Windows) zu diesem Stand – kein Release, keine Marke"
 
 # Version und Update-Adresse ins Manifest
 python3 - "$VERSION" "$GITHUB_REPO" "$BRANCH" <<'PY'

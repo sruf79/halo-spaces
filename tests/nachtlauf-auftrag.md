@@ -709,16 +709,19 @@ Stand: Ablauf wie bisher.
 4. Wurde mindestens ein Bug/Feature committet: pushen und die schnelle CI
    abwarten (Entscheidung des Maintainers vom 3.11.2026), dann veröffentlichen, wenn in dieser Nacht
    noch kein Release hinausging.
-   a) Steht oben „CI-Vollrunde: fällig“ und testet der Push nicht ohnehin
-      dunkel (keine Farben betroffen, tests/farben-betroffen.sh), „[dunkel]“
-      in die Nachricht des letzten Commits: Die Runde deines Pushs ist dann
-      die Vollrunde der Nacht. Ohne CI-auslösenden Push startet nachtlauf.sh
+   a) Steht oben „CI-Vollrunde: fällig“ oder meldet
+      tests/farben-betroffen.sh "$(git describe --tags --abbrev=0 --match 'v*')" HEAD
+      „Farben betroffen“, „[dunkel]“ in die Nachricht des letzten Commits: Die
+      Runde deines Pushs testet dann voll dunkel und ist die Vollrunde der
+      Nacht. Ohne „[dunkel]“ testet ein Push nur die Farbprüfungen dunkel, und
+      release.sh nimmt diesen Lauf nicht als Beleg (Dunkel bleibt bei jedem
+      Release-Stand Pflicht). Ohne CI-auslösenden Push startet nachtlauf.sh
       nach deinem Ende selbst eine (ziel=alle) – du startest keine.
       git push. Den CI-Lauf für genau diesen Commit abwarten:
       tests/ci-warten.sh HEAD 9 – wartet höchstens 9 Minuten und meldet je Job
       Ergebnis und Dauer; Exitcode 2 heißt „läuft noch“, dann erneut aufrufen.
-      Ein Lauf dauert etwa 60 Minuten, mit Dunkelmodus etwa 90 (erst Linux
-      ~30, danach mac hell ~30 bzw. hell und dunkel ~60; bei Rot unter Linux
+      Ein Lauf dauert etwa 60 Minuten, mit vollem Dunkelmodus etwa 100 (erst
+      Linux ~20, danach mac hell ~38 bzw. hell und dunkel ~77; bei Rot unter Linux
       läuft mac nicht). Der Job windows läuft nicht mehr bei Push.
       Nach grünem Push-Lauf (Exitcode 0, Linux und mac) den Windows-Lauf
       starten: gh workflow run test.yml -f ziel=windows --ref main, dann

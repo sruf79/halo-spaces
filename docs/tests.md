@@ -12,12 +12,26 @@ Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) unveränder
 ./build.sh                                   # → dist/halo-spaces-<version>.xpi und …-atn.xpi
 python3 tests/halo_test.py                   # baut vorher selbst, testet hell
 python3 tests/halo_test.py --dark            # dunkel
+python3 tests/halo_test.py --dark --nur-farben   # dunkel, nur die Farbprüfungen (kurzer Lauf)
 python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
 ```
 
 - Der Test legt ein leeres, temporäres Profil an (keine Konten, keine echten
   Daten), installiert das Paket und prüft per Marionette (Port 2839). Ausgabe:
   eine Zeile `OK`/`FEHLER` je Prüfung, Exitcode 0 nur bei Erfolg.
+- **Kurzer Dunkel-Lauf** (Board „Dunkel-Lauf verkleinern“ Schritt 2): `--nur-farben`
+  wählt die Prüfungen, deren Name auf `FARB_MUSTER` in `halo_test.py` passt (Farbe,
+  dunkel, Kontrast, Akzent, getönt, Licht, Schein, Schatten, lesbar, Farbwert; rund
+  110 von 650, gut 5 statt 38 Minuten). Neue Prüfung zu Farben: ein solches Wort in
+  den Namen. Wirkt wie `--only` (mit `--only` zusammen muss der Name auf beide
+  passen). Der Job `mac` nimmt ihn bei Push mit Farbänderung (Schritt „Test dunkel
+  (nur Farben)“, Regel `tests/dunkel-umfang.sh`); voll dunkel (Schritt „Test
+  dunkel“) mit `[dunkel]` in einer Commit-Nachricht des Pushs und bei jedem Start
+  von Hand. Nur der volle zählt als dunkel getestet: als Basis für
+  `farben-betroffen.sh` und in `release.sh` (ein Lauf mit nur den Farbprüfungen
+  ist kein Beleg; dann `[dunkel]`-Push oder `gh workflow run test.yml -f
+  ziel=alle`). Selbsttests: `tests/dunkel_umfang_test.py`,
+  `tests/logik/farben-auswahl.test.mjs`.
 - Thunderbird muss unter `/Applications/Thunderbird.app` liegen (sonst `--tb` oder
   Umgebungsvariable `HALO_TB`, gilt auch für `release.sh` und `update_test.py`).
 - Testfenster, die macOS verdeckt, pausieren Animationen – Animationsprüfungen

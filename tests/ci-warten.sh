@@ -129,7 +129,10 @@ jobs_zeilen $RUN
 # Vollständig und eindeutig, weil der Nachtlauf daran „behoben“ prüft: je Meldung einmal mit allen Jobs, ausdrücklich
 # „keine Meldungen“ bzw. „nicht lesbar“, und ob mac dunkel lief
 if (( RC != 4 )); then
-  DUNKEL=$(gh run view $RUN -R $R --json jobs --jq '[.jobs[] | select(.name == "mac") | .steps[]? | select(.name == "Test dunkel") | .conclusion][0] // "kein Job mac"' 2>/dev/null)
+  # „Test dunkel“ = voll; lief stattdessen nur „Test dunkel (nur Farben)“, steht das dabei (kein Beleg für voll dunkel)
+  DUNKEL=$(gh run view $RUN -R $R --json jobs --jq '[.jobs[] | select(.name == "mac") | ([.steps[]? | select(.name == "Test dunkel") | .conclusion][0]) as $v
+    | ([.steps[]? | select(.name == "Test dunkel (nur Farben)") | .conclusion][0]) as $k
+    | if ($v != "skipped" or $k == null or $k == "skipped") then $v else "nur Farben: \($k)" end][0] // "kein Job mac"' 2>/dev/null)
   if KLOG=$(gh run view $RUN -R $R --log 2>/dev/null); then
     KONSOLE=$(print -r -- $KLOG | grep -aE 'KONSOLE  |PROTOKOLL  ' \
       | sed -E 's/^([^	]*)	[^	]*	[^ ]* (KONSOLE|PROTOKOLL)  (.*)$/\2  \3	\1/' \

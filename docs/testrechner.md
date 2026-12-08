@@ -18,13 +18,13 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   nur bei Push auf `main` und von Hand – nie bei `pull_request`, weil das Repo
   öffentlich ist. Die `if:`-Bedingung nicht lockern; auf dem Mac weist zusätzlich
   `tests/mac-runner-hook.sh` alles andere ab.
-- Jeder Push auf `main` belegt neon mit dem Job `mac` rund 17 Minuten, mit
-  Dunkelmodus rund 35. Der Job `windows` (~19 Minuten) läuft nicht mehr bei Push,
+- Jeder Push auf `main` belegt neon mit dem Job `mac` rund 38 Minuten, mit
+  den Farbprüfungen dunkel rund 46, voll dunkel rund 77 (Stand 7.12.2026). Der Job `windows` (~19 Minuten) läuft nicht mehr bei Push,
   sondern nur von Hand bzw. einmal je Nacht vor dem Release (`ziel=windows`,
   `tests/nachtlauf-auftrag.md` Schritt 4a; `release.sh` verlangt ihn). Beide starten erst nach
-  grünem Linux (~17 Minuten vorher; Entscheidung des Maintainers vom
+  grünem Linux (~20 Minuten vorher; Entscheidung des Maintainers vom
   5.11.2026), bei Rot unter Linux laufen sie nicht – ein ganzer Lauf dauert
-  damit rund 50 Minuten, mit Dunkelmodus rund 70. Solange er
+  damit rund 60 Minuten, mit kurzem Dunkel-Lauf rund 67, voll dunkel rund 100. Solange er
   läuft (Prozess `Runner.Worker`), keine eigenen Testläufe starten – zwei
   Testfenster nehmen sich gegenseitig den Fokus.
 - **CI nur für Thunderbird** (Entscheidung des Maintainers vom 6.11.2026,
@@ -53,7 +53,14 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   oder `[dunkel]` in einer Commit-Nachricht; im Zweifel dunkel. Reine Maße,
   Abstände, Schrift und Anzeige testet hell allein. Die Regel steht in `tests/farben-betroffen.sh` (CI-Job `changes`
   und `release.sh`, dort gegen das letzte Release); von Hand gestartete Läufe
-  testen immer dunkel.
+  testen immer voll dunkel. Bei Push nur die Farbprüfungen (`--nur-farben`,
+  Schritt „Test dunkel (nur Farben)“), voll nur mit `[dunkel]` in einer
+  Commit-Nachricht des Pushs (`tests/dunkel-umfang.sh`; Board „Dunkel-Lauf
+  verkleinern“ Schritt 2). Basis bleibt der zuletzt voll dunkel grün getestete
+  Stand; `release.sh` zählt einen Lauf mit nur den Farbprüfungen nicht als
+  dunkel getestet – Dunkel bleibt bei jedem Release-Stand Pflicht. Vor einem
+  Release mit Farbänderung deshalb `[dunkel]` in den Push (Nachtlauf Schritt 4a)
+  oder `gh workflow run test.yml -f ziel=alle`.
 - **Gesammelt pushen:** je Eintrag committen, aber erst am Ende eines
   zusammenhängenden Arbeitsblocks (Phase) pushen – vorher nur die Prüfungen,
   die die geänderte Stelle betreffen (`--only`, hell; dunkel zusätzlich nur,

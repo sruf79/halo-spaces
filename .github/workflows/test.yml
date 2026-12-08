@@ -68,7 +68,9 @@ jobs:
   # schon getestet – kein Lauf, der Mac mini bleibt frei. Alles andere testet.
   # Außerdem: Farben betroffen? Nur dann testet der Job mac zusätzlich dunkel
   # (Entscheidung des Maintainers vom 4.11.2026; Regel in tests/farben-betroffen.sh,
-  # verglichen mit dem zuletzt dunkel getesteten Stand auf main).
+  # verglichen mit dem zuletzt voll dunkel getesteten Stand auf main). Bei Push nur die
+  # Farbprüfungen (halo_test.py --nur-farben), voll mit „[dunkel]“ im Push; von Hand immer voll
+  # (tests/dunkel-umfang.sh; Board „Dunkel-Lauf verkleinern“ Schritt 2).
   changes:
     runs-on: ubuntu-24.04
     permissions:
@@ -76,7 +78,7 @@ jobs:
       actions: read
     outputs:
       test: ${{ steps.check.outputs.test }}
-      dark: ${{ steps.dark.outputs.dark }}
+      dunkel: ${{ steps.dark.outputs.dunkel }}
       linux: ${{ steps.ziel.outputs.linux }}
       mac: ${{ steps.ziel.outputs.mac }}
       windows: ${{ steps.ziel.outputs.windows }}
@@ -103,20 +105,24 @@ jobs:
       - id: dark
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          dark=true
+          dunkel=voll
           if [ "${{ github.event_name }}" = push ]; then
-            # zuletzt dunkel grün getesteter Stand: Lauf auf main, dessen Schritt „Test dunkel“ gelang
+            # zuletzt voll dunkel grün getesteter Stand: Lauf auf main, dessen Schritt „Test dunkel“ gelang (nicht
+            # „Test dunkel (nur Farben)“) und der nicht nur einen Teil der Prüfungen lief (only von Hand)
             base=""
             # ein kurzer Fehler von gh (bash -e) darf den Schritt nicht abbrechen: dann gilt „unbekannt“ = dunkel testen
             for id in $(gh run list -R "$GITHUB_REPOSITORY" -w test.yml -b main -L 30 --json databaseId --jq '.[].databaseId' 2>/dev/null || true); do
-              base=$(gh run view "$id" -R "$GITHUB_REPOSITORY" --json headSha,jobs --jq 'select(any(.jobs[]; .name == "mac" and any(.steps[]?; .name == "Test dunkel" and .conclusion == "success"))) | .headSha' 2>/dev/null) || base=""
+              base=$(gh run view "$id" -R "$GITHUB_REPOSITORY" --json headSha,jobs --jq 'select(any(.jobs[]; .name == "mac" and any(.steps[]?; .name == "Test dunkel" and .conclusion == "success")) and (any(.jobs[]; .name == "changes" and any(.steps[]?; .name == "Nur Teil der Prüfungen" and .conclusion == "success")) | not)) | .headSha' 2>/dev/null) || base=""
               [ -n "$base" ] && break
             done
-            echo "zuletzt dunkel getestet: ${base:-unbekannt}"
-            tests/farben-betroffen.sh "$base" "$GITHUB_SHA" || dark=false
+            echo "zuletzt voll dunkel getestet: ${base:-unbekannt}"
+            dunkel=$(tests/dunkel-umfang.sh "$base" "$BEFORE" "$GITHUB_SHA" | tee /dev/stderr | tail -n 1)
+            case "$dunkel" in aus|farben|voll) ;; *) dunkel=voll ;; esac   # im Zweifel voll
           fi
-          echo "dark=$dark" >> "$GITHUB_OUTPUT"
+          echo "Dunkel: $dunkel"
+          echo "dunkel=$dunkel" >> "$GITHUB_OUTPUT"
       - id: ziel
         env:
           ZIEL: ${{ inputs.ziel }}
@@ -250,8 +256,9 @@ jobs:
     needs: [changes, linux]
     if: ${{ !cancelled() && (needs.linux.result == 'success' || needs.linux.result == 'skipped') && needs.changes.outputs.test == 'true' && needs.changes.outputs.mac == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch') }}
     runs-on: [self-hosted, macOS, halo-mac]
-    # hell rund 17 Minuten, mit dunkel rund 35 (Stand 3.18.0, gut 340 Prüfungen), dunkel nur,
-    # wenn Farben betroffen sind (Job changes); Beta nur unter Linux (Entscheidung
+    # hell rund 38 Minuten (Stand 7.12.2026, rund 650 Prüfungen), dunkel nur, wenn Farben betroffen
+    # sind (Job changes): bei Push nur die Farbprüfungen (rund 100, etwa 7 Minuten), voll (rund 38)
+    # mit „[dunkel]“ im Push und bei Start von Hand; Beta nur unter Linux (Entscheidung
     # des Maintainers vom 3.11.2026)
     timeout-minutes: 100
     # keine concurrency-Gruppe: GitHub behielte darin nur einen wartenden Job und
@@ -273,12 +280,19 @@ jobs:
           ONLY: ${{ inputs.only }}
         run: mkdir -p shots/hell && python3 -u tests/halo_test.py --xpi "$XPI" $PORT_OPT --shots shots/hell --tb-log shots/hell/thunderbird.log ${ONLY:+--only "$ONLY"}
 
+      # Der Name „Test dunkel“ heißt voll dunkel: release.sh, ci-warten.sh und der Job changes (Basis) lesen ihn;
+      # „Test dunkel (nur Farben)“ zählt dort nie als voll dunkel getestet
       - name: Test dunkel
-        if: ${{ !cancelled() && needs.changes.outputs.dark == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.dunkel == 'voll' }}
         timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
         run: mkdir -p shots/dunkel && python3 -u tests/halo_test.py --xpi "$XPI" $PORT_OPT --dark --shots shots/dunkel --tb-log shots/dunkel/thunderbird.log ${ONLY:+--only "$ONLY"}
+
+      - name: Test dunkel (nur Farben)
+        if: ${{ !cancelled() && needs.changes.outputs.dunkel == 'farben' }}
+        timeout-minutes: 20
+        run: mkdir -p shots/dunkel && python3 -u tests/halo_test.py --xpi "$XPI" $PORT_OPT --dark --nur-farben --shots shots/dunkel --tb-log shots/dunkel/thunderbird.log
 
       - name: Screenshots
         if: always()

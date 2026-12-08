@@ -27,6 +27,20 @@ und Protokoll. Nichts committen, nichts pushen, keine Testläufe starten.
   betroffenen Oberfläche die passende Vorlage nennen bzw. vergleichen; fehlt
   eine, im Bericht unter „Vorlagen, die helfen würden“ nennen.
 
+## 1b. Gesamtbild (nur Wochen-Auswertung, ab Sa 19.12.2026)
+
+Maintainer 8.12.2026: „manchmal ergeben viele positiven designimplementierungen
+dennoch ein negatives gesamtbild“. Der designer legt alle Aufnahmen der Woche
+(Rundgang D1 im Sparmodus, hell und dunkel) nebeneinander, dazu dieselben
+Stellen aus der Vorwoche, und beurteilt sie gegen die Designphilosophie
+(docs/design-vorgaben.md, G1–G15 und Rangfolge 2b) und die Vorlagen in
+~/halo-aufgaben/apple/. Besonders prüft er, ob sich viele einzeln gute
+Änderungen zusammen falsch anfühlen, auch schleichend über die Wochen (z. B.
+zu viele Ränder, Schatten, Abstufungen, uneinheitliche Abstände oder
+Symbolgrößen). Ergebnis: höchstens fünf Empfehlungen an den Maintainer im
+Wochenbericht, je mit Bild und einem Satz. Keine automatischen Board-Einträge;
+was ein Eintrag wird, entscheidet der Maintainer.
+
 ## 2. Board (gh project, wie in AGENTS.md)
 
 Die Aufgabenliste einmal zu Beginn laden (`gh project item-list 1 --owner

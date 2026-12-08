@@ -149,7 +149,7 @@ Entscheidung des Maintainers vom 2.12.2026 („alles ja“, Gespräch director; 
 `ENTSCHEIDUNGEN.md`, Bewertung `~/halo-director/2026-12-02-fable-fertigmachen.md` Abschnitt 2).
 
 - **Gleichstand:** Bei gleicher Wichtigkeit kommt ein begonnener Eintrag vor einem neuen, innerhalb derselben
-  Stufe (Bugs, einfache Features, Reihen). Regel 0 (rote Prüfung), Testzeit-Einträge, Schwere und ausdrückliche
+  Stufe (Bugs, einfache Features, Reihen). Regel 0 (rote Prüfung), Testzeit-Einträge (nicht im Nachtlauf, Maintainer 8.12.2026), Schwere und ausdrückliche
   Wünsche des Maintainers gehen weiter vor; es ist keine neue Stufe.
 - **Grenze von fünf:** Insgesamt (alle Sitzungen und Läufe) sind höchstens fünf begonnene Einträge offen.
   Gezählt wird, was auf In Progress steht und dessen Arbeit noch nicht auf `main` ist (begonnen oder
@@ -271,7 +271,10 @@ offenen Aufträge aus `neon-stand.md`.
   umzusetzen. Der Maintainer entscheidet sonntags mit der Wochenprüfung; die
   freigegebenen werden dann in einem Commit übernommen. Ausnahme: Sicherheit
   und Datenschutz (sofort). Eine Entscheidung, die der Maintainer im Gespräch
-  ausdrücklich trifft, gilt wie bisher gleich.
+  ausdrücklich trifft, gilt wie bisher gleich. Wünsche und Entscheidungen des
+  Maintainers selbst zu Ablauf, Tests und Betrieb kommen seit 8.12.2026 nicht
+  aufs Board, sondern in `termine.txt` und `ENTSCHEIDUNGEN.md` (AGENTS.md
+  „Aufgabenliste“); das Board bleibt für die App.
 - **Reihenfolge beim Abarbeiten:** zuerst alle offenen Einträge nach Bereich
   (Titelpräfix) gruppieren und auf Zusammenhänge prüfen – Doppelte
   zusammenlegen; Bugs, die ein Feature ohnehin behebt, an dieses Feature

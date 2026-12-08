@@ -39,6 +39,8 @@ begriffe=(
   'nie auf die private Aufgabenliste verweisen|GitHub: nie aufs Board verweisen'
   'Bild als eigene Datei|Bildübergabe: Bild als eigene Datei neben der Artifact-Seite'
   'nie als data:-URI|Bildübergabe: nie data:-URI und nie base64 in der Nachricht'
+  '**Wochenbudget**|Wochenbudget mit Verweis auf docs/alltagsmodus.md (Maintainer 8.12.2026)'
+  'Wünsche des Maintainers zu Ablauf, Tests und Betrieb|Wünsche zu Ablauf, Tests, Betrieb in termine.txt statt Board (Maintainer 8.12.2026)'
 )
 fehler=0
 for e in $begriffe; do

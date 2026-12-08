@@ -34763,6 +34763,85 @@ Neu
     check("Einstellungen: Toolbar-Zeile und Statusleiste über und unter der Seitenleiste im Seitenleisten-Grau, sobald die "
           "Seitenleiste aufgebaut ist (kein weißer Streifen bis zum nächsten Zeitgeber)", settings_side_gray_early, results)
 
+    # Je Bild: Breite der Seitenleiste und Kante der Toolbar-Zeile/Statusleiste, gemessen wie settings_side_gray_early
+    # (Außenkante der Leiste im Fenster, --mc-side-right bzw. --mc-status-side). Startet einen Schreiber je Bild (w.__mcKante)
+    KANTE_JS = r"""
+      const kanteStart = (leiste, n = 90) => {
+        const status = d.getElementById("status-bar"), rowEl = d.getElementById("unifiedToolbarContainer");
+        const px = (el, v) => parseFloat([el, ...d.querySelectorAll("[style*='" + v + "']")].map(e => e?.style.getPropertyValue(v)).find(x => x)) || 0;
+        const rec = w.__mcKante = { bilder: [], aus: false };
+        const bild = () => { if (rec.aus || rec.bilder.length >= n) return;
+          const tab = tm.currentTabInfo, el = leiste(tab), br = el?.getBoundingClientRect();
+          const right = br?.width ? tab.browser.getBoundingClientRect().left + br.right : 0;
+          const rl = rowEl.getBoundingClientRect().left, sl = status.getBoundingClientRect().left;
+          rec.bilder.push({ t: Math.round(performance.now()), b: Math.round(br?.width ?? -1), r: Math.round(right * 10) / 10,
+            k: Math.round((rl + px(null, "--mc-side-right")) * 10) / 10, s: Math.round((sl + px(status, "--mc-status-side")) * 10) / 10,
+            grau: !!right && px(null, "--mc-side-right") >= right - rl - 2 && px(status, "--mc-status-side") >= right - sl - 2 });
+          w.requestAnimationFrame(bild); };
+        w.requestAnimationFrame(bild);
+      };"""
+
+    def kante_urteil(bilder):
+        # Grenze wie settings_side_gray_early: Grau höchstens 1 Bild nach dem ersten Bild mit Breite; danach liegt die Kante
+        # in jedem Bild ±1 px an der Außenkante der Leiste
+        ready = next((i for i, f in enumerate(bilder) if f["r"]), None)
+        gray = next((i for i, f in enumerate(bilder) if f["grau"]), None)
+        schief = [i for i, f in enumerate(bilder) if ready is not None and i > ready and f["r"] and abs(f["k"] - f["r"]) > 1]
+        ok = ready is not None and gray is not None and gray - ready <= 1 and not schief
+        return ok, {"breit": ready, "grau": gray, "schief": schief[:5]}
+
+    def side_edge_collapsed_first():
+        # Kante im selben Bild, Leiste erst eingeklappt (Beschreibung designer an director 6.12.2026, Plan Prüfzeit Nr. 5b,
+        # Fall 1): Adressbuch, Seitenleiste über den Knopf eingeklappt → Mail → zurück; dort gibt es die Bücherliste schon,
+        # aber 0 px breit (Selbstbeweis, sonst „Fall nicht erreicht“). Innerhalb 1 s über die Greifzone am linken Rand
+        # herausgezogen (nicht über den Knopf: dessen Animation richtet selbst aus). Bild für Bild Breite und Kante
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        res, erreicht = {}, False
+        try:
+            pre = m.js(r"""w.__mcKanteGr = [w.outerWidth, w.outerHeight]; await groesse(1300, 800, 300); await toMail(); await ruhig(400);
+              tm.openTab("addressBookTab", {}); const ab = tm.currentTabInfo; w.__mcKanteTab = ab;
+              await bis(() => ab.browser?.contentDocument?.getElementById("booksPane")?.getBoundingClientRect().width > 100, "Bücherliste da", 8000); await ruhig(600);
+              const pin = d.getElementById("spacesPinnedButton");
+              pin.click(); await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating, "eingeklappt", 3000); await ruhig(500);
+              await toMail(); await ruhig(600);
+              tm.switchToTab(ab); const t0 = performance.now();
+              await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+              const doc = ab.browser.contentDocument, pane = doc.getElementById("booksPane"), grip = doc.getElementById("mcSideGrip");
+              const g = grip?.getBoundingClientRect(), o = ab.browser.getBoundingClientRect();
+              """ + KANTE_JS + r"""
+              kanteStart(tab => tab.browser?.contentDocument?.getElementById("booksPane"));
+              return { da: !!pane, breite: pane ? pane.getBoundingClientRect().width : -1, versteckt: !!pane?.classList.contains("mc-side-hidden"),
+                       wartet: !!ab.__mcSideWait, griff: g?.width ? { x: Math.round(o.left + g.left + g.width / 2), y: Math.round(o.top + g.top + g.height / 2) } : null,
+                       ms: Math.round(performance.now() - t0) };""")
+            erreicht = bool(pre.get("da") and pre.get("breite") == 0 and pre.get("griff"))
+            if erreicht:
+                x, y = pre["griff"]["x"], pre["griff"]["y"]
+                act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 0},
+                     {"type": "pointerDown", "button": 0},
+                     {"type": "pointerMove", "x": x + 60, "y": y, "origin": "viewport", "duration": 60},
+                     {"type": "pointerMove", "x": x + 220, "y": y, "origin": "viewport", "duration": 120},
+                     {"type": "pointerUp", "button": 0}])
+            res = m.js(r"""await ruhig(500); const rec = w.__mcKante || { bilder: [] }; rec.aus = true;
+              const t0 = rec.bilder[0]?.t ?? 0; return { bilder: rec.bilder, dauer: (rec.bilder.find(f => f.r)?.t ?? t0) - t0 };""")
+        finally:
+            m.js("""const ab = w.__mcKanteTab; delete w.__mcKanteTab; if (w.__mcKante) w.__mcKante.aus = true;
+              if (ab && tm.tabInfo.includes(ab)) tm.closeTab(ab); await toMail(); await ruhig(300);
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating, "Seitenleiste wieder da", 3000); }
+              const gr = w.__mcKanteGr; delete w.__mcKanteGr; if (gr) await groesse(gr[0], gr[1], 300); return 1;""")
+        if not erreicht:
+            return False, f"Fall nicht erreicht (Bücherliste vorhanden und 0 px breit, Greifzone da): {pre}"
+        bilder = res.get("bilder", [])
+        ok, u = kante_urteil(bilder)
+        # (Aufklappen innerhalb 1 s nach der Rückkehr: Rückkehr bis Schreiber plus Zeigerweg bis zur ersten Breite)
+        rasch = pre["ms"] + res.get("dauer", 0) < 1000
+        kurz = [(f["b"], f["r"], f["k"]) for f in bilder if f["r"] or f["b"] > 0][:12]
+        return ok and rasch, f"{u} rasch={rasch} vorher={pre} Bilder={len(bilder)} (Breite, Außenkante, Kante) {kurz}"
+    check("Seitenleiste Adressbuch: Kante im selben Bild, Leiste erst eingeklappt – nach Mail und zurück innerhalb 1 s über die "
+          "Greifzone herausgezogen, Grau höchstens 1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", side_edge_collapsed_first, results)
+
     def sidebar_glow_switch():
         # Schalter „Light glow in the sidebar“ in den halo.spaces-Einstellungen (Maintainer 13.11.2026: „ja aus schaltet auch
         # die gefärbte trennlinie ab“): aus kein Schein in der Seitenleiste und Trennlinie neutral (Mail, Kalender), die

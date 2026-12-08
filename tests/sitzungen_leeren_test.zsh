@@ -517,5 +517,6 @@ pruefe "Dienstvorlage ist Trockenlauf (kein --scharf)" '! grep -q -- "<string>--
 pruefe "Startart tmux steht im Remote-Control-Skript und ist nicht Standard" 'grep -q "HALO_RC_ART:-server" $HIER/mac-remote-control.sh && zsh -n $HIER/mac-remote-control.sh'
 pruefe "CLAUDE.md-Vorlagen von director, orga und inspector nennen ihre Datei der offenen Fragen" 'for r in director orga inspector; do grep -q "~/halo-nacht/$r-offene-fragen.md lesen" $HIER/mac-remote-control.sh || exit 1; done'
 pruefe "CLAUDE.md-Vorlagen: alle fünf tragen den Nachrichtenkopf INFO/AUFTRAG/FRAGE (Maintainer 8.12.2026)" '[[ $(grep -c "^Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder" $HIER/mac-remote-control.sh) == 5 ]]'
+pruefe "CLAUDE.md-Vorlagen: der Nachrichtenkopf steht vor „Gespräch mit dem Maintainer“ und endet mit „Auch nach eigener erledigter Arbeit …“ (Maintainer 8.12.2026)" '[[ $(grep -c "^Auch nach eigener erledigter Arbeit infolge einer Mitteilung\|^höchstens eine Zeile ins Fenster\." $HIER/mac-remote-control.sh) == 5 && $(awk "/^Nachrichtenkopf: Jede/{k=1} /^Gespräch mit dem Maintainer/{if(k)n++; k=0} END{print n}" $HIER/mac-remote-control.sh) == 5 ]]'
 
 exit $FEHLER

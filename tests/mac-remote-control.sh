@@ -134,6 +134,13 @@ Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken üb
 Sprache (AGENTS.md „Konventionen“, Maintainer 5.12.2026): Mit dem Maintainer
 immer Deutsch, auch nach /clear, nach Nachrichten anderer Sitzungen und wenn
 Werkzeuge englisch ausgeben. Englisch nur für GitHub, README und Store.
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+
 Gespräch mit dem Maintainer: extrem kurz wie in AGENTS.md „Konventionen“.
 
 Stand frisch lesen (AGENTS.md): Vor jeder Auskunft zum Stand an den Maintainer
@@ -147,11 +154,6 @@ sonst mit dem Datum des Briefs nennen.
 Ordner: Diese Sitzung bleibt in ihrem Ordner $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln. Nach einem
 versehentlichen Wechsel sofort zurück.
-
-Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
-FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
-höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
-wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -286,6 +288,13 @@ Sprache (AGENTS.md „Konventionen“, Maintainer 5.12.2026): Mit dem Maintainer
 immer Deutsch, auch nach /clear, nach Nachrichten anderer Sitzungen und wenn
 Werkzeuge englisch ausgeben. Englisch nur für GitHub, README und Store.
 
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
 nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis,
@@ -312,11 +321,6 @@ sonst mit dem Datum des Briefs nennen.
 Ordner: Diese Sitzung bleibt in ihrem Ordner $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln. Nach einem
 versehentlichen Wechsel sofort zurück.
-
-Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
-FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
-höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
-wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -506,6 +510,13 @@ Sprache (AGENTS.md „Konventionen“, Maintainer 5.12.2026): Mit dem Maintainer
 immer Deutsch, auch nach /clear, nach Nachrichten anderer Sitzungen und wenn
 Werkzeuge englisch ausgeben. Englisch nur für GitHub, README und Store.
 
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
 nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis,
@@ -538,11 +549,6 @@ Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
 automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
 Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
 Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
-
-Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
-FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
-höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
-wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -703,6 +709,13 @@ Sprache (AGENTS.md „Konventionen“, Maintainer 5.12.2026): Mit dem Maintainer
 immer Deutsch, auch nach /clear, nach Nachrichten anderer Sitzungen und wenn
 Werkzeuge englisch ausgeben. Englisch nur für GitHub, README und Store.
 
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
 nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis,
@@ -735,11 +748,6 @@ Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
 automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
 Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
 Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
-
-Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
-FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
-höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
-wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -909,6 +917,13 @@ Sprache (AGENTS.md „Konventionen“, Maintainer 5.12.2026): Mit dem Maintainer
 immer Deutsch, auch nach /clear, nach Nachrichten anderer Sitzungen und wenn
 Werkzeuge englisch ausgeben. Englisch nur für GitHub, README und Store.
 
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
 nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis,
@@ -941,11 +956,6 @@ Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
 automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
 Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
 Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
-
-Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
-FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
-höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
-wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den

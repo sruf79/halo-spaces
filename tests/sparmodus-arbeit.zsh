@@ -29,7 +29,7 @@
 # Dateien (~/halo-nacht): <datum>-sparmodus-arbeit.tsv (je Arbeit eine Zeile: HH:MM, Art, Ziel, Mac-Min., Status, Lauf, Text),
 # <datum>-sparmodus-arbeit.md (Bericht der Tagesroutine, Abschnitt „Sparmodus-Arbeit“), sparmodus-arbeit.txt (laufende Arbeit
 # für Leitstand und Wecker). Protokoll: $LOG der Tagesroutine, Zeilen „Sparmodus-Arbeit: …“.
-# Fehler: Zeile in Protokoll und Bericht, dieselbe Arbeit heute nicht wieder; zweimal hintereinander Fehler derselben Art →
+# Fehler: Zeile in Protokoll und Bericht (gescheiterte Listen und Absturz der Auswahl zusätzlich an neon), dieselbe Arbeit heute nicht wieder; zweimal hintereinander Fehler derselben Art →
 # Art bis morgen aus. Pause: pause_setzen sparmodus-arbeit <bis> <Grund>. Im Volldampf nichts.
 # Zum Proben: HALO_JETZT=<ISO-Zeit>, HALO_NACHT_DIR, HALO_SA_BELEGT (Grund, „-“ = frei), HALO_SA_SCHLANGE (0|1),
 # HALO_SA_ZWEIG_SHA, HALO_SA_ZWEIG_LINUX, HALO_SA_MAIN_SHA, HALO_SA_BILDER_DIR (Ordner der D2-Bilder; besteht der Zielordner, -2, -3 …), HALO_PUSH_TROCKEN=1; gh über PATH ersetzbar.
@@ -213,8 +213,17 @@ starten() {   # <Art> <Ziel>: test.yml von Hand starten, Lauf-ID ausgeben
   print -r -- ${id:--}
 }
 
+AUSWAHL_ERR=$(mktemp -t sparmodus-auswahl) || AUSWAHL_ERR=/dev/null
 for i in {1..6}; do
-  w=("${(@ps:\t:)$(waehlen)}")
+  aus=$(waehlen 2>$AUSWAHL_ERR); rc=$?
+  if (( rc != 0 )) || [[ -z $aus ]]; then
+    # Absturz der Python-Auswahl: nicht still abbrechen, sondern Protokoll, Bericht und Meldung an neon (nie iPhone)
+    err=$(tail -1 $AUSWAHL_ERR 2>/dev/null)
+    slog "Fehler Auswahl (python3, Exitcode $rc): ${err:-keine Ausgabe}"; md "Fehler: Auswahl (python3, Exitcode $rc) – ${err[1,200]:-keine Ausgabe}"
+    an_neon_gebuendelt "Auswahl abgestürzt (python3, Exitcode $rc): ${err[1,200]:-keine Ausgabe} – nichts gestartet"
+    break
+  fi
+  w=("${(@ps:\t:)aus}")
   if [[ $w[1] == nichts ]]; then slog "nichts (mehr) machbar: ${w[2]}"; (( i == 1 )) && md "nichts machbar: ${w[2][1,300]}"; break; fi
   art=$w[1] ziel=$w[2] est=$w[3] nurtr=$w[4] text=$w[5]
   if [[ $MODUS == trocken || $nurtr == 1 ]]; then
@@ -240,12 +249,15 @@ for i in {1..6}; do
            --format='%(refname:short)	%(committerdate:short)' refs/remotes/origin > $N/$TAG-zweige.txt 2>>$LOG; then
         zeile zweige - 0 liste - "$(grep -c . $N/$TAG-zweige.txt) Zweige"
         md "Liste: $(grep -c . $N/$TAG-zweige.txt) ungemergte Zweige → ~/halo-nacht/$TAG-zweige.txt"; slog "Start zweige (Liste)"
-      else zeile zweige - 0 fehler - "git fetch/for-each-ref"; md "Fehler: Zweig-Liste"; fi ;;
+      else zeile zweige - 0 fehler - "git fetch/for-each-ref"; md "Fehler: Zweig-Liste"; slog "Fehler zweige: git fetch/for-each-ref"
+        an_neon_gebuendelt "Zweig-Liste gescheitert (git fetch/for-each-ref), Einzelheiten im Protokoll"; fi ;;
     (aufraeumen)
       if zsh $REPO/tests/aufraeumen.sh --trocken $REPO > $N/$TAG-aufraeumen-liste.txt 2>&1; then
         zeile aufraeumen - 0 liste - "aufraeumen.sh --trocken"
         md "Liste: Aufräumen (nur Liste, nichts gelöscht) → ~/halo-nacht/$TAG-aufraeumen-liste.txt"; slog "Start aufraeumen (Liste)"
-      else zeile aufraeumen - 0 fehler - "aufraeumen.sh --trocken"; md "Fehler: Aufräum-Liste"; fi ;;
+      else zeile aufraeumen - 0 fehler - "aufraeumen.sh --trocken"; md "Fehler: Aufräum-Liste"; slog "Fehler aufraeumen: aufraeumen.sh --trocken"
+        an_neon_gebuendelt "Aufräum-Liste gescheitert (aufraeumen.sh --trocken), Ausgabe in ~/halo-nacht/$TAG-aufraeumen-liste.txt"; fi ;;
   esac
 done
+[[ $AUSWAHL_ERR != /dev/null ]] && rm -f $AUSWAHL_ERR
 exit 0

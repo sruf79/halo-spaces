@@ -6344,6 +6344,8 @@ def dialog_checks(m, results):
           try { await ruhig(1000); const sd = sw.document;
             out.terms = look(sd.getElementById("searchTermList")); out.field = look([...sd.querySelectorAll("#searchTermList input:not([type=checkbox])")].find(vis));
             out.resHead = sd.querySelector("#threadTree > treecols") ? headOf(sd, "#threadTree") : null;
+            // Knöpfe (Search, Clear 26 px und die Knöpfe unter den Treffern 24 px) 30 px als Kapsel wie in den übrigen Dialogen; Plus/Minus bleiben 24
+            out.buttons = [...sd.querySelectorAll("#search-button, #clear-button, #openButton, #fileMessageButton, #deleteButton, #openInFolderButton, #saveAsVFButton")].filter(vis).map(b => [b.id || b.getAttribute("data-l10n-id") || b.label, Math.round(b.getBoundingClientRect().height), csOf(b).borderTopLeftRadius]);
             // ab TB 160 ist die Ergebnisliste eine tree-view wie die Mailliste (ohne treecols): Rahmen als Haarlinie mit Radius,
             // Fläche, Kopf und Zeilen in Fensterfarbe (dunkel vorher fast schwarz), Kopf mit Haarlinie darunter
             const tv = sd.querySelector("tree-view#threadTree");
@@ -6359,6 +6361,9 @@ def dialog_checks(m, results):
                               th: th && csOf(th).backgroundColor, thLine: th && [csOf(th).borderBottomWidth, csOf(th).borderBottomColor], sep,
                               row: row ? csOf(row).backgroundColor : null };
             }
+            if (__SHOT__) { const bm = await sw.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
+              const cv = sd.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+              cv.getContext("2d").drawImage(bm, 0, 0); out.png = cv.toDataURL("image/png").split(",")[1]; }
           } finally { await shut(sw); }
           later(() => w.openKeyManager());
           const kw = await winUrl("KeyManager"); if (!kw) throw new Error("OpenPGP-Schlüssel nicht offen");
@@ -6366,7 +6371,8 @@ def dialog_checks(m, results):
             const fk = kw.document.getElementById("filterKey"), fks = () => { const s = csOf(fk); return [Math.round(fk.getBoundingClientRect().height), s.borderTopLeftRadius, s.borderTopWidth, s.backgroundColor]; };
             out.keySearch = fks(); InspectorUtils.addPseudoClassLock(fk, ":hover"); out.keySearchHover = fks(); InspectorUtils.removePseudoClassLock(fk, ":hover");
             out.control = colorOf(kw.document, "var(--mt-control)", "backgroundColor"); } finally { await shut(kw); }
-          out.dark = dark; return out;""")
+          out.dark = dark; return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots({"fenster": res.pop("png", None)}, "dlg-suche", res.get("dark"))
         hair = lambda r, rad: r["radius"] == rad and same_color(r["line"], r["paneLine"])
         px = res.get("pixel") or [255, 255, 255, 255]
         log_ok = (sum(px[:3]) < 200) if res["dark"] else (min(px[:3]) >= 250)
@@ -6375,7 +6381,9 @@ def dialog_checks(m, results):
               and res["searchCaps"] == res["searchCapsHover"]
               and hair(res["log"], "8px") and log_ok and hair(res["terms"], "8px") and hair(res["field"], "7px") and res["field"]["h"] <= 30
               and hair(res["keys"], "8px") and res["keySearch"][:3] == [30, "999px", "0px"] and same_color(res["keySearch"][3], res["control"])
-              and res["keySearch"] == res["keySearchHover"])
+              and res["keySearch"] == res["keySearchHover"]
+              and {"search-button", "clear-button", "openButton", "saveAsVFButton"} <= {b[0] for b in res["buttons"]}
+              and all(h == 30 and r == "999px" for _, h, r in res["buttons"]))
         def head_ok(h):
             cols = h["cols"]
             return (len(cols) >= 2 and same_color(h["bb"], h["sep"]) and all(c["sh"] == "none" for c in cols)
@@ -6390,7 +6398,7 @@ def dialog_checks(m, results):
                   and (t["row"] is None or transparent(t["row"]) or same_color(t["row"], t["win"]))
                   and (transparent(t["th"]) or same_color(t["th"], t["win"])) and t["thLine"][0] != "0px")
         return ok, f"{res}"
-    check("Filterliste, Filterprotokoll, Suche, OpenPGP: Listen und Felder mit Haarlinie und Radius statt hartem Rahmen, Protokoll dunkel ohne weiße Fläche; Spaltenköpfe samt Spaltenwahl-Knopf mit Haarlinien statt Systemlinie; Suchfeld der Filterliste und Schlüsselsuche als Kapsel ohne Hover", filter_windows, results)
+    check("Filterliste, Filterprotokoll, Suche, OpenPGP: Listen und Felder mit Haarlinie und Radius statt hartem Rahmen, Protokoll dunkel ohne weiße Fläche; Spaltenköpfe samt Spaltenwahl-Knopf mit Haarlinien statt Systemlinie; Suchfeld der Filterliste und Schlüsselsuche als Kapsel ohne Hover; Knöpfe der Nachrichtensuche 30 px als Kapsel", filter_windows, results)
 
     # „Ordner komprimieren?“ zeigt seit dem Muster der Rückfragen (Variante A, 16.11.2026) kein Fragezeichen mehr –
     # geprüft in „Rückfragen: ein Muster …“ (Symbol ausgeblendet), die frühere Prüfung der Farbe des Fragezeichens entfällt

@@ -6606,6 +6606,16 @@ ul[is="customization-palette"] .preview-label {
   border-radius: var(--mt-radius-capsule, 999px) !important;
 }
 
+/* Nachrichten suchen: Search und Clear (26 px) und die Knöpfe unter den
+   Treffern (24 px) 30 px als Kapsel wie in den übrigen Dialogen und in
+   „Adressen suchen“; die runden Plus/Minus-Knöpfe der Bedingungen bleiben
+   24 px (Stufe der kleinen Symbolknöpfe wie im Filter-Editor) */
+#searchMailWindow :is(#search-button, #clear-button, #openButton, #fileMessageButton, #deleteButton, #openInFolderButton, #saveAsVFButton) {
+  min-height: var(--mt-btn-h, 30px) !important;
+  padding-inline: 14px !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+}
+
 /* Junk-Protokoll und „Teilnehmer einladen“: Thunderbird markiert „Close“
    bzw. „OK“ nicht als Standardknopf – grau statt in der Akzentfarbe. Nur über
    das Dokument erreichbar (Schatten-DOM des Dialogs, siehe „Öffnen von …“) */

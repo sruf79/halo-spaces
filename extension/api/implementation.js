@@ -1091,9 +1091,10 @@ function hookPrefCategories(cw, restorers = null) {
     return;
   }
   // Gruppen nach Nutzung, nur durch Abstand getrennt (spaces.css): General,
-  // Account Settings, Appearance, Composition · Privacy & Security, Calendar,
-  // Chat · Add-ons and Themes, halo.spaces, Kategorien anderer Add-ons, Export
-  // for Mobile ganz unten
+  // Account Settings, Appearance, Notifications (ab Thunderbird 163, an seinem
+  // Platz), Composition · Privacy & Security, Calendar, Chat · Add-ons and
+  // Themes, halo.spaces, Kategorien anderer Add-ons, Beta Features (ab 163, nur
+  // im Beta-Kanal), Export for Mobile ganz unten
   const calCat = doc.getElementById("category-calendar");
   const calNext = calCat?.nextSibling;
   const qrCat = doc.getElementById("category-qrexport");

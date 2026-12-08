@@ -20788,6 +20788,130 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Today-Pane: Glasrand der Terminliste – oben nur gescrollt, unten nur solange Termine verborgen sind (26 px, weichgezeichnet, zum Grund der Karte, ohne Schattenkante, ohne Sprung)", today_glass_edge, results)
 
+    def scroll_glass_edge():
+        # Glasrand mit Schattenkante (Maintainer 23.11.2026, Variante A mit Kante B; G14 überall gleich): wo Inhalt unter
+        # der Symbolleiste bzw. einem festen Kopf weiterläuft (Mailliste, Unterhaltung, einzelne Mail unter dem Mailkopf,
+        # Kontaktliste unter ihrem Suchkopf), zeigt sich gescrollt eine Kante mit kurzem Schatten und der Inhalt
+        # verschwimmt davor zum Grund des Bereichs; ganz oben nichts. Gemessen je Stelle in einer Spalte ab der Kante
+        # (Kante deutlich, Schatten fällt danach ab, ganz oben Grund) und in einer Bildzeile 3 px unter der Kante
+        # (gescrollt fast der Grund, ohne Rand hart geschnittene Schrift); der Rand nimmt keinen Platz (kein Sprung)
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Glasrand")) { root.createSubfolder("Glasrand", null); await bis(() => root.containsChildNamed("Glasrand"), "Ordner Glasrand", 4000); }
+          const f = root.getChildNamed("Glasrand"), enc = x => unescape(encodeURIComponent(x)), lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const mail = (from, subj, id, day, ref, lines) => enc(`From: ${from}\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: ${subj}\r\nDate: ${day}\r\nMessage-ID: <${id}@example.invalid>\r\n`
+            + (ref ? `In-Reply-To: <${ref}@example.invalid>\r\nReferences: <halo-glasrand-f1@example.invalid>\r\n` : "") + "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            + [...Array(lines).keys()].map(k => `Zeile ${k + 1}: Hallo Anna, das ist ein langer Absatz, damit die Mail weit genug scrollt.`).join("\r\n") + "\r\n");
+          if (!f.getTotalMessages(false)) {
+            for (let i = 1; i <= 24; i++) lf.addMessage(mail("Anna Beispiel <anna@example.invalid>", `Glasrand ${i}`, `halo-glasrand-${i}`, `Sat, ${String(i).padStart(2, "0")} Oct 2026 09:41:00 +0200`, null, 2));
+            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Glasrand lang", "halo-glasrand-lang", "Sat, 31 Oct 2026 12:00:00 +0100", null, 80));
+            for (let i = 1; i <= 4; i++) lf.addMessage(mail(i % 2 ? "Anna Beispiel <anna@example.invalid>" : "Ben Muster <ben@example.invalid>", (i > 1 ? "Re: " : "") + "Glasrand Faden",
+              `halo-glasrand-f${i}`, `Sun, 01 Nov 2026 1${i}:00:00 +0100`, i > 1 ? `halo-glasrand-f${i - 1}` : null, 12));
+            await bis(() => f.getTotalMessages(false) >= 29, "Testmails gespeichert", 6000);
+          }
+          w.resizeTo(1500, 900); await until(() => w.outerWidth == 1500 || w.innerWidth == 1500, 3000);
+          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 26, "Ordner Glasrand", 6000); await ruhig(800);
+          const snap = async (win, x, y, wd, h) => { const bm = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(x, y, wd, h), 1, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
+            return c.getImageData(0, 0, cv.width, cv.height).data; };
+          // Stelle messen: Kante bei top (Fensterkoordinaten), Spalte bei x, Zeile 3 px darunter über die Breite
+          const miss = async (win, x0, top, wd) => {
+            const sp = await snap(win, x0 + Math.round(wd / 2), top - 1, 1, 16), spalte = [...Array(16).keys()].map(i => sp[i * 4]);
+            const z = await snap(win, x0 + 12, top + 3, wd - 24, 1), werte = [];
+            for (let i = 0; i < z.length; i += 4) werte.push(z[i]);
+            const mitte = [...werte].sort((a, b) => a - b)[werte.length >> 1];
+            return { spalte, zeile: Math.max(...werte.map(v => Math.abs(v - mitte))) };
+          };
+          const pseudo = (el, win) => { const s = win.getComputedStyle(el, "::before"); return { content: s.content, h: s.height, bf: s.backdropFilter, mask: s.maskImage != "none" }; };
+          const stelle = async (name, el, win, kante, rollen, x0, wd, lage) => {
+            const o = {};
+            await rollen(0); await ruhig(300);
+            o.oben = { attr: el.hasAttribute("data-mc-scrolled"), rand: pseudo(el, el.ownerDocument.defaultView).content, ...(await miss(win, x0, kante(), wd)) };
+            await rollen(1); await ruhig(200);
+            // Lage so, dass Schrift genau unter der Kante liegt: ohne Rand wäre sie dort hart geschnitten
+            // (zwei Bilder Wartezeit je Schritt: drawSnapshot zeichnet selbst neu, nur die Scroll-Ereignisse müssen durch sein)
+            const bilder = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+            for (let y = 80; y < 440; y += 4) { await rollen(y); await bilder(); el.removeAttribute("data-mc-scrolled"); await bilder();
+              const r = await miss(win, x0, kante(), wd); if (r.zeile >= 60) break; }
+            el.toggleAttribute("data-mc-scrolled", true); await ruhig(300);
+            o.attr = el.hasAttribute("data-mc-scrolled"); o.pseudo = pseudo(el, el.ownerDocument.defaultView);
+            const vorher = lage(); o.mit = await miss(win, x0, kante(), wd);
+            el.removeAttribute("data-mc-scrolled"); await ruhig(150);
+            o.ohne = await miss(win, x0, kante(), wd); o.sprung = Math.round((lage() - vorher) * 10) / 10;
+            el.toggleAttribute("data-mc-scrolled", true); await ruhig(150);
+            return o;
+          };
+          const out = {}, fr = () => a3.frameElement.getBoundingClientRect();
+          // Mailliste: Kante an der Oberkante der Liste (Unterkante der Symbolleiste)
+          const tree = a3.threadTree;
+          out.liste = await stelle("liste", tree, w, () => Math.round(fr().top + tree.getBoundingClientRect().top),
+            async y => { tree.scrollTo({ top: y, behavior: "instant" }); }, Math.round(fr().left + tree.getBoundingClientRect().left), Math.round(tree.getBoundingClientRect().width) - 20,
+            () => tree.querySelector("tbody tr")?.getBoundingClientRect().top ?? 0);
+          // einzelne lange Mail: Kante unter dem Mailkopf (der seine Linie hat, darum dort nur der Schatten)
+          const v = a3.gDBView; tree.scrollTop = 0;
+          for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject == "Glasrand lang") a3.threadTree.selectedIndex = k;
+          await bis(() => a3.messageBrowser?.contentDocument?.getElementById("messagepane")?.contentDocument?.body?.textContent?.includes("Zeile 80"), "lange Mail", 8000); await ruhig(1200);
+          const md = a3.messageBrowser.contentDocument, mp = md.getElementById("messagepane"), box = md.getElementById("messagepanebox");
+          const mpTop = () => { const b = a3.messageBrowser.getBoundingClientRect(); return { top: Math.round(fr().top + b.top + mp.getBoundingClientRect().top), left: Math.round(fr().left + b.left), w: Math.round(b.width) }; };
+          out.mail = await stelle("mail", box, w, () => mpTop().top, async y => { mp.contentWindow.scrollTo(0, y); }, mpTop().left, mpTop().w - 20,
+            () => mp.contentDocument.body.getBoundingClientRect().top);
+          // nächste Mail: wieder oben, kein Rand
+          for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject == "Glasrand 24") a3.threadTree.selectedIndex = k;
+          await bis(() => a3.messageBrowser.contentWindow?.gMessage?.subject == "Glasrand 24", "nächste Mail", 6000); await ruhig(1200);
+          out.mailNeu = a3.messageBrowser.contentDocument.getElementById("messagepanebox").hasAttribute("data-mc-scrolled");
+          // Unterhaltung als Karten (zugeklappter Faden): Kante an der Oberkante der Karten, Grund --mt-conv-bg
+          for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject.endsWith("Glasrand Faden")) { a3.threadTree.selectedIndex = k; break; }
+          const conv = await bis(() => a3.document.getElementById("mcConversation")?.querySelectorAll(".mc-conv-card").length >= 2 && a3.document.getElementById("mcConversation"), "Unterhaltung", 8000);
+          await bis(() => conv.scrollHeight > conv.clientHeight + 300, "Unterhaltung länger als die Fläche", 8000); await ruhig(1200);
+          out.unterhaltung = await stelle("unterhaltung", conv, w, () => Math.round(fr().top + conv.getBoundingClientRect().top),
+            async y => { conv.scrollTo({ top: y, behavior: "instant" }); }, Math.round(fr().left + conv.getBoundingClientRect().left), Math.round(conv.getBoundingClientRect().width) - 20,
+            () => conv.querySelector(".mc-conv-card").getBoundingClientRect().top);
+          // Kreuzung mit der senkrechten Kante Liste → Mail: die Kante läuft ab dem ersten Punkt nach der Linie ohne
+          // helle Lücke (der Punkt gehört dem Teiler), so dunkel wie in der Unterhaltung
+          { const tp = a3.document.getElementById("threadPane").getBoundingClientRect(), y = Math.round(fr().top + conv.getBoundingClientRect().top);
+            const z = await snap(w, Math.round(fr().left + tp.right), y, 6, 1); out.unterhaltung.kreuzung = [0, 1, 2, 3, 4, 5].map(i => z[i * 4]); }
+          out.unterhaltung.grund = [a3.getComputedStyle(conv, "::before").getPropertyValue("--mc-glass-bg").trim(), a3.getComputedStyle(conv).backgroundColor];
+          // Kontaktliste: Kante unter ihrem Suchkopf
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          for (let i = book.childCards.filter(c => c.displayName.startsWith("Glasrand")).length; i < 30; i++) { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+            c.displayName = `Glasrand ${String(i).padStart(2, "0")}`; c.primaryEmail = `glasrand${i}@example.invalid`; book.addCard(c); }
+          const tab = tm.openTab("addressBookTab", {});
+          try {
+            const cards = await bis(() => { const l = tab.browser?.contentDocument?.getElementById("cards"); return l?.view?.rowCount >= 30 && l.scrollHeight > l.clientHeight + 200 && l; }, "Kontaktliste länger als die Fläche", 8000);
+            // ohne Auswahl: die graue Fläche der gewählten Karte läge sonst in der Messspalte
+            cards.selectedIndices = []; await ruhig(1200);
+            const br = () => tab.browser.getBoundingClientRect();
+            out.kontakte = await stelle("kontakte", cards, w, () => Math.round(br().top + cards.getBoundingClientRect().top),
+              async y => { cards.scrollTo({ top: y, behavior: "instant" }); }, Math.round(br().left + cards.getBoundingClientRect().left), Math.round(cards.getBoundingClientRect().width) - 20,
+              () => cards.querySelector("tbody tr")?.getBoundingClientRect().top ?? 0);
+          } finally { tm.closeTab(tab); await toMail(); }
+          return out;""")
+        def stelle_ok(o, kante=True):
+            if not o:
+                return False
+            ob, mit, ohne, p = o.get("oben", {}), o.get("mit", {}), o.get("ohne", {}), o.get("pseudo", {})
+            sp = mit.get("spalte", [])
+            if len(sp) < 16:
+                return False
+            # Spalte ab Index 1 (Index 0 liegt über der Kante): die dunkelste Stelle in den ersten 3 Punkten, danach heller
+            # werdend bis zum Grund; ganz oben kein Rand (weder Kante noch Schatten)
+            # (Schatten über rund 8 Punkte; weiter unten kann Inhalt der Fläche in der Spalte liegen)
+            k = min(range(1, 4), key=lambda i: sp[i])
+            grund = sp[k + 8]
+            dunkel = abs(grund - sp[k]) >= (6 if kante else 4)
+            fallend = all(abs(grund - sp[i + 1]) <= abs(grund - sp[i]) + 1 for i in range(k, k + 8))
+            ruhig_oben = ob.get("rand") == "none"
+            return (not ob.get("attr") and ruhig_oben and o.get("attr") and p.get("h") == "26px" and p.get("bf") == "blur(5px)" and p.get("mask")
+                    and dunkel and fallend and ohne.get("zeile", 0) >= 60 and mit.get("zeile", 99) <= 40 and abs(o.get("sprung", 9)) <= 0.5)
+        ok = (stelle_ok(res.get("liste")) and stelle_ok(res.get("mail"), kante=False) and res.get("mailNeu") is False
+              and stelle_ok(res.get("unterhaltung")) and stelle_ok(res.get("kontakte"))
+              and len(res["unterhaltung"].get("kreuzung", [])) == 6
+              and max(res["unterhaltung"]["kreuzung"]) <= res["unterhaltung"]["mit"]["spalte"][1] + 6)
+        return ok, f"{res}"
+    check("Glasrand mit Schattenkante beim Scrollen unter Symbolleiste und festen Köpfen (Mailliste, einzelne Mail unter dem Mailkopf, Unterhaltung, Kontaktliste): gescrollt Kante, kurzer Schatten und weich ausgeblendeter Inhalt, ganz oben nichts, ohne Sprung", scroll_glass_edge, results)
+
     def minimonth_heading():
         # Monat und Jahr über dem Mini-Kalender so groß wie die Überschrift „Today“ der Today-Pane (gemeinsamer Wert
         # --mt-cal-heading-size, Maintainer 1.12.2026), halbfett, grau, in der Schrift des übrigen Texts statt der der

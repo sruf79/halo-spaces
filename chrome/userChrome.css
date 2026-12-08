@@ -30,6 +30,18 @@
      unten); hell und dunkel gleich, die Farbe kommt vom Grund des Bereichs */
   --mt-glass-edge: 26px;
   --mt-glass-blur: 5px;
+  /* Schattenkante beim Scrollen (Variante B, Maintainer 23.11.2026): die feste
+     Kante (Symbolleiste, Kopf über einer Liste) wirft eine feine Kante und einen
+     kurzen Schatten auf den Inhalt, der darunter scrollt; nur gescrollt.
+     Gezeichnet als Verlauf ab der Kante, Stufen je Bildpunkt aus
+     0 1px 0 rgba(0,0,0,.07) und 0 2px 6px -1px rgba(0,0,0,.08) (hell) bzw.
+     0 1px 0 rgba(0,0,0,.55) und 0 2px 8px rgba(0,0,0,.45) (dunkel, davor die
+     helle Kante rgba(255,255,255,.06)); --mt-scroll-shadow ohne Kante für Köpfe,
+     die ihre Linie schon haben (Mailkopf) */
+  --mt-scroll-edge: rgba(0, 0, 0, 0.112) 0 1px, rgba(0, 0, 0, 0.035) 1.5px, rgba(0, 0, 0, 0.025) 2.5px,
+    rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
+  --mt-scroll-shadow: rgba(0, 0, 0, 0.045) 0, rgba(0, 0, 0, 0.035) 1.5px, rgba(0, 0, 0, 0.025) 2.5px,
+    rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
   /* Grund der Konversation: Karten (Fensterfarbe) heben sich davon ab wie in Apple Mail */
   --mt-conv-bg: #F5F5F7;
   /* Seitenleisten-Grund (Variante C, Maintainer 23.11.2026: „ja c ist am besten“; vorher #F2F2F4 / #282828):
@@ -443,6 +455,12 @@
       rgba(0, 0, 0, 0.099) 33.333%, rgba(0, 0, 0, 0.044) 50%, rgba(0, 0, 0, 0.015) 66.667%, rgba(0, 0, 0, 0.004) 83.333%, transparent 100%;
     --mt-area-edge: rgba(255, 255, 255, 0.06);
     --mt-area-line: rgba(0, 0, 0, 0.6);
+    --mt-scroll-edge: rgba(255, 255, 255, 0.06) 0 1px, rgba(0, 0, 0, 0.681) 1px 2px, rgba(0, 0, 0, 0.247) 2.5px, rgba(0, 0, 0, 0.202) 3.5px,
+      rgba(0, 0, 0, 0.159) 4.5px, rgba(0, 0, 0, 0.12) 5.5px, rgba(0, 0, 0, 0.086) 6.5px, rgba(0, 0, 0, 0.059) 7.5px,
+      rgba(0, 0, 0, 0.023) 9.5px, rgba(0, 0, 0, 0.0076) 11.5px, transparent 13.5px;
+    --mt-scroll-shadow: rgba(0, 0, 0, 0.291) 0, rgba(0, 0, 0, 0.247) 1.5px, rgba(0, 0, 0, 0.202) 2.5px, rgba(0, 0, 0, 0.159) 3.5px,
+      rgba(0, 0, 0, 0.12) 4.5px, rgba(0, 0, 0, 0.086) 5.5px, rgba(0, 0, 0, 0.059) 6.5px, rgba(0, 0, 0, 0.023) 8.5px,
+      rgba(0, 0, 0, 0.0076) 10.5px, transparent 12.5px;
     --mt-tabbar: #262628;
     --mt-tab-selected: #3A3A3C;
     --mt-segment-selected: #636366;
@@ -1361,6 +1379,17 @@ body.layout-vertical #messagePaneSplitter {
     calc(100% + var(--mt-area-shadow-w) - 1px) 0 / var(--mt-area-shadow-w) 100% no-repeat !important;
 }
 
+/* Kreuzung mit der Schattenkante beim Scrollen (Unterhaltung gescrollt): der
+   erste Punkt nach der Linie gehört dem Teiler (sein letzter; die übrigen
+   liegen über der Liste, die ihre Kante selbst zeichnet), die Kante läuft
+   dort ohne Lücke und ohne doppelte Verdunklung weiter */
+body.layout-vertical #messagePaneSplitter:has(~ #messagePane #mcConversation[data-mc-scrolled]) {
+  background:
+    linear-gradient(to bottom, var(--mt-scroll-edge)) 100% 0 / 1px var(--mt-glass-edge) no-repeat,
+    linear-gradient(to right, var(--mt-area-shadow))
+      calc(100% + var(--mt-area-shadow-w) - 1px) 0 / var(--mt-area-shadow-w) 100% no-repeat !important;
+}
+
 /* Ebenso die Seitenleiste auf die Mailliste (die Toolbar-Zeile darüber zeichnet
    #unifiedToolbarContainer::after); die Lücke nach der Linie ist hier der
    erste Punkt des Teilers links. Beim Ein- und Ausblenden schiebt sich die
@@ -1403,6 +1432,78 @@ body.layout-vertical #messagePane::after {
   background: linear-gradient(to right, var(--mt-area-shadow)) -1px 0 / var(--mt-area-shadow-w) 100% no-repeat;
   z-index: 5;
   pointer-events: none;
+}
+
+/* Glasrand mit Schattenkante (Maintainer 23.11.2026, Variante A mit Kante B):
+   wo Inhalt unter der Symbolleiste bzw. einem festen Kopf weiterläuft,
+   verschwimmt er auf --mt-glass-edge und blendet zum Grund des eigenen Bereichs
+   aus (--mc-glass-bg: Liste und einzelne Mail --mt-window, Unterhaltung
+   --mt-conv-bg); darüber die Schattenkante. Nur gescrollt (data-mc-scrolled
+   setzt die Erweiterung), ganz oben nichts. Bauweise wie der Glasrand der
+   Terminliste (spaces.css #agenda): Maske und Verlauf in einer Schicht
+   zusammengerechnet; klebt oben im Scrollbereich und nimmt mit negativem Rand
+   keinen Platz (kein Sprung). Die senkrechten Schatten der Kanten zwischen
+   Bereichen liegen darüber (z-index 5 im Fenster der Liste), der Glasrand
+   zeichnet sie nicht weich und hellt sie nicht auf */
+:is(#threadTree, #mcConversation, #cards, #messagepanebox)[data-mc-scrolled]::before {
+  content: "" !important;
+  display: block !important;
+  z-index: 4 !important;
+  height: var(--mt-glass-edge) !important;
+  pointer-events: none !important;
+  backdrop-filter: blur(var(--mt-glass-blur)) !important;
+  --mc-glass-mask: #000 30%, rgba(0,0,0,.936) 45%, rgba(0,0,0,.79) 60%, rgba(0,0,0,.562) 75%, rgba(0,0,0,.252) 90%, transparent;
+  --mc-glass-fill: var(--mc-glass-bg), color-mix(in srgb, var(--mc-glass-bg) 80%, transparent) 30%,
+    color-mix(in srgb, var(--mc-glass-bg) 75%, transparent) 45%, color-mix(in srgb, var(--mc-glass-bg) 64.5%, transparent) 60%,
+    color-mix(in srgb, var(--mc-glass-bg) 56.5%, transparent) 75%, color-mix(in srgb, var(--mc-glass-bg) 50.5%, transparent) 90%,
+    color-mix(in srgb, var(--mc-glass-bg) 47%, transparent);
+  mask-image: linear-gradient(to bottom, var(--mc-glass-mask)) !important;
+  background: linear-gradient(to bottom, var(--mt-scroll-edge)), linear-gradient(to bottom, var(--mc-glass-fill)) !important;
+}
+
+:is(#threadTree, #mcConversation, #cards)[data-mc-scrolled]::before {
+  position: sticky !important;
+  top: var(--mc-edge-top, 0px) !important;
+  margin-bottom: calc(-1 * var(--mt-glass-edge)) !important;
+}
+
+/* Liste und Kontaktliste scrollen als waagrechte Flexbox (Thunderbirds
+   tree-view, Tabelle daneben): der Rand ist ein Flex-Element über die volle
+   Breite und gibt sie mit negativem Rand wieder ab (die Tabelle bleibt, wo sie ist) */
+:is(#threadTree, #cards)[data-mc-scrolled]::before {
+  flex: none !important;
+  align-self: flex-start !important;
+  width: 100% !important;
+  margin-bottom: 0 !important;
+  margin-inline-end: -100% !important;
+}
+
+#threadTree,
+#cards,
+#messagepanebox {
+  --mc-glass-bg: var(--mt-window);
+}
+
+#mcConversation {
+  --mc-glass-bg: var(--mt-conv-bg);
+}
+
+/* einzelne Mail (auch im eigenen Fenster): der Text scrollt unter dem festen
+   Mailkopf, der seine Linie schon hat; darunter nur Schatten und Glasrand.
+   In den Karten der Unterhaltung scrollt nicht die Mail, sondern die Liste */
+:root:not([mc-conv-card]) #messagepanebox {
+  position: relative !important;
+}
+
+:root:not([mc-conv-card]) #messagepanebox[data-mc-scrolled]::before {
+  position: absolute !important;
+  top: var(--mc-pane-top, 0px) !important;
+  inset-inline: 0 !important;
+  background: linear-gradient(to bottom, var(--mt-scroll-shadow)), linear-gradient(to bottom, var(--mc-glass-fill)) !important;
+}
+
+:root[mc-conv-card] #messagepanebox[data-mc-scrolled]::before {
+  display: none !important;
 }
 
 /* Layout „klassisch“ und „breit“ (Mail unter der Liste): waagerechte Linie

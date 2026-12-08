@@ -1063,7 +1063,9 @@ class EnhancerMailliste {
       safely("message context", () => this.hookMailContext(mb));
       safely("message header", () => this.hookHeaderAvatar(mb));
       safely("find bar", () => hookFindbarDone(mb));
+      safely("message edge", () => hookMessageScrollEdge(mb));
     }
+    safely("scroll edge", () => hookScrollEdge(doc, "#threadTree, #mcConversation"));
     const threadPane = win.threadPane;
 
     // Die echten Thunderbird-Funktionen am Fenster merken. So überschreibt

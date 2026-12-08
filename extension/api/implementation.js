@@ -2340,6 +2340,57 @@ function hookFindbarDone(doc) {
   }
 }
 
+// Glasrand mit Schattenkante (Maintainer 23.11.2026, Variante A und B): wo
+// Inhalt unter einer festen Kante weiterläuft (Symbolleiste, Mailkopf),
+// markiert data-mc-scrolled den gescrollten Zustand; Glasrand und Schatten
+// zeichnet das Stilblatt nur dann, ganz oben nichts. Scroll-Ereignisse von
+// Elementen steigen nicht auf, darum im Einfangen am Dokument; das Attribut
+// sitzt am gescrollten Element selbst (Liste, Unterhaltung, Kontaktliste).
+function hookScrollEdge(doc, selector) {
+  if (!doc || doc.__mcScrollEdge) {
+    return;
+  }
+  doc.__mcScrollEdge = true;
+  doc.addEventListener("scroll", event => {
+    const el = event.target;
+    if (el?.nodeType == 1 && el.matches(selector)) {
+      const on = el.scrollTop > 0;
+      if (on && !el.hasAttribute("data-mc-scrolled")) {
+        // ein Innenabstand oben schiebt den klebenden Rand von der Kante weg
+        // (Listen 2 px): um ihn zurück an die Kante
+        el.style.setProperty("--mc-edge-top", `-${el.ownerDocument.defaultView.getComputedStyle(el).paddingTop}`);
+      }
+      el.toggleAttribute("data-mc-scrolled", on);
+    }
+  }, { capture: true, passive: true });
+}
+
+// Einzelne Mail: der Text scrollt im Inhaltsfenster unter dem festen Mailkopf.
+// Dessen Ereignisse kommen am Browser-Element an (Ereignis-Eltern des
+// Inhalts); das Attribut sitzt an #messagepanebox. Neue Mail: zurück auf oben.
+function hookMessageScrollEdge(doc) {
+  if (!doc || doc.__mcMessageEdge) {
+    return;
+  }
+  const pane = doc.getElementById("messagepane"), box = doc.getElementById("messagepanebox");
+  if (!pane || !box) {
+    return;
+  }
+  doc.__mcMessageEdge = true;
+  const mark = () => {
+    const on = (pane.contentWindow?.scrollY || 0) > 0;
+    if (on) {
+      // Oberkante des Textes in #messagepanebox (darüber liegt der Mailkopf)
+      const top = pane.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      box.style.setProperty("--mc-pane-top", `${Math.round(top * 100) / 100}px`);
+    }
+    box.toggleAttribute("data-mc-scrolled", on);
+  };
+  pane.addEventListener("scroll", mark, { capture: true, passive: true });
+  pane.addEventListener("DOMContentLoaded", mark, true);
+  pane.addEventListener("load", mark, true);
+}
+
 // Empfänger-Vorschläge (Verfassen, Einladungen, Listen-Dialoge): jede Zeile
 // „Name — Adresse“ statt „Name <adresse>“, die Adresse grau (Stilblatt,
 // --mt-ac-secondary); ohne Namen nur die Adresse; Verteilerlisten nur mit
@@ -9088,10 +9139,12 @@ class CardEnhancer {
               // neu geladene Mailansicht gleich einrichten (Karten, Bilder, …)
               if (url.startsWith("about:3pane")) {
                 this.patch(win, 0);
+                hookScrollEdge(doc, "#threadTree, #mcConversation");
               }
               if (url.startsWith("about:message")) {
                 this.hookHeaderAvatar(doc);
                 hookFindbarDone(doc);
+                hookMessageScrollEdge(doc);
               }
               // Nachricht im eigenen Fenster: Knöpfe im Mailkopf zeigen
               // – ebenso, wenn die Mail-Toolbar keine Antworten-Knöpfe hat
@@ -11280,6 +11333,7 @@ class CardEnhancer {
             hookEditLayout(cw);
             hookBooksHeader(cw, winRestorers);
             hookSplitterReset(cw.document);
+            hookScrollEdge(cw.document, "#cards, #detailsPane");
           } catch (e) {
             log("avatar fix error", e);
           }

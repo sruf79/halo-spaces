@@ -82,13 +82,15 @@ if [[ -z "$SKIP_TESTS" && -z "$FORCE_TESTS" && -z "$HOTFIX" ]] && command -v gh 
       if tests/ci-noetig.sh "$SHA" HEAD; then
         break                              # Code seit dem grünen Lauf geändert
       fi
-      # vollständig: Linux (3 Kanäle, je zwei Hälften „linux (<kanal>, 1/2)“ und „…, 2/2“, dazu Job teile; ältere Läufe
-      # ungeteilt „linux (<kanal>)“) und mac gelaufen (nicht übersprungen), kein gezielter Lauf von Hand
+      # vollständig: Linux (3 Kanäle, je vier Teile „linux (<kanal>, 1/4)“ bis „…, 4/4“, dazu Job teile; ältere Läufe
+      # mit zwei Hälften „…, 1/2“ und „…, 2/2“ oder ungeteilt „linux (<kanal>)“) und mac gelaufen (nicht übersprungen),
+      # kein gezielter Lauf von Hand
       # (Windows-Läufe von Hand sind gezielt und werden hier übersprungen)
       gh run view "$RUN" -R "$GITHUB_REPO" --json jobs --jq '(any(.jobs[]; .name == "mac" and .conclusion == "success")
           and ([.jobs[] | select(.name | startswith("linux")) | select(.conclusion == "success") | .name]
-               | (length == 6 and all(test(", [12]/2\\)$"))) or (length == 3 and all(test(",") | not)))
-          and ((any(.jobs[]; .name | test(", [12]/2\\)$")) | not) or any(.jobs[]; .name == "teile" and .conclusion == "success"))
+               | (length == 12 and all(test(", [1-4]/4\\)$"))) or (length == 6 and all(test(", [12]/2\\)$")))
+                 or (length == 3 and all(test(",") | not)))
+          and ((any(.jobs[]; .name | test(", [0-9]+/[0-9]+\\)$")) | not) or any(.jobs[]; .name == "teile" and .conclusion == "success"))
           and (any(.jobs[]; .name == "changes" and any(.steps[]?; .name == "Gezielter Lauf" and .conclusion == "success")) | not))' \
         | grep -q true || continue
       windows_lauf "$SHA" \
@@ -107,6 +109,21 @@ if [[ -z "$SKIP_TESTS" && -z "$FORCE_TESTS" && -z "$HOTFIX" ]] && command -v gh 
       break
     done
   fi
+fi
+# Gezielte Reparaturrunde (docs/release.md „Gezielte Reparaturrunde“, Plan Prüfzeit Nr. 3; Fable 4.12.2026 im Auftrag des
+# Maintainers): GEZIELT=<Vorstand> ./release.sh x.y.z – nur, wenn keine vollständig grüne CI zu diesem Stand vorliegt.
+# tests/gezielte_runde.py prüft die Punkte 1, 2, 3, 6 und 7; fehlt einer, keine Marke (Vollrunde wie bisher). Die Punkte
+# 4 und 5 (lockert nichts, Beleg mit Messung oder Bild) stehen im Nachtbericht.
+if [[ -n "$GEZIELT" && -z "$CI_OK" && -z "$SKIP_TESTS" && -z "$FORCE_TESTS" && -z "$HOTFIX" ]]; then
+  [[ -z "$(git status --porcelain --untracked-files=no)" ]] || fehlschlag "Gezielte Reparaturrunde: Ungespeichertes im Repo – keine Marke"
+  GZ_AUS=$(python3 tests/gezielte_runde.py --vorstand "$GEZIELT" --repo "$GITHUB_REPO" --branch "$BRANCH" 2>&1) \
+    || fehlschlag "$GZ_AUS"$'\n'"Gezielte Reparaturrunde nicht belegt – kein Release, keine Marke (Vollrunde nötig)"
+  echo "$GZ_AUS" | grep -vE '^(test|gezielt|dunkel)='
+  TESTS+=("${$(echo "$GZ_AUS" | grep '^test=')#test=}")
+  GEZIELT_MARKE="${$(echo "$GZ_AUS" | grep '^gezielt=')#gezielt=}"
+  DUNKEL="${$(echo "$GZ_AUS" | grep '^dunkel=')#dunkel=}"
+  SKIP_TESTS=1
+  CI_OK=1
 fi
 # NUR_CI=1 (Release unter Tage, tests/release-unter-tage.sh): nur mit vollständig grüner CI samt Windows,
 # keine eigenen Tests als Ersatz (sie belegen neon lange und ersetzen den Windows-Lauf nicht)
@@ -205,6 +222,7 @@ if [[ -n "$CI_OK" || -n "$HOTFIX_OK" || ( -z "$SKIP_TESTS" && "$OSTYPE" == darwi
     echo "sha256=$HASH"
     echo "commit=$(git rev-parse HEAD)"
     echo "dunkel=$DUNKEL"
+    [[ -n "$GEZIELT_MARKE" ]] && echo "gezielte Reparaturrunde=$GEZIELT_MARKE"
     echo "zeit=$(date '+%Y-%m-%d %H:%M')"
     for T in "${TESTS[@]}"; do echo "test=$T"; done
   } > "$MARK"

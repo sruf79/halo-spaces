@@ -36,24 +36,34 @@ J9=2026-11-12T09:00:00+01:00
 pruefe "Abstand −2: normale Stufen (im Soll, neu beginnen)" "$(lauf $J9 31.3)" \
   'Abstand: -2\.0 Punkte' 'Entscheidung: neu beginnen' 'komplexe Einträge: opus, Routine: sonnet'
 pruefe "Abstand +3,7 um 09:00: Sparmodus, Rate (63−15)/112 h = 0.43, noch nichts angespart → warten" "$(lauf $J9 37)" \
-  'Abstand: \+3\.7' 'Rate 0\.43 Punkte/h, Rest 63\.0, Reserve 15' 'Modell haiku' 'Entscheidung: Sparmodus: warten' 'nächster Versuch 10:00'
+  'Abstand: \+3\.7' 'Rate 0\.43 Punkte/h, Rest 63\.0, Reserve 15' 'Modell sonnet' 'Entscheidung: Sparmodus: warten' 'nächster Versuch 10:00'
 # 12:00: 59 h, Soll 35.1, Rate 48/109 = 0.44, angespart 3 h × 0.44 = 1.32 ≥ 1.0
-pruefe "Abstand +1,9 um 12:00: Sparmodus beginnt einen Eintrag mit haiku" "$(lauf 2026-11-12T12:00:00+01:00 37)" \
-  'Rate 0\.44' 'angespart 1\.32' 'Entscheidung: Sparmodus: ein Eintrag mit haiku' 'claude -p --model haiku'
+# Modell seit Maintainer 8.12.2026 Punkt 4 Sonnet statt Haiku (Standard ohne tagesroutine.conf)
+pruefe "Abstand +1,9 um 12:00: Sparmodus beginnt einen Eintrag mit sonnet" "$(lauf 2026-11-12T12:00:00+01:00 37)" \
+  'Rate 0\.44' 'angespart 1\.32' 'Entscheidung: Sparmodus: ein Eintrag mit sonnet' 'claude -p --model sonnet'
 pruefe "Abstand +12: wartet bis zur vollen Stunde statt zu enden" "$(lauf $J9 45.3)" \
   'Abstand: \+12\.0' 'deutlich darüber \(> 10\)' 'Entscheidung: warten bis 10:00 – Woche 12\.0 Punkte über dem Soll' \
   'Würde: +kein Claude, warten bis 10:00 .*neu entscheiden'
 pruefe "Abstand > SPAR_MAX um 20:10: Wartezeit 21:00 nach LETZTER_BEGINN" "$(lauf 2026-11-12T20:10:00+01:00 50)" \
   'Entscheidung: warten bis 21:00' 'höchstens bis 20:30, sonst Lauf beenden'
-# Mo 16.11. 12:00 Wien: 155 h, Soll 92.3; Ist 95 → Rest 5 < Reserve 15 → Rate 0
-pruefe "Rest unter der Reserve: Rate 0, nichts Neues" "$(lauf 2026-11-16T12:00:00+01:00 95)" \
-  'Rate 0\.00' 'Entscheidung: nichts Neues – Sparmodus: Rest 5\.0 nicht über der Reserve 15'
+# So 15.11. 12:00 Wien: 131 h, Soll 78.0; Ist 87 → Rest 13 < Reserve 15 → Rate 0
+pruefe "Rest unter der Reserve: Rate 0, nichts Neues" "$(lauf 2026-11-15T12:00:00+01:00 87)" \
+  'Rate 0\.00' 'Entscheidung: nichts Neues – Sparmodus: Rest 13\.0 nicht über der Reserve 15'
+# Mo 16.11. 12:00 Wien: 155 h, Soll 92.3; Ist 95 → montags Reserve 1 (Ziel 99 %, Maintainer 8.12.2026 Punkt 3):
+# Rate (5 − 1) / 13 h = 0.31
+pruefe "Montag: Reserve entfällt bis auf 1 Punkt (Ziel 99 %)" "$(lauf 2026-11-16T12:00:00+01:00 95)" \
+  'Rate 0\.31 Punkte/h, Rest 5\.0, Reserve 1 '
+pruefe "Montag mit 99 %: Rest 1 nicht über der Reserve 1, nichts Neues" "$(lauf 2026-11-16T20:00:00+01:00 99)" \
+  'Entscheidung: nichts Neues – Sparmodus: Rest 1\.0 nicht über der Reserve 1'
 # kurz vor dem Reset (Mo 16.11. 19:00 Wien, 6 h übrig), Reserve 0: Rest 2 / 6 h = 0.33
 pruefe "kurz vor dem Reset: Rate aus Reststunden (2 / 6 h)" "$(lauf 2026-11-16T19:00:00+01:00 98 10 $T/ohne-reserve.conf)" \
   'Rate 0\.33 Punkte/h, Rest 2\.0, Reserve 0 \(noch 6\.0 h'
-print -r -- "2026-11-12	10:05	PVTI_x	haiku	37	38	1.0	12	erledigt" > $T/heute.tsv
-pruefe "Tagesgrenze: ein Eintrag im Sparmodus je Tag, bis 3 gemessen" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
-  'Entscheidung: nichts Neues – Sparmodus: heute 1 Eintrag'
+print -r -- "2026-11-12	10:05	PVTI_x	sonnet	37	38	0.2	12	erledigt" > $T/heute.tsv
+pruefe "Tagesgrenze: nach einem Eintrag noch kein Halt (bis zu fünf je Tag, Maintainer 8.12.2026)" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
+  'Grenze 5'
+for i in 2 3 4 5; do print -r -- "2026-11-12	1$i:05	PVTI_$i	sonnet	37	37	0.2	12	zurück" >> $T/heute.tsv; done
+pruefe "Tagesgrenze: fünf Einträge im Sparmodus je Tag, bis 3 gemessen" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
+  'Entscheidung: nichts Neues – Sparmodus: heute 5 Eintrag'
 print -lr -- "2026-11-10	10:00	a	haiku	30	32	2.0	10	erledigt" "2026-11-10	12:00	b	haiku	32	34	2.0	10	erledigt" \
   "2026-11-11	10:00	c	haiku	34	37	3.0	10	erledigt" > $T/drei.tsv
 pruefe "nach 3 Messungen: Kosten = Mittel (2.33), keine Tagesgrenze mehr" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/drei.tsv)" \
@@ -260,7 +270,7 @@ pruefe "Drossel: Hauptschleife wendet sie vor jedem neuen Eintrag an" "$(grep -c
 pruefe "Fenster-Takt: Skript nutzt die gemeinsame Rechnung aus lauf-hilfen.zsh" "$(grep -c 'FENSTER_DEF_PY\$ENTSCHEID_PY' $SKRIPT; grep -c '^FENSTER_DEF_PY=' $REPO/tests/lauf-hilfen.zsh)" '^1
 1$'
 pruefe "Volldampf angemeldet (Montag): keine Wirkung, nur Vermerk" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf 2026-11-16T12:00:00+01:00 95)" \
-  'Volldampf angemeldet \(ab 2026-11-17T01:00\+01:00, bis 2026-11-24T01:00\+01:00\), nicht aktiv' 'Rate 0\.00' 'Tageslimit 40 eigene'
+  'Volldampf angemeldet \(ab 2026-11-17T01:00\+01:00, bis 2026-11-24T01:00\+01:00\), nicht aktiv' 'Rate 0\.31 Punkte/h, Rest 5\.0, Reserve 1 ' 'Tageslimit 40 eigene'
 print -r -- "2026-11-17T01:00+01:00 2026-11-24T01:00+01:00 2026-11-17T08:00+01:00 98" > $T/volldampf-beendet.txt
 pruefe "Volldampf pausiert (Wochenlimit): normale Regeln, Vermerk" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf $JD 30)" \
   'Volldampf pausiert: Wochenlimit erreicht um 17\.11\. 08:00 \(98 %\), wartet auf den freien Reset' 'deutlich darüber' 'Tageslimit 40 eigene'
@@ -584,10 +594,10 @@ print -lr -- "# Kommentar" "2026-11-11" "2026-11-12   # heute" > $T/da.txt
 print -r -- "2026-11-13" > $T/da-anders.txt
 pruefe "Design-Ausnahme, Abstand +3,7 mit heutigem Datum: Design mit opus, übrige Einträge Sparmodus" \
   "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf $J9 37)" \
-  'Design-Ausnahme: ja' 'Design-Ausnahme: ja .*Einträge „design“ mit opus' 'Modell haiku' 'Entscheidung: Sparmodus: warten' \
+  'Design-Ausnahme: ja' 'Design-Ausnahme: ja .*Einträge „design“ mit opus' 'Modell sonnet' 'Entscheidung: Sparmodus: warten' \
   'Würde: +Design-Ausnahme: .*Plan-Runde mit opus.*nur Einträge „design“ mit opus'
 pruefe "Design-Ausnahme ohne Datei: wie bisher" "$(lauf $J9 37)" \
-  'Design-Ausnahme: nein' 'Entscheidung: Sparmodus: warten' 'Designer: +Einträge „design“ heute nicht \(Modellstufe haiku unter Opus\)'
+  'Design-Ausnahme: nein' 'Entscheidung: Sparmodus: warten' 'Designer: +Einträge „design“ heute nicht \(Modellstufe sonnet unter Opus\)'
 pruefe "Design-Ausnahme mit anderem Datum: wie bisher" "$(HALO_DESIGN_AUSNAHME=$T/da-anders.txt lauf $J9 37)" \
   'Design-Ausnahme: nein' 'Entscheidung: Sparmodus: warten'
 pruefe "Design-Ausnahme bei Abstand +12: weiter warten" "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf $J9 45.3)" \

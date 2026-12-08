@@ -84,16 +84,41 @@ pruefe "test.yml mit Mac/Windows wartet: kein Mac" '[[ $(arten) != *windows* ]]'
 neu 2026-12-07T13:00+01:00 trocken
 lauf $(u "2026-12-07 14:00")
 pruefe "Probetag 13:00 (Tag-Release-Fenster): kein Mac, Flacker erlaubt" '[[ $(arten) == "flacker:trocken zweige:trocken aufraeumen:trocken " ]]'
+# Sperrfenster seit Maintainer 8.12.2026 Punkt 5: auch 21:00 bis 00:40 und vom Ende des Nachtlaufs bis 09:00
 neu 2026-12-10T21:05+01:00 trocken
 lauf $(u "2026-12-10 22:00")
-pruefe "ab 21:00 kein Start mit Mac mini" '[[ $(arten) != *windows* && $(mdt) != *Windows* ]]'
+pruefe "21:05: Start mit Mac mini erlaubt (Sperre erst 00:40)" '[[ $(arten) == windows:trocken* ]]'
+neu 2026-12-10T23:30+01:00 trocken
+lauf $(u "2026-12-11 01:00")
+pruefe "23:30: Windows-Lauf (40 Min.) endet vor 00:40 → erlaubt" '[[ $(arten) == windows:trocken* ]]'
+neu 2026-12-11T00:20+01:00 trocken
+lauf $(u "2026-12-11 01:30")
+pruefe "00:20: Windows-Lauf endete nach 00:40 → kein Mac" '[[ $(arten) != *windows* ]]'
+neu 2026-12-11T00:50+01:00 trocken
+lauf $(u "2026-12-11 02:00")
+pruefe "00:50: gesperrt bis zum Nachtlauf, nur Linux und Listen" '[[ $(arten) != *windows* && $(arten) == *zweige:trocken* ]]'
+neu 2026-12-11T06:00+01:00 trocken
+lauf $(u "2026-12-11 08:00")
+pruefe "06:00 ohne Protokoll des Nachtlaufs: gesperrt" '[[ $(arten) != *windows* ]]'
+neu 2026-12-11T06:00+01:00 trocken
+: > $T/n/2026-12-11.log; print 999999 > $T/n/lauf.lock
+lauf $(u "2026-12-11 08:00")
+pruefe "06:00 nach dem Nachtlauf (Protokoll da, lauf.lock ohne lebenden Prozess): voller Lauf passt vor 08:00" '[[ $(arten) == voll:trocken* ]]'
+neu 2026-12-11T06:00+01:00 trocken
+: > $T/n/2026-12-11.log; print $$ > $T/n/lauf.lock
+lauf $(u "2026-12-11 08:00")
+pruefe "06:00 lauf.lock mit lebendem Prozess: gesperrt" '[[ $(arten) != *windows* ]]'
+neu 2026-12-11T08:30+01:00 trocken
+: > $T/n/2026-12-11.log
+lauf $(u "2026-12-11 10:00")
+pruefe "08:30 nach dem Nachtlauf: Windows-Lauf endete nach 09:00 → kein Mac" '[[ $(arten) != *windows* ]]'
 neu 2026-12-10T15:00+01:00 trocken
 HALO_SA_ZWEIG_LINUX=failure lauf $(u "2026-12-10 16:00")
 pruefe "Tageszweig auf Linux nicht grün: kein voller und kein Windows-Lauf" '[[ $(arten) != *windows* && $(arten) != *voll* ]]'
 neu 2026-12-10T15:00+01:00 trocken
 print -r -- "09:00${TAB}windows${TAB}pruef/a${TAB}210${TAB}gestartet${TAB}1${TAB}x" > $T/n/2026-12-10-sparmodus-arbeit.tsv
 lauf $(u "2026-12-10 16:00")
-pruefe "Tagesgrenze 240 Min. Mac mini" '[[ $(arten) != *"windows:trocken"*"windows:trocken"* ]] && (( $(grep -c "${TAB}windows${TAB}" $T/n/2026-12-10-sparmodus-arbeit.tsv) == 1 ))'
+pruefe "keine Tagesgrenze in Minuten mehr (Maintainer 8.12.2026): nach 210 Min. noch ein Windows-Lauf" '(( $(grep -c "${TAB}windows${TAB}" $T/n/2026-12-10-sparmodus-arbeit.tsv) == 2 ))'
 neu 2026-12-10T15:00+01:00 trocken
 lauf $(u "2026-12-10 15:15")
 pruefe "weniger als 20 Min. bis zum nächsten Versuch: nichts" '[[ -z $(tsv) ]] && grep -q "weniger als 20 Min" $T/n/tr.log'

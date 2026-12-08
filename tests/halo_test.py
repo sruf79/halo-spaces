@@ -1123,7 +1123,7 @@ def run_in_vm(args, xpi):
                  "tb_log": win + "\\thunderbird.log" if args.tb_log else None,
                  "shots": win + "\\shots" if args.shots else None, "compare": None,
                  "ohne_vergleich": args.ohne_vergleich, "vergleich_neu": args.vergleich_neu,
-                 "fruehmeldung": win + "\\fehler-frueh.log" if FRUEH else None}
+                 "fruehmeldung": win + "\\fehler-frueh.log" if FRUEH else None, "wiederholen": getattr(args, "wiederholen", False)}
         if args.compare:
             shutil.copytree(args.compare, os.path.join(run, "vorher"))
             inner["compare"] = win + "\\vorher"
@@ -1247,6 +1247,8 @@ def main():
                     "Thunderbird in der Fehlerkonsole werden dann nicht verglichen)")
     ap.add_argument("--vergleich-neu", action="store_true", help="Vergleichslauf ohne halo.spaces neu aufnehmen (ergänzt die "
                     f"gespeicherte Liste in {VERGLEICH_ORDNER})")
+    ap.add_argument("--wiederholen", action="store_true", help="höchstens 5 rote Prüfungen am Ende einmal im frischen Profil "
+                    "wiederholen, jede mit allen vorangehenden Prüfungen ihres Bereichs (CI; docs/testrechner.md „Wiederholung im selben Job“)")
     ap.add_argument("--vm-args", help=argparse.SUPPRESS)  # in der VM: Optionen aus der Datei (prlctl reicht keine Anführungszeichen weiter)
     args = ap.parse_args()
     if args.vm_args:
@@ -1371,8 +1373,95 @@ def main():
                            "anker": TEIL_ANKER},
                           f, ensure_ascii=False, indent=0)
     failed = [r for r in results if not r[1]]
+    if failed and getattr(args, "wiederholen", False) and not ABGEBROCHEN:
+        gruen = wiederholung(args, xpi, results)
+        if gruen:
+            results = [(n, True if n in gruen else ok, d) for n, ok, d in results]
+            failed = [r for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)} von {len(results)} Prüfungen OK" + (f", {len(failed)} FEHLER" if failed else ""))
     sys.exit(1 if failed else 0)
+
+
+# Wiederholung im selben Job (Plan Prüfzeit Nr. 6; Fable 4.12.2026 im Auftrag des Maintainers, Form des designers;
+# docs/testrechner.md „Wiederholung im selben Job“): höchstens WDH_MAX rote Prüfungen am Ende einmal in einem frischen
+# Profil, jede zusammen mit allen vorangehenden Prüfungen ihres Bereichs in der ursprünglichen Reihenfolge, nie allein.
+# Dort grün: „FLACKERT“ (der Job wird grün, der Eintrag bleibt offen). Wieder rot: die Prüfung bleibt rot; dann einmal
+# allein – nur allein grün: „REIHENFOLGEABHÄNGIG“ (bleibt rot). Die Ereignisse trägt tests/ci-wiederholen.sh auf neon in
+# flackern.log ein. Die Ausgabe der Wiederholungen steht eingerückt mit „WDH “ (keine OK-/FEHLER-Zeile am Zeilenanfang:
+# die Auswertungen der CI lesen nur den ersten Durchgang).
+WDH_MAX = 5
+
+
+def bereich_von(name):
+    """Bereich einer Prüfung: der Teil des Namens vor dem ersten Doppelpunkt (ohne „BEKANNTER FEHLER: “)"""
+    n = name[len("BEKANNTER FEHLER: "):] if name.startswith("BEKANNTER FEHLER: ") else name
+    return n.split(":", 1)[0].strip() if ":" in n else n
+
+
+def wiederholung_plan(results, max_rot=WDH_MAX):
+    """[(rote Prüfung, [vorangehende Prüfungen desselben Bereichs in der Reihenfolge des Durchgangs])], oder None bei mehr
+    als max_rot roten (echter Fehler, keine Wiederholung)"""
+    rot = [n for n, ok, _ in results if not ok]
+    if not rot or len(rot) > max_rot:
+        return None
+    namen = [n for n, _, _ in results]
+    plan = []
+    for x in dict.fromkeys(rot):
+        i = namen.index(x)
+        plan.append((x, [n for n in dict.fromkeys(namen[:i]) if n != x and bereich_von(n) == bereich_von(x)]))
+    return plan
+
+
+def wiederholung_lauf(args, xpi, namen):
+    """Teillauf im frischen Profil mit genau diesen Prüfungen (--only), Ausgabe eingerückt; → {Name: OK True/False}"""
+    import tempfile
+    neu = {k: v for k, v in vars(args).items() if k not in ("vm_args", "teile_pruefen")}
+    neu.update({"xpi": xpi, "only": "^(?:" + "|".join(re.escape(n) for n in namen) + ")$", "teil": None, "shots": None,
+                "compare": None, "wiederholen": False, "fruehmeldung": None, "ohne_vergleich": True, "vergleich_neu": False,
+                "tb_log": None, "eval": None, "perf": False, "vm": None, "linux_vm": False})
+    erg = {}
+    with tempfile.TemporaryDirectory(prefix="halo-wdh-") as t:
+        datei = os.path.join(t, "args.json")
+        json.dump(neu, open(datei, "w"))
+        env = {**os.environ, "HALO_FRUEHMELDUNG": ""}
+        proc = subprocess.Popen([sys.executable, "-u", os.path.abspath(__file__), "--vm-args", datei], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, env=env, cwd=ROOT)
+        for zeile in proc.stdout:
+            zeile = zeile.rstrip("\n")
+            print("WDH   " + zeile, flush=True)
+            for kenn, ok in (("OK      ", True), ("FEHLER  ", False)):
+                if zeile.startswith(kenn):
+                    rest = zeile[len(kenn):]
+                    for n in namen:
+                        if rest == n or rest.startswith(n + " – "):
+                            erg[n] = ok and erg.get(n, True)
+        proc.wait()
+    return erg
+
+
+def wiederholung(args, xpi, results):
+    """Rote Prüfungen wiederholen (siehe oben); → Menge der Namen, die mit ihren Vorgängern grün wurden"""
+    plan = wiederholung_plan(results)
+    rot = [n for n, ok, _ in results if not ok]
+    if plan is None:
+        print(f"\nWiederholung im Job: keine – {len(rot)} rote Prüfungen (mehr als {WDH_MAX}: echter Fehler)", flush=True)
+        return set()
+    print(f"\nWiederholung im Job: {len(plan)} rote Prüfung(en), jede mit den vorangehenden Prüfungen ihres Bereichs im frischen Profil", flush=True)
+    gruen = set()
+    for x, vor in plan:
+        b = bereich_von(x)
+        e = wiederholung_lauf(args, xpi, vor + [x])
+        if e.get(x) is True:
+            gruen.add(x)
+            print(f"FLACKERT  {x} – in der Wiederholung mit {len(vor)} vorangehenden Prüfungen des Bereichs „{b}“ grün (frisches Profil)", flush=True)
+            continue
+        allein = wiederholung_lauf(args, xpi, [x]) if vor else {}
+        if allein.get(x) is True:
+            print(f"REIHENFOLGEABHÄNGIG  {x} – mit {len(vor)} vorangehenden Prüfungen des Bereichs „{b}“ wieder rot, allein grün", flush=True)
+        else:
+            print(f"BLEIBT-ROT  {x} – auch in der Wiederholung mit {len(vor)} vorangehenden Prüfungen des Bereichs „{b}“ rot"
+                  + ("" if x in e else " (nicht gelaufen)"), flush=True)
+    return gruen
 
 
 def take_shots(m, folder, scheme):
@@ -1388,7 +1477,15 @@ def take_shots(m, folder, scheme):
           InspectorUtils.addPseudoClassLock(hd.documentElement, ":hover");"""),
         ("message-remote", """const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs"); await toMail();
           const hd = tm.currentAbout3Pane.messageBrowser.contentDocument; InspectorUtils.clearPseudoClassLocks(hd.documentElement);
-          hd.getElementById("mcHoverActions")?.style.removeProperty("transition"); const f = MailServices.accounts.localFoldersServer.rootFolder.getChildNamed("Schrift");
+          hd.getElementById("mcHoverActions")?.style.removeProperty("transition");
+          // „Schrift 1“ legt sonst „Mails in Systemschrift …“ an; mit --teil kann sie in einem anderen Teil laufen
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Schrift")) { root.createSubfolder("Schrift", null); await bis(() => root.containsChildNamed("Schrift"), "Ordner Schrift angelegt", 4000); }
+          const f = root.getChildNamed("Schrift");
+          if (![...f.messages].some(h => h.subject == "Schrift 1")) {
+            f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From: Halo <h@example.invalid>\\r\\nSubject: Schrift 1\\r\\nDate: Sat, 17 Oct 2026 10:01:00 +0200\\r\\nMessage-ID: <halo-font-1@example.invalid>\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/html; charset=UTF-8\\r\\n\\r\\n<html><body><p id='t'>Ohne eigene Schrift</p><img src='https://example.invalid/bild.png' width='1' height='1'></body></html>\\r\\n\\r\\n");
+            await bis(() => [...f.messages].some(h => h.subject == "Schrift 1"), "Mail Schrift 1 angelegt", 4000);
+          }
           const a3 = tm.currentAbout3Pane; a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount, "Ordner Schrift", 5000); await ruhig(800);
           for (let i = 0; i < a3.gDBView.rowCount; i++) if (a3.gDBView.getMsgHdrAt(i).subject == "Schrift 1") a3.threadTree.selectedIndex = i;
           await bis(() => a3.messageBrowser?.contentWindow?.gMessage?.subject == "Schrift 1", "Mail Schrift 1 geladen", 8000); await ruhig(6000);"""),
@@ -3626,7 +3723,9 @@ def reading_checks(m, results):
         # context-fill: deutlich vom Knopf abgesetzt, nicht unsichtbar
         ok = res.get("btn") and green and abs(sum(r) / 3 - sum(b) / 3) > 40
         return ok, f"{res}"
-    check("Mailkopf: Symbol einer Erweiterung im Mailkopf sichtbar (feste Farbe und context-fill)", addon_icon, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Mailkopf: Symbol einer Erweiterung im Mailkopf sichtbar (feste Farbe und context-fill)", addon_icon, results,
+          nach="Mailkopf: Knöpfe anderer Erweiterungen (z. B. Übersetzen) bleiben sichtbar, eigene Knöpfe nicht; ohne sie und in Konversationskarten keine Knopfzeile")
 
     def only_text_icons():
         # Kopf-Knöpfe auf „Nur Text“ (Thunderbird blendet dann die Symbole aus, wir den Text): Symbole bleiben,
@@ -11252,10 +11351,11 @@ def calendar_checks(m, results):
             const t0 = Date.now();
             while (Date.now() - t0 < 900) {
               await new Promise(res => w.requestAnimationFrame(res));
-              if (qp.state == "open" && w.getComputedStyle(qp).opacity != "0") { const o = qp.getOuterScreenRect(); seen.push([Math.round(o.x), Math.round(o.y)]); }
+              if (qp.state == "open" && w.getComputedStyle(qp).opacity != "0") { const o = qp.getOuterScreenRect(); seen.push([Math.round(o.x), Math.round(o.y), Math.round(o.height)]); }
             }
             const ys = [...new Set(seen.map(p => p[1]))], xs = [...new Set(seen.map(p => p[0]))];
-            runs.push({ frames: seen.length, ys, xs });
+            // (Höhen nur zur Auskunft: wächst das Fenster noch, während es sichtbar ist?)
+            runs.push({ frames: seen.length, ys, xs, hs: [...new Set(seen.map(p => p[2]))] });
             await shutPop(qp); await ruhig(300);
           }
           return { cell: true, runs };""" % ADDON_ID)
@@ -14056,7 +14156,9 @@ def calendar_checks(m, results):
           return out;""")
         ok = res.get("before", 0) > 200 and abs(res.get("hidden", 0) - res["before"]) <= 3 and res.get("narrow", 9999) < 1700 - 150
         return ok, f"{res}"
-    check("Adressbuch: Adressbuchliste ausblenden – Kontaktliste behält ihre Breite, das Fenster wird schmaler", ab_list_keeps_width, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Adressbuch: Adressbuchliste ausblenden – Kontaktliste behält ihre Breite, das Fenster wird schmaler", ab_list_keeps_width, results,
+          nach="Adressbuch: „All Address Books“ heißt „All Contacts“ (Alle Kontakte)")
 
     def update_note():
         # bereitliegendes Update: roter Punkt an der Einstellungen-Kachel (Kachel sonst unverändert), Tooltip mit Version,
@@ -14234,9 +14336,17 @@ def calendar_checks(m, results):
         res = m.js(CAL_CHECK_JS + r"""
           const vorher = Services.prefs.prefHasUserValue("extensions.mailcards.weather") ? Services.prefs.getBoolPref("extensions.mailcards.weather") : null;
           Services.prefs.setBoolPref("extensions.mailcards.weather", true);
-          const offen = [], hin = e => offen.push([e.target.id || e.target.localName, e.target.label || e.target.textContent?.trim().slice(0, 60) || ""]);
+          // Kapsel wie jeder andere Tooltip (Designvorgaben Abschnitt 4 „Tooltip (alle)“): Abstände, Fläche, Rand, Rundung
+          // und Schrift der offenen Quickinfo gegen einen gewöhnlichen Tooltip (aHTMLTooltip, Regel tooltip:not(#itemTooltip))
+          const FORM = ["paddingTop", "paddingBottom", "paddingLeft", "paddingRight", "backgroundColor", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "fontSize"];
+          const form = el => { const cs = w.getComputedStyle(el); return Object.fromEntries(FORM.map(k => [k, cs[k]])); };
+          const kapsel = el => { const t = el.firstElementChild; if (!t) return null; const a = el.getBoundingClientRect(), b = t.getBoundingClientRect();
+            return { form: form(el), innen: [b.left - a.left, a.right - b.right, b.top - a.top, a.bottom - b.bottom].map(v => Math.round(v * 2) / 2) }; };
+          const offen = [], hin = e => offen.push([e.target.id || e.target.localName, e.target.label || e.target.textContent?.trim().slice(0, 60) || "", e.target.id == "itemTooltip" ? kapsel(e.target) : null]);
           d.addEventListener("popupshown", hin, true);
           const out = {};
+          const normal = d.getElementById("aHTMLTooltip");
+          out.normal = normal ? form(normal) : null;
           try {
             await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
             await ruhig(800);
@@ -14262,9 +14372,23 @@ def calendar_checks(m, results):
         def eigen(shown, text):
             # (Thunderbird zeigt dafür seine Quickinfo-Fläche itemTooltip; maßgeblich ist, dass darin nur der eigene Text steht)
             return bool(shown) and bool(text) and all(t[1] == text for t in shown)
-        ok = eigen(res.get("wetter"), res.get("wiTitle")) and eigen(res.get("titel"), "Go to Today")
+        def kapsel_ok(shown):
+            # Abstand Text bis Außenkante: 10 px Innenabstand + 0,5 px Rand seitlich (±1 px), oben und unten mindestens 4 px
+            normal = res.get("normal")
+            for t in shown or []:
+                k = t[2] if len(t) > 2 else None
+                if t[0] != "itemTooltip":
+                    continue
+                if not k or not normal or k.get("form") != normal:
+                    return False
+                links, rechts, oben, unten = k.get("innen")
+                if not (abs(links - 10.5) <= 1 and abs(rechts - 10.5) <= 1 and oben >= 4 and unten >= 4):
+                    return False
+            return True
+        ok = (eigen(res.get("wetter"), res.get("wiTitle")) and eigen(res.get("titel"), "Go to Today")
+              and kapsel_ok(res.get("wetter")) and kapsel_ok(res.get("titel")))
         return ok, str(res)
-    check("Today-Pane: Zeiger über Wettersymbol bzw. „Today“ zeigt deren eigenen Tooltip (Wetter bzw. „Go to Today“), nicht die Termin-Quickinfo", today_weather_tooltip, results)
+    check("Today-Pane: Zeiger über Wettersymbol bzw. „Today“ zeigt deren eigenen Tooltip (Wetter bzw. „Go to Today“), nicht die Termin-Quickinfo; die Kapsel hat Abstände, Fläche, Rand, Rundung und Schrift jedes anderen Tooltips", today_weather_tooltip, results)
 
     def window_fit_screen():
         # Hauptfenster nie breiter als der Bildschirm (Doppelklick auf die Titelleiste dehnte es darüber hinaus)
@@ -15252,7 +15376,10 @@ def server_checks(m, results):
                   # nur ein Beobachter baut die Ordnerliste neu auf (zwei zählten jede Änderung doppelt)
                   and len({x.split()[0] for x in res.get("why", [])}) <= 1)
             return ok, f"{res}"
-        check("Testkonto: Nachfassen – Antwort in anderem Ordner (per Filter verschoben) zählt, Suche im Hintergrund, gelöschte Mail verschwindet sofort aus dem Hinweis; Ordnerliste: geänderte Ungelesen-Zahl baut die Liste höchstens einmal je Sekunde neu auf", follow_up_folders, results)
+        # nach=: der Teil zur Ordnerliste liest eine Mail im Posteingang des Testkontos, die erst die Prüfungen davor
+        # hinterlassen (allein im eigenen Teil war er leer: „hdr is undefined“, Plan Prüfzeit Nr. 7)
+        check("Testkonto: Nachfassen – Antwort in anderem Ordner (per Filter verschoben) zählt, Suche im Hintergrund, gelöschte Mail verschwindet sofort aus dem Hinweis; Ordnerliste: geänderte Ungelesen-Zahl baut die Liste höchstens einmal je Sekunde neu auf", follow_up_folders, results,
+              nach="Testkonto: Nachfassen – Hinweis über dem Posteingang zu eigener Mail ohne Antwort als graue Karte wie die Hinweiskarte über der Mail, „Follow Up“ graue Textkapsel 24 px mit Lichtkante, Schließen grauer Kreis 24 px, 8 px Luft zur Mailliste, Schließen blendet aus, Schalter wirkt sofort")
 
         def subscribe_dialog():
             # Abonnieren-Dialog (nur mit IMAP-Konto): öffnet, zeigt den nicht abonnierten Ordner „Projekte“, ohne harte Rahmen
@@ -19399,8 +19526,14 @@ def run_checks(m, version, profile, results):
         # mit heller Fläche (Verlauf, Lichtkante oben und Kante unten als deckende Streifen) und leisem Schatten, die
         # Enden mit feiner Kante innen, Stücke in der Mitte ohne Seitenkante; am Stoß derselbe Farbton wie in der
         # Kapsel (kein Strich). Unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Licht mit innerem Schatten;
-        # Verschieben eine Fläche 3 px innen; ohne gewählte Mail ist die gesperrte Kapsel flach
-        res = m.js(MESSAGE_JS + """
+        # Verschieben eine Fläche 3 px innen; ohne gewählte Mail ist die gesperrte Kapsel flach.
+        # Vorbedingung: eine Identität (ohne sie sperrt Thunderbird Verfassen und Antworten); im vollen Lauf legen sie
+        # frühere Prüfungen an, mit --teil oder --only fehlte sie (Plan Prüfzeit Nr. 7)
+        res = m.js("""{ const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MS.accounts.localFoldersServer; } catch { MS.accounts.createLocalMailAccount(); await ruhig(500); }
+          if (!MS.accounts.allIdentities.length) { const acc = MS.accounts.findAccountForServer(MS.accounts.localFoldersServer);
+            const id = MS.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); } }
+        """ + MESSAGE_JS + """
           const cs = (e, p) => w.getComputedStyle(e, p);
           const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
           // (Verfassen ist immer bereit; Antworten ist mit --only je nach Fokus noch gesperrt)
@@ -20103,7 +20236,9 @@ def run_checks(m, version, profile, results):
               and res["closeBg"] not in ("rgba(0, 0, 0, 0)", "transparent")
               and inside(b) and inside(x) and inside(t) and b["l"] >= t["r"] - 1 and x["l"] >= b["r"] and b["t"] < t["b"])
         return ok, f"{res}"
-    check("Hinweis über der Mail: „Externe Inhalte blockiert“ als graue Karte (10 px Rand, Radius 10), Knopf 24 px neben dem Text, runder Schließen-Knopf, nichts abgeschnitten", remote_bar, results)
+    # nach=: liest „Schrift 1“ im Ordner Schrift, den „Mails in Systemschrift …“ anlegt (Plan Prüfzeit Nr. 7)
+    check("Hinweis über der Mail: „Externe Inhalte blockiert“ als graue Karte (10 px Rand, Radius 10), Knopf 24 px neben dem Text, runder Schließen-Knopf, nichts abgeschnitten", remote_bar, results,
+          nach="Mails in Systemschrift, eigene Schrift bleibt, keine Kapsel im Kopf")
 
     def blocked_image():
         res = m.js(r"""

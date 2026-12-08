@@ -47,10 +47,12 @@ export HALO_LAUF=tagesroutine
 #   Im Volldampf zeigt Soll die vergangene Zeit der Kalenderwoche (Maintainer 20.11.2026, kalender_woche in WOCHE_DEF_PY,
 #   resetsAt aus kontingent.json, auch nach einem freien Reset); es bremst dort nicht (Volldampf ist der Override).
 #   Abstand > SPAR_MAX → nichts Neues, bis zur vollen Stunde warten und neu entscheiden; 0 < Abstand ≤ SPAR_MAX → Sparmodus (Maintainer
-#   12.11.2026): Rate = (100 − Ist − RESERVE_NACHT) / Stunden bis zum Reset (nie negativ); seit START
+#   12.11.2026): Rate = (100 − Ist − RESERVE_NACHT) / Stunden bis zum Reset (nie negativ; montags Reserve 1 statt
+#   RESERVE_NACHT, Ziel 99 %, Maintainer 8.12.2026 Punkt 3); seit START
 #   angesparte Punkte (Rate × Stunden − heute im Sparmodus verbraucht) müssen die geschätzten Kosten je
 #   Eintrag decken (SPAR_KOSTEN_JE_EINTRAG, ab 3 Messungen deren Mittel), sonst bis zur vollen Stunde
-#   warten; nur SPAR_MODELL, nur Einträge, die es sicher schafft, höchstens SPAR_MAX_EINTRAEGE_TAG je Tag
+#   warten; nur SPAR_MODELL (Standard sonnet, bis 8.12.2026 haiku; Maintainer 8.12.2026 Punkt 4: „mit Sonnet statt Haiku
+#   bis zu fünf kleine App-Einträge am Tag“), nur vom director vorsortierte Einträge, höchstens SPAR_MAX_EINTRAEGE_TAG (5) je Tag
 #   bis 3 gemessen sind; Messungen in ~/halo-nacht/tagesroutine-spar.tsv (HALO_SPAR_DATEI).
 #   Design-Ausnahme (Maintainer „Ja“ 2.12.2026): steht das heutige Datum in ~/halo-nacht/design-ausnahme.txt
 #   (HALO_DESIGN_AUSNAHME; eine Zeile JJJJ-MM-TT, „#“ Kommentar), bearbeitet der Sparmodus Einträge „design“ mit
@@ -132,13 +134,13 @@ KONF=(
   WOCHENTAGE "1 2 3 4 5 6 7"  START 09:00  START_WOCHENENDE 09:00  START_VOLLDAMPF 08:45  LETZTER_BEGINN 20:30  ENDE 22:00  LETZTER_BEGINN_VOLLDAMPF 23:30  ENDE_VOLLDAMPF 23:59
   RESET_WOCHENTAG 2  RESET_ZEIT 00:00
   WEIT_DARUNTER 8  IM_SOLL 3
-  SPAR_MAX 10  RESERVE_NACHT 15  SPAR_MAX_EINTRAEGE_TAG 1  SPAR_KOSTEN_JE_EINTRAG 1.0  SPAR_MODELL haiku
+  SPAR_MAX 10  RESERVE_NACHT 15  SPAR_MAX_EINTRAEGE_TAG 5  SPAR_KOSTEN_JE_EINTRAG 1.0  SPAR_MODELL sonnet
   FUENF_STUNDEN_MAX 80  PAUSE_OHNE_ENDE 60  FENSTER_RESERVE ''
   MODELL_STARK opus  MODELL_ROUTINE sonnet  MODELL_FABLE fable  FABLE_5H_MAX 50  FABLE_JE_LAUF 1
   MAX_COMMITS_TAG 40 BELEGT_WARTEN 60  MAX_COMMITS_VOLLDAMPF 0
   FABLE_5H_MAX_VOLLDAMPF 100  FABLE_WOCHE_MAX 100  VOLLDAMPF_WOCHE_ENDE 98
   TAGREL_BEGINN 13:00  TAGREL_LETZTER_VERSUCH 14:50  TAGREL_ABSTAND 15
-  SPAR_ARBEIT aus  SPAR_ARBEIT_MAC_MIN_TAG 240  SPAR_ARBEIT_MAC_STARTS_TAG 6
+  SPAR_ARBEIT aus  SPAR_ARBEIT_MAC_STARTS_TAG 6
 )
 KONF_DATEI=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}
 [[ -r $KONF_DATEI ]] || KONF_DATEI=$HIER/tagesroutine.conf
@@ -284,7 +286,11 @@ h5max, fmax = zahl("K_FUENF_STUNDEN_MAX", 80), zahl("K_FABLE_5H_MAX", 50)
 stark, routine = e["K_MODELL_STARK"], e["K_MODELL_ROUTINE"]
 spar_max, reserve = zahl("K_SPAR_MAX", 10), zahl("K_RESERVE_NACHT", 15)
 spar_tag, kosten0 = zahl("K_SPAR_MAX_EINTRAEGE_TAG", 1), zahl("K_SPAR_KOSTEN_JE_EINTRAG", 1.0)
-spar_m = e.get("K_SPAR_MODELL") or "haiku"
+spar_m = e.get("K_SPAR_MODELL") or "sonnet"
+# Montag (Maintainer 8.12.2026 Punkt 3, Satz h: „die Reserve von 15 Punkten entfällt am Montag nach dem Nachtlauf“): die
+# Tagesroutine beginnt erst nach dem Nachtlauf; montags zählt nur das Wochenziel 99 %, also Reserve 1 (100 − 99)
+if jetzt.isoweekday() == 1:
+    reserve = min(reserve, 1.0)
 def spar_rate(ist, std_bis_reset, reserve):
     """Punkte je Stunde: (Rest − Reserve) / Stunden bis zum Reset, nie negativ"""
     if std_bis_reset <= 0: return 0.0
@@ -826,7 +832,7 @@ if [[ -n $TROCKEN ]]; then
   print "5 Stunden:    ${K_5H:-?} % (Grenze $KONF[FUENF_STUNDEN_MAX] %${${VD:#nein}:+, Fenster-Takt mit Reserve $KONF[FENSTER_RESERVE] Punkte})${K_5H_ENDE:+, Fensterende $K_5H_ENDE}"
   print "Volldampf:    ${VD_STATUS:-keine Zeile in ${HALO_VOLLDAMPF_DATEI:-~/halo-nacht/volldampf.txt}}; $(tageslimit_text)"
   print -r -- "Zwischen-Release: $(zs_zustand)"
-  print -r -- "Sparmodus-Arbeit: $KONF[SPAR_ARBEIT] (an jeder Wartestelle ohne Claude tests/sparmodus-arbeit.zsh; Mac mini höchstens $KONF[SPAR_ARBEIT_MAC_MIN_TAG] Min. und $KONF[SPAR_ARBEIT_MAC_STARTS_TAG] Starts am Tag); Vorrang-Liste: $(vorrang_eintraege | grep -c .) Einträge, $(vorrang_spar | grep -c .) spar-Zeilen"
+  print -r -- "Sparmodus-Arbeit: $KONF[SPAR_ARBEIT] (an jeder Wartestelle ohne Claude tests/sparmodus-arbeit.zsh; Mac mini höchstens $KONF[SPAR_ARBEIT_MAC_STARTS_TAG] Starts am Tag, keine Minutengrenze); Vorrang-Liste: $(vorrang_eintraege | grep -c .) Einträge, $(vorrang_spar | grep -c .) spar-Zeilen"
   print -r -- "Tag-Release: $(tagrel_text $(python3 -I -c 'import sys,datetime as d;print(int(d.datetime.fromisoformat(sys.argv[1]).timestamp()) if sys.argv[1] else int(d.datetime.now().timestamp()))' "${HALO_JETZT:-}") $E[TAG])"
   print "Modellwahl:   komplexe Einträge: $E[M_KOMPLEX], Routine: $E[M_ROUTINE]; Fable: $( [[ $E[FABLE] == ja ]] && print "erlaubt ($KONF[MODELL_FABLE], nur nach Opus-Fehlschlag, nacheinander, höchstens $KONF[FABLE_JE_LAUF])" || print nein ); Fable-Woche: ${K_FABLE:-nicht lesbar}"
   print "Designer:     Einträge „design“ $( m=$(designer_modell $E[M_KOMPLEX]) && print "mit $m (Director beauftragt den Designer, Designfragen sofort aufs iPhone)" || print "heute nicht (Modellstufe $E[M_KOMPLEX] unter Opus)" )"
@@ -1127,7 +1133,7 @@ spar_arbeit() {   # <bis Unix-Sek.> <Grund>
   log "Wartezeit ohne Claude bis $(date -r $1 +%H:%M) ($2)"
   [[ $KONF[SPAR_ARBEIT] == (an|trocken) ]] || return 0
   SA_MD=$DIR/$TAG-sparmodus-arbeit.md
-  SPAR_ARBEIT=$KONF[SPAR_ARBEIT] SPAR_ARBEIT_MAC_MIN_TAG=$KONF[SPAR_ARBEIT_MAC_MIN_TAG] SPAR_ARBEIT_MAC_STARTS_TAG=$KONF[SPAR_ARBEIT_MAC_STARTS_TAG] \
+  SPAR_ARBEIT=$KONF[SPAR_ARBEIT] SPAR_ARBEIT_MAC_STARTS_TAG=$KONF[SPAR_ARBEIT_MAC_STARTS_TAG] \
     LOG=$LOG zsh $sa $1 $2 $REPO >/dev/null 2>>$LOG || log "Sparmodus-Arbeit: Exitcode $?"
   return 0
 }
@@ -1193,7 +1199,7 @@ while true; do
     continue
   fi
   if [[ $E[ENTSCHEIDUNG] == nichts ]]; then ENDGRUND=$E[GRUND]; break; fi
-  # --- Sparmodus: genau eine Runde mit dem niedrigsten Modell (Einstufung, höchstens ein Eintrag) ---
+  # --- Sparmodus: genau eine Runde mit SPAR_MODELL (Sonnet, Maintainer 8.12.2026; vorsortierte Einträge, höchstens ein Eintrag) ---
   if [[ $E[ENTSCHEIDUNG] == spar ]]; then
     N=$((N + 1)) ERG=$DIR/$TAG-tagesroutine-$N.erg
     SZ=$(spar_zeile) VOR=$K_WOCHE T0=$(date +%s)
@@ -1202,7 +1208,7 @@ while true; do
     log "$SZ – Runde mit $E[SPAR_MODELL]"
     runde $E[SPAR_MODELL] "$(kopf)
 
-JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (niedrigstes Modell). $SZ.
+JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; nur vom director vorsortierte kleine App-Einträge aus der Vorrang-Liste). $SZ.
 Heute schon bearbeitet (nicht noch einmal nehmen): $(cut -f1 $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null | tr '\n' ' ').
 Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-tagesroutine-$N.md." \
       $DIR/$TAG-tagesroutine-$N.txt
@@ -1451,5 +1457,13 @@ if (( ENTSCHEIDUNG_NOETIG )); then
     "Tagesroutine $TAG: $ENTSCHEIDUNG_NOETIG Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_NOETIG $ENTSCHEIDUNG_IDS)${DESIGNFRAGEN:+ (dazu $DESIGNFRAGEN Designfragen, schon gemeldet)} – Bericht ~/halo-berichte/$TAG-tagesroutine.md"
 else
   push "Tagesroutine $TAG: $ERLEDIGT erledigt, $ZURUECK zurück${DESIGNFRAGEN:+, $DESIGNFRAGEN Designfragen (schon gemeldet)}, Ende: $ENDGRUND – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine
+fi
+# Abendlauf des Tageszweigs (Plan Prüfzeit Nr. 4, Fable 4.12.2026 im Auftrag des Maintainers; docs/testrechner.md):
+# einmal nach dem Ende Mac hell und Windows zur Spitze des Tageszweigs, nur vor 22:30, ohne Runner.Worker und mit
+# Thunderbird-Änderungen auf dem Zweig; wartet höchstens bis 00:00, Rot geht in die Übergabe, Zeilen in den Bericht
+if [[ -z $TROCKEN && -r $REPO/tests/abendlauf.zsh ]]; then
+  ABEND=$(zsh $REPO/tests/abendlauf.zsh $PRUEF $TAG 2>>$LOG)
+  log "Abendlauf: ${ABEND:-keine Ausgabe}"
+  [[ -n $ABEND ]] && print -r -- $'\n## Abendlauf des Tageszweigs\n\n'"$ABEND" >> $BERICHT
 fi
 exit 0

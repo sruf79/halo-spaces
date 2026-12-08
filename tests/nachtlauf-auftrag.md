@@ -199,18 +199,21 @@ Stand: Ablauf wie bisher.
       betroffenen Prüfungen, geht mit der CI-Runde dieser Nacht hinaus; rot:
       verwerfen, Eintrag zurück auf Todo); sonst den Eintrag normal planen. Gilt
       auch ohne Volldampf (Reste nach dem Ausschalten, docs/volldampf-regelwerk.md).
-   Haltung (Maintainer 13.11.2026 auf die Frage „eher vorsichtig oder mutig
-   planen?“, wörtlich: „1. was bringt langfristig mehr Produktivität?“; die
-   Wahl überließ er dem Director, folgende Auslegung ist die von neon):
-   Plane nur mit Kapazität, die die letzten Berichte belegen (Spalten
-   „Ergebnis“ und „Aufwand geschätzt → tatsächlich“), nicht mit
-   Wunschdenken. Liegen weniger als drei Nachtberichte mit Director-Plan vor:
-   vorsichtig, grob 70–80 % der geschätzten Nachtkapazität verplanen, einen
-   großen Eintrag nur, wenn er die CI-Runde nicht gefährdet. Danach nach der
-   gemessenen Trefferquote anpassen: viel Unfertiges oder rote CI → weniger
-   verplanen; durchgehend fertig → mehr. Begründung in den Plan schreiben:
-   Eine rote CI entwertet die ganze Nacht, weil nur einmal gepusht wird;
-   Leerlauf ist teuer, aber billiger als eine verlorene Nacht.
+   Nur App, voller Nachtanteil (Maintainer 8.12.2026 Punkte 1 und 2, Wortlaut in
+   ENTSCHEIDUNGEN.md; ersetzt die 70–80 %-Vorsicht und für den Nachtlauf den
+   Vorrang der Testzeit-Einträge vom 19.11.2026): Der Plan verbraucht rund den
+   Nachtanteil des Wochenbudgets (Wert nur in docs/alltagsmodus.md „Wochenbudget
+   und Endspurt“), auch wenn die Woche über dem Soll liegt. Geplant werden nur
+   Einträge an der App: Fehler zuerst, dann kleine Funktionen, bearbeitet mit
+   mehreren Agenten gleichzeitig wie in der Nacht auf 8.12. (jeder Agent prüft
+   seine Prüfungen vor dem Sammel-Push). Von Tests, Ablauf und Betrieb nur, was
+   das Release dieser Nacht verhindert (Regel (0)); alles andere bleibt für die
+   engineer-Läufe tagsüber nach Termin (Liste „übersprungen“, Grund „Betrieb:
+   tagsüber“). Plane mit der Kapazität, die die letzten Berichte belegen
+   (Spalten „Ergebnis“ und „Aufwand geschätzt → tatsächlich“); viel Unfertiges
+   oder rote CI → kleinere Einträge, nicht weniger Kontingent.
+   Montags gilt zusätzlich der Endspurt (docs/alltagsmodus.md „Wochenbudget und
+   Endspurt“): fehlt laut Vorschau etwas bis 99 %, plant der Nachtlauf voll.
    b) Je Eintrag:
       - Nutzen 1–5 nach der Produktidee des Maintainers („unser anspruch ist
         es dass diese extension so großartig aussieht für ein freies addon
@@ -292,7 +295,7 @@ Stand: Ablauf wie bisher.
         (Abschnitt „Alter (Skript)“ in ~/halo-nacht/<datum>-haeufung.md, Zeilen
         „alter“ in der .tsv); der Plan nennt den Zuschlag in der Begründung.
         Er wirkt nur im Nutzen, also unterhalb von Regel (0), Schwere (a),
-        Testzeit-Verkürzung, Nutzer-Bugs und Wünschen des Maintainers (b).
+        Nutzer-Bugs und Wünschen des Maintainers (b).
    c) Zeitbudget und Reihenfolge. Große Einträge, die lange ununterbrochene
       Arbeit brauchen, gehören in die Nacht (Zusatzinfo des Maintainers vom
       13.11.2026, Wortlaut in ENTSCHEIDUNGEN.md: „… dass ich selbst schlafe
@@ -303,21 +306,19 @@ Stand: Ablauf wie bisher.
         Schritt 5 bis 06:30 (höchstens sechs nicht gepushte Commits); dazu
         einmal das Kontingent lesen (zsh tests/kontingent.sh) und nur so viel
         einplanen, wie hineinpasst.
-      - Große Einträge: mehrere erlaubt, so viele wie in Nachtzeit und
-        Kontingent passen; bei vergleichbarem Nutzen zieht der Director große
-        Einträge vor (Auswahl nach Nutzen, nicht nach Nutzen je Aufwand).
-      - Reserve: grob ein Drittel der Nachtzeit bleibt für kleine Einträge mit
-        hohem Nutzen, damit die Nacht nicht von wenigen großen aufgefressen
-        wird („bei einer 50 punkte liste kann ich eventuell 2,3 schwere pro
-        nacht macht oder stattdessen vielleicht 30 kleine punkte“). Kleine und
-        mittlere ordnet er nach Nutzen je Aufwand (klein = 1, mittel = 2;
-        Wert = Nutzen / Aufwand), höchster zuerst. Kleine Einträge, die die
+      - Große Einträge: erlaubt, wenn Fehler und kleine Funktionen eingeplant
+        sind und Nachtzeit und Nachtanteil noch reichen (Punkt darunter).
+      - Fehler zuerst, dann kleine Funktionen (Maintainer 8.12.2026 Punkt 2;
+        ersetzt die Reserve von einem Drittel): erst alle machbaren App-Fehler,
+        dann kleine App-Funktionen, große nur, wenn danach Zeit und Nachtanteil
+        bleiben. Innerhalb einer Stufe nach Nutzen je Aufwand (klein = 1,
+        mittel = 2; Wert = Nutzen / Aufwand), höchster zuerst. Kleine Einträge, die die
         Tagesroutine tagsüber ohnehin schafft (Einstufung „einfach“ in deren
         Plandatei bzw. offensichtlich klein und risikoarm), bevorzugt er nachts
         nicht.
-      - Folge: große Einträge zuerst beginnen (sie brauchen die lange Zeit),
-        die Reserve so legen, dass ihre kleinen Einträge noch vor 04:30 bzw.
-        in Schritt 5 drankommen.
+      - Folge: Die Agenten arbeiten Fehler und kleine Funktionen gleichzeitig
+        ab; ein großer Eintrag beginnt früh, wenn er eingeplant ist, damit er
+        vor 04:30 bzw. in Schritt 5 fertig wird.
       Diese Rahmenregeln darf der Director nicht überstimmen:
       (0) Ein Fehler, der jedes Release verhindert (rote oder flackernde
           Prüfung, die die Testmarke blockiert, auch nur unter Windows bzw.
@@ -351,14 +352,13 @@ Stand: Ablauf wie bisher.
           einem Guss“ (Einheitlichkeit, vier Grundbausteine): nach Bugs, vor
           neuen reinen Funktionen (Maintainer 15.11.2026: „ja aus einem guss
           hat vorrang“, docs/design-vorgaben.md 2b Punkt 4, G14).
-      (c) Reserve: grob ein Drittel der Nachtzeit für kleine Einträge mit
-          hohem Nutzen (siehe oben); große, die nicht mehr in Zeit oder
-          Kontingent passen, bleiben für die nächste Nacht (Grund im Plan).
-          (a) und (b) dürfen die Reserve verkleinern (dann nennen).
+      (c) Nur App, Fehler vor kleinen Funktionen (Maintainer 8.12.2026
+          Punkt 2, siehe oben); große, die nicht mehr in Zeit oder
+          Nachtanteil passen, bleiben für die nächste Nacht (Grund im Plan).
           Alters-Platz (Board-Eintrag „Ablauf: Alter der Einträge wirksam
           machen …“, 20.11.2026; ein Platz je Lauf ist Festlegung des
           Fable-Agenten auf Weisung des Maintainers, kein Wortlaut): Nach
-          Regel (0), Schwere, Testzeit-Verkürzung und Nutzer-Bugs steht der
+          Regel (0), Schwere und Nutzer-Bugs steht der
           älteste machbare Eintrag laut tests/haeufung.py (Unterabschnitt
           „Älteste machbare Einträge (Alters-Platz)“, Zeilen „aeltest“) im
           Plan, Begründung „Alters-Platz“; passt der erste nicht, der nächste
@@ -434,7 +434,7 @@ Stand: Ablauf wie bisher.
         (z. B. „zurück auf Todo“) und mit dem nächsten weitermachen.
       - Im Bericht (Schritt 6) Abschnitt „Director-Plan“ mit derselben
         Tabelle, dem Zeitbudget (Stunden, Kontingent), der Zahl großer und
-        kleiner bzw. mittlerer Einträge, der Reserve und den übersprungenen
+        kleiner bzw. mittlerer Einträge, dem Nachtanteil und den übersprungenen
         Einträgen mit Grund. Die Tabelle hat zusätzlich die Spalten
         | Ergebnis | Aufwand geschätzt → tatsächlich |, die Schritt 6
         ausfüllt: Ergebnis „fertig (<Commit-Hash>)“, „nicht geschafft
@@ -521,7 +521,7 @@ Stand: Ablauf wie bisher.
         Design-Einträge, lässt du den Designer einmal je Lauf die Gruppen
         der Design-Einträge bilden (nach den vier Bausteinen); du stufst
         die Gruppen in den Plan ein, Priorität bleibt deine Entscheidung.
-      - Zeitbudget, Reserve und Rahmenregeln (a)–(g) gelten unverändert; ein
+      - Zeitbudget, Nachtanteil und Rahmenregeln (a)–(g) gelten unverändert; ein
         Designer-Eintrag ist ein Eintrag des Plans wie jeder andere.
 1b. Rückfall: Kann der Director nicht sauber planen (Board nicht lesbar,
    Daten unklar, Fehler, Zeit über 15 Minuten), arbeitet der Lauf mit der
@@ -548,8 +548,8 @@ Stand: Ablauf wie bisher.
       Stand nennen und die Uhrzeit des Wechsels.
    b) Nur bei „Volldampf aktiv“ (bei „pausiert“ und „angemeldet“ gilt alles
       wie ohne Volldampf):
-      - Planen mit voller Kapazität: Die 70–80 %-Vorsicht (Haltung) und die
-        Reserve von einem Drittel (c, Rahmenregel (c)) entfallen. Zuerst die
+      - Planen mit voller Kapazität (ohne Grenze durch den Nachtanteil; die
+        Regel „nur App“ von 8.12.2026 gilt weiter). Zuerst die
         token-intensivsten WERTVOLLEN Einträge nach Nutzen (große Bugs und
         Features mit hohem Nutzen, Reihen-Schritte), danach mittlere und
         kleine nach Nutzen je Aufwand. „Wertvoll“ heißt Nutzen für Nutzer:
@@ -572,7 +572,7 @@ Stand: Ablauf wie bisher.
       - Wochenlimit (Maintainer 18.11.2026, ENTSCHEIDUNGEN.md): Das Skript
         prüft vor jeder Runde; ab 98 % („alle Modelle“) ist Volldampf
         pausiert, bis das Skript den freien Reset des Maintainers erkennt;
-        so lange gelten alle normalen Regeln (Vorsicht, Reserve, 06:30),
+        so lange gelten alle normalen Regeln (Nachtanteil, nur App, 06:30),
         keine neuen Volldampf-Einträge, laufende fertig machen. Nach dem
         freien Reset meldet das Skript wieder „Volldampf aktiv … (…; freier
         Reset …)“ (Soll immer ab Di 01:00): dann wieder b), Ziel ist, bis zum automatischen
@@ -717,17 +717,25 @@ Stand: Ablauf wie bisher.
       git push. Den CI-Lauf für genau diesen Commit abwarten:
       tests/ci-warten.sh HEAD 9 – wartet höchstens 9 Minuten und meldet je Job
       Ergebnis und Dauer; Exitcode 2 heißt „läuft noch“, dann erneut aufrufen.
-      Ein Lauf dauert etwa 60 Minuten, mit Dunkelmodus etwa 90 (erst Linux
-      ~30, danach mac hell ~30 bzw. hell und dunkel ~60; bei Rot unter Linux
-      läuft mac nicht). Der Job windows läuft nicht mehr bei Push.
-      Nach grünem Push-Lauf (Exitcode 0, Linux und mac) den Windows-Lauf
-      starten: gh workflow run test.yml -f ziel=windows --ref main, dann
-      tests/ci-warten.sh --windows HEAD 9 (wie oben erneut aufrufen,
-      solange Exitcode 2; ~19 Minuten). Erst bei Grün weiter mit b) –
-      release.sh verlangt den grünen Windows-Lauf zum Pushstand, ohne ihn
-      kein Release. Rot: wie rote CI behandeln (Schritt 5), nicht
-      veröffentlichen. Kein Release nötig (nichts CI-Auslösendes gepusht):
-      kein Windows-Lauf.
+      Ein Lauf dauert etwa 80 Minuten, mit Dunkelmodus etwa 120 (Linux auf
+      GitHub ~22 und gleichzeitig Windows auf neon ~41, danach mac hell ~38
+      bzw. hell und dunkel ~76; bei Rot unter Linux läuft mac nicht; Plan
+      Prüfzeit, Runde vom 4.12.2026). Der Job windows läuft nicht mehr bei Push.
+      Gleich nach dem git push den Windows-Lauf zum selben Stand starten:
+      gh workflow run test.yml -f ziel=windows --ref main (Plan Prüfzeit
+      Nr. 2, Entscheid Fable 4.12.2026). Er läuft auf neon, während Linux auf
+      GitHub prüft; der Job mac folgt danach von selbst (ein Runner,
+      wait_turn), Mac und Windows laufen weiter nie gleichzeitig. Abwarten:
+      tests/ci-warten.sh --windows HEAD 9 und tests/ci-warten.sh HEAD 9, je
+      erneut aufrufen, solange Exitcode 2. Erst wenn beide Läufe grün sind
+      (je Exitcode 0), weiter mit b); release.sh verlangt den grünen
+      Windows-Lauf zum Pushstand, ohne ihn kein Release. Rot in einem der
+      beiden: wie rote CI behandeln (Schritt 5), nicht veröffentlichen; das
+      Ergebnis des anderen Laufs abwarten und in dieselbe Reparatur nehmen.
+      Ist der Reparatur-Push fertig, bevor der Windows-Lauf des alten Stands
+      endet, diesen abbrechen (gh run cancel) und zum neuen Stand neu
+      starten. Kein Release nötig (nichts CI-Auslösendes gepusht): kein
+      Windows-Lauf.
       Solange ein Lauf läuft, keine eigenen Testläufe auf diesem Mac (auch
       nicht --vm): die Jobs mac und windows laufen hier.
       Nach dem Start eines Wartebefehls im Hintergrund einmal prüfen, dass er
@@ -788,7 +796,11 @@ Stand: Ablauf wie bisher.
       Zeigt ein späterer Lauf derselben Nacht nach deinem Fix die Prüfung grün,
       entsteht kein Eintrag (in derselben Nacht repariert, Entscheidung vom 7.11.2026).
       Kleine, klare Ursache: beheben, mit --only prüfen (Windows-Job: zusätzlich
-      --vm --port 2851), committen, pushen, erneut abwarten. Sonst ist jede
+      --vm --port 2851), committen, pushen, erneut abwarten. War nur die
+      Prüfung falsch und bleibt das Paket bytegleich, gilt statt der Vollrunde
+      die gezielte Reparaturrunde, wenn alle Punkte in docs/release.md
+      „Gezielte Reparaturrunde“ belegt sind (Ablauf dort unter „Umsetzung“;
+      Punkt 4 und 5 als zwei Zeilen im Bericht, ohne sie die Vollrunde). Sonst ist jede
       Rücknahme wegen dieser roten CI ein Nebenzweig-Fall, auch wenn danach der
       Rest veröffentlicht wird (docs/release.md „Rote Änderung auf einen
       Nebenzweig“, Maintainer 18.11.2026): zsh tests/rot-nebenzweig.sh --lauf <id>

@@ -56,6 +56,9 @@ Für alle Stellen und Sitzungen gilt:
   am Board, wer sie braucht, liest dort nach. neon trägt das in AGENTS.md ein und teilt es jeder Sitzung einmal mit.“,
   `ENTSCHEIDUNGEN.md`). Die Antwortregel oben bleibt: Ablehnungen werden immer gemeldet, jede Anfrage bekommt Ergebnis,
   Ablehnung oder Rückfrage.
+- **Nachrichtenkopf:** Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+  Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+  nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
 - **Design-Einträge:** Jeder Eintrag zu Optik und Design geht an den designer; keine andere Sitzung
   setzt einen Design-Eintrag selbst um (Maintainer 15.11.2026, `ENTSCHEIDUNGEN.md`; Karte designer).
 - Eine Stelle committet nur ihre eigenen Dateien laut Karte. Regeländerungen nur mit OK des Maintainers.
@@ -72,6 +75,10 @@ Für alle Stellen und Sitzungen gilt:
   Verlauf oder aus älteren Briefen übernehmen. Zahlen aus Briefen und Berichten vor dem Weitergeben an der Quelle
   prüfen, sonst mit dem Datum des Briefs nennen.
 - Dauerfreigaben A bis D: `docs/dauerfreigaben.md`; im Zweifel wie C.
+- **Wochenbudget** (Maintainer 8.12.2026): Nachtlauf, Tagesroutine und alle von Hand geführten Sitzungen zusammen haben
+  feste Anteile (Zahlen und Endspurt: `docs/alltagsmodus.md` „Wochenbudget und Endspurt“); ist der Anteil der Sitzungen
+  verbraucht, antworten sie bis zum nächsten Morgen nur noch dem Maintainer, geben keine Aufträge weiter, starten keine
+  Agenten und werden geleert.
 
 ## Aufbau
 
@@ -214,7 +221,10 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 - **Einzige Bedingung: grüne Tests.** `release.sh` schreibt die Marke `dist/release-<version>.ok`
   nur nach grünen Tests bzw. vollständig grüner CI desselben Stands; `publish.sh` veröffentlicht ohne
   passende Marke nicht; `SKIP_TESTS=1` erzeugt keine Marke. Die Sperre nicht umgehen; ist ein Test rot,
-  erst beheben. `update_test.py` läuft vor der Marke mit, rot heißt kein Release. Rote Release-CI:
+  erst beheben. `update_test.py` läuft vor der Marke mit, rot heißt kein Release. Ausnahme gezielte
+  Reparaturrunde (Fable 4.12.2026 im Auftrag des Maintainers): Ändert eine Reparatur nur zuvor rote Prüfungen in
+  `tests/halo_test.py` und bleibt das Paket bytegleich, genügen Linux voll und die zuvor roten Prüfungen auf Mac und
+  Windows; Bedingungen in `docs/release.md` „Gezielte Reparaturrunde“. Rote Release-CI:
   Rücknahme nur über `tests/rot-nebenzweig.sh` (`docs/release.md`).
 - **Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release
   (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe am Mi 9.12. ohne seinen
@@ -268,7 +278,8 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
 
 - **Reihenfolge eines Laufs** (Rahmen und Gleichstand; die Reihenfolge im Lauf legt der director fest):
   0. Ein Fehler, der jedes Release verhindert, geht allem vor („Rot bleibt rot“); danach haben Einträge,
-  die die Testzeiten verkürzen, immer höchste Priorität, kein „Wartet auf OK“ (Maintainer 19.11.2026).
+  die die Testzeiten verkürzen, immer höchste Priorität, kein „Wartet auf OK“ (Maintainer 19.11.2026; gilt nicht
+  im Nachtlauf, der seit 8.12.2026 nur App-Einträge plant: `docs/alltagsmodus.md` „Wochenbudget und Endspurt“).
   1. neue bzw. nicht gepushte Commits durchsehen, 2. Liste laden, offene Issues und PRs prüfen, 3. Bugs,
   4. einfache Features, 5. zuletzt Reihen (n/m, nur der nächste Schritt). „Aus einem Guss“ vor neuen
   reinen Funktionen. Doppelte zusammenlegen; „Wartet auf OK“ bleibt liegen. Bereichsfolge global, Mail,
@@ -280,12 +291,15 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
 - **Wünsche und Meldungen von Nutzern** kommen nie sofort ins Board: erst Einschätzung zu Machbarkeit
   und Sinn, Eintrag nach ausdrücklichem OK; gilt auch für Issues. Von Nutzern gemeldete Bugs dürfen
   immer sofort auf die Liste (Entwurf, Todo). Ablauf: Karte comms.
-- **Eigene Bugs/Wünsche des Maintainers** aus dem Gespräch sofort als Entwurf anlegen (Typ, Status
+- **Eigene Bugs/Wünsche des Maintainers zur App** aus dem Gespräch sofort als Entwurf anlegen (Typ, Status
   Todo), nicht nebenbei umsetzen; gehört der Punkt zu einem offenen Eintrag, diesen ergänzen.
-- **Regeländerungen** als Eintrag „Ablauf: …“ mit „Wartet auf OK“ sammeln (Ausnahme: Sicherheit und
-  Datenschutz sofort; ausdrückliche Entscheidung im Gespräch gilt gleich). Sagt der Maintainer zu einem Vorschlag
-  „anlegen“, „eintragen“ oder „ja“, ist das sein OK: Eintrag sofort mit Status Todo und seinem Wortlaut, nicht
-  „Wartet auf OK“. „Wartet auf OK“ nur für Vorschläge, die eine Sitzung von sich aus macht.
+- **Wünsche des Maintainers zu Ablauf, Tests und Betrieb** kommen nicht aufs Board, sondern mit Datum und zuständiger
+  Stelle in `termine.txt` und mit seinem Wortlaut in `ENTSCHEIDUNGEN.md`; der director meldet ihm jeden Punkt einmal als
+  erledigt oder mit Grund als verschoben. Das Board bleibt für die App (Maintainer 8.12.2026).
+- **Regeländerungen**, die eine Sitzung von sich aus vorschlägt, als Eintrag „Ablauf: …“ mit „Wartet auf OK“ sammeln
+  (Ausnahme: Sicherheit und Datenschutz sofort; ausdrückliche Entscheidung im Gespräch gilt gleich). Sagt der Maintainer
+  zu einem Vorschlag „anlegen“, „eintragen“ oder „ja“, ist das sein OK: sein Wortlaut sofort in `ENTSCHEIDUNGEN.md` und
+  als Termin in `termine.txt` (Punkt oben), nicht „Wartet auf OK“.
 - **Status:** In Progress bei Beginn; nach dem Commit Notiz mit Hash („committet, wartet auf
   Push/CI“); Done erst, wenn der Commit auf `main` ist und die CI grün war. **Done heißt immer auch
   archivieren** (`tests/board.sh status <id> done [<Hash>]`). Höchstens drei Einträge in Arbeit je

@@ -249,26 +249,29 @@ zu dividieren und nur vorhandene aufgaben der liste welche mit dem niedrigsten k
 können abzuarbeiten?“, Freigabe „Ja, einspielen und heute starten“): Das Skript liest vor jeder Runde
 das Kontingent und entscheidet allein. Bis zum Soll gelten die Stufen oben (Plan-Runde, Eintragsrunden).
 Liegt die Woche bis zu SPAR_MAX (10) Punkte über dem Soll, ruft es statt Plan- und Eintragsrunden
-höchstens eine Sparmodus-Runde mit dem niedrigsten Modell auf (Rate = Restkontingent abzüglich 15 Punkten
-Reserve für Nachtlauf, Windows, Release und Reparaturen, verteilt auf die Stunden bis zum Reset; begonnen
-wird erst, wenn das seit Tagesbeginn Angesparte die geschätzten Kosten eines Eintrags deckt). Mehr als 10
+höchstens eine Sparmodus-Runde mit dem Sparmodus-Modell auf (seit Maintainer 8.12.2026 Punkt 4 Sonnet statt
+Haiku, bis zu fünf kleine App-Einträge am Tag, die der director vorsortiert hat; sie gehen mit dem Release
+der Nacht hinaus, ohne eigenes Release am Tag; Wortlaut in ENTSCHEIDUNGEN.md). Rate = Restkontingent
+abzüglich der Reserve (Wert in docs/alltagsmodus.md „Sparmodus“; montags entfällt sie bis auf das Ziel
+99 %), verteilt auf die Stunden bis zum Reset; begonnen wird erst, wenn das seit Tagesbeginn Angesparte
+die geschätzten Kosten eines Eintrags deckt. Mehr als 10
 Punkte darüber oder 5-Stunden-Fenster ab 80 %: nichts Neues; das Skript wartet ohne Claude bis zur vollen
 Stunde, liest das Kontingent neu und entscheidet erneut (bis 20:30, Maintainer 12.11.2026). Nach 40 eigenen
 Commits des Laufs (`MAX_COMMITS_TAG`) beginnt er keinen neuen Eintrag.
 
 Sparmodus-Runde („JETZT: Sparmodus-Runde“):
-- Liste laden wie in Schritt 2 (nur „Todo“, ohne „Wartet auf OK“, ohne Heute-schon-bearbeitete). VOR dem
-  Beginn jeden Kandidaten einstufen: „mit dem niedrigsten Modell machbar“ nur, wenn ALLE Bedingungen
+- Kandidaten sind nur die Einträge, die der director für den Sparmodus vorsortiert hat: die Board-Zeilen der
+  Vorrang-Liste (~/halo-nacht/vorrang.txt, ohne „spar:“-Zeilen), in ihrer Reihenfolge, nur „Todo“, ohne
+  „Wartet auf OK“, ohne Heute-schon-bearbeitete. Steht keine Board-Zeile darin: Ergebnis „nichts_passend
+  keine Vorsortierung“. VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen
   gelten, im Zweifel nicht:
-  1. Bug oder Feature mit klarer Beschreibung (Wo, Schritte, Erwartet, Ist) und genau einem Bereich;
-  2. Änderung nur in einer Datei oder an kleinen Textstellen (Texte, Beschriftungen, Maße in CSS, Doku,
-     Tests ergänzen);
-  3. keine Logik in implementation.js über wenige Zeilen, keine Animation, kein Layout über mehrere
-     Spaces, kein Eintrag mit mehreren Fehlversuchen;
-  4. eine vorhandene oder kleine neue Prüfung deckt es ab;
-  5. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Release-Eintrag;
-  6. kein Design-Eintrag (der Designer braucht mindestens Opus).
-- Den ersten passenden Eintrag (Bugs vor Features) wie eine Eintragsrunde bearbeiten, genau einen.
+  1. Eintrag an der App (Fehler oder kleine Funktion) mit klarer Beschreibung (Wo, Schritte, Erwartet,
+     Ist), Ursache benannt, genau ein Bereich;
+  2. Änderung nur in einer Datei;
+  3. eine vorhandene Prüfung deckt es ab; Prüfungen bleiben unverändert;
+  4. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Test-/Betriebs-/Release-Eintrag;
+  5. kein Design-Eintrag (der Designer braucht mindestens Opus).
+- Den ersten passenden Eintrag wie eine Eintragsrunde bearbeiten, genau einen je Runde.
   Kein passender: nichts erfinden, Ergebnis „nichts_passend“. Das beendet den Lauf nicht: das Skript
   wartet bis zur nächsten vollen Stunde und startet dann wieder eine Sparmodus-Runde (bis 20:30); die Runde
   zählt nicht als Eintrag.

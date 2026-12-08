@@ -434,6 +434,54 @@ printf '2026-11-19 06:40:00 Worker worker-1 beendet (Sitzung s, Zweig pruef/w1):
 HALO_LS_VOLLDAMPF=0 HALO_LS_SOLL= lauf
 pruefe "zuletzt: Runde nennt Einträge (zwei + n weitere), Worker seinen Eintrag, ohne Eintrag alter Text, einzel bleibt" \
   '([.zuletzt[] | select(.art == "runde" and (.was | startswith("Nachtlauf"))) | .was] == ["Nachtlauf-Runde 1: Mail: erster Eintrag · Kalender: zweiter Eintrag + 1 weitere"]) and ([.zuletzt[] | select(.art == "worker") | [.was, .einzel]] | sort == [["Worker 1: Chat: Eintrag des Workers","pruef/w1"],["Worker 4: rot","pruef/w4"]])'
+# Ende des Nachtlaufs (orga 5.12.2026): regulär beendet (06:30 erreicht, nichts Machbares mehr, Sechs-Commits-Grenze) → ok,
+# rote CI → fehler, sonst abgebrochen; Release-Version nur, wenn das Protokoll sie nennt. Zeilen wörtlich aus den echten
+# Protokollen ~/halo-nacht/<Tag>.log (Beleg: Tag und Zeile), Runden-Zeilen gekürzt (…) auf die Stelle mit der Version.
+nacht_ende() {   # <Name> <Tag> <erwartetes [was, ergebnis, einzel] als JSON> <Protokollzeilen …>
+  local name=$1 tag=$2 soll=$3; shift 3
+  rm -f $T/n/*.log; print -rl -- "$@" > $T/n/$tag.log
+  HALO_LS_VOLLDAMPF=0 HALO_LS_SOLL= lauf $(TZ=Europe/Vienna date -j -f '%Y-%m-%d %H:%M:%S' "$tag 10:00:00" +%s)
+  pruefe "Nachtlauf-Ende: $name" "[.zuletzt[] | select(.art == \"lauf\") | [.was, .ergebnis, .einzel]] == [$soll]"
+}
+# 2026-12-08.log Z. 6 und 14; v3.44.0 entstand in dieser Nacht (Tag 08:44), das Protokoll nennt die Version nicht → keine Version
+nacht_ende "06:30 erreicht → ok, keine Version ohne Protokollzeile" 2026-12-08 '["Nachtlauf beendet","ok","06:30 erreicht"]' \
+  '2026-12-08 08:47:23 Arbeit beendet: 06:30 erreicht' '2026-12-08 08:48:33 Ende'
+# 2026-12-07.log Z. 8 und 13
+nacht_ende "nichts Machbares mehr (Fortsetzung 1) → ok" 2026-12-07 '["Nachtlauf beendet","ok","nichts Machbares mehr (Fortsetzung 1 ohne neuen Commit)"]' \
+  '2026-12-07 06:16:22 Arbeit beendet: nichts Machbares mehr (Fortsetzung 1 ohne neuen Commit)' '2026-12-07 06:16:38 Ende'
+# 2026-12-05.log Z. 10 und 15
+nacht_ende "nichts Machbares mehr (Fortsetzung 2) → ok" 2026-12-05 '["Nachtlauf beendet","ok","nichts Machbares mehr (Fortsetzung 2 ohne neuen Commit)"]' \
+  '2026-12-05 05:46:49 Arbeit beendet: nichts Machbares mehr (Fortsetzung 2 ohne neuen Commit)' '2026-12-05 05:47:05 Ende'
+# 2026-11-12.log Z. 7 und 12
+nacht_ende "Sechs-Commits-Grenze (6) → ok" 2026-11-12 '["Nachtlauf beendet","ok","Sechs-Commits-Grenze erreicht (6 nicht gepushte Commits)"]' \
+  '2026-11-12 05:15:50 Arbeit beendet: Sechs-Commits-Grenze erreicht (6 nicht gepushte Commits)' '2026-11-12 05:16:16 Ende'
+# 2026-11-17.log Z. 14 und 18
+nacht_ende "Sechs-Commits-Grenze (14) → ok" 2026-11-17 '["Nachtlauf beendet","ok","Sechs-Commits-Grenze erreicht (14 nicht gepushte Commits)"]' \
+  '2026-11-17 08:23:46 Arbeit beendet: Sechs-Commits-Grenze erreicht (14 nicht gepushte Commits)' '2026-11-17 08:23:58 Ende'
+# 2026-11-09.log Z. 7 und 12
+nacht_ende "Sechs-Commits-Grenze laut Fertig-Datei → ok" 2026-11-09 '["Nachtlauf beendet","ok","Ende laut Fertig-Datei: Sechs-Commits-Grenze"]' \
+  '2026-11-09 04:17:26 Arbeit beendet: Ende laut Fertig-Datei: Sechs-Commits-Grenze' '2026-11-09 04:17:50 Ende'
+# 2026-12-01.log Z. 6 und 13
+nacht_ende "rote CI laut Fertig-Datei → fehler" 2026-12-01 '["Nachtlauf beendet","fehler","Ende laut Fertig-Datei: rote CI in Schritt 4"]' \
+  '2026-12-01 05:55:17 Arbeit beendet: Ende laut Fertig-Datei: rote CI in Schritt 4' '2026-12-01 05:56:48 Ende'
+# 2026-11-19.log Z. 10 und 16
+nacht_ende "dreimal ohne Fertig-Datei → abgebrochen" 2026-11-19 '["Nachtlauf beendet","abgebrochen","dreimal ohne Fertig-Datei aufgehört"]' \
+  '2026-11-19 07:37:47 Arbeit beendet: dreimal ohne Fertig-Datei aufgehört' '2026-11-19 07:38:31 Ende'
+# harte Endzeit (tests/nachtlauf.sh „$NACHT_ENDE_TEXT erreicht – nicht mehr fortsetzen“; in keinem Protokoll belegt) → abgebrochen
+nacht_ende "harte Endzeit 08:00 → abgebrochen" 2026-12-08 '["Nachtlauf beendet","abgebrochen","08:00 erreicht – nicht mehr fortsetzen"]' \
+  '2026-12-08 08:00:01 Arbeit beendet: 08:00 erreicht – nicht mehr fortsetzen' '2026-12-08 08:00:30 Ende'
+# 2026-11-30.log Z. 5 (gekürzt), 8 und 13: „Release-Bericht: …-halo.spaces-3.39.0.md“
+nacht_ende "Version aus dem Release-Bericht im Protokoll" 2026-11-30 '["Nachtlauf beendet (Release 3.39.0)","ok","nichts Machbares mehr (Fortsetzung 1 ohne neuen Commit)"]' \
+  '2026-11-30 02:13:52 Runde 1 beendet (Exitcode 0): … Release-Bericht: `~/halo-berichte/2026-11-30-halo.spaces-3.39.0.md` ' \
+  '2026-11-30 02:14:24 Arbeit beendet: nichts Machbares mehr (Fortsetzung 1 ohne neuen Commit)' '2026-11-30 02:14:36 Ende'
+# 2026-11-27.log Z. 7 (gekürzt), 8 und 13: „Release 3.38.1 ist draußen“
+N27=('2026-11-27 04:01:45 Runde 2 beendet (Exitcode 0): … Unverändert gilt: Release 3.38.1 ist draußen. …'
+  '2026-11-27 04:01:45 Arbeit beendet: nichts Machbares mehr (Fortsetzung 1 ohne neuen Commit)' '2026-11-27 04:01:58 Ende')
+nacht_ende "Version „Release x.y.z“ im Protokoll" 2026-11-27 '["Nachtlauf beendet (Release 3.38.1)","ok","nichts Machbares mehr (Fortsetzung 1 ohne neuen Commit)"]' "${N27[@]}"
+# 2026-11-28.log Z. 8 und 13 (nennt keine Version; v3.38.2 entstand in dieser Nacht), davor die Zeilen
+# der Vornacht wie oben (log_zeilen liest Vortag und Tag hintereinander): ihre Version geht nicht auf diese Nacht über
+nacht_ende "Version der Vornacht geht nicht über" 2026-11-28 '["Nachtlauf beendet","ok","nichts Machbares mehr (Fortsetzung 1 ohne neuen Commit)"]' \
+  "${N27[@]}" '2026-11-28 04:03:58 Arbeit beendet: nichts Machbares mehr (Fortsetzung 1 ohne neuen Commit)' '2026-11-28 04:04:13 Ende'
 # ohne Board-Zwischenspeicher und Protokolle: nur Releases
 rm -f $T/d/quellen/board48.json $T/n/*.log; lauf
 pruefe "zuletzt: fehlende Quellen → nur diese Arten fehlen" '[.zuletzt[] | .art] == ["release"]'

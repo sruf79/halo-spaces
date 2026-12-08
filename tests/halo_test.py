@@ -6526,8 +6526,10 @@ def dialog_checks(m, results):
             out.perm = [csOf(fd.getElementById("btnApplyChanges")).backgroundColor, csOf(fd.getElementById("btnAllow")).backgroundColor, frameOf(fr).accent, csOf(fd.getElementById("permissionsText")).color];
             await zu();
             // Benachrichtigung: zwei Häkchen-Gruppen als graue Karten, Zwischenüberschrift grau halbfett
-            cw.gotoPref("paneGeneral"); await ruhig(800);
-            fr = await open(() => cw.gGeneralPane.customizeMailAlert(), "previewText"); fd = fr.contentDocument;
+            // (bis Thunderbird 162 unter General, ab 163 auf der eigenen Seite Notifications)
+            const alertPane = typeof cw.gGeneralPane.customizeMailAlert == "function" ? cw.gGeneralPane : cw.notificationsPane;
+            cw.gotoPref(alertPane == cw.gGeneralPane ? "paneGeneral" : "paneNotifications"); await ruhig(800);
+            fr = await open(() => alertPane.customizeMailAlert(), "previewText"); fd = fr.contentDocument;
             out.alert = frameOf(fr);
             out.alert.boxes = ["subject", "sender", "previewText"].map(id => { const s = csOf(fd.getElementById(id)); return [s.backgroundColor, px(s.borderTopLeftRadius), px(s.borderBottomLeftRadius), Math.round(fd.getElementById(id).getBoundingClientRect().height)]; });
             const head = fd.getElementById("enabledActionsDescription");
@@ -30592,7 +30594,8 @@ Neu
 
     def pref_category_groups():
         # Kategorien in drei Gruppen nach Nutzung, nur durch Abstand getrennt: General, Account Settings, Appearance,
-        # Composition · Privacy & Security, Calendar, Chat · Add-ons and Themes, halo.spaces, Export for Mobile (ganz unten)
+        # (Notifications,) Composition · Privacy & Security, Calendar, Chat · Add-ons and Themes, halo.spaces,
+        # (Beta Features,) Export for Mobile (ganz unten)
         res = m.js(PREFS_OPEN_JS + r"""
           const rows = [...pd.querySelectorAll("#categories > richlistitem.category")].filter(e => e.getBoundingClientRect().height > 0)
             .map(e => { const r = e.getBoundingClientRect(); return [e.id, Math.round(r.top), Math.round(r.bottom)]; });
@@ -30601,6 +30604,12 @@ Neu
         ids = [r[0] for r in res]
         want = ["category-general", "mcCat-paneMcAccounts", "category-appearance", "category-compose", "mcCat-paneMcRules", "category-privacy",
                 "category-calendar", "category-chat", "mcCat-paneMcAddons", "mcCat-paneMcHalo", "category-qrexport"]
+        # ab Thunderbird 163: Notifications an Thunderbirds Platz nach Appearance (erste Gruppe), Beta Features (nur
+        # Beta-Kanal) in der dritten Gruppe vor Export for Mobile
+        if "category-notifications" in ids:
+            want.insert(want.index("category-appearance") + 1, "category-notifications")
+        if "category-beta-features" in ids:
+            want.insert(want.index("category-qrexport"), "category-beta-features")
         gaps = {res[i + 1][0]: res[i + 1][1] - res[i][2] for i in range(len(res) - 1)}
         starts = {"category-privacy", "mcCat-paneMcAddons"}
         ok = (ids == want and all(g >= 12 if k in starts else g <= 6 for k, g in gaps.items()))

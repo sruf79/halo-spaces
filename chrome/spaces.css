@@ -15963,6 +15963,18 @@ tooltip#itemTooltip {
   margin: 0 !important;
 }
 
+/* Today-Pane: über dem Wettersymbol und „Today“ zeigt dieselbe Quickinfo nur
+   eine Zeile Text (.mc-title-tip, implementation.js); dann sieht sie aus wie
+   jeder andere Tooltip (Designvorgaben Abschnitt 4 „Tooltip (alle)“,
+   userChrome.css tooltip:not(#itemTooltip), tooltip.css): Fläche und Rand des
+   Popovers, 4 px oben und unten, 10 px links und rechts. Der mehrzeilige
+   Termin-Tooltip darüber bleibt unverändert */
+tooltip#itemTooltip:has(> .mc-title-tip) {
+  background: var(--mt-popover-bg) !important;
+  border-color: var(--mt-popover-border) !important;
+  padding: 4px 10px !important;
+}
+
 #itemTooltip .tooltipBox {
   padding: 3px 12px !important;
 }

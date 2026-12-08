@@ -14730,6 +14730,17 @@ class CardEnhancer {
         return;
       }
       bar.__mcOrder = true;
+      // Die aktive Kachel zeigt ihr gefülltes Symbol (Datei, userChrome.css „aktiver Bereich“), die übrigen das
+      // eingebaute. Lädt Thunderbird die Datei erst beim Wechsel, bleibt die Kachel ohne Symbol, bis sie geladen ist:
+      // im Test 1–2 Bilder, beim ersten Wechsel in den Kalender neben dessen Aufbau bis zu einer halben Sekunde.
+      // Darum alle gefüllten Symbole gleich laden und geladen halten: ein unsichtbares Element trägt sie als Maske
+      // (gleicher Ladeweg wie an der Kachel, der Bildspeicher liefert sie dann sofort)
+      const preload = d.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      preload.id = "mcTileIconPreload";
+      preload.setAttribute("aria-hidden", "true");
+      preload.style.cssText = "position: fixed; left: -10px; top: -10px; width: 1px; height: 1px; visibility: hidden; pointer-events: none; mask-image: " +
+        ["envelope", "contacts", "calendar", "tasks", "chat", "settings"].map(n => `url("resource://mailcards/icons/${n}-fill.svg")`).join(", ");
+      d.documentElement.append(preload);
       const visible = () => SpacesOrder.current().map(id => d.getElementById(id))
         .filter(b => b && !b.hidden && b.getBoundingClientRect().height > 0);
       let drag = null;
@@ -14909,6 +14920,7 @@ class CardEnhancer {
         bar.removeEventListener("pointercancel", onCancel);
         clearMotion();
         SpacesOrder.reset(w);
+        preload.remove();
         for (const [k, fn] of onSpaceKey) {
           k.removeEventListener("command", fn);
         }

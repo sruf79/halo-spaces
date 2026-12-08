@@ -8014,6 +8014,39 @@ def folder_checks(m, results):
         return ok, f"{res}"
     check("Bereiche-Leiste: Reihenfolge per Ziehen ändern (andere weichen aus), gilt auch für das Menü, Klick öffnet weiter, zurücksetzbar", spaces_reorder, results)
 
+    def spaces_icon_delay():
+        # Kachelwechsel: das Symbol der Kachel ist ab dem ersten Bild als aktiv da, auch beim ersten Wechsel in einen Bereich
+        # und wenn der Bereich danach noch arbeitet (Maintainer 6.12.2026: „dauert es manchmal zu lange bis das symbol der
+        # jeweiligen kachel eingeblendet wird … besonders beim kalender space“). Ursache war das gefüllte Symbol der aktiven
+        # Kachel (eigene Datei), das erst beim Wechsel geladen wurde: bis dahin stand die Kachel leer. Gemessen wird mit
+        # drawSnapshot (frisch gezeichnet wie im nächsten Bild) Bild für Bild nach dem Klick, ob das Symbol Farbe hat; der
+        # Aufbau des Bereichs wird mit 20 Aufgaben zu 25 ms nachgestellt (Kalender mit vielen Terminen, ohne die Vorladung
+        # blieb die Kachel damit ≈ 0,5 s leer). Dazu: alle sechs gefüllten Symbole liegen schon vor dem Wechsel im Bildspeicher
+        step = r"""
+          const id = "%s";
+          const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+          // Anteil der Punkte im Symbolfeld, die sich deutlich von der Ecke (Fläche der Kachel) abheben
+          const ink = async () => { const r = d.getElementById(id).querySelector(":scope > img").getBoundingClientRect();
+            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), 1, "white");
+            cv.width = bm.width; cv.height = bm.height; cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, bm.width, bm.height).data;
+            let n = 0; for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - p[0]) + Math.abs(p[i + 1] - p[1]) + Math.abs(p[i + 2] - p[2]) > 90) n++;
+            return Math.round(n / (p.length / 4) * 100); };
+          const b = d.getElementById(id), t0 = performance.now();
+          let busy = 20; const work = () => { const e = performance.now() + 25; while (performance.now() < e); if (--busy) w.setTimeout(work, 0); };
+          b.click(); w.setTimeout(work, 0);
+          const seen = [];
+          while (performance.now() - t0 < 3000) { if (b.classList.contains("current")) { const v = await ink(); seen.push([Math.round(performance.now() - t0), v]); if (v >= 8) break; } else await takt(5); }
+          await until(() => !busy, 3000); await ruhig(800);
+          return { id, leer: seen.filter(x => x[1] < 8).map(x => x[0]), da: seen.at(-1) };"""
+        m.js("await toMail(); await ruhig(500); return 1;")
+        cache = m.js(r"""const ic = Cc["@mozilla.org/image/tools;1"].getService(Ci.imgITools).getImgCacheForDocument(d);
+          return ["envelope", "contacts", "calendar", "tasks", "chat", "settings"].filter(n => !ic.findEntryProperties(Services.io.newURI(`resource://mailcards/icons/${n}-fill.svg`), d));""")
+        out = [m.js(step % tid) for tid in ("calendarButton", "mailButton", "tasksButton", "addressBookButton", "calendarButton")]
+        m.js("await toMail(); for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); return 1;")
+        ok = cache == [] and all(o and o.get("leer") == [] and (o.get("da") or [0, 0])[1] >= 8 for o in out)
+        return ok, f"nicht geladen: {cache}; {out}"
+    check("Bereiche-Leiste: das Symbol der Kachel steht beim Wechsel sofort da, auch beim ersten Wechsel und während der Bereich aufbaut", spaces_icon_delay, results)
+
     def spaces_number_keys():
         # ⌘1 bis ⌘5 wählen den n-ten Bereich in der Reihenfolge der Leiste – auch mit eigener Reihenfolge und unabhängig
         # davon, in welcher Folge die Bereiche geöffnet wurden (Thunderbird wählt sonst den n-ten Tab)

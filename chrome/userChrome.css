@@ -15655,6 +15655,13 @@ dialog {
 }
 /* Dialog-Knöpfe liegen im Schatten-DOM: extension/parts.css */
 
+/* Konto-Assistenten: Fenstergrund wie bis Thunderbird 162 (-moz-Dialog);
+   Thunderbird 163 macht die Wurzel jedes Fensters mit messenger.css
+   durchsichtig, die Assistenten haben aber keine eigene Fläche */
+:root.wizard-window {
+  background-color: -moz-Dialog !important;
+}
+
 /* Konto-Assistenten (Feed, Newsgruppen, Chat, <wizard> ohne <dialog>): Knöpfe
    flach wie in den Dialogen statt Toolkit-Grau mit Rahmen – dunkel war
    „Cancel“ weiß auf #8F8F9D kaum lesbar. Sie liegen im Schatten-DOM des

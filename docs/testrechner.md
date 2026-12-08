@@ -659,3 +659,15 @@ alter Wert). Jeder neue Punkt in `verlauf.json` trägt zusätzlich `gh_rest` und
 Dezimale, sonst `null`); ältere Punkte ohne die beiden Felder bleiben gültig.
 
 - **Wächter nach einem Neustart** (Maintainer 20.11.2026: „Ich brauche einen automatismus für die beiden wächter damit diese automatisch nach einem reboot gestartet werden“): LaunchAgent `at.halo-spaces.volldampf-waechter` (`~/Library/LaunchAgents/`, `AbandonProcessGroup`, beim Anmelden und alle 10 Minuten) ruft `zsh tests/volldampf.sh sicher` auf: ist die Volldampf-Regelzeile aktiv, werden fehlende Auslastungs- und Zwischen-Release-Wächter gestartet (Protokoll `~/Library/Logs/halo-volldampf-waechter.log`), sonst geschieht nichts. Nach einem Mac-Neustart also nichts von Hand tun.
+
+## Wecker (`wecker_pruefen` in `tests/lauf-hilfen.zsh`, Prüfschritt des Leitstands alle 5 Minuten)
+
+Schalter `~/halo-nacht/wecker.txt` (`aus` | `trocken` | `an`), Protokoll `~/halo-nacht/wecker.log`, Vermerke vor dem Senden in
+`~/halo-nacht/wecker-stand.tsv`. Termine für neon (Umbau 8.12.2026, Auftrag des Maintainers): Jeder offene Termin in
+`~/halo-nacht/termine.txt` mit Sitzung `neon` wird zu seiner Zeit (bis 24 Std. danach) mit Zeit und Text direkt in neons
+tmux-Fenster `halo-neon` getippt (`wecker_tippen`, Startart tmux von `tests/mac-remote-control.sh`; fehlt das Fenster,
+ersatzweise `an_neon`), rund um die Uhr, auch im Nachtlauf, ohne Ruhezeiten. War neon dabei beschäftigt, nach 5 Minuten
+erneut, höchstens dreimal je Termin; 5 Minuten nach dem dritten noch offen → einmal Meldung an den director. Der Anstoß
+verlangt: nicht ausführbar → Termin mit neuer Uhrzeit und Grund verschieben (`termin_abhaken … "entfällt verschoben auf …"`
+und `termin_eintragen`), nicht offen lassen. Weckrufe des directors, Schweige-Wächter und Sparmodus-Hinweis wie bisher
+(diese mit Ruhe 21:30–09:00). Prüfen: `zsh tests/wecker_test.zsh` (tmux-Attrappe über `HALO_TMUX`).

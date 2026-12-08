@@ -1570,14 +1570,25 @@ class EnhancerMailliste {
       }
     };
 
-    let pending = false, countTimer = 0;
-    const run = () => {
+    // stopped: aufgeräumt – ein danach noch fälliger Bildwechsel (Änderung kurz vor dem Ausschalten) darf den
+    // Beobachter nicht wieder anmelden; sonst bauten nach Aus- und Einschalten zwei Beobachter bei jeder
+    // geänderten Zahl je einmal neu auf (in der CI belegt)
+    let pending = false, countTimer = 0, cause = "", stopped = false;
+    // für die Prüfung „Ordnerliste: Zahlen …“: welcher Beobachter (je Einrichtung eine Nummer) auf welchem Weg
+    // (gesammelte Zahl bzw. sonstige Änderung mit ihrem Auslöser) neu aufgebaut hat – die letzten 20
+    const inst = tree.__mcApplyInst = (tree.__mcApplyInst || 0) + 1;
+    const run = how => {
+      if (stopped) {
+        return;
+      }
       pending = false;
       win.clearTimeout(countTimer);
       countTimer = 0;
       observer.disconnect();
       try {
         tree.__mcApplyCount = (tree.__mcApplyCount || 0) + 1; // für die Prüfung „Ordnerliste: Zahlen …“
+        (tree.__mcApplyLog ||= []).push(`${inst} ${how}${how == "bild" ? " " + cause : ""}`);
+        tree.__mcApplyLog.splice(0, tree.__mcApplyLog.length - 20);
         apply();
       } catch (e) {
         log("decorateFolders error", e);
@@ -1598,11 +1609,17 @@ class EnhancerMailliste {
         return;
       }
       if (onlyCounts(records)) {
-        countTimer ||= win.setTimeout(run, 1000);
+        countTimer ||= win.setTimeout(() => run("zahl"), 1000);
         return;
       }
       pending = true;
-      win.requestAnimationFrame(run);
+      // Auslöser für die Prüfung: erste Änderung außerhalb der Zahlen (Element, Art, erstes neues bzw. entferntes Kind)
+      const rec = records.find(r => !(r.target.nodeType == 1 ? r.target : r.target.parentElement)?.closest?.(COUNTS));
+      const el = rec && (rec.target.nodeType == 1 ? rec.target : rec.target.parentElement);
+      const nd = n => n && (n.id || n.nodeName);
+      cause = rec ? `${el?.localName}${el?.id ? "#" + el.id : el?.classList?.length ? "." + el.classList[0] : ""} ${rec.type}` +
+        `${rec.addedNodes?.length ? " +" + nd(rec.addedNodes[0]) : ""}${rec.removedNodes?.length ? " -" + nd(rec.removedNodes[0]) : ""}` : "";
+      win.requestAnimationFrame(() => run("bild"));
     });
     try {
       apply();
@@ -1671,12 +1688,14 @@ class EnhancerMailliste {
     win.addEventListener("unload", () => MailServices.mailSession.RemoveFolderListener(starListener), { once: true });
     this.countStarred(() => apply());
     this.addWinRestorer(win, () => {
+      stopped = true;
       top?.removeEventListener("activate", syncActive);
       top?.removeEventListener("deactivate", syncActive);
       doc.documentElement.removeAttribute("mc-inactive");
       observer.disconnect();
       win.clearTimeout(countTimer);
       delete tree.__mcApplyCount;
+      delete tree.__mcApplyLog;
       undrag();
       Services.prefs.removeObserver(ACCOUNTS_ORDERED_PREF, orderedObs);
       tree.removeAttribute("mc-accounts-ordered");

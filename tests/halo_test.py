@@ -15245,6 +15245,8 @@ def server_checks(m, results):
               mo.disconnect();
               out.badge = badge;
               out.applies = (tree.__mcApplyCount || 0) - before;
+              // je Neuaufbau: Beobachter-Nummer, Weg (zahl = gesammelt, bild = sonstige Änderung mit Auslöser)
+              out.why = out.applies > 0 ? (tree.__mcApplyLog || []).slice(-out.applies) : [];
               out.counted = typeof tree.__mcApplyCount == "number";
               FU.invalidate(false);
               // eigenen lokalen Ordner wieder entfernen (spätere Prüfungen erwarten leere „Lokale Ordner“)
@@ -15256,7 +15258,9 @@ def server_checks(m, results):
                   and "Angebot Tuer" not in res["bar"]
                   and res.get("shown") in ("srv-follow@example.invalid", "srv-follow-tor@example.invalid") and res.get("gone") and res.get("goneMs", 99999) < 5000
                   and "Angebot Tuer" not in (res.get("after") or "") and res.get("counted") and res.get("badge", 0) >= 5
-                  and res.get("applies", 99) <= 2 + res.get("toggleMs", 0) // 1000 and res.get("cleaned"))
+                  and res.get("applies", 99) <= 2 + res.get("toggleMs", 0) // 1000 and res.get("cleaned")
+                  # nur ein Beobachter baut die Ordnerliste neu auf (zwei zählten jede Änderung doppelt)
+                  and len({x.split()[0] for x in res.get("why", [])}) <= 1)
             return ok, f"{res}"
         check("Testkonto: Nachfassen – Antwort in anderem Ordner (per Filter verschoben) zählt, Suche im Hintergrund, gelöschte Mail verschwindet sofort aus dem Hinweis; Ordnerliste: geänderte Ungelesen-Zahl baut die Liste höchstens einmal je Sekunde neu auf", follow_up_folders, results)
 

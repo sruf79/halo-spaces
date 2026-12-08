@@ -10123,8 +10123,15 @@ class CardEnhancer {
               // (rechts der Suche bis zur Kante der Details, z. B. der Today-Knopf
               // bei geschlossener Today-Pane – nicht die Today-Pane selbst)
               const tail = Math.max(0, dr.right - sr.right);
+              // „+“ an seinem Platz an der Kante (Anfang = edge), nicht dort, wo es gerade steht: Ist die Zeile eng,
+              // drückt das Suchfeld „+“ nach links, je nachdem, ob es gerade als Lupe festgehalten ist. Mit dem
+              // gemessenen Platz hing die Mindestbreite daran (Suchfeld → „+“ → Mindestbreite → Kante der Liste →
+              // Platz des Suchfelds → Lupe) und kam nicht zur Ruhe – die Vorberechnung beim Ausblenden der Today-Pane
+              // endete auf einem anderen Maß als das Nachmessen danach, „+“, Aktionen und Suchfeld rückten am Ende nach
+              // (Linux-CI, Aufgaben 1200 px: 7 bis 9 px)
+              const plRight = edge + pl.width;
               // (mindestens 300 px wie beim Ziehen: Platz für die Knöpfe über der Aufgabe)
-              const need = Math.max(300, Math.ceil(pl.right + reserve - dr.left + 40 + tail + 6));
+              const need = Math.max(300, Math.ceil(plRight + reserve - dr.left + 40 + tail + 6));
               if (Math.abs((parseFloat(d.documentElement.style.getPropertyValue("--mc-task-details-min")) || 0) - need) >= 1) {
                 d.documentElement.style.setProperty("--mc-task-details-min", `${need}px`);
               }

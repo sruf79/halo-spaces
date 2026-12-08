@@ -381,7 +381,7 @@ try:
 except OSError:
     print("Budget: verbraucht/Budget nicht lesbar (budget.conf fehlt)"); sys.exit()
 satz = "UMBAU" if os.environ.get("MB_UMBAU") else "ALLTAG"
-b = {t: k.get(satz + "_" + t) for t in ("NACHT", "TAG", "FABLE", "RESERVE")}
+b = {t: k.get(satz + "_" + t) for t in ("NACHT", "TAG", "FABLE", "SITZUNGEN", "RESERVE")}
 if None in (b["NACHT"], b["TAG"], b["RESERVE"]):
     print("Budget: verbraucht/Budget nicht lesbar (Schlüssel fehlen in budget.conf)"); sys.exit()
 W = ZoneInfo("Europe/Vienna"); UTC = dt.timezone.utc
@@ -402,8 +402,9 @@ def teil(name, werte, budget):
     return s + (" (%d von %d gelesen)" % (len(g), len(werte)) if len(g) < len(werte) else "")
 n = sum(w for w in nacht if w is not None); t = sum(w for w in tag if w is not None)
 kw = os.environ.get("MB_KW") or ""
-rb = (b["FABLE"] or 0) + b["RESERVE"]
-rname = "Fable und Reserve" if b["FABLE"] else "Reserve"
+# Sitzungen von Hand haben seit Maintainer 8.12.2026 Punkt 1 einen eigenen Anteil (ALLTAG_SITZUNGEN); er steckt im Rest
+rb = (b["FABLE"] or 0) + (b["SITZUNGEN"] or 0) + b["RESERVE"]
+rname = " und ".join([n for n, w in (("Fable", b["FABLE"]), ("Sitzungen", b["SITZUNGEN"])) if w] + ["Reserve"])
 rest = ("Rest %d/%d (%s)" % (max(0, int(kw) - n - t), rb, rname)) if kw else "Rest ?/%d (%s)" % (rb, rname)
 print("Budget %s: verbraucht/Budget: %s, %s, %s" % ("Umbau-Woche" if satz == "UMBAU" else "Alltag",
       teil("Nacht", nacht, b["NACHT"]), teil("Tag", tag, b["TAG"]), rest))

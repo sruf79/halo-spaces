@@ -8485,21 +8485,26 @@ const CSS = `
   height: 62%;
   object-fit: contain;
 }
-/* Suchtreffer gelb hinterlegt wie in Apple Mail (markHits) */
+/* Suchtreffer gelb hinterlegt wie in Apple Mail (markHits): deckende Fläche,
+   eckig, über die volle Zeilenhöhe (die Fläche eines Inline-Elements deckt nur
+   die Schrifthöhe, etwa 1.2em; padding-block füllt bis zur Zeilenhöhe, ohne die
+   Zeile zu verschieben), 1 px seitlich, jedes Wort einzeln (markRanges); gleiche
+   Werte in den Aufgaben-Karten (spaces.css) */
 #threadTree tr[is="thread-card"] mark.mc-hit {
-  background: rgba(255, 214, 10, 0.45);
+  --mt-hit: #F4F0C1;
+  background: var(--mt-hit);
   color: inherit;
-  border-radius: 3px;
-  padding: 0 1px;
+  border-radius: 0;
+  padding: max(0px, (1lh - 1.2em) / 2) 1px;
   margin: 0 -1px;
 }
 @media (prefers-color-scheme: dark) {
   #threadTree tr[is="thread-card"] mark.mc-hit {
-    background: rgba(255, 214, 10, 0.35);
+    --mt-hit: #686748;
   }
 }
 #threadTree tr[is="thread-card"].selected mark.mc-hit {
-  background: rgba(255, 255, 255, 0.3);
+  --mt-hit: rgba(255, 255, 255, 0.3);
 }
 #threadTree tr[is="thread-card"] .mc-preview {
   font-size: calc(12px * var(--mt-font-scale, 1));

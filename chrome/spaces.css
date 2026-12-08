@@ -2050,19 +2050,21 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   box-shadow: 0 0 0 2px var(--mt-selection);
 }
 
-/* Suchtreffer gelb hinterlegt wie in der Mail (markHits) */
+/* Suchtreffer gelb hinterlegt wie in der Mail (markHits, gleiche Werte wie
+   dort in implementation.js): deckend, eckig, volle Zeilenhöhe, 1 px seitlich,
+   jedes Wort einzeln */
 .mc-tc mark.mc-hit {
-  --mt-hit: rgba(255, 214, 10, 0.45);
+  --mt-hit: #F4F0C1;
   background: var(--mt-hit);
   color: inherit;
-  border-radius: 3px;
-  padding: 0 1px;
+  border-radius: 0;
+  padding: max(0px, (1lh - 1.2em) / 2) 1px;
   margin: 0 -1px;
 }
 
 @media (prefers-color-scheme: dark) {
   .mc-tc mark.mc-hit {
-    --mt-hit: rgba(255, 214, 10, 0.35);
+    --mt-hit: #686748;
   }
 }
 

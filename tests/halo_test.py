@@ -26731,6 +26731,14 @@ Neu
         return ok, f"{res}"
     check("Aufgaben: Kartenansicht nach Entwurf I (Streifen der Liste links, Titel, Fortschrittsstrich rechts mit „n %“, Datum/Ort/Beschreibung/Kategorien darunter, kein Kreis, Auswahl als Rahmen), Kontextmenü mit „Edit Task…“ ganz oben, Tabelle zeigt Thunderbirds Liste", task_cards, results)
 
+    def hit_look_ok(look, sel=True):
+        # Treffer-Markierung wie die Vorlage (Mail- und Aufgaben-Karten gleich): deckend #F4F0C1, dunkel #686748, Radius 0,
+        # 1 px seitlich, Höhe = Zeilenhöhe (±1 px, Schriftmaße je System); gewählte Mail-Karte weiß 30 %
+        want = "rgb(104, 103, 72)" if look.get("dark") else "rgb(244, 240, 193)"
+        return (look.get("bg") == want and look.get("radius") == "0px" and look.get("padX") == "1px"
+                and look.get("lh") and abs((look.get("h") or 0) - look["lh"]) <= 1
+                and (not sel or look.get("selected") == "rgba(255, 255, 255, 0.3)"))
+
     def task_search_hits():
         # Suchfeld oben filtert die Aufgaben; die Treffer in Titel, Ort, Notiz und Kategorie sind wie in der Mail gelb
         # hinterlegt (auch, wenn sich beim Weitertippen die Treffermenge nicht ändert), nach dem Leeren keine Markierung
@@ -26752,7 +26760,10 @@ Neu
             await type("gelbtreff"); await bis(() => marks().length >= 2, "Markierung", 4000);
             out.first = marks();
             const mk = card().querySelector("mark.mc-hit");
-            out.bg = w.getComputedStyle(mk).backgroundColor; out.title = card().querySelector(".mc-tc-title").textContent;
+            const cs = w.getComputedStyle(mk), r = mk.getBoundingClientRect();
+            out.look = { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius, padX: cs.paddingLeft, h: +r.height.toFixed(1),
+              lh: parseFloat(w.getComputedStyle(mk.parentNode).lineHeight), dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+            out.title = card().querySelector(".mc-tc-title").textContent;
             await type("gelbtreffer"); await bis(() => marks().every(x => x[1].length == 11), "Markierung länger", 4000);
             out.second = marks();
             await type(""); await bis(() => card() && !marks().length, "ohne Markierung", 4000);
@@ -26762,9 +26773,8 @@ Neu
             try { await c.deleteItem(saved); } catch {}
           }
           return out;""")
-        bg = res.get("bg") or ""
         ok = (["mc-tc-title", "Gelbtreff"] in (res.get("first") or []) and ["mc-tc-note", "Gelbtreff"] in (res.get("first") or [])
-              and res.get("title") == "Halo Gelbtreffer Einkauf" and "255, 214, 10" in bg
+              and res.get("title") == "Halo Gelbtreffer Einkauf" and hit_look_ok(res.get("look") or {}, sel=False)
               and len(res.get("second") or []) >= 2 and res.get("cleared") == 0)
         return ok, f"{res}"
     check("Aufgaben: Suchtreffer in den Karten gelb hinterlegt wie in der Mail, beim Weitertippen nachgeführt, nach dem Leeren weg", task_search_hits, results)
@@ -27535,6 +27545,22 @@ Neu
             fire("search", term);
             await until(() => a3.gDBView?.rowCount == 1 && card() && !a3.document.documentElement.hasAttribute("mc-search-stage"), 8000); await ruhig(600);
             out[key] = { rows: a3.gDBView?.rowCount, sender: card()?.querySelector(".sender")?.textContent, senderMarks: marks(".sender"), subjectMarks: marks(".subject") };
+            if (key == "subject") {
+              // Aussehen wie die Vorlage: deckend #F4F0C1 (dunkel #686748), eckig, über die volle Zeilenhöhe, 1 px seitlich;
+              // auf der gewählten Karte weiß 30 %
+              const mk = card()?.querySelector(".subject mark.mc-hit"), cs = mk && a3.getComputedStyle(mk), r = mk?.getBoundingClientRect();
+              const lh = mk && parseFloat(a3.getComputedStyle(mk.parentNode).lineHeight);
+              out.look = { bg: cs?.backgroundColor, radius: cs?.borderTopLeftRadius, padX: cs?.paddingLeft, h: r && +r.height.toFixed(1), lh,
+                dark: a3.matchMedia("(prefers-color-scheme: dark)").matches };
+              if (__SHOT__ && card()) {
+                const b = card().getBoundingClientRect();
+                const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(b.left, b.top, b.width, b.height), 2, "white");
+                const cv = a3.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                cv.getContext("2d").drawImage(bm, 0, 0); out.png = cv.toDataURL("image/png").split(",")[1];
+              }
+              a3.gDBView.selection.select(0); await ruhig(400);
+              out.look.selected = card()?.classList.contains("selected") && a3.getComputedStyle(card().querySelector(".subject mark.mc-hit")).backgroundColor;
+            }
             if (key == "full") {
               // Vorschau kommt erst nach dem Zeichnen der Karte (erste Suche nach neuer Mail, unter Linux die Regel):
               // der Nachtrag der Vorschau markiert neu und darf den Namen nicht verlieren
@@ -27547,13 +27573,15 @@ Neu
           fire("autocomplete", ""); await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage") && a3.gFolder?.name == "Adresssuche", "zurück im Ordner Adresssuche", 5000); await ruhig(800);
           const hs = [...f.messages]; if (hs.length) f.deleteMessages(hs, null, true, false, null, false);
           out.visibility = d.visibilityState;
-          return out;""".replace("__ADDON__", ADDON_ID))
+          return out;""".replace("__ADDON__", ADDON_ID).replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
         if res["visibility"] != "visible":
             return True, f"Testfenster verdeckt – Markierung braucht gezeichnete Karten, übersprungen {res}"
+        look = res.get("look") or {}
+        save_shots({"karte": res.pop("png", None)}, "suche-treffer", look.get("dark"))
         name = ["Christian", "Brandst\u00e4tter"]
         ok = (res["full"]["senderMarks"] == name and res["late"]["senderMarks"] == name and res["late"]["preview"] and res["part"]["senderMarks"] == name
               and res["subject"]["senderMarks"] == [] and res["subject"]["subjectMarks"] == ["Projektplan"]
-              and res["full"]["subjectMarks"] == [])
+              and res["full"]["subjectMarks"] == [] and hit_look_ok(look))
         return ok, f"{res}"
     check("Suche: Adresse markiert den angezeigten Namen des Absenders ganz, Wort für Wort", mail_search_address, results)
 

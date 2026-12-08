@@ -60,6 +60,9 @@ test("Suchtreffer: Name ganz, Wort für Wort, wenn der Begriff nur auf die Adres
   assert.deepEqual(teile("Ihre Rechnung", "rechnung", []), ["Rechnung"]);
   assert.deepEqual(teile("Ihre Rechnung", "rechnung", ["", null]), ["Rechnung"]);
   assert.deepEqual(teile("Anna Berg", "x@y", ["Nicht da"]), []);
+  // wörtlicher Treffer über mehrere Wörter: jedes Wort einzeln, der Leerraum bleibt frei
+  assert.deepEqual(teile("Re: Projektplan  Quartal 4", "projektplan  quartal", []), ["Projektplan", "Quartal"]);
+  assert.deepEqual(teile("Anna Berg", "a b", []), ["a", "B"]);
 });
 
 // Vorschlagsmenü der Mail-Suche (api/suchvorschlag.js)

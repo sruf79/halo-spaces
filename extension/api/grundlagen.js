@@ -301,20 +301,24 @@ function hitRanges(text, needle) {
   return ranges;
 }
 
-// Zu markierende Stellen in text: die Fundstellen von needle (klein
+// Zu markierende Stellen in text, jede Wort für Wort (Leerraum bleibt frei,
+// wie in Apple Mail): die Fundstellen von needle (klein
 // geschrieben) und dazu jeder Name aus wholes ganz, Wort für Wort (die
 // Lücken bleiben frei). So wird wie in Apple Mail der angezeigte Name
 // markiert, wenn der Suchbegriff nur auf die nicht sichtbare Adresse passt.
 // Sortiert, Überlappungen zusammengelegt
 function markRanges(text, needle, wholes = []) {
-  const ranges = hitRanges(text, needle);
+  const ranges = [];
+  // jede Fundstelle Wort für Wort: Leerraum innerhalb bleibt ungefärbt
+  const words = ([at, to]) => {
+    for (const word of text.slice(at, to).matchAll(/\S+/g)) {
+      ranges.push([at + word.index, at + word.index + word[0].length]);
+    }
+  };
+  hitRanges(text, needle).forEach(words);
   for (const whole of wholes) {
     const name = (whole || "").trim().toLowerCase();
-    for (const [at, to] of name ? hitRanges(text, name) : []) {
-      for (const word of text.slice(at, to).matchAll(/\S+/g)) {
-        ranges.push([at + word.index, at + word.index + word[0].length]);
-      }
-    }
+    (name ? hitRanges(text, name) : []).forEach(words);
   }
   ranges.sort((a, b) => a[0] - b[0]);
   const merged = [];

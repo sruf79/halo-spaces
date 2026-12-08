@@ -175,6 +175,18 @@ kopien_abschluss() {
   return 0
 }
 
+# Werkzeug-Stand (tests/werkzeug-stand.zsh, Maintainer 7.12.2026): Version und Prüfsumme der Programme mit macOS-Freigabe
+# nach ~/halo-nacht/werkzeug-stand.tsv; eine Änderung schreibt dort „Berechtigung neu freigeben: …“ (Morgenbrief, Grund e).
+# Ausgabe nur ins Protokoll; höchstens 60 Sekunden, ein Fehler bricht nie ab.
+werkzeug_abschluss() {
+  local wz=$REPO/tests/werkzeug-stand.zsh aus
+  [[ -r $wz ]] || { log "Werkzeug-Stand: $wz fehlt"; return 0 }
+  if (( $+commands[perl] )); then aus=$(perl -e '$t = shift; $p = fork; if (!$p) { setpgrp(0, 0); exec @ARGV; exit 127 } $SIG{ALRM} = sub { kill "KILL", -$p; exit 124 }; alarm $t; waitpid($p, 0); exit($? >> 8)' 60 zsh $wz </dev/null 2>&1)
+  else aus=$(zsh $wz </dev/null 2>&1); fi
+  log "${${aus//$'\n'/ | }:-Werkzeug-Stand: ohne Ausgabe beendet}"
+  return 0
+}
+
 if [[ -n $TROCKEN ]]; then
   # Probelauf: Protokoll in eine Wegwerf-Datei (die echte würde der CI-Wächter als Nachtfenster lesen),
   # Beginn der Nacht = heute 01:30
@@ -287,6 +299,7 @@ else
   notbericht "übersprungen" "nichts zu tun: $GRUND"
   aufraeumen_abschluss
   ci_abschluss
+  werkzeug_abschluss
   log "Ende"
   exit 0
 fi
@@ -430,6 +443,7 @@ aufraeumen_abschluss
 ci_abschluss
 rot_abschluss
 kopien_abschluss
+werkzeug_abschluss
 log "Ende"
 push "Nachtlauf $TAG: $KURZ – Bericht ~/halo-berichte/$TAG-nachtlauf.md"
 exit 0

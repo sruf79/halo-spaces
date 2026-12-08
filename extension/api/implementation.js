@@ -2166,7 +2166,9 @@ function fitShortMessage(target) {
         }
         const avail = box.getBoundingClientRect().height - others;
         const body = mp.contentDocument.body;
-        const need = Math.ceil(Math.max(body?.scrollHeight || 0, body?.getBoundingClientRect().bottom || 0)) + 16;
+        // (Höhe im Mailtext in dessen Pixeln; mit Zoom der Mailansicht sind die im Fenster um den Zoomfaktor größer)
+        const zoom = (mp.contentWindow?.devicePixelRatio || 1) / (win.devicePixelRatio || 1);
+        const need = Math.ceil(Math.max(body?.scrollHeight || 0, body?.getBoundingClientRect().bottom || 0) * zoom) + 16;
         if (need > 0 && need < avail - 24) {
           if (mp.style.height != `${need}px`) {
             mp.style.setProperty("flex", "none");

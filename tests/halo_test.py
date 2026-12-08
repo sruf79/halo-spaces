@@ -4659,6 +4659,29 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Anhänge: Kopfzeile als leise Überschrift, „Save All“ als leiser grauer Hinweis (in Ruhe ohne Fläche, unter der Maus Kapsel mit Trennstrich) und ⌄ zum Menü; kurze Mail: Liste direkt unter dem Text", attachment_header, results)
 
+    def attachment_zoom():
+        # kurze Text-Mail mit Anhängen: bei jeder Zoomstufe der Mailansicht steht die Anhangsliste im gleichen Abstand
+        # direkt unter dem Text (Maintainer 4.12.2026: „springt die position des attachments am unteren ende der email bei
+        # jeder zoom stufe“); Abstand = Oberkante der Liste minus Unterkante des Textes in Fensterpixeln
+        res = m.js(READING_JS + r"""
+          const doc = await showMail("Halo Anhänge");
+          const mp = doc.getElementById("messagepane"), view = doc.getElementById("attachmentView");
+          const gap = () => { const z = mp.browsingContext.fullZoom || 1, b = mp.contentDocument.body;
+            return Math.round(view.getBoundingClientRect().top - (mp.getBoundingClientRect().top + b.getBoundingClientRect().bottom * z)); };
+          const out = [];
+          try {
+            for (const z of [1, 1.2, 1.5, 2, 0.8, 1]) {
+              mp.browsingContext.fullZoom = z;
+              await ruhig(400); await stabil(gap, 3000);
+              out.push([z, gap()]);
+            }
+          } finally { mp.browsingContext.fullZoom = 1; await ruhig(300); }
+          return out;""")
+        gaps = [g for _, g in res] if isinstance(res, list) else []
+        ok = len(gaps) == 6 and all(0 <= g <= 40 for g in gaps) and max(gaps) - min(gaps) <= 4
+        return ok, f"{res}"
+    check("Anhänge: kurze Text-Mail behält bei jeder Zoomstufe den Abstand der Anhangsliste direkt unter dem Text", attachment_zoom, results)
+
     def no_quick_reply():
         # Schnellantwort entfernt (Entscheidung Maintainer 29.10.2026): kein Feld unter der Mail, keine Einstellung,
         # die alte Einstellung früherer Fassungen ist gelöscht

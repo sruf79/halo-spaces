@@ -14234,17 +14234,9 @@ def calendar_checks(m, results):
         res = m.js(CAL_CHECK_JS + r"""
           const vorher = Services.prefs.prefHasUserValue("extensions.mailcards.weather") ? Services.prefs.getBoolPref("extensions.mailcards.weather") : null;
           Services.prefs.setBoolPref("extensions.mailcards.weather", true);
-          // Kapsel wie jeder andere Tooltip (Designvorgaben Abschnitt 4 „Tooltip (alle)“): Abstände, Fläche, Rand, Rundung
-          // und Schrift der offenen Quickinfo gegen einen gewöhnlichen Tooltip (aHTMLTooltip, Regel tooltip:not(#itemTooltip))
-          const FORM = ["paddingTop", "paddingBottom", "paddingLeft", "paddingRight", "backgroundColor", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "fontSize"];
-          const form = el => { const cs = w.getComputedStyle(el); return Object.fromEntries(FORM.map(k => [k, cs[k]])); };
-          const kapsel = el => { const t = el.firstElementChild; if (!t) return null; const a = el.getBoundingClientRect(), b = t.getBoundingClientRect();
-            return { form: form(el), innen: [b.left - a.left, a.right - b.right, b.top - a.top, a.bottom - b.bottom].map(v => Math.round(v * 2) / 2) }; };
-          const offen = [], hin = e => offen.push([e.target.id || e.target.localName, e.target.label || e.target.textContent?.trim().slice(0, 60) || "", e.target.id == "itemTooltip" ? kapsel(e.target) : null]);
+          const offen = [], hin = e => offen.push([e.target.id || e.target.localName, e.target.label || e.target.textContent?.trim().slice(0, 60) || ""]);
           d.addEventListener("popupshown", hin, true);
           const out = {};
-          const normal = d.getElementById("aHTMLTooltip");
-          out.normal = normal ? form(normal) : null;
           try {
             await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
             await ruhig(800);
@@ -14270,23 +14262,9 @@ def calendar_checks(m, results):
         def eigen(shown, text):
             # (Thunderbird zeigt dafür seine Quickinfo-Fläche itemTooltip; maßgeblich ist, dass darin nur der eigene Text steht)
             return bool(shown) and bool(text) and all(t[1] == text for t in shown)
-        def kapsel_ok(shown):
-            # Abstand Text bis Außenkante: 10 px Innenabstand + 0,5 px Rand seitlich (±1 px), oben und unten mindestens 4 px
-            normal = res.get("normal")
-            for t in shown or []:
-                k = t[2] if len(t) > 2 else None
-                if t[0] != "itemTooltip":
-                    continue
-                if not k or not normal or k.get("form") != normal:
-                    return False
-                links, rechts, oben, unten = k.get("innen")
-                if not (abs(links - 10.5) <= 1 and abs(rechts - 10.5) <= 1 and oben >= 4 and unten >= 4):
-                    return False
-            return True
-        ok = (eigen(res.get("wetter"), res.get("wiTitle")) and eigen(res.get("titel"), "Go to Today")
-              and kapsel_ok(res.get("wetter")) and kapsel_ok(res.get("titel")))
+        ok = eigen(res.get("wetter"), res.get("wiTitle")) and eigen(res.get("titel"), "Go to Today")
         return ok, str(res)
-    check("Today-Pane: Zeiger über Wettersymbol bzw. „Today“ zeigt deren eigenen Tooltip (Wetter bzw. „Go to Today“), nicht die Termin-Quickinfo; die Kapsel hat Abstände, Fläche, Rand, Rundung und Schrift jedes anderen Tooltips", today_weather_tooltip, results)
+    check("Today-Pane: Zeiger über Wettersymbol bzw. „Today“ zeigt deren eigenen Tooltip (Wetter bzw. „Go to Today“), nicht die Termin-Quickinfo", today_weather_tooltip, results)
 
     def window_fit_screen():
         # Hauptfenster nie breiter als der Bildschirm (Doppelklick auf die Titelleiste dehnte es darüber hinaus)

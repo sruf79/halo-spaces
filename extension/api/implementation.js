@@ -9145,6 +9145,7 @@ class CardEnhancer {
               }
               if (url.startsWith("about:message")) {
                 this.hookHeaderAvatar(doc);
+                this.hookAddressSearch(doc);
                 hookFindbarDone(doc);
                 hookMessageScrollEdge(doc);
               }

@@ -28259,6 +28259,57 @@ Neu
         return ok, f"{res}"
     check("Kontakte: „Search“ am Kontakt sucht im Mail-Space über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt", contact_search, results)
 
+    def address_search():
+        # Adressmenü im Mailkopf: „Search for <Name>“ vor „Send Message To“ sucht wie „Search“ am Kontakt
+        # alle Mails von und an die Adresse über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt
+        res = m.js(READING_JS + r"""
+          const addr = "paula@example.invalid";
+          if (!root.containsChildNamed("AdressSuche")) { root.createSubfolder("AdressSuche", null); await bis(() => root.containsChildNamed("AdressSuche"), "Ordner AdressSuche", 4000); }
+          const B = root.getChildNamed("AdressSuche");
+          if (!B.getTotalMessages(false)) {
+            B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw({ id: "as-b1", from: "Halo Test <halo@example.invalid>", to: `Paula Panel <${addr}>`, subject: "Halo an Paula" }));
+            await bis(() => B.getTotalMessages(false) >= 1, "Testmail gespeichert", 4000); await ruhig(800);
+          }
+          const doc = await showMail("Halo Kontakt");
+          const out = {};
+          const folderWidth = () => Math.round(a3.document.getElementById("folderPane")?.getBoundingClientRect().width || 0);
+          out.folderBefore = folderWidth();
+          const menu = doc.getElementById("emailAddressPopup"), from = doc.querySelector("#fromRecipient0");
+          (from.querySelector(".recipient-single-line, .recipient-multi-line-name") || from).click();
+          await bis(() => menu.state == "open", "Adressmenü offen", 3000);
+          const item = doc.getElementById("mcSearchAddressItem");
+          out.label = item?.label; out.hidden = !item || item.hidden;
+          out.next = item?.nextElementSibling?.id;
+          const before = [...menu.children].filter(e => e.localName == "menuitem").map(e => e.id);
+          out.afterContact = before.indexOf("mcSearchAddressItem") > before.indexOf("viewContactItem");
+          const tabsBefore = tm.tabInfo.length;
+          if (item) menu.activateItem(item); else menu.hidePopup();
+          await bis(() => menu.state == "closed", "Adressmenü zu", 3000);
+          await bis(() => a3.document.documentElement.getAttribute("mc-search-stage") || (d.querySelector("#unifiedToolbarContent global-search-bar")?.value || "") == addr, "Suche gestartet", 6000);
+          await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig", 10000); await ruhig(2000);
+          out.mode = tm.currentTabInfo.mode.name; out.newTabs = tm.tabInfo.length - tabsBefore;
+          out.gloda = tm.tabInfo.some(t => /^gloda/.test(t.mode?.name || ""));
+          out.folderAfter = folderWidth(); out.folderVisible = a3.paneLayout?.folderPaneVisible;
+          const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+          out.term = bar?.value;
+          out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-count")?.textContent;
+          try { a3.gDBView?.doCommand(Ci.nsMsgViewCommandType.expandAll); } catch {}
+          out.hits = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort();
+          // Leeren kehrt zum Ordner davor zurück
+          bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(1200);
+          out.back = a3.gFolder?.URI == f.URI;
+          bar.reset?.();
+          return out;""")
+        hits = set(res.get("hits") or [])
+        ok = (res.get("label") == "Search for “Paula Panel”" and not res.get("hidden") and res.get("next") == "sendMailToItem"
+              and res.get("afterContact") and res.get("mode") == "mail3PaneTab" and not res.get("gloda") and res.get("newTabs", 1) <= 0
+              and res.get("folderVisible") is not False and res.get("folderAfter", 0) > 0 and res.get("folderAfter") == res.get("folderBefore")
+              and res.get("term") == "paula@example.invalid"
+              and {"halo-kopf-kontakt", "as-b1"} <= hits and "halo-kopf-jetzt" not in hits
+              and (res.get("header") or "").startswith("All Mailboxes") and res.get("back"))
+        return ok, f"{res}"
+    check("Mailkopf: „Search for <Name>“ im Adressmenü sucht alle Mails von und an die Adresse über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt", address_search, results)
+
     def search_stages():
         # zweistufige Suche: erst Betreff/Absender/Empfänger (Treffer sofort), danach der Text – die Treffer der
         # ersten Stufe bleiben stehen, Texttreffer kommen dazu, keine Zeile doppelt; Ordnerwechsel startet neu

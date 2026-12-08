@@ -567,6 +567,55 @@ class EnhancerMailkarten {
     return true;
   }
 
+  // Adressmenü im Mailkopf (Klick auf Absender, An, Cc): „Search for <Name>“
+  // wie Apple Mail, sucht wie „Search“ am Kontakt alle Mails von und an diese
+  // Adresse über alle Postfächer im Mail-Space. Steht unter den
+  // Kontakt-Einträgen; Thunderbirds Einträge bleiben unverändert
+  hookAddressSearch(doc) {
+    const win = doc?.defaultView;
+    const popup = doc?.getElementById("emailAddressPopup");
+    if (!win || !popup || doc.getElementById("mcSearchAddressItem")) {
+      return;
+    }
+    const item = doc.createXULElement("menuitem");
+    item.id = "mcSearchAddressItem";
+    item.className = "menuitem-iconic";
+    const anchor = doc.getElementById("sendMailToItem");
+    popup.insertBefore(item, anchor?.parentNode == popup ? anchor : null);
+    const showing = event => {
+      if (event.target != popup) {
+        return;
+      }
+      const field = popup.headerField;
+      const email = field?.emailAddress || "";
+      const name = (field?.displayName || "").trim().replace(/^"?(.*?)"?\s*<[^<>\s]+@[^<>\s]+>$/, "$1").trim();
+      item.hidden = !email;
+      item.setAttribute("label", tr("Search for “{name}”", { name: name || email }));
+    };
+    const command = event => {
+      event.stopPropagation();
+      const email = popup.headerField?.emailAddress;
+      if (!email) {
+        return;
+      }
+      // Mail im eigenen Fenster: Suche im Hauptfenster
+      let top = win.browsingContext?.topChromeWindow;
+      if (!top?.document.getElementById("tabmail")) {
+        top = Services.wm.getMostRecentWindow("mail:3pane");
+        top?.focus();
+      }
+      if (top) {
+        this.contactMailSearch(top, email);
+      }
+    };
+    popup.addEventListener("popupshowing", showing);
+    item.addEventListener("command", command);
+    this.addWinRestorer(win, () => {
+      popup.removeEventListener("popupshowing", showing);
+      item.remove();
+    });
+  }
+
   startMailSearch(top, a3, folder, run, hits) {
     const term = run.term;
     try {

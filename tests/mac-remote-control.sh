@@ -148,6 +148,11 @@ Ordner: Diese Sitzung bleibt in ihrem Ordner $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln. Nach einem
 versehentlichen Wechsel sofort zurück.
 
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
+FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
+höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
+wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
+
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
 Namen), nie aus dem Gedächtnis. Ist die Kennung nicht lesbar, das sagen.
@@ -307,6 +312,11 @@ sonst mit dem Datum des Briefs nennen.
 Ordner: Diese Sitzung bleibt in ihrem Ordner $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln. Nach einem
 versehentlichen Wechsel sofort zurück.
+
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
+FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
+höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
+wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -529,6 +539,11 @@ automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
 Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
 Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
 
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
+FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
+höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
+wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
+
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
 Namen), nie aus dem Gedächtnis. Ist die Kennung nicht lesbar, das sagen.
@@ -720,6 +735,11 @@ Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
 automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
 Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
 Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
+
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
+FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
+höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
+wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -921,6 +941,11 @@ Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
 automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
 Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
 Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
+
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
+FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
+höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
+wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den

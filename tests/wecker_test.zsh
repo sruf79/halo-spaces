@@ -244,12 +244,21 @@ u() { date -j -f '%F %H:%M:%S' "$1:00" +%s }
 mkdir -p $T/m
 pruefe "Sperre: vor 09:15 gesperrt" '! mac_frei_bis $(u "2026-12-05 09:10") $T/m'
 pruefe "frei: Sa 12.12. 10:00 → letzter Start 20:30, Ende 22:00" '[[ $(mac_frei_bis $(u "2026-12-12 10:00") $T/m) == "frei $(u "2026-12-12 20:30") $(u "2026-12-12 22:00")" ]]'
-pruefe "frei: Do 10.12. 17:00 → 21:00 / 23:00" '[[ $(mac_frei_bis $(u "2026-12-10 17:00") $T/m) == "frei $(u "2026-12-10 21:00") $(u "2026-12-10 23:00")" ]]'
-pruefe "Sperre: Do 10.12. 21:05 kein Start" '[[ $(mac_frei_bis $(u "2026-12-10 21:05") $T/m) == "gesperrt kein Start ab 21:00" ]]'
+# Maintainer 8.12.2026 Punkt 5: frei auch bis 00:40 und vom Ende des Nachtlaufs bis 09:00
+pruefe "frei: Do 10.12. 17:00 → bis 00:40 des Folgetags" '[[ $(mac_frei_bis $(u "2026-12-10 17:00") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
+pruefe "frei: Do 10.12. 21:05 (keine Sperre ab 21:00 mehr)" '[[ $(mac_frei_bis $(u "2026-12-10 21:05") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
+pruefe "frei: Fr 11.12. 00:10 → bis 00:40" '[[ $(mac_frei_bis $(u "2026-12-11 00:10") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
+pruefe "Sperre: Fr 11.12. 01:00 bis zum Nachtlauf" '[[ $(mac_frei_bis $(u "2026-12-11 01:00") $T/m) == gesperrt\ 00:40* ]]'
+pruefe "Sperre: Fr 11.12. 05:00 ohne Protokoll des Nachtlaufs" '[[ $(mac_frei_bis $(u "2026-12-11 05:00") $T/m) == "gesperrt bis zum Ende des Nachtlaufs" ]]'
+: > $T/m/2026-12-11.log; print $$ > $T/m/lauf.lock
+pruefe "Sperre: Fr 11.12. 05:00 Nachtlauf läuft (lauf.lock lebt)" '! mac_frei_bis $(u "2026-12-11 05:00") $T/m'
+rm -f $T/m/lauf.lock
+pruefe "frei: Fr 11.12. 05:00 nach dem Nachtlauf → bis 09:00" '[[ $(mac_frei_bis $(u "2026-12-11 05:00") $T/m) == "frei $(u "2026-12-11 09:00") $(u "2026-12-11 09:00")" ]]'
+pruefe "Sperre: Sa 12.12. 21:00 (Design-Rundgang)" '[[ $(mac_frei_bis $(u "2026-12-12 21:00") $T/m) == gesperrt\ kein\ Start\ ab\ 20:30* ]]'
 pruefe "Probetag 10:00: frei nur bis 12:00" '[[ $(mac_frei_bis $(u "2026-12-07 10:00") $T/m) == "frei $(u "2026-12-07 12:00") $(u "2026-12-07 12:00")" ]]'
 pruefe "Probetag 13:00: Tag-Release-Fenster gesperrt" '[[ $(mac_frei_bis $(u "2026-12-07 13:00") $T/m) == gesperrt\ Tag-Release* ]]'
 print -r -- "2026-12-07 13:20:00 Tag-Release: fällt heute aus: zu wenig" > $T/m/2026-12-07-tagesroutine.log
-pruefe "Probetag 13:30 nach „fällt heute aus“: frei bis 21:00" '[[ $(mac_frei_bis $(u "2026-12-07 13:30") $T/m) == "frei $(u "2026-12-07 21:00") $(u "2026-12-07 23:00")" ]]'
+pruefe "Probetag 13:30 nach „fällt heute aus“: frei bis 00:40" '[[ $(mac_frei_bis $(u "2026-12-07 13:30") $T/m) == "frei $(u "2026-12-08 00:40") $(u "2026-12-08 00:40")" ]]'
 
 # --- Vorrang-Liste ---
 print -rl -- "# Liste des directors" "PVTI_abc Seitenleiste zuerst" "" "spar: windows pruef/foo Abnahme" "  spar: flacker Today-Pane" > $T/vorrang.txt

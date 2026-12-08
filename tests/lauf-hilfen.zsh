@@ -1461,30 +1461,39 @@ wecker_pruefen() {
 }
 
 # Sperrfenster für Arbeit mit dem Mac mini (Sparmodus-Arbeit, Entwurf orga 2.12.2026 Teil 2; Listen und reine Linux-Läufe
-# sind frei): vor 09:15 (Nachtlauf, Übernahme-Wächter); an Probetagen des Tag-Release (3.–9.12.2026) 12:00 bis zu dessen
-# Ende (Ergebnisdatei bzw. „fällt heute aus“, spätestens 16:00); kein Start ab 21:00 (Sa ab 20:30, Rundgang 22:15),
-# Ende spätestens 23:00 (Sa 22:00).
+# sind frei). Seit Maintainer 8.12.2026 Punkt 5 („läuft immer, wenn der Mac mini frei ist, auch vom Ende des Nachtlaufs bis
+# 09:00 und von 22:00 bis 00:40“, ENTSCHEIDUNGEN.md): gesperrt nur 00:40 bis zum Ende des Nachtlaufs (VM-Kaltstart 00:45,
+# Nachtlauf 01:30; Ende = Protokoll <datum>.log da und lauf.lock ohne lebenden Prozess, frühestens 01:30), 09:00 bis 09:15
+# (Beginn Tagesroutine, Übernahme-Wächter) und an Probetagen des Tag-Release (3.–9.12.2026) 12:00 bis zu dessen Ende
+# (Ergebnisdatei bzw. „fällt heute aus“, spätestens 16:00). Morgens Ende spätestens 09:00, abends 00:40 des Folgetags;
+# Sa kein Start ab 20:30, Ende 22:00 (Design-Rundgang 22:15 bis So 00:30).
 #   mac_frei_bis <Unix-Sek.> [<Nacht-Ordner>]  → „frei <letzter Start Unix> <Ende spätestens Unix>“ (0) oder „gesperrt <Grund>“ (1)
 mac_frei_bis() {
-  local n=${2:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} tag trende=0
+  local n=${2:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} tag trende=0 nacht=0
   tag=$(date -r $1 +%F)
   [[ -e $n/$tag-tag-release.erg ]] || grep -qs -e 'Tag-Release: fällt heute aus' -e 'kein Tag-Release' $n/$tag-tagesroutine.log && trende=1
+  [[ -e $n/$tag.log ]] && ! { [[ -e $n/lauf.lock ]] && kill -0 $(<$n/lauf.lock) 2>/dev/null } && nacht=1
   python3 -I -c '
 import sys, datetime as dt
 from zoneinfo import ZoneInfo
 W = ZoneInfo("Europe/Vienna")
-j = dt.datetime.fromtimestamp(int(sys.argv[1]), W); trende = sys.argv[2] == "1"
+j = dt.datetime.fromtimestamp(int(sys.argv[1]), W); trende = sys.argv[2] == "1"; nacht = sys.argv[3] == "1"
 tag = j.strftime("%Y-%m-%d"); sa = j.isoweekday() == 6
-def u(h, m): return int(j.replace(hour=h, minute=m, second=0, microsecond=0).timestamp())
+def u(h, m, tage=0): return int((j.replace(hour=h, minute=m, second=0, microsecond=0) + dt.timedelta(days=tage)).timestamp())
 t = int(sys.argv[1]); probe = "2026-12-03" <= tag <= "2026-12-09"
-if t < u(9, 15): print("gesperrt vor 09:15 (Nachtlauf, Übernahme)"); sys.exit(1)
-letzter, ende = (u(20, 30), u(22, 0)) if sa else (u(21, 0), u(23, 0))
+if t < u(0, 40): print("frei %d %d" % (u(0, 40), u(0, 40))); sys.exit(0)
+if t < u(1, 30): print("gesperrt 00:40 bis zum Nachtlauf (VM-Kaltstart 00:45, Nachtlauf 01:30)"); sys.exit(1)
+if t < u(9, 0):
+    if not nacht: print("gesperrt bis zum Ende des Nachtlaufs"); sys.exit(1)
+    print("frei %d %d" % (u(9, 0), u(9, 0))); sys.exit(0)
+if t < u(9, 15): print("gesperrt 09:00 bis 09:15 (Beginn Tagesroutine, Übernahme)"); sys.exit(1)
+letzter, ende = (u(20, 30), u(22, 0)) if sa else (u(0, 40, 1), u(0, 40, 1))
 if probe and not trende:
     if u(12, 0) <= t < u(16, 0): print("gesperrt Tag-Release-Fenster (12:00 bis Ende Tag-Release, spätestens 16:00)"); sys.exit(1)
     if t < u(12, 0): letzter, ende = u(12, 0), u(12, 0)
-if t >= letzter: print("gesperrt kein Start ab %s" % ("20:30 am Samstag" if sa else "21:00")); sys.exit(1)
+if t >= letzter: print("gesperrt kein Start ab 20:30 am Samstag (Design-Rundgang)"); sys.exit(1)
 print("frei %d %d" % (letzter, ende))
-' $1 $trende
+' $1 $trende $nacht
 }
 # Vorrang-Liste des directors für die Tagesroutine (Fable 1.12. U3, Maintainer „alle ja“; Entwurf orga Teil 3: eine Datei,
 # ein Format): ~/halo-nacht/vorrang.txt (HALO_VORRANG), „#“ Kommentar, je Zeile entweder

@@ -7,7 +7,8 @@
 # sofort zurück (CI-Läufe laufen auf GitHub bzw. dem Mac mini weiter, ihr Ergebnis holt der nächste Aufruf ab).
 #   sparmodus-arbeit.zsh [--trocken] <bis Unix-Sek.> [<Grund>] [<Repo>]
 # Schalter SPAR_ARBEIT (Umgebung, aus tagesroutine.conf): „aus“ (Standard, nichts), „trocken“ (nur mitschreiben: „würde …“)
-# oder „an“. --trocken erzwingt „trocken“. Dazu SPAR_ARBEIT_MAC_MIN_TAG (240) und SPAR_ARBEIT_MAC_STARTS_TAG (6).
+# oder „an“. --trocken erzwingt „trocken“. Dazu SPAR_ARBEIT_MAC_STARTS_TAG (6). Eine Minutengrenze je Tag gibt es nicht mehr
+# (Maintainer 8.12.2026 Punkt 5: „ohne die Grenze von 240 Minuten“); SPAR_ARBEIT_MAC_MIN_TAG wird nicht mehr gelesen.
 # Vorrang (die erste machbare Arbeit wird gestartet, dann neu geprüft, höchstens 6 je Aufruf):
 #   0 Zeilen „spar: …“ der Vorrang-Liste des directors (vorrang_spar in lauf-hilfen.zsh)
 #   1 Release: startet dieses Skript NIE (bleibt bei Tag-Release und Release unter Tage der Tagesroutine)
@@ -21,9 +22,9 @@
 #   7 zweige   Liste ungemergter Zweige → ~/halo-nacht/<datum>-zweige.txt; aufraeumen: tests/aufraeumen.sh --trocken →
 #              ~/halo-nacht/<datum>-aufraeumen-liste.txt (löscht nichts); je einmal am Tag
 # Mac mini (voll, windows, bilder, rundgang, messung) nur, wenn belegt_tag nichts meldet, kein Mac-/Windows-Lauf von test.yml
-# wartet, das Sperrfenster frei ist (mac_frei_bis in lauf-hilfen.zsh: ab 09:15, an Probetagen nicht 12:00 bis Ende
-# Tag-Release, kein Start ab 21:00 bzw. Sa 20:30) und das geschätzte Ende vor der Sperre und vor <bis> liegt (Ausnahme <bis>:
-# Grund „nichts_passend“). Grenzen: höchstens 1 Start mit Mac mini je Stunde, 6 je Tag, 240 Min. je Tag (geschätzt).
+# wartet, das Sperrfenster frei ist (mac_frei_bis in lauf-hilfen.zsh: gesperrt nur 00:40 bis Ende Nachtlauf, 09:00 bis 09:15,
+# an Probetagen 12:00 bis Ende Tag-Release, Sa ab 20:30; Maintainer 8.12.2026 Punkt 5) und das geschätzte Ende vor der Sperre
+# und vor <bis> liegt (Ausnahme <bis>: Grund „nichts_passend“). Grenzen: höchstens 1 Start mit Mac mini je Stunde, 6 je Tag.
 # Kein Claude außer an_neon (Meldung roter bzw. gescheiterter Arbeit, gebündelt, höchstens 3 am Tag); nie aufs iPhone.
 # Dateien (~/halo-nacht): <datum>-sparmodus-arbeit.tsv (je Arbeit eine Zeile: HH:MM, Art, Ziel, Mac-Min., Status, Lauf, Text),
 # <datum>-sparmodus-arbeit.md (Bericht der Tagesroutine, Abschnitt „Sparmodus-Arbeit“), sparmodus-arbeit.txt (laufende Arbeit
@@ -129,7 +130,6 @@ def mac_grund(art):
     if e.get("S_BELEGT", "-") != "-": return "Mac mini belegt: " + e["S_BELEGT"]
     if e.get("S_SCHLANGE") == "1": return "test.yml-Lauf mit Mac/Windows wartet oder läuft"
     if len(mac) >= int(e.get("S_STARTS", "6")): return "schon %d Starts mit Mac mini heute" % len(mac)
-    if sum(int(r[3]) for r in mac) + est > int(e.get("S_MIN", "240")): return "Tagesgrenze %s Min. Mac mini" % e.get("S_MIN", "240")
     if any(min_seit(r[0]) < 60 for r in mac): return "schon ein Start mit Mac mini in der letzten Stunde"
     ende = J + est * 60
     if ende > int(frei[2]): return "Ende ca. %s nach der nächsten Sperre" % dt.datetime.fromtimestamp(ende, W).strftime("%H:%M")
@@ -191,7 +191,7 @@ print("nichts\t" + ("; ".join(gruende[:4]) or "keine Arbeit"))
 '
 waehlen() {
   S_J=$JETZT S_BIS=$BIS S_TAG=$TAG S_GRUND=$GRUND S_TSV=$TSV S_FREI=$FREI S_BELEGT=$BELEGT S_SCHLANGE=$SCHLANGE \
-  S_STARTS=${SPAR_ARBEIT_MAC_STARTS_TAG:-6} S_MIN=${SPAR_ARBEIT_MAC_MIN_TAG:-240} S_VORRANG="$(vorrang_spar)" \
+  S_STARTS=${SPAR_ARBEIT_MAC_STARTS_TAG:-6} S_VORRANG="$(vorrang_spar)" \
   S_ZWEIG=$ZWEIG S_ZWEIG_SHA=$ZWEIG_SHA S_ZWEIG_LINUX=$ZWEIG_LINUX S_MAIN_SHA=$MAIN_SHA S_FLACKERN=$N/flackern.log \
   S_RUNDGANG_LETZT=$RUNDGANG_LETZT S_MESSUNG_LETZT=$MESSUNG_LETZT S_BILDER_DIR=${HALO_SA_BILDER_DIR:-$HOME/halo-aufgaben/bilder} python3 -X utf8 -I -c $SPAR_PY
 }

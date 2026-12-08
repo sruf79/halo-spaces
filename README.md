@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3434">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3440">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,20 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.44.0
+
+- **Mail**: when you scroll the message list, a conversation, a message or the contact list, the content fades softly under the toolbar with a light edge; at the very top nothing changes
+- **Mail**: the menu at a sender or recipient address has "Search for <Name>", which finds all messages from and to that person in all mailboxes (GitHub #66, first part)
+- **Mail**: in short messages with attachments the attachment list stays right below the text at every zoom level
+- **Mail search**: matches in message and task cards are highlighted with a solid soft yellow over the full line height, word by word
+- **Menu bar**: View shows "Layout" (with Message Pane, F8) and "Preview Lines" again
+- **Dividers**: the lines of the sidebar, message list, contact list, task list and Today pane can also be dragged in the toolbar row, with the resize pointer
+- **Folder pane**: after turning the extension off and on, the folder list no longer rebuilds twice when the unread count changes
+- **Spaces bar**: the icon of the active tile appears right away when switching spaces, also the first time
+- **Calendar**: a custom keyword can use a single symbol (for example from a Nerd Font) instead of an emoji; it is shown in the font and color of the title (GitHub #82)
+- **Search Messages dialog**: Search, Clear and the buttons below the results are 30 px high capsules like in the other dialogs
+- **Thunderbird 163**: the find bar, the settings pages (new Notifications page), the Offline card in Advanced settings and the Feed, Newsgroup and Chat account wizards work and look as before
 
 ## What's new in 3.43.4
 

@@ -20970,13 +20970,20 @@ def run_checks(m, version, profile, results):
             // Lage so, dass Schrift genau unter der Kante liegt: ohne Rand wäre sie dort hart geschnitten
             // (zwei Bilder Wartezeit je Schritt: drawSnapshot zeichnet selbst neu, nur die Scroll-Ereignisse müssen durch sein)
             const bilder = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
-            for (let y = 80; y < 440; y += 4) { await rollen(y); await bilder(); el.removeAttribute("data-mc-scrolled"); await bilder();
-              const r = await miss(win, x0, kante(), wd); if (r.zeile >= 60) break; }
-            el.toggleAttribute("data-mc-scrolled", true); await ruhig(300);
+            // ohne Rand: unter ESR löst das Entfernen des Attributs Scroll-Ereignisse aus (Lage unverändert), auf die die
+            // Erweiterung den Rand sofort wieder setzt – darum Scroll-Ereignisse der Stelle für diese Messungen am Fenster
+            // abfangen, bevor sie die Erweiterung (Einfangen am Dokument bzw. am Mailinhalt) erreichen
+            const ew = el.ownerDocument.defaultView; let abgefangen = 0;
+            const halt = e => { if (e.target == el || (e.target?.nodeType == 9 && e.target != el.ownerDocument)) { abgefangen++; e.stopPropagation(); } };
+            const ohneRand = async f => { ew.addEventListener("scroll", halt, true);
+              try { el.removeAttribute("data-mc-scrolled"); return await f(); } finally { ew.removeEventListener("scroll", halt, true); } };
+            for (let y = 80; y < 440; y += 4) { await rollen(y); await bilder();
+              const r = await ohneRand(async () => { await bilder(); return miss(win, x0, kante(), wd); }); if (r.zeile >= 60) break; }
+            abgefangen = 0; el.toggleAttribute("data-mc-scrolled", true); await ruhig(300);
             o.attr = el.hasAttribute("data-mc-scrolled"); o.pseudo = pseudo(el, el.ownerDocument.defaultView);
             const vorher = lage(); o.mit = await miss(win, x0, kante(), wd);
-            el.removeAttribute("data-mc-scrolled"); await ruhig(150);
-            o.ohne = await miss(win, x0, kante(), wd); o.sprung = Math.round((lage() - vorher) * 10) / 10;
+            await ohneRand(async () => { await ruhig(150); o.aus = !el.hasAttribute("data-mc-scrolled"); o.ohne = await miss(win, x0, kante(), wd); });
+            o.sprung = Math.round((lage() - vorher) * 10) / 10; o.abgefangen = abgefangen;
             el.toggleAttribute("data-mc-scrolled", true); await ruhig(150);
             return o;
           };
@@ -21041,7 +21048,7 @@ def run_checks(m, version, profile, results):
             fallend = all(abs(grund - sp[i + 1]) <= abs(grund - sp[i]) + 1 for i in range(k, k + 8))
             ruhig_oben = ob.get("rand") == "none"
             return (not ob.get("attr") and ruhig_oben and o.get("attr") and p.get("h") == "26px" and p.get("bf") == "blur(5px)" and p.get("mask")
-                    and dunkel and fallend and ohne.get("zeile", 0) >= 60 and mit.get("zeile", 99) <= 40 and abs(o.get("sprung", 9)) <= 0.5)
+                    and dunkel and fallend and o.get("aus") and ohne.get("zeile", 0) >= 60 and mit.get("zeile", 99) <= 40 and abs(o.get("sprung", 9)) <= 0.5)
         ok = (stelle_ok(res.get("liste")) and stelle_ok(res.get("mail"), kante=False) and res.get("mailNeu") is False
               and stelle_ok(res.get("unterhaltung")) and stelle_ok(res.get("kontakte"))
               and len(res["unterhaltung"].get("kreuzung", [])) == 6

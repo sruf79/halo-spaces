@@ -20279,6 +20279,97 @@ def run_checks(m, version, profile, results):
         return res["open"] and res["none"] and res["width"] == 0, f"{res}"
     check("Today-Pane aus: keine Fläche rechts neben dem Knopf", today_closed, results)
 
+    def toolbar_row_splitters():
+        # Trennlinien in der Toolbar-Zeile (Seitenleiste, Mailliste, Kontaktliste, Today-Pane): der Zeiger zeigt dort den
+        # Doppelpfeil des Teilers darunter, die Stelle trifft die Greifzone (nicht das Fenster-Ziehen), und Ziehen
+        # verschiebt die Linie wie unten; ausgeblendete bzw. schwebende Seitenleiste ohne Greifzone. Bis 3.43.4 endeten
+        # die Teiler unter der Zeile (dort Fenster ziehen statt Linie)
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        LINE = r"""
+          const row = d.getElementById("unifiedToolbarContainer").getBoundingClientRect();
+          const r = sp.getBoundingClientRect(), x = Math.round(r.left + sp.ownerDocument.defaultView.mozInnerScreenX - w.mozInnerScreenX + r.width / 2);
+          let y = null;
+          for (let yy = Math.round(row.top + 4); yy < row.bottom - 3 && y == null; yy += 3) {
+            const el = d.elementFromPoint(x, yy);
+            if (el && (el.id == "mcTopGrip" || !el.closest("button, toolbarbutton, input, a, [role='button'], global-search-bar, search-bar"))) y = yy; }
+          return { x, y, cursor: sp.ownerDocument.defaultView.getComputedStyle(sp).cursor, width: Math.round(pane.getBoundingClientRect().width) };"""
+        STATE = r"""const g = d.getElementById("mcTopGrip"); await ruhig(200);
+          return { display: g?.style.display, cursor: g?.style.cursor, hit: d.elementFromPoint(%d, %d)?.id, width: Math.round(pane.getBoundingClientRect().width) };"""
+        def case(setup, dx, back=True):
+            p = m.js(setup + LINE)
+            if p.get("y") is None:
+                return {"start": p}
+            act([{"type": "pointerMove", "x": p["x"], "y": p["y"], "origin": "viewport", "duration": 30}])
+            hover = m.js(setup + STATE % (p["x"], p["y"]))
+            out = {"start": p, "hover": hover, "drag": []}
+            for d_ in ((dx, -dx) if back else (dx,)):
+                q = m.js(setup + LINE)
+                act([{"type": "pointerMove", "x": q["x"], "y": q["y"], "origin": "viewport", "duration": 30}, {"type": "pointerDown", "button": 0},
+                     {"type": "pointerMove", "x": q["x"] + d_ // 2, "y": q["y"], "origin": "viewport", "duration": 100},
+                     {"type": "pointerMove", "x": q["x"] + d_, "y": q["y"], "origin": "viewport", "duration": 150},
+                     {"type": "pointerUp", "button": 0}])
+                out["drag"].append(m.js(setup + "await ruhig(600);" + STATE % (q["x"], q["y"]))["width"] - q["width"])
+            act([{"type": "pointerMove", "x": 600, "y": 500, "origin": "viewport", "duration": 30}])
+            return out
+        m.js(MAILLIST_JS + r"""await showFolder(); if (w.windowState != w.STATE_NORMAL) { w.restore(); await ruhig(500); } w.resizeTo(1500, 900); await ruhig(800);
+          if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+            await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(600); }
+          w.__mcPrevTop = { side: Services.prefs.getIntPref("extensions.mailcards.sidebarWidth", 0), tp: w.TodayPane.isVisible };
+          if (w.TodayPane.isVisible) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1500); }
+          return 1;""")
+        res = {}
+        try:
+            MAIL = 'const a3 = tm.currentAbout3Pane, ad = a3.document; '
+            res["liste"] = case(MAIL + 'const sp = ad.getElementById("messagePaneSplitter"), pane = ad.getElementById("threadPane");', -40)
+            res["seite"] = case(MAIL + 'const sp = ad.getElementById("folderPaneSplitter"), pane = ad.getElementById("folderPane");', 30)
+            m.js(r"""d.getElementById("calendar_toggle_todaypane_command").doCommand(); await bis(() => w.TodayPane.isVisible, "Today-Pane da", 3000); await ruhig(1500); return 1;""")
+            res["todayLinien"] = m.js("return w.__mcTopLines?.();")
+            # (feste Breite: 30 px nach rechts blendet sie aus wie am Teiler darunter)
+            res["today"] = case('const sp = d.getElementById("today-splitter"), pane = d.getElementById("today-pane-panel");', 30, back=False)
+            res["todayAus"] = m.js("return !w.TodayPane.isVisible;")
+            m.js(r"""if (w.TodayPane.isVisible) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1500); } return 1;""")
+            m.js(r"""tm.openTab("addressBookTab", {}); await bis(() => tm.currentTabInfo?.browser?.contentDocument?.getElementById("sharedSplitter")?.getBoundingClientRect().width, "Adressbuch", 8000); await ruhig(1500); return 1;""")
+            AB = 'const ad = tm.currentTabInfo.browser.contentDocument; '
+            res["kontakte"] = case(AB + 'const sp = ad.getElementById("sharedSplitter"), pane = ad.getElementById("cardsPane");', -30)
+            m.js(r"""w.__mcPrevTop.task = Services.prefs.prefHasUserValue("extensions.mailcards.taskDetailsWidth") ? Services.prefs.getIntPref("extensions.mailcards.taskDetailsWidth") : 0;
+              tm.openTab("tasks", {}); await bis(() => d.documentElement.hasAttribute("mc-task-side") && d.getElementById("mcTaskCards")?.getBoundingClientRect().width, "Aufgaben mit Details daneben", 8000); await ruhig(1200); return 1;""")
+            res["aufgaben"] = case('const sp = d.getElementById("calendar-task-view-splitter"), pane = d.getElementById("mcTaskCards");', 30)
+            # ausgeblendet und schwebend: keine Greifzone für die Seitenleiste
+            m.js(r"""await toMail(); d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(600); return 1;""")
+            res["ausLinien"] = m.js("return w.__mcTopLines?.();")
+            act([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30}])
+            act([{"type": "pointerMove", "x": 1, "y": 420, "origin": "viewport", "duration": 30}])
+            res["schwebend"] = m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(400);
+              return { state: w.__mcSideFloatState?.(), lines: w.__mcTopLines?.() };""")
+            act([{"type": "pointerMove", "x": 900, "y": 420, "origin": "viewport", "duration": 30}])
+        finally:
+            m.js(r"""try { await bis(() => w.__mcSideFloatState?.() != "on", "weg", 2500); } catch {}
+              await toMail(); const p = w.__mcPrevTop || {};
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); await ruhig(400); }
+              if (p.side) Services.prefs.setIntPref("extensions.mailcards.sidebarWidth", p.side);
+              if (p.task) Services.prefs.setIntPref("extensions.mailcards.taskDetailsWidth", p.task); else if ("task" in p) Services.prefs.clearUserPref("extensions.mailcards.taskDetailsWidth");
+              if (!!p.tp != w.TodayPane.isVisible) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1500); }
+              return 1;""")
+        def moved(c, dx, tol=6):
+            h = c.get("hover") or {}
+            return (h.get("display") == "block" and h.get("hit") == "mcTopGrip" and h.get("cursor") == c["start"]["cursor"]
+                    and h.get("cursor") not in ("auto", "default", "")
+                    and len(c.get("drag", [])) == 2 and abs(c["drag"][0] - dx) <= tol and abs(c["drag"][1] + dx) <= tol)
+        t = res.get("today", {})
+        th = t.get("hover") or {}
+        ok = (moved(res.get("liste", {}), -40) and moved(res.get("seite", {}), 30) and moved(res.get("kontakte", {}), -30) and moved(res.get("aufgaben", {}), 30)
+              # Today-Pane: feste Breite, Doppelpfeil und Greifzone wie am Teiler darunter
+              and th.get("display") == "block" and th.get("hit") == "mcTopGrip" and th.get("cursor") == t["start"]["cursor"]
+              and "today-splitter" in (res.get("todayLinien") or []) and res.get("todayAus") is True
+              and "folderPaneSplitter" not in (res.get("ausLinien") or ["folderPaneSplitter"])
+              and res.get("schwebend", {}).get("state") == "on" and "folderPaneSplitter" not in (res["schwebend"].get("lines") or ["folderPaneSplitter"]))
+        return ok, f"{res}"
+    check("Trennlinien in der Toolbar-Zeile: Doppelpfeil und Ziehen wie darunter (Seitenleiste, Mailliste, Kontaktliste, Aufgabenliste, Today-Pane), ausgeblendet und schwebend ohne Greifzone", toolbar_row_splitters, results)
+
     def today_top_flush():
         # Fläche oben in der Toolbar-Zeile genau so breit wie die Today-Pane darunter, linke und rechte Kante bündig
         # (unter Windows war sie 15–20 px zu breit, GitHub #9, danach noch 1 px links, GitHub #17) – auf ein Zehntel genau

@@ -4347,6 +4347,9 @@ function hookTaskView(win, restorers) {
   };
   splitter.addEventListener("mousedown", onSideDown, true);
   splitter.addEventListener("dblclick", onSideDbl, true);
+  // Greifzone in der Toolbar-Zeile (#mcTopGrip): derselbe Weg; preventDefault am „pointerdown“ unterdrückte dort
+  // die Mausereignisse, denen das Ziehen folgt
+  win.__mcTaskSideDown = event => onSideDown({ button: event.button, screenX: event.screenX, preventDefault() {}, stopPropagation() {} });
   // Breite der Details merken, wenn der Teiler in der Kartenansicht gezogen
   // wurde; die neue Listenbreite gilt dann wie im Adressbuch auch für die Mail
   // (__mcDragged liest die Ausrichtung der Toolbar)
@@ -4386,6 +4389,7 @@ function hookTaskView(win, restorers) {
     win.removeEventListener("mouseup", onUp, true);
     Services.prefs.removeObserver(TASK_VIEW_PREF, prefObs);
     delete splitter.__mcTaskView;
+    delete win.__mcTaskSideDown;
     // Tabelle wiederherstellen (Spalten, Details unten), die Wahl bleibt gemerkt
     applyTaskView(win, "table");
   });
@@ -12186,6 +12190,135 @@ class CardEnhancer {
       });
     };
 
+    // Trennlinien in der Toolbar-Zeile: Seitenleiste, Mailliste, Kontaktliste und Today-Pane reichen optisch bis
+    // ganz oben, ihre Teiler aber nur bis unter die Zeile – dort zeigte der Zeiger keinen Doppelpfeil und Ziehen
+    // verschob das Fenster. Eine Greifzone (#mcTopGrip, kein Fenster-Ziehbereich) erscheint, sobald der Zeiger in der
+    // Zeile über einer Linie steht (nicht über Knöpfen oder Feldern), mit dem Zeiger des Teilers darunter; Ziehen
+    // läuft über denselben Weg wie am Teiler selbst (Seitenleiste und Today-Pane: dragPane; Aufgaben: hookTaskView;
+    // Mail- und Kontaktliste: Thunderbirds Teiler, Zeigerlage in dessen Seite umgerechnet)
+    const TOP_GRIP = 7;
+    const topGrip = w.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+    topGrip.id = "mcTopGrip";
+    topGrip.setAttribute("aria-hidden", "true");
+    topGrip.style.cssText = `position: fixed; z-index: 2147483000; width: ${TOP_GRIP}px; display: none; -moz-window-dragging: no-drag;`;
+    w.document.documentElement.append(topGrip);
+    let topLine = null;
+    // Thunderbirds Teiler (Mail, Adressbuch) aus der Toolbar-Zeile heraus ziehen
+    const forwardDrag = (event, splitter) => {
+      const sw = splitter.ownerDocument.defaultView;
+      const map = e => ({
+        button: e.button, buttons: e.buttons,
+        clientX: e.clientX + w.mozInnerScreenX - sw.mozInnerScreenX,
+        clientY: e.clientY + w.mozInnerScreenY - sw.mozInnerScreenY,
+        preventDefault() {},
+      });
+      splitter._onMouseDown(map(event));
+      if (!splitter._dragStartInfo) {
+        return;
+      }
+      try {
+        topGrip.setPointerCapture(event.pointerId);
+      } catch {} // gewollt: Zeiger schon losgelassen
+      const move = e => (splitter._dragStartInfo ? splitter._onMouseMove(map(e)) : end());
+      const end = () => {
+        topGrip.removeEventListener("pointermove", move);
+        topGrip.removeEventListener("pointerup", end);
+        topGrip.removeEventListener("lostpointercapture", end);
+        if (splitter._dragStartInfo) {
+          splitter._onMouseUp(map({ button: 0, buttons: 0, clientX: 0, clientY: 0 }));
+        }
+        try {
+          topGrip.releasePointerCapture(event.pointerId);
+        } catch {} // gewollt: Zeiger schon losgelassen
+      };
+      topGrip.addEventListener("pointermove", move);
+      topGrip.addEventListener("pointerup", end);
+      topGrip.addEventListener("lostpointercapture", end);
+    };
+    // sichtbare Teiler mit Linie bis in die Toolbar-Zeile: [Teiler, Start des Ziehens]
+    const topLines = () => {
+      const tab = w.document.getElementById("tabmail")?.currentTabInfo;
+      const out = [];
+      const pane = sidePane(tab);
+      if (pane?.splitter && !pane.hidden?.()) {
+        out.push([pane.splitter, startSideDrag]);
+      }
+      const page = (tab?.chromeBrowser || tab?.browser)?.contentDocument;
+      for (const id of ["messagePaneSplitter", "sharedSplitter"]) {
+        const sp = page?.getElementById(id);
+        if (sp && typeof sp._onMouseDown == "function" && !sp.isCollapsed && !sp.isDisabled) {
+          out.push([sp, e => forwardDrag(e, sp)]);
+        }
+      }
+      const taskSplit = w.document.getElementById("calendar-task-view-splitter");
+      if (tab?.mode?.name == "tasks" && w.document.documentElement.hasAttribute("mc-task-side") && w.__mcTaskSideDown) {
+        out.push([taskSplit, w.__mcTaskSideDown]);
+      }
+      if (w.TodayPane?.isVisible && w.__mcTodayDown) {
+        out.push([w.document.getElementById("today-splitter"), w.__mcTodayDown]);
+      }
+      return out.filter(([sp]) => sp);
+    };
+    // Lage eines Teilers im Hauptfenster (eingebettete Seiten: um ihre Lage auf dem Bildschirm versetzt)
+    const lineBox = sp => {
+      const r = sp.getBoundingClientRect();
+      if (!r.width || !r.height) {
+        return null;
+      }
+      const dx = sp.ownerDocument.defaultView.mozInnerScreenX - w.mozInnerScreenX;
+      return { left: r.left + dx, right: r.right + dx };
+    };
+    const placeTopGrip = event => {
+      if (topGrip.hasPointerCapture?.(event.pointerId) || w.__mcSideDrag) {
+        return;
+      }
+      const row = w.document.getElementById("unifiedToolbarContainer");
+      const t = event.target;
+      if (t == topGrip) {
+        return;
+      }
+      topLine = null;
+      if (row && t?.nodeType == 1 && row.contains(t) &&
+        !t.closest("button, toolbarbutton, input, textarea, select, a, [role='button'], global-search-bar, search-bar")) {
+        const rr = row.getBoundingClientRect();
+        for (const [sp, start] of topLines()) {
+          const b = lineBox(sp);
+          if (b && event.clientX >= b.left - 2 && event.clientX <= b.right + 1) {
+            const cursor = sp.ownerDocument.defaultView.getComputedStyle(sp).cursor;
+            topLine = { sp, start };
+            topGrip.style.cursor = cursor && cursor != "auto" ? cursor : "ew-resize";
+            topGrip.style.left = `${Math.round((b.left + b.right) / 2 - TOP_GRIP / 2)}px`;
+            topGrip.style.top = `${Math.round(rr.top)}px`;
+            topGrip.style.height = `${Math.round(rr.height)}px`;
+            break;
+          }
+        }
+      }
+      topGrip.style.display = topLine ? "block" : "none";
+    };
+    const leaveTopGrip = event => {
+      if (!topGrip.hasPointerCapture?.(event.pointerId)) {
+        topLine = null;
+        topGrip.style.display = "none";
+      }
+    };
+    const downTopGrip = event => {
+      if (event.button != 0 || !topLine) {
+        return;
+      }
+      topLine.start(event);
+    };
+    w.addEventListener("pointermove", placeTopGrip, true);
+    topGrip.addEventListener("pointerleave", leaveTopGrip);
+    topGrip.addEventListener("pointerdown", downTopGrip);
+    topGrip.addEventListener("mousedown", blockNativeSplitter, true);
+    w.__mcTopLines = () => topLines().map(([sp]) => sp.id);
+    this.restorers.push(() => {
+      w.removeEventListener("pointermove", placeTopGrip, true);
+      topGrip.remove();
+      delete w.__mcTopLines;
+    });
+
     // Suchfeld oben rechts: im Adressbuch filtert es die Kontakte, im Kalender
     // die Terminliste, in den Aufgaben die Aufgabenliste, in den Einstellungen die Einstellungen (statt der
     // Mail-Volltextsuche) – die Suchfelder in diesen Seiten entfallen.
@@ -14214,6 +14347,7 @@ class CardEnhancer {
           },
         });
       };
+      w.__mcTodayDown = onTodayDown; // Greifzone in der Toolbar-Zeile (#mcTopGrip)
       for (const el of [todaySplitter, grip]) {
         el?.addEventListener("pointerdown", onTodayDown);
         el?.addEventListener("mousedown", blockNativeSplitter, true);
@@ -14226,6 +14360,7 @@ class CardEnhancer {
       const gripBox = d.getElementById("tabmail-container");
       gripBox && gripRo.observe(gripBox);
       this.restorers.push(() => {
+        delete w.__mcTodayDown;
         todaySplitter?.removeEventListener("pointerdown", onTodayDown);
         todaySplitter?.removeEventListener("mousedown", blockNativeSplitter, true);
         gripMo.disconnect();

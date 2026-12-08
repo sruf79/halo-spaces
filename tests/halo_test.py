@@ -10825,7 +10825,9 @@ def calendar_checks(m, results):
               const b = d.getElementById(id), set = new Set((b.getAttribute("collapsedinmodes") || "").split(",").filter(Boolean));
               set.add("chat"); b.setAttribute("collapsedinmodes", [...set].join(","));
             }
-            w.showChatTab(); await until(() => d.documentElement.getAttribute("mc-tab") == "chat", 4000); await ruhig(1500);
+            // (showChatTab gibt es bis Thunderbird 162, ab 163 heißt der Weg toChat)
+            if (typeof w.showChatTab == "function") w.showChatTab(); else await w.toChat();
+            await until(() => d.documentElement.getAttribute("mc-tab") == "chat", 4000); await ruhig(1500);
             out.tab = d.documentElement.getAttribute("mc-tab"); out.tp = w.TodayPane?.isVisible;
             out.mini = ["today-minimonth-box", "agenda-panel"].map(id => !d.getElementById(id).collapsed && d.getElementById(id).getBoundingClientRect().height > 40);
             out.chat = !!(await until(has, 4000));

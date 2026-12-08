@@ -257,7 +257,7 @@ jobs:
     if: ${{ !cancelled() && (needs.linux.result == 'success' || needs.linux.result == 'skipped') && needs.changes.outputs.test == 'true' && needs.changes.outputs.mac == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch') }}
     runs-on: [self-hosted, macOS, halo-mac]
     # hell rund 38 Minuten (Stand 7.12.2026, rund 650 Prüfungen), dunkel nur, wenn Farben betroffen
-    # sind (Job changes): bei Push nur die Farbprüfungen (rund 100, etwa 7 Minuten), voll (rund 38)
+    # sind (Job changes): bei Push nur die Farbprüfungen (rund 110, etwa 7 Minuten), voll (rund 38)
     # mit „[dunkel]“ im Push und bei Start von Hand; Beta nur unter Linux (Entscheidung
     # des Maintainers vom 3.11.2026)
     timeout-minutes: 100

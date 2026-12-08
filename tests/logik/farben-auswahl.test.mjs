@@ -35,6 +35,13 @@ test("Gegenprobe: Maße, Abläufe und „erscheint“ laufen nicht", () => {
   assert.deepEqual(passt(namen), namen.map(() => false));
 });
 
+test("FARB_OHNE: allein rote Farbprüfungen nicht im kurzen Lauf; Gegenprobe: mit --only laufen sie", () => {
+  const namen = ["Kapseln: Mail-Symbolleiste plastisch (helle Fläche, Lichtkante, leiser Schatten)",
+                 "Mailliste: Option „Ungelesene hinterlegen“ tönt ungelesene Karten zart in Akzentfarbe (Standard aus)"];
+  assert.deepEqual(passt(namen), [false, false]);
+  assert.deepEqual(passt(namen, "Kapseln|Ungelesene", false), [true, true]);
+});
+
 test("ohne --nur-farben und ohne --only: keine Auswahl (alle Prüfungen)", () => {
   assert.equal(passt(["egal"], null, false), null);
 });

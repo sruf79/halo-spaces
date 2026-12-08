@@ -22,7 +22,8 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
 - **Kurzer Dunkel-Lauf** (Board „Dunkel-Lauf verkleinern“ Schritt 2): `--nur-farben`
   wählt die Prüfungen, deren Name auf `FARB_MUSTER` in `halo_test.py` passt (Farbe,
   dunkel, Kontrast, Akzent, getönt, Licht, Schein, Schatten, lesbar, Farbwert; rund
-  110 von 650, gut 5 statt 38 Minuten). Neue Prüfung zu Farben: ein solches Wort in
+  110 von 650, knapp 7 statt 38 Minuten; ohne `FARB_OHNE`, die allein rot sind, weil
+  sie Zustand früherer Prüfungen brauchen). Neue Prüfung zu Farben: ein solches Wort in
   den Namen. Wirkt wie `--only` (mit `--only` zusammen muss der Name auf beide
   passen). Der Job `mac` nimmt ihn bei Push mit Farbänderung (Schritt „Test dunkel
   (nur Farben)“, Regel `tests/dunkel-umfang.sh`); voll dunkel (Schritt „Test

@@ -272,21 +272,28 @@ ONLY = None  # --only: nur Prüfungen, deren Name auf diesen regulären Ausdruck
 # den kurzen nicht). Neue Prüfung zu Farben: ein Wort aus dem Muster in den Namen. Wirkt wie --only (auch für
 # Vorbereitungen und die Fehlerkonsole), mit --only zusammen muss der Name auf beide passen
 FARB_MUSTER = r"farb|dunkel|\bdark\b|kontrast|akzent|tönt|tönung|\blicht|(?<!er)schein|schatten|lesbar|#[0-9a-f]{6}\b|4,5 ?:"
+# Farbprüfungen, die allein (ohne die Prüfungen davor) rot sind, weil sie Zustand oder Vorarbeit früherer Prüfungen
+# brauchen (Probe 8.12.2026, auch hell mit --only): nicht im kurzen Lauf, weiter hell und im vollen Dunkel-Lauf.
+# Wird eine davon unabhängig, hier streichen
+FARB_OHNE = (r"^Mailliste: Option „Ungelesene hinterlegen“|^Kapseln: Mail-Symbolleiste plastisch"
+             r"|^Testkonto: Nachfassen – Hinweis über dem Posteingang")
 
 
 class Auswahl:
-    """Mehrere Muster wie ein re-Objekt für ONLY: search() passt, wenn der Name auf jedes Muster passt."""
-    def __init__(self, *muster):
+    """Mehrere Muster wie ein re-Objekt für ONLY: search() passt, wenn der Name auf jedes Muster in muster und auf
+    keins in ohne passt."""
+    def __init__(self, muster, ohne=()):
         self.muster = [re.compile(m, re.I) for m in muster]
+        self.ohne = [re.compile(m, re.I) for m in ohne]
 
     def search(self, text):
-        return all(m.search(text) for m in self.muster)
+        return all(m.search(text) for m in self.muster) and not any(m.search(text) for m in self.ohne)
 
 
 def auswahl(only=None, nur_farben=False):
     """ONLY aus --only und --nur-farben; None, wenn keins von beiden gilt (dann laufen alle Prüfungen)."""
     muster = [m for m in (only, FARB_MUSTER if nur_farben else None) if m]
-    return Auswahl(*muster) if muster else None
+    return Auswahl(muster, [FARB_OHNE] if nur_farben else []) if muster else None
 
 
 # --teil k/n: nur die Prüfungen, deren Name in Teil k von n fällt (die CI teilt den Linux-Lauf so in zwei Jobs je Kanal).

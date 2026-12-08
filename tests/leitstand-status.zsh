@@ -909,9 +909,16 @@ def zuletzt():
                 was = "Tagesroutine-Runde" + (" (%s)" % modell if modell else "") + (": " + ti if ti else "")
                 neu(t, "runde", was, ergeb, h.group(1) if h else None)
             elif z.startswith("Kontingent Ende"): neu(t, "lauf", "Tagesroutine beendet", "ok")
-        grund, vor = None, None
+        # Ende des Nachtlaufs (Zeile „Arbeit beendet: <Grund>“ aus tests/nachtlauf.sh bzw. nachtlauf_fortsetzen in
+        # tests/vorpruefung.zsh): regulär (ok) sind „<HH:MM> erreicht“ (NACHT_GRENZE, ohne „– nicht mehr fortsetzen“ der harten
+        # Endzeit), „nichts Machbares mehr …“, „…Commit(s)-Grenze erreicht …“ und „Ende laut Fertig-Datei: …“; rote CI bzw. Fehler →
+        # fehler; sonst (dreimal ohne Fertig-Datei, harte Endzeit, höchstens n Fortsetzungen) abgebrochen. Release-Version nur,
+        # wenn das Protokoll dieser Nacht sie nennt („Release 3.38.1“, „…halo.spaces-3.39.0.md“), nie aus releases.txt.
+        regulaer = r"^\d\d:\d\d erreicht$|^nichts Machbares mehr|Commits?-Grenze erreicht|laut Fertig-Datei"
+        grund, vor, rel = None, None, None
         for t, z in log_zeilen("{tag}.log"):
             if vor is None: vor = t
+            for r in re.findall(r"(?:\bRelease |halo\.spaces-)v?(\d+\.\d+\.\d+)", z): rel = r
             m = re.match(r"Runde (\d+) beendet \(Exitcode (\d+)\)", z)
             if m:
                 # Einträge der Runde: seit Ende der vorigen Runde (bzw. Beginn des Protokolls) als in Arbeit gemeldet, nicht von Workern
@@ -922,8 +929,9 @@ def zuletzt():
             m = re.match(r"Arbeit beendet: (.*)", z)
             if m: grund = m.group(1)
             if z == "Ende" and grund is not None:
-                erg = "fehler" if re.search(r"rot|Fehler", grund) else ("ok" if "laut Fertig-Datei" in grund else "abgebrochen")
-                neu(t, "lauf", "Nachtlauf beendet", erg, grund); grund = None
+                erg = "fehler" if re.search(r"rot|Fehler", grund) else ("ok" if re.search(regulaer, grund) else "abgebrochen")
+                neu(t, "lauf", "Nachtlauf beendet" + (" (Release %s)" % rel if rel else ""), erg, grund); grund = None
+            if z == "Ende": rel = None
     def worker():
         for t, z in log_zeilen("{tag}-auslastung.log"):
             m = re.match(r"Worker (\S+) beendet \([^)]*?(?:Zweig (\S+?))?\): (\S+)\s*(.*)", z)

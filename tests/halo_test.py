@@ -15384,6 +15384,7 @@ def server_checks(m, results):
                          and lk.get("xBg") == lk.get("ctl") and "close-12.svg" in (lk.get("xImg") or "") and lk.get("xW") == 24 and lk.get("xH") == 24
                          and lk.get("xRadius") in ("50%", "12px") and lk.get("text") == "12px" and lk.get("gap", 0) >= 8)
             return ok, f"{res}"
+        # Hinweis: Nachfassen öffnet den Posteingang selbst, wenn „Gesendet“ fehlt (läuft auch mit --only allein)
         check("Testkonto: Nachfassen – Hinweis über dem Posteingang zu eigener Mail ohne Antwort als graue Karte wie die Hinweiskarte über der Mail, „Follow Up“ graue Textkapsel 24 px mit Lichtkante, Schließen grauer Kreis 24 px, 8 px Luft zur Mailliste, Schließen blendet aus, Schalter wirkt sofort", follow_up, results)
 
         def follow_up_folders():

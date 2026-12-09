@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3440">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3441">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,12 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.44.1
+
+- **Today pane**: the tooltips over the weather icon and "Today" use the same capsule as all other tooltips, in light and dark
+- **Tasks**: hiding the Today pane in narrow windows no longer makes "+", the actions and the search field jump at the end
+- **Calendar**: the quick event popup next to a day opens right at its final place the first time, instead of moving after it appears (Windows and Linux)
 
 ## What's new in 3.44.0
 

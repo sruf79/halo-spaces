@@ -6948,13 +6948,24 @@ function markCollectedEarly(cw) {
   if (!books || books.__mcCollected) {
     return;
   }
-  markCollectedRows(doc, books);
+  // ebenso das ausgeblendete persönliche Adressbuch (hookPersonalBook markiert sonst erst im Nachlauf, die Zeile stand
+  // beim ersten Öffnen bis zu 700 ms mit Thunderbirds Symbol da, gemessen); Auswahl und Menü bleiben dort
+  const markEarly = () => {
+    markCollectedRows(doc, books);
+    if (!books.__mcPersonal) {
+      const { uid, hidden } = personalBookState();
+      for (const row of books.querySelectorAll(":scope > li")) {
+        row.toggleAttribute("data-mc-pab-hidden", hidden && !!uid && row.dataset.uid == uid);
+      }
+    }
+  };
+  markEarly();
   const mo = new cw.MutationObserver(() => {
     if (books.__mcCollected) {
       mo.disconnect();
       return;
     }
-    markCollectedRows(doc, books);
+    markEarly();
   });
   mo.observe(books, { childList: true });
   cw.addEventListener("unload", () => mo.disconnect(), { once: true });

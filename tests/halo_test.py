@@ -19657,7 +19657,8 @@ def run_checks(m, version, profile, results):
               // unter der Unterkante
               out.shadowRows = [2, 3, 4].map(dy => [j1 / 2, j1 - 0.5, j1, j1 + 0.5, j1 + z.width / 2].map(x => px(x, H + dy - 0.25)));
               const mid = j1 / 2 + 6;
-              out.top = { edge: px(mid, 0.25), lite: px(mid, 1.25), face: px(mid, 8), dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+              out.top = { edge: px(mid, 0.25), lite: px(mid, 1.25), face: px(mid, 8), bottom: px(mid, H - 0.25), side: px(0.25, H / 2),
+                          dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
             }
             const dot = e => { const a = cs(e, "::after"); return { op: a.opacity, w: a.width, h: a.height, sh: a.boxShadow, bg: a.backgroundColor }; };
             const lockH = async (l, on, act) => { const b = l.querySelector("button");
@@ -19699,9 +19700,11 @@ def run_checks(m, version, profile, results):
         rows, top = res.get("shadowRows") or [], res.get("top") or {}
         # Schatten durchgehend: je Zeile unter der Kante Stoß und Mitte gleich (±2) und sichtbar (dunkler als Weiß)
         ok_shadow = len(rows) == 3 and all(max(r) - min(r) <= 2 for r in rows) and min(rows[0]) < 250
-        # hell: feine Kante zuoberst, dunkler als die Lichtlinie darunter; dunkel (C unverändert): die Lichtlinie liegt
-        # oben und ist heller als die Fläche
-        ok_top = bool(top) and (top["edge"] - top["face"] >= 20 if top.get("dark") else top["lite"] - top["edge"] >= 20)
+        # hell: feine Kante zuoberst, dunkler als die Lichtlinie darunter; dunkel (A+, Wunsch des Maintainers über designer,
+        # 9.12.2026): Innenkante rundum etwa 112 (oben wie am Ende, ±6), darunter Lichtzeile etwa 88 (±6), Kante mindestens
+        # 20 über der Fläche; der frühere helle Strich nur oben (145, am Ende 89) ist rot
+        ok_top = bool(top) and ((top["edge"] - top["face"] >= 20 and abs(top["edge"] - 112) <= 6 and abs(top["side"] - top["edge"]) <= 6
+                                 and abs(top["lite"] - 88) <= 6) if top.get("dark") else top["lite"] - top["edge"] >= 20)
         h, pr, mv, rd = res["hover"], res["press"], res["move"], res["restDot"]
         ok_hover = (rd["op"] == "0" and h["op"] == "1" and h["w"] == "32px" and h["h"] == "32px" and "inset" in h["sh"] and h["sh"].count("rgba") >= 2
                     and res["hoverBtn"].startswith("radial-gradient") and "inset" in pr["sh"] and pr["sh"].count("rgba") == 1

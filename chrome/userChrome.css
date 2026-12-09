@@ -275,9 +275,12 @@
      Stück gleich, darum ohne Stoß), --mt-cap-whole Kante, Lichtlinie und
      Schatten der ganzen Kapsel; die feine Kante liegt zuoberst, damit sie
      hell auch oben sichtbar bleibt. Geteilte Kapseln zeichnen --mt-cap-whole
-     einmal über alle Stücke (Auflage am ersten Stück), nie je Stück */
+     einmal über alle Stücke (Auflage am ersten Stück), nie je Stück. Äußerer
+     Schatten in der Form von --mt-cap-shadow (designer 9.12.2026): harte
+     Kontaktlinie 1 px und weicher Teil mit Streuung = −Unschärfe, damit er
+     nicht seitlich austritt und unter den Stößen gleich bleibt */
   --mt-cap-face: linear-gradient(to bottom, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 45%, color-mix(in srgb, #8E8E93 8%, transparent)), linear-gradient(#F5F5F7, #F5F5F7);
-  --mt-cap-whole: inset 0 0 0 1px color-mix(in srgb, #8E8E93 40%, transparent), inset 0 2px 0 rgba(255, 255, 255, 0.9), 0 1px 1.5px rgba(0, 0, 0, 0.14), 0 2px 4px rgba(0, 0, 0, 0.08);
+  --mt-cap-whole: inset 0 0 0 1px color-mix(in srgb, #8E8E93 40%, transparent), inset 0 2px 0 rgba(255, 255, 255, 0.9), 0 1px 0 rgba(0, 0, 0, 0.14), 0 4px 3px -3px rgba(0, 0, 0, 0.10);
   --mt-cap-hover: rgba(0, 0, 0, 0.045);
   --mt-cap-press: rgba(0, 0, 0, 0.08);
   --mt-cap-dot: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-hover) 15.5px, transparent 16px);
@@ -499,7 +502,7 @@
     --mt-cap-solo-shadow: inset 1px 0 0 var(--mt-cap-edge), inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow);
     /* Neu 2 dunkel = C unverändert, als ein Stück (Maintainer 8.12.2026) */
     --mt-cap-face: linear-gradient(to bottom, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.06)), linear-gradient(color-mix(in srgb, #FFF 14%, #1E1E1E), color-mix(in srgb, #FFF 14%, #1E1E1E));
-    --mt-cap-whole: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1px color-mix(in srgb, #8E8E93 35%, transparent), 0 1px 1.5px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.2);
+    --mt-cap-whole: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1px color-mix(in srgb, #8E8E93 35%, transparent), 0 1px 0 rgba(0, 0, 0, 0.4), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
     --mt-cap-hover: rgba(255, 255, 255, 0.07);
     --mt-cap-press: rgba(255, 255, 255, 0.12);
     --mt-cap-dot: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-hover) 15.5px, transparent 16px);

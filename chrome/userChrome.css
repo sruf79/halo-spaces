@@ -5223,6 +5223,12 @@ menupopup > :is(menu, menuitem)[disabled] {
   color: color-mix(in srgb, currentColor 45%, var(--mt-text)) !important;
 }
 
+/* Markieren-Menü der Symbolleiste: „Stern hinzufügen“ entfällt, der Stern-Knopf daneben setzt ihn
+   (Maintainer 16.11.2026; die Menüleiste behält den Eintrag) */
+#toolbarMarkPopup > #markFlaggedToolbarItem {
+  display: none;
+}
+
 /* Schlagwörter wie die Schlagwort-Ordner (.mc-tag-item und .mc-tag-icon
    setzt die Erweiterung, TagMenus): das Ordnersymbol beginnt bündig mit dem
    Text der Einträge darüber; die Spalte der Häkchen bleibt leer (wie bei

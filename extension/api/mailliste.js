@@ -14,107 +14,7 @@
 
 "use strict";
 
-// Leertaste in der Mailliste wie Apple Mail (reine Funktionen, tests/logik/leertaste.test.mjs). Thunderbirds cmd_space
-// blättert nur in einer sichtbaren Leseansicht (ist sie mit F8 ausgeblendet, blättert es unsichtbar weiter), springt am
-// Ende zur nächsten ungelesenen (sind alle gelesen, geschieht nichts) und blättert eine Seite abzüglich Überlappung.
-// Was die Taste tun soll: "show" Leseansicht einblenden (zeigt die markierte Mail), "scroll" eine sichtbare Höhe weiter,
-// "next" zur nächsten neueren Mail, null Thunderbird überlassen (keine oder mehrere Mails markiert)
-function spaceAction({ single, paneVisible, scrollY, scrollMaxY }) {
-  if (!single) {
-    return null;
-  }
-  if (!paneVisible) {
-    return "show";
-  }
-  return Math.ceil(scrollY) < scrollMaxY ? "scroll" : "next";
-}
-
-// Zeile der nächsten neueren Mail: dates[k] Zeitpunkt der Zeile k (null für Zeilen ohne Mail, etwa Gruppenköpfe), cur
-// die angezeigte Zeile, dir +1, wenn die neuere bei gleicher Zeit weiter unten steht (nach Datum aufsteigend), sonst -1.
-// Die zeitlich nächste gewinnt, gleich wie die Liste sortiert ist; -1, wenn keine neuere da ist
-function nextNewerRow(dates, cur, dir = 1) {
-  const t0 = dates[cur];
-  if (t0 == null) {
-    return -1;
-  }
-  let best = -1;
-  for (let k = 0; k < dates.length; k++) {
-    const t = dates[k];
-    if (k == cur || t == null || t < t0 || (t == t0 && (k - cur) * dir < 0)) {
-      continue;
-    }
-    if (best < 0 || t < dates[best] || (t == dates[best] && (k - best) * dir < 0)) {
-      best = k;
-    }
-  }
-  return best;
-}
-
 class EnhancerMailliste {
-  // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextNewerRow): ausgeblendete Leseansicht einblenden, je
-  // Druck genau eine sichtbare Höhe blättern, am Ende die nächste neuere Mail. In der Einfangphase vor Thunderbirds
-  // Liste (die am Mac sonst die Auswahl umschaltet) und vor cmd_space; Umschalt+Leertaste, Eingabefelder und alles
-  // außerhalb der Liste bleiben bei Thunderbird
-  hookSpaceKey(win) {
-    const onKey = event => {
-      if (event.key != " " || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
-          event.defaultPrevented || !event.target?.closest?.("#threadTree") || event.target.closest("thead, input, textarea")) {
-        return;
-      }
-      const tree = win.threadTree, view = win.gDBView, i = tree?.selectedIndex ?? -1;
-      let single = false;
-      try {
-        single = !!view && view.numSelected == 1 && i >= 0 && !!view.getMsgHdrAt(i);
-      } catch {
-        // gewollt: markiert ist ein Gruppenkopf ohne Mail
-      }
-      const pane = win.messageBrowser?.contentWindow?.getMessagePaneBrowser?.()?.contentWindow;
-      const visible = !!win.paneLayout?.messagePaneVisible;
-      const action = spaceAction({ single, paneVisible: visible, scrollY: pane?.scrollY ?? 0, scrollMaxY: pane?.scrollMaxY ?? 0 });
-      if (!action || (visible && !pane)) {
-        return; // Leseansicht in eigenem Prozess: Thunderbirds cmd_space
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      if (action == "show") {
-        win.top.goDoCommand("cmd_toggleMessagePane"); // wie F8, die markierte Mail erscheint
-      } else if (action == "scroll") {
-        pane.scrollBy({ top: pane.innerHeight, behavior: "instant" });
-      } else {
-        const next = this.nextNewerIndex(win, i);
-        if (next >= 0) {
-          tree.selectedIndex = next;
-          tree.scrollToIndex?.(next);
-        }
-      }
-    };
-    win.addEventListener("keydown", onKey, true);
-    this.addWinRestorer(win, () => win.removeEventListener("keydown", onKey, true));
-  }
-
-  // nächste neuere Mail zur Zeile i: flach nach Datum sortiert die Nachbarzeile, sonst die zeitlich nächste aller Zeilen
-  nextNewerIndex(win, i) {
-    const view = win.gDBView, T = Ci.nsMsgViewSortType, F = Ci.nsMsgViewFlagsType;
-    const asc = view.sortOrder == Ci.nsMsgViewSortOrder.ascending;
-    const flat = !(view.viewFlags & (F.kThreadedDisplay | F.kGroupBySort));
-    const date = k => {
-      try {
-        return view.getMsgHdrAt(k)?.date ?? null;
-      } catch {
-        return null; // gewollt: Zeile ohne Mail (Gruppenkopf)
-      }
-    };
-    if (flat && view.sortType == T.byDate) {
-      const k = i + (asc ? 1 : -1);
-      return k >= 0 && k < view.rowCount && date(k) != null ? k : -1;
-    }
-    const dates = [];
-    for (let k = 0; k < view.rowCount; k++) {
-      dates.push(date(k));
-    }
-    return nextNewerRow(dates, i, view.sortType == T.byDate && !asc ? -1 : 1);
-  }
-
   // Leseansicht ohne gewählte Mail: mittig grau „No Message Selected“ (Text in
   // der Sprache der Oberfläche, gezeichnet vom Stilblatt) statt Thunderbirds
   // Startseite aus dem Netz. Die Startseite ist nur als Vorgabe aus (siehe
@@ -1113,7 +1013,6 @@ class EnhancerMailliste {
     });
     safely("conversation", () => this.hookConversation(win));
     safely("empty pane", () => this.hookEmptyPane(win));
-    safely("space key", () => this.hookSpaceKey(win));
     safely("scroll watch", () => {
       const onScroll = () => (this.lastListScroll = Date.now());
       win.threadTree.addEventListener("scroll", onScroll, { passive: true, capture: true });

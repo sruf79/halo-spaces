@@ -8,12 +8,12 @@ description: Öffnet den Tagesbericht von neon (Nachtlauf, Morgenbrief, Vorschau
 Der Maintainer will den Bericht in der Sitzung öffnen, nie nur einen Pfad bekommen (15.11.2026: „schicke nie den pfad zu
 (nacht, morgen) berichten, der nützt mir in dieser session nichts. ich möchte stattdessen immer den bericht hier am laptop
 in dieser session öffnen können“). Der Bericht liegt auf neon unter `~/halo-berichte/<datum>-bericht.md` (schreibt
-`tests/morgenbrief.sh` täglich um 08:30).
+`tests/morgenbrief.sh` um 08:30, nur an Tagen mit Handlungsbedarf, Vorprüfung „Variante a“).
 
 1. **Datum:** ohne Angabe heute (Wiener Zeit); `/bericht <datum>` nimmt das Datum (`2026-11-14`, `14.11.`, `gestern`).
    Sitzung nicht auf neon: den Auftrag als eine Nachricht an `neon` geben (AGENTS.md „neon erreichen“) und den Link,
    den neon zurückschickt, weitergeben.
-2. **Quelle:** `~/halo-berichte/<datum>-bericht.md`. Fehlt sie (Tage vor dem 16.11.2026 oder vor 08:30), nacheinander
+2. **Quelle:** `~/halo-berichte/<datum>-bericht.md`. Fehlt sie (Tage vor dem 16.11.2026, vor 08:30 oder Tag ohne Brief), nacheinander
    `<datum>-morgenbrief.md` und `<datum>-nachtlauf.md` nehmen und in der Antwort sagen, welche es ist. Gibt es nichts,
    in einem Satz sagen, dass für das Datum kein Bericht vorliegt.
 3. **Seite bauen:** `python3 -I tests/bericht-html.py <quelle> <scratchpad>/bericht-<datum>.html` (aus `~/halo-spaces`,

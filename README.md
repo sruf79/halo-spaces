@@ -187,12 +187,6 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
-## What's new in 3.44.2
-
-- **Sidebars**: "Favourites", "Tags", the mail account titles and "Address Books" line up with "Calendars" at the same left edge in every density; the collapse arrow sits at the right of the title row and stays softly visible
-- **Tasks**: after hiding the Today pane in narrow windows, the list and "+" no longer shift at the end of the animation
-- **Today pane**: the weather tooltip shows only temperature and weather, without the place; temperatures below zero use a real minus sign
-
 ## What's new in 3.44.1
 
 - **Today pane**: the tooltips over the weather icon and "Today" use the same capsule as all other tooltips, in light and dark

@@ -1565,6 +1565,46 @@ MESSAGE_JS = r"""
   a3.threadTree.selectedIndex = 0; await bis(() => (a3.messageBrowser?.contentDocument?.getElementById("expandedsubjectBox")?.textContent || "").trim() && a3.messageBrowser.contentDocument.getElementById("messagepane")?.contentDocument?.body?.textContent, "Testmail geladen", 6000); await ruhig(2000);"""
 
 
+# Kreis unter der Maus gegen das Symbol messen (Prüfung „Knöpfe: Kreis … mittig auf dem Symbol“): kreis(win, kapsel,
+# symbol, sperren) liefert je Zustand (maus, gedrueckt) die Abstände Kreis-Oberkante → Glyphe (oben) und Glyphe →
+# Kreis-Unterkante (unten) sowie Mitte Kreis minus Mitte Glyphe (mitte), in px. Bilder im Maßstab 4: der Kreis ist, was
+# sich gegenüber der Ruhe ändert (Fläche, Lichtkante, Schatten), solange das Symbol unsichtbar ist; die Glyphe, was das
+# Symbol in Ruhe malt. Das Symbol blendet ein Stilblatt des Autors aus (ein Agent-Stilblatt ließ sich nicht wieder entfernen)
+KREIS_JS = r"""
+  const kreisK = 4;
+  const kreisBild = async (win, R) => { const bm = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(R.left, R.top, R.width, R.height), kreisK, "white");
+    const cv = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+    const c = cv.getContext("2d"); c.drawImage(bm, 0, 0); return { w: cv.width, h: cv.height, d: c.getImageData(0, 0, cv.width, cv.height).data }; };
+  const kreisDiff = (a, b, x, y) => { const i = (y * a.w + x) * 4; return Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 1] - b.d[i + 1]) + Math.abs(a.d[i + 2] - b.d[i + 2]); };
+  const kreisCss = "data:text/css," + encodeURIComponent("#unifiedToolbarContent .button-icon, #composeToolbar2 .toolbarbutton-icon, #spacesPinnedButton .toolbarbutton-icon, "
+    + "#mcListHeader .mc-lh-tools > button::before { opacity: 0 !important; } * { transition: none !important; }");
+  const kreis = async (win, kapsel, symbol, sperren) => {
+    const wu = win.windowUtils, k = kapsel.getBoundingClientRect(), s = symbol.getBoundingClientRect();
+    const R = { left: s.left - 4, top: k.top - 6, width: s.width + 8, height: k.height + 12 };
+    const lock = async (cls, on) => { for (const e of sperren) for (const c of cls) on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c); await ruhig(250); };
+    const ruhe = await kreisBild(win, R);
+    wu.loadSheetUsingURIString(kreisCss, wu.AUTHOR_SHEET); await ruhig(250);
+    const out = {};
+    try {
+      const leer = await kreisBild(win, R);
+      // Glyphe: Zeilen, in denen das Symbol deutlich malt
+      const zeilen = [];
+      for (let y = 0; y < ruhe.h; y++) for (let x = 0; x < ruhe.w; x++) if (kreisDiff(ruhe, leer, x, y) >= 60) { zeilen.push(y); break; }
+      if (!zeilen.length) return { keinSymbol: true };
+      const g0 = zeilen[0] / kreisK, g1 = (zeilen[zeilen.length - 1] + 1) / kreisK;
+      const cx = Math.round((s.left + s.width / 2 - R.left) * kreisK);
+      for (const [st, cls] of [["maus", [":hover"]], ["gedrueckt", [":hover", ":active"]]]) {
+        await lock(cls, true); const bild = await kreisBild(win, R); await lock(cls, false);
+        // Kreis: senkrecht durch die Mitte des Symbols, alles sichtbar Veränderte (auch der feine Schatten)
+        const ys = []; for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, leer, cx, y) >= 12) ys.push(y);
+        if (!ys.length) { out[st] = { keinKreis: true }; continue; }
+        const k0 = ys[0] / kreisK, k1 = (ys[ys.length - 1] + 1) / kreisK, r2 = v => Math.round(v * 100) / 100;
+        out[st] = { oben: r2(g0 - k0), unten: r2(k1 - g1), mitte: r2((k0 + k1) / 2 - (g0 + g1) / 2), kreis: [r2(k0 - 6), r2(k1 - 6)], glyphe: [r2(g0 - 6), r2(g1 - 6)] };
+      }
+    } finally { wu.removeSheetUsingURIString(kreisCss, wu.AUTHOR_SHEET); await ruhig(250); }
+    return out; };"""
+
+
 # Verfassen-Fenster mit einer reinen Test-Identität (example.invalid, kein Server)
 COMPOSE_JS = r"""
   const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -19637,6 +19677,7 @@ def run_checks(m, version, profile, results):
             try { await ruhig(200); const tr = tools.getBoundingClientRect(), cr = cap.getBoundingClientRect();
                   out.list = { img: cs(tools).backgroundImage.slice(0, 16), bg: cs(tools).backgroundColor, sh: cs(tools).boxShadow,
                                w: tr.width, h: tr.height, radius: parseFloat(cs(tools).borderTopLeftRadius), top: tr.top - cr.top,
+                               lift: parseFloat(cs(tools).getPropertyValue("--mt-cap-dot-lift")) || 0,
                                sep: filt ? cs(filt, "::after").opacity : null }; }
             finally { for (const e of lock) InspectorUtils.removePseudoClassLock(e, ":hover"); }
           }
@@ -19663,7 +19704,9 @@ def run_checks(m, version, profile, results):
                                       "reply": "01", "reply-all": "00", "forward-inline": "10"}
         # Listenkopf: Kreis 32 px, 3 px vom Kapselrand, mit Lichtkante (Fläche des Knopfs selbst, 18.11.2026)
         ok_list = (bool(l) and l["img"] == "none" and rgba_alpha(l["bg"]) > 0 and l["w"] == 32 and l["h"] == 32 and l["radius"] >= 16
-                   and abs(l["top"] - 3) <= 0.5 and l.get("sh", "").startswith("rgba(255, 255, 255") and "inset" in l.get("sh", ""))
+                   # (3 px vom Rand, unter der Maus um --mt-cap-dot-lift angehoben: mit dem Schatten darunter mittig auf dem
+                   # Symbol, Prüfung „Knöpfe: Kreis unter der Maus und gedrückt mittig“, 9.12.2026)
+                   and abs(l["top"] - (3 - l.get("lift", 0))) <= 0.5 and l.get("sh", "").startswith("rgba(255, 255, 255") and "inset" in l.get("sh", ""))
         sp = res.get("sep") or {}
         ok_sep = (bool(sp) and sp["content"] not in ("none", "normal") and sp["w"] == "1px" and sp["h"] == "20px"
                   and abs(sp["dy"]) <= 0.5 and abs(sp["dx"]) <= 0.5 and sp["op"] == "1"
@@ -19807,6 +19850,59 @@ def run_checks(m, version, profile, results):
         return (ok_rest and ok_over and ok_seam and ok_shadow and ok_top and ok_hover and ok_off,
                 f"ruhe={ok_rest} auflage={ok_over} stoß={ok_seam} schatten={ok_shadow} kante-oben={ok_top} maus={ok_hover} gesperrt={ok_off} {res}")
     check("Kapseln: Mail-Symbolleiste plastisch als ein Stück (helle Fläche, Kante rundum auch oben sichtbar, Lichtlinie, Schatten unter den Stößen durchgehend, Stöße ohne Strich), unter der Maus Kreis mit Lichtkante, gedrückt ohne Licht, gesperrt flach", capsule_plastic, results)
+
+    def capsule_dot_centered():
+        # Kreis unter der Maus und gedrückt sitzt mittig auf dem Symbol (Mangel des Maintainers 9.12.2026: „der graue
+        # kreis ist um ein paar pixel zu weit nach unten versetzt“, Bild: Filter | … im Listenkopf). Gemessen am Bild
+        # (Maßstab 4) was das Auge sieht: Kreis = alles, was sich gegenüber der Ruhe ändert (Fläche, Lichtkante,
+        # Schatten), Symbol = Pixel der Glyphe; beides je ohne das andere (Symbol per Stilblatt unsichtbar).
+        # Abstand Kreis-Oberkante zu Glyphe und Glyphe zu Kreis-Unterkante gleich (±0,5 px), Mitte Kreis gegen Mitte
+        # Glyphe ±0,25 px; Mail-Symbolleiste, Listenkopf, Seitenleisten-Knopf und Verfassen-Leiste, hell und dunkel
+        res = m.js("""{ const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MS.accounts.localFoldersServer; } catch { MS.accounts.createLocalMailAccount(); await ruhig(500); }
+          if (!MS.accounts.allIdentities.length) { const acc = MS.accounts.findAccountForServer(MS.accounts.localFoldersServer);
+            const id = MS.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); } }
+        """ + MESSAGE_JS + KREIS_JS + """
+          const oldW = w.outerWidth; w.resizeTo(1920, w.outerHeight);
+          try {
+            await bis(() => d.querySelector('#unifiedToolbarContent > li[item-id="delete"]')?.getBoundingClientRect().width > 0, "Löschen sichtbar", 4000); await ruhig(300);
+            const out = {};
+            const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
+            // (Symbole mit in sich mittiger Glyphe; der Stift von Verfassen sitzt selbst ±0,4 px schief im Symbol)
+            for (const id of ["delete", "archive"]) { const l = li(id), b = l?.querySelector("button");
+              if (b && !b.disabled) out[id] = await kreis(w, l, b.querySelector(".button-icon"), [l, b]); }
+            for (const k of ["filter", "more"]) { const b = d.querySelector(`#mcListHeader .mc-lh-tools > .mc-lh-${k}`);
+              if (b?.getBoundingClientRect().width) out[k] = await kreis(w, b.parentNode, b, [b]); }
+            const pin = d.getElementById("spacesPinnedButton");
+            if (pin?.getBoundingClientRect().width) out.pin = await kreis(w, pin, pin.querySelector(".toolbarbutton-icon"), [pin]);
+            out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+            return out;
+          } finally { w.resizeTo(oldW, w.outerHeight); await ruhig(300); }""")
+        res2 = m.js(COMPOSE_CHECK_JS + KREIS_JS + r"""
+          return await withCompose({}, async (cw, cd) => { const out = {};
+            // einzelne Kapsel (Adressbuch) und geteilte (Speichern: Kreis auf der linken Hälfte)
+            for (const id of ["button-contacts", "button-save"]) { const b = cd.getElementById(id);
+              if (!vis(b) || b.disabled) continue;
+              const half = b.getAttribute("is") == "toolbarbutton-menu-button" ? b.querySelector(".toolbarbutton-menubutton-button") : null;
+              out[id] = await kreis(cw, b, (half || b).querySelector(".toolbarbutton-icon"), half ? [b, half] : [b]); }
+            return out; });""")
+        res.update({"c:" + k: v for k, v in (res2 or {}).items()})
+        # Hauptfenster wieder nach vorn (nach dem Verfassen-Fenster blieb unter Linux das Menü Ansicht → Vorschauzeilen
+        # einer späteren Prüfung gesperrt)
+        m.js("w.focus(); await until(() => Services.focus.activeWindow == w, 3000); await ruhig(300); return 1;")
+        # (Archivieren nur, wenn sichtbar und bereit: nach anderen Prüfungen ist es je nach Ordner gesperrt)
+        need = {"delete", "filter", "more", "pin", "c:button-contacts", "c:button-save"}
+        bad = []
+        for k, v in res.items():
+            if k == "dark":
+                continue
+            for st in ("maus", "gedrueckt"):
+                s = (v or {}).get(st) or {}
+                if not (s.get("oben") is not None and abs(s["oben"] - s["unten"]) <= 0.5 and abs(s["mitte"]) <= 0.25):
+                    bad.append(f"{k}/{st}")
+        ok = need <= set(res) and not bad
+        return ok, f"abweichend={bad} {res}"
+    check("Knöpfe: Kreis unter der Maus und gedrückt mittig auf dem Symbol, oben und unten gleicher Abstand (Mail-Symbolleiste, Listenkopf, Seitenleisten-Knopf, Verfassen)", capsule_dot_centered, results)
 
     def capsule_shadow_values():
         # Äußerer Schatten der Kapseln in der Form von --mt-cap-shadow (designer 9.12.2026, Abnahme I6FHI): harte

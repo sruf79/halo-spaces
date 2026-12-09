@@ -283,8 +283,20 @@
   --mt-cap-whole: inset 0 0 0 1px color-mix(in srgb, #8E8E93 40%, transparent), inset 0 2px 0 rgba(255, 255, 255, 0.9), 0 1px 0 rgba(0, 0, 0, 0.14), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
   --mt-cap-hover: rgba(0, 0, 0, 0.045);
   --mt-cap-press: rgba(0, 0, 0, 0.08);
-  --mt-cap-dot: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-hover) 15.5px, transparent 16px);
-  --mt-cap-dot-narrow: radial-gradient(14px 16px at 50% 50%, var(--mt-cap-hover) 13.5px, transparent 14px);
+  /* Kreis unter der Maus etwas höher als gedrückt (Mangel des Maintainers
+     9.12.2026: „der graue kreis ist um ein paar pixel zu weit nach unten
+     versetzt“): hell liegt die Lichtkante oben unsichtbar auf der hellen
+     Kapsel, der feine Schatten darunter gehört fürs Auge zum Kreis; so sah
+     der Kreis rund 1 px tiefer aus als das Symbol. Er rückt um so viel nach
+     oben, dass Fläche und Schatten mittig auf dem Symbol sitzen: mit Fläche
+     als Verlauf des Knopfs (Kante darunter verdeckt) um --mt-cap-dot-lift,
+     mit Fläche und Kante auf ::after um --mt-cap-dot-lift-a (dort liegt die
+     Kante sichtbar über der Fläche, oben fehlt fürs Auge 1 px mehr). Gedrückt ohne
+     Licht und Schatten bleibt der Kreis in der Mitte */
+  --mt-cap-dot-lift: 1px;
+  --mt-cap-dot-lift-a: 1.25px;
+  --mt-cap-dot: radial-gradient(circle 16px at 50% calc(50% - var(--mt-cap-dot-lift)), var(--mt-cap-hover) 15.5px, transparent 16px);
+  --mt-cap-dot-narrow: radial-gradient(14px 16px at 50% calc(50% - var(--mt-cap-dot-lift)), var(--mt-cap-hover) 13.5px, transparent 14px);
   --mt-cap-dot-press: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-press) 15.5px, transparent 16px);
   /* Knopf-Familie (Licht und Zustände, noch ohne Verwendung): Lichtkante
      oben mit feinem Schlagschatten, gedrückt mit Fläche und innerem
@@ -507,8 +519,11 @@
     --mt-cap-whole: inset 0 0 0 1px #707073, inset 0 2px 0 rgba(255, 255, 255, 0.08), 0 1px 0 rgba(0, 0, 0, 0.4), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
     --mt-cap-hover: rgba(255, 255, 255, 0.07);
     --mt-cap-press: rgba(255, 255, 255, 0.12);
-    --mt-cap-dot: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-hover) 15.5px, transparent 16px);
-    --mt-cap-dot-narrow: radial-gradient(14px 16px at 50% 50%, var(--mt-cap-hover) 13.5px, transparent 14px);
+    /* dunkel ist die Lichtkante oben sichtbar, der Schatten unten knapper */
+    --mt-cap-dot-lift: 0.5px;
+    --mt-cap-dot-lift-a: 0.5px;
+    --mt-cap-dot: radial-gradient(circle 16px at 50% calc(50% - var(--mt-cap-dot-lift)), var(--mt-cap-hover) 15.5px, transparent 16px);
+    --mt-cap-dot-narrow: radial-gradient(14px 16px at 50% calc(50% - var(--mt-cap-dot-lift)), var(--mt-cap-hover) 13.5px, transparent 14px);
     --mt-cap-dot-press: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-press) 15.5px, transparent 16px);
     --mt-cap-dot-narrow-press: radial-gradient(14px 16px at 50% 50%, var(--mt-cap-press) 13.5px, transparent 14px);
   }
@@ -3828,12 +3843,19 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 :root[mc-standalone] #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton, #mcHdrFlagMenuButton)[open]:not([disabled])::after {
   opacity: 1 !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift)) !important;
+}
+
+/* (Drucken, Verschieben, Markieren: Fläche und Kante auf ::after) */
+:root[mc-standalone] #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton, #mcHdrFlagMenuButton):hover:not([disabled], :active, [open])::after {
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, button):hover:active:not([disabled])::after,
 :root[mc-standalone] #header-view-toolbar > toolbaritem:has(> toolbarbutton:hover:active:not([disabled]))::after,
 :root[mc-standalone] #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton, #mcHdrFlagMenuButton)[open]:not([disabled])::after {
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 :root[mc-standalone] #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton, #mcHdrFlagMenuButton):is(:hover:active, [open]):not([disabled])::after {
@@ -4218,6 +4240,12 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 ):has(button:hover:not([disabled]))::after {
   opacity: 1 !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift)) !important;
+}
+
+/* (Verschieben: Fläche und Kante auf ::after) */
+#unifiedToolbarContent > li[item-id="move-to"]:has(button:hover:not([disabled]))::after {
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 #unifiedToolbarContent > li:is(
@@ -4227,6 +4255,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   [item-id="move-to"], [item-id="mark-as"]
 ):has(button:hover:active:not([disabled]))::after {
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 /* Verschieben: Fläche 3 px innen statt bis an den Rand */
@@ -4640,12 +4669,14 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   opacity: 1 !important;
   background-color: var(--mt-cap-hover) !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 :is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):not([disabled]):is(:hover:active, [open])::after {
   opacity: 1 !important;
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 #unifiedToolbarContent li[item-id="get-messages"] button .button-icon { mask-image: var(--mi-envelope) !important; }
@@ -5824,11 +5855,26 @@ unified-toolbar {
   background-color: var(--mt-cap-hover) !important;
   box-shadow: var(--mt-btn-ring) !important;
   color: var(--mt-text) !important;
+  position: relative !important;
+  top: calc(-1 * var(--mt-cap-dot-lift)) !important;
+}
+
+/* (verschoben über die Lage statt translate: mit translate rundete die
+   Darstellung Kreis und Symbol in der halben Pixelzeile des Listenkopfs
+   verschieden, das Symbol rückte mit) */
+#mcListHeader .mc-lh-tools > button:hover::before {
+  position: relative !important;
+  top: var(--mt-cap-dot-lift) !important;
 }
 
 #mcListHeader .mc-lh-tools > button:hover:active {
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  top: 0 !important;
+}
+
+#mcListHeader .mc-lh-tools > button:hover:active::before {
+  top: 0 !important;
 }
 
 #mcListHeader .mc-lh-tools > button::before {
@@ -14522,12 +14568,14 @@ addon-card .addon-inline-options {
 #composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:not([disabled]) > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):not([disabled]):hover::after {
   opacity: 1 !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 #composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater):not([disabled]):hover:active::after,
 #composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:not([disabled]) > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):not([disabled]):hover:active::after {
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 #composeToolbar2 > #button-send {
@@ -18484,6 +18532,12 @@ menupopup menucaption {
 ):has(button:hover:not([disabled]))::after {
   opacity: 1 !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift)) !important;
+}
+
+/* („Neuer Kontakt“: Fläche und Kante auf ::after) */
+#unifiedToolbarContent > li[item-id="create-contact"]:has(button:hover:not([disabled]))::after {
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 #unifiedToolbarContent > li:is(
@@ -18491,6 +18545,7 @@ menupopup menucaption {
   [item-id="new-event"], [item-id="new-task"]
 ):has(button:hover:active:not([disabled]))::after {
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 #unifiedToolbarContent > li[item-id="create-contact"]:has(button:hover:active:not([disabled]))::after {
@@ -18925,6 +18980,7 @@ menupopup menucaption {
   opacity: 1 !important;
   background-color: var(--mt-cap-hover) !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts):not([disabled]):is(:hover:active, [open])::after,
@@ -18932,6 +18988,7 @@ menupopup menucaption {
   opacity: 1 !important;
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 #chat-toolbar > #chat-status-selector {
@@ -23274,12 +23331,14 @@ datepicker[mc-inline] > menulist {
   opacity: 1 !important;
   background-color: var(--mt-cap-hover) !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not(#task-actions-markcompleted, [disabled]):is(:hover:active, [open])::after {
   opacity: 1 !important;
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 /* im geteilten Knopf „Complete“ Kreis bzw. schmales Oval nur unter der Hälfte
@@ -23300,12 +23359,13 @@ datepicker[mc-inline] > menulist {
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:not([disabled]) > .toolbarbutton-menubutton-button:hover {
-  background: var(--mt-cap-dot) padding-box !important;
+  /* (ohne Schatten unter dem Kreis: nicht angehoben) */
+  background: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-hover) 15.5px, transparent 16px) padding-box !important;
   box-shadow: inset 0 1px 0 var(--mt-btn-lite) !important;
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:not([disabled]) > .toolbarbutton-menubutton-dropmarker:hover {
-  background: var(--mt-cap-dot-narrow) padding-box !important;
+  background: radial-gradient(14px 16px at 50% 50%, var(--mt-cap-hover) 13.5px, transparent 14px) padding-box !important;
   box-shadow: inset 0 1px 0 var(--mt-btn-lite) !important;
 }
 

@@ -190,10 +190,11 @@
      beim Ziehen an der Trennlinie */
   --mt-sidebar-max-width: 360px;
   /* Favoriten der Ordnerliste in den Spalten der Konten (hell und dunkel gleich):
-     alle Abschnittstitel an einer Kante (x = 37, wo der Punkt der Kontotitel
-     sitzt), Zeilen wie die Kontoordner, je Stufe eine Textspalte (16 px
-     Symbol + Abstand) tiefer */
-  --mt-fav-head-start: 25px;
+     alle Abschnittstitel an einer Kante (x = 16 in jeder Dichte, wo auch der
+     Punkt der Kontotitel sitzt; wie die Titel der übrigen Seitenleisten,
+     Maintainer 6.12.2026 „variante a find ich gut.“), Zeilen wie die
+     Kontoordner, je Stufe eine Textspalte (16 px Symbol + Abstand) tiefer */
+  --mt-fav-head-start: 4px;
   --mt-fav-row-start: 16px;
   --mt-fav-level: 33px;
   /* Luft über den Abschnittstiteln (Favourites, Tags, Kontotitel): über dem
@@ -1195,10 +1196,9 @@ body.layout-wide {
 
 /* Abschnittstitel wie in Apple Mail („Favoriten“, „Google“, „iCloud“):
    Ansichtsnamen und Kontozeilen klein, grau, ohne Symbol; alle an einer
-   Kante (x = 37), über jedem außer dem ersten mehr Luft als darunter */
+   Kante (x = 16 in jeder Dichte; vor dem Namen hält Thunderbird 12 px frei),
+   über jedem außer dem ersten mehr Luft als darunter */
 :root[uidensity="compact"] {
-  /* „Kompakt“ rückt die Kontozeilen 4 px nach links (Punkt bei 33) */
-  --mt-fav-head-start: 21px;
   --mt-section-h: 20px;
   --mt-section-gap: 8px;
 }
@@ -1281,8 +1281,10 @@ body.layout-wide {
 
 /* Abschnittstitel einklappbar wie die Konten (Pfeil setzt die Erweiterung,
    Maintainer 17.11.2026): derselbe Pfeil an derselben Stelle wie bei den
-   Kontotiteln (x = 8 in jeder Dichte), nur beim Überfahren; eingeklappt
-   zeigt er nach rechts und die Ordner darunter verschwinden */
+   Kontotiteln, rechts in der Titelzeile 16 px vom Rand der Leiste, immer
+   leise sichtbar (wie in Kalender und Chat, Maintainer 6.12.2026 „variante a
+   find ich gut.“); eingeklappt zeigt er nach rechts und die Ordner darunter
+   verschwinden */
 #folderTree > li > .mode-container {
   position: relative !important;
   cursor: default !important;
@@ -1291,7 +1293,8 @@ body.layout-wide {
 #folderTree .mc-mode-twisty {
   position: absolute !important;
   inset-block: 0 !important;
-  inset-inline-start: calc(8px - var(--mt-fav-head-start)) !important;
+  /* rechts wie die Ungelesen-Zahlen der Zeilen (8 px Rand + 8 px Innenabstand) */
+  inset-inline-end: 8px !important;
   display: flex !important;
   align-items: center !important;
 }
@@ -1317,6 +1320,28 @@ body.layout-wide {
 
 #folderTree li[data-server-type] > .container .icon {
   display: none !important;
+}
+
+/* Kontotitel an der Kante der Abschnittstitel: Punkt bei 16, Name 15 px
+   dahinter (31); ihr Aufklapp-Pfeil steht wie der von „Favourites“ rechts in
+   der Titelzeile, 16 px vom Rand der Leiste, in jeder Dichte (Maintainer
+   6.12.2026 „variante a find ich gut.“) */
+#folderTree > li > ul > li[data-server-type] > .container {
+  padding-inline-start: 8px !important;
+}
+
+#folderTree > li > ul > li[data-server-type] > .container > .name {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  margin-inline-start: 0 !important;
+}
+
+#folderTree > li > ul > li[data-server-type] > .container > .twisty {
+  order: 99 !important;
+  min-width: 0 !important;
+  width: auto !important;
+  padding-inline: 0 !important;
+  margin-inline: 4px 0 !important;
 }
 
 #folderTree li[data-server-type] > .container .name {
@@ -10899,9 +10924,10 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 }
 
 /* Überschrift (setzt die Erweiterung) auf derselben Höhe und im selben Stil
-   wie „Favoriten“ in der Mail */
+   wie „Favoriten“ in der Mail, an der Kante aller Abschnittstitel (x = 16,
+   Maintainer 6.12.2026 „variante a find ich gut.“) */
 #mcBooksHeader {
-  padding: 14px 16px 6px 37px !important;
+  padding: 14px 16px 6px 16px !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   line-height: calc(14px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;

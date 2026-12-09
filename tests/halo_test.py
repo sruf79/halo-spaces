@@ -14780,7 +14780,8 @@ def server_checks(m, results):
         def favourites_columns():
             # wie Apple Mail (Maintainer 11.11.2026, Variante A): Symbole von All Inboxes/All Sent bündig über den
             # Ordnersymbolen der Konten; „Favourites“, „Tags“ und die Kontotitel an einer Kante (Maintainer 17.11.2026,
-            # „ok dann setzen wir A um“); aufgeklappt stehen die Konten unter All Inboxes ohne eigenes Symbol, ihr
+            # „ok dann setzen wir A um“), seit 6.12.2026 an der Kante x = 16 aller Seitenleisten, Kontoname 15 px hinter
+            # dem Punkt, Pfeil der Kontotitel rechts 16 px vom Rand (Maintainer „variante a find ich gut.“); aufgeklappt stehen die Konten unter All Inboxes ohne eigenes Symbol, ihr
             # Punkt unter dem Text der Zeile darüber. Breite bleibt
             # 206 px, „Local Folders“ darf dort mit „…“ gekürzt erscheinen (Maintainer 15.11.2026); unter Linux ist
             # die Ordnerliste in diesem Fenster nur 160 px breit, die Spalten müssen trotzdem stimmen
@@ -14827,6 +14828,11 @@ def server_checks(m, results):
               if (!oldModes.includes("tags")) { fp.activeModes = [...oldModes, "tags"]; await ruhig(800); }
               const tagHead = tree.querySelector(':scope > li[data-mode="tags"] > .mode-container .mode-name');
               out.tagHeader = tx(tagHead); out.accDot = dotX(accRow);
+              out.accNameX = tx(accRow.querySelector(":scope > .container .name"));
+              // rechter Rand: der Ordnerliste (wie die Ungelesen-Zahlen, die 16 px davor enden)
+              const pr = tree.getBoundingClientRect().right;
+              const ar = accRow.querySelector(":scope > .container .twisty .twisty-icon")?.getBoundingClientRect();
+              out.accTwR = ar?.width ? Math.round(pr - ar.right) : null;
               const mid = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
               const tagC = tagHead?.closest(".mode-container"), tagFirst = tree.querySelector(':scope > li[data-mode="tags"] > ul > li > .container');
               // die sichtbare Zeile direkt darüber (nach Lage, nicht nach DOM: „Local Folders“ steht per order vorn)
@@ -14853,16 +14859,19 @@ def server_checks(m, results):
                   and res.get("kidIcons") == [None] and len(res.get("kidDots") or []) == 1 and abs(res["kidDots"][0] - res["inboxText"]) <= 1
                   and len(res.get("kidText") or []) == 1 and res["kidText"][0] - res["kidDots"][0] == 15
                   and res.get("accDot") is not None and abs(res["header"] - res["accDot"]) <= 1 and res.get("tagHeader") == res["header"]
+                  and abs(res["header"] - 16) <= 1 and res.get("accNameX") is not None and abs(res["accNameX"] - res["accDot"] - 15) <= 1
+                  and res.get("accTwR") is not None and abs(res["accTwR"] - 16) <= 1
                   and res.get("tagGap") and res["tagGap"][0] > res["tagGap"][1] and res.get("accGap") == res["tagGap"][0]
                   and res.get("twisty") and res["twisty"][0] >= 0 and res["twisty"][1] <= fi[0]
                   # „Local Folders“ da, ganz oder mit „…“ gekürzt (Maintainer 15.11.2026)
                   and any(n == "Local Folders" and (fits or dots) for n, fits, dots in res.get("kidNames") or []))
             return ok, f"{res}"
-        check("Ordnerliste: Favoriten-Symbole bündig mit den Spalten der Konten, „Favourites“, „Tags“ und Kontotitel an einer Kante mit mehr Luft darüber, Konten unter All Inboxes ohne Symbol mit Punkt unter dem Text darüber", favourites_columns, results)
+        check("Ordnerliste: Favoriten-Symbole bündig mit den Spalten der Konten, „Favourites“, „Tags“ und Kontotitel an einer Kante (x = 16, Pfeil rechts) mit mehr Luft darüber, Konten unter All Inboxes ohne Symbol mit Punkt unter dem Text darüber", favourites_columns, results)
 
         def favourites_collapse():
             # Abschnittstitel einklappbar wie die Konten (Maintainer 17.11.2026, „Bezüglich 1 und 2 folge ich deiner
-            # Empfehlung“): Pfeil an derselben Stelle wie bei den Kontotiteln, Klick klappt „Favourites“ zu (Zeilen weg,
+            # Empfehlung“): Pfeil an derselben Stelle wie bei den Kontotiteln, seit 6.12.2026 rechts in der Titelzeile
+            # 16 px vom Rand und Titel an x = 16 in jeder Dichte (Maintainer „variante a find ich gut.“), Klick klappt „Favourites“ zu (Zeilen weg,
             # Pfeiltasten überspringen sie, Zustand gemerkt) und wieder auf; in „Kompakt“ stehen Titel und Kontopunkt
             # weiter an einer Kante, über dem Titel 8 px Luft (Titelzeile 20 px), Mitte zu Mitte wie über den Kontotiteln
             res = m.js(r"""
@@ -14874,7 +14883,10 @@ def server_checks(m, results):
               const smart = await until(() => tree.querySelector(':scope > li[data-mode="smart"]'), 8000);
               const head = smart.querySelector(":scope > .mode-container"), tw = head.querySelector(":scope > .twisty");
               const accRow = [...tree.querySelectorAll(':scope > li[data-mode="all"] > ul > li[data-server-type="imap"]')].find(shown);
-              const out = { tw: X(tw), accTw: X(accRow?.querySelector(":scope > .container .twisty")), pref0: Services.prefs.getStringPref(PREF, "") };
+              const pr = () => tree.getBoundingClientRect().right;
+              const R = el => { const r = el?.querySelector(".twisty-icon")?.getBoundingClientRect(); return r?.width ? Math.round(pr() - r.right) : null; };
+              const out = { tw: X(tw.querySelector(".twisty-icon")), accTw: X(accRow?.querySelector(":scope > .container .twisty .twisty-icon")), twR: R(tw),
+                            head: (r => (r.selectNodeContents(head.querySelector(".mode-name")), Math.round(r.getBoundingClientRect().left - left0)))(ad.createRange()), pref0: Services.prefs.getStringPref(PREF, "") };
               const favRows = () => [...smart.querySelectorAll(':scope > ul > li[is="folder-tree-row"]')].filter(shown).length;
               out.rows0 = favRows();
               // zu: Klick auf den Pfeil
@@ -14900,19 +14912,21 @@ def server_checks(m, results):
                   .sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)[0]; };
               const accC = accRow.querySelector(":scope > .container");
               out.compact = { head: tx(head.querySelector(".mode-name")), dot: Math.round(nm.getBoundingClientRect().left - left0), h: Math.round(head.getBoundingClientRect().height),
-                              tw: X(tw), accTw: X(accRow.querySelector(":scope > .container .twisty")),
+                              tw: X(tw.querySelector(".twisty-icon")), accTw: X(accRow.querySelector(":scope > .container .twisty .twisty-icon")), twR: R(tw),
                               accGap: above(accC) ? Math.round(mid(accC) - mid(above(accC))) : null };
               Services.prefs.setIntPref("mail.uidensity", dens); await ruhig(800);
               return out;""")
             c, o, k = res.get("closed") or {}, res.get("open") or {}, res.get("compact") or {}
             ok = (res.get("tw") is not None and abs(res["tw"] - (res.get("accTw") or -99)) <= 1 and res.get("rows0", 0) >= 2
+                  and res.get("twR") is not None and abs(res["twR"] - 16) <= 1 and abs((res.get("head") or -99) - 16) <= 1
                   and c.get("rows") == 0 and c.get("attr") and c.get("pref") == "smart" and "matrix" in (c.get("rot") or "") and c.get("inRows") == 0
                   and 28 <= (c.get("accMid") or 0) <= 40
                   and o.get("rows") == res["rows0"] and o.get("attr") is False and o.get("pref") == ""
-                  and k.get("head") is not None and abs(k["head"] - k.get("dot", -99)) <= 1 and k.get("h") == 20
+                  and k.get("head") is not None and abs(k["head"] - k.get("dot", -99)) <= 1 and abs(k["head"] - 16) <= 1 and k.get("h") == 20
+                  and k.get("twR") is not None and abs(k["twR"] - 16) <= 1
                   and k.get("tw") is not None and abs(k["tw"] - (k.get("accTw") or -99)) <= 1 and k.get("accGap") == 30)
             return ok, f"{res}"
-        check("Ordnerliste: „Favourites“ einklappbar wie die Konten (Pfeil an derselben Stelle, Zustand gemerkt), in „Kompakt“ Titel und Kontopunkt an einer Kante mit 8 px Luft über dem Titel", favourites_collapse, results)
+        check("Ordnerliste: „Favourites“ einklappbar wie die Konten (Pfeil an derselben Stelle rechts, Zustand gemerkt), in „Kompakt“ Titel und Kontopunkt an einer Kante (x = 16) mit 8 px Luft über dem Titel", favourites_collapse, results)
 
         def sidebar_fonts():
             # Seitenleisten aus einem Guss (Variante A, Maintainer 16.11.2026): Zeilen 13 px, die gewählte Zeile halbfett (600)
@@ -24475,6 +24489,21 @@ Neu
           return out;""")
         return res["loaded"] and res["hidden"] and res["letters"] == "BN", f"{res}"
     check("Adressbuch: wiederverwendete Kontaktzeile zeigt bei defektem Foto die eigenen Initialen", ab_avatar_recycle, results)
+
+    def ab_header_edge():
+        # alle Abschnittstitel der Seitenleisten an einer Kante x = 16 (Maintainer 6.12.2026, „variante a find ich gut.“):
+        # „Address Books“ wie „Favourites“ in der Mail und „Calendars“ im Kalender, in jeder Dichte
+        res = m.js(OPEN_BOOKS_JS + r"""
+          const ad = cw.document, out = {};
+          const x = () => { const h = ad.getElementById("mcBooksHeader"), r = ad.createRange(); r.selectNodeContents(h);
+                            return Math.round(r.getBoundingClientRect().left - ad.getElementById("booksPane").getBoundingClientRect().left); };
+          const dens = Services.prefs.getIntPref("mail.uidensity", 1);
+          for (const [n, v] of [["normal", 1], ["kompakt", 0], ["touch", 2]]) { Services.prefs.setIntPref("mail.uidensity", v); await ruhig(400); out[n] = x(); }
+          Services.prefs.setIntPref("mail.uidensity", dens); await ruhig(300);
+          tm.closeTab(abTab); await toMail();
+          return out;""")
+        return all(abs((res.get(k) or -99) - 16) <= 1 for k in ("normal", "kompakt", "touch")), f"{res}"
+    check("Adressbuch: „Address Books“ an der Kante aller Abschnittstitel (x = 16) in jeder Dichte", ab_header_edge, results)
 
     def ab_focus_hidden_search():
         # Thunderbird fokussiert sein (bei uns ausgeblendetes) Suchfeld über der Liste,

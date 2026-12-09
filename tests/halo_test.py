@@ -16046,6 +16046,22 @@ def server_checks(m, results):
                   const plain = cw.document.getElementById("button-attach") || cw.document.getElementById("button-contacts");
                   const icon = btn?.querySelector(".toolbarbutton-icon");
                   out.look = btn && { bg: ccs(btn).backgroundColor, plain: plain && ccs(plain).backgroundColor, fill: icon && ccs(icon).fill, lsi: ccs(btn).listStyleImage };
+                  // „Aa“ und Signieren sehen eingeschaltet wie ausgeschaltet aus (E54, Maintainer 8.12.2026: „bei apple mail
+                  // haben die buttons im verfassen fenster tatsächlich optisch keinen inaktiven zustand“): Kapsel, Schatten,
+                  // Schrift- und Symbolfarbe je mit und ohne „checked“ gleich
+                  const capLook = e => { const i = e.querySelector(".toolbarbutton-icon"), c = ccs(e), ic = i && ccs(i);
+                    return JSON.stringify([c.backgroundColor, c.backgroundImage, c.boxShadow, c.color, c.opacity, ic && ic.fill, ic && ic.fillOpacity, ic && ic.stroke, ic && ic.opacity]); };
+                  out.same = {};
+                  for (const [name, el, on] of [["aa", cw.document.getElementById("mcFormatToggle"), ""], ["sign", cw.document.getElementById("button-signing"), "true"]]) {
+                    if (!el) { out.same[name] = null; continue; }
+                    const had = el.getAttribute("checked");
+                    // (nach dem Umschalten Übergänge auslaufen lassen, sonst läse man den alten Wert)
+                    const settle = () => new Promise(r => cw.setTimeout(r, 400));
+                    el.setAttribute("checked", on); await settle(); const a = capLook(el);
+                    el.removeAttribute("checked"); await settle(); const z = capLook(el);
+                    had === null ? el.removeAttribute("checked") : el.setAttribute("checked", had);
+                    out.same[name] = a == z || [a, z];
+                  }
                   // Warnleiste unten (Schlüssel läuft ab) grau statt gelb
                   const warn = await until(() => cw.document.querySelector('#compose-notification-bottom notification-message[type="warning"]'), 4000);
                   out.warn = warn ? warn.shadowRoot?.querySelector(".container") && cw.getComputedStyle(warn.shadowRoot.querySelector(".container")).backgroundColor : null;
@@ -16099,10 +16115,11 @@ def server_checks(m, results):
                   and res2.get("found") and res2.get("body") and t_.get("shown"))
             lk, cr = res.get("look") or {}, res2.get("crypto") or {}
             yellow = lambda c: bool(c) and (lambda v: len(v) >= 3 and v[0] > 200 and v[1] > 180 and v[2] < 140)([float(x) for x in re.findall(r"[\d.]+", c)])
-            ok = (ok and lk.get("bg") == lk.get("plain") and "lock" in (lk.get("lsi") or "") and "lock-disabled" not in (lk.get("lsi") or "") and lk.get("fill") not in (None, "none") and not yellow(res.get("warn"))
+            sm = res.get("same") or {}
+            ok = (ok and sm.get("aa") is True and sm.get("sign") is True and lk.get("bg") == lk.get("plain") and "lock" in (lk.get("lsi") or "") and "lock-disabled" not in (lk.get("lsi") or "") and lk.get("fill") not in (None, "none") and not yellow(res.get("warn"))
                   and cr.get("label") == "none" and "mailcards/icons/lock.svg" in (cr.get("lock") or "") and cr.get("overlap") is False and cr.get("starRight") and cr.get("middle"))
             return ok, f"{res} verschlüsselt: {encrypted} {res2}"
-        check("Testkonto: OpenPGP – Verfassen verschlüsselt (Schloss erkennbar eingeschaltet, Schlüssel-Hinweis grau), Mail kommt verschlüsselt an, Leseansicht entschlüsselt mit ruhigen Symbolen im Mailkopf", openpgp_roundtrip, results)
+        check("Testkonto: OpenPGP – Verfassen verschlüsselt (Schloss erkennbar eingeschaltet, „Aa“ und Signieren ein wie aus, Schlüssel-Hinweis grau), Mail kommt verschlüsselt an, Leseansicht entschlüsselt mit ruhigen Symbolen im Mailkopf", openpgp_roundtrip, results)
     finally:
         try:
             m.js(r"""
@@ -19764,6 +19781,7 @@ def run_checks(m, version, profile, results):
         return (ok_rest and ok_over and ok_seam and ok_shadow and ok_top and ok_hover and ok_off,
                 f"ruhe={ok_rest} auflage={ok_over} stoß={ok_seam} schatten={ok_shadow} kante-oben={ok_top} maus={ok_hover} gesperrt={ok_off} {res}")
     check("Kapseln: Mail-Symbolleiste plastisch als ein Stück (helle Fläche, Kante rundum auch oben sichtbar, Lichtlinie, Schatten unter den Stößen durchgehend, Stöße ohne Strich), unter der Maus Kreis mit Lichtkante, gedrückt ohne Licht, gesperrt flach", capsule_plastic, results)
+
 
     def buttons_plastic_spaces():
         # Plastische Knöpfe in allen Spaces (Knopf-Familie, 18.11.2026: „Unser neues plastisches design muss für alle

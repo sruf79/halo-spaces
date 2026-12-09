@@ -10625,54 +10625,40 @@ menupopup menucaption {
   padding: 0 !important;
 }
 
-/* plastisch wie die Kapseln der Mail-Symbolleiste (17.11.2026; Kapseln C
-   „Neu 2“ als ein Stück, Maintainer 8.12.2026: „variante neu 2 bitte
-   inklusive dem durchgehendem schatten bei allen kapseln.“): jedes Stück malt
-   nur die Fläche; einzeln stehende Knöpfe zeichnen Kante, Lichtlinie und
-   Schatten selbst (das „+“ in Kalender und Aufgaben steht immer allein, sein
-   Nachbar ist ausgeblendet), bei „Neues Adressbuch | Neue Liste“ (eigene
-   Anordnung) zeichnet sie eine Auflage am ersten Stück einmal über beide
-   Stücke (gleich breit), so läuft der Schatten unter dem Stoß durch;
-   gesperrt flach */
+/* plastisch wie die Kapseln der Mail-Symbolleiste (17.11.2026); gesperrt flach */
 #unifiedToolbarContent > li:is(
   [item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"],
   [item-id="new-event"], [item-id="new-task"]
 ) {
-  background: var(--mt-cap-face) !important;
-  box-shadow: none !important;
+  background: var(--mt-cap-fill) !important;
+  box-shadow: var(--mt-cap-shadow) !important;
 }
 
-#unifiedToolbarContent > li:is([item-id="create-contact"], [item-id="new-event"], [item-id="new-task"]),
-#unifiedToolbarContent > li[item-id="create-address-book"]:not(:has(+ li[item-id="create-list"]:not([hidden]))),
-#unifiedToolbarContent > li[item-id="create-list"]:not(li[item-id="create-address-book"]:not([hidden]) + li) {
-  box-shadow: var(--mt-cap-whole) !important;
+#unifiedToolbarContent > li[item-id="create-contact"],
+#unifiedToolbarContent > li[item-id="new-event"]:not(:has(+ li[item-id="new-task"]:not([hidden]))),
+#unifiedToolbarContent > li[item-id="new-task"]:not(li[item-id="new-event"]:not([hidden]) + li) {
+  box-shadow: var(--mt-cap-solo-shadow) !important;
 }
 
-#unifiedToolbarContent > li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden])) {
-  z-index: 1 !important;
+/* „Neuer Termin | Neue Aufgabe“ zusammen: Kante nur an den Enden */
+#unifiedToolbarContent > li[item-id="new-event"]:has(+ li[item-id="new-task"]:not([hidden])):dir(ltr),
+#unifiedToolbarContent > li[item-id="new-event"]:not([hidden]) + li[item-id="new-task"]:dir(rtl) {
+  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
-/* (beide Stücke 44 px wie in der Mail-Symbolleiste, die Auflage misst die
-   Kapsel als zwei gleich breite Stücke; „Neues Adressbuch“ war 39 px) */
-#unifiedToolbarContent > li:is([item-id="create-address-book"], [item-id="create-list"]),
-#unifiedToolbarContent > li:is([item-id="create-address-book"], [item-id="create-list"]) button {
-  min-width: 44px !important;
-  flex-shrink: 0 !important;
+#unifiedToolbarContent > li[item-id="new-event"]:not([hidden]) + li[item-id="new-task"]:dir(ltr),
+#unifiedToolbarContent > li[item-id="new-event"]:has(+ li[item-id="new-task"]:not([hidden])):dir(rtl) {
+  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
-#unifiedToolbarContent > li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden]))::before {
-  content: "" !important;
-  display: block !important;
-  position: absolute !important;
-  top: 0 !important;
-  bottom: auto !important;
-  inset-inline-start: 0 !important;
-  width: 200% !important;
-  height: 100% !important;
-  border-radius: 999px !important;
-  background: none !important;
-  box-shadow: var(--mt-cap-whole) !important;
-  pointer-events: none !important;
+#unifiedToolbarContent > li[item-id="create-address-book"]:dir(ltr),
+#unifiedToolbarContent > li[item-id="create-list"]:dir(rtl) {
+  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+}
+
+#unifiedToolbarContent > li[item-id="create-list"]:dir(ltr),
+#unifiedToolbarContent > li[item-id="create-address-book"]:dir(rtl) {
+  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
 }
 
 #unifiedToolbarContent > li:is(
@@ -10680,10 +10666,6 @@ menupopup menucaption {
   [item-id="new-event"], [item-id="new-task"]
 ):not(:has(button:not([disabled]))) {
   background: var(--mt-control) !important;
-  box-shadow: none !important;
-}
-
-#unifiedToolbarContent > li[item-id="create-address-book"]:not(:has(button:not([disabled]))):has(+ li[item-id="create-list"]:not([hidden]):not(:has(button:not([disabled]))))::before {
   box-shadow: none !important;
 }
 

@@ -5790,6 +5790,17 @@ unified-toolbar {
   box-shadow: var(--mt-cap-solo-shadow) !important;
 }
 
+/* A+ dunkel (Wunsch des Maintainers über designer, 9.12.2026): Filter | Mehr
+   im Listenkopf und der Seitenleisten-Knopf wie die übrigen Kapseln mit
+   Innenkante rundum und leiser Lichtzeile statt des hellen Strichs oben;
+   Fläche und äußerer Schatten wie bisher */
+@media (prefers-color-scheme: dark) {
+  :is(#mcListHeader .mc-lh-tools, #spacesPinnedButton) {
+    background-image: var(--mt-cap-face) !important;
+    box-shadow: inset 0 0 0 1px #707073, inset 0 2px 0 rgba(255, 255, 255, 0.08), var(--mt-cap-shadow) !important;
+  }
+}
+
 /* je Knopf ein Kreis 32 px, 4 px bzw. 3 px vom Rand (zusammen 40 × 38 wie
    bisher): unter der Maus mit Lichtkante, gedrückt dunkler ohne Licht */
 #mcListHeader .mc-lh-tools > button {

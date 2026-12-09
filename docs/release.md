@@ -2,11 +2,11 @@
 
 Release in voller Länge (Ablauf, Marke, Hotfix, `publish.sh`, Bericht, Issues, Store), aus `AGENTS.md` ausgelagert (9.11.2026). Vor jedem Release lesen; `release.sh` und `publish.sh` nur auf neon.
 
-## Höchstens zwei Releases pro Tag (Probe)
+## Höchstens zwei Releases pro Tag
 
-**Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe am Mi 9.12. ohne seinen Satz, gilt ab Do 10.12. wieder eines) (im Volldampf Zwischen-Releases nach Abschnitt „Volldampf“). Was nach dem Tag-Release fertig wird, wartet auf den nächsten Nachtlauf. Notfall-Release nur bei einem schweren Fehler bei Nutzern. (Herkunft der Grundregel „höchstens ein reguläres Release pro Tag“: Freigabe des Maintainers vom 9.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`; gilt zusätzlich zu „Wann“ unten. Herkunft der Probe: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“, Bericht `~/halo-berichte/2026-11-30-release-entscheidung-fable.md`.)
+**Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; seit Do 10.12.2026 dauerhaft und täglich, Maintainer 9.12.2026 „ja. das hat fable so entschieden.“) (im Volldampf Zwischen-Releases nach Abschnitt „Volldampf“). Was nach dem Tag-Release fertig wird, wartet auf den nächsten Nachtlauf. Notfall-Release nur bei einem schweren Fehler bei Nutzern. (Herkunft der Grundregel „höchstens ein reguläres Release pro Tag“: Freigabe des Maintainers vom 9.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`; gilt zusätzlich zu „Wann“ unten. Herkunft der Probe: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“, Bericht `~/halo-berichte/2026-11-30-release-entscheidung-fable.md`.)
 
-## Tag-Release (Probe 3.–9.12.2026)
+## Tag-Release (Probe 3.–9.12.2026, danach dauerhaft)
 
 Herkunft: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“; Entscheidung Fable im Bericht `~/halo-berichte/2026-11-30-release-entscheidung-fable.md` (Abschnitt 3, Frage 1). Dauerhaft ersetzt die Kernregel vom 9.11.2026 („höchstens ein reguläres Release pro Tag“) nur ein eigener Satz des Maintainers.
 
@@ -28,11 +28,11 @@ Das Tag-Release und das Release unter Tage (unten) schließen sich aus: je Tag n
 - Drei Tag-Releases hintereinander scheitern an Rot.
 - Die Tagesroutine wartet an drei Tagen im Schnitt über 90 Minuten auf den Mac mini.
 
-**Urteil „Release JA“ erzeugt sofort einen Termin** (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`): Sobald ein Urteil „Release JA“ vorliegt, egal ob vom director oder von der Tagesroutine (`~/halo-nacht/release-urteil.txt`), trägt neon ohne eigenen Auftrag sofort einen Termin in `termine.txt` ein: Wer neon, Text „Tag-Release starten (tests/release-unter-tage.sh --tag), Urteil JA <Uhrzeit>“, Zeit der nächste freie Start im Fenster, spätestens 15:30. Absage nur durch den director, ausdrücklich und mit Grund. Gilt, solange es Tag-Releases gibt; ob sie ab 10.12. weitergehen, entscheidet der Maintainer, bis dahin ist die Regel eingetragen und löst nichts aus.
+**Urteil „Release JA“ erzeugt sofort einen Termin** (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`): Sobald ein Urteil „Release JA“ vorliegt, egal ob vom director oder von der Tagesroutine (`~/halo-nacht/release-urteil.txt`), trägt neon ohne eigenen Auftrag sofort einen Termin in `termine.txt` ein: Wer neon, Text „Tag-Release starten (tests/release-unter-tage.sh --tag), Urteil JA <Uhrzeit>“, Zeit der nächste freie Start im Fenster, spätestens 15:30. Absage nur durch den director, ausdrücklich und mit Grund. Gilt ab Do 10.12.2026 (Tag-Release dauerhaft und täglich, Maintainer 9.12.2026).
 
 **Messgrößen** (inspector, So 6.12. Zwischenstand, Do 10.12. Schluss): Stunden von Commit bis Release (Mitte; Ziel 16 oder weniger, heute 25); Releases je Woche; Minuten Mac mini je Tag-Release (Ziel 60 oder weniger); Wartezeit der Tagesroutine; Zahl der ausgefallenen Tag-Releases mit Grund; Korrektur-Releases; Kontingent je Release.
 
-**Nach der Probe:** Die Auswertung macht am Do 10.12. ein Fable-Agent (Opus, wenn der Fable-Anteil knapp ist). Die Probe endet am Mi 9.12.2026 auch ohne Abbruchgrund: ohne Satz des Maintainers gilt ab Do 10.12. wieder höchstens ein reguläres Release pro Tag (kein Tag-Release), bis er anders entscheidet. Die Auswertung ist nur eine Empfehlung an ihn.
+**Nach der Probe:** Die Auswertung macht am Do 10.12. ein Fable-Agent (Opus, wenn der Fable-Anteil knapp ist). Der Maintainer hat am 9.12.2026 entschieden: Das Tag-Release bleibt nach der Probe dauerhaft, täglich wie hier beschrieben (Grundlage: Entscheidung Fable; Wortlaut in `ENTSCHEIDUNGEN.md`). Die Befristung „Probe bis 9.12.“ gilt damit nicht mehr; Skripte, die sie noch prüfen (`tests/release-unter-tage.sh --tag`: Probe-Tage 2026-12-03 bis 2026-12-09), sind nachzuziehen.
 
 ## Volldampf: mehrere Releases je Tag, Zwischen-Release
 
@@ -116,7 +116,7 @@ des direktors im morgenbericht stehen damit ich es weiss“.
   Thunderbird-Änderung, README-Commit „What's new in x.y.z“, Notizdatei; dann `NUR_CI=1 ./release.sh` (Marke nur
   bei vollständig grüner CI samt Windows, keine eigenen Tests als Ersatz) und `./publish.sh`. Rot oder Marke fehlt:
   kein Release, Grund im Bericht, Eintrag „Tests: …“ (vorhanden oder neu).
-- **Tag-Release** (Fable 30.11.2026, Probe 3.–9.12.2026): Das Release unter Tage und das Tag-Release (oben) schließen
+- **Tag-Release** (Fable 30.11.2026, Probe 3.–9.12.2026, seit 10.12.2026 dauerhaft): Das Release unter Tage und das Tag-Release (oben) schließen
   sich aus: je Tag nur eines von beiden.
 
 ### Release am Tag: Kriterien

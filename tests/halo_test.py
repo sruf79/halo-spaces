@@ -19660,6 +19660,22 @@ def run_checks(m, version, profile, results):
               out.top = { edge: px(mid, 0.25), lite: px(mid, 1.25), face: px(mid, 8), bottom: px(mid, H - 0.25), side: px(0.25, H / 2),
                           dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
             }
+            // dieselbe Kante an Seitenleisten-Knopf und Filter | Mehr im Listenkopf (A+ dunkel, 9.12.2026)
+            out.others = {};
+            for (const [k, e] of [["pin", d.getElementById("spacesPinnedButton")], ["tools", d.querySelector("#mcListHeader .mc-lh-tools")]]) {
+              const r = e?.getBoundingClientRect(); if (!r?.width) { out.others[k] = null; continue; }
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), 2, "white");
+              const c3 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c3.width = bm.width; c3.height = bm.height;
+              const x3 = c3.getContext("2d"); x3.drawImage(bm, 0, 0);
+              const q = (x, y) => { const v = x3.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data; return Math.round((v[0] + v[1] + v[2]) / 3); };
+              // (oben in der Mitte: nur dort ist die Kante gerade, Symbol und Trennstrich beginnen tiefer)
+              // (die Box kann um einen Bruchteil versetzt liegen: Kante = erste Bildzeile von oben, die sich von der Leiste
+              // abhebt, Lichtzeile 1 px darunter; Ende ebenso von links)
+              const cx = r.width / 2, cy = r.height / 2;
+              const firstY = [0.25, 0.75, 1.25].find(y => Math.abs(q(cx, y) - q(cx, 5)) >= 20) ?? 0.25;
+              const firstX = [0.25, 0.75, 1.25].find(x => Math.abs(q(x, cy) - q(5, cy)) >= 20) ?? 0.25;
+              out.others[k] = { edge: q(cx, firstY), lite: q(cx, firstY + 1), face: q(cx, 5), side: q(firstX, cy), y0: firstY };
+            }
             const dot = e => { const a = cs(e, "::after"); return { op: a.opacity, w: a.width, h: a.height, sh: a.boxShadow, bg: a.backgroundColor }; };
             const lockH = async (l, on, act) => { const b = l.querySelector("button");
               for (const e of [l, b]) for (const c of act ? [":hover", ":active"] : [":hover"]) on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c);
@@ -19703,8 +19719,10 @@ def run_checks(m, version, profile, results):
         # hell: feine Kante zuoberst, dunkler als die Lichtlinie darunter; dunkel (A+, Wunsch des Maintainers über designer,
         # 9.12.2026): Innenkante rundum etwa 112 (oben wie am Ende, ±6), darunter Lichtzeile etwa 88 (±6), Kante mindestens
         # 20 über der Fläche; der frühere helle Strich nur oben (145, am Ende 89) ist rot
-        ok_top = bool(top) and ((top["edge"] - top["face"] >= 20 and abs(top["edge"] - 112) <= 6 and abs(top["side"] - top["edge"]) <= 6
-                                 and abs(top["lite"] - 88) <= 6) if top.get("dark") else top["lite"] - top["edge"] >= 20)
+        aplus_px = lambda t: bool(t) and t["edge"] - t["face"] >= 20 and abs(t["edge"] - 112) <= 6 and abs(t["side"] - t["edge"]) <= 6 and abs(t["lite"] - 88) <= 6
+        oth = res.get("others") or {}
+        ok_top = bool(top) and ((aplus_px(top) and all(aplus_px(oth.get(k)) for k in ("pin", "tools"))) if top.get("dark")
+                                else top["lite"] - top["edge"] >= 20)
         h, pr, mv, rd = res["hover"], res["press"], res["move"], res["restDot"]
         ok_hover = (rd["op"] == "0" and h["op"] == "1" and h["w"] == "32px" and h["h"] == "32px" and "inset" in h["sh"] and h["sh"].count("rgba") >= 2
                     and res["hoverBtn"].startswith("radial-gradient") and "inset" in pr["sh"] and pr["sh"].count("rgba") == 1
@@ -19776,7 +19794,7 @@ def run_checks(m, version, profile, results):
           try {
             await toMail(); await ruhig(400);
             const pin = d.getElementById("spacesPinnedButton");
-            out.pin = await states([pin], () => dot(pin));
+            out.pin = await states([pin], () => dot(pin)); out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
             // Adressbuch: „+“ über der Kontaktliste (Kreis über ::after)
             tm.openTab("addressBookTab", {}); const plus = await bis(() => { const x = d.querySelector("#mcListHeader > .mc-lh-plus"); return x?.getBoundingClientRect().width && x; }, "Adressbuch-Plus", 6000); await ruhig(500);
             out.abPlus = await states([plus], () => dot(plus));
@@ -19814,14 +19832,17 @@ def run_checks(m, version, profile, results):
           return out;""")
         plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 3 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
-        def circle(st, wpx="32px", hpx="32px"):
+        aplus = lambda o: o["img"].count("linear-gradient") == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
+        def circle(st, wpx="32px", hpx="32px", rest_ok=None):
             # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht
             h, p = st["hover"], st["press"]
-            return (plastic(st["rest"]) and st["hoverBox"] == st["rest"] and h["op"] == "1" and (wpx is None or h["w"] == wpx) and h["h"] == hpx
+            return ((rest_ok or plastic)(st["rest"]) and st["hoverBox"] == st["rest"] and h["op"] == "1" and (wpx is None or h["w"] == wpx) and h["h"] == hpx
                     and lite(h["sh"]) and "inset" in p["sh"] and not lite(p["sh"]))
         r = res
+        # dunkel A+ (Wunsch des Maintainers über designer, 9.12.2026): Seitenleisten-Knopf mit der Fläche der Kapseln
+        # (zwei Verläufe) und Innenkante rundum #707073 statt des Verlaufs mit hellem Strich oben
         ok = {
-            "pin": circle(r["pin"]),
+            "pin": circle(r["pin"], rest_ok=aplus if r.get("dark") else None),
             "adressbuch": circle(r["abPlus"]),
             "today": r["today"] is None or circle(r["today"]),
             "kalender": (plastic(r["cal"]["toggle"]) and plastic(r["cal"]["group"]) and "inset" in r["cal"]["sel"]["sh"]

@@ -19406,6 +19406,7 @@ def run_checks(m, version, profile, results):
             // (Symbol der Schlagwörter: eigenes Bild .mc-tag-icon bündig mit dem Text darüber, die Spalte der Häkchen leer)
             const icon = el => el.querySelector(".mc-tag-icon") || el.querySelector(".menu-icon");
             out.sep = !!sep && !sep.hidden && vis.indexOf(sep) < vis.indexOf(tags[0]);
+            out.noStar = !vis.some(x => x.id == "markFlaggedToolbarItem");
             out.n = tags.length;
             if (!tags.length) { out.kids = [...popup.children].map(x => [x.localName, x.id, x.getAttribute("label")]); return out; }
             out.labels = tags.slice(0, 2).map(t => t.getAttribute("label"));
@@ -19429,7 +19430,7 @@ def run_checks(m, version, profile, results):
           }
           return out;''')
         ta = [x for x in res.get("textAbove") or [] if x is not None]
-        ok = (res.get("sep") and res.get("n", 0) >= 5 and res.get("labels") == ["Important", "Work"] and res.get("accel") == "1"
+        ok = (res.get("sep") and res.get("noStar") and res.get("n", 0) >= 5 and res.get("labels") == ["Important", "Work"] and res.get("accel") == "1"
               and ta and max(ta) - min(ta) <= 1 and all(abs(x - ta[0]) <= 1 for x in res.get("iconLeft") or [-99])
               and res.get("iconW") == 16 and all(4 <= g <= 10 for g in res.get("tagText") or [0])
               and res.get("filled") == ["leer", "voll"] and res.get("set") and res.get("filledAfter") == "voll" and res.get("unset"))

@@ -8337,6 +8337,81 @@ def folder_checks(m, results):
         return ok, f"nicht geladen: {cache}; {out}"
     check("Bereiche-Leiste: das Symbol der Kachel steht beim Wechsel sofort da, auch beim ersten Wechsel und während der Bereich aufbaut", spaces_icon_delay, results)
 
+    def first_frame_icons():
+        # Bereichswechsel und Mailwechsel: vom ersten gezeichneten Bild an gilt die halo.spaces-Gestaltung – kein
+        # Thunderbird-Symbol, das danach verschwindet, sich dreht oder die Größe ändert (Maintainer 8.12.2026: beim Öffnen
+        # einer Kachel oder einer anderen Mail blitzen für weniger als eine Sekunde alte oder kleinere Symbole auf).
+        # Gemessen wird nach jedem gezeichneten Bild (MozAfterPaint) der Zustand aller sichtbaren Elemente mit Symbol
+        # (Bild, Maske, Hintergrund- oder Inhaltsbild, auch ::before/::after) im Hauptfenster und im gezeigten Dokument
+        # (Mailbereich, Mailansicht, Adressbuch, Einstellungen) und mit dem Endzustand verglichen: anders oder später weg
+        # ist rot, durch ein gleiches Element ersetzt nicht. Ursachen, die so gefunden wurden: der Pfeil der Kalenderliste
+        # drehte sich bei jedem Wechsel in Kalender und Aufgaben, die Mail-Knöpfe „Verschieben“/„Markieren“ standen bei
+        # Platzmangel im ersten Bild nach dem Wechsel in die Mail da, beim Öffnen der Einstellungen ihre Fußzeile
+        # (Kontoeinstellungen, Add-ons) und des Adressbuchs die Zeile „Collected Addresses“, beim Wechsel der Mail die
+        # Kopfzeile der Anhänge („Save All“), bevor eine einzelne oder gar keine Datei kam.
+        # 1280 px breit, damit in der Mail Pillen weichen; Tabs geschlossen, damit Einstellungen und Adressbuch neu laden
+        # (je Schritt ein eigener Aufruf: ein Skript darf höchstens 30 s laufen)
+        prep = m.js(READING_JS + r"""
+          w.__haloBlitzSize = [w.outerWidth, w.outerHeight];
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          await toMail(); await groesse(1280, 900);
+          let uid = 0; const ids = new WeakMap(), desc = new Map();
+          const nm = e => e ? e.localName + (e.id ? "#" + e.id : "") + (e.classList?.length ? "." + [...e.classList].slice(0, 2).join(".") : "") + (e.getAttribute?.("item-id") ? `[${e.getAttribute("item-id")}]` : "") : "";
+          const keyOf = el => { let k = ids.get(el); if (!k) { k = ++uid; ids.set(el, k); desc.set(k, nm(el.parentElement?.parentElement) + ">" + nm(el.parentElement) + ">" + nm(el)); } return k; };
+          const short = v => v.replace(/url\("?([^")]*)"?\)/g, (_, u) => u.split("/").at(-1).slice(0, 40)).slice(0, 90);
+          const docs = () => { const out = [["main", d]], info = tm.currentTabInfo, b = info?.browser;
+            if (info == tm.tabInfo[0]) { for (const x of [["3pane", tm.currentAbout3Pane], ["msg", tm.currentAboutMessage]]) if (x[1]) out.push([x[0], x[1].document]); }
+            else if (b?.contentDocument) out.push(["tab", b.contentDocument]);
+            return out; };
+          const snap = () => { const map = new Map();
+            for (const [lab, doc] of docs()) { const win = doc.defaultView; if (!win) continue;
+              const fe = win.browsingContext?.embedderElement; if (fe && !fe.checkVisibility?.()) continue;
+              const vw = win.innerWidth, vh = win.innerHeight;
+              for (const el of doc.querySelectorAll("*")) {
+                const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || r.right < 0 || r.bottom < 0 || r.left > vw || r.top > vh) continue;
+                // (der Ungelesen-Punkt der Mail weicht zu Recht: geöffnet ist sie gelesen)
+                if (el.classList.contains("read-status")) continue;
+                const cs = win.getComputedStyle(el), ic = [];
+                for (const p of ["list-style-image", "background-image", "mask-image", "content"]) { const v = cs.getPropertyValue(p); if (v.includes("url(")) ic.push(p[0] + ":" + short(v)); }
+                if (el.localName == "img" && el.getAttribute("src")) ic.push("src:" + short("url(" + el.getAttribute("src") + ")"));
+                for (const ps of ["::before", "::after"]) { const c = win.getComputedStyle(el, ps); if (c.content == "none" || c.content == "normal") continue;
+                  for (const p of ["background-image", "mask-image", "content"]) { const v = c.getPropertyValue(p); if (v.includes("url(")) ic.push(ps + p[0] + ":" + short(v)); } }
+                if (!ic.length || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+                map.set(keyOf(el), lab + " " + ic.join(" ") + " " + Math.round(r.width) + "x" + Math.round(r.height)); } }
+            return map; };
+          w.__haloBlitzPaints = 0;
+          w.__haloBlitzStep = async act => { const frames = []; let stop = false; const t0 = performance.now();
+            const onPaint = () => { if (!stop) frames.push([Math.round(performance.now() - t0), snap()]); };
+            w.addEventListener("MozAfterPaint", onPaint);
+            try { act(); await wait(700); } finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
+            await ruhig(1500); w.__haloBlitzPaints += frames.length;
+            const fin = snap(), finSet = new Set([...fin].map(([k, v]) => desc.get(k) + v)), seen = new Map();
+            for (const [t, mp] of frames) for (const [k, v] of mp) { const f = fin.get(k); if (f === v || (!f && finSet.has(desc.get(k) + v))) continue;
+              const s = (f ? "anders " : "weg ") + desc.get(k) + " :: " + v + (f ? " → " + f : ""); if (!seen.has(s)) seen.set(s, t); }
+            return [...seen].slice(0, 6).map(([s, t]) => `${t} ms ${s}`); };
+          a3.displayFolder(f.URI); await until(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount, 6000);
+          await d.getElementById("mailButton").click(); await ruhig(800);
+          return Math.min(a3.gDBView.rowCount, 8);""")
+        out = {}
+        tiles = ["calendarButton", "mailButton", "tasksButton", "mailButton", "addressBookButton", "settingsButton", "calendarButton", "mailButton"]
+        for i, tid in enumerate(tiles):
+            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click());')
+            if r:
+                out[f"{i} {tid}"] = r
+        squeezed = m.js('return [...d.querySelectorAll("#unifiedToolbarContent > li[mc-squeezed][item-id]:not([hidden])")].map(li => li.getAttribute("item-id"));')
+        # Mailwechsel im Ordner Kopf (mit Anhängen, Einladung, langem Absender)
+        for k in range(prep or 0):
+            r = m.js(f"return await w.__haloBlitzStep(() => {{ tm.currentAbout3Pane.threadTree.selectedIndex = {k}; }});")
+            if r:
+                out[f"Mail {k}"] = r
+        paints = m.js(r"""const n = w.__haloBlitzPaints; delete w.__haloBlitzStep; delete w.__haloBlitzPaints;
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          const [B0, H0] = w.__haloBlitzSize; delete w.__haloBlitzSize; await groesse(B0, H0); await toMail(); return n;""")
+        res = {"out": out, "paints": paints, "squeezed": squeezed, "rows": prep}
+        ok = bool(res) and res.get("paints", 0) > 0 and res.get("out") == {}
+        return ok, f"{res}"
+    check("Bereichs- und Mailwechsel: ab dem ersten Bild die halo.spaces-Gestaltung, kein Thunderbird-Symbol, das danach weicht, sich dreht oder die Größe ändert (Kacheln, Einstellungen, Adressbuch, Mails)", first_frame_icons, results)
+
     def spaces_number_keys():
         # ⌘1 bis ⌘5 wählen den n-ten Bereich in der Reihenfolge der Leiste – auch mit eigener Reihenfolge und unabhängig
         # davon, in welcher Folge die Bereiche geöffnet wurden (Thunderbird wählt sonst den n-ten Tab)

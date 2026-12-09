@@ -10924,7 +10924,7 @@ def calendar_checks(m, results):
           Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout; globalThis.__mcUrls = [];
             fetchWithTimeout = async (win, url) => { __mcUrls.push(url);
               const body = url.includes("geocoding") ? (url.includes("Nirgendwo") ? { results: [] } : { results: [{ name: "Wien", country: "Österreich", latitude: 48.20849, longitude: 16.37208 }] })
-                : { current: { weather_code: 61, is_day: 1, temperature_2m: 12.3 } };
+                : { current: { weather_code: 61, is_day: 1, temperature_2m: globalThis.__mcTemp ?? 12.3 } };
               return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };
             globalThis.__mcRealLocate = Weather.locate; Weather.locate = async () => ({ error: "denied" });
             globalThis.__mcRealRegion = regionLocale; regionLocale = () => "de-AT";`, g);
@@ -10938,6 +10938,11 @@ def calendar_checks(m, results):
             Cu.evalInSandbox(`regionLocale = () => "en-US"; Weather.show();`, g);
             out.city.tipUS = icon?.getAttribute("title");
             Cu.evalInSandbox(`regionLocale = () => "de-AT"; Weather.show();`, g);
+            // unter null: echtes Minus (U+2212) im Tooltip und unter „Place“, Tooltip weiter ohne Ort
+            Cu.evalInSandbox("globalThis.__mcTemp = -1.2;", g);
+            await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g)); await ruhig(200);
+            out.minus = { iconTip: icon?.getAttribute("title"), status: (await api.getSettings()).weatherStatus };
+            Cu.evalInSandbox("delete globalThis.__mcTemp;", g);
             // unbekannter Ort nach Wien: der Hinweis bleibt auch beim nächsten Abruf, kein Wetter vom alten Ort
             await api.setSetting("weatherPlace", "Nirgendwo"); await ruhig(400);
             const nf1 = (await api.getSettings()).weatherStatus;
@@ -10971,8 +10976,9 @@ def calendar_checks(m, results):
         c, l, o = res.get("city") or {}, res.get("located") or {}, res.get("off") or {}
         urls = json.loads(c.get("urls") or "[]")
         ok = (res["start"] == {"attr": None, "setting": False, "icon": False} and c.get("icon") is True and l.get("icon") is True and o.get("icon") is False
-              and c.get("attr") == "rain" and c.get("tip") == "Go to Today" and c.get("iconTip") == "Wien, Österreich · 12 °C, Rain" and c.get("status") == c.get("iconTip")
-              and c.get("tipUS") == "Wien, Österreich · 54 °F, Rain"
+              and c.get("attr") == "rain" and c.get("tip") == "Go to Today" and c.get("iconTip") == "12 °C, Rain" and c.get("status") == "Wien, Österreich · 12 °C, Rain"
+              and c.get("tipUS") == "54 °F, Rain"
+              and res.get("minus") == {"iconTip": "\u22121 °C, Rain", "status": "Wien, Österreich · \u22121 °C, Rain"}
               and "weather/rain.svg" in c.get("mask", "") and any("latitude=48.21&longitude=16.37" in u for u in urls)
               and l.get("attr") is None and l.get("status") == "Location access is off." and l.get("tone") == "warn"
               and l.get("link") is (sys.platform in ("darwin", "win32")) and l.get("iconTip") == l.get("status")
@@ -10981,7 +10987,7 @@ def calendar_checks(m, results):
               and res.get("notfound") == {"first": "City not found", "again": "City not found", "attr": None, "forecast": False}
               and o.get("attr") is None and o.get("tip") == "Go to Today" and o.get("iconTip") is None)
         return ok, f"{res}"
-    check("Today-Pane: Wetter (Option) – Stadt → Symbol, Temperatur (Region USA in Fahrenheit) und Zustand im Tooltip des Symbols (Titel: „Go to Today“), unbekannter Ort bleibt „City not found“ auch beim nächsten Abruf, Standort verweigert → Hinweis mit Link (auch im Tooltip), gewählte Orte im Menü, Standortdienst antwortet, aus → kein Symbol neben dem Titel", today_weather, results)
+    check("Today-Pane: Wetter (Option) – Stadt → Symbol, Temperatur (Region USA in Fahrenheit, unter null mit echtem Minus) und Zustand im Tooltip des Symbols ohne Ort (Ort nur unter „Place“; Titel: „Go to Today“), unbekannter Ort bleibt „City not found“ auch beim nächsten Abruf, Standort verweigert → Hinweis mit Link (auch im Tooltip), gewählte Orte im Menü, Standortdienst antwortet, aus → kein Symbol neben dem Titel", today_weather, results)
 
     def agenda_days():
         # Today-Pane: Tagesspalte (ca. 38 px) eines Tags mit nur einem Eintrag ragte bis auf 2–6 px an den nächsten Tag

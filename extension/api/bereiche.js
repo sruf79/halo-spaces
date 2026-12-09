@@ -218,12 +218,15 @@ const Weather = {
     }
     return ["US", "BS", "BZ", "KY", "PR", "PW"].includes(region) ? "F" : "C";
   },
-  // Temperatur aus Open-Meteo (immer Celsius) als „12 °C“ bzw. „54 °F“
+  // Temperatur aus Open-Meteo (immer Celsius) als „12 °C“ bzw. „54 °F“,
+  // unter null mit echtem Minuszeichen (U+2212) statt Bindestrich: „−1 °C“
   tempText(celsius, locale = regionLocale()) {
     if (celsius == null || !Number.isFinite(Number(celsius))) {
       return "";
     }
-    return this.tempUnit(locale) == "F" ? `${Math.round(celsius * 9 / 5 + 32)} °F` : `${Math.round(celsius)} °C`;
+    const f = this.tempUnit(locale) == "F";
+    const n = Math.round(f ? celsius * 9 / 5 + 32 : celsius);
+    return `${n < 0 ? "\u2212" + -n : n} ${f ? "°F" : "°C"}`;
   },
   // WMO-Wettercode → Symbol
   kind(code, isDay) {
@@ -278,8 +281,9 @@ const Weather = {
       const icon = t.querySelector("#mcTodayWeather");
       if (on) {
         t.dataset.weather = st.kind;
-        // derselbe Text wie unter „Place“ in den Einstellungen
-        icon?.setAttribute("title", this.status().text);
+        // Temperatur und Wetter wie unter „Place“ in den Einstellungen, ohne Ort
+        const ws = this.status();
+        icon?.setAttribute("title", ws.tip || ws.text);
       } else {
         t.removeAttribute("data-weather");
         // eingeschaltet, aber ohne Daten: eigener Hinweis (erbte sonst „Go to Today“)
@@ -301,7 +305,10 @@ const Weather = {
     }
     if (st.status == "ok" && st.kind) {
       const temp = this.tempText(st.temp) ? `${this.tempText(st.temp)}, ` : "";
-      return { tone: "ok", text: `${st.place || tr("Current Location")} · ${temp}${tr(WEATHER_WORDS[st.kind] || "Clear")}` };
+      const word = tr(WEATHER_WORDS[st.kind] || "Clear");
+      // text mit Ort für die Zeile unter „Place“ und die Begrüßung; tip ohne Ort
+      // für den Tooltip des Symbols (sonst zu breit)
+      return { tone: "ok", text: `${st.place || tr("Current Location")} · ${temp}${word}`, tip: `${temp}${word}` };
     }
     if (st.status == "denied") {
       return { tone: "warn", text: tr("Location access is off."), link: !!LOCATION_SETTINGS_URL };

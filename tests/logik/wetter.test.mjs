@@ -20,10 +20,12 @@ test("Wetter: ausdrückliche Wahl im Gebietsschema (-u-mu-) geht der Region vor"
   assert.equal(Weather.tempUnit("de-AT-u-ca-gregory-mu-fahrenhe"), "F");
 });
 
-test("Wetter: Temperatur gerundet mit Einheit, ohne Wert leer", () => {
+test("Wetter: Temperatur gerundet mit Einheit, unter null mit echtem Minus (U+2212), ohne Wert leer", () => {
   assert.equal(Weather.tempText(12.3, "de-AT"), "12 °C");
   assert.equal(Weather.tempText(12.3, "en-US"), "54 °F");
-  assert.equal(Weather.tempText(-40, "en-US"), "-40 °F");
+  assert.equal(Weather.tempText(-40, "en-US"), "\u221240 °F");
+  assert.equal(Weather.tempText(-1.2, "de-AT"), "\u22121 °C");
+  assert.equal(Weather.tempText(-0.4, "de-AT"), "0 °C");
   assert.equal(Weather.tempText(0, "en-US"), "32 °F");
   assert.equal(Weather.tempText(null, "en-US"), "");
   assert.equal(Weather.tempText(undefined, "de-AT"), "");

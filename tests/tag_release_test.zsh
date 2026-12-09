@@ -157,6 +157,19 @@ pruefe "Ausnahme: Variable, anderes Datum abgelehnt" "$(HT=2026-12-10 JZ=1900 RA
 pruefe "Ausnahme: Variable, 9.12. nach 22:30 abgelehnt" "$(HT=2026-12-09 JZ=2230 RA)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' '!AUSNAHME' 'rc=1'
 pruefe "Ausnahme: Variable, 9.12. 19:00 zugelassen, Rest unverändert" "$(HT=2026-12-09 JZ=1900 RA)" 'AUSNAHME 9.12.2026 genutzt' 'OK: Bedingungen erfüllt' 'rc=0'
 pruefe "Ausnahme: belegt bleibt auch mit Ausnahme abgelehnt" "$(BL='Testlauf (halo_test.py o. ä.)' HT=2026-12-09 JZ=1900 RA)" 'ABBRUCH: neon belegt' 'rc=1'
+# 16:00-Prüfung vor publish.sh (Funktion tagrel_ende_pruefen) getrennt: Definition aus dem Skript, gleiche Uhr wie die 13-15-Uhr-Prüfung
+EP() {   # <Variable> <Datum> <HHMM>
+  { print -r -- 'TAGREL=1 HALO_TAGREL_AUSNAHME=$1 HEUTE=$2 J=$3'
+    print -r -- 'abbruch() { print -r -- "ABBRUCH: $1"; exit 1 }'
+    sed -n '/^ausnahme_ok()/p;/^tagrel_ende_pruefen()/,/^}/p' $HIER/release-unter-tage.sh
+    print -r -- 'tagrel_ende_pruefen; print rc=$?'; } > $T/ende.zsh
+  zsh $T/ende.zsh "$@" 2>&1; }
+pruefe "Ende 16:00: Variable, 9.12. 19:00 zugelassen" "$(EP 2026-12-09 2026-12-09 1900)" 'AUSNAHME 9.12.2026 genutzt: Grenze 16:00' 'rc=0'
+pruefe "Ende 16:00: ohne Variable 19:00 abgelehnt" "$(EP '' 2026-12-09 1900)" 'ABBRUCH: nach 16:00' '!AUSNAHME'
+pruefe "Ende 16:00: 10.12. abgelehnt" "$(EP 2026-12-09 2026-12-10 1900)" 'ABBRUCH: nach 16:00' '!AUSNAHME'
+pruefe "Ende 16:00: 9.12. 22:30 abgelehnt" "$(EP 2026-12-09 2026-12-09 2230)" 'ABBRUCH: nach 16:00' '!AUSNAHME'
+pruefe "Ende 16:00: 15:59 ohne Variable ok" "$(EP '' 2026-12-09 1559)" 'rc=0' '!ABBRUCH'
+pruefe "Skript: 16:00-Prüfung liest keine echte Uhr mehr" "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -c 'date +%H%M)) *>= *1600')" '^0$'
 pruefe "Skript: Tag-Release nie SKIP_TESTS, release.sh nur mit NUR_CI, Veröffentlichung spätestens 16:00" \
   "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -cE 'SKIP_TESTS|FORCE_TESTS|HOTFIX='; grep -c '^NUR_CI=1 ./release.sh' $HIER/release-unter-tage.sh; grep -c 'nach 16:00' $HIER/release-unter-tage.sh)" '^0$' '^1$' '^[1-9]'
 exit $FEHLER

@@ -66,6 +66,13 @@ cd $REPO || abbruch "kein Checkout unter $REPO"
 J=${HALO_JETZT:-$(date +%H%M)}; J=$((10#$J))
 HEUTE=${HALO_HEUTE:-$(date +%F)} BER=${HALO_BERICHTE:-$HOME/halo-berichte}
 ausnahme_ok() { [[ $HALO_TAGREL_AUSNAHME == 2026-12-09 && $HEUTE == 2026-12-09 ]] && (( $1 < 2230 )) }   # <HHMM>
+# Tag-Release veröffentlicht spätestens 16:00; gleiche Uhr wie die Prüfung 13:00 bis 15:00 ($J, HALO_JETZT sonst echte Uhr)
+tagrel_ende_pruefen() {
+  [[ -n $TAGREL ]] || return 0
+  if ausnahme_ok $J; then print -r -- "AUSNAHME 9.12.2026 genutzt: Grenze 16:00 übergangen"
+  elif (( J >= 1600 )); then abbruch "nach 16:00 – Tag-Release fällt heute aus (die Marke bleibt, der Nachtlauf veröffentlicht)"
+  fi
+}
 if [[ -n $TAGREL ]]; then
   # Tag-Release gilt ab 2026-12-10 dauerhaft und täglich (Maintainer 9.12.2026); vor der Probe (bis 2026-12-02) inaktiv
   [[ $HEUTE > 2026-12-02 ]] || abbruch "Tag-Release erst ab 2026-12-03 (heute $HEUTE)"
@@ -220,7 +227,5 @@ fi
 NUR_CI=1 ./release.sh $VERSION || { rot_melden $(git rev-parse origin/main); abbruch "release.sh $VERSION gescheitert (keine vollständig grüne CI samt Windows oder Update-Test rot)" }
 grep -q '^test=.*Windows: Lauf' dist/release-$VERSION.ok 2>/dev/null || abbruch "Testmarke ohne grünen Windows-Lauf"
 # Tag-Release veröffentlicht spätestens 16:00 (Punkt 3), sonst fällt es aus, ohne Nachholen
-if [[ -n $TAGREL ]] && ausnahme_ok $((10#$(date +%H%M))); then print -r -- "AUSNAHME 9.12.2026 genutzt: Grenze 16:00 übergangen"
-elif [[ -n $TAGREL ]] && (( 10#$(date +%H%M) >= 1600 )); then abbruch "nach 16:00 – Tag-Release fällt heute aus (die Marke bleibt, der Nachtlauf veröffentlicht)"
-fi
+tagrel_ende_pruefen
 ./publish.sh $VERSION $NOTIZEN

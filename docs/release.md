@@ -28,6 +28,8 @@ Das Tag-Release und das Release unter Tage (unten) schließen sich aus: je Tag n
 - Drei Tag-Releases hintereinander scheitern an Rot.
 - Die Tagesroutine wartet an drei Tagen im Schnitt über 90 Minuten auf den Mac mini.
 
+**Urteil „Release JA“ erzeugt sofort einen Termin** (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`): Sobald ein Urteil „Release JA“ vorliegt, egal ob vom director oder von der Tagesroutine (`~/halo-nacht/release-urteil.txt`), trägt neon ohne eigenen Auftrag sofort einen Termin in `termine.txt` ein: Wer neon, Text „Tag-Release starten (tests/release-unter-tage.sh --tag), Urteil JA <Uhrzeit>“, Zeit der nächste freie Start im Fenster, spätestens 15:30. Absage nur durch den director, ausdrücklich und mit Grund. Gilt, solange es Tag-Releases gibt; ob sie ab 10.12. weitergehen, entscheidet der Maintainer, bis dahin ist die Regel eingetragen und löst nichts aus.
+
 **Messgrößen** (inspector, So 6.12. Zwischenstand, Do 10.12. Schluss): Stunden von Commit bis Release (Mitte; Ziel 16 oder weniger, heute 25); Releases je Woche; Minuten Mac mini je Tag-Release (Ziel 60 oder weniger); Wartezeit der Tagesroutine; Zahl der ausgefallenen Tag-Releases mit Grund; Korrektur-Releases; Kontingent je Release.
 
 **Nach der Probe:** Die Auswertung macht am Do 10.12. ein Fable-Agent (Opus, wenn der Fable-Anteil knapp ist). Die Probe endet am Mi 9.12.2026 auch ohne Abbruchgrund: ohne Satz des Maintainers gilt ab Do 10.12. wieder höchstens ein reguläres Release pro Tag (kein Tag-Release), bis er anders entscheidet. Die Auswertung ist nur eine Empfehlung an ihn.

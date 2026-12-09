@@ -500,9 +500,11 @@
     --mt-cap-shadow: 0 1px 0 rgba(0, 0, 0, 0.35), 0 4.5px 2.5px -2.5px rgba(0, 0, 0, 0.25);
     --mt-cap-edge: color-mix(in srgb, #8E8E93 35%, transparent);
     --mt-cap-solo-shadow: inset 1px 0 0 var(--mt-cap-edge), inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow);
-    /* Neu 2 dunkel = C unverändert, als ein Stück (Maintainer 8.12.2026) */
+    /* Neu 2 dunkel als ein Stück (Maintainer 8.12.2026); A+ (Wunsch des
+       Maintainers über designer, 9.12.2026): Innenkante rundum #707073 mit
+       leiser Lichtzeile darunter statt des hellen Strichs oben */
     --mt-cap-face: linear-gradient(to bottom, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.06)), linear-gradient(color-mix(in srgb, #FFF 14%, #1E1E1E), color-mix(in srgb, #FFF 14%, #1E1E1E));
-    --mt-cap-whole: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1px color-mix(in srgb, #8E8E93 35%, transparent), 0 1px 0 rgba(0, 0, 0, 0.4), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+    --mt-cap-whole: inset 0 0 0 1px #707073, inset 0 2px 0 rgba(255, 255, 255, 0.08), 0 1px 0 rgba(0, 0, 0, 0.4), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
     --mt-cap-hover: rgba(255, 255, 255, 0.07);
     --mt-cap-press: rgba(255, 255, 255, 0.12);
     --mt-cap-dot: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-hover) 15.5px, transparent 16px);

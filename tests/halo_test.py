@@ -3337,6 +3337,113 @@ def reading_checks(m, results):
         return ok, str(res)
     check("Mail: F8 bzw. Ansicht > Layout > Nachrichtenvorschau klappt die Leseansicht zu, die Mailliste nimmt die ganze Breite, erneut F8 bringt sie in alter Breite zurück (GitHub #81)", message_pane_toggle, results)
 
+    def space_key():
+        # Leertaste in der Mailliste wie in Apple Mail: bei ausgeblendeter Leseansicht (F8) blendet der erste Druck sie ein
+        # und zeigt die markierte Mail; bei offener Leseansicht blättert jeder Druck genau eine sichtbare Höhe; am Ende
+        # öffnet der nächste Druck die nächste neuere Mail (nicht „nächste ungelesene“), gleich in welcher Sortierrichtung.
+        # Umschalt+Leertaste blättert zurück; im Suchfeld bleibt die Leertaste ein Leerzeichen
+        res = m.js(READING_JS + r"""
+          if (!root.containsChildNamed("Leertaste")) { root.createSubfolder("Leertaste", null); await bis(() => root.containsChildNamed("Leertaste"), "Ordner Leertaste", 4000); }
+          const lt = root.getChildNamed("Leertaste");
+          const longBody = Array.from({ length: 400 }, (_, k) => `Zeile ${k + 1} der langen Testnachricht.`).join("\r\n");
+          const day = n => new Date(Date.now() - n * 86400000);
+          const mails = [["eins", "Eins", 5], ["zwei", "Zwei", 4], ["lang", "Lang", 3], ["drei", "Drei", 2], ["vier", "Vier", 1]]
+            .map(([id, s, n]) => ({ id: "halo-leer-" + id, subject: "Halo Leer " + s, date: day(n), ...(s == "Lang" ? { body: longBody } : {}) }));
+          if (!lt.getTotalMessages(false)) {
+            const lf = lt.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            for (const o of mails) lf.addMessage(raw(o));
+            await bis(() => lt.getTotalMessages(false) >= mails.length, "Testmails gespeichert", 5000);
+          }
+          if (a3.gFolder?.URI != lt.URI) { a3.displayFolder(lt.URI); await bis(() => a3.gFolder?.URI == lt.URI && a3.gDBView?.rowCount >= 5, "Ordner Leertaste", 6000); }
+          // alle gelesen außer „Eins“ (älteste): Thunderbirds „nächste ungelesene“ führte dorthin statt zur nächsten neueren
+          const unreadOnly = () => { lt.markAllMessagesRead(null); for (const h of lt.messages) if (h.subject.includes("Eins")) h.markRead(false); };
+          unreadOnly();
+          const v = () => a3.gDBView, subj = k => (v().getMsgHdrAt(k)?.mime2DecodedSubject || "").replace("Halo Leer ", "");
+          const idx = s => { for (let k = 0; k < v().rowCount; k++) if (subj(k) == s) return k; return -1; };
+          const sel = () => a3.threadTree.selectedIndex < 0 ? "" : subj(a3.threadTree.selectedIndex);
+          const head = () => ((md().getElementById("expandedsubjectBox")?.textContent || "").match(/Halo Leer (\w+)/) || [])[1] || "";
+          const mpb = () => a3.messageBrowser.contentWindow.getMessagePaneBrowser(), mw = () => mpb().contentWindow;
+          const shown = s => head() == s && mw()?.document?.body?.textContent?.length > 0;
+          const choose = async s => { a3.threadTree.selectedIndex = idx(s); if (!await until(() => shown(s), 6000)) throw new Error(`Mail ${s} nicht angezeigt: Kopf „${md().getElementById("expandedsubjectBox")?.textContent}“, Text ${mw()?.document?.body?.textContent?.length}, Auswahl ${sel()}`); unreadOnly(); a3.threadTree.focus(); await ruhig(300); };
+          const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+          tip.beginInputTransactionForTests(w);
+          const K = (key, code, keyCode) => new w.KeyboardEvent("", { key, code, keyCode });
+          const SPACE = K(" ", "Space", 32), SHIFT = K("Shift", "ShiftLeft", 16);
+          const space = async (shift = false) => { if (shift) tip.keydown(SHIFT); tip.keydown(SPACE); tip.keyup(SPACE); if (shift) tip.keyup(SHIFT); await ruhig(250); };
+          const y = () => Math.round(mw()?.scrollY ?? -1);
+          // Beleg der Ursache: läuft die Taste bis zu Thunderbirds cmd_space?
+          const calls = []; const origDo = w.goDoCommand;
+          w.goDoCommand = function (c, ...a) { if (c == "cmd_space" || c == "cmd_nextUnreadMsg") calls.push(c); return origDo.call(this, c, ...a); };
+          const out = { remote: mpb().isRemoteBrowser };
+          // ohne Rückfrage „weiter zum nächsten Ordner?“ (Thunderbirds nächste ungelesene am Ordnerende)
+          Services.prefs.setIntPref("mailnews.nav_crosses_folders", 2);
+          try {
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending);
+            if (!a3.paneLayout?.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await bis(() => a3.paneLayout?.messagePaneVisible, "Leseansicht an", 3000); }
+            // 2) blättern: genau eine sichtbare Höhe je Druck
+            await choose("Lang");
+            mw().scrollTo(0, 0); await ruhig(200);
+            out.h = Math.round(mw().innerHeight); out.max = Math.round(mw().scrollMaxY);
+            out.focus = Services.focus.focusedElement?.closest?.("#threadTree")?.id || Services.focus.focusedElement?.localName;
+            const ys = [y()];
+            await space(); await until(() => y() != ys[0], 1500); ys.push(y());
+            await space(); await until(() => y() != ys[1], 1500); ys.push(y());
+            out.ys = ys; out.selNachBlaettern = sel(); out.calls = [...calls];
+            // Umschalt+Leertaste blättert zurück
+            await space(true); await until(() => y() != ys[2], 1500); out.shiftY = y();
+            // 3) am Ende: nächste neuere Mail (absteigend sortiert: eine Zeile höher)
+            mw().scrollTo(0, mw().scrollMaxY); await ruhig(200); out.endeY = [y(), Math.round(mw().scrollMaxY)];
+            await space(); await until(() => sel() != "Lang", 2000); out.abwaerts = sel();
+            await until(() => shown(out.abwaerts), 4000); out.abwaertsKopf = head();
+            // aufsteigend sortiert: die neuere steht eine Zeile tiefer
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.ascending); await ruhig(300);
+            await choose("Drei"); mw().scrollTo(0, mw().scrollMaxY); await ruhig(200);
+            await space(); await until(() => sel() != "Drei", 2000); out.aufwaerts = sel();
+            // nach Betreff sortiert (weder auf- noch absteigend nach Datum): trotzdem die zeitlich nächste
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.bySubject, Ci.nsMsgViewSortOrder.ascending); await ruhig(300);
+            await choose("Eins"); mw().scrollTo(0, mw().scrollMaxY); await ruhig(200);
+            await space(); await until(() => sel() != "Eins", 2000); out.betreff = sel();
+            // neueste Mail am Ende: nichts weiter
+            await choose("Vier"); mw().scrollTo(0, mw().scrollMaxY); await ruhig(200);
+            await space(); await ruhig(300); out.neueste = sel();
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(300);
+            // 1) Leseansicht ausgeblendet: erster Druck blendet sie ein und zeigt die markierte Mail
+            await choose("Lang");
+            w.goDoCommand("cmd_toggleMessagePane"); await bis(() => !a3.paneLayout?.messagePaneVisible, "Leseansicht aus", 3000);
+            a3.threadTree.selectedIndex = idx("Zwei"); a3.threadTree.focus(); await ruhig(300);
+            out.ausVorher = [a3.paneLayout?.messagePaneVisible, head()];
+            await space(); await until(() => a3.paneLayout?.messagePaneVisible && shown("Zwei"), 3000);
+            out.ausNachher = [a3.paneLayout?.messagePaneVisible, head(), sel(), Math.round(mpb().getBoundingClientRect().width)];
+            // Suchfeld (der Schnellfilter ist mit halo.spaces ausgeblendet): Leertaste bleibt ein Leerzeichen
+            // (nur die Leertaste: Buchstaben wirkten in der Liste als Kürzel, etwa A = Archivieren)
+            const bar = d.querySelector("global-search-bar"), inp = bar?.shadowRoot?.querySelector("input");
+            const inField = () => !!inp && bar.shadowRoot.activeElement == inp;
+            if (inp) { inp.focus(); await until(inField, 1000); }
+            if (inField()) {
+              inp.value = ""; await space();
+              out.filter = [inp.value, a3.paneLayout?.messagePaneVisible, sel()];
+              inp.value = ""; inp.dispatchEvent(new w.Event("input", { bubbles: true, composed: true })); await ruhig(300);
+            } else out.filter = "kein Suchfeld: " + (Services.focus.focusedElement?.localName || "-");
+            a3.threadTree.focus(); await ruhig(200);
+          } finally {
+            w.goDoCommand = origDo; Services.prefs.clearUserPref("mailnews.nav_crosses_folders");
+            if (!a3.paneLayout?.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await until(() => a3.paneLayout?.messagePaneVisible, 3000); }
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(200);
+          }
+          out.allCalls = calls;
+          return out;""")
+        ys = res.get("ys") or [0, 0, 0]
+        h = res.get("h") or 0
+        ok = (res.get("max", 0) > 3 * h > 0 and ys[0] == 0 and abs(ys[1] - h) <= 1 and abs(ys[2] - 2 * h) <= 1
+              and res.get("selNachBlaettern") == "Lang" and res.get("shiftY", -1) < ys[2]
+              and res.get("abwaerts") == "Drei" and res.get("abwaertsKopf") == "Drei" and res.get("aufwaerts") == "Vier"
+              and res.get("betreff") == "Zwei" and res.get("neueste") == "Vier"
+              and res.get("ausVorher", [None])[0] is False and (res.get("ausNachher") or [None])[:3] == [True, "Zwei", "Zwei"]
+              and (res.get("ausNachher") or [0, 0, 0, 0])[3] > 100
+              and (res.get("filter") or [""])[:2] == [" ", True])
+        return ok, str(res)
+    check("Mail: Leertaste in der Mailliste blendet die ausgeblendete Leseansicht ein, blättert je Druck eine sichtbare Höhe und springt am Ende zur nächsten neueren Mail (nicht zur nächsten ungelesenen), gleich wie sortiert", space_key, results)
+
     def menu_text_column():
         # Eine Textspalte in allen Menüs: „Save All“ der Anhänge und das Kontextmenü eines Anhangs hielten eine leere
         # Symbolspalte frei (Text rund 22 px weiter rechts), im Kontextmenü der Mailliste standen nur „Ignore Thread“ und

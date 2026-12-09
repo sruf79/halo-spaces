@@ -169,7 +169,7 @@ pruefe "Ende 16:00: ohne Variable 19:00 abgelehnt" "$(EP '' 2026-12-09 1900)" 'A
 pruefe "Ende 16:00: 10.12. abgelehnt" "$(EP 2026-12-09 2026-12-10 1900)" 'ABBRUCH: nach 16:00' '!AUSNAHME'
 pruefe "Ende 16:00: 9.12. 22:30 abgelehnt" "$(EP 2026-12-09 2026-12-09 2230)" 'ABBRUCH: nach 16:00' '!AUSNAHME'
 pruefe "Ende 16:00: 15:59 ohne Variable ok" "$(EP '' 2026-12-09 1559)" 'rc=0' '!ABBRUCH'
-pruefe "Skript: 16:00-Prüfung liest keine echte Uhr mehr" "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -c 'date +%H%M)) *>= *1600')" '^0$'
+pruefe "Skript: 16:00-Prüfung liest keine echte Uhr mehr" "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -cE 'date \+%H%M\) *>= *1600')" '^0$'
 pruefe "Skript: Tag-Release nie SKIP_TESTS, release.sh nur mit NUR_CI, Veröffentlichung spätestens 16:00" \
   "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -cE 'SKIP_TESTS|FORCE_TESTS|HOTFIX='; grep -c '^NUR_CI=1 ./release.sh' $HIER/release-unter-tage.sh; grep -c 'nach 16:00' $HIER/release-unter-tage.sh)" '^0$' '^1$' '^[1-9]'
 exit $FEHLER

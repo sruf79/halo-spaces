@@ -280,7 +280,7 @@
      Kontaktlinie 1 px und weicher Teil mit Streuung = −Unschärfe, damit er
      nicht seitlich austritt und unter den Stößen gleich bleibt */
   --mt-cap-face: linear-gradient(to bottom, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 45%, color-mix(in srgb, #8E8E93 8%, transparent)), linear-gradient(#F5F5F7, #F5F5F7);
-  --mt-cap-whole: inset 0 0 0 1px color-mix(in srgb, #8E8E93 40%, transparent), inset 0 2px 0 rgba(255, 255, 255, 0.9), 0 1px 0 rgba(0, 0, 0, 0.14), 0 4px 3px -3px rgba(0, 0, 0, 0.10);
+  --mt-cap-whole: inset 0 0 0 1px color-mix(in srgb, #8E8E93 40%, transparent), inset 0 2px 0 rgba(255, 255, 255, 0.9), 0 1px 0 rgba(0, 0, 0, 0.14), 0 4px 3px -3px rgba(0, 0, 0, 0.12);
   --mt-cap-hover: rgba(0, 0, 0, 0.045);
   --mt-cap-press: rgba(0, 0, 0, 0.08);
   --mt-cap-dot: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-hover) 15.5px, transparent 16px);

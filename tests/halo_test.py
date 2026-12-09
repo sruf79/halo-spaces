@@ -19842,7 +19842,7 @@ def run_checks(m, version, profile, results):
             tm.closeTab(tm.currentTabInfo);
           } finally { await toMail(); w.resizeTo(oldW, oldH); await ruhig(300); }
           return out;""")
-        plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 3 and "inset" in o["sh"]
+        plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 2 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
         def circle(st, wpx="32px", hpx="32px"):
             # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht

@@ -4409,11 +4409,6 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   margin: 0 !important;
   overflow: hidden !important;
   background: var(--mt-sidebar) !important;
-  /* ohne die Linie der eingeblendeten Leiste (--mt-sidebar-border): sonst stand
-     die helle Innenkante neben der Toolbar-Zeile ganz außen (Flächen ::after und
-     ::before der Bereiche-Leiste), daneben aber einen Punkt weiter innen vor
-     dieser Linie, ein Absatz am Rand von Toolbar-Zeile bis Statusleiste (GitHub #84) */
-  border-inline-end: none !important;
   border-start-end-radius: var(--mc-float-rt) !important;
   border-end-end-radius: var(--mc-float-rb) !important;
   box-shadow: var(--mt-float-shadow), inset -1px 0 0 var(--mt-float-rim) !important;

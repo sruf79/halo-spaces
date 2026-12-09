@@ -1416,3 +1416,7 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 ## 9.12.2026: Tag-Release bleibt dauerhaft
 
 - **Tag-Release nach der Probe** (Maintainer 9.12.2026, über den director, wörtlich): „9.12.2026 Maintainer: Tag-Release bleibt nach der Probe (bis 9.12.) dauerhaft, täglich wie in docs/release.md; Grundlage: Entscheidung Fable.“ Auf die Frage des directors: „ja. das hat fable so entschieden.“ Eingetragen in `docs/release.md`; `tests/release-unter-tage.sh --tag` prüft noch die Probe-Tage 2026-12-03 bis 2026-12-09 (Zeile 70) und ist nachzuziehen.
+
+## 9.12.2026: Einmalige Ausnahme, Tag-Release heute Abend außerhalb des Fensters
+
+- **Ausnahme** (Maintainer 9.12.2026, direkt in neon, wörtlich): „Einmalige Ausnahme Maintainer 9.12.: Tag-Release heute Abend außerhalb des Fensters, sobald I6FHI und Kreis grün auf main sind, spätestens 22:30 und nicht während des Nachtlaufs; alle Prüfungen unverändert; Ausnahme in ENTSCHEIDUNGEN.md vermerken; geht es nur mit einer Codeänderung am Skript, vorher dem director melden.“ Stand 9.12. ~18:20: `tests/release-unter-tage.sh` sperrt außerhalb 13:00–15:00 (Z. 72) und `publish.sh` nach 16:00 (Z. 217); die Ausnahme geht nur mit einer Codeänderung, daher Meldung an den director vor jedem Schritt.

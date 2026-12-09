@@ -12,9 +12,9 @@
 #     dann entfallen „letzter Nachtlauf ohne Release“ und „höchstens ein Release pro Tag“. Alles andere unverändert.
 #     Aufruf von tests/zwischen-release.zsh nach Push und grüner CI samt Windows.
 #   tests/release-unter-tage.sh --tag [--director-fehler <Grund>] [--pruefen] <version> <notizen>
-#     Tag-Release (Probe 3.–9.12.2026, docs/release.md „Tag-Release“ Punkte 1–8; Fable 30.11.2026 im Auftrag des
+#     Tag-Release (ab 2026-12-10 dauerhaft und täglich, Probe 3.–9.12.2026, docs/release.md „Tag-Release“ Punkte 1–8; Fable 30.11.2026 im Auftrag des
 #     Maintainers, Schalter freigegeben 1.12.2026). Statt „letzter Nachtlauf ohne Release“ und „heute noch kein Release“:
-#     nur Probe-Tage 2026-12-03 bis 2026-12-09, Beginn 13:00 bis 15:00 (wer wegen „belegt“ wartet, ruft erneut auf),
+#     ab 2026-12-10 dauerhaft, täglich (Maintainer 9.12.2026), Beginn 13:00 bis 15:00 (wer wegen „belegt“ wartet, ruft erneut auf),
 #     heute noch kein Release am Tag (Tag ab 09:00 = Release unter Tage oder Tag-Release; höchstens zwei je Tag),
 #     Woche höchstens 10 Punkte über dem Soll, Stand von origin/main schon um 13:00 auf main mit grünem Push-Lauf samt
 #     Mac, mindestens 3 Commits mit Produktcode (extension/, chrome/) seit dem letzten Release – weniger nur mit
@@ -66,8 +66,8 @@ cd $REPO || abbruch "kein Checkout unter $REPO"
 J=${HALO_JETZT:-$(date +%H%M)}; J=$((10#$J))
 HEUTE=${HALO_HEUTE:-$(date +%F)} BER=${HALO_BERICHTE:-$HOME/halo-berichte}
 if [[ -n $TAGREL ]]; then
-  # Probe 3.–9.12.2026 (docs/release.md „Tag-Release“); davor und danach inaktiv, bis der Maintainer anders entscheidet
-  [[ $HEUTE > 2026-12-02 && $HEUTE < 2026-12-10 ]] || abbruch "Tag-Release nur in der Probe 2026-12-03 bis 2026-12-09 (heute $HEUTE)"
+  # Tag-Release gilt ab 2026-12-10 dauerhaft und täglich (Maintainer 9.12.2026); vor der Probe (bis 2026-12-02) inaktiv
+  [[ $HEUTE > 2026-12-02 ]] || abbruch "Tag-Release erst ab 2026-12-03 (heute $HEUTE)"
   # Prüfung um 13:00, Warten auf einen belegten Mac mini längstens bis 15:00 (Punkt 3)
   (( J >= 1300 && J <= 1500 )) || abbruch "Tag-Release nur zwischen 13:00 und 15:00 (jetzt $(printf %04d $J))"
 elif [[ -n $VOLLDAMPF ]]; then

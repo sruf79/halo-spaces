@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Prüft die Sperre „belegt“ mit Ausnahme der aufrufenden Sitzung (aufrufende_sitzung, belegt --ohne-aufrufer in
-# tests/lauf-hilfen.zsh) und den Schalter --tag (Tag-Release, Probe 3.–9.12.2026, docs/release.md „Tag-Release“) von
+# tests/lauf-hilfen.zsh) und den Schalter --tag (Tag-Release, ab 10.12.2026 dauerhaft, Probe 3.–9.12.2026, docs/release.md „Tag-Release“) von
 # tests/release-unter-tage.sh. Ohne Claude, ohne Thunderbird, ohne Netz (Attrappen-HOME, Attrappen-Repo mit lokalem origin).
 #   zsh tests/tag_release_test.zsh   eine Zeile OK/FEHLER je Fall, Exitcode 1 bei einem Fehler
 emulate -L zsh
@@ -104,8 +104,7 @@ RT() {   # Tag-Release prüfen; JZ, HT (Datum), BL, KT, CI, ZUS (weitere Optione
     HALO_TAG_KONTINGENT=${KT:-40 35} HALO_TAG_CI=${CI:-success 2026-12-03T11:50:00Z mac} \
     zsh $HIER/release-unter-tage.sh --tag ${=ZUS:-} --pruefen 3.41.0 $T/notes.md 2>&1; print rc=$? }
 aufbau 2
-pruefe "Tag-Release vor der Probe (2.12.) inaktiv" "$(HT=2026-12-02 RT)" 'ABBRUCH: Tag-Release nur in der Probe' 'rc=1'
-pruefe "Tag-Release nach der Probe (10.12.) inaktiv" "$(HT=2026-12-10 RT)" 'ABBRUCH: Tag-Release nur in der Probe' 'rc=1'
+pruefe "Tag-Release vor der Probe (2.12.) inaktiv" "$(HT=2026-12-02 RT)" 'ABBRUCH: Tag-Release erst ab 2026-12-03' 'rc=1'
 pruefe "Tag-Release 12:59: zu früh" "$(JZ=1259 RT)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' 'rc=1'
 pruefe "Tag-Release 15:01: zu spät (fällt aus)" "$(JZ=1501 RT)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' 'rc=1'
 pruefe "Tag-Release: Woche mehr als 10 Punkte über Soll → fällt aus" "$(KT='50 39' RT)" 'ABBRUCH: Kontingent: Woche 50 % liegt 11 Punkte über dem Soll 39 %' 'rc=1'
@@ -116,6 +115,8 @@ pruefe "Tag-Release: weniger als 3 nur mit Fehler-Urteil des Directors" "$(ZUS='
   'OK: Bedingungen erfüllt \(Tag-Release.*2 Commits mit Produktcode.*Director: Absturz_beim_Start' 'rc=0'
 aufbau 3
 pruefe "Tag-Release: 3 Produkt-Commits, Stand um 13:00 grün → Bedingungen erfüllt" "$(RT)" 'OK: Bedingungen erfüllt \(Tag-Release' '3 Commits mit Produktcode' 'rc=0'
+pruefe "Tag-Release ab 10.12. dauerhaft zugelassen (Maintainer 9.12.)" "$(HT=2026-12-10 RT)" 'OK: Bedingungen erfüllt \(Tag-Release' 'rc=0'
+pruefe "Tag-Release 10.12. außerhalb 13:00 bis 15:00 weiter abgelehnt" "$(HT=2026-12-10 JZ=1530 RT)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' 'rc=1'
 pruefe "Tag-Release: Stand erst nach 13:00 auf main → fällt aus" "$(CI='success 2026-12-03T12:05:00Z mac' RT)" 'ABBRUCH: Stand .* kam erst nach 13:00 auf main' 'rc=1'
 pruefe "Tag-Release: Push-Lauf nicht grün → fällt aus" "$(CI='failure 2026-12-03T11:50:00Z mac' RT)" 'ABBRUCH: Stand .* auf main nicht vollständig grün' 'rc=1'
 pruefe "Tag-Release: ohne grünen Mac-Job → fällt aus" "$(CI='success 2026-12-03T11:50:00Z -' RT)" 'ABBRUCH: Stand .* auf main nicht vollständig grün' 'rc=1'

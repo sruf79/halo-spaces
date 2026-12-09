@@ -19782,6 +19782,42 @@ def run_checks(m, version, profile, results):
                 f"ruhe={ok_rest} auflage={ok_over} stoß={ok_seam} schatten={ok_shadow} kante-oben={ok_top} maus={ok_hover} gesperrt={ok_off} {res}")
     check("Kapseln: Mail-Symbolleiste plastisch als ein Stück (helle Fläche, Kante rundum auch oben sichtbar, Lichtlinie, Schatten unter den Stößen durchgehend, Stöße ohne Strich), unter der Maus Kreis mit Lichtkante, gedrückt ohne Licht, gesperrt flach", capsule_plastic, results)
 
+    def capsule_shadow_values():
+        # Äußerer Schatten der Kapseln in der Form von --mt-cap-shadow (designer 9.12.2026, Abnahme I6FHI): harte
+        # Kontaktlinie 1 px und weicher Teil mit Streuung = −Unschärfe. Gemessen an Abrufen | Verfassen (immer bereit),
+        # Maßstab 2, Grauwert (Mittel aus R, G, B) 2, 3 und 4 px unter der Unterkante je an der Mitte beider Stücke und
+        # links, am und rechts vom Stoß: hell etwa 245/250/253, dunkel 27/29/29 (je ±3), je Zeile Stoß und Mitte gleich (±2)
+        res = m.js("""{ const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MS.accounts.localFoldersServer; } catch { MS.accounts.createLocalMailAccount(); await ruhig(500); }
+          if (!MS.accounts.allIdentities.length) { const acc = MS.accounts.findAccountForServer(MS.accounts.localFoldersServer);
+            const id = MS.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); } }
+          await toMail();
+          const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
+          const g2 = ["get-messages", "write-message"].map(li);
+          if (!g2.every(e => e)) return { missing: true };
+          const oldW = w.outerWidth, oldH = w.outerHeight;
+          w.resizeTo(1920, oldH);
+          await bis(() => g2.every(e => !e.hasAttribute("mc-squeezed") && e.getBoundingClientRect().width > 0), "Kapsel sichtbar", 4000);
+          try {
+            await ruhig(300);
+            const a = g2[0].getBoundingClientRect(), z = g2[1].getBoundingClientRect();
+            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(a.left, a.top, z.right - a.left, a.height + 6), 2, "white");
+            const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c2.width = bm.width; c2.height = bm.height;
+            const x2 = c2.getContext("2d"); x2.drawImage(bm, 0, 0);
+            const px = (x, y) => { const v = x2.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data; return Math.round((v[0] + v[1] + v[2]) / 3); };
+            const H = a.height, j1 = z.left - a.left;
+            const rows = [2, 3, 4].map(dy => [j1 / 2, j1 - 0.5, j1, j1 + 0.5, j1 + z.width / 2].map(x => px(x, H + dy - 0.25)));
+            return { rows, dark: w.matchMedia("(prefers-color-scheme: dark)").matches,
+                     sh: w.getComputedStyle(g2[0], "::before").boxShadow };
+          } finally { w.resizeTo(oldW, oldH); await ruhig(300); }""")
+        if res.get("missing"):
+            return False, f"Toolbar-Knöpfe fehlen {res}"
+        rows = res.get("rows") or []
+        soll = [27, 29, 29] if res.get("dark") else [245, 250, 253]
+        ok = (len(rows) == 3 and all(max(r) - min(r) <= 2 for r in rows)
+              and all(abs(v - s_) <= 3 for r, s_ in zip(rows, soll) for v in r))
+        return ok, f"soll={soll} (2/3/4 px) ist={rows} {res.get('sh')}"
+    check("Kapseln: Schatten unter der Kapsel als ein Stück wie --mt-cap-shadow, 2/3/4 px unter der Kante hell 245/250/253 und dunkel 27/29/29 (±3), an Stoß und Mitte gleich", capsule_shadow_values, results)
 
     def buttons_plastic_spaces():
         # Plastische Knöpfe in allen Spaces (Knopf-Familie, 18.11.2026: „Unser neues plastisches design muss für alle

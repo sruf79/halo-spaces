@@ -6751,12 +6751,14 @@ addon-card .addon-inline-options {
 #composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:not([disabled]) > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):not([disabled]):hover::after {
   opacity: 1 !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 #composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater):not([disabled]):hover:active::after,
 #composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:not([disabled]) > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):not([disabled]):hover:active::after {
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 #composeToolbar2 > #button-send {
@@ -10731,6 +10733,12 @@ menupopup menucaption {
 ):has(button:hover:not([disabled]))::after {
   opacity: 1 !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift)) !important;
+}
+
+/* („Neuer Kontakt“: Fläche und Kante auf ::after) */
+#unifiedToolbarContent > li[item-id="create-contact"]:has(button:hover:not([disabled]))::after {
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 #unifiedToolbarContent > li:is(
@@ -10738,6 +10746,7 @@ menupopup menucaption {
   [item-id="new-event"], [item-id="new-task"]
 ):has(button:hover:active:not([disabled]))::after {
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 #unifiedToolbarContent > li[item-id="create-contact"]:has(button:hover:active:not([disabled]))::after {
@@ -11172,6 +11181,7 @@ menupopup menucaption {
   opacity: 1 !important;
   background-color: var(--mt-cap-hover) !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts):not([disabled]):is(:hover:active, [open])::after,
@@ -11179,6 +11189,7 @@ menupopup menucaption {
   opacity: 1 !important;
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 #chat-toolbar > #chat-status-selector {
@@ -15521,12 +15532,14 @@ datepicker[mc-inline] > menulist {
   opacity: 1 !important;
   background-color: var(--mt-cap-hover) !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not(#task-actions-markcompleted, [disabled]):is(:hover:active, [open])::after {
   opacity: 1 !important;
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 /* im geteilten Knopf „Complete“ Kreis bzw. schmales Oval nur unter der Hälfte
@@ -15547,12 +15560,13 @@ datepicker[mc-inline] > menulist {
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:not([disabled]) > .toolbarbutton-menubutton-button:hover {
-  background: var(--mt-cap-dot) padding-box !important;
+  /* (ohne Schatten unter dem Kreis: nicht angehoben) */
+  background: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-hover) 15.5px, transparent 16px) padding-box !important;
   box-shadow: inset 0 1px 0 var(--mt-btn-lite) !important;
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:not([disabled]) > .toolbarbutton-menubutton-dropmarker:hover {
-  background: var(--mt-cap-dot-narrow) padding-box !important;
+  background: radial-gradient(14px 16px at 50% 50%, var(--mt-cap-hover) 13.5px, transparent 14px) padding-box !important;
   box-shadow: inset 0 1px 0 var(--mt-btn-lite) !important;
 }
 

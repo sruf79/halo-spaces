@@ -970,10 +970,16 @@ function hookPrefCategories(cw, restorers = null) {
   const doc = cw.document;
   const categories = doc.getElementById("categories");
   const deck = doc.getElementById("paneDeck");
+  // Fußzeile wartet (mc-footer-wait, gesetzt vor dem ersten Bild im docObserver): jetzt steht fest, ob sie bleibt
+  const footerDone = () => doc.documentElement?.removeAttribute("mc-footer-wait");
   if (!categories || !deck || typeof cw.register_module != "function") {
+    if (doc.readyState == "complete") {
+      footerDone();
+    }
     return;
   }
   if (ownedElement(doc, "mcCat-" + HALO_PANE)) {
+    footerDone();
     return;
   }
   // Reste einer älteren Fassung (Update ohne Neustart) entfernen
@@ -1201,6 +1207,7 @@ function hookPrefCategories(cw, restorers = null) {
   if (footer && PREF_PANES.every(p => !p.footer || doc.getElementById("mcCat-" + p.value))) {
     footer.hidden = true;
   }
+  footerDone();
   // Fläche der eingebetteten Seiten: rechts neben der Seitenleiste (folgt
   // ihrem Ein-/Ausblenden und ihrer Breite)
   const sidebar = doc.getElementById("pref-category-box");
@@ -6911,6 +6918,48 @@ function cleanupAfterUninstall() {
 // der Kontaktliste (wie das persönliche Adressbuch), Standard: ausgeblendet.
 const HIDE_COLLECTED_PREF = "extensions.mailcards.hideCollectedAddresses";
 
+function collectedBook() {
+  try {
+    const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+    return MailServices.ab.directories.find(d => d.dirPrefId == "ldap_2.servers.history") || null;
+  } catch {
+    return null; // gewollt: Adressbücher nicht lesbar, gesammelte nicht markiert
+  }
+}
+
+// Zeile des gesammelten Buchs markieren (mc-hide-collected/data-mc-collected, spaces.css blendet sie aus)
+function markCollectedRows(doc, books) {
+  const hide = Services.prefs.getBoolPref(HIDE_COLLECTED_PREF, true);
+  doc.documentElement.toggleAttribute("mc-hide-collected", hide);
+  const uid = collectedBook()?.UID || null;
+  for (const row of books.querySelectorAll(":scope > li")) {
+    row.toggleAttribute("data-mc-collected", !!uid && row.dataset.uid == uid);
+  }
+  return hide;
+}
+
+// Schon beim Aufbau der Seite (DOMContentLoaded, die Zeilen stehen dann) markieren, nicht erst mit
+// hookCollectedAddresses beim Nachlauf nach dem Laden – sonst stand die Zeile beim ersten Öffnen im ersten Bild mit
+// Thunderbirds Adressbuch-Symbol da und verschwand nach rund 80 ms (gemessen). Neue Zeilen bis dahin ebenso; danach
+// übernimmt der Beobachter von hookCollectedAddresses
+function markCollectedEarly(cw) {
+  const doc = cw.document;
+  const books = doc.getElementById("books");
+  if (!books || books.__mcCollected) {
+    return;
+  }
+  markCollectedRows(doc, books);
+  const mo = new cw.MutationObserver(() => {
+    if (books.__mcCollected) {
+      mo.disconnect();
+      return;
+    }
+    markCollectedRows(doc, books);
+  });
+  mo.observe(books, { childList: true });
+  cw.addEventListener("unload", () => mo.disconnect(), { once: true });
+}
+
 function hookCollectedAddresses(cw, restorers) {
   const doc = cw.document;
   const books = cw.booksList;
@@ -6918,14 +6967,7 @@ function hookCollectedAddresses(cw, restorers) {
     return;
   }
   books.__mcCollected = true;
-  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
-  const collected = () => {
-    try {
-      return MailServices.ab.directories.find(d => d.dirPrefId == "ldap_2.servers.history") || null;
-    } catch {
-      return null; // gewollt: Adressbücher nicht lesbar, gesammelte nicht markiert
-    }
-  };
+  const collected = collectedBook;
   // abhakbarer Eintrag im „…“-Menü der Kontaktliste, gleich unter dem für
   // das persönliche Adressbuch (hookPersonalBook)
   const menu = doc.getElementById("sortContext");
@@ -6957,12 +6999,7 @@ function hookCollectedAddresses(cw, restorers) {
     updateItem();
   }
   const mark = () => {
-    const hide = Services.prefs.getBoolPref(HIDE_COLLECTED_PREF, true);
-    doc.documentElement.toggleAttribute("mc-hide-collected", hide);
-    const uid = collected()?.UID || null;
-    for (const row of books.querySelectorAll(":scope > li")) {
-      row.toggleAttribute("data-mc-collected", !!uid && row.dataset.uid == uid);
-    }
+    const hide = markCollectedRows(doc, books);
     // war das gesammelte Buch gewählt: auf „Alle Adressbücher“ wechseln
     if (hide && books.selectedRow?.hasAttribute("data-mc-collected")) {
       books.selectedIndex = 0;
@@ -8967,6 +9004,16 @@ class CardEnhancer {
           if (ThemeSheet.active) {
             ThemeSheet.apply(doc.defaultView);
           }
+          // Einstellungen: Thunderbirds Fußzeile (Kontoeinstellungen, Add-ons) ersetzen eigene Kategorien
+          // (hookPrefCategories), die erst nach der Übersetzung ihrer Namen entstehen – bis dahin stand die Fußzeile
+          // mit Thunderbirds Symbolen da und verschwand nach rund 120 ms (gemessen beim ersten Öffnen). Sie bleibt von
+          // Anfang an weg, bis feststeht, ob sie gebraucht wird; spätestens nach 8 s erscheint sie (falls die
+          // Kategorien gar nicht kommen)
+          if (url.startsWith("about:preferences") && doc.defaultView && doc.documentElement) {
+            const root = doc.documentElement;
+            root.setAttribute("mc-footer-wait", "");
+            doc.defaultView.setTimeout(() => root.removeAttribute("mc-footer-wait"), 8000);
+          }
           dialogEdgeReset(doc.defaultView, url);
           // Unterdialoge der Einstellungen (Schriften, Passwörter, Cookies, …):
           // Kennzeichen für das gemeinsame Muster in spaces.css; ihr eigenes
@@ -9140,6 +9187,16 @@ class CardEnhancer {
           if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(preferences|accountsettings))/.test(url) &&
               !/^chrome:\/\/messenger\/content\/(messenger|messageWindow|messengercompose\/messengercompose)\.xhtml/.test(url)) {
             win.addEventListener("DOMContentLoaded", () => hookFieldColons(win), { once: true });
+          }
+          // Adressbuch: „Collected Addresses“ gleich beim Aufbau ausblenden (markCollectedEarly)
+          if (url.startsWith("about:addressbook") && win) {
+            win.addEventListener("DOMContentLoaded", () => {
+              try {
+                markCollectedEarly(win);
+              } catch (e) {
+                log("collected addresses error", e);
+              }
+            }, { once: true });
           }
           if (/^about:(3pane|message)/.test(url) && win) {
             win.addEventListener("DOMContentLoaded", () => {
@@ -13080,6 +13137,12 @@ class CardEnhancer {
       w.setTimeout(updateSideEdge, 1200);
       // Tab-Leiste erscheint/verschwindet mit dem zweiten Tab → Kanten neu messen
       w.setTimeout(() => this.offsetUpdaters?.forEach(fn => fn()), 50);
+      // Knöpfe der Mail schon vor dem ersten Bild des Bereichs einklappen: Thunderbird blendet beim Wechsel die Knöpfe
+      // des Bereichs wieder ein, der Bereich davor hat ihr Einklappen (mc-squeezed) zurückgenommen, und gemessen wurde
+      // erst nach 50 ms – bis dahin standen „Verschieben“ und „Markieren“ als Thunderbird-Knöpfe da und verschwanden
+      // dann (gemessen: im ersten gezeichneten Bild nach dem Wechsel in die Mail, 1500 px). Im nächsten Bildwechsel, also
+      // nach Thunderbirds eigenem Umschalten der Leiste und vor dem Zeichnen
+      w.requestAnimationFrame(() => this.offsetUpdaters?.forEach(fn => fn()));
     };
     // Esc in Einstellungen, Kalender, Adressbuch usw. schließt diesen Tab und
     // führt zurück zur vorherigen Ansicht (die Tab-Leiste ist ausgeblendet).

@@ -15323,8 +15323,12 @@ def server_checks(m, results):
               const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
               const FU = Cu.evalInSandbox("FollowUp", g);
               const acc = MailServices.accounts.getAccount("%s"), root = acc.incomingServer.rootFolder;
-              const sent = root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail), inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+              // Ordner des Testkontos erst nach dem ersten Abruf (LIST): ohne „Testkonto: IMAP-Ordner …“ davor (--only)
+              // gab es „Gesendet“ noch nicht („sent is null“); wie dort Posteingang öffnen und auf die Ordner warten
               const a3 = await toMail();
+              const inbox = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+              if (!root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail)) a3.displayFolder(inbox.URI);
+              const sent = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail), 15000);
               a3.displayFolder(sent.URI);
               await until(() => { sent.updateFolder(a3.msgWindow); return sent.msgDatabase.getMsgHdrForMessageID("srv-follow@example.invalid"); }, 15000);
               FU.cache = null;
@@ -15401,8 +15405,12 @@ def server_checks(m, results):
               const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
               const FU = Cu.evalInSandbox("FollowUp", g);
               const acc = MailServices.accounts.getAccount("%s"), root = acc.incomingServer.rootFolder;
-              const sent = root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail), inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+              // Ordner des Testkontos erst nach dem ersten Abruf (LIST): ohne „Testkonto: IMAP-Ordner …“ davor (--only)
+              // gab es „Gesendet“ noch nicht („sent is null“); wie dort Posteingang öffnen und auf die Ordner warten
               const a3 = await toMail();
+              const inbox = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+              if (!root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail)) a3.displayFolder(inbox.URI);
+              const sent = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail), 15000);
               const out = {};
               a3.displayFolder(sent.URI);
               await until(() => { sent.updateFolder(a3.msgWindow); const db = sent.msgDatabase;

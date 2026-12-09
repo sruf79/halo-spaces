@@ -21208,6 +21208,54 @@ def run_checks(m, version, profile, results):
         return not bad, f"{bad}; " + ", ".join(f"{k}={res[k]}" for k in namen + oben + ["kante", "kante10", "kante40", "abKante", "abKante10", "abKante40", "heuteKante", "heuteKante10", "heuteKante40", "innen", "ausLeiste"])
     check("Fenster: Kanten zwischen Bereichen mit leisem Schatten des höheren Bereichs (Seitenleiste, Mailliste auf Mail, Today-Pane und Kontaktliste auf Kontakt bis ganz oben durch die Toolbar-Zeile, Linie Mailliste/Mail und Kontaktliste/Kontakt oben wie unten, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
 
+    def float_rim_even():
+        # Schwebende Seitenleiste (GitHub #84): der rechte Rand sieht neben der Toolbar-Zeile und der Statusleiste
+        # (Flächen ::after und ::before der Bereiche-Leiste) und daneben (Ordnerliste .mc-float-pane) gleich aus.
+        # Gemessen je Gerätepunkt (drawSnapshot im Maßstab devicePixelRatio) die letzten 2 px vor dem Rand; vorher stand
+        # neben der Ordnerliste die helle Innenkante einen Punkt weiter innen vor der Linie der eingeblendeten Leiste, ein
+        # Absatz von der Toolbar-Zeile bis zur Statusleiste
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        m.js(MAILLIST_JS + r"""
+          await showFolder(); w.resizeTo(1500, 900); await ruhig(800);
+          if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+          await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+          await ruhig(600); return 1;""")
+        try:
+            act([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                 {"type": "pointerMove", "x": 1, "y": 420, "origin": "viewport", "duration": 30}])
+            res = m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(500);
+              const a3 = tm.currentAbout3Pane, fp = a3.document.getElementById("folderPane"), dpr = w.devicePixelRatio;
+              const fr = a3.frameElement.getBoundingClientRect(), b = fp.getBoundingClientRect();
+              const rechts = Math.round(fr.left + b.right), top = fr.top + b.top, bot = fr.top + b.bottom;
+              const zeile = async y => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(rechts - 2, Math.round(y), 3, 1), dpr, "magenta");
+                const c = new w.OffscreenCanvas(bm.width, bm.height), cx = c.getContext("2d"); cx.drawImage(bm, 0, 0);
+                const p = cx.getImageData(0, 0, bm.width, 1).data, v = [];
+                for (let i = 0; i < bm.width; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3)); return v; };
+              return { an: w.__mcSideFloatState?.() == "on" && fp.classList.contains("mc-float-pane"), dpr, top, bot,
+                oben: top > 24 ? await zeile(top / 2) : null, // (unten knapp unter der Ordnerliste: weiter unten rundet sich die Ecke der Fläche)
+                unten: w.innerHeight - bot > 12 ? await zeile(bot + 4) : null,
+                mitte: await zeile(top + (bot - top) * 0.75), tief: await zeile(bot - 20) };""")
+        finally:
+            act([{"type": "pointerMove", "x": 900, "y": 420, "origin": "viewport", "duration": 30}])
+            m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+              await ruhig(400); return 1;""")
+        bad = []
+        if not res["an"] or not res["oben"]:
+            bad.append("schwebt nicht bzw. keine Fläche über der Ordnerliste")
+        else:
+            for n in ("mitte", "tief"):
+                for ref in ("oben", "unten"):
+                    # (nur die Punkte vor dem Rand: dahinter liegen Toolbar-Zeile, Liste und Statusleiste mit eigenem Grund)
+                    k = 2 * round(res["dpr"])
+                    if res[ref] and max(abs(a - b) for a, b in zip(res[n][:k], res[ref][:k])) > 3:
+                        bad.append(f"{n} {res[n]} statt wie {ref} {res[ref]}")
+        return not bad, f"{bad}; {res}"
+    check("Schwebende Seitenleiste: rechter Rand neben Toolbar-Zeile und Statusleiste und daneben gleich, kein Absatz der hellen Innenkante (GitHub #84)", float_rim_even, results)
+
     def today_head_tidy():
         # Today-Pane-Kopf aufgeräumt (Mac und Windows gleich): oben in der Zeile über der Pane nur der Today-Knopf links
         # (unter Windows/Linux rechts die Fensterknöpfe), kein Titel, kein „+“; „Today“ (mit Sonne bzw. Wetter) mittig

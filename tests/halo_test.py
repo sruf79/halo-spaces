@@ -19779,7 +19779,17 @@ def run_checks(m, version, profile, results):
         # Hauptknopf mit Glanz. Zustände über InspectorUtils.addPseudoClassLock, nie anklicken
         res = m.js(r"""
           const cs = (e, p) => (e.ownerGlobal || w).getComputedStyle(e, p);
-          const look = e => e ? { img: cs(e).backgroundImage, sh: cs(e).boxShadow } : null;
+          // (am ersten Stück einer geteilten Kapsel zeichnet die Auflage ::before Kante und Schatten, Neu 2, 8.12.2026)
+          const look = e => e ? { img: cs(e).backgroundImage, sh: cs(e).boxShadow != "none" ? cs(e).boxShadow : cs(e, "::before").boxShadow } : null;
+          // geteilte Kapsel als ein Stück: Auflage am ersten Stück so breit wie beide, die Stücke selbst ohne Schatten
+          const shots = {};
+          const leiste = async name => { if (!__SHOT__) return; await ruhig(200); const r = d.getElementById("unifiedToolbarContent").getBoundingClientRect();
+            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top - 4, Math.min(r.width, 1100), r.height + 10), 2, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); shots[name] = cv.toDataURL("image/png").split(",")[1]; };
+          const pair = (a, b) => { a = li(a); b = li(b); if (!a || !b || !a.getBoundingClientRect().width || !b.getBoundingClientRect().width) return null;
+            return { w: Math.round(parseFloat(cs(a, "::before").width) * 2) / 2, sum: Math.round((a.getBoundingClientRect().width + b.getBoundingClientRect().width) * 2) / 2,
+                     sh: cs(a, "::before").boxShadow, own: [cs(a).boxShadow, cs(b).boxShadow] }; };
           const dot = (e, p = "::after") => { const a = cs(e, p); return { op: a.opacity, w: a.width, h: a.height, sh: a.boxShadow, bg: a.backgroundColor }; };
           const own = e => { const s = cs(e); return { op: "1", w: s.width, h: s.height, sh: s.boxShadow, bg: s.backgroundColor }; };
           const lock = async (els, on, act) => { for (const e of els) for (const c of act ? [":hover", ":active"] : [":hover"])
@@ -19798,6 +19808,14 @@ def run_checks(m, version, profile, results):
             // Adressbuch: „+“ über der Kontaktliste (Kreis über ::after)
             tm.openTab("addressBookTab", {}); const plus = await bis(() => { const x = d.querySelector("#mcListHeader > .mc-lh-plus"); return x?.getBoundingClientRect().width && x; }, "Adressbuch-Plus", 6000); await ruhig(500);
             out.abPlus = await states([plus], () => dot(plus));
+            await leiste("adressbuch");
+            // eigene Anordnung mit „Neues Adressbuch | Neue Liste“ (die alte Vorgabe samt „Neuer Kontakt“ ersetzt die
+            // Erweiterung beim Start, darum ohne ihn): Kapsel als ein Stück
+            { const { getState, storeState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs"); const before = getState();
+              try { storeState({ ...before, addressbook: ["spacer", "create-address-book", "create-list", "spacer", "search-bar"] });
+                await bis(() => li("create-list")?.getBoundingClientRect().width, "Neue Liste in der Leiste", 6000); await ruhig(400);
+                out.abPair = pair("create-address-book", "create-list"); await leiste("adressbuch-paar");
+              } finally { storeState(before); await ruhig(600); } }
             const tt = d.getElementById("mcTodayToggle");
             out.today = tt && tt.getBoundingClientRect().width ? await states([tt], () => dot(tt)) : null;
             // Kalender: Umschalter und ‹ Today ›
@@ -19810,6 +19828,7 @@ def run_checks(m, version, profile, results):
             out.cal.next = await states([nextB], () => own(nextB));
             out.cal.todayB = await states([todayB], () => own(todayB));
             out.cal.todayB.h = todayB.getBoundingClientRect().height;
+            await leiste("kalender");
             const ne = li("new-event"); out.cal.plus = ne ? await states([ne, ne.querySelector("button")], () => dot(ne)) : null;
             // Aufgaben: Knopf ohne Teilung (Fenster öffnen) – Kreis über ::after
             tm.openTab("tasks", {}); await ruhig(1200);
@@ -19829,7 +19848,9 @@ def run_checks(m, version, profile, results):
             out.pref.press = look(pb); InspectorUtils.clearPseudoClassLocks(pb);
             tm.closeTab(tm.currentTabInfo);
           } finally { await toMail(); w.resizeTo(oldW, oldH); await ruhig(300); }
-          return out;""")
+          out.shots = shots; out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots(res.pop("shots", None), "kapseln-leiste", res.get("dark"))
         plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 2 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
         aplus = lambda o: o["img"].count("linear-gradient") == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
@@ -19851,6 +19872,9 @@ def run_checks(m, version, profile, results):
                          and lite(r["cal"]["todayB"]["hover"]["sh"]) and not lite(r["cal"]["todayB"]["press"]["sh"])
                          and (r["cal"]["plus"] is None or circle(r["cal"]["plus"]))),
             "aufgaben": r["task"] is None or circle(r["task"]),
+            # (Neu 2: Auflage über beide Stücke, Schatten nicht je Stück)
+            "paare": all(p is None or (abs(p["w"] - p["sum"]) <= 0.5 and "inset" in p["sh"] and p["own"] == ["none", "none"])
+                         for p in (r.get("abPair"),)) and r.get("abPair") is not None,
             "chat": bool(r["chat"]) and r["chat"]["img"].startswith("radial-gradient") and "linear-gradient" in r["chat"]["img"] and "inset" in r["chat"]["sh"],
             "einstellungen": (lite(r["pref"]["ready"]["sh"]) and "inset" in r["pref"]["press"]["sh"] and not lite(r["pref"]["press"]["sh"])
                               and (not r["pref"]["off"] or not r["pref"]["off"]["dis"] or r["pref"]["off"]["sh"] == "none")),

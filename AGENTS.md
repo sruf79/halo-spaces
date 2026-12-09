@@ -4,7 +4,7 @@ Hinweise für KI-Agenten (Claude Code, Codex, …), die an halo.spaces arbeiten.
 Für Nutzer siehe `README.md`, für den Store `store/README.md`. Diese Datei enthält nur, was **jede**
 Sitzung braucht. Was eine einzelne Stelle tut, steht in ihrer Stellenkarte unter `docs/stellen/`;
 Einzelheiten stehen in `docs/` (bei Bedarf lesen, nie per `@` einbinden). Die Wortlaute aller
-Entscheidungen des Maintainers stehen mit Datum in `ENTSCHEIDUNGEN.md`.
+Entscheidungen des Maintainers stehen mit Datum in `ENTSCHEIDUNGEN.md` (ab Dezember; frühere Monate: `docs/entscheidungen/`).
 
 ## Worum es geht
 

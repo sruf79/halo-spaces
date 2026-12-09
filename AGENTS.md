@@ -211,7 +211,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 
 - **Wann:** Jede Sitzung darf ohne Rückfrage veröffentlichen, auch nachts; Fehler werden mit einem
   neuen Update nach vorn korrigiert. Tagsüber höchstens ein Tag-Release (13:00, `docs/release.md`
-  „Tag-Release“; Probe 3.–9.12.2026), sonst tagsüber nur, was Nutzer gerade spüren; alles andere
+  „Tag-Release“; dauerhaft und täglich, Maintainer 9.12.2026), sonst tagsüber nur, was Nutzer gerade spüren; alles andere
   veröffentlicht der nächste Nachtlauf. Patch für Korrekturen, Minor für
   Funktionen; Versionshinweise im `README.md` (eigener Commit) und als englische Notizen-Datei.
   Ausnahme nach einem Nachtlauf ohne Release: Release unter Tage entscheidet der director (Karte
@@ -230,8 +230,8 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   Windows; Bedingungen in `docs/release.md` „Gezielte Reparaturrunde“. Rote Release-CI:
   Rücknahme nur über `tests/rot-nebenzweig.sh` (`docs/release.md`).
 - **Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release
-  (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe am Mi 9.12. ohne seinen
-  Satz, gilt ab Do 10.12. wieder eines) (im Volldampf Zwischen-Releases nach `docs/release.md` „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
+  (dauerhaft und täglich seit der Probe 3.–9.12.2026, Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`)
+  (im Volldampf Zwischen-Releases nach `docs/release.md` „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
 - **Hotfix** nur auf ausdrückliche Anweisung des Maintainers und nur ohne Änderung am Aussehen:
   `HOTFIX="<Muster>" ./release.sh x.y.z`.
 - Zwischen `release.sh` und `publish.sh` nicht neu bauen (sonst passt der Hash nicht). Meldet

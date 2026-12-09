@@ -1412,3 +1412,7 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 ## 9.12.2026: Urteil „Release JA“ erzeugt sofort einen Termin für neon
 
 - **Tag-Release nicht verpassen** (Maintainer 9.12.2026, über den director, wörtlich): „9.12.2026 Maintainer: Ein Urteil ‚Release JA‘ erzeugt sofort einen Termin für neon zum Start des Tag-Release, spätestens 15:30; Absage nur durch den director mit Grund. Anlass: Tag-Release 9.12. verpasst (Urteil 14:43, kein Auftrag, Fenster bis 16:00).“ Eingetragen in `docs/release.md` („Tag-Release“). Hinweis des directors: Ob es ab dem 10.12. weiter Tag-Releases gibt, ist offen; bis dahin löst die Regel nichts aus.
+
+## 9.12.2026: Tag-Release bleibt dauerhaft
+
+- **Tag-Release nach der Probe** (Maintainer 9.12.2026, über den director, wörtlich): „9.12.2026 Maintainer: Tag-Release bleibt nach der Probe (bis 9.12.) dauerhaft, täglich wie in docs/release.md; Grundlage: Entscheidung Fable.“ Auf die Frage des directors: „ja. das hat fable so entschieden.“ Eingetragen in `docs/release.md`; `tests/release-unter-tage.sh --tag` prüft noch die Probe-Tage 2026-12-03 bis 2026-12-09 (Zeile 70) und ist nachzuziehen.

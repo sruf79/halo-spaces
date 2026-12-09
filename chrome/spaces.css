@@ -844,9 +844,10 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   gap: 2px !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
-  /* plastisch wie die Kapseln der Symbolleisten (17.11.2026) */
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  /* plastisch wie die Kapseln der Symbolleisten (17.11.2026; Kapseln C
+     „Neu 2“ als ein Stück, Maintainer 8.12.2026) */
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 #viewToggle .calview-toggle-item {
@@ -895,8 +896,8 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   padding: 3px !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 #calendarControls .button-group > button {

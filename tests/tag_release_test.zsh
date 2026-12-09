@@ -149,6 +149,14 @@ pruefe "--vorab: Stand nach 13:00 → Abbruch" "$(CI='success 2026-12-03T12:10:0
 aufbau 1; git -C $R reset -q --hard origin/main
 pruefe "--vorab: 1 Produkt-Commit → Abbruch, Director-Urteil nötig" "$(RTV)" 'ABBRUCH: nur 1 Commits mit Produktcode' 'rc=1'
 pruefe "--vorab nur mit --tag" "$(HOME=$H HALO_REPO=$R zsh $HIER/release-unter-tage.sh --vorab 2>&1; print rc=$?)" '--vorab nur mit --tag' 'rc=2'
+# Einmalige Ausnahme 9.12.2026: nur die Zeitprüfung entfällt, nur mit Variable, am 9.12., vor 22:30
+aufbau 3
+RA() { HALO_TAGREL_AUSNAHME=${AV-2026-12-09} RT; }
+pruefe "Ausnahme: ohne Variable 19:00 am 9.12. abgelehnt" "$(AV= HT=2026-12-09 JZ=1900 RA)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' '!AUSNAHME' 'rc=1'
+pruefe "Ausnahme: Variable, anderes Datum abgelehnt" "$(HT=2026-12-10 JZ=1900 RA)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' '!AUSNAHME' 'rc=1'
+pruefe "Ausnahme: Variable, 9.12. nach 22:30 abgelehnt" "$(HT=2026-12-09 JZ=2230 RA)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' '!AUSNAHME' 'rc=1'
+pruefe "Ausnahme: Variable, 9.12. 19:00 zugelassen, Rest unverändert" "$(HT=2026-12-09 JZ=1900 RA)" 'AUSNAHME 9.12.2026 genutzt' 'OK: Bedingungen erfüllt' 'rc=0'
+pruefe "Ausnahme: belegt bleibt auch mit Ausnahme abgelehnt" "$(BL='Testlauf (halo_test.py o. ä.)' HT=2026-12-09 JZ=1900 RA)" 'ABBRUCH: neon belegt' 'rc=1'
 pruefe "Skript: Tag-Release nie SKIP_TESTS, release.sh nur mit NUR_CI, Veröffentlichung spätestens 16:00" \
   "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -cE 'SKIP_TESTS|FORCE_TESTS|HOTFIX='; grep -c '^NUR_CI=1 ./release.sh' $HIER/release-unter-tage.sh; grep -c 'nach 16:00' $HIER/release-unter-tage.sh)" '^0$' '^1$' '^[1-9]'
 exit $FEHLER

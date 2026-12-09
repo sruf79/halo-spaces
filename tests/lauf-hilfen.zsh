@@ -1233,7 +1233,7 @@ thunderbird_aktualisieren() {
 #      (HALO_WECKER_NEON_MIN bzw. neon_untaetig_min „-“), wartet der Anstoß, bis neon frei ist; ist der Zustand nicht
 #      erkennbar (Sitzung nicht gefunden), höchstens drei Anstöße im 5-Min.-Abstand, danach einmal Meldung an den director.
 #      Tagsüber (09:00–21:30) wartet er auch, solange ein Release läuft (release.sh, publish.sh, release-unter-tage.sh;
-#      HALO_WECKER_RELEASE) oder an Probetagen das Tag-Release-Fenster offen ist. Der Anstoß sagt: nicht ausführbar →
+#      HALO_WECKER_RELEASE) oder ab 3.12.2026 (seit 10.12. dauerhaft) das Tag-Release-Fenster offen ist. Der Anstoß sagt: nicht ausführbar →
 #      Termin mit neuer Uhrzeit und Grund verschieben (termin_abhaken „entfällt verschoben auf …“ + termin_eintragen).
 #   B  director wecken um 09:40, 14:00, 20:30 (je einmal, nur in den 30 Minuten danach)
 #   S  Schweige-Wächter: ~/halo-nacht/release-urteil.txt „ja <ISO-Zeit>“ (release_urteil_setzen) und 2 Stunden danach
@@ -1349,13 +1349,13 @@ for z, grund in unlesbar:
 #   Zustand unbekannt (Sitzung nicht gefunden, W_NEON_FEHLT=1 oder W_NEON_MIN „?“) → tippen, alle 5 Min. erneut, höchstens
 #   dreimal („anstoss-blind“); 5 Min. nach dem dritten noch offen → einmal an den director.
 # Ruhe nur tagsüber (09:00–21:30): läuft ein Release (release.sh/publish.sh/release-unter-tage.sh, W_RELEASE=1) oder an
-# Probetagen das Tag-Release-Fenster, wartet der Anstoß, bis es fertig ist; um Mitternacht und nachts blockiert nichts.
+# Tagen ab 3.12.2026 (seit 10.12. dauerhaft, täglich) das Tag-Release-Fenster, wartet der Anstoß, bis es fertig ist; um Mitternacht und nachts blockiert nichts.
 def alle(art, k): return [s for s in stand + neu if len(s) >= 4 and s[1] == art and s[2] == k]
 def wann(s): return dt.datetime.fromisoformat(s[0] + "T" + s[3]).replace(tzinfo=W)
 nm = e.get("W_NEON_MIN", "-")
 unbekannt = e.get("W_NEON_FEHLT") == "1" or nm == "?"
 frei = nm.isdigit() and not unbekannt
-probe = "2026-12-03" <= tag <= "2026-12-09"
+probe = tag >= "2026-12-03"
 ruhe_rel = "" if nacht else ("Release läuft" if e.get("W_RELEASE") == "1" else
     "Tag-Release-Fenster" if probe and 12 * 60 + 45 <= minute < 16 * 60 and e.get("W_TR_ENDE") != "1" else "")
 for zt, t in sorted(termine, key=lambda x: x[0]):
@@ -1468,7 +1468,7 @@ wecker_pruefen() {
 # sind frei). Seit Maintainer 8.12.2026 Punkt 5 („läuft immer, wenn der Mac mini frei ist, auch vom Ende des Nachtlaufs bis
 # 09:00 und von 22:00 bis 00:40“, ENTSCHEIDUNGEN.md): gesperrt nur 00:40 bis zum Ende des Nachtlaufs (VM-Kaltstart 00:45,
 # Nachtlauf 01:30; Ende = Protokoll <datum>.log da und lauf.lock ohne lebenden Prozess, frühestens 01:30), 09:00 bis 09:15
-# (Beginn Tagesroutine, Übernahme-Wächter) und an Probetagen des Tag-Release (3.–9.12.2026) 12:00 bis zu dessen Ende
+# (Beginn Tagesroutine, Übernahme-Wächter) und ab 3.12.2026 des Tag-Release (seit 10.12. dauerhaft täglich) 12:00 bis zu dessen Ende
 # (Ergebnisdatei bzw. „fällt heute aus“, spätestens 16:00). Morgens Ende spätestens 09:00, abends 00:40 des Folgetags;
 # Sa kein Start ab 20:30, Ende 22:00 (Design-Rundgang 22:15 bis So 00:30).
 #   mac_frei_bis <Unix-Sek.> [<Nacht-Ordner>]  → „frei <letzter Start Unix> <Ende spätestens Unix>“ (0) oder „gesperrt <Grund>“ (1)
@@ -1484,7 +1484,7 @@ W = ZoneInfo("Europe/Vienna")
 j = dt.datetime.fromtimestamp(int(sys.argv[1]), W); trende = sys.argv[2] == "1"; nacht = sys.argv[3] == "1"
 tag = j.strftime("%Y-%m-%d"); sa = j.isoweekday() == 6
 def u(h, m, tage=0): return int((j.replace(hour=h, minute=m, second=0, microsecond=0) + dt.timedelta(days=tage)).timestamp())
-t = int(sys.argv[1]); probe = "2026-12-03" <= tag <= "2026-12-09"
+t = int(sys.argv[1]); probe = tag >= "2026-12-03"
 if t < u(0, 40): print("frei %d %d" % (u(0, 40), u(0, 40))); sys.exit(0)
 if t < u(1, 30): print("gesperrt 00:40 bis zum Nachtlauf (VM-Kaltstart 00:45, Nachtlauf 01:30)"); sys.exit(1)
 if t < u(9, 0):

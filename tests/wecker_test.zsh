@@ -70,9 +70,9 @@ wecker_pruefen $T
 pruefe "A: 21:40 Abendtermin getippt, morgiger erst zu seiner Zeit" '(( $(tippzahl) == 1 )) && [[ $(wlog) == *abends* && $(wlog) != *"morgen früh"* ]]'
 HALO_JETZT=2026-12-06T08:30+01:00 wecker_pruefen $T
 pruefe "A: 08:30 morgiger Termin zu seiner Zeit" '(( $(tippzahl) == 2 )) && [[ $(tail -1 $T/n/wecker.log) == *"morgen früh"* ]]'
-neu 2026-12-10T13:00+01:00
-termin_eintragen 2026-12-10T12:50+01:00 neon "mittags" Plan >/dev/null
-print -r -- "2026-12-10 12:58:00 warte: Claude-Sitzung 904fd5df arbeitet gerade am Repo" > $T/n/2026-12-10-tagesroutine.log
+neu 2026-12-02T13:00+01:00
+termin_eintragen 2026-12-02T12:50+01:00 neon "mittags" Plan >/dev/null
+print -r -- "2026-12-02 12:58:00 warte: Claude-Sitzung 904fd5df arbeitet gerade am Repo" > $T/n/2026-12-02-tagesroutine.log
 wecker_pruefen $T
 pruefe "A: wartende Tagesroutine hält den Anstoß nicht auf" '(( $(tippzahl) == 1 ))'
 
@@ -90,6 +90,15 @@ pruefe "Probetag 12:45 bis Ende Tag-Release: kein Anstoß" '(( $(tippzahl) == 0 
 : > $T/n/2026-12-07-tag-release.erg
 wecker_pruefen $T
 pruefe "Probetag nach dem Tag-Release (Ergebnisdatei): Anstoß" '(( $(tippzahl) == 1 ))'
+
+# Tag-Release-Fenster gilt auch nach der Probe (ab 10.12. dauerhaft)
+neu 2026-12-10T13:00+01:00
+termin_eintragen 2026-12-10T12:50+01:00 neon "mittags" Plan >/dev/null
+wecker_pruefen $T
+pruefe "10.12. 12:45 bis Ende Tag-Release: kein Anstoß (dauerhaft)" '(( $(tippzahl) == 0 ))'
+: > $T/n/2026-12-10-tag-release.erg
+wecker_pruefen $T
+pruefe "10.12. nach dem Tag-Release (Ergebnisdatei): Anstoß" '(( $(tippzahl) == 1 ))'
 
 # neon beschäftigt: nicht in die Warteschlange tippen, warten bis frei
 neu 2026-12-05T10:00+01:00
@@ -243,7 +252,8 @@ pruefe "an: Ergebnis „gesendet“ im Protokoll" '[[ $(wlog) == *"an an directo
 u() { date -j -f '%F %H:%M:%S' "$1:00" +%s }
 mkdir -p $T/m
 pruefe "Sperre: vor 09:15 gesperrt" '! mac_frei_bis $(u "2026-12-05 09:10") $T/m'
-pruefe "frei: Sa 12.12. 10:00 → letzter Start 20:30, Ende 22:00" '[[ $(mac_frei_bis $(u "2026-12-12 10:00") $T/m) == "frei $(u "2026-12-12 20:30") $(u "2026-12-12 22:00")" ]]'
+pruefe "frei: Sa 12.12. 10:00 → vor dem Tag-Release-Fenster nur bis 12:00 (dauerhaft)" '[[ $(mac_frei_bis $(u "2026-12-12 10:00") $T/m) == "frei $(u "2026-12-12 12:00") $(u "2026-12-12 12:00")" ]]'
+pruefe "frei: Sa 12.12. 16:30 → letzter Start 20:30, Ende 22:00" '[[ $(mac_frei_bis $(u "2026-12-12 16:30") $T/m) == "frei $(u "2026-12-12 20:30") $(u "2026-12-12 22:00")" ]]'
 # Maintainer 8.12.2026 Punkt 5: frei auch bis 00:40 und vom Ende des Nachtlaufs bis 09:00
 pruefe "frei: Do 10.12. 17:00 → bis 00:40 des Folgetags" '[[ $(mac_frei_bis $(u "2026-12-10 17:00") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
 pruefe "frei: Do 10.12. 21:05 (keine Sperre ab 21:00 mehr)" '[[ $(mac_frei_bis $(u "2026-12-10 21:05") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'

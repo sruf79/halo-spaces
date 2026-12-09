@@ -521,7 +521,8 @@ else print "FEHLER Auslassen in der Schleife: Verdrahtung nicht gefunden"; FEHLE
 trf() { HALO_JETZT=$1 HALO_TAGESROUTINE_CONF=$T/leer.conf zsh $SKRIPT --tag-release faellig "$2" "${3:-0}" $REPO 2>&1 }
 trd() { HALO_TAGESROUTINE_CONF=$T/leer.conf zsh $SKRIPT --tag-release deuten "$1" $REPO 2>&1 }
 pruefe "Tag-Release: Mi 2.12. (vor der Probe) inaktiv" "$(trf 2026-12-02T13:30:00+01:00 -)" '^nein kein Probetag'
-pruefe "Tag-Release: Do 10.12. (nach der Probe) inaktiv" "$(trf 2026-12-10T13:30:00+01:00 -)" '^nein kein Probetag'
+pruefe "Tag-Release: Do 10.12. und später dauerhaft zugelassen (Maintainer 9.12.)" "$(trf 2026-12-10T13:30:00+01:00 -)" '^jetzt'
+pruefe "Tag-Release: Mi 6.1.2027 weiter zugelassen" "$(trf 2027-01-06T13:30:00+01:00 -)" '^jetzt'
 pruefe "Tag-Release: Do 3.12. 12:59 → später (13:00), normale Arbeit geht weiter" "$(trf 2026-12-03T12:59:00+01:00 -)" \
   "^spaeter $(date -j -f '%F %T' '2026-12-03 13:00:00' +%s)\$"
 pruefe "Tag-Release: Do 3.12. 13:00 → Vorprüfung jetzt" "$(trf 2026-12-03T13:00:00+01:00 -)" '^jetzt$'
@@ -541,7 +542,7 @@ pruefe "Tag-Release: Release unter Tage heute → ohne Claude aus (Ausschluss)" 
 pruefe "Tag-Release: main hinter origin/main → Runde gleicht ab" "$(trd 'ABBRUCH: origin/main ist nicht in main enthalten (erst abgleichen) – kein Tag-Release')" '^runde$'
 pruefe "Trockenlauf Do 3.12. 12:00: Zeile Tag-Release (Probetag)" "$(lauf 2026-12-03T12:00:00+01:00 30)" \
   '^Tag-Release: Probetag: Vorprüfung ab 13:00 .*--tag --vorab.*alle 15 Min\. erneut bis 14:50.*bis 16:00'
-pruefe "Trockenlauf Do 10.12.: Tag-Release inaktiv" "$(lauf 2026-12-10T12:00:00+01:00 30)" '^Tag-Release: inaktiv \(kein Probetag'
+pruefe "Trockenlauf Do 10.12.: Tag-Release aktiv (dauerhaft)" "$(lauf 2026-12-10T12:00:00+01:00 30)" '^Tag-Release: Probetag: Vorprüfung ab 13:00'
 # Versuch mit Attrappen: Vorprüfung aus einem Ersatz-Skript, runde() schreibt die Ergebnisdatei; die Runde läuft über runde()
 # (claude -p --session-id, ID im Protokoll), deshalb übergeht belegt --ohne-aufrufer sie (tests/tag_release_test.zsh)
 TV=$(sed -n '/^tagrel_info() {/,/^}/p;/^tagrel_versuch() {/,/^}/p;/^tagrel_schritt() {/,/^}/p' $SKRIPT)

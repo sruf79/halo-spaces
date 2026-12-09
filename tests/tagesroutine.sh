@@ -26,7 +26,7 @@ export HALO_LAUF=tagesroutine
 #   Erste Plan-Runde bekommt rut_zeile (tests/release-nachtlauf-gescheitert.sh); bei „ja“ entscheidet der Director
 #   und veröffentlicht nur über tests/release-unter-tage.sh (erzwingt Uhrzeit, ein Release je Tag, belegt, grüne CI
 #   samt Windows über NUR_CI=1 release.sh). Ergebnis in <datum>-release-unter-tage.erg → Bericht, iPhone [info].
-# Tag-Release (Probe Do 3.12. bis Mi 9.12.2026; Fable 30.11.2026 im Auftrag des Maintainers, docs/release.md „Tag-Release“
+# Tag-Release (Probe ab Do 3.12.2026, seit 10.12.2026 dauerhaft und täglich; Fable 30.11.2026 im Auftrag des Maintainers, docs/release.md „Tag-Release“
 #   Punkte 1–8; verdrahtet im Auftrag des director 1.12.2026): ab TAGREL_BEGINN (13:00) zwischen zwei Runden zuerst die
 #   Vorprüfung ohne Sprachmodell tests/release-unter-tage.sh --tag --vorab. Belegt (Mac mini, Ungespeichertes, Fetch): ohne
 #   Claude warten, alle TAGREL_ABSTAND Minuten erneut, neue Versuche bis TAGREL_LETZTER_VERSUCH (14:50, damit die Runde das
@@ -34,7 +34,7 @@ export HALO_LAUF=tagesroutine
 #   Produkt-Commits), eine Tag-Release-Runde (Auftrag „Tag-Release“): Version, README-Commit, Notizen, dann
 #   tests/release-unter-tage.sh --tag (erzwingt alles erneut, Windows einmal wiederholt, Veröffentlichung bis 16:00).
 #   Endet der Lauf vorher, wartet das Skript ohne Claude auf 13:00 bzw. den nächsten Versuch. Ergebnis
-#   <datum>-tag-release.erg → Bericht „## Tag-Release“, iPhone [info]. Außerhalb der Probetage nichts.
+#   <datum>-tag-release.erg → Bericht „## Tag-Release“, iPhone [info]. Vor dem 3.12.2026 nichts.
 #   Probe: HALO_JETZT=<ISO> tagesroutine.sh --tag-release faellig <stand: -|warten|fertig> <bis Unix-Sek.> [<Repo>]
 #          tagesroutine.sh --tag-release deuten "<Zeile der Vorprüfung>" [<Repo>]
 # Zwischen-Releases im Volldampf (Maintainer 17.11.2026) macht nicht dieses Skript, sondern der eigenständige Wächter
@@ -201,12 +201,12 @@ rut_zeile() {   # <datum> → eine Zeile für den Auftrag der ersten Plan-Runde
     print -r -- "${g} – nichts zu entscheiden"
   fi
 }
-# Tag-Release (Probe 3.–9.12.2026, Kopf der Datei). tagrel_faellig: reine Zeitlogik, gibt aus
+# Tag-Release (seit 10.12.2026 dauerhaft, Kopf der Datei). tagrel_faellig: reine Zeitlogik, gibt aus
 #   „nein <Grund>“ (heute nichts mehr), „spaeter <Unix-Sek.>“ (vor 13:00, normale Arbeit geht weiter),
 #   „warten <Unix-Sek.>“ (belegt, ohne Claude bis zum nächsten Versuch warten) oder „jetzt“ (Vorprüfung fällig).
 tagrel_faellig() {   # <jetzt Unix-Sek.> <datum> <stand: leer|-|warten|fertig> <nächster Versuch Unix-Sek.>
   local b l
-  [[ $2 > 2026-12-02 && $2 < 2026-12-10 ]] || { print -r -- "nein kein Probetag (Tag-Release nur 2026-12-03 bis 2026-12-09)"; return 0 }
+  [[ $2 > 2026-12-02 ]] || { print -r -- "nein kein Probetag (Tag-Release erst ab 2026-12-03)"; return 0 }
   [[ $3 == fertig ]] && { print -r -- "nein heute schon entschieden"; return 0 }
   b=$(date -j -f '%F %H:%M:%S' "$2 $KONF[TAGREL_BEGINN]:00" +%s) l=$(date -j -f '%F %H:%M:%S' "$2 $KONF[TAGREL_LETZTER_VERSUCH]:00" +%s)
   (( $1 < b )) && { print -r -- "spaeter $b"; return 0 }

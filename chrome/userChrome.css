@@ -2497,6 +2497,15 @@ body:has(> #accountCentral),
   display: none !important;
 }
 
+/* Wechsel zur nächsten Mail: Thunderbird leert die Liste sofort, legt die
+   Dateien der neuen Mail aber erst später an bzw. klappt die Ansicht erst
+   später zu – dazwischen stand die Kopfzeile (Anzahl, „Save All“ mit
+   Thunderbirds Symbol) im ersten Bild da, auch wenn danach eine einzige Datei
+   (ohne Kopfzeile) oder keine kam. Ohne Datei in der Liste keine Kopfzeile */
+#attachmentView:not(:has(> #attachmentList > .attachmentItem)) > #attachmentBar {
+  display: none !important;
+}
+
 /* eine Datei: immer offen, auch wenn Thunderbird sie zugeklappt anlegt */
 #attachmentView[mc-single] > #attachmentList {
   visibility: visible !important;
@@ -7872,6 +7881,14 @@ menuseparator[mc-tidy-hidden] {
   color: var(--mt-folder-count) !important;
 }
 
+/* Der Pfeil dreht sich nur, wenn man selbst auf- oder zuklappt: Thunderbird
+   setzt den Zustand (checked) bei jedem Wechsel in Kalender oder Aufgaben neu,
+   die Drehung (150 ms) lief dann in den ersten Bildern jedes Wechsels ab
+   (gemessen: Pfeil 17 → 12 px breit über rund 70 ms) */
+.calendar-list-header:not(:hover, :focus-visible) > img {
+  transition: none !important;
+}
+
 #calendar-list {
   background: transparent !important;
   padding: 0 8px !important;
@@ -12096,6 +12113,13 @@ splitter.splitter:has(+ .conv-bottom) {
    Einstellungen (die Seitenleiste daneben hat sie schon) */
 :root[mc-embedded] #accountTreeBox .sidebar-footer-list,
 :root[mc-embedded] #preferencesButton {
+  display: none !important;
+}
+
+/* Einstellungen beim Öffnen: Thunderbirds Fußzeile (Kontoeinstellungen,
+   Add-ons) gleich so, wie sie am Ende ist – weg, solange die Erweiterung ihre
+   Kategorien dafür noch anlegt (mc-footer-wait), statt kurz zu erscheinen */
+:root[mc-footer-wait] #pref-category-box .sidebar-footer-list {
   display: none !important;
 }
 

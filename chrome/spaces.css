@@ -162,6 +162,14 @@
   color: var(--mt-folder-count) !important;
 }
 
+/* Der Pfeil dreht sich nur, wenn man selbst auf- oder zuklappt: Thunderbird
+   setzt den Zustand (checked) bei jedem Wechsel in Kalender oder Aufgaben neu,
+   die Drehung (150 ms) lief dann in den ersten Bildern jedes Wechsels ab
+   (gemessen: Pfeil 17 → 12 px breit über rund 70 ms) */
+.calendar-list-header:not(:hover, :focus-visible) > img {
+  transition: none !important;
+}
+
 #calendar-list {
   background: transparent !important;
   padding: 0 8px !important;
@@ -4386,6 +4394,13 @@ splitter.splitter:has(+ .conv-bottom) {
    Einstellungen (die Seitenleiste daneben hat sie schon) */
 :root[mc-embedded] #accountTreeBox .sidebar-footer-list,
 :root[mc-embedded] #preferencesButton {
+  display: none !important;
+}
+
+/* Einstellungen beim Öffnen: Thunderbirds Fußzeile (Kontoeinstellungen,
+   Add-ons) gleich so, wie sie am Ende ist – weg, solange die Erweiterung ihre
+   Kategorien dafür noch anlegt (mc-footer-wait), statt kurz zu erscheinen */
+:root[mc-footer-wait] #pref-category-box .sidebar-footer-list {
   display: none !important;
 }
 

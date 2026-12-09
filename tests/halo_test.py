@@ -16041,10 +16041,11 @@ def server_checks(m, results):
                   const btn = cw.document.getElementById("button-encryption");
                   const ccs = el => cw.getComputedStyle(el);
                   const out = { key: !!key, encrypt: !!cw.gSendEncrypted, btn: btn ? { checked: btn.checked || btn.getAttribute("checked") == "true", shown: btn.getBoundingClientRect().width > 0 } : null };
-                  // eingeschaltet erkennbar: getönte Kapsel und Symbol in Akzentfarbe (anders als ein gewöhnlicher Knopf)
+                  // eingeschaltet erkennbar nur am geschlossenen Schloss, ohne Tönung wie ein gewöhnlicher Knopf
+                  // (E54, Maintainer 8.12.2026: „nur das Schloss wechselt die Form (offen/zu) in der normalen Symbolfarbe“)
                   const plain = cw.document.getElementById("button-attach") || cw.document.getElementById("button-contacts");
                   const icon = btn?.querySelector(".toolbarbutton-icon");
-                  out.look = btn && { bg: ccs(btn).backgroundColor, plain: plain && ccs(plain).backgroundColor, fill: icon && ccs(icon).fill };
+                  out.look = btn && { bg: ccs(btn).backgroundColor, plain: plain && ccs(plain).backgroundColor, fill: icon && ccs(icon).fill, lsi: ccs(btn).listStyleImage };
                   // Warnleiste unten (Schlüssel läuft ab) grau statt gelb
                   const warn = await until(() => cw.document.querySelector('#compose-notification-bottom notification-message[type="warning"]'), 4000);
                   out.warn = warn ? warn.shadowRoot?.querySelector(".container") && cw.getComputedStyle(warn.shadowRoot.querySelector(".container")).backgroundColor : null;
@@ -16098,7 +16099,7 @@ def server_checks(m, results):
                   and res2.get("found") and res2.get("body") and t_.get("shown"))
             lk, cr = res.get("look") or {}, res2.get("crypto") or {}
             yellow = lambda c: bool(c) and (lambda v: len(v) >= 3 and v[0] > 200 and v[1] > 180 and v[2] < 140)([float(x) for x in re.findall(r"[\d.]+", c)])
-            ok = (ok and lk.get("bg") and lk.get("bg") != lk.get("plain") and lk.get("fill") not in (None, "none") and not yellow(res.get("warn"))
+            ok = (ok and lk.get("bg") == lk.get("plain") and "lock" in (lk.get("lsi") or "") and "lock-disabled" not in (lk.get("lsi") or "") and lk.get("fill") not in (None, "none") and not yellow(res.get("warn"))
                   and cr.get("label") == "none" and "mailcards/icons/lock.svg" in (cr.get("lock") or "") and cr.get("overlap") is False and cr.get("starRight") and cr.get("middle"))
             return ok, f"{res} verschlüsselt: {encrypted} {res2}"
         check("Testkonto: OpenPGP – Verfassen verschlüsselt (Schloss erkennbar eingeschaltet, Schlüssel-Hinweis grau), Mail kommt verschlüsselt an, Leseansicht entschlüsselt mit ruhigen Symbolen im Mailkopf", openpgp_roundtrip, results)

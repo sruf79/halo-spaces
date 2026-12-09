@@ -6330,7 +6330,30 @@ def compose_checks(m, results):
               const v = (m[1] || m[2]).split(/[ ,/]+/).filter(Boolean).slice(0, 3).map(Number).map(x => m[1] ? x / 255 : x);
               return Math.max(...v) - Math.min(...v) > 0.15; });
             out.lit = [...tb.children].filter(b => vis(b) && csOf(b).backgroundImage.match(/^radial-gradient.*linear-gradient/) != null && bunt(csOf(b).backgroundImage)).map(b => b.id);
-            return out; });""")
+            // eingeschaltet sieht aus wie ausgeschaltet (Maintainer 8.12.2026): „Aa“ und Signieren gleich, das Schloss
+            // wechselt nur die Form (offen → zu) in derselben Farbe, ohne Tönung; Zustand nur über das Attribut setzen
+            const icon = b => b.querySelector(".toolbarbutton-icon");
+            const state = b => { const s = csOf(b), i = icon(b) && csOf(icon(b));
+              return { bg: s.backgroundColor, img: s.backgroundImage, sh: s.boxShadow, color: s.color, fill: i?.fill, stroke: i?.stroke, lsi: s.listStyleImage }; };
+            out.toggles = {};
+            for (const id of ["mcFormatToggle", "button-encryption", "button-signing"]) { const b = cd.getElementById(id); if (!b || !vis(b)) continue;
+              const had = b.getAttribute("checked"); b.removeAttribute("checked"); await pause(150); const aus = state(b);
+              b.setAttribute("checked", "true"); await pause(150); const ein = state(b);
+              had == null ? b.removeAttribute("checked") : b.setAttribute("checked", had); await pause(100);
+              out.toggles[id] = { aus, ein }; }
+            if (__SHOT__) { const r = tb.getBoundingClientRect(), shots = {};
+              const take = async () => { await pause(150); const bm = await cw.browsingContext.currentWindowGlobal.drawSnapshot(new cw.DOMRect(r.left, r.top - 2, r.width, r.height + 8), 2, "white");
+                const cv = cd.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                cv.getContext("2d").drawImage(bm, 0, 0); return cv.toDataURL("image/png").split(",")[1]; };
+              const set = (id, on) => { const b = cd.getElementById(id); if (b) on ? b.setAttribute("checked", "true") : b.removeAttribute("checked"); };
+              const keep = ["mcFormatToggle", "button-encryption"].map(id => [id, cd.getElementById(id)?.getAttribute("checked")]);
+              set("mcFormatToggle", false); set("button-encryption", false); shots.aus = await take();
+              set("mcFormatToggle", true); shots["aa-ein"] = await take(); set("mcFormatToggle", false);
+              set("button-encryption", true); shots["schloss-ein"] = await take();
+              for (const [id, v] of keep) { const b = cd.getElementById(id); if (b) v == null ? b.removeAttribute("checked") : b.setAttribute("checked", v); }
+              out.shots = shots; out.dark = cw.matchMedia("(prefers-color-scheme: dark)").matches; }
+            return out; });""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots(res.pop("shots", None), "kapseln-verfassen", res.get("dark"))
         sd, pl = res.get("send") or {}, res.get("pill") or {}
         send_ok = (bool(sd) and same_color(sd["ready"]["bg"], res["accent"]) and (sd["ready"]["img"].startswith("radial-gradient") and "linear-gradient" in sd["ready"]["img"]) and "inset" in sd["ready"]["sh"]
                    and [sd["ready"]["w"], sd["ready"]["h"], sd["ready"]["r"]] == [38, 38, "50%"]
@@ -6341,7 +6364,9 @@ def compose_checks(m, results):
         hd, pd, rd = pl.get("hoverDot") or {}, pl.get("pressDot") or {}, pl.get("readyDot") or {}
         circle = lambda o: o.get("w") == "32px" and o.get("h") == "32px" and o.get("r") in ("50%", "16px")
         # (Kapsel plastisch: helle Fläche als Verlauf, Kante innen an den Enden, Schatten; 17.11.2026)
-        pill_ok = (bool(pl) and pl["ready"]["img"].count("linear-gradient") >= 3 and pl["ready"]["sh"].count("inset") == 2
+        # (Kapseln C „Neu 2“ als ein Stück, 8.12.2026: Fläche zwei Verläufe, Kante rundum und Lichtlinie innen, zwei äußere Schatten)
+        pill_ok = (bool(pl) and pl["ready"]["img"].count("linear-gradient") == 2 and pl["ready"]["sh"].count("inset") == 2
+                   and len(re.findall(r"rgba?\(|color\(", pl["ready"]["sh"])) == 4
                    and pl["ready"]["h"] == 38 and pl["ready"]["w"] == 63 and rd.get("op") == "0"
                    and pl["hover"]["img"] == pl["ready"]["img"] and pl["hover"]["sh"] == pl["ready"]["sh"]
                    and pl["press"]["img"] == pl["ready"]["img"] and pl["press"]["sh"] == pl["ready"]["sh"]
@@ -6349,10 +6374,18 @@ def compose_checks(m, results):
                    and circle(pd) and same_color(pd["bg"], res["capPress"]) and "inset" in pd["sh"] and pd["sh"].count("rgba") == 1)
         sp = res.get("split") or {}
         split_ok = bool(sp) and sp["h"] == 38 and sp["w"] == 85 and sp.get("halves") == [44, 41] and circle(sp["dot"]) and sp["dot"]["op"] == "1" and "inset" in sp["dot"]["sh"]
-        ok = send_ok and pill_ok and split_ok and res.get("lit") == ["button-send"]
-        return ok, f"{res}"
+        tg = res.get("toggles") or {}
+        same_look = lambda t, keys: all(t["aus"][k] == t["ein"][k] for k in keys)
+        lock = tg.get("button-encryption")
+        toggle_ok = (set(tg) >= {"mcFormatToggle", "button-encryption"}
+                     and all(same_look(t, ("bg", "img", "sh", "color", "fill", "stroke")) for t in tg.values())
+                     and same_look(tg["mcFormatToggle"], ("lsi",)) and lock["aus"]["lsi"] != lock["ein"]["lsi"]
+                     and "lock-disabled" in lock["aus"]["lsi"] and "lock-disabled" not in lock["ein"]["lsi"])
+        ok = send_ok and pill_ok and split_ok and toggle_ok and res.get("lit") == ["button-send"]
+        return ok, f"schalter={toggle_ok} {res}"
     check("Knöpfe im Verfassen-Fenster: Senden einziger leuchtender Knopf (Systemfarbe mit Licht, 38 × 38 rund, Maus ohne Änderung, gedrückt dunkler ohne Licht), "
-          "Kapseln 38 px plastisch (einzeln 63 px, geteilt 85 px), unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Kante", compose_family, results)
+          "Kapseln 38 px plastisch (einzeln 63 px, geteilt 85 px), unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Kante; "
+          "„Aa“ und Signieren eingeschaltet unverändert, Schloss nur offen/zu in gleicher Farbe", compose_family, results)
 
 
 DIALOG_READING_JS = READING_JS + r"""
@@ -19617,11 +19650,14 @@ def run_checks(m, version, profile, results):
     check("Kapseln: Trennstriche wie Apple (1 × 20 px, mittig, auch Filter | …), beim Überfahren nur die Striche neben dem Knopf weg, runde Fläche mit Abstand zum Rand", capsule_hover, results)
 
     def capsule_plastic():
-        # Knopf-Familie in der Mail-Symbolleiste (Variante A, plastische Kapseln B, 17.11.2026): jedes Kapselstück
-        # mit heller Fläche (Verlauf, Lichtkante oben und Kante unten als deckende Streifen) und leisem Schatten, die
-        # Enden mit feiner Kante innen, Stücke in der Mitte ohne Seitenkante; am Stoß derselbe Farbton wie in der
-        # Kapsel (kein Strich). Unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Licht mit innerem Schatten;
-        # Verschieben eine Fläche 3 px innen; ohne gewählte Mail ist die gesperrte Kapsel flach.
+        # Knopf-Familie in der Mail-Symbolleiste (Variante A, plastische Kapseln B, 17.11.2026; Kapseln C „Neu 2“ als
+        # ein Stück, Maintainer 8.12.2026): jedes Kapselstück malt nur die Fläche (--mt-cap-face, zwei Verläufe, kein
+        # Schatten), Kante, Lichtlinie und Schatten (--mt-cap-whole: zwei innere Schatten, zwei äußere) zeichnet die
+        # Auflage am ersten Stück einmal über die ganze Kapsel (Breite = Summe der Stücke); am Stoß derselbe Farbton
+        # wie in der Kapsel (kein Strich), der Schatten 2–4 px unter der Unterkante an Stoß und Mitte gleich (±2), die
+        # feine Kante oben hell sichtbar (dunkler als die Lichtlinie darunter). Unter der Maus Kreis 32 px mit
+        # Lichtkante, gedrückt ohne Licht mit innerem Schatten; Verschieben eine Fläche 3 px innen; ohne gewählte Mail
+        # ist die gesperrte Kapsel flach (Stücke und Auflage ohne Schatten).
         # Vorbedingung: eine Identität (ohne sie sperrt Thunderbird Verfassen und Antworten); im vollen Lauf legen sie
         # frühere Prüfungen an, mit --teil oder --only fehlte sie (Plan Prüfzeit Nr. 7)
         res = m.js("""{ const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -19642,13 +19678,39 @@ def run_checks(m, version, profile, results):
             const probe = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); probe.style.backgroundColor = "var(--mt-control)";
             d.documentElement.append(probe); const out = { control: cs(probe).backgroundColor }; probe.remove();
             const look = e => ({ img: cs(e).backgroundImage, sh: cs(e).boxShadow, bg: cs(e).backgroundColor });
-            out.rest = Object.fromEntries(ids.map(id => [id, look(li(id))])); out.mid = look(li("reply-all"));
+            out.rest = Object.fromEntries(ids.map(id => [id, look(li(id))]));
             // Stoß Abrufen | Verfassen oberhalb des Trennstrichs: links, am und rechts vom Stoß
             const ra = li("write-message"), r = ra.getBoundingClientRect();
             const bmp = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left - 3, r.top + 6, 6, 2), 2, "white");
             const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bmp.width; cv.height = bmp.height;
             const ctx = cv.getContext("2d"); ctx.drawImage(bmp, 0, 0);
             out.seam = [...Array(cv.width).keys()].map(x => ctx.getImageData(x, 1, 1, 1).data[0]);
+            // Auflage am ersten Stück je Kapsel: so breit wie alle Stücke zusammen, mit Kante und Schatten
+            const groups = [["get-messages", "write-message"], ["reply", "reply-all", "forward-inline"], ["archive", "delete", "junk"]];
+            out.over = {};
+            for (const g of groups) { const lis = g.map(li).filter(e => e && e.getBoundingClientRect().width > 0); if (!lis.length) continue;
+              const a = cs(lis[0], "::before"); out.over[g[0]] = { w: Math.round(parseFloat(a.width) * 2) / 2, sum: Math.round(lis.reduce((t, e) => t + e.getBoundingClientRect().width, 0) * 2) / 2,
+                content: a.content, sh: a.boxShadow, z: cs(lis[0]).zIndex, off: lis.every(e => e.querySelector("button")?.disabled) }; }
+            // mittleres Stück einer bereiten Kapsel (Antworten ist mit --only je nach Fokus gesperrt)
+            const midLi = ["reply-all", "delete"].map(li).find(e => e && e.getBoundingClientRect().width > 0 && !e.querySelector("button")?.disabled);
+            out.mid = midLi ? look(midLi) : null;
+            out.solo = look(li("move-to"));
+            // Bild der Kapsel Abrufen | Verfassen (immer bereit; Maßstab 2): Schatten unter der Unterkante je Spalte, obere
+            // Kante und Lichtlinie
+            const g2 = ["get-messages", "write-message"].map(li);
+            if (g2.every(e => e && e.getBoundingClientRect().width > 0)) {
+              const a = g2[0].getBoundingClientRect(), z = g2[1].getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(a.left, a.top, z.right - a.left, a.height + 6), 2, "white");
+              const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c2.width = bm.width; c2.height = bm.height;
+              const x2 = c2.getContext("2d"); x2.drawImage(bm, 0, 0);
+              const px = (x, y) => { const v = x2.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data; return Math.round((v[0] + v[1] + v[2]) / 3); };
+              const H = a.height, j1 = z.left - a.left;
+              // Mitte des ersten Stücks, links vom Stoß, Stoß, rechts vom Stoß, Mitte des zweiten Stücks; je 2, 3 und 4 px
+              // unter der Unterkante
+              out.shadowRows = [2, 3, 4].map(dy => [j1 / 2, j1 - 0.5, j1, j1 + 0.5, j1 + z.width / 2].map(x => px(x, H + dy - 0.25)));
+              const mid = j1 / 2 + 6;
+              out.top = { edge: px(mid, 0.25), lite: px(mid, 1.25), face: px(mid, 8), dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+            }
             const dot = e => { const a = cs(e, "::after"); return { op: a.opacity, w: a.width, h: a.height, sh: a.boxShadow, bg: a.backgroundColor }; };
             const lockH = async (l, on, act) => { const b = l.querySelector("button");
               for (const e of [l, b]) for (const c of act ? [":hover", ":active"] : [":hover"]) on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c);
@@ -19661,27 +19723,46 @@ def run_checks(m, version, profile, results):
             // ohne gewählte Mail: Antworten-Kapsel gesperrt und flach, Verfassen bleibt plastisch
             const a3 = await toMail(); a3.threadTree.selectedIndex = -1;
             await bis(() => li("reply").querySelector("button").disabled, "Antworten gesperrt", 4000); await ruhig(300);
-            out.off = { reply: look(li("reply")), write: look(li("write-message")) };
+            out.off = { reply: look(li("reply")), write: look(li("write-message")), replyOver: cs(li("reply"), "::before").boxShadow };
+            if (__SHOT__) { const tb = d.getElementById("unifiedToolbarContent").getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(tb.left, tb.top - 4, Math.min(tb.width, 900), tb.height + 10), 2, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+              cv.getContext("2d").drawImage(bm, 0, 0); out.png = cv.toDataURL("image/png").split(",")[1];
+              out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches; }
             return out;
-          } finally { w.resizeTo(oldW, oldH); await ruhig(300); }""")
+          } finally { w.resizeTo(oldW, oldH); await ruhig(300); }""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots({"leiste": res.pop("png", None)}, "kapseln-mail", res.get("dark"))
         if res.get("missing"):
             return False, f"Toolbar-Knöpfe fehlen {res}"
         rest, off = res["rest"], res["off"]
-        lit = lambda o: o["img"].count("linear-gradient") >= 3 and o["sh"] != "none" and rgba_alpha(o["bg"]) == 0
-        edges = lambda o: o["sh"].count("inset")
-        ok_rest = (all(lit(o) for o in rest.values()) and edges(rest["get-messages"]) == 1 and edges(rest["write-message"]) == 1
-                   and edges(rest["move-to"]) == 2 and edges(res["mid"]) == 0)
+        # Fläche: zwei Verläufe (Glanz über Grundfarbe), am Stück kein Schatten; ganze Kapsel: zwei innere, zwei äußere
+        face = lambda o: o["img"].count("linear-gradient") == 2 and rgba_alpha(o["bg"]) == 0
+        whole = lambda sh: sh.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", sh)) == 4
+        mid = res.get("mid")
+        ok_rest = (all(face(o) for o in rest.values()) and (mid is None or (face(mid) and mid["sh"] == "none")) and rest["get-messages"]["sh"] == "none"
+                   and rest["write-message"]["sh"] == "none" and whole(rest["move-to"]["sh"]))
+        ov = res.get("over") or {}
+        # (eine gesperrte Kapsel ist flach, ihre Auflage ohne Schatten; Abrufen | Verfassen ist immer bereit)
+        ok_over = (set(ov) == {"get-messages", "reply", "archive"} and not ov["get-messages"]["off"]
+                   and all(o["content"] not in ("none", "normal") and abs(o["w"] - o["sum"]) <= 0.5 and (whole(o["sh"]) or (o["off"] and o["sh"] == "none"))
+                           and o["z"] == "1" for o in ov.values()))
         seam = res["seam"]
         ok_seam = bool(seam) and max(seam) - min(seam) <= 4
+        rows, top = res.get("shadowRows") or [], res.get("top") or {}
+        # Schatten durchgehend: je Zeile unter der Kante Stoß und Mitte gleich (±2) und sichtbar (dunkler als Weiß)
+        ok_shadow = len(rows) == 3 and all(max(r) - min(r) <= 2 for r in rows) and min(rows[0]) < 250
+        # hell: feine Kante zuoberst, dunkler als die Lichtlinie darunter; dunkel (C unverändert): die Lichtlinie liegt
+        # oben und ist heller als die Fläche
+        ok_top = bool(top) and (top["edge"] - top["face"] >= 20 if top.get("dark") else top["lite"] - top["edge"] >= 20)
         h, pr, mv, rd = res["hover"], res["press"], res["move"], res["restDot"]
         ok_hover = (rd["op"] == "0" and h["op"] == "1" and h["w"] == "32px" and h["h"] == "32px" and "inset" in h["sh"] and h["sh"].count("rgba") >= 2
                     and res["hoverBtn"].startswith("radial-gradient") and "inset" in pr["sh"] and pr["sh"].count("rgba") == 1
                     and mv["op"] == "1" and mv["w"] == f"{mv['liW'] - 6}px" and mv["h"] == "32px" and rgba_alpha(mv["bg"]) > 0 and rgba_alpha(mv["btn"]) == 0)
         ok_off = (off["reply"]["img"] == "none" and off["reply"]["sh"] == "none" and same_color(off["reply"]["bg"], res["control"])
-                  and lit(off["write"]))
-        return (ok_rest and ok_seam and ok_hover and ok_off,
-                f"ruhe={ok_rest} stoß={ok_seam} maus={ok_hover} gesperrt={ok_off} {res}")
-    check("Kapseln: Mail-Symbolleiste plastisch (helle Fläche, Lichtkante, leiser Schatten, Stöße ohne Strich), unter der Maus Kreis mit Lichtkante, gedrückt ohne Licht, gesperrt flach", capsule_plastic, results)
+                  and off["replyOver"] == "none" and face(off["write"]))
+        return (ok_rest and ok_over and ok_seam and ok_shadow and ok_top and ok_hover and ok_off,
+                f"ruhe={ok_rest} auflage={ok_over} stoß={ok_seam} schatten={ok_shadow} kante-oben={ok_top} maus={ok_hover} gesperrt={ok_off} {res}")
+    check("Kapseln: Mail-Symbolleiste plastisch als ein Stück (helle Fläche, Kante rundum auch oben sichtbar, Lichtlinie, Schatten unter den Stößen durchgehend, Stöße ohne Strich), unter der Maus Kreis mit Lichtkante, gedrückt ohne Licht, gesperrt flach", capsule_plastic, results)
 
     def buttons_plastic_spaces():
         # Plastische Knöpfe in allen Spaces (Knopf-Familie, 18.11.2026: „Unser neues plastisches design muss für alle

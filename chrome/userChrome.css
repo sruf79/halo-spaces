@@ -4604,9 +4604,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    feine Kante, leiser Schatten; unter der Maus ein Kreis 32 px mit
    Lichtkante (::after hinter dem Symbol, der Knopf bildet die Ebene),
    gedrückt dunkler ohne Licht; die Kapsel selbst ändert sich nicht */
+/* (Kapseln C „Neu 2“ als ein Stück, Maintainer 8.12.2026: dieselben Werte
+   --mt-cap-face/--mt-cap-whole wie die Mail-Symbolleiste) */
 :is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus) {
-  background-image: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  background-image: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 #mcListHeader > .mc-lh-plus {
@@ -5775,10 +5777,11 @@ unified-toolbar {
   background-color: var(--mt-control) !important;
 }
 
-/* plastisch wie die Kapseln der Mail-Symbolleiste (17.11.2026) */
+/* plastisch wie die Kapseln der Mail-Symbolleiste (17.11.2026; Kapseln C
+   „Neu 2“ als ein Stück, Maintainer 8.12.2026) */
 #mcListHeader .mc-lh-tools {
-  background-image: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  background-image: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 /* A+ dunkel (Wunsch des Maintainers über designer, 9.12.2026): Filter | Mehr
@@ -8592,9 +8595,10 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   gap: 2px !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
-  /* plastisch wie die Kapseln der Symbolleisten (17.11.2026) */
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  /* plastisch wie die Kapseln der Symbolleisten (17.11.2026; Kapseln C
+     „Neu 2“ als ein Stück, Maintainer 8.12.2026) */
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 #viewToggle .calview-toggle-item {
@@ -8643,8 +8647,8 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   padding: 3px !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 #calendarControls .button-group > button {

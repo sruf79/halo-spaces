@@ -16052,7 +16052,11 @@ def server_checks(m, results):
                   const capLook = e => { const i = e.querySelector(".toolbarbutton-icon"), c = ccs(e), ic = i && ccs(i);
                     return JSON.stringify([c.backgroundColor, c.backgroundImage, c.boxShadow, c.color, c.opacity, ic && ic.fill, ic && ic.fillOpacity, ic && ic.stroke, ic && ic.opacity]); };
                   out.same = {};
-                  for (const [name, el, on] of [["aa", cw.document.getElementById("mcFormatToggle"), ""], ["sign", cw.document.getElementById("button-signing"), "true"]]) {
+                  // (Signieren liegt bei Thunderbird nur in der Palette: für die Messung kurz in die Leiste, danach zurück)
+                  const bar2 = cw.document.getElementById("composeToolbar2");
+                  let sign = cw.document.getElementById("button-signing"), signAdded = false;
+                  if (!sign && bar2?.insertItem) { sign = bar2.insertItem("button-signing", null); signAdded = !!sign; await ruhig(300); }
+                  for (const [name, el, on] of [["aa", cw.document.getElementById("mcFormatToggle"), ""], ["sign", sign, "true"]]) {
                     if (!el) { out.same[name] = null; continue; }
                     const had = el.getAttribute("checked");
                     // (nach dem Umschalten Übergänge auslaufen lassen, sonst läse man den alten Wert)
@@ -16062,6 +16066,7 @@ def server_checks(m, results):
                     had === null ? el.removeAttribute("checked") : el.setAttribute("checked", had);
                     out.same[name] = a == z || [a, z];
                   }
+                  if (signAdded) cw.document.getElementById("compose-toolbox")?.palette?.appendChild(sign);
                   // Warnleiste unten (Schlüssel läuft ab) grau statt gelb
                   const warn = await until(() => cw.document.querySelector('#compose-notification-bottom notification-message[type="warning"]'), 4000);
                   out.warn = warn ? warn.shadowRoot?.querySelector(".container") && cw.getComputedStyle(warn.shadowRoot.querySelector(".container")).backgroundColor : null;

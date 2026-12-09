@@ -41,6 +41,9 @@ t=datetime.datetime.now(datetime.timezone.utc).isoformat()
 print(json.dumps({"type":"user","timestamp":t,"message":{"role":"user","content":"Arbeite weiter"}},separators=(",",":")))' > $PROJ/$1.jsonl
 }
 L() { HOME=$H REPO=$T/leer zsh -c "LOG=/dev/null; source $HIER/lauf-hilfen.zsh; $1" 2>&1 }
+# Lo: wie L, aber ohne echte Prozesse und Ports des Rechners (pgrep/lsof leer), damit nur die Sitzungsprüfung zählt
+# (sonst hält ein gerade laufender halo_test.py oder die CI auf neon belegt auf rc=0, Board PVTI_lAHODEPpks4BoBQwzhP7XJI)
+Lo() { HOME=$H REPO=$T/leer zsh -c "LOG=/dev/null; source $HIER/lauf-hilfen.zsh; pgrep() { return 1 }; lsof() { return 1 }; $1" 2>&1 }
 mkdir -p $T/leer
 
 pruefe "ohne Sitzungsdatei: keine aufrufende Sitzung" "$(L 'aufrufende_sitzung; print rc=$?')" '^rc=1$'
@@ -75,7 +78,7 @@ pruefe "Tagesroutine: Runde schreibt die Sitzungs-ID ins Protokoll unter ~/halo-
 rm -f ${PROJ:?}/${EIGEN:?}.jsonl
 GESPR=44444444-aaaa-4bbb-8ccc-000000000004; transkript $GESPR; sitzungsdatei $PPID $GESPR
 pruefe "Runde aus neon-Gespräch: beide Vorfahren erkannt" "$(L 'aufrufende_sitzung; print rc=$?')" "^$RUNDE\$" "^$GESPR\$" '^rc=0$'
-pruefe "Runde aus neon-Gespräch: wartende Gesprächssitzung hält das Release nicht auf" "$(L 'belegt --ohne-aufrufer; print rc=$?')" "!Claude-Sitzung" '^rc=1$'
+pruefe "Runde aus neon-Gespräch: wartende Gesprächssitzung hält das Release nicht auf" "$(Lo 'belegt --ohne-aufrufer; print rc=$?')" "!Claude-Sitzung" '^rc=1$'
 transkript $FREMD
 pruefe "Runde aus neon-Gespräch: fremde Sitzung bleibt belegt" "$(L 'belegt --ohne-aufrufer')" "Claude-Sitzung ${FREMD[1,8]} arbeitet"
 rm -f $PROJ/$FREMD.jsonl

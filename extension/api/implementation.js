@@ -10179,7 +10179,16 @@ class CardEnhancer {
               const reserve = parseFloat(w.getComputedStyle(plus).marginInlineEnd) || 0;
               // (rechts der Suche bis zur Kante der Details, z. B. der Today-Knopf
               // bei geschlossener Today-Pane – nicht die Today-Pane selbst)
-              const tail = Math.max(0, dr.right - sr.right);
+              // Rechte Kante der Details höchstens bis zur Kante des Inhaltsbereichs (wie oben bei ihrer Breite): Ragen
+              // die Details über das Fenster hinaus, weil ihre Mindestbreite gerade zu groß ist, wuchs „tail“ mit dieser
+              // Mindestbreite mit – jede Rechnung ergab die alte Mindestbreite plus einen festen Rest, sie lief in
+              // engen Fenstern hoch (gemessen 1475 px bei 1200 px Fenster) und baute sich danach nur 191 px je
+              // Nachmessen ab; nach dem Ausblenden der Today-Pane rückten Liste und „+“ so am Ende nach (Aufgaben
+              // 1200 px im Einzellauf: macOS 2 px, Linux 6–7 px)
+              const tpR = tpPanel?.__mcSliding == "out" ? null : rectOf(tpPanel);
+              const kante = Math.min(dr.right, rectOf(d.getElementById("tabmail-container"))?.right || Infinity,
+                tpR?.width ? tpR.left : Infinity, w.innerWidth);
+              const tail = Math.max(0, kante - sr.right);
               // „+“ an seinem Platz an der Kante (Anfang = edge), nicht dort, wo es gerade steht: Ist die Zeile eng,
               // drückt das Suchfeld „+“ nach links, je nachdem, ob es gerade als Lupe festgehalten ist. Mit dem
               // gemessenen Platz hing die Mindestbreite daran (Suchfeld → „+“ → Mindestbreite → Kante der Liste →

@@ -43,7 +43,7 @@ termin_eintragen 2026-12-04T09:00+01:00 neon "älter als 24 Std" Plan >/dev/null
 wecker_pruefen $T
 pruefe "A: trocken schreibt „würde tippen“ für neon (tmux)" '[[ $(wlog) == *"trocken an neon (tmux): würde tippen"* ]]'
 pruefe "A: je fälligem Termin ein eigener Anstoß mit Zeit und Text" '(( $(tippzahl) == 2 )) && grep -q "Termin 05.12. 09:30 (Anstoß 1/3): Übergabe lesen" $T/n/wecker.log && grep -q "Termin 05.12. 09:45 (Anstoß 1/3): Kopien prüfen" $T/n/wecker.log'
-pruefe "A: nicht fällig, fremde Sitzung und über 24 Std. alt nicht dabei" '[[ $(wlog) != *"später fällig"* && $(wlog) != *"nicht für neon"* && $(wlog) != *"älter als 24"* ]]'
+pruefe "A: nicht fällig, fremde Sitzung und über 24 Std. alt nicht dabei" '[[ $(wlog) != *"später fällig"* && $(wlog) != *"älter als 24"* ]] && ! grep "an neon (tmux)" $T/n/wecker.log | grep -q "nicht für neon"'
 pruefe "A: Anstoß sagt „nicht ausführbar → termin verschieben …“ samt Hilfen" '[[ $(wlog) == *"nicht ausführbar → termin verschieben mit neuer Uhrzeit und Grund statt offen lassen"*termin_eintragen* ]]'
 pruefe "A: Vermerk vor dem Senden (2 Termine, 2 Anstöße)" '(( $(grep -c "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv) == 2 && $(grep -c "anstoss-nachricht" $T/n/wecker-stand.tsv) == 2 ))'
 HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
@@ -196,6 +196,36 @@ termin_eintragen 2026-12-05T09:30+01:00 neon "Übergabe lesen" Plan >/dev/null
 wecker_pruefen $T
 pruefe "trocken: tmux wird nie aufgerufen" '[[ ! -e $T/tmux.args ]] && (( $(tippzahl) == 1 ))'
 unset HALO_TMUX TMUX_ARGS HALO_WECKER_TIPP_PAUSE
+
+# --- Wer = ausführende Sitzung; überfällig für alle (Maintainer 10.12.2026) ---
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T09:30+01:00 orga "Stufe-1-Bau der Kopien" Plan >/dev/null 2>&1
+termin_eintragen 2026-12-05T09:31+01:00 orga "Kopien gegenlesen, nur lesend" Plan >/dev/null 2>&1
+wecker_pruefen $T
+pruefe "Wer: Bau-Zeile mit Wer orga meldet an neon und director" '(( $(zahl "an neon: würde senden.*falschem Wer") == 1 && $(zahl "an director: würde senden.*falschem Wer") == 1 ))'
+pruefe "Wer: Bau-Zeile mit Wer orga stößt neon trotzdem an" '(( $(tippzahl) == 1 )) && grep -q "an neon (tmux).*Stufe-1-Bau der Kopien" $T/n/wecker.log'
+pruefe "Wer: reine orga-Prüfzeile (Gegenlesen) meldet nicht und stößt neon nicht an" '! grep -q "gegenlesen" <<<"$(grep "falschem Wer\|an neon (tmux)" $T/n/wecker.log)"'
+HALO_JETZT=2026-12-05T10:03+01:00 wecker_pruefen $T
+pruefe "Wer: Meldung nur einmal je Zeile" '(( $(zahl "falschem Wer") == 2 ))'
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T09:30+01:00 orga "Morgenbrief-Entwurf vorlegen" Plan >/dev/null 2>&1
+termin_eintragen 2026-12-05T09:50+01:00 designer "Seitenleiste ansehen" Plan >/dev/null 2>&1
+termin_eintragen 2026-12-05T09:30+01:00 nachtlauf "Routine-Zeile" Plan >/dev/null 2>&1
+wecker_pruefen $T
+pruefe "überfällig: orga-Zeile (über 15 Min.) stößt orga an, Protokollzeile „Anstoß an orga“" '(( $(zahl "Anstoß an orga:") == 1 && $(zahl "an orga: würde senden.*Morgenbrief-Entwurf vorlegen") == 1 )) && (( $(zahl "falschem Wer") == 0 ))'
+pruefe "überfällig: unter 15 Min. noch kein Anstoß (designer 09:50)" '(( $(zahl "Anstoß an designer") == 0 ))'
+pruefe "überfällig: Routine ist keine Sitzung, nur Protokollzeile" '(( $(zahl "Kein Anstoß an nachtlauf") == 1 && $(zahl ": würde senden.*Routine-Zeile") == 0 && $(zahl "nachtlauf: würde") == 0 ))'
+HALO_JETZT=2026-12-05T10:10+01:00 wecker_pruefen $T
+pruefe "überfällig: designer nach 15 Min. angestoßen, orga nicht zweimal" '(( $(zahl "Anstoß an designer:") == 1 && $(zahl "Anstoß an orga:") == 1 ))'
+HALO_JETZT=2026-12-05T22:00+01:00 wecker_pruefen $T
+neu 2026-12-05T22:00+01:00
+termin_eintragen 2026-12-05T21:00+01:00 orga "Nachts nicht stören" Plan >/dev/null 2>&1
+wecker_pruefen $T
+pruefe "überfällig: nachts (ab 21:30) kein Anstoß an andere Sitzungen" '(( $(zahl "Anstoß an orga") == 0 ))'
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T09:00+01:00 orga "Erledigt" Plan >/dev/null 2>&1; termin_abhaken Erledigt >/dev/null 2>&1
+wecker_pruefen $T
+pruefe "überfällig: erledigte Zeile stößt nicht an" '(( $(zahl "Anstoß an orga") == 0 ))'
 
 # --- B: director wecken ---
 neu 2026-12-05T09:40+01:00

@@ -213,6 +213,10 @@ if modus == "eintragen":
         t = felder(z)
         if t and zeit(t[0]) == zeit(a[0]) and t[1] == a[1] and t[2] == a[2]:
             print("Termin schon eingetragen: %s (%s)" % (zeigen(t), t[4])); sys.exit(0)
+    # Wer = ausführende Sitzung (Maintainer 10.12.2026): Text nach neon, Wer ≠ neon → Warnung (Zeile wird trotzdem eingetragen)
+    import re
+    if a[1].strip().lower() != "neon" and re.search(r"\b(bau|bauen|engineer-lauf|kopie|kopien|release|tests?|merge|push)\b", a[2], re.I) and not re.search(r"gegenlesen|nur lesend|prüf|vorleg|\blesen\b", a[2], re.I):
+        print("Warnung: Text sieht nach neon aus (Bau, Kopie, Release, Test, Merge, Push), Wer ist aber „%s“; Wer nennt die ausführende Sitzung, der Auftraggeber gehört in die Quelle (Wecker meldet die Zeile an neon und director)" % a[1], file=sys.stderr)
     os.makedirs(os.path.dirname(os.path.abspath(datei)), exist_ok=True)
     # fehlt am Ende der Datei das Zeilenende, vorher ergänzen (sonst klebt die neue Zeile an die letzte)
     try:
@@ -1337,6 +1341,12 @@ for z in lies(e.get("W_TERMINE")):
     try: zt = dt.datetime.fromisoformat(t[0]).astimezone(W)
     except ValueError: unlesbar.append((z, "Zeit nicht lesbar")); continue
     termine.append((zt, t))
+# Wer = ausführende Sitzung (Maintainer 10.12.2026): Text nach neon (Bau, Kopie, Release, Test, Merge, Push), Wer ≠ neon → Fehler;
+# reine Prüf-/Lesezeilen nicht. Gleiche Muster in TERMINE_PY (Warnung beim Eintragen).
+BAU = re.compile(r"\b(bau|bauen|engineer-lauf|kopie|kopien|release|tests?|merge|push)\b", re.I)
+LESE = re.compile(r"gegenlesen|nur lesend|prüf|vorleg|\blesen\b", re.I)
+def neon_artig(t): return t[1].strip().lower() != "neon" and bool(BAU.search(t[2])) and not LESE.search(t[2])
+SITZUNGEN = ("director", "designer", "orga", "inspector", "comms", "neon-board", "dashboard")
 def schl(zt, t): return hashlib.sha1((t[0] + "|" + t[1] + "|" + t[2]).encode()).hexdigest()[:10]
 def zeile(zt, t): return "- %s %s: %s" % (zt.strftime("%H:%M"), t[1], t[2][:300])
 # Unlesbare Terminzeilen: höchstens einmal je Zeile und Tag an neon (kein iPhone), der Leser läuft weiter
@@ -1345,6 +1355,15 @@ for z, grund in unlesbar:
     if not hat("termin-unlesbar", k):
         vermerk("termin-unlesbar", k)
         aus.append(("neon", "Wecker (Leitstand) %s: Zeile in termine.txt unlesbar (%s) und übergangen: %s" % (hm, grund, z.replace("\t", " | ")[:200])))
+# Wer ≠ neon, Text nach neon: einmal je Zeile sofort an neon und director; der Anstoß an neon folgt unten wie für Wer neon
+def alle0(art, k): return [s for s in stand + neu if len(s) >= 4 and s[1] == art and s[2] == k]
+for zt, t in sorted(termine, key=lambda x: x[0]):
+    if t[4] != "offen" or not neon_artig(t): continue
+    k = schl(zt, t)
+    if alle0("wer-falsch", k): continue
+    vermerk("wer-falsch", k)
+    _txt = "Wecker (Leitstand) %s: Termin mit falschem Wer: Text nach neon (Bau, Kopie, Release, Test, Merge oder Push), Wer aber %s. Wer nennt die ausführende Sitzung, der Auftraggeber steht in der Quelle. neon wird trotzdem angestoßen; bitte Zeile korrigieren (Wer neon):\n%s [Quelle %s]" % (hm, t[1], zeile(zt, t), t[3])
+    aus += [("neon", _txt), ("director", _txt)]
 # A: jeder offene neon-Termin wird zu seiner Zeit direkt in neons tmux-Fenster getippt (termine.txt wird bei jedem
 # Prüfschritt neu gelesen, nur „offen“ zählt), auch im Nachtlauf. Fällig: Terminzeit erreicht, höchstens 24 Std. alt.
 #   neon frei (W_NEON_MIN Minuten) → tippen, fertig (Vermerk „anstoss“).
@@ -1362,7 +1381,7 @@ probe = tag >= "2026-12-03"
 ruhe_rel = "" if nacht else ("Release läuft" if e.get("W_RELEASE") == "1" else
     "Tag-Release-Fenster" if probe and 12 * 60 + 45 <= minute < 16 * 60 and e.get("W_TR_ENDE") != "1" else "")
 for zt, t in sorted(termine, key=lambda x: x[0]):
-    if t[4] != "offen" or t[1].strip().lower() != "neon" or not (zt <= jetzt and jetzt - zt <= dt.timedelta(hours=24)): continue
+    if t[4] != "offen" or not (t[1].strip().lower() == "neon" or neon_artig(t)) or not (zt <= jetzt and jetzt - zt <= dt.timedelta(hours=24)): continue
     k = schl(zt, t)
     if alle("anstoss", k) or alle("director-meldung", k): continue
     vers = sorted(alle("anstoss-blind", k) + alle("anstoss-belegt", k), key=wann)
@@ -1381,6 +1400,19 @@ for zt, t in sorted(termine, key=lambda x: x[0]):
     vermerk("anstoss" if frei else "anstoss-blind", k)
     vermerk("anstoss-nachricht", str(len(hat("anstoss-nachricht")) + 1))
     aus.append(("tmux", "Wecker %s, Termin %s (Anstoß %d/3%s): %s [Quelle %s]. Erledigen und abhaken (termin_abhaken %s); nicht ausführbar → termin verschieben mit neuer Uhrzeit und Grund statt offen lassen: termin_abhaken %s \"entfällt verschoben auf <neue Zeit>: <Grund>\" und termin_eintragen <neue Zeit mit Zone> neon \"<Text>\" <Quelle>. Den Nachtlauf nicht behindern, ab 00:00 kein Push mit Codeänderung." % (hm, zt.strftime("%d.%m. %H:%M"), len(vers) + 1, "" if frei else ", Zustand von neon unbekannt", " ".join(t[2].split())[:300], t[3], t[0], t[0])))
+# Überfällig für alle: Termin mit anderer Sitzung als Wer, über 15 Min. offen (tagsüber), einmal als Anstoß an diese Sitzung
+# (Zustellung über an_neon mit Ziel = Wer; Routinen und maintainer sind keine Sitzungen: nur Protokollzeile)
+for zt, t in sorted(termine, key=lambda x: x[0]):
+    w = t[1].strip().lower()
+    if t[4] != "offen" or w == "neon" or neon_artig(t) or nacht or not (dt.timedelta(minutes=15) <= jetzt - zt <= dt.timedelta(hours=24)): continue
+    k = schl(zt, t)
+    if alle0("anstoss-fremd", k): continue
+    vermerk("anstoss-fremd", k)
+    if w in SITZUNGEN:
+        aus.append(("log", "Anstoß an %s: Termin %s seit über 15 Min. offen: %s" % (w, zt.strftime("%d.%m. %H:%M"), " ".join(t[2].split())[:80])))
+        aus.append((w, "Wecker (Leitstand) %s: Termin %s ist seit über 15 Minuten offen: %s [Quelle %s]. Erledigen und abhaken (termin_abhaken %s) oder mit neuer Uhrzeit und Grund verschieben (termin_abhaken %s \"entfällt verschoben auf <neue Zeit>: <Grund>\" und termin_eintragen)." % (hm, zt.strftime("%d.%m. %H:%M"), " ".join(t[2].split())[:300], t[3], t[0], t[0])))
+    else:
+        aus.append(("log", "Kein Anstoß an %s (keine Sitzung): Termin %s seit über 15 Min. offen: %s" % (w, zt.strftime("%d.%m. %H:%M"), " ".join(t[2].split())[:80])))
 # B: director wecken
 for zeit_b, zweck in (("09:40", "Abgleich Übergabe und Tagesplan"), ("14:00", "Tag-Release und Zugesagtes passiert?"), ("20:30", "Abendstand und Übergabe")):
     if 0 <= minute - hhmm(zeit_b) < 30 and not hat("director-wecken", zeit_b):

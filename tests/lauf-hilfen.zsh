@@ -1265,7 +1265,7 @@ thunderbird_aktualisieren() {
 #      (HALO_WECKER_NEON_MIN bzw. neon_untaetig_min „-“), wartet der Anstoß, bis neon frei ist; ist der Zustand nicht
 #      erkennbar (Sitzung nicht gefunden), höchstens drei Anstöße im 5-Min.-Abstand, danach einmal Meldung an den director.
 #      Tagsüber (09:00–21:30) wartet er auch, solange ein Release läuft (release.sh, publish.sh, release-unter-tage.sh;
-#      HALO_WECKER_RELEASE) oder ab 3.12.2026 (seit 10.12. dauerhaft) das Tag-Release-Fenster offen ist. Der Anstoß sagt: nicht ausführbar →
+#      HALO_WECKER_RELEASE); das Tag-Release-Fenster allein hält nicht zurück (10.12.2026). Der Anstoß sagt: nicht ausführbar →
 #      Termin mit neuer Uhrzeit und Grund verschieben (termin_abhaken „entfällt verschoben auf …“ + termin_eintragen).
 #   B  director wecken um 09:40, 14:00, 20:30 (je einmal, nur in den 30 Minuten danach)
 #   S  Schweige-Wächter: ~/halo-nacht/release-urteil.txt „ja <ISO-Zeit>“ (release_urteil_setzen) und 2 Stunden danach
@@ -1395,16 +1395,15 @@ for zt, t in sorted(termine, key=lambda x: x[0]):
 #   neon beschäftigt (W_NEON_MIN „-“) → nicht in die Warteschlange tippen, warten bis frei (einmal „anstoss-wartet“ ins Protokoll).
 #   Zustand unbekannt (Sitzung nicht gefunden, W_NEON_FEHLT=1 oder W_NEON_MIN „?“) → tippen, alle 5 Min. erneut, höchstens
 #   dreimal („anstoss-blind“); 5 Min. nach dem dritten noch offen → einmal an den director.
-# Ruhe nur tagsüber (09:00–21:30): läuft ein Release (release.sh/publish.sh/release-unter-tage.sh, W_RELEASE=1) oder an
-# Tagen ab 3.12.2026 (seit 10.12. dauerhaft, täglich) das Tag-Release-Fenster, wartet der Anstoß, bis es fertig ist; um Mitternacht und nachts blockiert nichts.
+# Ruhe nur tagsüber (09:00–21:30): solange tatsächlich ein Release läuft (release.sh/publish.sh/release-unter-tage.sh, W_RELEASE=1),
+# wartet der Anstoß und folgt beim ersten Lauf nach dessen Ende; das Tag-Release-Fenster allein hält nicht mehr zurück
+# (10.12.2026); um Mitternacht und nachts blockiert nichts.
 def alle(art, k): return [s for s in stand + neu if len(s) >= 4 and s[1] == art and s[2] == k]
 def wann(s): return dt.datetime.fromisoformat(s[0] + "T" + s[3]).replace(tzinfo=W)
 nm = e.get("W_NEON_MIN", "-")
 unbekannt = e.get("W_NEON_FEHLT") == "1" or nm == "?"
 frei = nm.isdigit() and not unbekannt
-probe = tag >= "2026-12-03"
-ruhe_rel = "" if nacht else ("Release läuft" if e.get("W_RELEASE") == "1" else
-    "Tag-Release-Fenster" if probe and 12 * 60 + 45 <= minute < 16 * 60 and e.get("W_TR_ENDE") != "1" else "")
+ruhe_rel = "Release läuft" if not nacht and e.get("W_RELEASE") == "1" else ""
 for zt, t in sorted(termine, key=lambda x: x[0]):
     if t[4] != "offen" or not (t[1].strip().lower() == "neon" or neon_artig(t)) or not (zt <= jetzt and jetzt - zt <= dt.timedelta(hours=24)): continue
     k = schl(zt, t)

@@ -679,7 +679,7 @@ ersatzweise `an_neon`), rund um die Uhr, auch im Nachtlauf. `termine.txt` wird b
 zählt. Ist neon beschäftigt, wird nicht in die Warteschlange getippt, sondern gewartet, bis neon frei ist; ist der Zustand
 nicht erkennbar (Sitzung nicht gefunden), höchstens drei Anstöße im 5-Minuten-Abstand, 5 Minuten nach dem dritten noch
 offen → einmal Meldung an den director. Tagsüber (09:00–21:30) wartet der Anstoß auch, solange ein Release läuft
-(`release.sh`, `publish.sh`, `release-unter-tage.sh`) oder an Probetagen das Tag-Release-Fenster offen ist; nachts und um
+(`release.sh`, `publish.sh`, `release-unter-tage.sh`) (nur ein tatsächlich laufendes Release, nicht das Tag-Release-Fenster allein; danach folgt der Anstoß beim nächsten Lauf); nachts und um
 Mitternacht blockiert nichts (auch nicht der Nachtlauf). Keine Tagesobergrenze. Der Anstoß
 verlangt: nicht ausführbar → Termin mit neuer Uhrzeit und Grund verschieben (`termin_abhaken … "entfällt verschoben auf …"`
 und `termin_eintragen`), nicht offen lassen. **Wer = ausführende Sitzung** (Maintainer 10.12.2026, `ENTSCHEIDUNGEN.md`): Wer nennt nie die beauftragende Sitzung (die steht in der Quelle); eine offene Zeile mit Text nach neon (Bau, Kopie, Release, Test, Merge, Push) und Wer ≠ neon meldet der Wecker einmal an neon und director und stößt neon trotzdem an, `termin_eintragen` warnt; Prüf-/Lesezeilen nicht. Jeder andere Termin mit Sitzung als Wer, der über 15 Minuten offen ist (09:00–21:30), geht einmal als Anstoß an diese Sitzung (Zustellung `an_neon`, kein tmux-Fenster), Protokollzeile „Anstoß an <Wer>“. Weckrufe des directors, Schweige-Wächter und Sparmodus-Hinweis wie bisher

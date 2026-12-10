@@ -3758,6 +3758,14 @@ def reading_checks(m, results):
                 out.installiert = !!a;
                 if (a) await a.uninstall();
                 try { panel.hidePopup(); } catch {}
+                // Hinweis „installiert“ (Thunderbird legt ihn nach der Installation verzögert an, global für alle Tabs) mit
+                // abräumen: sonst blieb das Puzzle-Symbol in jedem Tab mit Browser stehen und verschwand beim Wechsel in
+                // Kalender/Aufgaben erst nach dem ersten Bild – die Prüfung „Bereichs- und Mailwechsel: ab dem ersten
+                // Bild …“ fand es dort (CI Mac 9.12.2026 Lauf 48222439256, lokal belegt: addon-installed, Browser des
+                // geschlossenen Tabs)
+                const PN = w.PopupNotifications, hinweise = () => PN._getNotificationsForBrowser(null).filter(n => n.id.startsWith("addon-"));
+                if (out.ende == "installiert") await until(() => hinweise().some(n => n.id == "addon-installed"), 3000);
+                for (const n of hinweise()) PN.remove(n);
                 Services.perms.removeFromPrincipal(principal, "install");
                 for (const p of popups()) p.close();
                 for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);

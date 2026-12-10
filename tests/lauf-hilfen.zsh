@@ -150,6 +150,9 @@ pause_setzen() {   # <Routine> <bis ISO-Zeit mit Zone> <Grund>
 # Termine mit fester Uhrzeit (Vorschlag Tagesliste, Stufe 1; Maintainer 1.12.2026: „Ja ja“): ~/halo-nacht/termine.txt,
 # eine Zeile je Termin, Felder mit Tab:
 #   <Zeit mit Zone wie in pausen.txt> <wer (Sitzung oder Routine)> <was (ein Satz)> <Quelle> <Status>
+# Wer nennt immer die Sitzung, die AUSFÜHRT, nicht die beauftragende; der Auftraggeber steht in der Quelle (Maintainer 10.12.2026,
+# ENTSCHEIDUNGEN.md). Sieht der Text nach neon aus (Bau, Kopie, Release, Test, Merge, Push), Wer ist aber nicht neon, warnt
+# termin_eintragen und der Wecker meldet es; reine Prüf-/Lesezeilen (Gegenlesen, nur lesend, Prüfen, Vorlegen) nicht.
 # Status: „offen“, „erledigt hh:mm“ (Wiener Zeit) oder „entfällt <Grund>“. Sitzungen außerhalb von neon tragen über
 # einen Auftrag an neon ein. Der Morgenbrief nennt, was seit dem letzten Brief offen blieb. Kein Claude, keine Meldung.
 #   termin_eintragen <Zeit> <wer> <was> <Quelle>   gleiche Zeit + wer + was steht schon da: nur Hinweis, Exitcode 0

@@ -320,6 +320,7 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   offenen Einträge (gleicher Fehler, gleiche Stelle, gleiches GitHub-Issue). Ist deren Soll durch die Korrektur nachweislich
   erfüllt, schließt neon-board sie mit Verweis (Done heißt archivieren); sonst Notiz „vermutlich mit <Version> erledigt,
   prüfen“ (Maintainer 7.12.2026, `ENTSCHEIDUNGEN.md`; Ablauf nach dem Release: `docs/release.md`).
+- **Titelanfang und Verweiszeile** (Maintainer 10.12.2026 über director, „alle vier beauftragen“, Fable-Bericht `2026-12-10-board-bereiche-fable.md`): Titel neuer Einträge beginnen mit einem von elf Anfängen (Mail, Kalender, Adressbuch, Aufgaben, Chat, Einstellungen, Seitenleiste, Bausteine, Tests, Betrieb, Store); jeder neue oder nachgetragene Eintrag trägt die Zeile „Überholt durch / Ersetzt: <ID oder –>“ (`docs/board.md`, `ENTSCHEIDUNGEN.md`).
 - **Entscheidungen des Maintainers wörtlich:** mit Zitat und Herkunft eintragen (neu auch in
   `ENTSCHEIDUNGEN.md`), nie umschreiben; ändern oder aufheben nur mit neuem Zitat; eigene Deutungen
   kennzeichnen.

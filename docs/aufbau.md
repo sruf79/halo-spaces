@@ -45,6 +45,7 @@ Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) unveränder
 | `tests/werkzeug-stand.zsh`, `tests/werkzeug_stand_test.zsh` | Werkzeug-Stand: Version und Prüfsumme der Programme mit macOS-Freigabe in `~/halo-nacht/werkzeug-stand.tsv`, bei Änderung „Berechtigung neu freigeben: …“ für den Morgenbrief (Nachtlauf-Abschluss, nach `brew upgrade`; `docs/testrechner.md`) |
 | `tests/token-bilanz.py` | Token-Bilanz der Claude-Sitzungen auf neon aus den Protokollen (nur Lesen, kein Claude-Aufruf, kein Netz) |
 | `tests/lauf-hilfen.zsh` | gemeinsame Hilfen dieser Läufe (Protokoll, Push aufs iPhone, „belegt?“) |
+| `tests/mac-frei.zsh`, `tests/mac_frei_test.zsh` | Frei-Prüfung der Tagesroutine vor jedem eigenen Testlauf (nur harte Signale des Mac mini, `mac_belegt`; Maintainer 9.12.2026) und ihre Prüfung |
 | `tests/vorpruefung.zsh`, `tests/github-vorpruefung.sh`, `tests/issue-abgleich.sh` | Vorprüfungen ohne Claude: Nachtlauf, Rundgang und Doku-Prüfung starten Claude nur bei Arbeit, ebenso die GitHub-Kommunikation (`tests/MAC-MINI.md` Abschnitte 13, 16, 17, 17a); behobene Issues ohne Antwort weckt sie auch (`docs/github-komm.md` „Status“) |
 | `tests/win-vm-setup.ps1`, `tests/win-display.ps1` | Windows-Seite der Test-VM (Energie, Sperre, Thunderbird, Python), aufgerufen von `mac-mini-setup.sh`; Bildschirmgröße der VM vor jedem Testlauf |
 | `tests/mac-remote-control.sh` | hält auf neon die Remote-Control-Sitzungen `neon` und `neon-board` offen (zwei LaunchAgents, `tests/MAC-MINI.md` Abschnitt 12) |

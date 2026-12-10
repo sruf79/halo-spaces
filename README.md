@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3441">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3450">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,16 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.45.0
+
+- **Mail**: the space bar in the message list shows a hidden reading pane, scrolls the message one screen at a time and then moves on to the next newer message; Shift+Space scrolls back
+- **Buttons**: the toolbar capsules in the main window, the compose window and the message header of a message opened in its own window are each one piece, with an edge all around and one continuous shadow; dark mode gets a soft inner edge
+- **Buttons**: the circle under the mouse sits centred on the icon instead of slightly too low, also on Windows in the compose window
+- **Sidebar**: section titles such as "Favourites", "Tags", account names and "Address Books" line up on one edge
+- **Floating sidebar**: the light inner edge on the right runs straight from top to bottom without a step (GitHub #84, partly)
+- **Today pane**: the weather tooltip shows only temperature and weather, with a real minus sign below zero
+- **Mark menu**: "Add Star" is gone from the toolbar menu (the star button sets it), the menu bar keeps it
 
 ## What's new in 3.44.1
 

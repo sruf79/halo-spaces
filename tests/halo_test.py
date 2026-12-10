@@ -19984,6 +19984,9 @@ def run_checks(m, version, profile, results):
         # Schatten), Symbol = Pixel der Glyphe; beides je ohne das andere (Symbol per Stilblatt unsichtbar).
         # Abstand Kreis-Oberkante zu Glyphe und Glyphe zu Kreis-Unterkante gleich (±0,5 px), Mitte Kreis gegen Mitte
         # Glyphe ±0,25 px; Mail-Symbolleiste, Listenkopf, Seitenleisten-Knopf und Verfassen-Leiste, hell und dunkel
+        # Ausgangszustand merken: die Prüfung öffnet eine Mail im Ordner Lesen und stellt das Fenster breit – danach wieder wie
+        # vorher (eine offen gelassene Mail hielt über die Mindestbreite des Fensters folgende Prüfungen auf 1518 statt 1280 px)
+        start = m.js("const a3 = tm.currentAbout3Pane; return { b: w.outerWidth, h: w.outerHeight, ordner: a3?.gFolder?.URI || null, auswahl: a3?.gDBView?.numSelected || 0 };")
         res = m.js("""{ const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           try { MS.accounts.localFoldersServer; } catch { MS.accounts.createLocalMailAccount(); await ruhig(500); }
           if (!MS.accounts.allIdentities.length) { const acc = MS.accounts.findAccountForServer(MS.accounts.localFoldersServer);
@@ -20016,6 +20019,12 @@ def run_checks(m, version, profile, results):
         # Hauptfenster wieder nach vorn (nach dem Verfassen-Fenster blieb unter Linux das Menü Ansicht → Vorschauzeilen
         # einer späteren Prüfung gesperrt)
         m.js("w.focus(); await until(() => Services.focus.activeWindow == w, 3000); await ruhig(300); return 1;")
+        m.js(f"""const s = {json.dumps(start)}; const a3 = await toMail();
+          if (!s.auswahl) {{ a3.threadTree.selectedIndex = -1; await bis(() => !a3.gDBView?.numSelected, "Auswahl aufgehoben", 3000); }}
+          if (s.ordner && a3.gFolder?.URI != s.ordner) {{ a3.displayFolder(s.ordner); await bis(() => a3.gFolder?.URI == s.ordner, "Ordner wie vorher", 6000); }}
+          // (Mindestbreite des Fensters folgt der Ansicht über einen ResizeObserver: erst warten, bis sie die alte Breite zulässt)
+          await bis(() => (parseFloat(d.documentElement.style.minWidth) || 0) <= s.b, "Mindestbreite frei", 3000);
+          await groesse(s.b, s.h); return [w.outerWidth, w.outerHeight];""")
         # (Archivieren nur, wenn sichtbar und bereit: nach anderen Prüfungen ist es je nach Ordner gesperrt)
         need = {"delete", "filter", "more", "pin", "c:button-contacts", "c:button-save"}
         bad = []

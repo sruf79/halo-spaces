@@ -11534,20 +11534,15 @@ def calendar_checks(m, results):
           for (let k = 0; k < 2; k++) {
             g.__mcQuickArgs = { w, rect: cellRect };
             Cu.evalInSandbox("enhancer.openQuickCreate(__mcQuickArgs.w, 'event', null, { start: new Date(), allDay: true, at: { x: __mcQuickArgs.rect.left, y: __mcQuickArgs.rect.top, rect: __mcQuickArgs.rect } })", g);
-            const qp = d.getElementById("mcQuickPanel"), seen = [], ev = [];
+            const qp = d.getElementById("mcQuickPanel"), seen = [];
             const t0 = Date.now();
-            // (Fehlersuche: Ereignisse des Fensters mit Zeit, Höhe und Deckkraft, nur in der Meldung)
-            const tl = e => ev.push([e.type.slice(5, 9), Date.now() - t0, Math.round(qp.getOuterScreenRect().height), qp.style.opacity || "-"]);
-            qp.addEventListener("popupshown", tl); qp.addEventListener("popuphidden", tl);
             while (Date.now() - t0 < 900) {
               await new Promise(res => w.requestAnimationFrame(res));
-              if (qp.state == "open" && w.getComputedStyle(qp).opacity != "0") { const o = qp.getOuterScreenRect(); seen.push([Math.round(o.x), Math.round(o.y), Math.round(o.height), Date.now() - t0, qp.style.opacity || "-"]); }
+              if (qp.state == "open" && w.getComputedStyle(qp).opacity != "0") { const o = qp.getOuterScreenRect(); seen.push([Math.round(o.x), Math.round(o.y), Math.round(o.height)]); }
             }
-            qp.removeEventListener("popupshown", tl); qp.removeEventListener("popuphidden", tl);
             const ys = [...new Set(seen.map(p => p[1]))], xs = [...new Set(seen.map(p => p[0]))];
-            const erste = seen.slice(0, 3), wechsel = seen.filter((p, i) => i && p[1] != seen[i - 1][1]).slice(0, 2);
             // (Höhen nur zur Auskunft: wächst das Fenster noch, während es sichtbar ist?)
-            runs.push({ frames: seen.length, ys, xs, hs: [...new Set(seen.map(p => p[2]))], ev, erste, wechsel });
+            runs.push({ frames: seen.length, ys, xs, hs: [...new Set(seen.map(p => p[2]))] });
             await shutPop(qp); await ruhig(300);
           }
           return { cell: true, runs };""" % ADDON_ID)
@@ -15745,8 +15740,6 @@ def server_checks(m, results):
             run_js = r"""
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const server = MailServices.accounts.getAccount("%s").incomingServer, root = server.rootFolder;
-              // (Fehlersuche: Stand der Quelle vor dem Lauf, nur in der Meldung)
-              const pre = root.subFolders.map(f => [f.name, f.getTotalMessages(false), f.getFlag(Ci.nsMsgFolderFlags.ImapNoselect)]);
               const job = await w.__mcArchiveAccount(server);
               const local = MailServices.accounts.localFoldersServer.rootFolder;
               const target = local.subFolders.find(f => f.name.startsWith(server.prettyName) && f.name != server.prettyName);
@@ -15756,7 +15749,7 @@ def server_checks(m, results):
               const book = MailServices.ab.directories.find(d => d.dirName == name && d.dirType == Ci.nsIAbManager.JS_DIRECTORY_TYPE);
               const calendar = cal.manager.getCalendars().find(c => c.name == name && c.type == "storage");
               const events = calendar ? await calendar.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null) : [];
-              return { pre, copied: job?.copied, skipped: job?.skipped, contacts: job?.contacts, events: job?.events, failed: job?.failed,
+              return { copied: job?.copied, skipped: job?.skipped, contacts: job?.contacts, events: job?.events, failed: job?.failed,
                 inbox: inbox ? ids(inbox) : null, archive: Object.fromEntries((target?.subFolders || []).map(f => [f.name, f.getTotalMessages(false)])),
                 cards: book ? book.childCards.map(c => c.displayName).sort() : null, titles: events.map(e => e.title) };""" % key
             wizard_js = r"""

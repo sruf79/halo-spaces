@@ -11534,15 +11534,20 @@ def calendar_checks(m, results):
           for (let k = 0; k < 2; k++) {
             g.__mcQuickArgs = { w, rect: cellRect };
             Cu.evalInSandbox("enhancer.openQuickCreate(__mcQuickArgs.w, 'event', null, { start: new Date(), allDay: true, at: { x: __mcQuickArgs.rect.left, y: __mcQuickArgs.rect.top, rect: __mcQuickArgs.rect } })", g);
-            const qp = d.getElementById("mcQuickPanel"), seen = [];
+            const qp = d.getElementById("mcQuickPanel"), seen = [], ev = [];
             const t0 = Date.now();
+            // (Fehlersuche: Ereignisse des Fensters mit Zeit, Höhe und Deckkraft, nur in der Meldung)
+            const tl = e => ev.push([e.type.slice(5, 9), Date.now() - t0, Math.round(qp.getOuterScreenRect().height), qp.style.opacity || "-"]);
+            qp.addEventListener("popupshown", tl); qp.addEventListener("popuphidden", tl);
             while (Date.now() - t0 < 900) {
               await new Promise(res => w.requestAnimationFrame(res));
-              if (qp.state == "open" && w.getComputedStyle(qp).opacity != "0") { const o = qp.getOuterScreenRect(); seen.push([Math.round(o.x), Math.round(o.y), Math.round(o.height)]); }
+              if (qp.state == "open" && w.getComputedStyle(qp).opacity != "0") { const o = qp.getOuterScreenRect(); seen.push([Math.round(o.x), Math.round(o.y), Math.round(o.height), Date.now() - t0, qp.style.opacity || "-"]); }
             }
+            qp.removeEventListener("popupshown", tl); qp.removeEventListener("popuphidden", tl);
             const ys = [...new Set(seen.map(p => p[1]))], xs = [...new Set(seen.map(p => p[0]))];
+            const erste = seen.slice(0, 3), wechsel = seen.filter((p, i) => i && p[1] != seen[i - 1][1]).slice(0, 2);
             // (Höhen nur zur Auskunft: wächst das Fenster noch, während es sichtbar ist?)
-            runs.push({ frames: seen.length, ys, xs, hs: [...new Set(seen.map(p => p[2]))] });
+            runs.push({ frames: seen.length, ys, xs, hs: [...new Set(seen.map(p => p[2]))], ev, erste, wechsel });
             await shutPop(qp); await ruhig(300);
           }
           return { cell: true, runs };""" % ADDON_ID)

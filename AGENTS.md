@@ -288,7 +288,11 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   reinen Funktionen. Doppelte zusammenlegen; „Wartet auf OK“ bleibt liegen. Bereichsfolge global, Mail,
   Kalender, Adressbuch, Aufgaben, Einstellungen, Chat; Schwere vor Bereich; Alterszuschlag nach
   `tests/haeufung.py`; ausdrückliche Wünsche im Gespräch haben Vorrang; bei gleicher Wichtigkeit
-  Begonnenes vor Neuem (Maintainer 2.12.2026). Einzelheiten: `docs/board.md`.
+  Begonnenes vor Neuem (Maintainer 2.12.2026). **In Progress heißt in Arbeit** (Maintainer 10.12.2026,
+  `ENTSCHEIDUNGEN.md`): Ein Eintrag steht nur auf In Progress, solange ein nächster Schritt ohne Wartebedingung möglich
+  ist; wartet er auf einen Baustein, geht er auf Todo, wartet er auf Abnahme oder den Maintainer, auf „Wartet auf OK“,
+  jeweils mit Notiz, worauf. Jede Übergabe an den Nachtlauf beginnt nach Release-Blockern und Vorzug des Maintainers mit
+  dem Block „In Progress“ (alle Einträge mit nächstem Schritt), neue Einträge erst danach. Einzelheiten: `docs/board.md`.
 - **Vorzug nur auf Nennung:** Ein Eintrag wird nur vorgezogen, wenn der Maintainer den Vorzug ausdrücklich nennt; sonst gilt die Reihenfolge oben. Das gilt für alle Sitzungen, Nachtlauf, Tagesroutine und Sparmodus; ein neuer Eintrag oder eine Nennung durch eine Sitzung ist kein Vorzug (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
 - **Wer die Liste abarbeitet:** die Läufe (Karte engineer), jede andere Sitzung nur auf Aufforderung des
   Maintainers (dann ohne Rückfrage je Eintrag; je Eintrag committen, gesammelt pushen).

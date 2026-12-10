@@ -16,8 +16,13 @@
 #   3 windows  Windows-Lauf (ziel=windows) auf Prüfzweigen, je Zweig und Tag einmal, nur wenn Linux dort grün
 #   4 flacker  Prüfungen mit „zweimal“ in ~/halo-nacht/flackern.log (7 Tage): only=<Prüfung>, ziel=linux-release auf main,
 #              höchstens 3 je Prüfung und Tag, nur Linux (Mac mini bleibt frei), höchstens ein Linux-Lauf zugleich (20 Min.)
-#   5 bilder   (D2, nur aus einer Zeile „spar: bilder <Thema> [<ids>]“ = Bildauftrag) und rundgang (D1): in diesem Bau NUR
-#              Trockenlauf (Zielordner im Bericht), nie ausgeführt; Bedingungen des designer ~/halo-nacht/lauf-b-bedingungen-designer.md
+#   5 rundgang (D1, director 7.12., Maintainer 9.12.2026) bei „an“ wirklich: tests/rundgang-d1.zsh im Hintergrund nimmt main ohne
+#              KI auf (ui_tour.py --d1, hell und dunkel) nach ~/halo-nacht/rundgang-<Datum>-<Commit>/ mit LIES-MICH; höchstens
+#              einmal am Tag, nur wenn main seit der letzten Aufnahme geändert, Ende vor 21:00 (und vor jeder Sperre, Sa ab 20:30
+#              nie); nach einem fertigen Rundgang bleiben nur die 3 neuesten rundgang-*-Ordner (jede Löschung im Bericht), nach
+#              einem Abbruch wird nichts gelöscht. bilder (D2, nur aus einer Zeile „spar: bilder <Thema> [<ids>]“ =
+#              Bildauftrag): in diesem Bau NUR Trockenlauf (Zielordner im Bericht); Bedingungen des designer
+#              ~/halo-nacht/lauf-b-bedingungen-designer.md
 #   6 messung  (E1) Animationen/Sprünge/Werkzeugleiste auf main: in diesem Bau NUR Trockenlauf
 #   7 zweige   Liste ungemergter Zweige → ~/halo-nacht/<datum>-zweige.txt; aufraeumen: tests/aufraeumen.sh --trocken →
 #              ~/halo-nacht/<datum>-aufraeumen-liste.txt (löscht nichts); je einmal am Tag
@@ -32,7 +37,8 @@
 # Fehler: Zeile in Protokoll und Bericht (gescheiterte Listen und Absturz der Auswahl zusätzlich an neon), dieselbe Arbeit heute nicht wieder; zweimal hintereinander Fehler derselben Art →
 # Art bis morgen aus. Pause: pause_setzen sparmodus-arbeit <bis> <Grund>. Im Volldampf nichts.
 # Zum Proben: HALO_JETZT=<ISO-Zeit>, HALO_NACHT_DIR, HALO_SA_BELEGT (Grund, „-“ = frei), HALO_SA_SCHLANGE (0|1),
-# HALO_SA_ZWEIG_SHA, HALO_SA_ZWEIG_LINUX, HALO_SA_MAIN_SHA, HALO_SA_BILDER_DIR (Ordner der D2-Bilder; besteht der Zielordner, -2, -3 …), HALO_PUSH_TROCKEN=1; gh über PATH ersetzbar.
+# HALO_SA_ZWEIG_SHA, HALO_SA_ZWEIG_LINUX, HALO_SA_MAIN_SHA, HALO_SA_BILDER_DIR (Ordner der D2-Bilder; besteht der Zielordner, -2, -3 …), HALO_PUSH_TROCKEN=1; gh über PATH ersetzbar;
+# HALO_SA_D1_VORDERGRUND=1 (Rundgang D1 im Vordergrund statt im Hintergrund) und HALO_D1_TOUR (tests/rundgang-d1.zsh).
 emulate -L zsh
 setopt extendedglob
 export TZ=Europe/Vienna
@@ -87,7 +93,7 @@ FREI=$(mac_frei_bis $JETZT $N)
 BELEGT=${HALO_SA_BELEGT:-}
 if [[ -z $BELEGT ]]; then
   BELEGT=-
-  for l in lauf:Nachtlauf woche:Wochenprüfung doku:Doku-Prüfung rundgang:Design-Rundgang; do
+  for l in lauf:Nachtlauf woche:Wochenprüfung doku:Doku-Prüfung rundgang:Design-Rundgang rundgang-d1:Rundgang\ D1; do
     [[ -e $N/${l%%:*}.lock ]] && kill -0 $(<$N/${l%%:*}.lock) 2>/dev/null && { BELEGT="${l#*:} läuft"; break }
   done
   [[ $BELEGT == - ]] && { g=$(BELEGT_OHNE_REPO=1 belegt) && BELEGT=$g }
@@ -112,8 +118,9 @@ from zoneinfo import ZoneInfo
 W = ZoneInfo("Europe/Vienna"); e = os.environ
 J, BIS = int(e["S_J"]), int(e["S_BIS"]); tag = e["S_TAG"]
 jetzt = dt.datetime.fromtimestamp(J, W)
+# rundgang: gemessen 10.12.2026 auf neon (Bau, hell und dunkel je 33 Bilder): SCHAETZ_D1_GEMESSEN Min., Grenze des designer 90
 SCHAETZ = {"voll": 110, "windows": 40, "rundgang": 90, "bilder": 20, "messung": 30}
-NUR_TROCKEN = {"rundgang", "bilder", "messung"}
+NUR_TROCKEN = {"bilder", "messung"}
 def lies(p):
     try: return open(p, encoding="utf-8", errors="replace").read().splitlines()
     except OSError: return []
@@ -133,6 +140,9 @@ def mac_grund(art):
     if any(min_seit(r[0]) < 60 for r in mac): return "schon ein Start mit Mac mini in der letzten Stunde"
     ende = J + est * 60
     if ende > int(frei[2]): return "Ende ca. %s nach der nächsten Sperre" % dt.datetime.fromtimestamp(ende, W).strftime("%H:%M")
+    if art == "rundgang":   # Rundgang D1 nie nach 21:00 (director 7.12.2026)
+        e21 = int(jetzt.replace(hour=21, minute=0, second=0, microsecond=0).timestamp())
+        if J >= e21 or ende > e21: return "Ende ca. %s nach 21:00" % dt.datetime.fromtimestamp(ende, W).strftime("%H:%M")
     if ende > BIS and e.get("S_GRUND") != "nichts_passend": return "Ende ca. %s nach dem nächsten Versuch der Tagesroutine" % dt.datetime.fromtimestamp(ende, W).strftime("%H:%M")
     return None
 def gleiche(art, ziel=None): return [r for r in arbeit if r[1] == art and (ziel is None or r[2] == ziel)]
@@ -171,7 +181,7 @@ for art, ziel, warum in kand:
     g = grund(art, ziel.split("@")[0] if art == "windows" else ziel)
     if g: gruende.append("%s %s: %s" % (art, ziel, g)); continue
     est = SCHAETZ.get(art, 0)
-    if art == "rundgang": text = "Rundgang-Aufnahme (D1) nach ~/halo-nacht/rundgang-%s-%s/ (Bilder und Vergleichsliste)" % (tag, main7)
+    if art == "rundgang": text = "Rundgang-Aufnahme (D1) nach ~/halo-nacht/rundgang-%s-%s/ (Bilder hell und dunkel, LIES-MICH)" % (tag, main7)
     elif art == "bilder":
         # nie über Bestehendes (Bedingung 3, Nachtrag designer 4.12.2026): gibt es den Ordner schon, neuer Ordner mit -2, -3 …
         basis = os.path.expanduser(e.get("S_BILDER_DIR") or "~/halo-aufgaben/bilder")
@@ -243,6 +253,19 @@ for i in {1..6}; do
         zeile $art $ziel 0 fehler - "${out//$'\n'/ }"
         md "Fehler: $text – ${out//$'\n'/ }"; slog "Fehler $art $ziel: ${out//$'\n'/ }"
         [[ $out == (Linux\ auf*|kein\ Prüfzweig*) ]] || an_neon_gebuendelt "$art $ziel nicht gestartet: ${out//$'\n'/ }"
+      fi ;;
+    (rundgang)
+      # Rundgang D1 im Hintergrund (ca. $est Min.); Zeitgrenze: geschätztes Ende plus die Hälfte, höchstens 21:00 bzw. Sperre
+      d1=$N/rundgang-$TAG-${ziel#main@}
+      hart=$(( JETZT + est * 90 )) e21=$(date -j -f '%F %H:%M:%S' "$TAG 21:00:00" +%s) fende=${${(s: :)FREI}[3]}
+      (( hart > e21 )) && hart=$e21; [[ $fende == <-> ]] && (( hart > fende )) && hart=$fende
+      zeile $art $ziel $est gestartet d1 "$text"
+      print -r -- "rundgang $ziel seit $HM bis $(date -r $(( JETZT + est * 60 )) +%H:%M) lauf d1" > $LAUFEND
+      md "gestartet: $text, spätestens bis $(date -r $hart +%H:%M)"; slog "Start rundgang $ziel (D1, bis $(date -r $hart +%H:%M))"
+      if [[ -n $HALO_SA_D1_VORDERGRUND ]]; then
+        HALO_NACHT_DIR=$N LOG=$LOG zsh $HIER/rundgang-d1.zsh $d1 $MAIN_SHA $hart $REPO >/dev/null 2>&1
+      else
+        HALO_NACHT_DIR=$N LOG=$LOG nohup zsh $HIER/rundgang-d1.zsh $d1 $MAIN_SHA $hart $REPO >/dev/null 2>&1 &!
       fi ;;
     (zweige)
       if git -C $REPO fetch -q --prune origin 2>>$LOG && git -C $REPO for-each-ref --no-merged origin/main \

@@ -2053,7 +2053,13 @@ def main():
     ap.add_argument("--tb-log", help="Ausgabe von Thunderbird in diese Datei")
     ap.add_argument("--inventar", metavar="DATEI", help="Inventar (Markdown) aus Tabelle und Ergebnissen in --out schreiben")
     ap.add_argument("--fortschritt", metavar="DATEI", help="Fortschrittsliste (Markdown) schreiben")
+    ap.add_argument("--d1", action="store_true", help="Rundgang D1 der Sparmodus-Arbeit: feste Bilder je Bereich (tests/rundgang_d1.py; "
+                                                       "über ui_tour.py, damit der Lauf als Testlauf zählt)")
+    ap.add_argument("--ohne", help="nur mit --d1: diese Zusätze weglassen (kompakt, today-zu)")
     args = ap.parse_args()
+    if args.d1:
+        import rundgang_d1
+        return rundgang_d1.main(args)
     out = os.path.abspath(args.out)
     if args.messung and not args.probe:
         args.probe = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tour-messung.js"), encoding="utf-8").read()

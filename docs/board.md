@@ -229,6 +229,28 @@ gh run list -R sruf79/halo-spaces -w add-task.yml -L 1   # Lauf erfolgreich?
 Das Repo ist öffentlich: Der Workflow schreibt Titel und Text bewusst nicht
 ins Log – das beim Ändern beibehalten.
 
+## Board-/Vorrang-Abgleich
+
+Täglich einmal vor 08:00 im Morgenbrief (`tests/morgenbrief.sh`, Funktion `board_abgleich`, nach dem Protokollblick; Maintainer
+10.12.2026: „einen automatismus, damit beides täglich up to date gehalten wird“). Kein eigener LaunchAgent. Aufruf von Hand:
+`zsh tests/board-abgleich.zsh` (Probe ohne echtes Board: `HALO_BOARD_DATEN=<Datei „ID<TAB>Status“>` oder `HALO_BOARD_CMD`);
+Test: `zsh tests/board_abgleich_test.zsh`. Das Skript liest das Board nur (`liste`, `archiv-zeige`), **setzt nie einen Status**
+und sendet nichts; die Aufrufseite meldet an den director und hängt die Protokollzeile an.
+
+- **Done-Kandidaten:** nicht erledigter Eintrag, dessen Kennung in einem Commit auf `main` der letzten 14 Tage steht
+  („Board <Kurz-ID>“, „(Board XXXXX)“ oder volle `PVTI_…`; Kurz-ID = letzte 5 Zeichen; `pruef/rot-PVTI_…` zählt nicht) oder
+  den ein Nachtlauf-/Tagesroutine-Bericht als „- <Kurz-ID>: … erledigt <Hash>“ führt. Teilerledigung (teilweise, Rest:,
+  Teil-Fix, zurückgenommen, vorerst) ist nie Kandidat, nur eine „# Notiz“-Zeile. Liste: `~/halo-nacht/board-abgleich-done.txt`
+  (ID, Commit, Quelle, Markierung, neu/gemeldet, Status). Done setzt neon-board erst nach Ja des directors. Die Schalterdatei
+  `~/halo-nacht/board-abgleich-done.scharf` (fehlt = aus; scharf erst Mo 14.12.2026 10:00) ändert nur die Markierung auf
+  „Setzen erlaubt“, gesetzt wird auch dann nie vom Skript.
+- **Vorrang-Liste** (`~/halo-nacht/vorrang.txt`): Zeilen, deren Eintrag Done oder archiviert ist, wandern mit Datum nach
+  `vorrang-erledigt.txt` (anhängen, dann atomar entfernen, Änderungszeit bleibt, Sicherung `vorrang.txt.sicherung`). Ist
+  keine Board-Zeile mehr übrig oder die Datei älter als 3 Tage: Meldung „Vorrang-Liste neu sortieren“ an den director.
+- **Protokoll:** eine Zeile „Board-Abgleich <Datum>: …“ im Morgenbrief-Protokoll; Board nicht lesbar: nichts geändert (Exitcode 2).
+- Die Kopie nach `~/.config/halo-spaces/` (Liste `tests/sk-paare.zsh`) gibt es nur mit Satz des Maintainers; bis dahin läuft das
+  Skript aus dem Repo (`tests/`).
+
 ## Vollständiger Wortlaut aus `AGENTS.md` (Stand 9.11.2026, vor der Kürzung)
 
 Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) unverändert hierher verschoben; nur die Überschriften stehen eine Ebene tiefer. Verweise wie „oben“, „unten“ oder „dieser Datei“ meinen das damalige `AGENTS.md`. Die Kurzfassung für jede Sitzung steht im Kern `AGENTS.md`; Wortlaute der Entscheidungen: `ENTSCHEIDUNGEN.md`.

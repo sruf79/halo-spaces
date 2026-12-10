@@ -596,10 +596,13 @@ pruefe "Vorprüfung ohne --trocken: kontingent.json älter als 25 Min. – wie b
 # ändern Brief und Vorprüfung nie. Läufe ohne --trocken (push und an_neon trocken), Protokolle im Wegwerf-Ordner.
 kj 2026-11-17T08:20:00+0100
 pbzeilen() { elog | grep -cE "Protokollblick|PROTOKOLLBLICK" }
-ohne_pb() { elog | grep -vE "Protokollblick|PROTOKOLLBLICK" | cut -c21- }   # Protokoll ohne Zeitstempel und ohne Protokollblick
+ohne_pb() { elog | grep -vE "Protokollblick|PROTOKOLLBLICK|Board-Abgleich" | cut -c21- }   # Protokoll ohne Zeitstempel und ohne Protokollblick
 A=$(echt); RC_OK=$?; A_OK=$A; L_OK=$(ohne_pb)
 pruefe "Protokollblick, Tag ohne Brief: genau eine Zeile, vor der Vorprüfung, Ausgabedatei geschrieben" \
   '[[ $(pbzeilen) == 1 ]] && elog | grep -q "Protokollblick: Protokollblick 17.11.2026: 0 neu, 0 bekannt" && [[ $(elog | grep -nE "Protokollblick|Vorprüfung: kein Brief" | cut -d: -f1 | head -1) == $(elog | grep -n "Protokollblick" | cut -d: -f1) ]] && [[ -s $T/echt-nacht/protokollblick.txt ]]'
+elog | grep Abgleich >&2
+pruefe "Board-Abgleich: genau eine Protokollzeile (Board in der Probe nicht lesbar), nichts geändert" \
+  '[[ $(elog | grep -c "Board-Abgleich") == 1 ]] && elog | grep -q "Board-Abgleich 2026-11-17: Board nicht lesbar, nichts geändert"'
 A=$(echt $T/termine-echt.txt); RC_BRIEF=$?; A_BRIEF=$A; L_BRIEF=$(ohne_pb); cp $T/echt-berichte/2026-11-17-bericht.md $T/pb-bericht-ok.md 2>/dev/null
 pruefe "Protokollblick, Tag mit Brief: genau eine Zeile, Brief wie sonst" '[[ $(pbzeilen) == 1 ]] && elog | grep -q "Vorprüfung: Brief nötig: d klasse-c" && print -r -- $A | grep -q "^TROCKEN: push \[handeln\]"'
 cp $T/nl-ruhig.md $T/echt-berichte/2026-11-15-nachtlauf.md

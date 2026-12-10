@@ -75,7 +75,8 @@ export HALO_LAUF=tagesroutine
 #   Nach einem leeren Plan wird die nächste Plan-Runde ohne Claude ausgelassen, solange sich nichts geändert hat
 #   (Fingerabdruck, plan_fingerabdruck; Logikprüfung 27.11.2026 Punkt 7), spätestens nach 4 Stunden wieder echt.
 # Sparmodus-Arbeit (Maintainer 2.12.2026, Entwurf orga ~/halo-orga/vorschlag-sparmodus.md, Bau Fr 4.12., scharf Mo 7.12. 09:00):
-#   an jeder Wartestelle ohne Claude (warten/spar_warten, nichts_passend, ausgelassene, leere bzw. abgearbeitete Plan-Runde)
+#   an jeder Wartestelle ohne Claude (warten/spar_warten, nichts_passend, ausgelassene, leere bzw. abgearbeitete Plan-Runde,
+#   seit 10.12.2026 auch zu Beginn jeder Wartezeit bei belegtem Mac mini, Grund „belegt“)
 #   schreibt das Skript „Wartezeit ohne Claude bis HH:MM (<Grund>)“ ins Protokoll (der Wecker im Leitstand liest sie) und ruft
 #   bei SPAR_ARBEIT=an|trocken tests/sparmodus-arbeit.zsh <bis> <Grund> auf (kein Sprachmodell, kehrt sofort zurück);
 #   Bericht „## Sparmodus-Arbeit“ aus ~/halo-nacht/<datum>-sparmodus-arbeit.md. Standard SPAR_ARBEIT=aus.
@@ -989,6 +990,14 @@ for i in {1..30}; do
   (( i == 1 )) && log "warte: Nachtlauf läuft noch"; sleep 60
 done
 
+# Erste Runde: vorgezogene Doku-Prüfung an Werktagen (director 10.12.2026; Auslöser doku_geaendert in vorpruefung.zsh:
+# mehr als 150 hinzugekommene Zeilen in AGENTS.md oder ENTSCHEIDUNGEN.md seit der Marke). Startet abgekoppelt im
+# Hintergrund, die Tagesroutine wartet nicht auf sie (mac_belegt zählt doku.lock werktags nicht); samstags startet sie
+# wie bisher der LaunchAgent. In einer Unterschale, damit vorpruefung.zsh nichts in diesem Skript überschreibt.
+DOKU_VP=$HIER/vorpruefung.zsh DOKU_WP=$HIER/wochenpruefung.sh
+[[ -r $DOKU_VP && -r $DOKU_WP ]] || DOKU_VP=$REPO/tests/vorpruefung.zsh DOKU_WP=$REPO/tests/wochenpruefung.sh
+log "Doku-Prüfung: $( source $DOKU_VP; doku_vorziehen $DOKU_WP $REPO $DIR 2>>$LOG )"
+
 # Arbeitskopie auf dem Zweig des Tages (Maintainer 18.11.2026); ohne sie keine Runde, nie ersatzweise main
 if ! arbeitskopie_bereit $WT $PRUEF; then
   log "Arbeitskopie nicht bereit: $AK_INFO – kein Lauf"
@@ -1143,13 +1152,12 @@ spar_arbeit() {   # <bis Unix-Sek.> <Grund>
 # (Doku-Prüfung 7.11.2026 bis 09:57); der Rundgang (Sa 10:00, derzeit pausiert) wartet bis 14:00. Sie sehen
 # unsere Claude-Runden nicht als belegt (aktive_sitzung() übergeht eigene Läufe), daher warten wir.
 # Ungespeichertes in ~/halo-spaces hält die Tagesroutine nicht mehr auf (BELEGT_OHNE_REPO, Umbau P2 K3, Satz P2 des
-# Maintainers 25.11.2026): sie arbeitet seit 18.11.2026 in ~/halo-tagesroutine; CI, Testläufe, andere Sitzungen zählen weiter.
+# Maintainers 25.11.2026): sie arbeitet seit 18.11.2026 in ~/halo-tagesroutine. Seit 10.12.2026 hält auch eine andere
+# Sitzung, die nur im Repo arbeitet, sie nicht mehr auf (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md; mac_belegt in
+# lauf-hilfen.zsh); CI, Testläufe, Thunderbird, Ports, Windows-VM und Release zählen weiter. Vor jedem eigenen Testlauf
+# prüft die Runde dasselbe mit tests/mac-frei.zsh (tagesroutine-auftrag.md Regel 1).
 belegt_tag() {
-  local l
-  for l in lauf:Nachtlauf woche:Wochenprüfung doku:Doku-Prüfung rundgang:Design-Rundgang; do
-    [[ -e $DIR/${l%%:*}.lock ]] && kill -0 $(<$DIR/${l%%:*}.lock) 2>/dev/null && { print "${l#*:} läuft oder wartet"; return 0 }
-  done
-  BELEGT_OHNE_REPO=1 belegt
+  mac_belegt $DIR
 }
 
 # --- Kontingent am Anfang ---
@@ -1163,9 +1171,16 @@ while true; do
   # verwaiste Test-Thunderbird zuerst beenden (lauf-hilfen.zsh, Maintainer 25.11.2026), sonst hielten sie die Routine als
   # „Thunderbird mit Marionette“ auf
   VW_ZEILE=$(verwaiste_tb_beenden); [[ ${VW_ZEILE##*: } == <-> ]] && VERWAIST_N=$(( VERWAIST_N + ${VW_ZEILE##*: } ))
-  # Mac belegt (CI, Testlauf, andere Sitzung, ungespeicherte Änderungen, Routine)? Warten, dann neu versuchen
+  # Mac mini belegt (CI, Testlauf, Thunderbird, Ports, Windows-VM, Release, Routine)? Warten, dann neu versuchen.
+  # Zu Beginn jeder Wartezeit einmal die Sparmodus-Arbeit (ihre Linux-Arbeiten brauchen den Mac mini nicht, die Arbeiten
+  # mit Mac mini sperrt sie selbst; Fable-Bericht 9.12.2026 Abschnitt 12 Schritt 3); vor „warte:“, damit der Leitstand
+  # als letzte Zeile den Grund liest
   w=0
   while GRUND=$(belegt_tag) && (( w < KONF[BELEGT_WARTEN] && $(date +%s) < LETZTER )); do
+    if (( w == 0 )); then
+      sa_bis=$(( $(date +%s) + KONF[BELEGT_WARTEN] * 60 )); (( sa_bis > LETZTER )) && sa_bis=$LETZTER
+      spar_arbeit $sa_bis belegt
+    fi
     log "warte: $GRUND"
     # in jeder Warterunde, die an Thunderbird mit Marionette bzw. einem belegten Port hängt, verwaiste Test-Thunderbird
     # beenden (Umbau P2 K2, Satz P2 des Maintainers 25.11.2026); tut nichts, solange ein Testlauf oder die CI läuft

@@ -9,9 +9,10 @@ export HALO_LAUF=wochenpruefung
 # at.halo-spaces.wochenpruefung sonntags um 08:00; die Datei wird wie
 # nachtlauf.sh nach ~/.config/halo-spaces/ kopiert.
 # Mit --doku dieselbe Prüfung für alle .md-Dateien (Doku-Prüfung, LaunchAgent
-# at.halo-spaces.dokupruefung täglich 08:00: samstags immer, an anderen Tagen nur
-# vorgezogen bei mehr als 150 neuen Zeilen in AGENTS.md oder ENTSCHEIDUNGEN.md seit
-# der Marke, Regeln in vorpruefung.zsh doku_geaendert; Auftrag
+# at.halo-spaces.dokupruefung samstags 08:00; an anderen Tagen nur vorgezogen bei mehr
+# als 150 neuen Zeilen in AGENTS.md oder ENTSCHEIDUNGEN.md seit der Marke, dann von der
+# Tagesroutine im Hintergrund gestartet (director 10.12.2026), Regeln in vorpruefung.zsh
+# doku_geaendert und doku_vorziehen; Auftrag
 # tests/dokupruefung-auftrag.md, tests/MAC-MINI.md Abschnitt 16).
 #   wochenpruefung.sh [--doku] [--trocken] <Repo-Ordner>
 #   --trocken    nur auswerten und Bericht schreiben: nichts committen, kein
@@ -95,7 +96,8 @@ notbericht() {
   } > $BERICHT
 }
 
-# Doku-Prüfung: Auslöser vor Pause und Sperre prüfen. Der Dienst startet täglich 08:00; an einem Werktag ohne
+# Doku-Prüfung: Auslöser vor Pause und Sperre prüfen. An einem Werktag (Start von Hand bzw. vorgezogen aus der
+# Tagesroutine, die schon geprüft hat) ohne
 # Auslöser (Rückgabe 2) endet der Lauf still: kein Bericht, kein Protokoll, keine Zeile in uebersprungen.log,
 # nur eine Zeile im Dienst-Protokoll. Nicht in $(…): doku_geaendert setzt DOKU_VOLL, DOKU_STAND und die
 # Dateilisten, die in einer Unter-Shell verloren gingen.

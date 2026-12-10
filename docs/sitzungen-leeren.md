@@ -51,7 +51,7 @@ Versuch in 30 Minuten:
 | Läufe des Tages | nach dem Nachtlauf, samstags nach Doku-Prüfung und Rundgang, sonntags nach der Wochenprüfung; bis 12:00 (samstags 16:00); höchstens einmal je Tag |
 | Schalter (2) | nicht im Volldampf, nicht solange eine Testmarke von `release.sh` ohne Veröffentlichung liegt (Tag fehlt, Marke jünger als 24 h); der Notfall-Stopp hält über die Pause „alle“ alles an |
 | Ruhe | Status „idle“, 20 Minuten ohne Statusänderung, ohne Eintrag im Verlauf oder bei einem Unteragenten, kein Befehl im ganzen Prozessbaum der Sitzung (B6) |
-| Abgekoppelte Arbeit (3, B6) | die Belegt-Prüfung der Läufe (`belegt` in `tests/lauf-hilfen.zsh`: Claude-Läufe am Repo, CI, Testläufe, Ports, Windows-VM, Release), dazu `kurz.sh` im Hintergrund und `ci-warten.sh` |
+| Abgekoppelte Arbeit (3, B6) | die Belegt-Prüfung der Läufe (`belegt` in `tests/lauf-hilfen.zsh`: CI, Testläufe, Ports, Windows-VM, Release; seit 10.12.2026 ohne Sitzungsprüfung, `BELEGT_OHNE_SITZUNG=1`: eine andere Sitzung, die nur im Repo arbeitet, hält das Leeren nicht auf, Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`), dazu `kurz.sh` im Hintergrund und `ci-warten.sh` |
 | Arbeitsordner (4) | keine ungespeicherten Änderungen im Ordner der Sitzung |
 | Board (5) | kein Eintrag der Sitzung in `in-arbeit.tsv`; strenger als empfohlen, weil das Skript Notizen im Board nicht liest |
 | Termine (6) | kein heute offener Termin der Sitzung in `termine.txt` |

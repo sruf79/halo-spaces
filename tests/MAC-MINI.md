@@ -1052,12 +1052,18 @@ Sonntags um 08:00 wertet Claude Code die letzten 7 Tage aus (LaunchAgent
 ## 16. Doku-Prüfung
 
 Samstags um 08:00 prüft Claude Code (Fable) alle `.md`-Dateien des Repos – wie die
-Wochenprüfung die Läufe (LaunchAgent `at.halo-spaces.dokupruefung`, täglich 08:00,
+Wochenprüfung die Läufe (LaunchAgent `at.halo-spaces.dokupruefung`, nur samstags 08:00,
 `tests/wochenpruefung.sh --doku`, Auftrag `tests/dokupruefung-auftrag.md`;
-keine geplante Aufgabe der Desktop-App). An den übrigen Tagen läuft sie um 08:00
-nur vorgezogen, wenn `AGENTS.md` oder `ENTSCHEIDUNGEN.md` seit der Marke um mehr als
-150 Zeilen gewachsen sind (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md` „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“); sonst endet der Dienst still mit einer
-Zeile „kein Auslöser“ in `~/Library/Logs/halo-dokupruefung.log`.
+keine geplante Aufgabe der Desktop-App). An den übrigen Tagen läuft sie nur vorgezogen, wenn
+`AGENTS.md` oder `ENTSCHEIDUNGEN.md` seit der Marke um mehr als 150 Zeilen gewachsen sind
+(Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md` „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“):
+dann startet sie die Tagesroutine in ihrer ersten Runde (nach dem Warten auf den Nachtlauf)
+abgekoppelt im Hintergrund und arbeitet weiter, ohne auf sie zu warten (director 10.12.2026: kein Umbau
+des LaunchAgent auf täglich; `doku_vorziehen` in `tests/vorpruefung.zsh`, Zeile „Doku-Prüfung: …“ im
+Protokoll der Tagesroutine, Ausgabe in `~/halo-nacht/<datum>-doku-vorgezogen.out`). Kein Doppelstart:
+nicht bei lebender `doku.lock` oder laufendem `wochenpruefung.sh --doku`, höchstens einmal je Tag (Marke
+`~/halo-nacht/<datum>-doku-vorgezogen.gestartet`), samstags nie (das macht der LaunchAgent). Werktags zählt
+`doku.lock` in `mac_belegt` nicht (Tagesroutine und `tests/mac-frei.zsh` warten nicht auf sie).
 
 - Geprüft: Widersprüche (in einer Datei und zwischen den Dateien), Abgleich
   mit dem Stand des Repos (Pfade, Dateilisten, Abschnittsverweise, Zeiten,
@@ -1085,9 +1091,9 @@ Zeile „kein Auslöser“ in `~/Library/Logs/halo-dokupruefung.log`.
   2. `.md`, die ein geändertes Skript beschreiben, ebenfalls gründlich, auch unverändert. Regel: geändert sind `*.sh`, `*.zsh`, `*.py` und `.github/workflows/*`; die `.md` „beschreibt“ sie, wenn der Dateiname im Text vorkommt. `extension/` und `chrome/` zählen nicht (sie ändern sich täglich).
   3. Vollprüfung aller `.md` am ersten Samstag im Monat oder wenn `~/halo-nacht/DOKU-VOLL` existiert (der Lauf löscht sie danach).
   4. Nur wenn nichts davon zutrifft: `ÜBERSPRUNGEN dokupruefung …` ohne Claude und ohne Push.
-  5. Werktags (nicht samstags) nur vorgezogen: mehr als 150 hinzugekommene Zeilen (`git diff --numstat`, je Datei)
-     in `AGENTS.md` oder `ENTSCHEIDUNGEN.md` seit dem Stand, oder `DOKU-VOLL`; ohne bekannten Stand wartet ein
-     Werktag auf den Samstag. Logik-Test: `zsh tests/doku_ausloeser_test.zsh`.
+  5. Werktags (nicht samstags) nur vorgezogen, ausgelöst von der Tagesroutine: mehr als 150 hinzugekommene Zeilen
+     (`git diff --numstat`, je Datei) in `AGENTS.md` oder `ENTSCHEIDUNGEN.md` seit dem Stand, oder `DOKU-VOLL`;
+     ohne bekannten Stand wartet ein Werktag auf den Samstag. Logik-Test: `zsh tests/doku_ausloeser_test.zsh`.
 
   Fable für Teil- und Vollprüfung (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md` „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“, Punkt 2; vorher Sonnet low bzw. Opus medium).
 - Pausieren: Zeile für `dokupruefung` in `~/halo-nacht/pausen.txt` (Abschnitt 13), fortsetzen: Zeile löschen.

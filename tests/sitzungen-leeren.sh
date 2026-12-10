@@ -171,13 +171,15 @@ schalter_grund() {
 }
 
 # Arbeit, die abgekoppelt von jeder Sitzung läuft (Fable 1.12.2026 B6 und Bedingung 3): die Belegt-Prüfung der Läufe
-# (belegt aus lauf-hilfen.zsh: Claude-Läufe am Repo, CI auf neon, Testläufe, Thunderbird mit Marionette, Ports, Windows-VM,
+# (belegt aus lauf-hilfen.zsh ohne Sitzungsprüfung, BELEGT_OHNE_SITZUNG seit 10.12.2026: CI auf neon, Testläufe, Thunderbird mit Marionette, Ports, Windows-VM,
 # release.sh/publish.sh; ungespeicherte Änderungen prüft sitzung_grund je Sitzung), dazu Hintergrundläufe über
 # tests/kurz.sh und Warten auf die CI (ci-warten.sh). Leer = frei. Zum Proben: HALO_LEEREN_BELEGT (1 = frei, sonst Grund).
 abgekoppelt_grund() {
   if [[ -n ${HALO_LEEREN_BELEGT+x} ]]; then [[ $HALO_LEEREN_BELEGT == 1 ]] || print -r -- $HALO_LEEREN_BELEGT; return; fi
   local g
-  g=$(BELEGT_OHNE_REPO=1 belegt) && { print -r -- "Mac mini belegt: $g"; return }
+  # eine andere Sitzung, die nur im Repo arbeitet, hält das Leeren nicht auf (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md);
+  # ob die zu leerende Sitzung selbst ruhig ist, prüft weiter ruhe_grund/sitzung_grund je Sitzung
+  g=$(BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt) && { print -r -- "Mac mini belegt: $g"; return }
   pgrep -f '(^|/)kurz\.sh( |$)|tests/kurz\.sh ' >/dev/null && { print "Hintergrundlauf über kurz.sh"; return }
   pgrep -f '(^|/)ci-warten\.sh( |$)' >/dev/null && { print "Warten auf die CI (ci-warten.sh)"; return }
 }

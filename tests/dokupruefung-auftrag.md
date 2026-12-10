@@ -1,7 +1,8 @@
 Unbeaufsichtigte Doku-Prüfung halo.spaces auf neon (gestartet von
-tests/wochenpruefung.sh --doku, samstags 08:00, an anderen Tagen 08:00 nur
-vorgezogen, wenn AGENTS.md oder ENTSCHEIDUNGEN.md seit der letzten Prüfung um
-mehr als 150 Zeilen gewachsen sind; Modell Fable, Maintainer 9.12.2026,
+tests/wochenpruefung.sh --doku, samstags 08:00 vom LaunchAgent, an anderen Tagen
+nur vorgezogen, wenn AGENTS.md oder ENTSCHEIDUNGEN.md seit der letzten Prüfung um
+mehr als 150 Zeilen gewachsen sind: dann startet sie die Tagesroutine in ihrer
+ersten Runde im Hintergrund und wartet nicht auf sie, director 10.12.2026; Modell Fable, Maintainer 9.12.2026,
 ENTSCHEIDUNGEN.md „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“). Niemand sieht zu, niemand
 antwortet auf Rückfragen. AGENTS.md gilt vollständig (dazu ENTSCHEIDUNGEN.md
 und docs/*.md, aus AGENTS.md ausgelagert; sie zählen als eine Datei beim Prüfen

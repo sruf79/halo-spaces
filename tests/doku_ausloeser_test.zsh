@@ -2,7 +2,9 @@
 # Logik-Test für den Takt der Doku-Prüfung (tests/vorpruefung.zsh doku_geaendert, doku_director_punkte; Maintainer
 # 9.12.2026, ENTSCHEIDUNGEN.md „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“): Auslöser Samstag, Zuwachs über
 # 150 Zeilen in AGENTS.md bzw. ENTSCHEIDUNGEN.md an einem Werktag, Vollprüfung am ersten Samstag im Monat, kein
-# Auslöser; je mit Gegenproben. Dazu tests/wochenpruefung.sh --doku ohne Auslöser bzw. ohne Arbeit von Anfang bis Ende.
+# Auslöser; je mit Gegenproben. Dazu tests/wochenpruefung.sh --doku ohne Auslöser bzw. ohne Arbeit von Anfang bis Ende
+# und der vorgezogene Start aus der Tagesroutine (doku_vorziehen, director 10.12.2026: im Hintergrund, blockiert nicht,
+# kein Doppelstart, ohne Auslöser kein Start, samstags nur der LaunchAgent).
 # Wegwerf-Ordner mit eigenem Git-Repo (origin = lokales Bare-Repo), gestelltes Datum über HALO_DOKU_DATUM,
 # ohne Claude (ein falsches „claude“ im Pfad schlägt Alarm) und ohne Netz.
 # Je Fall eine Zeile OK/FEHLER, Exitcode 0 nur bei Erfolg.
@@ -123,6 +125,68 @@ pruefe "director: drei nummerierte Punkte gezählt (andere Abschnitte nicht)" '[
 print -l '# Doku-Prüfung' '## Für den director' 'keine' > $B
 pruefe "director: „keine“ ergibt 0" '[[ $(doku_director_punkte $B) == 0 ]]'
 pruefe "director: fehlender Bericht ergibt 0" '[[ $(doku_director_punkte $T/fehlt.md) == 0 ]]'
+
+# --- Vorgezogene Prüfung aus der Tagesroutine (doku_vorziehen, director 10.12.2026) ---
+# Statt wochenpruefung.sh ein Attrappen-Skript: schreibt Aufruf und PID, schläft 4 Sekunden (dauert länger als der
+# Aufruf dauern darf), dann „fertig“. Kein Claude, kein Netz.
+NA=$T/nacht; mkdir -p $NA
+FAKE=$T/vp-attrappe.zsh
+print -l '#!/bin/zsh' "print -r -- \"\$\$ \$*\" >> $T/vp-starts" 'sleep 4' "print fertig >> $T/vp-fertig" > $FAKE
+DOKU_PGREP_MUSTER='zsh [^ ]*vp-attrappe\.zsh --doku( |$)'
+vp() {   # <Datum> – setzt VRC, VAUS, VDAUER (Sekunden)
+  local t0=$EPOCHREALTIME
+  HALO_DOKU_DATUM=$1 doku_vorziehen $FAKE $REPO $NA > $T/vaus; VRC=$?
+  VAUS=$(<$T/vaus); VDAUER=$(( EPOCHREALTIME - t0 ))
+}
+zmodload zsh/datetime
+starts() { [[ -r $T/vp-starts ]] && wc -l < $T/vp-starts | tr -d ' ' || print 0 }
+# Werktag mit Auslöser: startet im Hintergrund und blockiert nicht
+zurueck; zeilen AGENTS.md 151 neu; commit; rm -f $T/vp-starts $T/vp-fertig $NA/*(N)
+vp $DO
+pruefe "Tagesroutine, Werktag mit Auslöser: gestartet (Rückgabe 0)" '(( VRC == 0 )) && [[ $VAUS == "im Hintergrund gestartet"*"vorgezogen: AGENTS.md +151"* ]]'
+pruefe "Tagesroutine, Werktag mit Auslöser: Aufruf kehrt sofort zurück (unter 3 s, Attrappe läuft 4 s)" '(( VDAUER < 3 ))'
+for i in {1..20}; do [[ -s $T/vp-starts ]] && break; sleep 0.1; done
+pruefe "Tagesroutine, Werktag mit Auslöser: Attrappe läuft mit --doku <Repo>" '[[ $(<$T/vp-starts) == *" --doku $REPO" ]] && [[ ! -e $T/vp-fertig ]]'
+VPID=$(cut -d" " -f1 $T/vp-starts)
+pruefe "Tagesroutine: Prüfung abgekoppelt (setsid: eigene Prozessgruppe, nicht die des Aufrufers)" \
+  '[[ $VPID == <-> && $(ps -o pgid= -p $VPID | tr -d " ") == $VPID && $(ps -o pgid= -p $$ | tr -d " ") != $VPID ]]'
+pruefe "Tagesroutine: Marke des Tages angelegt" '[[ -e $NA/$DO-doku-vorgezogen.gestartet ]]'
+# bereits laufende Prüfung: kein zweiter Start (Prozess; Marke entfernt, damit der Prozess allein entscheidet)
+rm -f $NA/$DO-doku-vorgezogen.gestartet
+vp $DO
+pruefe "Doppelstart: laufende Prüfung (Prozess) startet nicht noch einmal" '(( VRC == 1 )) && [[ $VAUS == "läuft schon (PID "* ]] && [[ $(starts) == 1 ]]'
+for i in {1..60}; do [[ -e $T/vp-fertig ]] && break; sleep 0.1; done
+pruefe "Attrappe lief im Hintergrund zu Ende" '[[ -e $T/vp-fertig ]]'
+# Sperrdatei der Prüfung lebt (wochenpruefung.sh doku.lock): kein zweiter Start
+print $$ > $NA/doku.lock
+vp $DO
+pruefe "Doppelstart: lebende Sperrdatei doku.lock startet nicht noch einmal" '(( VRC == 1 )) && [[ $VAUS == *Sperrdatei* ]] && [[ $(starts) == 1 ]]'
+print 999999 > $NA/doku.lock
+# Marke des Tages: nach Ende der ersten Prüfung kein zweiter Start am selben Tag (z. B. Neustart der Tagesroutine)
+print "$DO früher" > $NA/$DO-doku-vorgezogen.gestartet
+vp $DO
+pruefe "Doppelstart: heute schon vorgezogen gestartet (Marke), tote Sperrdatei zählt nicht" '(( VRC == 1 )) && [[ $VAUS == "heute schon vorgezogen gestartet"* ]] && [[ $(starts) == 1 ]]'
+rm -f $NA/*(N)
+# Werktag ohne Auslöser: startet nicht
+zurueck; zeilen AGENTS.md 150 neu; commit; rm -f $T/vp-starts
+vp $DO
+pruefe "Tagesroutine, Werktag ohne Auslöser (+150): nicht gestartet" '(( VRC == 1 )) && [[ $VAUS == "kein Auslöser – "* ]]'
+sleep 0.5
+pruefe "Tagesroutine, Werktag ohne Auslöser: kein Prozess, keine Marke" '[[ $(starts) == 0 && ! -e $NA/$DO-doku-vorgezogen.gestartet ]]'
+# Samstag: die Tagesroutine startet nichts, auch mit Auslöser (das macht der LaunchAgent)
+zurueck; zeilen AGENTS.md 200 neu; commit
+vp $SA2
+pruefe "Samstag mit Zuwachs: Tagesroutine startet nicht (LaunchAgent)" '(( VRC == 1 )) && [[ $VAUS == Samstag:* ]]'
+sleep 0.5
+pruefe "Samstag: kein Prozess, keine Marke" '[[ $(starts) == 0 && ! -e $NA/$SA2-doku-vorgezogen.gestartet ]]'
+# Aufrufer und LaunchAgent (Text)
+TR=$(<$HIER/tagesroutine.sh)
+pruefe "tagesroutine.sh ruft doku_vorziehen vor der Hauptschleife auf, in einer Unterschale" \
+  '[[ ${TR%%\# --- Hauptschleife*} == *'"'"'log "Doku-Prüfung: $( source $DOKU_VP; doku_vorziehen $DOKU_WP $REPO $DIR'"'"'* ]] && [[ ${TR#*\# --- Hauptschleife} != *doku_vorziehen* ]]'
+pruefe "tagesroutine.sh: doku_vorziehen nach der Sperre der Tagesroutine (ein Aufruf je Lauf)" \
+  '[[ ${${TR#*print \$\$ > \$LOCK}%%\# --- Hauptschleife*} == *doku_vorziehen* ]]'
+pruefe "LaunchAgent at.halo-spaces.dokupruefung bleibt samstags 08:00 (kein Umbau auf täglich)" \
+  'grep -A3 "at.halo-spaces.dokupruefung wochenpruefung.sh" $HIER/mac-mini-setup.sh | grep -q "<key>Weekday</key><integer>6</integer><key>Hour</key><integer>8</integer>"'
 
 # --- wochenpruefung.sh --doku von Anfang bis Ende, ohne Claude ---
 H=$T/home

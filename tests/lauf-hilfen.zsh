@@ -1054,10 +1054,17 @@ BELEGT_CI_MUSTER='actions-runner/bin[^/ ]*/Runner\.Worker'
 # ein Release aus einer laufenden neon-Runde immer an sich selbst („Claude-Sitzung 904fd5df arbeitet gerade am Repo“,
 # Freigabe des Maintainers 1.12.2026); nur über aufrufende_sitzung belegt, alle fremden Sitzungen und alle Prozess-,
 # Port-, VM- und Release-Sperren unten bleiben unverändert.
+# BELEGT_OHNE_SITZUNG=1: andere Claude-Sitzungen (aktive_sitzung) zählen nicht, nur die harten Signale des Mac mini
+# (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md „Sitzung im Repo hält Tagesroutine und Sitzungen-Leeren nicht mehr auf“;
+# Fable-Bericht ~/halo-berichte/2026-12-09-fable-tagesroutine-mac-belegt.md Abschnitt 12). Nur für Teile, die in eigenem
+# Ordner arbeiten (mac_belegt: Tagesroutine, Frei-Prüfung tests/mac-frei.zsh; Sitzungen leeren); Nachtlauf, Release,
+# Rundgang, Doku- und Wochenprüfung rufen belegt ohne den Schalter auf und bleiben bei einer Sitzung im Repo gesperrt.
 belegt() {
   local s a=
-  [[ $1 == --ohne-aufrufer ]] && a=$(aufrufende_sitzung)
-  s=$(aktive_sitzung $a) && { print "Claude-Sitzung ${s[1,8]} arbeitet gerade am Repo"; return 0 }
+  if [[ -z $BELEGT_OHNE_SITZUNG ]]; then
+    [[ $1 == --ohne-aufrufer ]] && a=$(aufrufende_sitzung)
+    s=$(aktive_sitzung $a) && { print "Claude-Sitzung ${s[1,8]} arbeitet gerade am Repo"; return 0 }
+  fi
   pgrep -f -- "$BELEGT_CI_MUSTER" >/dev/null && { print "CI-Lauf auf dem GitHub-Runner"; return 0 }
   # nur echte Prozesse am Anfang der Befehlszeile, nicht Auftragstexte laufender claude -p-Sitzungen (Worker,
   # Tagesroutine): die nennen „tests/halo_test.py“ und „release.sh“ und hielten sonst Nachtlauf und Testsperre an (17.11.2026)
@@ -1075,6 +1082,24 @@ belegt() {
   [[ -z $REST_MITNEHMEN && -z $BELEGT_OHNE_REPO && -n $(git -C $REPO status --porcelain --untracked-files=no 2>/dev/null) ]] \
     && { print "ungespeicherte Änderungen in $REPO (eine andere Sitzung arbeitet)"; return 0 }
   return 1
+}
+
+# mac_belegt [<Nacht-Ordner>] – ist der Mac mini selbst belegt? Gibt den Grund aus (Rückgabe 0 = belegt, 1 = frei).
+# Harte Signale: Nachtlauf, Wochen-, Doku-Prüfung und Design-Rundgang (lebende Sperrdatei im Nacht-Ordner, Standard
+# ~/halo-nacht), dazu belegt() ohne Sitzungsprüfung und ohne Ungespeichertes in $REPO (CI auf dem Runner, Testlauf,
+# Thunderbird mit Marionette, Ports, Windows-VM, release.sh/publish.sh). Eine andere Sitzung, die nur im Repo arbeitet,
+# zählt nicht (Maintainer 9.12.2026). Nutzer: belegt_tag der Tagesroutine und die Frei-Prüfung tests/mac-frei.zsh vor
+# jedem eigenen Testlauf der Tagesroutine.
+# Werktags zählt die Doku-Prüfung nicht: sie läuft dann nur vorgezogen, von der Tagesroutine im Hintergrund gestartet,
+# liest nur und testet nichts; die Tagesroutine wartet nicht auf sie (director 10.12.2026, doku_vorziehen in
+# vorpruefung.zsh). Samstags (LaunchAgent 08:00) zählt sie wie bisher. Probe: HALO_WOCHENTAG (1–7).
+mac_belegt() {
+  local l n=${1:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} wt=${HALO_WOCHENTAG:-$(date +%u)}
+  for l in lauf:Nachtlauf woche:Wochenprüfung doku:Doku-Prüfung rundgang:Design-Rundgang; do
+    [[ $l == doku:* && $wt != 6 ]] && continue
+    [[ -e $n/${l%%:*}.lock ]] && kill -0 $(<$n/${l%%:*}.lock) 2>/dev/null && { print "${l#*:} läuft oder wartet"; return 0 }
+  done
+  BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt
 }
 
 # Verwaiste Test-Thunderbird beenden und alte Testprofile löschen, ohne Rückfrage (Maintainer 25.11.2026: „Nein ich kann

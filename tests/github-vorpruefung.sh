@@ -24,7 +24,8 @@
 # nicht möglich, steht nur ein Hinweis in der Ausgabe (kein Fund).
 # Dazu die Inaktivitätsregel (tests/inaktivitaet.sh, Maintainer 15.11.2026): schließt Issues, deren Nachfrage
 # über 7 Tage unbeantwortet ist (nicht mit --trocken), und meldet fällige Nachfragen als Fund.
-# Die Datei wird nach ~/.config/halo-spaces/ kopiert (tests/mac-mini-setup.sh), inaktivitaet.sh daneben.
+# Dazu der Stand-Abgleich (tests/komm-abgleich.sh, Maintainer 5.12.2026): Standard trocken, scharf nur mit Schalterdatei.
+# Die Datei wird nach ~/.config/halo-spaces/ kopiert (tests/mac-mini-setup.sh), inaktivitaet.sh und komm-abgleich.sh daneben.
 emulate -L zsh
 setopt pipe_fail
 path=(~/.local/bin /opt/homebrew/bin /usr/local/bin $path)
@@ -138,6 +139,29 @@ if [[ -r $AUSN ]] && command -v gh >/dev/null; then
     fi
   done
   [[ -n $AUSN_TXT ]] && HINWEIS+="${HINWEIS:+ }Hinweis: Ausnahmen der Inaktivitätsregel offen, Tage seit letzter Aktivität: ${AUSN_TXT% }, prüfen, ob noch nötig."
+fi
+# Stand-Abgleich (tests/komm-abgleich.sh; Maintainer 5.12.2026 „anlegen“, Opus-Entscheidung 5.12. und S9,
+# ENTSCHEIDUNGEN.md): gleicht die Zeilen „- #n“ des Stands mit GitHub ab, nur lesend. Standard trocken (komm-funde.md
+# und Schattenstand), scharf (schreibt den Stand) nur, solange die Schalterdatei besteht; --trocken hier: nur anzeigen.
+# Funde wecken die Routine nur scharf (trocken: Hinweis; comms 10.12.2026); ein Fehler geht nur an neon.
+KA_SKRIPT=${HALO_KOMM_ABGLEICH:-${0:A:h}/komm-abgleich.sh}
+KA_SCHALTER=${HALO_KOMM_SCHALTER:-$HOME/halo-nacht/komm-abgleich.scharf}
+if [[ -r $KA_SKRIPT ]]; then
+  if [[ -n $TROCKEN ]]; then ka_modus=--anzeigen
+  elif [[ -e $KA_SCHALTER ]]; then ka_modus=--scharf
+  else ka_modus=--trocken
+  fi
+  KA=$(zsh $KA_SKRIPT $ka_modus 2>&1); ka_rc=$?
+  if (( ka_rc == 1 )) && [[ $ka_modus == --scharf ]]; then
+    # scharf: jeder FUND weckt die Routine, damit „NICHTS NEU“ ihn nicht verdeckt (comms 10.12.2026)
+    FUNDE+=(${(f)"$(print -r -- $KA | sed -n 's/^\(FUND #[0-9]*:.*\)/Stand-Abgleich: \1 (~\/halo-aufgaben\/komm-funde.md, den Stand schreibt nur das Skript)/p')"})
+  elif (( ka_rc == 1 )); then
+    HINWEIS+="${HINWEIS:+ }Hinweis: ${${(f)KA}[1]} (~/halo-aufgaben/komm-funde.md zuerst lesen; den Stand schreibt nur das Skript)."
+  elif (( ka_rc != 0 )); then
+    HINWEIS+="${HINWEIS:+ }Hinweis: Stand-Abgleich nicht möglich (${${(f)KA}[-1]})."
+    [[ -z $TROCKEN ]] && (( $+functions[an_neon] )) &&
+      an_neon "github-vorpruefung: Stand-Abgleich (tests/komm-abgleich.sh $ka_modus) nicht möglich: ${${(f)KA}[-1]}" komm-abgleich >/dev/null 2>&1
+  fi
 fi
 FUNDE=(${(u)FUNDE:#})
 

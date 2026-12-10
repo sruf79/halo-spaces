@@ -8,8 +8,11 @@ export HALO_LAUF=wochenpruefung
 # er als „Wartet auf OK“ ins Board). Auftrag: tests/wochenpruefung-auftrag.md. Gestartet vom LaunchAgent
 # at.halo-spaces.wochenpruefung sonntags um 08:00; die Datei wird wie
 # nachtlauf.sh nach ~/.config/halo-spaces/ kopiert.
-# Mit --doku dieselbe Prüfung für alle .md-Dateien (Doku-Prüfung, samstags
-# 08:00, LaunchAgent at.halo-spaces.dokupruefung, Auftrag
+# Mit --doku dieselbe Prüfung für alle .md-Dateien (Doku-Prüfung, LaunchAgent
+# at.halo-spaces.dokupruefung samstags 08:00; an anderen Tagen nur vorgezogen bei mehr
+# als 150 neuen Zeilen in AGENTS.md oder ENTSCHEIDUNGEN.md seit der Marke, dann von der
+# Tagesroutine im Hintergrund gestartet (director 10.12.2026), Regeln in vorpruefung.zsh
+# doku_geaendert und doku_vorziehen; Auftrag
 # tests/dokupruefung-auftrag.md, tests/MAC-MINI.md Abschnitt 16).
 #   wochenpruefung.sh [--doku] [--trocken] <Repo-Ordner>
 #   --trocken    nur auswerten und Bericht schreiben: nichts committen, kein
@@ -61,11 +64,12 @@ source ${0:A:h}/lauf-hilfen.zsh
 source ${0:A:h}/vorpruefung.zsh
 # Kennzahl „Tage seit der letzten vollständig grünen Runde“: ci_laeufe_holen, ci_gruen_zeile, ci_tage_seit_gruen
 source ${0:A:h}/ci-runde.zsh
-# Modelle (Entscheidung des Maintainers vom 6.11.2026, Sitzung global.design.comparison,
-# Wortlaut: „ja, punkt 2 und 3 umsetzen.“): die Doku-Prüfung mit Sonnet und niedriger
-# Reasoning-Stufe, die Wochenprüfung bleibt bei Opus (Standard der Installation); sie gibt nur Empfehlungen ab, wie es der Auftrag sagt
+# Modelle: die Wochenprüfung bleibt bei Opus (Standard der Installation); sie gibt nur Empfehlungen ab, wie es der
+# Auftrag sagt. Die Doku-Prüfung lief seit 6.11.2026 mit Sonnet low (Vollprüfung Opus medium), seit 9.12.2026 Fable.
 MODELL=(--model opus)   # Wochenprüfung ausdrücklich Opus (Entscheidung vom 9.11.2026), Effort unverändert
-[[ -n $DOKU ]] && MODELL=(--model sonnet --effort low)
+# Doku-Prüfung, Teil- und Vollprüfung, mit Fable (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md „9.12.2026: Vier
+# Entscheidungen zur Fable-md-Prüfung“, Punkt 2; ersetzt Sonnet low bzw. Opus medium vom 6. und 9.11.2026)
+[[ -n $DOKU ]] && MODELL=(--model fable)
 
 bericht_kurz() {
   local z=$(grep -m1 '^Kurz:' $BERICHT 2>/dev/null | sed 's/^Kurz: *//')
@@ -92,6 +96,21 @@ notbericht() {
   } > $BERICHT
 }
 
+# Doku-Prüfung: Auslöser vor Pause und Sperre prüfen. An einem Werktag (Start von Hand bzw. vorgezogen aus der
+# Tagesroutine, die schon geprüft hat) ohne
+# Auslöser (Rückgabe 2) endet der Lauf still: kein Bericht, kein Protokoll, keine Zeile in uebersprungen.log,
+# nur eine Zeile im Dienst-Protokoll. Nicht in $(…): doku_geaendert setzt DOKU_VOLL, DOKU_STAND und die
+# Dateilisten, die in einer Unter-Shell verloren gingen.
+if [[ -n $DOKU && -z $TROCKEN ]]; then
+  GRUND_DATEI=$(mktemp)
+  doku_geaendert > $GRUND_DATEI; GRUND_RC=$?
+  GRUND=$(<$GRUND_DATEI); rm -f $GRUND_DATEI
+  if (( GRUND_RC == 2 )); then
+    print -r -- "$(zeit) $NAME: kein Auslöser – $GRUND"
+    exit 0
+  fi
+fi
+
 # Pause: eine Datei, ~/halo-nacht/pausen.txt (tests/lauf-hilfen.zsh)
 if pause_start $PAUSE_ROUTINE; then
   notbericht "pausiert" "Pause $PAUSE_GRUND, nichts gemacht"
@@ -110,18 +129,13 @@ trap 'rm -f $LOCK' EXIT
 # (Regeln in vorpruefung.zsh); sonst ohne Claude und ohne Push überspringen
 DOKU_HINWEIS=
 if [[ -n $DOKU && -z $TROCKEN ]]; then
-  # nicht in $(…): doku_geaendert setzt DOKU_VOLL, DOKU_STAND und die Dateilisten, die in einer
-  # Unter-Shell verloren gingen (Auftrag lautete immer „Teilprüfung, keine geänderten .md“)
-  GRUND_DATEI=$(mktemp)
-  doku_geaendert > $GRUND_DATEI; GRUND_RC=$?
-  GRUND=$(<$GRUND_DATEI); rm -f $GRUND_DATEI
+  # GRUND und GRUND_RC hat doku_geaendert oben gesetzt (vor Pause und Sperre)
   if (( GRUND_RC == 0 )); then
     log "Vorprüfung: $GRUND"
     if (( DOKU_VOLL )); then
       DOKU_HINWEIS="Vollprüfung: alle .md-Dateien gründlich prüfen."
-      MODELL=(--model opus --effort medium)   # Vollprüfung mit Opus (Entscheidung vom 9.11.2026, Stufe 5e)
     else
-      DOKU_HINWEIS="Teilprüfung seit der letzten Prüfung (Stand ${DOKU_STAND[1,7]}). Gründlich prüfen: geänderte .md-Dateien (${(j:, :)DOKU_GEAENDERT:-keine})${DOKU_SKRIPTE:+ und die .md, die geänderte Skripte nennen (Skripte: ${(j:, :)DOKU_SKRIPTE}; .md: ${(j:, :)DOKU_BETROFFEN})}. Alle übrigen .md nur auf Widersprüche und Doppeltes zu diesen prüfen, nicht Absatz für Absatz."
+      DOKU_HINWEIS="Teilprüfung seit der letzten Prüfung (Stand ${DOKU_STAND[1,7]})${DOKU_VORGEZOGEN:+, vorgezogen ($GRUND)}. Gründlich prüfen: geänderte .md-Dateien (${(j:, :)DOKU_GEAENDERT:-keine})${DOKU_SKRIPTE:+ und die .md, die geänderte Skripte nennen (Skripte: ${(j:, :)DOKU_SKRIPTE}; .md: ${(j:, :)DOKU_BETROFFEN})}. Von ENTSCHEIDUNGEN.md nur den Zuwachs seit dem Stand lesen (git diff $DOKU_STAND main -- ENTSCHEIDUNGEN.md), Älteres nur gezielt nachschlagen. Alle übrigen .md nur auf Widersprüche und Doppeltes zu diesen prüfen, nicht Absatz für Absatz."
     fi
   else
     uebersprungen dokupruefung "$GRUND"
@@ -134,7 +148,7 @@ if [[ -n $DOKU && -z $TROCKEN ]]; then
     log "Wächter AGENTS.md: ${KERN%%$'\n'*}"
   else
     log "Wächter AGENTS.md ROT: ${KERN//$'\n'/ | }"
-    DOKU_HINWEIS="$DOKU_HINWEIS WÄCHTER ROT (tests/doku_kern_check.sh): ${KERN//$'\n'/ | } – fehlende Sperren oder Begriffe wiederherstellen (nicht den Wächter lockern); gehört die Regel nicht mehr in den Kern, nur mit Entscheidung des Maintainers (Eintrag „Doku: …“ mit „Wartet auf OK“)."
+    DOKU_HINWEIS="$DOKU_HINWEIS WÄCHTER ROT (tests/doku_kern_check.sh): ${KERN//$'\n'/ | } – nicht selbst berichtigen (Regeltext, kein reiner Sachfehler), sondern als Punkt im Abschnitt „Für den director“ melden; den Wächter nicht lockern."
   fi
   # Pausen: eine Datei (tests/pausen_check.sh: Einzelfälle der Logik, keine Reste alter Pausen-Dateien)
   if PAUSEN=$(zsh $REPO/tests/pausen_check.sh $REPO 2>&1); then
@@ -298,6 +312,12 @@ done
 [[ -n $DOKU && -z $TROCKEN && -e $FERTIG ]] && { doku_stand_merken; rm -f $DOKU_VOLL_DATEI }
 if [[ ! -s $BERICHT ]] || (( $(stat -f %m $BERICHT) < START )); then
   notbericht "ohne Abschluss" "Claude hat keinen Bericht geschrieben (Runden: $RUNDE, letzter Exitcode $RC)" mit-details
+fi
+# Doku-Prüfung: Widersprüche zwischen Regeln und alles mit Ermessen als Bericht an den director (Maintainer 9.12.2026,
+# Entscheidung 3; Matrix docs/stellen/README.md: inspector → director „nur Bericht“), nur wenn es Punkte gibt
+if [[ -n $DOKU && -z $TROCKEN ]] && (( (DIR_N = $(doku_director_punkte $BERICHT)) > 0 )); then
+  HALO_NEON_SITZUNG=director an_neon "INFO $NAME $TAG: $DIR_N Punkte zur Vorlage beim Maintainer (Widersprüche zwischen Regeln, Ermessen), Abschnitt „Für den director“ in ~/halo-berichte/$TAG-$BERICHT_NAME.md" dokupruefung ||
+    log "Meldung an den director nicht zugestellt ($DIR_N Punkte)"
 fi
 log "Ende"
 push "$NAME $TAG${TROCKEN:+ (Probelauf)}: $(bericht_kurz) – Bericht ~/halo-berichte/$TAG-$BERICHT_NAME.md"

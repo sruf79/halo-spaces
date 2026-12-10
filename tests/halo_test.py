@@ -3758,6 +3758,14 @@ def reading_checks(m, results):
                 out.installiert = !!a;
                 if (a) await a.uninstall();
                 try { panel.hidePopup(); } catch {}
+                // Hinweis „installiert“ (Thunderbird legt ihn nach der Installation verzögert an, global für alle Tabs) mit
+                // abräumen: sonst blieb das Puzzle-Symbol in jedem Tab mit Browser stehen und verschwand beim Wechsel in
+                // Kalender/Aufgaben erst nach dem ersten Bild – die Prüfung „Bereichs- und Mailwechsel: ab dem ersten
+                // Bild …“ fand es dort (CI Mac 9.12.2026 Lauf 48222439256, lokal belegt: addon-installed, Browser des
+                // geschlossenen Tabs)
+                const PN = w.PopupNotifications, hinweise = () => PN._getNotificationsForBrowser(null).filter(n => n.id.startsWith("addon-"));
+                if (out.ende == "installiert") await until(() => hinweise().some(n => n.id == "addon-installed"), 3000);
+                for (const n of hinweise()) PN.remove(n);
                 Services.perms.removeFromPrincipal(principal, "install");
                 for (const p of popups()) p.close();
                 for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
@@ -8336,6 +8344,114 @@ def folder_checks(m, results):
         ok = cache == [] and all(o and o.get("leer") == [] and (o.get("da") or [0, 0])[1] >= 8 for o in out)
         return ok, f"nicht geladen: {cache}; {out}"
     check("Bereiche-Leiste: das Symbol der Kachel steht beim Wechsel sofort da, auch beim ersten Wechsel und während der Bereich aufbaut", spaces_icon_delay, results)
+
+    def first_frame_icons():
+        # Bereichswechsel und Mailwechsel: vom ersten gezeichneten Bild an gilt die halo.spaces-Gestaltung – kein
+        # Thunderbird-Symbol, das danach verschwindet, sich dreht oder die Größe ändert (Maintainer 8.12.2026: beim Öffnen
+        # einer Kachel oder einer anderen Mail blitzen für weniger als eine Sekunde alte oder kleinere Symbole auf).
+        # Gemessen wird nach jedem gezeichneten Bild (MozAfterPaint) der Zustand aller sichtbaren Elemente mit Symbol
+        # (Bild, Maske, Hintergrund- oder Inhaltsbild, auch ::before/::after) im Hauptfenster und im gezeigten Dokument
+        # (Mailbereich, Mailansicht, Adressbuch, Einstellungen) und mit dem Endzustand verglichen: anders oder später weg
+        # ist rot, durch ein gleiches Element ersetzt nicht. Ursachen, die so gefunden wurden: der Pfeil der Kalenderliste
+        # drehte sich bei jedem Wechsel in Kalender und Aufgaben, die Mail-Knöpfe „Verschieben“/„Markieren“ standen bei
+        # Platzmangel im ersten Bild nach dem Wechsel in die Mail da, beim Öffnen der Einstellungen ihre Fußzeile
+        # (Kontoeinstellungen, Add-ons) und des Adressbuchs die Zeile „Collected Addresses“, beim Wechsel der Mail die
+        # Kopfzeile der Anhänge („Save All“), bevor eine einzelne oder gar keine Datei kam.
+        # 1280 px breit, damit in der Mail Pillen weichen; Tabs geschlossen, damit Einstellungen und Adressbuch neu laden
+        # (je Schritt ein eigener Aufruf: ein Skript darf höchstens 30 s laufen)
+        prep = m.js(READING_JS + r"""
+          w.__haloBlitzSize = [w.outerWidth, w.outerHeight];
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          await toMail(); await groesse(1280, 900);
+          let uid = 0; const ids = new WeakMap(), desc = new Map();
+          const nm = e => e ? e.localName + (e.id ? "#" + e.id : "") + (e.classList?.length ? "." + [...e.classList].slice(0, 2).join(".") : "") + (e.getAttribute?.("item-id") ? `[${e.getAttribute("item-id")}]` : "") : "";
+          const keyOf = el => { let k = ids.get(el); if (!k) { k = ++uid; ids.set(el, k); desc.set(k, nm(el.parentElement?.parentElement) + ">" + nm(el.parentElement) + ">" + nm(el)); } return k; };
+          const short = v => v.replace(/url\("?([^")]*)"?\)/g, (_, u) => u.split("/").at(-1).slice(0, 40)).slice(0, 90);
+          const docs = () => { const out = [["main", d]], info = tm.currentTabInfo, b = info?.browser;
+            if (info == tm.tabInfo[0]) { for (const x of [["3pane", tm.currentAbout3Pane], ["msg", tm.currentAboutMessage]]) if (x[1]) out.push([x[0], x[1].document]); }
+            else if (b?.contentDocument) out.push(["tab", b.contentDocument]);
+            return out; };
+          const snap = () => { const map = new Map();
+            for (const [lab, doc] of docs()) { const win = doc.defaultView; if (!win) continue;
+              const fe = win.browsingContext?.embedderElement; if (fe && !fe.checkVisibility?.()) continue;
+              const vw = win.innerWidth, vh = win.innerHeight;
+              for (const el of doc.querySelectorAll("*")) {
+                const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || r.right < 0 || r.bottom < 0 || r.left > vw || r.top > vh) continue;
+                // (der Ungelesen-Punkt der Mail weicht zu Recht: geöffnet ist sie gelesen)
+                if (el.classList.contains("read-status")) continue;
+                const cs = win.getComputedStyle(el), ic = [];
+                for (const p of ["list-style-image", "background-image", "mask-image", "content"]) { const v = cs.getPropertyValue(p); if (v.includes("url(")) ic.push(p[0] + ":" + short(v)); }
+                if (el.localName == "img" && el.getAttribute("src")) ic.push("src:" + short("url(" + el.getAttribute("src") + ")"));
+                for (const ps of ["::before", "::after"]) { const c = win.getComputedStyle(el, ps); if (c.content == "none" || c.content == "normal") continue;
+                  for (const p of ["background-image", "mask-image", "content"]) { const v = c.getPropertyValue(p); if (v.includes("url(")) ic.push(ps + p[0] + ":" + short(v)); } }
+                if (!ic.length || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+                map.set(keyOf(el), lab + " " + ic.join(" ") + " " + Math.round(r.width) + "x" + Math.round(r.height)); } }
+            return map; };
+          w.__haloBlitzPaints = 0;
+          w.__haloBlitzStep = async act => { const frames = []; let stop = false; const t0 = performance.now();
+            const onPaint = () => { if (!stop) frames.push([Math.round(performance.now() - t0), snap()]); };
+            w.addEventListener("MozAfterPaint", onPaint);
+            try { act(); await wait(700); } finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
+            await ruhig(1500); w.__haloBlitzPaints += frames.length;
+            const fin = snap(), finSet = new Set([...fin].map(([k, v]) => desc.get(k) + v)), seen = new Map();
+            for (const [t, mp] of frames) for (const [k, v] of mp) { const f = fin.get(k); if (f === v || (!f && finSet.has(desc.get(k) + v))) continue;
+              const s = (f ? "anders " : "weg ") + desc.get(k) + " :: " + v + (f ? " → " + f : ""); if (!seen.has(s)) seen.set(s, t); }
+            return [...seen].slice(0, 6).map(([s, t]) => `${t} ms ${s}`); };
+          a3.displayFolder(f.URI); await until(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount, 6000);
+          await d.getElementById("mailButton").click(); await ruhig(800);
+          return Math.min(a3.gDBView.rowCount, 8);""")
+        out = {}
+        tiles = ["calendarButton", "mailButton", "tasksButton", "mailButton", "addressBookButton", "settingsButton", "calendarButton", "mailButton"]
+        for i, tid in enumerate(tiles):
+            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click());')
+            if r:
+                out[f"{i} {tid}"] = r
+        squeezed = m.js('return [...d.querySelectorAll("#unifiedToolbarContent > li[mc-squeezed][item-id]:not([hidden])")].map(li => li.getAttribute("item-id"));')
+        # Mailwechsel im Ordner Kopf (mit Anhängen, Einladung, langem Absender)
+        for k in range(prep or 0):
+            r = m.js(f"return await w.__haloBlitzStep(() => {{ tm.currentAbout3Pane.threadTree.selectedIndex = {k}; }});")
+            if r:
+                out[f"Mail {k}"] = r
+        # breites Fenster (1518 px): Adressbuch beim ersten Öffnen neu geladen – Thunderbird legt dort die Spalten in eigener
+        # Breite an, halo.spaces setzte die der Mail erst nach rund 250 ms (bei 1518 px gemessen: Kontaktliste 505 → 459 px,
+        # der Platzhalter des leeren Adressbuchs sprang mit); bei 1280 px fällt das nicht auf, beide Breiten sind dort gleich
+        # (Thunderbird merkt sich die Spalten des Adressbuchs: ohne gemerkte Breiten wie beim ersten Öffnen überhaupt bzw.
+        # nachdem eine andere Fenstergröße sie verändert hat)
+        m.js("""for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await toMail(); await groesse(1518, 900);
+          for (const id of ["booksSplitter", "sharedSplitter"]) for (const a of ["width", "height"]) Services.xulStore.removeValue("about:addressbook", id, a);
+          return 1;""")
+        for i, tid in enumerate(["addressBookButton", "mailButton"]):
+            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click());')
+            if r:
+                out[f"breit {i} {tid}"] = r
+        # Ordnerwechsel: erst eine Mail eines Verteilers (Hinweis über dem Kopf), dann ein anderer Ordner ohne Auswahl und dort
+        # die erste Mail – Thunderbird klappt beim Leeren nur seinen Kopf zu, der Hinweis der vorigen Mail stand bei der
+        # nächsten Auswahl im ersten Bild da, bis deren Kopf geladen war. Neben den Bildern (die das je nach Takt nicht
+        # immer fassen) auch der Zustand dazwischen: bei zugeklapptem Kopf kein sichtbarer Hinweis
+        stale = m.js(MESSAGE_JS + r"""
+          const ab = tm.currentAbout3Pane, md = ab.messageBrowser?.contentDocument;
+          const vorher = !!md?.getElementById("mcListBanner");
+          const kopf = MailServices.accounts.localFoldersServer.rootFolder.getChildNamed("Kopf");
+          ab.displayFolder(kopf.URI); await bis(() => ab.gFolder?.URI == kopf.URI && ab.gDBView?.rowCount, "Ordner Kopf", 6000);
+          // (Thunderbird stellt die zuletzt gewählte Mail des Ordners wieder her – ohne Auswahl wie nach einem ersten Besuch)
+          ab.threadTree.selectedIndex = -1; await bis(() => !ab.gDBView.numSelected, "Ordner Kopf ohne Auswahl", 4000); await ruhig(300);
+          // (die leere Ansicht ist ausgeblendet und hat dann keinen Stil: zum Messen kurz zeigen, wie bei der nächsten Auswahl)
+          const view = md?.getElementById("msgHeaderView"), ban = md?.getElementById("mcListBanner"), mb = ab.messageBrowser, war = mb.hidden;
+          mb.hidden = false; let hinweis = "weg";
+          try { if (ban) { ban.getBoundingClientRect(); hinweis = md.defaultView.getComputedStyle(ban).display; } } finally { mb.hidden = war; }
+          return { vorher, zu: !!view?.collapsed, hinweis };""")
+        r = m.js("return await w.__haloBlitzStep(() => { tm.currentAbout3Pane.threadTree.selectedIndex = 0; });")
+        if r:
+            out["Ordnerwechsel"] = r
+        if not (stale or {}).get("vorher") or (stale or {}).get("hinweis") not in ("none", "weg"):
+            out["Hinweis bei zugeklapptem Kopf"] = stale
+        paints = m.js(r"""const n = w.__haloBlitzPaints; delete w.__haloBlitzStep; delete w.__haloBlitzPaints;
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          const [B0, H0] = w.__haloBlitzSize; delete w.__haloBlitzSize; await groesse(B0, H0); await toMail(); return n;""")
+        res = {"out": out, "paints": paints, "squeezed": squeezed, "rows": prep}
+        ok = bool(res) and res.get("paints", 0) > 0 and res.get("out") == {}
+        return ok, f"{res}"
+    check("Bereichs- und Mailwechsel: ab dem ersten Bild die halo.spaces-Gestaltung, kein Thunderbird-Symbol, das danach weicht, sich dreht oder die Größe ändert (Kacheln, Einstellungen, Adressbuch, Mails)", first_frame_icons, results)
 
     def spaces_number_keys():
         # ⌘1 bis ⌘5 wählen den n-ten Bereich in der Reihenfolge der Leiste – auch mit eigener Reihenfolge und unabhängig
@@ -19901,6 +20017,9 @@ def run_checks(m, version, profile, results):
         # Schatten), Symbol = Pixel der Glyphe; beides je ohne das andere (Symbol per Stilblatt unsichtbar).
         # Abstand Kreis-Oberkante zu Glyphe und Glyphe zu Kreis-Unterkante gleich (±0,5 px), Mitte Kreis gegen Mitte
         # Glyphe ±0,25 px; Mail-Symbolleiste, Listenkopf, Seitenleisten-Knopf und Verfassen-Leiste, hell und dunkel
+        # Ausgangszustand merken: die Prüfung öffnet eine Mail im Ordner Lesen und stellt das Fenster breit – danach wieder wie
+        # vorher (eine offen gelassene Mail hielt über die Mindestbreite des Fensters folgende Prüfungen auf 1518 statt 1280 px)
+        start = m.js("const a3 = tm.currentAbout3Pane; return { b: w.outerWidth, h: w.outerHeight, ordner: a3?.gFolder?.URI || null, auswahl: a3?.gDBView?.numSelected || 0 };")
         res = m.js("""{ const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           try { MS.accounts.localFoldersServer; } catch { MS.accounts.createLocalMailAccount(); await ruhig(500); }
           if (!MS.accounts.allIdentities.length) { const acc = MS.accounts.findAccountForServer(MS.accounts.localFoldersServer);
@@ -19933,6 +20052,12 @@ def run_checks(m, version, profile, results):
         # Hauptfenster wieder nach vorn (nach dem Verfassen-Fenster blieb unter Linux das Menü Ansicht → Vorschauzeilen
         # einer späteren Prüfung gesperrt)
         m.js("w.focus(); await until(() => Services.focus.activeWindow == w, 3000); await ruhig(300); return 1;")
+        m.js(f"""const s = {json.dumps(start)}; const a3 = await toMail();
+          if (!s.auswahl) {{ a3.threadTree.selectedIndex = -1; await bis(() => !a3.gDBView?.numSelected, "Auswahl aufgehoben", 3000); }}
+          if (s.ordner && a3.gFolder?.URI != s.ordner) {{ a3.displayFolder(s.ordner); await bis(() => a3.gFolder?.URI == s.ordner, "Ordner wie vorher", 6000); }}
+          // (Mindestbreite des Fensters folgt der Ansicht über einen ResizeObserver: erst warten, bis sie die alte Breite zulässt)
+          await bis(() => (parseFloat(d.documentElement.style.minWidth) || 0) <= s.b, "Mindestbreite frei", 3000);
+          await groesse(s.b, s.h); return [w.outerWidth, w.outerHeight];""")
         # (Archivieren nur, wenn sichtbar und bereit: nach anderen Prüfungen ist es je nach Ordner gesperrt)
         need = {"delete", "filter", "more", "pin", "c:button-contacts", "c:button-save"}
         bad = []

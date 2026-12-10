@@ -173,6 +173,30 @@ Automatismus (allgemeingültig, keine Einzel-Fristen, keine Erinnerungen):
 - Ausnahmen: Label `keep-open` (bewusst offen) bzw. `waiting-on-us` (Nutzer wartet auf unseren Fix) am Issue; solange es die Labels nicht gibt, Zeile „<Nummer> | <Grund>“ in `tests/inaktivitaet-ausnahmen.txt` (z. B. #54, #59). Fehlt die Datei, schließt das Skript nichts. Automatisch ausgenommen ist ein Issue, solange auf der Aufgabenliste ein offener Eintrag (nicht archiviert, Status nicht Done, auch „Wartet auf OK“) auf „GitHub #n“ verweist (im Titel, Text oder in Notizen, auch „[GitHub #n]“, „GitHub-Issue #n“, Aufzählungen wie „GitHub #45 und #67“; nach einer Zusammenlegung genügt der Verweis im Text des verbleibenden Eintrags); Zeile „ausgenommen #n (offener Board-Eintrag)“, endet mit Done bzw. Archivieren von selbst (Maintainer 18.11.2026, `ENTSCHEIDUNGEN.md`). Der offene Eintrag allein ist keine Ausnahme: sie gilt nur, solange wir nicht auf den Nutzer warten (Zeile „ausgenommen #n (Nutzer wartet auf uns, offener Board-Eintrag)“); steht eine Markierung ohne Antwort oder ist unser letzter Kommentar eine Rückfrage („?“ außerhalb von Links, Deutung nach „Wann Ausnahme“ unten), läuft der normale Ablauf trotz Eintrag: Rückfrage, nach 7 Tagen Nachfrage mit Markierung, nach weiteren 7 Tagen ohne Antwort Schließen. Die verlinkten Einträge bleiben dabei unverändert und laufen weiter (Maintainer 20.11.2026, `ENTSCHEIDUNGEN.md` „GitHub-Issues: Bug oder Feature, Bewertung, Schließen“, Antwort 2: „das issue schliesst und die einträge laufen weiter da von einem guten feature oder einem gefixten bug alle user profitieren.“); das Skript schreibt nie ins Board, es meldet „weiter #n (offener Board-Eintrag läuft weiter)“ (Fund, im Stand vermerken), im Trockenlauf steht der Zusatz hinter „würde schließen #n“. Das frühere Abräumen (Done und Archiv vor dem Schließen, 18.11.2026) entfällt. Das Skript fragt das Board nie selbst, es liest nur `~/halo-aufgaben/board-issue-nummern.json` (schreibt `tests/board-nummern.zsh`, aufgerufen vom Bilder-Eingang, wenn die Datei älter als 6 Stunden ist); fehlt die Datei oder ist sie älter als 24 Stunden, schließt es nichts (Grund im Protokoll, wird Fund; Fable 28.11.2026). Board-Inhalte nur in der Skriptausgabe, nie auf GitHub. Ausnahmedatei und Labels nur noch für bewusst offene Issues ohne Eintrag und mit offener Rückfrage (Sonderfall; Labels sind nicht angelegt, Maintainer 15.11.2026). Hält die Routine eine fällige Nachfrage für falsch (Nutzer wartet auf uns), postet sie nichts und lässt die Zusage über `neon-board` mit einem Eintrag „GitHub #n“ verknüpfen, statt die Ausnahmedatei zu ergänzen (Maintainer 18.11.2026: „anstelle weitere ausnahmen in die liste einzutragen würde ich lieber die logik … anpassen“).
 - Test ohne Netz: `zsh tests/inaktivitaet_test.zsh` (gh-Attrappe; läuft in der Doku-Prüfung).
 
+## Stand-Abgleich (tests/komm-abgleich.sh; Maintainer 5.12.2026 „anlegen“, Opus-Entscheidung 5.12. und S9)
+
+Anlass: #59 stand zwei Wochen falsch auf offen. Ohne Claude, gegenüber GitHub nur lesend; läuft in jeder Vorprüfung
+(`tests/github-vorpruefung.sh`, 9/14/19). Vergleicht jede Zeile „- #n …“ unter „### Offene Fäden“ im Stand mit dem
+Issue auf GitHub, den offenen Board-Einträgen (`~/halo-aufgaben/board-issue-nummern.json`, höchstens 24 Stunden alt)
+und den Releases. Geschlossen mit eindeutigem Beleg („completed“ mit „Fixed in x.y.z“ von sruf79 und Release vx.y.z,
+oder Schließtext der Inaktivitätsregel; kein offener Board-Eintrag): Zeile „- #n ERLEDIGT <Datum> (automatisch,
+<Beleg>); bisher: <höchstens 80 Zeichen des alten Textes>“. Alles Unklare (auch geschlossen mit offenem Board-Eintrag) ist ein FUND in `~/halo-aufgaben/komm-funde.md` (comms liest die Funde zuerst).
+Andere Abschnitte bleiben unberührt.
+
+- **Trocken (Standard):** schreibt nur `komm-funde.md` und den Schattenstand
+  `~/halo-aufgaben/github-komm-stand.schatten.md`, nie `github-komm-stand.md`.
+- **Scharf:** nur solange die Schalterdatei `~/halo-nacht/komm-abgleich.scharf` besteht (Vorprüfung ruft dann
+  `--scharf`): Sicherung `<Stand>.vor-abgleich-<Zeit>`, Vergleich mit dem gelesenen Stand direkt vor dem Ersetzen
+  (geändert: nichts schreiben), neue Datei und `mv`, danach `cmp`; der ganze Unterschied steht in `komm-funde.md`.
+  Scharf erst nach den S7-Kopien und dem Ende der Probe des Tag-Release; bei Fehler im Stand Schalterdatei löschen,
+  comms schreibt wieder selbst, Meldung an den director (Opus-Entscheidung 5.12.).
+- Funde wecken die Routine nur im scharfen Modus (Fundzeile „Stand-Abgleich: FUND #n …“, damit „NICHTS NEU“ sie nicht
+  verdeckt); trocken bleiben sie eine Hinweiszeile (comms 10.12.2026). Ein Fehler ist nur ein Hinweis und geht per
+  `an_neon` an neon.
+- Schreibkonflikt: Eine Sperre der Routine gibt es nicht. Die Vorprüfung ist ihr erster Schritt, comms schreibt den Stand
+  erst danach; jeden anderen Schreiber erkennt der Vergleich direkt vor dem Ersetzen (dann wird nichts geschrieben).
+- Test ohne Netz: `zsh tests/komm_abgleich_test.zsh` (gh-Ersatzskript, Gegenproben trocken und scharf).
+
 ## Wünsche mit mehreren Punkten (Maintainer 16.11.2026, Anlass GitHub #66)
 
 Gilt für jedes Issue mit einem Wunsch, auch wenn es mehrere Einzelpunkte enthält (bei #66: Chat-Ansicht, Suche über alle Mails einer Person, Kontaktliste nach letzter Mail).

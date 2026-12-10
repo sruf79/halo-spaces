@@ -136,22 +136,59 @@ rundgang_ausduennen() {   # <Tour-Ordner> [<Tage>]
 #  3. Vollprüfung aller .md am ersten Samstag im Monat oder wenn
 #     ~/halo-nacht/DOKU-VOLL existiert (der Lauf löscht sie nach der Prüfung);
 #  4. überspringen nur, wenn nichts davon zutrifft.
+# Takt (Maintainer 9.12.2026, „ich folge all deinen empfehlungen“, Empfehlung 2 des directors, ENTSCHEIDUNGEN.md
+# „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“): Der Dienst at.halo-spaces.dokupruefung startet wie bisher
+# nur samstags 08:00 (director 10.12.2026: kein Umbau auf täglich); dann gelten 1–4. An den übrigen Tagen startet
+# die Tagesroutine in ihrer ersten Runde doku_vorziehen (unten), und die Prüfung läuft nur vorgezogen, wenn AGENTS.md oder ENTSCHEIDUNGEN.md seit der Marke um
+# mehr als DOKU_VORZIEHEN_ZEILEN (150) Zeilen gewachsen sind (je Datei; gezählt werden die hinzugekommenen Zeilen
+# laut git diff --numstat, damit das Auslagern abgeschlossener Monate den Zuwachs nicht verdeckt – Deutung dieser
+# Umsetzung), oder wenn DOKU-VOLL existiert; sonst Rückgabe 2 (still, kein Bericht, keine Zeile in
+# uebersprungen.log). Ohne bekannten Stand wartet ein Werktag auf den Samstag.
 # Stand: Commit von main nach der letzten fertigen Prüfung in
 # ~/halo-aufgaben/doku-pruefung.stand. Setzt DOKU_STAND, DOKU_GEAENDERT (.md
 # geändert), DOKU_SKRIPTE (Skripte geändert, die eine .md nennt), DOKU_BETROFFEN
 # (.md, die sie nennen, ohne die schon geänderten) und DOKU_VOLL (1 = Vollprüfung).
 DOKU_STAND_DATEI=${HALO_DOKU_STAND:-$HOME/halo-aufgaben/doku-pruefung.stand}
 DOKU_VOLL_DATEI=${HALO_DOKU_VOLL:-$HOME/halo-nacht/DOKU-VOLL}
-DOKU_GEAENDERT=() DOKU_SKRIPTE=() DOKU_BETROFFEN=() DOKU_STAND= DOKU_VOLL=
+DOKU_VORZIEHEN_ZEILEN=${HALO_DOKU_VORZIEHEN:-150}
+DOKU_GEAENDERT=() DOKU_SKRIPTE=() DOKU_BETROFFEN=() DOKU_STAND= DOKU_VOLL= DOKU_VORGEZOGEN=
+# doku_zuwachs <Datei>: hinzugekommene Zeilen seit DOKU_STAND (größerer Wert aus main und origin/main)
+doku_zuwachs() {
+  local r n max=0
+  for r in main origin/main; do
+    n=$(git -C $REPO diff --numstat $DOKU_STAND $r -- $1 2>/dev/null | awk '{s += $1} END {print s + 0}')
+    (( n > max )) && max=$n
+  done
+  print $max
+}
+# Rückgabe 0 = prüfen (Grund auf stdout), 1 = Samstag ohne Arbeit (übersprungen, mit Bericht),
+# 2 = Werktag ohne Auslöser (still). Heute für Proben: HALO_DOKU_DATUM=JJJJ-MM-TT.
 doku_geaendert() {
-  local a b c f mds grund=() tag=$(date +%u) tm=$(date +%d)
-  DOKU_GEAENDERT=() DOKU_SKRIPTE=() DOKU_BETROFFEN=() DOKU_STAND= DOKU_VOLL=
+  local a b c f mds z grund=() heute=${HALO_DOKU_DATUM:-$(date +%F)} tag tm vor=()
+  tag=$(date -j -f %F $heute +%u) tm=$(date -j -f %F $heute +%d)
+  DOKU_GEAENDERT=() DOKU_SKRIPTE=() DOKU_BETROFFEN=() DOKU_STAND= DOKU_VOLL= DOKU_VORGEZOGEN=
   git -C $REPO fetch -q origin 2>/dev/null
   if [[ -e $DOKU_VOLL_DATEI ]]; then DOKU_VOLL=1; grund+=("Vollprüfung ($DOKU_VOLL_DATEI)")
   elif (( tag == 6 && 10#$tm <= 7 )); then DOKU_VOLL=1; grund+=("Vollprüfung (erster Samstag im Monat)"); fi
   [[ -r $DOKU_STAND_DATEI ]] && DOKU_STAND=$(<$DOKU_STAND_DATEI)
-  [[ -n $DOKU_STAND ]] && git -C $REPO cat-file -e "${DOKU_STAND}^{commit}" 2>/dev/null ||
-    { DOKU_STAND=; DOKU_VOLL=1; print "kein bekannter Stand der letzten Prüfung, alle .md-Dateien"; return 0 }
+  if ! { [[ -n $DOKU_STAND ]] && git -C $REPO cat-file -e "${DOKU_STAND}^{commit}" 2>/dev/null }; then
+    DOKU_STAND=
+    if (( tag != 6 )) && [[ -z $DOKU_VOLL ]]; then print "kein Samstag, kein bekannter Stand der letzten Prüfung: Vollprüfung am Samstag"; return 2; fi
+    DOKU_VOLL=1; print "kein bekannter Stand der letzten Prüfung, alle .md-Dateien"; return 0
+  fi
+  # Werktag: nur vorgezogen bei Zuwachs über der Schwelle (oder mit DOKU-VOLL)
+  if (( tag != 6 )) && [[ -z $DOKU_VOLL ]]; then
+    for f in AGENTS.md ENTSCHEIDUNGEN.md; do
+      z=$(doku_zuwachs $f)
+      (( z > DOKU_VORZIEHEN_ZEILEN )) && vor+=("$f +$z Zeilen") || mds+=("$f +$z")
+    done
+    if (( ! $#vor )); then
+      print -r -- "kein Samstag und kein Zuwachs über $DOKU_VORZIEHEN_ZEILEN Zeilen seit ${DOKU_STAND[1,7]} (${(j:, :)mds})"
+      return 2
+    fi
+    DOKU_VORGEZOGEN=1; grund+=("vorgezogen: ${(j:, :)vor} seit ${DOKU_STAND[1,7]} (Schwelle $DOKU_VORZIEHEN_ZEILEN)")
+    mds=()
+  fi
   a=$(git -C $REPO diff --name-only $DOKU_STAND main 2>/dev/null) || { DOKU_STAND=; DOKU_VOLL=1; print "Vergleich gescheitert, im Zweifel alle .md-Dateien"; return 0 }
   b=$(git -C $REPO diff --name-only $DOKU_STAND origin/main 2>/dev/null)
   c=(${(f)"$(print -r -- $a$'\n'$b | sort -u | sed '/^$/d')"})
@@ -171,9 +208,57 @@ doku_geaendert() {
   print "keine .md und keine beschriebenen Skripte geändert seit ${DOKU_STAND[1,7]}, keine Vollprüfung fällig"
   return 1
 }
+# Punkte für den director im Bericht der Doku-Prüfung (Maintainer 9.12.2026, Entscheidung 3: Widersprüche zwischen
+# Regeln und alles mit Ermessen gehen als Bericht an den director): nummerierte Zeilen im Abschnitt
+# „## Für den director“. doku_director_punkte <Bericht> → Anzahl auf stdout (0 ohne Abschnitt)
+doku_director_punkte() {
+  [[ -r $1 ]] || { print 0; return }
+  awk '/^## /{ab = ($0 ~ /^## Für den director/)} ab && /^[0-9]+\. /{n++} END {print n + 0}' $1
+}
 doku_stand_merken() {   # nach einer fertigen Prüfung (auch mit eigenen Commits)
   mkdir -p ${DOKU_STAND_DATEI:h}
   git -C $REPO rev-parse main > $DOKU_STAND_DATEI 2>/dev/null
+}
+
+# Vorgezogene Doku-Prüfung an Werktagen (director 10.12.2026: kein Umbau des LaunchAgent, die Tagesroutine löst in
+# ihrer ersten Runde aus und wartet nicht auf die Prüfung). Auslöser ist doku_geaendert (oben, dieselbe Regel wie in
+# wochenpruefung.sh --doku, kein zweites Auslöse-Skript). Startet <Skript> --doku <Repo> abgekoppelt (fork, setsid:
+# eigene Sitzung, überlebt das Ende der Tagesroutine, launchd beendet sie nicht mit deren Prozessgruppe) und kehrt
+# sofort zurück. Nicht gestartet wird: samstags (das macht der LaunchAgent, unverändert), wenn die Doku-Prüfung schon
+# läuft (lebende Sperrdatei doku.lock oder Prozess „… wochenpruefung.sh --doku“), wenn sie heute schon vorgezogen
+# gestartet wurde (Marke <Nacht-Ordner>/<Tag>-doku-vorgezogen.gestartet) und ohne Auslöser (Rückgabe 2).
+#   doku_vorziehen <Skript> <Repo> [<Nacht-Ordner>]   Ausgabe eine Zeile; Rückgabe 0 = gestartet, 1 = nicht gestartet
+# Proben: HALO_DOKU_DATUM (Tag), HALO_DOKU_PGREP_MUSTER (Prozessmuster, ERE).
+DOKU_PGREP_MUSTER=${HALO_DOKU_PGREP_MUSTER:-'^[^ ]*zsh [^ ]*wochenpruefung\.sh --doku( |$)'}
+doku_vorziehen() {
+  local skript=$1 repo=$2 nacht=${3:-$HOME/halo-nacht} heute=${HALO_DOKU_DATUM:-$(date +%F)} marke aus rc p
+  marke=$nacht/$heute-doku-vorgezogen.gestartet
+  if [[ $(date -j -f %F $heute +%u) == 6 ]]; then
+    print "Samstag: startet der LaunchAgent at.halo-spaces.dokupruefung (08:00), nicht die Tagesroutine"; return 1
+  fi
+  if [[ -e $nacht/doku.lock ]] && kill -0 $(<$nacht/doku.lock) 2>/dev/null; then
+    print "läuft schon (PID $(<$nacht/doku.lock), Sperrdatei) – kein zweiter Start"; return 1
+  fi
+  if p=$(pgrep -f -- "$DOKU_PGREP_MUSTER" | head -1) && [[ -n $p ]]; then
+    print "läuft schon (PID $p) – kein zweiter Start"; return 1
+  fi
+  [[ -e $marke ]] && { print "heute schon vorgezogen gestartet ($(<$marke)) – kein zweiter Start"; return 1 }
+  aus=$(mktemp)
+  REPO=$repo doku_geaendert > $aus; rc=$?
+  local grund=$(<$aus); rm -f $aus
+  (( rc == 0 )) || { print -r -- "kein Auslöser – $grund"; return 1 }
+  mkdir -p $nacht
+  print -r -- "$(date '+%F %T') $grund" > $marke
+  python3 -I -c '
+import os, sys
+if os.fork(): sys.exit(0)
+os.setsid()
+fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+os.dup2(fd, 1); os.dup2(fd, 2); os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+os.execvp("zsh", ["zsh"] + sys.argv[2:])' $nacht/$heute-doku-vorgezogen.out $skript --doku $repo ||
+    { rm -f $marke; print -r -- "Start gescheitert (python3) – $grund"; return 1 }
+  print -r -- "im Hintergrund gestartet (Protokoll ${nacht/#$HOME/~}/$heute-doku.log) – $grund"
+  return 0
 }
 
 # Nachtlauf: vor dem Start auf Belegung warten (Maintainer 18.11.2026, Wortlaut in ENTSCHEIDUNGEN.md:

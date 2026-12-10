@@ -924,6 +924,8 @@ pruefe_laeufe() {
     '<key>StartCalendarInterval</key>
   <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>' \
     wochenpruefung "sonntags 08:00, Berichte in ~/halo-berichte"
+  # nur samstags 08:00 (director 10.12.2026: kein Umbau auf täglich); werktags startet die Tagesroutine die Prüfung
+  # vorgezogen im Hintergrund (vorpruefung.zsh doku_vorziehen, mehr als 150 neue Zeilen in AGENTS.md oder ENTSCHEIDUNGEN.md)
   pruefe_agent "Doku-Prüfung" at.halo-spaces.dokupruefung wochenpruefung.sh $HOME/Library/Logs/halo-dokupruefung.log \
     '<key>StartCalendarInterval</key>
   <dict><key>Weekday</key><integer>6</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>' \

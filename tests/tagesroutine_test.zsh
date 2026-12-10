@@ -440,7 +440,7 @@ git -C $T init -q bt-repo && print a > $T/bt-repo/f && git -C $T/bt-repo add f \
 bt() {   # <Probe: leer|ci|test> – Ausgabe „frei“ oder der Grund von belegt_tag, dazu der Grund von belegt
   (
     LOG=/dev/null; source ${SKRIPT:h}/lauf-hilfen.zsh; eval $BT
-    aktive_sitzung() { return 1 }; lsof() { return 1 }
+    aktive_sitzung() { [[ -n $BT_SITZUNG ]] || return 1; print $BT_SITZUNG }; lsof() { return 1 }
     HOME=$T/bt-home DIR=$T/bt-nacht REPO=$T/bt-repo REST_MITNEHMEN=
     BELEGT_CI_MUSTER="$T/bt-ci/Runner\.Worker" BELEGT_TEST_MUSTER="$T/bt-probe/tests/halo_test\.py"
     BELEGT_TB_MUSTER="$T/bt-kein-tb" BELEGT_RELEASE_MUSTER="$T/bt-kein-release"
@@ -463,6 +463,12 @@ pruefe "belegt_tag: Sperre eines toten Nachtlaufs zählt nicht" "$(bt leer)" '^t
 print $$ > $T/bt-nacht/lauf.lock
 pruefe "belegt_tag: laufender Nachtlauf zählt als belegt" "$(bt leer)" '^tag=Nachtlauf läuft oder wartet '
 rm -f $T/bt-nacht/lauf.lock
+# Stufe 1 (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md): eine andere Sitzung, die nur im Repo arbeitet, hält die Tagesroutine
+# nicht mehr auf; mit echtem Testlauf oder CI bleibt sie belegt; belegt() ohne Schalter meldet die Sitzung weiter
+pruefe "belegt_tag: Sitzung im Repo allein hält die Tagesroutine nicht auf (belegt() ohne Schalter meldet sie weiter)" \
+  "$(BT_SITZUNG=abcdef12-3456 bt leer)" '^tag=frei gesamt=Claude-Sitzung abcdef12 arbeitet gerade am Repo$'
+pruefe "belegt_tag: Sitzung mit echtem Testlauf hält auf" "$(BT_SITZUNG=abcdef12-3456 bt test)" '^tag=Testlauf \(halo_test\.py o\. ä\.\) '
+pruefe "belegt_tag: Sitzung und CI-Lauf hält auf" "$(BT_SITZUNG=abcdef12-3456 bt ci)" '^tag=CI-Lauf auf dem GitHub-Runner '
 
 # --- Leere Plan-Runde nicht stündlich wiederholen (Logikprüfung 27.11.2026, Punkt 7): Fingerabdruck und Entscheidung
 # über die Proben --fingerabdruck und --auslassen (kein Claude, kein Fetch, nur Testdateien und ein Wegwerf-Repo)

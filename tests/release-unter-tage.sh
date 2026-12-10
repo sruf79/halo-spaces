@@ -65,24 +65,17 @@ cd $REPO || abbruch "kein Checkout unter $REPO"
 # gut eine Stunde („Release vor 01:00“); mit 22:00 scheiterte jeder Push nach etwa 20:45 hier, nachdem er schon auf main war (18.11.2026)
 J=${HALO_JETZT:-$(date +%H%M)}; J=$((10#$J))
 HEUTE=${HALO_HEUTE:-$(date +%F)} BER=${HALO_BERICHTE:-$HOME/halo-berichte}
-ausnahme_ok() { [[ $HALO_TAGREL_AUSNAHME == 2026-12-09 && $HEUTE == 2026-12-09 ]] && (( $1 < 2230 )) }   # <HHMM>
 # Tag-Release veröffentlicht spätestens 16:00; gleiche Uhr wie die Prüfung 13:00 bis 15:00 ($J, HALO_JETZT sonst echte Uhr)
 tagrel_ende_pruefen() {
   [[ -n $TAGREL ]] || return 0
-  if ausnahme_ok $J; then print -r -- "AUSNAHME 9.12.2026 genutzt: Grenze 16:00 übergangen"
-  elif (( J >= 1600 )); then abbruch "nach 16:00 – Tag-Release fällt heute aus (die Marke bleibt, der Nachtlauf veröffentlicht)"
+  if (( J >= 1600 )); then abbruch "nach 16:00 – Tag-Release fällt heute aus (die Marke bleibt, der Nachtlauf veröffentlicht)"
   fi
 }
 if [[ -n $TAGREL ]]; then
   # Tag-Release gilt ab 2026-12-10 dauerhaft und täglich (Maintainer 9.12.2026); vor der Probe (bis 2026-12-02) inaktiv
   [[ $HEUTE > 2026-12-02 ]] || abbruch "Tag-Release erst ab 2026-12-03 (heute $HEUTE)"
   # Prüfung um 13:00, Warten auf einen belegten Mac mini längstens bis 15:00 (Punkt 3)
-  # Einmalige Ausnahme 9.12.2026 (Maintainer): nur die Zeitprüfungen entfallen, nur mit HALO_TAGREL_AUSNAHME=2026-12-09, nur an diesem Tag, nur vor 22:30
-  if ausnahme_ok $J; then
-    print -r -- "AUSNAHME 9.12.2026 genutzt: Zeitprüfung 13:00 bis 15:00 übergangen (jetzt $(printf %04d $J))"
-  else
-    (( J >= 1300 && J <= 1500 )) || abbruch "Tag-Release nur zwischen 13:00 und 15:00 (jetzt $(printf %04d $J))"
-  fi
+  (( J >= 1300 && J <= 1500 )) || abbruch "Tag-Release nur zwischen 13:00 und 15:00 (jetzt $(printf %04d $J))"
 elif [[ -n $VOLLDAMPF ]]; then
   (( J >= 900 )) || abbruch "nur zwischen 09:00 und 24:00 (Volldampf; jetzt $(printf %04d $J))"
 else

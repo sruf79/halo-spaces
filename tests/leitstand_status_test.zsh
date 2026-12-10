@@ -561,4 +561,16 @@ pruefe "Wecker ohne Datei: aus, Sparmodus-Arbeit ohne Dateien: nichts läuft" '.
 if grep -q 'wecker_pruefen \$REPO' $HIER/leitstand-status.zsh && (( $(grep -n 'wecker_pruefen \$REPO' $HIER/leitstand-status.zsh | cut -d: -f1) > $(grep -n 'if \[\[ -n \$TROCKEN\$OHNE_PUSH \]\]; then cat' $HIER/leitstand-status.zsh | cut -d: -f1) )); then
   print "OK      Wecker nur im echten Lauf (nach dem Ausstieg für --trocken/--ohne-push)"
 else print "FEHLER  Wecker nur im echten Lauf"; FEHLER=1; fi
+# Verbrauch je Sitzung und Tag (tests/token-bilanz.py --tag schreibt budget-sperre.json; Maintainer 8.12.2026 Punkt 1)
+pruefe "Verbrauch ohne Datei: null" '.verbrauch == null'
+print -r -- '{"tag":"2026-11-19","erstellt":"x","anteil":5.0,"punkte_tag":10.0,"messung_vollstaendig":true,"von_hand":{"tokens":8,"punkte":8.0},"gesperrt":true,"punkte_methode":"Schätzung: x","neon":{"eigen":{"tokens":6,"punkte":6.0},"unteragenten":{"tokens":2,"punkte":2.0}},"sitzungen":[{"sitzung":"neon","art":"neon","von_hand":true,"tokens":8,"punkte":8.0,"eigen":{"tokens":6,"punkte":6.0},"unteragenten":{"tokens":2,"punkte":2.0},"fremd":"x"}]}' > $T/n/budget-sperre.json
+print -r -- scharf > $T/n/budget-sperre.txt
+HALO_LS_VOLLDAMPF= HALO_LS_SOLL= lauf
+pruefe "Verbrauch heute: Punkte je Sitzung, gesperrt, Schalter scharf, nur bekannte Felder" '.verbrauch.gesperrt == true and .verbrauch.von_hand.punkte == 8.0 and .verbrauch.schalter == "scharf" and .verbrauch.sitzungen == [{"sitzung":"neon","art":"neon","von_hand":true,"tokens":8,"punkte":8.0,"eigen":{"tokens":6,"punkte":6.0},"unteragenten":{"tokens":2,"punkte":2.0}}]'
+pruefe "Verbrauch: neon selbst und beauftragte Agenten getrennt, Verteilung als Schätzung benannt" '.verbrauch.neon.eigen.tokens == 6 and .verbrauch.neon.unteragenten.punkte == 2.0 and (.verbrauch.punkte_methode | startswith("Schätzung"))'
+sed -i '' 's/2026-11-19/2026-11-18/' $T/n/budget-sperre.json; rm $T/n/budget-sperre.txt
+HALO_LS_VOLLDAMPF= HALO_LS_SOLL= lauf
+pruefe "Tageswechsel: Verbrauch von gestern nicht im Leitstand" '.verbrauch == null'
+if grep -q 'if \[\[ -z \$TROCKEN && -r \$REPO/tests/token-bilanz.py \]\]' $HIER/leitstand-status.zsh; then print "OK      Messung nur im echten Lauf (nicht mit --trocken)"
+else print "FEHLER  Messung nur im echten Lauf"; FEHLER=1; fi
 exit $FEHLER

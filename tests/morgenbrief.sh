@@ -946,6 +946,38 @@ ZEILEN=(${(f)"$(MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HAN
 (( $#ZEILEN )) || ZEILEN=("Morgenbrief: Bericht ließ sich nicht bauen (python3?)" "Bericht in der Sitzung neon mit /bericht öffnen")
 TEXT="Morgenbrief ${HEUTE[9,10]}.${HEUTE[6,7]}.: ${(j: / :)ZEILEN}"
 
+# --- Protokollblick (Punkt 17, Auftrag #86; Entscheidung orga 10.12.2026): genau ein Aufruf, vor allen Ausgängen des
+# Briefs (Vorprüfung „kein Brief“, Wochenende, Push). Ohne Modell, harte Grenze HALO_MB_PB_SEK (10 s) über perl alarm
+# (macOS hat kein timeout), danach endet die ganze Prozessgruppe (auch Kinder, die die Ausgabe offen halten).
+# Ändert nichts am Brief: nur lokale Variablen, Rückgabe immer 0, eine Protokollzeile.
+# Schalter: ~/halo-nacht/protokollblick.scharf; fehlt er, nur die Protokollzeile „Protokollblick (Trockenlauf)“, niemand
+# wird geweckt. Scharf und neu (Exitcode 3): Wecken von orga über an_neon, danach „zugestellt <Datum>“ an die Ausgabe;
+# scheitert es, kommt die Auffälligkeit morgen wieder. Jeder andere Exitcode: Protokollzeile und Meldung nur an neon,
+# nie push(). Im Trockenlauf des Briefs läuft er nicht (schreibt nichts nach ~/halo-nacht).
+# Probe: HALO_MB_PB_SKRIPT (anderes Zählskript), HALO_MB_PB_SEK (Grenze in Sekunden).
+protokollblick() {
+  [[ -n $TROCKEN ]] && return 0
+  local pb=${HALO_MB_PB_SKRIPT:-$HIER/protokollblick.zsh} aus=$NACHT/protokollblick.txt out rc
+  [[ -n $HALO_MB_PB_SKRIPT || -r $pb ]] || pb=$REPO/tests/protokollblick.zsh
+  out=$(HALO_PB_NACHT=$NACHT HALO_PB_AUSGABE=$aus HALO_PB_HEUTE=$HEUTE \
+    perl -e '$s = shift; $p = fork // exit 126; unless ($p) { setpgrp(0, 0); exec @ARGV or exit 127 }
+      setpgrp($p, $p); $SIG{ALRM} = sub { kill "KILL", -$p; exit 142 }; alarm $s; waitpid($p, 0);
+      exit(($? & 127) ? 128 + ($? & 127) : $? >> 8)' ${HALO_MB_PB_SEK:-10} zsh $pb </dev/null 2>&1); rc=$?
+  out=${${out//$'\n'/ | }[1,160]}
+  case $rc in
+    0) log "Protokollblick: $out" ;;
+    3) if [[ ! -e $NACHT/protokollblick.scharf ]]; then log "Protokollblick (Trockenlauf): $out"
+       elif HALO_NEON_SITZUNG=orga an_neon "INFO Protokollblick: neue Auffälligkeit. Bitte nur die Zeilen ohne # in ~/halo-nacht/protokollblick.txt lesen." protokollblick >/dev/null 2>&1; then
+         print -r -- "zugestellt $HEUTE" >> $aus
+         log "Protokollblick: $out; an orga zugestellt"
+       else log "Protokollblick: $out; Zustellung an orga gescheitert, morgen erneut"; fi ;;
+    *) log "PROTOKOLLBLICK-FEHLER rc=$rc $out"
+       HALO_NEON_SITZUNG=neon an_neon "INFO Protokollblick: Fehler (rc=$rc) $out. Bitte tests/protokollblick.zsh prüfen." protokollblick >/dev/null 2>&1 ;;
+  esac
+  return 0
+}
+protokollblick || true
+
 # --- Vorprüfung, Teil 2 (Maintainer 7.12.2026 „Variante a“): Brief nur, wenn die erste Zeile „Du musst heute …“ lautet
 # (Punkte aus HANDELN oder überfällige Entscheidungen), der Bericht nicht gebaut wurde oder die Vorprüfung gestört war (im
 # Zweifel Brief). Überfällige Entscheidungen allein (einziger Punkt, kein HANDELN) nur montags (Maintainer 8.12.2026 „ja“).

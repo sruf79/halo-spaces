@@ -90,6 +90,14 @@ KJ=$N/kontingent.json
 if netz && alt $KJ 900 && [[ -x $REPO/tests/kontingent.sh || -r $REPO/tests/kontingent.sh ]]; then
   zsh $REPO/tests/kontingent.sh >/dev/null 2>>$LOG || log "Kontingent nicht lesbar (letzter Wert bleibt)"
 fi
+# Verbrauch je Sitzung und Tag (Maintainer 8.12.2026 Punkt 1: „Der Leitstand misst das je Sitzung und Tag.“; Regel
+# docs/alltagsmodus.md „Wochenbudget und Endspurt“): tests/token-bilanz.py --tag hängt den Wochenstand aus kontingent.json an
+# die Proben ($D/kontingent-proben.tsv) und schreibt $N/budget-sperre.json (Tokens und Punkte je Sitzung, gesperrt ja/nein),
+# die tests/budget-sperre-hook.sh liest; nur Zahlen, kein Claude, kein Netz. Nicht mit --trocken.
+if [[ -z $TROCKEN && -r $REPO/tests/token-bilanz.py ]]; then
+  python3 -I $REPO/tests/token-bilanz.py --tag --kontingent $KJ --proben $D/kontingent-proben.tsv \
+    --sperre $N/budget-sperre.json --mitschrift $N/budget-sperre.log >/dev/null 2>>$LOG || log "FEHLER Verbrauch je Sitzung nicht gemessen"
+fi
 # Soll und Volldampf aus lauf-hilfen.zsh (eine Stelle für die Regeln); Soll der Kalenderwoche (Maintainer 20.11.2026: „die wochen
 # kontingent grafik stimmt hier nicht oder? es sind doch bereits 48% vom wochen rythmus vergangen, welcher immer von dienstag
 # 01:00 bis dienstag 01:00 geht“), resetsAt aus kontingent.json, auch nach einem freien Reset
@@ -502,6 +510,19 @@ def wecker():
     return {"schalter": sch, "anstoesse_heute": sum(1 for r in st if r[1] == "anstoss-nachricht"),
             "director_heute": sum(1 for r in st if r[1] in ("director-wecken", "director-meldung")),
             "hinweise_heute": sum(1 for r in st if r[1] in ("schweigen", "spar-hinweis"))}
+
+# Verbrauch je Sitzung und Tag (tests/token-bilanz.py --tag, oben): nur der Stand von heute, nur Zahlen und Sitzungsnamen;
+# schalter = erstes Wort von budget-sperre.txt („scharf“, sonst „trocken“, tests/budget-sperre-hook.sh)
+def verbrauch():
+    v = lies(N + "/budget-sperre.json", True)
+    if not isinstance(v, dict) or v.get("tag") != jetzt_w.strftime("%Y-%m-%d"): return None
+    sch = (lies(N + "/budget-sperre.txt") or "").split()
+    return {"tag": v["tag"], "erstellt": v.get("erstellt"), "anteil": v.get("anteil"), "punkte_tag": v.get("punkte_tag"),
+            "messung_vollstaendig": v.get("messung_vollstaendig"), "von_hand": v.get("von_hand"), "gesperrt": v.get("gesperrt"),
+            "punkte_methode": v.get("punkte_methode"), "neon": v.get("neon"),
+            "schalter": "scharf" if sch and sch[0] == "scharf" else "trocken",
+            "sitzungen": [{k: s.get(k) for k in ("sitzung", "art", "von_hand", "tokens", "punkte", "eigen", "unteragenten")}
+                          for s in v.get("sitzungen") or [] if isinstance(s, dict)]}
 
 def volldampf():
     v = (lies(Q + "/volldampf.txt") or "").strip()
@@ -975,7 +996,7 @@ st = {"stand": iso(JETZT), "agenten": sicher(agenten), "laeufe": sicher(laeufe),
       "kontingent": sicher(kontingent), "schalter": sicher(schalter), "board": sicher(board),
       "rueckmeldungen": sicher(rueckmeldungen), "ci": sicher(ci), "ci_main": sicher(ci_main),
       "github_limit": sicher(github_limit), "drossel": sicher(drossel),
-      "sparmodus_arbeit": sicher(sparmodus_arbeit), "wecker": sicher(wecker),
+      "sparmodus_arbeit": sicher(sparmodus_arbeit), "wecker": sicher(wecker), "verbrauch": sicher(verbrauch),
       "commits": sicher(commits), "zuletzt": sicher(zuletzt)}
 with open(OUT + ".neu", "w", encoding="utf-8") as f: json.dump(st, f, ensure_ascii=False, indent=1)
 os.replace(OUT + ".neu", OUT)

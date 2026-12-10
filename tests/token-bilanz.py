@@ -87,8 +87,31 @@ orga, inspector, comms, neon-board, neon), sonst die Art (jede Laufart einzeln,
 Unteragenten sind dabei), „sonstige“ nur für Unbekanntes; dazu die Vorwoche
 (die N Tage davor).
 
+Verbrauch je Sitzung und Tag in Punkten (Maintainer 8.12.2026 Punkt 1, Wortlaut in
+ENTSCHEIDUNGEN.md: „Alle von Hand geführten Sitzungen zusammen bekommen 5 Punkte am Tag. Ist der
+Anteil verbraucht, antworten sie bis zum nächsten Morgen nur noch mir, geben keine Aufträge weiter,
+starten keine Agenten und werden geleert. Der Leitstand misst das je Sitzung und Tag.“; Regel und
+Zahlen docs/alltagsmodus.md „Wochenbudget und Endspurt“, Anteil aus tests/budget.conf
+ALLTAG_SITZUNGEN / 7). Punkte = Prozentpunkte des Wochenkontingents. Deutung (kein Wortlaut, offen
+beim director): Die Punkte des Tages sind der gemessene Anstieg der Woche in kontingent.json
+(Proben des Leitstands, bei Reset zählt der neue Stand); sie werden nach dem Anteil an den Tokens
+des Tages auf die Sitzungen verteilt (wie die Umrechnung im Fable-Bericht 8.12.2026, Abschnitt f).
+Von Hand geführt: die Arten in HAND_ARTEN; Läufe (Nachtlauf, Tagesroutine, Prüfungen, Rundgang,
+GitHub-Routine, Push, Wecker, Worker) zählen nicht. Tag = lokales Kalenderdatum.
+
 Aufruf:
   tests/token-bilanz.py [--tage N] [--json [DATEI]] [--basis] [--sonstige [ZEILEN]]
+  tests/token-bilanz.py --tag [DATUM] [--kontingent DATEI] [--proben DATEI] [--sperre DATEI]
+                        [--mitschrift DATEI]
+    --tag [DATUM]  Verbrauch je Sitzung an einem Tag (Standard heute) in Tokens und Punkten
+    --kontingent   kontingent.json, aus der ein neuer Messwert an die Proben angehängt wird
+                   (Standard ~/halo-nacht/kontingent.json)
+    --proben       Proben der Woche (TSV: Epoche, Prozent, resetsAt; Standard
+                   ~/halo-nacht/leitstand/kontingent-proben.tsv, 8 Tage)
+    --sperre       Ergebnis als JSON (Standard ~/halo-nacht/budget-sperre.json), liest
+                   tests/budget-sperre-hook.sh
+    --mitschrift   eine Zeile, sobald der Anteil der Sitzungen an einem Tag erstmals verbraucht
+                   ist (Standard ~/halo-nacht/budget-sperre.log)
     --tage N       letzte N Tage inklusive heute (Standard 7)
     --json [DATEI] Zahlen in die JSON-Datei schreiben (Standard
                    ~/halo-aufgaben/token-kennzahlen.json); die Datei hat die
@@ -113,7 +136,16 @@ HOME = os.path.expanduser("~")
 PROJEKTE = os.path.join(HOME, ".claude", "projects")
 LOGS = os.path.join(HOME, "halo-nacht")
 STANDARD_JSON = os.path.join(HOME, "halo-aufgaben", "token-kennzahlen.json")
-LAUFARTEN = ("nachtlauf", "wochenpruefung", "dokupruefung", "rundgang", "github-komm", "push", "wecker")
+LAUFARTEN = ("nachtlauf", "wochenpruefung", "dokupruefung", "rundgang", "github-komm", "push", "wecker", "worker")
+# von Hand geführte Sitzungen (Anteil ALLTAG_SITZUNGEN in tests/budget.conf); Unteragenten zählen zur Hauptsitzung
+HAND_ARTEN = ("neon", "neon-board", "designer", "director", "orga", "inspector", "comms", "sonstige")
+BUDGET_CONF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "budget.conf")
+STANDARD_KONTINGENT = os.path.join(LOGS, "kontingent.json")
+STANDARD_PROBEN = os.path.join(LOGS, "leitstand", "kontingent-proben.tsv")
+STANDARD_SPERRE = os.path.join(LOGS, "budget-sperre.json")
+STANDARD_MITSCHRIFT = os.path.join(LOGS, "budget-sperre.log")
+PROBEN_TAGE = 8
+BASIS_MAX = 2 * 3600   # Probe vor Tagesbeginn gilt als Ausgangswert, wenn sie höchstens 2 h alt ist
 ROLLEN = ("director", "designer", "orga", "inspector", "comms", "tagesroutine", "neon-board", "neon")
 ORDNER_ARTEN = [("halo-designer", "designer"), ("halo-director", "director"), ("halo-orga", "orga"),
                 ("halo-inspector", "inspector"), ("halo-comms", "comms"), ("halo-github", "comms"),
@@ -122,7 +154,7 @@ BOARD_RE = re.compile(r"PVTI_[A-Za-z0-9_-]+")
 TERMIN_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 TOP_AUFGABEN = 15
 ARTEN = ["nachtlauf", "wochenpruefung", "dokupruefung", "rundgang",
-         "github-komm", "neon", "neon-board", "push", "wecker",
+         "github-komm", "worker", "neon", "neon-board", "push", "wecker",
          "designer", "director", "orga", "inspector", "comms", "tagesroutine", "sonstige"]
 FELDER = ["input_tokens", "output_tokens",
           "cache_creation_input_tokens", "cache_read_input_tokens"]
@@ -239,6 +271,9 @@ def sitzung_art(meta, log_arten):
             not erste.strip() or erste.startswith(NEON_ANFAENGE)):
         return "neon"
     ende = cwd.rstrip("/")
+    # Worker des Auslastungswächters (eigener Worktree ~/halo-worker/worker-…): Lauf, keine Sitzung von Hand
+    if "/halo-worker/" in ende + "/":
+        return "worker"
     for suffix, art in ORDNER_ARTEN:
         if ende.endswith(suffix):
             return art
@@ -474,6 +509,196 @@ def bilanz(tage, detail=False):
     return b
 
 
+def anteil_sitzungen_tag(pfad=None):
+    """Anteil aller von Hand geführten Sitzungen je Tag in Punkten: ALLTAG_SITZUNGEN / 7 aus
+    tests/budget.conf (eine Quelle der Zahlen: docs/alltagsmodus.md); nicht lesbar → None."""
+    try:
+        with open(pfad or BUDGET_CONF, encoding="utf-8") as f:
+            for zeile in f:
+                m = re.match(r"ALLTAG_SITZUNGEN=(\d+(?:\.\d+)?)\s*(#.*)?$", zeile.strip())
+                if m:
+                    return float(m.group(1)) / 7
+    except OSError:
+        pass
+    return None
+
+
+def lies_proben(pfad):
+    """Proben der Woche: Liste (Epoche, Prozent, resetsAt), sortiert; kaputte Zeilen zählen nicht."""
+    proben = []
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            for zeile in f:
+                t = zeile.split()
+                try:
+                    proben.append((int(t[0]), float(t[1]), int(t[2])))
+                except (IndexError, ValueError):
+                    continue
+    except OSError:
+        pass
+    return sorted(proben)
+
+
+def probe_anhaengen(kontingent, pfad, jetzt=None):
+    """Neuen Messwert aus kontingent.json (stand, seven_day.utilization, resetsAt) an die Proben
+    anhängen, nur wenn er neuer ist als die letzte Probe; Proben älter als PROBEN_TAGE fallen weg."""
+    try:
+        with open(kontingent, encoding="utf-8") as f:
+            k = json.load(f)
+        w = k["info"]["unifiedWindows"]["seven_day"]
+        stand = datetime.strptime(k["stand"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        neu = (int(stand), round(100 * float(w["utilization"]), 2), int(w["resetsAt"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        neu = None
+    proben = lies_proben(pfad)
+    if neu and (not proben or neu[0] > proben[-1][0]):
+        proben.append(neu)
+    grenze = (jetzt or datetime.now().timestamp()) - PROBEN_TAGE * 86400
+    proben = [p for p in proben if p[0] >= grenze]
+    os.makedirs(os.path.dirname(pfad) or ".", exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(pfad) or ".", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        for p in proben:
+            f.write(f"{p[0]}\t{p[1]}\t{p[2]}\n")
+    os.replace(tmp, pfad)
+    return proben
+
+
+def punkte_zwischen(proben, start, ende):
+    """(Punkte, vollständig): Anstieg der Woche in Prozentpunkten von start bis ende (Epoche).
+    Ausgangswert ist die letzte Probe vor start (höchstens BASIS_MAX alt), sonst die erste Probe im
+    Zeitraum (vollständig = False). Gleiches resetsAt: Anstieg (nie negativ); anderes resetsAt
+    (Reset dazwischen): der neue Stand zählt. Weniger als zwei Proben → (None, False)."""
+    vor = [p for p in proben if start - BASIS_MAX <= p[0] < start]
+    drin = [p for p in proben if start <= p[0] < ende]
+    if not drin:
+        return None, False
+    reihe = vor[-1:] + drin
+    if len(reihe) < 2:
+        return None, False
+    summe_p = 0.0
+    for a, b in zip(reihe, reihe[1:]):
+        summe_p += b[1] if b[2] != a[2] else max(0.0, b[1] - a[1])
+    return round(summe_p, 2), bool(vor)
+
+
+METHODE = ("Schätzung: Punkte des Tages (Anstieg der Woche) nach Token-Anteil auf die Sitzungen verteilt, "
+           "keine Messung je Sitzung")
+
+
+def neon_text(v):
+    n = v.get("neon")
+    if not n:
+        return "neon: keine Tokens"
+    return (f"neon selbst {zahl(n['eigen']['tokens'])} Tokens ({n['eigen']['punkte']} Punkte), beauftragte Agenten "
+            f"{zahl(n['unteragenten']['tokens'])} Tokens ({n['unteragenten']['punkte']} Punkte)")
+
+
+def tag_verbrauch(tag, proben, anteil):
+    """Verbrauch je Sitzung am Tag (JJJJ-MM-TT, lokales Kalenderdatum): Tokens und Punkte.
+    Punkte der Sitzung = Punkte des Tages × Tokens der Sitzung / Tokens aller Sitzungen des Tages
+    (alle Arten, Unteragenten bei ihrer Hauptsitzung). Gesperrt, sobald die Sitzungen von Hand
+    zusammen den Anteil des Tages überschritten haben (über 5, nicht ab 5); nicht messbar → gesperrt None (kein Sperren)."""
+    global NAMEN
+    start = datetime.strptime(tag, "%Y-%m-%d").astimezone()
+    ende = datetime.strptime((start + timedelta(days=1, hours=3)).strftime("%Y-%m-%d"), "%Y-%m-%d").astimezone()
+    log_arten = lauf_sitzungen()
+    metas, antworten = lese_alles(start)
+    metas.pop("_agenten", None)
+    metas.pop("_beschr", None)
+    if NAMEN is None:
+        NAMEN = laufende_namen()
+    arten = {sid: sitzung_art(m, log_arten) for sid, m in metas.items()}
+    namen = {sid: sitzung_name(m.get("titel") or NAMEN.get(sid), arten[sid]) for sid, m in metas.items()}
+    je = {}   # Sitzungsname → [Art, Tokens, davon Unteragenten]
+    for _aus, zeit, _modell, u, sid, unter, _pfad in antworten.values():
+        try:
+            lokal = datetime.fromisoformat(zeit.replace("Z", "+00:00")).astimezone()
+        except ValueError:
+            continue
+        if not (start <= lokal < ende):
+            continue
+        art = arten.get(sid, "sonstige")
+        e = je.setdefault(namen.get(sid, art), [art, 0, 0])
+        e[1] += sum(u.values())
+        if unter:
+            e[2] += sum(u.values())
+    punkte_tag, voll = punkte_zwischen(proben, start.timestamp(), ende.timestamp())
+    tokens_tag = sum(e[1] for e in je.values())
+
+    def punkte(n):
+        if punkte_tag is None or not tokens_tag:
+            return None
+        return round(punkte_tag * n / tokens_tag, 2)
+    # je Sitzung getrennt: Sitzung selbst (eigen) und von ihr beauftragte Agenten (unteragenten; director 10.12.2026)
+    sitzungen = [{"sitzung": name, "art": e[0], "von_hand": e[0] in HAND_ARTEN,
+                  "tokens": e[1], "punkte": punkte(e[1]),
+                  "eigen": {"tokens": e[1] - e[2], "punkte": punkte(e[1] - e[2])},
+                  "unteragenten": {"tokens": e[2], "punkte": punkte(e[2])}}
+                 for name, e in sorted(je.items(), key=lambda x: (-x[1][1], x[0]))]
+    neon = next((x for x in sitzungen if x["sitzung"] == "neon"), None)
+    hand_tokens = sum(s["tokens"] for s in sitzungen if s["von_hand"])
+    hand_punkte = punkte(hand_tokens) if tokens_tag else (0.0 if punkte_tag is not None else None)
+    # „über 5 Punkte“ (termine.txt, director 10.12.2026): gesperrt erst über dem Anteil
+    gesperrt = None if hand_punkte is None or anteil is None else hand_punkte > anteil
+    return {"tag": tag, "erstellt": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "anteil": None if anteil is None else round(anteil, 2),
+            "punkte_tag": punkte_tag, "messung_vollstaendig": voll, "tokens_tag": tokens_tag,
+            "punkte_methode": METHODE,
+            "neon": {"eigen": neon["eigen"], "unteragenten": neon["unteragenten"]} if neon else None,
+            "von_hand": {"tokens": hand_tokens, "punkte": hand_punkte},
+            "gesperrt": gesperrt, "sitzungen": sitzungen}
+
+
+def schreibe_sperre(pfad, v, mitschrift=None):
+    """Ergebnis atomar schreiben; Mitschrift eine Zeile, wenn der Anteil an diesem Tag erstmals
+    verbraucht ist (vorheriger Stand desselben Tages nicht gesperrt)."""
+    vorher = {}
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            vorher = json.load(f)
+    except (OSError, ValueError):
+        pass
+    erstmals = v.get("gesperrt") is True and not (
+        isinstance(vorher, dict) and vorher.get("tag") == v["tag"] and vorher.get("gesperrt") is True)
+    os.makedirs(os.path.dirname(pfad) or ".", exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(pfad) or ".", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(v, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    os.replace(tmp, pfad)
+    # Trockenlauf-Mitschrift: je Stunde eine Zeile mit dem Stand (neon selbst und beauftragte Agenten getrennt)
+    if mitschrift and v.get("punkte_tag") is not None and not (
+            isinstance(vorher, dict) and str(vorher.get("erstellt"))[:13] == str(v["erstellt"])[:13]):
+        with open(mitschrift, "a", encoding="utf-8") as f:
+            f.write(f"{v['erstellt']} Stand {v['tag']}: Tag {v['punkte_tag']} Punkte, Sitzungen von Hand "
+                    f"{zahl(v['von_hand']['tokens'])} Tokens ({v['von_hand']['punkte']} von {v['anteil']} Punkten), "
+                    f"gesperrt {'ja' if v['gesperrt'] else 'nein'}; {neon_text(v)}; {METHODE}\n")
+    if erstmals and mitschrift:
+        with open(mitschrift, "a", encoding="utf-8") as f:
+            f.write(f"{v['erstellt']} Anteil der Sitzungen verbraucht: {v['von_hand']['punkte']} von "
+                    f"{v['anteil']} Punkten am {v['tag']} (Tag {v['punkte_tag']} Punkte); {neon_text(v)}; "
+                    f"{METHODE}\n")
+    return erstmals
+
+
+def tabelle_tag(v):
+    """Liste Sitzung | Art | von Hand | Tokens | Punkte des Tages (nur Zahlen)."""
+    p = v["punkte_tag"]
+    print(f"Verbrauch {v['tag']}: Tag {'nicht messbar' if p is None else str(p) + ' Punkte'}"
+          f"{'' if v['messung_vollstaendig'] else ' (ohne Ausgangswert vor Tagesbeginn)'}, "
+          f"Sitzungen von Hand {v['von_hand']['punkte']} von {v['anteil']} Punkten, "
+          f"gesperrt: {'nicht messbar' if v['gesperrt'] is None else ('ja' if v['gesperrt'] else 'nein')}")
+    print(neon_text(v) + "; " + METHODE)
+    kopf = ["Sitzung", "Art", "von Hand", "Tokens", "davon Agenten", "Punkte (geschätzt)"]
+    tab = [[s["sitzung"], s["art"], "ja" if s["von_hand"] else "nein", zahl(s["tokens"]),
+            zahl(s["unteragenten"]["tokens"]),
+            "-" if s["punkte"] is None else f"{s['punkte']:.2f}"] for s in v["sitzungen"]]
+    breiten = [max(len(r[i]) for r in [kopf] + tab) for i in range(len(kopf))]
+    for r in [kopf] + tab:
+        print("  ".join(c.ljust(breiten[i]) if i < 3 else c.rjust(breiten[i]) for i, c in enumerate(r)))
+
+
 def tabelle_sonstige(b, n):
     """Art „sonstige“ nach Arbeitsordner und Sitzungstitel (Ausgabe-Tokens)."""
     zeilen = b.get("_sonstige") or []
@@ -600,7 +825,25 @@ def main():
     p.add_argument("--basis", action="store_true", help="mit --json: Abschnitt „basis“ schreiben")
     p.add_argument("--sonstige", nargs="?", const=15, type=int, metavar="ZEILEN",
                    help="Art „sonstige“ nach Ordner und Titel aufschlüsseln (Standard 15 Zeilen)")
+    p.add_argument("--tag", nargs="?", const="heute", metavar="DATUM",
+                   help="Verbrauch je Sitzung an einem Tag in Tokens und Punkten (Standard heute)")
+    p.add_argument("--kontingent", default=STANDARD_KONTINGENT, metavar="DATEI")
+    p.add_argument("--proben", default=STANDARD_PROBEN, metavar="DATEI")
+    p.add_argument("--sperre", default=STANDARD_SPERRE, metavar="DATEI")
+    p.add_argument("--mitschrift", default=STANDARD_MITSCHRIFT, metavar="DATEI")
     a = p.parse_args()
+    if a.tag:
+        tag = datetime.now().strftime("%Y-%m-%d") if a.tag == "heute" else a.tag
+        try:
+            datetime.strptime(tag, "%Y-%m-%d")
+        except ValueError:
+            p.error("--tag braucht JJJJ-MM-TT")
+        proben = probe_anhaengen(os.path.expanduser(a.kontingent), os.path.expanduser(a.proben))
+        v = tag_verbrauch(tag, proben, anteil_sitzungen_tag())
+        tabelle_tag(v)
+        if tag == datetime.now().strftime("%Y-%m-%d"):
+            schreibe_sperre(os.path.expanduser(a.sperre), v, os.path.expanduser(a.mitschrift))
+        return
     if a.tage < 1:
         p.error("--tage muss mindestens 1 sein")
     if a.basis and not a.json:

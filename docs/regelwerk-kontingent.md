@@ -35,6 +35,9 @@ Prozentpunkte des Wochenkontingents („alle Modelle“). Bei Widerspruch gilt d
 1. **Pause** in `~/halo-nacht/pausen.txt` (je Routine, mit Ablauf).
 2. **Zeitregeln**: Push-Sperre 01:30–09:00, ab 00:00 kein Code-Push, Nachtlauf-Schutz (kein Worker-Testbeginn 01:10–01:45), Zeitfenster der Tagesroutine.
 3. **Belegt** (`belegt()`): CI auf dem Runner, Testlauf, Marionette-Port, Windows-VM, release.sh/publish.sh, andere Sitzung.
+   Tagesroutine und Sitzungen-Leeren prüfen seit 10.12.2026 nur den Mac mini selbst (`mac_belegt` bzw. `BELEGT_OHNE_SITZUNG=1`):
+   eine andere Sitzung, die nur im Repo arbeitet, hält sie nicht auf; vor jedem eigenen Testlauf prüft die Tagesroutine mit
+   `tests/mac-frei.zsh`, ob der Mac mini frei ist (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`).
    **Vorrang des Zwischen-Release** (neon-Auftrag #48, 19.11.2026; Anlass: 3.33.0 wartete über 60 Minuten auf „belegt“, weil
    Worker und Tagesroutine laufend neue Testläufe begannen): Hat der Zwischen-Release-Wächter einen fälligen grünen Stand und
    ist neon belegt, schreibt er `~/halo-nacht/zwischen-faellig.txt` (je Takt erneuert, auch während des ganzen Release-Laufs;

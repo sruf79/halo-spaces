@@ -150,6 +150,9 @@ pause_setzen() {   # <Routine> <bis ISO-Zeit mit Zone> <Grund>
 # Termine mit fester Uhrzeit (Vorschlag Tagesliste, Stufe 1; Maintainer 1.12.2026: „Ja ja“): ~/halo-nacht/termine.txt,
 # eine Zeile je Termin, Felder mit Tab:
 #   <Zeit mit Zone wie in pausen.txt> <wer (Sitzung oder Routine)> <was (ein Satz)> <Quelle> <Status>
+# Wer nennt immer die Sitzung, die AUSFÜHRT, nicht die beauftragende; der Auftraggeber steht in der Quelle (Maintainer 10.12.2026,
+# ENTSCHEIDUNGEN.md). Sieht der Text nach neon aus (Bau, Kopie, Release, Test, Merge, Push), Wer ist aber nicht neon, warnt
+# termin_eintragen und der Wecker meldet es; reine Prüf-/Lesezeilen (Gegenlesen, nur lesend, Prüfen, Vorlegen) nicht.
 # Status: „offen“, „erledigt hh:mm“ (Wiener Zeit) oder „entfällt <Grund>“. Sitzungen außerhalb von neon tragen über
 # einen Auftrag an neon ein. Der Morgenbrief nennt, was seit dem letzten Brief offen blieb. Kein Claude, keine Meldung.
 #   termin_eintragen <Zeit> <wer> <was> <Quelle>   gleiche Zeit + wer + was steht schon da: nur Hinweis, Exitcode 0
@@ -210,6 +213,10 @@ if modus == "eintragen":
         t = felder(z)
         if t and zeit(t[0]) == zeit(a[0]) and t[1] == a[1] and t[2] == a[2]:
             print("Termin schon eingetragen: %s (%s)" % (zeigen(t), t[4])); sys.exit(0)
+    # Wer = ausführende Sitzung (Maintainer 10.12.2026): Text nach neon, Wer ≠ neon → Warnung (Zeile wird trotzdem eingetragen)
+    import re
+    if a[1].strip().lower() != "neon" and re.search(r"\b(bau|bauen|engineer-lauf|kopie|kopien|release|tests?|merge|push)\b", a[2], re.I) and not re.search(r"gegenlesen|nur lesend|prüf|vorleg|\blesen\b", a[2], re.I):
+        print("Warnung: Text sieht nach neon aus (Bau, Kopie, Release, Test, Merge, Push), Wer ist aber „%s“; Wer nennt die ausführende Sitzung, der Auftraggeber gehört in die Quelle (Wecker meldet die Zeile an neon und director)" % a[1], file=sys.stderr)
     os.makedirs(os.path.dirname(os.path.abspath(datei)), exist_ok=True)
     # fehlt am Ende der Datei das Zeilenende, vorher ergänzen (sonst klebt die neue Zeile an die letzte)
     try:
@@ -1047,10 +1054,17 @@ BELEGT_CI_MUSTER='actions-runner/bin[^/ ]*/Runner\.Worker'
 # ein Release aus einer laufenden neon-Runde immer an sich selbst („Claude-Sitzung 904fd5df arbeitet gerade am Repo“,
 # Freigabe des Maintainers 1.12.2026); nur über aufrufende_sitzung belegt, alle fremden Sitzungen und alle Prozess-,
 # Port-, VM- und Release-Sperren unten bleiben unverändert.
+# BELEGT_OHNE_SITZUNG=1: andere Claude-Sitzungen (aktive_sitzung) zählen nicht, nur die harten Signale des Mac mini
+# (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md „Sitzung im Repo hält Tagesroutine und Sitzungen-Leeren nicht mehr auf“;
+# Fable-Bericht ~/halo-berichte/2026-12-09-fable-tagesroutine-mac-belegt.md Abschnitt 12). Nur für Teile, die in eigenem
+# Ordner arbeiten (mac_belegt: Tagesroutine, Frei-Prüfung tests/mac-frei.zsh; Sitzungen leeren); Nachtlauf, Release,
+# Rundgang, Doku- und Wochenprüfung rufen belegt ohne den Schalter auf und bleiben bei einer Sitzung im Repo gesperrt.
 belegt() {
   local s a=
-  [[ $1 == --ohne-aufrufer ]] && a=$(aufrufende_sitzung)
-  s=$(aktive_sitzung $a) && { print "Claude-Sitzung ${s[1,8]} arbeitet gerade am Repo"; return 0 }
+  if [[ -z $BELEGT_OHNE_SITZUNG ]]; then
+    [[ $1 == --ohne-aufrufer ]] && a=$(aufrufende_sitzung)
+    s=$(aktive_sitzung $a) && { print "Claude-Sitzung ${s[1,8]} arbeitet gerade am Repo"; return 0 }
+  fi
   pgrep -f -- "$BELEGT_CI_MUSTER" >/dev/null && { print "CI-Lauf auf dem GitHub-Runner"; return 0 }
   # nur echte Prozesse am Anfang der Befehlszeile, nicht Auftragstexte laufender claude -p-Sitzungen (Worker,
   # Tagesroutine): die nennen „tests/halo_test.py“ und „release.sh“ und hielten sonst Nachtlauf und Testsperre an (17.11.2026)
@@ -1068,6 +1082,24 @@ belegt() {
   [[ -z $REST_MITNEHMEN && -z $BELEGT_OHNE_REPO && -n $(git -C $REPO status --porcelain --untracked-files=no 2>/dev/null) ]] \
     && { print "ungespeicherte Änderungen in $REPO (eine andere Sitzung arbeitet)"; return 0 }
   return 1
+}
+
+# mac_belegt [<Nacht-Ordner>] – ist der Mac mini selbst belegt? Gibt den Grund aus (Rückgabe 0 = belegt, 1 = frei).
+# Harte Signale: Nachtlauf, Wochen-, Doku-Prüfung und Design-Rundgang (lebende Sperrdatei im Nacht-Ordner, Standard
+# ~/halo-nacht), dazu belegt() ohne Sitzungsprüfung und ohne Ungespeichertes in $REPO (CI auf dem Runner, Testlauf,
+# Thunderbird mit Marionette, Ports, Windows-VM, release.sh/publish.sh). Eine andere Sitzung, die nur im Repo arbeitet,
+# zählt nicht (Maintainer 9.12.2026). Nutzer: belegt_tag der Tagesroutine und die Frei-Prüfung tests/mac-frei.zsh vor
+# jedem eigenen Testlauf der Tagesroutine.
+# Werktags zählt die Doku-Prüfung nicht: sie läuft dann nur vorgezogen, von der Tagesroutine im Hintergrund gestartet,
+# liest nur und testet nichts; die Tagesroutine wartet nicht auf sie (director 10.12.2026, doku_vorziehen in
+# vorpruefung.zsh). Samstags (LaunchAgent 08:00) zählt sie wie bisher. Probe: HALO_WOCHENTAG (1–7).
+mac_belegt() {
+  local l n=${1:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} wt=${HALO_WOCHENTAG:-$(date +%u)}
+  for l in lauf:Nachtlauf woche:Wochenprüfung doku:Doku-Prüfung rundgang:Design-Rundgang; do
+    [[ $l == doku:* && $wt != 6 ]] && continue
+    [[ -e $n/${l%%:*}.lock ]] && kill -0 $(<$n/${l%%:*}.lock) 2>/dev/null && { print "${l#*:} läuft oder wartet"; return 0 }
+  done
+  BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt
 }
 
 # Verwaiste Test-Thunderbird beenden und alte Testprofile löschen, ohne Rückfrage (Maintainer 25.11.2026: „Nein ich kann
@@ -1334,6 +1366,12 @@ for z in lies(e.get("W_TERMINE")):
     try: zt = dt.datetime.fromisoformat(t[0]).astimezone(W)
     except ValueError: unlesbar.append((z, "Zeit nicht lesbar")); continue
     termine.append((zt, t))
+# Wer = ausführende Sitzung (Maintainer 10.12.2026): Text nach neon (Bau, Kopie, Release, Test, Merge, Push), Wer ≠ neon → Fehler;
+# reine Prüf-/Lesezeilen nicht. Gleiche Muster in TERMINE_PY (Warnung beim Eintragen).
+BAU = re.compile(r"\b(bau|bauen|engineer-lauf|kopie|kopien|release|tests?|merge|push)\b", re.I)
+LESE = re.compile(r"gegenlesen|nur lesend|prüf|vorleg|\blesen\b", re.I)
+def neon_artig(t): return t[1].strip().lower() != "neon" and bool(BAU.search(t[2])) and not LESE.search(t[2])
+SITZUNGEN = ("director", "designer", "orga", "inspector", "comms", "neon-board", "dashboard")
 def schl(zt, t): return hashlib.sha1((t[0] + "|" + t[1] + "|" + t[2]).encode()).hexdigest()[:10]
 def zeile(zt, t): return "- %s %s: %s" % (zt.strftime("%H:%M"), t[1], t[2][:300])
 # Unlesbare Terminzeilen: höchstens einmal je Zeile und Tag an neon (kein iPhone), der Leser läuft weiter
@@ -1342,6 +1380,15 @@ for z, grund in unlesbar:
     if not hat("termin-unlesbar", k):
         vermerk("termin-unlesbar", k)
         aus.append(("neon", "Wecker (Leitstand) %s: Zeile in termine.txt unlesbar (%s) und übergangen: %s" % (hm, grund, z.replace("\t", " | ")[:200])))
+# Wer ≠ neon, Text nach neon: einmal je Zeile sofort an neon und director; der Anstoß an neon folgt unten wie für Wer neon
+def alle0(art, k): return [s for s in stand + neu if len(s) >= 4 and s[1] == art and s[2] == k]
+for zt, t in sorted(termine, key=lambda x: x[0]):
+    if t[4] != "offen" or not neon_artig(t): continue
+    k = schl(zt, t)
+    if alle0("wer-falsch", k): continue
+    vermerk("wer-falsch", k)
+    _txt = "Wecker (Leitstand) %s: Termin mit falschem Wer: Text nach neon (Bau, Kopie, Release, Test, Merge oder Push), Wer aber %s. Wer nennt die ausführende Sitzung, der Auftraggeber steht in der Quelle. neon wird trotzdem angestoßen; bitte Zeile korrigieren (Wer neon):\n%s [Quelle %s]" % (hm, t[1], zeile(zt, t), t[3])
+    aus += [("neon", _txt), ("director", _txt)]
 # A: jeder offene neon-Termin wird zu seiner Zeit direkt in neons tmux-Fenster getippt (termine.txt wird bei jedem
 # Prüfschritt neu gelesen, nur „offen“ zählt), auch im Nachtlauf. Fällig: Terminzeit erreicht, höchstens 24 Std. alt.
 #   neon frei (W_NEON_MIN Minuten) → tippen, fertig (Vermerk „anstoss“).
@@ -1359,7 +1406,7 @@ probe = tag >= "2026-12-03"
 ruhe_rel = "" if nacht else ("Release läuft" if e.get("W_RELEASE") == "1" else
     "Tag-Release-Fenster" if probe and 12 * 60 + 45 <= minute < 16 * 60 and e.get("W_TR_ENDE") != "1" else "")
 for zt, t in sorted(termine, key=lambda x: x[0]):
-    if t[4] != "offen" or t[1].strip().lower() != "neon" or not (zt <= jetzt and jetzt - zt <= dt.timedelta(hours=24)): continue
+    if t[4] != "offen" or not (t[1].strip().lower() == "neon" or neon_artig(t)) or not (zt <= jetzt and jetzt - zt <= dt.timedelta(hours=24)): continue
     k = schl(zt, t)
     if alle("anstoss", k) or alle("director-meldung", k): continue
     vers = sorted(alle("anstoss-blind", k) + alle("anstoss-belegt", k), key=wann)
@@ -1378,6 +1425,19 @@ for zt, t in sorted(termine, key=lambda x: x[0]):
     vermerk("anstoss" if frei else "anstoss-blind", k)
     vermerk("anstoss-nachricht", str(len(hat("anstoss-nachricht")) + 1))
     aus.append(("tmux", "Wecker %s, Termin %s (Anstoß %d/3%s): %s [Quelle %s]. Erledigen und abhaken (termin_abhaken %s); nicht ausführbar → termin verschieben mit neuer Uhrzeit und Grund statt offen lassen: termin_abhaken %s \"entfällt verschoben auf <neue Zeit>: <Grund>\" und termin_eintragen <neue Zeit mit Zone> neon \"<Text>\" <Quelle>. Den Nachtlauf nicht behindern, ab 00:00 kein Push mit Codeänderung." % (hm, zt.strftime("%d.%m. %H:%M"), len(vers) + 1, "" if frei else ", Zustand von neon unbekannt", " ".join(t[2].split())[:300], t[3], t[0], t[0])))
+# Überfällig für alle: Termin mit anderer Sitzung als Wer, über 15 Min. offen (tagsüber), einmal als Anstoß an diese Sitzung
+# (Zustellung über an_neon mit Ziel = Wer; Routinen und maintainer sind keine Sitzungen: nur Protokollzeile)
+for zt, t in sorted(termine, key=lambda x: x[0]):
+    w = t[1].strip().lower()
+    if t[4] != "offen" or w == "neon" or neon_artig(t) or nacht or not (dt.timedelta(minutes=15) <= jetzt - zt <= dt.timedelta(hours=24)): continue
+    k = schl(zt, t)
+    if alle0("anstoss-fremd", k): continue
+    vermerk("anstoss-fremd", k)
+    if w in SITZUNGEN:
+        aus.append(("log", "Anstoß an %s: Termin %s seit über 15 Min. offen: %s" % (w, zt.strftime("%d.%m. %H:%M"), " ".join(t[2].split())[:80])))
+        aus.append((w, "Wecker (Leitstand) %s: Termin %s ist seit über 15 Minuten offen: %s [Quelle %s]. Erledigen und abhaken (termin_abhaken %s) oder mit neuer Uhrzeit und Grund verschieben (termin_abhaken %s \"entfällt verschoben auf <neue Zeit>: <Grund>\" und termin_eintragen)." % (hm, zt.strftime("%d.%m. %H:%M"), " ".join(t[2].split())[:300], t[3], t[0], t[0])))
+    else:
+        aus.append(("log", "Kein Anstoß an %s (keine Sitzung): Termin %s seit über 15 Min. offen: %s" % (w, zt.strftime("%d.%m. %H:%M"), " ".join(t[2].split())[:80])))
 # B: director wecken
 for zeit_b, zweck in (("09:40", "Abgleich Übergabe und Tagesplan"), ("14:00", "Tag-Release und Zugesagtes passiert?"), ("20:30", "Abendstand und Übergabe")):
     if 0 <= minute - hhmm(zeit_b) < 30 and not hat("director-wecken", zeit_b):

@@ -845,7 +845,9 @@ class EnhancerKalender {
       let at = place(panel.__mcHeight || 360);
       panel.__mcPlaced = at;
       tipAt(at);
-      panel.style.opacity = "0";
+      // (!important: Thunderbirds Einblend-Animation des Fensters (animate="open") überstimmt ein einfaches
+      // „opacity: 0“, das Fenster war dann schon mit der geschätzten Höhe sichtbar und sprang nachträglich)
+      panel.style.setProperty("opacity", "0", "important");
       const reveal = () => panel.style.removeProperty("opacity");
       let reopened = false;
       panel.__mcReplace = event => {

@@ -15789,8 +15789,6 @@ def server_checks(m, results):
                                      f"Date: Tue, 17 Nov 2026 1{i}:00:00 +0100\nMessage-ID: <srv-arch-neu-{i}@example.invalid>\n\nNeu.\n")
                 res["second"] = m.js(run_js)
                 res["third"] = m.js(run_js)
-                time.sleep(3.5)  # (Fehlersuche, wird entfernt: Messung nach „Ordner geladen“)
-                res["diag"] = m.js("return w.__mcArchiveDiag?.() || null;")
             finally:
                 m.js(cleanup_js)
             first, second, third, wiz = res.get("first") or {}, res.get("second") or {}, res.get("third") or {}, res.get("wizard") or {}

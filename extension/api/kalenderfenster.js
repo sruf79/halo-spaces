@@ -845,8 +845,15 @@ class EnhancerKalender {
       let at = place(panel.__mcHeight || 360);
       panel.__mcPlaced = at;
       tipAt(at);
-      panel.style.opacity = "0";
-      const reveal = () => panel.style.removeProperty("opacity");
+      // (unsichtbar heißt wirklich unsichtbar: Thunderbirds Panel überblendet opacity mit einer Transition und
+      // „animate=open“ setzt opacity 1, ein einfaches „opacity: 0“ blendete von der alten Deckkraft aus und
+      // zeigte das Fenster kurz an der geschätzten Stelle; darum !important und ohne Transition)
+      panel.style.setProperty("opacity", "0", "important");
+      panel.style.setProperty("transition", "none", "important");
+      const reveal = () => {
+        panel.style.removeProperty("transition");
+        panel.style.removeProperty("opacity");
+      };
       let reopened = false;
       panel.__mcReplace = event => {
         if (event && event.target != panel) {

@@ -1516,7 +1516,14 @@ const ArchiveAccount = {
         folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
           OnStartRunningUrl() {},
           OnStopRunningUrl(url, exitCode) {
-            done(Components.isSuccessCode(exitCode));
+            if (!Components.isSuccessCode(exitCode)) {
+              done(false);
+              return;
+            }
+            // Das Ende des Abrufs kommt vor den Kopfzeilen im Ordner (gemessen in der ESR 153: 50 bis 600 ms davor, die
+            // erste Runde sah dann einen leeren Posteingang und kopierte nichts): auf „FolderLoaded“ warten, höchstens
+            // 3 s, denn die Meldung bleibt manchmal aus
+            win.setTimeout(() => done(true), 3000);
           },
         });
       } catch {

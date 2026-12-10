@@ -83,22 +83,17 @@ HALO_WECKER_RELEASE=1 wecker_pruefen $T; HALO_WECKER_RELEASE=1 HALO_JETZT=2026-1
 pruefe "Release läuft: kein Anstoß, einmal „wartet: Release läuft“ im Protokoll" '(( $(tippzahl) == 0 && $(zahl "wartet: Release läuft") == 1 ))'
 HALO_JETZT=2026-12-05T10:35+01:00 wecker_pruefen $T
 pruefe "Release fertig: Anstoß folgt" '(( $(tippzahl) == 1 )) && [[ $(tail -1 $T/n/wecker.log) == *"nach dem Release"* ]]'
-neu 2026-12-07T13:00+01:00
-termin_eintragen 2026-12-07T12:50+01:00 neon "mittags" Plan >/dev/null
+# Kein Haltegrund mehr: das Tag-Release-Fenster 12:45-16:00 allein (10.12.2026); nur ein laufendes Release hält zurück
+neu 2026-12-10T12:46+01:00
+termin_eintragen 2026-12-10T12:45+01:00 neon "Kontingent-Bericht" Plan >/dev/null
 wecker_pruefen $T
-pruefe "Probetag 12:45 bis Ende Tag-Release: kein Anstoß" '(( $(tippzahl) == 0 ))'
-: > $T/n/2026-12-07-tag-release.erg
-wecker_pruefen $T
-pruefe "Probetag nach dem Tag-Release (Ergebnisdatei): Anstoß" '(( $(tippzahl) == 1 ))'
-
-# Tag-Release-Fenster gilt auch nach der Probe (ab 10.12. dauerhaft)
-neu 2026-12-10T13:00+01:00
-termin_eintragen 2026-12-10T12:50+01:00 neon "mittags" Plan >/dev/null
-wecker_pruefen $T
-pruefe "10.12. 12:45 bis Ende Tag-Release: kein Anstoß (dauerhaft)" '(( $(tippzahl) == 0 ))'
-: > $T/n/2026-12-10-tag-release.erg
-wecker_pruefen $T
-pruefe "10.12. nach dem Tag-Release (Ergebnisdatei): Anstoß" '(( $(tippzahl) == 1 ))'
+pruefe "12:45 im Fenster, kein Release: Anstoß, nicht „wartet“" '(( $(tippzahl) == 1 && $(zahl "wartet") == 0 )) && grep -q "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv'
+neu 2026-12-10T12:46+01:00
+termin_eintragen 2026-12-10T12:45+01:00 neon "Kontingent-Bericht" Plan >/dev/null
+HALO_WECKER_RELEASE=1 wecker_pruefen $T
+pruefe "12:45 im Fenster, Release läuft: wartet" '(( $(tippzahl) == 0 && $(zahl "wartet: Release läuft") == 1 ))'
+HALO_JETZT=2026-12-10T12:51+01:00 wecker_pruefen $T
+pruefe "Release endet im Fenster (kein Ergebnisdatei): nächster Lauf stößt sofort an" '(( $(tippzahl) == 1 )) && grep -q "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv'
 
 # neon beschäftigt: nicht in die Warteschlange tippen, warten bis frei
 neu 2026-12-05T10:00+01:00

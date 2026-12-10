@@ -68,7 +68,7 @@ Letzte Prüfung: 2026-12-10T08:11Z (Test): #10 offen
 - #13 ERLEDIGT 1.12.2026 (nutzer): erledigt
 - #14 (nutzer): wartet auf Antwort
 - #15 (GESCHLOSSEN 26.11. wegen Inaktivität) (nutzer)
-- #16 (nutzer): Nachfrage gepostet
+- #16 (nutzer): Nachfrage gepostet, danach lange Geschichte mit vielen Einzelheiten, die niemand mehr braucht, Ende
 - #17 (nutzer): Nachfrage gepostet
 - #99 (nutzer): Tippfehler
 - Übrige ältere Fäden (#18): nur im Archiv
@@ -91,7 +91,8 @@ S=$T/a/github-komm-stand.schatten.md F=$T/a/komm-funde.md
 pruefe "#10 completed, Fixed in 3.37.0, Release da, kein offener Eintrag → ERLEDIGT mit Beleg" \
   'zeile "- #10 ERLEDIGT 23.11.2026 (automatisch, Fixed in 3.37.0, Release v3.37.0, Board archiviert …ILCWs, kein offener Board-Eintrag); bisher: (nutzer, Kürzel): Eintrag ILCWs, Nächstes: auf Release warten" $S'
 pruefe "#16 Inaktivität (Schließtext von sruf79) → ERLEDIGT, Datum in Wiener Zeit" \
-  'zeile "- #16 ERLEDIGT 4.12.2026 (automatisch, wegen Inaktivität geschlossen, kein offener Board-Eintrag); bisher: (nutzer): Nachfrage gepostet" $S'
+  'zeile "- #16 ERLEDIGT 4.12.2026 (automatisch, wegen Inaktivität geschlossen, kein offener Board-Eintrag); bisher: (nutzer): Nachfrage gepostet, danach lange Geschichte mit vielen Einzelheiten, d" $S && ! zeile "niemand mehr" $S'
+pruefe "Zeilenformat: alter Text auf höchstens 80 Zeichen gekürzt" '[[ $(grep -F -- "- #16 ERLEDIGT" $S | sed "s/.*; bisher: //") == "(nutzer): Nachfrage gepostet, danach lange Geschichte mit vielen Einzelheiten, d" ]]'
 pruefe "#11 Fixed in ohne Release → FUND" 'zeile "FUND #11:" $F && zeile "kein Release v9.9.9" $F'
 pruefe "#12 offener Board-Eintrag → FUND" 'zeile "FUND #12:" $F && zeile "offener Board-Eintrag verweist noch auf GitHub #12" $F'
 pruefe "#13 ERLEDIGT im Stand, Issue offen → FUND" 'zeile "FUND #13: Stand sagt erledigt" $F'
@@ -154,7 +155,8 @@ pruefe "nur lesende gh-Aufrufe (issue list, release list, api …/comments)" \
 mkdir -p $T/v; cp $HIER/github-vorpruefung.sh $T/v/
 cat > $T/v/aufz.sh <<'ENDE'
 print -r -- "$*" >> ${0:A:h}/aufz.log
-[[ -r ${0:A:h}/aufz.rc ]] && { print "STAND-ABGLEICH x: 1 Fund(e)"; print "FEHLER Probe"; exit $(<${0:A:h}/aufz.rc) }
+[[ -r ${0:A:h}/aufz.rc ]] && { rc=$(<${0:A:h}/aufz.rc); print "STAND-ABGLEICH x: 1 Fund(e)"
+  (( rc == 1 )) && print "FUND #12: auf GitHub geschlossen, offener Board-Eintrag" || print "FEHLER Probe"; exit $rc }
 print "STAND-ABGLEICH x: 0 Fund(e)"; exit 0
 ENDE
 neu
@@ -168,7 +170,12 @@ vp --trocken
 pruefe "Vorprüfung --trocken mit Schalterdatei: Abgleich nur anzeigen" '[[ $(<$T/v/aufz.log) == --anzeigen ]]'
 rm -f $T/komm-abgleich.scharf
 print 1 > $T/v/aufz.rc; vp
-pruefe "Vorprüfung: Funde des Abgleichs sind Hinweis, kein Fund (weckt nicht)" '(( VRC == 0 )) && grep -q "Hinweis: STAND-ABGLEICH x: 1 Fund(e)" $T/vaus'
+pruefe "Vorprüfung trocken: Funde des Abgleichs sind Hinweis, wecken nicht" '(( VRC == 0 )) && grep -q "^NICHTS NEU" $T/vaus && grep -q "Hinweis: STAND-ABGLEICH x: 1 Fund(e)" $T/vaus'
+touch $T/komm-abgleich.scharf; vp
+pruefe "Vorprüfung scharf: Fund des Abgleichs weckt (NEU, Exitcode 1)" '(( VRC == 1 )) && grep -q "^NEU seit .*: 1 Fund(e)" $T/vaus && grep -q "^Stand-Abgleich: FUND #12:" $T/vaus'
+rm -f $T/v/aufz.rc; vp
+pruefe "Vorprüfung scharf ohne Fund: wie bisher NICHTS NEU" '(( VRC == 0 )) && grep -q "^NICHTS NEU" $T/vaus && ! grep -q "Stand-Abgleich" $T/vaus'
+rm -f $T/komm-abgleich.scharf
 print 2 > $T/v/aufz.rc; vp
 pruefe "Vorprüfung: Fehler des Abgleichs ist Hinweis, kein Fund" '(( VRC == 0 )) && grep -q "Stand-Abgleich nicht möglich (FEHLER Probe)" $T/vaus'
 pruefe "Vorprüfung: Stand unberührt, nur lesende gh-Aufrufe" 'cmp -s $STAND $T/stand.orig && [[ ! -e $T/schreib.log ]]'

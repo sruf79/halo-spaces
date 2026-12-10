@@ -157,8 +157,9 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   Ausreißern bzw. neu nicht erreichten Oberflächen; Doku-Prüfung
   (Stand `~/halo-aufgaben/doku-pruefung.stand`) nur bei geänderten `.md` oder geänderten
   Skripten, die eine `.md` nennt, mit Abgleich gegen alle `.md` auf Widersprüche,
-  und als Vollprüfung am ersten Samstag im Monat bzw. mit `~/halo-nacht/DOKU-VOLL`
-  (Ergänzung vom selben Tag, Wortlaut in `ENTSCHEIDUNGEN.md`; Regeln = Deutung der Sitzung
+  und als Vollprüfung am ersten Samstag im Monat bzw. mit `~/halo-nacht/DOKU-VOLL`,
+  werktags nur vorgezogen bei mehr als 150 neuen Zeilen in `AGENTS.md` oder `ENTSCHEIDUNGEN.md`
+  (Maintainer 9.12.2026) (Ergänzung vom selben Tag, Wortlaut in `ENTSCHEIDUNGEN.md`; Regeln = Deutung der Sitzung
   global.design.comparison, `tests/MAC-MINI.md` Abschnitt 16);
   GitHub-Kommunikation nur bei Neuem von anderen seit „Letzte Prüfung“ (dazu fällige Nachfragen bzw.
   wegen Inaktivität geschlossene Issues aus `tests/inaktivitaet.sh`, das die Vorprüfung aufruft und das
@@ -166,7 +167,7 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   übersprungener Lauf schreibt `ÜBERSPRUNGEN <Routine> <Grund>` ins Protokoll und in
   `~/halo-nacht/uebersprungen.log`, ohne Push aufs iPhone; die Wochenprüfung zählt
   diese Zeilen. Modelle: Sonnet mit niedriger Reasoning-Stufe (`--model sonnet
-  --effort low`; die Vollprüfung der Doku läuft mit Opus `--effort medium`, `tests/wochenpruefung.sh`) für die Auswertung des Rundgangs, die Doku-Prüfung, neon-board
+  --effort low`; die Doku-Prüfung läuft seit 9.12.2026 mit Fable, `tests/wochenpruefung.sh`) für die Auswertung des Rundgangs, neon-board
   und die Unteragenten von neon sowie für die GitHub-Kommunikation (Einstellung in
   der Desktop-App, Schritte `tests/MAC-MINI.md` Abschnitt 17a); Opus bleibt für
   Nachtlauf und Wochenprüfung, Haiku für `push()`. Gesamtübersicht (je Thema eine Wahrheit, 9.11.2026):
@@ -219,12 +220,13 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   die Wirkung an der Kennzahl; wirkt es nicht, empfiehlt sie die Rücknahme. Release-Sperre,
   `if:`-Bedingungen der Mac-Jobs und Freigaberegeln bleiben ohnehin unangetastet. Bericht
   `~/halo-berichte/<datum>-wochenpruefung.md`. `tests/MAC-MINI.md` Abschnitt 15.
-- **Doku-Prüfung:** samstags 08:00 (wartet ebenso bis 09:15 auf den
-  Nachtlauf) prüft `tests/wochenpruefung.sh --doku` alle `.md`-Dateien auf
+- **Doku-Prüfung:** samstags 08:00, werktags 08:00 nur vorgezogen bei mehr als
+  150 neuen Zeilen in `AGENTS.md` oder `ENTSCHEIDUNGEN.md` (wartet ebenso bis 09:15 auf den
+  Nachtlauf), prüft `tests/wochenpruefung.sh --doku` mit Fable die `.md`-Dateien auf
   Widersprüche, Veraltetes, Doppeltes, Unklares und Abweichungen vom Code
-  (Kennzahlen in `~/halo-aufgaben/doku-kennzahlen.json`), korrigiert
-  eindeutige Fakten selbst und legt echte Widersprüche und Regeländerungen
-  nur als „Doku: …“ mit „Wartet auf OK“ an. Bericht
+  (Kennzahlen in `~/halo-aufgaben/doku-kennzahlen.json`), berichtigt
+  reine Sachfehler selbst (ein Commit je Lauf mit Liste) und meldet Widersprüche
+  zwischen Regeln und alles mit Ermessen als Bericht an den director (Maintainer 9.12.2026). Bericht
   `~/halo-berichte/<datum>-dokupruefung.md`. `tests/MAC-MINI.md` Abschnitt 16.
 - **Design-Rundgang** (Entscheidung des Maintainers vom 5.11.2026; seit 13.11.2026 vom Maintainer auf weiteres pausiert, `pausen.txt`):
   samstags 22:15 (wartet auf Nachtlauf, Doku-Prüfung und CI, spätester

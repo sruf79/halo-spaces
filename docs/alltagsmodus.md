@@ -109,6 +109,24 @@ Punkte = Prozentpunkte des Wochenkontingents. Maschinenlesbare Kopie für den Mo
 Gemessen wird je Sitzung und Tag im Leitstand (orga). Nach einer Woche stellt der director die Zahlen nach (Punkt 1;
 Ausnahme von „Regeln ändern“ auf seiner Karte, nur diese Zahlen, Wortlaut der neuen Zahlen in `ENTSCHEIDUNGEN.md`).
 
+**Messung und Sperre der Sitzungen (gebaut 10.12.2026, Sperre im Trockenlauf).** Der Leitstand (`tests/leitstand-status.zsh`,
+alle 5 Minuten) ruft `tests/token-bilanz.py --tag` auf: Wochenstand aus `kontingent.json` als Probe in
+`~/halo-nacht/leitstand/kontingent-proben.tsv` (8 Tage), Ergebnis `~/halo-nacht/budget-sperre.json` und Feld `verbrauch` in
+`status.json` (Tokens und Punkte je Sitzung, Sitzungen von Hand zusammen, gesperrt ja/nein; nur Zahlen und Sitzungsnamen).
+Deutung (kein Wortlaut, Frage an den director offen): Punkte des Tages = Anstieg der Woche vom letzten Stand vor Mitternacht
+(höchstens 2 h alt) bis jetzt, bei einem Reset zählt der neue Stand; verteilt nach dem Anteil an allen Tokens des Tages auf
+neon (Unteragenten bei ihrer Hauptsitzung), wie die Umrechnung im Fable-Bericht 8.12.2026. Von Hand: neon, neon-board,
+director, designer, orga, inspector, comms und „sonstige“; Nachtlauf, Tagesroutine, Prüfungen, Rundgang, GitHub-Routine,
+Push, Wecker und Worker nicht. Tag = Kalenderdatum (Wiener Zeit), die Sperre endet um 00:00. Gesperrt, sobald die Sitzungen von
+Hand zusammen den Tagesanteil (`ALLTAG_SITZUNGEN` / 7 aus `tests/budget.conf`) erreicht haben; nicht messbar (weniger als zwei
+Proben am Tag) heißt nicht gesperrt. Durchsetzung: `tests/budget-sperre-hook.sh` (PreToolUse für Agent/Task, SendMessage und
+send_message: Exitcode 2; UserPromptSubmit: Hinweis „nur dem Maintainer antworten“); Läufe mit `HALO_LAUF` nie. Schalter
+`~/halo-nacht/budget-sperre.txt` (erstes Wort `scharf`), sonst Trockenlauf: nichts gesperrt, Mitschrift „TROCKEN würde sperren …“
+in `~/halo-nacht/budget-sperre.log`, dort auch je Tag eine Zeile beim ersten Verbrauch. Scharf nur mit Satz des Maintainers;
+dazu gehören die Kopie `~/.config/halo-spaces/leitstand-status.zsh` und der Eintrag des Hooks in die Einstellungen der
+Sitzungen von Hand. Das Leeren gesperrter Sitzungen ist nicht gebaut (`tests/sitzungen-leeren.sh` ist selbst noch nicht
+scharf). Logik-Prüfungen: `python3 tests/budget_sperre_test.py`, `zsh tests/leitstand_status_test.zsh`.
+
 **Endspurt (Punkt 3).** Jede Woche gilt: Ziel sind 99 % am Dienstag um 00:00. Satz zu h aus
 `~/halo-berichte/2026-12-08-fable-mehr-fixes.md`, wörtlich: „Jede Woche gilt: Ziel ist 99 % des Wochenkontingents am
 Dienstag um 00:00. Ab Sonntag 18:00 prüft der 24-h-Ablauf stündlich ohne Claude, ob das erreicht wird. Fehlt etwas,
@@ -128,9 +146,8 @@ Probetagen 12:00 bis Ende Tag-Release, Sa ab 20:30 wegen des Design-Rundgangs); 
 `tests/sparmodus-arbeit.zsh`, Prüfungen `tests/wecker_test.zsh`, `tests/sparmodus_arbeit_test.zsh`); montags Reserve 1
 im Sparmodus der Tagesroutine und Standard `SPAR_MODELL` sonnet, `SPAR_MAX_EINTRAEGE_TAG` 5 (`tests/tagesroutine.sh`,
 Prüfung `tests/tagesroutine_test.zsh`; wirkt auf neon erst, wenn `~/.config/halo-spaces/tagesroutine.conf` dort nicht
-mehr haiku bzw. 1 setzt); Anteile in `tests/budget.conf` und Morgenbrief-Zeile. Noch nicht gebaut (bis dahin gilt die
-Regel für die Sitzungen und Läufe selbst): Messung je Sitzung und Tag im Leitstand und die Sperre der Sitzungen bei
-verbrauchtem Anteil; Vorschau ab So 18:00, Endspurt am Montag mit mehreren Agenten und Stopp bei 98/99 %; Aufruf der
+mehr haiku bzw. 1 setzt); Anteile in `tests/budget.conf` und Morgenbrief-Zeile. Messung je Sitzung und Tag und Sperre (Trockenlauf) seit 10.12.2026, siehe oben. Noch nicht gebaut (bis dahin gilt
+die Regel für die Sitzungen und Läufe selbst): scharfe Sperre und Leeren gesperrter Sitzungen; Vorschau ab So 18:00, Endspurt am Montag mit mehreren Agenten und Stopp bei 98/99 %; Aufruf der
 Sparmodus-Arbeit außerhalb der Tagesroutine (nachts und 22:00 bis 00:40); Wiederholung flackernder Prüfungen auf dem Mac
 und in der Windows-VM, volle Läufe aller offenen Prüfzweige und scharfe Bildrundgänge; Sparmodus der Tagesroutine auch
 mehr als `SPAR_MAX` über dem Soll (das Skript wartet dort noch).

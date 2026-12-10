@@ -924,10 +924,12 @@ pruefe_laeufe() {
     '<key>StartCalendarInterval</key>
   <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>' \
     wochenpruefung "sonntags 08:00, Berichte in ~/halo-berichte"
+  # täglich 08:00: samstags immer, sonst nur vorgezogen bei mehr als 150 neuen Zeilen in AGENTS.md oder
+  # ENTSCHEIDUNGEN.md (Maintainer 9.12.2026; Entscheidung im Skript, vorpruefung.zsh doku_geaendert)
   pruefe_agent "Doku-Prüfung" at.halo-spaces.dokupruefung wochenpruefung.sh $HOME/Library/Logs/halo-dokupruefung.log \
     '<key>StartCalendarInterval</key>
-  <dict><key>Weekday</key><integer>6</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>' \
-    dokupruefung "samstags 08:00, alle .md-Dateien, Berichte in ~/halo-berichte" --doku
+  <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>' \
+    dokupruefung "täglich 08:00 (Lauf samstags oder vorgezogen bei +150 Zeilen AGENTS.md/ENTSCHEIDUNGEN.md), Fable, Berichte in ~/halo-berichte" --doku
   pruefe_agent "Tagesroutine" at.halo-spaces.tagesroutine tagesroutine.sh $HOME/Library/Logs/halo-tagesroutine.log \
     '<key>StartCalendarInterval</key>
   <array>'"$(for t in 1 2 3 4 5 6 0; do print -n "<dict><key>Weekday</key><integer>$t</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>45</integer></dict>"; done)"'</array>' \

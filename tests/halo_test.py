@@ -15745,6 +15745,8 @@ def server_checks(m, results):
             run_js = r"""
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const server = MailServices.accounts.getAccount("%s").incomingServer, root = server.rootFolder;
+              // (Fehlersuche: Stand der Quelle vor dem Lauf, nur in der Meldung)
+              const pre = root.subFolders.map(f => [f.name, f.getTotalMessages(false), f.getFlag(Ci.nsMsgFolderFlags.ImapNoselect)]);
               const job = await w.__mcArchiveAccount(server);
               const local = MailServices.accounts.localFoldersServer.rootFolder;
               const target = local.subFolders.find(f => f.name.startsWith(server.prettyName) && f.name != server.prettyName);
@@ -15754,7 +15756,7 @@ def server_checks(m, results):
               const book = MailServices.ab.directories.find(d => d.dirName == name && d.dirType == Ci.nsIAbManager.JS_DIRECTORY_TYPE);
               const calendar = cal.manager.getCalendars().find(c => c.name == name && c.type == "storage");
               const events = calendar ? await calendar.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null) : [];
-              return { copied: job?.copied, skipped: job?.skipped, contacts: job?.contacts, events: job?.events, failed: job?.failed,
+              return { pre, copied: job?.copied, skipped: job?.skipped, contacts: job?.contacts, events: job?.events, failed: job?.failed,
                 inbox: inbox ? ids(inbox) : null, archive: Object.fromEntries((target?.subFolders || []).map(f => [f.name, f.getTotalMessages(false)])),
                 cards: book ? book.childCards.map(c => c.displayName).sort() : null, titles: events.map(e => e.title) };""" % key
             wizard_js = r"""

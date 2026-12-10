@@ -13,6 +13,9 @@
 # Auffälligkeit, die länger dauert als das Lesefenster (31 Tage) oder deren erste Protokolle gelöscht sind, bleibt
 # „bekannt“; verschwindet sie und kommt wieder, ist sie neu. „# OFFEN“: neu, aber nicht mehr in den 10 Zeilen, gilt
 # deshalb trotz „zugestellt“ nicht als gemeldet.
+# Schalter scharf (Datei ~/halo-nacht/protokollblick.scharf, fehlt = aus) und Wecken von orga liegen beim Aufrufer
+# (tests/morgenbrief.sh); dieses Skript weckt nie. „erkannt“ = Tag, an dem die Schwelle erreicht ist, „seit“ = erster Tag
+# der Serie, beide stehen in jeder Zeile (Entscheidung orga 10.12.2026).
 # Zum Proben: HALO_PB_NACHT (Ordner der Protokolle), HALO_PB_AUSGABE (Ausgabedatei), HALO_PB_HEUTE (JJJJ-MM-TT).
 # Test: zsh tests/protokollblick_test.zsh
 emulate -L zsh
@@ -96,17 +99,35 @@ def lauf_merken(dienst, d, null, beispiel):
     laeufe.setdefault(dienst, []).append((d, null, beispiel.strip()))
     zaehl[(d, dienst, "null" if null else "lauf")] = zaehl.get((d, dienst, "null" if null else "lauf"), 0) + 1
 
-# 1) Leitstand: eine Datei, nur Zeilen mit Zeitstempel. Zeilen ohne Zeitstempel (fatal:/error: von git/gh) bekommen
-#    keinen eigenen Schlüssel: ihre Folge steht in der nächsten Zeile mit Zeitstempel („Quelle nicht lesbar: …“).
+# 1) Leitstand: eine Datei. Zeilen mit Zeitstempel und „nicht lesbar“, „FEHLER“ oder „WARNUNG“; dazu Zeilen ohne
+#    Zeitstempel, die mit „fatal:“ beginnen (git; Fehlerzeile laut Fable 27.11., Entscheidung orga 10.12.2026). Sie
+#    stehen vor der Zeile mit Zeitstempel, die ihre Folge nennt, und bekommen deren Datum; am Dateiende das Datum der
+#    letzten Änderung der Datei. Andere Zeilen ohne Zeitstempel (error:, gh, Hinweise von git) zählen nicht.
 LS_FEHLER = re.compile(r"nicht lesbar|FEHLER|WARNUNG")
-for z in lesen(os.path.join(NACHT, "leitstand", "leitstand.log")):
+LS_PFAD = os.path.join(NACHT, "leitstand", "leitstand.log")
+offen = []
+for z in lesen(LS_PFAD):
     m = TS.match(z)
-    if m and LS_FEHLER.search(z):
-        try:
-            d = date.fromisoformat(m.group(1))
-        except ValueError:
-            continue
+    if not m:
+        if z.startswith("fatal:"):
+            offen.append(z)
+        continue
+    try:
+        d = date.fromisoformat(m.group(1))
+    except ValueError:
+        continue
+    for f in offen:
+        fehler_merken("Leitstand", d, f[:ZEILE_MAX])
+    offen = []
+    if LS_FEHLER.search(z):
         fehler_merken("Leitstand", d, z[:ZEILE_MAX])
+if offen:
+    try:
+        d = date.fromtimestamp(os.path.getmtime(LS_PFAD))
+    except OSError:
+        d = HEUTE
+    for f in offen:
+        fehler_merken("Leitstand", d, f[:ZEILE_MAX])
 bremse()
 
 # 2) Morgenbrief: <D>-morgenbrief.log. Arbeit = Zeile „Brief [“ (nicht Wochenende, nicht pausiert); Ergebnis = gesendet.

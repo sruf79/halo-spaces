@@ -684,13 +684,17 @@ verlangt: nicht ausführbar → Termin mit neuer Uhrzeit und Grund verschieben (
 und `termin_eintragen`), nicht offen lassen. **Wer = ausführende Sitzung** (Maintainer 10.12.2026, `ENTSCHEIDUNGEN.md`): Wer nennt nie die beauftragende Sitzung (die steht in der Quelle); eine offene Zeile mit Text nach neon (Bau, Kopie, Release, Test, Merge, Push) und Wer ≠ neon meldet der Wecker einmal an neon und director und stößt neon trotzdem an, `termin_eintragen` warnt; Prüf-/Lesezeilen nicht. Jeder andere Termin mit Sitzung als Wer, der über 15 Minuten offen ist (09:00–21:30), geht einmal als Anstoß an diese Sitzung (Zustellung `an_neon`, kein tmux-Fenster), Protokollzeile „Anstoß an <Wer>“. Weckrufe des directors, Schweige-Wächter und Sparmodus-Hinweis wie bisher
 (diese mit Ruhe 21:30–09:00). Prüfen: `zsh tests/wecker_test.zsh` (tmux-Attrappe über `HALO_TMUX`).
 
-## Protokollblick (`tests/protokollblick.zsh`, gebaut 10.12.2026, noch nicht eingebunden)
+## Protokollblick (`tests/protokollblick.zsh`, gebaut 10.12.2026, Trockenlauf)
 
 Punkt 17, Auftrag #86 (Entscheidung Fable 27.11.2026, `~/halo-berichte/2026-11-27-orga-protokollblick.md`; Entwurf orga
-`~/halo-orga/protokollblick-zaehlskript-entwurf.md`). Zählt ohne Modell und ohne Netz die Protokolle von orga (Leitstand,
-Morgenbrief, Aufräumen der Nacht, Aufräumen nach dem Release, Auslastung): dieselbe Fehlerzeile an drei Kalendertagen in
-Folge, oder drei Läufe in Folge mit Ergebnis 0 trotz Arbeit. Schreibt nur `~/halo-nacht/protokollblick.txt` (oben höchstens
-10 Zeilen, darunter die Merkliste als `#`-Zeilen), Exitcode 0 nichts Neues, 3 neu, sonst Fehler; meldet nichts selbst.
-Rückblick nur auf den Bildschirm: `zsh tests/protokollblick.zsh rueckblick <JJJJ-MM-TT>`. Prüfen:
-`zsh tests/protokollblick_test.zsh`. Aufruf aus `tests/morgenbrief.sh`, Schalter scharf und Kopie nach `~/.config/halo-spaces`
-fehlen noch (Trockenlauf und Urteil von orga zuerst, Termine in `termine.txt`); die Kartenzeile von orga erst, wenn scharf.
+`~/halo-orga/protokollblick-zaehlskript-entwurf.md`; offene Punkte entschieden von orga 10.12.2026). Zählt ohne Modell und
+ohne Netz die Protokolle von orga (Leitstand samt „fatal:“-Zeilen von git, Morgenbrief, Aufräumen der Nacht, Aufräumen nach
+dem Release, Auslastung): dieselbe Fehlerzeile an drei Kalendertagen in Folge, oder drei Läufe in Folge mit Ergebnis 0 trotz
+Arbeit. Jede Zeile nennt „seit“ (erster Tag der Serie) und „erkannt“ (Tag, an dem die Schwelle erreicht ist). Schreibt nur
+`~/halo-nacht/protokollblick.txt` (oben höchstens 10 Zeilen, darunter die Merkliste als `#`-Zeilen; „zugestellt <Datum>“
+hängt der Aufrufer an), Exitcode 0 nichts Neues, 3 neu, sonst Fehler; meldet nichts selbst. Aufruf genau einmal in
+`tests/morgenbrief.sh` vor allen Ausgängen des Briefs (Grenze 10 s, Fehler nur als Protokollzeile und an neon). Schalter
+`~/halo-nacht/protokollblick.scharf`: fehlt er, nur die Protokollzeile „Protokollblick (Trockenlauf)“; liegt er, weckt der
+Brief bei Neuem orga (`an_neon`). Den Schalter legt neon erst nach dem Urteil von orga an; die Kartenzeile von orga erst, wenn
+scharf. Rückblick nur auf den Bildschirm: `zsh tests/protokollblick.zsh rueckblick <JJJJ-MM-TT>`. Prüfen:
+`zsh tests/protokollblick_test.zsh`, Aufruf im Brief in `zsh tests/morgenbrief_test.zsh`.

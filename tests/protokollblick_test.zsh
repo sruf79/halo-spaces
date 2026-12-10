@@ -24,7 +24,7 @@ kopf() { [[ $(head -1 $AUS) == *": $1 neu, $2 bekannt" ]] }
 neu_anlegen
 ls_fehler 2026-11-19 "Quelle nicht lesbar: commits.json"
 ls_fehler 2026-11-19 "Quelle nicht lesbar: commits.json (fetch)" 5
-print -r -- "fatal: ambiguous argument 'origin/main': unknown revision" >> $N/leitstand/leitstand.log
+print -r -- "error connecting to api.github.com" >> $N/leitstand/leitstand.log
 ls_fehler 2026-11-20 "Quelle nicht lesbar: commits.json"
 lauf 2026-11-20
 ok "Fehler an 2 Tagen: Exitcode 0, 0 neu" '(( RC == 0 )) && kopf 0 0'
@@ -34,7 +34,7 @@ lauf 2026-11-21
 ok "Fehler am 3. Tag (Klammer-Zusatz am Ende gleich): Exitcode 3, 1 neu" '(( RC == 3 )) && kopf 1 0'
 ok "Meldezeile nennt Dienst, Zeichen, seit, erkannt, Beispiel" \
   'grep -qx "NEU Leitstand | Fehler 3 Tage | seit 19.11. | erkannt 21.11. | 2026-11-19 10:00:00 Quelle nicht lesbar: commits.json" $AUS'
-ok "Zeile ohne Zeitstempel (fatal:) bekommt keinen eigenen Schlüssel" '[[ $(grep -c "^# NEU" $AUS) == 1 ]] && ! grep -q fatal $AUS'
+ok "Zeile ohne Zeitstempel, die nicht mit fatal: beginnt, zählt nicht" '[[ $(grep -c "^# NEU" $AUS) == 1 ]] && ! grep -q "error connecting" $AUS'
 ok "Bildschirm nur Kopfzeile" '[[ $(<$T/out.txt) == "Protokollblick 21.11.2026: 1 neu, 0 bekannt" ]]'
 zugestellt 2026-11-21
 ls_fehler 2026-11-22 "Quelle nicht lesbar: commits.json"
@@ -56,6 +56,28 @@ zugestellt 2026-11-28
 ls_fehler 2026-11-29 "Quelle nicht lesbar: ci.json"
 lauf 2026-11-29
 ok "andere Fehlerzeile an einem Tag: zählt getrennt, alte bleibt bekannt" '(( RC == 0 )) && kopf 0 1'
+
+# --- Fall 1b: „fatal:“ ohne Zeitstempel zählt als Fehlerzeile (Entscheidung orga 10.12.2026), Datum der Folgezeile ---
+neu_anlegen
+L=$N/leitstand/leitstand.log
+for d in 2026-11-19 2026-11-20; do
+  print -r -- "fatal: ambiguous argument 'origin/main': unknown revision or path not in the working tree." >> $L
+  print -r -- "Use '--' to separate paths from revisions, like this:" >> $L
+  ls_fehler $d "Kein Fehlertext"
+done
+lauf 2026-11-20
+ok "fatal: an 2 Tagen: keine Meldung" '(( RC == 0 )) && kopf 0 0'
+print -r -- "fatal: ambiguous argument 'origin/main': unknown revision or path not in the working tree." >> $L
+ls_fehler 2026-11-21 "Kein Fehlertext"
+lauf 2026-11-21
+ok "fatal: am 3. Tag (Datum der folgenden Zeile mit Zeitstempel): Meldung" \
+  '(( RC == 3 )) && kopf 1 0 && grep -q "^NEU Leitstand | Fehler 3 Tage | seit 19.11. | erkannt 21.11. | fatal: ambiguous argument" $AUS && ! grep -q "Use .--" $AUS'
+neu_anlegen
+for d in 2026-11-19 2026-11-20; do print -r -- "fatal: unable to access x: Could not resolve host" >> $L; ls_fehler $d "ok"; done
+print -r -- "fatal: unable to access x: Could not resolve host" >> $L
+touch -t 202611211200 $L
+lauf 2026-11-21
+ok "fatal: am Dateiende ohne Folgezeile: Datum der letzten Änderung" '(( RC == 3 )) && grep -q "erkannt 21.11. | fatal: unable to access" $AUS'
 
 # --- Fall 2: Aufräumen der Nacht, Läufe statt Tage ---
 neu_anlegen

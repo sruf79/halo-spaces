@@ -6938,16 +6938,36 @@ function markCollectedRows(doc, books) {
   return hide;
 }
 
-// Schon beim Aufbau der Seite (DOMContentLoaded, die Zeilen stehen dann) markieren, nicht erst mit
+// Schon beim Aufbau der Seite markieren, sobald die Liste der Adressbücher steht, nicht erst mit
 // hookCollectedAddresses beim Nachlauf nach dem Laden – sonst stand die Zeile beim ersten Öffnen im ersten Bild mit
 // Thunderbirds Adressbuch-Symbol da und verschwand nach rund 80 ms (gemessen). Neue Zeilen bis dahin ebenso; danach
-// übernimmt der Beobachter von hookCollectedAddresses
+// übernimmt der Beobachter von hookCollectedAddresses. Aufgerufen beim Einfügen des Dokuments (noch ohne Liste):
+// Thunderbird legt die Zeilen schon beim Einlesen an (ab-tree-listbox), DOMContentLoaded kommt erst nach den
+// Modul-Skripten der Seite – dazwischen kann ein Bild gezeichnet werden (CI Mac 9.12.2026 Lauf 48222439256: Zeile
+// „Collected Addresses“ 533 ms sichtbar)
 function markCollectedEarly(cw) {
   const doc = cw.document;
   const books = doc.getElementById("books");
-  if (!books || books.__mcCollected) {
+  if (!books) {
+    // Liste noch nicht eingelesen: warten, bis sie da ist (Beobachter-Rückruf vor dem nächsten Bild)
+    if (!doc.documentElement || doc.__mcCollectedWait) {
+      return;
+    }
+    doc.__mcCollectedWait = true;
+    const wait = new cw.MutationObserver(() => {
+      if (doc.getElementById("books")) {
+        wait.disconnect();
+        markCollectedEarly(cw);
+      }
+    });
+    wait.observe(doc, { childList: true, subtree: true });
+    cw.addEventListener("DOMContentLoaded", () => wait.disconnect(), { once: true });
     return;
   }
+  if (books.__mcCollected || books.__mcCollectedEarly) {
+    return;
+  }
+  books.__mcCollectedEarly = true;
   // ebenso das ausgeblendete persönliche Adressbuch (hookPersonalBook markiert sonst erst im Nachlauf, die Zeile stand
   // beim ersten Öffnen bis zu 700 ms mit Thunderbirds Symbol da, gemessen); Auswahl und Menü bleiben dort
   const markEarly = () => {
@@ -9201,13 +9221,11 @@ class CardEnhancer {
           }
           // Adressbuch: „Collected Addresses“ gleich beim Aufbau ausblenden (markCollectedEarly)
           if (url.startsWith("about:addressbook") && win) {
-            win.addEventListener("DOMContentLoaded", () => {
-              try {
-                markCollectedEarly(win);
-              } catch (e) {
-                log("collected addresses error", e);
-              }
-            }, { once: true });
+            try {
+              markCollectedEarly(win);
+            } catch (e) {
+              log("collected addresses error", e);
+            }
           }
           if (/^about:(3pane|message)/.test(url) && win) {
             win.addEventListener("DOMContentLoaded", () => {

@@ -564,9 +564,10 @@ kj() { print -r -- "{\"stand\": \"$1\", \"info\": {\"unifiedWindows\": {\"five_h
 # echt [<termine.txt-Vorlage>]: Lauf ohne --trocken am Dienstag 17.11. 08:30 in frischem Nacht-Ordner
 echt() {
   rm -rf $T/echt-nacht; mkdir -p $T/echt-nacht; [[ -n $1 ]] && cp $1 $T/echt-nacht/termine.txt
+  [[ -n $ECHT_NACHT_VORLAGE ]] && cp -R $ECHT_NACHT_VORLAGE/. $T/echt-nacht/   # Protokollblick: Protokolle, Schalter
   : > $T/aufrufe.log; rm -f $T/echt-berichte/2026-11-17-bericht.md $T/echt-berichte/2026-11-17-bericht.md.neu
   HOME=$T/home HALO_PUSH_TROCKEN=1 HALO_UEBERSPRUNGEN_LOG=/dev/null HALO_HANDELN_LOG=$T/echt-handeln.log \
-  HALO_JETZT=$DI HALO_MB_BERICHTE=$T/echt-berichte HALO_MB_NACHT=$T/echt-nacht HALO_MB_HANDELN=$T/echt-nacht/handeln.log \
+  HALO_JETZT=${ECHT_JETZT:-$DI} HALO_MB_BERICHTE=$T/echt-berichte HALO_MB_NACHT=$T/echt-nacht HALO_MB_HANDELN=$T/echt-nacht/handeln.log \
   HALO_BNR_ZWEIFEL=$T/kein-zweifel.md HALO_ABN_FRAGEN=$T/keine-fragen.md HALO_ABN_REST=$T/kein-rest.md HALO_AUF_FRAGEN=$T/keine-auf-fragen.md \
   HALO_PAUSEN_DATEI=$T/keine-pausen.txt HALO_VOLLDAMPF_DATEI=$T/kein-volldampf.txt HALO_VOLLDAMPF_BEENDET=$T/vd-beendet.txt \
   HALO_WOCHENANKER=$T/echt-anker.txt HALO_KONTINGENT_JSON=$T/kontingent-echt.json HALO_TAGESROUTINE_CONF=$T/leer.conf \
@@ -590,4 +591,46 @@ pruefe "Vorprüfung ohne --trocken, Grund d: Bericht, Meldung [handeln], Protoko
 kj 2026-11-17T07:50:00+0100
 A=$(echt)
 pruefe "Vorprüfung ohne --trocken: kontingent.json älter als 25 Min. – wie bisher kontingent.sh (claude -p)" 'grep -q "^claude -p ok" $T/aufrufe.log'
+
+# --- Protokollblick (Punkt 17; Entscheidung orga 10.12.2026): genau ein Aufruf vor allen Ausgängen, ohne Modell, Fehler
+# ändern Brief und Vorprüfung nie. Läufe ohne --trocken (push und an_neon trocken), Protokolle im Wegwerf-Ordner.
+kj 2026-11-17T08:20:00+0100
+pbzeilen() { elog | grep -cE "Protokollblick|PROTOKOLLBLICK" }
+ohne_pb() { elog | grep -vE "Protokollblick|PROTOKOLLBLICK" | cut -c21- }   # Protokoll ohne Zeitstempel und ohne Protokollblick
+A=$(echt); RC_OK=$?; A_OK=$A; L_OK=$(ohne_pb)
+pruefe "Protokollblick, Tag ohne Brief: genau eine Zeile, vor der Vorprüfung, Ausgabedatei geschrieben" \
+  '[[ $(pbzeilen) == 1 ]] && elog | grep -q "Protokollblick: Protokollblick 17.11.2026: 0 neu, 0 bekannt" && [[ $(elog | grep -nE "Protokollblick|Vorprüfung: kein Brief" | cut -d: -f1 | head -1) == $(elog | grep -n "Protokollblick" | cut -d: -f1) ]] && [[ -s $T/echt-nacht/protokollblick.txt ]]'
+A=$(echt $T/termine-echt.txt); RC_BRIEF=$?; A_BRIEF=$A; L_BRIEF=$(ohne_pb); cp $T/echt-berichte/2026-11-17-bericht.md $T/pb-bericht-ok.md 2>/dev/null
+pruefe "Protokollblick, Tag mit Brief: genau eine Zeile, Brief wie sonst" '[[ $(pbzeilen) == 1 ]] && elog | grep -q "Vorprüfung: Brief nötig: d klasse-c" && print -r -- $A | grep -q "^TROCKEN: push \[handeln\]"'
+cp $T/nl-ruhig.md $T/echt-berichte/2026-11-15-nachtlauf.md
+A=$(ECHT_JETZT=2026-11-15T08:30:00+01:00 echt); RC_WE=$?
+pruefe "Protokollblick, Wochenende: genau eine Zeile, Datum Sonntag, Exitcode 0" '(( RC_WE == 0 )) && [[ $(pbzeilen) == 1 ]] && elog | grep -q "Protokollblick 15.11.2026: "'
+rm -f $T/echt-berichte/2026-11-15-nachtlauf.md
+# drei Tage derselbe Fehler im Leitstand: neu (Exitcode 3)
+mkdir -p $T/pb-vorlage/leitstand
+for d in 15 16 17; do print -r -- "2026-11-$d 08:00:00 Quelle nicht lesbar: commits.json" >> $T/pb-vorlage/leitstand/leitstand.log; done
+A=$(ECHT_NACHT_VORLAGE=$T/pb-vorlage echt)
+pruefe "Protokollblick neu, Schalter fehlt: nur Zeile „Trockenlauf“, niemand geweckt, kein „zugestellt“" \
+  'elog | grep -q "Protokollblick (Trockenlauf): Protokollblick 17.11.2026: 1 neu" && ! grep -q "^zugestellt" $T/echt-nacht/protokollblick.txt && ! grep -q "^claude .*-p" $T/aufrufe.log'
+: > $T/pb-vorlage/protokollblick.scharf
+A=$(ECHT_NACHT_VORLAGE=$T/pb-vorlage echt)
+pruefe "Protokollblick neu, Schalter scharf: orga geweckt (an_neon trocken), „zugestellt 2026-11-17“ angehängt" \
+  'elog | grep -q "Protokollblick: Protokollblick 17.11.2026: 1 neu, 0 bekannt; an orga zugestellt" && [[ $(tail -1 $T/echt-nacht/protokollblick.txt) == "zugestellt 2026-11-17" ]]'
+rm -rf $T/pb-vorlage
+# Fehler im Aufruf (Exitcode 1, Exitcode 2, hängt): Ausgang, Bildschirm, Bericht und übriges Protokoll unverändert
+print -r -- 'print kaputt; exit 1' > $T/pb-1.zsh; print -r -- 'exit 2' > $T/pb-2.zsh; print -r -- 'sleep 30' > $T/pb-haengt.zsh
+for f in 1 2 haengt; do
+  S0=$SECONDS
+  A=$(HALO_MB_PB_SKRIPT=$T/pb-$f.zsh HALO_MB_PB_SEK=2 echt); RC=$?; DAUER=$(( SECONDS - S0 ))
+  pruefe "Protokollblick-Fehler ($f), Tag ohne Brief: Exitcode, Bildschirm und Protokoll wie ohne Fehler, eine Fehlerzeile" \
+    '(( RC == RC_OK )) && [[ $A == $A_OK && $(ohne_pb) == $L_OK && $(pbzeilen) == 1 ]] && elog | grep -q "PROTOKOLLBLICK-FEHLER rc=" && [[ ! -e $T/echt-berichte/2026-11-17-bericht.md ]]'
+  A=$(HALO_MB_PB_SKRIPT=$T/pb-$f.zsh HALO_MB_PB_SEK=2 echt $T/termine-echt.txt); RC=$?
+  pruefe "Protokollblick-Fehler ($f), Tag mit Brief: Brief, Bericht und Protokoll unverändert" \
+    '(( RC == RC_BRIEF )) && [[ $A == $A_BRIEF && $(ohne_pb) == $L_BRIEF ]] && cmp -s $T/echt-berichte/2026-11-17-bericht.md $T/pb-bericht-ok.md'
+done
+pruefe "Protokollblick hängt: nach der Grenze abgebrochen (Exitcode 142), Brief läuft weiter" 'elog | grep -q "PROTOKOLLBLICK-FEHLER rc=142" && (( DAUER < 20 ))'
+A=$(HALO_MB_PB_SKRIPT=$T/gibt-es-nicht.zsh echt); RC=$?
+pruefe "Protokollblick-Skript fehlt: Fehlerzeile, Ausgang unverändert" '(( RC == RC_OK )) && [[ $A == $A_OK ]] && elog | grep -q "PROTOKOLLBLICK-FEHLER rc="'
+A=$(lauf $DI $T/pb-trocken.md)
+pruefe "Protokollblick: im Trockenlauf des Briefs kein Aufruf (nichts in ~/halo-nacht)" '! print -r -- $A | grep -q Protokollblick && [[ ! -e $T/nacht/protokollblick.txt && ! -e $T/home/halo-nacht/protokollblick.txt ]]'
 exit $FEHLER

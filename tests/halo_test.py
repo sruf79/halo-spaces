@@ -21248,6 +21248,16 @@ def run_checks(m, version, profile, results):
                  {"type": "pointerMove", "x": 1, "y": 420, "origin": "viewport", "duration": 30}])
             res = m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(500);
               const a3 = tm.currentAbout3Pane, fp = a3.document.getElementById("folderPane"), dpr = w.devicePixelRatio;
+              // Die Leiste der Ordnerliste (über dem Inhalt, GitHub #76) blendet beim Einblenden der schwebenden Fläche
+              // kurz ein, wenn die Ordnerliste länger als die Fläche ist und gescrollt war; ihr Griff liegt dann auf den
+              // gemessenen Punkten vor dem Rand (Linux-CI nach vielen Prüfungen mit vielen Ordnern: [213, 244] statt
+              // [249, 252]). Gemessen wird die Kante, also erst, wenn die Leiste wieder ganz weg ist.
+              const ft = a3.document.getElementById("folderTree");
+              const teile = (n, tiefe = 0) => !n || tiefe > 4 ? [] : [...InspectorUtils.getChildrenForNode(n, true, false)].flatMap(c => [c, ...teile(c, tiefe + 1)]);
+              const leiste = () => teile(ft).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical"));
+              const leisteZu = () => { const l = leiste(); return !l || (!l.hasAttribute("active") && Number(a3.getComputedStyle(l).opacity) == 0); };
+              const leisteVorher = leiste() ? [leiste().hasAttribute("active"), Number(a3.getComputedStyle(leiste()).opacity), ft.scrollTop, ft.scrollHeight > ft.clientHeight] : null;
+              try { await bis(leisteZu, "Leiste der Ordnerliste aus", 5000); } catch {}
               const fr = a3.frameElement.getBoundingClientRect(), b = fp.getBoundingClientRect();
               const rechts = Math.round(fr.left + b.right), top = fr.top + b.top, bot = fr.top + b.bottom;
               const zeile = async y => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(rechts - 2, Math.round(y), 3, 1), dpr, "magenta");
@@ -21257,7 +21267,7 @@ def run_checks(m, version, profile, results):
               return { an: w.__mcSideFloatState?.() == "on" && fp.classList.contains("mc-float-pane"), dpr, top, bot,
                 oben: top > 24 ? await zeile(top / 2) : null, // (unten knapp unter der Ordnerliste: weiter unten rundet sich die Ecke der Fläche)
                 unten: w.innerHeight - bot > 12 ? await zeile(bot + 4) : null,
-                mitte: await zeile(top + (bot - top) * 0.75), tief: await zeile(bot - 20),
+                mitte: await zeile(top + (bot - top) * 0.75), tief: await zeile(bot - 20), leisteVorher, leisteAus: leisteZu(),
                 // was 1,5 px vor dem Rand auf Höhe „mitte“ liegt (Herkunft eines abweichenden Punkts)
                 wasMitte: (() => { const y = top + (bot - top) * 0.75, e = a3.document.elementFromPoint(rechts - fr.left - 1.5, y - fr.top); if (!e) return null;
                   const li = e.closest("li"), cs = a3.getComputedStyle(e), r = e.getBoundingClientRect();

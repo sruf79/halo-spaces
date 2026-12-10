@@ -196,6 +196,7 @@ Arbeitsweise:
   Fehlerzeile. Keine Wiederholung des Auftrags, keine Erklärung, kein Dank.
   Listen nur, wenn danach gefragt wurde, und nur die gefragten Felder.
 - Zeitangaben gegenüber dem Maintainer immer in Wiener Zeit (nicht UTC); Zeitstempel in Logs, Dateien und auf GitHub dürfen UTC bleiben, werden aber beim Berichten umgerechnet (Entscheidung vom 7.11.2026).
+- Neuer Eintrag: vorher docs/board.md Abschnitt „Titelanfang und Verweiszeile“ lesen. Titel beginnt mit Mail, Kalender, Adressbuch, Aufgaben, Chat, Einstellungen, Seitenleiste, Bausteine, Tests, Betrieb oder Store; vorher einmal suchen (suche/liste); Pflichtzeile „Überholt durch / Ersetzt: <Kurz-ID oder –>“, bei Überholung den Verweis auch in den älteren Eintrag (Maintainer 10.12.2026).
 TEXT
   cat > $d/.claude/.settings.json.neu <<TEXT || return 1
 {

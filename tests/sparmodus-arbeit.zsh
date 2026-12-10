@@ -118,8 +118,8 @@ from zoneinfo import ZoneInfo
 W = ZoneInfo("Europe/Vienna"); e = os.environ
 J, BIS = int(e["S_J"]), int(e["S_BIS"]); tag = e["S_TAG"]
 jetzt = dt.datetime.fromtimestamp(J, W)
-# rundgang: gemessen 10.12.2026 auf neon (Bau, hell und dunkel je 33 Bilder): SCHAETZ_D1_GEMESSEN Min., Grenze des designer 90
-SCHAETZ = {"voll": 110, "windows": 40, "rundgang": 90, "bilder": 20, "messung": 30}
+# rundgang (D1): gemessen 10.12.2026 auf neon 7 Min. (Bau, hell und dunkel je 32 Bilder), mit Reserve 10; Grenze des designer 90
+SCHAETZ = {"voll": 110, "windows": 40, "rundgang": 10, "bilder": 20, "messung": 30}
 NUR_TROCKEN = {"bilder", "messung"}
 def lies(p):
     try: return open(p, encoding="utf-8", errors="replace").read().splitlines()

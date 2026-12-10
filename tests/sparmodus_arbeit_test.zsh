@@ -182,4 +182,76 @@ mkdir -p $T/n/bilder/seitenleiste-2026-12-10-abcdef0 $T/n/bilder/seitenleiste-20
 lauf $(u "2026-12-10 18:00")
 pruefe "D2: Ordner (und -2) gibt es schon → neuer Ordner -3, nie hinein" '[[ $(mdt) == *"bilder/seitenleiste-2026-12-10-abcdef0-3/ (hell und dunkel)"* ]] && [[ -z $(ls -A $T/n/bilder/seitenleiste-2026-12-10-abcdef0) ]]'
 
+# --- Rundgang D1 (director 7.12.2026, Maintainer 9.12.2026): bei „an“ wirklich, danach nur die 3 neuesten Ordner ---
+# Bau und ui_tour.py ersetzt ein Probeskript (HALO_D1_TOUR): ein Bild und d1-<schema>.json je Schema, eine Abweichung je
+# Schema; FAKE_D1_ROT=<schema> lässt die Aufnahme dieses Schemas scheitern (Abbruch)
+cat > $T/d1-tour.zsh <<'D1'
+out=$1 sc=$2
+[[ $sc == ${FAKE_D1_ROT:-x} ]] && { print "Probe: $sc gescheitert"; exit 1 }
+print -n png > $out/mail-$sc-eingeblendet-standard.png
+print -r -- '{"schema": "'$sc'", "bilder": [{"name": "mail-'$sc'-eingeblendet-standard.png", "ok": true, "faktor": 1, "fenster": [1500, 900], "dpr": 1, "abweichung": "", "hinweis": ""},
+ {"name": "chat-'$sc'-schwebend-1280.png", "ok": true, "faktor": 1, "fenster": [1280, 900], "dpr": 1, "abweichung": "schwebt nicht", "hinweis": ""}]}' > $out/d1-$sc.json
+D1
+d1_neu() {   # <ISO-Zeit> <Modus>: ohne Tageszweig und Flacker-Zeilen, damit der Rundgang an die Reihe kommt; 3 alte Ordner und Fremde
+  neu $1 $2
+  export HALO_SA_ZWEIG_SHA= HALO_SA_D1_VORDERGRUND=1 HALO_D1_TOUR="zsh $T/d1-tour.zsh"; : > $T/n/flackern.log
+  mkdir -p $T/n/rundgang-2026-12-0{1,2,3}-aaaaaaa $T/n/rundgang-notizen $T/n/rundgang-2026-11-30-alt $T/n/bilder/seitenleiste-2026-12-01-aaaaaaa
+  touch $T/n/rundgang-2026-12-05.log
+}
+d1_ordner() { print -l $T/n/rundgang-*(N/:t) | tr '\n' ' ' }
+d1_neu 2026-12-10T17:00+01:00 an
+lauf $(u "2026-12-10 19:30")
+D1=$T/n/rundgang-2026-12-10-abcdef0
+pruefe "D1 an: Rundgang ausgeführt, Bilder und LIES-MICH (Version, Commit, Uhrzeit, Faktor, Fenster, Abweichungen) im Ordner rundgang-<Datum>-<Commit>" '[[ -s $D1/mail-hell-eingeblendet-standard.png && -s $D1/mail-dunkel-eingeblendet-standard.png ]] && grep -q "^Status: fertig" $D1/LIES-MICH.md && grep -q "^Commit: abcdef0123456789abcdef0123456789abcdef01" $D1/LIES-MICH.md && grep -q "^Version: " $D1/LIES-MICH.md && grep -q "^Uhrzeit: " $D1/LIES-MICH.md && grep -qx -- "- 1280: Fenster 1280 × 900 CSS-px, Faktor 1 (devicePixelRatio 1)" $D1/LIES-MICH.md && grep -q "chat-dunkel-schwebend-1280.png: schwebt nicht" $D1/LIES-MICH.md'
+pruefe "D1 an: Zeilen gestartet und Ergebnis fertig, eine Zeile an neon mit Anzahl der Abweichungen und Ordner" '[[ $(arten) == *"rundgang:gestartet"*"ergebnis:fertig"* ]] && [[ $(tsv) == *"${TAB}meldung${TAB}"*"Rundgang D1 fertig, 4 Bilder, 2 Abweichungen"*"rundgang-2026-12-10-abcdef0"* ]]'
+pruefe "D1 an: 4. Ordner (der älteste) gelöscht, Löschung im Bericht" '[[ ! -e $T/n/rundgang-2026-12-01-aaaaaaa && -d $T/n/rundgang-2026-12-02-aaaaaaa && -d $T/n/rundgang-2026-12-03-aaaaaaa && -d $D1 ]] && [[ $(mdt) == *"gelöscht (nur die 3 neuesten bleiben): "*"/rundgang-2026-12-01-aaaaaaa/"* ]]'
+pruefe "D1 an: fremde Ordner und Dateien bleiben (rundgang-notizen, rundgang-2026-11-30-alt, D2-Ordner, rundgang-<Datum>.log)" '[[ -d $T/n/rundgang-notizen && -d $T/n/rundgang-2026-11-30-alt && -d $T/n/bilder/seitenleiste-2026-12-01-aaaaaaa && -e $T/n/rundgang-2026-12-05.log ]]'
+pruefe "D1 an: Sperre und laufende Arbeit danach frei" '[[ ! -e $T/n/rundgang-d1.lock && ! -e $T/n/sparmodus-arbeit.txt ]]'
+HALO_JETZT=2026-12-10T18:30+01:00 lauf $(u "2026-12-10 20:00")
+pruefe "D1: höchstens einmal am Tag" '(( $(grep -c "${TAB}rundgang${TAB}" <<< "$(tsv)") == 1 ))'
+
+d1_neu 2026-12-10T17:00+01:00 an
+FAKE_D1_ROT=dunkel lauf $(u "2026-12-10 19:30")
+pruefe "D1 Abbruch: nichts gelöscht, LIES-MICH mit Status abgebrochen, Bericht „nichts gelöscht“" '[[ $(d1_ordner) == "rundgang-2026-11-30-alt rundgang-2026-12-01-aaaaaaa rundgang-2026-12-02-aaaaaaa rundgang-2026-12-03-aaaaaaa rundgang-2026-12-10-abcdef0 rundgang-notizen " ]] && grep -q "^Status: abgebrochen (Aufnahme dunkel gescheitert)" $D1/LIES-MICH.md && [[ $(mdt) == *"abgebrochen"*"nichts gelöscht"* && $(mdt) != *gelöscht\ \(nur* ]]'
+
+d1_neu 2026-12-10T17:00+01:00 trocken
+mkdir -p $T/n/rundgang-2026-12-09-abcdef0
+lauf $(u "2026-12-10 19:30")
+pruefe "D1: main seit der letzten Aufnahme unverändert → kein Rundgang" '[[ $(arten) != *rundgang* ]]'
+d1_neu 2026-12-10T20:52+01:00 trocken
+lauf $(u "2026-12-10 22:00")
+pruefe "D1: 20:52 → Ende nach 21:00 (Schätzung 10 Min.), kein Rundgang" '[[ $(arten) != *rundgang* && $(arten) == *messung:trocken* ]]'
+d1_neu 2026-12-10T20:00+01:00 trocken
+lauf $(u "2026-12-10 22:00")
+pruefe "D1: 20:00 → Ende vor 21:00, Rundgang (trocken: nur „würde“)" '[[ $(arten) == *rundgang:trocken* && ! -e $D1 ]]'
+d1_neu 2026-12-12T19:00+01:00 trocken
+lauf $(u "2026-12-12 21:00")
+d1_sa=$(arten)
+d1_neu 2026-12-12T20:40+01:00 trocken
+lauf $(u "2026-12-12 22:00")
+pruefe "D1: Sa 20:40 nie (Sa 19:00 schon)" '[[ $d1_sa == *rundgang:trocken* && $(arten) != *rundgang* ]]'
+d1_neu 2026-12-10T17:00+01:00 trocken
+HALO_SA_BELEGT="CI-Lauf auf dem GitHub-Runner" lauf $(u "2026-12-10 19:30")
+pruefe "D1: belegt_tag meldet etwas → kein Rundgang" '[[ $(arten) != *rundgang* ]]'
+d1_neu 2026-12-10T09:05+01:00 trocken
+: > $T/n/2026-12-10.log
+lauf $(u "2026-12-10 11:00")
+pruefe "D1: 09:05 (Sperre bis 09:15) → kein Rundgang" '[[ $(arten) != *rundgang* ]]'
+d1_neu 2026-12-10T12:30+01:00 trocken
+lauf $(u "2026-12-10 14:00")
+pruefe "D1: Tag-Release-Fenster 12:30 → kein Rundgang" '[[ $(arten) != *rundgang* ]]'
+
+# Rote Gegenprobe: dieselben Prüfungen gegen absichtlich verdorbene Kopien von rundgang-d1.zsh müssen fehlschlagen
+gegen() {   # <Name> <sed-Ausdruck> <FAKE_D1_ROT> <Bedingung, die mit dem Fehler NICHT gilt>
+  rm -rf $T/mut; mkdir -p $T/mut; cp $HIER/sparmodus-arbeit.zsh $HIER/lauf-hilfen.zsh $T/mut/
+  sed -e "$2" $HIER/rundgang-d1.zsh > $T/mut/rundgang-d1.zsh
+  if cmp -s $HIER/rundgang-d1.zsh $T/mut/rundgang-d1.zsh; then fehler "Gegenprobe $1: Ersetzung greift nicht"; return; fi
+  d1_neu 2026-12-10T17:00+01:00 an
+  FAKE_D1_ROT=$3 zsh $T/mut/sparmodus-arbeit.zsh $(u "2026-12-10 19:30") - $T/repo >/dev/null 2>&1
+  if eval "$4" >/dev/null 2>&1; then fehler "Gegenprobe $1: Prüfung wäre trotz Fehler grün"; else ok "Gegenprobe $1: Prüfung erkennt den Fehler"; fi
+}
+gegen "4. Ordner bleibt (BEHALTEN 4)" 's/HALO_D1_BEHALTEN:-3/HALO_D1_BEHALTEN:-4/' x '[[ ! -e $T/n/rundgang-2026-12-01-aaaaaaa ]]'
+gegen "fremder Ordner gelöscht (Muster rundgang-*)" 's/ALLE=(\$N\/rundgang-<1900-2999>-<01-12>-<01-31>-\[0-9a-f\](#c7,40)(N\/On))/ALLE=($N\/rundgang-*(N\/On))/' x '[[ -d $T/n/rundgang-2026-11-30-alt ]]'
+gegen "Abbruch löscht" 's/^if \[\[ \$STATUS == fertig \]\]; then$/if true; then/' dunkel '[[ -e $T/n/rundgang-2026-12-01-aaaaaaa ]]'
+
 exit $FEHLER

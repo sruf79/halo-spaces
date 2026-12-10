@@ -20,7 +20,10 @@ OUT=$1 COMMIT=$2 HART=$3 REPO=${4:-$HOME/halo-spaces}
 HIER=${0:A:h}
 N=${HALO_NACHT_DIR:-$HOME/halo-nacht}
 J0=$(date +%s)
-TAG=${${HALO_JETZT:-$(date +%FT%H:%M)}[1,10]}
+# Probe mit HALO_JETZT: die Zeitgrenze kommt in derselben (erfundenen) Uhr, gewartet wird in der echten
+JF=$(python3 -I -c 'import os,datetime as d;j=os.environ.get("HALO_JETZT");print(int(d.datetime.fromisoformat(j).timestamp()) if j else 0)')
+(( JF > 0 )) && HART=$(( HART - JF + J0 ))
+TAG=${HALO_JETZT[1,10]}; [[ -n $TAG ]] || TAG=$(date +%F)
 : ${LOG:=$N/$TAG-tagesroutine.log}
 HILFEN=$HIER/lauf-hilfen.zsh; [[ -r $HILFEN ]] || HILFEN=$REPO/tests/lauf-hilfen.zsh
 source $HILFEN
@@ -52,7 +55,8 @@ STATUS=fertig GRUND=
 
 # Zeitgrenze: bei <spätestens> alle Aufnahmen beenden (Abbruch, nichts gelöscht)
 ( while (( $(date +%s) < HART )); do sleep 20; done
-  pkill -f -- "tests/ui_tour.py --d1 .*--out $OUT" ; print abgelaufen > $OUT/.zeitgrenze ) &!
+  print abgelaufen > $OUT/.zeitgrenze
+  pkill -INT -f -- "tests/ui_tour.py --d1 .*--out $OUT" ) &!   # INT: ui_tour.py beendet sein Thunderbird selbst
 WACHE=$!
 
 if [[ -n $HALO_D1_TOUR ]]; then
@@ -91,7 +95,7 @@ for p in sorted(glob.glob(os.path.join(out, "d1-*.json"))):
 ab = [z for z in zeilen if z.get("abweichung")]
 breiten = {}
 for z in zeilen:
-    b = z["name"].split("-")[3]
+    b = z["name"].rsplit(".", 1)[0].split("-")[3]
     breiten.setdefault(b, "Fenster %d × %d CSS-px, Faktor %g (devicePixelRatio %g)" % (z["fenster"][0], z["fenster"][1], z["faktor"], z["dpr"]))
 L = ["# Rundgang D1 %s" % os.path.basename(out), "",
      "Status: %s%s" % (status, " (" + grund + ")" if grund else ""),
@@ -121,7 +125,7 @@ if [[ $STATUS == fertig ]]; then
   ALLE=($N/rundgang-<1900-2999>-<01-12>-<01-31>-[0-9a-f](#c7,40)(N/On))
   for d in ${ALLE[$((BEHALTEN + 1)),-1]}; do
     [[ $d == $OUT || ${d:h} != ${N%/} ]] && continue
-    if rm -rf -- $d; then GELOESCHT+=(${d:t}); md "gelöscht (nur die $BEHALTEN neuesten bleiben): ~/halo-nacht/${d:t}/"; slog "gelöscht: ${d:t}"
+    if rm -rf -- $d; then GELOESCHT+=(${d:t}); md "gelöscht (nur die $BEHALTEN neuesten bleiben): ${N/#$HOME/~}/${d:t}/"; slog "gelöscht: ${d:t}"
     else md "Fehler: ${d:t} nicht gelöscht"; slog "Fehler beim Löschen: ${d:t}"; fi
   done
 else

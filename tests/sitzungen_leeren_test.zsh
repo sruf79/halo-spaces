@@ -519,4 +519,18 @@ pruefe "CLAUDE.md-Vorlagen von director, orga und inspector nennen ihre Datei de
 pruefe "CLAUDE.md-Vorlagen: alle fünf tragen den Nachrichtenkopf INFO/AUFTRAG/FRAGE (Maintainer 8.12.2026)" '[[ $(grep -c "^Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder" $HIER/mac-remote-control.sh) == 5 ]]'
 pruefe "CLAUDE.md-Vorlagen: der Nachrichtenkopf steht vor „Gespräch mit dem Maintainer“ und endet mit „Auch nach eigener erledigter Arbeit …“ (Maintainer 8.12.2026)" '[[ $(grep -c "^Auch nach eigener erledigter Arbeit infolge einer Mitteilung\|^höchstens eine Zeile ins Fenster\." $HIER/mac-remote-control.sh) == 5 && $(awk "/^Nachrichtenkopf: Jede/{k=1} /^Gespräch mit dem Maintainer/{if(k)n++; k=0} END{print n}" $HIER/mac-remote-control.sh) == 5 ]]'
 
+# Stufe 1 (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md): eine andere Sitzung, die nur im Repo arbeitet, hält das Leeren nicht
+# mehr auf; CI auf dem Runner hält weiter auf. abgekoppelt_grund aus dem Skript, belegt() aus lauf-hilfen.zsh, Sitzung,
+# pgrep und lsof als Attrappe (echte Prozesse des Rechners zählen nicht)
+AG=$(sed -n '/^abgekoppelt_grund() {/,/^}/p' $HIER/sitzungen-leeren.sh)
+ag() {   # <pgrep-Treffer oder leer> – Ausgabe von abgekoppelt_grund, „frei“ wenn leer
+  ( unset HALO_LEEREN_BELEGT; LOG=/dev/null REPO=$T/repo; source $HIER/lauf-hilfen.zsh; eval $AG
+    aktive_sitzung() { print abcdef12-3456 }; lsof() { return 1 }
+    AG_T=$1; pgrep() { [[ -n $AG_T && "$*" == *$AG_T* ]] }
+    g=$(abgekoppelt_grund); print -r -- "${g:-frei} | ohne Schalter: $(BELEGT_OHNE_REPO=1 belegt)" )
+}
+pruefe "abgekoppelt: andere Sitzung im Repo hält das Leeren nicht auf (belegt() ohne Schalter meldet sie weiter)" \
+  '[[ "$(ag "")" == "frei | ohne Schalter: Claude-Sitzung abcdef12 arbeitet gerade am Repo" ]]'
+pruefe "abgekoppelt: Sitzung und CI auf dem Runner hält auf" '[[ "$(ag Runner)" == "Mac mini belegt: CI-Lauf auf dem GitHub-Runner |"* ]]'
+
 exit $FEHLER

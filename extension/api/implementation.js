@@ -9226,6 +9226,19 @@ class CardEnhancer {
             } catch (e) {
               log("collected addresses error", e);
             }
+            // Spaltenbreiten wie in der Mail vor dem ersten Bild mit Inhalt setzen (__mcAbWidthsEarly): schon wenn der
+            // Aufbau steht (DOMContentLoaded – bei langsamem Laden zeichnete Thunderbird die Kontaktliste vor „load“
+            // bereits in eigener Breite) und noch einmal nach Thunderbirds eigenem Aufbau (load) im nächsten Bildwechsel
+            const abWidths = () => win.browsingContext?.topChromeWindow?.__mcAbWidthsEarly?.();
+            win.addEventListener("DOMContentLoaded", abWidths, { once: true });
+            win.addEventListener("load", () => win.requestAnimationFrame(abWidths), { once: true });
+          }
+          // Suchfeld oben in der Toolbar (mc-search, markSearch): gleich beim Aufbau übernehmen – markSearch fand beim
+          // Bereichswechsel die Seite noch nicht, bis zum nächsten Abgleich standen Suchfeld und Ansichtsknopf über der
+          // Kontaktliste mit Thunderbirds Symbolen da (gemessen beim ersten Öffnen des Adressbuchs, rund 115 ms)
+          if (/^about:(addressbook|preferences)/.test(url) && win && doc.documentElement &&
+              win.browsingContext?.topChromeWindow?.document.documentElement.hasAttribute("mc-search")) {
+            doc.documentElement.setAttribute("mc-search", "");
           }
           if (/^about:(3pane|message)/.test(url) && win) {
             win.addEventListener("DOMContentLoaded", () => {
@@ -13173,6 +13186,20 @@ class CardEnhancer {
       // nach Thunderbirds eigenem Umschalten der Leiste und vor dem Zeichnen
       w.requestAnimationFrame(() => this.offsetUpdaters?.forEach(fn => fn()));
     };
+    // Adressbuch beim ersten Öffnen: Spaltenbreiten (Adressbuchliste wie die Ordnerliste, Kontaktliste wie die
+    // Mailliste) gleich nach Thunderbirds eigenem Aufbau setzen, vor dem ersten Bild mit Inhalt – der Abgleich beim
+    // Bereichswechsel fand die Seite noch leer und griff erst mit den Nachläufen nach 300/400 ms, bis dahin standen
+    // Thunderbirds Breiten da (gemessen bei 1518 px: Adressbuchliste 161 → 206, Kontaktliste 505 → 459 px nach rund
+    // 250 ms, der Platzhalter des leeren Adressbuchs sprang mit)
+    w.__mcAbWidthsEarly = () => {
+      try {
+        syncSidebarWidth();
+        updateSideEdge();
+      } catch (e) {
+        log("address book widths error", e);
+      }
+    };
+    this.addWinRestorer(w, () => delete w.__mcAbWidthsEarly);
     // Esc in Einstellungen, Kalender, Adressbuch usw. schließt diesen Tab und
     // führt zurück zur vorherigen Ansicht (die Tab-Leiste ist ausgeblendet).
     // (ein Nachrichten-Tab gehört nicht dazu: ohne Tab-Leiste käme man aus ihm

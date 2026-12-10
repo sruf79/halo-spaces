@@ -1304,6 +1304,21 @@ class EnhancerMailkarten {
       }
     });
     mo.observe(doc.getElementById("messageHeader") || doc.documentElement, { childList: true, subtree: true });
+    // Neue Mail: eigener Kopf (Ordner, Hinweise, Bild) gleich mit Thunderbirds Kopf, im selben Schritt (onEndHeaders,
+    // vor dem nächsten Bild) – über den Beobachter kam er erst eine Aufgabe später, dazwischen stand im ersten Bild
+    // Thunderbirds neuer Kopf mit Ordner und Verteiler-Hinweis der vorigen Mail (gemessen nach einem Ordnerwechsel)
+    const headerListener = {
+      onStartHeaders() {},
+      onEndHeaders() {
+        try {
+          run();
+          shorten();
+        } catch (e) {
+          log("header listener error", e);
+        }
+      },
+    };
+    win.gMessageListeners?.push(headerListener);
     shorten();
     run();
     this.hookNotificationLayout(doc);
@@ -1311,6 +1326,10 @@ class EnhancerMailkarten {
     this.hookAttachmentQuickLook(doc);
     this.addWinRestorer(win, () => {
       mo.disconnect();
+      const at = win.gMessageListeners?.indexOf(headerListener) ?? -1;
+      if (at >= 0) {
+        win.gMessageListeners.splice(at, 1);
+      }
       delete doc.__mcHdrAvatar;
       delete doc.__mcDateMoves;
       // Datum zurück an seinen Platz, eigene Elemente entfernen

@@ -14429,6 +14429,15 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
   font: 600 calc(12.5px * var(--mt-font-scale, 1)) var(--mt-font, system-ui) !important;
 }
 
+/* Die Hinweise gehören zur gezeigten Mail: Thunderbird klappt beim Leeren der
+   Ansicht (Ordnerwechsel, keine Auswahl) nur seinen Mailkopf zu, die Hinweise
+   der vorigen Mail blieben stehen und erschienen bei der nächsten Auswahl im
+   ersten Bild, bis deren Kopf geladen war (gemessen: Verteiler-Hinweis der
+   vorigen Mail rund 360 ms lang). Mit zugeklapptem Kopf also auch sie weg */
+:is(#mcListBanner, #mcCodeBanner):has(~ #msgHeaderView[collapsed]) {
+  display: none !important;
+}
+
 #mcListBanner .mc-lb-icon {
   flex: none !important;
   width: 18px !important;

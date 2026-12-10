@@ -8412,6 +8412,39 @@ def folder_checks(m, results):
             r = m.js(f"return await w.__haloBlitzStep(() => {{ tm.currentAbout3Pane.threadTree.selectedIndex = {k}; }});")
             if r:
                 out[f"Mail {k}"] = r
+        # breites Fenster (1518 px): Adressbuch beim ersten Öffnen neu geladen – Thunderbird legt dort die Spalten in eigener
+        # Breite an, halo.spaces setzte die der Mail erst nach rund 250 ms (bei 1518 px gemessen: Kontaktliste 505 → 459 px,
+        # der Platzhalter des leeren Adressbuchs sprang mit); bei 1280 px fällt das nicht auf, beide Breiten sind dort gleich
+        # (Thunderbird merkt sich die Spalten des Adressbuchs: ohne gemerkte Breiten wie beim ersten Öffnen überhaupt bzw.
+        # nachdem eine andere Fenstergröße sie verändert hat)
+        m.js("""for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await toMail(); await groesse(1518, 900);
+          for (const id of ["booksSplitter", "sharedSplitter"]) for (const a of ["width", "height"]) Services.xulStore.removeValue("about:addressbook", id, a);
+          return 1;""")
+        for i, tid in enumerate(["addressBookButton", "mailButton"]):
+            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click());')
+            if r:
+                out[f"breit {i} {tid}"] = r
+        # Ordnerwechsel: erst eine Mail eines Verteilers (Hinweis über dem Kopf), dann ein anderer Ordner ohne Auswahl und dort
+        # die erste Mail – Thunderbird klappt beim Leeren nur seinen Kopf zu, der Hinweis der vorigen Mail stand bei der
+        # nächsten Auswahl im ersten Bild da, bis deren Kopf geladen war. Neben den Bildern (die das je nach Takt nicht
+        # immer fassen) auch der Zustand dazwischen: bei zugeklapptem Kopf kein sichtbarer Hinweis
+        stale = m.js(MESSAGE_JS + r"""
+          const ab = tm.currentAbout3Pane, md = ab.messageBrowser?.contentDocument;
+          const vorher = !!md?.getElementById("mcListBanner");
+          const kopf = MailServices.accounts.localFoldersServer.rootFolder.getChildNamed("Kopf");
+          ab.displayFolder(kopf.URI); await bis(() => ab.gFolder?.URI == kopf.URI && ab.gDBView?.rowCount, "Ordner Kopf", 6000);
+          // (Thunderbird stellt die zuletzt gewählte Mail des Ordners wieder her – ohne Auswahl wie nach einem ersten Besuch)
+          ab.threadTree.selectedIndex = -1; await bis(() => !ab.gDBView.numSelected, "Ordner Kopf ohne Auswahl", 4000); await ruhig(300);
+          // (die leere Ansicht ist ausgeblendet und hat dann keinen Stil: zum Messen kurz zeigen, wie bei der nächsten Auswahl)
+          const view = md?.getElementById("msgHeaderView"), ban = md?.getElementById("mcListBanner"), mb = ab.messageBrowser, war = mb.hidden;
+          mb.hidden = false; let hinweis = "weg";
+          try { if (ban) { ban.getBoundingClientRect(); hinweis = md.defaultView.getComputedStyle(ban).display; } } finally { mb.hidden = war; }
+          return { vorher, zu: !!view?.collapsed, hinweis };""")
+        r = m.js("return await w.__haloBlitzStep(() => { tm.currentAbout3Pane.threadTree.selectedIndex = 0; });")
+        if r:
+            out["Ordnerwechsel"] = r
+        if not (stale or {}).get("vorher") or (stale or {}).get("hinweis") not in ("none", "weg"):
+            out["Hinweis bei zugeklapptem Kopf"] = stale
         paints = m.js(r"""const n = w.__haloBlitzPaints; delete w.__haloBlitzStep; delete w.__haloBlitzPaints;
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           const [B0, H0] = w.__haloBlitzSize; delete w.__haloBlitzSize; await groesse(B0, H0); await toMail(); return n;""")

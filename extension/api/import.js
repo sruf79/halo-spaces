@@ -1516,6 +1516,12 @@ const ArchiveAccount = {
         folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
           OnStartRunningUrl() {},
           OnStopRunningUrl(url, exitCode) {
+            // (Fehlersuche, wird wieder entfernt: Zeit und Anzahl beim Ende des Abrufs und bei „Ordner geladen“)
+            const dg = { f: folder.name, t0: Date.now(), n0: folder.getTotalMessages(false), ok: Components.isSuccessCode(exitCode), fl: finished };
+            (ArchiveAccount.__diag ||= []).push(dg);
+            const l2 = { onFolderEvent(f, ev) { if (f == folder && ev == "FolderLoaded") { dg.fl = Date.now() - dg.t0; dg.n1 = folder.getTotalMessages(false); MailServices.mailSession.RemoveFolderListener(l2); } } };
+            MailServices.mailSession.AddFolderListener(l2, Ci.nsIFolderListener.event);
+            win.setTimeout(() => { dg.n2 = folder.getTotalMessages(false); MailServices.mailSession.RemoveFolderListener(l2); }, 3000);
             done(Components.isSuccessCode(exitCode));
           },
         });
@@ -2006,6 +2012,7 @@ function hookArchiveAccount(a3, restorers) {
   }
   // für den automatischen Test: Kopieren ohne Assistent anstoßen bzw. ihn öffnen
   mailWin.__mcArchiveAccount = server => ArchiveAccount.run(server, mailWin);
+  mailWin.__mcArchiveDiag = () => ArchiveAccount.__diag;
   mailWin.__mcArchiveWizard = server => ArchiveAccount.openWizard(mailWin, server);
   mailWin.__mcArchiveRunning = () => !!ArchiveAccount.running;
   const item = doc.createXULElement("menuitem");

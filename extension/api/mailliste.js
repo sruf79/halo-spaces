@@ -18,10 +18,16 @@
 // blättert nur in einer sichtbaren Leseansicht (ist sie mit F8 ausgeblendet, blättert es unsichtbar weiter), springt am
 // Ende zur nächsten ungelesenen (sind alle gelesen, geschieht nichts) und blättert eine Seite abzüglich Überlappung.
 // Was die Taste tun soll: "show" Leseansicht einblenden (zeigt die markierte Mail), "scroll" eine sichtbare Höhe weiter,
-// "next" zur nächsten neueren Mail, null Thunderbird überlassen (keine oder mehrere Mails markiert)
-function spaceAction({ single, paneVisible, scrollY, scrollMaxY }) {
+// "next" zur nächsten neueren Mail, null Thunderbird überlassen (keine oder mehrere Mails markiert).
+// Umschalt+Leertaste (back): "back" eine sichtbare Höhe zurück, am Anfang "native" Thunderbirds cmd_space mit dem
+// Tastenereignis (die ESR 153 ruft cmd_space aus der Mailliste ohne das Ereignis auf, verliert so die Umschalttaste und
+// blättert vorwärts statt zurück); bei ausgeblendeter Leseansicht bleibt sie bei Thunderbird
+function spaceAction({ single, paneVisible, scrollY, scrollMaxY, back = false }) {
   if (!single) {
     return null;
+  }
+  if (back) {
+    return !paneVisible ? null : scrollY > 0 ? "back" : "native";
   }
   if (!paneVisible) {
     return "show";
@@ -57,7 +63,7 @@ class EnhancerMailliste {
   // außerhalb der Liste bleiben bei Thunderbird
   hookSpaceKey(win) {
     const onKey = event => {
-      if (event.key != " " || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
+      if (event.key != " " || event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
           event.defaultPrevented || !event.target?.closest?.("#threadTree") || event.target.closest("thead, input, textarea")) {
         return;
       }
@@ -70,13 +76,18 @@ class EnhancerMailliste {
       }
       const pane = win.messageBrowser?.contentWindow?.getMessagePaneBrowser?.()?.contentWindow;
       const visible = !!win.paneLayout?.messagePaneVisible;
-      const action = spaceAction({ single, paneVisible: visible, scrollY: pane?.scrollY ?? 0, scrollMaxY: pane?.scrollMaxY ?? 0 });
-      if (!action || (visible && !pane)) {
+      const action = spaceAction({ single, paneVisible: visible, scrollY: pane?.scrollY ?? 0, scrollMaxY: pane?.scrollMaxY ?? 0,
+        back: event.shiftKey });
+      if (!action || (visible && !pane && action != "native")) {
         return; // Leseansicht in eigenem Prozess: Thunderbirds cmd_space
       }
       event.preventDefault();
       event.stopPropagation();
-      if (action == "show") {
+      if (action == "native") {
+        win.top.goDoCommand("cmd_space", event); // mit dem Ereignis, damit Thunderbird die Umschalttaste sieht
+      } else if (action == "back") {
+        pane.scrollBy({ top: -pane.innerHeight, behavior: "instant" });
+      } else if (action == "show") {
         win.top.goDoCommand("cmd_toggleMessagePane"); // wie F8, die markierte Mail erscheint
       } else if (action == "scroll") {
         pane.scrollBy({ top: pane.innerHeight, behavior: "instant" });

@@ -16,6 +16,18 @@ test("Leertaste: ausgeblendete Leseansicht zuerst einblenden, dann blättern, am
   assert.equal(spaceAction({ single: false, paneVisible: true, scrollY: 0, scrollMaxY: 900 }), null);
 });
 
+test("Umschalt+Leertaste: eine sichtbare Höhe zurück, am Anfang Thunderbird mit dem Tastenereignis", () => {
+  const { spaceAction } = lade();
+  assert.equal(spaceAction({ single: true, paneVisible: true, scrollY: 1450, scrollMaxY: 7400, back: true }), "back");
+  assert.equal(spaceAction({ single: true, paneVisible: true, scrollY: 0.4, scrollMaxY: 7400, back: true }), "back");
+  // auch am Ende zurück, nicht zur nächsten Mail
+  assert.equal(spaceAction({ single: true, paneVisible: true, scrollY: 900, scrollMaxY: 900, back: true }), "back");
+  assert.equal(spaceAction({ single: true, paneVisible: true, scrollY: 0, scrollMaxY: 900, back: true }), "native");
+  // ausgeblendete Leseansicht oder keine einzelne Mail: Thunderbird überlassen
+  assert.equal(spaceAction({ single: true, paneVisible: false, scrollY: 0, scrollMaxY: 0, back: true }), null);
+  assert.equal(spaceAction({ single: false, paneVisible: true, scrollY: 500, scrollMaxY: 900, back: true }), null);
+});
+
 test("Leertaste: nächste neuere Mail gleich wie sortiert", () => {
   const { nextNewerRow } = lade();
   // nach Datum absteigend (neueste oben): die neuere steht eine Zeile höher

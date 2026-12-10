@@ -32719,6 +32719,94 @@ Neu
     check("Nachrichtenfenster: beim Überfahren jeder Knopf mit grauem Kreis mittig hinter dem Symbol, kein Rechteck; "
           "Stern wie in der Mail-Toolbar; Trennstriche nur neben dem Knopf unter der Maus weg", message_window_hover_dots, results)
 
+    def message_window_capsules_whole():
+        # Kapseln C „Neu 2“ als ein Stück auch im Mailkopf (E53, Maintainer 8.12.2026: „variante neu 2 bitte inklusive dem
+        # durchgehendem schatten bei allen kapseln …“): im eigenen Fenster malt jedes Stück nur die Fläche, Kante,
+        # Lichtlinie und Schatten liegen als Ausschnitt einer durchgehenden Kapsel darüber. Gemessen am Bild (Maßstab 2,
+        # Grauwert): 2, 3 und 4 px unter der Unterkante an Mitte, Stoß und daneben gleich (±2), 3 px unter der Oberkante
+        # an Stoß und Mitte gleich (kein Kantenstrich am Stoß), oben die feine Kante sichtbar (hebt sich ≥ 10 ab).
+        # Im Lesefenster (nur Knöpfe anderer Erweiterungen) dieselbe Fläche und Kante an der Leiste selbst
+        res = m.js(MESSAGE_JS + r"""
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          let hdr = null;
+          for (const f of MailServices.accounts.localFoldersServer.rootFolder.descendants) {
+            for (const h of f.messages) if (h.mime2DecodedSubject.includes("Treffen am Donnerstag")) { hdr = h; break; }
+            if (hdr) break; }
+          if (!hdr) return { mail: false };
+          const p3 = await toMail(), md3 = p3.messageBrowser.contentDocument, tb3 = md3.getElementById("header-view-toolbar");
+          const out = { pane: tb3 ? { img: md3.defaultView.getComputedStyle(tb3).backgroundImage, sh: md3.defaultView.getComputedStyle(tb3).boxShadow } : null };
+          MailUtils.openMessageInNewWindow(hdr);
+          const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          try {
+            await until(() => mw.document.title.includes("Treffen"), 6000);
+            for (let i = 0; i < 4 && Services.focus.activeWindow != mw; i++) { mw.focus(); await until(() => Services.focus.activeWindow == mw, 3000); }
+            await ruhig(1500);
+            const br = mw.document.getElementById("messageBrowser"), md = br.contentDocument, mwin = md.defaultView;
+            const bar = md.getElementById("header-view-toolbar");
+            for (const e of bar.querySelectorAll("[disabled]")) e.removeAttribute("disabled");
+            await ruhig(300);
+            const vis = id => { const e = md.getElementById(id); return e && !e.hidden && e.getBoundingClientRect().width > 0 ? e : null; };
+            const groups = [["hdrArchiveButton", "hdrTrashButton", "hdrJunkButton"], ["hdrReplyToSenderButton", "hdrSmartReplyButton", "hdrForwardButton"]]
+              .map(g => g.map(vis).filter(Boolean));
+            const o = br.getBoundingClientRect(), dpr = mw.devicePixelRatio || 1, snap = v => Math.round(v * dpr) / dpr;
+            out.groups = [];
+            for (const g of groups) {
+              if (g.length < 2) { out.groups.push({ ids: g.map(e => e.id), short: true }); continue; }
+              const a = g[0].getBoundingClientRect(), z = g[g.length - 1].getBoundingClientRect();
+              const x0 = snap(o.left + a.left), y0 = snap(o.top + a.top);
+              const bm = await mw.browsingContext.currentWindowGlobal.drawSnapshot(new mw.DOMRect(x0, y0, z.right - a.left, a.height + 12), 2, "white");
+              const cv = mw.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+              const cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(bm, 0, 0);
+              const px = (x, y) => { const v = cx.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data; return Math.round((v[0] + v[1] + v[2]) / 3); };
+              const H = a.height, joints = [];
+              for (let i = 1; i < g.length; i++) {
+                const l = g[i - 1].getBoundingClientRect(), r = g[i].getBoundingClientRect(), j = r.left - a.left;
+                const xs = [l.left - a.left + l.width / 2, j - 0.5, j, j + 0.5, j + r.width / 2];
+                joints.push({ at: g[i].id, below: [2, 3, 4].map(dy => xs.map(x => px(x, H + dy - 0.25))), top: xs.map(x => px(x, 3)),
+                             ground: px(xs[2], H + 11.5) });
+              }
+              const m1 = g[1].getBoundingClientRect(), mx = m1.left - a.left + m1.width / 2;
+              const firstY = [0.25, 0.75, 1.25].find(y => Math.abs(px(mx, y) - px(mx, 5)) >= 10);
+              out.groups.push({ ids: g.map(e => e.id), joints, edge: { y: firstY ?? null, edge: px(mx, firstY ?? 0.25), face: px(mx, 5) },
+                                pieceShadow: g.map(e => mwin.getComputedStyle(e).boxShadow), over: mwin.getComputedStyle(g[0], "::before").boxShadow,
+                                png: __SHOT__ ? cv.toDataURL("image/png").split(",")[1] : null });
+            }
+            out.dark = mwin.matchMedia("(prefers-color-scheme: dark)").matches;
+          } finally { mw.close(); w.focus(); }
+          await ruhig(300);
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        if res.get("mail") is False:
+            return False, "Testmail fehlt"
+        shots = {}
+        bad = []
+        for k, gr in enumerate(res.get("groups") or []):
+            png = gr.pop("png", None)
+            if png:
+                shots[f"gruppe{k + 1}"] = png
+            if gr.get("short"):
+                bad.append(f"Gruppe {gr.get('ids')} zu kurz"); continue
+            for jt in gr["joints"]:
+                if not all(max(r) - min(r) <= 2 for r in jt["below"]):
+                    bad.append(f"Schatten am Stoß vor {jt['at']}: {jt['below']}")
+                # (Schatten überhaupt da: 2 px unter der Kante dunkler als der Grund 11,5 px darunter; vorher schnitt
+                # overflow der Leiste ihn ab)
+                if not all(jt["ground"] - v >= 3 for v in jt["below"][0]):
+                    bad.append(f"kein Schatten am Stoß vor {jt['at']}: {jt['below'][0]} Grund {jt['ground']}")
+                if max(jt["top"]) - min(jt["top"]) > 2:
+                    bad.append(f"Kante am Stoß vor {jt['at']}: {jt['top']}")
+            e = gr["edge"]
+            if e["y"] is None:
+                bad.append(f"Kante oben unsichtbar {e}")
+            if any(s != "none" for s in gr["pieceShadow"]) or gr["over"].count("inset") != 2:
+                bad.append(f"Schatten je Stück {gr['pieceShadow']} Auflage {gr['over']}")
+        save_shots(shots, "kapseln-mailkopf-fenster", res.get("dark"))
+        p = res.get("pane") or {}
+        if not (p.get("img", "").count("linear-gradient") == 2 and p.get("sh", "").count("inset") == 2):
+            bad.append(f"Lesefenster: {p}")
+        return not bad, "; ".join(bad) or f"{res}"
+    check("Kapseln: Mailkopf im eigenen Fenster als ein Stück (Schatten unter den Stößen durchgehend, kein Kantenstrich am Stoß, "
+          "Kante oben sichtbar), Knöpfe anderer Erweiterungen im Lesefenster in derselben Kapsel", message_window_capsules_whole, results)
+
     def calendar_list_light():
         # Kalenderliste (Kalender und Aufgaben): Haken je Modus einheitlich, hell weiß und dunkel #1E1E1E, auch bei Gelb und
         # sehr blassen Farben; nicht angehakt volles Farbkästchen ohne Haken; feiner dunkler Rand bleibt (Vorlagen 20.11.2026)

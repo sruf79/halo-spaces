@@ -3031,6 +3031,14 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   gap: 0 !important;
 }
 
+/* im Lesefenster (nur Knöpfe anderer Erweiterungen) eine Kapsel aus einem
+   Stück wie die Mail-Symbolleiste (Kapseln C „Neu 2“, E53): Fläche, Kante,
+   Lichtlinie und Schatten einmal über die ganze Kapsel */
+:root:not([mc-standalone]) #header-view-toolbar {
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
+}
+
 #header-view-toolbar .toolbarbutton-text,
 #header-view-toolbar toolbaritem .toolbarbutton-text {
   display: none !important;
@@ -3443,7 +3451,10 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   flex-wrap: nowrap !important;
   overflow: hidden !important;
   background: none !important;
-  padding: 0 !important;
+  /* unten Platz für den Schatten der Kapseln (sonst schnitt overflow ihn
+     samt Kontaktlinie ab); der Rand gleicht die Höhe wieder aus */
+  padding: 0 0 8px !important;
+  margin-bottom: -8px !important;
   gap: 0 !important;
   align-items: center !important;
 }
@@ -3464,15 +3475,15 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   height: 38px !important;
   min-height: 38px !important;
   margin: 0 !important;
-  background: linear-gradient(var(--mt-cap-line), var(--mt-cap-line)) left center / 1px var(--mt-cap-line-h) no-repeat, var(--mt-cap-fill) !important;
+  background: linear-gradient(var(--mt-cap-line), var(--mt-cap-line)) left center / 1px var(--mt-cap-line-h) no-repeat, var(--mt-cap-face) !important;
   border: none !important;
   border-radius: 0 !important;
-  box-shadow: var(--mt-cap-shadow) !important;
+  box-shadow: none !important;
 }
 
 /* Anfang und Ende jeder Gruppe rund, ohne Trennstrich; 6 px zwischen den Gruppen */
 :root[mc-standalone] #header-view-toolbar > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrArchiveButton, #otherActionsButton) {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
   border-start-start-radius: 999px !important;
   border-end-start-radius: 999px !important;
 }
@@ -3486,7 +3497,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 
 /* „Antworten“ (Absender) und die Antworten-Gruppe teilen sich eine Kapsel */
 :root[mc-standalone] #header-view-toolbar > #hdrReplyToSenderButton:not([hidden]) ~ #hdrSmartReplyButton {
-  background: linear-gradient(var(--mt-cap-line), var(--mt-cap-line)) left center / 1px var(--mt-cap-line-h) no-repeat, var(--mt-cap-fill) !important;
+  background: linear-gradient(var(--mt-cap-line), var(--mt-cap-line)) left center / 1px var(--mt-cap-line-h) no-repeat, var(--mt-cap-face) !important;
   border-start-start-radius: 0 !important;
   border-end-start-radius: 0 !important;
 }
@@ -3572,7 +3583,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 :root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton):hover) > #hdrTrashButton,
 :root[mc-standalone] #header-view-toolbar:has(> :is(#hdrTrashButton, #hdrJunkButton):hover) > #hdrJunkButton,
 :root[mc-standalone] #header-view-toolbar:has(> :is(#otherActionsButton, #starMessageButton):hover) > #starMessageButton {
-  background-image: var(--mt-cap-fill) !important;
+  background-image: var(--mt-cap-face) !important;
   /* (Größe und Lage des Trennstrichs nicht auf die Schichten der Fläche
      übertragen – die Lichtkante oben schrumpfte sonst auf 1 × 20 px) */
   background-size: auto !important;
@@ -3591,7 +3602,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    :has() spezifischer und nahm sonst den Kreis wieder weg – kein Knopf zeigte
    beim Überfahren etwas) */
 :root[mc-standalone] #header-view-toolbox #header-view-toolbar:has(> :hover) > :is(#hdrReplyToSenderButton, #hdrForwardButton, #hdrArchiveButton, #hdrTrashButton, #hdrJunkButton, #otherActionsButton, #starMessageButton):is(toolbarbutton, button):hover:not([disabled]) {
-  background-image: var(--mt-cap-dot), var(--mt-cap-fill) !important;
+  background-image: var(--mt-cap-dot), var(--mt-cap-face) !important;
   /* Größe und Lage des Trennstrichs (1 × 20 px links) nicht auf den Kreis
      übertragen – er wurde sonst in diesen Streifen gemalt */
   background-size: auto !important;
@@ -3600,7 +3611,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 }
 
 :root[mc-standalone] #header-view-toolbox #header-view-toolbar:has(> :hover) > :is(#hdrReplyToSenderButton, #hdrForwardButton, #hdrArchiveButton, #hdrTrashButton, #hdrJunkButton, #otherActionsButton, #starMessageButton):is(toolbarbutton, button):hover:active:not([disabled]) {
-  background-image: var(--mt-cap-dot-press), var(--mt-cap-fill) !important;
+  background-image: var(--mt-cap-dot-press), var(--mt-cap-face) !important;
 }
 
 /* Knöpfe der Antworten-Gruppe („Allen antworten“ mit Pfeil): ein Kreis
@@ -3650,15 +3661,16 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 :root[mc-standalone] #header-view-toolbar > .webextension-action:not([hidden]) {
   order: 7 !important;
   margin-inline-end: 6px !important;
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
   border-radius: 999px !important;
-  box-shadow: inset 1px 0 0 var(--mt-cap-edge), inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+  /* Kante und Schatten zeichnet die Auflage ::before (Kapseln als ein Stück, unten) */
+  box-shadow: none !important;
 }
 
 /* Zustände wie Drucken (plastische Kapsel): die Fläche bleibt, unter der Maus
    ein Kreis mit Lichtkante, gedrückt dunkler ohne Licht (Regeln für ::after unten) */
 :root[mc-standalone] #header-view-toolbox #header-view-toolbar > .webextension-action:is(:hover, :hover:active, [open]):not([disabled]) {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 :root[mc-standalone] #header-view-toolbar > .webextension-action:not([hidden])::after {
@@ -3707,7 +3719,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 }
 
 :root[mc-standalone] #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton) {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 :root[mc-standalone] #header-view-toolbar > #mcHdrPrintButton {
@@ -3717,7 +3729,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 /* Stern und Pfeil: eine Kapsel, Trennstrich vor dem Pfeil */
 :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton) > #starMessageButton {
   margin-inline-start: 6px !important;
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
   border-radius: 999px 0 0 999px !important;
 }
 
@@ -3758,56 +3770,89 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 /* Überfahren: Stern bzw. Pfeil bekommen je einen Kreis, der Trennstrich
    verschwindet (wie die Kapseln links) */
 :root[mc-standalone] #header-view-toolbar:has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, [open])) > #mcHdrFlagMenuButton {
-  background-image: var(--mt-cap-fill) !important;
+  background-image: var(--mt-cap-face) !important;
 }
 
 :root[mc-standalone] #header-view-toolbox #header-view-toolbar > #mcHdrFlagMenuButton:is(:hover, [open]):not([disabled]) {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 :root[mc-standalone] #header-view-toolbox #header-view-toolbar > #mcHdrFlagMenuButton:is(:hover:active, [open]):not([disabled]) {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 :root[mc-standalone] #header-view-toolbox #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton):hover:not([disabled]) {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 :root[mc-standalone] #header-view-toolbox #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton):is(:hover:active, [open]):not([disabled]) {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 :root[mc-standalone] #header-view-toolbar > .mc-hdr-tool[disabled] {
   opacity: 0.4 !important;
 }
 
-/* Kapseln im eigenen Fenster in derselben Bauart wie die Mail-Symbolleiste
-   (plastische Kapseln, 17.11.2026): Fläche und Schatten je Stück, feine Kante
-   nur an den Enden; unter der Maus Kreis (Drucken, Verschieben: Fläche 3 px
+/* Kapseln im eigenen Fenster in derselben Bauart wie die Mail-Symbolleiste,
+   Kapseln C „Neu 2“ als ein Stück (Maintainer 8.12.2026 im Kanal designer:
+   „variante neu 2 bitte inklusive dem durchgehendem schatten bei allen
+   kapseln. das neue design gilt nicht nur für die toolbar buttons sondern
+   für alle buttons in dem selben design.“, E53): jedes Stück malt nur die
+   Fläche (--mt-cap-face); Kante, Lichtlinie und Schatten (--mt-cap-whole)
+   zeichnet je Stück eine Auflage (::before), die an jeder Seite mit Nachbarn
+   40 px über das Stück hinausreicht und dort genau an der Kante des Stücks
+   abgeschnitten wird. So zeigt jedes Stück seinen Ausschnitt einer langen
+   Kapsel: Schatten und Lichtlinie laufen unter bzw. über den Stößen durch,
+   die Kante hat an den Stößen keinen Strich und rundet sich nur an den
+   Enden. (Die Stücke sind hier verschieden breit – „Allen antworten“ mit
+   Pfeil –, eine Auflage am ersten Stück wie in der Mail-Symbolleiste kennt
+   ihre Breite nicht.) Unter der Maus Kreis (Drucken, Verschieben: Fläche 3 px
    innen; Pfeil von Markieren: schmales Oval) mit Lichtkante, gedrückt ohne
    Licht mit innerem Schatten */
 :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden]) {
   position: relative !important;
   z-index: 0 !important;
+  --mc-cap-s: 0px;
+  --mc-cap-e: 0px;
 }
 
-:root[mc-standalone] #header-view-toolbar > :is(#hdrArchiveButton, #hdrReplyToSenderButton:not([hidden]), #hdrReplyToSenderButton[hidden] ~ #hdrSmartReplyButton, #otherActionsButton):dir(ltr),
-:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton) > #starMessageButton:dir(ltr),
-:root[mc-standalone] #header-view-toolbar > :is(#hdrForwardButton, #hdrJunkButton, #mcHdrFlagMenuButton):dir(rtl),
-:root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)) > #starMessageButton:dir(rtl) {
-  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+/* Stücke mit einem Nachbarn am Anfang bzw. am Ende (dieselben Gruppen wie
+   die Rundungen oben) */
+:root[mc-standalone] #header-view-toolbar > :is(#hdrTrashButton, #hdrJunkButton, #hdrForwardButton, #mcHdrFlagMenuButton),
+:root[mc-standalone] #header-view-toolbar > #hdrReplyToSenderButton:not([hidden]) ~ #hdrSmartReplyButton,
+:root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)) > #starMessageButton {
+  --mc-cap-s: 40px;
 }
 
-:root[mc-standalone] #header-view-toolbar > :is(#hdrForwardButton, #hdrJunkButton, #mcHdrFlagMenuButton):dir(ltr),
-:root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)) > #starMessageButton:dir(ltr),
-:root[mc-standalone] #header-view-toolbar > :is(#hdrArchiveButton, #hdrReplyToSenderButton:not([hidden]), #hdrReplyToSenderButton[hidden] ~ #hdrSmartReplyButton, #otherActionsButton):dir(rtl),
-:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton) > #starMessageButton:dir(rtl) {
-  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+:root[mc-standalone] #header-view-toolbar > :is(#hdrArchiveButton, #hdrTrashButton, #hdrReplyToSenderButton:not([hidden]), #hdrSmartReplyButton),
+:root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)) > #otherActionsButton,
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton) > #starMessageButton {
+  --mc-cap-e: 40px;
 }
 
-:root[mc-standalone] #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton),
-:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton) > #otherActionsButton {
-  box-shadow: inset 1px 0 0 var(--mt-cap-edge), inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+:root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden])::before {
+  content: "" !important;
+  position: absolute !important;
+  z-index: 1 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  inset-inline-start: calc(-1 * var(--mc-cap-s)) !important;
+  inset-inline-end: calc(-1 * var(--mc-cap-e)) !important;
+  border-radius: 999px !important;
+  background: none !important;
+  box-shadow: var(--mt-cap-whole) !important;
+  pointer-events: none !important;
+}
+
+/* abschneiden genau an der Kante des Stücks mit Nachbarn (40 px → 40 px),
+   an einem Ende ohne Nachbarn erst 12 px außen (0 → −12 px), damit dort der
+   Schatten bleibt; clip-path kennt nur links und rechts */
+:root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden]):dir(ltr)::before {
+  clip-path: inset(-12px calc(var(--mc-cap-e) * 1.3 - 12px) -12px calc(var(--mc-cap-s) * 1.3 - 12px)) !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden]):dir(rtl)::before {
+  clip-path: inset(-12px calc(var(--mc-cap-s) * 1.3 - 12px) -12px calc(var(--mc-cap-e) * 1.3 - 12px)) !important;
 }
 
 :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden])::after {

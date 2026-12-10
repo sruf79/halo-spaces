@@ -137,8 +137,9 @@ rundgang_ausduennen() {   # <Tour-Ordner> [<Tage>]
 #     ~/halo-nacht/DOKU-VOLL existiert (der Lauf löscht sie nach der Prüfung);
 #  4. überspringen nur, wenn nichts davon zutrifft.
 # Takt (Maintainer 9.12.2026, „ich folge all deinen empfehlungen“, Empfehlung 2 des directors, ENTSCHEIDUNGEN.md
-# „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“): Der Dienst startet täglich 08:00. Samstags gelten 1–4.
-# An den übrigen Tagen läuft die Prüfung nur vorgezogen, wenn AGENTS.md oder ENTSCHEIDUNGEN.md seit der Marke um
+# „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“): Der Dienst at.halo-spaces.dokupruefung startet wie bisher
+# nur samstags 08:00 (director 10.12.2026: kein Umbau auf täglich); dann gelten 1–4. An den übrigen Tagen startet
+# die Tagesroutine in ihrer ersten Runde doku_vorziehen (unten), und die Prüfung läuft nur vorgezogen, wenn AGENTS.md oder ENTSCHEIDUNGEN.md seit der Marke um
 # mehr als DOKU_VORZIEHEN_ZEILEN (150) Zeilen gewachsen sind (je Datei; gezählt werden die hinzugekommenen Zeilen
 # laut git diff --numstat, damit das Auslagern abgeschlossener Monate den Zuwachs nicht verdeckt – Deutung dieser
 # Umsetzung), oder wenn DOKU-VOLL existiert; sonst Rückgabe 2 (still, kein Bericht, keine Zeile in
@@ -217,6 +218,47 @@ doku_director_punkte() {
 doku_stand_merken() {   # nach einer fertigen Prüfung (auch mit eigenen Commits)
   mkdir -p ${DOKU_STAND_DATEI:h}
   git -C $REPO rev-parse main > $DOKU_STAND_DATEI 2>/dev/null
+}
+
+# Vorgezogene Doku-Prüfung an Werktagen (director 10.12.2026: kein Umbau des LaunchAgent, die Tagesroutine löst in
+# ihrer ersten Runde aus und wartet nicht auf die Prüfung). Auslöser ist doku_geaendert (oben, dieselbe Regel wie in
+# wochenpruefung.sh --doku, kein zweites Auslöse-Skript). Startet <Skript> --doku <Repo> abgekoppelt (fork, setsid:
+# eigene Sitzung, überlebt das Ende der Tagesroutine, launchd beendet sie nicht mit deren Prozessgruppe) und kehrt
+# sofort zurück. Nicht gestartet wird: samstags (das macht der LaunchAgent, unverändert), wenn die Doku-Prüfung schon
+# läuft (lebende Sperrdatei doku.lock oder Prozess „… wochenpruefung.sh --doku“), wenn sie heute schon vorgezogen
+# gestartet wurde (Marke <Nacht-Ordner>/<Tag>-doku-vorgezogen.gestartet) und ohne Auslöser (Rückgabe 2).
+#   doku_vorziehen <Skript> <Repo> [<Nacht-Ordner>]   Ausgabe eine Zeile; Rückgabe 0 = gestartet, 1 = nicht gestartet
+# Proben: HALO_DOKU_DATUM (Tag), HALO_DOKU_PGREP_MUSTER (Prozessmuster, ERE).
+DOKU_PGREP_MUSTER=${HALO_DOKU_PGREP_MUSTER:-'^[^ ]*zsh [^ ]*wochenpruefung\.sh --doku( |$)'}
+doku_vorziehen() {
+  local skript=$1 repo=$2 nacht=${3:-$HOME/halo-nacht} heute=${HALO_DOKU_DATUM:-$(date +%F)} marke aus rc p
+  marke=$nacht/$heute-doku-vorgezogen.gestartet
+  if [[ $(date -j -f %F $heute +%u) == 6 ]]; then
+    print "Samstag: startet der LaunchAgent at.halo-spaces.dokupruefung (08:00), nicht die Tagesroutine"; return 1
+  fi
+  if [[ -e $nacht/doku.lock ]] && kill -0 $(<$nacht/doku.lock) 2>/dev/null; then
+    print "läuft schon (PID $(<$nacht/doku.lock), Sperrdatei) – kein zweiter Start"; return 1
+  fi
+  if p=$(pgrep -f -- "$DOKU_PGREP_MUSTER" | head -1) && [[ -n $p ]]; then
+    print "läuft schon (PID $p) – kein zweiter Start"; return 1
+  fi
+  [[ -e $marke ]] && { print "heute schon vorgezogen gestartet ($(<$marke)) – kein zweiter Start"; return 1 }
+  aus=$(mktemp)
+  REPO=$repo doku_geaendert > $aus; rc=$?
+  local grund=$(<$aus); rm -f $aus
+  (( rc == 0 )) || { print -r -- "kein Auslöser – $grund"; return 1 }
+  mkdir -p $nacht
+  print -r -- "$(date '+%F %T') $grund" > $marke
+  python3 -I -c '
+import os, sys
+if os.fork(): sys.exit(0)
+os.setsid()
+fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+os.dup2(fd, 1); os.dup2(fd, 2); os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+os.execvp("zsh", ["zsh"] + sys.argv[2:])' $nacht/$heute-doku-vorgezogen.out $skript --doku $repo ||
+    { rm -f $marke; print -r -- "Start gescheitert (python3) – $grund"; return 1 }
+  print -r -- "im Hintergrund gestartet (Protokoll ${nacht/#$HOME/~}/$heute-doku.log) – $grund"
+  return 0
 }
 
 # Nachtlauf: vor dem Start auf Belegung warten (Maintainer 18.11.2026, Wortlaut in ENTSCHEIDUNGEN.md:

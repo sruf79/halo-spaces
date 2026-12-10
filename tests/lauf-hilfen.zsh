@@ -1090,9 +1090,13 @@ belegt() {
 # Thunderbird mit Marionette, Ports, Windows-VM, release.sh/publish.sh). Eine andere Sitzung, die nur im Repo arbeitet,
 # zählt nicht (Maintainer 9.12.2026). Nutzer: belegt_tag der Tagesroutine und die Frei-Prüfung tests/mac-frei.zsh vor
 # jedem eigenen Testlauf der Tagesroutine.
+# Werktags zählt die Doku-Prüfung nicht: sie läuft dann nur vorgezogen, von der Tagesroutine im Hintergrund gestartet,
+# liest nur und testet nichts; die Tagesroutine wartet nicht auf sie (director 10.12.2026, doku_vorziehen in
+# vorpruefung.zsh). Samstags (LaunchAgent 08:00) zählt sie wie bisher. Probe: HALO_WOCHENTAG (1–7).
 mac_belegt() {
-  local l n=${1:-${HALO_NACHT_DIR:-$HOME/halo-nacht}}
+  local l n=${1:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} wt=${HALO_WOCHENTAG:-$(date +%u)}
   for l in lauf:Nachtlauf woche:Wochenprüfung doku:Doku-Prüfung rundgang:Design-Rundgang; do
+    [[ $l == doku:* && $wt != 6 ]] && continue
     [[ -e $n/${l%%:*}.lock ]] && kill -0 $(<$n/${l%%:*}.lock) 2>/dev/null && { print "${l#*:} läuft oder wartet"; return 0 }
   done
   BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt

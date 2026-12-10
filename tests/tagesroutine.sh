@@ -990,6 +990,14 @@ for i in {1..30}; do
   (( i == 1 )) && log "warte: Nachtlauf läuft noch"; sleep 60
 done
 
+# Erste Runde: vorgezogene Doku-Prüfung an Werktagen (director 10.12.2026; Auslöser doku_geaendert in vorpruefung.zsh:
+# mehr als 150 hinzugekommene Zeilen in AGENTS.md oder ENTSCHEIDUNGEN.md seit der Marke). Startet abgekoppelt im
+# Hintergrund, die Tagesroutine wartet nicht auf sie (mac_belegt zählt doku.lock werktags nicht); samstags startet sie
+# wie bisher der LaunchAgent. In einer Unterschale, damit vorpruefung.zsh nichts in diesem Skript überschreibt.
+DOKU_VP=$HIER/vorpruefung.zsh DOKU_WP=$HIER/wochenpruefung.sh
+[[ -r $DOKU_VP && -r $DOKU_WP ]] || DOKU_VP=$REPO/tests/vorpruefung.zsh DOKU_WP=$REPO/tests/wochenpruefung.sh
+log "Doku-Prüfung: $( source $DOKU_VP; doku_vorziehen $DOKU_WP $REPO $DIR 2>>$LOG )"
+
 # Arbeitskopie auf dem Zweig des Tages (Maintainer 18.11.2026); ohne sie keine Runde, nie ersatzweise main
 if ! arbeitskopie_bereit $WT $PRUEF; then
   log "Arbeitskopie nicht bereit: $AK_INFO – kein Lauf"

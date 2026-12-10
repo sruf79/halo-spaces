@@ -93,8 +93,12 @@ pruefe "mac-frei.zsh: Sitzung mit echtem Testlauf → belegt, Exitcode 1" "$(F)"
 treffer 'Runner\.Worker'
 pruefe "mac-frei.zsh: CI auf dem Runner → belegt" "$(F)" '^belegt: CI-Lauf auf dem GitHub-Runner$' '^rc=1$'
 treffer ''; print $$ > $N/doku.lock
-pruefe "mac-frei.zsh: Doku-Prüfung läuft → belegt" "$(F)" '^belegt: Doku-Prüfung läuft oder wartet$' '^rc=1$'
-rm -f $N/doku.lock; sitzung_aus
+pruefe "mac-frei.zsh: Doku-Prüfung läuft am Samstag (LaunchAgent) → belegt" "$(HALO_WOCHENTAG=6 F)" '^belegt: Doku-Prüfung läuft oder wartet$' '^rc=1$'
+# werktags läuft sie nur vorgezogen im Hintergrund der Tagesroutine, die nicht auf sie wartet (director 10.12.2026)
+pruefe "mac-frei.zsh: Doku-Prüfung läuft an einem Werktag → frei" "$(HALO_WOCHENTAG=4 F)" '^frei$' '^rc=0$'
+print $$ > $N/lauf.lock
+pruefe "Gegenprobe Werktag: Nachtlauf-Sperre zählt weiter" "$(HALO_WOCHENTAG=4 F)" '^belegt: Nachtlauf läuft oder wartet$' '^rc=1$'
+rm -f $N/doku.lock $N/lauf.lock; sitzung_aus
 pruefe "mac-frei.zsh: ohne Sitzung und ohne Signal → frei" "$(F)" '^frei$' '^rc=0$'
 AUF=$(<$HIER/tagesroutine-auftrag.md)
 pruefe "Auftrag: Frei-Prüfung vor jedem lokalen Testlauf, Sitzung in ~/halo-spaces kein Grund" "$AUF" \

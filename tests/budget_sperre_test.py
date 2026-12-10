@@ -119,6 +119,14 @@ with tempfile.TemporaryDirectory() as t:
           s.get("nachtlauf", {}).get("von_hand") is False and s.get("worker", {}).get("von_hand") is False, s)
     check("unter 5 Punkten: Sitzungen von Hand 4,0 Punkte, nicht gesperrt",
           v["von_hand"]["punkte"] == 4.0 and v["gesperrt"] is False, v["von_hand"])
+    check("neon getrennt: selbst 3000 Tokens 3,0 Punkte, beauftragte Agenten 1000 Tokens 1,0 Punkte",
+          v["neon"] == {"eigen": {"tokens": 3000, "punkte": 3.0}, "unteragenten": {"tokens": 1000, "punkte": 1.0}}, v["neon"])
+    check("Gegenprobe: Sitzung ohne Unteragenten (nachtlauf) hat 0 bei den Agenten",
+          s["nachtlauf"]["unteragenten"]["tokens"] == 0 and s["nachtlauf"]["eigen"]["tokens"] == 4000, s["nachtlauf"])
+    check("Verteilung als Schätzung benannt", v["punkte_methode"].startswith("Schätzung"), v["punkte_methode"])
+    genau = tb.tag_verbrauch(HEUTE, [(basis, 40.0, R1), (basis + 7200, 52.5, R1)], 5.0)
+    check("Schwelle über 5: genau 5,0 Punkte ist nicht gesperrt",
+          genau["von_hand"]["punkte"] == 5.0 and genau["gesperrt"] is False, genau["von_hand"])
     w = tb.tag_verbrauch(HEUTE, ueber, 5.0)
     check("über 5 Punkten: Sitzungen von Hand 8,0 Punkte, gesperrt",
           w["von_hand"]["punkte"] == 8.0 and w["gesperrt"] is True, w["von_hand"])
@@ -147,8 +155,14 @@ with tempfile.TemporaryDirectory() as t:
     e2 = tb.schreibe_sperre(sj, w, ml)
     e3 = tb.schreibe_sperre(sj, w, ml)
     zeilen = open(ml).read().splitlines()
-    check("Mitschrift: genau eine Zeile beim ersten Verbrauch (8.0 von 5.0)",
-          (e1, e2, e3) == (False, True, False) and len(zeilen) == 1 and "8.0 von 5.0" in zeilen[0], (e1, e2, e3, zeilen))
+    verb = [z for z in zeilen if "verbraucht" in z]
+    check("Mitschrift: genau eine Zeile beim ersten Verbrauch (8.0 von 5.0), neon getrennt, als Schätzung benannt",
+          (e1, e2, e3) == (False, True, False) and len(verb) == 1 and "8.0 von 5.0" in verb[0]
+          and "neon selbst 3.000 Tokens" in verb[0] and "beauftragte Agenten 1.000 Tokens" in verb[0]
+          and "Schätzung" in verb[0], (e1, e2, e3, zeilen))
+    stand = [z for z in zeilen if " Stand " in z]
+    check("Mitschrift: Stand höchstens einmal je Stunde (Gegenprobe: drei Schreibvorgänge, eine Zeile)",
+          len(stand) == 1 and "neon selbst" in stand[0], zeilen)
 
     # Hook: heute gesperrt (w liegt in sj)
     sch = os.path.join(t, "budget-sperre.txt")

@@ -519,8 +519,9 @@ def verbrauch():
     sch = (lies(N + "/budget-sperre.txt") or "").split()
     return {"tag": v["tag"], "erstellt": v.get("erstellt"), "anteil": v.get("anteil"), "punkte_tag": v.get("punkte_tag"),
             "messung_vollstaendig": v.get("messung_vollstaendig"), "von_hand": v.get("von_hand"), "gesperrt": v.get("gesperrt"),
+            "punkte_methode": v.get("punkte_methode"), "neon": v.get("neon"),
             "schalter": "scharf" if sch and sch[0] == "scharf" else "trocken",
-            "sitzungen": [{k: s.get(k) for k in ("sitzung", "art", "von_hand", "tokens", "punkte")}
+            "sitzungen": [{k: s.get(k) for k in ("sitzung", "art", "von_hand", "tokens", "punkte", "eigen", "unteragenten")}
                           for s in v.get("sitzungen") or [] if isinstance(s, dict)]}
 
 def volldampf():

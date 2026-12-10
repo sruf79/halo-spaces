@@ -118,7 +118,10 @@ Deutung (kein Wortlaut, Frage an den director offen): Punkte des Tages = Anstieg
 neon (Unteragenten bei ihrer Hauptsitzung), wie die Umrechnung im Fable-Bericht 8.12.2026. Von Hand: neon, neon-board,
 director, designer, orga, inspector, comms und „sonstige“; Nachtlauf, Tagesroutine, Prüfungen, Rundgang, GitHub-Routine,
 Push, Wecker und Worker nicht. Tag = Kalenderdatum (Wiener Zeit), die Sperre endet um 00:00. Gesperrt, sobald die Sitzungen von
-Hand zusammen den Tagesanteil (`ALLTAG_SITZUNGEN` / 7 aus `tests/budget.conf`) erreicht haben; nicht messbar (weniger als zwei
+Hand zusammen über dem Tagesanteil (`ALLTAG_SITZUNGEN` / 7 aus `tests/budget.conf`) liegen („über 5“, genau 5,0 sperrt nicht;
+director 10.12.2026); je Sitzung getrennt die Sitzung selbst (`eigen`) und ihre beauftragten Agenten (`unteragenten`), für
+neon zusätzlich oben im Feld `neon`; die Punkte heißen in JSON, Mitschrift und Leitstand ausdrücklich Schätzung
+(`punkte_methode`), die Mitschrift schreibt je Stunde eine Zeile „Stand …“; nicht messbar (weniger als zwei
 Proben am Tag) heißt nicht gesperrt. Durchsetzung: `tests/budget-sperre-hook.sh` (PreToolUse für Agent/Task, SendMessage und
 send_message: Exitcode 2; UserPromptSubmit: Hinweis „nur dem Maintainer antworten“); Läufe mit `HALO_LAUF` nie. Schalter
 `~/halo-nacht/budget-sperre.txt` (erstes Wort `scharf`), sonst Trockenlauf: nichts gesperrt, Mitschrift „TROCKEN würde sperren …“

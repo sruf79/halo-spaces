@@ -582,11 +582,23 @@ def punkte_zwischen(proben, start, ende):
     return round(summe_p, 2), bool(vor)
 
 
+METHODE = ("Schätzung: Punkte des Tages (Anstieg der Woche) nach Token-Anteil auf die Sitzungen verteilt, "
+           "keine Messung je Sitzung")
+
+
+def neon_text(v):
+    n = v.get("neon")
+    if not n:
+        return "neon: keine Tokens"
+    return (f"neon selbst {zahl(n['eigen']['tokens'])} Tokens ({n['eigen']['punkte']} Punkte), beauftragte Agenten "
+            f"{zahl(n['unteragenten']['tokens'])} Tokens ({n['unteragenten']['punkte']} Punkte)")
+
+
 def tag_verbrauch(tag, proben, anteil):
     """Verbrauch je Sitzung am Tag (JJJJ-MM-TT, lokales Kalenderdatum): Tokens und Punkte.
     Punkte der Sitzung = Punkte des Tages × Tokens der Sitzung / Tokens aller Sitzungen des Tages
     (alle Arten, Unteragenten bei ihrer Hauptsitzung). Gesperrt, sobald die Sitzungen von Hand
-    zusammen den Anteil des Tages erreicht haben; nicht messbar → gesperrt None (kein Sperren)."""
+    zusammen den Anteil des Tages überschritten haben (über 5, nicht ab 5); nicht messbar → gesperrt None (kein Sperren)."""
     global NAMEN
     start = datetime.strptime(tag, "%Y-%m-%d").astimezone()
     ende = datetime.strptime((start + timedelta(days=1, hours=3)).strftime("%Y-%m-%d"), "%Y-%m-%d").astimezone()
@@ -598,8 +610,8 @@ def tag_verbrauch(tag, proben, anteil):
         NAMEN = laufende_namen()
     arten = {sid: sitzung_art(m, log_arten) for sid, m in metas.items()}
     namen = {sid: sitzung_name(m.get("titel") or NAMEN.get(sid), arten[sid]) for sid, m in metas.items()}
-    je = {}   # Sitzungsname → [Art, Tokens]
-    for _aus, zeit, _modell, u, sid, _unter, _pfad in antworten.values():
+    je = {}   # Sitzungsname → [Art, Tokens, davon Unteragenten]
+    for _aus, zeit, _modell, u, sid, unter, _pfad in antworten.values():
         try:
             lokal = datetime.fromisoformat(zeit.replace("Z", "+00:00")).astimezone()
         except ValueError:
@@ -607,8 +619,10 @@ def tag_verbrauch(tag, proben, anteil):
         if not (start <= lokal < ende):
             continue
         art = arten.get(sid, "sonstige")
-        e = je.setdefault(namen.get(sid, art), [art, 0])
+        e = je.setdefault(namen.get(sid, art), [art, 0, 0])
         e[1] += sum(u.values())
+        if unter:
+            e[2] += sum(u.values())
     punkte_tag, voll = punkte_zwischen(proben, start.timestamp(), ende.timestamp())
     tokens_tag = sum(e[1] for e in je.values())
 
@@ -616,15 +630,22 @@ def tag_verbrauch(tag, proben, anteil):
         if punkte_tag is None or not tokens_tag:
             return None
         return round(punkte_tag * n / tokens_tag, 2)
+    # je Sitzung getrennt: Sitzung selbst (eigen) und von ihr beauftragte Agenten (unteragenten; director 10.12.2026)
     sitzungen = [{"sitzung": name, "art": e[0], "von_hand": e[0] in HAND_ARTEN,
-                  "tokens": e[1], "punkte": punkte(e[1])}
+                  "tokens": e[1], "punkte": punkte(e[1]),
+                  "eigen": {"tokens": e[1] - e[2], "punkte": punkte(e[1] - e[2])},
+                  "unteragenten": {"tokens": e[2], "punkte": punkte(e[2])}}
                  for name, e in sorted(je.items(), key=lambda x: (-x[1][1], x[0]))]
+    neon = next((x for x in sitzungen if x["sitzung"] == "neon"), None)
     hand_tokens = sum(s["tokens"] for s in sitzungen if s["von_hand"])
     hand_punkte = punkte(hand_tokens) if tokens_tag else (0.0 if punkte_tag is not None else None)
-    gesperrt = None if hand_punkte is None or anteil is None else hand_punkte >= anteil
+    # „über 5 Punkte“ (termine.txt, director 10.12.2026): gesperrt erst über dem Anteil
+    gesperrt = None if hand_punkte is None or anteil is None else hand_punkte > anteil
     return {"tag": tag, "erstellt": datetime.now().astimezone().isoformat(timespec="seconds"),
             "anteil": None if anteil is None else round(anteil, 2),
             "punkte_tag": punkte_tag, "messung_vollstaendig": voll, "tokens_tag": tokens_tag,
+            "punkte_methode": METHODE,
+            "neon": {"eigen": neon["eigen"], "unteragenten": neon["unteragenten"]} if neon else None,
             "von_hand": {"tokens": hand_tokens, "punkte": hand_punkte},
             "gesperrt": gesperrt, "sitzungen": sitzungen}
 
@@ -646,10 +667,18 @@ def schreibe_sperre(pfad, v, mitschrift=None):
         json.dump(v, f, ensure_ascii=False, indent=1)
         f.write("\n")
     os.replace(tmp, pfad)
+    # Trockenlauf-Mitschrift: je Stunde eine Zeile mit dem Stand (neon selbst und beauftragte Agenten getrennt)
+    if mitschrift and v.get("punkte_tag") is not None and not (
+            isinstance(vorher, dict) and str(vorher.get("erstellt"))[:13] == str(v["erstellt"])[:13]):
+        with open(mitschrift, "a", encoding="utf-8") as f:
+            f.write(f"{v['erstellt']} Stand {v['tag']}: Tag {v['punkte_tag']} Punkte, Sitzungen von Hand "
+                    f"{zahl(v['von_hand']['tokens'])} Tokens ({v['von_hand']['punkte']} von {v['anteil']} Punkten), "
+                    f"gesperrt {'ja' if v['gesperrt'] else 'nein'}; {neon_text(v)}; {METHODE}\n")
     if erstmals and mitschrift:
         with open(mitschrift, "a", encoding="utf-8") as f:
             f.write(f"{v['erstellt']} Anteil der Sitzungen verbraucht: {v['von_hand']['punkte']} von "
-                    f"{v['anteil']} Punkten am {v['tag']} (Tag {v['punkte_tag']} Punkte)\n")
+                    f"{v['anteil']} Punkten am {v['tag']} (Tag {v['punkte_tag']} Punkte); {neon_text(v)}; "
+                    f"{METHODE}\n")
     return erstmals
 
 
@@ -660,8 +689,10 @@ def tabelle_tag(v):
           f"{'' if v['messung_vollstaendig'] else ' (ohne Ausgangswert vor Tagesbeginn)'}, "
           f"Sitzungen von Hand {v['von_hand']['punkte']} von {v['anteil']} Punkten, "
           f"gesperrt: {'nicht messbar' if v['gesperrt'] is None else ('ja' if v['gesperrt'] else 'nein')}")
-    kopf = ["Sitzung", "Art", "von Hand", "Tokens", "Punkte"]
+    print(neon_text(v) + "; " + METHODE)
+    kopf = ["Sitzung", "Art", "von Hand", "Tokens", "davon Agenten", "Punkte (geschätzt)"]
     tab = [[s["sitzung"], s["art"], "ja" if s["von_hand"] else "nein", zahl(s["tokens"]),
+            zahl(s["unteragenten"]["tokens"]),
             "-" if s["punkte"] is None else f"{s['punkte']:.2f}"] for s in v["sitzungen"]]
     breiten = [max(len(r[i]) for r in [kopf] + tab) for i in range(len(kopf))]
     for r in [kopf] + tab:

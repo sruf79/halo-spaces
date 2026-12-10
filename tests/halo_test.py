@@ -32897,9 +32897,10 @@ Neu
             for jt in gr["joints"]:
                 if not all(max(r) - min(r) <= 2 for r in jt["below"]):
                     bad.append(f"Schatten am Stoß vor {jt['at']}: {jt['below']}")
-                # (Schatten überhaupt da: 2 px unter der Kante dunkler als der Grund 11,5 px darunter; vorher schnitt
-                # overflow der Leiste ihn ab)
-                if not all(jt["ground"] - v >= 3 for v in jt["below"][0]):
+                # (Schatten überhaupt da: hell 2 px unter der Kante mindestens 3 dunkler als der Grund 11,5 px darunter
+                # (gemessen 244 gegen 255), vorher schnitt overflow der Leiste ihn ab; dunkel ist er auf dem dunklen
+                # Grund fürs Bild kaum messbar (29 gegen 30, Mail-Symbolleiste ebenso), dort nur Stoß und Mitte gleich)
+                if not res.get("dark") and not all(jt["ground"] - v >= 3 for v in jt["below"][0]):
                     bad.append(f"kein Schatten am Stoß vor {jt['at']}: {jt['below'][0]} Grund {jt['ground']}")
                 if max(jt["top"]) - min(jt["top"]) > 2:
                     bad.append(f"Kante am Stoß vor {jt['at']}: {jt['top']}")

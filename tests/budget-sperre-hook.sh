@@ -45,17 +45,17 @@ case $EREIGNIS in
   PreToolUse)
     [[ $WERKZEUG == (Agent|Task|SendMessage|send_message|mcp__*send_message) ]] || exit 0
     if [[ -z $SCHARF ]]; then
-      print -r -- "$(date '+%FT%T%z') TROCKEN würde sperren $WERKZEUG (Sitzungen von Hand $PUNKTE von $ANTEIL Punkten)" >> $LOG 2>/dev/null
+      print -r -- "$(date '+%FT%T%z') TROCKEN würde sperren $WERKZEUG (Sitzungen von Hand $PUNKTE von $ANTEIL Punkten, geschätzt nach Token-Anteil)" >> $LOG 2>/dev/null
       exit 0
     fi
-    print -r -- "$(date '+%FT%T%z') gesperrt $WERKZEUG (Sitzungen von Hand $PUNKTE von $ANTEIL Punkten)" >> $LOG 2>/dev/null
-    print -u2 "Budget-Sperre: Der Anteil der Sitzungen von Hand ist heute verbraucht ($PUNKTE von $ANTEIL Punkten).
+    print -r -- "$(date '+%FT%T%z') gesperrt $WERKZEUG (Sitzungen von Hand $PUNKTE von $ANTEIL Punkten, geschätzt nach Token-Anteil)" >> $LOG 2>/dev/null
+    print -u2 "Budget-Sperre: Der Anteil der Sitzungen von Hand ist heute verbraucht ($PUNKTE von $ANTEIL Punkten, geschätzt nach Token-Anteil).
 Grund: Maintainer 8.12.2026 (docs/alltagsmodus.md „Wochenbudget und Endspurt“): bis zum nächsten Morgen nur dem Maintainer antworten, keine Aufträge weitergeben, keine Agenten starten.
 Wie weiter: ohne $WERKZEUG weiterarbeiten oder dem Maintainer berichten; die Sperre endet mit dem Tageswechsel."
     exit 2 ;;
   UserPromptSubmit)
     [[ -n $SCHARF ]] || exit 0
-    print -r -- "Budget-Sperre aktiv: Der Anteil der Sitzungen von Hand ist heute verbraucht ($PUNKTE von $ANTEIL Punkten; Maintainer 8.12.2026, docs/alltagsmodus.md „Wochenbudget und Endspurt“). Bis zum nächsten Morgen nur dem Maintainer antworten, keine Aufträge weitergeben, keine Agenten starten."
+    print -r -- "Budget-Sperre aktiv: Der Anteil der Sitzungen von Hand ist heute verbraucht ($PUNKTE von $ANTEIL Punkten, geschätzt; Maintainer 8.12.2026, docs/alltagsmodus.md „Wochenbudget und Endspurt“). Bis zum nächsten Morgen nur dem Maintainer antworten, keine Aufträge weitergeben, keine Agenten starten."
     exit 0 ;;
 esac
 exit 0

@@ -683,3 +683,14 @@ Mitternacht blockiert nichts (auch nicht der Nachtlauf). Keine Tagesobergrenze. 
 verlangt: nicht ausführbar → Termin mit neuer Uhrzeit und Grund verschieben (`termin_abhaken … "entfällt verschoben auf …"`
 und `termin_eintragen`), nicht offen lassen. **Wer = ausführende Sitzung** (Maintainer 10.12.2026, `ENTSCHEIDUNGEN.md`): Wer nennt nie die beauftragende Sitzung (die steht in der Quelle); eine offene Zeile mit Text nach neon (Bau, Kopie, Release, Test, Merge, Push) und Wer ≠ neon meldet der Wecker einmal an neon und director und stößt neon trotzdem an, `termin_eintragen` warnt; Prüf-/Lesezeilen nicht. Jeder andere Termin mit Sitzung als Wer, der über 15 Minuten offen ist (09:00–21:30), geht einmal als Anstoß an diese Sitzung (Zustellung `an_neon`, kein tmux-Fenster), Protokollzeile „Anstoß an <Wer>“. Weckrufe des directors, Schweige-Wächter und Sparmodus-Hinweis wie bisher
 (diese mit Ruhe 21:30–09:00). Prüfen: `zsh tests/wecker_test.zsh` (tmux-Attrappe über `HALO_TMUX`).
+
+## Protokollblick (`tests/protokollblick.zsh`, gebaut 10.12.2026, noch nicht eingebunden)
+
+Punkt 17, Auftrag #86 (Entscheidung Fable 27.11.2026, `~/halo-berichte/2026-11-27-orga-protokollblick.md`; Entwurf orga
+`~/halo-orga/protokollblick-zaehlskript-entwurf.md`). Zählt ohne Modell und ohne Netz die Protokolle von orga (Leitstand,
+Morgenbrief, Aufräumen der Nacht, Aufräumen nach dem Release, Auslastung): dieselbe Fehlerzeile an drei Kalendertagen in
+Folge, oder drei Läufe in Folge mit Ergebnis 0 trotz Arbeit. Schreibt nur `~/halo-nacht/protokollblick.txt` (oben höchstens
+10 Zeilen, darunter die Merkliste als `#`-Zeilen), Exitcode 0 nichts Neues, 3 neu, sonst Fehler; meldet nichts selbst.
+Rückblick nur auf den Bildschirm: `zsh tests/protokollblick.zsh rueckblick <JJJJ-MM-TT>`. Prüfen:
+`zsh tests/protokollblick_test.zsh`. Aufruf aus `tests/morgenbrief.sh`, Schalter scharf und Kopie nach `~/.config/halo-spaces`
+fehlen noch (Trockenlauf und Urteil von orga zuerst, Termine in `termine.txt`); die Kartenzeile von orga erst, wenn scharf.

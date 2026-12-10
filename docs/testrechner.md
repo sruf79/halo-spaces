@@ -582,7 +582,8 @@ nicht privat = kein Push). Kein Claude außer `tests/kontingent.sh`, und das nur
 Board, Issues und Release höchstens alle 15 Minuten (ein jüngerer Zwischenspeicher von `board.sh` zählt mit). Fehlt eine Quelle,
 steht das Feld auf `null`. „Als Nächstes“ kommt aus der neuesten Plandatei des Directors (`<datum>-plan.md` bzw.
 `<datum>-tagesroutine-plan[-n].tsv`), nur Einträge mit Status Todo. Protokoll `~/halo-nacht/leitstand/leitstand.log`; Probe ohne
-Push: `zsh tests/leitstand-status.zsh --ohne-push`; Logik-Prüfung `zsh tests/leitstand_status_test.zsh`.
+Push: `zsh tests/leitstand-status.zsh --ohne-push`; Logik-Prüfung `zsh tests/leitstand_status_test.zsh`. Verbrauch je Sitzung und Tag
+(Feld `verbrauch`, `~/halo-nacht/budget-sperre.json`, nicht mit `--trocken`): `docs/alltagsmodus.md` „Wochenbudget und Endspurt“.
 
 Verlauf (Wunsch der Dashboard-Sitzung, 19.11.2026): im selben Commit liegt `verlauf.json` mit Punkten
 `{"t","woche","fuenf","soll","bugs","features","in_arbeit","ci_wartend","ci_laufend","agenten"}` (je Punkt eine Zeile, keine

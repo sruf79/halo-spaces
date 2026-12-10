@@ -13852,6 +13852,20 @@ addon-card .addon-inline-options {
   border: none !important;
 }
 
+/* Menüleiste unter Windows und Linux so hoch wie im Hauptfenster: Thunderbird
+   macht sie unter Windows 20,5 px hoch, dann lagen Kapseln und Symbole auf
+   halben Bildpunkten, und der Kreis unter der Maus rastete bei Maßstab 1
+   anders ein als das Symbol (1 px zu tief; Prüfung „Knöpfe: Kreis unter der
+   Maus und gedrückt mittig“, Windows-Lauf 48402517514) */
+@media not (-moz-platform: macos) {
+  #compose-toolbar-menubar2:not([autohide="true"][inactive="true"]) {
+    block-size: var(--mt-menubar-h, 22px) !important;
+    min-block-size: var(--mt-menubar-h, 22px) !important;
+    padding-block: 0 !important;
+    align-items: center !important;
+  }
+}
+
 #composeToolbar2 {
   min-height: 52px !important;
   padding: 8px 12px !important;

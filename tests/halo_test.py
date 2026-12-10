@@ -21366,7 +21366,11 @@ def run_checks(m, version, profile, results):
               return { an: w.__mcSideFloatState?.() == "on" && fp.classList.contains("mc-float-pane"), dpr, top, bot,
                 oben: top > 24 ? await zeile(top / 2) : null, // (unten knapp unter der Ordnerliste: weiter unten rundet sich die Ecke der Fläche)
                 unten: w.innerHeight - bot > 12 ? await zeile(bot + 4) : null,
-                mitte: await zeile(top + (bot - top) * 0.75), tief: await zeile(bot - 20) };""")
+                mitte: await zeile(top + (bot - top) * 0.75), tief: await zeile(bot - 20),
+                // was 1,5 px vor dem Rand auf Höhe „mitte“ liegt (Herkunft eines abweichenden Punkts)
+                wasMitte: (() => { const y = top + (bot - top) * 0.75, e = a3.document.elementFromPoint(rechts - fr.left - 1.5, y - fr.top); if (!e) return null;
+                  const li = e.closest("li"), cs = a3.getComputedStyle(e), r = e.getBoundingClientRect();
+                  return [e.localName, e.id, String(e.className).slice(0, 60), li?.querySelector(".name")?.textContent || "", cs.backgroundColor, Math.round(r.right + fr.left), li?.classList.contains("selected") || false]; })() };""")
         finally:
             act([{"type": "pointerMove", "x": 900, "y": 420, "origin": "viewport", "duration": 30}])
             m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}

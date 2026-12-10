@@ -1051,10 +1051,13 @@ Sonntags um 08:00 wertet Claude Code die letzten 7 Tage aus (LaunchAgent
 
 ## 16. Doku-Prüfung
 
-Samstags um 08:00 prüft Claude Code alle `.md`-Dateien des Repos – wie die
-Wochenprüfung die Läufe (LaunchAgent `at.halo-spaces.dokupruefung`,
+Samstags um 08:00 prüft Claude Code (Fable) alle `.md`-Dateien des Repos – wie die
+Wochenprüfung die Läufe (LaunchAgent `at.halo-spaces.dokupruefung`, täglich 08:00,
 `tests/wochenpruefung.sh --doku`, Auftrag `tests/dokupruefung-auftrag.md`;
-keine geplante Aufgabe der Desktop-App).
+keine geplante Aufgabe der Desktop-App). An den übrigen Tagen läuft sie um 08:00
+nur vorgezogen, wenn `AGENTS.md` oder `ENTSCHEIDUNGEN.md` seit der Marke um mehr als
+150 Zeilen gewachsen sind (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md` „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“); sonst endet der Dienst still mit einer
+Zeile „kein Auslöser“ in `~/Library/Logs/halo-dokupruefung.log`.
 
 - Geprüft: Widersprüche (in einer Datei und zwischen den Dateien), Abgleich
   mit dem Stand des Repos (Pfade, Dateilisten, Abschnittsverweise, Zeiten,
@@ -1062,14 +1065,15 @@ keine geplante Aufgabe der Desktop-App).
 - Kennzahlen je Woche in `~/halo-aufgaben/doku-kennzahlen.json`, Bericht
   `~/halo-berichte/<datum>-dokupruefung.md` (erste Zeile „Kurz: …“ geht aufs
   iPhone).
-- Darf selbst: Fakten an den Code angleichen, eindeutig Veraltetes
-  anpassen, Doppeltes in einer Datei zusammenführen, Unklares eindeutig
-  formulieren (höchstens zehn Korrekturen), nur in `.md`-Dateien, und
-  pushen, wenn sonst nichts Ungepushtes auf `main` liegt (reine
-  `.md`-Pushes starten keine CI). Echte Widersprüche, inhaltliche
-  Regeländerungen und `store/*.md` nur als Board-Eintrag „Doku: …“ mit
-  Status „Wartet auf OK“. Nie: Entscheidungen des Maintainers,
-  Freigaberegeln, Release-Sperre, Versionshinweise, Skripte, Workflows.
+- Darf selbst (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md` „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“, Punkt 3): nur reine Sachfehler berichtigen
+  (Pfade, Namen, Zeilen, Uhrzeiten, die Skripten oder `termine.txt`
+  widersprechen; höchstens zehn), nur in `.md`-Dateien, ein Commit je Lauf mit
+  Liste, und pushen, wenn sonst nichts Ungepushtes auf `main` liegt (reine
+  `.md`-Pushes starten keine CI). Widersprüche zwischen Regeln und alles mit
+  Ermessen (auch `store/*.md`) stehen im Bericht unter „Für den director“; das
+  Skript meldet dem director die Zahl der Punkte (`INFO`, `an_neon` an die
+  Sitzung `director`), keine Board-Einträge. Nie: Entscheidungen des
+  Maintainers, Freigaberegeln, Release-Sperre, Versionshinweise, Skripte, Workflows.
 - Wartet wie die Wochenprüfung bis höchstens 09:15 auf den Nachtlauf; CI,
   Testläufe und VM stören sie nicht (sie testet nichts), andere Sitzungen
   am Repo, ungespeicherte Änderungen an verfolgten Dateien und
@@ -1081,8 +1085,11 @@ keine geplante Aufgabe der Desktop-App).
   2. `.md`, die ein geändertes Skript beschreiben, ebenfalls gründlich, auch unverändert. Regel: geändert sind `*.sh`, `*.zsh`, `*.py` und `.github/workflows/*`; die `.md` „beschreibt“ sie, wenn der Dateiname im Text vorkommt. `extension/` und `chrome/` zählen nicht (sie ändern sich täglich).
   3. Vollprüfung aller `.md` am ersten Samstag im Monat oder wenn `~/halo-nacht/DOKU-VOLL` existiert (der Lauf löscht sie danach).
   4. Nur wenn nichts davon zutrifft: `ÜBERSPRUNGEN dokupruefung …` ohne Claude und ohne Push.
+  5. Werktags (nicht samstags) nur vorgezogen: mehr als 150 hinzugekommene Zeilen (`git diff --numstat`, je Datei)
+     in `AGENTS.md` oder `ENTSCHEIDUNGEN.md` seit dem Stand, oder `DOKU-VOLL`; ohne bekannten Stand wartet ein
+     Werktag auf den Samstag. Logik-Test: `zsh tests/doku_ausloeser_test.zsh`.
 
-  Sonnet, `--effort low` (Vollprüfung `--effort medium`).
+  Fable für Teil- und Vollprüfung (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md` „9.12.2026: Vier Entscheidungen zur Fable-md-Prüfung“, Punkt 2; vorher Sonnet low bzw. Opus medium).
 - Pausieren: Zeile für `dokupruefung` in `~/halo-nacht/pausen.txt` (Abschnitt 13), fortsetzen: Zeile löschen.
 - Probelauf: `~/.config/halo-spaces/wochenpruefung.sh --doku --trocken` –
   nur auswerten und Bericht; Einschränkungen wie Abschnitt 15.

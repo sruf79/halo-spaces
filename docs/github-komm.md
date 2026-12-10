@@ -180,7 +180,7 @@ Anlass: #59 stand zwei Wochen falsch auf offen. Ohne Claude, gegenüber GitHub n
 Issue auf GitHub, den offenen Board-Einträgen (`~/halo-aufgaben/board-issue-nummern.json`, höchstens 24 Stunden alt)
 und den Releases. Geschlossen mit eindeutigem Beleg („completed“ mit „Fixed in x.y.z“ von sruf79 und Release vx.y.z,
 oder Schließtext der Inaktivitätsregel; kein offener Board-Eintrag): Zeile „- #n ERLEDIGT <Datum> (automatisch,
-<Beleg>); bisher: …“. Alles Unklare ist ein FUND in `~/halo-aufgaben/komm-funde.md` (comms liest die Funde zuerst).
+<Beleg>); bisher: <höchstens 80 Zeichen des alten Textes>“. Alles Unklare (auch geschlossen mit offenem Board-Eintrag) ist ein FUND in `~/halo-aufgaben/komm-funde.md` (comms liest die Funde zuerst).
 Andere Abschnitte bleiben unberührt.
 
 - **Trocken (Standard):** schreibt nur `komm-funde.md` und den Schattenstand
@@ -190,7 +190,11 @@ Andere Abschnitte bleiben unberührt.
   (geändert: nichts schreiben), neue Datei und `mv`, danach `cmp`; der ganze Unterschied steht in `komm-funde.md`.
   Scharf erst nach den S7-Kopien und dem Ende der Probe des Tag-Release; bei Fehler im Stand Schalterdatei löschen,
   comms schreibt wieder selbst, Meldung an den director (Opus-Entscheidung 5.12.).
-- Funde und Fehler wecken die Routine nicht (Hinweiszeile der Vorprüfung); ein Fehler geht per `an_neon` an neon.
+- Funde wecken die Routine nur im scharfen Modus (Fundzeile „Stand-Abgleich: FUND #n …“, damit „NICHTS NEU“ sie nicht
+  verdeckt); trocken bleiben sie eine Hinweiszeile (comms 10.12.2026). Ein Fehler ist nur ein Hinweis und geht per
+  `an_neon` an neon.
+- Schreibkonflikt: Eine Sperre der Routine gibt es nicht. Die Vorprüfung ist ihr erster Schritt, comms schreibt den Stand
+  erst danach; jeden anderen Schreiber erkennt der Vergleich direkt vor dem Ersetzen (dann wird nichts geschrieben).
 - Test ohne Netz: `zsh tests/komm_abgleich_test.zsh` (gh-Ersatzskript, Gegenproben trocken und scharf).
 
 ## Wünsche mit mehreren Punkten (Maintainer 16.11.2026, Anlass GitHub #66)

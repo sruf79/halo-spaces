@@ -143,7 +143,7 @@ fi
 # Stand-Abgleich (tests/komm-abgleich.sh; Maintainer 5.12.2026 „anlegen“, Opus-Entscheidung 5.12. und S9,
 # ENTSCHEIDUNGEN.md): gleicht die Zeilen „- #n“ des Stands mit GitHub ab, nur lesend. Standard trocken (komm-funde.md
 # und Schattenstand), scharf (schreibt den Stand) nur, solange die Schalterdatei besteht; --trocken hier: nur anzeigen.
-# Funde wecken die Routine nicht (Hinweis, comms liest komm-funde.md zuerst); ein Fehler geht nur an neon.
+# Funde wecken die Routine nur scharf (trocken: Hinweis; comms 10.12.2026); ein Fehler geht nur an neon.
 KA_SKRIPT=${HALO_KOMM_ABGLEICH:-${0:A:h}/komm-abgleich.sh}
 KA_SCHALTER=${HALO_KOMM_SCHALTER:-$HOME/halo-nacht/komm-abgleich.scharf}
 if [[ -r $KA_SKRIPT ]]; then
@@ -152,7 +152,10 @@ if [[ -r $KA_SKRIPT ]]; then
   else ka_modus=--trocken
   fi
   KA=$(zsh $KA_SKRIPT $ka_modus 2>&1); ka_rc=$?
-  if (( ka_rc == 1 )); then
+  if (( ka_rc == 1 )) && [[ $ka_modus == --scharf ]]; then
+    # scharf: jeder FUND weckt die Routine, damit „NICHTS NEU“ ihn nicht verdeckt (comms 10.12.2026)
+    FUNDE+=(${(f)"$(print -r -- $KA | sed -n 's/^\(FUND #[0-9]*:.*\)/Stand-Abgleich: \1 (~\/halo-aufgaben\/komm-funde.md, den Stand schreibt nur das Skript)/p')"})
+  elif (( ka_rc == 1 )); then
     HINWEIS+="${HINWEIS:+ }Hinweis: ${${(f)KA}[1]} (~/halo-aufgaben/komm-funde.md zuerst lesen; den Stand schreibt nur das Skript)."
   elif (( ka_rc != 0 )); then
     HINWEIS+="${HINWEIS:+ }Hinweis: Stand-Abgleich nicht möglich (${${(f)KA}[-1]})."

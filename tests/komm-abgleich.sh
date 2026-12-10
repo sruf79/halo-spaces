@@ -6,7 +6,7 @@
 # ~/halo-aufgaben/github-komm-stand.md mit dem Zustand des Issues auf GitHub, den offenen Board-Einträgen
 # (~/halo-aufgaben/board-issue-nummern.json, tests/board-nummern.zsh) und den Releases:
 #   Issue geschlossen, Zeile nicht erledigt, eindeutiger Beleg → Zeile wird „- #n ERLEDIGT <Datum> (automatisch,
-#     <Beleg>); bisher: <alter Text>“. Eindeutig heißt: kein offener Board-Eintrag verweist auf GitHub #n (Nummern-Datei
+#     <Beleg>); bisher: <höchstens die ersten 80 Zeichen des alten Textes>“ (comms 10.12.2026). Eindeutig heißt: kein offener Board-Eintrag verweist auf GitHub #n (Nummern-Datei
 #     höchstens 24 Stunden alt) und entweder „completed“ mit Kommentar von sruf79 „Fixed in x.y.z“ und Release vx.y.z
 #     auf GitHub, oder „not planned“ mit dem Schließtext der Inaktivitätsregel von sruf79 (tests/inaktivitaet.sh).
 #     Archivierte Board-Einträge mit „GitHub #n“ aus ~/halo-aufgaben/archiv.md stehen im Beleg.
@@ -20,6 +20,8 @@
 #                                  davor Vergleich mit dem gelesenen Stand (geändert: nichts schreiben, Fehler),
 #                                  danach cmp; der ganze Unterschied steht in der Ausgabe und in komm-funde.md
 #   komm-abgleich.sh --anzeigen    schreibt nichts (für github-vorpruefung.sh --trocken)
+# Schreibkonflikt mit comms: eine Sperre der Routine gibt es nicht (geprüft 10.12.2026); die Vorprüfung ist der erste
+# Schritt derselben Routine, deren Schreiben folgt erst danach; andere Schreiber erkennt der Vergleich vor dem mv.
 # Aufruf im Betrieb: tests/github-vorpruefung.sh (Routine 9/14/19); scharf nur, wenn dort die Schalterdatei
 # ~/halo-nacht/komm-abgleich.scharf besteht (Opus-Entscheidung 5.12.: Di/Mi trocken, scharf erst nach den S7-Kopien
 # und dem Ende der Probe des Tag-Release; bei Fehler im Stand Schalterdatei löschen, comms schreibt wieder selbst,
@@ -140,7 +142,7 @@ for z in "$ZEILEN[@]"; do
     if [[ -n $BELEG ]]; then
       d=$(datum $ZU[$n])
       rest=${${rest##[[:space:]:]#}%%[[:space:]]#}
-      z="- #$n ERLEDIGT $d (automatisch, $BELEG)${rest:+; bisher: $rest}"
+      z="- #$n ERLEDIGT $d (automatisch, $BELEG)${rest:+; bisher: ${rest[1,80]}}"
       ERLEDIGT+=("#$n ERLEDIGT $d ($BELEG)")
     else
       FUNDE+=("FUND #$n: auf GitHub geschlossen (${GRUND[$n]:l}, $(datum $ZU[$n])), im Stand offen; kein eindeutiger Beleg: $BELEG_FEHLT")

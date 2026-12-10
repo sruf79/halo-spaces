@@ -112,5 +112,10 @@ print -r -- "kaputt" > $HALO_TERMINE
 rm -f $T/marke $HALO_WECKER_STAND
 PATH=$T/bin:$PATH HALO_MARKE=$T/marke HALO_NEON_STAND=/nicht/da HALO_UEBERSPRUNGEN_LOG=$T/ue.log termine_offen 2026-12-01T00:00+01:00 2026-12-02T00:00+01:00 >/dev/null
 pruefe "unlesbar: Wegwerf-Datei ohne Trockenlauf startet keine Sitzung (keine Meldung, kein claude)" '[[ ! -e $T/marke && ! -s $LOG ]]'
+neu
+w=$(termin_eintragen 2026-12-01T23:00+01:00 orga "Stufe-1-Bau der Kopien" Plan 2>&1 >/dev/null); rc=$?
+pruefe "eintragen: Bau-Text mit Wer orga warnt (stderr), trägt trotzdem ein, Exitcode 0" '(( rc == 0 )) && [[ $w == "Warnung: "*"Wer ist aber „orga“"* ]] && grep -q "Stufe-1-Bau" $HALO_TERMINE'
+pruefe "eintragen: Wer neon mit Bau-Text warnt nicht" '[[ -z $(termin_eintragen 2026-12-01T23:10+01:00 neon "Bau der Kopien" Plan 2>&1 >/dev/null) ]]'
+pruefe "eintragen: Prüf-/Lesezeile mit Wer orga warnt nicht" '[[ -z $(termin_eintragen 2026-12-01T23:20+01:00 orga "Release-Notizen gegenlesen" Plan 2>&1 >/dev/null) && -z $(termin_eintragen 2026-12-01T23:30+01:00 orga "Tests prüfen" Plan 2>&1 >/dev/null) ]]'
 unset HALO_T_SYNC HALO_WECKER_STAND
 exit $FEHLER

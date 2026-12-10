@@ -677,5 +677,5 @@ offen → einmal Meldung an den director. Tagsüber (09:00–21:30) wartet der A
 (`release.sh`, `publish.sh`, `release-unter-tage.sh`) oder an Probetagen das Tag-Release-Fenster offen ist; nachts und um
 Mitternacht blockiert nichts (auch nicht der Nachtlauf). Keine Tagesobergrenze. Der Anstoß
 verlangt: nicht ausführbar → Termin mit neuer Uhrzeit und Grund verschieben (`termin_abhaken … "entfällt verschoben auf …"`
-und `termin_eintragen`), nicht offen lassen. Weckrufe des directors, Schweige-Wächter und Sparmodus-Hinweis wie bisher
+und `termin_eintragen`), nicht offen lassen. **Wer = ausführende Sitzung** (Maintainer 10.12.2026, `ENTSCHEIDUNGEN.md`): Wer nennt nie die beauftragende Sitzung (die steht in der Quelle); eine offene Zeile mit Text nach neon (Bau, Kopie, Release, Test, Merge, Push) und Wer ≠ neon meldet der Wecker einmal an neon und director und stößt neon trotzdem an, `termin_eintragen` warnt; Prüf-/Lesezeilen nicht. Jeder andere Termin mit Sitzung als Wer, der über 15 Minuten offen ist (09:00–21:30), geht einmal als Anstoß an diese Sitzung (Zustellung `an_neon`, kein tmux-Fenster), Protokollzeile „Anstoß an <Wer>“. Weckrufe des directors, Schweige-Wächter und Sparmodus-Hinweis wie bisher
 (diese mit Ruhe 21:30–09:00). Prüfen: `zsh tests/wecker_test.zsh` (tmux-Attrappe über `HALO_TMUX`).

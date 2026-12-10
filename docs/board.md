@@ -104,12 +104,28 @@ begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`
   „Vorlage fehlt“ bekommt; austragen, sobald das Bild gespeichert und
   geprüft ist.
 
+## Titelanfang und Verweiszeile (Maintainer-OK 10.12.2026)
+
+- **Titel beginnen mit einem von elf Anfängen** (Liste aus dem Bericht `2026-12-10-board-bereiche-fable.md` Abschnitt d):
+  `Mail:` (mit Suche, Verfassen, Lesefenster), `Kalender:` (mit Today Pane), `Adressbuch:`, `Aufgaben:`, `Chat:`,
+  `Einstellungen:` (mit Add-ons, Assistenten, Konto), `Seitenleiste:` (mit Kacheln und Licht), `Bausteine:` (Knöpfe,
+  Symbole, Menüs, Dialoge, Fenster, Toolbar, Schrift), `Tests:`, `Betrieb:` (mit Ablauf und Doku), `Store:` (mit README,
+  Logo, Werbung). Kein „Design allgemein“. Einträge „Ablauf: …“ für Regelvorschläge (AGENTS.md) sind Betrieb und
+  bleiben so; einzelne Feinheiten nach dem Doppelpunkt. Bestehende Titel bringt neon-board einmalig mit `board.sh titel`
+  auf diese Liste (Schritt 3 des Berichts).
+- **Pflichtzeile beim Anlegen und bei neuen Entscheidungen:** `Überholt durch / Ersetzt: <Kurz-ID oder –>`. Wer einen
+  Eintrag anlegt oder eine Entscheidung nachträgt, die einen älteren ganz oder teilweise überholt, sucht vorher einmal
+  (`board.sh suche`, `board.sh liste <Stelle>`) und schreibt in den älteren Eintrag „Überholt durch <Kurz-ID>: <welcher
+  Teil>“, in den neuen „Ersetzt: <Kurz-ID>, <Teil>“; ohne Vorgänger steht „Ersetzt: –“. Textzeile, kein Feld.
+- Gilt für alle, die Einträge anlegen (neon-board, designer, Sitzungen, Skill „aufgabe“); der Skill liegt außerhalb des
+  Repos (`~/.claude/skills/aufgabe/SKILL.md`, Eigentum neon-board).
+
 ## Board: Adresse, Titel, gh-Befehle, Felder
 
 - Board: <https://github.com/users/sruf79/projects/1> (Nummer `1`, Besitzer
   `sruf79`). Die Einträge sind Entwürfe im Board (Draft Issues), keine
   Issues im Repo.
-- Titel auf Deutsch im Commit-Stil: `Bereich: kurze Beschreibung`
+- Titel auf Deutsch im Commit-Stil: `Bereich: kurze Beschreibung` (Bereich = einer der elf Anfänge, Abschnitt „Titelanfang und Verweiszeile“)
   (z. B. `Kalender: …`, `Mailliste: …`), Details in den Text. Einträge aus einem
   GitHub-Issue oder Pull Request enden auf „[GitHub #n]“ (z. B.
   `Kalender: Termin verschwindet beim Verschieben [GitHub #42]`, siehe `docs/github-komm.md`).

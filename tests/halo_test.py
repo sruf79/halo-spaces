@@ -3429,7 +3429,8 @@ def reading_checks(m, results):
             await space(); await until(() => y() != ys[0], 1500); ys.push(y());
             await space(); await until(() => y() != ys[1], 1500); ys.push(y());
             out.ys = ys; out.selNachBlaettern = sel(); out.calls = [...calls];
-            // Umschalt+Leertaste blättert zurück
+            // Umschalt+Leertaste blättert genau eine sichtbare Höhe zurück (die ESR 153 verlor die Umschalttaste und
+            // blätterte vorwärts: 1452 → 2140 im Linux-Lauf 48218703669)
             await space(true); await until(() => y() != ys[2], 1500); out.shiftY = y();
             // 3) am Ende: nächste neuere Mail (absteigend sortiert: eine Zeile höher)
             mw().scrollTo(0, mw().scrollMaxY); await ruhig(200); out.endeY = [y(), Math.round(mw().scrollMaxY)];
@@ -3475,7 +3476,7 @@ def reading_checks(m, results):
         ys = res.get("ys") or [0, 0, 0]
         h = res.get("h") or 0
         ok = (res.get("max", 0) > 3 * h > 0 and ys[0] == 0 and abs(ys[1] - h) <= 1 and abs(ys[2] - 2 * h) <= 1
-              and res.get("selNachBlaettern") == "Lang" and res.get("shiftY", -1) < ys[2]
+              and res.get("selNachBlaettern") == "Lang" and abs(res.get("shiftY", -1) - (ys[2] - h)) <= 1
               and res.get("abwaerts") == "Drei" and res.get("abwaertsKopf") == "Drei" and res.get("aufwaerts") == "Vier"
               and res.get("betreff") == "Zwei" and res.get("neueste") == "Vier"
               and res.get("ausVorher", [None])[0] is False and (res.get("ausNachher") or [None])[:3] == [True, "Zwei", "Zwei"]

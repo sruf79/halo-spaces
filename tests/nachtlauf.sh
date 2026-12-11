@@ -444,6 +444,10 @@ ci_abschluss
 rot_abschluss
 kopien_abschluss
 werkzeug_abschluss
+# Sparmodus-Arbeit in der Lücke bis 09:00 (Termin „Sparmodus-Arbeit in den Lücken“, director 8.12.2026): Schleife im
+# Hintergrund, nur bei aktivem Sparmodus und freiem Mac mini (tests/sparmodus-luecke.zsh entscheidet selbst, ohne Claude)
+SL=$REPO/tests/sparmodus-luecke.zsh
+[[ -z $TROCKEN && -r $SL ]] && { nohup zsh $SL --schleife $REPO >/dev/null 2>&1 &! } && log "Sparmodus-Lücke: Schleife gestartet (bis 09:00)"
 log "Ende"
 push "Nachtlauf $TAG: $KURZ – Bericht ~/halo-berichte/$TAG-nachtlauf.md"
 exit 0

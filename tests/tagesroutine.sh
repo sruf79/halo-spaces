@@ -1508,4 +1508,10 @@ if [[ -z $TROCKEN && -r $REPO/tests/abendlauf.zsh ]]; then
   log "Abendlauf: ${ABEND:-keine Ausgabe}"
   [[ -n $ABEND ]] && print -r -- $'\n## Abendlauf des Tageszweigs\n\n'"$ABEND" >> $BERICHT
 fi
+# Sparmodus-Arbeit in der Lücke 22:00 bis 00:40 (Termin „Sparmodus-Arbeit in den Lücken“, director 8.12.2026): Schleife im
+# Hintergrund, nur bei aktivem Sparmodus und freiem Mac mini (tests/sparmodus-luecke.zsh entscheidet selbst, ohne Claude)
+if [[ -z $TROCKEN ]]; then
+  SL=$HIER/sparmodus-luecke.zsh; [[ -r $SL ]] || SL=$REPO/tests/sparmodus-luecke.zsh
+  [[ -r $SL ]] && { nohup zsh $SL --schleife $REPO >/dev/null 2>&1 &! } && log "Sparmodus-Lücke: Schleife gestartet (bis 00:40)"
+fi
 exit 0

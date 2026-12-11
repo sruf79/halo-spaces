@@ -7,7 +7,7 @@
 #   tests/board.sh liste [<Muster>]              offene Einträge (Status ≠ Done), Muster: Regex auf den Titel
 #   tests/board.sh export                        offene Einträge mit Text als JSON {"items":[…]} (für tests/haeufung.py)
 #   tests/board.sh zeige <id|Muster> […]         Einträge mit Text (mehrere in einem Aufruf: Board nur einmal geladen)
-#   tests/board.sh neu <bug|feature> <Titel> <Text> [<Status>]   legt an, gibt die id aus
+#   tests/board.sh neu <bug|feature> <Titel> <Text> [<Status>]   legt an, gibt die id aus (Text braucht die Zeile „Aufwand: <1–10> · Modell: Sonnet|Opus“)
 #   tests/board.sh status <id> <todo|arbeit|ok|pausiert|done> [<Commit-Hash>]   done archiviert gleich mit (Hash fürs Archivverzeichnis);
 #                                                arbeit merkt sich, wer daran sitzt (~/halo-nacht/in-arbeit.tsv, Leitstand)
 #   tests/board.sh notiz <id> <Text>             hängt einen Absatz an den Text an
@@ -235,6 +235,10 @@ case $befehl in
     typeset typ=$1 titel=$2 text=$3 st=${4:-todo} id
     typ_option $typ >/dev/null && [[ -n $titel ]] || fehler "Aufruf: board.sh neu <bug|feature> <Titel> <Text> [<Status>]"
     status_option $st >/dev/null || fehler "Status unbekannt: $st"
+    # Aufwandszeile (Maintainer 11.12.2026 über director): jeder neue Eintrag trägt, abgegeben von der veranlassenden Sitzung,
+    # eine eigene Zeile „Aufwand: <1–10> · Modell: Sonnet|Opus“ (docs/board.md); sonst wird nichts angelegt
+    print -r -- "$text" | grep -Eq '^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)$' \
+      || fehler "Text ohne gültige Zeile „Aufwand: <1–10> · Modell: Sonnet|Opus“ (eigene Zeile, abgegeben von der veranlassenden Sitzung; docs/board.md „Aufwandszeile“) – nichts angelegt"
     # Gleicher Titel: auch neben einem pausierten Eintrag keinen zweiten anlegen (sonst passt ein Muster auf zwei
     # Einträge, und die Pause des Maintainers würde umgangen); die Meldung nennt dann id und Status „Pausiert“
     typeset gleich

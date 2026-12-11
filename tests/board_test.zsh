@@ -211,13 +211,26 @@ touch -t 202001010000 $T/alter.json $T/leitstand.json
 : > $T/aufrufe; B export > $T/aus 2>&1; rc=$?
 pruefe "export: alter Stand → Abfrage; liefert sie nichts, bleibt der alte Stand" '(( rc == 0 )) && grep -q "api graphql --paginate" $T/aufrufe && [[ $(jq -r ".items[] | select(.id == \"PVTI_b\") | .createdAt" $T/aus) == "2026-11-05T10:00:00Z" ]]'
 
+AUFW=$'\nAufwand: 3 · Modell: Sonnet'
 # 8. neu mit Titel eines pausierten Eintrags (22.11.2026): nichts angelegt, Meldung nennt id und „Pausiert“
 rm -f $T/zw.json $T/w.txt
 print -r -- '{"items":[{"id":"PVTI_p","title":"Kalender: Ruht","status":"Pausiert","typ":"Feature","content":{"id":"DI_p","body":"x"}},{"id":"PVTI_o","title":"Mail: Offen","status":"Todo","typ":"Bug","content":{"id":"DI_o","body":"y"}}]}' > $T/board.json
-: > $T/aufrufe; B neu feature "Kalender: Ruht" "z" ok > $T/aus 2>&1; rc=$?
+: > $T/aufrufe; B neu feature "Kalender: Ruht" "z${AUFW}" ok > $T/aus 2>&1; rc=$?
 pruefe "neu neben pausiertem Eintrag: abgelehnt, Meldung mit id und Pausiert, kein item-create" '(( rc != 0 )) && grep -q "steht auf Pausiert (PVTI_p)" $T/aus && ! grep -q "item-create" $T/aufrufe'
-: > $T/aufrufe; B neu bug "Mail: Offen" "z" > $T/aus 2>&1; rc=$?
+: > $T/aufrufe; B neu bug "Mail: Offen" "z${AUFW}" > $T/aus 2>&1; rc=$?
 pruefe "neu neben offenem Eintrag: wie bisher „existiert schon“, kein item-create" '(( rc != 0 )) && grep -q "existiert schon" $T/aus && ! grep -q "item-create" $T/aufrufe'
+
+# 8a. Aufwandszeile (Maintainer 11.12.2026): neu ohne gültige Zeile abgelehnt, mit gültiger angelegt
+AUFW=$'\nAufwand: 3 · Modell: Sonnet'
+print -r -- '{"items":[]}' > $T/board.json; rm -f $T/zw.json
+for schlecht in "z" $'z\nAufwand: klein · Modell: Sonnet' $'z\nAufwand: 0 · Modell: Sonnet' $'z\nAufwand: 11 · Modell: Sonnet' $'z\nAufwand: 5 · Modell: Fable' $'z\nAufwand: 5' $'z\nAufwand: 5, Modell: Sonnet' $'z\nAufwand: 5 · Modell: Sonnet extra' $'z Aufwand: 5 · Modell: Sonnet'; do
+  : > $T/aufrufe; B neu bug "Mail: Neu" "$schlecht" > $T/aus 2>&1; rc=$?
+  pruefe "neu ohne gültige Aufwandszeile abgelehnt (${schlecht//$'\n'/|})" '(( rc != 0 )) && grep -q "Aufwand" $T/aus && ! grep -q "item-create" $T/aufrufe'
+done
+for gut in "1 · Modell: Sonnet" "3 · Modell: Sonnet" "4 · Modell: Opus" "10 · Modell: Opus"; do
+  : > $T/aufrufe; B neu bug "Mail: Neu" "Text"$'\n'"Aufwand: $gut"$'\n'"Rest" > $T/aus 2>&1
+  pruefe "neu mit Aufwandszeile „$gut“ legt an" 'grep -q "item-create" $T/aufrufe'
+done
 
 # 8b. wiederherstellen (Maintainer 11.12.2026): archivierten Eintrag zurückholen und Status setzen, statt neu anzulegen
 rm -f $T/zw.json $T/w.txt

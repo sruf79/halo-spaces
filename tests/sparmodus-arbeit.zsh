@@ -328,4 +328,7 @@ for i in {1..6}; do
   esac
 done
 [[ $AUSWAHL_ERR != /dev/null ]] && rm -f $AUSWAHL_ERR
+# Ergebnisse gesammelt in einer Datei (Termin „Sparmodus-Arbeit in den Lücken“): ~/halo-nacht/<datum>-sparmodus-ergebnisse.md
+ERGS=$HIER/sparmodus-ergebnisse.zsh; [[ -r $ERGS ]] || ERGS=$REPO/tests/sparmodus-ergebnisse.zsh
+HALO_NACHT_DIR=$N zsh $ERGS $TAG >/dev/null 2>>$LOG || slog "Ergebnisdatei nicht geschrieben (sparmodus-ergebnisse.zsh)"
 exit 0

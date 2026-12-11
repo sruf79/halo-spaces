@@ -152,6 +152,7 @@ pruefe "Gegenprobe Listen: ohne Fehler keine Fehlerzeile und keine Meldung an ne
 FAKE_VIEW="completed failure" HALO_JETZT=2026-12-10T17:45+01:00 lauf $(u "2026-12-10 19:00")
 pruefe "an: Ergebnis abgeholt (rot) → Zeile im Bericht und gebündelte Meldung an neon" '[[ $(mdt) == *"Ergebnis windows pruef/tagesroutine-20261210: failure (Lauf 4711)"* ]] && [[ $(tsv) == *"${TAB}meldung${TAB}"* ]]'
 pruefe "an: laufende Arbeit nach dem Ergebnis entfernt" '[[ ! -e $T/n/sparmodus-arbeit.txt ]]'
+pruefe "Ergebnisdatei: roter Lauf in der Kurz-Liste mit Link" 'sed -n "/^## Kurz/,/^## Prüf/p" $T/n/2026-12-10-sparmodus-ergebnisse.md | grep -q "^- Windows-Lauf pruef/tagesroutine-20261210 rot (failure)" && grep -q "Windows-Lauf pruef/tagesroutine-20261210: failure (https://github.com/sruf79/halo-spaces/actions/runs/4711)" $T/n/2026-12-10-sparmodus-ergebnisse.md'
 HALO_JETZT=2026-12-10T17:50+01:00 lauf $(u "2026-12-10 19:00")
 pruefe "an: Ergebnis nur einmal abgeholt" '(( $(grep -c "Ergebnis windows" <<< "$(mdt)") == 1 ))'
 
@@ -307,6 +308,9 @@ R=$T/n/rundgang-2026-12-10-abcdef0
 pruefe "Rundgang danach: Bildvergleich, 2 Abweichungen (Mail hell und dunkel), Kalender gleich" '[[ $(mdt) == *"Vergleich mit vergleich-3.45.1: 2 Abweichungen, 0 seit Release geändert, 0 fehlen, 0 neu"* ]] && grep -q "^Ergebnis: 2 gleich, 2 Abweichungen" $R/VERGLEICH.md'
 pruefe "Abweichung mit Bild vorher, nachher und markiert (Bereich der Änderung)" 'grep -q "mail-hell-eingeblendet-standard.png: geändert im Bereich x 5–5, y 3–3.*vorher $VG/mail-hell-eingeblendet-standard.png, nachher $R/mail-hell-eingeblendet-standard.png, markiert $R/vergleich/mail-hell-eingeblendet-standard.png" $R/VERGLEICH.md && [[ -s $R/vergleich/mail-hell-eingeblendet-standard.png && ! -e $R/vergleich/kalender-hell-eingeblendet-standard.png ]]'
 pruefe "Bildvergleich in LIES-MICH, Ergebniszeile und Zeile an neon" 'grep -q "^## Bildvergleich" $R/LIES-MICH.md && [[ $(tsv) == *"${TAB}meldung${TAB}"*"Rundgang D1 fertig"*"Vergleich mit vergleich-3.45.1: 2 Abweichungen"* ]]'
+E=$T/n/2026-12-10-sparmodus-ergebnisse.md
+pruefe "Ergebnisdatei ~/halo-nacht/<Tag>-sparmodus-ergebnisse.md: Abweichung mit Bild vorher und nachher, Kurz-Liste, kein Board" 'grep -q "^- Abweichungen: mail-hell-eingeblendet-standard.png: .*vorher $VG/mail-hell-eingeblendet-standard.png, nachher $R/mail-hell-eingeblendet-standard.png" $E && sed -n "/^## Kurz/,/^## Prüf/p" $E | grep -q "^- Bildvergleich: 2 Abweichungen seit dem letzten Release" && grep -q "Keine automatischen Board-Einträge; der director entscheidet morgens" $E && grep -q "^- .*Vergleichsbilder: fertig" $E'
+pruefe "Ergebnisdatei: Messwerte noch nicht gebaut (Hinweis statt leerem Abschnitt)" 'sed -n "/^## Messwerte/,/^## Listen/p" $E | grep -q "nur Trockenlauf"'
 print -rl -- "# designer" "mail-hell-* Board ABC gewollt" > $VG/seit-release-geaendert.txt
 pruefe "seit-release-geaendert.txt: gewollte Änderung als „seit Release geändert“, nicht als Abweichung" '[[ $(python3 -I $HIER/bildvergleich.py $VG $R) == "2 1 1 0 0" ]] && grep -q "mail-hell-eingeblendet-standard.png: geändert .* – Board ABC gewollt" $R/VERGLEICH.md'
 pruefe "Bildvergleich ohne sips (einfacher PNG-Leser): dasselbe Ergebnis" '[[ $(HALO_BV_OHNE_SIPS=1 python3 -I $HIER/bildvergleich.py $VG $R) == "2 1 1 0 0" ]]'

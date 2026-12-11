@@ -189,4 +189,6 @@ if (( $(awk -F'\t' '$2 == "meldung"' $TSV 2>/dev/null | grep -c .) < 3 )); then
 else
   slog "Meldung an neon unterdrückt (3 heute)"
 fi
+ERGS=$HIER/sparmodus-ergebnisse.zsh; [[ -r $ERGS ]] || ERGS=$REPO/tests/sparmodus-ergebnisse.zsh
+HALO_NACHT_DIR=$N zsh $ERGS $TAG >/dev/null 2>>$LOG || slog "Ergebnisdatei nicht geschrieben (sparmodus-ergebnisse.zsh)"
 [[ $STATUS == fertig ]]

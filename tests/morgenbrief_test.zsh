@@ -636,4 +636,15 @@ A=$(HALO_MB_PB_SKRIPT=$T/gibt-es-nicht.zsh echt); RC=$?
 pruefe "Protokollblick-Skript fehlt: Fehlerzeile, Ausgang unverändert" '(( RC == RC_OK )) && [[ $A == $A_OK ]] && elog | grep -q "PROTOKOLLBLICK-FEHLER rc="'
 A=$(lauf $DI $T/pb-trocken.md)
 pruefe "Protokollblick: im Trockenlauf des Briefs kein Aufruf (nichts in ~/halo-nacht)" '! print -r -- $A | grep -q Protokollblick && [[ ! -e $T/nacht/protokollblick.txt && ! -e $T/home/halo-nacht/protokollblick.txt ]]'
+# Sparmodus-Arbeit (Termin „Sparmodus-Arbeit in den Lücken“, director 8.12.2026): kurze Liste aus den Ergebnisdateien von
+# gestern und heute (Abschnitt „## Kurz“), Details mit Pfad; ohne Datei keine Zeile
+print -rl -- "# Sparmodus-Arbeit 2026-11-15: Ergebnisse" "" "## Kurz" "" "- voller Lauf main@abc1234 rot (failure)" "- Bildvergleich: 2 Abweichungen seit dem letzten Release (Bilder vorher und nachher unten)" "" "## Prüfläufe (CI)" "" "- 03:00 voller Lauf main@abc1234: failure" > $T/nacht/2026-11-15-sparmodus-ergebnisse.md
+print -rl -- "# Sparmodus-Arbeit 2026-11-16: Ergebnisse" "" "## Kurz" "" "- nichts Auffälliges" > $T/nacht/2026-11-16-sparmodus-ergebnisse.md
+lauf $MO $T/spar.md >/dev/null
+KF=$(sed -n '/^## Kurzfassung/,/^## Details/p' $T/spar.md | grep -c '^- ')
+pruefe "Sparmodus-Arbeit: kurze Liste in der Kurzfassung (gestern), „nichts Auffälliges“ nicht gelistet" 'grep -q "^- \*\*Sparmodus-Arbeit (ohne Claude):\*\* voller Lauf main@abc1234 rot (failure); Bildvergleich: 2 Abweichungen seit dem letzten Release" $T/spar.md && ! grep -q "Sparmodus-Arbeit (ohne Claude):.*nichts Auffälliges" $T/spar.md'
+pruefe "Sparmodus-Arbeit: Details mit beiden Ergebnisdateien, Kurzfassung bleibt höchstens 10 Zeilen (hier $KF)" 'grep -q "<summary>Sparmodus-Arbeit: Ergebnisse (ohne Claude, keine Board-Einträge)</summary>" $T/spar.md && grep -q "Gesammelt (Bilder vorher und nachher je Abweichung): $T/nacht/2026-11-15-sparmodus-ergebnisse.md, $T/nacht/2026-11-16-sparmodus-ergebnisse.md" $T/spar.md && (( KF <= 10 ))'
+rm -f $T/nacht/2026-11-1[56]-sparmodus-ergebnisse.md
+lauf $MO $T/ohne-spar.md >/dev/null
+pruefe "Gegenprobe Sparmodus-Arbeit: ohne Ergebnisdatei keine Zeile und kein Abschnitt" '! grep -q "Sparmodus-Arbeit" $T/ohne-spar.md'
 exit $FEHLER

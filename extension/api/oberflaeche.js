@@ -403,9 +403,18 @@ class EnhancerOberflaeche {
         // wäre ein Bild lang breiter: Leseansicht im selben Schritt angleichen
         // (Bezug ist die vorab gemessene Endbreite der Liste, nicht ihre Breite am Anfang: kehrt sie beim Ausblenden
         // von der engen auf ihre gemerkte Breite zurück, drückte der Ausgleich sie sonst wieder auf die enge)
+        // Gemessen wird der Platz der Liste bis zur Spalte des Teilers, nicht nur die Liste: Thunderbird 160 hält
+        // sie mit „width … !important“ fest, die frei werdenden Spuren landeten dann neben ihr in ihrer Rasterspalte
+        // (1 px Grund zwischen Linie und Schatten, GitHub #84). Gleicht das erst keepListWidth über
+        // msgSplitter.width aus, stößt das Thunderbirds „Größe mit dem Fenster wiederherstellen“ an: das läuft bis
+        // ins nächste Einblenden weiter, setzt dort mitten in der Bewegung die alte Breite der Mail und hält die
+        // Liste 2 px schmaler fest (Knöpfe der Toolbar springen zurück, Release-CI 48701778041)
         const listRef = listEnd || listStart;
         if (vertical && listRef) {
-          const drift = (threadPane.getBoundingClientRect().width || listRef) - listRef;
+          const listRect = threadPane.getBoundingClientRect();
+          const splitStart = msgSplitter.getBoundingClientRect().left - (parseFloat(ab.getComputedStyle(msgSplitter).marginInlineStart) || 0);
+          const gapEnd = splitStart - listRect.right;
+          const drift = (listRect.width || listRef) + (listRect.width && gapEnd >= 0.5 ? gapEnd : 0) - listRef;
           if (Math.abs(drift) >= 0.5) {
             const now = parseFloat(grid.style.getPropertyValue(msgProp)) || parseFloat(ab.getComputedStyle(grid).getPropertyValue(msgProp));
             if (Number.isFinite(now)) {

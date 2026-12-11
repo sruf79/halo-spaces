@@ -17461,6 +17461,28 @@ def run_checks(m, version, profile, results):
                 m.js(r"""d.getElementById("spacesPinnedButton").click();
                   await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(800); return 1;""")
                 res[name]["wieder"] = m.js(MESS)
+                # gezogene Breite noch einmal aus und ein (jetzt eingeschwungen): die Bewegung endet schon ohne Lücke,
+                # nichts gleicht danach über msgSplitter.width aus. Jedes Setzen stößt Thunderbirds Wiederherstellen der
+                # Größe an, das bis ins nächste Einblenden weiterläuft und dort die Liste mitten in der Bewegung 2 px
+                # schmaler festhält (Knöpfe der Toolbar springen zurück, Release-CI 48701778041). Nicht für „Standard“:
+                # dort ist die Liste eingeblendet auf den Platz begrenzt (442 statt 460 px) und wird ausgeblendet auch
+                # auf main erst danach nachgeführt (gemessen 11.12.2026: [754, 758])
+                if breite:
+                    nach = m.js(r"""const a3 = tm.currentAbout3Pane, sp = a3.document.getElementById("messagePaneSplitter");
+                      let desc = null;
+                      for (let o = Object.getPrototypeOf(sp); o && !desc; o = Object.getPrototypeOf(o)) desc = Object.getOwnPropertyDescriptor(o, "width");
+                      const gesetzt = [];
+                      Object.defineProperty(sp, "width", { configurable: true, get() { return desc.get.call(this); }, set(v) { gesetzt.push(v); desc.set.call(this, v); } });
+                      try {
+                        d.getElementById("spacesPinnedButton").click();
+                        await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(800);
+                      } finally { delete sp.width; }
+                      return gesetzt;""")
+                    res[name]["nochmal aus"] = dict(m.js(MESS), nachgesetzt=nach)
+                    if nach:
+                        bad.append(f"{name}: nach erneutem Ausblenden Breite der Mail nachträglich gesetzt {nach}")
+                    m.js(r"""d.getElementById("spacesPinnedButton").click();
+                      await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(800); return 1;""")
                 for zustand, v in res[name].items():
                     # (Ränder auf halbe Pixel gerundet: Bruchteile unter 0,5 px sind keine sichtbare Lücke)
                     if abs(v["luecke"]) >= 0.5 or abs(v["mail"]) >= 0.5:

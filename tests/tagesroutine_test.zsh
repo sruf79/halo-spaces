@@ -385,7 +385,7 @@ pruefe "Kennung: push_handeln trennt iPhone-Text und Zeile in handeln.log" \
   '^TROCKEN: push \[handeln\] ohne \(x\)$' 'tagesroutine mit \(PVTI_a\)$'
 pruefe "Kennung: push_handeln schreibt eine Zeile nach handeln.log" "$(wc -l < $T/handeln.log | tr -d ' ')" '^1$'
 pruefe "Designer: Auftrag kennt vorschau, Einstufung design und den Designer-Auftrag" "$(<$REPO/tests/tagesroutine-auftrag.md)" \
-  'vorschau <id> <Link> <Frage>' '<komplex\|routine\|design>' 'tests/designer-auftrag.md' 'SOFORT als' 'kein Design-Eintrag'
+  'vorschau <id> <Link> <Frage>' '<komplex\|routine\|design>' 'tests/designer-auftrag.md' 'SOFORT als' 'Design-Einträge nur, wenn ihr Soll festgelegt ist'
 pruefe "Designer: Eintragsrunde gibt Design-Einträgen den Designer-Kopf" "$(grep -c 'Design-Eintrag: Du bist der Director' $SKRIPT)" '^1$'
 # Leerer Plan ist kein Ende (Berichtigung von neon 14.11.2026 zur Entscheidung 13.11.2026)
 eval "$(sed -n '/^nichts_passend_weiter()/,/^}/p;/^nach_plan()/,/^}/p' $SKRIPT)"

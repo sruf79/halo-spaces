@@ -17512,6 +17512,10 @@ def run_checks(m, version, profile, results):
                         bad.append(f"{name} {zustand}: Listenspalte breiter als die Liste um {v['luecke']} px, Lücke vor der Mail {v['mail']} px, Raster {v['raster']}")
                     if zustand == "aus" and not v["aus"]:
                         bad.append(f"{name}: Seitenleiste nicht ausgeblendet")
+                    # Standard: eingeblendet auf den Platz begrenzt (442 px), ausgeblendet wieder die Standardbreite
+                    # (LIST_WIDTH_DEFAULT, 460 px) und nicht 2 px weniger (Fix 3efbad18 endete bei 458)
+                    if zustand == "aus" and not breite and abs(v["liste"] - 460) >= 0.5:
+                        bad.append(f"Standard aus: Liste {v['liste']} px statt 460 px")
                     if zustand == "schwebend" and v.get("state") != "on":
                         bad.append(f"{name}: Seitenleiste schwebt nicht ({v.get('state')})")
         finally:

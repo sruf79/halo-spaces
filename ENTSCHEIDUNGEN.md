@@ -190,3 +190,8 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 
 - **Wortlaut** (Maintainer 10.12.2026 ca. 16:45, über den director, wörtlich): „alle vier beauftragen und das aufräumen schon jetzt beginnen!“ (Grundlage: Fable-Bericht `~/halo-berichte/2026-12-10-board-bereiche-fable.md`, Punkte Titel und Verweiszeile; die Zwei Bereichs-Felder werden nicht gebaut).
 - **Regel (Deutung des directors, bestätigt im Auftrag an neon):** Titel neuer Einträge beginnen mit einem der elf Anfänge; jeder neue oder nachgetragene Eintrag trägt „Überholt durch / Ersetzt: <ID oder –>“, ein überholter älterer Eintrag bekommt den Verweis ebenfalls. Umsetzung: `docs/board.md` Abschnitt „Titelanfang und Verweiszeile“, Skill „aufgabe“ (neon-board), Karten designer und Sekretariat.
+
+## 11.12.2026: Fensterregel nach Nachrichten an andere Sitzungen
+
+- **Wortlaut** (Maintainer 11.12.2026, direkt in neon, wörtlich): „Ergänze in CLAUDE.md und tests/mac-remote-control.sh die Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer. Diff vor dem Merge an den director, Kopie der remote-control.sh nach ~/.config mit Sicherung, atomar und cmp.“
+- **Umsetzung:** Absatz „Fensterregel“ im Nachrichtenkopf von `CLAUDE.md` und in allen Rollentexten von `tests/mac-remote-control.sh`; Kopie `~/.config/halo-spaces/remote-control.sh` nach dem Merge.

@@ -140,6 +140,9 @@ nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. W
 Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
 eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
 höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
 
 Gespräch mit dem Maintainer: extrem kurz wie in AGENTS.md „Konventionen“.
 
@@ -295,6 +298,9 @@ nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. W
 Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
 eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
 höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
@@ -517,6 +523,9 @@ nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. W
 Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
 eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
 höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
@@ -716,6 +725,9 @@ nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. W
 Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
 eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
 höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
@@ -924,6 +936,9 @@ nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. W
 Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
 eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
 höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,

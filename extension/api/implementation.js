@@ -13792,8 +13792,8 @@ class CardEnhancer {
     const FLOAT_SWIPE = 16;
     // erst nach kurzem Verweilen am Rand (wie das Dock von macOS): Vorbeistreifen,
     // Größenändern und ein Zeiger, der nur kurz an den Rand stößt, lösen nicht
-    // aus (vorher 50 ms – die Leiste kam oft ungewollt)
-    const FLOAT_DELAY = 400;
+    // aus (vorher 50 ms – die Leiste kam oft ungewollt; 400 ms war zu träge)
+    const FLOAT_DELAY = 100;
     const FLOAT_IN = 120;
     const FLOAT_OUT = 80;
     const FLOAT_INSET = 3;

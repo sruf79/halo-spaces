@@ -42,6 +42,16 @@ pruefe "Zeile mit „· wartet auf <Kennung>“ wird auch bei Grenze 10 nie gew�
 print -r -- "{\"items\":[$(e PVTI_w3 Bug Todo "Mail: warte drei" "$(Z '3 · Modell: Sonnet · wartet auf I6FHI')")]}" > $T/w.json
 : > $T/aufrufe
 pruefe "hochstufen behält den Zusatz „wartet auf“" 'HALO_SPAR_BOARD=$T/w.json zsh $S hochstufen PVTI_w3 && grep -q "Aufwand: 5 · Modell: Sonnet · wartet auf I6FHI" $T/aufrufe'
+# App-Anfänge (abgeleitet aus den 118 Einträgen vom 11.12.2026): je ein Beispiel, Aufwand 1, Sonnet
+app=("Mail-Suche: x" "Mailansicht: x" "Mail und Adressbuch: x" "Verfassen: x" "Verfassen-Fenster: x" "Lesefenster (einzeln geöffnete Mail): x" "Ordnerliste: x" "Suche: x" "Such- und Eingabefelder: x" "Kontakte: x" "Erinnerung „Snooze for“: x" "Einstellungen-Kachel per Ziehen" "Inaktive Kacheln: x" "Lichtschiene B6 statt Kegel" "Today Pane: x" "Toolbar: x" "Statusleiste entfernen, x" "Trennlinie Liste zu Vorschau: x" "Übergang: x" "Menü View: x" "Menüs: x" "Windows-Menü als Ring" "Dialoge: x" "Knöpfe: x" "Symbole: x" "Schrift: x" "Fenster: x" "Import: x" "Design: x" "CSS: x" "Spenden: x" "Logo neu: x" "Beim Öffnen einer Kachel" "Leistung/Tests: x" "Aufbau: x" "Seitenleiste: x" "Bausteine: x")
+nein=("Tests: x" "Betrieb: x" "Ablauf: x" "Doku: x" "Store: x" "Store und Manifest: x" "README und Store: x" "Werbung: x" "Release: x" "Logo: Store-Bild" "Organigramm: x" "Sparmodus: x" "Rundgang: x" "Designvorgaben: x" "Linux-VM auf neon" "Mailserver: x" "Designer: x")
+{ print '{"items":['; i=0
+  for t in $app; do i=$((i+1)); e PVTI_app$i Feature Todo "$t" "$(Z '1 · Modell: Sonnet')"; print ,; done
+  for t in $nein; do i=$((i+1)); e PVTI_nein$i Feature Todo "$t" "$(Z '1 · Modell: Sonnet')"; print ,; done
+  e PVTI_ende Feature "Wartet auf OK" "Mail: Ende" "$(Z '1 · Modell: Sonnet')"
+  print ']}' } > $T/app.json
+pruefe "alle App-Anfänge (${#app}) werden gewählt" '[[ "$(HALO_SPAR_BOARD=$T/app.json SPAR_MAX_AUFWAND=10 zsh $S waehlen 100 | grep -c "PVTI_app")" == ${#app} ]]'
+pruefe "Tests, Betrieb, Ablauf, Doku, Store, Werbung, Release, Logo (Store), Organigramm, Sparmodus, Rundgang, Designvorgaben, VM und Fremdanfänge (${#nein}) nie" '[[ "$(HALO_SPAR_BOARD=$T/app.json SPAR_MAX_AUFWAND=10 zsh $S waehlen 100 | grep -c "PVTI_nein")" == 0 ]]'
 # Hochstufung
 : > $T/vorrang.txt; : > $T/aufrufe
 pruefe "hochstufen: Aufwand 3 → 5 über text, Notiz mit Vermerk" 'zsh $S hochstufen PVTI_a3 && grep -q "^text PVTI_a3 " $T/aufrufe && grep -q "^Aufwand: 5 · Modell: Sonnet" $T/aufrufe && ! grep -q "^Aufwand: 3" $T/aufrufe && grep -q "^notiz PVTI_a3 Sparmodus-Automatik: gescheitert" $T/aufrufe'

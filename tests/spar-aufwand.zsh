@@ -5,8 +5,8 @@
 #                                         <id><TAB><Aufwand><TAB><Titel>; zuerst die Board-Zeilen der Vorrang-Liste des directors
 #                                         (~/halo-nacht/vorrang.txt) in ihrer Reihenfolge, danach die übrigen: Fehler vor Funktionen,
 #                                         Bereichsfolge (Seitenleiste/Bausteine, Mail, Kalender, Adressbuch, Aufgaben, Einstellungen,
-#                                         Chat), dann Titel. Aufgenommen wird nur ein offener App-Eintrag (Titelanfang Mail … Bausteine,
-#                                         nicht Tests/Betrieb/Store) im Status Todo mit gültiger Zeile, Aufwand ≤ SPAR_MAX_AUFWAND
+#                                         Chat), dann Titel. Aufgenommen wird nur ein offener App-Eintrag (Titelanfang laut APP unten,
+#                                         nicht Tests/Betrieb/Ablauf/Doku/Store/Werbung/Release) im Status Todo mit gültiger Zeile, Aufwand ≤ SPAR_MAX_AUFWAND
 #                                         (tagesroutine.conf, Standard 3), Modell Sonnet und ohne Vermerk „Sparmodus-Automatik:
 #                                         gescheitert“. Die Bedingungen 1 bis 5 der Sparmodus-Runde prüft danach weiter der Agent.
 #   spar-aufwand.zsh hochstufen <id>      Sparmodus-Eintrag gescheitert: Aufwand + 2 (höchstens 10) über board.sh text, Notiz mit Vermerk
@@ -18,6 +18,9 @@ emulate -L zsh
 HIER=${0:A:h}
 BOARD_SH=${HALO_SPAR_BOARD_SH:-$HIER/board.sh}
 MARKE="Sparmodus-Automatik: gescheitert"
+# App-Anfänge: aus den 118 eingeschätzten Einträgen vom 11.12.2026 abgeleitet (alles, was die App betrifft). Nie automatisch:
+# Tests, Betrieb, Ablauf, Doku, Store, Werbung, Release, Organigramm, Sparmodus, Rundgang, Designvorgaben, Logo (nur Store/README), Linux-VM.
+APP='^(Mail|Mail-Suche|Mailansicht|Mail und Adressbuch|Verfassen|Verfassen-Fenster|Lesefenster|Ordnerliste|Suche|Such- und Eingabefelder|Kalender|Adressbuch|Kontakte|Aufgaben|Erinnerung|Chat|Einstellungen|Einstellungen-Kachel|Seitenleiste|Inaktive Kacheln|Lichtschiene|Bausteine|Today Pane|Toolbar|Statusleiste|Trennlinie|Übergang|Menü|Menüs|Menü View|Windows-Menü|Dialoge|Knöpfe|Symbole|Schrift|Fenster|Import|Design|CSS|Spenden|Logo neu|Beim Öffnen|Leistung|Aufbau)([ :/,(-]|$)'
 ZEILE='^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)( · wartet auf .+)?$'
 
 grenze() {
@@ -38,12 +41,12 @@ case $1 in
   (waehlen)
     n=${2:-5}; [[ $n == <-> ]] || { print -u2 "Aufruf: ${0:t} waehlen [<Anzahl>]"; exit 2 }
     g=$(grenze)
-    export_json | jq -r --argjson g $g --argjson n $n --arg marke $MARKE --arg z $ZEILE --arg v "$(vorrang_ids | paste -sd' ' -)" '
+    export_json | jq -r --argjson g $g --argjson n $n --arg marke $MARKE --arg z $ZEILE --arg app $APP --arg v "$(vorrang_ids | paste -sd' ' -)" '
       def zeile: [(.body // "") | split("\n")[] | select(test($z))] | first;
       def aufwand: zeile | capture("^Aufwand: (?<a>[0-9]+) · Modell: (?<m>[A-Za-z]+)");
       ($v | split(" ") | map(select(. != ""))) as $vor
       | [.items[] | select(.status == "Todo"
-          and (.title | test("^(Mail|Kalender|Adressbuch|Aufgaben|Chat|Einstellungen|Seitenleiste|Bausteine):"))
+          and (.title | test($app))
           and ((.body // "") | contains($marke) | not)
           and (zeile != null) and (zeile | test(" · wartet auf ") | not) and ((aufwand.a | tonumber) <= $g) and (aufwand.m == "Sonnet"))]
       | map(. + {a: (aufwand.a | tonumber),

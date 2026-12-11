@@ -182,6 +182,11 @@ Entscheidung des Maintainers vom 2.12.2026 („alles ja“, Gespräch director; 
   jede Sitzung gleich zählt). Einträge auf Todo, auch mit „Rest: …“, zählen nicht: ihr veröffentlichter Teil ist
   auf `main`. Veröffentlichtes, das nur auf Abnahme wartet, zählt nicht. Ausnahmen: Regel 0 und ausdrückliche
   Wünsche des Maintainers. Die Grenze von drei je Sitzung (`AGENTS.md` „Status“) bleibt daneben bestehen.
+- **Altlast** (Maintainer 11.12.2026 über den director): Der Nachtlauf nimmt begonnene Einträge (In Progress) mit
+  fertigem, nicht übernommenem Zweig von selbst zuerst (nach Regel 0), auch wenn die Übergabe sie nicht nennt;
+  höchstens eine solche Altlast je Nacht, die älteste zuerst; scheitert der Rebase oder die CI, bleibt der Eintrag
+  In Progress mit Notiz und wird in der nächsten Nacht nicht erneut genommen, sondern an den director gemeldet
+  (`tests/nachtlauf-auftrag.md` Schritt 1a, 0b).
 - **Teil-Erledigtes mit veröffentlichtem ersten Teil** geht mit Notiz „Rest: …“ zurück auf Todo (z. B. „Teil in
   vX.Y.Z veröffentlicht, Rest: …“) statt auf In Progress zu bleiben; damit ist der Rest wieder planbar. Das ersetzt
   für diesen Fall den Satz „Teilweise Erledigtes bleibt In Progress mit Notiz, was fehlt“ im Wortlaut-Abschnitt

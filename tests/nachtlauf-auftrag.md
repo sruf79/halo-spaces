@@ -174,6 +174,11 @@ Stand: Ablauf wie bisher.
       Belegung und Abnahme-Ausschluss („Arbeit auf main, wartet auf Abnahme“) der Planung. Der Bericht
       nennt sie ausdrücklich: je Punkt gemacht oder mit Grund nicht. Gibt es keine Übergabe-Datei, gilt
       nur a) bis f).
+   0b) Altlast (Maintainer 11.12.2026 über den director, Wortlaut in ENTSCHEIDUNGEN.md): Der Nachtlauf nimmt
+      begonnene Einträge (In Progress) mit fertigem, nicht übernommenem Zweig von selbst zuerst (nach Regel 0),
+      auch wenn die Übergabe sie nicht nennt; höchstens eine solche Altlast je Nacht, die älteste zuerst;
+      scheitert der Rebase oder die CI, bleibt der Eintrag In Progress mit Notiz und wird in der nächsten Nacht
+      nicht erneut genommen, sondern an den director gemeldet.
    a) Bewertet wird jeder offene Eintrag (Todo, In Progress) außer: „Wartet
       auf OK“ (bleibt liegen), Einträge, die nach AGENTS.md bzw.
       docs/dauerfreigaben.md nicht der Nachtlauf macht (Stufe C/D, Entscheidung
@@ -382,6 +387,7 @@ Stand: Ablauf wie bisher.
       (g) Einträge „In Progress“, die laut Notiz bzw. Commit schon fertig sind
           und nur auf Push/CI warten, nicht neu bearbeiten, nur im Plan
           vermerken (sie schließt Schritt 4 b ab).
+          Ausnahme: ein fertiger, nicht übernommener Zweig (Altlast) nach 0b.
       Freigabe 13.11.2026 (Maintainer, „Ja sie Empfehlungen umsetzen“): Der
       Eintrag „Seitenleiste: Lichtschein und gefärbte Trennlinie in der
       Spacefarbe (Umsetzung 2/3)“ und der Schalter „Einstellungen: Lichtschein

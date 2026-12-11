@@ -204,7 +204,10 @@ Archivierte Einträge kommen aus der API nicht mehr in der Liste (nur einzeln pe
 `board.sh archiv <id> [<Hash>]` vor dem Archivieren eine Zeile (Datum | id | Typ | Titel | Hash, keine Texte)
 nach `~/halo-aufgaben/archiv.md` (nicht im Repo; auch der CI-Wächter schreibt sie). `board.sh suche <Begriff>`
 durchsucht offene, Done- und archivierte Einträge (höchstens 10 Zeilen), `board.sh archiv-zeige <id>` holt
-Status und Text eines archivierten Eintrags. Vor dem Eintragen eines Bugs mit `suche` prüfen: gibt es Treffer,
+Status und Text eines archivierten Eintrags. `board.sh wiederherstellen <id> [<Status>]` holt einen archivierten
+Eintrag zurück (Standard Todo; die API lehnt status/notiz an archivierten Einträgen ab), nimmt seine Zeile aus
+`archiv.md` und vermerkt sie in `archiv-wiederhergestellt.log` (Maintainer 11.12.2026): wiederkehrende Bugs werden
+wiederhergestellt statt neu angelegt. Vor dem Eintragen eines Bugs mit `suche` prüfen: gibt es Treffer,
 dem Maintainer die Titel nennen („War das schon einmal da?“), er entscheidet. Bugs, die schon einmal als behoben
 galten und wiederkamen, gehen mit dem Skill `systematic-debugging` an. Ältere Archivierte fehlen im
 Verzeichnis (nicht nachgefüllt): dafür `git log --grep`.

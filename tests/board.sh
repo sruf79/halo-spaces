@@ -14,6 +14,8 @@
 #   tests/board.sh titel <id|Muster> <neuer Titel>   ersetzt den Titel eines offenen Eintrags (alter Wert ins Protokoll)
 #   tests/board.sh text <id|Muster> <neuer Text>     ersetzt den ganzen Text eines offenen Eintrags (alter Wert ins Protokoll)
 #   tests/board.sh archiv <id> [<Commit-Hash>]   schreibt eine Zeile ins Archivverzeichnis, dann archiviert
+#   tests/board.sh wiederherstellen <id> [<Status>]   holt einen archivierten Eintrag zurück (Standard Todo), nimmt seine Zeile aus dem
+#                                                Archivverzeichnis und vermerkt sie in <Archiv>-wiederhergestellt.log (Maintainer 11.12.2026)
 #   tests/board.sh suche <Begriff>               offene und Done-Einträge sowie archivierte (Verzeichnis), höchstens 10 Zeilen
 #   tests/board.sh archiv-zeige <id>             Status und Text eines (auch archivierten) Eintrags per Board-id
 #   tests/board.sh nachtragen                    Warteschlange (nicht angekommene Notizen/Status) nachtragen, Rest zeigen
@@ -197,11 +199,11 @@ in_arbeit_setzen() {   # <id> <Titel>
 befehl=$1; (( $# )) && shift
 # einmal laden (im eigenen Prozess, nicht in $(…)): danach liest jeder Schritt dieselbe Liste
 # (notiz/status mit Board-id: auch ohne lesbares Board weiter – dann in die Warteschlange)
-if [[ $befehl == (liste|export|zeige|neu|status|notiz|titel|text|archiv|suche|nachtragen) ]]; then
+if [[ $befehl == (liste|export|zeige|neu|status|notiz|titel|text|archiv|wiederherstellen|suche|nachtragen) ]]; then
   [[ $befehl == (notiz|titel|text|neu|nachtragen) ]] && FRISCH=1
   # notiz, status und archiv mit Board-id fragen nur den einen Eintrag ab (ein Punkt statt der ganzen Liste, die
   # mehr als 1000 Punkte kosten kann); ein frischer Zwischenspeicher wird nur mitgenutzt
-  if [[ $befehl == (notiz|titel|text|status|archiv) && $1 == PVTI_* ]]; then
+  if [[ $befehl == (notiz|titel|text|status|archiv|wiederherstellen) && $1 == PVTI_* ]]; then
     zw_frisch && BOARD=$(<$ZWISCHEN)
   else
     board_laden || [[ $befehl == (notiz|titel|text|status) && $1 == PVTI_* ]] || fehler "Board nicht lesbar (gh project, Scope project?)"
@@ -348,6 +350,28 @@ $2"
     gh_wdh project item-archive 1 --owner sruf79 --id $(print -r -- $e | jq -r .id) >/dev/null || fehler "Archivieren fehlgeschlagen"
     zw_aendern 'del(.items[] | select(.id == $i))' --arg i $aid
     print -r -- "$(print -r -- $e | jq -r .id)  archiviert: $(print -r -- $e | jq -r .title)"
+    ;;
+  wiederherstellen)
+    # Archivierte Einträge lehnt die API für Änderungen ab (status/notiz); hier erst zurückholen, dann Status setzen
+    typeset e aid opt
+    [[ $1 == PVTI_* ]] || fehler "Aufruf: board.sh wiederherstellen <PVTI_…-id> [<todo|arbeit|ok|pausiert>]"
+    opt=$(status_option "${2:-todo}") || fehler "Aufruf: board.sh wiederherstellen <PVTI_…-id> [<todo|arbeit|ok|pausiert>]"
+    [[ ${2:l} == done ]] && fehler "Status done passt nicht zu wiederherstellen (Eintrag wäre sofort wieder zu archivieren)"
+    e=$(eintrag_direkt $1) && [[ -n $e ]] || fehler "Eintrag $1 nicht lesbar"
+    [[ $(print -r -- $e | jq -r '.archiviert // false') == true ]] || fehler "$1 ist nicht archiviert – dort mit status/notiz arbeiten"
+    aid=$(print -r -- $e | jq -r .id)
+    gh_wdh project item-archive 1 --owner sruf79 --id $aid --undo >/dev/null || fehler "Wiederherstellen fehlgeschlagen"
+    setze $aid $FELD_STATUS $opt || fehler "$aid wiederhergestellt, Status ${2:-todo} ließ sich nicht setzen"
+    # Zeile aus dem Archivverzeichnis nehmen (sonst zeigt „suche“ den Eintrag weiter als archiviert), Protokoll behält sie
+    if [[ -r $ARCHIV ]] && grep -qF " | $aid | " $ARCHIV; then
+      print -r -- "$(date +%F) wiederhergestellt: $(grep -F " | $aid | " $ARCHIV | head -n1)" >> ${ARCHIV:r}-wiederhergestellt.log \
+        || fehler "$aid wiederhergestellt, Protokoll nicht beschreibbar (${ARCHIV:r}-wiederhergestellt.log)"
+      grep -vF " | $aid | " $ARCHIV > $ARCHIV.neu; mv $ARCHIV.neu $ARCHIV
+    else
+      print -r -- "$(date +%F) wiederhergestellt: $aid | $(print -r -- $e | jq -r '.typ // "-"') | $(print -r -- $e | jq -r .title) (keine Archivzeile)" >> ${ARCHIV:r}-wiederhergestellt.log
+    fi
+    BOARD=; rm -f $ZWISCHEN
+    print -r -- "$aid  wiederhergestellt ($(status_name ${2:-todo})): $(print -r -- $e | jq -r .title)"
     ;;
   suche)
     typeset b=$1

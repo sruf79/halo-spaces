@@ -199,12 +199,20 @@ Commit-Hash aus einer Notiz „committet, wartet auf Push/CI (<Hash>)“ oder de
 nach dem Release mit Notiz „Rest: …“ zurück auf Todo (Abschnitt „Fertigmachen vor Neuanfangen“).
 Unberührt bleiben „Wartet auf OK“, Reihen n/m (nur Notiz „Schritt n in vX.Y.Z enthalten“) und Zweifelsfälle
 (`~/halo-aufgaben/board-nach-release-zweifel.md`, Morgenbrief). Sitzungen dürfen Done weiter selbst setzen.
+**Nachtlauf schließt nur, was im Release steckt** (Maintainer 11.12.2026): Im Schritt „Einträge abschließen“ setzt der
+Nachtlauf Done und Archiv nur, wenn der Commit im Release dieser Nacht steckt (`git merge-base --is-ancestor <Hash>
+v<Version>`). Sonst bleibt der Eintrag In Progress mit Notiz „committet, wartet auf Push/CI (<Hash>)“, damit
+`board-nach-release.zsh` ihn beim nächsten Release schließt. Zu früh Archiviertes holt `board.sh wiederherstellen <id>
+[<Status>]` zurück (Abschnitt „Archiv“).
 
 Archivierte Einträge kommen aus der API nicht mehr in der Liste (nur einzeln per id). Deshalb schreibt
 `board.sh archiv <id> [<Hash>]` vor dem Archivieren eine Zeile (Datum | id | Typ | Titel | Hash, keine Texte)
 nach `~/halo-aufgaben/archiv.md` (nicht im Repo; auch der CI-Wächter schreibt sie). `board.sh suche <Begriff>`
 durchsucht offene, Done- und archivierte Einträge (höchstens 10 Zeilen), `board.sh archiv-zeige <id>` holt
-Status und Text eines archivierten Eintrags. Vor dem Eintragen eines Bugs mit `suche` prüfen: gibt es Treffer,
+Status und Text eines archivierten Eintrags. `board.sh wiederherstellen <id> [<Status>]` holt einen archivierten
+Eintrag zurück (Standard Todo; die API lehnt status/notiz an archivierten Einträgen ab), nimmt seine Zeile aus
+`archiv.md` und vermerkt sie in `archiv-wiederhergestellt.log` (Maintainer 11.12.2026): wiederkehrende Bugs werden
+wiederhergestellt statt neu angelegt. Vor dem Eintragen eines Bugs mit `suche` prüfen: gibt es Treffer,
 dem Maintainer die Titel nennen („War das schon einmal da?“), er entscheidet. Bugs, die schon einmal als behoben
 galten und wiederkamen, gehen mit dem Skill `systematic-debugging` an. Ältere Archivierte fehlen im
 Verzeichnis (nicht nachgefüllt): dafür `git log --grep`.

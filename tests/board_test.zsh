@@ -219,6 +219,21 @@ pruefe "neu neben pausiertem Eintrag: abgelehnt, Meldung mit id und Pausiert, ke
 : > $T/aufrufe; B neu bug "Mail: Offen" "z" > $T/aus 2>&1; rc=$?
 pruefe "neu neben offenem Eintrag: wie bisher „existiert schon“, kein item-create" '(( rc != 0 )) && grep -q "existiert schon" $T/aus && ! grep -q "item-create" $T/aufrufe'
 
+# 8b. wiederherstellen (Maintainer 11.12.2026): archivierten Eintrag zurückholen und Status setzen, statt neu anzulegen
+rm -f $T/zw.json $T/w.txt
+print -r -- '{"items":[{"id":"PVTI_a","title":"Mail: Test","status":"Todo","typ":"Bug","content":{"id":"DI_a","body":"x"}},{"id":"PVTI_r","archiviert":true,"title":"Mail: Kommt wieder","status":"Done","typ":"Bug","content":{"id":"DI_r","body":"y"}}]}' > $T/board.json
+print -r -- "2026-12-01 | PVTI_r | Bug | Mail: Kommt wieder | abc1234" > $T/archiv.md
+print -r -- "2026-12-02 | PVTI_z | Bug | Mail: Anderer | -" >> $T/archiv.md
+: > $T/aufrufe; B wiederherstellen PVTI_r > $T/aus 2>&1; rc=$?
+pruefe "wiederherstellen: item-archive --undo und Status Todo gesetzt" '(( rc == 0 )) && grep -q "item-archive 1 --owner sruf79 --id PVTI_r --undo" $T/aufrufe && grep -q "^edit .*--id PVTI_r .*f75ad846" $T/aufrufe && grep -q wiederhergestellt $T/aus'
+pruefe "wiederherstellen: Archivzeile entfernt (andere bleibt), Protokoll behält sie" '! grep -q PVTI_r $T/archiv.md && grep -q PVTI_z $T/archiv.md && grep -q "PVTI_r" $T/archiv-wiederhergestellt.log'
+: > $T/aufrufe; B wiederherstellen PVTI_a > $T/aus 2>&1; rc=$?
+pruefe "wiederherstellen: nicht archivierter Eintrag abgelehnt, nichts geändert" '(( rc != 0 )) && grep -q "nicht archiviert" $T/aus && ! grep -q "item-archive" $T/aufrufe'
+: > $T/aufrufe; B wiederherstellen PVTI_r done > $T/aus 2>&1; rc=$?
+pruefe "wiederherstellen: Status done abgelehnt, nichts geändert" '(( rc != 0 )) && ! grep -q "item-archive" $T/aufrufe'
+: > $T/aufrufe; B wiederherstellen PVTI_r arbeit > $T/aus 2>&1
+pruefe "wiederherstellen mit Status arbeit: Option In Progress" 'grep -q "^edit .*--id PVTI_r .*47fc9ee4" $T/aufrufe'
+
 # 9. Aufträge, die das Board lesen oder ändern, kennen „Pausiert“ (nicht bearbeiten, nicht schließen; 22.11.2026)
 for a in nachtlauf tagesroutine designer wochenpruefung rundgang auslastung; do
   pruefe "Auftrag $a-auftrag.md nennt Status „Pausiert“" "grep -q 'Pausiert' $HIER/$a-auftrag.md"

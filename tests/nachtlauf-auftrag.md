@@ -748,18 +748,23 @@ Stand: Ablauf wie bisher.
       Abschnitte derselben Version, nie ein Abschnitt für eine Version ohne Tag), Notizdatei für den
       GitHub-Release (englisch), ./release.sh x.y.z (überspringt die Tests
       dank grüner CI) und bei Erfolg ./publish.sh x.y.z <notizen>. Die
-      Einträge dieses Laufs jetzt abschließen (auch wenn das Release
-      scheitert – die CI war grün): normale Einträge mit
+      Einträge dieses Laufs nur dann abschließen, wenn ihr Commit im Release dieser Nacht steckt
+      (git merge-base --is-ancestor <Hash> v<Version>, Version des eben veröffentlichten Releases; Maintainer
+      11.12.2026): normale Einträge dann mit
       ~/halo-aufgaben/fertig.sh <id> "Commit <hash>" auf Done; Reihen-Schritte
       (n/m) nicht mit fertig.sh, sondern auf „Wartet auf OK“ (Schritt 1;
       status.sh kennt diesen Status nicht):
         gh project item-edit --project-id PVT_kwHODEPpks4BoBQw --id <id> --field-id PVTSSF_lAHODEPpks4BoBQwzhmjN5E --single-select-option-id 2327eecc
       und Commit-Hash als Notiz in den Eintrag.
-      Danach auch die Einträge anderer Sitzungen und der Tagesroutine schließen (Maintainer 12.11.2026,
-      Gespräch mit neon: Der Nachtlauf soll alle erledigten Punkte von der Liste nehmen): jeden Eintrag mit
-      Status „In Progress“ und der Notiz „wartet auf Push/CI“, dessen letzter Commit-Hash aus der Notiz auf
-      origin/main liegt (git merge-base --is-ancestor), mit fertig.sh bzw. bei Reihen (n/m) wie oben
-      abschließen. Hash nicht gefunden (z. B. nach Rebase): stehen lassen, nichts raten, im Bericht nennen.
+      Steckt der Commit nicht im Release dieser Nacht (Release gescheitert, ausgefallen oder der Commit kam
+      später): der Eintrag bleibt „In Progress“ mit der Notiz „committet, wartet auf Push/CI (<Hash>)“; nicht
+      Done, nicht archivieren – tests/board-nach-release.zsh schließt ihn beim nächsten Release, das den Commit
+      enthält (ein zu früh archivierter Eintrag lässt sich nur mit „board.sh wiederherstellen <id>“ zurückholen).
+      Danach auch die Einträge anderer Sitzungen und der Tagesroutine prüfen (Maintainer 12.11.2026, Gespräch mit
+      neon; Stand 11.12.2026 nur noch bei Release-Commit): jeden Eintrag mit Status „In Progress“ und der Notiz
+      „wartet auf Push/CI“, dessen letzter Commit-Hash aus der Notiz im Release dieser Nacht steckt
+      (git merge-base --is-ancestor <Hash> v<Version>), mit fertig.sh bzw. bei Reihen (n/m) wie oben abschließen.
+      Hash nicht gefunden (z. B. nach Rebase) oder nicht im Release: stehen lassen, nichts raten, im Bericht nennen.
       publish.sh schließt zugeordnete Einträge schon selbst (tests/board-nach-release.zsh, Zeile „Board nach
       Release“ im Release-Bericht, Maintainer 18.11.2026): schon archivierte nicht nochmals anfassen.
    Notizen zu Entscheidungen des Maintainers nur mit seinem Wortlaut als

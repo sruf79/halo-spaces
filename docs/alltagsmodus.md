@@ -159,7 +159,8 @@ außerhalb der Tagesroutine (`tests/sparmodus-luecke.zsh`, Schleife ab Ende Nach
 00:40, nur bei aktivem Sparmodus laut `kontingent.json`); voller Lauf am aktuellen main und an allen offenen Prüfzweigen;
 Wiederholung flackernder Prüfungen auch auf Mac und Windows-VM (`ziel=mac-windows`); Vergleichsbilder des letzten
 Release (`~/halo-nacht/vergleich-<Version>/`) und Bildvergleich jedes Rundgangs (`tests/bildvergleich.py`, gewollte
-Änderungen in `seit-release-geaendert.txt`); Ergebnisdatei `~/halo-nacht/<datum>-sparmodus-ergebnisse.md` und kurze Liste
+Änderungen in `seit-release-geaendert.txt` im Vergleichsordner und zusätzlich in der Datei des designers
+`/Users/neosky.cat/halo-designer/seit-release-geaendert.txt`, Muster mit `*` erlaubt, Ort per `HALO_SEIT_RELEASE_DESIGNER`); Ergebnisdatei `~/halo-nacht/<datum>-sparmodus-ergebnisse.md` und kurze Liste
 im Morgenbrief, keine Board-Einträge; feste Grenze der Ursachensuche der Sparmodus-Runde im Code
 (`tests/spar-ursache-wache.zsh`, `SPAR_URSACHE_MIN` 20). Prüfungen: `tests/sparmodus_arbeit_test.zsh`,
 `tests/sparmodus_luecke_test.zsh`, `tests/spar_ursache_test.zsh`, `tests/morgenbrief_test.zsh`.

@@ -294,6 +294,7 @@ PY
 D1P
 bv_neu() {   # <ISO-Zeit>: Rundgang mit PNG-Probeskript, letzter Release v3.45.1
   d1_neu $1 an
+  export HALO_SEIT_RELEASE_DESIGNER=$T/keine-designer-liste.txt  # Test unabhängig von der echten Datei des designers
   export HALO_D1_TOUR="zsh $T/d1-png.zsh" HALO_SA_RELEASE=v3.45.1 HALO_SA_RELEASE_SHA=fedcba9876543210fedcba9876543210fedcba98
   mkdir -p $T/n/vergleich-3.44.0 $T/n/vergleich-3.44.1 $T/n/vergleich-notizen
 }
@@ -313,6 +314,11 @@ pruefe "Ergebnisdatei ~/halo-nacht/<Tag>-sparmodus-ergebnisse.md: Abweichung mit
 pruefe "Ergebnisdatei: Messwerte noch nicht gebaut (Hinweis statt leerem Abschnitt)" 'sed -n "/^## Messwerte/,/^## Listen/p" $E | grep -q "nur Trockenlauf"'
 print -rl -- "# designer" "mail-hell-* Board ABC gewollt" > $VG/seit-release-geaendert.txt
 pruefe "seit-release-geaendert.txt: gewollte Änderung als „seit Release geändert“, nicht als Abweichung" '[[ $(python3 -I $HIER/bildvergleich.py $VG $R) == "2 1 1 0 0" ]] && grep -q "mail-hell-eingeblendet-standard.png: geändert .* – Board ABC gewollt" $R/VERGLEICH.md'
+rm $VG/seit-release-geaendert.txt; print -rl -- "mail-*-standard.png Designer ABC" > $T/designer-liste.txt
+pruefe "Designer-Datei (HALO_SEIT_RELEASE_DESIGNER, Muster mail-*-standard.png) ergibt „seit Release geändert“; fehlende Datei ist kein Fehler" '[[ $(HALO_SEIT_RELEASE_DESIGNER=$T/designer-liste.txt python3 -I $HIER/bildvergleich.py $VG $R) == "2 1 1 0 0" ]] && grep -q "– Designer ABC" $R/VERGLEICH.md && [[ $(HALO_SEIT_RELEASE_DESIGNER=$T/fehlt.txt python3 -I $HIER/bildvergleich.py $VG $R) == "2 2 0 0 0" ]]'
+mkdir -p $T/bv-mut2; sed -e 's/os.environ.get("HALO_SEIT_RELEASE_DESIGNER", DESIGNER_LISTE)/"\/nichts"/' $HIER/bildvergleich.py > $T/bv-mut2/bildvergleich.py
+pruefe "Gegenprobe: ohne Designer-Quelle bleibt die Abweichung eine Abweichung (Prüfung oben wäre rot)" '! cmp -s $HIER/bildvergleich.py $T/bv-mut2/bildvergleich.py && [[ $(HALO_SEIT_RELEASE_DESIGNER=$T/designer-liste.txt python3 -I $T/bv-mut2/bildvergleich.py $VG $R) == "2 2 0 0 0" ]]'
+print -rl -- "# designer" "mail-hell-* Board ABC gewollt" > $VG/seit-release-geaendert.txt
 pruefe "Bildvergleich ohne sips (einfacher PNG-Leser): dasselbe Ergebnis" '[[ $(HALO_BV_OHNE_SIPS=1 python3 -I $HIER/bildvergleich.py $VG $R) == "2 1 1 0 0" ]]'
 rm $R/kalender-dunkel-eingeblendet-standard.png; print -n x > $R/neu-hell.png
 pruefe "Bildvergleich: fehlendes und neues Bild gezählt" '[[ $(python3 -I $HIER/bildvergleich.py $VG $R) == "1 1 1 1 1" ]]'

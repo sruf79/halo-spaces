@@ -7,7 +7,8 @@ Release-Commit, ~/halo-nacht/vergleich-<Version>/), ohne KI und ohne Thunderbird
 
 Je Bildname (*.png in beiden Ordnern): gleich (Pixel gleich), Abweichung (Pixel geändert: Symbole, Anordnung, Abstände;
 umschließendes Rechteck der Änderung und Anteil geänderter Bytes), seit Release geändert (wie Abweichung, aber der Name
-passt auf eine Zeile in <Vergleichsordner>/seit-release-geaendert.txt: gewollte Änderung, bis der designer die
+passt auf eine Zeile in <Vergleichsordner>/seit-release-geaendert.txt oder in der Datei des designers
+(/Users/neosky.cat/halo-designer/seit-release-geaendert.txt, Ort mit HALO_SEIT_RELEASE_DESIGNER überschreibbar): gewollte Änderung, bis der designer die
 Vergleichsbilder nach dem Release erneuert; Zeile „<Name oder Muster mit *> [Satz]“, „#“ Kommentar), fehlt (nur im
 Vergleich) oder neu (nur im neuen Ordner). Je Abweichung und je „seit Release geändert“ ein markiertes Bild
 <neuer Ordner>/vergleich/<Name> (das neue Bild mit rotem Rahmen um die Änderung); vorher = Vergleichsordner, nachher =
@@ -137,15 +138,22 @@ def markieren(w, h, zeilen, r, dicke=3):
     return [bytes(z) for z in out]
 
 
+DESIGNER_LISTE = "/Users/neosky.cat/halo-designer/seit-release-geaendert.txt"
+
+
 def gewollt_lesen(ref):
+    """Quellen zusammengeführt: <Vergleichsordner>/seit-release-geaendert.txt und die Datei des designers
+    (HALO_SEIT_RELEASE_DESIGNER überschreibt den Ort); fehlt eine, ist das kein Fehler."""
     aus = []
-    try:
-        for z in open(os.path.join(ref, "seit-release-geaendert.txt"), encoding="utf-8", errors="replace"):
-            z = z.strip()
-            if z and not z.startswith("#"):
-                t = z.split(None, 1); aus.append((t[0], t[1] if len(t) > 1 else ""))
-    except OSError:
-        pass
+    for pfad in (os.path.join(ref, "seit-release-geaendert.txt"),
+                 os.environ.get("HALO_SEIT_RELEASE_DESIGNER", DESIGNER_LISTE)):
+        try:
+            for z in open(pfad, encoding="utf-8", errors="replace"):
+                z = z.strip()
+                if z and not z.startswith("#"):
+                    t = z.split(None, 1); aus.append((t[0], t[1] if len(t) > 1 else ""))
+        except OSError:
+            pass
     return aus
 
 

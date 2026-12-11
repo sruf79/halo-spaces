@@ -24185,9 +24185,13 @@ Neu
           const P = "extensions.mailcards.hideCollectedAddresses", sc = ad.getElementById("sortContext");
           const item = await until(() => ad.getElementById("mcShowCollected"), 6000);
           const menuState = async () => {
+            // Hauptfenster erst aktiv machen: nach langen Auswahlen ist unter macOS kein Fenster aktiv
+            // (Services.focus.activeWindow null), openPopup öffnet das Menü dann nicht, „popupshowing“ kommt nie und der
+            // Eintrag bliebe an seiner Anfangsstelle hinter „Table Layout“ (gemessen 11.12.2026, Sammellauf Mac)
+            if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Fenster aktiv", 3000); }
             const shown = new Promise(r => sc.addEventListener("popupshown", r, { once: true }));
-            sc.openPopup(ad.getElementById("cards"), "after_start"); await Promise.race([shown, wait(3000)]); await ruhig(200);
-            const st = { checked: item.hasAttribute("checked"), shown: !item.hidden, label: item.getAttribute("label"),
+            sc.openPopup(ad.getElementById("cards"), "after_start"); const offen = await Promise.race([shown.then(() => true), wait(3000).then(() => false)]); await ruhig(200);
+            const st = { offen, checked: item.hasAttribute("checked"), shown: !item.hidden, label: item.getAttribute("label"),
               prev: item.previousElementSibling?.id,
               view: (() => { let e = item.previousElementSibling; while (e && e.localName != "menucaption") e = e.previousElementSibling; return e?.getAttribute("mc-section"); })() };
             const hid = new Promise(r => sc.addEventListener("popuphidden", r, { once: true }));
@@ -24209,7 +24213,8 @@ Neu
         off, on = res.get("menuOff") or {}, res.get("menuOn") or {}
         ok = (res["uid"] and res["hidden"] and res["pab"] and res.get("shownByMenu") and res.get("hiddenAgain")
               and off.get("shown") and off.get("checked") is False and on.get("checked") is True and res.get("name") and res["name"] in (off.get("label") or "")
-              and off.get("view") == "view" and off.get("prev") in ("mcShowPersonalBook", "mcHideDuplicates"))
+              and off.get("view") == "view" and off.get("prev") in ("mcShowPersonalBook", "mcHideDuplicates")
+              and off.get("offen") is True and on.get("offen") is True)
         return ok, f"{res}"
     check("Adressbuch: „Collected Addresses“ nicht in der Seitenleiste, Einblenden über das „…“-Menü der Kontaktliste", collected_hidden, results)
 

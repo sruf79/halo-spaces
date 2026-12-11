@@ -206,3 +206,8 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 
 - **Wortlaut** (Maintainer 11.12.2026, über den director, „ja“; Regel wörtlich): „Der Nachtlauf nimmt begonnene Einträge (In Progress) mit fertigem, nicht übernommenem Zweig von selbst zuerst (nach Regel 0), auch wenn die Übergabe sie nicht nennt; höchstens eine solche Altlast je Nacht, die älteste zuerst; scheitert der Rebase oder die CI, bleibt der Eintrag In Progress mit Notiz und wird in der nächsten Nacht nicht erneut genommen, sondern an den director gemeldet.“
 - **Umsetzung (Deutung des directors):** Schritt 0b in `tests/nachtlauf-auftrag.md` (Plan, Schritt 1a) samt Ausnahme bei (g); Absatz „Altlast“ in `docs/board.md` „Fertigmachen vor Neuanfangen“.
+
+## 11.12.2026: Design-Einträge mit festem Soll im Sparmodus mit Sonnet
+
+- **Wortlaut** (Maintainer 11.12.2026, über den director, „ja“; Anlass sein Satz am selben Tag): „für board einträge wie QibBQ brauchen wir kein opus sondern nur sonnet“. Regel (Wortlaut des directors, vom Maintainer bestätigt): „Opus bleibt Pflicht für die Gestaltungsarbeit des designers (Entwurf, Entscheidung, Abnahme; Maintainer 14.11.2026). Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile ‚Modell: Sonnet‘ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus.“
+- **Umsetzung:** `tests/tagesroutine-auftrag.md` (Plan-Einstufung und Sparmodus Punkt 5), `docs/alltagsmodus.md` (Zeile designer); `tests/spar-aufwand.zsh` filtert Design nicht aus, Prüfung mit Gegenprobe in `tests/spar_aufwand_test.zsh`. Die frühere Regel „kein Design-Eintrag im Sparmodus“ entfällt für diesen Fall.

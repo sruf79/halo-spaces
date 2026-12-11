@@ -157,7 +157,7 @@ Plan-Runde („JETZT: Plan-Runde“):
 oder Platzierung: Größe, Abstand, Knopf, Symbol, Platzierung, Farbe, Schrift, Ausrichtung), nur wenn die
 Vorab-Prüfung (design-vorgaben.md 6a, auch: kein jüngerer freigegebener Eintrag zur selben Stelle, Maintainer 15.11.2026) besteht; im Abschnitt „## Plan“ je Design-Eintrag „Vorab geprüft:
 ja, Designer“ bzw. „Vorab geprüft: nein, <was fehlt>“ (dann nicht planen). Komplexe und Design-Einträge
-zuerst (Regel 1). Das Skript wählt danach je Zeile das Modell (design mindestens Opus, sonst heute nicht).
+zuerst (Regel 1). Das Skript wählt danach je Zeile das Modell (design mindestens Opus, sonst heute nicht; Ausnahme nur im Sparmodus: Design-Eintrag mit festgelegtem Soll und Aufwandszeile ‚Modell: Sonnet‘, Punkt 5 dort).
 - Abschnitt „## Plan“ (Pfad oben): Plan mit Begründung je Einstufung, Zusammenlegungen,
   übersprungene Einträge mit Grund. Board-Stände zitieren statt zusammenfassen.
 
@@ -285,7 +285,7 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   2. Änderung nur in einer Datei;
   3. eine vorhandene Prüfung deckt es ab; Prüfungen bleiben unverändert;
   4. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Test-/Betriebs-/Release-Eintrag;
-  5. kein Design-Eintrag (der Designer braucht mindestens Opus).
+  5. Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt (Maintainer 11.12.2026, ENTSCHEIDUNGEN.md: „Opus bleibt Pflicht für die Gestaltungsarbeit des designers (Entwurf, Entscheidung, Abnahme; Maintainer 14.11.2026). Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile ‚Modell: Sonnet‘ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus.“); ohne festgelegtes Soll oder mit „Modell: Opus“ bleibt der Eintrag dem designer (mindestens Opus). Die Abnahme beantragst du nach dem Commit mit einer Notiz „wartet auf Abnahme designer“.
 - Den ersten passenden Eintrag wie eine Eintragsrunde bearbeiten, genau einen je Runde.
   Kein passender: nichts erfinden, Ergebnis „nichts_passend“. Das beendet den Lauf nicht: das Skript
   wartet bis zur nächsten vollen Stunde und startet dann wieder eine Sparmodus-Runde (bis 20:30); die Runde

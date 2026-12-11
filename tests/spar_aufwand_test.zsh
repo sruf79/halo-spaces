@@ -63,4 +63,13 @@ pruefe "hochstufen ohne gültige Zeile: nur Notiz mit Vermerk, Exit ≠ 0" '! zs
 # nach der Hochstufung (Vermerk im Text) nie wieder automatisch, auch wenn die Grenze groß genug wäre
 print -r -- "{\"items\":[$(e PVTI_h5 Bug Todo "Mail: fünf" "Text\\nAufwand: 5 · Modell: Sonnet\\nSparmodus-Automatik: gescheitert im Sparmodus")]}" > $T/h5.json
 pruefe "nach Hochstufung mit Vermerk auch bei Grenze 10 nicht mehr gewählt" '[[ -z "$(HALO_SPAR_BOARD=$T/h5.json SPAR_MAX_AUFWAND=10 zsh $S waehlen)" ]]'
+# Design-Eintrag mit festem Soll und „Modell: Sonnet“ (Maintainer 11.12.2026, Beispiel QibBQ) wird genommen; mit „Modell: Opus“ nicht
+{ print '{"items":['; e PVTI_d4 Feature Todo "Mail: Absenderbild: Logos größer in den Kreis (Variante A)" "$(Z '4 · Modell: Sonnet')"; print ,
+  e PVTI_d5 Feature Todo "Mail: Absenderbild: Rand schärfer" "$(Z '4 · Modell: Opus')"; print ']}' } > $T/d.json
+pruefe "Design-Eintrag (Absenderbild) mit Modell Sonnet wird gewählt" '[[ "$(HALO_SPAR_BOARD=$T/d.json ids)" == "PVTI_d4" ]]'
+pruefe "Gegenprobe: gleicher Eintrag mit Modell Opus wird nicht gewählt" '[[ "$(HALO_SPAR_BOARD=$T/d.json ids)" != *PVTI_d5* ]]'
+# Wortlaut der Regel im Auftrag: Sparmodus Punkt 5 erlaubt Design mit Sonnet, die alte Sperre ist weg
+A=$HIER/tagesroutine-auftrag.md
+pruefe "Auftrag: Sparmodus Punkt 5 erlaubt Design-Eintrag mit festem Soll und Modell Sonnet" 'grep -q "Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt" $A'
+pruefe "Gegenprobe: die alte Sperre „kein Design-Eintrag (der Designer braucht mindestens Opus)“ steht nicht mehr da" '! grep -q "kein Design-Eintrag (der Designer braucht mindestens Opus)" $A'
 exit $F

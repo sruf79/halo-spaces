@@ -34863,12 +34863,12 @@ Neu
     LEISTE_ADDONS = 'tab => { const doc = tab.browser?.contentDocument; return doc?.documentURI?.startsWith("about:addons") ? doc.getElementById("sidebar") : null; }'
     check("Seitenleiste Kontoeinstellungen: Kante im selben Bild beim ersten Öffnen (Leiste zuerst ohne Breite), Grau höchstens "
           "1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", lambda: side_edge_first_open("w.MsgAccountManager(null);", LEISTE_KONTEN), results)
-    # Bekannter Fehler (gefunden 8.12.2026 mit Plan Prüfzeit Nr. 5b, Fall 2, auch vor fb2835c5): die Seitenleiste der Add-ons
-    # hat im ersten Bild erst 63 px und wächst ein Bild später auf 191 px; die Erweiterung richtet beim ersten Bild mit
-    # Breite einmal aus und endet, die Kante bleibt rund 14 Bilder (bis zum Zeitgeber nach 300 ms) 128 px zu weit links
+    # Board PnQWA (gefunden 8.12.2026 mit Plan Prüfzeit Nr. 5b, Fall 2): die Seitenleiste der Add-ons hat im ersten Bild
+    # mit Breite teils erst 63 px und wächst ein Bild später auf 191 px; ohne Beobachter danach blieb die Kante rund
+    # 14 Bilder (bis zum Zeitgeber nach 300 ms) 128 px zu weit links. Ob das Zwischenbild kommt, hängt am Zeitpunkt
     check("Seitenleiste Add-ons: Kante im selben Bild beim ersten Öffnen (Leiste zuerst ohne Breite), Grau höchstens "
           "1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", lambda: side_edge_first_open('w.openAddonsMgr("addons://list/extension");', LEISTE_ADDONS),
-          results, bekannt=True)
+          results)
 
     def sidebar_glow_switch():
         # Schalter „Light glow in the sidebar“ in den halo.spaces-Einstellungen (Maintainer 13.11.2026: „ja aus schaltet auch

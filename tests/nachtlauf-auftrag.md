@@ -686,7 +686,7 @@ Stand: Ablauf wie bisher.
      Regel; er überarbeitet EINMAL (neuer Unteragent mit demselben Kopf plus
      „Einspruch: …“). Bleibt es strittig: Commit mit git revert zurücknehmen,
      Designer legt Vorschaubilder beider Lösungen an (Weg wie „vorschau“).
-     Sonst wie Schritt 2 (bleibt In Progress, Done nach grüner CI).
+     Sonst wie Schritt 2 (bleibt In Progress, Done nach grüner CI und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b)).
    - zurück <Grund>: wie ein nicht gelungener Eintrag in Schritt 2.
    - vorschau <id> <Pfad/Link> <Frage>: Eintrag steht auf „Wartet auf OK“ mit
      Notiz „Rückfrage Designer <Datum>: <Frage>, Bilder: <Pfad/Link>“ (setzt
@@ -700,7 +700,7 @@ Stand: Ablauf wie bisher.
    betroffenen Prüfungen grün (python3 tests/halo_test.py --port 2850
    --only "…", bei Farben auch mit --dark), committen (nur eigene Hunks, Stil nach
    AGENTS.md); Eintrag bleibt In Progress, Commit-Hash merken – Done erst
-   nach grüner CI (Schritt 4 b „Grün“; AGENTS.md „Aufgabenliste“).
+   nach grüner CI (Schritt 4 b „Grün“; AGENTS.md „Aufgabenliste“) und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b).
    Gelingt ein Eintrag nicht: Änderungen verwerfen (git checkout), Eintrag
    zurück auf Todo mit Notiz, was im Weg war; nächster Eintrag.
 3. Ab 04:30 keinen neuen Eintrag mehr anfangen (Platz für CI und zwei
@@ -781,7 +781,7 @@ Stand: Ablauf wie bisher.
    („während …“; bei „· dunkel“ mit --dark) nachprüfen: keine KONSOLE- bzw.
    PROTOKOLL-Zeile mehr zur Meldung. erwartet() nur für absichtlich
    ausgelöste Fehler. Steht im Eintrag „dunkel“, gehört „[dunkel]“ in die
-   Commit-Nachricht (sonst testet der Job mac nur hell). Done erst, wenn
+   Commit-Nachricht (sonst testet der Job mac nur hell). Done erst, zusätzlich zu Schritt 4 b (Commit im Release dieser Nacht), wenn
    ci-warten.sh für den Push „keine Meldungen“ zeigt oder die Meldung nicht
    mehr nennt (Vergleich mit der Zeile „Schlüssel:“ im Eintrag – ohne
    Datei:Zeile, die sich mit dem Fix verschiebt) und dabei alle im Eintrag genannten Jobs (bei „dunkel“: „mac
@@ -860,7 +860,7 @@ Stand: Ablauf wie bisher.
       pushen – die Commits bleiben auf main in ~/halo-spaces, der Eintrag
       bleibt In Progress mit Notiz „committet, wartet auf Push/CI“ und
       Commit-Hash. Der nächste Nachtlauf nimmt sie in Schritt 0 mit und pusht
-      sie mit seiner CI-Runde (Schritt 4); Done erst nach deren Grün. Rot:
+      sie mit seiner CI-Runde (Schritt 4); Done erst nach deren Grün und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b). Rot:
       nichts committen, Änderungen verwerfen (git checkout), Eintrag zurück
       auf Todo mit Notiz, was rot war; nächster Eintrag.
    b) Kein Push, keine CI und kein zweites Release in dieser Nacht (Wortlaut:

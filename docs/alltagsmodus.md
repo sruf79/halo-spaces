@@ -150,10 +150,19 @@ Probetagen 12:00 bis Ende Tag-Release, Sa ab 20:30 wegen des Design-Rundgangs); 
 im Sparmodus der Tagesroutine und Standard `SPAR_MODELL` sonnet, `SPAR_MAX_EINTRAEGE_TAG` 5 (seit 11.12.2026 entfallen, nur noch die Kostenprüfung; `tests/tagesroutine.sh`,
 Prüfung `tests/tagesroutine_test.zsh`; wirkt auf neon erst, wenn `~/.config/halo-spaces/tagesroutine.conf` dort nicht
 mehr haiku bzw. 1 setzt); Anteile in `tests/budget.conf` und Morgenbrief-Zeile. Messung je Sitzung und Tag und Sperre (Trockenlauf) seit 10.12.2026, siehe oben. Noch nicht gebaut (bis dahin gilt
-die Regel für die Sitzungen und Läufe selbst): scharfe Sperre und Leeren gesperrter Sitzungen; Vorschau ab So 18:00, Endspurt am Montag mit mehreren Agenten und Stopp bei 98/99 %; Aufruf der
-Sparmodus-Arbeit außerhalb der Tagesroutine (nachts und 22:00 bis 00:40); Wiederholung flackernder Prüfungen auf dem Mac
-und in der Windows-VM, volle Läufe aller offenen Prüfzweige und scharfe Bildrundgänge; Sparmodus der Tagesroutine auch
-mehr als `SPAR_MAX` über dem Soll (das Skript wartet dort noch).
+die Regel für die Sitzungen und Läufe selbst): scharfe Sperre und Leeren gesperrter Sitzungen; Vorschau ab So 18:00, Endspurt am Montag mit mehreren Agenten und Stopp bei 98/99 %; Sparmodus der Tagesroutine auch
+mehr als `SPAR_MAX` über dem Soll (das Skript wartet dort noch); Messung (Ladezeit je Kachel und Mail-Öffnen, Bilder mit
+alten Symbolen) und Bildaufträge D2 (beide nur Trockenlauf).
+
+**Stand des Baus (11.12.2026, Zweig `pruef/spar-arbeit-rest`, Termin „Sparmodus-Arbeit in den Lücken“).** Gebaut: Aufruf
+außerhalb der Tagesroutine (`tests/sparmodus-luecke.zsh`, Schleife ab Ende Nachtlauf bis 09:00 und ab Ende Tagesroutine bis
+00:40, nur bei aktivem Sparmodus laut `kontingent.json`); voller Lauf am aktuellen main und an allen offenen Prüfzweigen;
+Wiederholung flackernder Prüfungen auch auf Mac und Windows-VM (`ziel=mac-windows`); Vergleichsbilder des letzten
+Release (`~/halo-nacht/vergleich-<Version>/`) und Bildvergleich jedes Rundgangs (`tests/bildvergleich.py`, gewollte
+Änderungen in `seit-release-geaendert.txt`); Ergebnisdatei `~/halo-nacht/<datum>-sparmodus-ergebnisse.md` und kurze Liste
+im Morgenbrief, keine Board-Einträge; feste Grenze der Ursachensuche der Sparmodus-Runde im Code
+(`tests/spar-ursache-wache.zsh`, `SPAR_URSACHE_MIN` 20). Prüfungen: `tests/sparmodus_arbeit_test.zsh`,
+`tests/sparmodus_luecke_test.zsh`, `tests/spar_ursache_test.zsh`, `tests/morgenbrief_test.zsh`.
 
 ## Tagesroutine (`tests/tagesroutine.sh`, Kopie in `~/.config/halo-spaces/`)
 

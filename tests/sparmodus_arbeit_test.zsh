@@ -40,6 +40,7 @@ neu() {   # <ISO-Zeit> <Modus>
   export HALO_PAUSEN_DATEI=$T/n/pausen.txt HALO_VOLLDAMPF_DATEI=$T/n/volldampf.txt HALO_UEBERSPRUNGEN_LOG=$T/n/ueb.log HALO_VORRANG=$T/n/vorrang.txt
   export HALO_SA_BELEGT=- HALO_SA_SCHLANGE=0 HALO_SA_ZWEIG_SHA=1234567890abcdef1234567890abcdef12345678 HALO_SA_ZWEIG_LINUX=success
   export HALO_SA_MAIN_SHA=abcdef0123456789abcdef0123456789abcdef01 HALO_SA_PAUSE=0 HALO_SA_BILDER_DIR=$T/n/bilder
+  export HALO_SA_MAIN_LINUX= HALO_SA_PRUEF= HALO_SA_RELEASE= HALO_SA_RELEASE_SHA=   # main, übrige Prüfzweige, Vergleichsbilder: eigene Fälle unten
   unset FAKE_VIEW FAKE_LINUX FAKE_RUN_RC
   print -rl -- "2026-12-09 17:01:37${TAB}zweimal${TAB}1${TAB}2${TAB}main${TAB}10447ae${TAB}linux${TAB}Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld${TAB}x" \
     "2026-11-20 10:00:00${TAB}zweimal${TAB}1${TAB}2${TAB}main${TAB}aaaaaaa${TAB}linux${TAB}Zu alt${TAB}x" > $T/n/flackern.log
@@ -70,6 +71,8 @@ HALO_JETZT=2026-12-10T17:30+01:00 lauf $(u "2026-12-10 19:00")
 HALO_JETZT=2026-12-10T17:55+01:00 lauf $(u "2026-12-10 19:00")
 HALO_JETZT=2026-12-10T18:20+01:00 lauf $(u "2026-12-10 20:00")
 pruefe "Flacker: höchstens 3 je Prüfung und Tag" '(( $(grep -c "${TAB}flacker${TAB}" <<< "$(tsv)") == 3 ))'
+pruefe "nach einer Stunde: Flacker-Prüfung auf Mac und Windows-VM (vor dem Rundgang)" '[[ $(tsv) == *"18:20${TAB}flackermw${TAB}Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld${TAB}30${TAB}trocken"* ]]'
+HALO_JETZT=2026-12-10T19:25+01:00 lauf $(u "2026-12-10 21:00")
 pruefe "nach einer Stunde: Rundgang-Aufnahme (nur Trockenlauf) mit Ablage rundgang-<Datum>-<Commit>" '[[ $(mdt) == *"Rundgang-Aufnahme (D1) nach ~/halo-nacht/rundgang-2026-12-10-abcdef0/"* ]]'
 
 neu 2026-12-10T17:00+01:00 trocken
@@ -149,6 +152,7 @@ pruefe "Gegenprobe Listen: ohne Fehler keine Fehlerzeile und keine Meldung an ne
 FAKE_VIEW="completed failure" HALO_JETZT=2026-12-10T17:45+01:00 lauf $(u "2026-12-10 19:00")
 pruefe "an: Ergebnis abgeholt (rot) → Zeile im Bericht und gebündelte Meldung an neon" '[[ $(mdt) == *"Ergebnis windows pruef/tagesroutine-20261210: failure (Lauf 4711)"* ]] && [[ $(tsv) == *"${TAB}meldung${TAB}"* ]]'
 pruefe "an: laufende Arbeit nach dem Ergebnis entfernt" '[[ ! -e $T/n/sparmodus-arbeit.txt ]]'
+pruefe "Ergebnisdatei: roter Lauf in der Kurz-Liste mit Link" 'sed -n "/^## Kurz/,/^## Prüf/p" $T/n/2026-12-10-sparmodus-ergebnisse.md | grep -q "^- Windows-Lauf pruef/tagesroutine-20261210 rot (failure)" && grep -q "Windows-Lauf pruef/tagesroutine-20261210: failure (https://github.com/sruf79/halo-spaces/actions/runs/4711)" $T/n/2026-12-10-sparmodus-ergebnisse.md'
 HALO_JETZT=2026-12-10T17:50+01:00 lauf $(u "2026-12-10 19:00")
 pruefe "an: Ergebnis nur einmal abgeholt" '(( $(grep -c "Ergebnis windows" <<< "$(mdt)") == 1 ))'
 
@@ -181,6 +185,39 @@ print -r -- "spar: bilder seitenleiste" > $T/n/vorrang.txt
 mkdir -p $T/n/bilder/seitenleiste-2026-12-10-abcdef0 $T/n/bilder/seitenleiste-2026-12-10-abcdef0-2
 lauf $(u "2026-12-10 18:00")
 pruefe "D2: Ordner (und -2) gibt es schon → neuer Ordner -3, nie hinein" '[[ $(mdt) == *"bilder/seitenleiste-2026-12-10-abcdef0-3/ (hell und dunkel)"* ]] && [[ -z $(ls -A $T/n/bilder/seitenleiste-2026-12-10-abcdef0) ]]'
+
+# --- Termin „Sparmodus-Arbeit in den Lücken“ (director 8.12.2026): voller Lauf am aktuellen main, übrige Prüfzweige voll,
+# flackernde Prüfungen auch auf Mac und in der Windows-VM ---
+lueck_neu() {   # <ISO-Zeit>: nach dem Nachtlauf, ohne Tageszweig und ohne Flacker-Zeilen
+  neu $1 an; : > $T/n/${1[1,10]}.log; : > $T/n/flackern.log
+  export HALO_SA_ZWEIG_SHA= HALO_SA_MAIN_LINUX=success HALO_SA_PRUEF=$'pruef/a 1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa success\npruef/b 2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb failure'
+}
+lueck_neu 2026-12-11T03:00+01:00
+lauf $(u "2026-12-11 09:00")
+pruefe "Lücke: voller Lauf am aktuellen main (gh workflow run --ref main -f ziel=alle)" 'grep -q "workflow run test.yml -R sruf79/halo-spaces --ref main -f ziel=alle" $T/gh.log && [[ $(tsv) == *"${TAB}voll${TAB}main@abcdef0${TAB}110${TAB}gestartet${TAB}4711${TAB}"* ]]'
+pruefe "Lücke: in derselben Stunde kein zweiter Start mit Mac mini" '(( $(grep -c "workflow run" $T/gh.log) == 1 ))'
+HALO_JETZT=2026-12-11T04:05+01:00 lauf $(u "2026-12-11 09:00")
+pruefe "Lücke: danach offener Prüfzweig voll (pruef/a, Linux grün)" 'grep -q "workflow run test.yml -R sruf79/halo-spaces --ref pruef/a -f ziel=alle" $T/gh.log && [[ $(tsv) == *"${TAB}voll${TAB}pruef/a@1111111${TAB}110${TAB}gestartet"* ]]'
+HALO_JETZT=2026-12-11T05:10+01:00 lauf $(u "2026-12-11 09:00")
+pruefe "Lücke: Prüfzweig mit rotem Linux (pruef/b) nie, main nicht zweimal" '! grep -q -- "--ref pruef/b" $T/gh.log && (( $(grep -c -- "--ref main -f ziel=alle" $T/gh.log) == 1 ))'
+lueck_neu 2026-12-12T03:00+01:00
+print -r -- "03:00${TAB}voll${TAB}main@abcdef0${TAB}110${TAB}gestartet${TAB}4711${TAB}x" > $T/n/2026-12-11-sparmodus-arbeit.tsv
+HALO_SA_PRUEF= lauf $(u "2026-12-12 09:00")
+pruefe "voller Lauf auf main je Stand nur einmal, auch über Tage" '! grep -q -- "--ref main -f ziel=alle" $T/gh.log'
+lueck_neu 2026-12-11T03:00+01:00
+HALO_SA_MAIN_LINUX=failure HALO_SA_PRUEF= lauf $(u "2026-12-11 09:00")
+pruefe "Gegenprobe: letzter Linux-Lauf auf main rot → kein voller Lauf auf main" '! grep -q -- "--ref main -f ziel=alle" $T/gh.log && [[ $(tsv) != *"${TAB}voll${TAB}"* ]]'
+neu 2026-12-10T17:00+01:00 an
+export HALO_SA_ZWEIG_SHA=
+lauf $(u "2026-12-10 18:00")
+pruefe "Flacker: Wiederholung auf Mac und Windows-VM (ziel=mac-windows, only=<Prüfung>, auf main)" 'grep -q -- "--ref main -f ziel=mac-windows -f only=Today\\\\-Pane:" $T/gh.log && [[ $(tsv) == *"${TAB}flackermw${TAB}Today-Pane: Ein-/Ausblenden"*"${TAB}30${TAB}gestartet${TAB}4711"* ]]'
+pruefe "Flacker: Linux-Wiederholung bleibt daneben" 'grep -q -- "--ref main -f ziel=linux-release -f only=Today" $T/gh.log'
+HALO_JETZT=2026-12-10T18:30+01:00 lauf $(u "2026-12-10 20:00")
+pruefe "Flacker Mac/Windows: je Prüfung einmal am Tag" '(( $(grep -c "ziel=mac-windows" $T/gh.log) == 1 ))'
+neu 2026-12-10T17:00+01:00 an
+export HALO_SA_ZWEIG_SHA= HALO_SA_BELEGT="CI-Lauf auf dem GitHub-Runner"
+lauf $(u "2026-12-10 18:00")
+pruefe "Flacker Mac/Windows: Mac belegt → nicht (nur Linux)" '! grep -q "ziel=mac-windows" $T/gh.log && grep -q "ziel=linux-release" $T/gh.log'
 
 # --- Rundgang D1 (director 7.12.2026, Maintainer 9.12.2026): bei „an“ wirklich, danach nur die 3 neuesten Ordner ---
 # Bau und ui_tour.py ersetzt ein Probeskript (HALO_D1_TOUR): ein Bild und d1-<schema>.json je Schema, eine Abweichung je
@@ -241,6 +278,58 @@ d1_neu 2026-12-10T12:30+01:00 trocken
 lauf $(u "2026-12-10 14:00")
 pruefe "D1: Tag-Release-Fenster 12:30 → kein Rundgang" '[[ $(arten) != *rundgang* ]]'
 
+# --- Bildvergleich mit den Vergleichsbildern des letzten Release (Termin „Sparmodus-Arbeit in den Lücken“, Inhalt 2) ---
+# Probeskript mit echten PNG (8 × 6): Mail-Bild mit einem geänderten Pixel bei FAKE_D1_AENDERN=1, Kalender-Bild immer gleich
+cat > $T/d1-png.zsh <<D1P
+out=\$1 sc=\$2
+python3 -I - \$out \$sc "\${FAKE_D1_AENDERN:-0}" <<'PY'
+import sys; sys.path.insert(0, "$HIER"); import bildvergleich as B
+out, sc, aendern = sys.argv[1:]
+for name, mod in (("mail", aendern == "1"), ("kalender", False)):
+    z = [bytearray(b"\\x10\\x20\\x30\\xff" * 8) for _ in range(6)]
+    if mod: z[3][5 * 4:5 * 4 + 4] = b"\\xff\\x00\\x00\\xff"
+    B.png_schreiben("%s/%s-%s-eingeblendet-standard.png" % (out, name, sc), 8, 6, [bytes(r) for r in z])
+open("%s/d1-%s.json" % (out, sc), "w").write('{"bilder": [{"name": "mail-%s-eingeblendet-standard.png", "ok": true, "faktor": 1, "fenster": [8, 6], "dpr": 1, "abweichung": "", "hinweis": ""}]}' % sc)
+PY
+D1P
+bv_neu() {   # <ISO-Zeit>: Rundgang mit PNG-Probeskript, letzter Release v3.45.1
+  d1_neu $1 an
+  export HALO_D1_TOUR="zsh $T/d1-png.zsh" HALO_SA_RELEASE=v3.45.1 HALO_SA_RELEASE_SHA=fedcba9876543210fedcba9876543210fedcba98
+  mkdir -p $T/n/vergleich-3.44.0 $T/n/vergleich-3.44.1 $T/n/vergleich-notizen
+}
+VG=$T/n/vergleich-3.45.1
+bv_neu 2026-12-10T17:00+01:00
+lauf $(u "2026-12-10 19:30")
+pruefe "Vergleichsbilder fehlen: zuerst Rundgang am Release-Commit nach vergleich-<Version>/ (Status fertig, Commit des Tags)" '[[ $(arten) == *"basis:gestartet"*"ergebnis:fertig"* ]] && grep -q "^Status: fertig" $VG/LIES-MICH.md && grep -q "^Commit: fedcba9876543210fedcba9876543210fedcba98" $VG/LIES-MICH.md && [[ -s $VG/mail-hell-eingeblendet-standard.png ]]'
+pruefe "Vergleichsbilder: rundgang-*-Ordner bleiben alle, kein Rundgang in derselben Stunde" '[[ $(d1_ordner) == "rundgang-2026-11-30-alt rundgang-2026-12-01-aaaaaaa rundgang-2026-12-02-aaaaaaa rundgang-2026-12-03-aaaaaaa rundgang-notizen " ]]'
+pruefe "Vergleichsbilder: nur die 2 neuesten Versionen bleiben, Löschung im Bericht, fremder Ordner bleibt" '[[ ! -e $T/n/vergleich-3.44.0 && -d $T/n/vergleich-3.44.1 && -d $T/n/vergleich-notizen ]] && [[ $(mdt) == *"gelöscht (nur die 2 neuesten Vergleichsbilder bleiben): "*"vergleich-3.44.0/"* ]]'
+FAKE_D1_AENDERN=1 HALO_JETZT=2026-12-10T18:10+01:00 lauf $(u "2026-12-10 19:30")
+R=$T/n/rundgang-2026-12-10-abcdef0
+pruefe "Rundgang danach: Bildvergleich, 2 Abweichungen (Mail hell und dunkel), Kalender gleich" '[[ $(mdt) == *"Vergleich mit vergleich-3.45.1: 2 Abweichungen, 0 seit Release geändert, 0 fehlen, 0 neu"* ]] && grep -q "^Ergebnis: 2 gleich, 2 Abweichungen" $R/VERGLEICH.md'
+pruefe "Abweichung mit Bild vorher, nachher und markiert (Bereich der Änderung)" 'grep -q "mail-hell-eingeblendet-standard.png: geändert im Bereich x 5–5, y 3–3.*vorher $VG/mail-hell-eingeblendet-standard.png, nachher $R/mail-hell-eingeblendet-standard.png, markiert $R/vergleich/mail-hell-eingeblendet-standard.png" $R/VERGLEICH.md && [[ -s $R/vergleich/mail-hell-eingeblendet-standard.png && ! -e $R/vergleich/kalender-hell-eingeblendet-standard.png ]]'
+pruefe "Bildvergleich in LIES-MICH, Ergebniszeile und Zeile an neon" 'grep -q "^## Bildvergleich" $R/LIES-MICH.md && [[ $(tsv) == *"${TAB}meldung${TAB}"*"Rundgang D1 fertig"*"Vergleich mit vergleich-3.45.1: 2 Abweichungen"* ]]'
+E=$T/n/2026-12-10-sparmodus-ergebnisse.md
+pruefe "Ergebnisdatei ~/halo-nacht/<Tag>-sparmodus-ergebnisse.md: Abweichung mit Bild vorher und nachher, Kurz-Liste, kein Board" 'grep -q "^- Abweichungen: mail-hell-eingeblendet-standard.png: .*vorher $VG/mail-hell-eingeblendet-standard.png, nachher $R/mail-hell-eingeblendet-standard.png" $E && sed -n "/^## Kurz/,/^## Prüf/p" $E | grep -q "^- Bildvergleich: 2 Abweichungen seit dem letzten Release" && grep -q "Keine automatischen Board-Einträge; der director entscheidet morgens" $E && grep -q "^- .*Vergleichsbilder: fertig" $E'
+pruefe "Ergebnisdatei: Messwerte noch nicht gebaut (Hinweis statt leerem Abschnitt)" 'sed -n "/^## Messwerte/,/^## Listen/p" $E | grep -q "nur Trockenlauf"'
+print -rl -- "# designer" "mail-hell-* Board ABC gewollt" > $VG/seit-release-geaendert.txt
+pruefe "seit-release-geaendert.txt: gewollte Änderung als „seit Release geändert“, nicht als Abweichung" '[[ $(python3 -I $HIER/bildvergleich.py $VG $R) == "2 1 1 0 0" ]] && grep -q "mail-hell-eingeblendet-standard.png: geändert .* – Board ABC gewollt" $R/VERGLEICH.md'
+pruefe "Bildvergleich ohne sips (einfacher PNG-Leser): dasselbe Ergebnis" '[[ $(HALO_BV_OHNE_SIPS=1 python3 -I $HIER/bildvergleich.py $VG $R) == "2 1 1 0 0" ]]'
+rm $R/kalender-dunkel-eingeblendet-standard.png; print -n x > $R/neu-hell.png
+pruefe "Bildvergleich: fehlendes und neues Bild gezählt" '[[ $(python3 -I $HIER/bildvergleich.py $VG $R) == "1 1 1 1 1" ]]'
+mkdir -p $T/bv-mut; sed -e 's/        if ra == rb: continue/        continue/' $HIER/bildvergleich.py > $T/bv-mut/bildvergleich.py
+pruefe "Gegenprobe: Vergleich ohne Pixelprüfung meldet die Abweichung nicht (Prüfung oben wäre rot)" '! cmp -s $HIER/bildvergleich.py $T/bv-mut/bildvergleich.py && [[ $(python3 -I $T/bv-mut/bildvergleich.py $VG $R) != "1 1 1 1 1" ]]'
+bv_neu 2026-12-10T17:00+01:00
+export HALO_SA_RELEASE= HALO_SA_RELEASE_SHA=
+lauf $(u "2026-12-10 19:30")
+pruefe "ohne Vergleichsbilder und ohne Release-Tag: Rundgang mit Hinweis „kein Bildvergleich“" '[[ $(mdt) == *"kein Bildvergleich (Vergleichsbilder des letzten Release fehlen noch)"* ]] && [[ ! -e $T/n/rundgang-2026-12-10-abcdef0/VERGLEICH.md ]]'
+bv_neu 2026-12-10T17:00+01:00
+mkdir -p $VG; print -r -- "Status: abgebrochen" > $VG/LIES-MICH.md
+lauf $(u "2026-12-10 19:30")
+pruefe "abgebrochene Vergleichsbilder: beiseite gelegt (-abgebrochen-HHMM), neue Aufnahme, nie hinein" '[[ -d $T/n/vergleich-3.45.1-abgebrochen-1700 ]] && grep -q "^Status: abgebrochen" $T/n/vergleich-3.45.1-abgebrochen-1700/LIES-MICH.md && grep -q "^Status: fertig" $VG/LIES-MICH.md'
+bv_neu 2026-12-10T20:55+01:00
+lauf $(u "2026-12-10 22:00")
+pruefe "Vergleichsbilder: 20:55 → Ende nach 21:00, nicht" '[[ $(arten) != *basis* ]]'
+
 # Rote Gegenprobe: dieselben Prüfungen gegen absichtlich verdorbene Kopien von rundgang-d1.zsh müssen fehlschlagen
 gegen() {   # <Name> <sed-Ausdruck> <FAKE_D1_ROT> <Bedingung, die mit dem Fehler NICHT gilt>
   rm -rf $T/mut; mkdir -p $T/mut; cp $HIER/sparmodus-arbeit.zsh $HIER/lauf-hilfen.zsh $T/mut/
@@ -252,6 +341,6 @@ gegen() {   # <Name> <sed-Ausdruck> <FAKE_D1_ROT> <Bedingung, die mit dem Fehler
 }
 gegen "4. Ordner bleibt (BEHALTEN 4)" 's/HALO_D1_BEHALTEN:-3/HALO_D1_BEHALTEN:-4/' x '[[ ! -e $T/n/rundgang-2026-12-01-aaaaaaa ]]'
 gegen "fremder Ordner gelöscht (Muster rundgang-*)" 's/ALLE=(\$N\/rundgang-<1900-2999>-<01-12>-<01-31>-\[0-9a-f\](#c7,40)(N\/On))/ALLE=($N\/rundgang-*(N\/On))/' x '[[ -d $T/n/rundgang-2026-11-30-alt ]]'
-gegen "Abbruch löscht" 's/^if \[\[ \$STATUS == fertig \]\]; then$/if true; then/' dunkel '[[ -e $T/n/rundgang-2026-12-01-aaaaaaa ]]'
+gegen "Abbruch löscht" 's/^elif \[\[ \$STATUS == fertig \]\]; then$/elif true; then/' dunkel '[[ -e $T/n/rundgang-2026-12-01-aaaaaaa ]]'
 
 exit $FEHLER

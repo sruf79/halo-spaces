@@ -136,7 +136,7 @@ KONF=(
   WOCHENTAGE "1 2 3 4 5 6 7"  START 09:00  START_WOCHENENDE 09:00  START_VOLLDAMPF 08:45  LETZTER_BEGINN 20:30  ENDE 22:00  LETZTER_BEGINN_VOLLDAMPF 23:30  ENDE_VOLLDAMPF 23:59
   RESET_WOCHENTAG 2  RESET_ZEIT 00:00
   WEIT_DARUNTER 8  IM_SOLL 3
-  SPAR_MAX 10  RESERVE_NACHT 15  SPAR_KOSTEN_JE_EINTRAG 1.0  SPAR_MODELL sonnet  SPAR_MAX_AUFWAND 4
+  SPAR_MAX 10  RESERVE_NACHT 15  SPAR_KOSTEN_JE_EINTRAG 1.0  SPAR_MODELL sonnet  SPAR_MAX_AUFWAND 4  SPAR_URSACHE_MIN 20
   FUENF_STUNDEN_MAX 80  PAUSE_OHNE_ENDE 60  FENSTER_RESERVE ''
   MODELL_STARK opus  MODELL_ROUTINE sonnet  MODELL_FABLE fable  FABLE_5H_MAX 50  FABLE_JE_LAUF 1
   MAX_COMMITS_TAG 40 BELEGT_WARTEN 60  MAX_COMMITS_VOLLDAMPF 0
@@ -1009,7 +1009,7 @@ log "Arbeitskopie: $AK_INFO"
 runde() {   # <Modell> <Prompt> <Ausgabe>
   # vor der Runde main nachziehen (vor t0: der Merge-Commit liegt in keiner Runde und zählt nicht als eigener)
   main_nachziehen $WT $PRUEF; log "Prüfzweig: $NZ_INFO"
-  local sid=$(uuidgen | tr A-Z a-z) t0=$(date +%s)
+  local sid=${RUNDE_SID:-$(uuidgen | tr A-Z a-z)} t0=$(date +%s)   # RUNDE_SID: Sparmodus-Runde (Wache der Ursachensuche)
   log "Runde mit $1, Sitzung $sid"
   # harte Grenze jede Minute neu: nach „Volldampf aus“ gilt sofort ENDE ohne Volldampf (22:00)
   ( while (( $(date +%s) < $(grenzen_setzen; print $HART) )); do sleep 60; done; pkill -f -- "--session-id $sid" ) &
@@ -1132,6 +1132,26 @@ offene_planzeilen() {
 }
 
 
+# Nach einer Sparmodus-Runde: hat tests/spar-ursache-wache.zsh die Ursachensuche abgebrochen (Marke da), Ergebnisdatei
+# „nichts_passend …“ samt Eintrag schreiben, Notiz am Eintrag (spar-aufwand.zsh hochstufen: Aufwand + 2, nie wieder
+# automatisch) und Ungespeichertes der Runde in der Arbeitskopie mit git stash sichern. Rückgabe 1 ohne Marke.
+spar_ursache_abbruch() {   # <Marke> <Ergebnisdatei> <Minuten>
+  [[ -s $1 ]] || return 1
+  local z=$(head -1 $1) e id sa=${HALO_SPAR_AUFWAND:-$HIER/spar-aufwand.zsh}
+  [[ -r $sa ]] || sa=$REPO/tests/spar-aufwand.zsh
+  e=${${z#* }#eintrag }; id=${e%%[[:space:]]*}
+  print -rl -- "nichts_passend Ursachensuche nach $3 Min. ohne Befund, Abbruch durch das Skript" "eintrag $e" > $2
+  log "Sparmodus: Ursachensuche nach $3 Min. ohne Befund abgebrochen (${e:-ohne Eintrag})"
+  if [[ $id == PVTI_* ]]; then
+    zsh $sa hochstufen $id "Ursachensuche nach $3 Min. ohne Befund, Abbruch durch das Skript" >>$LOG 2>&1 \
+      || log "Sparmodus: Notiz am Eintrag $id gescheitert (spar-aufwand.zsh hochstufen)"
+  fi
+  if [[ -n ${WT:-} && -n $(git -C $WT status --porcelain --untracked-files=no 2>/dev/null) ]]; then
+    git -C $WT stash push -q -m "Tagesroutine: Abbruch Ursachensuche ${id:-?}" 2>>$LOG && log "Sparmodus: Ungespeichertes der Runde mit git stash gesichert"
+  fi
+  return 0
+}
+
 # Sparmodus-Arbeit an einer Wartestelle (Kopf der Datei): Zeile für den Wecker, dann ggf. tests/sparmodus-arbeit.zsh
 SA_MD=
 spar_arbeit() {   # <bis Unix-Sek.> <Grund>
@@ -1219,13 +1239,22 @@ while true; do
     ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)
     MODELLE_GENUTZT+=("Sparmodus-Runde $N: $E[SPAR_MODELL]")
     log "$SZ – Runde mit $E[SPAR_MODELL]"
+    # feste Grenze der Ursachensuche (director 8.12.2026, im Code): Wache neben der Runde, Abbruch durch das Skript
+    US=$DIR/$TAG-tagesroutine-$N.suche UB=$DIR/$TAG-tagesroutine-$N.befund UM=$DIR/$TAG-tagesroutine-$N.ursache-abbruch
+    rm -f $US $UB $UM; RUNDE_SID=$(uuidgen | tr A-Z a-z)
+    UW=$HIER/spar-ursache-wache.zsh; [[ -r $UW ]] || UW=$REPO/tests/spar-ursache-wache.zsh
+    zsh $UW $US $UB $RUNDE_SID $UM $KONF[SPAR_URSACHE_MIN] 2>>$LOG &
+    UWACHE=$!
     runde $E[SPAR_MODELL] "$(kopf)
 
 JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; nur vom director vorsortierte kleine App-Einträge aus der Vorrang-Liste). $SZ.
 Heute schon bearbeitet (nicht noch einmal nehmen): $(cut -f1 $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null | tr '\n' ' ').
-Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-tagesroutine-$N.md." \
+Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-tagesroutine-$N.md.
+Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobald du einen Eintrag gewählt hast, sofort „eintrag <Item-ID> <Titel>“ nach $US schreiben; sobald die Ursache belegt ist, „befund <ein Satz>“ nach $UB." \
       $DIR/$TAG-tagesroutine-$N.txt
     rc=$?
+    kill $UWACHE 2>/dev/null; RUNDE_SID= UWACHE=
+    spar_ursache_abbruch $UM $ERG $KONF[SPAR_URSACHE_MIN] && rc=0
     DAUER=$(( ($(date +%s) - T0 + 59) / 60 ))
     kontingent_lesen || K_WOCHE=
     NACH=$K_WOCHE
@@ -1478,5 +1507,11 @@ if [[ -z $TROCKEN && -r $REPO/tests/abendlauf.zsh ]]; then
   ABEND=$(zsh $REPO/tests/abendlauf.zsh $PRUEF $TAG 2>>$LOG)
   log "Abendlauf: ${ABEND:-keine Ausgabe}"
   [[ -n $ABEND ]] && print -r -- $'\n## Abendlauf des Tageszweigs\n\n'"$ABEND" >> $BERICHT
+fi
+# Sparmodus-Arbeit in der Lücke 22:00 bis 00:40 (Termin „Sparmodus-Arbeit in den Lücken“, director 8.12.2026): Schleife im
+# Hintergrund, nur bei aktivem Sparmodus und freiem Mac mini (tests/sparmodus-luecke.zsh entscheidet selbst, ohne Claude)
+if [[ -z $TROCKEN ]]; then
+  SL=$HIER/sparmodus-luecke.zsh; [[ -r $SL ]] || SL=$REPO/tests/sparmodus-luecke.zsh
+  [[ -r $SL ]] && { nohup zsh $SL --schleife $REPO >/dev/null 2>&1 &! } && log "Sparmodus-Lücke: Schleife gestartet (bis 00:40)"
 fi
 exit 0

@@ -1,0 +1,102 @@
+# Prüfung der festen Grenze der Ursachensuche im Sparmodus (tests/spar-ursache-wache.zsh, spar_ursache_abbruch in
+# tests/tagesroutine.sh, Grund in tests/spar-aufwand.zsh hochstufen; director 8.12.2026) ohne Claude, ohne Board und ohne Netz.
+# Eine Ersatz-„Sitzung“ ist ein perl-Prozess mit „--session-id <id>“ in der Befehlszeile.
+# Aufruf: zsh tests/spar_ursache_test.zsh   → je Fall eine Zeile OK/FEHLER, Exitcode 1 bei einem Fehler
+emulate -L zsh
+HIER=${0:A:h}
+T=$(mktemp -d) || exit 1
+SITZ=()
+trap 'for p in $SITZ; do kill $p 2>/dev/null; done; rm -rf $T' EXIT
+FEHLER=0
+ok() { print "OK      $1" }
+fehler() { print "FEHLER  $1"; FEHLER=1 }
+pruefe() { local n=$1; shift; if eval "$@" >/dev/null 2>&1; then ok $n; else fehler $n; fi }
+export HALO_WACHE_TAKT=1 HALO_URSACHE_SEK=2
+
+sitzung() {   # <id>: Ersatz-Sitzung starten, PID in $SP
+  perl -e 'sleep 60' -- --session-id sid-$1 &
+  SP=$!; SITZ+=($SP)
+}
+wache() {   # <Name> [<Skript>]: Wache im Vordergrund, Exitcode in $WRC
+  local w=${2:-$HIER/spar-ursache-wache.zsh}
+  zsh $w $T/$1.suche $T/$1.befund sid-$1 $T/$1.abbruch 20 > $T/$1.aus 2>&1; WRC=$?
+}
+
+# 1) gewählt, kein Befund → nach der Grenze Marke, Sitzung beendet, Exitcode 3
+sitzung a; print -r -- "eintrag PVTI_abc Mail: Probe" > $T/a.suche
+wache a
+pruefe "ohne Befund: Exitcode 3 und Marke mit Eintrag" '(( WRC == 3 )) && grep -q "eintrag PVTI_abc Mail: Probe" $T/a.abbruch'
+sleep 0.3   # pkill ist zugestellt, perl beendet sich sofort
+pruefe "ohne Befund: Sitzung beendet (pkill auf --session-id)" '! pgrep -f -- "--session-id sid-a"'
+
+# 2) Befund vor der Grenze → Exitcode 0, keine Marke, Sitzung läuft weiter
+sitzung b; print -r -- "eintrag PVTI_b Mail: Probe" > $T/b.suche; print -r -- "befund Ursache belegt" > $T/b.befund
+wache b
+pruefe "Befund da: Exitcode 0, keine Marke, Sitzung läuft" '(( WRC == 0 )) && [[ ! -e $T/b.abbruch ]] && kill -0 $SP'
+
+# 3) noch kein Eintrag gewählt → die Uhr läuft nicht (nach mehr als der Grenze keine Marke)
+sitzung c
+zsh $HIER/spar-ursache-wache.zsh $T/c.suche $T/c.befund sid-c $T/c.abbruch 20 >/dev/null 2>&1 &
+WP=$!; sleep 4
+pruefe "ohne Suchdatei: keine Marke, Sitzung läuft" '[[ ! -e $T/c.abbruch ]] && kill -0 $SP && kill -0 $WP'
+kill $WP 2>/dev/null
+
+# 4) Uhr ab dem ersten Sehen der Suchdatei, nicht ab dem Start der Wache
+sitzung d
+zsh $HIER/spar-ursache-wache.zsh $T/d.suche $T/d.befund sid-d $T/d.abbruch 20 >/dev/null 2>&1 &
+WP=$!; sleep 3; print -r -- "eintrag PVTI_d Mail: spät" > $T/d.suche; sleep 1
+pruefe "Uhr ab der Wahl: 1 s nach der Wahl noch keine Marke" '[[ ! -e $T/d.abbruch ]] && kill -0 $SP'
+sleep 3
+pruefe "Uhr ab der Wahl: nach der Grenze Marke" '[[ -s $T/d.abbruch ]]'
+kill $WP 2>/dev/null
+
+pruefe "falscher Aufruf: Exitcode 2" 'zsh $HIER/spar-ursache-wache.zsh a b; (( $? == 2 ))'
+
+# 5) spar_ursache_abbruch aus tagesroutine.sh: Ergebnisdatei, Notiz am Eintrag (hochstufen mit Grund), stash der Reste
+cat > $T/aufwand.zsh <<'AW'
+print -r -- "$*" >> $AW_LOG
+AW
+abbruch() {   # <Marke> <Ergebnisdatei>
+  ( source <(sed -n '/^spar_ursache_abbruch()/,/^}/p' $HIER/tagesroutine.sh)
+    log() { print -r -- "$*" >> $T/tr.log }
+    export HALO_SPAR_AUFWAND=$T/aufwand.zsh AW_LOG=$T/aw.log; LOG=$T/tr.log WT=$T/wt HIER=$T REPO=$T
+    spar_ursache_abbruch $1 $2 20 )
+}
+git init -q -b pruef/x $T/wt && print a > $T/wt/f && git -C $T/wt add f && git -C $T/wt -c user.name=t -c user.email=t@t commit -q -m a
+print b > $T/wt/f
+print -r -- "14:20 eintrag PVTI_abc Mail: Probe" > $T/m.abbruch
+print -r -- "zurück halb fertig" > $T/m.erg
+abbruch $T/m.abbruch $T/m.erg; ARC=$?
+pruefe "Abbruch: Ergebnis nichts_passend mit Grund, Zeile 2 eintrag" '(( ARC == 0 )) && [[ $(sed -n 1p $T/m.erg) == "nichts_passend Ursachensuche nach 20 Min. ohne Befund, Abbruch durch das Skript" && $(sed -n 2p $T/m.erg) == "eintrag PVTI_abc Mail: Probe" ]]'
+pruefe "Abbruch: Notiz am Eintrag über hochstufen mit Grund" 'grep -qx "hochstufen PVTI_abc Ursachensuche nach 20 Min. ohne Befund, Abbruch durch das Skript" $T/aw.log'
+pruefe "Abbruch: Ungespeichertes der Runde mit git stash gesichert, nicht verworfen" '[[ -z $(git -C $T/wt status --porcelain --untracked-files=no) ]] && git -C $T/wt stash list | grep -q "Abbruch Ursachensuche PVTI_abc"'
+pruefe "Abbruch: Protokollzeile" 'grep -q "Ursachensuche nach 20 Min. ohne Befund abgebrochen" $T/tr.log'
+: > $T/aw.log; print -r -- "erledigt" > $T/n.erg
+abbruch $T/keine.abbruch $T/n.erg; ARC=$?
+pruefe "Gegenprobe ohne Marke: Rückgabe 1, Ergebnis unverändert, keine Notiz" '(( ARC == 1 )) && [[ $(<$T/n.erg) == erledigt && ! -s $T/aw.log ]]'
+
+# 6) spar-aufwand.zsh hochstufen <id> <Grund>: Grund steht in der Notiz
+cat > $T/board.json <<'BJ'
+{"items": [{"id": "PVTI_abc", "title": "Mail: Probe", "status": "Todo", "typ": "Bug", "body": "Wo: x\nAufwand: 2 · Modell: Sonnet"}]}
+BJ
+print -r -- 'print -r -- "$*" >> '$T'/board.log' > $T/board.sh
+HALO_SPAR_BOARD=$T/board.json HALO_SPAR_BOARD_SH=$T/board.sh zsh $HIER/spar-aufwand.zsh hochstufen PVTI_abc "Ursachensuche nach 20 Min. ohne Befund" >/dev/null 2>&1
+pruefe "hochstufen mit Grund: Notiz nennt den Grund, Aufwand 2 → 4" 'grep -q "^notiz PVTI_abc Sparmodus-Automatik: gescheitert im Sparmodus am .* (Ursachensuche nach 20 Min. ohne Befund): Aufwand 2 → 4" $T/board.log'
+: > $T/board.log
+HALO_SPAR_BOARD=$T/board.json HALO_SPAR_BOARD_SH=$T/board.sh zsh $HIER/spar-aufwand.zsh hochstufen PVTI_abc >/dev/null 2>&1
+pruefe "hochstufen ohne Grund: Notiz wie bisher" 'grep -q "^notiz PVTI_abc Sparmodus-Automatik: gescheitert im Sparmodus am [0-9-]*: Aufwand 2 → 4" $T/board.log'
+
+# 7) Verdrahtung in tagesroutine.sh: Sparmodus-Runde startet die Wache mit derselben Sitzungs-ID wie die Runde
+pruefe "Tagesroutine: runde() nimmt RUNDE_SID, Sparmodus-Runde startet die Wache und wertet die Marke aus" \
+  'grep -q "local sid=\${RUNDE_SID:-" $HIER/tagesroutine.sh && grep -q "zsh \$UW \$US \$UB \$RUNDE_SID \$UM \$KONF\[SPAR_URSACHE_MIN\]" $HIER/tagesroutine.sh && grep -q "spar_ursache_abbruch \$UM \$ERG \$KONF\[SPAR_URSACHE_MIN\] && rc=0" $HIER/tagesroutine.sh'
+pruefe "Tagesroutine: Schlüssel SPAR_URSACHE_MIN bekannt (Standard 20, in tagesroutine.conf)" \
+  'grep -q "SPAR_URSACHE_MIN 20" $HIER/tagesroutine.sh && grep -q "^SPAR_URSACHE_MIN=20 " $HIER/tagesroutine.conf'
+
+# Rote Gegenprobe: verdorbene Wache (bricht nie ab) muss Fall 1 rot machen
+sed -e 's/print -r -- "$(date +%H:%M) $(head -1 $SUCHE)" > $MARKE/:/' $HIER/spar-ursache-wache.zsh > $T/mut.zsh
+if cmp -s $HIER/spar-ursache-wache.zsh $T/mut.zsh; then fehler "Gegenprobe Wache: Ersetzung greift nicht"
+else
+  sitzung g; print -r -- "eintrag PVTI_g x" > $T/g.suche; wache g $T/mut.zsh
+  if [[ -s $T/g.abbruch ]]; then fehler "Gegenprobe Wache ohne Marke: Prüfung wäre grün"; else ok "Gegenprobe Wache ohne Marke: Prüfung erkennt den Fehler"; fi
+fi
+exit $FEHLER

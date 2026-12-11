@@ -891,6 +891,10 @@ else:
     kf.append("- **Heute von dir:** nichts nötig.")
 kf.append("- **Tagesroutine heute (Vorschau, unverbindlich):** " + heute)
 kf.append("- **Kontingent:** " + kont)
+# Sparmodus-Arbeit (Termin „Sparmodus-Arbeit in den Lücken“, director 8.12.2026): kurze Liste aus dem Abschnitt „Kurz“ der
+# Ergebnisdateien von gestern und heute; keine Board-Einträge, der director entscheidet
+sp = zeilen("MB_SPAR")
+if sp: kf.append("- **Sparmodus-Arbeit (ohne Claude):** " + "; ".join(sp[:5]) + " (Details unten)")
 B_ = ["# Bericht %s (%s)" % (t, WT), "", "## Kurzfassung", ""] + kf + ["", "## Details", ""]
 def block(titel, inhalt):
     if not inhalt.strip(): return
@@ -918,6 +922,9 @@ v += ["", "Reihenfolge nach den Regeln (schwer zuerst; Bugs, Features, Reihen; B
 if items is None: v.append("- " + hinweis_board)
 else: v += ["%d. %s (%s)" % (i + 1, x[1], x[2]) for i, x in enumerate(liste[:30])] + (["", "… und %d weitere." % (len(liste) - 30)] if len(liste) > 30 else [])
 block("Vorschau Tagesroutine: offene Einträge in Regel-Reihenfolge", "\n".join(v))
+if sp or zeilen("MB_SPAR_DATEIEN"):
+    block("Sparmodus-Arbeit: Ergebnisse (ohne Claude, keine Board-Einträge)", "\n".join(["- " + z for z in sp] or ["- nichts Auffälliges"])
+          + "\n\nGesammelt (Bilder vorher und nachher je Abweichung): " + ", ".join(zeilen("MB_SPAR_DATEIEN")))
 if ueber_e:
     block("Überfällig: Entscheidungen über 7 Tage offen", "\n".join("- %s – %d Tage – %s" % (t, n, f) for n, t, f in ueber_e))
 entf = zeilen("MB_ENTFALLEN") + UE_ENTF
@@ -936,7 +943,13 @@ print("Bericht in der Sitzung neon mit /bericht öffnen")
 ART=info; (( $#HANDELN )) && ART=handeln
 AUSGABE=$BERICHTE/$HEUTE-bericht.md
 [[ -n $TROCKEN ]] && AUSGABE=${HALO_MB_AUSGABE:-}
-ZEILEN=(${(f)"$(MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
+# Sparmodus-Arbeit: Abschnitt „## Kurz“ der Ergebnisdateien von gestern und heute (tests/sparmodus-ergebnisse.zsh)
+typeset -a SPAR_KURZ SPAR_DATEIEN
+for f in $NACHT/$(date -j -v-1d -f %F $HEUTE +%F 2>/dev/null)-sparmodus-ergebnisse.md(N) $NACHT/$HEUTE-sparmodus-ergebnisse.md(N); do
+  SPAR_DATEIEN+=(${f/#$HOME/~})
+  SPAR_KURZ+=(${(f)"$(awk '/^## Kurz/{k=1;next} /^## /{k=0} k && /^- / && !/^- nichts Auffälliges/ {sub(/^- /,""); print}' $f)"})
+done
+ZEILEN=(${(f)"$(MB_SPAR=${(F)SPAR_KURZ} MB_SPAR_DATEIEN=${(F)SPAR_DATEIEN} MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
   MB_INFO=${(F)INFO} MB_TB=${(F)TB_LISTE} MB_KW=$KW MB_K5=$K5 MB_SOLL=$T[SOLL] MB_SOLL_TEXT=$SOLL_TEXT MB_WIN=$WIN MB_CI=$CI_ZEILE \
   MB_PAUSE=$TR_PAUSE MB_VOLLDAMPF=$TR_VD MB_BOARD=$BOARD_JSON MB_BOARD_INFO=$BOARD_INFO MB_START=$TR_START \
   MB_HAEUFUNG=$HIER/haeufung.py MB_REPO=$ZR \

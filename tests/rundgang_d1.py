@@ -35,6 +35,10 @@ BEREICHE = ("mail", "adressbuch", "kalender", "aufgaben", "chat", "einstellungen
 # Today Pane: im Kalender blendet halo.spaces sie aus (Knopf unsichtbar), deshalb dort immer zu und ohne Bild -today-zu
 MIT_TODAY = ("mail",)
 # Fenster je Breite (CSS-px); Höhe None = so hoch, wie der Bildschirm beim Faktor zulässt
+# Festes Datum der Testprofile im Rundgang (ein Dienstag): Kalendertermine und die Wochenansicht hängen daran, nicht am
+# Tagesdatum, damit der Bildvergleich mit dem letzten Release nicht täglich Abweichungen meldet. Nur Testprofil.
+FESTDATUM = "2026-03-03"
+FEST_JS = f'const FESTDATUM = "{FESTDATUM}";\n'
 BREITEN = {"standard": (1500, 900), "1280": (1280, 900), "960": (960, None)}
 ZIEL_FAKTOR = 2.0
 
@@ -46,7 +50,7 @@ GEHE = {
         if (typeof p.folderTree?.expandRow == "function") p.folderTree.expandRow(li); else li.classList.remove("collapsed"); }
       await wait(600); return !!p.gDBView?.hdrForFirstSelectedMessage;""",
     "adressbuch": r"""const ab = await toBook(); await selectCard(ab, "Anna Beispiel"); return ab.document.getElementById("cards").selectedIndex >= 0;""",
-    "kalender": r"""await toCalendar(); w.switchCalendarView("week"); w.currentView().goToDay(cal.dtz.now()); await wait(1200);
+    "kalender": r"""await toCalendar(); w.switchCalendarView("week"); w.currentView().goToDay(anker()); await wait(1200);
       const b = [...d.querySelectorAll("#week-view calendar-event-box")].find(x => x.occurrence?.title == "Teamrunde");
       if (b) { w.currentView().setSelectedItems([b.occurrence]); await wait(900); } return !!b;""",
     "aufgaben": r"""await toTasks(); const t = d.getElementById("calendar-task-tree"); await until(() => t.view?.rowCount > 0, 5000);
@@ -59,6 +63,7 @@ GEHE = {
 }
 
 HILFEN = r"""
+const anker = () => { const t = cal.dtz.now(); const [y, mo, dd] = FESTDATUM.split("-").map(Number); t.day = 1; t.year = y; t.month = mo - 1; t.day = dd; return t; };
 const today = async on => { const c = d.getElementById("calendar_toggle_todaypane_command");
   if (!!w.TodayPane?.isVisible != on && c && !c.hasAttribute("disabled")) { c.doCommand(); await until(() => !!w.TodayPane.isVisible == on, 3000); await wait(1200); }
   return !!w.TodayPane?.isVisible; };
@@ -99,7 +104,7 @@ class D1:
 
     def js(self, body):
         import ui_tour as ut
-        return self.m.js(ut.TOUR_JS + HILFEN + body)
+        return self.m.js(FEST_JS + ut.TOUR_JS + HILFEN + body)
 
     def zeiger(self, x, y):
         self.m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"},
@@ -236,7 +241,7 @@ def main(args):
             sys.exit(f"Marionette auf Port {args.port} gehört nicht zum gestarteten Test-Thunderbird ({info})")
         m.js("""for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
                 w.moveTo(0, 0); w.resizeTo(1500, 900); await wait(800); return 1;""")
-        print(f"Testdaten: {json.dumps(m.js(ut.TOUR_JS + ut.DATA_JS), ensure_ascii=False)}", flush=True)
+        print(f"Testdaten: {json.dumps(m.js(FEST_JS + ut.TOUR_JS + ut.DATA_JS), ensure_ascii=False)}", flush=True)
         m.cmd("WebDriver:SetTimeouts", {"script": 120000})
         print(f"Chat: {json.dumps(m.js(ut.TOUR_JS + ut.SERVER_JS % servers.irc_port), ensure_ascii=False)}", flush=True)
         servers.irc.say("#halo", "anna", "Hallo! Kommst du morgen zum Treffen?")

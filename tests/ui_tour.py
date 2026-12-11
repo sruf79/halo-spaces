@@ -507,8 +507,11 @@ DATA_JS = r"""
     if (!c) { c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://")); c.name = name; c.setProperty("color", color); cal.manager.registerCalendar(c); }
     return c; };
   const c1 = mkCal("Halo Test", "#FF9500"), c2 = mkCal("Privat", "#34C759"), c3 = mkCal("Feiertage (nur lesen)", "#AF52DE");
-  const at = (days, h, m = 0) => { const t = cal.dtz.now(); t.day += days; t.hour = h; t.minute = m; t.second = 0; return t; };
-  const day = days => { const t = cal.dtz.now(); t.day += days; t.isDate = true; return t; };
+  // „heute“ der Testtermine: mit vorangestelltem FESTDATUM („JJJJ-MM-TT“, setzt der Rundgang D1) ein festes Datum, sonst jetzt
+  const anker = () => { const t = cal.dtz.now(); if (typeof FESTDATUM != "string") return t; const [y, mo, dd] = FESTDATUM.split("-").map(Number);
+    t.day = 1; t.year = y; t.month = mo - 1; t.day = dd; return t; };
+  const at = (days, h, m = 0) => { const t = anker(); t.day += days; t.hour = h; t.minute = m; t.second = 0; return t; };
+  const day = days => { const t = anker(); t.day += days; t.isDate = true; return t; };
   const ev = async (c, title, s, e, extra = {}) => { const x = new CalEvent(); x.title = title; x.startDate = s; x.endDate = e;
     if (extra.location) x.setProperty("LOCATION", extra.location);
     if (extra.description) x.setProperty("DESCRIPTION", extra.description);

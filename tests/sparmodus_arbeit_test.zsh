@@ -40,6 +40,7 @@ neu() {   # <ISO-Zeit> <Modus>
   export HALO_PAUSEN_DATEI=$T/n/pausen.txt HALO_VOLLDAMPF_DATEI=$T/n/volldampf.txt HALO_UEBERSPRUNGEN_LOG=$T/n/ueb.log HALO_VORRANG=$T/n/vorrang.txt
   export HALO_SA_BELEGT=- HALO_SA_SCHLANGE=0 HALO_SA_ZWEIG_SHA=1234567890abcdef1234567890abcdef12345678 HALO_SA_ZWEIG_LINUX=success
   export HALO_SA_MAIN_SHA=abcdef0123456789abcdef0123456789abcdef01 HALO_SA_PAUSE=0 HALO_SA_BILDER_DIR=$T/n/bilder
+  export HALO_SA_MAIN_LINUX= HALO_SA_PRUEF=   # voller Lauf auf main und übrige Prüfzweige: eigene Fälle unten
   unset FAKE_VIEW FAKE_LINUX FAKE_RUN_RC
   print -rl -- "2026-12-09 17:01:37${TAB}zweimal${TAB}1${TAB}2${TAB}main${TAB}10447ae${TAB}linux${TAB}Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld${TAB}x" \
     "2026-11-20 10:00:00${TAB}zweimal${TAB}1${TAB}2${TAB}main${TAB}aaaaaaa${TAB}linux${TAB}Zu alt${TAB}x" > $T/n/flackern.log
@@ -70,6 +71,8 @@ HALO_JETZT=2026-12-10T17:30+01:00 lauf $(u "2026-12-10 19:00")
 HALO_JETZT=2026-12-10T17:55+01:00 lauf $(u "2026-12-10 19:00")
 HALO_JETZT=2026-12-10T18:20+01:00 lauf $(u "2026-12-10 20:00")
 pruefe "Flacker: höchstens 3 je Prüfung und Tag" '(( $(grep -c "${TAB}flacker${TAB}" <<< "$(tsv)") == 3 ))'
+pruefe "nach einer Stunde: Flacker-Prüfung auf Mac und Windows-VM (vor dem Rundgang)" '[[ $(tsv) == *"18:20${TAB}flackermw${TAB}Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld${TAB}30${TAB}trocken"* ]]'
+HALO_JETZT=2026-12-10T19:25+01:00 lauf $(u "2026-12-10 21:00")
 pruefe "nach einer Stunde: Rundgang-Aufnahme (nur Trockenlauf) mit Ablage rundgang-<Datum>-<Commit>" '[[ $(mdt) == *"Rundgang-Aufnahme (D1) nach ~/halo-nacht/rundgang-2026-12-10-abcdef0/"* ]]'
 
 neu 2026-12-10T17:00+01:00 trocken
@@ -181,6 +184,39 @@ print -r -- "spar: bilder seitenleiste" > $T/n/vorrang.txt
 mkdir -p $T/n/bilder/seitenleiste-2026-12-10-abcdef0 $T/n/bilder/seitenleiste-2026-12-10-abcdef0-2
 lauf $(u "2026-12-10 18:00")
 pruefe "D2: Ordner (und -2) gibt es schon → neuer Ordner -3, nie hinein" '[[ $(mdt) == *"bilder/seitenleiste-2026-12-10-abcdef0-3/ (hell und dunkel)"* ]] && [[ -z $(ls -A $T/n/bilder/seitenleiste-2026-12-10-abcdef0) ]]'
+
+# --- Termin „Sparmodus-Arbeit in den Lücken“ (director 8.12.2026): voller Lauf am aktuellen main, übrige Prüfzweige voll,
+# flackernde Prüfungen auch auf Mac und in der Windows-VM ---
+lueck_neu() {   # <ISO-Zeit>: nach dem Nachtlauf, ohne Tageszweig und ohne Flacker-Zeilen
+  neu $1 an; : > $T/n/${1[1,10]}.log; : > $T/n/flackern.log
+  export HALO_SA_ZWEIG_SHA= HALO_SA_MAIN_LINUX=success HALO_SA_PRUEF=$'pruef/a 1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa success\npruef/b 2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb failure'
+}
+lueck_neu 2026-12-11T03:00+01:00
+lauf $(u "2026-12-11 09:00")
+pruefe "Lücke: voller Lauf am aktuellen main (gh workflow run --ref main -f ziel=alle)" 'grep -q "workflow run test.yml -R sruf79/halo-spaces --ref main -f ziel=alle" $T/gh.log && [[ $(tsv) == *"${TAB}voll${TAB}main@abcdef0${TAB}110${TAB}gestartet${TAB}4711${TAB}"* ]]'
+pruefe "Lücke: in derselben Stunde kein zweiter Start mit Mac mini" '(( $(grep -c "workflow run" $T/gh.log) == 1 ))'
+HALO_JETZT=2026-12-11T04:05+01:00 lauf $(u "2026-12-11 09:00")
+pruefe "Lücke: danach offener Prüfzweig voll (pruef/a, Linux grün)" 'grep -q "workflow run test.yml -R sruf79/halo-spaces --ref pruef/a -f ziel=alle" $T/gh.log && [[ $(tsv) == *"${TAB}voll${TAB}pruef/a@1111111${TAB}110${TAB}gestartet"* ]]'
+HALO_JETZT=2026-12-11T05:10+01:00 lauf $(u "2026-12-11 09:00")
+pruefe "Lücke: Prüfzweig mit rotem Linux (pruef/b) nie, main nicht zweimal" '! grep -q -- "--ref pruef/b" $T/gh.log && (( $(grep -c -- "--ref main -f ziel=alle" $T/gh.log) == 1 ))'
+lueck_neu 2026-12-12T03:00+01:00
+print -r -- "03:00${TAB}voll${TAB}main@abcdef0${TAB}110${TAB}gestartet${TAB}4711${TAB}x" > $T/n/2026-12-11-sparmodus-arbeit.tsv
+HALO_SA_PRUEF= lauf $(u "2026-12-12 09:00")
+pruefe "voller Lauf auf main je Stand nur einmal, auch über Tage" '! grep -q -- "--ref main -f ziel=alle" $T/gh.log'
+lueck_neu 2026-12-11T03:00+01:00
+HALO_SA_MAIN_LINUX=failure HALO_SA_PRUEF= lauf $(u "2026-12-11 09:00")
+pruefe "Gegenprobe: letzter Linux-Lauf auf main rot → kein voller Lauf auf main" '! grep -q -- "--ref main -f ziel=alle" $T/gh.log && [[ $(tsv) != *"${TAB}voll${TAB}"* ]]'
+neu 2026-12-10T17:00+01:00 an
+export HALO_SA_ZWEIG_SHA=
+lauf $(u "2026-12-10 18:00")
+pruefe "Flacker: Wiederholung auf Mac und Windows-VM (ziel=mac-windows, only=<Prüfung>, auf main)" 'grep -q -- "--ref main -f ziel=mac-windows -f only=Today\\\\-Pane:" $T/gh.log && [[ $(tsv) == *"${TAB}flackermw${TAB}Today-Pane: Ein-/Ausblenden"*"${TAB}30${TAB}gestartet${TAB}4711"* ]]'
+pruefe "Flacker: Linux-Wiederholung bleibt daneben" 'grep -q -- "--ref main -f ziel=linux-release -f only=Today" $T/gh.log'
+HALO_JETZT=2026-12-10T18:30+01:00 lauf $(u "2026-12-10 20:00")
+pruefe "Flacker Mac/Windows: je Prüfung einmal am Tag" '(( $(grep -c "ziel=mac-windows" $T/gh.log) == 1 ))'
+neu 2026-12-10T17:00+01:00 an
+export HALO_SA_ZWEIG_SHA= HALO_SA_BELEGT="CI-Lauf auf dem GitHub-Runner"
+lauf $(u "2026-12-10 18:00")
+pruefe "Flacker Mac/Windows: Mac belegt → nicht (nur Linux)" '! grep -q "ziel=mac-windows" $T/gh.log && grep -q "ziel=linux-release" $T/gh.log'
 
 # --- Rundgang D1 (director 7.12.2026, Maintainer 9.12.2026): bei „an“ wirklich, danach nur die 3 neuesten Ordner ---
 # Bau und ui_tour.py ersetzt ein Probeskript (HALO_D1_TOUR): ein Bild und d1-<schema>.json je Schema, eine Abweichung je

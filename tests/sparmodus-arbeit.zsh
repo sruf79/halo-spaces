@@ -12,10 +12,15 @@
 # Vorrang (die erste machbare Arbeit wird gestartet, dann neu geprüft, höchstens 6 je Aufruf):
 #   0 Zeilen „spar: …“ der Vorrang-Liste des directors (vorrang_spar in lauf-hilfen.zsh)
 #   1 Release: startet dieses Skript NIE (bleibt bei Tag-Release und Release unter Tage der Tagesroutine)
-#   2 voll     voller Lauf (ziel=alle) des Tageszweigs pruef/tagesroutine-<datum>, je Stand einmal, nur wenn Linux dort grün
+#   2 voll     voller Lauf (ziel=alle) des Tageszweigs pruef/tagesroutine-<datum>, je Stand einmal, nur wenn Linux dort grün;
+#              danach (Termin „Sparmodus-Arbeit in den Lücken“, director 8.12.2026, Inhalt 1 und „Prüfzweige voll prüfen“)
+#              der aktuelle main (je Stand einmal, auch über Tage; nur wenn der letzte Push-Lauf auf main grün war) und die
+#              übrigen offenen Prüfzweige pruef/* (höchstens 10, je Stand einmal, nur wenn Linux an diesem Stand grün)
 #   3 windows  Windows-Lauf (ziel=windows) auf Prüfzweigen, je Zweig und Tag einmal, nur wenn Linux dort grün
 #   4 flacker  Prüfungen mit „zweimal“ in ~/halo-nacht/flackern.log (7 Tage): only=<Prüfung>, ziel=linux-release auf main,
-#              höchstens 3 je Prüfung und Tag, nur Linux (Mac mini bleibt frei), höchstens ein Linux-Lauf zugleich (20 Min.)
+#              höchstens 3 je Prüfung und Tag, nur Linux (Mac mini bleibt frei), höchstens ein Linux-Lauf zugleich (20 Min.);
+#     flackermw dieselben Prüfungen auf Mac und in der Windows-VM (ziel=mac-windows, only=<Prüfung>, auf main), je Prüfung
+#              einmal am Tag, mit allen Sperren des Mac mini (Termin „Sparmodus-Arbeit in den Lücken“)
 #   5 rundgang (D1, director 7.12., Maintainer 9.12.2026) bei „an“ wirklich: tests/rundgang-d1.zsh im Hintergrund nimmt main ohne
 #              KI auf (ui_tour.py --d1, hell und dunkel) nach ~/halo-nacht/rundgang-<Datum>-<Commit>/ mit LIES-MICH; höchstens
 #              einmal am Tag, nur wenn main seit der letzten Aufnahme geändert, Ende vor 21:00 (und vor jeder Sperre, Sa ab 20:30
@@ -109,6 +114,14 @@ ZWEIG=pruef/tagesroutine-${TAG//-/}
 ZWEIG_SHA=${HALO_SA_ZWEIG_SHA-$(git -C $REPO ls-remote origin refs/heads/$ZWEIG 2>/dev/null | cut -c1-40)}
 ZWEIG_LINUX=${HALO_SA_ZWEIG_LINUX-$( [[ -n $ZWEIG_SHA ]] && gh run list -R $GH -w test.yml -b $ZWEIG -e push -L 1 --json conclusion,headSha --jq ".[0] | select(.headSha == \"$ZWEIG_SHA\") | .conclusion" 2>/dev/null)}
 MAIN_SHA=${HALO_SA_MAIN_SHA-$(git -C $REPO rev-parse -q --verify origin/main 2>/dev/null)}
+# letzter Push-Lauf von test.yml auf main (ein Push nur mit .md startet keinen, dann gilt der letzte Lauf davor)
+MAIN_LINUX=${HALO_SA_MAIN_LINUX-$( [[ -n $MAIN_SHA ]] && gh run list -R $GH -w test.yml -b main -e push -L 1 --json conclusion --jq '.[0].conclusion' 2>/dev/null)}
+# offene Prüfzweige außer dem Tageszweig: „<Zweig> <SHA> <Ergebnis des Linux-Laufs an diesem SHA>“, höchstens 10
+PRUEF_ZWEIGE=${HALO_SA_PRUEF-$(git -C $REPO ls-remote origin 'refs/heads/pruef/*' 2>/dev/null | head -10 | while read -r sha ref; do
+  z=${ref#refs/heads/}; [[ $z == $ZWEIG ]] && continue
+  print -r -- "$z $sha $(gh run list -R $GH -w test.yml -b $z -e push -L 1 --json conclusion,headSha --jq ".[0] | select(.headSha == \"$sha\") | .conclusion" 2>/dev/null)"
+done)}
+VOLL_FRUEHER=$(cat $N/*-sparmodus-arbeit.tsv(N) /dev/null 2>/dev/null | awk -F'\t' '$2 == "voll" && $5 != "fehler" {print $3}' | sort -u | paste -sd' ' -)
 RUNDGANG_LETZT=${${$(print -l $N/rundgang-<->-<->-<->-[0-9a-f]##(N/On) | head -1):t}##*-}
 MESSUNG_LETZT=$(cat $N/*-sparmodus-arbeit.tsv(N) /dev/null 2>/dev/null | awk -F'\t' '$2 == "messung" {print $3}' | tail -1)
 
@@ -119,7 +132,7 @@ W = ZoneInfo("Europe/Vienna"); e = os.environ
 J, BIS = int(e["S_J"]), int(e["S_BIS"]); tag = e["S_TAG"]
 jetzt = dt.datetime.fromtimestamp(J, W)
 # rundgang (D1): gemessen 10.12.2026 auf neon 7 Min. (Bau, hell und dunkel je 32 Bilder), mit Reserve 10; Grenze des designer 90
-SCHAETZ = {"voll": 110, "windows": 40, "rundgang": 10, "bilder": 20, "messung": 30}
+SCHAETZ = {"voll": 110, "windows": 40, "flackermw": 30, "rundgang": 10, "bilder": 20, "messung": 30}
 NUR_TROCKEN = {"bilder", "messung"}
 def lies(p):
     try: return open(p, encoding="utf-8", errors="replace").read().splitlines()
@@ -151,6 +164,8 @@ def grund(art, ziel):
     g = gleiche(art)
     if len(g) >= 2 and all(r[4] == "fehler" for r in g[-2:]): return "zweimal hintereinander Fehler, bis morgen aus"
     if art == "voll" and gleiche(art, ziel): return "voller Lauf für diesen Stand schon heute"
+    if art == "voll" and ziel.startswith("main@") and ziel in e.get("S_VOLL_FRUEHER", "").split(): return "voller Lauf für diesen Stand von main schon"
+    if art == "flackermw" and gleiche(art, ziel): return "Mac/Windows-Wiederholung heute schon"
     if art == "windows" and gleiche(art, ziel): return "Windows-Lauf für diesen Zweig heute schon"
     if art == "flacker":
         if len(gleiche(art, ziel)) >= 3: return "3 Wiederholungen heute"
@@ -173,7 +188,15 @@ fl = []
 for z in reversed(lies(e.get("S_FLACKERN", ""))):
     t = z.split("\t")
     if len(t) >= 8 and t[1] == "zweimal" and t[0] >= grenze and t[7] and t[7] not in fl: fl.append(t[7])
+main_sha = e.get("S_MAIN_SHA") or ""
+if main7 and e.get("S_MAIN_LINUX") == "success":
+    kand.append(("voll", "main@" + main7, "aktueller main"))
+for z in (e.get("S_PRUEF") or "").splitlines():
+    t = z.split()
+    if len(t) >= 3 and t[0].startswith("pruef/") and t[2] == "success":
+        kand.append(("voll", t[0] + "@" + t[1][:7], "offener Prüfzweig"))
 kand += [("flacker", p, "flackerte zweimal in 7 Tagen") for p in fl]
+kand += [("flackermw", p, "flackerte zweimal in 7 Tagen") for p in fl]
 if main7: kand += [("rundgang", "main@" + main7, "Aufnahme ohne KI"), ("messung", "main@" + main7, "Messungen")]
 kand += [("zweige", "-", "Liste"), ("aufraeumen", "-", "Liste")]
 gruende = []
@@ -191,6 +214,7 @@ for art, ziel, warum in kand:
         text = "Bilder (D2) zu „%s“ nach ~/halo-aufgaben/bilder/%s/ (hell und dunkel)" % (ziel, name)
     elif art == "messung": text = "Messungen (E1) auf main %s" % main7
     elif art == "flacker": text = "Linux-Wiederholung (ziel=linux-release) der Prüfung „%s“" % ziel[:120]
+    elif art == "flackermw": text = "Wiederholung auf Mac und Windows-VM (ziel=mac-windows) der Prüfung „%s“" % ziel[:120]
     elif art == "voll": text = "voller Lauf (ziel=alle) auf %s" % ziel
     elif art == "windows": text = "Windows-Lauf auf %s" % ziel
     elif art == "zweige": text = "Liste ungemergter Zweige"
@@ -203,20 +227,22 @@ waehlen() {
   S_J=$JETZT S_BIS=$BIS S_TAG=$TAG S_GRUND=$GRUND S_TSV=$TSV S_FREI=$FREI S_BELEGT=$BELEGT S_SCHLANGE=$SCHLANGE \
   S_STARTS=${SPAR_ARBEIT_MAC_STARTS_TAG:-6} S_VORRANG="$(vorrang_spar)" \
   S_ZWEIG=$ZWEIG S_ZWEIG_SHA=$ZWEIG_SHA S_ZWEIG_LINUX=$ZWEIG_LINUX S_MAIN_SHA=$MAIN_SHA S_FLACKERN=$N/flackern.log \
-  S_RUNDGANG_LETZT=$RUNDGANG_LETZT S_MESSUNG_LETZT=$MESSUNG_LETZT S_BILDER_DIR=${HALO_SA_BILDER_DIR:-$HOME/halo-aufgaben/bilder} python3 -X utf8 -I -c $SPAR_PY
+  S_MAIN_LINUX=$MAIN_LINUX S_PRUEF=$PRUEF_ZWEIGE S_VOLL_FRUEHER=$VOLL_FRUEHER S_RUNDGANG_LETZT=$RUNDGANG_LETZT S_MESSUNG_LETZT=$MESSUNG_LETZT S_BILDER_DIR=${HALO_SA_BILDER_DIR:-$HOME/halo-aufgaben/bilder} python3 -X utf8 -I -c $SPAR_PY
 }
 linux_gruen() {   # <Zweig>: letzter Push-Lauf von test.yml grün
   [[ $(gh run list -R $GH -w test.yml -b $1 -e push -L 1 --json conclusion --jq '.[0].conclusion' 2>/dev/null) == success ]]
 }
 starten() {   # <Art> <Ziel>: test.yml von Hand starten, Lauf-ID ausgeben
-  local art=$1 ziel=$2 ref flags id
+  local art=$1 ziel=$2 ref flags id z
   case $art in
     (voll) ref=${ziel%@*} flags=(-f ziel=alle) ;;
     (windows) ref=$ziel flags=(-f ziel=windows) ;;
-    (flacker) ref=main flags=(-f ziel=linux-release -f "only=$(python3 -I -c 'import re,sys;print(re.escape(re.split(r",| \(", sys.argv[1])[0][:80]))' "$ziel")") ;;
+    (flacker|flackermw) ref=main z=linux-release; [[ $art == flackermw ]] && z=mac-windows
+      flags=(-f ziel=$z -f "only=$(python3 -I -c 'import re,sys;print(re.escape(re.split(r",| \(", sys.argv[1])[0][:80]))' "$ziel")") ;;
   esac
-  if [[ $art != flacker && $ziel != pruef/* ]]; then print -r -- "kein Prüfzweig: $ziel"; return 1; fi
-  if [[ $art != flacker ]] && ! linux_gruen $ref; then print -r -- "Linux auf $ref nicht grün"; return 1; fi
+  # voll auch auf main (Inhalt 1 des Termins), Windows nur auf Prüfzweigen
+  if [[ $art == windows && $ziel != pruef/* ]] || [[ $art == voll && $ref != (pruef/*|main) ]]; then print -r -- "kein Prüfzweig: $ziel"; return 1; fi
+  if [[ $art == (voll|windows) ]] && ! linux_gruen $ref; then print -r -- "Linux auf $ref nicht grün"; return 1; fi
   gh workflow run test.yml -R $GH --ref $ref $flags 2>&1 || return 1
   sleep ${HALO_SA_PAUSE:-6}   # gh workflow run gibt keine Lauf-ID aus: kurz warten, dann den neuesten Lauf von Hand nehmen
   id=$(gh run list -R $GH -w test.yml -b $ref -e workflow_dispatch -L 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null)
@@ -243,7 +269,7 @@ for i in {1..6}; do
     continue
   fi
   case $art in
-    (voll|windows|flacker)
+    (voll|windows|flacker|flackermw)
       if out=$(starten $art $ziel); then
         zl=(${(f)out}); id=$zl[-1]
         zeile $art $ziel $est gestartet $id "$text"

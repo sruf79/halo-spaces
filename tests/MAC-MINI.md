@@ -427,7 +427,11 @@ python3 tests/halo_test.py --vm --beta --port 2851                          # Th
   Die Port-Regeln gelten trotzdem (`--port`, ab 2850 von Hand).
 - Mac- und Windows-Läufe nie gleichzeitig: ein Lauf mit `--vm` wartet, bis kein
   Test-Thunderbird mehr auf dem Mac läuft; ein Mac-Lauf wartet auf
-  `~/halo-vm/lauf.lock` (höchstens eine Stunde).
+  `~/halo-vm/lauf.lock` (höchstens eine Stunde). Ein Grund ist nie festgehalten worden (Regel aus der Einrichtung
+  der VM, Commit d841abff vom 23.10.2026, keine Entscheidung des Maintainers). Probe (Plan Prüfzeit Nr. 11, Fable
+  4.12.2026 im Auftrag des Maintainers): mit `HALO_DOPPEL_PROBE=1` wartet ein von Hand gestarteter Lauf nicht auf die
+  andere Plattform; die Sperre gegen Wartung und Linux-VM bleibt. Nur für die drei Probeläufe, nie in der CI, nie für
+  eine Marke. Bis zu einer Entscheidung des Maintainers gilt „nie gleichzeitig“ weiter.
 - `prlctl exec` reicht keine Anführungszeichen weiter; deshalb gehen die
   Optionen als `args.json` über die Freigabe in die VM.
 - CI: Job `windows` in `.github/workflows/test.yml` läuft nur von Hand

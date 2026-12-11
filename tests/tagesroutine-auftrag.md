@@ -268,7 +268,12 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
 - Kandidaten sind nur die Einträge, die der director für den Sparmodus vorsortiert hat: die Board-Zeilen der
   Vorrang-Liste (~/halo-nacht/vorrang.txt, ohne „spar:“-Zeilen), in ihrer Reihenfolge, nur „Todo“, ohne
   „Wartet auf OK“, ohne Heute-schon-bearbeitete. Steht keine Board-Zeile darin: Ergebnis „nichts_passend
-  keine Vorsortierung“. VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen
+  keine Vorsortierung“. Zusätzlich (Maintainer 11.12.2026, Aufwandszeile): `zsh tests/spar-aufwand.zsh waehlen`
+  liefert nach den Vorrang-Zeilen offene App-Einträge im Status Todo mit „Aufwand: <n> · Modell: Sonnet“ und
+  n ≤ `SPAR_MAX_AUFWAND` (tagesroutine.conf, Start 4; keine feste Tagesgrenze, es zählt nur die Kostenprüfung der Tagesroutine); auch sie sind Kandidaten
+  (nach der Vorrang-Liste, in der Reihenfolge der Ausgabe). Scheitert ein Eintrag der Runde (kein Befund nach 20
+  Minuten, Prüfung rot, Abbruch), ruft die Runde `zsh tests/spar-aufwand.zsh hochstufen <id>` auf: Aufwand + 2 (höchstens 10),
+  Notiz, nie wieder automatisch. VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen
   gelten, im Zweifel nicht:
   1. Eintrag an der App (Fehler oder kleine Funktion) mit klarer Beschreibung (Wo, Schritte, Erwartet,
      Ist), genau ein Bereich; die Ursache muss nicht benannt sein, sie sucht der Sparmodus selbst: findet er

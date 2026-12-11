@@ -219,15 +219,26 @@ class EnhancerOberflaeche {
       // ausrechnen: was die Liste von ihrer gemerkten Breite abweicht, bekommt bzw. gibt die Leseansicht
       // (nicht, wenn spaces.css die Liste auf den Platz begrenzt, und nie unter die Mindestbreite der Leseansicht)
       const listEl = ab.document.getElementById("threadPane");
-      const listNow = listEl?.getBoundingClientRect().width || 0;
+      const listRect = listEl?.getBoundingClientRect();
+      const listNow = listRect?.width || 0;
+      // Platz der Liste bis zum Teiler: Thunderbird 160 hält die Liste per CSS auf ihrer Breite, ihre Rasterspalte
+      // kann trotzdem breiter sein (gerundete Rastervariable, z. B. 401 zu 400 px). Dann lag zwischen Linie und
+      // Schatten 1 px Grund, das sah wie eine doppelte Linie aus (GitHub #84). Gemessen ab dem Beginn der Spalte des
+      // Teilers (er ragt mit negativem Rand über die Liste), wie keepListWidth
+      const splitStart = msgSplitter.getBoundingClientRect().left - (parseFloat(ab.getComputedStyle(msgSplitter).marginInlineStart) || 0);
+      const listGap = listRect ? splitStart - listRect.right : 0;
+      const listSpan = listNow + (listGap >= 0.5 ? listGap : 0);
       const listWant = Services.prefs.getIntPref(LIST_WIDTH_PREF, LIST_WIDTH_DEFAULT);
       const listCap = listEl ? parseFloat(ab.getComputedStyle(listEl).maxWidth) : NaN;
       const msgNow = parseFloat(grid.style.getPropertyValue(msgProp));
-      if (listNow && Number.isFinite(msgNow) && Math.abs(listNow - listWant) >= 1 &&
+      if (listNow && Number.isFinite(msgNow) && Math.abs(listSpan - listWant) >= 1 &&
           !(Number.isFinite(listCap) && listNow < listWant - 0.5 && listNow >= listCap - 0.5)) {
         const msgMin = (parseFloat(ab.getComputedStyle(msgPane).minWidth) || 300) - msgExtra;
-        const msgNext = Math.max(msgMin, msgNow + listNow - listWant);
+        const msgNext = Math.max(msgMin, msgNow + listSpan - listWant);
         grid.style.setProperty(msgProp, `${Math.round(msgNext)}px`);
+      } else if (listNow && Number.isFinite(msgNow) && listGap >= 0.5) {
+        // Liste begrenzt (oder schon richtig breit), ihre Spalte aber breiter: die Lücke bekommt die Mail
+        grid.style.setProperty(msgProp, `${Math.round(msgNow + listGap)}px`);
       }
       listEnd = listEl?.getBoundingClientRect().width || 0;
       endFolder = collapsing ? 0 : pane.getBoundingClientRect().width;
@@ -392,9 +403,18 @@ class EnhancerOberflaeche {
         // wäre ein Bild lang breiter: Leseansicht im selben Schritt angleichen
         // (Bezug ist die vorab gemessene Endbreite der Liste, nicht ihre Breite am Anfang: kehrt sie beim Ausblenden
         // von der engen auf ihre gemerkte Breite zurück, drückte der Ausgleich sie sonst wieder auf die enge)
+        // Gemessen wird der Platz der Liste bis zur Spalte des Teilers, nicht nur die Liste: Thunderbird 160 hält
+        // sie mit „width … !important“ fest, die frei werdenden Spuren landeten dann neben ihr in ihrer Rasterspalte
+        // (1 px Grund zwischen Linie und Schatten, GitHub #84). Gleicht das erst keepListWidth über
+        // msgSplitter.width aus, stößt das Thunderbirds „Größe mit dem Fenster wiederherstellen“ an: das läuft bis
+        // ins nächste Einblenden weiter, setzt dort mitten in der Bewegung die alte Breite der Mail und hält die
+        // Liste 2 px schmaler fest (Knöpfe der Toolbar springen zurück, Release-CI 48701778041)
         const listRef = listEnd || listStart;
         if (vertical && listRef) {
-          const drift = (threadPane.getBoundingClientRect().width || listRef) - listRef;
+          const listRect = threadPane.getBoundingClientRect();
+          const splitStart = msgSplitter.getBoundingClientRect().left - (parseFloat(ab.getComputedStyle(msgSplitter).marginInlineStart) || 0);
+          const gapEnd = splitStart - listRect.right;
+          const drift = (listRect.width || listRef) + (listRect.width && gapEnd >= 0.5 ? gapEnd : 0) - listRef;
           if (Math.abs(drift) >= 0.5) {
             const now = parseFloat(grid.style.getPropertyValue(msgProp)) || parseFloat(ab.getComputedStyle(grid).getPropertyValue(msgProp));
             if (Number.isFinite(now)) {
@@ -1094,16 +1114,26 @@ class EnhancerOberflaeche {
       // Liste von spaces.css auf den Platz begrenzt (max-width, z. B. mit
       // Today-Pane): so lassen – die Mail hat dann schon nur ihre Mindestbreite,
       // ein Nachführen gäbe ihr hier weniger und danach (Pane zu) eine Lücke
-      const cap = parseFloat(win.getComputedStyle(threadPane).maxWidth);
-      if (Number.isFinite(cap) && list.width < want - 0.5 && list.width >= cap - 0.5) {
-        return;
-      }
       // Platz der Liste bis zum Teiler (nicht nur die Liste selbst: Thunderbird
       // hält sie beim Ändern der Fenstergröße fest, die Spalte wächst trotzdem –
       // daneben bliebe eine Lücke)
-      // (sonst liegen zwischen Liste und Teiler nur wenige Pixel Rand)
-      const gap = msgSplitter.getBoundingClientRect().left - list.right;
-      const span = gap > 8 ? list.width + gap - 4 : list.width;
+      // Gemessen ab dem Beginn der Rasterspalte des Teilers: der Teiler ist breiter als seine Spalte und ragt mit
+      // negativem Rand über die Liste (Rand abziehen). Jede Lücke ab einem halben Pixel zählt: ausgeblendete
+      // Seitenleiste mit gemerkter Breite ließ die Spalte 1 px breiter als die Liste, der Grund schien zwischen Linie
+      // und Schatten durch und wirkte wie eine doppelte Linie (GitHub #84; vorher erst ab 8 px)
+      const splitStart = msgSplitter.getBoundingClientRect().left - (parseFloat(win.getComputedStyle(msgSplitter).marginInlineStart) || 0);
+      const gap = splitStart - list.right;
+      const cap = parseFloat(win.getComputedStyle(threadPane).maxWidth);
+      if (Number.isFinite(cap) && list.width < want - 0.5 && list.width >= cap - 0.5) {
+        // begrenzt bleibt die Liste, nur eine Lücke daneben bekommt die Mail (die Grenze hängt nur an der
+        // Fensterbreite, nicht an der Mail: kein Aufschaukeln)
+        const msgGap = Math.round(msg.width + gap);
+        if (gap >= 0.5 && msgGap > msg.width) {
+          msgSplitter.width = msgGap;
+        }
+        return;
+      }
+      const span = gap >= 0.5 ? list.width + gap : list.width;
       // was die Liste zu breit ist, bekommt die Nachricht dazu (und umgekehrt)
       const msgWant = Math.round(msg.width + span - want);
       if (msgWant > 0 && Math.abs(msgWant - msg.width) >= 1) {

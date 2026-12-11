@@ -1055,16 +1055,39 @@ def vm_theme(vm, values=None):
         vm_exec(vm, "reg", "add", THEME_KEY, "/v", n, "/t", "REG_DWORD", "/d", str(values[n]), "/f")
 
 
+def doppel_probe(env=None):
+    """Probeschalter HALO_DOPPEL_PROBE=1 (Plan Prüfzeit Nr. 11): ein von Hand gestarteter Lauf wartet nicht auf die
+    andere Plattform (Mac und Windows gleichzeitig). In der CI wirkt der Schalter nie (GITHUB_ACTIONS/GITHUB_RUN_ID)."""
+    env = os.environ if env is None else env
+    return env.get("HALO_DOPPEL_PROBE") == "1" and not env.get("GITHUB_ACTIONS") and not env.get("GITHUB_RUN_ID")
+
+
+def mac_lauf_sperrt(probe, sperre_da, sperre_zweck):
+    """Muss ein Mac-Lauf warten? Ohne Probe: sobald die VM-Sperre liegt. Mit Probe nicht, wenn sie zu einem Lauf in
+    der Windows-VM gehört (Zweck „lauf“); Wartung und alles andere sperren weiter."""
+    return bool(sperre_da) and not (probe and sperre_zweck == "lauf")
+
+
+def vm_lauf_sperrt(probe, mac_laeuft):
+    """Muss ein Lauf mit --vm wegen eines Test-Thunderbirds auf dem Mac warten? Nicht mit Probe."""
+    return bool(mac_laeuft) and not probe
+
+
 def wait_turn(mine):
-    """Wartet, bis kein Lauf der anderen Plattform mehr läuft (höchstens eine Stunde)."""
+    """Wartet, bis kein Lauf der anderen Plattform mehr läuft (höchstens eine Stunde). Mit HALO_DOPPEL_PROBE=1 (nur
+    von Hand, doppel_probe) entfällt das Warten auf die andere Plattform; die Sperre gegen Wartung bleibt."""
+    probe = doppel_probe()
+
     def busy():
-        if mine == "vm" and subprocess.run(["pgrep", "-f", "--", "-profile .*/halo-test-"], capture_output=True).returncode == 0:
+        if mine == "vm" and vm_lauf_sperrt(probe, subprocess.run(["pgrep", "-f", "--", "-profile .*/halo-test-"], capture_output=True).returncode == 0):
             if vmf:
                 vmf.lauf_warten_ende()  # wartet auf den Mac, nicht auf die Sperre: keine VM übernehmen
             return True  # Test-Thunderbird auf dem Mac
         # Lauf in der VM bzw. Wartung (vm_frisch.py); ein Lauf in der VM nimmt die Sperre dabei gleich atomar und
         # meldet sich als wartend (übernimmt dann die laufende VM, statt dass die Wartung sie herunterfährt)
-        return not vmf.lauf_lock_nehmen() if mine == "vm" else vmf.lock_pid() is not None
+        if mine == "vm":
+            return not vmf.lauf_lock_nehmen()
+        return mac_lauf_sperrt(probe, vmf.lock_pid() is not None, vmf.lock_zweck())
     end, said = time.time() + 3600, False
     while busy():
         if time.time() > end:
@@ -17407,6 +17430,100 @@ def run_checks(m, version, profile, results):
               and right["list"] - left["list"] >= 30)
         return ok, (f"vorher {pre}, nach rechts {right}, nach links {left}" + ("" if band else " (Platz nicht im Band 620–780)") + ("" if default else " (Liste nie gezogen nicht wie bisher)"))
     check("Mailansicht: Trennlinie zwischen Mailliste und Mail folgt dem Ziehen auch bei wenig Platz mit Today-Pane (Kartenansicht, ungruppiert, nie gezogen zuerst wie bisher; GitHub #75)", list_splitter_drag_cards, results)
+
+    def list_edge_no_gap():
+        # GitHub #84: Listenbreite einmal gezogen (gemerkt, z. B. 400 oder 350), dann Seitenleiste ausblenden: die
+        # Listenspalte im Raster von body#paneLayout wurde 1 px breiter als die Liste selbst (z. B. 401 zu 400), zwischen
+        # Liste und Teiler schien der Grund durch, Linie | Lücke | Schatten wirkte wie eine doppelte Linie (dunkel
+        # 12 | 30 30 | 22 23). Soll: rechte Listenkante, Teiler und Mail stoßen in jedem Zustand ohne Lücke aneinander
+        # (eingeblendet, ausgeblendet, schwebend, wieder eingeblendet; gemerkte Breiten und Standard)
+        def schweben(an):
+            x = 1 if an else 900
+            m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                       {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+            return m.js('try { await bis(() => (w.__mcSideFloatState?.() == "on") == %s, "schwebt", 3000); } catch {} await ruhig(400); return w.__mcSideFloatState?.();' % ("true" if an else "false"))
+        MESS = r"""
+          const a3 = tm.currentAbout3Pane, ad = a3.document;
+          const R = e => e.getBoundingClientRect();
+          // (der Teiler ist breiter als seine 1-px-Spalte – Greifzone –, darum über die Spalten des Rasters gemessen:
+          // Listenspalte gegen die Liste, Anfang der Mail gegen Listenende plus Teilerspalte)
+          const tp = R(ad.getElementById("threadPane")), mp = R(ad.getElementById("messagePane"));
+          const raster = a3.getComputedStyle(ad.body).gridTemplateColumns, sp = raster.split(" ").map(parseFloat);
+          return { liste: +tp.width.toFixed(2), luecke: +(sp[2] - tp.width).toFixed(2), mail: +(mp.left - tp.right - sp[3]).toFixed(2),
+                   raster, aus: w.gSpacesToolbar.isHidden };"""
+        m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); await groesse(1500, 900, 1000);
+          const PREF = "extensions.mailcards.listWidth";
+          w.__mcPrev84 = { list: Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getIntPref(PREF) : 0,
+                           msg: a3.document.getElementById("messagePaneSplitter").width };
+          if (w.gSpacesToolbar.isHidden || a3.paneLayout?.folderPaneSplitter?.isCollapsed) { await w.__mcColumnMigrate(false, false); await ruhig(800); }
+          return 1;""")
+        res, bad = {}, []
+        try:
+            for breite in (400, 350, 333, 0):
+                m.js(r"""
+                  const a3 = tm.currentAbout3Pane, PREF = "extensions.mailcards.listWidth", want = %d;
+                  const tp = a3.document.getElementById("threadPane"), mp = a3.document.getElementById("messagePane");
+                  const sp = a3.document.getElementById("messagePaneSplitter");
+                  if (want) {
+                    // 333 wie nach dem Ziehen (Thunderbird hat der Mail den Rest gegeben, die Breite ist gemerkt); 400 und 350
+                    // nur gemerkt wie beim Nachstellen am 10.12.2026 (dort blieb die Lücke nach dem ersten Ausblenden stehen)
+                    if (want == 333) sp.width = Math.round(tp.getBoundingClientRect().width + mp.getBoundingClientRect().width - want);
+                    Services.prefs.setIntPref(PREF, want);
+                  } else { Services.prefs.clearUserPref(PREF); sp.width = 300; }
+                  await ruhig(800); return 1;""" % breite)
+                name = str(breite or "Standard")
+                res[name] = {"ein": m.js(MESS)}
+                m.js(r"""d.getElementById("spacesPinnedButton").click();
+                  await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(800); return 1;""")
+                res[name]["aus"] = m.js(MESS)
+                if breite == 400:
+                    st = schweben(True)
+                    res[name]["schwebend"] = dict(m.js(MESS), state=st)
+                    schweben(False)
+                m.js(r"""d.getElementById("spacesPinnedButton").click();
+                  await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(800); return 1;""")
+                res[name]["wieder"] = m.js(MESS)
+                # gezogene Breite noch einmal aus und ein (jetzt eingeschwungen): die Bewegung endet schon ohne Lücke,
+                # nichts gleicht danach über msgSplitter.width aus. Jedes Setzen stößt Thunderbirds Wiederherstellen der
+                # Größe an, das bis ins nächste Einblenden weiterläuft und dort die Liste mitten in der Bewegung 2 px
+                # schmaler festhält (Knöpfe der Toolbar springen zurück, Release-CI 48701778041). Nicht für „Standard“:
+                # dort ist die Liste eingeblendet auf den Platz begrenzt (442 statt 460 px) und wird ausgeblendet auch
+                # auf main erst danach nachgeführt (gemessen 11.12.2026: [754, 758])
+                if breite:
+                    nach = m.js(r"""const a3 = tm.currentAbout3Pane, sp = a3.document.getElementById("messagePaneSplitter");
+                      let desc = null;
+                      for (let o = Object.getPrototypeOf(sp); o && !desc; o = Object.getPrototypeOf(o)) desc = Object.getOwnPropertyDescriptor(o, "width");
+                      const gesetzt = [];
+                      Object.defineProperty(sp, "width", { configurable: true, get() { return desc.get.call(this); }, set(v) { gesetzt.push(v); desc.set.call(this, v); } });
+                      try {
+                        d.getElementById("spacesPinnedButton").click();
+                        await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(800);
+                      } finally { delete sp.width; }
+                      return gesetzt;""")
+                    res[name]["nochmal aus"] = dict(m.js(MESS), nachgesetzt=nach)
+                    if nach:
+                        bad.append(f"{name}: nach erneutem Ausblenden Breite der Mail nachträglich gesetzt {nach}")
+                    m.js(r"""d.getElementById("spacesPinnedButton").click();
+                      await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(800); return 1;""")
+                for zustand, v in res[name].items():
+                    # (Ränder auf halbe Pixel gerundet: Bruchteile unter 0,5 px sind keine sichtbare Lücke)
+                    if abs(v["luecke"]) >= 0.5 or abs(v["mail"]) >= 0.5:
+                        bad.append(f"{name} {zustand}: Listenspalte breiter als die Liste um {v['luecke']} px, Lücke vor der Mail {v['mail']} px, Raster {v['raster']}")
+                    if zustand == "aus" and not v["aus"]:
+                        bad.append(f"{name}: Seitenleiste nicht ausgeblendet")
+                    if zustand == "schwebend" and v.get("state") != "on":
+                        bad.append(f"{name}: Seitenleiste schwebt nicht ({v.get('state')})")
+        finally:
+            m.js(r"""
+              const a3 = tm.currentAbout3Pane, p = w.__mcPrev84 || {};
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                try { await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste da", 3000); } catch {} }
+              if (p.list) Services.prefs.setIntPref("extensions.mailcards.listWidth", p.list); else Services.prefs.clearUserPref("extensions.mailcards.listWidth");
+              if (p.msg) a3.document.getElementById("messagePaneSplitter").width = p.msg;
+              await ruhig(800); return 1;""")
+        return not bad, ("; ".join(bad) + " | " if bad else "") + f"{res}"
+    check("Mailansicht: Mailliste, Trennlinie und Mail ohne Lücke dazwischen, auch mit gezogener Listenbreite bei ausgeblendeter und schwebender Seitenleiste (keine doppelte Linie; GitHub #84)", list_edge_no_gap, results)
 
     def toolbar_wider_list():
         # Mailliste breiter ziehen (Today-Pane offen): weichen Pillen, dann nur so viele, wie nötig – die zuletzt ausgeblendete
@@ -34668,6 +34785,113 @@ Neu
         return ok, str(out)
     check("Einstellungen: Toolbar-Zeile und Statusleiste über und unter der Seitenleiste im Seitenleisten-Grau, sobald die "
           "Seitenleiste aufgebaut ist (kein weißer Streifen bis zum nächsten Zeitgeber)", settings_side_gray_early, results)
+
+    # Je Bild: Breite der Seitenleiste und Kante der Toolbar-Zeile/Statusleiste, gemessen wie settings_side_gray_early
+    # (Außenkante der Leiste im Fenster, --mc-side-right bzw. --mc-status-side). Startet einen Schreiber je Bild (w.__mcKante)
+    KANTE_JS = r"""
+      const kanteStart = (leiste, n = 90) => {
+        const status = d.getElementById("status-bar"), rowEl = d.getElementById("unifiedToolbarContainer");
+        const px = (el, v) => parseFloat([el, ...d.querySelectorAll("[style*='" + v + "']")].map(e => e?.style.getPropertyValue(v)).find(x => x)) || 0;
+        const rec = w.__mcKante = { bilder: [], aus: false };
+        const bild = () => { if (rec.aus || rec.bilder.length >= n) return;
+          const tab = tm.currentTabInfo, el = leiste(tab), br = el?.getBoundingClientRect();
+          const right = br?.width ? tab.browser.getBoundingClientRect().left + br.right : 0;
+          const rl = rowEl.getBoundingClientRect().left, sl = status.getBoundingClientRect().left;
+          rec.bilder.push({ t: Math.round(performance.now()), b: Math.round(br?.width ?? -1), r: Math.round(right * 10) / 10,
+            k: Math.round((rl + px(null, "--mc-side-right")) * 10) / 10, s: Math.round((sl + px(status, "--mc-status-side")) * 10) / 10,
+            grau: !!right && px(null, "--mc-side-right") >= right - rl - 2 && px(status, "--mc-status-side") >= right - sl - 2 });
+          w.requestAnimationFrame(bild); };
+        w.requestAnimationFrame(bild);
+      };"""
+
+    def kante_urteil(bilder):
+        # Grenze wie settings_side_gray_early: Grau höchstens 1 Bild nach dem ersten Bild mit Breite; danach liegt die Kante
+        # in jedem Bild ±1 px an der Außenkante der Leiste
+        ready = next((i for i, f in enumerate(bilder) if f["r"]), None)
+        gray = next((i for i, f in enumerate(bilder) if f["grau"]), None)
+        schief = [i for i, f in enumerate(bilder) if ready is not None and i > ready and f["r"] and abs(f["k"] - f["r"]) > 1]
+        ok = ready is not None and gray is not None and gray - ready <= 1 and not schief
+        return ok, {"breit": ready, "grau": gray, "schief": schief[:5]}
+
+    def side_edge_collapsed_first():
+        # Kante im selben Bild, Leiste erst eingeklappt (Beschreibung designer an director 6.12.2026, Plan Prüfzeit Nr. 5b,
+        # Fall 1): Adressbuch, Seitenleiste über den Knopf eingeklappt → Mail → zurück; dort gibt es die Bücherliste schon,
+        # aber 0 px breit (Selbstbeweis, sonst „Fall nicht erreicht“). Innerhalb 1 s über die Greifzone am linken Rand
+        # herausgezogen (nicht über den Knopf: dessen Animation richtet selbst aus). Bild für Bild Breite und Kante
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        res, erreicht = {}, False
+        try:
+            pre = m.js(r"""w.__mcKanteGr = [w.outerWidth, w.outerHeight]; await groesse(1300, 800, 300); await toMail(); await ruhig(400);
+              tm.openTab("addressBookTab", {}); const ab = tm.currentTabInfo; w.__mcKanteTab = ab;
+              await bis(() => ab.browser?.contentDocument?.getElementById("booksPane")?.getBoundingClientRect().width > 100, "Bücherliste da", 8000); await ruhig(600);
+              const pin = d.getElementById("spacesPinnedButton");
+              pin.click(); await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating, "eingeklappt", 3000); await ruhig(500);
+              await toMail(); await ruhig(600);
+              tm.switchToTab(ab); const t0 = performance.now();
+              await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+              const doc = ab.browser.contentDocument, pane = doc.getElementById("booksPane"), grip = doc.getElementById("mcSideGrip");
+              const g = grip?.getBoundingClientRect(), o = ab.browser.getBoundingClientRect();
+              """ + KANTE_JS + r"""
+              kanteStart(tab => tab.browser?.contentDocument?.getElementById("booksPane"));
+              return { da: !!pane, breite: pane ? pane.getBoundingClientRect().width : -1, versteckt: !!pane?.classList.contains("mc-side-hidden"),
+                       wartet: !!ab.__mcSideWait, griff: g?.width ? { x: Math.round(o.left + g.left + g.width / 2), y: Math.round(o.top + g.top + g.height / 2) } : null,
+                       ms: Math.round(performance.now() - t0) };""")
+            erreicht = bool(pre.get("da") and pre.get("breite") == 0 and pre.get("griff"))
+            if erreicht:
+                x, y = pre["griff"]["x"], pre["griff"]["y"]
+                act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 0},
+                     {"type": "pointerDown", "button": 0},
+                     {"type": "pointerMove", "x": x + 60, "y": y, "origin": "viewport", "duration": 60},
+                     {"type": "pointerMove", "x": x + 220, "y": y, "origin": "viewport", "duration": 120},
+                     {"type": "pointerUp", "button": 0}])
+            res = m.js(r"""await ruhig(500); const rec = w.__mcKante || { bilder: [] }; rec.aus = true;
+              const t0 = rec.bilder[0]?.t ?? 0; return { bilder: rec.bilder, dauer: (rec.bilder.find(f => f.r)?.t ?? t0) - t0 };""")
+        finally:
+            m.js("""const ab = w.__mcKanteTab; delete w.__mcKanteTab; if (w.__mcKante) w.__mcKante.aus = true;
+              if (ab && tm.tabInfo.includes(ab)) tm.closeTab(ab); await toMail(); await ruhig(300);
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating, "Seitenleiste wieder da", 3000); }
+              const gr = w.__mcKanteGr; delete w.__mcKanteGr; if (gr) await groesse(gr[0], gr[1], 300); return 1;""")
+        if not erreicht:
+            return False, f"Fall nicht erreicht (Bücherliste vorhanden und 0 px breit, Greifzone da): {pre}"
+        bilder = res.get("bilder", [])
+        ok, u = kante_urteil(bilder)
+        # (Aufklappen innerhalb 1 s nach der Rückkehr: Rückkehr bis Schreiber plus Zeigerweg bis zur ersten Breite)
+        rasch = pre["ms"] + res.get("dauer", 0) < 1000
+        kurz = [(f["b"], f["r"], f["k"]) for f in bilder if f["r"] or f["b"] > 0][:12]
+        return ok and rasch, f"{u} rasch={rasch} vorher={pre} Bilder={len(bilder)} (Breite, Außenkante, Kante) {kurz}"
+    check("Seitenleiste Adressbuch: Kante im selben Bild, Leiste erst eingeklappt – nach Mail und zurück innerhalb 1 s über die "
+          "Greifzone herausgezogen, Grau höchstens 1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", side_edge_collapsed_first, results)
+
+    def side_edge_first_open(oeffnen, leiste):
+        # Fall 2 derselben Beschreibung (designer 6.12.2026): Seite frisch geöffnet – ihre Seitenleiste gibt es zuerst gar
+        # nicht oder ohne Breite. Bild für Bild ab dem Öffnen, gleiche Grenze wie Fall 1. Selbstbeweis: im ersten Bild nach
+        # dem Öffnen hat die Leiste noch keine Breite, sonst „Fall nicht erreicht“
+        try:
+            r = m.js(r"""await toMail(); await ruhig(400);""" + KANTE_JS + r"""
+              kanteStart(""" + leiste + r""", 150); """ + oeffnen + r"""
+              const rec = w.__mcKante; await until(() => rec.bilder.length >= 150, 4000); rec.aus = true;
+              return { bilder: rec.bilder };""")
+        finally:
+            m.js("""if (w.__mcKante) w.__mcKante.aus = true; while (tm.tabInfo.length > 1) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
+              await toMail(); await ruhig(300); return 1;""")
+        bilder = r.get("bilder", [])
+        if not bilder or bilder[0]["r"]:
+            return False, f"Fall nicht erreicht (Leiste schon im ersten Bild breit): {bilder[:3]}"
+        ok, u = kante_urteil(bilder)
+        return ok, f"{u} Bilder={len(bilder)} (Bild, Breite, Außenkante, Kante) {[(i, f['b'], f['r'], f['k']) for i, f in enumerate(bilder) if f['b'] > 0][:6]}"
+    LEISTE_KONTEN = 'tab => { const doc = tab.browser?.contentDocument; return doc?.documentURI?.startsWith("about:accountsettings") ? doc.getElementById("accountTreeBox") : null; }'
+    LEISTE_ADDONS = 'tab => { const doc = tab.browser?.contentDocument; return doc?.documentURI?.startsWith("about:addons") ? doc.getElementById("sidebar") : null; }'
+    check("Seitenleiste Kontoeinstellungen: Kante im selben Bild beim ersten Öffnen (Leiste zuerst ohne Breite), Grau höchstens "
+          "1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", lambda: side_edge_first_open("w.MsgAccountManager(null);", LEISTE_KONTEN), results)
+    # Board PnQWA (gefunden 8.12.2026 mit Plan Prüfzeit Nr. 5b, Fall 2): die Seitenleiste der Add-ons hat im ersten Bild
+    # mit Breite teils erst 63 px und wächst ein Bild später auf 191 px; ohne Beobachter danach blieb die Kante rund
+    # 14 Bilder (bis zum Zeitgeber nach 300 ms) 128 px zu weit links. Ob das Zwischenbild kommt, hängt am Zeitpunkt
+    check("Seitenleiste Add-ons: Kante im selben Bild beim ersten Öffnen (Leiste zuerst ohne Breite), Grau höchstens "
+          "1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", lambda: side_edge_first_open('w.openAddonsMgr("addons://list/extension");', LEISTE_ADDONS),
+          results)
 
     def sidebar_glow_switch():
         # Schalter „Light glow in the sidebar“ in den halo.spaces-Einstellungen (Maintainer 13.11.2026: „ja aus schaltet auch

@@ -1819,6 +1819,45 @@ function bildAnteil(now, last, dauer) {
   return last === null ? 0 : Math.max(0, Math.min(now - last, BILD_MAX_MS)) / dauer;
 }
 
+// Seitenleiste, die nach dem ersten Bild mit Breite noch wächst (Add-ons: erst 63 px, ein Bild später 191 px, sobald
+// die Beschriftungen eingesetzt sind; Board PnQWA): ein MutationObserver auf die Leiste meldet jede Änderung in ihr noch
+// vor dem nächsten Bild; ist die Breite dann eine andere, richtet onChange(breite) im selben Bild aus. Kein Nachsehen
+// je Bild (hielte den Bildtakt wach) und kein Größenbeobachter. Meldet sich ab nach ms (Rest des 5-s-Fensters), sobald
+// alive() nicht mehr gilt oder die Leiste aus dem Dokument ist, sonst über das zurückgegebene stop(); onStop läuft
+// dabei genau einmal (Aufräumen der Abmelde-Wege des Aufrufers)
+function sideGrowWatch(el, { MO, later, cancel, ms, width, alive, onChange, onStop }) {
+  let last = width(el), timer = null, aus = false;
+  const stop = () => {
+    if (aus) {
+      return;
+    }
+    aus = true;
+    obs.disconnect();
+    if (timer !== null) {
+      cancel(timer);
+      timer = null;
+    }
+    onStop?.();
+  };
+  const obs = new MO(() => {
+    if (aus) {
+      return;
+    }
+    if (!alive() || !el.isConnected) {
+      stop();
+      return;
+    }
+    const b = width(el);
+    if (b != last) {
+      last = b;
+      onChange(b);
+    }
+  });
+  obs.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
+  timer = later(stop, Math.max(0, ms));
+  return stop;
+}
+
 // Aufräumer eines Fensters (Verfassen, Dialoge): laufen beim Schließen des Fensters und fallen dann aus der gemeinsamen
 // Sammlung. Vorher blieben sie bis zum Beenden der Erweiterung darin liegen und hielten jedes geschlossene Fenster
 // samt Dokument im Speicher (jedes Verfassen-Fenster, jeder Termin- und Rückfrage-Dialog; im Verfassen-Fenster
@@ -9967,6 +10006,44 @@ class CardEnhancer {
       status?.style.removeProperty("--mc-status-min");
       status?.style.removeProperty("--mc-status-side");
     });
+    // Wachstum der Seitenleiste nach dem ersten Bild mit Breite (Add-ons,
+    // Kontoeinstellungen; Board PnQWA) im Rest des 5-s-Fensters beobachten;
+    // abgemeldet nach Ablauf, beim Tabwechsel, beim Schließen des Tabs bzw.
+    // der Seite, des Fensters und beim Deaktivieren (kein Leck)
+    const sideGrowStops = new Set();
+    w.addEventListener("unload", () => [...sideGrowStops].forEach(s => s()), { once: true });
+    this.restorers.push(() => [...sideGrowStops].forEach(s => s()));
+    const watchSideGrow = (tab, el, ms) => {
+      tab.__mcSideGrowStop?.();
+      const page = el.ownerDocument.defaultView;
+      const tabs = w.document.getElementById("tabmail")?.tabContainer;
+      // (irgendein Tab schließt: aufhören genügt, es ist nur der Rest des Fensters)
+      const onClose = () => stop();
+      const onSelect = () => w.document.getElementById("tabmail")?.currentTabInfo != tab && stop();
+      const stop = sideGrowWatch(el, {
+        MO: page.MutationObserver,
+        later: (fn, t) => w.setTimeout(fn, t),
+        cancel: id => w.clearTimeout(id),
+        ms,
+        width: e => rectOf(e)?.width || 0,
+        alive: () => !w.closed && w.document.getElementById("tabmail")?.currentTabInfo == tab,
+        onChange: () => updateSideEdge(),
+        onStop: () => {
+          sideGrowStops.delete(stop);
+          page.removeEventListener("pagehide", onClose);
+          tabs?.removeEventListener("TabSelect", onSelect);
+          tabs?.removeEventListener("TabClose", onClose);
+          if (tab.__mcSideGrowStop == stop) {
+            delete tab.__mcSideGrowStop;
+          }
+        },
+      });
+      sideGrowStops.add(stop);
+      tab.__mcSideGrowStop = stop;
+      page.addEventListener("pagehide", onClose);
+      tabs?.addEventListener("TabSelect", onSelect);
+      tabs?.addEventListener("TabClose", onClose);
+    };
     // je Bild prüfen, ob die Seitenleiste der Seite Breite hat, dann einmal
     // ausrichten; endet beim Tabwechsel, wenn die Seite fertig geladen ist und
     // keine Seitenleiste hat, spätestens nach 5 s
@@ -9984,7 +10061,13 @@ class CardEnhancer {
         const el = SIDEBARS[tab.mode?.name]?.(tab);
         if (el && rectOf(el)?.width) {
           done();
-          return updateSideEdge();
+          updateSideEdge();
+          // Add-ons/Kontoeinstellungen: die Leiste kann ein Bild später noch
+          // wachsen (Board PnQWA) – bis zum Ende des Fensters beobachten
+          if (tab.mode?.name == "contentTab") {
+            watchSideGrow(tab, el, 5000 - (Date.now() - t0));
+          }
+          return;
         }
         const doc = tab.browser?.contentDocument;
         if (!el && doc?.readyState == "complete" && doc.documentURI != "about:blank") {

@@ -52,8 +52,9 @@ export HALO_LAUF=tagesroutine
 #   angesparte Punkte (Rate × Stunden − heute im Sparmodus verbraucht) müssen die geschätzten Kosten je
 #   Eintrag decken (SPAR_KOSTEN_JE_EINTRAG, ab 3 Messungen deren Mittel), sonst bis zur vollen Stunde
 #   warten; nur SPAR_MODELL (Standard sonnet, bis 8.12.2026 haiku; Maintainer 8.12.2026 Punkt 4: „mit Sonnet statt Haiku
-#   bis zu fünf kleine App-Einträge am Tag“), nur vom director vorsortierte Einträge, höchstens SPAR_MAX_EINTRAEGE_TAG (5) je Tag
-#   bis 3 gemessen sind; Messungen in ~/halo-nacht/tagesroutine-spar.tsv (HALO_SPAR_DATEI).
+#   bis zu fünf kleine App-Einträge am Tag“; die feste Tagesgrenze entfällt seit Maintainer 11.12.2026, es zählt nur die
+#   Kostenprüfung oben), nur vom director vorsortierte Einträge und danach Einträge mit „Aufwand: <n> · Modell: Sonnet“,
+#   n ≤ SPAR_MAX_AUFWAND (Standard 4, tests/spar-aufwand.zsh); Messungen in ~/halo-nacht/tagesroutine-spar.tsv (HALO_SPAR_DATEI).
 #   Design-Ausnahme (Maintainer „Ja“ 2.12.2026): steht das heutige Datum in ~/halo-nacht/design-ausnahme.txt
 #   (HALO_DESIGN_AUSNAHME; eine Zeile JJJJ-MM-TT, „#“ Kommentar), bearbeitet der Sparmodus Einträge „design“ mit
 #   MODELL_STARK (eine Plan-Runde, falls noch kein Plan); alle anderen Einträge bleiben im Sparmodus.
@@ -135,7 +136,7 @@ KONF=(
   WOCHENTAGE "1 2 3 4 5 6 7"  START 09:00  START_WOCHENENDE 09:00  START_VOLLDAMPF 08:45  LETZTER_BEGINN 20:30  ENDE 22:00  LETZTER_BEGINN_VOLLDAMPF 23:30  ENDE_VOLLDAMPF 23:59
   RESET_WOCHENTAG 2  RESET_ZEIT 00:00
   WEIT_DARUNTER 8  IM_SOLL 3
-  SPAR_MAX 10  RESERVE_NACHT 15  SPAR_MAX_EINTRAEGE_TAG 5  SPAR_KOSTEN_JE_EINTRAG 1.0  SPAR_MODELL sonnet
+  SPAR_MAX 10  RESERVE_NACHT 15  SPAR_KOSTEN_JE_EINTRAG 1.0  SPAR_MODELL sonnet  SPAR_MAX_AUFWAND 4
   FUENF_STUNDEN_MAX 80  PAUSE_OHNE_ENDE 60  FENSTER_RESERVE ''
   MODELL_STARK opus  MODELL_ROUTINE sonnet  MODELL_FABLE fable  FABLE_5H_MAX 50  FABLE_JE_LAUF 1
   MAX_COMMITS_TAG 40 BELEGT_WARTEN 60  MAX_COMMITS_VOLLDAMPF 0
@@ -153,6 +154,7 @@ conf_laden() {   # nur SCHLÜSSEL=Wert, kein Code wird ausgeführt
     [[ $z == (#b)([A-Z0-9_]##)=(*) ]] || continue
     k=$match[1] v=$match[2]
     [[ $k == DROSSEL_* ]] && continue   # Schwellen der Kontingent-Drossel liest drossel_stufe selbst (lauf-hilfen.zsh)
+    [[ $k == SPAR_MAX_EINTRAEGE_TAG ]] && continue   # entfallen (Maintainer 11.12.2026), alte Kopien still übergehen
     (( ${+KONF[$k]} )) || { print -u2 "tagesroutine.conf: unbekannter Schlüssel $k – übergangen"; continue }
     KONF[$k]=$v
   done < $KONF_DATEI
@@ -286,7 +288,7 @@ weit, band = zahl("K_WEIT_DARUNTER", 8), zahl("K_IM_SOLL", 3)
 h5max, fmax = zahl("K_FUENF_STUNDEN_MAX", 80), zahl("K_FABLE_5H_MAX", 50)
 stark, routine = e["K_MODELL_STARK"], e["K_MODELL_ROUTINE"]
 spar_max, reserve = zahl("K_SPAR_MAX", 10), zahl("K_RESERVE_NACHT", 15)
-spar_tag, kosten0 = zahl("K_SPAR_MAX_EINTRAEGE_TAG", 1), zahl("K_SPAR_KOSTEN_JE_EINTRAG", 1.0)
+kosten0 = zahl("K_SPAR_KOSTEN_JE_EINTRAG", 1.0)
 spar_m = e.get("K_SPAR_MODELL") or "sonnet"
 # Montag (Maintainer 8.12.2026 Punkt 3, Satz h: „die Reserve von 15 Punkten entfällt am Montag nach dem Nachtlauf“): die
 # Tagesroutine beginnt erst nach dem Nachtlauf; montags zählt nur das Wochenziel 99 %, also Reserve 1 (100 − 99)
@@ -364,20 +366,16 @@ else:
         angespart = rate * seit - verbraucht
         kosten, quelle = (sum(gemessen) / len(gemessen), "Mittel aus %d Messungen" % len(gemessen)) \
             if len(gemessen) >= 3 else (kosten0, "Standard, %d von 3 gemessen" % len(gemessen))
-        grenze = len(gemessen) < 3 and eintraege >= spar_tag
         bis = volle
         aus.update(STUFE="Sparmodus (0 < Abstand ≤ %g)" % spar_max, M_KOMPLEX=spar_m, M_ROUTINE=spar_m,
                    SPAR_RATE="%.2f" % rate, SPAR_REST="%.1f" % rest, SPAR_RESERVE="%g" % reserve,
                    SPAR_STD="%.1f" % std_rest, SPAR_ANGESPART="%.2f" % angespart, SPAR_KOSTEN="%.2f" % kosten,
                    SPAR_KOSTEN_QUELLE=quelle, SPAR_HEUTE="%d" % eintraege,
-                   SPAR_GRENZE=("%g" % spar_tag) if len(gemessen) < 3 else "keine (3 gemessen)",
+                   SPAR_GRENZE="keine (nur Kostenprüfung)",
                    SPAR_VERBRAUCHT="%.2f" % verbraucht, SPAR_MODELL=spar_m)
         if rate <= 0:
             aus.update(ENTSCHEIDUNG="nichts", M_KOMPLEX="-", M_ROUTINE="-",
                        GRUND="Sparmodus: Rest %.1f nicht über der Reserve %g – nichts Neues bis zum Reset" % (rest, reserve))
-        elif grenze:
-            aus.update(ENTSCHEIDUNG="nichts", M_KOMPLEX="-", M_ROUTINE="-",
-                       GRUND="Sparmodus: heute %d Eintrag bearbeitet (höchstens %g je Tag, bis 3 gemessen) – nichts Neues bis morgen" % (eintraege, spar_tag))
         elif angespart < kosten:
             aus.update(ENTSCHEIDUNG="spar_warten", SPAR_WARTEN_BIS=bis.isoformat(timespec="minutes"),
                        WARTEN_BIS=bis.isoformat(timespec="minutes"),
@@ -494,7 +492,7 @@ entscheiden() {
     K_RESET_WOCHENTAG=$KONF[RESET_WOCHENTAG] K_RESET_ZEIT=$KONF[RESET_ZEIT] K_WOCHENTAGE=$KONF[WOCHENTAGE] \
     K_START=$KONF[START] K_START_WOCHENENDE=$KONF[START_WOCHENENDE] K_START_VOLLDAMPF=$KONF[START_VOLLDAMPF] K_ENDE=$KONF[ENDE] K_LETZTER_BEGINN=$KONF[LETZTER_BEGINN] \
     K_WEIT_DARUNTER=$KONF[WEIT_DARUNTER] K_IM_SOLL=$KONF[IM_SOLL] K_FUENF_STUNDEN_MAX=$KONF[FUENF_STUNDEN_MAX] \
-    K_SPAR_MAX=$KONF[SPAR_MAX] K_RESERVE_NACHT=$KONF[RESERVE_NACHT] K_SPAR_MAX_EINTRAEGE_TAG=$KONF[SPAR_MAX_EINTRAEGE_TAG] \
+    K_SPAR_MAX=$KONF[SPAR_MAX] K_RESERVE_NACHT=$KONF[RESERVE_NACHT] \
     K_SPAR_KOSTEN_JE_EINTRAG=$KONF[SPAR_KOSTEN_JE_EINTRAG] K_SPAR_MODELL=$KONF[SPAR_MODELL] K_SPAR_DATEI=$SPAR_DATEI \
     K_PAUSE_OHNE_ENDE=$KONF[PAUSE_OHNE_ENDE] K_FABLE_5H_MAX=$KONF[FABLE_5H_MAX] K_FENSTER_RESERVE=$KONF[FENSTER_RESERVE] \
     K_MODELL_STARK=$KONF[MODELL_STARK] K_MODELL_ROUTINE=$KONF[MODELL_ROUTINE] \

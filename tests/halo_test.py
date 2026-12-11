@@ -17344,6 +17344,78 @@ def run_checks(m, version, profile, results):
         return ok, (f"vorher {pre}, nach rechts {right}, nach links {left}" + ("" if band else " (Platz nicht im Band 620–780)") + ("" if default else " (Liste nie gezogen nicht wie bisher)"))
     check("Mailansicht: Trennlinie zwischen Mailliste und Mail folgt dem Ziehen auch bei wenig Platz mit Today-Pane (Kartenansicht, ungruppiert, nie gezogen zuerst wie bisher; GitHub #75)", list_splitter_drag_cards, results)
 
+    def list_edge_no_gap():
+        # GitHub #84: Listenbreite einmal gezogen (gemerkt, z. B. 400 oder 350), dann Seitenleiste ausblenden: die
+        # Listenspalte im Raster von body#paneLayout wurde 1 px breiter als die Liste selbst (z. B. 401 zu 400), zwischen
+        # Liste und Teiler schien der Grund durch, Linie | Lücke | Schatten wirkte wie eine doppelte Linie (dunkel
+        # 12 | 30 30 | 22 23). Soll: rechte Listenkante, Teiler und Mail stoßen in jedem Zustand ohne Lücke aneinander
+        # (eingeblendet, ausgeblendet, schwebend, wieder eingeblendet; gemerkte Breiten und Standard)
+        def schweben(an):
+            x = 1 if an else 900
+            m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                       {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+            return m.js('try { await bis(() => (w.__mcSideFloatState?.() == "on") == %s, "schwebt", 3000); } catch {} await ruhig(400); return w.__mcSideFloatState?.();' % ("true" if an else "false"))
+        MESS = r"""
+          const a3 = tm.currentAbout3Pane, ad = a3.document;
+          const R = e => e.getBoundingClientRect();
+          // (der Teiler ist breiter als seine 1-px-Spalte – Greifzone –, darum über die Spalten des Rasters gemessen:
+          // Listenspalte gegen die Liste, Anfang der Mail gegen Listenende plus Teilerspalte)
+          const tp = R(ad.getElementById("threadPane")), mp = R(ad.getElementById("messagePane"));
+          const raster = a3.getComputedStyle(ad.body).gridTemplateColumns, sp = raster.split(" ").map(parseFloat);
+          return { liste: +tp.width.toFixed(2), luecke: +(sp[2] - tp.width).toFixed(2), mail: +(mp.left - tp.right - sp[3]).toFixed(2),
+                   raster, aus: w.gSpacesToolbar.isHidden };"""
+        m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); await groesse(1500, 900, 1000);
+          const PREF = "extensions.mailcards.listWidth";
+          w.__mcPrev84 = { list: Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getIntPref(PREF) : 0,
+                           msg: a3.document.getElementById("messagePaneSplitter").width };
+          if (w.gSpacesToolbar.isHidden || a3.paneLayout?.folderPaneSplitter?.isCollapsed) { await w.__mcColumnMigrate(false, false); await ruhig(800); }
+          return 1;""")
+        res, bad = {}, []
+        try:
+            for breite in (400, 350, 333, 0):
+                m.js(r"""
+                  const a3 = tm.currentAbout3Pane, PREF = "extensions.mailcards.listWidth", want = %d;
+                  const tp = a3.document.getElementById("threadPane"), mp = a3.document.getElementById("messagePane");
+                  const sp = a3.document.getElementById("messagePaneSplitter");
+                  if (want) {
+                    // 333 wie nach dem Ziehen (Thunderbird hat der Mail den Rest gegeben, die Breite ist gemerkt); 400 und 350
+                    // nur gemerkt wie beim Nachstellen am 10.12.2026 (dort blieb die Lücke nach dem ersten Ausblenden stehen)
+                    if (want == 333) sp.width = Math.round(tp.getBoundingClientRect().width + mp.getBoundingClientRect().width - want);
+                    Services.prefs.setIntPref(PREF, want);
+                  } else { Services.prefs.clearUserPref(PREF); sp.width = 300; }
+                  await ruhig(800); return 1;""" % breite)
+                name = str(breite or "Standard")
+                res[name] = {"ein": m.js(MESS)}
+                m.js(r"""d.getElementById("spacesPinnedButton").click();
+                  await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(800); return 1;""")
+                res[name]["aus"] = m.js(MESS)
+                if breite == 400:
+                    st = schweben(True)
+                    res[name]["schwebend"] = dict(m.js(MESS), state=st)
+                    schweben(False)
+                m.js(r"""d.getElementById("spacesPinnedButton").click();
+                  await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(800); return 1;""")
+                res[name]["wieder"] = m.js(MESS)
+                for zustand, v in res[name].items():
+                    # (Ränder auf halbe Pixel gerundet: Bruchteile unter 0,5 px sind keine sichtbare Lücke)
+                    if abs(v["luecke"]) >= 0.5 or abs(v["mail"]) >= 0.5:
+                        bad.append(f"{name} {zustand}: Listenspalte breiter als die Liste um {v['luecke']} px, Lücke vor der Mail {v['mail']} px, Raster {v['raster']}")
+                    if zustand == "aus" and not v["aus"]:
+                        bad.append(f"{name}: Seitenleiste nicht ausgeblendet")
+                    if zustand == "schwebend" and v.get("state") != "on":
+                        bad.append(f"{name}: Seitenleiste schwebt nicht ({v.get('state')})")
+        finally:
+            m.js(r"""
+              const a3 = tm.currentAbout3Pane, p = w.__mcPrev84 || {};
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                try { await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste da", 3000); } catch {} }
+              if (p.list) Services.prefs.setIntPref("extensions.mailcards.listWidth", p.list); else Services.prefs.clearUserPref("extensions.mailcards.listWidth");
+              if (p.msg) a3.document.getElementById("messagePaneSplitter").width = p.msg;
+              await ruhig(800); return 1;""")
+        return not bad, ("; ".join(bad) + " | " if bad else "") + f"{res}"
+    check("Mailansicht: Mailliste, Trennlinie und Mail ohne Lücke dazwischen, auch mit gezogener Listenbreite bei ausgeblendeter und schwebender Seitenleiste (keine doppelte Linie; GitHub #84)", list_edge_no_gap, results)
+
     def toolbar_wider_list():
         # Mailliste breiter ziehen (Today-Pane offen): weichen Pillen, dann nur so viele, wie nötig – die zuletzt ausgeblendete
         # Pille hätte neben der Suche keinen Platz mehr (sie weichen streng der Reihe nach und immer ganz, siehe SQUEEZE_PILLS)

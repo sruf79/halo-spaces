@@ -9,6 +9,13 @@
 # gelöscht wird dann nichts. Jede Löschung steht im Bericht (<datum>-sparmodus-arbeit.md) und im Protokoll. Ordner der
 # Bildaufträge (D2, ~/halo-aufgaben/bilder) und alles, was nicht genau rundgang-<JJJJ>-<MM>-<TT>-<Commit> heißt, bleibt.
 # An neon geht genau eine Zeile (Anzahl der Abweichungen und Ordner; Bedingung 6), nie aufs iPhone.
+# Bildvergleich (Termin „Sparmodus-Arbeit in den Lücken“, ERGÄNZUNG director 8.12.2026, Inhalt 2): nach einem fertigen
+# Rundgang vergleicht tests/bildvergleich.py jedes Bild mit den Vergleichsbildern des letzten Release (neuester Ordner
+# ~/halo-nacht/vergleich-<Version>/ mit Status fertig) → VERGLEICH.md, vergleich.json und markierte Bilder (vergleich/)
+# im Rundgang-Ordner, Zahlen in Bericht, Zeile an neon und LIES-MICH. Mit D1_ART=basis nimmt das Skript stattdessen die
+# Vergleichsbilder selbst auf (<Ordner> = vergleich-<Version>, <Commit> = Release-Commit; gestartet von sparmodus-arbeit.zsh):
+# kein Vergleich, keine Löschung von rundgang-*-Ordnern; nach fertiger Aufnahme bleiben nur die 2 neuesten
+# vergleich-<Version>-Ordner (jede Löschung im Bericht).
 # Zum Proben: HALO_NACHT_DIR, HALO_JETZT (nur Tag und Uhrzeit der Berichtszeilen), HALO_D1_TOUR (Befehl statt Bau und
 # ui_tour.py; bekommt <Ordner> <hell|dunkel> <Quelle>), HALO_D1_BEHALTEN (3), HALO_PUSH_TROCKEN=1.
 emulate -L zsh
@@ -29,16 +36,18 @@ HILFEN=$HIER/lauf-hilfen.zsh; [[ -r $HILFEN ]] || HILFEN=$REPO/tests/lauf-hilfen
 source $HILFEN
 TSV=$N/$TAG-sparmodus-arbeit.tsv MD=$N/$TAG-sparmodus-arbeit.md LAUFEND=$N/sparmodus-arbeit.txt LOCK=$N/rundgang-d1.lock
 BEHALTEN=${HALO_D1_BEHALTEN:-3}
+ART=${D1_ART:-rundgang}   # rundgang | basis (Vergleichsbilder des letzten Release)
 PORT=2857
 hm() { if [[ -n $HALO_JETZT ]]; then print ${HALO_JETZT[12,16]}; else date +%H:%M; fi }
-slog() { log "Sparmodus-Arbeit: Rundgang D1: $*" }
-md() { print -r -- "- $(hm) Rundgang D1: $*" >> $MD }
+if [[ $ART == basis ]]; then TITEL="Vergleichsbilder ${OUT:t}"; else TITEL="Rundgang D1"; fi
+slog() { log "Sparmodus-Arbeit: $TITEL: $*" }
+md() { print -r -- "- $(hm) $TITEL: $*" >> $MD }
 zeile() { print -r -- "$(hm)	$1	$2	$3	$4	$5	${6//$'\t'/ }" >> $TSV }
 
 if [[ -e $LOCK ]] && kill -0 $(<$LOCK) 2>/dev/null; then slog "läuft schon (PID $(<$LOCK)) – nichts"; exit 0; fi
 if [[ -e $OUT ]]; then   # nie über Bestehendes (Bedingung 3)
   slog "Ordner $OUT gibt es schon – nichts aufgenommen"; md "Fehler: Ordner ${OUT/#$HOME/~} gibt es schon, nichts aufgenommen"
-  zeile ergebnis d1 0 fehler d1 "Ordner gibt es schon"; exit 1
+  zeile ergebnis ${${ART:#rundgang}:-d1} 0 fehler d1 "Ordner gibt es schon"; exit 1
 fi
 print $$ > $LOCK
 SRC=$(mktemp -d -t halo-d1) || exit 1
@@ -46,7 +55,7 @@ WACHE=
 aufraeumen() {
   [[ -n $WACHE ]] && kill $WACHE 2>/dev/null
   rm -rf $SRC; rm -f $LOCK
-  [[ $(awk '{print $1}' $LAUFEND 2>/dev/null) == rundgang ]] && rm -f $LAUFEND
+  [[ $(awk '{print $1}' $LAUFEND 2>/dev/null) == (rundgang|basis) ]] && rm -f $LAUFEND
 }
 trap aufraeumen EXIT
 trap 'exit 1' INT TERM
@@ -119,9 +128,46 @@ EOF
 BILDER=${ZAHLEN%% *} ABW=${ZAHLEN##* }
 KURZ=${OUT/#$HOME/~}
 
+# Bildvergleich gegen die Vergleichsbilder des letzten Release (nur fertiger Rundgang, nicht bei der Aufnahme der Basis)
+VGL=
+if [[ $STATUS == fertig && $ART == rundgang ]]; then
+  REF=$(python3 -I -c '
+import glob, os, re, sys
+ok = []
+for d in glob.glob(os.path.join(sys.argv[1], "vergleich-*")):
+    m = re.fullmatch(r"vergleich-(\d+)\.(\d+)\.(\d+)", os.path.basename(d))
+    try: fertig = any(l.startswith("Status: fertig") for l in open(os.path.join(d, "LIES-MICH.md"), encoding="utf-8"))
+    except OSError: fertig = False
+    if m and fertig: ok.append((tuple(map(int, m.groups())), d))
+print(max(ok)[1] if ok else "")' $N)
+  if [[ -z $REF ]]; then
+    VGL="kein Bildvergleich (Vergleichsbilder des letzten Release fehlen noch)"
+  elif BV=$(python3 -I $HIER/bildvergleich.py $REF $OUT 2>>$LOG) && [[ $BV == <->\ <->\ <->\ <->\ <-> ]]; then
+    bv=(${=BV})
+    VGL="Vergleich mit ${REF:t}: $bv[2] Abweichungen, $bv[3] seit Release geändert, $bv[4] fehlen, $bv[5] neu (VERGLEICH.md)"
+    print -r -- $'\n## Bildvergleich\n\n'"$VGL" >> $OUT/LIES-MICH.md
+  else
+    VGL="Bildvergleich gescheitert (bildvergleich.py, Protokoll)"
+  fi
+  md "$VGL"; slog "$VGL"
+fi
+
 # Nur nach einem fertigen Rundgang: die BEHALTEN neuesten Ordner rundgang-<Datum>-<Commit> bleiben, ältere weg
 GELOESCHT=()
-if [[ $STATUS == fertig ]]; then
+if [[ $STATUS == fertig && $ART == basis ]]; then
+  # Vergleichsbilder: nur die 2 neuesten Versionen bleiben (strenges Muster vergleich-<x>.<y>.<z>)
+  for d in $(python3 -I -c '
+import glob, os, re, sys
+v = []
+for d in glob.glob(os.path.join(sys.argv[1], "vergleich-*")):
+    m = re.fullmatch(r"vergleich-(\d+)\.(\d+)\.(\d+)", os.path.basename(d))
+    if m and os.path.isdir(d): v.append((tuple(map(int, m.groups())), d))
+print("\n".join(d for _, d in sorted(v, reverse=True)[2:]))' $N); do
+    [[ $d == $OUT || ${d:h} != ${N%/} ]] && continue
+    if rm -rf -- $d; then GELOESCHT+=(${d:t}); md "gelöscht (nur die 2 neuesten Vergleichsbilder bleiben): ${N/#$HOME/~}/${d:t}/"; slog "gelöscht: ${d:t}"
+    else md "Fehler: ${d:t} nicht gelöscht"; slog "Fehler beim Löschen: ${d:t}"; fi
+  done
+elif [[ $STATUS == fertig ]]; then
   ALLE=($N/rundgang-<1900-2999>-<01-12>-<01-31>-[0-9a-f](#c7,40)(N/On))
   for d in ${ALLE[$((BEHALTEN + 1)),-1]}; do
     [[ $d == $OUT || ${d:h} != ${N%/} ]] && continue
@@ -132,14 +178,14 @@ else
   slog "abgebrochen – nichts gelöscht"
 fi
 
-TEXT="$STATUS, ${BILDER:-0} Bilder, ${ABW:-0} Abweichungen, $MIN Min., Ordner $KURZ/${GRUND:+ ($GRUND)}"
-zeile ergebnis d1 0 $STATUS d1 "$TEXT${GELOESCHT:+; gelöscht: ${(j:, :)GELOESCHT}}"
+TEXT="$STATUS, ${BILDER:-0} Bilder, ${ABW:-0} Abweichungen, $MIN Min., Ordner $KURZ/${GRUND:+ ($GRUND)}${VGL:+; $VGL}"
+zeile ergebnis ${${ART:#rundgang}:-d1} 0 $STATUS d1 "$TEXT${GELOESCHT:+; gelöscht: ${(j:, :)GELOESCHT}}"
 md "$TEXT${STATUS:#fertig}${${STATUS:#fertig}:+ – nichts gelöscht}"
 slog "$TEXT"
 # genau eine Zeile an neon (gebündelt mit der Sparmodus-Arbeit: höchstens 3 Meldungen am Tag), nie iPhone
 if (( $(awk -F'\t' '$2 == "meldung"' $TSV 2>/dev/null | grep -c .) < 3 )); then
-  zeile meldung - 0 gesendet - "Rundgang D1 $TEXT"
-  an_neon "Sparmodus-Arbeit $TAG $(hm): Rundgang D1 $TEXT" sparmodus-arbeit >/dev/null || slog "Meldung an neon nicht zugestellt"
+  zeile meldung - 0 gesendet - "$TITEL $TEXT"
+  an_neon "Sparmodus-Arbeit $TAG $(hm): $TITEL $TEXT" sparmodus-arbeit >/dev/null || slog "Meldung an neon nicht zugestellt"
 else
   slog "Meldung an neon unterdrückt (3 heute)"
 fi

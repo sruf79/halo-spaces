@@ -4585,8 +4585,12 @@ def reading_checks(m, results):
     check("Mail: Antwort in eine ältere Konversation rückt bei Sortierung nach Stern sofort nach oben (All Inboxes und Posteingang), Auswahl und Nebensortierung bleiben", all_inboxes_arrival, results)
 
     def conversation_right_mail():
-        # GitHub #60: die Karten zeigen die gewählte Mail – auch wenn sie in einer langen Konversation weiter unten
-        # liegt und die Karten darüber erst nach dem Hinscrollen fertig laden (wachsen)
+        # GitHub #60: die Karten zeigen die Konversation der gewählten Mail (sie ist darin markiert), auch wenn sie in
+        # einer langen Konversation weiter unten liegt. Beim Öffnen steht die Ansicht trotzdem oben bei der obersten
+        # Mail, Maintainer 10.12.2026: „beim öffnen einer konversation soll immer die oberste mail innerhalb der
+        # konversation angezeigt werden, unabhängig davon in welchem folder (inbox, sent items, etc.) diese sich
+        # befindet.“ (vorher sprang die Ansicht zur gewählten Mail, etwa der im Posteingang unter eigenen Antworten
+        # aus Gesendet). Karten, die nachladen (wachsen), verschieben die Ansicht nicht
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const root = MailServices.accounts.localFoldersServer.rootFolder;
@@ -4605,7 +4609,7 @@ def reading_checks(m, results):
           }
           const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 1, "Ordner KonvRichtig", 6000); await ruhig(900);
           a3.gViewWrapper.showThreaded = true; await ruhig(500); a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(500);
-          // welche Karte steht nach dem Laden oben in der Ansicht (und ist die gewählte ganz zu sehen)
+          // welche Karte steht nach dem Laden oben in der Ansicht, welche ist gewählt
           const pick = async id => {
             a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId.startsWith(id)) ?? -1;
             const box = await until(() => a3.document.getElementById("mcConversation"), 6000);
@@ -4616,32 +4620,37 @@ def reading_checks(m, results):
             const cards = [...box.querySelectorAll(".mc-conv-card")];
             const atTop = cards.find(c => { const r = c.getBoundingClientRect(); return r.bottom > top + 40; });
             const sel = cards.find(c => c.classList.contains("mc-selected"));
-            return { id, sel: sel?.dataset.messageId.split("@")[0], top: atTop?.dataset.messageId.split("@")[0], off: sel ? Math.round(sel.getBoundingClientRect().top - top) : null };
+            return { id, sel: sel?.dataset.messageId.split("@")[0], top: atTop?.dataset.messageId.split("@")[0], scroll: box.scrollTop,
+              n: cards.length, fremd: cards.filter(c => !c.dataset.messageId.startsWith("halo-richtig-")).length };
           };
           const out = { pick: [] };
           for (const id of ["halo-richtig-1", "halo-richtig-4", "halo-richtig-2", "halo-richtig-3"]) out.pick.push(await pick(id));
           // selbst gescrollt: die Ansicht bleibt dort, die gewählte Karte holt sie nicht zurück
           const box = a3.document.getElementById("mcConversation");
-          if (box) { box.scrollTop = 0; await ruhig(800); out.user = box.scrollTop; }
-          // ebenso, wenn gerade dann noch eine Karte fertig lädt (wächst), bevor das nächste Bild kommt: vorher galt
-          // das Scrollen des Nutzers als Wachsen, die Ansicht sprang zur gewählten Karte zurück (unter Linux ESR in
-          // der CI rot, user 1432; am Mac wachsen die Karten bis 535 ms nach der Auswahl, auf langsamen Rechnern später)
+          if (box) { box.scrollTop = 600; const want = box.scrollTop; await ruhig(800); out.user = { want, after: box.scrollTop }; }
+          // ebenso, wenn gerade dann noch eine Karte fertig lädt (wächst): die Ansicht bleibt oben bzw. dort, wohin der
+          // Nutzer gescrollt hat (am Mac wachsen die Karten bis 535 ms nach der Auswahl, auf langsamen Rechnern später)
           const again = await pick("halo-richtig-2");
           const box2 = a3.document.getElementById("mcConversation");
           const late = box2 && [...box2.querySelectorAll(".mc-conv-browser")].at(-1);
           if (late && again.sel == "halo-richtig-2") {
-            const pinned = box2.scrollTop;
-            late.style.height = `${parseFloat(late.style.height) + 60}px`; box2.scrollTop = 0;
-            await ruhig(800); out.userLoading = { pinned, after: box2.scrollTop };
+            late.style.height = `${parseFloat(late.style.height) + 60}px`;
+            await ruhig(800); const open = box2.scrollTop;
+            box2.scrollTop = 500; const want = box2.scrollTop;
+            late.style.height = `${parseFloat(late.style.height) + 60}px`;
+            await ruhig(800); out.userLoading = { open, want, after: box2.scrollTop };
           }
           a3.threadTree.selectedIndex = -1; await ruhig(300);
           return out;""")
         p = res.get("pick") or []
         ul = res.get("userLoading") or {}
-        ok = (len(p) == 4 and all(x.get("sel") == x["id"] and x.get("top") == x["id"] and x.get("off") is not None and -40 <= x["off"] <= 120 for x in p)
-              and res.get("user") == 0 and (ul.get("pinned") or 0) > 500 and ul.get("after") == 0)
+        u = res.get("user") or {}
+        ok = (len(p) == 4 and all(x.get("sel") == x["id"] and x.get("top") == "halo-richtig-4" and x.get("scroll", 99) <= 2
+                                  and x.get("n") == 4 and x.get("fremd") == 0 for x in p)
+              and (u.get("want") or 0) > 300 and abs(u.get("after", 0) - u["want"]) <= 2
+              and ul.get("open", 99) <= 2 and (ul.get("want") or 0) > 300 and abs(ul.get("after", 0) - ul["want"]) <= 2)
         return ok, f"{res}"
-    check("Leseansicht: Konversation zeigt immer die gewählte Mail (GitHub #60)", conversation_right_mail, results)
+    check("Leseansicht: Konversation zeigt die gewählte Mail, beim Öffnen oben die oberste Mail (GitHub #60)", conversation_right_mail, results)
 
     def conversation_tb_view_off():
         # Thunderbird (ab 15x) hat eine eigene Konversationsansicht hinter mail.thread.conversation.enabled

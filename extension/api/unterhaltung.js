@@ -329,10 +329,11 @@ class ConversationCards {
       }
     }, { root: box, rootMargin: "800px 0px" });
     cards.forEach(card => this.observer.observe(card));
-    const sel = cards.find(c => c.classList.contains("mc-selected"));
-    if (sel && sel != cards[0]) {
-      this.keepInView(box, sel);
-    }
+    // beim Öffnen steht die Ansicht oben bei der obersten Mail, auch wenn die
+    // in der Liste gewählte Mail weiter unten liegt (z. B. Posteingang, die
+    // neueren Antworten in Gesendet) – Maintainer 10.12.2026. Vorher richtete
+    // keepInView die gewählte Karte oben aus (GitHub #60); #60 war die falsche
+    // Konversation, das sichert fromGloda über die Message-ID
   }
 
   // Karte einer Mail (noch leer, loadCard füllt sie); eigene Mail: in einem
@@ -414,55 +415,6 @@ class ConversationCards {
     }).catch(e => log("conversation arrived error", e));
   }
 
-  // gewählte Karte oben halten, bis der Nutzer selbst scrollt: die Karten
-  // darüber sind beim ersten Scrollen noch leer und wachsen erst beim Laden –
-  // vorher blieb die Ansicht oben stehen und zeigte die neueste Mail statt
-  // der gewählten (GitHub #60)
-  keepInView(box, card) {
-    const win = this.win;
-    let expected = null, height = 0;
-    const align = () => {
-      if (this.box != box || !card.isConnected) {
-        stop();
-        return;
-      }
-      card.scrollIntoView({ block: "start" });
-      expected = box.scrollTop;
-      height = box.scrollHeight;
-    };
-    // Scrollen an eine andere Stelle als die zuletzt gesetzte kommt vom Nutzer –
-    // dann nicht mehr eingreifen. Solange die Karte gehalten wird, führt
-    // Thunderbird die Scrollposition beim Wachsen der Karten nicht selbst nach
-    // (overflow-anchor), damit jede fremde Position eindeutig der Nutzer ist.
-    // Vorher entschied der Vergleich der Gesamthöhe: wuchs zwischen dem Scrollen
-    // des Nutzers und dem nächsten Bild eine noch ladende Karte, galt sein
-    // Scrollen als Wachsen und die Ansicht sprang zur gewählten Karte zurück.
-    // Ausnahme: der Inhalt ist kürzer geworden, die Ansicht steht am Ende an
-    const onScroll = () => {
-      if (expected == null || Math.abs(box.scrollTop - expected) <= 2) {
-        return;
-      }
-      if (box.scrollHeight < height && box.scrollTop >= box.scrollHeight - box.clientHeight - 2) {
-        return;
-      }
-      stop();
-    };
-    const resize = new win.ResizeObserver(() => align());
-    const stop = () => {
-      resize.disconnect();
-      box.removeEventListener("scroll", onScroll);
-      box.style.overflowAnchor = "";
-    };
-    this.keepStop?.();
-    this.keepStop = stop;
-    box.style.overflowAnchor = "none";
-    for (const c of box.querySelectorAll(".mc-conv-card")) {
-      resize.observe(c);
-    }
-    box.addEventListener("scroll", onScroll, { passive: true });
-    win.requestAnimationFrame(align);
-  }
-
   // Mehrere Mails markiert: wie Apple Mail die oberste (erste in der Liste)
   // als Karte, dahinter je nach Anzahl ein bis drei leere Blätter als Stapel –
   // statt Thunderbirds Zusammenfassung („4 conversations“ mit Liste). Keine
@@ -509,8 +461,6 @@ class ConversationCards {
     if (!card?.isConnected || card.classList.contains("mc-selected")) {
       return;
     }
-    // andere Karte angeklickt: nicht mehr zur zuerst gewählten zurückspringen
-    this.keepStop?.();
     for (const c of card.parentNode.querySelectorAll(".mc-conv-card.mc-selected")) {
       c.classList.remove("mc-selected");
     }

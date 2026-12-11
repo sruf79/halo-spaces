@@ -941,6 +941,54 @@ class LogoCache {
 // Absenderbilder
 // ---------------------------------------------------------------------------
 
+// Logo, das selbst eine gefüllte Kachel mit runden Ecken ist (Beispiel: dunkle Kachel mit Streifen unten): misst
+// den Eckradius ρ als Anteil der Kantenlänge (über die Diagonale vom Eck nach innen: dort trifft sie den Bogen
+// bei r·(1 − 1/√2)) und die Füllung der Fläche. `fest(x, y)` sagt, ob ein Bildpunkt zum Logo gehört. Liefert
+// null, wenn es keine Kachel mit runden Ecken ist (Favicon ohne Fläche, Foto, Scheibe, eckige Kachel).
+function kachelMessen(fest, minX, minY, maxX, maxY) {
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+  const kante = Math.max(bw, bh);
+  if (Math.min(bw, bh) < kante * 0.9) {
+    return null;
+  }
+  let voll = 0;
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      if (fest(x, y)) {
+        voll++;
+      }
+    }
+  }
+  const fuellung = voll / (bw * bh);
+  // Kantenmitten müssen belegt sein (Fläche reicht bis an die Begrenzung)
+  const cx = Math.round((minX + maxX) / 2);
+  const cy = Math.round((minY + maxY) / 2);
+  if (![[cx, minY], [cx, maxY], [minX, cy], [maxX, cy]].every(([x, y]) => fest(x, y))) {
+    return null;
+  }
+  const ecken = [[minX, minY, 1, 1], [maxX, minY, -1, 1], [minX, maxY, 1, -1], [maxX, maxY, -1, -1]];
+  let summe = 0;
+  for (const [x0, y0, dx, dy] of ecken) {
+    let t = 0;
+    while (t < kante / 2 && !fest(x0 + dx * t, y0 + dy * t)) {
+      t++;
+    }
+    summe += t;
+  }
+  const rho = Math.min(0.5, (summe / 4) / (1 - Math.SQRT1_2) / kante);
+  if (rho < 0.05 || rho > 0.4 || fuellung < 0.88) {
+    return null;
+  }
+  return { rho, fuellung };
+}
+
+// Anteil der Kreisbreite, den eine Kachel mit Eckradius ρ einnehmen darf, damit ihre runden Ecken gerade den
+// Kreisrand berühren: Kante = Kreis / (√2 − 2ρ(√2 − 1)), höchstens 100 %
+function kachelAnteil(rho) {
+  return Math.min(1, 1 / (Math.SQRT2 - 2 * rho * (Math.SQRT2 - 1)));
+}
+
 class AvatarResolver {
   constructor(getWindow) {
     this.getWindow = getWindow;
@@ -1103,8 +1151,16 @@ class AvatarResolver {
           disc = [0, 1, 2].map(k => Math.round(pts.reduce((t, c) => t + c[k], 0) / 4));
         }
       }
-      // Motiv auf ca. 69 % der Kantenlänge – passt auch diagonal in den Kreis
-      const side = Math.max(bw, bh) * (disc ? 1 : 1.45);
+      // Kachel mit runden Ecken (Eckradius gemessen): so groß, dass die Ecken gerade den Kreisrand berühren (bei
+      // ρ 0,22 ca. 81 %); sonst Motiv auf ca. 69 % der Kantenlänge – passt auch diagonal in den Kreis
+      const mask = (x, y) => {
+        const i = (Math.min(N - 1, Math.max(0, Math.round(y))) * N + Math.min(N - 1, Math.max(0, Math.round(x)))) * 4;
+        return opaque
+          ? data[i + 3] > 24 && Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]) > 48
+          : data[i + 3] > 24;
+      };
+      const tile = disc ? null : kachelMessen(mask, minX, minY, maxX, maxY);
+      const side = Math.max(bw, bh) / (tile ? kachelAnteil(tile.rho) : disc ? 1 : 1 / 1.45);
       const out = win.document.createElementNS(XHTML, "canvas");
       out.width = out.height = N;
       const octx = out.getContext("2d");
@@ -1191,14 +1247,19 @@ class AvatarResolver {
     if (cached?.source == "BIMI" && cached.n !== 3) {
       cached = undefined;
     }
+    // Website-Logos bis 3.45 (n: 2) sind schon zugeschnitten, das Original ist verloren: einmal neu holen, damit
+    // Kachel-Logos mit runden Ecken größer in den Kreis kommen (n: 4)
+    if (cached && cached.source != "BIMI" && cached.src && cached.n === 2) {
+      cached = undefined;
+    }
     if (cached) {
       if (!cached.src) {
         return null;
       }
-      if (cached.n !== 2 && cached.source != "BIMI") {
+      if (cached.n !== 4 && cached.source != "BIMI") {
         // Logo aus einer älteren Version: einmalig zuschneiden und merken
         const src = await this.normalize(cached.src);
-        this.cache.set(key, { src, small: false, n: 2, source: cached.source });
+        this.cache.set(key, { src, small: false, n: 4, source: cached.source });
         return { src, small: false, source: cached.source };
       }
       return { src: cached.src, small: false, source: cached.source };
@@ -1226,7 +1287,7 @@ class AvatarResolver {
         if (found?.source == "BIMI") {
           found = { src: found.src, small: false, n: 3, source: "BIMI" };
         } else if (found) {
-          found = { src: await this.normalize(found.src), small: false, n: 2, source: found.source };
+          found = { src: await this.normalize(found.src), small: false, n: 4, source: found.source };
         }
         if (found || fetchTimeouts == timeoutsBefore) {
           this.cache.set(key, found || { src: null, v: 2 });

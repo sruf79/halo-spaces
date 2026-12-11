@@ -33463,6 +33463,66 @@ Neu
         return ok, f"{res}"
     check("Absenderbilder: Website-Icon mit eigener Scheibe füllt den Profilkreis (kein weißer Ring)", site_icon_disc, results)
 
+    def tile_logo_bigger():
+        # Absenderbild (Variante A): Logo, das selbst eine Kachel mit runden Ecken ist (dunkle Kachel mit andersfarbigem
+        # Streifen unten, erfunden), kommt so groß in den Kreis, dass die Ecken den Kreisrand berühren (ρ 0,22: ca. 81 %
+        # statt 69 %, ohne breiten weißen Ring). Alles andere bleibt wie bisher: eckige Kachel, Zeichen ohne Fläche,
+        # Scheibe mit Streifen, Foto. Neu zugeschnitten wird über n: 2 → n: 4 (gespeicherte Logos).
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          return JSON.parse(await Cu.evalInSandbox(`(async () => {
+            const svg = body => "data:image/svg+xml;charset=utf-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 100 100">' + body + '</svg>');
+            const FAELLE = {
+              kachel: svg('<defs><clipPath id="c"><rect x="10" y="10" width="80" height="80" rx="17.6"/></clipPath></defs><g clip-path="url(#c)"><rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="78" width="80" height="12" fill="#2a6df4"/></g><circle cx="50" cy="44" r="14" fill="#eee"/>'),
+              eckig: svg('<rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="78" width="80" height="12" fill="#2a6df4"/><circle cx="50" cy="44" r="14" fill="#eee"/>'),
+              zeichen: svg('<circle cx="50" cy="50" r="20" fill="#e33"/><rect x="45" y="30" width="10" height="40" fill="#111"/>'),
+              scheibe: svg('<defs><clipPath id="c"><circle cx="50" cy="50" r="40"/></clipPath></defs><g clip-path="url(#c)"><rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="68" width="80" height="22" fill="#2a6df4"/></g>'),
+              foto: svg('<rect width="50" height="50" fill="#d33"/><rect x="50" width="50" height="50" fill="#3d3"/><rect y="50" width="50" height="50" fill="#33d"/><rect x="50" y="50" width="50" height="50" fill="#dd3"/>'),
+            };
+            const win = Services.wm.getMostRecentWindow("mail:3pane");
+            const ar = new AvatarResolver(() => win);
+            const out = {};
+            for (const [name, src] of Object.entries(FAELLE)) {
+              const neu = await ar.normalize(src);
+              const img = new win.Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = neu; });
+              const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = c.height = 100;
+              const ctx = c.getContext("2d"); ctx.drawImage(img, 0, 0, 100, 100);
+              const px = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3));
+              // 12 %% unter dem oberen Rand: Kachel (ca. 9 %% Rand) schon da, Motiv auf 69 %% (15,5 %% Rand) noch nicht
+              out[name] = { oben12: px(50, 12), oben6: px(50, 6), unveraendert: neu == src };
+            }
+            // gespeichertes Logo aus 3.45 (n: 2, zugeschnitten): einmal neu holen; mit n: 4 aus dem Speicher
+            const stored = {};
+            ar.cache = { loaded: Promise.resolve(), get: k => stored[k], set: (k, v) => { stored[k] = v; } };
+            let geholt = 0;
+            ar.bimi = async () => null;
+            ar.siteIcon = async () => { geholt++; return { src: FAELLE.kachel, small: false, source: "Website" }; };
+            stored["halo-alt.example"] = { src: "data:image/png;base64,AAAA", small: false, n: 2, source: "Website", t: Date.now() };
+            await ar.domainLogo("halo-alt.example", "halo-alt.example");
+            out.neuGeholt = geholt == 1 && stored["halo-alt.example"].n == 4;
+            await ar.domainLogo("halo-alt.example", "halo-alt.example");
+            out.dannSpeicher = geholt == 1;
+            return JSON.stringify(out);
+          })()`, g));''' % ADDON_ID)
+        dunkel = lambda c: sum(c) < 250
+        weiss = lambda c: min(c) > 235
+        k, e, z, s, f = (res.get(n) or {} for n in ("kachel", "eckig", "zeichen", "scheibe", "foto"))
+        bad = []
+        if not (k and dunkel(k["oben12"]) and weiss(k["oben6"])):
+            bad.append(f"Kachel mit runden Ecken nicht auf ca. 81 % vergrößert {k}")
+        for name, v in (("eckige Kachel", e), ("Zeichen ohne Fläche", z)):
+            if not (v and weiss(v["oben12"]) and not v["unveraendert"]):
+                bad.append(f"{name} nicht wie bisher (69 %) {v}")
+        if not (s and weiss(s["oben6"])):
+            bad.append(f"Scheibe mit Streifen verändert {s}")
+        if not (f and f["unveraendert"]):
+            bad.append(f"Foto verändert {f}")
+        if not (res.get("neuGeholt") and res.get("dannSpeicher")):
+            bad.append("gespeichertes Logo (n: 2) nicht einmal neu geholt")
+        return not bad, ("; ".join(bad) + " | " if bad else "") + f"{res}"
+    check("Absenderbilder: Logo, das selbst eine Kachel mit runden Ecken ist, kommt größer in den Kreis (Ecken berühren den Rand), alles andere unverändert, gespeicherte Logos werden neu zugeschnitten (Variante A)", tile_logo_bigger, results)
+
     def net_guard():
         # Absenderbilder kommen von Adressen, die der Absender bestimmt (BIMI,
         # Startseite): eine Umleitung ins lokale Netz darf gar nicht erst

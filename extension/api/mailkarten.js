@@ -865,6 +865,26 @@ class EnhancerMailkarten {
       clearTimeout(timer);
       timer = setTimeout(run, ms);
     };
+    // Den Kalender selbst gleich anlegen, die Geburtstage erst nach 9 s: im frischen Profil ist Thunderbirds „Home“
+    // ausgeschaltet, ohne eingeschalteten Kalender gilt der Kalender als deaktiviert (calendar-deactivated) und die
+    // Today-Pane ist weg. Kam „Geburtstage“ erst mit dem Abgleich, erschien sie 9 s nach dem Start und nahm einem
+    // vorher geöffneten Bereich die Breite (gemessen: Adressbuch kurz nach dem Start, Inhalt 1429 → 1148 px).
+    // Beim Start von Thunderbird läuft halo.spaces oft vor dessen Kalenderverwaltung (noch ohne Kalenderliste):
+    // dann im kurzen Takt warten, bis sie steht, höchstens bis zum Abgleich
+    let earlyTimer = null;
+    const early = (tries = 0) => {
+      try {
+        const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+        if (cal.manager.wrappedJSObject?.mCache) {
+          this.birthdayCalendar();
+        } else if (tries < 85) {
+          earlyTimer = setTimeout(() => early(tries + 1), 100);
+        }
+      } catch (e) {
+        log("birthdays calendar error", e);
+      }
+    };
+    early();
     schedule(9000);
     const topics = ["addrbook-contact-created", "addrbook-contact-updated", "addrbook-contact-deleted", "addrbook-directory-created", "addrbook-directory-deleted"];
     const obs = { observe: () => schedule() };
@@ -916,6 +936,7 @@ class EnhancerMailkarten {
     AddonManager.addAddonListener(addonListener);
     this.restorers.push(() => {
       clearTimeout(timer);
+      clearTimeout(earlyTimer);
       for (const topic of topics) {
         Services.obs.removeObserver(obs, topic);
       }
@@ -946,6 +967,22 @@ class EnhancerMailkarten {
       log("birthdays remove error", e);
     }
     Services.prefs.clearUserPref(BDAY_CAL_PREF);
+  }
+
+  // Kalender „Geburtstage“ – wie bei Apple immer vorhanden (auch ohne
+  // Geburtstage), damit er sich in der Kalenderliste ein- und ausblenden lässt
+  birthdayCalendar() {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    let calendar = cal.manager.getCalendarById(Services.prefs.getStringPref(BDAY_CAL_PREF, ""));
+    if (!calendar) {
+      calendar = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://"));
+      calendar.name = tr("Birthdays");
+      calendar.setProperty("color", "#FF2D55");
+      calendar.setProperty("suppressAlarms", true);
+      cal.manager.registerCalendar(calendar);
+      Services.prefs.setStringPref(BDAY_CAL_PREF, calendar.id);
+    }
+    return calendar;
   }
 
   async syncBirthdays() {
@@ -999,17 +1036,7 @@ class EnhancerMailkarten {
         }
       }
     }
-    // wie bei Apple immer vorhanden (auch ohne Geburtstage), damit er sich
-    // in der Kalenderliste ein- und ausblenden lässt
-    let calendar = cal.manager.getCalendarById(Services.prefs.getStringPref(BDAY_CAL_PREF, ""));
-    if (!calendar) {
-      calendar = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://"));
-      calendar.name = tr("Birthdays");
-      calendar.setProperty("color", "#FF2D55");
-      calendar.setProperty("suppressAlarms", true);
-      cal.manager.registerCalendar(calendar);
-      Services.prefs.setStringPref(BDAY_CAL_PREF, calendar.id);
-    }
+    const calendar = this.birthdayCalendar();
     if (hide) {
       // wie das Häkchen: aus der sichtbaren Kalendersammlung jedes Fensters nehmen
       for (const win of Services.wm.getEnumerator("mail:3pane")) {

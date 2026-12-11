@@ -256,6 +256,16 @@ def lock_pid():
         return None
 
 
+def lock_zweck():
+    """Zweck der lebenden Sperre (dritte Angabe der Sperrdatei, z. B. „lauf“ für einen Lauf mit --vm), sonst None."""
+    if lock_pid() is None:
+        return None
+    try:
+        return open(VM_LOCK).read().split()[3]
+    except (OSError, IndexError):
+        return None
+
+
 def lock_nehmen(zweck, pid=None):
     """Nimmt die Sperre atomar: fertige Datei anlegen, dann os.link (scheitert, wenn die Sperre schon da ist; ein
     Leser sieht nie eine halb geschriebene Datei). Eine verwaiste Sperre (Prozess tot) wird ersetzt. True bei Erfolg."""

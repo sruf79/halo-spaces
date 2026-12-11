@@ -1055,16 +1055,39 @@ def vm_theme(vm, values=None):
         vm_exec(vm, "reg", "add", THEME_KEY, "/v", n, "/t", "REG_DWORD", "/d", str(values[n]), "/f")
 
 
+def doppel_probe(env=None):
+    """Probeschalter HALO_DOPPEL_PROBE=1 (Plan Prüfzeit Nr. 11): ein von Hand gestarteter Lauf wartet nicht auf die
+    andere Plattform (Mac und Windows gleichzeitig). In der CI wirkt der Schalter nie (GITHUB_ACTIONS/GITHUB_RUN_ID)."""
+    env = os.environ if env is None else env
+    return env.get("HALO_DOPPEL_PROBE") == "1" and not env.get("GITHUB_ACTIONS") and not env.get("GITHUB_RUN_ID")
+
+
+def mac_lauf_sperrt(probe, sperre_da, sperre_zweck):
+    """Muss ein Mac-Lauf warten? Ohne Probe: sobald die VM-Sperre liegt. Mit Probe nicht, wenn sie zu einem Lauf in
+    der Windows-VM gehört (Zweck „lauf“); Wartung und alles andere sperren weiter."""
+    return bool(sperre_da) and not (probe and sperre_zweck == "lauf")
+
+
+def vm_lauf_sperrt(probe, mac_laeuft):
+    """Muss ein Lauf mit --vm wegen eines Test-Thunderbirds auf dem Mac warten? Nicht mit Probe."""
+    return bool(mac_laeuft) and not probe
+
+
 def wait_turn(mine):
-    """Wartet, bis kein Lauf der anderen Plattform mehr läuft (höchstens eine Stunde)."""
+    """Wartet, bis kein Lauf der anderen Plattform mehr läuft (höchstens eine Stunde). Mit HALO_DOPPEL_PROBE=1 (nur
+    von Hand, doppel_probe) entfällt das Warten auf die andere Plattform; die Sperre gegen Wartung bleibt."""
+    probe = doppel_probe()
+
     def busy():
-        if mine == "vm" and subprocess.run(["pgrep", "-f", "--", "-profile .*/halo-test-"], capture_output=True).returncode == 0:
+        if mine == "vm" and vm_lauf_sperrt(probe, subprocess.run(["pgrep", "-f", "--", "-profile .*/halo-test-"], capture_output=True).returncode == 0):
             if vmf:
                 vmf.lauf_warten_ende()  # wartet auf den Mac, nicht auf die Sperre: keine VM übernehmen
             return True  # Test-Thunderbird auf dem Mac
         # Lauf in der VM bzw. Wartung (vm_frisch.py); ein Lauf in der VM nimmt die Sperre dabei gleich atomar und
         # meldet sich als wartend (übernimmt dann die laufende VM, statt dass die Wartung sie herunterfährt)
-        return not vmf.lauf_lock_nehmen() if mine == "vm" else vmf.lock_pid() is not None
+        if mine == "vm":
+            return not vmf.lauf_lock_nehmen()
+        return mac_lauf_sperrt(probe, vmf.lock_pid() is not None, vmf.lock_zweck())
     end, said = time.time() + 3600, False
     while busy():
         if time.time() > end:

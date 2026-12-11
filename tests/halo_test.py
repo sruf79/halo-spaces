@@ -16537,6 +16537,61 @@ def run_checks(m, version, profile, results):
         return not res.get("missing"), f"{res}"
     check("Selektor-Wächter: die wichtigsten Elemente von Thunderbird (Hauptfenster, Mailbereich, Mailansicht, Toolbar, Adressbuch) gibt es in dieser Version", selector_guard, results)
 
+    def first_start_contacts():
+        # Erster Start mit halo.spaces (frisches Profil): Thunderbirds „Home“ ist ausgeschaltet, ohne eingeschalteten
+        # Kalender steht calendar-deactivated und die Today-Pane fehlt. halo.spaces legte „Geburtstage“ erst mit dem
+        # Abgleich 9 s nach dem Start an – ein vorher geöffnetes Adressbuch stand ohne Today-Pane da und verlor danach
+        # deren Breite (gemessen bei 1518 px: Inhalt 1429 → 1148 px, Today-Pane 0 → 280 px). Nachgestellt ohne Neustart
+        # von Thunderbird wie beim ersten Start (darum früh, solange das Profil noch fast frisch ist): Erweiterung aus,
+        # „Geburtstage“ weg, eingeschaltete Kalender aus, Erweiterung an, gleich das Adressbuch neu öffnen (Tabs zu, keine
+        # Mail dazwischen). Gemessen nach jedem gezeichneten Bild (MozAfterPaint) Adressbuchliste/Kontaktliste/
+        # Inhaltsbreite/Today-Pane, verglichen mit dem Endzustand, wenn der Kalender aktiv ist (ohne Korrektur erst nach
+        # dem Abgleich, darum bis 11 s; je Schritt ein eigener Aufruf: ein Skript darf höchstens 30 s laufen)
+        pre = r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const P = "extensions.mailcards.birthdayCalendarId", tp = d.getElementById("today-pane-panel");
+          const snap = () => { const info = tm.currentTabInfo, b = info?.mode?.name == "addressBookTab" && info.browser?.contentDocument;
+            const r = b?.getElementById("cardsPane")?.getBoundingClientRect();
+            return r?.width > 0 ? [b.getElementById("booksPane").getBoundingClientRect().width, r.width, b.documentElement.clientWidth,
+                                   tp.getBoundingClientRect().width].map(Math.round).join("/") : null; };""" % ADDON_ID
+        res = m.js(pre + r"""
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await toMail();
+          Cu.evalInSandbox("enhancer", g).stop();
+          const bc = cal.manager.getCalendarById(Services.prefs.getStringPref(P, ""));
+          if (bc) cal.manager.unregisterCalendar(bc);
+          Services.prefs.clearUserPref(P);
+          const off = cal.manager.getCalendars().filter(c => !c.getProperty("disabled"));
+          for (const c of off) c.setProperty("disabled", true);
+          w.__haloAbOff = off;
+          const out = { off: off.map(c => c.name), deact0: d.documentElement.hasAttribute("calendar-deactivated") };
+          Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
+          const owner = Cu.evalInSandbox("HOOK_OWNER", g);
+          await until(() => d.getElementById("mcTodayToggle")?.__mcOwner === owner, 8000); await ruhig(300);
+          const frames = [], t0 = performance.now();
+          const onPaint = () => { const s = snap(); if (s) frames.push([Math.round(performance.now() - t0), s]); };
+          w.addEventListener("MozAfterPaint", onPaint);
+          try { d.getElementById("addressBookButton").click(); await wait(700); } finally { w.removeEventListener("MozAfterPaint", onPaint); }
+          out.frames = frames;
+          return out;""")
+        res.update(m.js(pre + r"""
+          const active = !!(await until(() => !d.documentElement.hasAttribute("calendar-deactivated"), 11000)); await ruhig(800);
+          return { active, end: snap(), bday: !!cal.manager.getCalendarById(Services.prefs.getStringPref(P, "")) };"""))
+        m.js(pre + r"""
+          for (const c of w.__haloAbOff || []) c.setProperty("disabled", false); delete w.__haloAbOff;
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await toMail();
+          // Geburtstage gleich eintragen (sonst erst 9 s nach dem Neustart der Erweiterung)
+          await Cu.evalInSandbox("enhancer", g).syncBirthdays().catch(() => {});
+          return 1;""")
+        frames = res.pop("frames", None) or []
+        res["n"] = len(frames)
+        res["anders"] = [f"{t} ms {s}" for t, s in frames if s != res.get("end")][:4]
+        end = (res.get("end") or "").split("/")
+        ok = (res.get("deact0") and res.get("active") and res.get("bday") and res["n"] > 0 and not res["anders"]
+              and len(end) == 4 and int(end[3]) > 0)
+        return ok, f"{res}"
+    check("Adressbuch: gleich nach dem ersten Start (frisches Profil, Kalender ausgeschaltet) vom ersten Bild an in endgültiger Breite, die Today-Pane kommt nicht nachträglich dazu und nimmt der Kontaktliste keinen Platz", first_start_contacts, results)
+
     def pst_read_guard():
         # Outlook-Datendatei (PST) öffnen: eine Datei, an der die Bibliothek scheitert, hält Thunderbird nicht mehr an
         # (vorher endlos im Hauptprozess, Absturz mit einer PST aus Office 365) – Fehler sofort, „keine PST“ von

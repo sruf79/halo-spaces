@@ -23,6 +23,7 @@ Z() { print -r -- "Text\\nAufwand: $1\\nRest" }
   e PVTI_te Bug Todo "Tests: Ablauf" "$(Z '1 · Modell: Sonnet')"; print ,
   e PVTI_x0 Bug Todo "Mail: Null" "$(Z '0 · Modell: Sonnet')"; print ,
   e PVTI_kl Bug Todo "Mail: klein" "$(Z 'klein · Modell: Sonnet')"; print ,
+  e PVTI_wa Bug Todo "Mail: wartet auf Baustein" "$(Z '1 · Modell: Sonnet · wartet auf I6FHI')"; print ,
   e PVTI_gs Bug Todo "Mail: gescheitert" "Text\\nAufwand: 1 · Modell: Sonnet\\nSparmodus-Automatik: gescheitert"
   print ']}' } > $T/b.json
 ids() { zsh $S waehlen ${1:-5} | cut -f1 | paste -sd' ' - }
@@ -37,6 +38,10 @@ pruefe "Höchstens <Anzahl>" '[[ "$(ids 2)" == "PVTI_b2 PVTI_a3" ]]'
 print "PVTI_a1 Chat: eins\n# Kommentar\nspar: x" > $T/vorrang.txt
 pruefe "Vorrang-Liste zuerst, auch vor Fehlern" '[[ "$(ids)" == "PVTI_a1 PVTI_b2 PVTI_a3" ]]'
 pruefe "Vorrang-Eintrag über der Grenze wird trotzdem nicht genommen" '[[ "$(print PVTI_a4 > $T/vorrang.txt; ids)" != PVTI_a4* ]]'
+pruefe "Zeile mit „· wartet auf <Kennung>“ wird auch bei Grenze 10 nie gewählt" '[[ "$(SPAR_MAX_AUFWAND=10 ids 20)" != *PVTI_wa* ]]'
+print -r -- "{\"items\":[$(e PVTI_w3 Bug Todo "Mail: warte drei" "$(Z '3 · Modell: Sonnet · wartet auf I6FHI')")]}" > $T/w.json
+: > $T/aufrufe
+pruefe "hochstufen behält den Zusatz „wartet auf“" 'HALO_SPAR_BOARD=$T/w.json zsh $S hochstufen PVTI_w3 && grep -q "Aufwand: 5 · Modell: Sonnet · wartet auf I6FHI" $T/aufrufe'
 # Hochstufung
 : > $T/vorrang.txt; : > $T/aufrufe
 pruefe "hochstufen: Aufwand 3 → 5 über text, Notiz mit Vermerk" 'zsh $S hochstufen PVTI_a3 && grep -q "^text PVTI_a3 " $T/aufrufe && grep -q "^Aufwand: 5 · Modell: Sonnet" $T/aufrufe && ! grep -q "^Aufwand: 3" $T/aufrufe && grep -q "^notiz PVTI_a3 Sparmodus-Automatik: gescheitert" $T/aufrufe'

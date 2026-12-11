@@ -11,13 +11,14 @@
 #                                         gescheitert“. Die Bedingungen 1 bis 5 der Sparmodus-Runde prüft danach weiter der Agent.
 #   spar-aufwand.zsh hochstufen <id>      Sparmodus-Eintrag gescheitert: Aufwand + 2 (höchstens 10) über board.sh text, Notiz mit Vermerk
 #                                         „Sparmodus-Automatik: gescheitert“; der Eintrag wird nie wieder automatisch genommen.
+#                                         Zeilen mit Zusatz „ · wartet auf <Kennung>“ (offene Abhängigkeit) werden nie automatisch genommen.
 # Zum Proben: HALO_SPAR_BOARD (JSON wie „board.sh export“ statt des Boards), HALO_SPAR_BOARD_SH (Ersatz für tests/board.sh),
 # SPAR_MAX_AUFWAND, HALO_VORRANG (Vorrang-Datei), HALO_TAGESROUTINE_CONF.
 emulate -L zsh
 HIER=${0:A:h}
 BOARD_SH=${HALO_SPAR_BOARD_SH:-$HIER/board.sh}
 MARKE="Sparmodus-Automatik: gescheitert"
-ZEILE='^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)$'
+ZEILE='^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)( · wartet auf .+)?$'
 
 grenze() {
   local g=$SPAR_MAX_AUFWAND k
@@ -39,12 +40,12 @@ case $1 in
     g=$(grenze)
     export_json | jq -r --argjson g $g --argjson n $n --arg marke $MARKE --arg z $ZEILE --arg v "$(vorrang_ids | paste -sd' ' -)" '
       def zeile: [(.body // "") | split("\n")[] | select(test($z))] | first;
-      def aufwand: zeile | capture("^Aufwand: (?<a>[0-9]+) · Modell: (?<m>[A-Za-z]+)$");
+      def aufwand: zeile | capture("^Aufwand: (?<a>[0-9]+) · Modell: (?<m>[A-Za-z]+)");
       ($v | split(" ") | map(select(. != ""))) as $vor
       | [.items[] | select(.status == "Todo"
           and (.title | test("^(Mail|Kalender|Adressbuch|Aufgaben|Chat|Einstellungen|Seitenleiste|Bausteine):"))
           and ((.body // "") | contains($marke) | not)
-          and (zeile != null) and ((aufwand.a | tonumber) <= $g) and (aufwand.m == "Sonnet"))]
+          and (zeile != null) and (zeile | test(" · wartet auf ") | not) and ((aufwand.a | tonumber) <= $g) and (aufwand.m == "Sonnet"))]
       | map(. + {a: (aufwand.a | tonumber),
                  vr: (.id as $i | ($vor | index($i)) // 1000),
                  bug: (if .typ == "Bug" then 0 else 1 end),
@@ -57,9 +58,9 @@ case $1 in
     [[ -n $body ]] || { print -u2 "Eintrag $id nicht gefunden oder ohne Text"; exit 1 }
     alt=$(print -r -- "$body" | grep -E "$ZEILE" | head -1)
     [[ -n $alt ]] || { print -u2 "Eintrag $id ohne gültige Aufwandszeile – nur Notiz"; zsh $BOARD_SH notiz $id "$MARKE (Zeile fehlte, nicht mehr automatisch)"; exit 1 }
-    a=${${alt#Aufwand: }%% *}; m=${alt##* }
+    a=${${alt#Aufwand: }%% *}; m=${${alt#*Modell: }%% *}; rest=${alt#*Modell: $m}
     neu=$(( a + 2 > 10 ? 10 : a + 2 ))
-    nz="Aufwand: $neu · Modell: $m"
+    nz="Aufwand: $neu · Modell: $m$rest"
     zsh $BOARD_SH text $id "${body//$alt/$nz}" || exit 1
     zsh $BOARD_SH notiz $id "$MARKE im Sparmodus am $(date +%F): Aufwand $a → $neu, wird nicht mehr automatisch genommen" || exit 1
     print "$id Aufwand $a -> $neu"

@@ -178,7 +178,8 @@ Stand: Ablauf wie bisher.
       begonnene Einträge (In Progress) mit fertigem, nicht übernommenem Zweig von selbst zuerst (nach Regel 0),
       auch wenn die Übergabe sie nicht nennt; höchstens eine solche Altlast je Nacht, die älteste zuerst;
       scheitert der Rebase oder die CI, bleibt der Eintrag In Progress mit Notiz und wird in der nächsten Nacht
-      nicht erneut genommen, sondern an den director gemeldet.
+      nicht erneut genommen, sondern an den director gemeldet. Die Notiz beginnt mit „Altlast gescheitert <Datum>:
+      <Grund>“; Einträge mit dieser Notiz nimmt 0b nie wieder.
    a) Bewertet wird jeder offene Eintrag (Todo, In Progress) außer: „Wartet
       auf OK“ (bleibt liegen), Einträge, die nach AGENTS.md bzw.
       docs/dauerfreigaben.md nicht der Nachtlauf macht (Stufe C/D, Entscheidung

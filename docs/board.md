@@ -186,7 +186,8 @@ Entscheidung des Maintainers vom 2.12.2026 („alles ja“, Gespräch director; 
   fertigem, nicht übernommenem Zweig von selbst zuerst (nach Regel 0), auch wenn die Übergabe sie nicht nennt;
   höchstens eine solche Altlast je Nacht, die älteste zuerst; scheitert der Rebase oder die CI, bleibt der Eintrag
   In Progress mit Notiz und wird in der nächsten Nacht nicht erneut genommen, sondern an den director gemeldet
-  (`tests/nachtlauf-auftrag.md` Schritt 1a, 0b).
+  (`tests/nachtlauf-auftrag.md` Schritt 1a, 0b). Die Notiz beginnt mit „Altlast gescheitert <Datum>: <Grund>“; Einträge mit
+  dieser Notiz nimmt 0b nie wieder.
 - **Teil-Erledigtes mit veröffentlichtem ersten Teil** geht mit Notiz „Rest: …“ zurück auf Todo (z. B. „Teil in
   vX.Y.Z veröffentlicht, Rest: …“) statt auf In Progress zu bleiben; damit ist der Rest wieder planbar. Das ersetzt
   für diesen Fall den Satz „Teilweise Erledigtes bleibt In Progress mit Notiz, was fehlt“ im Wortlaut-Abschnitt

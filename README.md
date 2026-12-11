@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3450">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3451">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,14 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.45.1
+
+- **Switching spaces and messages**: the halo.spaces look applies from the very first frame: the calendar list arrow no longer turns when you switch to Calendar or Tasks, "Move" and "Mark" no longer flash in a narrow window, the settings footer and "Collected Addresses" no longer show up briefly, and "Save All" no longer appears for a moment when you switch messages
+- **Address book**: on first opening, the address book list and contact list have their final width right away, the search field no longer flickers, and the hidden personal address book no longer shows up briefly in the sidebar
+- **Mail**: after switching folders, the first message you pick no longer shows the mailing list hint and folder of the previous message for a moment
+- **Calendar**: the quick event popup appears right at its place instead of flashing at a guessed position first
+- **Archive account**: on Thunderbird 153 the first run copies the messages instead of finding an empty inbox
 
 ## What's new in 3.45.0
 

@@ -69,6 +69,7 @@ Sendeweg, auf einem anderen Weg antworten (`AGENTS.md` „neon erreichen“).
 - Aufs iPhone melden nach der Umbau-Woche nur orga (Morgenbrief, „handeln“), comms (GitHub), inspector (Wochenbericht)
   und NOTFALL; alle anderen melden an neon **(M S2-1, 24.11.: „folge ich deiner empfehlung“)**. Zustellung bleibt bei
   der Sitzung comms **(M 25.11.: „ja iphone meldungen bleiben bei comms.“)**.
+- Aufwandszeile **(M 11.12.2026 über director: „regel für alle sessions …, wonach diese immer beim anlegen eines eintrags am board (egal ob sie das selbst machen oder via neon-board) gleich eine einschätzung mit abgeben müssen“)**: Jeder neue Board-Eintrag trägt die Pflichtzeile `Aufwand: <1–10> · Modell: Sonnet|Opus`, abgegeben von der veranlassenden Sitzung, nicht von neon-board; spätere wesentliche Ergänzungen passen sie an (`docs/board.md`).
 - Erst die zuständige Sitzung fragen, dann den director, zuletzt den Maintainer, und dann gesammelt (Sammelfrage bzw.
   Morgenbrief) **(D, aus M 20.11. „Sessions selbst fragen“)**.
 - Umbau-Woche: Solange der Schalter `~/halo-nacht/umbau-woche.txt` steht (`tests/umbau-woche.sh`), gilt für Unfertiges

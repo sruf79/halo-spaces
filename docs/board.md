@@ -117,6 +117,15 @@ begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`
   Eintrag anlegt oder eine Entscheidung nachträgt, die einen älteren ganz oder teilweise überholt, sucht vorher einmal
   (`board.sh suche`, `board.sh liste <Stelle>`) und schreibt in den älteren Eintrag „Überholt durch <Kurz-ID>: <welcher
   Teil>“, in den neuen „Ersetzt: <Kurz-ID>, <Teil>“; ohne Vorgänger steht „Ersetzt: –“. Textzeile, kein Feld.
+- **Aufwandszeile (Maintainer 11.12.2026 über director):** Jeder neue Eintrag enthält als eigene Zeile
+  `Aufwand: <1–10> · Modell: Sonnet|Opus` (z. B. `Aufwand: 3 · Modell: Sonnet`). Skala: **1–2 ein Wert oder Text in einer
+  Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.** Abgegeben wird
+  sie von der **veranlassenden** Sitzung (designer, orga, director …), auch wenn neon-board den Eintrag anlegt; neon-board
+  schätzt nicht. Wer später Wesentliches ergänzt, passt die Zeile an. `board.sh neu` lehnt einen Text ohne gültige Zeile
+  (`^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)$`; auch 0, 11 und „klein“ nicht) ab. Der Sparmodus nimmt automatisch nur
+  offene App-Einträge (Titelanfänge: Liste `APP` in `tests/spar-aufwand.zsh`, nie Tests, Betrieb, Ablauf, Doku, Store, Werbung, Release) mit Aufwand ≤ `SPAR_MAX_AUFWAND` (`tests/tagesroutine.conf`, Start 4) und Modell Sonnet
+  (`docs/regelwerk-kontingent.md`); scheitert einer dort, steigt der Aufwand um 2 (Notiz) und er wird nie wieder automatisch genommen. Hat der Eintrag eine offene Abhängigkeit, steht hinter der Zeile
+  ` · wartet auf <Kennung>` (z. B. `Aufwand: 3 · Modell: Sonnet · wartet auf I6FHI`); solche Einträge nimmt die Automatik nicht.
 - Gilt für alle, die Einträge anlegen (neon-board, designer, Sitzungen, Skill „aufgabe“); der Skill liegt außerhalb des
   Repos (`~/.claude/skills/aufgabe/SKILL.md`, Eigentum neon-board).
 

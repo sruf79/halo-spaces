@@ -59,11 +59,14 @@ pruefe "Montag mit 99 %: Rest 1 nicht über der Reserve 1, nichts Neues" "$(lauf
 pruefe "kurz vor dem Reset: Rate aus Reststunden (2 / 6 h)" "$(lauf 2026-11-16T19:00:00+01:00 98 10 $T/ohne-reserve.conf)" \
   'Rate 0\.33 Punkte/h, Rest 2\.0, Reserve 0 \(noch 6\.0 h'
 print -r -- "2026-11-12	10:05	PVTI_x	sonnet	37	38	0.2	12	erledigt" > $T/heute.tsv
-pruefe "Tagesgrenze: nach einem Eintrag noch kein Halt (bis zu fünf je Tag, Maintainer 8.12.2026)" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
-  'Grenze 5'
-for i in 2 3 4 5; do print -r -- "2026-11-12	1$i:05	PVTI_$i	sonnet	37	37	0.2	12	zurück" >> $T/heute.tsv; done
-pruefe "Tagesgrenze: fünf Einträge im Sparmodus je Tag, bis 3 gemessen" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
-  'Entscheidung: nichts Neues – Sparmodus: heute 5 Eintrag'
+pruefe "keine feste Tagesgrenze: nach einem Eintrag nur Kostenprüfung (Maintainer 11.12.2026)" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
+  'Grenze keine \(nur Kostenprüfung\)'
+for i in 2 3 4 5 6; do print -r -- "2026-11-12	1$i:05	PVTI_$i	sonnet	37	37	0.2	12	zurück" >> $T/heute.tsv; done
+pruefe "mehr als fünf Einträge am Tag möglich: sechs erledigt, angespart reicht, Entscheidung spar" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
+  'Entscheidung: Sparmodus: ein Eintrag' 'heute 6' 'Grenze keine'
+print -r -- "2026-11-12	09:30	PVTI_t	sonnet	37	41	4.0	12	erledigt" >> $T/heute.tsv
+pruefe "Abbruch durch die Kostenprüfung: viel verbraucht, angespart reicht nicht, warten statt Tagesgrenze" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
+  'spar_warten|Sparmodus: warte, Rate'
 print -lr -- "2026-11-10	10:00	a	haiku	30	32	2.0	10	erledigt" "2026-11-10	12:00	b	haiku	32	34	2.0	10	erledigt" \
   "2026-11-11	10:00	c	haiku	34	37	3.0	10	erledigt" > $T/drei.tsv
 pruefe "nach 3 Messungen: Kosten = Mittel (2.33), keine Tagesgrenze mehr" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/drei.tsv)" \

@@ -9,7 +9,7 @@
 #                                         nicht Tests/Betrieb/Ablauf/Doku/Store/Werbung/Release) im Status Todo mit gültiger Zeile, Aufwand ≤ SPAR_MAX_AUFWAND
 #                                         (tagesroutine.conf, Standard 4), Modell Sonnet und ohne Vermerk „Sparmodus-Automatik:
 #                                         gescheitert“. Die Bedingungen 1 bis 5 der Sparmodus-Runde prüft danach weiter der Agent.
-#   spar-aufwand.zsh hochstufen <id>      Sparmodus-Eintrag gescheitert: Aufwand + 2 (höchstens 10) über board.sh text, Notiz mit Vermerk
+#   spar-aufwand.zsh hochstufen <id> [<Grund>]  Sparmodus-Eintrag gescheitert (Grund steht in der Notiz): Aufwand + 2 (höchstens 10) über board.sh text, Notiz mit Vermerk
 #                                         „Sparmodus-Automatik: gescheitert“; der Eintrag wird nie wieder automatisch genommen.
 #                                         Zeilen mit Zusatz „ · wartet auf <Kennung>“ (offene Abhängigkeit) werden nie automatisch genommen.
 # Zum Proben: HALO_SPAR_BOARD (JSON wie „board.sh export“ statt des Boards), HALO_SPAR_BOARD_SH (Ersatz für tests/board.sh),
@@ -60,12 +60,12 @@ case $1 in
     body=$(export_json | jq -r --arg i $id '.items[] | select(.id == $i) | .body // ""')
     [[ -n $body ]] || { print -u2 "Eintrag $id nicht gefunden oder ohne Text"; exit 1 }
     alt=$(print -r -- "$body" | grep -E "$ZEILE" | head -1)
-    [[ -n $alt ]] || { print -u2 "Eintrag $id ohne gültige Aufwandszeile – nur Notiz"; zsh $BOARD_SH notiz $id "$MARKE (Zeile fehlte, nicht mehr automatisch)"; exit 1 }
+    [[ -n $alt ]] || { print -u2 "Eintrag $id ohne gültige Aufwandszeile – nur Notiz"; zsh $BOARD_SH notiz $id "$MARKE${3:+ ($3)} (Zeile fehlte, nicht mehr automatisch)"; exit 1 }
     a=${${alt#Aufwand: }%% *}; m=${${alt#*Modell: }%% *}; rest=${alt#*Modell: $m}
     neu=$(( a + 2 > 10 ? 10 : a + 2 ))
     nz="Aufwand: $neu · Modell: $m$rest"
     zsh $BOARD_SH text $id "${body//$alt/$nz}" || exit 1
-    zsh $BOARD_SH notiz $id "$MARKE im Sparmodus am $(date +%F): Aufwand $a → $neu, wird nicht mehr automatisch genommen" || exit 1
+    zsh $BOARD_SH notiz $id "$MARKE im Sparmodus am $(date +%F)${3:+ ($3)}: Aufwand $a → $neu, wird nicht mehr automatisch genommen" || exit 1
     print "$id Aufwand $a -> $neu"
     ;;
   (*) print -u2 "Aufruf: ${0:t} waehlen [<Anzahl>] | hochstufen <id>"; exit 2 ;;

@@ -278,7 +278,10 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   1. Eintrag an der App (Fehler oder kleine Funktion) mit klarer Beschreibung (Wo, Schritte, Erwartet,
      Ist), genau ein Bereich; die Ursache muss nicht benannt sein, sie sucht der Sparmodus selbst: findet er
      nach 20 Minuten keinen Befund, bricht er ab, schreibt eine Notiz an den Eintrag und meldet „nichts_passend“
-     (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md);
+     (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Die Grenze setzt das Skript selbst durch (director 8.12.2026,
+     `tests/spar-ursache-wache.zsh`, `SPAR_URSACHE_MIN`): sofort nach der Wahl „eintrag <Item-ID> <Titel>“ in die
+     Suchdatei aus dem JETZT-Kopf schreiben, sobald die Ursache belegt ist „befund <ein Satz>“ in die Befunddatei;
+     ohne Befunddatei beendet das Skript die Runde nach der Grenze und schreibt Ergebnis und Notiz selbst;
   2. Änderung nur in einer Datei;
   3. eine vorhandene Prüfung deckt es ab; Prüfungen bleiben unverändert;
   4. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Test-/Betriebs-/Release-Eintrag;

@@ -1,13 +1,13 @@
 #!/bin/zsh
 # Aufwandsauswahl des Sparmodus (Maintainer 11.12.2026 über director: Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“
 # in jedem Board-Eintrag, docs/board.md „Aufwandszeile“). Ohne Claude, nur Board-Text und Konfiguration.
-#   spar-aufwand.zsh waehlen [<Anzahl>]   gibt höchstens <Anzahl> (Standard 5, SPAR_MAX_EINTRAEGE_TAG) Kandidaten aus:
+#   spar-aufwand.zsh waehlen [<Anzahl>]   gibt höchstens <Anzahl> (Standard 20; keine Tagesgrenze, die Kostenprüfung der Tagesroutine bremst) Kandidaten aus:
 #                                         <id><TAB><Aufwand><TAB><Titel>; zuerst die Board-Zeilen der Vorrang-Liste des directors
 #                                         (~/halo-nacht/vorrang.txt) in ihrer Reihenfolge, danach die übrigen: Fehler vor Funktionen,
 #                                         Bereichsfolge (Seitenleiste/Bausteine, Mail, Kalender, Adressbuch, Aufgaben, Einstellungen,
 #                                         Chat), dann Titel. Aufgenommen wird nur ein offener App-Eintrag (Titelanfang laut APP unten,
 #                                         nicht Tests/Betrieb/Ablauf/Doku/Store/Werbung/Release) im Status Todo mit gültiger Zeile, Aufwand ≤ SPAR_MAX_AUFWAND
-#                                         (tagesroutine.conf, Standard 3), Modell Sonnet und ohne Vermerk „Sparmodus-Automatik:
+#                                         (tagesroutine.conf, Standard 4), Modell Sonnet und ohne Vermerk „Sparmodus-Automatik:
 #                                         gescheitert“. Die Bedingungen 1 bis 5 der Sparmodus-Runde prüft danach weiter der Agent.
 #   spar-aufwand.zsh hochstufen <id>      Sparmodus-Eintrag gescheitert: Aufwand + 2 (höchstens 10) über board.sh text, Notiz mit Vermerk
 #                                         „Sparmodus-Automatik: gescheitert“; der Eintrag wird nie wieder automatisch genommen.
@@ -29,7 +29,7 @@ grenze() {
     k=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}; [[ -r $k ]] || k=$HIER/tagesroutine.conf
     g=$(sed -n 's/^SPAR_MAX_AUFWAND=\([0-9]*\).*/\1/p' $k 2>/dev/null | tail -1)
   fi
-  [[ $g == <-> ]] && print $g || print 3
+  [[ $g == <-> ]] && print $g || print 4
 }
 vorrang_ids() {
   local d=${HALO_VORRANG:-${HALO_NACHT_DIR:-$HOME/halo-nacht}/vorrang.txt}
@@ -39,7 +39,7 @@ export_json() { if [[ -n $HALO_SPAR_BOARD ]]; then cat $HALO_SPAR_BOARD; else zs
 
 case $1 in
   (waehlen)
-    n=${2:-5}; [[ $n == <-> ]] || { print -u2 "Aufruf: ${0:t} waehlen [<Anzahl>]"; exit 2 }
+    n=${2:-20}; [[ $n == <-> ]] || { print -u2 "Aufruf: ${0:t} waehlen [<Anzahl>]"; exit 2 }
     g=$(grenze)
     export_json | jq -r --argjson g $g --argjson n $n --arg marke $MARKE --arg z $ZEILE --arg app $APP --arg v "$(vorrang_ids | paste -sd' ' -)" '
       def zeile: [(.body // "") | split("\n")[] | select(test($z))] | first;

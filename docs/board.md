@@ -123,7 +123,7 @@ begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`
   sie von der **veranlassenden** Sitzung (designer, orga, director …), auch wenn neon-board den Eintrag anlegt; neon-board
   schätzt nicht. Wer später Wesentliches ergänzt, passt die Zeile an. `board.sh neu` lehnt einen Text ohne gültige Zeile
   (`^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)$`; auch 0, 11 und „klein“ nicht) ab. Der Sparmodus nimmt automatisch nur
-  offene App-Einträge (Titelanfänge: Liste `APP` in `tests/spar-aufwand.zsh`, nie Tests, Betrieb, Ablauf, Doku, Store, Werbung, Release) mit Aufwand ≤ `SPAR_MAX_AUFWAND` (`tests/tagesroutine.conf`, Start 3) und Modell Sonnet
+  offene App-Einträge (Titelanfänge: Liste `APP` in `tests/spar-aufwand.zsh`, nie Tests, Betrieb, Ablauf, Doku, Store, Werbung, Release) mit Aufwand ≤ `SPAR_MAX_AUFWAND` (`tests/tagesroutine.conf`, Start 4) und Modell Sonnet
   (`docs/regelwerk-kontingent.md`); scheitert einer dort, steigt der Aufwand um 2 (Notiz) und er wird nie wieder automatisch genommen. Hat der Eintrag eine offene Abhängigkeit, steht hinter der Zeile
   ` · wartet auf <Kennung>` (z. B. `Aufwand: 3 · Modell: Sonnet · wartet auf I6FHI`); solche Einträge nimmt die Automatik nicht.
 - Gilt für alle, die Einträge anlegen (neon-board, designer, Sitzungen, Skill „aufgabe“); der Skill liegt außerhalb des

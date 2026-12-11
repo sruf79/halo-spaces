@@ -147,7 +147,7 @@ Probetagen 12:00 bis Ende Tag-Release, Sa ab 20:30 wegen des Design-Rundgangs); 
 
 **Stand des Baus (8.12.2026).** Gebaut: Sperrfenster und Wegfall der 240 Minuten (`tests/lauf-hilfen.zsh`,
 `tests/sparmodus-arbeit.zsh`, Prüfungen `tests/wecker_test.zsh`, `tests/sparmodus_arbeit_test.zsh`); montags Reserve 1
-im Sparmodus der Tagesroutine und Standard `SPAR_MODELL` sonnet, `SPAR_MAX_EINTRAEGE_TAG` 5 (`tests/tagesroutine.sh`,
+im Sparmodus der Tagesroutine und Standard `SPAR_MODELL` sonnet, `SPAR_MAX_EINTRAEGE_TAG` 5 (seit 11.12.2026 entfallen, nur noch die Kostenprüfung; `tests/tagesroutine.sh`,
 Prüfung `tests/tagesroutine_test.zsh`; wirkt auf neon erst, wenn `~/.config/halo-spaces/tagesroutine.conf` dort nicht
 mehr haiku bzw. 1 setzt); Anteile in `tests/budget.conf` und Morgenbrief-Zeile. Messung je Sitzung und Tag und Sperre (Trockenlauf) seit 10.12.2026, siehe oben. Noch nicht gebaut (bis dahin gilt
 die Regel für die Sitzungen und Läufe selbst): scharfe Sperre und Leeren gesperrter Sitzungen; Vorschau ab So 18:00, Endspurt am Montag mit mehreren Agenten und Stopp bei 98/99 %; Aufruf der
@@ -190,7 +190,7 @@ Auch nach einem freien Reset in derselben Woche (Anker `~/halo-nacht/wochenanker
 | Rate | (100 − Woche − `RESERVE_NACHT` 15) / Stunden bis Reset; montags Reserve 1 (Ziel 99 %, Endspurt oben) | `tests/tagesroutine.sh` (ENTSCHEID_PY); Maintainer 12.11.2026 und 8.12.2026 Punkt 3 |
 | Angespart | Rate · Stunden seit `START` − heute verbraucht | `tests/tagesroutine.sh:252` |
 | Kosten je Eintrag | Mittel aus ≥ 3 Messungen, sonst `SPAR_KOSTEN_JE_EINTRAG` 1.0 | `tests/tagesroutine.sh:253–254` |
-| Höchstens | 5 Einträge je Tag (`SPAR_MAX_EINTRAEGE_TAG`), nur vom director vorsortierte kleine App-Einträge (Board-Zeilen in `~/halo-nacht/vorrang.txt`), danach automatisch Einträge mit „Aufwand: <n> · Modell: Sonnet“, n ≤ `SPAR_MAX_AUFWAND` (Start 3, `tests/spar-aufwand.zsh`; Fehlschlag: Aufwand + 2, nie wieder automatisch), Ursache sucht Sonnet selbst (nach 20 Min. ohne Befund Abbruch mit Notiz am Eintrag; Maintainer 8.12.2026), eine Datei, vorhandene Prüfung, kein Design; mit dem Release der Nacht hinaus | `tests/tagesroutine.sh`, `tests/tagesroutine-auftrag.md` „Sparmodus-Runde“; Maintainer 8.12.2026 Punkt 4 |
+| Höchstens | so viele Einträge, wie die Kostenprüfung (Zeilen oben: angespart ≥ Kosten) zulässt, keine feste Tagesgrenze (Maintainer 11.12.2026; vorher 5 je Tag), nur vom director vorsortierte kleine App-Einträge (Board-Zeilen in `~/halo-nacht/vorrang.txt`), danach automatisch Einträge mit „Aufwand: <n> · Modell: Sonnet“, n ≤ `SPAR_MAX_AUFWAND` (Start 4, `tests/spar-aufwand.zsh`; Fehlschlag: Aufwand + 2, nie wieder automatisch), Ursache sucht Sonnet selbst (nach 20 Min. ohne Befund Abbruch mit Notiz am Eintrag; Maintainer 8.12.2026), eine Datei, vorhandene Prüfung, kein Design; mit dem Release der Nacht hinaus | `tests/tagesroutine.sh`, `tests/tagesroutine-auftrag.md` „Sparmodus-Runde“; Maintainer 8.12.2026 Punkt 4 |
 | Modell | `SPAR_MODELL` sonnet (bis 8.12.2026 haiku), nie Opus/Fable | `tests/tagesroutine.sh` (Standard); `tagesroutine.conf` auf neon muss angeglichen werden |
 | Warten | stündlich neu entscheiden, solange vor `LETZTER_BEGINN` 20:30 | `tests/tagesroutine.sh:270`; ENTSCHEIDUNGEN.md:482 |
 | Rest ≤ Reserve | nichts Neues bis zum Reset | `tests/tagesroutine.sh:263` |

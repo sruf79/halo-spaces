@@ -15,6 +15,7 @@ Z() { print -r -- "Text\\nAufwand: $1\\nRest" }
 { print '{"items":['
   e PVTI_a3 Feature Todo "Mail: drei" "$(Z '3 · Modell: Sonnet')"; print ,
   e PVTI_a4 Bug Todo "Kalender: vier" "$(Z '4 · Modell: Sonnet')"; print ,
+  e PVTI_a5 Feature Todo "Einstellungen: fünf" "$(Z '5 · Modell: Sonnet')"; print ,
   e PVTI_a1 Feature Todo "Chat: eins" "$(Z '1 · Modell: Sonnet')"; print ,
   e PVTI_b2 Bug Todo "Adressbuch: zwei Bug" "$(Z '2 · Modell: Sonnet')"; print ,
   e PVTI_op Bug Todo "Mail: Opus drei" "$(Z '3 · Modell: Opus')"; print ,
@@ -26,18 +27,18 @@ Z() { print -r -- "Text\\nAufwand: $1\\nRest" }
   e PVTI_wa Bug Todo "Mail: wartet auf Baustein" "$(Z '1 · Modell: Sonnet · wartet auf I6FHI')"; print ,
   e PVTI_gs Bug Todo "Mail: gescheitert" "Text\\nAufwand: 1 · Modell: Sonnet\\nSparmodus-Automatik: gescheitert"
   print ']}' } > $T/b.json
-ids() { zsh $S waehlen ${1:-5} | cut -f1 | paste -sd' ' - }
+ids() { zsh $S waehlen ${1:-20} | cut -f1 | paste -sd' ' - }
 : > $T/vorrang.txt
-pruefe "Grenze 3: nur Aufwand ≤ 3, Sonnet, Todo, App, Zeile gültig, ohne Vermerk (Fehler vor Funktionen, Bereichsfolge)" '[[ "$(ids)" == "PVTI_b2 PVTI_a3 PVTI_a1" ]]'
-pruefe "Grenzfall 3 aufgenommen, 4 nicht" '[[ "$(ids)" == *PVTI_a3* && "$(ids)" != *PVTI_a4* ]]'
-SPAR_MAX_AUFWAND=4 pruefe "Grenze 4 (Umgebung): Aufwand 4 kommt dazu" '[[ "$(SPAR_MAX_AUFWAND=4 ids)" == *PVTI_a4* ]]'
-print 'SPAR_MAX_AUFWAND=4' > $T/k.conf
-pruefe "Grenze aus tagesroutine.conf" '[[ "$(HALO_TAGESROUTINE_CONF=$T/k.conf ids)" == *PVTI_a4* ]]'
-pruefe "Grenze 10 nimmt alles mit gültiger Zeile und Sonnet (kein Opus, keine 0, kein klein, kein Vermerk)" '[[ "$(SPAR_MAX_AUFWAND=10 ids 20)" == "PVTI_a4 PVTI_b2 PVTI_a3 PVTI_a1" ]]'
-pruefe "Höchstens <Anzahl>" '[[ "$(ids 2)" == "PVTI_b2 PVTI_a3" ]]'
+pruefe "Standardgrenze 4: nur Aufwand ≤ 4, Sonnet, Todo, App, Zeile gültig, ohne Vermerk (Fehler vor Funktionen, Bereichsfolge)" '[[ "$(ids)" == "PVTI_a4 PVTI_b2 PVTI_a3 PVTI_a1" ]]'
+pruefe "Grenzfall 4 aufgenommen, 5 nicht" '[[ "$(ids)" == *PVTI_a4* && "$(ids)" != *PVTI_a5* ]]'
+pruefe "Grenze 3 (Umgebung): Aufwand 4 fällt weg" '[[ "$(SPAR_MAX_AUFWAND=3 ids)" == "PVTI_b2 PVTI_a3 PVTI_a1" ]]'
+print 'SPAR_MAX_AUFWAND=5' > $T/k.conf
+pruefe "Grenze aus tagesroutine.conf (5): Aufwand 5 kommt dazu" '[[ "$(HALO_TAGESROUTINE_CONF=$T/k.conf ids)" == *PVTI_a5* ]]'
+pruefe "Grenze 10 nimmt alles mit gültiger Zeile und Sonnet (kein Opus, keine 0, kein klein, kein Vermerk)" '[[ "$(SPAR_MAX_AUFWAND=10 ids 20)" == "PVTI_a4 PVTI_b2 PVTI_a3 PVTI_a5 PVTI_a1" ]]'
+pruefe "Höchstens <Anzahl>" '[[ "$(ids 2)" == "PVTI_a4 PVTI_b2" ]]'
 print "PVTI_a1 Chat: eins\n# Kommentar\nspar: x" > $T/vorrang.txt
-pruefe "Vorrang-Liste zuerst, auch vor Fehlern" '[[ "$(ids)" == "PVTI_a1 PVTI_b2 PVTI_a3" ]]'
-pruefe "Vorrang-Eintrag über der Grenze wird trotzdem nicht genommen" '[[ "$(print PVTI_a4 > $T/vorrang.txt; ids)" != PVTI_a4* ]]'
+pruefe "Vorrang-Liste zuerst, auch vor Fehlern" '[[ "$(ids)" == "PVTI_a1 PVTI_a4 PVTI_b2 PVTI_a3" ]]'
+pruefe "Vorrang-Eintrag über der Grenze wird trotzdem nicht genommen" '[[ "$(print PVTI_a5 > $T/vorrang.txt; ids)" != PVTI_a5* ]]'
 pruefe "Zeile mit „· wartet auf <Kennung>“ wird auch bei Grenze 10 nie gewählt" '[[ "$(SPAR_MAX_AUFWAND=10 ids 20)" != *PVTI_wa* ]]'
 print -r -- "{\"items\":[$(e PVTI_w3 Bug Todo "Mail: warte drei" "$(Z '3 · Modell: Sonnet · wartet auf I6FHI')")]}" > $T/w.json
 : > $T/aufrufe

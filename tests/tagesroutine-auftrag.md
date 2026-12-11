@@ -270,7 +270,7 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   „Wartet auf OK“, ohne Heute-schon-bearbeitete. Steht keine Board-Zeile darin: Ergebnis „nichts_passend
   keine Vorsortierung“. Zusätzlich (Maintainer 11.12.2026, Aufwandszeile): `zsh tests/spar-aufwand.zsh waehlen`
   liefert nach den Vorrang-Zeilen offene App-Einträge im Status Todo mit „Aufwand: <n> · Modell: Sonnet“ und
-  n ≤ `SPAR_MAX_AUFWAND` (tagesroutine.conf, Start 3), höchstens `SPAR_MAX_EINTRAEGE_TAG`; auch sie sind Kandidaten
+  n ≤ `SPAR_MAX_AUFWAND` (tagesroutine.conf, Start 4; keine feste Tagesgrenze, es zählt nur die Kostenprüfung der Tagesroutine); auch sie sind Kandidaten
   (nach der Vorrang-Liste, in der Reihenfolge der Ausgabe). Scheitert ein Eintrag der Runde (kein Befund nach 20
   Minuten, Prüfung rot, Abbruch), ruft die Runde `zsh tests/spar-aufwand.zsh hochstufen <id>` auf: Aufwand + 2 (höchstens 10),
   Notiz, nie wieder automatisch. VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen

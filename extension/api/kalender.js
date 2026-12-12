@@ -1310,9 +1310,9 @@ function hookMultiweekBuffer(mv, restorers) {
 // der Umschalter zeigt Day | Week | Month, „Month“ ist die stufenlose
 // Mehrwochen-Ansicht; Thunderbirds Monatsansicht ist über Umschalter, Menü
 // und gemerkte Ansicht nicht mehr zu erreichen (alle Wege laufen über
-// switchCalendarView). Sichtbar sechs Wochen wie Apple Kalender (nur die Vorgabe –
+// switchCalendarView). Sichtbar fünf Wochen statt vier (nur die Vorgabe –
 // eine eigene Einstellung bleibt)
-const MONTH_WEEKS = 6;
+const MONTH_WEEKS = 5;
 // Thunderbirds Vorgabe vor der ersten Änderung (mehrere Fenster)
 let monthWeeksDefault = null;
 function hookMonthIsMultiweek(win, restorers) {
@@ -1381,7 +1381,7 @@ function hookMonthIsMultiweek(win, restorers) {
   defaults.setIntPref("calendar.weeks.inview", MONTH_WEEKS);
   // die Ansicht merkt sich die Zahl beim Start und hört nur aktiv auf die
   // Einstellung – ohne eigenen Wert gleich auf die neue Vorgabe (Messung:
-  // vier statt sechs Wochen sichtbar)
+  // vier statt fünf Wochen sichtbar)
   const syncWeeks = () => {
     const mv = doc.getElementById("multiweek-view");
     const v = mv?.wrappedJSObject || mv;

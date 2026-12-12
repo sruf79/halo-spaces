@@ -11941,11 +11941,10 @@ def calendar_checks(m, results):
           const out = {}; const added = [];
           const frame = () => new Promise(r => w.requestAnimationFrame(r));
           try {
-            // je Woche ein Termin am Mittwoch, 32 Wochen ab der ersten sichtbaren (nach 25 Wochen sind mit „Month“
-            // sechs Wochen im Bild, bis Woche 30)
+            // je Woche ein Termin am Mittwoch, 30 Wochen ab der ersten sichtbaren
             const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
             const first = mv.rangeStartDate.clone(); first.isDate = true;
-            for (let i = 0; i < 32; i++) {
+            for (let i = 0; i < 30; i++) {
               const ev = new CalEvent(); ev.title = "Halo Woche " + i; const sd = first.clone(); sd.day += 7 * i + 2; ev.startDate = sd; const ed = sd.clone(); ed.day += 1; ev.endDate = ed;
               added.push(await testCalendar().addItem(ev));
             }
@@ -12141,8 +12140,6 @@ def calendar_checks(m, results):
             const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
             // Weg des Wischers ohne Schwung: zehnmal 40 Pixel, auf die nächste Woche gerundet
             out.plain = Math.round(10 * 40 / rowH);
-            // Weg von zehn Mausrad-Rasten ohne Schwung (eine Raste 18 px wie LINE in kalender.js)
-            out.wheelPlain = Math.max(1, Math.round(10 * 18 / rowH));
             out.on = await run(0, 40);
             out.wheel = await run(1, 1);
             out.late = await run(0, 40, 20);
@@ -12153,7 +12150,7 @@ def calendar_checks(m, results):
         on, wh, lt = (res.get(k) or {} for k in ("on", "wheel", "late"))
         ok = (isinstance(res.get("plain"), int) and abs(on.get("aligned", 9)) <= 1 and abs(wh.get("aligned", 9)) <= 1
               and on.get("weeks", 0) >= res["plain"] + 2 and not on.get("back") and on.get("frames", 0) >= 12
-              and wh.get("weeks", 9) <= res.get("wheelPlain", 1)
+              and wh.get("weeks", 9) <= 1
               and abs(lt.get("aligned", 9)) <= 1 and lt.get("weeks", 0) >= res["plain"] + 2 and not lt.get("back")
               and lt.get("frames", 0) >= 12 and lt.get("lead", 0) < 0)
         return ok, f"{res}"
@@ -12504,7 +12501,7 @@ def calendar_checks(m, results):
         # Board 17.11.2026, Variante A: Umschalter Day | Week | Month, „Month“ ist die stufenlose Mehrwochen-Ansicht, die
         # alte Monatsansicht ist über Umschalter, Menü und gemerkte Ansicht nicht mehr zu erreichen; beim Öffnen und mit
         # „Today“ steht die Woche mit dem Ersten des laufenden Monats oben, Pfeile springen um einen Monat (Überschrift
-        # folgt), ein Tag aus dem Minikalender zeigt seinen Monat; Vorgabe sechs Wochen wie Apple Kalender (Designer 18.11.2026; eigener Wert bleibt);
+        # folgt), ein Tag aus dem Minikalender zeigt seinen Monat; Vorgabe fünf Wochen (eigener Wert bleibt);
         # „vergangene Wochen“ zählt nicht; Einstellungen: Abschnitt „Month“, „vergangene Wochen“ ausgeblendet
         res = m.js(CAL_CHECK_JS + r"""
           await toCalendar();
@@ -12571,15 +12568,15 @@ def calendar_checks(m, results):
           return out;""")
         same = lambda k: isinstance(res.get(k), list) and res[k][0] == res[k][1]
         ok = (res.get("toggle") == ["Day", "Week", "Month"] and res.get("click") == ["multiweek-view", "true"]
-              and res.get("weeks") == [6, False, 6]
+              and res.get("weeks") == [5, False, 5]
               and same("open") and res["open"][2:] == [True, True] and same("next") and res["next"][2] is True
               and same("prev") and res["prev"][2] is True and same("today") and res["today"][2] is True
               and same("jan") and res["jan"][2:] == ["2027-1-20", True] and same("prevWeeks")
               and res.get("menu") == ["multiweek-view", True, True, True]
               and res.get("restart") == ["multiweek-view", "true"]
-              and res.get("prefs") == ["Month", False, True, "6"])
+              and res.get("prefs") == ["Month", False, True, "5"])
         return ok, f"{res}"
-    check("Kalender: „Month“ ist die stufenlose Mehrwochen-Ansicht (Umschalter Day | Week | Month, Monatsanfang oben, Pfeile je Monat, Today, Minikalender, Menü, gemerkte Ansicht, sechs Wochen, Einstellungen)", month_is_multiweek, results)
+    check("Kalender: „Month“ ist die stufenlose Mehrwochen-Ansicht (Umschalter Day | Week | Month, Monatsanfang oben, Pfeile je Monat, Today, Minikalender, Menü, gemerkte Ansicht, fünf Wochen, Einstellungen)", month_is_multiweek, results)
 
     def month_today_white():
         # Designer 2.12.2026: in „Month“ war die Heute-Zahl grau auf dem roten Kreis, sobald oben ein anderer Monat steht

@@ -14887,10 +14887,11 @@ def calendar_checks(m, results):
           const ids = ["mcViewTextBigger", "mcViewTextSmaller", "mcViewTextDefault"];
           const out = { menu: !!menu && menu.parentNode == view && !menu.hidden };
           if (!out.menu) return out;
-          // direkt nach „Actual Size“, getrennt durch einen Strich
+          // „Zoom“ (Inhalt) und „Interface Text Size“ (Oberfläche) als zwei Untermenüs hintereinander
           const vis = [...view.children].filter(e => !e.hidden);
           const at = vis.indexOf(menu);
-          out.order = [vis[at - 2]?.id, vis[at - 1]?.localName, menu.getAttribute("label")];
+          out.order = [vis[at - 1]?.id, menu.getAttribute("label")];
+          out.zoom = [...d.getElementById("mcViewZoomPopup").children].filter(e => !e.hidden).map(e => e.id);
           const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
           const look = async () => { popup.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(100);
             const st = ids.map(id => d.getElementById(id)?.getAttribute("disabled") == "true");
@@ -14936,7 +14937,8 @@ def calendar_checks(m, results):
         os_ = res.get("os") or 0
         want_scale = f"{math.floor((os_ + 1) / os_ * 1000 + 0.5) / 1000:g}" if os_ else None  # wie Math.round in fontScale()
         ok = (res.get("menu")
-              and res.get("order") == ["menu_fullZoomReset", "menuseparator", "Text Size"]
+              and res.get("order") == ["mcViewZoomMenu", "Interface Text Size"]
+              and res.get("zoom") == ["menu_fullZoomEnlarge", "menu_fullZoomReduce", "menu_fullZoomReset"]
               and res.get("items") == ["Bigger", "Smaller", "-", "Default Size"]
               and res.get("keys") == (["accel,alt++", "accel,alt+-", ""] if mac else ["", "", ""])
               and res.get("start", [None, None])[1] == [False, False, True]
@@ -14947,7 +14949,7 @@ def calendar_checks(m, results):
               and res.get("max") == [True, False, False] and res.get("min") == [False, True, False]
               and (not mac or res.get("keyPress") == [1, 0, -1]))
         return ok, f"{res}"
-    check("Menüleiste: „View → Text Size“ mit Bigger, Smaller und Default Size ändert die Textgröße der Oberfläche um je einen Schritt, setzt sie zurück und graut an den Grenzen aus (am Mac ⌥⌘+ und ⌥⌘−)", text_size_menu_check, results)
+    check("Menüleiste: „View → Zoom“ und „Interface Text Size“ als zwei Untermenüs, letzteres mit Bigger, Smaller und Default Size ändert die Textgröße der Oberfläche um je einen Schritt, setzt sie zurück und graut an den Grenzen aus (am Mac ⌥⌘+ und ⌥⌘−)", text_size_menu_check, results)
 
     check("Today-Pane: Klick oder Enter auf die Überschrift springt zum heutigen Tag, heute ganz oben, vergangene Termine des Monats blasser darüber; Titel und Wettersymbol nehmen Maus und Tooltip an statt der Fensterzeile", today_title_click, results)
 

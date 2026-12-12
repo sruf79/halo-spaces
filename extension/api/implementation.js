@@ -4046,9 +4046,14 @@ function hookMenubar(win, restorers) {
   const textBigger = textItem("mcViewTextBigger", "Bigger", () => fontSize.increaseSize(), ["+", "="]);
   const textSmaller = textItem("mcViewTextSmaller", "Smaller", () => fontSize.reduceSize(), ["-"]);
   const textDefault = textItem("mcViewTextDefault", "Default Size", () => fontSize.resetSize(), []);
-  const textMenu = make("menu", "mcViewTextSizeMenu", "Text Size");
+  const textMenu = make("menu", "mcViewTextSizeMenu", "Interface Text Size");
   const textPopup = make("menupopup", "mcViewTextSizePopup");
   textMenu.append(textPopup);
+  // „Zoom“ im Menü „View“: Thunderbirds drei Zoom-Punkte (Inhalt der Mail bzw. Seite) als eigenes Untermenü,
+  // damit sie von „Interface Text Size“ (Oberfläche) klar getrennt sind
+  const zoomMenu = make("menu", "mcViewZoomMenu", "Zoom");
+  const zoomPopup = make("menupopup", "mcViewZoomPopup");
+  zoomMenu.append(zoomPopup);
   const textState = () => {
     const size = fontSize.size;
     // am Befehl (sperrt auch das Kürzel) und am Punkt selbst (Thunderbird überträgt es vom erst später
@@ -4112,10 +4117,10 @@ function hookMenubar(win, restorers) {
       // im Menü, F8 und das App-Menü waren der einzige Weg
       L("menu_MessagePaneLayout"), L("mcPreviewLines"), [msgMenu], S,
       L("calChangeViewDay"), L("calChangeViewWeek"), L("calChangeViewMonth"), L("calendar-go-to-today-menuitem", "Go to Today"), S,
-      L("menu_fullZoomEnlarge"), L("menu_fullZoomReduce"), L("menu_fullZoomReset", "Actual Size"),
-      ...(fontSize ? [S, [textMenu]] : []),
+      [zoomMenu], ...(fontSize ? [[textMenu]] : []),
       ...(MENUBAR_MAC ? [] : [S, ...spaces.map(x => [x])]),
     ]],
+    ["mcViewZoomPopup", [L("menu_fullZoomEnlarge"), L("menu_fullZoomReduce"), L("menu_fullZoomReset", "Actual Size")]],
     ["mcViewTextSizePopup", [[textBigger], [textSmaller], S, [textDefault]]],
     ["mcViewMessagePopup", [
       L("bodyAllowHTML"), L("bodySanitized"), L("bodyAsPlaintext"), S,

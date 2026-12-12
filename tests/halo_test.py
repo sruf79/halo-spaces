@@ -14960,7 +14960,7 @@ def calendar_checks(m, results):
           Services.prefs.setBoolPref("extensions.mailcards.weather", true);
           // Kapsel wie jeder andere Tooltip (Designvorgaben Abschnitt 4 „Tooltip (alle)“): Abstände, Fläche, Rand, Rundung
           // und Schrift der offenen Quickinfo gegen einen gewöhnlichen Tooltip (aHTMLTooltip, Regel tooltip:not(#itemTooltip))
-          const FORM = ["paddingTop", "paddingBottom", "paddingLeft", "paddingRight", "backgroundColor", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "fontSize"];
+          const FORM = ["paddingTop", "paddingBottom", "paddingLeft", "paddingRight", "backgroundColor", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "fontSize", "maxWidth"];
           const form = el => { const cs = w.getComputedStyle(el); return Object.fromEntries(FORM.map(k => [k, cs[k]])); };
           const kapsel = el => { const t = el.firstElementChild; if (!t) return null; const a = el.getBoundingClientRect(), b = t.getBoundingClientRect();
             return { form: form(el), innen: [b.left - a.left, a.right - b.right, b.top - a.top, a.bottom - b.bottom].map(v => Math.round(v * 2) / 2) }; };
@@ -14997,6 +14997,8 @@ def calendar_checks(m, results):
         def kapsel_ok(shown):
             # Abstand Text bis Außenkante: 10 px Innenabstand + 0,5 px Rand seitlich (±1 px), oben und unten mindestens 4 px
             normal = res.get("normal")
+            if not normal or normal.get("maxWidth") != "300px":  # Höchstbreite 300 px, längerer Text bricht um
+                return False
             for t in shown or []:
                 k = t[2] if len(t) > 2 else None
                 if t[0] != "itemTooltip":

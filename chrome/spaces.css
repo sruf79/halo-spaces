@@ -16035,6 +16035,12 @@ tooltip#itemTooltip:has(> .mc-title-tip) {
   background: var(--mt-popover-bg) !important;
   border-color: var(--mt-popover-border) !important;
   padding: 4px 10px !important;
+  max-width: 300px !important;
+}
+
+tooltip#itemTooltip > .mc-title-tip {
+  white-space: normal !important;
+  text-align: start !important;
 }
 
 #itemTooltip .tooltipBox {

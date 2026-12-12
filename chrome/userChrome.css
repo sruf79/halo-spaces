@@ -5375,10 +5375,13 @@ tooltip:not(#itemTooltip) {
   border-radius: var(--mt-radius-popup, 12px) !important;
   box-shadow: none !important;
   padding: 4px 10px !important;
+  max-width: 300px !important;
   font: calc(12px * var(--mt-font-scale, 1)) var(--mt-font, -apple-system) !important;
 }
 
 tooltip:not(#itemTooltip) :is(description, label, .tooltip-label) {
+  white-space: normal !important;
+  text-align: start !important;
   color: inherit !important;
   background: transparent !important;
   margin: 0 !important;
@@ -24137,6 +24140,12 @@ tooltip#itemTooltip:has(> .mc-title-tip) {
   background: var(--mt-popover-bg) !important;
   border-color: var(--mt-popover-border) !important;
   padding: 4px 10px !important;
+  max-width: 300px !important;
+}
+
+tooltip#itemTooltip > .mc-title-tip {
+  white-space: normal !important;
+  text-align: start !important;
 }
 
 #itemTooltip .tooltipBox {

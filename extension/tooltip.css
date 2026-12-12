@@ -15,10 +15,13 @@ tooltip[default][page] {
   border-radius: var(--mt-radius-popup, 12px) !important;
   box-shadow: none !important;
   padding: 4px 10px !important;
+  max-width: 300px !important;
   font: calc(12px * var(--mt-font-scale, 1)) var(--mt-font, -apple-system, sans-serif) !important;
 }
 
 tooltip[default][page] > .tooltip-label {
+  white-space: normal !important;
+  text-align: start !important;
   color: inherit !important;
   margin: 0 !important;
 }

@@ -145,6 +145,8 @@ eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind 
 11.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
 
+Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel mit Verweis „Teil von <Kennung>“. Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
+
 Gespräch mit dem Maintainer: extrem kurz wie in AGENTS.md „Konventionen“.
 
 Stand frisch lesen (AGENTS.md): Vor jeder Auskunft zum Stand an den Maintainer
@@ -303,6 +305,8 @@ Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung 
 eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
 11.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
+
+Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel mit Verweis „Teil von <Kennung>“. Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
@@ -530,6 +534,8 @@ eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind 
 11.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
 
+Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel mit Verweis „Teil von <Kennung>“. Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
+
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
 nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis,
@@ -732,6 +738,8 @@ Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung 
 eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
 11.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
+
+Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel mit Verweis „Teil von <Kennung>“. Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
@@ -944,6 +952,8 @@ Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung 
 eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
 11.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
+
+Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel mit Verweis „Teil von <Kennung>“. Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,

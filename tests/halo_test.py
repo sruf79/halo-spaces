@@ -35527,7 +35527,7 @@ Neu
           sidebar_glow_switch_line, results)
 
     # Messung der Lichtschiene B6 und der inaktiven Kacheln H8 am Bild (sidebar_b6): Spalten der Linie (88 px) und der
-    # Seitenleiste 2 px neben der Linie über die ganze Höhe der Bereiche-Leiste, Pixel an Kacheln, Lage der Ebenen
+    # ersten 8 px der Seitenleiste (89–96 px) über die ganze Höhe der Bereiche-Leiste, Pixel an Kacheln, Lage der Ebenen
     b6_measure = r"""
       const bar = d.getElementById("spacesToolbar"), br = bar.getBoundingClientRect();
       const tile = bar.querySelector(".spaces-toolbar-button.current"), tr = tile.getBoundingClientRect();
@@ -35546,8 +35546,7 @@ Neu
       // inaktive Kacheln, die nicht neben der aktiven liegen (deren Hof fällt sonst auf den Rand)
       const idle = all.filter((e, i) => Math.abs(i - ci) > 1).map(e => { const r = e.getBoundingClientRect(), m = r.top + r.height / 2;
         return { id: e.id, c: hex(e), rim: px(r.left + 1, m), inn: px(r.left + 8, m), mid: px(r.left + 8, r.top + 8), out: px(r.left - 2, m),
-          bg: px(r.left - 10, m), top: px(r.left + r.width / 2, r.top + 0.5), above: px(r.left + r.width / 2, r.top - 3),
-          diag: [r.left, r.width, br.left, ...[-1, -2, -3, -4, -6, -8, -10, -14].map(o => px(r.left + o, m))] }; });
+          bg: px(r.left - 10, m), top: px(r.left + r.width / 2, r.top + 0.5), above: px(r.left + r.width / 2, r.top - 3) }; });
       const lay = [...bar.querySelectorAll(":scope > .mc-b6 > div")].map(e => e.getBoundingClientRect())
         .filter(r => r.width > 0 && r.height > 0);
       const shot = HALO_SHOT ? (() => { const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
@@ -35555,10 +35554,8 @@ Neu
         return c2.toDataURL("image/png").split(",")[1]; })() : null;
       return { id: tile.id, float: bar.hasAttribute("mc-float"), glow: bar.getAttribute("mc-glow"), c: hex(tile), h: hh,
         cy: Math.round(cy - t0), glowY: parseFloat(bar.style.getPropertyValue("--mt-glow-y")) || null,
-        line: col(br.left + 88), side: col(br.left + 91),
+        line: col(br.left + 88), side: [89, 90, 91, 92, 93, 94, 95, 96].flatMap(o => col(br.left + o)),
         ringL: px(tr.left - 3, cy), gap: px(tr.left - 1, cy), edge: px(tr.left + 0.5, cy), face: px(tr.left + 6, cy), bg: px(tr.left - 12, cy),
-        tief: (() => { sw.fillStyle = getComputedStyle(tile).getPropertyValue("--c-tief").trim() || "#000"; sw.fillRect(0, 0, 1, 1); return [...sw.getImageData(0, 0, 1, 1).data].slice(0, 3); })(),
-        paint: bar.style.getPropertyValue("--mt-b6-paint"), sideAt: [-1, 0, 1, 2, 3, 4, 6, 8, 12, 20].map(o => px(br.left + 89 + o, cy)),
         idle, layRight: lay.length ? Math.round(Math.max(...lay.map(r => r.right)) - (br.left + 89)) : null, shot };"""
 
     def sidebar_b6():
@@ -35566,7 +35563,8 @@ Neu
         # bei jeder kachel insgesamt gleich bleibt“, „ja gleich viel licht soll auch zwischen den farben gelten.“) mit Kegel
         # 12 % ohne Neigung mit Ausgleich (10.12.2026) und inaktive Kacheln H8 (6.12.2026), gemessen am Bild:
         # (a/b) Lichtmenge entlang der Kante (Farbabstand OKLab zum Zustand Schalter aus, summiert über die ganze Höhe) und
-        # 2 px daneben in der Seitenleiste je aktiver Kachel und Farbe gleich ±5 %, bei zwei Fensterhöhen, eingeblendet und
+        # in den ersten 8 px der Seitenleiste (eine Spalte allein lag bei schwacher Tönung im Rundungsrauschen: eine Stufe
+        # Rundung Linux/Windows gegen Mac machte bei Chat −6 %) je aktiver Kachel und Farbe gleich ±5 %, bei zwei Fensterhöhen, eingeblendet und
         # schwebend gleich ±5 %; Spitze auf Höhe der Kachel; (c) keine Ebene der Schiene weiter als 8 px in der Seitenleiste;
         # (d) Schalter aus: kein Hof um die aktive Kachel; H8: inaktive Kachel innen leer (Farbabstand unter 1), Rand in der
         # Spacefarbe, außen kein farbiges Licht. Mit HALO_SHOTS Bilder in echter Größe (b6-<Zustand>-hell|dunkel.png)
@@ -35627,6 +35625,13 @@ Neu
                     0.0259040371 * l + 0.7827717662 * mm - 0.8086757660 * s)
         de = lambda a, b: 100 * math.dist(lab(a), lab(b))
         trip = lambda v: [v[i:i + 3] for i in range(0, len(v), 3)]
+        def tint(p, bg, c):
+            # Farbanteil von p gegenüber dem Grund in Richtung der Spacefarbe (OKLab a/b, ×100): neutrales Grau (Kontaktschatten
+            # der Kachel) ist 0, jede Tönung zur Spacefarbe positiv; die Helligkeit allein zählt nicht als farbiges Licht
+            o, g, k = lab(p), lab(bg), lab(c)
+            ca, cb = k[1] - g[1], k[2] - g[2]
+            n = math.hypot(ca, cb)
+            return 100 * ((o[1] - g[1]) * ca + (o[2] - g[2]) * cb) / n if n else 0
         def menge(r, ref, k):
             a, b = trip(r[k]), trip(ref[k])
             return round(sum(de(x, y) for x, y in zip(a, b)), 1)
@@ -35675,7 +35680,8 @@ Neu
             # (c) keine Ebene weiter als 8 px in die Seitenleiste
             if r.get("layRight") is None or r["layRight"] > 8:
                 bad.append(f"{k}: Ebenen bis {r.get('layRight')} px in der Seitenleiste")
-            # H8: innen leer, Rand in der Spacefarbe, außen kein farbiges Licht
+            # H8: innen leer, Rand in der Spacefarbe, außen kein farbiges Licht (Farbanteil zur Spacefarbe; der neutrale
+            # Kontaktschatten der Kachel, unter Linux/Windows 252 statt 254, ist kein farbiges Licht)
             for t in r.get("idle", []):
                 leer = (de(t["inn"], t["bg"]), de(t["mid"], t["bg"]))
                 rand = de(t["rim"], t["bg"])
@@ -35685,26 +35691,8 @@ Neu
                     bad.append(f"{k}/{t['id']}: Fläche nicht leer ({round(max(leer), 2)})")
                 if not (rand >= 3 and math.dist(t["rim"], t["c"]) < math.dist(t["bg"], t["c"])):
                     bad.append(f"{k}/{t['id']}: Rand nicht in der Spacefarbe ({round(rand, 1)})")
-                if aussen >= 2.5 or math.dist(t["out"], t["c"]) < math.dist(t["bg"], t["c"]) - 3:
+                if aussen >= 2.5 or tint(t["out"], t["bg"], t["c"]) > 0.3:
                     bad.append(f"{k}/{t['id']}: farbiges Licht außen ({round(aussen, 2)})")
-        # (vorläufige Diagnose Linux/Windows: Lichtmenge der Seitenleiste je Achtel der Höhe, Pixel der Seitenleiste und
-        # außen neben den inaktiven Kacheln)
-        if os.environ.get("CI") or os.environ.get("HALO_B6_DIAG"):
-            ref = out.get("aus") or {}
-            diag = {}
-            for k in ("mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton", "aus"):
-                r = out.get(k) or {}
-                if not r.get("side"):
-                    continue
-                a, b = trip(r["side"]), trip(ref["side"])
-                n = len(a) // 8 or 1
-                diag[k] = {"c": r.get("c"), "cy": r.get("cy"), "h": r.get("h"),
-                           "achtel": [round(sum(de(x, y) for x, y in zip(a[i:i + n], b[i:i + n])), 1) for i in range(0, len(a), n)],
-                           "px": [a[i] for i in range(0, len(a), n)], "spitze": a[min(r.get("cy") or 0, len(a) - 1)],
-                           "tief": r.get("tief"), "paint": r.get("paint"), "sideAt": r.get("sideAt"),
-                           "idle": [(t["id"], t["out"], t["bg"], t["rim"], t.get("diag")) for t in r.get("idle", [])][:2]}
-            diag["lm"] = m.js("return [w.windowUtils.layerManagerType, w.devicePixelRatio, w.outerWidth, w.outerHeight, w.screen.width, w.screen.height];")
-            print("B6DIAG", dark, diag, flush=True)
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: Lichtschiene B6 und Kegel – gleiche Lichtmenge je Kachel und Farbe (±5 %, zwei Fensterhöhen), Spitze auf "
           "Höhe der Kachel, nicht weiter als 8 px in der Seitenleiste, schwebend wie eingeblendet, Schalter aus ohne Hof; inaktive "

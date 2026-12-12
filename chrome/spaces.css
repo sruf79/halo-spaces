@@ -1082,14 +1082,6 @@ calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-other] .calendar
   color: var(--mt-text-tertiary) !important;
 }
 
-/* Heute liegt nicht im oben stehenden Monat: die Zahl bleibt weiß und
-   halbfett auf dem roten Kreis (spezifischer als die Regel darüber) */
-calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-other][relation="today"] .calendar-month-day-label,
-calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[relation="today"] .calendar-month-day-label {
-  color: white !important;
-  font-weight: 600 !important;
-}
-
 /* Standbild während des Neuaufbaus (die Tage leeren sich kurz) */
 calendar-multiweek-view > .mc-mw-mask {
   position: absolute;

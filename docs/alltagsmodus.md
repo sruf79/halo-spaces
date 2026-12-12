@@ -145,6 +145,8 @@ von 22:00 bis 00:40, ohne Grenze in Minuten je Tag; ohne Claude; Nachtlauf, CI, 
 Sperrfenster: `mac_frei_bis` in `tests/lauf-hilfen.zsh` (gesperrt 00:40 bis Ende Nachtlauf, 09:00 bis 09:15, an
 Probetagen 12:00 bis Ende Tag-Release, Sa ab 20:30 wegen des Design-Rundgangs); Arbeiten: `tests/sparmodus-arbeit.zsh`.
 
+Bedingungen der Sparmodus-Runde seit 12.12.2026 (Maintainer direkt in neon): Änderung in höchstens drei Dateien desselben Bereichs (Bedingung 2); vorhandene Prüfung oder neue Prüfung, die vor dem Fix rot und danach grün ist, bestehende Prüfungen unverändert (Bedingung 3); übrige Bedingungen unverändert (`tests/tagesroutine-auftrag.md`).
+
 **Stand des Baus (8.12.2026).** Gebaut: Sperrfenster und Wegfall der 240 Minuten (`tests/lauf-hilfen.zsh`,
 `tests/sparmodus-arbeit.zsh`, Prüfungen `tests/wecker_test.zsh`, `tests/sparmodus_arbeit_test.zsh`); montags Reserve 1
 im Sparmodus der Tagesroutine und Standard `SPAR_MODELL` sonnet, `SPAR_MAX_EINTRAEGE_TAG` 5 (seit 11.12.2026 entfallen, nur noch die Kostenprüfung; `tests/tagesroutine.sh`,

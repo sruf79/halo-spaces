@@ -282,8 +282,8 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
      `tests/spar-ursache-wache.zsh`, `SPAR_URSACHE_MIN`): sofort nach der Wahl „eintrag <Item-ID> <Titel>“ in die
      Suchdatei aus dem JETZT-Kopf schreiben, sobald die Ursache belegt ist „befund <ein Satz>“ in die Befunddatei;
      ohne Befunddatei beendet das Skript die Runde nach der Grenze und schreibt Ergebnis und Notiz selbst;
-  2. Änderung nur in einer Datei;
-  3. eine vorhandene Prüfung deckt es ab; Prüfungen bleiben unverändert;
+  2. Änderung in höchstens drei Dateien desselben Bereichs;
+  3. eine vorhandene Prüfung deckt es ab oder die Runde fügt eine neue Prüfung hinzu, die vor dem Fix rot und danach grün ist; bestehende Prüfungen bleiben unverändert (Maintainer 12.12.2026, ENTSCHEIDUNGEN.md);
   4. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Test-/Betriebs-/Release-Eintrag;
   5. Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt (Maintainer 11.12.2026, ENTSCHEIDUNGEN.md: „Opus bleibt Pflicht für die Gestaltungsarbeit des designers (Entwurf, Entscheidung, Abnahme; Maintainer 14.11.2026). Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile ‚Modell: Sonnet‘ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus.“); ohne festgelegtes Soll oder mit „Modell: Opus“ bleibt der Eintrag dem designer (mindestens Opus). Die Abnahme beantragst du nach dem Commit mit einer Notiz „wartet auf Abnahme designer“.
 - Alle Kandidaten (Vorrang-Liste, dann Ausgabe von `waehlen`, bis 20) der Reihe nach prüfen, bis einer machbar ist;

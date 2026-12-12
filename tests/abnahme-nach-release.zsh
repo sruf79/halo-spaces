@@ -17,8 +17,8 @@
 # Ablauf: Pause „abnahme“ (pausen.txt) beachten; warten, bis 09:00–23:00 ist (der Nachtlauf hat Vorrang, um 01:30 läuft
 # nichts mehr), neon frei ist (CI, Testlauf, Thunderbird mit Marionette, Release) und das Kontingent es erlaubt
 # (tests/kontingent.sh höchstens einmal je Stunde: Woche ab VOLLDAMPF_WOCHE_ENDE → aufs nächste Release verschoben;
-# 5-Stunden-Fenster ab FUENF_STUNDEN_MAX, im Volldampf Drosselstufe 3, sonst Woche mehr als SPAR_MAX über dem Soll →
-# warten); höchstens ABN_WARTEN_MAX Stunden, ist dann nur neon belegt, urteilt Claude ohne eigene Testläufe.
+# 5-Stunden-Fenster ab FUENF_STUNDEN_MAX, im Volldampf Drosselstufe 3, sonst Abstand zum Soll bremst nicht (Maintainer 12.12.2026, SPAR_MAX
+# wartet hier nicht mehr); höchstens ABN_WARTEN_MAX Stunden, ist dann nur neon belegt, urteilt Claude ohne eigene Testläufe.
 # Dann Arbeitskopie (git worktree, Stand v<version>) und claude -p --model opus mit tests/abnahme-auftrag.md
 # (Maßstab des Designers), höchstens ABN_DAUER Minuten. Claude schreibt nur die Ergebnisdatei und den Bericht; das
 # Skript schreibt ins Board (Board vorher neu gelesen, nur Einträge, die noch offen sind):
@@ -58,7 +58,7 @@ source $HIER/lauf-hilfen.zsh   # log, an_neon, pause_aktiv, drossel_stufe, volld
 export HALO_LAUF=abnahme
 KONF=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}
 konf() { local v=$(sed -n "s/^$1=\([0-9]*\).*/\1/p" $KONF 2>/dev/null | head -1); print -r -- ${v:-$2} }
-FUENF_MAX=$(konf FUENF_STUNDEN_MAX 80) SPAR_MAX=$(konf SPAR_MAX 10)
+FUENF_MAX=$(konf FUENF_STUNDEN_MAX 80)
 ABN_WARTEN_MAX=${ABN_WARTEN_MAX:-18}   # Stunden
 ABN_DAUER=${ABN_DAUER:-120}            # Minuten für die Claude-Runde
 MODELL=${HALO_ABN_MODELL:-opus}
@@ -202,7 +202,7 @@ neon_belegt() {   # gibt den Grund aus (Rückgabe 0 = belegt); ohne aktive_sitzu
   return 1
 }
 kontingent_pruefen() {   # Rückgabe 0 = los, 1 = warten (KGRUND), 2 = aufs nächste Release verschieben
-  local z w h soll st
+  local z w h st
   z=${HALO_ABN_KONTINGENT:-$(zsh $HIER/kontingent.sh 2>/dev/null)}
   [[ $z == Woche* ]] || { log "Kontingent nicht lesbar, Abnahme läuft trotzdem (wie die Drossel: fail-open)"; return 0 }
   w=${${z#Woche }%% *} h=${${z#*5 Stunden }%% *}
@@ -211,9 +211,6 @@ kontingent_pruefen() {   # Rückgabe 0 = los, 1 = warten (KGRUND), 2 = aufs näc
   [[ $h == <-> ]] && (( h >= FUENF_MAX )) && { KGRUND="5-Stunden-Fenster $h % (ab $FUENF_MAX % nichts Neues)"; return 1 }
   if volldampf_aktiv >/dev/null 2>&1; then
     st=$(drossel_stufe $w); [[ ${st%% *} == 3 ]] && { KGRUND="Drosselstufe 3 (${st#* })"; return 1 }
-  else
-    soll=${HALO_ABN_SOLL:-$(wochen_soll 168 | awk '{print $2}')}; soll=${soll%%.*}
-    [[ $soll == <-> ]] && (( w - soll > SPAR_MAX )) && { KGRUND="Woche $w %, Soll $soll % (mehr als $SPAR_MAX Punkte darüber)"; return 1 }
   fi
   return 0
 }

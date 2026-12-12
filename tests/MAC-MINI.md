@@ -425,13 +425,15 @@ python3 tests/halo_test.py --vm --beta --port 2851                          # Th
   sie danach wieder herunter (`docs/testrechner.md` „Frische VM“).
 - Marionette läuft nur in der VM auf `127.0.0.1`, kein Port ist im VM-Netz offen.
   Die Port-Regeln gelten trotzdem (`--port`, ab 2850 von Hand).
-- Mac- und Windows-Läufe nie gleichzeitig: ein Lauf mit `--vm` wartet, bis kein
-  Test-Thunderbird mehr auf dem Mac läuft; ein Mac-Lauf wartet auf
-  `~/halo-vm/lauf.lock` (höchstens eine Stunde). Ein Grund ist nie festgehalten worden (Regel aus der Einrichtung
-  der VM, Commit d841abff vom 23.10.2026, keine Entscheidung des Maintainers). Probe (Plan Prüfzeit Nr. 11, Fable
-  4.12.2026 im Auftrag des Maintainers): mit `HALO_DOPPEL_PROBE=1` wartet ein von Hand gestarteter Lauf nicht auf die
-  andere Plattform; die Sperre gegen Wartung und Linux-VM bleibt. Nur für die drei Probeläufe, nie in der CI, nie für
-  eine Marke. Bis zu einer Entscheidung des Maintainers gilt „nie gleichzeitig“ weiter.
+- Mac- und Windows-Läufe dürfen gleichzeitig laufen (Maintainer 12.12.2026, `ENTSCHEIDUNGEN.md`, nach der Probe Plan
+  Prüfzeit Nr. 11, Bericht `~/halo-berichte/2026-12-12-doppel-probe-ergebnis.md`): ein von Hand gestarteter Lauf
+  wartet nicht auf die andere Plattform (`wait_turn` in `tests/halo_test.py`). Die Sperre `~/halo-vm/lauf.lock` gegen
+  die Wartung der Windows-VM und gegen die Linux-VM bleibt (höchstens eine Stunde Warten); zwei Läufe in der
+  Windows-VM nie gleichzeitig. In der CI bleibt es wie bisher (ein Runner, `wait_turn` wartet dort weiter).
+  Rückweg `HALO_NACHEINANDER=1`: ein Lauf mit `--vm` wartet, bis kein Test-Thunderbird mehr auf dem Mac läuft, ein
+  Mac-Lauf auf jede VM-Sperre (wie vor dem 12.12.2026).
+  **Rückfallregel** (Maintainer 12.12.2026): Wird ein gleichzeitiger Lauf rot mit Wartezeit als Ursache, wird er
+  nacheinander wiederholt (`HALO_NACHEINANDER=1`) und dem director gemeldet.
 - `prlctl exec` reicht keine Anführungszeichen weiter; deshalb gehen die
   Optionen als `args.json` über die Freigabe in die VM.
 - CI: Job `windows` in `.github/workflows/test.yml` läuft nur von Hand

@@ -278,8 +278,11 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
     Altersgrenze. Im Lauf selbst Start und Kurztest, bei Störung ein kalter Neustart als Rückfall, dann „FEHLER VM
     gestört“. `HALO_VM_KEIN_NEUSTART=1` (Läufe von Hand): kein Rückfall-Neustart, herunterfahren am Ende trotzdem.
     Protokoll `~/halo-nacht/vm-frisch.log`; Logiktest ohne VM: `python3 tests/vm_neustart_test.py`.
-  - Nie gleichzeitig mit einem Mac-Lauf; das Skript wartet selbst
-    (`~/halo-vm/lauf.lock` bzw. laufendes Test-Thunderbird auf dem Mac).
+  - Mac- und Windows-Läufe dürfen gleichzeitig laufen (Maintainer 12.12.2026, `ENTSCHEIDUNGEN.md`); das Skript
+    wartet nur auf die Sperre `~/halo-vm/lauf.lock` (Wartung der Windows-VM, Linux-VM, anderer Lauf in der VM). In der
+    CI wie bisher nacheinander (ein Runner). Rückweg `HALO_NACHEINANDER=1` (altes Warten auf die andere Plattform).
+    Rückfallregel (Maintainer 12.12.2026): Wird ein gleichzeitiger Lauf rot mit Wartezeit als Ursache, wird er
+    nacheinander wiederholt (`HALO_NACHEINANDER=1`) und dem director gemeldet (`tests/MAC-MINI.md` Abschnitt 11).
   - Windows-Abweichungen wie Linux behandeln (`sys.platform != "darwin"`, in
     der VM ist es `win32`).
 - **Linux-VM** (Anleitung `tests/MAC-MINI.md` Abschnitt 11a): VM `Ubuntu` (Ubuntu 26.04 ARM64 mit GNOME, Benutzer

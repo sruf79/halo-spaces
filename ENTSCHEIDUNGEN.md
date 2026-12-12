@@ -227,3 +227,8 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 
 - **Wortlaut** (Maintainer 12.12.2026, direkt in neon, nach dem Probebericht `~/halo-berichte/2026-12-12-doppel-probe-ergebnis.md`, Plan Prüfzeit Nr. 11, Satz S4): „Ja: Mac- und Windows-Läufe dürfen gleichzeitig laufen, wie im Probebericht vom 12.12.2026 beschrieben. Wird ein gleichzeitiger Lauf rot mit Wartezeit als Ursache, wird er nacheinander wiederholt und dem director gemeldet.“
 - **Umsetzung:** offen (Stellen laut Suche: `tests/MAC-MINI.md` „nie gleichzeitig“, `docs/testrechner.md`, `tests/halo_test.py` `wait_turn`/`VM_LOCK`, `tests/vm_frisch.py`, `tests/nachtlauf-auftrag.md`, Zweig `pruef/doppel-probe` mit Probeschalter `HALO_DOPPEL_PROBE`); Zuständigkeit director, Termin in `termine.txt`.
+
+## 12.12.2026: neon leert sich täglich um 00:00
+
+- **Wortlaut** (Maintainer 12.12.2026, über den director): „warum leeren wir neon nicht fix am abend um 00:00? die wahrscheinlichkeit, dass hier noch etwas läuft, ist sehr gering da die abendroutine bereits beendet ist“.
+- **Umsetzung (Deutung des directors):** neon leert sich ab 12.12. täglich um 00:00 (/clear ins eigene Fenster), vorher Offenes sichern; läuft dann noch etwas, ab 23:30 nichts Neues starten und spätestens 01:00 leeren; bis Mo 14.12.2026 10:00 als Termine in `termine.txt`, dort entscheidet der director über das automatische Leeren.

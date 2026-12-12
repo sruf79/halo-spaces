@@ -211,3 +211,9 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 
 - **Wortlaut** (Maintainer 11.12.2026, über den director, „ja“; Anlass sein Satz am selben Tag): „für board einträge wie QibBQ brauchen wir kein opus sondern nur sonnet“. Regel (Wortlaut des directors, vom Maintainer bestätigt): „Opus bleibt Pflicht für die Gestaltungsarbeit des designers (Entwurf, Entscheidung, Abnahme; Maintainer 14.11.2026). Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile ‚Modell: Sonnet‘ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus.“
 - **Umsetzung:** `tests/tagesroutine-auftrag.md` (Plan-Einstufung und Sparmodus Punkt 5), `docs/alltagsmodus.md` (Zeile designer); `tests/spar-aufwand.zsh` filtert Design nicht aus, Prüfung mit Gegenprobe in `tests/spar_aufwand_test.zsh`. Die frühere Regel „kein Design-Eintrag im Sparmodus“ entfällt für diesen Fall.
+
+## 12.12.2026: Mehrteilige Board-Einträge in eigene Einträge teilen
+
+- **Wortlaut** (Maintainer 12.12.2026, im Gespräch mit dem director): Auf den Vorschlag „oder denkst du es wäre sinnvoller in zukunft mehrteilige einträge immer als separate einträge anlegen zu lassen damit es besser vom sparmodus organisiert werden kann?“ und die Empfehlung des directors (Regel ohne Sperre in `board.sh`, dazu einmalige Teilung des Bestands) antwortete er: „ja. und was machen wir mit den aktuellen mehrteiligen einträgen?“
+- **Umsetzung (Deutung des directors):** Regel in `docs/board.md` und `AGENTS.md` „Aufgabenliste“ und in den Rollentexten (`tests/mac-remote-control.sh`), Commit 3ea8b2ad; einmalige Teilung des Bestands als Bericht `~/halo-berichte/2026-12-12-teilung.md`, umgesetzt erst nach Freigabe des directors durch neon-board.
+

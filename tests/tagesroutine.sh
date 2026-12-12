@@ -46,8 +46,8 @@ export HALO_LAUF=tagesroutine
 #   Anker steht nur noch als Information im Trockenlauf. Rechenstück wochen_soll aus lauf-hilfen.zsh (WOCHE_DEF_PY).
 #   Im Volldampf zeigt Soll die vergangene Zeit der Kalenderwoche (Maintainer 20.11.2026, kalender_woche in WOCHE_DEF_PY,
 #   resetsAt aus kontingent.json, auch nach einem freien Reset); es bremst dort nicht (Volldampf ist der Override).
-#   Abstand > SPAR_MAX → nichts Neues, bis zur vollen Stunde warten und neu entscheiden; 0 < Abstand ≤ SPAR_MAX → Sparmodus (Maintainer
-#   12.11.2026): Rate = (100 − Ist − RESERVE_NACHT) / Stunden bis zum Reset (nie negativ; montags Reserve 1 statt
+#   Abstand > 0 → Sparmodus, auch über SPAR_MAX (Maintainer 12.12.2026, Punkt (f): kein „nichts Neues“ mehr bei Abstand > SPAR_MAX;
+#   SPAR_MAX bleibt als Schlüssel bestehen, bremst hier nicht mehr; Maintainer 12.11.2026): Rate = (100 − Ist − RESERVE_NACHT) / Stunden bis zum Reset (nie negativ; montags Reserve 1 statt
 #   RESERVE_NACHT, Ziel 99 %, Maintainer 8.12.2026 Punkt 3); seit START
 #   angesparte Punkte (Rate × Stunden − heute im Sparmodus verbraucht) müssen die geschätzten Kosten je
 #   Eintrag decken (SPAR_KOSTEN_JE_EINTRAG, ab 3 Messungen deren Mittel), sonst bis zur vollen Stunde
@@ -114,6 +114,7 @@ TROCKEN= ZAEHLEN= NICHTSPASSEND= AK_PROBE=
 [[ $1 == --arbeitskopie ]] && { AK_PROBE=$2; shift 2 }
 [[ $1 == --nachziehen ]] && { NZ_PROBE=$2; shift 2 }
 [[ $1 == --nichts-passend ]] && { NICHTSPASSEND=1; shift }
+PAUSEPROBE=; [[ $1 == --pause-schritt ]] && { PAUSEPROBE=1; shift }
 FP_PROBE= AUSLASSEN_PROBE=()
 [[ $1 == --fingerabdruck ]] && { FP_PROBE=1; shift }
 [[ $1 == --auslassen ]] && { AUSLASSEN_PROBE=("$2" "$3" "$4"); shift 4 }
@@ -351,12 +352,6 @@ else:
         if not math.isnan(h5) and h5 < zahl("K_FABLE_5H_MAX_VOLLDAMPF", 100) and \
            (math.isnan(fable_woche) or fable_woche <= zahl("K_FABLE_WOCHE_MAX", 100)):
             aus["FABLE"] = "ja"
-    elif a > spar_max:
-        # Maintainer 12.11.2026 („die risikoärmere variante bitte“): nicht enden, sondern ohne Claude bis zur
-        # vollen Stunde warten und neu entscheiden (die Sollkurve steigt, der Abstand sinkt)
-        aus.update(STUFE="deutlich darüber (> %g)" % spar_max, ENTSCHEIDUNG="warten", M_KOMPLEX="-", M_ROUTINE="-",
-                   WARTEN_BIS=volle.isoformat(timespec="minutes"),
-                   GRUND="Woche %.1f Punkte über dem Soll – nichts Neues, nächster Versuch %s" % (a, volle.strftime("%H:%M")))
     elif a > 0:
         # Sparmodus (Maintainer 12.11.2026): Restkontingent abzüglich Reserve auf die Stunden bis zum Reset
         # verteilen; seit Tagesbeginn (START) angespart, minus heute im Sparmodus verbraucht
@@ -367,7 +362,7 @@ else:
         kosten, quelle = (sum(gemessen) / len(gemessen), "Mittel aus %d Messungen" % len(gemessen)) \
             if len(gemessen) >= 3 else (kosten0, "Standard, %d von 3 gemessen" % len(gemessen))
         bis = volle
-        aus.update(STUFE="Sparmodus (0 < Abstand ≤ %g)" % spar_max, M_KOMPLEX=spar_m, M_ROUTINE=spar_m,
+        aus.update(STUFE="Sparmodus (Abstand > 0)", M_KOMPLEX=spar_m, M_ROUTINE=spar_m,
                    SPAR_RATE="%.2f" % rate, SPAR_REST="%.1f" % rest, SPAR_RESERVE="%g" % reserve,
                    SPAR_STD="%.1f" % std_rest, SPAR_ANGESPART="%.2f" % angespart, SPAR_KOSTEN="%.2f" % kosten,
                    SPAR_KOSTEN_QUELLE=quelle, SPAR_HEUTE="%d" % eintraege,
@@ -423,7 +418,7 @@ else:
                    GRUND="5-Stunden-Fenster %.0f %% ≥ %g %% – nichts Neues, Fensterende %s%s, nächster Versuch %s" % (
                        h5, h5max, fe.strftime("%H:%M"), "" if ende else " (unbekannt, %g Min.)" % zahl("K_PAUSE_OHNE_ENDE", 60),
                        bis.strftime("%H:%M")))
-# Design-Ausnahme (Maintainer „Ja“ 2.12.2026, über director): nur im Sparmodus (0 < Abstand ≤ SPAR_MAX, Rate > 0, kein
+# Design-Ausnahme (Maintainer „Ja“ 2.12.2026, über director): nur im Sparmodus (Abstand > 0, Rate > 0, kein
 # 5-Stunden-Fenster, kein Volldampf) und nur an einem Datum aus design-ausnahme.txt (eine Zeile JJJJ-MM-TT, „#“ Kommentar):
 # Einträge der Art „design“ mit MODELL_STARK (D_KOMPLEX), alle anderen bleiben im Sparmodus (Schleife: design_ausnahme_pruefen)
 da = "nein"
@@ -960,6 +955,48 @@ bericht_schreiben() {
   } > $BERICHT
 }
 
+# Pause abwarten (Maintainer 12.12.2026: „die tagesroutine darf pausiert werden, sollte aber automatisiert wieder weiterlaufen
+# wenn der ursprüngliche grund der pause nicht mehr existiert“). pause_schritt <jetzt s> <letzter s> gibt aus:
+#   frei | warten <bis s> <Pause> | ende <Pause> (LETZTER_BEGINN erreicht, die Pause besteht noch); bis = Pauseende, höchstens
+#   15 Minuten, höchstens LETZTER_BEGINN
+pause_schritt() {
+  local g pb
+  g=$(pause_aktiv tagesroutine) || { print -r -- frei; return }
+  (( $1 >= $2 )) && { print -r -- "ende $g"; return }
+  pb=$(python3 -I -c 'import sys,datetime as d;print(int(d.datetime.fromisoformat(sys.argv[1]).timestamp()))' ${${g#bis }%% – *})
+  [[ $pb == <-> ]] || pb=$(( $1 + 900 ))
+  (( pb > $1 + 900 )) && pb=$(( $1 + 900 ))
+  (( pb > $2 )) && pb=$2
+  print -r -- "warten $pb $g"
+}
+if [[ -n $PAUSEPROBE ]]; then   # Probe: HALO_JETZT (ISO mit Zone), HALO_PAUSEN_DATEI; gibt pause_schritt aus, ohne zu warten
+  python3 -I -c 'import sys,datetime as d
+j=d.datetime.fromisoformat(sys.argv[1]); h,m=map(int,sys.argv[2].split(":"))
+print(int(j.timestamp()), int(j.replace(hour=h,minute=m,second=0).timestamp()))' $HALO_JETZT $KONF[LETZTER_BEGINN] \
+    | { read j l; r=$(pause_schritt $j $l)
+        [[ $r == warten\ * ]] && r="warten $(date -r ${${r#warten }%% *} +%H:%M) ${${r#warten }#* }"
+        print -r -- $r }
+  exit 0
+fi
+PAUSE_ENDE=
+pause_warten() {   # 0 = keine Pause (mehr), 1 = LETZTER_BEGINN erreicht, Pause besteht noch (PAUSE_ENDE = Pause)
+  local s
+  while true; do
+    s=$(pause_schritt $(date +%s) $LETZTER)
+    case $s in
+      frei) [[ -n $PAUSE_ENDE ]] && log "Pause aufgehoben bzw. abgelaufen – weiter"; PAUSE_ENDE=; return 0 ;;
+      ende*) PAUSE_ENDE=${s#ende }; log "Pause $PAUSE_ENDE – $KONF[LETZTER_BEGINN] erreicht, ohne Runde"; return 1 ;;
+      warten*) PAUSE_ENDE=${${s#warten }#* }
+        log "Pause $PAUSE_ENDE – warte ohne Claude bis $(date -r ${${s#warten }%% *} +%H:%M), dann neu entscheiden"
+        while (( $(date +%s) < ${${s#warten }%% *} )); do sleep 20; done ;;
+    esac
+  done
+}
+ohne_runde_melden() {   # Protokollzeile, Kurzzeile des Berichts (Morgenbrief) trägt „ohne Runde: <Grund>“
+  log "Tagesroutine ohne Runde: $ENDGRUND"
+  ENDGRUND="ohne Runde: $ENDGRUND"
+}
+
 # LaunchAgent 08:45, ohne Volldampf Beginn 09:00 (Maintainer 16.11.2026): ohne Claude bis zum Beginn warten
 if [[ $E[FENSTER] != ja && -n $E[WARTE_START] ]]; then
   log "vor dem Beginn ${${E[WARTE_START]}[12,16]} (kein Volldampf) – warte ohne Claude"
@@ -971,15 +1008,17 @@ if [[ $E[FENSTER] != ja ]]; then
   log "außerhalb des Zeitfensters ($KONF[WOCHENTAGE] $KONF[START]–$KONF[ENDE], Sa/So ab $KONF[START_WOCHENENDE]) – kein Lauf"
   exit 0
 fi
-if pause_start tagesroutine; then
-  ENDGRUND="Pause $PAUSE_GRUND"; bericht_schreiben "pausiert"; exit 0
-fi
+pause_start tagesroutine   # übernimmt alte Pausen-Dateien und vermerkt eine aktive Pause (Rückgabe 0 = pausiert; warten statt beenden: unten)
 if [[ -e $LOCK ]] && kill -0 $(<$LOCK) 2>/dev/null; then
   log "eigener Lauf (PID $(<$LOCK)) läuft noch – ausgelassen"; exit 0
 fi
 print $$ > $LOCK
 WACHE=
 trap 'rm -f $LOCK; [[ -n $WACHE ]] && kill $WACHE 2>/dev/null' EXIT
+# Pause beim Start: warten statt beenden (Maintainer 12.12.2026), bis zum Pauseende, sonst alle 15 Minuten neu prüfen, nur bis LETZTER_BEGINN
+if ! pause_warten; then
+  ENDGRUND="Pause $PAUSE_ENDE"; ohne_runde_melden; bericht_schreiben "ohne Runde"; exit 0
+fi
 
 # Nachtlauf noch nicht fertig (claude endet spätestens 09:00; mit Volldampf beginnen wir schon 08:45)? Bis 30 Minuten
 # warten, minütlich prüfen, damit der Übergang nahtlos ist; danach wartet belegt_tag weiter (nie zwei Läufe zugleich).
@@ -1185,7 +1224,8 @@ entscheiden; K_ANFANG=$(kontingent_zeile); log "Kontingent Anfang: $K_ANFANG"
 GEPLANT=
 while true; do
   if (( $(date +%s) >= LETZTER )); then ENDGRUND="$KONF[LETZTER_BEGINN] erreicht, kein neuer Eintrag"; break; fi
-  if g=$(pause_aktiv tagesroutine); then ENDGRUND="Pause $g"; break; fi
+  # Pause (pausen.txt): warten statt beenden (Maintainer 12.12.2026); endet erst, wenn die Pause aufgehoben ist oder LETZTER_BEGINN erreicht
+  if ! pause_warten; then ENDGRUND="Pause $PAUSE_ENDE"; break; fi
   # verwaiste Test-Thunderbird zuerst beenden (lauf-hilfen.zsh, Maintainer 25.11.2026), sonst hielten sie die Routine als
   # „Thunderbird mit Marionette“ auf
   VW_ZEILE=$(verwaiste_tb_beenden); [[ ${VW_ZEILE##*: } == <-> ]] && VERWAIST_N=$(( VERWAIST_N + ${VW_ZEILE##*: } ))
@@ -1216,7 +1256,7 @@ while true; do
   # Kontingent vor jedem neuen Eintrag
   entscheiden; drossel_anwenden; log "Kontingent: $(kontingent_zeile)"
   design_ausnahme_pruefen
-  # --- Kontingentgrenzen (über dem Soll > SPAR_MAX, 5-Stunden-Fenster, Sparmodus noch nicht angespart):
+  # --- Kontingentgrenzen (5-Stunden-Fenster, Sparmodus noch nicht angespart):
   # ohne Claude warten (bis zur vollen Stunde bzw. zum Fensterende), dann neu entscheiden; nur bis LETZTER_BEGINN ---
   if [[ $E[ENTSCHEIDUNG] == (warten|spar_warten) ]]; then
     log "$E[GRUND]${E[SPAR_RATE]:+; $(spar_zeile)}"
@@ -1469,6 +1509,9 @@ done
 if [[ $ENDGRUND != (Pause*|Limit*) ]]; then
   while ! pause_aktiv tagesroutine >/dev/null; do tagrel_schritt nach_ende; (( $? == 1 )) || break; done
 fi
+
+# Lief bis LETZTER_BEGINN keine Runde, steht der Grund im Protokoll und (über die Kurzzeile des Berichts) im Morgenbrief
+(( N == 0 && PLANRUNDE == 0 )) && ohne_runde_melden
 
 # --- Abschluss: Prüfzweig auswerten, Kontingent, Bericht, eine Zeile aufs iPhone ---
 # Den Prüfzweig auf GitHub nur löschen, wenn er schon in origin/main steckt (Zwischen-Release); sonst bleibt er, bis

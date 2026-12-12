@@ -12358,7 +12358,11 @@ def calendar_checks(m, results):
               for (const row of mv.monthbody.children) { if (row.hidden) continue;
                 for (const cell of row.cells) { const box = cell.firstElementChild; const r = box?.getBoundingClientRect();
                   if (!r || !r.width || r.bottom < head() + 2 || r.top > vb() - 2) continue;
-                  if (mk && r.top >= mk.top - 1 && r.bottom <= mk.bottom + 1) continue;
+                  // unter dem Standbild: der sichtbare Teil des Tags (zwischen Kopfzeile und unterem Rand der Ansicht) liegt
+                  // ganz darunter. Vorher zählte der ganze Tag: eine nur teilweise ins Bild ragende Woche galt als leer,
+                  // obwohl ihr sichtbarer Teil verdeckt war – rot oder grün hing davon ab, ob das Weiterrücken genau auf
+                  // eine Wochengrenze fiel (Rundung der Zeilenhöhe; CI-Rot 12.12.2026 unter Linux mit sechs Wochen)
+                  if (mk && Math.max(r.top, head()) >= mk.top - 1 && Math.min(r.bottom, vb()) <= mk.bottom + 1) continue;
                   if (!has(box, /^Halo Vorrat/)) n++; } }
               return n; };
             const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
@@ -28552,8 +28556,11 @@ Neu
             const s = cal.createDateTime(); s.resetTo(2026, 9, dd, 0, 0, 0, cal.dtz.floating); s.isDate = true; const en = s.clone(); en.day += days;
             e.startDate = s; e.endDate = en; return await c.addItem(e); };
           const made = [await mk("Halo Mehrtagig Konferenz in Wien", 23, 4), await mk("Qwrtz Abgabe", 27, 1)];
-          await toCalendar(); w.switchToView("month"); w.currentView().goToDay(cal.createDateTime("20261015")); await bis(() => { const t = [...d.querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title); return t.includes("Qwrtz Abgabe") && t.includes("Halo Mehrtagig Konferenz in Wien"); }, "Monatsansicht mit Testterminen", 6000); await ruhig(1500);
-          const all = [...d.querySelectorAll("calendar-month-day-box-item")];
+          await toCalendar(); w.switchToView("month"); w.currentView().goToDay(cal.createDateTime("20261015")); await bis(() => { const t = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title); return t.includes("Qwrtz Abgabe") && t.includes("Halo Mehrtagig Konferenz in Wien"); }, "Monatsansicht mit Testterminen", 6000); await ruhig(1500);
+          // nur die offene Ansicht: eine verborgene Ansicht behält ihre Termine von vorher (Thunderbird leert sie erst beim
+          // nächsten Einblenden) – stand vorher „Month“ (Mehrwochen-Ansicht) mit dem Oktober im Vorrat offen, zählten deren
+          // vier Stücke ohne Lage mit (CI-Rot 12.12.2026)
+          const all = [...w.currentView().querySelectorAll("calendar-month-day-box-item")];
           const parts = all.filter(e => e.occurrence?.title == "Halo Mehrtagig Konferenz in Wien").map(e => { const b = e.getBoundingClientRect();
             const lab = e.querySelector(".event-name-label"), cs = w.getComputedStyle(lab);
             return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), jl: e.hasAttribute("data-mc-join-l"), jr: e.hasAttribute("data-mc-join-r"),

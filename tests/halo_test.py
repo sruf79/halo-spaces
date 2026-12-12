@@ -21682,18 +21682,23 @@ def run_checks(m, version, profile, results):
           const v = await zeile(x0, y, 46);
           return { v, dunkel: w.matchMedia("(prefers-color-scheme: dark)").matches,
                    tiles: getComputedStyle(d.getElementById("spacesToolbar")).backgroundColor };"""
-        res = {"an": m.js(r"""await toMail(); w.resizeTo(1500, 900); await ruhig(800);
-          if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
-            await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(600); }
-          """ + MESS)}
-        m.js(r"""d.getElementById("spacesPinnedButton").click();
-          await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(600); return 1;""")
-        to(400); to(1)
-        res["schwebend"] = m.js(r"""await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); await ruhig(500);""" + MESS)
-        to(900)
-        m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
-          d.getElementById("spacesPinnedButton").click();
-          await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); await ruhig(400); return 1;""")
+        # (Schatten neutral mit Schalter „Sidebar glow“ aus; mit Licht ist er farbig, Lichtschiene B6, Prüfung „Lichtschiene B6“)
+        m.js('Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false); return 1;')
+        try:
+            res = {"an": m.js(r"""await toMail(); w.resizeTo(1500, 900); await ruhig(800);
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(600); }
+              """ + MESS)}
+            m.js(r"""d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(600); return 1;""")
+            to(400); to(1)
+            res["schwebend"] = m.js(r"""await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); await ruhig(500);""" + MESS)
+            to(900)
+            m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+              d.getElementById("spacesPinnedButton").click();
+              await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); await ruhig(400); return 1;""")
+        finally:
+            m.js('Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"); return 1;')
         dk = res["an"]["dunkel"]
         grund, kachel = ((35, 35, 35), (42, 42, 42)) if dk else ((249, 249, 250), (255, 255, 255))
         hell = lambda c: sum(c) / 3
@@ -21821,85 +21826,91 @@ def run_checks(m, version, profile, results):
             m.cmd("WebDriver:ReleaseActions", {})
         def to(x, y=420):
             act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
-        res = m.js(MAILLIST_JS + r"""
-          await showFolder(); await asCards(); w.resizeTo(1500, 900); await ruhig(800);
-          const cmd2 = d.getElementById("calendar_toggle_todaypane_command"); const tpWas = w.TodayPane?.isVisible;
-          if (!tpWas) { cmd2.doCommand(); await ruhig(1200); }
-          const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches;
-          // Helligkeit einer Bildzeile (Fensterkoordinaten), von x0 aus in Richtung dir, n Punkte
-          const zeile = async (x0, y, dir, n = 20) => { const x = dir > 0 ? x0 : x0 - n + 1;
-            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x, y, n, 1), 1, "white");
-            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
-            const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
-            const v = []; for (let i = 0; i < n; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3));
-            return dir > 0 ? v : v.reverse(); };
-          const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
-            const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { l: Math.round(b.left + r.left), r: Math.round(b.left + r.right), t: Math.round(b.top + r.top), b: Math.round(b.top + r.bottom) }; };
-          const out = { dunkel };
-          const a3d = a3.document;
-          const fp = off(a3d.getElementById("folderPane")), tp = off(a3d.getElementById("threadPane")), tod = off(d.getElementById("today-pane-panel"));
-          const mid = tp.b - 40;  // (unter dem Inhalt der Mail, nur Grund)
-          const oben = 49;  // Toolbar-Zeile unter den Kapseln (52 px, Kapseln 38 px mittig)
-          // Seitenleiste: erster Punkt nach ihrer Linie = ihre rechte Kante (Linie liegt innen)
-          out.seite = await zeile(fp.r, mid, 1); out.seiteOben = await zeile(fp.r, oben, 1); out.seiteUnten = await zeile(fp.r, w.innerHeight - 6, 1);
-          out.liste = await zeile(tp.r, mid, 1);
-          out.listeOben = await zeile(tp.r, oben, 1);
-          out.liste10 = await zeile(tp.r, 10, 1); out.liste40 = await zeile(tp.r, 40, 1);
-          // Linie samt heller Innenkante (dunkel) oben wie unten: ab zwei Punkten vor der Kante (GitHub #83)
-          out.kante = await zeile(tp.r - 3, mid, 1, 8); out.kante10 = await zeile(tp.r - 3, 10, 1, 8); out.kante40 = await zeile(tp.r - 3, 40, 1, 8);
-          out.heute = await zeile(tod.l - 1, mid, -1); out.heuteOben = await zeile(tod.l - 1, oben, -1);
-          out.heute10 = await zeile(tod.l - 1, 10, -1); out.heute40 = await zeile(tod.l - 1, 40, -1);
-          out.heuteKante = await zeile(tod.l + 2, mid, -1, 8); out.heuteKante10 = await zeile(tod.l + 2, 10, -1, 8); out.heuteKante40 = await zeile(tod.l + 2, 40, -1, 8);
-          // innen: Kachelspalte auf Ordner (ohne Lichtschein, weit unter der aktiven Kachel)
-          const sp = d.getElementById("spacesToolbar").getBoundingClientRect();
-          out.innen = await zeile(Math.round(sp.right), w.innerHeight - 120, 1);
-          // schwebend: Seitenleiste aus, Zeiger an den linken Rand
-          const fsp = a3.paneLayout.folderPaneSplitter;
-          if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
-          await bis(() => w.gSpacesToolbar.isHidden && fsp.isCollapsed && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste aus", 3000);
-          await ruhig(600);
-          out.ausVor = a3.getComputedStyle(a3d.getElementById("threadPane"), "::before").content;
-          out.ausLeiste = await zeile(off(a3d.getElementById("threadPane")).l, mid, 1);
-          return out;""")
-        to(400); to(1)
-        res["schwebend"] = m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(400);
-          const a3 = tm.currentAbout3Pane; const fp = a3.document.getElementById("folderPane");
-          return { an: w.__mcSideFloatState?.() == "on" && fp.classList.contains("mc-float-pane"), vor: a3.getComputedStyle(a3.document.getElementById("threadPane"), "::before").content,
-                   leiste: a3.getComputedStyle(d.getElementById("unifiedToolbarContainer"), "::after").backgroundSize };""")
-        to(900)
-        res.update(m.js(r"""
-          try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
-          await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
-            await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
-          await ruhig(400);
-          const zeile = async (x0, y, n = 20) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x0, y, n, 1), 1, "white");
-            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
-            const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
-            const v = []; for (let i = 0; i < n; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3)); return v; };
-          const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
-            const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { r: Math.round(b.left + r.right), t: Math.round(b.top + r.top), b: Math.round(b.top + r.bottom) }; };
-          const out = {};
-          // Adressbuch mit gewähltem Kontakt
-          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
-          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
-          if (!book.childCards.some(c => c.displayName == "Kante Beispiel")) { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
-            c.displayName = "Kante Beispiel"; c.primaryEmail = "kante@example.invalid"; book.addCard(c); }
-          tm.openTab("addressBookTab", {});
-          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("cards")?.view?.rowCount, "Adressbuch mit Kontakt", 6000); await ruhig(800);
-          const ad = tm.currentTabInfo.browser.contentDocument; ad.getElementById("cards").selectedIndex = 0;
-          await bis(() => !ad.getElementById("detailsPane").hidden, "Kontakt gewählt", 4000); await ruhig(600);
-          const bp = off(ad.getElementById("booksPane")), cp = off(ad.getElementById("cardsPane")); const y = cp.b - 40;
-          out.abBuecher = await zeile(bp.r, y); out.abBuecherOben = await zeile(bp.r, 49); out.abKontakt = await zeile(cp.r, y);
-          out.abKontakt10 = await zeile(cp.r, 10); out.abKontakt40 = await zeile(cp.r, 40);
-          out.abKante = await zeile(cp.r - 3, y, 8); out.abKante10 = await zeile(cp.r - 3, 10, 8); out.abKante40 = await zeile(cp.r - 3, 40, 8);
-          await toCalendar(); w.switchToView("week"); await ruhig(800);
-          const cs = d.getElementById("calSidebar").getBoundingClientRect();
-          out.kalender = await zeile(Math.round(cs.right), Math.round((cs.top + cs.bottom) / 2)); out.kalenderOben = await zeile(Math.round(cs.right), 49);
-          w.openPreferencesTab(); await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("pref-category-box")?.getBoundingClientRect().width, "Einstellungen", 6000); await ruhig(1200);
-          const pc = off(tm.currentTabInfo.browser.contentDocument.getElementById("pref-category-box"));
-          out.einst = await zeile(pc.r, Math.round((pc.t + pc.b) / 2));
-          await toMail();
-          return out;"""))
+        # (mit Schalter „Sidebar glow“ aus: die Schiene B6 legt mit Licht einen farbigen Schatten an die Kachelspalte, dort gilt
+        # die Ausnahme von „innen leiser als außen“, Maintainer 6.12.2026; gemessen werden die neutralen Kanten)
+        m.js('Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false); return 1;')
+        try:
+            res = m.js(MAILLIST_JS + r"""
+              await showFolder(); await asCards(); w.resizeTo(1500, 900); await ruhig(800);
+              const cmd2 = d.getElementById("calendar_toggle_todaypane_command"); const tpWas = w.TodayPane?.isVisible;
+              if (!tpWas) { cmd2.doCommand(); await ruhig(1200); }
+              const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches;
+              // Helligkeit einer Bildzeile (Fensterkoordinaten), von x0 aus in Richtung dir, n Punkte
+              const zeile = async (x0, y, dir, n = 20) => { const x = dir > 0 ? x0 : x0 - n + 1;
+                const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x, y, n, 1), 1, "white");
+                const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
+                const v = []; for (let i = 0; i < n; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3));
+                return dir > 0 ? v : v.reverse(); };
+              const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
+                const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { l: Math.round(b.left + r.left), r: Math.round(b.left + r.right), t: Math.round(b.top + r.top), b: Math.round(b.top + r.bottom) }; };
+              const out = { dunkel };
+              const a3d = a3.document;
+              const fp = off(a3d.getElementById("folderPane")), tp = off(a3d.getElementById("threadPane")), tod = off(d.getElementById("today-pane-panel"));
+              const mid = tp.b - 40;  // (unter dem Inhalt der Mail, nur Grund)
+              const oben = 49;  // Toolbar-Zeile unter den Kapseln (52 px, Kapseln 38 px mittig)
+              // Seitenleiste: erster Punkt nach ihrer Linie = ihre rechte Kante (Linie liegt innen)
+              out.seite = await zeile(fp.r, mid, 1); out.seiteOben = await zeile(fp.r, oben, 1); out.seiteUnten = await zeile(fp.r, w.innerHeight - 6, 1);
+              out.liste = await zeile(tp.r, mid, 1);
+              out.listeOben = await zeile(tp.r, oben, 1);
+              out.liste10 = await zeile(tp.r, 10, 1); out.liste40 = await zeile(tp.r, 40, 1);
+              // Linie samt heller Innenkante (dunkel) oben wie unten: ab zwei Punkten vor der Kante (GitHub #83)
+              out.kante = await zeile(tp.r - 3, mid, 1, 8); out.kante10 = await zeile(tp.r - 3, 10, 1, 8); out.kante40 = await zeile(tp.r - 3, 40, 1, 8);
+              out.heute = await zeile(tod.l - 1, mid, -1); out.heuteOben = await zeile(tod.l - 1, oben, -1);
+              out.heute10 = await zeile(tod.l - 1, 10, -1); out.heute40 = await zeile(tod.l - 1, 40, -1);
+              out.heuteKante = await zeile(tod.l + 2, mid, -1, 8); out.heuteKante10 = await zeile(tod.l + 2, 10, -1, 8); out.heuteKante40 = await zeile(tod.l + 2, 40, -1, 8);
+              // innen: Kachelspalte auf Ordner (ohne Lichtschein, weit unter der aktiven Kachel)
+              const sp = d.getElementById("spacesToolbar").getBoundingClientRect();
+              out.innen = await zeile(Math.round(sp.right), w.innerHeight - 120, 1);
+              // schwebend: Seitenleiste aus, Zeiger an den linken Rand
+              const fsp = a3.paneLayout.folderPaneSplitter;
+              if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && fsp.isCollapsed && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(600);
+              out.ausVor = a3.getComputedStyle(a3d.getElementById("threadPane"), "::before").content;
+              out.ausLeiste = await zeile(off(a3d.getElementById("threadPane")).l, mid, 1);
+              return out;""")
+            to(400); to(1)
+            res["schwebend"] = m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(400);
+              const a3 = tm.currentAbout3Pane; const fp = a3.document.getElementById("folderPane");
+              return { an: w.__mcSideFloatState?.() == "on" && fp.classList.contains("mc-float-pane"), vor: a3.getComputedStyle(a3.document.getElementById("threadPane"), "::before").content,
+                       leiste: a3.getComputedStyle(d.getElementById("unifiedToolbarContainer"), "::after").backgroundSize };""")
+            to(900)
+            res.update(m.js(r"""
+              try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+              await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+              await ruhig(400);
+              const zeile = async (x0, y, n = 20) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x0, y, n, 1), 1, "white");
+                const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
+                const v = []; for (let i = 0; i < n; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3)); return v; };
+              const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
+                const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { r: Math.round(b.left + r.right), t: Math.round(b.top + r.top), b: Math.round(b.top + r.bottom) }; };
+              const out = {};
+              // Adressbuch mit gewähltem Kontakt
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+              if (!book.childCards.some(c => c.displayName == "Kante Beispiel")) { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+                c.displayName = "Kante Beispiel"; c.primaryEmail = "kante@example.invalid"; book.addCard(c); }
+              tm.openTab("addressBookTab", {});
+              await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("cards")?.view?.rowCount, "Adressbuch mit Kontakt", 6000); await ruhig(800);
+              const ad = tm.currentTabInfo.browser.contentDocument; ad.getElementById("cards").selectedIndex = 0;
+              await bis(() => !ad.getElementById("detailsPane").hidden, "Kontakt gewählt", 4000); await ruhig(600);
+              const bp = off(ad.getElementById("booksPane")), cp = off(ad.getElementById("cardsPane")); const y = cp.b - 40;
+              out.abBuecher = await zeile(bp.r, y); out.abBuecherOben = await zeile(bp.r, 49); out.abKontakt = await zeile(cp.r, y);
+              out.abKontakt10 = await zeile(cp.r, 10); out.abKontakt40 = await zeile(cp.r, 40);
+              out.abKante = await zeile(cp.r - 3, y, 8); out.abKante10 = await zeile(cp.r - 3, 10, 8); out.abKante40 = await zeile(cp.r - 3, 40, 8);
+              await toCalendar(); w.switchToView("week"); await ruhig(800);
+              const cs = d.getElementById("calSidebar").getBoundingClientRect();
+              out.kalender = await zeile(Math.round(cs.right), Math.round((cs.top + cs.bottom) / 2)); out.kalenderOben = await zeile(Math.round(cs.right), 49);
+              w.openPreferencesTab(); await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("pref-category-box")?.getBoundingClientRect().width, "Einstellungen", 6000); await ruhig(1200);
+              const pc = off(tm.currentTabInfo.browser.contentDocument.getElementById("pref-category-box"));
+              out.einst = await zeile(pc.r, Math.round((pc.t + pc.b) / 2));
+              await toMail();
+              return out;"""))
+        finally:
+            m.js('Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"); return 1;')
         dk = res["dunkel"]
         # Abstand des ersten Punkts zum Grund 18 px weiter: leiser seit 5.12.2026 (Variante B, Designvorgaben E43,
         # Soll hell 13, dunkel 8, je ±1), Reichweite etwa 8 px: 10 px nach der Kante höchstens 1 Stufe vom Grund
@@ -32390,7 +32401,7 @@ Neu
     def spaces_current_fill():
         # aktiver Bereich: gefülltes Symbol, Fläche als Kachel d2h (Maintainer 14.11.2026; Grundfläche hell 54 % seit Variante C 17.11.2026, dunkel 42 % seit Variante A 20.11.2026, als
         # Farbe, damit der Wechsel weich überblendet, darüber Lichtkante und Restverlauf; Werte am Bild in sidebar_tile_d2h), Kante innen, kurzer Schatten und Lichthof rechts, kein Chevron;
-        # inaktive Kacheln 8 % mit Umriss-Symbol, auch beim Überfahren unverändert; Kachel 48 px breit
+        # inaktive Kacheln H8 (leer, seit 12.12.2026; vorher 8 %) mit Umriss-Symbol, auch beim Überfahren unverändert; Kachel 48 px breit
         res = m.js(r"""
           const out = {};
           const pct = c => { const m = /\/ ?([\d.]+)\)$/.exec(c) || /rgba\([^)]*,\s*([\d.]+)\)$/.exec(c); return m ? Math.round(parseFloat(m[1]) * 100) : null; };
@@ -32420,14 +32431,15 @@ Neu
         # (hell Variante C, 17.11.2026: 54 %; seit Variante A, 20.11.2026, hell und dunkel mit Verlauf und Restverlauf, dunkel 42 %)
         # inaktive Kacheln leise plastisch (Variante A, Maintainer 23.11.2026: „ja variante a passt“): Lichtkante oben (Weiß 70 % / 9 %),
         # feine Kante und Kontaktschatten, beim Überfahren unverändert; die aktive Kachel liegt über den Nachbarn (z-index 1)
-        edge = "rgba(255, 255, 255, 0.09) 0px 1px 0px 0px inset" if dark else "rgba(255, 255, 255, 0.7) 0px 1px 0px 0px inset"
+        # (inaktive Kacheln H8, Maintainer 6.12.2026: Fläche leer, weiche Röhre nach innen 3 px und 5 px, Lichtkante oben, Kontaktschatten)
+        roehre = lambda sh: all(t in sh for t in ("0px 0px 3px 0px inset", "0px 0px 5px 0px inset", "0px 1px 0px 0px inset")) and "0px 1px 1" in sh.replace("0px 1px 2px", "0px 1px 1")
         ok = all(v["bg"] == (42 if dark else 54) and v["grad"] == 2 and "2px 4px" in v["shadow"] and "inset" in v["shadow"] and "6px 0px 12px -4px" in v["shadow"]
                  and v["icon"] == icons[k] and v["fill"] and not v["chevron"] and v["tile"] == 48 and v["z"] == "1"
-                 and v["other"]["bg"] == v["other"]["hover"] == 8 and not v["other"]["fill"]
-                 and v["other"]["shadow"].startswith(edge) and "0px 0.5px 0px 0.5px" in v["other"]["shadow"]
+                 and v["other"]["bg"] == v["other"]["hover"] == 0 and not v["other"]["fill"]
+                 and roehre(v["other"]["shadow"])
                  and v["other"]["hoverShadow"] == v["other"]["shadow"] for k, v in res.items())
         return ok, f"{res}"
-    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante, kurzem Schatten und Lichthof statt Chevron, inaktive Kacheln 8 % leise plastisch (Lichtkante, Kontaktschatten), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
+    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante, kurzem Schatten und Lichthof statt Chevron, inaktive Kacheln H8 leer mit Röhre nach innen, leise plastisch (Lichtkante, Kontaktschatten), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
 
     def fifth_space_web_bar():
         # fünfter Bereich als Webseite: Zurück/Vor und Adresse stehen oben in der Toolbar-Zeile wie beim Chat, die Seite
@@ -35056,11 +35068,15 @@ Neu
         def tinted(a, base, c):
             # deutlich anders als weiter weg und näher an der Spacefarbe
             return dist(a, base) >= 5 and dist(a, c) < dist(base, c)
+        def toward(a, base, c):
+            # Linie: deutlich anders als weiter weg und in Richtung der Spacefarbe verschoben (der Neonkern der Lichtschiene B6
+            # ist dunkel Weiß mit 35 % Spacefarbe, also heller als die Farbe selbst, Maintainer 6.12.2026)
+            return dist(a, base) >= 5 and sum((x - b) * (k - b) for x, b, k in zip(a, base, c)) > 0
         bad = []
         for k in ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton", "float"]:
             r = out.get(k) or {}
             if not (r.get("bar") == "true" and r.get("pane") == "true" and r.get("dist", 0) >= 250
-                    and tinted(r.get("near", []), r.get("farPx", []), r.get("c", [])) and tinted(r.get("lineNear", []), r.get("lineFar", []), r.get("c", []))):
+                    and tinted(r.get("near", []), r.get("farPx", []), r.get("c", [])) and toward(r.get("lineNear", []), r.get("lineFar", []), r.get("c", []))):
                 bad.append(k)
         if (out.get("float") or {}).get("float") is not True:
             bad.append("float-Zustand")
@@ -35253,7 +35269,7 @@ Neu
           results)
 
     def sidebar_glow_switch():
-        # Schalter „Light glow in the sidebar“ in den halo.spaces-Einstellungen (Maintainer 13.11.2026: „ja aus schaltet auch
+        # Schalter „Sidebar glow“ (vorher „Light glow in the sidebar“, Name 10.12.2026) in den halo.spaces-Einstellungen (Maintainer 13.11.2026: „ja aus schaltet auch
         # die gefärbte trennlinie ab“): aus kein Schein in der Seitenleiste und Trennlinie neutral (Mail, Kalender), die
         # Kachel unverändert; wieder an: Schein zurück, ohne Neustart; Standard an (nichts im Profil); die Suche der
         # Einstellungen findet den Schalter. Gemessen am Bild wie sidebar_glow
@@ -35284,6 +35300,8 @@ Neu
             m.js(f'Services.prefs.clearUserPref("{P}"); await toMail(); return 1;')
         dist = lambda a, b: sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
         tinted = lambda a, base, c: dist(a, base) >= 5 and dist(a, c) < dist(base, c)
+        # (Linie in Richtung der Spacefarbe: der Neonkern der Schiene B6 ist dunkel heller als die Farbe selbst)
+        toward = lambda a, base, c: dist(a, base) >= 5 and sum((x - b) * (k - b) for x, b, k in zip(a, base, c)) > 0
         bad = []
         if out.get("default") != [False, True]:
             bad.append("Standard")
@@ -35291,7 +35309,7 @@ Neu
             for state in ["on", "again"]:
                 r = out.get(f"{state}-{tile}") or {}
                 if not (r.get("bar") == "true" and r.get("pane") == "true" and tinted(r.get("near", []), r.get("farPx", []), r.get("c", []))
-                        and tinted(r.get("lineNear", []), r.get("lineFar", []), r.get("c", []))):
+                        and toward(r.get("lineNear", []), r.get("lineFar", []), r.get("c", []))):
                     bad.append(f"{state}-{tile}")
             r, on = out.get(f"off-{tile}") or {}, out.get(f"on-{tile}") or {}
             if (r.get("bar") is not None or r.get("pane") is not None or tinted(r.get("near", []), r.get("farPx", []), r.get("c", []))
@@ -35305,10 +35323,10 @@ Neu
             want = None if state == "off" else "hauch"
             if r.get("bar") != want or r.get("pane") != want or (dist(r.get("lineNear", [0]), r.get("lineFar", [99])) > 2) != (state != "off"):
                 bad.append(f"{state}-settingsButton")
-        if "Light glow in the sidebar" not in (out.get("search") or []):
+        if "Sidebar glow" not in (out.get("search") or []):
             bad.append("Suche")
         return not bad, f"abweichend: {bad} {out}"
-    check("Einstellungen: Schalter „Light glow in the sidebar“ nimmt Lichtschein und gefärbte Trennlinie weg (Mail, Kalender, Hauch in den Einstellungen), Kacheln "
+    check("Einstellungen: Schalter „Sidebar glow“ nimmt Lichtschein und gefärbte Trennlinie weg (Mail, Kalender, Hauch in den Einstellungen), Kacheln "
           "unverändert, wieder an ohne Neustart, Standard an, Suche findet ihn", sidebar_glow_switch, results)
 
     # Messung der aktiven Kachel am Bild (sidebar_tile_d2h): Deckkraft der Spacefarbe über dem Grund der Leiste,
@@ -35331,7 +35349,7 @@ Neu
       const cy = tr.top + tr.height * 0.55, oy = orr.top + orr.height * 0.55;
       return { id: tile.id, float: bar.hasAttribute("mc-float"), c: hex(tile), oc: hex(other),
         bg: px(tr.left - 10, oy), obg: px(orr.left - 10, oy), ringL: px(tr.left - 3, cy), ringT: px(tr.left + tr.width / 2, tr.top - 2),
-        faceL: px(tr.left + 6, cy), faceR: px(tr.right - 9, cy), faceT: px(tr.left + 6, tr.top + 5), faceB: px(tr.left + 6, tr.bottom - 5), edgeL: px(tr.left, cy), edgeR: px(tr.right - 1, cy),
+        faceL: px(tr.left + 6, cy), faceR: px(tr.right - 9, cy), faceT: px(tr.left + 6, tr.top + 5), faceB: px(tr.left + 6, tr.bottom - 5), edgeL: px(tr.left, cy), edgeR: px(tr.right - 1, cy), gap: px(tr.left - 1, cy),
         halo: px(tr.right + 3, cy), idle: px(orr.left + 6, oy),
         // inaktive Kachel leise plastisch (Variante A, 23.11.2026): Kontaktschatten in der ersten Bildzeile unter der Kachel,
         // drei Zeilen tiefer der Grund. Die Zeile, in der der Schatten liegt, ist die mit der Mitte bis 1 px unter der
@@ -35412,13 +35430,21 @@ Neu
             want_l, want_r = (0.42, 0.47) if dark else (0.56, 0.56)
             if not (abs(a["faceL"] - want_l) <= 0.05 and abs(a["faceR"] - want_r) <= 0.05):
                 bad.append(f"{k}-Fläche")
-            if not (a["edgeR"] >= a["edgeL"] + 0.1 and a["edgeL"] >= a["faceL"] + 0.05):
+            # (hell seit Variante A, Maintainer 11.12.2026: „variante a bitte.“: Randlinie in tieferer Spacefarbe deutlich dunkler
+            # als die Fläche, zwischen Kachel und Hof ein heller Spalt; dunkel unverändert)
+            lum = lambda p: 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
+            a["randDunkler"] = round(lum(r["faceL"]) - lum(r["edgeL"]), 1)
+            a["spalt"] = round(lum(r["gap"]) - lum(r["ringL"]), 1)
+            if dark and not (a["edgeR"] >= a["edgeL"] + 0.1 and a["edgeL"] >= a["faceL"] + 0.05):
+                bad.append(f"{k}-Kante")
+            if not dark and not (a["randDunkler"] >= 15 and a["spalt"] >= 4):
                 bad.append(f"{k}-Kante")
             # Körper (Variante A, Maintainer 20.11.2026: „Variante A bitte auf die liste“): hell oben heller, unten satter in der
             # Spacefarbe (gemessen oben ~46 %, unten ~65 %); dunkel oben heller, unten dunkler (Deckkraft oben über unten)
             if (a["faceB"] - a["faceT"] if not dark else a["faceT"] - a["faceB"]) < 0.08:
                 bad.append(f"{k}-Verlauf")
-            if abs(a["idle"] - 0.08) > 0.03:
+            # (inaktive Kacheln H8, Maintainer 6.12.2026: leere Fläche, die Röhre nur am Rand; vorher 8 %)
+            if abs(a["idle"]) > 0.03:
                 bad.append(f"{k}-inaktiv")
             # inaktive Kacheln leise plastisch („ja variante a passt“, Maintainer 23.11.2026): unter der Kachel ein Kontaktschatten
             # (gemessen hell 227–234 auf 255, dunkel 21–26 auf 42), die aktive Kachel liegt über den Nachbarn (z-index 1)
@@ -35442,8 +35468,9 @@ Neu
             if e and f and any(abs(e[n] - f[n]) > 0.04 for n in ("faceL", "faceR", "faceT", "faceB", "idle")):
                 bad.append(f"{tile}-schwebend anders")
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
-    check("Seitenleiste: aktive Kachel d2h am Bild – Fläche 54 % (dunkel 42 bis 49 %) mit Verlauf von oben nach unten, Kante rechts kräftiger, Lichthof rechts, "
-          "farbiger Hof rundum (dunkel leiser) und über den Nachbarn, inaktive Kacheln 8 % mit Kontaktschatten, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
+    check("Seitenleiste: aktive Kachel d2h am Bild – Fläche 54 % (dunkel 42 bis 49 %) mit Verlauf von oben nach unten, Kante rechts kräftiger (hell "
+          "Rand dunkler als die Fläche mit hellem Spalt zum Hof), Lichthof rechts, farbiger Hof rundum (dunkel leiser) und über den Nachbarn, inaktive "
+          "Kacheln H8 ohne Fläche mit Kontaktschatten, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
 
     def sidebar_glow_switch_line():
         # Schalter für den Lichtschein aus (Maintainer 14.11.2026: „wenn wir via settings den lichtkegel deaktivieren muss natürlich
@@ -35498,6 +35525,169 @@ Neu
         return not bad, f"abweichend: {bad} {out}"
     check("Seitenleiste: Schalter aus: Linie neutral, alle Spaces, eingeblendet und schwebend (kein Schein, keine gefärbte Trennlinie)",
           sidebar_glow_switch_line, results)
+
+    # Messung der Lichtschiene B6 und der inaktiven Kacheln H8 am Bild (sidebar_b6): Spalten der Linie (88 px) und der
+    # Seitenleiste 2 px neben der Linie über die ganze Höhe der Bereiche-Leiste, Pixel an Kacheln, Lage der Ebenen
+    b6_measure = r"""
+      const bar = d.getElementById("spacesToolbar"), br = bar.getBoundingClientRect();
+      const tile = bar.querySelector(".spaces-toolbar-button.current"), tr = tile.getBoundingClientRect();
+      const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
+      const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+      const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0);
+      const px = (x, yy) => [...ctx.getImageData(Math.floor(x), Math.floor(yy), 1, 1).data].slice(0, 3);
+      const t0 = Math.max(0, Math.round(br.top)), hh = Math.min(bm.height - t0, Math.round(br.height));
+      const col = x => { const a = ctx.getImageData(Math.floor(x), t0, 1, hh).data, o = [];
+        for (let i = 0; i < a.length; i += 4) o.push(a[i], a[i + 1], a[i + 2]); return o; };
+      const sw = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
+      const hex = e => { sw.fillStyle = getComputedStyle(e).getPropertyValue("--c").trim(); sw.fillRect(0, 0, 1, 1); return [...sw.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const cy = tr.top + tr.height / 2;
+      const all = [...bar.querySelectorAll(".spaces-toolbar-button")].filter(e => e.getBoundingClientRect().height > 0);
+      const ci = all.indexOf(tile);
+      // inaktive Kacheln, die nicht neben der aktiven liegen (deren Hof fällt sonst auf den Rand)
+      const idle = all.filter((e, i) => Math.abs(i - ci) > 1).map(e => { const r = e.getBoundingClientRect(), m = r.top + r.height / 2;
+        return { id: e.id, c: hex(e), rim: px(r.left + 1, m), inn: px(r.left + 8, m), mid: px(r.left + 8, r.top + 8), out: px(r.left - 2, m),
+          bg: px(r.left - 10, m), top: px(r.left + r.width / 2, r.top + 0.5), above: px(r.left + r.width / 2, r.top - 3) }; });
+      const lay = [...bar.querySelectorAll(":scope > .mc-b6 > div")].map(e => e.getBoundingClientRect())
+        .filter(r => r.width > 0 && r.height > 0);
+      const shot = HALO_SHOT ? (() => { const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+        c2.width = 340; c2.height = hh; c2.getContext("2d").drawImage(bm, Math.max(0, Math.floor(br.left) - 3), t0, 340, hh, 0, 0, 340, hh);
+        return c2.toDataURL("image/png").split(",")[1]; })() : null;
+      return { id: tile.id, float: bar.hasAttribute("mc-float"), glow: bar.getAttribute("mc-glow"), c: hex(tile), h: hh,
+        cy: Math.round(cy - t0), glowY: parseFloat(bar.style.getPropertyValue("--mt-glow-y")) || null,
+        line: col(br.left + 88), side: col(br.left + 91),
+        ringL: px(tr.left - 3, cy), gap: px(tr.left - 1, cy), edge: px(tr.left + 0.5, cy), face: px(tr.left + 6, cy), bg: px(tr.left - 12, cy),
+        idle, layRight: lay.length ? Math.round(Math.max(...lay.map(r => r.right)) - (br.left + 89)) : null, shot };"""
+
+    def sidebar_b6():
+        # Lichtschiene B6 (Maintainer 6.12.2026: „ok variante b6 machen wir, solange dann die lichtintensität der seitenleiste
+        # bei jeder kachel insgesamt gleich bleibt“, „ja gleich viel licht soll auch zwischen den farben gelten.“) mit Kegel
+        # 12 % ohne Neigung mit Ausgleich (10.12.2026) und inaktive Kacheln H8 (6.12.2026), gemessen am Bild:
+        # (a/b) Lichtmenge entlang der Kante (Farbabstand OKLab zum Zustand Schalter aus, summiert über die ganze Höhe) und
+        # 2 px daneben in der Seitenleiste je aktiver Kachel und Farbe gleich ±5 %, bei zwei Fensterhöhen, eingeblendet und
+        # schwebend gleich ±5 %; Spitze auf Höhe der Kachel; (c) keine Ebene der Schiene weiter als 8 px in der Seitenleiste;
+        # (d) Schalter aus: kein Hof um die aktive Kachel; H8: inaktive Kachel innen leer (Farbabstand unter 1), Rand in der
+        # Spacefarbe, außen kein farbiges Licht. Mit HALO_SHOTS Bilder in echter Größe (b6-<Zustand>-hell|dunkel.png)
+        import math
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        def to(x, y=420):
+            act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        P = "extensions.mailcards.sidebarGlow"
+        meas = b6_measure.replace("HALO_SHOT", "true" if os.environ.get("HALO_SHOTS") else "false")
+        colored = ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton"]
+        out, shots = {}, {}
+        before = m.js("return tm.tabInfo.length;")
+        def go(tile, key):
+            out[key] = m.js(f"""d.getElementById("{tile}").click();
+              await bis(() => d.getElementById("{tile}").classList.contains("current"), "Bereich {tile}", 5000);
+              await ruhig(900); await takt(2);""" + meas)
+            shots[key] = out[key].pop("shot", None)
+        try:
+            dark = m.js("""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+              await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); }
+              await ruhig(600); return w.matchMedia("(prefers-color-scheme: dark)").matches;""")
+            to(900, 700)
+            for hoehe in ("", "-niedrig"):
+                if hoehe:
+                    m.js("await groesse(w.outerWidth, w.outerHeight - 200, 800); return 1;")
+                m.js(f'Services.prefs.setBoolPref("{P}", false); return 1;')
+                go("mailButton", f"aus{hoehe}")
+                m.js(f'Services.prefs.setBoolPref("{P}", true); return 1;')
+                for tile in (colored + ["settingsButton"] if not hoehe else ["mailButton", "addressBookButton", "chatButton"]):
+                    go(tile, f"{tile}{hoehe}")
+            m.js("await groesse(w.outerWidth, w.outerHeight + 200, 800); return 1;")
+            m.js("""await toMail(); d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(600); return 1;""")
+            for tile in ["mailButton", "addressBookButton", "chatButton", "settingsButton"]:
+                m.js(f"""d.getElementById("{tile}").click();
+                  await bis(() => d.getElementById("{tile}").classList.contains("current"), "Bereich {tile}", 5000); await ruhig(700); return 1;""")
+                to(400); to(1)
+                out[f"float-{tile}"] = m.js("""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(300); await takt(2);""" + meas)
+                shots[f"float-{tile}"] = out[f"float-{tile}"].pop("shot", None)
+                to(700)
+                m.js('try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {} return 1;')
+        finally:
+            m.js(f"""Services.prefs.clearUserPref("{P}"); await toMail(); if (w.gSpacesToolbar.isHidden) {{ d.getElementById("spacesPinnedButton").click();
+              await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }}
+              while (tm.tabInfo.length > {before}) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
+              await toMail(); return 1;""")
+        save_shots(shots, "b6", dark)
+        def lab(p):
+            f = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+            r, g, b = (f(v / 255) for v in p)
+            l, mm, s = ((0.4122214708 * r + 0.5363015264 * g + 0.0514459929 * b) ** (1 / 3),
+                        (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3),
+                        (0.0883024619 * r + 0.2817104205 * g + 0.6299787287 * b) ** (1 / 3))
+            return (0.2104542553 * l + 0.7936177850 * mm - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * mm + 0.4505937099 * s,
+                    0.0259040371 * l + 0.7827717662 * mm - 0.8086757660 * s)
+        de = lambda a, b: 100 * math.dist(lab(a), lab(b))
+        trip = lambda v: [v[i:i + 3] for i in range(0, len(v), 3)]
+        def menge(r, ref, k):
+            a, b = trip(r[k]), trip(ref[k])
+            return round(sum(de(x, y) for x, y in zip(a, b)), 1)
+        bad, werte = [], {}
+        for hoehe in ("", "-niedrig"):
+            ref = out.get(f"aus{hoehe}") or {}
+            if not ref.get("line"):
+                bad.append(f"aus{hoehe} fehlt"); continue
+            # (d) Schalter aus: kein Hof um die aktive Kachel (links neben ihr wie der Grund)
+            if de(ref["ringL"], ref["bg"]) > 2:
+                bad.append(f"aus{hoehe}: Hof um die aktive Kachel")
+            sums = {}
+            for k, r in out.items():
+                if r and not k.startswith("aus") and k.endswith(hoehe) and (hoehe or not k.endswith("-niedrig")) and r.get("h") == ref.get("h"):
+                    sums[k] = (menge(r, ref, "line"), menge(r, ref, "side"))
+            werte[f"menge{hoehe}"] = sums
+            farbig = {k: v for k, v in sums.items() if not k.startswith(("settings", "float-settings"))}
+            for i, name in enumerate(("Linie", "Seitenleiste")):
+                vals = [v[i] for v in farbig.values()]
+                if len(vals) < 3:
+                    bad.append(f"{name}{hoehe}: zu wenige Werte"); continue
+                mean = sum(vals) / len(vals)
+                aus = {k: round(v[i] / mean, 3) for k, v in farbig.items() if abs(v[i] / mean - 1) > 0.05}
+                if aus:
+                    bad.append(f"{name}{hoehe} ungleich (±5 %): {aus}")
+        # eingeblendet und schwebend gleich (gleiche Kachel, ±5 %; die schwebende Leiste ist 6 px kürzer: Mittelwert je Zeile)
+        ref = out.get("aus") or {}
+        for tile in ["mailButton", "addressBookButton", "chatButton", "settingsButton"]:
+            e, f = out.get(tile) or {}, out.get(f"float-{tile}") or {}
+            if not f.get("float"):
+                bad.append(f"float-{tile} nicht schwebend"); continue
+            pe = max((de(x, y) for x, y in zip(trip(e["line"]), trip(ref["line"]))), default=0)
+            pf_ = [de(x, ref["line"][3 * min(i + 3, ref["h"] - 1):3 * min(i + 3, ref["h"] - 1) + 3]) for i, x in enumerate(trip(f["line"]))]
+            pf = max(pf_, default=0)
+            werte[f"spitze-{tile}"] = (round(pe, 1), round(pf, 1))
+            if pe <= 0 or abs(pf / pe - 1) > 0.1:
+                bad.append(f"{tile}: Spitze schwebend {round(pf, 1)} gegen eingeblendet {round(pe, 1)}")
+        for k, r in out.items():
+            if not r or k.startswith("aus"):
+                continue
+            if r.get("glow") != ("hauch" if "settings" in k else "true"):
+                bad.append(f"{k}: mc-glow {r.get('glow')}")
+            # Spitze auf Höhe der Kachel (±1 px), außer am Fensterrand verschoben
+            if r.get("glowY") is not None and not k.startswith("float") and abs(r["glowY"] - r["cy"]) > 1 and 22 < r["cy"] < r["h"] - 22:
+                bad.append(f"{k}: Spitze {r['glowY']} statt {r['cy']}")
+            # (c) keine Ebene weiter als 8 px in die Seitenleiste
+            if r.get("layRight") is None or r["layRight"] > 8:
+                bad.append(f"{k}: Ebenen bis {r.get('layRight')} px in der Seitenleiste")
+            # H8: innen leer, Rand in der Spacefarbe, außen kein farbiges Licht
+            for t in r.get("idle", []):
+                leer = (de(t["inn"], t["bg"]), de(t["mid"], t["bg"]))
+                rand = de(t["rim"], t["bg"])
+                aussen = de(t["out"], t["bg"])
+                werte.setdefault("h8", {}).setdefault(t["id"], (round(rand, 1), round(max(leer), 2), round(aussen, 2)))
+                if max(leer) >= 1:
+                    bad.append(f"{k}/{t['id']}: Fläche nicht leer ({round(max(leer), 2)})")
+                if not (rand >= 3 and math.dist(t["rim"], t["c"]) < math.dist(t["bg"], t["c"])):
+                    bad.append(f"{k}/{t['id']}: Rand nicht in der Spacefarbe ({round(rand, 1)})")
+                if aussen >= 2.5 or math.dist(t["out"], t["c"]) < math.dist(t["bg"], t["c"]) - 3:
+                    bad.append(f"{k}/{t['id']}: farbiges Licht außen ({round(aussen, 2)})")
+        return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
+    check("Seitenleiste: Lichtschiene B6 und Kegel – gleiche Lichtmenge je Kachel und Farbe (±5 %, zwei Fensterhöhen), Spitze auf "
+          "Höhe der Kachel, nicht weiter als 8 px in der Seitenleiste, schwebend wie eingeblendet, Schalter aus ohne Hof; inaktive "
+          "Kacheln H8 innen leer, Rand in der Spacefarbe, außen ohne farbiges Licht", sidebar_b6, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

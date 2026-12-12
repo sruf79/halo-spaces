@@ -9191,6 +9191,38 @@ def menu_checks(m, results):
         return ok, f"{res}"
     check("Menüleiste: View zeigt im Mail-Space „Layout“ (mit „Message Pane“, F8) und „Preview Lines“ nach „Folder List“, außerhalb von Mail ausgegraut", menubar_view_layout, results)
 
+    def menubar_message_pane_item():
+        # View › „Hide/Show Message Pane“ mit Kürzel ⌃⌘M bzw. Strg+M; der Text wechselt mit dem Zustand (kein Häkchen)
+        res = m.js(r"""
+          const open = async p => { p.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
+            const it = d.getElementById("mcViewMessagePane"); const r = { label: it?.getAttribute("label"), hidden: !!it?.hidden,
+              disabled: it?.getAttribute("disabled"), checked: it?.hasAttribute("checked") };
+            p.dispatchEvent(new w.Event("popuphiding", { bubbles: true })); return r; };
+          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const vp = d.getElementById("menu_View_Popup");
+          const out = {};
+          await toMail();
+          const key = d.getElementById(d.getElementById("mcViewMessagePane")?.getAttribute("key"));
+          out.key = key ? [key.getAttribute("key"), key.getAttribute("modifiers")] : null;
+          const a3 = d.getElementById("tabmail").currentAbout3Pane;
+          if (!a3.paneLayout.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await ruhig(300); }
+          out.shown = await open(vp);
+          w.goDoCommand("cmd_toggleMessagePane"); await ruhig(300);
+          out.hiddenPane = await open(vp);
+          w.goDoCommand("cmd_toggleMessagePane"); await ruhig(300);
+          await toCalendar();
+          out.cal = await open(vp);
+          await toMail();
+          if (inactive != null) tbm.setAttribute("inactive", inactive);
+          return out;""")
+        mac = sys.platform == "darwin"
+        ok = (res.get("key") == ["m", "accel,control" if mac else "accel"]
+              and res["shown"]["label"] == "Hide Message Pane" and not res["shown"]["hidden"] and res["shown"]["disabled"] != "true"
+              and not res["shown"]["checked"] and res["hiddenPane"]["label"] == "Show Message Pane"
+              and res["cal"]["disabled"] == "true")
+        return ok, f"{res}"
+    check("Menüleiste: View zeigt „Hide/Show Message Pane“ mit Kürzel ⌃⌘M bzw. Strg+M, Text wechselt, außerhalb von Mail ausgegraut", menubar_message_pane_item, results)
+
     def menubar_find_group():
         # Edit › Suchen-Gruppe: „Search…“ zeigt Thunderbirds Kürzel fürs Suchfeld (⌘K bzw. Strg+K) und führt wie das
         # Kürzel ins Suchfeld oben, ohne eine getrennte Suchansicht zu öffnen; „Find Previous“ steht mit Thunderbirds

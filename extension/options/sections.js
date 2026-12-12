@@ -21,8 +21,8 @@
 // Gruppen), Fehlerbehebung zuletzt
 var SECTIONS = t => [
   [t("Appearance & Spaces"), [
-    { key: "sidebarGlow", label: t("Light glow in the sidebar"), hint: t("In the colour of the active space."),
-      info: t("Also colours the dividing line next to the spaces. The tiles stay as they are.") },
+    // (Name ohne Erklärzeile, Maintainer 10.12.2026 über den Designer, Variante A)
+    { key: "sidebarGlow", label: t("Sidebar glow") },
     { key: "earlyTheme", label: t("Design without flicker at start"),
       hint: t("From the next start."), info: t("Writes a userChrome.css into your profile.") },
   ]],

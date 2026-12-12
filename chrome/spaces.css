@@ -4193,6 +4193,8 @@ splitter.splitter:has(+ .conv-bottom) {
   background-image: var(--mt-glow-paint);
   background-repeat: no-repeat;
   mask-image: var(--mt-glow-img);
+  mask-size: var(--mt-glow-size);
+  mask-position: var(--mt-glow-pos);
   mask-repeat: no-repeat;
 }
 

@@ -14293,50 +14293,143 @@ class CardEnhancer {
       });
     };
 
-    // Lichtschein und gefärbte Trennlinie in der Spacefarbe (Maintainer 13.11.2026, Schein „C geneigt“,
-    // Reichweite 1, leise; Linie nur auf Kachelhöhe): Höhe der aktiven Kachel, Neigung zur Mitte der
-    // Kachelspalte und Farbe der Kachel für die Seitenleiste des Bereichs und die Linie rechts der
-    // Bereiche-Leiste (Attribut mc-glow, Werte in userChrome.css). Einstellungen (14.11.2026, „ja mehrfarb hauch
-    // passt“): statt der grauen Kachelfarbe ein leiser Hauch aus allen Space-Farben (mc-glow="hauch"). Webseite,
-    // Erweiterung und Tabs ohne Seitenleiste: kein Schein, Linie neutral
+    // Lichtschiene und Lichtkegel in der Spacefarbe (Lichtschiene B6, Maintainer 6.12.2026: „ok variante b6 machen wir,
+    // solange dann die lichtintensität der seitenleiste bei jeder kachel insgesamt gleich bleibt“; Kegel 12 % ohne
+    // Neigung mit Ausgleich, 10.12.2026). Die Schiene ist eine Lichtlinie an der Kante Kachelspalte/Seitenleiste über die
+    // ganze Höhe mit Spitze und Neonkern neben der aktiven Kachel; ihr Längsprofil ist immer 372 px lang (Spitze 44 px, je
+    // 164 px Auslauf), am Fensterrand wird der fehlende Auslauf auf der anderen Seite angehängt, damit jede Kachel gleich
+    // viel Licht bekommt. Der Kegel sitzt ohne Neigung auf der Spitze; was am Rand abgeschnitten würde, läuft auf der
+    // anderen Seite länger aus (obere und untere Hälfte mit eigener Höhe, --mt-glow-ku / --mt-glow-kl). Einstellungen
+    // (mc-glow="hauch"): alle Space-Farben in der Reihenfolge der Kacheln dicht um die Spitze (48 px auseinander), der
+    // leise Auslauf über die ganze Höhe. Webseite, Erweiterung und Tabs ohne Seitenleiste: kein Licht
     const GLOW_MODES = new Set(["mail3PaneTab", "calendar", "tasks", "chat", "addressBookTab", "preferencesTab"]);
     const GLOW_HAUCH = new Set(["preferencesTab"]);
     // Kachel je Bereich: beim Wechsel meldet Thunderbird den neuen Tab, bevor die Kachel „current“ wird – bis
     // beide zusammenpassen, bleibt der Schein stehen (sonst kurz Farbe und Höhe der vorigen Kachel im neuen Bereich)
     const GLOW_TILE = { mail3PaneTab: "mailButton", calendar: "calendarButton", tasks: "tasksButton", chat: "chatButton",
       addressBookTab: "addressBookButton", preferencesTab: "settingsButton" };
-    const GLOW_TILT = 30; // px je Kachel Abstand zur mittleren Kachel (Vorschau sidebar-c5)
-    const GLOW_VARS = ["--mt-glow-y", "--mt-glow-tilt", "--mt-glow-c", "--mt-glow-top", "--mt-glow-bottom", "--mt-glow-w", "--mt-glow-h",
-      "--mt-glow-paint", "--mt-glow-line-img", "--mt-glow-c-oben", "--mt-glow-c-unten"];
-    // Hauch: Space-Farben von oben nach unten über ±160 px um die Mitte des Kegels (Vorschau
-    // lichtschein-einstellungen, Runde 2); die Linie in denselben Farben, zur Mitte am kräftigsten, ab ±219 px neutral
-    const glowHauch = colors => {
-      const n = colors.length;
-      const at = i => (n > 1 ? Math.round(-160 + (320 * i) / (n - 1)) : 0);
-      // Farbe des Verlaufs an einer Stelle (px ab der Mitte des Kegels), für die Flächen der schwebenden Leiste
-      // (als color-mix aus den Farben selbst: hell sind sie P3, die über den Canvas auf Grau fielen)
-      const colorAt = pos => {
-        let i = 0;
-        while (i < n - 1 && at(i + 1) < pos) {
-          i++;
+    const GLOW_VARS = ["--mt-glow-y", "--mt-glow-ku", "--mt-glow-kl", "--mt-glow-c", "--mt-glow-top", "--mt-glow-bottom", "--mt-glow-w",
+      "--mt-glow-h", "--mt-glow-paint", "--mt-glow-paint-oben", "--mt-glow-paint-unten", "--mt-glow-c-oben", "--mt-glow-c-unten", "--mt-b6-paint", "--mt-b6-prof", "--mt-b6-top",
+      "--mt-b6-glow", "--mt-b6-core", "--mt-b6-k", "--mt-kegel-k"];
+    // Längsprofil der Schiene (Zeichnung B6): Spitze 44 px, je 164 px Auslauf in 8 Stufen
+    const B6_PEAK = 44;
+    const B6_FADE = 164;
+    const B6_CORE = B6_PEAK + 48; // Neonkern: Spitze plus je 24 px, davon 34 px weicher Auslauf (Maske in userChrome.css)
+    const B6_STEPS = [[0, 1], [0.08, 0.86], [0.18, 0.66], [0.3, 0.46], [0.45, 0.28], [0.62, 0.14], [0.8, 0.05], [1, 0]];
+    const b6Geo = (y, h) => {
+      const len = B6_PEAK + 2 * B6_FADE;
+      const top = Math.max(0, Math.min(y - B6_PEAK / 2 - B6_FADE, h - len));
+      const bot = top + len;
+      const pT = Math.max(top, Math.min(y - B6_PEAK / 2, bot - B6_PEAK));
+      return { top, bot, pT, pB: pT + B6_PEAK };
+    };
+    const b6Prof = g => {
+      const up = g.pT - g.top;
+      const dn = g.bot - g.pB;
+      const a = v => `rgba(0,0,0,${v})`;
+      const stops = [...B6_STEPS].reverse().map(([q, v]) => `${a(v)} ${(g.pT - q * up).toFixed(1)}px`)
+        .concat(B6_STEPS.map(([q, v]) => `${a(v)} ${(g.pB + q * dn).toFixed(1)}px`));
+      return `linear-gradient(to bottom, ${stops.join(", ")})`;
+    };
+    // Kegel mit Ausgleich (Zeichnung Fassung 8): Lichtmenge einer Hälfte bis zur Grenze lim, Höhe mit k gestreckt; fehlt
+    // oben etwas, wird die untere Hälfte so gestreckt, dass die Summe wieder die eines ganzen Kegels ist (und umgekehrt)
+    const coneAlpha = (x, dy, k) => {
+      let a = 0;
+      let r = Math.hypot(x / 120, dy / (113 * k));
+      if (r < 1) {
+        a += r < 0.45 ? 1 - (r / 0.45) * 0.6 : 0.4 * (1 - (r - 0.45) / 0.55);
+      }
+      r = Math.hypot((x - 80) / 230, dy / (219 * k));
+      if (r < 1) {
+        const P = [[0, 0.7], [0.35, 0.38], [0.65, 0.12], [1, 0]];
+        for (let j = 0; j < 3; j++) {
+          const [r0, v0] = P[j];
+          const [r1, v1] = P[j + 1];
+          if (r <= r1) {
+            a += v0 + ((v1 - v0) * (r - r0)) / (r1 - r0);
+            break;
+          }
         }
-        const t = n > 1 ? Math.min(1, Math.max(0, (pos - at(i)) / (at(i + 1) - at(i) || 1))) : 0;
-        const [a, b] = [colors[i], colors[Math.min(n - 1, i + 1)]];
-        return `color-mix(in srgb, ${a} ${+(100 - t * 100).toFixed(1)}%, ${b})`;
-      };
-      // (Stellen auf die Fläche begrenzt: Farbstellen jenseits ihres Endes verschiebt die Darstellung sonst um bis zu
-      // 100 px nach unten, gemessen in den Einstellungen mit der Kachel unten)
-      const pos = v => `clamp(0px, calc(${v}), 100%)`;
-      const paint = `linear-gradient(to bottom, ${colors.map((c, i) => `${c} ${pos(`var(--mt-glow-y) + var(--mt-glow-tilt) + ${at(i)}px`)}`).join(", ")})`;
-      const line = colors.map((c, i) => {
-        const k = n > 1 ? +(1 - 0.55 * Math.abs(-1 + (2 * i) / (n - 1))).toFixed(3) : 1;
-        return `color-mix(in srgb, ${c} calc(var(--mt-glow-line) * ${k}), var(--mt-sidebar)) ${pos(`var(--mt-glow-y) + ${at(i)}px`)}`;
-      });
-      return {
-        colorAt,
-        "--mt-glow-paint": n > 1 ? paint : `linear-gradient(${colors[0]}, ${colors[0]})`,
-        "--mt-glow-line-img": `linear-gradient(to bottom, var(--mt-sidebar-border) 0, var(--mt-sidebar-border) ${pos("var(--mt-glow-y) - 219px")}, ${line.join(", ")}, var(--mt-sidebar-border) ${pos("var(--mt-glow-y) + 219px")}, var(--mt-sidebar-border) 100%)`,
-      };
+      }
+      return a;
+    };
+    const coneAmt = (lim, k) => {
+      let t = 0;
+      for (let dy = 0; dy < lim && dy < 219 * k; dy += 3) {
+        for (let x = 0; x < 310; x += 4) {
+          t += coneAlpha(x, dy, k);
+        }
+      }
+      return t;
+    };
+    const coneHalf = coneAmt(1e9, 1);
+    const coneCache = new Map();
+    const coneK = (up, dn) => {
+      const key = `${Math.round(up)}:${Math.round(dn)}`;
+      if (!coneCache.has(key)) {
+        const solve = (lim, need) => {
+          let lo = 1;
+          let hi = 4;
+          for (let it = 0; it < 18; it++) {
+            const mid = (lo + hi) / 2;
+            if (coneAmt(lim, mid) < need) {
+              lo = mid;
+            } else {
+              hi = mid;
+            }
+          }
+          return hi;
+        };
+        const U = coneAmt(up, 1);
+        const L = coneAmt(dn, 1);
+        if (coneCache.size > 200) {
+          coneCache.clear();
+        }
+        coneCache.set(key, [L < coneHalf ? solve(up, 2 * coneHalf - L) : 1, U < coneHalf ? solve(dn, 2 * coneHalf - U) : 1]);
+      }
+      return coneCache.get(key);
+    };
+    // Einstellungen: Farbstellen in Leistenkoordinaten (px ab Oberkante der Bereiche-Leiste); dicht um die Spitze je
+    // 48 px, Mitte auf der Kachel, am Rand so verschoben, dass alle Platz haben; weiter weg die Verteilung über die Höhe
+    const hauchStops = (colors, cy, h) => {
+      const n = colors.length;
+      if (n < 2) {
+        return [[0, colors[0]]];
+      }
+      const sp = 48;
+      const half = ((n - 1) / 2) * sp;
+      const cc = Math.max(half, Math.min(h - half, cy));
+      const wide = colors.map((c, i) => [Math.round((h * i) / (n - 1)), c]).filter(([q]) => Math.abs(q - cc) > half + sp + 40);
+      const near = colors.map((c, i) => [cc - half + i * sp, c]);
+      return wide.concat(near).sort((u, v) => u[0] - v[0]);
+    };
+    const stopsGrad = (stops, at, f = c => c) =>
+      `linear-gradient(to bottom, ${stops.map(([q, c]) => `${f(c)} ${at(q)}`).join(", ")})`;
+    // Farbe des Verlaufs an einer Stelle (für die Flächen der schwebenden Leiste; als color-mix aus den Farben selbst)
+    const stopsColorAt = (stops, pos) => {
+      let i = 0;
+      while (i < stops.length - 1 && stops[i + 1][0] < pos) {
+        i++;
+      }
+      const [qa, a] = stops[i];
+      const [qb, b] = stops[Math.min(stops.length - 1, i + 1)];
+      const t = qb > qa ? Math.min(1, Math.max(0, (pos - qa) / (qb - qa))) : 0;
+      return `color-mix(in srgb, ${a} ${+(100 - t * 100).toFixed(1)}%, ${b})`;
+    };
+    // Ebenen der Schiene in der Bereiche-Leiste (Maße und Stärken in userChrome.css, „Lichtschiene B6“)
+    const b6Layers = bar => {
+      let box = bar.querySelector(":scope > .mc-b6");
+      if (!box) {
+        box = w.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+        box.className = "mc-b6";
+        for (const k of ["schiene", "innen", "schatten", "schein", "grund", "linie", "glanz", "kern"]) {
+          const e = w.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+          e.className = `mc-b6-${k}`;
+          box.append(e);
+        }
+        bar.append(box);
+      }
+      return box;
     };
     let glowEl = null;
     let glowRo = null;
@@ -14378,8 +14471,13 @@ class CardEnhancer {
       const mode = tab?.mode?.name;
       const tiles = [...bar.querySelectorAll(".spaces-toolbar-button")].filter(b => b.getBoundingClientRect().height > 0);
       const tile = tiles.find(b => b.classList.contains("current"));
-      // Schalter „Lichtschein in der Seitenleiste“ aus: kein Schein, Linie neutral (Kacheln unverändert)
+      // Schalter „Sidebar glow“ aus (Variante A, Maintainer 8.12.2026): kein farbiges Licht außerhalb der Kacheln, also
+      // Linie neutral, kein farbiger Schatten, kein Kegel und kein Hof um die aktive Kachel (mc-glow-aus); Flächen und
+      // Symbole der Kacheln bleiben farbig
       const glowOn = Services.prefs.getBoolPref(GLOW_PREF, true);
+      if (bar.hasAttribute("mc-glow-aus") == glowOn) {
+        bar.toggleAttribute("mc-glow-aus", !glowOn);
+      }
       let [el, , win] = glowOn && GLOW_MODES.has(mode) ? sidebarFor(tab) : [];
       w.clearTimeout(glowWait);
       if (tile && (!el || !win) && glowOn && GLOW_MODES.has(mode) && tile.id == GLOW_TILE[mode] && glowTries < 30) {
@@ -14414,41 +14512,75 @@ class CardEnhancer {
         glowSet(bar, null);
         return;
       }
+      b6Layers(bar);
       const r = tile.getBoundingClientRect();
-      const y = r.top + r.height / 2;
-      const i = tiles.indexOf(tile);
+      const br = bar.getBoundingClientRect();
+      const h = br.height;
+      const geo = b6Geo(r.top + r.height / 2 - br.top, h);
+      // Mitte der Spitze (am Fensterrand kann sie gegenüber der Kachel verschoben sein); dort sitzt auch der Kegel
+      const cy = (geo.pT + geo.pB) / 2;
       const kind = GLOW_HAUCH.has(mode) ? "hauch" : "true";
-      const tileColor = b => w.getComputedStyle(b).getPropertyValue("--c").trim();
+      const cs = b => w.getComputedStyle(b);
+      const tileColor = b => cs(b).getPropertyValue("--c").trim();
+      // (hell der „tiefe Schein“: dieselbe Farbe etwas dunkler bei gleicher Sättigung, feste Werte je Kachel)
+      const deepColor = b => cs(b).getPropertyValue("--c-tief").trim() || tileColor(b);
+      const [ku, kl] = coneK(cy, h - cy);
       const common = {
-        "--mt-glow-tilt": `${Math.round(((tiles.length - 1) / 2 - i) * GLOW_TILT)}px`,
         "--mt-glow-c": tileColor(tile) || "#8E8E93",
+        "--mt-glow-ku": `${ku.toFixed(3)}`,
+        "--mt-glow-kl": `${kl.toFixed(3)}`,
+        "--mt-b6-k": cs(tile).getPropertyValue("--mt-b6-k").trim() || "1",
+        "--mt-kegel-k": cs(tile).getPropertyValue("--mt-kegel-k").trim() || "1",
       };
       const offTop = el.ownerDocument == d ? 0 : win.browsingContext?.embedderElement?.getBoundingClientRect().top || 0;
       const er = el.getBoundingClientRect();
-      const br = bar.getBoundingClientRect();
       const top = Math.max(0, Math.round(offTop + er.top - br.top));
       const bottom = Math.max(0, Math.round(br.bottom - offTop - er.bottom));
-      const extra = {};
+      const coreTop = cy - B6_CORE / 2;
+      const px = v => `${+v.toFixed(1)}px`;
+      const extra = {
+        "--mt-b6-prof": b6Prof(geo),
+        "--mt-b6-top": px(coreTop),
+      };
       if (kind == "hauch") {
-        const colors = tiles.filter(b => b != tile && b.id != "settingsButton").map(tileColor).filter(Boolean);
-        const { colorAt, ...vals } = glowHauch(colors.length ? colors : [common["--mt-glow-c"]]);
-        Object.assign(common, vals);
-        // (Mitte der Flächen über und unter der Seitenleiste, gemessen ab der Mitte des Kegels)
-        const mid = y - br.top + parseInt(common["--mt-glow-tilt"]);
-        extra["--mt-glow-c-oben"] = colorAt(top / 2 - mid);
-        extra["--mt-glow-c-unten"] = colorAt(br.height - bottom / 2 - mid);
+        const others = tiles.filter(b => b != tile && b.id != "settingsButton");
+        const colors = others.map(tileColor).filter(Boolean);
+        const deep = others.map(deepColor).filter(Boolean);
+        const stops = hauchStops(colors.length ? colors : [common["--mt-glow-c"]], cy, h);
+        const deepStops = hauchStops(deep.length ? deep : [common["--mt-glow-c"]], cy, h);
+        // (Kegel: je Fläche nur die Stellen in ihr, an ihren Enden die Farbe des Verlaufs genau dort, damit er über die
+        // Kanten zwischen Seitenleiste und den Flächen darüber und darunter ohne Absatz weiterläuft; Farbstellen jenseits
+        // des Endes einer Fläche verschiebt die Darstellung sonst um bis zu 100 px)
+        const windowed = (a, b) => stopsGrad([[a, stopsColorAt(stops, a)], ...stops.filter(([q]) => q > a && q < b),
+          [b, stopsColorAt(stops, b)]], q => px(q - a));
+        const paneTop = offTop + er.top - br.top;
+        common["--mt-glow-paint"] = windowed(paneTop, paneTop + er.height);
+        extra["--mt-glow-paint-oben"] = windowed(0, Math.max(1, top));
+        extra["--mt-glow-paint-unten"] = windowed(Math.min(h - 1, h - bottom), h);
+        extra["--mt-b6-paint"] = stopsGrad(deepStops, q => px(q));
+        extra["--mt-b6-glow"] = stopsGrad(deepStops, q => px(q - coreTop));
+        extra["--mt-b6-core"] = stopsGrad(stops, q => px(q - coreTop), c => `color-mix(in srgb, ${c} var(--mt-b6-core-c), white)`);
+        // (Mitte der Flächen über und unter der Seitenleiste, für die schwebende Leiste)
+        extra["--mt-glow-c-oben"] = stopsColorAt(stops, top / 2);
+        extra["--mt-glow-c-unten"] = stopsColorAt(stops, h - bottom / 2);
+      } else {
+        const c = common["--mt-glow-c"];
+        const dc = deepColor(tile) || c;
+        extra["--mt-b6-paint"] = `linear-gradient(${dc}, ${dc})`;
+        extra["--mt-b6-glow"] = `linear-gradient(${dc}, ${dc})`;
+        extra["--mt-b6-core"] = `linear-gradient(color-mix(in srgb, ${c} var(--mt-b6-core-c), white), color-mix(in srgb, ${c} var(--mt-b6-core-c), white))`;
       }
-      // (Bereiche-Leiste: Flächen über und unter der Seitenleiste, in denen der Schein weiterläuft)
+      // (Bereiche-Leiste: Schiene, dazu die Flächen über und unter der Seitenleiste, in denen der Kegel weiterläuft)
       glowSet(bar, {
         ...common,
         ...extra,
-        "--mt-glow-y": `${Math.round(y - br.top)}px`,
-        "--mt-glow-h": `${Math.round(br.height)}px`,
+        "--mt-glow-y": `${Math.round(cy)}px`,
+        "--mt-glow-h": `${Math.round(h)}px`,
         "--mt-glow-w": `${Math.round(er.width)}px`,
         "--mt-glow-top": `${top}px`,
         "--mt-glow-bottom": `${bottom}px`,
       }, kind);
-      glowSet(el, { ...common, "--mt-glow-y": `${Math.round(y - offTop - er.top)}px` }, kind);
+      glowSet(el, { ...common, "--mt-glow-y": `${Math.round(cy + br.top - offTop - er.top)}px` }, kind);
     };
     // Größe der Seitenleiste geändert: während des Ein-/Ausblendens nur die Breite der Flächen nachführen, direkt aus
     // der Messung des ResizeObservers – die volle Aktualisierung misst Kacheln und Seitenleiste in zwei Dokumenten
@@ -14506,6 +14638,8 @@ class CardEnhancer {
           glowRo = null;
           glowSet(glowEl, null);
           glowSet(bar, null);
+          bar.removeAttribute("mc-glow-aus");
+          bar.querySelector(":scope > .mc-b6")?.remove();
           glowEl = null;
         });
       }

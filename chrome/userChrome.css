@@ -5216,6 +5216,14 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   }
 }
 
+/* (heller Spalt Kalender hell 0,81 statt 0,80: vor dem hellen orangen Hof lag er unter ESR eine Stufe zu knapp,
+   designer 12.12.2026) */
+@media not (prefers-color-scheme: dark) {
+  #spacesToolbar #calendarButton {
+    --mt-tile-gap: 0 0 0 1px rgba(255, 255, 255, 0.81);
+  }
+}
+
 /* Inaktive Kachel H8: weiche Neonröhre in der Spacefarbe nur nach innen (hell 40 / 15 %, dunkel 46 / 16 %, hell
    leiser, damit beide fürs Auge gleich stark wirken, 6.12.2026), nach außen kein farbiges Licht; leise Plastik bleibt
    (Lichtkante oben, Kontaktschatten, E48). Ein leerer Innenschatten als Platzhalter, damit die Liste Stelle für Stelle

@@ -25217,6 +25217,26 @@ Neu
         return ok, f"{res}"
     check("Adressbuch: Anzahl im Listenkopf zählt nur Kontakte, keine Verteilerlisten", ab_count_without_lists, results)
 
+    def ab_footer_left():
+        # Fußzeile der Adressbuch-Seitenleiste („Total contacts …“): einzeilig, 11 px, Text links an x = 16
+        # (Teil von IaEAU, Variante B der Seitenleisten aller Spaces)
+        res = m.js(r"""
+          tm.openTab("addressBookTab", {});
+          const cw = await until(() => { const c = tm.currentTabInfo?.browser?.contentWindow; return c?.document?.getElementById("cardCount") && c; }, 8000);
+          const abTab = tm.currentTabInfo; await ruhig(600);
+          const el = cw.document.getElementById("cardCount"); const cs = cw.getComputedStyle(el);
+          if (!el.textContent.trim()) el.textContent = "Total contacts: 12";
+          const parent = el.parentElement.getBoundingClientRect(); const r = el.getBoundingClientRect();
+          const rg = cw.document.createRange(); rg.selectNodeContents(el); const t = rg.getBoundingClientRect();
+          const out = { size: cs.fontSize, align: cs.textAlign, padL: cs.paddingLeft, textLeft: Math.round(t.left - parent.left),
+                        lines: Math.round(t.height / (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3)) };
+          tm.closeTab(abTab);
+          return out;""")
+        ok = (res.get("size") == "11px" and res.get("align") in ("start", "left") and res.get("padL") == "16px"
+              and res.get("textLeft") == 16 and res.get("lines") == 1)
+        return ok, f"{res}"
+    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16", ab_footer_left, results)
+
     def ab_avatar_recycle():
         # Kontaktzeilen werden beim Scrollen wiederverwendet: lädt das Foto des
         # neuen Kontakts nicht, erscheinen seine Initialen (nicht die des vorigen)

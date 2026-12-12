@@ -35546,7 +35546,8 @@ Neu
       // inaktive Kacheln, die nicht neben der aktiven liegen (deren Hof fällt sonst auf den Rand)
       const idle = all.filter((e, i) => Math.abs(i - ci) > 1).map(e => { const r = e.getBoundingClientRect(), m = r.top + r.height / 2;
         return { id: e.id, c: hex(e), rim: px(r.left + 1, m), inn: px(r.left + 8, m), mid: px(r.left + 8, r.top + 8), out: px(r.left - 2, m),
-          bg: px(r.left - 10, m), top: px(r.left + r.width / 2, r.top + 0.5), above: px(r.left + r.width / 2, r.top - 3) }; });
+          bg: px(r.left - 10, m), top: px(r.left + r.width / 2, r.top + 0.5), above: px(r.left + r.width / 2, r.top - 3),
+          diag: [r.left, r.width, br.left, ...[-1, -2, -3, -4, -6, -8, -10, -14].map(o => px(r.left + o, m))] }; });
       const lay = [...bar.querySelectorAll(":scope > .mc-b6 > div")].map(e => e.getBoundingClientRect())
         .filter(r => r.width > 0 && r.height > 0);
       const shot = HALO_SHOT ? (() => { const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
@@ -35556,6 +35557,8 @@ Neu
         cy: Math.round(cy - t0), glowY: parseFloat(bar.style.getPropertyValue("--mt-glow-y")) || null,
         line: col(br.left + 88), side: col(br.left + 91),
         ringL: px(tr.left - 3, cy), gap: px(tr.left - 1, cy), edge: px(tr.left + 0.5, cy), face: px(tr.left + 6, cy), bg: px(tr.left - 12, cy),
+        tief: (() => { sw.fillStyle = getComputedStyle(tile).getPropertyValue("--c-tief").trim() || "#000"; sw.fillRect(0, 0, 1, 1); return [...sw.getImageData(0, 0, 1, 1).data].slice(0, 3); })(),
+        paint: bar.style.getPropertyValue("--mt-b6-paint"), sideAt: [-1, 0, 1, 2, 3, 4, 6, 8, 12, 20].map(o => px(br.left + 89 + o, cy)),
         idle, layRight: lay.length ? Math.round(Math.max(...lay.map(r => r.right)) - (br.left + 89)) : null, shot };"""
 
     def sidebar_b6():
@@ -35684,6 +35687,24 @@ Neu
                     bad.append(f"{k}/{t['id']}: Rand nicht in der Spacefarbe ({round(rand, 1)})")
                 if aussen >= 2.5 or math.dist(t["out"], t["c"]) < math.dist(t["bg"], t["c"]) - 3:
                     bad.append(f"{k}/{t['id']}: farbiges Licht außen ({round(aussen, 2)})")
+        # (vorläufige Diagnose Linux/Windows: Lichtmenge der Seitenleiste je Achtel der Höhe, Pixel der Seitenleiste und
+        # außen neben den inaktiven Kacheln)
+        if os.environ.get("CI") or os.environ.get("HALO_B6_DIAG"):
+            ref = out.get("aus") or {}
+            diag = {}
+            for k in ("mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton", "aus"):
+                r = out.get(k) or {}
+                if not r.get("side"):
+                    continue
+                a, b = trip(r["side"]), trip(ref["side"])
+                n = len(a) // 8 or 1
+                diag[k] = {"c": r.get("c"), "cy": r.get("cy"), "h": r.get("h"),
+                           "achtel": [round(sum(de(x, y) for x, y in zip(a[i:i + n], b[i:i + n])), 1) for i in range(0, len(a), n)],
+                           "px": [a[i] for i in range(0, len(a), n)], "spitze": a[min(r.get("cy") or 0, len(a) - 1)],
+                           "tief": r.get("tief"), "paint": r.get("paint"), "sideAt": r.get("sideAt"),
+                           "idle": [(t["id"], t["out"], t["bg"], t["rim"], t.get("diag")) for t in r.get("idle", [])][:2]}
+            diag["lm"] = m.js("return [w.windowUtils.layerManagerType, w.devicePixelRatio, w.outerWidth, w.outerHeight, w.screen.width, w.screen.height];")
+            print("B6DIAG", dark, diag, flush=True)
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: Lichtschiene B6 und Kegel – gleiche Lichtmenge je Kachel und Farbe (±5 %, zwei Fensterhöhen), Spitze auf "
           "Höhe der Kachel, nicht weiter als 8 px in der Seitenleiste, schwebend wie eingeblendet, Schalter aus ohne Hof; inaktive "

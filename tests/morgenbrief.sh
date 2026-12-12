@@ -456,6 +456,11 @@ else
   INFO+=("fertig, nicht in main: nicht gezählt (kein origin/main)")
 fi
 
+# Nacht-Commits gesichert (tests/nacht-sichern.zsh): Zeilen aus der Übergabe des Tages; die gesicherten Zweige zählt die Zeile
+# „fertig, nicht in main“ oben schon mit (pruef/nacht-* ist nicht ausgenommen)
+NS=$NACHT/uebergabe-$HEUTE.md
+[[ -r $NS ]] && while IFS= read -r nsz; do INFO+=("${nsz#- }"); done < <(grep -E '^- Nacht-Commit (gesichert|NICHT gesichert)' $NS)
+
 # --- 8. Vorschau Tagesroutine: Pause, Volldampf, Schwellen, offene Einträge (ohne Sprachmodell) ---
 TR_CONF=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}
 cv() { local w; w=$(grep -m1 "^$1=" $TR_CONF 2>/dev/null); w=${${w#*=}%%[[:space:]]#\#*}; print -r -- ${w:-$2} }

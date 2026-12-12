@@ -286,6 +286,11 @@ pruefe "fertig, nicht in main: nur junge Zweige mit eigener Änderung (Patch-Ver
 pruefe "fertig, nicht in main: älter als 7 Tage nicht gezählt" '[[ $ZW != *pruef/alt* ]]'
 pruefe "fertig, nicht in main: pruef/rot-* nur mit Fix-Commit (Cherry-pick, Revert, Diagnose zählen nicht)" '[[ $ZW == *pruef/rot-k2* && $ZW != *pruef/rot-k1* ]]'
 pruefe "ohne origin/main: nicht gezählt" 'grep -qF -- "- fertig, nicht in main: nicht gezählt (kein origin/main)" $T/b.md'
+# Nacht-Commit gesichert (tests/nacht-sichern.zsh): Zeile aus der Übergabe des Tages im Brief
+mkdir -p $T/nacht; print -- "- Nacht-Commit gesichert: pruef/nacht-2026-11-16-ab12cd34, Kalender: X (QQz38), QQz38 (lokales main auf origin/main gesetzt)" > $T/nacht/uebergabe-2026-11-16.md
+A=$(HALO_MB_ZWEIGE_REPO=$Z lauf $MO $T/ns.md)
+pruefe "Nacht-Commit gesichert: Zeile im Brief" 'grep -qF -- "- Nacht-Commit gesichert: pruef/nacht-2026-11-16-ab12cd34, Kalender: X (QQz38), QQz38" $T/ns.md'
+rm -f $T/nacht/uebergabe-2026-11-16.md
 
 # Termine von gestern (Tagesliste Stufe 1, Maintainer 1.12.2026): offene Termine seit dem Tag des letzten Briefs bis
 # gestern als Briefzeile; keine eigene Meldung, kein [handeln]-Grund; ohne Datei oder ohne offene Termine keine Zeile

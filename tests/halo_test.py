@@ -12393,6 +12393,49 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: Mehrwochen-Ansicht scrollen – Monate zurück ohne Nachladen sichtbar (Termine aus dem Vorrat sofort da, auch bei langsamem Kalender), neue und gelöschte Termine richtig", multiweek_preload, results)
 
+    def multiweek_reshow():
+        # CI-Rot 12.12.2026 (Windows, „scrollen 2/6“: 30 statt 6 Wochen im Bild, Überschrift mit Zeitraum): Baut Thunderbird
+        # die Mehrwochen-Ansicht neu auf, während eine andere Ansicht offen ist (hier: Wochenzahl geändert und zurück, sonst
+        # jede Kalender-Einstellung), und wird sie danach mit demselben Bereich wieder eingeblendet, baut Thunderbird nicht
+        # neu auf – das stufenlose Raster blieb aus, alle geladenen Wochen standen gestaucht im Bild
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar(); w.switchToView("multiweek"); await ruhig(1000);
+          const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
+          const weeksPref = Services.prefs.getIntPref("calendar.weeks.inview", 4), own = Services.prefs.prefHasUserValue("calendar.weeks.inview");
+          const iso = dt => dt ? `${dt.year}-${dt.month + 1}-${dt.day}` : null;
+          const rows = () => [...mv.monthbody.children];
+          const inView = r => { const c = r.cells[0]?.firstElementChild; if (r.hidden || !c) return false; const b = c.getBoundingClientRect(), v = mv.getBoundingClientRect();
+            const head = mv.querySelector("calendar-day-label")?.getBoundingClientRect().bottom ?? v.top;
+            return Math.min(b.bottom, v.bottom) - Math.max(b.top, head) > b.height / 2; };
+          const look = () => ({ scroll: mv.hasAttribute("mc-mw-scroll"), shown: rows().filter(inView).length, range: iso(mv.rangeStartDate), loaded: iso(mv.startDate),
+            label: d.getElementById("intervalDescription")?.textContent || "",
+            top: (() => { const s = mv.rangeStartDate; return s ? new Intl.DateTimeFormat(Services.locale.appLocalesAsBCP47[0], { month: "long", year: "numeric" }).format(new Date(s.year, s.month, s.day + 6)) : ""; })(),
+            h: Math.round(rows().filter(inView).reduce((a, r) => a + r.cells[0].firstElementChild.getBoundingClientRect().height, 0)),
+            area: Math.round(mv.getBoundingClientRect().bottom - (mv.querySelector("calendar-day-label")?.getBoundingClientRect().bottom ?? 0)) });
+          const out = { weeksPref };
+          try {
+            out.first = look();
+            w.switchToView("week"); await ruhig(500);
+            // Neuaufbau im Verborgenen: andere Wochenzahl und zurück
+            Services.prefs.setIntPref("calendar.weeks.inview", weeksPref + 1); await ruhig(300);
+            if (own) Services.prefs.setIntPref("calendar.weeks.inview", weeksPref); else Services.prefs.clearUserPref("calendar.weeks.inview");
+            await ruhig(300);
+            out.hidden = { scroll: mv.hasAttribute("mc-mw-scroll"), range: iso(mv.rangeStartDate) };
+            w.switchToView("multiweek"); await ruhig(1000);
+            out.again = look();
+          } finally {
+            if (own) Services.prefs.setIntPref("calendar.weeks.inview", weeksPref); else Services.prefs.clearUserPref("calendar.weeks.inview");
+            out.prefs = Services.prefs.getIntPref("calendar.weeks.inview", 4) == weeksPref && Services.prefs.prefHasUserValue("calendar.weeks.inview") == own;
+            w.switchToView("week"); await ruhig(500);
+          }
+          return out;""")
+        f, a, wp = res.get("first") or {}, res.get("again") or {}, res.get("weeksPref")
+        good = lambda x: x.get("scroll") is True and x.get("shown") == wp and x.get("label") == x.get("top") and abs(x.get("h", 0) - x.get("area", -9)) <= 3
+        # (gleicher Bereich wie vorher: nur dann baut Thunderbird beim Einblenden nicht neu auf)
+        ok = good(f) and good(a) and a.get("range") == f.get("range") and a.get("loaded") == f.get("loaded") and res.get("prefs") is True
+        return ok, f"{res}"
+    check("Kalender: Mehrwochen-Ansicht nach einem Neuaufbau im Verborgenen wieder eingeblendet – stufenloses Raster an, sichtbar so viele Wochen wie eingestellt, Überschrift mit dem Monat", multiweek_reshow, results)
+
     def view_toggle():
         # Befund 17.11.2026 (Abnahmebilder: Umschalter zeigte „Week“ in der Mehrwochen-Ansicht): Thunderbird setzt die
         # Markierung des Umschalters nur in switchCalendarView (Klick, Menü, Tastenkürzel, Neustart), nicht in

@@ -988,6 +988,18 @@ function hookMultiweekBuffer(mv, restorers) {
     if (this.isVisible()) {
       (win.wrappedJSObject || win).calendarNavigationBar?.setDateRange(startDate, endDate);
     }
+    // wieder eingeblendet mit demselben Bereich: Thunderbird baut dann nicht
+    // neu auf (kein relayout). Hat es die Ansicht inzwischen im Verborgenen
+    // neu aufgebaut (jede Kalender-Einstellung), ist das stufenlose Raster
+    // aus und bliebe es – alle geladenen Wochen stünden gestaucht im Bild
+    // (CI-Rot 12.12.2026, Windows); also hier nachziehen
+    if (this.isVisible() && !this.hasAttribute("mc-mw-scroll")) {
+      try {
+        this.__mcScrollApply?.();
+      } catch (err) {
+        log("multiweek show apply error", String(err).slice(0, 120));
+      }
+    }
     return undefined;
   };
   // Monat (Board 17.11.2026, Variante A: die Mehrwochen-Ansicht ist der Monat

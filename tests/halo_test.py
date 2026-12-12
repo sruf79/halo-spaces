@@ -35351,6 +35351,7 @@ Neu
         bg: px(tr.left - 10, oy), obg: px(orr.left - 10, oy), ringL: px(tr.left - 3, cy), ringT: px(tr.left + tr.width / 2, tr.top - 2),
         faceL: px(tr.left + 6, cy), faceR: px(tr.right - 9, cy), faceT: px(tr.left + 6, tr.top + 5), faceB: px(tr.left + 6, tr.bottom - 5), edgeL: px(tr.left, cy), edgeR: px(tr.right - 1, cy), gap: px(tr.left - 1, cy),
         halo: px(tr.right + 3, cy), idle: px(orr.left + 6, oy),
+        zeile: [tr.left, tr.top, tr.height, cy, ...[-8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3].map(o => [o, ...px(tr.left + o, cy)])],
         // inaktive Kachel leise plastisch (Variante A, 23.11.2026): Kontaktschatten in der ersten Bildzeile unter der Kachel,
         // drei Zeilen tiefer der Grund. Die Zeile, in der der Schatten liegt, ist die mit der Mitte bis 1 px unter der
         // Unterkante (Math.round). Vorher Math.ceil: bei Unterkanten mit Rest knapp über ganz (891.0000153 bei jeder dritten
@@ -35415,6 +35416,9 @@ Neu
               while (tm.tabInfo.length > {before}) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
               await toMail(); return 1;""")
         dark = out.pop("dark", False)
+        # (vorläufige Diagnose ESR: Pixelzeile quer über den linken Rand der aktiven Kachel, 8 px außen bis 4 px innen)
+        if os.environ.get("CI"):
+            print("D2HDIAG", dark, {k: (r or {}).get("zeile") for k, r in out.items()}, flush=True)
         def alpha(p, bg, c):
             num = sum((x - b) * (k - b) for x, b, k in zip(p, bg, c)); den = sum((k - b) ** 2 for b, k in zip(bg, c))
             return round(num / den, 3) if den else -1

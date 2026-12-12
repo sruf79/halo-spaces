@@ -3,7 +3,7 @@
 # technisch durch. In ~/.claude/settings.json eingetragen (siehe docs/testrechner.md).
 #  1. Push-Sperre: 01:30–09:00 (Wiener Zeit) kein `git push`; 00:00–01:30 nur, wenn
 #     tests/ci-noetig.sh origin/main HEAD Exitcode 0 meldet (Codeänderung). Push von Tags allein und
-#     `--delete` sind nicht gesperrt.
+#     `--delete` sind nicht gesperrt. Ausnahme: Push nur auf Zweige pruef/nacht-* (nacht_sichern), nie main.
 #  2. Kein Testlauf (halo_test.py, update_test.py, store_shots.py, ui_tour.py), solange Runner.Worker läuft.
 #  3. Kein neuer Testlauf, solange ein Zwischen-Release fällig ist (frische Marke ~/halo-nacht/zwischen-faellig.txt des
 #     Wächters tests/zwischen-schleife.zsh, neon-Auftrag #48, 19.11.2026; Prüfung wie zr_vorrang in lauf-hilfen.zsh). Gilt
@@ -68,6 +68,12 @@ fi
 if [[ $BEFEHL =~ '(^|[;&|(]|[[:space:]])git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+)*[[:space:]]+push([[:space:]]|$)' ]]; then
   [[ $BEFEHL =~ '(--delete|[[:space:]]-d[[:space:]]|[[:space:]]:[^[:space:]]+)' ]] && exit 0
   [[ $BEFEHL =~ '--tags' && ! $BEFEHL =~ 'push[[:space:]]+[^;&|]*(main|HEAD|claude/|pruef/)' ]] && exit 0
+  # Ausnahme (Maintainer 12.12.2026 über director „ja“): Zweige pruef/nacht-* (gesicherte Nacht-Commits, nacht_sichern in
+  # tests/nacht-sichern.zsh) auch in der Sperre; bleibt nach Abzug dieser Refspecs ein main/HEAD/master übrig, gilt sie weiter
+  if (( JETZT >= 130 && JETZT < 900 )) && [[ $BEFEHL == *pruef/nacht-* ]]; then
+    REST=$(print -r -- $BEFEHL | sed -E 's#[^[:space:]]*pruef/nacht-[^[:space:]]*##g')
+    [[ ! $REST =~ '(^|[^[:alnum:]_/.-])(main|master|HEAD)([^[:alnum:]_/.-]|$)' ]] && exit 0
+  fi
   if (( JETZT >= 130 && JETZT < 900 )); then
     sperre "Push gesperrt (01:30–09:00 Wiener Zeit)." \
       "Der Nachtlauf wartet auf die CI genau seines Commits; ein weiterer Push verlängert sie um eine Runde." \

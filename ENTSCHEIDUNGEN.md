@@ -246,3 +246,8 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 ## 12.12.2026: Sparmodus-Runde prüft alle Kandidaten
 
 - **Wortlaut** (Maintainer 12.12.2026, über den director): „ja starten lassen“. Inhalt: (a) alle Kandidaten der Reihe nach prüfen, „nichts_passend“ nur nach Prüfung jedes Kandidaten; (b) jeder geprüfte Kandidat mit Grund im Bericht, „schon erledigt/auf main“ nur mit Hash auf origin/main; (c) nicht machbar ohne Scheitern heißt kein Hochstufen. Umsetzung: `tests/tagesroutine-auftrag.md` „Sparmodus-Runde“; keine Zeitgrenze für die Kandidatenprüfung im Code (`SPAR_URSACHE_MIN` gilt nur der Ursachensuche), `waehlen` liefert Standard 20.
+
+## 12.12.2026: Nacht-Commits werden als Zweig gesichert
+
+- **Wortlaut** (Maintainer 12.12.2026, über den director): „ja“. Anlass: d0852bc6 (QQz38) lag vom Nachtlauf um 03:17 ungepusht auf dem lokalen main und blockierte das Vorspulen.
+- **Inhalt:** Am Ende des Nachtlaufs (auch bei Abbruch) schiebt `nacht_sichern` (`tests/nacht-sichern.zsh`) Commits, die nur auf dem lokalen main liegen, als Zweig `pruef/nacht-<datum>-<kurzhash>` nach origin und setzt main danach auf origin/main (nur nach Beleg, bei sauberer Arbeitskopie, auf main). Push-Sperre 01:30–09:00: Ausnahme nur für Zweige `pruef/nacht-*`, nie für main (Zeitfenster-Hook). Übergabe und Morgenbrief führen je Zweig die Zeile „Nacht-Commit gesichert: <Zweig>, <Titel>, <Board-ID>“.

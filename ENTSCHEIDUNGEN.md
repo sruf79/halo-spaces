@@ -251,3 +251,12 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 
 - **Wortlaut** (Maintainer 12.12.2026, über den director): „ja“. Anlass: d0852bc6 (QQz38) lag vom Nachtlauf um 03:17 ungepusht auf dem lokalen main und blockierte das Vorspulen.
 - **Inhalt:** Am Ende des Nachtlaufs (auch bei Abbruch) schiebt `nacht_sichern` (`tests/nacht-sichern.zsh`) Commits, die nur auf dem lokalen main liegen, als Zweig `pruef/nacht-<datum>-<kurzhash>` nach origin und setzt main danach auf origin/main (nur nach Beleg, bei sauberer Arbeitskopie, auf main). Push-Sperre 01:30–09:00: Ausnahme nur für Zweige `pruef/nacht-*`, nie für main (Zeitfenster-Hook). Übergabe und Morgenbrief führen je Zweig die Zeile „Nacht-Commit gesichert: <Zweig>, <Titel>, <Board-ID>“.
+
+## 12.12.2026: Fensterregel ohne Zwischentext
+
+- **Wortlaut** (Maintainer 12.12.2026, direkt in neon): „Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster (keine Ankündigungen, Überlegungen oder Zusammenfassungen zwischen Werkzeugaufrufen); am Ende höchstens eine Zeile mit dem Ergebnis. Ausgenommen sind Fragen an den Maintainer und Antworten auf seine Nachrichten (Maintainer 11. und 12.12.2026).“
+- **Umsetzung:** ersetzt den Absatz „Fensterregel“ in allen fünf Rollentexten von `tests/mac-remote-control.sh` (Test in `tests/sitzungen_leeren_test.zsh`); Kopie nach `~/.config/halo-spaces/remote-control.sh`, ruhige Sitzungen werden neu gestartet.
+
+## 12.12.2026: Sparmodus-Runde, Bedingungen 2 und 3 gelockert
+
+- **Wortlaut** (Maintainer 12.12.2026, direkt in neon): „Lockere in tests/tagesroutine-auftrag.md die Bedingungen der Sparmodus-Runde: Bedingung 2 wird ‚Änderung in höchstens drei Dateien desselben Bereichs‘, Bedingung 3 wird ‚eine vorhandene Prüfung deckt es ab oder die Runde fügt eine neue Prüfung hinzu, die vor dem Fix rot und danach grün ist; bestehende Prüfungen bleiben unverändert‘; alle anderen Bedingungen bleiben, je eine Zeile in docs/alltagsmodus.md und ENTSCHEIDUNGEN.md, Merge, danach das lokale main vorspulen.“ Anlass: Runde 6 verwarf alle 16 Kandidaten wegen „nur eine Datei“ oder „keine deckende Prüfung“.

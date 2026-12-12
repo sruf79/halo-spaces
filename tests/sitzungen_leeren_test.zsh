@@ -466,4 +466,6 @@ pruefe "abgekoppelt: andere Sitzung im Repo hält das Leeren nicht auf" '[[ "$(a
 pruefe "abgekoppelt: CI auf dem Runner hält das Leeren seit 12.12.2026 nicht mehr auf (Mac mini belegt entfällt)" '[[ "$(ag Runner)" == frei ]]'
 pruefe "abgekoppelt: Hintergrundlauf über kurz.sh und Warten auf die CI halten weiter auf" '[[ "$(ag kurz)" == "Hintergrundlauf über kurz.sh" && "$(ag ci-warten)" == "Warten auf die CI (ci-warten.sh)" ]]'
 
+pruefe "CLAUDE.md-Vorlagen: alle fünf tragen die neue Fensterregel ohne Zwischentext (Maintainer 11. und 12.12.2026), die alte steht nirgends mehr" '[[ $(grep -c "^Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster" $HIER/mac-remote-control.sh) == 5 ]] && ! grep -q "^Fensterregel: Hat die Sitzung ihr Ergebnis" $HIER/mac-remote-control.sh'
+
 exit $FEHLER

@@ -63,6 +63,8 @@ source ${0:A:h}/lauf-hilfen.zsh
 source ${0:A:h}/vorpruefung.zsh
 # CI-Abschluss: ci_nacht_abschluss, ci_laeufe_holen, ci_vollrunde_24h
 source ${0:A:h}/ci-runde.zsh
+# Nacht-Commits sichern: nacht_sichern (Zweig pruef/nacht-<datum>-<kurzhash>, lokales main auf origin/main)
+source ${0:A:h}/nacht-sichern.zsh
 # ungespeicherte Reste im Checkout sind kein Grund auszulassen: der Auftrag nimmt sie mit
 REST_MITNEHMEN=1
 
@@ -369,7 +371,7 @@ $(<$REPO/tests/nachtlauf-auftrag.md)"
 # Sicherheitsnetz: um 09:00 hart beenden
 ( while (( $(date +%s) < HART )); do sleep 60; done; pkill -f -- "--session-id $SID|--resume $SID" ) &
 WACHE=$!
-trap 'rm -f $LOCK; kill $WACHE 2>/dev/null; pausen_aufraeumen; volldampf_aufraeumen' EXIT
+trap 'nacht_sichern $REPO $DIR/uebergabe-$TAG.md $TAG; rm -f $LOCK; kill $WACHE 2>/dev/null; pausen_aufraeumen; volldampf_aufraeumen' EXIT
 
 RUNDE=0 LEER=0 FORTSETZ=0 KOPF_VORHER=
 PROMPT=$AUFTRAG
@@ -438,6 +440,7 @@ fi
 # Pflichtvermerk (Maintainer 13.11.2026): steht Volldampf nicht in „Kurz:“, setzt das Skript ihn davor
 KURZ=$(bericht_kurz)
 [[ -n $VD_STATUS && $VD_STATUS != *angemeldet* && $KURZ != *Volldampf* ]] && KURZ="${VD_STATUS%% – *}; $KURZ"
+nacht_sichern $REPO $DIR/uebergabe-$TAG.md $TAG   # Nacht-Commits auf main sichern (auch der EXIT-Trap ruft es bei Abbruch)
 kill $WACHE 2>/dev/null                   # Claude ist fertig; der CI-Abschluss hält selbst die 09:00 ein
 aufraeumen_abschluss
 ci_abschluss

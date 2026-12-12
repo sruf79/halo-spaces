@@ -4580,7 +4580,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   #spacesToolbar #addressBookButton { --mt-b6-k: 1.05; }
   #spacesToolbar #calendarButton { --mt-b6-k: 1.4; --mt-kegel-k: 1.8; }
   #spacesToolbar #tasksButton { --mt-b6-k: 0.86; }
-  #spacesToolbar #chatButton { --mt-b6-k: 0.89; }
+  /* (Chat 0,92 statt 0,89: unter Linux/Windows lag die Grundtönung der Seitenleiste eine Stufe heller, Chat bei 0,94;
+     Kegel bleibt bei 0,89, designer 12.12.2026) */
+  #spacesToolbar #chatButton { --mt-b6-k: 0.92; --mt-kegel-k: 0.89; }
 }
 
 /* Kegel: obere und untere Hälfte als eigene Ebenen mit eigener Höhe (--mt-glow-ku, --mt-glow-kl), Mitte auf

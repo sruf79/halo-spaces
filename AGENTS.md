@@ -263,8 +263,9 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 - **Commit-Nachrichten:** ein Satz, Bereich vorneweg (`Mailkopf: …`, `Tests: …`), sichtbares
   Verhalten, mehrere Änderungen mit `;`. Behebt er ein GitHub-Issue, endet er auf „(GitHub #n)“,
   ein Teil-Fix auf „(GitHub #n, teilweise)“.
-- **CSS:** Variablen mit Präfix `--mt-`, Werte für Hell und Dunkel, Akzent über `AccentColor`; keine
-  sichtbaren Scrollbalken; Maße wie Apple Mail. Knöpfe und Suchfelder als Kapsel, übrige Felder mit
+- **CSS:** Variablen mit Präfix `--mt-`, Werte für Hell und Dunkel, Akzent über `AccentColor`; Scrollleiste nur beim
+  Scrollen, plastisch wie die Kapseln; ohne Leiste nur, wo der Scrollbereich begrenzt ist (Today Pane, Kalender Tag/Woche,
+  Minikalender, kleine Aufklappfenster) – Maintainer 25.11. und 12.12.2026, Board Luzfk; Maße wie Apple Mail. Knöpfe und Suchfelder als Kapsel, übrige Felder mit
   kleinem Radius und Haarlinie; Suchfelder ohne Hover-Zustand, erst der Fokus zeigt den Fokusring.
 - **Symbolleisten bei Platzmangel:** zuerst das Suchfeld bis auf die Lupe, danach Pillen nie abschneiden, sondern ganz ausblenden mit Chevron-Menü (alle Spaces außer ersetztem Chat; `ENTSCHEIDUNGEN.md`).
 - **Seitenleiste eingeblendet und schwebend:** Optische Änderungen an der Seitenleiste (Kacheln, Schein, Schrift, Farben, Abstände) prüft jede Sitzung automatisch auch im schwebenden Zustand (`mc-float-pane`, `__mcSideFloatState`; Prüfung in `run_checks()`) und baut sie bei problemloser Umsetzung für beide Zustände ein; gewollte Unterschiede nur wie vom Maintainer genannt (Schatten, Abstand 3 px, helle Innenkante, Radius 10 px, fehlender Seitenleisten-Knopf; `ENTSCHEIDUNGEN.md`, 13.11.2026); macht der schwebende Zustand Probleme, die Änderung nicht einseitig einbauen, sondern das Problem benennen.

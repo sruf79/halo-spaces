@@ -1884,6 +1884,17 @@ class EnhancerOberflaeche {
         } catch {} // gewollt: Mail ohne lesbaren Faden, dann kein Teilfaden
         sub.hidden = !reply;
       }
+      // zugeklappte Konversation: Thunderbird zeigt „Forward“ nur bei genau
+      // einer Mail; wirkt hier wie Antworten auf die neueste bzw. gewählte Mail
+      const fwd = $("mailContext-forward");
+      let collapsed = false;
+      try {
+        collapsed = win.gDBView?.selection?.count == 1 && hdrs.length > 1;
+      } catch {} // gewollt: ohne Mailliste keine Konversation
+      if (fwd && fwd.hidden && messages && collapsed && enabled("cmd_forward")) {
+        fwd.hidden = false;
+        fwd.disabled = false;
+      }
       open.hidden = !messages || !enabled("cmd_openMessage");
       let queued = false;
       try {

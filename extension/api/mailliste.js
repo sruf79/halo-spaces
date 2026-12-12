@@ -180,21 +180,37 @@ class EnhancerMailliste {
     pane.__mcConversation = conv;
     const unhookArrivals = this.hookConversationArrivals(win, conv);
     // zugeklappter Faden: Thunderbird graut Antworten und Weiterleiten aus
-    // (mehrere Mails gewählt) – wie Apple Mail wirken sie auf die neueste
-    // bzw. gewählte Mail der Konversation
+    // bzw. blendet sie im Kontextmenü aus (mehrere Mails gewählt) – wie Apple
+    // Mail wirken sie auf die neueste bzw. gewählte Mail der Konversation
     const cc = win.commandController;
-    const CONV_CMDS = new Set(["cmd_reply", "cmd_replyall", "cmd_replylist", "cmd_forward", "cmd_forwardInline", "cmd_forwardAttachment"]);
+    const CONV_CMDS = new Set(["cmd_reply", "cmd_replySender", "cmd_replyall", "cmd_replylist", "cmd_forward", "cmd_forwardInline",
+      "cmd_forwardAttachment", "cmd_editAsNew", "cmd_redirect"]);
+    const target = () => {
+      const view = win.gDBView;
+      let hdrs = [];
+      try {
+        hdrs = [...(view?.getSelectedMsgHdrs() || [])];
+      } catch {} // gewollt: ohne Ansicht keine gewählten Mails
+      return threadCommandTarget({
+        count: view?.selection?.count ?? 0,
+        numSelected: view?.numSelected ?? 0,
+        overridden: !!win.mailContextMenu?.selectionIsOverridden,
+        card: conv.threadTarget(),
+        hdrs,
+      });
+    };
     if (cc && !cc.__mcConv) {
       const isOn = cc.isCommandEnabled, doIt = cc.doCommand;
       cc.__mcConv = true;
       cc.isCommandEnabled = function (command, ...rest) {
-        if (CONV_CMDS.has(command) && conv.threadTarget()) {
+        // „Reply to List“ wie bisher nur mit Karten (ohne sie kein Listenkopf bekannt)
+        if (CONV_CMDS.has(command) && (command == "cmd_replylist" ? conv.threadTarget() : target())) {
           return true;
         }
         return isOn.call(this, command, ...rest);
       };
       cc.doCommand = function (command, ...rest) {
-        const card = CONV_CMDS.has(command) && conv.threadTarget();
+        const card = CONV_CMDS.has(command) && (command == "cmd_replylist" ? conv.threadTarget() : target());
         if (card) {
           return self.cardAction({}, card, command);
         }

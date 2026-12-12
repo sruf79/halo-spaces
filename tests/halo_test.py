@@ -4077,6 +4077,83 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: ganze Konversation (auch eigene Antwort aus „Gesendet“) als Karten, neueste oben, Karten auf grauem Grund, auch für zugeklappte Fäden (Antworten/Weiterleiten der Toolbar aktiv, auf die neueste bzw. angeklickte Mail, Rahmen folgt dem Klick), Kapsel je Karte; abschaltbar", conversation, results)
 
+    def conversation_context_menu():
+        # Kontextmenü einer zugeklappten Konversation (Board: dort fehlten Reply, Forward, Edit As New Message, Redirect –
+        # Thunderbird zeigt sie nur bei genau einer gewählten Mail, beim Faden zählen alle seine Mails): wie bei einer
+        # einzelnen Mail sichtbar und ausführbar, wirken wie Apple Mail auf die neueste Mail der Konversation; auch beim
+        # Rechtsklick auf eine nicht gewählte Konversation (umgelenkte Auswahl) ihre neueste Mail, nicht die der Leseansicht
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
+          if (!acc.identities.length) { const id = MailServices.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KonvKontext")) root.createSubfolder("KonvKontext", null);
+          const ordner = root.getChildNamed("KonvKontext"); await ruhig(500);
+          const mail = (from, subject, id, refs, minutesAgo) => unescape(encodeURIComponent([`From: ${from}`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Text.", ""].join("\r\n")));
+          if (!ordner.getTotalMessages(false)) {
+            const lf = ordner.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Kontext", "halo-kk-1", null, 90));
+            lf.addMessage(mail("Carla Probe <carla@example.invalid>", "Re: Halo Kontext", "halo-kk-2", "halo-kk-1", 30));
+            lf.addMessage(mail("Dora Test <dora@example.invalid>", "Halo Einzeln", "halo-kk-3", null, 10));
+            await bis(() => ordner.getTotalMessages(false) >= 3, "Testmails gespeichert", 5000);
+          }
+          const a3 = await toMail(); a3.displayFolder(ordner.URI);
+          await bis(() => a3.gFolder?.URI == ordner.URI && a3.gDBView?.rowCount >= 2, "Ordner KonvKontext", 6000); await ruhig(600);
+          a3.gViewWrapper.showThreaded = true; await ruhig(400);
+          a3.threadTree.selectedIndex = -1; await ruhig(300); a3.goDoCommand?.("cmd_collapseAllThreads"); await ruhig(500);
+          const ad = a3.document, P = ad.getElementById("mailContext");
+          const rowOf = id => [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == id);
+          const rightClick = async index => {
+            a3.threadTree.scrollToIndex?.(index); await ruhig(200);
+            const row = a3.threadTree.getRowAtIndex(index);
+            if (!row) return "keine Zeile";
+            const r = row.getBoundingClientRect(), x = r.left + Math.min(r.width / 2, 40), y = r.top + r.height / 2;
+            for (const [type, buttons] of [["mousedown", 2], ["contextmenu", 2], ["mouseup", 0]])
+              row.dispatchEvent(new a3.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: a3, button: 2, buttons,
+                clientX: x, clientY: y, screenX: a3.mozInnerScreenX + x, screenY: a3.mozInnerScreenY + y }));
+            return await until(() => P.state == "open" && "open", 4000) || P.state;
+          };
+          const IDS = ["mailContext-replySender", "mailContext-replyAll", "mailContext-forward", "mailContext-forwardAsAttachment", "mailContext-editAsNew", "mailContext-redirect"];
+          const T = Ci.nsIMsgCompType;
+          const fwdType = Services.prefs.getIntPref("mail.forward_message_mode", 2) == 0 ? T.ForwardAsAttachment : T.ForwardInline;
+          const WANT = [T.ReplyToSender, T.ReplyAll, fwdType, T.ForwardAsAttachment, T.EditAsNew, T.Redirect];
+          const shown = el => !!el && !el.hidden && !el.disabled && el.getClientRects().length > 0 && el.getBoundingClientRect().height > 0;
+          const compose = w.ComposeMessage;
+          const runAll = async index => {
+            const out = { state: [], visible: [], ran: [] };
+            for (const [n, id] of IDS.entries()) {
+              out.state.push(await rightClick(index));
+              const el = ad.getElementById(id);
+              out.visible.push(shown(el));
+              let got = null;
+              w.ComposeMessage = (type, format, f, uris) => { got = [type, uris?.[0]]; };
+              try {
+                if (shown(el)) { el.click(); await ruhig(300); }
+              } finally { w.ComposeMessage = compose; if (P.state != "closed") { P.hidePopup(); } await ruhig(300); }
+              out.ran.push(got ? [got[0] == WANT[n], MailServices.messageServiceFromURI(got[1]).messageURIToMsgHdr(got[1])?.messageId.split("@")[0]] : null);
+            }
+            return out;
+          };
+          const res = {};
+          // 1. zugeklappte Konversation gewählt, Rechtsklick auf sie
+          a3.threadTree.selectedIndex = rowOf("halo-kk-1@example.invalid"); await ruhig(800);
+          res.selected = { numSelected: a3.gDBView.numSelected, ...(await runAll(rowOf("halo-kk-1@example.invalid"))) };
+          // 2. Einzelmail gewählt, Rechtsklick auf die (nicht gewählte) Konversation
+          a3.threadTree.selectedIndex = rowOf("halo-kk-3@example.invalid"); await ruhig(800);
+          res.other = await runAll(rowOf("halo-kk-1@example.invalid"));
+          res.after = a3.gDBView.hdrForFirstSelectedMessage?.messageId.split("@")[0];
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          return res;""")
+        want = [[True, "halo-kk-2"]] * 6
+        sel, oth = res.get("selected") or {}, res.get("other") or {}
+        ok = (sel.get("numSelected") == 2 and sel.get("visible") == [True] * 6 and sel.get("ran") == want
+              and oth.get("visible") == [True] * 6 and oth.get("ran") == want and res.get("after") == "halo-kk-3")
+        return ok, f"{res}"
+    check("Kontextmenü Mailliste: zugeklappte Konversation mit Reply, Reply All, Forward, Forward as Attachment, Edit As New Message und Redirect (sichtbar, ausführbar, auf die neueste Mail, auch per Rechtsklick auf eine nicht gewählte Konversation)", conversation_context_menu, results)
+
     def conversation_folder_switch():
         # Ordnerwechsel ohne neue Auswahl: Thunderbird leert die Leseansicht (messagePane.clearAll) – die Karten der
         # Konversation aus dem alten Ordner dürfen dann nicht stehen bleiben (sonst steht dort eine Mail, die in der

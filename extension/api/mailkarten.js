@@ -27,6 +27,25 @@ function conversationRoot(view, i) {
   }
 }
 
+// Mail, auf die Antworten, Weiterleiten, „Als neue Nachricht bearbeiten“ und
+// „Umleiten“ bei einer zugeklappten Konversation wirken (wie Apple Mail):
+// die gewählte bzw. neueste Karte der Leseansicht; hat das Kontextmenü die
+// Auswahl auf eine andere Zeile umgelenkt (Rechtsklick auf eine nicht gewählte
+// Konversation) oder gibt es keine Karten, die neueste Mail dieser Konversation.
+// null: keine zugeklappte Konversation, Thunderbird entscheidet selbst.
+// count: gewählte Zeilen, numSelected: gewählte Mails (bei einer zugeklappten
+// Konversation alle Mails des Fadens), hdrs: deren Köpfe
+function threadCommandTarget({ count, numSelected, overridden, card, hdrs }) {
+  if (card && !overridden) {
+    return card;
+  }
+  if (count != 1 || !(numSelected > 1)) {
+    return null;
+  }
+  const newest = (hdrs || []).filter(h => h?.folder).reduce((a, b) => (!a || b.date > a.date ? b : a), null);
+  return newest ? { __mcHdr: newest } : null;
+}
+
 class EnhancerMailkarten {
   // Stylesheet der Kartenansicht samt Höhe der Vorschau
   cardStyle() {
@@ -1534,8 +1553,10 @@ class EnhancerMailkarten {
       }
       return;
     }
-    const type = command == "cmd_reply" ? T.ReplyToSender
+    const type = command == "cmd_reply" || command == "cmd_replySender" ? T.ReplyToSender
       : command == "cmd_replyall" ? T.ReplyAll
+      : command == "cmd_editAsNew" ? T.EditAsNew
+      : command == "cmd_redirect" ? T.Redirect
       : command == "cmd_replylist" ? T.ReplyToList
       : command == "cmd_forwardInline" ? T.ForwardInline
       : command == "cmd_forwardAttachment" ? T.ForwardAsAttachment

@@ -253,14 +253,14 @@ weil wir über dem soll sind das vorhandene restkontingent auf die verbleibende 
 zu dividieren und nur vorhandene aufgaben der liste welche mit dem niedrigsten ki modell erledigt werden
 können abzuarbeiten?“, Freigabe „Ja, einspielen und heute starten“): Das Skript liest vor jeder Runde
 das Kontingent und entscheidet allein. Bis zum Soll gelten die Stufen oben (Plan-Runde, Eintragsrunden).
-Liegt die Woche bis zu SPAR_MAX (10) Punkte über dem Soll, ruft es statt Plan- und Eintragsrunden
+Liegt die Woche über dem Soll (auch über SPAR_MAX, Maintainer 12.12.2026), ruft es statt Plan- und Eintragsrunden
 höchstens eine Sparmodus-Runde mit dem Sparmodus-Modell auf (seit Maintainer 8.12.2026 Punkt 4 Sonnet statt
 Haiku, bis zu fünf kleine App-Einträge am Tag, die der director vorsortiert hat; sie gehen mit dem Release
 der Nacht hinaus, ohne eigenes Release am Tag; Wortlaut in ENTSCHEIDUNGEN.md). Rate = Restkontingent
 abzüglich der Reserve (Wert in docs/alltagsmodus.md „Sparmodus“; montags entfällt sie bis auf das Ziel
 99 %), verteilt auf die Stunden bis zum Reset; begonnen wird erst, wenn das seit Tagesbeginn Angesparte
-die geschätzten Kosten eines Eintrags deckt. Mehr als 10
-Punkte darüber oder 5-Stunden-Fenster ab 80 %: nichts Neues; das Skript wartet ohne Claude bis zur vollen
+die geschätzten Kosten eines Eintrags deckt. Bei
+5-Stunden-Fenster ab 80 %: nichts Neues; das Skript wartet ohne Claude bis zur vollen
 Stunde, liest das Kontingent neu und entscheidet erneut (bis 20:30, Maintainer 12.11.2026). Nach 40 eigenen
 Commits des Laufs (`MAX_COMMITS_TAG`) beginnt er keinen neuen Eintrag.
 
@@ -286,6 +286,12 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   3. eine vorhandene Prüfung deckt es ab; Prüfungen bleiben unverändert;
   4. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Test-/Betriebs-/Release-Eintrag;
   5. Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt (Maintainer 11.12.2026, ENTSCHEIDUNGEN.md: „Opus bleibt Pflicht für die Gestaltungsarbeit des designers (Entwurf, Entscheidung, Abnahme; Maintainer 14.11.2026). Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile ‚Modell: Sonnet‘ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus.“); ohne festgelegtes Soll oder mit „Modell: Opus“ bleibt der Eintrag dem designer (mindestens Opus). Die Abnahme beantragst du nach dem Commit mit einer Notiz „wartet auf Abnahme designer“.
+- Alle Kandidaten (Vorrang-Liste, dann Ausgabe von `waehlen`, bis 20) der Reihe nach prüfen, bis einer machbar ist;
+  „nichts_passend“ nur, wenn jeder Kandidat geprüft und verworfen ist (Maintainer 12.12.2026, ENTSCHEIDUNGEN.md).
+  Im Berichtsabschnitt steht jeder geprüfte Kandidat mit Grund; lautet der Grund „schon erledigt“ oder „auf main“,
+  gehört ein Hash auf origin/main dazu, ohne Beleg gilt der Eintrag nicht als erledigt. Wird ein Kandidat nur
+  verworfen, weil er nicht machbar ist, ohne gescheitert zu sein, nicht hochstufen; `hochstufen` gilt nur für
+  gescheiterte Bearbeitung.
 - Den ersten passenden Eintrag wie eine Eintragsrunde bearbeiten, genau einen je Runde.
   Kein passender: nichts erfinden, Ergebnis „nichts_passend“. Das beendet den Lauf nicht: das Skript
   wartet bis zur nächsten vollen Stunde und startet dann wieder eine Sparmodus-Runde (bis 20:30); die Runde

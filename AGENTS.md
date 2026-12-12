@@ -191,6 +191,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   keine Runde, die um 01:30 noch arbeitet.
 - **Push-Sperre 01:30–09:00** (Wiener Zeit) für alle außer Nachtlauf, Wochen- und Doku-Prüfung;
   früher nur, wenn neon bestätigt, dass der Nachtlauf fertig ist (Bericht liegt vor).
+  Ausnahme nur für Zweige `pruef/nacht-*`, nie für `main`: der Nachtlauf sichert damit ungepushte Nacht-Commits (`tests/nacht-sichern.zsh`, Zeitfenster-Hook; Maintainer 12.12.2026, `ENTSCHEIDUNGEN.md`).
 - Pausen nur über `~/halo-nacht/pausen.txt` mit Ablaufzeit (`pause_setzen` aus `tests/lauf-hilfen.zsh`).
 - Kontingent nur bei Bedarf auslesen (vor Push, Revert, CI-Warten, langen Läufen), nicht in Schleifen:
   `zsh tests/kontingent.sh`.

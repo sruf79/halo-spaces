@@ -150,8 +150,7 @@ Probetagen 12:00 bis Ende Tag-Release, Sa ab 20:30 wegen des Design-Rundgangs); 
 im Sparmodus der Tagesroutine und Standard `SPAR_MODELL` sonnet, `SPAR_MAX_EINTRAEGE_TAG` 5 (seit 11.12.2026 entfallen, nur noch die Kostenprüfung; `tests/tagesroutine.sh`,
 Prüfung `tests/tagesroutine_test.zsh`; wirkt auf neon erst, wenn `~/.config/halo-spaces/tagesroutine.conf` dort nicht
 mehr haiku bzw. 1 setzt); Anteile in `tests/budget.conf` und Morgenbrief-Zeile. Messung je Sitzung und Tag und Sperre (Trockenlauf) seit 10.12.2026, siehe oben. Noch nicht gebaut (bis dahin gilt
-die Regel für die Sitzungen und Läufe selbst): scharfe Sperre und Leeren gesperrter Sitzungen; Vorschau ab So 18:00, Endspurt am Montag mit mehreren Agenten und Stopp bei 98/99 %; Sparmodus der Tagesroutine auch
-mehr als `SPAR_MAX` über dem Soll (das Skript wartet dort noch); Messung (Ladezeit je Kachel und Mail-Öffnen, Bilder mit
+die Regel für die Sitzungen und Läufe selbst): scharfe Sperre und Leeren gesperrter Sitzungen; Vorschau ab So 18:00, Endspurt am Montag mit mehreren Agenten und Stopp bei 98/99 %; Messung (Ladezeit je Kachel und Mail-Öffnen, Bilder mit
 alten Symbolen) und Bildaufträge D2 (beide nur Trockenlauf).
 
 **Stand des Baus (11.12.2026, Zweig `pruef/spar-arbeit-rest`, Termin „Sparmodus-Arbeit in den Lücken“).** Gebaut: Aufruf
@@ -177,6 +176,7 @@ im Morgenbrief, keine Board-Einträge; feste Grenze der Ursachensuche der Sparmo
 | Commits | nur in der Arbeitskopie `~/halo-tagesroutine` auf `pruef/tagesroutine-<datum>` (von `origin/main`), nie auf `main`; nach `main` über Zwischen-Release (Volldampf) oder Nachtlauf Schritt 0 b (`git merge`) | `tests/tagesroutine.sh` (`arbeitskopie_bereit`); ENTSCHEIDUNGEN.md „18.11.2026 – Tagesroutine committet auf ihren Prüfzweig“ |
 | belegt | wartet bis `BELEGT_WARTEN` 60 Min. (CI, Testlauf, Release, andere Sitzung; **ab 9.12.2026** hält eine Sitzung, die nur im Repo arbeitet, Tagesroutine und Leeren der Sitzungen nicht mehr auf, hart gesperrt bleibt nur ein belegter Mac mini; Nachtlauf, Tag-Release, Release unter Tage, Rundgang, Doku- und Wochenprüfung bleiben bei Sitzung im Repo gesperrt; Umbau nach `~/halo-berichte/2026-12-09-fable-tagesroutine-mac-belegt.md`, Stufe 1 gebaut 10.12.2026: `mac_belegt` und Schalter `BELEGT_OHNE_SITZUNG` in `tests/lauf-hilfen.zsh`, Frei-Prüfung `tests/mac-frei.zsh` vor jedem eigenen Testlauf, Sparmodus-Arbeit auch zu Beginn jeder Belegt-Wartezeit; wirkt erst mit den Kopien in `~/.config/halo-spaces/`; Prüfung `zsh tests/mac_frei_test.zsh`); Ungespeichertes in `~/halo-spaces` zählt nicht (`BELEGT_OHNE_REPO`, Umbau P2 K3) | `tests/tagesroutine.sh:84`; `tests/lauf-hilfen.zsh:478` |
 | Pausen | nur `~/halo-nacht/pausen.txt` mit Ablaufzeit | `tests/lauf-hilfen.zsh:95, 138` |
+| Pause der Tagesroutine | wartet statt zu enden (bis zum Pauseende, sonst alle 15 Min., höchstens bis `LETZTER_BEGINN`), läuft nach Aufhebung selbst weiter; Mac belegt und Release warten wie bisher; lief bis `LETZTER_BEGINN` keine Runde, Zeile „Tagesroutine ohne Runde: <Grund>“ im Protokoll und in der Kurzzeile des Berichts (Morgenbrief) | `tests/tagesroutine.sh` (`pause_schritt`, `pause_warten`); Maintainer 12.12.2026 |
 
 ### Modellwahl nach Sollkurve (Soll = Stunden seit Di 00:00 UTC / 168 · 100 %)
 
@@ -188,8 +188,8 @@ Auch nach einem freien Reset in derselben Woche (Anker `~/halo-nacht/wochenanker
 |---|---|---|---|
 | < −8 (`WEIT_DARUNTER`) | neu, aufholen | opus · opus; Fable, wenn 5 h < 50 % (`FABLE_5H_MAX`, 1 je Lauf) | `tests/tagesroutine.sh:277–281` |
 | −8 … +0 (Band ±3 = „im Soll“) | neu | opus · sonnet (`MODELL_STARK`, `MODELL_ROUTINE`) | `tests/tagesroutine.sh:282–284` |
-| 0 < Abstand ≤ 10 (`SPAR_MAX`) | Sparmodus (unten) | sonnet (Maintainer 8.12.2026 Punkt 4, vorher haiku) | `tests/tagesroutine.sh` (`spar_rate`, ENTSCHEID_PY) |
-| > 10 | nichts Neues, bis zur vollen Stunde warten | – | `tests/tagesroutine.sh:240–245`; Maintainer 12.11.2026 („die risikoärmere variante bitte“) |
+| Abstand > 0 (auch über `SPAR_MAX`, Maintainer 12.12.2026 Punkt f) | Sparmodus (unten) | sonnet (Maintainer 8.12.2026 Punkt 4, vorher haiku) | `tests/tagesroutine.sh` (`spar_rate`, ENTSCHEID_PY) |
+| (entfallen 12.12.2026) | früher „nichts Neues“ über `SPAR_MAX`; `SPAR_MAX` bleibt als Schlüssel, bremst die Tagesroutine nicht mehr | – | Maintainer 12.12.2026, ersetzt 12.11.2026 |
 | Kontingent unlesbar | nichts Neues | – | `tests/tagesroutine.sh:224` |
 | 5 h ≥ 80 % (`FUENF_STUNDEN_MAX`) | warten bis Fensterende, höchstens volle Stunde (Pause über `pausen.txt`) | – | `tests/tagesroutine.sh:287–297` |
 
@@ -200,7 +200,7 @@ Auch nach einem freien Reset in derselben Woche (Anker `~/halo-nacht/wochenanker
 | Rate | (100 − Woche − `RESERVE_NACHT` 15) / Stunden bis Reset; montags Reserve 1 (Ziel 99 %, Endspurt oben) | `tests/tagesroutine.sh` (ENTSCHEID_PY); Maintainer 12.11.2026 und 8.12.2026 Punkt 3 |
 | Angespart | Rate · Stunden seit `START` − heute verbraucht | `tests/tagesroutine.sh:252` |
 | Kosten je Eintrag | Mittel aus ≥ 3 Messungen, sonst `SPAR_KOSTEN_JE_EINTRAG` 1.0 | `tests/tagesroutine.sh:253–254` |
-| Höchstens | so viele Einträge, wie die Kostenprüfung (Zeilen oben: angespart ≥ Kosten) zulässt, keine feste Tagesgrenze (Maintainer 11.12.2026; vorher 5 je Tag), nur vom director vorsortierte kleine App-Einträge (Board-Zeilen in `~/halo-nacht/vorrang.txt`), danach automatisch Einträge mit „Aufwand: <n> · Modell: Sonnet“, n ≤ `SPAR_MAX_AUFWAND` (Start 4, `tests/spar-aufwand.zsh`; Fehlschlag: Aufwand + 2, nie wieder automatisch), Ursache sucht Sonnet selbst (nach 20 Min. ohne Befund Abbruch mit Notiz am Eintrag; Maintainer 8.12.2026), eine Datei, vorhandene Prüfung, kein Design; mit dem Release der Nacht hinaus | `tests/tagesroutine.sh`, `tests/tagesroutine-auftrag.md` „Sparmodus-Runde“; Maintainer 8.12.2026 Punkt 4 |
+| Höchstens | so viele Einträge, wie die Kostenprüfung (Zeilen oben: angespart ≥ Kosten) zulässt, keine feste Tagesgrenze (Maintainer 11.12.2026; vorher 5 je Tag), nur vom director vorsortierte kleine App-Einträge (Board-Zeilen in `~/halo-nacht/vorrang.txt`), danach automatisch Einträge mit „Aufwand: <n> · Modell: Sonnet“, n ≤ `SPAR_MAX_AUFWAND` (Start 4, `tests/spar-aufwand.zsh`; Fehlschlag: Aufwand + 2, nie wieder automatisch), alle Kandidaten der Reihe nach prüfen, „nichts_passend“ nur nach Prüfung jedes einzelnen, „erledigt“ nur mit Hash (12.12.2026); Ursache sucht Sonnet selbst (nach 20 Min. ohne Befund Abbruch mit Notiz am Eintrag; Maintainer 8.12.2026), eine Datei, vorhandene Prüfung, kein Design; mit dem Release der Nacht hinaus | `tests/tagesroutine.sh`, `tests/tagesroutine-auftrag.md` „Sparmodus-Runde“; Maintainer 8.12.2026 Punkt 4 |
 | Modell | `SPAR_MODELL` sonnet (bis 8.12.2026 haiku), nie Opus/Fable | `tests/tagesroutine.sh` (Standard); `tagesroutine.conf` auf neon muss angeglichen werden |
 | Warten | stündlich neu entscheiden, solange vor `LETZTER_BEGINN` 20:30 | `tests/tagesroutine.sh:270`; ENTSCHEIDUNGEN.md:482 |
 | Rest ≤ Reserve | nichts Neues bis zum Reset | `tests/tagesroutine.sh:263` |

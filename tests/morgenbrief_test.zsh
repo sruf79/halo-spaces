@@ -119,9 +119,9 @@ print "volldampf 2026-11-16T01:00+01:00 2026-11-17T01:00+01:00 Test" > $T/vd.txt
 A=$(HALO_VOLLDAMPF_DATEI=$T/vd.txt HALO_KONTINGENT_WOCHE=95 lauf $MO $T/v.md)
 pruefe "volldampf.txt aktiv: Volldampf statt Sparmodus/Stopp" 'grep -q "Tagesroutine heute.*Volldampf (ohne Sparmodus)" $T/v.md && grep -q "^- Volldampf: Volldampf aktiv" $T/v.md'
 A=$(HALO_KONTINGENT_WOCHE=95 lauf 2026-11-12T08:30:00+01:00 $T/k.md)   # Do: Soll 33 %, also 62 Punkte darüber
-pruefe "ohne Volldampf und weit über Soll: nichts Neues" 'grep -q "Tagesroutine beginnt heute nichts Neues" $T/k.md'
+pruefe "ohne Volldampf und weit über Soll (62 Punkte, > SPAR_MAX): Sparmodus, kein „nichts Neues“ (12.12.2026)" '! grep -q "Tagesroutine beginnt heute nichts Neues" $T/k.md && grep -q "Tagesroutine heute.*Sparmodus: höchstens kleine Einträge" $T/k.md'
 A=$(HALO_KONTINGENT_WOCHE=50 lauf 2026-11-12T08:30:00+01:00 $T/k1.md)   # 17 Punkte über Soll (> SPAR_MAX 10)
-pruefe "Kontingentzeile: weit über Soll nennt „nichts Neues“" 'grep -q "deutlich über Soll, Tagesroutine beginnt nichts Neues" $T/k1.md'
+pruefe "Kontingentzeile: weit über Soll (> SPAR_MAX) nennt den Sparmodus, kein „nichts Neues“" 'grep -q "über Soll, Tagesroutine im Sparmodus" $T/k1.md && ! grep -q "nichts Neues" $T/k1.md'
 A=$(HALO_KONTINGENT_WOCHE=38 lauf 2026-11-12T08:30:00+01:00 $T/k2.md)   # 5 Punkte über Soll: Sparmodus, nicht „nichts Neues“
 pruefe "Kontingentzeile: wenig über Soll nennt den Sparmodus, nicht „nichts Neues“" 'grep -q "über Soll, Tagesroutine im Sparmodus" $T/k2.md && ! grep -q "beginnt nichts Neues" $T/k2.md'
 pruefe "Kontingentzeile im Volldampf: kein „nichts Neues“" '! grep -q "Tagesroutine beginnt nichts Neues" $T/v.md'
@@ -286,6 +286,11 @@ pruefe "fertig, nicht in main: nur junge Zweige mit eigener Änderung (Patch-Ver
 pruefe "fertig, nicht in main: älter als 7 Tage nicht gezählt" '[[ $ZW != *pruef/alt* ]]'
 pruefe "fertig, nicht in main: pruef/rot-* nur mit Fix-Commit (Cherry-pick, Revert, Diagnose zählen nicht)" '[[ $ZW == *pruef/rot-k2* && $ZW != *pruef/rot-k1* ]]'
 pruefe "ohne origin/main: nicht gezählt" 'grep -qF -- "- fertig, nicht in main: nicht gezählt (kein origin/main)" $T/b.md'
+# Nacht-Commit gesichert (tests/nacht-sichern.zsh): Zeile aus der Übergabe des Tages im Brief
+mkdir -p $T/nacht; print -- "- Nacht-Commit gesichert: pruef/nacht-2026-11-16-ab12cd34, Kalender: X (QQz38), QQz38 (lokales main auf origin/main gesetzt)" > $T/nacht/uebergabe-2026-11-16.md
+A=$(HALO_MB_ZWEIGE_REPO=$Z lauf $MO $T/ns.md)
+pruefe "Nacht-Commit gesichert: Zeile im Brief" 'grep -qF -- "- Nacht-Commit gesichert: pruef/nacht-2026-11-16-ab12cd34, Kalender: X (QQz38), QQz38" $T/ns.md'
+rm -f $T/nacht/uebergabe-2026-11-16.md
 
 # Termine von gestern (Tagesliste Stufe 1, Maintainer 1.12.2026): offene Termine seit dem Tag des letzten Briefs bis
 # gestern als Briefzeile; keine eigene Meldung, kein [handeln]-Grund; ohne Datei oder ohne offene Termine keine Zeile

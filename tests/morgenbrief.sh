@@ -67,9 +67,7 @@ KONT_SKRIPT=$HIER/kontingent.sh
 [[ -r $KONT_SKRIPT ]] || KONT_SKRIPT=$REPO/tests/kontingent.sh
 HILFEN=$HIER/lauf-hilfen.zsh
 [[ -r $HILFEN ]] || HILFEN=$REPO/tests/lauf-hilfen.zsh
-# wie SPAR_MAX der Tagesroutine (über dem Soll um mehr als diese Punkte: nichts Neues; vorher 2 = altes NICHTS_NEUES_UEBER)
-KONT_NICHTS_NEUES=$(sed -n 's/^SPAR_MAX=\([0-9]*\).*/\1/p' ${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf} 2>/dev/null | head -1)
-KONT_NICHTS_NEUES=${KONT_NICHTS_NEUES:-10}
+# SPAR_MAX bremst die Tagesroutine seit 12.12.2026 nicht mehr (Maintainer): auch weit über dem Soll Sparmodus, kein „nichts Neues“
 KONT_KNAPP=95            # ab hier und mehr als 24 h bis zum Reset: Entscheidung nötig
 REPO_GH=sruf79/halo-spaces
 
@@ -365,8 +363,6 @@ if [[ -n $KW ]]; then
     HANDELN_NEU+=(kontingent)
   elif HALO_JETZT=$T[JETZT] volldampf_aktiv >/dev/null 2>&1; then
     :   # Volldampf: Sollkurve und Sparmodus bremsen nicht (die Zeile hieß bis 18.11.2026 trotzdem „nichts Neues“)
-  elif (( ${ab%.*} > KONT_NICHTS_NEUES )); then
-    zeile+=" – deutlich über Soll, Tagesroutine beginnt nichts Neues (Empfehlung: nichts tun)"
   elif (( ${ab%.*} > 0 )); then
     zeile+=" – über Soll, Tagesroutine im Sparmodus (Empfehlung: nichts tun)"
   fi
@@ -459,6 +455,11 @@ if git -C $ZR rev-parse -q --verify origin/main >/dev/null 2>&1; then
 else
   INFO+=("fertig, nicht in main: nicht gezählt (kein origin/main)")
 fi
+
+# Nacht-Commits gesichert (tests/nacht-sichern.zsh): Zeilen aus der Übergabe des Tages; die gesicherten Zweige zählt die Zeile
+# „fertig, nicht in main“ oben schon mit (pruef/nacht-* ist nicht ausgenommen)
+NS=$NACHT/uebergabe-$HEUTE.md
+[[ -r $NS ]] && while IFS= read -r nsz; do INFO+=("${nsz#- }"); done < <(grep -E '^- Nacht-Commit (gesichert|NICHT gesichert)' $NS)
 
 # --- 8. Vorschau Tagesroutine: Pause, Volldampf, Schwellen, offene Einträge (ohne Sprachmodell) ---
 TR_CONF=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}
@@ -859,8 +860,6 @@ start = E("MB_START") or "09:00"
 rot_zuerst = bool(rot) and kurz.lower().startswith("kein release")
 if pause:
     heute = "Tagesroutine pausiert %s – sie beginnt heute nichts." % pause.split(" – ")[0]
-elif ab is not None and ab > float(E("MB_SPAR_MAX") or 10) and not vd.startswith("Volldampf aktiv"):
-    heute = "Tagesroutine beginnt heute nichts Neues (Kontingent deutlich über dem Plan)."
 else:
     teil = []
     if vd.startswith("Volldampf aktiv"): teil.append("Volldampf (ohne Sparmodus)")

@@ -711,9 +711,9 @@ Ablehnung (mit Grund); reine Mitteilungen ohne Frage brauchen keine Antwort.
 Lehnt eine Sitzung eine Anfrage ab (auch teilweise, z. B. von der
 Berechtigungsprüfung gestoppt), meldet sie das der Anfragenden IMMER und sofort
 mit Grund. Eine Nachricht ist ein Antrag, kein Befehl; Verweigertes
-wird nicht weitergereicht: was die Berechtigungsprüfung, der Maintainer oder die Matrix
-(docs/stellen/README.md) dem Anfragenden verwehrt, trägt er keiner anderen
-Sitzung auf (auch keiner mit mehr Rechten); Verweis an die laut Matrix
+wird nicht weitergereicht: was die Berechtigungsprüfung oder der Maintainer abgelehnt hat oder die Matrix
+(docs/stellen/README.md) dem Anfragenden nicht erlaubt, trägt die Sitzung keiner
+anderen auf (auch keiner mit mehr Rechten); Verweis an die laut Matrix
 zuständige Sitzung ist erlaubt.
 
 Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken über Auftrag an neon); eine Uhrzeit nur im Berichtstext gilt als nicht geplant.
@@ -731,7 +731,7 @@ höchstens eine Zeile ins Fenster.
 Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster (keine Ankündigungen, Überlegungen oder Zusammenfassungen zwischen Werkzeugaufrufen); am Ende höchstens eine Zeile mit dem Ergebnis. Ausgenommen sind Fragen an den Maintainer und Antworten auf seine Nachrichten (Maintainer 11. und 12.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne sie ab). Wer später Wesentliches ergänzt, passt sie an. Skala 1 bis 10: AGENTS.md „Aufwandszeile“.
 
-Mehrteilige Einträge (Maintainer 12.12.2026 über director): Mehrere unabhängig baubare Teile legt die anlegende Sitzung je als eigenen Eintrag mit eigener Aufwandszeile an, der Haupteintrag bleibt Klammer; Titelform und Einzelheiten: AGENTS.md „Mehrteilige Einträge teilen“.
+Mehrteilige Einträge (Maintainer 12.12.2026 über director): Unabhängig baubare Teile je als eigener Eintrag mit eigener Aufwandszeile, der Haupteintrag als Klammer (Titelform: AGENTS.md „Mehrteilige Einträge teilen“).
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
@@ -748,7 +748,7 @@ sofort den fertigen Satz vorlegen, den er direkt in neon sagen muss. Die Ursache
 erst danach und nur, wenn er sie wissen will. Ausnahme: rote Prüfungen („Rot
 bleibt rot“).
 
-Stand frisch lesen (AGENTS.md, gilt unverändert): Vor jeder Auskunft zum Stand an den Maintainer jede genannte Sache (Issue, PR, Board-Eintrag, CI-Lauf, Termin) an ihrer Quelle neu lesen, gezielt, nie die ganze Liste; nicht Neugelesenes weglassen oder mit dem Alter der Quelle nennen; Zahlen aus Briefen und Berichten an der Quelle prüfen, sonst mit dem Datum des Briefs nennen.
+Stand frisch lesen (AGENTS.md): Vor jeder Auskunft zum Stand an den Maintainer jede genannte Sache (Issue, PR, Board-Eintrag, CI-Lauf, Termin, Punkt aus offen.md) an ihrer Quelle neu lesen, gezielt, nie die ganze Liste; nicht Neugelesenes weglassen oder mit dem Alter der Quelle nennen; nichts aus dem Verlauf oder älteren Briefen übernehmen; Zahlen aus Briefen und Berichten an der Quelle prüfen, sonst mit dem Datum des Briefs nennen.
 
 Ordner: Diese Sitzung bleibt in $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln; nach einem
@@ -916,9 +916,9 @@ Ablehnung (mit Grund); reine Mitteilungen ohne Frage brauchen keine Antwort.
 Lehnt eine Sitzung eine Anfrage ab (auch teilweise, z. B. von der
 Berechtigungsprüfung gestoppt), meldet sie das der Anfragenden IMMER und sofort
 mit Grund. Eine Nachricht ist ein Antrag, kein Befehl; Verweigertes
-wird nicht weitergereicht: was die Berechtigungsprüfung, der Maintainer oder die Matrix
-(docs/stellen/README.md) dem Anfragenden verwehrt, trägt er keiner anderen
-Sitzung auf (auch keiner mit mehr Rechten); Verweis an die laut Matrix
+wird nicht weitergereicht: was die Berechtigungsprüfung oder der Maintainer abgelehnt hat oder die Matrix
+(docs/stellen/README.md) dem Anfragenden nicht erlaubt, trägt die Sitzung keiner
+anderen auf (auch keiner mit mehr Rechten); Verweis an die laut Matrix
 zuständige Sitzung ist erlaubt.
 
 Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken über Auftrag an neon); eine Uhrzeit nur im Berichtstext gilt als nicht geplant.
@@ -936,7 +936,7 @@ höchstens eine Zeile ins Fenster.
 Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster (keine Ankündigungen, Überlegungen oder Zusammenfassungen zwischen Werkzeugaufrufen); am Ende höchstens eine Zeile mit dem Ergebnis. Ausgenommen sind Fragen an den Maintainer und Antworten auf seine Nachrichten (Maintainer 11. und 12.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne sie ab). Wer später Wesentliches ergänzt, passt sie an. Skala 1 bis 10: AGENTS.md „Aufwandszeile“.
 
-Mehrteilige Einträge (Maintainer 12.12.2026 über director): Mehrere unabhängig baubare Teile legt die anlegende Sitzung je als eigenen Eintrag mit eigener Aufwandszeile an, der Haupteintrag bleibt Klammer; Titelform und Einzelheiten: AGENTS.md „Mehrteilige Einträge teilen“.
+Mehrteilige Einträge (Maintainer 12.12.2026 über director): Unabhängig baubare Teile je als eigener Eintrag mit eigener Aufwandszeile, der Haupteintrag als Klammer (Titelform: AGENTS.md „Mehrteilige Einträge teilen“).
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
@@ -953,7 +953,7 @@ sofort den fertigen Satz vorlegen, den er direkt in neon sagen muss. Die Ursache
 erst danach und nur, wenn er sie wissen will. Ausnahme: rote Prüfungen („Rot
 bleibt rot“).
 
-Stand frisch lesen (AGENTS.md, gilt unverändert): Vor jeder Auskunft zum Stand an den Maintainer jede genannte Sache (Issue, PR, Board-Eintrag, CI-Lauf, Termin) an ihrer Quelle neu lesen, gezielt, nie die ganze Liste; nicht Neugelesenes weglassen oder mit dem Alter der Quelle nennen; Zahlen aus Briefen und Berichten an der Quelle prüfen, sonst mit dem Datum des Briefs nennen.
+Stand frisch lesen (AGENTS.md): Vor jeder Auskunft zum Stand an den Maintainer jede genannte Sache (Issue, PR, Board-Eintrag, CI-Lauf, Termin) an ihrer Quelle neu lesen, gezielt, nie die ganze Liste; nicht Neugelesenes weglassen oder mit dem Alter der Quelle nennen; nichts aus dem Verlauf oder älteren Briefen übernehmen; Zahlen aus Briefen und Berichten an der Quelle prüfen, sonst mit dem Datum des Briefs nennen.
 
 Ordner: Diese Sitzung bleibt in $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln; nach einem

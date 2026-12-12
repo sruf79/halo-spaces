@@ -32603,6 +32603,58 @@ Neu
         return not bad, f"{bad} {res}"
     check("Bereichsleiste: Webseite als fünfter Bereich – Leiste in der Farbe der Seite mit Kontrast für Zurück/Vor und Name (blau, weiß mit Haarlinie, dunkel), Name nur der Host, volle Adresse im Tooltip, kein Schloss, beim Laden eine feine Linie statt Kreisel", fifth_space_web_color, results)
 
+    def fifth_space_web_theme_color():
+        # Webseite als fünfter Bereich: meta theme-color der Seite hat Vorrang vor der Bildprobe (weiße Seite mit
+        # theme-color rot → rote Leiste mit weißem Namen; zwei theme-color mit media → die zu prefers-color-scheme passende)
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                metas = '<meta name="theme-color" content="#c0392b">'
+                if self.path == "/zwei":
+                    metas = ('<meta name="theme-color" media="(prefers-color-scheme: light)" content="#c0392b">'
+                             '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#112233">')
+                self.wfile.write(f'<!doctype html><meta charset="utf-8"><title>Halo {self.path[1:]}</title>{metas}'
+                                 f'<body style="margin:0;background:#ffffff"><h1>Halo</h1>'.encode())
+
+            def log_message(self, *a):
+                pass
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        P = "extensions.mailcards.fifthSpace"
+        base = f"http://127.0.0.1:{web.server_port}"
+        try:
+            res = m.js(r"""
+              w.resizeTo(1500, 900); await toMail(); await ruhig(400);
+              Services.prefs.setStringPref("extensions.mailcards.fifthSpaceUrl", "%s/meta");
+              Services.prefs.setStringPref("%s", "web"); await ruhig(500);
+              d.getElementById("chatButton").click();
+              const wt = await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1") && tm.currentTabInfo, "Webseiten-Tab", 8000);
+              const root = d.documentElement, band = () => d.getElementById("mcWebBand");
+              const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+              const go = async (path, title, want) => {
+                if (path) wt.browser.fixupAndLoadURIString("%s" + path, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+                await bis(() => wt.browser.contentTitle == title, title, 8000);
+                await until(() => root.hasAttribute("mc-web-color") && rgb(w.getComputedStyle(band()).backgroundColor).every((v, i) => Math.abs(v - want[i]) <= 6), 4000);
+                await ruhig(400);
+                return { bg: rgb(w.getComputedStyle(band()).backgroundColor), fg: rgb(w.getComputedStyle(wt.urlbar).color), color: root.hasAttribute("mc-web-color") }; };
+              return { meta: await go(null, "Halo meta", [192, 57, 43]), zwei: await go("/zwei", "Halo zwei", [192, 57, 43]) };""" % (base, P, base))
+        finally:
+            m.js(r"""
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              for (const p of ["%s", "extensions.mailcards.fifthSpaceUrl"]) Services.prefs.clearUserPref(p);
+              await toMail(); return true;""" % P)
+            web.shutdown()
+        near = lambda a, b: len(a) == 3 and all(abs(x - y) <= 6 for x, y in zip(a, b))
+        bad = [k for k in ("meta", "zwei") if not (res.get(k) or {}).get("color") or not near(res[k].get("bg", []), [192, 57, 43])
+               or not near(res[k].get("fg", []), [255, 255, 255])]
+        return not bad, f"{bad} {res}"
+    check("Bereichsleiste: Webseite als fünfter Bereich – meta theme-color der Seite hat Vorrang vor der Bildprobe (weiße Seite mit rotem theme-color → rote Leiste mit weißem Namen; bei mehreren die zu prefers-color-scheme passende)", fifth_space_web_theme_color, results)
+
     def fifth_space():
         # fünfter Bereich der Leiste: keiner (Chat weg, übrige Knöpfe gleich groß, Bereiche-Symbol mit fünf Feldern),
         # Bereich einer Erweiterung (Chat-Platz, Chat-Farbe, Symbol der Erweiterung, eigener Knopf weg, Inhalt 1:1

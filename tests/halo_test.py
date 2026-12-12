@@ -28838,6 +28838,78 @@ Neu
         return bool(same(ferien) and same(messe) and lanes and below), f"{res}"
     check("Kalender: mehrtägige Termine mit und ohne Uhrzeit an allen Tagen in derselben Zeile oben, Einzeltermine darunter", month_spans_lanes, results)
 
+    def month_spans_first_frame():
+        # Maintainer 11.12.2026: „beim öffnen des kalenders in der multiweek/monats-ansicht werden alle einträge geladen und
+        # erst ganz am schluss wird die logik der mehrtages-einträge darüber gelegt. dadurch verschieben sich alle bereits
+        # geladenen und angezeigten kalender-einträge in jedem tag nach unten“. Gemessen nach jedem gezeichneten Bild
+        # (MozAfterPaint) die Lage jedes Termins in seinem Tag: vom ersten Bild an dieselbe wie am Ende, beim Wechsel
+        # Woche → „Month“, beim Blättern in einen anderen Monat und beim Öffnen des Kalenders aus der Mail, nachdem die
+        # Termine im verdeckten Kalender geladen wurden
+        m.js(r'''
+          w.resizeTo(1500, 900);
+          const c = testCalendar(), tz = cal.dtz.defaultTimezone;
+          const mk = async (title, d1, h1, d2, h2, allday) => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = cal.createDateTime(); s.resetTo(2026, 10, d1, h1, 0, 0, allday ? cal.dtz.floating : tz); if (allday) s.isDate = true;
+            const en = s.clone(); en.resetTo(2026, 10, d2, h2, 0, 0, allday ? cal.dtz.floating : tz); if (allday) en.isDate = true;
+            e.startDate = s; e.endDate = en; return await c.addItem(e); };
+          // Mo 16. bis Mi 18. November liegen bei Wochenbeginn Mo wie So in einer Zeile; Thunderbird sortiert jeden Tag nach
+          // Beginn, die Spuren holen die mehrtägigen nach oben – ohne sie stünden die Einzeltermine anders
+          w.__mcBildMade = [await mk("Halo Bild Messe", 16, 9, 18, 12), await mk("Halo Bild Reise", 17, 0, 19, 0, true),
+            await mk("Qwrtz Bild Frueh", 16, 6, 16, 7), await mk("Qwrtz Bild Mitte", 17, 6, 17, 7), await mk("Qwrtz Bild Spaet", 18, 6, 18, 7)];
+          w.__mcBildView = w.currentView?.()?.type;
+          const names = w.__mcBildMade.map(e => e.title);
+          const snap = () => { const out = {};
+            for (const e of d.querySelectorAll("#view-box calendar-month-day-box-item")) { const n = e.occurrence?.title; if (!names.includes(n)) continue;
+              const r = e.getBoundingClientRect(), box = e.closest("calendar-month-day-box")?.getBoundingClientRect(); if (!r.height || !box?.height) continue;
+              out[n + " " + e.parentBox?.date?.day] = Math.round(r.top - box.top); }
+            if (Object.keys(out).length) out[" lane"] = d.querySelectorAll("#view-box li[data-mc-lane]").length + "/" + (w.currentView()?.id || "");
+            return out; };
+          // Ablauf act messen: je Bild die Lagen, am Ende Abweichungen vom Endzustand
+          w.__mcBildStep = async act => { const frames = []; let stop = false;
+            const onPaint = () => { if (!stop) { const s = snap(); if (Object.keys(s).length) frames.push(s); } };
+            w.addEventListener("MozAfterPaint", onPaint);
+            try { await act(); await bis(() => Object.keys(snap()).filter(k => k != " lane").length >= 8, "Testtermine im Bild", 6000).catch(() => {}); await ruhig(1500); }
+            finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
+            const fin = snap(), bad = new Set();
+            frames.forEach((f, i) => { for (const [k, v] of Object.entries(f)) if (k != " lane" && k in fin && Math.abs(fin[k] - v) > 1) bad.add(`Bild ${i + 1} (Spuren ${f[" lane"]}) ${k}: ${v} → ${fin[k]}`); });
+            const cv = w.currentView?.(), its = [...d.querySelectorAll("#view-box calendar-month-day-box-item")];
+            delete fin[" lane"];
+            return { frames: frames.length, n: Object.keys(fin).length, fin, bad: [...bad].slice(0, 8),
+              wo: `${tm.currentTabInfo?.mode?.name} ${cv?.type} ${cv?.startDay?.icalString} ${its.length} Termine, ${its.filter(e => names.includes(e.occurrence?.title)).length} Testtermine` }; };
+          return 1;''')
+        out = {}
+        # 1. Woche → „Month“ mit dem November
+        out["Woche → Month"] = m.js(r'''await toCalendar(); w.switchToView("week"); w.currentView().goToDay(cal.createDateTime("20260301")); await ruhig(800);
+          return await w.__mcBildStep(async () => { w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20261116")); });''')
+        # 2. in „Month“ aus einem anderen Monat dorthin blättern
+        out["blättern"] = m.js(r'''w.currentView().goToDay(cal.createDateTime("20260301")); await ruhig(1200);
+          return await w.__mcBildStep(async () => { w.currentView().goToDay(cal.createDateTime("20261116")); });''')
+        # 3. Termine im verdeckten Kalender geladen, dann aus der Mail öffnen
+        out["aus der Mail"] = m.js(r'''w.currentView().goToDay(cal.createDateTime("20260301")); await ruhig(800); await toMail();
+          w.currentView().goToDay(cal.createDateTime("20261116")); await ruhig(1500);
+          return await w.__mcBildStep(async () => { tm.openTab("calendar", {}); });''')
+        m.js(r'''const c = testCalendar(); for (const e of w.__mcBildMade || []) { try { await c.deleteItem(e); } catch {} }
+          await toCalendar(); w.currentView().goToDay(cal.dtz.now()); w.switchToView(w.__mcBildView || "week");
+          delete w.__mcBildMade; delete w.__mcBildStep; delete w.__mcBildView; await ruhig(600); return 1;''')
+        bad = []
+        for k, r in out.items():
+            fin = r["fin"]
+            g = lambda n, dd: fin.get(f"{n} {dd}", -999)
+            # Endzustand mit Spuren: Messe oben, Reise darunter, Einzeltermine unter den Balken (sonst misst die Prüfung nichts)
+            lanes = (r["n"] == 8 and g("Halo Bild Messe", 16) == g("Halo Bild Messe", 17) == g("Halo Bild Messe", 18)
+                     and g("Halo Bild Reise", 17) == g("Halo Bild Reise", 18) > g("Halo Bild Messe", 17)
+                     and g("Qwrtz Bild Frueh", 16) > g("Halo Bild Messe", 16) and g("Qwrtz Bild Mitte", 17) > g("Halo Bild Reise", 17)
+                     and g("Qwrtz Bild Spaet", 18) > g("Halo Bild Reise", 18))
+            if not lanes:
+                bad.append(f"{k}: Endzustand ohne Spuren {fin} ({r['wo']})")
+            elif not r["frames"]:
+                bad.append(f"{k}: kein Bild mit Testterminen gemessen")
+            elif r["bad"]:
+                bad.append(f"{k}: verschoben nach dem ersten Bild ({r['frames']} Bilder): " + "; ".join(r["bad"]))
+        info = ", ".join(f"{k} {r['frames']} Bilder" for k, r in out.items())
+        return not bad, (" | ".join(bad) + " || " + info) if bad else info
+    check("Kalender: „Month“ zeigt mehrtägige Termine vom ersten Bild an in ihrer Spur, nichts rutscht nachträglich nach unten (Woche → Month, Blättern, Öffnen aus der Mail)", month_spans_first_frame, results)
+
     def month_more():
         # volle Tage zeigen „+N weitere“ – danach bleibt die Ansicht ruhig (früher setzte
         # update() den Text in jedem Bild neu und lief so endlos, Dauerlast auf der CPU)

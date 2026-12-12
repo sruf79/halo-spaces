@@ -16142,7 +16142,14 @@ class CardEnhancer {
             w.setTimeout(run, 16);
           }
         };
-        const mo = new w.MutationObserver(() => later(true));
+        // neue oder geänderte Termine: gleich im Beobachter, also noch vor dem nächsten Bild. Mit dem Zeitgeber zeichnete
+        // Thunderbird sie erst ohne Spuren, ein Bild später rutschten alle Einträge eines Tages unter die mehrtägigen
+        // (Maintainer 11.12.2026). Auch ein Bildwechsel (requestAnimationFrame) oder ein ResizeObserver kämen zu spät:
+        // die Mehrwochen-Ansicht trägt Termine selbst in beiden ein (kalender.js, Puffer-Wochen und Vorrat)
+        const mo = new w.MutationObserver(() => {
+          full = true;
+          run();
+        });
         mo.observe(root, { childList: true, subtree: true, characterData: true });
         // Spaltenbreiten ändern sich mit dem Fenster und beim Ziehen der Trennlinie – dann nur den Einzug der
         // Balkentitel neu messen. Bekommt eine Ansicht erst jetzt eine Größe (Wechsel zu Monat/Mehrwochen), alles:
@@ -16150,11 +16157,20 @@ class CardEnhancer {
         let ro = null;
         if (id == "view-box" && w.ResizeObserver) {
           ro = new w.ResizeObserver(entries => {
-            later(entries.some(e => {
+            const fresh = entries.some(e => {
               const was = e.target.__mcSized;
               e.target.__mcSized = e.contentRect.width > 0 && e.contentRect.height > 0;
               return !was;
-            }));
+            });
+            if (fresh) {
+              // eben sichtbar geworden (Wechsel Woche → „Month“): sofort, noch vor dem ersten Bild – ein Lauf vor dem
+              // nächsten Bild käme von hier aus erst ein Bild später, die im verdeckten Kalender geladenen Termine
+              // stünden so lange ohne Spuren da
+              full = true;
+              run();
+            } else {
+              later(false);
+            }
           });
           // auch die Ansichten selbst: beim Wechsel zu Monat/Mehrwochen bekommen sie erst dann eine Größe
           for (const v of [root, ...root.querySelectorAll(":scope > *")]) {

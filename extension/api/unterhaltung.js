@@ -382,6 +382,20 @@ class ConversationCards {
     const box = this.box;
     if (box?.isConnected && !box.classList.contains("mc-stack")) {
       const cards = [...box.querySelectorAll(".mc-conv-card")];
+      // gesendete Mail: ihre Kopie in Gesendet ersetzt die Karte der Kopie im
+      // Postausgang (die Thunderbird nach dem Senden löscht; ein gelöschter Kopf
+      // liest sich ohne Message-ID, darum die beim Anlegen gemerkte)
+      const queued = !hdr.folder?.getFlag(F.Queue) &&
+        cards.find(c => c.dataset.messageId == hdr.messageId && c.__mcHdr?.folder?.getFlag(F.Queue));
+      if (queued) {
+        const card = this.makeCard(hdr);
+        card.classList.toggle("mc-selected", queued.classList.contains("mc-selected"));
+        this.observer?.unobserve(queued);
+        queued.replaceWith(card);
+        this.observer?.observe(card);
+        this.refreshToolbar();
+        return;
+      }
       if (!this.related(hdr, cards.map(c => c.__mcHdr))) {
         return;
       }
@@ -413,6 +427,36 @@ class ConversationCards {
         this.render(messages, shown.hdr, { indexed, thread: shown.thread });
       }
     }).catch(e => log("conversation arrived error", e));
+  }
+
+  // Eine Mail der angezeigten Konversation hat den Postausgang verlassen, ist
+  // also gesendet und in Gesendet abgelegt. Thunderbird holt eine Kopie in
+  // einem IMAP-Ordner Gesendet erst beim nächsten Abgleich dieses Ordners ab
+  // (bis dahin kein msgAdded): sonst blieb die Karte auf der gelöschten
+  // Postausgangs-Kopie stehen, und beim erneuten Öffnen fehlte die gesendete
+  // Mail ganz. Darum IMAP-Gesendet gleich abgleichen; ihre Kopie ersetzt die
+  // Karte dann in arrived()
+  leftOutbox(hdrs) {
+    const box = this.box;
+    if (!box?.isConnected) {
+      return;
+    }
+    const ids = new Set(hdrs.map(h => h.messageId).filter(Boolean));
+    if (![...box.querySelectorAll(".mc-conv-card")].some(c => ids.has(c.dataset.messageId))) {
+      return;
+    }
+    for (const server of MailServices.accounts.allServers) {
+      if (server.type != "imap") {
+        continue;
+      }
+      for (const sent of server.rootFolder.getFoldersWithFlags(Ci.nsMsgFolderFlags.SentMail)) {
+        try {
+          sent.updateFolder(this.win.msgWindow || null);
+        } catch (e) {
+          log("conversation sent update error", e);
+        }
+      }
+    }
   }
 
   // Mehrere Mails markiert: wie Apple Mail die oberste (erste in der Liste)

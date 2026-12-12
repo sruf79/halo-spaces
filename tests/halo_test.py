@@ -15334,6 +15334,99 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: {[(g[0], g[1]) for g in got]}"
         check("Testkonto: Senden über SMTP – Fenster schließt, Mail kommt beim Server an", send_smtp, results)
 
+        def forward_case(lokal):
+            # Konversation offen, ihre neueste Mail weiterleiten, senden: die Weiterleitung soll danach oben als neueste
+            # Mail stehen, als Kopie aus Gesendet. Thunderbird sendet über den Postausgang (Karte zuerst aus dessen
+            # Kopie) und holt die Kopie in IMAP-Gesendet erst beim nächsten Abgleich – vorher kein msgAdded: die Karte
+            # blieb auf der gelöschten Postausgangs-Kopie, beim erneuten Öffnen fehlte die Weiterleitung ganz
+            # lokal: Gesendet in „Lokale Ordner“ statt auf dem IMAP-Server
+            run = ("fl" if lokal else "fw") + hex(int(time.time()))[2:]
+            d1 = time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.gmtime(time.time() - 3 * 3600))
+            d2 = time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.gmtime(time.time() - 2 * 3600))
+            servers.imap.add("INBOX", f"From: Anna Beispiel <anna@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Halo Weiterleitprobe {run}\n"
+                             f"Date: {d1}\nMessage-ID: <{run}-1@example.invalid>\n\nErste Mail.\n")
+            servers.imap.add("INBOX", f"From: Anna Beispiel <anna@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Re: Halo Weiterleitprobe {run}\n"
+                             f"Date: {d2}\nMessage-ID: <{run}-2@example.invalid>\nIn-Reply-To: <{run}-1@example.invalid>\n"
+                             f"References: <{run}-1@example.invalid>\n\nZweite Mail.\n")
+            before = len(servers.smtp.sent)
+            # gemeinsame Helfer der drei Schritte (je Schritt höchstens 30 s Marionette)
+            helfer = r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const RUN = "%s", F = Ci.nsMsgFolderFlags, LOKAL = %s;
+              const acc = MailServices.accounts.getAccount("%s"), root = acc.incomingServer.rootFolder;
+              const a3 = await toMail();
+              const inbox = await until(() => root.getFolderWithFlags(F.Inbox), 10000);
+              const pane = a3.document.getElementById("messagePane");
+              const box = () => a3.document.getElementById("mcConversation");
+              const cards = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])];
+              const ids = () => cards().map(c => c.dataset.messageId.split("@")[0].replace(RUN, "R"));
+              const top = () => { const h = cards()[0]?.__mcHdr; return h ? { id: h.messageId.split("@")[0].replace(RUN, "R"), queue: !!h.folder?.getFlag(F.Queue),
+                sent: !!h.folder?.getFlag(F.SentMail), imap: h.folder?.server?.type || null } : null; };
+              // zugeklappter Faden: Zeile der ersten Mail (wie ein Klick auf die Konversation)
+              const pick = () => { a3.threadTree.selectedIndex = -1;
+                const row = n => [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == `${RUN}-${n}@example.invalid`) ?? -1;
+                const i = row(1) >= 0 ? row(1) : row(2);
+                a3.threadTree.selectedIndex = i; return i; };
+            """ % (run, "true" if lokal else "false", key)
+            res = m.js(helfer + r"""
+              a3.displayFolder(inbox.URI);
+              await bis(() => { inbox.updateFolder(a3.msgWindow); return inbox.msgDatabase.getMsgHdrForMessageID(RUN + "-2@example.invalid"); }, "Testmails im Posteingang", 10000);
+              await bis(() => a3.gFolder?.URI == inbox.URI && a3.gDBView?.rowCount >= 2, "Posteingang angezeigt", 6000);
+              a3.gViewWrapper.showThreaded = true; await ruhig(500); a3.threadTree.selectedIndex = -1; a3.goDoCommand?.("cmd_collapseAllThreads"); await ruhig(500);
+              const out = { fcc: String(acc.defaultIdentity.fccFolderURI || acc.defaultIdentity.fccFolder || "").replace(/\/\/[^/]*/, "//") };
+              pick();
+              await until(() => !pane.classList.contains("mc-conv-pending") && ids().length == 2, 6000); await ruhig(500);
+              out.vorher = ids();
+              if (LOKAL) {
+                const lroot = MailServices.accounts.localFoldersServer.rootFolder;
+                if (!lroot.getFolderWithFlags(F.SentMail)) { lroot.createSubfolder("Sent", null); await ruhig(500); lroot.getChildNamed("Sent").setFlag(F.SentMail); }
+                // (neuere Versionen: fccFolderURI, fccFolder ist dort der Ordner selbst)
+                const K = "fccFolderURI" in acc.defaultIdentity ? "fccFolderURI" : "fccFolder";
+                w.__mcFccAlt = [K, acc.defaultIdentity[K]]; acc.defaultIdentity[K] = lroot.getFolderWithFlags(F.SentMail).URI;
+                out.fcc = acc.defaultIdentity[K].replace(/\/\/[^/]*/, "//");
+              }
+              const fwd = inbox.msgDatabase.getMsgHdrForMessageID(RUN + "-2@example.invalid");
+              Services.prefs.setIntPref("extensions.mailcards.undoSend", 0);
+              const seen = new Set(Services.wm.getEnumerator("msgcompose"));
+              MailServices.compose.OpenComposeWindow(null, fwd, inbox.getUriForMsg(fwd), Ci.nsIMsgCompType.ForwardInline, Ci.nsIMsgCompFormat.Default, acc.defaultIdentity, null, a3.msgWindow);
+              const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !seen.has(x) && x.document.readyState == "complete" && x.gMsgCompose), 8000);
+              await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 6000); await ruhig(1000);
+              cw.SetComposeDetails({ to: "ziel@example.invalid" }); await ruhig(300);
+              cw.goDoCommand("cmd_sendNow");
+              out.closed = !!(await until(() => cw.closed, 8000));
+              Services.prefs.clearUserPref("extensions.mailcards.undoSend");
+              return out;""")
+            # die Weiterleitung oben, aus Gesendet (nicht mehr die Postausgangs-Kopie), Konversation offen geblieben
+            res["nach"] = m.js(helfer + r"""
+              const seen = [];
+              await until(() => { const t = top(); seen.push(JSON.stringify([ids(), t])); return ids().length == 3 && t && !t.id.startsWith("R-") && t.sent; }, 20000); await ruhig(800);
+              // die oberste Karte zeigt die Weiterleitung wirklich an (geladen, mit Inhalt)
+              const b = cards()[0]?.querySelector(".mc-conv-browser");
+              await until(() => parseFloat(b?.style.height) > 30 && b.contentWindow?.gMessage, 6000);
+              const shown = { h: Math.round(parseFloat(b?.style.height) || 0), msg: (b?.contentWindow?.gMessage?.messageId || "").split("@")[0].replace(RUN, "R") };
+              return { cards: ids(), top: top(), shown, count: box()?.querySelector(".mc-conv-count")?.textContent || null, verlauf: [...new Set(seen)].slice(0, 6) };""")
+            # erneut wählen: die Weiterleitung gehört weiter oben zur Konversation
+            res["neu"] = m.js(helfer + r"""
+              a3.threadTree.selectedIndex = -1; await ruhig(400); pick();
+              await until(() => !pane.classList.contains("mc-conv-pending") && ids().length >= 3, 8000); await ruhig(500);
+              const out = { cards: ids(), top: top() };
+              a3.threadTree.selectedIndex = -1;
+              if ("__mcFccAlt" in w) { acc.defaultIdentity[w.__mcFccAlt[0]] = w.__mcFccAlt[1]; delete w.__mcFccAlt; }
+              return out;""")
+            got = [g for g in servers.smtp.sent[before:] if "Halo Weiterleitprobe" in g[2]]
+            n, nu = res.get("nach") or {}, res.get("neu") or {}
+            t, tn = n.get("top") or {}, nu.get("top") or {}
+            ok = (res.get("vorher") == ["R-2", "R-1"] and res.get("closed") and len(got) == 1
+                  and (n.get("cards") or [])[1:] == ["R-2", "R-1"] and t.get("sent") and not t.get("queue") and t.get("imap") == ("none" if lokal else "imap")
+                  and "3" in (n.get("count") or "") and (n.get("shown") or {}).get("h", 0) > 30 and (n.get("shown") or {}).get("msg") == t.get("id")
+                  and (nu.get("cards") or [])[1:] == ["R-2", "R-1"] and tn.get("sent") and tn.get("id") == t.get("id"))
+            return ok, f"{'lokal' if lokal else 'IMAP'}: {res} gesendet: {len(got)}"
+
+        def forward_in_conversation():
+            a, b = forward_case(False), forward_case(True)
+            return a[0] and b[0], f"{a[1]} | {b[1]}"
+        check("Testkonto: Konversation weiterleiten – nach dem Senden steht die Weiterleitung oben in der offenen Konversation, als Kopie aus Gesendet (IMAP und lokal) statt aus dem Postausgang, auch nach erneutem Öffnen", forward_in_conversation, results)
+
         def undo_send():
             # Senden rückgängig: Fenster verschwindet sofort, unten „Senden rückgängig“, nichts geht hinaus; rückgängig →
             # Fenster wieder da; erneut senden → nach der Wartezeit beim Server, Fenster zu (Wartezeit hier 3 s)

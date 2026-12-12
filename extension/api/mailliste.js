@@ -376,8 +376,21 @@ class EnhancerMailliste {
           }
         }, 0);
       },
+      // Mail aus dem Postausgang gesendet (Thunderbird löscht sie dort erst
+      // nach der Kopie in Gesendet): Karte der Postausgangs-Kopie ersetzen
+      msgsDeleted: hdrs => {
+        const queued = [...hdrs].filter(h => h?.folder?.getFlag(Ci.nsMsgFolderFlags.Queue));
+        if (!queued.length) {
+          return;
+        }
+        try {
+          conv.leftOutbox(queued);
+        } catch (e) {
+          log("conversation outbox error", e);
+        }
+      },
     };
-    MailServices.mfn.addListener(listener, MailServices.mfn.msgAdded);
+    MailServices.mfn.addListener(listener, MailServices.mfn.msgAdded | MailServices.mfn.msgsDeleted);
     let on = true;
     const off = () => {
       if (on) {

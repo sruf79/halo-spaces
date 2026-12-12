@@ -45196,7 +45196,10 @@ Neu
             const s = cal.createDateTime(); s.resetTo(2026, 9, dd, 0, 0, 0, cal.dtz.floating); s.isDate = true; const en = s.clone(); en.day += days;
             e.startDate = s; e.endDate = en; return await c.addItem(e); };
           const made = [await mk("Halo Mehrtagig Konferenz in Wien", 23, 4), await mk("Qwrtz Abgabe", 27, 1)];
-          await toCalendar(); w.switchToView("month"); w.currentView().goToDay(cal.createDateTime("20261015")); await bis(() => { const t = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title); return t.includes("Qwrtz Abgabe") && t.includes("Halo Mehrtagig Konferenz in Wien"); }, "Monatsansicht mit Testterminen", 6000); await ruhig(1500);
+          // „Month“ auf dem Weg der Nutzer (Umschalter, Menü und gemerkte Ansicht laufen alle über switchCalendarView): die
+          // stufenlose Mehrwochen-Ansicht; Thunderbirds alte Monatsansicht erreichen Nutzer nicht mehr
+          await toCalendar(); w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20261015")); await bis(() => { const t = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title); return t.includes("Qwrtz Abgabe") && t.includes("Halo Mehrtagig Konferenz in Wien"); }, "Monatsansicht mit Testterminen", 6000);
+          { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } await ruhig(1500);
           // nur die offene Ansicht: eine verborgene Ansicht behält ihre Termine von vorher (Thunderbird leert sie erst beim
           // nächsten Einblenden) – stand vorher „Month“ (Mehrwochen-Ansicht) mit dem Oktober im Vorrat offen, zählten deren
           // vier Stücke ohne Lage mit (CI-Rot 12.12.2026)
@@ -45207,8 +45210,11 @@ Neu
                      ll: Math.round(lab.getBoundingClientRect().left * 10) / 10, vis: cs.visibility, indent: parseFloat(cs.textIndent), ov: cs.textOverflow }; });
           const plain = all.find(e => e.occurrence?.title == "Qwrtz Abgabe")?.querySelector(".event-name-label");
           const icon = plain ? w.getComputedStyle(plain, "::before").maskImage : null;
+          const view = w.currentView().id;
           for (const e of made) { try { await c.deleteItem(e); } catch {} }
-          return { parts, icon: (icon || "").slice(0, 20), emoji: plain?.getAttribute("data-mc-emoji") };''')
+          // (nicht offen lassen: die folgenden Prüfungen legen ihre Termine vor dem Wechsel der Ansicht an)
+          w.switchToView("week"); await ruhig(400);
+          return { view, parts, icon: (icon || "").slice(0, 20), emoji: plain?.getAttribute("data-mc-emoji") };''')
         p = res["parts"]
         # Fr–Mo über einen Wochenwechsel: je Zeile zusammenhängend, an den Zeilenenden
         # gerundet – wo die Zeile umbricht, hängt vom Wochenbeginn ab (Mo bzw. So unter en-US)
@@ -45222,8 +45228,8 @@ Neu
             all(q["vis"] == "visible" and abs(q["indent"] + (q["ll"] - r[0]["ll"])) <= 1 for q in r[1:])
             and all(q["ov"] == "clip" for q in r[:-1])
             for r in rows)
-        return joined and flow and res["icon"].startswith("url(") and not res["emoji"], f"{res}"
-    check("Kalender: mehrtägige Termine als Balken, Titel läuft über alle Stücke weiter, Kalendersymbol ohne Emoji", month_spans, results)
+        return res.get("view") == "multiweek-view" and joined and flow and res["icon"].startswith("url(") and not res["emoji"], f"{res}"
+    check("Kalender: mehrtägige Termine als Balken in „Month“, Titel läuft über alle Stücke weiter, Kalendersymbol ohne Emoji", month_spans, results)
 
     def month_spans_timed():
         # mehrtägige Termine mit Uhrzeit wie bei Apple Kalender als ein durchgehender Balken (früher je Tag ein

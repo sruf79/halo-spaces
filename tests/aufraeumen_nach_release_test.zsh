@@ -183,14 +183,8 @@ aus=$(HALO_AUF_KONTINGENT="Woche 99 % (Zurücksetzen 01:00), 5 Stunden 20 %, Sta
 pruefe "Wochenlimit: aufs nächste Release verschoben, kein Claude" '(( rc == 0 )) && zeile "aufs nächste Release verschoben" && [[ ! -e $T/claude.args ]]'
 aus=$(AUF_WARTEN_MAX=0 HALO_AUF_KONTINGENT="Woche 40 % (Zurücksetzen 01:00), 5 Stunden 90 %, Status allowed" lauf 1.1.0)
 pruefe "5-Stunden-Fenster voll: nicht begonnen" 'zeile "nicht begonnen (Kontingent: 5-Stunden-Fenster 90 %" && [[ ! -e $T/claude.args ]]'
-# Seit 12.12.2026 bremst der Abstand zum Soll nicht mehr (SPAR_MAX): Abstand 20 und 5 laufen beide, nur 5 Stunden/Wochenlimit bremsen
-rm -f $T/claude.args
 aus=$(AUF_WARTEN_MAX=0 HALO_AUF_SOLL=20 lauf 1.1.0)
-pruefe "Woche weit über dem Soll (Abstand 20 > SPAR_MAX): läuft, kein „nicht begonnen“" '! zeile "nicht begonnen" && [[ -e $T/claude.args ]]'
-rm -f $T/claude.args
-aus=$(AUF_WARTEN_MAX=0 HALO_AUF_SOLL=35 lauf 1.1.0)
-pruefe "Woche 5 Punkte über dem Soll: unverändert läuft" '! zeile "nicht begonnen" && [[ -e $T/claude.args ]]'
-rm -f $T/claude.args
+pruefe "Woche weit über dem Soll (ohne Volldampf): nicht begonnen" 'zeile "nicht begonnen (Kontingent: Woche 40 %, Soll 20 %" && [[ ! -e $T/claude.args ]]'
 aus=$(AUF_WARTEN_MAX=0 HALO_AUF_FREI="CI-Lauf auf dem GitHub-Runner" lauf 1.1.0); rc=$?
 pruefe "neon dauerhaft belegt: läuft trotzdem (keine Testläufe)" '(( rc == 0 )) && [[ -e $T/claude.args ]]'
 

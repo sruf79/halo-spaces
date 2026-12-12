@@ -286,6 +286,12 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   3. eine vorhandene Prüfung deckt es ab; Prüfungen bleiben unverändert;
   4. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Test-/Betriebs-/Release-Eintrag;
   5. Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt (Maintainer 11.12.2026, ENTSCHEIDUNGEN.md: „Opus bleibt Pflicht für die Gestaltungsarbeit des designers (Entwurf, Entscheidung, Abnahme; Maintainer 14.11.2026). Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile ‚Modell: Sonnet‘ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus.“); ohne festgelegtes Soll oder mit „Modell: Opus“ bleibt der Eintrag dem designer (mindestens Opus). Die Abnahme beantragst du nach dem Commit mit einer Notiz „wartet auf Abnahme designer“.
+- Alle Kandidaten (Vorrang-Liste, dann Ausgabe von `waehlen`, bis 20) der Reihe nach prüfen, bis einer machbar ist;
+  „nichts_passend“ nur, wenn jeder Kandidat geprüft und verworfen ist (Maintainer 12.12.2026, ENTSCHEIDUNGEN.md).
+  Im Berichtsabschnitt steht jeder geprüfte Kandidat mit Grund; lautet der Grund „schon erledigt“ oder „auf main“,
+  gehört ein Hash auf origin/main dazu, ohne Beleg gilt der Eintrag nicht als erledigt. Wird ein Kandidat nur
+  verworfen, weil er nicht machbar ist, ohne gescheitert zu sein, nicht hochstufen; `hochstufen` gilt nur für
+  gescheiterte Bearbeitung.
 - Den ersten passenden Eintrag wie eine Eintragsrunde bearbeiten, genau einen je Runde.
   Kein passender: nichts erfinden, Ergebnis „nichts_passend“. Das beendet den Lauf nicht: das Skript
   wartet bis zur nächsten vollen Stunde und startet dann wieder eine Sparmodus-Runde (bis 20:30); die Runde

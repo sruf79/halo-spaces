@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3451">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3452">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,14 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.45.2
+
+- **Mail**: with the sidebar hidden and a dragged list width, the message list, divider and message meet again without a 1 px gap or a double line, and the toolbar buttons no longer jump back when you show the sidebar again (GitHub #84)
+- **Conversations**: opening a conversation always starts at the top message, even when the selected message sits further down (GitHub #60)
+- **Sender pictures**: logos that are themselves a rounded tile fill the circle so their corners just touch the edge
+- **Address book**: on the very first start the contact list has its final width from the first frame
+- **Add-ons and account settings**: the edge of the toolbar row and status bar lines up with the sidebar even when it is still growing
 
 ## What's new in 3.45.1
 

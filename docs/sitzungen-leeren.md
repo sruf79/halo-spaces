@@ -42,36 +42,29 @@ Der letzte Weg im Einzelnen: Statt des Servers `claude remote-control` läuft je
 | `tests/at.halo-spaces.sitzungen-leeren.plist` | Vorlage für den Dienst, als Trockenlauf |
 | `tests/sitzungen_leeren_test.zsh` | Prüfung mit Probedaten, ohne Claude und ohne tmux |
 
+**Fenster für alle Sitzungen (Maintainer 12.12.2026, „ja“ auf „Deine 00:00-Regel gilt für alle Sitzungen … ohne Probenächte, gleich scharf?“):** täglich 00:00 bis 01:15 (Wiener Zeit), für neon-board, designer, director, orga, comms, inspector und neon gleich; höchstens ein Leeren je Tag und Sitzung (Marke `leeren-<Name>.heute`). Andere Fenster gibt es nicht (die Fenster 07:00 bis 09:00 und bis 12:00 bzw. samstags 16:00 entfallen). Endet das Fenster ohne Leeren, steht einmal „übersprungen <Name> <Grund>“ im Protokoll und in `sitzungen-leeren-gruende.log`; das ist kein Fehler (Maintainer: „wenn einmal leeren ausfällt ist es kein problem“): keine Meldung, kein Eintrag in `uebersprungen.log`, kein Push. Entfallen sind: „letzte Antwort älter als 12 h“, „Mac mini belegt“ (CI-Lauf, Testläufe, Windows-VM), „erst nach dem Nachtlauf des Tages“ samt den Zusätzen für Samstag und Sonntag, die Sperre für comms zu den Stunden 9, 14, 19 und für neon die eigenen Regeln (offene Aufträge laut `neon-stand.sh zeige`, Sperren von Tagesroutine und Nachtlauf, Runner); neon gilt wie die übrigen Sitzungen. Es bleiben: Status „idle“ und 20 Minuten Ruhe (`HALO_LEEREN_RUHE`), kein laufender Befehl im Prozessbaum, keine abgekoppelte Arbeit (`kurz.sh`, `ci-warten.sh`), keine ungespeicherten Änderungen, kein Board-Eintrag in Arbeit, 60 Minuten nach der letzten Nachricht des Maintainers (neon, director, designer), Notfall-Stopp und Pausen, neon nur mit SessionStart-Hook, Schalter (Volldampf, Testmarke), Sichern des Offenen vor dem Leeren, Übergabe nach dem Leeren. Die Tabelle unten nennt die Prüfungen; Zeilen zu den entfallenen Bedingungen gelten nicht mehr.
+
 Sicherungen des Skripts (je Sitzung, nachgebessert am 4.12.2026 nach Fable 1.12.2026, Punkte B2 bis B6 und
 Schutzbedingungen 2 bis 11, und dem Plan von orga vom 2.12.2026); jede nicht erfüllte heißt überspringen, nächster
 Versuch in 30 Minuten:
 
 | Bedingung | Prüfung |
 |---|---|
-| Läufe des Tages | nach dem Nachtlauf, samstags nach Doku-Prüfung und Rundgang, sonntags nach der Wochenprüfung; bis 12:00 (samstags 16:00); höchstens einmal je Tag |
+| Fenster | täglich 00:00 bis 01:15; höchstens einmal je Tag (seit 12.12.2026, siehe oben; vorher: nach dem Nachtlauf, bis 12:00) |
 | Schalter (2) | nicht im Volldampf, nicht solange eine Testmarke von `release.sh` ohne Veröffentlichung liegt (Tag fehlt, Marke jünger als 24 h); der Notfall-Stopp hält über die Pause „alle“ alles an |
 | Ruhe | Status „idle“, 20 Minuten ohne Statusänderung, ohne Eintrag im Verlauf oder bei einem Unteragenten, kein Befehl im ganzen Prozessbaum der Sitzung (B6) |
-| Abgekoppelte Arbeit (3, B6) | die Belegt-Prüfung der Läufe (`belegt` in `tests/lauf-hilfen.zsh`: CI, Testläufe, Ports, Windows-VM, Release; seit 10.12.2026 ohne Sitzungsprüfung, `BELEGT_OHNE_SITZUNG=1`: eine andere Sitzung, die nur im Repo arbeitet, hält das Leeren nicht auf, Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`), dazu `kurz.sh` im Hintergrund und `ci-warten.sh` |
+| Abgekoppelte Arbeit (3, B6) | `kurz.sh` im Hintergrund und `ci-warten.sh`; die Belegt-Prüfung der Läufe (CI, Testläufe, Windows-VM) entfällt seit 12.12.2026 |
 | Arbeitsordner (4) | keine ungespeicherten Änderungen im Ordner der Sitzung |
 | Board (5) | kein Eintrag der Sitzung in `in-arbeit.tsv`; strenger als empfohlen, weil das Skript Notizen im Board nicht liest |
 | Termine (6) | kein heute offener Termin der Sitzung in `termine.txt` |
 | Aufträge (7, B2, B3) | neon und neon-board: kein „Stand: angenommen“ jünger als 24 h; übrige: keine Zeile mit dem heutigen Datum ohne „erledigt“, „entfällt“ oder „Stand“ in `offen.md`, im Abschnitt „Offen“ von `stand.md`, `github-komm-stand.md` (comms) oder der Gedächtnis-Datei |
 | Gespräch (8) | neon, director, designer: 60 Minuten nach der letzten Nachricht des Maintainers (im Verlauf `origin.kind` „human“) |
-| Ungelesen | Maintainer 1.12.2026 „4. nein“, Erkennung nach Wahl des director (2.12.2026, Variante b): gelesen, wenn die letzte Antwort älter als 12 Stunden ist. Ein Fragezeichen in der letzten Antwort hält nicht mehr auf, wenn die offenen Fragen vorher gesichert sind (7.12.2026, siehe unten); für neon gilt die Regel nicht. „unread“ des Servers zählt nicht (B7) |
+| Ungelesen (entfällt seit 12.12.2026) | Maintainer 1.12.2026 „4. nein“, Erkennung nach Wahl des director (2.12.2026, Variante b): gelesen, wenn die letzte Antwort älter als 12 Stunden ist. Ein Fragezeichen in der letzten Antwort hält nicht mehr auf, wenn die offenen Fragen vorher gesichert sind (7.12.2026, siehe unten); für neon gilt die Regel nicht. „unread“ des Servers zählt nicht (B7) |
 | Server (9) | **nicht gebaut**: Ob ein Claude-Aufruf ohne Bildschirm die Sitzungsliste lesen darf, ist nicht belegt; Variante (b) deckt „needs_action“ ab |
 | Nachprüfung (10, B5) | Kennung gewechselt und Starttext angekommen: `neon-hook.sh` schreibt je Start „Zeit Rolle Quelle Bytes“ nach `~/halo-nacht/hook-start.log`; verlangt wird eine Zeile „clear“ nach dem Tippen unter 8000 Bytes; director, orga, inspector (ohne Hook): `CLAUDE.md` im Ordner da und unter 8000 Bytes |
 | Rückholen (11) | alte und neue Kennung voll in `~/halo-nacht/sitzungen-leeren-gespraeche.tsv` |
 
-**neon: zwei feste Fenster** (director 7.12.2026; Maintainer: „wir bräuchten eigentlich 2 automatische clears für neon pro
-tag“, „ich möchte kein separates script hier“): ab 00:00 (spätestens bis 01:15, vor Nachtlauf und 01:20-Sperre) und ab
-07:00 (bis 09:00), je Fenster höchstens ein Leeren (Marke `leeren-neon-00.heute` bzw. `-07.heute`). Statt der Tagesregel
-oben gelten für neon: keine offenen Aufträge laut `tests/neon-stand.sh zeige` (auch solche mit Stand-Notiz), keine CI
-(`Runner.Worker`), keine Sperre von Tagesroutine und Nachtlauf, 60 Minuten kein Gespräch des Maintainers, Status „idle“ ohne
-laufenden Befehl, dazu Schalter, Hook, Termine (nur bereits fällige), Arbeitsordner, Board und abgekoppelte Arbeit wie bei den
-übrigen. Die 12-h-Regel „ungelesen“ und die 20 Minuten Ruhe gelten für neon nicht. Nicht erfüllt: alle 30 Minuten erneut; endet
-das Fenster ohne Leeren, steht „Fenster verpasst (<von> bis <bis>): <Grund>“ im Protokoll und in
-`sitzungen-leeren-gruende.log` (Grund = der letzte aus dem Fenster). Pausen-Schalter und Notfall-Stopp wirken weiter. Nichts
-wird nachgeholt.
+**neon:** bis 12.12.2026 eigene Fenster (00:00 bis 01:15 und 07:00 bis 09:00) mit eigenen Regeln; seit 12.12.2026 gilt für neon das Fenster und die Regeln aller Sitzungen (oben).
 
 **Offene Fragen sichern (alle Sitzungen)** (Maintainer 7.12.2026 „ja für neon gilt die 12-stunden-regel nicht, allerdings
 sollen weiterhin alle offenen fragen an den maintainer vor dem clear … vermerkt werden“ und „ja.“ zur Ausweitung): Als letzten
@@ -131,8 +124,7 @@ legt einen neuen Dienst an. Das ist Klasse C (`docs/dauerfreigaben.md`).
    für /clear“ und nie, während der Maintainer mit ihr arbeitet; neon kann sich nicht selbst umstellen,
    das macht ein Lauf von außen (z. B. orga über ein Skript) oder der Maintainer stößt ihn an.
 5. **Scharf:** nach zwei bis drei Tagen Trockenlauf ohne Fehler und mit Satz des Maintainers in der
-   Dienst-Datei `--scharf` ergänzen und neu laden. Zeitpunkt des Leerens: erster freier Lauf nach dem
-   Nachtlauf, in der Regel zwischen 06:00 und 09:00, neon damit meist bevor der Maintainer beginnt.
+   Dienst-Datei `--scharf` ergänzen und neu laden. Zeitpunkt des Leerens: im Fenster 00:00 bis 01:15 (seit 12.12.2026).
 6. **Rückweg:** Pause setzen (`pause_setzen sitzungen-leeren <bis> <Grund>`) hält das Leeren sofort an.
    Ganz zurück: `HALO_RC_ART` aus der Dienst-Datei nehmen und neu laden, dann läuft wieder der Server;
    Dienst `sitzungen-leeren` entladen; Sicherung zurück. Laut Doku von Claude Code nimmt der Server

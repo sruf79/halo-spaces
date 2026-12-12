@@ -232,3 +232,8 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 
 - **Wortlaut** (Maintainer 12.12.2026, über den director): „warum leeren wir neon nicht fix am abend um 00:00? die wahrscheinlichkeit, dass hier noch etwas läuft, ist sehr gering da die abendroutine bereits beendet ist“.
 - **Umsetzung (Deutung des directors):** neon leert sich ab 12.12. täglich um 00:00 (/clear ins eigene Fenster), vorher Offenes sichern; läuft dann noch etwas, ab 23:30 nichts Neues starten und spätestens 01:00 leeren; bis Mo 14.12.2026 10:00 als Termine in `termine.txt`, dort entscheidet der director über das automatische Leeren.
+
+## 12.12.2026: Sitzungen leeren für alle um 00:00
+
+- **Wortlaut** (Maintainer 12.12.2026, über den director): Auf die Frage „Deine 00:00-Regel gilt für alle Sitzungen … ohne Probenächte, gleich scharf?“ antwortete er: „ja“. Zum Ausfall: „wenn einmal leeren ausfällt ist es kein problem“.
+- **Umsetzung (Deutung des directors):** Fenster 00:00 bis 01:15 für neon-board, designer, director, orga, comms, inspector und neon; die übrigen Fenster entfallen, ebenso „letzte Antwort älter als 12 h“, „Mac mini belegt / CI-Lauf“, „erst nach dem Nachtlauf des Tages“ und die Zusätze für Samstag und Sonntag; Ausfall nur als Zeile im Protokoll. `tests/sitzungen-leeren.sh`, `tests/sitzungen_leeren_test.zsh`, `docs/sitzungen-leeren.md`; kein LaunchAgent geändert.

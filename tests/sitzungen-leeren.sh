@@ -19,28 +19,27 @@
 # Läuft alle 30 Minuten (LaunchAgent at.halo-spaces.sitzungen-leeren, Vorlage
 # tests/at.halo-spaces.sitzungen-leeren.plist) und entscheidet je Sitzung selbst.
 #
+# Fenster für ALLE Sitzungen: täglich 00:00 bis 01:15 (Wiener Zeit; Maintainer 12.12.2026 auf „Deine 00:00-Regel gilt für
+# alle Sitzungen … ohne Probenächte, gleich scharf?“: „ja“, ENTSCHEIDUNGEN.md). Andere Uhrzeiten gibt es nicht; wer bis 01:15
+# nicht frei war, wird einmal als „übersprungen“ vermerkt (Zeile im Log, keine Meldung: „wenn einmal leeren ausfällt ist es
+# kein problem“). Entfallen sind: letzte Antwort älter als 12 h, Mac mini belegt (CI-Lauf, Testläufe), erst nach dem
+# Nachtlauf des Tages, Zusatzbedingungen am Samstag und Sonntag, die alten Fenster am Vormittag.
 # Sicherungen je Sitzung (in dieser Reihenfolge, Fable 1.12.2026 B2–B6 und Bedingungen 1–11; jede nicht erfüllte heißt
-# überspringen, nächster Versuch in 30 Minuten):
-# - erst nach dem Nachtlauf des Tages (Bericht da, Sperrdatei tot), samstags
-#   zusätzlich Doku-Prüfung und Rundgang, sonntags die Wochenprüfung;
-# - spätestens bis 12:00 (samstags 16:00), danach „übersprungen <Grund>“;
+# überspringen, nächster Versuch in 30 Minuten, bis das Fenster zu ist):
 # - nicht im Volldampf, keine Testmarke ohne Veröffentlichung; Notfall-Stopp
 #   (Pause „alle“) hält alles an;
 # - neon nur, wenn der SessionStart-Hook im Checkout steht (sonst kämen die
-#   offenen Aufträge nicht zurück); comms nicht in den Stunden ihrer Läufe
-#   (9, 14, 19 Uhr);
+#   offenen Aufträge nicht zurück);
 # - nicht mitten in einer Runde: Status „idle“, seit HALO_LEEREN_RUHE Sekunden
 #   (Standard 1200) keine Statusänderung und kein Eintrag im Verlauf oder bei
 #   einem Unteragenten, kein laufender Befehl im ganzen Prozessbaum der Sitzung;
-# - keine abgekoppelte Arbeit (belegt aus lauf-hilfen.zsh, kurz.sh, ci-warten.sh);
+# - keine abgekoppelte Arbeit (Hintergrundläufe über kurz.sh, Warten auf die CI über ci-warten.sh);
 # - keine ungespeicherten Änderungen im Arbeitsordner der Sitzung;
 # - kein Board-Eintrag der Sitzung in Arbeit (in-arbeit.tsv);
 # - kein heute offener Termin der Sitzung (termine.txt);
 # - neon, director, designer: 60 Minuten nach der letzten Nachricht des Maintainers;
-# - nichts Ungelesenes: letzte Antwort älter als 12 h (Variante b); Fragen an den Maintainer in Antworten werden vor
-#   dem Leeren nach ~/halo-nacht/<Name>-offene-fragen.md gesichert (fragen_sichern, Sichern gescheitert = nicht leeren);
-# - neon: statt dieser Tagesregel zwei feste Fenster (neon_lauf: ab 00:00 bis 01:15 und ab 07:00 bis 09:00), je Fenster
-#   höchstens ein Leeren, ohne 12-h-Regel und ohne 20 Minuten Ruhe (director und Maintainer 7.12.2026);
+# - Fragen an den Maintainer in Antworten werden vor dem Leeren nach ~/halo-nacht/<Name>-offene-fragen.md gesichert
+#   (fragen_sichern, Sichern gescheitert = nicht leeren);
 # - keine frisch (unter 24 h) angenommenen Aufträge ohne Stand (neon-stand.md,
 #   board-stand.md); keine heute fälligen Punkte in der Merkliste der übrigen
 #   Sitzungen (offen.md, stand.md, github-komm-stand.md, Gedächtnis-Datei);
@@ -81,7 +80,6 @@ TMUX_BIN=${HALO_TMUX:-tmux}
 SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms inspector neon})
 RUHE=${HALO_LEEREN_RUHE:-1200}
 MAINTAINER_RUHE=${HALO_LEEREN_MAINTAINER_RUHE:-3600}   # neon, director, designer: Ruhe nach seiner Nachricht (s)
-LESE_ALTER=${HALO_LEEREN_LESE_ALTER:-43200}   # letzte Antwort gilt erst nach 12 h als gelesen (Variante b)
 STAND_ALTER=${HALO_LEEREN_STAND_ALTER:-86400}
 GRENZE=${HALO_LEEREN_GRENZE:-8000}   # Starttext höchstens so groß (Freigabe des Maintainers 1.12.2026 08:45, unter 8 KB)
 HOOK_LOG=${HALO_HOOK_START_LOG:-$DIR/hook-start.log}   # Startzeilen von tests/neon-hook.sh   # „Stand: angenommen“ hält nur so lange auf (Sekunden)
@@ -98,24 +96,6 @@ source ${0:A:h}/vorpruefung.zsh      # uebersprungen
 jetzt() {
   [[ -n $HALO_LEEREN_ZEIT ]] && { print -r -- $HALO_LEEREN_ZEIT; return }
   date '+%F %H:%M %u'
-}
-
-# lief die Routine heute zu Ende? fertig <Tag> <Bericht-Name> <Sperrdatei-Name>
-fertig() {
-  [[ -e $BERICHTE/$1-$2.md ]] || return 1
-  [[ -e $DIR/$3 ]] && kill -0 $(<$DIR/$3) 2>/dev/null && return 1
-  return 0
-}
-
-# Grund aus den Läufen des Tages (leer = frei): lauf_grund <Tag> <Wochentag 1–7>
-lauf_grund() {
-  fertig $1 nachtlauf lauf.lock || { print "Nachtlauf $1 noch nicht beendet"; return }
-  if (( $2 == 6 )); then
-    fertig $1 dokupruefung doku.lock || { print "Doku-Prüfung $1 noch nicht beendet"; return }
-    fertig $1 rundgang rundgang.lock || { print "Design-Rundgang $1 noch nicht beendet"; return }
-  elif (( $2 == 7 )); then
-    fertig $1 wochenpruefung woche.lock || { print "Wochenprüfung $1 noch nicht beendet"; return }
-  fi
 }
 
 # lebende Sitzung <Name>: Ausgabe „<pid> <Kennung> <Status> <Sekunden seit Statusänderung> <Ordner> <Startart>“
@@ -170,16 +150,11 @@ schalter_grund() {
   done
 }
 
-# Arbeit, die abgekoppelt von jeder Sitzung läuft (Fable 1.12.2026 B6 und Bedingung 3): die Belegt-Prüfung der Läufe
-# (belegt aus lauf-hilfen.zsh ohne Sitzungsprüfung, BELEGT_OHNE_SITZUNG seit 10.12.2026: CI auf neon, Testläufe, Thunderbird mit Marionette, Ports, Windows-VM,
-# release.sh/publish.sh; ungespeicherte Änderungen prüft sitzung_grund je Sitzung), dazu Hintergrundläufe über
-# tests/kurz.sh und Warten auf die CI (ci-warten.sh). Leer = frei. Zum Proben: HALO_LEEREN_BELEGT (1 = frei, sonst Grund).
+# Arbeit, die abgekoppelt von jeder Sitzung läuft: Hintergrundläufe über tests/kurz.sh und Warten auf die CI
+# (ci-warten.sh). „Mac mini belegt“ (CI-Lauf auf dem Runner, Testläufe, VM) hält das Leeren seit 12.12.2026 nicht mehr auf
+# (Maintainer, Fenster 00:00 bis 01:15 für alle). Leer = frei. Zum Proben: HALO_LEEREN_BELEGT (1 = frei, sonst Grund).
 abgekoppelt_grund() {
   if [[ -n ${HALO_LEEREN_BELEGT+x} ]]; then [[ $HALO_LEEREN_BELEGT == 1 ]] || print -r -- $HALO_LEEREN_BELEGT; return; fi
-  local g
-  # eine andere Sitzung, die nur im Repo arbeitet, hält das Leeren nicht auf (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md);
-  # ob die zu leerende Sitzung selbst ruhig ist, prüft weiter ruhe_grund/sitzung_grund je Sitzung
-  g=$(BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt) && { print -r -- "Mac mini belegt: $g"; return }
   pgrep -f '(^|/)kurz\.sh( |$)|tests/kurz\.sh ' >/dev/null && { print "Hintergrundlauf über kurz.sh"; return }
   pgrep -f '(^|/)ci-warten\.sh( |$)' >/dev/null && { print "Warten auf die CI (ci-warten.sh)"; return }
 }
@@ -284,20 +259,6 @@ gespraech_grund() {   # <Name> <Verlauf: Ausgabe von verlauf_lesen>
   (( v[1] >= 0 && v[1] < MAINTAINER_RUHE )) && print "letzte Nachricht des Maintainers vor $((v[1] / 60)) min (verlangt $((MAINTAINER_RUHE / 60)))"
 }
 
-# „ungelesen“ (Maintainer 1.12.2026 auf Frage 4: „nein“, eine Sitzung mit ungelesener letzter Antwort wird nicht
-# geleert; Erkennung nach Wahl des director 2.12.2026, Variante (b): eine Sitzung gilt als gelesen, wenn ihre letzte
-# Antwort älter als 12 Stunden ist). Geändert 7.12.2026 (Maintainer „ja“ zum Vorschlag des director, Fragen für alle
-# Sitzungen zu sichern): Ein Fragezeichen in der letzten Antwort hält das Leeren nicht mehr auf, WENN fragen_sichern vor
-# dem Leeren alle offenen Fragen wörtlich nach ~/halo-nacht/<Name>-offene-fragen.md geschrieben hat (letzter Schritt von
-# sitzung_grund); scheitert das Sichern, wird nicht geleert. Die 12-h-Altersregel bleibt für alle außer neon (neon: feste
-# Fenster, neon_fenster_grund prüft „ungelesen“ nicht). Ohne Antwort im Verlauf: nichts Ungelesenes.
-# Das Feld „unread“ des Servers zählt nicht (Fable 1.12.2026 B7: bei 9 von 12 Sitzungen gesetzt). Leer = frei.
-gelesen_grund() {   # <Verlauf: Ausgabe von verlauf_lesen>
-  local v=(${=1})
-  (( v[2] < 0 )) && return
-  (( v[2] < LESE_ALTER )) && print "letzte Antwort erst vor $((v[2] / 3600)) h (gilt bis $((LESE_ALTER / 3600)) h als ungelesen)"
-}
-
 # Offene Fragen sichern (director 7.12.2026, Maintainer „ja“): schreibt alle Antworten der Sitzung seit der letzten
 # Nachricht des Maintainers, die ein Fragezeichen enthalten, wörtlich mit Zeitstempel in $FRAGEN_DIR/<Name>-offene-fragen.md
 # (nur ergänzen, nichts löschen; ein Eintrag steht nie zweimal). Ohne Claude. Zweites Argument „pruefen“: nur prüfen, ob
@@ -393,9 +354,8 @@ for datei in sys.argv[2:]:
 }
 
 # Grund, der das Leeren von <Name> jetzt verhindert (leer = frei)
-sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
+sitzung_grund() {   # <Name> <Tag>
   local name=$1 g rc INFO
-  g=$(lauf_grund $2 $3); [[ -n $g ]] && { print -r -- $g; return }
   g=$(schalter_grund); [[ -n $g ]] && { print -r -- $g; return }
   INFO=($(sitzung_info $name)); rc=$?
   (( rc )) && { print "Sitzung läuft nicht"; return }
@@ -403,8 +363,6 @@ sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
   [[ $INFO[6] == server && -n $SCHARF ]] && { print "läuft noch in der alten Startart (Server), dort ist Leeren nicht möglich"; return }
   if [[ $name == neon ]]; then
     grep -qs neon-hook.sh $REPO/.claude/settings.json || { print "SessionStart-Hook fehlt in $REPO/.claude/settings.json"; return }
-  elif [[ $name == comms ]] && (( 10#$4 == 9 || 10#$4 == 14 || 10#$4 == 19 )); then
-    print "Stunde eines Laufs der GitHub-Kommunikation"; return
   fi
   g=$(ruhe_grund $INFO); [[ -n $g ]] && { print -r -- $g; return }
   g=$(abgekoppelt_grund); [[ -n $g ]] && { print -r -- $g; return }
@@ -413,7 +371,6 @@ sitzung_grund() {   # <Name> <Tag> <Wochentag> <Stunde>
   g=$(termin_grund $name $2); [[ -n $g ]] && { print -r -- $g; return }
   local verlauf=$(verlauf_lesen $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}/$INFO[2].jsonl)
   g=$(gespraech_grund $name "$verlauf"); [[ -n $g ]] && { print -r -- $g; return }
-  g=$(gelesen_grund "$verlauf"); [[ -n $g ]] && { print -r -- $g; return }
   g=$(stand_grund $name); [[ -n $g ]] && { print -r -- $g; return }
   g=$(merkliste_grund $name $2); [[ -n $g ]] && { print -r -- $g; return }
   # letzter Schritt: offene Fragen sichern (scharf schreiben, Trockenlauf nur prüfen); Fehler = nicht leeren
@@ -483,44 +440,6 @@ grund_zeile() {   # <Name> <Ergebnis> <Grund>
   print -r -- "$(zeit) ${vor}$1 $2 $3" >> $GRUENDE
 }
 
-# neon: zwei feste Fenster je Tag (director 7.12.2026, Maintainer: „wir bräuchten eigentlich 2 automatische clears für
-# neon pro tag. einmal direkt nach dem nachtlauf und einmal nach der tagesroutine um 00:00“; „ich möchte kein separates
-# script hier“; Korrektur director: Fenster 00:00 nur bis 01:15, vor Nachtlauf und 01:20-Sperre). Bedingungen in
-# neon_fenster_grund; die 12-h-Regel „ungelesen“ und die 20 Minuten Ruhe gelten hier nicht (Maintainer 7.12.2026: „für neon
-# gilt die 12-stunden-regel nicht“). Offene Fragen werden trotzdem vorher gesichert.
-NEON_FENSTER=("00 0 75" "07 420 540")   # Schlüssel, Beginn und Ende in Minuten seit Mitternacht (Ende ausgeschlossen)
-
-# Grund, der das Leeren von neon in einem Fenster verhindert (leer = frei): neon_fenster_grund <Tag> <hhmm>
-neon_fenster_grund() {
-  local tag=$1 hhmm=$2 g rc INFO stand lock z
-  g=$(schalter_grund); [[ -n $g ]] && { print -r -- $g; return }
-  INFO=($(sitzung_info neon)); rc=$?
-  (( rc )) && { print "Sitzung läuft nicht"; return }
-  [[ $INFO[6] == server && -n $SCHARF ]] && { print "läuft noch in der alten Startart (Server), dort ist Leeren nicht möglich"; return }
-  grep -qs neon-hook.sh $REPO/.claude/settings.json || { print "SessionStart-Hook fehlt in $REPO/.claude/settings.json"; return }
-  stand=$(HALO_NEON_STAND=$AUFGABEN zsh $SKRIPT_HIER/neon-stand.sh zeige 2>&1)
-  [[ $stand == "keine offenen Aufträge" ]] || { print "neon hat offene Aufträge (neon-stand.sh zeige): $(print -r -- $stand | awk '/^- #/ { printf "%s ", $2 }')"; return }
-  if [[ -z $HALO_LEEREN_OHNE_PS ]] && pgrep -f -- "$BELEGT_CI_MUSTER" >/dev/null; then print "CI läuft auf neon (Runner.Worker)"; return; fi
-  [[ -e $DIR/tagesroutine.lock ]] && kill -0 $(<$DIR/tagesroutine.lock) 2>/dev/null && { print "Tagesroutine läuft (Sperrdatei)"; return }
-  [[ -e $DIR/lauf.lock ]] && kill -0 $(<$DIR/lauf.lock) 2>/dev/null && { print "Nachtlauf läuft (Sperrdatei)"; return }
-  # statt 20 Minuten Ruhe nur: Status „idle“ und kein laufender Befehl im Prozessbaum
-  [[ $INFO[3] == idle ]] || { print "arbeitet gerade (Status $INFO[3])"; return }
-  befehl_laeuft $INFO[1] && { print "ein Befehl der Sitzung läuft noch"; return }
-  g=$(abgekoppelt_grund); [[ -n $g ]] && { print -r -- $g; return }
-  g=$(ordner_grund $INFO[5]); [[ -n $g ]] && { print -r -- $g; return }
-  g=$(board_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
-  # Termine von neon: nur die von 24 h zurück bis jetzt fälligen (ein Termin am Nachmittag hielte sonst jedes Morgenfenster auf)
-  z=$(date -j -f %F $tag +%z 2>/dev/null || date -d $tag +%z); z=${z[1,3]}:${z[4,5]}
-  # ab 24 Stunden zurück, sonst hielte im Fenster 00:00 (schon der neue Tag) ein offener Termin vom Vortag nicht auf
-  local ab=$(date -j -v-1d -f %F $tag +%F 2>/dev/null || date -d "$tag - 1 day" +%F)
-  g=$(termine_offen ${ab}T${hhmm}$z ${tag}T${hhmm}$z | awk '{ w = $3; sub(/:$/, "", w) } w == "neon" { print "offener Termin von neon: " $0; exit }')
-  [[ -n $g ]] && { print -r -- $g; return }
-  local verlauf=$(verlauf_lesen $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}/$INFO[2].jsonl)
-  g=$(gespraech_grund neon "$verlauf"); [[ -n $g ]] && { print -r -- $g; return }
-  # letzter Schritt: offene Fragen sichern (scharf schreiben, Trockenlauf nur prüfen)
-  fragen_sichern neon $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}/$INFO[2].jsonl ${SCHARF:-pruefen}
-}
-
 # Ergebnis eines Leeren-Versuchs verbuchen: leeren_buchen <Name> <Marke> <Tag> (INFO und vor aus hauptlauf)
 leeren_buchen() {
   local name=$1 marke=$2 tag=$3 rc
@@ -541,67 +460,24 @@ leeren_buchen() {
   esac
 }
 
-# neon in seinen Fenstern: neon_lauf <Tag> <hhmm>  (vor aus hauptlauf)
-neon_lauf() {
-  local tag=$1 hhmm=$2 f key von bis jetzt_min marke gfile grund pause
-  jetzt_min=$(( 10#${hhmm%%:*} * 60 + 10#${hhmm##*:} ))
-  for f in $NEON_FENSTER; do
-    f=(${=f}); key=$f[1]; von=$f[2]; bis=$f[3]
-    (( jetzt_min >= von )) || continue
-    marke=$DIR/leeren-neon-$key.heute; [[ -z $SCHARF ]] && marke+=.trocken
-    gfile=$marke.grund
-    if [[ -r $marke && $(<$marke) == $tag* ]]; then
-      (( jetzt_min < bis )) && grund_zeile neon übersprungen "Fenster $key:00 schon erledigt ($(<$marke))"
-      continue
-    fi
-    pause=$(sitzung_pausiert neon)
-    if (( jetzt_min < bis )); then grund=${pause:+Pause der Sitzung: $pause}
-    else grund=; fi
-    if [[ -z $grund ]] && (( jetzt_min < bis )); then grund=$(neon_fenster_grund $tag $hhmm); fi
-    INFO=(${=$(sitzung_info neon)})
-    if (( jetzt_min >= bis )); then       # Fenster vorbei ohne Leeren: einmal vermerken, letzter Grund aus dem Fenster
-      [[ -r $gfile ]] && grund=$(<$gfile)
-      [[ -n $grund ]] || grund="kein Lauf im Fenster"
-      log "${vor}übersprungen neon Fenster verpasst ($key:00 bis $(printf %02d:%02d $((bis / 60)) $((bis % 60)))): $grund"
-      grund_zeile neon übersprungen "Fenster verpasst ($key:00 bis $(printf %02d:%02d $((bis / 60)) $((bis % 60)))): $grund"
-      [[ -n $SCHARF ]] && print -r -- "$(zeit) ÜBERSPRUNGEN sitzungen-leeren neon: Fenster $key:00 verpasst: $grund" >> $UEBERSPRUNGEN_LOG
-      print -r -- "$tag ausgelassen" > $marke
-      rm -f $gfile
-      continue
-    fi
-    if [[ -n $grund ]]; then
-      print -r -- $grund > $gfile
-      grund_zeile neon übersprungen "$grund (Fenster $key:00, nächster Versuch in 30 Minuten)"
-      continue
-    fi
-    rm -f $gfile
-    if [[ -z $SCHARF ]]; then
-      log "TROCKEN würde leeren neon (Fenster $key:00, Gespräch ${INFO[2][1,8]})${${INFO[6]:#tmux}:+ – läuft noch in der alten Startart, leeren erst nach der Umstellung möglich}"
-      grund_zeile neon "würde leeren" "Fenster $key:00, alle Bedingungen erfüllt${${INFO[6]:#tmux}:+, Startart ${INFO[6]} (leeren erst nach der Umstellung möglich)}"
-      print -r -- "$tag trocken" > $marke
-      continue
-    fi
-    leeren_buchen neon $marke $tag
-  done
-}
-
 hauptlauf() {
-  local z tag hhmm wt h ende name grund marke rc vor=
-  z=(${=$(jetzt)}); tag=$z[1]; hhmm=$z[2]; wt=$z[3]; h=${hhmm%%:*}; JETZT=($z)
+  local z tag hhmm min name grund marke vor= ende=75   # Fenster 00:00 bis 01:15 (Minuten seit Mitternacht, Ende ausgeschlossen)
+  z=(${=$(jetzt)}); tag=$z[1]; hhmm=$z[2]; JETZT=($z)
+  min=$(( 10#${hhmm%%:*} * 60 + 10#${hhmm##*:} ))
   pause_aktiv sitzungen-leeren >/dev/null && exit 0
   [[ -z $SCHARF ]] && vor="TROCKEN "
-  ende=12; (( wt == 6 )) && ende=16
   for name in $SITZUNGEN; do
-    if [[ $name == neon ]]; then neon_lauf $tag $hhmm; continue; fi   # neon: feste Fenster, eigene Regeln
     marke=$DIR/leeren-$name.heute; [[ -z $SCHARF ]] && marke+=.trocken
-    if [[ -r $marke && $(<$marke) == $tag* ]]; then grund_zeile $name übersprungen "heute schon erledigt ($(<$marke))"; continue; fi
-    if sitzung_pausiert $name >/dev/null; then grund_zeile $name übersprungen "Pause der Sitzung: $(sitzung_pausiert $name)"; continue; fi   # nach einem Fehler: wartet auf neon
-    grund=$(sitzung_grund $name $tag $wt $h)
+    if [[ -r $marke && $(<$marke) == $tag* ]]; then
+      (( min < ende )) && grund_zeile $name übersprungen "heute schon erledigt ($(<$marke))"
+      continue
+    fi
+    if sitzung_pausiert $name >/dev/null; then (( min < ende )) && grund_zeile $name übersprungen "Pause der Sitzung: $(sitzung_pausiert $name)"; continue; fi   # nach einem Fehler: wartet auf neon
+    grund=$(sitzung_grund $name $tag)
     INFO=(${=$(sitzung_info $name)})
-    if (( 10#$h >= ende )); then       # Zeitfenster vorbei: einmal vermerken
-      log "${vor}übersprungen $name ${grund:-Zeitfenster bis $ende:00 vorbei}"
-      grund_zeile $name übersprungen "${grund:-Zeitfenster bis $ende:00 vorbei} (Fenster zu)"
-      [[ -n $SCHARF ]] && print -r -- "$(zeit) ÜBERSPRUNGEN sitzungen-leeren $name: ${grund:-Zeitfenster bis $ende:00 vorbei}" >> $UEBERSPRUNGEN_LOG
+    if (( min >= ende )); then       # Fenster vorbei: einmal vermerken (nur Zeile im Log, keine Meldung)
+      log "${vor}übersprungen $name ${grund:-Fenster 00:00 bis 01:15 vorbei}"
+      grund_zeile $name übersprungen "${grund:-Fenster 00:00 bis 01:15 vorbei} (Fenster zu)"
       print -r -- "$tag ausgelassen" > $marke
       continue
     fi

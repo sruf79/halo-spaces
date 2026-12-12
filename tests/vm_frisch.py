@@ -24,8 +24,9 @@ Wartung (frisch(), immer über tests/vm-frisch.sh, außer dem Herunterfahren dir
   --laufen                            VM danach laufen lassen (Handarbeit)
 
 Sperre ~/halo-vm/lauf.lock („PID Zeit Zweck“): atomar über os.link einer fertigen Datei, solange sie gilt, warten
-Läufe auf dem Mac und in der VM (halo_test.py). Ein Lauf mit --vm, der auf die Sperre wartet, legt
-~/halo-vm/wartet-<PID> an (lauf_lock_nehmen). halo_test.py importiert die VM-Funktionen von hier.
+Läufe in der VM; Läufe auf dem Mac nur, wenn sie der Wartung oder der Linux-VM gehört, bzw. nacheinander
+(HALO_NACHEINANDER=1, CI; halo_test.py wait_turn, Maintainer 12.12.2026). Ein Lauf mit --vm, der auf die Sperre
+wartet, legt ~/halo-vm/wartet-<PID> an (lauf_lock_nehmen). halo_test.py importiert die VM-Funktionen von hier.
 """
 import os
 import re
@@ -39,7 +40,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 VM_NAME = os.environ.get("HALO_VM", "Windows 11")
 VM_SHARE = os.path.expanduser("~/halo-vm")  # einzige Freigabe der VM, dort \\Mac\halo
 VM_UNC = r"\\Mac\halo"
-VM_LOCK = os.path.join(VM_SHARE, "lauf.lock")  # Mac- und Windows-Läufe nie gleichzeitig
+VM_LOCK = os.path.join(VM_SHARE, "lauf.lock")  # VM-Sperre (Lauf in der VM, Wartung); Mac und Windows dürfen gleichzeitig
 VM_START_FRIST = 300  # Start aus „stopped“ bis zur angemeldeten Windows-Sitzung: höchstens 5 Minuten
 
 
@@ -257,12 +258,13 @@ def lock_pid():
 
 
 def lock_zweck():
-    """Zweck der lebenden Sperre (dritte Angabe der Sperrdatei, z. B. „lauf“ für einen Lauf mit --vm), sonst None."""
+    """Zweck der lebenden Sperre (Rest der Sperrdatei nach PID und Zeit, z. B. „lauf“ für einen Lauf mit --vm, „lauf
+    linux“ für die Linux-VM, ganz gelesen: ein Mac-Lauf wartet auf die Linux-VM weiter), sonst None."""
     if lock_pid() is None:
         return None
     try:
-        return open(VM_LOCK).read().split()[3]
-    except (OSError, IndexError):
+        return " ".join(open(VM_LOCK).read().split()[3:]) or None
+    except OSError:
         return None
 
 

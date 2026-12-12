@@ -50,7 +50,7 @@ VM_UNC = r"\\Mac\halo"
 VM_PY = r"C:\Program Files\Python315-arm64\python.exe"
 VM_TB = {"release": r"C:\Program Files\Mozilla Thunderbird\thunderbird.exe",
          "beta": r"C:\Program Files\Thunderbird Beta\thunderbird.exe"}
-VM_LOCK = os.path.join(VM_SHARE, "lauf.lock")  # Mac- und Windows-Läufe nie gleichzeitig
+VM_LOCK = os.path.join(VM_SHARE, "lauf.lock")  # VM-Sperre (Lauf in der VM, Wartung); Mac und Windows dürfen gleichzeitig (wait_turn)
 
 
 class Marionette:
@@ -1055,31 +1055,34 @@ def vm_theme(vm, values=None):
         vm_exec(vm, "reg", "add", THEME_KEY, "/v", n, "/t", "REG_DWORD", "/d", str(values[n]), "/f")
 
 
-def doppel_probe(env=None):
-    """Probeschalter HALO_DOPPEL_PROBE=1 (Plan Prüfzeit Nr. 11): ein von Hand gestarteter Lauf wartet nicht auf die
-    andere Plattform (Mac und Windows gleichzeitig). In der CI wirkt der Schalter nie (GITHUB_ACTIONS/GITHUB_RUN_ID)."""
+def gleichzeitig_erlaubt(env=None):
+    """Dürfen Mac- und Windows-Läufe gleichzeitig laufen? Standard ja (Maintainer 12.12.2026, nach der Probe Plan
+    Prüfzeit Nr. 11). Rückweg HALO_NACHEINANDER=1: das frühere Warten auf die andere Plattform; ebenso in der CI
+    (GITHUB_ACTIONS/GITHUB_RUN_ID), dort bleibt alles wie bisher. Wird ein gleichzeitiger Lauf rot mit Wartezeit als
+    Ursache, wird er mit HALO_NACHEINANDER=1 wiederholt und dem director gemeldet (tests/MAC-MINI.md Abschnitt 11)."""
     env = os.environ if env is None else env
-    return env.get("HALO_DOPPEL_PROBE") == "1" and not env.get("GITHUB_ACTIONS") and not env.get("GITHUB_RUN_ID")
+    return env.get("HALO_NACHEINANDER") != "1" and not env.get("GITHUB_ACTIONS") and not env.get("GITHUB_RUN_ID")
 
 
-def mac_lauf_sperrt(probe, sperre_da, sperre_zweck):
-    """Muss ein Mac-Lauf warten? Ohne Probe: sobald die VM-Sperre liegt. Mit Probe nicht, wenn sie zu einem Lauf in
-    der Windows-VM gehört (Zweck „lauf“); Wartung und alles andere sperren weiter."""
-    return bool(sperre_da) and not (probe and sperre_zweck == "lauf")
+def mac_lauf_sperrt(gleichzeitig, sperre_da, sperre_zweck):
+    """Muss ein Mac-Lauf warten? Nacheinander: sobald die VM-Sperre liegt. Gleichzeitig nicht, wenn sie zu einem Lauf
+    in der Windows-VM gehört (Zweck „lauf“); Wartung und alles andere sperren weiter."""
+    return bool(sperre_da) and not (gleichzeitig and sperre_zweck == "lauf")
 
 
-def vm_lauf_sperrt(probe, mac_laeuft):
-    """Muss ein Lauf mit --vm wegen eines Test-Thunderbirds auf dem Mac warten? Nicht mit Probe."""
-    return bool(mac_laeuft) and not probe
+def vm_lauf_sperrt(gleichzeitig, mac_laeuft):
+    """Muss ein Lauf mit --vm wegen eines Test-Thunderbirds auf dem Mac warten? Nur nacheinander."""
+    return bool(mac_laeuft) and not gleichzeitig
 
 
 def wait_turn(mine):
-    """Wartet, bis kein Lauf der anderen Plattform mehr läuft (höchstens eine Stunde). Mit HALO_DOPPEL_PROBE=1 (nur
-    von Hand, doppel_probe) entfällt das Warten auf die andere Plattform; die Sperre gegen Wartung bleibt."""
-    probe = doppel_probe()
+    """Wartet, bis die VM-Sperre frei ist bzw. (nur nacheinander) kein Lauf der anderen Plattform mehr läuft
+    (höchstens eine Stunde). Standard gleichzeitig (gleichzeitig_erlaubt): kein Warten auf die andere Plattform; die
+    Sperre gegen Wartung und Linux-VM bleibt. HALO_NACHEINANDER=1 und die CI warten wie früher."""
+    gleichzeitig = gleichzeitig_erlaubt()
 
     def busy():
-        if mine == "vm" and vm_lauf_sperrt(probe, subprocess.run(["pgrep", "-f", "--", "-profile .*/halo-test-"], capture_output=True).returncode == 0):
+        if mine == "vm" and vm_lauf_sperrt(gleichzeitig, subprocess.run(["pgrep", "-f", "--", "-profile .*/halo-test-"], capture_output=True).returncode == 0):
             if vmf:
                 vmf.lauf_warten_ende()  # wartet auf den Mac, nicht auf die Sperre: keine VM übernehmen
             return True  # Test-Thunderbird auf dem Mac
@@ -1087,13 +1090,16 @@ def wait_turn(mine):
         # meldet sich als wartend (übernimmt dann die laufende VM, statt dass die Wartung sie herunterfährt)
         if mine == "vm":
             return not vmf.lauf_lock_nehmen()
-        return mac_lauf_sperrt(probe, vmf.lock_pid() is not None, vmf.lock_zweck())
+        return mac_lauf_sperrt(gleichzeitig, vmf.lock_pid() is not None, vmf.lock_zweck())
     end, said = time.time() + 3600, False
     while busy():
         if time.time() > end:
             sys.exit("Abbruch: der andere Testlauf ist nach einer Stunde noch nicht fertig")
         if not said:
-            print("Warte: es läuft ein Test " + ("auf dem Mac" if mine == "vm" else "in der Windows-VM") + " – Mac- und Windows-Läufe nie gleichzeitig …", flush=True)
+            if gleichzeitig:
+                print("Warte: die VM-Sperre ~/halo-vm/lauf.lock liegt (Wartung der Windows-VM, Linux-VM oder anderer Lauf in der Windows-VM) …", flush=True)
+            else:
+                print("Warte: es läuft ein Test " + ("auf dem Mac" if mine == "vm" else "in der Windows-VM") + " – Mac- und Windows-Läufe nacheinander (HALO_NACHEINANDER=1 bzw. CI) …", flush=True)
             said = True
         time.sleep(10)
 

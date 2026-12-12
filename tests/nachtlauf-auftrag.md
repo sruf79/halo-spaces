@@ -732,7 +732,10 @@ Stand: Ablauf wie bisher.
       gh workflow run test.yml -f ziel=windows --ref main (Plan Prüfzeit
       Nr. 2, Entscheid Fable 4.12.2026). Er läuft auf neon, während Linux auf
       GitHub prüft; der Job mac folgt danach von selbst (ein Runner,
-      wait_turn), Mac und Windows laufen weiter nie gleichzeitig. Abwarten:
+      wait_turn), in der CI laufen Mac und Windows weiter nacheinander
+      (von Hand dürfen sie gleichzeitig, Maintainer 12.12.2026; wird ein
+      gleichzeitiger Lauf rot mit Wartezeit als Ursache, nacheinander mit
+      HALO_NACHEINANDER=1 wiederholen und dem director melden). Abwarten:
       tests/ci-warten.sh --windows HEAD 9 und tests/ci-warten.sh HEAD 9, je
       erneut aufrufen, solange Exitcode 2. Erst wenn beide Läufe grün sind
       (je Exitcode 0), weiter mit b); release.sh verlangt den grünen

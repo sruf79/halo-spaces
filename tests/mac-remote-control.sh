@@ -140,9 +140,7 @@ nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. W
 Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
 eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
 höchstens eine Zeile ins Fenster.
-Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
-eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
-11.12.2026).
+Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster (keine Ankündigungen, Überlegungen oder Zusammenfassungen zwischen Werkzeugaufrufen); am Ende höchstens eine Zeile mit dem Ergebnis. Ausgenommen sind Fragen an den Maintainer und Antworten auf seine Nachrichten (Maintainer 11. und 12.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
 
 Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
@@ -301,9 +299,7 @@ nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. W
 Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
 eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
 höchstens eine Zeile ins Fenster.
-Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
-eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
-11.12.2026).
+Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster (keine Ankündigungen, Überlegungen oder Zusammenfassungen zwischen Werkzeugaufrufen); am Ende höchstens eine Zeile mit dem Ergebnis. Ausgenommen sind Fragen an den Maintainer und Antworten auf seine Nachrichten (Maintainer 11. und 12.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
 
 Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
@@ -529,9 +525,7 @@ nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. W
 Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
 eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
 höchstens eine Zeile ins Fenster.
-Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
-eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
-11.12.2026).
+Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster (keine Ankündigungen, Überlegungen oder Zusammenfassungen zwischen Werkzeugaufrufen); am Ende höchstens eine Zeile mit dem Ergebnis. Ausgenommen sind Fragen an den Maintainer und Antworten auf seine Nachrichten (Maintainer 11. und 12.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
 
 Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
@@ -734,9 +728,7 @@ nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. W
 Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
 eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
 höchstens eine Zeile ins Fenster.
-Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
-eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
-11.12.2026).
+Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster (keine Ankündigungen, Überlegungen oder Zusammenfassungen zwischen Werkzeugaufrufen); am Ende höchstens eine Zeile mit dem Ergebnis. Ausgenommen sind Fragen an den Maintainer und Antworten auf seine Nachrichten (Maintainer 11. und 12.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
 
 Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
@@ -948,9 +940,7 @@ nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. W
 Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
 eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
 höchstens eine Zeile ins Fenster.
-Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
-eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
-11.12.2026).
+Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster (keine Ankündigungen, Überlegungen oder Zusammenfassungen zwischen Werkzeugaufrufen); am Ende höchstens eine Zeile mit dem Ergebnis. Ausgenommen sind Fragen an den Maintainer und Antworten auf seine Nachrichten (Maintainer 11. und 12.12.2026).
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
 
 Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.

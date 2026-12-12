@@ -251,3 +251,8 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 
 - **Wortlaut** (Maintainer 12.12.2026, über den director): „ja“. Anlass: d0852bc6 (QQz38) lag vom Nachtlauf um 03:17 ungepusht auf dem lokalen main und blockierte das Vorspulen.
 - **Inhalt:** Am Ende des Nachtlaufs (auch bei Abbruch) schiebt `nacht_sichern` (`tests/nacht-sichern.zsh`) Commits, die nur auf dem lokalen main liegen, als Zweig `pruef/nacht-<datum>-<kurzhash>` nach origin und setzt main danach auf origin/main (nur nach Beleg, bei sauberer Arbeitskopie, auf main). Push-Sperre 01:30–09:00: Ausnahme nur für Zweige `pruef/nacht-*`, nie für main (Zeitfenster-Hook). Übergabe und Morgenbrief führen je Zweig die Zeile „Nacht-Commit gesichert: <Zweig>, <Titel>, <Board-ID>“.
+
+## 12.12.2026: Fensterregel ohne Zwischentext
+
+- **Wortlaut** (Maintainer 12.12.2026, direkt in neon): „Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster (keine Ankündigungen, Überlegungen oder Zusammenfassungen zwischen Werkzeugaufrufen); am Ende höchstens eine Zeile mit dem Ergebnis. Ausgenommen sind Fragen an den Maintainer und Antworten auf seine Nachrichten (Maintainer 11. und 12.12.2026).“
+- **Umsetzung:** ersetzt den Absatz „Fensterregel“ in allen fünf Rollentexten von `tests/mac-remote-control.sh` (Test in `tests/sitzungen_leeren_test.zsh`); Kopie nach `~/.config/halo-spaces/remote-control.sh`, ruhige Sitzungen werden neu gestartet.

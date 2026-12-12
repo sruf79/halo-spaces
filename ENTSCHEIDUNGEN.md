@@ -222,3 +222,8 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 - **Wortlaut** (Maintainer 12.12.2026, über den director, zu Board QzP24, Teil von Luzfk): „ja in agents.md darf der satz ersetzt werden“. Ersetzt wurde in `AGENTS.md` „Konventionen“, Punkt CSS, der Satzteil „keine sichtbaren Scrollbalken“.
 - **Umsetzung (Wortlaut des directors, vom Maintainer bestätigt):** „Scrollleiste nur beim Scrollen, plastisch wie die Kapseln; ohne Leiste nur, wo der Scrollbereich begrenzt ist (Today Pane, Kalender Tag/Woche, Minikalender, kleine Aufklappfenster) – Maintainer 25.11. und 12.12.2026, Board Luzfk“.
 
+
+## 12.12.2026: Mac- und Windows-Läufe dürfen gleichzeitig laufen
+
+- **Wortlaut** (Maintainer 12.12.2026, direkt in neon, nach dem Probebericht `~/halo-berichte/2026-12-12-doppel-probe-ergebnis.md`, Plan Prüfzeit Nr. 11, Satz S4): „Ja: Mac- und Windows-Läufe dürfen gleichzeitig laufen, wie im Probebericht vom 12.12.2026 beschrieben. Wird ein gleichzeitiger Lauf rot mit Wartezeit als Ursache, wird er nacheinander wiederholt und dem director gemeldet.“
+- **Umsetzung:** offen (Stellen laut Suche: `tests/MAC-MINI.md` „nie gleichzeitig“, `docs/testrechner.md`, `tests/halo_test.py` `wait_turn`/`VM_LOCK`, `tests/vm_frisch.py`, `tests/nachtlauf-auftrag.md`, Zweig `pruef/doppel-probe` mit Probeschalter `HALO_DOPPEL_PROBE`); Zuständigkeit director, Termin in `termine.txt`.

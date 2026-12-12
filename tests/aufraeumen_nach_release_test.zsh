@@ -185,6 +185,10 @@ aus=$(AUF_WARTEN_MAX=0 HALO_AUF_KONTINGENT="Woche 40 % (Zurücksetzen 01:00), 5 
 pruefe "5-Stunden-Fenster voll: nicht begonnen" 'zeile "nicht begonnen (Kontingent: 5-Stunden-Fenster 90 %" && [[ ! -e $T/claude.args ]]'
 aus=$(AUF_WARTEN_MAX=0 HALO_AUF_SOLL=20 lauf 1.1.0)
 pruefe "Woche weit über dem Soll (ohne Volldampf): nicht begonnen" 'zeile "nicht begonnen (Kontingent: Woche 40 %, Soll 20 %" && [[ ! -e $T/claude.args ]]'
+rm -f $T/claude.args
+aus=$(AUF_WARTEN_MAX=0 HALO_AUF_SOLL=35 lauf 1.1.0)
+pruefe "Woche 5 Punkte über dem Soll (≤ SPAR_MAX): läuft, kein „nicht begonnen“" '! zeile "nicht begonnen" && [[ -e $T/claude.args ]]'
+rm -f $T/claude.args
 aus=$(AUF_WARTEN_MAX=0 HALO_AUF_FREI="CI-Lauf auf dem GitHub-Runner" lauf 1.1.0); rc=$?
 pruefe "neon dauerhaft belegt: läuft trotzdem (keine Testläufe)" '(( rc == 0 )) && [[ -e $T/claude.args ]]'
 

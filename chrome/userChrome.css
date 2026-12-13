@@ -8003,6 +8003,15 @@ message-pane.mc-conv-pending > :is(#messageBrowser, #multiMessageBrowser) {
   visibility: hidden !important;
 }
 
+/* Konversation wird aufgebaut: unsichtbar, bis die Karten im Blickfeld geladen
+   und vermessen sind (höchstens 500 ms), damit keine leeren Rahmen und kein
+   Wachsen zu sehen sind; opacity statt visibility, damit Karten wie sichtbar
+   laden und sich vermessen */
+#mcConversation.mc-conv-loading {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 .mc-conv-window > #mcConversation {
   top: var(--mc-conv-top, 0px);
 }

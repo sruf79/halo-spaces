@@ -181,7 +181,9 @@ class EnhancerMailliste {
     const unhookArrivals = this.hookConversationArrivals(win, conv);
     // zugeklappter Faden: Thunderbird graut Antworten und Weiterleiten aus
     // bzw. blendet sie im Kontextmenü aus (mehrere Mails gewählt) – wie Apple
-    // Mail wirken sie auf die neueste bzw. gewählte Mail der Konversation
+    // Mail wirken sie auf die neueste bzw. gewählte Mail der Konversation; ebenso
+    // bei einer einzelnen gewählten Mail, deren Konversation als Karten steht
+    // (keine Karte gewählt: die neueste, nicht die ältere Mail aus der Liste)
     const cc = win.commandController;
     const CONV_CMDS = new Set(["cmd_reply", "cmd_replySender", "cmd_replyall", "cmd_replylist", "cmd_forward", "cmd_forwardInline",
       "cmd_forwardAttachment", "cmd_editAsNew", "cmd_redirect"]);
@@ -199,18 +201,20 @@ class EnhancerMailliste {
         hdrs,
       });
     };
+    const listTarget = () => (conv.thread || conv.copies ? conv.threadTarget() : null);
     if (cc && !cc.__mcConv) {
       const isOn = cc.isCommandEnabled, doIt = cc.doCommand;
       cc.__mcConv = true;
       cc.isCommandEnabled = function (command, ...rest) {
-        // „Reply to List“ wie bisher nur mit Karten (ohne sie kein Listenkopf bekannt)
-        if (CONV_CMDS.has(command) && (command == "cmd_replylist" ? conv.threadTarget() : target())) {
+        // „Reply to List“ wie bisher nur mit Karten eines zugeklappten Fadens (ohne sie kein Listenkopf bekannt;
+        // bei einer einzelnen gewählten Mail prüft Thunderbird selbst, ob sie von einer Liste kommt)
+        if (CONV_CMDS.has(command) && (command == "cmd_replylist" ? listTarget() : target())) {
           return true;
         }
         return isOn.call(this, command, ...rest);
       };
       cc.doCommand = function (command, ...rest) {
-        const card = CONV_CMDS.has(command) && (command == "cmd_replylist" ? conv.threadTarget() : target());
+        const card = CONV_CMDS.has(command) && (command == "cmd_replylist" ? listTarget() : target());
         if (card) {
           return self.cardAction({}, card, command);
         }

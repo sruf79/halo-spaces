@@ -125,6 +125,33 @@ PRUEF_ZWEIGE=${HALO_SA_PRUEF-$(git -C $REPO ls-remote origin 'refs/heads/pruef/*
   z=${ref#refs/heads/}; [[ $z == $ZWEIG ]] && continue
   print -r -- "$z $sha $(gh run list -R $GH -w test.yml -b $z -e push -L 1 --json conclusion,headSha --jq ".[0] | select(.headSha == \"$sha\") | .conclusion" 2>/dev/null)"
 done)}
+# Verworfene Zweige (Maintainer 13.12.2026 über director): steht Zweig + Spitze (mind. 7 Zeichen) als „verworfen“ in
+# ~/halo-nacht/zweige-entschieden.tsv (Logik wie ausnahme() in tests/zweig-waechter.sh), prüft der Sparmodus ihn nicht (voller Lauf,
+# Windows, Bildvergleich, Ladezeit); neue Spitze → Eintrag gilt nicht mehr; „geplant bis …“ wird weiter geprüft.
+ENTSCHIEDEN=${HALO_ZWEIGE_ENTSCHIEDEN:-$N/zweige-entschieden.tsv}
+verworfen() {   # <Zweig> <volle Spitze>
+  [[ -r $ENTSCHIEDEN ]] || return 1
+  local zw sp ur wer dat
+  while IFS=$'\t' read -r zw sp ur wer dat; do
+    [[ -z $zw || $zw == \#* ]] && continue
+    [[ $zw == $1 && ${#sp} -ge 7 && $2 == ${sp}* && $ur == verworfen* ]] && return 0
+  done < $ENTSCHIEDEN
+  return 1
+}
+uebersprungen() {   # <Zweig> <Spitze>: eine Zeile je Zweig und Bericht
+  local z="übersprungen: verworfen laut zweige-entschieden.tsv ($1 ${2[1,7]})"
+  grep -qsF -- "$z" $MD || md $z
+  slog $z
+}
+if [[ -n $ZWEIG_SHA ]] && verworfen $ZWEIG $ZWEIG_SHA; then uebersprungen $ZWEIG $ZWEIG_SHA; ZWEIG_SHA= ZWEIG_LINUX=; fi
+if [[ -n $PRUEF_ZWEIGE ]]; then
+  typeset -a pz_neu; local pz
+  for pz in "${(@f)PRUEF_ZWEIGE}"; do
+    w=(${=pz})
+    if verworfen $w[1] $w[2]; then uebersprungen $w[1] $w[2]; else pz_neu+=($pz); fi
+  done
+  PRUEF_ZWEIGE=${(F)pz_neu}
+fi
 # letzter Release (neuester Tag v<x>.<y>.<z>) und ob seine Vergleichsbilder schon aufgenommen sind
 RELEASE=${HALO_SA_RELEASE-$(git -C $REPO tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -1)}
 RELEASE_SHA=${HALO_SA_RELEASE_SHA-$( [[ -n $RELEASE ]] && git -C $REPO rev-parse -q --verify "$RELEASE^{commit}" 2>/dev/null)}

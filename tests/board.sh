@@ -252,6 +252,20 @@ case $befehl in
       || fehler "$id angelegt, Typ/Status ließ sich nicht setzen"
     BOARD=; rm -f $ZWISCHEN   # (neuer Eintrag fehlt in der Liste)
     print "$id  neu: $titel"
+    # Verwandt-Zeile (Maintainer 13.12.2026 über director): nur Treffer der Häufung (haeufung.py --zu), kein eigenes Urteil;
+    # scheitert die Häufung oder eine Notiz, bleibt der Eintrag angelegt (nur Warnung)
+    typeset -a haeuf vw
+    typeset v k=${id: -5} z
+    haeuf=(${=HALO_HAEUFUNG_BEFEHL:-python3 ${0:A:h}/haeufung.py})
+    if v=$($haeuf --zu $id 2>/dev/null); then
+      vw=(${(f)v}); z=
+      for v in $vw; do z+="${z:+, }${v: -5}"; done
+      $0 notiz $id "Verwandt: ${z:+$z (Häufung)}${z:-–}" >/dev/null \
+        || print -u2 "WARNUNG: Verwandt-Zeile für $id nicht gesetzt"
+      for v in $vw; do $0 notiz $v "Verwandt: $k" >/dev/null || print -u2 "WARNUNG: Verwandt-Notiz für $v nicht gesetzt"; done
+    else
+      print -u2 "WARNUNG: Häufung für $id nicht lesbar – Verwandt-Zeile fehlt (nachtragen mit „notiz“)"
+    fi
     ;;
   status)
     typeset opt e

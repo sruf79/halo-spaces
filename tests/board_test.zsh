@@ -11,6 +11,7 @@ art=other
 [[ "$1 $2" == "project item-list" ]] && art=list
 [[ "$1 $2" == "project item-edit" ]] && art=edit
 [[ "$1 $2" == "api graphql" ]] && art=node
+[[ "$1 $2" == "project item-create" ]] && art=create
 [[ "$1 $2" == "api graphql" && "$*" == *updateProjectV2DraftIssue* ]] && art=mut
 [[ "$1 $2" == "api rate_limit" ]] && { print $(( $(date +%s) + 2 )); exit 0 }
 print -r -- "$art ${(j: :)@}" >> $T/aufrufe
@@ -22,6 +23,7 @@ for f in limit kaputt; do
   fi
 done
 [[ $art == list ]] && cat $T/board.json
+[[ $art == create ]] && print PVTI_new
 if [[ $art == node ]]; then   # (Einzelabfrage per id: gh wendet --jq an, hier gleich das Ergebnis)
   i=${${(M)@:#i=*}#i=}
   jq -c --arg i $i '.items[] | select(.id == $i) | {id, archiviert: (.archiviert // false), typ, status, title, content: {id: .content.id, body: .content.body}}' $T/board.json
@@ -211,6 +213,15 @@ touch -t 202001010000 $T/alter.json $T/leitstand.json
 : > $T/aufrufe; B export > $T/aus 2>&1; rc=$?
 pruefe "export: alter Stand → Abfrage; liefert sie nichts, bleibt der alte Stand" '(( rc == 0 )) && grep -q "api graphql --paginate" $T/aufrufe && [[ $(jq -r ".items[] | select(.id == \"PVTI_b\") | .createdAt" $T/aus) == "2026-11-05T10:00:00Z" ]]'
 
+# Häufung gefälscht (nie das echte haeufung.py/Board): $T/hae.out = ids der Treffer, $T/hae.rc = Exitcode
+cat > $T/hae <<'S'
+#!/bin/zsh
+T=${0:h}
+print -r -- "$*" > $T/hae.args
+[[ -s $T/hae.out ]] && cat $T/hae.out
+exit ${$(<$T/hae.rc 2>/dev/null):-0}
+S
+chmod +x $T/hae; export HALO_HAEUFUNG_BEFEHL=$T/hae
 AUFW=$'\nAufwand: 3 · Modell: Sonnet'
 # 8. neu mit Titel eines pausierten Eintrags (22.11.2026): nichts angelegt, Meldung nennt id und „Pausiert“
 rm -f $T/zw.json $T/w.txt
@@ -231,6 +242,25 @@ for gut in "1 · Modell: Sonnet" "3 · Modell: Sonnet" "4 · Modell: Opus" "10 �
   : > $T/aufrufe; B neu bug "Mail: Neu" "Text"$'\n'"Aufwand: $gut"$'\n'"Rest" > $T/aus 2>&1
   pruefe "neu mit Aufwandszeile „$gut“ legt an" 'grep -q "item-create" $T/aufrufe'
 done
+
+
+# 8c. Verwandt-Zeile (Maintainer 13.12.2026 über director): nur Treffer der Häufung, ohne Treffer „Verwandt: –“, Häufung kaputt → angelegt mit Warnung
+flach() { tr '\n' ' ' < $T/aufrufe }
+print -r -- '{"items":[{"id":"PVTI_new","title":"Mail: Frisch angelegt","status":"Todo","typ":"Feature","content":{"id":"DI_new","body":"x"}},{"id":"PVTI_aaaa1","title":"Mail: Alt eins","status":"Todo","typ":"Bug","content":{"id":"DI_a1","body":"x"}},{"id":"PVTI_bbbb2","title":"Mail: Alt zwei","status":"Todo","typ":"Bug","content":{"id":"DI_b2","body":"x"}}]}' > $T/board.json; rm -f $T/zw.json
+printf 'PVTI_aaaa1\nPVTI_bbbb2\n' > $T/hae.out; : > $T/aufrufe
+B neu feature "Mail: Verwandt neu" "Text"$'\n'"Aufwand: 3 · Modell: Sonnet" > $T/aus 2>&1; rc=$?
+pruefe "neu mit Treffern: Häufung für die neue id gefragt (--zu PVTI_new)" '(( rc == 0 )) && [[ "$(<$T/hae.args)" == "--zu PVTI_new" ]]'
+pruefe "neu mit Treffern: neuer Eintrag bekommt „Verwandt: aaaa1, bbbb2 (Häufung)“ (Kurz-ID = letzte 5 Zeichen)" 'flach | grep -qE -e "--id DI_new --body x +Verwandt: aaaa1, bbbb2 [(]Häufung[)]"'
+pruefe "neu mit Treffern: jeder gefundene Eintrag bekommt „Verwandt: <neue Kurz-ID>“ (I_new)" 'flach | grep -qE -e "--id DI_a1 --body x +Verwandt: I_new" && flach | grep -qE -e "--id DI_b2 --body x +Verwandt: I_new"'
+: > $T/hae.out; : > $T/aufrufe; rm -f $T/zw.json
+B neu feature "Mail: Verwandt neu" "Text"$'\n'"Aufwand: 3 · Modell: Sonnet" > $T/aus 2>&1; rc=$?
+pruefe "neu ohne Treffer: „Verwandt: –“ nur im neuen Eintrag, keine Notiz an andere" '(( rc == 0 )) && flach | grep -qE -e "--id DI_new --body x +Verwandt: –" && ! grep -q "DI_a1" $T/aufrufe && ! grep -q "DI_b2" $T/aufrufe'
+print 1 > $T/hae.rc; : > $T/aufrufe; rm -f $T/zw.json
+B neu feature "Mail: Verwandt neu" "Text"$'\n'"Aufwand: 3 · Modell: Sonnet" > $T/aus 2>&1; rc=$?
+pruefe "Häufung scheitert: Eintrag trotzdem angelegt (Exitcode 0), Warnung, keine Verwandt-Notiz" '(( rc == 0 )) && grep -q "item-create" $T/aufrufe && grep -q "WARNUNG: Häufung" $T/aus && ! grep -q "Verwandt:" $T/aufrufe'
+print 0 > $T/hae.rc; : > $T/aufrufe
+B neu bug "Mail: Alt eins" "Text"$'\n'"Aufwand: 3 · Modell: Sonnet" > $T/aus 2>&1
+pruefe "Gegenprobe: abgelehntes neu (Titel doppelt) fragt die Häufung nicht" '! grep -q "Verwandt:" $T/aufrufe'
 
 # 8b. wiederherstellen (Maintainer 11.12.2026): archivierten Eintrag zurückholen und Status setzen, statt neu anzulegen
 rm -f $T/zw.json $T/w.txt

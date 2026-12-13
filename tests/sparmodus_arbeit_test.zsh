@@ -200,6 +200,26 @@ HALO_JETZT=2026-12-11T04:05+01:00 lauf $(u "2026-12-11 09:00")
 pruefe "Lücke: danach offener Prüfzweig voll (pruef/a, Linux grün)" 'grep -q "workflow run test.yml -R sruf79/halo-spaces --ref pruef/a -f ziel=alle" $T/gh.log && [[ $(tsv) == *"${TAB}voll${TAB}pruef/a@1111111${TAB}110${TAB}gestartet"* ]]'
 HALO_JETZT=2026-12-11T05:10+01:00 lauf $(u "2026-12-11 09:00")
 pruefe "Lücke: Prüfzweig mit rotem Linux (pruef/b) nie, main nicht zweimal" '! grep -q -- "--ref pruef/b" $T/gh.log && (( $(grep -c -- "--ref main -f ziel=alle" $T/gh.log) == 1 ))'
+# verworfene Zweige (Maintainer 13.12.2026 über director): gleiche Spitze → übersprungen (mit Berichtszeile), neue Spitze und „geplant bis“ → geprüft
+lueck_neu 2026-12-11T03:00+01:00
+export HALO_SA_MAIN_LINUX= HALO_SA_PRUEF=$'pruef/a 1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa success\npruef/c 3333333cccccccccccccccccccccccccccccccc success\npruef/d 4444444dddddddddddddddddddddddddddddddd success'
+print -r -- "# Kopf${TAB}x" > $T/n/zweige-entschieden.tsv
+print -r -- "pruef/a${TAB}1111111${TAB}verworfen: Diagnose${TAB}director${TAB}2026-12-13" >> $T/n/zweige-entschieden.tsv
+print -r -- "pruef/c${TAB}9999999${TAB}verworfen: alte Spitze${TAB}director${TAB}2026-12-13" >> $T/n/zweige-entschieden.tsv
+print -r -- "pruef/d${TAB}4444444${TAB}geplant bis 2099-01-01${TAB}director${TAB}2026-12-13" >> $T/n/zweige-entschieden.tsv
+lauf $(u "2026-12-11 09:00")
+HALO_JETZT=2026-12-11T04:05+01:00 lauf $(u "2026-12-11 09:00")
+HALO_JETZT=2026-12-11T05:10+01:00 lauf $(u "2026-12-11 09:00")
+HALO_JETZT=2026-12-11T06:15+01:00 lauf $(u "2026-12-11 09:00")
+pruefe "verworfen + gleiche Spitze (pruef/a): nie geprüft" '! grep -q -- "--ref pruef/a" $T/gh.log'
+pruefe "Gegenprobe: verworfen, aber neue Spitze (pruef/c): wird geprüft" 'grep -q -- "--ref pruef/c -f ziel=alle" $T/gh.log'
+pruefe "Gegenprobe: geplant bis (pruef/d): wird geprüft" 'grep -q -- "--ref pruef/d -f ziel=alle" $T/gh.log'
+pruefe "Bericht: eine Zeile „übersprungen: verworfen laut zweige-entschieden.tsv“ je übersprungenem Zweig, nur für pruef/a" '[[ $(mdt) == *"übersprungen: verworfen laut zweige-entschieden.tsv (pruef/a 1111111)"* && $(mdt) != *"(pruef/c"* && $(mdt) != *"(pruef/d"* ]] && (( $(mdt | grep -c "pruef/a 1111111") == 1 ))'
+rm -f $T/n/zweige-entschieden.tsv
+lueck_neu 2026-12-11T03:00+01:00
+export HALO_SA_MAIN_LINUX= HALO_SA_PRUEF=$'pruef/a 1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa success'
+lauf $(u "2026-12-11 09:00")
+pruefe "Gegenprobe: ohne zweige-entschieden.tsv wird pruef/a geprüft" 'grep -q -- "--ref pruef/a -f ziel=alle" $T/gh.log'
 lueck_neu 2026-12-12T03:00+01:00
 print -r -- "03:00${TAB}voll${TAB}main@abcdef0${TAB}110${TAB}gestartet${TAB}4711${TAB}x" > $T/n/2026-12-11-sparmodus-arbeit.tsv
 HALO_SA_PRUEF= lauf $(u "2026-12-12 09:00")

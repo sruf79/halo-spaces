@@ -1005,6 +1005,15 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   margin: 0 !important;
 }
 
+/* Seitenleiste ausgeblendet oder schwebend: die Kapsel steht mittig im ganzen
+   Fenster (die verborgene Leiste zählt nicht mit), nie über „+“ */
+:root:has(#calSidebar:is(.mc-side-hidden, .mc-float-pane)) #viewToggle {
+  inset-inline-start: max(
+    calc((100vw - var(--mc-caption-w, 0px)) / 2),
+    calc(var(--mc-tab-left, 300px) + 56px + var(--mc-toggle-half, 157px))
+  ) !important;
+}
+
 /* In die Toolbar-Zeile verlegte Leisten: Windows (und Linux mit eigener
    Titelleiste) werten die Zeile sonst als Titelleiste – der erste Klick ginge
    ans Fenster, ein Doppelklick maximiert */

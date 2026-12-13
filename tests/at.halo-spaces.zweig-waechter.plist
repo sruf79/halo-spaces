@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Vorlage (docs/testrechner.md „Zweig-Wächter“): täglich 08:15, vor dem Morgenbrief (08:30). Nur lesend: kein Löschen,
+     kein Push. Nicht geladen; Einschalten nur mit Klasse-C-Satz des Maintainers (Skript nach ~/.config/halo-spaces kopieren,
+     plist nach ~/Library/LaunchAgents, launchctl bootstrap). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>at.halo-spaces.zweig-waechter</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/zsh</string><string>/Users/neosky.cat/.config/halo-spaces/zweig-waechter.sh</string><string>/Users/neosky.cat/halo-spaces</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HALO_ZW_NEON_STAND</key><string>/Users/neosky.cat/.config/halo-spaces/neon-stand.sh</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>15</integer></dict>
+  <key>RunAtLoad</key><false/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>/Users/neosky.cat/Library/Logs/halo-zweig-waechter.log</string>
+  <key>StandardErrorPath</key><string>/Users/neosky.cat/Library/Logs/halo-zweig-waechter.log</string>
+</dict>
+</plist>

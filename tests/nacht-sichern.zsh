@@ -4,6 +4,8 @@
 # origin (der Zeitfenster-Hook lässt genau diese Zweige zu, nie main) und setzt das lokale main auf origin/main zurück,
 # aber nur nach Beleg (Zweig enthält die Spitze), bei sauberer Arbeitskopie und auf main. Sonst bleibt alles liegen
 # und eine Meldung geht ins Protokoll und in die Übergabe (Zeile „Nacht-Commit gesichert: …“, vom Morgenbrief gelesen).
+# Zusätzlich steht dort die Zeile „Sicherungszweig noch nicht in main: <Zweig>, <Anzahl> Commits“; verworfen wird nie
+# ohne Sicherung UND Push (Maintainer 13.12.2026 über director).
 # Gebraucht wird log() (Zeile ins Protokoll); sonst keine Abhängigkeit. Aufruf:
 #   nacht_sichern <repo> <übergabe-datei> <datum>
 nacht_sichern() {
@@ -36,6 +38,9 @@ nacht_sichern() {
     git -C $repo reset -q --hard origin/main && zeile+=" (lokales main auf origin/main gesetzt)" \
       || zeile+=" (lokales main nicht zurückgesetzt: reset scheiterte)"
   fi
+  # Der Sicherungszweig ist noch nicht in main (Vorfall 13.12.2026, Merge 242e0890): als eigener Punkt in die Übergabe, damit
+  # der Zweig-Wächter (tests/zweig-waechter.sh) und der nächste Nachtlauf (Schritt 0 b) ihn aufgreifen
+  print -r -- "- Sicherungszweig noch nicht in main: $zweig, $(print -r -- $vorn | wc -l | tr -d ' ') Commits" >> $ueb
   log "Nacht sichern: ${zeile#- }"
   print -r -- $zeile >> $ueb
 }

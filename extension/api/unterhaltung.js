@@ -299,10 +299,13 @@ class ConversationCards {
     }
   }
 
-  ready(box) {
-    if (box != this.box) {
+  // wie: „fertig“ (Karten im Blickfeld geladen) oder „zeit“ (Höchstzeit) – steht
+  // für die Prüfungen am Element (data-mc-ready)
+  ready(box, wie = "fertig") {
+    if (box != this.box || !box.classList.contains("mc-conv-loading")) {
       return;
     }
+    box.dataset.mcReady = wie;
     clearTimeout(this.readyTimer);
     box.classList.remove("mc-conv-loading");
     this.reveal();
@@ -367,7 +370,7 @@ class ConversationCards {
     this.pane.append(box);
     this.box = box;
     clearTimeout(this.readyTimer);
-    this.readyTimer = setTimeout(() => this.ready(box), CONVERSATION_READY_MS);
+    this.readyTimer = setTimeout(() => this.ready(box, "zeit"), CONVERSATION_READY_MS);
     this.fitWindowTop();
     // Klick auf eine Karte (Rand, Kopf, Text) wählt sie wie in Apple Mail –
     // die Klicks im Mailinhalt meldet loadCard
@@ -622,7 +625,12 @@ class ConversationCards {
         // zu hoch (frühe Messung), blieb sie es (Leerraum unter der Mail, Board
         // Qywmk) – nur bei echtem Überlauf nehmen, sonst die Höhe des Inhalts
         const rest = cdoc.documentElement.scrollHeight - mp.getBoundingClientRect().height;
-        const body = inner.scrollHeight > inner.clientHeight + 1 ? inner.scrollHeight : inner.offsetHeight;
+        // Inhalt: Unterkante des Mailtexts samt Rand (offsetHeight allein ließ den
+        // unteren Rand weg, die Karte pendelte dann zwischen zwei Höhen)
+        const mb = inner.ownerDocument.body, mw = inner.ownerDocument.defaultView;
+        const content = Math.max(inner.offsetHeight, mb ? mb.getBoundingClientRect().bottom + (mw?.scrollY || 0) +
+          (parseFloat(mw?.getComputedStyle(mb).marginBottom) || 0) : 0);
+        const body = inner.scrollHeight > inner.clientHeight + 1 ? Math.max(inner.scrollHeight, content) : content;
         const height = Math.ceil(rest + body) + 2;
         if (Math.abs(parseFloat(browserEl.style.height || 0) - height) > 1) {
           browserEl.style.height = `${height}px`;

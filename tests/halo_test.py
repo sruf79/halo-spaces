@@ -4137,7 +4137,7 @@ def reading_checks(m, results):
               const b = c.querySelector(".mc-conv-browser"), body = b?.contentDocument?.getElementById("messagepane")?.contentDocument?.body;
               return !(b?.contentWindow?.gMessage && (body?.textContent || "").trim()); }).map(kurz);
             return { y: cards[0] ? Math.round(cards[0].getBoundingClientRect().top * 10) / 10 : null, top: kurz(cards[0]), leer,
-                     sel: cards.filter(c => c.classList.contains("mc-selected")).length };
+                     sel: cards.filter(c => c.classList.contains("mc-selected")).length, wie: box.dataset.mcReady };
           };
           // Antworten der Toolbar abfangen: welche Mail adressiert es
           const wins = [...new Set([a3, w, Services.wm.getMostRecentWindow("mail:3pane")].filter(Boolean))];
@@ -4154,15 +4154,15 @@ def reading_checks(m, results):
             Services.prefs.setBoolPref("extensions.mailcards.conversationNewestFirst", newest);
             a3.threadTree.selectedIndex = -1; await ruhig(400);
             const pr = pane.getBoundingClientRect(), frames = [], snaps = [];
-            select("halo-konv-1@example.invalid");
+            const t0 = performance.now(); select("halo-konv-1@example.invalid");
             // direkt nach der Auswahl Bild für Bild (2,5 s: Erscheinen spätestens rund 0,5 s nach der Abfrage, dann 1 s messen)
             const kosten = await imTakt(2500, () => {
-              frames.push(probe());
+              frames.push({ ...probe(), t: Math.round(performance.now() - t0) });
               if (BILDER && snaps.length < 90) snaps.push(a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(pr.left, pr.top, pr.width, pr.height), 1, "white"));
             }, a3);
             const i0 = frames.findIndex(f => f.y != null);
             const after = i0 < 0 ? [] : frames.slice(i0, i0 + 60);
-            const r = { neueste: newest, erstesBild: i0, bilder: frames.length, gemessen: after.filter(f => f.y != null).length,
+            const r = { neueste: newest, erstesBild: i0, ms: frames[i0]?.t, wie: frames[i0]?.wie, bilder: frames.length, gemessen: after.filter(f => f.y != null).length,
               sprung: after.length ? Math.max(...after.map(f => (f.y == null ? 999 : Math.abs(f.y - after[0].y)))) : null,
               leer: frames.map((f, i) => [i, f.leer]).filter(([, l]) => l?.length).slice(0, 5),
               umrandet: Math.max(0, ...frames.map(f => f.sel || 0)), oben: after[0]?.top,

@@ -35876,7 +35876,8 @@ Neu
         def to(x, y=420):
             act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
         P = "extensions.mailcards.sidebarGlow"
-        meas = b6_measure.replace("HALO_SHOT", "true" if os.environ.get("HALO_SHOTS") else "false")
+        bilder = bool(os.environ.get("HALO_SHOTS"))
+        meas = b6_measure.replace("HALO_SHOT", "true" if bilder else "false")
         colored = ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton"]
         out, shots = {}, {}
         before = m.js("return tm.tabInfo.length;")
@@ -35896,13 +35897,14 @@ Neu
                 m.js(f'Services.prefs.setBoolPref("{P}", false); return 1;')
                 go("mailButton", f"aus{hoehe}")
                 m.js(f'Services.prefs.setBoolPref("{P}", true); return 1;')
-                for tile in (colored + ["settingsButton"] if not hoehe else ["mailButton", "addressBookButton", "chatButton"]):
+                # (mit HALO_SHOTS jede Kachel in beiden Höhen und schwebend, für die Abnahme am Bild)
+                for tile in (colored + ["settingsButton"] if not hoehe or bilder else ["mailButton", "addressBookButton", "chatButton"]):
                     go(tile, f"{tile}{hoehe}")
             m.js("await groesse(w.outerWidth, w.outerHeight + 200, 800); return 1;")
             m.js("""await toMail(); d.getElementById("spacesPinnedButton").click();
               await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
               await ruhig(600); return 1;""")
-            for tile in ["mailButton", "addressBookButton", "chatButton", "settingsButton"]:
+            for tile in (colored + ["settingsButton"] if bilder else ["mailButton", "addressBookButton", "chatButton", "settingsButton"]):
                 m.js(f"""d.getElementById("{tile}").click();
                   await bis(() => d.getElementById("{tile}").classList.contains("current"), "Bereich {tile}", 5000); await ruhig(700); return 1;""")
                 to(400); to(1)

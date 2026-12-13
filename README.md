@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3452">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3460">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,13 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.46.0
+
+- **Calendar**: the view switcher now reads Day | Week | Month, and Month is the smooth multi-week view: it opens with the week of the 1st at the top, shows six weeks by default (your own number of weeks is kept), the arrows jump by a month, and today's date stays white on its red circle even while another month is shown
+- **Sidebar**: a light rail in the space colour runs along the tile column with a bright tip next to the active tile, a softer light cone and a coloured shadow, with the same amount of light for every space; inactive tiles show a soft tube in their colour. The "Sidebar glow" switch turns all of this off, including the halo around the active tile
+- **Mail**: right-clicking a collapsed conversation offers Reply, Reply All, Forward, Forward as Attachment, Edit As New Message and Redirect, applied to the selected or newest message of that conversation
+- **Conversations**: a message you forward or reply to from an open conversation shows up at the top as the copy from Sent instead of a deleted copy from the Outbox (local and IMAP)
 
 ## What's new in 3.45.2
 

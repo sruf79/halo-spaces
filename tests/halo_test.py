@@ -4142,7 +4142,9 @@ def reading_checks(m, results):
           // Antworten der Toolbar abfangen: welche Mail adressiert es
           const wins = [...new Set([a3, w, Services.wm.getMostRecentWindow("mail:3pane")].filter(Boolean))];
           const reply = async () => {
-            const btn = a3.document.querySelector('#unifiedToolbarContent li[item-id="reply"] button');
+            // (die Symbolleiste gehört zum Hauptfenster, nicht zu about:3pane)
+            const btn = d.querySelector('#unifiedToolbarContent li[item-id="reply"] button');
+            if (!btn || btn.disabled) return { knopf: btn ? "aus" : "fehlt" };
             const saved = wins.map(x => x.ComposeMessage); let got = null;
             for (const x of wins) x.ComposeMessage = (type, format, f, uris) => { got = [type, uris?.[0]]; };
             try { btn?.click(); await until(() => got, 5000); } finally { wins.forEach((x, i) => { x.ComposeMessage = saved[i]; }); }

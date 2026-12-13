@@ -21,6 +21,7 @@ neu; print b > $T/r/b; git -C $T/r add b; git -C $T/r commit -qm "Kalender: Abst
 SP=$(git -C $T/r rev-parse main); S
 pruefe "ungepusht: Zweig auf origin" 'git -C $T/o.git rev-parse -q --verify refs/heads/pruef/nacht-2026-12-13-${SP[1,8]} >/dev/null'
 pruefe "ungepusht: Zeile mit Zweig, Titel, Board-ID" 'grep -qF -- "- Nacht-Commit gesichert: pruef/nacht-2026-12-13-${SP[1,8]}, Kalender: Abstand (QQz38), QQz38" $T/ueb'
+pruefe "ungepusht: Übergabe-Punkt „Sicherungszweig noch nicht in main“ mit Zweig und Anzahl" 'grep -qxF -- "- Sicherungszweig noch nicht in main: pruef/nacht-2026-12-13-${SP[1,8]}, 1 Commits" $T/ueb'
 pruefe "ungepusht: lokales main gleich origin/main" '[[ $(git -C $T/r rev-parse main) == $(git -C $T/o.git rev-parse main) ]]'
 pruefe "ungepusht: origin/main selbst unverändert (kein Push auf main)" '! git -C $T/o.git cat-file -e $SP:b 2>/dev/null || [[ $(git -C $T/o.git rev-parse main) != $SP ]]'
 

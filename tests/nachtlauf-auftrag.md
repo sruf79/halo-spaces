@@ -65,8 +65,16 @@ Stand: Ablauf wie bisher.
       mit“; ihre Einträge mit Notiz „committet, wartet auf Push/CI“ schließt
       Schritt 4 b nach grüner CI mit ab). Konflikt mit klarer Lösung:
       lösen; sonst git rebase --abort, die betroffenen lokalen Commits mit
-      git branch rest/<datum>-konflikt sichern, main auf origin/main setzen
-      (git reset --hard origin/main) und im Bericht nennen.
+      git branch rest/<datum>-konflikt sichern UND als pruef/nacht-<datum>-konflikt
+      nach origin pushen (git push origin rest/<datum>-konflikt:refs/heads/pruef/nacht-<datum>-konflikt;
+      Ausnahme der Push-Sperre, AGENTS.md), erst dann main auf origin/main setzen
+      (git reset --hard origin/main); im Bericht nennen und in die Übergabe die Zeile
+      „Sicherungszweig noch nicht in main: pruef/nacht-<datum>-konflikt, <Anzahl> Commits“
+      schreiben (nie ein lokaler Stand, der nur per reset --hard verschwindet; Vorfall
+      13.12.2026: der Merge 242e0890 blieb nur auf origin/pruef/nacht-2026-12-13-242e0890).
+      Sicherungszweige pruef/nacht-* aus der Übergabe der Vornacht (Zeile „Sicherungszweig
+      noch nicht in main: …“) und die Zeilen des Zweig-Wächters (~/halo-nacht/zweige-heute.txt)
+      greift Schritt 0 b nach demselben Verfahren wie die Tageszweige unten auf.
       Danach die Zweige der Tagesroutine übernehmen (seit 18.11.2026 committet
       sie nur auf pruef/tagesroutine-<datum> in ~/halo-tagesroutine, nie auf
       main; Maintainer: „hier folge ich deiner empfehlung“, ENTSCHEIDUNGEN.md):
@@ -90,8 +98,15 @@ Stand: Ablauf wie bisher.
       gilt dieselbe Prüfung des Push-Laufs, und der Zweig wird als Ganzes
       übernommen (Maintainer 23.11.2026 und Hinweis der Tagesroutine 30.11.:
       der Wortlaut „letzter Prüfzweig-Lauf grün“ meint den letzten Lauf, den
-      die Regeln des Zweigs überhaupt erzeugen). Ist der Zweig nicht
-      auf origin, hat keinen solchen Lauf, ist der Lauf rot oder läuft er noch:
+      die Regeln des Zweigs überhaupt erzeugen). Ist der lokale Zweig
+      ungleich origin/<Zweig> (oder gibt es ihn nur auf origin), gilt die Fassung von
+      origin (nie überspringen oder verwerfen): auf deren Spitze die volle CI starten,
+      falls kein passender Lauf besteht (`gh workflow run test.yml --ref <Zweig> -f
+      ziel=alle`; release.sh sucht nur Läufe auf main, darum hier selbst abwarten), und
+      bei Grün den Zweig mergen (Schritt 4 wartet die CI ohnehin ab); bei Rot eine Zeile
+      mit Job und Prüfung im Bericht unter „Mitgenommen“, der Zweig bleibt beim
+      Zweig-Wächter (tests/zweig-waechter.sh). Hat der Zweig keinen Lauf, ist der
+      Lauf rot oder läuft er noch (nach dem Start der CI also nur bis zum Ergebnis):
       nicht übernehmen, Zweig stehen lassen, im Bericht unter „Mitgenommen“
       mit Grund nennen (seine Einträge mit Notiz zurück auf Todo, in der
       Umbau-Woche „Pausiert“). Ändert der Zweig nur Doku, Abläufe oder

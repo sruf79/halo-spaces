@@ -22431,18 +22431,19 @@ def run_checks(m, version, profile, results):
             const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
             return c.getImageData(0, 0, cv.width, cv.height).data; };
           // Stelle messen: Kante bei top (Fensterkoordinaten), Spalte bei x, Zeile 3 px darunter über die Breite
-          const miss = async (win, x0, top, wd) => {
-            const sp = await snap(win, x0 + Math.round(wd / 2), top - 1, 1, 16), spalte = [...Array(16).keys()].map(i => sp[i * 4]);
+          const miss = async (win, x0, top, wd, sx) => {
+            const sp = await snap(win, sx ?? x0 + Math.round(wd / 2), top - 1, 1, 16), spalte = [...Array(16).keys()].map(i => sp[i * 4]);
             const z = await snap(win, x0 + 12, top + 3, wd - 24, 1), werte = [];
             for (let i = 0; i < z.length; i += 4) werte.push(z[i]);
             const mitte = [...werte].sort((a, b) => a - b)[werte.length >> 1];
             return { spalte, zeile: Math.max(...werte.map(v => Math.abs(v - mitte))) };
           };
           const pseudo = (el, win) => { const s = win.getComputedStyle(el, "::before"); return { content: s.content, h: s.height, bf: s.backdropFilter, mask: s.maskImage != "none" }; };
-          const stelle = async (name, el, win, kante, rollen, x0, wd, lage) => {
+          // sx: Spalte (Fensterkoordinaten), sonst die Mitte der Zeile
+          const stelle = async (name, el, win, kante, rollen, x0, wd, lage, sx) => {
             const o = {};
             await rollen(0); await ruhig(300);
-            o.oben = { attr: el.hasAttribute("data-mc-scrolled"), rand: pseudo(el, el.ownerDocument.defaultView).content, ...(await miss(win, x0, kante(), wd)) };
+            o.oben = { attr: el.hasAttribute("data-mc-scrolled"), rand: pseudo(el, el.ownerDocument.defaultView).content, ...(await miss(win, x0, kante(), wd, sx)) };
             await rollen(1); await ruhig(200);
             // Lage so, dass Schrift genau unter der Kante liegt: ohne Rand wäre sie dort hart geschnitten
             // (zwei Bilder Wartezeit je Schritt: drawSnapshot zeichnet selbst neu, nur die Scroll-Ereignisse müssen durch sein)
@@ -22455,11 +22456,11 @@ def run_checks(m, version, profile, results):
             const ohneRand = async f => { ew.addEventListener("scroll", halt, true);
               try { el.removeAttribute("data-mc-scrolled"); return await f(); } finally { ew.removeEventListener("scroll", halt, true); } };
             for (let y = 80; y < 440; y += 4) { await rollen(y); await bilder();
-              const r = await ohneRand(async () => { await bilder(); return miss(win, x0, kante(), wd); }); if (r.zeile >= 60) break; }
+              const r = await ohneRand(async () => { await bilder(); return miss(win, x0, kante(), wd, sx); }); if (r.zeile >= 60) break; }
             abgefangen = 0; el.toggleAttribute("data-mc-scrolled", true); await ruhig(300);
             o.attr = el.hasAttribute("data-mc-scrolled"); o.pseudo = pseudo(el, el.ownerDocument.defaultView);
-            const vorher = lage(); o.mit = await miss(win, x0, kante(), wd);
-            await ohneRand(async () => { await ruhig(150); o.aus = !el.hasAttribute("data-mc-scrolled"); o.ohne = await miss(win, x0, kante(), wd); });
+            const vorher = lage(); o.mit = await miss(win, x0, kante(), wd, sx);
+            await ohneRand(async () => { await ruhig(150); o.aus = !el.hasAttribute("data-mc-scrolled"); o.ohne = await miss(win, x0, kante(), wd, sx); });
             o.sprung = Math.round((lage() - vorher) * 10) / 10; o.abgefangen = abgefangen;
             el.toggleAttribute("data-mc-scrolled", true); await ruhig(150);
             return o;
@@ -22488,7 +22489,12 @@ def run_checks(m, version, profile, results):
           await bis(() => conv.scrollHeight > conv.clientHeight + 300, "Unterhaltung länger als die Fläche", 8000); await ruhig(1200);
           out.unterhaltung = await stelle("unterhaltung", conv, w, () => Math.round(fr().top + conv.getBoundingClientRect().top),
             async y => { conv.scrollTo({ top: y, behavior: "instant" }); }, Math.round(fr().left + conv.getBoundingClientRect().left), Math.round(conv.getBoundingClientRect().width) - 20,
-            () => conv.querySelector(".mc-conv-card").getBoundingClientRect().top);
+            () => conv.querySelector(".mc-conv-card").getBoundingClientRect().top,
+            // Spalte im grauen Rand links neben den Karten (12 px): dort misst sie Kante und Schatten auf dem Grund
+            // der Unterhaltung. In der Mitte der Karte lag sonst Mailtext unter der Kante; bis Board Qywmk fand die
+            // Suche nach Inhalt unter der Kante zuerst den blauen Rahmen der beim Öffnen markierten Karte, deren
+            // Mitte frei war – seit beim Öffnen keine Karte mehr umrandet ist, ist es eine Textzeile
+            Math.round(fr().left + conv.getBoundingClientRect().left + 6));
           // Kreuzung mit der senkrechten Kante Liste → Mail: die Kante läuft ab dem ersten Punkt nach der Linie ohne
           // helle Lücke (der Punkt gehört dem Teiler), so dunkel wie in der Unterhaltung
           { const tp = a3.document.getElementById("threadPane").getBoundingClientRect(), y = Math.round(fr().top + conv.getBoundingClientRect().top);

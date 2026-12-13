@@ -271,7 +271,11 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   keine Vorsortierung“. Zusätzlich (Maintainer 11.12.2026, Aufwandszeile): `zsh tests/spar-aufwand.zsh waehlen`
   liefert nach den Vorrang-Zeilen offene App-Einträge im Status Todo mit „Aufwand: <n> · Modell: Sonnet“ und
   n ≤ `SPAR_MAX_AUFWAND` (tagesroutine.conf, Start 4; keine feste Tagesgrenze, es zählt nur die Kostenprüfung der Tagesroutine); auch sie sind Kandidaten
-  (nach der Vorrang-Liste, in der Reihenfolge der Ausgabe). Scheitert ein Eintrag der Runde (kein Befund nach 20
+  (nach der Vorrang-Liste, in der Reihenfolge der Ausgabe). Gruppen der Häufung (Maintainer 13.12.2026 über director,
+  ENTSCHEIDUNGEN.md): `waehlen` stellt eine ganze Gruppe im selben Bereich, die in die Grenzen passt, am Stück nach vorn und
+  hält Mitglieder einer Teilgruppe beieinander; zu Beginn der Runde einmal `zsh tests/spar-aufwand.zsh gruppen-notiz` (setzt
+  an zu große Mitglieder die Notiz „Rest der Gruppe <…> für Nachtlauf/Opus“); die Kandidatenmenge wird dadurch nie kleiner.
+  Scheitert ein Eintrag der Runde (kein Befund nach 20
   Minuten, Prüfung rot, Abbruch), ruft die Runde `zsh tests/spar-aufwand.zsh hochstufen <id>` auf: Aufwand + 2 (höchstens 10),
   Notiz, nie wieder automatisch. VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen
   gelten, im Zweifel nicht:

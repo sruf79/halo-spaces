@@ -582,6 +582,7 @@ def main():
     ap.add_argument('--ref', default='origin/main')
     ap.add_argument('--in-arbeit', default=os.environ.get('HALO_IN_ARBEIT') or os.path.expanduser('~/halo-nacht/in-arbeit.tsv'))
     ap.add_argument('--jetzt', default=None)   # Epoche oder ISO-Zeit (Probe), sonst jetzt
+    ap.add_argument('--zu', default=None)   # nur Treffer zu diesem Eintrag (id oder genauer Titel) ausgeben, nichts schreiben
     a = ap.parse_args()
     jetzt = None
     if a.jetzt:
@@ -595,6 +596,14 @@ def main():
         items = board_lesen()
     eintraege = offen(items)
     gruppen = gruppen_bilden(eintraege)
+    if a.zu:   # Verwandt-Zeile von board.sh neu (Maintainer 13.12.2026 über director): ids der Gruppenmitglieder, eine je Zeile
+        ziel = [e for e in eintraege if e.id == a.zu] or [e for e in eintraege if e.titel == a.zu]
+        if len(ziel) != 1:
+            raise SystemExit(f'FEHLER: --zu {a.zu!r}: {len(ziel)} Treffer unter den offenen Einträgen')
+        for g in gruppen:
+            if any(e.id == ziel[0].id for e in g['eintraege']):
+                print('\n'.join(e.id for e in g['eintraege'] if e.id != ziel[0].id))
+        return
     alter = alter_liste(eintraege, a.datum)
     aelteste = aelteste_machbar(items, a.datum, git=git, arbeit=arbeit, jetzt=jetzt)
     belegungen = belegung_liste(items, git, arbeit, jetzt)

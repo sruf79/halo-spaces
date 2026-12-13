@@ -152,6 +152,16 @@ pruefe "Alters-Platz: veraltete Notiz und verfallene Belegung sind machbar, bele
 python3 $HIER/haeufung.py --eingabe $T/beleg.json --aus $T/beleg2 --datum 2026-12-03 --repo $R --in-arbeit $T/in-arbeit.tsv --jetzt $(( J + 7200 )) >/dev/null 2>&1
 pruefe "Belegung: .md ohne Uhrzeiten (Fingerabdruck der Tagesroutine bleibt stabil)" 'cmp -s <(sed 1,3d $BM) <(sed 1,3d $T/beleg2/2026-12-03-haeufung.md)'
 
+# --zu (Verwandt-Zeile von board.sh neu, Maintainer 13.12.2026 über director): nur Treffer des Skripts, nichts wird geschrieben
+mkdir -p $T/zu
+zu() { python3 $HIER/haeufung.py --eingabe $T/board.json --aus $T/zu --datum 2026-11-14 --zu $1 2>&1 }
+pruefe "--zu: Gruppenmitglieder ohne den Eintrag selbst (T1 → T2 T3 T4)" '[[ "$(zu T1 | sort | paste -sd" " -)" == "T2 T3 T4" ]]'
+pruefe "--zu per genauem Titel statt id" '[[ "$(zu "Mail-Toolbar: Spacer wie in Apple Mail (links, Mitte, Suchfeld)" | sort | paste -sd" " -)" == "T1 T3 T4" ]]'
+pruefe "--zu: Eintrag ohne Gruppe (M1) → keine Ausgabe, Exitcode 0" 'o=$(zu M1); rc=$?; [[ -z $o ]] && (( rc == 0 ))'
+pruefe "--zu: Gegenprobe Wartet auf OK (W1) ist kein Treffer für T1" '[[ "$(zu T1)" != *W1* ]]'
+pruefe "--zu: unbekannter Eintrag → Exitcode 1 mit FEHLER" 'zu gibtsnicht >/dev/null; (( $? == 1 )) && [[ "$(zu gibtsnicht)" == FEHLER* ]]'
+pruefe "--zu schreibt keine Dateien" '[[ -z "$(ls $T/zu)" ]]'
+
 print kaputt > $T/kaputt.json
 kaputt=$(python3 $HIER/haeufung.py --eingabe $T/kaputt.json --aus $T/x 2>&1); rc=$?
 pruefe "kaputte Eingabe → Exitcode 1, Meldung FEHLER" '(( rc == 1 )) && [[ $kaputt == FEHLER* ]]'

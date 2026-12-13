@@ -117,6 +117,11 @@ begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`
   Eintrag anlegt oder eine Entscheidung nachträgt, die einen älteren ganz oder teilweise überholt, sucht vorher einmal
   (`board.sh suche`, `board.sh liste <Stelle>`) und schreibt in den älteren Eintrag „Überholt durch <Kurz-ID>: <welcher
   Teil>“, in den neuen „Ersetzt: <Kurz-ID>, <Teil>“; ohne Vorgänger steht „Ersetzt: –“. Textzeile, kein Feld.
+- **Verwandt-Zeile (Maintainer 13.12.2026 über director, „ja variante 1 und 2 bauen“):** `board.sh neu` fragt nach dem Anlegen die Häufung
+  (`tests/haeufung.py --zu <id>`; Probe: `HALO_HAEUFUNG_BEFEHL`) und hängt an den neuen Eintrag die Zeile `Verwandt: <Kurz-IDs> (Häufung)`
+  (Kurz-ID = letzte 5 Zeichen), ohne Treffer `Verwandt: –`, an jeden gefundenen Eintrag eine Notiz `Verwandt: <neue Kurz-ID>`. Nur Treffer des
+  Skripts, kein eigenes Urteil; scheitert die Häufung, bleibt der Eintrag angelegt (Warnung, Zeile mit `notiz` nachtragen). Der Sparmodus nutzt
+  dieselben Gruppen: `tests/spar-aufwand.zsh` (ganze Gruppe am Stück, Teilgruppe zusammen, Rest mit Notiz „Rest der Gruppe <…> für Nachtlauf/Opus“).
 - **Aufwandszeile (Maintainer 11.12.2026 über director):** Jeder neue Eintrag enthält als eigene Zeile
   `Aufwand: <1–10> · Modell: Sonnet|Opus` (z. B. `Aufwand: 3 · Modell: Sonnet`). Skala: **1–2 ein Wert oder Text in einer
   Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.** Abgegeben wird

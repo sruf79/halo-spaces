@@ -32769,7 +32769,9 @@ Neu
                 await until(() => root.hasAttribute("mc-web-color") && rgb(w.getComputedStyle(band()).backgroundColor).every((v, i) => Math.abs(v - want[i]) <= 6), 4000);
                 await ruhig(400);
                 return { bg: rgb(w.getComputedStyle(band()).backgroundColor), fg: rgb(w.getComputedStyle(wt.urlbar).color), color: root.hasAttribute("mc-web-color") }; };
-              return { meta: await go(null, "Halo meta", [192, 57, 43]), zwei: await go("/zwei", "Halo zwei", [192, 57, 43]) };""" % (base, P, base))
+              // bei mehreren theme-color gilt die zu prefers-color-scheme passende: hell rot, dunkel #112233
+              const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches, wantZwei = dunkel ? [17, 34, 51] : [192, 57, 43];
+              return { meta: await go(null, "Halo meta", [192, 57, 43]), zwei: await go("/zwei", "Halo zwei", wantZwei), wantZwei, dunkel };""" % (base, P, base))
         finally:
             m.js(r"""
               for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
@@ -32777,7 +32779,8 @@ Neu
               await toMail(); return true;""" % P)
             web.shutdown()
         near = lambda a, b: len(a) == 3 and all(abs(x - y) <= 6 for x, y in zip(a, b))
-        bad = [k for k in ("meta", "zwei") if not (res.get(k) or {}).get("color") or not near(res[k].get("bg", []), [192, 57, 43])
+        want = {"meta": [192, 57, 43], "zwei": res.get("wantZwei") or [192, 57, 43]}
+        bad = [k for k in ("meta", "zwei") if not (res.get(k) or {}).get("color") or not near(res[k].get("bg", []), want[k])
                or not near(res[k].get("fg", []), [255, 255, 255])]
         return not bad, f"{bad} {res}"
     check("Bereichsleiste: Webseite als fünfter Bereich – meta theme-color der Seite hat Vorrang vor der Bildprobe (weiße Seite mit rotem theme-color → rote Leiste mit weißem Namen; bei mehreren die zu prefers-color-scheme passende)", fifth_space_web_theme_color, results)

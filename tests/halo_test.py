@@ -34686,21 +34686,21 @@ Neu
             to(3)
             out["strip"] = leave(0)
             out["strip_off"] = weg()
-            # erst nach Verweilen am Rand (400 ms, wie das Dock): nach 200 ms noch nicht, dann schon; kurz an
+            # erst nach Verweilen am Rand (100 ms seit QRD88, vorher 400 ms): nicht schon bei Ankunft, dann schon; kurz an
             # den Rand gestoßen und gleich zurück löst nicht aus
-            # („nach 200 ms noch nicht“ gemessen ab der Ankunft im Streifen, nicht ab dem nächsten Marionette-Befehl)
+            # („nicht schon bei Ankunft“ gemessen ab der Ankunft im Streifen, nicht ab dem nächsten Marionette-Befehl)
             out["mid"].append(mitte())
             rand_neu()
             to(3)
             out["dwell_on"] = m.js('try { await bis(() => w.__mcSideFloatState?.() == "on", "verweilt", 1500); } catch {} return w.__mcSideFloatState?.();')
             zeit["dwell"] = m.js("return w.__mcRandAn && w.__mcRandAuf ? Math.round(w.__mcRandAuf - w.__mcRandAn) : -1;")
-            out["dwell"] = "off" if zeit["dwell"] >= 200 else f"nach {zeit['dwell']} ms"
+            out["dwell"] = "off" if zeit["dwell"] >= 80 else f"nach {zeit['dwell']} ms"
             out["dwell_off"] = weg()
-            # kurz anstoßen: hin und zurück in einer Folge (100 ms am Rand), damit keine Befehlspause dazwischen liegt;
+            # kurz anstoßen: hin und zurück in einer Folge (30 ms am Rand, unter der Verweilzeit von 100 ms), damit keine Befehlspause dazwischen liegt;
             # die Leiste darf dabei auch nicht kurz erscheinen
             out["mid"].append(mitte())
             rand_neu()
-            act([{"type": "pointerMove", "x": 3, "y": 420, "origin": "viewport", "duration": 30}, {"type": "pause", "duration": 100},
+            act([{"type": "pointerMove", "x": 3, "y": 420, "origin": "viewport", "duration": 30}, {"type": "pause", "duration": 30},
                  {"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30}])
             brush = m.js("await wait(700); return [w.__mcSideFloatState?.(), w.__mcRandAn > 0, w.__mcRandAuf > 0];")
             zeit["brush"] = brush[1:]
@@ -34755,7 +34755,7 @@ Neu
               if (lebt) zeiger("pointerup", pts.at(-1)); if (touch) tippen("touchend", pts.at(-1));
               return 1;""")
         def state(want):
-            # „off“ als Gegenprobe: abwarten, ob doch noch etwas kommt (die Maus braucht 400 ms Verweilen)
+            # „off“ als Gegenprobe: abwarten, ob doch noch etwas kommt (die Maus braucht 100 ms Verweilen)
             return m.js(f"""try {{ await bis(() => w.__mcSideFloatState?.() == "{want}", "schwebt {want}", 2000); }} catch {{}}
               await wait({600 if want == "off" else 20}); return w.__mcSideFloatState?.();""")
         out = {}

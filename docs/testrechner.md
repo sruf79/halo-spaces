@@ -699,3 +699,16 @@ hängt der Aufrufer an), Exitcode 0 nichts Neues, 3 neu, sonst Fehler; meldet ni
 Brief bei Neuem orga (`an_neon`). Den Schalter legt neon erst nach dem Urteil von orga an; die Kartenzeile von orga erst, wenn
 scharf. Rückblick nur auf den Bildschirm: `zsh tests/protokollblick.zsh rueckblick <JJJJ-MM-TT>`. Prüfen:
 `zsh tests/protokollblick_test.zsh`, Aufruf im Brief in `zsh tests/morgenbrief_test.zsh`.
+
+## Zweig-Wächter (`tests/zweig-waechter.sh`, gebaut 13.12.2026, noch nicht eingeschaltet)
+
+Maintainer 13.12.2026 über director: „keine hängenden Nebenzweige mehr“. Läuft täglich 08:15 (Vorlage
+`tests/at.halo-spaces.zweig-waechter.plist`, nicht geladen), nur lesend (außer `git fetch`): erfasst `origin/pruef/*`, lokale
+Zweige in `~/halo-spaces` und `~/halo-tagesroutine`, alle Worktrees (auch `.claude/worktrees/*`) und ungepushte Commits auf
+dem lokalen main, zählt nur wirklich fehlende Änderungen (`git rev-list --cherry-pick --right-only --no-merges`). Über 24 h:
+Zeile und Punkt für neon im Morgenbrief; über 48 h: „Heute von dir“. Ausnahmen nur über `~/halo-nacht/zweige-entschieden.tsv`
+(Zweig, Spitze, „verworfen“ oder „geplant bis <Datum>“, wer, Datum; neue Spitze hebt sie auf). Selbstüberwachung: Marke
+`~/halo-nacht/zweig-waechter.lauf`, der Morgenbrief meldet einen ausgefallenen oder abgebrochenen Lauf (erst ab dem ersten Lauf).
+Erstlauf: einmalige Liste `~/halo-berichte/<Datum>-zweige.md` statt Briefzeilen. Prüfen: `zsh tests/zweig_waechter_test.zsh`.
+Dazu: `nacht_sichern` schreibt die Übergabe-Zeile „Sicherungszweig noch nicht in main“; der Nachtlauf holt Tageszweige samt CI
+auf deren Spitze nach (`tests/nachtlauf-auftrag.md` Schritt 0 b).

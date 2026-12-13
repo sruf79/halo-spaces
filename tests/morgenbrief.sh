@@ -22,6 +22,7 @@ export HALO_LAUF=morgenbrief
 #   ~/halo-berichte/<Datum>-halo.spaces-<Version>.md (FEHLER von publish.sh)
 #   gh release list, gh run list (test.yml auf main; workflow_dispatch = Windows-Lauf der Nacht)
 #   ~/halo-nacht/handeln.log (ohne eigene Zeilen „morgenbrief“), ~/halo-nacht/pausen.txt
+#   ~/halo-nacht/zweige-heute.txt und zweig-waechter.lauf (tests/zweig-waechter.sh, 08:15; Marke nicht von heute = Meldung)
 #   ~/halo-nacht/termine.txt (offene Termine vom Tag des letzten Briefs bis gestern; nur Briefzeile, kein [handeln])
 #   Kontingent: tests/kontingent.sh; Soll = Stunden seit Reset (Di 00:00 UTC) / 168 × 100 %, auch nach einem freien
 #   Reset (wochen_soll, lauf-hilfen.zsh, Maintainer 23.11.2026)
@@ -461,6 +462,30 @@ fi
 NS=$NACHT/uebergabe-$HEUTE.md
 [[ -r $NS ]] && while IFS= read -r nsz; do INFO+=("${nsz#- }"); done < <(grep -E '^- Nacht-Commit (gesichert|NICHT gesichert)' $NS)
 
+# Zweig-Wächter (tests/zweig-waechter.sh, 08:15, Maintainer 13.12.2026): Zeilen aus ~/halo-nacht/zweige-heute.txt (INFO: Zweige
+# über 24 h; NEON: Hinweis, steht im Bericht; MAINTAINER: über 48 h unentschieden = „Heute von dir“). Selbstüberwachung: die
+# Marke zweig-waechter.lauf muss heute „ok“ sagen; fehlt sie ganz (Wächter nie gelaufen), wird nichts geprüft (noch nicht
+# eingerichtet), steht ein anderes Datum oder „gestartet“ darin, ist das eine Meldung (ZW_FEHLER → Vorprüfung gestört, Brief).
+ZW_FEHLER=
+ZWL=$NACHT/zweig-waechter.lauf
+if [[ -r $ZWL ]]; then
+  zwl=$(<$ZWL)
+  if [[ $zwl == "$HEUTE ok" ]]; then
+    while IFS=$'\t' read -r zwa zwt; do
+      case $zwa in
+        INFO) INFO+=("$zwt") ;;
+        NEON) INFO+=("Zweig-Wächter, Punkt für neon: $zwt") ;;
+        MAINTAINER) HANDELN+=("Zweige: $zwt"); HANDELN_NEU+=(zweige) ;;
+      esac
+    done < $NACHT/zweige-heute.txt
+  elif [[ $zwl == "$HEUTE gestartet" ]]; then
+    ZW_FEHLER="Zweig-Wächter: heute abgebrochen (Marke steht auf „gestartet“), Zweige heute nicht geprüft"
+  else
+    ZW_FEHLER="Zweig-Wächter: lief heute nicht (letzte Marke: ${zwl:-leer}), Zweige heute nicht geprüft"
+  fi
+  [[ -n $ZW_FEHLER ]] && INFO+=("$ZW_FEHLER")
+fi
+
 # --- 8. Vorschau Tagesroutine: Pause, Volldampf, Schwellen, offene Einträge (ohne Sprachmodell) ---
 TR_CONF=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}
 cv() { local w; w=$(grep -m1 "^$1=" $TR_CONF 2>/dev/null); w=${${w#*=}%%[[:space:]]#\#*}; print -r -- ${w:-$2} }
@@ -585,6 +610,7 @@ fi
 # --- 8b. Vorprüfung, Teil 1 (Maintainer 7.12.2026 „Variante a“): Gründe, die bisher keine eigene Zeile hatten. Ohne Modell,
 # ohne Netz; nach 8a, damit die Board-Prüfung sie nicht anfasst. Fehler: VP_FEHLER (Brief zur Sicherheit, Meldung nur an neon)
 typeset -a VP_FEHLER VP_HINWEIS
+[[ -n $ZW_FEHLER ]] && VP_FEHLER+=($ZW_FEHLER)
 zmodload -F zsh/datetime b:strftime
 VP_JETZT_S=; strftime -r -s VP_JETZT_S '%Y-%m-%dT%H:%M' ${T[JETZT][1,16]} 2>/dev/null
 # Fenster der Gründe b und e ist T[SEIT] (voriger Werktag 08:30, Sa/So gestern 08:30), nicht der Zeitpunkt des letzten
@@ -1021,7 +1047,7 @@ board_abgleich || true
 # Zweifel Brief). Überfällige Entscheidungen allein (einziger Punkt, kein HANDELN) nur montags (Maintainer 8.12.2026 „ja“).
 # Sonst: kein Bericht, keine Meldung, eine Protokollzeile. kontingent-tage.tsv ist schon geschrieben.
 typeset -A VP_ART; VP_ART=(rueckfragen a abnahme a aufraeumen a release b notfall-hinweis b notfall b nachtlauf b
-  rot-maintainer b kontingent c anmeldung d klasse-c d werkzeug e)
+  rot-maintainer b kontingent c anmeldung d klasse-c d werkzeug e zweige a)
 typeset -a VP_G; VP_G=()
 for g in ${(u)HANDELN_NEU}; do VP_G+=("${VP_ART[$g]:-?} $g"); done
 (( VP_HLOG )) && VP_G+=("c handeln.log ($VP_HLOG)")

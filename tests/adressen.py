@@ -29,6 +29,7 @@ ERLAUBT = {
     "paypal.me": "Link „Say Thanks“ → PayPal (Spendenseite, ohne Betrag)",
     "${org}": "Absender-Logos: Domain des Absenders (Einstellung „Logos from sender websites“)",
     "www.${org}": "Absender-Logos: dieselbe Domain mit www.",
+    "${redirHost}": "Absender-Logos: Website, auf die die Absender-Domain weiterleitet (Logo dort suchen)",
 }
 
 DATEIEN = (".js", ".mjs", ".html", ".json", ".css", ".xhtml")

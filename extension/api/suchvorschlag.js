@@ -282,6 +282,9 @@ class EnhancerSuchvorschlag {
           display: none; z-index: 1; background: var(--icon-close) center / 16px no-repeat; -moz-context-properties: fill, stroke;
           fill: color-mix(in srgb, currentColor 20%, transparent); stroke: currentColor; }
         :host([mc-caps]) #mc-caps-clear { display: block; }
+        /* Suchfeld auf die Lupe festgehalten (--mc-search-lock: 40px, von der Erweiterung am li gesetzt): das Kreuz
+           stünde sonst rechts außerhalb der Kapsel; ohne Sperre ist die Breite 22 px */
+        #mc-caps-clear { inline-size: clamp(0px, calc((var(--mc-search-lock, 999px) - 40px) * 999), 22px); }
         :host([mc-caps]) input { padding-inline-start: calc(32px + var(--mc-caps-w, 0px)) !important; padding-inline-end: 28px !important; }
         :host([mc-caps]) input::-moz-search-clear-button { display: none; }
         :host([mc-caps]) div { display: none !important; }

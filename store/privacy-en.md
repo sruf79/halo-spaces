@@ -6,7 +6,7 @@ Network requests it makes:
 
 All settings mentioned here are in Thunderbird under Settings → halo.spaces.
 
-1. Sender logos (can be turned off: Mail → "Logos from sender websites"). For messages from organisations (not from common free-mail providers such as Gmail or Outlook.com), halo.spaces looks up the sender domain's BIMI record via DNS and asks that domain's own website for its logo or icon (for example https://example.com/favicon.ico). Only the domain name is used – never the full address, the subject or the content. The request goes directly to the sender's website, which can see your IP address, just like when you open that website. Logos are cached locally in your Thunderbird profile for 30 days.
+1. Sender logos (can be turned off: Mail → "Logos from sender websites"). For messages from organisations (not from common free-mail providers such as Gmail or Outlook.com), halo.spaces looks up the sender domain's BIMI record via DNS and asks that domain's own website for its logo or icon (for example https://example.com/favicon.ico). If that website redirects to another site, halo.spaces looks for the logo there as well. Only the domain name is used – never the full address, the subject or the content. The request goes directly to the sender's website, which can see your IP address, just like when you open that website. Logos are cached locally in your Thunderbird profile for 30 days.
 
 2. Contact photos that you have stored as a web link in your own address book are loaded from that link (only secure https addresses on the public internet).
 

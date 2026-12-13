@@ -31,3 +31,11 @@ test("Kürzel: Strg+B bleibt in einem Feld mit Formatierung fett, sonst gilt jed
   assert.equal(paneShortcutBlocked("sidebar", "Darwin", true), false);
   assert.equal(paneShortcutBlocked("today", "Darwin", true), false);
 });
+
+test("Kürzel: Nachrichtenbereich ⌃⌘M bzw. Strg+M", () => {
+  const { paneShortcut } = lade();
+  assert.deepEqual(j(paneShortcut("message", "Darwin")), { key: "m", modifiers: "accel,control" });
+  for (const os of ["WINNT", "Linux"]) {
+    assert.deepEqual(j(paneShortcut("message", os)), { key: "m", modifiers: "accel" });
+  }
+});

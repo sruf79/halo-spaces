@@ -173,12 +173,14 @@ const MISS_TTL = 7 * DAY;
 const FETCH_TIMEOUT = 6000;
 // Texte mit „Mac“ bzw. „macOS“ nur dort
 const IS_MAC = Services.appinfo.OS == "Darwin";
-// Tastenkürzel zum Ein-/Ausblenden von Seitenleiste ("sidebar") und Today-Pane ("today") je System: macOS ⌃⌘S und
+// Tastenkürzel zum Ein-/Ausblenden von Seitenleiste ("sidebar"), Today-Pane ("today") und Nachrichtenbereich
+// ("message", ⌃⌘M bzw. Strg+M) je System: macOS ⌃⌘S und
 // ⌃⌘T, Windows und Linux Strg+B und Strg+T (Maintainer 21.11.2026; in Thunderbirds Hauptfenster beide frei, F11 für
 // die Today-Pane bleibt daneben). Reine Funktionen, siehe tests/logik/kuerzel.test.mjs
 function paneShortcut(pane, os) {
   const mac = os == "Darwin";
-  return { key: pane == "today" ? "t" : mac ? "s" : "b", modifiers: mac ? "accel,control" : "accel" };
+  const key = pane == "today" ? "t" : pane == "message" ? "m" : mac ? "s" : "b";
+  return { key, modifiers: mac ? "accel,control" : "accel" };
 }
 // Gehört die Taste gerade dem Text? Strg+B heißt in einem Feld mit Formatierung (Notiz der Aufgaben) fett – dort
 // schaltet es die Seitenleiste nicht; editing = der Fokus steht in einem solchen Feld
@@ -4046,9 +4048,14 @@ function hookMenubar(win, restorers) {
   const textBigger = textItem("mcViewTextBigger", "Bigger", () => fontSize.increaseSize(), ["+", "="]);
   const textSmaller = textItem("mcViewTextSmaller", "Smaller", () => fontSize.reduceSize(), ["-"]);
   const textDefault = textItem("mcViewTextDefault", "Default Size", () => fontSize.resetSize(), []);
-  const textMenu = make("menu", "mcViewTextSizeMenu", "Text Size");
+  const textMenu = make("menu", "mcViewTextSizeMenu", "Interface Text Size");
   const textPopup = make("menupopup", "mcViewTextSizePopup");
   textMenu.append(textPopup);
+  // „Zoom“ im Menü „View“: Thunderbirds drei Zoom-Punkte (Inhalt der Mail bzw. Seite) als eigenes Untermenü,
+  // damit sie von „Interface Text Size“ (Oberfläche) klar getrennt sind
+  const zoomMenu = make("menu", "mcViewZoomMenu", "Zoom");
+  const zoomPopup = make("menupopup", "mcViewZoomPopup");
+  zoomMenu.append(zoomPopup);
   const textState = () => {
     const size = fontSize.size;
     // am Befehl (sperrt auch das Kürzel) und am Punkt selbst (Thunderbird überträgt es vom erst später
@@ -4073,6 +4080,25 @@ function hookMenubar(win, restorers) {
     restorers.push(() => Services.prefs.removeObserver("mail.uifontsize", textObs));
     textState();
   }
+  // „Show/Hide Message Pane“ im Menü „View“ mit Kürzel (⌃⌘M bzw. Strg+M, paneShortcut); der Text wechselt statt
+  // eines Häkchens (onShowing); F8 bleibt wirksam, steht aber nicht im Menü
+  const msgPaneCmd = make("command", "mcViewMessagePaneCmd");
+  msgPaneCmd.addEventListener("command", () => {
+    if (inMail()) {
+      win.goDoCommand("cmd_toggleMessagePane");
+    }
+  });
+  const msgPaneKey = make("key", "mcViewMessagePaneKey");
+  const msgPaneCombo = paneShortcut("message", Services.appinfo.OS);
+  msgPaneKey.setAttribute("key", msgPaneCombo.key);
+  msgPaneKey.setAttribute("modifiers", msgPaneCombo.modifiers);
+  msgPaneKey.setAttribute("command", msgPaneCmd.id);
+  const msgPaneKeys = make("keyset");
+  msgPaneKeys.append(msgPaneKey);
+  doc.documentElement.append(msgPaneCmd, msgPaneKeys);
+  const msgPaneItem = make("menuitem", "mcViewMessagePane", "Hide Message Pane");
+  msgPaneItem.setAttribute("command", msgPaneCmd.id);
+  msgPaneItem.setAttribute("key", msgPaneKey.id);
   const space = (id, label, button) => {
     const item = own(id, label, () => $(button)?.click());
     item.dataset.space = button;
@@ -4106,16 +4132,16 @@ function hookMenubar(win, restorers) {
       ...(MENUBAR_MAC ? [] : [S, L("menu_preferences")]),
     ]],
     ["menu_View_Popup", [
-      L("menu_showFolderPane", "Show Folder List"), L("calShowTodayPane-2"), L("menu_showTaskbar", "Show Status Bar"), [customize], S,
+      L("menu_showFolderPane", "Show Folder List"), [msgPaneItem], L("calShowTodayPane-2"), L("menu_showTaskbar", "Show Status Bar"), [customize], S,
       L("viewSortMenu"), L("viewMessageViewMenu", "Filter"), L("viewMessagesMenu"), L("menu_FolderViews", "Folder List"),
       // „Layout“ (darin „Message Pane“, F8) und „Preview Lines“ (hookPreviewMenu, läuft vorher): fehlten bis 3.43.4
       // im Menü, F8 und das App-Menü waren der einzige Weg
       L("menu_MessagePaneLayout"), L("mcPreviewLines"), [msgMenu], S,
       L("calChangeViewDay"), L("calChangeViewWeek"), L("calChangeViewMonth"), L("calendar-go-to-today-menuitem", "Go to Today"), S,
-      L("menu_fullZoomEnlarge"), L("menu_fullZoomReduce"), L("menu_fullZoomReset", "Actual Size"),
-      ...(fontSize ? [S, [textMenu]] : []),
+      [zoomMenu], ...(fontSize ? [[textMenu]] : []),
       ...(MENUBAR_MAC ? [] : [S, ...spaces.map(x => [x])]),
     ]],
+    ["mcViewZoomPopup", [L("menu_fullZoomEnlarge"), L("menu_fullZoomReduce"), L("menu_fullZoomReset", "Actual Size")]],
     ["mcViewTextSizePopup", [[textBigger], [textSmaller], S, [textDefault]]],
     ["mcViewMessagePopup", [
       L("bodyAllowHTML"), L("bodySanitized"), L("bodyAsPlaintext"), S,
@@ -4251,6 +4277,8 @@ function hookMenubar(win, restorers) {
         }
       }
       msgMenu.setAttribute("disabled", String(!mail));
+      msgPaneItem.setAttribute("label", tr(a3()?.paneLayout?.messagePaneVisible === false ? "Show Message Pane" : "Hide Message Pane"));
+      msgPaneItem.setAttribute("disabled", String(!mail));
       // Layout und Vorschauzeilen wirken nur in Mail; entfernen statt „false“ (Thunderbird wertet das Attribut aus)
       for (const id of ["menu_MessagePaneLayout", "mcPreviewLines"]) {
         const el = $(id);

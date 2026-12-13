@@ -717,6 +717,52 @@ const FifthSpace = {
       // fast weiß: Haarlinie zur Seite
       root.toggleAttribute("mc-web-white", l > 0.9);
     };
+    // meta theme-color der Seite (bei mehreren die zu prefers-color-scheme passende, sonst die ohne media); die
+    // Seite läuft in einem eigenen Prozess, deshalb liest ein kurzes Rahmenskript sie und meldet zurück.
+    // Rückgabe: [r, g, b] oder null (keine, ungültige oder durchsichtige Farbe)
+    const themeColor = tab => new Promise(resolve => {
+      const mm = tab?.browser?.messageManager;
+      if (!mm) {
+        resolve(null);
+        return;
+      }
+      const msg = "mailcards:themeColor";
+      let timer = 0;
+      const done = v => {
+        w.clearTimeout(timer);
+        try {
+          mm.removeMessageListener(msg, listener);
+        } catch {} // gewollt: Tab schon geschlossen
+        resolve(v);
+      };
+      const listener = ({ data }) => {
+        let rgb = null;
+        try {
+          const c = d.createElementNS(XHTML, "canvas").getContext("2d");
+          c.fillStyle = "#000001";
+          c.fillStyle = String(data || "");
+          const v = c.fillStyle;
+          const m = v.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i) || v.match(/^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/);
+          if (data && m && (m[4] === undefined || +m[4] >= 0.98) && v != "#000001") {
+            rgb = v[0] == "#" ? [1, 2, 3].map(i => parseInt(m[i], 16)) : [1, 2, 3].map(i => +m[i]);
+          }
+        } catch {} // gewollt: ungültige Farbe → Bildprobe
+        done(rgb);
+      };
+      mm.addMessageListener(msg, listener);
+      timer = w.setTimeout(() => done(null), 1500);
+      try {
+        const script = `(${(() => {
+          const metas = [...content.document.querySelectorAll('meta[name="theme-color" i]')].filter(x => x.content);
+          const ok = x => !x.media || content.matchMedia(x.media).matches;
+          const pick = metas.find(x => x.media && ok(x)) || metas.find(x => !x.media);
+          sendAsyncMessage("mailcards:themeColor", pick ? pick.content : "");
+        }).toString()})()`;
+        mm.loadFrameScript("data:application/javascript," + encodeURIComponent(script), false);
+      } catch {
+        done(null); // gewollt: ohne Rahmenskript bleibt die Bildprobe
+      }
+    });
     const probeWeb = async tab => {
       const wg = tab?.browser?.browsingContext?.currentWindowGlobal;
       // (nur fertig geladen und mit Größe: sonst scheitert die Bildprobe mit „Data conversion failed“; nach dem
@@ -725,20 +771,23 @@ const FifthSpace = {
       if (!wg || tm.currentTabInfo != tab || target.mode != "web" || tab.browser.webProgress?.isLoadingDocument || !br.width || !br.height) {
         return;
       }
-      let rgb = null;
-      try {
-        // nur ein schmaler Streifen am oberen Rand (die ganze Seite zu zeichnen ist teuer und scheitert bei
-        // großen Seiten mit „Data conversion failed“)
-        const bmp = await wg.drawSnapshot(new w.DOMRect(0, 0, Math.max(1, Math.round(br.width)), 4), 0.5, "white");
-        const c = d.createElementNS(XHTML, "canvas");
-        c.width = bmp.width;
-        c.height = 1;
-        const g = c.getContext("2d", { willReadFrequently: true });
-        g.drawImage(bmp, 0, 0);
-        bmp.close?.();
-        rgb = dominant(g.getImageData(0, 0, c.width, 1).data);
-      } catch (e) {
-        log("web bar color", String(e).slice(0, 120));
+      // theme-color der Seite hat Vorrang vor der Bildprobe
+      let rgb = await themeColor(tab);
+      if (!rgb) {
+        try {
+          // nur ein schmaler Streifen am oberen Rand (die ganze Seite zu zeichnen ist teuer und scheitert bei
+          // großen Seiten mit „Data conversion failed“)
+          const bmp = await wg.drawSnapshot(new w.DOMRect(0, 0, Math.max(1, Math.round(br.width)), 4), 0.5, "white");
+          const c = d.createElementNS(XHTML, "canvas");
+          c.width = bmp.width;
+          c.height = 1;
+          const g = c.getContext("2d", { willReadFrequently: true });
+          g.drawImage(bmp, 0, 0);
+          bmp.close?.();
+          rgb = dominant(g.getImageData(0, 0, c.width, 1).data);
+        } catch (e) {
+          log("web bar color", String(e).slice(0, 120));
+        }
       }
       if (tm.currentTabInfo == tab && webTabs.has(tab)) {
         paintWeb(rgb);

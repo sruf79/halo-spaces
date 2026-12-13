@@ -1341,17 +1341,30 @@ class AvatarResolver {
       `https://${org}/apple-touch-icon.png`,
       `https://www.${org}/apple-touch-icon.png`,
     ];
+    let redirHost = null;
     // Icons aus dem <head> der Startseite (apple-touch-icon bevorzugt)
     for (const home of [`https://www.${org}/`, `https://${org}/`]) try {
       // nur der Anfang mit dem <head> wird gebraucht
       const res = await fetchWithTimeout(win, home, {
         headers: { Accept: "text/html" },
-        max: 200000,
+        max: 1000000,
         truncate: true,
       });
       if (res.ok) {
-        const html = (await res.text()).slice(0, 200000);
+        // bis </head> lesen (große Seiten haben die Icon-Verweise weit hinten)
+        let html = (await res.text()).slice(0, 1000000);
+        const headEnd = html.search(/<\/head>/i);
+        if (headEnd >= 0) {
+          html = html.slice(0, headEnd);
+        }
         const base = res.url;
+        // Weiterleitung auf einen anderen Host: feste Kandidaten auch dort
+        try {
+          const host = new URL(base).hostname;
+          if (host != new URL(home).hostname) {
+            redirHost = host;
+          }
+        } catch {} // gewollt: ungültige Adresse, dann bleibt es bei der Absender-Domain
         const links = [...html.matchAll(/<link\b[^>]*>/gi)].map(x => x[0]);
         const scored = [];
         for (const tag of links) {
@@ -1374,10 +1387,16 @@ class AvatarResolver {
         }
         scored.sort((a, b) => b.score - a.score);
         candidates.unshift(...scored.slice(0, 3).map(s => s.url));
+        if (redirHost) {
+          candidates.splice(scored.slice(0, 3).length, 0, `https://${redirHost}/apple-touch-icon.png`);
+        }
         break;
       }
     } catch (e) {
       debugLog("siteIcon", home, "Fehler", String(e));
+    }
+    if (redirHost) {
+      candidates.push(`https://${redirHost}/favicon.ico`);
     }
     candidates.push(`https://www.${org}/favicon.ico`, `https://${org}/favicon.ico`);
 

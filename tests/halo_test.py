@@ -9191,6 +9191,38 @@ def menu_checks(m, results):
         return ok, f"{res}"
     check("Menüleiste: View zeigt im Mail-Space „Layout“ (mit „Message Pane“, F8) und „Preview Lines“ nach „Folder List“, außerhalb von Mail ausgegraut", menubar_view_layout, results)
 
+    def menubar_message_pane_item():
+        # View › „Hide/Show Message Pane“ mit Kürzel ⌃⌘M bzw. Strg+M; der Text wechselt mit dem Zustand (kein Häkchen)
+        res = m.js(r"""
+          const open = async p => { p.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
+            const it = d.getElementById("mcViewMessagePane"); const r = { label: it?.getAttribute("label"), hidden: !!it?.hidden,
+              disabled: it?.getAttribute("disabled"), checked: it?.hasAttribute("checked") };
+            p.dispatchEvent(new w.Event("popuphiding", { bubbles: true })); return r; };
+          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const vp = d.getElementById("menu_View_Popup");
+          const out = {};
+          await toMail();
+          const key = d.getElementById(d.getElementById("mcViewMessagePane")?.getAttribute("key"));
+          out.key = key ? [key.getAttribute("key"), key.getAttribute("modifiers")] : null;
+          const a3 = d.getElementById("tabmail").currentAbout3Pane;
+          if (!a3.paneLayout.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await ruhig(300); }
+          out.shown = await open(vp);
+          w.goDoCommand("cmd_toggleMessagePane"); await ruhig(300);
+          out.hiddenPane = await open(vp);
+          w.goDoCommand("cmd_toggleMessagePane"); await ruhig(300);
+          await toCalendar();
+          out.cal = await open(vp);
+          await toMail();
+          if (inactive != null) tbm.setAttribute("inactive", inactive);
+          return out;""")
+        mac = sys.platform == "darwin"
+        ok = (res.get("key") == ["m", "accel,control" if mac else "accel"]
+              and res["shown"]["label"] == "Hide Message Pane" and not res["shown"]["hidden"] and res["shown"]["disabled"] != "true"
+              and not res["shown"]["checked"] and res["hiddenPane"]["label"] == "Show Message Pane"
+              and res["cal"]["disabled"] == "true")
+        return ok, f"{res}"
+    check("Menüleiste: View zeigt „Hide/Show Message Pane“ mit Kürzel ⌃⌘M bzw. Strg+M, Text wechselt, außerhalb von Mail ausgegraut", menubar_message_pane_item, results)
+
     def menubar_find_group():
         # Edit › Suchen-Gruppe: „Search…“ zeigt Thunderbirds Kürzel fürs Suchfeld (⌘K bzw. Strg+K) und führt wie das
         # Kürzel ins Suchfeld oben, ohne eine getrennte Suchansicht zu öffnen; „Find Previous“ steht mit Thunderbirds
@@ -14887,10 +14919,11 @@ def calendar_checks(m, results):
           const ids = ["mcViewTextBigger", "mcViewTextSmaller", "mcViewTextDefault"];
           const out = { menu: !!menu && menu.parentNode == view && !menu.hidden };
           if (!out.menu) return out;
-          // direkt nach „Actual Size“, getrennt durch einen Strich
+          // „Zoom“ (Inhalt) und „Interface Text Size“ (Oberfläche) als zwei Untermenüs hintereinander
           const vis = [...view.children].filter(e => !e.hidden);
           const at = vis.indexOf(menu);
-          out.order = [vis[at - 2]?.id, vis[at - 1]?.localName, menu.getAttribute("label")];
+          out.order = [vis[at - 1]?.id, menu.getAttribute("label")];
+          out.zoom = [...d.getElementById("mcViewZoomPopup").children].filter(e => !e.hidden).map(e => e.id);
           const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
           const look = async () => { popup.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(100);
             const st = ids.map(id => d.getElementById(id)?.getAttribute("disabled") == "true");
@@ -14936,7 +14969,8 @@ def calendar_checks(m, results):
         os_ = res.get("os") or 0
         want_scale = f"{math.floor((os_ + 1) / os_ * 1000 + 0.5) / 1000:g}" if os_ else None  # wie Math.round in fontScale()
         ok = (res.get("menu")
-              and res.get("order") == ["menu_fullZoomReset", "menuseparator", "Text Size"]
+              and res.get("order") == ["mcViewZoomMenu", "Interface Text Size"]
+              and res.get("zoom") == ["menu_fullZoomEnlarge", "menu_fullZoomReduce", "menu_fullZoomReset"]
               and res.get("items") == ["Bigger", "Smaller", "-", "Default Size"]
               and res.get("keys") == (["accel,alt++", "accel,alt+-", ""] if mac else ["", "", ""])
               and res.get("start", [None, None])[1] == [False, False, True]
@@ -14947,7 +14981,7 @@ def calendar_checks(m, results):
               and res.get("max") == [True, False, False] and res.get("min") == [False, True, False]
               and (not mac or res.get("keyPress") == [1, 0, -1]))
         return ok, f"{res}"
-    check("Menüleiste: „View → Text Size“ mit Bigger, Smaller und Default Size ändert die Textgröße der Oberfläche um je einen Schritt, setzt sie zurück und graut an den Grenzen aus (am Mac ⌥⌘+ und ⌥⌘−)", text_size_menu_check, results)
+    check("Menüleiste: „View → Zoom“ und „Interface Text Size“ als zwei Untermenüs, letzteres mit Bigger, Smaller und Default Size ändert die Textgröße der Oberfläche um je einen Schritt, setzt sie zurück und graut an den Grenzen aus (am Mac ⌥⌘+ und ⌥⌘−)", text_size_menu_check, results)
 
     check("Today-Pane: Klick oder Enter auf die Überschrift springt zum heutigen Tag, heute ganz oben, vergangene Termine des Monats blasser darüber; Titel und Wettersymbol nehmen Maus und Tooltip an statt der Fensterzeile", today_title_click, results)
 
@@ -14960,7 +14994,7 @@ def calendar_checks(m, results):
           Services.prefs.setBoolPref("extensions.mailcards.weather", true);
           // Kapsel wie jeder andere Tooltip (Designvorgaben Abschnitt 4 „Tooltip (alle)“): Abstände, Fläche, Rand, Rundung
           // und Schrift der offenen Quickinfo gegen einen gewöhnlichen Tooltip (aHTMLTooltip, Regel tooltip:not(#itemTooltip))
-          const FORM = ["paddingTop", "paddingBottom", "paddingLeft", "paddingRight", "backgroundColor", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "fontSize"];
+          const FORM = ["paddingTop", "paddingBottom", "paddingLeft", "paddingRight", "backgroundColor", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "fontSize", "maxWidth"];
           const form = el => { const cs = w.getComputedStyle(el); return Object.fromEntries(FORM.map(k => [k, cs[k]])); };
           const kapsel = el => { const t = el.firstElementChild; if (!t) return null; const a = el.getBoundingClientRect(), b = t.getBoundingClientRect();
             return { form: form(el), innen: [b.left - a.left, a.right - b.right, b.top - a.top, a.bottom - b.bottom].map(v => Math.round(v * 2) / 2) }; };
@@ -14997,6 +15031,8 @@ def calendar_checks(m, results):
         def kapsel_ok(shown):
             # Abstand Text bis Außenkante: 10 px Innenabstand + 0,5 px Rand seitlich (±1 px), oben und unten mindestens 4 px
             normal = res.get("normal")
+            if not normal or normal.get("maxWidth") != "300px":  # Höchstbreite 300 px, längerer Text bricht um
+                return False
             for t in shown or []:
                 k = t[2] if len(t) > 2 else None
                 if t[0] != "itemTooltip":
@@ -25308,6 +25344,26 @@ Neu
         return ok, f"{res}"
     check("Adressbuch: Anzahl im Listenkopf zählt nur Kontakte, keine Verteilerlisten", ab_count_without_lists, results)
 
+    def ab_footer_left():
+        # Fußzeile der Adressbuch-Seitenleiste („Total contacts …“): einzeilig, 11 px, Text links an x = 16
+        # (Teil von IaEAU, Variante B der Seitenleisten aller Spaces)
+        res = m.js(r"""
+          tm.openTab("addressBookTab", {});
+          const cw = await until(() => { const c = tm.currentTabInfo?.browser?.contentWindow; return c?.document?.getElementById("cardCount") && c; }, 8000);
+          const abTab = tm.currentTabInfo; await ruhig(600);
+          const el = cw.document.getElementById("cardCount"); const cs = cw.getComputedStyle(el);
+          if (!el.textContent.trim()) el.textContent = "Total contacts: 12";
+          const parent = el.parentElement.getBoundingClientRect(); const r = el.getBoundingClientRect();
+          const rg = cw.document.createRange(); rg.selectNodeContents(el); const t = rg.getBoundingClientRect();
+          const out = { size: cs.fontSize, align: cs.textAlign, padL: cs.paddingLeft, textLeft: Math.round(t.left - parent.left),
+                        lines: Math.round(t.height / (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3)) };
+          tm.closeTab(abTab);
+          return out;""")
+        ok = (res.get("size") == "11px" and res.get("align") in ("start", "left") and res.get("padL") == "16px"
+              and res.get("textLeft") == 16 and res.get("lines") == 1)
+        return ok, f"{res}"
+    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16", ab_footer_left, results)
+
     def ab_avatar_recycle():
         # Kontaktzeilen werden beim Scrollen wiederverwendet: lädt das Foto des
         # neuen Kontakts nicht, erscheinen seine Initialen (nicht die des vorigen)
@@ -32673,6 +32729,58 @@ Neu
             bad.append("Name rückt beim Laden")
         return not bad, f"{bad} {res}"
     check("Bereichsleiste: Webseite als fünfter Bereich – Leiste in der Farbe der Seite mit Kontrast für Zurück/Vor und Name (blau, weiß mit Haarlinie, dunkel), Name nur der Host, volle Adresse im Tooltip, kein Schloss, beim Laden eine feine Linie statt Kreisel", fifth_space_web_color, results)
+
+    def fifth_space_web_theme_color():
+        # Webseite als fünfter Bereich: meta theme-color der Seite hat Vorrang vor der Bildprobe (weiße Seite mit
+        # theme-color rot → rote Leiste mit weißem Namen; zwei theme-color mit media → die zu prefers-color-scheme passende)
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                metas = '<meta name="theme-color" content="#c0392b">'
+                if self.path == "/zwei":
+                    metas = ('<meta name="theme-color" media="(prefers-color-scheme: light)" content="#c0392b">'
+                             '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#112233">')
+                self.wfile.write(f'<!doctype html><meta charset="utf-8"><title>Halo {self.path[1:]}</title>{metas}'
+                                 f'<body style="margin:0;background:#ffffff"><h1>Halo</h1>'.encode())
+
+            def log_message(self, *a):
+                pass
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        P = "extensions.mailcards.fifthSpace"
+        base = f"http://127.0.0.1:{web.server_port}"
+        try:
+            res = m.js(r"""
+              w.resizeTo(1500, 900); await toMail(); await ruhig(400);
+              Services.prefs.setStringPref("extensions.mailcards.fifthSpaceUrl", "%s/meta");
+              Services.prefs.setStringPref("%s", "web"); await ruhig(500);
+              d.getElementById("chatButton").click();
+              const wt = await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1") && tm.currentTabInfo, "Webseiten-Tab", 8000);
+              const root = d.documentElement, band = () => d.getElementById("mcWebBand");
+              const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+              const go = async (path, title, want) => {
+                if (path) wt.browser.fixupAndLoadURIString("%s" + path, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+                await bis(() => wt.browser.contentTitle == title, title, 8000);
+                await until(() => root.hasAttribute("mc-web-color") && rgb(w.getComputedStyle(band()).backgroundColor).every((v, i) => Math.abs(v - want[i]) <= 6), 4000);
+                await ruhig(400);
+                return { bg: rgb(w.getComputedStyle(band()).backgroundColor), fg: rgb(w.getComputedStyle(wt.urlbar).color), color: root.hasAttribute("mc-web-color") }; };
+              return { meta: await go(null, "Halo meta", [192, 57, 43]), zwei: await go("/zwei", "Halo zwei", [192, 57, 43]) };""" % (base, P, base))
+        finally:
+            m.js(r"""
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              for (const p of ["%s", "extensions.mailcards.fifthSpaceUrl"]) Services.prefs.clearUserPref(p);
+              await toMail(); return true;""" % P)
+            web.shutdown()
+        near = lambda a, b: len(a) == 3 and all(abs(x - y) <= 6 for x, y in zip(a, b))
+        bad = [k for k in ("meta", "zwei") if not (res.get(k) or {}).get("color") or not near(res[k].get("bg", []), [192, 57, 43])
+               or not near(res[k].get("fg", []), [255, 255, 255])]
+        return not bad, f"{bad} {res}"
+    check("Bereichsleiste: Webseite als fünfter Bereich – meta theme-color der Seite hat Vorrang vor der Bildprobe (weiße Seite mit rotem theme-color → rote Leiste mit weißem Namen; bei mehreren die zu prefers-color-scheme passende)", fifth_space_web_theme_color, results)
 
     def fifth_space():
         # fünfter Bereich der Leiste: keiner (Chat weg, übrige Knöpfe gleich groß, Bereiche-Symbol mit fünf Feldern),

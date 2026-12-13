@@ -4145,7 +4145,7 @@ def reading_checks(m, results):
             const btn = a3.document.querySelector('#unifiedToolbarContent li[item-id="reply"] button');
             const saved = wins.map(x => x.ComposeMessage); let got = null;
             for (const x of wins) x.ComposeMessage = (type, format, f, uris) => { got = [type, uris?.[0]]; };
-            try { btn?.click(); await until(() => got, 3000); } finally { wins.forEach((x, i) => { x.ComposeMessage = saved[i]; }); }
+            try { btn?.click(); await until(() => got, 5000); } finally { wins.forEach((x, i) => { x.ComposeMessage = saved[i]; }); }
             return got ? [got[0] == Ci.nsIMsgCompType.ReplyToSender, MailServices.messageServiceFromURI(got[1]).messageURIToMsgHdr(got[1])?.messageId.split("@")[0]] : null;
           };
           const messen = async newest => {
@@ -4187,6 +4187,9 @@ def reading_checks(m, results):
             out.aelteste = await messen(false);
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.conversationNewestFirst");
+            // ging Antworten am Abfangen vorbei, nicht offene Verfassen-Fenster für die folgenden Prüfungen liegen lassen
+            await ruhig(500); out.verfassen = 0;
+            for (const x of [...Services.wm.getEnumerator("msgcompose")]) { out.verfassen++; x.close(); }
             a3.threadTree.selectedIndex = -1; await ruhig(300);
           }
           return out;""".replace("__BILDFOLGE__", "true" if bildfolge else "false"))

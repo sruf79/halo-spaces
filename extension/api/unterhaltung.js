@@ -645,6 +645,8 @@ class ConversationCards {
       root.removeAttribute("mc-standalone");
       // Klick in Kopf oder Anhänge wählt die Karte
       browserEl.contentDocument.addEventListener("click", () => this.select(card));
+      // Toolbar-Befehle bei Fokus in der Karte: auf die gewählte Karte (mailliste.js)
+      this.onCardWindow?.(cw);
       // eigenes Fenster: ohne Tab bzw. Fenster bliebe die Karte inaktiv
       // (Thunderbird zeichnet und markiert sie dann nicht)
       if (this.browser && !cw.tabOrWindow) {

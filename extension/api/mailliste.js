@@ -226,6 +226,35 @@ class EnhancerMailliste {
         delete cc.__mcConv;
       });
     }
+    // Liegt der Fokus in einer Mailansicht (Thunderbirds Ansicht unter den Karten
+    // oder eine Karte, nach Klick hinein), nimmt die Toolbar deren eigene
+    // Befehle: sie antworteten auf die in der Liste gewählte Mail. Auch dort
+    // auf die angeklickte bzw. neueste Karte lenken (Board Qywmk)
+    // (Karten verschwinden samt Mailansicht: nur Thunderbirds eigene Ansicht bekommt einen Restorer)
+    const hookMessageWindow = (cw, restore = true) => {
+      const mc = cw?.commandController;
+      if (!mc || mc.__mcConv) {
+        return;
+      }
+      const isOn = mc.isCommandEnabled, doIt = mc.doCommand;
+      mc.__mcConv = true;
+      const card = command => CONV_CMDS.has(command) && command != "cmd_replylist" && conv.threadTarget();
+      mc.isCommandEnabled = function (command, ...rest) {
+        return card(command) ? true : isOn.call(this, command, ...rest);
+      };
+      mc.doCommand = function (command, ...rest) {
+        const t = card(command);
+        return t ? self.cardAction({}, t, command) : doIt.call(this, command, ...rest);
+      };
+      if (restore) {
+        this.addWinRestorer(win, () => {
+          mc.isCommandEnabled = isOn;
+          mc.doCommand = doIt;
+          delete mc.__mcConv;
+        });
+      }
+    };
+    conv.onCardWindow = cw => hookMessageWindow(cw, false);
     const one = pane.displayMessage, many = pane.displayMessages;
     // Thunderbird leert die Leseansicht auch ohne displayMessage (Ordnerwechsel:
     // clearAll; Webseite: displayWebPage) – dann auch die Karten weg, sonst
@@ -250,6 +279,7 @@ class EnhancerMailliste {
         pane.classList.add("mc-conv-pending");
       }
       const result = one.call(this, uri);
+      hookMessageWindow(win.messageBrowser?.contentWindow);
       if (uri) {
         conv.show(conv.hdrFromURI(uri));
       }

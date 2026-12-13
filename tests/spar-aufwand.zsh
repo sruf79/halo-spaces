@@ -9,6 +9,9 @@
 #                                         nicht Tests/Betrieb/Ablauf/Doku/Store/Werbung/Release) im Status Todo mit gültiger Zeile, Aufwand ≤ SPAR_MAX_AUFWAND
 #                                         (tagesroutine.conf, Standard 4), Modell Sonnet und ohne Vermerk „Sparmodus-Automatik:
 #                                         gescheitert“. Die Bedingungen 1 bis 5 der Sparmodus-Runde prüft danach weiter der Agent.
+#   spar-aufwand.zsh gruppen-notiz [--trocken]  Gruppen der Häufung (~/halo-nacht/<heute>-haeufung.tsv, HALO_SPAR_HAEUFUNG): ganze Gruppe im selben Bereich, die in die Grenzen passt,
+#                                         steht in `waehlen` am Stück vorn; sonst stehen die passenden Mitglieder nebeneinander (nie weniger Kandidaten als ohne Häufung);
+#                                         `gruppen-notiz` setzt an zu große Todo-Mitglieder die Notiz „Rest der Gruppe <…> für Nachtlauf/Opus“ (board.sh notiz, einmal).
 #   spar-aufwand.zsh hochstufen <id> [<Grund>]  Sparmodus-Eintrag gescheitert (Grund steht in der Notiz): Aufwand + 2 (höchstens 10) über board.sh text, Notiz mit Vermerk
 #                                         „Sparmodus-Automatik: gescheitert“; der Eintrag wird nie wieder automatisch genommen.
 #                                         Zeilen mit Zusatz „ · wartet auf <Kennung>“ (offene Abhängigkeit) werden nie automatisch genommen.
@@ -35,25 +38,60 @@ vorrang_ids() {
   local d=${HALO_VORRANG:-${HALO_NACHT_DIR:-$HOME/halo-nacht}/vorrang.txt}
   grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' -e '^[[:space:]]*spar:' $d 2>/dev/null | awk '{print $1}'
 }
+# Gruppen der Häufung (Maintainer 13.12.2026 über director): Zeilen „gruppe“ der TSV von tests/haeufung.py → [{n, ids}]; fehlt die Datei: keine Gruppen
+haeufung_datei() { print -r -- ${HALO_SPAR_HAEUFUNG:-${HALO_NACHT_DIR:-$HOME/halo-nacht}/$(date +%F)-haeufung.tsv} }
+gruppen_json() {
+  local j
+  j=$(awk -F'\t' '$1 == "gruppe" { print $2 "\t" $6 }' $(haeufung_datei) 2>/dev/null \
+    | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {n: .[0], ids: (.[1] | split(","))})' 2>/dev/null)
+  print -r -- ${j:-[]}
+}
+# Kandidaten wie bisher (Bedingungen unverändert, nur die Reihenfolge ändert sich): eine ganze Gruppe im selben Bereich, die komplett
+# in die Grenzen passt (tier 0), geht am Stück vor; Teilgruppen und Einzelne (tier 1) wie bisher, Gruppenmitglieder nebeneinander.
+JQ_KAND='
+  def zeile: [(.body // "") | split("\n")[] | select(test($z))] | first;
+  def aufwand: zeile | capture("^Aufwand: (?<a>[0-9]+) · Modell: (?<m>[A-Za-z]+)");
+  def kand: ($v | split(" ") | map(select(. != ""))) as $vor
+    | [.items[] | select(.status == "Todo"
+        and (.title | test($app))
+        and ((.body // "") | contains($marke) | not)
+        and (zeile != null) and (zeile | test(" · wartet auf ") | not) and ((aufwand.a | tonumber) <= $g) and (aufwand.m == "Sonnet"))]
+    | map(. + {a: (aufwand.a | tonumber),
+               vr: (.id as $i | ($vor | index($i)) // 1000),
+               bug: (if .typ == "Bug" then 0 else 1 end),
+               ber: ((.title | split(":")[0]) as $b | (["Seitenleiste","Bausteine","Mail","Kalender","Adressbuch","Aufgaben","Einstellungen","Chat"] | index($b)))});
+  def gruppiert: . as $c | ($c | map(.id)) as $cid
+    | map(. + {g: (.id as $i | first($gr[] | select(.ids | index($i)) | .n) // null)}) as $cg
+    | $cg | map(. as $x
+        | (if $x.g then [$cg[] | select(.g == $x.g)] else [$x] end) as $m
+        | ((if $x.g then first($gr[] | select(.n == $x.g)) | .ids else [] end) | all(. as $i | $cid | index($i))) as $ganz
+        | $x + {gvr: ($m | map(.vr) | min), gbug: ($m | map(.bug) | min), gber: ($m | map(.ber) | min), gtitel: ($m | map(.title) | min),
+                tier: (if $x.g and $ganz and ($m | map(.ber) | unique | length) == 1 and $m[0].ber != null then 0 else 1 end)});
+'
 export_json() { if [[ -n $HALO_SPAR_BOARD ]]; then cat $HALO_SPAR_BOARD; else zsh $BOARD_SH export; fi }
 
 case $1 in
   (waehlen)
     n=${2:-20}; [[ $n == <-> ]] || { print -u2 "Aufruf: ${0:t} waehlen [<Anzahl>]"; exit 2 }
     g=$(grenze)
-    export_json | jq -r --argjson g $g --argjson n $n --arg marke $MARKE --arg z $ZEILE --arg app $APP --arg v "$(vorrang_ids | paste -sd' ' -)" '
-      def zeile: [(.body // "") | split("\n")[] | select(test($z))] | first;
-      def aufwand: zeile | capture("^Aufwand: (?<a>[0-9]+) · Modell: (?<m>[A-Za-z]+)");
-      ($v | split(" ") | map(select(. != ""))) as $vor
-      | [.items[] | select(.status == "Todo"
-          and (.title | test($app))
-          and ((.body // "") | contains($marke) | not)
-          and (zeile != null) and (zeile | test(" · wartet auf ") | not) and ((aufwand.a | tonumber) <= $g) and (aufwand.m == "Sonnet"))]
-      | map(. + {a: (aufwand.a | tonumber),
-                 vr: (.id as $i | ($vor | index($i)) // 1000),
-                 bug: (if .typ == "Bug" then 0 else 1 end),
-                 ber: ((.title | split(":")[0]) as $b | (["Seitenleiste","Bausteine","Mail","Kalender","Adressbuch","Aufgaben","Einstellungen","Chat"] | index($b)))})
-      | sort_by([.vr, .bug, .ber, .title])[:$n][] | "\(.id)\t\(.a)\t\(.title)"'
+    export_json | jq -r --argjson g $g --argjson n $n --arg marke $MARKE --arg z $ZEILE --arg app $APP --arg v "$(vorrang_ids | paste -sd' ' -)" \
+      --argjson gr "$(gruppen_json)" "$JQ_KAND"'
+      kand | gruppiert | sort_by([.gvr, .tier, .gbug, .gber, .gtitel, .g // "", .vr, .bug, .ber, .title])[:$n][] | "\(.id)\t\(.a)\t\(.title)"'
+    ;;
+  (gruppen-notiz)
+    # Gruppen der Häufung (Maintainer 13.12.2026 über director): zu große Todo-Einträge einer Gruppe, aus der der Sparmodus
+    # etwas nimmt, bekommen die Notiz „Rest der Gruppe …“ (einmal; --trocken gibt nur die Zeilen aus: <id><TAB><Notiztext>)
+    g=$(grenze)
+    export_json | jq -r --argjson g $g --arg marke $MARKE --arg z $ZEILE --arg app $APP --arg v "$(vorrang_ids | paste -sd' ' -)" \
+      --argjson gr "$(gruppen_json)" "$JQ_KAND"'
+      kand as $c | ($c | map(.id)) as $cid | [.items[]] as $alle
+      | [$gr[] | select(any(.ids[]; . as $i | $cid | index($i)))] | .[]
+      | . as $grp | ($grp.ids | map(select(. as $i | $cid | index($i) | not))) as $rest
+      | $alle[] | select(.id as $i | ($rest | index($i)) and .status == "Todo" and ((.body // "") | contains("Rest der Gruppe") | not))
+      | "\(.id)\t" + "Rest der Gruppe \($grp.n) (" + ($grp.ids | map(.[-5:]) | join(", ")) + ") für Nachtlauf/Opus: zu groß für den Sparmodus, die passenden Einträge der Gruppe nimmt er zusammen"' |
+    while IFS=$'\t' read -r id text; do
+      if [[ $2 == --trocken ]]; then print -r -- "$id"$'\t'"$text"; else zsh $BOARD_SH notiz $id "$text" >/dev/null && print -r -- "$id Notiz: Rest der Gruppe"; fi
+    done
     ;;
   (hochstufen)
     id=$2; [[ $id == PVTI_* ]] || { print -u2 "Aufruf: ${0:t} hochstufen <id>"; exit 2 }

@@ -8,7 +8,7 @@ cat > $T/board.sh <<'S'
 #!/bin/zsh
 print -r -- "$*" >> ${0:h}/aufrufe
 S
-export HALO_SPAR_BOARD_SH=$T/board.sh HALO_SPAR_BOARD=$T/b.json HALO_VORRANG=$T/vorrang.txt HALO_TAGESROUTINE_CONF=$T/leer.conf
+export HALO_SPAR_BOARD_SH=$T/board.sh HALO_SPAR_BOARD=$T/b.json HALO_VORRANG=$T/vorrang.txt HALO_TAGESROUTINE_CONF=$T/leer.conf HALO_SPAR_HAEUFUNG=$T/keine-haeufung.tsv   # (nie die echte Häufung von heute)
 unset SPAR_MAX_AUFWAND; : > $T/leer.conf
 e() { print -r -- "{\"id\":\"$1\",\"typ\":\"$2\",\"status\":\"$3\",\"title\":\"$4\",\"body\":\"$5\"}" }
 Z() { print -r -- "Text\\nAufwand: $1\\nRest" }
@@ -68,6 +68,44 @@ pruefe "nach Hochstufung mit Vermerk auch bei Grenze 10 nicht mehr gewählt" '[[
   e PVTI_d5 Feature Todo "Mail: Absenderbild: Rand schärfer" "$(Z '4 · Modell: Opus')"; print ']}' } > $T/d.json
 pruefe "Design-Eintrag (Absenderbild) mit Modell Sonnet wird gewählt" '[[ "$(HALO_SPAR_BOARD=$T/d.json ids)" == "PVTI_d4" ]]'
 pruefe "Gegenprobe: gleicher Eintrag mit Modell Opus wird nicht gewählt" '[[ "$(HALO_SPAR_BOARD=$T/d.json ids)" != *PVTI_d5* ]]'
+# Gruppen der Häufung (Maintainer 13.12.2026 über director): ganze Gruppe am Stück, Teilgruppe zusammen mit Notiz, sonst wie bisher
+: > $T/vorrang.txt
+{ print '{"items":['
+  e PVTI_ga1 Feature Todo "Mail: Gruppe a1" "$(Z '3 · Modell: Sonnet')"; print ,
+  e PVTI_ga2 Feature Todo "Mail: Gruppe a2" "$(Z '2 · Modell: Sonnet')"; print ,
+  e PVTI_gb1 Feature Todo "Mail: Einzel Fehler" "$(Z '1 · Modell: Sonnet')"; print ,
+  e PVTI_gc1 Feature Todo "Kalender: Teil c1" "$(Z '3 · Modell: Sonnet')"; print ,
+  e PVTI_gc2 Feature Todo "Kalender: Teil c2" "$(Z '2 · Modell: Sonnet')"; print ,
+  e PVTI_gc3 Feature Todo "Kalender: Teil c3 zu groß" "$(Z '8 · Modell: Opus')"; print ,
+  e PVTI_gd1 Feature "In Progress" "Kalender: Teil d1 in Arbeit" "$(Z '2 · Modell: Sonnet')"; print ,
+  e PVTI_gx1 Feature Todo "Chat: Einzel x" "$(Z '1 · Modell: Sonnet')"; print ,
+  e PVTI_gy1 Feature Todo "Adressbuch: quer y1" "$(Z '2 · Modell: Sonnet')"; print ,
+  e PVTI_gy2 Feature Todo "Chat: quer y2" "$(Z '2 · Modell: Sonnet')"
+  print ']}' } > $T/g.json
+H=$T/haeufung.tsv
+printf '# art\tgruppe\tzahl\n' > $H
+printf 'gruppe\tG1\t2\t0.5\t1\tPVTI_ga1,PVTI_ga2\tx\n' >> $H
+printf 'gruppe\tG2\t3\t1\t1\tPVTI_gc1,PVTI_gc2,PVTI_gc3\tx\n' >> $H
+printf 'gruppe\tG3\t2\t0.5\t1\tPVTI_gy1,PVTI_gy2\tx\n' >> $H
+gids() { HALO_SPAR_BOARD=$T/g.json HALO_SPAR_HAEUFUNG=${H1:-$H} zsh $S waehlen 20 | cut -f1 | paste -sd' ' - }
+alle="PVTI_ga1 PVTI_ga2 PVTI_gb1 PVTI_gc1 PVTI_gc2 PVTI_gx1 PVTI_gy1 PVTI_gy2"
+pruefe "ohne Häufung: Reihenfolge wie bisher (Bereich, Titel)" '[[ "$(H1=$T/fehlt.tsv gids)" == "PVTI_gb1 PVTI_ga1 PVTI_ga2 PVTI_gc1 PVTI_gc2 PVTI_gy1 PVTI_gx1 PVTI_gy2" ]]'
+pruefe "ganze Gruppe im selben Bereich (G1) steht am Stück vor dem Einzel-Fehler, danach unverändert" '[[ "$(gids)" == PVTI_ga1\ PVTI_ga2\ * ]]'
+pruefe "Gegenprobe Teilgruppe: G2 (ein Mitglied zu groß) nimmt c1 und c2 trotzdem, nebeneinander" '[[ "$(gids)" == *"PVTI_gc1 PVTI_gc2"* && "$(gids)" != *PVTI_gc3* ]]'
+pruefe "Gruppe über zwei Bereiche (G3) zählt nicht als ganze Gruppe, Mitglieder bleiben Kandidaten" '[[ "$(gids)" == *PVTI_gy1* && "$(gids)" == *PVTI_gy2* ]]'
+pruefe "nie weniger als ohne Häufung: gleiche Menge mit und ohne Häufung" '[[ "$(gids | tr " " "\n" | sort | paste -sd" " -)" == "$(H1=$T/fehlt.tsv gids | tr " " "\n" | sort | paste -sd" " -)" ]]'
+pruefe "Menge der Kandidaten ist genau die erwartete (8 Einträge)" '[[ "$(gids | tr " " "\n" | sort | paste -sd" " -)" == "$(print -r -- $alle | tr " " "\n" | sort | paste -sd" " -)" ]]'
+pruefe "keine Häufungsdatei: gleiche Ausgabe wie ohne (kein Fehler)" '[[ "$(H1=$T/fehlt.tsv gids)" == "$(H1=/dev/null gids)" ]]'
+# Notizen
+pruefe "gruppen-notiz --trocken: nur das zu große Todo-Mitglied (c3) von G2, nicht c1/c2, nicht G1" 'o=$(HALO_SPAR_BOARD=$T/g.json HALO_SPAR_HAEUFUNG=$H zsh $S gruppen-notiz --trocken); [[ $(print -r -- "$o" | wc -l | tr -d " ") == 1 && "$o" == PVTI_gc3$'"'"'\t'"'"'"Rest der Gruppe G2 (I_gc1, I_gc2, I_gc3) für Nachtlauf/Opus"* ]]'
+: > $T/aufrufe
+pruefe "gruppen-notiz schreibt über board.sh notiz an c3" 'HALO_SPAR_BOARD=$T/g.json HALO_SPAR_HAEUFUNG=$H zsh $S gruppen-notiz >/dev/null && [[ $(wc -l < $T/aufrufe | tr -d " ") == 1 ]] && grep -q "^notiz PVTI_gc3 Rest der Gruppe G2 " $T/aufrufe'
+print -r -- "$(jq -c '(.items[] | select(.id == "PVTI_gc3") | .body) += "\nRest der Gruppe G2 (schon)"' $T/g.json)" > $T/g2.json
+: > $T/aufrufe
+pruefe "Gegenprobe: schon vermerkter Rest bekommt keine zweite Notiz" 'HALO_SPAR_BOARD=$T/g2.json HALO_SPAR_HAEUFUNG=$H zsh $S gruppen-notiz >/dev/null; [[ ! -s $T/aufrufe ]]'
+pruefe "ohne Häufung keine Notiz" '[[ -z "$(HALO_SPAR_BOARD=$T/g.json HALO_SPAR_HAEUFUNG=$T/fehlt.tsv zsh $S gruppen-notiz --trocken)" ]]'
+printf 'gruppe\tG9\t2\t0.5\t1\tPVTI_gd1,PVTI_gc3\tx\n' > $T/h9.tsv
+pruefe "Gegenprobe: Gruppe, aus der nichts passt, nimmt der Sparmodus nicht (keine Notiz); gx1 bleibt Einzelkandidat" '[[ -z "$(HALO_SPAR_BOARD=$T/g.json HALO_SPAR_HAEUFUNG=$T/h9.tsv zsh $S gruppen-notiz --trocken)" ]] && [[ "$(H1=$T/h9.tsv gids)" == *PVTI_gx1* ]]'
 # Wortlaut der Regel im Auftrag: Sparmodus Punkt 5 erlaubt Design mit Sonnet, die alte Sperre ist weg
 A=$HIER/tagesroutine-auftrag.md
 pruefe "Auftrag: Sparmodus Punkt 5 erlaubt Design-Eintrag mit festem Soll und Modell Sonnet" 'grep -q "Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt" $A'

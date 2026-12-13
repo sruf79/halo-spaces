@@ -35978,8 +35978,8 @@ Neu
                 bad.append(f"{k}: Ebenen bis {r.get('layRight')} px in der Seitenleiste")
             # H8: innen leer, Rand in der Spacefarbe, außen kein farbiges Licht (Farbanteil zur Spacefarbe; der neutrale
             # Kontaktschatten der Kachel, unter Linux/Windows 252 statt 254, ist kein farbiges Licht)
-            # Glas (Maintainer 13.12.2026): die Fläche trägt einen neutralen Verlauf, leer heißt darum ohne Färbung (Buntheit
-            # OKLab a/b zum Grund unter 1) und nicht dunkler als das Glas (Farbabstand unter 3); der Rand oben so farbig wie
+            # Glas (Maintainer 13.12.2026): die Fläche trägt einen neutralen Verlauf (dunkel oben sichtbar heller), leer heißt
+            # darum ohne Färbung (Buntheit OKLab a/b zum Grund unter 1, Helligkeit zählt nicht); der Rand oben so farbig wie
             # seitlich (Farbanteil zur Spacefarbe oben mindestens 80 % von seitlich)
             for t in r.get("idle", []):
                 leer = (de(t["inn"], t["bg"]), de(t["mid"], t["bg"]))
@@ -35989,7 +35989,7 @@ Neu
                 ts, to_ = tint(t["rim"], t["bg"], t["c"]), tint(t["rimTop"], t["bg"], t["c"])
                 werte.setdefault("h8", {}).setdefault(t["id"], (round(rand, 1), round(max(leer), 2), round(bunt, 2), round(aussen, 2),
                                                                  round(to_ / ts, 2) if ts else None))
-                if bunt >= 1 or max(leer) >= 3:
+                if bunt >= 1:
                     bad.append(f"{k}/{t['id']}: Fläche nicht leer ({round(max(leer), 2)}, bunt {round(bunt, 2)})")
                 if ts > 1 and to_ < 0.8 * ts:
                     bad.append(f"{k}/{t['id']}: Rand oben blasser als seitlich ({round(to_, 1)} gegen {round(ts, 1)})")
@@ -36004,11 +36004,12 @@ Neu
             L = lambda p: 0.2126 * f(p[0] / 255) + 0.7152 * f(p[1] / 255) + 0.0722 * f(p[2] / 255)
             x, y = sorted((L(a), L(b)))
             return (y + 0.05) / (x + 0.05)
+        bunt_ = lambda p, g: 100 * math.dist(lab(p)[1:], lab(g)[1:])
         abn, aktiv = {}, {}
         for k, r in out.items():
             if r and not k.startswith(("aus", "float-")) and not k.endswith("-niedrig") and r.get("idle"):
                 g = r["idle"][0]["bg"]
-                aktiv[r["id"]] = sum(de(p, g) for p in trip(r["actRow"]))
+                aktiv[r["id"]] = (sum(de(p, g) for p in trip(r["actRow"])), sum(bunt_(p, g) for p in trip(r["actRow"])))
         for k, r in out.items():
             if not r or k.startswith("aus") or k.endswith("-niedrig"):
                 continue
@@ -36017,10 +36018,14 @@ Neu
                 if key in abn:
                     continue
                 inaktiv = sum(de(p, t["bg"]) for p in trip(t["row"]))
-                abn[key] = {"rand": round(de(t["rim"], t["bg"]), 2), "randOben": round(de(t["rimTop"], t["bg"]), 2),
+                inaktivB = sum(bunt_(p, t["bg"]) for p in trip(t["row"]))
+                abn[key] = {"rand": round(de(t["rim"], t["bg"]), 2), "randGlas": round(de(t["rim"], t["inn"]), 2),
+                            "randOben": round(de(t["rimTop"], t["bg"]), 2), "glasOben": round(de(t["mid"], t["bg"]), 2),
+                            "glasMitte": round(de(t["inn"], t["bg"]), 2),
+                            "aktivMalFarbe": round(aktiv[t["id"]][1] / inaktivB, 1) if t["id"] in aktiv and inaktivB else None,
                             "lichtkante": round(100 * (lab(t["top"])[0] - lab(t["top2"])[0]), 2),
                             "kontakt": round(de(t["below"], t["gap"]), 2),
-                            "aktivMal": round(aktiv[t["id"]] / inaktiv, 1) if t["id"] in aktiv and inaktiv else None,
+                            "aktivMal": round(aktiv[t["id"]][0] / inaktiv, 1) if t["id"] in aktiv and inaktiv else None,
                             "symbol": round(kontrast(t["icon"], t["bg"]), 2)}
         print(f"H8-ABNAHME dunkel={dark} {json.dumps(abn, sort_keys=True)}", flush=True)
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"

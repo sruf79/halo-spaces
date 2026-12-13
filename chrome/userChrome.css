@@ -4503,14 +4503,16 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    lichtintensität der seitenleiste bei jeder kachel insgesamt gleich bleibt“, „lichtkegel fällt zwar weg aber farbiges
    licht als gestalterisches design-element bleibt.“; Hell-Abgleich Fassung 5, 6.12.2026: „ja die fassung 5 passt!
    bitte auch nicht auf die schwebende sidebar vergessen“; Kegel 12 % ohne Neigung mit Ausgleich, 10.12.2026: „ja“).
-   Schiene: Lichtlinie an der Kante Kachelspalte/Seitenleiste über die ganze Höhe, Spitze neben der aktiven Kachel
-   (44 px, je 164 px Auslauf), Neonkern und Glanz über der Spitze, farbiger Schatten der Kachelspalte statt des grauen,
-   auf Höhe der Spitze auch nach innen gespiegelt. Hell mit „tiefem Schein“ (dieselbe Farbe etwas dunkler bei gleicher
+   Schiene: Lichtlinie an der Kante Kachelspalte/Seitenleiste nur neben der aktiven Kachel (Maintainer 13.12.2026:
+   „variante 1 passt“): Spitze 44 px, Auslauf bis 4 px hinter die Kante der Kachel (mindestens 12 px), Neonkern und
+   Glanz über der Spitze, farbiger Schatten der Kachelspalte statt des grauen, auf Höhe der Spitze auch nach innen
+   gespiegelt; alle farbigen Ebenen mit demselben Längsprofil. Darüber und darunter neutral wie mit Schalter aus (Linie
+   der Leiste, grauer Schatten), mit dem umgekehrten Profil überblendet. Hell mit „tiefem Schein“ (dieselbe Farbe etwas dunkler bei gleicher
    Sättigung, feste Werte --c-tief je Kachel), Linie, Grund und Schiene ×1,42, Schatten und Schein ×0,72, Glanz ×1,05;
    der Kern hell in der vollen Spacefarbe, dunkel Weiß mit 35 % Spacefarbe. Kegel: Kern 120 × 113 px am linken Rand
    der Seitenleiste, Hauptlicht 230 × 219 px, Mitte 80 px vom Rand, genau auf der Mitte der Spitze, Stärke 12 %
    (Einstellungen 7,3 % hell, 6,7 % dunkel); am Fensterrand läuft er auf der anderen Seite länger aus. Einstellungen
-   (mc-glow="hauch"): alle Space-Farben dicht um die Spitze. Lage, Profil und Farben setzt implementation.js (mc-glow);
+   (mc-glow="hauch"): Schiene mit allen Space-Farben nur entlang der Einstellungs-Kachel, Kegel dicht um die Spitze. Lage, Profil und Farben setzt implementation.js (mc-glow);
    hier nur Anstrich und Stärken. Eingeblendet und schwebend gleich */
 :root {
   --mt-glow-g: 12%;
@@ -4723,11 +4725,15 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 
 :root {
   --mt-tiles-shadow-b6: 0 0 0 transparent;
+  /* (neutrale Kante außerhalb der Farbe: der äußere Teil von --mt-tiles-shadow, die helle Innenkante dunkel bleibt an
+     der Leiste) */
+  --mt-tiles-shadow-neutral: var(--mt-tiles-shadow);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --mt-tiles-shadow-b6: inset -1px 0 0 rgba(255, 255, 255, 0.06);
+    --mt-tiles-shadow-neutral: 2px 0 8px rgba(0, 0, 0, 0.25);
   }
 }
 
@@ -4774,12 +4780,34 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   mask-composite: intersect;
 }
 
-/* farbiger Schatten nach außen über die ganze Höhe */
+/* grauer Schatten der Kachelspalte außerhalb der Farbe (umgekehrtes Profil): eine Fläche über Leiste und 16 px
+   Seitenleiste, darin die Kachelspalte mit ihrem Schatten wie mit Schalter aus; die Linie ist die der Leiste
+   (border-inline-end), die unter der Farbe durchgeht */
+#spacesToolbar[mc-glow] > .mc-b6 > .mc-b6-neutral {
+  left: 0;
+  width: 105px;
+  background: none;
+  opacity: 1;
+  mask-image: var(--mt-b6-prof-inv);
+}
+
+#spacesToolbar[mc-glow] > .mc-b6 > .mc-b6-neutral::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 89px;
+  box-shadow: var(--mt-tiles-shadow-neutral);
+}
+
+/* farbiger Schatten nach außen, mit dem Profil */
 #spacesToolbar[mc-glow] > .mc-b6 > .mc-b6-schatten {
   left: 89px;
   width: 8px;
   --mt-b6-a: 1;
-  mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--mt-b6-schatten-0)) 0, rgba(0, 0, 0, var(--mt-b6-schatten-3)) 2.67px, transparent 8px);
+  mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--mt-b6-schatten-0)) 0, rgba(0, 0, 0, var(--mt-b6-schatten-3)) 2.67px, transparent 8px), var(--mt-b6-prof);
+  mask-composite: intersect;
 }
 
 /* Schein außen 5 px, mit dem Profil */
@@ -4791,11 +4819,12 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   mask-composite: intersect;
 }
 
-/* Grundlinie über die ganze Höhe */
+/* Grundlinie, mit dem Profil */
 #spacesToolbar[mc-glow] > .mc-b6 > .mc-b6-grund {
   left: 88px;
   width: 1px;
   --mt-b6-a: var(--mt-b6-grund);
+  mask-image: var(--mt-b6-prof);
 }
 
 /* Lichtlinie 1,5 px mit dem Profil */
@@ -4806,7 +4835,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   mask-image: var(--mt-b6-prof);
 }
 
-/* Glanz 10 px mittig auf der Linie und Neonkern, beide 92 px mit 34 px weichem Auslauf */
+/* Glanz 10 px mittig auf der Linie und Neonkern, beide 92 px mit 34 px weichem Auslauf, dazu das Längsprofil
+   (--mt-b6-prof-kern: dasselbe Profil in der Lage der Ebene), damit sie nicht über die Farbe hinausreichen */
 #spacesToolbar[mc-glow] > .mc-b6 > :is(.mc-b6-glanz, .mc-b6-kern) {
   top: var(--mt-b6-top);
   bottom: auto;
@@ -4819,7 +4849,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   background: var(--mt-b6-glow);
   --mt-b6-a: var(--mt-b6-glanz);
   mask-image: linear-gradient(to right, transparent, rgba(0, 0, 0, var(--mt-b6-glanz-rand)) 25%, rgba(0, 0, 0, var(--mt-b6-glanz-mitte)) 50%, rgba(0, 0, 0, var(--mt-b6-glanz-rand)) 75%, transparent),
-    linear-gradient(transparent, rgba(0, 0, 0, 0.08) 6px, rgba(0, 0, 0, 0.3) 13px, rgba(0, 0, 0, 0.62) 20px, rgba(0, 0, 0, 0.88) 27px, #000 34px, #000 calc(100% - 34px), rgba(0, 0, 0, 0.88) calc(100% - 27px), rgba(0, 0, 0, 0.62) calc(100% - 20px), rgba(0, 0, 0, 0.3) calc(100% - 13px), rgba(0, 0, 0, 0.08) calc(100% - 6px), transparent);
+    linear-gradient(transparent, rgba(0, 0, 0, 0.08) 6px, rgba(0, 0, 0, 0.3) 13px, rgba(0, 0, 0, 0.62) 20px, rgba(0, 0, 0, 0.88) 27px, #000 34px, #000 calc(100% - 34px), rgba(0, 0, 0, 0.88) calc(100% - 27px), rgba(0, 0, 0, 0.62) calc(100% - 20px), rgba(0, 0, 0, 0.3) calc(100% - 13px), rgba(0, 0, 0, 0.08) calc(100% - 6px), transparent),
+    var(--mt-b6-prof-kern);
   mask-composite: intersect;
 }
 
@@ -4828,7 +4859,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   width: 1.5px;
   background: var(--mt-b6-core);
   --mt-b6-a: var(--mt-b6-kern);
-  mask-image: linear-gradient(transparent, rgba(0, 0, 0, 0.08) 6px, rgba(0, 0, 0, 0.3) 13px, rgba(0, 0, 0, 0.62) 20px, rgba(0, 0, 0, 0.88) 27px, #000 34px, #000 calc(100% - 34px), rgba(0, 0, 0, 0.88) calc(100% - 27px), rgba(0, 0, 0, 0.62) calc(100% - 20px), rgba(0, 0, 0, 0.3) calc(100% - 13px), rgba(0, 0, 0, 0.08) calc(100% - 6px), transparent);
+  mask-image: linear-gradient(transparent, rgba(0, 0, 0, 0.08) 6px, rgba(0, 0, 0, 0.3) 13px, rgba(0, 0, 0, 0.62) 20px, rgba(0, 0, 0, 0.88) 27px, #000 34px, #000 calc(100% - 34px), rgba(0, 0, 0, 0.88) calc(100% - 27px), rgba(0, 0, 0, 0.62) calc(100% - 20px), rgba(0, 0, 0, 0.3) calc(100% - 13px), rgba(0, 0, 0, 0.08) calc(100% - 6px), transparent),
+    var(--mt-b6-prof-kern);
+  mask-composite: intersect;
 }
 
 #unifiedToolbar {

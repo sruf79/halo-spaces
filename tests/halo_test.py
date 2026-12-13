@@ -35843,8 +35843,13 @@ Neu
           rimTop: px(r.left + r.width / 2, r.top + 1), top2: px(r.left + r.width / 2, r.top + 3),
           below: px(r.left + r.width / 2, Math.round(r.bottom)), gap: px(r.left + r.width / 2, Math.round(r.bottom) + 3),
           row: rowAt(r, r.top + 8), icon: farbe(getComputedStyle(e).color) }; });
-      const lay = [...bar.querySelectorAll(":scope > .mc-b6 > div")].map(e => e.getBoundingClientRect())
+      // (die neutrale Kante, grauer Schatten wie mit Schalter aus, ist kein farbiges Licht und zählt für (c) nicht)
+      const lay = [...bar.querySelectorAll(":scope > .mc-b6 > div:not(.mc-b6-neutral)")].map(e => e.getBoundingClientRect())
         .filter(r => r.width > 0 && r.height > 0);
+      // Schiene nur neben der aktiven Kachel farbig (13.12.2026): neben der Mitte jeder passiven Kachel die Kante (86–88 px)
+      // und der Grund der Leiste links der Kacheln (4 px) auf derselben Höhe
+      const passiv = all.filter(e => e != tile).map(e => { const r = e.getBoundingClientRect(), m = Math.round(r.top + r.height / 2);
+        return { id: e.id, y: m - t0, kante: [86, 87, 88].map(o => px(br.left + o, m)), bg: px(br.left + 4, m) }; });
       const shot = HALO_SHOT ? (() => { const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
         c2.width = 340; c2.height = hh; c2.getContext("2d").drawImage(bm, Math.max(0, Math.floor(br.left) - 3), t0, 340, hh, 0, 0, 340, hh);
         return c2.toDataURL("image/png").split(",")[1]; })() : null;
@@ -35852,7 +35857,7 @@ Neu
         cy: Math.round(cy - t0), glowY: parseFloat(bar.style.getPropertyValue("--mt-glow-y")) || null,
         line: col(br.left + 88), side: [89, 90, 91, 92, 93, 94, 95, 96].flatMap(o => col(br.left + o)),
         ringL: px(tr.left - 3, cy), gap: px(tr.left - 1, cy), edge: px(tr.left + 0.5, cy), face: px(tr.left + 6, cy), bg: px(tr.left - 12, cy),
-        actRow: rowAt(tr, tr.top + 8), idle, layRight: lay.length ? Math.round(Math.max(...lay.map(r => r.right)) - (br.left + 89)) : null, shot };"""
+        actRow: rowAt(tr, tr.top + 8), idle, passiv, layRight: lay.length ? Math.round(Math.max(...lay.map(r => r.right)) - (br.left + 89)) : null, shot };"""
 
     def sidebar_b6():
         # Lichtschiene B6 (Maintainer 6.12.2026: „ok variante b6 machen wir, solange dann die lichtintensität der seitenleiste
@@ -35976,6 +35981,22 @@ Neu
             # (c) keine Ebene weiter als 8 px in die Seitenleiste
             if r.get("layRight") is None or r["layRight"] > 8:
                 bad.append(f"{k}: Ebenen bis {r.get('layRight')} px in der Seitenleiste")
+            # Schiene nur neben der aktiven Kachel farbig (Maintainer 13.12.2026: „variante 1 passt“, Board …O6lHg): neben der
+            # Mitte jeder passiven Kachel keine Space-Farbe an der Kante (Buntheit OKLab a/b gegen den Grund der Leiste unter 1,
+            # auch bei den Einstellungen und schwebend) und eingeblendet die Linie wie mit Schalter aus (Farbabstand unter 1,5)
+            ref_ = out.get("aus-niedrig" if k.endswith("-niedrig") else "aus") or {}
+            pv = r.get("passiv") or []
+            if len(pv) < 4:
+                bad.append(f"{k}: zu wenige passive Kacheln ({len(pv)})")
+            for t in pv:
+                bunt_k = max(100 * math.dist(lab(p)[1:], lab(t["bg"])[1:]) for p in t["kante"])
+                werte.setdefault("passiv", {}).setdefault(k, {})[t["id"]] = round(bunt_k, 2)
+                if bunt_k >= 1:
+                    bad.append(f"{k}/{t['id']}: Space-Farbe an der Kante neben der passiven Kachel (bunt {round(bunt_k, 2)})")
+                if not k.startswith("float-") and ref_.get("line") and r.get("h") == ref_.get("h") and 0 <= t["y"] < ref_["h"]:
+                    d_aus = de(r["line"][3 * t["y"]:3 * t["y"] + 3], ref_["line"][3 * t["y"]:3 * t["y"] + 3])
+                    if d_aus >= 1.5:
+                        bad.append(f"{k}/{t['id']}: Linie neben der passiven Kachel nicht neutral ({round(d_aus, 2)} gegen Schalter aus)")
             # H8: innen leer, Rand in der Spacefarbe, außen kein farbiges Licht (Farbanteil zur Spacefarbe; der neutrale
             # Kontaktschatten der Kachel, unter Linux/Windows 252 statt 254, ist kein farbiges Licht)
             # Glas (Maintainer 13.12.2026): die Fläche trägt einen neutralen Verlauf (dunkel oben sichtbar heller), leer heißt
@@ -36034,7 +36055,8 @@ Neu
                 bad.append(f"{key}: aktive Kachel nur {v['aktivMal']}-mal so stark wie inaktiv (d, mindestens 8)")
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: Lichtschiene B6 und Kegel – gleiche Lichtmenge je Kachel und Farbe (±5 %, zwei Fensterhöhen), Spitze auf "
-          "Höhe der Kachel, nicht weiter als 8 px in der Seitenleiste, schwebend wie eingeblendet, Schalter aus ohne Hof; inaktive "
+          "Höhe der Kachel, nicht weiter als 8 px in der Seitenleiste, Farbe nur neben der aktiven Kachel (neben den passiven neutral "
+          "wie Schalter aus), schwebend wie eingeblendet, Schalter aus ohne Hof; inaktive "
           "Kacheln H8 innen leer (Glas ohne Färbung), Rand in der Spacefarbe, oben so farbig wie seitlich, außen ohne farbiges Licht", sidebar_b6, results)
 
     def sidebar_drag_button():

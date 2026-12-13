@@ -617,9 +617,13 @@ class ConversationCards {
         if (!inner) {
           return;
         }
-        // Kopf, Anhänge … (alles außer dem Mailtext) plus die volle Höhe des Mailtexts
+        // Kopf, Anhänge … (alles außer dem Mailtext) plus die volle Höhe des Mailtexts.
+        // scrollHeight ist nie kleiner als die sichtbare Fläche: war die Karte einmal
+        // zu hoch (frühe Messung), blieb sie es (Leerraum unter der Mail, Board
+        // Qywmk) – nur bei echtem Überlauf nehmen, sonst die Höhe des Inhalts
         const rest = cdoc.documentElement.scrollHeight - mp.getBoundingClientRect().height;
-        const height = Math.ceil(rest + Math.max(inner.scrollHeight, inner.offsetHeight)) + 2;
+        const body = inner.scrollHeight > inner.clientHeight + 1 ? inner.scrollHeight : inner.offsetHeight;
+        const height = Math.ceil(rest + body) + 2;
         if (Math.abs(parseFloat(browserEl.style.height || 0) - height) > 1) {
           browserEl.style.height = `${height}px`;
         }

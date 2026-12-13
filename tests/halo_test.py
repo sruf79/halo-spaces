@@ -32635,12 +32635,13 @@ Neu
             const cs = w.getComputedStyle(b), after = w.getComputedStyle(b, "::after");
             const ob = w.getComputedStyle(other).backgroundColor;
             const os = w.getComputedStyle(other).boxShadow;
-            InspectorUtils.addPseudoClassLock(other, ":hover"); const hov = w.getComputedStyle(other).backgroundColor, hs = w.getComputedStyle(other).boxShadow; InspectorUtils.removePseudoClassLock(other, ":hover");
+            const oi = w.getComputedStyle(other).backgroundImage;
+            InspectorUtils.addPseudoClassLock(other, ":hover"); const hov = w.getComputedStyle(other).backgroundColor, hs = w.getComputedStyle(other).boxShadow, hi = w.getComputedStyle(other).backgroundImage; InspectorUtils.removePseudoClassLock(other, ":hover");
             out[name] = { bg: pct(cs.backgroundColor), grad: (cs.backgroundImage.match(/linear-gradient/g) || []).length, shadow: cs.boxShadow, icon: (/icons\/([\w-]+-fill)\.svg/.exec(w.getComputedStyle(b.querySelector("img")).maskImage) || [])[1] || null,
                           fill: w.getComputedStyle(b.querySelector("img")).maskImage.includes("-fill.svg"),
                           chevron: after.content != "none" && after.width != "auto", tile: Math.round(b.getBoundingClientRect().width),
                           z: cs.zIndex,
-                          other: { bg: pct(ob), hover: pct(hov), fill: w.getComputedStyle(other.querySelector("img")).maskImage.includes("-fill.svg"), shadow: os, hoverShadow: hs } };
+                          other: { bg: pct(ob), hover: pct(hov), fill: w.getComputedStyle(other.querySelector("img")).maskImage.includes("-fill.svg"), shadow: os, hoverShadow: hs, img: oi, hoverImg: hi } };
           }
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           await toMail();
@@ -32653,14 +32654,19 @@ Neu
         # inaktive Kacheln leise plastisch (Variante A, Maintainer 23.11.2026: „ja variante a passt“): Lichtkante oben (Weiß 70 % / 9 %),
         # feine Kante und Kontaktschatten, beim Überfahren unverändert; die aktive Kachel liegt über den Nachbarn (z-index 1)
         # (inaktive Kacheln H8, Maintainer 6.12.2026: Fläche leer, weiche Röhre nach innen 3 px und 5 px, Lichtkante oben, Kontaktschatten)
+        # (Glas und Kontaktschatten wie die Kapseln, Maintainer 12. und 13.12.2026: hell Verlauf Weiß bis 30 %, unten Schwarz
+        # 4,5 %, Kante 0 0,5 px 0 0,5 px; dunkel Weiß 6 % oben, unten Schwarz 10 %, Lichtkante Weiß 12 %; beim Überfahren gleich)
+        glas = lambda o: o["img"].count("linear-gradient") == 1 and o["img"] == o["hoverImg"] and (
+            ("rgba(0, 0, 0, 0.1) 100%" in o["img"] or "rgba(0, 0, 0, 0.1))" in o["img"]) and "rgba(255, 255, 255, 0.12) 0px 1px 0px 0px inset" in o["shadow"]
+            if dark else "0.045" in o["img"] and "rgba(0, 0, 0, 0.1) 0px 0.5px 0px 0.5px" in o["shadow"] and "rgba(0, 0, 0, 0.07) 0px 1px 1px 0px" in o["shadow"])
         roehre = lambda sh: all(t in sh for t in ("0px 0px 3px 0px inset", "0px 0px 5px 0px inset", "0px 1px 0px 0px inset")) and "0px 1px 1" in sh.replace("0px 1px 2px", "0px 1px 1")
         ok = all(v["bg"] == (42 if dark else 54) and v["grad"] == 2 and "2px 4px" in v["shadow"] and "inset" in v["shadow"] and "6px 0px 12px -4px" in v["shadow"]
                  and v["icon"] == icons[k] and v["fill"] and not v["chevron"] and v["tile"] == 48 and v["z"] == "1"
                  and v["other"]["bg"] == v["other"]["hover"] == 0 and not v["other"]["fill"]
-                 and roehre(v["other"]["shadow"])
+                 and roehre(v["other"]["shadow"]) and glas(v["other"])
                  and v["other"]["hoverShadow"] == v["other"]["shadow"] for k, v in res.items())
         return ok, f"{res}"
-    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante, kurzem Schatten und Lichthof statt Chevron, inaktive Kacheln H8 leer mit Röhre nach innen, leise plastisch (Lichtkante, Kontaktschatten), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
+    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante, kurzem Schatten und Lichthof statt Chevron, inaktive Kacheln H8 leer mit Röhre nach innen und Glas, leise plastisch (Lichtkante, Kontaktschatten wie die Kapseln), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
 
     def fifth_space_web_bar():
         # fünfter Bereich als Webseite: Zurück/Vor und Adresse stehen oben in der Toolbar-Zeile wie beim Chat, die Seite
@@ -35700,7 +35706,14 @@ Neu
             if not r:
                 bad.append(k); continue
             a = {n: alpha(r[n], r["bg"], r["c"]) for n in ("faceL", "faceR", "faceT", "faceB", "edgeL", "edgeR")}
-            a["idle"] = alpha(r["idle"], r["obg"], r["oc"])
+            # (inaktive Kachel mit Glas, Maintainer 13.12.2026: neutraler Verlauf von oben nach unten; gezählt wird nur der
+            # Farbanteil in Richtung der Spacefarbe ohne den grauen Anteil, die graue Einstellungs-Kachel hat keinen)
+            def alpha_farbe(p, bg, c):
+                v = [k - b for b, k in zip(bg, c)]; q = [x - b for x, b in zip(p, bg)]
+                v = [x - sum(v) / 3 for x in v]; q = [x - sum(q) / 3 for x in q]
+                den = sum(x * x for x in v)
+                return round(sum(x * y for x, y in zip(q, v)) / den, 3) if den >= 300 else 0
+            a["idle"] = alpha_farbe(r["idle"], r["obg"], r["oc"])
             werte[k] = a
             # (Variante A, 20.11.2026: dunkel 42 % links bis rund 49 % rechts, gemessen ~42 / ~47 %; hell 54 %, mit Verlauf in der Mitte ~56 %)
             want_l, want_r = (0.42, 0.47) if dark else (0.56, 0.56)
@@ -35817,12 +35830,19 @@ Neu
       const sw = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
       const hex = e => { sw.fillStyle = getComputedStyle(e).getPropertyValue("--c").trim(); sw.fillRect(0, 0, 1, 1); return [...sw.getImageData(0, 0, 1, 1).data].slice(0, 3); };
       const cy = tr.top + tr.height / 2;
+      const farbe = v => { sw.clearRect(0, 0, 1, 1); sw.fillStyle = v; sw.fillRect(0, 0, 1, 1); return [...sw.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const rowAt = (r, yy) => { const a = ctx.getImageData(Math.floor(r.left), Math.floor(yy), Math.round(r.width), 1).data, o = [];
+        for (let i = 0; i < a.length; i += 4) o.push(a[i], a[i + 1], a[i + 2]); return o; };
       const all = [...bar.querySelectorAll(".spaces-toolbar-button")].filter(e => e.getBoundingClientRect().height > 0);
       const ci = all.indexOf(tile);
       // inaktive Kacheln, die nicht neben der aktiven liegen (deren Hof fällt sonst auf den Rand)
       const idle = all.filter((e, i) => Math.abs(i - ci) > 1).map(e => { const r = e.getBoundingClientRect(), m = r.top + r.height / 2;
         return { id: e.id, c: hex(e), rim: px(r.left + 1, m), inn: px(r.left + 8, m), mid: px(r.left + 8, r.top + 8), out: px(r.left - 2, m),
-          bg: px(r.left - 10, m), top: px(r.left + r.width / 2, r.top + 0.5), above: px(r.left + r.width / 2, r.top - 3) }; });
+          bg: px(r.left - 10, m), top: px(r.left + r.width / 2, r.top + 0.5), above: px(r.left + r.width / 2, r.top - 3),
+          // (Glas, 13.12.2026: Rand oben so farbig wie seitlich, Plastik Element für Element, Lichtmenge und Symbol)
+          rimTop: px(r.left + r.width / 2, r.top + 1), top2: px(r.left + r.width / 2, r.top + 3),
+          below: px(r.left + r.width / 2, Math.round(r.bottom)), gap: px(r.left + r.width / 2, Math.round(r.bottom) + 3),
+          row: rowAt(r, r.top + 8), icon: farbe(getComputedStyle(e).color) }; });
       const lay = [...bar.querySelectorAll(":scope > .mc-b6 > div")].map(e => e.getBoundingClientRect())
         .filter(r => r.width > 0 && r.height > 0);
       const shot = HALO_SHOT ? (() => { const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
@@ -35832,7 +35852,7 @@ Neu
         cy: Math.round(cy - t0), glowY: parseFloat(bar.style.getPropertyValue("--mt-glow-y")) || null,
         line: col(br.left + 88), side: [89, 90, 91, 92, 93, 94, 95, 96].flatMap(o => col(br.left + o)),
         ringL: px(tr.left - 3, cy), gap: px(tr.left - 1, cy), edge: px(tr.left + 0.5, cy), face: px(tr.left + 6, cy), bg: px(tr.left - 12, cy),
-        idle, layRight: lay.length ? Math.round(Math.max(...lay.map(r => r.right)) - (br.left + 89)) : null, shot };"""
+        actRow: rowAt(tr, tr.top + 8), idle, layRight: lay.length ? Math.round(Math.max(...lay.map(r => r.right)) - (br.left + 89)) : null, shot };"""
 
     def sidebar_b6():
         # Lichtschiene B6 (Maintainer 6.12.2026: „ok variante b6 machen wir, solange dann die lichtintensität der seitenleiste
@@ -35958,21 +35978,55 @@ Neu
                 bad.append(f"{k}: Ebenen bis {r.get('layRight')} px in der Seitenleiste")
             # H8: innen leer, Rand in der Spacefarbe, außen kein farbiges Licht (Farbanteil zur Spacefarbe; der neutrale
             # Kontaktschatten der Kachel, unter Linux/Windows 252 statt 254, ist kein farbiges Licht)
+            # Glas (Maintainer 13.12.2026): die Fläche trägt einen neutralen Verlauf, leer heißt darum ohne Färbung (Buntheit
+            # OKLab a/b zum Grund unter 1) und nicht dunkler als das Glas (Farbabstand unter 3); der Rand oben so farbig wie
+            # seitlich (Farbanteil zur Spacefarbe oben mindestens 80 % von seitlich)
             for t in r.get("idle", []):
                 leer = (de(t["inn"], t["bg"]), de(t["mid"], t["bg"]))
+                bunt = max(100 * math.dist(lab(t[n])[1:], lab(t["bg"])[1:]) for n in ("inn", "mid"))
                 rand = de(t["rim"], t["bg"])
                 aussen = de(t["out"], t["bg"])
-                werte.setdefault("h8", {}).setdefault(t["id"], (round(rand, 1), round(max(leer), 2), round(aussen, 2)))
-                if max(leer) >= 1:
-                    bad.append(f"{k}/{t['id']}: Fläche nicht leer ({round(max(leer), 2)})")
+                ts, to_ = tint(t["rim"], t["bg"], t["c"]), tint(t["rimTop"], t["bg"], t["c"])
+                werte.setdefault("h8", {}).setdefault(t["id"], (round(rand, 1), round(max(leer), 2), round(bunt, 2), round(aussen, 2),
+                                                                 round(to_ / ts, 2) if ts else None))
+                if bunt >= 1 or max(leer) >= 3:
+                    bad.append(f"{k}/{t['id']}: Fläche nicht leer ({round(max(leer), 2)}, bunt {round(bunt, 2)})")
+                if ts > 1 and to_ < 0.8 * ts:
+                    bad.append(f"{k}/{t['id']}: Rand oben blasser als seitlich ({round(to_, 1)} gegen {round(ts, 1)})")
                 if not (rand >= 3 and math.dist(t["rim"], t["c"]) < math.dist(t["bg"], t["c"])):
                     bad.append(f"{k}/{t['id']}: Rand nicht in der Spacefarbe ({round(rand, 1)})")
                 if aussen >= 2.5 or tint(t["out"], t["bg"], t["c"]) > 0.3:
                     bad.append(f"{k}/{t['id']}: farbiges Licht außen ({round(aussen, 2)})")
+        # Abnahmewerte (Ausgabe für den designer, H8 a–e): Rand, Plastik (Lichtkante, Kontaktschatten), Lichtmenge aktiv gegen
+        # inaktiv gleicher Farbe (Summe der Farbabstände zum Grund über eine Zeile 8 px unter der Oberkante), Symbolkontrast
+        def kontrast(a, b):
+            f = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+            L = lambda p: 0.2126 * f(p[0] / 255) + 0.7152 * f(p[1] / 255) + 0.0722 * f(p[2] / 255)
+            x, y = sorted((L(a), L(b)))
+            return (y + 0.05) / (x + 0.05)
+        abn, aktiv = {}, {}
+        for k, r in out.items():
+            if r and not k.startswith(("aus", "float-")) and not k.endswith("-niedrig") and r.get("idle"):
+                g = r["idle"][0]["bg"]
+                aktiv[r["id"]] = sum(de(p, g) for p in trip(r["actRow"]))
+        for k, r in out.items():
+            if not r or k.startswith("aus") or k.endswith("-niedrig"):
+                continue
+            for t in r.get("idle", []):
+                key = ("float-" if k.startswith("float-") else "") + t["id"]
+                if key in abn:
+                    continue
+                inaktiv = sum(de(p, t["bg"]) for p in trip(t["row"]))
+                abn[key] = {"rand": round(de(t["rim"], t["bg"]), 2), "randOben": round(de(t["rimTop"], t["bg"]), 2),
+                            "lichtkante": round(100 * (lab(t["top"])[0] - lab(t["top2"])[0]), 2),
+                            "kontakt": round(de(t["below"], t["gap"]), 2),
+                            "aktivMal": round(aktiv[t["id"]] / inaktiv, 1) if t["id"] in aktiv and inaktiv else None,
+                            "symbol": round(kontrast(t["icon"], t["bg"]), 2)}
+        print(f"H8-ABNAHME dunkel={dark} {json.dumps(abn, sort_keys=True)}", flush=True)
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: Lichtschiene B6 und Kegel – gleiche Lichtmenge je Kachel und Farbe (±5 %, zwei Fensterhöhen), Spitze auf "
           "Höhe der Kachel, nicht weiter als 8 px in der Seitenleiste, schwebend wie eingeblendet, Schalter aus ohne Hof; inaktive "
-          "Kacheln H8 innen leer, Rand in der Spacefarbe, außen ohne farbiges Licht", sidebar_b6, results)
+          "Kacheln H8 innen leer (Glas ohne Färbung), Rand in der Spacefarbe, oben so farbig wie seitlich, außen ohne farbiges Licht", sidebar_b6, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

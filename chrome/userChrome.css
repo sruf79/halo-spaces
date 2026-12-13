@@ -5082,7 +5082,8 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   border: none !important;
   border-radius: 12px !important;
   background-color: color-mix(in srgb, var(--c) var(--mt-tile-idle), transparent) !important;
-  /* inaktive Kacheln H8: weiche Neonröhre nach innen, leere Fläche, leise Plastik (Werte unten) */
+  /* inaktive Kacheln H8: weiche Neonröhre nach innen, leere Fläche mit Glas, leise Plastik (Werte unten) */
+  background-image: var(--mt-tile-glass) !important;
   box-shadow: var(--mt-tile-idle-shadow) !important;
   color: color-mix(in srgb, var(--c) 70%, #3a3a3c) !important;
   justify-content: center !important;
@@ -5227,19 +5228,38 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 /* Inaktive Kachel H8: weiche Neonröhre in der Spacefarbe nur nach innen (hell 40 / 15 %, dunkel 46 / 16 %, hell
    leiser, damit beide fürs Auge gleich stark wirken, 6.12.2026), nach außen kein farbiges Licht; leise Plastik bleibt
    (Lichtkante oben, Kontaktschatten, E48). Ein leerer Innenschatten als Platzhalter, damit die Liste Stelle für Stelle
-   zu der der aktiven Kachel passt (vier innen, dann außen) und der Wechsel weich überblendet statt umzuspringen */
+   zu der der aktiven Kachel passt (vier innen, dann außen) und der Wechsel weich überblendet statt umzuspringen.
+   Die Röhre steht in der Liste zuerst und liegt damit über Lichtkante und Glas: oben so farbig wie an den Seiten.
+   (hell plastischer, Maintainer 12.12.2026 über director: Kontaktschatten wie bei den Kapseln, Röhre Kalender ×1,5;
+   dazu Glas, Maintainer 13.12.2026: „die variante "B · Wie A, dazu Glas (Empfehlung)" ist gut“: hell Verlauf Weiß bis
+   30 %, unten Schwarz 4,5 %; dunkel Weiß 6 % oben, klar ab 55 %, unten Schwarz 10 %, Lichtkante Weiß 12 % statt 5 %;
+   neutral, keine Tönung in der Spacefarbe) */
 #spacesToolbar .spaces-toolbar-button {
-  --mt-tile-idle-shadow: inset 0 0 3px color-mix(in srgb, var(--c) 40%, transparent),
-    inset 0 0 5px color-mix(in srgb, var(--c) 15%, transparent),
+  --mt-roehre-a: 40%;
+  --mt-roehre-b: 15%;
+  --mt-tile-glass: linear-gradient(to bottom, #FFFFFF, #FFFFFF 30%, rgba(0, 0, 0, 0.045));
+  --mt-tile-idle-shadow: inset 0 0 3px color-mix(in srgb, var(--c) var(--mt-roehre-a), transparent),
+    inset 0 0 5px color-mix(in srgb, var(--c) var(--mt-roehre-b), transparent),
     inset 0 1px 0 #FFFFFF, inset 0 0 0 transparent,
-    0 1px 1.5px rgba(0, 0, 0, 0.09), 0 0 3px rgba(0, 0, 0, 0.04);
+    0 0.5px 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 1px rgba(0, 0, 0, 0.07), 0 1px 1.5px rgba(0, 0, 0, 0.09);
+}
+
+/* (Kalender hell ×1,5: Orange auf Weiß wirkte am Bild am schwächsten, Rand hell gegen dunkel 0,64) */
+@media not (prefers-color-scheme: dark) {
+  #spacesToolbar #calendarButton {
+    --mt-roehre-a: 60%;
+    --mt-roehre-b: 22.5%;
+  }
 }
 
 @media (prefers-color-scheme: dark) {
   #spacesToolbar .spaces-toolbar-button {
-    --mt-tile-idle-shadow: inset 0 0 3px color-mix(in srgb, var(--c) 46%, transparent),
-      inset 0 0 5px color-mix(in srgb, var(--c) 16%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 transparent,
+    --mt-roehre-a: 46%;
+    --mt-roehre-b: 16%;
+    --mt-tile-glass: linear-gradient(to bottom, rgba(255, 255, 255, 0.06), transparent 55%, rgba(0, 0, 0, 0.1));
+    --mt-tile-idle-shadow: inset 0 0 3px color-mix(in srgb, var(--c) var(--mt-roehre-a), transparent),
+      inset 0 0 5px color-mix(in srgb, var(--c) var(--mt-roehre-b), transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 transparent,
       0 1px 2px rgba(0, 0, 0, 0.35);
   }
 }

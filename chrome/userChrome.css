@@ -4579,8 +4579,10 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   #spacesToolbar #tasksButton { --c-tief: color(display-p3 0.897 0 0.359); }
   #spacesToolbar #chatButton { --c-tief: color(display-p3 0.586 0.152 0.778); }
   /* (Schiene nur neben der aktiven Kachel, 13.12.2026: ohne Grundlinie und Schatten über die ganze Höhe wirkt der
-     tiefe Schein je Farbe anders stark; Faktoren der Schiene neu am Bild abgeglichen, der Kegel behält seine bisherigen
-     Faktoren (Mail 1,02, Kontakte 1,05, Kalender 1,8, Aufgaben 0,86, Chat 0,89, designer 12.12.2026)) */
+     tiefe Schein je Farbe anders stark; Faktoren der Schiene neu am Bild abgeglichen (Linie je Farbe ±5 %); der Kegel hat
+     eigene Faktoren, Mail, Kontakte und Aufgaben wie bisher, Kalender 1,3 statt 1,8 und Chat 1,1 statt 0,89, damit die
+     ersten 8 px der Seitenleiste je Farbe gleich viel Licht tragen (vorher glich der farbige Schatten über die ganze
+     Höhe das aus)) */
   #spacesToolbar #mailButton { --mt-b6-k: 0.87; --mt-kegel-k: 1.02; }
   #spacesToolbar #addressBookButton { --mt-b6-k: 1.06; --mt-kegel-k: 1.05; }
   #spacesToolbar #calendarButton { --mt-b6-k: 2.0; --mt-kegel-k: 1.3; }

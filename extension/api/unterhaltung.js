@@ -629,7 +629,10 @@ class ConversationCards {
         }
         // erste Vermessung nach dem Laden der Mail: Konversation darf erscheinen,
         // wenn alle Karten im Blickfeld so weit sind
-        if (card.__mcShown && !card.__mcFitted) {
+        // (der Mailtext lädt nach „MsgLoaded“ noch in sein eigenes Dokument: erst
+        // dessen fertiges Dokument zählt, sonst stünde die Karte leer im Bild)
+        const loaded = inner.ownerDocument.readyState == "complete" && inner.ownerDocument.documentURI != "about:blank";
+        if (card.__mcShown && loaded && !card.__mcFitted) {
           card.__mcFitted = true;
           this.checkReady();
         }

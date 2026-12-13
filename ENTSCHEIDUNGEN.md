@@ -270,3 +270,8 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 
 - **Wortlaut** (Maintainer 13.12.2026 vormittags, über den director): „bitte heute den bau von O6yfU vorziehen sobald wir einträge abarbeiten“; auf die Frage nach einer Opus-Ausnahme trotz Opus-Sperre: „ja“.
 - **Geltung (Deutung):** Vorzug nach „Vorzug nur auf Nennung“ für den Board-Eintrag O6yfU; die Opus-Ausnahme gilt nur für diesen Eintrag.
+
+## 13.12.2026: Qywmk heute, Opus-Ausnahme für O6yfU, O6lHg und Qywmk
+
+- **Wortlaut** (Maintainer 13.12.2026 vormittags, über den director): „können wir heute noch PVTI_lAHODEPpks4BoBQwzhQywmk erledigen?“; auf die Frage nach der Opus-Ausnahme: „ja“.
+- **Inhalt:** Die Opus-Ausnahme gilt heute (13.12.2026) für die Board-Einträge O6yfU, O6lHg und Qywmk, für nichts sonst. Qywmk („Mail: Konversation erscheint erst fertig und ohne markierte Mail“) wird heute als engineer-Lauf auf `pruef/qywmk` umgesetzt; Merge nach grüner CI und Abnahme durch den designer.

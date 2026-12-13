@@ -5235,8 +5235,9 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
    30 %, unten Schwarz 4,5 %; dunkel Weiß 6 % oben, klar ab 55 %, unten Schwarz 10 %, Lichtkante Weiß 12 % statt 5 %;
    neutral, keine Tönung in der Spacefarbe) */
 #spacesToolbar .spaces-toolbar-button {
-  --mt-roehre-a: 40%;
-  --mt-roehre-b: 15%;
+  --mt-tile-idle-k: 1;
+  --mt-roehre-a: calc(40% * var(--mt-tile-idle-k));
+  --mt-roehre-b: calc(15% * var(--mt-tile-idle-k));
   --mt-tile-glass: linear-gradient(to bottom, #FFFFFF, #FFFFFF 30%, rgba(0, 0, 0, 0.045));
   --mt-tile-idle-shadow: inset 0 0 3px color-mix(in srgb, var(--c) var(--mt-roehre-a), transparent),
     inset 0 0 5px color-mix(in srgb, var(--c) var(--mt-roehre-b), transparent),
@@ -5250,6 +5251,12 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
     --mt-roehre-a: 60%;
     --mt-roehre-b: 22.5%;
   }
+
+  /* (Röhre hell je Farbe angeglichen, designer 13.12.2026: Rand hell gegen dunkel, Farbabstand zum Grund, gemessen
+     Mail 1,15, Aufgaben 1,36, Chat 1,16; Faktor auf beide Röhrenwerte, Kontakte, Kalender und Einstellungen unverändert) */
+  #spacesToolbar #mailButton { --mt-tile-idle-k: 0.87; }
+  #spacesToolbar #tasksButton { --mt-tile-idle-k: 0.74; }
+  #spacesToolbar #chatButton { --mt-tile-idle-k: 0.86; }
 }
 
 @media (prefers-color-scheme: dark) {

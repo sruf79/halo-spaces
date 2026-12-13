@@ -35998,7 +35998,8 @@ Neu
                 if aussen >= 2.5 or tint(t["out"], t["bg"], t["c"]) > 0.3:
                     bad.append(f"{k}/{t['id']}: farbiges Licht außen ({round(aussen, 2)})")
         # Abnahmewerte (Ausgabe für den designer, H8 a–e): Rand, Plastik (Lichtkante, Kontaktschatten), Lichtmenge aktiv gegen
-        # inaktiv gleicher Farbe (Summe der Farbabstände zum Grund über eine Zeile 8 px unter der Oberkante), Symbolkontrast
+        # inaktiv gleicher Farbe (Summe der Farbabstände zum Grund über eine Zeile 8 px unter der Oberkante; dunkel nur der
+        # Farbanteil, das Glas ist farblos und zählt nicht als Füllung, designer 13.12.2026), Symbolkontrast
         def kontrast(a, b):
             f = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
             L = lambda p: 0.2126 * f(p[0] / 255) + 0.7152 * f(p[1] / 255) + 0.0722 * f(p[2] / 255)
@@ -36025,9 +36026,12 @@ Neu
                             "aktivMalFarbe": round(aktiv[t["id"]][1] / inaktivB, 1) if t["id"] in aktiv and inaktivB else None,
                             "lichtkante": round(100 * (lab(t["top"])[0] - lab(t["top2"])[0]), 2),
                             "kontakt": round(de(t["below"], t["gap"]), 2),
-                            "aktivMal": round(aktiv[t["id"]][0] / inaktiv, 1) if t["id"] in aktiv and inaktiv else None,
+                            "aktivMal": round(aktiv[t["id"]][1 if dark else 0] / (inaktivB if dark else inaktiv), 1) if t["id"] in aktiv and inaktiv else None,
                             "symbol": round(kontrast(t["icon"], t["bg"]), 2)}
         print(f"H8-ABNAHME dunkel={dark} {json.dumps(abn, sort_keys=True)}", flush=True)
+        for key, v in abn.items():
+            if v["aktivMal"] is not None and v["aktivMal"] < 8:
+                bad.append(f"{key}: aktive Kachel nur {v['aktivMal']}-mal so stark wie inaktiv (d, mindestens 8)")
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: Lichtschiene B6 und Kegel – gleiche Lichtmenge je Kachel und Farbe (±5 %, zwei Fensterhöhen), Spitze auf "
           "Höhe der Kachel, nicht weiter als 8 px in der Seitenleiste, schwebend wie eingeblendet, Schalter aus ohne Hof; inaktive "

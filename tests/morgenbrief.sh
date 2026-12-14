@@ -1034,6 +1034,24 @@ protokollblick() {
 }
 protokollblick || true
 
+# --- Stand-Abgleich ohne Claude (Board-Pflege, Maintainer 8.12.2026 Punkt 1: täglich und nach jedem Push): tests/board-stand.zsh
+# hält oben in jedem Eintrag mit Commit-Kennung eine Zeile „Stand …: … [Abgleich]“ aktuell (board.sh stand), schließt nichts,
+# ändert keinen Status, schreibt ~/halo-nacht/board-auffaellig.txt für den Board-Durchgang. Harte Grenze HALO_MB_BS_SEK
+# (120 s), Rückgabe immer 0, eine Protokollzeile. Nach jedem Push ruft ihn der Leitstand mit --wenn-neu. Nicht im Trockenlauf.
+board_stand() {
+  [[ -n $TROCKEN ]] && return 0
+  local bs=${HALO_MB_BS_SKRIPT:-$HIER/board-stand.zsh} out
+  [[ -n $HALO_MB_BS_SKRIPT || -r $bs ]] || bs=$REPO/tests/board-stand.zsh
+  [[ -r $bs ]] || return 0
+  out=$(HALO_BS_NACHT=$NACHT HALO_BS_HEUTE=$HEUTE HALO_BS_REPO=$REPO \
+    perl -e '$s = shift; $p = fork // exit 126; unless ($p) { setpgrp(0, 0); exec @ARGV or exit 127 }
+      setpgrp($p, $p); $SIG{ALRM} = sub { kill "KILL", -$p; exit 142 }; alarm $s; waitpid($p, 0);
+      exit(($? & 127) ? 128 + ($? & 127) : $? >> 8)' ${HALO_MB_BS_SEK:-120} zsh $bs </dev/null 2>&1)
+  log "${${(f)out}[-1][1,200]:-Stand-Abgleich: keine Ausgabe}"
+  return 0
+}
+board_stand || true
+
 # --- Board-/Vorrang-Abgleich (Maintainer 10.12.2026 „einen automatismus, damit beides täglich up to date gehalten wird“):
 # tests/board-abgleich.zsh, ohne Modell, nur lesend am Board, setzt nie einen Status (Done macht neon-board nach Ja des
 # directors). Harte Grenze HALO_MB_BA_SEK (60 s) wie beim Protokollblick; Ändert nichts am Brief, Rückgabe immer 0, eine

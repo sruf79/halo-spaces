@@ -277,6 +277,40 @@ pruefe "wiederherstellen: Status done abgelehnt, nichts geändert" '(( rc != 0 )
 : > $T/aufrufe; B wiederherstellen PVTI_r arbeit > $T/aus 2>&1
 pruefe "wiederherstellen mit Status arbeit: Option In Progress" 'grep -q "^edit .*--id PVTI_r .*47fc9ee4" $T/aufrufe'
 
+# 10. stand (Board-Pflege, Termin 10.12.2026 Punkt 4): EINE Zeile „Stand <Datum>: …“ ganz oben, ersetzt statt angehängt
+rm -f $T/w.txt $T/*.limit(N) $T/*.kaputt(N) $T/aenderungen.log
+print -r -- '{"items":[{"id":"PVTI_s","title":"Mail: Stand","status":"Todo","typ":"Bug","content":{"id":"DI_s","body":"Soll: X\n\nNotiz 1\n\nStand 10.12.2026 (berichtigt): auf main abc1234\n\nNotiz 2"}},{"id":"PVTI_t","title":"Mail: ohne","status":"Todo","typ":"Bug","content":{"id":"DI_t","body":"Nur Text"}},{"id":"PVTI_u","title":"Mail: erledigt","status":"Done","typ":"Bug","content":{"id":"DI_u","body":"U"}}]}' > $T/board.json
+koerper() { jq -r --arg i $1 '.items[] | select(.id == $i) | .content.body' $T/board.json }
+: > $T/aufrufe
+HALO_BOARD_HEUTE=14.12.2026 B stand PVTI_t "auf main seit 3.46.0 (abc1234)" > $T/aus 2>&1; rc=$?
+pruefe "stand: neue Zeile ganz oben, übriger Text unverändert, eine Mutation" '(( rc == 0 && $(anzahl mut) == 1 && $(anzahl edit) == 0 )) && [[ $(koerper PVTI_t) == $'"'"'Stand 14.12.2026: auf main seit 3.46.0 (abc1234)\n\nNur Text'"'"' ]] && grep -q "Stand gesetzt: Stand 14.12.2026" $T/aus'
+HALO_BOARD_HEUTE=15.12.2026 B stand PVTI_t "auf main seit 3.47.0 (def5678)" >/dev/null 2>&1; rc=$?
+pruefe "stand zweimal: ERSETZT die oberste Zeile, hängt nicht an (genau eine Stand-Zeile)" '(( rc == 0 )) && [[ $(koerper PVTI_t) == $'"'"'Stand 15.12.2026: auf main seit 3.47.0 (def5678)\n\nNur Text'"'"' ]] && (( $(koerper PVTI_t | grep -c "^Stand ") == 1 ))'
+pruefe "stand: alter Text im Änderungsprotokoll (rückgängig machbar)" '[[ $(sed -n 2p $T/aenderungen.log | cut -f2,3) == $'"'"'stand\tPVTI_t'"'"' ]] && sed -n 2p $T/aenderungen.log | cut -f4 | grep -q "^Stand 14.12.2026"'
+: > $T/aufrufe
+HALO_BOARD_HEUTE=16.12.2026 B stand PVTI_t "auf main seit 3.47.0 (def5678)" > $T/aus 2>&1; rc=$?
+pruefe "stand mit gleichem Text an einem neuen Tag: nichts geschrieben (kein tägliches Neuschreiben)" '(( rc == 0 && $(anzahl mut) == 0 )) && grep -q unverändert $T/aus && koerper PVTI_t | grep -q "^Stand 15.12.2026"'
+: > $T/aufrufe
+B stand PVTI_s --nach-oben > $T/aus 2>&1; rc=$?
+pruefe "stand --nach-oben: vorhandene Stand-Zeile unverändert nach oben, unten entfernt (ohne doppelte Leerzeile)" '(( rc == 0 && $(anzahl mut) == 1 )) && [[ $(koerper PVTI_s) == $'"'"'Stand 10.12.2026 (berichtigt): auf main abc1234\n\nSoll: X\n\nNotiz 1\n\nNotiz 2'"'"' ]]'
+HALO_BOARD_HEUTE=14.12.2026 B stand PVTI_s "neu" >/dev/null 2>&1
+pruefe "stand nach --nach-oben: ersetzt die hochgeholte Zeile (Handform mit Klammer erkannt)" '[[ $(koerper PVTI_s | head -1) == "Stand 14.12.2026: neu" ]] && (( $(koerper PVTI_s | grep -c "^Stand ") == 1 ))'
+: > $T/aufrufe
+B stand PVTI_t --nach-oben >/dev/null 2>&1; rc1=$?
+B stand PVTI_u "x" >/dev/null 2>&1; rc2=$?
+B stand PVTI_t $'zwei\nZeilen' >/dev/null 2>&1; rc3=$?
+B stand PVTI_t "Stand 1.1.2026: doppelt" >/dev/null 2>&1; rc4=$?
+pruefe "stand abgelehnt: --nach-oben ohne Zeile weiter unten (3), Done (3), Umbruch (1), eigenes „Stand <Datum>“ (1); nichts geschrieben" '(( rc1 == 3 && rc2 == 3 && rc3 == 1 && rc4 == 1 && $(anzahl mut) == 0 ))'
+HALO_BOARD_NUR_LESEN=1 B stand PVTI_t "x" >/dev/null 2>&1; rc=$?
+pruefe "stand bei HALO_BOARD_NUR_LESEN gesperrt" '(( rc == 1 && $(anzahl mut) == 0 ))'
+print 1 > $T/mut.kaputt
+B stand PVTI_t "in die Schlange" 2> $T/fe; rc=$?
+pruefe "stand scheitert: Warteschlange mit dem Stand-Text (nicht dem ganzen Text)" '(( rc == 0 )) && [[ $(cut -f2,3 $T/w.txt) == $'"'"'stand\tPVTI_t'"'"' ]] && [[ $(cut -f4 $T/w.txt | base64 -D) == "in die Schlange" ]]'
+rm -f $T/*.kaputt(N)
+HALO_BOARD_HEUTE=17.12.2026 B nachtragen >/dev/null 2> $T/fe
+pruefe "nachtragen: stand nachgetragen, oberste Zeile ersetzt" '[[ ! -e $T/w.txt ]] && [[ $(koerper PVTI_t | head -1) == "Stand 17.12.2026: in die Schlange" ]] && (( $(koerper PVTI_t | grep -c "^Stand ") == 1 ))'
+pruefe "Aufrufhilfe nennt stand" 'B 2>/dev/null | grep -q "board.sh stand <id|Muster> <Text>"'
+
 # 9. Aufträge, die das Board lesen oder ändern, kennen „Pausiert“ (nicht bearbeiten, nicht schließen; 22.11.2026)
 for a in nachtlauf tagesroutine designer wochenpruefung rundgang auslastung; do
   pruefe "Auftrag $a-auftrag.md nennt Status „Pausiert“" "grep -q 'Pausiert' $HIER/$a-auftrag.md"

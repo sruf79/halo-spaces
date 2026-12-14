@@ -27031,6 +27031,11 @@ Neu
           const cp = ts.clone(); cp.calendar = b; await w.doTransaction("modify", cp, b, ts, null); await ruhig(800);
           const cnt = async c => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == "Halo Verschieben Aufgabe").length;
           out.taskA = await cnt(a); out.taskB = await cnt(b);
+          const TITEL = ["Halo Verschieben", "Halo Verschieben Zwei", "Halo Verschieben Aufgabe"];
+          // aufräumen: Kalender „Halo Ziel“ und Testeinträge entfernen, sonst sehen spätere Prüfungen (Aufgaben-Filter) sie
+          const weg = async (c, t) => { for (const i of (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => t.includes(i.title))) await c.deleteItem(i); };
+          await weg(a, TITEL); await weg(b, TITEL);
+          cal.manager.removeCalendar(b);
           return out;""")
         ok = res.get("idx", -1) > -1 and res.get("inA") == 0 and res.get("inB") == 1
         return ok, f"{res}"
@@ -27065,7 +27070,13 @@ Neu
           menu.selectedIndex = [...menu.menupopup.children].findIndex(x => x.getAttribute("label") == "Halo Ziel");
           menu.dispatchEvent(new iw.CustomEvent("command", { bubbles: true })); await ruhig(300);
           iw.onCommandSave(true); await ruhig(2000);
-          return { inA: await list(a), inB: await list(b) };""")
+          const erg = { inA: await list(a), inB: await list(b) };
+          const TITEL = ["Halo Serie Verschieben"];
+          // aufräumen: Kalender „Halo Ziel“ und Testeinträge entfernen, sonst sehen spätere Prüfungen (Aufgaben-Filter) sie
+          const weg = async (c, t) => { for (const i of (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => t.includes(i.title))) await c.deleteItem(i); };
+          await weg(a, TITEL); await weg(b, TITEL);
+          cal.manager.removeCalendar(b);
+          return erg;""")
         ok = res.get("inA") == 0 and res.get("inB") == 2
         return ok, f"{res}"
     check("Termin-Dialog: Serie ab einem Vorkommen mit anderem Kalender speichern lässt im alten Kalender nichts zurück", event_calendar_move_following, results)

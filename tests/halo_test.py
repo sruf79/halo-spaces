@@ -9390,7 +9390,7 @@ def menu_checks(m, results):
         ok = ([t for t in top if t in want_top + ["Go", "Events and Tasks", "Tools"]] == want_top
               and file_[:5] == ["New Message", "New Event…", "New Task…", "New List…", "New Contact…"] and "Print…" in file_
               and res.get("menu_EditPopup", [])[:2] == ["Undo", "Redo"] and "Search…" in res["menu_EditPopup"] and "Select Thread" in res["menu_EditPopup"]
-              and "Show Folder List" in res.get("menu_View_Popup", []) and "Message" in res["menu_View_Popup"]
+              and any(x in res.get("menu_View_Popup", []) for x in ("Show Folder List", "Hide Folder List")) and "Message" in res["menu_View_Popup"]
               and mail[:2] == ["Get New Mail", "Work Offline"] and "Star" in mail and "Mark Folder as Read" in mail and "Remind Me" in mail
               and "Rules…" in mail and not any("Filter" in x for x in mail)
               # Thunderbird blendet beide beim Öffnen selbst wieder ein (InitMessageMenu, view_init) – sie bleiben ausgeblendet
@@ -9467,6 +9467,41 @@ def menu_checks(m, results):
               and res["cal"]["disabled"] == "true")
         return ok, f"{res}"
     check("Menüleiste: View zeigt „Hide/Show Message Pane“ mit Kürzel ⌃⌘M bzw. Strg+M, Text wechselt, außerhalb von Mail ausgegraut", menubar_message_pane_item, results)
+
+    def menubar_view_toggle_texts():
+        # View › Folder List, Today Pane und Status Bar wechseln wie Message Pane zwischen „Hide …“ und „Show …“,
+        # ohne Häkchen und ohne Typ „checkbox“ (Maintainer 14.12.2026)
+        res = m.js(r"""
+          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const vp = d.getElementById("menu_View_Popup");
+          const ids = ["menu_showFolderPane", "calShowTodayPane-2", "menu_showTaskbar"];
+          const open = async () => { vp.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
+            const r = ids.map(id => { const it = d.getElementById(id);
+              return [it?.getAttribute("label"), it?.hasAttribute("checked"), it?.getAttribute("type")]; });
+            vp.dispatchEvent(new w.Event("popuphiding", { bubbles: true })); return r; };
+          await toMail();
+          const a3 = d.getElementById("tabmail").currentAbout3Pane;
+          const sb = d.getElementById("status-bar");
+          const out = { shown: await open() };
+          const folder = a3.paneLayout.folderPaneVisible, status = !sb.hidden, today = !!w.TodayPane?.isVisible;
+          w.goDoCommand("cmd_toggleFolderPane"); sb.hidden = status;
+          await ruhig(400);
+          out.flipped = await open();
+          out.folderFlip = a3.paneLayout.folderPaneVisible != folder;
+          w.goDoCommand("cmd_toggleFolderPane"); sb.hidden = !status;
+          await ruhig(400);
+          out.start = [folder, status, today];
+          if (inactive != null) tbm.setAttribute("inactive", inactive);
+          return out;""")
+        names = ["Folder List", "Today Pane", "Status Bar"]
+        start = res["start"]
+        def okrow(rows, vis):
+            return all(r[0] == ("Hide " if v else "Show ") + n and not r[1] and r[2] != "checkbox"
+                       for r, v, n in zip(rows, vis, names))
+        # Today Pane bleibt hier unverändert (Umschalten braucht ein Ereignis); sein Text folgt dem Zustand schon in „shown“
+        ok = okrow(res["shown"], start) and res["folderFlip"] and okrow(res["flipped"], [not start[0], start[2], not start[1]])
+        return ok, f"{res}"
+    check("Menüleiste: View zeigt Folder List, Today Pane und Status Bar als „Hide …“/„Show …“ ohne Häkchen, Text folgt dem Zustand", menubar_view_toggle_texts, results)
 
     def menubar_find_group():
         # Edit › Suchen-Gruppe: „Search…“ zeigt Thunderbirds Kürzel fürs Suchfeld (⌘K bzw. Strg+K) und führt wie das
@@ -9553,7 +9588,7 @@ def menu_checks(m, results):
             const vis = [...p.children].filter(el => !el.hidden && !el.collapsed).map(el => el.localName == "menuseparator" ? "|" : (el.getAttribute("label") || el.id));
             const item = d.getElementById("menu_showTaskbar");
             // Häkchen = Attribut vorhanden (Thunderbird 161 zeigt auch bei checked="false" eins; Board: immer ein Häkchen)
-            const r = { vis, checked: item?.hasAttribute("checked"), hidden: sb.hidden, shown: !!sb.getClientRects().length };
+            const r = { vis, label: item?.getAttribute("label"), checked: item?.hasAttribute("checked"), hidden: sb.hidden, shown: !!sb.getClientRects().length };
             p.dispatchEvent(new w.Event("popuphiding", { bubbles: true })); return r; };
           // die Menüleiste unter Windows/Linux blendet sich bei „popupshowing“ ein (wie mit Alt) – danach wieder wie
           // vorher, sonst messen spätere Prüfungen mit eingeblendeter Menüleiste (Trennlinie der Seitenleiste: Pixel verschoben)
@@ -9574,13 +9609,14 @@ def menu_checks(m, results):
           }
           return out;""")
         vis = res.get("before", {}).get("vis", [])
-        i = vis.index("Show Status Bar") if "Show Status Bar" in vis else -1
+        i = vis.index("Hide Status Bar") if "Hide Status Bar" in vis else -1
+        # seit 14.12.2026 wechselnder Text statt Häkchen: sichtbar „Hide Status Bar“, ausgeblendet „Show Status Bar“
         ok = i > 0 and "Today" in vis[i - 1] \
-            and res["before"]["checked"] is True and res["before"]["shown"] \
-            and res["off"]["checked"] is False and res["off"]["hidden"] and not res["off"]["shown"] \
-            and res["on"]["checked"] is True and res["on"]["shown"]
+            and res["before"]["label"] == "Hide Status Bar" and not res["before"]["checked"] and res["before"]["shown"] \
+            and res["off"]["label"] == "Show Status Bar" and not res["off"]["checked"] and res["off"]["hidden"] and not res["off"]["shown"] \
+            and res["on"]["label"] == "Hide Status Bar" and not res["on"]["checked"] and res["on"]["shown"]
         return ok, f"{res}"
-    check("Menüleiste: Ansicht → „Show Status Bar“ unter der Today-Pane blendet die Statusleiste aus und wieder ein, Häkchen nach dem Zustand", menubar_status_bar, results)
+    check("Menüleiste: Ansicht → „Show Status Bar“ unter der Today-Pane blendet die Statusleiste aus und wieder ein, Text nach dem Zustand", menubar_status_bar, results)
 
     def menubar_full_width():
         # Windows/Linux: die eingeblendete Menüleiste ist eine Zeile über die volle Fensterbreite ganz oben (auch über
@@ -15133,7 +15169,7 @@ def calendar_checks(m, results):
     check("Updates: Update erst gefunden, während „halo.spaces“ in den Einstellungen offen ist – Zeile „Install Now“ erscheint mit dem Punkt", update_note_late, results)
 
     def today_menu_check():
-        # Menü „View → Today Pane“: Häkchen genau dann, wenn die Today-Pane zu sehen ist (war verkehrt herum)
+        # Menü „View → Today Pane“: „Hide Today Pane“ (ohne Häkchen) genau dann, wenn die Today-Pane zu sehen ist, sonst „Show …“ (seit 14.12.2026; vorher Häkchen, das war verkehrt herum)
         res = m.js(r"""
           await toMail();
           const popup = d.getElementById("menu_View_Popup"), item = d.getElementById("calShowTodayPane-2");
@@ -15141,7 +15177,7 @@ def calendar_checks(m, results):
           // und bliebe ohne das Gegenstück offen – folgende Prüfungen sähen sie zwischen Toolbar und Seitenleiste)
           const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
           const look = async () => { popup.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(100);
-            const on = item?.getAttribute("checked") == "true"; popup.dispatchEvent(new w.Event("popuphidden", { bubbles: true })); await ruhig(300);
+            const on = item?.getAttribute("label") == "Hide Today Pane" && !item?.hasAttribute("checked"); popup.dispatchEvent(new w.Event("popuphidden", { bubbles: true })); await ruhig(300);
             if (inactive !== null && inactive !== undefined) tbm?.setAttribute("inactive", inactive); return on; };
           const out = { item: !!item };
           for (const want of [true, false]) {
@@ -15151,7 +15187,7 @@ def calendar_checks(m, results):
           return out;""")
         ok = res.get("item") and res.get("shown") == [True, True] and res.get("hidden") == [False, False]
         return ok, f"{res}"
-    check("Menüleiste: „View → Today Pane“ mit Häkchen genau dann, wenn die Today-Pane zu sehen ist", today_menu_check, results)
+    check("Menüleiste: „View → Today Pane“ zeigt „Hide“ ohne Häkchen genau dann, wenn die Today-Pane zu sehen ist", today_menu_check, results)
 
     def text_size_menu_check():
         # Menü „View → Text Size“: Textgröße der Oberfläche (am Mac ist ≡ mit Thunderbirds „Schriftgröße“ ausgeblendet);

@@ -198,7 +198,7 @@ Plan-Runde, ältere Kopie des Skripts): nichts tun.
   „Möglicher Notfall: …“ in den Bericht; nie auslösen, nie „verordnen“.
 - Die iPhone-Meldung ([info]) und die Zeile im Bericht schreibt das Skript aus der Ergebnisdatei.
 
-Tag-Release (Probe Do 3.12. bis Mi 9.12.2026; Fable 30.11.2026 im Auftrag des Maintainers, Regeln docs/release.md
+Tag-Release (täglich, dauerhaft seit 10.12.2026; Probe Do 3.12. bis Mi 9.12.2026; Fable 30.11.2026 im Auftrag des Maintainers, Regeln docs/release.md
 „Tag-Release“ Punkte 1–8). Nur in der Runde „JETZT: Tag-Release-Runde“. Das Skript hat vorher ohne Sprachmodell
 tests/release-unter-tage.sh --tag --vorab geprüft (Zeile „Vorprüfung“ oben: Probetag, 13:00 bis 15:00, Kontingent
 höchstens 10 Punkte über dem Soll, nichts belegt, heute noch kein Release am Tag, Stand von origin/main um 13:00 grün
@@ -254,9 +254,10 @@ zu dividieren und nur vorhandene aufgaben der liste welche mit dem niedrigsten k
 können abzuarbeiten?“, Freigabe „Ja, einspielen und heute starten“): Das Skript liest vor jeder Runde
 das Kontingent und entscheidet allein. Bis zum Soll gelten die Stufen oben (Plan-Runde, Eintragsrunden).
 Liegt die Woche über dem Soll (auch über SPAR_MAX, Maintainer 12.12.2026), ruft es statt Plan- und Eintragsrunden
-höchstens eine Sparmodus-Runde mit dem Sparmodus-Modell auf (seit Maintainer 8.12.2026 Punkt 4 Sonnet statt
-Haiku, bis zu fünf kleine App-Einträge am Tag, die der director vorsortiert hat; sie gehen mit dem Release
-der Nacht hinaus, ohne eigenes Release am Tag; Wortlaut in ENTSCHEIDUNGEN.md). Rate = Restkontingent
+je Entscheidung eine Sparmodus-Runde mit dem Sparmodus-Modell auf (seit Maintainer 8.12.2026 Punkt 4 Sonnet statt
+Haiku; kleine App-Einträge, die der director vorsortiert hat, ohne feste Tagesgrenze, es zählt nur die Kostenprüfung,
+Maintainer 11.12.2026; sie gehen mit dem Release der Nacht hinaus, ohne eigenes Release am Tag; Wortlaut in
+ENTSCHEIDUNGEN.md). Rate = Restkontingent
 abzüglich der Reserve (Wert in docs/alltagsmodus.md „Sparmodus“; montags entfällt sie bis auf das Ziel
 99 %), verteilt auf die Stunden bis zum Reset; begonnen wird erst, wenn das seit Tagesbeginn Angesparte
 die geschätzten Kosten eines Eintrags deckt. Bei

@@ -144,6 +144,7 @@ KONF=(
   FABLE_5H_MAX_VOLLDAMPF 100  FABLE_WOCHE_MAX 100  VOLLDAMPF_WOCHE_ENDE 98
   TAGREL_BEGINN 13:00  TAGREL_LETZTER_VERSUCH 14:50  TAGREL_ABSTAND 15
   SPAR_ARBEIT aus  SPAR_ARBEIT_MAC_STARTS_TAG 6
+  BOARD_DURCHGANG an  BOARD_DURCHGANG_AB 20:00
 )
 KONF_DATEI=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}
 [[ -r $KONF_DATEI ]] || KONF_DATEI=$HIER/tagesroutine.conf
@@ -1239,12 +1240,30 @@ kandidaten_pruefen() {   # <Kandidatendatei (id<TAB>Hinweis<TAB>Titel)> <Datei �
   print -r -- "fehler $n von $#ids; fehlt: ${(j:, :)fehlt}"; return 1
 }
 
+# Täglicher Board-Durchgang mit Sonnet (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md; Ergänzung director 8.12.2026: bevorzugt im
+# Sparmodus in einer Lücke, in der der Mac sonst nichts zu tun hat; ist bis BOARD_DURCHGANG_AB (20:00) keine gekommen,
+# trotzdem, damit er nie ausfällt). Ob er heute fällig ist, entscheidet tests/board-durchgang.zsh („faellig“, ohne Claude);
+# er zählt nicht zu den Sparmodus-Einträgen und nicht zu den Runden. Schalter BOARD_DURCHGANG (an|aus). Nie im Trockenlauf.
+BD_SKRIPT=$HIER/board-durchgang.zsh
+[[ -r $BD_SKRIPT ]] || BD_SKRIPT=$REPO/tests/board-durchgang.zsh
+board_durchgang() {   # <luecke|spaet|ende>
+  [[ -z $TROCKEN && $KONF[BOARD_DURCHGANG] == an && -r $BD_SKRIPT ]] || return 0
+  local f
+  f=$(HALO_BD_SPAETESTENS=$KONF[BOARD_DURCHGANG_AB] zsh $BD_SKRIPT faellig $1 2>>$LOG) || return 0
+  log "Board-Durchgang: $f, Lauf mit Sonnet (höchstens 20 Min.)"
+  f=$(LOG=$LOG zsh $BD_SKRIPT lauf $REPO 2>>$LOG | tail -1)
+  log "Board-Durchgang: ${f:-keine Ausgabe}"
+  return 0
+}
+
 # Sparmodus-Arbeit an einer Wartestelle (Kopf der Datei): Zeile für den Wecker, dann ggf. tests/sparmodus-arbeit.zsh
 SA_MD=
 spar_arbeit() {   # <bis Unix-Sek.> <Grund>
   local sa=$HIER/sparmodus-arbeit.zsh
   [[ -r $sa ]] || sa=$REPO/tests/sparmodus-arbeit.zsh
   log "Wartezeit ohne Claude bis $(date -r $1 +%H:%M) ($2)"
+  # Lücke für den Board-Durchgang: Wartestelle, an der der Mac nicht belegt ist und das 5-Stunden-Fenster nicht bremst
+  [[ $2 == (nichts_passend|spar_warten|abgearbeitet|leerer_plan|ausgelassen) ]] && board_durchgang luecke
   [[ $KONF[SPAR_ARBEIT] == (an|trocken) ]] || return 0
   SA_MD=$DIR/$TAG-sparmodus-arbeit.md
   # Grund „belegt“ (Belegt-Warteschleife): nur die Arbeiten ohne Mac mini (Fable-Bericht 9.12.2026 Abschnitt 9 Punkt 2)
@@ -1301,7 +1320,7 @@ spar_runde() {   # [<Belegt-Grund> → ohne Mac]
     jetzt_text="JETZT: Sparmodus-Runde ohne Mac (Abschnitt „Sparmodus-Runde ohne Mac“ des Auftrags; Stufe 2). Mac mini belegt: $om. Modell dieser Runde: $E[SPAR_MODELL]. $SZ.
 Arbeitsordner dieser Runde: $WT (Zweig $PRUEF), nicht der Arbeitsordner der Tagesroutine. Kein lokaler Testlauf (kein halo_test.py, kein Thunderbird, nicht auf mac-frei.zsh warten); prüfen nur mit Prüfungen ohne Thunderbird (tests/logik, *_test.zsh) und statisch, den Rest prüft die Linux-CI des Zweigs; Übernahme nach $OM_ZWEIG → Tageszweig macht das Skript erst bei freiem Mac und ohne laufendes Release."
   else
-    jetzt_text="JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; nur vom director vorsortierte kleine App-Einträge aus der Vorrang-Liste). $SZ.$(om_offen_zeile)"
+    jetzt_text="JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; Kandidaten: Vorrang-Liste des directors, dann Aufwandsauswahl; jeden prüfen, ob er erledigt werden kann, auch Reste großer Einträge). $SZ.$(om_offen_zeile)"
   fi
   runde $E[SPAR_MODELL] "$(kopf)
 
@@ -1474,6 +1493,8 @@ while true; do
   if (( $(date +%s) >= LETZTER )); then ENDGRUND="$KONF[LETZTER_BEGINN] erreicht, kein neuer Eintrag"; break; fi
   # Pause (pausen.txt): warten statt beenden (Maintainer 12.12.2026); endet erst, wenn die Pause aufgehoben ist oder LETZTER_BEGINN erreicht
   if ! pause_warten; then ENDGRUND="Pause $PAUSE_ENDE"; break; fi
+  # Board-Durchgang ab BOARD_DURCHGANG_AB, falls heute noch keine Lücke kam (board-durchgang.zsh faellig prüft Uhr und Stand)
+  board_durchgang spaet
   # verwaiste Test-Thunderbird zuerst beenden (lauf-hilfen.zsh, Maintainer 25.11.2026), sonst hielten sie die Routine als
   # „Thunderbird mit Marionette“ auf
   VW_ZEILE=$(verwaiste_tb_beenden); [[ ${VW_ZEILE##*: } == <-> ]] && VERWAIST_N=$(( VERWAIST_N + ${VW_ZEILE##*: } ))
@@ -1745,6 +1766,9 @@ done
 if [[ $ENDGRUND != (Pause*|Limit*) ]]; then
   while ! pause_aktiv tagesroutine >/dev/null; do tagrel_schritt nach_ende; (( $? == 1 )) || break; done
 fi
+
+# Board-Durchgang, falls heute weder eine Lücke noch BOARD_DURCHGANG_AB kam (nicht nach Pause oder Limit)
+[[ $ENDGRUND != (Pause*|Limit*) ]] && board_durchgang ende
 
 # Lief bis LETZTER_BEGINN keine Runde, steht der Grund im Protokoll und (über die Kurzzeile des Berichts) im Morgenbrief
 (( N == 0 && PLANRUNDE == 0 )) && ohne_runde_melden

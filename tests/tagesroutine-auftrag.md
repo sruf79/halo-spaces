@@ -265,10 +265,15 @@ Stunde, liest das Kontingent neu und entscheidet erneut (bis 20:30, Maintainer 1
 Commits des Laufs (`MAX_COMMITS_TAG`) beginnt er keinen neuen Eintrag.
 
 Sparmodus-Runde („JETZT: Sparmodus-Runde“):
-- Kandidaten sind nur die Einträge, die der director für den Sparmodus vorsortiert hat: die Board-Zeilen der
+- Der Sparmodus prüft IMMER, ob Fehler oder Funktionen erledigt werden können, auch Reste großer Einträge (Maintainer
+  8.12.2026, ENTSCHEIDUNGEN.md: „der sparmodus prüft ab sofort IMMER ob bugs oder features erledigt werden können. gilt ab
+  sofort und in zukunft.“; ergänzt: auch Reste großer Einträge). Bei einem Eintrag mit „Rest: …“ (Hinweis „Rest eines
+  größeren Eintrags“ in der Kandidatenliste) prüfst du nur den Rest gegen die Bedingungen 1 bis 5, nicht den ganzen
+  ursprünglichen Eintrag; „Teil eines großen Eintrags“ ist kein Ausschlussgrund.
+- Kandidaten sind zuerst die Einträge, die der director für den Sparmodus vorsortiert hat: die Board-Zeilen der
   Vorrang-Liste (~/halo-nacht/vorrang.txt, ohne „spar:“-Zeilen), in ihrer Reihenfolge, nur „Todo“, ohne
-  „Wartet auf OK“, ohne Heute-schon-bearbeitete. Steht keine Board-Zeile darin: Ergebnis „nichts_passend
-  keine Vorsortierung“. Zusätzlich (Maintainer 11.12.2026, Aufwandszeile): `zsh tests/spar-aufwand.zsh waehlen`
+  „Wartet auf OK“, ohne Heute-schon-bearbeitete. Steht keine Board-Zeile darin, gelten die Kandidaten der Aufwandsauswahl
+  (unten); „nichts_passend keine Vorsortierung“ nur, wenn auch die Kandidatenliste des Skripts leer ist. Zusätzlich (Maintainer 11.12.2026, Aufwandszeile): `zsh tests/spar-aufwand.zsh waehlen`
   liefert nach den Vorrang-Zeilen offene App-Einträge im Status Todo mit „Aufwand: <n> · Modell: Sonnet“ und
   n ≤ `SPAR_MAX_AUFWAND` (tagesroutine.conf, Start 4; keine feste Tagesgrenze, es zählt nur die Kostenprüfung der Tagesroutine); auch sie sind Kandidaten
   (nach der Vorrang-Liste, in der Reihenfolge der Ausgabe). Gruppen der Häufung (Maintainer 13.12.2026 über director,

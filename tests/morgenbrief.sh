@@ -962,6 +962,10 @@ block("Vorschau Tagesroutine: offene Einträge in Regel-Reihenfolge", "\n".join(
 if sp or zeilen("MB_SPAR_DATEIEN"):
     block("Sparmodus-Arbeit: Ergebnisse (ohne Claude, keine Board-Einträge)", "\n".join(["- " + z for z in sp] or ["- nichts Auffälliges"])
           + "\n\nGesammelt (Bilder vorher und nachher je Abweichung): " + ", ".join(zeilen("MB_SPAR_DATEIEN")))
+bd = zeilen("MB_BD")
+if bd:
+    block("Board-Durchgang: Vorschläge (der Maintainer entscheidet, der director legt vor)",
+          "\n".join("- " + " · ".join(z.split("\t")[1:5]) for z in bd))
 if ueber_e:
     block("Überfällig: Entscheidungen über 7 Tage offen", "\n".join("- %s – %d Tage – %s" % (t, n, f) for n, t, f in ueber_e))
 entf = zeilen("MB_ENTFALLEN") + UE_ENTF
@@ -986,7 +990,9 @@ for f in $NACHT/$(date -j -v-1d -f %F $HEUTE +%F 2>/dev/null)-sparmodus-ergebnis
   SPAR_DATEIEN+=(${f/#$HOME/~})
   SPAR_KURZ+=(${(f)"$(awk '/^## Kurz/{k=1;next} /^## /{k=0} k && /^- / && !/^- nichts Auffälliges/ {sub(/^- /,""); print}' $f)"})
 done
-ZEILEN=(${(f)"$(MB_SPAR=${(F)SPAR_KURZ} MB_SPAR_DATEIEN=${(F)SPAR_DATEIEN} MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
+# Board-Durchgang: noch nicht gemeldete Vorschläge (tests/board-durchgang.zsh)
+BD_NEU=$(awk -F'\t' '$6 == "neu"' $NACHT/board-durchgang-vorschlaege.txt 2>/dev/null)
+ZEILEN=(${(f)"$(MB_BD=$BD_NEU MB_SPAR=${(F)SPAR_KURZ} MB_SPAR_DATEIEN=${(F)SPAR_DATEIEN} MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
   MB_INFO=${(F)INFO} MB_TB=${(F)TB_LISTE} MB_KW=$KW MB_K5=$K5 MB_SOLL=$T[SOLL] MB_SOLL_TEXT=$SOLL_TEXT MB_WIN=$WIN MB_CI=$CI_ZEILE \
   MB_PAUSE=$TR_PAUSE MB_VOLLDAMPF=$TR_VD MB_BOARD=$BOARD_JSON MB_BOARD_INFO=$BOARD_INFO MB_START=$TR_START \
   MB_HAEUFUNG=$HIER/haeufung.py MB_REPO=$ZR \
@@ -1053,6 +1059,28 @@ board_abgleich() {
   return 0
 }
 board_abgleich || true
+
+# --- Board-Durchgang (Maintainer 8.12.2026 „Alles andere kommt als Vorschlag in den Morgenbrief“; Board-Pflege 8.12.2026:
+# Vorschläge an den director, der freitags höchstens 5 Ja/Nein-Fragen vorlegt): neue Zeilen aus
+# ~/halo-nacht/board-durchgang-vorschlaege.txt (tests/board-durchgang.zsh) gehen als eine INFO an den director, danach
+# „zugestellt“ (scheitert die Zustellung, kommen sie morgen wieder). Ohne neue Zeilen nichts, auch keine Protokollzeile.
+# Im Trockenlauf des Briefs nicht. Der Bericht zeigt sie im Block „Board-Durchgang: Vorschläge“.
+board_durchgang_melden() {
+  [[ -n $TROCKEN ]] && return 0
+  local v=$NACHT/board-durchgang-vorschlaege.txt bd=$HIER/board-durchgang.zsh z n g
+  [[ -r $v ]] || return 0
+  [[ -r $bd ]] || bd=$REPO/tests/board-durchgang.zsh
+  typeset -A G; G=()
+  n=0; while IFS=$'\t' read -r _ _ g _ _ z; do [[ $z == neu ]] || continue; (( n++, G[$g]++ )); done < $v
+  (( n )) || return 0
+  z=(); for g in SCHLIESSEN ZUSAMMENLEGEN VERALTET BEHALTEN; do (( ${G[$g]:-0} )) && z+=("${G[$g]} ${g:l}"); done
+  if HALO_NEON_SITZUNG=director an_neon "INFO Board-Durchgang: $n neue Vorschläge (${(j:, :)z}); Liste in ~/halo-nacht/board-durchgang-vorschlaege.txt (Spalte 6 „neu“). Schließen ohne Beleg, Überholtes und alles an Design und Wünschen entscheidet der Maintainer (freitags höchstens 5 Ja/Nein-Fragen, ohne Antwort bleibt der Eintrag offen)." board-durchgang >/dev/null 2>&1; then
+    log "Board-Durchgang: $n Vorschläge an den director"
+    HALO_BD_NACHT=$NACHT zsh $bd zugestellt >/dev/null 2>&1
+  else log "Board-Durchgang: Zustellung an director gescheitert, morgen erneut"; fi
+  return 0
+}
+board_durchgang_melden || true
 
 # --- Vorprüfung, Teil 2 (Maintainer 7.12.2026 „Variante a“): Brief nur, wenn die erste Zeile „Du musst heute …“ lautet
 # (Punkte aus HANDELN oder überfällige Entscheidungen), der Bericht nicht gebaut wurde oder die Vorprüfung gestört war (im

@@ -19,6 +19,7 @@
 #   tests/board.sh suche <Begriff>               offene und Done-Einträge sowie archivierte (Verzeichnis), höchstens 10 Zeilen
 #   tests/board.sh archiv-zeige <id>             Status und Text eines (auch archivierten) Eintrags per Board-id
 #   tests/board.sh nachtragen                    Warteschlange (nicht angekommene Notizen/Status) nachtragen, Rest zeigen
+# HALO_BOARD_NUR_LESEN=1: nur liste, export, zeige, suche und archiv-zeige (Board-Durchgang, tests/board-durchgang.zsh)
 # Status: todo = Todo, arbeit (auch in_progress) = In Progress, ok = Wartet auf OK, pausiert = Pausiert, done = Done.
 # Abfragelimit von GitHub: jeder gh-Aufruf wartet und wiederholt (tests/gh-wdh.zsh). Kommt eine Notiz, ein
 # Status, Titel oder Text trotzdem nicht an (Limit hält an, Board nicht lesbar), steht er in der Warteschlange
@@ -127,7 +128,7 @@ in_warteschlange() {   # <notiz|status|titel|text> <id> <Wert> <Grund>
 # Warteschlange abarbeiten (je Zeile ein eigener Aufruf mit frischem Text); was wieder scheitert, bleibt stehen;
 # titel/text für einen nicht mehr offenen Eintrag (Exitcode 3) wird verworfen
 nachtragen() {
-  [[ -s $WARTESCHLANGE && -z $HALO_BOARD_NACHTRAG ]] || return 0
+  [[ -s $WARTESCHLANGE && -z $HALO_BOARD_NACHTRAG && -z $HALO_BOARD_NUR_LESEN ]] || return 0
   local zeit art id wert rest z bleibt=() n=0 rc
   while IFS=$'\t' read -r zeit art id wert rest; do
     z="$zeit	$art	$id	$wert	$rest"
@@ -197,6 +198,11 @@ in_arbeit_setzen() {   # <id> <Titel>
 }
 
 befehl=$1; (( $# )) && shift
+# Nur lesen (Board-Durchgang mit Sonnet, Maintainer 8.12.2026: Schließen nur über neon-board): HALO_BOARD_NUR_LESEN gesetzt →
+# jeder Schreibbefehl bricht ab, bevor gh gerufen wird; die Warteschlange wird dann auch nicht nachgetragen
+if [[ -n $HALO_BOARD_NUR_LESEN && $befehl != (liste|export|zeige|suche|archiv-zeige) ]]; then
+  fehler "nur lesen (HALO_BOARD_NUR_LESEN): „$befehl“ ist gesperrt; Schreiben nur über neon-board"
+fi
 # einmal laden (im eigenen Prozess, nicht in $(…)): danach liest jeder Schritt dieselbe Liste
 # (notiz/status mit Board-id: auch ohne lesbares Board weiter – dann in die Warteschlange)
 if [[ $befehl == (liste|export|zeige|neu|status|notiz|titel|text|archiv|wiederherstellen|suche|nachtragen) ]]; then

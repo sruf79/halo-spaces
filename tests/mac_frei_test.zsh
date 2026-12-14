@@ -107,8 +107,10 @@ pruefe "Auftrag: Frei-Prüfung vor jedem lokalen Testlauf, Sitzung in ~/halo-spa
 # --- Aufrufer: Tagesroutine und Sitzungen-Leeren nutzen den Schalter; Nachtlauf, Release, Rundgang, Wochenprüfung nicht ---
 pruefe "Tagesroutine: belegt_tag fragt mac_belegt (ohne Sitzungsprüfung)" "$(sed -n '/^belegt_tag() {/,/^}/p' $HIER/tagesroutine.sh)" \
   'mac_belegt \$DIR' '!aktive_sitzung'
-pruefe "Sitzungen leeren: abgekoppelt_grund mit BELEGT_OHNE_SITZUNG=1" "$(sed -n '/^abgekoppelt_grund() {/,/^}/p' $HIER/sitzungen-leeren.sh)" \
-  'BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt'
+# Maintainer 9.12.2026 (andere Sitzung im Repo hält das Leeren nicht auf, 4ecae0d3) und 12.12.2026 (Belegt-Prüfung beim Leeren
+# gestrichen, 2ab3bcb0): abgekoppelt_grund ruft belegt/mac_belegt nicht mehr auf, prüft aber weiter kurz.sh und ci-warten.sh
+pruefe "Sitzungen leeren: abgekoppelt_grund ohne Mac-mini-Belegt-Prüfung, kurz.sh und ci-warten.sh weiter" "$(sed -n '/^abgekoppelt_grund() {/,/^}/p' $HIER/sitzungen-leeren.sh)" \
+  'kurz\\\.sh' 'ci-warten\\\.sh' 'HALO_LEEREN_BELEGT' '!BELEGT_OHNE_|Mac mini belegt|[( ]belegt[ )]'
 pruefe "Gegenprobe: Nachtlauf, Release unter Tage, Zwischen-Release, Rundgang, Vorprüfung ohne Schalter" \
   "$(grep -l 'BELEGT_OHNE_SITZUNG' $HIER/nachtlauf.sh $HIER/vorpruefung.zsh $HIER/release-unter-tage.sh $HIER/zwischen-release.zsh \
       $HIER/zwischen-schleife.zsh $HIER/rundgang-woche.sh $HIER/wochenpruefung.sh $HIER/neon-neustart.sh 2>/dev/null; print ende)" '^ende$' '!\.(sh|zsh)$'

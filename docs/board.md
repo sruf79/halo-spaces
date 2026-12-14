@@ -296,6 +296,30 @@ und sendet nichts; die Aufrufseite meldet an den director und hängt die Protoko
 - Die Kopie nach `~/.config/halo-spaces/` (Liste `tests/sk-paare.zsh`) gibt es nur mit Satz des Maintainers; bis dahin läuft das
   Skript aus dem Repo (`tests/`).
 
+## Täglicher Board-Durchgang
+
+Maintainer 8.12.2026 (ENTSCHEIDUNGEN.md „Täglicher Board-Durchgang“ und „Board-Pflege“): einmal am Tag prüft Sonnet bis zu 15
+offene Einträge, die in den letzten 14 Tagen nicht geprüft wurden, sodass das ganze Board reihum drankommt. Gestartet aus der
+Tagesroutine (`board_durchgang`, bevorzugt in einer Lücke, sonst ab 20:00 bzw. am Ende; docs/alltagsmodus.md „Sparmodus“).
+Skript `tests/board-durchgang.zsh`, Auftrag `tests/board-durchgang-auftrag.md`, Test `zsh tests/board_durchgang_test.zsh`.
+
+- **Auswahl (ohne Claude):** zuerst die auffälligen, höchstens 10 (Zeile in `~/halo-nacht/board-auffaellig.txt` vom künftigen
+  Stand-Abgleich, In Progress seit über 14 Tagen, Text über 5000 Zeichen), dann die ältesten nach Anlagedatum bis 15; Done und
+  in den letzten 14 Tagen Geprüfte nie. Prüfstand je Eintrag: `~/halo-nacht/board-durchgang-stand.tsv` (nicht als Notiz).
+- **Sonnet** prüft erledigt, doppelt, überholt durch eine Entscheidung, hängt seit über 14 Tagen und schreibt nur eine
+  Ergebnisdatei (Gruppen SCHLIESSEN, ZUSAMMENLEGEN, VERALTET, BEHALTEN; ohne Beleg BEHALTEN). Das Board liest es nur:
+  `HALO_BOARD_NUR_LESEN=1` sperrt in `tests/board.sh` jeden Schreibbefehl. Kein Code, keine Prüfung wird gelockert.
+- **Beleg prüft das Skript:** erledigt nur, wenn jeder genannte Commit auf `main` und in einem Release-Tag liegt, ohne „Rest:“,
+  ohne offene Abnahme, ohne Reihe n/m, ohne „wartet auf“ in der Aufwandszeile, nicht „Wartet auf OK“/„Pausiert“; doppelt nur,
+  wenn einer den anderen nennt oder beide dasselbe „GitHub #n“ tragen. Belegtes geht als ein AUFTRAG an neon-board (Notiz mit
+  Beleg, dann `board.sh status <id> done`), Liste `~/halo-nacht/board-durchgang-schliessen.txt`; das Skript setzt nie selbst
+  einen Status.
+- **Alles andere ist ein Vorschlag** (schließen, zusammenlegen, veraltet, behalten) in `~/halo-nacht/board-durchgang-vorschlaege.txt`;
+  der Morgenbrief zeigt die neuen im Bericht und meldet sie als INFO an den director (`board_durchgang_melden`), der dem
+  Maintainer freitags höchstens 5 Ja/Nein-Fragen vorlegt; ohne Antwort bleibt ein Eintrag offen.
+- Zählt nicht zu den Sparmodus-Einträgen. Bericht `~/halo-nacht/<Datum>-board-durchgang.md`, Versuche in
+  `~/halo-nacht/board-durchgang.lauf` (höchstens 2 am Tag).
+
 ## Vollständiger Wortlaut aus `AGENTS.md` (Stand 9.11.2026, vor der Kürzung)
 
 Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) unverändert hierher verschoben; nur die Überschriften stehen eine Ebene tiefer. Verweise wie „oben“, „unten“ oder „dieser Datei“ meinen das damalige `AGENTS.md`. Die Kurzfassung für jede Sitzung steht im Kern `AGENTS.md`; Wortlaute der Entscheidungen: `ENTSCHEIDUNGEN.md`.

@@ -30,3 +30,15 @@ test("Wetter: Temperatur gerundet mit Einheit, unter null mit echtem Minus (U+22
   assert.equal(Weather.tempText(null, "en-US"), "");
   assert.equal(Weather.tempText(undefined, "de-AT"), "");
 });
+
+test("Wetter: Ort geht der Systemregion vor (en-US-Oberfläche, Ort in Österreich → Celsius), ohne Ort die Region", () => {
+  assert.equal(Weather.tempText(12.3, "en-US", "Europe/Vienna"), "12 °C");
+  assert.equal(Weather.tempUnit("en-US", "Europe/Vienna"), "C");
+  assert.equal(Weather.tempUnit("de-AT", "America/New_York"), "F");
+  assert.equal(Weather.tempUnit("de-AT", "America/Indiana/Knox"), "F");
+  assert.equal(Weather.tempUnit("de-AT", "Pacific/Honolulu"), "F");
+  assert.equal(Weather.tempUnit("en-US", "America/Toronto"), "C");
+  assert.equal(Weather.tempUnit("en-US", ""), "F");
+  assert.equal(Weather.tempUnit("de-AT", ""), "C");
+  assert.equal(Weather.tempUnit("en-US-u-mu-celsius", "America/New_York"), "C");
+});

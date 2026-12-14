@@ -203,12 +203,18 @@ const Weather = {
   },
   // Einheit der Temperatur nach der Region des Systems, keine eigene Option:
   // Fahrenheit in den Regionen, für die Unicode (CLDR, Wetter) sie vorsieht,
-  // sonst Celsius; eine ausdrückliche Wahl im Gebietsschema (-u-mu-…) geht vor
-  tempUnit(locale = regionLocale()) {
+  // sonst Celsius; eine ausdrückliche Wahl im Gebietsschema (-u-mu-…) geht vor,
+  // danach der Ort selbst (Zeitzone aus der Wetterantwort, auch bei „Meinen
+  // Standort“), erst zuletzt die Region des Systems (en-US-Oberfläche in Österreich)
+  FAHRENHEIT_ZONES: /^(America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchorage|Detroit|Boise|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Menominee|Puerto_Rico|St_Thomas|Nassau|Belize|Cayman|Indiana\/.+|Kentucky\/.+|North_Dakota\/.+)|Pacific\/(Honolulu|Guam|Saipan|Pago_Pago|Palau|Wake|Midway)|US\/.+)$/,
+  tempUnit(locale = regionLocale(), zone = "") {
     const tag = String(locale || "");
     const mu = /-u(?:-[a-z0-9]{2,8})*?-mu-(celsius|fahrenhe)\b/i.exec(tag);
     if (mu) {
       return mu[1].toLowerCase() == "celsius" ? "C" : "F";
+    }
+    if (/^[A-Za-z_]+\/[A-Za-z_\/+-]+$/.test(String(zone || ""))) {
+      return this.FAHRENHEIT_ZONES.test(zone) ? "F" : "C";
     }
     let region = "";
     try {
@@ -220,11 +226,11 @@ const Weather = {
   },
   // Temperatur aus Open-Meteo (immer Celsius) als „12 °C“ bzw. „54 °F“,
   // unter null mit echtem Minuszeichen (U+2212) statt Bindestrich: „−1 °C“
-  tempText(celsius, locale = regionLocale()) {
+  tempText(celsius, locale = regionLocale(), zone = "") {
     if (celsius == null || !Number.isFinite(Number(celsius))) {
       return "";
     }
-    const f = this.tempUnit(locale) == "F";
+    const f = this.tempUnit(locale, zone) == "F";
     const n = Math.round(f ? celsius * 9 / 5 + 32 : celsius);
     return `${n < 0 ? "\u2212" + -n : n} ${f ? "°F" : "°C"}`;
   },
@@ -304,7 +310,8 @@ const Weather = {
       return { tone: "", text: "" };
     }
     if (st.status == "ok" && st.kind) {
-      const temp = this.tempText(st.temp) ? `${this.tempText(st.temp)}, ` : "";
+      const tt = this.tempText(st.temp, undefined, st.tz);
+      const temp = tt ? `${tt}, ` : "";
       const word = tr(WEATHER_WORDS[st.kind] || "Clear");
       // text mit Ort für die Zeile unter „Place“ und die Begrüßung; tip ohne Ort
       // für den Tooltip des Symbols (sonst zu breit)
@@ -453,7 +460,8 @@ const Weather = {
       const lat = Math.round(where.lat * 100) / 100, lon = Math.round(where.lon * 100) / 100;
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=weather_code,is_day,temperature_2m&timezone=auto`;
       const res = await fetchWithTimeout(win, url, { max: 64 * 1024 });
-      const cur = JSON.parse(await res.text())?.current;
+      const body = JSON.parse(await res.text());
+      const cur = body?.current;
       if (!res.ok || !cur) {
         throw new Error(`weather ${res.status}`);
       }
@@ -462,7 +470,7 @@ const Weather = {
       }
       this.save({ for: wanted, lat, lon, place: where.place, status: "ok", time: Date.now(), recent: this.recent(),
                   locTime: wanted ? undefined : where.locTime,
-                  kind: this.kind(cur.weather_code, cur.is_day), temp: cur.temperature_2m, code: cur.weather_code });
+                  kind: this.kind(cur.weather_code, cur.is_day), tz: String(body?.timezone || ""), temp: cur.temperature_2m, code: cur.weather_code });
     } catch (e) {
       log("weather error", String(e).slice(0, 120));
     }

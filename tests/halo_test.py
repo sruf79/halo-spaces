@@ -4077,6 +4077,235 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: ganze Konversation (auch eigene Antwort aus „Gesendet“) als Karten, neueste oben, Karten auf grauem Grund, auch für zugeklappte Fäden (Antworten/Weiterleiten der Toolbar aktiv, auf die neueste bzw. angeklickte Mail, Rahmen folgt dem Klick), Kapsel je Karte; abschaltbar", conversation, results)
 
+    def conversation_appears_ready():
+        # Board Qywmk (designer am Video des Maintainers, 12.12.2026): Mail im Posteingang gewählt, deren Konversation
+        # eine neuere eigene Mail aus „Gesendet“ hat – erst war die Leseansicht leer, dann standen zwei leere Rahmen da,
+        # der untere (die gewählte, ältere Mail) blau umrandet; sie lud zuerst, dann wuchs die neueste oben und schob sie
+        # aus dem Bild, und Antworten in der Toolbar galt der unsichtbar gewordenen markierten Mail. Erwartet: ab dem
+        # ersten sichtbaren Bild der Konversation verschiebt sich die oberste Karte 1 s lang höchstens 2 px, kein Bild
+        # zeigt einen leeren Kartenrahmen im Blickfeld, keine Karte ist umrandet; Antworten der Toolbar direkt nach dem
+        # Öffnen adressiert die neueste Mail, nach Klick auf die ältere Karte diese (Rand dort). Gleich für „neueste
+        # oben“ und „älteste oben“. Bild für Bild im festen Takt (imTakt). HALO_BILDFOLGE=<Ordner>: legt die Bilder
+        # der Leseansicht für die Abnahme dort ab (nie ins Repo)
+        bildfolge = os.environ.get("HALO_BILDFOLGE")
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { GlodaMsgIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/IndexMsg.sys.mjs");
+          const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
+          const BILDER = __BILDFOLGE__;
+          const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
+          if (!acc.identities.length) { const id = MailServices.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const folder = name => { if (!root.containsChildNamed(name)) root.createSubfolder(name, null); return root.getChildNamed(name); };
+          const eingang = folder("KonvEingang"), gesendet = folder("KonvGesendet"); gesendet.setFlag(Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          // dieselben Testmails wie „ganze Konversation als Karten“ (wer zuerst läuft, legt sie an)
+          const mail = (from, to, subject, id, refs, minutesAgo) => unescape(encodeURIComponent([`From: ${from}`, `To: ${to}`, `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text von ${from.split(" ")[0]}.\n`.repeat(3), ""].join("\r\n")));
+          if (!eingang.getTotalMessages(false)) {
+            eingang.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Anna Beispiel <anna@example.invalid>", "Halo Test <halo@example.invalid>", "Halo Konversation", "halo-konv-1", null, 120));
+            gesendet.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Halo Test <halo@example.invalid>", "Anna Beispiel <anna@example.invalid>", "Re: Halo Konversation", "halo-konv-2", "halo-konv-1", 60));
+            eingang.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Test <halo@example.invalid>", "Halo Faden zu", "halo-konv-3", null, 50));
+            eingang.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Test <halo@example.invalid>", "Re: Halo Faden zu", "halo-konv-4", "halo-konv-3", 40));
+            await bis(() => eingang.getTotalMessages(false) >= 3 && gesendet.getTotalMessages(false) >= 1, "Testmails gespeichert", 5000);
+          }
+          const hdrs = f => [...f.messages];
+          GlodaMsgIndexer.indexMessages([...hdrs(eingang), ...hdrs(gesendet)].map(h => [h.folder, h.messageKey]));
+          const first = hdrs(eingang).find(h => h.messageId == "halo-konv-1@example.invalid");
+          // Gloda-Index abfragen im 100-ms-Takt, höchstens 30 s
+          for (let i = 0; i < 300; i++) { const ok = await new Promise(r => Gloda.getMessageCollectionForHeader(first, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {},
+              onQueryCompleted: c => { const conv = c.items[0]?.conversation; if (!conv) return r(false);
+                conv.getMessagesCollection({ onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: m => r(m.items.filter(x => x.folderMessage).length >= 2) }); } }));
+            if (ok) break; await wait(100); }
+          const a3 = await toMail(); a3.displayFolder(eingang.URI); await bis(() => a3.gFolder?.URI == eingang.URI && a3.gDBView?.rowCount >= 2, "Ordner KonvEingang", 6000); await ruhig(900);
+          a3.gViewWrapper.showThreaded = true; await ruhig(500);
+          const select = id => { const i = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == id); a3.threadTree.selectedIndex = i ?? -1; return i; };
+          const pane = a3.document.getElementById("messagePane");
+          const kurz = c => c?.dataset.messageId.split("@")[0];
+          const tbVisible = () => [a3.document.getElementById("messageBrowser"), a3.document.getElementById("multiMessageBrowser")]
+            .some(b => b && !b.hidden && a3.getComputedStyle(b).visibility == "visible");
+          // ein Bild: ist die Konversation sichtbar, wo steht die oberste Karte, welche Karten im Blickfeld sind leer
+          // (ihre Mail noch nicht geladen), wie viele sind umrandet
+          const probe = () => {
+            const box = a3.document.getElementById("mcConversation");
+            if (!box || a3.getComputedStyle(box).opacity == "0" || a3.getComputedStyle(box).visibility != "visible") return { tb: tbVisible() };
+            const br = box.getBoundingClientRect();
+            const cards = [...box.querySelectorAll(".mc-conv-card")];
+            const leer = cards.filter(c => { const r = c.getBoundingClientRect(); if (r.top >= br.bottom || r.bottom <= br.top) return false;
+              const b = c.querySelector(".mc-conv-browser"), body = b?.contentDocument?.getElementById("messagepane")?.contentDocument?.body;
+              return !(b?.contentWindow?.gMessage && (body?.textContent || "").trim()); }).map(kurz);
+            return { y: cards[0] ? Math.round(cards[0].getBoundingClientRect().top * 10) / 10 : null, top: kurz(cards[0]), leer,
+                     sel: cards.filter(c => c.classList.contains("mc-selected")).length, wie: box.dataset.mcReady };
+          };
+          // Antworten der Toolbar abfangen: welche Mail adressiert es
+          const wins = [...new Set([a3, w, Services.wm.getMostRecentWindow("mail:3pane")].filter(Boolean))];
+          const reply = async () => {
+            // (die Symbolleiste gehört zum Hauptfenster, nicht zu about:3pane)
+            const btn = d.querySelector('#unifiedToolbarContent li[item-id="reply"] button');
+            if (!btn || btn.disabled) return { knopf: btn ? "aus" : "fehlt" };
+            const saved = wins.map(x => x.ComposeMessage); let got = null;
+            for (const x of wins) x.ComposeMessage = (type, format, f, uris) => { got = [type, uris?.[0]]; };
+            try { btn?.click(); await until(() => got, 5000); } finally { wins.forEach((x, i) => { x.ComposeMessage = saved[i]; }); }
+            return got ? [got[0] == Ci.nsIMsgCompType.ReplyToSender, MailServices.messageServiceFromURI(got[1]).messageURIToMsgHdr(got[1])?.messageId.split("@")[0]] : null;
+          };
+          const messen = async newest => {
+            Services.prefs.setBoolPref("extensions.mailcards.conversationNewestFirst", newest);
+            a3.threadTree.selectedIndex = -1; await ruhig(400);
+            const pr = pane.getBoundingClientRect(), frames = [], snaps = [];
+            const t0 = performance.now(); select("halo-konv-1@example.invalid");
+            // direkt nach der Auswahl Bild für Bild (2,5 s: Erscheinen spätestens rund 0,5 s nach der Abfrage, dann 1 s messen)
+            const kosten = await imTakt(2500, () => {
+              frames.push({ ...probe(), t: Math.round(performance.now() - t0) });
+              if (BILDER && snaps.length < 90) snaps.push(a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(pr.left, pr.top, pr.width, pr.height), 1, "white"));
+            }, a3);
+            const i0 = frames.findIndex(f => f.y != null);
+            const after = i0 < 0 ? [] : frames.slice(i0, i0 + 60);
+            const r = { neueste: newest, erstesBild: i0, ms: frames[i0]?.t, wie: frames[i0]?.wie, bilder: frames.length, gemessen: after.filter(f => f.y != null).length,
+              sprung: after.length ? Math.max(...after.map(f => (f.y == null ? 999 : Math.abs(f.y - after[0].y)))) : null,
+              leer: frames.map((f, i) => [i, f.leer]).filter(([, l]) => l?.length).slice(0, 5),
+              umrandet: Math.max(0, ...frames.map(f => f.sel || 0)), oben: after[0]?.top,
+              tbVorher: frames.slice(0, Math.max(0, i0)).filter(f => f.tb).length, kosten: bildKosten(kosten, kosten.map(() => true)) };
+            if (BILDER) {
+              const cv = a3.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), ctx = cv.getContext("2d");
+              r.png = [];
+              for (const p of snaps) { const bm = await p; cv.width = bm.width; cv.height = bm.height; ctx.drawImage(bm, 0, 0); r.png.push(cv.toDataURL("image/png")); }
+            }
+            await ruhig(600);
+            r.antwort = await reply();
+            // Gegenprobe: Klick in den Text der älteren Karte – Rand dort, Antworten adressiert sie
+            const older = [...(a3.document.getElementById("mcConversation")?.querySelectorAll(".mc-conv-card") || [])].find(c => kurz(c) == "halo-konv-1");
+            const body = older?.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentDocument;
+            body?.body?.dispatchEvent(new body.defaultView.MouseEvent("click", { bubbles: true, button: 0 }));
+            await until(() => older?.classList.contains("mc-selected"), 3000);
+            r.markiert = [...(a3.document.getElementById("mcConversation")?.querySelectorAll(".mc-conv-card.mc-selected") || [])].map(kurz);
+            r.antwortGewaehlt = await reply();
+            return r;
+          };
+          const out = { dunkel: a3.matchMedia("(prefers-color-scheme: dark)").matches };
+          try {
+            out.neueste = await messen(true);
+            out.aelteste = await messen(false);
+          } finally {
+            Services.prefs.clearUserPref("extensions.mailcards.conversationNewestFirst");
+            // ging Antworten am Abfangen vorbei, nicht offene Verfassen-Fenster für die folgenden Prüfungen liegen lassen
+            await ruhig(500); out.verfassen = 0;
+            for (const x of [...Services.wm.getEnumerator("msgcompose")]) { out.verfassen++; x.close(); }
+            a3.threadTree.selectedIndex = -1; await ruhig(300);
+          }
+          return out;""".replace("__BILDFOLGE__", "true" if bildfolge else "false"))
+        if bildfolge:
+            for key in ("neueste", "aelteste"):
+                pngs = (res.get(key) or {}).pop("png", None) or []
+                ziel = os.path.join(bildfolge, f"{'dunkel' if res.get('dunkel') else 'hell'}-{key}")
+                os.makedirs(ziel, exist_ok=True)
+                for i, url in enumerate(pngs):
+                    with open(os.path.join(ziel, f"bild-{i + 1:03d}.png"), "wb") as fh:
+                        fh.write(base64.b64decode(url.split(",", 1)[1]))
+        ok = True
+        for key, top in (("neueste", "halo-konv-2"), ("aelteste", "halo-konv-1")):
+            r = res.get(key) or {}
+            ok = (ok and r.get("erstesBild", -1) >= 0 and r.get("gemessen") == 60 and r.get("sprung", 99) <= 2
+                  and r.get("leer") == [] and r.get("umrandet") == 0 and r.get("oben") == top
+                  and r.get("antwort") == [True, "halo-konv-2"]
+                  and r.get("markiert") == ["halo-konv-1"] and r.get("antwortGewaehlt") == [True, "halo-konv-1"])
+        return ok, f"{res}"
+    check("Leseansicht: Konversation erscheint erst fertig (oberste Karte springt nicht über 2 px, keine leeren Rahmen) und ohne umrandete Karte, Antworten wirkt auf die neueste Mail, nach Klick auf die angeklickte (neueste und älteste oben)", conversation_appears_ready, results)
+
+    def single_mail_no_frame():
+        # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da
+        # erscheint nach einem klick auf den mail-content kein blauer rahmen“): eine einzelne Mail bekommt nie einen
+        # Markierungsrahmen, auch nicht nach Klick in den Mailinhalt – der Rand des Lesebereichs bleibt Pixel für Pixel
+        # gleich und keine Karte ist umrandet. Gegenprobe: in einer Konversation aus zwei Mails umrandet der Klick in
+        # den Text die Karte (Rand sichtbar in der Akzentfarbe). Ohne Suchindex (Faden im Ordner).
+        # HALO_BILDFOLGE=<Ordner>: legt die Bilder vor und nach dem Klick für die Abnahme dort ab (nie ins Repo)
+        bildfolge = os.environ.get("HALO_BILDFOLGE")
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const BILDER = __BILDFOLGE__;
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KonvEinzel")) root.createSubfolder("KonvEinzel", null);
+          const ordner = root.getChildNamed("KonvEinzel"); await ruhig(500);
+          const mail = (from, subject, id, refs, minutesAgo) => unescape(encodeURIComponent([`From: ${from}`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text von ${from.split(" ")[0]}.\n`.repeat(3), ""].join("\r\n")));
+          if (!ordner.getTotalMessages(false)) {
+            const lf = ordner.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            lf.addMessage(mail("Dora Test <dora@example.invalid>", "Halo Einzelmail", "halo-einzel-1", null, 100));
+            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Paar", "halo-paar-1", null, 90));
+            lf.addMessage(mail("Carla Probe <carla@example.invalid>", "Re: Halo Paar", "halo-paar-2", "halo-paar-1", 30));
+            await bis(() => ordner.getTotalMessages(false) >= 3, "Testmails gespeichert", 5000);
+          }
+          const a3 = await toMail(); a3.displayFolder(ordner.URI);
+          await bis(() => a3.gFolder?.URI == ordner.URI && a3.gDBView?.rowCount >= 2, "Ordner KonvEinzel", 6000); await ruhig(600);
+          a3.gViewWrapper.showThreaded = true; await ruhig(400); a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(400);
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          const ad = a3.document, pane = ad.getElementById("messagePane");
+          const select = id => { const i = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == id); a3.threadTree.selectedIndex = i ?? -1; return i; };
+          // Bild des Lesebereichs als Pixel (für den Vergleich) und als PNG (für die Abnahme)
+          const bild = async () => { const r = pane.getBoundingClientRect();
+            const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(r.left, r.top, r.width, r.height), 1, "white");
+            const cv = ad.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), ctx = cv.getContext("2d");
+            cv.width = bm.width; cv.height = bm.height; ctx.drawImage(bm, 0, 0);
+            return { w: cv.width, h: cv.height, px: ctx.getImageData(0, 0, cv.width, cv.height).data, png: BILDER ? cv.toDataURL("image/png") : null }; };
+          // Pixel im Rand des Lesebereichs (8 px breit rundum), die sich zwischen zwei Bildern unterscheiden
+          const randDiff = (a, b) => { if (a.w != b.w || a.h != b.h) return -1; let n = 0;
+            for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) { if (x >= 8 && x < a.w - 8 && y >= 8 && y < a.h - 8) continue;
+              const i = (y * a.w + x) * 4; if (Math.abs(a.px[i] - b.px[i]) + Math.abs(a.px[i + 1] - b.px[i + 1]) + Math.abs(a.px[i + 2] - b.px[i + 2]) > 6) n++; }
+            return n; };
+          // Klick wie mit der Maus in den Mailtext: Fokus dorthin, dann mousedown, mouseup, click
+          const klick = async doc => { if (!doc?.body) return false; doc.defaultView.focus(); doc.body.focus?.();
+            for (const type of ["mousedown", "mouseup", "click"]) doc.body.dispatchEvent(new doc.defaultView.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: doc.defaultView }));
+            return true; };
+          const out = { png: {} };
+          // 1. einzelne Mail: Thunderbirds Mailansicht ohne Karten, Klick in den Inhalt
+          select("halo-einzel-1@example.invalid");
+          const mb = ad.getElementById("messageBrowser");
+          await bis(() => mb?.contentWindow?.gMessage?.messageId == "halo-einzel-1@example.invalid"
+            && (mb.contentDocument.getElementById("messagepane")?.contentDocument?.body?.textContent || "").includes("Text von Dora"), "Einzelmail geladen", 6000);
+          await ruhig(600);
+          out.einzelKarten = ad.querySelectorAll("#mcConversation .mc-conv-card").length;
+          const e0 = await bild();
+          out.einzelKlick = await klick(mb.contentDocument.getElementById("messagepane").contentDocument);
+          await ruhig(600);
+          const e1 = await bild();
+          out.einzelRand = randDiff(e0, e1);
+          out.einzelUmrandet = ad.querySelectorAll(".mc-conv-card.mc-selected").length;
+          out.png["einzel-vorher"] = e0.png; out.png["einzel-nachher"] = e1.png;
+          // 2. Gegenprobe: Konversation aus zwei Mails, Klick in den Text der älteren Karte
+          select("halo-paar-1@example.invalid");
+          const box = await until(() => { const b = ad.getElementById("mcConversation"); return b && !b.classList.contains("mc-conv-loading") && b.querySelectorAll(".mc-conv-card").length == 2 && b; }, 6000);
+          out.paarKarten = box ? box.querySelectorAll(".mc-conv-card").length : 0;
+          const card = [...(box?.querySelectorAll(".mc-conv-card") || [])].find(c => c.dataset.messageId == "halo-paar-1@example.invalid");
+          const cdoc = () => card?.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentDocument;
+          await until(() => (cdoc()?.body?.textContent || "").includes("Text von Ben"), 6000); await ruhig(600);
+          out.paarVorher = box ? box.querySelectorAll(".mc-conv-card.mc-selected").length : null;
+          const k0 = await bild();
+          out.paarKlick = await klick(cdoc());
+          await until(() => card?.classList.contains("mc-selected"), 3000); await ruhig(400);
+          const k1 = await bild();
+          out.paarUmrandet = [...(box?.querySelectorAll(".mc-conv-card.mc-selected") || [])].map(c => c.dataset.messageId.split("@")[0]);
+          out.paarRand = card ? a3.getComputedStyle(card).boxShadow : null;
+          out.paarRandAkzent = !!card && out.paarRand != a3.getComputedStyle([...box.querySelectorAll(".mc-conv-card")].find(c => c != card)).boxShadow;
+          out.png["konv-vorher"] = k0.png; out.png["konv-nachher"] = k1.png;
+          out.dunkel = a3.matchMedia("(prefers-color-scheme: dark)").matches;
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          return out;""".replace("__BILDFOLGE__", "true" if bildfolge else "false"))
+        pngs = res.pop("png", None) or {}
+        if bildfolge:
+            os.makedirs(bildfolge, exist_ok=True)
+            for name, url in pngs.items():
+                if url:
+                    with open(os.path.join(bildfolge, f"{'dunkel' if res.get('dunkel') else 'hell'}-{name}.png"), "wb") as fh:
+                        fh.write(base64.b64decode(url.split(",", 1)[1]))
+        ok = (res.get("einzelKarten") == 0 and res.get("einzelKlick") is True and res.get("einzelRand") == 0
+              and res.get("einzelUmrandet") == 0 and res.get("paarKarten") == 2 and res.get("paarVorher") == 0
+              and res.get("paarKlick") is True and res.get("paarUmrandet") == ["halo-paar-1"] and res.get("paarRandAkzent") is True)
+        return ok, f"{res}"
+    check("Leseansicht: einzelne Mail ohne Markierungsrahmen, auch nach Klick in den Inhalt; Gegenprobe: in einer Konversation aus zwei Mails umrandet der Klick die Karte", single_mail_no_frame, results)
+
     def conversation_context_menu():
         # Kontextmenü einer zugeklappten Konversation (Board: dort fehlten Reply, Forward, Edit As New Message, Redirect –
         # Thunderbird zeigt sie nur bei genau einer gewählten Mail, beim Faden zählen alle seine Mails): wie bei einer
@@ -4365,7 +4594,7 @@ def reading_checks(m, results):
             };
             // Einzelmail: keine Konversation (vorher die Karten des fremden Fadens halo-index-1/2)
             a3.threadTree.selectedIndex = -1; await ruhig(300); select("halo-index-3"); out.einzeln = await shown();
-            // Antwort im Faden: ihr eigener Faden mit Rahmen um sie (Index zeigt auf die Einzelmail)
+            // Antwort im Faden: ihr eigener Faden, keine Karte umrandet (Board Qywmk; Index zeigt auf die Einzelmail)
             a3.threadTree.selectedIndex = -1; await ruhig(300); select("halo-index-2"); out.faden = await shown();
             a3.threadTree.selectedIndex = -1; await ruhig(300);
           } finally { Gloda.getMessageCollectionForHeader = orig; }
@@ -4373,7 +4602,7 @@ def reading_checks(m, results):
         e, fa = res.get("einzeln") or {}, res.get("faden") or {}
         ok = (res.get("indexed") is True
               and e.get("cards") == [] and e.get("single") == "halo-index-3"
-              and fa.get("cards") == ["halo-index-2", "halo-index-1"] and fa.get("selected") == ["halo-index-2"])
+              and fa.get("cards") == ["halo-index-2", "halo-index-1"] and fa.get("selected") == [])
         return ok, f"{res}"
     check("Leseansicht: veralteter Suchindex zeigt nie die Konversation einer anderen Mail (GitHub #60)", conversation_stale_index, results)
 
@@ -4440,7 +4669,7 @@ def reading_checks(m, results):
               and n.get("cards") == ["halo-ank-3", "halo-ank-2", "halo-ank-1"] and n.get("sel") == v.get("sel") and n.get("sameBox") is True
               and n.get("loaded") and n.get("count") and "3" in n["count"] and n.get("note") is False
               and nu.get("cards") == ["halo-ank-3", "halo-ank-2", "halo-ank-1"] and nu.get("note") is False
-              and so.get("cards") == [] and sn.get("cards") == ["halo-ank-s2", "halo-ank-s1"] and sn.get("sel") == ["halo-ank-s1"])
+              and so.get("cards") == [] and sn.get("cards") == ["halo-ank-s2", "halo-ank-s1"] and sn.get("sel") == [])
         return ok, f"{res}"
     check("Leseansicht: neu eingegangene Mail erscheint in der gewählten Konversation, Einzelmail wird mit Antwort zur Konversation, kein Ordner-Hinweis bei eingeschalteter Suche", conversation_arrival, results)
 
@@ -4685,8 +4914,9 @@ def reading_checks(m, results):
     check("Mail: Antwort in eine ältere Konversation rückt bei Sortierung nach Stern sofort nach oben (All Inboxes und Posteingang), Auswahl und Nebensortierung bleiben", all_inboxes_arrival, results)
 
     def conversation_right_mail():
-        # GitHub #60: die Karten zeigen die Konversation der gewählten Mail (sie ist darin markiert), auch wenn sie in
-        # einer langen Konversation weiter unten liegt. Beim Öffnen steht die Ansicht trotzdem oben bei der obersten
+        # GitHub #60: die Karten zeigen die Konversation der gewählten Mail, auch wenn sie in einer langen Konversation
+        # weiter unten liegt; seit Board Qywmk (Maintainer 12.12.2026, „ja“ zu: beim Öffnen keine Markierung, Rand erst
+        # nach Klick) ist dabei keine Karte umrandet, auch nicht die gewählte. Beim Öffnen steht die Ansicht trotzdem oben bei der obersten
         # Mail, Maintainer 10.12.2026: „beim öffnen einer konversation soll immer die oberste mail innerhalb der
         # konversation angezeigt werden, unabhängig davon in welchem folder (inbox, sent items, etc.) diese sich
         # befindet.“ (vorher sprang die Ansicht zur gewählten Mail, etwa der im Posteingang unter eigenen Antworten
@@ -4719,8 +4949,8 @@ def reading_checks(m, results):
             const top = box.getBoundingClientRect().top;
             const cards = [...box.querySelectorAll(".mc-conv-card")];
             const atTop = cards.find(c => { const r = c.getBoundingClientRect(); return r.bottom > top + 40; });
-            const sel = cards.find(c => c.classList.contains("mc-selected"));
-            return { id, sel: sel?.dataset.messageId.split("@")[0], top: atTop?.dataset.messageId.split("@")[0], scroll: box.scrollTop,
+            const sel = cards.filter(c => c.classList.contains("mc-selected")).map(c => c.dataset.messageId.split("@")[0]);
+            return { id, sel, drin: cards.some(c => c.dataset.messageId.startsWith(id + "@")), top: atTop?.dataset.messageId.split("@")[0], scroll: box.scrollTop,
               n: cards.length, fremd: cards.filter(c => !c.dataset.messageId.startsWith("halo-richtig-")).length };
           };
           const out = { pick: [] };
@@ -4733,7 +4963,7 @@ def reading_checks(m, results):
           const again = await pick("halo-richtig-2");
           const box2 = a3.document.getElementById("mcConversation");
           const late = box2 && [...box2.querySelectorAll(".mc-conv-browser")].at(-1);
-          if (late && again.sel == "halo-richtig-2") {
+          if (late && again.drin) {
             late.style.height = `${parseFloat(late.style.height) + 60}px`;
             await ruhig(800); const open = box2.scrollTop;
             box2.scrollTop = 500; const want = box2.scrollTop;
@@ -4745,12 +4975,12 @@ def reading_checks(m, results):
         p = res.get("pick") or []
         ul = res.get("userLoading") or {}
         u = res.get("user") or {}
-        ok = (len(p) == 4 and all(x.get("sel") == x["id"] and x.get("top") == "halo-richtig-4" and x.get("scroll", 99) <= 2
+        ok = (len(p) == 4 and all(x.get("sel") == [] and x.get("drin") is True and x.get("top") == "halo-richtig-4" and x.get("scroll", 99) <= 2
                                   and x.get("n") == 4 and x.get("fremd") == 0 for x in p)
               and (u.get("want") or 0) > 300 and abs(u.get("after", 0) - u["want"]) <= 2
               and ul.get("open", 99) <= 2 and (ul.get("want") or 0) > 300 and abs(ul.get("after", 0) - ul["want"]) <= 2)
         return ok, f"{res}"
-    check("Leseansicht: Konversation zeigt die gewählte Mail, beim Öffnen oben die oberste Mail (GitHub #60)", conversation_right_mail, results)
+    check("Leseansicht: Konversation zeigt die gewählte Mail, beim Öffnen oben die oberste Mail, keine Karte umrandet (GitHub #60)", conversation_right_mail, results)
 
     def conversation_tb_view_off():
         # Thunderbird (ab 15x) hat eine eigene Konversationsansicht hinter mail.thread.conversation.enabled
@@ -5319,7 +5549,9 @@ def reading_checks(m, results):
             out.wLoaded = !!(await until(() => new Set(wDown.filter(e => e.type == "MsgLoaded").map(e => e.id)).size >= 3, 12000));
             await ruhig(1200);
             // andere Karte anklicken: Thunderbirds Anzeige darunter lädt deren Mail und meldet sie, die Karte selbst nicht
-            const other = [...wbox.querySelectorAll(".mc-conv-card")].find(c => !c.classList.contains("mc-selected"));
+            // (beim Öffnen ist keine Karte umrandet, Board Qywmk: „andere“ heißt nicht die Mail der Anzeige darunter)
+            const shownId = mw.document.getElementById("messageBrowser")?.contentWindow?.gMessage?.messageId;
+            const other = [...wbox.querySelectorAll(".mc-conv-card")].find(c => c.__mcHdr?.messageId != shownId);
             const want = other?.__mcHdr?.messageId;
             const n0 = wUp.length;
             other?.dispatchEvent(new mw.MouseEvent("click", { bubbles: true }));
@@ -22292,18 +22524,19 @@ def run_checks(m, version, profile, results):
             const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
             return c.getImageData(0, 0, cv.width, cv.height).data; };
           // Stelle messen: Kante bei top (Fensterkoordinaten), Spalte bei x, Zeile 3 px darunter über die Breite
-          const miss = async (win, x0, top, wd) => {
-            const sp = await snap(win, x0 + Math.round(wd / 2), top - 1, 1, 16), spalte = [...Array(16).keys()].map(i => sp[i * 4]);
+          const miss = async (win, x0, top, wd, sx) => {
+            const sp = await snap(win, sx ?? x0 + Math.round(wd / 2), top - 1, 1, 16), spalte = [...Array(16).keys()].map(i => sp[i * 4]);
             const z = await snap(win, x0 + 12, top + 3, wd - 24, 1), werte = [];
             for (let i = 0; i < z.length; i += 4) werte.push(z[i]);
             const mitte = [...werte].sort((a, b) => a - b)[werte.length >> 1];
             return { spalte, zeile: Math.max(...werte.map(v => Math.abs(v - mitte))) };
           };
           const pseudo = (el, win) => { const s = win.getComputedStyle(el, "::before"); return { content: s.content, h: s.height, bf: s.backdropFilter, mask: s.maskImage != "none" }; };
-          const stelle = async (name, el, win, kante, rollen, x0, wd, lage) => {
+          // sx: Spalte (Fensterkoordinaten), sonst die Mitte der Zeile
+          const stelle = async (name, el, win, kante, rollen, x0, wd, lage, sx) => {
             const o = {};
             await rollen(0); await ruhig(300);
-            o.oben = { attr: el.hasAttribute("data-mc-scrolled"), rand: pseudo(el, el.ownerDocument.defaultView).content, ...(await miss(win, x0, kante(), wd)) };
+            o.oben = { attr: el.hasAttribute("data-mc-scrolled"), rand: pseudo(el, el.ownerDocument.defaultView).content, ...(await miss(win, x0, kante(), wd, sx)) };
             await rollen(1); await ruhig(200);
             // Lage so, dass Schrift genau unter der Kante liegt: ohne Rand wäre sie dort hart geschnitten
             // (zwei Bilder Wartezeit je Schritt: drawSnapshot zeichnet selbst neu, nur die Scroll-Ereignisse müssen durch sein)
@@ -22316,11 +22549,11 @@ def run_checks(m, version, profile, results):
             const ohneRand = async f => { ew.addEventListener("scroll", halt, true);
               try { el.removeAttribute("data-mc-scrolled"); return await f(); } finally { ew.removeEventListener("scroll", halt, true); } };
             for (let y = 80; y < 440; y += 4) { await rollen(y); await bilder();
-              const r = await ohneRand(async () => { await bilder(); return miss(win, x0, kante(), wd); }); if (r.zeile >= 60) break; }
+              const r = await ohneRand(async () => { await bilder(); return miss(win, x0, kante(), wd, sx); }); if (r.zeile >= 60) break; }
             abgefangen = 0; el.toggleAttribute("data-mc-scrolled", true); await ruhig(300);
             o.attr = el.hasAttribute("data-mc-scrolled"); o.pseudo = pseudo(el, el.ownerDocument.defaultView);
-            const vorher = lage(); o.mit = await miss(win, x0, kante(), wd);
-            await ohneRand(async () => { await ruhig(150); o.aus = !el.hasAttribute("data-mc-scrolled"); o.ohne = await miss(win, x0, kante(), wd); });
+            const vorher = lage(); o.mit = await miss(win, x0, kante(), wd, sx);
+            await ohneRand(async () => { await ruhig(150); o.aus = !el.hasAttribute("data-mc-scrolled"); o.ohne = await miss(win, x0, kante(), wd, sx); });
             o.sprung = Math.round((lage() - vorher) * 10) / 10; o.abgefangen = abgefangen;
             el.toggleAttribute("data-mc-scrolled", true); await ruhig(150);
             return o;
@@ -22349,7 +22582,12 @@ def run_checks(m, version, profile, results):
           await bis(() => conv.scrollHeight > conv.clientHeight + 300, "Unterhaltung länger als die Fläche", 8000); await ruhig(1200);
           out.unterhaltung = await stelle("unterhaltung", conv, w, () => Math.round(fr().top + conv.getBoundingClientRect().top),
             async y => { conv.scrollTo({ top: y, behavior: "instant" }); }, Math.round(fr().left + conv.getBoundingClientRect().left), Math.round(conv.getBoundingClientRect().width) - 20,
-            () => conv.querySelector(".mc-conv-card").getBoundingClientRect().top);
+            () => conv.querySelector(".mc-conv-card").getBoundingClientRect().top,
+            // Spalte im grauen Rand links neben den Karten (12 px): dort misst sie Kante und Schatten auf dem Grund
+            // der Unterhaltung. In der Mitte der Karte lag sonst Mailtext unter der Kante; bis Board Qywmk fand die
+            // Suche nach Inhalt unter der Kante zuerst den blauen Rahmen der beim Öffnen markierten Karte, deren
+            // Mitte frei war – seit beim Öffnen keine Karte mehr umrandet ist, ist es eine Textzeile
+            Math.round(fr().left + conv.getBoundingClientRect().left + 6));
           // Kreuzung mit der senkrechten Kante Liste → Mail: die Kante läuft ab dem ersten Punkt nach der Linie ohne
           // helle Lücke (der Punkt gehört dem Teiler), so dunkel wie in der Unterhaltung
           { const tp = a3.document.getElementById("threadPane").getBoundingClientRect(), y = Math.round(fr().top + conv.getBoundingClientRect().top);

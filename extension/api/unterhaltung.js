@@ -25,6 +25,25 @@ const CONVERSATION_NEWEST_PREF = "extensions.mailcards.conversationNewestFirst";
 const CONVERSATION_MAX = 30;
 // frühere Schnellantwort unter der Mail (entfernt): alte Einstellung beim Start löschen
 const QUICK_REPLY_PREF = "extensions.mailcards.quickReply";
+// so lange wartet die Konversation höchstens auf ihre sichtbaren Karten, bevor sie erscheint
+const CONVERSATION_READY_MS = 500;
+
+// Ziel von Antworten und Weiterleiten in der Konversation: die angeklickte
+// Karte, sonst die neueste Mail (beim Öffnen ist keine Karte gewählt, Board
+// Qywmk); nur Karten mit Ordner
+function conversationTarget(cards, isSelected = c => c.classList.contains("mc-selected")) {
+  const list = (cards || []).filter(c => c?.__mcHdr?.folder);
+  return list.find(isSelected) || list.reduce((a, b) => (!a || b.__mcHdr.date > a.__mcHdr.date ? b : a), null);
+}
+
+// Konversation fertig zum Zeigen: jede Karte, die im Blickfeld beginnt (oberer
+// Rand über dessen Unterkante), hat ihre Mail geladen und einmal vermessen –
+// sonst stünden leere Rahmen im Bild bzw. die Karten sprängen beim Wachsen
+function conversationReady(cards, bottom) {
+  const visible = (cards || []).filter(c => c.top < bottom);
+  return visible.length > 0 && visible.every(c => c.fitted);
+}
+
 class ConversationCards {
   // browser: im eigenen Nachrichtenfenster dessen Mailansicht (about:message),
   // über der die Karten liegen – sonst die Leseansicht im Hauptfenster
@@ -162,12 +181,13 @@ class ConversationCards {
     this.seq++;
     this.shown = null;
     this.copies = null;
-    this.reveal();
+    clearTimeout(this.readyTimer);
     if (this.box) {
       this.observer?.disconnect();
       this.retire(this.box);
       this.box = null;
     }
+    this.reveal();
   }
 
   // Karten entfernen. Eine Mailansicht (about:message), die noch lädt, darf
@@ -254,23 +274,55 @@ class ConversationCards {
     }
   }
 
+  // Thunderbirds Ansicht wieder zeigen – nicht, solange die Konversation noch
+  // unsichtbar aufgebaut wird (dann gibt ready() frei, sonst blitzte die
+  // Einzelmail unter den noch unsichtbaren Karten auf)
   reveal() {
     clearTimeout(this.pendingTimer);
+    if (this.box?.isConnected && this.box.classList.contains("mc-conv-loading")) {
+      return;
+    }
     this.pane.classList.remove("mc-conv-pending");
   }
 
-  // zugeklappter Faden als Konversation: Karte, auf die Antworten und
-  // Weiterleiten der Toolbar wirken (die gewählte, sonst die neueste)
+  // Konversation zeigen, sobald die Karten im Blickfeld fertig sind (loadCard
+  // meldet jede erste Vermessung), spätestens nach CONVERSATION_READY_MS
+  checkReady() {
+    const box = this.box;
+    if (!box?.isConnected || !box.classList.contains("mc-conv-loading")) {
+      return;
+    }
+    const bottom = box.getBoundingClientRect().bottom;
+    const cards = [...box.querySelectorAll(".mc-conv-card")].map(c => ({ top: c.getBoundingClientRect().top, fitted: !!c.__mcFitted }));
+    if (conversationReady(cards, bottom)) {
+      this.ready(box);
+    }
+  }
+
+  // wie: „fertig“ (Karten im Blickfeld geladen) oder „zeit“ (Höchstzeit) – steht
+  // für die Prüfungen am Element (data-mc-ready)
+  ready(box, wie = "fertig") {
+    if (box != this.box || !box.classList.contains("mc-conv-loading")) {
+      return;
+    }
+    box.dataset.mcReady = wie;
+    clearTimeout(this.readyTimer);
+    box.classList.remove("mc-conv-loading");
+    this.reveal();
+  }
+
+  // Karte, auf die Antworten und Weiterleiten der Toolbar und des
+  // Kontextmenüs wirken: die angeklickte, sonst die neueste Mail der
+  // Konversation (beim Öffnen ist keine gewählt, Board Qywmk) – auch bei einer
+  // einzelnen gewählten Mail, deren Konversation neuere Mails hat
   threadTarget() {
     if (!this.box?.isConnected && this.copies?.folder) {
       return { __mcHdr: this.copies };
     }
-    if (!this.box?.isConnected || !this.thread) {
+    if (!this.box?.isConnected || this.box.classList.contains("mc-stack")) {
       return null;
     }
-    const cards = [...this.box.querySelectorAll(".mc-conv-card")].filter(c => c.__mcHdr?.folder);
-    return cards.find(c => c.classList.contains("mc-selected")) ||
-      cards.reduce((a, b) => (!a || b.__mcHdr.date > a.__mcHdr.date ? b : a), null);
+    return conversationTarget([...this.box.querySelectorAll(".mc-conv-card")]);
   }
 
   render(messages, selected, { indexed, thread }) {
@@ -281,6 +333,11 @@ class ConversationCards {
     this.retire(this.box);
     const box = doc.createElementNS(X, "div");
     box.id = "mcConversation";
+    // erst unsichtbar aufbauen (mc-conv-loading): sichtbar, wenn die Karten im
+    // Blickfeld geladen und vermessen sind (checkReady), höchstens nach 500 ms –
+    // vorher erschienen leere Rahmen, die einfachere ältere Mail lud zuerst, und
+    // die neueste schob sie beim Wachsen aus dem Bild (Board Qywmk)
+    box.className = "mc-conv-loading";
     box.__mcOwner = HOOK_OWNER;
     const head = doc.createElementNS(X, "div");
     head.className = "mc-conv-head";
@@ -299,9 +356,12 @@ class ConversationCards {
       box.append(note);
     }
     const own = this.ownAddresses();
+    // beim Öffnen ist keine Karte umrandet (wie Apple Mail; Maintainer
+    // 12.12.2026: „macht es überhaupt sinn beim anzeigen einer konversation eine
+    // enthaltene email zu markieren?“) – Antworten wirkt dann auf die neueste
+    // (threadTarget), erst ein Klick wählt eine Karte (select)
     const cards = messages.map(m => {
       const card = this.makeCard(m, own);
-      card.classList.toggle("mc-selected", m == selected || m.messageId == selected.messageId);
       // wie Apple Mail: jede Mail der Konversation ganz (geladen wird beim
       // Hineinscrollen, siehe unten)
       box.append(card);
@@ -309,6 +369,8 @@ class ConversationCards {
     });
     this.pane.append(box);
     this.box = box;
+    clearTimeout(this.readyTimer);
+    this.readyTimer = setTimeout(() => this.ready(box, "zeit"), CONVERSATION_READY_MS);
     this.fitWindowTop();
     // Klick auf eine Karte (Rand, Kopf, Text) wählt sie wie in Apple Mail –
     // die Klicks im Mailinhalt meldet loadCard
@@ -505,6 +567,15 @@ class ConversationCards {
     if (!card?.isConnected || card.classList.contains("mc-selected")) {
       return;
     }
+    // eine einzelne Mail wird nie umrandet, der Rand nach Klick gilt nur in
+    // einer Konversation mit mindestens zwei Mails (Maintainer 13.12.2026: „bei
+    // einzelnen emails ist es gar nicht möglich, da erscheint nach einem klick
+    // auf den mail-content kein blauer rahmen“, Board Qywmk); der Stapel der
+    // Mehrfachauswahl hat seine eigene Regel (ohne Auswahl-Kante)
+    if (!card.parentNode.classList.contains("mc-stack-pile")
+        && card.parentNode.querySelectorAll(":scope > .mc-conv-card").length < 2) {
+      return;
+    }
     for (const c of card.parentNode.querySelectorAll(".mc-conv-card.mc-selected")) {
       c.classList.remove("mc-selected");
     }
@@ -558,11 +629,29 @@ class ConversationCards {
         if (!inner) {
           return;
         }
-        // Kopf, Anhänge … (alles außer dem Mailtext) plus die volle Höhe des Mailtexts
+        // Kopf, Anhänge … (alles außer dem Mailtext) plus die volle Höhe des Mailtexts.
+        // scrollHeight ist nie kleiner als die sichtbare Fläche: war die Karte einmal
+        // zu hoch (frühe Messung), blieb sie es (Leerraum unter der Mail, Board
+        // Qywmk) – nur bei echtem Überlauf nehmen, sonst die Höhe des Inhalts
         const rest = cdoc.documentElement.scrollHeight - mp.getBoundingClientRect().height;
-        const height = Math.ceil(rest + Math.max(inner.scrollHeight, inner.offsetHeight)) + 2;
+        // Inhalt: Unterkante des Mailtexts samt Rand (offsetHeight allein ließ den
+        // unteren Rand weg, die Karte pendelte dann zwischen zwei Höhen)
+        const mb = inner.ownerDocument.body, mw = inner.ownerDocument.defaultView;
+        const content = Math.max(inner.offsetHeight, mb ? mb.getBoundingClientRect().bottom + (mw?.scrollY || 0) +
+          (parseFloat(mw?.getComputedStyle(mb).marginBottom) || 0) : 0);
+        const body = inner.scrollHeight > inner.clientHeight + 1 ? Math.max(inner.scrollHeight, content) : content;
+        const height = Math.ceil(rest + body) + 2;
         if (Math.abs(parseFloat(browserEl.style.height || 0) - height) > 1) {
           browserEl.style.height = `${height}px`;
+        }
+        // erste Vermessung nach dem Laden der Mail: Konversation darf erscheinen,
+        // wenn alle Karten im Blickfeld so weit sind
+        // (der Mailtext lädt nach „MsgLoaded“ noch in sein eigenes Dokument: erst
+        // dessen fertiges Dokument zählt, sonst stünde die Karte leer im Bild)
+        const loaded = inner.ownerDocument.readyState == "complete" && inner.ownerDocument.documentURI != "about:blank";
+        if (card.__mcShown && loaded && !card.__mcFitted) {
+          card.__mcFitted = true;
+          this.checkReady();
         }
       } catch {} // gewollt: Seite schon geschlossen, nächste Messung folgt
     };
@@ -580,6 +669,8 @@ class ConversationCards {
       root.removeAttribute("mc-standalone");
       // Klick in Kopf oder Anhänge wählt die Karte
       browserEl.contentDocument.addEventListener("click", () => this.select(card));
+      // Toolbar-Befehle bei Fokus in der Karte: auf die gewählte Karte (mailliste.js)
+      this.onCardWindow?.(cw);
       // eigenes Fenster: ohne Tab bzw. Fenster bliebe die Karte inaktiv
       // (Thunderbird zeichnet und markiert sie dann nicht)
       if (this.browser && !cw.tabOrWindow) {
@@ -599,6 +690,7 @@ class ConversationCards {
       browserEl.addEventListener(type, event => event.stopPropagation());
     }
     browserEl.addEventListener("MsgLoaded", () => {
+      card.__mcShown = true;
       decorateAttachments(browserEl.contentDocument);
       decorateInvitation(browserEl.contentDocument);
       const mp0 = browserEl.contentDocument?.getElementById("messagepane");

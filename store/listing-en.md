@@ -16,17 +16,17 @@ A beautiful, colourful design for Thunderbird. Clear order for mail, calendar an
 <li>Unified inboxes, Inbox always first, the search field top right – it searches the selected folder, or all mailboxes from a unified folder</li>
 <li>Card view or classic table in one menu; optionally a light accent tint behind unread mail; replied and forwarded mail marked with a small arrow</li>
 <li>Quick Look in the context menu of an attachment (macOS, Thunderbird 158 or newer)</li>
-<li>Folder menu with "Run Rules" for the whole folder and "Erase Junk Mail" on the Junk folder</li>
+<li>Folder menu with "Apply Rules" for the whole folder and "Erase Junk Mail" on the Junk folder</li>
 <li>Archive Account Locally: copies all folders of an account to Local Folders, for example before a work or school account expires</li>
 <li>Calm writing window: symbols-only toolbar, round send button, format bar on demand, attachments as tiles, forwarded mail with a clean header</li>
 </ul>
 
 <b>Calendar and tasks</b>
 <ul>
-<li>Day, week, multiweek and month switcher in the title bar, a month view without scrollbars</li>
+<li>Day, week and month switcher in the title bar (month is the smooth multi-week view), a month view without scrollbars</li>
 <li>Quick event window: type naturally – “tomorrow 12:30 for 90 min”, “Fri 9–11”. A double-click in the calendar opens it too; repeat and alerts also with your own rules</li>
 <li>Clear event window: title on top, cards for time, location, invitees and calendar, notes at the bottom, a stripe in the calendar colour; separate date and time popovers, hours and minutes change with the mouse wheel, the duration is kept</li>
-<li>Tasks as a list, cards, table or Kanban with details on the right, shown like an info panel (date and time, list, priority, progress, place), or as a table; filters in a menu next to the search field; "Edit Task…" at the top of the context menu</li>
+<li>Tasks as a list, cards, table or Kanban board; details on the right, shown like an info panel (date and time, list, priority, progress, place); filters in a menu next to the search field; "Edit Task…" at the top of the context menu</li>
 <li>Reminders that look like a notification: date tile, calendar name, time and place, "Snooze for" and "Dismiss"; the arrow opens the event in the calendar</li>
 <li>Matching emoji before event titles (birthday, dentist, training …), with your own keywords</li>
 <li>Birthdays from your address books as their own read-only calendar</li>
@@ -34,7 +34,7 @@ A beautiful, colourful design for Thunderbird. Clear order for mail, calendar an
 
 <b>Today pane</b>
 <ul>
-<li>Mini calendar plus an agenda card for the whole month (earlier events of the month above today), “now” and “in 2 hr” for upcoming events</li>
+<li>Mini calendar plus an agenda card for the whole month (earlier events of the month above today, at least the next two weeks from the selected day), “now” and “in 2 hr” for upcoming events</li>
 <li>Optional weather next to the title, for your current location or a city you choose</li>
 </ul>
 
@@ -42,7 +42,7 @@ A beautiful, colourful design for Thunderbird. Clear order for mail, calendar an
 <ul>
 <li>Coloured spaces for Mail, Contacts, Calendar, Tasks and Chat, all with the same toolbar and sidebar edges; drag them into your own order, ⌘1 to ⌘5 follow it</li>
 <li>Light and dark follow the system, the accent colour follows macOS</li>
-<li>No scrollbars – scrolling still works with wheel, trackpad and keyboard</li>
+<li>Scrollbars only while you scroll: a slim capsule fades in and out again; none in the Today pane, the calendar views and the mini calendar</li>
 <li>Unified address book: duplicates merged, account labels in the account colours, cards with name or company only; contact photos with a round crop and zoom slider</li>
 <li>Questions appear as a sheet at the top of the window like on macOS, dialogs without title bar</li>
 <li>Respects “Increase contrast” in the macOS accessibility settings</li>
@@ -55,6 +55,6 @@ A beautiful, colourful design for Thunderbird. Clear order for mail, calendar an
 Made for macOS. Windows and Linux work, but window buttons and some spacing differ there.
 
 
-halo.spaces is free. If you enjoy it, you can say thanks with a coffee: <a href="https://buymeacoffee.com/diversion">buymeacoffee.com/diversion</a>
+halo.spaces is free. If you enjoy it, you can say thanks with a coffee (<a href="https://buymeacoffee.com/diversion">buymeacoffee.com/diversion</a>) or via PayPal
 
 Source code, issues and release notes: <a href="https://github.com/sruf79/halo-spaces">github.com/sruf79/halo-spaces</a>

@@ -110,4 +110,26 @@ pruefe "Gegenprobe: Gruppe, aus der nichts passt, nimmt der Sparmodus nicht (kei
 A=$HIER/tagesroutine-auftrag.md
 pruefe "Auftrag: Sparmodus Punkt 5 erlaubt Design-Eintrag mit festem Soll und Modell Sonnet" 'grep -q "Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt" $A'
 pruefe "Gegenprobe: die alte Sperre „kein Design-Eintrag (der Designer braucht mindestens Opus)“ steht nicht mehr da" '! grep -q "kein Design-Eintrag (der Designer braucht mindestens Opus)" $A'
+# kandidaten (Ergänzungen a und c, director 14.12.2026): vollständige Liste; Design mit „Soll:“-Zeile und Mac-Messung sind Kandidaten
+{ print '{"items":['
+  e PVTI_kv1 Bug Todo "Menü View: Show/Hide statt Häkchen" "Soll: Text Show/Hide\\n$(Z '3 · Modell: Sonnet')"; print ,
+  e PVTI_kv2 Bug Done "Mail: schon fertig" "$(Z '1 · Modell: Sonnet')"; print ,
+  e PVTI_kvo Bug Todo "Fenster: Vorrang mit Opus" "$(Z '6 · Modell: Opus')"; print ,
+  e PVTI_kd1 Feature Todo "Design: Griff Variante A" "Soll: Licht quer zur Länge\\n$(Z '3 · Modell: Sonnet')"; print ,
+  e PVTI_km1 Bug Todo "Fenster: Ausblenden am Mac" "Braucht Mac-Messung (Bildfolge)\\n$(Z '3 · Modell: Sonnet')"; print ,
+  e PVTI_kn1 Bug Todo "Kalender: normal" "$(Z '2 · Modell: Sonnet')"; print ,
+  e PVTI_kh1 Bug Todo "Mail: heute schon" "$(Z '1 · Modell: Sonnet')"; print ,
+  e PVTI_ko1 Feature Todo "Design: nur Opus" "Soll: x\\n$(Z '3 · Modell: Opus')"
+  print ']}' } > $T/k.json
+print -rl -- "PVTI_kv1 Menü View (festes Soll 1–4)" "PVTI_kv2 schon fertig" "PVTI_kvo Fenster vorsortiert" "# Kommentar" "spar: windows pruef/x" > $T/kv.txt
+print -r -- "PVTI_kh1	erledigt abc" > $T/heute.txt
+kand() { HALO_SPAR_BOARD=$T/k.json HALO_VORRANG=$T/kv.txt zsh $S kandidaten $T/heute.txt }
+kids() { kand | cut -f1 | paste -sd' ' - }
+pruefe "kandidaten: Vorrang (nur Todo) zuerst, dann waehlen, ohne Doppelte und ohne heute Bearbeitete" '[[ "$(kids)" == "PVTI_kv1 PVTI_kvo PVTI_km1 PVTI_kn1 PVTI_kd1" ]]'
+pruefe "kandidaten (c): Design-Eintrag mit „Soll:“-Zeile ist Kandidat, Hinweis Bedingung 5" '[[ "$(kand)" == *"PVTI_kd1	Design mit festem Soll: zulässig (Bedingung 5)	Design: Griff Variante A"* ]]'
+pruefe "kandidaten (c): Eintrag mit Mac-Messung ist Kandidat, Hinweis „wenn der Mac frei ist“" '[[ "$(kand)" == *"PVTI_km1	Mac-Messung: zulässig, wenn der Mac frei ist (mac-frei.zsh)	Fenster: Ausblenden am Mac"* ]]'
+pruefe "kandidaten: Hinweis „-“, wenn nichts davon zutrifft" '[[ "$(kand)" == *"PVTI_kn1	-	Kalender: normal"* ]]'
+pruefe "Gegenprobe: Design mit Modell Opus (nicht vorsortiert), Done und heute Bearbeitetes sind keine Kandidaten" '[[ "$(kids)" != *PVTI_ko1* && "$(kids)" != *PVTI_kv2* && "$(kids)" != *PVTI_kh1* ]]'
+pruefe "Board nicht lesbar: Exitcode 1, keine Ausgabe" 'print kaputt > $T/kaputt.json; ! HALO_SPAR_BOARD=$T/kaputt.json HALO_VORRANG=$T/kv.txt zsh $S kandidaten $T/heute.txt && [[ -z "$(HALO_SPAR_BOARD=$T/kaputt.json zsh $S kandidaten 2>/dev/null)" ]]'
+pruefe "Auftrag (c): „braucht Mac-Messung“ und „Design-Umbau“ mit festem Soll sind keine Ausschlussgründe" 'grep -q "Keine Ausschlussgründe nach diesen Bedingungen" $A && grep -q "„braucht Mac-Messung“ (Messen am Mac ist erlaubt" $A && grep -q "„Design-Umbau“ bzw. „Design“ bei einem Eintrag mit festem Soll" $A'
 exit $F

@@ -78,6 +78,32 @@ case $1 in
       --argjson gr "$(gruppen_json)" "$JQ_KAND"'
       kand | gruppiert | sort_by([.gvr, .tier, .gbug, .gber, .gtitel, .g // "", .vr, .bug, .ber, .title])[:$n][] | "\(.id)\t\(.a)\t\(.title)"'
     ;;
+  (kandidaten)
+    # Vollständige Kandidatenliste der Sparmodus-Runde (Ergänzungen a und c, director 14.12.2026; Regel docs/alltagsmodus.md
+    # „Sparmodus“ Zeile „Höchstens“ unverändert): zuerst die Board-Zeilen der Vorrang-Liste im Status Todo, dann `waehlen 20`,
+    # ohne Doppelte, ohne die heute schon bearbeiteten (erste Spalte von <Heute-Datei>). Ausgabe <id><TAB><Hinweis><TAB><Titel>;
+    # der Hinweis sagt nur, was KEIN Ausschlussgrund ist: Design mit festem Soll (Bedingung 5) und Mac-Messung (erlaubt, wenn
+    # der Mac frei ist). Board nicht lesbar: Exitcode 1, keine Ausgabe (dann prüft das Skript die Liste nicht).
+    tmp=$(mktemp -t spar-kand) || exit 1
+    if ! export_json > $tmp 2>/dev/null || ! jq -e '.items' $tmp >/dev/null 2>&1; then rm -f $tmp; print -u2 "Board nicht lesbar"; exit 1; fi
+    d=${HALO_VORRANG:-${HALO_NACHT_DIR:-$HOME/halo-nacht}/vorrang.txt}
+    vt=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' -e '^[[:space:]]*spar:' $d 2>/dev/null)
+    wl=$(HALO_SPAR_BOARD=$tmp zsh ${0:A} waehlen 20 | cut -f1 | paste -sd' ' -)
+    hl=$(cut -f1 ${2:-/dev/null} 2>/dev/null | paste -sd' ' -)
+    jq -r --arg vt "$vt" --arg w "$wl" --arg h "$hl" '
+      ($vt | split("\n") | map(select(length > 0) | capture("^\\s*(?<id>\\S+)\\s*(?<t>.*)$"))) as $vor
+      | ($h | split(" ") | map(select(. != ""))) as $heute
+      | (.items | map({key: .id, value: .}) | from_entries) as $by
+      | ([$vor[] | .id as $i | select($by[$i] and $by[$i].status == "Todo") | $i] + ($w | split(" ") | map(select(. != ""))))
+      | reduce .[] as $i ([]; if index([$i]) then . else . + [$i] end)
+      | map(select(. as $i | $heute | index($i) | not))[]
+      | . as $i | $by[$i] as $e | ((first($vor[] | select(.id == $i) | .t)) // "") as $vtext
+      | (($e.body // "") + "\n" + $vtext) as $txt
+      | [ (if ($txt | test("(^|\\n)Soll:|festes Soll|festgelegte[ns]? Soll|Soll vom Maintainer"; "i")) then "Design mit festem Soll: zulässig (Bedingung 5)" else empty end),
+          (if ($txt | test("Mac-Messung|am Mac|Mac nur wenn frei|Bildfolge")) then "Mac-Messung: zulässig, wenn der Mac frei ist (mac-frei.zsh)" else empty end) ] as $hw
+      | "\($i)\t\(if ($hw | length) > 0 then ($hw | join("; ")) else "-" end)\t\($e.title)"' $tmp
+    rc=$?; rm -f $tmp; exit $rc
+    ;;
   (gruppen-notiz)
     # Gruppen der Häufung (Maintainer 13.12.2026 über director): zu große Todo-Einträge einer Gruppe, aus der der Sparmodus
     # etwas nimmt, bekommen die Notiz „Rest der Gruppe …“ (einmal; --trocken gibt nur die Zeilen aus: <id><TAB><Notiztext>)

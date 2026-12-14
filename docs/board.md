@@ -296,6 +296,31 @@ und sendet nichts; die Aufrufseite meldet an den director und hängt die Protoko
 - Die Kopie nach `~/.config/halo-spaces/` (Liste `tests/sk-paare.zsh`) gibt es nur mit Satz des Maintainers; bis dahin läuft das
   Skript aus dem Repo (`tests/`).
 
+## Stand-Zeile und Stand-Abgleich ohne Claude
+
+Board-Pflege (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md; Fable-Bericht `~/halo-director/2026-12-08-fable-board-durchgang.md`
+Vorschlag 1; Bau Kette 1c 14.12.2026). Notizen werden angehängt, der Stand oben aber **ersetzt**:
+
+- **`board.sh stand <id|Muster> "<Text>"`** setzt oder ersetzt genau EINE Zeile „Stand <TT.MM.JJJJ>: <Text>“ ganz oben im
+  Eintragstext, der übrige Text bleibt unverändert (gleicher Text an einem neuen Tag: nichts geschrieben). Erkannt wird auch
+  die Handform „Stand 10.12.2026 (berichtigt): …“ und „Stand 19.11.: …“. **`board.sh stand <id> --nach-oben`** holt die
+  letzte solche Zeile weiter unten unverändert nach oben (so verschiebt neon-board die von Hand geschriebenen Stand-Zeilen,
+  z. B. O6lHg, JIuWc, IaEAU, I6FHI, Ja6u8, JHcn8, H8rPo). Alter Text ins Änderungsprotokoll, Warteschlange wie `text`;
+  bei `HALO_BOARD_NUR_LESEN` gesperrt. Test: `zsh tests/board_test.zsh` (Abschnitt 10).
+- **Stand-Abgleich** `tests/board-stand.zsh`: täglich im Morgenbrief (`board_stand`, vor dem Board-/Vorrang-Abgleich) und nach
+  jedem Push auf `main` (Leitstand alle 5 Min. mit `--wenn-neu`: still, solange `origin/main` unverändert ist, Stand in
+  `~/halo-nacht/board-stand.main`). Liest das Board einmal (`board.sh export`, nur lesend), prüft je Commit-Kennung im Text
+  (7 bis 40 Hex-Zeichen mit mindestens einem Buchstaben, echter Commit), ob sie auf `main` liegt und in welchem Release, und
+  schreibt oben „Stand …: neuester Commit <Hash> auf main seit <Version> | in keinem Release; nicht auf main: …; Rest offen;
+  Abnahme offen [Abgleich]“. Sagt nie „erledigt“, schließt nichts, ändert keinen Status; Board-IDs kommen nie in Commits.
+  Eine Stand-Zeile von Hand (ohne „[Abgleich]“) bleibt stehen. Einträge ohne Commit-Kennung bekommen keine Zeile.
+- **Auffällige** für den Board-Durchgang: `~/halo-nacht/board-auffaellig.txt` (`<id><TAB><Gründe><TAB><Titel>`): In Progress
+  seit über 14 Tagen ohne Commit auf main, Datum im Titel abgelaufen, Abnahme wartet seit über 3 Tagen, Text über 5000
+  Zeichen, Stand-Zeile von Hand älter als der neueste Commit. App-Commits ohne Eintrag erkennt das Skript nicht (Urteil).
+- `--trocken` schreibt nichts ans Board (nur „würde: …“). Test: `zsh tests/board_stand_test.zsh`. Scharf erst mit der Kopie
+  von `board-stand.zsh`, `board.sh`, `morgenbrief.sh` und `leitstand-status.zsh` nach `~/.config/halo-spaces/` (Satz des
+  Maintainers).
+
 ## Täglicher Board-Durchgang
 
 Maintainer 8.12.2026 (ENTSCHEIDUNGEN.md „Täglicher Board-Durchgang“ und „Board-Pflege“): einmal am Tag prüft Sonnet bis zu 15
@@ -303,8 +328,8 @@ offene Einträge, die in den letzten 14 Tagen nicht geprüft wurden, sodass das 
 Tagesroutine (`board_durchgang`, bevorzugt in einer Lücke, sonst ab 20:00 bzw. am Ende; docs/alltagsmodus.md „Sparmodus“).
 Skript `tests/board-durchgang.zsh`, Auftrag `tests/board-durchgang-auftrag.md`, Test `zsh tests/board_durchgang_test.zsh`.
 
-- **Auswahl (ohne Claude):** zuerst die auffälligen, höchstens 10 (Zeile in `~/halo-nacht/board-auffaellig.txt` vom künftigen
-  Stand-Abgleich, In Progress seit über 14 Tagen, Text über 5000 Zeichen), dann die ältesten nach Anlagedatum bis 15; Done und
+- **Auswahl (ohne Claude):** zuerst die auffälligen, höchstens 10 (Zeile in `~/halo-nacht/board-auffaellig.txt` vom
+  Stand-Abgleich oben, In Progress seit über 14 Tagen, Text über 5000 Zeichen), dann die ältesten nach Anlagedatum bis 15; Done und
   in den letzten 14 Tagen Geprüfte nie. Prüfstand je Eintrag: `~/halo-nacht/board-durchgang-stand.tsv` (nicht als Notiz).
 - **Sonnet** prüft erledigt, doppelt, überholt durch eine Entscheidung, hängt seit über 14 Tagen und schreibt nur eine
   Ergebnisdatei (Gruppen SCHLIESSEN, ZUSAMMENLEGEN, VERALTET, BEHALTEN; ohne Beleg BEHALTEN). Das Board liest es nur:

@@ -227,6 +227,10 @@ Prüfung `zsh tests/board_durchgang_test.zsh`. Nicht Teil dieses Baus: Stand-Abg
 Eintrag; der Durchgang liest dessen Liste `~/halo-nacht/board-auffaellig.txt`, sobald es sie gibt), Kürzen langer Einträge,
 Rücksetzen hängender Status. Scharf erst nach der Kopie von `tagesroutine.sh` nach `~/.config/halo-spaces/` (Satz des Maintainers).
 
+**Stand des Baus (14.12.2026, Zweig `pruef/board-durchgang-rest`, Kette 1c).** (a) Stand-Abgleich ohne Claude und
+`board.sh stand` (docs/board.md „Stand-Zeile und Stand-Abgleich ohne Claude“), täglich im Morgenbrief und nach jedem Push über
+den Leitstand; Prüfungen `zsh tests/board_stand_test.zsh`, `zsh tests/board_test.zsh`.
+
 ## Nachtlauf (`tests/nachtlauf.sh`, Kopie in `~/.config/halo-spaces/`)
 
 | Wert | Soll | Fundstelle |

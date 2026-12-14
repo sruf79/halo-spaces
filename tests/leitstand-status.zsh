@@ -1044,6 +1044,9 @@ if [[ -n $TROCKEN$OHNE_PUSH ]]; then cat $D/status.json; exit 0; fi
 # Wecker (Lauf B 4.12.2026, wecker_pruefen in lauf-hilfen.zsh): ein Prüfschritt je Lauf; Schalter ~/halo-nacht/wecker.txt (ohne Datei
 # „aus“: nichts), Protokoll ~/halo-nacht/wecker.log; nur im echten Lauf, nie mit --trocken/--ohne-push
 ( LOG=$N/wecker.log HALO_NACHT_DIR=$N; source $HIER/lauf-hilfen.zsh 2>/dev/null && wecker_pruefen $REPO ) 2>>$LOG || log "FEHLER Wecker-Prüfschritt"
+# Stand-Abgleich nach jedem Push auf main (Board-Pflege, Maintainer 8.12.2026 Punkt 1): tests/board-stand.zsh --wenn-neu ist
+# still, solange origin/main unverändert ist; läuft im Hintergrund (Leitstand wartet nicht), Protokoll board-stand.log
+[[ -r $HIER/board-stand.zsh ]] && { HALO_NACHT_DIR=$N zsh $HIER/board-stand.zsh --wenn-neu $REPO >> $N/board-stand.log 2>&1 </dev/null &! }
 
 # --- nach sruf79/halo-status: immer genau ein Commit (force-push), nur solange das Repo privat ist ---
 privat() { [[ $(gh repo view $STATUS_REPO --json visibility --jq .visibility 2>/dev/null) == PRIVATE ]] }

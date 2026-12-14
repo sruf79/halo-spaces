@@ -13,6 +13,9 @@
 #   tests/board.sh notiz <id> <Text>             hängt einen Absatz an den Text an
 #   tests/board.sh titel <id|Muster> <neuer Titel>   ersetzt den Titel eines offenen Eintrags (alter Wert ins Protokoll)
 #   tests/board.sh text <id|Muster> <neuer Text>     ersetzt den ganzen Text eines offenen Eintrags (alter Wert ins Protokoll)
+#   tests/board.sh stand <id|Muster> <Text>      setzt oder ersetzt EINE Zeile „Stand <TT.MM.JJJJ>: <Text>“ ganz oben im Text,
+#                                                der übrige Text bleibt unverändert (Board-Pflege, Beschluss 8.12.2026)
+#   tests/board.sh stand <id|Muster> --nach-oben die letzte Zeile „Stand <Datum>…: …“ weiter unten wandert unverändert nach oben
 #   tests/board.sh archiv <id> [<Commit-Hash>]   schreibt eine Zeile ins Archivverzeichnis, dann archiviert
 #   tests/board.sh wiederherstellen <id> [<Status>]   holt einen archivierten Eintrag zurück (Standard Todo), nimmt seine Zeile aus dem
 #                                                Archivverzeichnis und vermerkt sie in <Archiv>-wiederhergestellt.log (Maintainer 11.12.2026)
@@ -136,12 +139,12 @@ nachtragen() {
     case $art in
       notiz) HALO_BOARD_NACHTRAG=1 zsh $SKRIPT notiz $id "$wert" >/dev/null 2>&1;;
       status) HALO_BOARD_NACHTRAG=1 zsh $SKRIPT status $id ${=wert} >/dev/null 2>&1;;
-      titel|text) HALO_BOARD_NACHTRAG=1 zsh $SKRIPT $art $id "$wert" >/dev/null 2>&1;;
+      titel|text|stand) HALO_BOARD_NACHTRAG=1 zsh $SKRIPT $art $id "$wert" >/dev/null 2>&1;;
       *) false;;
     esac
     rc=$?
     if (( rc == 0 )); then n=$((n + 1))
-    elif (( rc == 3 )) && [[ $art == (titel|text) ]]; then print -u2 "Warteschlange: $art für $id verworfen (Eintrag nicht mehr offen)"
+    elif (( rc == 3 )) && [[ $art == (titel|text|stand) ]]; then print -u2 "Warteschlange: $art für $id verworfen (Eintrag nicht mehr offen)"
     else bleibt+=("$z"); fi
   done < $WARTESCHLANGE
   if (( ${#bleibt} )); then print -rl -- $bleibt > $WARTESCHLANGE.neu && mv $WARTESCHLANGE.neu $WARTESCHLANGE
@@ -197,6 +200,29 @@ in_arbeit_setzen() {   # <id> <Titel>
   return 0
 }
 
+# Stand-Zeile (Board-Pflege, Maintainer 8.12.2026, Termin 10.12. Punkt 4): genau EINE Zeile „Stand <TT.MM.JJJJ>: …“ ganz oben;
+# erkannt wird auch die bisherige Handform „Stand 10.12.2026 (berichtigt): …“ und „Stand 19.11.: …“
+STAND_RE='^Stand [0-9]{1,2}\.[0-9]{1,2}\.([0-9]{4})?[^:]{0,40}: '
+stand_text() {   # <alter Text> <Text|--nach-oben> → neuer Text; Rückgabe 1: --nach-oben ohne Stand-Zeile weiter unten
+  local arg=$2 z i t=0
+  local -a zl; zl=("${(@f)1}")
+  if [[ $arg == --nach-oben ]]; then
+    for (( i = $#zl; i > 1; i-- )); do [[ $zl[i] =~ $STAND_RE ]] && { t=$i; break }; done
+    (( t )) || return 1
+    z=$zl[t]
+    # mit ihr eine von zwei Leerzeilen um sie herum, damit keine doppelte Lücke bleibt
+    if (( t < $#zl )) && [[ -z ${zl[t+1]//[[:space:]]/} && -z ${zl[t-1]//[[:space:]]/} ]]; then zl[t,t+1]=(); else zl[t]=(); fi
+  else
+    # gleicher Text (nur das Datum wäre neu): nichts ändern, sonst schriebe der tägliche Abgleich jeden Eintrag neu
+    [[ $zl[1] =~ $STAND_RE && ${zl[1]#*: } == $arg ]] && { print -r -- $1; return 0 }
+    z="Stand ${HALO_BOARD_HEUTE:-$(date +%d.%m.%Y)}: $arg"
+  fi
+  if [[ $zl[1] =~ $STAND_RE ]]; then zl[1]=$z
+  elif [[ -n ${(j::)zl} ]]; then zl=("$z" "" "${zl[@]}")
+  else zl=("$z"); fi
+  print -r -- "${(F)zl}"
+}
+
 befehl=$1; (( $# )) && shift
 # Nur lesen (Board-Durchgang mit Sonnet, Maintainer 8.12.2026: Schließen nur über neon-board): HALO_BOARD_NUR_LESEN gesetzt →
 # jeder Schreibbefehl bricht ab, bevor gh gerufen wird; die Warteschlange wird dann auch nicht nachgetragen
@@ -205,14 +231,14 @@ if [[ -n $HALO_BOARD_NUR_LESEN && $befehl != (liste|export|zeige|suche|archiv-ze
 fi
 # einmal laden (im eigenen Prozess, nicht in $(…)): danach liest jeder Schritt dieselbe Liste
 # (notiz/status mit Board-id: auch ohne lesbares Board weiter – dann in die Warteschlange)
-if [[ $befehl == (liste|export|zeige|neu|status|notiz|titel|text|archiv|wiederherstellen|suche|nachtragen) ]]; then
-  [[ $befehl == (notiz|titel|text|neu|nachtragen) ]] && FRISCH=1
+if [[ $befehl == (liste|export|zeige|neu|status|notiz|titel|text|stand|archiv|wiederherstellen|suche|nachtragen) ]]; then
+  [[ $befehl == (notiz|titel|text|stand|neu|nachtragen) ]] && FRISCH=1
   # notiz, status und archiv mit Board-id fragen nur den einen Eintrag ab (ein Punkt statt der ganzen Liste, die
   # mehr als 1000 Punkte kosten kann); ein frischer Zwischenspeicher wird nur mitgenutzt
-  if [[ $befehl == (notiz|titel|text|status|archiv|wiederherstellen) && $1 == PVTI_* ]]; then
+  if [[ $befehl == (notiz|titel|text|stand|status|archiv|wiederherstellen) && $1 == PVTI_* ]]; then
     zw_frisch && BOARD=$(<$ZWISCHEN)
   else
-    board_laden || [[ $befehl == (notiz|titel|text|status) && $1 == PVTI_* ]] || fehler "Board nicht lesbar (gh project, Scope project?)"
+    board_laden || [[ $befehl == (notiz|titel|text|stand|status) && $1 == PVTI_* ]] || fehler "Board nicht lesbar (gh project, Scope project?)"
     [[ -n $BOARD ]] && nachtragen && board_laden
   fi
 fi
@@ -317,22 +343,27 @@ $2" >/dev/null || in_warteschlange notiz $(print -r -- $e | jq -r .id) "$2" "Not
 $2"
     print -r -- "$(print -r -- $e | jq -r .id)  Notiz ergänzt: $(print -r -- $e | jq -r .title)"
     ;;
-  titel|text)
+  titel|text|stand)
     # Vorhandene Einträge bearbeiten (laut neon-board erlaubte der Maintainer am 20.11.2026: „du darfst ab sofort
     # für jetzt und später immer vorhandene board-einträge bearbeiten“; von uns nicht geprüft). Ersetzt Titel bzw.
     # ganzen Text genau eines offenen Entwurfs (nicht Done, nicht archiviert); Typ und Status bleiben (Mutation
     # updateProjectV2DraftIssue nur mit diesem einen Feld). Gleicher Wert: nichts tun (Nachtragen idempotent).
     # Der alte Wert kommt vorher ins Änderungsprotokoll; scheitert das Schreiben: Warteschlange wie bei notiz.
-    typeset e eid di alt neu=$2 was=${${befehl:/titel/Titel}:/text/Text}
+    # stand: wie text, aber nur die erste Zeile (stand_text oben); in der Warteschlange steht der Stand-Text, nicht der ganze Text
+    typeset e eid di alt neu=$2 arg=$2 was=${${${befehl:/titel/Titel}:/text/Text}:/stand/Stand} feld=${${${befehl:/titel/title}:/text/body}:/stand/body}
     [[ -n $1 && $# == 2 ]] || fehler "Aufruf: board.sh $befehl <id|Muster> <neuer $was>"
     [[ -n ${neu//[[:space:]]/} ]] || fehler "neuer $was leer – nichts geändert"
+    if [[ $befehl == stand && $neu != --nach-oben ]]; then
+      [[ $neu != *$'\n'* ]] || fehler "Stand mit Zeilenumbruch – nichts geändert (eine Zeile)"
+      [[ $neu != Stand\ * ]] || fehler "Stand-Text ohne „Stand <Datum>:“ angeben, das setzt board.sh – nichts geändert"
+    fi
     if [[ $befehl == titel ]]; then
       [[ $neu != *$'\n'* ]] || fehler "Titel mit Zeilenumbruch – nichts geändert"
       (( ${#neu} <= 256 )) || fehler "Titel länger als 256 Zeichen (${#neu}) – nichts geändert"
     fi
     if [[ $1 == PVTI_* ]]; then
       e=$(eintrag_direkt $1)
-      [[ -n $e ]] || in_warteschlange $befehl $1 "$neu" "Eintrag nicht lesbar, $was für $1 nicht geändert"
+      [[ -n $e ]] || in_warteschlange $befehl $1 "$arg" "Eintrag nicht lesbar, $was für $1 nicht geändert"
       zw_frisch && BOARD=$(<$ZWISCHEN)   # (Zwischenspeicher nur nachführen, nie dafür laden)
     else
       [[ -n $BOARD ]] || fehler "Board nicht lesbar, $was für „$1“ nicht geändert (mit id kommt er in die Warteschlange)"
@@ -345,11 +376,14 @@ $2"
     di=$(print -r -- $e | jq -r '.content.id // ""')
     [[ $di == DI_* ]] || fehler "kein Entwurf im Board (content.id $di) – $was von Hand"
     alt=$(print -r -- $e | jq -r --arg f $befehl 'if $f == "titel" then (.title // "") else (.content.body // "") end')
+    if [[ $befehl == stand ]]; then
+      neu=$(stand_text "$alt" "$arg") || { print -u2 "FEHLER: $eid hat keine Zeile „Stand <Datum>: …“ unterhalb der ersten – nichts geändert"; exit 3 }
+    fi
     if [[ "$alt" != "$neu" ]]; then
       { mkdir -p ${AENDERUNGEN:h} && print -r -- "$(date '+%F %T')	$befehl	$eid	$(einzeilig "$alt")	$(einzeilig "${neu[1,200]}")" >> $AENDERUNGEN } 2>/dev/null \
         || fehler "Änderungsprotokoll nicht beschreibbar ($AENDERUNGEN) – nichts geändert"
-      gh_wdh api graphql -f query="mutation(\$d:ID!,\$v:String!){updateProjectV2DraftIssue(input:{draftIssueId:\$d,${${befehl:/titel/title}:/text/body}:\$v}){draftIssue{id}}}" \
-        -f d=$di -f v="$neu" >/dev/null || in_warteschlange $befehl $eid "$neu" "$was ließ sich nicht ändern"
+      gh_wdh api graphql -f query="mutation(\$d:ID!,\$v:String!){updateProjectV2DraftIssue(input:{draftIssueId:\$d,$feld:\$v}){draftIssue{id}}}" \
+        -f d=$di -f v="$neu" >/dev/null || in_warteschlange $befehl $eid "$arg" "$was ließ sich nicht ändern"
       if [[ $befehl == titel ]]; then zw_aendern '(.items[] | select(.id == $i) | .title) = $v' --arg i $eid --arg v "$neu"
       else zw_aendern '(.items[] | select(.id == $i) | .content.body) = $v' --arg i $eid --arg v "$neu"; fi
     fi
@@ -359,6 +393,7 @@ $2"
         [[ -s $WARTESCHLANGE ]] || rm -f $WARTESCHLANGE } 2>/dev/null
     fi
     if [[ "$alt" == "$neu" ]]; then print -r -- "$eid  $was unverändert (steht schon so): $(print -r -- $e | jq -r .title)"
+    elif [[ $befehl == stand ]]; then print -r -- "$eid  Stand gesetzt: ${${(f)neu}[1]}"
     else print -r -- "$eid  $was geändert: $([[ $befehl == titel ]] && print -r -- $neu || print -r -- $e | jq -r .title)"; fi
     ;;
   archiv)

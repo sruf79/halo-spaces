@@ -187,7 +187,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   Nachtlauf auf `rest/<datum>`, nie auf `main` und nie in ein Release – wer fertig ist, committet selbst.
 - **Termine nicht auf morgen schieben** (Maintainer 9.12.2026): Ein Termin wird nicht auf einen späteren Tag verschoben, solange heute noch ein Fenster frei sein kann. Fehlt nur ein freies Fenster, bleibt er heute mit der Bedingung „sobald frei bzw. im Sparmodus“. Fehlt eine Voraussetzung, wird sie heute zuerst erledigt. Erst wenn bis 22:00 kein Fenster frei war, auf den nächsten Tag mit echter Uhrzeit. Jede Verschiebung auf einen anderen Tag nennt den Grund (`ENTSCHEIDUNGEN.md`).
 - **Den Nachtlauf nicht behindern:** Jede von Hand gestartete Sitzung plant so, dass um 01:30 nichts
-  mehr läuft: ab 00:00 keinen Push mit Codeänderung mehr, keine Testläufe auf neon über 01:30 hinaus,
+  mehr läuft: ab 23:00 keinen Push mit Codeänderung mehr, keine Testläufe auf neon über 01:30 hinaus,
   keine Runde, die um 01:30 noch arbeitet.
 - **Push-Sperre 01:30–09:00** (Wiener Zeit) für alle außer Nachtlauf, Wochen- und Doku-Prüfung;
   früher nur, wenn neon bestätigt, dass der Nachtlauf fertig ist (Bericht liegt vor).

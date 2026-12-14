@@ -37,7 +37,7 @@ Jede Stelle fragt selbst `volldampf_aktiv` (`tests/lauf-hilfen.zsh:261`), bei je
 
 | Regel | Fundstelle |
 |---|---|
-| Nachtlauf 01:30 ungestört; Push-Sperre 01:30–09:00; kein Code-Push ab 00:00 | AGENTS.md; `tests/zwischen-schleife.zsh:74` |
+| Nachtlauf 01:30 ungestört; Push-Sperre 01:30–09:00; kein Code-Push ab 23:00 | AGENTS.md; `tests/zwischen-schleife.zsh:74` |
 | Tests, volle CI, Windows je Nacht, Testmarke vor jedem Release | AGENTS.md „Release“; `release.sh`, `publish.sh` |
 | 5-Stunden-Fenster ≥ 80 % bremst; pausiert Volldampf nicht | `tests/tagesroutine.sh:287`; ENTSCHEIDUNGEN.md 13.11. |
 | `belegt`: kein zweiter Testlauf zugleich, Nachtlauf wartet nur auf CI | `tests/lauf-hilfen.zsh:475–478` |

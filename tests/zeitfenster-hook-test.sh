@@ -14,7 +14,11 @@ fall() {
   if [[ $rc == $erw ]]; then print "OK      $name"; else print "FEHLER  $name (Exit $rc, erwartet $erw)"; ((FEHL++)); fi
 }
 P='git push origin main'
-fall "23:59 Push erlaubt" 0 $P HALO_JETZT=2359
+fall "22:59 Push mit Codeänderung erlaubt" 0 $P HALO_JETZT=2259 HALO_CI_NOETIG=ja
+fall "23:00 Push mit Codeänderung gesperrt" 2 $P HALO_JETZT=2300 HALO_CI_NOETIG=ja
+fall "23:59 Push mit Codeänderung gesperrt" 2 $P HALO_JETZT=2359 HALO_CI_NOETIG=ja
+fall "23:00 Push nur Doku erlaubt" 0 $P HALO_JETZT=2300 HALO_CI_NOETIG=nein
+fall "23:00 Push mit HALO_LAUF erlaubt" 0 $P HALO_JETZT=2300 HALO_CI_NOETIG=ja HALO_LAUF=tagesroutine
 fall "00:10 Push mit Codeänderung gesperrt" 2 $P HALO_JETZT=0010 HALO_CI_NOETIG=ja
 fall "00:10 Push nur Doku erlaubt" 0 $P HALO_JETZT=0010 HALO_CI_NOETIG=nein
 fall "01:29 Push mit Codeänderung gesperrt" 2 $P HALO_JETZT=0129 HALO_CI_NOETIG=ja

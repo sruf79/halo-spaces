@@ -39,7 +39,7 @@
 # ersten Commit an. Ohne Commit wird der Worktree nach dem Lauf sofort entfernt (kopie_nach_lauf). claude -p mit
 # denselben Flags wie die Tagesroutine (--permission-mode auto), ohne HALO_LAUF (der Zeitfenster-Hook gilt für ihn), Auftrag tests/auslastung-auftrag.md, Ports 2874–2889 (zwei je
 # Worker-Nummer), höchstens WORKER_MAX_MIN Minuten.
-# Nachts (00:00–09:00) pushen Worker nicht; ihre Zweige pusht der Wächter einmal je Tag ab 09:00 nach (zweige_nachpushen).
+# Nachts (23:00–09:00) pushen Worker nicht; ihre Zweige pusht der Wächter einmal je Tag ab 09:00 nach (zweige_nachpushen).
 # Der Wächter ändert nie Regeln, Rechte oder Hooks, pusht nur dort (nur pruef/worker-*, nie main), veröffentlicht nie und
 # fasst den Checkout ~/halo-spaces nicht an (nur „git fetch“, „worktree add/remove“, das Löschen leerer Worker-Zweige und
 # der Nachpush).

@@ -12,7 +12,7 @@ datei=${1:-${0:A:h:h}/AGENTS.md}
 # Muster (grep -F) | Bedeutung
 begriffe=(
   'Push-Sperre 01:30–09:00|Push-Sperre 01:30–09:00'
-  'ab 00:00 keinen|ab 00:00 kein Push mit Codeänderung'
+  'ab 23:00 keinen|ab 23:00 kein Push mit Codeänderung'
   '**nur auf neon**, nie auf dem Laptop|Release (release.sh/publish.sh) nur auf neon'
   'release-<version>.ok|Release nur mit Testmarke'
   'Einzige Bedingung: grüne Tests|Release-Bedingung grüne Tests'

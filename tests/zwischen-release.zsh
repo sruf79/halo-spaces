@@ -57,7 +57,7 @@ VD=$(HALO_JETZT=${HALO_VOLLDAMPF_JETZT:-} volldampf_aktiv) || abbruch "Volldampf
 # Uhrzeit: Push-Beginn nur 09:00–13:00
 J=${HALO_JETZT:-$(date +%H%M)}; J=$((10#$J))
 (( J >= 900 )) || abbruch "Push-Sperre bis 09:00 (jetzt $(printf %04d $J))"
-(( J < BIS )) || abbruch "Push-Beginn nur bis $(printf %04d $BIS) (jetzt $(printf %04d $J)), damit neon ab 00:00 frei ist"
+(( J < BIS )) || abbruch "Push-Beginn nur bis $(printf %04d $BIS) (jetzt $(printf %04d $J)), damit neon ab 23:00 frei ist"
 # belegt? (CI, Testlauf, andere Sitzung, Ungespeichertes, release.sh/publish.sh; dazu der Nachtlauf)
 if [[ -n ${HALO_BELEGT+x} ]]; then GR=$HALO_BELEGT
 else

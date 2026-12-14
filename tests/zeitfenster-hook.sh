@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Zeitfenster-Hook (PreToolUse für das Werkzeug Bash, Befund B7, 9.11.2026): setzt drei Regeln aus AGENTS.md
 # technisch durch. In ~/.claude/settings.json eingetragen (siehe docs/testrechner.md).
-#  1. Push-Sperre: 01:30–09:00 (Wiener Zeit) kein `git push`; 00:00–01:30 nur, wenn
+#  1. Push-Sperre: 01:30–09:00 (Wiener Zeit) kein `git push`; 23:00–01:30 nur, wenn
 #     tests/ci-noetig.sh origin/main HEAD Exitcode 0 meldet (Codeänderung). Push von Tags allein und
 #     `--delete` sind nicht gesperrt. Ausnahme: Push nur auf Zweige pruef/nacht-* (nacht_sichern), nie main.
 #  2. Kein Testlauf (halo_test.py, update_test.py, store_shots.py, ui_tour.py), solange Runner.Worker läuft.
@@ -79,14 +79,14 @@ if [[ $BEFEHL =~ '(^|[;&|(]|[[:space:]])git([[:space:]]+(-C|-c)[[:space:]]+[^[:s
       "Der Nachtlauf wartet auf die CI genau seines Commits; ein weiterer Push verlängert sie um eine Runde." \
       "Nach 09:00 pushen, oder früher nur, wenn der Bericht ~/halo-berichte/<datum>-nachtlauf.md vorliegt und der Maintainer zustimmt."
   fi
-  if (( JETZT < 130 )); then
+  if (( JETZT < 130 || JETZT >= 2300 )); then
     NOETIG=${HALO_CI_NOETIG:-}
     if [[ -z $NOETIG ]]; then
       [[ -x tests/ci-noetig.sh ]] || exit 0
       zsh tests/ci-noetig.sh origin/main HEAD >/dev/null 2>&1; RC=$?
       case $RC in 0) NOETIG=ja ;; 1) NOETIG=nein ;; *) exit 0 ;; esac
     fi
-    [[ $NOETIG == ja ]] && sperre "Push mit Codeänderung gesperrt (00:00–01:30 Wiener Zeit)." \
+    [[ $NOETIG == ja ]] && sperre "Push mit Codeänderung gesperrt (23:00–01:30 Wiener Zeit)." \
       "Die CI dazu muss bis 01:30 durch sein (AGENTS.md, Nachtlauf nicht behindern)." \
       "Nach 09:00 pushen (Doku-Änderungen ohne Thunderbird-Dateien sind erlaubt)."
   fi

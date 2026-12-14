@@ -21,7 +21,7 @@ der Plan-Tabelle der Umbau-Woche (`~/halo-berichte/2026-11-25-plan-tabelle.md` A
 
 | Zeit | Wer | Was | Fundstelle |
 |---|---|---|---|
-| 00:00 | alle von Hand | kein Push mit Codeänderung mehr | AGENTS.md „Den Nachtlauf nicht behindern“ |
+| 23:00 | alle von Hand | kein Push mit Codeänderung mehr | AGENTS.md „Den Nachtlauf nicht behindern“ |
 | 00:45–01:14 | Sekretariat neon (CI-Wächter, 15-Min.-Takt → `vm-frisch.sh --taeglich`) | Windows-VM kalt starten, Kurztest, herunterfahren (bis zum ersten Erfolg je Tag); vorher verwaiste Test-Thunderbird beenden (unten) | Maintainer 18.11.2026, 19.11.2026 („6. ja“); `tests/ci-waechter.sh`, `tests/vm-frisch.sh` |
 | 01:30 | Nachtlauf (engineer, Plan-Schritt director) | Start (LaunchAgent), zuerst verwaiste Test-Thunderbird beenden, dann `nachtlauf_warten` (CI bis 03:30, Testlauf 60 Min.). **Dann zuerst: grüner Stand auf `main` → Windows-Lauf → Release (gegen 02:20).** Ohne grünen Stand: alter Ablauf | AGENTS.md „Gemeinsame Sperren und Zeiten“; `tests/nachtlauf.sh`, `tests/vorpruefung.zsh`; Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
 | nach dem Release bis 04:30 | Nachtlauf | Mitnehmen, Liste laden, Plan des directors, neue Einträge beginnen | `docs/testrechner.md` „Director im Nachtlauf“; Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
@@ -245,7 +245,7 @@ Rücksetzen hängender Status. Scharf erst nach der Kopie von `tagesroutine.sh` 
 |---|---|---|
 | Wer pusht nach `main`? | Nachtlauf (nach 01:30), von Hand gestartete Sitzungen außerhalb der Sperren, Release unter Tage, Übernahme-Wächter (09:15–11:30 und nach dem Tag-Release bis 21:30) | AGENTS.md; `tests/release-unter-tage.sh` |
 | Wer wartet? | Tagesroutine wartet auf `lauf.lock` des Nachtlaufs und auf CI/Testläufe (`belegt_tag`) | `tests/tagesroutine.sh`; `docs/testrechner.md` |
-| Schutz 01:30 | ab 00:00 kein Code-Push, kein Testlauf über 01:30, Tagesroutine endet 22:00 | AGENTS.md „Den Nachtlauf nicht behindern“ |
+| Schutz 01:30 | ab 23:00 kein Code-Push, kein Testlauf über 01:30, Tagesroutine endet 22:00 | AGENTS.md „Den Nachtlauf nicht behindern“ |
 | Zwei Claude-Läufe zugleich? | nie im selben Arbeitsordner; Tagesroutine beginnt erst nach dem Nachtlauf; seit 10.12.2026 arbeitet sie neben einer Sitzung in `~/halo-spaces` (eigene Arbeitskopie), vor jedem eigenen Testlauf mit Frei-Prüfung `tests/mac-frei.zsh` (Maintainer 9.12.2026) | `docs/testrechner.md` „Beginn der Tagesroutine“ |
 | Wächter, Worker | Auslastungs- und Zwischen-Release-Wächter und Worker laufen im Alltag **nicht** (beenden sich ohne aktive Zeile). Der Übernahme-Wächter läuft (Tempo-Regel 3). Ein zweiter Arbeiter frühestens ab 10.12.2026 und nur nach den Bedingungen im Bericht `2026-11-30-release-entscheidung-fable.md` | `tests/auslastung-schleife.zsh:115`; `tests/zwischen-schleife.zsh` |
 

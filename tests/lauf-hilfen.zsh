@@ -1423,7 +1423,7 @@ for zt, t in sorted(termine, key=lambda x: x[0]):
             continue
     vermerk("anstoss" if frei else "anstoss-blind", k)
     vermerk("anstoss-nachricht", str(len(hat("anstoss-nachricht")) + 1))
-    aus.append(("tmux", "Wecker %s, Termin %s (Anstoß %d/3%s): %s [Quelle %s]. Erledigen und abhaken (termin_abhaken %s); nicht ausführbar → termin verschieben mit neuer Uhrzeit und Grund statt offen lassen: termin_abhaken %s \"entfällt verschoben auf <neue Zeit>: <Grund>\" und termin_eintragen <neue Zeit mit Zone> neon \"<Text>\" <Quelle>. Den Nachtlauf nicht behindern, ab 00:00 kein Push mit Codeänderung." % (hm, zt.strftime("%d.%m. %H:%M"), len(vers) + 1, "" if frei else ", Zustand von neon unbekannt", " ".join(t[2].split())[:300], t[3], t[0], t[0])))
+    aus.append(("tmux", "Wecker %s, Termin %s (Anstoß %d/3%s): %s [Quelle %s]. Erledigen und abhaken (termin_abhaken %s); nicht ausführbar → termin verschieben mit neuer Uhrzeit und Grund statt offen lassen: termin_abhaken %s \"entfällt verschoben auf <neue Zeit>: <Grund>\" und termin_eintragen <neue Zeit mit Zone> neon \"<Text>\" <Quelle>. Den Nachtlauf nicht behindern, ab 23:00 kein Push mit Codeänderung." % (hm, zt.strftime("%d.%m. %H:%M"), len(vers) + 1, "" if frei else ", Zustand von neon unbekannt", " ".join(t[2].split())[:300], t[3], t[0], t[0])))
 # Überfällig für alle: Termin mit anderer Sitzung als Wer, über 15 Min. offen (tagsüber), einmal als Anstoß an diese Sitzung
 # (Zustellung über an_neon mit Ziel = Wer; Routinen und maintainer sind keine Sitzungen: nur Protokollzeile)
 for zt, t in sorted(termine, key=lambda x: x[0]):

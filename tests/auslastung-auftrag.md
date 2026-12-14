@@ -19,7 +19,7 @@ Regeln:
    Push nach main, kein release.sh/publish.sh/release-unter-tage.sh, kein gh workflow run, kein install.sh, nichts im
    echten Profil.
 2. Push nur auf den eigenen Prüfzweig: git push -u origin HEAD:<Zweig aus JETZT> (ohne Force), nur zwischen 09:00 und
-   23:59 Wiener Zeit, nie nach main. 00:00–09:00 nicht pushen (Push-Sperre 01:30–09:00, ab 00:00 keine Codeänderung;
+   22:59 Wiener Zeit, nie nach main. 23:00–09:00 nicht pushen (Push-Sperre 01:30–09:00, ab 23:00 keine Codeänderung;
    Vorrang des Nachtlaufs): dann nur committen und im Ergebnis „nicht gepusht“ vermerken. Diese Zweige pusht der
    Wächter ab 09:00 selbst nach (einmal je Tag, nur pruef/worker-*); nicht selbst nachholen.
 3. Lokale Testläufe nur so: zsh tests/auslastung-test.zsh <dein erster Port> --only "<Prüfung>" (hell; --dark nur bei

@@ -383,7 +383,7 @@ pruefe "alter Worker ohne Basis-Commit (Feld 11) → nicht angefasst" "$( [[ -d 
 pruefe "Datum je Start: Ergebnis, Ausgabe und Bericht mit dem Datum des Starts, Protokoll je Takt" "$S" \
   'local tag=\$\(date \+%F\)' 'erg=\$DIR/\$tag-worker-' 'halo-berichte/\$tag-worker-\$nr\.md' 'LOG=\$DIR/\$\(date \+%F\)-auslastung\.log   # je Takt'
 pruefe "Auftrag: Zweig erst vor dem ersten Commit, nachts nicht pushen, Nachpush durch den Wächter" "$A" \
-  'git switch -c <Zweig aus JETZT>' '00:00–09:00 nicht pushen' 'pusht der\s*$' 'HEAD:<Zweig aus JETZT>' 'Vorprüfung'
+  'git switch -c <Zweig aus JETZT>' '23:00–09:00 nicht pushen' 'pusht der\s*$' 'HEAD:<Zweig aus JETZT>' 'Vorprüfung'
 # Nachpush der Worker-Zweige ab 09:00 (neon 19.11.2026), einmal je Tag, nur pruef/worker-*, nie main
 git init -q --bare -b main $G/origin.git
 git -C $G/repo remote add origin $G/origin.git && git -C $G/repo push -q origin main

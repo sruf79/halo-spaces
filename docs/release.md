@@ -93,7 +93,7 @@ releases veröffentlichen mit nicht funktionalen features von daher sollten die 
   ungespeicherte Arbeit stört nicht. Nur Committetes wird veröffentlicht. Den Checkout gleicht der Nachtlauf ab
   (`git rebase origin/main`; die Commits von main sind dann schon in `origin/main`). Weiter gilt `belegt()`: eine
   andere arbeitende Claude-Sitzung, CI, Testlauf oder Marionette-Port lässt den Wächter warten.
-- Unverändert: grüne Tests samt Windows und Testmarke als einzige Bedingung, Push-Sperre 01:30–09:00, ab 00:00
+- Unverändert: grüne Tests samt Windows und Testmarke als einzige Bedingung, Push-Sperre 01:30–09:00, ab 23:00
   kein Push, Notfall- und Hotfix-Regeln, Hooks.
 
 ## Release unter Tage nach fehlgeschlagenem Nachtlauf

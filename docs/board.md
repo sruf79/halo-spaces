@@ -484,7 +484,7 @@ das Löschen durch die Sitzung vom 5.11.2026). Dabei:
 - Vorher die betroffenen Prüfungen über neon laufen lassen (`--only`, Zweig
   nennen), wenn neon erreichbar und frei ist; sonst ohne und das im Gespräch
   sagen. Den Volllauf macht die CI, Rot meldet der CI-Wächter.
-- Push-Sperre 01:30–09:00 und ab 00:00 kein Push mit Codeänderung: wie
+- Push-Sperre 01:30–09:00 und ab 23:00 kein Push mit Codeänderung: wie
   unter „Testrechner“.
 - Release: siehe „Release“ (nur auf neon); den Board-Status über
   `neon-board` (ersatzweise `neon`) oder den Maintainer pflegen.

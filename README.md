@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3460">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3470">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,17 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.47.0
+
+- **Sidebar**: inactive tiles now look like glass, with a soft contact shadow in light mode and a light edge in dark mode; the coloured tube around them is equally strong in light and dark. Moving the pointer to the window edge shows a hidden sidebar after 100 ms instead of 400 ms
+- **Calendar**: in Month, events spanning several days sit in their lane from the very first frame, so other events no longer slide down after opening, switching views or paging
+- **View menu**: "Hide/Show Message Pane" (⌃⌘M, Ctrl+M on Windows and Linux) follows "Folder List" and its text changes instead of showing a check mark; Zoom and "Interface Text Size" are two clearly named submenus
+- **Sender pictures**: when a sender's domain redirects to another website, the logo is looked up there
+- **Mail search**: the clear button no longer sits outside the search field when the window is narrow
+- **Chat**: the bar above web pages uses the page's own theme colour (matching light or dark mode) when it has one
+- **Address book**: the "Total contacts" line at the bottom of the sidebar fits on one line
+- **Tooltips**: long tooltips wrap at 300 px instead of running across the window
 
 ## What's new in 3.46.0
 

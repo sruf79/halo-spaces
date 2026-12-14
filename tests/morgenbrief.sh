@@ -486,6 +486,18 @@ if [[ -r $ZWL ]]; then
   [[ -n $ZW_FEHLER ]] && INFO+=("$ZW_FEHLER")
 fi
 
+# Stillstands-Wächter (tests/stillstand-waechter.sh, alle 15 Minuten): die Marke stillstand-waechter.lauf trägt die Epoche des
+# letzten Laufs; älter als 45 Minuten (der Brief läuft tagsüber) = Wächter ausgefallen, Meldung statt Schweigen. Fehlt die
+# Marke ganz (Wächter nie gelaufen), wird nichts geprüft (noch nicht eingerichtet).
+SWL=$NACHT/stillstand-waechter.lauf
+if [[ -r $SWL ]]; then
+  sw_jetzt=$(python3 -I -c 'import sys,datetime; print(int(datetime.datetime.fromisoformat(sys.argv[1]).timestamp()))' $T[JETZT] 2>/dev/null)
+  sw_letzt=$(<$SWL)
+  if [[ $sw_jetzt == <-> && $sw_letzt == <-> ]] && (( sw_jetzt - sw_letzt > 45 * 60 )); then
+    INFO+=("Stillstands-Wächter: letzter Lauf vor $(( (sw_jetzt - sw_letzt) / 60 )) Minuten, Bauten werden nicht überwacht")
+  fi
+fi
+
 # --- 8. Vorschau Tagesroutine: Pause, Volldampf, Schwellen, offene Einträge (ohne Sprachmodell) ---
 TR_CONF=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}
 cv() { local w; w=$(grep -m1 "^$1=" $TR_CONF 2>/dev/null); w=${${w#*=}%%[[:space:]]#\#*}; print -r -- ${w:-$2} }

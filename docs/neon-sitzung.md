@@ -189,9 +189,10 @@ für Nachtlauf und andere Läufe; `neon-board` arbeitet ebenso, nur mit
   eingerichtet (`mac-mini-setup.sh` meldet nur, falls er doch geladen ist). Den
   Kontext leert der Maintainer täglich selbst mit `/clear` in neon, vorher
   fragt er mit `/bereit`.
-  Automatisches Leeren ist seit 30.11.2026 gebaut, aber noch nicht eingeschaltet
-  (anderer Weg: interaktive Sitzung in tmux, `/clear` wird getippt; Befund und
-  Einschaltplan in `docs/sitzungen-leeren.md`). Bis dahin gilt dieser Punkt weiter.
+  Automatisches Leeren ist seit 30.11.2026 gebaut und läuft scharf seit 12.12.2026
+  (täglich 00:00 bis 01:15, alle Sitzungen; anderer Weg: interaktive Sitzung in tmux,
+  `/clear` wird getippt; Befund in `docs/sitzungen-leeren.md`). Das „`/clear` von Hand“ gilt
+  nur noch als Ersatz, wenn das automatische Leeren ausfällt.
 - **`/bereit`: ist neon frei für `/clear`?** (Frage des Maintainers vom 6.11.2026,
   Wortlaut in `ENTSCHEIDUNGEN.md`; die Umsetzung ist die Deutung der Cloud-Sitzung): Projekt-Befehl
   `.claude/commands/bereit.md` und Regel im Hinweis von `tests/neon-hook.sh`. Bei
@@ -208,7 +209,7 @@ für Nachtlauf und andere Läufe; `neon-board` arbeitet ebenso, nur mit
 
 ## Vollständiger Wortlaut aus `AGENTS.md` (Stand 9.11.2026, vor der Kürzung)
 
-Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) unverändert hierher verschoben; nur die Überschriften stehen eine Ebene tiefer. Verweise wie „oben“, „unten“ oder „dieser Datei“ meinen das damalige `AGENTS.md`. Die Kurzfassung für jede Sitzung steht im Kern `AGENTS.md`; Wortlaute der Entscheidungen: `ENTSCHEIDUNGEN.md`.
+Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) damals unverändert hierher verschoben (historisch: seither nicht nachgeführt und teils überholt, im Zweifel gilt `AGENTS.md`, nicht dieser Block; Beispiele überholter Stellen: „keine Scrollbalken“, `git revert` statt `tests/rot-nebenzweig.sh`); nur die Überschriften stehen eine Ebene tiefer. Verweise wie „oben“, „unten“ oder „dieser Datei“ meinen das damalige `AGENTS.md`. Die Kurzfassung für jede Sitzung steht im Kern `AGENTS.md`; Wortlaute der Entscheidungen: `ENTSCHEIDUNGEN.md`.
 
 ### neon erreichen – gilt für JEDE Sitzung
 

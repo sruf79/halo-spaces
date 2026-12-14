@@ -46,7 +46,7 @@ Beginn: 5.11.2026 (Umbau-Beginn für die Messung), Stufen 0–6 vom 8. bis 10.11
 | M27 | „Maintainer nötig“: `[info]`/`[handeln]`, `handeln.log`, Zählung je Woche | umgesetzt (Zählung ab 10.11.) | ff532e7, 9bb010d |
 | M28 | Push ohne Sprachmodell | gestrichen (12.11.2026) | `ENTSCHEIDUNGEN.md` |
 | M29 | Betrieb verschlanken | wartend | siehe unten |
-| M30 | `/clear` bei neon ohne Maintainer | nicht umgesetzt (Entscheidung 6.11. bleibt) | `ENTSCHEIDUNGEN.md`, Freigabe 11.11. |
+| M30 | `/clear` bei neon ohne Maintainer | seit 12.12.2026 umgesetzt (`docs/sitzungen-leeren.md`) | `ENTSCHEIDUNGEN.md`, Freigabe 11.11. |
 | M31 | – | Status unklar | – |
 
 Ohne Nummer, aber Teil des Umbaus: Notfallplan `docs/notfall.md` und `tests/notfall.sh` (Stufe 0,
@@ -56,8 +56,8 @@ a9958fe), Morgenbrief täglich 08:30, am Wochenende nur bei `[handeln]` (`tests/
 ## Bewusst nicht umgesetzt
 
 - **M06**: nicht umgesetzt (Entscheidung in der Laptop-Analyse; Begründung dort, hier nicht belegt).
-- **M30** `/clear` bei neon ohne Maintainer: nicht umgesetzt, es bleibt beim heutigen Ablauf (`/bereit`,
-  Maintainer führt `/clear` aus; Entscheidung vom 6.11. in `ENTSCHEIDUNGEN.md`, bestätigt 11.11.).
+- **M30** `/clear` bei neon ohne Maintainer: in der Umbau-Woche nicht umgesetzt; seit 12.12.2026 läuft das
+  automatische Leeren (`docs/sitzungen-leeren.md`, Maintainer 12.12.2026 in `ENTSCHEIDUNGEN.md`).
 
 ## Wartend
 

@@ -722,7 +722,7 @@ Stand: Ablauf wie bisher.
    betroffenen Prüfungen grün (python3 tests/halo_test.py --port 2850
    --only "…", bei Farben auch mit --dark), committen (nur eigene Hunks, Stil nach
    AGENTS.md); Eintrag bleibt In Progress, Commit-Hash merken – Done erst
-   nach grüner CI (Schritt 4 b „Grün“; AGENTS.md „Aufgabenliste“) und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b).
+   nach grüner CI (Schritt 4 b „Grün“; AGENTS.md „Aufgabenliste“) und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b; Wortlaut Maintainer 14.12.2026: „Ein Eintrag ist erst Done, wenn sein Commit in einem veröffentlichten Release steckt“ – „ja“, ENTSCHEIDUNGEN.md).
    Gelingt ein Eintrag nicht: Änderungen verwerfen (git checkout), Eintrag
    zurück auf Todo mit Notiz, was im Weg war; nächster Eintrag.
 3. Ab 04:30 keinen neuen Eintrag mehr anfangen (Platz für CI und zwei

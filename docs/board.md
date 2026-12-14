@@ -219,7 +219,7 @@ Commit-Hash aus einer Notiz „committet, wartet auf Push/CI (<Hash>)“ oder de
 „teilweise“ im Commit kennzeichnen und offene Reste als „Offen: …“ notieren, dann bleibt der Eintrag offen;
 nach dem Release mit Notiz „Rest: …“ zurück auf Todo (Abschnitt „Fertigmachen vor Neuanfangen“).
 Unberührt bleiben „Wartet auf OK“, Reihen n/m (nur Notiz „Schritt n in vX.Y.Z enthalten“) und Zweifelsfälle
-(`~/halo-aufgaben/board-nach-release-zweifel.md`, Morgenbrief). Sitzungen dürfen Done weiter selbst setzen.
+(`~/halo-aufgaben/board-nach-release-zweifel.md`, Morgenbrief). Eine Sitzung setzt Done selbst nur, wenn sie belegt hat, dass der Commit in einem veröffentlichten Release steckt (Maintainer 14.12.2026, „Ein Eintrag ist erst Done, wenn sein Commit in einem veröffentlichten Release steckt?“ – „ja“, `ENTSCHEIDUNGEN.md`; `git merge-base --is-ancestor <Hash> v<Version>`).
 **Nachtlauf schließt nur, was im Release steckt** (Maintainer 11.12.2026): Im Schritt „Einträge abschließen“ setzt der
 Nachtlauf Done und Archiv nur, wenn der Commit im Release dieser Nacht steckt (`git merge-base --is-ancestor <Hash>
 v<Version>`). Sonst bleibt der Eintrag In Progress mit Notiz „committet, wartet auf Push/CI (<Hash>)“, damit
@@ -413,7 +413,7 @@ offenen Aufträge aus `neon-stand.md`.
 - Bei Arbeitsbeginn Status In Progress; nach dem Commit Notiz mit
   Commit-Hash („committet, wartet auf Push/CI“), Status bleibt In Progress
   (gepusht wird gesammelt, siehe „Testrechner“). Erst wenn der Commit auf
-  `main` ist und die CI dazu grün war: Status Done, dann archivieren. Das
+  `main` ist, die CI dazu grün war und er in einem veröffentlichten Release steckt (Maintainer 14.12.2026, `ENTSCHEIDUNGEN.md`): Status Done, dann archivieren. Das
   übernimmt, wer pusht und die CI prüft (Nachtlauf, Cloud-Session über
   `neon-board`, ersatzweise `neon`).
   Wird ein Commit bei roter CI zurückgenommen (`git revert`), bleibt der

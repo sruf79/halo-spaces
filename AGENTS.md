@@ -311,7 +311,9 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   zu einem Vorschlag „anlegen“, „eintragen“ oder „ja“, ist das sein OK: sein Wortlaut sofort in `ENTSCHEIDUNGEN.md` und
   als Termin in `termine.txt` (Punkt oben), nicht „Wartet auf OK“.
 - **Status:** In Progress bei Beginn; nach dem Commit Notiz mit Hash („committet, wartet auf
-  Push/CI“); Done erst, wenn der Commit auf `main` ist und die CI grün war. **Done heißt immer auch
+  Push/CI“); Done erst, wenn sein Commit in einem veröffentlichten Release steckt (Maintainer 14.12.2026, „ja“,
+  `ENTSCHEIDUNGEN.md`; bis dahin bleibt der Eintrag In Progress bzw. „Wartet auf OK“, die Abläufe nach dem Release
+  setzen Done: `docs/release.md`). **Done heißt immer auch
   archivieren** (`tests/board.sh status <id> done [<Hash>]`). Höchstens drei Einträge in Arbeit je
   Sitzung; insgesamt höchstens fünf begonnene (Status In Progress, Arbeit noch nicht auf `main`; Todo,
   auch mit „Rest: …“, und Veröffentlichtes, das nur auf Abnahme wartet, zählen nicht; Ausnahmen Regel 0

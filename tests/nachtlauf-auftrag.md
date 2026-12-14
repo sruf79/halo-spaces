@@ -55,14 +55,15 @@ Stand: Ablauf wie bisher.
       kamen grüne Änderungen auf main). Im Bericht unter „Mitgenommen“ den
       Zweig mit seinen Dateien nennen; übernommen wird er nur von der
       Sitzung, die ihn erstellt hat, bzw. auf Anweisung des Maintainers.
-      Bereits committete, nicht gepushte Commits auf main (b, auch die aus
-      Schritt 5 der Vornacht) betrifft das nicht.
+      Bereits committete, nicht gepushte Commits auf main (b) betrifft das
+      nicht; die aus Schritt 5 der Vornacht liegen seit 12.12.2026 auf einem
+      Sicherungszweig pruef/nacht-<datum>-<kurzhash> (b).
       Nicht verfolgte Dateien nur, wenn sie eindeutig zu diesen Änderungen
       gehören; Bilder, Testausgaben und Gitignoriertes nie.
    b) Abgleich mit GitHub: git fetch origin, dann git rebase origin/main
-      (nimmt die tagsüber und in Schritt 5 der Vornacht committeten, nicht
-      gepushten Commits mit, AGENTS.md „Nicht Eiliges nimmt der Nachtlauf
-      mit“; ihre Einträge mit Notiz „committet, wartet auf Push/CI“ schließt
+      (nimmt die tagsüber committeten, nicht gepushten Commits mit,
+      AGENTS.md „Nicht Eiliges nimmt der Nachtlauf mit“; die Commits aus
+      Schritt 5 der Vornacht kommen über den Sicherungszweig, siehe unten; ihre Einträge mit Notiz „committet, wartet auf Push/CI“ schließt
       Schritt 4 b nach grüner CI mit ab). Konflikt mit klarer Lösung:
       lösen; sonst git rebase --abort, die betroffenen lokalen Commits mit
       git branch rest/<datum>-konflikt sichern UND als pruef/nacht-<datum>-konflikt
@@ -154,7 +155,7 @@ Stand: Ablauf wie bisher.
    GitHub-Einträge, Liste nur am Anfang lesen) gelten unverändert.
    Feste Reihenfolge (Entscheidung des Maintainers vom 4.11.2026,
    abends; davor seit 15.11.2026 ein Fehler, der jedes Release verhindert,
-   Regel (0) in Schritt 1a): **1. alle Bugs**, Bereich für Bereich, kleine vor großen (Bereichsfolge: global/alle Spaces, Mail, Kalender, Adressbuch, Aufgaben, Einstellungen, Chat; Schwere – Absturz, Datenverlust – geht vor Bereich; Maintainer 11.11.2026; Alter als Zuschlag im Nutzen aus tests/haeufung.py, Schritt 1a b „Alter“);
+   Regel (0) in Schritt 1a); seit 8.12.2026 nur Einträge an der App, siehe „Nur App“ unten): **1. alle Bugs**, Bereich für Bereich, kleine vor großen (Bereichsfolge: global/alle Spaces, Mail, Kalender, Adressbuch, Aufgaben, Einstellungen, Chat; Schwere – Absturz, Datenverlust – geht vor Bereich; Maintainer 11.11.2026; Alter als Zuschlag im Nutzen aus tests/haeufung.py, Schritt 1a b „Alter“);
    **2. einfache Features** (ohne n/m); **3. zuletzt die Reihen** (n/m, z. B.
    Mehrwochen-Ansicht), je nur der nächste Schritt. Die nächste Stufe erst,
    wenn in der vorigen nichts Machbares übrig ist – außer ein Feature behebt
@@ -266,7 +267,9 @@ Stand: Ablauf wie bisher.
         Thunderbird-Funktion, er priorisiert seltene nur nicht. Kein fester Betriebsanteil, kein starrer
         Design-Vorrang. Niedriger: selten gesehene Ecken, Chat, reine
         Feinheiten.
-      - Aufwand klein / mittel / groß (Schätzung aus Text und Bereich: klein
+      - Aufwand: Hat der Eintrag die Zeile „Aufwand: <1–10> · Modell: …“ (Pflicht für neue Einträge seit
+        11.12.2026, Skala in AGENTS.md „Aufwandszeile“), gilt sie statt der Schätzung (klein = 1–4, mittel = 5–6,
+        groß = 7–10); ohne diese Zeile (ältere Einträge) klein / mittel / groß (Schätzung aus Text und Bereich: klein
         = eine Stelle in CSS oder Logik, eine Prüfung; mittel = mehrere
         Stellen oder neue Logik; groß = Umbau, neue Ansicht, Reihen-Schritt
         mit viel Neuem, unklare Ursache). Wo vorhanden, gemessene Werte
@@ -882,17 +885,20 @@ Stand: Ablauf wie bisher.
    entfällt dieser Schritt.
    a) Je Eintrag: nur die betroffenen Prüfungen lokal (--only, Port 2850,
       hell; --dark nur bei Farben). Grün: committen (nur eigene Hunks), nicht
-      pushen – die Commits bleiben auf main in ~/halo-spaces, der Eintrag
-      bleibt In Progress mit Notiz „committet, wartet auf Push/CI“ und
-      Commit-Hash. Der nächste Nachtlauf nimmt sie in Schritt 0 mit und pusht
-      sie mit seiner CI-Runde (Schritt 4); Done erst nach deren Grün und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b). Rot:
+      pushen – die Commits liegen zunächst auf main in ~/halo-spaces; am Ende
+      des Laufs sichert nacht_sichern (tests/nacht-sichern.zsh, Maintainer
+      12.12.2026) sie als Zweig pruef/nacht-<datum>-<kurzhash> auf origin und
+      setzt main auf origin/main zurück (Zeile „Nacht-Commit gesichert: …“ in
+      der Übergabe). Der Eintrag bleibt In Progress mit Notiz „committet,
+      wartet auf Push/CI“ und Commit-Hash. Der nächste Nachtlauf nimmt den
+      Zweig in Schritt 0 b mit und pusht ihn mit seiner CI-Runde (Schritt 4); Done erst nach deren Grün und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b). Rot:
       nichts committen, Änderungen verwerfen (git checkout), Eintrag zurück
       auf Todo mit Notiz, was rot war; nächster Eintrag.
    b) Kein Push, keine CI und kein zweites Release in dieser Nacht (Wortlaut:
       „ich brauche kein zweites release in der selben nacht.“).
    c) Obergrenze: höchstens sechs nicht gepushte Commits auf main in Summe
       (git rev-list --count origin/main..main; Commits der Vornacht zählen
-      mit). Ist sie erreicht, keinen neuen Eintrag mehr anfangen.
+      mit, solange sie noch auf main liegen, sonst auf ihrem Sicherungszweig). Ist sie erreicht, keinen neuen Eintrag mehr anfangen.
    d) Endegründe nur: nichts Machbares mehr im Plan, 06:30 erreicht,
       Sechs-Commits-Grenze, Limit, rote CI in Schritt 4. „Wegen der Uhrzeit“
       (es ist noch vor 06:30) zählt nicht. Den Grund in den Bericht und als

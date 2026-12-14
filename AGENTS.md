@@ -82,7 +82,8 @@ Für alle Stellen und Sitzungen gilt:
 - Dauerfreigaben A bis D: `docs/dauerfreigaben.md`; im Zweifel wie C.
 - **Wochenbudget** (Maintainer 8.12.2026): Nachtlauf, Tagesroutine und alle von Hand geführten Sitzungen zusammen haben
   feste Anteile (Zahlen und Endspurt: `docs/alltagsmodus.md` „Wochenbudget und Endspurt“); ist der Anteil der Sitzungen
-  verbraucht, antworten sie bis zum nächsten Morgen nur noch dem Maintainer, geben keine Aufträge weiter, starten keine
+  verbraucht, antworten sie bis zum Ende des Tages (die Sperre endet um 00:00 Wiener Zeit; Maintainer 14.12.2026, „ja“,
+  `ENTSCHEIDUNGEN.md`) nur noch dem Maintainer, geben keine Aufträge weiter, starten keine
   Agenten und werden geleert.
 
 ## Aufbau

@@ -50,12 +50,12 @@ case $EREIGNIS in
     fi
     print -r -- "$(date '+%FT%T%z') gesperrt $WERKZEUG (Sitzungen von Hand $PUNKTE von $ANTEIL Punkten, geschätzt nach Token-Anteil)" >> $LOG 2>/dev/null
     print -u2 "Budget-Sperre: Der Anteil der Sitzungen von Hand ist heute verbraucht ($PUNKTE von $ANTEIL Punkten, geschätzt nach Token-Anteil).
-Grund: Maintainer 8.12.2026 (docs/alltagsmodus.md „Wochenbudget und Endspurt“): bis zum nächsten Morgen nur dem Maintainer antworten, keine Aufträge weitergeben, keine Agenten starten.
+Grund: Maintainer 8.12.2026 (docs/alltagsmodus.md „Wochenbudget und Endspurt“): bis 00:00 (Ende des Tages) nur dem Maintainer antworten, keine Aufträge weitergeben, keine Agenten starten.
 Wie weiter: ohne $WERKZEUG weiterarbeiten oder dem Maintainer berichten; die Sperre endet mit dem Tageswechsel."
     exit 2 ;;
   UserPromptSubmit)
     [[ -n $SCHARF ]] || exit 0
-    print -r -- "Budget-Sperre aktiv: Der Anteil der Sitzungen von Hand ist heute verbraucht ($PUNKTE von $ANTEIL Punkten, geschätzt; Maintainer 8.12.2026, docs/alltagsmodus.md „Wochenbudget und Endspurt“). Bis zum nächsten Morgen nur dem Maintainer antworten, keine Aufträge weitergeben, keine Agenten starten."
+    print -r -- "Budget-Sperre aktiv: Der Anteil der Sitzungen von Hand ist heute verbraucht ($PUNKTE von $ANTEIL Punkten, geschätzt; Maintainer 8.12.2026, docs/alltagsmodus.md „Wochenbudget und Endspurt“). Bis 00:00 (Ende des Tages) nur dem Maintainer antworten, keine Aufträge weitergeben, keine Agenten starten."
     exit 0 ;;
 esac
 exit 0

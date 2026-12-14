@@ -103,7 +103,7 @@ Punkte = Prozentpunkte des Wochenkontingents. Maschinenlesbare Kopie für den Mo
 |---|---|---|
 | Nachtlauf | rund 6 je Nacht (42 je Woche) | plant jede Nacht auf diesen Anteil, auch wenn die Woche über dem Soll liegt; nur Einträge an der App (Fehler zuerst, dann kleine Funktionen), mehrere Agenten gleichzeitig wie in der Nacht auf 8.12.; von Tests, Ablauf und Betrieb nur, was das Release der Nacht verhindert, den Rest erledigen engineer-Läufe tagsüber nach Termin (Punkt 2; ersetzt für den Nachtlauf den Testzeit-Vorrang vom 19.11.2026) |
 | Tagesroutine | 3 je Tag (21 je Woche) | über dem Soll mit Sonnet bis zu fünf kleine, vom director vorsortierte App-Einträge am Tag, die mit dem Release der Nacht hinausgehen, ohne eigenes Release am Tag (Punkt 4; Abschnitt „Sparmodus“) |
-| alle von Hand geführten Sitzungen zusammen | 5 je Tag (35 je Woche) | ist der Anteil verbraucht, antworten sie bis zum nächsten Morgen nur noch dem Maintainer, geben keine Aufträge weiter, starten keine Agenten und werden geleert |
+| alle von Hand geführten Sitzungen zusammen | 5 je Tag (35 je Woche) | ist der Anteil verbraucht, antworten sie bis 00:00 (Ende des Tages) nur noch dem Maintainer, geben keine Aufträge weiter, starten keine Agenten und werden geleert |
 | Reserve | 1 | Ziel 99 % (6 × 7 + 3 × 7 + 5 × 7 = 98) |
 
 Gemessen wird je Sitzung und Tag im Leitstand (orga). Nach einer Woche stellt der director die Zahlen nach (Punkt 1;

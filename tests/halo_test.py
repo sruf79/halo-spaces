@@ -8803,6 +8803,19 @@ def folder_checks(m, results):
             out["Ordnerwechsel"] = r
         if not (stale or {}).get("vorher") or (stale or {}).get("hinweis") not in ("none", "weg"):
             out["Hinweis bei zugeklapptem Kopf"] = stale
+        # Einladung → andere Mail: Thunderbird klappt die Einladungsleiste erst zu, wenn die neue Mail zu laden beginnt
+        # (onStartHeaders, eine Aufgabe später); fiel ein Bild dazwischen, stand sie samt „Accept“ bei der neuen Mail
+        # (je nach Takt, in der CI immer bei „Mail 5“). Ohne Zufall: Zustand direkt nach displayMessage, vor dem nächsten Bild
+        imip = m.js(READING_JS + r"""
+          const md0 = await showMail("Einladung: Halo Workshop");
+          const bar = md0.getElementById("imip-bar");
+          await bis(() => bar && !bar.collapsed, "Einladungsleiste da", 6000);
+          const mw = md0.defaultView, orig = mw.displayMessage; let direkt = null;
+          mw.displayMessage = function (...a) { const r = orig.apply(this, a); direkt ??= bar.collapsed ? "zu" : "offen"; return r; };
+          try { await showMail("Halo Kontakt"); } finally { mw.displayMessage = orig; }
+          return { direkt, danach: bar.collapsed ? "zu" : "offen" };""")
+        if (imip or {}).get("direkt") != "zu" or (imip or {}).get("danach") != "zu":
+            out["Einladungsleiste beim Mailwechsel"] = imip
         paints = m.js(r"""const n = w.__haloBlitzPaints; delete w.__haloBlitzStep; delete w.__haloBlitzPaints;
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           const [B0, H0] = w.__haloBlitzSize; delete w.__haloBlitzSize; await groesse(B0, H0); await toMail(); return n;""")

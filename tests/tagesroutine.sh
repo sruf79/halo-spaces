@@ -1190,6 +1190,20 @@ spar_ursache_abbruch() {   # <Marke> <Ergebnisdatei> <Minuten>
   fi
   return 0
 }
+# Ursachensuche vorzeitig beendet? (Ergänzung b, director 14.12.2026: PcBik kam 14.12. 10:07 nach rund 5 Min. mit „Zeit der
+# Ursachensuche aufgebraucht“ zurück. Ursache: nicht das Skript – SPAR_URSACHE_MIN ist 20 in Skript und tagesroutine.conf,
+# die Wache endete, weil die Runde eine Vermutung als „befund“ schrieb –, sondern die Runde selbst; sie kannte ihre Restzeit
+# nicht.) Gibt „vorzeitig <n>“ aus, wenn die Wache nicht abgebrochen hat (keine Marke), die Uhr lief (<Suchdatei>.beginn),
+# weniger als <Minuten> vergangen sind und eine der Dateien die Zeit als Grund nennt; sonst nichts.
+ursache_vorzeitig() {   # <Suchdatei> <Marke> <Ende Unix-Sek.> <Minuten> <Datei …>
+  local b n
+  [[ -s $2 ]] && return 0
+  b=$(head -1 $1.beginn 2>/dev/null); [[ $b == <-> ]] || return 0
+  n=$(( ($3 - b) / 60 )); (( n < $4 )) || return 0
+  grep -qsiE 'Zeit (der Ursachensuche )?(war |ist )?(aufgebraucht|abgelaufen|vorbei|um([^a-zäöüß]|$))|Zeitgrenze (erreicht|aufgebraucht)' "${@[5,-1]}" \
+    && print -r -- "vorzeitig $n"
+  return 0
+}
 
 # Sparmodus-Arbeit an einer Wartestelle (Kopf der Datei): Zeile für den Wecker, dann ggf. tests/sparmodus-arbeit.zsh
 SA_MD=
@@ -1281,7 +1295,7 @@ while true; do
     log "$SZ – Runde mit $E[SPAR_MODELL]"
     # feste Grenze der Ursachensuche (director 8.12.2026, im Code): Wache neben der Runde, Abbruch durch das Skript
     US=$DIR/$TAG-tagesroutine-$N.suche UB=$DIR/$TAG-tagesroutine-$N.befund UM=$DIR/$TAG-tagesroutine-$N.ursache-abbruch
-    rm -f $US $UB $UM; RUNDE_SID=$(uuidgen | tr A-Z a-z)
+    rm -f $US $US.beginn $UB $UM; RUNDE_SID=$(uuidgen | tr A-Z a-z)
     UW=$HIER/spar-ursache-wache.zsh; [[ -r $UW ]] || UW=$REPO/tests/spar-ursache-wache.zsh
     zsh $UW $US $UB $RUNDE_SID $UM $KONF[SPAR_URSACHE_MIN] 2>>$LOG &
     UWACHE=$!
@@ -1290,11 +1304,13 @@ while true; do
 JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; nur vom director vorsortierte kleine App-Einträge aus der Vorrang-Liste). $SZ.
 Heute schon bearbeitet (nicht noch einmal nehmen): $(cut -f1 $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null | tr '\n' ' ').
 Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-tagesroutine-$N.md.
-Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobald du einen Eintrag gewählt hast, sofort „eintrag <Item-ID> <Titel>“ nach $US schreiben; sobald die Ursache belegt ist, „befund <ein Satz>“ nach $UB." \
+Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobald du einen Eintrag gewählt hast, sofort „eintrag <Item-ID> <Titel>“ nach $US schreiben; sobald die Ursache belegt ist, „befund <ein Satz>“ nach $UB (eine Vermutung ist kein Befund). Du hast die vollen $KONF[SPAR_URSACHE_MIN] Min. ab dem Schreiben von $US; nie vorher wegen der Zeit aufgeben, Restzeit: zsh tests/spar-ursache-wache.zsh --rest $US $KONF[SPAR_URSACHE_MIN]." \
       $DIR/$TAG-tagesroutine-$N.txt
     rc=$?
     kill $UWACHE 2>/dev/null; RUNDE_SID= UWACHE=
     spar_ursache_abbruch $UM $ERG $KONF[SPAR_URSACHE_MIN] && rc=0
+    UV=$(ursache_vorzeitig $US $UM $(date +%s) $KONF[SPAR_URSACHE_MIN] $ERG $DIR/$TAG-tagesroutine-$N.md $DIR/$TAG-tagesroutine-$N.txt)
+    [[ -n $UV ]] && log "Sparmodus: Runde nennt die Zeit der Ursachensuche als Grund, aber nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. – Grenze nicht erreicht (Auftrag: bis $KONF[SPAR_URSACHE_MIN] Min. suchen)"
     DAUER=$(( ($(date +%s) - T0 + 59) / 60 ))
     kontingent_lesen || K_WOCHE=
     NACH=$K_WOCHE
@@ -1304,7 +1320,7 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
     [[ $ERGW == (erledigt|zurück|entscheidung|nichts_passend) ]] || ERGW=zurück
     print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$E[SPAR_MODELL]	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW" >> $SPAR_DATEI
     SPAR_MESSUNG+="${SPAR_MESSUNG:+
-}  - Runde $N: $ERGW${EZ:+ ($EZ)}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte), Dauer $DAUER Min.; $SZ"
+}  - Runde $N: $ERGW${EZ:+ ($EZ)}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
     log "Sparmodus-Runde $N: $ERGW, Woche ${VOR:-?} → ${NACH:-?} %, $DAUER Min."
     [[ -n $EID ]] && print -r -- "$EID	$ERGZ" >> $DIR/$TAG-tagesroutine-erledigt.txt
     case $ERGW in

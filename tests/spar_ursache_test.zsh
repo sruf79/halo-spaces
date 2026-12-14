@@ -92,6 +92,35 @@ pruefe "Tagesroutine: runde() nimmt RUNDE_SID, Sparmodus-Runde startet die Wache
 pruefe "Tagesroutine: Schlüssel SPAR_URSACHE_MIN bekannt (Standard 20, in tagesroutine.conf)" \
   'grep -q "SPAR_URSACHE_MIN 20" $HIER/tagesroutine.sh && grep -q "^SPAR_URSACHE_MIN=20 " $HIER/tagesroutine.conf'
 
+# 8) Ergänzung b (director 14.12.2026): Restzeit der Ursachensuche, vorzeitige Aufgabe „Zeit aufgebraucht“ erkennen.
+#    Alle Zeiten relativ zu jetzt (uhrzeitunabhängig).
+pruefe "Wache schreibt den Beginn der Uhr (<Suchdatei>.beginn, Unix-Sekunden)" '[[ $(<$T/a.suche.beginn) == <-> ]]'
+J=$(date +%s)
+print -r -- $(( J - 300 )) > $T/r.suche.beginn
+pruefe "--rest: 5 Min. nach Beginn bei Grenze 20 → Rest 15 Min." '[[ $(zsh $HIER/spar-ursache-wache.zsh --rest $T/r.suche 20) == "Rest 15 Min. von 20 "* ]]'
+pruefe "--rest: Grenze erreicht → Rest 0" 'print -r -- $(( J - 1500 )) > $T/r.suche.beginn; [[ $(zsh $HIER/spar-ursache-wache.zsh --rest $T/r.suche 20) == "Rest 0 Min. von 20 "* ]]'
+pruefe "--rest: Uhr noch nicht gestartet → volle Zeit" '[[ $(zsh $HIER/spar-ursache-wache.zsh --rest $T/keine.suche 20) == "Uhr läuft noch nicht"*"volle 20 Min." ]]'
+UVF=$(sed -n '/^ursache_vorzeitig()/,/^}/p' $HIER/tagesroutine.sh)
+uv() { ( eval "$UVF"; ursache_vorzeitig "$@" ) }
+print -r -- $(( J - 300 )) > $T/p.suche.beginn
+print -r -- "Ergebnis: zurück. Weitere Kandidaten nicht geprüft (Zeit der Ursachensuche aufgebraucht)." > $T/p.md
+print -r -- "zurück PcBik: nicht nachstellbar" > $T/p.erg
+pruefe "PcBik 14.12.: nach 5 von 20 Min. mit „Zeit … aufgebraucht“ → vorzeitig 5" '[[ $(uv $T/p.suche $T/p.marke $J 20 $T/p.erg $T/p.md) == "vorzeitig 5" ]]'
+pruefe "Gegenprobe: Abbruch durch die Wache (Marke da) → nichts" 'print x > $T/p.marke; [[ -z $(uv $T/p.suche $T/p.marke $J 20 $T/p.erg $T/p.md) ]]; r=$?; rm -f $T/p.marke; (( r == 0 ))'
+pruefe "Gegenprobe: 20 Min. erreicht → nichts" 'print -r -- $(( J - 1200 )) > $T/q.suche.beginn; [[ -z $(uv $T/q.suche $T/q.marke $J 20 $T/p.md) ]]'
+pruefe "Gegenprobe: ohne Zeit als Grund → nichts" 'print -r -- "zurück Prüfung rot" > $T/o.md; [[ -z $(uv $T/p.suche $T/p.marke $J 20 $T/o.md) ]]'
+pruefe "Gegenprobe: Uhr nie gestartet (kein .beginn) → nichts" '[[ -z $(uv $T/x.suche $T/p.marke $J 20 $T/p.md) ]]'
+pruefe "Tagesroutine: Beginn-Datei vor der Runde gelöscht, Restzeit im JETZT-Kopf, Prüfung nach der Runde" \
+  'grep -q "rm -f \$US \$US.beginn \$UB \$UM" $HIER/tagesroutine.sh && grep -q "Restzeit: zsh tests/spar-ursache-wache.zsh --rest \$US" $HIER/tagesroutine.sh && grep -q "UV=\$(ursache_vorzeitig \$US \$UM" $HIER/tagesroutine.sh'
+pruefe "Auftrag: volle 20 Minuten, nie vorher wegen der Zeit aufgeben, Vermutung ist kein Befund" \
+  'grep -q "nie vor dem" $HIER/tagesroutine-auftrag.md && grep -q "Eine Vermutung ist kein Befund" $HIER/tagesroutine-auftrag.md && grep -q "spar-ursache-wache.zsh --rest" $HIER/tagesroutine-auftrag.md'
+# Rote Gegenprobe zu 8: ursache_vorzeitig, die nie meldet, muss den PcBik-Fall rot machen
+UVF_ECHT=$UVF; UVF=${UVF//print -r -- \"vorzeitig \$n\"/:}
+if [[ $UVF == $UVF_ECHT ]]; then fehler "Gegenprobe vorzeitig: Ersetzung greift nicht"
+elif [[ $(uv $T/p.suche $T/p.marke $J 20 $T/p.erg $T/p.md) == "vorzeitig 5" ]]; then fehler "Gegenprobe vorzeitig: Prüfung wäre grün"
+else ok "Gegenprobe vorzeitig ohne Meldung: Prüfung erkennt den Fehler"; fi
+UVF=$UVF_ECHT
+
 # Rote Gegenprobe: verdorbene Wache (bricht nie ab) muss Fall 1 rot machen
 sed -e 's/print -r -- "$(date +%H:%M) $(head -1 $SUCHE)" > $MARKE/:/' $HIER/spar-ursache-wache.zsh > $T/mut.zsh
 if cmp -s $HIER/spar-ursache-wache.zsh $T/mut.zsh; then fehler "Gegenprobe Wache: Ersetzung greift nicht"

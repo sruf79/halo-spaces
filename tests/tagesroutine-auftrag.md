@@ -285,7 +285,12 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
      (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Die Grenze setzt das Skript selbst durch (director 8.12.2026,
      `tests/spar-ursache-wache.zsh`, `SPAR_URSACHE_MIN`): sofort nach der Wahl „eintrag <Item-ID> <Titel>“ in die
      Suchdatei aus dem JETZT-Kopf schreiben, sobald die Ursache belegt ist „befund <ein Satz>“ in die Befunddatei;
-     ohne Befunddatei beendet das Skript die Runde nach der Grenze und schreibt Ergebnis und Notiz selbst;
+     ohne Befunddatei beendet das Skript die Runde nach der Grenze und schreibt Ergebnis und Notiz selbst.
+     Die 20 Minuten stehen dir ganz zur Verfügung (Ergänzung b, director 14.12.2026: PcBik wurde 14.12. nach rund 5 Min.
+     mit „Zeit der Ursachensuche aufgebraucht“ zurückgegeben; eine Grenze von 5 Min. gibt es nirgends): nie vor dem
+     Abbruch durch das Skript wegen der Zeit aufgeben; Restzeit mit `zsh tests/spar-ursache-wache.zsh --rest <Suchdatei>`.
+     Eine Vermutung ist kein Befund (die Befunddatei beendet die Wache). Nennt die Runde die Zeit als Grund, bevor die
+     Grenze erreicht ist, vermerkt das Skript das in Protokoll und Bericht;
   2. Änderung in höchstens drei Dateien desselben Bereichs;
   3. eine vorhandene Prüfung deckt es ab oder die Runde fügt eine neue Prüfung hinzu, die vor dem Fix rot und danach grün ist; bestehende Prüfungen bleiben unverändert (Maintainer 12.12.2026, ENTSCHEIDUNGEN.md);
   4. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Test-/Betriebs-/Release-Eintrag;

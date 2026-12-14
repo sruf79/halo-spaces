@@ -186,7 +186,7 @@ pruefe "Abbruch wegen belegt (zwischen-release.zsh) sperrt den Stand nicht" "$S"
 
 # Wiederholung in zwischen-release.zsh (Funktionen aus dem Skript, gh als Attrappe)
 ZR=$HIER/zwischen-release.zsh
-ZF=$(sed -n '/^rote_pruefungen() {/,/^}/p;/^wiederholen() {/,/^}/p;/^nach_wiederholung() {/,/^}/p' $ZR)
+ZF=$(sed -n "/^UTF8_KURZ_AWK=/,/return s }'\$/p;"'/^rote_pruefungen() {/,/^}/p;/^wiederholen() {/,/^}/p;/^nach_wiederholung() {/,/^}/p' $ZR)
 wdh() {   # <Zahl roter Prüfungen in einem Job> <Versuch vorher> <Ergebnis der Wiederholung> [HHMM]
   ( R=x MAX_ROT=5 WDH_BIS=2300 HALO_JETZT=${4:-1000} ROT_TEXT= WDH= N=$1 A=$2 E=$3 RR=$T/rerun HIER=${ZR_HIER:-$T/ohne-skript}
     export HALO_FLACKERN_STAND=$T/zr-stand RR

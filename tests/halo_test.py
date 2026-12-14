@@ -26741,6 +26741,97 @@ Neu
         return ok, f"{res}"
     check("Termin/Aufgabe anlegen: Umschalter „Event | Task“ nimmt Ort, Notiz, Kategorie und Teilnehmer mit (Termin → Aufgabe → Termin)", type_switch_keeps, results)
 
+    def event_calendar_move():
+        # Termin-Dialog eines vorhandenen Termins: Kalender wechseln und speichern verschiebt den Termin (ein Termin, im neuen
+        # Kalender); vorher blieb der alte Eintrag stehen und der Termin war doppelt (Maintainer 13.12.2026)
+        res = m.js(CAL_CHECK_JS + r"""
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const a = testCalendar(); await toCalendar();
+          let b = cal.manager.getCalendars().find(x => x.name == "Halo Ziel");
+          if (!b) { b = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://")); b.name = "Halo Ziel"; cal.manager.registerCalendar(b); }
+          const ev = new CalEvent(); ev.title = "Halo Verschieben"; ev.startDate = cal.dtz.now(); ev.endDate = cal.dtz.now(); ev.endDate.hour += 1;
+          const saved = await a.addItem(ev);
+          const find = async c => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == "Halo Verschieben").length;
+          const dialogs = () => [...Services.wm.getEnumerator(null)].filter(x => x.location.href.includes("calendar-event-dialog"));
+          const known = new Set(dialogs());
+          w.modifyEventWithDialog(saved, false);
+          const dw = await till(() => dialogs().find(x => !known.has(x)), 8000);
+          if (!dw) return { open: false };
+          const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+            return f?.document.readyState == "complete" && f.document.getElementById("item-calendar")?.itemCount > 1 && f; }, 8000);
+          if (!iw) return { open: false, inner: false };
+          await ruhig(600);
+          const menu = iw.document.getElementById("item-calendar");
+          const idx = [...menu.menupopup.children].findIndex(x => x.getAttribute("label") == "Halo Ziel");
+          menu.selectedIndex = idx; menu.dispatchEvent(new iw.CustomEvent("command", { bubbles: true }));
+          await ruhig(300);
+          dw.document.getElementById("button-saveandclose")?.click() || dw.saveAndClose?.();
+          await till(() => !dw.closed ? false : true, 6000); await ruhig(1500);
+          const out = { idx, inA: await find(a), inB: await find(b) };
+          // Zweiter Termin: erst „Speichern“ (Dialog bleibt offen) mit neuem Kalender, dann zurück und noch einmal speichern
+          const ev2 = new CalEvent(); ev2.title = "Halo Verschieben Zwei"; ev2.startDate = cal.dtz.now(); ev2.endDate = cal.dtz.now(); ev2.endDate.hour += 1;
+          const s2 = await a.addItem(ev2);
+          const known2 = new Set(dialogs());
+          w.modifyEventWithDialog(s2, false);
+          const dw2 = await till(() => dialogs().find(x => !known2.has(x)), 8000);
+          const iw2 = dw2 && await till(() => { const f = dw2.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+            return f?.document.readyState == "complete" && f.document.getElementById("item-calendar")?.itemCount > 1 && f; }, 8000);
+          const cnt2 = async c => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == "Halo Verschieben Zwei").length;
+          if (iw2) {
+            await ruhig(600);
+            const m2 = iw2.document.getElementById("item-calendar");
+            const pick = n => { m2.selectedIndex = [...m2.menupopup.children].findIndex(x => x.getAttribute("label") == n); m2.dispatchEvent(new iw2.CustomEvent("command", { bubbles: true })); };
+            pick("Halo Ziel"); await ruhig(300); iw2.onCommandSave(false); await ruhig(1500);
+            out.s1 = [await cnt2(a), await cnt2(b)];
+            pick("Halo Test"); await ruhig(300); iw2.onCommandSave(true); await ruhig(1500);
+            out.s2 = [await cnt2(a), await cnt2(b)];
+            if (!dw2.closed) { iw2.gConfirmCancel = false; dw2.close(); }
+          }
+          // Aufgabe wie „Move to List“ (Aufgaben-Infoleiste): Änderung mit neuem Kalender
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const td = new CalTodo(); td.title = "Halo Verschieben Aufgabe"; const ts = await a.addItem(td);
+          const cp = ts.clone(); cp.calendar = b; await w.doTransaction("modify", cp, b, ts, null); await ruhig(800);
+          const cnt = async c => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == "Halo Verschieben Aufgabe").length;
+          out.taskA = await cnt(a); out.taskB = await cnt(b);
+          return out;""")
+        ok = res.get("idx", -1) > -1 and res.get("inA") == 0 and res.get("inB") == 1
+        return ok, f"{res}"
+    check("Termin-Dialog: Kalender eines vorhandenen Termins wechseln und speichern verschiebt ihn (kein Duplikat im alten Kalender)", event_calendar_move, results)
+
+    def event_calendar_move_following():
+        # Serie ab einem Vorkommen („… und alle zukünftigen“) bearbeiten und dabei den Kalender wechseln: die ganze Serie
+        # (alt und neu) liegt danach im neuen Kalender, im alten bleibt nichts zurück (kein Doppel; Maintainer 13.12.2026)
+        res = m.js(CAL_CHECK_JS + r"""
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const a = testCalendar(); await toCalendar();
+          let b = cal.manager.getCalendars().find(x => x.name == "Halo Ziel");
+          if (!b) { b = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://")); b.name = "Halo Ziel"; cal.manager.registerCalendar(b); }
+          const e = new CalEvent(); e.title = "Halo Serie Verschieben"; e.calendar = a;
+          const s = cal.dtz.now(); s.day -= 3; s.hour = 10; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1;
+          e.startDate = s; e.endDate = en; e.recurrenceInfo = new CalRecurrenceInfo(e);
+          e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=10"));
+          const saved = await a.addItem(e);
+          const r = saved.startDate.clone(); r.day += 5; const occ = saved.recurrenceInfo.getOccurrenceFor(r);
+          const list = async c => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == "Halo Serie Verschieben").length;
+          later(() => w.modifyEventWithDialog(occ, true));
+          const pw = await winUrl("calendar-occurrence-prompt"); if (!pw) return { prompt: false };
+          await ruhig(600);
+          const bt = pw.document.getElementById("accept-allfollowing-button"); (bt.doCommand ? bt.doCommand() : bt.click());
+          await till(() => pw.closed, 4000);
+          const dw = await winUrl("calendar-event-dialog"); if (!dw) return { dialog: false };
+          const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+            return f?.document.readyState == "complete" && f.document.getElementById("item-calendar")?.itemCount > 1 && f; }, 8000);
+          await ruhig(600);
+          const menu = iw.document.getElementById("item-calendar");
+          menu.selectedIndex = [...menu.menupopup.children].findIndex(x => x.getAttribute("label") == "Halo Ziel");
+          menu.dispatchEvent(new iw.CustomEvent("command", { bubbles: true })); await ruhig(300);
+          iw.onCommandSave(true); await ruhig(2000);
+          return { inA: await list(a), inB: await list(b) };""")
+        ok = res.get("inA") == 0 and res.get("inB") == 2
+        return ok, f"{res}"
+    check("Termin-Dialog: Serie ab einem Vorkommen mit anderem Kalender speichern lässt im alten Kalender nichts zurück", event_calendar_move_following, results)
+
     def card_windows():
         # Dialogfenster ohne sichtbare Titelleiste (macOS): Ordner-Eigenschaften mit Streifen oben, nichts abgeschnitten;
         # Termin-Fenster mit der Symbolleiste in der Zeile der Fensterknöpfe. Unter Windows/Linux unverändert

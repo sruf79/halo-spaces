@@ -3516,7 +3516,14 @@ function hookFollowingOccurrences(win, restorers) {
         win.endBatchTransaction();
       }
       return adding.then(
-        () => batch.commit(new CalModifyTransaction(split.head, parent.calendar, parent, null)),
+        // (wechselt der Kalender, zieht der alte Teil mit um: sonst bliebe er im alten Kalender zurück, der Termin wäre doppelt)
+        () => {
+          const target = calendar?.id && calendar.id != parent.calendar.id ? calendar : parent.calendar;
+          if (target != parent.calendar) {
+            split.head.calendar = target;
+          }
+          return batch.commit(new CalModifyTransaction(split.head, target, parent, null));
+        },
         e => {
           added = false;
           throw e;

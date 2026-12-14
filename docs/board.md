@@ -323,14 +323,23 @@ Vorschlag 1; Bau Kette 1c 14.12.2026). Notizen werden angehängt, der Stand oben
 
 ## Täglicher Board-Durchgang
 
-Maintainer 8.12.2026 (ENTSCHEIDUNGEN.md „Täglicher Board-Durchgang“ und „Board-Pflege“): einmal am Tag prüft Sonnet bis zu 15
-offene Einträge, die in den letzten 14 Tagen nicht geprüft wurden, sodass das ganze Board reihum drankommt. Gestartet aus der
+Maintainer 8.12.2026 (ENTSCHEIDUNGEN.md „Täglicher Board-Durchgang“ und „Board-Pflege“): einmal am Tag prüft Sonnet offene
+Einträge, die in den letzten 14 Tagen nicht geprüft wurden, sodass das ganze Board reihum drankommt (seit 10.12.2026 je Tag
+ein Thema statt der 15 ältesten, unten). Gestartet aus der
 Tagesroutine (`board_durchgang`, bevorzugt in einer Lücke, sonst ab 20:00 bzw. am Ende; docs/alltagsmodus.md „Sparmodus“).
 Skript `tests/board-durchgang.zsh`, Auftrag `tests/board-durchgang-auftrag.md`, Test `zsh tests/board_durchgang_test.zsh`.
 
 - **Auswahl (ohne Claude):** zuerst die auffälligen, höchstens 10 (Zeile in `~/halo-nacht/board-auffaellig.txt` vom
-  Stand-Abgleich oben, In Progress seit über 14 Tagen, Text über 5000 Zeichen), dann die ältesten nach Anlagedatum bis 15; Done und
-  in den letzten 14 Tagen Geprüfte nie. Prüfstand je Eintrag: `~/halo-nacht/board-durchgang-stand.tsv` (nicht als Notiz).
+  Stand-Abgleich oben, Grund aus Spalte 2; In Progress seit über 14 Tagen, Text über 5000 Zeichen), dann **ein Thema** statt
+  „15 älteste“ (geändert 10.12.2026, director/Maintainer; Fable-Bericht `~/halo-berichte/2026-12-10-board-bereiche-fable.md`
+  Abschnitt d): Themen sind die elf Titelanfänge (Mail, Kalender, Adressbuch, Aufgaben, Chat, Einstellungen, Seitenleiste,
+  Bausteine, Tests, Betrieb, Store; ältere Anfänge wie „Today Pane“, „Lichtschiene“, „Ablauf“ zählen mit, ohne Treffer
+  „Sonstige“). Dran ist das Thema mit fälligen Einträgen, das am längsten nicht geprüft wurde
+  (`~/halo-nacht/board-durchgang-themen.tsv`, nie geprüft zuerst); seine fälligen Einträge kommen bis `BD_ANZAHL` (25)
+  insgesamt, sonst „(Teil)“ und das Thema bleibt für morgen. Sonnet bekommt dazu die Übersicht aller offenen Einträge des
+  Themas (`board-durchgang.zsh thema <Thema>`), um Doppeltes und „überholt durch einen neueren Eintrag“ zu sehen. Das Thema
+  gilt als geprüft, wenn es ganz in der Auswahl war und jeder Eintrag ein Ergebnis hat. Done und in den letzten 14 Tagen
+  Geprüfte nie. Prüfstand je Eintrag: `~/halo-nacht/board-durchgang-stand.tsv` (nicht als Notiz).
 - **Sonnet** prüft erledigt, doppelt, überholt durch eine Entscheidung, hängt seit über 14 Tagen und schreibt nur eine
   Ergebnisdatei (Gruppen SCHLIESSEN, ZUSAMMENLEGEN, VERALTET, BEHALTEN; ohne Beleg BEHALTEN). Das Board liest es nur:
   `HALO_BOARD_NUR_LESEN=1` sperrt in `tests/board.sh` jeden Schreibbefehl. Kein Code, keine Prüfung wird gelockert.

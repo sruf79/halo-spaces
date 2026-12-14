@@ -596,9 +596,11 @@ typeset -a RUNDEN_ZEIT
 COMMIT_ZWEIG=${HALO_TR_ZWEIG:-main}
 eigene_commits() {
   (( $#RUNDEN_ZEIT )) || return 0
-  local at z iv
+  local at z iv zw=($COMMIT_ZWEIG)
+  # Stufe 2: Commits der Runden ohne Mac liegen auf dem eigenen Zweig (nach der Übernahme zweiter Elternteil) und zählen mit
+  [[ -n $COMMIT_ZWEIG_OM ]] && git -C $REPO show-ref -q --verify refs/heads/$COMMIT_ZWEIG_OM && zw+=($COMMIT_ZWEIG_OM)
   # --first-parent: was main_nachziehen aus main in den Zweig holt (zweiter Elternteil), ist kein eigener Commit
-  git -C $REPO log -n 500 --first-parent $COMMIT_ZWEIG --format='%at %h %s' 2>/dev/null | while read -r at z; do
+  git -C $REPO log -n 500 --first-parent $zw --format='%at %h %s' 2>/dev/null | while read -r at z; do
     for iv in $RUNDEN_ZEIT; do
       (( at >= ${iv%% *} && at <= ${iv##* } )) && { print -r -- "- ${z[1,198]}"; break }
     done
@@ -827,6 +829,7 @@ if [[ -n $TROCKEN ]]; then
   print "Volldampf:    ${VD_STATUS:-keine Zeile in ${HALO_VOLLDAMPF_DATEI:-~/halo-nacht/volldampf.txt}}; $(tageslimit_text)"
   print -r -- "Zwischen-Release: $(zs_zustand)"
   print -r -- "Sparmodus-Arbeit: $KONF[SPAR_ARBEIT] (an jeder Wartestelle ohne Claude tests/sparmodus-arbeit.zsh; Mac mini höchstens $KONF[SPAR_ARBEIT_MAC_STARTS_TAG] Starts am Tag, keine Minutengrenze); Vorrang-Liste: $(vorrang_eintraege | grep -c .) Einträge, $(vorrang_spar | grep -c .) spar-Zeilen"
+  print -r -- "Ohne Mac:     Mac mini belegt → statt zu schlafen Sparmodus-Runde ohne Mac (Stufe 2) in ${HALO_TR_WT_OM:-~/halo-tagesroutine-ohne-mac} auf pruef/tagesroutine-${E[TAG]//-/}-ohne-mac, nur bei Entscheidung spar/neu, nicht bei Nachtlauf oder fälligem Tag-Release; Übernahme in den Tageszweig erst bei freiem Mac ohne laufendes Release, danach ci-noetig.sh"
   print -r -- "Tag-Release: $(tagrel_text $(python3 -I -c 'import sys,datetime as d;print(int(d.datetime.fromisoformat(sys.argv[1]).timestamp()) if sys.argv[1] else int(d.datetime.now().timestamp()))' "${HALO_JETZT:-}") $E[TAG])"
   print "Modellwahl:   komplexe Einträge: $E[M_KOMPLEX], Routine: $E[M_ROUTINE]; Fable: $( [[ $E[FABLE] == ja ]] && print "erlaubt ($KONF[MODELL_FABLE], nur nach Opus-Fehlschlag, nacheinander, höchstens $KONF[FABLE_JE_LAUF])" || print nein ); Fable-Woche: ${K_FABLE:-nicht lesbar}"
   print "Designer:     Einträge „design“ $( m=$(designer_modell $E[M_KOMPLEX]) && print "mit $m (Director beauftragt den Designer, Designfragen sofort aufs iPhone)" || print "heute nicht (Modellstufe $E[M_KOMPLEX] unter Opus)" )"
@@ -878,6 +881,8 @@ LOCK=$DIR/tagesroutine.lock
 PRUEF=pruef/tagesroutine-${TAG//-/}
 WT=${HALO_TR_WT:-$HOME/halo-tagesroutine}   # Arbeitskopie (Maintainer 18.11.2026), Claude committet nur dort
 COMMIT_ZWEIG=$PRUEF
+OM_WT=${HALO_TR_WT_OM:-$HOME/halo-tagesroutine-ohne-mac} OM_ZWEIG=$PRUEF-ohne-mac   # Stufe 2 (Runde ohne Mac, unten)
+COMMIT_ZWEIG_OM=$OM_ZWEIG
 uhr() { date -j -f '%F %H:%M' "$TAG $1" +%s }
 LETZTER=$(uhr $KONF[LETZTER_BEGINN])
 HART=$(uhr $KONF[ENDE])
@@ -925,6 +930,12 @@ bericht_schreiben() {
       print "## Sparmodus-Arbeit"
       print
       print -r -- "$(<$SA_MD)"
+      print
+    fi
+    if [[ -n $OM_BERICHT ]]; then
+      print "## Ohne Mac (Stufe 2)"
+      print
+      print -r -- "$OM_BERICHT"
       print
     fi
     [[ $VD == ja ]] && print -r -- "- Zwischen-Release: $(zs_zustand), Protokoll ~/halo-nacht/$TAG-zwischen-schleife.log" && print
@@ -1205,6 +1216,29 @@ ursache_vorzeitig() {   # <Suchdatei> <Marke> <Ende Unix-Sek.> <Minuten> <Datei 
   return 0
 }
 
+# Kandidatenliste der Sparmodus-Runde nachzählen (Ergänzung a, director 14.12.2026; Regel docs/alltagsmodus.md „Sparmodus“:
+# „nichts_passend“ nur nach Prüfung jedes einzelnen Kandidaten). Die Runde nennt jeden Kandidaten mit „kandidat <Kennung>
+# <Grund>“ (Kennung ganz oder die letzten 5 Zeichen, Grund nicht leer) in Ergebnisdatei bzw. Berichtsabschnitt. Ausgabe
+# „ok <n>“ oder „fehler <genannt> von <n>; fehlt: <Kurzkennungen>“; Rückgabe 1 bei Fehler.
+kandidaten_pruefen() {   # <Kandidatendatei (id<TAB>Hinweis<TAB>Titel)> <Datei …>
+  setopt localoptions extendedglob
+  local -a ids gen fehlt; local id k z ok n=0
+  ids=(${(f)"$(cut -f1 $1 2>/dev/null | grep .)"})
+  for z in ${(f)"$(cat "${@[2,-1]}" 2>/dev/null)"}; do
+    [[ $z == (#b)[-*[:space:]]#kandidat[:[:space:]]##([^[:space:]:]##)[:[:space:]]##(*[^[:space:]]*) ]] && gen+=($match[1])
+  done
+  for id in $ids; do
+    ok=
+    for k in $gen; do
+      [[ $id == $k ]] && { ok=1; break }
+      (( ${#k} >= 5 )) && [[ ${id[-${#k},-1]} == $k ]] && { ok=1; break }
+    done
+    [[ -n $ok ]] && n=$((n + 1)) || fehlt+=(${id[-5,-1]})
+  done
+  (( n == $#ids )) && { print -r -- "ok $n"; return 0 }
+  print -r -- "fehler $n von $#ids; fehlt: ${(j:, :)fehlt}"; return 1
+}
+
 # Sparmodus-Arbeit an einer Wartestelle (Kopf der Datei): Zeile für den Wecker, dann ggf. tests/sparmodus-arbeit.zsh
 SA_MD=
 spar_arbeit() {   # <bis Unix-Sek.> <Grund>
@@ -1213,7 +1247,8 @@ spar_arbeit() {   # <bis Unix-Sek.> <Grund>
   log "Wartezeit ohne Claude bis $(date -r $1 +%H:%M) ($2)"
   [[ $KONF[SPAR_ARBEIT] == (an|trocken) ]] || return 0
   SA_MD=$DIR/$TAG-sparmodus-arbeit.md
-  SPAR_ARBEIT=$KONF[SPAR_ARBEIT] SPAR_ARBEIT_MAC_STARTS_TAG=$KONF[SPAR_ARBEIT_MAC_STARTS_TAG] \
+  # Grund „belegt“ (Belegt-Warteschleife): nur die Arbeiten ohne Mac mini (Fable-Bericht 9.12.2026 Abschnitt 9 Punkt 2)
+  SPAR_ARBEIT=$KONF[SPAR_ARBEIT] SPAR_ARBEIT_MAC_STARTS_TAG=$KONF[SPAR_ARBEIT_MAC_STARTS_TAG] SPAR_ARBEIT_NUR_LINUX=$([[ $2 == belegt ]] && print 1) \
     LOG=$LOG zsh $sa $1 $2 $REPO >/dev/null 2>>$LOG || log "Sparmodus-Arbeit: Exitcode $?"
   return 0
 }
@@ -1229,6 +1264,205 @@ spar_arbeit() {   # <bis Unix-Sek.> <Grund>
 # prüft die Runde dasselbe mit tests/mac-frei.zsh (tagesroutine-auftrag.md Regel 1).
 belegt_tag() {
   mac_belegt $DIR
+}
+
+# Sparmodus-Runde (bis 14.12.2026 inline in der Hauptschleife). Ohne Argument: normale Runde in $WT auf $PRUEF. Mit
+# <Belegt-Grund>: Runde „ohne Mac“ (Stufe 2, unten) in $OM_WT auf $OM_ZWEIG, ohne lokalen Testlauf. Vor der Runde bildet
+# das Skript die verbindliche Kandidatenliste (spar-aufwand.zsh kandidaten), danach zählt es bei „nichts_passend“ nach
+# (kandidaten_pruefen; Ergänzung a). Setzt ERGW (erledigt|zurück|entscheidung|nichts_passend|fehler), ERGZ, EZ, EID, SR_RC,
+# SR_FEHLER_FOLGE (Fehler hintereinander) und SR_FEHLT (fehlende Kennungen für die nächste Runde).
+SR_RC=0 SR_FEHLER_FOLGE=0 SR_FEHLT=
+spar_runde() {   # [<Belegt-Grund> → ohne Mac]
+  local om=$1 sa kd kz kp art="Sparmodus-Runde" jetzt_text NL=$'\n'
+  local WT=$WT PRUEF=$PRUEF   # ohne Mac: runde(), kopf() und spar_ursache_abbruch arbeiten in der eigenen Arbeitskopie
+  [[ -n $om ]] && { WT=$OM_WT PRUEF=$OM_ZWEIG art="Sparmodus-Runde ohne Mac" }
+  N=$((N + 1)) ERG=$DIR/$TAG-tagesroutine-$N.erg
+  SZ=$(spar_zeile) VOR=$K_WOCHE T0=$(date +%s)
+  ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)
+  MODELLE_GENUTZT+=("$art $N: $E[SPAR_MODELL]")
+  log "$SZ – ${art#Sparmodus-}${om:+ (Mac mini belegt: $om)} mit $E[SPAR_MODELL]"
+  # verbindliche Kandidatenliste (Ergänzungen a und c, director 14.12.2026)
+  sa=${HALO_SPAR_AUFWAND:-$HIER/spar-aufwand.zsh}; [[ -r $sa ]] || sa=$REPO/tests/spar-aufwand.zsh
+  kd=$DIR/$TAG-tagesroutine-$N.kandidaten
+  if zsh $sa kandidaten $DIR/$TAG-tagesroutine-erledigt.txt > $kd 2>>$LOG; then
+    kz="Kandidatenliste (Skript, verbindlich, $(grep -c . $kd) Einträge; Spalten Kennung, Hinweis, Titel): $kd – bei „nichts_passend“ für JEDEN Kandidaten eine Zeile „kandidat <Kennung> <Grund>“ in die Ergebnisdatei, das Skript zählt nach."
+  else
+    kd= kz="Kandidatenliste: Board nicht lesbar (Skript) – Liste selbst bilden (Auftrag) und jeden Kandidaten mit „kandidat <Kennung> <Grund>“ nennen."
+    log "Sparmodus: Kandidatenliste nicht lesbar (spar-aufwand.zsh kandidaten) – Runde ohne Nachzählen"
+  fi
+  [[ -n $SR_FEHLT ]] && kz+=" Die vorige Runde nannte nicht jeden Kandidaten ($SR_FEHLT) – diese zuerst prüfen."
+  # feste Grenze der Ursachensuche (director 8.12.2026, im Code): Wache neben der Runde, Abbruch durch das Skript
+  US=$DIR/$TAG-tagesroutine-$N.suche UB=$DIR/$TAG-tagesroutine-$N.befund UM=$DIR/$TAG-tagesroutine-$N.ursache-abbruch
+  rm -f $US $US.beginn $UB $UM; RUNDE_SID=$(uuidgen | tr A-Z a-z)
+  UW=$HIER/spar-ursache-wache.zsh; [[ -r $UW ]] || UW=$REPO/tests/spar-ursache-wache.zsh
+  zsh $UW $US $UB $RUNDE_SID $UM $KONF[SPAR_URSACHE_MIN] 2>>$LOG &
+  UWACHE=$!
+  if [[ -n $om ]]; then
+    jetzt_text="JETZT: Sparmodus-Runde ohne Mac (Abschnitt „Sparmodus-Runde ohne Mac“ des Auftrags; Stufe 2). Mac mini belegt: $om. Modell dieser Runde: $E[SPAR_MODELL]. $SZ.
+Arbeitsordner dieser Runde: $WT (Zweig $PRUEF), nicht der Arbeitsordner der Tagesroutine. Kein lokaler Testlauf (kein halo_test.py, kein Thunderbird, nicht auf mac-frei.zsh warten); prüfen nur mit Prüfungen ohne Thunderbird (tests/logik, *_test.zsh) und statisch, den Rest prüft die Linux-CI des Zweigs; Übernahme nach $OM_ZWEIG → Tageszweig macht das Skript erst bei freiem Mac und ohne laufendes Release."
+  else
+    jetzt_text="JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; nur vom director vorsortierte kleine App-Einträge aus der Vorrang-Liste). $SZ.$(om_offen_zeile)"
+  fi
+  runde $E[SPAR_MODELL] "$(kopf)
+
+$jetzt_text
+Heute schon bearbeitet (nicht noch einmal nehmen): $(cut -f1 $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null | tr '\n' ' ').
+$kz
+Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-tagesroutine-$N.md.
+Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobald du einen Eintrag gewählt hast, sofort „eintrag <Item-ID> <Titel>“ nach $US schreiben; sobald die Ursache belegt ist, „befund <ein Satz>“ nach $UB (eine Vermutung ist kein Befund). Du hast die vollen $KONF[SPAR_URSACHE_MIN] Min. ab dem Schreiben von $US; nie vorher wegen der Zeit aufgeben, Restzeit: zsh tests/spar-ursache-wache.zsh --rest $US $KONF[SPAR_URSACHE_MIN]." \
+    $DIR/$TAG-tagesroutine-$N.txt
+  rc=$?
+  kill $UWACHE 2>/dev/null; RUNDE_SID= UWACHE=
+  spar_ursache_abbruch $UM $ERG $KONF[SPAR_URSACHE_MIN] && rc=0
+  UV=$(ursache_vorzeitig $US $UM $(date +%s) $KONF[SPAR_URSACHE_MIN] $ERG $DIR/$TAG-tagesroutine-$N.md $DIR/$TAG-tagesroutine-$N.txt)
+  [[ -n $UV ]] && log "Sparmodus: Runde nennt die Zeit der Ursachensuche als Grund, aber nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. – Grenze nicht erreicht (Auftrag: bis $KONF[SPAR_URSACHE_MIN] Min. suchen)"
+  DAUER=$(( ($(date +%s) - T0 + 59) / 60 ))
+  kontingent_lesen || K_WOCHE=
+  NACH=$K_WOCHE
+  if [[ -n $VOR && -n $NACH ]] && (( NACH >= VOR )); then KOSTEN=$(printf '%.1f' $(( NACH - VOR ))); else KOSTEN=-; fi
+  ERGZ=$(head -1 $ERG 2>/dev/null); ERGW=${${ERGZ%% *}:-zurück}
+  EZ=$(sed -n '2s/^eintrag[[:space:]]*//p' $ERG 2>/dev/null); EID=${EZ%%[[:space:]]*}
+  [[ $ERGW == (erledigt|zurück|entscheidung|nichts_passend) ]] || ERGW=zurück
+  # „nichts_passend“ nur mit jedem Kandidaten samt Grund (Ergänzung a); nicht beim Abbruch durch die Wache (Ergebnis vom Skript)
+  SR_FEHLT=
+  if [[ $ERGW == nichts_passend && -n $kd && ! -s $UM ]]; then
+    if kp=$(kandidaten_pruefen $kd $ERG $DIR/$TAG-tagesroutine-$N.md); then log "$art $N: Kandidatenliste vollständig ($kp)"
+    else ERGW=fehler SR_FEHLT=${kp#fehler }; log "$art $N: Fehler – „nichts_passend“ ohne jeden Kandidaten samt Grund ($SR_FEHLT)"; fi
+  fi
+  [[ $ERGW == fehler ]] && SR_FEHLER_FOLGE=$((SR_FEHLER_FOLGE + 1)) || SR_FEHLER_FOLGE=0
+  print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$E[SPAR_MODELL]	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW" >> $SPAR_DATEI
+  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
+  log "$art $N: $ERGW, Woche ${VOR:-?} → ${NACH:-?} %, $DAUER Min."
+  [[ -n $EID ]] && print -r -- "$EID	$ERGZ" >> $DIR/$TAG-tagesroutine-erledigt.txt
+  SR_RC=$rc
+  return 0
+}
+
+# --- Stufe 2: Sparmodus-Runde „ohne Mac“ (Maintainer 14.12.2026 über den director: „ja“ auf den Vorschlag Stufe 2,
+# Abschnitt 9 Punkt 2 und Abschnitt 12 Zeile 7 des Fable-Berichts ~/halo-berichte/2026-12-09-fable-tagesroutine-mac-belegt.md).
+# Ist der Mac mini belegt (Testlauf, CI auf dem Mac-Runner, Release …), schläft die Tagesroutine nicht, sondern macht eine
+# Sparmodus-Runde ohne lokalen Testlauf in eigener Arbeitskopie $OM_WT auf $OM_ZWEIG (vom Tageszweig); das Skript schiebt
+# Fertiges auf GitHub (pruef/**: nur Linux-CI, belegt den Mac nicht). Übernahme in den Tageszweig (und damit Richtung main)
+# erst, wenn der Mac frei ist und kein Release läuft (AGENTS.md „Release“: zwischen release.sh und publish.sh nichts nach
+# main), danach tests/ci-noetig.sh auf die übernommenen Commits: berühren sie Thunderbird-Pfade, steht „lokale Prüfung
+# offen“ für die nächste Runde bei freiem Mac (om_offen_zeile). Kostenprüfung, „Rot bleibt rot“ und die übrigen
+# Bedingungen der Sparmodus-Runde bleiben unverändert. Probe der reinen Entscheidungen: om_faellig, om_lage (Logik-Test).
+OM_NAECHSTER=0 OM_GRUND_ALT= OM_ROT= OM_BERICHT= OM_LIMIT=
+# om_faellig <Belegt-Grund> <Entscheidung|-> <tagrel_faellig-Ausgabe> <jetzt> <frühester Versuch> → „runde“, „pruefen“
+# (Entscheidung noch nicht gelesen, alles andere passt) oder „nein <Grund>“
+om_faellig() {
+  [[ $1 == Nachtlauf* ]] && { print -r -- "nein Nachtlauf läuft (sein Anteil geht vor)"; return }
+  [[ $3 == (jetzt|warten*) ]] && { print -r -- "nein Tag-Release fällig (geht vor)"; return }
+  (( $4 < $5 )) && { print -r -- "nein nächster Versuch $(date -r $5 +%H:%M)"; return }
+  case $2 in
+    (-) print pruefen ;;
+    (spar|neu) print runde ;;
+    (*) print -r -- "nein Entscheidung $2 (Kostenprüfung bzw. 5-Stunden-Fenster)" ;;
+  esac
+}
+# om_lage <Mac-Grund|-> <Release-Grund|-> <ci-noetig: 0 nötig, 1 nicht nötig> <Linux: success|failure|…|laeuft|-> →
+# „uebernehmen“, „warten <Grund>“ oder „rot <Grund>“ (Rot bleibt rot: nie übernehmen)
+om_lage() {
+  [[ $1 != - ]] && { print -r -- "warten Mac mini belegt: $1"; return }
+  [[ $2 != - ]] && { print -r -- "warten Release läuft: $2"; return }
+  [[ $3 == 1 ]] && { print uebernehmen; return }
+  case $4 in
+    (success) print uebernehmen ;;
+    (failure|cancelled|timed_out|startup_failure|action_required) print -r -- "rot Linux-CI $4 – nicht übernommen (Rot bleibt rot)" ;;
+    (*) print -r -- "warten Linux-CI noch ohne Ergebnis" ;;
+  esac
+}
+# release_laeuft → Grund, wenn release.sh/publish.sh läuft oder eine Marke dist/release-<v>.ok jünger als 3 Stunden noch
+# keinen Tag v<v> auf GitHub hat (zwischen release.sh und publish.sh); Probe HALO_OM_RELEASE (Grund bzw. „-“ = keins)
+release_laeuft() {
+  if [[ -n ${HALO_OM_RELEASE+x} ]]; then [[ $HALO_OM_RELEASE == - ]] && return 1; print -r -- $HALO_OM_RELEASE; return 0; fi
+  pgrep -f "$BELEGT_RELEASE_MUSTER" >/dev/null && { print "Release-Skript läuft"; return 0 }
+  local m v
+  for m in $REPO/dist/release-*.ok(N.mh-3); do
+    v=${${m:t}#release-}; v=${v%.ok}
+    git -C $REPO ls-remote --exit-code -q --tags origin refs/tags/v$v >/dev/null 2>&1 \
+      || { print -r -- "Testmarke $v ohne Tag v$v (zwischen Marke und Veröffentlichung)"; return 0 }
+  done
+  return 1
+}
+om_log() { [[ $1 != $OM_GRUND_ALT ]] && log "Ohne Mac: $1"; OM_GRUND_ALT=$1 }   # gleiche Zeile nicht alle 5 Minuten
+om_bericht() { local NL=$'\n'; OM_BERICHT+="${OM_BERICHT:+$NL}- $(date +%H:%M) $*"; log "Ohne Mac: $*" }
+# lokale Prüfung offen: eine Zeile für den JETZT-Kopf der nächsten Runde bei freiem Mac (einmal übergeben)
+om_offen_zeile() {
+  local f=$DIR/$TAG-ohne-mac-offen.txt
+  [[ -s $f ]] || return 0
+  print -r -- "
+Zuerst (Stufe 2): ohne Mac übernommene Commits berühren Thunderbird-Pfade, lokale Prüfung offen: $(tr '\n' ';' < $f) – vor dem Eintrag mit Frei-Prüfung (Regel 1) die betroffenen --only-Prüfungen nachholen; rot → Regel 4 (Rot bleibt rot)."
+  mv -f $f $f.uebergeben
+}
+# om_versuch <Belegt-Grund> – Rückgabe 0: Runde gelaufen, 1: keine Runde, 9: Limit
+om_versuch() {
+  local f j=$(date +%s) ak=$AK_INFO
+  f=$(om_faellig "$1" - "$(tagrel_faellig $j $TAG "$TR_STAND" $TR_BIS)" $j $OM_NAECHSTER)
+  [[ $f == pruefen ]] || { om_log "keine Runde – ${f#nein }"; OM_NAECHSTER=$(( j + 900 )); return 1 }
+  entscheiden; drossel_anwenden
+  f=$(om_faellig "$1" "$E[ENTSCHEIDUNG]" - $j 0)
+  if [[ $f != runde ]]; then
+    om_log "keine Runde – ${f#nein }"
+    OM_NAECHSTER=$(( j + 900 ))
+    [[ -n $E[WARTEN_BIS] ]] && OM_NAECHSTER=$(python3 -I -c 'import sys,datetime as d;print(int(d.datetime.fromisoformat(sys.argv[1]).timestamp()))' $E[WARTEN_BIS] 2>/dev/null || print $OM_NAECHSTER)
+    return 1
+  fi
+  git -C $REPO show-ref -q --verify refs/heads/$OM_ZWEIG || git -C $REPO branch -q $OM_ZWEIG $PRUEF 2>>$LOG
+  if ! arbeitskopie_bereit $OM_WT $OM_ZWEIG; then
+    om_bericht "Arbeitskopie nicht bereit ($AK_INFO) – keine Runde ohne Mac bis zur nächsten vollen Stunde"
+    AK_INFO=$ak OM_NAECHSTER=$(( j - j % 3600 + 3600 )); return 1
+  fi
+  AK_INFO=$ak
+  spar_runde "$1"
+  case $ERGW in
+    erledigt)
+      ERLEDIGT=$((ERLEDIGT + 1))
+      if git -C $OM_WT push -q origin refs/heads/$OM_ZWEIG:refs/heads/$OM_ZWEIG 2>>$LOG; then
+        om_bericht "Runde $N erledigt ($EZ), $OM_ZWEIG $(git -C $OM_WT rev-parse --short HEAD) auf GitHub (Linux-CI), Übernahme bei freiem Mac"
+      else om_bericht "Runde $N erledigt ($EZ), Push von $OM_ZWEIG abgelehnt (kein Force)"; fi ;;
+    entscheidung) ENTSCHEIDUNG_NOETIG=$((ENTSCHEIDUNG_NOETIG + 1)); [[ -n $EID ]] && ENTSCHEIDUNG_IDS+=($EID) ;;
+    nichts_passend) OM_NAECHSTER=$(( j - j % 3600 + 3600 )); om_bericht "Runde $N: nichts passend ohne Mac, nächster Versuch $(date -r $OM_NAECHSTER +%H:%M)" ;;
+    fehler) (( SR_FEHLER_FOLGE >= 2 )) && { OM_NAECHSTER=$(( j - j % 3600 + 3600 )); SR_FEHLER_FOLGE=0 }
+      om_bericht "Runde $N: Kandidatenliste unvollständig ($SR_FEHLT)" ;;
+    *) ZURUECK=$((ZURUECK + 1)) ;;
+  esac
+  (( SR_RC == 9 )) && return 9
+  return 0
+}
+# om_uebernahme: ohne Mac fertige Commits in den Tageszweig übernehmen, wenn om_lage „uebernehmen“ sagt (Mac frei, kein
+# Release, Linux-CI grün oder nicht nötig); danach ci-noetig.sh auf die übernommenen Commits
+om_uebernahme() {
+  local n basis cn lage mg rg lx sha vor nach
+  git -C $REPO show-ref -q --verify refs/heads/$OM_ZWEIG || return 0
+  n=$(git -C $REPO rev-list --count --no-merges $PRUEF..$OM_ZWEIG 2>/dev/null); (( ${n:-0} > 0 )) || return 0
+  sha=$(git -C $REPO rev-parse $OM_ZWEIG)
+  [[ $sha == $OM_ROT ]] && return 0   # rot, schon gemeldet: bleibt, bis jemand den Zweig ändert
+  basis=$(git -C $REPO merge-base $PRUEF $OM_ZWEIG)
+  if zsh $WT/tests/ci-noetig.sh $basis $OM_ZWEIG 2>>$LOG; then cn=0; else cn=1; fi
+  mg=$(belegt_tag) || mg=-
+  rg=$(release_laeuft) || rg=-
+  lx=${HALO_OM_LINUX-$(gh run list -R sruf79/halo-spaces -w test.yml -b $OM_ZWEIG -e push -L 1 --json status,conclusion,headSha \
+        --jq ".[0] | select(.headSha == \"$sha\") | if .status == \"completed\" then .conclusion else \"laeuft\" end" 2>/dev/null)}
+  lage=$(om_lage "$mg" "$rg" $cn "${lx:--}")
+  case $lage in
+    (warten*) om_log "Übernahme wartet – ${lage#warten }"; return 0 ;;
+    (rot*) OM_ROT=$sha; om_bericht "$OM_ZWEIG ${sha[1,7]}: ${lage#rot } – Eintrag zurück auf Todo durch die nächste Runde (Regel 4)"; return 0 ;;
+  esac
+  [[ -n $(git -C $WT status --porcelain --untracked-files=no 2>/dev/null) ]] && { om_log "Übernahme wartet – Ungespeichertes in $WT"; return 0 }
+  vor=$(git -C $WT rev-parse HEAD)
+  if ! git -C $WT merge -q --no-ff --no-edit -m "Tagesroutine: ohne Mac bearbeitete Commits von $OM_ZWEIG übernommen" $OM_ZWEIG >>$LOG 2>&1; then
+    git -C $WT merge --abort 2>>$LOG
+    OM_ROT=$sha; om_bericht "Übernahme von $OM_ZWEIG ${sha[1,7]} gescheitert (Konflikt), Tageszweig unverändert"; return 0
+  fi
+  nach=$(git -C $WT rev-parse HEAD)
+  if zsh $WT/tests/ci-noetig.sh $vor $nach 2>>$LOG; then
+    git -C $WT log --no-merges --format='%h %s' $vor..$nach | cut -c1-120 >> $DIR/$TAG-ohne-mac-offen.txt
+    om_bericht "$n Commit(s) von $OM_ZWEIG in $PRUEF übernommen; Thunderbird-Pfade berührt (ci-noetig.sh) → lokale Prüfung offen, nächste Runde bei freiem Mac"
+  else
+    om_bericht "$n Commit(s) von $OM_ZWEIG in $PRUEF übernommen; keine Thunderbird-Pfade (ci-noetig.sh), fertig"
+  fi
+  pruef_pushen
 }
 
 # --- Kontingent am Anfang ---
@@ -1247,11 +1481,17 @@ while true; do
   # Zu Beginn jeder Wartezeit einmal die Sparmodus-Arbeit (ihre Linux-Arbeiten brauchen den Mac mini nicht, die Arbeiten
   # mit Mac mini sperrt sie selbst; Fable-Bericht 9.12.2026 Abschnitt 12 Schritt 3); vor „warte:“, damit der Leitstand
   # als letzte Zeile den Grund liest
-  w=0
+  w=0 W0=$(date +%s)
   while GRUND=$(belegt_tag) && (( w < KONF[BELEGT_WARTEN] && $(date +%s) < LETZTER )); do
     if (( w == 0 )); then
       sa_bis=$(( $(date +%s) + KONF[BELEGT_WARTEN] * 60 )); (( sa_bis > LETZTER )) && sa_bis=$LETZTER
       spar_arbeit $sa_bis belegt
+    fi
+    # Stufe 2: statt zu schlafen eine Sparmodus-Runde ohne Mac (om_versuch prüft Tag-Release, Nachtlauf, Kostenprüfung)
+    if (( $(date +%s) >= OM_NAECHSTER )); then
+      om_versuch "$GRUND"; omr=$?
+      (( omr == 9 )) && { OM_LIMIT=1; break }
+      (( omr == 0 )) && { w=$(( ($(date +%s) - W0) / 60 )); continue }
     fi
     log "warte: $GRUND"
     # in jeder Warterunde, die an Thunderbird mit Marionette bzw. einem belegten Port hängt, verwaiste Test-Thunderbird
@@ -1261,9 +1501,12 @@ while true; do
     fi
     sleep 300; w=$((w + 5))
   done
+  [[ -n $OM_LIMIT ]] && { ENDGRUND="Limit erreicht (Runde ohne Mac)"; break }
   if GRUND=$(belegt_tag); then log "belegt nach $w Min.: $GRUND – später erneut"; continue; fi
   # Tag-Release (Probe 3.–9.12.2026): ab 13:00 vor jeder neuen Runde; belegt → ohne Claude warten bis zum nächsten Versuch
   tagrel_schritt; case $? in (1) continue ;; (9) ENDGRUND="Limit in der Tag-Release-Runde"; break ;; esac
+  # Stufe 2: Mac frei, kein Release der Tagesroutine im Gang → ohne Mac Fertiges in den Tageszweig übernehmen (om_lage)
+  om_uebernahme
   if (( MAX_COMMITS > 0 && $(eigene_commits_zahl) >= MAX_COMMITS )); then   # im Volldampf MAX_COMMITS_VOLLDAMPF (0 = keine)
     ENDGRUND="$MAX_COMMITS eigene Commits heute erreicht"; break   # Ende, kein Warten
   fi
@@ -1288,44 +1531,21 @@ while true; do
   if [[ $E[ENTSCHEIDUNG] == nichts ]]; then ENDGRUND=$E[GRUND]; break; fi
   # --- Sparmodus: genau eine Runde mit SPAR_MODELL (Sonnet, Maintainer 8.12.2026; vorsortierte Einträge, höchstens ein Eintrag) ---
   if [[ $E[ENTSCHEIDUNG] == spar ]]; then
-    N=$((N + 1)) ERG=$DIR/$TAG-tagesroutine-$N.erg
-    SZ=$(spar_zeile) VOR=$K_WOCHE T0=$(date +%s)
-    ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)
-    MODELLE_GENUTZT+=("Sparmodus-Runde $N: $E[SPAR_MODELL]")
-    log "$SZ – Runde mit $E[SPAR_MODELL]"
-    # feste Grenze der Ursachensuche (director 8.12.2026, im Code): Wache neben der Runde, Abbruch durch das Skript
-    US=$DIR/$TAG-tagesroutine-$N.suche UB=$DIR/$TAG-tagesroutine-$N.befund UM=$DIR/$TAG-tagesroutine-$N.ursache-abbruch
-    rm -f $US $US.beginn $UB $UM; RUNDE_SID=$(uuidgen | tr A-Z a-z)
-    UW=$HIER/spar-ursache-wache.zsh; [[ -r $UW ]] || UW=$REPO/tests/spar-ursache-wache.zsh
-    zsh $UW $US $UB $RUNDE_SID $UM $KONF[SPAR_URSACHE_MIN] 2>>$LOG &
-    UWACHE=$!
-    runde $E[SPAR_MODELL] "$(kopf)
-
-JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; nur vom director vorsortierte kleine App-Einträge aus der Vorrang-Liste). $SZ.
-Heute schon bearbeitet (nicht noch einmal nehmen): $(cut -f1 $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null | tr '\n' ' ').
-Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-tagesroutine-$N.md.
-Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobald du einen Eintrag gewählt hast, sofort „eintrag <Item-ID> <Titel>“ nach $US schreiben; sobald die Ursache belegt ist, „befund <ein Satz>“ nach $UB (eine Vermutung ist kein Befund). Du hast die vollen $KONF[SPAR_URSACHE_MIN] Min. ab dem Schreiben von $US; nie vorher wegen der Zeit aufgeben, Restzeit: zsh tests/spar-ursache-wache.zsh --rest $US $KONF[SPAR_URSACHE_MIN]." \
-      $DIR/$TAG-tagesroutine-$N.txt
-    rc=$?
-    kill $UWACHE 2>/dev/null; RUNDE_SID= UWACHE=
-    spar_ursache_abbruch $UM $ERG $KONF[SPAR_URSACHE_MIN] && rc=0
-    UV=$(ursache_vorzeitig $US $UM $(date +%s) $KONF[SPAR_URSACHE_MIN] $ERG $DIR/$TAG-tagesroutine-$N.md $DIR/$TAG-tagesroutine-$N.txt)
-    [[ -n $UV ]] && log "Sparmodus: Runde nennt die Zeit der Ursachensuche als Grund, aber nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. – Grenze nicht erreicht (Auftrag: bis $KONF[SPAR_URSACHE_MIN] Min. suchen)"
-    DAUER=$(( ($(date +%s) - T0 + 59) / 60 ))
-    kontingent_lesen || K_WOCHE=
-    NACH=$K_WOCHE
-    if [[ -n $VOR && -n $NACH ]] && (( NACH >= VOR )); then KOSTEN=$(printf '%.1f' $(( NACH - VOR ))); else KOSTEN=-; fi
-    ERGZ=$(head -1 $ERG 2>/dev/null); ERGW=${${ERGZ%% *}:-zurück}
-    EZ=$(sed -n '2s/^eintrag[[:space:]]*//p' $ERG 2>/dev/null); EID=${EZ%%[[:space:]]*}
-    [[ $ERGW == (erledigt|zurück|entscheidung|nichts_passend) ]] || ERGW=zurück
-    print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$E[SPAR_MODELL]	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW" >> $SPAR_DATEI
-    SPAR_MESSUNG+="${SPAR_MESSUNG:+
-}  - Runde $N: $ERGW${EZ:+ ($EZ)}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
-    log "Sparmodus-Runde $N: $ERGW, Woche ${VOR:-?} → ${NACH:-?} %, $DAUER Min."
-    [[ -n $EID ]] && print -r -- "$EID	$ERGZ" >> $DIR/$TAG-tagesroutine-erledigt.txt
+    spar_runde; rc=$SR_RC
     case $ERGW in
       erledigt)       ERLEDIGT=$((ERLEDIGT + 1)); pruef_pushen ;;
       entscheidung)   ENTSCHEIDUNG_NOETIG=$((ENTSCHEIDUNG_NOETIG + 1)); [[ -n $EID ]] && ENTSCHEIDUNG_IDS+=($EID) ;;
+      fehler)
+        # Kandidatenliste unvollständig (Ergänzung a): die nächste Runde prüft die fehlenden sofort; nach zwei Fehlern
+        # hintereinander wie „nichts_passend“ (warten bis zur vollen Stunde), damit keine Schleife entsteht
+        if (( SR_FEHLER_FOLGE < 2 )); then (( rc == 9 )) && { ENDGRUND="Limit erreicht"; break }; continue; fi
+        w=$(nichts_passend_weiter $(date +%s) $LETZTER)
+        if [[ $w == ende ]]; then ENDGRUND="Sparmodus: Kandidatenliste zweimal unvollständig (bis $KONF[LETZTER_BEGINN])"; break; fi
+        log "Sparmodus: Kandidatenliste zweimal hintereinander unvollständig; warte bis $(date -r ${w#warten } +%H:%M) ohne Claude"
+        (( rc == 9 )) && { ENDGRUND="Limit erreicht"; break }
+        SR_FEHLER_FOLGE=0
+        while (( $(date +%s) < ${w#warten } )); do sleep 120; done
+        continue ;;
       nichts_passend)
         # kein Ende: ohne Claude bis zur nächsten vollen Stunde warten, Kontingent neu lesen, neu entscheiden
         w=$(nichts_passend_weiter $(date +%s) $LETZTER)
@@ -1476,7 +1696,7 @@ Design-Eintrag: Du bist der Director und beauftragst den Designer als Unteragent
   MODELLE_GENUTZT+=("Eintrag $N ($ART): $MODELL – $TITEL")
   runde $MODELL "$(kopf)
 
-JETZT: genau einen Eintrag bearbeiten (Schritt 3 des Auftrags): $ID ($ART) „$TITEL“. Modell dieser Runde: $MODELL.
+JETZT: genau einen Eintrag bearbeiten (Schritt 3 des Auftrags): $ID ($ART) „$TITEL“. Modell dieser Runde: $MODELL.$(om_offen_zeile)
 ${ROT:+Zuerst: Prüfzweig $PRUEF ist rot (Lauf ${ROT%% *}, Commit ${ROT##* }) – Ursache beheben oder den Commit mit git revert zurücknehmen (Regel 4).}
 Ergebnisdatei: $ERG (eine Zeile, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-tagesroutine-$N.md.$DESIGNER" $DIR/$TAG-tagesroutine-$N.txt
   rc=$?
@@ -1528,6 +1748,15 @@ fi
 
 # Lief bis LETZTER_BEGINN keine Runde, steht der Grund im Protokoll und (über die Kurzzeile des Berichts) im Morgenbrief
 (( N == 0 && PLANRUNDE == 0 )) && ohne_runde_melden
+
+# Stufe 2 am Ende: ohne Mac Fertiges ein letztes Mal übernehmen (nur wenn om_lage es erlaubt); was bleibt, nimmt der
+# Nachtlauf wie jeden Zweig pruef/tagesroutine-* nur bei grünem Lauf an seiner Spitze mit (nachtlauf-auftrag.md Schritt 0 b)
+if git -C $REPO show-ref -q --verify refs/heads/$OM_ZWEIG; then
+  om_uebernahme
+  n=$(git -C $REPO rev-list --count --no-merges $PRUEF..$OM_ZWEIG 2>/dev/null)
+  (( ${n:-0} > 0 )) && om_bericht "am Ende $n Commit(s) auf $OM_ZWEIG nicht im Tageszweig (Übernahme durch den Nachtlauf nur bei grünem Lauf an der Spitze)"
+  [[ -e $OM_WT/.git && -z $(git -C $OM_WT status --porcelain --untracked-files=no 2>/dev/null) ]] && git -C $OM_WT switch -q --detach 2>>$LOG
+fi
 
 # --- Abschluss: Prüfzweig auswerten, Kontingent, Bericht, eine Zeile aufs iPhone ---
 # Den Prüfzweig auf GitHub nur löschen, wenn er schon in origin/main steckt (Zwischen-Release); sonst bleibt er, bis

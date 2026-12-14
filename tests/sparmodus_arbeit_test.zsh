@@ -85,6 +85,14 @@ pruefe "Mac belegt: nur Flacker (Linux) und Listen" '[[ $(arten) == "flacker:tro
 neu 2026-12-10T17:00+01:00 trocken
 HALO_SA_SCHLANGE=1 lauf $(u "2026-12-10 18:00")
 pruefe "test.yml mit Mac/Windows wartet: kein Mac" '[[ $(arten) != *windows* ]]'
+# Stufe 2 (Maintainer 14.12.2026): Aufruf aus der Belegt-Warteschleife der Tagesroutine „nur Linux“, auch wenn die
+# Belegt-Prüfung selbst (noch) frei meldet; Gegenprobe ohne Schalter: Windows wie in „trocken: Reihenfolge …“ oben
+neu 2026-12-10T17:00+01:00 trocken
+SPAR_ARBEIT_NUR_LINUX=1 lauf $(u "2026-12-10 18:00")
+pruefe "nur Linux (Belegt-Warteschleife): kein Mac, Flacker (Linux) und Listen" '[[ $(arten) == "flacker:trocken zweige:trocken aufraeumen:trocken " ]]'
+neu 2026-12-10T17:00+01:00 trocken
+SPAR_ARBEIT_NUR_LINUX= lauf $(u "2026-12-10 18:00")
+pruefe "Gegenprobe nur Linux: leerer Schalter → Windows wie sonst" '[[ $(arten) == windows:trocken* ]]'
 neu 2026-12-07T13:00+01:00 trocken
 lauf $(u "2026-12-07 14:00")
 pruefe "Probetag 13:00 (Tag-Release-Fenster): kein Mac, Flacker erlaubt" '[[ $(arten) == "flacker:trocken zweige:trocken aufraeumen:trocken " ]]'

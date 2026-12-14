@@ -7,7 +7,8 @@
 # sofort zurück (CI-Läufe laufen auf GitHub bzw. dem Mac mini weiter, ihr Ergebnis holt der nächste Aufruf ab).
 #   sparmodus-arbeit.zsh [--trocken] <bis Unix-Sek.> [<Grund>] [<Repo>]
 # Schalter SPAR_ARBEIT (Umgebung, aus tagesroutine.conf): „aus“ (Standard, nichts), „trocken“ (nur mitschreiben: „würde …“)
-# oder „an“. --trocken erzwingt „trocken“. Dazu SPAR_ARBEIT_MAC_STARTS_TAG (6). Eine Minutengrenze je Tag gibt es nicht mehr
+# oder „an“. --trocken erzwingt „trocken“. SPAR_ARBEIT_NUR_LINUX=1 (Belegt-Warteschleife der Tagesroutine, Stufe 2 14.12.2026):
+# keine Arbeit mit Mac mini, nur die Linux-Arbeiten (Flacker-Wiederholung, Zweig- und Aufräumliste). Dazu SPAR_ARBEIT_MAC_STARTS_TAG (6). Eine Minutengrenze je Tag gibt es nicht mehr
 # (Maintainer 8.12.2026 Punkt 5: „ohne die Grenze von 240 Minuten“); SPAR_ARBEIT_MAC_MIN_TAG wird nicht mehr gelesen.
 # Vorrang (die erste machbare Arbeit wird gestartet, dann neu geprüft, höchstens 6 je Aufruf):
 #   0 Zeilen „spar: …“ der Vorrang-Liste des directors (vorrang_spar in lauf-hilfen.zsh)
@@ -181,6 +182,8 @@ frei = e.get("S_FREI", "").split()
 main7 = (e.get("S_MAIN_SHA") or "")[:7]
 def mac_grund(art):
     est = SCHAETZ[art]
+    # Belegt-Warteschleife der Tagesroutine (SPAR_ARBEIT_NUR_LINUX=1, Fable-Bericht 9.12.2026 Abschnitt 9 Punkt 2): nur Linux
+    if e.get("S_NUR_LINUX") == "1": return "nur Linux (Aufruf aus der Belegt-Warteschleife der Tagesroutine)"
     if frei[:1] != ["frei"]: return "Mac mini: " + e.get("S_FREI", "gesperrt")[9:]
     if e.get("S_BELEGT", "-") != "-": return "Mac mini belegt: " + e["S_BELEGT"]
     if e.get("S_SCHLANGE") == "1": return "test.yml-Lauf mit Mac/Windows wartet oder läuft"
@@ -264,7 +267,7 @@ for art, ziel, warum in kand:
 print("nichts\t" + ("; ".join(gruende[:4]) or "keine Arbeit"))
 '
 waehlen() {
-  S_J=$JETZT S_BIS=$BIS S_TAG=$TAG S_GRUND=$GRUND S_TSV=$TSV S_FREI=$FREI S_BELEGT=$BELEGT S_SCHLANGE=$SCHLANGE \
+  S_J=$JETZT S_BIS=$BIS S_TAG=$TAG S_GRUND=$GRUND S_TSV=$TSV S_FREI=$FREI S_BELEGT=$BELEGT S_SCHLANGE=$SCHLANGE S_NUR_LINUX=${SPAR_ARBEIT_NUR_LINUX:-} \
   S_STARTS=${SPAR_ARBEIT_MAC_STARTS_TAG:-6} S_VORRANG="$(vorrang_spar)" \
   S_ZWEIG=$ZWEIG S_ZWEIG_SHA=$ZWEIG_SHA S_ZWEIG_LINUX=$ZWEIG_LINUX S_MAIN_SHA=$MAIN_SHA S_FLACKERN=$N/flackern.log \
   S_MAIN_LINUX=$MAIN_LINUX S_PRUEF=$PRUEF_ZWEIGE S_VOLL_FRUEHER=$VOLL_FRUEHER S_RELEASE=$RELEASE S_RELEASE_SHA=$RELEASE_SHA S_BASIS_DA=$BASIS_DA S_RUNDGANG_LETZT=$RUNDGANG_LETZT S_MESSUNG_LETZT=$MESSUNG_LETZT S_BILDER_DIR=${HALO_SA_BILDER_DIR:-$HOME/halo-aufgaben/bilder} python3 -X utf8 -I -c $SPAR_PY

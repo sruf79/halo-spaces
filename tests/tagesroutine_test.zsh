@@ -374,10 +374,11 @@ pruefe "Kennung: Sammelzeile zählt Einträge ohne Kennung als „+k ohne Kennun
   '^\[ \(PVTI_a, PVTI_b, \+2 ohne Kennung\)\]$' '^\[ \(PVTI_a\)\]$'
 pruefe "Kennung: dieselbe Kennung steht in der Sammelzeile nur einmal, Reihenfolge bleibt" \
   "[$(entscheidung_kennungen 3 PVTI_b PVTI_a PVTI_b)]" '^\[ \(PVTI_b, PVTI_a, \+1 ohne Kennung\)\]$'
-pruefe "Kennung: Sammelzeile und Designfrage geben die Kennung weiter, beide Eintragsrunden merken sie" \
+# drei Runden merken die Kennung: Eintragsrunde, Sparmodus-Runde und seit 14.12.2026 die Sparmodus-Runde ohne Mac (Stufe 2)
+pruefe "Kennung: Sammelzeile und Designfrage geben die Kennung weiter, alle drei Runden merken sie" \
   "$(print -r -- $(grep -cF 'Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_NOETIG $ENTSCHEIDUNG_IDS)' $SKRIPT) \
     $(grep -cF 'ENTSCHEIDUNG_IDS+=' $SKRIPT) $(grep -cF 'designfrage_melden $ART "$TITEL" "$(head -1 $ERG 2>/dev/null)" $ID' $SKRIPT))" \
-  '^1 2 1$'
+  '^1 3 1$'
 # Die Kennung steht nur in handeln.log, nicht im Text der iPhone-Meldung (orga, 2.12.2026)
 rm -f $T/handeln.log
 pruefe "Kennung: iPhone-Text der Designfrage ohne Kennung, handeln.log mit Kennung" \

@@ -295,8 +295,19 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   3. eine vorhandene Prüfung deckt es ab oder die Runde fügt eine neue Prüfung hinzu, die vor dem Fix rot und danach grün ist; bestehende Prüfungen bleiben unverändert (Maintainer 12.12.2026, ENTSCHEIDUNGEN.md);
   4. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Test-/Betriebs-/Release-Eintrag;
   5. Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt (Maintainer 11.12.2026, ENTSCHEIDUNGEN.md: „Opus bleibt Pflicht für die Gestaltungsarbeit des designers (Entwurf, Entscheidung, Abnahme; Maintainer 14.11.2026). Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile ‚Modell: Sonnet‘ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus.“); ohne festgelegtes Soll oder mit „Modell: Opus“ bleibt der Eintrag dem designer (mindestens Opus). Die Abnahme beantragst du nach dem Commit mit einer Notiz „wartet auf Abnahme designer“.
+  Keine Ausschlussgründe nach diesen Bedingungen (Klarstellung, Ergänzung c, director 14.12.2026; keine Regeländerung,
+  docs/alltagsmodus.md „Sparmodus“ und ENTSCHEIDUNGEN.md 11.12.2026): „braucht Mac-Messung“ (Messen am Mac ist erlaubt,
+  wenn `zsh tests/mac-frei.zsh` „frei“ meldet; Regel 1) und „Design-Umbau“ bzw. „Design“ bei einem Eintrag mit festem Soll
+  und „Modell: Sonnet“ (Bedingung 5). Am 14.12. 12:55 und 15:32 wurden Kandidaten mit genau diesen Gründen verworfen. Die
+  Spalte „Hinweis“ der Kandidatenliste nennt solche Fälle; ausschließen darf nur eine der Bedingungen 1 bis 5.
 - Alle Kandidaten (Vorrang-Liste, dann Ausgabe von `waehlen`, bis 20) der Reihe nach prüfen, bis einer machbar ist;
   „nichts_passend“ nur, wenn jeder Kandidat geprüft und verworfen ist (Maintainer 12.12.2026, ENTSCHEIDUNGEN.md).
+  Die Liste hat das Skript schon gebildet (`zsh tests/spar-aufwand.zsh kandidaten`, Datei im JETZT-Kopf, Spalten
+  Kennung, Hinweis, Titel); sie ist verbindlich. Bei „nichts_passend“ stehen in der Ergebnisdatei nach Zeile 1 (bzw. 2) für JEDEN
+  Kandidaten der Liste eine Zeile „kandidat <Kennung> <Grund>“ (Kennung ganz oder die letzten 5 Zeichen, Grund nicht
+  leer); „übrige: schon bearbeitet …“ und ähnliche Sammelgründe zählen nicht. Das Skript zählt nach (Ergänzung a,
+  director 14.12.2026, Durchsetzung der Regel docs/alltagsmodus.md „Sparmodus“): weniger genannte als Kandidaten heißt,
+  die Runde gilt als Fehler, wird im Bericht mit den fehlenden Kennungen vermerkt und die nächste Runde prüft sie.
   Im Berichtsabschnitt steht jeder geprüfte Kandidat mit Grund; lautet der Grund „schon erledigt“ oder „auf main“,
   gehört ein Hash auf origin/main dazu, ohne Beleg gilt der Eintrag nicht als erledigt. Wird ein Kandidat nur
   verworfen, weil er nicht machbar ist, ohne gescheitert zu sein, nicht hochstufen; `hochstufen` gilt nur für
@@ -306,11 +317,30 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   wartet bis zur nächsten vollen Stunde und startet dann wieder eine Sparmodus-Runde (bis 20:30); die Runde
   zählt nicht als Eintrag.
 - Ergebnisdatei: Zeile 1 wie bei der Eintragsrunde (erledigt/zurück/entscheidung) oder
-  „nichts_passend <Grund>“; Zeile 2 „eintrag <Item-ID> <Titel>“, wenn ein Eintrag gewählt wurde.
+  „nichts_passend <Grund>“; Zeile 2 „eintrag <Item-ID> <Titel>“, wenn ein Eintrag gewählt wurde;
+  bei „nichts_passend“ danach die Zeilen „kandidat <Kennung> <Grund>“ (oben).
   „fable“ ist kein gültiges Ergebnis.
 - Berichtsabschnitt „## Sparmodus-Runde“: Einstufung je geprüftem Kandidaten (Titel, machbar ja/nein,
   welche Bedingung fehlt), dann wie bei der Eintragsrunde. Kontingent vor/nach und Dauer misst das
   Skript (~/halo-nacht/tagesroutine-spar.tsv) und schreibt sie in den Bericht.
+
+Sparmodus-Runde ohne Mac („JETZT: Sparmodus-Runde ohne Mac“; Stufe 2, Maintainer 14.12.2026 über den director,
+ENTSCHEIDUNGEN.md): Ist der Mac mini belegt (Testlauf, CI auf dem Mac-Runner, Tag-Release oder Release unter Tage),
+schläft die Tagesroutine nicht, sondern startet solche Runden, solange die Kostenprüfung sie erlaubt. Es gilt alles aus
+„Sparmodus-Runde“ (Kostenprüfung, Kandidatenliste und Nachzählen, Bedingungen 1 bis 5, 20 Minuten Ursachensuche,
+„Rot bleibt rot“), dazu:
+- Nur Kandidaten, die sich ohne den Mac prüfen lassen. Hier ist „braucht Mac-Messung, Mac belegt“ ein gültiger Grund
+  für „kandidat <Kennung> <Grund>“ (der Mac ist ja belegt); in der normalen Runde nicht (Ergänzung c).
+- Arbeitsordner und Zweig stehen im JETZT-Kopf (eigene Arbeitskopie, Zweig `pruef/tagesroutine-<datum>-ohne-mac`),
+  nie der Arbeitsordner der Tagesroutine. Dort committen, nicht pushen, nicht mergen.
+- kein lokaler Testlauf: kein `halo_test.py`, kein Thunderbird, nicht auf `mac-frei.zsh` warten. Prüfen nur mit
+  Prüfungen ohne Thunderbird (`tests/logik/`, `tests/*_test.zsh`) und statisch; den Rest prüft die Linux-CI des Zweigs.
+  Bedingung 3 („vor dem Fix rot“) gilt auch hier; ist sie nur am Mac zu belegen, nicht ohne Mac bearbeiten.
+- Das Skript pusht den Zweig (Linux-CI) und übernimmt ihn erst in den Tageszweig, wenn der Mac frei ist, kein
+  Release läuft und die Linux-CI nicht rot ist; danach prüft es die Commits mit `tests/ci-noetig.sh`. Berühren sie
+  Thunderbird-Pfade, nennt der JETZT-Kopf der nächsten Runde bei freiem Mac „lokale Prüfung offen“: dann zuerst die
+  betroffenen `--only`-Prüfungen nachholen.
+- Ergebnisdatei und Berichtsabschnitt wie bei der Sparmodus-Runde.
 
 Designer (Freigabe des Maintainers 14.11.2026, Wortlaute in ENTSCHEIDUNGEN.md: „designer ist jetzt
 freigegeben von mir. verbinde den direktor mit dem designer.“; „bezüglich tagesroutine - wenn unklarheiten

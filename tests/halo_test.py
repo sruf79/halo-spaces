@@ -25710,17 +25710,21 @@ Neu
           const cw = await until(() => { const c = tm.currentTabInfo?.browser?.contentWindow; return c?.document?.getElementById("cardCount") && c; }, 8000);
           const abTab = tm.currentTabInfo; await ruhig(600);
           const el = cw.document.getElementById("cardCount"); const cs = cw.getComputedStyle(el);
-          if (!el.textContent.trim()) el.textContent = "Total contacts: 12";
+          el.textContent = "Total contacts in all address books: 1234";
+          await until(() => /^\S+: /.test(el.textContent) && !/contacts/.test(el.textContent), 3000);
           const parent = el.parentElement.getBoundingClientRect(); const r = el.getBoundingClientRect();
           const rg = cw.document.createRange(); rg.selectNodeContents(el); const t = rg.getBoundingClientRect();
           const out = { size: cs.fontSize, align: cs.textAlign, padL: cs.paddingLeft, textLeft: Math.round(t.left - parent.left),
-                        lines: Math.round(t.height / (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3)) };
+                        lines: Math.round(t.height / (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3)),
+                        text: el.textContent, tip: el.title, fits: el.scrollWidth <= el.clientWidth };
           tm.closeTab(abTab);
           return out;""")
         ok = (res.get("size") == "11px" and res.get("align") in ("start", "left") and res.get("padL") == "16px"
-              and res.get("textLeft") == 16 and res.get("lines") == 1)
+              and res.get("textLeft") == 16 and res.get("lines") == 1
+              and res.get("text") in ("Total: 1234", "Gesamt: 1234", "Total: 1.234") and "all address books" in (res.get("tip") or "")
+              and res.get("fits"))
         return ok, f"{res}"
-    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16", ab_footer_left, results)
+    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16, Kurzform „Total: <Anzahl>“ mit vollem Satz als Tooltip", ab_footer_left, results)
 
     def ab_avatar_recycle():
         # Kontaktzeilen werden beim Scrollen wiederverwendet: lädt das Foto des

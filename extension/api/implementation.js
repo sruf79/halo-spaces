@@ -481,16 +481,35 @@ function cacheCardCount(doc, restorers = null) {
     return;
   }
   el.__mcCached = true;
-  if (!el.textContent.trim()) {
-    el.textContent = Services.prefs.getStringPref(CARD_COUNT_PREF, "");
+  // Kurzform „Total: <Anzahl>“ (eine Zeile in der schmalen Seitenleiste); der
+  // volle Satz bleibt als Tooltip
+  const shorten = text => {
+    const n = /(\d[\d.,\u202f\u00a0 ]*\d|\d)/.exec(text)?.[1];
+    if (!n) {
+      return;
+    }
+    const short = tr("Total: {n}", { n });
+    el.title = text;
+    if (el.textContent != short) {
+      el.textContent = short;
+      el.__mcShort = short;
+    }
+  };
+  const full = Services.prefs.getStringPref(CARD_COUNT_PREF, "");
+  if (!el.textContent.trim() && full) {
+    shorten(full);
   }
   const remember = () => {
     const text = el.textContent.trim();
+    if (!text || text == el.__mcShort) {
+      return;
+    }
     // nur die Gesamtzahl „aller Adressbücher“ merken (so öffnet das Adressbuch)
-    if (text && el.hasAttribute("data-l10n-id") && doc.getElementById("books")?.selectedIndex == 0 &&
+    if (el.hasAttribute("data-l10n-id") && doc.getElementById("books")?.selectedIndex == 0 &&
         text != Services.prefs.getStringPref(CARD_COUNT_PREF, "")) {
       Services.prefs.setStringPref(CARD_COUNT_PREF, text);
     }
+    shorten(text);
   };
   remember();
   const mo = new doc.defaultView.MutationObserver(remember);

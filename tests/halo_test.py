@@ -17681,6 +17681,43 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Begrüßung schrittweise: Wetter und Chat erst Ja/Nein, Einzelheiten gleiten auf, Fenster wächst mit; Stadt mit Vorschlägen", welcome_steps, results)
 
+    def welcome_glow():
+        # Begrüßung: Frage „Do you like colors?“ (Yes/No) schaltet Sidebar glow sofort; Vorauswahl = aktueller Wert
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const halo = () => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html"));
+          halo()?.close(); await ruhig(300);
+          const P = "extensions.mailcards.sidebarGlow";
+          Services.prefs.clearUserPref(P);
+          Cu.evalInSandbox(`enhancer.openHaloWindow(Services.wm.getMostRecentWindow("mail:3pane"), { welcome: true });`, g);
+          const out = {};
+          try {
+            const hw = await until(() => { const x = halo(); return x?.document.getElementById("glow") && x; }, 8000);
+            if (!hw) return { window: false };
+            await ruhig(600);
+            const hd = hw.document;
+            const btn = text => [...hd.querySelectorAll("#glow button")].find(b => b.textContent == text);
+            out.question = hd.querySelector("#glow .q").textContent;
+            out.start = { yes: btn("Yes")?.classList.contains("chosen"), pref: Services.prefs.getBoolPref(P, true) };
+            btn("No").click(); await ruhig(200);
+            out.no = { chosen: btn("No").classList.contains("chosen"), pref: Services.prefs.getBoolPref(P, true) };
+            btn("Yes").click(); await ruhig(200);
+            out.yes = { chosen: btn("Yes").classList.contains("chosen"), pref: Services.prefs.getBoolPref(P, false) };
+            out.fits = hd.documentElement.scrollHeight - hw.innerHeight <= 1;
+            hw.close();
+          } finally {
+            Services.prefs.clearUserPref(P);
+          }
+          return out;""" % ADDON_ID)
+        if res.get("window") is False:
+            return False, f"{res}"
+        st, no, yes = (res.get(k) or {} for k in ("start", "no", "yes"))
+        ok = (res.get("question") == "Do you like colors?" and st.get("yes") and st.get("pref") is True
+              and no.get("chosen") and no.get("pref") is False and yes.get("chosen") and yes.get("pref") is True and res.get("fits"))
+        return ok, f"{res}"
+    check("Begrüßung: Frage „Do you like colors?“ schaltet Sidebar glow sofort (Vorauswahl = aktueller Wert)", welcome_glow, results)
+
 
     # Vorbereitung: Fenstergröße, Testkalender, Fenster ohne Dialoge
     m.js("""

@@ -202,6 +202,9 @@ class EnhancerHaloFenster {
         }
         return true;
       },
+      // Begrüßung: „Do you like colors?“ schaltet Sidebar glow
+      glow: () => Services.prefs.getBoolPref(GLOW_PREF, true),
+      setGlow: on => Services.prefs.setBoolPref(GLOW_PREF, on),
       // Systemeinstellung der Ortung (macOS, Windows; Linux: kein einheitlicher Ort)
       locationSettingsURL: LOCATION_SETTINGS_URL,
       openURL: url => Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
@@ -406,6 +409,26 @@ class EnhancerHaloFenster {
     settingsBtn.addEventListener("click", () => api.openURL(api.locationSettingsURL));
   }
 
+  // Farben: Ja/Nein schaltet „Sidebar glow“ (dieselbe Pref wie die Einstellungsseite),
+  // wirkt sofort; Vorauswahl = aktueller Wert
+  wireWelcomeGlow(hw, api) {
+    const doc = hw.document;
+    const after = doc.getElementById("fifth") || doc.getElementById("weather") || doc.getElementById("platform-note");
+    if (!after || doc.getElementById("glow")) {
+      return;
+    }
+    const step = this.welcomeStep(hw, {
+      id: "glow",
+      question: tr("Do you like colors?"),
+      chosen: api.glow() ? "yes" : "no",
+      yes: () => api.setGlow(true),
+      no: () => api.setGlow(false),
+    });
+    step.inner.append(step.el("p", "small", tr("The active space glows softly in the sidebar. You can change this later in Settings.")));
+    after.after(step.box);
+    step.open(true);
+  }
+
   // Chat: Ja (vorgewählt, wie bisher) → Chat bleibt; Nein → stattdessen Webseite,
   // Erweiterung (nur wenn eine einen eigenen Bereich mitbringt) oder nichts
   wireWelcomeFifth(hw, api) {
@@ -546,6 +569,7 @@ class EnhancerHaloFenster {
     if (api.welcome) {
       this.wireWelcomeWeather(hw, api);
       this.wireWelcomeFifth(hw, api);
+      this.wireWelcomeGlow(hw, api);
     }
     if (api.welcome) {
       // Begrüßung: nur „Einstellungen öffnen“ (hervorgehoben) und „Weiter“

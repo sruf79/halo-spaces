@@ -1404,10 +1404,23 @@ nm = e.get("W_NEON_MIN", "-")
 unbekannt = e.get("W_NEON_FEHLT") == "1" or nm == "?"
 frei = nm.isdigit() and not unbekannt
 ruhe_rel = "Release läuft" if not nacht and e.get("W_RELEASE") == "1" else ""
+# „sobald frei“ (Termin 10.12.2026 Punkt 5, Anlass D1 10.12.: Termin mit geschätzter Restzeit verschoben, Lauf war früher fertig):
+# jede Runde mac_belegt() (W_MAC_BELEGT „-“ = frei, sonst Grund). Frei → Anstoß sofort, auch vor der eingetragenen Uhrzeit;
+# belegt → einmal je Termin ins Protokoll, WAS belegt, dann weiter warten. Ohne „sobald frei“: unverändert zur Uhrzeit.
+SOFORT = re.compile(r"sobald frei|wenn (mac|neon) frei", re.I)
+mac_belegt = e.get("W_MAC_BELEGT", "")
 for zt, t in sorted(termine, key=lambda x: x[0]):
-    if t[4] != "offen" or not (t[1].strip().lower() == "neon" or neon_artig(t)) or not (zt <= jetzt and jetzt - zt <= dt.timedelta(hours=24)): continue
+    if t[4] != "offen" or not (t[1].strip().lower() == "neon" or neon_artig(t)) or jetzt - zt > dt.timedelta(hours=24): continue
     k = schl(zt, t)
     if alle("anstoss", k) or alle("director-meldung", k): continue
+    # vor der Uhrzeit zählt nur „sobald frei“ am selben Tag (Termine von morgen bleiben morgen)
+    if zt > jetzt and not (SOFORT.search(t[2]) and zt.date() == jetzt.date()): continue
+    if SOFORT.search(t[2]) and mac_belegt not in ("", "-"):
+        if not alle("sobald-belegt", k):
+            vermerk("sobald-belegt", k)
+            aus.append(("log", "Termin %s %s „sobald frei“ wartet: Mac belegt (%s)" % (zt.strftime("%d.%m. %H:%M"), " ".join(t[2].split())[:80], mac_belegt)))
+        continue
+    if zt > jetzt and mac_belegt != "-": continue   # Zustand des Macs unbekannt: erst zur Uhrzeit
     vers = sorted(alle("anstoss-blind", k) + alle("anstoss-belegt", k), key=wann)
     warten = ruhe_rel or ("" if frei or unbekannt else "neon beschäftigt")
     if warten:
@@ -1492,11 +1505,17 @@ wecker_pruefen() {
   [[ -e $n/$tag-tag-release.erg ]] || grep -qs -e 'Tag-Release: fällt heute aus' -e 'kein Tag-Release' $trlog && trende=1
   [[ -n $frei ]] || { BELEGT_OHNE_REPO=1 REPO=$repo belegt >/dev/null && frei=0 || frei=1 }
   [[ -n $rz ]] || rz=$(git -C $repo for-each-ref --sort=-creatordate --count=1 --format='%(creatordate:unix)' 'refs/tags/v*' 2>/dev/null)
+  # Termine „sobald frei“ (auch „wenn Mac frei“/„wenn neon frei“; Termin 10.12.2026 Punkt 5): nur dann die bestehende Prüfung
+  # mac_belegt() (keine neue), Ergebnis „-“ = frei, sonst ihr Grund; Probe HALO_WECKER_MAC_BELEGT
+  local mbelegt=${HALO_WECKER_MAC_BELEGT-}
+  if [[ -z ${HALO_WECKER_MAC_BELEGT+x} ]] && grep -qiE 'sobald frei|wenn (mac|neon) frei' $(termine_datei) 2>/dev/null; then
+    mbelegt=$(mac_belegt $n) || mbelegt=-
+  fi
   local nfehlt=0
   [[ -n ${HALO_WECKER_NEON_MIN+x} ]] || sitzung_datei neon >/dev/null || nfehlt=1
   [[ -n ${HALO_WECKER_NEON_FEHLT:-} ]] && nfehlt=$HALO_WECKER_NEON_FEHLT
   W_NEON_FEHLT=$nfehlt W_STAND=${HALO_WECKER_STAND:-$n/wecker-stand.tsv} W_TERMINE=$(termine_datei) W_TR_LOG=$trlog W_NEON_MIN=$(neon_untaetig_min) \
-  W_RELEASE=$rel W_TR_ENDE=$trende W_MAC_FREI=$frei W_URTEIL=$n/release-urteil.txt W_RELEASE_ZEIT=$rz \
+  W_RELEASE=$rel W_TR_ENDE=$trende W_MAC_FREI=$frei W_URTEIL=$n/release-urteil.txt W_RELEASE_ZEIT=$rz W_MAC_BELEGT=$mbelegt \
     python3 -X utf8 -I -c $WECKER_PY 2>>$wlog | while IFS=$'\t' read -r ziel text; do
     text=${text//$'\x1f'/$'\n'}
     if [[ $ziel == log ]]; then print -r -- "$(zeit) $text" >> $wlog; continue; fi

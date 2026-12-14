@@ -26706,6 +26706,18 @@ Neu
         return ok, f"{res}"
     check("CSS: Radius-Stufen als --mt-Variablen (Kapsel, Popup, Feld), Knopfhöhen 30/24 und Fokusring mit den bisherigen Werten, Licht der Knopf-Familie hell und dunkel", radius_tiers, results)
 
+    def popup_shadow_var():
+        # Schatten des eigenen Popups als --mt-Variable: Variable vorhanden, ergibt denselben Schatten wie der bisherige feste Wert
+        res = m.js(r'''
+          const rcs = w.getComputedStyle(d.documentElement);
+          const probe = (sh) => { const e = d.createElement("div"); e.style.boxShadow = sh; d.documentElement.append(e);
+            const v = w.getComputedStyle(e).boxShadow; e.remove(); return v; };
+          const v = rcs.getPropertyValue("--mt-shadow-popup").trim();
+          return { v, viaVar: v ? probe("var(--mt-shadow-popup)") : "",
+                   old: probe("0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08)") };''')
+        return bool(res["v"]) and res["viaVar"] == res["old"] and "28px" in res["old"], f"{res}"
+    check("CSS: Schatten des Popups als Variable --mt-shadow-popup mit dem bisherigen Wert", popup_shadow_var, results)
+
     def addons_buttons():
         # Add-ons-Verwaltung (Liste, Themes, Detail, halo-Einstellungen): sichtbare Fläche jedes moz-button ist seit
         # Thunderbird 159 das Teil [part=button] im Knopf, der Knopf selbst bleibt eckig ohne Fläche. Textknöpfe

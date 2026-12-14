@@ -118,6 +118,7 @@
   --mt-compose-inset: 20px;
   --mt-compose-gap: 6px;
   --mt-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mt-accent) 22%, transparent);
+  --mt-shadow-popup: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08);
   --mt-menu-bg: rgba(246, 246, 248, 0.80);
   /* Menüs: eine Textspalte; das Häkchen steht davor im Rand (Feld 9 px,
      1 px Luft zum Text, das Zeichen selbst bleibt in der markierten Zeile),
@@ -20749,7 +20750,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   border-radius: var(--mt-popover-radius) !important;
   background: var(--mc-pop-bg) !important;
   border: var(--mt-hairline) solid var(--mt-popover-border) !important;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08) !important;
+  box-shadow: var(--mt-shadow-popup) !important;
 }
 
 /* Pfeil über der Mitte des „+“ (die Erweiterung misst die Lage nach dem

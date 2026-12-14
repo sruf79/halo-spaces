@@ -13,7 +13,7 @@ nur in `ENTSCHEIDUNGEN.md`, nicht hier.
 - Kontingent planbar nutzen (Sollkurve ab Reset Di 01:00), neon nicht doppelt belegen.
 - Betrieb ohne neon und ohne Laptop überstehen (Notfallplan, Notfall-Release, Handbetrieb).
 - Weniger Regeln im Kern (`AGENTS.md`), Einzelheiten in `docs/`, keine Widersprüche.
-- Höchstens ein reguläres Release pro Tag, CI nur wo nötig.
+- Höchstens ein reguläres Release pro Tag (Stand der Umbau-Woche; seit 9.12.2026 höchstens zwei: Nachtlauf und Tag-Release, `AGENTS.md` „Release“), CI nur wo nötig.
 
 Beginn: 5.11.2026 (Umbau-Beginn für die Messung), Stufen 0–6 vom 8. bis 10.11.2026.
 

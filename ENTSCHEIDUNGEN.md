@@ -281,3 +281,14 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 - **Wortlaut** (Maintainer 13.12.2026, über den director): „ja“ auf die Frage „Soll ich 1 und 2 bauen lassen?“ (Eintragsdatum 14.12.2026).
 - **Inhalt (Deutung des directors, Auftrag 13.12.2026):** (1) Ein Stillstands-Wächter (`tests/stillstand-waechter.sh`, alle 15 Minuten, ohne Claude) meldet Bauten ohne Fortschritt (Commit, Logzeile oder laufende CI): nach 45 Minuten an neon, nach 90 Minuten zusätzlich an den director, je Stufe einmal; schweigt 23:30–01:15; der Morgenbrief meldet einen ausgefallenen Wächter. (2) In die Auftragsvorlage für Bau-Agenten kommt der Satz: „Auf eigene Prüf- oder CI-Läufe nie schlafend warten (kein Turn-Ende in Erwartung einer Benachrichtigung), sondern selbst in Abständen nachsehen (gh run watch bzw. Schleife mit Abfrage), bis der Lauf fertig ist.“ (`docs/stellen/engineer.md`, `tests/nachtlauf-auftrag.md`).
 - **Stand:** gebaut auf `pruef/stillstand-waechter`, noch nicht eingeschaltet (Einschalten ist Klasse C).
+
+## 14.12.2026: Fünf Entscheidungen aus der Doku-Prüfung
+
+Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.12. (`~/halo-berichte/2026-12-14-dokupruefung.md`, Abschnitt „Für den director“). Wortlaut je Frage „ja“ auf die Frage des directors:
+
+- **F1 (Punkt 1):** „Push-Stopp ab 23:00 statt 00:00?“ – „ja“.
+- **F2 (Punkt 9):** „Ein Eintrag ist erst Done, wenn sein Commit in einem veröffentlichten Release steckt?“ – „ja“.
+- **F3 (Punkte 4 und 6):** „Sparmodus-Aufwandsgrenze 4 (statt 3) und Sonnet-Ausnahme für Design-Einträge mit festem Soll auch in AGENTS.md und Karte designer?“ – „ja“.
+- **F4 (Punkt 10):** „Regelvorschläge aller Läufe (Wochenprüfung, Rundgang u. a.) nur noch als Bericht an den director, keine Board-Einträge; Rundgang legt App-Einträge nur über tests/board.sh neu an?“ – „ja“.
+- **F5 (Punkt 24, Sperre):** „Sperre der Sitzungen endet um 00:00?“ – „ja“.
+- **Umsetzung (Deutung des directors):** Regeltexte und Skripte als engineer-Lauf Sonnet am Di 15.12. (nach Stufe 2 und dem Lauf 10:30), Merge nach Grün bis Di 20:00; übrige Angleichungen ohne Regeländerung als Doku-Aufräum-Lauf Mi 16.12. 09:30. Kopien nach `~/.config` nur mit Satz des Maintainers.

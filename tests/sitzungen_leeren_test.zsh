@@ -217,18 +217,38 @@ lauf --scharf
 pruefe "Board-Eintrag einer anderen Sitzung: geleert" 'zeile "geleert orga"'
 
 neu; sitz orga idle 3600; export HALO_TERMINE=$T/n/termine.txt
-print -r -- "2026-12-01T17:00+01:00	orga	Bericht an director	Probe	offen" > $HALO_TERMINE
+print -r -- "2026-12-01T05:00+01:00	orga	Bericht an director	Probe	offen" > $HALO_TERMINE
 print -r -- "2026-12-01T08:00+01:00	neon	fremder Termin	Probe	offen" >> $HALO_TERMINE
 lauf --scharf
 pruefe "offener Termin der Sitzung heute: wartet (Bedingung 6)" '! getippt'
 HALO_LEEREN_ZEIT="2026-12-01 01:30 2" lauf --scharf
-pruefe "offener Termin: Grund im Protokoll" 'zeile "übersprungen orga offener Termin heute: 01.12. 17:00 orga: Bericht an director"'
+pruefe "offener Termin: Grund im Protokoll" 'zeile "übersprungen orga offener Termin heute: 01.12. 05:00 orga: Bericht an director"'
 neu; sitz orga idle 3600; export HALO_TERMINE=$T/n/termine.txt
-print -r -- "2026-12-01T17:00+01:00	orga	Bericht an director	Probe	erledigt 08:00" > $HALO_TERMINE
+print -r -- "2026-12-01T05:00+01:00	orga	Bericht an director	Probe	erledigt 05:30" > $HALO_TERMINE
 print -r -- "2026-12-02T09:00+01:00	orga	morgen	Probe	offen" >> $HALO_TERMINE
 print -r -- "2026-12-01T09:00+01:00	neon	fremder Termin	Probe	offen" >> $HALO_TERMINE
 lauf --scharf
 pruefe "Termin erledigt, morgen oder fremd: geleert" 'zeile "geleert orga"'
+
+# Terminsperre nur vor 06:00 (Maintainer 14.12.2026): Grenze 05:59 hält auf, 06:00 und später nicht (Uhr fest, kein date)
+neu; sitz orga idle 3600; print -r -- "2026-12-01T05:59+01:00	orga	Grenze davor	Probe	offen" > $HALO_TERMINE
+lauf --scharf
+pruefe "Termin 05:59 heute: hält auf (Gegenprobe zu 06:00)" '! getippt && gz "offener Termin heute: 01.12. 05:59 orga"'
+neu; sitz orga idle 3600; print -r -- "2026-12-01T06:00+01:00	orga	Grenze	Probe	offen" > $HALO_TERMINE
+lauf --scharf
+pruefe "Termin 06:00 heute: hält nicht auf" 'zeile "geleert orga"'
+neu; sitz orga idle 3600; print -r -- "2026-12-01T10:00+01:00	orga	Vormittag	Probe	offen" > $HALO_TERMINE
+lauf --scharf
+pruefe "Termin 10:00 heute: hält nicht auf" 'zeile "geleert orga"'
+neu; sitz orga idle 3600; print -r -- "2026-12-01T05:30+01:00	orga	früh	Probe	offen" > $HALO_TERMINE
+lauf --scharf
+pruefe "Termin 05:30 heute: hält auf" '! getippt && gz "offener Termin heute: 01.12. 05:30 orga"'
+neu; sitz orga idle 3600; print -r -- "2026-12-01T05:30+01:00	neon	fremd früh	Probe	offen" > $HALO_TERMINE
+lauf --scharf
+pruefe "Termin 05:30 einer anderen Sitzung: hält nicht auf" 'zeile "geleert orga"'
+neu; sitz orga idle 3600; print -r -- "2026-12-01T05:30+01:00	orga	früh	Probe	erledigt 05:40" > $HALO_TERMINE
+lauf --scharf
+pruefe "Termin 05:30 erledigt: hält nicht auf" 'zeile "geleert orga"'
 
 # Verlauf nachbauen: <Datei> <Zeilen „art:Sekunden vorher:Text“> (art mensch, peer, antwort)
 verlauf() {
@@ -350,7 +370,7 @@ neu; sitz orga busy 3600; lauf --scharf
 pruefe "bleibt: Status busy hält auf (im Fenster)" '! getippt && gz "orga übersprungen arbeitet gerade"'
 neu; sitz orga idle 300; lauf --scharf
 pruefe "bleibt: erst 5 min ruhig hält auf (im Fenster)" '! getippt'
-neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600; print -r -- "2026-12-01T09:00+01:00	neon	heute	Probe	offen" > $T/n/termine.txt
+neu; export HALO_LEEREN_SITZUNGEN=neon; sitz neon idle 3600; print -r -- "2026-12-01T05:30+01:00	neon	heute	Probe	offen" > $T/n/termine.txt
 lauf --scharf
 pruefe "bleibt: offener Termin heute (neon) hält auf" '! getippt'
 nneu 00:00; export HALO_TERMINE=$T/n/termine.txt; : > $HALO_TERMINE
@@ -418,9 +438,9 @@ nneu 00:00; export HALO_TERMINE=$T/n/termine.txt
 print -r -- "2026-12-01T22:30+01:00	neon	Vortag offen	Probe	offen" > $HALO_TERMINE
 lauf --scharf
 pruefe "Fenster 00:00: offener Termin vom Vortag 22:30 hält nicht auf (nur Termine des neuen Tages)" 'zeile "geleert neon"'
-nneu 00:00; print -r -- "2026-12-02T13:00+01:00	neon	heute offen	Probe	offen" > $HALO_TERMINE
+nneu 00:00; print -r -- "2026-12-02T05:15+01:00	neon	heute offen	Probe	offen" > $HALO_TERMINE
 lauf --scharf
-pruefe "Fenster 00:00: offener Termin der Sitzung am neuen Tag hält auf" '! getippt && gz "offener Termin heute: 02.12. 13:00 neon"'
+pruefe "Fenster 00:00: offener Termin der Sitzung am neuen Tag hält auf" '! getippt && gz "offener Termin heute: 02.12. 05:15 neon"'
 neu; sitz orga idle 3600; verlauf $VL "antwort:60000:Erledigt."
 printf '## 2026-01-01T10:00:00Z (gesichert x)\nalt?\n\n## %s (gesichert x)\njung?\n' $(date -u +%Y-%m-%dT%H:%M:%SZ) > $T/n/orga-offene-fragen.md
 lauf --scharf

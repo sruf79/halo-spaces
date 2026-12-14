@@ -298,3 +298,9 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 14.12.2026 ca. 14:0x, über den director, Board RAS_o; Frage: „Eine Prüfung, die in 7 Tagen ≥5-mal nur durch Wiederholung grün wurde, zählt als Testzeit-Eintrag und darf trotz App-Filter in Nachtlauf und Tagesroutine repariert werden – freigeben?“): „ja freigeben.“
 - **Inhalt (Deutung des directors):** Ausnahme von „nachts nur App“ (8.12.), eng auf diese Schwelle begrenzt; keine Prüfung wird gelockert („Rot bleibt rot“, Reparatur heißt Ursache beheben).
 - **Umsetzung:** engineer-Lauf Sonnet nach den Läufen vom 15.12. (Zählung der Wiederholungen je Prüfung, Planschritt im Nachtlauf-Auftrag, Tagesroutine, Filter `tests/sparmodus-arbeit.zsh`); Kopien nach `~/.config` nur mit Satz des Maintainers.
+
+## 14.12.2026: Terminsperre beim Leeren nur vor 06:00
+
+- **Wortlaut** (Maintainer 14.12.2026, über den director; Frage: „Termin hält das Leeren nur auf, wenn er vor 06:00 liegt?“): „ja“.
+- **Anlass:** Der director wurde am 13. und 14.12. nie geleert (Protokoll `sitzungen-leeren-gruende.log`: 00:05/01:05 „offener Termin heute: 14.12. 10:00“).
+- **Umsetzung:** `termin_grund` in `tests/sitzungen-leeren.sh` zählt nur offene Termine der Sitzung vor 06:00 Wiener Zeit; alle übrigen Gründe unverändert. Test: `tests/sitzungen_leeren_test.zsh`. Kopie nach `~/.config` nur mit Satz des Maintainers.

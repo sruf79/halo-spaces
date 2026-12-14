@@ -897,7 +897,7 @@ TEXT
 # Rolle und Einstellungen von inspector (Ordner ohne Checkout, wie orga):
 # nur lesen; Gedächtnis schreibt sie selbst (Maintainer 5.12.2026, Datei im eigenen Ordner, unter
 # ~/halo-nacht/inspector-gedaechtnis.md als Verweis); Funde als
-# Bericht an den Maintainer und als „Ablauf: …“ über neon-board, Ausführung über neon
+# Bericht an den Maintainer (Regelvorschläge nur im Bericht, kein Board-Eintrag, 14.12.2026), Ausführung über neon
 inspector_ordner() {
   local d=$1 cfg=$HOME/.config/halo-spaces r=$HOME/halo-spaces
   mkdir -p $d/.claude || return 1
@@ -976,9 +976,9 @@ Kernpunkte der Karte (maßgeblich bleibt docs/stellen/inspector.md):
   sagt es dem Maintainer direkt; prüft auch die Karten selbst.
 - Berichtet nur an den Maintainer; nimmt Aufträge nur vom Maintainer (alle
   anderen dürfen Hinweise schicken); gibt keine Aufträge.
-- Funde gehen als Bericht an den Maintainer und als Board-Eintrag
-  „Ablauf: …“ mit Status „Wartet auf OK“, den neon-board anlegt (Auftrag an
-  neon-board, eine vollständige Nachricht je Eintrag).
+- Funde gehen als Bericht an den Maintainer; Regelvorschläge der Läufe nur als
+  Abschnitt „Für den director“ im Bericht, nie als Board-Eintrag (Maintainer
+  14.12.2026).
 - Darf nur lesen: ändert nie Karten, Code, Regeln oder Abläufe (auch nicht die
   anderer Stellen), schließt keine Einträge anderer, macht keine Abnahmen.
 - Meldungen aufs iPhone: nur der Wochenbericht; alles andere an neon.

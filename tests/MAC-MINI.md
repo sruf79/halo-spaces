@@ -717,7 +717,7 @@ am 30.11.2026 wie die Sitzung `orga`: LaunchAgent `at.halo-spaces.inspector` (Vo
 `~/halo-inspector` (kein Checkout), Protokoll `~/Library/Logs/halo-inspector.log`, `HALO_RC_MODELL=opus`
 und `HALO_RC_EFFORT=medium` (`docs/alltagsmodus.md` „Modelle je Stelle und Sitzung“). `mac-remote-control.sh`
 schreibt bei jedem Start `CLAUDE.md` (Rolle: nur lesen, Wochenbericht an den Maintainer, Funde als
-„Ablauf: …“ mit „Wartet auf OK“ über neon-board, Aufträge nur vom Maintainer, gibt keine; Gedächtnis
+Bericht (Regelvorschläge nie als Board-Eintrag, 14.12.2026), Aufträge nur vom Maintainer, gibt keine; Gedächtnis
 `~/halo-nacht/inspector-gedaechtnis.md` nur lesen) und `.claude/settings.json` (Lese-Rechte und Sperren wie
 `orga`, dazu Prüfskripte und Betriebs-Tests gesperrt; Ausführung als Auftrag an neon). Kein `HALO_NEON`,
 dafür `HALO_ROLLE=inspector`; kein SessionStart-Hook (`tests/neon-hook.sh` kennt die Rolle nicht).
@@ -1034,7 +1034,7 @@ Sonntags um 08:00 wertet Claude Code die letzten 7 Tage aus (LaunchAgent
   (erste Zeile „Kurz: …“ geht aufs iPhone).
 - Empfehlungsmodus (Entscheidung des Maintainers vom 9.11.2026, `ENTSCHEIDUNGEN.md`): wertet nach
   ISO-Wochen mit der festen Kennzahlenliste aus (`tests/wochenpruefung-auftrag.md`) und gibt höchstens
-  drei Empfehlungen je Woche als Board-Einträge „Ablauf: …“ (Wartet auf OK) ab; Prüfungen, Abläufe,
+  drei Empfehlungen je Woche als Abschnitt „Für den director“ im Bericht (keine Board-Einträge, 14.12.2026) ab; Prüfungen, Abläufe,
   Aufträge und Skripte ändert sie nicht selbst, umgesetzt wird erst nach Zustimmung des Maintainers.
   Wirkung früherer Empfehlungen wird an den Zahlen der Woche gemessen (`docs/testrechner.md`).
 - Läuft um 08:00 noch der Nachtlauf (`~/halo-nacht/lauf.lock`), wartet sie

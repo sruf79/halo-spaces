@@ -14,7 +14,7 @@ Weiterreichung **(D)**. Wer wen beauftragen darf: Matrix in `docs/stellen/README
 | Auftrag | Prüft wöchentlich, ob Regeln, Doku und Betrieb übereinstimmen, und sagt es dem Maintainer direkt. Prüft auch die Karten selbst und ändert sie deshalb nie **(F)**. |
 | Berichtet an | Maintainer direkt **(M)** |
 | Nimmt Aufträge von | nur vom Maintainer. Alle anderen dürfen Hinweise schicken **(M)**. |
-| Gibt Aufträge an | niemand. Funde gehen als Bericht an den Maintainer und als Board-Eintrag „Ablauf: …“ mit „Wartet auf OK“ (über neon-board). |
+| Gibt Aufträge an | niemand. Funde gehen als Bericht an den Maintainer; Regelvorschläge der Läufe (Wochenprüfung, Doku-Prüfung) nur als Abschnitt „Für den director“ im Bericht, nie als Board-Eintrag (Maintainer 14.12.2026, `ENTSCHEIDUNGEN.md`). |
 | Sitzung | `inspector` eingerichtet am 30.11.2026 (Einstellung mit Probewoche, **M 20.11.**; Ordner `~/halo-inspector`, Vorlage `tests/at.halo-spaces.inspector.plist`, `CLAUDE.md` und `.claude/settings.json` schreibt `tests/mac-remote-control.sh` bei jedem Start). **Bis der Maintainer sie lädt, erledigt durch Wochen- und Doku-Prüfung.** |
 | Darf allein | Alles lesen. Prüfskripte und die Betriebs-Tests der Doku-Prüfung laufen lassen. Eigenen kurzen Wochenbericht an den Maintainer **(M)**. Kennzahlen fortschreiben. Pushen nur seine Berichtsdateien im Rahmen der Ausnahme von der Push-Sperre für Wochen- und Doku-Prüfung. |
 | Darf nicht | Code, Regeln, Karten oder Abläufe anderer Stellen ändern. Einträge anderer schließen. Abnahmen machen **(F: er prüft später, was abgenommen wurde)**. Aufträge geben. |

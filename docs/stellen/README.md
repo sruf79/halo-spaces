@@ -87,7 +87,7 @@ Rückfrage. Die Tabelle gilt für **Aufträge**, also alles, was etwas ändert.
 | designer | Einspruch, Rückfrage | – | nein | nein | nein | nein | ja (Bilder, Tests, „Designvorgaben: …“ vormerken) | ja (Notiz, Vorlagen) |
 | engineer | Rückfrage | Rückfrage | – | nein | nein | nein | ja | ja (Status eigener Einträge) |
 | orga | Vorschlag | nein | nein | – | nein | nein | ja | ja |
-| inspector | nur Bericht | nur Bericht | nur Bericht | nur Bericht | – | nur Bericht | nur Auskunft | nur „Ablauf: …“ als Eintrag |
+| inspector | nur Bericht | nur Bericht | nur Bericht | nur Bericht | – | nur Bericht | nur Auskunft | nein (Regelvorschläge nur im Bericht, 14.12.2026) |
 | comms | Feature-Wunsch zur Einschätzung | Feature-Wunsch (Optik) | nein | nein | nein | – | Auskunft | ja (Nutzer-Bug, Notiz, Schließen verlinkter Einträge) |
 | neon | nein, reicht nur weiter | nein | nein | nein | nein | nein | – | ja (Board im Auftrag) |
 | neon-board | nein | nein | nein | nein | nein | nein | nur was es selbst nicht darf (Tests, Bilder aufnehmen) | – |

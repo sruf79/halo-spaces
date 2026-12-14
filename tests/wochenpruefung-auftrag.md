@@ -243,8 +243,8 @@ docs/, tests/MAC-MINI.md, Zeitpläne, LaunchAgents, mac-mini-setup.sh, neue Rout
 Erlaubt bleibt allein Abschnitt 3 (kleine Korrekturen an Prüfungen in tests/halo_test.py und
 tests/update_test.py).
 
-**Empfehlung** (höchstens drei je Woche): ein Board-Eintrag, Typ Feature oder Bug, Status
-„Wartet auf OK“, Titel „Ablauf: …“, mit vier Angaben:
+**Empfehlung** (höchstens drei je Woche; Maintainer 14.12.2026: Regelvorschläge aller Läufe nur noch als Bericht
+an den director, keine Board-Einträge): ein Abschnitt „Für den director“ im Wochenbericht, je Empfehlung mit vier Angaben:
 - Kennzahl (Abschnitt 2) und aktueller Wert, mit dem Beleg aus den Zahlen (mindestens
   zweimal dasselbe Problem in zwei Nächten, Läufen oder Wochen, oder einmal mit klarem
   Schaden);
@@ -252,12 +252,8 @@ tests/update_test.py).
 - Begründung: Problem und vorgeschlagene Änderung (Datei, Stelle);
 - Rücknahme: wie sie zurückgenommen wird (z. B. `git revert`) und woran man erkennt, dass sie
   nicht wirkt.
-Anlegen:
-  gh project item-create 1 --owner sruf79 --title "…" --body "…" --format json
-  gh project item-edit --project-id PVT_kwHODEPpks4BoBQw --id <id> --field-id PVTSSF_lAHODEPpks4BoBQwzhmjN8Y --single-select-option-id <ff678ae2 Bug | 39bb4253 Feature>
-  gh project item-edit --project-id PVT_kwHODEPpks4BoBQw --id <id> --field-id PVTSSF_lAHODEPpks4BoBQwzhmjN5E --single-select-option-id 2327eecc
-Vorher im Board nachsehen, ob es die Empfehlung schon gibt (dann ergänzen, nicht doppelt
-anlegen). Eine abgelehnte oder zurückgestellte Empfehlung nicht erneut stellen, solange sich die
+Vorher im letzten Bericht und in `ENTSCHEIDUNGEN.md` nachsehen, ob es die Empfehlung schon gibt (dann nur verweisen, nicht doppelt
+nennen). Eine abgelehnte oder zurückgestellte Empfehlung nicht erneut stellen, solange sich die
 Zahlen nicht geändert haben. Inhalte der Aufgabenliste nie in Commits.
 
 **Verlauf der freigegebenen Änderungen:** ~/halo-aufgaben/ablauf-aenderungen.json bleibt; setzt
@@ -269,10 +265,10 @@ Wochenprüfung selbst trägt dort nichts ein und ändert keine Datei der Liste o
 ablauf-aenderungen.json mit ergebnis null und erreichtem pruefen_ab die Kennzahl der Woche mit
 „vorher“ und „ziel“ vergleichen. Besser: ergebnis „wirkt“ (Datei-Eintrag setzen ist hier erlaubt).
 Gleich oder schlechter: Empfehlung „Ablauf: … zurücknehmen“ (Commit, Kennzahl vorher x, jetzt y)
-als Board-Eintrag „Wartet auf OK“, ergebnis „zurück vorgeschlagen“; dasselbe Problem nicht noch
+als Abschnitt „Für den director“ im Bericht (kein Board-Eintrag), ergebnis „zurück vorgeschlagen“; dasselbe Problem nicht noch
 einmal auf dieselbe Weise empfehlen. Zu wenig Daten: ergebnis bleibt null, pruefen_ab eine Woche
 weiter, höchstens dreimal, dann „unklar“. Sichtbarer Schaden (CI rot, ausgelassene Nacht durch die
-Änderung): sofort im Bericht und per Eintrag melden; zurücknehmen darf nur der Nachtlauf oder eine
+Änderung): sofort im Bericht (Abschnitt „Für den director“) melden; zurücknehmen darf nur der Nachtlauf oder eine
 Sitzung auf Anweisung des Maintainers.
 
 Nie anfassen: die Release-Sperre (Testmarke in release.sh/publish.sh),
@@ -292,12 +288,12 @@ Diese Punkte sind bekannt und sollen im ersten Bericht bewertet werden:
 - Zehn Pushes mit „Fehlersuche …“ am 3.11. (jeder Push = volle CI-Runde):
   Vorschlag workflow_dispatch-Eingaben „only“ (Teil des Prüfungsnamens)
   und „channel“ (release/beta/esr) für gezielte CI-Läufe – Ablaufänderung,
-  also Vorschlag „Wartet auf OK“.
+  also Vorschlag im Bericht an den director.
 - Abgebrochene Läufe zu den Release-Commits 3.13.0 und 3.14.0 (Release-Push
   bricht den laufenden Test des vorigen Commits ab?) – Ursache klären,
   Vorschlag.
 - Store-Upload zweimal 502 (Server von addons.thunderbird.net): Vorschlag
-  mehrere Versuche mit Pause in publish.sh – Vorschlag „Wartet auf OK“.
+  mehrere Versuche mit Pause in publish.sh – Vorschlag im Bericht an den director.
 
 ## 5. Bericht
 

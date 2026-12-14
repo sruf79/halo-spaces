@@ -48,8 +48,10 @@ sruf79 --limit 300 --format json`, auch Done-Einträge ansehen). Einträge mit S
 „Pausiert“ nicht ändern und nicht schließen; gehört ein Ausreißer zu einem, ihn nur im Bericht nennen.
 
 - **Neue Ausreißer:** gebündelt nach Bereich als Bug, Status Todo
-  (`~/.claude/skills/aufgabe/eintragen.sh bug "<Bereich>: …" "<Text>"`),
-  Titel im üblichen Stil. Vorher prüfen, ob ein offener Eintrag denselben
+  (nur über `tests/board.sh neu bug "<Titelanfang>: …" "<Text>"`, Maintainer 14.12.2026; Titelanfang einer der elf
+  Anfänge nach `docs/board.md`, der Text trägt die Zeilen „Aufwand: <1–10> · Modell: Sonnet|Opus“ und „Überholt durch /
+  Ersetzt: <ID oder –>“; `board.sh neu` lehnt sonst ab). Regelvorschläge des Rundgangs nie als Eintrag, nur im Bericht
+  an den director. Vorher prüfen, ob ein offener Eintrag denselben
   Punkt abdeckt – dann diesen ergänzen. In jeden Eintrag: Ergebnisseite (siehe
   4.), ui_tour-ids, gemessener Wert gegen Modus, passende Apple-Vorlage, wo
   bekannt die Stelle im CSS (`grep` in chrome/ und extension/ des Stands).
@@ -60,11 +62,11 @@ sruf79 --limit 300 --format json`, auch Done-Einträge ansehen). Einträge mit S
 - **Behobene Ausreißer:** Gehört der Ausreißer zu einem Done-Eintrag, dort
   vermerken „Rundgang <datum>: bestätigt behoben“. Ist ein Ausreißer eines
   Done-Eintrags wieder da (Rückschritt), Notiz in den Eintrag und einen neuen
-  Bug „<Bereich>: Rückschritt – …“ mit Verweis auf den alten Eintrag.
-- **Neu nicht erreichte Oberflächen:** als ein Bug „Tests: Rundgang erreicht
+  Bug „<Titelanfang>: Rückschritt – …“ mit Verweis auf den alten Eintrag (ebenfalls nur über `tests/board.sh neu`).
+- **Neu nicht erreichte Oberflächen:** als ein Bug (über `tests/board.sh neu`) „Tests: Rundgang erreicht
   … nicht mehr“ (bzw. offenen Eintrag dazu ergänzen) mit ids und Fehlermeldung.
 - **Neue Original-Symbole:** an den offenen Symbol-Eintrag hängen bzw. neu
-  „Symbole: …“ (außer Entscheidungen, siehe oben).
+  „Einstellungen: Symbole …“ (über `tests/board.sh neu`, außer Entscheidungen, siehe oben).
 - Inhalte des Boards nie öffentlich machen.
 
 ## 3. Bericht

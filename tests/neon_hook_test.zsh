@@ -203,7 +203,7 @@ pruefe "mac-mini-setup.sh: RC_SOLL orga sonnet/medium, pruefe_orga aufgerufen" '
 
 # Sitzung inspector (Einstellung 30.11.2026): nur lesen, Funde über neon-board, Prüfskripte über neon, Vorlage wie orga
 im=$(<$T/rc-inspector/CLAUDE.md); dn=$(<$T/rc-inspector/.claude/settings.json)
-pruefe "inspector: nur Maintainer, keine Aufträge, Funde als „Ablauf: …“ mit „Wartet auf OK“ über neon-board, Wochenbericht" '[[ $im == *"Aufträge nur vom Maintainer"* && $im == *"gibt keine Aufträge"* && $im == *"„Ablauf: …“"* && $im == *"„Wartet auf OK“"* && $im == *neon-board* && $im == *"nur der Wochenbericht"* && $im == *Dazulernen* ]]'
+pruefe "inspector: nur Maintainer, keine Aufträge, Funde als Bericht, Regelvorschläge nie als Board-Eintrag, Wochenbericht" '[[ $im == *"Aufträge nur vom Maintainer"* && $im == *"gibt keine Aufträge"* && $im == *"nie als Board-Eintrag"* && $im == *"Abschnitt „Für den director“"* && $im == *"nur der Wochenbericht"* && $im == *Dazulernen* ]]'
 pruefe "inspector: launchctl nur ansehen, Prüfskripte und Betriebs-Tests gesperrt" '[[ $dn == *"Bash(launchctl print *)"* && $dn == *"Bash(launchctl bootstrap*)"* && $dn == *"Bash(*wochenpruefung*)"* && $dn == *"Bash(*_test.zsh*)"* && $dn == *"Write(~/halo-aufgaben/**)"* && $dn != *"\"Bash(launchctl *)\""* ]]'
 pruefe "Startskript setzt HALO_ROLLE=inspector ohne HALO_NEON" 'grep -q "^  unset HALO_NEON; export HALO_ROLLE=inspector" $RC'
 PL=$HIER/at.halo-spaces.inspector.plist

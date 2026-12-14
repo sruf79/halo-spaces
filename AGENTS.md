@@ -310,7 +310,10 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   Stelle in `termine.txt` und mit seinem Wortlaut in `ENTSCHEIDUNGEN.md`; der director meldet ihm jeden Punkt einmal als
   erledigt oder mit Grund als verschoben. Das Board bleibt für die App (Maintainer 8.12.2026).
 - **Regeländerungen**, die eine Sitzung von sich aus vorschlägt, als Eintrag „Ablauf: …“ mit „Wartet auf OK“ sammeln
-  (Ausnahme: Sicherheit und Datenschutz sofort; ausdrückliche Entscheidung im Gespräch gilt gleich). Sagt der Maintainer
+  (Ausnahme: Sicherheit und Datenschutz sofort; ausdrückliche Entscheidung im Gespräch gilt gleich). **Regelvorschläge
+  aller Läufe** (Wochenprüfung, Doku-Prüfung, Rundgang u. a.) gehen nur noch als Bericht an den director (Abschnitt „Für den
+  director“), nie als Board-Eintrag; der Rundgang legt App-Einträge nur über `tests/board.sh neu` an (Maintainer 14.12.2026,
+  „ja“, `ENTSCHEIDUNGEN.md`). Sagt der Maintainer
   zu einem Vorschlag „anlegen“, „eintragen“ oder „ja“, ist das sein OK: sein Wortlaut sofort in `ENTSCHEIDUNGEN.md` und
   als Termin in `termine.txt` (Punkt oben), nicht „Wartet auf OK“.
 - **Status:** In Progress bei Beginn; nach dem Commit Notiz mit Hash („committet, wartet auf

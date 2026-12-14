@@ -79,7 +79,7 @@ Linux-Pflicht; Freigabe fremder Pull Requests (Mergen; Schließen nur wie unter 
 
 ## Nicht Teil der Freigabe
 
-- **M30** (automatisches `/clear` bei neon, wenn neon leer ist): nicht umgesetzt. Es gilt weiter die
-  Entscheidung vom 6.11.2026 („Kein täglicher Neustart von neon, /clear von Hand“ in
-  `ENTSCHEIDUNGEN.md`): `/bereit`, dann führt der Maintainer `/clear` aus.
+- **M30** (automatisches `/clear` bei neon, wenn neon leer ist): nicht Teil der Freigabe vom 11.11.; inzwischen
+  durch den Maintainer am 12.12.2026 beschlossen und scharf (`docs/sitzungen-leeren.md`, `ENTSCHEIDUNGEN.md`).
+  `/bereit` bleibt für das Leeren von Hand.
 - Unklar, ob ein Fall in A/B oder C gehört: wie C behandeln (Vorschlag im Bericht an den director, kein Board-Eintrag; Maintainer 14.12.2026).

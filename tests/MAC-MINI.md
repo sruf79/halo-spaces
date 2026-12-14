@@ -747,7 +747,8 @@ also nicht. Deshalb:
   `at.halo-spaces.neon-neustart` wird von `tests/mac-mini-setup.sh` nicht
   eingerichtet und bei `--check` nicht verlangt (nur ein Hinweis, falls er doch
   geladen ist).
-- Der Maintainer leert den Kontext täglich selbst mit `/clear` in `neon`. Vorher
+- Seit 12.12.2026 leert `tests/sitzungen-leeren.sh` alle Sitzungen täglich 00:00 bis 01:15 selbst
+  (`docs/sitzungen-leeren.md`); der folgende Ablauf von Hand gilt nur noch als Ersatz. Der Maintainer leert den Kontext sonst selbst mit `/clear` in `neon`. Vorher
   fragt er mit `/bereit` (`.claude/commands/bereit.md`): neon prüft
   `neon-stand.md`, Hintergrundläufe, Unteragenten, Zusagen und offene
   Änderungen und antwortet „Frei für /clear“ oder „Nicht frei: …“ (`docs/neon-sitzung.md`). Offene Aufträge kommen nach `/clear` über den

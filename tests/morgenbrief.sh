@@ -966,6 +966,10 @@ bd = zeilen("MB_BD")
 if bd:
     block("Board-Durchgang: Vorschläge (der Maintainer entscheidet, der director legt vor)",
           "\n".join("- " + " · ".join(z.split("\t")[1:5]) for z in bd))
+vb = zeilen("MB_VB")
+if vb:
+    block("Vorrang-Liste: Befunde der Sparrunden (Board unverändert)",
+          "\n".join("- %s: %s – %s (%s)" % tuple((z.split("\t") + ["", "", "", "", ""])[1:5]) for z in vb))
 if ueber_e:
     block("Überfällig: Entscheidungen über 7 Tage offen", "\n".join("- %s – %d Tage – %s" % (t, n, f) for n, t, f in ueber_e))
 entf = zeilen("MB_ENTFALLEN") + UE_ENTF
@@ -992,7 +996,9 @@ for f in $NACHT/$(date -j -v-1d -f %F $HEUTE +%F 2>/dev/null)-sparmodus-ergebnis
 done
 # Board-Durchgang: noch nicht gemeldete Vorschläge (tests/board-durchgang.zsh)
 BD_NEU=$(awk -F'\t' '$6 == "neu"' $NACHT/board-durchgang-vorschlaege.txt 2>/dev/null)
-ZEILEN=(${(f)"$(MB_BD=$BD_NEU MB_SPAR=${(F)SPAR_KURZ} MB_SPAR_DATEIEN=${(F)SPAR_DATEIEN} MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
+# Vorrang-Befunde der Sparrunden (tests/board-abgleich.zsh spar, Termin 10.12.2026 Punkt 3): noch nicht gemeldete Zeilen
+VB_NEU=$(awk -F'\t' '$6 == "neu"' $NACHT/vorrang-befunde.txt 2>/dev/null)
+ZEILEN=(${(f)"$(MB_BD=$BD_NEU MB_VB=$VB_NEU MB_SPAR=${(F)SPAR_KURZ} MB_SPAR_DATEIEN=${(F)SPAR_DATEIEN} MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
   MB_INFO=${(F)INFO} MB_TB=${(F)TB_LISTE} MB_KW=$KW MB_K5=$K5 MB_SOLL=$T[SOLL] MB_SOLL_TEXT=$SOLL_TEXT MB_WIN=$WIN MB_CI=$CI_ZEILE \
   MB_PAUSE=$TR_PAUSE MB_VOLLDAMPF=$TR_VD MB_BOARD=$BOARD_JSON MB_BOARD_INFO=$BOARD_INFO MB_START=$TR_START \
   MB_HAEUFUNG=$HIER/haeufung.py MB_REPO=$ZR \
@@ -1077,6 +1083,16 @@ board_abgleich() {
   return 0
 }
 board_abgleich || true
+# Vorrang-Befunde der Sparrunden: im Bericht (Block oben, falls er gebaut wird) und, weil die Vorprüfung den Bericht oft
+# verwirft, als eine INFO an den director (er sortiert die Liste); nach der Zustellung wird „neu“ zu „gemeldet“, sonst morgen
+# erneut. Nicht im Trockenlauf.
+if [[ -z $TROCKEN && -n $VB_NEU ]]; then
+  ba=${HALO_MB_BA_SKRIPT:-$HIER/board-abgleich.zsh}; [[ -n $HALO_MB_BA_SKRIPT || -r $ba ]] || ba=$REPO/tests/board-abgleich.zsh
+  vbz=(${(f)"$(print -r -- $VB_NEU | awk -F'\t' '{print $2 ": " $3 ", " $4 " (" $5 ")"}')"})
+  if HALO_NEON_SITZUNG=director an_neon "INFO Vorrang-Befunde der Sparrunden (Board unverändert): ${(j:; :)vbz}. Liste ~/halo-nacht/vorrang-befunde.txt." board-abgleich >/dev/null 2>&1; then
+    HALO_BA_NACHT=$NACHT zsh $ba --befunde-gemeldet >/dev/null 2>&1; log "Vorrang-Befunde: $#vbz an den director"
+  else log "Vorrang-Befunde: Zustellung an director gescheitert, morgen erneut"; fi
+fi
 
 # --- Board-Durchgang (Maintainer 8.12.2026 „Alles andere kommt als Vorschlag in den Morgenbrief“; Board-Pflege 8.12.2026:
 # Vorschläge an den director, der freitags höchstens 5 Ja/Nein-Fragen vorlegt): neue Zeilen aus

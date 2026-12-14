@@ -324,6 +324,12 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
 - Ergebnisdatei: Zeile 1 wie bei der Eintragsrunde (erledigt/zurück/entscheidung) oder
   „nichts_passend <Grund>“; Zeile 2 „eintrag <Item-ID> <Titel>“, wenn ein Eintrag gewählt wurde;
   bei „nichts_passend“ danach die Zeilen „kandidat <Kennung> <Grund>“ (oben).
+- Vorrang-Liste pflegen (Termin 10.12.2026 Punkt 3, director/Maintainer): stellst du bei einem Kandidaten aus der
+  Vorrang-Liste fest, dass er schon erledigt ist (Fix auf origin/main, Prüfung grün), dass er wartet (z. B. auf den Melder
+  oder den Maintainer) oder dass seine Vorrang-Zeile schon Erledigtes nennt, schreib zusätzlich eine Zeile
+  „vorrang <Kennung> <erledigt|wartet|teilweise> <Beleg>“ in die Ergebnisdatei (Beleg: Hash auf origin/main bzw. Grund in
+  einem Satz). Das Skript (`tests/board-abgleich.zsh spar`) nimmt bei erledigt (nur mit Commit auf main) und wartet die
+  Zeile aus vorrang.txt und schreibt Befund und Beleg in den Morgenbrief; das Board fasst es nicht an, du auch nicht.
   „fable“ ist kein gültiges Ergebnis.
 - Berichtsabschnitt „## Sparmodus-Runde“: Einstufung je geprüftem Kandidaten (Titel, machbar ja/nein,
   welche Bedingung fehlt), dann wie bei der Eintragsrunde. Kontingent vor/nach und Dauer misst das

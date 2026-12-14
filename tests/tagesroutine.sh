@@ -1353,6 +1353,13 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
   SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
   log "$art $N: $ERGW, Woche ${VOR:-?} → ${NACH:-?} %, $DAUER Min."
   [[ -n $EID ]] && print -r -- "$EID	$ERGZ" >> $DIR/$TAG-tagesroutine-erledigt.txt
+  # Sparlauf-Ergänzung (Termin 10.12.2026 Punkt 3, in tests/board-abgleich.zsh): Zeilen „vorrang <Kennung> <Befund> <Beleg>“
+  # der Ergebnisdatei → erledigt/wartet nimmt die Zeile aus vorrang.txt, Befund und Beleg kommen in den Morgenbrief; Board nie
+  local ba vk vb vr
+  ba=${HALO_TR_BA_SKRIPT:-$HIER/board-abgleich.zsh}; [[ -r $ba ]] || ba=$REPO/tests/board-abgleich.zsh
+  grep -E '^vorrang[[:space:]]' $ERG 2>/dev/null | while read -r _ vk vb vr; do
+    log "$(HALO_BA_NACHT=$DIR HALO_BA_REPO=$REPO HALO_BA_HEUTE=$TAG zsh $ba spar $vk $vb "$vr" 2>&1 | tail -1)"
+  done
   SR_RC=$rc
   return 0
 }

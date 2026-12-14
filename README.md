@@ -187,6 +187,12 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.48.0
+
+- **Conversations**: the conversation view appears once the cards in view are loaded and measured, without empty frames or a jump; a card's height follows the bottom of its message text and no longer flips between two heights, and a single message is never outlined. Reply and Forward in the toolbar act on the card you clicked, also when the focus is inside the message view below the cards
+- **Calendar**: saving an event series from "this and all future" with a different calendar moves the earlier part along instead of leaving it in the old calendar
+- **Calendar**: the weather unit follows the place (also for "My location") before the system region, so places outside the US no longer show Fahrenheit on an en-US system
+
 ## What's new in 3.47.0
 
 - **Sidebar**: inactive tiles now look like glass, with a soft contact shadow in light mode and a light edge in dark mode; the coloured tube around them is equally strong in light and dark. Moving the pointer to the window edge shows a hidden sidebar after 100 ms instead of 400 ms

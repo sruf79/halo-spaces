@@ -36,7 +36,8 @@
 # - keine abgekoppelte Arbeit (Hintergrundläufe über kurz.sh, Warten auf die CI über ci-warten.sh);
 # - keine ungespeicherten Änderungen im Arbeitsordner der Sitzung;
 # - kein Board-Eintrag der Sitzung in Arbeit (in-arbeit.tsv);
-# - kein heute offener Termin der Sitzung (termine.txt);
+# - kein heute offener Termin der Sitzung vor 06:00 Wiener Zeit (termine.txt; spätere Termine halten nicht auf, sie
+#   stehen in termine.txt/offen.md und gehen nicht verloren; Maintainer 14.12.2026);
 # - neon, director, designer: 60 Minuten nach der letzten Nachricht des Maintainers;
 # - Fragen an den Maintainer in Antworten werden vor dem Leeren nach ~/halo-nacht/<Name>-offene-fragen.md gesichert
 #   (fragen_sichern, Sichern gescheitert = nicht leeren);
@@ -214,11 +215,12 @@ board_grund() {   # <pid>
 }
 
 # offener Termin der Sitzung heute (Fable 1.12.2026 Bedingung 6; ~/halo-nacht/termine.txt, termine_offen aus
-# lauf-hilfen.zsh): bis der Termin abgehakt ist, nicht leeren. Leer = frei.
+# lauf-hilfen.zsh): bis der Termin abgehakt ist, nicht leeren – aber nur bei Terminen vor 06:00 Wiener Zeit (Maintainer
+# 14.12.2026; ab 06:00 bleibt der Termin in termine.txt/offen.md erhalten). Leer = frei.
 termin_grund() {   # <Name> <Tag JJJJ-MM-TT>
   local z=$(date -j -f %F $2 +%z 2>/dev/null || date -d $2 +%z); z=${z[1,3]}:${z[4,5]}
   local morgen=$(date -j -v+1d -f %F $2 +%F 2>/dev/null || date -d "$2 + 1 day" +%F)
-  termine_offen ${2}T00:00$z ${morgen}T00:00$z | awk -v n="$1" '{ w = $3; sub(/:$/, "", w) } w == n { print "offener Termin heute: " $0; exit }'
+  termine_offen ${2}T00:00$z ${morgen}T00:00$z | awk -v n="$1" '{ w = $3; sub(/:$/, "", w) } w == n && $2 < "06:00" { print "offener Termin heute: " $0; exit }'
 }
 
 # Verlauf der Sitzung lesen: Ausgabe „<Sekunden seit der letzten Nachricht des Maintainers> <Sekunden seit der letzten

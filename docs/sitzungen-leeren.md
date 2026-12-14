@@ -56,7 +56,7 @@ Versuch in 30 Minuten:
 | Abgekoppelte Arbeit (3, B6) | `kurz.sh` im Hintergrund und `ci-warten.sh`; die Belegt-Prüfung der Läufe (CI, Testläufe, Windows-VM) entfällt seit 12.12.2026 |
 | Arbeitsordner (4) | keine ungespeicherten Änderungen im Ordner der Sitzung |
 | Board (5) | kein Eintrag der Sitzung in `in-arbeit.tsv`; strenger als empfohlen, weil das Skript Notizen im Board nicht liest |
-| Termine (6) | kein heute offener Termin der Sitzung in `termine.txt` |
+| Termine (6) | kein heute offener Termin der Sitzung in `termine.txt`, der VOR 06:00 Wiener Zeit liegt (14.12.2026; Termine ab 06:00 halten nicht auf, sie bleiben in `termine.txt`/`offen.md`; Grenze: 05:59 hält, 06:00 nicht) |
 | Aufträge (7, B2, B3) | neon und neon-board: kein „Stand: angenommen“ jünger als 24 h; übrige: keine Zeile mit dem heutigen Datum ohne „erledigt“, „entfällt“ oder „Stand“ in `offen.md`, im Abschnitt „Offen“ von `stand.md`, `github-komm-stand.md` (comms) oder der Gedächtnis-Datei |
 | Gespräch (8) | neon, director, designer: 60 Minuten nach der letzten Nachricht des Maintainers (im Verlauf `origin.kind` „human“) |
 | Ungelesen (entfällt seit 12.12.2026) | Maintainer 1.12.2026 „4. nein“, Erkennung nach Wahl des director (2.12.2026, Variante b): gelesen, wenn die letzte Antwort älter als 12 Stunden ist. Ein Fragezeichen in der letzten Antwort hält nicht mehr auf, wenn die offenen Fragen vorher gesichert sind (7.12.2026, siehe unten); für neon gilt die Regel nicht. „unread“ des Servers zählt nicht (B7) |

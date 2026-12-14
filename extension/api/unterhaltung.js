@@ -567,6 +567,15 @@ class ConversationCards {
     if (!card?.isConnected || card.classList.contains("mc-selected")) {
       return;
     }
+    // eine einzelne Mail wird nie umrandet, der Rand nach Klick gilt nur in
+    // einer Konversation mit mindestens zwei Mails (Maintainer 13.12.2026: „bei
+    // einzelnen emails ist es gar nicht möglich, da erscheint nach einem klick
+    // auf den mail-content kein blauer rahmen“, Board Qywmk); der Stapel der
+    // Mehrfachauswahl hat seine eigene Regel (ohne Auswahl-Kante)
+    if (!card.parentNode.classList.contains("mc-stack-pile")
+        && card.parentNode.querySelectorAll(":scope > .mc-conv-card").length < 2) {
+      return;
+    }
     for (const c of card.parentNode.querySelectorAll(".mc-conv-card.mc-selected")) {
       c.classList.remove("mc-selected");
     }

@@ -4213,6 +4213,99 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: Konversation erscheint erst fertig (oberste Karte springt nicht über 2 px, keine leeren Rahmen) und ohne umrandete Karte, Antworten wirkt auf die neueste Mail, nach Klick auf die angeklickte (neueste und älteste oben)", conversation_appears_ready, results)
 
+    def single_mail_no_frame():
+        # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da
+        # erscheint nach einem klick auf den mail-content kein blauer rahmen“): eine einzelne Mail bekommt nie einen
+        # Markierungsrahmen, auch nicht nach Klick in den Mailinhalt – der Rand des Lesebereichs bleibt Pixel für Pixel
+        # gleich und keine Karte ist umrandet. Gegenprobe: in einer Konversation aus zwei Mails umrandet der Klick in
+        # den Text die Karte (Rand sichtbar in der Akzentfarbe). Ohne Suchindex (Faden im Ordner).
+        # HALO_BILDFOLGE=<Ordner>: legt die Bilder vor und nach dem Klick für die Abnahme dort ab (nie ins Repo)
+        bildfolge = os.environ.get("HALO_BILDFOLGE")
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const BILDER = __BILDFOLGE__;
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KonvEinzel")) root.createSubfolder("KonvEinzel", null);
+          const ordner = root.getChildNamed("KonvEinzel"); await ruhig(500);
+          const mail = (from, subject, id, refs, minutesAgo) => unescape(encodeURIComponent([`From: ${from}`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text von ${from.split(" ")[0]}.\n`.repeat(3), ""].join("\r\n")));
+          if (!ordner.getTotalMessages(false)) {
+            const lf = ordner.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            lf.addMessage(mail("Dora Test <dora@example.invalid>", "Halo Einzelmail", "halo-einzel-1", null, 100));
+            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Paar", "halo-paar-1", null, 90));
+            lf.addMessage(mail("Carla Probe <carla@example.invalid>", "Re: Halo Paar", "halo-paar-2", "halo-paar-1", 30));
+            await bis(() => ordner.getTotalMessages(false) >= 3, "Testmails gespeichert", 5000);
+          }
+          const a3 = await toMail(); a3.displayFolder(ordner.URI);
+          await bis(() => a3.gFolder?.URI == ordner.URI && a3.gDBView?.rowCount >= 2, "Ordner KonvEinzel", 6000); await ruhig(600);
+          a3.gViewWrapper.showThreaded = true; await ruhig(400); a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(400);
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          const ad = a3.document, pane = ad.getElementById("messagePane");
+          const select = id => { const i = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == id); a3.threadTree.selectedIndex = i ?? -1; return i; };
+          // Bild des Lesebereichs als Pixel (für den Vergleich) und als PNG (für die Abnahme)
+          const bild = async () => { const r = pane.getBoundingClientRect();
+            const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(r.left, r.top, r.width, r.height), 1, "white");
+            const cv = ad.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), ctx = cv.getContext("2d");
+            cv.width = bm.width; cv.height = bm.height; ctx.drawImage(bm, 0, 0);
+            return { w: cv.width, h: cv.height, px: ctx.getImageData(0, 0, cv.width, cv.height).data, png: BILDER ? cv.toDataURL("image/png") : null }; };
+          // Pixel im Rand des Lesebereichs (8 px breit rundum), die sich zwischen zwei Bildern unterscheiden
+          const randDiff = (a, b) => { if (a.w != b.w || a.h != b.h) return -1; let n = 0;
+            for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) { if (x >= 8 && x < a.w - 8 && y >= 8 && y < a.h - 8) continue;
+              const i = (y * a.w + x) * 4; if (Math.abs(a.px[i] - b.px[i]) + Math.abs(a.px[i + 1] - b.px[i + 1]) + Math.abs(a.px[i + 2] - b.px[i + 2]) > 6) n++; }
+            return n; };
+          // Klick wie mit der Maus in den Mailtext: Fokus dorthin, dann mousedown, mouseup, click
+          const klick = async doc => { if (!doc?.body) return false; doc.defaultView.focus(); doc.body.focus?.();
+            for (const type of ["mousedown", "mouseup", "click"]) doc.body.dispatchEvent(new doc.defaultView.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: doc.defaultView }));
+            return true; };
+          const out = { png: {} };
+          // 1. einzelne Mail: Thunderbirds Mailansicht ohne Karten, Klick in den Inhalt
+          select("halo-einzel-1@example.invalid");
+          const mb = ad.getElementById("messageBrowser");
+          await bis(() => mb?.contentWindow?.gMessage?.messageId == "halo-einzel-1@example.invalid"
+            && (mb.contentDocument.getElementById("messagepane")?.contentDocument?.body?.textContent || "").includes("Text von Dora"), "Einzelmail geladen", 6000);
+          await ruhig(600);
+          out.einzelKarten = ad.querySelectorAll("#mcConversation .mc-conv-card").length;
+          const e0 = await bild();
+          out.einzelKlick = await klick(mb.contentDocument.getElementById("messagepane").contentDocument);
+          await ruhig(600);
+          const e1 = await bild();
+          out.einzelRand = randDiff(e0, e1);
+          out.einzelUmrandet = ad.querySelectorAll(".mc-conv-card.mc-selected").length;
+          out.png["einzel-vorher"] = e0.png; out.png["einzel-nachher"] = e1.png;
+          // 2. Gegenprobe: Konversation aus zwei Mails, Klick in den Text der älteren Karte
+          select("halo-paar-1@example.invalid");
+          const box = await until(() => { const b = ad.getElementById("mcConversation"); return b && !b.classList.contains("mc-conv-loading") && b.querySelectorAll(".mc-conv-card").length == 2 && b; }, 6000);
+          out.paarKarten = box ? box.querySelectorAll(".mc-conv-card").length : 0;
+          const card = [...(box?.querySelectorAll(".mc-conv-card") || [])].find(c => c.dataset.messageId == "halo-paar-1@example.invalid");
+          const cdoc = () => card?.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentDocument;
+          await until(() => (cdoc()?.body?.textContent || "").includes("Text von Ben"), 6000); await ruhig(600);
+          out.paarVorher = box ? box.querySelectorAll(".mc-conv-card.mc-selected").length : null;
+          const k0 = await bild();
+          out.paarKlick = await klick(cdoc());
+          await until(() => card?.classList.contains("mc-selected"), 3000); await ruhig(400);
+          const k1 = await bild();
+          out.paarUmrandet = [...(box?.querySelectorAll(".mc-conv-card.mc-selected") || [])].map(c => c.dataset.messageId.split("@")[0]);
+          out.paarRand = card ? a3.getComputedStyle(card).boxShadow : null;
+          out.paarRandAkzent = !!card && out.paarRand != a3.getComputedStyle([...box.querySelectorAll(".mc-conv-card")].find(c => c != card)).boxShadow;
+          out.png["konv-vorher"] = k0.png; out.png["konv-nachher"] = k1.png;
+          out.dunkel = a3.matchMedia("(prefers-color-scheme: dark)").matches;
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          return out;""".replace("__BILDFOLGE__", "true" if bildfolge else "false"))
+        pngs = res.pop("png", None) or {}
+        if bildfolge:
+            os.makedirs(bildfolge, exist_ok=True)
+            for name, url in pngs.items():
+                if url:
+                    with open(os.path.join(bildfolge, f"{'dunkel' if res.get('dunkel') else 'hell'}-{name}.png"), "wb") as fh:
+                        fh.write(base64.b64decode(url.split(",", 1)[1]))
+        ok = (res.get("einzelKarten") == 0 and res.get("einzelKlick") is True and res.get("einzelRand") == 0
+              and res.get("einzelUmrandet") == 0 and res.get("paarKarten") == 2 and res.get("paarVorher") == 0
+              and res.get("paarKlick") is True and res.get("paarUmrandet") == ["halo-paar-1"] and res.get("paarRandAkzent") is True)
+        return ok, f"{res}"
+    check("Leseansicht: einzelne Mail ohne Markierungsrahmen, auch nach Klick in den Inhalt; Gegenprobe: in einer Konversation aus zwei Mails umrandet der Klick die Karte", single_mail_no_frame, results)
+
     def conversation_context_menu():
         # Kontextmenü einer zugeklappten Konversation (Board: dort fehlten Reply, Forward, Edit As New Message, Redirect –
         # Thunderbird zeigt sie nur bei genau einer gewählten Mail, beim Faden zählen alle seine Mails): wie bei einer

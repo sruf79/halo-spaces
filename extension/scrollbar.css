@@ -24,6 +24,9 @@
 scrollbar {
   --mt-scroll-fill-top: #D6D6DA;
   --mt-scroll-fill-bottom: #C4C4C9;
+  /* senkrechter Griff: Licht quer zur Länge, links hell, rechts dunkel (Variante A, Maintainer 4.12.2026) */
+  --mt-scroll-fill-left: #E0E0E4;
+  --mt-scroll-fill-right: #BABABF;
   /* innen oben 1 px Weiß 65 %, innen unten 1 px Schwarz 8 % (über dem Verlauf) */
   --mt-scroll-light: color-mix(in srgb, #FFFFFF 65%, #D6D6DA);
   --mt-scroll-edge: color-mix(in srgb, #000000 8%, #C4C4C9);
@@ -36,6 +39,8 @@ scrollbar {
   scrollbar {
     --mt-scroll-fill-top: color-mix(in srgb, #FFFFFF 30%, #1E1E1E);
     --mt-scroll-fill-bottom: color-mix(in srgb, #FFFFFF 20%, #1E1E1E);
+    --mt-scroll-fill-left: color-mix(in srgb, #FFFFFF 34%, #1E1E1E);
+    --mt-scroll-fill-right: color-mix(in srgb, #FFFFFF 17%, #1E1E1E);
     --mt-scroll-light: color-mix(in srgb, #FFFFFF 45%, #1E1E1E);
     --mt-scroll-edge: color-mix(in srgb, #FFFFFF 14%, #1E1E1E);
     --mt-scroll-rim: rgba(255, 255, 255, 0.08);
@@ -62,17 +67,17 @@ thumb {
   min-height: 24px !important;
   filter: drop-shadow(var(--mt-scroll-shadow)) !important;
   background:
-    radial-gradient(circle var(--r) at 50% 100%, var(--mt-scroll-fill-top) calc(var(--r) - 0.5px), transparent var(--r))
+    radial-gradient(circle var(--r) at 50% 100%, color-mix(in srgb, var(--mt-scroll-fill-left), var(--mt-scroll-fill-right)) calc(var(--r) - 0.5px), transparent var(--r))
       right var(--g) top 3px / var(--b) var(--r) no-repeat,
-    radial-gradient(circle var(--r) at 50% 0, var(--mt-scroll-fill-bottom) calc(var(--r) - 0.5px), transparent var(--r))
+    radial-gradient(circle var(--r) at 50% 0, color-mix(in srgb, var(--mt-scroll-fill-left), var(--mt-scroll-fill-right)) calc(var(--r) - 0.5px), transparent var(--r))
       right var(--g) bottom 3px / var(--b) var(--r) no-repeat,
-    linear-gradient(var(--mt-scroll-fill-top), var(--mt-scroll-fill-bottom))
-      right var(--g) top calc(3px + var(--r)) / var(--b) calc(100% - 6px - 2 * var(--r)) no-repeat,
+    linear-gradient(to right, var(--mt-scroll-fill-left), var(--mt-scroll-fill-right))
+      right calc(var(--g) + 1px) top calc(3px + var(--r)) / calc(var(--b) - 2px) calc(100% - 6px - 2 * var(--r)) no-repeat,
     radial-gradient(circle var(--r) at 50% 100%, var(--mt-scroll-light) calc(var(--r) - 0.5px), transparent var(--r))
       right var(--g) top 2px / var(--b) var(--r) no-repeat,
     radial-gradient(circle var(--r) at 50% 0, var(--mt-scroll-edge) calc(var(--r) - 0.5px), transparent var(--r))
       right var(--g) bottom 2px / var(--b) var(--r) no-repeat,
-    linear-gradient(var(--mt-scroll-light) 50%, var(--mt-scroll-edge) 50%)
+    linear-gradient(to right, var(--mt-scroll-light) 50%, var(--mt-scroll-edge) 50%)
       right var(--g) top calc(2px + var(--r)) / var(--b) calc(100% - 4px - 2 * var(--r)) no-repeat,
     radial-gradient(circle calc(var(--r) + 0.5px) at 50% 100%, var(--mt-scroll-rim) calc(calc(var(--r) + 0.5px) - 0.5px), transparent calc(var(--r) + 0.5px))
       right calc(var(--g) - 0.5px) top 1.5px / calc(var(--b) + 1px) calc(var(--r) + 0.5px) no-repeat,

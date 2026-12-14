@@ -3021,6 +3021,23 @@ def scrollbar_checks(m, results):
     check("Scrollleiste: Mailliste nur beim Scrollen, plastisch 6 px 2 px vom Rand, unter dem Zeiger 7 px mit Spur, nach etwa 1 s weg (GitHub #76)",
           mailliste, results)
 
+    def griff_quer():
+        # Licht quer zur Länge (Variante A, Maintainer 4.12.2026): der senkrechte Griff ist links heller als rechts,
+        # unabhängig von der Länge (Mailliste kurz, Einstellungen/Mailtext lang): Spalten links und rechts in Griffmitte vergleichen
+        res = m.js(SCROLL_JS + r"""
+          sc.scrollTop = 0; await bis(() => !leiste().hasAttribute("active"), "Leiste aus", 5000);
+          for (let i = 0; i < 3 && !out; i++) { sc.scrollBy(0, 300);
+            if (await until(() => leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 1, 800)) { var out = true; } }
+          const b = leiste().getBoundingClientRect(), y = lage().mitte, k = 2;
+          const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(b.right - 16, y - 2, 16, 4), k, "white");
+          const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0);
+          const p = cx.getImageData(0, 2 * k, cv.width, 1).data;
+          const hell = x => { const i = (x * k + 1) * 4; return (p[i] + p[i + 1] + p[i + 2]) / 3; };
+          // Griff 6 px, 2 px vom Rand: Spalten 8 (links, Lichtkante) bis 3 (rechts) von rechts gezählt, also x = 16 - 8 ... 16 - 3
+          return { links: hell(16 - 7), rechts: hell(16 - 4), sc: sc.scrollHeight, h: sc.clientHeight };""")
+        return res["links"] - res["rechts"] >= 6, f"{res}"
+    check("Scrollleiste: Griff mit Licht quer zur Länge, links heller als rechts (Variante A)", griff_quer, results)
+
     def ohne_leiste():
         # Mit Leiste, wo der Scrollbereich nicht begrenzt ist (stellvertretend Mailliste und Ordnerliste);
         # ohne Leiste im Today Pane (nur bis Monatsende), in den Kalenderansichten, im Minikalender und in Menüs

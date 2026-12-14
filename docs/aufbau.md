@@ -4,20 +4,20 @@ Aufbau des Repos, offizielle Thunderbird-Doku, erzeugte Dateien und Konventionen
 
 ## Vollständiger Wortlaut aus `AGENTS.md` (Stand 9.11.2026, vor der Kürzung)
 
-Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) unverändert hierher verschoben; nur die Überschriften stehen eine Ebene tiefer. Verweise wie „oben“, „unten“ oder „dieser Datei“ meinen das damalige `AGENTS.md`. Die Kurzfassung für jede Sitzung steht im Kern `AGENTS.md`; Wortlaute der Entscheidungen: `ENTSCHEIDUNGEN.md`.
+Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) damals unverändert hierher verschoben (historisch: seither nicht nachgeführt und teils überholt, im Zweifel gilt `AGENTS.md`, nicht dieser Block; Beispiele überholter Stellen: „keine Scrollbalken“, `git revert` statt `tests/rot-nebenzweig.sh`); nur die Überschriften stehen eine Ebene tiefer. Verweise wie „oben“, „unten“ oder „dieser Datei“ meinen das damalige `AGENTS.md`. Die Kurzfassung für jede Sitzung steht im Kern `AGENTS.md`; Wortlaute der Entscheidungen: `ENTSCHEIDUNGEN.md`.
 
 ### Aufbau
 
 | Pfad | Inhalt |
 |---|---|
-| `chrome/userChrome.css` | Design für Mail, Menüs, Dialoge (~15.000 Zeilen) |
+| `chrome/userChrome.css` | Design für Mail, Menüs, Dialoge (~24.000 Zeilen) |
 | `chrome/spaces.css` | Kalender, Aufgaben, Adressbuch, Chat, Einstellungen |
 | `chrome/merge_spaces.py` | fügt `spaces.css` als markierten Block in `userChrome.css` ein |
 | `extension/manifest.json` | Version, Add-on-ID `mail-cards@sebastian.local`, `update_url` |
 | `extension/api/implementation.js` | Experiment-API `mailCards` – die eigentliche Logik (~16.000 Zeilen, Stand 30.11.2026, 14 Teile in `extension/api/`); lädt ihre Teile aus `extension/api/` mit `loadPart()` (bisher `texte.js`: Oberflächentexte `DE`, `FR`, `ES`, `IT`; `mail.js`: Mail-Zusätze wie Senden rückgängig, Später senden, Erinnern; `bereiche.js`: Bereiche und Hinweise wie Danke sagen, Wetter, Reihenfolge der Bereiche, fünfter Bereich, Update-Hinweis) |
 | `extension/api/schema.json` | Schema der Experiment-API |
 | `extension/background.js` | startet die Experiment-API (`browser.mailCards.start()`) und meldet bereitliegende Updates (`updateReady`); geladen über `extension/background.html` |
-| `extension/*.css` | zusätzliche Stilblätter der Erweiterung (`parts.css`, `noscroll.css`, `plaintext.css`, `print.css`, `icon-vars.css`, `compose-body.css`, `dialog-box.css`, `event-description.css`, `taskdesc.css`, `unread-tint.css`) |
+| `extension/*.css` | zusätzliche Stilblätter der Erweiterung (`parts.css`, `noscroll.css`, `plaintext.css`, `print.css`, `icon-vars.css`, `compose-body.css`, `dialog-box.css`, `event-description.css`, `taskdesc.css`, `unread-tint.css`, `scrollbar.css`, `tooltip.css`, `viewsource.css`, `window-buttons.css`) |
 | `extension/icons/` | Apple-artige Ersatzsymbole |
 | `extension/about/`, `extension/options/` | Fenster „Hilfe → halo.spaces“ und Einstellungsseite |
 | `build.sh`, `release.sh`, `publish.sh`, `install.sh` | Paket bauen; Release vorbereiten (Tests, Testmarke) und veröffentlichen; ins echte Profil installieren (nur auf Wunsch) |
@@ -49,10 +49,10 @@ Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) unveränder
 | `tests/mac-frei.zsh`, `tests/mac_frei_test.zsh` | Frei-Prüfung der Tagesroutine vor jedem eigenen Testlauf (nur harte Signale des Mac mini, `mac_belegt`; Maintainer 9.12.2026) und ihre Prüfung |
 | `tests/vorpruefung.zsh`, `tests/github-vorpruefung.sh`, `tests/issue-abgleich.sh` | Vorprüfungen ohne Claude: Nachtlauf, Rundgang und Doku-Prüfung starten Claude nur bei Arbeit, ebenso die GitHub-Kommunikation (`tests/MAC-MINI.md` Abschnitte 13, 16, 17, 17a); behobene Issues ohne Antwort weckt sie auch (`docs/github-komm.md` „Status“) |
 | `tests/win-vm-setup.ps1`, `tests/win-display.ps1` | Windows-Seite der Test-VM (Energie, Sperre, Thunderbird, Python), aufgerufen von `mac-mini-setup.sh`; Bildschirmgröße der VM vor jedem Testlauf |
-| `tests/mac-remote-control.sh` | hält auf neon die Remote-Control-Sitzungen `neon` und `neon-board` offen (zwei LaunchAgents, `tests/MAC-MINI.md` Abschnitt 12) |
+| `tests/mac-remote-control.sh` | hält auf neon die sieben dauerhaften Remote-Control-Sitzungen offen (`neon`, `neon-board`, `designer`, `director`, `orga`, `inspector`, `comms`; je ein LaunchAgent, `tests/MAC-MINI.md` Abschnitt 12) |
 | `tests/neon-neustart.sh` | Vorlage für einen täglichen Neustart von `neon`, **nicht aktiv** (siehe `docs/neon-sitzung.md`) |
-| `tests/zweig-waechter.sh`, `tests/zweig_waechter_test.zsh`, `tests/at.halo-spaces.zweig-waechter.plist` | täglicher Wächter über Nebenzweige, Worktrees und ungepushte Commits (nur lesend, meldet im Morgenbrief), **noch nicht eingeschaltet**; `docs/testrechner.md` „Zweig-Wächter“ |
-| `tests/sitzungen-leeren.sh`, `tests/sitzungen_leeren_test.zsh`, `tests/at.halo-spaces.sitzungen-leeren.plist` | tägliches Leeren der dauerhaften Sitzungen ohne den Maintainer (tippt `/clear` in die tmux-Sitzung, Startart `HALO_RC_ART=tmux` in `mac-remote-control.sh`), **noch nicht eingeschaltet**; Befund und Einschaltplan in `docs/sitzungen-leeren.md` |
+| `tests/zweig-waechter.sh`, `tests/zweig_waechter_test.zsh`, `tests/at.halo-spaces.zweig-waechter.plist` | täglicher Wächter über Nebenzweige, Worktrees und ungepushte Commits (nur lesend, meldet im Morgenbrief), eingeschaltet (LaunchAgent geladen, täglich 08:15); `docs/testrechner.md` „Zweig-Wächter“ |
+| `tests/sitzungen-leeren.sh`, `tests/sitzungen_leeren_test.zsh`, `tests/at.halo-spaces.sitzungen-leeren.plist` | tägliches Leeren der dauerhaften Sitzungen ohne den Maintainer (tippt `/clear` in die tmux-Sitzung, Startart `HALO_RC_ART=tmux` in `mac-remote-control.sh`), **scharf seit 12.12.2026**; Befund und Einschaltplan in `docs/sitzungen-leeren.md` |
 | `ENTSCHEIDUNGEN.md` | Wortlaute der Entscheidungen des Maintainers (Datum, Herkunft); `AGENTS.md` nennt nur Datum und Verweis; bei Bedarf lesen, nicht automatisch geladen |
 | `docs/neon-sitzung.md` | Arbeitsweise der Sitzungen `neon` und `neon-board` (Aufträge in `neon-stand.md`, Modelle, `/bereit`, Antworten); `tests/neon-hook.sh` weist darauf hin |
 | `docs/github-komm.md` | GitHub-Kommunikation mit Nutzern (Issues, Pull Requests, Forks, Routine); Kern in `AGENTS.md` |

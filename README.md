@@ -66,7 +66,7 @@ Attachments sit below the message as tiles with their own save button; verificat
 - **Light and dark** follow macOS, the **accent colour** follows your system
 - **Coloured spaces** on the left: Mail, Contacts, Calendar, Tasks and Chat, all with the same toolbar and sidebar edges; the active tile catches the light with a soft glow in its colour (can be turned off)
 - Its **own icons** throughout: toolbar, folders, menus
-- **No scrollbars**: scrolling still works with wheel, trackpad and keyboard
+- **Scrollbars only while you scroll**: a slim capsule fades in over the content and out again a moment later; none in the Today pane, the calendar views and the mini calendar
 - Sidebars **slide** in and out: hide the sidebar with its button or ⌃⌘S; when hidden, rest the pointer at the left edge and it floats in; drag a divider all the way to close it, double-click it to reset
 - When the window gets narrow, the search field shrinks to the magnifier and whole button groups move into a » menu
 - Questions appear as a **sheet** at the top of the window, dialogs without a title bar
@@ -80,7 +80,7 @@ The Today pane runs to the top of the window and stays the same in every space:
 
 - the **current weather** as the symbol next to the title, for your city or your location (optional, data from Open-Meteo)
 - a **mini calendar**
-- an **agenda card** up to the end of the month, with "now" and "in 2 hr" for upcoming events
+- an **agenda card** for the whole month (at least the next two weeks from the selected day, also past the end of the month), with "now" and "in 2 hr" for upcoming events
 - Control-Command-T shows and hides the Today pane
 - a button for a **new event** right in the header
 
@@ -107,7 +107,7 @@ The search field sits top right, like on the Mac:
 - **Remind Me**: the message comes back unread in an hour, tonight, tomorrow or next week
 - **Follow Up**: a gentle note about your own messages that got no reply
 - **Whole conversations**: received mail and your own replies from Sent, newest first; click a card and Reply, Reply All and Forward act on that message; long quoted history folds behind Show More
-- **Filter menu**: hold or right-click the filter button for Unread, Starred, Only from Contacts or Only with Attachments
+- **Filter menu**: hold or right-click the filter button for Unread, Starred, Only from Contacts or Only Mail with Attachments
 - **Quick Look** for attachments: press the space bar in the attachment list or choose Quick Look from its menu (macOS, Thunderbird 158 or newer)
 - **Mailing lists** show a quiet note with Unsubscribe, which disappears once you're out
 - **Unified inboxes**, Inbox always first
@@ -123,7 +123,7 @@ The search field sits top right, like on the Mac:
   <img src="screenshots/quick-event.png" alt="Quick event window" width="30%">
 </p>
 
-- Day, Week, Multiweek and Month switcher in the title bar, a **month view without scrollbars**
+- Day, Week and Month switcher in the title bar (Month is the smooth multi-week view), a **month view without scrollbars**
 - **Quick event window**: just type, "tomorrow 12:30 for 90 min" or "Fri 9 to 11"; repeat and alerts with custom rules; a double-click in the calendar opens it too
 - Type date and time right in the fields; change one occurrence or all future events of a series; search shows matches in a panel next to the calendar
 - A clear **event window** with cards for time, location, invitees and calendar, and date and time in one popover

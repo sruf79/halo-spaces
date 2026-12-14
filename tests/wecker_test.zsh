@@ -54,6 +54,34 @@ pruefe "A: neuer fälliger Termin → nur er" '(( $(tippzahl) == 3 )) && [[ $(ta
 HALO_JETZT=2026-12-05T11:30+01:00 wecker_pruefen $T
 pruefe "A: kein director, wenn neon untätig angestoßen wurde; 11:00 zu seiner Zeit" '(( $(zahl "Anstößen beschäftigt") == 0 )) && (( $(tippzahl) == 4 ))'
 
+# „sobald frei“ (Termin 10.12.2026 Punkt 5): Mac frei → Anstoß vor der Uhrzeit; belegt → warten, Grund einmal ins Protokoll
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T12:00+01:00 neon "Messlauf sobald frei" Plan >/dev/null
+termin_eintragen 2026-12-05T12:30+01:00 neon "Volltest ohne Zusatz" Plan >/dev/null
+termin_eintragen 2026-12-06T09:00+01:00 neon "morgen sobald frei" Plan >/dev/null
+HALO_WECKER_MAC_BELEGT="CI läuft (Runner.Worker)" wecker_pruefen $T
+HALO_WECKER_MAC_BELEGT="CI läuft (Runner.Worker)" HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
+pruefe "sobald frei: Mac belegt → kein Anstoß" '(( $(tippzahl) == 0 ))'
+pruefe "sobald frei: belegt → Grund genau einmal im Protokoll" '(( $(zahl "„sobald frei“ wartet: Mac belegt (CI läuft (Runner.Worker))") == 1 ))'
+HALO_WECKER_MAC_BELEGT=- HALO_JETZT=2026-12-05T10:10+01:00 wecker_pruefen $T
+pruefe "sobald frei: Mac frei → Anstoß vor 12:00" '(( $(tippzahl) == 1 )) && [[ $(wlog) == *"Termin 05.12. 12:00 (Anstoß 1/3): Messlauf sobald frei"* ]]'
+pruefe "sobald frei: ohne Zusatz und morgiger Termin nicht vorgezogen" '[[ $(wlog) != *"Volltest ohne Zusatz"* && $(wlog) != *"morgen sobald frei"* ]]'
+HALO_WECKER_MAC_BELEGT=- HALO_JETZT=2026-12-05T10:15+01:00 wecker_pruefen $T
+pruefe "sobald frei: kein zweiter Anstoß" '(( $(tippzahl) == 1 ))'
+HALO_WECKER_MAC_BELEGT="CI läuft" HALO_JETZT=2026-12-05T12:31+01:00 wecker_pruefen $T
+pruefe "sobald frei: Termin ohne Zusatz zur Uhrzeit trotz belegtem Mac" '(( $(tippzahl) == 2 )) && [[ $(tail -1 $T/n/wecker.log) == *"Volltest ohne Zusatz"* ]]'
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T12:00+01:00 neon "wenn Mac frei: Messung" Plan >/dev/null
+print -r -- "Runner.Worker" > $T/n/belegt-probe
+mac_belegt() { cat $T/n/belegt-probe; return 0 }
+unset HALO_WECKER_MAC_BELEGT
+wecker_pruefen $T
+pruefe "sobald frei: ohne Probe fragt der Wecker mac_belegt() (belegt)" '(( $(tippzahl) == 0 )) && (( $(zahl "Mac belegt (Runner.Worker)") == 1 ))'
+mac_belegt() { return 1 }
+HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
+pruefe "sobald frei: ohne Probe, mac_belegt() frei → Anstoß" '(( $(tippzahl) == 1 ))'
+source $HIER/lauf-hilfen.zsh
+
 # rund um die Uhr: Nachtlauf, Abend, wartende Tagesroutine halten nichts auf
 neu 2026-12-06T02:30+01:00
 termin_eintragen 2026-12-06T02:30+01:00 neon "mitten im Nachtlauf" Plan >/dev/null

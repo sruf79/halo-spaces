@@ -59,21 +59,65 @@ print -r -- "${P}A09 Stand: wartet auf Push/CI, Commit auf main" > $T/auffaellig
 print -l -- "${P}A02	2026-12-10" "${P}A03	2026-12-01" > $N/board-durchgang-stand.tsv
 aw() { HALO_BD_BOARD=$T/board.json zsh $S auswahl "$@" }
 ids() { aw "$@" | cut -f1 | sed "s/^$P//" | paste -sd' ' - }
-ok "auswahl: auffällige zuerst (älteste zuerst), dann die ältesten bis 15, ohne Done und ohne in 14 Tagen Geprüfte" \
-  '[[ "$(ids)" == "A05 A07 A09 A01 A03 A04 A06 A08 A10 A11 A12 A13 A14 A15 A16" ]]'
-ok "auswahl: Gründe „In Progress seit …“, „Text über 5000 Zeichen“, „Stand-Abgleich“, sonst „ältester“" \
-  '[[ "$(aw | cut -f2 | head -4 | paste -sd"|" -)" == "auffällig: In Progress seit 2026-11-20|auffällig: Text über 5000 Zeichen|auffällig: Stand-Abgleich|ältester" ]]'
+ok "auswahl: auffällige zuerst (älteste zuerst), dann das Thema des Tages (hier nur Mail) bis 25, ohne Done und ohne in 14 Tagen Geprüfte" \
+  '[[ "$(ids)" == "A05 A07 A09 A01 A03 A04 A06 A08 A10 A11 A12 A13 A14 A15 A16 A17 A18 A19 A20" ]]'
+ok "auswahl: Gründe „In Progress seit …“, „Text über 5000 Zeichen“, „Stand-Abgleich“, sonst „Thema Mail“" \
+  '[[ "$(aw | cut -f2 | head -4 | paste -sd"|" -)" == "auffällig: In Progress seit 2026-11-20|auffällig: Text über 5000 Zeichen|auffällig: Stand-Abgleich|Thema Mail" ]]'
 ok "auswahl: Gegenprobe A02 (vor 5 Tagen geprüft) fehlt, A03 (vor 14 Tagen) ist dabei" '[[ " $(ids 20) " != *" A02 "* && " $(ids 20) " == *" A03 "* ]]'
 ok "auswahl: ohne Anlagedatum ganz hinten" '[[ "$(ids 20)" == *" A20" ]]'
 ok "auswahl: Spalten angelegt, Status seit, Status, Titel" '[[ "$(aw 1)" == "${P}A05	auffällig: In Progress seit 2026-11-20	2026-11-05	2026-11-20	In Progress	Mail: Eintrag 5" ]]'
 # höchstens 10 auffällige: alle 20 auffällig (Datei) → 10 auffällige, dann 5 ältere ohne Auffälligkeit gibt es nicht mehr → 15 auffällige? nein:
 # Grenze greift auf die auffälligen; die übrigen auffälligen zählen als „älteste“ und füllen auf
 for n in {01..20}; do print -r -- "${P}A$n"; done > $T/auffaellig.txt
-ok "auswahl: höchstens 10 als auffällig, Rest wird mit den ältesten aufgefüllt" \
-  '[[ $(aw | cut -f2 | grep -c "^auffällig") == 10 && $(aw | grep -c .) == 15 ]]'
+ok "auswahl: höchstens 10 als auffällig, Rest kommt mit dem Thema" \
+  '[[ $(aw | cut -f2 | grep -c "^auffällig") == 10 && $(aw | grep -c .) == 19 && $(aw | cut -f2 | grep -c "^Thema Mail$") == 9 ]]'
 : > $T/auffaellig.txt
 ok "auswahl: alles in 14 Tagen geprüft → leere Auswahl" \
   'for n in {01..20}; do print -r -- "${P}A$n	2026-12-14"; done > $T/stand-voll.tsv; cp $N/board-durchgang-stand.tsv $T/stand.alt; cp $T/stand-voll.tsv $N/board-durchgang-stand.tsv; [[ -z "$(aw)" ]]; r=$?; cp $T/stand.alt $N/board-durchgang-stand.tsv; return $r'
+
+# ---------- Thema statt „15 älteste“ (geändert 10.12.2026, director/Maintainer; Fable-Bericht 2026-12-10 Abschnitt d) ----------
+# Gegenprobe: mit der alten Auswahl („die ältesten“) käme K01 (ältester, Betrieb) zuerst; nach Thema kommt das am längsten
+# nicht geprüfte Thema dran, auch wenn seine Einträge jünger sind.
+python3 -I - $T/b3.json <<'PY'
+import json, sys
+def e(k, titel, tag, status="Todo"):
+    return {"id": "PVTI_lAHODEPpks4BoBQwz" + k, "typ": "Bug", "status": status, "title": titel, "body": "x",
+            "createdAt": "2026-%sT10:00:00Z" % tag, "statusSeit": "2026-12-10T10:00:00Z"}
+it = [e("K01", "Betrieb: alt", "10-01"), e("K02", "Ablauf: alt zwei", "10-02"), e("K03", "Mail: neu", "12-01"),
+      e("K04", "Seitenleiste: Kachel", "11-01"), e("K05", "Einstellungen-Kachel: Schein", "11-02"),
+      e("K06", "Today Pane: Wetter", "11-03"), e("K07", "Irgendwas ohne Anfang", "11-04"), e("K08", "Lichtschiene B6", "11-05")]
+json.dump({"items": it}, open(sys.argv[1], "w"))
+PY
+mv $N/board-durchgang-stand.tsv $T/stand.alt2; : > $T/auffaellig.txt
+print -l -- "Betrieb	2026-12-14" "Mail	2026-12-01" "Seitenleiste	2026-12-10" "Kalender	2026-12-12" "Sonstige	2026-12-13" > $N/board-durchgang-themen.tsv
+aw3() { HALO_BD_BOARD=$T/b3.json zsh $S auswahl "$@" }
+ids3() { aw3 "$@" | cut -f1 | sed "s/^$P//" | paste -sd' ' - }
+ok "Thema: das am längsten nicht geprüfte Thema (Mail) kommt dran, nicht die ältesten Einträge (Gegenprobe K01)" '[[ "$(ids3)" == "K03" ]] && [[ "$(aw3 | cut -f2)" == "Thema Mail" ]]'
+print -l -- "Betrieb	2026-12-14" "Mail	2026-12-01" "Kalender	2026-12-12" "Sonstige	2026-12-13" > $N/board-durchgang-themen.tsv
+ok "Thema: nie geprüftes Thema zuerst (Seitenleiste); Einstellungen-Kachel und Lichtschiene gehören dazu" '[[ "$(ids3)" == "K04 K05 K08" ]]'
+ok "Thema: Today Pane ist Kalender, ohne Titelanfang „Sonstige“" '[[ "$(BD_THEMA=Kalender ids3)" == "K06" && "$(BD_THEMA=Sonstige ids3)" == "K07" && "$(BD_THEMA=Betrieb ids3)" == "K01 K02" ]]'
+ok "Thema: mehr fällig als Platz → „Thema Seitenleiste (Teil)“" '[[ "$(aw3 2 | cut -f2 | sort -u)" == "Thema Seitenleiste (Teil)" && $(aw3 2 | grep -c .) == 2 ]]'
+print -r -- "${P}K08	2026-12-14" > $N/board-durchgang-stand.tsv
+ok "Thema: Übersicht „thema“ nennt ALLE offenen Einträge des Themas, auch geprüfte (K08); die Auswahl nicht" \
+  '[[ "$(HALO_BD_BOARD=$T/b3.json zsh $S thema Seitenleiste | cut -f1 | sed "s/^$P//" | paste -sd" " -)" == "K04 K05 K08" && "$(ids3)" == "K04 K05" ]]'
+print -r -- "${P}K06	Abnahme wartet seit über 3 Tagen (abc1234)	Today Pane: Wetter" > $T/auffaellig.txt
+ok "Thema: auffällig aus board-auffaellig.txt (Grund aus Spalte 2) zuerst, dann das Thema" \
+  '[[ "$(ids3)" == "K06 K04 K05" && "$(aw3 | head -1 | cut -f2)" == "auffällig: Stand-Abgleich: Abnahme wartet seit über 3 Tagen (abc1234)" ]]'
+: > $T/auffaellig.txt
+# auswerten: Thema gilt als geprüft nur ganz und mit Ergebnis für jeden Eintrag
+aw3 > $T/aw3.tsv; for i in $(cut -f1 $T/aw3.tsv); do print -r -- "$i	BEHALTEN	-	ok"; done > $T/erg3.txt
+HALO_BD_BOARD=$T/b3.json zsh $S auswerten $T/erg3.txt $T/aw3.tsv > $T/out3.txt 2>&1
+ok "auswerten: ganzes Thema geprüft → Datum in board-durchgang-themen.tsv, Protokoll nennt das Thema" \
+  'grep -q "^Seitenleiste	2026-12-15$" $N/board-durchgang-themen.tsv && grep -q "^Mail	2026-12-01$" $N/board-durchgang-themen.tsv && grep -q "Board-Durchgang 2026-12-15 (Thema Seitenleiste)" $T/out3.txt'
+print -l -- "Betrieb	2026-12-14" "Mail	2026-12-01" "Kalender	2026-12-12" "Sonstige	2026-12-13" > $N/board-durchgang-themen.tsv
+: > $N/board-durchgang-stand.tsv
+aw3 1 > $T/aw3.tsv; for i in $(cut -f1 $T/aw3.tsv); do print -r -- "$i	BEHALTEN	-	ok"; done > $T/erg3.txt
+HALO_BD_BOARD=$T/b3.json zsh $S auswerten $T/erg3.txt $T/aw3.tsv >/dev/null 2>&1
+ok "auswerten: Gegenprobe „(Teil)“ → Thema bleibt ungeprüft (kommt morgen wieder)" '! grep -q "^Seitenleiste" $N/board-durchgang-themen.tsv'
+aw3 > $T/aw3.tsv; print -r -- "$(head -1 $T/aw3.tsv | cut -f1)	BEHALTEN	-	ok" > $T/erg3.txt
+HALO_BD_BOARD=$T/b3.json zsh $S auswerten $T/erg3.txt $T/aw3.tsv >/dev/null 2>&1
+ok "auswerten: Gegenprobe ein Eintrag ohne Ergebnis → Thema bleibt ungeprüft" '! grep -q "^Seitenleiste" $N/board-durchgang-themen.tsv'
+rm -f $N/board-durchgang-themen.tsv $N/board-durchgang-vorschlaege.txt $N/2026-12-15-board-durchgang.md; mv $T/stand.alt2 $N/board-durchgang-stand.tsv
 
 # ---------- auswerten ----------
 git -C $R init -q -b main && git -C $R config user.email t@t && git -C $R config user.name t
@@ -158,12 +202,14 @@ erg=${${${(M)${(f)argv[-1]}:#Ergebnisdatei: /*}[-1]}#Ergebnisdatei: }; erg=${erg
 for i in ${(f)"$(cut -f1 ${aw:-/dev/null})"}; do print -r -- "$i	BEHALTEN	-	geprüft"; done > $erg
 E
 export HALO_TEST_ARGS=$T/args.txt HALO_TEST_NUR=$T/nur.txt
+export BD_ANZAHL=15   # (die Läufe unten rechnen mit 15 je Tag; die Themenauswahl prüft der Abschnitt oben)
 L() { HALO_BD_BOARD=$T/board.json HALO_BD_CLAUDE="zsh $T/claude.zsh" zsh $S lauf $R 2>>$T/err.txt }
 OUT=$(L); RC=$?
 ok "lauf: Exitcode 0, Lauf „ok“ vermerkt, danach nicht mehr fällig" '(( RC == 0 )) && [[ $(cut -f3 $N/board-durchgang.lauf) == ok ]] && ! f luecke'
 ok "lauf: Sonnet mit --model sonnet und Board nur lesend (HALO_BOARD_NUR_LESEN=1)" '[[ $(<$T/args.txt) == *"-p --model sonnet --permission-mode auto"* && $(<$T/nur.txt) == 1 ]]'
 ok "lauf: Auswahldatei und Prüfstand (15 Einträge heute)" '[[ $(grep -c . $N/2026-12-15-board-durchgang-auswahl.tsv) == 15 && $(grep -c "	2026-12-15$" $N/board-durchgang-stand.tsv) == 15 ]]'
 ok "lauf: Auftrag (tests/board-durchgang-auftrag.md) im Prompt" '[[ $(<$T/args.txt) == *"Auftrag „Board-Durchgang“"*"JETZT: Board-Durchgang 2026-12-15 mit sonnet"* ]]'
+ok "lauf: Thema des Tages und Übersicht aller Einträge des Themas im Prompt" '[[ $(<$T/args.txt) == *"Thema des Tages: Mail. Übersicht ALLER offenen Einträge"*"2026-12-15-board-durchgang-thema.tsv"* ]] && (( $(grep -c . $N/2026-12-15-board-durchgang-thema.tsv) == 20 ))'
 ok "lauf: keine Nachricht an neon-board ohne belegtes Schließen" '[[ $OUT != *"AUFTRAG Board-Durchgang"* ]]'
 rm -f $N/board-durchgang.lauf
 OUT=$(HALO_TEST_LEER=1 L); RC=$?

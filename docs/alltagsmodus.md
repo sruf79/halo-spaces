@@ -227,7 +227,9 @@ Rücksetzen hängender Status. Scharf erst nach der Kopie von `tagesroutine.sh` 
 
 **Stand des Baus (14.12.2026, Zweig `pruef/board-durchgang-rest`, Kette 1c).** (a) Stand-Abgleich ohne Claude und
 `board.sh stand` (docs/board.md „Stand-Zeile und Stand-Abgleich ohne Claude“), täglich im Morgenbrief und nach jedem Push über
-den Leitstand; Prüfungen `zsh tests/board_stand_test.zsh`, `zsh tests/board_test.zsh`.
+den Leitstand; Prüfungen `zsh tests/board_stand_test.zsh`, `zsh tests/board_test.zsh`. (b) Board-Durchgang nach Thema statt
+„15 älteste“, auffällige aus `board-auffaellig.txt` zuerst (docs/board.md „Täglicher Board-Durchgang“); Prüfung
+`zsh tests/board_durchgang_test.zsh`.
 
 ## Nachtlauf (`tests/nachtlauf.sh`, Kopie in `~/.config/halo-spaces/`)
 

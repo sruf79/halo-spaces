@@ -12598,7 +12598,12 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 }
 
 /* Pfeil über der Mitte des „+“ (die Erweiterung misst die Lage nach dem
-   Öffnen und setzt --mc-arrow-x) */
+   Öffnen und setzt --mc-arrow-x); bis dahin unsichtbar, sonst springt er von
+   der Vorgabe an seine Stelle */
+#mcNewPopup .mc-pop:not([style*="--mc-arrow-x"])::before {
+  opacity: 0 !important;
+}
+
 #mcNewPopup .mc-pop::before {
   content: "" !important;
   position: absolute !important;

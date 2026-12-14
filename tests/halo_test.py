@@ -10208,6 +10208,23 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Today-Pane: Pfeil des „+“-Popovers über der Mitte des Knopfs (auch am Bildschirmrand), Popover-Fläche mit Haarlinie und Radius 20", new_popup_arrow, results)
 
+    def new_popup_arrow_ruhig():
+        # Pfeil des „+“-Popovers ist erst sichtbar, wenn seine Lage gemessen ist (kein Sprung von der Vorgabe)
+        res = m.js(CAL_CHECK_JS + r"""
+          await toMail(); await pause(800);
+          if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
+          const np = d.getElementById("mcNewPopup"), btn = d.getElementById("mcTodayNew");
+          const box = np.querySelector(".mc-pop"), out = { vorher: csOf(box, "::before").opacity, visibility: d.visibilityState };
+          btn.click();
+          if (!await isOpen(np)) { w.focus(); await until(() => Services.focus.activeWindow == w, 2000); btn.click(); if (!await isOpen(np)) { out.open = false; return out; } }
+          await ruhig(400);
+          out.open = true; out.gesetzt = box.style.getPropertyValue("--mc-arrow-x") != ""; out.nachher = csOf(box, "::before").opacity;
+          await shutPop(np); return out;""")
+        if not res.get("open") and res.get("visibility") == "hidden":
+            return True, f"Testfenster verdeckt – übersprungen {res}"
+        return res["open"] and res["gesetzt"] and res["vorher"] == "0" and res["nachher"] == "1", f"{res}"
+    check("Today-Pane: Pfeil des „+“-Popovers bleibt unsichtbar, bis seine Lage gemessen ist (kein Sprung)", new_popup_arrow_ruhig, results)
+
     def event_dialog():
         # Termin-Dialog: Schrift 13 px (Beschriftungen, Felder, Beschreibung in der Systemschrift), Abstand Beschriftung–Feld;
         # Minimonat im Datumsfeld ohne Heute-Kästchen und fette Lavendel-Wochen; Uhrzeit-Raster ohne Gitter, 13 px, Akzent

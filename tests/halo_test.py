@@ -33001,6 +33001,19 @@ Neu
         return res.get("n", 0) >= 3 and not res.get("diff"), f"{res}"
     check("Suchfelder: Feld und Lupe ohne Hover-Zustand (Toolbar, Mailliste, Kalender, Aufgaben)", search_no_hover, results)
 
+    def search_clear_symbol():
+        # Clear-Symbol (×) der Suchfelder wie Apple Mail: graue Scheibe mit hellem ×, ohne eigene Fläche.
+        # Das Pseudoelement ::-moz-search-clear-button lässt sich weder abfragen noch sperren; darum prüft
+        # die Quelle die Regel samt :hover und :active, das Kreuz der Kapsel-Suche das Symbol
+        css = open(os.path.join(ROOT, "chrome", "userChrome.css"), encoding="utf-8").read()
+        rule = re.search(r"input::-moz-search-clear-button,\s*input::-moz-search-clear-button:hover,\s*input::-moz-search-clear-button:hover:active\s*\{([^}]*)\}", css)
+        body = rule.group(1) if rule else ""
+        sv = open(os.path.join(ROOT, "extension", "api", "suchvorschlag.js"), encoding="utf-8").read()
+        ok = ("clear-field.svg" in body and "background-color: transparent" in body and "opacity: 1" in body
+              and "#mc-caps-clear" in sv and "icons/clear-field.svg" in sv and os.path.exists(os.path.join(ROOT, "extension", "icons", "clear-field.svg")))
+        return ok, f"regel={'ja' if rule else 'nein'}"
+    check("Suchfelder: Clear-Symbol (×) als graue Scheibe mit hellem × wie Apple Mail, ohne eigene Fläche", search_clear_symbol, results)
+
     def space_tips():
         res = m.js('''
           return [...d.querySelectorAll("#spacesToolbar :is(#mailButton, #addressBookButton, #calendarButton, #tasksButton, #chatButton)")].map(b => b.title);''')

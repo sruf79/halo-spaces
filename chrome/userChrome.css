@@ -5428,6 +5428,20 @@ tooltip:not(#itemTooltip) :is(description, label, .tooltip-label) {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05) !important;
 }
 
+/* Clear-Symbol der Suchfelder wie Apple Mail: graue Scheibe mit hellem ×,
+   beim Überfahren und Drücken unverändert (keine eigene Fläche) */
+input::-moz-search-clear-button,
+input::-moz-search-clear-button:hover,
+input::-moz-search-clear-button:hover:active {
+  background-image: url("resource://mailcards/icons/clear-field.svg") !important;
+  background-color: transparent !important;
+  background-size: 16px !important;
+  -moz-context-properties: fill, stroke !important;
+  fill: color-mix(in srgb, currentColor 50%, Field) !important;
+  stroke: Field !important;
+  opacity: 1 !important;
+}
+
 /* Lupe in allen Suchfeldern aller Spaces grau und fein (E27): Thunderbird
    zeichnet sie in Textfarbe mit getönter Fläche, sie wirkte schwarz und fett */
 :is(search-bar, global-search-bar) img,

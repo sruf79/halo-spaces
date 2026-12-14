@@ -292,3 +292,9 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **F4 (Punkt 10):** „Regelvorschläge aller Läufe (Wochenprüfung, Rundgang u. a.) nur noch als Bericht an den director, keine Board-Einträge; Rundgang legt App-Einträge nur über tests/board.sh neu an?“ – „ja“.
 - **F5 (Punkt 24, Sperre):** „Sperre der Sitzungen endet um 00:00?“ – „ja“.
 - **Umsetzung (Deutung des directors):** Regeltexte und Skripte als engineer-Lauf Sonnet am Di 15.12. (nach Stufe 2 und dem Lauf 10:30), Merge nach Grün bis Di 20:00; übrige Angleichungen ohne Regeländerung als Doku-Aufräum-Lauf Mi 16.12. 09:30. Kopien nach `~/.config` nur mit Satz des Maintainers.
+
+## 14.12.2026: Flacker-Prüfungen dürfen auch nachts und in der Tagesroutine repariert werden
+
+- **Wortlaut** (Maintainer 14.12.2026 ca. 14:0x, über den director, Board RAS_o; Frage: „Eine Prüfung, die in 7 Tagen ≥5-mal nur durch Wiederholung grün wurde, zählt als Testzeit-Eintrag und darf trotz App-Filter in Nachtlauf und Tagesroutine repariert werden – freigeben?“): „ja freigeben.“
+- **Inhalt (Deutung des directors):** Ausnahme von „nachts nur App“ (8.12.), eng auf diese Schwelle begrenzt; keine Prüfung wird gelockert („Rot bleibt rot“, Reparatur heißt Ursache beheben).
+- **Umsetzung:** engineer-Lauf Sonnet nach den Läufen vom 15.12. (Zählung der Wiederholungen je Prüfung, Planschritt im Nachtlauf-Auftrag, Tagesroutine, Filter `tests/sparmodus-arbeit.zsh`); Kopien nach `~/.config` nur mit Satz des Maintainers.

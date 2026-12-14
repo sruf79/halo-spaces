@@ -275,3 +275,9 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 
 - **Wortlaut** (Maintainer 13.12.2026 vormittags, über den director): „können wir heute noch PVTI_lAHODEPpks4BoBQwzhQywmk erledigen?“; auf die Frage nach der Opus-Ausnahme: „ja“.
 - **Inhalt:** Die Opus-Ausnahme gilt heute (13.12.2026) für die Board-Einträge O6yfU, O6lHg und Qywmk, für nichts sonst. Qywmk („Mail: Konversation erscheint erst fertig und ohne markierte Mail“) wird heute als engineer-Lauf auf `pruef/qywmk` umgesetzt; Merge nach grüner CI und Abnahme durch den designer.
+
+## 14.12.2026: Stillstands-Wächter und „nie schlafend warten“
+
+- **Wortlaut** (Maintainer 13.12.2026, über den director): „ja“ auf die Frage „Soll ich 1 und 2 bauen lassen?“ (Eintragsdatum 14.12.2026).
+- **Inhalt (Deutung des directors, Auftrag 13.12.2026):** (1) Ein Stillstands-Wächter (`tests/stillstand-waechter.sh`, alle 15 Minuten, ohne Claude) meldet Bauten ohne Fortschritt (Commit, Logzeile oder laufende CI): nach 45 Minuten an neon, nach 90 Minuten zusätzlich an den director, je Stufe einmal; schweigt 23:30–01:15; der Morgenbrief meldet einen ausgefallenen Wächter. (2) In die Auftragsvorlage für Bau-Agenten kommt der Satz: „Auf eigene Prüf- oder CI-Läufe nie schlafend warten (kein Turn-Ende in Erwartung einer Benachrichtigung), sondern selbst in Abständen nachsehen (gh run watch bzw. Schleife mit Abfrage), bis der Lauf fertig ist.“ (`docs/stellen/engineer.md`, `tests/nachtlauf-auftrag.md`).
+- **Stand:** gebaut auf `pruef/stillstand-waechter`, noch nicht eingeschaltet (Einschalten ist Klasse C).

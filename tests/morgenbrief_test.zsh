@@ -652,4 +652,15 @@ pruefe "Sparmodus-Arbeit: Details mit beiden Ergebnisdateien, Kurzfassung bleibt
 rm -f $T/nacht/2026-11-1[56]-sparmodus-ergebnisse.md
 lauf $MO $T/ohne-spar.md >/dev/null
 pruefe "Gegenprobe Sparmodus-Arbeit: ohne Ergebnisdatei keine Zeile und kein Abschnitt" '! grep -q "Sparmodus-Arbeit" $T/ohne-spar.md'
+# Stillstands-Wächter (tests/stillstand-waechter.sh): Marke älter als 45 Minuten = Meldung, frische Marke und fehlende Marke = keine
+MOEP=$(python3 -I -c 'import datetime,sys; print(int(datetime.datetime.fromisoformat(sys.argv[1]).timestamp()))' $MO)
+print $(( MOEP - 3 * 3600 )) > $T/nacht/stillstand-waechter.lauf
+lauf $MO $T/sw1.md >/dev/null
+pruefe "Stillstands-Wächter: Marke 3 Stunden alt wird im Brief gemeldet" 'grep -q "Stillstands-Wächter: letzter Lauf vor 180 Minuten" $T/sw1.md'
+print $(( MOEP - 10 * 60 )) > $T/nacht/stillstand-waechter.lauf
+lauf $MO $T/sw2.md >/dev/null
+pruefe "Gegenprobe Stillstands-Wächter: Marke 10 Minuten alt, keine Meldung" '! grep -q "Stillstands-Wächter" $T/sw2.md'
+rm -f $T/nacht/stillstand-waechter.lauf
+lauf $MO $T/sw3.md >/dev/null
+pruefe "Gegenprobe Stillstands-Wächter: ohne Marke (nie gelaufen) keine Meldung" '! grep -q "Stillstands-Wächter" $T/sw3.md'
 exit $FEHLER

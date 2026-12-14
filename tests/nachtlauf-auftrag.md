@@ -763,6 +763,9 @@ Stand: Ablauf wie bisher.
       Nach dem Start eines Wartebefehls im Hintergrund einmal prüfen, dass er
       läuft und etwas ausgibt. Endet er ohne Ergebnis, einmal neu starten und
       im Bericht nennen (Fable 6.12.2026).
+      Auf eigene Prüf- oder CI-Läufe nie schlafend warten (kein Turn-Ende in Erwartung einer Benachrichtigung), sondern
+      selbst in Abständen nachsehen (gh run watch bzw. Schleife mit Abfrage), bis der Lauf fertig ist (Maintainer
+      13.12.2026; der Stillstands-Wächter meldet Bauten ohne Fortschritt).
    b) Grün (Push-Lauf und Windows-Lauf, je Exitcode 0): Versionshinweise im README.md (eigener Commit, nur
       README.md – zählt nicht als neuer Stand; steht oben schon ein Abschnitt „What's new in …“ für eine Version
       ohne Tag – nie veröffentlicht, z. B. ein abgebrochenes Zwischen-Release –, dessen Punkte in den Abschnitt

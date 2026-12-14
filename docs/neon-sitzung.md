@@ -44,7 +44,7 @@ trägt jede erfolgreiche Zustellung ein). Die Skripte auf neon lösen den Namen 
 `sitzung_finden <Name>` (`tests/sitzung-finden.zsh`, geladen von `lauf-hilfen.zsh`) auf: gleicher Name,
 sonst alle Wörter enthalten, für `neon-board` der Arbeitsordner; `push()` ruft Claude nur bei einem
 Treffer auf und schreibt sonst `PUSH-FEHLER` (Empfangssitzung: `HALO_PUSH_SITZUNG`,
-Standard `github.comm.routine`). Zusätzlich setzt `mac-remote-control.sh` den lokalen Namen fest
+Standard `comms`). Zusätzlich setzt `mac-remote-control.sh` den lokalen Namen fest
 (`CLAUDE_CODE_SESSION_NAME`, `tests/MAC-MINI.md` Abschnitt 12); die Suche bleibt als Netz.
 
 **neon schlank halten** (Entscheidung des Maintainers vom 6.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`:

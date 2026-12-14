@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Vorlage (docs/testrechner.md „Stillstands-Wächter“): alle 15 Minuten, ohne Claude (nur bei einer Meldung ruft an_neon
+     Haiku auf). Nur lesend. Nicht geladen; Einschalten nur mit Klasse-C-Satz des Maintainers (Skript und lauf-hilfen.zsh
+     nach ~/.config/halo-spaces kopieren, plist nach ~/Library/LaunchAgents, launchctl bootstrap). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>at.halo-spaces.stillstand-waechter</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/zsh</string><string>/Users/neosky.cat/.config/halo-spaces/stillstand-waechter.sh</string></array>
+  <key>StartInterval</key><integer>900</integer>
+  <key>RunAtLoad</key><false/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>/Users/neosky.cat/Library/Logs/halo-stillstand-waechter.log</string>
+  <key>StandardErrorPath</key><string>/Users/neosky.cat/Library/Logs/halo-stillstand-waechter.log</string>
+</dict>
+</plist>

@@ -39,10 +39,73 @@ VORRANG=${HALO_VORRANG:-$NACHT/vorrang.txt}
 ERLEDIGT=${HALO_BA_ERLEDIGT:-$NACHT/vorrang-erledigt.txt}
 TEIL='teilweise|Rest:|Teil-Fix|zurückgenommen|vorerst|nicht erledigt|noch nicht'
 
+# Vorrang-Zeilen entfernen (gemeinsam für (b) und die Sparlauf-Ergänzung): Sicherung, an vorrang-erledigt.txt anhängen
+# (<Datum><TAB><Zeile>[<TAB><Vermerk>]), dann atomar aus vorrang.txt; Änderungszeit bleibt (sie zeigt, wann der director sortierte)
+vorrang_entfernen() {   # <Vermerk oder leer> <Zeile> [<Zeile> …]
+  local vm=$1 z e; shift
+  (( $# )) || return 0
+  cp -p $VORRANG $VORRANG.sicherung
+  for z in "$@"; do
+    e="$HEUTE"$'\t'"$z"${vm:+$'\t'"$vm"}
+    grep -qxF -- $e $ERLEDIGT 2>/dev/null || print -r -- $e >> $ERLEDIGT
+  done
+  local -a bleibt; local x
+  while IFS= read -r x || [[ -n $x ]]; do (( ${@[(Ie)$x]} )) || bleibt+=("$x"); done < $VORRANG
+  print -r -- ${(F)bleibt} > $VORRANG.neu && touch -r $VORRANG $VORRANG.neu && mv $VORRANG.neu $VORRANG
+}
+
 # --- nach Übergabe der Meldung: „neu“ wird „gemeldet“ ---
 if [[ $1 == --zugestellt ]]; then
   [[ -r $DONE ]] || exit 0
   awk -F'\t' -v OFS='\t' '/^#/ {print; next} $5 == "neu" {$5 = "gemeldet"} {print}' $DONE > $DONE.neu && mv $DONE.neu $DONE
+  exit 0
+fi
+
+# --- Sparlauf-Ergänzung (Termin 10.12.2026 Punkt 3, director/Maintainer: „IN tests/board-abgleich.zsh, gleicher Lauf“; Fable-Bericht
+# 2026-12-10 g4) ---
+#   board-abgleich.zsh spar <Kennung> <erledigt|wartet|teilweise|offen> <Beleg …>
+# Die Sparmodus-Runde der Tagesroutine hat einen Eintrag der Vorrang-Liste geprüft (Ergebniszeile „vorrang <Kennung> <Befund>
+# <Beleg>“, tests/tagesroutine.sh ruft dies auf). erledigt (Fix auf main, Prüfung grün; Beleg muss einen Commit auf main nennen)
+# oder wartet (z. B. auf Melder oder Maintainer; Beleg = Grund): Zeile aus vorrang.txt (nach vorrang-erledigt.txt mit Vermerk)
+# und eine Zeile für den Morgenbrief. teilweise: Zeile bleibt, Morgenbrief-Zeile „Vorrang-Zeile neu fassen“ (Fable: O2ZFA).
+# offen oder erledigt ohne Commit auf main: Zeile bleibt (bei erledigt mit Morgenbrief-Zeile, warum). Das Board fasst dies nie an.
+# Morgenbrief-Zeilen: ~/halo-nacht/vorrang-befunde.txt (HALO_BA_BEFUNDE): <Datum><TAB><id><TAB><Befund><TAB><Beleg><TAB>
+# Zeile entfernt|Zeile bleibt<TAB>neu|gemeldet; „--befunde-gemeldet“ (Morgenbrief, nach dem Bericht) macht „neu“ zu „gemeldet“.
+BEFUNDE=${HALO_BA_BEFUNDE:-$NACHT/vorrang-befunde.txt}
+if [[ $1 == --befunde-gemeldet ]]; then
+  [[ -r $BEFUNDE ]] || exit 0
+  awk -F'\t' -v OFS='\t' '$6 == "neu" {$6 = "gemeldet"} {print}' $BEFUNDE > $BEFUNDE.neu && mv $BEFUNDE.neu $BEFUNDE
+  exit 0
+fi
+if [[ $1 == spar ]]; then
+  kenn=$2 befund=$3; shift 3 2>/dev/null; beleg="${${*//$'\t'/ }:-}"
+  [[ -n $kenn && $befund == (erledigt|wartet|teilweise|offen) ]] \
+    || { print -u2 "Aufruf: ${0:t} spar <Kennung> <erledigt|wartet|teilweise|offen> <Beleg …>"; exit 2 }
+  [[ $befund == offen ]] && { print "PROTOKOLL: Vorrang-Befund $kenn: offen, Zeile bleibt"; exit 0 }
+  treffer=()
+  [[ -r $VORRANG ]] && while IFS= read -r z || [[ -n $z ]]; do
+    [[ $z == PVTI_* ]] || continue
+    i=${z%%[[:space:]]*}
+    [[ $i == $kenn || ( ${#kenn} -ge 5 && $i == *$kenn ) ]] && treffer+=("$z")
+  done < $VORRANG
+  if (( $#treffer != 1 )); then print "PROTOKOLL: Vorrang-Befund $kenn ($befund): ${#treffer} passende Zeilen in vorrang.txt, nichts geändert"; exit 0; fi
+  z=$treffer[1] id=${treffer[1]%%[[:space:]]*}
+  raus=0 grund=
+  case $befund in
+    (erledigt)
+      MAIN=main; git -C $REPO rev-parse -q --verify origin/main >/dev/null 2>&1 && MAIN=origin/main
+      ok=0
+      for h in ${(M)${=beleg//[^0-9a-f]/ }:#[0-9a-f](#c7,40)}; do
+        git -C $REPO rev-parse -q --verify "$h^{commit}" >/dev/null 2>&1 && git -C $REPO merge-base --is-ancestor $h $MAIN 2>/dev/null && { ok=1; break }
+      done
+      if (( ok )); then raus=1; else grund="Beleg nennt keinen Commit auf main"; fi ;;
+    (wartet) [[ -n ${beleg//[[:space:]]/} ]] && raus=1 || grund="ohne Grund" ;;
+    (teilweise) grund="Vorrang-Zeile neu fassen (nennt Erledigtes)" ;;
+  esac
+  (( raus )) && vorrang_entfernen "spar $befund: $beleg" "$z"
+  st="Zeile bleibt"; (( raus )) && st="Zeile entfernt"
+  mkdir -p ${BEFUNDE:h} && print -r -- "$HEUTE"$'\t'"$id"$'\t'"$befund"$'\t'"${beleg:--}${grund:+ ($grund)}"$'\t'"$st"$'\t'"neu" >> $BEFUNDE
+  print "PROTOKOLL: Vorrang-Befund $id: $befund, $st${grund:+ ($grund)}"
   exit 0
 fi
 
@@ -156,12 +219,7 @@ if [[ -r $VORRANG ]]; then
     if [[ $z == PVTI_* ]] && [[ $(status_von ${z%%[[:space:]]*}) == Done ]]; then weg+=$z; else behalten+=$z; fi
   done < $VORRANG
   if (( $#weg )); then
-    cp -p $VORRANG $VORRANG.sicherung
-    for z in $weg; do
-      e="$HEUTE"$'\t'"$z"
-      grep -qxF -- $e $ERLEDIGT 2>/dev/null || print -r -- $e >> $ERLEDIGT
-    done
-    print -r -- ${(F)behalten} > $VORRANG.neu && touch -r $VORRANG $VORRANG.neu && mv $VORRANG.neu $VORRANG
+    vorrang_entfernen "" "${weg[@]}"
     verschoben=$#weg
   fi
   rest=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' -e '^[[:space:]]*spar:' $VORRANG | wc -l | tr -d ' ')

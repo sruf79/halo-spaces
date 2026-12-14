@@ -1,7 +1,7 @@
 # Dauerhafte Sitzungen automatisch leeren
 
-Stand 30.11.2026: gebaut und an einer Wegwerf-Sitzung belegt, am 4.12.2026 nachgebessert, **noch nicht eingeschaltet**. Bis zum
-Einschalten gilt weiter „`/clear` von Hand“ (`docs/neon-sitzung.md`). Wunsch des Maintainers vom
+Stand 30.11.2026: gebaut und an einer Wegwerf-Sitzung belegt, am 4.12.2026 nachgebessert, **scharf seit 12.12.2026** (täglich 00:00 bis 01:15, Maintainer 12.12.2026 „ja“,
+`ENTSCHEIDUNGEN.md`); der Einschaltplan unten ist erledigt und bleibt als Verlauf stehen. Wunsch des Maintainers vom
 20.11.2026: „ich brauche eine lösung für clear welche automatisch und ohne mein handeln funktioniert“;
 ein Neustart des Mac ist keine Option. Am 30.11.2026 vorgezogen: „Bitte fable den task mit dem
 automatischen clear für jede session so bald wie möglich zu erledigen und einzubauen“. Alles Weitere
@@ -100,7 +100,7 @@ ihres Ordners (Rolle, Stellenkarte, Gedächtnis-Datei), das Claude nach `/clear`
 Sitzung zugesagt, aber nirgends notiert hat, ist nach dem Leeren weg. Deshalb zählt die Regel
 „Aufträge in die Stand-Datei“ dann noch mehr.
 
-## Einschaltplan (Klasse C, nur mit Satz des Maintainers direkt in neon)
+## Einschaltplan (erledigt, scharf seit 12.12.2026; Klasse C, nur mit Satz des Maintainers direkt in neon)
 
 Der Plan ändert den Programmaufruf der Dienste der dauerhaften Sitzungen, startet sie je einmal neu und
 legt einen neuen Dienst an. Das ist Klasse C (`docs/dauerfreigaben.md`).

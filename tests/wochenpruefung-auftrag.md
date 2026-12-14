@@ -257,7 +257,7 @@ Anlegen:
   gh project item-edit --project-id PVT_kwHODEPpks4BoBQw --id <id> --field-id PVTSSF_lAHODEPpks4BoBQwzhmjN8Y --single-select-option-id <ff678ae2 Bug | 39bb4253 Feature>
   gh project item-edit --project-id PVT_kwHODEPpks4BoBQw --id <id> --field-id PVTSSF_lAHODEPpks4BoBQwzhmjN5E --single-select-option-id 2327eecc
 Vorher im Board nachsehen, ob es die Empfehlung schon gibt (dann ergänzen, nicht doppelt
-anlegen). Eine ablehnte oder zurückgestellte Empfehlung nicht erneut stellen, solange sich die
+anlegen). Eine abgelehnte oder zurückgestellte Empfehlung nicht erneut stellen, solange sich die
 Zahlen nicht geändert haben. Inhalte der Aufgabenliste nie in Commits.
 
 **Verlauf der freigegebenen Änderungen:** ~/halo-aufgaben/ablauf-aenderungen.json bleibt; setzt

@@ -367,7 +367,7 @@ Benutzen:
 3. Im Gespräch mit dem Agenten nur den Namen nennen („Bild: kalender-woche-raster“).
 
 **Apple-Vorlagen** (Screenshots von Apple Mail, Kalender, Kontakte … für
-Vergleiche, `AGENTS.md` „Apple-Vorlagen“) schickt man mit demselben Befehl,
+Vergleiche, `docs/board.md` „Apple-Vorlagen“) schickt man mit demselben Befehl,
 nur mit Vorsatz `apple-`: `halobild apple-mail-kontextmenue-mailliste`. Die
 Datei landet zunächst im Eingang; `tests/bilder-eingang.zsh` verschiebt
 Bilder mit dem Vorsatz nach `~/halo-aufgaben/apple/` (ohne Vorsatz) und

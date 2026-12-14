@@ -1,8 +1,8 @@
 Unbeaufsichtigter Design-Rundgang halo.spaces auf neon (gestartet von
 tests/rundgang-woche.sh, samstags 22:15; Entscheidung des Maintainers vom
 5.11.2026). Niemand sieht zu, niemand antwortet auf Rückfragen. AGENTS.md
-gilt vollständig (besonders „Konventionen“, „Aufgabenliste“ und
-„Apple-Vorlagen“); Abweichungen und Ergänzungen stehen hier. Ziel:
+gilt vollständig (besonders „Konventionen“ und „Aufgabenliste“, dazu
+`docs/board.md` „Apple-Vorlagen“); Abweichungen und Ergänzungen stehen hier. Ziel:
 Rückschritte und neue Ausreißer bei Popups, Panels, Dialogen, Knöpfen,
 Suchfeldern, Symbolen und im Dunkelmodus finden, die halo_test.py nicht sieht.
 

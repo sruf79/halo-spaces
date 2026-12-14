@@ -31,7 +31,8 @@ git init -q -b main $T/r; git -C $T/r commit -q --allow-empty -m "Start"
 git -C $T/r branch pruef/x; git -C $T/r branch pruef/y
 
 # Mittag Wiener Zeit als Bezug (Epoche), alle Zeiten davon abhängig
-J0=$(TZ=Europe/Vienna date -j -f '%Y-%m-%d %H:%M' '2026-12-14 12:00' +%s)
+# Sekunden ausdrücklich :00: BSD date -j füllt sie sonst aus der echten Uhr (Ursache des Flackerns, 14.12.2026)
+J0=$(TZ=Europe/Vienna date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-14 12:00:00' +%s)
 min() { print $(( J0 + $1 * 60 )) }   # Epoche für „Minuten nach 12:00“ (negativ erlaubt)
 
 bau_eintragen() {   # <Start-Minute> <id> <Titel> <Zweig>: Kette „PID des Tests“ (der erste Eintrag wird übersprungen, wie board.sh)
@@ -111,7 +112,7 @@ rm $T/melden-geht-nicht; lauf 65 >/dev/null
 pruefe "Meldeweg wieder da: die Meldung kommt beim nächsten Lauf (genau einmal)" '[[ $(zahl "^neon") == 1 ]]'
 
 # --- (d) Schweigefenster 23:30–01:15 ---
-nacht() { print $(( ($(TZ=Europe/Vienna date -j -f "%Y-%m-%d %H:%M" "$1" +%s) - J0) / 60 )) }
+nacht() { print $(( ($(TZ=Europe/Vienna date -j -f "%Y-%m-%d %H:%M:%S" "$1:00" +%s) - J0) / 60 )) }
 neu; bau_eintragen $(( $(nacht '2026-12-14 20:00') )) A7 "Mail: Nacht" pruef/y
 lauf $(nacht '2026-12-14 23:29') >/dev/null
 pruefe "23:29: noch kein Schweigefenster, Meldung kommt" '[[ $(zahl "^neon") == 1 ]]'

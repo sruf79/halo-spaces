@@ -32878,6 +32878,68 @@ Neu
         return ok, f"{res}"
     check("Einstellungen: Konten und Add-on-Bereiche als Unterpunkte in der Seitenleiste statt zweiter grauer Leiste, Klick wählt, erneuter Klick auf die Kategorie klappt sie zu und auf, Konto hinzufügen öffnet das Menü (24-px-Zeilen), „Plugins“ nur mit Plugins", pref_embedded_subnav, results)
 
+    def pref_subnav_many_accounts():
+        # Windows (Board RH79c): mit echten Konten (zwei Mailkonten, ein IRC-Konto) blieb die Liste unter „Account
+        # Settings“ leer, nur der Abstand zu „Appearance“ wuchs. Nachgestellt wie dort: Konten mit Identität und ein
+        # Chatkonto, zweites Mailkonto gewählt; jede Zeile des Kontenbaums steht als Unterpunkt da, kein Lesefehler
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { IMServices } = ChromeUtils.importESModule("resource:///modules/IMServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const made = [], out = { os: Services.appinfo.OS };
+          let im = null;
+          try {
+            for (const n of ["Halo Google", "Halo iCloud"]) {
+              const srv = MailServices.accounts.createIncomingServer("halo", n.replace(/ /g, "-").toLowerCase() + ".invalid", "none");
+              srv.prettyName = n;
+              const acc = MailServices.accounts.createAccount(); acc.incomingServer = srv;
+              const id = MailServices.accounts.createIdentity(); id.email = `halo@${n.split(" ")[1].toLowerCase()}.invalid`; id.fullName = n;
+              acc.addIdentity(id); made.push(acc);
+            }
+            // Chatkonto wie Thunderbirds Assistent (imAccountWizard.js), ohne Verbindung
+            try {
+              if (!IMServices.core.initialized) IMServices.core.init();
+              im = IMServices.accounts.createAccount("halo-subnav@127.0.0.1", "prpl-irc");
+              im.autoLogin = false; im.save();
+              const isrv = MailServices.accounts.createIncomingServer("halo-subnav@127.0.0.1", "prpl-irc", "im");
+              isrv.wrappedJSObject.imAccount = im;
+              const iacc = MailServices.accounts.createAccount(); isrv.valid = false; iacc.incomingServer = isrv; isrv.valid = true;
+              MailServices.accounts.notifyServerLoaded(isrv); made.push(iacc);
+            } catch (e) { out.imError = String(e); }
+            await ruhig(300);
+        """ + PREFS_OPEN_JS + r"""
+            await pick("paneMcAccounts", 1500);
+            const acc = await until(() => page("about:accountsettings"), 8000), fd = acc?.contentDocument;
+            const tree = fd?.getElementById("accounttree");
+            const top = () => [...(tree?.querySelectorAll(":scope > li") || [])].map(li => li.querySelector(":scope > .container .name")?.textContent.trim() || li.title || "");
+            const list = () => [...pd.querySelectorAll("#mcSub-paneMcAccounts .mc-subcat")].map(e => [+e.getAttribute("level"), e.textContent, e.hasAttribute("current")]);
+            await until(() => list().filter(e => e[0] == 1).length >= top().length + 1 && top().length >= 4, 10000);
+            // zweites Mailkonto wählen (wie im Bild: ein Mailkonto statt „Local Folders“ gewählt)
+            [...pd.querySelectorAll("#mcSub-paneMcAccounts .mc-subcat[level='1']")].find(e => e.textContent == "Halo iCloud")?.click();
+            await until(() => list().some(e => e[1] == "Halo iCloud" && e[2]), 5000); await ruhig(500);
+            const subs = pd.getElementById("mcSub-paneMcAccounts");
+            Object.assign(out, { top: top(), list: list(), hidden: subs?.hidden, error: subs?.getAttribute("mc-subnav-error"),
+                                 height: Math.round(subs?.getBoundingClientRect().height || 0),
+                                 rowsHeight: [...(subs?.children || [])].reduce((s, e) => s + Math.round(e.getBoundingClientRect().height), 0),
+                                 hasCurrent: pd.getElementById("mcCat-paneMcAccounts")?.classList.contains("mc-has-current") });
+            tm.closeTab(tm.currentTabInfo); await ruhig(400);
+          } finally {
+            for (const a of made) { try { MailServices.accounts.removeAccount(a, true); } catch {} }
+            if (im) { try { IMServices.accounts.deleteAccount(im.id); } catch {} }
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        lvl1 = [e[1] for e in res.get("list") or [] if e[0] == 1]
+        top = res.get("top") or []
+        cur = [e for e in res.get("list") or [] if e[2]]
+        ok = (not res.get("imError") and len(top) >= 5 and lvl1[:len(top)] and sorted(lvl1[:len(top)]) == sorted(top)
+              and len(lvl1) == len(top) + 1 and lvl1[-1].endswith("…")
+              and any(e[0] == 2 for e in res.get("list") or []) and cur == [[1, "Halo iCloud", True]]
+              and not res.get("hidden") and not res.get("error") and res.get("height", 0) >= res.get("rowsHeight", 1) > 0
+              and res.get("hasCurrent") is True)
+        return ok, f"{res}"
+    check("Einstellungen: Account Settings mit mehreren Mailkonten und Chatkonto zeigt jede Zeile des Kontenbaums als Unterpunkt, gewähltes Konto mit seinen Seiten, kein Lesefehler (Windows, leere Liste)", pref_subnav_many_accounts, results)
+
     def pref_subnav_released():
         # Unterpunkte (Konten, Add-ons) beobachten mail.accountmanager.accounts; beim Schließen des Einstellungs-Tabs
         # verwirft Thunderbird nur das Fenster, die Restorer laufen nicht – der Beobachter blieb angemeldet und hielt die

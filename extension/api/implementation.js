@@ -8078,12 +8078,33 @@ function accountReorder(container, rowOf, keyOf, targetKeyOf = keyOf) {
 function attachSubnav(list, browserEl, src) {
   const read = SUBNAV[src];
   const cdoc = list.ownerDocument;
-  let observed = null, timer = 0;
+  let observed = null, timer = 0, retries = 0;
   const mo = new cdoc.defaultView.MutationObserver(() => schedule());
   const render = () => {
     timer = 0;
+    if (done) {
+      return;
+    }
     const d = browserEl.contentDocument;
-    const nav = d && read(d);
+    // Ein Fehler beim Lesen der Seite ließ die Liste bisher für immer leer (nur
+    // der Abstand unter der Kategorie blieb, Windows): ins Fehlerprotokoll und
+    // am Behälter vermerken, dann wie bei einer noch nicht fertigen Seite weiter
+    let nav = null;
+    try {
+      nav = d && read(d);
+      list.removeAttribute("mc-subnav-error");
+    } catch (e) {
+      log("subnav read error", src, e);
+      list.setAttribute("mc-subnav-error", String(e?.message || e).slice(0, 200));
+    }
+    // Seite geladen, aber (noch) nichts zu lesen: ohne Beobachter käme sonst nur
+    // ein späteres Laden oder Auswählen wieder hierher – kurz nachsehen
+    if (!nav?.entries?.length && d?.readyState == "complete" && d.URL != "about:blank" && retries < 20) {
+      retries++;
+      cdoc.defaultView?.setTimeout(schedule, 250);
+    } else if (nav?.entries?.length) {
+      retries = 0;
+    }
     if (nav && nav.watch != observed) {
       mo.disconnect();
       // Inhalt, Übersetzung, Auswahl (Klasse/hidden) und neu aufgebaute Konten

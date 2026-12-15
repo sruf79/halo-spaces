@@ -7856,6 +7856,26 @@ function embedPage(host, src) {
   browserEl.setAttribute("src", src);
   browserEl.hidden = true;
   if (src == "about:addons") {
+    // Die eingebettete Seite nicht als offene Add-on-Verwaltung melden: Thunderbirds openAddonsMgr sucht sie per
+    // „EM-ping“, lud die Ansicht dann unsichtbar hier und scheiterte beim Wechsel in ihren (nicht vorhandenen) Tab –
+    // „Add-ons and Themes“ öffnete nichts, solange die Einstellungen mit Add-ons offen waren. So öffnet es einen
+    // eigenen Tab. Die Seite meldet sich beim Start an (gViewController.initialize), deshalb gleich danach abmelden
+    const quiet = () => {
+      const vc = browserEl.contentWindow?.gViewController;
+      if (!vc || vc.__mcQuiet) {
+        return;
+      }
+      vc.__mcQuiet = true;
+      const observe = vc.observe;
+      vc.observe = function (subject, topic, data) {
+        if (topic != "EM-ping") {
+          return observe.call(this, subject, topic, data);
+        }
+        return undefined;
+      };
+    };
+    browserEl.addEventListener("DOMContentLoaded", quiet, true);
+    browserEl.addEventListener("load", quiet, true);
     // ohne frühere Wahl die Liste der Erweiterungen statt der Empfehlungen (lädt aus dem Netz)
     const onLoad = () => {
       const aw = browserEl.contentWindow;

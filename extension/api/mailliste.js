@@ -631,7 +631,9 @@ class EnhancerMailliste {
     // zwei Zeilen, Größe darunter): dessen Aufruf bei „MsgLoaded“ erreicht
     // dieses Fenster nicht, ohne ihn blieb Thunderbirds Zeile (Name einzeilig
     // in eigener Schrift, Größe rechts, kein Knopf)
+    // (ebenso der Zoom der Mailansicht ohne Neuumbruch, Stufe wie im Hauptfenster)
     const decorate = () => {
+      applyMailZoom(mwin.document);
       decorateAttachments(mwin.document);
       decorateInvitation(mwin.document);
       decorateCode(mwin.document);

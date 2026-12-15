@@ -21758,6 +21758,59 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Leseansicht: breiter Newsletter auf die Lesebreite verkleinert, schmale Mail unverändert", wide_newsletter, results)
 
+    def mail_zoom():
+        # Zoom der Mailansicht wie Apple Mail (Board OXJXw, Soll des designers 15.12.2026): Text und Grafiken wachsen im
+        # selben Verhältnis ohne Neuumbruch (vorher blieb eine Grafik mit Breite 100 % gleich groß, weil die Mail auf die
+        # geschrumpfte Breite neu umbrach), breiter als die Ansicht → waagrecht scrollen; Kopf bleibt unverändert; die
+        # Stufe gilt für die nächste Mail, bis ⌘0; Pinch (MozMagnifyGesture) zoomt stufenlos
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Zoom")) { root.createSubfolder("Zoom", null); await bis(() => root.containsChildNamed("Zoom"), "Ordner Zoom angelegt", 4000); }
+          const f = root.getChildNamed("Zoom"); const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && (a3.gDBView?.rowCount > 0 || !f.getTotalMessages(false)), "Ordner Zoom angezeigt", 5000); await ruhig(800);
+          const find = s => { for (let i = 0; i < a3.gDBView.rowCount; i++) if (a3.gDBView.getMsgHdrAt(i).subject == s) return i; return -1; };
+          const add = (n, type, body) => lf.addMessage(`From: Halo <h@example.invalid>\r\nSubject: ${n}\r\nDate: Sat, 17 Oct 2026 12:00:00 +0200\r\nMessage-ID: <halo-${n.replace(/ /g, "-")}@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: ${type}; charset=UTF-8\r\n\r\n${body}\r\n\r\n`);
+          if (find("Zoom Grafik") < 0) {
+            add("Zoom Grafik", "text/html", "<html><body><table width='100%' style='max-width:600px'><tr><td><div id='g' style='width:100%;height:120px;background:#c33'></div><p id='t'>Erfundener Newsletter fast nur aus Grafik</p></td></tr></table></body></html>");
+            add("Zoom Text", "text/plain", "Kurze Textmail zum Zoomen");
+            await bis(() => [...f.messages].some(h => h.subject == "Zoom Text"), "Testmails Zoom", 4000); a3.displayFolder(f.URI); await bis(() => find("Zoom Grafik") >= 0 && find("Zoom Text") >= 0, "Zoom-Mails in der Liste", 5000); await ruhig(800);
+          }
+          const md = () => a3.messageBrowser.contentDocument, mp = () => md().getElementById("messagepane");
+          const show = async s => { a3.threadTree.selectedIndex = find(s); await bis(() => a3.messageBrowser.contentWindow.gMessage?.subject == s, "Mail " + s + " geladen", 6000); await ruhig(1200);
+            await until(() => mp()?.contentDocument?.body?.textContent.includes(s == "Zoom Text" ? "Textmail" : "Newsletter")); await ruhig(600); };
+          const zoomOf = () => Math.round((mp().browsingContext.fullZoom || 1) * 100) / 100;
+          const state = () => { const p = mp(), d = p.contentDocument, z = p.browsingContext.fullZoom || 1, g = d.getElementById("g"), sc = d.scrollingElement || d.documentElement;
+            const h = md().getElementById("messageHeader")?.getBoundingClientRect();
+            return { z: zoomOf(), g: g ? Math.round(g.getBoundingClientRect().width * z) : null, scroll: sc.scrollWidth, client: sc.clientWidth,
+                     head: h ? [Math.round(h.top), Math.round(h.height)] : null }; };
+          const setZoom = async z => { mp().browsingContext.fullZoom = z; await ruhig(500); await stabil(() => JSON.stringify(state()), 3000); };
+          const out = {};
+          try {
+            await show("Zoom Grafik"); await setZoom(1);
+            out.z100 = state(); await setZoom(1.5); out.z150 = state(); await setZoom(2); out.z200 = state();
+            // nächste Mail: Stufe bleibt
+            await show("Zoom Text"); out.next = zoomOf();
+            // ⌘0 (100 %), nächste Mail wieder bei 100 %
+            await setZoom(1); await show("Zoom Grafik"); out.reset = zoomOf();
+            // Pinch: +50 % um die Mitte der Ansicht
+            const w = mp().contentWindow, u = w.windowUtils, x = Math.round(w.innerWidth / 2), y = Math.round(w.innerHeight / 2);
+            u.sendSimpleGestureEvent("MozMagnifyGestureStart", x, y, 0, 0, 0);
+            u.sendSimpleGestureEvent("MozMagnifyGestureUpdate", x, y, 0, 25, 0);
+            u.sendSimpleGestureEvent("MozMagnifyGestureUpdate", x, y, 0, 25, 0);
+            u.sendSimpleGestureEvent("MozMagnifyGesture", x, y, 0, 50, 0);
+            await ruhig(500); out.pinch = zoomOf();
+          } finally { await setZoom(1); }
+          return out;""")
+        a, b, c = res.get("z100") or {}, res.get("z150") or {}, res.get("z200") or {}
+        ratio = lambda s: (s.get("g") or 0) / max(1, a.get("g") or 0)
+        ok = bool(a.get("g") and abs(ratio(b) - 1.5) <= 0.05 and abs(ratio(c) - 2) <= 0.06
+                  and a.get("scroll", 0) <= a.get("client", 0) + 1 and c.get("scroll", 0) > c.get("client", 0) + 10
+                  and a.get("head") == b.get("head") == c.get("head")
+                  and res.get("next") == 2 and res.get("reset") == 1 and 1.4 <= (res.get("pinch") or 0) <= 1.6)
+        return ok, f"{res}"
+    check("Mailansicht: Zoom vergrößert Text und Grafiken im selben Verhältnis ohne Neuumbruch (waagrecht scrollbar, Kopf unverändert), Stufe gilt für die nächste Mail bis ⌘0, Pinch zoomt", mail_zoom, results)
+
     def print_style():
         # gedruckte Mail wie Apple Mail: Kopf in Systemschrift, Beschriftungen halbfett grau, Betreff fett, feine Linie
         # darunter, Textmail in Systemschrift (Druckdarstellung über mediumOverride = "print" nachgestellt)

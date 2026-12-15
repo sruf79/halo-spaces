@@ -32,6 +32,11 @@
   --mt-glass-blur: 5px;
   /* Streifen der Scrollleiste am rechten Rand (Griff unter dem Zeiger 7 px, 1 px vom Rand, mit Rand und Schatten) */
   --mt-scroll-strip: 11px;
+  /* Rand links und rechts um jede Mail (Mailtext in Leseansicht, Tab, Fenster
+     und Unterhaltung; Maintainer 4.12.2026 auf Empfehlung des designers,
+     Variante A): hält den Text aus den Schatten der Nachbarbereiche
+     (--mt-area-shadow-w) und bündig mit der Linie über den Anhängen */
+  --mt-mail-rand: 16px;
   /* Schattenkante beim Scrollen (Variante B, Maintainer 23.11.2026): die feste
      Kante (Symbolleiste, Kopf über einer Liste) wirft eine feine Kante und einen
      kurzen Schatten auf den Inhalt, der darunter scrollt; nur gescrollt.
@@ -1567,14 +1572,15 @@ body.layout-vertical #messagePane::after {
   position: relative !important;
 }
 
-/* rechts bleibt der Streifen der Scrollleiste frei: die Leiste des Mailtexts
+/* rechts bleibt der Streifen der Scrollleiste frei (sie steht innerhalb des
+   Rands um die Mail, --mt-mail-rand): die Leiste des Mailtexts
    liegt im Inhalt darunter, Glasrand und Schatten wuschen sonst gescrollt das
    obere Ende des Griffs aus (ganz oben scharf, beim Ziehen an den Anfang ein
    Flackern); in Liste und Unterhaltung zeichnet Thunderbird die Leiste über dem Rand */
 :root:not([mc-conv-card]) #messagepanebox::before {
   position: absolute !important;
   top: var(--mc-pane-top, 0px) !important;
-  inset-inline: 0 var(--mt-scroll-strip) !important;
+  inset-inline: 0 calc(var(--mt-mail-rand) + var(--mt-scroll-strip)) !important;
   background: linear-gradient(to bottom, var(--mt-scroll-shadow)), linear-gradient(to bottom, var(--mc-glass-fill)) !important;
 }
 
@@ -2181,6 +2187,15 @@ body:has(> #accountCentral),
   border: none !important;
 }
 
+/* Rand um die Mail: halo legt links und rechts --mt-mail-rand um den Mailtext,
+   in jeder Breite und jedem Layout, auch in den Karten der Unterhaltung. Die
+   Mail selbst bleibt unverändert (eigener Rand kommt dazu); der Streifen hat
+   die Fläche der Leseansicht, auch neben Mails mit farbigem Hintergrund.
+   Mailkopf und Anhänge laufen weiter über die volle Breite */
+#messagepanebox #messagepane {
+  margin-inline: var(--mt-mail-rand) !important;
+}
+
 #messageHeader {
   background: var(--mt-window) !important;
   border: none !important;
@@ -2326,7 +2341,7 @@ body:has(> #accountCentral),
    unter dem Mailkopf bleibt durchgehend */
 #attachmentView {
   border-top: none !important;
-  background: linear-gradient(var(--mt-separator), var(--mt-separator)) 16px 0 / calc(100% - 32px) var(--mt-hairline) no-repeat,
+  background: linear-gradient(var(--mt-separator), var(--mt-separator)) var(--mt-mail-rand) 0 / calc(100% - 2 * var(--mt-mail-rand)) var(--mt-hairline) no-repeat,
               var(--mt-window) !important;
 }
 

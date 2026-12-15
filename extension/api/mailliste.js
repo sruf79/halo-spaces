@@ -611,6 +611,143 @@ class EnhancerMailliste {
       flag.remove();
       move.remove();
     });
+    this.hookHeaderOverflow(mwin, bar);
+  }
+
+  // Knopfzeile im Fenster einer geöffneten Mail bei Platzmangel wie die
+  // Mail-Toolbar (G10, Board Nwzeo): ganze Gruppen weichen (Reihenfolge
+  // headerPills), „»“ am rechten Ende zeigt ihre Befehle; keine Kapsel wird
+  // abgeschnitten. Nur die Mailansicht des Fensters, nicht die Karten einer
+  // Konversation darin
+  hookHeaderOverflow(mwin, bar) {
+    const doc = mwin.document;
+    if (mwin.frameElement?.id != "messageBrowser" || doc.getElementById("mcHdrOverflowButton")) {
+      return;
+    }
+    const ov = doc.createXULElement("toolbarbutton");
+    ov.id = "mcHdrOverflowButton";
+    ov.className = "toolbarbutton-1 message-header-view-button";
+    ov.setAttribute("tooltiptext", tr("More"));
+    ov.setAttribute("aria-haspopup", "menu");
+    ov.setAttribute("mc-squeezed", "");
+    bar.append(ov);
+    // die erste sichtbare Kapsel rechts rückt an den rechten Rand (userChrome.css, mc-lead)
+    const RIGHT = ["mcHdrPrintButton", "starMessageButton", "mcHdrMoveButton", "mcHdrOverflowButton"];
+    const shown = el => !el.hidden && !el.hasAttribute("mc-squeezed") && mwin.getComputedStyle(el).display != "none";
+    const lead = () => {
+      const first = RIGHT.map(id => doc.getElementById(id)).find(el => el?.parentNode == bar && shown(el));
+      for (const el of bar.querySelectorAll(":scope > [mc-lead]")) {
+        if (el != first) {
+          el.removeAttribute("mc-lead");
+        }
+      }
+      first?.setAttribute("mc-lead", "");
+    };
+    const fits = () => bar.scrollWidth <= bar.clientWidth + 1;
+    const squeeze = () => {
+      if (!bar.isConnected) {
+        return;
+      }
+      for (const el of bar.querySelectorAll(":scope > [mc-squeezed]")) {
+        el.removeAttribute("mc-squeezed");
+      }
+      ov.setAttribute("mc-squeezed", "");
+      lead();
+      if (!bar.clientWidth || fits()) {
+        return;
+      }
+      // in der Reihenfolge der Zeile (CSS order), Knöpfe ohne id bekommen einen Schlüssel
+      const items = [...bar.children].filter(el => el != ov && shown(el)).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+      const byKey = new Map(items.map((el, i) => [el.id || `mc-hdr-${i}`, el]));
+      ov.removeAttribute("mc-squeezed");
+      for (const pill of headerPills([...byKey.keys()])) {
+        for (const key of pill) {
+          byKey.get(key)?.setAttribute("mc-squeezed", "");
+        }
+        lead();
+        if (fits()) {
+          break;
+        }
+      }
+    };
+    let frame = 0;
+    const later = () => {
+      if (!frame) {
+        frame = mwin.requestAnimationFrame(() => {
+          frame = 0;
+          squeeze();
+        });
+      }
+    };
+    // (die Zeile ist so breit wie das Fenster erlaubt, ihr Inhalt ändert ihre Breite nicht: kein Kreislauf)
+    const resize = new mwin.ResizeObserver(later);
+    resize.observe(bar);
+    // Thunderbird blendet Knöpfe je Mail ein und aus, Erweiterungen fügen eigene an
+    const mutation = new mwin.MutationObserver(later);
+    mutation.observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    const browser = mwin.frameElement;
+    browser?.addEventListener("MsgLoaded", later, true);
+
+    // Menü: Befehle der ausgeblendeten Gruppen in der Reihenfolge der Zeile; Knöpfe
+    // mit eigenem Menü (Stern-Pfeil, Ordner) öffnen es an „»“
+    const buttonsOf = el => (el.localName == "toolbaritem"
+      ? [...el.querySelectorAll("toolbarbutton")].filter(b => !b.hidden && mwin.getComputedStyle(b).display != "none")
+      : [el]);
+    const openMenu = () => {
+      doc.getElementById("mcToolbarOverflowMenu")?.remove();
+      const menu = doc.createXULElement("menupopup");
+      menu.id = "mcToolbarOverflowMenu";
+      const order = el => parseInt(mwin.getComputedStyle(el).order) || 0;
+      const gone = [...bar.children].filter(el => el != ov && !el.hidden && el.hasAttribute("mc-squeezed")).sort((a, b) => order(a) - order(b));
+      for (const b of gone.flatMap(buttonsOf)) {
+        const label = (b.getAttribute("label") || b.getAttribute("tooltiptext") || b.getAttribute("aria-label") || b.title || b.textContent || "").trim();
+        const item = doc.createXULElement("menuitem");
+        item.className = "menuitem-iconic";
+        item.setAttribute("label", label || b.id);
+        item.setAttribute("mc-item", b.id || "");
+        if (b.disabled || b.hasAttribute("disabled")) {
+          item.setAttribute("disabled", "true");
+        }
+        const icon = b.querySelector(":scope > .toolbarbutton-icon, :scope > img");
+        const mask = icon ? mwin.getComputedStyle(icon).maskImage : "none";
+        if (mask && mask != "none") {
+          item.style.setProperty("--mc-ov-icon", mask);
+        }
+        const popup = b.getAttribute("type") == "menu" ? b.querySelector(":scope > menupopup") : null;
+        item.addEventListener("command", () => {
+          if (popup) {
+            // erst nach dem Schließen dieses Menüs (sonst schließt es das neue mit)
+            mwin.setTimeout(() => popup.openPopup(ov, "after_end", 0, 2, false, false), 0);
+          } else if (b.localName == "toolbarbutton" && typeof b.doCommand == "function") {
+            b.doCommand();
+          } else {
+            b.click();
+          }
+        });
+        menu.append(item);
+      }
+      (doc.querySelector("popupset") || doc.documentElement).append(menu);
+      ov.setAttribute("open", "true");
+      menu.addEventListener("popuphiding", event => event.target == menu && ov.removeAttribute("open"));
+      menu.addEventListener("popuphidden", event => event.target == menu && menu.remove());
+      menu.openPopup(ov, "after_end", 0, 2, false, false);
+    };
+    ov.addEventListener("command", openMenu);
+    squeeze();
+    this.addWinRestorer(mwin.top, () => {
+      resize.disconnect();
+      mutation.disconnect();
+      browser?.removeEventListener("MsgLoaded", later, true);
+      if (frame) {
+        mwin.cancelAnimationFrame(frame);
+      }
+      ov.remove();
+      doc.getElementById("mcToolbarOverflowMenu")?.remove();
+      for (const el of bar.querySelectorAll(":scope > :is([mc-squeezed], [mc-lead])")) {
+        el.removeAttribute("mc-squeezed");
+        el.removeAttribute("mc-lead");
+      }
+    });
   }
 
   // Fenster einer geöffneten Mail: Klappt der Nutzer die Anhänge per Chevron

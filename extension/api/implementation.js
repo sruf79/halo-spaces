@@ -14044,6 +14044,12 @@ class CardEnhancer {
         const pr = tab.mode.name == "contentTab" && win.getComputedStyle(el).position == "sticky" ? { top: 0, bottom: win.innerHeight }
           : el.parentNode.getBoundingClientRect();
         W = tab.mode.name == "preferencesTab" ? 206 : Math.min(sideMax(el), Services.prefs.getIntPref(WIDTH_PREF, 0) || 206);
+        // nie schmaler als die eingeblendete Leiste mit ihrer Mindestbreite (Kalender: 228 px für den Minikalender);
+        // die schwebende setzt min-width selbst, mit der gemeinsamen Breite darunter schnitt sie den Minikalender
+        // links und rechts ab (Sonntagsspalte am Rand der Leiste)
+        if (!el.classList.contains("mc-float-pane")) {
+          W = Math.max(W, Math.ceil(parseFloat(win.getComputedStyle(el).minWidth)) || 0);
+        }
         const top = Math.max(pr.top, I - off.top);
         const bottom = Math.min(pr.bottom, H - I - off.top);
         if (bottom - top < 50) {

@@ -9378,6 +9378,11 @@ class CardEnhancer {
                 doc.documentElement.setAttribute("mc-standalone", "true");
               }
               if (url.startsWith("about:message") && win.top?.document.documentElement.getAttribute("windowtype") == "mail:messageWindow") {
+                // Knopfzeile in der Zeile der Ampel (userChrome.css, nur Mac); nur die
+                // Mailansicht des Fensters, nicht die Karten einer Konversation darin
+                if (win.frameElement?.id == "messageBrowser") {
+                  doc.documentElement.setAttribute("mc-msgwin", "true");
+                }
                 this.alwaysReplyAll(win);
                 this.hookWindowConversation(win);
                 this.hookWindowAttachments(win);

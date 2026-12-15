@@ -40,3 +40,15 @@ test("Überlauf: geöffnetes Suchfeld braucht Platz für Lupe + Platzhalter, son
   assert.equal(searchLack(120, true, false, 120), 0);
   assert.equal(searchLack(100, true, false, 0), 59);
 });
+
+test("Überlauf: Knopfzeile im Fenster einer Mail – Add-ons zuerst, dann rechts von außen nach innen, Antworten zuletzt, „Mehr“ nie (Board Nwzeo)", () => {
+  const { headerPills } = lade();
+  const ZEILE = ["hdrArchiveButton", "hdrTrashButton", "hdrJunkButton", "hdrReplyToSenderButton", "hdrSmartReplyButton", "hdrForwardButton",
+    "otherActionsButton", "addon-a", "mcHdrPrintButton", "starMessageButton", "mcHdrFlagMenuButton", "mcHdrMoveButton", "mcHdrOverflowButton"];
+  assert.deepEqual(j(headerPills(ZEILE)), [["addon-a"], ["mcHdrMoveButton"], ["starMessageButton", "mcHdrFlagMenuButton"], ["mcHdrPrintButton"],
+    ["hdrArchiveButton", "hdrTrashButton", "hdrJunkButton"], ["hdrReplyToSenderButton", "hdrSmartReplyButton", "hdrForwardButton"]]);
+  // fehlende Knöpfe fallen aus der Gruppe, leere Gruppen entfallen; ohne Knöpfe nichts
+  assert.deepEqual(j(headerPills(["hdrTrashButton", "hdrSmartReplyButton", "otherActionsButton", "addon-a", "addon-b"])),
+    [["addon-b"], ["addon-a"], ["hdrTrashButton"], ["hdrSmartReplyButton"]]);
+  assert.deepEqual(j(headerPills([])), []);
+});

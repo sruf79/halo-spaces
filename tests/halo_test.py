@@ -33848,6 +33848,85 @@ Neu
     check("Nachrichtenfenster: Knöpfe wie im Vorbild (Archivieren, Löschen, Werbung | Antworten, Allen antworten, Weiterleiten | Mehr, Stern); "
           "markiert kein zweiter Stern unter der Uhrzeit", message_window_order, results)
 
+    def message_window_light_line():
+        # Fenster einer geöffneten Mail wie im Vorbild (Board Nwzeo, Soll des Designers 2.12.2026): am Mac kein
+        # Titelstreifen, Ampel mit der Mitte 26 px von oben und von links (Knöpfe 14 px, senkrecht mittig im Element mit
+        # -moz-window-button-box, wie „Verfassen: Ampel (Mac) …“), Mitte aller Kapseln 26 px von oben (±0,5), die erste
+        # Kapsel rechts der Ampel, die freie Fläche der Zeile zieht das Fenster, die Knöpfe nicht, der Mailkopf rückt nach
+        # oben ohne Überlappung. Überall: Kapseln auf einer Linie; schmal weichen ganze Gruppen, „»“ zeigt ihre Befehle,
+        # keine Kapsel ist abgeschnitten; breit ist nichts ausgeblendet
+        res = m.js(MESSAGE_JS + r"""
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          let hdr = null;
+          for (const f of MailServices.accounts.localFoldersServer.rootFolder.descendants) {
+            for (const h of f.messages) if (h.mime2DecodedSubject.includes("Treffen am Donnerstag")) { hdr = h; break; }
+            if (hdr) break; }
+          if (!hdr) return { mail: false };
+          MailUtils.openMessageInNewWindow(hdr);
+          const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          const out = { mac: Services.appinfo.OS == "Darwin" };
+          try {
+            await until(() => mw.document.title.includes("Treffen"), 6000); await ruhig(1500);
+            const r1 = x => Math.round(x * 10) / 10;
+            const measure = async W => {
+              await groesse(W, 700, 1000, { x: mw });
+              const wd = mw.document, br = wd.getElementById("messageBrowser").getBoundingClientRect();
+              const md = wd.getElementById("messageBrowser").contentDocument, mwin = md.defaultView;
+              const bar = md.getElementById("header-view-toolbar"), box = md.getElementById("header-view-toolbox"), b = bar.getBoundingClientRect();
+              const caps = [...bar.children].filter(c => c.getBoundingClientRect().width > 0);
+              const ov = md.getElementById("mcHdrOverflowButton");
+              const o = { msgwin: md.documentElement.hasAttribute("mc-msgwin"),
+                          mids: caps.map(c => { const q = c.getBoundingClientRect(); return r1(br.top + q.top + q.height / 2); }),
+                          first: r1(br.left + Math.min(...caps.map(c => c.getBoundingClientRect().left))),
+                          capsBottom: r1(br.top + Math.max(...caps.map(c => c.getBoundingClientRect().bottom))),
+                          sender: r1(br.top + (md.getElementById("headerSenderToolbarContainer")?.getBoundingClientRect().top ?? -99)),
+                          clipped: caps.filter(c => { const q = c.getBoundingClientRect(); return q.left < b.left - 0.5 || q.right > b.right + 0.5 || q.right > mwin.innerWidth; }).map(c => c.id),
+                          overflow: bar.scrollWidth - bar.clientWidth,
+                          squeezed: [...bar.querySelectorAll(":scope > [mc-squeezed]")].filter(c => c != ov && !c.hidden).map(c => c.id),
+                          ovShown: !!ov && ov.getBoundingClientRect().width > 0,
+                          strip: r1(wd.getElementById("titlebar")?.getBoundingClientRect().height ?? -1),
+                          drag: [mwin.getComputedStyle(box).getPropertyValue("-moz-window-dragging"), caps[0] ? mwin.getComputedStyle(caps[0]).getPropertyValue("-moz-window-dragging") : null] };
+              const bb = wd.querySelector("#titlebar .titlebar-buttonbox");
+              if (bb && bb.getBoundingClientRect().width) { const q = bb.getBoundingClientRect(); o.light = [r1(q.left + 7), r1(q.top + q.height / 2)]; o.lightsEnd = r1(q.left + 14 + 2 * 20); }
+              if (o.ovShown) {
+                const shown = new Promise(r => md.addEventListener("popupshown", e => e.target.id == "mcToolbarOverflowMenu" && r(true)));
+                ov.doCommand();
+                o.menuOpen = await Promise.race([shown, takt(2000).then(() => false)]);
+                const menu = md.getElementById("mcToolbarOverflowMenu");
+                o.menuItems = menu ? [...menu.children].map(i => i.getAttribute("mc-item")) : [];
+                menu?.hidePopup(); await ruhig(300);
+              }
+              return o; };
+            out.wide = await measure(1000);
+            out.narrow = await measure(480);
+          } finally { mw.close(); }
+          await ruhig(300);
+          return out;""")
+        if res.get("mail") is False:
+            return False, "Testmail fehlt"
+        bad = []
+        for k in ("wide", "narrow"):
+            o = res.get(k) or {}
+            mids = o.get("mids") or []
+            if not (o.get("msgwin") and mids and max(mids) - min(mids) <= 0.5 and not o.get("clipped") and o.get("overflow", 9) <= 1
+                    and o.get("capsBottom", 999) <= o.get("sender", -1)):
+                bad.append(f"{k}: Linie/Schnitt/Kopf {o}")
+            if res.get("mac"):
+                lt = o.get("light") or [0, 0]
+                if not (all(abs(x - 26) <= 0.5 for x in mids) and abs(lt[0] - 26) <= 0.5 and abs(lt[1] - 26) <= 0.5
+                        and o.get("first", 0) >= o.get("lightsEnd", 999) + 6 and o.get("strip", 9) <= 0.5
+                        and o.get("sender", 999) <= 26 + 19 + 18 + 2 and o.get("drag") == ["drag", "no-drag"]):
+                    bad.append(f"{k}: Mac {o}")
+        w, n = res.get("wide") or {}, res.get("narrow") or {}
+        if w.get("squeezed") or w.get("ovShown"):
+            bad.append(f"breit ausgeblendet: {w}")
+        if not (n.get("squeezed") and n.get("ovShown") and n.get("menuOpen") and len(n.get("menuItems") or []) >= len(n.get("squeezed"))):
+            bad.append(f"schmal ohne Überlauf: {n}")
+        return not bad, "; ".join(bad) or f"{res}"
+    check("Nachrichtenfenster: Knopfzeile auf der Ampel-Linie (Mac: Ampel und Kapseln mit der Mitte 26 px von oben, Ampel 26 px vom "
+          "linken Rand, kein Titelstreifen, freie Fläche zieht das Fenster, Mailkopf rückt nach oben); schmal weichen ganze Gruppen "
+          "ins Menü „»“, keine Kapsel abgeschnitten", message_window_light_line, results)
+
     def message_window_strength():
         # Knöpfe im Mailkopf einer Mail im eigenen Fenster: im aktiven Fenster bereit und so kräftig wie die Mail-Leiste
         # des Hauptfensters (Symbol in Textfarbe, volle Deckkraft); nur im inaktiven Fenster blasser (wie macOS) –

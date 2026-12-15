@@ -243,6 +243,10 @@
   /* Kapselhöhe der Symbolleisten (Mail, Verfassen) und Kreis unter der Maus */
   --mt-cap-h: 38px;
   --mt-cap-dot-d: 32px;
+  /* Fenster einer geöffneten Mail (Mac): Mitte von Ampel und Kapseln von oben,
+     Anfang der ersten Kapsel (wie --mt-compose-tl-room im Verfassen-Fenster) */
+  --mt-msgwin-mid: 26px;
+  --mt-msgwin-tl-room: 86px;
   /* plastische Kapseln (17.11.2026, Variante B „plastisch, neutral“, in der
      Stärke wie die Kapseln von Apple Mail gemessen): helle Fläche mit leisem
      Verlauf, Lichtkante oben, Kante unten etwa 16 %, an den Seiten ein Hauch,
@@ -3498,8 +3502,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden]) {
   display: flex !important;
   align-items: center !important;
-  height: 38px !important;
-  min-height: 38px !important;
+  height: var(--mt-cap-h, 38px) !important;
+  min-height: var(--mt-cap-h, 38px) !important;
   margin: 0 !important;
   background: linear-gradient(var(--mt-cap-line), var(--mt-cap-line)) left center / 1px var(--mt-cap-line-h) no-repeat, var(--mt-cap-face) !important;
   border: none !important;
@@ -3535,8 +3539,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 
 :root[mc-standalone] #header-view-toolbar :is(toolbarbutton, button) {
   min-width: 39px !important;
-  min-height: 38px !important;
-  height: 38px !important;
+  min-height: var(--mt-cap-h, 38px) !important;
+  height: var(--mt-cap-h, 38px) !important;
   padding: 0 11px !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
   color: var(--mt-text) !important;
@@ -3930,6 +3934,114 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 
 :root[mc-standalone] #dateLabel {
   top: calc(var(--mc-standalone-bar) + 14px) !important;
+}
+
+/* Fenster einer geöffneten Mail wie das Vorbild (Board Nwzeo, Designer
+   2.12.2026): Mac ohne Thunderbirds Titelstreifen, die Knopfzeile liegt in der
+   Zeile der Ampel. Ampel mit der Mitte 26 px von oben und von links, Mitte
+   aller Kapseln 26 px von oben (Zeile 52 px), die erste Kapsel mit demselben
+   Abstand zur Ampel wie im Verfassen-Fenster (--mt-msgwin-tl-room wie
+   --mt-compose-tl-room). Der Mailkopf rückt um den frei gewordenen Streifen nach
+   oben, Abstand Kapsel–Mailkopf bleibt 18 px (--mc-standalone-bar folgt der
+   Kapselhöhe). Die freie Fläche der Zeile zieht das Fenster (Doppelklick wie
+   macOS), die Knöpfe nicht. Windows und Linux: Fensterknöpfe und Titelleiste vom
+   System bzw. von Thunderbird, Knopfzeile wie bisher (wie beim Verfassen-Fenster).
+   mc-msgwin setzt die Erweiterung nur im eigenen Nachrichtenfenster */
+@media (-moz-platform: macos) {
+  :root[windowtype="mail:messageWindow"] #titlebar {
+    min-height: 0 !important;
+    height: 0 !important;
+    block-size: 0 !important;
+    overflow: visible !important;
+    pointer-events: none !important;
+  }
+
+  :root[windowtype="mail:messageWindow"] #mail-toolbox {
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+  }
+
+  /* macOS setzt die Ampel auf das Element mit -moz-window-button-box (Knöpfe
+     14 px, senkrecht mittig): Streifen 2 × 26 px, erste Knopfmitte 26 px vom
+     Rand – wie im Verfassen-Fenster */
+  :root[windowtype="mail:messageWindow"] #titlebar .titlebar-buttonbox-container {
+    position: fixed !important;
+    z-index: 5 !important;
+    top: 0 !important;
+    inset-inline-start: 0 !important;
+    height: calc(var(--mt-msgwin-mid, 26px) * 2) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    padding-inline-start: calc(var(--mt-msgwin-mid, 26px) - 7px) !important;
+    align-items: center !important;
+    pointer-events: none !important;
+  }
+
+  :root[windowtype="mail:messageWindow"] #titlebar .titlebar-buttonbox {
+    margin: 0 !important;
+  }
+
+  :root[mc-standalone][mc-msgwin] #messageHeader {
+    --mc-standalone-bar: calc(var(--mt-msgwin-mid, 26px) + var(--mt-cap-h, 38px) / 2 + 6px);
+  }
+
+  :root[mc-standalone][mc-msgwin] #messageHeader #header-view-toolbox {
+    top: 0 !important;
+    inset-inline: 0 !important;
+    max-width: none !important;
+    height: calc(var(--mt-msgwin-mid, 26px) * 2) !important;
+    box-sizing: border-box !important;
+    padding-inline: var(--mt-msgwin-tl-room, 86px) 12px !important;
+    display: flex !important;
+    align-items: center !important;
+    -moz-window-dragging: drag;
+  }
+
+  :root[mc-standalone][mc-msgwin] #messageHeader #header-view-toolbar {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    -moz-window-dragging: drag;
+  }
+
+  :root[mc-standalone][mc-msgwin] #header-view-toolbar > * {
+    -moz-window-dragging: no-drag;
+  }
+}
+
+/* Überlauf im eigenen Nachrichtenfenster (G10): ist die Zeile zu schmal,
+   weichen ganze Gruppen (die Erweiterung misst, mc-squeezed), „»“ am rechten
+   Ende zeigt ihre Befehle; keine Kapsel wird abgeschnitten. Die erste
+   sichtbare Kapsel rechts (Drucken, sonst Stern, Ordner oder „»“) rückt an den
+   rechten Rand (mc-lead) */
+:root[mc-standalone] #messageHeader #header-view-toolbar > [mc-squeezed]:not([hidden]) {
+  display: none !important;
+}
+
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton) > :is(#mcHdrPrintButton, #starMessageButton, #mcHdrMoveButton, #mcHdrOverflowButton)[mc-lead] {
+  margin-inline-start: auto !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > #mcHdrOverflowButton {
+  order: 12 !important;
+  margin-inline-start: 6px !important;
+  min-width: 40px !important;
+  width: 40px !important;
+  padding: 0 !important;
+  justify-content: center !important;
+  border-radius: 999px !important;
+  background: var(--mt-cap-face) !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > #mcHdrOverflowButton > .toolbarbutton-icon {
+  width: 16px !important;
+  height: 16px !important;
+  background-color: currentColor !important;
+  mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m6 6.5 5.5 5.5L6 17.5%22/%3E%3Cpath d=%22m12.5 6.5 5.5 5.5-5.5 5.5%22/%3E%3C/svg%3E") center / contain no-repeat !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > #mcHdrOverflowButton > :is(.toolbarbutton-text, .toolbarbutton-menu-dropmarker) {
+  display: none !important;
 }
 
 /* Absender: nur der Name, fett – Adresse und Adressbuch-Knopf wie bei Apple ausgeblendet */

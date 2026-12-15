@@ -849,7 +849,7 @@ PUSH: <umgeschriebener Text>
 Der Text nach PUSH: lautet:
 $text
 Antworte danach nur mit „gesendet“ oder „nicht gesendet: <Grund>“." \
-    | claude -p --model haiku --permission-mode auto --allowedTools ListAgents SendMessage ToolSearch Bash 2>&1 \
+    | claude -p --model haiku --permission-mode auto --allowedTools ListAgents SendMessage ToolSearch "Bash(zsh *tests/board.sh *)" 2>&1 \
     | grep -v -E '^(Permission allow rule|Warning: )')   # Warnzeilen (Berechtigungsregel in settings.json 16.11.2026; „Warning: this sign-in ends …“ 20.11.2026) stehen vor der Antwort und haben die Zustellung fälschlich als Fehler gezählt
   log "Push: $out"
   if [[ ${out:l} == (gesendet*|*$'\n'gesendet*) ]]; then

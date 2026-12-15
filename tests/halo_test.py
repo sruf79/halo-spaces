@@ -32444,6 +32444,31 @@ Neu
         return ok, f"Seitenleiste rechts bei {right} {res}"
     check("Einstellungen: Kontoeinstellungen und Add-ons als Kategorien, Seitenleiste bleibt gleich breit, Kontoseite linksbündig, Ausblenden zieht mit", pref_embedded_pages, results)
 
+    def pref_embedded_addons_mgr():
+        # Die eingebettete Add-on-Seite der Einstellungen antwortete auf Thunderbirds Suche nach einer offenen Add-on-Seite
+        # (EM-ping in openAddonsMgr); openAddonsMgr lud die Ansicht dann unsichtbar dort und scheiterte beim Wechsel in ihren
+        # „Tab“ – „Add-ons and Themes“ (Menü, Erweiterungs-Optionen) öffnete nichts, solange der Einstellungs-Tab mit Add-ons
+        # offen war (Ursache der flackernden Prüfungen „Add-ons: …“ in der CI). Erwartet: eigener Tab mit der Seite
+        res = m.js(PREFS_OPEN_JS + r"""
+          await pick("paneMcAddons", 300);
+          const ad = await until(() => { const p = page("about:addons"); return p?.contentDocument?.querySelector('addon-card[addon-id="mail-cards@sebastian.local"]') && p; }, 8000);
+          const prefsTab = tm.currentTabInfo, out = { embedded: !!ad };
+          let err = null;
+          try { w.openAddonsMgr("addons://list/theme").catch(e => { err = String(e); }); } catch (e) { err = String(e); }
+          const tab = await until(() => { const t = tm.currentTabInfo; return t != prefsTab && t.browser?.contentDocument?.querySelector("addon-card moz-button.theme-enable-button, addon-card") && t; }, 8000);
+          await ruhig(300);
+          out.err = err; out.ownTab = !!tab; out.url = tm.currentTabInfo.browser?.currentURI?.spec;
+          out.view = tab?.browser?.contentWindow?.gViewController?.currentViewId;
+          out.embeddedView = ad?.contentWindow?.gViewController?.currentViewId;
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          await toMail(); await ruhig(300);
+          return out;""")
+        ok = (res["embedded"] and res["err"] is None and res["ownTab"] and res["url"] == "about:addons"
+              and res["view"] == "addons://list/theme" and res["embeddedView"] == "addons://list/extension")
+        return ok, f"{res}"
+    check("Einstellungen: „Add-ons and Themes“ öffnet bei offenem Einstellungs-Tab mit Add-ons die Seite im eigenen Tab (die eingebettete Seite bleibt, wie sie war)",
+          pref_embedded_addons_mgr, results)
+
     def pref_embedded_float():
         # Seitenleiste ausgeblendet, Einstellungen → Add-ons: die schwebende Kategorienliste liegt sichtbar über der
         # eingebetteten Add-on-Seite (deren Browser im Hauptfenster verdeckte sie, GitHub #64); weg → Seite wieder ganz

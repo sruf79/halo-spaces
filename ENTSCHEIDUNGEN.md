@@ -340,3 +340,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 15.12.2026 abends, über den director): „ok der eintrag O6lHg ist pflicht für den nachtlauf“; dazu: „du kannst aber eigentlich schon jetzt daran arbeiten lassen wenn es sinnvoll ist“.
 - **Inhalt** (Deutung des directors): O6lHg (Lichtschiene B6) steht in der Übergabe `~/halo-nacht/uebergabe-2026-12-15.md` gleich nach den Release-Blockern als Vorzug des Maintainers; Vorarbeit schon am Abend mit einem Opus-Agenten auf `nacht/o6lhg-1214`; Merge erst nach Abnahme durch den designer (Mi 16.12. 09:30).
+
+## 15.12.2026: Mindestens 10, besser 15 App-Einträge pro Tag
+
+- **Wortlaut** (Maintainer 15.12.2026 abends, über den director): „wir müssen ab sofort mindestens 10 einträge pro tag schaffen, besser wären 15. das gelingt wahrscheinlich nur mit einer kombination aus einträge mit kleinem und grossen aufwand.“
+- **Inhalt** (Deutung des directors): Gezählt werden App-Einträge auf main mit grüner CI (Done weiter erst mit dem Release). Abends bis 23:00 drei Sonnet-Agenten mit kleinen Einträgen (Aufwand 1–4) in eigenen Worktrees, Nachtlauf nach der Pflicht O6lHg so viele kleine und mittlere wie möglich; Morgenbrief-Zeile „App-Einträge auf main seit gestern: N“.

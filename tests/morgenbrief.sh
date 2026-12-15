@@ -219,6 +219,11 @@ ina=(${(u)${(f)"$(awk -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT]
 mvm=(${(u)${(f)"$(awk -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
   '$3 == "kein-mac" { z = $1 " " substr($2, 1, 5); if (z > s && z <= j) print "Lauf " $4 " zu " $5 " (" $6 ")" }' $NACHT/mac-vorab.log 2>/dev/null)"}})
 (( $#mvm )) && INFO+=("Mac-Lauf vorab: Neustart ohne Mac-Job, Tag-Release ohne grünen Mac-Lauf unwahrscheinlich: ${(j:; :)mvm}")
+# Zustellfehler (14.12.2026: 37× „command not found: claude“ unbemerkt): Zeilen „<Datum> <Zeit> AN-NEON-FEHLER <Routine> <Grund>“ aus
+# uebersprungen.log (HALO_MB_UEBERSPRUNGEN, Standard $NACHT; --trocken setzt HALO_UEBERSPRUNGEN_LOG=/dev/null) seit dem letzten Brief; eine Zeile mit Zahl, Routinen und letztem Grund, nur bei N > 0
+zf=(${(f)"$(awk -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
+  '$3 == "AN-NEON-FEHLER" { z = $1 " " substr($2, 1, 5); if (z > s && z <= j) print $4 "|" substr($0, index($0, $5)) }' ${HALO_MB_UEBERSPRUNGEN:-$NACHT/uebersprungen.log} 2>/dev/null)"})
+(( $#zf )) && INFO+=("Zustellfehler seit dem letzten Brief: $#zf (${(j:, :)${(u)${zf%%|*}}}, letzter Grund: ${${zf[-1]#*|}[1,120]})")
 
 # --- 4b. Board nach Release: Zweifelsfälle seit dem letzten Brief (tests/board-nach-release.zsh, Maintainer 18.11.2026):
 # Zeilen „- <Datum> <Zeit> | v<Version> | <id> | <Titel> | <Grund>“, nichts geschlossen, der Maintainer entscheidet

@@ -686,4 +686,16 @@ print "2026-11-01 02:00:00 kein-mac 8 old1234 fehlt" > $T/nacht/mac-vorab.log
 lauf $MO $T/mv2.md >/dev/null
 pruefe "Gegenprobe Mac-Lauf vorab: alter Eintrag vor dem letzten Brief → keine Zeile" '! grep -q "Mac-Lauf vorab" $T/mv2.md'
 rm -f $T/nacht/mac-vorab.log
+# Zustellfehler: Zeile nur bei AN-NEON-FEHLER im Fenster seit dem letzten Brief
+lauf $MO $T/zf0.md >/dev/null
+pruefe "Gegenprobe Zustellfehler: ohne uebersprungen.log keine Zeile" '! grep -q "Zustellfehler" $T/zf0.md'
+print "2026-11-16 02:00:00 AN-NEON-FEHLER stillstand-waechter an_neon:17: command not found: claude" > $T/nacht/uebersprungen.log
+print "2026-11-16 02:10:00 AN-NEON-FEHLER stillstand-waechter an_neon:17: command not found: claude" >> $T/nacht/uebersprungen.log
+lauf $MO $T/zf1.md >/dev/null
+pruefe "Zustellfehler: zwei Einträge im Fenster → Zeile mit Zahl, Routine und letztem Grund" 'grep -qF -- "- Zustellfehler seit dem letzten Brief: 2 (stillstand-waechter, letzter Grund: an_neon:17: command not found: claude)" $T/zf1.md'
+print "2026-11-01 02:00:00 AN-NEON-FEHLER alt an_neon:17: command not found: claude" > $T/nacht/uebersprungen.log
+print "2026-11-16 02:00:00 PUSH-FEHLER andere keine Sitzung" >> $T/nacht/uebersprungen.log
+lauf $MO $T/zf2.md >/dev/null
+pruefe "Gegenprobe Zustellfehler: alter Eintrag und andere Fehlerart → keine Zeile" '! grep -q "Zustellfehler" $T/zf2.md'
+rm -f $T/nacht/uebersprungen.log
 exit $FEHLER

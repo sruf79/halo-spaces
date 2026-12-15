@@ -7,6 +7,15 @@
 source ${0:A:h}/sitzung-finden.zsh   # sitzung_finden, sitzung_merken
 
 zeit() { date '+%F %T' }
+# PATH um die Orte ergänzen, an denen `claude` liegt (~/.local/bin, Homebrew): LaunchAgents laufen mit dem Minimal-PATH von
+# launchd (Befund 14.12.2026: „an_neon:17: command not found: claude“ im Stillstands-Wächter). Nur anhängen, was fehlt.
+pfad_ergaenzen() {
+  local d
+  for d in $HOME/.local/bin /opt/homebrew/bin /usr/local/bin; do
+    [[ :$PATH: == *:$d:* ]] || PATH=$PATH:$d
+  done
+  export PATH
+}
 log() { print -r -- "$(zeit) $*" >> $LOG }
 
 # Pausen mit Ablaufzeit (Anweisung des Maintainers vom 7.11.2026: keine Sperre darf vergessen
@@ -817,6 +826,7 @@ push() {
     print -r -- "$(zeit) $routine ${text#\[handeln\] }" >> $hlog
   fi
   if [[ -n $HALO_PUSH_TROCKEN ]]; then print -r -- "TROCKEN: push $text"; return 0; fi
+  pfad_ergaenzen
   local fehlerlog=${HALO_UEBERSPRUNGEN_LOG:-$HOME/halo-nacht/uebersprungen.log}
   local sollname=${HALO_PUSH_SITZUNG:-comms}
   # Name der Empfangssitzung ohne Claude auflösen (auch bei abweichendem Namen);
@@ -854,6 +864,7 @@ Antworte danach nur mit „gesendet“ oder „nicht gesendet: <Grund>“." \
 an_neon() {
   local text=$1 routine=${2:-${ZSH_ARGZERO:t:r}} out grund ziel
   if [[ -n $HALO_PUSH_TROCKEN ]]; then print -r -- "TROCKEN: an_neon $text"; return 0; fi
+  pfad_ergaenzen
   local fehlerlog=${HALO_UEBERSPRUNGEN_LOG:-$HOME/halo-nacht/uebersprungen.log}
   local sollname=${HALO_NEON_SITZUNG:-neon}
   ziel=$(sitzung_finden $sollname) || {

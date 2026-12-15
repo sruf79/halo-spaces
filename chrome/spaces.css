@@ -4349,6 +4349,13 @@ splitter.splitter:has(+ .conv-bottom) {
 #mcCat-paneMcAddons .category-icon { content: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20fill=%22%23fff%22%20d=%22M6.5%206.2H9.4V5.4a2.3%202.3%200%200%201%204.6%200v.8H17a1.5%201.5%200%200%201%201.5%201.5v3.1h-.9a2.3%202.3%200%200%200%200%204.6h.9v3.3a1.5%201.5%200%200%201-1.5%201.5H6.5A1.5%201.5%200%200%201%205%2018.7V15.4h1a2.3%202.3%200%200%200%200-4.6H5V7.7a1.5%201.5%200%200%201%201.5-1.5z%22/%3E%3C/svg%3E") !important; }
 
 
+/* Thunderbird 163: neue Kategorien Benachrichtigungen und Beta-Funktionen */
+#category-notifications .category-icon { --tile: #FF3B30; }
+#category-beta-features .category-icon { --tile: #A2845E; }
+#category-notifications .category-icon { content: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20fill=%22%23fff%22%20d=%22M12%203.6a5.6%205.6%200%200%200-5.6%205.6v3.3L4.9%2015.4a1%201%200%200%200%20.9%201.5h12.4a1%201%200%200%200%20.9-1.5l-1.5-2.9V9.2A5.6%205.6%200%200%200%2012%203.6z%22/%3E%3Cpath%20fill=%22%23fff%22%20d=%22M9.6%2018.2h4.8a2.4%202.4%200%200%201-4.8%200z%22/%3E%3C/svg%3E") !important; }
+#category-beta-features .category-icon { content: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cmask%20id=%22f%22%3E%3Crect%20width=%2224%22%20height=%2224%22%20fill=%22%23fff%22/%3E%3Cpath%20d=%22M7.4%2014.6h9.2%22%20stroke=%22%23000%22%20stroke-width=%221.5%22/%3E%3C/mask%3E%3Cpath%20mask=%22url%28%23f%29%22%20fill=%22%23fff%22%20d=%22M9.3%203.8h5.4a.8.8%200%200%201%200%201.6h-.6v4.2l4.6%208a2%202%200%200%201-1.7%203H7a2%202%200%200%201-1.7-3l4.6-8V5.4h-.6a.8.8%200%200%201%200-1.6z%22/%3E%3C/svg%3E") !important; }
+
+
 /* Gruppen nach Nutzung wie in den Systemeinstellungen, nur durch Abstand
    getrennt (Reihenfolge setzt die Erweiterung): General, Kontoeinstellungen,
    Appearance, Composition · Privacy, Calendar, Chat · Add-ons, halo.spaces,

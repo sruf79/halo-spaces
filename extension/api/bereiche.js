@@ -1051,6 +1051,19 @@ const FifthSpace = {
       onTabSwitched: () => w.setTimeout(sync, 0),
     };
     tm.registerTabMonitor(monitor);
+    // target=_blank gilt als noopener (kein Opener): ein Inhalts-Tab, der entsteht, während der Webseiten-Tab
+    // aktiv ist, kommt von dessen Seite
+    const originalOpenTab = tm.openTab;
+    tm.openTab = function(mode, params, ...rest) {
+      const from = tm.currentTabInfo;
+      const tab = originalOpenTab.call(this, mode, params, ...rest);
+      if (tab && mode == "contentTab" && from?.__mcFifth && tab != from && !tab.__mcFifth && !params?.duplicate
+          && !tab.__mcFifthChild) {
+        tab.__mcFifthChild = true;
+        w.setTimeout(() => forward(tab), 0);
+      }
+      return tab;
+    };
     // Seiten mit eigenem Dunkelmodus wechseln ihre Farbe mit dem System
     const scheme = w.matchMedia("(prefers-color-scheme: dark)");
     const onScheme = () => w.setTimeout(() => webTabs.size && probeWeb(tm.currentTabInfo), 300);
@@ -1080,6 +1093,12 @@ const FifthSpace = {
       bar.removeEventListener("click", onBarClick, true);
       d.removeEventListener("command", onCommand, true);
       tm.unregisterTabMonitor(monitor);
+      if (tm.openTab != originalOpenTab) {
+        delete tm.openTab; // (eigene Eigenschaft – die des Elements gilt wieder)
+        if (tm.openTab != originalOpenTab) {
+          tm.openTab = originalOpenTab;
+        }
+      }
       scheme.removeEventListener("change", onScheme);
       mo?.disconnect();
       unobserve();

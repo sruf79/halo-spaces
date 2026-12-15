@@ -184,6 +184,7 @@ def mac_grund(art):
     est = SCHAETZ[art]
     # Belegt-Warteschleife der Tagesroutine (SPAR_ARBEIT_NUR_LINUX=1, Fable-Bericht 9.12.2026 Abschnitt 9 Punkt 2): nur Linux
     if e.get("S_NUR_LINUX") == "1": return "nur Linux (Aufruf aus der Belegt-Warteschleife der Tagesroutine)"
+    if e.get("S_TAGVORRANG"): return e["S_TAGVORRANG"]   # Tag-Release hat Vorrang (Maintainer 15.12.2026)
     if frei[:1] != ["frei"]: return "Mac mini: " + e.get("S_FREI", "gesperrt")[9:]
     if e.get("S_BELEGT", "-") != "-": return "Mac mini belegt: " + e["S_BELEGT"]
     if e.get("S_SCHLANGE") == "1": return "test.yml-Lauf mit Mac/Windows wartet oder läuft"
@@ -275,7 +276,7 @@ print("nichts\t" + ("; ".join(gruende[:4]) or "keine Arbeit"))
 '
 waehlen() {
   S_J=$JETZT S_BIS=$BIS S_TAG=$TAG S_GRUND=$GRUND S_TSV=$TSV S_FREI=$FREI S_BELEGT=$BELEGT S_SCHLANGE=$SCHLANGE S_NUR_LINUX=${SPAR_ARBEIT_NUR_LINUX:-} \
-  S_STARTS=${SPAR_ARBEIT_MAC_STARTS_TAG:-6} S_VORRANG="$(vorrang_spar)" \
+  S_TAGVORRANG="$(tag_vorrang $JETZT $N)" S_STARTS=${SPAR_ARBEIT_MAC_STARTS_TAG:-6} S_VORRANG="$(vorrang_spar)" \
   S_ZWEIG=$ZWEIG S_ZWEIG_SHA=$ZWEIG_SHA S_ZWEIG_LINUX=$ZWEIG_LINUX S_MAIN_SHA=$MAIN_SHA S_FLACKERN=$N/flackern.log \
   S_MAIN_LINUX=$MAIN_LINUX S_PRUEF=$PRUEF_ZWEIGE S_VOLL_FRUEHER=$VOLL_FRUEHER S_RELEASE=$RELEASE S_RELEASE_SHA=$RELEASE_SHA S_BASIS_DA=$BASIS_DA S_RUNDGANG_LETZT=$RUNDGANG_LETZT S_MESSUNG_LETZT=$MESSUNG_LETZT S_BILDER_DIR=${HALO_SA_BILDER_DIR:-$HOME/halo-aufgaben/bilder} python3 -X utf8 -I -c $SPAR_PY
 }

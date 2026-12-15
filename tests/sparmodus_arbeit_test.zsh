@@ -106,6 +106,16 @@ pruefe "Mac-Termin läuft (18:00): kein Mac, Grund „Mac reserviert“" '[[ $(a
 neu 2026-12-07T13:00+01:00 trocken
 lauf $(u "2026-12-07 14:00")
 pruefe "Probetag 13:00 (Tag-Release-Fenster): kein Mac, Flacker erlaubt" '[[ $(arten) == "flacker:trocken zweige:trocken aufraeumen:trocken " ]]'
+# Tag-Release hat Vorrang (Maintainer 15.12.2026): ab 12:30 bis der Versuch gelaufen ist (spätestens 15:00) keine Arbeit mit Mac mini,
+# auch wenn eine „belegt“-Ergebnisdatei die ältere Sperre (mac_frei_bis) schon löst; Linux und Listen bleiben erlaubt
+neu 2026-12-10T13:30+01:00 trocken
+print -r -- "belegt: Mac mini (CI)" > $T/n/2026-12-10-tag-release.erg
+lauf $(u "2026-12-10 15:00")
+pruefe "Vorrang Tag-Release 13:30 (Versuch wartet nur): kein Mac, Grund im Protokoll, Linux und Listen bleiben" '[[ $(arten) != *windows* && $(arten) == *zweige:trocken* ]] && grep -q "Tag-Release hat Vorrang" $T/n/tr.log'
+neu 2026-12-10T15:30+01:00 trocken
+print -r -- "belegt: Mac mini (CI)" > $T/n/2026-12-10-tag-release.erg
+lauf $(u "2026-12-10 17:00")
+pruefe "Gegenprobe: nach 15:00 gilt der Vorrang nicht mehr → Windows-Lauf wieder möglich" '[[ $(arten) == windows:trocken* ]]'
 # Sperrfenster seit Maintainer 8.12.2026 Punkt 5: auch 21:00 bis 00:40 und vom Ende des Nachtlaufs bis 09:00
 neu 2026-12-10T21:05+01:00 trocken
 lauf $(u "2026-12-10 22:00")

@@ -1555,6 +1555,23 @@ wecker_pruefen() {
 # „gesperrt Mac reserviert …“, davor endet das freie Fenster (letzter Start und Ende) spätestens zur Uhrzeit des Termins.
 # Sparmodus-Arbeit und Sparmodus-Lücke lehnen damit jeden Lauf ab, dessen geschätztes Ende in den Termin hineinreicht.
 #   mac_frei_bis <Unix-Sek.> [<Nacht-Ordner>]  → „frei <letzter Start Unix> <Ende spätestens Unix>“ (0) oder „gesperrt <Grund>“ (1)
+# Tag-Release hat Vorrang (Maintainer 15.12.2026 über director): Ab 12:30 starten Tagesroutine, Sparmodus-Arbeit und Bau-Läufe keine neuen
+# langen Läufe am Mac mini (volle CI, Mac-Job), bis der Tag-Release-Versuch des Tages gelaufen ist (Ergebnisdatei <datum>-tag-release.erg
+# ohne „belegt…“ in der ersten Zeile, oder „fällt heute aus“ bzw. „kein Tag-Release“ im Protokoll der Tagesroutine) oder 15:00 vorbei
+# ist. Laufendes wird nie abgebrochen. Ausgabe der Grund (Rückgabe 0 = Vorrang gilt), sonst nichts (Rückgabe 1). Absichtlich NICHT in
+# mac_belegt: das Tag-Release selbst (belegt_tag vor tagrel_schritt, Termin „sobald frei“) darf sich nicht selbst sperren.
+# Nutzer: tests/mac-frei.zsh (Frei-Prüfung vor jedem eigenen Testlauf der Runden), Sparmodus-Arbeit (mac_grund).
+#   tag_vorrang <Unix-Sek.> [<Nacht-Ordner>]
+tag_vorrang() {
+  local n=${2:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} tag hm erg
+  tag=$(TZ=Europe/Vienna date -r $1 +%F) hm=$(TZ=Europe/Vienna date -r $1 +%H%M)
+  [[ $tag > 2026-12-02 ]] || return 1
+  (( 10#$hm >= 1230 && 10#$hm < 1500 )) || return 1
+  erg=$n/$tag-tag-release.erg
+  [[ -s $erg && $(head -1 $erg) != belegt* ]] && return 1
+  grep -qs -e 'Tag-Release: fällt heute aus' -e 'kein Tag-Release' $n/$tag-tagesroutine.log && return 1
+  print -r -- "Tag-Release hat Vorrang (12:30 bis Versuch gelaufen, spätestens 15:00)"
+}
 mac_frei_bis() {
   local n=${2:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} tag trende=0 nacht=0
   tag=$(date -r $1 +%F)

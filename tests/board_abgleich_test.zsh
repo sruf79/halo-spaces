@@ -90,6 +90,36 @@ ok "HALO_BOARD_DATEN: Done-Zeile verschoben, offene bleibt" '! grep -q "^$A1" $N
 lauf
 ok "Board nicht lesbar: Exitcode 2, Vorrang unverändert, Protokollzeile sagt es" '(( RC == 2 )) && grep -q "nicht lesbar" $T/out.txt && grep -q "^$A2" $N/vorrang.txt'
 ok "Schreibaufrufe auch dort 0" '[[ ! -s $T/schreib.txt ]]'
+# Sparlauf-Ergänzung (Termin 10.12.2026 Punkt 3): Befund einer Sparrunde zu einer Vorrang-Zeile
+HM=$(git -C $R rev-parse --short=8 HEAD)
+git -C $R switch -q -c neben && git -C $R commit -q --allow-empty -m "nur Nebenzweig" && HN=$(git -C $R rev-parse --short=8 HEAD) && git -C $R switch -q main
+{ print "# Liste"; print "$A1 Eins"; print "$A2 Zwei"; print "$A3 Drei"; print "$A4 Vier"; print "spar: windows pruef/x"; } > $N/vorrang.txt
+touch -t 202612010000 $N/vorrang.txt; rm -f $N/vorrang-erledigt.txt $N/vorrang-befunde.txt; : > $T/schreib.txt
+sp() { HALO_BA_NACHT=$N HALO_BA_REPO=$R HALO_BA_HEUTE=2026-12-10 HALO_BOARD_CMD="zsh $T/attrappe.zsh" zsh $HIER/board-abgleich.zsh spar "$@" > $T/out.txt 2>&1; RC=$? }
+VB=$N/vorrang-befunde.txt
+sp AAA11 erledigt "Fix $HM auf main, Prüfung grün"
+ok "spar erledigt mit Commit auf main: Zeile weg, nach vorrang-erledigt mit Vermerk, Morgenbrief-Zeile (ID, Befund, Beleg)" \
+  '(( RC == 0 )) && ! grep -q "^$A1" $N/vorrang.txt && grep -q "^2026-12-10	$A1 Eins	spar erledigt: Fix $HM" $N/vorrang-erledigt.txt && [[ $(grep "^2026-12-10	$A1	" $VB | cut -f3,5,6) == $'"'"'erledigt\tZeile entfernt\tneu'"'"' ]] && grep -q "	Fix $HM auf main" $VB'
+sp BBB22 wartet "wartet auf Rückmeldung des Melders (GitHub #12)"
+ok "spar wartet: Zeile weg, Morgenbrief-Zeile mit Grund" '! grep -q "^$A2" $N/vorrang.txt && grep -q "^2026-12-10	$A2	wartet	wartet auf Rückmeldung des Melders (GitHub #12)	Zeile entfernt	neu$" $VB'
+sp CCC33 offen "nicht erledigt"
+ok "Gegenprobe spar offen (nicht erledigt): Zeile bleibt, keine Morgenbrief-Zeile" 'grep -q "^$A3 Drei" $N/vorrang.txt && ! grep -q "	$A3	" $VB'
+sp CCC33 erledigt "Fix $HN"
+ok "Gegenprobe spar erledigt, Commit nur auf Nebenzweig: Zeile bleibt, Morgenbrief-Zeile nennt den Grund" 'grep -q "^$A3 Drei" $N/vorrang.txt && grep -q "^2026-12-10	$A3	erledigt	Fix $HN (Beleg nennt keinen Commit auf main)	Zeile bleibt	neu$" $VB'
+sp DDD44 teilweise "Punkte 2 und 3 in $HM"
+ok "spar teilweise: Zeile bleibt, Morgenbrief-Zeile „neu fassen“" 'grep -q "^$A4 Vier" $N/vorrang.txt && grep -q "^2026-12-10	$A4	teilweise	.*neu fassen.*	Zeile bleibt	neu$" $VB'
+sp EEE55 erledigt "Fix $HM"
+ok "spar: Kennung nicht in vorrang.txt → nichts geändert" '(( RC == 0 )) && grep -q "0 passende Zeilen" $T/out.txt && (( $(grep -c . $VB) == 4 ))'
+ok "spar: Kommentar, spar:-Zeile und Änderungszeit der Liste bleiben" 'grep -q "^# Liste" $N/vorrang.txt && grep -q "^spar: windows" $N/vorrang.txt && [[ $(stat -f %Sm -t %Y%m%d $N/vorrang.txt) == 20261201 ]]'
+sp AAA11 kaputt x
+ok "spar: unbekannter Befund → Exitcode 2" '(( RC == 2 ))'
+HALO_BA_NACHT=$N zsh $HIER/board-abgleich.zsh --befunde-gemeldet
+ok "--befunde-gemeldet: alle „neu“ werden „gemeldet“" '! grep -q "	neu$" $VB && (( $(grep -c "	gemeldet$" $VB) == 4 ))'
+ok "spar: nie ein Schreibaufruf am Board" '[[ ! -s $T/schreib.txt ]]'
+ok "Tagesroutine reicht „vorrang“-Zeilen der Sparrunde an board-abgleich.zsh spar weiter" 'grep -q "board-abgleich.zsh} spar" $HIER/tagesroutine.sh || grep -q "spar \$vk \$vb" $HIER/tagesroutine.sh'
+ok "Morgenbrief zeigt neue Vorrang-Befunde und meldet sie danach als gemeldet" 'grep -q "MB_VB=" $HIER/morgenbrief.sh && grep -q -- "--befunde-gemeldet" $HIER/morgenbrief.sh'
+ok "Sparmodus-Auftrag nennt die Zeile „vorrang <Kennung> <Befund> <Beleg>“" 'grep -q "vorrang <Kennung> <erledigt|wartet|teilweise>" $HIER/tagesroutine-auftrag.md'
+
 # Whitelist
 ok "Skript enthält keinen Aufruf von status/notiz/neu/archiv/titel/text am Board" '! grep -nE "board +(status|notiz|neu|archiv|titel|text|nachtragen)( |$)" $HIER/board-abgleich.zsh | grep -v "^[0-9]*:#"'
 exit $FEHLER

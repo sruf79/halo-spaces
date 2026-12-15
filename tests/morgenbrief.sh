@@ -206,6 +206,11 @@ te=(${(f)"$(HALO_TERMINE=${HALO_TERMINE:-$NACHT/termine.txt} termine_offen $T[TE
 ina=(${(u)${(f)"$(awk -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
   '$3 == "geschlossen" { z = $1 " " substr($2, 1, 5); if (z > s && z <= j) print $4 }' $NACHT/inaktivitaet.log 2>/dev/null)"}})
 (( $#ina )) && INFO+=("GitHub: geschlossen wegen Inaktivität: ${(j:, :)ina}")
+# Mac-Lauf vorab (RAS5Y-Nachbesserung): Zeilen „<Datum> <Zeit> kein-mac <Lauf> <Stand> <Grund>“ aus ~/halo-nacht/mac-vorab.log seit
+# dem letzten Brief (tests/tagesroutine.sh macvorab_melden): der Neustart des Push-Laufs brachte keinen Mac-Job
+mvm=(${(u)${(f)"$(awk -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
+  '$3 == "kein-mac" { z = $1 " " substr($2, 1, 5); if (z > s && z <= j) print "Lauf " $4 " zu " $5 " (" $6 ")" }' $NACHT/mac-vorab.log 2>/dev/null)"}})
+(( $#mvm )) && INFO+=("Mac-Lauf vorab: Neustart ohne Mac-Job, Tag-Release ohne grünen Mac-Lauf unwahrscheinlich: ${(j:; :)mvm}")
 
 # --- 4b. Board nach Release: Zweifelsfälle seit dem letzten Brief (tests/board-nach-release.zsh, Maintainer 18.11.2026):
 # Zeilen „- <Datum> <Zeit> | v<Version> | <id> | <Titel> | <Grund>“, nichts geschlossen, der Maintainer entscheidet
@@ -966,6 +971,10 @@ bd = zeilen("MB_BD")
 if bd:
     block("Board-Durchgang: Vorschläge (der Maintainer entscheidet, der director legt vor)",
           "\n".join("- " + " · ".join(z.split("\t")[1:5]) for z in bd))
+vb = zeilen("MB_VB")
+if vb:
+    block("Vorrang-Liste: Befunde der Sparrunden (Board unverändert)",
+          "\n".join("- %s: %s – %s (%s)" % tuple((z.split("\t") + ["", "", "", "", ""])[1:5]) for z in vb))
 if ueber_e:
     block("Überfällig: Entscheidungen über 7 Tage offen", "\n".join("- %s – %d Tage – %s" % (t, n, f) for n, t, f in ueber_e))
 entf = zeilen("MB_ENTFALLEN") + UE_ENTF
@@ -992,7 +1001,9 @@ for f in $NACHT/$(date -j -v-1d -f %F $HEUTE +%F 2>/dev/null)-sparmodus-ergebnis
 done
 # Board-Durchgang: noch nicht gemeldete Vorschläge (tests/board-durchgang.zsh)
 BD_NEU=$(awk -F'\t' '$6 == "neu"' $NACHT/board-durchgang-vorschlaege.txt 2>/dev/null)
-ZEILEN=(${(f)"$(MB_BD=$BD_NEU MB_SPAR=${(F)SPAR_KURZ} MB_SPAR_DATEIEN=${(F)SPAR_DATEIEN} MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
+# Vorrang-Befunde der Sparrunden (tests/board-abgleich.zsh spar, Termin 10.12.2026 Punkt 3): noch nicht gemeldete Zeilen
+VB_NEU=$(awk -F'\t' '$6 == "neu"' $NACHT/vorrang-befunde.txt 2>/dev/null)
+ZEILEN=(${(f)"$(MB_BD=$BD_NEU MB_VB=$VB_NEU MB_SPAR=${(F)SPAR_KURZ} MB_SPAR_DATEIEN=${(F)SPAR_DATEIEN} MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
   MB_INFO=${(F)INFO} MB_TB=${(F)TB_LISTE} MB_KW=$KW MB_K5=$K5 MB_SOLL=$T[SOLL] MB_SOLL_TEXT=$SOLL_TEXT MB_WIN=$WIN MB_CI=$CI_ZEILE \
   MB_PAUSE=$TR_PAUSE MB_VOLLDAMPF=$TR_VD MB_BOARD=$BOARD_JSON MB_BOARD_INFO=$BOARD_INFO MB_START=$TR_START \
   MB_HAEUFUNG=$HIER/haeufung.py MB_REPO=$ZR \
@@ -1034,6 +1045,24 @@ protokollblick() {
 }
 protokollblick || true
 
+# --- Stand-Abgleich ohne Claude (Board-Pflege, Maintainer 8.12.2026 Punkt 1: täglich und nach jedem Push): tests/board-stand.zsh
+# hält oben in jedem Eintrag mit Commit-Kennung eine Zeile „Stand …: … [Abgleich]“ aktuell (board.sh stand), schließt nichts,
+# ändert keinen Status, schreibt ~/halo-nacht/board-auffaellig.txt für den Board-Durchgang. Harte Grenze HALO_MB_BS_SEK
+# (120 s), Rückgabe immer 0, eine Protokollzeile. Nach jedem Push ruft ihn der Leitstand mit --wenn-neu. Nicht im Trockenlauf.
+board_stand() {
+  [[ -n $TROCKEN ]] && return 0
+  local bs=${HALO_MB_BS_SKRIPT:-$HIER/board-stand.zsh} out
+  [[ -n $HALO_MB_BS_SKRIPT || -r $bs ]] || bs=$REPO/tests/board-stand.zsh
+  [[ -r $bs ]] || return 0
+  out=$(HALO_BS_NACHT=$NACHT HALO_BS_HEUTE=$HEUTE HALO_BS_REPO=$REPO \
+    perl -e '$s = shift; $p = fork // exit 126; unless ($p) { setpgrp(0, 0); exec @ARGV or exit 127 }
+      setpgrp($p, $p); $SIG{ALRM} = sub { kill "KILL", -$p; exit 142 }; alarm $s; waitpid($p, 0);
+      exit(($? & 127) ? 128 + ($? & 127) : $? >> 8)' ${HALO_MB_BS_SEK:-120} zsh $bs </dev/null 2>&1)
+  log "${${(f)out}[-1][1,200]:-Stand-Abgleich: keine Ausgabe}"
+  return 0
+}
+board_stand || true
+
 # --- Board-/Vorrang-Abgleich (Maintainer 10.12.2026 „einen automatismus, damit beides täglich up to date gehalten wird“):
 # tests/board-abgleich.zsh, ohne Modell, nur lesend am Board, setzt nie einen Status (Done macht neon-board nach Ja des
 # directors). Harte Grenze HALO_MB_BA_SEK (60 s) wie beim Protokollblick; Ändert nichts am Brief, Rückgabe immer 0, eine
@@ -1059,6 +1088,16 @@ board_abgleich() {
   return 0
 }
 board_abgleich || true
+# Vorrang-Befunde der Sparrunden: im Bericht (Block oben, falls er gebaut wird) und, weil die Vorprüfung den Bericht oft
+# verwirft, als eine INFO an den director (er sortiert die Liste); nach der Zustellung wird „neu“ zu „gemeldet“, sonst morgen
+# erneut. Nicht im Trockenlauf.
+if [[ -z $TROCKEN && -n $VB_NEU ]]; then
+  ba=${HALO_MB_BA_SKRIPT:-$HIER/board-abgleich.zsh}; [[ -n $HALO_MB_BA_SKRIPT || -r $ba ]] || ba=$REPO/tests/board-abgleich.zsh
+  vbz=(${(f)"$(print -r -- $VB_NEU | awk -F'\t' '{print $2 ": " $3 ", " $4 " (" $5 ")"}')"})
+  if HALO_NEON_SITZUNG=director an_neon "INFO Vorrang-Befunde der Sparrunden (Board unverändert): ${(j:; :)vbz}. Liste ~/halo-nacht/vorrang-befunde.txt." board-abgleich >/dev/null 2>&1; then
+    HALO_BA_NACHT=$NACHT zsh $ba --befunde-gemeldet >/dev/null 2>&1; log "Vorrang-Befunde: $#vbz an den director"
+  else log "Vorrang-Befunde: Zustellung an director gescheitert, morgen erneut"; fi
+fi
 
 # --- Board-Durchgang (Maintainer 8.12.2026 „Alles andere kommt als Vorschlag in den Morgenbrief“; Board-Pflege 8.12.2026:
 # Vorschläge an den director, der freitags höchstens 5 Ja/Nein-Fragen vorlegt): neue Zeilen aus

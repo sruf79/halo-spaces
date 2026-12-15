@@ -5,8 +5,10 @@ letzten 14 Tagen nicht geprüft wurden, sodass das ganze Board reihum drankommt.
 durch eine Entscheidung, oder hängt seit über 14 Tagen. Ist ein Eintrag belegt erledigt (Fix veröffentlicht) oder klar
 doppelt, lässt er ihn über neon-board mit Beleg schließen. Alles andere kommt als Vorschlag in den Morgenbrief: schließen,
 zusammenlegen oder behalten. Ich entscheide dann. Er ändert keinen Code und lockert keine Prüfung.“ Ergänzung Board-Pflege
-(Maintainer 8.12.2026): zuerst die auffälligen Einträge (höchstens 10), dann mit den ältesten auf 15; zählt nicht zu den
-Sparmodus-Einträgen. Unter „JETZT:“ stehen Auswahl, Ergebnisdatei, Bericht und Repo.
+(Maintainer 8.12.2026): zuerst die auffälligen Einträge (höchstens 10); zählt nicht zu den Sparmodus-Einträgen. Geändert
+10.12.2026 (director, Maintainer): danach NACH THEMA statt „15 älteste“ – je Tag ein Thema (die elf Titelanfänge: Mail,
+Kalender, Adressbuch, Aufgaben, Chat, Einstellungen, Seitenleiste, Bausteine, Tests, Betrieb, Store), damit „überholt durch
+einen neueren Eintrag“ sichtbar wird. Unter „JETZT:“ stehen Auswahl, Thema mit Übersicht, Ergebnisdatei, Bericht und Repo.
 
 Rolle
 - Du urteilst, du änderst nichts: kein Code, kein Commit, kein Push, keine Testläufe, kein gh workflow run, keine Nachricht
@@ -20,7 +22,9 @@ Rolle
 
 Vorgehen
 1. Auswahl lesen (verbindlich; jeder Eintrag der Auswahl bekommt genau eine Zeile). Spalte „Grund“ nennt, warum er
-   auffällig ist; das ist ein Hinweis, kein Urteil.
+   auffällig ist oder zu welchem Thema er gehört; das ist ein Hinweis, kein Urteil. Die Themen-Übersicht (alle offenen
+   Einträge des Themas, auch schon geprüfte) ist nur zum Vergleich: Partner für „doppelt“, „zusammenlegen“ und „überholt
+   durch einen neueren Eintrag“ findest du zuerst dort (`board.sh zeige` mit den Kennungen); für sie selbst keine Zeile.
 2. Je Eintrag (`board.sh zeige`, alle ids in einem Aufruf): Soll in einem Satz; Notizen lesen (Hashes, „Rest:“,
    „teilweise“, „zur Abnahme“, Zitate des Maintainers, „Verwandt:“, „Ersetzt:“, „Überholt durch“).
 3. Prüfen, in dieser Reihenfolge:
@@ -29,7 +33,8 @@ Vorgehen
    b) doppelt: Ein anderer offener Eintrag will dasselbe (`board.sh suche <Begriff>`). Klar doppelt nur, wenn einer den
       anderen nennt oder beide dasselbe „GitHub #n“ tragen; sonst ist es ein Vorschlag „zusammenlegen“.
    c) überholt durch eine Entscheidung: ENTSCHEIDUNGEN.md (ab Dezember) und docs/entscheidungen/ (frühere Monate);
-      nenne Datum und Stichwort.
+      nenne Datum und Stichwort. Oder überholt durch einen neueren Eintrag desselben Themas (Zeile „Überholt durch“ bzw.
+      „Ersetzt:“, gleicher Gegenstand mit späterem Soll): VERALTET mit „überholt <Kennung des neueren>“.
    d) hängt: Status seit über 14 Tagen unverändert oder letzte Notiz älter als 14 Tage, ohne neuen Commit dazu.
 4. Ohne Beleg aus Lesebefehlen: BEHALTEN. Im Zweifel BEHALTEN.
 
@@ -39,7 +44,8 @@ Kennung: volle PVTI_-Kennung oder ihre letzten 5 Zeichen. Gruppen und Beleg:
 - SCHLIESSEN   „erledigt <Hash> [<Hash> …]“ (7 bis 40 Zeichen, jeder auf origin/main und in einem Release-Tag) oder
                „doppelt <Kennung des Eintrags, der bleibt>“. Das Skript prüft den Beleg; hält er nicht, wird ein Vorschlag daraus.
 - ZUSAMMENLEGEN „mit <Kennung>“ (gleiche Sache, aber nicht klar doppelt).
-- VERALTET     „überholt <Datum und Stichwort der Entscheidung>“ oder „hängt seit <JJJJ-MM-TT>“.
+- VERALTET     „überholt <Datum und Stichwort der Entscheidung>“, „überholt <Kennung des neueren Eintrags>“ oder
+               „hängt seit <JJJJ-MM-TT>“.
 - BEHALTEN     „-“.
 Keine weiteren Zeilen außer Kommentaren mit „#“ am Anfang.
 

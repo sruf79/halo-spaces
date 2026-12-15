@@ -281,6 +281,11 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   ENTSCHEIDUNGEN.md): `waehlen` stellt eine ganze Gruppe im selben Bereich, die in die Grenzen passt, am Stück nach vorn und
   hält Mitglieder einer Teilgruppe beieinander; zu Beginn der Runde einmal `zsh tests/spar-aufwand.zsh gruppen-notiz` (setzt
   an zu große Mitglieder die Notiz „Rest der Gruppe <…> für Nachtlauf/Opus“); die Kandidatenmenge wird dadurch nie kleiner.
+  Flackern (RAS_o, Maintainer 14.12.2026): Einträge „Tests: …“ zu Prüfungen, die in 7 Tagen in mindestens 5 Läufen nur durch
+  die Wiederholung grün wurden (`tests/flacker-zaehlen.py`; in der Plan-Runde die Zeile „Flacker (Skript)“, im Sparmodus
+  filtert `waehlen` selbst), sind Testzeit-Einträge: zugelassen trotz „nur App“, in der Plan-Runde nach Regel 0, im Sparmodus
+  mit Aufwand ≤ Grenze und Modell Sonnet. Repariert wird die Ursache; nie Toleranz oder Zeitgrenze lockern, nie die Prüfung
+  abschwächen („Rot bleibt rot“, Regel 4).
   Scheitert ein Eintrag der Runde (kein Befund nach 20
   Minuten, Prüfung rot, Abbruch), ruft die Runde `zsh tests/spar-aufwand.zsh hochstufen <id>` auf: Aufwand + 2 (höchstens 10),
   Notiz, nie wieder automatisch. VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen
@@ -325,6 +330,12 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
 - Ergebnisdatei: Zeile 1 wie bei der Eintragsrunde (erledigt/zurück/entscheidung) oder
   „nichts_passend <Grund>“; Zeile 2 „eintrag <Item-ID> <Titel>“, wenn ein Eintrag gewählt wurde;
   bei „nichts_passend“ danach die Zeilen „kandidat <Kennung> <Grund>“ (oben).
+- Vorrang-Liste pflegen (Termin 10.12.2026 Punkt 3, director/Maintainer): stellst du bei einem Kandidaten aus der
+  Vorrang-Liste fest, dass er schon erledigt ist (Fix auf origin/main, Prüfung grün), dass er wartet (z. B. auf den Melder
+  oder den Maintainer) oder dass seine Vorrang-Zeile schon Erledigtes nennt, schreib zusätzlich eine Zeile
+  „vorrang <Kennung> <erledigt|wartet|teilweise> <Beleg>“ in die Ergebnisdatei (Beleg: Hash auf origin/main bzw. Grund in
+  einem Satz). Das Skript (`tests/board-abgleich.zsh spar`) nimmt bei erledigt (nur mit Commit auf main) und wartet die
+  Zeile aus vorrang.txt und schreibt Befund und Beleg in den Morgenbrief; das Board fasst es nicht an, du auch nicht.
   „fable“ ist kein gültiges Ergebnis.
 - Berichtsabschnitt „## Sparmodus-Runde“: Einstufung je geprüftem Kandidaten (Titel, machbar ja/nein,
   welche Bedingung fehlt), dann wie bei der Eintragsrunde. Kontingent vor/nach und Dauer misst das

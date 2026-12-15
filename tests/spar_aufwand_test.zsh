@@ -8,7 +8,7 @@ cat > $T/board.sh <<'S'
 #!/bin/zsh
 print -r -- "$*" >> ${0:h}/aufrufe
 S
-export HALO_SPAR_BOARD_SH=$T/board.sh HALO_SPAR_BOARD=$T/b.json HALO_VORRANG=$T/vorrang.txt HALO_TAGESROUTINE_CONF=$T/leer.conf HALO_SPAR_HAEUFUNG=$T/keine-haeufung.tsv   # (nie die echte Häufung von heute)
+export HALO_SPAR_BOARD_SH=$T/board.sh HALO_SPAR_BOARD=$T/b.json HALO_VORRANG=$T/vorrang.txt HALO_TAGESROUTINE_CONF=$T/leer.conf HALO_SPAR_HAEUFUNG=$T/keine-haeufung.tsv HALO_FLACKERN_LOG=$T/kein-flackern.log   # (nie die echte Häufung oder das echte flackern.log)
 unset SPAR_MAX_AUFWAND; : > $T/leer.conf
 e() { print -r -- "{\"id\":\"$1\",\"typ\":\"$2\",\"status\":\"$3\",\"title\":\"$4\",\"body\":\"$5\"}" }
 Z() { print -r -- "Text\\nAufwand: $1\\nRest" }
@@ -132,4 +132,21 @@ pruefe "kandidaten: Hinweis „-“, wenn nichts davon zutrifft" '[[ "$(kand)" =
 pruefe "Gegenprobe: Design mit Modell Opus (nicht vorsortiert), Done und heute Bearbeitetes sind keine Kandidaten" '[[ "$(kids)" != *PVTI_ko1* && "$(kids)" != *PVTI_kv2* && "$(kids)" != *PVTI_kh1* ]]'
 pruefe "Board nicht lesbar: Exitcode 1, keine Ausgabe" 'print kaputt > $T/kaputt.json; ! HALO_SPAR_BOARD=$T/kaputt.json HALO_VORRANG=$T/kv.txt zsh $S kandidaten $T/heute.txt && [[ -z "$(HALO_SPAR_BOARD=$T/kaputt.json zsh $S kandidaten 2>/dev/null)" ]]'
 pruefe "Auftrag (c): „braucht Mac-Messung“ und „Design-Umbau“ mit festem Soll sind keine Ausschlussgründe" 'grep -q "Keine Ausschlussgründe nach diesen Bedingungen" $A && grep -q "„braucht Mac-Messung“ (Messen am Mac ist erlaubt" $A && grep -q "„Design-Umbau“ bzw. „Design“ bei einem Eintrag mit festem Soll" $A'
+# Testzeit-Einträge zu oft flackernden Prüfungen (RAS_o, Maintainer 14.12.2026): „Tests: …“ mit dem Namen einer Prüfung, die in
+# den letzten 7 Tagen in mindestens 5 Läufen nur durch Wiederholung grün wurde, ist Kandidat, jeder andere Tests-Eintrag nicht
+FL=$T/flackern.log; : > $FL
+jetzt="$(date +%F) 10:00:00"
+for l in 1 2 3 4 5; do print -r -- "$jetzt	flackert	90$l	1	main	abc1234	linux (esr, 1/4)	Today-Pane: Trennstrich gleitet beim Ausblenden mit	x" >> $FL; done
+for l in 1 2 3 4; do print -r -- "$jetzt	flackert	80$l	1	main	abc1234	linux (esr, 1/4)	Kalender: Monatsansicht Ganztagstermine bleiben stehen	x" >> $FL; done
+{ print '{"items":['
+  e PVTI_fl1 Bug Todo "Tests: Today-Pane: Trennstrich gleitet beim Ausblenden mit flackert" "$(Z '2 · Modell: Sonnet')"; print ,
+  e PVTI_fl2 Bug Todo "Tests: Kalender: Monatsansicht Ganztagstermine bleiben stehen flackert" "$(Z '2 · Modell: Sonnet')"; print ,
+  e PVTI_fl3 Bug Todo "Tests: Ablauf der Prüfung Today-Pane: Trennstrich gleitet beim Ausblenden mit" "$(Z '2 · Modell: Opus')"; print ,
+  e PVTI_fl4 Bug Todo "Betrieb: Today-Pane: Trennstrich gleitet beim Ausblenden mit" "$(Z '2 · Modell: Sonnet')"; print ,
+  e PVTI_fl5 Bug Todo "Tests: Fehlerkonsole etwas anderes" "$(Z '2 · Modell: Sonnet')"
+  print ']}' } > $T/fl.json
+wf() { HALO_SPAR_BOARD=$T/fl.json HALO_FLACKERN_LOG=$FL zsh $S waehlen 20 | cut -f1 | paste -sd' ' - }
+pruefe "flacker: Tests-Eintrag zu einer Prüfung mit 5 Wiederholungen in 7 Tagen wird Kandidat" '[[ "$(wf)" == "PVTI_fl1" ]]'
+pruefe "flacker Gegenprobe: 4 Wiederholungen, Modell Opus, Betrieb-Titel und fremder Tests-Eintrag bleiben draußen" '[[ "$(wf)" != *PVTI_fl2* && "$(wf)" != *PVTI_fl3* && "$(wf)" != *PVTI_fl4* && "$(wf)" != *PVTI_fl5* ]]'
+pruefe "flacker Gegenprobe: ohne flackern.log bleibt jeder Tests-Eintrag draußen" '[[ -z "$(HALO_SPAR_BOARD=$T/fl.json HALO_FLACKERN_LOG=$T/nichts.log zsh $S waehlen 20)" ]]'
 exit $F

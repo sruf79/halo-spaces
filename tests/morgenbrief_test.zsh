@@ -255,14 +255,14 @@ pruefe "kürzen nach Zeichen statt Bytes unter LC_ALL=en_US.UTF-8" '[[ $(env -i 
 print "# Nachtlauf 2026-11-11\n\nKurz: x\n\n- Zeitbudget 01:30–06:30. Kontingent Start: Woche 10 %, 5 Std. 1 %; Ende: Woche 14 %, 5 Std. 3 %." > $T/berichte/2026-11-11-nachtlauf.md
 print "# Tagesroutine 2026-11-12\n\nKurz: x\n\n## Kontingent\n\n- Anfang: Woche 20 % (Soll 19.0 %)\n- Ende: Woche 23 % (Soll 25.6 %)\n" > $T/berichte/2026-11-12-tagesroutine.md
 A=$(lauf $MO $T/bu.md)
-pruefe "Budget Alltag: Nacht, Tag, Sitzungen und Reserve aus budget.conf (Maintainer 8.12.2026), verbraucht aus den Berichten" 'grep -qF -- "- Budget Alltag: verbraucht/Budget: Nacht 4/42 (1 von 7 gelesen), Tag 3/21 (1 von 6 gelesen), Rest 33/36 (Sitzungen und Reserve)" $T/bu.md'
+pruefe "Budget Alltag: Nacht, Tag, Sitzungen und Reserve aus budget.conf (Maintainer 8.12.2026), verbraucht aus den Berichten" 'grep -qF -- "- Budget Alltag: verbraucht/Budget: Nacht 4/28 (1 von 7 gelesen), Tag 3/7 (1 von 6 gelesen), Rest 33/64 (Sitzungen und Reserve)" $T/bu.md'
 A=$(HALO_MB_UMBAU=ja lauf $MO $T/bu2.md)
 pruefe "Budget Umbau-Woche: Nacht 25, Tag 50, Fable und Reserve 25" 'grep -qF -- "- Budget Umbau-Woche: verbraucht/Budget: Nacht 4/25 (1 von 7 gelesen), Tag 3/50 (1 von 6 gelesen), Rest 33/25 (Fable und Reserve)" $T/bu2.md'
 print "ALLTAG_NACHT=50" > $T/budget-halb.conf
 A=$(HALO_BUDGET_CONF=$T/budget-halb.conf lauf $MO $T/bu3.md)
 pruefe "Budget: fehlende Schlüssel melden statt raten" 'grep -qF -- "- Budget: verbraucht/Budget nicht lesbar (Schlüssel fehlen in budget.conf)" $T/bu3.md'
 rm -f $T/berichte/2026-11-11-nachtlauf.md $T/berichte/2026-11-12-tagesroutine.md
-pruefe "budget.conf: Werte der Entscheidungen (Umbau 25/50/10/15, Alltag 42/21/35/1 seit 8.12.2026)" '[[ $(grep -E "^(UMBAU|ALLTAG)_" $HIER/budget.conf | tr "\n" " ") == "UMBAU_NACHT=25 UMBAU_TAG=50 UMBAU_FABLE=10 UMBAU_RESERVE=15 ALLTAG_NACHT=42 ALLTAG_TAG=21 ALLTAG_FABLE=0 ALLTAG_SITZUNGEN=35 ALLTAG_RESERVE=1 " ]]'
+pruefe "budget.conf: Werte der Entscheidungen (Umbau 25/50/10/15, Alltag 28/7/63/1 seit 15.12.2026)" '[[ $(grep -E "^(UMBAU|ALLTAG)_" $HIER/budget.conf | tr "\n" " ") == "UMBAU_NACHT=25 UMBAU_TAG=50 UMBAU_FABLE=10 UMBAU_RESERVE=15 ALLTAG_NACHT=28 ALLTAG_TAG=7 ALLTAG_FABLE=0 ALLTAG_SITZUNGEN=63 ALLTAG_RESERVE=1 " ]]'
 # Zweige: Probe-Repo mit origin/main; gezählt nur pruef/a (eigene Änderung) und pruef/rot-k2 (Verursacher plus
 # Fix-Commit), nicht pruef/b (Änderung schon in main, per cherry-pick), pruef/diag-x (Diagnose), pruef/leer (ohne
 # eigenen Commit), pruef/alt (letzter Commit 10 Tage alt), pruef/rot-k1 (Verursacher, Reverts und Diagnose,
@@ -663,4 +663,14 @@ pruefe "Gegenprobe Stillstands-Wächter: Marke 10 Minuten alt, keine Meldung" '!
 rm -f $T/nacht/stillstand-waechter.lauf
 lauf $MO $T/sw3.md >/dev/null
 pruefe "Gegenprobe Stillstands-Wächter: ohne Marke (nie gelaufen) keine Meldung" '! grep -q "Stillstands-Wächter" $T/sw3.md'
+# Mac-Lauf vorab (RAS5Y-Nachbesserung): Zeile nur bei einem Eintrag „kein-mac“ im Fenster seit dem letzten Brief
+lauf $MO $T/mv0.md >/dev/null
+pruefe "Gegenprobe Mac-Lauf vorab: ohne mac-vorab.log keine Zeile" '! grep -q "Mac-Lauf vorab" $T/mv0.md'
+print "2026-11-16 02:00:00 kein-mac 9 abc1234 fehlt" > $T/nacht/mac-vorab.log
+lauf $MO $T/mv1.md >/dev/null
+pruefe "Mac-Lauf vorab: Eintrag „kein-mac“ im Fenster → Zeile mit Lauf, Stand und Grund" 'grep -qF -- "- Mac-Lauf vorab: Neustart ohne Mac-Job, Tag-Release ohne grünen Mac-Lauf unwahrscheinlich: Lauf 9 zu abc1234 (fehlt)" $T/mv1.md'
+print "2026-11-01 02:00:00 kein-mac 8 old1234 fehlt" > $T/nacht/mac-vorab.log
+lauf $MO $T/mv2.md >/dev/null
+pruefe "Gegenprobe Mac-Lauf vorab: alter Eintrag vor dem letzten Brief → keine Zeile" '! grep -q "Mac-Lauf vorab" $T/mv2.md'
+rm -f $T/nacht/mac-vorab.log
 exit $FEHLER

@@ -54,6 +54,34 @@ pruefe "A: neuer fälliger Termin → nur er" '(( $(tippzahl) == 3 )) && [[ $(ta
 HALO_JETZT=2026-12-05T11:30+01:00 wecker_pruefen $T
 pruefe "A: kein director, wenn neon untätig angestoßen wurde; 11:00 zu seiner Zeit" '(( $(zahl "Anstößen beschäftigt") == 0 )) && (( $(tippzahl) == 4 ))'
 
+# „sobald frei“ (Termin 10.12.2026 Punkt 5): Mac frei → Anstoß vor der Uhrzeit; belegt → warten, Grund einmal ins Protokoll
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T12:00+01:00 neon "Messlauf sobald frei" Plan >/dev/null
+termin_eintragen 2026-12-05T12:30+01:00 neon "Volltest ohne Zusatz" Plan >/dev/null
+termin_eintragen 2026-12-06T09:00+01:00 neon "morgen sobald frei" Plan >/dev/null
+HALO_WECKER_MAC_BELEGT="CI läuft (Runner.Worker)" wecker_pruefen $T
+HALO_WECKER_MAC_BELEGT="CI läuft (Runner.Worker)" HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
+pruefe "sobald frei: Mac belegt → kein Anstoß" '(( $(tippzahl) == 0 ))'
+pruefe "sobald frei: belegt → Grund genau einmal im Protokoll" '(( $(zahl "„sobald frei“ wartet: Mac belegt (CI läuft (Runner.Worker))") == 1 ))'
+HALO_WECKER_MAC_BELEGT=- HALO_JETZT=2026-12-05T10:10+01:00 wecker_pruefen $T
+pruefe "sobald frei: Mac frei → Anstoß vor 12:00" '(( $(tippzahl) == 1 )) && [[ $(wlog) == *"Termin 05.12. 12:00 (Anstoß 1/3): Messlauf sobald frei"* ]]'
+pruefe "sobald frei: ohne Zusatz und morgiger Termin nicht vorgezogen" '[[ $(wlog) != *"Volltest ohne Zusatz"* && $(wlog) != *"morgen sobald frei"* ]]'
+HALO_WECKER_MAC_BELEGT=- HALO_JETZT=2026-12-05T10:15+01:00 wecker_pruefen $T
+pruefe "sobald frei: kein zweiter Anstoß" '(( $(tippzahl) == 1 ))'
+HALO_WECKER_MAC_BELEGT="CI läuft" HALO_JETZT=2026-12-05T12:31+01:00 wecker_pruefen $T
+pruefe "sobald frei: Termin ohne Zusatz zur Uhrzeit trotz belegtem Mac" '(( $(tippzahl) == 2 )) && [[ $(tail -1 $T/n/wecker.log) == *"Volltest ohne Zusatz"* ]]'
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T12:00+01:00 neon "wenn Mac frei: Messung" Plan >/dev/null
+print -r -- "Runner.Worker" > $T/n/belegt-probe
+mac_belegt() { cat $T/n/belegt-probe; return 0 }
+unset HALO_WECKER_MAC_BELEGT
+wecker_pruefen $T
+pruefe "sobald frei: ohne Probe fragt der Wecker mac_belegt() (belegt)" '(( $(tippzahl) == 0 )) && (( $(zahl "Mac belegt (Runner.Worker)") == 1 ))'
+mac_belegt() { return 1 }
+HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
+pruefe "sobald frei: ohne Probe, mac_belegt() frei → Anstoß" '(( $(tippzahl) == 1 ))'
+source $HIER/lauf-hilfen.zsh
+
 # rund um die Uhr: Nachtlauf, Abend, wartende Tagesroutine halten nichts auf
 neu 2026-12-06T02:30+01:00
 termin_eintragen 2026-12-06T02:30+01:00 neon "mitten im Nachtlauf" Plan >/dev/null
@@ -294,6 +322,19 @@ pruefe "Probetag 10:00: frei nur bis 12:00" '[[ $(mac_frei_bis $(u "2026-12-07 1
 pruefe "Probetag 13:00: Tag-Release-Fenster gesperrt" '[[ $(mac_frei_bis $(u "2026-12-07 13:00") $T/m) == gesperrt\ Tag-Release* ]]'
 print -r -- "2026-12-07 13:20:00 Tag-Release: fällt heute aus: zu wenig" > $T/m/2026-12-07-tagesroutine.log
 pruefe "Probetag 13:30 nach „fällt heute aus“: frei bis 00:40" '[[ $(mac_frei_bis $(u "2026-12-07 13:30") $T/m) == "frei $(u "2026-12-08 00:40") $(u "2026-12-08 00:40")" ]]'
+# Mac-Termine „Mac bis HH:MM“ (Termin 10.12. Punkt 8, Maintainer 11.12.2026 „ok“ über director)
+ALT_TERMINE=$HALO_TERMINE; export HALO_TERMINE=$T/m/termine.txt
+print -r -- "2026-12-10T19:00+01:00${TAB}neon${TAB}Probe 11, Mac bis 21:00${TAB}director${TAB}offen" > $T/m/termine.txt
+pruefe "Mac-Termin 19:00 bis 21:00: um 17:00 frei nur bis 19:00" '[[ $(mac_frei_bis $(u "2026-12-10 17:00") $T/m) == "frei $(u "2026-12-10 19:00") $(u "2026-12-10 19:00")" ]]'
+pruefe "Mac-Termin: um 20:00 gesperrt mit Grund" '[[ $(mac_frei_bis $(u "2026-12-10 20:00") $T/m) == "gesperrt Mac reserviert 19:00 bis 21:00 (Termin: Probe 11, Mac bis 21:00)" ]]'
+pruefe "Mac-Termin: ab 21:00 wieder frei bis 00:40" '[[ $(mac_frei_bis $(u "2026-12-10 21:00") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
+print -r -- "2026-12-10T23:30+01:00${TAB}neon${TAB}Messlauf, Mac bis 00:20${TAB}director${TAB}offen" > $T/m/termine.txt
+pruefe "Mac-Termin über Mitternacht (23:30 bis 00:20): um 00:10 gesperrt" '[[ $(mac_frei_bis $(u "2026-12-11 00:10") $T/m) == gesperrt\ Mac\ reserviert\ 23:30\ bis\ 00:20* ]]'
+print -r -- "2026-12-10T19:00+01:00${TAB}neon${TAB}Probe 11, Mac bis 21:00${TAB}director${TAB}erledigt 21:05" > $T/m/termine.txt
+pruefe "Gegenfall: erledigter Mac-Termin reserviert nichts" '[[ $(mac_frei_bis $(u "2026-12-10 20:00") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
+print -r -- "2026-12-10T19:00+01:00${TAB}neon${TAB}Probe 11 sobald frei${TAB}director${TAB}offen" > $T/m/termine.txt
+pruefe "Gegenfall: Termin ohne „Mac bis“ reserviert nichts" '[[ $(mac_frei_bis $(u "2026-12-10 20:00") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
+rm -f $T/m/termine.txt; export HALO_TERMINE=$ALT_TERMINE
 
 # --- Vorrang-Liste ---
 print -rl -- "# Liste des directors" "PVTI_abc Seitenleiste zuerst" "" "spar: windows pruef/foo Abnahme" "  spar: flacker Today-Pane" > $T/vorrang.txt

@@ -37,6 +37,10 @@ pruefe "15:00 (Tagesroutine zuständig): nichts, keine Zeile" '[[ -z $(aufrufe) 
 neu 2026-12-11T00:50+01:00
 lauf
 pruefe "00:50 (Sperre bis zum Nachtlauf): nichts" '[[ -z $(aufrufe) ]]'
+neu 2026-12-10T23:00+01:00
+print -r -- "2026-12-10T22:30+01:00"$'\t'"neon"$'\t'"Messlauf, Mac bis 00:30"$'\t'"director"$'\t'"offen" > $T/n/termine.txt
+lauf
+pruefe "Mac-Termin 22:30 bis 00:30: um 23:00 keine Sparmodus-Arbeit, Grund im Protokoll" '[[ -z $(aufrufe) ]] && [[ $(prot) == *"gesperrt: gesperrt Mac reserviert 22:30 bis 00:30"* ]]'
 neu 2026-12-10T23:00+01:00 -2.0
 lauf
 pruefe "Kontingent da (Abstand −2): keine Sparmodus-Arbeit in der Lücke" '[[ -z $(aufrufe) ]] && [[ $(prot) == *"Kontingent da (Abstand -2.0 Punkte zum Soll)"* ]]'

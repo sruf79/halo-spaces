@@ -1404,10 +1404,23 @@ nm = e.get("W_NEON_MIN", "-")
 unbekannt = e.get("W_NEON_FEHLT") == "1" or nm == "?"
 frei = nm.isdigit() and not unbekannt
 ruhe_rel = "Release läuft" if not nacht and e.get("W_RELEASE") == "1" else ""
+# „sobald frei“ (Termin 10.12.2026 Punkt 5, Anlass D1 10.12.: Termin mit geschätzter Restzeit verschoben, Lauf war früher fertig):
+# jede Runde mac_belegt() (W_MAC_BELEGT „-“ = frei, sonst Grund). Frei → Anstoß sofort, auch vor der eingetragenen Uhrzeit;
+# belegt → einmal je Termin ins Protokoll, WAS belegt, dann weiter warten. Ohne „sobald frei“: unverändert zur Uhrzeit.
+SOFORT = re.compile(r"sobald frei|wenn (mac|neon) frei", re.I)
+mac_belegt = e.get("W_MAC_BELEGT", "")
 for zt, t in sorted(termine, key=lambda x: x[0]):
-    if t[4] != "offen" or not (t[1].strip().lower() == "neon" or neon_artig(t)) or not (zt <= jetzt and jetzt - zt <= dt.timedelta(hours=24)): continue
+    if t[4] != "offen" or not (t[1].strip().lower() == "neon" or neon_artig(t)) or jetzt - zt > dt.timedelta(hours=24): continue
     k = schl(zt, t)
     if alle("anstoss", k) or alle("director-meldung", k): continue
+    # vor der Uhrzeit zählt nur „sobald frei“ am selben Tag (Termine von morgen bleiben morgen)
+    if zt > jetzt and not (SOFORT.search(t[2]) and zt.date() == jetzt.date()): continue
+    if SOFORT.search(t[2]) and mac_belegt not in ("", "-"):
+        if not alle("sobald-belegt", k):
+            vermerk("sobald-belegt", k)
+            aus.append(("log", "Termin %s %s „sobald frei“ wartet: Mac belegt (%s)" % (zt.strftime("%d.%m. %H:%M"), " ".join(t[2].split())[:80], mac_belegt)))
+        continue
+    if zt > jetzt and mac_belegt != "-": continue   # Zustand des Macs unbekannt: erst zur Uhrzeit
     vers = sorted(alle("anstoss-blind", k) + alle("anstoss-belegt", k), key=wann)
     warten = ruhe_rel or ("" if frei or unbekannt else "neon beschäftigt")
     if warten:
@@ -1492,11 +1505,17 @@ wecker_pruefen() {
   [[ -e $n/$tag-tag-release.erg ]] || grep -qs -e 'Tag-Release: fällt heute aus' -e 'kein Tag-Release' $trlog && trende=1
   [[ -n $frei ]] || { BELEGT_OHNE_REPO=1 REPO=$repo belegt >/dev/null && frei=0 || frei=1 }
   [[ -n $rz ]] || rz=$(git -C $repo for-each-ref --sort=-creatordate --count=1 --format='%(creatordate:unix)' 'refs/tags/v*' 2>/dev/null)
+  # Termine „sobald frei“ (auch „wenn Mac frei“/„wenn neon frei“; Termin 10.12.2026 Punkt 5): nur dann die bestehende Prüfung
+  # mac_belegt() (keine neue), Ergebnis „-“ = frei, sonst ihr Grund; Probe HALO_WECKER_MAC_BELEGT
+  local mbelegt=${HALO_WECKER_MAC_BELEGT-}
+  if [[ -z ${HALO_WECKER_MAC_BELEGT+x} ]] && grep -qiE 'sobald frei|wenn (mac|neon) frei' $(termine_datei) 2>/dev/null; then
+    mbelegt=$(mac_belegt $n) || mbelegt=-
+  fi
   local nfehlt=0
   [[ -n ${HALO_WECKER_NEON_MIN+x} ]] || sitzung_datei neon >/dev/null || nfehlt=1
   [[ -n ${HALO_WECKER_NEON_FEHLT:-} ]] && nfehlt=$HALO_WECKER_NEON_FEHLT
   W_NEON_FEHLT=$nfehlt W_STAND=${HALO_WECKER_STAND:-$n/wecker-stand.tsv} W_TERMINE=$(termine_datei) W_TR_LOG=$trlog W_NEON_MIN=$(neon_untaetig_min) \
-  W_RELEASE=$rel W_TR_ENDE=$trende W_MAC_FREI=$frei W_URTEIL=$n/release-urteil.txt W_RELEASE_ZEIT=$rz \
+  W_RELEASE=$rel W_TR_ENDE=$trende W_MAC_FREI=$frei W_URTEIL=$n/release-urteil.txt W_RELEASE_ZEIT=$rz W_MAC_BELEGT=$mbelegt \
     python3 -X utf8 -I -c $WECKER_PY 2>>$wlog | while IFS=$'\t' read -r ziel text; do
     text=${text//$'\x1f'/$'\n'}
     if [[ $ziel == log ]]; then print -r -- "$(zeit) $text" >> $wlog; continue; fi
@@ -1530,6 +1549,11 @@ wecker_pruefen() {
 # (Beginn Tagesroutine, Übernahme-Wächter) und ab 3.12.2026 des Tag-Release (seit 10.12. dauerhaft täglich) 12:00 bis zu dessen Ende
 # (Ergebnisdatei bzw. „fällt heute aus“, spätestens 16:00). Morgens Ende spätestens 09:00, abends 00:40 des Folgetags;
 # Sa kein Start ab 20:30, Ende 22:00 (Design-Rundgang 22:15 bis So 00:30).
+# Mac-Termine (Maintainer 11.12.2026 „ok“ über director, Termin 10.12. Punkt 8; Anlass Probe 11 am 11.12. durch einen selbst
+# gestarteten Vollauf verdrängt): ein offener Termin in termine.txt (HALO_TERMINE, sonst <Nacht-Ordner>/termine.txt), dessen Text
+# „Mac bis HH:MM“ enthält, reserviert den Mac von seiner Uhrzeit bis HH:MM (kleiner als die Uhrzeit → Folgetag): darin
+# „gesperrt Mac reserviert …“, davor endet das freie Fenster (letzter Start und Ende) spätestens zur Uhrzeit des Termins.
+# Sparmodus-Arbeit und Sparmodus-Lücke lehnen damit jeden Lauf ab, dessen geschätztes Ende in den Termin hineinreicht.
 #   mac_frei_bis <Unix-Sek.> [<Nacht-Ordner>]  → „frei <letzter Start Unix> <Ende spätestens Unix>“ (0) oder „gesperrt <Grund>“ (1)
 mac_frei_bis() {
   local n=${2:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} tag trende=0 nacht=0
@@ -1544,19 +1568,41 @@ j = dt.datetime.fromtimestamp(int(sys.argv[1]), W); trende = sys.argv[2] == "1";
 tag = j.strftime("%Y-%m-%d"); sa = j.isoweekday() == 6
 def u(h, m, tage=0): return int((j.replace(hour=h, minute=m, second=0, microsecond=0) + dt.timedelta(days=tage)).timestamp())
 t = int(sys.argv[1]); probe = tag >= "2026-12-03"
-if t < u(0, 40): print("frei %d %d" % (u(0, 40), u(0, 40))); sys.exit(0)
+def reservierungen():
+    import re
+    r = []
+    try: zeilen = open(sys.argv[4], encoding="utf-8").read().splitlines()
+    except OSError: return r
+    for z in zeilen:
+        f = z.split("\t")
+        if z.lstrip().startswith("#") or len(f) < 5 or f[4].strip() != "offen": continue
+        m = re.search(r"\bMac bis (\d{1,2})[:.](\d{2})\b", f[2], re.I)
+        if not m: continue
+        try: a = dt.datetime.fromisoformat(f[0].strip()).astimezone(W)
+        except ValueError: continue
+        b = a.replace(hour=int(m[1]) % 24, minute=int(m[2]) % 60, second=0, microsecond=0)
+        if b <= a: b += dt.timedelta(days=1)
+        r.append((int(a.timestamp()), int(b.timestamp()), " ".join(f[2].split())[:60]))
+    return r
+def frei(letzter, ende):
+    for a, b, was in reservierungen():
+        if a <= t < b:
+            print("gesperrt Mac reserviert %s bis %s (Termin: %s)" % (dt.datetime.fromtimestamp(a, W).strftime("%H:%M"), dt.datetime.fromtimestamp(b, W).strftime("%H:%M"), was)); sys.exit(1)
+        if t < a: letzter, ende = min(letzter, a), min(ende, a)
+    print("frei %d %d" % (letzter, ende)); sys.exit(0)
+if t < u(0, 40): frei(u(0, 40), u(0, 40))
 if t < u(1, 30): print("gesperrt 00:40 bis zum Nachtlauf (VM-Kaltstart 00:45, Nachtlauf 01:30)"); sys.exit(1)
 if t < u(9, 0):
     if not nacht: print("gesperrt bis zum Ende des Nachtlaufs"); sys.exit(1)
-    print("frei %d %d" % (u(9, 0), u(9, 0))); sys.exit(0)
+    frei(u(9, 0), u(9, 0))
 if t < u(9, 15): print("gesperrt 09:00 bis 09:15 (Beginn Tagesroutine, Übernahme)"); sys.exit(1)
 letzter, ende = (u(20, 30), u(22, 0)) if sa else (u(0, 40, 1), u(0, 40, 1))
 if probe and not trende:
     if u(12, 0) <= t < u(16, 0): print("gesperrt Tag-Release-Fenster (12:00 bis Ende Tag-Release, spätestens 16:00)"); sys.exit(1)
     if t < u(12, 0): letzter, ende = u(12, 0), u(12, 0)
 if t >= letzter: print("gesperrt kein Start ab 20:30 am Samstag (Design-Rundgang)"); sys.exit(1)
-print("frei %d %d" % (letzter, ende))
-' $1 $trende $nacht
+frei(letzter, ende)
+' $1 $trende $nacht ${HALO_TERMINE:-$n/termine.txt}
 }
 # Vorrang-Liste des directors für die Tagesroutine (Fable 1.12. U3, Maintainer „alle ja“; Entwurf orga Teil 3: eine Datei,
 # ein Format): ~/halo-nacht/vorrang.txt (HALO_VORRANG), „#“ Kommentar, je Zeile entweder

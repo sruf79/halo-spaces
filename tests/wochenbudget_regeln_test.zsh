@@ -15,13 +15,13 @@ pruefe "ENTSCHEIDUNGEN.md: Wortlaut vom 8.12.2026 mit allen sechs Punkten" \
 satz() { grep -o '„Jede Woche gilt: Ziel ist 99 % des Wochenkontingents.*nicht behindert.“' <(tr '\n' ' ' < $1 | sed 's/  */ /g') | head -1 }
 pruefe "Satz zu h: in ENTSCHEIDUNGEN.md und docs/alltagsmodus.md wörtlich gleich" '[[ -n $(satz $EN) && $(satz $EN) == $(satz $AM) ]]'
 pruefe "Satz zu h: Endspurt bis 23:30, ab 98 % nichts Neues, bei 99 % Ende" '[[ $(satz $AM) == *"bis 23:30"*"Ab 98 % startet nichts Neues, bei 99 %"* ]]'
-# Zahlen: Tabelle in docs/alltagsmodus.md und Kopie in tests/budget.conf passen zusammen (6 × 7, 3 × 7, 5 × 7, Reserve 1)
-pruefe "alltagsmodus: Anteile 6 je Nacht, 3 und 5 je Tag, Reserve 1" \
-  'grep -qF "| Nachtlauf | rund 6 je Nacht (42 je Woche) |" $AM && grep -qF "| Tagesroutine | 3 je Tag (21 je Woche) |" $AM && grep -qF "| 5 je Tag (35 je Woche) |" $AM && grep -qF "| Reserve | 1 |" $AM'
-pruefe "budget.conf passt zur Tabelle (42/21/35/1)" \
-  '[[ $(grep -E "^ALLTAG_(NACHT|TAG|SITZUNGEN|RESERVE)=" $R/tests/budget.conf | tr "\n" " ") == "ALLTAG_NACHT=42 ALLTAG_TAG=21 ALLTAG_SITZUNGEN=35 ALLTAG_RESERVE=1 " ]]'
+# Zahlen: Tabelle in docs/alltagsmodus.md und Kopie in tests/budget.conf passen zusammen (4 × 7, 1 × 7, 9 × 7, Reserve 1)
+pruefe "alltagsmodus: Anteile 4 je Nacht, 1 und 9 je Tag, Reserve 1" \
+  'grep -qF "| Nachtlauf | rund 4 je Nacht (28 je Woche) |" $AM && grep -qF "| Tagesroutine | 1 je Tag (7 je Woche) |" $AM && grep -qF "| 9 je Tag (63 je Woche) |" $AM && grep -qF "| Reserve | 1 |" $AM'
+pruefe "budget.conf passt zur Tabelle (28/7/63/1)" \
+  '[[ $(grep -E "^ALLTAG_(NACHT|TAG|SITZUNGEN|RESERVE)=" $R/tests/budget.conf | tr "\n" " ") == "ALLTAG_NACHT=28 ALLTAG_TAG=7 ALLTAG_SITZUNGEN=63 ALLTAG_RESERVE=1 " ]]'
 pruefe "Zahlen des Budgets nicht in AGENTS.md und den Stellenkarten (nur Verweis)" \
-  '! grep -nE "6 Punkte|3 Punkte am Tag|5 Punkte am Tag|42 je Woche|35 je Woche" $R/AGENTS.md $R/docs/stellen/*.md'
+  '! grep -nE "4 Punkte|1 Punkt am Tag|9 Punkte am Tag|28 je Woche|63 je Woche" $R/AGENTS.md $R/docs/stellen/*.md'
 pruefe "AGENTS.md verweist auf „Wochenbudget und Endspurt“ und regelt Wünsche zum Ablauf über termine.txt" \
   'grep -qF "„Wochenbudget und Endspurt“" $R/AGENTS.md && grep -qF "Wünsche des Maintainers zu Ablauf, Tests und Betrieb** kommen nicht aufs Board" $R/AGENTS.md'
 # alte Regeln an Ort und Stelle bereinigt

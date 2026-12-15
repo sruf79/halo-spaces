@@ -49,11 +49,15 @@ gruppen_json() {
 # Kandidaten wie bisher (Bedingungen unverändert, nur die Reihenfolge ändert sich): eine ganze Gruppe im selben Bereich, die komplett
 # in die Grenzen passt (tier 0), geht am Stück vor; Teilgruppen und Einzelne (tier 1) wie bisher, Gruppenmitglieder nebeneinander.
 JQ_KAND='
+  # Testzeit-Eintrag zu einer oft flackernden Prüfung (RAS_o, Maintainer 14.12.2026): Titelanfang „Tests“ und der Name einer
+  # Prüfung aus $fl (tests/flacker-zaehlen.py, mindestens 5 Läufe in 7 Tagen nur durch Wiederholung grün) steht in Titel oder
+  # Text (erste 60 Zeichen des Namens, das Board kürzt lange Namen); sonst bleiben Tests und Betrieb nie automatisch
+  def flackertest: (.title | test("^Tests([ :/,(-]|$)")) and ((.title + "\n" + (.body // "")) as $t | any($fl[]; (.[0:60]) as $n | (($n | length) >= 12) and ($t | contains($n))));
   def zeile: [(.body // "") | split("\n")[] | select(test($z))] | first;
   def aufwand: zeile | capture("^Aufwand: (?<a>[0-9]+) · Modell: (?<m>[A-Za-z]+)");
   def kand: ($v | split(" ") | map(select(. != ""))) as $vor
     | [.items[] | select(.status == "Todo"
-        and (.title | test($app))
+        and ((.title | test($app)) or (flackertest))
         and ((.body // "") | contains($marke) | not)
         and (zeile != null) and (zeile | test(" · wartet auf ") | not) and ((aufwand.a | tonumber) <= $g) and (aufwand.m == "Sonnet"))]
     | map(. + {a: (aufwand.a | tonumber),
@@ -68,13 +72,19 @@ JQ_KAND='
         | $x + {gvr: ($m | map(.vr) | min), gbug: ($m | map(.bug) | min), gber: ($m | map(.ber) | min), gtitel: ($m | map(.title) | min),
                 tier: (if $x.g and $ganz and ($m | map(.ber) | unique | length) == 1 and $m[0].ber != null then 0 else 1 end)});
 '
+# Namen der oft flackernden Prüfungen als JSON-Liste (leer, wenn das Zählen scheitert; HALO_FLACKERN_LOG, HALO_HEUTE zum Proben)
+flacker_json() {
+  local z=$HIER/flacker-zaehlen.py
+  [[ -r $z ]] || z=$HOME/halo-spaces/tests/flacker-zaehlen.py
+  python3 -I $z --namen 2>/dev/null | jq -R -s -c 'split("\n") | map(select(length > 0))' 2>/dev/null || print -r -- '[]'
+}
 export_json() { if [[ -n $HALO_SPAR_BOARD ]]; then cat $HALO_SPAR_BOARD; else zsh $BOARD_SH export; fi }
 
 case $1 in
   (waehlen)
     n=${2:-20}; [[ $n == <-> ]] || { print -u2 "Aufruf: ${0:t} waehlen [<Anzahl>]"; exit 2 }
     g=$(grenze)
-    export_json | jq -r --argjson g $g --argjson n $n --arg marke $MARKE --arg z $ZEILE --arg app $APP --arg v "$(vorrang_ids | paste -sd' ' -)" \
+    export_json | jq -r --argjson g $g --argjson n $n --arg marke $MARKE --arg z $ZEILE --arg app $APP --arg v "$(vorrang_ids | paste -sd' ' -)" --argjson fl "$(flacker_json)" \
       --argjson gr "$(gruppen_json)" "$JQ_KAND"'
       kand | gruppiert | sort_by([.gvr, .tier, .gbug, .gber, .gtitel, .g // "", .vr, .bug, .ber, .title])[:$n][] | "\(.id)\t\(.a)\t\(.title)"'
     ;;
@@ -110,7 +120,7 @@ case $1 in
     # Gruppen der Häufung (Maintainer 13.12.2026 über director): zu große Todo-Einträge einer Gruppe, aus der der Sparmodus
     # etwas nimmt, bekommen die Notiz „Rest der Gruppe …“ (einmal; --trocken gibt nur die Zeilen aus: <id><TAB><Notiztext>)
     g=$(grenze)
-    export_json | jq -r --argjson g $g --arg marke $MARKE --arg z $ZEILE --arg app $APP --arg v "$(vorrang_ids | paste -sd' ' -)" \
+    export_json | jq -r --argjson g $g --arg marke $MARKE --arg z $ZEILE --arg app $APP --arg v "$(vorrang_ids | paste -sd' ' -)" --argjson fl "$(flacker_json)" \
       --argjson gr "$(gruppen_json)" "$JQ_KAND"'
       kand as $c | ($c | map(.id)) as $cid | [.items[]] as $alle
       | [$gr[] | select(any(.ids[]; . as $i | $cid | index($i)))] | .[]

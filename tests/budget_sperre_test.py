@@ -96,8 +96,8 @@ with tempfile.TemporaryDirectory() as t:
     schreibe(os.path.join(t, "projects", "-x-halo-worker", sid(3) + ".jsonl"),
              [user("Worker-Auftrag", worker), antwort(5, 2000, um(HEUTE, 0, 20), worker)])
 
-    check("Anteil der Sitzungen aus budget.conf: ALLTAG_SITZUNGEN / 7 = 5 Punkte",
-          tb.anteil_sitzungen_tag() == 5.0, tb.anteil_sitzungen_tag())
+    check("Anteil der Sitzungen aus budget.conf: ALLTAG_SITZUNGEN / 7 = 9 Punkte",
+          tb.anteil_sitzungen_tag() == 9.0, tb.anteil_sitzungen_tag())
     basis = int(um(HEUTE, 0).timestamp()) - 600
     R1, R2 = 1797292800, 1797897600
     unter = [(basis, 40.0, R1), (basis + 3600, 45.0, R1), (basis + 7200, 50.0, R1)]

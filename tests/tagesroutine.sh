@@ -143,6 +143,7 @@ KONF=(
   MAX_COMMITS_TAG 40 BELEGT_WARTEN 60  MAX_COMMITS_VOLLDAMPF 0
   FABLE_5H_MAX_VOLLDAMPF 100  FABLE_WOCHE_MAX 100  VOLLDAMPF_WOCHE_ENDE 98
   TAGREL_BEGINN 13:00  TAGREL_LETZTER_VERSUCH 14:50  TAGREL_ABSTAND 15
+  MACVORAB an  MACVORAB_BEGINN 11:00  MACVORAB_LETZTER 11:45  MACVORAB_MIN_COMMITS 3
   SPAR_ARBEIT aus  SPAR_ARBEIT_MAC_STARTS_TAG 6
   BOARD_DURCHGANG an  BOARD_DURCHGANG_AB 20:00
 )
@@ -245,6 +246,20 @@ tagrel_text() {   # <jetzt Unix-Sek.> <datum>
     (*)            print -r -- "heute nicht mehr (${f#nein })" ;;
   esac
 }
+# Oft flackernde Prüfungen (RAS_o, Maintainer 14.12.2026): mindestens 5 Läufe in 7 Tagen nur durch Wiederholung grün
+# (tests/flacker-zaehlen.py, Quelle ~/halo-nacht/flackern.log); Board-Einträge „Tests: …“ zu diesen Prüfungen sind
+# Testzeit-Einträge (Regel 0) und im Plan zugelassen. Gibt die Zeile für den Auftrag aus, scheitert nie.
+FLACKER_SKRIPT=$HIER/flacker-zaehlen.py   # Kopie neben dem Skript (mac-mini-setup.sh), sonst aus dem Checkout
+[[ -r $FLACKER_SKRIPT ]] || FLACKER_SKRIPT=$REPO/tests/flacker-zaehlen.py
+flacker_zeile() {
+  local aus
+  if aus=$(python3 -I $FLACKER_SKRIPT --aus $DIR --datum $TAG 2>&1); then
+    if [[ ${aus##*$'\n'} == keine ]]; then print -r -- "keine Prüfung mit mindestens 5 Wiederholungen in 7 Tagen"
+    else print -r -- "${aus##*$'\n'} – Einträge „Tests: …“ zu diesen Prüfungen sind Testzeit-Einträge (Regel 0, zugelassen trotz „nur App“; Liste ~/halo-nacht/$TAG-flacker.tsv); Reparatur = Ursache beheben, nie Toleranz oder Zeitgrenze lockern, nie die Prüfung abschwächen"; fi
+  else
+    print -r -- "FEHLER, Skript gescheitert (${${aus//$'\n'/ }[1,200]}) – Flacker-Einträge nicht zugelassen, im Plan vermerken"
+  fi
+}
 # Häufung vor einer Plan-Runde: gibt die Zeile für den Auftrag aus (Erfolg oder Rückfall), scheitert nie
 haeufung_zeile() {
   local aus
@@ -300,7 +315,7 @@ def spar_rate(ist, std_bis_reset, reserve):
     """Punkte je Stunde: (Rest − Reserve) / Stunden bis zum Reset, nie negativ"""
     if std_bis_reset <= 0: return 0.0
     return max(0.0, (100 - ist - reserve) / std_bis_reset)
-# Sparmodus-Messungen (Tabulator: Datum Zeit Item Modell vor nach Kosten Minuten Ergebnis), nur lesen
+# Sparmodus-Messungen (Tabulator: Datum Zeit Item Modell vor nach Kosten Minuten Ergebnis [Quelle der Kosten]), nur lesen
 zeilen = []
 try:
     with open(e.get("K_SPAR_DATEI", ""), encoding="utf-8", errors="replace") as f:
@@ -831,6 +846,7 @@ if [[ -n $TROCKEN ]]; then
   print -r -- "Zwischen-Release: $(zs_zustand)"
   print -r -- "Sparmodus-Arbeit: $KONF[SPAR_ARBEIT] (an jeder Wartestelle ohne Claude tests/sparmodus-arbeit.zsh; Mac mini höchstens $KONF[SPAR_ARBEIT_MAC_STARTS_TAG] Starts am Tag, keine Minutengrenze); Vorrang-Liste: $(vorrang_eintraege | grep -c .) Einträge, $(vorrang_spar | grep -c .) spar-Zeilen"
   print -r -- "Ohne Mac:     Mac mini belegt → statt zu schlafen Sparmodus-Runde ohne Mac (Stufe 2) in ${HALO_TR_WT_OM:-~/halo-tagesroutine-ohne-mac} auf pruef/tagesroutine-${E[TAG]//-/}-ohne-mac, nur bei Entscheidung spar/neu, nicht bei Nachtlauf oder fälligem Tag-Release; Übernahme in den Tageszweig erst bei freiem Mac ohne laufendes Release, danach ci-noetig.sh"
+  print -r -- "Mac-Lauf vorab: $KONF[MACVORAB] ($KONF[MACVORAB_BEGINN] bis $KONF[MACVORAB_LETZTER]: Push-Lauf zum Stand von origin/main ohne grünen Mac-Job neu starten, ab $KONF[MACVORAB_MIN_COMMITS] Produkt-Commits seit dem Release; höchstens zwei Starts je Tag)"
   print -r -- "Tag-Release: $(tagrel_text $(python3 -I -c 'import sys,datetime as d;print(int(d.datetime.fromisoformat(sys.argv[1]).timestamp()) if sys.argv[1] else int(d.datetime.now().timestamp()))' "${HALO_JETZT:-}") $E[TAG])"
   print "Modellwahl:   komplexe Einträge: $E[M_KOMPLEX], Routine: $E[M_ROUTINE]; Fable: $( [[ $E[FABLE] == ja ]] && print "erlaubt ($KONF[MODELL_FABLE], nur nach Opus-Fehlschlag, nacheinander, höchstens $KONF[FABLE_JE_LAUF])" || print nein ); Fable-Woche: ${K_FABLE:-nicht lesbar}"
   print "Designer:     Einträge „design“ $( m=$(designer_modell $E[M_KOMPLEX]) && print "mit $m (Director beauftragt den Designer, Designfragen sofort aufs iPhone)" || print "heute nicht (Modellstufe $E[M_KOMPLEX] unter Opus)" )"
@@ -1141,6 +1157,110 @@ Das Skript tests/release-unter-tage.sh --tag muss vor 15:00 aufgerufen werden. E
   esac
   return 0
 }
+# Mac-Lauf vorab (RAS5Y, Maintainer 14.12.2026 „ja zu RAS5Y“): Das Tag-Release (13:00) verlangt einen Push-Lauf auf main samt grünem
+# Mac-Job zum Stand (release-unter-tage.sh --tag, unverändert); ist Linux im Push-Lauf rot oder der Mac-Job übersprungen, stößt
+# niemand ihn vormittags neu an. Ab MACVORAB_BEGINN (11:00) bis MACVORAB_LETZTER startet die Routine ohne Claude genau diesen
+# Push-Lauf neu (gh run rerun --failed: Ereignis „push“ und Erstellzeit bleiben, die Prüfung im Release-Skript greift also
+# unverändert; kein workflow_dispatch, der würde sie nicht erfüllen), wenn seit dem letzten Release mindestens
+# MACVORAB_MIN_COMMITS Produkt-Commits vorliegen und zum Stand von origin/main noch kein grüner Mac-Lauf existiert.
+# Höchstens zwei Starts je Tag, jeder Stand nur einmal; Mac frei (belegt_tag) setzt die Schleife voraus.
+# macvorab_faellig <jetzt Unix-Sek.> <datum> <bisherige Starts heute> → „jetzt“ | „spaeter“ | „nein <Grund>“
+macvorab_faellig() {
+  local b l
+  [[ $KONF[MACVORAB] == an ]] || { print -r -- "nein Schalter MACVORAB aus"; return 0 }
+  (( $3 >= 2 )) && { print -r -- "nein heute schon $3 Starts"; return 0 }
+  b=$(date -j -f '%F %H:%M:%S' "$2 $KONF[MACVORAB_BEGINN]:00" +%s) l=$(date -j -f '%F %H:%M:%S' "$2 $KONF[MACVORAB_LETZTER]:00" +%s)
+  (( $1 < b )) && { print -r -- spaeter; return 0 }
+  (( $1 > l )) && { print -r -- "nein nach $KONF[MACVORAB_LETZTER]"; return 0 }
+  print jetzt
+}
+# macvorab_entscheiden <Produkt-Commits seit dem Release> <Zustand des Push-Laufs zum Stand> → „anstossen“ | „nein <Grund>“
+# Zustand: kein_lauf | laeuft | mac_gruen | ohne_mac (Lauf grün, Mac-Job nicht gelaufen) | rot (Lauf oder Mac-Job rot/übersprungen/abgebrochen)
+macvorab_entscheiden() {
+  (( $1 >= KONF[MACVORAB_MIN_COMMITS] )) || { print -r -- "nein nur $1 Produkt-Commits seit dem Release (mindestens $KONF[MACVORAB_MIN_COMMITS])"; return 0 }
+  case $2 in
+    (mac_gruen) print -r -- "nein zum Stand liegt schon ein grüner Mac-Lauf" ;;
+    (laeuft)    print -r -- "nein der Push-Lauf zum Stand läuft noch" ;;
+    (kein_lauf) print -r -- "nein kein Push-Lauf zum Stand (nichts neu zu starten, die Release-Bedingung bleibt unverändert)" ;;
+    (ohne_mac)  print -r -- "nein der Push-Lauf ist grün, aber ohne Mac-Job (ein neuer Start ergäbe dasselbe)" ;;
+    (rot)       print anstossen ;;
+    (*)         print -r -- "nein Zustand unbekannt ($2)" ;;
+  esac
+}
+# macvorab_zustand <sha> → „<Zustand> <Lauf-ID>“ (Zustände wie oben; Abfrage wie in release-unter-tage.sh --tag)
+macvorab_zustand() {
+  local z m
+  z=$(gh run list -R sruf79/halo-spaces -w test.yml -b main -c $1 -e push -L 1 --json databaseId,status,conclusion \
+        --jq '.[0] | select(. != null) | "\(.databaseId) \(.status) \(.conclusion)"' 2>/dev/null) || z=
+  z=(${=z})
+  [[ -n $z[1] ]] || { print "kein_lauf -"; return 0 }
+  [[ $z[2] == completed ]] || { print "laeuft $z[1]"; return 0 }
+  m=$(gh run view $z[1] -R sruf79/halo-spaces --json jobs --jq '[.jobs[] | select(.name == "mac") | .conclusion] | first // "-"' 2>/dev/null) || m=-
+  if [[ $z[3] == success && $m == success ]]; then print "mac_gruen $z[1]"
+  elif [[ $z[3] == success ]]; then print "ohne_mac $z[1]"
+  else print "rot $z[1]"; fi
+}
+MV_STARTS=()   # Stände (Kurz-SHA), für die heute schon ein Neustart lief
+MV_GESPERRT=   # 1: ein Neustart brachte keinen Mac-Job, heute kein weiterer Start
+MV_OFFEN=()    # „<Lauf>:<Kurz-SHA>“: neu gestartete Läufe, deren Mac-Job beim Beleg noch nicht entschieden war
+# Beleg nach dem Neustart (RAS5Y-Nachbesserung, director): die Jobs des neuen Versuchs ins Protokoll; ist der Job „mac“ nicht
+# gestartet (fehlt oder übersprungen), Meldung an neon und eine Zeile für den Morgenbrief, heute kein weiterer Start.
+# macvorab_mac_gestartet: Zeilen „<Name><TAB><Status><TAB><Ergebnis>“ auf stdin → 0, wenn „mac“ vorhanden und nicht „skipped“
+macvorab_mac_gestartet() { awk -F'\t' '$1 == "mac" && $3 != "skipped" { ok = 1 } END { exit !ok }' }
+macvorab_jobs() {   # <Lauf-ID> → Zeilen „<Name><TAB><Status><TAB><Ergebnis>“ des neuesten Versuchs
+  gh run view $1 -R sruf79/halo-spaces --json jobs --jq '.jobs[] | [.name, .status, (.conclusion // "")] | @tsv' 2>/dev/null
+}
+macvorab_melden() {   # <Lauf-ID> <Kurz-SHA> <Grund>
+  local t="Mac-Lauf vorab: Push-Lauf $1 zu $2 neu gestartet, aber der Job „mac“ ist im neuen Versuch nicht gestartet ($3); heute kein weiterer Start"
+  MV_GESPERRT=1
+  print -r -- "$(date '+%F %H:%M:%S') kein-mac $1 $2 $3" >> $DIR/mac-vorab.log   # Morgenbrief liest diese Datei
+  tagrel_info "$t"
+  an_neon "$t" tagesroutine >>$LOG 2>&1 || log "Mac-Lauf vorab: Meldung an neon nicht zugestellt"
+}
+macvorab_beleg() {   # <Lauf-ID> <Kurz-SHA>: wartet höchstens 60 s, bis die Jobs des neuen Versuchs sichtbar sind
+  local j i
+  for i in 1 2 3 4 5 6; do
+    j=$(macvorab_jobs $1)
+    [[ -n $j ]] && print -r -- "$j" | grep -q '^mac	' && break
+    sleep ${MV_WARTEN:-10}
+  done
+  log "Mac-Lauf vorab: Jobs von Lauf $1: ${${j//$'\t'/ }//$'\n'/; }"
+  if [[ -z $j ]] || ! print -r -- "$j" | macvorab_mac_gestartet; then macvorab_melden $1 $2 $(print -r -- "$j" | grep -q "^mac" && print übersprungen || print fehlt)
+  else MV_OFFEN+=("$1:$2"); fi   # gestartet oder wartet: später prüfen, ob der Lauf den Mac-Job ausführt
+}
+macvorab_nachpruefen() {   # offene Läufe: ist der Lauf fertig und der Mac-Job übersprungen oder fehlt, melden
+  local e id sha j neu=()
+  for e in $MV_OFFEN; do
+    id=${e%%:*} sha=${e#*:}
+    j=$(macvorab_jobs $id)
+    if print -r -- "$j" | grep -q '	\(queued\|in_progress\|waiting\|pending\)	'; then neu+=($e); continue; fi
+    print -r -- "$j" | macvorab_mac_gestartet || macvorab_melden $id $sha "Lauf beendet ohne Mac-Job"
+  done
+  MV_OFFEN=($neu)
+}
+macvorab_schritt() {
+  local f=$(macvorab_faellig $(date +%s) $TAG ${#MV_STARTS}) sha n zs id e
+  (( $#MV_OFFEN )) && macvorab_nachpruefen
+  [[ -z $MV_GESPERRT && $f == jetzt ]] || return 0
+  git -C $REPO fetch -q origin 2>/dev/null || { log "Mac-Lauf vorab: git fetch gescheitert"; return 0 }
+  sha=$(git -C $REPO rev-parse origin/main) || return 0
+  (( ${MV_STARTS[(Ie)${sha[1,7]}]} )) && return 0
+  n=$(git -C $REPO rev-list --count --no-merges $(git -C $REPO tag -l 'v[0-9]*' --sort=-v:refname | head -1)..origin/main -- extension chrome 2>/dev/null) || n=0
+  zs=($(macvorab_zustand $sha)); id=$zs[2]
+  e=$(macvorab_entscheiden ${n:-0} $zs[1])
+  if [[ $e == anstossen ]]; then
+    MV_STARTS+=(${sha[1,7]})
+    if gh run rerun $id -R sruf79/halo-spaces --failed >/dev/null 2>&1; then
+      tagrel_info "Mac-Lauf vorab: Push-Lauf $id zu ${sha[1,7]} neu gestartet ($n Produkt-Commits seit dem Release, Zustand $zs[1])"
+      macvorab_beleg $id ${sha[1,7]}
+    else
+      tagrel_info "Mac-Lauf vorab: Neustart von Push-Lauf $id zu ${sha[1,7]} gescheitert (gh run rerun)"
+    fi
+  elif [[ $zs[1] != laeuft ]]; then
+    MV_STARTS+=(${sha[1,7]}); log "Mac-Lauf vorab: kein Start für ${sha[1,7]}: ${e#nein }"   # je Stand nur einmal prüfen und melden
+  fi
+  return 0
+}
 # tagrel_schritt [nach_ende] – 0 nichts zu tun (normale Arbeit), 1 gewartet oder versucht, 2 heute nichts mehr, 9 Limit.
 # Im Lauf wartet nur ein belegter Versuch (ohne Claude, Punkt 3); vor 13:00 geht die normale Arbeit weiter, nach dem
 # Ende des Laufs (nach_ende) wartet das Skript auch auf 13:00
@@ -1291,6 +1411,19 @@ belegt_tag() {
 # (kandidaten_pruefen; Ergänzung a). Setzt ERGW (erledigt|zurück|entscheidung|nichts_passend|fehler), ERGZ, EZ, EID, SR_RC,
 # SR_FEHLER_FOLGE (Fehler hintereinander) und SR_FEHLT (fehlende Kennungen für die nächste Runde).
 SR_RC=0 SR_FEHLER_FOLGE=0 SR_FEHLT=
+# Kosten einer Sparmodus-Runde (Termin 10.12. Punkt 6, Maintainer 11.12.2026 „ja“ über director): jede Runde zählt ihre eigenen
+# Token (Sitzungs-ID der Runde samt Unteragenten), tests/token-bilanz.py rechnet sie in Wochenpunkte um. Deutung des directors
+# 15.12.: Umrechnung über Punkte des Tages ÷ Token des Tages (token-bilanz.py --tag), 5-Stunden-Wert nicht verwendet. Schätzung
+# wie im Leitstand (keine Messung je Sitzung). Nicht messbar → Anstieg der Woche vor/nach wie bisher (ganze Prozent).
+#   spar_kosten <Tag> <Sitzungs-ID> <Woche vor> <Woche nach>  → „<Kosten> <Quelle>“, Quelle schaetzung-token|woche
+spar_kosten() {
+  local tb=${HALO_TOKEN_BILANZ:-$HIER/token-bilanz.py} r
+  [[ -r $tb ]] || tb=$REPO/tests/token-bilanz.py
+  if [[ -n $2 ]] && r=$(HOME=${HALO_TB_HOME:-$HOME} python3 $tb --tag $1 --runde $2 2>/dev/null) && [[ ${r%% *} == [0-9]##.[0-9]## ]]; then
+    print -r -- "${r%% *} schaetzung-token"; return 0
+  fi
+  if [[ -n $3 && -n $4 ]] && (( $4 >= $3 )); then print -r -- "$(printf '%.1f' $(( $4 - $3 ))) woche"; else print -r -- "- woche"; fi
+}
 spar_runde() {   # [<Belegt-Grund> → ohne Mac]
   local om=$1 sa kd kz kp art="Sparmodus-Runde" jetzt_text NL=$'\n'
   local WT=$WT PRUEF=$PRUEF   # ohne Mac: runde(), kopf() und spar_ursache_abbruch arbeiten in der eigenen Arbeitskopie
@@ -1331,6 +1464,7 @@ Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, 
 Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobald du einen Eintrag gewählt hast, sofort „eintrag <Item-ID> <Titel>“ nach $US schreiben; sobald die Ursache belegt ist, „befund <ein Satz>“ nach $UB (eine Vermutung ist kein Befund). Du hast die vollen $KONF[SPAR_URSACHE_MIN] Min. ab dem Schreiben von $US; nie vorher wegen der Zeit aufgeben, Restzeit: zsh tests/spar-ursache-wache.zsh --rest $US $KONF[SPAR_URSACHE_MIN]." \
     $DIR/$TAG-tagesroutine-$N.txt
   rc=$?
+  local rsid=$RUNDE_SID kq
   kill $UWACHE 2>/dev/null; RUNDE_SID= UWACHE=
   spar_ursache_abbruch $UM $ERG $KONF[SPAR_URSACHE_MIN] && rc=0
   UV=$(ursache_vorzeitig $US $UM $(date +%s) $KONF[SPAR_URSACHE_MIN] $ERG $DIR/$TAG-tagesroutine-$N.md $DIR/$TAG-tagesroutine-$N.txt)
@@ -1338,7 +1472,7 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
   DAUER=$(( ($(date +%s) - T0 + 59) / 60 ))
   kontingent_lesen || K_WOCHE=
   NACH=$K_WOCHE
-  if [[ -n $VOR && -n $NACH ]] && (( NACH >= VOR )); then KOSTEN=$(printf '%.1f' $(( NACH - VOR ))); else KOSTEN=-; fi
+  kq=(${=$(spar_kosten $TAG "$rsid" "$VOR" "$NACH")}); KOSTEN=$kq[1] KOSTEN_QUELLE=$kq[2]
   ERGZ=$(head -1 $ERG 2>/dev/null); ERGW=${${ERGZ%% *}:-zurück}
   EZ=$(sed -n '2s/^eintrag[[:space:]]*//p' $ERG 2>/dev/null); EID=${EZ%%[[:space:]]*}
   [[ $ERGW == (erledigt|zurück|entscheidung|nichts_passend) ]] || ERGW=zurück
@@ -1349,10 +1483,17 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
     else ERGW=fehler SR_FEHLT=${kp#fehler }; log "$art $N: Fehler – „nichts_passend“ ohne jeden Kandidaten samt Grund ($SR_FEHLT)"; fi
   fi
   [[ $ERGW == fehler ]] && SR_FEHLER_FOLGE=$((SR_FEHLER_FOLGE + 1)) || SR_FEHLER_FOLGE=0
-  print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$E[SPAR_MODELL]	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW" >> $SPAR_DATEI
-  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
+  print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$E[SPAR_MODELL]	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW	$KOSTEN_QUELLE" >> $SPAR_DATEI
+  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte$([[ $KOSTEN_QUELLE == schaetzung-token ]] && print -r -- ", Schätzung nach Token-Anteil am Tag")), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
   log "$art $N: $ERGW, Woche ${VOR:-?} → ${NACH:-?} %, $DAUER Min."
   [[ -n $EID ]] && print -r -- "$EID	$ERGZ" >> $DIR/$TAG-tagesroutine-erledigt.txt
+  # Sparlauf-Ergänzung (Termin 10.12.2026 Punkt 3, in tests/board-abgleich.zsh): Zeilen „vorrang <Kennung> <Befund> <Beleg>“
+  # der Ergebnisdatei → erledigt/wartet nimmt die Zeile aus vorrang.txt, Befund und Beleg kommen in den Morgenbrief; Board nie
+  local ba vk vb vr
+  ba=${HALO_TR_BA_SKRIPT:-$HIER/board-abgleich.zsh}; [[ -r $ba ]] || ba=$REPO/tests/board-abgleich.zsh
+  grep -E '^vorrang[[:space:]]' $ERG 2>/dev/null | while read -r _ vk vb vr; do
+    log "$(HALO_BA_NACHT=$DIR HALO_BA_REPO=$REPO HALO_BA_HEUTE=$TAG zsh $ba spar $vk $vb "$vr" 2>&1 | tail -1)"
+  done
   SR_RC=$rc
   return 0
 }
@@ -1525,6 +1666,7 @@ while true; do
   [[ -n $OM_LIMIT ]] && { ENDGRUND="Limit erreicht (Runde ohne Mac)"; break }
   if GRUND=$(belegt_tag); then log "belegt nach $w Min.: $GRUND – später erneut"; continue; fi
   # Tag-Release (Probe 3.–9.12.2026): ab 13:00 vor jeder neuen Runde; belegt → ohne Claude warten bis zum nächsten Versuch
+  macvorab_schritt   # RAS5Y: 11:00 bis 11:45 den Push-Lauf zum Stand neu starten, wenn der Mac-Job fehlt (ohne Claude)
   tagrel_schritt; case $? in (1) continue ;; (9) ENDGRUND="Limit in der Tag-Release-Runde"; break ;; esac
   # Stufe 2: Mac frei, kein Release der Tagesroutine im Gang → ohne Mac Fertiges in den Tageszweig übernehmen (om_lage)
   om_uebernahme
@@ -1587,6 +1729,8 @@ while true; do
     # Häufung vor jeder Plan-Runde (auch vor einer ausgelassenen: sie gehört zum Fingerabdruck)
     HAEUFUNG=$(haeufung_zeile)
     log "Häufung: $HAEUFUNG"
+    FLACKER=$(flacker_zeile)
+    log "Flacker: $FLACKER"
     # Fingerabdruck der Eingaben (plan_fingerabdruck); scheitert Häufung oder Fetch, keiner (dann immer echte Runde)
     FP_NEU=
     if [[ $HAEUFUNG != FEHLER* ]]; then
@@ -1638,7 +1782,8 @@ while true; do
     T0=$(date +%H:%M)
     runde $E[M_KOMPLEX] "$(kopf)
 
-JETZT: Plan-Runde (Schritte 1–2 des Auftrags). ${NEUPLAN}Häufung (Skript): $HAEUFUNG${VORRANG:+
+JETZT: Plan-Runde (Schritte 1–2 des Auftrags). ${NEUPLAN}Häufung (Skript): $HAEUFUNG
+Flacker (Skript): ${FLACKER:-nicht gezählt}${VORRANG:+
 Vorrang des directors (~/halo-nacht/vorrang.txt, zuerst planen, sofern heute noch nicht bearbeitet und nicht „Wartet auf OK“): ${VORRANG//$'\n'/; }}
 Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen Eintrag bearbeiten." \
       $PTXT

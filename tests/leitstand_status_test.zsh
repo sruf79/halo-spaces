@@ -561,6 +561,27 @@ pruefe "Wecker ohne Datei: aus, Sparmodus-Arbeit ohne Dateien: nichts läuft" '.
 if grep -q 'wecker_pruefen \$REPO' $HIER/leitstand-status.zsh && (( $(grep -n 'wecker_pruefen \$REPO' $HIER/leitstand-status.zsh | cut -d: -f1) > $(grep -n 'if \[\[ -n \$TROCKEN\$OHNE_PUSH \]\]; then cat' $HIER/leitstand-status.zsh | cut -d: -f1) )); then
   print "OK      Wecker nur im echten Lauf (nach dem Ausstieg für --trocken/--ohne-push)"
 else print "FEHLER  Wecker nur im echten Lauf"; FEHLER=1; fi
+# Volldampf-Schritt (15.12.2026): nur im echten Lauf; Aufruf, Fehler und Grenze verhalten sich wie beim Protokollblick
+if (( $(grep -n '^volldampf_schritt || true' $HIER/leitstand-status.zsh | cut -d: -f1) > $(grep -n 'if \[\[ -n \$TROCKEN\$OHNE_PUSH \]\]; then cat' $HIER/leitstand-status.zsh | cut -d: -f1) )); then
+  print "OK      Volldampf-Schritt nur im echten Lauf (nach dem Ausstieg für --trocken/--ohne-push)"
+else print "FEHLER  Volldampf-Schritt nur im echten Lauf"; FEHLER=1; fi
+vdfunktion() {   # holt volldampf_schritt() aus dem Skript und ruft es mit Stummel-Umgebung auf
+  ( QUELLE=$HIER; HIER=$T REPO=$T/repo N=$T/n LOG=$T/vd.log; mkdir -p $T/n $T/repo; : > $LOG
+    log() { print -r -- "$*" >> $LOG }
+    eval "$(sed -n '/^volldampf_schritt() {/,/^}/p' $QUELLE/leitstand-status.zsh)"
+    volldampf_schritt; print "rc=$?" >> $LOG; cat $LOG )
+}
+print -r -- 'print "Wächter auslastung läuft nicht, starte ihn"' > $T/vd-ok.zsh
+print -r -- 'exit 1' > $T/vd-fehler.zsh; print -r -- 'sleep 30' > $T/vd-haengt.zsh; print -r -- 'exit 0' > $T/vd-still.zsh
+chk() { if eval "$2"; then print "OK      $1"; else print "FEHLER  $1"; FEHLER=1; fi }
+VD=$(HALO_LS_VD_SKRIPT=$T/vd-ok.zsh vdfunktion)
+chk "Volldampf-Schritt: Ausgabe des Wächters kommt als Protokollzeile, Rückgabe 0" '[[ $VD == *"Volldampf-Schritt: Wächter auslastung läuft nicht, starte ihn"* && $VD == *rc=0* ]]'
+VD=$(HALO_LS_VD_SKRIPT=$T/vd-still.zsh vdfunktion)
+chk "Gegenprobe: Wächter still (Volldampf aus): keine Protokollzeile" '[[ $VD != *Volldampf-Schritt* && $VD != *FEHLER* ]]'
+VD=$(HALO_LS_VD_SKRIPT=$T/vd-fehler.zsh vdfunktion)
+chk "Volldampf-Schritt-Fehler: Fehlerzeile, Rückgabe trotzdem 0 (Leitstand läuft weiter)" '[[ $VD == *"FEHLER Volldampf-Schritt rc=1"* && $VD == *rc=0* ]]'
+VD=$(HALO_LS_VD_SKRIPT=$T/vd-haengt.zsh HALO_LS_VD_SEK=2 vdfunktion)
+chk "Volldampf-Schritt hängt: nach der Grenze abgebrochen (rc=142)" '[[ $VD == *"FEHLER Volldampf-Schritt rc=142"* ]]'
 # Verbrauch je Sitzung und Tag (tests/token-bilanz.py --tag schreibt budget-sperre.json; Maintainer 8.12.2026 Punkt 1)
 pruefe "Verbrauch ohne Datei: null" '.verbrauch == null'
 print -r -- '{"tag":"2026-11-19","erstellt":"x","anteil":5.0,"punkte_tag":10.0,"messung_vollstaendig":true,"von_hand":{"tokens":8,"punkte":8.0},"gesperrt":true,"punkte_methode":"Schätzung: x","neon":{"eigen":{"tokens":6,"punkte":6.0},"unteragenten":{"tokens":2,"punkte":2.0}},"sitzungen":[{"sitzung":"neon","art":"neon","von_hand":true,"tokens":8,"punkte":8.0,"eigen":{"tokens":6,"punkte":6.0},"unteragenten":{"tokens":2,"punkte":2.0},"fremd":"x"}]}' > $T/n/budget-sperre.json

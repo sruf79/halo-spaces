@@ -1044,6 +1044,23 @@ if [[ -n $TROCKEN$OHNE_PUSH ]]; then cat $D/status.json; exit 0; fi
 # Wecker (Lauf B 4.12.2026, wecker_pruefen in lauf-hilfen.zsh): ein Prüfschritt je Lauf; Schalter ~/halo-nacht/wecker.txt (ohne Datei
 # „aus“: nichts), Protokoll ~/halo-nacht/wecker.log; nur im echten Lauf, nie mit --trocken/--ohne-push
 ( LOG=$N/wecker.log HALO_NACHT_DIR=$N; source $HIER/lauf-hilfen.zsh 2>/dev/null && wecker_pruefen $REPO ) 2>>$LOG || log "FEHLER Wecker-Prüfschritt"
+# Volldampf-Wächter als Schritt (Betrieb verschlanken, Maintainer über director 15.12.2026 „ich folge all deinen Empfehlungen“,
+# Fable-Bericht 2026-12-15-betrieb-verschlanken.md Nr. 1): tests/volldampf.sh sicher startet fehlende Volldampf-Wächter, solange die
+# Regelzeile gilt (sonst endet es sofort ohne Ausgabe). Ersetzt den eigenen Dienst at.halo-spaces.volldampf-waechter. Harte
+# Grenze HALO_LS_VD_SEK (30 s, perl alarm); Fehler und Ausgabe nur als Protokollzeile, nie ein Abbruch des Leitstands.
+# Probe: HALO_VD_KEINE_WAECHTER=1 (volldampf.sh startet dann keine Prozesse), HALO_LS_VD_SKRIPT.
+volldampf_schritt() {
+  local vd=${HALO_LS_VD_SKRIPT:-$HIER/volldampf.sh} out rc
+  [[ -n $HALO_LS_VD_SKRIPT || -r $vd ]] || vd=$REPO/tests/volldampf.sh
+  [[ -r $vd ]] || return 0
+  out=$(HALO_NACHT_DIR=$N perl -e '$s = shift; $p = fork // exit 126; unless ($p) { setpgrp(0, 0); exec @ARGV or exit 127 }
+      setpgrp($p, $p); $SIG{ALRM} = sub { kill "KILL", -$p; exit 142 }; alarm $s; waitpid($p, 0);
+      exit(($? & 127) ? 128 + ($? & 127) : $? >> 8)' ${HALO_LS_VD_SEK:-30} zsh $vd sicher </dev/null 2>&1); rc=$?
+  (( rc == 0 )) || log "FEHLER Volldampf-Schritt rc=$rc ${${out//$'\n'/ | }[1,160]}"
+  [[ -n $out && $rc == 0 ]] && log "Volldampf-Schritt: ${${out//$'\n'/ | }[1,160]}"
+  return 0
+}
+volldampf_schritt || true
 # Stand-Abgleich nach jedem Push auf main (Board-Pflege, Maintainer 8.12.2026 Punkt 1): tests/board-stand.zsh --wenn-neu ist
 # still, solange origin/main unverändert ist; läuft im Hintergrund (Leitstand wartet nicht), Protokoll board-stand.log
 [[ -r $HIER/board-stand.zsh ]] && { HALO_NACHT_DIR=$N zsh $HIER/board-stand.zsh --wenn-neu $REPO >> $N/board-stand.log 2>&1 </dev/null &! }

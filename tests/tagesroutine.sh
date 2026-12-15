@@ -1074,6 +1074,11 @@ log "Arbeitskopie: $AK_INFO"
 
 # eine Claude-Runde mit Wache bis ENDE; Sitzungs-ID ins Protokoll (aktive_sitzung() übergeht eigene Läufe)
 runde() {   # <Modell> <Prompt> <Ausgabe>
+  # ohne Modell oder Ausgabedatei nichts starten (15.12.2026: ein leeres, unquotiertes Modell verschob die Argumente – Prompt
+  # als Modell, Ausgabe nach „“ – und jede Runde endete ohne Claude mit Exitcode 1); Rückgabe 2, gilt als Fehlstart
+  if (( $# != 3 )) || [[ -z $1 || -z $3 ]]; then
+    log "Runde nicht gestartet: Modell „${1[1,40]}“ bzw. Ausgabedatei fehlt ($# Argumente) – Aufruffehler im Skript"; return 2
+  fi
   # vor der Runde main nachziehen (vor t0: der Merge-Commit liegt in keiner Runde und zählt nicht als eigener)
   main_nachziehen $WT $PRUEF; log "Prüfzweig: $NZ_INFO"
   local sid=${RUNDE_SID:-$(uuidgen | tr A-Z a-z)} t0=$(date +%s)   # RUNDE_SID: Sparmodus-Runde (Wache der Ursachensuche)
@@ -1408,9 +1413,26 @@ belegt_tag() {
 # Sparmodus-Runde (bis 14.12.2026 inline in der Hauptschleife). Ohne Argument: normale Runde in $WT auf $PRUEF. Mit
 # <Belegt-Grund>: Runde „ohne Mac“ (Stufe 2, unten) in $OM_WT auf $OM_ZWEIG, ohne lokalen Testlauf. Vor der Runde bildet
 # das Skript die verbindliche Kandidatenliste (spar-aufwand.zsh kandidaten), danach zählt es bei „nichts_passend“ nach
-# (kandidaten_pruefen; Ergänzung a). Setzt ERGW (erledigt|zurück|entscheidung|nichts_passend|fehler), ERGZ, EZ, EID, SR_RC,
-# SR_FEHLER_FOLGE (Fehler hintereinander) und SR_FEHLT (fehlende Kennungen für die nächste Runde).
-SR_RC=0 SR_FEHLER_FOLGE=0 SR_FEHLT=
+# (kandidaten_pruefen; Ergänzung a). Setzt ERGW (erledigt|zurück|entscheidung|nichts_passend|fehler|fehlstart), ERGZ, EZ, EID,
+# SR_RC, SR_FEHLER_FOLGE (Fehler hintereinander), SR_FEHLSTART_FOLGE (Fehlstarts hintereinander) und SR_FEHLT (fehlende
+# Kennungen für die nächste Runde).
+SR_RC=0 SR_FEHLER_FOLGE=0 SR_FEHLSTART_FOLGE=0 SR_FEHLT=
+# Fehlstart-Bremse (15.12.2026, 194 Fehlstarts der Runde ohne Mac in 28 Min.): nach FEHLSTART_MAX (3) Fehlstarten hintereinander
+# (Runde mit Exitcode ≠ 0 ohne Ergebnisdatei) keine neue Sparmodus-Runde (normal und ohne Mac) bis zur nächsten vollen Stunde:
+# Pause „tagesroutine“ in pausen.txt (pause_setzen), Meldung an neon, Zeile im Protokoll. Rückgabe 0 = gebremst (FS_BIS), 1 = weiter
+FEHLSTART_MAX=3 FS_BIS=0
+fehlstart_bremse() {   # <Art der Runde>
+  (( SR_FEHLSTART_FOLGE >= FEHLSTART_MAX )) || return 1
+  local j=$(date +%s) iso t
+  FS_BIS=$(( j - j % 3600 + 3600 ))
+  iso=$(date -r $FS_BIS +%Y-%m-%dT%H:%M%z); iso=${iso[1,-3]}:${iso[-2,-1]}
+  t="AUFTRAG [opus]: Tagesroutine $TAG: $SR_FEHLSTART_FOLGE Fehlstarts der $1 hintereinander (zuletzt Exitcode $SR_RC, keine Ergebnisdatei) – keine neue Sparmodus-Runde bis $(date -r $FS_BIS +%H:%M) (Pause in pausen.txt). Ursache im Protokoll $LOG belegen (Rot bleibt rot)."
+  log "Fehlstart-Bremse: $SR_FEHLSTART_FOLGE Fehlstarts der $1 hintereinander – Pause bis $(date -r $FS_BIS +%H:%M), Meldung an neon"
+  pause_setzen tagesroutine $iso "$SR_FEHLSTART_FOLGE Fehlstarts der $1 hintereinander (Fehlstart-Bremse)" 2>>$LOG || log "Fehlstart-Bremse: Pause nicht gesetzt"
+  an_neon "$t" tagesroutine >>$LOG 2>&1 || log "Fehlstart-Bremse: Meldung an neon nicht zugestellt"
+  SR_FEHLSTART_FOLGE=0
+  return 0
+}
 # Kosten einer Sparmodus-Runde (Termin 10.12. Punkt 6, Maintainer 11.12.2026 „ja“ über director): jede Runde zählt ihre eigenen
 # Token (Sitzungs-ID der Runde samt Unteragenten), tests/token-bilanz.py rechnet sie in Wochenpunkte um. Deutung des directors
 # 15.12.: Umrechnung über Punkte des Tages ÷ Token des Tages (token-bilanz.py --tag), 5-Stunden-Wert nicht verwendet. Schätzung
@@ -1428,11 +1450,16 @@ spar_runde() {   # [<Belegt-Grund> → ohne Mac]
   local om=$1 sa kd kz kp art="Sparmodus-Runde" jetzt_text NL=$'\n'
   local WT=$WT PRUEF=$PRUEF   # ohne Mac: runde(), kopf() und spar_ursache_abbruch arbeiten in der eigenen Arbeitskopie
   [[ -n $om ]] && { WT=$OM_WT PRUEF=$OM_ZWEIG art="Sparmodus-Runde ohne Mac" }
+  # Modell: E[SPAR_MODELL] gibt es nur im Sparmodus; die Runde ohne Mac läuft auch bei „neu“ (om_faellig), dann das
+  # Sparmodus-Modell aus der Konfiguration (15.12.2026: leeres Modell → 194 Fehlstarts in 28 Min.)
+  local modell=${E[SPAR_MODELL]:-${KONF[SPAR_MODELL]:-sonnet}}
   N=$((N + 1)) ERG=$DIR/$TAG-tagesroutine-$N.erg
-  SZ=$(spar_zeile) VOR=$K_WOCHE T0=$(date +%s)
+  rm -f $ERG   # nach einem Neustart am selben Tag beginnt N wieder bei 1: eine alte Ergebnisdatei ist kein Ergebnis dieser Runde
+  if [[ -n $E[SPAR_RATE] ]]; then SZ=$(spar_zeile); else SZ="kein Sparmodus ($E[STUFE], Abstand $E[ABSTAND] Punkte)"; fi
+  VOR=$K_WOCHE T0=$(date +%s)
   ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)
-  MODELLE_GENUTZT+=("$art $N: $E[SPAR_MODELL]")
-  log "$SZ – ${art#Sparmodus-}${om:+ (Mac mini belegt: $om)} mit $E[SPAR_MODELL]"
+  MODELLE_GENUTZT+=("$art $N: $modell")
+  log "$SZ – ${art#Sparmodus-}${om:+ (Mac mini belegt: $om)} mit $modell"
   # verbindliche Kandidatenliste (Ergänzungen a und c, director 14.12.2026)
   sa=${HALO_SPAR_AUFWAND:-$HIER/spar-aufwand.zsh}; [[ -r $sa ]] || sa=$REPO/tests/spar-aufwand.zsh
   kd=$DIR/$TAG-tagesroutine-$N.kandidaten
@@ -1450,12 +1477,12 @@ spar_runde() {   # [<Belegt-Grund> → ohne Mac]
   zsh $UW $US $UB $RUNDE_SID $UM $KONF[SPAR_URSACHE_MIN] 2>>$LOG &
   UWACHE=$!
   if [[ -n $om ]]; then
-    jetzt_text="JETZT: Sparmodus-Runde ohne Mac (Abschnitt „Sparmodus-Runde ohne Mac“ des Auftrags; Stufe 2). Mac mini belegt: $om. Modell dieser Runde: $E[SPAR_MODELL]. $SZ.
+    jetzt_text="JETZT: Sparmodus-Runde ohne Mac (Abschnitt „Sparmodus-Runde ohne Mac“ des Auftrags; Stufe 2). Mac mini belegt: $om. Modell dieser Runde: $modell. $SZ.
 Arbeitsordner dieser Runde: $WT (Zweig $PRUEF), nicht der Arbeitsordner der Tagesroutine. Kein lokaler Testlauf (kein halo_test.py, kein Thunderbird, nicht auf mac-frei.zsh warten); prüfen nur mit Prüfungen ohne Thunderbird (tests/logik, *_test.zsh) und statisch, den Rest prüft die Linux-CI des Zweigs; Übernahme nach $OM_ZWEIG → Tageszweig macht das Skript erst bei freiem Mac und ohne laufendes Release."
   else
-    jetzt_text="JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; Kandidaten: Vorrang-Liste des directors, dann Aufwandsauswahl; jeden prüfen, ob er erledigt werden kann, auch Reste großer Einträge). $SZ.$(om_offen_zeile)"
+    jetzt_text="JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $modell (Sparmodus-Modell; Kandidaten: Vorrang-Liste des directors, dann Aufwandsauswahl; jeden prüfen, ob er erledigt werden kann, auch Reste großer Einträge). $SZ.$(om_offen_zeile)"
   fi
-  runde $E[SPAR_MODELL] "$(kopf)
+  runde "$modell" "$(kopf)
 
 $jetzt_text
 Heute schon bearbeitet (nicht noch einmal nehmen): $(cut -f1 $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null | tr '\n' ' ').
@@ -1476,6 +1503,13 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
   ERGZ=$(head -1 $ERG 2>/dev/null); ERGW=${${ERGZ%% *}:-zurück}
   EZ=$(sed -n '2s/^eintrag[[:space:]]*//p' $ERG 2>/dev/null); EID=${EZ%%[[:space:]]*}
   [[ $ERGW == (erledigt|zurück|entscheidung|nichts_passend) ]] || ERGW=zurück
+  # Fehlstart: Exitcode ≠ 0 (nicht Limit) und keine Ergebnisdatei – keine Messung, zählt für die Fehlstart-Bremse
+  if (( rc != 0 && rc != 9 )) && [[ ! -s $ERG ]]; then
+    ERGW=fehlstart ERGZ= EZ= EID= SR_FEHLSTART_FOLGE=$((SR_FEHLSTART_FOLGE + 1))
+    log "$art $N: Fehlstart (Exitcode $rc, keine Ergebnisdatei), $SR_FEHLSTART_FOLGE hintereinander"
+  else
+    SR_FEHLSTART_FOLGE=0
+  fi
   # „nichts_passend“ nur mit jedem Kandidaten samt Grund (Ergänzung a); nicht beim Abbruch durch die Wache (Ergebnis vom Skript)
   SR_FEHLT=
   if [[ $ERGW == nichts_passend && -n $kd && ! -s $UM ]]; then
@@ -1483,8 +1517,8 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
     else ERGW=fehler SR_FEHLT=${kp#fehler }; log "$art $N: Fehler – „nichts_passend“ ohne jeden Kandidaten samt Grund ($SR_FEHLT)"; fi
   fi
   [[ $ERGW == fehler ]] && SR_FEHLER_FOLGE=$((SR_FEHLER_FOLGE + 1)) || SR_FEHLER_FOLGE=0
-  print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$E[SPAR_MODELL]	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW	$KOSTEN_QUELLE" >> $SPAR_DATEI
-  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte$([[ $KOSTEN_QUELLE == schaetzung-token ]] && print -r -- ", Schätzung nach Token-Anteil am Tag")), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
+  [[ $ERGW == fehlstart ]] || print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$modell	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW	$KOSTEN_QUELLE" >> $SPAR_DATEI
+  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $modell, Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte$([[ $KOSTEN_QUELLE == schaetzung-token ]] && print -r -- ", Schätzung nach Token-Anteil am Tag")), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
   log "$art $N: $ERGW, Woche ${VOR:-?} → ${NACH:-?} %, $DAUER Min."
   [[ -n $EID ]] && print -r -- "$EID	$ERGZ" >> $DIR/$TAG-tagesroutine-erledigt.txt
   # Sparlauf-Ergänzung (Termin 10.12.2026 Punkt 3, in tests/board-abgleich.zsh): Zeilen „vorrang <Kennung> <Befund> <Beleg>“
@@ -1555,7 +1589,7 @@ om_offen_zeile() {
 Zuerst (Stufe 2): ohne Mac übernommene Commits berühren Thunderbird-Pfade, lokale Prüfung offen: $(tr '\n' ';' < $f) – vor dem Eintrag mit Frei-Prüfung (Regel 1) die betroffenen --only-Prüfungen nachholen; rot → Regel 4 (Rot bleibt rot)."
   mv -f $f $f.uebergeben
 }
-# om_versuch <Belegt-Grund> – Rückgabe 0: Runde gelaufen, 1: keine Runde, 9: Limit
+# om_versuch <Belegt-Grund> – Rückgabe 0: Runde gelaufen, 1: keine Runde (auch nach der Fehlstart-Bremse), 9: Limit
 om_versuch() {
   local f j=$(date +%s) ak=$AK_INFO
   f=$(om_faellig "$1" - "$(tagrel_faellig $j $TAG "$TR_STAND" $TR_BIS)" $j $OM_NAECHSTER)
@@ -1575,6 +1609,10 @@ om_versuch() {
   fi
   AK_INFO=$ak
   spar_runde "$1"
+  (( SR_RC == 9 )) && return 9
+  if [[ $ERGW == fehlstart ]] && fehlstart_bremse "Runde ohne Mac"; then
+    OM_NAECHSTER=$FS_BIS; om_bericht "Runde $N: Fehlstart-Bremse, nächster Versuch $(date -r $OM_NAECHSTER +%H:%M)"; return 1
+  fi
   case $ERGW in
     erledigt)
       ERLEDIGT=$((ERLEDIGT + 1))
@@ -1585,6 +1623,7 @@ om_versuch() {
     nichts_passend) OM_NAECHSTER=$(( j - j % 3600 + 3600 )); om_bericht "Runde $N: nichts passend ohne Mac, nächster Versuch $(date -r $OM_NAECHSTER +%H:%M)" ;;
     fehler) (( SR_FEHLER_FOLGE >= 2 )) && { OM_NAECHSTER=$(( j - j % 3600 + 3600 )); SR_FEHLER_FOLGE=0 }
       om_bericht "Runde $N: Kandidatenliste unvollständig ($SR_FEHLT)" ;;
+    fehlstart) ;;   # noch unter der Bremse: neuer Versuch, ab FEHLSTART_MAX bremst fehlstart_bremse
     *) ZURUECK=$((ZURUECK + 1)) ;;
   esac
   (( SR_RC == 9 )) && return 9
@@ -1709,6 +1748,11 @@ while true; do
         SR_FEHLER_FOLGE=0
         while (( $(date +%s) < ${w#warten } )); do sleep 120; done
         continue ;;
+      fehlstart)
+        # Runde ohne Ergebnis mit Exitcode ≠ 0: nach FEHLSTART_MAX hintereinander Pause bis zur vollen Stunde (pause_warten oben)
+        (( rc == 9 )) && { ENDGRUND="Limit erreicht"; break }
+        fehlstart_bremse Sparmodus-Runde
+        continue ;;
       nichts_passend)
         # kein Ende: ohne Claude bis zur nächsten vollen Stunde warten, Kontingent neu lesen, neu entscheiden
         w=$(nichts_passend_weiter $(date +%s) $LETZTER)
@@ -1780,7 +1824,7 @@ while true; do
     VORRANG=$(vorrang_eintraege | head -20)
     MODELLE_GENUTZT+=("Plan-Runde $PLANRUNDE: $E[M_KOMPLEX]")
     T0=$(date +%H:%M)
-    runde $E[M_KOMPLEX] "$(kopf)
+    runde "$E[M_KOMPLEX]" "$(kopf)
 
 JETZT: Plan-Runde (Schritte 1–2 des Auftrags). ${NEUPLAN}Häufung (Skript): $HAEUFUNG
 Flacker (Skript): ${FLACKER:-nicht gezählt}${VORRANG:+
@@ -1860,7 +1904,7 @@ Design-Eintrag: Du bist der Director und beauftragst den Designer als Unteragent
   ROT=$(pruef_rot); [[ -n $ROT && $ROT != $ROT_GEMELDET ]] || ROT=
   ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)
   MODELLE_GENUTZT+=("Eintrag $N ($ART): $MODELL – $TITEL")
-  runde $MODELL "$(kopf)
+  runde "$MODELL" "$(kopf)
 
 JETZT: genau einen Eintrag bearbeiten (Schritt 3 des Auftrags): $ID ($ART) „$TITEL“. Modell dieser Runde: $MODELL.$(om_offen_zeile)
 ${ROT:+Zuerst: Prüfzweig $PRUEF ist rot (Lauf ${ROT%% *}, Commit ${ROT##* }) – Ursache beheben oder den Commit mit git revert zurücknehmen (Regel 4).}
@@ -1890,7 +1934,7 @@ Ergebnisdatei: $ERG (eine Zeile, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-ta
         FABLE_LAEUFE=$((FABLE_LAEUFE + 1)) N=$((N + 1))
         ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)
         MODELLE_GENUTZT+=("Eintrag $((N - 1)) erneut: $KONF[MODELL_FABLE] (Opus hat ihn nicht gelöst)")
-        runde $KONF[MODELL_FABLE] "$(kopf)
+        runde "$KONF[MODELL_FABLE]" "$(kopf)
 
 JETZT: Fable-Runde (Fable-Regel des Auftrags) für $ID „$TITEL“: Opus hat ihn nicht gelöst, Begründung: $(head -1 $ERG). Vorgeschichte in $DIR/$TAG-tagesroutine-$((N - 1)).md. Ergebnisdatei: $DIR/$TAG-tagesroutine-$N.erg. Berichtsabschnitt: $DIR/$TAG-tagesroutine-$N.md." \
           $DIR/$TAG-tagesroutine-$N.txt

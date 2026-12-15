@@ -189,6 +189,59 @@ pruefe "Gegenprobe: Kostenprüfung nicht bestanden → keine Runde, Rückgabe 1 
 TEST_E=spar om_versuch "Nachtlauf läuft oder wartet"; r=$?
 pruefe "Gegenprobe: Nachtlauf → keine Runde" '(( r == 1 )) && [[ ! -s $T/om-runde.log ]]'
 
+# ---------------------------------------------------------------- 15.12.2026: Runde ohne Mac bei „neu“ (im Soll), Fehlstarts
+# Ab 14:50 liefen 194 Runden ohne Mac in 28 Min. „Exitcode 1“ ohne Claude: entscheiden leert E und setzt SPAR_MODELL nur im
+# Sparmodus; om_faellig lässt aber auch „neu“ zu, das leere unquotierte $E[SPAR_MODELL] verschob die Argumente von runde()
+# (Prompt als Modell, Ausgabe nach „“). Hier mit der echten runde(), echter spar_runde und einer Attrappe für claude im PATH.
+mkdir -p $T/bin $T/wt
+print -r -- '#!/bin/zsh
+print -r -- "$*" >> '"$T"'/claude.log
+exit ${CLAUDE_RC:-1}' > $T/bin/claude; chmod +x $T/bin/claude
+OHNE_ATTRAPPE_PATH=$PATH; PATH=$T/bin:$PATH
+eval "$(fn runde spar_runde om_versuch fehlstart_bremse)"; FEHLSTART_MAX=3 SR_FEHLSTART_FOLGE=0
+main_nachziehen() { NZ_INFO="Probe" }
+grenzen_setzen() { HART=$(( $(date +%s) + 3600 )) }
+DROSSEL_STUFE=0; typeset -a RUNDEN_ZEIT ENTSCHEIDUNG_IDS
+KONF=(SPAR_URSACHE_MIN 20 SPAR_MODELL sonnet)
+entscheiden() { E=(ENTSCHEIDUNG neu STUFE "im Soll (±3)" ABSTAND -0.2) }   # wie die echte Ausgabe im Soll: ohne SPAR_*-Werte
+pause_setzen() { print -r -- "$*" >> $T/pausen.log }
+an_neon() { print -r -- "$1" >> $T/neon.log; return 0 }
+ERLEDIGT=0 ZURUECK=0 N=0 OM_NAECHSTER=0 SR_FEHLER_FOLGE=0
+: > $T/claude.log; : > $LOG
+# Neustart am selben Tag: N beginnt wieder bei 1, die Ergebnisdatei der Vormittagsrunde 1 liegt noch da
+print -rl -- "erledigt 1c11da05" "eintrag PVTI_alt Mail: Vormittag" > $DIR/$TAG-tagesroutine-1.erg
+CLAUDE_RC=0 om_versuch "CI-Lauf auf dem GitHub-Runner"; r=$?
+pruefe "15.12.: Runde ohne Mac bei „neu“ (im Soll) startet claude mit dem Sparmodus-Modell" \
+  '[[ $(<$T/claude.log) == "-p --model sonnet --session-id "*" --permission-mode auto "*"JETZT: Sparmodus-Runde ohne Mac"* ]]'
+pruefe "15.12.: Modell und Kontingent stehen im Auftrag und im Protokoll (nicht leer)" \
+  'grep -q "Modell dieser Runde: sonnet\." $T/claude.log && ! grep -q "Rate  Punkte/h" $LOG && grep -q "Runde mit sonnet, Sitzung" $LOG'
+pruefe "15.12.: alte Ergebnisdatei einer früheren Runde gleicher Nummer zählt nicht als Ergebnis" \
+  '[[ $ERGW != erledigt && $ERLEDIGT == 0 ]] && ! grep -q "PVTI_alt" $DIR/$TAG-tagesroutine-erledigt.txt'
+# Fehlstarts: claude endet mit Exitcode 1 ohne Ergebnisdatei → nach drei hintereinander Bremse (Pause, Meldung, Protokoll)
+: > $T/claude.log; : > $LOG; rm -f $T/pausen.log $T/neon.log; OM_NAECHSTER=0
+CLAUDE_RC=1 om_versuch "CI-Lauf auf dem GitHub-Runner"; r1=$?
+CLAUDE_RC=1 om_versuch "CI-Lauf auf dem GitHub-Runner"; r2=$?
+pruefe "Fehlstart 1 und 2: als Fehlstart erkannt (nicht „zurück“), noch keine Bremse" \
+  '[[ $ERGW == fehlstart && $SR_FEHLSTART_FOLGE == 2 && ! -e $T/pausen.log && ! -e $T/neon.log ]] && (( r1 == 0 && r2 == 0 ))'
+CLAUDE_RC=1 om_versuch "CI-Lauf auf dem GitHub-Runner"; r3=$?
+J3=$(date +%s)
+pruefe "Fehlstart 3: Bremse – keine neue Runde ohne Mac bis zur vollen Stunde (Rückgabe 1, Schleife schläft)" \
+  '(( r3 == 1 && OM_NAECHSTER > J3 && OM_NAECHSTER % 3600 == 0 && SR_FEHLSTART_FOLGE == 0 ))'
+pruefe "Fehlstart 3: Pause tagesroutine bis zur vollen Stunde in pausen.txt, Meldung an neon, Zeile im Protokoll" \
+  '[[ $(<$T/pausen.log) == "tagesroutine $(date -r $OM_NAECHSTER +%Y-%m-%dT%H:%M)"*" 3 Fehlstarts"* ]] && grep -q "^AUFTRAG.*3 Fehlstarts.*Runde ohne Mac" $T/neon.log && grep -q "Fehlstart-Bremse" $LOG'
+pruefe "Fehlstarts kosten nichts und stehen nicht als Messung in tagesroutine-spar.tsv" '! grep -q "	fehlstart	" $SPAR_DATEI'
+pruefe "Fehlstart-Bremse: Zeitangabe der Pause ist für pause_setzen lesbar" \
+  '( source $HIER/lauf-hilfen.zsh 2>/dev/null; HALO_PAUSEN_DATEI=$T/echte-pausen.txt; pause_setzen() { '"$(sed -n '/^pause_setzen() {/,/^}/p' $HIER/lauf-hilfen.zsh | sed '1d;$d')"' }; pause_setzen tagesroutine "$(head -1 $T/pausen.log | cut -d" " -f2)" Probe )'
+# echte runde(): Aufruf ohne Modell startet nichts
+: > $T/claude.log; : > $LOG
+runde "" "Auftrag" $T/leer-modell.txt; r=$?
+pruefe "runde(): leeres Modell → kein claude-Aufruf, Rückgabe ≠ 0, Protokollzeile" '(( r != 0 )) && [[ ! -s $T/claude.log ]] && grep -q "Runde nicht gestartet" $LOG'
+PATH=$OHNE_ATTRAPPE_PATH
+pruefe "Verdrahtung: normale Sparmodus-Runde bremst Fehlstarts genauso (fehlstart → fehlstart_bremse)" \
+  'grep -A3 "^      fehlstart)" $SKRIPT | grep -q "fehlstart_bremse Sparmodus-Runde"'
+pruefe "Verdrahtung: alle Aufrufe von runde() mit Modell in Anführungszeichen (leeres Modell verschiebt sonst die Argumente)" \
+  '! grep -nE "^[[:space:]]*runde \\\$" $SKRIPT'
+
 # ---------------------------------------------------------------- Verdrahtung im Skript und Doku
 S=$(<$SKRIPT)
 if [[ $S == *'while GRUND=$(belegt_tag) &&'*'spar_arbeit $sa_bis belegt'*'if (( $(date +%s) >= OM_NAECHSTER )); then'*'om_versuch "$GRUND"; omr=$?'*'(( omr == 0 )) && { w=$(( ($(date +%s) - W0) / 60 )); continue }'*'log "warte: $GRUND"'*'sleep 300; w=$((w + 5))'* ]]; then

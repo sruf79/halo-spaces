@@ -33234,7 +33234,9 @@ Neu
         # Clear-Symbol (×) der Suchfelder wie Apple Mail: graue Scheibe mit hellem ×, ohne eigene Fläche.
         # Das Pseudoelement ::-moz-search-clear-button lässt sich weder abfragen noch sperren; darum prüft
         # die Quelle die Regel samt :hover und :active, das Kreuz der Kapsel-Suche das Symbol
-        css = open(os.path.join(ROOT, "chrome", "userChrome.css"), encoding="utf-8").read()
+        # (ausgeliefertes Stilblatt extension/theme.css = Kopie von chrome/userChrome.css durch build.sh; in der
+        # Windows-VM liegt chrome/ nicht auf der Freigabe, extension/ schon)
+        css = open(os.path.join(ROOT, "extension", "theme.css"), encoding="utf-8").read()
         rule = re.search(r"input::-moz-search-clear-button,\s*input::-moz-search-clear-button:hover,\s*input::-moz-search-clear-button:hover:active\s*\{([^}]*)\}", css)
         body = rule.group(1) if rule else ""
         sv = open(os.path.join(ROOT, "extension", "api", "suchvorschlag.js"), encoding="utf-8").read()

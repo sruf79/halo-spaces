@@ -64,10 +64,11 @@ print -r -- '#!/bin/zsh
 export HALO_SPAR_AUFWAND=$T/sa.zsh
 # Ersatz-Runde: schreibt die Ergebnisdatei aus $RUNDE_ERG, merkt Ordner, Zweig und Auftrag
 runde() { print -r -- "$WT $PRUEF" >> $T/runde.log; print -r -- "$2" > $T/auftrag.txt; cp $RUNDE_ERG $ERG; [[ -n $RUNDE_MD ]] && cp $RUNDE_MD $DIR/$TAG-tagesroutine-$N.md; return 0 }
-eval "$(fn spar_ursache_abbruch ursache_vorzeitig spar_runde om_offen_zeile)"
+export HALO_TB_HOME=$T/tb-leer   # token-bilanz.py ohne echte Protokolle (Kosten: Rückfall auf Woche vor/nach)
+eval "$(fn spar_ursache_abbruch ursache_vorzeitig spar_kosten spar_runde om_offen_zeile)"
 RUNDE_ERG=$T/drei.erg spar_runde
 pruefe "a im Ablauf: „nichts_passend“ mit 3 von 6 → Ergebnis fehler, fehlende Kennungen für die nächste Runde" \
-  '[[ $ERGW == fehler && $SR_FEHLT == "3 von 6; fehlt: RP_H8, PF7JA, PXrww" && $SR_FEHLER_FOLGE == 1 ]] && grep -q "Fehler – „nichts_passend“ ohne jeden Kandidaten" $LOG && tail -1 $SPAR_DATEI | grep -q "	fehler$"'
+  '[[ $ERGW == fehler && $SR_FEHLT == "3 von 6; fehlt: RP_H8, PF7JA, PXrww" && $SR_FEHLER_FOLGE == 1 ]] && grep -q "Fehler – „nichts_passend“ ohne jeden Kandidaten" $LOG && tail -1 $SPAR_DATEI | grep -q "	fehler	woche$"'
 pruefe "a im Ablauf: Kandidatenliste steht im Auftrag der Runde (Datei und Pflicht „kandidat …“)" \
   'grep -q "Kandidatenliste (Skript, verbindlich, 6 Einträge" $T/auftrag.txt && grep -q "kandidat <Kennung> <Grund>" $T/auftrag.txt'
 RUNDE_ERG=$T/alle.erg RUNDE_MD=$T/alle.md spar_runde   # sechster Kandidat steht nur im Berichtsabschnitt
@@ -83,6 +84,32 @@ pruefe "Stufe 2: Runde ohne Mac arbeitet in eigener Arbeitskopie und auf eigenem
 pruefe "Stufe 2: nach der Runde ohne Mac gelten wieder Arbeitskopie und Zweig der Tagesroutine" '[[ $WT == $T/wt && $PRUEF == pruef/tagesroutine-20260101 ]]'
 : > $T/runde.log; RUNDE_ERG=$T/erl.erg spar_runde
 pruefe "Gegenprobe: normale Sparmodus-Runde bleibt in \$WT auf dem Tageszweig" '[[ $(<$T/runde.log) == "$T/wt pruef/tagesroutine-20260101" ]] && ! grep -q "ohne Mac" $T/auftrag.txt'
+
+# ---------------------------------------------------------------- Punkt 6: Kosten je Runde aus den eigenen Token (Schätzung)
+# Termin 10.12. Punkt 6 (Maintainer 11.12.2026 „ja“ über director); Deutung des directors 15.12.: Umrechnung über Punkte des
+# Tages ÷ Token des Tages (token-bilanz.py --tag), 5-Stunden-Wert nicht verwendet. Woche vor und nach 95 % → bisher 0.0.
+TBH=$T/tb; mkdir -p $TBH/.claude/projects/p $TBH/halo-nacht/leitstand
+tbz() { print -r -- '{"type":"assistant","timestamp":"'$1'","sessionId":"x","message":{"id":"'$2'","model":"claude-sonnet","usage":{"input_tokens":'$3',"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}},"requestId":"'$2'"}' }
+# Tag 2026-01-01: Woche steigt von 10 auf 12 Prozent (2 Punkte); Tokens: andere Sitzung 3000, die Runde 800 + Unteragent 200
+b=$(date -j -f '%F %T' "2026-01-01 08:00:00" +%s) r=1798000000
+print -rl -- "$((b-600))	10.0	$r" "$((b+3600))	11.0	$r" "$((b+7200))	12.0	$r" > $TBH/halo-nacht/leitstand/kontingent-proben.tsv
+tbz 2026-01-01T09:00:00Z m1 3000 > $TBH/.claude/projects/p/andere.jsonl
+runde() { print -r -- "$WT $PRUEF" >> $T/runde.log; print -r -- "$2" > $T/auftrag.txt; cp $RUNDE_ERG $ERG
+  mkdir -p $TBH/.claude/projects/p/$RUNDE_SID/subagents
+  tbz 2026-01-01T09:10:00Z m2 800 > $TBH/.claude/projects/p/$RUNDE_SID.jsonl
+  tbz 2026-01-01T09:12:00Z m3 200 > $TBH/.claude/projects/p/$RUNDE_SID/subagents/agent-a.jsonl; return 0 }
+HALO_TB_HOME=$TBH RUNDE_ERG=$T/erl.erg spar_runde
+pruefe "Punkt 6: Runde mit Token → Kosten > 0 in tagesroutine-spar.tsv (2 × 1000/4000 = 0.50), Quelle schaetzung-token" \
+  '[[ $(tail -1 $SPAR_DATEI | cut -f5-7,10) == $'"'"'95\t95\t0.50\tschaetzung-token'"'"' ]]'
+pruefe "Punkt 6: Bericht kennzeichnet die Kosten als Schätzung" '[[ $SPAR_MESSUNG == *"(Kosten 0.50 Punkte, Schätzung nach Token-Anteil am Tag)"* ]]'
+pruefe "Punkt 6: Sitzung ohne Token am Tag → 0.00 (Schätzung)" '[[ $(HALO_TB_HOME=$TBH spar_kosten 2026-01-01 00000000-0000-0000-0000-000000000000 95 95) == "0.00 schaetzung-token" ]]'
+pruefe "Punkt 6: ohne Sitzungs-ID oder ohne Proben → Rückfall Woche vor/nach" '[[ $(HALO_TB_HOME=$TBH spar_kosten 2026-01-01 "" 95 96) == "1.0 woche" && $(spar_kosten 2026-01-01 abc 95 95) == "0.0 woche" ]]'
+# rote Gegenprobe: die alte Rechnung (nur Woche vor/nach) schreibt bei derselben Runde 0.0
+SK=$(fn spar_runde); SKM=${SK//'spar_kosten $TAG "$rsid"'/'spar_kosten $TAG ""'}
+if [[ $SKM == $SK ]]; then fehler "Punkt 6: Gegenprobe – Ersetzung greift nicht"
+elif ( eval "$SKM"; HALO_TB_HOME=$TBH RUNDE_ERG=$T/erl.erg spar_runde; [[ $(tail -1 $SPAR_DATEI | cut -f7) == 0.0 ]] ); then ok "Punkt 6: Gegenprobe – ohne Token der Runde stünde 0.0 in tagesroutine-spar.tsv"
+else fehler "Punkt 6: Gegenprobe – alte Rechnung liefert nicht 0.0"; fi
+runde() { print -r -- "$WT $PRUEF" >> $T/runde.log; print -r -- "$2" > $T/auftrag.txt; cp $RUNDE_ERG $ERG; [[ -n $RUNDE_MD ]] && cp $RUNDE_MD $DIR/$TAG-tagesroutine-$N.md; return 0 }
 
 # ---------------------------------------------------------------- Stufe 2: om_faellig (Runde statt Schlaf?)
 eval "$(fn om_faellig om_lage release_laeuft)"

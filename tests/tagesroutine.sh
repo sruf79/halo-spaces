@@ -315,7 +315,7 @@ def spar_rate(ist, std_bis_reset, reserve):
     """Punkte je Stunde: (Rest − Reserve) / Stunden bis zum Reset, nie negativ"""
     if std_bis_reset <= 0: return 0.0
     return max(0.0, (100 - ist - reserve) / std_bis_reset)
-# Sparmodus-Messungen (Tabulator: Datum Zeit Item Modell vor nach Kosten Minuten Ergebnis), nur lesen
+# Sparmodus-Messungen (Tabulator: Datum Zeit Item Modell vor nach Kosten Minuten Ergebnis [Quelle der Kosten]), nur lesen
 zeilen = []
 try:
     with open(e.get("K_SPAR_DATEI", ""), encoding="utf-8", errors="replace") as f:
@@ -1411,6 +1411,19 @@ belegt_tag() {
 # (kandidaten_pruefen; Ergänzung a). Setzt ERGW (erledigt|zurück|entscheidung|nichts_passend|fehler), ERGZ, EZ, EID, SR_RC,
 # SR_FEHLER_FOLGE (Fehler hintereinander) und SR_FEHLT (fehlende Kennungen für die nächste Runde).
 SR_RC=0 SR_FEHLER_FOLGE=0 SR_FEHLT=
+# Kosten einer Sparmodus-Runde (Termin 10.12. Punkt 6, Maintainer 11.12.2026 „ja“ über director): jede Runde zählt ihre eigenen
+# Token (Sitzungs-ID der Runde samt Unteragenten), tests/token-bilanz.py rechnet sie in Wochenpunkte um. Deutung des directors
+# 15.12.: Umrechnung über Punkte des Tages ÷ Token des Tages (token-bilanz.py --tag), 5-Stunden-Wert nicht verwendet. Schätzung
+# wie im Leitstand (keine Messung je Sitzung). Nicht messbar → Anstieg der Woche vor/nach wie bisher (ganze Prozent).
+#   spar_kosten <Tag> <Sitzungs-ID> <Woche vor> <Woche nach>  → „<Kosten> <Quelle>“, Quelle schaetzung-token|woche
+spar_kosten() {
+  local tb=${HALO_TOKEN_BILANZ:-$HIER/token-bilanz.py} r
+  [[ -r $tb ]] || tb=$REPO/tests/token-bilanz.py
+  if [[ -n $2 ]] && r=$(HOME=${HALO_TB_HOME:-$HOME} python3 $tb --tag $1 --runde $2 2>/dev/null) && [[ ${r%% *} == [0-9]##.[0-9]## ]]; then
+    print -r -- "${r%% *} schaetzung-token"; return 0
+  fi
+  if [[ -n $3 && -n $4 ]] && (( $4 >= $3 )); then print -r -- "$(printf '%.1f' $(( $4 - $3 ))) woche"; else print -r -- "- woche"; fi
+}
 spar_runde() {   # [<Belegt-Grund> → ohne Mac]
   local om=$1 sa kd kz kp art="Sparmodus-Runde" jetzt_text NL=$'\n'
   local WT=$WT PRUEF=$PRUEF   # ohne Mac: runde(), kopf() und spar_ursache_abbruch arbeiten in der eigenen Arbeitskopie
@@ -1451,6 +1464,7 @@ Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, 
 Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobald du einen Eintrag gewählt hast, sofort „eintrag <Item-ID> <Titel>“ nach $US schreiben; sobald die Ursache belegt ist, „befund <ein Satz>“ nach $UB (eine Vermutung ist kein Befund). Du hast die vollen $KONF[SPAR_URSACHE_MIN] Min. ab dem Schreiben von $US; nie vorher wegen der Zeit aufgeben, Restzeit: zsh tests/spar-ursache-wache.zsh --rest $US $KONF[SPAR_URSACHE_MIN]." \
     $DIR/$TAG-tagesroutine-$N.txt
   rc=$?
+  local rsid=$RUNDE_SID kq
   kill $UWACHE 2>/dev/null; RUNDE_SID= UWACHE=
   spar_ursache_abbruch $UM $ERG $KONF[SPAR_URSACHE_MIN] && rc=0
   UV=$(ursache_vorzeitig $US $UM $(date +%s) $KONF[SPAR_URSACHE_MIN] $ERG $DIR/$TAG-tagesroutine-$N.md $DIR/$TAG-tagesroutine-$N.txt)
@@ -1458,7 +1472,7 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
   DAUER=$(( ($(date +%s) - T0 + 59) / 60 ))
   kontingent_lesen || K_WOCHE=
   NACH=$K_WOCHE
-  if [[ -n $VOR && -n $NACH ]] && (( NACH >= VOR )); then KOSTEN=$(printf '%.1f' $(( NACH - VOR ))); else KOSTEN=-; fi
+  kq=(${=$(spar_kosten $TAG "$rsid" "$VOR" "$NACH")}); KOSTEN=$kq[1] KOSTEN_QUELLE=$kq[2]
   ERGZ=$(head -1 $ERG 2>/dev/null); ERGW=${${ERGZ%% *}:-zurück}
   EZ=$(sed -n '2s/^eintrag[[:space:]]*//p' $ERG 2>/dev/null); EID=${EZ%%[[:space:]]*}
   [[ $ERGW == (erledigt|zurück|entscheidung|nichts_passend) ]] || ERGW=zurück
@@ -1469,8 +1483,8 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
     else ERGW=fehler SR_FEHLT=${kp#fehler }; log "$art $N: Fehler – „nichts_passend“ ohne jeden Kandidaten samt Grund ($SR_FEHLT)"; fi
   fi
   [[ $ERGW == fehler ]] && SR_FEHLER_FOLGE=$((SR_FEHLER_FOLGE + 1)) || SR_FEHLER_FOLGE=0
-  print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$E[SPAR_MODELL]	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW" >> $SPAR_DATEI
-  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
+  print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$E[SPAR_MODELL]	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW	$KOSTEN_QUELLE" >> $SPAR_DATEI
+  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte$([[ $KOSTEN_QUELLE == schaetzung-token ]] && print -r -- ", Schätzung nach Token-Anteil am Tag")), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
   log "$art $N: $ERGW, Woche ${VOR:-?} → ${NACH:-?} %, $DAUER Min."
   [[ -n $EID ]] && print -r -- "$EID	$ERGZ" >> $DIR/$TAG-tagesroutine-erledigt.txt
   # Sparlauf-Ergänzung (Termin 10.12.2026 Punkt 3, in tests/board-abgleich.zsh): Zeilen „vorrang <Kennung> <Befund> <Beleg>“

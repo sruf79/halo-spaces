@@ -112,6 +112,9 @@ Aufruf:
                    tests/budget-sperre-hook.sh
     --mitschrift   eine Zeile, sobald der Anteil der Sitzungen an einem Tag erstmals verbraucht
                    ist (Standard ~/halo-nacht/budget-sperre.log)
+    --runde SID    mit --tag: nur „<Punkte> <Tokens>“ der Sitzung SID samt Unteragenten (Schätzung wie
+                   oben: Punkte des Tages × Tokens der Sitzung / Tokens des Tages; „-“ nicht messbar),
+                   liest nur die Proben, schreibt nichts (Kosten je Sparmodus-Runde, tests/tagesroutine.sh)
     --tage N       letzte N Tage inklusive heute (Standard 7)
     --json [DATEI] Zahlen in die JSON-Datei schreiben (Standard
                    ~/halo-aufgaben/token-kennzahlen.json); die Datei hat die
@@ -594,11 +597,12 @@ def neon_text(v):
             f"{zahl(n['unteragenten']['tokens'])} Tokens ({n['unteragenten']['punkte']} Punkte)")
 
 
-def tag_verbrauch(tag, proben, anteil):
+def tag_verbrauch(tag, proben, anteil, runde_sid=None):
     """Verbrauch je Sitzung am Tag (JJJJ-MM-TT, lokales Kalenderdatum): Tokens und Punkte.
     Punkte der Sitzung = Punkte des Tages × Tokens der Sitzung / Tokens aller Sitzungen des Tages
     (alle Arten, Unteragenten bei ihrer Hauptsitzung). Gesperrt, sobald die Sitzungen von Hand
-    zusammen den Anteil des Tages überschritten haben (über 5, nicht ab 5); nicht messbar → gesperrt None (kein Sperren)."""
+    zusammen den Anteil des Tages überschritten haben (über 5, nicht ab 5); nicht messbar → gesperrt None (kein Sperren).
+    runde_sid: zusätzlich Tokens und Punkte genau dieser Sitzung samt ihrer Unteragenten (Sparmodus-Runde, „runde“)."""
     global NAMEN
     start = datetime.strptime(tag, "%Y-%m-%d").astimezone()
     ende = datetime.strptime((start + timedelta(days=1, hours=3)).strftime("%Y-%m-%d"), "%Y-%m-%d").astimezone()
@@ -611,6 +615,7 @@ def tag_verbrauch(tag, proben, anteil):
     arten = {sid: sitzung_art(m, log_arten) for sid, m in metas.items()}
     namen = {sid: sitzung_name(m.get("titel") or NAMEN.get(sid), arten[sid]) for sid, m in metas.items()}
     je = {}   # Sitzungsname → [Art, Tokens, davon Unteragenten]
+    runde_tokens = 0
     for _aus, zeit, _modell, u, sid, unter, _pfad in antworten.values():
         try:
             lokal = datetime.fromisoformat(zeit.replace("Z", "+00:00")).astimezone()
@@ -621,6 +626,8 @@ def tag_verbrauch(tag, proben, anteil):
         art = arten.get(sid, "sonstige")
         e = je.setdefault(namen.get(sid, art), [art, 0, 0])
         e[1] += sum(u.values())
+        if runde_sid and sid == runde_sid:
+            runde_tokens += sum(u.values())
         if unter:
             e[2] += sum(u.values())
     punkte_tag, voll = punkte_zwischen(proben, start.timestamp(), ende.timestamp())
@@ -647,7 +654,8 @@ def tag_verbrauch(tag, proben, anteil):
             "punkte_methode": METHODE,
             "neon": {"eigen": neon["eigen"], "unteragenten": neon["unteragenten"]} if neon else None,
             "von_hand": {"tokens": hand_tokens, "punkte": hand_punkte},
-            "gesperrt": gesperrt, "sitzungen": sitzungen}
+            "gesperrt": gesperrt, "sitzungen": sitzungen,
+            "runde": {"sitzung_id": runde_sid, "tokens": runde_tokens, "punkte": punkte(runde_tokens)} if runde_sid else None}
 
 
 def schreibe_sperre(pfad, v, mitschrift=None):
@@ -831,7 +839,21 @@ def main():
     p.add_argument("--proben", default=STANDARD_PROBEN, metavar="DATEI")
     p.add_argument("--sperre", default=STANDARD_SPERRE, metavar="DATEI")
     p.add_argument("--mitschrift", default=STANDARD_MITSCHRIFT, metavar="DATEI")
+    p.add_argument("--runde", metavar="SITZUNGS-ID",
+                   help="mit --tag: nur „<Punkte> <Tokens>“ dieser Sitzung samt Unteragenten (Schätzung, Punkte „-“ "
+                        "wenn nicht messbar); liest die Proben, schreibt nichts")
     a = p.parse_args()
+    if a.runde:
+        # Sparmodus-Kosten je Runde (Termin 10.12. Punkt 6, Maintainer 11.12.2026 „ja“ über director). Deutung des directors
+        # 15.12.: Umrechnung über Punkte des Tages ÷ Token des Tages (token-bilanz.py --tag), 5-Stunden-Wert nicht verwendet
+        tag = datetime.now().strftime("%Y-%m-%d") if a.tag in (None, "heute") else a.tag
+        try:
+            datetime.strptime(tag, "%Y-%m-%d")
+        except ValueError:
+            p.error("--tag braucht JJJJ-MM-TT")
+        r = tag_verbrauch(tag, lies_proben(os.path.expanduser(a.proben)), None, a.runde)["runde"]
+        print("-" if r["punkte"] is None else "%.2f" % r["punkte"], r["tokens"])
+        return
     if a.tag:
         tag = datetime.now().strftime("%Y-%m-%d") if a.tag == "heute" else a.tag
         try:

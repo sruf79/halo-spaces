@@ -143,6 +143,7 @@ KONF=(
   MAX_COMMITS_TAG 40 BELEGT_WARTEN 60  MAX_COMMITS_VOLLDAMPF 0
   FABLE_5H_MAX_VOLLDAMPF 100  FABLE_WOCHE_MAX 100  VOLLDAMPF_WOCHE_ENDE 98
   TAGREL_BEGINN 13:00  TAGREL_LETZTER_VERSUCH 14:50  TAGREL_ABSTAND 15
+  MACVORAB an  MACVORAB_BEGINN 11:00  MACVORAB_LETZTER 11:45  MACVORAB_MIN_COMMITS 3
   SPAR_ARBEIT aus  SPAR_ARBEIT_MAC_STARTS_TAG 6
   BOARD_DURCHGANG an  BOARD_DURCHGANG_AB 20:00
 )
@@ -831,6 +832,7 @@ if [[ -n $TROCKEN ]]; then
   print -r -- "Zwischen-Release: $(zs_zustand)"
   print -r -- "Sparmodus-Arbeit: $KONF[SPAR_ARBEIT] (an jeder Wartestelle ohne Claude tests/sparmodus-arbeit.zsh; Mac mini höchstens $KONF[SPAR_ARBEIT_MAC_STARTS_TAG] Starts am Tag, keine Minutengrenze); Vorrang-Liste: $(vorrang_eintraege | grep -c .) Einträge, $(vorrang_spar | grep -c .) spar-Zeilen"
   print -r -- "Ohne Mac:     Mac mini belegt → statt zu schlafen Sparmodus-Runde ohne Mac (Stufe 2) in ${HALO_TR_WT_OM:-~/halo-tagesroutine-ohne-mac} auf pruef/tagesroutine-${E[TAG]//-/}-ohne-mac, nur bei Entscheidung spar/neu, nicht bei Nachtlauf oder fälligem Tag-Release; Übernahme in den Tageszweig erst bei freiem Mac ohne laufendes Release, danach ci-noetig.sh"
+  print -r -- "Mac-Lauf vorab: $KONF[MACVORAB] ($KONF[MACVORAB_BEGINN] bis $KONF[MACVORAB_LETZTER]: Push-Lauf zum Stand von origin/main ohne grünen Mac-Job neu starten, ab $KONF[MACVORAB_MIN_COMMITS] Produkt-Commits seit dem Release; höchstens zwei Starts je Tag)"
   print -r -- "Tag-Release: $(tagrel_text $(python3 -I -c 'import sys,datetime as d;print(int(d.datetime.fromisoformat(sys.argv[1]).timestamp()) if sys.argv[1] else int(d.datetime.now().timestamp()))' "${HALO_JETZT:-}") $E[TAG])"
   print "Modellwahl:   komplexe Einträge: $E[M_KOMPLEX], Routine: $E[M_ROUTINE]; Fable: $( [[ $E[FABLE] == ja ]] && print "erlaubt ($KONF[MODELL_FABLE], nur nach Opus-Fehlschlag, nacheinander, höchstens $KONF[FABLE_JE_LAUF])" || print nein ); Fable-Woche: ${K_FABLE:-nicht lesbar}"
   print "Designer:     Einträge „design“ $( m=$(designer_modell $E[M_KOMPLEX]) && print "mit $m (Director beauftragt den Designer, Designfragen sofort aufs iPhone)" || print "heute nicht (Modellstufe $E[M_KOMPLEX] unter Opus)" )"
@@ -1139,6 +1141,71 @@ Das Skript tests/release-unter-tage.sh --tag muss vor 15:00 aufgerufen werden. E
     ('') tagrel_info "Runde ohne Ergebnisdatei (Exitcode $TR_RC) – kein Tag-Release" ;;
     (*) tagrel_info "Runde: $z" ;;
   esac
+  return 0
+}
+# Mac-Lauf vorab (RAS5Y, Maintainer 14.12.2026 „ja zu RAS5Y“): Das Tag-Release (13:00) verlangt einen Push-Lauf auf main samt grünem
+# Mac-Job zum Stand (release-unter-tage.sh --tag, unverändert); ist Linux im Push-Lauf rot oder der Mac-Job übersprungen, stößt
+# niemand ihn vormittags neu an. Ab MACVORAB_BEGINN (11:00) bis MACVORAB_LETZTER startet die Routine ohne Claude genau diesen
+# Push-Lauf neu (gh run rerun --failed: Ereignis „push“ und Erstellzeit bleiben, die Prüfung im Release-Skript greift also
+# unverändert; kein workflow_dispatch, der würde sie nicht erfüllen), wenn seit dem letzten Release mindestens
+# MACVORAB_MIN_COMMITS Produkt-Commits vorliegen und zum Stand von origin/main noch kein grüner Mac-Lauf existiert.
+# Höchstens zwei Starts je Tag, jeder Stand nur einmal; Mac frei (belegt_tag) setzt die Schleife voraus.
+# macvorab_faellig <jetzt Unix-Sek.> <datum> <bisherige Starts heute> → „jetzt“ | „spaeter“ | „nein <Grund>“
+macvorab_faellig() {
+  local b l
+  [[ $KONF[MACVORAB] == an ]] || { print -r -- "nein Schalter MACVORAB aus"; return 0 }
+  (( $3 >= 2 )) && { print -r -- "nein heute schon $3 Starts"; return 0 }
+  b=$(date -j -f '%F %H:%M:%S' "$2 $KONF[MACVORAB_BEGINN]:00" +%s) l=$(date -j -f '%F %H:%M:%S' "$2 $KONF[MACVORAB_LETZTER]:00" +%s)
+  (( $1 < b )) && { print -r -- spaeter; return 0 }
+  (( $1 > l )) && { print -r -- "nein nach $KONF[MACVORAB_LETZTER]"; return 0 }
+  print jetzt
+}
+# macvorab_entscheiden <Produkt-Commits seit dem Release> <Zustand des Push-Laufs zum Stand> → „anstossen“ | „nein <Grund>“
+# Zustand: kein_lauf | laeuft | mac_gruen | ohne_mac (Lauf grün, Mac-Job nicht gelaufen) | rot (Lauf oder Mac-Job rot/übersprungen/abgebrochen)
+macvorab_entscheiden() {
+  (( $1 >= KONF[MACVORAB_MIN_COMMITS] )) || { print -r -- "nein nur $1 Produkt-Commits seit dem Release (mindestens $KONF[MACVORAB_MIN_COMMITS])"; return 0 }
+  case $2 in
+    (mac_gruen) print -r -- "nein zum Stand liegt schon ein grüner Mac-Lauf" ;;
+    (laeuft)    print -r -- "nein der Push-Lauf zum Stand läuft noch" ;;
+    (kein_lauf) print -r -- "nein kein Push-Lauf zum Stand (nichts neu zu starten, die Release-Bedingung bleibt unverändert)" ;;
+    (ohne_mac)  print -r -- "nein der Push-Lauf ist grün, aber ohne Mac-Job (ein neuer Start ergäbe dasselbe)" ;;
+    (rot)       print anstossen ;;
+    (*)         print -r -- "nein Zustand unbekannt ($2)" ;;
+  esac
+}
+# macvorab_zustand <sha> → „<Zustand> <Lauf-ID>“ (Zustände wie oben; Abfrage wie in release-unter-tage.sh --tag)
+macvorab_zustand() {
+  local z m
+  z=$(gh run list -R sruf79/halo-spaces -w test.yml -b main -c $1 -e push -L 1 --json databaseId,status,conclusion \
+        --jq '.[0] | select(. != null) | "\(.databaseId) \(.status) \(.conclusion)"' 2>/dev/null) || z=
+  z=(${=z})
+  [[ -n $z[1] ]] || { print "kein_lauf -"; return 0 }
+  [[ $z[2] == completed ]] || { print "laeuft $z[1]"; return 0 }
+  m=$(gh run view $z[1] -R sruf79/halo-spaces --json jobs --jq '[.jobs[] | select(.name == "mac") | .conclusion] | first // "-"' 2>/dev/null) || m=-
+  if [[ $z[3] == success && $m == success ]]; then print "mac_gruen $z[1]"
+  elif [[ $z[3] == success ]]; then print "ohne_mac $z[1]"
+  else print "rot $z[1]"; fi
+}
+MV_STARTS=()   # Stände (Kurz-SHA), für die heute schon ein Neustart lief
+macvorab_schritt() {
+  local f=$(macvorab_faellig $(date +%s) $TAG ${#MV_STARTS}) sha n zs id e
+  [[ $f == jetzt ]] || return 0
+  git -C $REPO fetch -q origin 2>/dev/null || { log "Mac-Lauf vorab: git fetch gescheitert"; return 0 }
+  sha=$(git -C $REPO rev-parse origin/main) || return 0
+  (( ${MV_STARTS[(Ie)${sha[1,7]}]} )) && return 0
+  n=$(git -C $REPO rev-list --count --no-merges $(git -C $REPO tag -l 'v[0-9]*' --sort=-v:refname | head -1)..origin/main -- extension chrome 2>/dev/null) || n=0
+  zs=($(macvorab_zustand $sha)); id=$zs[2]
+  e=$(macvorab_entscheiden ${n:-0} $zs[1])
+  if [[ $e == anstossen ]]; then
+    MV_STARTS+=(${sha[1,7]})
+    if gh run rerun $id -R sruf79/halo-spaces --failed >/dev/null 2>&1; then
+      tagrel_info "Mac-Lauf vorab: Push-Lauf $id zu ${sha[1,7]} neu gestartet ($n Produkt-Commits seit dem Release, Zustand $zs[1])"
+    else
+      tagrel_info "Mac-Lauf vorab: Neustart von Push-Lauf $id zu ${sha[1,7]} gescheitert (gh run rerun)"
+    fi
+  elif [[ $zs[1] != laeuft ]]; then
+    MV_STARTS+=(${sha[1,7]}); log "Mac-Lauf vorab: kein Start für ${sha[1,7]}: ${e#nein }"   # je Stand nur einmal prüfen und melden
+  fi
   return 0
 }
 # tagrel_schritt [nach_ende] – 0 nichts zu tun (normale Arbeit), 1 gewartet oder versucht, 2 heute nichts mehr, 9 Limit.
@@ -1525,6 +1592,7 @@ while true; do
   [[ -n $OM_LIMIT ]] && { ENDGRUND="Limit erreicht (Runde ohne Mac)"; break }
   if GRUND=$(belegt_tag); then log "belegt nach $w Min.: $GRUND – später erneut"; continue; fi
   # Tag-Release (Probe 3.–9.12.2026): ab 13:00 vor jeder neuen Runde; belegt → ohne Claude warten bis zum nächsten Versuch
+  macvorab_schritt   # RAS5Y: 11:00 bis 11:45 den Push-Lauf zum Stand neu starten, wenn der Mac-Job fehlt (ohne Claude)
   tagrel_schritt; case $? in (1) continue ;; (9) ENDGRUND="Limit in der Tag-Release-Runde"; break ;; esac
   # Stufe 2: Mac frei, kein Release der Tagesroutine im Gang → ohne Mac Fertiges in den Tageszweig übernehmen (om_lage)
   om_uebernahme

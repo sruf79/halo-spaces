@@ -3850,6 +3850,47 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Mailkopf: eine Linie zum Mailtext (keine zweite darunter)", header_line, results)
 
+    def mail_rand():
+        # 16 px Rand links und rechts um jede Mail (Maintainer 4.12.2026, Variante A): der Mailtext steht breit, schmal
+        # (Today Pane offen) und in einer Karte der Unterhaltung 16 px von beiden Kanten der Leseansicht, also außerhalb
+        # der Schatten der Nachbarbereiche; eine Mail ohne eigenen Rand beginnt genau dort (bündig mit der Linie über den
+        # Anhängen); farbiger Hintergrund der Mail bleibt im Mailtext, der Streifen hat die Fläche der Leseansicht
+        res = m.js(READING_JS + r"""
+          const doc = await showMail("Halo Jetzt");
+          const box = doc.getElementById("messagepanebox"), mp = doc.getElementById("messagepane");
+          const cd = mp.contentDocument, body = cd.body;
+          const r1 = n => Math.round(n * 10) / 10;
+          const mass = () => {
+            const b = box.getBoundingClientRect(), p = mp.getBoundingClientRect();
+            const rg = cd.createRange(); rg.selectNodeContents(body); const t = rg.getBoundingClientRect();
+            return { boxW: r1(b.width), links: r1(p.left - b.left), rechts: r1(b.right - p.right),
+                     textLinks: r1(p.left + t.left - b.left), textRechts: r1(b.right - (p.left + Math.min(t.right, cd.documentElement.clientWidth))) };
+          };
+          const out = { rand: parseFloat(cs(box).getPropertyValue("--mt-mail-rand")), schatten: parseFloat(cs(box).getPropertyValue("--mt-area-shadow-w")) };
+          out.breit = mass();
+          // Mail ohne eigenen Rand mit farbigem Vollhintergrund (nur im Testprofil nachgestellt)
+          const alt = { m: body.style.margin, bg: body.style.background };
+          body.style.margin = "0"; body.style.background = "rgb(255, 0, 0)"; await ruhig(200);
+          out.ohneRand = mass(); out.streifen = cs(box).backgroundColor; out.mailBg = cs(body).backgroundColor;
+          const tmp = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); tmp.style.backgroundColor = "var(--mt-window)"; box.append(tmp);
+          out.fenster = cs(tmp).backgroundColor; tmp.remove();
+          out.anhangLinie = cs(doc.getElementById("attachmentView")).backgroundPosition;
+          body.style.margin = alt.m; body.style.background = alt.bg;
+          await narrow(); await ruhig(300); out.schmal = mass();
+          await restore();
+          doc.documentElement.setAttribute("mc-conv-card", ""); await ruhig(200); out.karte = mass();
+          doc.documentElement.removeAttribute("mc-conv-card");
+          return out;""")
+        rand = res["rand"]
+        ok = (rand == 16 and res["schatten"] < rand
+              and all(res[k]["links"] == rand and res[k]["rechts"] == rand and res[k]["textLinks"] >= rand and res[k]["textRechts"] >= rand
+                      for k in ("breit", "schmal", "karte", "ohneRand"))
+              and res["ohneRand"]["textLinks"] == rand
+              and res["streifen"] == res["fenster"] and res["mailBg"] == "rgb(255, 0, 0)"
+              and res["anhangLinie"].startswith("16px"))
+        return ok, f"{res}"
+    check("Mail: 16 px Rand links und rechts um den Mailtext (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund)", mail_rand, results)
+
     def addon_buttons():
         # Knopf einer anderen Erweiterung (messageDisplayAction, hier nachgestellt): Zeile bleibt mit
         # nur diesem Knopf, die eigenen Knöpfe entfallen; ohne ihn und in Konversationskarten keine Zeile

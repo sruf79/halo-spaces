@@ -14374,7 +14374,7 @@ class CardEnhancer {
       addressBookTab: "addressBookButton", preferencesTab: "settingsButton" };
     const GLOW_VARS = ["--mt-glow-y", "--mt-glow-ku", "--mt-glow-kl", "--mt-glow-c", "--mt-glow-top", "--mt-glow-bottom", "--mt-glow-w",
       "--mt-glow-h", "--mt-glow-paint", "--mt-glow-paint-oben", "--mt-glow-paint-unten", "--mt-glow-c-oben", "--mt-glow-c-unten", "--mt-b6-paint", "--mt-b6-prof", "--mt-b6-top",
-      "--mt-b6-glow", "--mt-b6-core", "--mt-b6-k", "--mt-kegel-k", "--mt-b6-prof-inv", "--mt-b6-prof-kern"];
+      "--mt-b6-glow", "--mt-b6-core", "--mt-b6-k", "--mt-b6-k-kern", "--mt-b6-k-schein", "--mt-b6-k-spalte", "--mt-kegel-k", "--mt-b6-prof-inv", "--mt-b6-prof-kern"];
     // Längsprofil der Schiene (Zeichnung B6): Spitze 44 px, Auslauf in 8 Stufen bis 4 px hinter die Kante der aktiven
     // Kachel (mindestens 12 px; Zeichnung „Lichtleiste neben den passiven Kacheln“, Variante 1)
     const B6_PEAK = 44;
@@ -14600,6 +14600,10 @@ class CardEnhancer {
         "--mt-glow-ku": `${ku.toFixed(3)}`,
         "--mt-glow-kl": `${kl.toFixed(3)}`,
         "--mt-b6-k": cs(tile).getPropertyValue("--mt-b6-k").trim() || "1",
+        // (Faktoren je Element der Schiene: Kern an der Linie, Schein nach außen, Schiene in der Kachelspalte)
+        "--mt-b6-k-kern": cs(tile).getPropertyValue("--mt-b6-k-kern").trim() || "1",
+        "--mt-b6-k-schein": cs(tile).getPropertyValue("--mt-b6-k-schein").trim() || "1",
+        "--mt-b6-k-spalte": cs(tile).getPropertyValue("--mt-b6-k-spalte").trim() || "1",
         "--mt-kegel-k": cs(tile).getPropertyValue("--mt-kegel-k").trim() || "1",
       };
       const offTop = el.ownerDocument == d ? 0 : win.browsingContext?.embedderElement?.getBoundingClientRect().top || 0;

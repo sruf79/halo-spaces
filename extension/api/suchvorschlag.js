@@ -279,8 +279,8 @@ class EnhancerSuchvorschlag {
         .mc-cap-k { color: var(--mt-text-secondary); flex: none; }
         .mc-cap-v { color: var(--mt-text); overflow: hidden; text-overflow: ellipsis; max-inline-size: 150px; }
         #mc-caps-clear { position: absolute; inset-block: 0; inset-inline-end: 4px; inline-size: 22px; block-size: 22px; margin-block: auto;
-          display: none; z-index: 1; background: var(--icon-close) center / 16px no-repeat; -moz-context-properties: fill, stroke;
-          fill: color-mix(in srgb, currentColor 20%, transparent); stroke: currentColor; }
+          display: none; z-index: 1; background: url("resource://mailcards/icons/clear-field.svg") center / 16px no-repeat; -moz-context-properties: fill, stroke;
+          fill: color-mix(in srgb, currentColor 50%, Field); stroke: Field; }
         :host([mc-caps]) #mc-caps-clear { display: block; }
         /* Suchfeld auf die Lupe festgehalten (--mc-search-lock: 40px, von der Erweiterung am li gesetzt): das Kreuz
            stünde sonst rechts außerhalb der Kapsel; ohne Sperre ist die Breite 22 px */

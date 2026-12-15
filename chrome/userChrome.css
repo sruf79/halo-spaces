@@ -118,6 +118,7 @@
   --mt-compose-inset: 20px;
   --mt-compose-gap: 6px;
   --mt-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mt-accent) 22%, transparent);
+  --mt-shadow-popup: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08);
   --mt-menu-bg: rgba(246, 246, 248, 0.80);
   /* Menüs: eine Textspalte; das Häkchen steht davor im Rand (Feld 9 px,
      1 px Luft zum Text, das Zeichen selbst bleibt in der markierten Zeile),
@@ -5426,6 +5427,20 @@ tooltip:not(#itemTooltip) :is(description, label, .tooltip-label) {
 
 .themeableSearchBox:not([disabled]):hover {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05) !important;
+}
+
+/* Clear-Symbol der Suchfelder wie Apple Mail: graue Scheibe mit hellem ×,
+   beim Überfahren und Drücken unverändert (keine eigene Fläche) */
+input::-moz-search-clear-button,
+input::-moz-search-clear-button:hover,
+input::-moz-search-clear-button:hover:active {
+  background-image: url("resource://mailcards/icons/clear-field.svg") !important;
+  background-color: transparent !important;
+  background-size: 16px !important;
+  -moz-context-properties: fill, stroke !important;
+  fill: color-mix(in srgb, currentColor 50%, Field) !important;
+  stroke: Field !important;
+  opacity: 1 !important;
 }
 
 /* Lupe in allen Suchfeldern aller Spaces grau und fein (E27): Thunderbird
@@ -20735,7 +20750,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   border-radius: var(--mt-popover-radius) !important;
   background: var(--mc-pop-bg) !important;
   border: var(--mt-hairline) solid var(--mt-popover-border) !important;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08) !important;
+  box-shadow: var(--mt-shadow-popup) !important;
 }
 
 /* Pfeil über der Mitte des „+“ (die Erweiterung misst die Lage nach dem

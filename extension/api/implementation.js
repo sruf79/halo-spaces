@@ -481,16 +481,35 @@ function cacheCardCount(doc, restorers = null) {
     return;
   }
   el.__mcCached = true;
-  if (!el.textContent.trim()) {
-    el.textContent = Services.prefs.getStringPref(CARD_COUNT_PREF, "");
+  // Kurzform „Total: <Anzahl>“ (eine Zeile in der schmalen Seitenleiste); der
+  // volle Satz bleibt als Tooltip
+  const shorten = text => {
+    const n = /(\d[\d.,\u202f\u00a0 ]*\d|\d)/.exec(text)?.[1];
+    if (!n) {
+      return;
+    }
+    const short = tr("Total: {n}", { n });
+    el.title = text;
+    if (el.textContent != short) {
+      el.textContent = short;
+      el.__mcShort = short;
+    }
+  };
+  const full = Services.prefs.getStringPref(CARD_COUNT_PREF, "");
+  if (!el.textContent.trim() && full) {
+    shorten(full);
   }
   const remember = () => {
     const text = el.textContent.trim();
+    if (!text || text == el.__mcShort) {
+      return;
+    }
     // nur die Gesamtzahl „aller Adressbücher“ merken (so öffnet das Adressbuch)
-    if (text && el.hasAttribute("data-l10n-id") && doc.getElementById("books")?.selectedIndex == 0 &&
+    if (el.hasAttribute("data-l10n-id") && doc.getElementById("books")?.selectedIndex == 0 &&
         text != Services.prefs.getStringPref(CARD_COUNT_PREF, "")) {
       Services.prefs.setStringPref(CARD_COUNT_PREF, text);
     }
+    shorten(text);
   };
   remember();
   const mo = new doc.defaultView.MutationObserver(remember);
@@ -4226,6 +4245,7 @@ function hookMenubar(win, restorers) {
     el.hidden = on;
   };
   let starState = null;
+  const toggleState = []; // [Punkt, Typ] der Ein-/Ausblenden-Punkte im Menü View (Typ „checkbox“ kommt beim Aufräumen zurück)
   const sweep = () => {
     for (const m of offMenus) {
       hide(m, true);
@@ -4294,32 +4314,25 @@ function hookMenubar(win, restorers) {
       for (const id of ["calChangeViewDay", "calChangeViewWeek", "calChangeViewMonth", "calendar-go-to-today-menuitem"]) {
         $(id)?.setAttribute("disabled", String(!calendar));
       }
-      // Häkchen der Today-Pane nach dem echten Zustand: Thunderbird setzt es am
-      // Befehl, unsere Animation blendet sie aber selbst ein/aus – und
-      // „checked = false“ entfernt das Attribut bei <command> nicht
-      // Häkchen der Statusleiste nach dem echten Zustand (Thunderbird setzt es
-      // sonst erst beim Öffnen seines Untermenüs „Symbolleisten“, das hier fehlt)
-      const sb = $("menu_showTaskbar");
-      if (sb) {
-        // (Häkchen gilt in neueren Thunderbird schon, wenn das Attribut da ist –
-        // auch checked="false" zeigte eins): an "true", aus ganz entfernen
-        if (!$("status-bar")?.hidden) {
-          sb.setAttribute("checked", "true");
-        } else {
-          sb.removeAttribute("checked");
+      // Folder List, Today Pane und Status Bar: wie Message Pane wechselnder Text statt Häkchen
+      // („Hide …“ solange sichtbar, sonst „Show …“); Das Häkchen fällt am Punkt weg (Typ
+      // entfernen, „checked“ ganz entfernen: das Attribut gilt schon als Häkchen)
+      const toggle = (id, shown, name) => {
+        const el = $(id);
+        if (!el) {
+          return;
         }
-      }
-      const tp = $("calShowTodayPane-2");
-      if (tp) {
-        const shown = !!win.TodayPane?.isVisible;
-        for (const el of [tp, tp.getAttribute("command") && $(tp.getAttribute("command"))].filter(Boolean)) {
-          if (shown) {
-            el.setAttribute("checked", "true");
-          } else {
-            el.removeAttribute("checked");
-          }
+        if (!toggleState.some(x => x[0] == el)) {
+          toggleState.push([el, el.getAttribute("type")]);
         }
-      }
+        // nur am Punkt, nie am Befehl: Thunderbirds Umschalter (Today Pane) liest dessen „checked“
+        el.removeAttribute("checked");
+        el.removeAttribute("type");
+        el.setAttribute("label", tr((shown ? "Hide " : "Show ") + name));
+      };
+      toggle("menu_showFolderPane", a3()?.paneLayout?.folderPaneVisible !== false, "Folder List");
+      toggle("calShowTodayPane-2", !!win.TodayPane?.isVisible, "Today Pane");
+      toggle("menu_showTaskbar", !$("status-bar")?.hidden, "Status Bar");
     }
     if (popup.id == "menu_EditPopup") {
       copyLink.disabled = !selected()[0]?.messageId;
@@ -4377,6 +4390,11 @@ function hookMenubar(win, restorers) {
       const [star, type] = starState;
       if (type != null) {
         star.setAttribute("type", type);
+      }
+    }
+    for (const [el, type] of toggleState) {
+      if (type != null) {
+        el.setAttribute("type", type);
       }
     }
     for (const [el, label, l10n, key] of relabeled) {

@@ -3021,6 +3021,23 @@ def scrollbar_checks(m, results):
     check("Scrollleiste: Mailliste nur beim Scrollen, plastisch 6 px 2 px vom Rand, unter dem Zeiger 7 px mit Spur, nach etwa 1 s weg (GitHub #76)",
           mailliste, results)
 
+    def griff_quer():
+        # Licht quer zur Länge (Variante A, Maintainer 4.12.2026): der senkrechte Griff ist links heller als rechts,
+        # unabhängig von der Länge (Mailliste kurz, Einstellungen/Mailtext lang): Spalten links und rechts in Griffmitte vergleichen
+        res = m.js(SCROLL_JS + r"""
+          sc.scrollTop = 0; await bis(() => !leiste().hasAttribute("active"), "Leiste aus", 5000);
+          for (let i = 0; i < 3 && !out; i++) { sc.scrollBy(0, 300);
+            if (await until(() => leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 1, 800)) { var out = true; } }
+          const b = leiste().getBoundingClientRect(), y = lage().mitte, k = 2;
+          const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(b.right - 16, y - 2, 16, 4), k, "white");
+          const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0);
+          const p = cx.getImageData(0, 2 * k, cv.width, 1).data;
+          const hell = x => { const i = (x * k + 1) * 4; return (p[i] + p[i + 1] + p[i + 2]) / 3; };
+          // Griff 6 px, 2 px vom Rand: Spalten 8 (links, Lichtkante) bis 3 (rechts) von rechts gezählt, also x = 16 - 8 ... 16 - 3
+          return { links: hell(16 - 7), rechts: hell(16 - 4), sc: sc.scrollHeight, h: sc.clientHeight };""")
+        return res["links"] - res["rechts"] >= 6, f"{res}"
+    check("Scrollleiste: Griff mit Licht quer zur Länge, links heller als rechts (Variante A)", griff_quer, results)
+
     def ohne_leiste():
         # Mit Leiste, wo der Scrollbereich nicht begrenzt ist (stellvertretend Mailliste und Ordnerliste);
         # ohne Leiste im Today Pane (nur bis Monatsende), in den Kalenderansichten, im Minikalender und in Menüs
@@ -8786,6 +8803,19 @@ def folder_checks(m, results):
             out["Ordnerwechsel"] = r
         if not (stale or {}).get("vorher") or (stale or {}).get("hinweis") not in ("none", "weg"):
             out["Hinweis bei zugeklapptem Kopf"] = stale
+        # Einladung → andere Mail: Thunderbird klappt die Einladungsleiste erst zu, wenn die neue Mail zu laden beginnt
+        # (onStartHeaders, eine Aufgabe später); fiel ein Bild dazwischen, stand sie samt „Accept“ bei der neuen Mail
+        # (je nach Takt, in der CI immer bei „Mail 5“). Ohne Zufall: Zustand direkt nach displayMessage, vor dem nächsten Bild
+        imip = m.js(READING_JS + r"""
+          const md0 = await showMail("Einladung: Halo Workshop");
+          const bar = md0.getElementById("imip-bar");
+          await bis(() => bar && !bar.collapsed, "Einladungsleiste da", 6000);
+          const mw = md0.defaultView, orig = mw.displayMessage; let direkt = null;
+          mw.displayMessage = function (...a) { const r = orig.apply(this, a); direkt ??= bar.collapsed ? "zu" : "offen"; return r; };
+          try { await showMail("Halo Kontakt"); } finally { mw.displayMessage = orig; }
+          return { direkt, danach: bar.collapsed ? "zu" : "offen" };""")
+        if (imip or {}).get("direkt") != "zu" or (imip or {}).get("danach") != "zu":
+            out["Einladungsleiste beim Mailwechsel"] = imip
         paints = m.js(r"""const n = w.__haloBlitzPaints; delete w.__haloBlitzStep; delete w.__haloBlitzPaints;
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           const [B0, H0] = w.__haloBlitzSize; delete w.__haloBlitzSize; await groesse(B0, H0); await toMail(); return n;""")
@@ -9377,7 +9407,7 @@ def menu_checks(m, results):
         ok = ([t for t in top if t in want_top + ["Go", "Events and Tasks", "Tools"]] == want_top
               and file_[:5] == ["New Message", "New Event…", "New Task…", "New List…", "New Contact…"] and "Print…" in file_
               and res.get("menu_EditPopup", [])[:2] == ["Undo", "Redo"] and "Search…" in res["menu_EditPopup"] and "Select Thread" in res["menu_EditPopup"]
-              and "Show Folder List" in res.get("menu_View_Popup", []) and "Message" in res["menu_View_Popup"]
+              and any(x in res.get("menu_View_Popup", []) for x in ("Show Folder List", "Hide Folder List")) and "Message" in res["menu_View_Popup"]
               and mail[:2] == ["Get New Mail", "Work Offline"] and "Star" in mail and "Mark Folder as Read" in mail and "Remind Me" in mail
               and "Rules…" in mail and not any("Filter" in x for x in mail)
               # Thunderbird blendet beide beim Öffnen selbst wieder ein (InitMessageMenu, view_init) – sie bleiben ausgeblendet
@@ -9454,6 +9484,41 @@ def menu_checks(m, results):
               and res["cal"]["disabled"] == "true")
         return ok, f"{res}"
     check("Menüleiste: View zeigt „Hide/Show Message Pane“ mit Kürzel ⌃⌘M bzw. Strg+M, Text wechselt, außerhalb von Mail ausgegraut", menubar_message_pane_item, results)
+
+    def menubar_view_toggle_texts():
+        # View › Folder List, Today Pane und Status Bar wechseln wie Message Pane zwischen „Hide …“ und „Show …“,
+        # ohne Häkchen und ohne Typ „checkbox“ (Maintainer 14.12.2026)
+        res = m.js(r"""
+          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const vp = d.getElementById("menu_View_Popup");
+          const ids = ["menu_showFolderPane", "calShowTodayPane-2", "menu_showTaskbar"];
+          const open = async () => { vp.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
+            const r = ids.map(id => { const it = d.getElementById(id);
+              return [it?.getAttribute("label"), it?.hasAttribute("checked"), it?.getAttribute("type")]; });
+            vp.dispatchEvent(new w.Event("popuphiding", { bubbles: true })); return r; };
+          await toMail();
+          const a3 = d.getElementById("tabmail").currentAbout3Pane;
+          const sb = d.getElementById("status-bar");
+          const out = { shown: await open() };
+          const folder = a3.paneLayout.folderPaneVisible, status = !sb.hidden, today = !!w.TodayPane?.isVisible;
+          w.goDoCommand("cmd_toggleFolderPane"); sb.hidden = status;
+          await ruhig(400);
+          out.flipped = await open();
+          out.folderFlip = a3.paneLayout.folderPaneVisible != folder;
+          w.goDoCommand("cmd_toggleFolderPane"); sb.hidden = !status;
+          await ruhig(400);
+          out.start = [folder, status, today];
+          if (inactive != null) tbm.setAttribute("inactive", inactive);
+          return out;""")
+        names = ["Folder List", "Today Pane", "Status Bar"]
+        start = res["start"]
+        def okrow(rows, vis):
+            return all(r[0] == ("Hide " if v else "Show ") + n and not r[1] and r[2] != "checkbox"
+                       for r, v, n in zip(rows, vis, names))
+        # Today Pane bleibt hier unverändert (Umschalten braucht ein Ereignis); sein Text folgt dem Zustand schon in „shown“
+        ok = okrow(res["shown"], start) and res["folderFlip"] and okrow(res["flipped"], [not start[0], start[2], not start[1]])
+        return ok, f"{res}"
+    check("Menüleiste: View zeigt Folder List, Today Pane und Status Bar als „Hide …“/„Show …“ ohne Häkchen, Text folgt dem Zustand", menubar_view_toggle_texts, results)
 
     def menubar_find_group():
         # Edit › Suchen-Gruppe: „Search…“ zeigt Thunderbirds Kürzel fürs Suchfeld (⌘K bzw. Strg+K) und führt wie das
@@ -9540,7 +9605,7 @@ def menu_checks(m, results):
             const vis = [...p.children].filter(el => !el.hidden && !el.collapsed).map(el => el.localName == "menuseparator" ? "|" : (el.getAttribute("label") || el.id));
             const item = d.getElementById("menu_showTaskbar");
             // Häkchen = Attribut vorhanden (Thunderbird 161 zeigt auch bei checked="false" eins; Board: immer ein Häkchen)
-            const r = { vis, checked: item?.hasAttribute("checked"), hidden: sb.hidden, shown: !!sb.getClientRects().length };
+            const r = { vis, label: item?.getAttribute("label"), checked: item?.hasAttribute("checked"), hidden: sb.hidden, shown: !!sb.getClientRects().length };
             p.dispatchEvent(new w.Event("popuphiding", { bubbles: true })); return r; };
           // die Menüleiste unter Windows/Linux blendet sich bei „popupshowing“ ein (wie mit Alt) – danach wieder wie
           // vorher, sonst messen spätere Prüfungen mit eingeblendeter Menüleiste (Trennlinie der Seitenleiste: Pixel verschoben)
@@ -9561,13 +9626,14 @@ def menu_checks(m, results):
           }
           return out;""")
         vis = res.get("before", {}).get("vis", [])
-        i = vis.index("Show Status Bar") if "Show Status Bar" in vis else -1
+        i = vis.index("Hide Status Bar") if "Hide Status Bar" in vis else -1
+        # seit 14.12.2026 wechselnder Text statt Häkchen: sichtbar „Hide Status Bar“, ausgeblendet „Show Status Bar“
         ok = i > 0 and "Today" in vis[i - 1] \
-            and res["before"]["checked"] is True and res["before"]["shown"] \
-            and res["off"]["checked"] is False and res["off"]["hidden"] and not res["off"]["shown"] \
-            and res["on"]["checked"] is True and res["on"]["shown"]
+            and res["before"]["label"] == "Hide Status Bar" and not res["before"]["checked"] and res["before"]["shown"] \
+            and res["off"]["label"] == "Show Status Bar" and not res["off"]["checked"] and res["off"]["hidden"] and not res["off"]["shown"] \
+            and res["on"]["label"] == "Hide Status Bar" and not res["on"]["checked"] and res["on"]["shown"]
         return ok, f"{res}"
-    check("Menüleiste: Ansicht → „Show Status Bar“ unter der Today-Pane blendet die Statusleiste aus und wieder ein, Häkchen nach dem Zustand", menubar_status_bar, results)
+    check("Menüleiste: Ansicht → „Show Status Bar“ unter der Today-Pane blendet die Statusleiste aus und wieder ein, Text nach dem Zustand", menubar_status_bar, results)
 
     def menubar_full_width():
         # Windows/Linux: die eingeblendete Menüleiste ist eine Zeile über die volle Fensterbreite ganz oben (auch über
@@ -10141,6 +10207,23 @@ def calendar_checks(m, results):
             and abs(res["left"]["diff"]) <= 3 and (abs(res["edge"]["diff"]) <= 3 or res["edge"]["overButton"])
         return ok, f"{res}"
     check("Today-Pane: Pfeil des „+“-Popovers über der Mitte des Knopfs (auch am Bildschirmrand), Popover-Fläche mit Haarlinie und Radius 20", new_popup_arrow, results)
+
+    def new_popup_arrow_ruhig():
+        # Pfeil des „+“-Popovers ist erst sichtbar, wenn seine Lage gemessen ist (kein Sprung von der Vorgabe)
+        res = m.js(CAL_CHECK_JS + r"""
+          await toMail(); await pause(800);
+          if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
+          const np = d.getElementById("mcNewPopup"), btn = d.getElementById("mcTodayNew");
+          const box = np.querySelector(".mc-pop"), out = { vorher: csOf(box, "::before").opacity, visibility: d.visibilityState };
+          btn.click();
+          if (!await isOpen(np)) { w.focus(); await until(() => Services.focus.activeWindow == w, 2000); btn.click(); if (!await isOpen(np)) { out.open = false; return out; } }
+          await ruhig(400);
+          out.open = true; out.gesetzt = box.style.getPropertyValue("--mc-arrow-x") != ""; out.nachher = csOf(box, "::before").opacity;
+          await shutPop(np); return out;""")
+        if not res.get("open") and res.get("visibility") == "hidden":
+            return True, f"Testfenster verdeckt – übersprungen {res}"
+        return res["open"] and res["gesetzt"] and res["vorher"] == "0" and res["nachher"] == "1", f"{res}"
+    check("Today-Pane: Pfeil des „+“-Popovers bleibt unsichtbar, bis seine Lage gemessen ist (kein Sprung)", new_popup_arrow_ruhig, results)
 
     def event_dialog():
         # Termin-Dialog: Schrift 13 px (Beschriftungen, Felder, Beschreibung in der Systemschrift), Abstand Beschriftung–Feld;
@@ -15120,7 +15203,7 @@ def calendar_checks(m, results):
     check("Updates: Update erst gefunden, während „halo.spaces“ in den Einstellungen offen ist – Zeile „Install Now“ erscheint mit dem Punkt", update_note_late, results)
 
     def today_menu_check():
-        # Menü „View → Today Pane“: Häkchen genau dann, wenn die Today-Pane zu sehen ist (war verkehrt herum)
+        # Menü „View → Today Pane“: „Hide Today Pane“ (ohne Häkchen) genau dann, wenn die Today-Pane zu sehen ist, sonst „Show …“ (seit 14.12.2026; vorher Häkchen, das war verkehrt herum)
         res = m.js(r"""
           await toMail();
           const popup = d.getElementById("menu_View_Popup"), item = d.getElementById("calShowTodayPane-2");
@@ -15128,7 +15211,7 @@ def calendar_checks(m, results):
           // und bliebe ohne das Gegenstück offen – folgende Prüfungen sähen sie zwischen Toolbar und Seitenleiste)
           const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
           const look = async () => { popup.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(100);
-            const on = item?.getAttribute("checked") == "true"; popup.dispatchEvent(new w.Event("popuphidden", { bubbles: true })); await ruhig(300);
+            const on = item?.getAttribute("label") == "Hide Today Pane" && !item?.hasAttribute("checked"); popup.dispatchEvent(new w.Event("popuphidden", { bubbles: true })); await ruhig(300);
             if (inactive !== null && inactive !== undefined) tbm?.setAttribute("inactive", inactive); return on; };
           const out = { item: !!item };
           for (const want of [true, false]) {
@@ -15138,7 +15221,7 @@ def calendar_checks(m, results):
           return out;""")
         ok = res.get("item") and res.get("shown") == [True, True] and res.get("hidden") == [False, False]
         return ok, f"{res}"
-    check("Menüleiste: „View → Today Pane“ mit Häkchen genau dann, wenn die Today-Pane zu sehen ist", today_menu_check, results)
+    check("Menüleiste: „View → Today Pane“ zeigt „Hide“ ohne Häkchen genau dann, wenn die Today-Pane zu sehen ist", today_menu_check, results)
 
     def text_size_menu_check():
         # Menü „View → Text Size“: Textgröße der Oberfläche (am Mac ist ≡ mit Thunderbirds „Schriftgröße“ ausgeblendet);
@@ -17614,6 +17697,43 @@ def run_checks(m, version, profile, results):
               and cy.get("shut") and cy.get("mode") == "chat" and not res.get("endDashes"))
         return ok, f"{res}"
     check("Begrüßung schrittweise: Wetter und Chat erst Ja/Nein, Einzelheiten gleiten auf, Fenster wächst mit; Stadt mit Vorschlägen", welcome_steps, results)
+
+    def welcome_glow():
+        # Begrüßung: Frage „Do you like colors?“ (Yes/No) schaltet Sidebar glow sofort; Vorauswahl = aktueller Wert
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const halo = () => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html"));
+          halo()?.close(); await ruhig(300);
+          const P = "extensions.mailcards.sidebarGlow";
+          Services.prefs.clearUserPref(P);
+          Cu.evalInSandbox(`enhancer.openHaloWindow(Services.wm.getMostRecentWindow("mail:3pane"), { welcome: true });`, g);
+          const out = {};
+          try {
+            const hw = await until(() => { const x = halo(); return x?.document.getElementById("glow") && x; }, 8000);
+            if (!hw) return { window: false };
+            await ruhig(600);
+            const hd = hw.document;
+            const btn = text => [...hd.querySelectorAll("#glow button")].find(b => b.textContent == text);
+            out.question = hd.querySelector("#glow .q").textContent;
+            out.start = { yes: btn("Yes")?.classList.contains("chosen"), pref: Services.prefs.getBoolPref(P, true) };
+            btn("No").click(); await ruhig(200);
+            out.no = { chosen: btn("No").classList.contains("chosen"), pref: Services.prefs.getBoolPref(P, true) };
+            btn("Yes").click(); await ruhig(200);
+            out.yes = { chosen: btn("Yes").classList.contains("chosen"), pref: Services.prefs.getBoolPref(P, false) };
+            out.fits = hd.documentElement.scrollHeight - hw.innerHeight <= 1;
+            hw.close();
+          } finally {
+            Services.prefs.clearUserPref(P);
+          }
+          return out;""" % ADDON_ID)
+        if res.get("window") is False:
+            return False, f"{res}"
+        st, no, yes = (res.get(k) or {} for k in ("start", "no", "yes"))
+        ok = (res.get("question") == "Do you like colors?" and st.get("yes") and st.get("pref") is True
+              and no.get("chosen") and no.get("pref") is False and yes.get("chosen") and yes.get("pref") is True and res.get("fits"))
+        return ok, f"{res}"
+    check("Begrüßung: Frage „Do you like colors?“ schaltet Sidebar glow sofort (Vorauswahl = aktueller Wert)", welcome_glow, results)
 
 
     # Vorbereitung: Fenstergröße, Testkalender, Fenster ohne Dialoge
@@ -25590,17 +25710,21 @@ Neu
           const cw = await until(() => { const c = tm.currentTabInfo?.browser?.contentWindow; return c?.document?.getElementById("cardCount") && c; }, 8000);
           const abTab = tm.currentTabInfo; await ruhig(600);
           const el = cw.document.getElementById("cardCount"); const cs = cw.getComputedStyle(el);
-          if (!el.textContent.trim()) el.textContent = "Total contacts: 12";
+          el.textContent = "Total contacts in all address books: 1234";
+          await until(() => /^\S+: /.test(el.textContent) && !/contacts/.test(el.textContent), 3000);
           const parent = el.parentElement.getBoundingClientRect(); const r = el.getBoundingClientRect();
           const rg = cw.document.createRange(); rg.selectNodeContents(el); const t = rg.getBoundingClientRect();
           const out = { size: cs.fontSize, align: cs.textAlign, padL: cs.paddingLeft, textLeft: Math.round(t.left - parent.left),
-                        lines: Math.round(t.height / (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3)) };
+                        lines: Math.round(t.height / (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3)),
+                        text: el.textContent, tip: el.title, fits: el.scrollWidth <= el.clientWidth };
           tm.closeTab(abTab);
           return out;""")
         ok = (res.get("size") == "11px" and res.get("align") in ("start", "left") and res.get("padL") == "16px"
-              and res.get("textLeft") == 16 and res.get("lines") == 1)
+              and res.get("textLeft") == 16 and res.get("lines") == 1
+              and res.get("text") in ("Total: 1234", "Gesamt: 1234", "Total: 1.234") and "all address books" in (res.get("tip") or "")
+              and res.get("fits"))
         return ok, f"{res}"
-    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16", ab_footer_left, results)
+    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16, Kurzform „Total: <Anzahl>“ mit vollem Satz als Tooltip", ab_footer_left, results)
 
     def ab_avatar_recycle():
         # Kontaktzeilen werden beim Scrollen wiederverwendet: lädt das Foto des
@@ -26639,6 +26763,18 @@ Neu
               and res["lite"] == (LITE_DARK if res["dark"] else LITE_LIGHT))
         return ok, f"{res}"
     check("CSS: Radius-Stufen als --mt-Variablen (Kapsel, Popup, Feld), Knopfhöhen 30/24 und Fokusring mit den bisherigen Werten, Licht der Knopf-Familie hell und dunkel", radius_tiers, results)
+
+    def popup_shadow_var():
+        # Schatten des eigenen Popups als --mt-Variable: Variable vorhanden, ergibt denselben Schatten wie der bisherige feste Wert
+        res = m.js(r'''
+          const rcs = w.getComputedStyle(d.documentElement);
+          const probe = (sh) => { const e = d.createElement("div"); e.style.boxShadow = sh; d.documentElement.append(e);
+            const v = w.getComputedStyle(e).boxShadow; e.remove(); return v; };
+          const v = rcs.getPropertyValue("--mt-shadow-popup").trim();
+          return { v, viaVar: v ? probe("var(--mt-shadow-popup)") : "",
+                   old: probe("0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08)") };''')
+        return bool(res["v"]) and res["viaVar"] == res["old"] and "28px" in res["old"], f"{res}"
+    check("CSS: Schatten des Popups als Variable --mt-shadow-popup mit dem bisherigen Wert", popup_shadow_var, results)
 
     def addons_buttons():
         # Add-ons-Verwaltung (Liste, Themes, Detail, halo-Einstellungen): sichtbare Fläche jedes moz-button ist seit
@@ -32951,6 +33087,19 @@ Neu
           return out;''')
         return res.get("n", 0) >= 3 and not res.get("diff"), f"{res}"
     check("Suchfelder: Feld und Lupe ohne Hover-Zustand (Toolbar, Mailliste, Kalender, Aufgaben)", search_no_hover, results)
+
+    def search_clear_symbol():
+        # Clear-Symbol (×) der Suchfelder wie Apple Mail: graue Scheibe mit hellem ×, ohne eigene Fläche.
+        # Das Pseudoelement ::-moz-search-clear-button lässt sich weder abfragen noch sperren; darum prüft
+        # die Quelle die Regel samt :hover und :active, das Kreuz der Kapsel-Suche das Symbol
+        css = open(os.path.join(ROOT, "chrome", "userChrome.css"), encoding="utf-8").read()
+        rule = re.search(r"input::-moz-search-clear-button,\s*input::-moz-search-clear-button:hover,\s*input::-moz-search-clear-button:hover:active\s*\{([^}]*)\}", css)
+        body = rule.group(1) if rule else ""
+        sv = open(os.path.join(ROOT, "extension", "api", "suchvorschlag.js"), encoding="utf-8").read()
+        ok = ("clear-field.svg" in body and "background-color: transparent" in body and "opacity: 1" in body
+              and "#mc-caps-clear" in sv and "icons/clear-field.svg" in sv and os.path.exists(os.path.join(ROOT, "extension", "icons", "clear-field.svg")))
+        return ok, f"regel={'ja' if rule else 'nein'}"
+    check("Suchfelder: Clear-Symbol (×) als graue Scheibe mit hellem × wie Apple Mail, ohne eigene Fläche", search_clear_symbol, results)
 
     def space_tips():
         res = m.js('''

@@ -1365,6 +1365,25 @@ class EnhancerMailkarten {
       },
     };
     win.gMessageListeners?.push(headerListener);
+    // Andere Mail: die Einladungsleiste der vorigen gleich zuklappen – Thunderbird tut das erst, wenn die neue Mail zu
+    // laden beginnt (onStartHeaders, eine Aufgabe später); fiel ein Bild dazwischen, stand sie samt „Accept“ bei der
+    // neuen Mail (gemessen rund 10 ms)
+    const origDisplay = win.displayMessage;
+    const display = typeof origDisplay == "function" && function (uri, ...rest) {
+      if (uri != win.gMessageURI) {
+        try {
+          win.calImipBar?.resetBar();
+        } catch (e) {
+          log("imip reset error", e);
+        }
+      }
+      return origDisplay.call(this, uri, ...rest);
+    };
+    if (display) {
+      // (eine schon vorhandene Konversations-Hülle bleibt erkennbar, sonst legte hookWindowConversation eine zweite an)
+      display.__mcConv = origDisplay.__mcConv;
+      win.displayMessage = display;
+    }
     shorten();
     run();
     this.hookNotificationLayout(doc);
@@ -1375,6 +1394,9 @@ class EnhancerMailkarten {
       const at = win.gMessageListeners?.indexOf(headerListener) ?? -1;
       if (at >= 0) {
         win.gMessageListeners.splice(at, 1);
+      }
+      if (display && win.displayMessage === display) {
+        win.displayMessage = origDisplay;
       }
       delete doc.__mcHdrAvatar;
       delete doc.__mcDateMoves;

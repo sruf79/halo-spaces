@@ -667,7 +667,9 @@ Limit), Feld `github_limit` = `{"rest":{"limit","verbraucht","rest","reset"},"gr
 alter Wert). Jeder neue Punkt in `verlauf.json` trägt zusätzlich `gh_rest` und `gh_graphql` (verbraucht in Prozent, eine
 Dezimale, sonst `null`); ältere Punkte ohne die beiden Felder bleiben gültig.
 
-- **Wächter nach einem Neustart** (Maintainer 20.11.2026: „Ich brauche einen automatismus für die beiden wächter damit diese automatisch nach einem reboot gestartet werden“): LaunchAgent `at.halo-spaces.volldampf-waechter` (`~/Library/LaunchAgents/`, `AbandonProcessGroup`, beim Anmelden und alle 10 Minuten) ruft `zsh tests/volldampf.sh sicher` auf: ist die Volldampf-Regelzeile aktiv, werden fehlende Auslastungs- und Zwischen-Release-Wächter gestartet (Protokoll `~/Library/Logs/halo-volldampf-waechter.log`), sonst geschieht nichts. Nach einem Mac-Neustart also nichts von Hand tun.
+- **Wächter nach einem Neustart** (Maintainer 20.11.2026: „Ich brauche einen automatismus für die beiden wächter damit diese automatisch nach einem reboot gestartet werden“): LaunchAgent `at.halo-spaces.volldampf-waechter` (`~/Library/LaunchAgents/`, `AbandonProcessGroup`, beim Anmelden und alle 10 Minuten) ruft `zsh tests/volldampf.sh sicher` auf: ist die Volldampf-Regelzeile aktiv, werden fehlende Auslastungs- und Zwischen-Release-Wächter gestartet (Protokoll `~/Library/Logs/halo-volldampf-waechter.log`), sonst geschieht nichts. Nach einem Mac-Neustart also nichts von Hand tun. Seit 15.12.2026 (Betrieb verschlanken Nr. 1, Maintainer über director „ich folge all deinen Empfehlungen“) führt auch der Leitstand
+(`tests/leitstand-status.zsh`, alle 5 Minuten, nur im echten Lauf) diesen Aufruf als Schritt aus (Grenze `HALO_LS_VD_SEK`, 30 s, Fehler nur als
+Protokollzeile „FEHLER Volldampf-Schritt“); der eigene Dienst `at.halo-spaces.volldampf-waechter` kann danach entfallen (Klasse C).
 
 ## Wecker (`wecker_pruefen` in `tests/lauf-hilfen.zsh`, Prüfschritt des Leitstands alle 5 Minuten)
 
@@ -710,13 +712,19 @@ Zeile und Punkt für neon im Morgenbrief; über 48 h: „Heute von dir“. Ausna
 (Zweig, Spitze, „verworfen“ oder „geplant bis <Datum>“, wer, Datum; neue Spitze hebt sie auf). Selbstüberwachung: Marke
 `~/halo-nacht/zweig-waechter.lauf`, der Morgenbrief meldet einen ausgefallenen oder abgebrochenen Lauf (erst ab dem ersten Lauf).
 Erstlauf: einmalige Liste `~/halo-berichte/<Datum>-zweige.md` statt Briefzeilen. Prüfen: `zsh tests/zweig_waechter_test.zsh`.
+Ein verknüpfter Worktree desselben Repos (`~/halo-tagesroutine` ist ein Worktree von `~/halo-spaces`) teilt dessen Zweige und wird nur
+einmal erfasst (Schlüssel: gemeinsames Git-Verzeichnis); vorher stand jeder Zweig doppelt (15.12.2026: 232 gemeldet, 113 verschiedene).
+**Als Schritt des Morgenbriefs** (Maintainer über director 15.12.2026: „ich folge all deinen Empfehlungen“, Betrieb verschlanken Nr. 2):
+`tests/morgenbrief.sh` ruft den Wächter vor dem Lesen von `zweige-heute.txt` selbst auf (Grenze `HALO_MB_ZW_SEK`, 120 s; nicht im
+Trockenlauf; nicht noch einmal, wenn die Marke heute schon „ok“ sagt; Protokollzeile „Zweig-Schritt: … (N Sekunden)“ ist die Messung der
+Laufzeit, Fehler als „ZWEIG-SCHRITT-FEHLER rc=…“). Der eigene Dienst `at.halo-spaces.zweig-waechter` kann danach entfallen (Klasse C).
 Dazu: `nacht_sichern` schreibt die Übergabe-Zeile „Sicherungszweig noch nicht in main“; der Nachtlauf holt Tageszweige samt CI
 auf deren Spitze nach (`tests/nachtlauf-auftrag.md` Schritt 0 b).
 
-## Stillstands-Wächter (`tests/stillstand-waechter.sh`, gebaut 14.12.2026, noch nicht eingeschaltet)
+## Stillstands-Wächter (`tests/stillstand-waechter.sh`, gebaut 14.12.2026, seit 14.12.2026 eingeschaltet)
 
 Maintainer 13.12.2026 über director („ja“). Zweck: Bauten, die stehen, fallen auf, ohne dass jemand nachfragen muss. Läuft alle
-15 Minuten ohne Claude (Vorlage `tests/at.halo-spaces.stillstand-waechter.plist`, nicht geladen), nur lesend. Bauten: lebende
+15 Minuten ohne Claude (Vorlage `tests/at.halo-spaces.stillstand-waechter.plist`, als LaunchAgent geladen), nur lesend. Bauten: lebende
 Einträge aus `~/halo-nacht/in-arbeit.tsv` (jünger als 24 h) und von Hand geführte Zeilen in `~/halo-nacht/bauten.txt` (Tab: Zweig,
 Start-Epoche, Notiz). Fortschritt: Start, neuer Commit auf `origin/<Zweig>` oder lokal, Änderung von
 `~/halo-nacht/bau/<Zweig mit - statt />.log`, laufender CI-Lauf (`gh run list`). Schwellen: 45 Minuten ohne Fortschritt → INFO an
@@ -724,5 +732,4 @@ neon („Bau … steht seit … Minuten“), 90 Minuten → zusätzlich an direc
 gibt. Zustand: `~/halo-nacht/stillstand-waechter.zustand` (Schlüssel, letzter Fortschritt, Stufe 1, Stufe 2), Lauf-Marke
 `stillstand-waechter.lauf` (Epoche; der Morgenbrief meldet einen Lauf, der über 45 Minuten alt ist). Schweigt 23:30–01:15 Wiener
 Zeit. Die Agentenliste von Claude ist ohne Claude nicht lesbar und wird nicht ausgewertet. Meldeweg: `an_neon()`
-(`HALO_PUSH_TROCKEN=1` sendet nichts). Prüfen: `zsh tests/stillstand-waechter_test.zsh`. **Noch nicht eingeschaltet:** Kopie nach
-`~/.config/halo-spaces` und LaunchAgent sind Klasse C, Satz an director.
+(`HALO_PUSH_TROCKEN=1` sendet nichts). Prüfen: `zsh tests/stillstand-waechter_test.zsh`. **Stand 15.12.2026:** Kopie in `~/.config/halo-spaces` und LaunchAgent sind seit 14.12.2026 09:31 da, der Dienst ist geladen (`launchctl list`), das Protokoll läuft; ein Maintainer-Satz zum Einschalten ist nicht belegt (nur der Satz zum Bauen vom 13.12.2026, `ENTSCHEIDUNGEN.md`). Zusammenlegen mit dem Leitstand frühestens nach zwei Wochen Eigenbetrieb (Betrieb verschlanken Nr. 3, Termin 29.12.2026).

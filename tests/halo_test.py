@@ -14125,23 +14125,30 @@ def calendar_checks(m, results):
             await toCalendar();
             const b = await till(() => [...d.querySelectorAll("#calendar-list button.calendar-enable-button")].find(vis), 4000);
             if (!b) return { badge: false };
-            // Haken im Farbkästchen des deaktivierten, eingeblendeten Kalenders: Textfarbe statt weiß
+            // Kästchen K2 des abgeschalteten, eingeblendeten Kalenders: grauer Rahmen (Grau des Abschnittstitels), keine
+            // Tönung, kein Häkchen, Name im selben Grau (Board QIbAk)
             const li = b.closest("li"), shown = li?.querySelector("input.calendar-displayed")?.checked;
-            const sw = li?.querySelector(".calendar-color");
+            const sw = li?.querySelector(".calendar-color"), name = li?.querySelector(".calendar-name");
+            const be = sw && w.getComputedStyle(sw, "::before"), af = sw && w.getComputedStyle(sw, "::after");
             return { bg: csOf(b).backgroundColor, color: csOf(b).color, tt: csOf(b).textTransform, weight: csOf(b).fontWeight, radius: csOf(b).borderTopLeftRadius,
                      dark: w.matchMedia("(prefers-color-scheme: dark)").matches, disabled: li?.hasAttribute("calendar-disabled"), shown,
-                     tick: sw ? w.getComputedStyle(sw, "::after").backgroundColor : null };
+                     frameBg: be?.backgroundColor, frame: be?.maskImage, swBg: sw ? csOf(sw).backgroundColor : null, swBorder: sw ? csOf(sw).borderTopWidth : null,
+                     tick: af ? af.content : null, name: name ? csOf(name).color : null };
           } finally { c.setProperty("disabled", false); await ruhig(500); }""")
         if res.get("badge") is False:
             return False, "Plakette nicht sichtbar"
         ok = (not same_color(res["bg"], "rgb(107, 128, 164)") and not same_color(res["color"], "rgb(255, 255, 255)")
               and res["tt"] == "none" and int(res["weight"]) <= 600)
+        grau = "rgb(124, 124, 128)" if res.get("dark") else "rgb(142, 142, 147)"
         if res.get("shown"):
-            ok = ok and res.get("disabled") and same_color(res["tick"], "rgb(161, 161, 166)" if res["dark"] else "rgb(110, 110, 115)")
+            ok = (ok and res.get("disabled") and same_color(res.get("frameBg"), grau) and k2_rahmen_ok(res.get("frame"), "0")
+                  and res.get("swBg") == "rgba(0, 0, 0, 0)" and res.get("swBorder") in ("0px", "") and res.get("tick") == "none"
+                  and same_color(res.get("name"), grau))
         else:
             ok = False
         return ok, f"{res}"
-    check("Kalenderliste: Plakette „Aktivieren“ als graue Kapsel ohne Großschrift; Haken des deaktivierten Kalenders grau statt weiß", enable_badge, results)
+    check("Kalenderliste: Plakette „Aktivieren“ als graue Kapsel ohne Großschrift; abgeschalteter Kalender mit grauem Rahmen ohne Tönung "
+          "und Häkchen, Name im selben Grau", enable_badge, results)
 
     def cal_minimonth_apple():
         # Mini-Kalender unten in der Kalender-Seitenleiste wie Apple Kalender: nah am unteren Rand (letzte Zeile höchstens
@@ -16304,6 +16311,18 @@ def same_color(a, b, tol=2):
         return [x * k for x in v[:3]] + [v[3] if len(v) > 3 else 1.0]
     x, y = norm(a), norm(b)
     return len(x) == 4 and len(y) == 4 and all(abs(p - q) <= (0.02 if i == 3 else tol) for i, (p, q) in enumerate(zip(x, y)))
+
+
+def k2_rahmen_ok(mask, tint):
+    """Maske des Kalenderkästchens K2: Rahmen 13,3 px ab 1,35 px, Radius 3,6, Strich 1,7 px, Tönung tint ('.16', '.26', '0')."""
+    f = (mask or "").replace("%27", "'").replace('\\"', "'")
+    return all(f"{k}='{v}'" in f for k, v in (("x", "1.35"), ("width", "13.3"), ("rx", "3.6"), ("stroke-width", "1.7"), ("fill-opacity", tint)))
+
+
+def k2_haken_ok(mask):
+    """Maske des Häkchens K2: Strich 1,8 px mit runden Enden."""
+    t = (mask or "").replace("%27", "'").replace('\\"', "'")
+    return "stroke-width='1.8'" in t and "stroke-linecap='round'" in t
 
 
 SCREEN_W = 99999
@@ -35903,21 +35922,27 @@ Neu
           "Kante oben sichtbar), Knöpfe anderer Erweiterungen im Lesefenster in derselben Kapsel", message_window_capsules_whole, results)
 
     def calendar_list_light():
-        # Kalenderliste (Kalender und Aufgaben): Haken je Modus einheitlich, hell weiß und dunkel #1E1E1E, auch bei Gelb und
-        # sehr blassen Farben; nicht angehakt volles Farbkästchen ohne Haken; feiner dunkler Rand bleibt (Vorlagen 20.11.2026)
+        # Kalenderliste (Kalender und Aufgaben), Kästchen K2 (Board QIbAk, Maintainer 10.12.2026 „ok dann k2 eckig“): Rahmen
+        # 13,3 px mit 1,7 px Strich in der Kalenderfarbe, Radius 3,6, innen getönt hell 16 % und dunkel 26 % (eine SVG-Maske,
+        # Farbe über color), Häkchen 1,8 px in der Kalenderfarbe mit runden Enden; ausgeblendet ohne Häkchen; keine volle
+        # Farbfläche mehr. Auch bei Gelb und sehr blassen Farben
         res = m.js(r"""
           const farben = { gelb: "#FFCC00", blass: "#DCEBFB" }, cs = {};
           for (const [n, f] of Object.entries(farben)) { const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://"));
             c.name = "Halo " + n; c.setProperty("color", f); cal.manager.registerCalendar(c); cs[n] = c; }
           const out = { dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
-          const look = box => { const s = w.getComputedStyle(box), af = w.getComputedStyle(box, "::after");
-            return { bg: s.backgroundColor, bw: s.borderTopWidth, check: af.content != "none" ? af.backgroundColor : null, op: s.opacity, sh: s.boxShadow }; };
+          const look = box => { const s = w.getComputedStyle(box), be = w.getComputedStyle(box, "::before"), af = w.getComputedStyle(box, "::after"),
+                                      b = box.getBoundingClientRect();
+            return { bg: s.backgroundColor, bw: s.borderTopWidth, color: s.color, wh: [Math.round(b.width), Math.round(b.height)], op: s.opacity,
+                     frame: be.content != "none" ? be.maskImage : null, frameBg: be.backgroundColor,
+                     check: af.content != "none" ? af.backgroundColor : null, tick: af.content != "none" ? af.maskImage : null }; };
           const messen = async space => {
             const r = {};
             for (const [n, c] of Object.entries(cs)) {
               const li = await until(() => d.querySelector(`#calendar-list li[calendar-id="${c.id}"]`), 4000);
               const box = li?.querySelector(".calendar-color"), input = li?.querySelector("input.calendar-displayed");
               if (!box || !input) { r[n] = null; continue; }
+              await until(() => box.style.getPropertyValue("--mc-cal-back"), 3000);
               r[n] = { on: look(box) }; input.click(); await ruhig(400);
               r[n].off = look(box); input.click(); await ruhig(300);
             }
@@ -35931,22 +35956,25 @@ Neu
             await toMail();
           }
           return out;""")
-        tick = "rgb(30, 30, 30)" if res.get("dark") else "rgb(255, 255, 255)"
         soll = {"gelb": "rgb(255, 204, 0)", "blass": "rgb(220, 235, 251)"}
+        tint = ".26" if res.get("dark") else ".16"
         bad = []
         for space in ("kalender", "aufgaben"):
             for n, farbe in soll.items():
                 e = (res.get(space) or {}).get(n)
                 if not e:
                     bad.append(f"{space}/{n}: Zeile fehlt"); continue
-                on, off = e["on"], e["off"]
-                if not (on["bg"] == farbe and on["check"] == tick and on["op"] == "1" and "inset" in on["sh"]):
-                    bad.append(f"{space}/{n} angehakt: {on}")
-                if not (off["bg"] == farbe and off["check"] is None and off["op"] == "1" and off["bw"] in ("0px", "") and "inset" in off["sh"]):
-                    bad.append(f"{space}/{n} aus: {off}")
+                for zustand, z in (("angehakt", e["on"]), ("aus", e["off"])):
+                    if not (z["bg"] == "rgba(0, 0, 0, 0)" and z["bw"] in ("0px", "") and same_color(z["color"], farbe) and z["wh"] == [16, 16]
+                            and z["op"] == "1" and same_color(z["frameBg"], farbe) and k2_rahmen_ok(z["frame"], tint)):
+                        bad.append(f"{space}/{n} {zustand} Rahmen: {z}")
+                if not (same_color(e["on"]["check"], farbe) and k2_haken_ok(e["on"]["tick"])):
+                    bad.append(f"{space}/{n} angehakt Häkchen: {e['on']}")
+                if e["off"]["check"] is not None:
+                    bad.append(f"{space}/{n} aus mit Häkchen: {e['off']}")
         return not bad, "; ".join(bad) or f"{res}"
-    check("Kalenderliste: Haken hell weiß und dunkel dunkel bei jeder Kalenderfarbe (auch Gelb und blass), nicht angehakt volles "
-          "Farbkästchen ohne Haken, feiner Rand bleibt (Kalender und Aufgaben)", calendar_list_light, results)
+    check("Kalenderliste: Kästchen K2 – Rahmen 1,7 px in der Kalenderfarbe, innen leise getönt (hell 16 %, dunkel 26 %), Häkchen "
+          "1,8 px in der Kalenderfarbe, ausgeblendet ohne Häkchen, auch bei Gelb und blass (Kalender und Aufgaben)", calendar_list_light, results)
 
     def mac_photos_off():
         # Einstellungsseite (setSetting) direkt über das Experiment-Modul; den

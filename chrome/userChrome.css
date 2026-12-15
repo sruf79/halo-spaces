@@ -30,6 +30,8 @@
      unten); hell und dunkel gleich, die Farbe kommt vom Grund des Bereichs */
   --mt-glass-edge: 26px;
   --mt-glass-blur: 5px;
+  /* Streifen der Scrollleiste am rechten Rand (Griff unter dem Zeiger 7 px, 1 px vom Rand, mit Rand und Schatten) */
+  --mt-scroll-strip: 11px;
   /* Schattenkante beim Scrollen (Variante B, Maintainer 23.11.2026): die feste
      Kante (Symbolleiste, Kopf über einer Liste) wirft eine feine Kante und einen
      kurzen Schatten auf den Inhalt, der darunter scrollt; nur gescrollt.
@@ -1504,9 +1506,15 @@ body.layout-vertical #messagePane::after {
    zusammengerechnet; klebt oben im Scrollbereich und nimmt mit negativem Rand
    keinen Platz (kein Sprung). Die senkrechten Schatten der Kanten zwischen
    Bereichen liegen darüber (z-index 5 im Fenster der Liste), der Glasrand
-   zeichnet sie nicht weich und hellt sie nicht auf */
-:is(#threadTree, #mcConversation, #cards, #messagepanebox)[data-mc-scrolled]::before {
+   zeichnet sie nicht weich und hellt sie nicht auf.
+   Der Rand ist immer da und wird nur sichtbar geschaltet: erschien bzw.
+   verschwand das ::before beim Wechsel zwischen ganz oben und gescrollt, baute
+   Thunderbird den Scrollbereich samt Scrollleiste neu auf, die neue Leiste
+   stand unsichtbar da und blendete wieder ein – beim Ziehen am Griff ganz nach
+   oben flackerte sie (gemessen 15.12.2026) */
+:is(#threadTree, #mcConversation, #cards, #messagepanebox)::before {
   content: "" !important;
+  visibility: hidden !important;
   display: block !important;
   z-index: 4 !important;
   height: var(--mt-glass-edge) !important;
@@ -1521,7 +1529,11 @@ body.layout-vertical #messagePane::after {
   background: linear-gradient(to bottom, var(--mt-scroll-edge)), linear-gradient(to bottom, var(--mc-glass-fill)) !important;
 }
 
-:is(#threadTree, #mcConversation, #cards)[data-mc-scrolled]::before {
+:is(#threadTree, #mcConversation, #cards, #messagepanebox)[data-mc-scrolled]::before {
+  visibility: visible !important;
+}
+
+:is(#threadTree, #mcConversation, #cards)::before {
   position: sticky !important;
   top: var(--mc-edge-top, 0px) !important;
   margin-bottom: calc(-1 * var(--mt-glass-edge)) !important;
@@ -1530,7 +1542,7 @@ body.layout-vertical #messagePane::after {
 /* Liste und Kontaktliste scrollen als waagrechte Flexbox (Thunderbirds
    tree-view, Tabelle daneben): der Rand ist ein Flex-Element über die volle
    Breite und gibt sie mit negativem Rand wieder ab (die Tabelle bleibt, wo sie ist) */
-:is(#threadTree, #cards)[data-mc-scrolled]::before {
+:is(#threadTree, #cards)::before {
   flex: none !important;
   align-self: flex-start !important;
   width: 100% !important;
@@ -1555,14 +1567,18 @@ body.layout-vertical #messagePane::after {
   position: relative !important;
 }
 
-:root:not([mc-conv-card]) #messagepanebox[data-mc-scrolled]::before {
+/* rechts bleibt der Streifen der Scrollleiste frei: die Leiste des Mailtexts
+   liegt im Inhalt darunter, Glasrand und Schatten wuschen sonst gescrollt das
+   obere Ende des Griffs aus (ganz oben scharf, beim Ziehen an den Anfang ein
+   Flackern); in Liste und Unterhaltung zeichnet Thunderbird die Leiste über dem Rand */
+:root:not([mc-conv-card]) #messagepanebox::before {
   position: absolute !important;
   top: var(--mc-pane-top, 0px) !important;
-  inset-inline: 0 !important;
+  inset-inline: 0 var(--mt-scroll-strip) !important;
   background: linear-gradient(to bottom, var(--mt-scroll-shadow)), linear-gradient(to bottom, var(--mc-glass-fill)) !important;
 }
 
-:root[mc-conv-card] #messagepanebox[data-mc-scrolled]::before {
+:root[mc-conv-card] #messagepanebox::before {
   display: none !important;
 }
 

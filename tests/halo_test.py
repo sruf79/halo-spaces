@@ -17122,6 +17122,26 @@ SCHRIFT_JS = r"""
 """
 
 
+# Ordner „Glasrand“ mit 24 kurzen Mails, einer langen Mail und einem Faden aus vier Mails (Glasrand und Scrollleiste)
+GLASRAND_JS = r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Glasrand")) { root.createSubfolder("Glasrand", null); await bis(() => root.containsChildNamed("Glasrand"), "Ordner Glasrand", 4000); }
+          const f = root.getChildNamed("Glasrand"), enc = x => unescape(encodeURIComponent(x)), lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const mail = (from, subj, id, day, ref, lines) => enc(`From: ${from}\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: ${subj}\r\nDate: ${day}\r\nMessage-ID: <${id}@example.invalid>\r\n`
+            + (ref ? `In-Reply-To: <${ref}@example.invalid>\r\nReferences: <halo-glasrand-f1@example.invalid>\r\n` : "") + "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            + [...Array(lines).keys()].map(k => `Zeile ${k + 1}: Hallo Anna, das ist ein langer Absatz, damit die Mail weit genug scrollt.`).join("\r\n") + "\r\n");
+          if (!f.getTotalMessages(false)) {
+            for (let i = 1; i <= 24; i++) lf.addMessage(mail("Anna Beispiel <anna@example.invalid>", `Glasrand ${i}`, `halo-glasrand-${i}`, `Sat, ${String(i).padStart(2, "0")} Oct 2026 09:41:00 +0200`, null, 2));
+            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Glasrand lang", "halo-glasrand-lang", "Sat, 31 Oct 2026 12:00:00 +0100", null, 80));
+            for (let i = 1; i <= 4; i++) lf.addMessage(mail(i % 2 ? "Anna Beispiel <anna@example.invalid>" : "Ben Muster <ben@example.invalid>", (i > 1 ? "Re: " : "") + "Glasrand Faden",
+              `halo-glasrand-f${i}`, `Sun, 01 Nov 2026 1${i}:00:00 +0100`, i > 1 ? `halo-glasrand-f${i - 1}` : null, 12));
+            await bis(() => f.getTotalMessages(false) >= 29, "Testmails gespeichert", 6000);
+          }
+"""
+
+
 def schrift_checks(m, results):
     def schrift():
         res = m.js(MAILLIST_JS + SCHRIFT_JS + r"""
@@ -22620,21 +22640,7 @@ def run_checks(m, version, profile, results):
         # (Kante deutlich, Schatten fällt danach ab, ganz oben Grund) und in einer Bildzeile 3 px unter der Kante
         # (gescrollt fast der Grund, ohne Rand hart geschnittene Schrift); der Rand nimmt keinen Platz (kein Sprung)
         res = m.js(r"""
-          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
-          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
-          const root = MailServices.accounts.localFoldersServer.rootFolder;
-          if (!root.containsChildNamed("Glasrand")) { root.createSubfolder("Glasrand", null); await bis(() => root.containsChildNamed("Glasrand"), "Ordner Glasrand", 4000); }
-          const f = root.getChildNamed("Glasrand"), enc = x => unescape(encodeURIComponent(x)), lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
-          const mail = (from, subj, id, day, ref, lines) => enc(`From: ${from}\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: ${subj}\r\nDate: ${day}\r\nMessage-ID: <${id}@example.invalid>\r\n`
-            + (ref ? `In-Reply-To: <${ref}@example.invalid>\r\nReferences: <halo-glasrand-f1@example.invalid>\r\n` : "") + "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
-            + [...Array(lines).keys()].map(k => `Zeile ${k + 1}: Hallo Anna, das ist ein langer Absatz, damit die Mail weit genug scrollt.`).join("\r\n") + "\r\n");
-          if (!f.getTotalMessages(false)) {
-            for (let i = 1; i <= 24; i++) lf.addMessage(mail("Anna Beispiel <anna@example.invalid>", `Glasrand ${i}`, `halo-glasrand-${i}`, `Sat, ${String(i).padStart(2, "0")} Oct 2026 09:41:00 +0200`, null, 2));
-            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Glasrand lang", "halo-glasrand-lang", "Sat, 31 Oct 2026 12:00:00 +0100", null, 80));
-            for (let i = 1; i <= 4; i++) lf.addMessage(mail(i % 2 ? "Anna Beispiel <anna@example.invalid>" : "Ben Muster <ben@example.invalid>", (i > 1 ? "Re: " : "") + "Glasrand Faden",
-              `halo-glasrand-f${i}`, `Sun, 01 Nov 2026 1${i}:00:00 +0100`, i > 1 ? `halo-glasrand-f${i - 1}` : null, 12));
-            await bis(() => f.getTotalMessages(false) >= 29, "Testmails gespeichert", 6000);
-          }
+""" + GLASRAND_JS + r"""
           // Zustand vorher (Fenstergröße, Ordner): am Ende zurück, sonst laufen spätere Prüfungen mit der langen
           // Unterhaltung in der Leseansicht (unter Linux bremste ihr Neuumbruch je Bild das Ein-/Ausblenden der Seitenleiste)
           const vorW = w.outerWidth, vorH = w.outerHeight, vorOrdner = (await toMail()).gFolder?.URI;
@@ -22656,7 +22662,9 @@ def run_checks(m, version, profile, results):
           const stelle = async (name, el, win, kante, rollen, x0, wd, lage, sx) => {
             const o = {};
             await rollen(0); await ruhig(300);
-            o.oben = { attr: el.hasAttribute("data-mc-scrolled"), rand: pseudo(el, el.ownerDocument.defaultView).content, ...(await miss(win, x0, kante(), wd, sx)) };
+            // ganz oben: Rand nicht da oder unsichtbar (er bleibt stehen und wird nur sichtbar geschaltet, Board RIYv8)
+            { const ps = el.ownerDocument.defaultView.getComputedStyle(el, "::before");
+              o.oben = { attr: el.hasAttribute("data-mc-scrolled"), rand: ps.content == "none" || ps.display == "none" || ps.visibility == "hidden" ? "none" : ps.content, ...(await miss(win, x0, kante(), wd, sx)) }; }
             await rollen(1); await ruhig(200);
             // Lage so, dass Schrift genau unter der Kante liegt: ohne Rand wäre sie dort hart geschnitten
             // (zwei Bilder Wartezeit je Schritt: drawSnapshot zeichnet selbst neu, nur die Scroll-Ereignisse müssen durch sein)
@@ -22744,7 +22752,11 @@ def run_checks(m, version, profile, results):
             grund = sp[k + 8]
             dunkel = abs(grund - sp[k]) >= (6 if kante else 4)
             fallend = all(abs(grund - sp[i + 1]) <= abs(grund - sp[i]) + 1 for i in range(k, k + 8))
-            ruhig_oben = ob.get("rand") == "none"
+            # ganz oben nichts: kein (sichtbarer) Rand und in der Spalte keine Kante gleich unter der Kante (gescrollt
+            # unterscheiden sich die ersten beiden Punkte deutlich, hell wie dunkel; Inhalt darf weiter unten liegen,
+            # z. B. die erste Karte der Kontaktliste)
+            osp = ob.get("spalte", [])
+            ruhig_oben = ob.get("rand") == "none" and len(osp) == 16 and abs(osp[1] - osp[2]) <= 2
             return (not ob.get("attr") and ruhig_oben and o.get("attr") and p.get("h") == "26px" and p.get("bf") == "blur(5px)" and p.get("mask")
                     and dunkel and fallend and o.get("aus") and ohne.get("zeile", 0) >= 60 and mit.get("zeile", 99) <= 40 and abs(o.get("sprung", 9)) <= 0.5)
         ok = (stelle_ok(res.get("liste")) and stelle_ok(res.get("mail"), kante=False) and res.get("mailNeu") is False
@@ -22753,6 +22765,67 @@ def run_checks(m, version, profile, results):
               and max(res["unterhaltung"]["kreuzung"]) <= res["unterhaltung"]["mit"]["spalte"][1] + 6)
         return ok, f"{res}"
     check("Glasrand mit Schattenkante beim Scrollen unter Symbolleiste und festen Köpfen (Mailliste, einzelne Mail unter dem Mailkopf, Unterhaltung, Kontaktliste): gescrollt Kante, kurzer Schatten und weich ausgeblendeter Inhalt, ganz oben nichts, ohne Sprung", scroll_glass_edge, results)
+
+    def scroll_edge_no_flicker():
+        # Scrollleiste flackert nicht beim Ziehen ganz nach oben (Board RIYv8, Maintainer 13./14.12.2026: „die scrollleisten
+        # von sowohl dem mail-content als auch von der cardview-ansicht flackern wenn man mit dem cursor die scrollbar ganz
+        # nach oben schiebt“). Ursache (gemessen 15.12.2026): erschien bzw. verschwand der Glasrand (::before) beim Wechsel
+        # zwischen Lage 0 und 1, baute Thunderbird den Scrollbereich samt Leiste neu auf – die neue Leiste stand unsichtbar
+        # da und blendete erst wieder ein; im Mailtext lag der Glasrand zudem über dem Griff und wusch dessen oberes Ende
+        # aus. Geprüft wie beim Ziehen am Griff (Lage 2 → 0 → 1 → 0): Mailliste (Karten) und Unterhaltung behalten dieselbe,
+        # sichtbare Leiste; im Mailtext ist der Griff gescrollt (Glasrand an) wie ganz oben (Glasrand aus)
+        res = m.js(r"""
+""" + GLASRAND_JS + r"""
+          const vorW = w.outerWidth, vorH = w.outerHeight, vorOrdner = (await toMail()).gFolder?.URI;
+          w.resizeTo(1500, 900); await until(() => w.outerWidth == 1500 || w.innerWidth == 1500, 3000);
+          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 26, "Ordner Glasrand", 6000); await ruhig(800);
+          const out = {}, fr = () => a3.frameElement.getBoundingClientRect(), bild = ew => new Promise(r => ew.requestAnimationFrame(() => r()));
+          const teile = (n, t = 0) => t > 5 ? [] : [...InspectorUtils.getChildrenForNode(n, true, false)].flatMap(c => [c, ...teile(c, t + 1)]);
+          const leiste = el => teile(el).filter(n => n.localName == "scrollbar" && n.hasAttribute("vertical") && n.getBoundingClientRect().height > 0).pop();
+          // Ziehen am Griff nachgestellt: je Lage ein Bild, danach Leiste (dieselbe?), Deckkraft und Glasrand
+          const ziehen = async (el, ew, set) => {
+            set(150); await wait(300); set(2); await wait(300); /* bewusst feste Zeiten: Leiste eingeblendet (Übergang), vor dem Ausblenden nach ~1 s */
+            const a = leiste(el), o = { start: [el.hasAttribute("data-mc-scrolled"), a && ew.getComputedStyle(a).opacity], lagen: [] };
+            for (const y of [0, 1, 0, 2, 0]) { set(y); await bild(ew); const b = leiste(el);
+              o.lagen.push([y, el.hasAttribute("data-mc-scrolled"), b === a, b && ew.getComputedStyle(b).opacity]); }
+            return o;
+          };
+          const tree = a3.threadTree;
+          out.liste = await ziehen(tree, a3, y => tree.scrollTo({ top: y, behavior: "instant" }));
+          // Mailtext: Spalte im Griff (4 px vom rechten Rand) über die oberen 40 px des Textes, gescrollt um 2 px gegen ganz oben
+          const v = a3.gDBView; tree.scrollTop = 0;
+          for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject == "Glasrand lang") a3.threadTree.selectedIndex = k;
+          await bis(() => a3.messageBrowser?.contentDocument?.getElementById("messagepane")?.contentDocument?.body?.textContent?.includes("Zeile 80"), "lange Mail", 8000); await ruhig(1200);
+          const md = a3.messageBrowser.contentDocument, mp = md.getElementById("messagepane"), box = md.getElementById("messagepanebox"), mb = () => a3.messageBrowser.getBoundingClientRect();
+          const spalte = async () => { const x = Math.round(fr().left + mb().left + mp.getBoundingClientRect().right - 14), y = Math.round(fr().top + mb().top + mp.getBoundingClientRect().top);
+            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x, y, 14, 40), 1, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
+            const p = c.getImageData(0, 0, cv.width, cv.height).data; return [...Array(40).keys()].map(r => p[(r * cv.width + 10) * 4]); };
+          out.mail = {};
+          for (let i = 0; i < 3 && !(out.mail.griff >= 30); i++) {
+            mp.contentWindow.scrollTo(0, 150); await wait(300); mp.contentWindow.scrollTo(0, 2); await wait(250); /* bewusst feste Zeit: Leiste eingeblendet */
+            out.mail.an = box.hasAttribute("data-mc-scrolled"); out.mail.gescrollt = await spalte();
+            mp.contentWindow.scrollTo(0, 0); await wait(250); out.mail.aus = !box.hasAttribute("data-mc-scrolled"); out.mail.oben = await spalte();
+            // Griff sichtbar: ganz oben weicht die Spalte ab Zeile 8 deutlich vom Grund des Textes ab (Zeile 39 im Griff, Grund aus dem gescrollten Bild ganz unten wäre ebenfalls Griff)
+            out.mail.griff = 255 - Math.min(...out.mail.oben.slice(8));
+          }
+          out.mail.abw = Math.max(...out.mail.oben.map((x, i) => i >= 8 ? Math.abs(x - out.mail.gescrollt[i]) : 0));
+          for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject.endsWith("Glasrand Faden")) { a3.threadTree.selectedIndex = k; break; }
+          const conv = await bis(() => a3.document.getElementById("mcConversation")?.querySelectorAll(".mc-conv-card").length >= 2 && a3.document.getElementById("mcConversation"), "Unterhaltung", 8000);
+          await bis(() => conv.scrollHeight > conv.clientHeight + 300, "Unterhaltung länger als die Fläche", 8000); await ruhig(1200);
+          out.unterhaltung = await ziehen(conv, a3, y => conv.scrollTo({ top: y, behavior: "instant" }));
+          a3.threadTree.selectedIndices = []; if (vorOrdner) a3.displayFolder(vorOrdner);
+          w.resizeTo(vorW, vorH); await until(() => w.outerWidth == vorW, 3000); await ruhig(500);
+          return out;""")
+        def zug_ok(o):
+            # Glasrand schaltet wie bisher (an bei Lage > 0, aus bei 0), die Leiste bleibt dieselbe und sichtbar
+            return (o and o["start"] == [True, "1"] and len(o["lagen"]) == 5
+                    and all(an == (y > 0) and gleich and opa == "1" for y, an, gleich, opa in o["lagen"]))
+        ml = res.get("mail", {})
+        ok = (zug_ok(res.get("liste")) and zug_ok(res.get("unterhaltung"))
+              and ml.get("an") and ml.get("aus") and ml.get("griff", 0) >= 30 and ml.get("abw", 99) <= 12)
+        return ok, f"{res}"
+    check("Scrollleiste: kein Flackern beim Ziehen ganz nach oben – Mailliste und Unterhaltung behalten ihre Leiste, wenn der Glasrand an- und ausgeht, im Mailtext liegt der Glasrand nicht über dem Griff", scroll_edge_no_flicker, results)
 
     def minimonth_heading():
         # Monat und Jahr über dem Mini-Kalender so groß wie die Überschrift „Today“ der Today-Pane (gemeinsamer Wert

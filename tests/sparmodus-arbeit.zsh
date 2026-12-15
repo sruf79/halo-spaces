@@ -184,6 +184,7 @@ def mac_grund(art):
     est = SCHAETZ[art]
     # Belegt-Warteschleife der Tagesroutine (SPAR_ARBEIT_NUR_LINUX=1, Fable-Bericht 9.12.2026 Abschnitt 9 Punkt 2): nur Linux
     if e.get("S_NUR_LINUX") == "1": return "nur Linux (Aufruf aus der Belegt-Warteschleife der Tagesroutine)"
+    if e.get("S_TAGVORRANG"): return e["S_TAGVORRANG"]   # Tag-Release hat Vorrang (Maintainer 15.12.2026)
     if frei[:1] != ["frei"]: return "Mac mini: " + e.get("S_FREI", "gesperrt")[9:]
     if e.get("S_BELEGT", "-") != "-": return "Mac mini belegt: " + e["S_BELEGT"]
     if e.get("S_SCHLANGE") == "1": return "test.yml-Lauf mit Mac/Windows wartet oder läuft"
@@ -196,6 +197,9 @@ def mac_grund(art):
         if J >= e21 or ende > e21: return "Ende ca. %s nach 21:00" % dt.datetime.fromtimestamp(ende, W).strftime("%H:%M")
     if ende > BIS and e.get("S_GRUND") != "nichts_passend": return "Ende ca. %s nach dem nächsten Versuch der Tagesroutine" % dt.datetime.fromtimestamp(ende, W).strftime("%H:%M")
     return None
+# grün wiederholt: ein Ergebnis „success“ (Zeile „ergebnis“, Lauf-ID in Spalte 3) zu einem heute gestarteten Lauf dieses Ziels
+gruen_ids = {r[2] for r in rows if r[1] == "ergebnis" and r[4] == "success"}
+gruen_ziele = {(r[1], r[2]) for r in arbeit if r[5] in gruen_ids}
 def gleiche(art, ziel=None): return [r for r in arbeit if r[1] == art and (ziel is None or r[2] == ziel)]
 def grund(art, ziel):
     if any(r[4] == "fehler" for r in gleiche(art, ziel)): return "heute gescheitert, nicht wiederholt"
@@ -205,6 +209,7 @@ def grund(art, ziel):
     if art == "voll" and ziel.startswith("main@") and ziel in e.get("S_VOLL_FRUEHER", "").split(): return "voller Lauf für diesen Stand von main schon"
     if art == "flackermw" and gleiche(art, ziel): return "Mac/Windows-Wiederholung heute schon"
     if art == "windows" and gleiche(art, ziel): return "Windows-Lauf für diesen Zweig heute schon"
+    if art in ("flacker", "flackermw") and (art, ziel) in gruen_ziele: return "heute schon grün wiederholt"   # Maintainer 15.12.2026
     if art == "flacker":
         if len(gleiche(art, ziel)) >= 3: return "3 Wiederholungen heute"
         if any(min_seit(r[0]) < 20 for r in gleiche(art)): return "ein Linux-Lauf läuft noch (20 Min.)"
@@ -234,6 +239,9 @@ for z in (e.get("S_PRUEF") or "").splitlines():
     t = z.split()
     if len(t) >= 3 and t[0].startswith("pruef/") and t[2] == "success":
         kand.append(("voll", t[0] + "@" + t[1][:7], "offener Prüfzweig"))
+# Reihum statt immer der Erste (belegt 15.12.2026: der erste Kandidat bekam jeden freien 20-Minuten-Platz, die übrigen nie einen Lauf):
+# wer heute weniger Läufe hatte, kommt zuerst (stabil, sonst Reihenfolge der flackern.log)
+fl.sort(key=lambda p: len(gleiche("flacker", p)))
 kand += [("flacker", p, "flackerte zweimal in 7 Tagen") for p in fl]
 kand += [("flackermw", p, "flackerte zweimal in 7 Tagen") for p in fl]
 rel, rsha = e.get("S_RELEASE", ""), e.get("S_RELEASE_SHA", "")
@@ -268,7 +276,7 @@ print("nichts\t" + ("; ".join(gruende[:4]) or "keine Arbeit"))
 '
 waehlen() {
   S_J=$JETZT S_BIS=$BIS S_TAG=$TAG S_GRUND=$GRUND S_TSV=$TSV S_FREI=$FREI S_BELEGT=$BELEGT S_SCHLANGE=$SCHLANGE S_NUR_LINUX=${SPAR_ARBEIT_NUR_LINUX:-} \
-  S_STARTS=${SPAR_ARBEIT_MAC_STARTS_TAG:-6} S_VORRANG="$(vorrang_spar)" \
+  S_TAGVORRANG="$(tag_vorrang $JETZT $N)" S_STARTS=${SPAR_ARBEIT_MAC_STARTS_TAG:-6} S_VORRANG="$(vorrang_spar)" \
   S_ZWEIG=$ZWEIG S_ZWEIG_SHA=$ZWEIG_SHA S_ZWEIG_LINUX=$ZWEIG_LINUX S_MAIN_SHA=$MAIN_SHA S_FLACKERN=$N/flackern.log \
   S_MAIN_LINUX=$MAIN_LINUX S_PRUEF=$PRUEF_ZWEIGE S_VOLL_FRUEHER=$VOLL_FRUEHER S_RELEASE=$RELEASE S_RELEASE_SHA=$RELEASE_SHA S_BASIS_DA=$BASIS_DA S_RUNDGANG_LETZT=$RUNDGANG_LETZT S_MESSUNG_LETZT=$MESSUNG_LETZT S_BILDER_DIR=${HALO_SA_BILDER_DIR:-$HOME/halo-aufgaben/bilder} python3 -X utf8 -I -c $SPAR_PY
 }

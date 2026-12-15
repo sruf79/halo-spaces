@@ -106,6 +106,16 @@ pruefe "Mac-Termin läuft (18:00): kein Mac, Grund „Mac reserviert“" '[[ $(a
 neu 2026-12-07T13:00+01:00 trocken
 lauf $(u "2026-12-07 14:00")
 pruefe "Probetag 13:00 (Tag-Release-Fenster): kein Mac, Flacker erlaubt" '[[ $(arten) == "flacker:trocken zweige:trocken aufraeumen:trocken " ]]'
+# Tag-Release hat Vorrang (Maintainer 15.12.2026): ab 12:30 bis der Versuch gelaufen ist (spätestens 15:00) keine Arbeit mit Mac mini,
+# auch wenn eine „belegt“-Ergebnisdatei die ältere Sperre (mac_frei_bis) schon löst; Linux und Listen bleiben erlaubt
+neu 2026-12-10T13:30+01:00 trocken
+print -r -- "belegt: Mac mini (CI)" > $T/n/2026-12-10-tag-release.erg
+lauf $(u "2026-12-10 15:00")
+pruefe "Vorrang Tag-Release 13:30 (Versuch wartet nur): kein Mac, Grund im Protokoll, Linux und Listen bleiben" '[[ $(arten) != *windows* && $(arten) == *zweige:trocken* ]] && grep -q "Tag-Release hat Vorrang" $T/n/tr.log'
+neu 2026-12-10T15:30+01:00 trocken
+print -r -- "belegt: Mac mini (CI)" > $T/n/2026-12-10-tag-release.erg
+lauf $(u "2026-12-10 17:00")
+pruefe "Gegenprobe: nach 15:00 gilt der Vorrang nicht mehr → Windows-Lauf wieder möglich" '[[ $(arten) == windows:trocken* ]]'
 # Sperrfenster seit Maintainer 8.12.2026 Punkt 5: auch 21:00 bis 00:40 und vom Ende des Nachtlaufs bis 09:00
 neu 2026-12-10T21:05+01:00 trocken
 lauf $(u "2026-12-10 22:00")
@@ -256,6 +266,25 @@ neu 2026-12-10T17:00+01:00 an
 export HALO_SA_ZWEIG_SHA= HALO_SA_BELEGT="CI-Lauf auf dem GitHub-Runner"
 lauf $(u "2026-12-10 18:00")
 pruefe "Flacker Mac/Windows: Mac belegt → nicht (nur Linux)" '! grep -q "ziel=mac-windows" $T/gh.log && grep -q "ziel=linux-release" $T/gh.log'
+
+# --- 15.12.2026: grün wiederholte Prüfung nicht nochmals, übrige Flacker-Kandidaten kommen reihum dran ---
+flk_neu() {   # zwei Flacker-Prüfungen: A (letzte Zeile der flackern.log, sonst immer zuerst) und B; A lief heute um 09:00
+  neu 2026-12-10T17:00+01:00 an; export HALO_SA_ZWEIG_SHA=
+  print -rl -- "2026-12-09 17:01:37${TAB}zweimal${TAB}1${TAB}2${TAB}main${TAB}10447ae${TAB}linux${TAB}Pruefung B${TAB}x" \
+    "2026-12-09 17:02:37${TAB}zweimal${TAB}1${TAB}2${TAB}main${TAB}10447ae${TAB}linux${TAB}Pruefung A${TAB}x" > $T/n/flackern.log
+  print -r -- "09:00${TAB}flacker${TAB}Pruefung A${TAB}0${TAB}gestartet${TAB}111${TAB}x" > $T/n/2026-12-10-sparmodus-arbeit.tsv
+}
+flk_neu
+print -r -- "13:00${TAB}ergebnis${TAB}111${TAB}0${TAB}success${TAB}111${TAB}flacker Pruefung A" >> $T/n/2026-12-10-sparmodus-arbeit.tsv
+HALO_JETZT=2026-12-10T18:00+01:00 lauf $(u "2026-12-10 19:00")
+pruefe "Flacker: heute grün wiederholte Prüfung nicht nochmals, der nächste Kandidat kommt dran" '! grep -q "ziel=linux-release -f only=Pruefung..A" $T/gh.log && grep -q "ziel=linux-release -f only=Pruefung..B" $T/gh.log'
+flk_neu   # A lief heute schon (ohne grünes Ergebnis), B noch nie → B zuerst
+HALO_JETZT=2026-12-10T18:00+01:00 lauf $(u "2026-12-10 19:00")
+pruefe "Flacker: wer heute weniger Läufe hatte, kommt zuerst (A schon einmal gelaufen → B)" 'grep -q "ziel=linux-release -f only=Pruefung..B" $T/gh.log && ! grep -q "ziel=linux-release -f only=Pruefung..A" $T/gh.log'
+flk_neu   # Gegenprobe: ohne Lauf heute bleibt A (Reihenfolge der Datei) erster Kandidat
+: > $T/n/2026-12-10-sparmodus-arbeit.tsv
+HALO_JETZT=2026-12-10T18:00+01:00 lauf $(u "2026-12-10 19:00")
+pruefe "Flacker: Gegenprobe ohne Läufe heute → A zuerst" 'grep -q "ziel=linux-release -f only=Pruefung..A" $T/gh.log'
 
 # --- Rundgang D1 (director 7.12.2026, Maintainer 9.12.2026): bei „an“ wirklich, danach nur die 3 neuesten Ordner ---
 # Bau und ui_tour.py ersetzt ein Probeskript (HALO_D1_TOUR): ein Bild und d1-<schema>.json je Schema, eine Abweichung je

@@ -14,4 +14,10 @@ if g=$(mac_belegt ${HALO_NACHT_DIR:-$HOME/halo-nacht}); then
   print -r -- "belegt: $g"
   exit 1
 fi
+# Tag-Release hat Vorrang (Maintainer 15.12.2026): ab 12:30 keine neuen langen Läufe am Mac mini, bis der Versuch des Tages gelaufen
+# ist oder 15:00 vorbei ist (tag_vorrang in lauf-hilfen.zsh); HALO_JETZT (ISO-Zeit) zum Proben
+if g=$(tag_vorrang ${HALO_JETZT_UNIX:-$(date +%s)} ${HALO_NACHT_DIR:-$HOME/halo-nacht}); then
+  print -r -- "belegt: $g"
+  exit 1
+fi
 print frei

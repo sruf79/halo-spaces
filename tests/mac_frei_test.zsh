@@ -52,7 +52,9 @@ treffer() { print -r -- "$1" > $T/pgrep-treffer }   # Runner\.Worker | halo_test
 # L: lauf-hilfen.zsh in der Attrappe (pgrep/lsof aus $T/bin), dann der Befehl
 L() { HOME=$H REPO=$T/leer PATH=$T/bin:$PATH zsh -c "LOG=/dev/null; source $HIER/lauf-hilfen.zsh; $1" 2>&1 }
 # F: Frei-Prüfung als eigenes Skript, wie die Runde sie aufruft
-F() { HOME=$H HALO_NACHT_DIR=$N PATH=$T/bin:$PATH zsh $HIER/mac-frei.zsh 2>&1; print rc=$? }
+uz() { date -j -f '%F %H:%M:%S' "$1:00" +%s }   # Unix-Sekunden einer Wiener Ortszeit (Mac mini läuft in Wien)
+# feste Uhrzeit 10:00 (vor dem Vorrang des Tag-Release 12:30), damit die Fälle nicht von der echten Uhrzeit abhängen
+F() { HOME=$H HALO_NACHT_DIR=$N HALO_JETZT_UNIX=${FJ:-$(uz "2026-12-14 10:00")} PATH=$T/bin:$PATH zsh $HIER/mac-frei.zsh 2>&1; print rc=$? }
 
 # --- Schritt 1: Schalter in belegt() ---
 treffer ''; sitzung_an
@@ -126,4 +128,25 @@ pruefe "Tagesroutine: Wartezeit der Sparmodus-Arbeit höchstens BELEGT_WARTEN, n
 # Sparmodus-Arbeit selbst prüft für ihre Arbeiten mit Mac mini weiter auch die Sitzung (Bericht Abschnitt 10, unverändert)
 pruefe "Gegenprobe: Sparmodus-Arbeit sperrt Arbeiten mit Mac mini weiter auch bei Sitzung (ohne Schalter)" \
   "$(grep -n 'belegt' $HIER/sparmodus-arbeit.zsh)" 'BELEGT_OHNE_REPO=1 belegt' '!BELEGT_OHNE_SITZUNG'
+
+# --- Tag-Release hat Vorrang (Maintainer 15.12.2026): ab 12:30 keine neuen langen Läufe am Mac mini, bis der Versuch des Tages
+# gelaufen ist oder 15:00 vorbei ist; Laufendes wird nie angefasst, belegt_tag/mac_belegt bleiben unverändert ---
+treffer ''; sitzung_aus; rm -f $N/2026-12-15-tag-release.erg $N/2026-12-15-tagesroutine.log
+TV() { HOME=$H PATH=$T/bin:$PATH zsh -c "source $HIER/lauf-hilfen.zsh; tag_vorrang $(uz "$1") $N; print rc=\$?" 2>&1 }
+pruefe "Vorrang: 12:29 noch nicht" "$(TV '2026-12-15 12:29')" '^rc=1$' '!Vorrang'
+pruefe "Vorrang: 12:30 gilt" "$(TV '2026-12-15 12:30')" 'Tag-Release hat Vorrang' '^rc=0$'
+pruefe "Vorrang: 14:59 gilt noch" "$(TV '2026-12-15 14:59')" 'Tag-Release hat Vorrang' '^rc=0$'
+pruefe "Vorrang: 15:00 vorbei" "$(TV '2026-12-15 15:00')" '^rc=1$' '!Vorrang'
+pruefe "Vorrang: vor dem Probebeginn (2.12.2026) nie" "$(TV '2026-12-02 13:00')" '^rc=1$'
+pruefe "Frei-Prüfung 13:00 ohne Tag-Release-Ergebnis: belegt, Exitcode 1" "$(FJ=$(uz '2026-12-15 13:00') F)" '^belegt: Tag-Release hat Vorrang' '^rc=1$'
+pruefe "Gegenprobe Frei-Prüfung 11:00: frei" "$(FJ=$(uz '2026-12-15 11:00') F)" '^frei$' '^rc=0$'
+print -r -- "release 3.49.0 um 13:40" > $N/2026-12-15-tag-release.erg
+pruefe "Vorrang endet mit der Ergebnisdatei des Tag-Release" "$(TV '2026-12-15 13:50')" '^rc=1$' '!Vorrang'
+print -r -- "belegt: Mac mini (CI)" > $N/2026-12-15-tag-release.erg
+pruefe "Gegenprobe: Ergebnis „belegt…“ (Versuch wartet nur) → Vorrang bleibt" "$(TV '2026-12-15 13:50')" '^rc=0$' 'Vorrang'
+rm -f $N/2026-12-15-tag-release.erg; print -r -- "2026-12-15 13:05:00 Tag-Release: fällt heute aus: Kontingent" > $N/2026-12-15-tagesroutine.log
+pruefe "Vorrang endet, wenn das Tag-Release heute ausfällt" "$(TV '2026-12-15 13:50')" '^rc=1$' '!Vorrang'
+rm -f $N/2026-12-15-tagesroutine.log
+# mac_belegt bleibt davon unberührt, sonst sperrte sich das Tag-Release (belegt_tag vor tagrel_schritt) selbst
+pruefe "mac_belegt meldet den Vorrang nicht (Tag-Release sperrt sich nicht selbst)" "$(HALO_JETZT=2026-12-15T13:00+01:00 L "mac_belegt $N; print rc=\$?")" '^rc=1$' '!Vorrang'
 exit $FEHLER

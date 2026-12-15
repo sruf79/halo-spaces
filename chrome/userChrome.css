@@ -1508,8 +1508,8 @@ body.layout-vertical #messagePane::after {
 /* Glasrand mit Schattenkante (Maintainer 23.11.2026, Variante A mit Kante B):
    wo Inhalt unter der Symbolleiste bzw. einem festen Kopf weiterläuft,
    verschwimmt er auf --mt-glass-edge und blendet zum Grund des eigenen Bereichs
-   aus (--mc-glass-bg: Liste und einzelne Mail --mt-window, Unterhaltung
-   --mt-conv-bg); darüber die Schattenkante. Nur gescrollt (data-mc-scrolled
+   aus (--mc-glass-bg: Liste, einzelne Mail und Unterhaltung --mt-window);
+   darüber die Schattenkante. Nur gescrollt (data-mc-scrolled
    setzt die Erweiterung), ganz oben nichts. Bauweise wie der Glasrand der
    Terminliste (spaces.css #agenda): Maske und Verlauf in einer Schicht
    zusammengerechnet; klebt oben im Scrollbereich und nimmt mit negativem Rand
@@ -1566,7 +1566,7 @@ body.layout-vertical #messagePane::after {
 }
 
 #mcConversation {
-  --mc-glass-bg: var(--mt-conv-bg);
+  --mc-glass-bg: var(--mt-window);
 }
 
 /* Kontaktdetails: Grund der Seite (#detailsPane) */
@@ -2214,8 +2214,28 @@ body:has(> #accountCentral),
 #messageHeader {
   background: var(--mt-window) !important;
   border: none !important;
-  border-bottom: 1px solid var(--mt-separator) !important;
   font-family: var(--mt-font) !important;
+  /* Linie zwischen Kopf und Inhalt (::after, unten): Luft über der Linie */
+  --mc-hdr-linie: 14px;
+}
+
+/* Linie zwischen Mailkopf und Inhalt wie Apple Mail nicht von Rand zu Rand,
+   sondern links und rechts auf den Rand um die Mail eingerückt
+   (--mt-mail-rand, bündig mit der Linie über den Anhängen), damit der Kopf zur
+   Mail gehört statt wie ein eigener Bereich abgetrennt zu sein (Maintainer
+   15.12.2026, Board RJAZU). Sie liegt ganz im Kopf, --mc-hdr-linie über
+   seiner Unterkante: die Kapsel beim Überfahren (#mcHoverActions) sitzt
+   mittig auf ihr und bleibt doch ganz im Kopf (manche Add-ons legen den
+   Mailtext darunter über alles). Gilt für Einzelansicht, Fenster und jede
+   Mail der Konversation */
+#messageHeader::after {
+  content: "" !important;
+  position: absolute !important;
+  inset-inline: var(--mt-mail-rand) !important;
+  bottom: var(--mc-hdr-linie) !important;
+  height: var(--mt-hairline) !important;
+  background: var(--mt-separator) !important;
+  pointer-events: none !important;
 }
 
 /* Thunderbird zieht unter dem Kopf eine zweite Linie (Rand der Hinweisleisten)
@@ -3145,9 +3165,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 #hdrForwardButton { margin-inline-end: 10px !important; }
 #hdrTrashButton { margin-inline-end: 10px !important; }
 
-/* Mailkopf kompakter wie in Apple Mail */
+/* Mailkopf kompakter wie in Apple Mail; unten Luft über der Linie (12 px) und
+   die Lage der Linie im Kopf (--mc-hdr-linie), darunter folgt der Mailtext mit
+   seinem Rand – ungefähr gleich viel Luft über und unter der Linie (Board RJAZU) */
 #messageHeader {
-  padding: 12px 20px 10px !important;
+  padding: 12px 20px calc(var(--mc-hdr-linie, 14px) + 12px) !important;
 }
 
 #expandedfromBox .recipients-list,
@@ -8486,14 +8508,19 @@ message-pane.mc-conv-pending > :is(#messageBrowser, #multiMessageBrowser) {
   inset: 0;
   z-index: 3;
   overflow-y: auto;
-  /* wie Apple Mail: weiße Karten auf hellgrauem Grund */
-  background: var(--mt-conv-bg);
+  /* wie Apple Mail: keine Karten, die Mails liegen direkt auf dem Grund der
+     Einzelansicht (Board RJAZU, Maintainer 13.12.2026: „variante a … wie apple“) */
+  background: var(--mt-window);
   padding: 0 0 12px;
 }
 
+/* kein Konversationskopf (Betreff und „n messages“ sind doppelt: der Betreff
+   steht in jedem Mailkopf, die Zahl in der Mailliste; Maintainer 13.12.2026
+   „ja“ auf die Empfehlung des designers, Board RJAZU): die erste Mail beginnt
+   oben wie die Einzelansicht. Das Element bleibt für die Zahl im Baum, nur
+   unsichtbar; Hinweise (.mc-conv-note) stehen weiter über der ersten Mail */
 #mcConversation .mc-conv-head {
-  padding: 16px 20px 10px;
-  border-bottom: var(--mt-hairline) solid var(--mt-separator);
+  display: none;
 }
 
 #mcConversation .mc-conv-title {
@@ -8520,15 +8547,50 @@ message-pane.mc-conv-pending > :is(#messageBrowser, #multiMessageBrowser) {
 #mcConversation .mc-conv-card {
   position: relative;
   min-height: 120px;
-  margin: 12px 12px 0;
-  border-radius: 12px;
   overflow: hidden;
-  background: var(--mt-window);
-  box-shadow: 0 0 0 var(--mt-hairline) var(--mt-separator);
 }
 
-#mcConversation .mc-conv-card.mc-selected {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--mt-accent) 45%, transparent);
+/* Mails der Konversation wie Apple Mail ohne Karten (Board RJAZU): kein
+   Abstand nach außen, keine Rundung, kein Rahmen, keine eigene Fläche; zwischen
+   zwei Mails eine Haarlinie, links und rechts auf den Rand um die Mail
+   eingerückt (--mt-mail-rand, bündig mit der Linie unter dem Mailkopf), nach
+   der letzten Mail keine. Linie und Markierung liegen über der Mail und nehmen
+   keinen Platz (kein Springen beim Klick) */
+#mcConversation > .mc-conv-card {
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#mcConversation > .mc-conv-card + .mc-conv-card::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  inset-inline: var(--mt-mail-rand);
+  height: var(--mt-hairline);
+  background: var(--mt-separator);
+  pointer-events: none;
+}
+
+/* Markierung nach Klick (wann: Board Qywmk, nur in Konversationen mit
+   mindestens zwei Mails): klarer Rahmen um die ganze Mail samt Kopf, 2 px in
+   voller Akzentfarbe, Rundung 10 px, 5 px vom Rand des Lesebereichs; er ersetzt
+   die Haarlinien über und unter dieser Mail (nie zwei Linien übereinander) */
+#mcConversation > .mc-conv-card.mc-selected::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: 2px 5px;
+  border: 2px solid var(--mt-accent);
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+#mcConversation > .mc-conv-card.mc-selected::before,
+#mcConversation > .mc-conv-card.mc-selected + .mc-conv-card::before {
+  display: none;
 }
 
 #mcConversation .mc-conv-browser {
@@ -23175,10 +23237,13 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 }
 
 /* Aktionen beim Überfahren wie Apple Mail (#mcHoverActions, setzt die
-   Erweiterung): kleine Kapsel mittig unten im Kopf, knapp über der Linie, mit
-   Löschen | Antworten, Allen antworten, Weiterleiten – erscheint, solange die
-   Maus über der Mail (Kopf oder Text) ist. Im eigenen Nachrichtenfenster
-   stehen dieselben Knöpfe schon im Kopf. */
+   Erweiterung): kleine Kapsel mit Löschen | Antworten, Allen antworten,
+   Weiterleiten, mittig GENAU AUF der eingerückten Linie unter dem Kopf (Mitte
+   der Kapsel auf der Höhe der Linie, Maintainer 15.12.2026, Board RJAZU),
+   28 px hoch, Fläche der Mail, Haarlinie als Rand, kein Schatten; die Linie
+   endet 6 px vor ihr. Erscheint, solange die Maus über der Mail (Kopf oder
+   Text) ist. Im eigenen Nachrichtenfenster stehen dieselben Knöpfe schon im
+   Kopf. */
 :is(#msgHeaderView, #messageHeader):has(> #mcHoverActions) {
   position: relative !important;
 }
@@ -23188,20 +23253,27 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   /* left statt inset-inline-start: die Mitte hängt nicht von der
      Schreibrichtung ab (rechts nach links stünde sie sonst daneben) */
   left: 50% !important;
-  /* ganz im Kopf statt halb über der Linie: ragt sie in den Mailtext,
-     verdeckt ihn der Nachrichten-Browser bei manchen Add-ons zur Hälfte */
-  bottom: 3px !important;
+  /* Mitte auf der Linie (--mc-hdr-linie über der Unterkante des Kopfs, halbe
+     Haarlinie), und doch ganz im Kopf: ragt sie in den Mailtext, verdeckt ihn
+     der Nachrichten-Browser bei manchen Add-ons zur Hälfte */
+  bottom: max(0px, calc(var(--mc-hdr-linie, 14px) + var(--mt-hairline) / 2 - 14px)) !important;
   transform: translateX(-50%) !important;
   z-index: 5 !important;
   /* als Kind von Thunderbirds Kopf-Raster sonst auf 0 gestaucht */
   width: max-content !important;
+  height: 28px !important;
+  box-sizing: border-box !important;
   display: flex !important;
   align-items: center !important;
   gap: 2px !important;
-  padding: 2px 6px !important;
+  padding: 0 6px !important;
+  border: var(--mt-hairline) solid var(--mt-separator) !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
   background: var(--mt-window) !important;
-  box-shadow: 0 0 0 0.5px var(--mt-separator), 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+  /* kein Schatten; die Linie endet 6 px vor der Kapsel: links und rechts je
+     eine scharfe Kopie in der Fläche der Mail (ohne Unschärfe, nur waagrecht
+     versetzt, ragt also nicht in den Mailtext) */
+  box-shadow: -6px 0 0 0 var(--mt-window), 6px 0 0 0 var(--mt-window) !important;
   opacity: 0 !important;
   pointer-events: none !important;
   /* ohne !important – so kann der Test die Überblendung abschalten */

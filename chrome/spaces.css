@@ -14569,10 +14569,13 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 }
 
 /* Aktionen beim Überfahren wie Apple Mail (#mcHoverActions, setzt die
-   Erweiterung): kleine Kapsel mittig unten im Kopf, knapp über der Linie, mit
-   Löschen | Antworten, Allen antworten, Weiterleiten – erscheint, solange die
-   Maus über der Mail (Kopf oder Text) ist. Im eigenen Nachrichtenfenster
-   stehen dieselben Knöpfe schon im Kopf. */
+   Erweiterung): kleine Kapsel mit Löschen | Antworten, Allen antworten,
+   Weiterleiten, mittig GENAU AUF der eingerückten Linie unter dem Kopf (Mitte
+   der Kapsel auf der Höhe der Linie, Maintainer 15.12.2026, Board RJAZU),
+   28 px hoch, Fläche der Mail, Haarlinie als Rand, kein Schatten; die Linie
+   endet 6 px vor ihr. Erscheint, solange die Maus über der Mail (Kopf oder
+   Text) ist. Im eigenen Nachrichtenfenster stehen dieselben Knöpfe schon im
+   Kopf. */
 :is(#msgHeaderView, #messageHeader):has(> #mcHoverActions) {
   position: relative !important;
 }
@@ -14582,20 +14585,27 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   /* left statt inset-inline-start: die Mitte hängt nicht von der
      Schreibrichtung ab (rechts nach links stünde sie sonst daneben) */
   left: 50% !important;
-  /* ganz im Kopf statt halb über der Linie: ragt sie in den Mailtext,
-     verdeckt ihn der Nachrichten-Browser bei manchen Add-ons zur Hälfte */
-  bottom: 3px !important;
+  /* Mitte auf der Linie (--mc-hdr-linie über der Unterkante des Kopfs, halbe
+     Haarlinie), und doch ganz im Kopf: ragt sie in den Mailtext, verdeckt ihn
+     der Nachrichten-Browser bei manchen Add-ons zur Hälfte */
+  bottom: max(0px, calc(var(--mc-hdr-linie, 14px) + var(--mt-hairline) / 2 - 14px)) !important;
   transform: translateX(-50%) !important;
   z-index: 5 !important;
   /* als Kind von Thunderbirds Kopf-Raster sonst auf 0 gestaucht */
   width: max-content !important;
+  height: 28px !important;
+  box-sizing: border-box !important;
   display: flex !important;
   align-items: center !important;
   gap: 2px !important;
-  padding: 2px 6px !important;
+  padding: 0 6px !important;
+  border: var(--mt-hairline) solid var(--mt-separator) !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
   background: var(--mt-window) !important;
-  box-shadow: 0 0 0 0.5px var(--mt-separator), 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+  /* kein Schatten; die Linie endet 6 px vor der Kapsel: links und rechts je
+     eine scharfe Kopie in der Fläche der Mail (ohne Unschärfe, nur waagrecht
+     versetzt, ragt also nicht in den Mailtext) */
+  box-shadow: -6px 0 0 0 var(--mt-window), 6px 0 0 0 var(--mt-window) !important;
   opacity: 0 !important;
   pointer-events: none !important;
   /* ohne !important – so kann der Test die Überblendung abschalten */

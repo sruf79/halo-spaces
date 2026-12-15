@@ -27349,13 +27349,17 @@ Neu
           menu.dispatchEvent(new iw.CustomEvent("command", { bubbles: true })); await ruhig(300);
           iw.onCommandSave(true); await ruhig(2000);
           const erg = { inA: await list(a), inB: await list(b) };
+          // Dialog schließen: onCommandSave(true) speichert nur, das Fenster „Edit Event“ blieb offen und zählte in späteren
+          // Prüfungen als offener Dialog („Aufgaben: Aufgabe in eigenem Fenster …“ rot mit dialogs 1)
+          if (!dw.closed) { iw.gConfirmCancel = false; dw.close(); }
+          erg.closed = await till(() => dw.closed, 4000);
           const TITEL = ["Halo Serie Verschieben"];
           // aufräumen: Kalender „Halo Ziel“ und Testeinträge entfernen, sonst sehen spätere Prüfungen (Aufgaben-Filter) sie
           const weg = async (c, t) => { for (const i of (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => t.includes(i.title))) await c.deleteItem(i); };
           await weg(a, TITEL); await weg(b, TITEL);
           cal.manager.removeCalendar(b);
           return erg;""")
-        ok = res.get("inA") == 0 and res.get("inB") == 2
+        ok = res.get("inA") == 0 and res.get("inB") == 2 and res.get("closed")
         return ok, f"{res}"
     check("Termin-Dialog: Serie ab einem Vorkommen mit anderem Kalender speichern lässt im alten Kalender nichts zurück", event_calendar_move_following, results)
 

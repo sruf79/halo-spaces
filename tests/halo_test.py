@@ -33924,7 +33924,8 @@ Neu
                           clipped: caps.filter(c => { const q = c.getBoundingClientRect(); return q.left < b.left - 0.5 || q.right > b.right + 0.5 || q.right > mwin.innerWidth; }).map(c => c.id),
                           overflow: bar.scrollWidth - bar.clientWidth,
                           squeezed: [...bar.querySelectorAll(":scope > [mc-squeezed]")].filter(c => c != ov && !c.hidden).map(c => c.id),
-                          ovShown: !!ov && ov.getBoundingClientRect().width > 0,
+                          ovShown: !!ov && ov.getBoundingClientRect().width > 0, width: mwin.innerWidth, barW: r1(b.width),
+                          sumW: r1(caps.filter(c => c != ov).reduce((s, c) => s + c.getBoundingClientRect().width, 0)),
                           strip: r1(wd.getElementById("titlebar")?.getBoundingClientRect().height ?? -1),
                           drag: [mwin.getComputedStyle(box).getPropertyValue("-moz-window-dragging"), caps[0] ? mwin.getComputedStyle(caps[0]).getPropertyValue("-moz-window-dragging") : null] };
               const bb = wd.querySelector("#titlebar .titlebar-buttonbox");
@@ -33939,7 +33940,7 @@ Neu
               }
               return o; };
             out.wide = await measure(1000);
-            out.narrow = await measure(480);
+            out.narrow = await measure(400);
           } finally { mw.close(); }
           await ruhig(300);
           return out;""")
@@ -33961,7 +33962,9 @@ Neu
         w, n = res.get("wide") or {}, res.get("narrow") or {}
         if w.get("squeezed") or w.get("ovShown"):
             bad.append(f"breit ausgeblendet: {w}")
-        if not (n.get("squeezed") and n.get("ovShown") and n.get("menuOpen") and len(n.get("menuItems") or []) >= len(n.get("squeezed"))):
+        # (lässt sich das Fenster nicht so schmal ziehen, dass die Kapseln der breiten Zeile allein nicht mehr passen, muss nichts weichen)
+        if n.get("barW", 0) < w.get("sumW", 0) and not (n.get("squeezed") and n.get("ovShown") and n.get("menuOpen")
+                                                        and len(n.get("menuItems") or []) >= len(n.get("squeezed"))):
             bad.append(f"schmal ohne Überlauf: {n}")
         return not bad, "; ".join(bad) or f"{res}"
     check("Nachrichtenfenster: Knopfzeile auf der Ampel-Linie (Mac: Ampel und Kapseln mit der Mitte 26 px von oben, Ampel 26 px vom "

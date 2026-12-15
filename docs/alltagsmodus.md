@@ -146,6 +146,9 @@ Volldampf (der bleibt auf Zuruf des Maintainers), nutzt aber dessen Regeln der T
 von 22:00 bis 00:40, ohne Grenze in Minuten je Tag; ohne Claude; Nachtlauf, CI, Übernahme und Tag-Release gehen vor.
 Sperrfenster: `mac_frei_bis` in `tests/lauf-hilfen.zsh` (gesperrt 00:40 bis Ende Nachtlauf, 09:00 bis 09:15, an
 Tagen mit Tag-Release 12:00 bis Ende Tag-Release, Sa ab 20:30 wegen des Design-Rundgangs); Arbeiten: `tests/sparmodus-arbeit.zsh`.
+Mac-Termine (Maintainer 11.12.2026 „ok“ über director): ein offener Termin in `termine.txt` mit „Mac bis HH:MM“ im Text
+reserviert den Mac von seiner Uhrzeit bis HH:MM; darin ist `mac_frei_bis` gesperrt („Mac reserviert …“), davor endet das
+freie Fenster zur Uhrzeit des Termins, sodass Sparmodus-Arbeit und Sparmodus-Lücke keinen Lauf starten, der hineinreicht.
 
 Bedingungen der Sparmodus-Runde seit 12.12.2026 (Maintainer direkt in neon): Änderung in höchstens drei Dateien desselben Bereichs (Bedingung 2); vorhandene Prüfung oder neue Prüfung, die vor dem Fix rot und danach grün ist, bestehende Prüfungen unverändert (Bedingung 3); übrige Bedingungen unverändert (`tests/tagesroutine-auftrag.md`).
 

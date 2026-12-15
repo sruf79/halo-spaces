@@ -93,6 +93,16 @@ pruefe "nur Linux (Belegt-Warteschleife): kein Mac, Flacker (Linux) und Listen" 
 neu 2026-12-10T17:00+01:00 trocken
 SPAR_ARBEIT_NUR_LINUX= lauf $(u "2026-12-10 18:00")
 pruefe "Gegenprobe nur Linux: leerer Schalter → Windows wie sonst" '[[ $(arten) == windows:trocken* ]]'
+# Mac-Termin „Mac bis HH:MM“ (Termin 10.12. Punkt 8): Windows-Lauf (40 Min.) ab 17:00 reichte in den Termin 17:30 → kein Mac;
+# Gegenprobe: dieselbe Lage ohne Termin startet Windows (Fall oben)
+neu 2026-12-10T17:00+01:00 trocken
+print -r -- "2026-12-10T17:30+01:00${TAB}neon${TAB}Probe 11, Mac bis 19:00${TAB}director${TAB}offen" > $T/n/termine.txt
+lauf $(u "2026-12-10 18:00")
+pruefe "Mac-Termin 17:30: kein Mac-Lauf, der hineinreicht; Linux und Listen bleiben" '[[ $(arten) != *windows* && $(arten) == *zweige:trocken* ]]'
+neu 2026-12-10T18:00+01:00 trocken
+print -r -- "2026-12-10T17:30+01:00${TAB}neon${TAB}Probe 11, Mac bis 19:00${TAB}director${TAB}offen" > $T/n/termine.txt
+lauf $(u "2026-12-10 19:00")
+pruefe "Mac-Termin läuft (18:00): kein Mac, Grund „Mac reserviert“" '[[ $(arten) != *windows* ]] && grep -q "Mac reserviert 17:30 bis 19:00" $T/n/*-sparmodus-arbeit.* $T/n/tr.log'
 neu 2026-12-07T13:00+01:00 trocken
 lauf $(u "2026-12-07 14:00")
 pruefe "Probetag 13:00 (Tag-Release-Fenster): kein Mac, Flacker erlaubt" '[[ $(arten) == "flacker:trocken zweige:trocken aufraeumen:trocken " ]]'

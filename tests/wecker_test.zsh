@@ -322,6 +322,19 @@ pruefe "Probetag 10:00: frei nur bis 12:00" '[[ $(mac_frei_bis $(u "2026-12-07 1
 pruefe "Probetag 13:00: Tag-Release-Fenster gesperrt" '[[ $(mac_frei_bis $(u "2026-12-07 13:00") $T/m) == gesperrt\ Tag-Release* ]]'
 print -r -- "2026-12-07 13:20:00 Tag-Release: fällt heute aus: zu wenig" > $T/m/2026-12-07-tagesroutine.log
 pruefe "Probetag 13:30 nach „fällt heute aus“: frei bis 00:40" '[[ $(mac_frei_bis $(u "2026-12-07 13:30") $T/m) == "frei $(u "2026-12-08 00:40") $(u "2026-12-08 00:40")" ]]'
+# Mac-Termine „Mac bis HH:MM“ (Termin 10.12. Punkt 8, Maintainer 11.12.2026 „ok“ über director)
+ALT_TERMINE=$HALO_TERMINE; export HALO_TERMINE=$T/m/termine.txt
+print -r -- "2026-12-10T19:00+01:00${TAB}neon${TAB}Probe 11, Mac bis 21:00${TAB}director${TAB}offen" > $T/m/termine.txt
+pruefe "Mac-Termin 19:00 bis 21:00: um 17:00 frei nur bis 19:00" '[[ $(mac_frei_bis $(u "2026-12-10 17:00") $T/m) == "frei $(u "2026-12-10 19:00") $(u "2026-12-10 19:00")" ]]'
+pruefe "Mac-Termin: um 20:00 gesperrt mit Grund" '[[ $(mac_frei_bis $(u "2026-12-10 20:00") $T/m) == "gesperrt Mac reserviert 19:00 bis 21:00 (Termin: Probe 11, Mac bis 21:00)" ]]'
+pruefe "Mac-Termin: ab 21:00 wieder frei bis 00:40" '[[ $(mac_frei_bis $(u "2026-12-10 21:00") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
+print -r -- "2026-12-10T23:30+01:00${TAB}neon${TAB}Messlauf, Mac bis 00:20${TAB}director${TAB}offen" > $T/m/termine.txt
+pruefe "Mac-Termin über Mitternacht (23:30 bis 00:20): um 00:10 gesperrt" '[[ $(mac_frei_bis $(u "2026-12-11 00:10") $T/m) == gesperrt\ Mac\ reserviert\ 23:30\ bis\ 00:20* ]]'
+print -r -- "2026-12-10T19:00+01:00${TAB}neon${TAB}Probe 11, Mac bis 21:00${TAB}director${TAB}erledigt 21:05" > $T/m/termine.txt
+pruefe "Gegenfall: erledigter Mac-Termin reserviert nichts" '[[ $(mac_frei_bis $(u "2026-12-10 20:00") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
+print -r -- "2026-12-10T19:00+01:00${TAB}neon${TAB}Probe 11 sobald frei${TAB}director${TAB}offen" > $T/m/termine.txt
+pruefe "Gegenfall: Termin ohne „Mac bis“ reserviert nichts" '[[ $(mac_frei_bis $(u "2026-12-10 20:00") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
+rm -f $T/m/termine.txt; export HALO_TERMINE=$ALT_TERMINE
 
 # --- Vorrang-Liste ---
 print -rl -- "# Liste des directors" "PVTI_abc Seitenleiste zuerst" "" "spar: windows pruef/foo Abnahme" "  spar: flacker Today-Pane" > $T/vorrang.txt

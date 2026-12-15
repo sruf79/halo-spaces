@@ -1549,6 +1549,11 @@ wecker_pruefen() {
 # (Beginn Tagesroutine, Übernahme-Wächter) und ab 3.12.2026 des Tag-Release (seit 10.12. dauerhaft täglich) 12:00 bis zu dessen Ende
 # (Ergebnisdatei bzw. „fällt heute aus“, spätestens 16:00). Morgens Ende spätestens 09:00, abends 00:40 des Folgetags;
 # Sa kein Start ab 20:30, Ende 22:00 (Design-Rundgang 22:15 bis So 00:30).
+# Mac-Termine (Maintainer 11.12.2026 „ok“ über director, Termin 10.12. Punkt 8; Anlass Probe 11 am 11.12. durch einen selbst
+# gestarteten Vollauf verdrängt): ein offener Termin in termine.txt (HALO_TERMINE, sonst <Nacht-Ordner>/termine.txt), dessen Text
+# „Mac bis HH:MM“ enthält, reserviert den Mac von seiner Uhrzeit bis HH:MM (kleiner als die Uhrzeit → Folgetag): darin
+# „gesperrt Mac reserviert …“, davor endet das freie Fenster (letzter Start und Ende) spätestens zur Uhrzeit des Termins.
+# Sparmodus-Arbeit und Sparmodus-Lücke lehnen damit jeden Lauf ab, dessen geschätztes Ende in den Termin hineinreicht.
 #   mac_frei_bis <Unix-Sek.> [<Nacht-Ordner>]  → „frei <letzter Start Unix> <Ende spätestens Unix>“ (0) oder „gesperrt <Grund>“ (1)
 mac_frei_bis() {
   local n=${2:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} tag trende=0 nacht=0
@@ -1563,19 +1568,41 @@ j = dt.datetime.fromtimestamp(int(sys.argv[1]), W); trende = sys.argv[2] == "1";
 tag = j.strftime("%Y-%m-%d"); sa = j.isoweekday() == 6
 def u(h, m, tage=0): return int((j.replace(hour=h, minute=m, second=0, microsecond=0) + dt.timedelta(days=tage)).timestamp())
 t = int(sys.argv[1]); probe = tag >= "2026-12-03"
-if t < u(0, 40): print("frei %d %d" % (u(0, 40), u(0, 40))); sys.exit(0)
+def reservierungen():
+    import re
+    r = []
+    try: zeilen = open(sys.argv[4], encoding="utf-8").read().splitlines()
+    except OSError: return r
+    for z in zeilen:
+        f = z.split("\t")
+        if z.lstrip().startswith("#") or len(f) < 5 or f[4].strip() != "offen": continue
+        m = re.search(r"\bMac bis (\d{1,2})[:.](\d{2})\b", f[2], re.I)
+        if not m: continue
+        try: a = dt.datetime.fromisoformat(f[0].strip()).astimezone(W)
+        except ValueError: continue
+        b = a.replace(hour=int(m[1]) % 24, minute=int(m[2]) % 60, second=0, microsecond=0)
+        if b <= a: b += dt.timedelta(days=1)
+        r.append((int(a.timestamp()), int(b.timestamp()), " ".join(f[2].split())[:60]))
+    return r
+def frei(letzter, ende):
+    for a, b, was in reservierungen():
+        if a <= t < b:
+            print("gesperrt Mac reserviert %s bis %s (Termin: %s)" % (dt.datetime.fromtimestamp(a, W).strftime("%H:%M"), dt.datetime.fromtimestamp(b, W).strftime("%H:%M"), was)); sys.exit(1)
+        if t < a: letzter, ende = min(letzter, a), min(ende, a)
+    print("frei %d %d" % (letzter, ende)); sys.exit(0)
+if t < u(0, 40): frei(u(0, 40), u(0, 40))
 if t < u(1, 30): print("gesperrt 00:40 bis zum Nachtlauf (VM-Kaltstart 00:45, Nachtlauf 01:30)"); sys.exit(1)
 if t < u(9, 0):
     if not nacht: print("gesperrt bis zum Ende des Nachtlaufs"); sys.exit(1)
-    print("frei %d %d" % (u(9, 0), u(9, 0))); sys.exit(0)
+    frei(u(9, 0), u(9, 0))
 if t < u(9, 15): print("gesperrt 09:00 bis 09:15 (Beginn Tagesroutine, Übernahme)"); sys.exit(1)
 letzter, ende = (u(20, 30), u(22, 0)) if sa else (u(0, 40, 1), u(0, 40, 1))
 if probe and not trende:
     if u(12, 0) <= t < u(16, 0): print("gesperrt Tag-Release-Fenster (12:00 bis Ende Tag-Release, spätestens 16:00)"); sys.exit(1)
     if t < u(12, 0): letzter, ende = u(12, 0), u(12, 0)
 if t >= letzter: print("gesperrt kein Start ab 20:30 am Samstag (Design-Rundgang)"); sys.exit(1)
-print("frei %d %d" % (letzter, ende))
-' $1 $trende $nacht
+frei(letzter, ende)
+' $1 $trende $nacht ${HALO_TERMINE:-$n/termine.txt}
 }
 # Vorrang-Liste des directors für die Tagesroutine (Fable 1.12. U3, Maintainer „alle ja“; Entwurf orga Teil 3: eine Datei,
 # ein Format): ~/halo-nacht/vorrang.txt (HALO_VORRANG), „#“ Kommentar, je Zeile entweder

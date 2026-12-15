@@ -30153,8 +30153,10 @@ Neu
     check("Suche: Platzhalter je Bereich sichtbar und übersetzt (Search Calendar, Tasks, Contacts, Settings), Überschrift „Adressbücher“, Today-Pane-Titel", search_placeholder, results)
 
     def search_scope():
-        # Suche wie Apple Mail: im gewählten Ordner nur dort, in Sammelordnern global; nie Mails ohne den Begriff;
-        # Platzhalter „Search <Ordner>“ bzw. „Search All Mailboxes“; Ordnerwechsel während der Suche sucht dort weiter
+        # Suche wie Apple Mail: zu Beginn über alle Postfächer, Bereich im Abschnitt „Search“ der Ordnerliste wählbar (All
+        # Mailboxes, Konto mit allen Ordnern, Postfach, aus dem gesucht wurde; Board NAM2M), Kopf „Searching – <Bereich>“
+        # und „<n> results“; nie Mails ohne den Begriff; Platzhalter „Search <Ordner>“ bzw. „Search All Mailboxes“;
+        # Ordnerwechsel während der Suche sucht dort weiter; Ende der Suche: Abschnitt weg, Postfach wieder gewählt
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const root = MailServices.accounts.localFoldersServer.rootFolder;
@@ -30181,15 +30183,35 @@ Neu
             return [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort(); };
           const out = {};
           a3.displayFolder(A.URI); await ruhig(900); out.phA = ph();
-          await search("zebrafink"); out.inA = hits();
+          // Bereich wie Apple Mail (Board NAM2M, Maintainer 15.12.2026 „1. ja wie bei apple.“): zu Beginn alle Postfächer,
+          // Abschnitt „Search“ oben in der Ordnerliste mit All Mailboxes, je Konto einer Zeile und dem Postfach SucheA
+          const tree = a3.document.getElementById("folderTree"), lh = sel => d.getElementById("mcListHeader")?.querySelector(sel)?.textContent;
+          const scopeRow = key => tree.querySelector(`:scope > li[data-mode="mc-search"] li.mc-search-row[data-mc-scope="${key}"]`);
+          const pick = async key => { scopeRow(key)?.click(); await bis(() => scopeRow(key)?.hasAttribute("mc-current"), "Bereich " + key, 4000);
+            await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche im Bereich " + key + " fertig", 8000); await ruhig(2000); };
+          await search("zebrafink"); out.inAll = hits();
+          const sec = tree.firstElementChild;
+          out.section = { first: sec?.dataset.mode, title: sec?.querySelector(".mode-name")?.textContent,
+                          rows: [...(sec?.querySelectorAll("li.mc-search-row") || [])].map(r => [r.dataset.mcScope.replace(/:.*/, ""), r.querySelector(".name")?.textContent, r.hasAttribute("mc-current")]) };
+          out.titleAll = lh(".mc-lh-title"); out.countAll = lh(".mc-lh-count");
+          // Ort je Treffer „<Ordner> – <Konto>“ in der zweiten Zeile der Karte
+          out.loc = [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"] .thread-card-icon-info > .mc-loc')].map(e => e.textContent);
+          // Konto „Lokale Ordner“ (A und B liegen dort): beide Treffer
+          const localKey = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer)?.key;
+          await pick("account:" + localKey); out.inLocal = hits(); out.titleLocal = lh(".mc-lh-title");
+          // nur das Postfach, aus dem gesucht wurde
+          await pick("folder"); out.inA = hits();
           // gemerkte Treffer einer früheren Suche (die Mail ohne Begriff) – müssen bei der nächsten Suche verschwinden
           const sf = a3.gFolder, a2 = [...A.messages].find(h => h.messageId == "suche-a2@example.invalid");
           out.cacheApi = typeof A.msgDatabase.refreshCache == "function";
           if (out.cacheApi && a2) { A.msgDatabase.refreshCache(sf.URI, [a2.messageKey]); }
-          await search("zebrafin"); out.afterStale = hits(); out.staleLeft = [...A.msgDatabase.getCachedHits(sf.URI)].map(h => h.messageId.split("@")[0]); out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-count")?.textContent;
+          await search("zebrafin"); out.afterStale = hits(); out.staleLeft = [...A.msgDatabase.getCachedHits(sf.URI)].map(h => h.messageId.split("@")[0]); out.header = lh(".mc-lh-count"); out.titleA = lh(".mc-lh-title");
           // Ordnerwechsel während der Suche: sucht im neuen Ordner weiter
           a3.displayFolder(B.URI); await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche in SucheB fertig", 8000); await ruhig(2500); out.inB = hits(); out.phB = ph();
+          out.curB = [scopeRow("folder")?.hasAttribute("mc-current"), scopeRow("folder")?.querySelector(".name")?.textContent];
           await search(""); await ruhig(600);
+          // Suche beendet: Abschnitt weg, SucheB wieder gewählt
+          out.sectionAfter = !!tree.querySelector(':scope > li[data-mode="mc-search"]'); out.backB = a3.gFolder?.URI == B.URI;
           // Sammelordner „Alle Eingänge“ (smart mailboxes): global
           // „Alle Eingänge“ legt Thunderbird erst mit der Ansicht „Unified Folders“ an – dafür einschalten
           const { SmartMailboxUtils } = ChromeUtils.importESModule("resource:///modules/SmartMailboxUtils.sys.mjs");
@@ -30215,12 +30237,21 @@ Neu
         ok = ("suche-a1" in a and "suche-a2" not in a and "suche-a3" not in a and "suche-b1" not in a
               and res.get("cacheApi") and "suche-a2" not in (res.get("afterStale") or []) and "suche-a2" not in (res.get("staleLeft") or [])
               and res.get("phA") == "Search SucheA" and res.get("phB") == "Search SucheB"
-              and res.get("inB") == ["suche-b1"] and (res.get("header") or "").startswith("SucheA")
+              and res.get("inB") == ["suche-b1"] and (res.get("header") or "").endswith("results") and res.get("titleA") == "Searching – SucheA"
+              and {"suche-a1", "suche-b1"} <= set(res.get("inAll") or []) and "suche-a2" not in (res.get("inAll") or [])
+              and {"suche-a1", "suche-b1"} <= set(res.get("inLocal") or []) and (res.get("titleLocal") or "").startswith("Searching – On ")
+              and (res.get("section") or {}).get("first") == "mc-search" and (res.get("section") or {}).get("title") == "Search"
+              and ((res.get("section") or {}).get("rows") or [[]])[0] == ["all", "All Mailboxes", True]
+              and ["folder", "SucheA", False] in ((res.get("section") or {}).get("rows") or [])
+              and any(r[0] == "account" for r in ((res.get("section") or {}).get("rows") or []))
+              and res.get("titleAll") == "Searching – All Mailboxes" and (res.get("countAll") or "").endswith("results")
+              and any(t.startswith("SucheB – On ") for t in (res.get("loc") or []))
+              and res.get("curB") == [True, "SucheB"] and res.get("sectionAfter") is False and res.get("backB")
               and (res.get("phSmart") is None or (res["phSmart"] == "Search All Mailboxes" and {"suche-a1", "suche-b1"} <= set(res.get("inSmart") or [])
                                                   and not {"suche-a2", "suche-a3", "suche-b2"} & set(res.get("inSmart") or [])
                                                   and set(res.get("typedSmart") or []) == set(res.get("inSmart") or []))))
         return ok, f"{res}"
-    check("Suche: im gewählten Ordner nur dort, in Sammelordnern global, keine Mails ohne den Begriff, Platzhalter je Ordner, Ordnerwechsel sucht weiter", search_scope, results)
+    check("Suche: zu Beginn alle Postfächer, Bereich im Abschnitt „Search“ wählbar (Konto, Postfach), Kopf „Searching – <Bereich>“, in Sammelordnern global, keine Mails ohne den Begriff, Platzhalter je Ordner, Ordnerwechsel sucht weiter", search_scope, results)
 
     def search_suggest():
         # Mail-Suche: beim Tippen ein Vorschlagsmenü unter dem Suchfeld zum Eingrenzen (Personen aus dem Adressbuch,
@@ -30414,7 +30445,7 @@ Neu
           out.folderAfter = folderWidth(); out.folderVisible = a3.paneLayout?.folderPaneVisible;
           const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
           out.term = bar?.value;
-          out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-count")?.textContent;
+          out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-title")?.textContent;
           try { a3.gDBView?.doCommand(Ci.nsMsgViewCommandType.expandAll); } catch {}
           out.hits = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort();
           // Leeren kehrt zum Ordner davor zurück
@@ -30430,7 +30461,7 @@ Neu
               and res.get("folderVisible") is not False and res.get("folderAfter", 0) > 0 and res.get("folderAfter") == res.get("folderBefore")
               and res.get("term") == "kora@kontaktsuche.example.invalid"
               and {"ks-a1", "ks-b1"} <= hits and "ks-a2" not in hits
-              and (res.get("header") or "").startswith("All Mailboxes") and res.get("back"))
+              and res.get("header") == "Searching – All Mailboxes" and res.get("back"))
         return ok, f"{res}"
     check("Kontakte: „Search“ am Kontakt sucht im Mail-Space über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt", contact_search, results)
 
@@ -30467,7 +30498,7 @@ Neu
           out.folderAfter = folderWidth(); out.folderVisible = a3.paneLayout?.folderPaneVisible;
           const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
           out.term = bar?.value;
-          out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-count")?.textContent;
+          out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-title")?.textContent;
           try { a3.gDBView?.doCommand(Ci.nsMsgViewCommandType.expandAll); } catch {}
           out.hits = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort();
           // Leeren kehrt zum Ordner davor zurück
@@ -30481,7 +30512,7 @@ Neu
               and res.get("folderVisible") is not False and res.get("folderAfter", 0) > 0 and res.get("folderAfter") == res.get("folderBefore")
               and res.get("term") == "paula@example.invalid"
               and {"halo-kopf-kontakt", "as-b1"} <= hits and "halo-kopf-jetzt" not in hits
-              and (res.get("header") or "").startswith("All Mailboxes") and res.get("back"))
+              and res.get("header") == "Searching – All Mailboxes" and res.get("back"))
         return ok, f"{res}"
     check("Mailkopf: „Search for <Name>“ im Adressmenü sucht alle Mails von und an die Adresse über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt", address_search, results)
 

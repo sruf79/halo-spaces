@@ -1412,6 +1412,7 @@ class EnhancerMailliste {
       }
       if ((self.mailSearchTerm || self.mailSearchFilters?.length) && win.gFolder && !self.isSearchFolder(win.gFolder)) {
         self.searchAllMailboxes = false; // Suche aus dem Kontakt: jetzt im gewählten Ordner
+        self.searchScopeKey = "folder"; // (Bereich „Search“: das neu gewählte Postfach)
         self.searchPrevURI = win.gFolder.URI;
         self.mailSearch(top, self.mailSearchTerm);
       }

@@ -267,7 +267,7 @@ jobs:
     # hell rund 17 Minuten, mit dunkel rund 35 (Stand 3.18.0, gut 340 Prüfungen), dunkel nur,
     # wenn Farben betroffen sind (Job changes); Beta nur unter Linux (Entscheidung
     # des Maintainers vom 3.11.2026)
-    timeout-minutes: 100
+    timeout-minutes: 130
     # keine concurrency-Gruppe: GitHub behielte darin nur einen wartenden Job und
     # bräche ältere ab (so ging der CI-Lauf eines Nachtlaufs verloren, wenn jemand
     # dazwischen pushte). Es gibt nur einen Runner mit diesem Label – die Jobs
@@ -282,14 +282,14 @@ jobs:
           if python3 tests/halo_test.py --help | grep -- --port >/dev/null; then echo "PORT_OPT=--port 2845" >> "$GITHUB_ENV"; fi
 
       - name: Test hell
-        timeout-minutes: 45
+        timeout-minutes: 60
         env:
           ONLY: ${{ inputs.only }}
         run: mkdir -p shots/hell && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --shots shots/hell --tb-log shots/hell/thunderbird.log ${ONLY:+--only "$ONLY"}
 
       - name: Test dunkel
         if: ${{ !cancelled() && needs.changes.outputs.dark == 'true' }}
-        timeout-minutes: 45
+        timeout-minutes: 60
         env:
           ONLY: ${{ inputs.only }}
         run: mkdir -p shots/dunkel && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --dark --shots shots/dunkel --tb-log shots/dunkel/thunderbird.log ${ONLY:+--only "$ONLY"}
@@ -314,7 +314,7 @@ jobs:
     if: ${{ !cancelled() && (needs.linux.result == 'success' || needs.linux.result == 'skipped') && needs.changes.outputs.test == 'true' && needs.changes.outputs.windows == 'true' && github.event_name == 'workflow_dispatch' }}
     runs-on: [self-hosted, macOS, halo-mac]
     # ein Lauf rund 19 Minuten, dazu Start der VM (bis 5 Minuten)
-    timeout-minutes: 60
+    timeout-minutes: 70
     # (ohne concurrency-Gruppe, siehe Job mac)
     steps:
       - uses: actions/checkout@v6
@@ -326,7 +326,7 @@ jobs:
       # Hintergrund heruntergefahren (gibt den Speicher frei)
       - name: Test Windows hell
         id: windows
-        timeout-minutes: 45
+        timeout-minutes: 60
         env:
           ONLY: ${{ inputs.only }}
         run: mkdir -p shots/windows && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" --vm --port 2845 --shots shots/windows --tb-log shots/windows/thunderbird.log ${ONLY:+--only "$ONLY"}

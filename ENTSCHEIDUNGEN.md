@@ -357,3 +357,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 15.12.2026 abends, über den director): „ja und mit den überschneidenden einträgen gemeinsam abarbeiten“.
 - **Inhalt** (Deutung des directors): RJAZU (Mail: Leseansicht, Konversation ohne Karten), ObYME (16 px Rand) und Nwzeo (Lesefenster-Knöpfe auf der Ampel-Linie) baut ein Opus-Agent in einem Worktree, ein Commit je Eintrag; Vorzug des Maintainers für RJAZU.
+
+## 15.12.2026: Push-Meldungen in Klartext (push() in tests/lauf-hilfen.zsh)
+
+- **Wortlaut** (Maintainer 15.12.2026, direkt in neon): „S-Push-Klartext: Ändere push() in tests/lauf-hilfen.zsh so, dass der Haiku-Aufruf jede Meldung vor dem Weiterreichen in einfaches Deutsch umschreibt: höchstens zwei Sätze, Board-Titel statt Kennungen, keine Dateipfade, keine technischen Zeitstempel. Muss ich etwas tun, steht das zuerst; muss ich nichts tun, wird das nicht erwähnt. Zahlen und Fakten bleiben unverändert, nichts wird hinzugefügt. Der Originaltext bleibt im Protokoll. Bau heute mit Sonnet, zusammengeführt mit den anderen offenen Änderungen an lauf-hilfen.zsh, nur Prüfung der Schreibweise, danach Kopie nach ~/.config mit Sicherung und gelesenem Diff.“
+- **Umsetzung:** Zweig `pruef/push-klartext-20261215` (Sonnet), Kopie nach `~/.config/halo-spaces/lauf-hilfen.zsh` mit Sicherung und gelesenem Diff durch neon (ausdrückliche Erlaubnis im selben Satz).

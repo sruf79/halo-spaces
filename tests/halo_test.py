@@ -22377,11 +22377,16 @@ def run_checks(m, version, profile, results):
         # Schatten auf den tieferen – Seitenleiste auf Liste bzw. Inhalt (bis ganz oben und unten), Mailliste auf Mail,
         # Today-Pane auf Mail (nach links), im Adressbuch Bücher auf Kontaktliste und
         # Kontaktliste auf Kontakt, im Kalender und in den Einstellungen die Seitenleiste. Gemessen wird eine Bildzeile
-        # quer zur Kante ab dem ersten Punkt nach der Linie: dort deutlich dunkler als 18 px weiter, nach außen stetig
-        # heller, 18 px weiter wie der Grund. Innen leiser als außen: an der Kante Kachelspalte/Ordner kein Schatten.
-        # Schwebend behält die Ordnerliste ihren eigenen Schatten (kein Kantenschatten auf die Liste).
+        # quer zur Kante ab dem Punkt der Linie: der erste Punkt danach deutlich dunkler als 18 px weiter, von dort nach
+        # außen streng stetig heller (ohne Toleranz), 18 px weiter wie der Grund. Innen leiser als außen: an der Kante
+        # Kachelspalte/Ordner kein Schatten. Schwebend behält die Ordnerliste ihren eigenen Schatten (kein Kantenschatten
+        # auf die Liste).
+        # Bedingungen des designers vom 6.12.2026 (Board „Kanten zwischen Bereichen strikt …“): streng ab der Linie, bei
+        # Faktor 1 und zusätzlich Faktor 2 (Gerätepixel), oben wie unten für Seitenleiste, Bücher und Kalender gleich,
+        # Messpunkte in der Toolbar-Zeile nicht fest, sondern in Lücken zwischen den Knöpfen (bei 960 px lag der Knopf
+        # „»“ auf der festen Höhe), Linie Liste/Mail in der Toolbar-Zeile auch bei 960 px Fensterbreite.
         # Bis ganz oben (Notiz designer 3.12.2026, ersetzt Fassung 2 Punkt 4 und die Korrektur vom 2.12.): Liste auf
-        # Mail, Today-Pane auf Mail und Kontaktliste auf Kontakt auch in der Toolbar-Zeile (Höhe 10 und 40 px) mit
+        # Mail, Today-Pane auf Mail und Kontaktliste auf Kontakt auch in der Toolbar-Zeile (obere und untere Lücke) mit
         # denselben Werten wie darunter, je Punkt höchstens 2 Stufen Unterschied; gemessen die ersten 10 Punkte nach der
         # Linie (dort liegt der Schatten, weiter außen können Knöpfe der Leiste stehen, der Schatten liegt unter ihnen)
         def act(steps):
@@ -22389,6 +22394,32 @@ def run_checks(m, version, profile, results):
             m.cmd("WebDriver:ReleaseActions", {})
         def to(x, y=420):
             act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        # Bildzeile (Fensterkoordinaten) ab x0 in Richtung dir, n Punkte, Faktor f (Gerätepixel je Punkt); mitLinie
+        # liefert dazu den Punkt der Linie direkt vor x0; miss legt beides für Faktor 1 und 2 unter name, name+"L",
+        # name+"2", name+"2L" ab. freiY wählt in der Toolbar-Zeile die Höhe nahe ziel, auf der die Zeile samt Linie
+        # (3 Punkte innen) keinen Knopf schneidet (null: keine Lücke).
+        ZEILEN_JS = r"""
+              const zeile = async (x0, y, dir = 1, n = 20, f = 1) => { const x = dir > 0 ? x0 : x0 - n + 1;
+                const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x, y, n, 1), f, "white");
+                const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const k = n * f; const p = cx.getImageData(0, 0, k, 1).data;
+                const v = []; for (let i = 0; i < k; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3));
+                return dir > 0 ? v : v.reverse(); };
+              const mitLinie = async (x0, y, dir = 1, n = 20, f = 1) => { const v = await zeile(x0 - dir, y, dir, n + 1, f);
+                return { linie: v.slice(0, f), v: v.slice(f) }; };
+              const miss = async (name, x0, y, dir = 1) => { if (y == null) { out[name] = null; return; }
+                const a = await mitLinie(x0, y, dir); out[name] = a.v; out[name + "L"] = a.linie;
+                const b = await mitLinie(x0, y, dir, 20, 2); out[name + "2"] = b.v; out[name + "2L"] = b.linie; };
+              const freiY = (x0, dir, n, ziel) => { const tbE = d.getElementById("unifiedToolbarContainer"); const tb = tbE.getBoundingClientRect();
+                const lo = dir > 0 ? x0 - 3 : x0 - n + 1, hi = dir > 0 ? x0 + n - 1 : x0 + 3;
+                const rs = [...tbE.querySelectorAll("*")].map(e => e.getBoundingClientRect())
+                  .filter(r => r.width > 0 && r.height > 0 && r.height < tb.height - 6 && r.right > lo && r.left < hi + 1);
+                let best = null;
+                for (let y = Math.ceil(tb.top) + 2; y <= Math.floor(tb.bottom) - 3; y++)
+                  if (!rs.some(r => r.top <= y + 0.5 && r.bottom > y + 0.5) && (best == null || Math.abs(y - ziel) < Math.abs(best - ziel))) best = y;
+                return best; };
+              const tbR = () => d.getElementById("unifiedToolbarContainer").getBoundingClientRect();
+        """
         # (mit Schalter „Sidebar glow“ aus: die Schiene B6 legt mit Licht einen farbigen Schatten an die Kachelspalte, dort gilt
         # die Ausnahme von „innen leiser als außen“, Maintainer 6.12.2026; gemessen werden die neutralen Kanten)
         m.js('Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false); return 1;')
@@ -22398,30 +22429,31 @@ def run_checks(m, version, profile, results):
               const cmd2 = d.getElementById("calendar_toggle_todaypane_command"); const tpWas = w.TodayPane?.isVisible;
               if (!tpWas) { cmd2.doCommand(); await ruhig(1200); }
               const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches;
-              // Helligkeit einer Bildzeile (Fensterkoordinaten), von x0 aus in Richtung dir, n Punkte
-              const zeile = async (x0, y, dir, n = 20) => { const x = dir > 0 ? x0 : x0 - n + 1;
-                const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x, y, n, 1), 1, "white");
-                const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
-                const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
-                const v = []; for (let i = 0; i < n; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3));
-                return dir > 0 ? v : v.reverse(); };
+              const out = { dunkel, y: {} };""" + ZEILEN_JS + r"""
               const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
                 const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { l: Math.round(b.left + r.left), r: Math.round(b.left + r.right), t: Math.round(b.top + r.top), b: Math.round(b.top + r.bottom) }; };
-              const out = { dunkel };
               const a3d = a3.document;
               const fp = off(a3d.getElementById("folderPane")), tp = off(a3d.getElementById("threadPane")), tod = off(d.getElementById("today-pane-panel"));
               const mid = tp.b - 40;  // (unter dem Inhalt der Mail, nur Grund)
-              const oben = 49;  // Toolbar-Zeile unter den Kapseln (52 px, Kapseln 38 px mittig)
+              const tb = tbR();
+              // Toolbar-Zeile: obere Lücke nahe 10 px, untere nahe 40 px unter ihrer Oberkante, „Oben“ ganz unten in der Zeile
+              const yo = Math.round(tb.top + 10), yu = Math.round(tb.top + 40), yb = Math.round(tb.bottom - 3);
               // Seitenleiste: erster Punkt nach ihrer Linie = ihre rechte Kante (Linie liegt innen)
-              out.seite = await zeile(fp.r, mid, 1); out.seiteOben = await zeile(fp.r, oben, 1); out.seiteUnten = await zeile(fp.r, w.innerHeight - 6, 1);
-              out.liste = await zeile(tp.r, mid, 1);
-              out.listeOben = await zeile(tp.r, oben, 1);
-              out.liste10 = await zeile(tp.r, 10, 1); out.liste40 = await zeile(tp.r, 40, 1);
+              out.y.seiteOben = freiY(fp.r, 1, 20, yb); out.y.listeOben = freiY(tp.r, 1, 20, yb); out.y.heuteOben = freiY(tod.l - 1, -1, 20, yb);
+              out.y.listeT1 = freiY(tp.r, 1, 10, yo); out.y.listeT2 = freiY(tp.r, 1, 10, yu);
+              out.y.heuteT1 = freiY(tod.l - 1, -1, 10, yo); out.y.heuteT2 = freiY(tod.l - 1, -1, 10, yu);
+              await miss("seite", fp.r, mid); await miss("seiteOben", fp.r, out.y.seiteOben); await miss("seiteUnten", fp.r, w.innerHeight - 6);
+              await miss("liste", tp.r, mid); await miss("listeOben", tp.r, out.y.listeOben);
+              await miss("listeT1", tp.r, out.y.listeT1); await miss("listeT2", tp.r, out.y.listeT2);
               // Linie samt heller Innenkante (dunkel) oben wie unten: ab zwei Punkten vor der Kante (GitHub #83)
-              out.kante = await zeile(tp.r - 3, mid, 1, 8); out.kante10 = await zeile(tp.r - 3, 10, 1, 8); out.kante40 = await zeile(tp.r - 3, 40, 1, 8);
-              out.heute = await zeile(tod.l - 1, mid, -1); out.heuteOben = await zeile(tod.l - 1, oben, -1);
-              out.heute10 = await zeile(tod.l - 1, 10, -1); out.heute40 = await zeile(tod.l - 1, 40, -1);
-              out.heuteKante = await zeile(tod.l + 2, mid, -1, 8); out.heuteKante10 = await zeile(tod.l + 2, 10, -1, 8); out.heuteKante40 = await zeile(tod.l + 2, 40, -1, 8);
+              out.kante = await zeile(tp.r - 3, mid, 1, 8);
+              out.kanteT1 = out.y.listeT1 == null ? null : await zeile(tp.r - 3, out.y.listeT1, 1, 8);
+              out.kanteT2 = out.y.listeT2 == null ? null : await zeile(tp.r - 3, out.y.listeT2, 1, 8);
+              await miss("heute", tod.l - 1, mid, -1); await miss("heuteOben", tod.l - 1, out.y.heuteOben, -1);
+              await miss("heuteT1", tod.l - 1, out.y.heuteT1, -1); await miss("heuteT2", tod.l - 1, out.y.heuteT2, -1);
+              out.heuteKante = await zeile(tod.l + 2, mid, -1, 8);
+              out.heuteKanteT1 = out.y.heuteT1 == null ? null : await zeile(tod.l + 2, out.y.heuteT1, -1, 8);
+              out.heuteKanteT2 = out.y.heuteT2 == null ? null : await zeile(tod.l + 2, out.y.heuteT2, -1, 8);
               // innen: Kachelspalte auf Ordner (ohne Lichtschein, weit unter der aktiven Kachel)
               const sp = d.getElementById("spacesToolbar").getBoundingClientRect();
               out.innen = await zeile(Math.round(sp.right), w.innerHeight - 120, 1);
@@ -22439,18 +22471,15 @@ def run_checks(m, version, profile, results):
               return { an: w.__mcSideFloatState?.() == "on" && fp.classList.contains("mc-float-pane"), vor: a3.getComputedStyle(a3.document.getElementById("threadPane"), "::before").content,
                        leiste: a3.getComputedStyle(d.getElementById("unifiedToolbarContainer"), "::after").backgroundSize };""")
             to(900)
-            res.update(m.js(r"""
+            zweit = m.js(r"""
               try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
               await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
                 await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
               await ruhig(400);
-              const zeile = async (x0, y, n = 20) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x0, y, n, 1), 1, "white");
-                const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
-                const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
-                const v = []; for (let i = 0; i < n; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3)); return v; };
+              const out = { y: {} };""" + ZEILEN_JS + r"""
               const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
-                const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { r: Math.round(b.left + r.right), t: Math.round(b.top + r.top), b: Math.round(b.top + r.bottom) }; };
-              const out = {};
+                const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { l: Math.round(b.left + r.left), r: Math.round(b.left + r.right), t: Math.round(b.top + r.top), b: Math.round(b.top + r.bottom) }; };
+              const lage = (x0, dir, n) => { const tb = tbR(); return [freiY(x0, dir, n, Math.round(tb.top + 10)), freiY(x0, dir, n, Math.round(tb.top + 40)), freiY(x0, dir, n, Math.round(tb.bottom - 3))]; };
               // Adressbuch mit gewähltem Kontakt
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
@@ -22461,41 +22490,86 @@ def run_checks(m, version, profile, results):
               const ad = tm.currentTabInfo.browser.contentDocument; ad.getElementById("cards").selectedIndex = 0;
               await bis(() => !ad.getElementById("detailsPane").hidden, "Kontakt gewählt", 4000); await ruhig(600);
               const bp = off(ad.getElementById("booksPane")), cp = off(ad.getElementById("cardsPane")); const y = cp.b - 40;
-              out.abBuecher = await zeile(bp.r, y); out.abBuecherOben = await zeile(bp.r, 49); out.abKontakt = await zeile(cp.r, y);
-              out.abKontakt10 = await zeile(cp.r, 10); out.abKontakt40 = await zeile(cp.r, 40);
-              out.abKante = await zeile(cp.r - 3, y, 8); out.abKante10 = await zeile(cp.r - 3, 10, 8); out.abKante40 = await zeile(cp.r - 3, 40, 8);
+              out.y.abBuecherOben = lage(bp.r, 1, 20)[2]; [out.y.abKontaktT1, out.y.abKontaktT2] = lage(cp.r, 1, 10);
+              await miss("abBuecher", bp.r, y); await miss("abBuecherOben", bp.r, out.y.abBuecherOben); await miss("abKontakt", cp.r, y);
+              await miss("abKontaktT1", cp.r, out.y.abKontaktT1); await miss("abKontaktT2", cp.r, out.y.abKontaktT2);
+              out.abKante = await zeile(cp.r - 3, y, 1, 8);
+              out.abKanteT1 = out.y.abKontaktT1 == null ? null : await zeile(cp.r - 3, out.y.abKontaktT1, 1, 8);
+              out.abKanteT2 = out.y.abKontaktT2 == null ? null : await zeile(cp.r - 3, out.y.abKontaktT2, 1, 8);
               await toCalendar(); w.switchToView("week"); await ruhig(800);
-              const cs = d.getElementById("calSidebar").getBoundingClientRect();
-              out.kalender = await zeile(Math.round(cs.right), Math.round((cs.top + cs.bottom) / 2)); out.kalenderOben = await zeile(Math.round(cs.right), 49);
+              const cs = off(d.getElementById("calSidebar"));
+              out.y.kalenderOben = lage(cs.r, 1, 20)[2];
+              await miss("kalender", cs.r, Math.round((cs.t + cs.b) / 2)); await miss("kalenderOben", cs.r, out.y.kalenderOben);
               w.openPreferencesTab(); await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("pref-category-box")?.getBoundingClientRect().width, "Einstellungen", 6000); await ruhig(1200);
               const pc = off(tm.currentTabInfo.browser.contentDocument.getElementById("pref-category-box"));
-              out.einst = await zeile(pc.r, Math.round((pc.t + pc.b) / 2));
+              await miss("einst", pc.r, Math.round((pc.t + pc.b) / 2));
               await toMail();
-              return out;"""))
+              return out;""")
+            res["y"].update(zweit.pop("y")); res.update(zweit)
+            # Linie Liste/Mail bei 960 px Fensterbreite: in der Toolbar-Zeile wie darunter (ohne Today-Pane, mit ihr ist das
+            # Hauptfenster breiter als 960 px)
+            schmal = m.js(r"""const tpAn = w.TodayPane?.isVisible; if (tpAn) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(600); }
+              await groesse(960, 900); const breit1 = w.outerWidth; let leisteAus = false;
+              if (w.outerWidth > 960 && !w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); leisteAus = true;
+                await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await groesse(960, 900); }
+              const out = { y: {}, breite: [breit1, w.outerWidth] };""" + ZEILEN_JS + r"""
+              const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
+                const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { l: Math.round(b.left + r.left), r: Math.round(b.left + r.right), t: Math.round(b.top + r.top), b: Math.round(b.top + r.bottom) }; };
+              const tb = tbR(); const tp9 = off(tm.currentAbout3Pane.document.getElementById("threadPane"));
+              out.y.schmalT1 = freiY(tp9.r, 1, 10, Math.round(tb.top + 10)); out.y.schmalT2 = freiY(tp9.r, 1, 10, Math.round(tb.top + 40));
+              out.schmal = await zeile(tp9.r - 3, tp9.b - 40, 1, 13);
+              out.schmalT1 = out.y.schmalT1 == null ? null : await zeile(tp9.r - 3, out.y.schmalT1, 1, 13);
+              out.schmalT2 = out.y.schmalT2 == null ? null : await zeile(tp9.r - 3, out.y.schmalT2, 1, 13);
+              if (leisteAus) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+              await groesse(1500, 900); if (tpAn) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(600); }
+              return out;""")
+            res["y"].update(schmal.pop("y")); res.update(schmal)
         finally:
             m.js('Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"); return 1;')
         dk = res["dunkel"]
         # Abstand des ersten Punkts zum Grund 18 px weiter: leiser seit 5.12.2026 (Variante B, Designvorgaben E43,
         # Soll hell 13, dunkel 8, je ±1), Reichweite etwa 8 px: 10 px nach der Kante höchstens 1 Stufe vom Grund
         tief, hoch = (7, 9) if dk else (12, 14)
-        def schatten(v):
-            # v[0] erster Punkt nach der Linie, v[18] Grund: dunkler an der Kante, nach außen stetig heller (±1 Rundung)
-            return (tief <= v[18] - v[0] <= hoch and all(v[i + 1] >= v[i] - 1 for i in range(1, 17)) and abs(v[18] - v[19]) <= 1
-                    and v[18] - v[10] <= 1)
+        def schatten(v, linie, f=1):
+            # v[0] erster Punkt nach der Linie, v[18 f] Grund: dunkler an der Kante, von v[0] an streng stetig heller
+            # (kein Punkt dunkler als sein Vorgänger); der Schatten beginnt direkt an der Linie: hell ist sie dunkler als
+            # v[0] (streng stetig ab der Linie), dunkel hebt sie sich ab (dort teils eine helle Linie, Seitenleiste und Today-Pane)
+            g = 18 * f; l = linie[-1]
+            return (tief <= v[g] - v[0] <= hoch and all(v[i + 1] >= v[i] for i in range(g)) and abs(v[g] - v[-1]) <= 1
+                    and v[g] - v[10 * f] <= 1 and (l != v[0] if dk else l < v[0]))
         def flach(v):
             return max(v[1:12]) - min(v[1:12]) <= 2
         namen = ["seite", "seiteOben", "seiteUnten", "liste", "listeOben", "heute", "heuteOben", "abBuecher", "abBuecherOben", "abKontakt",
                  "kalender", "kalenderOben", "einst"]
-        bad = [n for n in namen if not schatten(res[n])]
-        # Toolbar-Zeile: dieselben Werte wie darunter (erste 10 Punkte nach der Linie)
-        oben = [f"{k}{h}" for k in ("liste", "heute", "abKontakt") for h in (10, 40)]
+        bad = [f"{n}: keine Lücke zwischen den Knöpfen" for n in res["y"] if res["y"][n] is None]
+        for n in namen:
+            if res[n] is None:
+                continue
+            if not schatten(res[n], res[n + "L"]):
+                bad.append(f"{n} Linie {res[n + 'L']} {res[n]}")
+            if not schatten(res[n + "2"], res[n + "2L"], 2):
+                bad.append(f"{n} Faktor 2 Linie {res[n + '2L']} {res[n + '2']}")
+        # oben wie unten: Seitenleiste, Liste, Today-Pane, Bücher, Kalender (ganze Zeile, je Punkt höchstens 2 Stufen)
+        for o, u in (("seiteOben", "seite"), ("seiteUnten", "seite"), ("listeOben", "liste"), ("heuteOben", "heute"),
+                     ("abBuecherOben", "abBuecher"), ("kalenderOben", "kalender")):
+            for s in ("", "2"):
+                if res[o] is not None and max(abs(a - b) for a, b in zip(res[o + s], res[u + s])) > 2:
+                    bad.append(f"{o}{s} {res[o + s]} statt wie {u}{s} {res[u + s]}")
+        # Toolbar-Zeile: dieselben Werte wie darunter (erste 10 Punkte nach der Linie, samt Linie)
+        oben = [f"{k}{h}" for k in ("liste", "heute", "abKontakt") for h in ("T1", "T2")]
         for n in oben:
-            unten = res[n[:-2]]
-            if max(abs(a - b) for a, b in zip(res[n][:10], unten[:10])) > 2:
-                bad.append(f"{n} {res[n][:10]} statt wie unten {unten[:10]}")
-        for n in ("kante10", "kante40", "abKante10", "abKante40", "heuteKante10", "heuteKante40"):
-            if max(abs(a - b) for a, b in zip(res[n], res[n[:-2]])) > 2:
+            if res[n] is None:
+                continue
+            for s, k in (("", 10), ("2", 20)):
+                a, b = res[n + s + "L"] + res[n + s][:k], res[n[:-2] + s + "L"] + res[n[:-2] + s][:k]
+                if max(abs(x - y) for x, y in zip(a, b)) > 2:
+                    bad.append(f"{n}{s} {a} statt wie unten {b}")
+        for n in ("kanteT1", "kanteT2", "abKanteT1", "abKanteT2", "heuteKanteT1", "heuteKanteT2", "schmalT1", "schmalT2"):
+            if res[n] is not None and max(abs(a - b) for a, b in zip(res[n], res[n[:-2]])) > 2:
                 bad.append(f"{n} {res[n]} statt wie unten {res[n[:-2]]}")
+        if res["breite"][-1] > 961:
+            bad.append(f"960 px Fensterbreite nicht erreicht: {res['breite']}")
         # innen leiser als außen: an der Kachelspalte höchstens eine leise Stufe, deutlich schwächer als an der Kante
         innen = max(res["innen"][1:6]) - min(res["innen"][1:6]); aussen = res["seite"][18] - res["seite"][0]
         # (Abstand mindestens 3 Stufen: mit den leiseren Kanten seit 5.12.2026 misst außen dunkel nur noch 8, innen 3)
@@ -22506,7 +22580,11 @@ def run_checks(m, version, profile, results):
         sw = res["schwebend"]
         if not sw["an"] or sw["vor"] != "none" or not sw["leiste"].endswith("0px 100%"):
             bad.append(f"schwebend {sw}")
-        return not bad, f"{bad}; " + ", ".join(f"{k}={res[k]}" for k in namen + oben + ["kante", "kante10", "kante40", "abKante", "abKante10", "abKante40", "heuteKante", "heuteKante10", "heuteKante40", "innen", "ausLeiste"])
+        zeig = [k for k in namen + oben if res[k] is not None]
+        return not bad, (f"{bad}; Breite schmal {res['breite']}; Höhen {res['y']}; " + ", ".join(f"{k}=L{res[k + 'L']}{res[k]}" for k in zeig)
+                         + "; Faktor 2: " + ", ".join(f"{k}=L{res[k + '2L']}{res[k + '2']}" for k in zeig) + "; "
+                         + ", ".join(f"{k}={res[k]}" for k in ("kante", "kanteT1", "kanteT2", "abKante", "abKanteT1", "abKanteT2", "heuteKante",
+                                                                "heuteKanteT1", "heuteKanteT2", "schmal", "schmalT1", "schmalT2", "innen", "ausLeiste")))
     check("Fenster: Kanten zwischen Bereichen mit leisem Schatten des höheren Bereichs (Seitenleiste, Mailliste auf Mail, Today-Pane und Kontaktliste auf Kontakt bis ganz oben durch die Toolbar-Zeile, Linie Mailliste/Mail und Kontaktliste/Kontakt oben wie unten, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
 
     def float_rim_even():

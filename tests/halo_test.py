@@ -36605,6 +36605,13 @@ Neu
         colored = ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton"]
         out, shots = {}, {}
         before = m.js("return tm.tabInfo.length;")
+        # feste Startgröße 1300×800 (die Kacheln liegen dort auf Bruchteil-Pixeln) im aktiven Fenster, am Ende die vorige Größe
+        # zurück. (Im Gesamtlauf war das Hauptfenster nach den Vorgängern oft nicht aktiv: Thunderbird blendet die Kacheln im
+        # inaktiven Fenster auf 70 % ab (--spaces-button-opacity, wie macOS), alle Kachelwerte fielen auf rund ⅔ und der Rand
+        # der grauen Kachel unter 3; allein im frischen, aktiven Fenster grün. designer 15.12.2026)
+        alt = m.js("""const a = [w.outerWidth, w.outerHeight]; await groesse(1300, 800, 800);
+          if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 3000); }
+          await bis(() => getComputedStyle(d.getElementById("mailButton")).opacity == "1", "Kacheln voll sichtbar", 3000); return a;""")
         def go(tile, key):
             out[key] = m.js(f"""d.getElementById("{tile}").click();
               await bis(() => d.getElementById("{tile}").classList.contains("current"), "Bereich {tile}", 5000);
@@ -36639,7 +36646,7 @@ Neu
             m.js(f"""Services.prefs.clearUserPref("{P}"); await toMail(); if (w.gSpacesToolbar.isHidden) {{ d.getElementById("spacesPinnedButton").click();
               await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }}
               while (tm.tabInfo.length > {before}) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
-              await toMail(); return 1;""")
+              await groesse({alt[0]}, {alt[1]}, 800); await toMail(); return 1;""")
         save_shots(shots, "b6", dark)
         def lab(p):
             f = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
@@ -36717,7 +36724,7 @@ Neu
                 rand = de(t["rim"], t["bg"])
                 aussen = de(t["out"], t["bg"])
                 ts, to_ = tint(t["rim"], t["bg"], t["c"]), tint(t["rimTop"], t["bg"], t["c"])
-                werte.setdefault("h8", {}).setdefault(t["id"], (round(rand, 1), round(max(leer), 2), round(bunt, 2), round(aussen, 2),
+                werte.setdefault("h8", {}).setdefault(t["id"] + ("-niedrig" if k.endswith("-niedrig") else ""), (round(rand, 1), round(max(leer), 2), round(bunt, 2), round(aussen, 2),
                                                                  round(to_ / ts, 2) if ts else None))
                 if bunt >= 1:
                     bad.append(f"{k}/{t['id']}: Fläche nicht leer ({round(max(leer), 2)}, bunt {round(bunt, 2)})")

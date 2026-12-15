@@ -352,3 +352,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 15.12.2026, direkt in neon): „S-Leeren-Nachlauf: Ändere tests/sitzungen-leeren.sh so: Wurde eine Sitzung im Fenster 00:00 bis 01:15 nicht geleert, versucht das Skript es direkt nach dem Ende des Nachtlaufs erneut, dann alle 30 Minuten bis spätestens 09:00. Alle Sicherungen bleiben, mit einer Ausnahme: ‚Warten auf die CI‘ hält nur noch die Sitzung auf, die selbst wartet, nicht alle. Gelingt das Leeren bis 09:00 nicht, kommt eine Zeile mit Grund in den Morgenbrief. Bau heute mit Sonnet, Logik-Test mit Gegenprobe, danach Kopie nach ~/.config mit Sicherung und gelesenem Diff. Das ersetzt meinen Satz vom 12.12. ‚andere Uhrzeiten gibt es nicht‘.“
 - **Umsetzung:** Zweig `pruef/leeren-nachlauf-20261215` (Sonnet), Kopie nach `~/.config/halo-spaces/sitzungen-leeren.sh` mit Sicherung und gelesenem Diff durch neon (ausdrückliche Erlaubnis im selben Satz).
+
+## 15.12.2026: RJAZU vorgezogen, überschneidende Mail-Einträge gemeinsam
+
+- **Wortlaut** (Maintainer 15.12.2026 abends, über den director): „ja und mit den überschneidenden einträgen gemeinsam abarbeiten“.
+- **Inhalt** (Deutung des directors): RJAZU (Mail: Leseansicht, Konversation ohne Karten), ObYME (16 px Rand) und Nwzeo (Lesefenster-Knöpfe auf der Ampel-Linie) baut ein Opus-Agent in einem Worktree, ein Commit je Eintrag; Vorzug des Maintainers für RJAZU.

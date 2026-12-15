@@ -23,7 +23,7 @@ pruefe() {   # <Name> <Ausgabe> <Muster …> (mit „!“ vorne: darf nicht vork
   done
   print -r -- "OK      $name"
 }
-FN=$(sed -n '/^macvorab_faellig() {/,/^}/p;/^macvorab_entscheiden() {/,/^}/p;/^macvorab_zustand() {/,/^}/p;/^macvorab_schritt() {/,/^}/p' $SKRIPT)
+FN=$(sed -n '/^macvorab_faellig() {/,/^}/p;/^macvorab_entscheiden() {/,/^}/p;/^macvorab_zustand() {/,/^}/p;/^macvorab_schritt() {/,/^}/p;/^macvorab_mac_gestartet() /p;/^macvorab_jobs() {/,/^}/p;/^macvorab_melden() {/,/^}/p;/^macvorab_beleg() {/,/^}/p;/^macvorab_nachpruefen() {/,/^}/p' $SKRIPT)
 [[ -n $FN ]] || { print "FEHLER  Funktionen macvorab_* fehlen in tagesroutine.sh"; exit 1 }
 typeset -A KONF; KONF=(MACVORAB an MACVORAB_BEGINN 11:00 MACVORAB_LETZTER 11:45 MACVORAB_MIN_COMMITS 3)   # Standard-Schwellen
 eval $FN
@@ -53,7 +53,7 @@ cat > $T/bin/gh <<'GH'
 case $1 in
   run) case $2 in
     list) [[ -n $GH_LAUF ]] && print -r -- "$GH_LAUF" ;;
-    view) print -r -- ${GH_MAC:--} ;;
+    view) if [[ "$*" == *@tsv* ]]; then print -r -- "$GH_JOBS"; else print -r -- ${GH_MAC:--}; fi ;;
     rerun) print -r -- "RERUN $*" >> $GH_PROTOKOLL ;;
   esac ;;
 esac
@@ -75,13 +75,13 @@ git -C $R remote add origin $O
 mkdir -p $R/extension; print a > $R/extension/a.js; git -C $R add .; git -C $R commit -qm start; git -C $R tag v1.0.0
 for i in 1 2 3; do print $i >> $R/extension/a.js; git -C $R commit -qam "p$i"; done
 git -C $R push -q origin main
-schritt() {   # <GH_LAUF> <GH_MAC> <Uhrzeit> → Protokoll und Meldungen
-  : > $T/prot
-  ( rahmen; UHR=$3; export GH_PROTOKOLL=$T/prot GH_LAUF=$1 GH_MAC=$2; PATH=$T/bin:$PATH GH_PROTOKOLL=$T/prot GH_LAUF=$1 GH_MAC=$2 REPO=$R TAG=2026-12-15 LOG=/dev/null
+schritt() {   # <GH_LAUF> <GH_MAC> <Uhrzeit> [<Jobs des neuen Versuchs, \n-getrennt>] → Protokoll und Meldungen
+  : > $T/prot; rm -f $T/mac-vorab.log $T/neon.log
+  ( rahmen; UHR=$3; export GH_PROTOKOLL=$T/prot GH_LAUF=$1 GH_MAC=$2 GH_JOBS=$4; MV_WARTEN=0 DIR=$T; an_neon() { print -r -- "NEON $*" >> $T/neon.log }; sleep() { :; }; PATH=$T/bin:$PATH GH_PROTOKOLL=$T/prot GH_LAUF=$1 GH_MAC=$2 REPO=$R TAG=2026-12-15 LOG=/dev/null
     date() { if [[ $1 == +%s ]]; then command date -j -f '%F %H:%M:%S' "2026-12-15 $UHR:00" +%s; else command date "$@"; fi }
     tagrel_info() { print -r -- "INFO $*" }; log() { print -r -- "LOG $*" }
     macvorab_schritt; macvorab_schritt   # zweiter Aufruf: derselbe Stand darf nicht noch einmal starten
-  ); cat $T/prot
+  ); cat $T/prot $T/neon.log 2>/dev/null
 }
 pruefe "Schritt: roter Push-Lauf, 11:10 → ein Neustart" "$(schritt '9 completed failure' skipped 11:10 2>&1)" \
   'RERUN run rerun 9 -R sruf79/halo-spaces --failed' 'INFO Mac-Lauf vorab: Push-Lauf 9 zu .* neu gestartet \(3 Produkt-Commits'
@@ -90,6 +90,18 @@ pruefe "Schritt: 10:30 (zu früh) → kein Neustart" "$(schritt '9 completed fai
 pruefe "Schritt: 12:00 (zu spät) → kein Neustart" "$(schritt '9 completed failure' skipped 12:00 2>&1)" '!RERUN'
 pruefe "Schritt: grüner Mac-Lauf → kein Neustart, Grund im Protokoll" "$(schritt '9 completed success' success 11:10 2>&1)" '!RERUN' 'LOG Mac-Lauf vorab: kein Start für .*grüner Mac-Lauf'
 pruefe "Schritt: kein Push-Lauf → kein Neustart" "$(schritt '' '' 11:10 2>&1)" '!RERUN' 'kein Push-Lauf zum Stand'
+# Beleg nach dem Neustart: Jobs des neuen Versuchs; „mac“ nicht gestartet → Meldung an neon, Zeile für den Morgenbrief, kein weiterer Start
+J=$'linux (esr)\tcompleted\tsuccess\nmac\tqueued\t'
+pruefe "Beleg: mac gestartet (wartet) → keine Meldung, Jobs im Protokoll" "$(schritt '9 completed failure' skipped 11:10 "$J" 2>&1; cat $T/mac-vorab.log 2>/dev/null)" 'RERUN' 'LOG Mac-Lauf vorab: Jobs von Lauf 9: linux \(esr\) completed success; mac queued' '!NEON' '!kein-mac'
+pruefe "Gegenprobe Beleg: Job mac fehlt im neuen Versuch → Meldung an neon und Zeile im Morgenbrief-Protokoll" "$(schritt '9 completed failure' skipped 11:10 $'linux (esr)\tqueued\t' 2>&1; cat $T/mac-vorab.log)" 'NEON Mac-Lauf vorab: Push-Lauf 9 .*Job „mac“ ist im neuen Versuch nicht gestartet \(fehlt\)' 'kein-mac 9 .* fehlt'
+pruefe "Gegenprobe Beleg: Job mac übersprungen → Meldung" "$(schritt '9 completed failure' skipped 11:10 $'linux (esr)\tcompleted\tfailure\nmac\tcompleted\tskipped' 2>&1)" 'NEON .*\(übersprungen\)'
+pruefe "Beleg: nach der Meldung heute kein weiterer Start (nur ein RERUN, nur eine Meldung)" "$(schritt '9 completed failure' skipped 11:10 $'linux (esr)\tqueued\t' 2>&1 | grep -c '^RERUN\|^NEON')" '^2$'
+# später: Lauf fertig, Mac-Job übersprungen → Meldung (nachpruefen)
+np() { rm -f $T/neon.log; ( rahmen; export GH_PROTOKOLL=$T/prot GH_JOBS=$1; PATH=$T/bin:$PATH; DIR=$T; LOG=/dev/null; tagrel_info() { print -r -- "INFO $*" }; log() { :; }; an_neon() { print -r -- "NEON $*" >> $T/neon.log }; MV_OFFEN=(9:abc1234); macvorab_nachpruefen; print -r -- "offen=${#MV_OFFEN}" ); cat $T/neon.log 2>/dev/null }
+pruefe "Nachprüfung: Lauf fertig, mac grün → keine Meldung, nichts mehr offen" "$(np $'linux\tcompleted\tsuccess\nmac\tcompleted\tsuccess')" '!NEON' '^offen=0$'
+pruefe "Nachprüfung: Lauf läuft noch → bleibt offen, keine Meldung" "$(np $'linux\tin_progress\t\nmac\tqueued\t')" '!NEON' '^offen=1$'
+pruefe "Gegenprobe Nachprüfung: Lauf fertig, mac übersprungen → Meldung" "$(np $'linux\tcompleted\tfailure\nmac\tcompleted\tskipped')" 'NEON .*Lauf beendet ohne Mac-Job'
+
 # nur ein Produkt-Commit seit dem Release: unter der Schwelle
 git -C $R tag v1.0.1 HEAD~1
 pruefe "Schritt: nur 1 Produkt-Commit seit dem Release → kein Neustart" "$(schritt '9 completed failure' skipped 11:10 2>&1)" '!RERUN' 'nur 1 Produkt-Commits'

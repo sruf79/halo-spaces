@@ -206,6 +206,11 @@ te=(${(f)"$(HALO_TERMINE=${HALO_TERMINE:-$NACHT/termine.txt} termine_offen $T[TE
 ina=(${(u)${(f)"$(awk -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
   '$3 == "geschlossen" { z = $1 " " substr($2, 1, 5); if (z > s && z <= j) print $4 }' $NACHT/inaktivitaet.log 2>/dev/null)"}})
 (( $#ina )) && INFO+=("GitHub: geschlossen wegen Inaktivität: ${(j:, :)ina}")
+# Mac-Lauf vorab (RAS5Y-Nachbesserung): Zeilen „<Datum> <Zeit> kein-mac <Lauf> <Stand> <Grund>“ aus ~/halo-nacht/mac-vorab.log seit
+# dem letzten Brief (tests/tagesroutine.sh macvorab_melden): der Neustart des Push-Laufs brachte keinen Mac-Job
+mvm=(${(u)${(f)"$(awk -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
+  '$3 == "kein-mac" { z = $1 " " substr($2, 1, 5); if (z > s && z <= j) print "Lauf " $4 " zu " $5 " (" $6 ")" }' $NACHT/mac-vorab.log 2>/dev/null)"}})
+(( $#mvm )) && INFO+=("Mac-Lauf vorab: Neustart ohne Mac-Job, Tag-Release ohne grünen Mac-Lauf unwahrscheinlich: ${(j:; :)mvm}")
 
 # --- 4b. Board nach Release: Zweifelsfälle seit dem letzten Brief (tests/board-nach-release.zsh, Maintainer 18.11.2026):
 # Zeilen „- <Datum> <Zeit> | v<Version> | <id> | <Titel> | <Grund>“, nichts geschlossen, der Maintainer entscheidet

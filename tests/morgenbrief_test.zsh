@@ -663,4 +663,14 @@ pruefe "Gegenprobe Stillstands-Wächter: Marke 10 Minuten alt, keine Meldung" '!
 rm -f $T/nacht/stillstand-waechter.lauf
 lauf $MO $T/sw3.md >/dev/null
 pruefe "Gegenprobe Stillstands-Wächter: ohne Marke (nie gelaufen) keine Meldung" '! grep -q "Stillstands-Wächter" $T/sw3.md'
+# Mac-Lauf vorab (RAS5Y-Nachbesserung): Zeile nur bei einem Eintrag „kein-mac“ im Fenster seit dem letzten Brief
+lauf $MO $T/mv0.md >/dev/null
+pruefe "Gegenprobe Mac-Lauf vorab: ohne mac-vorab.log keine Zeile" '! grep -q "Mac-Lauf vorab" $T/mv0.md'
+print "2026-11-16 02:00:00 kein-mac 9 abc1234 fehlt" > $T/nacht/mac-vorab.log
+lauf $MO $T/mv1.md >/dev/null
+pruefe "Mac-Lauf vorab: Eintrag „kein-mac“ im Fenster → Zeile mit Lauf, Stand und Grund" 'grep -qF -- "- Mac-Lauf vorab: Neustart ohne Mac-Job, Tag-Release ohne grünen Mac-Lauf unwahrscheinlich: Lauf 9 zu abc1234 (fehlt)" $T/mv1.md'
+print "2026-11-01 02:00:00 kein-mac 8 old1234 fehlt" > $T/nacht/mac-vorab.log
+lauf $MO $T/mv2.md >/dev/null
+pruefe "Gegenprobe Mac-Lauf vorab: alter Eintrag vor dem letzten Brief → keine Zeile" '! grep -q "Mac-Lauf vorab" $T/mv2.md'
+rm -f $T/nacht/mac-vorab.log
 exit $FEHLER

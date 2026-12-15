@@ -1201,9 +1201,47 @@ macvorab_zustand() {
   else print "rot $z[1]"; fi
 }
 MV_STARTS=()   # Stände (Kurz-SHA), für die heute schon ein Neustart lief
+MV_GESPERRT=   # 1: ein Neustart brachte keinen Mac-Job, heute kein weiterer Start
+MV_OFFEN=()    # „<Lauf>:<Kurz-SHA>“: neu gestartete Läufe, deren Mac-Job beim Beleg noch nicht entschieden war
+# Beleg nach dem Neustart (RAS5Y-Nachbesserung, director): die Jobs des neuen Versuchs ins Protokoll; ist der Job „mac“ nicht
+# gestartet (fehlt oder übersprungen), Meldung an neon und eine Zeile für den Morgenbrief, heute kein weiterer Start.
+# macvorab_mac_gestartet: Zeilen „<Name><TAB><Status><TAB><Ergebnis>“ auf stdin → 0, wenn „mac“ vorhanden und nicht „skipped“
+macvorab_mac_gestartet() { awk -F'\t' '$1 == "mac" && $3 != "skipped" { ok = 1 } END { exit !ok }' }
+macvorab_jobs() {   # <Lauf-ID> → Zeilen „<Name><TAB><Status><TAB><Ergebnis>“ des neuesten Versuchs
+  gh run view $1 -R sruf79/halo-spaces --json jobs --jq '.jobs[] | [.name, .status, (.conclusion // "")] | @tsv' 2>/dev/null
+}
+macvorab_melden() {   # <Lauf-ID> <Kurz-SHA> <Grund>
+  local t="Mac-Lauf vorab: Push-Lauf $1 zu $2 neu gestartet, aber der Job „mac“ ist im neuen Versuch nicht gestartet ($3); heute kein weiterer Start"
+  MV_GESPERRT=1
+  print -r -- "$(date '+%F %H:%M:%S') kein-mac $1 $2 $3" >> $DIR/mac-vorab.log   # Morgenbrief liest diese Datei
+  tagrel_info "$t"
+  an_neon "$t" tagesroutine >>$LOG 2>&1 || log "Mac-Lauf vorab: Meldung an neon nicht zugestellt"
+}
+macvorab_beleg() {   # <Lauf-ID> <Kurz-SHA>: wartet höchstens 60 s, bis die Jobs des neuen Versuchs sichtbar sind
+  local j i
+  for i in 1 2 3 4 5 6; do
+    j=$(macvorab_jobs $1)
+    [[ -n $j ]] && print -r -- "$j" | grep -q '^mac	' && break
+    sleep ${MV_WARTEN:-10}
+  done
+  log "Mac-Lauf vorab: Jobs von Lauf $1: ${${j//$'\t'/ }//$'\n'/; }"
+  if [[ -z $j ]] || ! print -r -- "$j" | macvorab_mac_gestartet; then macvorab_melden $1 $2 $(print -r -- "$j" | grep -q "^mac" && print übersprungen || print fehlt)
+  else MV_OFFEN+=("$1:$2"); fi   # gestartet oder wartet: später prüfen, ob der Lauf den Mac-Job ausführt
+}
+macvorab_nachpruefen() {   # offene Läufe: ist der Lauf fertig und der Mac-Job übersprungen oder fehlt, melden
+  local e id sha j neu=()
+  for e in $MV_OFFEN; do
+    id=${e%%:*} sha=${e#*:}
+    j=$(macvorab_jobs $id)
+    if print -r -- "$j" | grep -q '	\(queued\|in_progress\|waiting\|pending\)	'; then neu+=($e); continue; fi
+    print -r -- "$j" | macvorab_mac_gestartet || macvorab_melden $id $sha "Lauf beendet ohne Mac-Job"
+  done
+  MV_OFFEN=($neu)
+}
 macvorab_schritt() {
   local f=$(macvorab_faellig $(date +%s) $TAG ${#MV_STARTS}) sha n zs id e
-  [[ $f == jetzt ]] || return 0
+  (( $#MV_OFFEN )) && macvorab_nachpruefen
+  [[ -z $MV_GESPERRT && $f == jetzt ]] || return 0
   git -C $REPO fetch -q origin 2>/dev/null || { log "Mac-Lauf vorab: git fetch gescheitert"; return 0 }
   sha=$(git -C $REPO rev-parse origin/main) || return 0
   (( ${MV_STARTS[(Ie)${sha[1,7]}]} )) && return 0
@@ -1214,6 +1252,7 @@ macvorab_schritt() {
     MV_STARTS+=(${sha[1,7]})
     if gh run rerun $id -R sruf79/halo-spaces --failed >/dev/null 2>&1; then
       tagrel_info "Mac-Lauf vorab: Push-Lauf $id zu ${sha[1,7]} neu gestartet ($n Produkt-Commits seit dem Release, Zustand $zs[1])"
+      macvorab_beleg $id ${sha[1,7]}
     else
       tagrel_info "Mac-Lauf vorab: Neustart von Push-Lauf $id zu ${sha[1,7]} gescheitert (gh run rerun)"
     fi

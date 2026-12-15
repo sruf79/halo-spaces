@@ -196,6 +196,9 @@ def mac_grund(art):
         if J >= e21 or ende > e21: return "Ende ca. %s nach 21:00" % dt.datetime.fromtimestamp(ende, W).strftime("%H:%M")
     if ende > BIS and e.get("S_GRUND") != "nichts_passend": return "Ende ca. %s nach dem nächsten Versuch der Tagesroutine" % dt.datetime.fromtimestamp(ende, W).strftime("%H:%M")
     return None
+# grün wiederholt: ein Ergebnis „success“ (Zeile „ergebnis“, Lauf-ID in Spalte 3) zu einem heute gestarteten Lauf dieses Ziels
+gruen_ids = {r[2] for r in rows if r[1] == "ergebnis" and r[4] == "success"}
+gruen_ziele = {(r[1], r[2]) for r in arbeit if r[5] in gruen_ids}
 def gleiche(art, ziel=None): return [r for r in arbeit if r[1] == art and (ziel is None or r[2] == ziel)]
 def grund(art, ziel):
     if any(r[4] == "fehler" for r in gleiche(art, ziel)): return "heute gescheitert, nicht wiederholt"
@@ -205,6 +208,7 @@ def grund(art, ziel):
     if art == "voll" and ziel.startswith("main@") and ziel in e.get("S_VOLL_FRUEHER", "").split(): return "voller Lauf für diesen Stand von main schon"
     if art == "flackermw" and gleiche(art, ziel): return "Mac/Windows-Wiederholung heute schon"
     if art == "windows" and gleiche(art, ziel): return "Windows-Lauf für diesen Zweig heute schon"
+    if art in ("flacker", "flackermw") and (art, ziel) in gruen_ziele: return "heute schon grün wiederholt"   # Maintainer 15.12.2026
     if art == "flacker":
         if len(gleiche(art, ziel)) >= 3: return "3 Wiederholungen heute"
         if any(min_seit(r[0]) < 20 for r in gleiche(art)): return "ein Linux-Lauf läuft noch (20 Min.)"
@@ -234,6 +238,9 @@ for z in (e.get("S_PRUEF") or "").splitlines():
     t = z.split()
     if len(t) >= 3 and t[0].startswith("pruef/") and t[2] == "success":
         kand.append(("voll", t[0] + "@" + t[1][:7], "offener Prüfzweig"))
+# Reihum statt immer der Erste (belegt 15.12.2026: der erste Kandidat bekam jeden freien 20-Minuten-Platz, die übrigen nie einen Lauf):
+# wer heute weniger Läufe hatte, kommt zuerst (stabil, sonst Reihenfolge der flackern.log)
+fl.sort(key=lambda p: len(gleiche("flacker", p)))
 kand += [("flacker", p, "flackerte zweimal in 7 Tagen") for p in fl]
 kand += [("flackermw", p, "flackerte zweimal in 7 Tagen") for p in fl]
 rel, rsha = e.get("S_RELEASE", ""), e.get("S_RELEASE_SHA", "")

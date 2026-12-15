@@ -257,6 +257,25 @@ export HALO_SA_ZWEIG_SHA= HALO_SA_BELEGT="CI-Lauf auf dem GitHub-Runner"
 lauf $(u "2026-12-10 18:00")
 pruefe "Flacker Mac/Windows: Mac belegt → nicht (nur Linux)" '! grep -q "ziel=mac-windows" $T/gh.log && grep -q "ziel=linux-release" $T/gh.log'
 
+# --- 15.12.2026: grün wiederholte Prüfung nicht nochmals, übrige Flacker-Kandidaten kommen reihum dran ---
+flk_neu() {   # zwei Flacker-Prüfungen: A (letzte Zeile der flackern.log, sonst immer zuerst) und B; A lief heute um 09:00
+  neu 2026-12-10T17:00+01:00 an; export HALO_SA_ZWEIG_SHA=
+  print -rl -- "2026-12-09 17:01:37${TAB}zweimal${TAB}1${TAB}2${TAB}main${TAB}10447ae${TAB}linux${TAB}Pruefung B${TAB}x" \
+    "2026-12-09 17:02:37${TAB}zweimal${TAB}1${TAB}2${TAB}main${TAB}10447ae${TAB}linux${TAB}Pruefung A${TAB}x" > $T/n/flackern.log
+  print -r -- "09:00${TAB}flacker${TAB}Pruefung A${TAB}0${TAB}gestartet${TAB}111${TAB}x" > $T/n/2026-12-10-sparmodus-arbeit.tsv
+}
+flk_neu
+print -r -- "13:00${TAB}ergebnis${TAB}111${TAB}0${TAB}success${TAB}111${TAB}flacker Pruefung A" >> $T/n/2026-12-10-sparmodus-arbeit.tsv
+HALO_JETZT=2026-12-10T18:00+01:00 lauf $(u "2026-12-10 19:00")
+pruefe "Flacker: heute grün wiederholte Prüfung nicht nochmals, der nächste Kandidat kommt dran" '! grep -q "ziel=linux-release -f only=Pruefung..A" $T/gh.log && grep -q "ziel=linux-release -f only=Pruefung..B" $T/gh.log'
+flk_neu   # A lief heute schon (ohne grünes Ergebnis), B noch nie → B zuerst
+HALO_JETZT=2026-12-10T18:00+01:00 lauf $(u "2026-12-10 19:00")
+pruefe "Flacker: wer heute weniger Läufe hatte, kommt zuerst (A schon einmal gelaufen → B)" 'grep -q "ziel=linux-release -f only=Pruefung..B" $T/gh.log && ! grep -q "ziel=linux-release -f only=Pruefung..A" $T/gh.log'
+flk_neu   # Gegenprobe: ohne Lauf heute bleibt A (Reihenfolge der Datei) erster Kandidat
+: > $T/n/2026-12-10-sparmodus-arbeit.tsv
+HALO_JETZT=2026-12-10T18:00+01:00 lauf $(u "2026-12-10 19:00")
+pruefe "Flacker: Gegenprobe ohne Läufe heute → A zuerst" 'grep -q "ziel=linux-release -f only=Pruefung..A" $T/gh.log'
+
 # --- Rundgang D1 (director 7.12.2026, Maintainer 9.12.2026): bei „an“ wirklich, danach nur die 3 neuesten Ordner ---
 # Bau und ui_tour.py ersetzt ein Probeskript (HALO_D1_TOUR): ein Bild und d1-<schema>.json je Schema, eine Abweichung je
 # Schema; FAKE_D1_ROT=<schema> lässt die Aufnahme dieses Schemas scheitern (Abbruch)

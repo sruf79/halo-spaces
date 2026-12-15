@@ -571,6 +571,19 @@ pruefe "Verbrauch: neon selbst und beauftragte Agenten getrennt, Verteilung als 
 sed -i '' 's/2026-11-19/2026-11-18/' $T/n/budget-sperre.json; rm $T/n/budget-sperre.txt
 HALO_LS_VOLLDAMPF= HALO_LS_SOLL= lauf
 pruefe "Tageswechsel: Verbrauch von gestern nicht im Leitstand" '.verbrauch == null'
+# Zustellfehler: nur AN-NEON-FEHLER der letzten 24 Stunden, sonst null
+rm -f $T/n/uebersprungen.log
+HALO_LS_VOLLDAMPF= HALO_LS_SOLL= lauf
+pruefe "Gegenprobe Zustellfehler: ohne uebersprungen.log null" '.zustellfehler == null'
+print "2026-11-19 05:00:00 AN-NEON-FEHLER stillstand-waechter an_neon:17: command not found: claude" > $T/n/uebersprungen.log
+print "2026-11-19 06:00:00 AN-NEON-FEHLER stillstand-waechter an_neon:17: command not found: claude" >> $T/n/uebersprungen.log
+HALO_LS_VOLLDAMPF= HALO_LS_SOLL= lauf
+pruefe "Zustellfehler: zwei Einträge in 24 h → Zahl, Routine, Grund und Zeile" '.zustellfehler.anzahl == 2 and .zustellfehler.routinen == ["stillstand-waechter"] and (.zustellfehler.zeile | startswith("Zustellfehler (24 h): 2 (stillstand-waechter, letzter Grund: an_neon:17: command not found"))'
+print "2026-11-17 05:00:00 AN-NEON-FEHLER alt an_neon:17: command not found: claude" > $T/n/uebersprungen.log
+print "2026-11-19 06:00:00 PUSH-FEHLER andere keine Sitzung" >> $T/n/uebersprungen.log
+HALO_LS_VOLLDAMPF= HALO_LS_SOLL= lauf
+pruefe "Gegenprobe Zustellfehler: älter als 24 h und andere Fehlerart → null" '.zustellfehler == null'
+rm -f $T/n/uebersprungen.log
 if grep -q 'if \[\[ -z \$TROCKEN && -r \$REPO/tests/token-bilanz.py \]\]' $HIER/leitstand-status.zsh; then print "OK      Messung nur im echten Lauf (nicht mit --trocken)"
 else print "FEHLER  Messung nur im echten Lauf"; FEHLER=1; fi
 exit $FEHLER

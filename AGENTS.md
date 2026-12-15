@@ -325,8 +325,7 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   Sitzung; insgesamt höchstens fünf begonnene (Status In Progress, Arbeit noch nicht auf `main`; Todo,
   auch mit „Rest: …“, und Veröffentlichtes, das nur auf Abnahme wartet, zählen nicht; Ausnahmen Regel 0
   und Wünsche des Maintainers). Ist ein erster Teil veröffentlicht, mit Notiz „Rest: …“ zurück auf Todo
-  (Maintainer 2.12.2026). Unfertiges am Ende mit Notiz zurück auf Todo; solange der Schalter der
-  Umbau-Woche (`~/halo-nacht/umbau-woche.txt`) steht, stattdessen „Pausiert“.
+  (Maintainer 2.12.2026). Unfertiges am Ende mit Notiz zurück auf Todo.
 - **Verwandte Einträge nach jedem Release:** neon-board sucht nach jedem Release zu jedem erledigten Eintrag die verwandten
   offenen Einträge (gleicher Fehler, gleiche Stelle, gleiches GitHub-Issue). Ist deren Soll durch die Korrektur nachweislich
   erfüllt, schließt neon-board sie mit Verweis (Done heißt archivieren); sonst Notiz „vermutlich mit <Version> erledigt,

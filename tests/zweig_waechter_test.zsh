@@ -123,7 +123,7 @@ mb() {   # mb <Marke> → Ausgabe von morgenbrief --trocken, Nacht-Ordner $T/mbn
   [[ -r $T/n/zweige-heute.txt ]] && cp $T/n/zweige-heute.txt $T/mbn/zweige-heute.txt
   HOME=$T/mbh HALO_JETZT=2026-12-14T08:30:00+01:00 HALO_MB_BERICHTE=$T/mbb HALO_MB_NACHT=$T/mbn HALO_MB_HANDELN=$T/mbn/handeln.log \
   HALO_MB_HANDELN_SCHREIBEN=$T/mbh/h.log HALO_PAUSEN_DATEI=$T/mbn/p.txt HALO_VOLLDAMPF_DATEI=$T/mbn/v.txt HALO_TAGESROUTINE_CONF=$T/mbn/c.conf \
-  HALO_MB_BOARD=$T/mbn/board.json HALO_MB_RELEASES=$T/mbn/r.json HALO_MB_CI=$T/mbn/ci.json HALO_MB_WINDOWS=keiner HALO_MB_UMBAU=nein \
+  HALO_MB_BOARD=$T/mbn/board.json HALO_MB_RELEASES=$T/mbn/r.json HALO_MB_CI=$T/mbn/ci.json HALO_MB_WINDOWS=keiner \
   HALO_KONTINGENT_WOCHE=40 HALO_KONTINGENT_5H=5 HALO_MB_ZWEIGE_REPO=$T/kein-repo HALO_MB_AUSGABE=$T/mbb/b.md HALO_MB_ANMELDUNG=keine \
   HALO_BNR_ZWEIFEL=$T/x HALO_ABN_FRAGEN=$T/x HALO_ABN_REST=$T/x HALO_AUF_FRAGEN=$T/x HALO_KONTINGENT_JSON=$T/x \
     zsh $MB --trocken 2>&1

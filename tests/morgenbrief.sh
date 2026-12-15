@@ -46,7 +46,7 @@ export HALO_LAUF=morgenbrief
 # (Ordner), HALO_MB_HANDELN (handeln.log zum Lesen), HALO_PAUSEN_DATEI, HALO_TERMINE; HALO_KONTINGENT_WOCHE /
 # HALO_KONTINGENT_5H (Prozent); HALO_MB_RELEASES und HALO_MB_CI (JSON-Dateien wie `gh release list
 # --json tagName,publishedAt` bzw. `gh run list --json databaseId,headSha,status,conclusion,event,createdAt`);
-# HALO_BUDGET_CONF, HALO_MB_UMBAU=ja|nein (statt tests/umbau-woche.sh aktiv), HALO_MB_ZWEIGE_REPO (Repo für die Zweige);
+# HALO_BUDGET_CONF, HALO_MB_ZWEIGE_REPO (Repo für die Zweige);
 # HALO_MB_ZURTEIL/HALO_MB_ZERGEBNIS (zwischen-urteil.txt, zwischen-ergebnis.txt); HALO_MB_WINDOWS=success|failure|cancelled|läuft|keiner (Ergebnis des Jobs „windows“); HALO_MB_BOARD (JSON wie
 # `board.sh export`), HALO_BNR_ZWEIFEL (Zweifel-Liste von board-nach-release.zsh), HALO_ABN_FRAGEN (Fragen der Abnahme), HALO_ABN_REST (Rest-Urteile der Abnahme),HALO_VOLLDAMPF_DATEI, HALO_TAGESROUTINE_CONF; HALO_MB_AUSGABE: im Trockenlauf den Bericht dorthin
 # schreiben (sonst schreibt der Trockenlauf keinen Bericht).
@@ -383,13 +383,10 @@ fi
 # verbraucht/Budget: Nacht = Summe (Ende − Anfang) der Zeile „Kontingent Start … Woche x % … Ende … Woche y %“ der
 # Nachtlauf-Berichte seit dem Wochenbeginn (Di), Tag = Summe (Ende − Anfang) der Abschnitte „## Kontingent“ der
 # Tagesroutine-Berichte; Rest = Woche − Nacht − Tag (Fable, Reserve, Sitzungen). Budgets aus tests/budget.conf
-# (HALO_BUDGET_CONF), Satz Umbau-Woche solange tests/umbau-woche.sh aktiv (Probe: HALO_MB_UMBAU=ja|nein), sonst Alltag.
+# (HALO_BUDGET_CONF), Satz Alltag.
 BUDGET_CONF=${HALO_BUDGET_CONF:-$HIER/budget.conf}
 [[ -r $BUDGET_CONF ]] || BUDGET_CONF=$REPO/tests/budget.conf
-if [[ -n $HALO_MB_UMBAU ]]; then UMBAU=${HALO_MB_UMBAU:#nein}
-else UMBAU=; zsh $REPO/tests/umbau-woche.sh aktiv >/dev/null 2>&1 && UMBAU=ja
-fi
-BUDGET_ZEILE=$(MB_KW=$KW MB_UMBAU=$UMBAU MB_JETZT=$T[JETZT] python3 -X utf8 -I -c '
+BUDGET_ZEILE=$(MB_KW=$KW MB_JETZT=$T[JETZT] python3 -X utf8 -I -c '
 import os, re, sys, datetime as dt
 from zoneinfo import ZoneInfo
 conf, ber = sys.argv[1], sys.argv[2]
@@ -400,8 +397,7 @@ try:
         if m: k[m.group(1)] = int(m.group(2))
 except OSError:
     print("Budget: verbraucht/Budget nicht lesbar (budget.conf fehlt)"); sys.exit()
-satz = "UMBAU" if os.environ.get("MB_UMBAU") else "ALLTAG"
-b = {t: k.get(satz + "_" + t) for t in ("NACHT", "TAG", "FABLE", "SITZUNGEN", "RESERVE")}
+b = {t: k.get("ALLTAG_" + t) for t in ("NACHT", "TAG", "FABLE", "SITZUNGEN", "RESERVE")}
 if None in (b["NACHT"], b["TAG"], b["RESERVE"]):
     print("Budget: verbraucht/Budget nicht lesbar (Schlüssel fehlen in budget.conf)"); sys.exit()
 W = ZoneInfo("Europe/Vienna"); UTC = dt.timezone.utc
@@ -426,7 +422,7 @@ kw = os.environ.get("MB_KW") or ""
 rb = (b["FABLE"] or 0) + (b["SITZUNGEN"] or 0) + b["RESERVE"]
 rname = " und ".join([n for n, w in (("Fable", b["FABLE"]), ("Sitzungen", b["SITZUNGEN"])) if w] + ["Reserve"])
 rest = ("Rest %d/%d (%s)" % (max(0, int(kw) - n - t), rb, rname)) if kw else "Rest ?/%d (%s)" % (rb, rname)
-print("Budget %s: verbraucht/Budget: %s, %s, %s" % ("Umbau-Woche" if satz == "UMBAU" else "Alltag",
+print("Budget Alltag: verbraucht/Budget: %s, %s, %s" % (
       teil("Nacht", nacht, b["NACHT"]), teil("Tag", tag, b["TAG"]), rest))
 ' $BUDGET_CONF $BERICHTE 2>/dev/null)
 INFO+=("${BUDGET_ZEILE:-Budget: verbraucht/Budget nicht berechnet}")

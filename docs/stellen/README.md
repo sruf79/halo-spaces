@@ -72,9 +72,7 @@ Sendeweg, auf einem anderen Weg antworten (`AGENTS.md` „neon erreichen“).
 - Aufwandszeile **(M 11.12.2026 über director: „regel für alle sessions …, wonach diese immer beim anlegen eines eintrags am board (egal ob sie das selbst machen oder via neon-board) gleich eine einschätzung mit abgeben müssen“)**: Jeder neue Board-Eintrag trägt die Pflichtzeile `Aufwand: <1–10> · Modell: Sonnet|Opus`, abgegeben von der veranlassenden Sitzung, nicht von neon-board; spätere wesentliche Ergänzungen passen sie an (`docs/board.md`).
 - Erst die zuständige Sitzung fragen, dann den director, zuletzt den Maintainer, und dann gesammelt (Sammelfrage bzw.
   Morgenbrief) **(D, aus M 20.11. „Sessions selbst fragen“)**.
-- Umbau-Woche: Solange der Schalter `~/halo-nacht/umbau-woche.txt` steht (`tests/umbau-woche.sh`), gilt für Unfertiges
-  „Pausiert“ und gelten die Regeln der Woche. Endet der Schalter mit der Entscheidung des Maintainers, gilt wieder
-  „zurück auf Todo mit Notiz“; „Pausiert“ setzt der director zurück auf In Progress **(M 20.11.)**.
+- Unfertiges geht am Ende mit Notiz zurück auf Todo; „Pausiert“ (Status der Umbau-Woche) setzt der director zurück auf In Progress **(M 20.11.)**.
 
 ## Wer darf wen beauftragen (M 25.11., Matrix aus `2026-11-25-modelle.md` 6c)
 

@@ -74,7 +74,7 @@ lauf() {
   HALO_KONTINGENT_JSON=$T/kein-kontingent.json HALO_TAGESROUTINE_CONF=$T/leer.conf \
   HALO_MB_RELEASES=$T/rel.json HALO_MB_CI=$T/ci.json HALO_MB_WINDOWS=${HALO_MB_WINDOWS:-failure} HALO_MB_BOARD=$T/board.json \
   HALO_KONTINGENT_WOCHE=${HALO_KONTINGENT_WOCHE:-40} HALO_KONTINGENT_5H=5 HALO_MB_AUSGABE=$2 \
-  HALO_MB_ZWEIGE_REPO=${HALO_MB_ZWEIGE_REPO:-$T/kein-repo} HALO_MB_UMBAU=${HALO_MB_UMBAU:-nein} \
+  HALO_MB_ZWEIGE_REPO=${HALO_MB_ZWEIGE_REPO:-$T/kein-repo} \
     zsh $SKRIPT --trocken 2>&1
 }
 MO=2026-11-16T08:30:00+01:00   # Montag; Reset Di 10.11. 00:00 UTC → Soll 90 %
@@ -256,13 +256,11 @@ print "# Nachtlauf 2026-11-11\n\nKurz: x\n\n- Zeitbudget 01:30–06:30. Kontinge
 print "# Tagesroutine 2026-11-12\n\nKurz: x\n\n## Kontingent\n\n- Anfang: Woche 20 % (Soll 19.0 %)\n- Ende: Woche 23 % (Soll 25.6 %)\n" > $T/berichte/2026-11-12-tagesroutine.md
 A=$(lauf $MO $T/bu.md)
 pruefe "Budget Alltag: Nacht, Tag, Sitzungen und Reserve aus budget.conf (Maintainer 8.12.2026), verbraucht aus den Berichten" 'grep -qF -- "- Budget Alltag: verbraucht/Budget: Nacht 4/28 (1 von 7 gelesen), Tag 3/7 (1 von 6 gelesen), Rest 33/64 (Sitzungen und Reserve)" $T/bu.md'
-A=$(HALO_MB_UMBAU=ja lauf $MO $T/bu2.md)
-pruefe "Budget Umbau-Woche: Nacht 25, Tag 50, Fable und Reserve 25" 'grep -qF -- "- Budget Umbau-Woche: verbraucht/Budget: Nacht 4/25 (1 von 7 gelesen), Tag 3/50 (1 von 6 gelesen), Rest 33/25 (Fable und Reserve)" $T/bu2.md'
 print "ALLTAG_NACHT=50" > $T/budget-halb.conf
 A=$(HALO_BUDGET_CONF=$T/budget-halb.conf lauf $MO $T/bu3.md)
 pruefe "Budget: fehlende Schlüssel melden statt raten" 'grep -qF -- "- Budget: verbraucht/Budget nicht lesbar (Schlüssel fehlen in budget.conf)" $T/bu3.md'
 rm -f $T/berichte/2026-11-11-nachtlauf.md $T/berichte/2026-11-12-tagesroutine.md
-pruefe "budget.conf: Werte der Entscheidungen (Umbau 25/50/10/15, Alltag 28/7/63/1 seit 15.12.2026)" '[[ $(grep -E "^(UMBAU|ALLTAG)_" $HIER/budget.conf | tr "\n" " ") == "UMBAU_NACHT=25 UMBAU_TAG=50 UMBAU_FABLE=10 UMBAU_RESERVE=15 ALLTAG_NACHT=28 ALLTAG_TAG=7 ALLTAG_FABLE=0 ALLTAG_SITZUNGEN=63 ALLTAG_RESERVE=1 " ]]'
+pruefe "budget.conf: Werte der Entscheidungen (Alltag 28/7/63/1 seit 15.12.2026)" '[[ $(grep -E "^ALLTAG_" $HIER/budget.conf | tr "\n" " ") == "ALLTAG_NACHT=28 ALLTAG_TAG=7 ALLTAG_FABLE=0 ALLTAG_SITZUNGEN=63 ALLTAG_RESERVE=1 " ]]'
 # Zweige: Probe-Repo mit origin/main; gezählt nur pruef/a (eigene Änderung) und pruef/rot-k2 (Verursacher plus
 # Fix-Commit), nicht pruef/b (Änderung schon in main, per cherry-pick), pruef/diag-x (Diagnose), pruef/leer (ohne
 # eigenen Commit), pruef/alt (letzter Commit 10 Tage alt), pruef/rot-k1 (Verursacher, Reverts und Diagnose,
@@ -577,7 +575,7 @@ echt() {
   HALO_PAUSEN_DATEI=$T/keine-pausen.txt HALO_VOLLDAMPF_DATEI=$T/kein-volldampf.txt HALO_VOLLDAMPF_BEENDET=$T/vd-beendet.txt \
   HALO_WOCHENANKER=$T/echt-anker.txt HALO_KONTINGENT_JSON=$T/kontingent-echt.json HALO_TAGESROUTINE_CONF=$T/leer.conf \
   HALO_MB_RELEASES=$T/rel.json HALO_MB_CI=$T/ci.json HALO_MB_WINDOWS=success HALO_MB_BOARD=$T/board.json \
-  HALO_MB_ZWEIGE_REPO=$T/kein-repo HALO_MB_UMBAU=nein HALO_TERMINE=$T/echt-nacht/termine.txt \
+  HALO_MB_ZWEIGE_REPO=$T/kein-repo HALO_TERMINE=$T/echt-nacht/termine.txt \
   HALO_MB_WERKZEUG=$T/echt-nacht/werkzeug-stand.tsv HALO_ROT_ZAEHLER=$T/echt-nacht/rot-zaehler.txt \
     zsh $SKRIPT 2>&1
 }

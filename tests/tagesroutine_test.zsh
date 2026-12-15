@@ -489,9 +489,8 @@ FPR=$T/fp-repo FPN=$T/fp-nacht; mkdir -p $FPN
 git init -q $FPR && git -C $FPR -c user.name=t -c user.email=t@t commit -q --allow-empty -m eins \
   && git -C $FPR update-ref refs/remotes/origin/main HEAD
 print -lr -- "# Häufung 2026-11-29" "" "Erzeugt 2026-11-29 09:01 von tests/haeufung.py aus 97 offenen Einträgen" "## G1: 3 Einträge" > $FPN/2026-11-29-haeufung.md
-print -r -- "umbau 2026-11-23 2026-12-01" > $FPN/umbau-woche.txt
 print -r -- "PVTI_a	erledigt" > $FPN/2026-11-29-tagesroutine-erledigt.txt
-fp() { HALO_NACHT_DIR=$FPN HALO_TAG=2026-11-29 HALO_UMBAU_DATEI=$FPN/umbau-woche.txt HALO_UMBAU_LOCKERUNG=$FPN/umbau-lockerung.txt \
+fp() { HALO_NACHT_DIR=$FPN HALO_TAG=2026-11-29 \
   zsh $SKRIPT --fingerabdruck $FPR 2>&1 }
 FP1=$(fp)
 setopt extendedglob
@@ -505,13 +504,6 @@ gleich_oder "Fingerabdruck: Erzeugungszeit der Häufung zählt nicht" gleich "$(
 sed -i '' 's/97 offenen/96 offenen/' $FPN/2026-11-29-haeufung.md
 gleich_oder "Fingerabdruck: geänderte Häufung zählt" anders "$(fp)"
 sed -i '' 's/96 offenen/97 offenen/' $FPN/2026-11-29-haeufung.md
-print -r -- "lockerung 2026-11-28 2026-12-01" > $FPN/umbau-lockerung.txt
-gleich_oder "Fingerabdruck: Lockerung der Umbau-Woche zählt" anders "$(fp)"
-rm $FPN/umbau-lockerung.txt
-gleich_oder "Fingerabdruck: ohne Lockerung wieder gleich" gleich "$(fp)"
-print -r -- "umbau 2026-11-23 2026-11-30" > $FPN/umbau-woche.txt
-gleich_oder "Fingerabdruck: Schalter der Umbau-Woche zählt" anders "$(fp)"
-print -r -- "umbau 2026-11-23 2026-12-01" > $FPN/umbau-woche.txt
 print -r -- "PVTI_b	zurück" >> $FPN/2026-11-29-tagesroutine-erledigt.txt
 gleich_oder "Fingerabdruck: Liste „heute erledigt“ zählt" anders "$(fp)"
 print -r -- "PVTI_a	erledigt" > $FPN/2026-11-29-tagesroutine-erledigt.txt

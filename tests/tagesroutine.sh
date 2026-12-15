@@ -698,20 +698,15 @@ nach_plan() {   # <geplante Einträge> <davon erledigt> <Zähler bisher> <jetzt>
 # Spiel, weil das Warten erst bis zu 2 Minuten nach der vollen Stunde endet). Die Regel vom 14.11. („leerer Plan ist
 # kein Ende“) bleibt: es wird nur nicht doppelt geplant.
 # plan_fingerabdruck: Häufung (~/halo-nacht/<datum>-haeufung.md ohne die Erzeugungszeit), Stand von origin/main (vorher
-# git fetch durch den Aufrufer), Inhalt des Schalters der Umbau-Woche (HALO_UMBAU_DATEI) und der Lockerung
-# (HALO_UMBAU_LOCKERUNG, wie tests/umbau-woche.py), Liste „heute erledigt“. Ausgabe: Prüfsumme (16 Zeichen).
+# git fetch durch den Aufrufer), Liste „heute erledigt“. Ausgabe: Prüfsumme (16 Zeichen).
 AUSLASSEN_MAX_S=$(( 4*3600 - 300 ))
 plan_fingerabdruck() {
-  local umbau=${HALO_UMBAU_DATEI:-$DIR/umbau-woche.txt}
-  local lockerung=${HALO_UMBAU_LOCKERUNG:-${umbau:h}/umbau-lockerung.txt}
   {
     print -r -- "Häufung:"
     if [[ -r $DIR/$TAG-haeufung.md ]]; then
       sed -E '/^Erzeugt /s/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}//' $DIR/$TAG-haeufung.md
     else print -r -- "(fehlt)"; fi
     print -r -- "origin/main: $(git -C $REPO rev-parse -q --verify refs/remotes/origin/main 2>/dev/null || print '(fehlt)')"
-    print -r -- "Umbau-Woche:"; cat $umbau 2>/dev/null || print -r -- "(fehlt)"
-    print -r -- "Lockerung:"; cat $lockerung 2>/dev/null || print -r -- "(fehlt)"
     print -r -- "erledigt:"; cat $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null || print -r -- "(fehlt)"
   } | shasum -a 256 | cut -c1-16
 }
@@ -742,7 +737,7 @@ print(int(j.timestamp()), int(j.replace(hour=h,minute=m,second=0).timestamp()))'
   exit 0
 fi
 # Proben zum Auslassen leerer Plan-Runden (tests/tagesroutine_test.zsh), ohne Claude, ohne Fetch, schreiben nichts:
-#   HALO_NACHT_DIR=<Ordner> HALO_TAG=<datum> [HALO_UMBAU_DATEI=… HALO_UMBAU_LOCKERUNG=…] tagesroutine.sh --fingerabdruck <Repo>
+#   HALO_NACHT_DIR=<Ordner> HALO_TAG=<datum> tagesroutine.sh --fingerabdruck <Repo>
 #   [HALO_JETZT=<ISO>] tagesroutine.sh --auslassen <Abdruck alt> <Abdruck neu> <Beginn letzte Runde, Unix-Sek.> <Repo>
 if (( $#TR_PROBE )); then   # Proben zum Tag-Release (tests/tagesroutine_test.zsh), kein Claude, kein Netz, schreiben nichts
   if [[ $TR_PROBE[1] == deuten ]]; then tagrel_deuten "$TR_PROBE[2]"; exit 0; fi
@@ -881,7 +876,7 @@ if [[ -n $TROCKEN ]]; then
     print "              auf den gleichnamigen Prüfzweig, nach main über Zwischen-Release oder Nachtlauf; Bericht ~/halo-berichte/$E[TAG]-tagesroutine.md"
     print "              Plan abgearbeitet: $(nichts_passend_weiter_text);"
     print "              leerer Plan genauso (warten, neu planen, kein Ende); danach Plan-Runde ausgelassen, solange der Fingerabdruck"
-    print "              (Häufung, origin/main, Umbau-Woche, Lockerung, heute erledigt) gleich ist, spätestens nach 4 h wieder echt;"
+    print "              (Häufung, origin/main, heute erledigt) gleich ist, spätestens nach 4 h wieder echt;"
     print "              Ende nur nach $KONF[LETZTER_BEGINN] oder nach 3 Plan-Runden hintereinander mit Einträgen, aber ohne erledigten"
   fi
   exit 0
@@ -1091,11 +1086,8 @@ runde() {   # <Modell> <Prompt> <Ausgabe>
   return $rc
 }
 kopf() {
-  # Umbau-Woche (Freigabe 20.11.2026, tests/umbau-woche.sh, läuft aus dem Checkout): Zeile nur, solange sie gilt
-  UMBAU_ZEILE=$(zsh $REPO/tests/umbau-woche.sh status 2>/dev/null); [[ $? == [04] ]] || UMBAU_ZEILE=
   print -r -- "Heute: $TAG. Protokoll: $LOG. Plan: $PLAN. Jetzt: $(date +%H:%M); kein neuer Eintrag nach $KONF[LETZTER_BEGINN], harte Grenze $KONF[ENDE].
-Kontingent (Skript): $(kontingent_zeile)${UMBAU_ZEILE:+
-Umbau-Woche: $UMBAU_ZEILE (nur P4 und spürbare Nutzer-Bugs, Abschnitt „Umbau-Woche“ des Auftrags)}
+Kontingent (Skript): $(kontingent_zeile)
 Arbeitsordner: $WT (Zweig $PRUEF) – nur hier arbeiten und committen, nie in $REPO auf main; Release unter Tage und Tag-Release nur in $REPO auf main.
 
 $(<$AUFTRAG_DATEI)"
@@ -1881,11 +1873,6 @@ Ergebnisdatei: $ERG (eine Zeile, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-ta
       # Fable-Regel: nur weit unter dem Soll, 5-Stunden-Fenster unter FABLE_5H_MAX, nacheinander, höchstens FABLE_JE_LAUF;
       # im Volldampf ohne Soll-Bedingung, 5-Stunden-Fenster unter FABLE_5H_MAX_VOLLDAMPF, „Fable only“ höchstens FABLE_WOCHE_MAX
       entscheiden
-      # Umbau-Woche (Sammelfrage S0 b, Maintainer 22.11.2026: „mit allen empfehlungen einverstanden“): kein Fable aus der
-      # Tagesroutine, außer nach „Rot bleibt rot“ (rote oder flackernde Prüfung); ohne Woche ändert sich nichts
-      if [[ $E[FABLE] == ja ]] && ! zsh $REPO/tests/umbau-woche.sh fable "$TITEL" $ID 2>/dev/null; then
-        E[FABLE]=nein; log "Umbau-Woche: kein Fable für $ID (S0 b, nur nach „Rot bleibt rot“)"
-      fi
       if [[ $E[FABLE] == ja ]] && (( FABLE_LAEUFE < KONF[FABLE_JE_LAUF] )) && (( $(date +%s) < LETZTER )); then
         FABLE_LAEUFE=$((FABLE_LAEUFE + 1)) N=$((N + 1))
         ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)

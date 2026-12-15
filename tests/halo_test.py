@@ -13229,6 +13229,68 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: Doppelklick zeigt sofort einen vorläufigen Termin im Tag, der Dialog zeigt mit der Spitze darauf; Titel live, Abbrechen entfernt ihn", quick_ghost, results)
 
+    def quick_ghost_allday():
+        # Doppelklick an einem Tag, an dem schon ein Ganztagstermin steht (Board Qe0ls): der vorläufige Termin steht von
+        # Anfang an unter dem Ganztagstermin (Bild für Bild nie darüber, früher an den Anfang der Liste gesetzt, der echte
+        # Termin landete danach darunter), die Spitze des Dialogs zeigt auf ihn; im Monat und in der Ganztags-Zeile der Woche
+        res = m.js(CAL_CHECK_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const c = testCalendar(), out = {}, TITLE = "Halo Ganztag Qe0ls";
+          const addAllDay = async dt => { const s = dt.clone(); s.isDate = true; const en = s.clone(); en.day += 1;
+            const e = new CalEvent(); e.title = TITLE; e.calendar = c; e.startDate = s; e.endDate = en; return c.addItem(e); };
+          // Bild für Bild ab dem Doppelklick: Lage des vorläufigen Termins gegen den Ganztagstermin, am Ende die Spitze
+          const measure = async (cell, start) => {
+            const adBox = () => [...cell.querySelectorAll("calendar-month-day-box-item, calendar-editable-item")].find(b => b.occurrence?.title == TITLE && vis(b));
+            if (!await till(() => adBox(), 4000)) return { allDay: false };
+            await ruhig(400);
+            const frames = []; let run = true;
+            const sample = () => {
+              const gh = cell.querySelector(".mc-qc-ghost"), ad = adBox();
+              if (gh && ad) { const a = gh.getBoundingClientRect(), b = ad.getBoundingClientRect(); frames.push({ top: Math.round(a.top), adBottom: Math.round(b.bottom) }); }
+              if (run) w.requestAnimationFrame(sample);
+            };
+            sample();
+            if (start) {
+              const r = cell.getBoundingClientRect();
+              g.__mcQuickArgs = { w, cell, start, rect: { left: w.mozInnerScreenX + r.left, top: w.mozInnerScreenY + r.top, width: r.width, height: r.height } };
+              Cu.evalInSandbox("enhancer.openQuickCreate(__mcQuickArgs.w, 'event', null, { start: __mcQuickArgs.start, allDay: true, at: { x: __mcQuickArgs.rect.left, y: __mcQuickArgs.rect.top, rect: __mcQuickArgs.rect, cell: __mcQuickArgs.cell } })", g);
+            } else {
+              // echter Doppelklick unten in den leeren Teil des Tags
+              const r = cell.getBoundingClientRect(), x = r.left + r.width / 2, y = r.bottom - 6, tgt = d.elementFromPoint(x, y);
+              const ev = (type, detail) => new w.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: w, button: 0, detail,
+                clientX: x, clientY: y, screenX: w.mozInnerScreenX + x, screenY: w.mozInnerScreenY + y });
+              for (const [type, detail] of [["mousedown", 1], ["mouseup", 1], ["click", 1], ["mousedown", 2], ["mouseup", 2], ["click", 2], ["dblclick", 2]]) tgt.dispatchEvent(ev(type, detail));
+            }
+            const qp = await till(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, 4000);
+            await ruhig(800); run = false;
+            const gh = cell.querySelector(".mc-qc-ghost"), gr = gh?.getBoundingClientRect(), o = qp?.getOuterScreenRect();
+            const tipY = parseFloat(qp?.style.getPropertyValue("--mc-tip-y"));
+            const res = { open: !!qp, n: frames.length, above: frames.filter(f => f.top < f.adBottom - 1).length, first: frames[0], last: frames.at(-1),
+                          tipOff: gr && o ? Math.round(o.y + tipY - (w.mozInnerScreenY + gr.top + gr.height / 2)) : null };
+            await shutPop(qp); await ruhig(300);
+            res.afterCancel = !!cell.querySelector(".mc-qc-ghost");
+            return res;
+          };
+          await toCalendar(); w.switchToView?.("month"); await ruhig(1200);
+          const cells = [...d.querySelectorAll("calendar-month-day-box")].filter(vis);
+          const cell = cells[Math.min(9, cells.length - 1)];
+          if (!cell?.date) return { cell: false };
+          let saved = await addAllDay(cell.date);
+          try { out.month = await measure(cell, null); } finally { await c.deleteItem(saved); }
+          await toWeek(); await ruhig(600);
+          const hc = cols()[3]?.hc;
+          if (hc?.date) {
+            saved = await addAllDay(hc.date);
+            try { out.week = await measure(hc, new Date(hc.date.year, hc.date.month, hc.date.day)); } finally { await c.deleteItem(saved); }
+          }
+          return { cell: true, ...out };""" % ADDON_ID)
+        good = lambda v: (v.get("open") and v.get("n", 0) > 0 and v.get("above") == 0 and v.get("tipOff") is not None and abs(v["tipOff"]) <= 2
+                          and v.get("afterCancel") is False)
+        ok = res.get("cell") and good(res.get("month") or {}) and good(res.get("week") or {})
+        return ok, f"{res}"
+    check("Kalender: Doppelklick an einem Tag mit Ganztagstermin: vorläufiger Termin von Anfang an darunter, Spitze zeigt darauf (Monat und Ganztags-Zeile)", quick_ghost_allday, results)
+
     def quick_footer():
         # Fußzeile des Schnellfensters: „More Options…“ mittig unter den Notizen, darunter Abbrechen und Hinzufügen gleich breit,
         # zusammen bündig mit den Feldern darüber

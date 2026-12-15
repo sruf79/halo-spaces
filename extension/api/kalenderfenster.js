@@ -765,9 +765,19 @@ class EnhancerKalender {
           li.append(time);
         }
         li.style.setProperty("--mc-ghost-color", f.calendar.value ? (cal.manager.getCalendarById(f.calendar.value)?.getProperty("color") || "#8E8E93") : "#8E8E93");
+        // vorläufiger Termin ganztägig: hinter die schon vorhandenen Ganztagstermine des Tags (dorthin, wo Thunderbird
+        // den echten Termin einsortiert), nicht an den Anfang der Liste – sonst stand er zuerst an der Stelle des
+        // Ganztagstermins, der echte Termin danach darunter, und die Spitze des Dialogs zeigte auf die alte Stelle (Board Qe0ls)
+        const afterAllDay = list => {
+          const firstTimed = [...(list?.children || [])].find(x => {
+            const occ = x.firstElementChild?.occurrence;
+            return occ && !(occ.startDate || occ.entryDate)?.isDate;
+          });
+          list?.insertBefore(li, firstTimed || null);
+        };
         if (ghostCell.localName == "calendar-month-day-box") {
           li.classList.add("calendar-month-day-box-list-item");
-          ghostCell.dayList?.prepend(li);
+          afterAllDay(ghostCell.dayList);
         } else if (ghostCell.localName == "calendar-event-column" && start && !f.allDay.checked) {
           // in der Tagesspalte an der Uhrzeit, eine Stunde hoch
           const ppm = ghostCell.pixelsPerMinute || 0.8;
@@ -776,7 +786,7 @@ class EnhancerKalender {
           li.style.height = `${60 * ppm}px`;
           ghostCell.eventsListElement?.append(li);
         } else {
-          ghostCell.eventsListElement?.prepend(li);
+          afterAllDay(ghostCell.eventsListElement);
         }
         if (li.isConnected) {
           panel.__mcGhost = li;

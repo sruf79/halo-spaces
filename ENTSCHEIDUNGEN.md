@@ -329,3 +329,9 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 15.12.2026 ca. 14:20, über den director, zum Bericht `2026-12-15-fable-insights-vergleich.md` Abschnitt 5): „ich folge all deinen Empfehlungen“. Der Regeltext stammt vom director (Auftrag an neon); von neon nicht gegen den Maintainer geprüft.
 - **Regeltext** (Deutung des directors): „Vor jeder Zusage zu einem Release läuft tests/release-unter-tage.sh --pruefen bzw. --tag --vorab. Aussagen darüber, was ein Modus oder Lauf tut oder getan hat, und über Sätze und Bedingungen des Maintainers nur nach Lesen des Tagesberichts, des Skripts oder des Wortlauts, sonst als ‚ungeprüft‘ gekennzeichnet. Fertiges legt der director sofort vor statt eine Uhrzeit zu nennen; braucht es eine Uhrzeit, gibt er im selben Schritt den Termin an neon.“
 - **Umsetzung:** Zeile „Arbeitsweise bei Zusagen und Aussagen“ in `docs/stellen/director.md`. Die CLAUDE.md des directors ist nicht berührt.
+
+## 15.12.2026: Zeitgrenzen der CI angehoben (Windows- und Mac-Testschritte)
+
+- **Wortlaut** (Maintainer 15.12.2026 ca. 17:00, über den director, nach dem Bericht `~/halo-berichte/2026-12-15-windows-dauer.md`, Möglichkeit A: Grenzen anheben): „ja“.
+- **Inhalt** (Deutung des directors): In `.github/workflows/test.yml` die Schritte „Test hell“, „Test dunkel“ (mac) und „Test Windows hell“ von 45 auf 60 Minuten, Job mac von 100 auf 130, Job windows von 60 auf 70 (Summe der Testschritte plus 10 Minuten Vorlauf); Linux, Prüfungen und übrige Zeilen unverändert.
+- **Umsetzung:** Zweig `pruef/test-yml-grenzen-20261215`, Merge nach dem Merge von S4 (ein Push auf main startet sonst die CI mit Mac-Job).

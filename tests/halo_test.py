@@ -22318,6 +22318,16 @@ def run_checks(m, version, profile, results):
                 for (const x of [l + 20, l + Math.round(b / 2), l + b - 20]) {
                   out.s[x] = { oben: oben > 8 ? await spalte(x, oben - 8, 12) : null, unten: unten < w.innerHeight - 8 ? await spalte(x, unten - 4, 12) : null };
                 }
+                // zweite Messung über die ganze Höhe der Leiste (Inhalt verborgen): ein Strich nur innerhalb der Leiste,
+                // tiefer als die 4 Punkte der Stoßstellen-Messung (auf Höhe der Inhaltszeilen), fiele dort nicht auf;
+                // gemeldet werden die Stellen mit mehr als 2 Stufen Sprung von Punkt zu Punkt (y, Grauwerte)
+                out.innen = {};
+                for (const x of [l + 20, l + Math.round(b / 2), l + b - 20]) {
+                  const g = (await spalte(x, oben, unten - oben)).map(c => (c[0] + c[1] + c[2]) / 3);
+                  const spr = [];
+                  for (let i = 0; i < g.length - 1; i++) if (Math.abs(g[i + 1] - g[i]) > 2) spr.push([oben + i, Math.round(g[i]), Math.round(g[i + 1])]);
+                  out.innen[x] = { n: g.length, min: Math.round(Math.min(...g)), max: Math.round(Math.max(...g)), spr: spr.slice(0, 6), zahl: spr.length };
+                }
                 // Angaben zur Lage der Stoßstelle für die Fehlermeldung (Windows 5.12.2026: dunkle Zeile genau unter
                 // der Unterkante): ungerundete Kanten, Statusleiste, was dort liegt, dieselbe Zeile außerhalb der Leiste
                 const bar = d.getElementById("spacesToolbar"), br = bar.getBoundingClientRect(), sb = d.getElementById("status-bar")?.getBoundingClientRect();
@@ -22354,6 +22364,11 @@ def run_checks(m, version, profile, results):
                     vor = h[naht - 6:naht] if wo == "oben" else h[naht:naht + 6]
                     if any(abs(h[i + 1] - h[i]) > 2 for i in range(len(h) - 1)) or max(vor) - min(vor) > 2:
                         bad.append(f"{name} {wo}@{x}")
+            # Strich innerhalb der Leiste: über die ganze Höhe von Punkt zu Punkt höchstens 2 Stufen
+            for x, s in (r.get("innen") or {}).items():
+                zeig[f"{name} innen@{x}"] = f"{s['min']}–{s['max']}"
+                if s["zahl"]:
+                    bad.append(f"{name} innen@{x} {s['zahl']}× {s['spr']}")
         if not zeig:
             return False, f"keine Stoßstelle gefunden: {[(k, r.get('oben'), r.get('unten')) for k, r in res.items()]}"
         return not bad, f"Naht {bad}; {zeig}; Lage {({k: r.get('diag') for k, r in res.items()} if bad else '')}"

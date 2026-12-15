@@ -20,10 +20,18 @@
 # tests/at.halo-spaces.sitzungen-leeren.plist) und entscheidet je Sitzung selbst.
 #
 # Fenster für ALLE Sitzungen: täglich 00:00 bis 01:15 (Wiener Zeit; Maintainer 12.12.2026 auf „Deine 00:00-Regel gilt für
-# alle Sitzungen … ohne Probenächte, gleich scharf?“: „ja“, ENTSCHEIDUNGEN.md). Andere Uhrzeiten gibt es nicht; wer bis 01:15
-# nicht frei war, wird einmal als „übersprungen“ vermerkt (Zeile im Log, keine Meldung: „wenn einmal leeren ausfällt ist es
-# kein problem“). Entfallen sind: letzte Antwort älter als 12 h, Mac mini belegt (CI-Lauf, Testläufe), erst nach dem
-# Nachtlauf des Tages, Zusatzbedingungen am Samstag und Sonntag, die alten Fenster am Vormittag.
+# alle Sitzungen … ohne Probenächte, gleich scharf?“: „ja“, ENTSCHEIDUNGEN.md). Zweites Fenster (Maintainer 15.12.2026,
+# Wortlaut: „Wurde eine Sitzung im Fenster 00:00 bis 01:15 nicht geleert, versucht das Skript es direkt nach dem Ende des
+# Nachtlaufs erneut, dann alle 30 Minuten bis spätestens 09:00. Alle Sicherungen bleiben, mit einer Ausnahme: ‚Warten auf
+# die CI‘ hält nur noch die Sitzung auf, die selbst wartet, nicht alle. Gelingt das Leeren bis 09:00 nicht, kommt eine
+# Zeile mit Grund in den Morgenbrief.“; ersetzt seinen Satz vom 12.12. „andere Uhrzeiten gibt es nicht“): Ist eine Sitzung
+# bis 01:15 nicht geleert, wartet das Skript bis zum Ende des Nachtlaufs (Bericht des Tages da, lauf.lock tot; dazwischen
+# kein Versuch) und versucht es dann mit jedem Lauf (alle 30 Minuten) erneut, nur für heute noch nicht geleerte Sitzungen,
+# bis 09:00 (ab 09:00 Fenster zu). Nur „geleert“ zählt als erledigt, die Marke „ausgelassen“ (erst ab 09:00) sperrt vorher
+# nichts. Gelingt es bis 09:00 nicht, steht einmal „übersprungen <Name> <Grund> (Fenster zu)“ im Protokoll und eine Zeile
+# in ~/halo-nacht/sitzungen-leeren-morgen.txt, die tests/morgenbrief.sh liest (kein Push, kein Eintrag in uebersprungen.log;
+# „wenn einmal leeren ausfällt ist es kein problem“). Entfallen sind: letzte Antwort älter als 12 h, Mac mini belegt
+# (CI-Lauf, Testläufe), Zusatzbedingungen am Samstag und Sonntag, die alten Fenster am Vormittag.
 # Sicherungen je Sitzung (in dieser Reihenfolge, Fable 1.12.2026 B2–B6 und Bedingungen 1–11; jede nicht erfüllte heißt
 # überspringen, nächster Versuch in 30 Minuten, bis das Fenster zu ist):
 # - nicht im Volldampf, keine Testmarke ohne Veröffentlichung; Notfall-Stopp
@@ -33,7 +41,8 @@
 # - nicht mitten in einer Runde: Status „idle“, seit HALO_LEEREN_RUHE Sekunden
 #   (Standard 1200) keine Statusänderung und kein Eintrag im Verlauf oder bei
 #   einem Unteragenten, kein laufender Befehl im ganzen Prozessbaum der Sitzung;
-# - keine abgekoppelte Arbeit (Hintergrundläufe über kurz.sh, Warten auf die CI über ci-warten.sh);
+# - keine abgekoppelte Arbeit (Hintergrundläufe über kurz.sh; Warten auf die CI über ci-warten.sh hält nur die Sitzung auf,
+#   in deren Prozessbaum es läuft, nicht zuzuordnen = hält alle auf);
 # - keine ungespeicherten Änderungen im Arbeitsordner der Sitzung;
 # - kein Board-Eintrag der Sitzung in Arbeit (in-arbeit.tsv);
 # - kein heute offener Termin der Sitzung vor 06:00 Wiener Zeit (termine.txt; spätere Termine halten nicht auf, sie
@@ -151,13 +160,47 @@ schalter_grund() {
   done
 }
 
+# Besitzer der laufenden ci-warten.sh-Prozesse: je Prozess die pid der Sitzung, in deren Prozessbaum er läuft (nächster
+# Vorfahre, der eine lebende Sitzung aus ~/.claude/sessions ist), sonst „-“ (nicht zuzuordnen, z. B. von launchd gestartet).
+# Keine Ausgabe = es wartet keiner. Zum Proben: HALO_LEEREN_CI_BESITZER (Liste, leer = keiner).
+ci_warten_besitzer() {
+  [[ -n ${HALO_LEEREN_CI_BESITZER+x} ]] && { print -r -- ${=HALO_LEEREN_CI_BESITZER}; return }
+  python3 -I - $CLAUDE_DIR/sessions <<'PY'
+import glob, json, os, re, subprocess, sys
+sess = set()
+for f in glob.glob(os.path.join(sys.argv[1], "*.json")):
+    try: sess.add(int(json.load(open(f))["pid"]))
+    except Exception: pass
+try:
+    aus = subprocess.run(["ps", "-axo", "pid=,ppid=,args="], capture_output=True, text=True).stdout
+except Exception:
+    print("-"); sys.exit(0)        # nicht lesbar: nicht zuzuordnen (hält alle auf)
+eltern, args = {}, {}
+for z in aus.splitlines():
+    m = re.match(r"\s*(\d+)\s+(\d+)\s+(.*)", z)
+    if m: eltern[int(m[1])] = int(m[2]); args[int(m[1])] = m[3]
+muster = re.compile(r"^((\S*/)?(z|ba)?sh )?(\S*/)?ci-warten\.sh( |$)")
+for pid, a in args.items():
+    if not muster.match(a): continue
+    p, besitzer = eltern.get(pid), "-"
+    for _ in range(64):
+        if p is None or p <= 1: break
+        if p in sess: besitzer = str(p); break
+        p = eltern.get(p)
+    print(besitzer)
+PY
+}
+
 # Arbeit, die abgekoppelt von jeder Sitzung läuft: Hintergrundläufe über tests/kurz.sh und Warten auf die CI
-# (ci-warten.sh). „Mac mini belegt“ (CI-Lauf auf dem Runner, Testläufe, VM) hält das Leeren seit 12.12.2026 nicht mehr auf
+# (ci-warten.sh; seit 15.12.2026 hält es nur die Sitzung auf, die selbst wartet: abgekoppelt_grund <pid der Sitzung>;
+# ohne pid oder nicht zuzuordnen hält es alle auf). „Mac mini belegt“ (CI-Lauf auf dem Runner, Testläufe, VM) hält das Leeren seit 12.12.2026 nicht mehr auf
 # (Maintainer, Fenster 00:00 bis 01:15 für alle). Leer = frei. Zum Proben: HALO_LEEREN_BELEGT (1 = frei, sonst Grund).
-abgekoppelt_grund() {
+abgekoppelt_grund() {   # <pid der Sitzung>
+  local b
   if [[ -n ${HALO_LEEREN_BELEGT+x} ]]; then [[ $HALO_LEEREN_BELEGT == 1 ]] || print -r -- $HALO_LEEREN_BELEGT; return; fi
   pgrep -f '(^|/)kurz\.sh( |$)|tests/kurz\.sh ' >/dev/null && { print "Hintergrundlauf über kurz.sh"; return }
-  pgrep -f '(^|/)ci-warten\.sh( |$)' >/dev/null && { print "Warten auf die CI (ci-warten.sh)"; return }
+  b=(${=$(ci_warten_besitzer)})
+  (( $#b )) && [[ -z $1 || ${b[(Ie)-]} -gt 0 || ${b[(Ie)$1]} -gt 0 ]] && { print "Warten auf die CI (ci-warten.sh)"; return }
 }
 
 # Grund, warum die Sitzung nicht ruhig ist (leer = ruhig): ruhe_grund <pid> <Kennung> <Status> <Sekunden> <Ordner>
@@ -367,7 +410,7 @@ sitzung_grund() {   # <Name> <Tag>
     grep -qs neon-hook.sh $REPO/.claude/settings.json || { print "SessionStart-Hook fehlt in $REPO/.claude/settings.json"; return }
   fi
   g=$(ruhe_grund $INFO); [[ -n $g ]] && { print -r -- $g; return }
-  g=$(abgekoppelt_grund); [[ -n $g ]] && { print -r -- $g; return }
+  g=$(abgekoppelt_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
   g=$(ordner_grund $INFO[5]); [[ -n $g ]] && { print -r -- $g; return }
   g=$(board_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
   g=$(termin_grund $name $2); [[ -n $g ]] && { print -r -- $g; return }
@@ -462,8 +505,28 @@ leeren_buchen() {
   esac
 }
 
+# Nachtlauf des Tages zu Ende? (Bericht <Tag>-nachtlauf.md da, Sperrdatei lauf.lock tot; so schon vor dem 15.12.2026 belegt)
+nachtlauf_fertig() {   # <Tag>
+  [[ -e $BERICHTE/$1-nachtlauf.md ]] || return 1
+  [[ -e $DIR/lauf.lock ]] && kill -0 $(<$DIR/lauf.lock) 2>/dev/null && return 1
+  return 0
+}
+
+# Zeile für den Morgenbrief (tests/morgenbrief.sh liest sie): je Tag und Sitzung höchstens eine Zeile
+# „<Tag>\t<Name>\t<offen|zu>\t<Grund>“; offen = bisher nicht geleert (Fenster läuft noch), zu = bis 09:00 nicht geleert.
+# Nur scharf; Zeilen älter als 3 Tage fallen weg. morgen_vermerk <Name> <Tag> <offen|zu|geleert> [<Grund>]
+morgen_vermerk() {
+  [[ -z $SCHARF ]] && return
+  local datei=$DIR/sitzungen-leeren-morgen.txt alt grenze
+  grenze=$(date -j -v-3d -f %F $2 +%F 2>/dev/null || date -d "$2 - 3 days" +%F)
+  alt=$(awk -F'\t' -v n=$1 -v t=$2 -v g=$grenze '!($1 == t && $2 == n) && $1 > g' $datei 2>/dev/null)
+  { [[ -n $alt ]] && print -r -- $alt; [[ $3 == geleert ]] || print -r -- "$2"$'\t'"$1"$'\t'"$3"$'\t'"${4//$'\t'/ }"; } > $datei.neu && mv -f $datei.neu $datei
+}
+
 hauptlauf() {
-  local z tag hhmm min name grund marke vor= ende=75   # Fenster 00:00 bis 01:15 (Minuten seit Mitternacht, Ende ausgeschlossen)
+  # Fenster 1: 00:00 bis 01:15 (ende), Fenster 2: nach dem Ende des Nachtlaufs bis 09:00 (schluss); Minuten seit Mitternacht,
+  # Ende ausgeschlossen
+  local z tag hhmm min name grund marke vor= ende=75 schluss=540 inhalt
   z=(${=$(jetzt)}); tag=$z[1]; hhmm=$z[2]; JETZT=($z)
   min=$(( 10#${hhmm%%:*} * 60 + 10#${hhmm##*:} ))
   pause_aktiv sitzungen-leeren >/dev/null && exit 0
@@ -471,19 +534,33 @@ hauptlauf() {
   for name in $SITZUNGEN; do
     marke=$DIR/leeren-$name.heute; [[ -z $SCHARF ]] && marke+=.trocken
     if [[ -r $marke && $(<$marke) == $tag* ]]; then
-      (( min < ende )) && grund_zeile $name übersprungen "heute schon erledigt ($(<$marke))"
-      continue
+      inhalt=$(<$marke)
+      # „ausgelassen“ (Fenster zu) sperrt nichts vor 09:00; sonst zählt jede andere Marke von heute als erledigt
+      if [[ $inhalt != "$tag ausgelassen" || $min -ge $schluss ]]; then
+        (( min < ende )) && grund_zeile $name übersprungen "heute schon erledigt ($inhalt)"
+        continue
+      fi
     fi
     if sitzung_pausiert $name >/dev/null; then (( min < ende )) && grund_zeile $name übersprungen "Pause der Sitzung: $(sitzung_pausiert $name)"; continue; fi   # nach einem Fehler: wartet auf neon
+    if (( min >= ende && min < schluss )) && ! nachtlauf_fertig $tag; then   # zwischen den Fenstern: kein Versuch
+      grund_zeile $name übersprungen "Nachtlauf läuft noch, zweiter Versuch nach seinem Ende (bis 09:00)"
+      morgen_vermerk $name $tag offen "Nachtlauf bis jetzt nicht beendet"
+      continue
+    fi
     grund=$(sitzung_grund $name $tag)
     INFO=(${=$(sitzung_info $name)})
-    if (( min >= ende )); then       # Fenster vorbei: einmal vermerken (nur Zeile im Log, keine Meldung)
-      log "${vor}übersprungen $name ${grund:-Fenster 00:00 bis 01:15 vorbei}"
-      grund_zeile $name übersprungen "${grund:-Fenster 00:00 bis 01:15 vorbei} (Fenster zu)"
+    if (( min >= schluss )); then    # beide Fenster vorbei: einmal vermerken (Zeile im Log und für den Morgenbrief, keine Meldung)
+      log "${vor}übersprungen $name ${grund:-Fenster bis 09:00 vorbei}"
+      grund_zeile $name übersprungen "${grund:-Fenster bis 09:00 vorbei} (Fenster zu)"
+      morgen_vermerk $name $tag zu "${grund:-Fenster bis 09:00 vorbei}"
       print -r -- "$tag ausgelassen" > $marke
       continue
     fi
-    if [[ -n $grund ]]; then grund_zeile $name übersprungen "$grund (nächster Versuch in 30 Minuten)"; continue; fi
+    if [[ -n $grund ]]; then
+      grund_zeile $name übersprungen "$grund (nächster Versuch in 30 Minuten)"
+      (( min >= ende )) && morgen_vermerk $name $tag offen "$grund"
+      continue
+    fi
     if [[ -z $SCHARF ]]; then
       log "TROCKEN würde leeren $name (Gespräch ${INFO[2][1,8]}, ruhig seit $((INFO[4] / 60)) min)${${INFO[6]:#tmux}:+ – läuft noch in der alten Startart, leeren erst nach der Umstellung möglich}"
       grund_zeile $name "würde leeren" "alle Bedingungen erfüllt, ruhig seit $((INFO[4] / 60)) min${${INFO[6]:#tmux}:+, Startart ${INFO[6]} (leeren erst nach der Umstellung möglich)}"
@@ -491,6 +568,7 @@ hauptlauf() {
       continue
     fi
     leeren_buchen $name $marke $tag
+    [[ $(<$marke) == "$tag geleert"* ]] && morgen_vermerk $name $tag geleert
   done
   exit 0
 }

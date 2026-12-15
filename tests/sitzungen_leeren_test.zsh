@@ -79,7 +79,7 @@ pruefe "mitten in einer Runde: wartet" '! getippt'
 neu; sitz orga idle 300
 lauf --scharf
 pruefe "erst kurz ruhig: wartet" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 01:30 2" lauf --scharf
+HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
 pruefe "erst kurz ruhig bis Fensterende: Grund im Protokoll" 'zeile "übersprungen orga erst seit 5 min ruhig"'
 gz() { grep -q -- "$1" $T/n/sitzungen-leeren-gruende.log 2>/dev/null }
 neu; sitz orga idle 300
@@ -103,7 +103,7 @@ pruefe "Unteragent längst fertig: geleert" 'zeile "geleert orga"'
 neu; sitz orga idle 3600; export HALO_LEEREN_BELEGT="Mac mini belegt: CI-Lauf auf dem GitHub-Runner"
 lauf --scharf
 pruefe "abgekoppelte Arbeit (CI, Testlauf, VM, kurz.sh): wartet (B6)" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 01:30 2" lauf --scharf
+HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
 pruefe "abgekoppelte Arbeit: Grund im Protokoll" 'zeile "übersprungen orga Mac mini belegt: CI-Lauf"'
 # Prozessbaum: ein Befehl der Sitzung als Enkel (Shell-Abbild), nicht nur als Kind
 mkdir -p $T/shell-snapshots; print 'sleep 30' > $T/shell-snapshots/probe.sh; print "sh $T/shell-snapshots/probe.sh & wait" > $T/mitte.sh
@@ -117,16 +117,16 @@ kill $BAUM $FREMD 2>/dev/null; pkill -f "$T/shell-snapshots/probe.sh" 2>/dev/nul
 neu; sitz orga idle 3600 ohne-tmux
 lauf --scharf
 pruefe "alte Startart: nichts getippt" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 01:30 2" lauf --scharf
+HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
 pruefe "alte Startart: übersprungen mit Grund" 'zeile "übersprungen orga läuft noch in der alten Startart"'
 neu; sitz orga idle 3600 ohne-tmux
 lauf
 pruefe "alte Startart im Trockenlauf: alle Bedingungen bewertet, Startart vermerkt (B4)" 'zeile "TROCKEN würde leeren orga (Gespräch 11111111, ruhig seit 60 min) – läuft noch in der alten Startart" && ! getippt'
 neu; sitz orga busy 3600 ohne-tmux
-HALO_LEEREN_ZEIT="2026-12-01 01:30 2" lauf
+HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf
 pruefe "alte Startart im Trockenlauf: echter Grund statt nur Startart" 'zeile "TROCKEN übersprungen orga arbeitet gerade"'
 neu
-HALO_LEEREN_ZEIT="2026-12-01 01:30 2" lauf --scharf
+HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
 pruefe "Sitzung läuft nicht: übersprungen mit Grund" 'zeile "übersprungen orga Sitzung läuft nicht"'
 
 neu; export HALO_LEEREN_SITZUNGEN=neon HALO_LEEREN_ZEIT="2026-12-01 00:30 2"; sitz neon idle 3600
@@ -149,7 +149,7 @@ neu; sitz orga idle 3600
 printf '%s\n' "## Offen" "| Di 1.12. 12:00 | Antwort an director |" > $T/orga/stand.md
 lauf --scharf
 pruefe "orga: heute Offenes in stand.md (Abschnitt Offen) hält auf (Bedingung 7)" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 01:30 2" lauf --scharf
+HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
 pruefe "orga: Grund nennt die Merkliste" 'zeile "übersprungen orga Merkliste .*/orga/stand.md nennt heute Offenes: | Di 1.12. 12:00"'
 neu; sitz orga idle 3600
 printf '%s\n' "## Erledigt" "| 1.12. | fertig ohne Wort |" "## Offen" "| 11.12. | später |" "| 01.12. | Stand: 09:00 übergeben |" > $T/orga/stand.md
@@ -186,7 +186,7 @@ neu; sitz orga idle 3600
 print -r -- "volldampf 2000-01-01T00:00+01:00 2999-12-31T00:00+01:00 Probe" > $T/n/volldampf.txt
 lauf --scharf
 pruefe "Volldampf: wartet (Bedingung 2)" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 01:30 2" lauf --scharf
+HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
 pruefe "Volldampf: Grund im Protokoll" 'zeile "übersprungen orga Volldampf aktiv"'
 neu; sitz orga idle 3600; mkdir -p $T/repo/dist; : > $T/repo/dist/release-9.9.9.ok
 git -C $T/repo init -q && git -C $T/repo -c user.name=t -c user.email=t@t commit -q --allow-empty -m probe
@@ -221,7 +221,7 @@ print -r -- "2026-12-01T05:00+01:00	orga	Bericht an director	Probe	offen" > $HAL
 print -r -- "2026-12-01T08:00+01:00	neon	fremder Termin	Probe	offen" >> $HALO_TERMINE
 lauf --scharf
 pruefe "offener Termin der Sitzung heute: wartet (Bedingung 6)" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 01:30 2" lauf --scharf
+HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
 pruefe "offener Termin: Grund im Protokoll" 'zeile "übersprungen orga offener Termin heute: 01.12. 05:00 orga: Bericht an director"'
 neu; sitz orga idle 3600; export HALO_TERMINE=$T/n/termine.txt
 print -r -- "2026-12-01T05:00+01:00	orga	Bericht an director	Probe	erledigt 05:30" > $HALO_TERMINE
@@ -274,7 +274,7 @@ neu; export HALO_LEEREN_SITZUNGEN=director; sitz director idle 3600
 verlauf $VL "mensch:1800:Wie weit ist das?" "antwort:50000:Fertig."
 lauf --scharf
 pruefe "director: Maintainer schrieb vor 30 min, wartet 60 min (Bedingung 8)" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 01:30 2" lauf --scharf
+HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
 pruefe "director: Grund im Protokoll" 'zeile "übersprungen director letzte Nachricht des Maintainers vor 30 min (verlangt 60)"'
 neu; export HALO_LEEREN_SITZUNGEN=director; sitz director idle 3600
 verlauf $VL "mensch:4000:Wie weit ist das?" "peer:600:Nachricht von neon" "antwort:50000:Fertig."
@@ -337,17 +337,43 @@ pruefe "Fenster 00:00: alle sieben Sitzungen werden geleert, ohne Nachtlauf-Beri
 nneu 01:14; alle
 lauf --scharf
 pruefe "Fenster: 01:14 liegt noch im Fenster" 'zeile "geleert orga"'
+# Zweites Fenster (Maintainer 15.12.2026): nach dem Ende des Nachtlaufs bis 09:00 alle 30 Minuten, nur für heute noch nicht
+# geleerte Sitzungen; ab 09:00 Fenster zu. Bericht des Tages = Nachtlauf beendet (lauf.lock tot).
+nachtlauf_da() { : > $T/b/2026-12-02-nachtlauf.md }
+mv_() { cat $T/n/sitzungen-leeren-morgen.txt 2>/dev/null }
 nneu 01:15; alle
 lauf --scharf
-pruefe "Fenster: ab 01:15 nichts mehr, einmal vermerkt ohne Meldung (kein uebersprungen.log, kein an_neon, kein FEHLER)" '! getippt && zeile "übersprungen orga Fenster 00:00 bis 01:15 vorbei" && gz "orga übersprungen Fenster 00:00 bis 01:15 vorbei" && [[ ! -e $T/n/uebersprungen.log ]] && ! grep -q an_neon $T/aus && ! zeile FEHLER'
-nz 02:00; lauf --scharf
-pruefe "Fenster: nach dem Vermerk kein zweiter Versuch am Tag, keine zweite Zeile" '! getippt && (( $(grep -c "übersprungen orga" $T/n/sitzungen-leeren.log) == 1 ))'
-nneu 09:30; alle
+pruefe "2. Fenster: 01:15 bis zum Ende des Nachtlaufs kein Versuch, kein Protokoll, Grund im Grundlog, Zeile offen für den Morgenbrief" '! getippt && [[ ! -s $T/n/sitzungen-leeren.log ]] && gz "orga übersprungen Nachtlauf läuft noch" && [[ $(mv_ | grep -c "2026-12-02.orga.offen") == 1 ]] && [[ ! -e $T/n/uebersprungen.log ]] && ! grep -q an_neon $T/aus && ! zeile FEHLER'
+nneu 01:15; alle; nachtlauf_da; print $$ > $T/n/lauf.lock
 lauf --scharf
-pruefe "Fenster: die alten Zeiten am Vormittag (07:00 bis 09:00, bis 12:00) gibt es nicht mehr" '! getippt'
-nneu 07:30; alle
+pruefe "2. Fenster: Bericht da, aber lauf.lock lebt (Nachtlauf läuft noch): kein Versuch" '! getippt'
+nneu 01:15; alle; nachtlauf_da
 lauf --scharf
-pruefe "Fenster: auch 07:30 leert nicht" '! getippt'
+pruefe "2. Fenster: direkt nach dem Ende des Nachtlaufs werden alle noch nicht geleerten Sitzungen geleert" '(for n in ${=ALLE}; do zeile "geleert $n (" || exit 1; done)'
+nneu 08:30; alle; nachtlauf_da; print -r -- "2026-12-02 ausgelassen" > $T/n/leeren-neon.heute
+lauf --scharf
+pruefe "2. Fenster: die Marke „ausgelassen“ sperrt das zweite Fenster nicht (bis 08:30)" 'zeile "geleert neon ("'
+nneu 08:30; sitz neon idle 3600; nachtlauf_da; print -r -- "2026-12-02 geleert" > $T/n/leeren-neon.heute
+lauf --scharf
+pruefe "2. Fenster: schon geleerte Sitzung wird nicht noch einmal geleert (nur „geleert“ zählt als erledigt)" '! getippt'
+nneu 08:30; sitz neon busy 3600; nachtlauf_da
+lauf --scharf
+pruefe "2. Fenster: 08:30 nicht frei: kein Versuch, nächster in 30 Minuten, Zeile offen mit Grund" '! getippt && gz "neon übersprungen arbeitet gerade.* (nächster Versuch in 30 Minuten)" && [[ ! -s $T/n/sitzungen-leeren.log ]] && mv_ | grep -q "2026-12-02.neon.offen.arbeitet gerade"'
+nz 09:00; lauf --scharf
+pruefe "Fenster zu 09:00: einmal vermerkt (Protokoll, Grundlog, Morgenbrief-Zeile „zu“ mit Grund), nichts getippt, keine Meldung" '! getippt && zeile "übersprungen neon arbeitet gerade" && gz "neon übersprungen arbeitet gerade.* (Fenster zu)" && mv_ | grep -q "2026-12-02.neon.zu.arbeitet gerade" && [[ $(mv_ | grep -c neon) == 1 ]] && [[ ! -e $T/n/uebersprungen.log ]] && ! grep -q an_neon $T/aus && ! zeile FEHLER'
+sitz neon idle 3600; nz 09:30; lauf --scharf
+pruefe "Nach 09:00: kein Versuch mehr, keine zweite Zeile" '! getippt && (( $(grep -c "übersprungen neon" $T/n/sitzungen-leeren.log) == 1 )) && [[ $(mv_ | grep -c neon) == 1 ]]'
+nneu 08:30; sitz neon busy 3600; nachtlauf_da
+nneu 08:30; sitz neon busy 3600; nachtlauf_da
+lauf --scharf; sitz neon idle 3600
+lauf --scharf
+pruefe "2. Fenster: nach „offen“ im nächsten Lauf geleert, Zeile für den Morgenbrief verschwindet" 'zeile "geleert neon (" && ! mv_ | grep -q neon'
+nneu 07:30; alle; nachtlauf_da
+lauf
+pruefe "2. Fenster im Trockenlauf: würde leeren, nichts getippt, keine Morgenbrief-Datei" '! getippt && zeile "TROCKEN würde leeren orga" && [[ ! -e $T/n/sitzungen-leeren-morgen.txt ]]'
+nneu 09:30; alle; nachtlauf_da
+lauf --scharf
+pruefe "Fenster: ab 09:00 leert nichts mehr (auch mit Nachtlauf-Bericht)" '! getippt'
 # Gegenproben zu den entfallenen Bedingungen (alle im Fenster 00:00 bis 01:15 früher ein Grund zu warten)
 nneu 00:00; print $$ > $T/n/lauf.lock; sitz orga idle 3600; export HALO_LEEREN_SITZUNGEN=orga
 lauf --scharf
@@ -475,16 +501,36 @@ pruefe "CLAUDE.md-Vorlagen: der Nachrichtenkopf steht vor „Gespräch mit dem M
 # Stufe 1 (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md): eine andere Sitzung, die nur im Repo arbeitet, hält das Leeren nicht
 # mehr auf; CI auf dem Runner hält weiter auf. abgekoppelt_grund aus dem Skript, belegt() aus lauf-hilfen.zsh, Sitzung,
 # pgrep und lsof als Attrappe (echte Prozesse des Rechners zählen nicht)
-AG=$(sed -n '/^abgekoppelt_grund() {/,/^}/p' $HIER/sitzungen-leeren.sh)
-ag() {   # <pgrep-Treffer oder leer> – Ausgabe von abgekoppelt_grund, „frei“ wenn leer
-  ( unset HALO_LEEREN_BELEGT; LOG=/dev/null REPO=$T/repo; source $HIER/lauf-hilfen.zsh; eval $AG
+AG=$(sed -n '/^abgekoppelt_grund() {/,/^}/p;/^ci_warten_besitzer() {/,/^}/p' $HIER/sitzungen-leeren.sh)
+ag() {   # <pgrep-Treffer oder leer> [<Besitzer der ci-warten-Prozesse, „-“ = nicht zuzuordnen; leer = keiner>] [<pid der Sitzung>]
+  ( unset HALO_LEEREN_BELEGT; LOG=/dev/null REPO=$T/repo CLAUDE_DIR=$T/c; source $HIER/lauf-hilfen.zsh; eval $AG
     aktive_sitzung() { print abcdef12-3456 }; lsof() { return 1 }
     AG_T=$1; pgrep() { [[ -n $AG_T && "$*" == *$AG_T* ]] }
-    g=$(abgekoppelt_grund); print -r -- "${g:-frei}" )
+    export HALO_LEEREN_CI_BESITZER=$2
+    g=$(abgekoppelt_grund $3); print -r -- "${g:-frei}" )
 }
 pruefe "abgekoppelt: andere Sitzung im Repo hält das Leeren nicht auf" '[[ "$(ag "")" == frei ]]'
 pruefe "abgekoppelt: CI auf dem Runner hält das Leeren seit 12.12.2026 nicht mehr auf (Mac mini belegt entfällt)" '[[ "$(ag Runner)" == frei ]]'
-pruefe "abgekoppelt: Hintergrundlauf über kurz.sh und Warten auf die CI halten weiter auf" '[[ "$(ag kurz)" == "Hintergrundlauf über kurz.sh" && "$(ag ci-warten)" == "Warten auf die CI (ci-warten.sh)" ]]'
+pruefe "abgekoppelt: Hintergrundlauf über kurz.sh hält weiter auf" '[[ "$(ag kurz)" == "Hintergrundlauf über kurz.sh" ]]'
+# 15.12.2026: ci-warten.sh hält nur die Sitzung auf, die selbst wartet (pid 100 = diese Sitzung, 200 = eine andere)
+pruefe "ci-warten: wartet die Sitzung selbst, hält es sie auf" '[[ "$(ag "" 100 100)" == "Warten auf die CI (ci-warten.sh)" ]]'
+pruefe "ci-warten: wartet nur eine andere Sitzung, hält es nicht auf (Gegenprobe zu vorher: alle)" '[[ "$(ag "" 200 100)" == frei && "$(ag "" "200 300" 100)" == frei ]]'
+pruefe "ci-warten: eine andere und die eigene Sitzung warten: hält auf" '[[ "$(ag "" "200 100" 100)" == "Warten auf die CI (ci-warten.sh)" ]]'
+pruefe "ci-warten: nicht zuzuordnen (Besitzer „-“) hält wie bisher alle auf" '[[ "$(ag "" "-" 100)" == "Warten auf die CI (ci-warten.sh)" && "$(ag "" "200 -" 100)" == "Warten auf die CI (ci-warten.sh)" ]]'
+pruefe "ci-warten: niemand wartet: frei" '[[ "$(ag "" "" 100)" == frei ]]'
+pruefe "ci-warten: ohne pid der Sitzung hält es konservativ auf" '[[ "$(ag "" 200 "")" == "Warten auf die CI (ci-warten.sh)" ]]'
+# echte Prozesse: Sitzung A (Wrapper) startet ci-warten.sh als Enkel, Sitzung B (dieser Test) wartet nicht
+rm -rf $T/c/sessions; mkdir -p $T/c/sessions
+print 'sleep 30' > $T/ci-warten.sh
+zsh -c "zsh $T/ci-warten.sh HEAD 9; :" & SA=$!
+sleep 1   # Prozesse anlaufen lassen (kurz, kein Warten auf eine Bedingung möglich)
+print -r -- "{\"pid\":$SA,\"name\":\"a\"}" > $T/c/sessions/a.json; print -r -- "{\"pid\":$$,\"name\":\"b\"}" > $T/c/sessions/b.json
+cb() { ( CLAUDE_DIR=$T/c; eval $AG; unset HALO_LEEREN_CI_BESITZER; ci_warten_besitzer ) }
+pruefe "ci-warten (echte Prozesse): Besitzer ist die Sitzung, in deren Prozessbaum es läuft" '[[ "$(cb)" == "$SA" ]]'
+pruefe "ci-warten (echte Prozesse): die andere Sitzung wird nicht aufgehalten, die wartende schon" '[[ "$(ag "" "$(cb)" $$)" == frei && "$(ag "" "$(cb)" $SA)" == "Warten auf die CI (ci-warten.sh)" ]]'
+rm -f $T/c/sessions/a.json $T/c/sessions/b.json
+pruefe "ci-warten (echte Prozesse): Sitzung unbekannt = nicht zuzuordnen (-)" '[[ "$(cb)" == "-" ]]'
+kill $SA 2>/dev/null; pkill -f "$T/ci-warten.sh" 2>/dev/null
 
 pruefe "CLAUDE.md-Vorlagen: alle fünf tragen die neue Fensterregel ohne Zwischentext (Maintainer 11. und 12.12.2026), die alte steht nirgends mehr" '[[ $(grep -c "^Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster" $HIER/mac-remote-control.sh) == 5 ]] && ! grep -q "^Fensterregel: Hat die Sitzung ihr Ergebnis" $HIER/mac-remote-control.sh'
 

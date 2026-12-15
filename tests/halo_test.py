@@ -11532,16 +11532,18 @@ def calendar_checks(m, results):
     check("Termin-Lesefenster: Beschreibung in Systemschrift und lesbar (≥ 4,5:1, auch dunkel)", summary_description, results)
 
     def summary_location_maps():
-        # Lesefenster: Klick auf den Ort öffnet die Karten-App des Systems (macOS maps:, Windows bingmaps:, sonst geo:);
-        # ohne App für das Schema bleibt der Ort Text. Öffnen wird abgefangen (dlg.mcOpenMaps), nichts geht wirklich auf
+        # Lesefenster: Klick auf den Ort öffnet den Standard-Kartendienst des Systems (macOS Karten-App über maps:, Windows
+        # und Linux Google Maps im Browser), der Tooltip nennt ihn; unter macOS ohne App für maps: bleibt der Ort Text.
+        # Öffnen wird abgefangen (dlg.mcOpenMaps), nichts geht wirklich auf
         res = m.js(CAL_CHECK_JS + r"""
           for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          Services.prefs.clearUserPref("extensions.mailcards.maps");
           const c = testCalendar(); const e = new CalEvent(); e.title = "Halo Ortstermin"; e.calendar = c;
           const s = cal.dtz.now(); s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
           e.setProperty("LOCATION", "Musterweg 7, 1010 Wien"); const saved = await c.addItem(e);
           const os = Services.appinfo.OS;
-          const scheme = os == "Darwin" ? "maps" : os == "WINNT" ? "bingmaps" : "geo";
-          const out = { os, app: Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService).externalProtocolHandlerExists(scheme) };
+          const scheme = "maps";
+          const out = { os, app: os != "Darwin" || Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService).externalProtocolHandlerExists(scheme) };
           let dw = null;
           try {
             await toCalendar(); w.openEventDialogForViewing(saved);
@@ -11549,7 +11551,7 @@ def calendar_checks(m, results):
             const cell = await till(() => { const x = dw.document.querySelector(".item-location"); return x && /Musterweg/.test(x.textContent) && x; }, 6000);
             await ruhig(600);
             const link = cell?.querySelector(".mc-map-link");
-            out.text = cell?.textContent; out.link = !!link;
+            out.text = cell?.textContent; out.link = !!link; out.tip = link?.getAttribute("title");
             if (link) {
               dw.mcOpenMaps = url => { out.opened = String(url); };
               link.click(); await ruhig(200);
@@ -11558,7 +11560,7 @@ def calendar_checks(m, results):
             }
             // Öffnen selbst: mit Thunderbirds echten Angaben zum Schema, aber ohne Rückfrage „Open in …“ (nicht über
             // loadURI) und ohne Thunderbirds gespeicherte Wahl zu ändern; nur der Start der App wird abgefangen
-            if (out.app) {
+            if (out.app && os == "Darwin") {
               const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
               const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
               const real = Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService);
@@ -11571,6 +11573,13 @@ def calendar_checks(m, results):
                 loadURI: () => { out.loadURI = true; } };
               Cu.evalInSandbox("openMaps", g)(`${scheme}:?q=Test`, svc);
               out.storedSame = JSON.stringify(stored()) == JSON.stringify(before);
+            } else if (out.app) {
+              // Webdienst: im Standardbrowser über den Protokolldienst (loadURI), ohne Thunderbirds Angaben zum Schema
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+              const svc = { getProtocolHandlerInfo: () => { out.handlerInfo = true; return {}; },
+                loadURI: (u, p) => { out.web = { spec: u.spec, system: !!p?.isSystemPrincipal }; } };
+              Cu.evalInSandbox("openMaps", g)("https://www.google.com/maps/search/?api=1&query=Test", svc);
             }
           } finally {
             if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
@@ -11579,15 +11588,18 @@ def calendar_checks(m, results):
           return out;""")
         if res.get("dialog") is False:
             return False, "Lesefenster nicht offen"
-        want = {"Darwin": "maps://?q=", "WINNT": "bingmaps:?q="}.get(res.get("os"), "geo:0,0?q=") + "Musterweg%207%2C%201010%20Wien"
+        mac = res.get("os") == "Darwin"
+        want = ("maps://?q=" if mac else "https://www.google.com/maps/search/?api=1&query=") + "Musterweg%207%2C%201010%20Wien"
         if not res.get("app"):
             return (not res.get("link") and "Musterweg 7" in (res.get("text") or "")), f"keine Karten-App: {res}"
-        la = res.get("launch") or {}
+        la, web = res.get("launch") or {}, res.get("web") or {}
         ok = (res.get("opened") == want and res.get("cursor") == "pointer" and res.get("color") != res.get("plain")
-              and la.get("system") and la.get("ask") is False and la.get("bc") is None and (la.get("spec") or "").endswith("q=Test")
-              and not res.get("loadURI") and res.get("storedSame"))
+              and res.get("tip") == ("Open in Maps" if mac else "Open in Google Maps")
+              and (la.get("system") and la.get("ask") is False and la.get("bc") is None and (la.get("spec") or "").endswith("q=Test")
+                   and not res.get("loadURI") and res.get("storedSame") if mac
+                   else web.get("spec", "").endswith("query=Test") and web.get("system") and not res.get("handlerInfo")))
         return ok, f"{res}"
-    check("Termin-Lesefenster: Klick auf den Ort öffnet die Karten-App des Systems direkt ohne Rückfrage „Open in …“, Thunderbirds gespeicherte Wahl bleibt", summary_location_maps, results)
+    check("Termin-Lesefenster: Klick auf den Ort öffnet den Standard-Kartendienst (macOS Karten-App direkt ohne Rückfrage „Open in …“, Thunderbirds gespeicherte Wahl bleibt; Windows und Linux Google Maps im Browser), Tooltip nennt ihn", summary_location_maps, results)
 
     def reminder_dialog():
         # Erinnerungen anpassen: Liste ohne native Rahmenzeichnung, mit Haarlinie; Trenner neben den Überschriften fein
@@ -32143,6 +32155,70 @@ Neu
         ok = res.get("steps") == [["uiDensityTouch", 2, "uiDensityTouch"], ["uiDensityCompact", 0, "uiDensityCompact"], ["uiDensityNormal", 1, "uiDensityNormal"]]
         return ok, f"{res}"
     check("Einstellungen → Allgemein: Auswahl der Dichte stellt die gewählte Dichte ein und zeigt sie danach weiter an", pref_density_choice, results)
+
+    def pref_maps_choice():
+        # Einstellungen › Kalender: Gruppe „Maps“ direkt unter „Calendar View“ mit „Open addresses in“; Auswahl je System
+        # (macOS Karten-App, Google Maps, OpenStreetMap; sonst Google Maps, OpenStreetMap), per Suche „addresses“ findbar;
+        # die Wahl gilt sofort für den Ort im Termin-Lesefenster (Adresse und Tooltip). Nichts wird wirklich geöffnet
+        res = m.js(PREFS_OPEN_JS + r"""
+          const P = "extensions.mailcards.maps", out = { os: Services.appinfo.OS };
+          Services.prefs.clearUserPref(P);
+          try {
+            pw.gotoPref("paneCalendar"); await ruhig(800);
+            const card = await bis(() => pd.getElementById("mcPrefMaps"), "Gruppe Maps", 6000);
+            const sel = card.querySelector("select");
+            out.after = card.previousElementSibling?.id;
+            out.legend = card.querySelector("legend")?.textContent;
+            out.label = card.querySelector("label")?.firstChild?.textContent;
+            out.options = [...sel.options].map(o => [o.value, o.textContent]);
+            out.first = sel.value;
+            out.visible = !card.hidden && card.getBoundingClientRect().height > 0;
+            sel.value = "osm"; sel.dispatchEvent(new pw.Event("change", { bubbles: true })); await ruhig(200);
+            out.pref = Services.prefs.getCharPref(P, "");
+            card.dispatchEvent(new pw.FocusEvent("focusin", { bubbles: true }));
+            out.shown = sel.value;
+            const input = pd.getElementById("searchInput");
+            input.value = "addresses"; input.dispatchEvent(new pw.Event("command", { bubbles: true })); input.dispatchEvent(new pw.Event("input", { bubbles: true }));
+            await bis(() => pd.getElementById("sorry-message-query")?.textContent == "addresses", "Suche fertig", 5000); await ruhig(1500);
+            out.found = !card.hidden && !card.classList.contains("visually-hidden") && card.getBoundingClientRect().height > 0;
+            input.value = ""; input.dispatchEvent(new pw.Event("command", { bubbles: true }));
+            tm.closeTab(tm.currentTabInfo); await ruhig(400);
+            return out;
+          } catch (e) {
+            Services.prefs.clearUserPref(P);
+            throw e;
+          }""")
+        # zweiter Teil mit der gewählten Einstellung (OSM): Lesefenster öffnet den Ort dort
+        win = m.js(CAL_CHECK_JS + r"""
+          const out = {};
+          const c = testCalendar(); const e = new CalEvent(); e.title = "Halo Kartenwahl"; e.calendar = c;
+          const s = cal.dtz.now(); s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
+          e.setProperty("LOCATION", "Musterweg 7, 1010 Wien"); const saved = await c.addItem(e);
+          let dw = null;
+          try {
+            await toCalendar(); w.openEventDialogForViewing(saved);
+            dw = await winUrl("calendar-summary-dialog"); if (!dw) return { dialog: false };
+            const link = await till(() => dw.document.querySelector(".item-location .mc-map-link"), 6000);
+            if (link) {
+              dw.mcOpenMaps = url => { out.opened = String(url); };
+              out.tip = link.getAttribute("title");
+              link.click(); await ruhig(200);
+            }
+          } finally {
+            if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
+            try { await c.deleteItem(saved); } catch {}
+            Services.prefs.clearUserPref("extensions.mailcards.maps");
+          }
+          return out;""")
+        mac = res.get("os") == "Darwin"
+        opts = ([["apple", "Maps"]] if mac else []) + [["google", "Google Maps"], ["osm", "OpenStreetMap"]]
+        ok = (res.get("after") == "mcPrefCalendarView" and res.get("legend") == "Maps" and (res.get("label") or "").strip() == "Open addresses in"
+              and res.get("options") == opts and res.get("first") == opts[0][0] and res.get("visible")
+              and res.get("pref") == "osm" and res.get("shown") == "osm" and res.get("found")
+              and win.get("opened") == "https://www.openstreetmap.org/search?query=Musterweg%207%2C%201010%20Wien"
+              and win.get("tip") == "Open in OpenStreetMap")
+        return ok, f"{res} {win}"
+    check("Einstellungen → Kalender: Gruppe „Maps“ unter „Calendar View“ wählt den Kartendienst je System (per Suche findbar), das Termin-Lesefenster öffnet den Ort dort", pref_maps_choice, results)
 
     def pref_tool_toggles(cards):
         # Kästchen der Karten „Files and Display“ und „Calendar View“: schalten wirklich um und zeigen den wirklichen

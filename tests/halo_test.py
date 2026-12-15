@@ -19047,6 +19047,31 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Schnellfenster: ganztägiges Ende vor Beginn, Erinnerung bei Aufgabe", quick_checks, results)
 
+    def quick_alert_menu():
+        # Erinnerungs-Menü wie Apple Kalender (Board RSn_4, Punkt 1): None, At time of event, 5/10/15/30 minutes, 1/2 hours,
+        # 1/2 days before, Trennlinie, Custom…; eine neue Stufe (2 hours before) kommt als Erinnerung 2 Stunden vorher an
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          await toCalendar();
+          enh.openQuickCreate(w, "event");
+          const p = d.getElementById("mcQuickPanel"), f = p.__mc;
+          f.calendar.value = testCalendar().id; f.calendar.dispatchEvent(new w.Event("change"));
+          const menu = [...f.alert.children].map(x => x.localName == "hr" ? "—" : x.value);
+          f.title.value = "Halo Erinnerung zwei Stunden"; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+          f.alert.value = "PT2H"; f.alert.dispatchEvent(new w.Event("change"));
+          f.add.click();
+          let it = null;
+          for (let i = 0; i < 40 && !it; i++) { it = (await items("Halo Erinnerung zwei Stunden"))[0]; if (!it) await wait(100); }
+          await until(() => p.state == "closed", 3000);
+          const out = { menu, alarms: it ? it.getAlarms().map(a => a.offset?.icalString) : null };
+          if (it) try { await testCalendar().deleteItem(it); } catch {}
+          return out;''' % ADDON_ID)
+        ok = (res.get("menu") == ["", "PT0M", "PT5M", "PT10M", "PT15M", "PT30M", "PT1H", "PT2H", "P1D", "P2D", "—", "CUSTOM"]
+              and res.get("alarms") == ["-PT2H"])
+        return ok, f"{res}"
+    check("Schnellfenster: Erinnerungs-Menü None bis 2 days before, Trennlinie, Custom…; 2 hours before kommt an", quick_alert_menu, results)
+
     def quick_text_fields():
         # Schnellfenster: Datum und Uhrzeit wie im Termin-Dialog als Text zum Eintippen (keine Eingabefelder des Systems):
         # Klick ins Datum zeigt den Monatskalender, Klick auf einen Tag übernimmt ihn, das Ende rückt mit (gleiche Dauer);

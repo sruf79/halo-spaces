@@ -34543,8 +34543,11 @@ Neu
     def tile_logo_bigger():
         # Absenderbild (Variante A): Logo, das selbst eine Kachel mit runden Ecken ist (dunkle Kachel mit andersfarbigem
         # Streifen unten, erfunden), kommt so groß in den Kreis, dass die Ecken den Kreisrand berühren (ρ 0,22: ca. 81 %
-        # statt 69 %, ohne breiten weißen Ring). Alles andere bleibt wie bisher: eckige Kachel, Zeichen ohne Fläche,
-        # Scheibe mit Streifen, Foto. Neu zugeschnitten wird über n: 2 → n: 4 (gespeicherte Logos).
+        # statt 69 %, ohne breiten weißen Ring). Runde Logos, die selbst eine Scheibe mit Verlauf oder Bild sind (ρ 0,5),
+        # füllen den Kreis randlos ohne weißen Ring (Maintainer 12.12.2026: „ich dachte wir würden jetzt mit dem neuesten
+        # release die absenderbilder vergrössern sodass der weisse rand geringer ist?“). Alles andere bleibt wie bisher:
+        # eckige Kachel, Zeichen ohne Fläche (durchsichtig und auf Weiß, 69 %), einfarbige Scheibe, Foto. Neu
+        # zugeschnitten wird über n: 2 bzw. n: 4 → n: 5 (gespeicherte Logos).
         res = m.js('''
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
@@ -34553,8 +34556,12 @@ Neu
             const FAELLE = {
               kachel: svg('<defs><clipPath id="c"><rect x="10" y="10" width="80" height="80" rx="17.6"/></clipPath></defs><g clip-path="url(#c)"><rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="78" width="80" height="12" fill="#2a6df4"/></g><circle cx="50" cy="44" r="14" fill="#eee"/>'),
               eckig: svg('<rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="78" width="80" height="12" fill="#2a6df4"/><circle cx="50" cy="44" r="14" fill="#eee"/>'),
-              zeichen: svg('<circle cx="50" cy="50" r="20" fill="#e33"/><rect x="45" y="30" width="10" height="40" fill="#111"/>'),
-              scheibe: svg('<defs><clipPath id="c"><circle cx="50" cy="50" r="40"/></clipPath></defs><g clip-path="url(#c)"><rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="68" width="80" height="22" fill="#2a6df4"/></g>'),
+              zeichen: svg('<rect x="30" y="30" width="40" height="10" fill="#e33"/><rect x="45" y="30" width="10" height="40" fill="#111"/>'),
+              zeichenWeiss: svg('<rect width="100" height="100" fill="#fff"/><rect x="25" y="40" width="50" height="8" fill="#111"/><path d="M28 58 Q50 70 72 58" stroke="#f90" stroke-width="5" fill="none"/>'),
+              scheibeVerlauf: svg('<defs><linearGradient id="v" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111d2e"/><stop offset="1" stop-color="#1f6ba0"/></linearGradient></defs><circle cx="50" cy="50" r="40" fill="url(#v)"/><circle cx="58" cy="44" r="9" fill="#fff"/><circle cx="38" cy="60" r="6" fill="#fff"/>'),
+              scheibeBild: svg('<defs><clipPath id="c"><circle cx="50" cy="50" r="40"/></clipPath></defs><g clip-path="url(#c)"><rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="68" width="80" height="22" fill="#2a6df4"/><circle cx="30" cy="30" r="2" fill="#fff"/><circle cx="66" cy="24" r="1.5" fill="#fff"/></g>'),
+              scheibeBalken: svg('<circle cx="50" cy="50" r="20" fill="#e33"/><rect x="45" y="30" width="10" height="40" fill="#111"/>'),
+              scheibeEinfarbig: svg('<circle cx="50" cy="50" r="38" fill="#fd0"/><rect x="40" y="40" width="20" height="24" fill="#111"/>'),
               foto: svg('<rect width="50" height="50" fill="#d33"/><rect x="50" width="50" height="50" fill="#3d3"/><rect y="50" width="50" height="50" fill="#33d"/><rect x="50" y="50" width="50" height="50" fill="#dd3"/>'),
             };
             const win = Services.wm.getMostRecentWindow("mail:3pane");
@@ -34566,39 +34573,55 @@ Neu
               const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = c.height = 100;
               const ctx = c.getContext("2d"); ctx.drawImage(img, 0, 0, 100, 100);
               const px = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3));
+              // Kreisrand: 16 Punkte auf dem Radius 48,5 (Profilkreis 50) – bei einer Scheibe nirgends Weiß
+              const rand = [];
+              for (let i = 0; i < 16; i++) {
+                const w = i * Math.PI / 8;
+                rand.push(px(Math.floor(50 + 48.5 * Math.cos(w)), Math.floor(50 + 48.5 * Math.sin(w))));
+              }
               // 12 %% unter dem oberen Rand: Kachel (ca. 9 %% Rand) schon da, Motiv auf 69 %% (15,5 %% Rand) noch nicht
-              out[name] = { oben12: px(50, 12), oben6: px(50, 6), unveraendert: neu == src };
+              out[name] = { oben12: px(50, 12), oben6: px(50, 6), randHell: Math.max(...rand.map(p => Math.min(...p))), unveraendert: neu == src };
             }
-            // gespeichertes Logo aus 3.45 (n: 2, zugeschnitten): einmal neu holen; mit n: 4 aus dem Speicher
+            // gespeichertes Logo aus 3.45 (n: 2) bzw. 3.48 (n: 4), zugeschnitten: einmal neu holen; mit n: 5 aus dem Speicher
             const stored = {};
             ar.cache = { loaded: Promise.resolve(), get: k => stored[k], set: (k, v) => { stored[k] = v; } };
             let geholt = 0;
             ar.bimi = async () => null;
             ar.siteIcon = async () => { geholt++; return { src: FAELLE.kachel, small: false, source: "Website" }; };
             stored["halo-alt.example"] = { src: "data:image/png;base64,AAAA", small: false, n: 2, source: "Website", t: Date.now() };
+            stored["halo-alt4.example"] = { src: "data:image/png;base64,AAAA", small: false, n: 4, source: "Website", t: Date.now() };
             await ar.domainLogo("halo-alt.example", "halo-alt.example");
-            out.neuGeholt = geholt == 1 && stored["halo-alt.example"].n == 4;
+            await ar.domainLogo("halo-alt4.example", "halo-alt4.example");
+            out.neuGeholt = geholt == 2 && stored["halo-alt.example"].n == 5 && stored["halo-alt4.example"].n == 5;
             await ar.domainLogo("halo-alt.example", "halo-alt.example");
-            out.dannSpeicher = geholt == 1;
+            await ar.domainLogo("halo-alt4.example", "halo-alt4.example");
+            out.dannSpeicher = geholt == 2;
             return JSON.stringify(out);
           })()`, g));''' % ADDON_ID)
         dunkel = lambda c: sum(c) < 250
         weiss = lambda c: min(c) > 235
-        k, e, z, s, f = (res.get(n) or {} for n in ("kachel", "eckig", "zeichen", "scheibe", "foto"))
+        v = {n: res.get(n) or {} for n in ("kachel", "eckig", "zeichen", "zeichenWeiss", "scheibeVerlauf", "scheibeBild",
+                                          "scheibeBalken", "scheibeEinfarbig", "foto")}
         bad = []
+        k = v["kachel"]
         if not (k and dunkel(k["oben12"]) and weiss(k["oben6"])):
             bad.append(f"Kachel mit runden Ecken nicht auf ca. 81 % vergrößert {k}")
-        for name, v in (("eckige Kachel", e), ("Zeichen ohne Fläche", z)):
-            if not (v and weiss(v["oben12"]) and not v["unveraendert"]):
-                bad.append(f"{name} nicht wie bisher (69 %) {v}")
-        if not (s and weiss(s["oben6"])):
-            bad.append(f"Scheibe mit Streifen verändert {s}")
-        if not (f and f["unveraendert"]):
-            bad.append(f"Foto verändert {f}")
+        for name, key in (("eckige Kachel", "eckig"), ("Zeichen ohne Fläche", "zeichen"), ("Zeichen auf Weiß", "zeichenWeiss")):
+            x = v[key]
+            if not (x and weiss(x["oben12"]) and weiss(x["oben6"]) and not x["unveraendert"]):
+                bad.append(f"{name} nicht wie bisher (69 %) {x}")
+        for name, key in (("Scheibe mit Verlauf", "scheibeVerlauf"), ("Scheibe mit Bild", "scheibeBild"),
+                          ("Scheibe mit Balken", "scheibeBalken"), ("einfarbige Scheibe", "scheibeEinfarbig")):
+            x = v[key]
+            # randHell: hellster Kanal-Kleinstwert am Kreisrand; ein dünner weißer Saum lag bei 138
+            if not (x and x["randHell"] <= 100 and not weiss(x["oben6"])):
+                bad.append(f"{name} füllt den Kreis nicht randlos (weißer Ring) {x}")
+        if not (v["foto"] and v["foto"]["unveraendert"]):
+            bad.append(f"Foto verändert {v['foto']}")
         if not (res.get("neuGeholt") and res.get("dannSpeicher")):
-            bad.append("gespeichertes Logo (n: 2) nicht einmal neu geholt")
+            bad.append("gespeicherte Logos (n: 2, n: 4) nicht einmal neu geholt")
         return not bad, ("; ".join(bad) + " | " if bad else "") + f"{res}"
-    check("Absenderbilder: Logo, das selbst eine Kachel mit runden Ecken ist, kommt größer in den Kreis (Ecken berühren den Rand), alles andere unverändert, gespeicherte Logos werden neu zugeschnitten (Variante A)", tile_logo_bigger, results)
+    check("Absenderbilder: Logo, das selbst eine Kachel mit runden Ecken ist, kommt größer in den Kreis (Ecken berühren den Rand), runde Logos (Scheibe mit Verlauf oder Bild) füllen den Kreis randlos, alles andere unverändert, gespeicherte Logos werden neu zugeschnitten (Variante A)", tile_logo_bigger, results)
 
     def site_icon_manifest():
         # Absender-Domain mit Einwilligungsseite vor jeder Seite (wie bei manchen Zeitungen): Startseite, /favicon.ico und

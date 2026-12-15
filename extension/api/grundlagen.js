@@ -949,7 +949,8 @@ class LogoCache {
 // Logo, das selbst eine gefüllte Kachel mit runden Ecken ist (Beispiel: dunkle Kachel mit Streifen unten): misst
 // den Eckradius ρ als Anteil der Kantenlänge (über die Diagonale vom Eck nach innen: dort trifft sie den Bogen
 // bei r·(1 − 1/√2)) und die Füllung der Fläche. `fest(x, y)` sagt, ob ein Bildpunkt zum Logo gehört. Liefert
-// null, wenn es keine Kachel mit runden Ecken ist (Favicon ohne Fläche, Foto, Scheibe, eckige Kachel).
+// null, wenn es keine Kachel mit runden Ecken ist (Favicon ohne Fläche, Foto, eckige Kachel). Eine ganz runde
+// Scheibe (Verlauf oder Bild) gilt als Kachel mit ρ 0,5 und füllt damit den Kreis.
 function kachelMessen(fest, minX, minY, maxX, maxY) {
   const bw = maxX - minX + 1;
   const bh = maxY - minY + 1;
@@ -981,8 +982,21 @@ function kachelMessen(fest, minX, minY, maxX, maxY) {
     }
     summe += t;
   }
-  const rho = Math.min(0.5, (summe / 4) / (1 - Math.SQRT1_2) / kante);
-  if (rho < 0.05 || rho > 0.4 || fuellung < 0.88) {
+  // Obergrenze ρ 0,5 (Scheibe); deutlich darüber (Raute, Stern) ist keine Kachel. Kleine Messfehler am Pixelraster
+  // der Scheibe (bis 0,55) gelten noch als 0,5
+  const rohRho = (summe / 4) / (1 - Math.SQRT1_2) / kante;
+  if (rohRho > 0.55) {
+    return null;
+  }
+  // Scheiben messen am Raster etwas unter 0,5 (Diagonale trifft den Bogen auf ganzen Pixeln, Kante ohne Glättung
+  // z. B. aus einem Beschneidungspfad); hat die Fläche dazu höchstens die Füllung einer Kachel mit ρ 0,45 (0,83), gilt
+  // sie als Scheibe. Eine echte Kachel mit ρ 0,45 verliert dabei höchstens 4 % ihrer Ecken am Kreisrand
+  const rho = rohRho >= 0.45 && fuellung <= 0.83 ? 0.5 : Math.min(0.5, rohRho);
+  // Füllung gegen den Erwartungswert der Form prüfen (Fläche einer Kachel mit Eckradius ρ: 1 − (4 − π)·ρ²,
+  // Scheibe 0,785): mindestens 95 % davon; die frühere feste Schwelle 0,88 bleibt die Obergrenze, damit alles,
+  // was bisher als Kachel galt, weiter so gilt
+  const erwartet = 1 - (4 - Math.PI) * rho * rho;
+  if (rho < 0.05 || fuellung < Math.min(0.88, 0.95 * erwartet)) {
     return null;
   }
   return { rho, fuellung };
@@ -1179,7 +1193,7 @@ class AvatarResolver {
         }
       }
       // Kachel mit runden Ecken (Eckradius gemessen): so groß, dass die Ecken gerade den Kreisrand berühren (bei
-      // ρ 0,22 ca. 81 %); sonst Motiv auf ca. 69 % der Kantenlänge – passt auch diagonal in den Kreis
+      // ρ 0,22 ca. 81 %, Scheibe 100 %); sonst Motiv auf ca. 69 % der Kantenlänge – passt auch diagonal in den Kreis
       const mask = (x, y) => {
         const i = (Math.min(N - 1, Math.max(0, Math.round(y))) * N + Math.min(N - 1, Math.max(0, Math.round(x)))) * 4;
         return opaque
@@ -1187,11 +1201,24 @@ class AvatarResolver {
           : data[i + 3] > 24;
       };
       const tile = disc ? null : kachelMessen(mask, minX, minY, maxX, maxY);
-      const side = Math.max(bw, bh) / (tile ? kachelAnteil(tile.rho) : disc ? 1 : 1 / 1.45);
+      // Scheibe mit Verlauf oder Bild (ρ 0,5) füllt den Kreis: 1 px je Seite enger zuschneiden, damit der
+      // halbdurchsichtige Kantensaum nicht als weißer Ring stehen bleibt
+      const side = Math.max(bw, bh) / (tile ? kachelAnteil(tile.rho) : disc ? 1 : 1 / 1.45) - (tile?.rho >= 0.5 ? 2 : 0);
       const out = win.document.createElementNS(XHTML, "canvas");
       out.width = out.height = N;
       const octx = out.getContext("2d");
-      octx.fillStyle = opaque ? `rgb(${bg.join(",")})` : disc ? `rgb(${disc.join(",")})` : "#fff";
+      // Grund unter einer Scheibe mit Verlauf oder Bild: mittlere Farbe knapp innerhalb ihres Rands statt Weiß, damit
+      // der halbdurchsichtige Kantensaum keinen hellen Ring zeichnet
+      let saum = null;
+      if (!opaque && tile?.rho >= 0.5) {
+        const r = Math.max(bw, bh) / 2 - 3;
+        const pts = Array.from({ length: 16 }, (_, i) => at(cx + r * Math.cos(i * Math.PI / 8), cy + r * Math.sin(i * Math.PI / 8)))
+          .filter(c => c[3] > 200);
+        if (pts.length) {
+          saum = [0, 1, 2].map(k => Math.round(pts.reduce((t, c) => t + c[k], 0) / pts.length));
+        }
+      }
+      octx.fillStyle = opaque ? `rgb(${bg.join(",")})` : disc ? `rgb(${disc.join(",")})` : saum ? `rgb(${saum.join(",")})` : "#fff";
       octx.fillRect(0, 0, N, N);
       octx.drawImage(canvas, cx - side / 2, cy - side / 2, side, side, 0, 0, N, N);
       return out.toDataURL("image/png");
@@ -1276,17 +1303,19 @@ class AvatarResolver {
     }
     // Website-Logos bis 3.45 (n: 2) sind schon zugeschnitten, das Original ist verloren: einmal neu holen, damit
     // Kachel-Logos mit runden Ecken größer in den Kreis kommen (n: 4)
-    if (cached && cached.source != "BIMI" && cached.src && cached.n === 2) {
+    // Website-Logos bis 3.48 (n: 4): runde Logos (Scheibe mit Verlauf oder Bild) füllen jetzt den Kreis, also ebenso
+    // einmal neu holen (n: 5)
+    if (cached && cached.source != "BIMI" && cached.src && (cached.n === 2 || cached.n === 4)) {
       cached = undefined;
     }
     if (cached) {
       if (!cached.src) {
         return null;
       }
-      if (cached.n !== 4 && cached.source != "BIMI") {
+      if (cached.n !== 5 && cached.source != "BIMI") {
         // Logo aus einer älteren Version: einmalig zuschneiden und merken
         const src = await this.normalize(cached.src);
-        this.cache.set(key, { src, small: false, n: 4, source: cached.source });
+        this.cache.set(key, { src, small: false, n: 5, source: cached.source });
         return { src, small: false, source: cached.source };
       }
       return { src: cached.src, small: false, source: cached.source };
@@ -1314,7 +1343,7 @@ class AvatarResolver {
         if (found?.source == "BIMI") {
           found = { src: found.src, small: false, n: 3, source: "BIMI" };
         } else if (found) {
-          found = { src: await this.normalize(found.src), small: false, n: 4, source: found.source };
+          found = { src: await this.normalize(found.src), small: false, n: 5, source: found.source };
         }
         if (found || fetchTimeouts == timeoutsBefore) {
           this.cache.set(key, found || { src: null, v: LOGO_MISS_V });

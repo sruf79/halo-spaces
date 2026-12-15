@@ -32734,6 +32734,23 @@ Neu
         return ok, f"{ids} Abstände {gaps}"
     check("Einstellungen: Kategorien in drei Gruppen nach Nutzung (Account Settings nach General, Export for Mobile ganz unten) mit Abstand", pref_category_groups, results)
 
+    def pref_new_category_tiles():
+        # ab Thunderbird 163: Notifications und Beta Features (nur Beta-Kanal) haben Kachel und eigenes Symbol wie die übrigen
+        res = m.js(PREFS_OPEN_JS + r"""
+          const out = {};
+          for (const id of ["category-notifications", "category-beta-features"]) {
+            const ic = pd.querySelector("#" + id + " .category-icon");
+            if (!ic) continue;
+            const cs = getComputedStyle(ic);
+            out[id] = [cs.getPropertyValue("--tile").trim(), cs.content.startsWith("url(") && cs.content.includes("data:image/svg")];
+          }
+          tm.closeTab(tm.currentTabInfo); await ruhig(400);
+          return out;""")
+        if not res:
+            return True, "Kategorien gibt es erst ab Thunderbird 163 (bzw. Beta-Kanal), übersprungen"
+        return all(v[0] and v[1] for v in res.values()), str(res)
+    check("Einstellungen: Notifications und Beta Features mit eigener Kachelfarbe und eigenem Symbol", pref_new_category_tiles, results)
+
     def pref_rules_pane():
         # Regeln wie Apple Mail: Kategorie „Rules“ nach Composition, eine Liste aller Regeln aller Konten (Konto unter dem
         # Namen), Häkchen schaltet die Regel ein/aus und speichert, Bearbeiten/Duplizieren/Entfernen erst mit gewählter Regel;

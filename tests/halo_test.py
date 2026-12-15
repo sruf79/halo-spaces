@@ -22726,7 +22726,13 @@ def run_checks(m, version, profile, results):
             await rollen(0); await ruhig(300);
             // ganz oben: Rand nicht da oder unsichtbar (er bleibt stehen und wird nur sichtbar geschaltet, Board RIYv8)
             { const ps = el.ownerDocument.defaultView.getComputedStyle(el, "::before");
-              o.oben = { attr: el.hasAttribute("data-mc-scrolled"), rand: ps.content == "none" || ps.display == "none" || ps.visibility == "hidden" ? "none" : ps.content, ...(await miss(win, x0, kante(), wd, sx)) }; }
+              o.oben = { attr: el.hasAttribute("data-mc-scrolled"), rand: ps.content == "none" || ps.display == "none" || ps.visibility == "hidden" ? "none" : ps.content, ...(await miss(win, x0, kante(), wd, sx)) };
+              // Gegenbild: dieselbe Spalte mit ganz abgeschaltetem Rand; der unsichtbare Rand darf nichts beitragen
+              // (Inhalt unter der Kante, z. B. die Linie unter dem Mailkopf unter Linux, steht in beiden Bildern gleich)
+              const dw = el.ownerDocument.defaultView, css = "data:text/css," + encodeURIComponent("[data-mc-glas-test]::before{display:none !important}");
+              dw.windowUtils.loadSheetUsingURIString(css, dw.windowUtils.AUTHOR_SHEET); el.setAttribute("data-mc-glas-test", "");
+              try { await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r))); o.oben.ohneRand = (await miss(win, x0, kante(), wd, sx)).spalte; }
+              finally { el.removeAttribute("data-mc-glas-test"); dw.windowUtils.removeSheetUsingURIString(css, dw.windowUtils.AUTHOR_SHEET); } }
             await rollen(1); await ruhig(200);
             // Lage so, dass Schrift genau unter der Kante liegt: ohne Rand wäre sie dort hart geschnitten
             // (zwei Bilder Wartezeit je Schritt: drawSnapshot zeichnet selbst neu, nur die Scroll-Ereignisse müssen durch sein)
@@ -22814,11 +22820,12 @@ def run_checks(m, version, profile, results):
             grund = sp[k + 8]
             dunkel = abs(grund - sp[k]) >= (6 if kante else 4)
             fallend = all(abs(grund - sp[i + 1]) <= abs(grund - sp[i]) + 1 for i in range(k, k + 8))
-            # ganz oben nichts: kein (sichtbarer) Rand und in der Spalte keine Kante gleich unter der Kante (gescrollt
-            # unterscheiden sich die ersten beiden Punkte deutlich, hell wie dunkel; Inhalt darf weiter unten liegen,
-            # z. B. die erste Karte der Kontaktliste)
-            osp = ob.get("spalte", [])
-            ruhig_oben = ob.get("rand") == "none" and len(osp) == 16 and abs(osp[1] - osp[2]) <= 2
+            # ganz oben nichts: kein (sichtbarer) Rand, und die Spalte gleicht Punkt für Punkt dem Gegenbild mit ganz
+            # abgeschaltetem Rand (der stehende, unsichtbare Rand trägt nichts bei; Inhalt unter der Kante darf in beiden
+            # Bildern liegen, z. B. die Linie unter dem Mailkopf unter Linux oder die erste Karte der Kontaktliste)
+            osp, ref = ob.get("spalte", []), ob.get("ohneRand", [])
+            ruhig_oben = (ob.get("rand") == "none" and len(osp) == 16 and len(ref) == 16
+                          and all(abs(a - b) <= 2 for a, b in zip(osp, ref)))
             return (not ob.get("attr") and ruhig_oben and o.get("attr") and p.get("h") == "26px" and p.get("bf") == "blur(5px)" and p.get("mask")
                     and dunkel and fallend and o.get("aus") and ohne.get("zeile", 0) >= 60 and mit.get("zeile", 99) <= 40 and abs(o.get("sprung", 9)) <= 0.5)
         ok = (stelle_ok(res.get("liste")) and stelle_ok(res.get("mail"), kante=False) and res.get("mailNeu") is False

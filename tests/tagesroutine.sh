@@ -246,6 +246,20 @@ tagrel_text() {   # <jetzt Unix-Sek.> <datum>
     (*)            print -r -- "heute nicht mehr (${f#nein })" ;;
   esac
 }
+# Oft flackernde Prüfungen (RAS_o, Maintainer 14.12.2026): mindestens 5 Läufe in 7 Tagen nur durch Wiederholung grün
+# (tests/flacker-zaehlen.py, Quelle ~/halo-nacht/flackern.log); Board-Einträge „Tests: …“ zu diesen Prüfungen sind
+# Testzeit-Einträge (Regel 0) und im Plan zugelassen. Gibt die Zeile für den Auftrag aus, scheitert nie.
+FLACKER_SKRIPT=$HIER/flacker-zaehlen.py   # Kopie neben dem Skript (mac-mini-setup.sh), sonst aus dem Checkout
+[[ -r $FLACKER_SKRIPT ]] || FLACKER_SKRIPT=$REPO/tests/flacker-zaehlen.py
+flacker_zeile() {
+  local aus
+  if aus=$(python3 -I $FLACKER_SKRIPT --aus $DIR --datum $TAG 2>&1); then
+    if [[ ${aus##*$'\n'} == keine ]]; then print -r -- "keine Prüfung mit mindestens 5 Wiederholungen in 7 Tagen"
+    else print -r -- "${aus##*$'\n'} – Einträge „Tests: …“ zu diesen Prüfungen sind Testzeit-Einträge (Regel 0, zugelassen trotz „nur App“; Liste ~/halo-nacht/$TAG-flacker.tsv); Reparatur = Ursache beheben, nie Toleranz oder Zeitgrenze lockern, nie die Prüfung abschwächen"; fi
+  else
+    print -r -- "FEHLER, Skript gescheitert (${${aus//$'\n'/ }[1,200]}) – Flacker-Einträge nicht zugelassen, im Plan vermerken"
+  fi
+}
 # Häufung vor einer Plan-Runde: gibt die Zeile für den Auftrag aus (Erfolg oder Rückfall), scheitert nie
 haeufung_zeile() {
   local aus
@@ -1662,6 +1676,8 @@ while true; do
     # Häufung vor jeder Plan-Runde (auch vor einer ausgelassenen: sie gehört zum Fingerabdruck)
     HAEUFUNG=$(haeufung_zeile)
     log "Häufung: $HAEUFUNG"
+    FLACKER=$(flacker_zeile)
+    log "Flacker: $FLACKER"
     # Fingerabdruck der Eingaben (plan_fingerabdruck); scheitert Häufung oder Fetch, keiner (dann immer echte Runde)
     FP_NEU=
     if [[ $HAEUFUNG != FEHLER* ]]; then
@@ -1713,7 +1729,8 @@ while true; do
     T0=$(date +%H:%M)
     runde $E[M_KOMPLEX] "$(kopf)
 
-JETZT: Plan-Runde (Schritte 1–2 des Auftrags). ${NEUPLAN}Häufung (Skript): $HAEUFUNG${VORRANG:+
+JETZT: Plan-Runde (Schritte 1–2 des Auftrags). ${NEUPLAN}Häufung (Skript): $HAEUFUNG
+Flacker (Skript): ${FLACKER:-nicht gezählt}${VORRANG:+
 Vorrang des directors (~/halo-nacht/vorrang.txt, zuerst planen, sofern heute noch nicht bearbeitet und nicht „Wartet auf OK“): ${VORRANG//$'\n'/; }}
 Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen Eintrag bearbeiten." \
       $PTXT

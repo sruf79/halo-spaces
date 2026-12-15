@@ -281,6 +281,11 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   ENTSCHEIDUNGEN.md): `waehlen` stellt eine ganze Gruppe im selben Bereich, die in die Grenzen passt, am Stück nach vorn und
   hält Mitglieder einer Teilgruppe beieinander; zu Beginn der Runde einmal `zsh tests/spar-aufwand.zsh gruppen-notiz` (setzt
   an zu große Mitglieder die Notiz „Rest der Gruppe <…> für Nachtlauf/Opus“); die Kandidatenmenge wird dadurch nie kleiner.
+  Flackern (RAS_o, Maintainer 14.12.2026): Einträge „Tests: …“ zu Prüfungen, die in 7 Tagen in mindestens 5 Läufen nur durch
+  die Wiederholung grün wurden (`tests/flacker-zaehlen.py`; in der Plan-Runde die Zeile „Flacker (Skript)“, im Sparmodus
+  filtert `waehlen` selbst), sind Testzeit-Einträge: zugelassen trotz „nur App“, in der Plan-Runde nach Regel 0, im Sparmodus
+  mit Aufwand ≤ Grenze und Modell Sonnet. Repariert wird die Ursache; nie Toleranz oder Zeitgrenze lockern, nie die Prüfung
+  abschwächen („Rot bleibt rot“, Regel 4).
   Scheitert ein Eintrag der Runde (kein Befund nach 20
   Minuten, Prüfung rot, Abbruch), ruft die Runde `zsh tests/spar-aufwand.zsh hochstufen <id>` auf: Aufwand + 2 (höchstens 10),
   Notiz, nie wieder automatisch. VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen

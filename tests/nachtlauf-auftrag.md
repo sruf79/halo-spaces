@@ -231,7 +231,16 @@ Stand: Ablauf wie bisher.
    seine Prüfungen vor dem Sammel-Push). Von Tests, Ablauf und Betrieb nur, was
    das Release dieser Nacht verhindert (Regel (0)); alles andere bleibt für die
    engineer-Läufe tagsüber nach Termin (Liste „übersprungen“, Grund „Betrieb:
-   tagsüber“). Plane mit der Kapazität, die die letzten Berichte belegen
+   tagsüber“). Ausnahme Flackern (RAS_o, Maintainer 14.12.2026 „ja freigeben zu
+   RAS_o“): Vor der Planung `python3 -I tests/flacker-zaehlen.py --aus ~/halo-nacht`
+   (zählt ~/halo-nacht/flackern.log: Prüfungen, die in den letzten 7 Tagen in
+   mindestens 5 verschiedenen Läufen nur durch die Wiederholung grün wurden;
+   schreibt ~/halo-nacht/<datum>-flacker.tsv). Offene Einträge „Tests: …“ zu
+   diesen Prüfungen sind Testzeit-Einträge: zugelassen trotz „nur App“ und nach
+   Regel 0 geplant, in Schritt 1b als Fehler mit Vorrang; der Plan nennt sie mit
+   „Flacker (n Läufe)“. Reparatur = Ursache belegen und beheben, nie Toleranz
+   oder Zeitgrenze lockern, nie die Prüfung abschwächen („Rot bleibt rot“).
+   Scheitert das Skript, bleibt es bei „nur App“. Plane mit der Kapazität, die die letzten Berichte belegen
    (Spalten „Ergebnis“ und „Aufwand geschätzt → tatsächlich“); viel Unfertiges
    oder rote CI → kleinere Einträge, nicht weniger Kontingent.
    Montags gilt zusätzlich der Endspurt (docs/alltagsmodus.md „Wochenbudget und

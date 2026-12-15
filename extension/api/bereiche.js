@@ -1002,10 +1002,49 @@ const FifthSpace = {
       }
     };
     d.addEventListener("command", onCommand, true);
+    // Tab wurde von der Seite eines Webseiten-Tabs geöffnet (Opener im Browsing-Context)
+    const fromFifth = tab => {
+      try {
+        const el = tab.browser?.browsingContext?.opener?.top?.embedderElement;
+        return !!el && tm.tabInfo.some(t => t.__mcFifth && t.browser == el);
+      } catch {
+        return false;
+      }
+    };
+    // Adresse steht bei window.open erst nach einem Moment fest
+    const forward = (tab, tries = 0) => {
+      if (!tm.tabInfo.includes(tab)) {
+        return;
+      }
+      const url = tab.browser?.currentURI?.spec || "";
+      if (!/^https?:/i.test(url)) {
+        if (tries < 25 && /^about:blank$|^$/.test(url)) {
+          w.setTimeout(() => forward(tab, tries + 1), 200);
+        } else {
+          tm.closeTab(tab);
+        }
+        return;
+      }
+      if (typeof w.openLinkExternally == "function") {
+        w.openLinkExternally(url);
+      } else {
+        Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
+          .loadURI(Services.io.newURI(url), Services.scriptSecurityManager.getSystemPrincipal());
+      }
+      tm.closeTab(tab);
+    };
     const monitor = {
       monitorName: "mcFifthSpace",
       onTabTitleChanged() {},
-      onTabOpened() {},
+      // Thunderbird ist kein Browser: ein neues Fenster oder ein neuer Tab, den die Seite des Webseiten-Space
+      // aufmacht (window.open, target=_blank), geht an den Standardbrowser, in halo.spaces entsteht nichts
+      onTabOpened(tab) {
+        if (tab?.mode?.name != "contentTab" || tab.__mcFifth || !fromFifth(tab)) {
+          return;
+        }
+        tab.__mcFifthChild = true;
+        w.setTimeout(() => forward(tab), 0);
+      },
       onTabPersist() {},
       onTabRestored() {},
       onTabClosing() {},

@@ -93,3 +93,7 @@ Auftrags prüfen, ob etwas dazugekommen ist, und hier eintragen (eigener Commit,
   obwohl wir gemessen an der verbrauchten wochenzeit exakt im plan liegen“): Eine feste Schwelle (ab 90 % verbraucht =
   kritisch) widerspricht dem Vergleich Verbrauch gegen Wochenzeit; jetzt kritisch nur über 15 Punkte darüber oder ab
   90 % bei mehr als 1 Punkt darüber. Keine festen Füllstand-Schwellen für die Woche mehr einbauen. bleibt
+- 15.12.2026, Seite Version 83, Frage des Maintainers („beim dashboard steht aktuell, dass 7h fehlen würden … warum?“
+  bei 10 % verbraucht und 9,6 % Wochenzeit): neon meldet die Woche in ganzen Prozent, die Hochrechnung „Voll … fehlt“
+  nahm die gerundete Zahl für bare Münze. Jetzt „fehlt“ nur, wenn es auch mit w − 0,5 nicht reicht. Gerundete Werte
+  nie ohne Spielraum hochrechnen. bleibt

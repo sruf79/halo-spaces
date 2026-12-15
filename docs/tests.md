@@ -49,7 +49,9 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   einem Push (mit `--windows` auf den Windows-Lauf von Hand). Ausnahme: der
   Windows-Lauf des Nachtlaufs (`ziel=windows`, ohne `only`) – der Job `windows`
   läuft nicht mehr bei Push; `release.sh` verlangt ihn grün zum Pushstand. `mac`/`windows` gezielt nicht während des Nachtlaufs starten –
-  sie warten auf demselben Runner und verlängern seine CI-Runde.
+  sie warten auf demselben Runner und verlängern seine CI-Runde (in der CI
+  nacheinander; von Hand dürfen Mac und Windows gleichzeitig laufen, Maintainer
+  12.12.2026, Rückweg `HALO_NACHEINANDER=1`, `tests/MAC-MINI.md` Abschnitt 11).
 - Mindestversion (`strict_min_version`) ist die aktuelle ESR (153). Ältere
   Versionen bekommen keine Updates mehr; vor dem Anheben auf eine neue ESR
   einen Volltest mit ihr (`--tb`, Thunderbird ESR aus download.mozilla.org).

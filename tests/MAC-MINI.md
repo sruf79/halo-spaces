@@ -471,7 +471,8 @@ python3 tests/halo_test.py --linux-vm --port 2871 --dark --shots /tmp/linux-dunk
 - Befehle gehen als Skript über die Freigabe in die VM (`lauf.sh`, `args.json`), weil `prlctl exec` keine
   Anführungszeichen weiterreicht; `lauf.sh` setzt die Umgebung der GNOME-Sitzung, ein eigenes `TMPDIR` unter
   `~/halo-lauf` (der Snap sieht ein eigenes `/tmp`) und das Farbschema (`color-scheme`, `gtk-theme`, danach zurück).
-- Nie gleichzeitig mit einem Mac- oder Windows-Lauf (Sperre `~/halo-vm/lauf.lock`); die Wartung der Windows-VM
+- Nie gleichzeitig mit einem Mac- oder Windows-Lauf (Sperre `~/halo-vm/lauf.lock`, Zweck „lauf linux“; gilt auch nach
+  der Entscheidung vom 12.12.2026, die nur Mac und Windows gleichzeitig erlaubt, Abschnitt 11); die Wartung der Windows-VM
   übergibt ihre VM nie an einen Linux-Lauf (keine Wartemarke).
 
 ## 12. Steuerung aus Cloud-Sitzungen (Remote Control)

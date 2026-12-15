@@ -1089,7 +1089,6 @@ TEXT
       "Bash(*_test.zsh*)",
       "Bash(*_check.sh*)",
       "Bash(*token-bilanz*)",
-      "Bash(*vergleich-6-12*)",
       "Bash(*board.sh neu*)",
       "Bash(*board.sh status*)",
       "Bash(*board.sh notiz*)",

@@ -31,7 +31,7 @@ export HALO_LAUF=morgenbrief
 #   Zweige im Repo gegen origin/main (git cherry, nur lesend, kein fetch; Zeile „fertig, nicht in main“, nur Zweige
 #   jünger als 7 Tage, pruef/rot-* nur mit Fix-Commit; Umbau P2 K4)
 # Geschrieben (nur echter Lauf): ~/halo-berichte/<heute>-bericht.md, ~/halo-nacht/<heute>-morgenbrief.log,
-#   ~/halo-nacht/kontingent-tage.tsv (eine Zeile je Tag, Grundlage für vergleich-6-12.sh)
+#   ~/halo-nacht/kontingent-tage.tsv (eine Zeile je Tag, Messwerte)
 # Meldung: erste Zeile „Du musst heute: …“ oder „Nichts nötig“, danach höchstens 2 Zeilen und der Hinweis auf /bericht.
 # [handeln], wenn der Maintainer etwas tun muss, sonst [info]. push() macht aus Zeilenumbrüchen
 # Leerzeichen; die Zeilen werden darum mit „ / “ verbunden, der Bericht behält sie einzeln.
@@ -373,7 +373,7 @@ if [[ -n $KW ]]; then
     zeile+=" – über Soll, Tagesroutine im Sparmodus (Empfehlung: nichts tun)"
   fi
   INFO+=("$zeile")
-  # Tageswert für die Vier-Wochen-Messung (vergleich-6-12.sh): Datum, Woche %, Soll %, 5 h %
+  # Tageswert der Vier-Wochen-Messung: Datum, Woche %, Soll %, 5 h %
   [[ -z $TROCKEN ]] && print -r -- "$HEUTE	$KW	$T[SOLL]	$K5" >> $NACHT/kontingent-tage.tsv
 else
   INFO+=("Kontingent: nicht gelesen${TROCKEN:+ (trocken)}")

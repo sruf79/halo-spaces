@@ -72,8 +72,8 @@ Maintainers (Board-Einträge „Ablauf: …“, Status „Wartet auf OK“).
 ## Messplan (Sonntag 6.12.2026)
 
 Die Wochenprüfung (M25) führt die Kennzahlen in `~/halo-aufgaben/wochen-kennzahlen.json` weiter und
-erstellt am 6.12. zusätzlich den Vergleichsbericht `~/halo-berichte/2026-12-06-vergleich.md`
-(`tests/vergleich-6-12.sh`, am Ende von `tests/wochenpruefung.sh`, ohne Sprachmodell), Meldung als `[handeln]`.
+erstellte am 6.12. zusätzlich den Vergleichsbericht `~/halo-berichte/2026-12-06-vergleich.md`
+(Skript `tests/vergleich-6-12.sh` seit 15.12.2026 entfernt, Betrieb verschlanken Nr. 17), Meldung als `[handeln]`.
 
 | Kennzahl | Quelle | Vorher | Nachher |
 |---|---|---|---|

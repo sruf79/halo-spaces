@@ -9241,6 +9241,52 @@ function addPrefTools(doc, restorers) {
     }
     restorers?.push(() => card.remove());
   }
+  mapsPrefs(doc, restorers);
+}
+
+// Einstellungen › Kalender: eigene kleine Gruppe „Maps“ unter „Calendar View“
+// mit der Auswahl, wo Adressen von Terminen öffnen (designer 1.12.2026, Board
+// GwfbQ); Aussehen wie die übrigen Auswahlmenüs der Gruppen (mc-pref-tool)
+function mapsPrefs(doc, restorers) {
+  const deck = doc.getElementById("paneDeck");
+  if (!deck || doc.getElementById("mcPrefMaps")) {
+    return;
+  }
+  const cards = [...deck.children].filter(c => c.getAttribute("data-category") == "paneCalendar" && !c.id.startsWith("mc"));
+  if (!cards.length) {
+    return;
+  }
+  const X = "http://www.w3.org/1999/xhtml";
+  const os = Services.appinfo.OS;
+  const card = doc.createElementNS(X, "div");
+  card.id = "mcPrefMaps";
+  card.setAttribute("data-category", "paneCalendar");
+  card.hidden = cards[0].hidden;
+  const set = doc.createElementNS(X, "fieldset");
+  const legend = doc.createElementNS(X, "legend");
+  legend.textContent = tr("Maps");
+  const line = doc.createElementNS(X, "div");
+  line.className = "mc-pref-tool";
+  const lab = doc.createElementNS(X, "label");
+  const select = doc.createElementNS(X, "select");
+  select.id = "mcMapsService";
+  for (const id of mapsServices(os)) {
+    const opt = doc.createElementNS(X, "option");
+    opt.value = id;
+    opt.textContent = tr(MAPS_NAMES[id]);
+    select.append(opt);
+  }
+  const sync = () => (select.value = mapsService(os));
+  sync();
+  select.addEventListener("change", () => Services.prefs.setCharPref(MAPS_PREF, select.value));
+  card.addEventListener("focusin", sync);
+  lab.append(tr("Open addresses in"), " ", select);
+  line.append(lab);
+  set.append(legend, line);
+  card.append(set);
+  const view = doc.getElementById("mcPrefCalendarView");
+  (view?.parentNode == deck ? view : cards.at(-1)).after(card);
+  restorers?.push(() => card.remove());
 }
 
 // Optionen der halo.spaces-Seite (dieselbe Liste wie options.js), übersetzt

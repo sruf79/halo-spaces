@@ -140,24 +140,43 @@ function openLocationSettings() {
       .loadURI(Services.io.newURI(LOCATION_SETTINGS_URL), Services.scriptSecurityManager.getSystemPrincipal());
   }
 }
-// Ort eines Termins in der Karten-App des Systems (wie Apple Kalender → Karten):
-// macOS Karten (maps:), Windows Karten (bingmaps:), sonst geo: (Linux: der
-// eingestellte Handler, z. B. GNOME Maps). Kein Webdienst, keine Verbindung
-// der Erweiterung; ohne passende App bleibt der Ort Text.
-function mapsUrl(address, os) {
+// Ort eines Termins in einer Karten-App bzw. -Webseite (wie Apple Kalender →
+// Karten). Auswahl je System (designer 1.12.2026 auf Wunsch des Maintainers,
+// Board GwfbQ): macOS Karten-App (Standard, maps:), Google Maps, OpenStreetMap;
+// Windows und Linux Google Maps (Standard), OpenStreetMap – bingmaps:/geo:
+// öffneten dort oft nichts (die Karten-App von Windows ist eingestellt).
+// Webdienste öffnen im Standardbrowser; die Adresse geht erst nach dem Klick
+// an den gewählten Dienst, die Erweiterung selbst stellt keine Verbindung her.
+const MAPS_PREF = "extensions.mailcards.maps";
+// Name des Dienstes (Auswahl und Tooltip); „Maps“ ist die Karten-App von macOS
+const MAPS_NAMES = { apple: "Maps", google: "Google Maps", osm: "OpenStreetMap" };
+function mapsServices(os) {
+  return os == "Darwin" ? ["apple", "google", "osm"] : ["google", "osm"];
+}
+// gewählter Dienst; Unbekanntes (oder „apple“ außerhalb von macOS) → Standard des Systems
+function mapsService(os, pref = Services.prefs.getCharPref(MAPS_PREF, "")) {
+  const list = mapsServices(os);
+  return list.includes(pref) ? pref : list[0];
+}
+function mapsUrl(address, os, service = mapsService(os)) {
   const q = encodeURIComponent(String(address ?? "").replace(/\s+/g, " ").trim());
   if (!q) {
     return null;
   }
-  if (os == "Darwin") {
+  service = mapsServices(os).includes(service) ? service : mapsServices(os)[0];
+  if (service == "apple") {
     return `maps://?q=${q}`;
   }
-  if (os == "WINNT") {
-    return `bingmaps:?q=${q}`;
+  if (service == "osm") {
+    return `https://www.openstreetmap.org/search?query=${q}`;
   }
-  return `geo:0,0?q=${q}`;
+  return `https://www.google.com/maps/search/?api=1&query=${q}`;
 }
+// Webseiten öffnet immer der Browser; für maps: muss die App da sein
 function mapsAppExists(url) {
+  if (/^https:/.test(url)) {
+    return true;
+  }
   try {
     return Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
       .externalProtocolHandlerExists(url.slice(0, url.indexOf(":")));
@@ -165,12 +184,23 @@ function mapsAppExists(url) {
     return false;
   }
 }
-// Direkt mit der Standard-App des Systems wie Apple Kalender – ohne Thunderbirds
-// Rückfrage „Open in …“ (über loadURI fragt Thunderbird bei maps:/bingmaps:/geo:
+// Karten-App direkt mit der Standard-App des Systems wie Apple Kalender – ohne
+// Thunderbirds Rückfrage „Open in …“ (über loadURI fragt Thunderbird bei maps:
 // jedes Mal, solange „immer fragen“ gilt). Thunderbirds gespeicherte Wahl für
 // das Schema bleibt unverändert (nur diese Kopie der Angaben, kein store()).
+// Webdienste im Standardbrowser wie jeder Link (nie in einem Thunderbird-Fenster).
 // svc, uri: Protokolldienst und Adresse (Logik-Tests setzen eigene)
 function openMaps(url, svc = null, uri = null) {
+  if (/^https:/.test(url)) {
+    const main = svc ? null : Services.wm.getMostRecentWindow("mail:3pane");
+    if (typeof main?.openLinkExternally == "function") {
+      main.openLinkExternally(url);
+      return;
+    }
+    svc ??= Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService);
+    svc.loadURI(uri ?? Services.io.newURI(url), Services.scriptSecurityManager.getSystemPrincipal());
+    return;
+  }
   svc ??= Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService);
   uri ??= Services.io.newURI(url);
   const handler = svc.getProtocolHandlerInfo(url.slice(0, url.indexOf(":")));

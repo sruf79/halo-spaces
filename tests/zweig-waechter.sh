@@ -53,8 +53,15 @@ vermerken() {   # <repo> <name> <spitze> <quelle>
 }
 
 typeset -a FETCH_FEHLER
+typeset -A GESEHEN   # gemeinsames Git-Verzeichnis → schon erfasst (verknüpfte Worktrees teilen Zweige und origin)
 for r in $REPOS; do
   [[ -d $r/.git || -f $r/.git ]] || continue
+  gd=$(git -C $r rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || gd=$r
+  gd=${gd:A}
+  # Ein Worktree desselben Repos (z. B. ~/halo-tagesroutine neben ~/halo-spaces) hat dieselben Zweige: nur einmal erfassen,
+  # sonst steht jeder Zweig doppelt (15.12.2026: 232 gemeldet, 113 verschiedene).
+  [[ -n ${GESEHEN[$gd]} ]] && continue
+  GESEHEN[$gd]=1
   git -C $r rev-parse -q --verify origin/main >/dev/null 2>&1 || continue
   if [[ -z $HALO_ZW_OHNE_FETCH ]]; then git -C $r fetch -q origin 2>/dev/null || FETCH_FEHLER+=(${r:t}); fi
   b=${r:t}

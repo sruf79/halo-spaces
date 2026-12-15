@@ -94,6 +94,17 @@ pruefe "losgelöster Worktree wird gefunden" 'H | grep -q "Zweig (losgelöst: wt
 pruefe "Gegenprobe: das Repo selbst taucht nicht als Worktree auf" '! H | grep "^INFO" | grep -q "Worktree $R"'
 git -C $R worktree remove --force $T/wt2 2>/dev/null; git -C $R worktree remove --force $T/wt 2>/dev/null
 
+# --- Doppelzählung (15.12.2026): zweite Arbeitskopie desselben Repos (Worktree) zählt nicht doppelt ---
+# Ursache: ~/halo-tagesroutine ist ein verknüpfter Worktree von ~/halo-spaces und teilt dessen Zweige; der Schlüssel enthielt den Repo-Pfad.
+neu; zweig pruef/doppel 30 dp.txt "Mail: doppelt"; git -C $R worktree add -q --detach $T/zwk main >/dev/null 2>&1
+HALO_JETZT=$JETZT HALO_ZW_OHNE_FETCH=1 HALO_ZW_REPOS=$T/zwk HALO_NACHT_DIR=$T/n HALO_BERICHTE_DIR=$T/b zsh $W $R >$T/aus.txt 2>&1
+pruefe "zweite Arbeitskopie desselben Repos: Zweig wird nur einmal gezählt" '[[ $(grep -c "^INFO.Zweig pruef/doppel:" $T/n/zweige-heute.txt) -eq 1 ]] && grep -q "1 Zweige mit fehlenden Änderungen" $T/aus.txt'
+git -C $R worktree remove --force $T/zwk 2>/dev/null
+git clone -q $T/o.git $T/r2 2>/dev/null; git -C $T/r2 checkout -q -b pruef/nur-r2 origin/main; c 30 r2.txt "Mail: nur im Klon" $T/r2
+HALO_JETZT=$JETZT HALO_ZW_OHNE_FETCH=1 HALO_ZW_REPOS=$T/r2 HALO_NACHT_DIR=$T/n HALO_BERICHTE_DIR=$T/b zsh $W $R >/dev/null 2>&1
+pruefe "Gegenprobe: ein unabhängiger Klon bleibt eigenes Repo (sein lokaler Zweig wird mitgezählt)" 'grep -q "^INFO.Zweig pruef/nur-r2:" $T/n/zweige-heute.txt'
+rm -rf $T/r2
+
 # --- Gegenprobe: sauberes Repo, nichts gemeldet ---
 neu; lauf >/dev/null
 pruefe "sauberes Repo: keine Zeilen, Marke ok" '[[ ! -s $T/n/zweige-heute.txt ]] && [[ $(<$T/n/zweig-waechter.lauf) == "$HEUTE ok" ]]'

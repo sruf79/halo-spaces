@@ -24569,9 +24569,14 @@ def run_checks(m, version, profile, results):
         res = m.js(r'''
           const btn = d.getElementById("spacesPinnedButton");
           const out = { visibility: d.visibilityState };
+          // aufgezeichnet wird bis zum Ende der Bewegung (Klasse mc-side-anim weg), mindestens 650 ms, höchstens 4 s: ein Bild
+          // rückt die Bewegung um höchstens 50 ms weiter (BILD_MAX_MS), bei langsamen Bildern (Linux-CI, Mail: rund 160 ms
+          // je Bild) dauert sie länger als 650 ms – nach festen 650 ms waren erst 3–4 Bilder gezeichnet, die Leiste noch
+          // unterwegs (z. B. 228 → 53 px) und die Prüfung zählte zu wenige Schritte
           const record = async (el, extra) => { const ws = [], xs = []; const t0 = performance.now();
-            while (performance.now() - t0 < 650) { ws.push(Math.round(el.getBoundingClientRect().width)); if (extra) xs.push(Math.round(extra().width)); await new Promise(r => w.requestAnimationFrame(r)); }
-            return { ws, xs }; };
+            const take = () => { ws.push(Math.round(el.getBoundingClientRect().width)); if (extra) xs.push(Math.round(extra().width)); };
+            while (performance.now() - t0 < 650 || (el.classList.contains("mc-side-anim") && performance.now() - t0 < 4000)) { take(); await new Promise(r => w.requestAnimationFrame(r)); }
+            take(); return { ws, xs }; };
           const measure = async (name, el, extra) => {
             const before = Math.round(btn.getBoundingClientRect().left), r = {};
             for (const phase of ["aus", "ein"]) {

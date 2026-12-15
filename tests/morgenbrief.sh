@@ -467,6 +467,31 @@ fi
 NS=$NACHT/uebergabe-$HEUTE.md
 [[ -r $NS ]] && while IFS= read -r nsz; do INFO+=("${nsz#- }"); done < <(grep -E '^- Nacht-Commit (gesichert|NICHT gesichert)' $NS)
 
+# Zweig-Wächter als Schritt des Briefs (Betrieb verschlanken, Maintainer über director 15.12.2026 „ich folge all deinen
+# Empfehlungen“; Fable-Bericht 2026-12-15-betrieb-verschlanken.md Nr. 2): vor dem Lesen der Ergebnisdatei läuft tests/zweig-waechter.sh
+# hier, ohne eigenen Dienst, mit harter Grenze HALO_MB_ZW_SEK (120 s, perl alarm, danach endet die ganze Prozessgruppe wie beim
+# Protokollblick). Hat der Wächter heute schon „ok“ gemeldet (alter Dienst um 08:15), läuft er nicht noch einmal. Fehler oder
+# Grenze: eine Protokollzeile, der Brief läuft weiter (die Marke bleibt dann „gestartet“ und meldet es unten). Nicht im
+# Trockenlauf. Die Protokollzeile „Zweig-Schritt: … Sekunden“ ist die Messung der Laufzeit (Messung drei Tage nach dem
+# Einschalten, Termin trägt der director). Probe: HALO_MB_ZW_SKRIPT (anderes Skript), HALO_MB_ZW_SEK.
+zweig_schritt() {
+  [[ -n $TROCKEN ]] && return 0
+  local zw=${HALO_MB_ZW_SKRIPT:-$HIER/zweig-waechter.sh} out rc t0=$SECONDS
+  [[ -n $HALO_MB_ZW_SKRIPT || -r $zw ]] || zw=$REPO/tests/zweig-waechter.sh
+  [[ -r $zw ]] || return 0
+  [[ -r $NACHT/zweig-waechter.lauf && $(<$NACHT/zweig-waechter.lauf) == "$HEUTE ok" ]] && return 0
+  local ns=$HIER/neon-stand.sh; [[ -r $ns ]] || ns=$REPO/tests/neon-stand.sh
+  out=$(HALO_NACHT_DIR=$NACHT HALO_ZW_NEON_STAND=$ns \
+    perl -e '$s = shift; $p = fork // exit 126; unless ($p) { setpgrp(0, 0); exec @ARGV or exit 127 }
+      setpgrp($p, $p); $SIG{ALRM} = sub { kill "KILL", -$p; exit 142 }; alarm $s; waitpid($p, 0);
+      exit(($? & 127) ? 128 + ($? & 127) : $? >> 8)' ${HALO_MB_ZW_SEK:-120} zsh $zw $REPO </dev/null 2>&1); rc=$?
+  out=${${out//$'\n'/ | }[1,160]}
+  if (( rc == 0 )); then log "Zweig-Schritt: $out ($(( SECONDS - t0 )) Sekunden)"
+  else log "ZWEIG-SCHRITT-FEHLER rc=$rc $out ($(( SECONDS - t0 )) Sekunden)"; fi
+  return 0
+}
+zweig_schritt || true
+
 # Zweig-Wächter (tests/zweig-waechter.sh, 08:15, Maintainer 13.12.2026): Zeilen aus ~/halo-nacht/zweige-heute.txt (INFO: Zweige
 # über 24 h; NEON: Hinweis, steht im Bericht; MAINTAINER: über 48 h unentschieden = „Heute von dir“). Selbstüberwachung: die
 # Marke zweig-waechter.lauf muss heute „ok“ sagen; fehlt sie ganz (Wächter nie gelaufen), wird nichts geprüft (noch nicht

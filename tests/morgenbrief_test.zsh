@@ -566,6 +566,14 @@ chmod +x $T/home/.local/bin/claude $T/home/.local/bin/gh
 cp $T/nl-ruhig.md $T/echt-berichte/2026-11-17-nachtlauf.md
 # kontingent.json wie vom Leitstand (Feld stand, info.unifiedWindows)
 kj() { print -r -- "{\"stand\": \"$1\", \"info\": {\"unifiedWindows\": {\"five_hour\": {\"utilization\": 0.04}, \"seven_day\": {\"utilization\": 0.13}}}}" > $T/kontingent-echt.json }
+# Zweig-Schritt (15.12.2026): in allen echten Läufen ein Stummel statt tests/zweig-waechter.sh (kein fetch im echten Repo);
+# er legt eine Marke „heute ok“ und zählt seine Aufrufe
+cat > $T/zw-stumm.zsh <<EOF
+print -r -- "aufruf \$HALO_NACHT_DIR \$1" >> $T/zw-aufrufe.log
+print -r -- "2026-11-17 ok" > \$HALO_NACHT_DIR/zweig-waechter.lauf; : > \$HALO_NACHT_DIR/zweige-heute.txt
+print "Zweig-Wächter 2026-11-17: 0 Zweige mit fehlenden Änderungen, 0 gemeldet, 0 für den Maintainer"
+EOF
+export HALO_MB_ZW_SKRIPT=$T/zw-stumm.zsh
 # echt [<termine.txt-Vorlage>]: Lauf ohne --trocken am Dienstag 17.11. 08:30 in frischem Nacht-Ordner
 echt() {
   rm -rf $T/echt-nacht; mkdir -p $T/echt-nacht; [[ -n $1 ]] && cp $1 $T/echt-nacht/termine.txt
@@ -641,6 +649,25 @@ A=$(HALO_MB_PB_SKRIPT=$T/gibt-es-nicht.zsh echt); RC=$?
 pruefe "Protokollblick-Skript fehlt: Fehlerzeile, Ausgang unverändert" '(( RC == RC_OK )) && [[ $A == $A_OK ]] && elog | grep -q "PROTOKOLLBLICK-FEHLER rc="'
 A=$(lauf $DI $T/pb-trocken.md)
 pruefe "Protokollblick: im Trockenlauf des Briefs kein Aufruf (nichts in ~/halo-nacht)" '! print -r -- $A | grep -q Protokollblick && [[ ! -e $T/nacht/protokollblick.txt && ! -e $T/home/halo-nacht/protokollblick.txt ]]'
+# --- Zweig-Wächter als Schritt (Betrieb verschlanken, 15.12.2026): läuft im echten Lauf einmal, mit Grenze; Trockenlauf nie ---
+rm -f $T/zw-aufrufe.log
+A=$(echt)
+pruefe "Zweig-Schritt: im echten Lauf genau ein Aufruf mit Nacht-Ordner, Protokollzeile mit Sekunden (Messung)" \
+  '[[ $(wc -l < $T/zw-aufrufe.log) -eq 1 ]] && grep -q "echt-nacht " $T/zw-aufrufe.log && elog | grep -q "Zweig-Schritt: Zweig-Wächter 2026-11-17: 0 Zweige.*([0-9]* Sekunden)"'
+rm -f $T/zw-aufrufe.log
+mkdir -p $T/zw-vorlage; print -r -- "2026-11-17 ok" > $T/zw-vorlage/zweig-waechter.lauf
+A=$(ECHT_NACHT_VORLAGE=$T/zw-vorlage echt)
+pruefe "Gegenprobe: Marke von heute schon „ok“ (alter Dienst war da): kein zweiter Lauf" '[[ ! -e $T/zw-aufrufe.log ]] && ! elog | grep -q "Zweig-Schritt"'
+rm -rf $T/zw-vorlage
+print -r -- 'print kaputt; exit 1' > $T/zw-1.zsh; print -r -- 'sleep 30' > $T/zw-haengt.zsh
+S0=$SECONDS; A=$(HALO_MB_ZW_SKRIPT=$T/zw-1.zsh echt); RC=$?
+pruefe "Zweig-Schritt-Fehler: Fehlerzeile, Brief-Lauf unverändert (Exitcode, Bildschirm)" '(( RC == RC_OK )) && [[ $A == $A_OK ]] && elog | grep -q "ZWEIG-SCHRITT-FEHLER rc=1 kaputt"'
+S0=$SECONDS; A=$(HALO_MB_ZW_SKRIPT=$T/zw-haengt.zsh HALO_MB_ZW_SEK=2 echt); RC=$?; DAUER=$(( SECONDS - S0 ))
+pruefe "Zweig-Schritt hängt: nach der Grenze abgebrochen (rc=142), Brief läuft weiter" '(( RC == RC_OK )) && elog | grep -q "ZWEIG-SCHRITT-FEHLER rc=142" && (( DAUER < 25 ))'
+rm -f $T/zw-aufrufe.log
+A=$(lauf $DI $T/zw-trocken.md)
+pruefe "Zweig-Schritt: im Trockenlauf des Briefs kein Aufruf" '[[ ! -e $T/zw-aufrufe.log ]]'
+
 # Sparmodus-Arbeit (Termin „Sparmodus-Arbeit in den Lücken“, director 8.12.2026): kurze Liste aus den Ergebnisdateien von
 # gestern und heute (Abschnitt „## Kurz“), Details mit Pfad; ohne Datei keine Zeile
 print -rl -- "# Sparmodus-Arbeit 2026-11-15: Ergebnisse" "" "## Kurz" "" "- voller Lauf main@abc1234 rot (failure)" "- Bildvergleich: 2 Abweichungen seit dem letzten Release (Bilder vorher und nachher unten)" "" "## Prüfläufe (CI)" "" "- 03:00 voller Lauf main@abc1234: failure" > $T/nacht/2026-11-15-sparmodus-ergebnisse.md

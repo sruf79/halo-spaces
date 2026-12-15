@@ -104,10 +104,10 @@ Punkte = Prozentpunkte des Wochenkontingents. Maschinenlesbare Kopie für den Mo
 
 | Anteil (Reihenfolge = Vorrang) | Punkte | Regel |
 |---|---|---|
-| Nachtlauf | rund 6 je Nacht (42 je Woche) | plant jede Nacht auf diesen Anteil, auch wenn die Woche über dem Soll liegt; nur Einträge an der App (Fehler zuerst, dann kleine Funktionen), mehrere Agenten gleichzeitig wie in der Nacht auf 8.12.; von Tests, Ablauf und Betrieb nur, was das Release der Nacht verhindert, den Rest erledigen engineer-Läufe tagsüber nach Termin (Punkt 2; ersetzt für den Nachtlauf den Testzeit-Vorrang vom 19.11.2026) |
-| Tagesroutine | 3 je Tag (21 je Woche) | über dem Soll mit Sonnet kleine, vom director vorsortierte App-Einträge (keine feste Tagesgrenze, nur die Kostenprüfung, Maintainer 11.12.2026), die mit dem Release der Nacht hinausgehen, ohne eigenes Release am Tag (Punkt 4; Abschnitt „Sparmodus“) |
-| alle von Hand geführten Sitzungen zusammen | 5 je Tag (35 je Woche) | ist der Anteil verbraucht, antworten sie bis 00:00 (Ende des Tages) nur noch dem Maintainer, geben keine Aufträge weiter, starten keine Agenten und werden geleert |
-| Reserve | 1 | Ziel 99 % (6 × 7 + 3 × 7 + 5 × 7 = 98) |
+| Nachtlauf | rund 4 je Nacht (28 je Woche) | plant jede Nacht auf diesen Anteil, auch wenn die Woche über dem Soll liegt; nur Einträge an der App (Fehler zuerst, dann kleine Funktionen), mehrere Agenten gleichzeitig wie in der Nacht auf 8.12.; von Tests, Ablauf und Betrieb nur, was das Release der Nacht verhindert, den Rest erledigen engineer-Läufe tagsüber nach Termin (Punkt 2; ersetzt für den Nachtlauf den Testzeit-Vorrang vom 19.11.2026) |
+| Tagesroutine | 1 je Tag (7 je Woche) | über dem Soll mit Sonnet kleine, vom director vorsortierte App-Einträge (keine feste Tagesgrenze, nur die Kostenprüfung, Maintainer 11.12.2026), die mit dem Release der Nacht hinausgehen, ohne eigenes Release am Tag (Punkt 4; Abschnitt „Sparmodus“) |
+| alle von Hand geführten Sitzungen zusammen | 9 je Tag (63 je Woche) | ist der Anteil verbraucht, antworten sie bis 00:00 (Ende des Tages) nur noch dem Maintainer, geben keine Aufträge weiter, starten keine Agenten und werden geleert |
+| Reserve | 1 | Ziel 99 % (4 × 7 + 1 × 7 + 9 × 7 = 98; Zahlen seit Maintainer 15.12.2026, `ENTSCHEIDUNGEN.md`) |
 
 Gemessen wird je Sitzung und Tag im Leitstand (orga). Nach einer Woche stellt der director die Zahlen nach (Punkt 1;
 Ausnahme von „Regeln ändern“ auf seiner Karte, nur diese Zahlen, Wortlaut der neuen Zahlen in `ENTSCHEIDUNGEN.md`).
@@ -121,7 +121,7 @@ Deutung (kein Wortlaut, Frage an den director offen): Punkte des Tages = Anstieg
 neon (Unteragenten bei ihrer Hauptsitzung), wie die Umrechnung im Fable-Bericht 8.12.2026. Von Hand: neon, neon-board,
 director, designer, orga, inspector, comms und „sonstige“; Nachtlauf, Tagesroutine, Prüfungen, Rundgang, GitHub-Routine,
 Push, Wecker und Worker nicht. Tag = Kalenderdatum (Wiener Zeit), die Sperre endet um 00:00. Gesperrt, sobald die Sitzungen von
-Hand zusammen über dem Tagesanteil (`ALLTAG_SITZUNGEN` / 7 aus `tests/budget.conf`) liegen („über 5“, genau 5,0 sperrt nicht;
+Hand zusammen über dem Tagesanteil (`ALLTAG_SITZUNGEN` / 7 aus `tests/budget.conf`) liegen („über 9“, genau 9,0 sperrt nicht;
 director 10.12.2026); je Sitzung getrennt die Sitzung selbst (`eigen`) und ihre beauftragten Agenten (`unteragenten`), für
 neon zusätzlich oben im Feld `neon`; die Punkte heißen in JSON, Mitschrift und Leitstand ausdrücklich Schätzung
 (`punkte_methode`), die Mitschrift schreibt je Stunde eine Zeile „Stand …“; nicht messbar (weniger als zwei

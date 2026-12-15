@@ -34600,6 +34600,48 @@ Neu
         return not bad, ("; ".join(bad) + " | " if bad else "") + f"{res}"
     check("Absenderbilder: Logo, das selbst eine Kachel mit runden Ecken ist, kommt größer in den Kreis (Ecken berühren den Rand), alles andere unverändert, gespeicherte Logos werden neu zugeschnitten (Variante A)", tile_logo_bigger, results)
 
+    def site_icon_manifest():
+        # Absender-Domain mit Einwilligungsseite vor jeder Seite (wie bei manchen Zeitungen): Startseite, /favicon.ico und
+        # /apple-touch-icon.png landen alle auf HTML ohne Icon-Verweise, nur das Web-App-Manifest ist verlinkt (erst
+        # nach </head>) und nennt die Icons. Ohne Netz: fetchWithTimeout im Sandbox-Kontext für diese Prüfung ersetzt.
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          return JSON.parse(await Cu.evalInSandbox(`(async () => {
+            const win = Services.wm.getMostRecentWindow("mail:3pane");
+            const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 100 100">'
+              + '<rect width="100" height="100" fill="#2a6df4"/><circle cx="50" cy="50" r="20" fill="#fff"/></svg>';
+            const antwort = (url, type, text) => ({
+              ok: true, status: 200, url, headers: { get: n => /content-type/i.test(n) ? type : null },
+              text: async () => text, arrayBuffer: async () => new win.TextEncoder().encode(text).buffer,
+            });
+            const echt = fetchWithTimeout;
+            const geholt = [];
+            fetchWithTimeout = async (w, url) => {
+              geholt.push(url);
+              if (url == "https://www.halo-zustimmung.example/manifest.json") {
+                return antwort(url, "application/json", JSON.stringify({ name: "Zeitung", icons: [
+                  { src: "https://cdn.halo-zustimmung.example/icon-192.svg", type: "image/svg+xml", sizes: "192x192" } ] }));
+              }
+              if (url == "https://cdn.halo-zustimmung.example/icon-192.svg") {
+                return antwort(url, "image/svg+xml", SVG);
+              }
+              // alles andere: Einwilligungsseite (HTML, nur das Manifest verlinkt)
+              return antwort("https://www.halo-zustimmung.example/consent/", "text/html; charset=utf-8",
+                '<html><head><title>Zustimmung</title><link rel="stylesheet" href="/c.css"></head><body><link rel="manifest" href="/manifest.json"></body></html>');
+            };
+            try {
+              const ar = new AvatarResolver(() => win);
+              const r = await ar.siteIcon(win, "halo-zustimmung.example");
+              return JSON.stringify({ source: r?.source, svg: !!r?.src?.startsWith("data:image/svg+xml"), geholt });
+            } finally {
+              fetchWithTimeout = echt;
+            }
+          })()`, g));''' % ADDON_ID)
+        ok = res.get("source") == "Website" and res.get("svg") and "https://www.halo-zustimmung.example/manifest.json" in res.get("geholt", [])
+        return ok, f"{res}"
+    check("Absenderbilder: Startseite ohne Icon-Verweise (Einwilligungsseite), Logo kommt aus dem Web-App-Manifest", site_icon_manifest, results)
+
     def net_guard():
         # Absenderbilder kommen von Adressen, die der Absender bestimmt (BIMI,
         # Startseite): eine Umleitung ins lokale Netz darf gar nicht erst

@@ -875,6 +875,11 @@ const MacPhotos = {
   },
 };
 
+// Stand der Suche, mit dem ein „kein Logo“ gemerkt wurde: ältere Einträge gelten nicht mehr (2: bis 3.0.82
+// scheiterte jeder Abruf; 3: ohne Weiterleitung auf andere Websites
+// und ohne Web-App-Manifest gesucht)
+const LOGO_MISS_V = 3;
+
 class LogoCache {
   constructor() {
     this.path = PathUtils.join(PathUtils.profileDir, CACHE_FILE);
@@ -892,7 +897,7 @@ class LogoCache {
     // Abgelaufenes entfernen – sonst wächst die Datei mit jedem Absender
     let dropped = 0;
     for (const [domain, e] of Object.entries(this.entries)) {
-      if (!e || !e.t || Date.now() - e.t > (e.src ? HIT_TTL : MISS_TTL) || (!e.src && e.v !== 2)) {
+      if (!e || !e.t || Date.now() - e.t > (e.src ? HIT_TTL : MISS_TTL) || (!e.src && e.v !== LOGO_MISS_V)) {
         delete this.entries[domain];
         dropped++;
       }
@@ -907,8 +912,8 @@ class LogoCache {
     if (!e) {
       return undefined;
     }
-    // „kein Logo“ aus älteren Versionen verwerfen: bis 3.0.82 scheiterte jeder Abruf
-    if (!e.src && e.v !== 2) {
+    // „kein Logo“ aus älteren Versionen verwerfen (LOGO_MISS_V)
+    if (!e.src && e.v !== LOGO_MISS_V) {
       return undefined;
     }
     const ttl = e.src ? HIT_TTL : MISS_TTL;
@@ -981,6 +986,28 @@ function kachelMessen(fest, minX, minY, maxX, maxY) {
     return null;
   }
   return { rho, fuellung };
+}
+
+// Icons aus einem Web-App-Manifest (JSON mit „icons“: [{ src, sizes, type }]), größte zuerst, SVG vor Pixelbildern;
+// Icons nur für den Zweck „monochrome“ (einfarbige Maske) fallen weg. Liefert die Adressen wie im Manifest (relativ
+// zum Manifest auflösen); ungültiges Manifest: leere Liste. Gebraucht, wo die Startseite keine Icon-Verweise hat
+// (z. B. eine Einwilligungsseite vor jeder Seite, die nur das Manifest verlinkt).
+function manifestIcons(text) {
+  let icons;
+  try {
+    icons = JSON.parse(text)?.icons;
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(icons)) {
+    return [];
+  }
+  const groesse = sizes => Math.max(0, ...String(sizes || "").split(/\s+/).map(s => /^any$/i.test(s) ? 1024 : parseInt(s, 10) || 0));
+  return icons
+    .filter(i => i && typeof i.src == "string" && i.src && !/^\s*monochrome\s*$/i.test(String(i.purpose || "")))
+    .map(i => ({ src: i.src, score: groesse(i.sizes) + (/svg/i.test(String(i.type || "")) || /\.svg(\?|$)/i.test(i.src) ? 500 : 0) }))
+    .sort((a, b) => b.score - a.score)
+    .map(i => i.src);
 }
 
 // Anteil der Kreisbreite, den eine Kachel mit Eckradius ρ einnehmen darf, damit ihre runden Ecken gerade den
@@ -1290,7 +1317,7 @@ class AvatarResolver {
           found = { src: await this.normalize(found.src), small: false, n: 4, source: found.source };
         }
         if (found || fetchTimeouts == timeoutsBefore) {
-          this.cache.set(key, found || { src: null, v: 2 });
+          this.cache.set(key, found || { src: null, v: LOGO_MISS_V });
         }
         return found;
       })().finally(() => this.domainPending.delete(key));
@@ -1353,6 +1380,10 @@ class AvatarResolver {
       if (res.ok) {
         // bis </head> lesen (große Seiten haben die Icon-Verweise weit hinten)
         let html = (await res.text()).slice(0, 1000000);
+        // Verweis auf das Web-App-Manifest auf der ganzen Seite suchen: manche Seiten setzen ihn erst nach </head>
+        const manifestTag = [...html.matchAll(/<link\b[^>]*>/gi)].map(x => x[0])
+          .find(tag => /\brel\s*=\s*["']?\s*manifest(?=["'\s>\/])/i.test(tag));
+        const manifest = manifestTag && (manifestTag.match(/\bhref\s*=\s*["']?([^"'\s>]+)/i) || [])[1];
         const headEnd = html.search(/<\/head>/i);
         if (headEnd >= 0) {
           html = html.slice(0, headEnd);
@@ -1386,6 +1417,24 @@ class AvatarResolver {
           } catch {} // gewollt: ungültige Adresse im Logo-Verweis
         }
         scored.sort((a, b) => b.score - a.score);
+        // keine Icon-Verweise, aber ein Web-App-Manifest (Einwilligungsseite vor jeder Seite: auch die festen
+        // Adressen wie /favicon.ico landen dort auf HTML): Icons aus dem Manifest
+        if (!scored.length && manifest) {
+          try {
+            const murl = Services.io.newURI(base).resolve(manifest);
+            const mres = await fetchWithTimeout(win, murl, { max: 64 * 1024 });
+            if (mres.ok) {
+              const mbase = mres.url;
+              for (const src of manifestIcons(await mres.text()).slice(0, 3)) {
+                try {
+                  scored.push({ url: Services.io.newURI(mbase).resolve(src), score: 0 });
+                } catch {} // gewollt: ungültige Adresse im Manifest
+              }
+            }
+          } catch (e) {
+            debugLog("siteIcon", "Manifest", "Fehler", String(e));
+          }
+        }
         candidates.unshift(...scored.slice(0, 3).map(s => s.url));
         if (redirHost) {
           candidates.splice(scored.slice(0, 3).length, 0, `https://${redirHost}/apple-touch-icon.png`);

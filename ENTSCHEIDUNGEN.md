@@ -335,3 +335,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 15.12.2026 ca. 17:00, über den director, nach dem Bericht `~/halo-berichte/2026-12-15-windows-dauer.md`, Möglichkeit A: Grenzen anheben): „ja“.
 - **Inhalt** (Deutung des directors): In `.github/workflows/test.yml` die Schritte „Test hell“, „Test dunkel“ (mac) und „Test Windows hell“ von 45 auf 60 Minuten, Job mac von 100 auf 130, Job windows von 60 auf 70 (Summe der Testschritte plus 10 Minuten Vorlauf); Linux, Prüfungen und übrige Zeilen unverändert.
 - **Umsetzung:** Zweig `pruef/test-yml-grenzen-20261215`, Merge nach dem Merge von S4 (ein Push auf main startet sonst die CI mit Mac-Job).
+
+## 15.12.2026: O6lHg ist Pflicht im Nachtlauf 15./16.12.
+
+- **Wortlaut** (Maintainer 15.12.2026 abends, über den director): „ok der eintrag O6lHg ist pflicht für den nachtlauf“; dazu: „du kannst aber eigentlich schon jetzt daran arbeiten lassen wenn es sinnvoll ist“.
+- **Inhalt** (Deutung des directors): O6lHg (Lichtschiene B6) steht in der Übergabe `~/halo-nacht/uebergabe-2026-12-15.md` gleich nach den Release-Blockern als Vorzug des Maintainers; Vorarbeit schon am Abend mit einem Opus-Agenten auf `nacht/o6lhg-1214`; Merge erst nach Abnahme durch den designer (Mi 16.12. 09:30).

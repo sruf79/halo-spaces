@@ -220,6 +220,23 @@ tagrel_faellig() {   # <jetzt Unix-Sek.> <datum> <stand: leer|-|warten|fertig> <
   [[ $3 == warten ]] && (( $1 < $4 )) && { print -r -- "warten $4"; return 0 }
   print jetzt
 }
+# Stand je Tag in $DIR/$TAG-tag-release.stand (Stand, nächster Versuch, Versuche; atomar), damit ein Neustart der Tagesroutine
+# am selben Tag „heute schon entschieden“ nicht vergisst (15.12.2026: Neustart 14:05 nach „kein Tag-Release“ um 13:04).
+# Laden nur, wenn die Datei zum heutigen Datum gehört; fehlt sie oder ist sie kaputt, bleibt der Stand leer.
+tagrel_stand_speichern() {
+  local f=$DIR/$TAG-tag-release.stand
+  print -r -- "tag=$TAG stand=$TR_STAND bis=$TR_BIS versuche=$TR_VERSUCHE" > $f.tmp.$$ 2>/dev/null && mv -f $f.tmp.$$ $f 2>/dev/null
+  return 0
+}
+tagrel_stand_laden() {
+  local f=$DIR/$TAG-tag-release.stand z
+  [[ -r $f ]] || return 0
+  z=$(<$f) 2>/dev/null
+  [[ $z =~ '^tag=([0-9-]+) stand=([a-z]*) bis=([0-9]+) versuche=([0-9]+)$' ]] || return 0
+  [[ $match[1] == $TAG ]] || return 0
+  TR_STAND=$match[2] TR_BIS=$match[3] TR_VERSUCHE=$match[4]
+  return 0
+}
 # tagrel_deuten <letzte Zeile der Vorprüfung> → „runde“ (Tag-Release-Runde mit Claude), „warten <Grund>“ (später erneut)
 # oder „ende <Grund>“ (heute kein Tag-Release, ohne Claude)
 tagrel_deuten() {
@@ -908,6 +925,7 @@ typeset -a ENTSCHEIDUNG_IDS   # Kennungen der Einträge mit „entscheidung“ f
 ENDGRUND= ERLEDIGT=0 ZURUECK=0 ENTSCHEIDUNG_NOETIG=0 FABLE_LAEUFE=0 N=0 SPAR_MESSUNG= DESIGNFRAGEN=
 RUT_INFO= RUT_ERG=   # Release unter Tage (Maintainer 15.11.2026)
 TR_STAND= TR_BIS=0 TR_INFO= TR_VERSUCHE=0 TR_RC=0   # Tag-Release (Probe 3.–9.12.2026): Stand leer|warten|fertig, nächster Versuch
+tagrel_stand_laden   # Neustart am selben Tag: Stand des Tag-Releases aus $DIR/$TAG-tag-release.stand (nur heutiges Datum)
 PLANRUNDE=0 OHNE_ERGEBNIS=0 ERLEDIGT_VOR_PLAN=0 PLAN_RUNDEN=   # Neuplanen nach abgearbeitetem Plan (13.11.2026)
 FP_LEER= FP_ZEIT= FP_NEU= FP_RUNDE= FP_START=   # Auslassen leerer Plan-Runden (plan_fingerabdruck, plan_auslassen)
 typeset -a MODELLE_GENUTZT ABSCHNITTE
@@ -1127,11 +1145,12 @@ tagrel_versuch() {
     (warten*)
       TR_STAND=warten TR_BIS=$(( $(date +%s) + KONF[TAGREL_ABSTAND] * 60 ))
       tagrel_info "Vorprüfung $TR_VERSUCHE: ${d#warten } – nächster Versuch $(date -r $TR_BIS +%H:%M) (neue Versuche bis $KONF[TAGREL_LETZTER_VERSUCH])"
+      tagrel_stand_speichern
       return 0 ;;
-    (ende*) TR_STAND=fertig; tagrel_info "Vorprüfung $TR_VERSUCHE: kein Tag-Release – ${d#ende }"; return 0 ;;
+    (ende*) TR_STAND=fertig; tagrel_stand_speichern; tagrel_info "Vorprüfung $TR_VERSUCHE: kein Tag-Release – ${d#ende }"; return 0 ;;
   esac
   tagrel_info "Vorprüfung $TR_VERSUCHE: ${v[1,200]} – Tag-Release-Runde"
-  TR_STAND=fertig
+  TR_STAND=fertig; tagrel_stand_speichern
   rm -f $erg
   (( ${ABSCHNITTE[(Ie)$md]} )) || ABSCHNITTE+=($md)
   # Modell immer opus (docs/alltagsmodus.md „Modelle je Stelle und Sitzung“: Releases im Nachtlauf und Abnahme nach dem
@@ -1155,6 +1174,7 @@ Das Skript tests/release-unter-tage.sh --tag muss vor 15:00 aufgerufen werden. E
     ('') tagrel_info "Runde ohne Ergebnisdatei (Exitcode $TR_RC) – kein Tag-Release" ;;
     (*) tagrel_info "Runde: $z" ;;
   esac
+  tagrel_stand_speichern
   return 0
 }
 # Mac-Lauf vorab (RAS5Y, Maintainer 14.12.2026 „ja zu RAS5Y“): Das Tag-Release (13:00) verlangt einen Push-Lauf auf main samt grünem
@@ -1275,7 +1295,7 @@ tagrel_schritt() {
       while (( $(date +%s) < bis )); do sleep 60; done
       return 1 ;;
     (nein\ nach*)
-      [[ $TR_STAND != fertig ]] && { TR_STAND=fertig; tagrel_info "fällt heute aus: ${f#nein } (Vorprüfungen bis dahin: $TR_VERSUCHE)" }
+      [[ $TR_STAND != fertig ]] && { TR_STAND=fertig; tagrel_stand_speichern; tagrel_info "fällt heute aus: ${f#nein } (Vorprüfungen bis dahin: $TR_VERSUCHE)" }
       return 2 ;;
     (*) return 2 ;;
   esac

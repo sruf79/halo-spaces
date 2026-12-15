@@ -206,4 +206,36 @@ pruefe "Auftrag: Abschnitt „Sparmodus-Runde ohne Mac“ (kein lokaler Testlauf
   'grep -q "^Sparmodus-Runde ohne Mac" $AUF && grep -q "kein lokaler Testlauf" $AUF'
 pruefe "Doku: alltagsmodus.md nennt Stufe 2 und die Ergänzungen a bis c" \
   'grep -q "Stufe 2" $HIER/../docs/alltagsmodus.md && grep -q "Ergänzung a" $HIER/../docs/alltagsmodus.md && grep -q "Ergänzung c" $HIER/../docs/alltagsmodus.md'
+# ---------------------------------------------------------------- Tag-Release-Stand überlebt den Neustart (15.12.2026)
+# 13:04 „kein Tag-Release“ (TR_STAND=fertig), Neustart 14:05: der Stand war leer, om_faellig meldete „Tag-Release fällig (geht vor)“.
+(
+  eval "$(fn tagrel_faellig tagrel_stand_speichern tagrel_stand_laden om_faellig)"
+  typeset -A KONF; KONF=(TAGREL_BEGINN 13:00 TAGREL_LETZTER_VERSUCH 15:00)
+  DIR=$T/stand-nacht; mkdir -p $DIR; TAG=2026-12-15
+  j=$(date -j -f '%F %H:%M:%S' "$TAG 14:05:33" +%s)
+  # Lauf 1: Vorprüfung endet um 13:04 mit „fertig“
+  TR_STAND=fertig TR_BIS=0 TR_VERSUCHE=1; tagrel_stand_speichern
+  # Neustart: Speicher leer, Stand aus der Datei
+  TR_STAND= TR_BIS=0 TR_VERSUCHE=0; tagrel_stand_laden
+  f=$(tagrel_faellig $j $TAG "$TR_STAND" $TR_BIS)
+  [[ $f == "nein heute schon entschieden" && $TR_VERSUCHE == 1 ]] || { print -r -- "tagrel_faellig nach Neustart: $f (Versuche $TR_VERSUCHE)"; exit 1 }
+  [[ $(om_faellig Mac "-" "$f" $j 0) != *"Tag-Release fällig"* ]] || exit 2
+  # warten + nächster Versuch bleiben erhalten
+  TR_STAND=warten TR_BIS=$(( j + 600 )) TR_VERSUCHE=2; tagrel_stand_speichern
+  TR_STAND= TR_BIS=0 TR_VERSUCHE=0; tagrel_stand_laden
+  [[ $TR_STAND == warten && $TR_BIS == $(( j + 600 )) && $TR_VERSUCHE == 2 ]] || exit 3
+  # Gegenprobe: Datei eines anderen Tages, kaputte Datei, fehlende Datei → leer
+  print -r -- "tag=2026-12-14 stand=fertig bis=0 versuche=1" > $DIR/$TAG-tag-release.stand
+  TR_STAND= TR_BIS=0 TR_VERSUCHE=0; tagrel_stand_laden; [[ -z $TR_STAND && $TR_VERSUCHE == 0 ]] || exit 4
+  print -r -- "müll" > $DIR/$TAG-tag-release.stand
+  tagrel_stand_laden; [[ -z $TR_STAND && $TR_VERSUCHE == 0 ]] || exit 5
+  rm -f $DIR/$TAG-tag-release.stand
+  tagrel_stand_laden; [[ -z $TR_STAND && $TR_VERSUCHE == 0 ]] || exit 6
+  # ohne Datei wäre es „jetzt“ (der Fehler vom 15.12.)
+  [[ $(tagrel_faellig $j $TAG "$TR_STAND" $TR_BIS) == jetzt ]] || exit 7
+) >$T/stand.out 2>&1; sr=$?
+pruefe "Tag-Release-Stand: nach Neustart ‚fertig‘/‚warten‘ aus Datei, nur heutiges Datum, kaputt/fehlt = leer (Exit $sr)" '(( sr == 0 ))'
+[[ $sr == 0 ]] || cat $T/stand.out
+pruefe "Verdrahtung: Stand wird beim Start geladen und in tagrel_versuch gespeichert" \
+  'grep -q "^tagrel_stand_laden" $SKRIPT && (( $(grep -c "tagrel_stand_speichern" $SKRIPT) >= 6 ))'
 exit $FEHLER

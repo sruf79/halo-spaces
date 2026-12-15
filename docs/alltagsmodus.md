@@ -51,6 +51,8 @@ der Plan-Tabelle der Umbau-Woche (`~/halo-berichte/2026-11-25-plan-tabelle.md` A
 | alle 10 Min. | orga (`volldampf-waechter`) | im Alltag ohne Wirkung | `docs/volldampf-regelwerk.md` |
 | alle 15 Min. | Sekretariat neon (`ci-waechter`), neon-board (`bilder-eingang`) | rote CI eintragen, VM 00:45; Bilder einsortieren | `tests/ci-waechter.sh`, `tests/bilder-eingang.zsh` |
 
+Der Stand des Tag-Releases (Stand, nächster Versuch, Versuche) steht je Tag in `~/halo-nacht/<Tag>-tag-release.stand`; ein Neustart der Tagesroutine am selben Tag liest ihn wieder ein (nur das heutige Datum; 15.12.2026).
+
 ### Abweichungen je Wochentag
 
 | Tag | Zeit | Wer | Was | Fundstelle |

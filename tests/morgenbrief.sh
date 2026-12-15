@@ -201,6 +201,14 @@ done
 te=(${(f)"$(HALO_TERMINE=${HALO_TERMINE:-$NACHT/termine.txt} termine_offen $T[TERMIN_VON] $T[TERMIN_BIS])"})
 (( $#te )) && INFO+=("Termine von gestern offen: $#te – $(kurz ${(j:; :)te} 300)")
 
+# --- 4-Leeren. Sitzungen, die nicht geleert wurden (tests/sitzungen-leeren.sh, Maintainer 15.12.2026): Zeilen
+# „<Tag>\t<Name>\t<offen|zu>\t<Grund>“ aus ~/halo-nacht/sitzungen-leeren-morgen.txt; heute (offen = bisher nicht geleert,
+# Fenster bis 09:00 läuft noch) und gestern nur „zu“ (bis 09:00 nicht geleert, nach dem letzten Brief entstanden); nur
+# eine Briefzeile, kein [handeln]; ohne Datei oder ohne Zeilen keine Zeile
+gestern_l=$(date -j -v-1d -f %F $HEUTE +%F 2>/dev/null || date -d "$HEUTE - 1 day" +%F)
+sl=(${(f)"$(awk -F'\t' -v h=$HEUTE -v g=$gestern_l '$1 == h || ($1 == g && $3 == "zu") { print ($1 == h && $3 == "offen" ? "bisher " : "") $2 ($1 == g ? " (gestern)" : "") ": " $4 }' $NACHT/sitzungen-leeren-morgen.txt 2>/dev/null)"})
+(( $#sl )) && INFO+=("Nicht geleert: $(kurz ${(j:; :)sl} 300)")
+
 # --- 4a. GitHub-Issues wegen Inaktivität geschlossen (tests/inaktivitaet.sh in der GitHub-Routine, Maintainer
 # 15.11.2026): Zeilen „<Datum> <Zeit> geschlossen #n …“ aus ~/halo-nacht/inaktivitaet.log seit dem letzten Brief
 ina=(${(u)${(f)"$(awk -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \

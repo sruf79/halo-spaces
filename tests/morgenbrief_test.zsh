@@ -310,6 +310,19 @@ pruefe "Termine: Zeile mit Zahl und Kurztext der offenen seit Fr bis So, ohne er
 MT=(${(f)"$(print -r -- $A | sed -n '/Meldung zeilenweise:/,/^TROCKEN:/p' | grep '^  ')"})
 pruefe "Termine: keine eigene iPhone-Meldung, Meldung wie ohne Termine" '(( $#MT )) && [[ ${(j:|:)MT} == ${(j:|:)M0} ]] && ! print -r -- $A | grep -q "Termine"'
 pruefe "Termine: kein Punkt „Heute von dir“ dazu" '[[ $(grep "^- \*\*Heute von dir" $T/te.md) == $(grep "^- \*\*Heute von dir" $T/te-ohne.md) ]]'
+
+# Sitzungen nicht geleert (tests/sitzungen-leeren.sh, Maintainer 15.12.2026): eine Zeile mit Grund, nur Sitzungen, die
+# ausgelassen wurden (gestern „zu“) bzw. heute bisher nicht geleert sind; ohne Datei keine Zeile
+pruefe "ohne sitzungen-leeren-morgen.txt keine Zeile „Nicht geleert“" '! grep -q "Nicht geleert" $T/te.md $T/te-ohne.md'
+printf '%s\n' "2026-11-15${TB}orga${TB}zu${TB}arbeitet gerade (Status busy)" \
+  "2026-11-15${TB}comms${TB}offen${TB}erst seit 5 min ruhig" \
+  "2026-11-16${TB}director${TB}offen${TB}ein Befehl der Sitzung läuft noch" \
+  "2026-11-16${TB}neon${TB}zu${TB}Warten auf die CI (ci-warten.sh)" \
+  "2026-11-10${TB}inspector${TB}zu${TB}uralt" > $T/nacht/sitzungen-leeren-morgen.txt
+A=$(lauf $MO $T/sl.md)
+pruefe "Nicht geleert: eine Briefzeile mit Namen und Grund (gestern nur „zu“, heute auch „bisher“, nichts Älteres)" 'grep -qxF -- "- Nicht geleert: orga (gestern): arbeitet gerade (Status busy); bisher director: ein Befehl der Sitzung läuft noch; neon: Warten auf die CI (ci-warten.sh)" $T/sl.md && ! grep -q "inspector\|comms.*erst seit" $T/sl.md'
+pruefe "Nicht geleert: keine eigene Meldung aufs iPhone" '! print -r -- $A | sed -n "/Meldung zeilenweise:/,/^TROCKEN:/p" | grep -q "geleert"'
+rm -f $T/nacht/sitzungen-leeren-morgen.txt
 A=$(HALO_MB_WINDOWS=success lauf 2026-11-15T08:30:00+01:00 $T/te1.md)
 pruefe "Termine: Sonntag nur Samstag, offene Termine allein machen kein [handeln] (kein Brief)" '[[ ! -e $T/te1.md ]] && print -r -- $A | grep -q "^Vorprüfung: kein Brief"'
 print -r -- "2026-11-14T09:00+01:00${TB}neon${TB}Samstag offen${TB}Plan${TB}offen" >> $T/nacht/termine.txt

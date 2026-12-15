@@ -816,6 +816,8 @@ volldampf_setzen() {   # <ab ISO-Zeit mit Zone> <bis ISO-Zeit mit Zone> <Grund>
 # Meldungen stehen zusätzlich als „<Zeit> <Quelle> <Text>“ in ~/halo-nacht/handeln.log
 # (HALO_HANDELN_LOG), auch wenn die Zustellung scheitert; tests/handeln-zaehlen.zsh
 # zählt sie je Kalenderwoche. HALO_PUSH_TROCKEN=1: nur Kennzeichen und Log, kein Claude.
+# Haiku schreibt die Meldung vor dem Senden in einfaches Deutsch um (Klartext, Maintainer 15.12.2026);
+# der Originaltext steht in ~/halo-nacht/push-original.log (HALO_PUSH_ORIGINAL_LOG).
 push() {
   local text=$1 routine=${2:-${ZSH_ARGZERO:t:r}} art=${3:-${HALO_PUSH_ART:-info}} out grund ziel
   [[ $art == handeln ]] || art=info
@@ -837,11 +839,17 @@ push() {
     log "PUSH-FEHLER $routine keine Sitzung „$sollname“ oder ähnlich gefunden"
     return 1 }
   [[ $ziel == $sollname ]] || log "Push: Sitzung „$sollname“ als „$ziel“ gefunden"
+  # Originaltext ins Protokoll, bevor Haiku ihn umschreibt (Maintainer 15.12.2026, S-Push-Klartext)
+  local olog=${HALO_PUSH_ORIGINAL_LOG:-$HOME/halo-nacht/push-original.log}
+  mkdir -p ${olog:h} 2>/dev/null
+  print -r -- "$(zeit) $routine $text" >> $olog
   # Text über stdin: --allowedTools nimmt sonst den Auftrag als weiteres Werkzeug
-  out=$(print -r -- "Aufgabe ohne Rückfrage: Lade bei Bedarf mit ToolSearch die Werkzeuge ListAgents und SendMessage. Schicke dann mit SendMessage an die Sitzung, deren Name „$ziel“ ist (aus ListAgents), genau diese eine Nachricht und sonst nichts:
-PUSH: $text
+  out=$(print -r -- "Aufgabe ohne Rückfrage: Lade bei Bedarf mit ToolSearch die Werkzeuge ListAgents und SendMessage. Schreibe zuerst den Text nach PUSH: in einfaches Deutsch um: höchstens zwei Sätze; Board-Titel statt Kennungen (Board-IDs wie PVTI_… oder Kurz-IDs ersetzt du durch den Titel, falls du ihn mit dem Werkzeug Bash über „zsh ~/halo-spaces/tests/board.sh zeige <id>“ oder „liste <Muster>“ nachschlagen kannst, sonst lässt du die Kennung weg); keine Dateipfade; keine technischen Zeitstempel. Beginnt der Text mit „[handeln]“, muss der Maintainer etwas tun: das steht zuerst, das Kennzeichen „[handeln]“ bleibt am Anfang. Bei „[info]“ muss er nichts tun, das erwähnst du nicht; das Kennzeichen „[info]“ bleibt am Anfang. Zahlen und Fakten bleiben unverändert, du fügst nichts hinzu. Schicke dann mit SendMessage an die Sitzung, deren Name „$ziel“ ist (aus ListAgents), genau diese eine umgeschriebene Nachricht und sonst nichts:
+PUSH: <umgeschriebener Text>
+Der Text nach PUSH: lautet:
+$text
 Antworte danach nur mit „gesendet“ oder „nicht gesendet: <Grund>“." \
-    | claude -p --model haiku --permission-mode auto --allowedTools ListAgents SendMessage ToolSearch 2>&1 \
+    | claude -p --model haiku --permission-mode auto --allowedTools ListAgents SendMessage ToolSearch Bash 2>&1 \
     | grep -v -E '^(Permission allow rule|Warning: )')   # Warnzeilen (Berechtigungsregel in settings.json 16.11.2026; „Warning: this sign-in ends …“ 20.11.2026) stehen vor der Antwort und haben die Zustellung fälschlich als Fehler gezählt
   log "Push: $out"
   if [[ ${out:l} == (gesendet*|*$'\n'gesendet*) ]]; then

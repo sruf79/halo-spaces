@@ -33507,6 +33507,63 @@ Neu
         return ok, f"{res}"
     check("Bereichsleiste: Webseite als fünfter Bereich – Zurück/Vor und Adresse oben in der Toolbar-Zeile, Seite direkt darunter, Adressfeld nur Anzeige (kein Fokus per Klick oder Tabulator), Name zentriert ohne Rahmen", fifth_space_web_bar, results)
 
+    def fifth_space_web_popup():
+        # Webseite als fünfter Bereich: window.open und ein Link mit target=_blank gehen an den Standardbrowser
+        # (openLinkExternally), in Thunderbird bleibt kein zusätzlicher Tab und kein Fenster zurück
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                if self.path.startswith("/ziel"):
+                    self.wfile.write(b"<!doctype html><title>Ziel</title><p>Ziel")
+                    return
+                self.wfile.write(b'<!doctype html><meta charset="utf-8"><title>Halo Popup</title><style>body{margin:0}'
+                                 b'a,button{display:block;width:100%;height:200px;font-size:30px}</style>'
+                                 b'<button onclick="window.open(\'/ziel-open\')">open</button>'
+                                 b'<a href="/ziel-blank" target="_blank">blank</a>')
+
+            def log_message(self, *a):
+                pass
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        P = "extensions.mailcards.fifthSpace"
+        try:
+            res = m.js(r"""
+              w.resizeTo(1500, 900); await toMail(); await ruhig(400);
+              w.__mcExt = []; w.__mcExtOrig = w.openLinkExternally; w.openLinkExternally = u => { w.__mcExt.push(u); };
+              Services.prefs.setStringPref("extensions.mailcards.fifthSpaceUrl", "http://127.0.0.1:%d/");
+              Services.prefs.setStringPref("%s", "web"); await ruhig(500);
+              d.getElementById("chatButton").click();
+              const wt = await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1") && tm.currentTabInfo, "Webseiten-Tab", 8000);
+              await until(() => wt.browser?.contentTitle == "Halo Popup", 6000); await ruhig(600);
+              const br = wt.browser.getBoundingClientRect();
+              return { x: Math.round(br.left + 100), y1: Math.round(br.top + 100), y2: Math.round(br.top + 300) };""" % (web.server_port, P))
+            for y in (res["y1"], res["y2"]):
+                m.pointer([{"type": "pointerMove", "duration": 0, "x": res["x"], "y": y, "origin": "viewport"},
+                           {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+                m.js("await ruhig(1500); return true;")
+            res.update(m.js(r"""
+              await ruhig(1000);
+              return { ext: w.__mcExt, tabs: tm.tabInfo.length, popups: [...Services.wm.getEnumerator("mail:extensionPopup")].length,
+                       cur: tm.currentTabInfo.browser?.currentURI?.spec };"""))
+        finally:
+            m.js(r"""
+              if (w.__mcExtOrig) { w.openLinkExternally = w.__mcExtOrig; } else { delete w.openLinkExternally; }
+              for (const p of [...Services.wm.getEnumerator("mail:extensionPopup")]) p.close();
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              for (const p of ["%s", "extensions.mailcards.fifthSpaceUrl"]) Services.prefs.clearUserPref(p);
+              await toMail(); return true;""" % P)
+            web.shutdown()
+        ext = res.get("ext") or []
+        ok = (len(ext) == 2 and any("/ziel-open" in u for u in ext) and any("/ziel-blank" in u for u in ext)
+              and res.get("tabs") == 2 and res.get("popups") == 0)
+        return ok, f"{res}"
+    check("Bereichsleiste: Webseite als fünfter Bereich – window.open und target=_blank gehen an den Standardbrowser, kein zusätzlicher Tab oder Fenster", fifth_space_web_popup, results)
+
     def fifth_space_web_color():
         # Webseite als fünfter Bereich: die Leiste über der Seite nimmt die Farbe am oberen Rand der Seite an (blau → weiße
         # Pfeile und Name, weiß → dunkle Schrift mit Haarlinie, dunkel → weiße Schrift), Name nur der Host, volle Adresse im

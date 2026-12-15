@@ -607,6 +607,7 @@ Admin, kein Programmierer: einfache Worte, kein Code-Jargon.
 TEXT
   cat > $d/.claude/.settings.json.neu <<TEXT || return 1
 {
+  "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python3 -I $HOME/halo-director/werkzeuge/vorschlag-pruefung.py"}]}]},
   "model": "opus",
   "effortLevel": "medium",
   "permissions": {

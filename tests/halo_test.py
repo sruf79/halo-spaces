@@ -36500,6 +36500,51 @@ Neu
     check("Seitenleiste: Schalter aus: Linie neutral, alle Spaces, eingeblendet und schwebend (kein Schein, keine gefärbte Trennlinie)",
           sidebar_glow_switch_line, results)
 
+    def sidebar_float_calendar_narrow():
+        # Gespeicherte Breite schmaler als der Mini-Kalender (161 px, im Volltest von einer früheren Prüfung hinterlassen,
+        # CI mac 15.12.2026 rot): eingeblendet hält der Inhalt die Kalender-Leiste breiter, schwebend ragte der
+        # Mini-Kalender links über den Rand der Leiste hinaus. Schwebend etwa so breit wie eingeblendet, Mini-Kalender ganz innen
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        def to(x, y=420):
+            act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        WP = "extensions.mailcards.sidebarWidth"
+        geo = """const side = d.getElementById("calSidebar"), mm = d.querySelector("#calMinimonth table.minimonth-calendar");
+          const s = side.getBoundingClientRect(), q = mm.getBoundingClientRect();
+          return { float: side.classList.contains("mc-float-pane"), l: Math.round(s.left), r: Math.round(s.right), w: Math.round(s.width),
+            mmL: Math.round(q.left), mmR: Math.round(q.right) };"""
+        before = m.js("return tm.tabInfo.length;")
+        old = m.js(f'return Services.prefs.prefHasUserValue("{WP}") ? Services.prefs.getIntPref("{WP}") : null;')
+        out = {}
+        try:
+            m.js(f"""Services.prefs.setIntPref("{WP}", 161); await toMail(); if (w.gSpacesToolbar.isHidden) {{ d.getElementById("spacesPinnedButton").click();
+              await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); }}
+              d.getElementById("calendarButton").click();
+              await bis(() => d.getElementById("calendarButton").classList.contains("current"), "Kalender", 5000); await ruhig(700); return 1;""")
+            out["ein"] = m.js(geo)
+            m.js("""d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !d.getElementById("calSidebar").__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(600); return 1;""")
+            to(400); to(1)
+            out["schwebend"] = m.js("""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(300);""" + geo)
+            to(700)
+            m.js('try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {} return 1;')
+        finally:
+            restore = f'Services.prefs.setIntPref("{WP}", {old});' if old is not None else f'Services.prefs.clearUserPref("{WP}");'
+            m.js(f"""{restore} await toMail(); if (w.gSpacesToolbar.isHidden) {{ d.getElementById("spacesPinnedButton").click();
+              await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }}
+              while (tm.tabInfo.length > {before}) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
+              await toMail(); return 1;""")
+        e, f = out.get("ein") or {}, out.get("schwebend") or {}
+        # (schwebend ohne die 1 px Linie der eingeblendeten Leiste und mit eigenem Innenmaß: höchstens 4 px schmaler;
+        # Mini-Kalender mit mindestens 8 px Rand wie das Innenmaß von #minimonth-pane)
+        ok = (f.get("float") is True and e.get("w") and e["w"] - 4 <= f.get("w", 0) <= e["w"] + 1
+              and f.get("mmL", 0) - f.get("l", 0) >= 8 and f.get("r", 0) - f.get("mmR", 0) >= 8)
+        return ok, out
+    check("Seitenleiste Kalender: schwebend bei schmaler gespeicherter Breite etwa so breit wie eingeblendet, Mini-Kalender ganz innen",
+          sidebar_float_calendar_narrow, results)
+
     # Messung der Lichtschiene B6 und der inaktiven Kacheln H8 am Bild (sidebar_b6): Spalten der Linie (88 px) und der
     # ersten 8 px der Seitenleiste (89–96 px) über die ganze Höhe der Bereiche-Leiste, Pixel an Kacheln, Lage der Ebenen
     b6_measure = r"""

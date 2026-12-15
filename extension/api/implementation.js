@@ -14067,6 +14067,15 @@ class CardEnhancer {
             el.style.setProperty(k, v);
           }
           el.classList.add("mc-float-pane");
+          // Kalender und Aufgaben: eingeblendet hält der Mini-Kalender die Leiste mindestens so breit wie ihr Inhalt
+          // (Flex-Element, gespeichert 161 px, breit 228 px); schwebend galt die gespeicherte Breite hart, der
+          // Mini-Kalender ragte links über den Rand der Leiste hinaus. Schwebend wie eingeblendet: nie schmaler als der Inhalt
+          if (el.id == "calSidebar") {
+            el.style.setProperty("--mc-float-w", "min-content");
+            const min = Math.ceil(el.getBoundingClientRect().width);
+            W = Math.min(sideMax(el), Math.max(W, min));
+            el.style.setProperty("--mc-float-w", `${W}px`);
+          }
         }
       }
       bar.style.setProperty("--mc-float-w", `${W}px`);

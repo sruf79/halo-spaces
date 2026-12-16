@@ -372,6 +372,11 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 16.12.2026 ~09:3x, über den director): „auch beim vorrang der einträge "in progress" gilt die regel, dass die einträge nach gruppen sortiert werden und basierend auf dem token kontingent wird die entsprechende gruppe ausgewählt“
 - **Inhalt** (Deutung): In-Progress-Gruppen haben Vorrang vor Todo-Gruppen; innerhalb davon entscheidet das freie Kontingent (`kontingent.sh`) welche Gruppe es am besten füllt, reicht es für keine ganze Gruppe, einzelne passende Einträge.
 
+## 16.12.2026: Fensterregel verschärft
+
+- **Wortlaut** (Maintainer 16.12.2026, direkt in neon): „Ab sofort und dauerhaft, für alle Sitzungen (Fensterregel in jeder CLAUDE.md und in ENTSCHEIDUNGEN.md mit meinem Wortlaut verschärfen): Ins Fenster kommen nur Antworten und Fragen an mich und am Ende eines erledigten Auftrags genau eine Zeile mit höchstens 15 Wörtern. Beim Aufwachen ohne Änderung, bei INFO-Nachrichten, bei Wartebefehlen und bei eigenen Fehlerkorrekturen schreibt die Sitzung nichts. Gewartet wird mit einem einzigen Befehl bis zum tatsächlichen Ende, ohne Wecker, die vorher ablaufen.“
+- **Umsetzung:** `CLAUDE.md` (Fensterregel ersetzt, Zeile zu neon bleibt); die Kopien der Sitzungsvorlagen (`tests/mac-remote-control.sh`, Fensterregel-Kopie) und weitere CLAUDE.md-Dateien braucht die zuständige Stelle (director/orga).
+
 ## 16.12.2026: Betriebs-Pause bis 30.12.2026
 
 - **Wortlaut** (Maintainer 16.12.2026 mittags, über den director): Zustimmung zum Satz „Ich empfehle, Vorschlag 1 sofort umzusetzen und 2 und 3 in einer Woche anhand der neuen Messwerte zu entscheiden. Einführen würde ich nichts davon ohne dein OK.“

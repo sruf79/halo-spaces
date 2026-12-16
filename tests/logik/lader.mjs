@@ -19,7 +19,7 @@ export const OFFEN = ["Thanks", "TRANSLATIONS", "DE", "FR", "ES", "IT", "tr", "p
   "timeTypeDigit", "timeStep", "durationText", "endFromTime", "dateTypeDigit", "dateFinish", "systemDateFormat", "dateStep", "monthWeeks", "daysInMonth", "mapsUrl", "openMaps",
   "initialsFor", "decodeEntities", "stripHtml", "cleanPreview", "searchDate", "hitRanges", "markRanges", "searchSuggestRows", "searchRecentAdd", "searchFilterSpecs", "searchGroupTerms", "searchCapText", "emojiFor", "resetEmojiRules", "isTextSymbol", "senderLabel", "orgDomain",
   "UndoSend", "SendLater", "TagMenus", "Remind", "FollowUp", "Weather", "SpacesOrder", "FifthSpace",
-  "PstFs", "PstImport", "ArchiveAccount", "hookArchiveAccount", "overflowPills", "searchLack",
+  "PstFs", "PstImport", "ArchiveAccount", "hookArchiveAccount", "overflowPills", "headerPills", "searchLack",
   "hookMultiweekScroll", "hookMultiweekBuffer", "appleEventLayout", "hookDateTimePickers", "EMOJI_RULES",
   "calDayKey", "calSearchMatch", "calSearchGroups", "occurrenceScope", "shiftSeriesTime", "findCode",
   "log", "LogoCache", "MacPhotos", "AvatarResolver", "EarlyTheme", "ThemeSheet", "cropSvg", "paneShortcut", "paneShortcutBlocked", "accessCuesHidden", "keyboardCuesFromMask", "accessCuesStep", "bildAnteil", "kachelMessen", "kachelAnteil", "manifestIcons", "LOGO_MISS_V", "BILD_MAX_MS", "animiere", "syncListView", "conversationRoot", "threadCommandTarget", "conversationTarget", "conversationReady", "spaceAction", "nextNewerRow", "sideGrowWatch"];

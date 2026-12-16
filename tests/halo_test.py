@@ -3850,11 +3850,66 @@ def reading_checks(m, results):
         res = m.js(READING_JS + r"""
           const doc = await showMail("Halo Jetzt");
           const top = doc.getElementById("mail-notification-top"), header = doc.getElementById("messageHeader");
-          return { top: parseFloat(cs(top).borderBottomWidth), header: parseFloat(cs(header).borderBottomWidth),
-                   gap: Math.round((doc.getElementById("messagepane").getBoundingClientRect().top - header.getBoundingClientRect().bottom) * 10) / 10 };""")
-        ok = res["top"] == 0 and res["header"] > 0 and res["gap"] <= 0.5
+          // Linie als ::after im Kopf, links und rechts auf den Rand um die Mail eingerückt (Board RJAZU, Maintainer
+          // 15.12.2026: „bei uns ist die linie aber durchgehend … als ob der kopfteil der mail nicht zur mail selbst gehört“)
+          const li = doc.defaultView.getComputedStyle(header, "::after"), r1 = n => Math.round(n * 10) / 10;
+          const sep = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); sep.style.color = "var(--mt-separator)"; header.append(sep);
+          const sepColor = cs(sep).color; sep.remove();
+          const out = { top: parseFloat(cs(top).borderBottomWidth), header: parseFloat(cs(header).borderBottomWidth),
+                   gap: r1(doc.getElementById("messagepane").getBoundingClientRect().top - header.getBoundingClientRect().bottom),
+                   linie: { pos: li.position, h: parseFloat(li.height), bg: li.backgroundColor, sep: sepColor,
+                            links: parseFloat(li.left), rechts: parseFloat(li.right), unten: parseFloat(li.bottom),
+                            rand: parseFloat(cs(header).getPropertyValue("--mt-mail-rand")), padUnten: parseFloat(cs(header).paddingBottom) } };
+          return out;""")
+        l = res["linie"]
+        ok = (res["top"] == 0 and res["header"] == 0 and res["gap"] <= 0.5
+              and l["pos"] == "absolute" and l["h"] > 0 and l["bg"] == l["sep"]
+              and l["links"] == l["rand"] == 16 and l["rechts"] == l["rand"]
+              # Luft über und unter der Linie ungefähr gleich (über: Polster minus Lage der Linie; unter: Lage plus Rand der Mail)
+              and 8 <= l["unten"] <= 16 and l["padUnten"] - l["unten"] >= 8)
         return ok, f"{res}"
-    check("Mailkopf: eine Linie zum Mailtext (keine zweite darunter)", header_line, results)
+    check("Mailkopf: eine Linie zum Mailtext, links und rechts eingerückt wie der Rand um die Mail (keine zweite darunter, keine von Rand zu Rand)", header_line, results)
+
+    def mail_rand():
+        # 16 px Rand links und rechts um jede Mail (Maintainer 4.12.2026, Variante A): der Mailtext steht breit, schmal
+        # (Today Pane offen) und in einer Karte der Unterhaltung 16 px von beiden Kanten der Leseansicht, also außerhalb
+        # der Schatten der Nachbarbereiche; eine Mail ohne eigenen Rand beginnt genau dort (bündig mit der Linie über den
+        # Anhängen); farbiger Hintergrund der Mail bleibt im Mailtext, der Streifen hat die Fläche der Leseansicht
+        res = m.js(READING_JS + r"""
+          const doc = await showMail("Halo Jetzt");
+          const box = doc.getElementById("messagepanebox"), mp = doc.getElementById("messagepane");
+          const cd = mp.contentDocument, body = cd.body;
+          const r1 = n => Math.round(n * 10) / 10;
+          const mass = () => {
+            const b = box.getBoundingClientRect(), p = mp.getBoundingClientRect();
+            const rg = cd.createRange(); rg.selectNodeContents(body); const t = rg.getBoundingClientRect();
+            return { boxW: r1(b.width), links: r1(p.left - b.left), rechts: r1(b.right - p.right),
+                     textLinks: r1(p.left + t.left - b.left), textRechts: r1(b.right - (p.left + Math.min(t.right, cd.documentElement.clientWidth))) };
+          };
+          const out = { rand: parseFloat(cs(box).getPropertyValue("--mt-mail-rand")), schatten: parseFloat(cs(box).getPropertyValue("--mt-area-shadow-w")) };
+          out.breit = mass();
+          // Mail ohne eigenen Rand mit farbigem Vollhintergrund (nur im Testprofil nachgestellt)
+          const alt = { m: body.style.margin, bg: body.style.background };
+          body.style.margin = "0"; body.style.background = "rgb(255, 0, 0)"; await ruhig(200);
+          out.ohneRand = mass(); out.streifen = cs(box).backgroundColor; out.mailBg = cs(body).backgroundColor;
+          const tmp = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); tmp.style.backgroundColor = "var(--mt-window)"; box.append(tmp);
+          out.fenster = cs(tmp).backgroundColor; tmp.remove();
+          out.anhangLinie = cs(doc.getElementById("attachmentView")).backgroundPosition;
+          body.style.margin = alt.m; body.style.background = alt.bg;
+          await narrow(); await ruhig(300); out.schmal = mass();
+          await restore();
+          doc.documentElement.setAttribute("mc-conv-card", ""); await ruhig(200); out.karte = mass();
+          doc.documentElement.removeAttribute("mc-conv-card");
+          return out;""")
+        rand = res["rand"]
+        ok = (rand == 16 and res["schatten"] < rand
+              and all(res[k]["links"] == rand and res[k]["rechts"] == rand and res[k]["textLinks"] >= rand and res[k]["textRechts"] >= rand
+                      for k in ("breit", "schmal", "karte", "ohneRand"))
+              and res["ohneRand"]["textLinks"] == rand
+              and res["streifen"] == res["fenster"] and res["mailBg"] == "rgb(255, 0, 0)"
+              and res["anhangLinie"].startswith("16px"))
+        return ok, f"{res}"
+    check("Mail: 16 px Rand links und rechts um den Mailtext (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund)", mail_rand, results)
 
     def addon_buttons():
         # Knopf einer anderen Erweiterung (messageDisplayAction, hier nachgestellt): Zeile bleibt mit
@@ -4310,8 +4365,10 @@ def reading_checks(m, results):
           await until(() => card?.classList.contains("mc-selected"), 3000); await ruhig(400);
           const k1 = await bild();
           out.paarUmrandet = [...(box?.querySelectorAll(".mc-conv-card.mc-selected") || [])].map(c => c.dataset.messageId.split("@")[0]);
-          out.paarRand = card ? a3.getComputedStyle(card).boxShadow : null;
-          out.paarRandAkzent = !!card && out.paarRand != a3.getComputedStyle([...box.querySelectorAll(".mc-conv-card")].find(c => c != card)).boxShadow;
+          // Markierung als Rahmen über der Mail (::after, Board RJAZU): nur die angeklickte Karte hat ihn
+          const rahmen = c => { const s = a3.getComputedStyle(c, "::after"); return s.borderTopStyle == "solid" && parseFloat(s.borderTopWidth) > 0 && s.display != "none" ? `${s.borderTopWidth} solid ${s.borderTopColor}` : "none"; };
+          out.paarRand = card ? rahmen(card) : null;
+          out.paarRandAkzent = !!card && out.paarRand != "none" && out.paarRand != rahmen([...box.querySelectorAll(".mc-conv-card")].find(c => c != card));
           out.png["konv-vorher"] = k0.png; out.png["konv-nachher"] = k1.png;
           out.dunkel = a3.matchMedia("(prefers-color-scheme: dark)").matches;
           a3.threadTree.selectedIndex = -1; await ruhig(300);
@@ -4328,6 +4385,103 @@ def reading_checks(m, results):
               and res.get("paarKlick") is True and res.get("paarUmrandet") == ["halo-paar-1"] and res.get("paarRandAkzent") is True)
         return ok, f"{res}"
     check("Leseansicht: einzelne Mail ohne Markierungsrahmen, auch nach Klick in den Inhalt; Gegenprobe: in einer Konversation aus zwei Mails umrandet der Klick die Karte", single_mail_no_frame, results)
+
+    def conversation_without_cards():
+        # Board RJAZU (Maintainer 13.12.2026: „ja und ich möchte variante a von deinem vorherigen vorschlag - wie apple“;
+        # Kopf weg: „ja“): Konversation aus drei Mails ohne Karten – kein Abstand, keine Rundung, kein Rahmen, keine eigene
+        # Fläche, Grund wie die Einzelansicht; kein Konversationskopf, die erste Mail beginnt oben (Hinweise darüber
+        # bleiben); zwischen zwei Mails eine eingerückte Haarlinie, nach der letzten keine. Nach Klick auf die mittlere
+        # Mail ein Rahmen 2 px in voller Akzentfarbe, Rundung 10 px, 5 px vom Rand, statt der Linien über und unter ihr
+        # (nie zwei Linien übereinander), ohne dass sich eine Mail verschiebt. HALO_BILDFOLGE=<Ordner>: Bilder vor und
+        # nach dem Klick und gescrollt für die Abnahme dort ablegen (nie ins Repo)
+        bildfolge = os.environ.get("HALO_BILDFOLGE")
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const BILDER = __BILDFOLGE__;
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KonvDrei")) root.createSubfolder("KonvDrei", null);
+          const ordner = root.getChildNamed("KonvDrei"); await ruhig(500);
+          const mail = (from, subject, id, refs, minutesAgo) => unescape(encodeURIComponent([`From: ${from}`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text von ${from.split(" ")[0]}.\n`.repeat(6), ""].join("\r\n")));
+          if (!ordner.getTotalMessages(false)) {
+            const lf = ordner.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Drei", "halo-drei-1", null, 90));
+            lf.addMessage(mail("Carla Probe <carla@example.invalid>", "Re: Halo Drei", "halo-drei-2", "halo-drei-1", 60));
+            lf.addMessage(mail("Dora Test <dora@example.invalid>", "Re: Halo Drei", "halo-drei-3", "halo-drei-2", 30));
+            await bis(() => ordner.getTotalMessages(false) >= 3, "Testmails gespeichert", 5000);
+          }
+          const a3 = await toMail(); a3.displayFolder(ordner.URI);
+          await bis(() => a3.gFolder?.URI == ordner.URI && a3.gDBView?.rowCount >= 1, "Ordner KonvDrei", 6000); await ruhig(600);
+          a3.gViewWrapper.showThreaded = true; await ruhig(400); a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(400);
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          const ad = a3.document, pane = ad.getElementById("messagePane"), cs = (e, p) => a3.getComputedStyle(e, p);
+          const farbe = v => { const t = ad.createElementNS("http://www.w3.org/1999/xhtml", "div"); t.style.color = v; pane.append(t); const c = cs(t).color; t.remove(); return c; };
+          const i = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == "halo-drei-1@example.invalid");
+          a3.threadTree.selectedIndex = i ?? -1;
+          const box = await until(() => { const b = ad.getElementById("mcConversation"); return b && !b.classList.contains("mc-conv-loading") && b.querySelectorAll(".mc-conv-card").length == 3 && b; }, 8000);
+          if (!box) return { found: false };
+          const cards = [...box.querySelectorAll(".mc-conv-card")];
+          const text = c => c.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentDocument;
+          await until(() => cards.every(c => (text(c)?.body?.textContent || "").includes("Text von")), 8000);
+          await stabil(() => cards.map(c => Math.round(c.getBoundingClientRect().top)).join());
+          const bild = async () => { if (!BILDER) return null; const r = pane.getBoundingClientRect();
+            const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(r.left, r.top, r.width, r.height), 1, "white");
+            const cv = ad.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; cv.getContext("2d").drawImage(bm, 0, 0);
+            return cv.toDataURL("image/png"); };
+          const r1 = n => Math.round(n * 10) / 10, br = () => box.getBoundingClientRect();
+          // Linie über einer Mail (::before) bzw. Rahmen um sie (::after): nur, wenn sie wirklich gezeichnet wird
+          const linie = c => { const s = cs(c, "::before"); return s.position == "absolute" && s.display != "none" && parseFloat(s.height) > 0
+            ? { l: r1(parseFloat(s.left)), r: r1(parseFloat(s.right)), bg: s.backgroundColor } : null; };
+          const rahmen = c => { const s = cs(c, "::after"); return s.display != "none" && s.borderTopStyle == "solid" && parseFloat(s.borderTopWidth) > 0
+            ? { w: parseFloat(s.borderTopWidth), farbe: s.borderTopColor, rund: parseFloat(s.borderTopLeftRadius), l: r1(parseFloat(s.left)), r: r1(parseFloat(s.right)) } : null; };
+          const lage = () => cards.map(c => r1(c.getBoundingClientRect().top - br().top + box.scrollTop));
+          const head = box.querySelector(".mc-conv-head"), note = box.querySelector(".mc-conv-note");
+          const out = { found: true, png: {}, dunkel: a3.matchMedia("(prefers-color-scheme: dark)").matches,
+            grund: cs(box).backgroundColor, fenster: farbe("var(--mt-window)"), sep: farbe("var(--mt-separator)"), akzent: farbe("var(--mt-accent)"),
+            rand: parseFloat(cs(box).getPropertyValue("--mt-mail-rand")),
+            kopf: head ? cs(head).display : "fehlt", ersteOben: r1(cards[0].getBoundingClientRect().top - (note ? note.getBoundingClientRect().bottom : br().top)),
+            karten: cards.map(c => { const s = cs(c); return [s.marginTop, s.marginLeft, s.borderTopLeftRadius, s.backgroundColor, s.boxShadow]; }) };
+          out.vorher = { sel: cards.filter(c => c.classList.contains("mc-selected")).length, linien: cards.map(linie), rahmen: cards.map(rahmen), lage: lage() };
+          out.png.vorher = await bild();
+          // Klick in den Text der mittleren Mail
+          const mid = cards[1], md = text(mid);
+          md.body.dispatchEvent(new md.defaultView.MouseEvent("click", { bubbles: true, button: 0 }));
+          await until(() => mid.classList.contains("mc-selected"), 3000); await ruhig(300);
+          out.nachher = { sel: cards.map(c => c.classList.contains("mc-selected")), linien: cards.map(linie), rahmen: cards.map(rahmen), lage: lage() };
+          out.png.nachher = await bild();
+          // gescrollt (Glasrand oben, Prüfung dazu: „Glasrand mit Schattenkante …“) – hier nur das Bild für die Abnahme
+          box.scrollTo({ top: 60, behavior: "instant" }); await ruhig(400);
+          out.gescrollt = box.hasAttribute("data-mc-scrolled") || box.scrollTop == 0;
+          out.png.gescrollt = await bild();
+          box.scrollTo({ top: 0, behavior: "instant" });
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          return out;""".replace("__BILDFOLGE__", "true" if bildfolge else "false"))
+        pngs = res.pop("png", None) or {}
+        if bildfolge:
+            os.makedirs(bildfolge, exist_ok=True)
+            for name, url in pngs.items():
+                if url:
+                    with open(os.path.join(bildfolge, f"{'dunkel' if res.get('dunkel') else 'hell'}-drei-{name}.png"), "wb") as fh:
+                        fh.write(base64.b64decode(url.split(",", 1)[1]))
+        if not res.get("found"):
+            return False, f"keine Konversation aus drei Mails: {res}"
+        rand, v, n = res["rand"], res["vorher"], res["nachher"]
+        eingerueckt = lambda l: bool(l) and l["l"] == rand and l["r"] == rand and l["bg"] == res["sep"]
+        ok = (res["grund"] == res["fenster"] and res["kopf"] == "none" and abs(res["ersteOben"]) <= 0.5
+              and all(k[0] == "0px" and k[1] == "0px" and k[2] == "0px" and k[3] == "rgba(0, 0, 0, 0)" and k[4] == "none" for k in res["karten"])
+              # vorher: keine Markierung, Linie nur zwischen zwei Mails
+              and v["sel"] == 0 and v["rahmen"] == [None, None, None]
+              and v["linien"][0] is None and eingerueckt(v["linien"][1]) and eingerueckt(v["linien"][2])
+              # nachher: Rahmen nur um die mittlere Mail, statt der Linien über und unter ihr, nichts verschoben
+              and n["sel"] == [False, True, False] and n["rahmen"][0] is None and n["rahmen"][2] is None
+              and bool(n["rahmen"][1]) and n["rahmen"][1]["w"] == 2 and n["rahmen"][1]["farbe"] == res["akzent"]
+              and n["rahmen"][1]["rund"] == 10 and n["rahmen"][1]["l"] == 5 and n["rahmen"][1]["r"] == 5
+              and n["linien"] == [None, None, None]
+              and len(n["lage"]) == 3 and all(abs(a - b) <= 0.5 for a, b in zip(v["lage"], n["lage"])))
+        return ok, f"{res}"
+    check("Leseansicht: Konversation ohne Karten wie Apple Mail (kein Kopf, Grund wie die Einzelansicht, eingerückte Haarlinie zwischen den Mails, Markierung nach Klick als 2-px-Akzentrahmen statt der Linien, ohne Springen)", conversation_without_cards, results)
 
     def conversation_context_menu():
         # Kontextmenü einer zugeklappten Konversation (Board: dort fehlten Reply, Forward, Edit As New Message, Redirect –
@@ -19535,8 +19689,16 @@ def run_checks(m, version, profile, results):
           const btn = box.querySelector(".mc-hover-reply");
           md.documentElement.dispatchEvent(new am.MouseEvent("mouseenter"));
           const enabledMatch = [...box.querySelectorAll(".mc-hover-action")].every(b => b.disabled == !am.commandController.isCommandEnabled(b.dataset.command));
+          // Mitte der Kapsel genau auf der eingerückten Linie (::after des Kopfs, Board RJAZU, Maintainer 15.12.2026), Haarlinie
+          // als Rand, kein Schatten (nur waagrecht versetzte, scharfe Kopien in der Fläche der Mail, die die Linie vor ihr enden lassen)
+          const li = cs(header, "::after"), liMid = h.bottom - parseFloat(li.bottom) - parseFloat(li.height) / 2;
+          const s = cs(box), fill = s.backgroundColor;
+          const shadows = s.boxShadow == "none" ? [] : s.boxShadow.split(/,(?![^(]*\\))/).map(x => x.trim());
           const out = { found: true, listActions, order, idle, shown, opacity, w: Math.round(r.width), h: Math.round(r.height),
-                        dx: Math.round(cx - (h.left + h.width / 2)), below: Math.round(h.bottom - r.bottom), inHead: r.top >= h.top && r.bottom <= h.bottom, hit,
+                        dx: Math.round(cx - (h.left + h.width / 2)), dy: Math.round((r.top + r.height / 2 - liMid) * 10) / 10,
+                        inHead: r.top >= h.top && r.bottom <= h.bottom + 0.5, hit, border: [s.borderTopStyle, parseFloat(s.borderTopWidth)], fill, shadows,
+                        shadowOk: shadows.every(x => { const n = x.replace(/rgba?\\([^)]*\\)/, "").trim().split(/\\s+/).map(parseFloat);
+                          return x.startsWith(fill) && n[1] == 0 && n[2] == 0 && n[3] == 0 && Math.abs(n[0]) <= 8; }),
                         icon: cs(btn, "::before").maskImage.slice(0, 20), tabbable: [...box.querySelectorAll("button")].filter(b => b.tabIndex >= 0).length,
                         labeled: [...box.querySelectorAll("button")].every(b => b.getAttribute("aria-label")), enabledMatch };
           // Löschen per Knopf: Mail in den Papierkorb, Thunderbirds Rückgängig geht
@@ -19550,11 +19712,12 @@ def run_checks(m, version, profile, results):
         if not res.get("found"):
             return False, f"keine Kapsel in der Leseansicht: {res}"
         ok = (res["listActions"] == 0 and res["order"] == ["mc-hover-delete", "mc-hover-sep", "mc-hover-reply", "mc-hover-replyall", "mc-hover-forward"]
-              and res["shown"] == "auto" and res["opacity"] == "1" and abs(res["dx"]) <= 2 and res["inHead"] and 1 <= res["below"] <= 6 and 20 <= res["h"] <= 32 and res["hit"] == "box"
+              and res["shown"] == "auto" and res["opacity"] == "1" and abs(res["dx"]) <= 2 and res["inHead"] and abs(res["dy"]) <= 1
+              and 27 <= res["h"] <= 29 and res["hit"] == "box" and res["border"][0] == "solid" and 0 < res["border"][1] <= 1 and res["shadowOk"]
               and res["icon"].startswith("url(") and res["tabbable"] == 0 and res["labeled"] and res["enabledMatch"]
               and res.get("inbox") == 1 and res["undoItems"] >= 1 and res.get("undone") == 2)
         return ok, f"{res}"
-    check("Mailansicht: Aktionen beim Überfahren als Kapsel ganz im Mailkopf (Löschen | Antworten, Allen antworten, Weiterleiten), keine in der Mailliste", hover_actions, results)
+    check("Mailansicht: Aktionen beim Überfahren als Kapsel ganz im Mailkopf, mittig auf der Linie, 28 px, Haarlinie, ohne Schatten (Löschen | Antworten, Allen antworten, Weiterleiten), keine in der Mailliste", hover_actions, results)
 
     def reply_forward_marks():
         # wie Apple Mail: links vom Absenderbild grauer Pfeil für beantwortet (nach links) bzw. weitergeleitet (nach rechts);
@@ -22793,17 +22956,18 @@ def run_checks(m, version, profile, results):
           for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject == "Glasrand 24") a3.threadTree.selectedIndex = k;
           await bis(() => a3.messageBrowser.contentWindow?.gMessage?.subject == "Glasrand 24", "nächste Mail", 6000); await ruhig(1200);
           out.mailNeu = a3.messageBrowser.contentDocument.getElementById("messagepanebox").hasAttribute("data-mc-scrolled");
-          // Unterhaltung als Karten (zugeklappter Faden): Kante an der Oberkante der Karten, Grund --mt-conv-bg
+          // Unterhaltung (zugeklappter Faden): Kante an der Oberkante der ersten Mail, Grund --mt-window
           for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject.endsWith("Glasrand Faden")) { a3.threadTree.selectedIndex = k; break; }
           const conv = await bis(() => a3.document.getElementById("mcConversation")?.querySelectorAll(".mc-conv-card").length >= 2 && a3.document.getElementById("mcConversation"), "Unterhaltung", 8000);
           await bis(() => conv.scrollHeight > conv.clientHeight + 300, "Unterhaltung länger als die Fläche", 8000); await ruhig(1200);
           out.unterhaltung = await stelle("unterhaltung", conv, w, () => Math.round(fr().top + conv.getBoundingClientRect().top),
             async y => { conv.scrollTo({ top: y, behavior: "instant" }); }, Math.round(fr().left + conv.getBoundingClientRect().left), Math.round(conv.getBoundingClientRect().width) - 20,
             () => conv.querySelector(".mc-conv-card").getBoundingClientRect().top,
-            // Spalte im grauen Rand links neben den Karten (12 px): dort misst sie Kante und Schatten auf dem Grund
-            // der Unterhaltung. In der Mitte der Karte lag sonst Mailtext unter der Kante; bis Board Qywmk fand die
-            // Suche nach Inhalt unter der Kante zuerst den blauen Rahmen der beim Öffnen markierten Karte, deren
-            // Mitte frei war – seit beim Öffnen keine Karte mehr umrandet ist, ist es eine Textzeile
+            // Spalte im freien Rand links neben dem Mailtext (6 px, innerhalb von --mt-mail-rand, vor den
+            // eingerückten Linien): dort misst sie Kante und Schatten auf dem Grund der Unterhaltung. In der Mitte
+            // lag sonst Mailtext unter der Kante; bis Board Qywmk fand die Suche nach Inhalt unter der Kante zuerst
+            // den blauen Rahmen der beim Öffnen markierten Karte – seit beim Öffnen keine Karte mehr umrandet ist,
+            // ist es eine Textzeile (seit Board RJAZU ohne Karten, Grund --mt-window wie die Einzelansicht)
             Math.round(fr().left + conv.getBoundingClientRect().left + 6));
           // Kreuzung mit der senkrechten Kante Liste → Mail: die Kante läuft ab dem ersten Punkt nach der Linie ohne
           // helle Lücke (der Punkt gehört dem Teiler), so dunkel wie in der Unterhaltung
@@ -33898,6 +34062,88 @@ Neu
         return ok, f"{res}"
     check("Nachrichtenfenster: Knöpfe wie im Vorbild (Archivieren, Löschen, Werbung | Antworten, Allen antworten, Weiterleiten | Mehr, Stern); "
           "markiert kein zweiter Stern unter der Uhrzeit", message_window_order, results)
+
+    def message_window_light_line():
+        # Fenster einer geöffneten Mail wie im Vorbild (Board Nwzeo, Soll des Designers 2.12.2026): am Mac kein
+        # Titelstreifen, Ampel mit der Mitte 26 px von oben und von links (Knöpfe 14 px, senkrecht mittig im Element mit
+        # -moz-window-button-box, wie „Verfassen: Ampel (Mac) …“), Mitte aller Kapseln 26 px von oben (±0,5), die erste
+        # Kapsel rechts der Ampel, die freie Fläche der Zeile zieht das Fenster, die Knöpfe nicht, der Mailkopf rückt nach
+        # oben ohne Überlappung. Überall: Kapseln auf einer Linie; schmal weichen ganze Gruppen, „»“ zeigt ihre Befehle,
+        # keine Kapsel ist abgeschnitten; breit ist nichts ausgeblendet
+        res = m.js(MESSAGE_JS + r"""
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          let hdr = null;
+          for (const f of MailServices.accounts.localFoldersServer.rootFolder.descendants) {
+            for (const h of f.messages) if (h.mime2DecodedSubject.includes("Treffen am Donnerstag")) { hdr = h; break; }
+            if (hdr) break; }
+          if (!hdr) return { mail: false };
+          MailUtils.openMessageInNewWindow(hdr);
+          const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          const out = { mac: Services.appinfo.OS == "Darwin" };
+          try {
+            await until(() => mw.document.title.includes("Treffen"), 6000); await ruhig(1500);
+            const r1 = x => Math.round(x * 10) / 10;
+            const measure = async W => {
+              await groesse(W, 700, 1000, { x: mw });
+              const wd = mw.document, br = wd.getElementById("messageBrowser").getBoundingClientRect();
+              const md = wd.getElementById("messageBrowser").contentDocument, mwin = md.defaultView;
+              const bar = md.getElementById("header-view-toolbar"), box = md.getElementById("header-view-toolbox"), b = bar.getBoundingClientRect();
+              const caps = [...bar.children].filter(c => c.getBoundingClientRect().width > 0);
+              const ov = md.getElementById("mcHdrOverflowButton");
+              const o = { msgwin: md.documentElement.hasAttribute("mc-msgwin"),
+                          mids: caps.map(c => { const q = c.getBoundingClientRect(); return r1(br.top + q.top + q.height / 2); }),
+                          first: r1(br.left + Math.min(...caps.map(c => c.getBoundingClientRect().left))),
+                          capsBottom: r1(br.top + Math.max(...caps.map(c => c.getBoundingClientRect().bottom))),
+                          sender: r1(br.top + (md.getElementById("headerSenderToolbarContainer")?.getBoundingClientRect().top ?? -99)),
+                          clipped: caps.filter(c => { const q = c.getBoundingClientRect(); return q.left < b.left - 0.5 || q.right > b.right + 0.5 || q.right > mwin.innerWidth; }).map(c => c.id),
+                          overflow: bar.scrollWidth - bar.clientWidth,
+                          squeezed: [...bar.querySelectorAll(":scope > [mc-squeezed]")].filter(c => c != ov && !c.hidden).map(c => c.id),
+                          ovShown: !!ov && ov.getBoundingClientRect().width > 0, width: mwin.innerWidth, barW: r1(b.width),
+                          sumW: r1(caps.filter(c => c != ov).reduce((s, c) => s + c.getBoundingClientRect().width, 0)),
+                          strip: r1(wd.getElementById("titlebar")?.getBoundingClientRect().height ?? -1),
+                          drag: [mwin.getComputedStyle(box).getPropertyValue("-moz-window-dragging"), caps[0] ? mwin.getComputedStyle(caps[0]).getPropertyValue("-moz-window-dragging") : null] };
+              const bb = wd.querySelector("#titlebar .titlebar-buttonbox");
+              if (bb && bb.getBoundingClientRect().width) { const q = bb.getBoundingClientRect(); o.light = [r1(q.left + 7), r1(q.top + q.height / 2)]; o.lightsEnd = r1(q.left + 14 + 2 * 20); }
+              if (o.ovShown) {
+                const shown = new Promise(r => md.addEventListener("popupshown", e => e.target.id == "mcToolbarOverflowMenu" && r(true)));
+                ov.doCommand();
+                o.menuOpen = await Promise.race([shown, takt(2000).then(() => false)]);
+                const menu = md.getElementById("mcToolbarOverflowMenu");
+                o.menuItems = menu ? [...menu.children].map(i => i.getAttribute("mc-item")) : [];
+                menu?.hidePopup(); await ruhig(300);
+              }
+              return o; };
+            out.wide = await measure(1000);
+            out.narrow = await measure(400);
+          } finally { mw.close(); }
+          await ruhig(300);
+          return out;""")
+        if res.get("mail") is False:
+            return False, "Testmail fehlt"
+        bad = []
+        for k in ("wide", "narrow"):
+            o = res.get(k) or {}
+            mids = o.get("mids") or []
+            if not (o.get("msgwin") and mids and max(mids) - min(mids) <= 0.5 and not o.get("clipped") and o.get("overflow", 9) <= 1
+                    and o.get("capsBottom", 999) <= o.get("sender", -1)):
+                bad.append(f"{k}: Linie/Schnitt/Kopf {o}")
+            if res.get("mac"):
+                lt = o.get("light") or [0, 0]
+                if not (all(abs(x - 26) <= 0.5 for x in mids) and abs(lt[0] - 26) <= 0.5 and abs(lt[1] - 26) <= 0.5
+                        and o.get("first", 0) >= o.get("lightsEnd", 999) + 6 and o.get("strip", 9) <= 0.5
+                        and o.get("sender", 999) <= 26 + 19 + 18 + 2 and o.get("drag") == ["drag", "no-drag"]):
+                    bad.append(f"{k}: Mac {o}")
+        w, n = res.get("wide") or {}, res.get("narrow") or {}
+        if w.get("squeezed") or w.get("ovShown"):
+            bad.append(f"breit ausgeblendet: {w}")
+        # (lässt sich das Fenster nicht so schmal ziehen, dass die Kapseln der breiten Zeile allein nicht mehr passen, muss nichts weichen)
+        if n.get("barW", 0) < w.get("sumW", 0) and not (n.get("squeezed") and n.get("ovShown") and n.get("menuOpen")
+                                                        and len(n.get("menuItems") or []) >= len(n.get("squeezed"))):
+            bad.append(f"schmal ohne Überlauf: {n}")
+        return not bad, "; ".join(bad) or f"{res}"
+    check("Nachrichtenfenster: Knopfzeile auf der Ampel-Linie (Mac: Ampel und Kapseln mit der Mitte 26 px von oben, Ampel 26 px vom "
+          "linken Rand, kein Titelstreifen, freie Fläche zieht das Fenster, Mailkopf rückt nach oben); schmal weichen ganze Gruppen "
+          "ins Menü „»“, keine Kapsel abgeschnitten", message_window_light_line, results)
 
     def message_window_strength():
         # Knöpfe im Mailkopf einer Mail im eigenen Fenster: im aktiven Fenster bereit und so kräftig wie die Mail-Leiste

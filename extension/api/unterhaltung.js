@@ -607,8 +607,12 @@ class ConversationCards {
     try {
       const bar = this.browser.contentDocument?.getElementById("header-view-toolbox");
       const r = bar?.getBoundingClientRect();
-      if (r?.height) {
-        top = Math.ceil(r.bottom + 8);
+      // an der Unterkante der Kapseln (am Mac ist die Zeile so hoch wie die
+      // Ampel-Zeile, die Kapseln stehen mittig darin)
+      const caps = [...(bar?.querySelectorAll("#header-view-toolbar > *") || [])].map(el => el.getBoundingClientRect()).filter(q => q.height);
+      const bottom = caps.length ? Math.max(...caps.map(q => q.bottom)) : r?.bottom;
+      if (r?.height && bottom) {
+        top = Math.ceil(bottom + 8);
       }
     } catch {} // gewollt: Mailansicht noch nicht geladen – ohne Abstand
     this.pane.style.setProperty("--mc-conv-top", `${top}px`);

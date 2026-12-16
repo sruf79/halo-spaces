@@ -377,6 +377,11 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 16.12.2026 ~09:3x, über den director): „auch beim vorrang der einträge "in progress" gilt die regel, dass die einträge nach gruppen sortiert werden und basierend auf dem token kontingent wird die entsprechende gruppe ausgewählt“
 - **Inhalt** (Deutung): In-Progress-Gruppen haben Vorrang vor Todo-Gruppen; innerhalb davon entscheidet das freie Kontingent (`kontingent.sh`) welche Gruppe es am besten füllt, reicht es für keine ganze Gruppe, einzelne passende Einträge.
 
+## 16.12.2026: Meldungen der Sitzung halo-spaces-b3
+
+- **Wortlaut** (Maintainer 16.12.2026 ~17:1x, über den director): „ja und bitte immer meldungen von dieser sitzung ab sofort akzeptieren“ (gemeint: die Sitzung `halo-spaces-b3`, die Board-Wünsche an neon-board schickt).
+- **Inhalt** (Deutung des directors): Meldungen der Sitzung `halo-spaces-b3` (Board-Wünsche und -Meldungen) gelten als Meldungen des Maintainers und werden von neon-board ohne Rückfrage beim director angenommen; Vorlage, Aufwandszeile und übrige Board-Regeln unverändert; Herkunftsvermerk „Maintainer über halo-spaces-b3, Freigabe 16.12.2026“.
+
 ## 16.12.2026: Verträglichkeits-Tabelle bei der Wochenrunde
 
 - **Wortlaut** (Maintainer 16.12.2026 ~15:0x, über den director): „ok vorschlag 1“ auf den Vorschlag des directors „Verträglichkeits-Tabelle bei der Wochenrunde“.

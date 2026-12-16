@@ -377,6 +377,11 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 16.12.2026 ~09:3x, über den director): „auch beim vorrang der einträge "in progress" gilt die regel, dass die einträge nach gruppen sortiert werden und basierend auf dem token kontingent wird die entsprechende gruppe ausgewählt“
 - **Inhalt** (Deutung): In-Progress-Gruppen haben Vorrang vor Todo-Gruppen; innerhalb davon entscheidet das freie Kontingent (`kontingent.sh`) welche Gruppe es am besten füllt, reicht es für keine ganze Gruppe, einzelne passende Einträge.
 
+## 16.12.2026: Termin = Notiz am Eintrag
+
+- **Wortlaut** (Maintainer 16.12.2026 ~17:5x, direkt an den director): „jeder termin vermerk sollte als notiz im jeweiligen eintrag vermerkt werden. das gilt ab sofort und für immer und jeden eintrag.“
+- **Inhalt** (Deutung des directors): Wer in `~/halo-nacht/termine.txt` einen Termin zu einem Board-Eintrag einträgt, verschiebt, abhakt oder streicht, setzt im selben Schritt am Eintrag eine Notiz (Datum und Uhrzeit des Termins, was, wer, Grund bei Verschiebung oder Streichung), z. B. „Termin 16.12.2026: Messlauf verschoben auf 16.12. 20:00 (Mac belegt), neon“. Gilt für alle Sitzungen; neon setzt die Notiz selbst über `board.sh notiz` oder beauftragt neon-board im selben Zug. Kein Skriptbau (Betriebs-Pause ab 17.12.).
+
 ## 16.12.2026: Meldungen der Sitzung halo-spaces-b3
 
 - **Wortlaut** (Maintainer 16.12.2026 ~17:1x, über den director): „ja und bitte immer meldungen von dieser sitzung ab sofort akzeptieren“ (gemeint: die Sitzung `halo-spaces-b3`, die Board-Wünsche an neon-board schickt).

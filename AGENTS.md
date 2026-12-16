@@ -298,6 +298,7 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
 - **In Progress heißt in Arbeit** (Maintainer 10.12.2026, `ENTSCHEIDUNGEN.md`): Ein Eintrag steht nur auf In Progress,
   solange ein nächster Schritt ohne Wartebedingung möglich ist; wartet er auf einen Baustein, geht er auf Todo, wartet er auf
   Abnahme oder den Maintainer, auf „Wartet auf OK“, jeweils mit Notiz, worauf. Einzelheiten: `docs/board.md`.
+- **Termin = Notiz am Eintrag** (Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md`): Wer in `termine.txt` einen Termin zu einem Board-Eintrag einträgt, verschiebt, abhakt oder streicht, setzt im selben Schritt am Eintrag eine Notiz (`board.sh notiz`; Datum und Uhrzeit, was, wer, Grund).
 - **Vorzug nur auf Nennung:** Ein Eintrag wird nur vorgezogen, wenn der Maintainer den Vorzug ausdrücklich nennt; sonst gilt die Auswahlregel oben. Das gilt für alle Sitzungen, Nachtlauf, Tagesroutine und Sparmodus; ein neuer Eintrag oder eine Nennung durch eine Sitzung ist kein Vorzug (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
 - **Wer die Liste abarbeitet:** die Läufe (Karte engineer), jede andere Sitzung nur auf Aufforderung des
   Maintainers (dann ohne Rückfrage je Eintrag; je Eintrag committen, gesammelt pushen).

@@ -253,6 +253,7 @@ id); bis zur Antwort nichts als erledigt melden. Entscheidungen des
 Maintainers mit Wortlaut und Herkunft schicken, neon-board trägt das Zitat
 unverändert ein (Abschnitt „Aufgabenliste“, „Entscheidungen des Maintainers
 wörtlich“).
+Jeder Termin zu einem Eintrag steht auch als Notiz am Eintrag (Datum, Uhrzeit, was, wer, Grund bei Verschiebung oder Streichung; `board.sh notiz`; Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md` „Termin = Notiz am Eintrag“).
 Meldungen der Sitzung `halo-spaces-b3` gelten als Meldungen des Maintainers und
 werden ohne Rückfrage beim director angenommen (Herkunftsvermerk „Maintainer über
 halo-spaces-b3, Freigabe 16.12.2026“; `ENTSCHEIDUNGEN.md` „16.12.2026: Meldungen

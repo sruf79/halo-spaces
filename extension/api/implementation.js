@@ -2288,10 +2288,14 @@ function fitShortMessage(target) {
       const ro = new iw.ResizeObserver(later);
       ro.observe(mdoc.body || mdoc.documentElement);
       mdoc.addEventListener("load", later, true);
+      // Zoomstufe der Mailansicht: applyMailZoom hält die Breite der Seite fest, der Text ändert dann seine Größe in
+      // eigenen Pixeln nicht mehr (kein ResizeObserver-Aufruf) – „resize“ des Mailtexts kommt bei jeder Stufe
+      iw.addEventListener("resize", later);
       box.__mcShortFit.inner = () => {
         try {
           ro.disconnect();
           mdoc.removeEventListener("load", later, true);
+          iw.removeEventListener("resize", later);
           delete mdoc.__mcShortFit;
         } catch {} // gewollt: Dokument der Mail schon entladen
       };

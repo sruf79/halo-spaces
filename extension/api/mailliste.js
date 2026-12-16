@@ -1625,6 +1625,17 @@ class EnhancerMailliste {
         },
       });
     }
+    // Abschnitt „Search“ der Suche (renderSearchSection) ist ein Kind der Ordnerliste, aber kein Modus von
+    // Thunderbird: activeModes liest die Modi aus den Kindern der Liste, getRowForFolder u. a. griffen sonst auf
+    // _modes["mc-search"] zu (TypeError „containerList“). Darum zählen nur angemeldete Modi
+    const pane = win.folderPane;
+    const modesDesc = pane && Object.getOwnPropertyDescriptor(pane, "activeModes");
+    const modesGet = function () {
+      return modesDesc.get.call(this).filter(name => name in this._modes);
+    };
+    if (modesDesc?.get && modesDesc.configurable) {
+      Object.defineProperty(pane, "activeModes", { configurable: true, enumerable: modesDesc.enumerable, set: modesDesc.set, get: modesGet });
+    }
     const apply = () => {
       try {
         starredRow();
@@ -1882,6 +1893,11 @@ class EnhancerMailliste {
       tree.querySelectorAll("li[data-mc-starred]").forEach(li => li.remove());
       tree.removeEventListener("click", onModeClick);
       delete tree.rows;
+      tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());
+      // (nur den eigenen Getter zurücknehmen – hat eine neuere Version schon übernommen, bleibt deren)
+      if (Object.getOwnPropertyDescriptor(pane || {}, "activeModes")?.get === modesGet) {
+        Object.defineProperty(pane, "activeModes", modesDesc);
+      }
       tree.querySelectorAll(".mc-mode-twisty").forEach(tw => tw.remove());
       tree.querySelectorAll(":scope > li[mc-collapsed]").forEach(li => li.removeAttribute("mc-collapsed"));
       for (const li of tree.querySelectorAll("[data-mc-hide], [data-mc-flatten]")) {

@@ -30461,8 +30461,11 @@ Neu
           third.click();
           await bis(() => tm.currentTabInfo?.mode?.name == "mail3PaneTab", "Mail-Space nach Klick", 6000);
           a3 = tm.currentAbout3Pane;
-          const sel = await bis(() => a3.gDBView?.hdrForFirstSelectedMessage?.messageId, "Mail gewählt", 10000).catch(() => null);
-          out.selected = sel;
+          // auf genau diese Mail warten: aus „Show All“ kann schon eine andere Mail gewählt sein, die Auswahl setzt
+          // das Produkt erst nach dem Start der neuen Suche (CI 49634534538 las sonst sofort die alte Auswahl)
+          const selId = () => { try { return a3.gDBView?.hdrForFirstSelectedMessage?.messageId || null; } catch { return null; } };
+          await bis(() => selId() == "kk-3@example.invalid", "Karte drei gewählt", 10000).catch(() => null);
+          out.selected = selId();
           const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
           bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(1000);
           bar.reset?.();

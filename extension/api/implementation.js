@@ -6291,6 +6291,8 @@ function hookTaskCards(win, restorers) {
   if (!tree || !box || doc.getElementById("mcTaskCards")) {
     return;
   }
+  // Glasrand der Kanban-Spalten: gescrollt markieren (Aufgaben liegen im Hauptfenster)
+  hookScrollEdge(doc, ".mc-tb-cards");
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
   const X = "http://www.w3.org/1999/xhtml";
   const el = (tag, cls, text) => {

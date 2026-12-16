@@ -27758,6 +27758,49 @@ Neu
         return ok, f"{res}"
     check("Aufgaben: Kanban-Ansicht über „…“, drei Spalten nach Fortschritt (Not Started, In Progress, Completed) mit Anzahl, ohne Detailspalte, Klick wählt, Doppelklick öffnet, Ziehen in eine Spalte setzt 0/50/100 %", task_board, results)
 
+    def task_board_glass_edge():
+        # Glasrand mit Schattenkante in den Spalten der Kanban-Ansicht: nur die gescrollte Spalte zeigt ihn
+        # (26 px, weichgezeichnet), ganz oben und in der Nachbarspalte nichts, Lage der ersten Karte ohne Sprung
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const saved = [];
+          for (let i = 1; i <= 14; i++) { const t = new CalTodo(); t.title = "Halo Rand " + i; t.calendar = c; saved.push(await c.addItem(t)); }
+          const out = {};
+          try {
+            tm.openTab("tasks", {}); await ruhig(1200);
+            Services.prefs.setCharPref("extensions.mailcards.taskView", "board");
+            const list = d.getElementById("mcTaskCards");
+            await bis(() => list.querySelectorAll(".mc-tb-col").length == 3 && list.querySelectorAll(".mc-tb-cards .mc-tc[data-index]").length >= 14, "Karten", 6000).catch(() => {});
+            await ruhig(400);
+            const [a, b] = [...list.querySelectorAll(".mc-tb-cards")];
+            const st = el => { const cs = w.getComputedStyle(el, "::before"); return { vis: cs.visibility, h: cs.height, blur: cs.backdropFilter, pos: cs.position }; };
+            const first = el => Math.round(el.querySelector(".mc-tc").getBoundingClientRect().top);
+            out.canScroll = a.scrollHeight > a.clientHeight + 40;
+            a.scrollTop = 0; await ruhig(200);
+            out.top = { a: st(a), scrolled: a.hasAttribute("data-mc-scrolled"), y: first(a) };
+            a.scrollTop = 40; await bis(() => a.hasAttribute("data-mc-scrolled"), "gescrollt", 2000).catch(() => {});
+            await ruhig(200);
+            out.down = { a: st(a), b: st(b), scrolled: a.hasAttribute("data-mc-scrolled"), nb: b.hasAttribute("data-mc-scrolled") };
+            a.scrollTop = 0; await ruhig(300);
+            out.back = { scrolled: a.hasAttribute("data-mc-scrolled"), y: first(a) };
+          } finally {
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            if (typeof w.taskViewUpdate == "function") w.taskViewUpdate("throughcurrent");
+            for (const s of saved) { try { await c.deleteItem(s); } catch {} }
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        t, dn, bk = res.get("top") or {}, res.get("down") or {}, res.get("back") or {}
+        ok = (res.get("canScroll") and not t.get("scrolled") and t["a"]["vis"] == "hidden"
+              and dn.get("scrolled") and dn["a"]["vis"] == "visible" and dn["a"]["h"] == "26px" and dn["a"]["blur"] != "none"
+              and dn["a"]["pos"] == "sticky"
+              and not dn.get("nb") and dn["b"]["vis"] == "hidden"
+              and not bk.get("scrolled") and bk["y"] == t["y"])
+        return ok, f"{res}"
+    check("Aufgaben: Kanban-Spalten mit Glasrand und Schattenkante – nur die gescrollte Spalte (26 px, weichgezeichnet), ganz oben und Nachbarspalte nichts, kein Sprung", task_board_glass_edge, results)
+
     def task_board_completed():
         # Rückschritt: mit der Standardliste „Open“ (eigener Filter mcTasks-all, nur offene) blieb die Spalte
         # „Completed“ der Kanban-Ansicht leer und zeigte „0“; jetzt bringt die Kanban-Ansicht die Erledigten mit,

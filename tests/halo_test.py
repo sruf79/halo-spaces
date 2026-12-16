@@ -22337,6 +22337,16 @@ def run_checks(m, version, profile, results):
                 for (const x of [l + 20, l + Math.round(b / 2), l + b - 20]) {
                   out.s[x] = { oben: oben > 8 ? await spalte(x, oben - 8, 12) : null, unten: unten < w.innerHeight - 8 ? await spalte(x, unten - 4, 12) : null };
                 }
+                // zweite Messung über die ganze Höhe der Leiste (Inhalt verborgen): ein Strich nur innerhalb der Leiste,
+                // tiefer als die 4 Punkte der Stoßstellen-Messung (auf Höhe der Inhaltszeilen), fiele dort nicht auf;
+                // gemeldet werden die Stellen mit mehr als 2 Stufen Sprung von Punkt zu Punkt (y, Grauwerte)
+                out.innen = {};
+                for (const x of [l + 20, l + Math.round(b / 2), l + b - 20]) {
+                  const g = (await spalte(x, oben, unten - oben)).map(c => (c[0] + c[1] + c[2]) / 3);
+                  const spr = [];
+                  for (let i = 0; i < g.length - 1; i++) if (Math.abs(g[i + 1] - g[i]) > 2) spr.push([oben + i, Math.round(g[i]), Math.round(g[i + 1])]);
+                  out.innen[x] = { n: g.length, min: Math.round(Math.min(...g)), max: Math.round(Math.max(...g)), spr: spr.slice(0, 6), zahl: spr.length };
+                }
                 // Angaben zur Lage der Stoßstelle für die Fehlermeldung (Windows 5.12.2026: dunkle Zeile genau unter
                 // der Unterkante): ungerundete Kanten, Statusleiste, was dort liegt, dieselbe Zeile außerhalb der Leiste
                 const bar = d.getElementById("spacesToolbar"), br = bar.getBoundingClientRect(), sb = d.getElementById("status-bar")?.getBoundingClientRect();
@@ -22373,6 +22383,11 @@ def run_checks(m, version, profile, results):
                     vor = h[naht - 6:naht] if wo == "oben" else h[naht:naht + 6]
                     if any(abs(h[i + 1] - h[i]) > 2 for i in range(len(h) - 1)) or max(vor) - min(vor) > 2:
                         bad.append(f"{name} {wo}@{x}")
+            # Strich innerhalb der Leiste: über die ganze Höhe von Punkt zu Punkt höchstens 2 Stufen
+            for x, s in (r.get("innen") or {}).items():
+                zeig[f"{name} innen@{x}"] = f"{s['min']}–{s['max']}"
+                if s["zahl"]:
+                    bad.append(f"{name} innen@{x} {s['zahl']}× {s['spr']}")
         if not zeig:
             return False, f"keine Stoßstelle gefunden: {[(k, r.get('oben'), r.get('unten')) for k, r in res.items()]}"
         return not bad, f"Naht {bad}; {zeig}; Lage {({k: r.get('diag') for k, r in res.items()} if bad else '')}"
@@ -24569,9 +24584,14 @@ def run_checks(m, version, profile, results):
         res = m.js(r'''
           const btn = d.getElementById("spacesPinnedButton");
           const out = { visibility: d.visibilityState };
+          // aufgezeichnet wird bis zum Ende der Bewegung (Klasse mc-side-anim weg), mindestens 650 ms, höchstens 4 s: ein Bild
+          // rückt die Bewegung um höchstens 50 ms weiter (BILD_MAX_MS), bei langsamen Bildern (Linux-CI, Mail: rund 160 ms
+          // je Bild) dauert sie länger als 650 ms – nach festen 650 ms waren erst 3–4 Bilder gezeichnet, die Leiste noch
+          // unterwegs (z. B. 228 → 53 px) und die Prüfung zählte zu wenige Schritte
           const record = async (el, extra) => { const ws = [], xs = []; const t0 = performance.now();
-            while (performance.now() - t0 < 650) { ws.push(Math.round(el.getBoundingClientRect().width)); if (extra) xs.push(Math.round(extra().width)); await new Promise(r => w.requestAnimationFrame(r)); }
-            return { ws, xs }; };
+            const take = () => { ws.push(Math.round(el.getBoundingClientRect().width)); if (extra) xs.push(Math.round(extra().width)); };
+            while (performance.now() - t0 < 650 || (el.classList.contains("mc-side-anim") && performance.now() - t0 < 4000)) { take(); await new Promise(r => w.requestAnimationFrame(r)); }
+            take(); return { ws, xs }; };
           const measure = async (name, el, extra) => {
             const before = Math.round(btn.getBoundingClientRect().left), r = {};
             for (const phase of ["aus", "ein"]) {
@@ -32444,6 +32464,31 @@ Neu
         return ok, f"Seitenleiste rechts bei {right} {res}"
     check("Einstellungen: Kontoeinstellungen und Add-ons als Kategorien, Seitenleiste bleibt gleich breit, Kontoseite linksbündig, Ausblenden zieht mit", pref_embedded_pages, results)
 
+    def pref_embedded_addons_mgr():
+        # Die eingebettete Add-on-Seite der Einstellungen antwortete auf Thunderbirds Suche nach einer offenen Add-on-Seite
+        # (EM-ping in openAddonsMgr); openAddonsMgr lud die Ansicht dann unsichtbar dort und scheiterte beim Wechsel in ihren
+        # „Tab“ – „Add-ons and Themes“ (Menü, Erweiterungs-Optionen) öffnete nichts, solange der Einstellungs-Tab mit Add-ons
+        # offen war (Ursache der flackernden Prüfungen „Add-ons: …“ in der CI). Erwartet: eigener Tab mit der Seite
+        res = m.js(PREFS_OPEN_JS + r"""
+          await pick("paneMcAddons", 300);
+          const ad = await until(() => { const p = page("about:addons"); return p?.contentDocument?.querySelector('addon-card[addon-id="mail-cards@sebastian.local"]') && p; }, 8000);
+          const prefsTab = tm.currentTabInfo, out = { embedded: !!ad };
+          let err = null;
+          try { w.openAddonsMgr("addons://list/theme").catch(e => { err = String(e); }); } catch (e) { err = String(e); }
+          const tab = await until(() => { const t = tm.currentTabInfo; return t != prefsTab && t.browser?.contentDocument?.querySelector("addon-card moz-button.theme-enable-button, addon-card") && t; }, 8000);
+          await ruhig(300);
+          out.err = err; out.ownTab = !!tab; out.url = tm.currentTabInfo.browser?.currentURI?.spec;
+          out.view = tab?.browser?.contentWindow?.gViewController?.currentViewId;
+          out.embeddedView = ad?.contentWindow?.gViewController?.currentViewId;
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          await toMail(); await ruhig(300);
+          return out;""")
+        ok = (res["embedded"] and res["err"] is None and res["ownTab"] and res["url"] == "about:addons"
+              and res["view"] == "addons://list/theme" and res["embeddedView"] == "addons://list/extension")
+        return ok, f"{res}"
+    check("Einstellungen: „Add-ons and Themes“ öffnet bei offenem Einstellungs-Tab mit Add-ons die Seite im eigenen Tab (die eingebettete Seite bleibt, wie sie war)",
+          pref_embedded_addons_mgr, results)
+
     def pref_embedded_float():
         # Seitenleiste ausgeblendet, Einstellungen → Add-ons: die schwebende Kategorienliste liegt sichtbar über der
         # eingebetteten Add-on-Seite (deren Browser im Hauptfenster verdeckte sie, GitHub #64); weg → Seite wieder ganz
@@ -36623,6 +36668,13 @@ Neu
         colored = ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton"]
         out, shots = {}, {}
         before = m.js("return tm.tabInfo.length;")
+        # feste Startgröße 1300×800 (die Kacheln liegen dort auf Bruchteil-Pixeln) im aktiven Fenster, am Ende die vorige Größe
+        # zurück. (Im Gesamtlauf war das Hauptfenster nach den Vorgängern oft nicht aktiv: Thunderbird blendet die Kacheln im
+        # inaktiven Fenster auf 70 % ab (--spaces-button-opacity, wie macOS), alle Kachelwerte fielen auf rund ⅔ und der Rand
+        # der grauen Kachel unter 3; allein im frischen, aktiven Fenster grün. designer 15.12.2026)
+        alt = m.js("""const a = [w.outerWidth, w.outerHeight]; await groesse(1300, 800, 800);
+          if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 3000); }
+          await bis(() => getComputedStyle(d.getElementById("mailButton")).opacity == "1", "Kacheln voll sichtbar", 3000); return a;""")
         def go(tile, key):
             out[key] = m.js(f"""d.getElementById("{tile}").click();
               await bis(() => d.getElementById("{tile}").classList.contains("current"), "Bereich {tile}", 5000);
@@ -36657,7 +36709,7 @@ Neu
             m.js(f"""Services.prefs.clearUserPref("{P}"); await toMail(); if (w.gSpacesToolbar.isHidden) {{ d.getElementById("spacesPinnedButton").click();
               await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }}
               while (tm.tabInfo.length > {before}) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
-              await toMail(); return 1;""")
+              await groesse({alt[0]}, {alt[1]}, 800); await toMail(); return 1;""")
         save_shots(shots, "b6", dark)
         def lab(p):
             f = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
@@ -36735,7 +36787,7 @@ Neu
                 rand = de(t["rim"], t["bg"])
                 aussen = de(t["out"], t["bg"])
                 ts, to_ = tint(t["rim"], t["bg"], t["c"]), tint(t["rimTop"], t["bg"], t["c"])
-                werte.setdefault("h8", {}).setdefault(t["id"], (round(rand, 1), round(max(leer), 2), round(bunt, 2), round(aussen, 2),
+                werte.setdefault("h8", {}).setdefault(t["id"] + ("-niedrig" if k.endswith("-niedrig") else ""), (round(rand, 1), round(max(leer), 2), round(bunt, 2), round(aussen, 2),
                                                                  round(to_ / ts, 2) if ts else None))
                 if bunt >= 1:
                     bad.append(f"{k}/{t['id']}: Fläche nicht leer ({round(max(leer), 2)}, bunt {round(bunt, 2)})")

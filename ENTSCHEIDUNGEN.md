@@ -372,6 +372,11 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 16.12.2026 ~09:3x, über den director): „auch beim vorrang der einträge "in progress" gilt die regel, dass die einträge nach gruppen sortiert werden und basierend auf dem token kontingent wird die entsprechende gruppe ausgewählt“
 - **Inhalt** (Deutung): In-Progress-Gruppen haben Vorrang vor Todo-Gruppen; innerhalb davon entscheidet das freie Kontingent (`kontingent.sh`) welche Gruppe es am besten füllt, reicht es für keine ganze Gruppe, einzelne passende Einträge.
 
+## 16.12.2026: Sonnet bis Aufwand 4
+
+- **Wortlaut** (Maintainer 16.12.2026, über den director): „ja. sofort. kein testlauf.“
+- **Inhalt** (Deutung des directors): Jeder Eintrag mit Aufwand bis 4 wird ab sofort mit Sonnet gebaut, nie mit Opus, auch wenn die Aufwandszeile „Modell: Opus“ nennt; Ausnahme nur rote Prüfungen nach „Rot bleibt rot“; ab Aufwand 5 gilt die Aufwandszeile wie bisher. Gilt auch für Nachtlauf und Tagesroutine.
+
 ## 16.12.2026: Eine Auswahlregel für Tag und Nacht
 
 - **Wortlaut** (Maintainer 16.12.2026, über den director):

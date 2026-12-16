@@ -362,6 +362,11 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 16.12.2026 früh, über den director): „ja“ auf den Vorschlag, die Sperre „Merkliste nennt heute Offenes“ aus dem Leeren für alle Sitzungen zu streichen.
 - **Umsetzung:** `merkliste_grund` samt Aufruf aus `tests/sitzungen-leeren.sh` entfernt, Tests mit Gegenprobe (Datumszeile in offen.md/stand.md/github-komm-stand.md hält nicht mehr auf), Doku angepasst; alle anderen Sperren unverändert. Ergänzung (Maintainer 16.12.2026 ~08:3x „ja“, über den director): Ruhe nach dem jüngsten Eintrag mit Zeitstempel statt nach der Dateizeit, und ein Halter in `in-arbeit.tsv` hält nur, solange ein Unteragent läuft. Kopie nach `~/.config/halo-spaces/sitzungen-leeren.sh` braucht den Satz des Maintainers (Klasse C).
 
+## 16.12.2026: Auch In-Progress-Einträge nach Gruppen und Kontingent
+
+- **Wortlaut** (Maintainer 16.12.2026 ~09:3x, über den director): „auch beim vorrang der einträge "in progress" gilt die regel, dass die einträge nach gruppen sortiert werden und basierend auf dem token kontingent wird die entsprechende gruppe ausgewählt“
+- **Inhalt** (Deutung): In-Progress-Gruppen haben Vorrang vor Todo-Gruppen; innerhalb davon entscheidet das freie Kontingent (`kontingent.sh`) welche Gruppe es am besten füllt, reicht es für keine ganze Gruppe, einzelne passende Einträge.
+
 ## 15.12.2026: Sitzungen leeren, Nachlauf bis 09:00
 
 - **Wortlaut** (Maintainer 15.12.2026, direkt in neon): „S-Leeren-Nachlauf: Ändere tests/sitzungen-leeren.sh so: Wurde eine Sitzung im Fenster 00:00 bis 01:15 nicht geleert, versucht das Skript es direkt nach dem Ende des Nachtlaufs erneut, dann alle 30 Minuten bis spätestens 09:00. Alle Sicherungen bleiben, mit einer Ausnahme: ‚Warten auf die CI‘ hält nur noch die Sitzung auf, die selbst wartet, nicht alle. Gelingt das Leeren bis 09:00 nicht, kommt eine Zeile mit Grund in den Morgenbrief. Bau heute mit Sonnet, Logik-Test mit Gegenprobe, danach Kopie nach ~/.config mit Sicherung und gelesenem Diff. Das ersetzt meinen Satz vom 12.12. ‚andere Uhrzeiten gibt es nicht‘.“

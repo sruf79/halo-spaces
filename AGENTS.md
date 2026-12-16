@@ -299,6 +299,7 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   ist; wartet er auf einen Baustein, geht er auf Todo, wartet er auf Abnahme oder den Maintainer, auf „Wartet auf OK“,
   jeweils mit Notiz, worauf. Jede Übergabe an den Nachtlauf beginnt nach Release-Blockern und Vorzug des Maintainers mit
   dem Block „In Progress“ (alle Einträge mit nächstem Schritt), neue Einträge erst danach. Einzelheiten: `docs/board.md`.
+- **In-Progress-Einträge nach Gruppen** (Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md`): Auch beim Vorrang der Einträge „In Progress“ werden sie nach Gruppen sortiert und die Gruppe nach dem freien Token-Kontingent gewählt (In-Progress-Gruppen vor Todo-Gruppen).
 - **Vorzug nur auf Nennung:** Ein Eintrag wird nur vorgezogen, wenn der Maintainer den Vorzug ausdrücklich nennt; sonst gilt die Reihenfolge oben. Das gilt für alle Sitzungen, Nachtlauf, Tagesroutine und Sparmodus; ein neuer Eintrag oder eine Nennung durch eine Sitzung ist kein Vorzug (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
 - **Wer die Liste abarbeitet:** die Läufe (Karte engineer), jede andere Sitzung nur auf Aufforderung des
   Maintainers (dann ohne Rückfrage je Eintrag; je Eintrag committen, gesammelt pushen).

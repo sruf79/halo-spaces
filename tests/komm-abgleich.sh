@@ -24,7 +24,7 @@
 # Schritt derselben Routine, deren Schreiben folgt erst danach; andere Schreiber erkennt der Vergleich vor dem mv.
 # Aufruf im Betrieb: tests/github-vorpruefung.sh (Routine 9/14/19); scharf nur, wenn dort die Schalterdatei
 # ~/halo-nacht/komm-abgleich.scharf besteht (Opus-Entscheidung 5.12.: Di/Mi trocken, scharf erst nach den S7-Kopien
-# und dem Ende der Probe des Tag-Release; bei Fehler im Stand Schalterdatei löschen, comms schreibt wieder selbst,
+# und dem Ende der Probe des Tag-Release (Tag-Release entfallen 16.12.2026); bei Fehler im Stand Schalterdatei löschen, comms schreibt wieder selbst,
 # Meldung an den director).
 # Ausgabe: erste Zeile „STAND-ABGLEICH <Modus>: <n> Fund(e), <m> erledigt …“, darunter Funde und Unterschied.
 # Exitcode 0 ohne Funde, 1 mit Funden, 2 bei Fehler („FEHLER …“ als letzte Zeile; dann wird nichts geschrieben).

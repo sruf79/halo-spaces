@@ -215,8 +215,9 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 ```
 
 - **Wann:** Jede Sitzung darf ohne Rückfrage veröffentlichen, auch nachts; Fehler werden mit einem
-  neuen Update nach vorn korrigiert. Tagsüber höchstens ein Tag-Release (13:00, `docs/release.md`
-  „Tag-Release“; dauerhaft und täglich, Maintainer 9.12.2026), sonst tagsüber nur, was Nutzer gerade spüren; alles andere
+  neuen Update nach vorn korrigiert. Der Nachtlauf veröffentlicht zuerst und am Ende seiner CI-Runde ein
+  zweites Mal als Morgen-Release (spätester Beginn 08:15, `docs/release.md` „Morgen-Release“; statt des
+  Tag-Release um 13:00, Maintainer 16.12.2026); tagsüber nur, was Nutzer gerade spüren; alles andere
   veröffentlicht der nächste Nachtlauf. Patch für Korrekturen, Minor für
   Funktionen; Versionshinweise im `README.md` (eigener Commit) und als englische Notizen-Datei.
   Ausnahme nach einem Nachtlauf ohne Release: Release unter Tage entscheidet der director (Karte
@@ -234,8 +235,8 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   `tests/halo_test.py` und bleibt das Paket bytegleich, genügen Linux voll und die zuvor roten Prüfungen auf Mac und
   Windows; Bedingungen in `docs/release.md` „Gezielte Reparaturrunde“. Rote Release-CI:
   Rücknahme nur über `tests/rot-nebenzweig.sh` (`docs/release.md`).
-- **Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release
-  (dauerhaft und täglich seit der Probe 3.–9.12.2026, Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`)
+- **Höchstens zwei reguläre Releases pro Kalendertag:** das Release der Nacht und das Morgen-Release
+  (Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md`; nach einer Nacht ohne Release stattdessen höchstens ein Release unter Tage)
   (im Volldampf Zwischen-Releases nach `docs/release.md` „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
 - **Hotfix** nur auf ausdrückliche Anweisung des Maintainers und nur ohne Änderung am Aussehen:
   `HOTFIX="<Muster>" ./release.sh x.y.z`.
@@ -291,7 +292,7 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   2. Eine Gruppe sind Einträge mit ähnlichem Bereich, erkennbar am Titelanfang (z. B. „Kalender:“, „Verfassen:“).
   3. Gewählt wird die Gruppe, deren geschätzter Verbrauch (`~/halo-nacht/verbrauch-je-eintrag.tsv`, sonst Aufwandszeile) am besten ins gemessene freie Kontingent passt (Tag: um 09:00 bis 20:30; Nacht: Nachtanteil), sonst einzelne passende Einträge.
   4. Jeder Testlauf prüft eine ganze Gruppe (mindestens 3 Einträge), während die nächste gebaut wird; ein roter Eintrag fliegt heraus, der Rest geht weiter, nichts wird gelockert.
-  5. Nachts ist die Gruppe bis 07:30 mit grüner voller CI auf main (für das Tag-Release); das Release der Nacht kommt zuerst.
+  5. Nachts ist die Gruppe bis 07:30 mit grüner voller CI auf main (für das Morgen-Release); das Release der Nacht kommt zuerst.
   6. Über dem Wochen-Soll gilt der Sparmodus unverändert (`docs/alltagsmodus.md` „Sparmodus“), sonst allein diese Regel.
   Unverändert daneben: „Wartet auf OK“ und „Pausiert“ bleiben liegen, Reihen (n/m) nur der nächste Schritt, Doppelte zusammenlegen.
 - **In Progress heißt in Arbeit** (Maintainer 10.12.2026, `ENTSCHEIDUNGEN.md`): Ein Eintrag steht nur auf In Progress,

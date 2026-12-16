@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Prüft die Sperre „belegt“ mit Ausnahme der aufrufenden Sitzung (aufrufende_sitzung, belegt --ohne-aufrufer in
-# tests/lauf-hilfen.zsh) und den Schalter --tag (Tag-Release, ab 10.12.2026 dauerhaft, Probe 3.–9.12.2026, docs/release.md „Tag-Release“) von
-# tests/release-unter-tage.sh. Ohne Claude, ohne Thunderbird, ohne Netz (Attrappen-HOME, Attrappen-Repo mit lokalem origin).
+# tests/lauf-hilfen.zsh) und den Ausschluss „heute schon ein Release“ von tests/release-unter-tage.sh (der Schalter --tag
+# ist mit dem Tag-Release entfallen, Maintainer 16.12.2026). Ohne Claude, ohne Thunderbird, ohne Netz (Attrappen-HOME,
+# Attrappen-Repo mit lokalem origin).
 #   zsh tests/tag_release_test.zsh   eine Zeile OK/FEHLER je Fall, Exitcode 1 bei einem Fehler
 emulate -L zsh
 HIER=${0:A:h}
@@ -65,13 +66,13 @@ rm $PROJ/$FREMD.jsonl
 pruefe "belegt(): Prozess-, Port-, VM- und Release-Sperren unverändert" "$(sed -n '/^belegt()/,/^}/p' $HIER/lauf-hilfen.zsh)" \
   'BELEGT_CI_MUSTER' 'BELEGT_TEST_MUSTER' 'BELEGT_TB_MUSTER' '2839 2845 \{2850\.\.2869\}' 'halo-vm/lauf\.lock' 'BELEGT_RELEASE_MUSTER'
 
-# Tagesroutine um 13:00: Runde = claude -p mit eigener Sitzungs-ID im Protokoll unter ~/halo-nacht (schon bisher übergangen)
+# Tagesroutine: Runde = claude -p mit eigener Sitzungs-ID im Protokoll unter ~/halo-nacht (schon bisher übergangen)
 # und echter Vorfahre des Skripts (jetzt zusätzlich belegt). Nachbau: Sitzung arbeitet, ID nur im Protokoll
 rm -f $H/.claude/sessions/$$.json; RUNDE=33333333-aaaa-4bbb-8ccc-000000000003; transkript $RUNDE
 print -r -- "2026-12-03 13:00:05 Runde mit opus, Sitzung $RUNDE" > $H/halo-nacht/2026-12-03-tagesroutine.log
-pruefe "Tagesroutine-Runde (ID im Protokoll) hält das Tag-Release nicht auf" "$(L 'belegt --ohne-aufrufer; print rc=$?')" "!Claude-Sitzung ${RUNDE[1,8]}"
+pruefe "Tagesroutine-Runde (ID im Protokoll) hält das Release nicht auf" "$(L 'belegt --ohne-aufrufer; print rc=$?')" "!Claude-Sitzung ${RUNDE[1,8]}"
 rm $H/halo-nacht/2026-12-03-tagesroutine.log; sitzungsdatei $$ $RUNDE
-pruefe "Tagesroutine-Runde als Vorfahre (ohne Protokollzeile) hält das Tag-Release nicht auf" "$(L 'belegt --ohne-aufrufer; print rc=$?')" "!Claude-Sitzung ${RUNDE[1,8]}"
+pruefe "Tagesroutine-Runde als Vorfahre (ohne Protokollzeile) hält das Release nicht auf" "$(L 'belegt --ohne-aufrufer; print rc=$?')" "!Claude-Sitzung ${RUNDE[1,8]}"
 pruefe "Tagesroutine: Runde schreibt die Sitzungs-ID ins Protokoll unter ~/halo-nacht" "$(<$HIER/tagesroutine.sh)" \
   '^DIR=\$HOME/halo-nacht' 'LOG=\$DIR/\$TAG-tagesroutine\.log' 'log "Runde mit \$1, Sitzung \$sid"' 'claude -p --model \$1 --session-id \$sid'
 # neon im Gespräch startet eine Runde (claude -p): die Gesprächssitzung ist ein weiterer Vorfahre und wartet auf die Runde
@@ -102,64 +103,11 @@ aufbau() {   # <Zahl der Produkt-Commits>
   git -C $R -c user.name=t -c user.email=t@t commit -qm "README: Versionshinweise 3.41.0"
 }
 print -r -- notes > $T/notes.md; mkdir -p $T/b
-RT() {   # Tag-Release prüfen; JZ, HT (Datum), BL, KT, CI, ZUS (weitere Optionen)
-  HOME=$H HALO_REPO=$R HALO_BERICHTE=$T/b HALO_HEUTE=${HT:-2026-12-03} HALO_JETZT=${JZ:-1300} HALO_BELEGT=${BL:-} \
-    HALO_TAG_KONTINGENT=${KT:-40 35} HALO_TAG_CI=${CI:-success 2026-12-03T11:50:00Z mac} \
-    zsh $HIER/release-unter-tage.sh --tag ${=ZUS:-} --pruefen 3.41.0 $T/notes.md 2>&1; print rc=$? }
-aufbau 2
-pruefe "Tag-Release vor der Probe (2.12.) inaktiv" "$(HT=2026-12-02 RT)" 'ABBRUCH: Tag-Release erst ab 2026-12-03' 'rc=1'
-pruefe "Tag-Release 12:59: zu früh" "$(JZ=1259 RT)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' 'rc=1'
-pruefe "Tag-Release 15:01: zu spät (fällt aus)" "$(JZ=1501 RT)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' 'rc=1'
-pruefe "Tag-Release: Woche mehr als 10 Punkte über Soll → fällt aus" "$(KT='50 39' RT)" 'ABBRUCH: Kontingent: Woche 50 % liegt 11 Punkte über dem Soll 39 %' 'rc=1'
-pruefe "Tag-Release: Kontingent unlesbar → fällt aus" "$(KT='-' RT)" 'ABBRUCH: Kontingent nicht lesbar' 'rc=1'
-pruefe "Tag-Release: belegt bleibt Sperre" "$(BL='CI-Lauf auf dem GitHub-Runner' RT)" 'ABBRUCH: neon belegt: CI-Lauf' 'rc=1'
-pruefe "Tag-Release: nur 2 Produkt-Commits seit dem Release → kein Tag-Release" "$(RT)" 'ABBRUCH: nur 2 Commits mit Produktcode' 'rc=1'
-pruefe "Tag-Release: weniger als 3 nur mit Fehler-Urteil des Directors" "$(ZUS='--director-fehler Absturz_beim_Start' RT)" \
-  'OK: Bedingungen erfüllt \(Tag-Release.*2 Commits mit Produktcode.*Director: Absturz_beim_Start' 'rc=0'
 aufbau 3
-pruefe "Tag-Release: 3 Produkt-Commits, Stand um 13:00 grün → Bedingungen erfüllt" "$(RT)" 'OK: Bedingungen erfüllt \(Tag-Release' '3 Commits mit Produktcode' 'rc=0'
-pruefe "Tag-Release ab 10.12. dauerhaft zugelassen (Maintainer 9.12.)" "$(HT=2026-12-10 RT)" 'OK: Bedingungen erfüllt \(Tag-Release' 'rc=0'
-pruefe "Tag-Release 10.12. außerhalb 13:00 bis 15:00 weiter abgelehnt" "$(HT=2026-12-10 JZ=1530 RT)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' 'rc=1'
-pruefe "Tag-Release: Stand erst nach 13:00 auf main → fällt aus" "$(CI='success 2026-12-03T12:05:00Z mac' RT)" 'ABBRUCH: Stand .* kam erst nach 13:00 auf main' 'rc=1'
-pruefe "Tag-Release: Push-Lauf nicht grün → fällt aus" "$(CI='failure 2026-12-03T11:50:00Z mac' RT)" 'ABBRUCH: Stand .* auf main nicht vollständig grün' 'rc=1'
-pruefe "Tag-Release: ohne grünen Mac-Job → fällt aus" "$(CI='success 2026-12-03T11:50:00Z -' RT)" 'ABBRUCH: Stand .* auf main nicht vollständig grün' 'rc=1'
-c extension/d.js 2026-12-03T12:30:00+01:00
-pruefe "Tag-Release: Code-Commit über origin/main (eigener Push) → kein Tag-Release" "$(RT)" 'ABBRUCH: lokale Commits über origin/main ändern Thunderbird' 'rc=1'
-aufbau 3
-GIT_COMMITTER_DATE=2026-12-03T09:30:00+01:00 git -C $R tag v3.40.1 origin/main~2   # Release unter Tage, Stand von 09:30
-pruefe "Tag-Release und Release unter Tage schließen sich aus (Release am Tag 09:30)" "$(RT)" 'ABBRUCH: heute gab es schon ein Release am Tag \(v3\.40\.1' 'rc=1'
-git -C $R tag -d v3.40.1 >/dev/null
-pruefe "Tag-Release und Volldampf nicht zusammen" "$(ZUS=--volldampf RT)" 'ABBRUCH: --tag und --volldampf' 'rc=1'
-# Release unter Tage (ohne --tag) nach einem Tag-Release: heute schon ein Release
-pruefe "Release unter Tage nach einem Release heute: Abbruch (Ausschluss in Gegenrichtung)" \
+# Release unter Tage nach einem Release heute (Release der Nacht um 03:00): heute schon ein Release
+pruefe "Release unter Tage nach einem Release heute: Abbruch" \
   "$(HOME=$H HALO_REPO=$R HALO_BERICHTE=$T/b HALO_HEUTE=2026-12-03 HALO_JETZT=1400 HALO_BELEGT= HALO_GESCHEITERT='ja Test' \
       zsh $HIER/release-unter-tage.sh --pruefen 3.41.0 $T/notes.md 2>&1; print rc=$?)" 'ABBRUCH: heute schon ein Release' 'rc=1'
-# --vorab (Vorprüfung der Tagesroutine ohne Sprachmodell): alles außer Version, README und Notizen, ändert nichts
-RTV() { HOME=$H HALO_REPO=$R HALO_BERICHTE=$T/b HALO_HEUTE=${HT:-2026-12-03} HALO_JETZT=${JZ:-1300} HALO_BELEGT=${BL:-} \
-    HALO_TAG_KONTINGENT=${KT:-40 35} HALO_TAG_CI=${CI:-success 2026-12-03T11:50:00Z mac} \
-    zsh $HIER/release-unter-tage.sh --tag --vorab 2>&1; print rc=$? }
-aufbau 3; git -C $R reset -q --hard origin/main   # ohne README-Commit: die Runde schreibt ihn erst
-VK=$(git -C $R rev-parse HEAD)
-pruefe "--vorab: 3 Produkt-Commits, grün um 13:00 → OK ohne Version, README und Notizen" "$(RTV)" \
-  'OK: Bedingungen erfüllt \(Tag-Release.*3 Commits mit Produktcode.*Vorprüfung ohne Version, README und Notizen' 'rc=0'
-pruefe "--vorab ändert nichts im Repo" "$(git -C $R rev-parse HEAD; git -C $R status --porcelain)" "^$VK\$"
-pruefe "--vorab: belegt → Abbruch mit Grund (Tagesroutine wiederholt)" "$(BL='Testlauf (halo_test.py o. ä.)' RTV)" 'ABBRUCH: neon belegt: Testlauf' 'rc=1'
-pruefe "--vorab: vor 13:00 → Abbruch" "$(JZ=1255 RTV)" 'ABBRUCH: Tag-Release nur zwischen 13:00 und 15:00' 'rc=1'
-pruefe "--vorab: Stand nach 13:00 → Abbruch" "$(CI='success 2026-12-03T12:10:00Z mac' RTV)" 'ABBRUCH: Stand .* kam erst nach 13:00' 'rc=1'
-aufbau 1; git -C $R reset -q --hard origin/main
-pruefe "--vorab: 1 Produkt-Commit → Abbruch, Director-Urteil nötig" "$(RTV)" 'ABBRUCH: nur 1 Commits mit Produktcode' 'rc=1'
-pruefe "--vorab nur mit --tag" "$(HOME=$H HALO_REPO=$R zsh $HIER/release-unter-tage.sh --vorab 2>&1; print rc=$?)" '--vorab nur mit --tag' 'rc=2'
-aufbau 3
-# 16:00-Prüfung vor publish.sh (Funktion tagrel_ende_pruefen) getrennt: Definition aus dem Skript, gleiche Uhr wie die 13-15-Uhr-Prüfung
-EP() {   # <Variable> <Datum> <HHMM>
-  { print -r -- 'TAGREL=1 J=$3'
-    print -r -- 'abbruch() { print -r -- "ABBRUCH: $1"; exit 1 }'
-    sed -n '/^tagrel_ende_pruefen()/,/^}/p' $HIER/release-unter-tage.sh
-    print -r -- 'tagrel_ende_pruefen; print rc=$?'; } > $T/ende.zsh
-  zsh $T/ende.zsh "$@" 2>&1; }
-pruefe "Ende 16:00: 19:00 abgelehnt" "$(EP '' 2026-12-09 1900)" 'ABBRUCH: nach 16:00'
-pruefe "Ende 16:00: 15:59 ok" "$(EP '' 2026-12-09 1559)" 'rc=0' '!ABBRUCH'
-pruefe "Skript: 16:00-Prüfung liest keine echte Uhr mehr" "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -cE 'date \+%H%M\) *>= *1600')" '^0$'
-pruefe "Skript: Tag-Release nie SKIP_TESTS, release.sh nur mit NUR_CI, Veröffentlichung spätestens 16:00" \
-  "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -cE 'SKIP_TESTS|FORCE_TESTS|HOTFIX='; grep -c '^NUR_CI=1 ./release.sh' $HIER/release-unter-tage.sh; grep -c 'nach 16:00' $HIER/release-unter-tage.sh)" '^0$' '^1$' '^[1-9]'
+pruefe "Skript: nie SKIP_TESTS, release.sh nur mit NUR_CI" \
+  "$(grep -vE '^#' $HIER/release-unter-tage.sh | grep -cE 'SKIP_TESTS|FORCE_TESTS|HOTFIX='; grep -c '^NUR_CI=1 ./release.sh' $HIER/release-unter-tage.sh)" '^0$' '^1$'
 exit $FEHLER

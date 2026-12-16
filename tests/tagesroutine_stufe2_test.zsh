@@ -114,14 +114,13 @@ runde() { print -r -- "$WT $PRUEF" >> $T/runde.log; print -r -- "$2" > $T/auftra
 # ---------------------------------------------------------------- Stufe 2: om_faellig (Runde statt Schlaf?)
 eval "$(fn om_faellig om_lage release_laeuft)"
 J=$(date +%s)
-pruefe "Stufe 2: Mac belegt (Testlauf), Tag-Release später → erst Entscheidung lesen („pruefen“)" '[[ $(om_faellig "Testlauf (halo_test.py o. ä.)" - "spaeter $((J+3600))" $J 0) == pruefen ]]'
-pruefe "Stufe 2: Mac belegt, Entscheidung spar (Kostenprüfung bestanden) → Runde ohne Mac statt Schlaf" '[[ $(om_faellig "CI-Lauf auf dem GitHub-Runner" spar - $J 0) == runde ]]'
-pruefe "Stufe 2: Release läuft (Mac belegt) → Runde ohne Mac" '[[ $(om_faellig "Release-Skript läuft" neu "nein heute schon entschieden" $J 0) == runde ]]'
-pruefe "Gegenprobe: Kostenprüfung nicht bestanden (spar_warten) → keine Runde, Schlaf" '[[ $(om_faellig "Testlauf" spar_warten - $J 0) == "nein Entscheidung spar_warten"* ]]'
-pruefe "Gegenprobe: 5-Stunden-Fenster (warten) und „nichts“ → keine Runde" '[[ $(om_faellig "Testlauf" warten - $J 0) == nein* && $(om_faellig "Testlauf" nichts - $J 0) == nein* ]]'
-pruefe "Gegenprobe: Nachtlauf läuft → keine Runde" '[[ $(om_faellig "Nachtlauf läuft oder wartet" spar - $J 0) == "nein Nachtlauf"* ]]'
-pruefe "Gegenprobe: Tag-Release fällig (jetzt bzw. warten) → keine Runde" '[[ $(om_faellig "Testlauf" spar jetzt $J 0) == "nein Tag-Release"* && $(om_faellig "Testlauf" spar "warten $J" $J 0) == "nein Tag-Release"* ]]'
-pruefe "Gegenprobe: vor dem nächsten Versuch (nach nichts_passend) → keine Runde" '[[ $(om_faellig "Testlauf" spar - $J $((J+600))) == "nein nächster Versuch"* ]]'
+pruefe "Stufe 2: Mac belegt (Testlauf) → erst Entscheidung lesen („pruefen“)" '[[ $(om_faellig "Testlauf (halo_test.py o. ä.)" - $J 0) == pruefen ]]'
+pruefe "Stufe 2: Mac belegt, Entscheidung spar (Kostenprüfung bestanden) → Runde ohne Mac statt Schlaf" '[[ $(om_faellig "CI-Lauf auf dem GitHub-Runner" spar $J 0) == runde ]]'
+pruefe "Stufe 2: Release läuft (Mac belegt) → Runde ohne Mac" '[[ $(om_faellig "Release-Skript läuft" neu $J 0) == runde ]]'
+pruefe "Gegenprobe: Kostenprüfung nicht bestanden (spar_warten) → keine Runde, Schlaf" '[[ $(om_faellig "Testlauf" spar_warten $J 0) == "nein Entscheidung spar_warten"* ]]'
+pruefe "Gegenprobe: 5-Stunden-Fenster (warten) und „nichts“ → keine Runde" '[[ $(om_faellig "Testlauf" warten $J 0) == nein* && $(om_faellig "Testlauf" nichts $J 0) == nein* ]]'
+pruefe "Gegenprobe: Nachtlauf läuft → keine Runde" '[[ $(om_faellig "Nachtlauf läuft oder wartet" spar $J 0) == "nein Nachtlauf"* ]]'
+pruefe "Gegenprobe: vor dem nächsten Versuch (nach nichts_passend) → keine Runde" '[[ $(om_faellig "Testlauf" spar $J $((J+600))) == "nein nächster Versuch"* ]]'
 
 # ---------------------------------------------------------------- Stufe 2: om_lage (Übernahme erst bei freiem Mac, ohne Release)
 pruefe "Übernahme: Mac belegt → warten" '[[ $(om_lage "Testlauf" - 0 success) == "warten Mac mini belegt: Testlauf" ]]'
@@ -172,8 +171,7 @@ pruefe "nichts Neues auf dem Zweig ohne Mac → nichts zu tun" '[[ $(git -C $R r
 
 # ---------------------------------------------------------------- Stufe 2: om_versuch (Belegt-Warteschleife)
 eval "$(fn om_versuch)"
-OM_WT=$R REPO=$R PRUEF=pruef/tagesroutine-20260101 OM_ZWEIG=pruef/tagesroutine-20260101-ohne-mac TR_STAND= TR_BIS=0
-tagrel_faellig() { print -r -- "spaeter $(( $1 + 3600 ))" }
+OM_WT=$R REPO=$R PRUEF=pruef/tagesroutine-20260101 OM_ZWEIG=pruef/tagesroutine-20260101-ohne-mac
 entscheiden() { E[ENTSCHEIDUNG]=$TEST_E E[WARTEN_BIS]= }
 drossel_anwenden() { : }
 arbeitskopie_bereit() { return 0 }
@@ -194,8 +192,8 @@ S=$(<$SKRIPT)
 if [[ $S == *'while GRUND=$(belegt_tag) &&'*'spar_arbeit $sa_bis belegt'*'if (( $(date +%s) >= OM_NAECHSTER )); then'*'om_versuch "$GRUND"; omr=$?'*'(( omr == 0 )) && { w=$(( ($(date +%s) - W0) / 60 )); continue }'*'log "warte: $GRUND"'*'sleep 300; w=$((w + 5))'* ]]; then
   ok "Verdrahtung: Belegt-Warteschleife versucht vor dem Schlafen eine Runde ohne Mac"
 else fehler "Verdrahtung: Runde ohne Mac fehlt in der Belegt-Warteschleife"; fi
-if [[ $S == *'tagrel_schritt; case $? in (1) continue'*'om_uebernahme'*'if (( MAX_COMMITS > 0'* && $S == *'om_uebernahme'*'# --- Abschluss: Prüfzweig'* ]]; then
-  ok "Verdrahtung: Übernahme nach dem Tag-Release-Schritt (Mac frei) und einmal am Ende"
+if [[ $S == *'if GRUND=$(belegt_tag); then log "belegt nach'*'om_uebernahme'*'if (( MAX_COMMITS > 0'* && $S == *'om_uebernahme'*'# --- Abschluss: Prüfzweig'* ]]; then
+  ok "Verdrahtung: Übernahme nach der Belegt-Prüfung (Mac frei) und einmal am Ende"
 else fehler "Verdrahtung: om_uebernahme nicht an der richtigen Stelle"; fi
 pruefe "Verdrahtung: Sparmodus-Arbeit in der Belegt-Warteschleife nur Linux" 'grep -qF "SPAR_ARBEIT_NUR_LINUX=\$([[ \$2 == belegt ]] && print 1)" $SKRIPT && grep -q "S_NUR_LINUX" $HIER/sparmodus-arbeit.zsh'
 pruefe "Verdrahtung: normale Sparmodus-Runde über spar_runde, Fehler der Kandidatenliste behandelt" 'grep -q "^    spar_runde; rc=\$SR_RC" $SKRIPT && grep -q "^      fehler)" $SKRIPT'

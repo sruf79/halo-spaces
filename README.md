@@ -187,6 +187,11 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.50.0
+
+- **Sidebar**: the glow next to the active tile is now a calm light rail that follows the tile's color; above and below the tile the line stays neutral, and each color is balanced for light mode
+- **Settings**: "Add-ons and Themes" opens the add-on manager in its own tab again, also when Settings is open with add-ons
+
 ## What's new in 3.49.0
 
 - **Mail**: switching from an invitation to another message closes the invitation bar ("Accept") right away instead of showing it briefly above the new message

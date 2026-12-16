@@ -27,7 +27,7 @@ begriffe=(
   'Zitate erst nach Zustimmung|Zitate erst nach Zustimmung'
   'Entscheidungen des Maintainers wörtlich|Entscheidungen wörtlich'
   'Höchstens drei Einträge in Arbeit|höchstens drei in Arbeit'
-  'Reihenfolge eines Laufs|Reihenfolge eines Laufs'
+  'Auswahlregel|Auswahlregel'
   'neon-board|Regel zu neon-board'
   '`[opus]`|Auftragskennzeichen [opus]/[sonnet]'
   'ENTSCHEIDUNGEN.md|Verweis ENTSCHEIDUNGEN.md'

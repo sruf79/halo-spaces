@@ -2160,7 +2160,10 @@ class EnhancerKalender {
       if (!text || cell.querySelector("label, a, .mc-map-link") || /https?:\/\//.test(text)) {
         return;
       }
-      const url = mapsUrl(text, Services.appinfo.OS);
+      // gewählter Dienst (Einstellungen › Kalender › Karten); beim Klick neu
+      // gelesen, falls er bei offenem Fenster gewechselt wurde
+      const os = Services.appinfo.OS;
+      const url = mapsUrl(text, os);
       if (!url || !mapsAppExists(url)) {
         return;
       }
@@ -2171,7 +2174,16 @@ class EnhancerKalender {
       link.setAttribute("role", "link");
       link.tabIndex = 0;
       link.textContent = cell.textContent;
-      const go = () => dlg.mcOpenMaps(url);
+      // Tooltip nennt den gewählten Dienst („Open in Google Maps“)
+      const tip = () => link.setAttribute("title", tr("Open in {service}", { service: tr(MAPS_NAMES[mapsService(os)]) }));
+      tip();
+      link.addEventListener("mouseenter", tip);
+      const go = () => {
+        const now = mapsUrl(text, os);
+        if (now && mapsAppExists(now)) {
+          dlg.mcOpenMaps(now);
+        }
+      };
       link.addEventListener("click", e => e.button == 0 && go());
       link.addEventListener("keydown", e => {
         if (e.key == "Enter" || e.key == " ") {

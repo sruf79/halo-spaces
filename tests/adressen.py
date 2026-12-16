@@ -27,6 +27,8 @@ ERLAUBT = {
     "support.mozilla.org": "Link „Keyboard Shortcuts“ im Menü Help",
     "buymeacoffee.com": "Link „Say Thanks“ → Buy Me a Coffee (Spendenseite)",
     "paypal.me": "Link „Say Thanks“ → PayPal (Spendenseite, ohne Betrag)",
+    "www.google.com": "Ort eines Termins nach Klick in Google Maps (Browser, Einstellung Calendar → Maps)",
+    "www.openstreetmap.org": "Ort eines Termins nach Klick in OpenStreetMap (Browser, Einstellung Calendar → Maps)",
     "${org}": "Absender-Logos: Domain des Absenders (Einstellung „Logos from sender websites“)",
     "www.${org}": "Absender-Logos: dieselbe Domain mit www.",
     "${redirHost}": "Absender-Logos: Website, auf die die Absender-Domain weiterleitet (Logo dort suchen)",

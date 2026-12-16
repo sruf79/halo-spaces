@@ -18,6 +18,8 @@ All settings mentioned here are in Thunderbird under Settings → halo.spaces.
 
 6. Unsubscribe from mailing lists: if a message offers one-click unsubscribe and you click "Unsubscribe" and confirm, halo.spaces sends a short request ("List-Unsubscribe=One-Click", without cookies) to the unsubscribe address given by the sender. That sender then knows that this address no longer wants its messages. If that does not work, halo.spaces only prepares an unsubscribe message for you to send or opens the sender's unsubscribe page in your browser.
 
+7. Addresses of events: when you click the location of an event, it opens in the maps service chosen under Settings → Calendar → Maps (on macOS the Maps app by default; Google Maps or OpenStreetMap open in your normal browser). Only then is the location text sent to that service, which can see your IP address. halo.spaces itself makes no connection.
+
 Data stored locally (only in your Thunderbird profile): the logo cache, the last weather reading and place (if weather is on), the mailing lists you unsubscribed from, your halo.spaces settings, and – only if you turn on "Detailed log" – a debug log file that may contain sender addresses.
 
 Optional, macOS only and off by default: "Photos from the Contacts app" reads pictures from your local macOS Contacts database; macOS asks for permission once. Nothing leaves your computer.

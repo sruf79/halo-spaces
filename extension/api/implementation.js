@@ -14650,9 +14650,11 @@ class CardEnhancer {
       } else {
         const c = common["--mt-glow-c"];
         const dc = deepColor(tile) || c;
+        // (Kern hell mit Anteil der Kontrastfassung derselben Farbe, --c-kern je Kachel, designer 15.12.2026)
+        const kc = cs(tile).getPropertyValue("--c-kern").trim() || c;
         extra["--mt-b6-paint"] = `linear-gradient(${dc}, ${dc})`;
         extra["--mt-b6-glow"] = `linear-gradient(${dc}, ${dc})`;
-        extra["--mt-b6-core"] = `linear-gradient(color-mix(in srgb, ${c} var(--mt-b6-core-c), white), color-mix(in srgb, ${c} var(--mt-b6-core-c), white))`;
+        extra["--mt-b6-core"] = `linear-gradient(color-mix(in srgb, ${kc} var(--mt-b6-core-c), white), color-mix(in srgb, ${kc} var(--mt-b6-core-c), white))`;
       }
       // (Bereiche-Leiste: Schiene, dazu die Flächen über und unter der Seitenleiste, in denen der Kegel weiterläuft)
       glowSet(bar, {

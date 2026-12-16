@@ -4602,9 +4602,17 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
      endet an der Spacefarbe selbst (Kontakte und Kalender erreichen 0,90 mit keiner Stärke)) */
   #spacesToolbar #mailButton { --mt-b6-k-kern: 1.16; --mt-b6-k-schein: 4.63; --mt-b6-k-spalte: 0.78; }
   #spacesToolbar #addressBookButton { --mt-b6-k-kern: 1.27; --mt-b6-k-schein: 4.14; --mt-b6-k-spalte: 0.77; }
-  #spacesToolbar #calendarButton { --mt-b6-k-kern: 1.52; --mt-b6-k-schein: 2.76; --mt-b6-k-spalte: 0.36; }
+  #spacesToolbar #calendarButton { --mt-b6-k-kern: 1.15; --mt-b6-k-schein: 2.76; --mt-b6-k-spalte: 0.36; }
   #spacesToolbar #tasksButton { --mt-b6-k-kern: 1.1; --mt-b6-k-schein: 3.99; --mt-b6-k-spalte: 0.81; }
   #spacesToolbar #chatButton { --mt-b6-k-kern: 1.15; --mt-b6-k-schein: 4.14; --mt-b6-k-spalte: 0.86; }
+  /* (Kern hell mit einem Anteil der Kontrastfassung derselben Farbe, so klein wie möglich, höchstens 40 % (Entscheid
+     designer 15.12.2026, Board …O6lHg): der Kern deckt hell schon voll, mehr Abstand zum Grund gibt nur eine tiefere Farbe
+     derselben Familie; Kacheln, Schein und dunkel unverändert. Kontakte und Kalender erreichen 0,90 auch mit 40 % nicht
+     (Ausnahme von Abnahme C laut Entscheid), Aufgaben braucht keinen Anteil) */
+  #spacesToolbar #mailButton { --c-kern: color-mix(in oklab, var(--c) 85%, #0040DD); }
+  #spacesToolbar #addressBookButton { --c-kern: color-mix(in oklab, var(--c) 60%, #248A3D); }
+  #spacesToolbar #calendarButton { --c-kern: color-mix(in oklab, var(--c) 60%, #C93400); }
+  #spacesToolbar #chatButton { --c-kern: color-mix(in oklab, var(--c) 85%, #8944AB); }
 }
 
 /* Kegel: obere und untere Hälfte als eigene Ebenen mit eigener Höhe (--mt-glow-ku, --mt-glow-kl), Mitte auf

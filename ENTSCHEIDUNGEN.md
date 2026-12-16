@@ -271,6 +271,11 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 - **Wortlaut** (Maintainer 13.12.2026 vormittags, über den director): „bitte heute den bau von O6yfU vorziehen sobald wir einträge abarbeiten“; auf die Frage nach einer Opus-Ausnahme trotz Opus-Sperre: „ja“.
 - **Geltung (Deutung):** Vorzug nach „Vorzug nur auf Nennung“ für den Board-Eintrag O6yfU; die Opus-Ausnahme gilt nur für diesen Eintrag.
 
+## 13.12.2026: Lichtschiene (O6lHg) und Qywmk heute ebenfalls mit Opus
+
+- **Wortlaut** (Maintainer 13.12.2026 vormittags, über den director), auf die Frage, ob die Lichtschiene heute mit Opus oder nach dem Reset am Dienstag gebaut wird: „schiene auch opus“.
+- **Geltung (Deutung):** Die Opus-Ausnahme gilt heute für die Board-Einträge O6yfU, O6lHg und Qywmk, für nichts sonst; der Eintrag „Bau von O6yfU … Opus-Ausnahme“ oben bleibt bestehen und wird hiermit nur um O6lHg und Qywmk erweitert.
+
 ## 13.12.2026: Qywmk heute, Opus-Ausnahme für O6yfU, O6lHg und Qywmk
 
 - **Wortlaut** (Maintainer 13.12.2026 vormittags, über den director): „können wir heute noch PVTI_lAHODEPpks4BoBQwzhQywmk erledigen?“; auf die Frage nach der Opus-Ausnahme: „ja“.

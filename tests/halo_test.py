@@ -22397,7 +22397,8 @@ def run_checks(m, version, profile, results):
         # Bildzeile (Fensterkoordinaten) ab x0 in Richtung dir, n Punkte, Faktor f (Gerätepixel je Punkt); mitLinie
         # liefert dazu den Punkt der Linie direkt vor x0; miss legt beides für Faktor 1 und 2 unter name, name+"L",
         # name+"2", name+"2L" ab. freiY wählt in der Toolbar-Zeile die Höhe nahe ziel, auf der die Zeile samt Linie
-        # (3 Punkte innen) keinen Knopf schneidet (null: keine Lücke).
+        # (3 Punkte innen) keinen Knopf samt seinem Schatten schneidet (null: keine Lücke; der Schatten einer Kapsel reicht
+        # bis 5 px unter sie und lag auf Linux ESR bei 18 und 19 px nach der Linie Liste/Mail in der Zeile).
         ZEILEN_JS = r"""
               const zeile = async (x0, y, dir = 1, n = 20, f = 1) => { const x = dir > 0 ? x0 : x0 - n + 1;
                 const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x, y, n, 1), f, "white");
@@ -22410,12 +22411,26 @@ def run_checks(m, version, profile, results):
               const miss = async (name, x0, y, dir = 1) => { if (y == null) { out[name] = null; return; }
                 const a = await mitLinie(x0, y, dir); out[name] = a.v; out[name + "L"] = a.linie;
                 const b = await mitLinie(x0, y, dir, 20, 2); out[name + "2"] = b.v; out[name + "2L"] = b.linie; };
+              // gemalte Fläche eines Knopfs: sein Rahmen samt äußerer Schatten (box-shadow ohne inset) von ihm selbst und
+              // von ::before/::after (die Kapseln malen Kante und Schatten mit li::before, 200 % bzw. 300 % breit)
+              const tinte = e => { const r = e.getBoundingClientRect(); const k = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, h: r.height };
+                for (const ps of [null, "::before", "::after"]) { const cs = w.getComputedStyle(e, ps);
+                  if (ps && (cs.content == "none" || cs.display == "none")) continue;
+                  const pw = ps ? parseFloat(cs.width) || r.width : r.width, ph = ps ? parseFloat(cs.height) || r.height : r.height;
+                  const sh = cs.boxShadow; if (!sh || sh == "none") continue;
+                  for (const t of sh.split(/,(?![^(]*\))/)) { if (/\binset\b/.test(t)) continue;
+                    const z = (t.replace(/\([^)]*\)/g, "").match(/-?[\d.]+px/g) || []).map(parseFloat); while (z.length < 4) z.push(0);
+                    const [ox, oy, bl, sp] = z;
+                    k.left = Math.min(k.left, r.left + ox - sp - bl); k.right = Math.max(k.right, r.left + pw + ox + sp + bl);
+                    k.top = Math.min(k.top, r.top + oy - sp - bl); k.bottom = Math.max(k.bottom, r.top + ph + oy + sp + bl); } }
+                return k; };
               const freiY = (x0, dir, n, ziel) => { const tbE = d.getElementById("unifiedToolbarContainer"); const tb = tbE.getBoundingClientRect();
                 const lo = dir > 0 ? x0 - 3 : x0 - n + 1, hi = dir > 0 ? x0 + n - 1 : x0 + 3;
-                const rs = [...tbE.querySelectorAll("*")].map(e => e.getBoundingClientRect())
-                  .filter(r => r.width > 0 && r.height > 0 && r.height < tb.height - 6 && r.right > lo && r.left < hi + 1);
+                const rs = [...tbE.querySelectorAll("*")].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < tb.height - 6; })
+                  .map(tinte).filter(r => r.right > lo && r.left < hi + 1);
                 let best = null;
-                for (let y = Math.ceil(tb.top) + 2; y <= Math.floor(tb.bottom) - 3; y++)
+                // bis zur letzten ganzen Bildzeile der Toolbar-Zeile (unter den Kapseln liegt ihr Schatten bis 5 px tief)
+                for (let y = Math.ceil(tb.top) + 2; y <= Math.floor(tb.bottom) - 1; y++)
                   if (!rs.some(r => r.top <= y + 0.5 && r.bottom > y + 0.5) && (best == null || Math.abs(y - ziel) < Math.abs(best - ziel))) best = y;
                 return best; };
               const tbR = () => d.getElementById("unifiedToolbarContainer").getBoundingClientRect();

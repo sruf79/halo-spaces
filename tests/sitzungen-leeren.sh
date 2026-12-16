@@ -51,8 +51,8 @@
 # - Fragen an den Maintainer in Antworten werden vor dem Leeren nach ~/halo-nacht/<Name>-offene-fragen.md gesichert
 #   (fragen_sichern, Sichern gescheitert = nicht leeren);
 # - keine frisch (unter 24 h) angenommenen Aufträge ohne Stand (neon-stand.md,
-#   board-stand.md); keine heute fälligen Punkte in der Merkliste der übrigen
-#   Sitzungen (offen.md, stand.md, github-komm-stand.md, Gedächtnis-Datei);
+#   board-stand.md); die Merkliste der übrigen Sitzungen (offen.md, stand.md, github-komm-stand.md,
+#   Gedächtnis-Datei) hält das Leeren nicht mehr auf, die Dateien überleben /clear (Maintainer 16.12.2026 „ja“);
 # - höchstens einmal je Tag und Sitzung (Marke ~/halo-nacht/leeren-<Name>.heute);
 # - Pause über ~/halo-nacht/pausen.txt (Routine „sitzungen-leeren“) und je Sitzung
 #   über ~/halo-nacht/sitzungen-leeren-pausen.txt (nach einem Fehler).
@@ -89,6 +89,7 @@ CLAUDE_DIR=${HALO_CLAUDE_DIR:-$HOME/.claude}
 TMUX_BIN=${HALO_TMUX:-tmux}
 SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms inspector neon})
 RUHE=${HALO_LEEREN_RUHE:-1200}
+AGENT_ALTER=${HALO_LEEREN_AGENT_ALTER:-1800}   # Board-Halter zählt nur mit Unteragent-Eintrag jünger als das (s)
 MAINTAINER_RUHE=${HALO_LEEREN_MAINTAINER_RUHE:-3600}   # neon, director, designer: Ruhe nach seiner Nachricht (s)
 STAND_ALTER=${HALO_LEEREN_STAND_ALTER:-86400}
 GRENZE=${HALO_LEEREN_GRENZE:-8000}   # Starttext höchstens so groß (Freigabe des Maintainers 1.12.2026 08:45, unter 8 KB)
@@ -203,13 +204,41 @@ abgekoppelt_grund() {   # <pid der Sitzung>
   (( $#b )) && [[ -z $1 || ${b[(Ie)-]} -gt 0 || ${b[(Ie)$1]} -gt 0 ]] && { print "Warten auf die CI (ci-warten.sh)"; return }
 }
 
+# Alter in Sekunden des jüngsten Eintrags mit Zeitstempel (UTC, Feld "timestamp") in den genannten Verlaufsdateien; ohne
+# solche Zeile 999999. Zum Proben: HALO_LEEREN_JETZT_S (Unix-Sekunden).
+jsonl_alter() {   # <Datei>...
+  python3 -I -c '
+import sys, os, re, time, datetime as dt
+jetzt = float(os.environ.get("HALO_LEEREN_JETZT_S") or time.time())
+neu = None
+muster = re.compile(r"\"timestamp\":\s*\"([^\"]+)\"")
+for datei in sys.argv[1:]:
+    try:
+        with open(datei, "rb") as f:
+            f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 400000))
+            zeilen = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        continue
+    for z in reversed(zeilen):
+        m = muster.search(z)
+        if not m: continue
+        try: t = dt.datetime.fromisoformat(m[1].replace("Z", "+00:00")).timestamp()
+        except ValueError: continue
+        neu = t if neu is None else max(neu, t)
+        break
+print(int(jetzt - neu) if neu is not None else 999999)
+' "$@"
+}
+
 # Grund, warum die Sitzung nicht ruhig ist (leer = ruhig): ruhe_grund <pid> <Kennung> <Status> <Sekunden> <Ordner>
 ruhe_grund() {
   local pid=$1 sid=$2 zustand=$3 alt=$4 proj=$CLAUDE_DIR/projects/${5//[\/.]/-} frisch
   [[ $zustand == idle ]] || { print "arbeitet gerade (Status $zustand)"; return }
   (( alt >= RUHE )) || { print "erst seit $((alt / 60)) min ruhig (verlangt $((RUHE / 60)))"; return }
-  frisch=($proj/$sid.jsonl(N.ms-$RUHE) $proj/$sid/**/*(N.ms-$RUHE))
-  (( $#frisch )) && { print "Verlauf oder Unteragent schrieb vor weniger als $((RUHE / 60)) min"; return }
+  # nach dem jüngsten Eintrag MIT Zeitstempel, nicht nach der Dateizeit (Maintainer 16.12.2026 „ja“ über director: Zeilen ohne
+  # Zeit wie artifact-autoreact-ledger und file-history-snapshot hielten neon trotz idle seit 23:38 bis 01:06 auf)
+  frisch=($proj/$sid.jsonl(N.ms-$RUHE) $proj/$sid/**/*.jsonl(N.ms-$RUHE))
+  (( $#frisch )) && (( $(jsonl_alter $frisch) < RUHE )) && { print "Verlauf oder Unteragent schrieb vor weniger als $((RUHE / 60)) min"; return }
   befehl_laeuft $pid && { print "ein Befehl der Sitzung läuft noch"; return }
 }
 
@@ -251,10 +280,16 @@ ordner_grund() {   # <Ordner>
 # Board-Eintrag in Arbeit (Fable 1.12.2026 Bedingung 5): hält die Sitzung laut in-arbeit.tsv (board.sh, Prozesskette in
 # Spalte 4) einen Eintrag „In Progress“, wird sie nicht geleert. Strenger als die Empfehlung (dort: leeren, wenn der
 # Eintrag eine Notiz mit Hash oder Stand hat): Die Notizen stehen nur im Board, und das liest dieses Skript nicht.
-board_grund() {   # <pid>
-  local datei=${HALO_IN_ARBEIT:-$HOME/halo-nacht/in-arbeit.tsv}
+board_grund() {   # <pid> <Kennung> <Projektordner>
+  local datei=${HALO_IN_ARBEIT:-$HOME/halo-nacht/in-arbeit.tsv} g
   [[ -s $datei ]] || return
-  awk -F'\t' -v p=$1 '{ n = split($4, k, ","); for (i = 1; i <= n; i++) if (k[i] == p) { print "hält Board-Eintrag in Arbeit: " substr($3, 1, 60); exit } }' $datei
+  g=$(awk -F'\t' -v p=$1 '{ n = split($4, k, ","); for (i = 1; i <= n; i++) if (k[i] == p) { print "hält Board-Eintrag in Arbeit: " substr($3, 1, 60); exit } }' $datei)
+  [[ -n $g ]] || return
+  # Halter zählt nur, solange wirklich ein Unteragent läuft (Verlauf unter <Kennung>/ in den letzten AGENT_ALTER s), nicht
+  # solange die Sitzung lebt (Maintainer 16.12.2026 „ja“ über director: RSn_4 seit 20:58 und HepK8 seit 20:17 hielten die
+  # Sitzungen über Nacht auf, obwohl kein Agent lief)
+  local agent=($3/$2/**/*.jsonl(N.ms-$AGENT_ALTER))
+  (( $#agent )) && (( $(jsonl_alter $agent) < AGENT_ALTER )) && print -r -- $g
 }
 
 # offener Termin der Sitzung heute (Fable 1.12.2026 Bedingung 6; ~/halo-nacht/termine.txt, termine_offen aus
@@ -361,43 +396,6 @@ except OSError as e:
 ' $datei "$(zeit)" 2>&1) || { print -r -- "${fehl:-Sichern der offenen Fragen gescheitert}"; return }
 }
 
-# Merkliste der übrigen Sitzungen (Fable 1.12.2026 B3 und Bedingung 7, Maintainer 1.12.2026 „7. ja“: jede Sitzung
-# führt offene Zusagen im Abschnitt „Offen“): eine Zeile mit dem heutigen Datum (z. B. „4.12.“) ohne „erledigt“,
-# „entfällt“ oder „Stand“ hält auf. Gelesen werden offen.md (ganz) und stand.md (Abschnitt „Offen“) im Ordner der
-# Sitzung, github-komm-stand.md (comms, Abschnitt „Offen“) und ~/halo-nacht/<Name>-gedaechtnis.md (Abschnitt „Offen“).
-merkliste_grund() {   # <Name> <Tag JJJJ-MM-TT>
-  local ordner datei dateien=()
-  case $1 in
-    (director) ordner=${HALO_DIRECTOR_DIR:-$HOME/halo-director} ;;
-    (orga) ordner=${HALO_ORGA_DIR:-$HOME/halo-orga} ;;
-    (inspector) ordner=${HALO_INSPECTOR_DIR:-$HOME/halo-inspector} ;;
-    (designer) ordner=${HALO_DESIGNER_DIR:-$HOME/halo-designer} ;;
-    (comms) ordner=${HALO_GITHUB_DIR:-$HOME/halo-github}; dateien+=($AUFGABEN/github-komm-stand.md) ;;
-    (*) return ;;
-  esac
-  dateien+=($ordner/offen.md $ordner/stand.md $DIR/$1-gedaechtnis.md)
-  python3 -I -c '
-import sys, re, os
-j, m, t = (int(x) for x in sys.argv[1].split("-"))
-heute = re.compile(r"(?<![\d.])0?%d\.0?%d\." % (t, m))
-frei = re.compile(r"erledigt|entfällt|(?<![\w-])Stand(?![\w-])", re.I)   # „Stand-Abgleich“ zählt nicht
-for datei in sys.argv[2:]:
-    try:
-        zeilen = open(datei, encoding="utf-8", errors="replace").read().splitlines()
-    except OSError:
-        continue
-    ganz = os.path.basename(datei) == "offen.md"
-    drin = ganz
-    for z in zeilen:
-        if z.startswith("## "):
-            drin = ganz or z[3:].strip().lower().startswith("offen")
-            continue
-        if drin and heute.search(z) and not frei.search(z):
-            print("Merkliste %s nennt heute Offenes: %s" % (datei.replace(os.path.expanduser("~"), "~"), z.strip()[:80]))
-            sys.exit(0)
-' $2 $dateien
-}
-
 # Grund, der das Leeren von <Name> jetzt verhindert (leer = frei)
 sitzung_grund() {   # <Name> <Tag>
   local name=$1 g rc INFO
@@ -412,12 +410,11 @@ sitzung_grund() {   # <Name> <Tag>
   g=$(ruhe_grund $INFO); [[ -n $g ]] && { print -r -- $g; return }
   g=$(abgekoppelt_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
   g=$(ordner_grund $INFO[5]); [[ -n $g ]] && { print -r -- $g; return }
-  g=$(board_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
+  g=$(board_grund $INFO[1] $INFO[2] $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}); [[ -n $g ]] && { print -r -- $g; return }
   g=$(termin_grund $name $2); [[ -n $g ]] && { print -r -- $g; return }
   local verlauf=$(verlauf_lesen $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}/$INFO[2].jsonl)
   g=$(gespraech_grund $name "$verlauf"); [[ -n $g ]] && { print -r -- $g; return }
   g=$(stand_grund $name); [[ -n $g ]] && { print -r -- $g; return }
-  g=$(merkliste_grund $name $2); [[ -n $g ]] && { print -r -- $g; return }
   # letzter Schritt: offene Fragen sichern (scharf schreiben, Trockenlauf nur prüfen); Fehler = nicht leeren
   fragen_sichern $name $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}/$INFO[2].jsonl ${SCHARF:-pruefen}
 }

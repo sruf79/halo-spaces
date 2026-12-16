@@ -29,8 +29,8 @@ pruefe "Sparmodus: kein Haiku mehr als Modell (alltagsmodus, regelwerk, tagesrou
   '! grep -nE "Sparmodus Haiku|Haiku im Sparmodus|Haiku nur im Sparmodus|nur .SPAR_MODELL. haiku" $AM $RK && grep -q "SPAR_MODELL sonnet" $R/tests/tagesroutine.sh'
 pruefe "Nachtlauf-Auftrag: keine 70–80 %-Vorsicht und keine Drittel-Reserve mehr in Kraft" \
   '! grep -nE "grob 70–80 %|grob ein Drittel der Nachtzeit" $NL'
-pruefe "Nachtlauf-Auftrag: nur App, Testzeit-Vorrang nicht mehr in den Vorranglisten" \
-  'grep -qF "Einträge an der App: Fehler zuerst, dann kleine Funktionen" $NL && ! grep -qF "Testzeit-Verkürzung" $NL'
+pruefe "Nachtlauf-Auftrag: Testzeit-Vorrang nicht mehr in den Vorranglisten" \
+  '! grep -qF "Testzeit-Verkürzung" $NL'
 pruefe "Sparmodus-Arbeit: keine Grenze von 240 Minuten mehr" \
   '! grep -nE "SPAR_ARBEIT_MAC_MIN_TAG:-240|S_MIN|240 Min\. je Tag" $R/tests/sparmodus-arbeit.zsh $R/tests/tagesroutine.sh'
 pruefe "Sparmodus: montags Reserve 1 im Skript" 'grep -q "if jetzt.isoweekday() == 1:" $R/tests/tagesroutine.sh && grep -q "reserve = min(reserve, 1.0)" $R/tests/tagesroutine.sh'

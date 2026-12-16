@@ -271,10 +271,20 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 - **Wortlaut** (Maintainer 13.12.2026 vormittags, über den director): „bitte heute den bau von O6yfU vorziehen sobald wir einträge abarbeiten“; auf die Frage nach einer Opus-Ausnahme trotz Opus-Sperre: „ja“.
 - **Geltung (Deutung):** Vorzug nach „Vorzug nur auf Nennung“ für den Board-Eintrag O6yfU; die Opus-Ausnahme gilt nur für diesen Eintrag.
 
+## 13.12.2026: Lichtschiene (O6lHg) und Qywmk heute ebenfalls mit Opus
+
+- **Wortlaut** (Maintainer 13.12.2026 vormittags, über den director), auf die Frage, ob die Lichtschiene heute mit Opus oder nach dem Reset am Dienstag gebaut wird: „schiene auch opus“.
+- **Geltung (Deutung):** Die Opus-Ausnahme gilt heute für die Board-Einträge O6yfU, O6lHg und Qywmk, für nichts sonst; der Eintrag „Bau von O6yfU … Opus-Ausnahme“ oben bleibt bestehen und wird hiermit nur um O6lHg und Qywmk erweitert.
+
 ## 13.12.2026: Qywmk heute, Opus-Ausnahme für O6yfU, O6lHg und Qywmk
 
 - **Wortlaut** (Maintainer 13.12.2026 vormittags, über den director): „können wir heute noch PVTI_lAHODEPpks4BoBQwzhQywmk erledigen?“; auf die Frage nach der Opus-Ausnahme: „ja“.
 - **Inhalt:** Die Opus-Ausnahme gilt heute (13.12.2026) für die Board-Einträge O6yfU, O6lHg und Qywmk, für nichts sonst. Qywmk („Mail: Konversation erscheint erst fertig und ohne markierte Mail“) wird heute als engineer-Lauf auf `pruef/qywmk` umgesetzt; Merge nach grüner CI und Abnahme durch den designer.
+
+## 13.12.2026: Zweig-Wächter (Nachtrag 16.12.2026)
+
+- **Wortlaut nicht erhalten** (Maintainer 13.12.2026, über den director): Der ursprüngliche Satz steht in keiner Übergabe, in `termine.txt` und im Verlauf nicht mehr. Erhalten ist nur das Zitat „keine hängenden Nebenzweige mehr“ in `docs/testrechner.md` „Zweig-Wächter“ (Quelle: dort und `docs/alltagsmodus.md`, Tabellenzeile 08:15).
+- **Inhalt** (Deutung des directors): Täglicher Wächter `tests/zweig-waechter.sh` (08:15, nur lesend) erfasst hängende Nebenzweige, Worktrees und ungepushte Commits; über 24 h Zeile im Morgenbrief, über 48 h „Heute von dir“; Ausnahmen nur über `~/halo-nacht/zweige-entschieden.tsv`.
 
 ## 14.12.2026: Stillstands-Wächter und „nie schlafend warten“
 
@@ -356,6 +366,41 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Streichung** (Maintainer 15.12.2026 abends, über den director): „vergiss meinen wunsch immer 5 gleichzeitig“ (hebt den Nachtrag „immer 5 Board-Einträge gleichzeitig“ oben auf).
 - **Tagesablauf Gruppe A/B** (Maintainer 15.12.2026 abends, über den director, „ja das sollst du“): „sobald der testlauf für gruppe a startet beginnt die tagesroutine erneut das vorhandene kontingent zu checken und beginnt mit abarbeiten der gruppe B … falls zu wenig kontingent vorhanden ist wird statt gruppe B ein einzelner eintrag B genommen“; „einzelne einträge sollten niemals einen ganzen testlauf belegen sondern testläufe sollten mindestens 3 einträge der selben gruppe betreffen“
 - **Inhalt** (Deutung des directors): Gruppe A (≥3 Einträge derselben Klasse, nach Kontingent); beim Teststart von A sofort Gruppe B (anderer Bereich), sonst ein Einzeleintrag, der zu einer wartenden Gruppe derselben Klasse gehört. Jeder Testlauf ≥3 Einträge derselben Klasse (Nutzer-Bugs dürfen allein; Reste ohne Dreierlauf bis 20:30 in den Sammeltest der Nacht). Reparaturen an A vor B. Höchstens 6 offene neue Arbeitszweige. Gruppen nur vollständig beginnen. Roter Eintrag im Gruppentest: heraus, Rest weiter, ein Reparaturversuch, sonst Todo. Arbeitszweig spätestens 48 h nach Beginn getestet oder aufgegeben. Zweig löschen, sobald in main; Morgenbrief-Zeile „offene Zweige: <Anzahl>, ältester seit <Datum>“. Zweig-Aufräumen: C) heute bis 23:30 in main enthaltene Zweige löschen, D) Liste der übrigen nach ~/halo-berichte/2026-12-16-altzweige.md (nur lesen).
+
+## 16.12.2026: Leeren ohne Merkliste-Sperre
+
+- **Wortlaut** (Maintainer 16.12.2026 früh, über den director): „ja“ auf den Vorschlag, die Sperre „Merkliste nennt heute Offenes“ aus dem Leeren für alle Sitzungen zu streichen.
+- **Umsetzung:** `merkliste_grund` samt Aufruf aus `tests/sitzungen-leeren.sh` entfernt, Tests mit Gegenprobe (Datumszeile in offen.md/stand.md/github-komm-stand.md hält nicht mehr auf), Doku angepasst; alle anderen Sperren unverändert. Ergänzung (Maintainer 16.12.2026 ~08:3x „ja“, über den director): Ruhe nach dem jüngsten Eintrag mit Zeitstempel statt nach der Dateizeit, und ein Halter in `in-arbeit.tsv` hält nur, solange ein Unteragent läuft. Kopie nach `~/.config/halo-spaces/sitzungen-leeren.sh` braucht den Satz des Maintainers (Klasse C).
+
+## 16.12.2026: Auch In-Progress-Einträge nach Gruppen und Kontingent
+
+- **Wortlaut** (Maintainer 16.12.2026 ~09:3x, über den director): „auch beim vorrang der einträge "in progress" gilt die regel, dass die einträge nach gruppen sortiert werden und basierend auf dem token kontingent wird die entsprechende gruppe ausgewählt“
+- **Inhalt** (Deutung): In-Progress-Gruppen haben Vorrang vor Todo-Gruppen; innerhalb davon entscheidet das freie Kontingent (`kontingent.sh`) welche Gruppe es am besten füllt, reicht es für keine ganze Gruppe, einzelne passende Einträge.
+
+## 16.12.2026: Fensterregel verschärft
+
+- **Wortlaut** (Maintainer 16.12.2026, direkt in neon): „Ab sofort und dauerhaft, für alle Sitzungen (Fensterregel in jeder CLAUDE.md und in ENTSCHEIDUNGEN.md mit meinem Wortlaut verschärfen): Ins Fenster kommen nur Antworten und Fragen an mich und am Ende eines erledigten Auftrags genau eine Zeile mit höchstens 15 Wörtern. Beim Aufwachen ohne Änderung, bei INFO-Nachrichten, bei Wartebefehlen und bei eigenen Fehlerkorrekturen schreibt die Sitzung nichts. Gewartet wird mit einem einzigen Befehl bis zum tatsächlichen Ende, ohne Wecker, die vorher ablaufen.“
+- **Umsetzung:** `CLAUDE.md` (Fensterregel ersetzt, Zeile zu neon bleibt); die Kopien der Sitzungsvorlagen (`tests/mac-remote-control.sh`, Fensterregel-Kopie) und weitere CLAUDE.md-Dateien braucht die zuständige Stelle (director/orga).
+
+## 16.12.2026: Betriebs-Pause bis 30.12.2026
+
+- **Wortlaut** (Maintainer 16.12.2026 mittags, über den director): Zustimmung zum Satz „Ich empfehle, Vorschlag 1 sofort umzusetzen und 2 und 3 in einer Woche anhand der neuen Messwerte zu entscheiden. Einführen würde ich nichts davon ohne dein OK.“
+- **Inhalt** (Deutung des directors): Vorschlag 1 = Betriebs-Pause Do 17.12. bis Mi 30.12.2026: keine neuen Aufträge zu Abläufen, Skripten oder Regeln, außer rote Prüfungen („Rot bleibt rot“) oder Ausfall eines Ablaufs. Heute schon beauftragte Punkte (Morgen-Release R2, Kopien, Leeren) werden fertig. App-Arbeit läuft nach der einen Auswahlregel weiter. Neue Ideen sammelt der director und legt sie dem Maintainer einmal pro Woche gesammelt vor; „relevante Änderungen sofort“ ist für diese zwei Wochen ausgesetzt. Vorschläge 2 (Sitzungs-Sperre scharf) und 3 (App-Arbeit über Tagesroutine statt neon) werden am 22.12. mit den Messwerten aus `verbrauch-je-eintrag.tsv` und der Token-Bilanz entschieden.
+
+## 16.12.2026: Sonnet bis Aufwand 4
+
+- **Wortlaut** (Maintainer 16.12.2026, über den director): „ja. sofort. kein testlauf.“
+- **Inhalt** (Deutung des directors): Jeder Eintrag mit Aufwand bis 4 wird ab sofort mit Sonnet gebaut, nie mit Opus, auch wenn die Aufwandszeile „Modell: Opus“ nennt; Ausnahme nur rote Prüfungen nach „Rot bleibt rot“; ab Aufwand 5 gilt die Aufwandszeile wie bisher. Gilt auch für Nachtlauf und Tagesroutine.
+
+## 16.12.2026: Eine Auswahlregel für Tag und Nacht
+
+- **Wortlaut** (Maintainer 16.12.2026, über den director):
+  1. „eine gruppe ist eine ansammlung von einträgen am board mit ähnlichem bereich, zB kalender, oder verfassen-fenster von emails.“
+  2. „ja unsere neue definition des ablaufs hier würde den nachtlauf-auftrag „Fehler zuerst, dann kleine Funktionen“ ersetzen“
+  3. „ich möchte den ablauf möglichst simpel gestalten mit wenig spielraum für negative konsequenzen. selbstverständlich ist der verbrauch der gewählten gruppe nur geschätzt, das liegt in der natur der sache. ja der verbrauch je eintrag soll so gemessen werden.“
+  4. „nein bitte nicht wieder neue logik-tests die solche änderungen nur verschieben und verzögern. ja unsere neue regelung ersetzt die alten. wenn die auswahl der einträge sowieso basierend auf dem token-kontingent stattfindet brauchen wir nur noch einen sparmodus wenn wir über dem aktuellen token-kontingent stehen.“
+  5. (16.12.2026 ~11:5x) „ja. je simpler unsere regel formuliert ist, desto weniger misverständnisse oder probleme werden wir damit haben“
+- **Inhalt** (Deutung des directors): Eine Auswahlregel für Tagesroutine, neon-Tagesarbeit und Nachtlauf, nur an einer Stelle (`AGENTS.md` „Aufgabenliste“, Block „Auswahlregel“); Aufträge und Doku verweisen nur darauf. Reihenfolge: rote Prüfungen (Regel 0) > ausdrücklicher Vorzug des Maintainers > In-Progress-Gruppen > Todo-Gruppen. Gruppe = Einträge mit ähnlichem Bereich (Titelanfang). Wahl: freies Kontingent messen (Tag um 09:00 für bis 20:30, Nacht der Nachtanteil), die Gruppe mit dem am besten passenden geschätzten Verbrauch (Messwerte je Eintrag aus `~/halo-nacht/verbrauch-je-eintrag.tsv`, bis dahin die Aufwandszeile); passt keine, einzelne passende Einträge. Jeder Testlauf prüft eine ganze Gruppe (mindestens 3 Einträge), während die nächste gebaut wird; ein roter Eintrag fliegt heraus, der Rest geht weiter, nichts wird gelockert. Nacht: die Gruppe bis 07:30 mit grüner voller CI auf main (für das Tag-Release), das Release der Nacht zuerst bleibt. Zu 5. (Deutung des directors): Regeltext so kurz wie möglich, ein Satz je Punkt; „mindestens 10 App-Einträge im Tagesfenster“ ist keine Auswahlregel mehr, nur Kennzahl im Morgenbrief („App-Einträge auf main seit gestern: N“), es steuert allein das Kontingent. Sparmodus nur, wenn der Wochenverbrauch über dem aktuellen Soll liegt, und dann unverändert wie bisher (Sonnet, Einträge mit Aufwandszeile bis `SPAR_MAX_AUFWAND` über `tests/spar-aufwand.zsh`, Kostenprüfung mit `SPAR_KOSTEN_JE_EINTRAG` bzw. Messmittel, Sparmodus-Arbeit ohne Claude); unter bzw. um das Soll gilt allein die Gruppen-Regel. Berichtigung des directors 16.12.2026 (eigener Deutungsfehler): die zuerst gedeutete Fassung „über dem Soll keine neuen Starts“ ist zurückgezogen. Gestrichen als eigene Auswahlregel: Vorsortierung durch den director (`vorrang.txt`) in der Planung, Häufungs-Gruppen (`tests/haeufung.py` nur noch Hinweis), „Nutzen je Aufwand“, „Fehler zuerst, dann kleine Funktionen“, „Kleines nachts nicht bevorzugen“. Keine neuen Logik-Tests; Tests der gestrichenen Logik entfallen.
 
 ## 15.12.2026: Sitzungen leeren, Nachlauf bis 09:00
 

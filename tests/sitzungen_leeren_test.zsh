@@ -47,6 +47,7 @@ sitz() {  # <Name> <Status> <Sekunden seit Statusänderung> [ohne-tmux]: lebende
   [[ -n $4 ]] && tm=
   print -r -- "{\"pid\":$$,\"sessionId\":\"$K_ALT\",\"cwd\":\"$T/ordner\",\"kind\":\"interactive\",$tm\"name\":\"$1\",\"status\":\"$2\",\"statusUpdatedAt\":$ms}" > $T/c/sessions/$1.json
 }
+ts_vor() { date -u -v-${1}S +%Y-%m-%dT%H:%M:%S.000Z 2>/dev/null || date -u -d "$1 seconds ago" +%Y-%m-%dT%H:%M:%S.000Z; }   # <Sekunden>: Zeitstempel wie im Verlauf (UTC)
 lauf() { zsh $HIER/sitzungen-leeren.sh "$@" $T/repo >$T/aus 2>&1 }
 zeile() { grep -q -- "$1" $T/n/sitzungen-leeren.log 2>/dev/null }
 getippt() { [[ -e $T/tmux.args ]] }
@@ -93,9 +94,17 @@ pruefe "Grund je Lauf: zweiter Lauf am Tag nennt den Grund statt zu schweigen" '
 neu; sitz orga idle 3600
 lauf --scharf
 pruefe "Grund je Lauf: scharf geleert mit Kennungen" 'gz " orga geleert alle Bedingungen erfüllt, Kennung 11111111 -> 22222222" && ! gz TROCKEN'
-neu; sitz orga idle 3600; mkdir -p $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents; : > $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents/a.jsonl
+neu; sitz orga idle 3600; mkdir -p $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents; print -r -- "{\"type\":\"assistant\",\"timestamp\":\"$(ts_vor 60)\"}" > $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents/a.jsonl
 lauf --scharf
-pruefe "Unteragent schrieb gerade: wartet" '! getippt'
+pruefe "Unteragent schrieb gerade (Eintrag mit Zeit vor 1 min): wartet" '! getippt'
+# Gegenprobe: frische Dateizeit, aber nur Zeilen ohne Zeitstempel und der letzte Eintrag mit Zeit ist alt: geleert (Maintainer 16.12.2026)
+neu; sitz orga idle 3600; mkdir -p $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents
+print -r -- "{\"type\":\"assistant\",\"timestamp\":\"$(ts_vor 7200)\"}" > $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents/a.jsonl
+print -r -- "{\"type\":\"file-history-snapshot\"}" >> $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents/a.jsonl
+print -r -- "{\"type\":\"artifact-autoreact-ledger\"}" >> $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents/a.jsonl
+lauf --scharf
+pruefe "frische Dateizeit, nur Zeilen ohne Zeit neu: geleert" 'zeile "geleert orga"'
+neu; sitz orga idle 3600; mkdir -p $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents; print -r -- "{\"type\":\"assistant\",\"timestamp\":\"$(ts_vor 60)\"}" > $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents/a.jsonl
 touch -t 202611300100 $T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents/a.jsonl
 lauf --scharf
 pruefe "Unteragent längst fertig: geleert" 'zeile "geleert orga"'
@@ -148,9 +157,7 @@ pruefe "orga: Merkliste ohne heutiges Offenes, geleert (B3)" 'zeile "geleert org
 neu; sitz orga idle 3600
 printf '%s\n' "## Offen" "| Di 1.12. 12:00 | Antwort an director |" > $T/orga/stand.md
 lauf --scharf
-pruefe "orga: heute Offenes in stand.md (Abschnitt Offen) hält auf (Bedingung 7)" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
-pruefe "orga: Grund nennt die Merkliste" 'zeile "übersprungen orga Merkliste .*/orga/stand.md nennt heute Offenes: | Di 1.12. 12:00"'
+pruefe "orga: heute Offenes in stand.md hält nicht mehr auf, geleert (Maintainer 16.12.2026)" 'zeile "geleert orga" && getippt'
 neu; sitz orga idle 3600
 printf '%s\n' "## Erledigt" "| 1.12. | fertig ohne Wort |" "## Offen" "| 11.12. | später |" "| 01.12. | Stand: 09:00 übergeben |" > $T/orga/stand.md
 lauf --scharf
@@ -158,15 +165,15 @@ pruefe "orga: heutiges Datum nur außerhalb von Offen oder mit Stand, 11.12. ist
 neu; sitz orga idle 3600
 printf '%s\n' "## Offen" "| 1.12. | Stand-Abgleich mit director |" > $T/orga/stand.md
 lauf --scharf
-pruefe "orga: „Stand-Abgleich“ ist keine Erledigt-Marke, hält auf" '! getippt'
+pruefe "orga: auch „Stand-Abgleich“ in der Merkliste hält nicht auf, geleert" 'zeile "geleert orga"'
 neu; export HALO_LEEREN_SITZUNGEN=director; sitz director idle 3600
 print -r -- "- Di 01.12.2026: Bericht an Maintainer zusagen" > $T/director/offen.md
 lauf --scharf
-pruefe "director: offen.md zählt ganz" '! getippt'
+pruefe "director: offen.md mit heutigem Datum hält nicht mehr auf, geleert (Maintainer 16.12.2026)" 'zeile "geleert director" && getippt'
 neu; export HALO_LEEREN_SITZUNGEN=comms; sitz comms idle 3600
 printf '%s\n' "## Offen" "- 1.12. Issue #5 Antwort zugesagt" > $T/a/github-komm-stand.md
 HALO_LEEREN_ZEIT="2026-12-01 00:30 2" lauf --scharf
-pruefe "comms: github-komm-stand.md Abschnitt Offen hält auf" '! getippt'
+pruefe "comms: github-komm-stand.md Abschnitt Offen hält nicht mehr auf, geleert" 'zeile "geleert comms"'
 
 
 neu; export HALO_LEEREN_SITZUNGEN="orga neon" HALO_LEEREN_ZEIT="2026-12-01 00:30 2"; sitz orga busy 60; sitz neon idle 3600
@@ -209,9 +216,15 @@ lauf --scharf
 pruefe "Ordner sauber: geleert" 'zeile "geleert orga"'
 
 neu; sitz orga idle 3600; export HALO_IN_ARBEIT=$T/n/in-arbeit.tsv
+SUB=$T/c/projects/${T//[\/.]/-}-ordner/$K_ALT/subagents; mkdir -p $SUB
+print -r -- "{\"type\":\"assistant\",\"timestamp\":\"$(ts_vor 1500)\"}" > $SUB/a.jsonl   # Unteragent vor 25 min (zwischen Ruhe 20 min und Agent-Alter 30 min)
 print -r -- "1796344351	PVTI_x	Mail: Probe	1,$$,7	main	/ordner" > $HALO_IN_ARBEIT
 lauf --scharf
-pruefe "Board-Eintrag in Arbeit der Sitzung: wartet (Bedingung 5)" '! getippt'
+pruefe "Board-Eintrag in Arbeit mit laufendem Unteragent: wartet (Bedingung 5)" '! getippt'
+print -r -- "{\"type\":\"assistant\",\"timestamp\":\"$(ts_vor 3000)\"}" > $SUB/a.jsonl   # Unteragent seit 50 min still
+lauf --scharf
+pruefe "Gegenprobe: Halter ohne laufenden Unteragent ist frei, geleert (Maintainer 16.12.2026)" 'zeile "geleert orga"'
+neu; sitz orga idle 3600; export HALO_IN_ARBEIT=$T/n/in-arbeit.tsv
 print -r -- "1796344351	PVTI_x	Mail: Probe	1,99999999	main	/ordner" > $HALO_IN_ARBEIT
 lauf --scharf
 pruefe "Board-Eintrag einer anderen Sitzung: geleert" 'zeile "geleert orga"'

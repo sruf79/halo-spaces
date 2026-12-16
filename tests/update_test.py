@@ -86,24 +86,49 @@ STATE_JS = r"""
 
 # Seitenleiste ausblenden und Ampel-Abstand messen (Update ohne Neustart mit earlyTheme: der Seitenleisten-Knopf
 # überlappte die Fensterknöpfe). Mac: am #unifiedToolbarContainer --mc-tl-reserve und --mc-tl-flow 84px, linke Kante
-# des Knopfs rechts der Ampel-Fläche; sonst nur, dass dort nicht 84 px Ampel-Platz gilt. Danach wieder einblenden.
-SIDEBAR_JS = r"""
+# des Knopfs rechts der Ampel, in der Mitte der Ampel liegt nicht der Knopf (die Bereiche-Leiste darunter ist gewollt:
+# die Ampel sitzt oben in ihr, auch schwebend); sonst nur, dass dort nicht 84 px Ampel-Platz gilt. SIDEBAR_HIDE_JS blendet aus und misst,
+# SIDEBAR_FLOAT_JS misst danach im schwebenden Zustand (Zeiger am linken Rand), SIDEBAR_SHOW_JS blendet wieder ein.
+SIDEBAR_MESS = r"""
   const doc = w.document, mac = w.matchMedia("(-moz-platform: macos)").matches;
   const bar = doc.getElementById("spacesToolbar"), row = doc.getElementById("unifiedToolbarContainer");
   const btn = doc.getElementById("spacesPinnedButton");
-  if (!btn || !row || !bar) return { mac, fehlt: [!btn && "Knopf", !row && "Zeile", !bar && "Leiste"].filter(Boolean) };
   const shown = () => !w.gSpacesToolbar?.isHidden;
+  const mess = () => {
+    // die Ampel selbst (.titlebar-buttonbox); ihr Behälter reicht als Fläche bis an die Trennlinie der Leiste (88 px)
+    const cs = w.getComputedStyle(row), box = doc.querySelector("#unifiedToolbarContainer .titlebar-buttonbox-container");
+    const amp = box?.querySelector(".titlebar-buttonbox"), bR = btn.getBoundingClientRect(), xR = amp?.getBoundingClientRect();
+    let treffer = null, verdeckt = null;
+    if (xR && xR.width) {
+      const hit = doc.elementFromPoint(xR.left + xR.width / 2, xR.top + xR.height / 2);
+      treffer = hit ? (hit.id ? "#" + hit.id : hit.localName + (hit.className ? "." + String(hit.className).split(" ")[0] : "")) : null;
+      const zu = hit?.closest?.("#spacesPinnedButton");
+      verdeckt = zu ? (zu.id || zu.className) : "";
+    }
+    return { mac, reserve: cs.getPropertyValue("--mc-tl-reserve").trim(), flow: cs.getPropertyValue("--mc-tl-flow").trim(),
+             knopf: Math.round(bR.left), knopfB: Math.round(bR.width), ampel: xR && xR.width ? Math.round(xR.right) : null,
+             flaeche: box ? Math.round(box.getBoundingClientRect().right) : null, treffer, verdeckt,
+             ruht: bar.hasAttribute("mc-ruht"), versteckt: !shown(), schwebt: w.__mcSideFloatState?.() ?? null,
+             mcFloat: bar.hasAttribute("mc-float") };
+  };
+"""
+SIDEBAR_HIDE_JS = SIDEBAR_MESS + r"""
+  if (!btn || !row || !bar) return { mac, fehlt: [!btn && "Knopf", !row && "Zeile", !bar && "Leiste"].filter(Boolean) };
   if (shown()) { btn.click(); try { await bis(() => !shown(), "ausgeblendet", 3000); } catch {} }
   await ruhig(800);
-  // die Ampel selbst (.titlebar-buttonbox); ihr Behälter reicht als Fläche bis an die Trennlinie der Leiste (88 px)
-  const cs = w.getComputedStyle(row), box = doc.querySelector("#unifiedToolbarContainer .titlebar-buttonbox-container");
-  const amp = box?.querySelector(".titlebar-buttonbox"), bR = btn.getBoundingClientRect(), xR = amp?.getBoundingClientRect();
-  const out = { mac, reserve: cs.getPropertyValue("--mc-tl-reserve").trim(), flow: cs.getPropertyValue("--mc-tl-flow").trim(),
-                knopf: Math.round(bR.left), knopfB: Math.round(bR.width), ampel: xR && xR.width ? Math.round(xR.right) : null,
-                flaeche: box ? Math.round(box.getBoundingClientRect().right) : null,
-                ruht: bar.hasAttribute("mc-ruht"), versteckt: !shown() };
-  btn.click(); try { await bis(shown, "eingeblendet", 3000); } catch {} await ruhig(600);
-  return out;
+  return mess();
+"""
+SIDEBAR_FLOAT_JS = SIDEBAR_MESS + r"""
+  try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {}
+  await ruhig(400);
+  return mess();
+"""
+SIDEBAR_SHOW_JS = r"""
+  const btn = w.document.getElementById("spacesPinnedButton"), shown = () => !w.gSpacesToolbar?.isHidden;
+  try { await bis(() => (w.__mcSideFloatState?.() ?? "off") == "off", "Schweben vorbei", 3000); } catch {}
+  if (btn && !shown()) { btn.click(); try { await bis(shown, "eingeblendet", 3000); } catch {} }
+  await ruhig(600);
+  return shown();
 """
 
 
@@ -261,23 +286,48 @@ def recommend_check(results, m, when):
     results.append((f"Info-Fenster: „Recommend“ öffnet eine neue Mail ({when})", r.get("mail") and r.get("menue") == {"anzahl": 1, "alt": False}, str(r)))
 
 
-def sidebar_check(results, m, when):
-    s = m.js(SIDEBAR_JS)
-    if s.get("fehlt"):
-        results.append((f"Seitenleiste ausblenden ({when})", False, f"fehlt: {s['fehlt']}"))
-        return
-    results.append((f"Seitenleiste ausgeblendet, Bereiche-Leiste ruht ({when})", s["versteckt"] and s["ruht"],
-                    f"ausgeblendet={s['versteckt']} mc-ruht={s['ruht']}"))
+def zeiger(m, x):
+    """Zeiger im Hauptfenster von der Mitte nach x (1 = linker Rand: Seitenleiste schwebt ein; 900 = weg davon)."""
+    m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+               {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+
+
+def ampel_checks(results, s, when, knopf_pflicht):
     if s["mac"]:
         results.append((f"Ampel-Platz 84px bei ausgeblendeter Seitenleiste ({when})", s["reserve"] == "84px" and s["flow"] == "84px",
                         f"--mc-tl-reserve={s['reserve']} --mc-tl-flow={s['flow']}"))
-        results.append((f"Seitenleisten-Knopf überlappt die Ampel nicht ({when})",
-                        s["ampel"] is not None and s["knopfB"] > 0 and s["knopf"] >= s["ampel"],
-                        f"Knopf links {s['knopf']} px, Ampel rechts {s['ampel']} px (Fläche bis {s['flaeche']} px)"))
+        results.append((f"Seitenleisten-Knopf nicht über der Mitte der Ampel ({when})",
+                        s["treffer"] is not None and s["verdeckt"] == "",
+                        f"Mitte der Ampel trifft {s['treffer']}" + (f" (verdeckt von {s['verdeckt']})" if s["verdeckt"] else "")))
+        # schwebend darf der Knopf fehlen (gewollter Unterschied); ist er da, liegt er rechts der Ampel
+        if knopf_pflicht or s["knopfB"] > 0:
+            results.append((f"Seitenleisten-Knopf überlappt die Ampel nicht ({when})",
+                            s["ampel"] is not None and s["knopfB"] > 0 and s["knopf"] >= s["ampel"],
+                            f"Knopf links {s['knopf']} px, Ampel rechts {s['ampel']} px (Fläche bis {s['flaeche']} px)"))
     else:
         # Fensterknöpfe rechts: kein Platz von 84 px links
         results.append((f"kein Ampel-Platz links außerhalb des Mac ({when})", s["reserve"] != "84px",
                         f"--mc-tl-reserve={s['reserve']}"))
+
+
+def sidebar_check(results, m, when):
+    s = m.js(SIDEBAR_HIDE_JS)
+    if s.get("fehlt"):
+        results.append((f"Seitenleiste ausblenden ({when})", False, f"fehlt: {s['fehlt']}"))
+        return
+    try:
+        results.append((f"Seitenleiste ausgeblendet, Bereiche-Leiste ruht ({when})", s["versteckt"] and s["ruht"],
+                        f"ausgeblendet={s['versteckt']} mc-ruht={s['ruht']}"))
+        ampel_checks(results, s, when, True)
+        # schwebender Zustand (Zeiger am linken Rand): dieselben Regeln für die Ampel, die Leiste schwebt wirklich
+        zeiger(m, 1)
+        f = m.js(SIDEBAR_FLOAT_JS)
+        results.append((f"Seitenleiste schwebt bei ausgeblendeter Leiste ({when})", f["schwebt"] == "on" and f["mcFloat"] and f["versteckt"],
+                        f"Zustand={f['schwebt']} mc-float={f['mcFloat']} ausgeblendet={f['versteckt']}"))
+        ampel_checks(results, f, f"{when}, schwebend", False)
+    finally:
+        zeiger(m, 900)
+        m.js(SIDEBAR_SHOW_JS)
 
 
 def version_of(xpi):
@@ -364,6 +414,87 @@ def latest_release():
         return "3.6.0"
 
 
+def make_profile(start_xpi, args):
+    profile = ht.create_profile(start_xpi, args.port)
+    with open(os.path.join(profile, "user.js"), "a") as f:
+        # lokaler Server ohne https (nur ohne --github nötig)
+        f.write('user_pref("extensions.checkUpdateSecurity", false);\n' if not args.github else "")
+        # die eigene Update-Prüfung von halo.spaces beim Start nicht dazwischenfunken lassen: alte Versionen
+        # haben dafür einen eigenen Schalter, neue prüfen höchstens alle 6 Stunden (gerade eben geprüft)
+        f.write('user_pref("extensions.mailcards.autoUpdate", false);\n')
+        # ebenso nicht die Hintergrund-Prüfung des Add-on-Managers (sonst spielt sie das Update beim Neustart vor
+        # Schritt 2 schon ein); „Nach Updates suchen“ von Hand bleibt davon unberührt
+        f.write('user_pref("extensions.update.enabled", false);\n')
+        f.write(f'user_pref("extensions.mailcards.autoUpdateLast", {int(time.time())});\n')
+    return profile
+
+
+# Update suchen und einspielen wie „Nach Updates suchen“; ab 3.16 stellt halo.spaces es bis zum nächsten Start zurück
+FIND_UPDATE_JS = r"""
+  const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+  const addon = await AddonManager.getAddonByID("mail-cards@sebastian.local");
+  const found = await new Promise(done => addon.findUpdates({
+    onUpdateAvailable: (a, install) => done({ install }),
+    onNoUpdateAvailable: () => done({ none: true }),
+    onUpdateFinished: (a, err) => err && done({ err }),
+  }, AddonManager.UPDATE_WHEN_USER_REQUESTED));
+  if (!found.install) return { found: false, err: found.err ?? null };
+  const install = found.install;
+  const ended = new Promise(done => install.addListener({
+    onInstallEnded: () => done("ended"), onInstallFailed: () => done("failed " + install.error),
+    onDownloadFailed: () => done("download failed " + install.error), onInstallCancelled: () => done("cancelled"),
+  }));
+  let postponedFlag = false;
+  const postponed = new Promise(r => install.addListener({ onInstallPostponed: () => { postponedFlag = true; r("postponed"); } }));
+  install.install();
+  const how = await Promise.race([ended, postponed, wait(60000).then(() => "timeout")]);
+  return { found: true, how, postponed: postponedFlag || install.state == AddonManager.STATE_POSTPONED };
+"""
+
+
+def deferred_run(args, start_xpi, target, results):
+    """Erster Start nach einem zurückgestellten Update (ohne „Install Now“): eigenes Profil mit der alten Version und
+    earlyTheme, Update finden (bleibt zurückgestellt), Thunderbird beenden, starten. Beim Start lädt Thunderbird die
+    userChrome.css der alten Version, die neue Version startet erst danach: Seitenleiste ausgeblendet und schwebend
+    wie oben prüfen."""
+    when = "erster Start nach zurückgestelltem Update"
+    profile = make_profile(start_xpi, args)
+    proc = None
+    try:
+        proc, m = start(args.tb, profile, args.port)
+        m.js(r"""
+          await wait(2000);
+          for (const x of [...Services.wm.getEnumerator(null)]) if (x.location?.href.startsWith("resource://mailcards/about/halo.html")) x.close();
+          Services.prefs.setBoolPref("extensions.mailcards.earlyTheme", true);
+          await wait(1500); return 1;""")
+        # earlyTheme wirkt erst ab dem nächsten Start: wie beim Nutzer, der die Option schon länger an hat
+        quit_normal(m, args.port, proc)
+        proc = None
+        proc, m = start(args.tb, profile, args.port)
+        m.js("await wait(2000); return 1;")
+        upd = m.js(FIND_UPDATE_JS)
+        if upd.get("how") != "postponed":
+            # die Ausgangsversion stellt nicht zurück (vor 3.16): der Fall entsteht nicht
+            results.append((f"Update zurückgestellt ({when})", upd.get("found") and upd.get("how") == "ended",
+                            f"{upd} – nicht zurückgestellt, Prüfung entfällt"))
+            return
+        results.append((f"Update bis zum Neustart zurückgestellt ({when})", True, str(upd)))
+        quit_normal(m, args.port, proc)
+        proc = None
+        proc, m = start(args.tb, profile, args.port)
+        st = m.js("await wait(2000);" + STATE_JS)
+        results.append((f"Version {target} aktiv ({when})", st.get("version") == target and st.get("active"),
+                         f"{st.get('version')} aktiv={st.get('active')}"))
+        results.append((f"Design aktiv ({when})", st["themed"], f"mc-tab gesetzt={st['themed']}"))
+        sidebar_check(results, m, when)
+        konsole(m, when)
+    finally:
+        if proc:
+            ht.stop_thunderbird(args.port, proc)
+        if not args.keep:
+            shutil.rmtree(profile, ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="old", default=None,
@@ -415,17 +546,7 @@ def main():
 
     if sys.platform == "darwin":
         ht.wait_turn("mac")
-    profile = ht.create_profile(start_xpi, args.port)
-    with open(os.path.join(profile, "user.js"), "a") as f:
-        # lokaler Server ohne https (nur ohne --github nötig)
-        f.write('user_pref("extensions.checkUpdateSecurity", false);\n' if not args.github else "")
-        # die eigene Update-Prüfung von halo.spaces beim Start nicht dazwischenfunken lassen: alte Versionen
-        # haben dafür einen eigenen Schalter, neue prüfen höchstens alle 6 Stunden (gerade eben geprüft)
-        f.write('user_pref("extensions.mailcards.autoUpdate", false);\n')
-        # ebenso nicht die Hintergrund-Prüfung des Add-on-Managers (sonst spielt sie das Update beim Neustart vor
-        # Schritt 2 schon ein); „Nach Updates suchen“ von Hand bleibt davon unberührt
-        f.write('user_pref("extensions.update.enabled", false);\n')
-        f.write(f'user_pref("extensions.mailcards.autoUpdateLast", {int(time.time())});\n')
+    profile = make_profile(start_xpi, args)
     print(f"Update {args.old} → {target} · Profil {profile}", flush=True)
 
     results = []
@@ -464,32 +585,13 @@ def main():
         sort_check(results, m, "Neustart ohne Update", sort_want)
 
         # 2. Update über den Add-on-Manager (wie „Nach Updates suchen“)
+        # Menüpunkt der alten Version markieren: nach dem Update muss es ein neuer sein
         upd = m.js(r"""
-          const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-          const addon = await AddonManager.getAddonByID("mail-cards@sebastian.local");
-          // Menüpunkt der alten Version markieren: nach dem Update muss es ein neuer sein
           for (const x of [...Services.wm.getEnumerator(null)]) { const it = x.document?.getElementById("mcHaloSpaces"); if (it) it.__mcAlt = true; }
-          const found = await new Promise(done => addon.findUpdates({
-            onUpdateAvailable: (a, install) => done({ install }),
-            onNoUpdateAvailable: () => done({ none: true }),
-            onUpdateFinished: (a, err) => err && done({ err }),
-          }, AddonManager.UPDATE_WHEN_USER_REQUESTED));
-          if (!found.install) return { found: false, err: found.err ?? null };
-          const install = found.install;
-          const ended = new Promise(done => install.addListener({
-            onInstallEnded: () => done("ended"), onInstallFailed: () => done("failed " + install.error),
-            onDownloadFailed: () => done("download failed " + install.error), onInstallCancelled: () => done("cancelled"),
-          }));
-          install.install();
-          let postponedFlag = false;
-          install.addListener({ onInstallPostponed: () => { postponedFlag = true; } });
-          const how = await Promise.race([ended, wait(60000).then(() => "timeout"), new Promise(r => install.addListener({ onInstallPostponed: () => r("timeout") }))]);
-          await wait(8000);  // neue Version startet, Fenster werden neu gestylt
-          return { found: true, how, postponed: postponedFlag || install.state == AddonManager.STATE_POSTPONED };
-        """)
+        """ + FIND_UPDATE_JS.replace("  return { found: true, how,", "  await wait(8000);  // neue Version startet, Fenster werden neu gestylt\n  return { found: true, how,"))
         # ab 3.16 stellt halo.spaces ein gefundenes Update bis zum nächsten Start zurück („Install Now“ bzw.
         # beim Neustart) – dann gilt es erst nach dem Neustart unten
-        postponed = upd.get("how") == "timeout" and upd.get("postponed")
+        postponed = upd.get("how") == "postponed"
         results.append(("Update gefunden und installiert (bzw. bis zum Neustart zurückgestellt)",
                         upd.get("found") and (upd.get("how") == "ended" or postponed), str(upd)))
 
@@ -558,6 +660,11 @@ def main():
         results.append(("Deinstallieren entfernt alle extensions.mailcards.*, angepasste Toolbar bleibt",
                         gone["gone"] and gone["uninstalled"] == 0 and gone["toolbarKept"],
                         f"übrig {gone['uninstalled']} {gone.get('left') or ''}, Toolbar gleich={gone['toolbarKept']}"))
+        ht.stop_thunderbird(args.port, proc)
+        proc = None
+
+        # 5. eigenes Profil: erster Start nach einem zurückgestellten Update (ohne „Install Now“)
+        deferred_run(args, start_xpi, target, results)
     finally:
         if proc:
             ht.stop_thunderbird(args.port, proc)

@@ -276,6 +276,11 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 - **Wortlaut** (Maintainer 13.12.2026 vormittags, über den director): „können wir heute noch PVTI_lAHODEPpks4BoBQwzhQywmk erledigen?“; auf die Frage nach der Opus-Ausnahme: „ja“.
 - **Inhalt:** Die Opus-Ausnahme gilt heute (13.12.2026) für die Board-Einträge O6yfU, O6lHg und Qywmk, für nichts sonst. Qywmk („Mail: Konversation erscheint erst fertig und ohne markierte Mail“) wird heute als engineer-Lauf auf `pruef/qywmk` umgesetzt; Merge nach grüner CI und Abnahme durch den designer.
 
+## 13.12.2026: Zweig-Wächter (Nachtrag 16.12.2026)
+
+- **Wortlaut nicht erhalten** (Maintainer 13.12.2026, über den director): Der ursprüngliche Satz steht in keiner Übergabe, in `termine.txt` und im Verlauf nicht mehr. Erhalten ist nur das Zitat „keine hängenden Nebenzweige mehr“ in `docs/testrechner.md` „Zweig-Wächter“ (Quelle: dort und `docs/alltagsmodus.md`, Tabellenzeile 08:15).
+- **Inhalt** (Deutung des directors): Täglicher Wächter `tests/zweig-waechter.sh` (08:15, nur lesend) erfasst hängende Nebenzweige, Worktrees und ungepushte Commits; über 24 h Zeile im Morgenbrief, über 48 h „Heute von dir“; Ausnahmen nur über `~/halo-nacht/zweige-entschieden.tsv`.
+
 ## 14.12.2026: Stillstands-Wächter und „nie schlafend warten“
 
 - **Wortlaut** (Maintainer 13.12.2026, über den director): „ja“ auf die Frage „Soll ich 1 und 2 bauen lassen?“ (Eintragsdatum 14.12.2026).

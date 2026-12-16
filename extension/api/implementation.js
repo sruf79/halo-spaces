@@ -11644,7 +11644,7 @@ class CardEnhancer {
             hookEditLayout(cw);
             hookBooksHeader(cw, winRestorers);
             hookSplitterReset(cw.document);
-            hookScrollEdge(cw.document, "#cards, #detailsPane");
+            hookScrollEdge(cw.document, "#cards, .contact-details-scroll");
           } catch (e) {
             log("avatar fix error", e);
           }

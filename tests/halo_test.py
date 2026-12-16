@@ -22949,6 +22949,40 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Glasrand mit Schattenkante beim Scrollen unter Symbolleiste und festen Köpfen (Mailliste, einzelne Mail unter dem Mailkopf, Unterhaltung, Kontaktliste): gescrollt Kante, kurzer Schatten und weich ausgeblendeter Inhalt, ganz oben nichts, ohne Sprung", scroll_glass_edge, results)
 
+    def contact_details_glass_edge():
+        # Glasrand mit Schattenkante in den Kontaktdetails: der Scrollbereich ist .contact-details-scroll (nicht #detailsPane);
+        # gescrollt 26 px weichgezeichnet, ganz oben nichts, Lage des Kopfs ohne Sprung
+        res = m.js(r"""
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          let card = book.childCards.find(c => c.displayName == "Halo Rand Kontakt");
+          if (!card) { card = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard); card.displayName = "Halo Rand Kontakt"; card.primaryEmail = "halorand@example.invalid"; card = book.addCard(card); }
+          const tab = tm.openTab("addressBookTab", {}); const out = {};
+          try {
+            const t0 = Date.now(); let cw;
+            while (Date.now() - t0 < 8000 && !((cw = tab.browser?.contentWindow) && cw.cardsPane?.cardsList?.view?.rowCount > 0 && cw.detailsPane)) await ruhig(100);
+            const list = cw.cardsPane.cardsList, row = () => { for (let k = 0; k < list.view.rowCount; k++) if (list.view.getCardFromRow(k).displayName == "Halo Rand Kontakt") return k; return -1; };
+            list.selectedIndex = row(); await ruhig(1200);
+            const doc = cw.document, sc = doc.querySelector(".contact-details-scroll");
+            const sp = doc.createElement("div"); sp.style.height = "1500px"; sp.id = "haloSpacer"; sc.appendChild(sp); await ruhig(300);
+            const st = () => { const cs = cw.getComputedStyle(sc, "::before"); return { vis: cs.visibility, h: cs.height, blur: cs.backdropFilter, pos: cs.position }; };
+            const head = () => Math.round(doc.getElementById("viewContactPhoto").getBoundingClientRect().top);
+            out.canScroll = sc.scrollHeight > sc.clientHeight + 40;
+            sc.scrollTop = 0; await ruhig(300);
+            out.top = { s: st(), scrolled: sc.hasAttribute("data-mc-scrolled"), y: head() };
+            sc.scrollTop = 40; await ruhig(400);
+            out.down = { s: st(), scrolled: sc.hasAttribute("data-mc-scrolled") };
+            sc.scrollTop = 0; await ruhig(400);
+            out.back = { scrolled: sc.hasAttribute("data-mc-scrolled"), y: head() };
+            sp.remove();
+          } finally { tm.closeTab(tab); }
+          return out;""")
+        t, dn, bk = res.get("top") or {}, res.get("down") or {}, res.get("back") or {}
+        ok = (res.get("canScroll") and not t.get("scrolled") and t["s"]["vis"] == "hidden"
+              and dn.get("scrolled") and dn["s"]["vis"] == "visible" and dn["s"]["h"] == "26px" and dn["s"]["blur"] != "none" and dn["s"]["pos"] == "sticky"
+              and not bk.get("scrolled") and bk["y"] == t["y"])
+        return ok, f"{res}"
+    check("Kontaktdetails: Glasrand mit Schattenkante nur gescrollt (26 px, weichgezeichnet), ganz oben nichts, kein Sprung", contact_details_glass_edge, results)
+
     def scroll_edge_no_flicker():
         # Scrollleiste flackert nicht beim Ziehen ganz nach oben (Board RIYv8, Maintainer 13./14.12.2026: „die scrollleisten
         # von sowohl dem mail-content als auch von der cardview-ansicht flackern wenn man mit dem cursor die scrollbar ganz

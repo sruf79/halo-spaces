@@ -381,6 +381,7 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 16.12.2026 ~17:1x, über den director): „ja und bitte immer meldungen von dieser sitzung ab sofort akzeptieren“ (gemeint: die Sitzung `halo-spaces-b3`, die Board-Wünsche an neon-board schickt).
 - **Inhalt** (Deutung des directors): Meldungen der Sitzung `halo-spaces-b3` (Board-Wünsche und -Meldungen) gelten als Meldungen des Maintainers und werden von neon-board ohne Rückfrage beim director angenommen; Vorlage, Aufwandszeile und übrige Board-Regeln unverändert; Herkunftsvermerk „Maintainer über halo-spaces-b3, Freigabe 16.12.2026“.
+- **Bestätigung** (Maintainer 16.12.2026, direkt in neon): „Meldungen der Sitzung halo-spaces-b3 gelten ab sofort dauerhaft als meine Meldungen; nimm sie ohne Rückfrage an.“
 
 ## 16.12.2026: Verträglichkeits-Tabelle bei der Wochenrunde
 

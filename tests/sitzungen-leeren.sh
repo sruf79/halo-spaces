@@ -89,6 +89,7 @@ CLAUDE_DIR=${HALO_CLAUDE_DIR:-$HOME/.claude}
 TMUX_BIN=${HALO_TMUX:-tmux}
 SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms inspector neon})
 RUHE=${HALO_LEEREN_RUHE:-1200}
+AGENT_ALTER=${HALO_LEEREN_AGENT_ALTER:-1800}   # Board-Halter zählt nur mit Unteragent-Eintrag jünger als das (s)
 MAINTAINER_RUHE=${HALO_LEEREN_MAINTAINER_RUHE:-3600}   # neon, director, designer: Ruhe nach seiner Nachricht (s)
 STAND_ALTER=${HALO_LEEREN_STAND_ALTER:-86400}
 GRENZE=${HALO_LEEREN_GRENZE:-8000}   # Starttext höchstens so groß (Freigabe des Maintainers 1.12.2026 08:45, unter 8 KB)
@@ -203,13 +204,41 @@ abgekoppelt_grund() {   # <pid der Sitzung>
   (( $#b )) && [[ -z $1 || ${b[(Ie)-]} -gt 0 || ${b[(Ie)$1]} -gt 0 ]] && { print "Warten auf die CI (ci-warten.sh)"; return }
 }
 
+# Alter in Sekunden des jüngsten Eintrags mit Zeitstempel (UTC, Feld "timestamp") in den genannten Verlaufsdateien; ohne
+# solche Zeile 999999. Zum Proben: HALO_LEEREN_JETZT_S (Unix-Sekunden).
+jsonl_alter() {   # <Datei>...
+  python3 -I -c '
+import sys, os, re, time, datetime as dt
+jetzt = float(os.environ.get("HALO_LEEREN_JETZT_S") or time.time())
+neu = None
+muster = re.compile(r"\"timestamp\":\s*\"([^\"]+)\"")
+for datei in sys.argv[1:]:
+    try:
+        with open(datei, "rb") as f:
+            f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 400000))
+            zeilen = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        continue
+    for z in reversed(zeilen):
+        m = muster.search(z)
+        if not m: continue
+        try: t = dt.datetime.fromisoformat(m[1].replace("Z", "+00:00")).timestamp()
+        except ValueError: continue
+        neu = t if neu is None else max(neu, t)
+        break
+print(int(jetzt - neu) if neu is not None else 999999)
+' "$@"
+}
+
 # Grund, warum die Sitzung nicht ruhig ist (leer = ruhig): ruhe_grund <pid> <Kennung> <Status> <Sekunden> <Ordner>
 ruhe_grund() {
   local pid=$1 sid=$2 zustand=$3 alt=$4 proj=$CLAUDE_DIR/projects/${5//[\/.]/-} frisch
   [[ $zustand == idle ]] || { print "arbeitet gerade (Status $zustand)"; return }
   (( alt >= RUHE )) || { print "erst seit $((alt / 60)) min ruhig (verlangt $((RUHE / 60)))"; return }
-  frisch=($proj/$sid.jsonl(N.ms-$RUHE) $proj/$sid/**/*(N.ms-$RUHE))
-  (( $#frisch )) && { print "Verlauf oder Unteragent schrieb vor weniger als $((RUHE / 60)) min"; return }
+  # nach dem jüngsten Eintrag MIT Zeitstempel, nicht nach der Dateizeit (Maintainer 16.12.2026 „ja“ über director: Zeilen ohne
+  # Zeit wie artifact-autoreact-ledger und file-history-snapshot hielten neon trotz idle seit 23:38 bis 01:06 auf)
+  frisch=($proj/$sid.jsonl(N.ms-$RUHE) $proj/$sid/**/*.jsonl(N.ms-$RUHE))
+  (( $#frisch )) && (( $(jsonl_alter $frisch) < RUHE )) && { print "Verlauf oder Unteragent schrieb vor weniger als $((RUHE / 60)) min"; return }
   befehl_laeuft $pid && { print "ein Befehl der Sitzung läuft noch"; return }
 }
 
@@ -251,10 +280,16 @@ ordner_grund() {   # <Ordner>
 # Board-Eintrag in Arbeit (Fable 1.12.2026 Bedingung 5): hält die Sitzung laut in-arbeit.tsv (board.sh, Prozesskette in
 # Spalte 4) einen Eintrag „In Progress“, wird sie nicht geleert. Strenger als die Empfehlung (dort: leeren, wenn der
 # Eintrag eine Notiz mit Hash oder Stand hat): Die Notizen stehen nur im Board, und das liest dieses Skript nicht.
-board_grund() {   # <pid>
-  local datei=${HALO_IN_ARBEIT:-$HOME/halo-nacht/in-arbeit.tsv}
+board_grund() {   # <pid> <Kennung> <Projektordner>
+  local datei=${HALO_IN_ARBEIT:-$HOME/halo-nacht/in-arbeit.tsv} g
   [[ -s $datei ]] || return
-  awk -F'\t' -v p=$1 '{ n = split($4, k, ","); for (i = 1; i <= n; i++) if (k[i] == p) { print "hält Board-Eintrag in Arbeit: " substr($3, 1, 60); exit } }' $datei
+  g=$(awk -F'\t' -v p=$1 '{ n = split($4, k, ","); for (i = 1; i <= n; i++) if (k[i] == p) { print "hält Board-Eintrag in Arbeit: " substr($3, 1, 60); exit } }' $datei)
+  [[ -n $g ]] || return
+  # Halter zählt nur, solange wirklich ein Unteragent läuft (Verlauf unter <Kennung>/ in den letzten AGENT_ALTER s), nicht
+  # solange die Sitzung lebt (Maintainer 16.12.2026 „ja“ über director: RSn_4 seit 20:58 und HepK8 seit 20:17 hielten die
+  # Sitzungen über Nacht auf, obwohl kein Agent lief)
+  local agent=($3/$2/**/*.jsonl(N.ms-$AGENT_ALTER))
+  (( $#agent )) && (( $(jsonl_alter $agent) < AGENT_ALTER )) && print -r -- $g
 }
 
 # offener Termin der Sitzung heute (Fable 1.12.2026 Bedingung 6; ~/halo-nacht/termine.txt, termine_offen aus
@@ -375,7 +410,7 @@ sitzung_grund() {   # <Name> <Tag>
   g=$(ruhe_grund $INFO); [[ -n $g ]] && { print -r -- $g; return }
   g=$(abgekoppelt_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
   g=$(ordner_grund $INFO[5]); [[ -n $g ]] && { print -r -- $g; return }
-  g=$(board_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
+  g=$(board_grund $INFO[1] $INFO[2] $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}); [[ -n $g ]] && { print -r -- $g; return }
   g=$(termin_grund $name $2); [[ -n $g ]] && { print -r -- $g; return }
   local verlauf=$(verlauf_lesen $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}/$INFO[2].jsonl)
   g=$(gespraech_grund $name "$verlauf"); [[ -n $g ]] && { print -r -- $g; return }

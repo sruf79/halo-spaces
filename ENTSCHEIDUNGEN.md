@@ -360,7 +360,7 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 16.12.2026: Leeren ohne Merkliste-Sperre
 
 - **Wortlaut** (Maintainer 16.12.2026 früh, über den director): „ja“ auf den Vorschlag, die Sperre „Merkliste nennt heute Offenes“ aus dem Leeren für alle Sitzungen zu streichen.
-- **Umsetzung:** `merkliste_grund` samt Aufruf aus `tests/sitzungen-leeren.sh` entfernt, Tests mit Gegenprobe (Datumszeile in offen.md/stand.md/github-komm-stand.md hält nicht mehr auf), Doku angepasst; alle anderen Sperren unverändert. Kopie nach `~/.config/halo-spaces/sitzungen-leeren.sh` braucht den Satz des Maintainers (Klasse C).
+- **Umsetzung:** `merkliste_grund` samt Aufruf aus `tests/sitzungen-leeren.sh` entfernt, Tests mit Gegenprobe (Datumszeile in offen.md/stand.md/github-komm-stand.md hält nicht mehr auf), Doku angepasst; alle anderen Sperren unverändert. Ergänzung (Maintainer 16.12.2026 ~08:3x „ja“, über den director): Ruhe nach dem jüngsten Eintrag mit Zeitstempel statt nach der Dateizeit, und ein Halter in `in-arbeit.tsv` hält nur, solange ein Unteragent läuft. Kopie nach `~/.config/halo-spaces/sitzungen-leeren.sh` braucht den Satz des Maintainers (Klasse C).
 
 ## 15.12.2026: Sitzungen leeren, Nachlauf bis 09:00
 

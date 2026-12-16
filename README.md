@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3470">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3490">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,18 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.49.0
+
+- **Mail**: switching from an invitation to another message closes the invitation bar ("Accept") right away instead of showing it briefly above the new message
+- **Mail**: round sender logos fill the circle without a white ring; logos are also found for websites that show a consent page first, and senders whose main domain redirects get their logo
+- **Scroll bars**: the message list, conversation, contact list and message text no longer flicker when dragging all the way to the top; the vertical thumb has light across its width
+- **Search fields**: the clear button (×) is a grey disc with a light ×
+- **View menu**: Folder List, Today Pane and Status Bar switch between "Hide …" and "Show …" like Message Pane
+- **Welcome**: a new question "Do you like colors?" turns Sidebar glow on or off right away
+- **Calendar**: after a double click on a day with an all-day event, the new event appears below the all-day event from the start; the floating calendar sidebar no longer cuts off the mini calendar when the shared sidebar is narrow
+- **Today Pane**: the arrow of the "+" popover no longer jumps from the middle to the right
+- **Address Book**: the sidebar footer shows the short form "Total" with the count on one line, the full sentence as a tooltip
 
 ## What's new in 3.48.0
 

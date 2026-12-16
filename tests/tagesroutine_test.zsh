@@ -323,8 +323,6 @@ pruefe "Häufung: Trockenlauf nennt den Aufruf vor jeder Plan-Runde" "$(lauf 202
   'Häufung: +vor jeder Plan-Runde python3 .*haeufung\.py' 'Würde: +Plan-Runde'
 pruefe "Häufung: Plan-Runde gibt die Zeile „Häufung (Skript)“ in den Auftrag" \
   "$(grep -c 'JETZT: Plan-Runde.*Häufung (Skript): \$HAEUFUNG' $SKRIPT)" '^1$'
-pruefe "Häufung: Auftrag Schritt 2 macht die Gruppen verbindlich" "$(<$REPO/tests/tagesroutine-auftrag.md)" \
-  'tests/haeufung.py' 'Diese Gruppen sind verbindlich' 'direkt hintereinander' 'Skript gescheitert'
 eval "$(sed -n '/^haeufung_zeile()/,/^}/p' $SKRIPT)"
 print -r -- '{"items":[{"id":"a","status":"Todo","title":"Mail-Toolbar: Spacer wie in Apple Mail"},
  {"id":"b","status":"Todo","title":"Mailfenster: Toolbar-Knöpfe ohne Hover-Kreise"},
@@ -332,7 +330,7 @@ print -r -- '{"items":[{"id":"a","status":"Todo","title":"Mail-Toolbar: Spacer w
 pruefe "Häufung: Plan-Runde bekommt Gruppe und Zuschlag aus dem Skript" \
   "$(DIR=$T TAG=2026-11-15 HAEUFUNG_SKRIPT=$REPO/tests/haeufung.py HALO_HAEUFUNG_EINGABE=$T/board.json haeufung_zeile; \
      grep '^gruppe' $T/2026-11-15-haeufung.tsv)" \
-  'Häufung: 1 Gruppen aus 3 offenen Einträgen \(G1 2\)' 'verbindlich' $'^gruppe\tG1\t2\t0\.5\t1\ta,b\t'
+  'Häufung: 1 Gruppen aus 3 offenen Einträgen \(G1 2\)' $'^gruppe\tG1\t2\t0\.5\t1\ta,b\t'
 print kaputt > $T/kaputt.json
 pruefe "Häufung: Skript scheitert → Rückfall-Zeile, Plan-Runde läuft trotzdem" \
   "$(DIR=$T TAG=2026-11-15 HAEUFUNG_SKRIPT=$REPO/tests/haeufung.py HALO_HAEUFUNG_EINGABE=$T/kaputt.json haeufung_zeile; print rc=$?)" \

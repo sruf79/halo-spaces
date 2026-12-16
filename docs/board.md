@@ -120,7 +120,7 @@ begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`
 - **Verwandt-Zeile (Maintainer 13.12.2026 über director, „ja variante 1 und 2 bauen“):** `board.sh neu` fragt nach dem Anlegen die Häufung
   (`tests/haeufung.py --zu <id>`; Probe: `HALO_HAEUFUNG_BEFEHL`) und hängt an den neuen Eintrag die Zeile `Verwandt: <Kurz-IDs> (Häufung)`
   (Kurz-ID = letzte 5 Zeichen), ohne Treffer `Verwandt: –`, an jeden gefundenen Eintrag eine Notiz `Verwandt: <neue Kurz-ID>`. Nur Treffer des
-  Skripts, kein eigenes Urteil; scheitert die Häufung, bleibt der Eintrag angelegt (Warnung, Zeile mit `notiz` nachtragen). Der Sparmodus nutzt
+  Skripts, kein eigenes Urteil, nur Hinweis (Gruppen für die Auswahlregel bildet der Titelanfang, `AGENTS.md` „Aufgabenliste“); scheitert die Häufung, bleibt der Eintrag angelegt (Warnung, Zeile mit `notiz` nachtragen). Der Sparmodus nutzt
   dieselben Gruppen: `tests/spar-aufwand.zsh` (ganze Gruppe am Stück, Teilgruppe zusammen, Rest mit Notiz „Rest der Gruppe <…> für Nachtlauf/Opus“).
 - **Aufwandszeile (Maintainer 11.12.2026 über director):** Jeder neue Eintrag enthält als eigene Zeile
   `Aufwand: <1–10> · Modell: Sonnet|Opus` (z. B. `Aufwand: 3 · Modell: Sonnet`). Skala: **1–2 ein Wert oder Text in einer
@@ -179,9 +179,8 @@ lässt. Scheitert das Schreiben, gilt die Warteschlange wie bei `notiz`; steht d
 Entscheidung des Maintainers vom 2.12.2026 („alles ja“, Gespräch director; Wortlaut der drei Fragen in
 `ENTSCHEIDUNGEN.md`, Bewertung `~/halo-director/2026-12-02-fable-fertigmachen.md` Abschnitt 2).
 
-- **Gleichstand:** Bei gleicher Wichtigkeit kommt ein begonnener Eintrag vor einem neuen, innerhalb derselben
-  Stufe (Bugs, einfache Features, Reihen). Regel 0 (rote Prüfung), Testzeit-Einträge (nicht im Nachtlauf, Maintainer 8.12.2026), Schwere und ausdrückliche
-  Wünsche des Maintainers gehen weiter vor; es ist keine neue Stufe.
+- **Gleichstand:** aufgegangen in der Auswahlregel (`AGENTS.md` „Aufgabenliste“, Maintainer 16.12.2026): Gruppen mit
+  Einträgen „In Progress“ kommen vor Todo-Gruppen; die Regel steht nur dort.
 - **Grenze von fünf:** Insgesamt (alle Sitzungen und Läufe) sind höchstens fünf begonnene Einträge offen.
   Gezählt wird, was auf In Progress steht und dessen Arbeit noch nicht auf `main` ist (begonnen oder
   committet, nicht übernommen; Zählung nach Möglichkeit wie in `tests/board.sh` bzw. `tests/haeufung.py`, damit

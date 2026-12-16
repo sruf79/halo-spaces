@@ -69,6 +69,9 @@ Keine Doppelbremse: 4a wirkt nur im Volldampf auf Wächter und Tagesroutine (Stu
 
 ## 4. Aufgabenzuteilung nach Aufwand
 
+Welche Einträge drankommen, regelt allein die Auswahlregel in `AGENTS.md` „Aufgabenliste“ (Maintainer 16.12.2026); die
+Tabelle ordnet nur Modell und Lauf zu. Der Sparmodus gilt nur über dem Soll und bleibt dort unverändert.
+
 | Klasse | Token | Zeit | Beispiele | Wer und wann (heute umgesetzt) |
 |---|---|---|---|---|
 | T1 schwer | sehr hoch | mittel | Fehlersuche ohne belegte Ursache, Analyse, Design-Grundsatz | Fable nur mit Beleg; Wächter bei ≥ `FABLE_ABSTAND` Punkten unter dem Soll der Kalenderwoche; Tagesroutine nach Opus-Fehlschlag; Nachtlauf „Rot bleibt rot“ |

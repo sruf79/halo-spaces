@@ -104,7 +104,7 @@ Punkte = Prozentpunkte des Wochenkontingents. Maschinenlesbare Kopie für den Mo
 
 | Anteil (Reihenfolge = Vorrang) | Punkte | Regel |
 |---|---|---|
-| Nachtlauf | rund 4 je Nacht (28 je Woche) | plant jede Nacht auf diesen Anteil, auch wenn die Woche über dem Soll liegt; nur Einträge an der App (Fehler zuerst, dann kleine Funktionen), mehrere Agenten gleichzeitig wie in der Nacht auf 8.12.; von Tests, Ablauf und Betrieb nur, was das Release der Nacht verhindert, den Rest erledigen engineer-Läufe tagsüber nach Termin (Punkt 2; ersetzt für den Nachtlauf den Testzeit-Vorrang vom 19.11.2026) |
+| Nachtlauf | rund 4 je Nacht (28 je Woche) | plant jede Nacht auf diesen Anteil, auch wenn die Woche über dem Soll liegt; nur Einträge an der App, gewählt nach der Auswahlregel (`AGENTS.md` „Aufgabenliste“, Maintainer 16.12.2026), mehrere Agenten gleichzeitig wie in der Nacht auf 8.12.; von Tests, Ablauf und Betrieb nur, was das Release der Nacht verhindert, den Rest erledigen engineer-Läufe tagsüber nach Termin (Punkt 2; ersetzt für den Nachtlauf den Testzeit-Vorrang vom 19.11.2026) |
 | Tagesroutine | 1 je Tag (7 je Woche) | über dem Soll mit Sonnet kleine, vom director vorsortierte App-Einträge (keine feste Tagesgrenze, nur die Kostenprüfung, Maintainer 11.12.2026), die mit dem Release der Nacht hinausgehen, ohne eigenes Release am Tag (Punkt 4; Abschnitt „Sparmodus“) |
 | alle von Hand geführten Sitzungen zusammen | 9 je Tag (63 je Woche) | ist der Anteil verbraucht, antworten sie bis 00:00 (Ende des Tages) nur noch dem Maintainer, geben keine Aufträge weiter, starten keine Agenten und werden geleert |
 | Reserve | 1 | Ziel 99 % (4 × 7 + 1 × 7 + 9 × 7 = 98; Zahlen seit Maintainer 15.12.2026, `ENTSCHEIDUNGEN.md`) |
@@ -202,6 +202,10 @@ Auch nach einem freien Reset in derselben Woche (Anker `~/halo-nacht/wochenanker
 
 ### Sparmodus
 
+Gilt nur, wenn der Wochenverbrauch über dem Soll liegt, und bleibt dort unverändert; unter bzw. um das Soll wählt allein die
+Auswahlregel in `AGENTS.md` „Aufgabenliste“ (Maintainer 16.12.2026). Die Messwerte je Eintrag aus `tests/verbrauch-je-eintrag.sh`
+(`~/halo-nacht/verbrauch-je-eintrag.tsv`) sollen später `SPAR_KOSTEN_JE_EINTRAG` speisen (noch nicht verdrahtet).
+
 | Wert | Soll | Fundstelle |
 |---|---|---|
 | Rate | (100 − Woche − `RESERVE_NACHT` 15) / Stunden bis Reset; montags Reserve 1 (Ziel 99 %, Endspurt oben) | `tests/tagesroutine.sh` (ENTSCHEID_PY); Maintainer 12.11.2026 und 8.12.2026 Punkt 3 |
@@ -243,7 +247,7 @@ den Leitstand; Prüfungen `zsh tests/board_stand_test.zsh`, `zsh tests/board_tes
 | Wert | Soll | Fundstelle |
 |---|---|---|
 | Start | 01:30, nur wenn nichts belegt; wartet auf CI-*, sonst Ausfall | `tests/lauf-hilfen.zsh:478` (`belegt`) |
-| Planung | Director; nur App, Fehler vor kleinen Funktionen, mehrere Agenten gleichzeitig; Nachtanteil oben, auch über dem Soll (70–80 %-Vorsicht und Drittel-Reserve entfallen) | `tests/nachtlauf-auftrag.md` 1a; ENTSCHEIDUNGEN.md 13.11.2026 und 8.12.2026 Punkte 1 und 2 |
+| Planung | Director nach der Auswahlregel (`AGENTS.md` „Aufgabenliste“, Maintainer 16.12.2026); nur App, mehrere Agenten gleichzeitig; Nachtanteil oben, auch über dem Soll (70–80 %-Vorsicht und Drittel-Reserve entfallen) | `tests/nachtlauf-auftrag.md` 1a; ENTSCHEIDUNGEN.md 13.11.2026 und 8.12.2026 Punkte 1 und 2 |
 | Neue Einträge | bis 04:30 | `docs/testrechner.md` „Director im Nachtlauf“ |
 | Schritt 5 | bis `NACHT_GRENZE` 06:30, höchstens `NACHT_MAX_COMMITS` 6 nicht gepushte Commits | `tests/vorpruefung.zsh:59–60` |
 | Fortsetzungen | höchstens `FORTSETZ_MAX` 4, Ende 08:00, hart 09:00 | `tests/nachtlauf.sh:56–58, 221, 242–243` |

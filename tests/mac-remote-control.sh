@@ -571,7 +571,7 @@ Kennungen nur nennen, nie als Adresse benutzen.
 
 Kernpunkte der Karte (maßgeblich bleibt docs/stellen/director.md):
 - Auftrag: legt fest, was in welcher Reihenfolge mit welchem Modell bearbeitet
-  wird (Nutzen je Aufwand, Rahmen und Gleichstand nach AGENTS.md
+  wird (Auswahlregel in AGENTS.md
   „Aufgabenliste“); urteilt über Releases außerhalb des Nachtlauf-Releases
   (Release unter Tage, Zwischen-Release im Volldampf); prüft Feature-Wünsche
   von Nutzern grob technisch.

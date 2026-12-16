@@ -29,8 +29,8 @@ der Woche nur P4 und spürbare Nutzer-Bugs; Sammelfrage S0 22.11.2026; ENTSCHEID
 
 Regeln:
 1. Reihenfolge: neue bzw. nicht gepushte Commits durchsehen (im Arbeitsordner git log origin/main..HEAD und
-   in ~/halo-spaces git log origin/main..main, Commits seit dem letzten Nachtlauf), dann die Liste laden, zuerst die komplexeren Bugs und Features (die sonst
-   liegen bleiben), dann der Rest. „Wartet auf OK“ bleibt liegen. Einträge mit Status „Pausiert“ (seit 22.11.2026,
+   in ~/halo-spaces git log origin/main..main, Commits seit dem letzten Nachtlauf), dann die Liste laden und allein nach der Auswahlregel wählen (AGENTS.md
+   „Aufgabenliste“, Block „Auswahlregel“; Maintainer 16.12.2026). „Wartet auf OK“ bleibt liegen. Einträge mit Status „Pausiert“ (seit 22.11.2026,
    Umbau-Woche) werden nicht geplant, nicht bearbeitet und nicht geschlossen. Je Eintrag committen (nur eigene
    Hunks, Stil nach AGENTS.md), nie pushen. Betroffene Prüfungen nur lokal mit
    python3 tests/halo_test.py --port 2850 --only "…" (hell; --dark nur bei Farben). Frei-Prüfung vor jedem lokalen
@@ -86,7 +86,7 @@ Plan-Runde („JETZT: Plan-Runde“):
   für alle Werkzeuge zusammen). Prüfung nie abschwächen (Regel 4).
   Gleiches gilt ab 15.11.2026 für jeden Fehler, der jedes Release verhindert (rote oder flackernde
   Prüfung, die die Testmarke blockiert, auch nur unter Windows bzw. in der CI, z. B. Board-Eintrag
-  „CI rot …“): erster Eintrag, vor Schwere, Häufung und Bereichsfolge (Maintainer 15.11.2026: „wenn ein
+  „CI rot …“): erster Eintrag, vor allen anderen (Auswahlregel Stufe 1; Maintainer 15.11.2026: „wenn ein
   fehler wie das flackern allgemein JEDEN release verhindern würde muss so ein fehler mit höchster
   priorität behoben werden.“, ENTSCHEIDUNGEN.md). Vorgehen nach AGENTS.md „Rot bleibt rot“: Ursache
   belegen, ein belegter Fix. Sperrt es ein Release: docs/release.md „Rote Änderung auf einen Nebenzweig“
@@ -118,37 +118,12 @@ Plan-Runde („JETZT: Plan-Runde“):
   „In Arbeit beendet“-Notiz: sie gehören diesem Worker, solange die Notiz jünger als 5 Stunden ist (Worker enden nach
   4 Stunden). Ältere Notiz ohne „committet auf …“: Eintrag normal planen; mit „committet auf pruef/worker-…“: nicht
   planen, den Commit übernimmt der Nachtlauf.
-  Einträge „aus einem Guss“ (Einheitlichkeit, vier Grundbausteine) nach Schritt 1b, G1 und Bugs, vor
-  neuen reinen Funktionen, auch vor Häufungs-Gruppen reiner Funktionen (Maintainer 15.11.2026: „ja aus
-  einem guss hat vorrang“, docs/design-vorgaben.md 2b Punkt 4, G14).
   Ist keine geeignete Aufgabe da: nichts erfinden, leeren Plan lassen und im Abschnitt sagen, warum.
-- Häufung (Maintainer 14.11.2026, Wortlaute in ENTSCHEIDUNGEN.md: „… funktionierende automatismen die
-  zusammenhängende punkte auf der liste zuverlässig erkennen und dementsprechend höher priorisieren, je
-  mehr gemeinsame punkte verknüpft sind“, „der automatismus soll natürlich bei der tagesroutine und auch
-  bei der nachtroutine automatisch eingesetzt werden“): Das Skript ruft vor jeder Plan-Runde
-  tests/haeufung.py auf; Ergebnis oben unter „Häufung (Skript)“, Gruppen in
-  ~/halo-nacht/<datum>-haeufung.md. Fehlt diese Zeile (ältere Kopie des Skripts), selbst
-  python3 tests/haeufung.py aufrufen. Diese Gruppen sind verbindlich: Einträge einer Gruppe stehen im Plan
-  direkt hintereinander und gemeinsam (ganz oder, wenn Teile nicht geeignet sind, die geeigneten);
-  Gruppen kommen innerhalb gleicher Einstufung vor Einzeleinträgen, größerer Zuschlag zuerst (Schritt 1b
-  und Schwere gehen vor). Der Abschnitt „## Plan“ nennt jede Gruppe (G1 …, ids, Zuschlag). Eigene
-  Ergänzungen nur mit Grund, gekennzeichnet „Ergänzung“; eine Gruppe des Skripts nicht trennen. Steht
-  dort „FEHLER“: selbst nach derselben Regel gruppieren (gleicher Bereich und gleiche Stelle der
-  Oberfläche, gleiche GitHub-Nummer) und im Abschnitt „Häufung: Skript gescheitert“ vermerken. Keine
-  Notizen oder Verknüpfungen in Board-Einträgen nur für die Häufung anlegen.
-- Alter (Board-Eintrag „Ablauf: Alter der Einträge wirksam machen …“, 20.11.2026; ersetzt „über 7 Tage offen rückt
-  eine Stufe vor“; Werte sind Festlegung des Fable-Agenten auf Weisung des Maintainers, kein Wortlaut): verbindlich wie
-  die Häufung. Derselbe Aufruf von tests/haeufung.py schreibt den Abschnitt „Alter (Skript)“ (+0,5 Nutzenstufe je volle
-  7 Tage seit Anlage, höchstens +1,5). Innerhalb gleicher Einstufung und gleichen Bereichs kommt ein Eintrag mit
-  höherem Alters-Zuschlag zuerst; Schritt 1b, Schwere, Testzeit-Verkürzung, Nutzer-Bugs und Wünsche des Maintainers
-  gehen vor. Der Abschnitt „## Plan“ nennt den Zuschlag beim Eintrag.
-- Alters-Platz (gleicher Board-Eintrag; ein Platz je Plan-Runde ist Festlegung des Fable-Agenten, kein Wortlaut): Nach
-  Schritt 1b, Schwere, Testzeit-Verkürzung und Nutzer-Bugs steht der älteste machbare Eintrag aus „Älteste machbare
-  Einträge (Alters-Platz)“ derselben Datei (Zeilen „aeltest“ der .tsv) im Plan, im Abschnitt „## Plan“ gekennzeichnet
-  „Alters-Platz“; passt der erste nicht, der nächste der drei. Machbar heißt: nicht „Wartet auf OK“, nicht gesperrt
-  (Worker, belegt laut „Belegung (Skript)“, heute schon bearbeitet), keine Entscheidung offen; Design-Einträge als „design“ (Designer).
-  Passt keiner in Zeit oder Kontingent, steht der Grund im Plan, und bei fehlender Entscheidung die Notiz „Entscheidung
-  fehlt seit …“ (oben) am Eintrag. Steht er schon aus anderem Grund im Plan, zählt das als Alters-Platz.
+- Auswahl (Maintainer 16.12.2026): allein die Auswahlregel in AGENTS.md „Aufgabenliste“ (Gruppen nach Titelanfang,
+  gewählt nach dem freien Kontingent; Einträge einer Gruppe stehen im Plan hintereinander). Die Zeile „Häufung (Skript)“
+  oben und ~/halo-nacht/<datum>-haeufung.md (Gruppen, Alter) sind nur Hinweis; verbindlich bleibt daraus nur die
+  „Belegung (Skript)“ (oben). Der Abschnitt „## Plan“ nennt die gewählte Gruppe, ihren geschätzten Verbrauch und das
+  gemessene freie Kontingent.
 - Plan-Datei (Pfad oben), eine Zeile je Eintrag, Tabulator-getrennt, in Bearbeitungsreihenfolge:
     <Item-ID>	<komplex|routine|design>	<Titel>
   „komplex“: mehrere Dateien oder Bereiche, unklare Ursache, Design nach Vorlage, Logik in
@@ -156,8 +131,8 @@ Plan-Runde („JETZT: Plan-Runde“):
   CSS-Korrektur, Doku. „design“ (alle Einträge zu Optik und Design gehören dem Designer, Maintainer 15.11.2026; nie als „routine“ einstufen): Todo-Eintrag mit Designthema nach docs/design-vorgaben.md F13 (Aussehen
 oder Platzierung: Größe, Abstand, Knopf, Symbol, Platzierung, Farbe, Schrift, Ausrichtung), nur wenn die
 Vorab-Prüfung (design-vorgaben.md 6a, auch: kein jüngerer freigegebener Eintrag zur selben Stelle, Maintainer 15.11.2026) besteht; im Abschnitt „## Plan“ je Design-Eintrag „Vorab geprüft:
-ja, Designer“ bzw. „Vorab geprüft: nein, <was fehlt>“ (dann nicht planen). Komplexe und Design-Einträge
-zuerst (Regel 1). Das Skript wählt danach je Zeile das Modell (design mindestens Opus, sonst heute nicht; Ausnahme nur im Sparmodus: Design-Eintrag mit festgelegtem Soll und Aufwandszeile ‚Modell: Sonnet‘, Punkt 5 dort).
+ja, Designer“ bzw. „Vorab geprüft: nein, <was fehlt>“ (dann nicht planen). Reihenfolge nach der Auswahlregel
+(Regel 1). Das Skript wählt danach je Zeile das Modell (design mindestens Opus, sonst heute nicht; Ausnahme nur im Sparmodus: Design-Eintrag mit festgelegtem Soll und Aufwandszeile ‚Modell: Sonnet‘, Punkt 5 dort).
 - Abschnitt „## Plan“ (Pfad oben): Plan mit Begründung je Einstufung, Zusammenlegungen,
   übersprungene Einträge mit Grund. Board-Stände zitieren statt zusammenfassen.
 
@@ -252,7 +227,8 @@ Kontingent und Sparmodus (Maintainer 12.11.2026, „wäre es nicht sinnvoller, a
 weil wir über dem soll sind das vorhandene restkontingent auf die verbleibende restzeit (tage, stunden)
 zu dividieren und nur vorhandene aufgaben der liste welche mit dem niedrigsten ki modell erledigt werden
 können abzuarbeiten?“, Freigabe „Ja, einspielen und heute starten“): Das Skript liest vor jeder Runde
-das Kontingent und entscheidet allein. Bis zum Soll gelten die Stufen oben (Plan-Runde, Eintragsrunden).
+das Kontingent und entscheidet allein. Bis zum Soll gelten die Stufen oben (Plan-Runde, Eintragsrunden; Auswahl allein nach
+der Auswahlregel in AGENTS.md). Der Sparmodus gilt nur über dem Soll und bleibt dort, wie er ist (Maintainer 16.12.2026).
 Liegt die Woche über dem Soll (auch über SPAR_MAX, Maintainer 12.12.2026), ruft es statt Plan- und Eintragsrunden
 je Entscheidung eine Sparmodus-Runde mit dem Sparmodus-Modell auf (seit Maintainer 8.12.2026 Punkt 4 Sonnet statt
 Haiku; kleine App-Einträge, die der director vorsortiert hat, ohne feste Tagesgrenze, es zählt nur die Kostenprüfung,

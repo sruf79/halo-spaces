@@ -81,12 +81,11 @@ export HALO_LAUF=tagesroutine
 #   schreibt das Skript „Wartezeit ohne Claude bis HH:MM (<Grund>)“ ins Protokoll (der Wecker im Leitstand liest sie) und ruft
 #   bei SPAR_ARBEIT=an|trocken tests/sparmodus-arbeit.zsh <bis> <Grund> auf (kein Sprachmodell, kehrt sofort zurück);
 #   Bericht „## Sparmodus-Arbeit“ aus ~/halo-nacht/<datum>-sparmodus-arbeit.md. Standard SPAR_ARBEIT=aus.
-#   Vorrang-Liste des directors (~/halo-nacht/vorrang.txt, vorrang_eintraege in lauf-hilfen.zsh): Board-Zeilen gehen jeder
-#   Plan-Runde als „zuerst planen“ mit; Zeilen „spar: …“ liest nur die Sparmodus-Arbeit.
-# Häufung (Maintainer 14.11.2026, „der automatismus soll natürlich bei der tagesroutine und auch bei der
-#   nachtroutine automatisch eingesetzt werden“): vor jeder Plan-Runde (auch beim stündlichen Neuplanen)
-#   tests/haeufung.py; Gruppen und Zuschläge aus ~/halo-nacht/<datum>-haeufung.md sind für den Plan verbindlich.
-#   Dieselbe Datei hat den Abschnitt „Alter (Skript)“ (Alters-Zuschlag, Board-Eintrag „Ablauf: Alter der Einträge …“, 20.11.2026).
+#   Vorrang-Liste des directors (~/halo-nacht/vorrang.txt, vorrang_eintraege in lauf-hilfen.zsh): geht seit 16.12.2026 nicht
+#   mehr in die Plan-Runde (Auswahlregel in AGENTS.md, Maintainer 16.12.2026); Zeilen „spar: …“ liest die Sparmodus-Arbeit,
+#   die Kandidatenliste des Sparmodus (tests/spar-aufwand.zsh) bleibt unverändert.
+# Auswahl der Plan-Runde: allein die Auswahlregel in AGENTS.md „Aufgabenliste“ (Maintainer 16.12.2026). Häufung
+#   (tests/haeufung.py, vor jeder Plan-Runde, ~/halo-nacht/<datum>-haeufung.md mit Belegung und Alter) ist nur Hinweis.
 # Tageslimit MAX_COMMITS_TAG zählt nur Commits dieses Laufs: Autorzeit innerhalb einer eigenen Claude-Runde
 #   (übersteht Rebase und Amend, fremde Commits außerhalb der Runden zählen nicht). Probe:
 #   HALO_RUNDEN_ZEIT="<von> <bis>;…" (Unix-Sekunden) tagesroutine.sh --zaehlen [<Repo>]
@@ -264,9 +263,9 @@ flacker_zeile() {
 haeufung_zeile() {
   local aus
   if aus=$(python3 $HAEUFUNG_SKRIPT --aus $DIR --datum $TAG 2>&1); then
-    print -r -- "${aus##*$'\n'} – Gruppen und Zuschläge verbindlich (Auftrag Schritt 2)"
+    print -r -- "${aus##*$'\n'} – nur Hinweis, Gruppen nach der Auswahlregel (AGENTS.md)"
   else
-    print -r -- "FEHLER, Skript gescheitert (${${aus//$'\n'/ }[1,200]}) – selbst gruppieren und im Plan vermerken (Auftrag Schritt 2)"
+    print -r -- "FEHLER, Skript gescheitert (${${aus//$'\n'/ }[1,200]}) – selbst gruppieren (nach Titelanfang) und im Plan vermerken (Auftrag Schritt 2)"
   fi
 }
 
@@ -875,7 +874,7 @@ if [[ -n $TROCKEN ]]; then
     print "              Messung vor/nach in $SPAR_DATEI; Arbeitskopie ${HALO_TR_WT:-~/halo-tagesroutine}, Zweig und Prüfzweig pruef/tagesroutine-${E[TAG]//-/}"
   else
     print -r -- "Release:      erste Plan-Runde, Release unter Tage: $(rut_zeile $E[TAG])"
-    print "Häufung:      vor jeder Plan-Runde python3 $HAEUFUNG_SKRIPT → ~/halo-nacht/$E[TAG]-haeufung.md (verbindlich im Plan)"
+    print "Häufung:      vor jeder Plan-Runde python3 $HAEUFUNG_SKRIPT → ~/halo-nacht/$E[TAG]-haeufung.md (nur Hinweis; Auswahl nach AGENTS.md „Auswahlregel“)"
     print "Würde:        Plan-Runde mit $E[M_KOMPLEX], dann je Eintrag Kontingent prüfen und claude -p --model <komplex: $E[M_KOMPLEX] | Routine: $E[M_ROUTINE]>;"
     print "              Arbeitskopie ${HALO_TR_WT:-~/halo-tagesroutine} auf Zweig pruef/tagesroutine-${E[TAG]//-/} (nie main), Fertiges ohne Force"
     print "              auf den gleichnamigen Prüfzweig, nach main über Zwischen-Release oder Nachtlauf; Bericht ~/halo-berichte/$E[TAG]-tagesroutine.md"
@@ -1777,14 +1776,13 @@ while true; do
 "
     fi
     ABSCHNITTE+=($PLANMD)
-    VORRANG=$(vorrang_eintraege | head -20)
     MODELLE_GENUTZT+=("Plan-Runde $PLANRUNDE: $E[M_KOMPLEX]")
     T0=$(date +%H:%M)
     runde $E[M_KOMPLEX] "$(kopf)
 
 JETZT: Plan-Runde (Schritte 1–2 des Auftrags). ${NEUPLAN}Häufung (Skript): $HAEUFUNG
-Flacker (Skript): ${FLACKER:-nicht gezählt}${VORRANG:+
-Vorrang des directors (~/halo-nacht/vorrang.txt, zuerst planen, sofern heute noch nicht bearbeitet und nicht „Wartet auf OK“): ${VORRANG//$'\n'/; }}
+Flacker (Skript): ${FLACKER:-nicht gezählt}
+Auswahl: allein die Auswahlregel in AGENTS.md „Aufgabenliste“ (Gruppen nach Titelanfang, nach dem freien Kontingent).
 Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen Eintrag bearbeiten." \
       $PTXT
     rc=$?

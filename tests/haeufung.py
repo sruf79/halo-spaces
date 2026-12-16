@@ -39,7 +39,7 @@ fünf) zählt nur In Progress mit Aktualisierung unter 24 Stunden. Abschnitt „
 Alters-Platz (gleicher Eintrag, Schritt D): die drei ältesten machbaren Einträge (Todo oder In Progress, nicht belegt
 laut „Belegung“, keine Notiz „Entscheidung fehlt seit …“, kein laufender Worker, keine Ablauf-, Release- oder Store-Einträge,
 von Reihen nur der kleinste offene Schritt, mit Anlagedatum); Unterabschnitt in der .md, Zeilen „aeltest“ in der .tsv.
-Der Planer setzt den ersten, der in Zeit und Kontingent passt, als „Alters-Platz“ in den Plan.
+Der Planer setzt den ersten, der in Zeit und Kontingent passt, als „Alters-Platz“ in den Plan (seit 16.12.2026 nur Hinweis, Auswahlregel in AGENTS.md).
 
 Aufruf:
   tests/haeufung.py [--eingabe <board.json>] [--aus <Ordner>] [--datum JJJJ-MM-TT] [--stdout]
@@ -504,8 +504,8 @@ def schreiben(gruppen, zahl, aus, datum, alter=(), aelteste=(), belegungen=()):
     jetzt = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
     z = [f'# Häufung {datum}', '',
          f'Erzeugt {jetzt} von tests/haeufung.py aus {zahl} offenen Einträgen (ohne Done und „Wartet auf OK“). '
-         'Gruppen und Zuschläge sind verbindlich (tests/nachtlauf-auftrag.md Schritt 1a, '
-         'tests/tagesroutine-auftrag.md Schritt 2); Zuschlag = (Zahl − 1) × 0,5 Nutzenstufen, aufgerundet, '
+         'Nur Hinweis, keine Auswahlregel (Auswahl allein nach AGENTS.md „Aufgabenliste“, Maintainer 16.12.2026); '
+         'verbindlich bleibt nur die Belegung. Zuschlag = (Zahl − 1) × 0,5 Nutzenstufen, aufgerundet, '
          'Nutzen höchstens 5.', '']
     t = ['# art\tgruppe\tzahl|id\tzuschlag|id\taufgerundet|punkte\tids|grund\ttitel']
     if not gruppen:
@@ -525,7 +525,7 @@ def schreiben(gruppen, zahl, aus, datum, alter=(), aelteste=(), belegungen=()):
         for a, b, p, gr in g['paare']:
             t.append('\t'.join(['paar', g['name'], a.id, b.id, f'{p:g}', '; '.join(gr), '']))
     z += ['## Alter (Skript)', '',
-          'Zuschlag im Nutzen: +0,5 je volle 7 Tage seit Anlage, höchstens +1,5 (wie die Häufung verbindlich; '
+          'Zuschlag im Nutzen: +0,5 je volle 7 Tage seit Anlage, höchstens +1,5 (nur Hinweis wie die Häufung; '
           'Nutzen mit Häufung zusammen höchstens 5). Festlegung des Fable-Agenten vom 20.11.2026, kein Wortlaut.', '']
     if not alter:
         z.append('Kein Eintrag mit Alters-Zuschlag.')

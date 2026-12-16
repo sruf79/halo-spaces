@@ -285,22 +285,19 @@ Bugs und Wünsche führt der Maintainer im privaten GitHub-Project „halo.space
 iPhone-Sitzungen immer über `neon-board` (ersatzweise `neon`). Feld-IDs, Befehle, Titelform, Bilder,
 Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
 
-- **Reihenfolge eines Laufs** (Rahmen und Gleichstand; die Reihenfolge im Lauf legt der director fest):
-  0. Ein Fehler, der jedes Release verhindert, geht allem vor („Rot bleibt rot“); danach haben Einträge,
-  die die Testzeiten verkürzen, immer höchste Priorität, kein „Wartet auf OK“ (Maintainer 19.11.2026; gilt nicht
-  im Nachtlauf, der seit 8.12.2026 nur App-Einträge plant: `docs/alltagsmodus.md` „Wochenbudget und Endspurt“).
-  1. neue bzw. nicht gepushte Commits durchsehen, 2. Liste laden, offene Issues und PRs prüfen, 3. Bugs,
-  4. einfache Features, 5. zuletzt Reihen (n/m, nur der nächste Schritt). „Aus einem Guss“ vor neuen
-  reinen Funktionen. Doppelte zusammenlegen; „Wartet auf OK“ bleibt liegen. Bereichsfolge global, Mail,
-  Kalender, Adressbuch, Aufgaben, Einstellungen, Chat; Schwere vor Bereich; Alterszuschlag nach
-  `tests/haeufung.py`; ausdrückliche Wünsche im Gespräch haben Vorrang; bei gleicher Wichtigkeit
-  Begonnenes vor Neuem (Maintainer 2.12.2026). **In Progress heißt in Arbeit** (Maintainer 10.12.2026,
-  `ENTSCHEIDUNGEN.md`): Ein Eintrag steht nur auf In Progress, solange ein nächster Schritt ohne Wartebedingung möglich
-  ist; wartet er auf einen Baustein, geht er auf Todo, wartet er auf Abnahme oder den Maintainer, auf „Wartet auf OK“,
-  jeweils mit Notiz, worauf. Jede Übergabe an den Nachtlauf beginnt nach Release-Blockern und Vorzug des Maintainers mit
-  dem Block „In Progress“ (alle Einträge mit nächstem Schritt), neue Einträge erst danach. Einzelheiten: `docs/board.md`.
-- **In-Progress-Einträge nach Gruppen** (Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md`): Auch beim Vorrang der Einträge „In Progress“ werden sie nach Gruppen sortiert und die Gruppe nach dem freien Token-Kontingent gewählt (In-Progress-Gruppen vor Todo-Gruppen).
-- **Vorzug nur auf Nennung:** Ein Eintrag wird nur vorgezogen, wenn der Maintainer den Vorzug ausdrücklich nennt; sonst gilt die Reihenfolge oben. Das gilt für alle Sitzungen, Nachtlauf, Tagesroutine und Sparmodus; ein neuer Eintrag oder eine Nennung durch eine Sitzung ist kein Vorzug (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
+- **Auswahlregel** (eine Regel für Tagesroutine, neon-Tagesarbeit und Nachtlauf; Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md`;
+  ersetzt alle früheren Auswahlregeln; andere Dateien verweisen nur hierher):
+  1. Reihenfolge: rote Prüfungen („Rot bleibt rot“) > ausdrücklicher Vorzug des Maintainers > Gruppen mit Einträgen „In Progress“ > Todo-Gruppen.
+  2. Eine Gruppe sind Einträge mit ähnlichem Bereich, erkennbar am Titelanfang (z. B. „Kalender:“, „Verfassen:“).
+  3. Gewählt wird die Gruppe, deren geschätzter Verbrauch (`~/halo-nacht/verbrauch-je-eintrag.tsv`, sonst Aufwandszeile) am besten ins gemessene freie Kontingent passt (Tag: um 09:00 bis 20:30; Nacht: Nachtanteil), sonst einzelne passende Einträge.
+  4. Jeder Testlauf prüft eine ganze Gruppe (mindestens 3 Einträge), während die nächste gebaut wird; ein roter Eintrag fliegt heraus, der Rest geht weiter, nichts wird gelockert.
+  5. Nachts ist die Gruppe bis 07:30 mit grüner voller CI auf main (für das Tag-Release); das Release der Nacht kommt zuerst.
+  6. Über dem Wochen-Soll gilt der Sparmodus unverändert (`docs/alltagsmodus.md` „Sparmodus“), sonst allein diese Regel.
+  Unverändert daneben: „Wartet auf OK“ und „Pausiert“ bleiben liegen, Reihen (n/m) nur der nächste Schritt, Doppelte zusammenlegen.
+- **In Progress heißt in Arbeit** (Maintainer 10.12.2026, `ENTSCHEIDUNGEN.md`): Ein Eintrag steht nur auf In Progress,
+  solange ein nächster Schritt ohne Wartebedingung möglich ist; wartet er auf einen Baustein, geht er auf Todo, wartet er auf
+  Abnahme oder den Maintainer, auf „Wartet auf OK“, jeweils mit Notiz, worauf. Einzelheiten: `docs/board.md`.
+- **Vorzug nur auf Nennung:** Ein Eintrag wird nur vorgezogen, wenn der Maintainer den Vorzug ausdrücklich nennt; sonst gilt die Auswahlregel oben. Das gilt für alle Sitzungen, Nachtlauf, Tagesroutine und Sparmodus; ein neuer Eintrag oder eine Nennung durch eine Sitzung ist kein Vorzug (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
 - **Wer die Liste abarbeitet:** die Läufe (Karte engineer), jede andere Sitzung nur auf Aufforderung des
   Maintainers (dann ohne Rückfrage je Eintrag; je Eintrag committen, gesammelt pushen).
 - **Wünsche und Meldungen von Nutzern** kommen nie sofort ins Board: erst Einschätzung zu Machbarkeit
@@ -333,9 +330,9 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   erfüllt, schließt neon-board sie mit Verweis (Done heißt archivieren); sonst Notiz „vermutlich mit <Version> erledigt,
   prüfen“ (Maintainer 7.12.2026, `ENTSCHEIDUNGEN.md`; Ablauf nach dem Release: `docs/release.md`).
 - **Titelanfang und Verweiszeile** (Maintainer 10.12.2026 über director, „alle vier beauftragen“, Fable-Bericht `2026-12-10-board-bereiche-fable.md`): Titel neuer Einträge beginnen mit einem von elf Anfängen (Mail, Kalender, Adressbuch, Aufgaben, Chat, Einstellungen, Seitenleiste, Bausteine, Tests, Betrieb, Store); jeder neue oder nachgetragene Eintrag trägt die Zeile „Überholt durch / Ersetzt: <ID oder –>“ (`docs/board.md`, `ENTSCHEIDUNGEN.md`).
-- **Aufwandszeile** (Maintainer 11.12.2026 über director, `ENTSCHEIDUNGEN.md`): Jeder neue Eintrag (egal ob die Sitzung ihn selbst oder über neon-board anlegt) trägt die Pflichtzeile `Aufwand: <1–10> · Modell: Sonnet|Opus` (Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau), abgegeben von der **veranlassenden** Sitzung (z. B. designer), nicht von neon-board; wer später Wesentliches ergänzt, passt sie an. `board.sh neu` lehnt Einträge ohne gültige Zeile ab. Der Sparmodus nimmt automatisch offene App-Einträge mit Aufwand ≤ `SPAR_MAX_AUFWAND` (`tests/tagesroutine.conf`, Start 4; Maintainer 14.12.2026, „ja“) und Modell Sonnet (`docs/regelwerk-kontingent.md`); scheitert einer, steigt der Aufwand um 2 (höchstens 10) und er wird nie wieder automatisch genommen.
-- **Verwandt-Zeile** (Maintainer 13.12.2026 über director: „ja variante 1 und 2 bauen“): `board.sh neu` schreibt nach dem Anlegen aus der Häufung (`tests/haeufung.py --zu`) „Verwandt: <Kurz-IDs> (Häufung)“ in den neuen und „Verwandt: <Kurz-ID>“ in die gefundenen Einträge (ohne Treffer „Verwandt: –“); der Sparmodus nimmt Gruppen der Häufung am Stück (`docs/board.md`).
-- **Mehrteilige Einträge teilen** (Maintainer 12.12.2026 über director; `docs/board.md`): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer, ohne Aufwandszeile für Bau („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“), und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
+- **Aufwandszeile** (Maintainer 11.12.2026 über director, `ENTSCHEIDUNGEN.md`): Jeder neue Eintrag (egal ob die Sitzung ihn selbst oder über neon-board anlegt) trägt die Pflichtzeile `Aufwand: <1–10> · Modell: Sonnet|Opus` (Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau), abgegeben von der **veranlassenden** Sitzung (z. B. designer), nicht von neon-board; wer später Wesentliches ergänzt, passt sie an. `board.sh neu` lehnt Einträge ohne gültige Zeile ab. Sie ist die Schätzung des Verbrauchs für die Auswahlregel, bis Messwerte je Eintrag vorliegen. Der Sparmodus (nur über dem Soll) nimmt automatisch offene App-Einträge mit Aufwand ≤ `SPAR_MAX_AUFWAND` (`tests/tagesroutine.conf`, Start 4; Maintainer 14.12.2026, „ja“) und Modell Sonnet (`docs/regelwerk-kontingent.md`); scheitert einer, steigt der Aufwand um 2 (höchstens 10) und er wird nie wieder automatisch genommen.
+- **Verwandt-Zeile** (Maintainer 13.12.2026 über director: „ja variante 1 und 2 bauen“): `board.sh neu` schreibt nach dem Anlegen aus der Häufung (`tests/haeufung.py --zu`) „Verwandt: <Kurz-IDs> (Häufung)“ in den neuen und „Verwandt: <Kurz-ID>“ in die gefundenen Einträge (ohne Treffer „Verwandt: –“); nur Hinweis, Gruppen für die Auswahlregel bildet der Titelanfang; nur der Sparmodus (über dem Soll) nimmt Gruppen der Häufung weiter am Stück (`docs/board.md`).
+- **Mehrteilige Einträge teilen** (Maintainer 12.12.2026 über director; `docs/board.md`): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (Auswahlregel und Sparmodus erkennen Bereich und App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer, ohne Aufwandszeile für Bau („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“), und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
 - **Entscheidungen des Maintainers wörtlich:** mit Zitat und Herkunft eintragen (neu auch in
   `ENTSCHEIDUNGEN.md`), nie umschreiben; ändern oder aufheben nur mit neuem Zitat; eigene Deutungen
   kennzeichnen.

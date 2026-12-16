@@ -1721,7 +1721,7 @@ function hookLooseTabs(w, restorers = null) {
   };
   // nur Inhalts-Tabs: Termin im Tab, Suchergebnisse usw. könnten
   // ungespeicherte Eingaben bzw. eine laufende Suche halten
-  const loose = tab => tab?.mode?.name == "contentTab" && !tab.__mcFifth && !tab.__mcByAddon && tm.tabInfo.includes(tab)
+  const loose = tab => tab?.mode?.name == "contentTab" && !tab.__mcFifth && !tab.__mcFifthChild && !tab.__mcByAddon && tm.tabInfo.includes(tab)
     && !w.gSpacesToolbar.spaces.some(space => space.tabInSpace(tab))
     && !FifthSpace.isTarget(w, FifthSpace.target(w), tab);
   // Webseite ins eigene Fenster (lädt dort neu) und den Tab schließen; die

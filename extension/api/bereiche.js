@@ -1032,16 +1032,68 @@ const FifthSpace = {
       }
     };
     d.addEventListener("command", onCommand, true);
+    // Tab wurde von der Seite eines Webseiten-Tabs geöffnet (Opener im Browsing-Context)
+    const fromFifth = tab => {
+      try {
+        const el = tab.browser?.browsingContext?.opener?.top?.embedderElement;
+        return !!el && tm.tabInfo.some(t => t.__mcFifth && t.browser == el);
+      } catch {
+        return false;
+      }
+    };
+    // Adresse steht bei window.open erst nach einem Moment fest
+    const forward = (tab, tries = 0) => {
+      if (!tm.tabInfo.includes(tab)) {
+        return;
+      }
+      const url = tab.browser?.currentURI?.spec || "";
+      if (!/^https?:/i.test(url)) {
+        if (tries < 25 && /^about:blank$|^$/.test(url)) {
+          w.setTimeout(() => forward(tab, tries + 1), 200);
+        } else {
+          tm.closeTab(tab);
+        }
+        return;
+      }
+      if (typeof w.openLinkExternally == "function") {
+        w.openLinkExternally(url);
+      } else {
+        Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
+          .loadURI(Services.io.newURI(url), Services.scriptSecurityManager.getSystemPrincipal());
+      }
+      tm.closeTab(tab);
+    };
     const monitor = {
       monitorName: "mcFifthSpace",
       onTabTitleChanged() {},
-      onTabOpened() {},
+      // Thunderbird ist kein Browser: ein neues Fenster oder ein neuer Tab, den die Seite des Webseiten-Space
+      // aufmacht (window.open, target=_blank), geht an den Standardbrowser, in halo.spaces entsteht nichts
+      onTabOpened(tab) {
+        if (tab?.mode?.name != "contentTab" || tab.__mcFifth || !fromFifth(tab)) {
+          return;
+        }
+        tab.__mcFifthChild = true;
+        w.setTimeout(() => forward(tab), 0);
+      },
       onTabPersist() {},
       onTabRestored() {},
       onTabClosing() {},
       onTabSwitched: () => w.setTimeout(sync, 0),
     };
     tm.registerTabMonitor(monitor);
+    // target=_blank gilt als noopener (kein Opener): ein Inhalts-Tab, der entsteht, während der Webseiten-Tab
+    // aktiv ist, kommt von dessen Seite
+    const originalOpenTab = tm.openTab;
+    tm.openTab = function(mode, params, ...rest) {
+      const from = tm.currentTabInfo;
+      const tab = originalOpenTab.call(this, mode, params, ...rest);
+      if (tab && mode == "contentTab" && from?.__mcFifth && tab != from && !tab.__mcFifth && !params?.duplicate
+          && !tab.__mcFifthChild) {
+        tab.__mcFifthChild = true;
+        w.setTimeout(() => forward(tab), 0);
+      }
+      return tab;
+    };
     // Seiten mit eigenem Dunkelmodus wechseln ihre Farbe mit dem System
     const scheme = w.matchMedia("(prefers-color-scheme: dark)");
     const onScheme = () => w.setTimeout(() => webTabs.size && probeWeb(tm.currentTabInfo), 300);
@@ -1071,6 +1123,12 @@ const FifthSpace = {
       bar.removeEventListener("click", onBarClick, true);
       d.removeEventListener("command", onCommand, true);
       tm.unregisterTabMonitor(monitor);
+      if (tm.openTab != originalOpenTab) {
+        delete tm.openTab; // (eigene Eigenschaft – die des Elements gilt wieder)
+        if (tm.openTab != originalOpenTab) {
+          tm.openTab = originalOpenTab;
+        }
+      }
       scheme.removeEventListener("change", onScheme);
       mo?.disconnect();
       unobserve();

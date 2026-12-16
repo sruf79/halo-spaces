@@ -5799,6 +5799,12 @@ panel {
   margin-block-end: calc(1em - 2px) !important;
 }
 
+/* Empfänger-Kärtchen ohne Zusatzpunkt (Adresse nicht im Adressbuch hat der
+   Tooltip schon); nur im Kärtchen, die Symbolprüfung baut den Punkt frei nach */
+mail-address-pill .pill-indicator {
+  display: none !important;
+}
+
 mail-address-pill[selected]:not(.editing) .pill-indicator {
   stroke: currentColor !important;
 }

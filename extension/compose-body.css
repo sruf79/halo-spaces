@@ -6,6 +6,13 @@
    editorContent.css als Override-Stylesheet sonst Vorrang hätte.
    Eine Hintergrundfarbe, die die Mail selbst setzt (bgcolor/style), bleibt. */
 @-moz-document url("about:blank?compose") {
+  /* Mailtext auf der Kante der Beschriftungen (To:, Subject:) bei 20 px statt
+     bei Thunderbirds 8 px Rand; nur die Ansicht im Editor, die Mail bleibt
+     unverändert (Board RyhxA) */
+  body {
+    margin-inline-start: 20px !important;
+  }
+
   /* Weiterleitung wie Apple Mail: senkrechter Balken in Akzentfarbe links,
      Kopf ohne Thunderbirds rot gepunktete Tabellenränder (die zeigt der
      Editor für randlose Tabellen), Bezeichnungen fett linksbündig */

@@ -6329,6 +6329,22 @@ def compose_checks(m, results):
                 return out; });"""))
         return rcpt
 
+    def compose_text_edge():
+        # Mailtext beginnt auf der Kante der Beschriftungen (20 px), Empfänger-Kärtchen ohne grauen Zusatzpunkt (Board RyhxA);
+        # die Adresse steht nicht im Adressbuch, Thunderbird blendet den Punkt dann sonst ein
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          return await withCompose({}, async (cw, cd) => {
+            const ed = cw.GetCurrentEditorElement().contentDocument, p = ed.querySelector("p");
+            const rg = ed.createRange(); rg.selectNodeContents(p); const textLeft = rg.getClientRects()[0].left;
+            const edLeft = cw.GetCurrentEditorElement().getBoundingClientRect().left;
+            const lab = cd.getElementById("toAddrLabel").getBoundingClientRect().left;
+            const ind = cd.querySelector("#toAddrContainer mail-address-pill .pill-indicator");
+            return { text: Math.round((edLeft + textLeft) * 10) / 10, lab: Math.round(lab * 10) / 10,
+                     ind: ind ? { shown: vis(ind), hidden: ind.hidden } : null }; });""")
+        ok = abs(res["text"] - 20) <= 1 and abs(res["text"] - res["lab"]) <= 1 and (res["ind"] is None or not res["ind"]["shown"])
+        return ok, f"{res}"
+    check("Verfassen: Mailtext beginnt auf der Kante der Beschriftungen (20 px), Empfänger-Kärtchen ohne Zusatzpunkt", compose_text_edge, results)
+
     def labels():
         r = recipients()
         # Windows (Segoe UI): die zweizeilige An-Zeile liegt dort bis 3 px anders als Cc/Bcc – zulassen

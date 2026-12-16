@@ -40,8 +40,8 @@ Gegenprüfung bis Di 22:00 da ist, sonst Do 3.12.): Gilt nur, wenn die Datei ~/h
 existiert (neon legt sie an, sobald die Regeln nach der Gegenprüfung auf main sind); fehlt sie, gilt der alte Ablauf
 ohne Zuerst-Release (weiter mit Schritt 0, Release nur in Schritt 4). Liegt auf `origin/main` ein vollständig grüner Stand mit
 Produkt-Commits seit dem letzten Release, Windows-Lauf starten und bei Grün veröffentlichen wie Schritt 4 b. Danach
-Schritt 0. In derselben Nacht kein zweites Release; der Stand aus Schritt 4 wartet auf das Tag-Release. Kein grüner
-Stand: Ablauf wie bisher.
+Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am Ende der CI-Runde (Schritt 4 b,
+„Morgen-Release“); sonst wartet der Stand aus Schritt 4 auf die nächste Nacht. Kein grüner Stand: Ablauf wie bisher.
 0. Zuerst alle offenen Änderungen mitnehmen (Entscheidung des Maintainers
    vom 4.11.2026), ohne Rückfrage, bevor ein Eintrag beginnt:
    a) Ungespeicherte Änderungen im Checkout (git status): Sie stammen von
@@ -299,7 +299,8 @@ Stand: Ablauf wie bisher.
         einplanen, wie hineinpasst.
       - Folge: Die Agenten arbeiten die Einträge der gewählten Gruppe
         gleichzeitig ab; ein großer Eintrag beginnt früh, damit die Gruppe bis
-        07:30 mit grüner voller CI auf main ist (Auswahlregel 5).
+        07:30 mit grüner voller CI auf main ist (Auswahlregel 5, fürs
+        Morgen-Release in Schritt 4 b).
       Diese Rahmenregeln darf der Director nicht überstimmen:
       (0) Ein Fehler, der jedes Release verhindert (rote oder flackernde
           Prüfung, die die Testmarke blockiert, auch nur unter Windows bzw.
@@ -619,8 +620,8 @@ Stand: Ablauf wie bisher.
    d) Volldampf: Die Grenze „ein großer Schritt je Nacht“ aus dem Plan
       entfällt. Unverändert bleiben die Reihenfolge, Vorab-Prüfung 6a je
       Eintrag, Designer-Abgleich mit Bildern je Baustein, --only vor jedem
-      Commit, kein Schritt ohne grüne Prüfungen und ein Release je Nachtlauf
-      (Schritt 5 b bleibt: kein zweites Release in derselben Nacht). Die
+      Commit, kein Schritt ohne grüne Prüfungen und höchstens das Release der
+      Nacht samt Morgen-Release (Schritt 4 b; Schritt 5 b bleibt). Die
       Grenze „ein Release pro Tag“ entfällt im Volldampf (Maintainer
       17.11.2026): tagsüber veröffentlicht der Wächter
       tests/zwischen-schleife.zsh weitere (docs/release.md „Volldampf“). Lieber ein Baustein
@@ -664,7 +665,7 @@ Stand: Ablauf wie bisher.
    09:00); weiter geht es erst nach grüner CI in Schritt 5.
 4. Wurde mindestens ein Bug/Feature committet: pushen und die schnelle CI
    abwarten (Entscheidung des Maintainers vom 3.11.2026), dann veröffentlichen, wenn in dieser Nacht
-   noch kein Release hinausging.
+   noch kein Release hinausging; ging schon eines hinaus (Zuerst-Release), nur als Morgen-Release (b).
    a) Steht oben „CI-Vollrunde: fällig“ und testet der Push nicht ohnehin
       dunkel (keine Farben betroffen, tests/farben-betroffen.sh), „[dunkel]“
       in die Nachricht des letzten Commits: Die Runde deines Pushs ist dann
@@ -729,6 +730,15 @@ Stand: Ablauf wie bisher.
       Hash nicht gefunden (z. B. nach Rebase) oder nicht im Release: stehen lassen, nichts raten, im Bericht nennen.
       publish.sh schließt zugeordnete Einträge schon selbst (tests/board-nach-release.zsh, Zeile „Board nach
       Release“ im Release-Bericht, Maintainer 18.11.2026): schon archivierte nicht nochmals anfassen.
+      Morgen-Release (Maintainer 16.12.2026 „ja“ auf Fable R2, ENTSCHEIDUNGEN.md; docs/release.md
+      „Morgen-Release“): Ging in dieser Nacht schon ein Release hinaus (Zuerst-Release), veröffentlicht b)
+      am Ende dieser CI-Runde ein zweites Mal, wenn seit dem Release der Nacht mindestens drei Commits mit
+      Produktcode auf main liegen (git rev-list --count --no-merges v<Version der Nacht>..origin/main --
+      extension chrome) und Linux, Mac und Windows für diesen Stand grün sind (Push-Lauf und Windows-Lauf wie
+      a), je Exitcode 0). Spätester Beginn (README-Commit, release.sh) 08:15; sonst, bei weniger als drei
+      Produkt-Commits oder bei Rot nimmt die nächste Nacht den Stand mit (Zeile im Bericht unter „## Release“:
+      „Morgen-Release: <Version> | entfällt – <Grund>“). Höchstens zwei reguläre Releases je Kalendertag;
+      Ablauf, Abschließen der Einträge und Bericht wie oben, mit der Version des Morgen-Release.
    Notizen zu Entscheidungen des Maintainers nur mit seinem Wortlaut als
    Zitat und Herkunft; eine Entscheidung im Eintrag nur mit neuem Zitat
    ändern oder aufheben, sonst im Bericht als Rückfrage nennen. Im Bericht
@@ -795,11 +805,12 @@ Stand: Ablauf wie bisher.
    Rot wie c).
    Release dann wie b) nur, wenn darunter Bug- oder Feature-Commits sind
    (sonst kein Release, AGENTS.md „Release“) und in dieser Nacht noch kein
-   Release hinausging (auch nicht als Zuerst-Release). Gar keine Commits:
-   nichts pushen.
+   Release hinausging; nach dem Zuerst-Release nur als Morgen-Release (b).
+   Gar keine Commits: nichts pushen.
    Mit oder ohne eigene Commits, aber nur, wenn in dieser Nacht noch kein
    Release hinausging (nach dem Zuerst-Release ist dieser Absatz kein Weg zu
-   einem zweiten Release; solche Commits warten auf das Tag-Release):
+   einem zweiten Release; solche Commits gehen nur mit dem Morgen-Release
+   (Schritt 4 b) hinaus, sonst mit der nächsten Nacht):
    Liegen seit dem letzten Release (git log
    v<letzte Version>..origin/main, Version aus updates.json) schon gepushte,
    noch nicht veröffentlichte Bug- oder Feature-Commits anderer Sitzungen,
@@ -828,8 +839,10 @@ Stand: Ablauf wie bisher.
       Zweig in Schritt 0 b mit und pusht ihn mit seiner CI-Runde (Schritt 4); Done erst nach deren Grün und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b). Rot:
       nichts committen, Änderungen verwerfen (git checkout), Eintrag zurück
       auf Todo mit Notiz, was rot war; nächster Eintrag.
-   b) Kein Push, keine CI und kein zweites Release in dieser Nacht (Wortlaut:
-      „ich brauche kein zweites release in der selben nacht.“).
+   b) Kein Push, keine CI und kein weiteres Release in Schritt 5 (Wortlaut:
+      „ich brauche kein zweites release in der selben nacht.“; das
+      Morgen-Release am Ende von Schritt 4 b gilt seit 16.12.2026, Maintainer
+      „ja“ auf Fable R2).
    c) Obergrenze: höchstens sechs nicht gepushte Commits auf main in Summe
       (git rev-list --count origin/main..main; Commits der Vornacht zählen
       mit, solange sie noch auf main liegen, sonst auf ihrem Sicherungszweig). Ist sie erreicht, keinen neuen Eintrag mehr anfangen.

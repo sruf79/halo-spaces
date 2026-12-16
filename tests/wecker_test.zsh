@@ -111,17 +111,17 @@ HALO_WECKER_RELEASE=1 wecker_pruefen $T; HALO_WECKER_RELEASE=1 HALO_JETZT=2026-1
 pruefe "Release läuft: kein Anstoß, einmal „wartet: Release läuft“ im Protokoll" '(( $(tippzahl) == 0 && $(zahl "wartet: Release läuft") == 1 ))'
 HALO_JETZT=2026-12-05T10:35+01:00 wecker_pruefen $T
 pruefe "Release fertig: Anstoß folgt" '(( $(tippzahl) == 1 )) && [[ $(tail -1 $T/n/wecker.log) == *"nach dem Release"* ]]'
-# Kein Haltegrund mehr: das Tag-Release-Fenster 12:45-16:00 allein (10.12.2026); nur ein laufendes Release hält zurück
+# Kein Haltegrund: die Uhrzeit allein (10.12.2026; Tag-Release entfallen 16.12.2026); nur ein laufendes Release hält zurück
 neu 2026-12-10T12:46+01:00
 termin_eintragen 2026-12-10T12:45+01:00 neon "Kontingent-Bericht" Plan >/dev/null
 wecker_pruefen $T
-pruefe "12:45 im Fenster, kein Release: Anstoß, nicht „wartet“" '(( $(tippzahl) == 1 && $(zahl "wartet") == 0 )) && grep -q "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv'
+pruefe "12:45, kein Release: Anstoß, nicht „wartet“" '(( $(tippzahl) == 1 && $(zahl "wartet") == 0 )) && grep -q "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv'
 neu 2026-12-10T12:46+01:00
 termin_eintragen 2026-12-10T12:45+01:00 neon "Kontingent-Bericht" Plan >/dev/null
 HALO_WECKER_RELEASE=1 wecker_pruefen $T
-pruefe "12:45 im Fenster, Release läuft: wartet" '(( $(tippzahl) == 0 && $(zahl "wartet: Release läuft") == 1 ))'
+pruefe "12:45, Release läuft: wartet" '(( $(tippzahl) == 0 && $(zahl "wartet: Release läuft") == 1 ))'
 HALO_JETZT=2026-12-10T12:51+01:00 wecker_pruefen $T
-pruefe "Release endet im Fenster (kein Ergebnisdatei): nächster Lauf stößt sofort an" '(( $(tippzahl) == 1 )) && grep -q "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv'
+pruefe "Release endet: nächster Lauf stößt sofort an" '(( $(tippzahl) == 1 )) && grep -q "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv'
 
 # neon beschäftigt: nicht in die Warteschlange tippen, warten bis frei
 neu 2026-12-05T10:00+01:00
@@ -305,7 +305,7 @@ pruefe "an: Ergebnis „gesendet“ im Protokoll" '[[ $(wlog) == *"an an directo
 u() { date -j -f '%F %H:%M:%S' "$1:00" +%s }
 mkdir -p $T/m
 pruefe "Sperre: vor 09:15 gesperrt" '! mac_frei_bis $(u "2026-12-05 09:10") $T/m'
-pruefe "frei: Sa 12.12. 10:00 → vor dem Tag-Release-Fenster nur bis 12:00 (dauerhaft)" '[[ $(mac_frei_bis $(u "2026-12-12 10:00") $T/m) == "frei $(u "2026-12-12 12:00") $(u "2026-12-12 12:00")" ]]'
+pruefe "frei: Sa 12.12. 10:00 → letzter Start 20:30, Ende 22:00 (keine Sperre des Tag-Release mehr, 16.12.2026)" '[[ $(mac_frei_bis $(u "2026-12-12 10:00") $T/m) == "frei $(u "2026-12-12 20:30") $(u "2026-12-12 22:00")" ]]'
 pruefe "frei: Sa 12.12. 16:30 → letzter Start 20:30, Ende 22:00" '[[ $(mac_frei_bis $(u "2026-12-12 16:30") $T/m) == "frei $(u "2026-12-12 20:30") $(u "2026-12-12 22:00")" ]]'
 # Maintainer 8.12.2026 Punkt 5: frei auch bis 00:40 und vom Ende des Nachtlaufs bis 09:00
 pruefe "frei: Do 10.12. 17:00 → bis 00:40 des Folgetags" '[[ $(mac_frei_bis $(u "2026-12-10 17:00") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
@@ -318,10 +318,7 @@ pruefe "Sperre: Fr 11.12. 05:00 Nachtlauf läuft (lauf.lock lebt)" '! mac_frei_b
 rm -f $T/m/lauf.lock
 pruefe "frei: Fr 11.12. 05:00 nach dem Nachtlauf → bis 09:00" '[[ $(mac_frei_bis $(u "2026-12-11 05:00") $T/m) == "frei $(u "2026-12-11 09:00") $(u "2026-12-11 09:00")" ]]'
 pruefe "Sperre: Sa 12.12. 21:00 (Design-Rundgang)" '[[ $(mac_frei_bis $(u "2026-12-12 21:00") $T/m) == gesperrt\ kein\ Start\ ab\ 20:30* ]]'
-pruefe "Probetag 10:00: frei nur bis 12:00" '[[ $(mac_frei_bis $(u "2026-12-07 10:00") $T/m) == "frei $(u "2026-12-07 12:00") $(u "2026-12-07 12:00")" ]]'
-pruefe "Probetag 13:00: Tag-Release-Fenster gesperrt" '[[ $(mac_frei_bis $(u "2026-12-07 13:00") $T/m) == gesperrt\ Tag-Release* ]]'
-print -r -- "2026-12-07 13:20:00 Tag-Release: fällt heute aus: zu wenig" > $T/m/2026-12-07-tagesroutine.log
-pruefe "Probetag 13:30 nach „fällt heute aus“: frei bis 00:40" '[[ $(mac_frei_bis $(u "2026-12-07 13:30") $T/m) == "frei $(u "2026-12-08 00:40") $(u "2026-12-08 00:40")" ]]'
+pruefe "Mo 7.12. 13:00: frei bis 00:40 (Sperre 12:00 bis 16:00 entfallen, 16.12.2026)" '[[ $(mac_frei_bis $(u "2026-12-07 13:00") $T/m) == "frei $(u "2026-12-08 00:40") $(u "2026-12-08 00:40")" ]]'
 # Mac-Termine „Mac bis HH:MM“ (Termin 10.12. Punkt 8, Maintainer 11.12.2026 „ok“ über director)
 ALT_TERMINE=$HALO_TERMINE; export HALO_TERMINE=$T/m/termine.txt
 print -r -- "2026-12-10T19:00+01:00${TAB}neon${TAB}Probe 11, Mac bis 21:00${TAB}director${TAB}offen" > $T/m/termine.txt

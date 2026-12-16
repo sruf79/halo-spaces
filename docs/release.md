@@ -4,36 +4,22 @@ Release in voller Länge (Ablauf, Marke, Hotfix, `publish.sh`, Bericht, Issues, 
 
 ## Höchstens zwei Releases pro Tag
 
-**Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; seit Do 10.12.2026 dauerhaft und täglich, Maintainer 9.12.2026 „ja. das hat fable so entschieden.“) (im Volldampf Zwischen-Releases nach Abschnitt „Volldampf“). Was nach dem Tag-Release fertig wird, wartet auf den nächsten Nachtlauf. Notfall-Release nur bei einem schweren Fehler bei Nutzern. (Herkunft der Grundregel „höchstens ein reguläres Release pro Tag“: Freigabe des Maintainers vom 9.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`; gilt zusätzlich zu „Wann“ unten. Herkunft der Probe: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“, Bericht `~/halo-berichte/2026-11-30-release-entscheidung-fable.md`.)
+**Höchstens zwei reguläre Releases pro Kalendertag:** das Release der Nacht (Zuerst-Release) und das Morgen-Release am Ende der CI-Runde des Nachtlaufs (Maintainer 16.12.2026 „ja“ auf Fable R2, `ENTSCHEIDUNGEN.md`; es ersetzt das Tag-Release um 13:00, das vom 3.12. bis 16.12.2026 galt) (im Volldampf Zwischen-Releases nach Abschnitt „Volldampf“). Was nach dem Morgen-Release fertig wird, wartet auf den nächsten Nachtlauf. Notfall-Release nur bei einem schweren Fehler bei Nutzern. (Herkunft der Grundregel „höchstens ein reguläres Release pro Tag“: Freigabe des Maintainers vom 9.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`; gilt zusätzlich zu „Wann“ unten. Herkunft der Probe: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“, Bericht `~/halo-berichte/2026-11-30-release-entscheidung-fable.md`.)
 
-## Tag-Release (täglich und dauerhaft seit 10.12.2026; Probe 3.–9.12.2026 abgeschlossen)
+## Morgen-Release (seit 16.12.2026, statt Tag-Release)
 
-Herkunft: Maintainer 30.11.2026 „Fable soll das überprüfen und entscheiden. Seine entscheidung gilt dann auch für den neuen 24h-ablauf“; Entscheidung Fable im Bericht `~/halo-berichte/2026-11-30-release-entscheidung-fable.md` (Abschnitt 3, Frage 1). Dauerhaft ersetzt die Kernregel vom 9.11.2026 („höchstens ein reguläres Release pro Tag“) nur ein eigener Satz des Maintainers.
+Herkunft: Maintainer 16.12.2026 „ja“ (über den director) auf R2 im Bericht `~/halo-berichte/2026-12-16-fable-ablauf-analyse.md` Abschnitt 6; Wortlaut in `ENTSCHEIDUNGEN.md`. Hebt Fable 30.11.2026 „Kein zweites Release in der Nacht“ auf.
 
-1. Höchstens **zwei** reguläre Releases je Kalendertag: eines vom Nachtlauf, eines am Tag. Nie mehr (Volldampf bleibt, wie er ist).
-2. **Gegenbedingung Mac mini:** Das Tag-Release macht keinen eigenen Push mit Code. Es nimmt nur einen Stand, der um 13:00 schon auf `main` liegt und dort vollständig grün ist (Linux und Mac). Es startet nur den Windows-Lauf und danach `release.sh` und `publish.sh`.
-3. **Zeit:** Prüfung um 13:00. Ist der Mac mini belegt, wartet es, längstens bis 15:00. Veröffentlicht spätestens 16:00. Sonst fällt es an dem Tag aus, ohne Nachholen.
-4. **Inhalt:** mindestens **drei** Commits mit Produktcode (`extension/`, `chrome/`) seit dem letzten Release. Bei weniger nur, wenn der director einen Fehler nach den Kriterien 1 bis 4 in „Release am Tag: Kriterien“ (unten) sieht. Eine einzelne Schönheitskorrektur wartet weiter auf die Nacht. Damit bleibt der Satz des Maintainers vom 20.11. („… mit einer einzigen änderung welche auch nicht kritisch war, war jetzt eigentlich unnötig“) gewahrt.
-5. **Tests unverändert:** volle CI samt Windows, Update-Test, Testmarke, `NUR_CI=1`. Nie `SKIP_TESTS`, nie Hotfix, nie eine Marke von Hand.
-6. **Rot:** Der Windows-Lauf wird einmal wiederholt (wie bisher). Bleibt er rot: kein Tag-Release, Eintrag „Tests: …“, die Nacht macht weiter.
-7. **Kontingent:** Liegt die Woche um 13:00 mehr als 10 Punkte über dem Soll, fällt das Tag-Release aus.
-8. **Kein neuer LaunchAgent.** Die Tagesroutine prüft um 13:00 in ihrer Runde. Der Weg ist `tests/release-unter-tage.sh --tag` (Vorprüfung `--tag --vorab`; Schalter freigegeben 1.12.2026).
-9. **Mac-Lauf vorab** (RAS5Y, Maintainer 14.12.2026 „ja zu RAS5Y“; Bedingungen 1 bis 8 unverändert): Damit Punkt 2 überhaupt erfüllbar ist, startet die Tagesroutine zwischen 11:00 und 11:45 ohne Claude den Push-Lauf von `main` zum Stand von `origin/main` neu (`gh run rerun --failed`; Ereignis „push“ und Erstellzeit bleiben, `release-unter-tage.sh --tag` prüft wie bisher, es gibt keinen `workflow_dispatch`-Ersatz), wenn seit dem letzten Release mindestens drei Produkt-Commits vorliegen und zum Stand kein grüner Mac-Lauf existiert (Linux im Push-Lauf rot, Mac-Job übersprungen oder rot). Nicht bei laufendem Push-Lauf, nicht ohne Push-Lauf zum Stand, höchstens zwei Starts je Tag, jeder Stand einmal; nur bei freiem Mac mini (Schleife nach `belegt_tag`). Schalter und Zeiten `MACVORAB*` in `tests/tagesroutine.conf` (Kopie nach `~/.config/halo-spaces/` nur mit Satz des Maintainers über den director; die Standardwerte stehen im Skript). Beleg nach dem Neustart: die Jobs des neuen Versuchs stehen im Protokoll; ist der Job `mac` nicht gestartet (fehlt oder übersprungen, auch erst beim Ende des Laufs sichtbar), geht eine Meldung an neon (`an_neon`) und eine Zeile ins Protokoll `~/halo-nacht/mac-vorab.log` (Morgenbrief, Zeile „Mac-Lauf vorab“), danach heute kein weiterer Start. Prüfung: `tests/mac_vorab_test.zsh`, `tests/morgenbrief_test.zsh`.
+1. **Wann:** Der Nachtlauf veröffentlicht am Ende seiner CI-Runde (`tests/nachtlauf-auftrag.md` Schritt 4 b) ein zweites Mal, wenn in dieser Nacht schon das Zuerst-Release hinausging. Das Zuerst-Release zu Beginn der Nacht bleibt.
+2. **Inhalt:** seit dem Release der Nacht mindestens **drei** Commits mit Produktcode (`extension/`, `chrome/`) auf `main`.
+3. **Tests unverändert:** Linux, Mac und Windows für diesen Stand grün (Push-Lauf und Windows-Lauf der CI-Runde), Update-Test, Testmarke, `NUR_CI=1`. Nie `SKIP_TESTS`, nie Hotfix, nie eine Marke von Hand.
+4. **Zeit:** spätester Beginn 08:15 (README-Commit, `release.sh`); sonst nimmt die nächste Nacht den Stand mit, ohne Nachholen am Tag.
+5. **Höchstens zwei** reguläre Releases je Kalendertag. Nach einer Nacht ohne Release gibt es kein Morgen-Release, sondern höchstens ein Release unter Tage (unten).
+6. Bericht: Zeile „Morgen-Release: <Version> | entfällt – <Grund>“ unter „## Release“ im Nachtlauf-Bericht.
 
-Das Tag-Release und das Release unter Tage (unten) schließen sich aus: je Tag nur eines von beiden. Der Übernahme-Wächter (Tempo-Regel 3, `ENTSCHEIDUNGEN.md` 26.11.2026) löst selbst kein Release aus; was er bis 11:30 grün nach `main` gebracht hat, darf ins Tag-Release.
+Entfallen mit dem Tag-Release (16.12.2026): Tag-Release um 13:00 (`tests/release-unter-tage.sh --tag`, Vorprüfung `--tag --vorab`, Tag-Release-Runde der Tagesroutine), Mac-Lauf vorab (RAS5Y), die Sperre des Mac mini 12:00 bis 16:00 (`mac_frei_bis` in `tests/lauf-hilfen.zsh`), die Übernahme-Pause 11:30 bis 16:00 und der Tag-Release-Vorrang ab 12:30 (15.12.2026).
 
-**Abbruchkriterien der Probe** (nur noch Messlatte; die Probe ist seit 10.12.2026 beendet und das Tag-Release dauerhaft, Maintainer 9.12.2026; ein Punkt allein genügt für einen Hinweis, neon meldet es im Gespräch):
-
-- Ein Tag-Release braucht ein Korrektur-Release, weil es einen Fehler zu Nutzern brachte.
-- Der Nachtlauf fällt aus oder startet verspätet, weil ein Tag-Release noch lief.
-- Drei Tag-Releases hintereinander scheitern an Rot.
-- Die Tagesroutine wartet an drei Tagen im Schnitt über 90 Minuten auf den Mac mini.
-
-**Urteil „Release JA“ erzeugt sofort einen Termin** (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`): Sobald ein Urteil „Release JA“ vorliegt, egal ob vom director oder von der Tagesroutine (`~/halo-nacht/release-urteil.txt`), trägt neon ohne eigenen Auftrag sofort einen Termin in `termine.txt` ein: Wer neon, Text „Tag-Release starten (tests/release-unter-tage.sh --tag), Urteil JA <Uhrzeit>“, Zeit der nächste freie Start im Fenster, spätestens 15:00 (berichtigt 9.12., Maintainer; vorher 15:30, `tests/release-unter-tage.sh` bricht nach 15:00 ab). Absage nur durch den director, ausdrücklich und mit Grund. Gilt ab Do 10.12.2026 (Tag-Release dauerhaft und täglich, Maintainer 9.12.2026).
-
-**Messgrößen** (inspector, Zwischenstand So 6.12., Schluss Do 10.12.2026, abgeschlossen; danach nur noch Beobachtung): Stunden von Commit bis Release (Mitte; Ziel 16 oder weniger, heute 25); Releases je Woche; Minuten Mac mini je Tag-Release (Ziel 60 oder weniger); Wartezeit der Tagesroutine; Zahl der ausgefallenen Tag-Releases mit Grund; Korrektur-Releases; Kontingent je Release.
-
-**Nach der Probe:** Die Auswertung macht am Do 10.12. ein Fable-Agent (Opus, wenn der Fable-Anteil knapp ist). Der Maintainer hat am 9.12.2026 entschieden: Das Tag-Release bleibt nach der Probe dauerhaft, täglich wie hier beschrieben (Grundlage: Entscheidung Fable; Wortlaut in `ENTSCHEIDUNGEN.md`). Die Befristung „Probe bis 9.12.“ gilt damit nicht mehr; Skripte, die sie noch prüfen (`tests/release-unter-tage.sh --tag`: Probe-Tage 2026-12-03 bis 2026-12-09), sind nachzuziehen.
+**Urteil „Release JA“ erzeugt sofort einen Termin** (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`): Sobald ein Urteil „Release JA“ vorliegt (`~/halo-nacht/release-urteil.txt`, gesetzt von `tests/release-unter-tage.sh`), trägt neon ohne eigenen Auftrag sofort einen Termin in `termine.txt` ein: Wer neon, Text „Release unter Tage starten (tests/release-unter-tage.sh), Urteil JA <Uhrzeit>“, Zeit der nächste freie Start, spätestens 22:00. Absage nur durch den director, ausdrücklich und mit Grund.
 
 ## Volldampf: mehrere Releases je Tag, Zwischen-Release
 
@@ -112,13 +98,13 @@ des direktors im morgenbericht stehen damit ich es weiss“.
   `nein <Grund>`. Bei „ja“ entscheidet der Director endgültig nach den Kriterien unten, begründet in Bericht und
   Plan-Datei (Abweichung vom Wunsch mit Grund) und veröffentlicht nur über `tests/release-unter-tage.sh` (Ablauf
   Schritt für Schritt: `tests/tagesroutine-auftrag.md` „Release unter Tage“).
-- **Bedingungen unverändert, vom Skript erzwungen:** 09:00–22:00, höchstens ein Release am Tag zusätzlich zu dem der Nacht (Release unter Tage oder Tag-Release mit `--tag`, das Skript erzwingt es), nichts belegt
+- **Bedingungen unverändert, vom Skript erzwungen:** 09:00–22:00, höchstens ein Release am Tag (das Skript erzwingt es), nichts belegt
   (Runner.Worker, Testlauf, andere Sitzung, Ungespeichertes, Nachtlauf), lokale Commits über `origin/main` ohne
   Thunderbird-Änderung, README-Commit „What's new in x.y.z“, Notizdatei; dann `NUR_CI=1 ./release.sh` (Marke nur
   bei vollständig grüner CI samt Windows, keine eigenen Tests als Ersatz) und `./publish.sh`. Rot oder Marke fehlt:
   kein Release, Grund im Bericht, Eintrag „Tests: …“ (vorhanden oder neu).
-- **Tag-Release** (Fable 30.11.2026, Probe 3.–9.12.2026, seit 10.12.2026 dauerhaft): Das Release unter Tage und das Tag-Release (oben) schließen
-  sich aus: je Tag nur eines von beiden.
+- **Morgen-Release** (oben): gibt es nur nach einem Release der Nacht; das Release unter Tage nur nach einer Nacht ohne
+  Release. Beide schließen sich damit aus.
 
 ### Release am Tag: Kriterien
 

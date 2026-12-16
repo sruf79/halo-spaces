@@ -12,7 +12,7 @@
 # (Maintainer 8.12.2026 Punkt 5: „ohne die Grenze von 240 Minuten“); SPAR_ARBEIT_MAC_MIN_TAG wird nicht mehr gelesen.
 # Vorrang (die erste machbare Arbeit wird gestartet, dann neu geprüft, höchstens 6 je Aufruf):
 #   0 Zeilen „spar: …“ der Vorrang-Liste des directors (vorrang_spar in lauf-hilfen.zsh)
-#   1 Release: startet dieses Skript NIE (bleibt bei Tag-Release und Release unter Tage der Tagesroutine)
+#   1 Release: startet dieses Skript NIE (bleibt beim Nachtlauf samt Morgen-Release und beim Release unter Tage)
 #   2 voll     voller Lauf (ziel=alle) des Tageszweigs pruef/tagesroutine-<datum>, je Stand einmal, nur wenn Linux dort grün;
 #              danach (Termin „Sparmodus-Arbeit in den Lücken“, director 8.12.2026, Inhalt 1 und „Prüfzweige voll prüfen“)
 #              der aktuelle main (je Stand einmal, auch über Tage; nur wenn der letzte Push-Lauf auf main grün war) und die
@@ -38,7 +38,7 @@
 #              ~/halo-nacht/<datum>-aufraeumen-liste.txt (löscht nichts); je einmal am Tag
 # Mac mini (voll, windows, bilder, rundgang, messung) nur, wenn belegt_tag nichts meldet, kein Mac-/Windows-Lauf von test.yml
 # wartet, das Sperrfenster frei ist (mac_frei_bis in lauf-hilfen.zsh: gesperrt nur 00:40 bis Ende Nachtlauf, 09:00 bis 09:15,
-# an Probetagen 12:00 bis Ende Tag-Release, Sa ab 20:30; Maintainer 8.12.2026 Punkt 5) und das geschätzte Ende vor der Sperre
+# Sa ab 20:30; Maintainer 8.12.2026 Punkt 5; Sperre des Tag-Release entfallen 16.12.2026) und das geschätzte Ende vor der Sperre
 # und vor <bis> liegt (Ausnahme <bis>: Grund „nichts_passend“). Grenzen: höchstens 1 Start mit Mac mini je Stunde, 6 je Tag.
 # Kein Claude außer an_neon (Meldung roter bzw. gescheiterter Arbeit, gebündelt, höchstens 3 am Tag); nie aufs iPhone.
 # Dateien (~/halo-nacht): <datum>-sparmodus-arbeit.tsv (je Arbeit eine Zeile: HH:MM, Art, Ziel, Mac-Min., Status, Lauf, Text),

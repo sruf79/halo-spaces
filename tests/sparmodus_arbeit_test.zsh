@@ -103,9 +103,6 @@ neu 2026-12-10T18:00+01:00 trocken
 print -r -- "2026-12-10T17:30+01:00${TAB}neon${TAB}Probe 11, Mac bis 19:00${TAB}director${TAB}offen" > $T/n/termine.txt
 lauf $(u "2026-12-10 19:00")
 pruefe "Mac-Termin läuft (18:00): kein Mac, Grund „Mac reserviert“" '[[ $(arten) != *windows* ]] && grep -q "Mac reserviert 17:30 bis 19:00" $T/n/*-sparmodus-arbeit.* $T/n/tr.log'
-neu 2026-12-07T13:00+01:00 trocken
-lauf $(u "2026-12-07 14:00")
-pruefe "Probetag 13:00 (Tag-Release-Fenster): kein Mac, Flacker erlaubt" '[[ $(arten) == "flacker:trocken zweige:trocken aufraeumen:trocken " ]]'
 # Sperrfenster seit Maintainer 8.12.2026 Punkt 5: auch 21:00 bis 00:40 und vom Ende des Nachtlaufs bis 09:00
 neu 2026-12-10T21:05+01:00 trocken
 lauf $(u "2026-12-10 22:00")
@@ -312,9 +309,6 @@ d1_neu 2026-12-10T09:05+01:00 trocken
 : > $T/n/2026-12-10.log
 lauf $(u "2026-12-10 11:00")
 pruefe "D1: 09:05 (Sperre bis 09:15) → kein Rundgang" '[[ $(arten) != *rundgang* ]]'
-d1_neu 2026-12-10T12:30+01:00 trocken
-lauf $(u "2026-12-10 14:00")
-pruefe "D1: Tag-Release-Fenster 12:30 → kein Rundgang" '[[ $(arten) != *rundgang* ]]'
 
 # --- Bildvergleich mit den Vergleichsbildern des letzten Release (Termin „Sparmodus-Arbeit in den Lücken“, Inhalt 2) ---
 # Probeskript mit echten PNG (8 × 6): Mail-Bild mit einem geänderten Pixel bei FAKE_D1_AENDERN=1, Kalender-Bild immer gleich

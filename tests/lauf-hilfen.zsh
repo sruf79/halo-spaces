@@ -1265,7 +1265,7 @@ thunderbird_aktualisieren() {
 #      (HALO_WECKER_NEON_MIN bzw. neon_untaetig_min „-“), wartet der Anstoß, bis neon frei ist; ist der Zustand nicht
 #      erkennbar (Sitzung nicht gefunden), höchstens drei Anstöße im 5-Min.-Abstand, danach einmal Meldung an den director.
 #      Tagsüber (09:00–21:30) wartet er auch, solange ein Release läuft (release.sh, publish.sh, release-unter-tage.sh;
-#      HALO_WECKER_RELEASE); das Tag-Release-Fenster allein hält nicht zurück (10.12.2026). Der Anstoß sagt: nicht ausführbar →
+#      HALO_WECKER_RELEASE). Der Anstoß sagt: nicht ausführbar →
 #      Termin mit neuer Uhrzeit und Grund verschieben (termin_abhaken „entfällt verschoben auf …“ + termin_eintragen).
 #   B  director wecken um 09:40, 14:00, 20:30 (je einmal, nur in den 30 Minuten danach)
 #   S  Schweige-Wächter: ~/halo-nacht/release-urteil.txt „ja <ISO-Zeit>“ (release_urteil_setzen) und 2 Stunden danach
@@ -1396,8 +1396,7 @@ for zt, t in sorted(termine, key=lambda x: x[0]):
 #   Zustand unbekannt (Sitzung nicht gefunden, W_NEON_FEHLT=1 oder W_NEON_MIN „?“) → tippen, alle 5 Min. erneut, höchstens
 #   dreimal („anstoss-blind“); 5 Min. nach dem dritten noch offen → einmal an den director.
 # Ruhe nur tagsüber (09:00–21:30): solange tatsächlich ein Release läuft (release.sh/publish.sh/release-unter-tage.sh, W_RELEASE=1),
-# wartet der Anstoß und folgt beim ersten Lauf nach dessen Ende; das Tag-Release-Fenster allein hält nicht mehr zurück
-# (10.12.2026); um Mitternacht und nachts blockiert nichts.
+# wartet der Anstoß und folgt beim ersten Lauf nach dessen Ende; um Mitternacht und nachts blockiert nichts.
 def alle(art, k): return [s for s in stand + neu if len(s) >= 4 and s[1] == art and s[2] == k]
 def wann(s): return dt.datetime.fromisoformat(s[0] + "T" + s[3]).replace(tzinfo=W)
 nm = e.get("W_NEON_MIN", "-")
@@ -1451,7 +1450,7 @@ for zt, t in sorted(termine, key=lambda x: x[0]):
     else:
         aus.append(("log", "Kein Anstoß an %s (keine Sitzung): Termin %s seit über 15 Min. offen: %s" % (w, zt.strftime("%d.%m. %H:%M"), " ".join(t[2].split())[:80])))
 # B: director wecken
-for zeit_b, zweck in (("09:40", "Abgleich Übergabe und Tagesplan"), ("14:00", "Tag-Release und Zugesagtes passiert?"), ("20:30", "Abendstand und Übergabe")):
+for zeit_b, zweck in (("09:40", "Abgleich Übergabe und Tagesplan"), ("14:00", "Zugesagtes passiert?"), ("20:30", "Abendstand und Übergabe")):
     if 0 <= minute - hhmm(zeit_b) < 30 and not hat("director-wecken", zeit_b):
         vermerk("director-wecken", zeit_b)
         n = sum(1 for zt, t in termine if t[4] == "offen" and zt.strftime("%Y-%m-%d") == tag)
@@ -1498,11 +1497,10 @@ wecker_pruefen() {
   pause_aktiv wecker >/dev/null && return 0
   wlog=${HALO_WECKER_LOG:-$n/wecker.log}
   tag=$(python3 -I -c 'import os,datetime as d,zoneinfo as z;j=os.environ.get("HALO_JETZT");print((d.datetime.fromisoformat(j) if j else d.datetime.now(d.timezone.utc)).astimezone(z.ZoneInfo("Europe/Vienna")).strftime("%Y-%m-%d"))')
-  local trlog=$n/$tag-tagesroutine.log frei=${HALO_WECKER_MAC_FREI:-} rel=${HALO_WECKER_RELEASE:-} trende=0 rz=${HALO_WECKER_RELEASE_ZEIT:-}
-  if [[ -z $rel ]]; then   # Release, Tag-Release oder Release unter Tage läuft
+  local trlog=$n/$tag-tagesroutine.log frei=${HALO_WECKER_MAC_FREI:-} rel=${HALO_WECKER_RELEASE:-} rz=${HALO_WECKER_RELEASE_ZEIT:-}
+  if [[ -z $rel ]]; then   # Release oder Release unter Tage läuft
     rel=0; { pgrep -f "$BELEGT_RELEASE_MUSTER" || pgrep -f 'release-unter-tage\.sh' } >/dev/null && rel=1
   fi
-  [[ -e $n/$tag-tag-release.erg ]] || grep -qs -e 'Tag-Release: fällt heute aus' -e 'kein Tag-Release' $trlog && trende=1
   [[ -n $frei ]] || { BELEGT_OHNE_REPO=1 REPO=$repo belegt >/dev/null && frei=0 || frei=1 }
   [[ -n $rz ]] || rz=$(git -C $repo for-each-ref --sort=-creatordate --count=1 --format='%(creatordate:unix)' 'refs/tags/v*' 2>/dev/null)
   # Termine „sobald frei“ (auch „wenn Mac frei“/„wenn neon frei“; Termin 10.12.2026 Punkt 5): nur dann die bestehende Prüfung
@@ -1515,7 +1513,7 @@ wecker_pruefen() {
   [[ -n ${HALO_WECKER_NEON_MIN+x} ]] || sitzung_datei neon >/dev/null || nfehlt=1
   [[ -n ${HALO_WECKER_NEON_FEHLT:-} ]] && nfehlt=$HALO_WECKER_NEON_FEHLT
   W_NEON_FEHLT=$nfehlt W_STAND=${HALO_WECKER_STAND:-$n/wecker-stand.tsv} W_TERMINE=$(termine_datei) W_TR_LOG=$trlog W_NEON_MIN=$(neon_untaetig_min) \
-  W_RELEASE=$rel W_TR_ENDE=$trende W_MAC_FREI=$frei W_URTEIL=$n/release-urteil.txt W_RELEASE_ZEIT=$rz W_MAC_BELEGT=$mbelegt \
+  W_RELEASE=$rel W_MAC_FREI=$frei W_URTEIL=$n/release-urteil.txt W_RELEASE_ZEIT=$rz W_MAC_BELEGT=$mbelegt \
     python3 -X utf8 -I -c $WECKER_PY 2>>$wlog | while IFS=$'\t' read -r ziel text; do
     text=${text//$'\x1f'/$'\n'}
     if [[ $ziel == log ]]; then print -r -- "$(zeit) $text" >> $wlog; continue; fi
@@ -1545,9 +1543,9 @@ wecker_pruefen() {
 # Sperrfenster für Arbeit mit dem Mac mini (Sparmodus-Arbeit, Entwurf orga 2.12.2026 Teil 2; Listen und reine Linux-Läufe
 # sind frei). Seit Maintainer 8.12.2026 Punkt 5 („läuft immer, wenn der Mac mini frei ist, auch vom Ende des Nachtlaufs bis
 # 09:00 und von 22:00 bis 00:40“, ENTSCHEIDUNGEN.md): gesperrt nur 00:40 bis zum Ende des Nachtlaufs (VM-Kaltstart 00:45,
-# Nachtlauf 01:30; Ende = Protokoll <datum>.log da und lauf.lock ohne lebenden Prozess, frühestens 01:30), 09:00 bis 09:15
-# (Beginn Tagesroutine, Übernahme-Wächter) und ab 3.12.2026 des Tag-Release (seit 10.12. dauerhaft täglich) 12:00 bis zu dessen Ende
-# (Ergebnisdatei bzw. „fällt heute aus“, spätestens 16:00). Morgens Ende spätestens 09:00, abends 00:40 des Folgetags;
+# Nachtlauf 01:30; Ende = Protokoll <datum>.log da und lauf.lock ohne lebenden Prozess, frühestens 01:30) und 09:00 bis 09:15
+# (Beginn Tagesroutine, Übernahme-Wächter). Die Sperre des Tag-Release 12:00 bis 16:00 ist entfallen (Morgen-Release statt
+# Tag-Release, Maintainer 16.12.2026 „ja“ auf Fable R2). Morgens Ende spätestens 09:00, abends 00:40 des Folgetags;
 # Sa kein Start ab 20:30, Ende 22:00 (Design-Rundgang 22:15 bis So 00:30).
 # Mac-Termine (Maintainer 11.12.2026 „ok“ über director, Termin 10.12. Punkt 8; Anlass Probe 11 am 11.12. durch einen selbst
 # gestarteten Vollauf verdrängt): ein offener Termin in termine.txt (HALO_TERMINE, sonst <Nacht-Ordner>/termine.txt), dessen Text
@@ -1556,22 +1554,21 @@ wecker_pruefen() {
 # Sparmodus-Arbeit und Sparmodus-Lücke lehnen damit jeden Lauf ab, dessen geschätztes Ende in den Termin hineinreicht.
 #   mac_frei_bis <Unix-Sek.> [<Nacht-Ordner>]  → „frei <letzter Start Unix> <Ende spätestens Unix>“ (0) oder „gesperrt <Grund>“ (1)
 mac_frei_bis() {
-  local n=${2:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} tag trende=0 nacht=0
+  local n=${2:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} tag nacht=0
   tag=$(date -r $1 +%F)
-  [[ -e $n/$tag-tag-release.erg ]] || grep -qs -e 'Tag-Release: fällt heute aus' -e 'kein Tag-Release' $n/$tag-tagesroutine.log && trende=1
   [[ -e $n/$tag.log ]] && ! { [[ -e $n/lauf.lock ]] && kill -0 $(<$n/lauf.lock) 2>/dev/null } && nacht=1
   python3 -I -c '
 import sys, datetime as dt
 from zoneinfo import ZoneInfo
 W = ZoneInfo("Europe/Vienna")
-j = dt.datetime.fromtimestamp(int(sys.argv[1]), W); trende = sys.argv[2] == "1"; nacht = sys.argv[3] == "1"
-tag = j.strftime("%Y-%m-%d"); sa = j.isoweekday() == 6
+j = dt.datetime.fromtimestamp(int(sys.argv[1]), W); nacht = sys.argv[2] == "1"
+sa = j.isoweekday() == 6
 def u(h, m, tage=0): return int((j.replace(hour=h, minute=m, second=0, microsecond=0) + dt.timedelta(days=tage)).timestamp())
-t = int(sys.argv[1]); probe = tag >= "2026-12-03"
+t = int(sys.argv[1])
 def reservierungen():
     import re
     r = []
-    try: zeilen = open(sys.argv[4], encoding="utf-8").read().splitlines()
+    try: zeilen = open(sys.argv[3], encoding="utf-8").read().splitlines()
     except OSError: return r
     for z in zeilen:
         f = z.split("\t")
@@ -1597,12 +1594,9 @@ if t < u(9, 0):
     frei(u(9, 0), u(9, 0))
 if t < u(9, 15): print("gesperrt 09:00 bis 09:15 (Beginn Tagesroutine, Übernahme)"); sys.exit(1)
 letzter, ende = (u(20, 30), u(22, 0)) if sa else (u(0, 40, 1), u(0, 40, 1))
-if probe and not trende:
-    if u(12, 0) <= t < u(16, 0): print("gesperrt Tag-Release-Fenster (12:00 bis Ende Tag-Release, spätestens 16:00)"); sys.exit(1)
-    if t < u(12, 0): letzter, ende = u(12, 0), u(12, 0)
 if t >= letzter: print("gesperrt kein Start ab 20:30 am Samstag (Design-Rundgang)"); sys.exit(1)
 frei(letzter, ende)
-' $1 $trende $nacht ${HALO_TERMINE:-$n/termine.txt}
+' $1 $nacht ${HALO_TERMINE:-$n/termine.txt}
 }
 # Vorrang-Liste des directors für die Tagesroutine (Fable 1.12. U3, Maintainer „alle ja“; Entwurf orga Teil 3: eine Datei,
 # ein Format): ~/halo-nacht/vorrang.txt (HALO_VORRANG), „#“ Kommentar, je Zeile entweder

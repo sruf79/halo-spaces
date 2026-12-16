@@ -83,7 +83,7 @@ export HALO_LAUF=tagesroutine
 #   Bericht „## Sparmodus-Arbeit“ aus ~/halo-nacht/<datum>-sparmodus-arbeit.md. Standard SPAR_ARBEIT=aus.
 #   Vorrang-Liste des directors (~/halo-nacht/vorrang.txt, vorrang_eintraege in lauf-hilfen.zsh): geht seit 16.12.2026 nicht
 #   mehr in die Plan-Runde (Auswahlregel in AGENTS.md, Maintainer 16.12.2026); Zeilen „spar: …“ liest die Sparmodus-Arbeit,
-#   die Kandidatenliste des Sparmodus (tests/spar-aufwand.zsh) bleibt unverändert.
+#   auch nicht mehr in die Kandidatenliste des Sparmodus (tests/spar-aufwand.zsh wählt nach derselben Auswahlregel).
 # Auswahl der Plan-Runde: allein die Auswahlregel in AGENTS.md „Aufgabenliste“ (Maintainer 16.12.2026). Häufung
 #   (tests/haeufung.py, vor jeder Plan-Runde, ~/halo-nacht/<datum>-haeufung.md mit Belegung und Alter) ist nur Hinweis.
 # Tageslimit MAX_COMMITS_TAG zählt nur Commits dieses Laufs: Autorzeit innerhalb einer eigenen Claude-Runde
@@ -1452,7 +1452,7 @@ spar_runde() {   # [<Belegt-Grund> → ohne Mac]
     jetzt_text="JETZT: Sparmodus-Runde ohne Mac (Abschnitt „Sparmodus-Runde ohne Mac“ des Auftrags; Stufe 2). Mac mini belegt: $om. Modell dieser Runde: $E[SPAR_MODELL]. $SZ.
 Arbeitsordner dieser Runde: $WT (Zweig $PRUEF), nicht der Arbeitsordner der Tagesroutine. Kein lokaler Testlauf (kein halo_test.py, kein Thunderbird, nicht auf mac-frei.zsh warten); prüfen nur mit Prüfungen ohne Thunderbird (tests/logik, *_test.zsh) und statisch, den Rest prüft die Linux-CI des Zweigs; Übernahme nach $OM_ZWEIG → Tageszweig macht das Skript erst bei freiem Mac und ohne laufendes Release."
   else
-    jetzt_text="JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; Kandidaten: Vorrang-Liste des directors, dann Aufwandsauswahl; jeden prüfen, ob er erledigt werden kann, auch Reste großer Einträge). $SZ.$(om_offen_zeile)"
+    jetzt_text="JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; Kandidaten: Auswahlregel aus AGENTS.md, nur Sonnet und Aufwand ≤ Grenze; jeden prüfen, ob er erledigt werden kann, auch Reste großer Einträge). $SZ.$(om_offen_zeile)"
   fi
   runde $E[SPAR_MODELL] "$(kopf)
 

@@ -247,16 +247,14 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   sofort und in zukunft.“; ergänzt: auch Reste großer Einträge). Bei einem Eintrag mit „Rest: …“ (Hinweis „Rest eines
   größeren Eintrags“ in der Kandidatenliste) prüfst du nur den Rest gegen die Bedingungen 1 bis 5, nicht den ganzen
   ursprünglichen Eintrag; „Teil eines großen Eintrags“ ist kein Ausschlussgrund.
-- Kandidaten sind zuerst die Einträge, die der director für den Sparmodus vorsortiert hat: die Board-Zeilen der
-  Vorrang-Liste (~/halo-nacht/vorrang.txt, ohne „spar:“-Zeilen), in ihrer Reihenfolge, nur „Todo“, ohne
-  „Wartet auf OK“, ohne Heute-schon-bearbeitete. Steht keine Board-Zeile darin, gelten die Kandidaten der Aufwandsauswahl
-  (unten); „nichts_passend keine Vorsortierung“ nur, wenn auch die Kandidatenliste des Skripts leer ist. Zusätzlich (Maintainer 11.12.2026, Aufwandszeile): `zsh tests/spar-aufwand.zsh waehlen`
-  liefert nach den Vorrang-Zeilen offene App-Einträge im Status Todo mit „Aufwand: <n> · Modell: Sonnet“ und
-  n ≤ `SPAR_MAX_AUFWAND` (tagesroutine.conf, Start 4; keine feste Tagesgrenze, es zählt nur die Kostenprüfung der Tagesroutine); auch sie sind Kandidaten
-  (nach der Vorrang-Liste, in der Reihenfolge der Ausgabe). Gruppen der Häufung (Maintainer 13.12.2026 über director,
-  ENTSCHEIDUNGEN.md): `waehlen` stellt eine ganze Gruppe im selben Bereich, die in die Grenzen passt, am Stück nach vorn und
-  hält Mitglieder einer Teilgruppe beieinander; zu Beginn der Runde einmal `zsh tests/spar-aufwand.zsh gruppen-notiz` (setzt
-  an zu große Mitglieder die Notiz „Rest der Gruppe <…> für Nachtlauf/Opus“); die Kandidatenmenge wird dadurch nie kleiner.
+- Kandidaten wählt die eine Auswahlregel in AGENTS.md „Aufgabenliste“ (Maintainer 16.12.2026 über director), im Sparmodus
+  nur eingeschränkt auf Modell Sonnet, Aufwand ≤ `SPAR_MAX_AUFWAND` und die Kostenprüfung: `zsh tests/spar-aufwand.zsh waehlen`
+  liefert offene App-Einträge im Status „In Progress“ oder „Todo“ mit „Aufwand: <n> · Modell: Sonnet“ und
+  n ≤ `SPAR_MAX_AUFWAND` (tagesroutine.conf, Start 4; keine feste Tagesgrenze, es zählt nur die Kostenprüfung der
+  Tagesroutine), ohne „Wartet auf OK“, ohne Heute-schon-bearbeitete; Reihenfolge: Gruppen (Bereich = Titelanfang) mit einem
+  Eintrag „In Progress“ vor Todo-Gruppen, jede Gruppe am Stück, darin „In Progress“ vor Todo. Die Vorrang-Liste
+  (~/halo-nacht/vorrang.txt) und die Gruppen der Häufung sortieren nicht mehr; „nichts_passend keine Vorsortierung“ nur,
+  wenn die Kandidatenliste des Skripts leer ist.
   Flackern (RAS_o, Maintainer 14.12.2026): Einträge „Tests: …“ zu Prüfungen, die in 7 Tagen in mindestens 5 Läufen nur durch
   die Wiederholung grün wurden (`tests/flacker-zaehlen.py`; in der Plan-Runde die Zeile „Flacker (Skript)“, im Sparmodus
   filtert `waehlen` selbst), sind Testzeit-Einträge: zugelassen trotz „nur App“, in der Plan-Runde nach Regel 0, im Sparmodus
@@ -287,7 +285,7 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   wenn `zsh tests/mac-frei.zsh` „frei“ meldet; Regel 1) und „Design-Umbau“ bzw. „Design“ bei einem Eintrag mit festem Soll
   und „Modell: Sonnet“ (Bedingung 5). Am 14.12. 12:55 und 15:32 wurden Kandidaten mit genau diesen Gründen verworfen. Die
   Spalte „Hinweis“ der Kandidatenliste nennt solche Fälle; ausschließen darf nur eine der Bedingungen 1 bis 5.
-- Alle Kandidaten (Vorrang-Liste, dann Ausgabe von `waehlen`, bis 20) der Reihe nach prüfen, bis einer machbar ist;
+- Alle Kandidaten (Ausgabe von `waehlen`, bis 20) der Reihe nach prüfen, bis einer machbar ist;
   „nichts_passend“ nur, wenn jeder Kandidat geprüft und verworfen ist (Maintainer 12.12.2026, ENTSCHEIDUNGEN.md).
   Die Liste hat das Skript schon gebildet (`zsh tests/spar-aufwand.zsh kandidaten`, Datei im JETZT-Kopf, Spalten
   Kennung, Hinweis, Titel); sie ist verbindlich. Bei „nichts_passend“ stehen in der Ergebnisdatei nach Zeile 1 (bzw. 2) für JEDEN

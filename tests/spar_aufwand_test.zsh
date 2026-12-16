@@ -8,7 +8,7 @@ cat > $T/board.sh <<'S'
 #!/bin/zsh
 print -r -- "$*" >> ${0:h}/aufrufe
 S
-export HALO_SPAR_BOARD_SH=$T/board.sh HALO_SPAR_BOARD=$T/b.json HALO_VORRANG=$T/vorrang.txt HALO_TAGESROUTINE_CONF=$T/leer.conf HALO_SPAR_HAEUFUNG=$T/keine-haeufung.tsv HALO_FLACKERN_LOG=$T/kein-flackern.log   # (nie die echte Häufung oder das echte flackern.log)
+export HALO_SPAR_BOARD_SH=$T/board.sh HALO_SPAR_BOARD=$T/b.json HALO_TAGESROUTINE_CONF=$T/leer.conf HALO_FLACKERN_LOG=$T/kein-flackern.log   # (nie das echte flackern.log)
 unset SPAR_MAX_AUFWAND; : > $T/leer.conf
 e() { print -r -- "{\"id\":\"$1\",\"typ\":\"$2\",\"status\":\"$3\",\"title\":\"$4\",\"body\":\"$5\"}" }
 Z() { print -r -- "Text\\nAufwand: $1\\nRest" }
@@ -28,17 +28,13 @@ Z() { print -r -- "Text\\nAufwand: $1\\nRest" }
   e PVTI_gs Bug Todo "Mail: gescheitert" "Text\\nAufwand: 1 · Modell: Sonnet\\nSparmodus-Automatik: gescheitert"
   print ']}' } > $T/b.json
 ids() { zsh $S waehlen ${1:-20} | cut -f1 | paste -sd' ' - }
-: > $T/vorrang.txt
-pruefe "Standardgrenze 4: nur Aufwand ≤ 4, Sonnet, Todo, App, Zeile gültig, ohne Vermerk (Fehler vor Funktionen, Bereichsfolge)" '[[ "$(ids)" == "PVTI_a4 PVTI_b2 PVTI_a3 PVTI_a1" ]]'
+pruefe "Standardgrenze 4: nur Aufwand ≤ 4, Sonnet, Todo, App, Zeile gültig, ohne Vermerk (Bereichsfolge)" '[[ "$(ids)" == "PVTI_a3 PVTI_a4 PVTI_b2 PVTI_a1" ]]'
 pruefe "Grenzfall 4 aufgenommen, 5 nicht" '[[ "$(ids)" == *PVTI_a4* && "$(ids)" != *PVTI_a5* ]]'
-pruefe "Grenze 3 (Umgebung): Aufwand 4 fällt weg" '[[ "$(SPAR_MAX_AUFWAND=3 ids)" == "PVTI_b2 PVTI_a3 PVTI_a1" ]]'
+pruefe "Grenze 3 (Umgebung): Aufwand 4 fällt weg" '[[ "$(SPAR_MAX_AUFWAND=3 ids)" == "PVTI_a3 PVTI_b2 PVTI_a1" ]]'
 print 'SPAR_MAX_AUFWAND=5' > $T/k.conf
 pruefe "Grenze aus tagesroutine.conf (5): Aufwand 5 kommt dazu" '[[ "$(HALO_TAGESROUTINE_CONF=$T/k.conf ids)" == *PVTI_a5* ]]'
-pruefe "Grenze 10 nimmt alles mit gültiger Zeile und Sonnet (kein Opus, keine 0, kein klein, kein Vermerk)" '[[ "$(SPAR_MAX_AUFWAND=10 ids 20)" == "PVTI_a4 PVTI_b2 PVTI_a3 PVTI_a5 PVTI_a1" ]]'
-pruefe "Höchstens <Anzahl>" '[[ "$(ids 2)" == "PVTI_a4 PVTI_b2" ]]'
-print "PVTI_a1 Chat: eins\n# Kommentar\nspar: x" > $T/vorrang.txt
-pruefe "Vorrang-Liste zuerst, auch vor Fehlern" '[[ "$(ids)" == "PVTI_a1 PVTI_a4 PVTI_b2 PVTI_a3" ]]'
-pruefe "Vorrang-Eintrag über der Grenze wird trotzdem nicht genommen" '[[ "$(print PVTI_a5 > $T/vorrang.txt; ids)" != PVTI_a5* ]]'
+pruefe "Grenze 10 nimmt alles mit gültiger Zeile und Sonnet (kein Opus, keine 0, kein klein, kein Vermerk)" '[[ "$(SPAR_MAX_AUFWAND=10 ids 20)" == "PVTI_a3 PVTI_a4 PVTI_b2 PVTI_a5 PVTI_a1" ]]'
+pruefe "Höchstens <Anzahl>" '[[ "$(ids 2)" == "PVTI_a3 PVTI_a4" ]]'
 pruefe "Zeile mit „· wartet auf <Kennung>“ wird auch bei Grenze 10 nie gewählt" '[[ "$(SPAR_MAX_AUFWAND=10 ids 20)" != *PVTI_wa* ]]'
 print -r -- "{\"items\":[$(e PVTI_w3 Bug Todo "Mail: warte drei" "$(Z '3 · Modell: Sonnet · wartet auf I6FHI')")]}" > $T/w.json
 : > $T/aufrufe
@@ -54,7 +50,7 @@ nein=("Tests: x" "Betrieb: x" "Ablauf: x" "Doku: x" "Store: x" "Store und Manife
 pruefe "alle App-Anfänge (${#app}) werden gewählt" '[[ "$(HALO_SPAR_BOARD=$T/app.json SPAR_MAX_AUFWAND=10 zsh $S waehlen 100 | grep -c "PVTI_app")" == ${#app} ]]'
 pruefe "Tests, Betrieb, Ablauf, Doku, Store, Werbung, Release, Logo (Store), Organigramm, Sparmodus, Rundgang, Designvorgaben, VM und Fremdanfänge (${#nein}) nie" '[[ "$(HALO_SPAR_BOARD=$T/app.json SPAR_MAX_AUFWAND=10 zsh $S waehlen 100 | grep -c "PVTI_nein")" == 0 ]]'
 # Hochstufung
-: > $T/vorrang.txt; : > $T/aufrufe
+: > $T/aufrufe
 pruefe "hochstufen: Aufwand 3 → 5 über text, Notiz mit Vermerk" 'zsh $S hochstufen PVTI_a3 && grep -q "^text PVTI_a3 " $T/aufrufe && grep -q "^Aufwand: 5 · Modell: Sonnet" $T/aufrufe && ! grep -q "^Aufwand: 3" $T/aufrufe && grep -q "^notiz PVTI_a3 Sparmodus-Automatik: gescheitert" $T/aufrufe'
 : > $T/aufrufe; print -r -- "{\"items\":[$(e PVTI_h9 Bug Todo "Mail: neun" "$(Z '9 · Modell: Sonnet')")]}" > $T/h.json
 pruefe "hochstufen: höchstens 10" 'HALO_SPAR_BOARD=$T/h.json zsh $S hochstufen PVTI_h9 && grep -q "Aufwand: 10 · Modell: Sonnet" $T/aufrufe'
@@ -68,8 +64,7 @@ pruefe "nach Hochstufung mit Vermerk auch bei Grenze 10 nicht mehr gewählt" '[[
   e PVTI_d5 Feature Todo "Mail: Absenderbild: Rand schärfer" "$(Z '4 · Modell: Opus')"; print ']}' } > $T/d.json
 pruefe "Design-Eintrag (Absenderbild) mit Modell Sonnet wird gewählt" '[[ "$(HALO_SPAR_BOARD=$T/d.json ids)" == "PVTI_d4" ]]'
 pruefe "Gegenprobe: gleicher Eintrag mit Modell Opus wird nicht gewählt" '[[ "$(HALO_SPAR_BOARD=$T/d.json ids)" != *PVTI_d5* ]]'
-# Gruppen der Häufung (Maintainer 13.12.2026 über director): ganze Gruppe am Stück, Teilgruppe zusammen mit Notiz, sonst wie bisher
-: > $T/vorrang.txt
+# Auswahlregel (AGENTS.md „Aufgabenliste“, Maintainer 16.12.2026): Gruppe mit „In Progress“ zuerst, Gruppen nach Bereich am Stück
 { print '{"items":['
   e PVTI_ga1 Feature Todo "Mail: Gruppe a1" "$(Z '3 · Modell: Sonnet')"; print ,
   e PVTI_ga2 Feature Todo "Mail: Gruppe a2" "$(Z '2 · Modell: Sonnet')"; print ,
@@ -82,30 +77,9 @@ pruefe "Gegenprobe: gleicher Eintrag mit Modell Opus wird nicht gewählt" '[[ "$
   e PVTI_gy1 Feature Todo "Adressbuch: quer y1" "$(Z '2 · Modell: Sonnet')"; print ,
   e PVTI_gy2 Feature Todo "Chat: quer y2" "$(Z '2 · Modell: Sonnet')"
   print ']}' } > $T/g.json
-H=$T/haeufung.tsv
-printf '# art\tgruppe\tzahl\n' > $H
-printf 'gruppe\tG1\t2\t0.5\t1\tPVTI_ga1,PVTI_ga2\tx\n' >> $H
-printf 'gruppe\tG2\t3\t1\t1\tPVTI_gc1,PVTI_gc2,PVTI_gc3\tx\n' >> $H
-printf 'gruppe\tG3\t2\t0.5\t1\tPVTI_gy1,PVTI_gy2\tx\n' >> $H
-gids() { HALO_SPAR_BOARD=$T/g.json HALO_SPAR_HAEUFUNG=${H1:-$H} zsh $S waehlen 20 | cut -f1 | paste -sd' ' - }
-alle="PVTI_ga1 PVTI_ga2 PVTI_gb1 PVTI_gc1 PVTI_gc2 PVTI_gx1 PVTI_gy1 PVTI_gy2"
-pruefe "ohne Häufung: Reihenfolge wie bisher (Bereich, Titel)" '[[ "$(H1=$T/fehlt.tsv gids)" == "PVTI_gb1 PVTI_ga1 PVTI_ga2 PVTI_gc1 PVTI_gc2 PVTI_gy1 PVTI_gx1 PVTI_gy2" ]]'
-pruefe "ganze Gruppe im selben Bereich (G1) steht am Stück vor dem Einzel-Fehler, danach unverändert" '[[ "$(gids)" == PVTI_ga1\ PVTI_ga2\ * ]]'
-pruefe "Gegenprobe Teilgruppe: G2 (ein Mitglied zu groß) nimmt c1 und c2 trotzdem, nebeneinander" '[[ "$(gids)" == *"PVTI_gc1 PVTI_gc2"* && "$(gids)" != *PVTI_gc3* ]]'
-pruefe "Gruppe über zwei Bereiche (G3) zählt nicht als ganze Gruppe, Mitglieder bleiben Kandidaten" '[[ "$(gids)" == *PVTI_gy1* && "$(gids)" == *PVTI_gy2* ]]'
-pruefe "nie weniger als ohne Häufung: gleiche Menge mit und ohne Häufung" '[[ "$(gids | tr " " "\n" | sort | paste -sd" " -)" == "$(H1=$T/fehlt.tsv gids | tr " " "\n" | sort | paste -sd" " -)" ]]'
-pruefe "Menge der Kandidaten ist genau die erwartete (8 Einträge)" '[[ "$(gids | tr " " "\n" | sort | paste -sd" " -)" == "$(print -r -- $alle | tr " " "\n" | sort | paste -sd" " -)" ]]'
-pruefe "keine Häufungsdatei: gleiche Ausgabe wie ohne (kein Fehler)" '[[ "$(H1=$T/fehlt.tsv gids)" == "$(H1=/dev/null gids)" ]]'
-# Notizen
-pruefe "gruppen-notiz --trocken: nur das zu große Todo-Mitglied (c3) von G2, nicht c1/c2, nicht G1" 'o=$(HALO_SPAR_BOARD=$T/g.json HALO_SPAR_HAEUFUNG=$H zsh $S gruppen-notiz --trocken); [[ $(print -r -- "$o" | wc -l | tr -d " ") == 1 && "$o" == PVTI_gc3$'"'"'\t'"'"'"Rest der Gruppe G2 (I_gc1, I_gc2, I_gc3) für Nachtlauf/Opus"* ]]'
-: > $T/aufrufe
-pruefe "gruppen-notiz schreibt über board.sh notiz an c3" 'HALO_SPAR_BOARD=$T/g.json HALO_SPAR_HAEUFUNG=$H zsh $S gruppen-notiz >/dev/null && [[ $(wc -l < $T/aufrufe | tr -d " ") == 1 ]] && grep -q "^notiz PVTI_gc3 Rest der Gruppe G2 " $T/aufrufe'
-print -r -- "$(jq -c '(.items[] | select(.id == "PVTI_gc3") | .body) += "\nRest der Gruppe G2 (schon)"' $T/g.json)" > $T/g2.json
-: > $T/aufrufe
-pruefe "Gegenprobe: schon vermerkter Rest bekommt keine zweite Notiz" 'HALO_SPAR_BOARD=$T/g2.json HALO_SPAR_HAEUFUNG=$H zsh $S gruppen-notiz >/dev/null; [[ ! -s $T/aufrufe ]]'
-pruefe "ohne Häufung keine Notiz" '[[ -z "$(HALO_SPAR_BOARD=$T/g.json HALO_SPAR_HAEUFUNG=$T/fehlt.tsv zsh $S gruppen-notiz --trocken)" ]]'
-printf 'gruppe\tG9\t2\t0.5\t1\tPVTI_gd1,PVTI_gc3\tx\n' > $T/h9.tsv
-pruefe "Gegenprobe: Gruppe, aus der nichts passt, nimmt der Sparmodus nicht (keine Notiz); gx1 bleibt Einzelkandidat" '[[ -z "$(HALO_SPAR_BOARD=$T/g.json HALO_SPAR_HAEUFUNG=$T/h9.tsv zsh $S gruppen-notiz --trocken)" ]] && [[ "$(H1=$T/h9.tsv gids)" == *PVTI_gx1* ]]'
+gids() { HALO_SPAR_BOARD=$T/g.json zsh $S waehlen 20 | cut -f1 | paste -sd' ' - }
+pruefe "Auswahlregel: Gruppe mit In Progress (Kalender) zuerst, darin In Progress vor Todo, dann Bereichsfolge, Gruppen am Stück" '[[ "$(gids)" == "PVTI_gd1 PVTI_gc1 PVTI_gc2 PVTI_gb1 PVTI_ga1 PVTI_ga2 PVTI_gy1 PVTI_gx1 PVTI_gy2" ]]'
+
 # Wortlaut der Regel im Auftrag: Sparmodus Punkt 5 erlaubt Design mit Sonnet, die alte Sperre ist weg
 A=$HIER/tagesroutine-auftrag.md
 pruefe "Auftrag: Sparmodus Punkt 5 erlaubt Design-Eintrag mit festem Soll und Modell Sonnet" 'grep -q "Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt" $A'
@@ -121,16 +95,15 @@ pruefe "Gegenprobe: die alte Sperre „kein Design-Eintrag (der Designer braucht
   e PVTI_kh1 Bug Todo "Mail: heute schon" "$(Z '1 · Modell: Sonnet')"; print ,
   e PVTI_ko1 Feature Todo "Design: nur Opus" "Soll: x\\n$(Z '3 · Modell: Opus')"
   print ']}' } > $T/k.json
-print -rl -- "PVTI_kv1 Menü View (festes Soll 1–4)" "PVTI_kv2 schon fertig" "PVTI_kvo Fenster vorsortiert" "# Kommentar" "spar: windows pruef/x" > $T/kv.txt
 print -r -- "PVTI_kh1	erledigt abc" > $T/heute.txt
-kand() { HALO_SPAR_BOARD=$T/k.json HALO_VORRANG=$T/kv.txt zsh $S kandidaten $T/heute.txt }
+kand() { HALO_SPAR_BOARD=$T/k.json zsh $S kandidaten $T/heute.txt }
 kids() { kand | cut -f1 | paste -sd' ' - }
-pruefe "kandidaten: Vorrang (nur Todo) zuerst, dann waehlen, ohne Doppelte und ohne heute Bearbeitete" '[[ "$(kids)" == "PVTI_kv1 PVTI_kvo PVTI_km1 PVTI_kn1 PVTI_kd1" ]]'
+pruefe "kandidaten: Reihenfolge von waehlen, ohne heute Bearbeitete" '[[ "$(kids)" == "PVTI_kn1 PVTI_kd1 PVTI_km1 PVTI_kv1" ]]'
 pruefe "kandidaten (c): Design-Eintrag mit „Soll:“-Zeile ist Kandidat, Hinweis Bedingung 5" '[[ "$(kand)" == *"PVTI_kd1	Design mit festem Soll: zulässig (Bedingung 5)	Design: Griff Variante A"* ]]'
 pruefe "kandidaten (c): Eintrag mit Mac-Messung ist Kandidat, Hinweis „wenn der Mac frei ist“" '[[ "$(kand)" == *"PVTI_km1	Mac-Messung: zulässig, wenn der Mac frei ist (mac-frei.zsh)	Fenster: Ausblenden am Mac"* ]]'
 pruefe "kandidaten: Hinweis „-“, wenn nichts davon zutrifft" '[[ "$(kand)" == *"PVTI_kn1	-	Kalender: normal"* ]]'
-pruefe "Gegenprobe: Design mit Modell Opus (nicht vorsortiert), Done und heute Bearbeitetes sind keine Kandidaten" '[[ "$(kids)" != *PVTI_ko1* && "$(kids)" != *PVTI_kv2* && "$(kids)" != *PVTI_kh1* ]]'
-pruefe "Board nicht lesbar: Exitcode 1, keine Ausgabe" 'print kaputt > $T/kaputt.json; ! HALO_SPAR_BOARD=$T/kaputt.json HALO_VORRANG=$T/kv.txt zsh $S kandidaten $T/heute.txt && [[ -z "$(HALO_SPAR_BOARD=$T/kaputt.json zsh $S kandidaten 2>/dev/null)" ]]'
+pruefe "Gegenprobe: Design mit Modell Opus, Eintrag mit Opus, Done und heute Bearbeitetes sind keine Kandidaten" '[[ "$(kids)" != *PVTI_ko1* && "$(kids)" != *PVTI_kvo* && "$(kids)" != *PVTI_kv2* && "$(kids)" != *PVTI_kh1* ]]'
+pruefe "Board nicht lesbar: Exitcode 1, keine Ausgabe" 'print kaputt > $T/kaputt.json; ! HALO_SPAR_BOARD=$T/kaputt.json zsh $S kandidaten $T/heute.txt && [[ -z "$(HALO_SPAR_BOARD=$T/kaputt.json zsh $S kandidaten 2>/dev/null)" ]]'
 pruefe "Auftrag (c): „braucht Mac-Messung“ und „Design-Umbau“ mit festem Soll sind keine Ausschlussgründe" 'grep -q "Keine Ausschlussgründe nach diesen Bedingungen" $A && grep -q "„braucht Mac-Messung“ (Messen am Mac ist erlaubt" $A && grep -q "„Design-Umbau“ bzw. „Design“ bei einem Eintrag mit festem Soll" $A'
 # Testzeit-Einträge zu oft flackernden Prüfungen (RAS_o, Maintainer 14.12.2026): „Tests: …“ mit dem Namen einer Prüfung, die in
 # den letzten 7 Tagen in mindestens 5 Läufen nur durch Wiederholung grün wurde, ist Kandidat, jeder andere Tests-Eintrag nicht

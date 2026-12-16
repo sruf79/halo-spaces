@@ -51,8 +51,8 @@
 # - Fragen an den Maintainer in Antworten werden vor dem Leeren nach ~/halo-nacht/<Name>-offene-fragen.md gesichert
 #   (fragen_sichern, Sichern gescheitert = nicht leeren);
 # - keine frisch (unter 24 h) angenommenen Aufträge ohne Stand (neon-stand.md,
-#   board-stand.md); keine heute fälligen Punkte in der Merkliste der übrigen
-#   Sitzungen (offen.md, stand.md, github-komm-stand.md, Gedächtnis-Datei);
+#   board-stand.md); die Merkliste der übrigen Sitzungen (offen.md, stand.md, github-komm-stand.md,
+#   Gedächtnis-Datei) hält das Leeren nicht mehr auf, die Dateien überleben /clear (Maintainer 16.12.2026 „ja“);
 # - höchstens einmal je Tag und Sitzung (Marke ~/halo-nacht/leeren-<Name>.heute);
 # - Pause über ~/halo-nacht/pausen.txt (Routine „sitzungen-leeren“) und je Sitzung
 #   über ~/halo-nacht/sitzungen-leeren-pausen.txt (nach einem Fehler).
@@ -361,43 +361,6 @@ except OSError as e:
 ' $datei "$(zeit)" 2>&1) || { print -r -- "${fehl:-Sichern der offenen Fragen gescheitert}"; return }
 }
 
-# Merkliste der übrigen Sitzungen (Fable 1.12.2026 B3 und Bedingung 7, Maintainer 1.12.2026 „7. ja“: jede Sitzung
-# führt offene Zusagen im Abschnitt „Offen“): eine Zeile mit dem heutigen Datum (z. B. „4.12.“) ohne „erledigt“,
-# „entfällt“ oder „Stand“ hält auf. Gelesen werden offen.md (ganz) und stand.md (Abschnitt „Offen“) im Ordner der
-# Sitzung, github-komm-stand.md (comms, Abschnitt „Offen“) und ~/halo-nacht/<Name>-gedaechtnis.md (Abschnitt „Offen“).
-merkliste_grund() {   # <Name> <Tag JJJJ-MM-TT>
-  local ordner datei dateien=()
-  case $1 in
-    (director) ordner=${HALO_DIRECTOR_DIR:-$HOME/halo-director} ;;
-    (orga) ordner=${HALO_ORGA_DIR:-$HOME/halo-orga} ;;
-    (inspector) ordner=${HALO_INSPECTOR_DIR:-$HOME/halo-inspector} ;;
-    (designer) ordner=${HALO_DESIGNER_DIR:-$HOME/halo-designer} ;;
-    (comms) ordner=${HALO_GITHUB_DIR:-$HOME/halo-github}; dateien+=($AUFGABEN/github-komm-stand.md) ;;
-    (*) return ;;
-  esac
-  dateien+=($ordner/offen.md $ordner/stand.md $DIR/$1-gedaechtnis.md)
-  python3 -I -c '
-import sys, re, os
-j, m, t = (int(x) for x in sys.argv[1].split("-"))
-heute = re.compile(r"(?<![\d.])0?%d\.0?%d\." % (t, m))
-frei = re.compile(r"erledigt|entfällt|(?<![\w-])Stand(?![\w-])", re.I)   # „Stand-Abgleich“ zählt nicht
-for datei in sys.argv[2:]:
-    try:
-        zeilen = open(datei, encoding="utf-8", errors="replace").read().splitlines()
-    except OSError:
-        continue
-    ganz = os.path.basename(datei) == "offen.md"
-    drin = ganz
-    for z in zeilen:
-        if z.startswith("## "):
-            drin = ganz or z[3:].strip().lower().startswith("offen")
-            continue
-        if drin and heute.search(z) and not frei.search(z):
-            print("Merkliste %s nennt heute Offenes: %s" % (datei.replace(os.path.expanduser("~"), "~"), z.strip()[:80]))
-            sys.exit(0)
-' $2 $dateien
-}
-
 # Grund, der das Leeren von <Name> jetzt verhindert (leer = frei)
 sitzung_grund() {   # <Name> <Tag>
   local name=$1 g rc INFO
@@ -417,7 +380,6 @@ sitzung_grund() {   # <Name> <Tag>
   local verlauf=$(verlauf_lesen $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}/$INFO[2].jsonl)
   g=$(gespraech_grund $name "$verlauf"); [[ -n $g ]] && { print -r -- $g; return }
   g=$(stand_grund $name); [[ -n $g ]] && { print -r -- $g; return }
-  g=$(merkliste_grund $name $2); [[ -n $g ]] && { print -r -- $g; return }
   # letzter Schritt: offene Fragen sichern (scharf schreiben, Trockenlauf nur prüfen); Fehler = nicht leeren
   fragen_sichern $name $CLAUDE_DIR/projects/${INFO[5]//[\/.]/-}/$INFO[2].jsonl ${SCHARF:-pruefen}
 }

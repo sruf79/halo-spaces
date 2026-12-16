@@ -148,9 +148,7 @@ pruefe "orga: Merkliste ohne heutiges Offenes, geleert (B3)" 'zeile "geleert org
 neu; sitz orga idle 3600
 printf '%s\n' "## Offen" "| Di 1.12. 12:00 | Antwort an director |" > $T/orga/stand.md
 lauf --scharf
-pruefe "orga: heute Offenes in stand.md (Abschnitt Offen) hält auf (Bedingung 7)" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
-pruefe "orga: Grund nennt die Merkliste" 'zeile "übersprungen orga Merkliste .*/orga/stand.md nennt heute Offenes: | Di 1.12. 12:00"'
+pruefe "orga: heute Offenes in stand.md hält nicht mehr auf, geleert (Maintainer 16.12.2026)" 'zeile "geleert orga" && getippt'
 neu; sitz orga idle 3600
 printf '%s\n' "## Erledigt" "| 1.12. | fertig ohne Wort |" "## Offen" "| 11.12. | später |" "| 01.12. | Stand: 09:00 übergeben |" > $T/orga/stand.md
 lauf --scharf
@@ -158,15 +156,15 @@ pruefe "orga: heutiges Datum nur außerhalb von Offen oder mit Stand, 11.12. ist
 neu; sitz orga idle 3600
 printf '%s\n' "## Offen" "| 1.12. | Stand-Abgleich mit director |" > $T/orga/stand.md
 lauf --scharf
-pruefe "orga: „Stand-Abgleich“ ist keine Erledigt-Marke, hält auf" '! getippt'
+pruefe "orga: auch „Stand-Abgleich“ in der Merkliste hält nicht auf, geleert" 'zeile "geleert orga"'
 neu; export HALO_LEEREN_SITZUNGEN=director; sitz director idle 3600
 print -r -- "- Di 01.12.2026: Bericht an Maintainer zusagen" > $T/director/offen.md
 lauf --scharf
-pruefe "director: offen.md zählt ganz" '! getippt'
+pruefe "director: offen.md mit heutigem Datum hält nicht mehr auf, geleert (Maintainer 16.12.2026)" 'zeile "geleert director" && getippt'
 neu; export HALO_LEEREN_SITZUNGEN=comms; sitz comms idle 3600
 printf '%s\n' "## Offen" "- 1.12. Issue #5 Antwort zugesagt" > $T/a/github-komm-stand.md
 HALO_LEEREN_ZEIT="2026-12-01 00:30 2" lauf --scharf
-pruefe "comms: github-komm-stand.md Abschnitt Offen hält auf" '! getippt'
+pruefe "comms: github-komm-stand.md Abschnitt Offen hält nicht mehr auf, geleert" 'zeile "geleert comms"'
 
 
 neu; export HALO_LEEREN_SITZUNGEN="orga neon" HALO_LEEREN_ZEIT="2026-12-01 00:30 2"; sitz orga busy 60; sitz neon idle 3600

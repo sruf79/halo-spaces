@@ -440,6 +440,10 @@ zsh tests/kontingent.sh      # „Woche 88 % (Zurücksetzen 01:00), 5 Stunden 24
 - Nicht erlaubt: Zugangsdaten oder Schlüsselbund auslesen, um das Kontingent anders abzufragen.
 
 
+## Verbrauch je Eintrag (`tests/verbrauch-je-eintrag.sh`, 16.12.2026)
+
+`zsh tests/verbrauch-je-eintrag.sh <Kurz-ID> <Aufwand 1-10> <Sonnet|Opus> <jsonl>` zählt nach einem fertigen Eintrag die Tokens des ausführenden Agenten aus dessen Gesprächsdatei (Unteragenten: `~/.claude/projects/<projekt>/<sitzung>/subagents/agent-*.jsonl`, Sitzungen: `~/.claude/projects/<projekt>/<sitzung>.jsonl`; je Nachrichten-ID einmal) und hängt eine Tab-Zeile (Datum, Kurz-ID, Aufwand, Modell, Tokens gesamt, Tokens ohne Cache-Lesen, Quelle) an `~/halo-nacht/verbrauch-je-eintrag.tsv` an. `--mittel` gibt Anzahl und Mittelwert je Aufwand und Modell aus (ohne Daten „keine Messwerte“); Zweck: Aufwandszeilen und Sparmodus-Grenze an Messwerten prüfen. Fehler (Datei fehlt, keine usage-Zeilen) melden klar mit Exit 1 und ändern nichts. Zum Proben: `HALO_VERBRAUCH_DATEI` ersetzt das Ziel.
+
 ## Pflichtzeit des Maintainers messen (10.11.2026)
 
 Jede iPhone-Meldung aus `push()` (`tests/lauf-hilfen.zsh`) beginnt mit `[info]` oder `[handeln]`. `[handeln]` (drittes Argument `handeln` oder `HALO_PUSH_ART=handeln`) setzen nur Stellen, an denen der Maintainer etwas tun oder entscheiden muss (heute: `NOTFALL:` in `tests/notfall.sh`, fehlende Bildschirmaufnahme im Rundgang). Solche Meldungen stehen zusätzlich als `<Zeit> <Quelle> <Text>` in `~/halo-nacht/handeln.log`; `zsh tests/handeln-zaehlen.zsh [<Woche>]` zählt sie je ISO-Woche, die Wochenprüfung schreibt „Maintainer nötig: n“ in den Bericht. Ausgangswert: `~/halo-nacht/handeln-ausgangswert.txt`. Probelauf ohne Nachricht: `HALO_PUSH_TROCKEN=1`.

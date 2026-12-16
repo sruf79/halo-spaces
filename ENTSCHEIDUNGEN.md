@@ -440,3 +440,9 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 15.12.2026, direkt in neon): „S-Push-Klartext: Ändere push() in tests/lauf-hilfen.zsh so, dass der Haiku-Aufruf jede Meldung vor dem Weiterreichen in einfaches Deutsch umschreibt: höchstens zwei Sätze, Board-Titel statt Kennungen, keine Dateipfade, keine technischen Zeitstempel. Muss ich etwas tun, steht das zuerst; muss ich nichts tun, wird das nicht erwähnt. Zahlen und Fakten bleiben unverändert, nichts wird hinzugefügt. Der Originaltext bleibt im Protokoll. Bau heute mit Sonnet, zusammengeführt mit den anderen offenen Änderungen an lauf-hilfen.zsh, nur Prüfung der Schreibweise, danach Kopie nach ~/.config mit Sicherung und gelesenem Diff.“
 - **Umsetzung:** Zweig `pruef/push-klartext-20261215` (Sonnet), Kopie nach `~/.config/halo-spaces/lauf-hilfen.zsh` mit Sicherung und gelesenem Diff durch neon (ausdrückliche Erlaubnis im selben Satz).
 - **Ergänzung** (Maintainer 17.12.2026 über director): „die push meldung soll keine ganze sätze mehr nutzen und auch keine sätze mehr mit ... abkürzen“. Ersetzt „höchstens zwei Sätze“: die Meldung steht in Stichworten, nie mit „…“ oder „...“ gekürzt; übrige Punkte unverändert. Umsetzung: Zweig `pruef/push-stichworte-20261217` (Sonnet); push() und Morgenbrief (Push-Text bekommt die Punkte ungekürzt, Bericht unverändert).
+
+
+## 16.12.2026: Keine Wecker-Meldungen (Sitzung neon)
+
+- **Wortlaut** (Maintainer 16.12.2026, direkt in neon): „Ab sofort und dauerhaft, auch nach dem Leeren: Wecker-Meldungen gibst du nie wieder. Du arbeitest den Termin ohne Zwischentext ab und schreibst am Ende höchstens einen Satz mit dem Ergebnis, zum Beispiel ‚Termin 18:00 verschoben auf 22.12., Grund: über Soll‘. Trag das als Entscheidung des Maintainers in ENTSCHEIDUNGEN.md und in deine CLAUDE.md ein, ohne Rückfrage.“
+- **Umsetzung:** Satz in `CLAUDE.md` („Fenster neon“); gilt nur für die Sitzung neon.

@@ -35300,6 +35300,8 @@ Neu
         y: Math.round(y), far: Math.round(far), pt: Math.round(P.t), dist: Math.round(Math.abs(y - far)),
         near: px(P.l + 2, y), farPx: px(P.l + 2, far), lineNear: px(lx, y), lineFar: px(lx, far),
         above: px(P.l + 2, P.t - 4), below: px(P.l + 2, P.t + 4), below2: px(P.l + 2, P.t + 12), tilePx: px(tr.left + 4, y),
+        // (dieselben Abstände zur Kachelmitte auf der anderen Seite, in der Seitenleiste ohne Kante: Verlauf der Schiene dort)
+        aboveM: px(P.l + 2, 2 * y - (P.t - 4)), belowM: px(P.l + 2, 2 * y - (P.t + 4)),
         // Unterkante der Seitenleiste (Einstellungen: Kachel unten, darunter die Fläche der Bereiche-Leiste)
         edgeB: P.b + 4 < bm.height ? [px(P.l + 2, P.b - 12), px(P.l + 2, P.b - 4), px(P.l + 2, P.b + 4)] : null };"""
 
@@ -35367,8 +35369,13 @@ Neu
         # Änderung auf derselben Strecke in der Ordnerliste. Liegt die Kachel nah an der Oberkante (Linux: 21 px, macOS
         # 70 px), ändert sich der Schein dort schon im Verlauf selbst um 6 Stufen je 8 px; ein Abbruch (kein Schein über
         # der Kante) macht dagegen über 30 Stufen
+        # Seit der Lichtschiene B6 nur neben der aktiven Kachel (13.12.2026) fällt der Schein an der Linie zum Ende der
+        # Kachel steil ab (Linux, Kachel 21 px unter der Oberkante: 162, 164, 166, 175 auf 9, 17, 25 px Abstand, bei 34 px
+        # 191, gleich in Läufen mit anderem Abstand zur Kante, also ohne Bruch an ihr); verglichen wird darum auch mit
+        # demselben Stück des Verlaufs auf der anderen Seite der Kachelmitte (gleiche Abstände, ohne Kante)
         step = lambda a, b: max((abs(x - y) for x, y in zip(a, b)), default=99) if a and b else 99
-        if step(mail.get("above"), mail.get("below")) > step(mail.get("below"), mail.get("below2")) + 4:
+        if step(mail.get("above"), mail.get("below")) > max(step(mail.get("below"), mail.get("below2")),
+                                                            step(mail["aboveM"], mail["belowM"]) if mail.get("aboveM") else 0) + 4:
             bad.append("Mail-Oberkante")
         # Einstellungen: Hauch (Buntheit an der Kachel mindestens 3 Stufen höher als weiter weg, gemessen hell 19,
         # dunkel 26 am Rand), Linie dort farbig, weiter weg neutral; eingeblendet und schwebend

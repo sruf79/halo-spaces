@@ -163,14 +163,19 @@ for rolle modell staerke in director opus medium orga sonnet medium inspector op
   HALO_RC_NAME=$rolle HALO_RC_MODELL= HALO_RC_EFFORT= zsh $RC $T/rc-$rolle --nur-ordner >/dev/null 2>&1; rc=$?
   md=$(<$T/rc-$rolle/CLAUDE.md 2>/dev/null)
   pruefe "$rolle --nur-ordner: Exitcode 0, CLAUDE.md mit Karte, Gedächtnis und Antwortregel" '(( rc == 0 )) && [[ $md == *docs/stellen/$rolle.md* && $md == *halo-nacht/$rolle-gedaechtnis.md* && $md == *"Remote Control „$rolle“"* ]] && antwort_md $md'
-  pruefe "$rolle --nur-ordner: settings.json gültig, $modell/$staerke, ohne Hook, Sperren" 'python3 -c "
+  pruefe "$rolle --nur-ordner: settings.json gültig, $modell/$staerke, Hooks nur der Stop-Hook des directors, Sperren" 'python3 -c "
 import json, sys
 d = json.load(open(sys.argv[1])); p = d[\"permissions\"]
-assert (d[\"model\"], d[\"effortLevel\"]) == (sys.argv[2], sys.argv[3]) and \"hooks\" not in d
+assert (d[\"model\"], d[\"effortLevel\"]) == (sys.argv[2], sys.argv[3])
+# director: genau der Stop-Hook vorschlag-pruefung.py (Maintainer 15.12.2026, 17ab00db), alle anderen ohne Hook
+if sys.argv[4] == \"director\":
+    assert list(d[\"hooks\"]) == [\"Stop\"] and d[\"hooks\"][\"Stop\"][0][\"hooks\"][0][\"command\"].endswith(\"/halo-director/werkzeuge/vorschlag-pruefung.py\")
+else:
+    assert \"hooks\" not in d
 assert p[\"blockWritesOutsideWorkingDirectories\"] is True
 for x in (\"Bash(git push*)\", \"Bash(git commit*)\", \"Bash(*release.sh*)\", \"Bash(*publish.sh*)\", \"Bash(*volldampf.sh*)\", \"Write(~/.config/**)\", \"Write(~/Library/**)\", \"Write(~/halo-spaces/**)\"):
     assert x in p[\"deny\"], x
-" $T/rc-$rolle/.claude/settings.json $modell $staerke'
+" $T/rc-$rolle/.claude/settings.json $modell $staerke $rolle'
 done
 dn=$(<$T/rc-orga/.claude/settings.json)
 # designer: Protokolle der Prüfläufe nur lesen (gh run view, gh run list), nichts ändern, neu starten oder abbrechen

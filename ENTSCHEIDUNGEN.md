@@ -372,6 +372,11 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 16.12.2026 ~09:3x, über den director): „auch beim vorrang der einträge "in progress" gilt die regel, dass die einträge nach gruppen sortiert werden und basierend auf dem token kontingent wird die entsprechende gruppe ausgewählt“
 - **Inhalt** (Deutung): In-Progress-Gruppen haben Vorrang vor Todo-Gruppen; innerhalb davon entscheidet das freie Kontingent (`kontingent.sh`) welche Gruppe es am besten füllt, reicht es für keine ganze Gruppe, einzelne passende Einträge.
 
+## 16.12.2026: Betriebs-Pause bis 30.12.2026
+
+- **Wortlaut** (Maintainer 16.12.2026 mittags, über den director): Zustimmung zum Satz „Ich empfehle, Vorschlag 1 sofort umzusetzen und 2 und 3 in einer Woche anhand der neuen Messwerte zu entscheiden. Einführen würde ich nichts davon ohne dein OK.“
+- **Inhalt** (Deutung des directors): Vorschlag 1 = Betriebs-Pause Do 17.12. bis Mi 30.12.2026: keine neuen Aufträge zu Abläufen, Skripten oder Regeln, außer rote Prüfungen („Rot bleibt rot“) oder Ausfall eines Ablaufs. Heute schon beauftragte Punkte (Morgen-Release R2, Kopien, Leeren) werden fertig. App-Arbeit läuft nach der einen Auswahlregel weiter. Neue Ideen sammelt der director und legt sie dem Maintainer einmal pro Woche gesammelt vor; „relevante Änderungen sofort“ ist für diese zwei Wochen ausgesetzt. Vorschläge 2 (Sitzungs-Sperre scharf) und 3 (App-Arbeit über Tagesroutine statt neon) werden am 22.12. mit den Messwerten aus `verbrauch-je-eintrag.tsv` und der Token-Bilanz entschieden.
+
 ## 16.12.2026: Sonnet bis Aufwand 4
 
 - **Wortlaut** (Maintainer 16.12.2026, über den director): „ja. sofort. kein testlauf.“

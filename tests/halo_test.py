@@ -10099,6 +10099,31 @@ def calendar_checks(m, results):
 
     check("Kalender: Tag/Woche/Monat in der Toolbar-Zeile nimmt Klicks an (kein Ziehen des Fensters, ein Klick wechselt die Ansicht)", toggle_no_drag, results)
 
+    def view_toggle_centered():
+        # Ansichtskapsel mittig über dem Kalenderbereich: mit Seitenleiste rechts davon, ohne Seitenleiste im ganzen
+        # Fenster (die ausgeblendete Leiste zählte vorher mit, Kapsel ca. 35 pt zu weit rechts)
+        res = m.js(CAL_CHECK_JS + r"""
+          const out = {};
+          await toWeek(); await ruhig(800);
+          const vt = d.getElementById("viewToggle"), side = d.getElementById("calSidebar");
+          const mitte = () => { const r = vt.getBoundingClientRect(); return r.left + r.width / 2; };
+          const kalender = () => { const r = d.getElementById("calendarDisplayBox")?.getBoundingClientRect(); return r ? r.left + r.width / 2 : null; };
+          const pin = d.getElementById("spacesPinnedButton");
+          const wartenAuf = async hidden => { await bis(() => side.classList.contains("mc-side-hidden") == hidden, "Seitenleiste " + hidden, 4000); await ruhig(900); };
+          try {
+            out.ein = { kapsel: mitte(), bereich: kalender() };
+            if (!side.classList.contains("mc-side-hidden")) { pin.click(); await wartenAuf(true); }
+            out.aus = { kapsel: mitte(), fenster: w.innerWidth / 2 };
+          } finally {
+            if (side.classList.contains("mc-side-hidden")) { pin.click(); await wartenAuf(false); }
+          }
+          return out;""")
+        ein, aus = res.get("ein") or {}, res.get("aus") or {}
+        ok = (ein.get("bereich") is not None and abs(ein["kapsel"] - ein["bereich"]) <= 1.5
+              and aus.get("fenster") is not None and abs(aus["kapsel"] - aus["fenster"]) <= 1.5)
+        return ok, f"{res}"
+    check("Kalender: Ansichtskapsel Tag/Woche/Monat steht mit Seitenleiste mittig über dem Kalender, ohne Seitenleiste mittig im Fenster", view_toggle_centered, results)
+
     def event_stripe():
         # Termine in Woche und Tag: frei stehender, runder Farbstrich wie in der Monatsansicht (früher ein Innenschatten,
         # der der Ecke folgte und wie eine Klammer „[“ aussah); ausgewählt weiß

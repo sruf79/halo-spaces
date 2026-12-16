@@ -995,14 +995,26 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   align-items: center !important;
   box-sizing: border-box !important;
   top: calc(var(--mc-row-top, 0px) + (var(--mc-row-h, 50px) - 38px) / 2) !important;
-  /* mittig über der Kalenderfläche (rechts der Seitenleiste), nie über „+“ */
+  /* mittig über der Kalenderfläche (rechts der Seitenleiste), nie über „+“;
+     die Fensterknöpfe rechts (Windows/Linux) zählen nicht mit, die Kalenderfläche
+     reicht bis an den Fensterrand (sonst stand die Kapsel um ihre halbe Breite
+     zu weit links) – das Suchfeld weicht über --mc-cal-search-max */
   inset-inline-start: max(
-    calc((var(--mc-tab-left, 300px) - 12px + 100vw - var(--mc-caption-w, 0px)) / 2),
+    calc((var(--mc-tab-left, 300px) - 12px + 100vw) / 2),
     calc(var(--mc-tab-left, 300px) + 56px + var(--mc-toggle-half, 157px))
   ) !important;
   transform: translateX(-50%) !important;
   z-index: 3 !important;
   margin: 0 !important;
+}
+
+/* Seitenleiste ausgeblendet oder schwebend: die Kapsel steht mittig im ganzen
+   Fenster (die verborgene Leiste zählt nicht mit), nie über „+“ */
+:root:has(#calSidebar:is(.mc-side-hidden, .mc-float-pane)) #viewToggle {
+  inset-inline-start: max(
+    calc(100vw / 2),
+    calc(var(--mc-tab-left, 300px) + 56px + var(--mc-toggle-half, 157px))
+  ) !important;
 }
 
 /* In die Toolbar-Zeile verlegte Leisten: Windows (und Linux mit eigener

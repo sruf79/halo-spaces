@@ -1840,6 +1840,57 @@ function bildAnteil(now, last, dauer) {
   return last === null ? 0 : Math.max(0, Math.min(now - last, BILD_MAX_MS)) / dauer;
 }
 
+// Kontaktkarte (Variante A, Board Qy5xg): Hauptfarbe eines Fotos oder Logos für Schein und Ring. data sind RGBA-Werte
+// eines klein gezeichneten Bildes; durchsichtige, fast weiße und fast schwarze Punkte zählen nicht, bunte Punkte
+// zählen nach ihrer Sättigung mehr als graue. Ohne verwertbare Punkte null (dann die Farbe des Initialen-Kreises)
+function bildFarbe(data) {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    const a = data[i + 3] / 255;
+    if (a < 0.5) {
+      continue;
+    }
+    const pr = data[i], pg = data[i + 1], pb = data[i + 2];
+    const max = Math.max(pr, pg, pb), min = Math.min(pr, pg, pb);
+    if (max > 245 && min > 235 || max < 18) {
+      continue;
+    }
+    const w = a * (0.15 + (max ? (max - min) / max : 0));
+    r += pr * w;
+    g += pg * w;
+    b += pb * w;
+    n += w;
+  }
+  if (!n) {
+    return null;
+  }
+  const hex = v => Math.round(v / n).toString(16).padStart(2, "0");
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
+
+// Kontaktkarte „Recent Mail“ (Board Qy5xg): aus Kopfzeilen ({ id, author, recipients, ccList, date }) die neuesten n
+// Mails von oder an eine der Adressen; dieselbe Mail aus mehreren Ordnern (Message-ID) nur einmal
+function recentMailPick(items, addresses, n = 3) {
+  const want = new Set((addresses || []).map(a => String(a || "").trim().toLowerCase()).filter(Boolean));
+  if (!want.size) {
+    return [];
+  }
+  const addrs = text => (String(text || "").toLowerCase().match(/[^\s<>,;"']+@[^\s<>,;"']+/g) || []);
+  const seen = new Set();
+  return items
+    .filter(m => [m.author, m.recipients, m.ccList].some(f => addrs(f).some(a => want.has(a))))
+    .sort((x, y) => y.date - x.date)
+    .filter(m => {
+      const key = m.id || `${m.date}|${m.author}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    })
+    .slice(0, n);
+}
+
 // Seitenleiste, die nach dem ersten Bild mit Breite noch wächst (Add-ons: erst 63 px, ein Bild später 191 px, sobald
 // die Beschriftungen eingesetzt sind; Board PnQWA): ein MutationObserver auf die Leiste meldet jede Änderung in ihr noch
 // vor dem nächsten Bild; ist die Breite dann eine andere, richtet onChange(breite) im selben Bild aus. Kein Nachsehen
@@ -11654,6 +11705,216 @@ class CardEnhancer {
         delete d.__mcContactSearch;
       });
     };
+
+    // Kontaktkarte neu (Variante A, Board Qy5xg; Designer 16.11., 1.12. und 8.12.2026): die Hauptfarbe von Foto
+    // oder Logo als leiser Schein hinter dem Bild und als Ring um das Bild (Logo: Ring folgt der eckigen Form),
+    // ohne eigenes Bild die Farbe des Initialen-Kreises; darunter „Recent Mail“ mit den letzten drei Mails von und
+    // an den Kontakt und „Show All“ (beides springt in den Mail-Space wie „Search“ am Kontakt). Die zwei Spalten bei
+    // breitem Fenster macht das Stilblatt (spaces.css)
+    const AV_COLOR = "#8A97C5";
+    const hookContactCard = (cw, restorers) => {
+      const d = cw.document;
+      const pane = d.getElementById("detailsPane");
+      const photo = d.getElementById("viewContactPhoto");
+      const view = d.getElementById("viewContact");
+      if (!pane || !photo || !view || d.__mcContactCard) {
+        return;
+      }
+      d.__mcContactCard = true;
+      // Foto in eine Hülle, die den Ring trägt (ein <img> hat kein ::after)
+      const wrap = d.createElement("span");
+      wrap.className = "mc-photo-ring";
+      photo.before(wrap);
+      wrap.appendChild(photo);
+
+      const setColor = () => {
+        const card = cw.detailsPane?.currentCard;
+        const src = photo.getAttribute("src") || "";
+        const own = !!src && src != photo.__mcGenerated && !/\/user\.svg$/.test(src);
+        let color = null;
+        if (own && photo.naturalWidth) {
+          try {
+            const c = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+            c.width = c.height = 24;
+            const ctx = c.getContext("2d");
+            ctx.drawImage(photo, 0, 0, 24, 24);
+            color = bildFarbe(ctx.getImageData(0, 0, 24, 24).data);
+          } catch (e) {
+            log("contact card color error", e);
+          }
+        }
+        pane.style.setProperty("--mc-card-color", color || AV_COLOR);
+        // Logo: eigenes Bild einer Firma (wie Apple Kontakte eckig statt rund)
+        pane.toggleAttribute("mc-card-logo", own && !!card && isCompany(card));
+      };
+      photo.addEventListener("load", setColor);
+
+      // „Recent Mail“: neueste Mails aus den Postfächern aller Konten (höchstens 60), je Ordner nur die
+      // jüngsten Kopfzeilen, ein Ordner je Schritt (die Ansicht bleibt bedienbar)
+      const PER_FOLDER = 300, MAX_FOLDERS = 60;
+      let token = 0, shownUID = null;
+      const F = Ci.nsMsgFolderFlags;
+      const folders = () => {
+        let all = [];
+        try {
+          all = MailServices.accounts.allFolders || [];
+        } catch {} // gewollt: ohne Konten keine Mails
+        // alle Postfächer außer Papierkorb, Werbung, Entwürfe, Vorlagen und Ausgang; Posteingänge und Gesendet zuerst
+        const skip = F.Virtual | F.Trash | F.Junk | F.Drafts | F.Templates | F.Queue;
+        const first = f => f.isSpecialFolder(F.Inbox | F.SentMail, true) ? 0 : 1;
+        return all.filter(f => !f.isServer && !(f.flags & skip) && !f.isSpecialFolder(F.Trash | F.Junk, true))
+          .sort((a, b) => first(a) - first(b)).slice(0, MAX_FOLDERS);
+      };
+      const collect = (addresses, done) => {
+        const my = ++token;
+        const list = folders();
+        const items = [];
+        const step = i => {
+          if (my != token) {
+            return;
+          }
+          if (i >= list.length) {
+            done(recentMailPick(items, addresses, 3));
+            return;
+          }
+          try {
+            const en = list[i].msgDatabase?.reverseEnumerateMessages();
+            let k = 0;
+            while (en?.hasMoreElements() && k++ < PER_FOLDER) {
+              const hdr = en.getNext().QueryInterface(Ci.nsIMsgDBHdr);
+              items.push({ id: hdr.messageId, author: hdr.author, recipients: hdr.recipients,
+                ccList: hdr.ccList, date: hdr.date, hdr });
+            }
+          } catch {} // gewollt: Ordner ohne geöffnete Datenbank (IMAP noch nie geöffnet) auslassen
+          cw.setTimeout(() => step(i + 1), 0);
+        };
+        step(0);
+      };
+      const dateText = usec => {
+        const t = new cw.Date(usec / 1000);
+        const now = new cw.Date();
+        const loc = Services.locale.appLocaleAsBCP47;
+        if (t.toDateString() == now.toDateString()) {
+          return `${tr("Today")}, ${t.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit" })}`;
+        }
+        return t.toLocaleDateString(loc, { weekday: "short", month: "short", day: "numeric" });
+      };
+      // Klick auf eine Mail: dieselbe Suche wie „Show All“, danach genau diese Mail auswählen
+      const selectLater = hdr => {
+        const until = Date.now() + 8000;
+        const tryIt = () => {
+          const a3 = w.document.getElementById("tabmail")?.currentAbout3Pane;
+          let idx = -1;
+          try {
+            idx = a3?.gDBView ? a3.gDBView.findIndexOfMsgHdr(hdr, true) : -1;
+          } catch {} // gewollt: Suche läuft noch, später erneut
+          if (idx >= 0 && a3.threadTree) {
+            a3.threadTree.selectedIndex = idx;
+            a3.threadTree.scrollToIndex?.(idx);
+            return;
+          }
+          if (Date.now() < until) {
+            w.setTimeout(tryIt, 200);
+          }
+        };
+        w.setTimeout(tryIt, 200);
+      };
+      const render = (card, mails) => {
+        d.getElementById("mcRecentMail")?.remove();
+        const body = d.getElementById("detailsBody");
+        if (!mails.length || !body) {
+          return;
+        }
+        const own = new Set([card.primaryEmail, ...(card.emailAddresses || [])].map(a => String(a || "").toLowerCase()));
+        const sec = d.createElement("section");
+        sec.id = "mcRecentMail";
+        const head = d.createElement("div");
+        head.className = "mc-recent-head";
+        const h2 = d.createElement("h2");
+        h2.textContent = tr("Recent Mail");
+        const all = d.createElement("button");
+        all.className = "mc-recent-all";
+        all.textContent = tr("Show All");
+        all.addEventListener("click", () => this.contactMailSearch(w, card.primaryEmail));
+        head.append(h2, all);
+        const ul = d.createElement("ul");
+        for (const m of mails) {
+          const li = d.createElement("li");
+          const row = d.createElement("button");
+          row.className = "mc-recent-row";
+          row.toggleAttribute("mc-unread", !m.hdr.isRead);
+          const fromContact = (String(m.hdr.author || "").toLowerCase().match(/[^\s<>,;"']+@[^\s<>,;"']+/g) || [])
+            .some(a => own.has(a));
+          const who = d.createElement("strong");
+          who.textContent = fromContact ? (card.displayName || card.primaryEmail) : tr("Me");
+          const subj = d.createElement("span");
+          subj.className = "mc-recent-subject";
+          subj.append(who, ` – ${m.hdr.mime2DecodedSubject || ""}`);
+          const date = d.createElement("span");
+          date.className = "mc-recent-date";
+          date.textContent = dateText(m.date);
+          row.append(subj, date);
+          row.addEventListener("click", () => {
+            if (this.contactMailSearch(w, card.primaryEmail)) {
+              selectLater(m.hdr);
+            }
+          });
+          li.appendChild(row);
+          ul.appendChild(li);
+        }
+        sec.append(head, ul);
+        const notes = d.getElementById("notes");
+        body.insertBefore(sec, notes?.parentNode == body ? notes : null);
+      };
+      const refresh = () => {
+        const card = cw.detailsPane?.currentCard;
+        const uid = view.hidden || !card || card.isMailList ? null : card.UID;
+        if (uid == shownUID) {
+          return;
+        }
+        shownUID = uid;
+        token++;
+        d.getElementById("mcRecentMail")?.remove();
+        if (!uid) {
+          return;
+        }
+        const addresses = [card.primaryEmail, ...(card.emailAddresses || [])].filter(Boolean);
+        collect(addresses, mails => {
+          if (shownUID == uid) {
+            render(card, mails);
+          }
+        });
+      };
+      let queued = false;
+      const mo = new cw.MutationObserver(() => {
+        if (!queued) {
+          queued = true;
+          cw.queueMicrotask(() => {
+            queued = false;
+            try {
+              refresh();
+            } catch (e) {
+              log("recent mail error", e);
+            }
+          });
+        }
+      });
+      mo.observe(view, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+      mo.observe(d.getElementById("viewContactName") || view, { characterData: true, subtree: true, childList: true });
+      setColor();
+      refresh();
+      restorers.push(() => {
+        mo.disconnect();
+        token++;
+        photo.removeEventListener("load", setColor);
+        wrap.before(photo);
+        wrap.remove();
+        d.getElementById("mcRecentMail")?.remove();
+        pane.style.removeProperty("--mc-card-color");
+        pane.removeAttribute("mc-card-logo");
+        delete d.__mcContactCard;
+      });
+    };
     const styleContentPages = () => {
       markSearch();
       const uri = sheetURI();
@@ -11722,6 +11983,11 @@ class CardEnhancer {
             hookContactSearch(cw, winRestorers);
           } catch (e) {
             log("contact search error", e);
+          }
+          try {
+            hookContactCard(cw, winRestorers);
+          } catch (e) {
+            log("contact card error", e);
           }
           try {
             hookPhotoDialog(cw, winRestorers);

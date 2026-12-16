@@ -30196,6 +30196,10 @@ Neu
           out.titleAll = lh(".mc-lh-title"); out.countAll = lh(".mc-lh-count");
           // Ort je Treffer „<Ordner> – <Konto>“ in der zweiten Zeile der Karte
           out.loc = [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"] .thread-card-icon-info > .mc-loc')].map(e => e.textContent);
+          // (Befund, falls der Ort fehlt: welche Zeilen gezeichnet sind und ob die Karten geschmückt wurden)
+          if (!out.loc.length) { const q = sel => a3.document.querySelectorAll(sel).length;
+            out.locDiag = { cards: q('#threadTree tr[is="thread-card"]'), rows: q("#threadTree tbody tr"), infos: q('#threadTree tr[is="thread-card"] .thread-card-icon-info'),
+                            avatars: q('#threadTree tr[is="thread-card"] .mc-avatar'), dup: q("#threadTree tr[data-mc-dup]"), folder: a3.gFolder?.name, vis: d.visibilityState }; }
           // Konto „Lokale Ordner“ (A und B liegen dort): beide Treffer
           const localKey = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer)?.key;
           await pick("account:" + localKey); out.inLocal = hits(); out.titleLocal = lh(".mc-lh-title");
@@ -30236,7 +30240,7 @@ Neu
         # Treffer über die Empfängeradresse (a4) sind gewollt – Apple Mail sucht auch in Adressen; nur im HTML-Link (a3) nicht
         ok = ("suche-a1" in a and "suche-a2" not in a and "suche-a3" not in a and "suche-b1" not in a
               and res.get("cacheApi") and "suche-a2" not in (res.get("afterStale") or []) and "suche-a2" not in (res.get("staleLeft") or [])
-              and res.get("phA") == "Search SucheA" and res.get("phB") == "Search SucheB"
+              and res.get("phA") == "Search All Mailboxes" and res.get("phB") == "Search SucheB"
               and res.get("inB") == ["suche-b1"] and (res.get("header") or "").endswith("results") and res.get("titleA") == "Searching – SucheA"
               and {"suche-a1", "suche-b1"} <= set(res.get("inAll") or []) and "suche-a2" not in (res.get("inAll") or [])
               and {"suche-a1", "suche-b1"} <= set(res.get("inLocal") or []) and (res.get("titleLocal") or "").startswith("Searching – On ")
@@ -30563,9 +30567,10 @@ Neu
           bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(1200);
           out.attrAfter = html.getAttribute("mc-search-stage");
           return out;""")
+        # zu Beginn über alle Postfächer (Board NAM2M, Maintainer 15.12.2026 „1. ja wie bei apple.“): StufeB zählt mit
         ok = (res.get("done") and res.get("stages") == ["headers", "body", None]
-              and res.get("headersEnd") == ["stufe-1", "stufe-2", "stufe-5"]
-              and res.get("inA") == ["stufe-1", "stufe-2", "stufe-3", "stufe-5"] and res.get("rows") == 4
+              and res.get("headersEnd") == ["stufe-1", "stufe-2", "stufe-5", "stufe-7"]
+              and res.get("inA") == ["stufe-1", "stufe-2", "stufe-3", "stufe-5", "stufe-6", "stufe-7"] and res.get("rows") == 6
               and "body" in (res.get("saved") or "").lower()
               and res.get("doneB") and (res.get("stagesB") or [])[-3:] == ["headers", "body", None] and res.get("inB") == ["stufe-6", "stufe-7"]
               and res.get("attrAfter") is None)
@@ -30634,9 +30639,10 @@ Neu
         ok = (res.get("done") and res.get("stages") == ["index", "body", None]
               and isinstance(seeded, list) and "index-1" in seeded and "index-2" in seeded and "index-4" not in seeded
               and int(res.get("gloda") or 0) >= 2 and early.get("searching") and {"index-1", "index-2"} <= set(early.get("ids") or [])
-              and res.get("ids") == ["index-1", "index-2", "index-5"] and res.get("rows") == 3 and res.get("glodaAfter") is None)
+              # zu Beginn über alle Postfächer (Board NAM2M): index-4 aus IndexB gehört dazu, sonst nichts
+              and res.get("ids") == ["index-1", "index-2", "index-4", "index-5"] and res.get("rows") == 4 and res.get("glodaAfter") is None)
         return ok, f"{res}"
-    check("Suche: Treffer aus Thunderbirds Index sofort, auch nur im Text; Ordnersuche ergänzt neue Mails, keine doppelten, nur im gewählten Ordner", search_gloda, results)
+    check("Suche: Treffer aus Thunderbirds Index sofort, auch nur im Text; Ordnersuche ergänzt neue Mails, keine doppelten, nur im gewählten Bereich (zu Beginn alle Postfächer)", search_gloda, results)
 
     def compose_freed():
         # Geschlossene Verfassen-Fenster werden freigegeben (21.11.2026): die Aufräumer der Erweiterung blieben bis zu ihrem
@@ -30845,7 +30851,7 @@ Neu
           if (out.paused) {
             // angehalten: die Zeilen stehen still, der Kopf muss sie gleich nennen (nicht erst am Ende der Suche)
             out.rows = rows();
-            out.header = await until(() => ownText?.endsWith(`, ${rows().toLocaleString("en-US")} results`) && ownText, 800) || ownText;
+            out.header = await until(() => ownText == `${rows().toLocaleString("en-US")} results` && ownText, 800) || ownText;
             out.rowsAfter = rows();
             session.resumeSearch();
           }
@@ -30861,8 +30867,9 @@ Neu
         if not res.get("paused"):
             return True, f"Suche schon vor dem Anhalten fertig – übersprungen {res}"
         n = res.get("rows") or 0
-        ok = (240 <= n < 960 and res.get("rowsAfter") == n and (res.get("header") or "").endswith(f", {n:,} results")
-              and res.get("endRows") == 960 and (res.get("endHeader") or "").endswith(", 960 results"))
+        # Unterzeile nur „<n> results“, der Bereich steht seit NAM2M im Titel „Searching – <Bereich>“
+        ok = (240 <= n < 960 and res.get("rowsAfter") == n and res.get("header") == f"{n:,} results"
+              and res.get("endRows") == 960 and res.get("endHeader") == "960 results")
         return ok, f"{res}"
     check("Suche: Kopf zählt die Treffer schon während der laufenden Suche über viele Postfächer (nicht „0 results“ bis zum Ende)", search_count_running, results)
 

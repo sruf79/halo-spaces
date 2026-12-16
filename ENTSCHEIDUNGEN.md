@@ -377,6 +377,11 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 16.12.2026 ~09:3x, über den director): „auch beim vorrang der einträge "in progress" gilt die regel, dass die einträge nach gruppen sortiert werden und basierend auf dem token kontingent wird die entsprechende gruppe ausgewählt“
 - **Inhalt** (Deutung): In-Progress-Gruppen haben Vorrang vor Todo-Gruppen; innerhalb davon entscheidet das freie Kontingent (`kontingent.sh`) welche Gruppe es am besten füllt, reicht es für keine ganze Gruppe, einzelne passende Einträge.
 
+## 16.12.2026: Verträglichkeits-Tabelle bei der Wochenrunde
+
+- **Wortlaut** (Maintainer 16.12.2026 ~15:0x, über den director): „ok vorschlag 1“ auf den Vorschlag des directors „Verträglichkeits-Tabelle bei der Wochenrunde“.
+- **Inhalt** (Deutung des directors): Bei jeder Wochenrunde Betrieb fasst der director die gesammelten Ablauf-Ideen (`~/halo-director/betrieb-ideen.md`) zu Gruppen nach berührter Regel bzw. Ablaufdatei zusammen (z. B. Sparmodus, Leeren, Release), schreibt je Idee die berührten Regeln mit Fundstelle (Wortlaut `AGENTS.md` / `ENTSCHEIDUNGEN.md` / `docs`) und prüft jede Gruppe untereinander und gegen das bestehende Regelwerk auf Widersprüche. Dem Maintainer legt er nur Verträgliches vor, Widersprüche mit beiden Fundstellen; nach OK geht je Gruppe ein Auftrag an neon mit einem Kopie-Satz. Ein unabhängiger Opus-Gegenleser nur, wenn viele Ideen dieselben Regeln berühren (Urteil des directors, Meldung an den Maintainer). Termine: 22.12. und 29.12.2026 10:00 (director).
+
 ## 16.12.2026: Fensterregel verschärft
 
 - **Wortlaut** (Maintainer 16.12.2026, direkt in neon): „Ab sofort und dauerhaft, für alle Sitzungen (Fensterregel in jeder CLAUDE.md und in ENTSCHEIDUNGEN.md mit meinem Wortlaut verschärfen): Ins Fenster kommen nur Antworten und Fragen an mich und am Ende eines erledigten Auftrags genau eine Zeile mit höchstens 15 Wörtern. Beim Aufwachen ohne Änderung, bei INFO-Nachrichten, bei Wartebefehlen und bei eigenen Fehlerkorrekturen schreibt die Sitzung nichts. Gewartet wird mit einem einzigen Befehl bis zum tatsächlichen Ende, ohne Wecker, die vorher ablaufen.“

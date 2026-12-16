@@ -116,11 +116,14 @@ class EnhancerKalender {
         ["", tr("Never")], ["DAILY", tr("Every Day")], ["WEEKLY", tr("Every Week")],
         ["MONTHLY", tr("Every Month")], ["YEARLY", tr("Every Year")], ["CUSTOM", tr("Custom…")],
       ]));
+      // Erinnerung wie das Menü von Apple Kalender (Board RSn_4, Punkt 1): None bis 2 days before,
+      // Trennlinie, „Custom…“
       f.alert = el("select", {}, ...options([
         ["", tr("None")], ["PT0M", tr("At time of event")], ["PT5M", tr("5 minutes before")],
-        ["PT15M", tr("15 minutes before")], ["PT30M", tr("30 minutes before")],
-        ["PT1H", tr("1 hour before")], ["P1D", tr("1 day before")], ["CUSTOM", tr("Custom…")],
-      ]));
+        ["PT10M", tr("10 minutes before")], ["PT15M", tr("15 minutes before")], ["PT30M", tr("30 minutes before")],
+        ["PT1H", tr("1 hour before")], ["PT2H", tr("2 hours before")], ["P1D", tr("1 day before")],
+        ["P2D", tr("2 days before")],
+      ]), el("hr"), ...options([["CUSTOM", tr("Custom…")]]));
       f.showAs = el("select", {}, ...options([["OPAQUE", tr("Busy")], ["TRANSPARENT", tr("Free")]]));
       const row = (label, cls, ...ctrls) => el("div", { class: `mc-qc-row ${cls || ""}` }, el("label", {}, label), el("div", { class: "mc-qc-ctrl" }, ...ctrls));
       f.details = el("div", { class: "mc-qc-details" },

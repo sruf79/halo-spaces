@@ -8777,52 +8777,68 @@ menuseparator[mc-tidy-hidden] {
   font-weight: var(--mt-sidebar-selected-weight) !important;
 }
 
-/* farbiges Häkchen-Kästchen statt Punkt + Checkbox rechts, 16 px mittig im
-   Symbolfeld (22 px) der Seitenleisten */
+/* Kästchen K2 (Board QIbAk, Maintainer 10.12.2026 „ok dann k2 eckig“): leicht im Strich
+   der Liniensymbole von Mail und Adressbuch statt voller Farbfläche. 16-px-Feld mittig im
+   Symbolfeld (22 px), Rahmen 13,3 px (Strichmitte) mit 1,7 px in der Kalenderfarbe, Radius
+   3,6 px, innen die Kalenderfarbe leise getönt (hell 16 %, dunkel 26 %), Häkchen 1,8 px in
+   der Kalenderfarbe mit runden Enden; ausgeblendet ohne Häkchen; abgeschaltet grauer Rahmen
+   im Grau des Abschnittstitels, keine Tönung, kein Häkchen, Text im selben Grau.
+   Rahmen und Tönung als Maske (ein SVG wie die Zeichnung des Designers): ein CSS-Rahmen von
+   1,7 px würde auf ganze Gerätepixel gerundet (1 px bei einfacher Auflösung).
+   Die Farbe kommt über --mc-cal-back (setzt die Erweiterung je Kalender) als color;
+   Thunderbirds Füllung bzw. 2-px-Rahmen (abgeschaltet) steht inline, daher !important. */
+#calendar-list {
+  --mt-cal-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1.35' y='1.35' width='13.3' height='13.3' rx='3.6' fill='%23000' fill-opacity='.16' stroke='%23000' stroke-width='1.7'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: dark) {
+  #calendar-list {
+    --mt-cal-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1.35' y='1.35' width='13.3' height='13.3' rx='3.6' fill='%23000' fill-opacity='.26' stroke='%23000' stroke-width='1.7'/%3E%3C/svg%3E");
+  }
+}
+
+#calendar-list > li[calendar-disabled] {
+  --mt-cal-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1.35' y='1.35' width='13.3' height='13.3' rx='3.6' fill='%23000' fill-opacity='0' stroke='%23000' stroke-width='1.7'/%3E%3C/svg%3E");
+}
+
 #calendar-list > li .calendar-color {
   width: 16px !important;
   height: 16px !important;
   min-width: 16px !important;
   margin: 0 3px !important;
-  border-radius: 4px !important;
   position: relative !important;
+  box-sizing: border-box !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  color: var(--mc-cal-back, var(--mt-text-tertiary));
 }
 
-/* Haken einheitlich je Modus, unabhängig von der Kalenderfarbe: hell weiß, dunkel fast schwarz
-   (Wert aus der dunklen Vorlage gemessen, 20.11.2026) */
-#calendar-list {
-  --mt-cal-check: #FFFFFF;
-}
-
-@media (prefers-color-scheme: dark) {
-  #calendar-list {
-    --mt-cal-check: #1E1E1E;
-  }
-}
-
-#calendar-list > li:has(input.calendar-displayed:checked) .calendar-color::after {
+#calendar-list > li .calendar-color::before {
   content: "" !important;
   position: absolute !important;
   inset: 0 !important;
-  background-color: var(--mt-cal-check) !important;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 8.3 2.6 2.6L12 5.4'/%3E%3C/svg%3E") center / contain no-repeat !important;
+  background-color: currentColor !important;
+  mask: var(--mt-cal-frame) center / 16px 16px no-repeat !important;
 }
 
-/* deaktivierte Kalender: Thunderbird zeigt die Farbe nur als Rahmen – Haken in Textfarbe statt weiß, sonst hell unsichtbar */
-#calendar-list > li[calendar-disabled]:has(input.calendar-displayed:checked) .calendar-color::after {
-  background-color: var(--mt-text-secondary) !important;
+#calendar-list > li:not([calendar-disabled]):has(input.calendar-displayed:checked) .calendar-color::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  background-color: currentColor !important;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.6 8.3 7 10.7l4.4-5.2'/%3E%3C/svg%3E") center / 16px 16px no-repeat !important;
 }
 
-/* nicht angehakt: volles Farbkästchen ohne Haken (beide Vorlagen, hell und dunkel, 20.11.2026);
-   Thunderbirds Füllung bleibt, der Haken entfällt über :checked oben */
-
-/* sehr helle Kalenderfarben: zusätzlich ein feiner dunkler Rand, damit das Kästchen nicht verschwindet */
-#calendar-list > li .calendar-color {
-  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--mt-text) 25%, transparent);
+/* abgeschaltet: grauer Rahmen ohne Tönung (Maske oben), Name im selben Grau */
+#calendar-list > li[calendar-disabled] .calendar-color {
+  color: var(--mt-text-tertiary) !important;
 }
 
-#calendar-list > li[calendar-disabled]:has(input.calendar-displayed:not(:checked)) .calendar-color {
-  opacity: 0.4 !important;
+#calendar-list > li[calendar-disabled] .calendar-name {
+  color: var(--mt-text-tertiary) !important;
 }
 
 /* die eigentliche Checkbox liegt unsichtbar über dem Kästchen */

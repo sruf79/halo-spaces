@@ -108,9 +108,9 @@ pruefe "Auftrag: Frei-Prüfung vor jedem lokalen Testlauf, Sitzung in ~/halo-spa
 pruefe "Tagesroutine: belegt_tag fragt mac_belegt (ohne Sitzungsprüfung)" "$(sed -n '/^belegt_tag() {/,/^}/p' $HIER/tagesroutine.sh)" \
   'mac_belegt \$DIR' '!aktive_sitzung'
 # Maintainer 9.12.2026 (andere Sitzung im Repo hält das Leeren nicht auf, 4ecae0d3) und 12.12.2026 (Belegt-Prüfung beim Leeren
-# gestrichen, 2ab3bcb0): abgekoppelt_grund ruft belegt/mac_belegt nicht mehr auf, prüft aber weiter kurz.sh und ci-warten.sh
-pruefe "Sitzungen leeren: abgekoppelt_grund ohne Mac-mini-Belegt-Prüfung, kurz.sh und ci-warten.sh weiter" "$(sed -n '/^abgekoppelt_grund() {/,/^}/p' $HIER/sitzungen-leeren.sh)" \
-  'kurz\\\.sh' 'ci-warten\\\.sh' 'HALO_LEEREN_BELEGT' '!BELEGT_OHNE_|Mac mini belegt|[( ]belegt[ )]'
+# gestrichen, 2ab3bcb0): abgekoppelt_grund ruft belegt/mac_belegt nicht mehr auf, prüft aber weiter kurz.sh und die CI-Wartenden (seit 15.12.2026 über ci_warten_besitzer, nur die wartende Sitzung; 0517b6fa)
+pruefe "Sitzungen leeren: abgekoppelt_grund ohne Mac-mini-Belegt-Prüfung, kurz.sh und CI-Wartende (ci_warten_besitzer) weiter" "$(sed -n '/^abgekoppelt_grund() {/,/^}/p' $HIER/sitzungen-leeren.sh)" \
+  'kurz\\\.sh' 'ci_warten_besitzer' 'Warten auf die CI' 'HALO_LEEREN_BELEGT' '!BELEGT_OHNE_|Mac mini belegt|[( ]belegt[ )]'
 pruefe "Gegenprobe: Nachtlauf, Release unter Tage, Zwischen-Release, Rundgang, Vorprüfung ohne Schalter" \
   "$(grep -l 'BELEGT_OHNE_SITZUNG' $HIER/nachtlauf.sh $HIER/vorpruefung.zsh $HIER/release-unter-tage.sh $HIER/zwischen-release.zsh \
       $HIER/zwischen-schleife.zsh $HIER/rundgang-woche.sh $HIER/wochenpruefung.sh $HIER/neon-neustart.sh 2>/dev/null; print ende)" '^ende$' '!\.(sh|zsh)$'

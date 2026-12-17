@@ -31275,6 +31275,8 @@ Neu
           const lum = c => { const [r, g, b] = c.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
           const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return Math.round((x + 0.05) / (y + 0.05) * 100) / 100; };
           const mid = r => (r.left + r.right) / 2;
+          // Hintergrund erst lesen, wenn die Liste gestaltet ist (sonst „transparent“ ohne Zahlen: Flackern in der CI)
+          await bis(() => /\d/.test(cs(cd.getElementById("tagList")).backgroundColor), "Schlagwortliste gestaltet", 5000);
           const bg = rgb(cs(cd.getElementById("tagList")).backgroundColor);
           out.tags = [...cd.querySelectorAll("#tagList > richlistitem:not([selected]) > label")].map(l => contrast(rgb(cs(l).color), bg));
           // Schriftgröße neben der Schriftart kompakt statt gleich breit

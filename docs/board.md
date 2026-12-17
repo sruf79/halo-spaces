@@ -280,7 +280,7 @@ ins Log – das beim Ändern beibehalten.
 
 ## Board-/Vorrang-Abgleich
 
-Täglich einmal vor 08:00 im Morgenbrief (`tests/morgenbrief.sh`, Funktion `board_abgleich`, nach dem Protokollblick; Maintainer
+Täglich einmal um 08:30 im Morgenbrief (`tests/morgenbrief.sh`, Funktion `board_abgleich`, nach dem Protokollblick; Maintainer
 10.12.2026: „einen automatismus, damit beides täglich up to date gehalten wird“). Kein eigener LaunchAgent. Aufruf von Hand:
 `zsh tests/board-abgleich.zsh` (Probe ohne echtes Board: `HALO_BOARD_DATEN=<Datei „ID<TAB>Status“>` oder `HALO_BOARD_CMD`);
 Test: `zsh tests/board_abgleich_test.zsh`. Das Skript liest das Board nur (`liste`, `archiv-zeige`), **setzt nie einen Status**

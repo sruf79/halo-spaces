@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3490">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3500">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -107,7 +107,7 @@ The search field sits top right, like on the Mac:
 - **Remind Me**: the message comes back unread in an hour, tonight, tomorrow or next week
 - **Follow Up**: a gentle note about your own messages that got no reply
 - **Whole conversations**: received mail and your own replies from Sent, newest first; click a card and Reply, Reply All and Forward act on that message; long quoted history folds behind Show More
-- **Filter menu**: hold or right-click the filter button for Unread, Starred, Only from Contacts or Only with Attachments
+- **Filter menu**: hold or right-click the filter button for Unread, Starred, Only from Contacts or Only Mail with Attachments
 - **Quick Look** for attachments: press the space bar in the attachment list or choose Quick Look from its menu (macOS, Thunderbird 158 or newer)
 - **Mailing lists** show a quiet note with Unsubscribe, which disappears once you're out
 - **Unified inboxes**, Inbox always first

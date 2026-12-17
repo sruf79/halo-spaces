@@ -16,7 +16,7 @@ tests/mac-mini-setup.sh --ohne-probelauf       # einrichten ohne Testlauf (z. B.
 ```
 
 `--port N` wählt den Marionette-Port des Probelaufs (Standard 2850). Das
-Skript richtet auch die LaunchAgents der Läufe ein (Abschnitte 12–16).
+Skript richtet auch die LaunchAgents der Läufe ein (Abschnitte 12–18).
 
 Ausgabe: je Punkt eine Zeile `OK`, `OFFEN` oder `HINWEIS`, darunter mit `→` was
 zu tun ist. Rückgabewert 0 nur, wenn nichts offen ist. Das Skript läuft im
@@ -633,11 +633,11 @@ die plist löschen. Nach Änderungen an `mac-remote-control.sh`,
 ausführen (`--check` meldet veraltete Kopien); wirksam beim nächsten Start
 der Sitzung bzw. nach `launchctl kickstart -k …`.
 
-### Dritte Sitzung `github.comm.routine` (GitHub-Kommunikation)
+### Dritte Sitzung `comms` (GitHub-Kommunikation)
 
 Ein dritter LaunchAgent `at.halo-spaces.github-comm` hält die Remote-Control-Sitzung
-`github.comm.routine` für die GitHub-Kommunikation offen (`docs/github-komm.md`). Er ist
-eine Kopie der plist von neon-board mit `HALO_RC_NAME=github.comm.routine`, Arbeitsordner
+`comms` für die GitHub-Kommunikation offen (`docs/github-komm.md`). Er ist
+eine Kopie der plist von neon-board mit `HALO_RC_NAME=comms`, Arbeitsordner
 `~/halo-github` (kein Checkout; `CLAUDE.md` und `.claude/settings.json` dort von Hand
 gepflegt: Sonnet, niedrige Reasoning-Stufe, Push, Release und Builds gesperrt) und
 Protokoll `~/Library/Logs/halo-github-comm.log` (`HALO_RC_LOG`, StandardOut/Err), ohne
@@ -775,7 +775,7 @@ nicht gepushte Commits, offene Änderungen im Checkout oder Änderungen an
 schreibt der Lauf nur einen Bericht „übersprungen“ und die Zeile
 `ÜBERSPRUNGEN nachtlauf <Grund>` (Protokoll und `~/halo-nacht/uebersprungen.log`),
 ohne Push aufs iPhone. Im Zweifel (git oder gh nicht lesbar) läuft er. Scheitert ein Push
-aufs iPhone (Sitzung `github.comm.routine` nicht gefunden o. ä.), schreibt `push()` in
+aufs iPhone (Sitzung `comms` nicht gefunden o. ä.), schreibt `push()` in
 `tests/lauf-hilfen.zsh` `PUSH-FEHLER <Routine> <Grund>` ins Protokoll und in
 `~/halo-nacht/uebersprungen.log`; die Wochenprüfung zählt sie (Kennzahl `push_fehler`).
 
@@ -912,7 +912,7 @@ nur lesend gegen GitHub; läuft in der Doku-Prüfung).
 - Bericht immer in `~/halo-berichte/<datum>-nachtlauf.md` (erste Zeile
   „Kurz: …“); Release-Berichte von `publish.sh` daneben.
 - Aufs iPhone: Das Skript lässt eine kurze `claude -p`-Sitzung die Zeile
-  „PUSH: …“ per `SendMessage` an die Sitzung `github.comm.routine` schicken;
+  „PUSH: …“ per `SendMessage` an die Sitzung `comms` schicken;
   die hat Remote Control und stellt sie als Push-Meldung der Claude-App zu
   (kein fremder Dienst). Testen: `~/.config/halo-spaces/nachtlauf.sh
   --push-test "Test"` – nur unter launchd bzw. in der Bildschirmsitzung, per

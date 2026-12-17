@@ -934,12 +934,13 @@ rot_eintragen() {   # <Schlüssel> <Zweig> [<Stand> [<Alias> …]]
 }
 
 # arbeitet gerade eine andere Claude-Sitzung am Repo? Jede Sitzung schreibt ihr
-# Gespräch nach ~/.claude/projects/<Ordner>/<id>.jsonl. Sie arbeitet, solange
-# ihre Runde nicht beendet ist: der letzte Eintrag ist eine neue Eingabe, ein
-# Werkzeugaufruf oder dessen Ergebnis – nicht die Schlussantwort („end_turn“).
-# Wer fertig ist und nur auf eine Antwort wartet, zählt nicht. Eine Runde, in
-# der seit 2 Stunden nichts mehr geschrieben wurde (auch nicht von ihren
-# Unteragenten), gilt als hängengeblieben und zählt ebenfalls nicht.
+# Gespräch nach ~/.claude/projects/<Ordner>/<id>.jsonl.
+# Eine Sitzung zählt nur, wenn Claude Code selbst sie als mitten in einer Runde meldet: ~/.claude/sessions/<pid>.json
+# mit derselben sessionId wie die Gesprächsdatei, lebendem Prozess und status „busy“ (wie kinder_aktiv() in
+# neon-neustart.sh). „idle“ (fertig, wartet auf Eingabe, auch mit unbeantworteter Benachrichtigung im Protokoll) und
+# alles andere zählt nicht; nur „busy“ hält den Nachtlauf auf. Keine Schätzung mehr aus Protokoll, Alter oder
+# subagents-Dateien (Ausfall Nachtlauf 17.12.2026: eine Benachrichtigung 00:30 als letzter Eintrag hielt die
+# leerlaufende neon-Sitzung dauerhaft für „arbeitet“).
 # Nicht mitgezählt: Sitzungen der eigenen Läufe (ID im Protokoll unter
 # ~/halo-nacht) und Sitzungen, deren letzte Eingabe eine Push-Meldung war (die
 # kurzen Zustell-Sitzungen von push() und die Empfangssitzung mit Remote Control)
@@ -953,36 +954,23 @@ rot_eintragen() {   # <Schlüssel> <Zweig> [<Stand> [<Alias> …]]
 # Ebenso der Gesprächskanal zum Designer (Sitzung designer, Arbeitsordner
 # ~/halo-designer bzw. HALO_DESIGNER_DIR): nur lesen und Vorschaubilder, keine
 # Änderungen im Checkout; Projektordner …-halo-designer.
-# Die 2 Stunden zählen ab dem Zeitstempel des letzten echten Eintrags, nicht ab
-# der Dateizeit: /compact schreibt die Datei neu, ohne dass die Runde weitergeht.
-# sitzung_arbeitet <datei> [frisch] – „frisch“: ein Unteragent schrieb zuletzt
+# sitzung_arbeitet <Gesprächsdatei> – Rückgabe 0 = die Sitzung dieser Datei ist laut Sitzungsdatei busy
 sitzung_arbeitet() {
-  tail -n 300 $1 | FRISCH=${2:-} python3 -c '
-import sys, json, os
-from datetime import datetime, timezone
-letzte = None
-for z in sys.stdin:
+  python3 -I - ${1:t:r} ${HALO_SITZUNGEN_DIR:-$HOME/.claude/sessions} <<'PY'
+import glob, json, os, sys
+sid, ordner = sys.argv[1:3]
+for f in glob.glob(os.path.join(ordner, "*.json")):
     try:
-        d = json.loads(z)
-    except ValueError:
+        d = json.load(open(f))
+        if d.get("sessionId") != sid:
+            continue
+        os.kill(int(d["pid"]), 0)
+    except (OSError, ValueError, KeyError, TypeError):
         continue
-    # Ausgaben von Befehlen wie /compact sind keine neue Eingabe
-    c = (d.get("message") or {}).get("content")
-    if d.get("isMeta") or d.get("isCompactSummary") or (isinstance(c, str) and c.lstrip().startswith(("<local-command", "<command-name>"))):
-        continue
-    if d.get("type") in ("user", "assistant"):
-        letzte = d
-if letzte is None:
-    sys.exit(1)
-m = letzte.get("message") or {}
-if letzte["type"] == "assistant" and m.get("stop_reason") != "tool_use":
-    sys.exit(1)
-try:
-    alt = datetime.now(timezone.utc) - datetime.fromisoformat(letzte["timestamp"].replace("Z", "+00:00"))
-except (KeyError, ValueError):
-    sys.exit(0)
-sys.exit(1 if alt.total_seconds() > 7200 and not os.environ.get("FRISCH") else 0)
-'
+    if d.get("status") == "busy":
+        sys.exit(0)
+sys.exit(1)
+PY
 }
 # aufrufende_sitzung – IDs aller Claude-Sitzungen, aus denen dieser Prozess stammt (eine je Zeile, innerste zuerst); Rückgabe 1, wenn keine.
 # Alle Vorfahren, nicht nur der nächste: startet eine neon-Sitzung im Gespräch eine Runde (claude -p mit eigener Sitzungsdatei),
@@ -1018,7 +1006,7 @@ sys.exit(0 if ok else 1)
 }
 # aktive_sitzung [<ausgenommene Sitzungs-ID>] – nur belegt --ohne-aufrufer übergibt die belegte aufrufende Sitzung
 aktive_sitzung() {
-  local f id letzte neu unter board=${${HALO_BOARD_DIR:-$HOME/halo-board}//[\/.]/-} ausser=${1:-}
+  local f id letzte board=${${HALO_BOARD_DIR:-$HOME/halo-board}//[\/.]/-} ausser=${1:-}
   local github=${${HALO_GITHUB_DIR:-$HOME/halo-github}//[\/.]/-}
   local designer=${${HALO_DESIGNER_DIR:-$HOME/halo-designer}//[\/.]/-}
   local director=${${HALO_DIRECTOR_DIR:-$HOME/halo-director}//[\/.]/-}
@@ -1026,16 +1014,13 @@ aktive_sitzung() {
   local inspector=${${HALO_INSPECTOR_DIR:-$HOME/halo-inspector}//[\/.]/-}
   for f in $HOME/.claude/projects/${HOME//[\/.]/-}-halo*/*.jsonl(N.); do
     [[ ${f:h:t} == $board || ${f:h:t} == $github || ${f:h:t} == $designer || ${f:h:t} == $director || ${f:h:t} == $orga || ${f:h:t} == $inspector ]] && continue   # Rollen-Sitzungen halten Nachtlauf und Routinen nicht auf (28.11.2026)
-    unter=(${f:r}/**/*.jsonl(N.mh-2))
-    neu=($f(N.mh-2) $unter)
-    (( $#neu )) || continue
     id=${f:t:r}
     [[ -n $ausser && ${${(f)ausser}[(Ie)$id]} != 0 ]] && continue   # ausser: eine ID je Zeile (aufrufende_sitzung)
     grep -qs -- "Sitzung $id" $HOME/halo-nacht/*.log(N) </dev/null && continue   # ohne Protokolle nicht auf stdin warten
     letzte=$(grep '"role":"user","content":"' $f | tail -n 1)
     [[ $letzte == *'"content":"Aufgabe ohne Rückfrage: Lade bei Bedarf'* ]] && continue
     [[ $letzte == *'\">\nPUSH: '* ]] && continue
-    sitzung_arbeitet $f ${unter:+frisch} || continue
+    sitzung_arbeitet $f || continue
     print $id
     return 0
   done

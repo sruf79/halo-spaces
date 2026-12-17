@@ -28542,6 +28542,40 @@ Neu
         return ok, f"{res}"
     check("Kalender: Erinnerung wie die Mitteilung von Apple Kalender (Symbol mit Monat und Tag, Kalender als Kopf, Pfeil, Knöpfe als Kapsel nebeneinander unten rechts, oben und unten gleich viel Luft, „Alle“-Knöpfe nur bei mehreren)", alarm_dialog, results)
 
+    def alarm_snooze_buttons():
+        # „Snooze for“, eigene Zeit: Bestätigen und Abbrechen als halo-Symbole in grauen Rundknöpfen (kein nacktes Thunderbird-Symbol)
+        res = m.js(r"""
+          const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const c = testCalendar();
+          const e = new CalEvent(); e.title = "Halo Snooze"; e.calendar = c;
+          e.startDate = cal.createDateTime("20261205T140000"); e.endDate = cal.createDateTime("20261205T150000");
+          const a = new CalAlarm(); a.related = Ci.calIAlarm.ALARM_RELATED_START; a.offset = cal.createDuration("-PT15M"); a.action = "DISPLAY"; e.addAlarm(a);
+          const it = await c.addItem(e);
+          const arg = { window_onLoad() {} }; arg.wrappedJSObject = arg;
+          const dlg = w.openDialog("chrome://calendar/content/calendar-alarm-dialog.xhtml", "_blank", "chrome,dialog=no,all,resizable", arg);
+          await until(() => dlg.document?.readyState == "complete" && typeof dlg.addWidgetFor == "function", 5000); await ruhig(400);
+          const doc = dlg.document, cs = x => dlg.getComputedStyle(x), out = {};
+          try {
+            dlg.addWidgetFor(it, it.getAlarms()[0]);
+            await until(() => doc.querySelector(".snooze-popup-ok-button"), 3000); await ruhig(300);
+            // Die Zeile steckt im Aufklappmenü; nur geöffnet wird sie gestaltet
+            const pop = doc.querySelector("menupopup[is='calendar-snooze-popup']");
+            pop.openPopup(doc.querySelector("#alarm-richlist > richlistitem"), "after_start");
+            await until(() => pop.state == "open", 3000); await ruhig(300);
+            const get = sel => { const b = doc.querySelector(sel); const s = b && cs(b);
+              return b ? { radius: s.borderTopLeftRadius, w: s.width, h: s.height, bg: s.backgroundColor, img: s.listStyleImage } : null; };
+            out.ok = get(".snooze-popup-ok-button"); out.cancel = get(".snooze-popup-cancel-button");
+          } finally {
+            dlg.close(); await ruhig(300);
+            try { await c.deleteItem(it); } catch {}
+          }
+          return out;""")
+        def gut(b, icon):
+            return bool(b) and b["radius"] in ("50%", "12px") and b["w"] == "24px" and b["h"] == "24px" and icon in b["img"] and rgba_alpha(b["bg"]) > 0
+        return gut(res.get("ok"), "icons/check.svg") and gut(res.get("cancel"), "icons/close.svg"), f"{res}"
+    check("Kalender: „Snooze for“ mit eigener Zeit, Bestätigen und Abbrechen als halo-Symbole in grauen Rundknöpfen", alarm_snooze_buttons, results)
+
     def tasks_details():
         # Aufgaben: Beschreibung im Detailbereich in Systemschrift 13 px ohne Body-Rand, dunkel hell lesbar (früher schwarz
         # auf #1E1E1E); Spaltenköpfe ohne zweiten Strich aus tree.css; Menüteil von „Erledigt“ als schmaler Pfeil;

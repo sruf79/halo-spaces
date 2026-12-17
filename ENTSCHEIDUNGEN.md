@@ -446,3 +446,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 16.12.2026, direkt in neon): „Ab sofort und dauerhaft, auch nach dem Leeren: Wecker-Meldungen gibst du nie wieder. Du arbeitest den Termin ohne Zwischentext ab und schreibst am Ende höchstens einen Satz mit dem Ergebnis, zum Beispiel ‚Termin 18:00 verschoben auf 22.12., Grund: über Soll‘. Trag das als Entscheidung des Maintainers in ENTSCHEIDUNGEN.md und in deine CLAUDE.md ein, ohne Rückfrage.“
 - **Umsetzung:** Satz in `CLAUDE.md` („Fenster neon“); gilt nur für die Sitzung neon.
+
+## 17.12.2026: Paket Windows-Design Fassung 5 als Vorzug (RxQVM, Ia-H0, ShDCo, RyhxA)
+
+- **Wortlaut** (Maintainer 17.12.2026 ca. 20:40, über den director): „ja“ auf: „RxQVM, Ia-H0, ShDCo und RyhxA als ein Paket mit deinem Vorzug, ab heute Nacht in dieser Reihenfolge gebaut und morgen von der Tagesroutine fertig gemacht“.
+- **Inhalt** (Deutung des directors): Paket der vier Einträge als Vorzug des Maintainers in der Übergabe `~/halo-nacht/uebergabe-2026-12-17.md`, Nacht 17./18.12. und Tagesroutine 18.12., Reihenfolge RxQVM → Ia-H0 → ShDCo → RyhxA; Merge erst nach Abnahme des designers.

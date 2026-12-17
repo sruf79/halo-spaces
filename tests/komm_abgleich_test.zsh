@@ -54,7 +54,7 @@ print -r -- "[$(kom sruf79 'Closing due to inactivity, since we have not heard b
 print -r -- "[$(kom nutzer 'Closing due to inactivity')]" > $T/gh/k-17.json
 JETZT=$(TZ=UTC date -j -f %Y-%m-%dT%H:%M:%SZ 2026-12-10T09:00:00Z +%s)
 export HALO_KA_JETZT=$JETZT HALO_AUFGABEN=$T/a
-print -r -- '{"zeit":"2026-12-10T05:20:49Z","nummern":[12,31]}' > $T/a/board-issue-nummern.json
+print -r -- '{"zeit":"2026-12-10T05:20:49Z","nummern":[12,16,31],"titel":[12,31]}' > $T/a/board-issue-nummern.json
 print -r -- '2026-11-23 | PVTI_lAHODEPpks4BoBQwzhOILCWs | Bug | Tasten: Kürzel unter Linux [GitHub #10] | abc1234' > $T/a/archiv.md
 cat > $T/stand.orig <<'ENDE'
 # Stand GitHub-Kommunikation (Test)
@@ -94,6 +94,7 @@ pruefe "#16 Inaktivität (Schließtext von sruf79) → ERLEDIGT, Datum in Wiener
   'zeile "- #16 ERLEDIGT 4.12.2026 (automatisch, wegen Inaktivität geschlossen, kein offener Board-Eintrag); bisher: (nutzer): Nachfrage gepostet, danach lange Geschichte mit vielen Einzelheiten, d" $S && ! zeile "niemand mehr" $S'
 pruefe "Zeilenformat: alter Text auf höchstens 80 Zeichen gekürzt" '[[ $(grep -F -- "- #16 ERLEDIGT" $S | sed "s/.*; bisher: //") == "(nutzer): Nachfrage gepostet, danach lange Geschichte mit vielen Einzelheiten, d" ]]'
 pruefe "#11 Fixed in ohne Release → FUND" 'zeile "FUND #11:" $F && zeile "kein Release v9.9.9" $F'
+pruefe "#16 nur in einer Notiz erwähnt (nicht im Titel): Querverweis hält ERLEDIGT nicht auf" 'zeile "- #16 ERLEDIGT" $S'
 pruefe "#12 offener Board-Eintrag → FUND" 'zeile "FUND #12:" $F && zeile "offener Board-Eintrag verweist noch auf GitHub #12" $F'
 pruefe "#13 ERLEDIGT im Stand, Issue offen → FUND" 'zeile "FUND #13: Stand sagt erledigt" $F'
 pruefe "#17 Schließtext nicht von sruf79 → FUND" 'zeile "FUND #17:" $F'

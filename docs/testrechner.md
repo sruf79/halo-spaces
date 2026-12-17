@@ -33,7 +33,7 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   das Thunderbird direkt betrifft – `extension/`, `chrome/`, `icons/`,
   `build.sh` und die Prüfungen, die die CI ausführt (`halo_test.py`,
   `perf.js`, `update_test.py`, `testserver.py`, `adressen.py`,
-  `addon_lint.py`, `tests/logik/`); `.md` darin zählt nicht. Doku, Store,
+  `addon_lint.py`, `teile_test.py`, `tests/logik/`); `.md` darin zählt nicht. Doku, Store,
   `.claude/`, Abläufe auf neon (Nachtlauf, Wächter, Rundgang, Setup),
   Release-Skripte und Workflows lösen keinen Lauf aus. Die Liste steht in
   `paths:` in `test.yml` und gleich in `tests/ci-noetig.sh` (beide zusammen

@@ -79,7 +79,7 @@ gh release list -R $R --limit 200 --json tagName > $T/rel.json 2>$T/err \
 RELEASES=(${(f)"$(jq -r '.[].tagName' $T/rel.json 2>/dev/null)"})
 (( $#RELEASES )) || fehler "Release-Liste leer oder unlesbar"
 
-# --- Board: offene Einträge aus der Nummern-Datei (höchstens 24 Stunden alt, wie tests/inaktivitaet.sh) ---
+# --- Board: offene Einträge aus der Nummern-Datei (nur „titel“: Querverweise in Notizen zählen nicht; ältere Dateien ohne „titel“: „nummern“) (höchstens 24 Stunden alt, wie tests/inaktivitaet.sh) ---
 BOARD_OK= BOARD_GRUND= OFFEN_NR=()
 if [[ ! -r $NUMMERN ]]; then
   BOARD_GRUND="Nummern-Datei ${NUMMERN/#$HOME/~} fehlt"
@@ -89,7 +89,7 @@ else
   if [[ -z $bs ]]; then BOARD_GRUND="Zeit in der Nummern-Datei unlesbar"
   elif (( JETZT - bs > 86400 )); then BOARD_GRUND="Nummern-Datei älter als 24 Stunden ($bz)"
   else
-    OFFEN_NR=(${(f)"$(jq -r '.nummern[]' $NUMMERN 2>/dev/null)"}) && BOARD_OK=1 || BOARD_GRUND="Nummern-Datei unlesbar"
+    OFFEN_NR=(${(f)"$(jq -r '(.titel // .nummern)[]' $NUMMERN 2>/dev/null)"}) && BOARD_OK=1 || BOARD_GRUND="Nummern-Datei unlesbar"
   fi
 fi
 

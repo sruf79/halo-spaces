@@ -7,7 +7,8 @@
 # Nur die Nummern der GitHub-Issues, auf die ein offener Eintrag verweist (Status nicht Done, „Wartet auf OK“ zählt
 # als offen; Titel oder Text samt Notizen: „GitHub #n“, „[GitHub #n]“, „GitHub-Issue #n“, Aufzählungen wie
 # „GitHub #45 und #67“, „GitHub-Issues #65, #66“; nicht „GitHub: PR #n“; Muster unverändert aus inaktivitaet.sh),
-# dazu die Zeit. Keine Titel, Texte oder ids: Issue-Nummern sind auf GitHub ohnehin öffentlich.
+# dazu die Zeit und „titel“ (nur Nummern aus dem Titel: Querverweise in Notizen anderer Einträge, z. B. „Bezug: <ID> (GitHub #31)“,
+# halten das Ende eines Issues nicht auf; komm-abgleich.sh prüft damit). Keine Titel, Texte oder ids: Issue-Nummern sind auf GitHub ohnehin öffentlich.
 # Geschrieben wird über eine neue Datei (mv), nie halb. Ist das Board nicht lesbar oder der Export kaputt, bleibt
 # die alte Datei unverändert, Exitcode 1 und eine Zeile „FEHLER Aufgabenliste nicht lesbar: <Text>“ auf stderr
 # (Text höchstens 300 Zeichen, Token und „Authorization“ durch *** ersetzt).
@@ -22,10 +23,11 @@ BN_BOARD=${HALO_BN_BOARD:-zsh ${${(%):-%x}:A:h}/board.sh}
 
 # Export der Aufgabenliste ({"items": [{status, title, body}]}) → {"zeit": …, "nummern": [n, …]} (aufsteigend)
 bn_nummern() {   # <export.json> <zeit>
-  jq -c --arg zeit $2 'if (.items | type) != "array" then error("kein Board-Export") else . end
-    | {zeit: $zeit, nummern: ([.items[] | select(.status != "Done") | ((.title // "") + "\n" + (.body // ""))
-       | scan("GitHub(?:-[A-Za-z]+)? #[0-9]+(?:(?:, ?| und | and | oder | or |/)#[0-9]+)*"; "i")
-       | scan("[0-9]+") | tonumber] | unique)}' $1
+  jq -c --arg zeit $2 'def nr: scan("GitHub(?:-[A-Za-z]+)? #[0-9]+(?:(?:, ?| und | and | oder | or |/)#[0-9]+)*"; "i") | scan("[0-9]+") | tonumber;
+    if (.items | type) != "array" then error("kein Board-Export") else . end
+    | [.items[] | select(.status != "Done")] as $offen
+    | {zeit: $zeit, nummern: ([$offen[] | ((.title // "") + "\n" + (.body // "")) | nr] | unique),
+       titel: ([$offen[] | (.title // "") | nr] | unique)}' $1
 }
 
 # Fehlertext (stderr von board.sh) → eine Zeile, höchstens 300 Zeichen, Token maskiert

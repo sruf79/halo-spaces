@@ -34,12 +34,11 @@ sitzungsdatei() {   # <pid> <sessionId> [<procStart>]
   python3 -I -c 'import json,sys; json.dump({"pid":int(sys.argv[1]),"sessionId":sys.argv[2],"procStart":" ".join(sys.argv[3].split()),"kind":"interactive"},open(sys.argv[4],"w"))' \
     $1 $2 "$st" $H/.claude/sessions/$1.json
 }
-# arbeitende Sitzung: letzter Eintrag eine Eingabe, gerade eben
+# arbeitende Sitzung: Gesprächsdatei plus Sitzungsdatei mit status busy und lebendem Prozess
 PROJ=$H/.claude/projects/${H//[\/.]/-}-halo-spaces; mkdir -p $PROJ
 transkript() {   # <sessionId>
-  python3 -I -c 'import json,sys,datetime
-t=datetime.datetime.now(datetime.timezone.utc).isoformat()
-print(json.dumps({"type":"user","timestamp":t,"message":{"role":"user","content":"Arbeite weiter"}},separators=(",",":")))' > $PROJ/$1.jsonl
+  : > $PROJ/$1.jsonl
+  python3 -I -c 'import json,sys; json.dump({"pid":int(sys.argv[1]),"sessionId":sys.argv[2],"status":"busy"},open(sys.argv[3],"w"))' $$ $1 $H/.claude/sessions/busy-$1.json
 }
 L() { HOME=$H REPO=$T/leer zsh -c "LOG=/dev/null; source $HIER/lauf-hilfen.zsh; $1" 2>&1 }
 # Lo: wie L, aber ohne echte Prozesse und Ports des Rechners (pgrep/lsof leer), damit nur die Sitzungsprüfung zählt
@@ -83,6 +82,9 @@ pruefe "Runde aus neon-Gespräch: wartende Gesprächssitzung hält das Release n
 transkript $FREMD
 pruefe "Runde aus neon-Gespräch: fremde Sitzung bleibt belegt" "$(L 'belegt --ohne-aufrufer')" "Claude-Sitzung ${FREMD[1,8]} arbeitet"
 rm -f $PROJ/$FREMD.jsonl
+# Nachtlauf 17.12.2026: Sitzung mit offenem letzten Eintrag, aber status idle, hält nichts auf
+transkript $FREMD; sed -i '' 's/"busy"/"idle"/' $H/.claude/sessions/busy-$FREMD.json
+pruefe "fremde Sitzung status idle (Eintrag offen, frisch): hält nicht auf" "$(Lo 'belegt --ohne-aufrufer; print rc=$?')" "!Claude-Sitzung" '^rc=1$'
 rm -f $PROJ/*.jsonl $H/.claude/sessions/*.json
 pruefe "release-unter-tage.sh ruft belegt --ohne-aufrufer" "$(grep -c 'GR=\$(belegt --ohne-aufrufer)' $HIER/release-unter-tage.sh)" '^1$'
 

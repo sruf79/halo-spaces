@@ -32,12 +32,11 @@ pruefe() {
 H=$T/home N=$T/nacht; mkdir -p $H/.claude/sessions $H/halo-nacht $N $T/leer $T/bin
 SITZ=55555555-aaaa-4bbb-8ccc-000000000005
 PROJ=$H/.claude/projects/${H//[\/.]/-}-halo-spaces; mkdir -p $PROJ
-sitzung_an() {   # arbeitende Sitzung: letzter Eintrag eine Eingabe, gerade eben
-  python3 -I -c 'import json,sys,datetime
-t=datetime.datetime.now(datetime.timezone.utc).isoformat()
-print(json.dumps({"type":"user","timestamp":t,"message":{"role":"user","content":"Arbeite weiter"}},separators=(",",":")))' > $PROJ/$SITZ.jsonl
+sitzung_an() {   # arbeitende Sitzung: Sitzungsdatei status busy mit lebendem Prozess ($$), Gesprächsdatei vorhanden
+  : > $PROJ/$SITZ.jsonl
+  python3 -I -c 'import json,sys; json.dump({"pid":int(sys.argv[1]),"sessionId":sys.argv[2],"status":"busy"},open(sys.argv[3],"w"))' $$ $SITZ $H/.claude/sessions/sitz-$SITZ.json
 }
-sitzung_aus() { rm -f $PROJ/$SITZ.jsonl }
+sitzung_aus() { rm -f $PROJ/$SITZ.jsonl $H/.claude/sessions/sitz-$SITZ.json }
 # pgrep-Attrappe: meldet nur das Muster, das in $T/pgrep-treffer steht (eine Zeile, Teilzeichenkette des Musters)
 cat > $T/bin/pgrep <<E
 #!/bin/zsh

@@ -992,12 +992,27 @@ def github_limit():
         aus[name] = {"limit": lim, "verbraucht": lim - rest, "rest": rest, "reset": iso(r.get("reset"))}
     return aus
 
+def zustellfehler():
+    """Zeilen „<Datum> <Zeit> AN-NEON-FEHLER <Routine> <Grund>“ der letzten 24 Stunden (Wiener Ortszeit) aus uebersprungen.log;
+    null ohne Treffer, sonst eine Zeile für den Leitstand (14.12.2026: 37 Zustellfehler blieben unbemerkt)"""
+    treffer = []
+    for z in (lies(N + "/uebersprungen.log") or "").splitlines():
+        t = z.split(None, 4)
+        if len(t) < 5 or t[2] != "AN-NEON-FEHLER": continue
+        try: e = dt.datetime.strptime(t[0] + " " + t[1], "%Y-%m-%d %H:%M:%S").replace(tzinfo=WIEN).timestamp()
+        except ValueError: continue
+        if JETZT - 86400 <= e <= JETZT: treffer.append((t[3], t[4]))
+    if not treffer: return None
+    routinen = sorted(set(r for r, _ in treffer))
+    return {"anzahl": len(treffer), "routinen": routinen, "letzter_grund": treffer[-1][1][:120],
+            "zeile": "Zustellfehler (24 h): %d (%s, letzter Grund: %s)" % (len(treffer), ", ".join(routinen), treffer[-1][1][:120])}
+
 st = {"stand": iso(JETZT), "agenten": sicher(agenten), "laeufe": sicher(laeufe), "release_eta": sicher(release_eta_mit),
       "kontingent": sicher(kontingent), "schalter": sicher(schalter), "board": sicher(board),
       "rueckmeldungen": sicher(rueckmeldungen), "ci": sicher(ci), "ci_main": sicher(ci_main),
       "github_limit": sicher(github_limit), "drossel": sicher(drossel),
       "sparmodus_arbeit": sicher(sparmodus_arbeit), "wecker": sicher(wecker), "verbrauch": sicher(verbrauch),
-      "commits": sicher(commits), "zuletzt": sicher(zuletzt)}
+      "commits": sicher(commits), "zuletzt": sicher(zuletzt), "zustellfehler": sicher(zustellfehler)}
 with open(OUT + ".neu", "w", encoding="utf-8") as f: json.dump(st, f, ensure_ascii=False, indent=1)
 os.replace(OUT + ".neu", OUT)
 

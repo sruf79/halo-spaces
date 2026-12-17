@@ -32,7 +32,7 @@ cat > $T/board.json <<'ENDE'
 ENDE
 aus=$(lauf 2>&1); rc=$?
 pruefe "lesbar: Exitcode 0, Datei unter HALO_AUFGABEN" '(( rc == 0 )) && [[ -s $D ]]'
-pruefe "lesbar: genau Zeit und Nummern (aufsteigend, ohne Done, ohne PR)" '[[ $(jq -c . $D) == "{\"zeit\":\"2026-11-28T10:00:00Z\",\"nummern\":[7,15,103]}" ]]'
+pruefe "lesbar: genau Zeit, Nummern und Titel-Nummern (aufsteigend, ohne Done, ohne PR)" '[[ $(jq -c . $D) == "{\"zeit\":\"2026-11-28T10:00:00Z\",\"nummern\":[7,15,103],\"titel\":[15]}" ]]'
 pruefe "lesbar: keine Board-Inhalte in Datei und Ausgabe" '! grep -qE "Geheim|PVTI_|Mail" $D && [[ $aus != *Geheim* && $aus != *PVTI_* ]]'
 pruefe "lesbar: Board genau einmal geladen (export)" '[[ $(<$T/board.log) == "board export" ]]'
 pruefe "lesbar: keine Zwischendatei übrig" '[[ ! -e $D.neu ]]'
@@ -65,7 +65,7 @@ cat > $T/board.sh <<'ENDE'
 cat ${0:h}/board.json.weg
 ENDE
 aus=$(lauf 2026-11-28T17:00:00Z 2>&1); rc=$?
-pruefe "leere Liste: Datei mit leerer Nummernliste und neuer Zeit" '(( rc == 0 )) && [[ $(jq -c . $D) == "{\"zeit\":\"2026-11-28T17:00:00Z\",\"nummern\":[]}" ]]'
+pruefe "leere Liste: Datei mit leerer Nummernliste und neuer Zeit" '(( rc == 0 )) && [[ $(jq -c . $D) == "{\"zeit\":\"2026-11-28T17:00:00Z\",\"nummern\":[],\"titel\":[]}" ]]'
 
 # --- Aufruf aus tests/bilder-eingang.zsh: nur wenn die Datei älter als 6 Stunden ist, Fehler stören den Eingang nicht ---
 # (Umgebung wie tests/bilder_eingang_test.zsh: ohne Claude, ohne Push, eigener Wegwerf-Ordner)

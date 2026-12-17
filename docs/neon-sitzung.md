@@ -89,7 +89,7 @@ für Nachtlauf und andere Läufe; `neon-board` arbeitet ebenso, nur mit
   ersetzt die frühere Regel „Unteragenten immer Sonnet“; Übersicht aller Stellen und Sitzungen:
   `docs/alltagsmodus.md` „Modelle je Stelle und Sitzung“):
   - `neon` selbst läuft mit Sonnet (Reasoning-Stufe medium; `neon-board` und
-    `github.comm.routine` Sonnet low): Aufträge annehmen und in
+    `comms` Sonnet low): Aufträge annehmen und in
     `neon-stand.md` führen, Testläufe starten und OK/FEHLER melden, Bilder
     und Vorlagen speichern, Zweige mergen, Skripte nach klarer Anleitung,
     Aufträge einstufen.

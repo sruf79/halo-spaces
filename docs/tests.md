@@ -42,7 +42,7 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   Mindestversion nicht mehr.
 - **CI gezielt von Hand** (Fehlersuche ohne volle Runde): `gh workflow run
   test.yml -R sruf79/halo-spaces -f only="<Teil des Prüfungsnamens>" -f
-  ziel=<alle|linux|linux-release|linux-beta|linux-esr|mac|windows>`. Nur
+  ziel=<alle|linux|linux-release|linux-beta|linux-esr|mac|windows|mac-windows|mac-hell>`. Nur
   Linux belegt neon nicht. Ein gezielter Lauf (Schritt „Gezielter Lauf“ im
   Job `changes`) zählt nicht als vollständig grün für `release.sh`, der
   CI-Wächter trägt ihn nicht ein, `ci-warten.sh` wartet nur auf Läufe aus

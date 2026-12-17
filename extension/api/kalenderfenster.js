@@ -1635,6 +1635,12 @@ class EnhancerKalender {
         return;
       }
       const shown = showing == (k >= 1);
+      // Knöpfe und Suchfeld im letzten Bild mit der Pane an ihren Endplatz (Kurve am Ende): ohne das standen sie noch
+      // um den Rest des vorletzten Bilds verschoben, und das Nachgleiten unten schob diesen Rest nach dem Ende der Pane
+      // nach (bei langen Bildern über 1 px, Linux-CI beta: 2 px)
+      if (shown == showing) {
+        ride(value);
+      }
       // Lage von Knöpfen und Suchfeld im letzten Bild (samt Verschiebung) – Ausgang für das Nachgleiten unten
       const lastShown = shown == showing ? riders.map(li => (li.isConnected ? place(li) : null)) : null;
       const lastSearchW = lastShown && toSearchW != null && searchLi.isConnected ? searchLi.getBoundingClientRect().width : null;

@@ -23612,6 +23612,65 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld und alle Knöpfe gleiten mit, Suchfeld ändert seine Breite stufenlos, einklappende Knöpfe blenden aus, Überschrift während der Bewegung da und am Ende ohne Ruck, „+“ gleitet mit der Pane herein und hinaus, nach dem letzten Bild springt kein Knopf nach und ändern sich Suchfeld-Breite und Überschrift nicht", today_animation, results)
 
+    def today_slow_frames_end():
+        # Langsame Bilder (Linux-CI beta: rund 30 ms je Bild, das letzte 80 ms): Im letzten Bild der Bewegung standen
+        # Suchfeld und Knöpfe noch um den Rest des vorletzten Bilds verschoben, das Nachgleiten schob diesen Rest nach dem
+        # Ende der Pane um 2 px nach (Prüfung „Today-Pane: Ein-/Ausblenden flüssig …“ flackerte mit nach.knoepfe 2). Hier
+        # hängt jedes Bild mit Absicht 55 ms (die Bewegung rückt dann je Bild um die Höchstzeit von 50 ms weiter, BILD_MAX_MS, und
+        # springt von 0,8 direkt aufs Ende): nach dem letzten
+        # Bild, in dem sich die Pane bewegt, rückt kein Knopf der Leiste mehr als 1 px (Ausblenden und Einblenden, 1500 px)
+        res = m.js(r"""
+          const w0 = w.outerWidth;
+          const panel = d.getElementById("today-pane-panel"), btn = d.getElementById("mcTodayToggle");
+          const out = { visibility: d.visibilityState, reduced: w.matchMedia("(prefers-reduced-motion: reduce)").matches };
+          if (!panel || !btn) return { skipped: true };
+          const tpWar = !!w.TodayPane?.isVisible;
+          const lage = () => Object.fromEntries([...d.getElementById("unifiedToolbarContent").children].map(li => [li.getAttribute("item-id") || li.id, li.getBoundingClientRect()])
+            .filter(([k, r]) => k && k != "spacer" && r.width).map(([k, r]) => [k, Math.round(r.left * 10) / 10]));
+          const breite = () => (w.TodayPane?.isVisible || panel.__mcAnimating ? Math.round(panel.getBoundingClientRect().width * 10) / 10 : 0);
+          try {
+            await toMail();
+            w.resizeTo(1500, w.outerHeight); await bis(() => w.outerWidth == 1500, "1500 px", 3000); await ruhig(1200);
+            const a3 = tm.currentAbout3Pane;
+            if (a3?.threadTree && a3.threadTree.view?.rowCount && a3.threadTree.selectedIndex < 0) { a3.threadTree.selectedIndex = 0; await ruhig(800); }
+            if (!w.TodayPane?.isVisible) { btn.click(); await bis(() => w.TodayPane?.isVisible && !panel.__mcAnimating, "Today-Pane da", 3000); await ruhig(800); }
+            for (const phase of ["aus", "ein"]) {
+              const bilder = [[breite(), lage()]];
+              btn.click();
+              const t0 = performance.now();
+              while (performance.now() - t0 < 3000 && (bilder.length < 3 || panel.__mcAnimating)) {
+                await new Promise(r => w.requestAnimationFrame(r));
+                const t = performance.now(); while (performance.now() - t < 55) { /* langsames Bild mit Absicht */ }
+                bilder.push([breite(), lage()]);
+              }
+              for (let i = 0; i < 12; i++) { await new Promise(r => w.requestAnimationFrame(r)); bilder.push([breite(), lage()]); }
+              await ruhig(400);
+              const fin = lage(); bilder.push([breite(), fin]);
+              let iMove = 0; bilder.forEach(([b], i) => { if (i && Math.abs(b - bilder[i - 1][0]) > 0.5) iMove = i; });
+              const nach = {}; bilder.slice(iMove).forEach(([, l]) => Object.keys(fin).forEach(k => { if (k in l) nach[k] = Math.max(nach[k] || 0, Math.round(Math.abs(l[k] - fin[k]) * 10) / 10); }));
+              const weg = Math.max(0, ...Object.keys(fin).map(k => k in bilder[0][1] ? Math.abs(bilder[0][1][k] - fin[k]) : 0));
+              out[phase] = { bilder: bilder.length, iMove, weg: Math.round(weg), breite: [bilder[0][0], fin && breite()], nach: Object.fromEntries(Object.entries(nach).filter(([, v]) => v > 0)) };
+            }
+          } finally {
+            if (!!w.TodayPane?.isVisible != tpWar) { btn.click(); try { await bis(() => !!w.TodayPane?.isVisible == tpWar && !panel.__mcAnimating, "Today-Pane zurück", 3000); } catch {} }
+            w.resizeTo(w0, w.outerHeight); try { await bis(() => w.outerWidth == w0, "Breite zurück", 3000); } catch {} await ruhig(800);
+          }
+          return out;""")
+        if res.get("skipped"):
+            return True, "keine Today-Pane – übersprungen"
+        if res.get("visibility") == "hidden" or res.get("reduced"):
+            return True, f"Testfenster verdeckt oder Bewegung reduziert – übersprungen {res}"
+        bad = []
+        for ph in ("aus", "ein"):
+            v = res.get(ph) or {}
+            if not v.get("iMove") or v.get("weg", 0) < 3:
+                bad.append(f"{ph}: keine Bewegung der Leiste gemessen ({v})")
+            elif max(v["nach"].values(), default=0) > 1:
+                bad.append(f"{ph}: Knöpfe rücken nach dem Ende der Pane nach ({v})")
+        return not bad, "; ".join(bad) or f"{res}"
+    check("Today-Pane: auch bei langsamen Bildern (je Bild 55 ms) rückt beim Aus- und Einblenden nach dem letzten Bild der Pane "
+          "kein Knopf und kein Suchfeld der Leiste nach (1500 px, gewählte Mail)", today_slow_frames_end, results)
+
     def today_tasks_end():
         # Aufgaben, Adressbuch, Einstellungen und Chat: am Ende des Ein-/Ausblendens springen Suchfeld (Lage, Breite der
         # Kapsel), die Knöpfe der Leiste und die Überschrift „Today“ nicht noch einmal – die Endplätze stehen von Anfang

@@ -30791,8 +30791,10 @@ Neu
           await toMail();
           const refs = w.__haloSpeicher || []; delete w.__haloSpeicher;
           // Speicher bereinigen, bis höchstens zwei übrig sind (feste Pause: die Bereinigung gibt Fenster erst in späteren Runden frei)
+          // (mit Verwerfen des JIT-Codes wie bei Speicherknappheit, wie bei den Ordner-Tabs unten: unter ESR 153.9 blieben nach
+          //  Cu.forceGC() am 13.12.2026 in einem Linux-Lauf 5 von 5 auch im frischen Profil, beim erneuten Lauf desselben Stands 0 von 5)
           let alive = refs.length, runden = 0;
-          for (; runden < 12 && alive > 2; runden++) { Cu.forceGC(); Cu.forceCC(); await wait(250); alive = refs.filter(r => r.get()).length; }
+          for (; runden < 12 && alive > 2; runden++) { Cu.forceShrinkingGC(); Cu.forceCC(); await wait(250); alive = refs.filter(r => r.get()).length; }
           return { fenster: refs.length, alive, runden, wer: refs.map(r => r.get() ? 1 : 0) };""")
         return res["fenster"] == 5 and res["alive"] <= 2, f"{res}"
     check("Speicher: geschlossene Verfassen-Fenster werden freigegeben (von fünf bleiben höchstens die zwei zuletzt benutzten)", compose_freed, results)

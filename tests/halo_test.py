@@ -23630,7 +23630,10 @@ def run_checks(m, version, profile, results):
           const breite = () => (w.TodayPane?.isVisible || panel.__mcAnimating ? Math.round(panel.getBoundingClientRect().width * 10) / 10 : 0);
           try {
             await toMail();
-            w.resizeTo(1500, w.outerHeight); await bis(() => w.outerWidth == 1500, "1500 px", 3000); await ruhig(1200);
+            // groesse() statt bis(outerWidth == 1500): unter xvfb meldet outerWidth teils ungenau (dann stimmt innerWidth),
+            // die Prüfung brach in der Linux-CI so mit „Zeitüberschreitung nach 3000 ms: 1500 px“ ab (17.12.2026, Lauf
+            // 50101545753, esr/release/beta 4/4, in der Wiederholung grün)
+            await groesse(1500, w.outerHeight, 1200); out.fenster = [w.outerWidth, w.innerWidth];
             const a3 = tm.currentAbout3Pane;
             if (a3?.threadTree && a3.threadTree.view?.rowCount && a3.threadTree.selectedIndex < 0) { a3.threadTree.selectedIndex = 0; await ruhig(800); }
             if (!w.TodayPane?.isVisible) { btn.click(); await bis(() => w.TodayPane?.isVisible && !panel.__mcAnimating, "Today-Pane da", 3000); await ruhig(800); }
@@ -23653,7 +23656,7 @@ def run_checks(m, version, profile, results):
             }
           } finally {
             if (!!w.TodayPane?.isVisible != tpWar) { btn.click(); try { await bis(() => !!w.TodayPane?.isVisible == tpWar && !panel.__mcAnimating, "Today-Pane zurück", 3000); } catch {} }
-            w.resizeTo(w0, w.outerHeight); try { await bis(() => w.outerWidth == w0, "Breite zurück", 3000); } catch {} await ruhig(800);
+            await groesse(w0, w.outerHeight, 800);
           }
           return out;""")
         if res.get("skipped"):

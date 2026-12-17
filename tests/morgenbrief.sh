@@ -128,7 +128,11 @@ if [[ -z $TROCKEN ]] && g=$(pause_aktiv morgenbrief); then log "ÜBERSPRUNGEN mo
 typeset -a HANDELN INFO      # HANDELN: kurze Gründe für die erste Zeile; INFO: Zeilen danach
 typeset -a HANDELN_NEU       # Gründe, die noch nicht in handeln.log stehen (nur die zählen neu)
 typeset -a TB_LISTE; RF_ZEILE= NACHT_ZUSTAND= CI_ZEILE=
-kurz() { local s=${1//$'\n'/ }; (( ${#s} > ${2:-150} )) && s="${s[1,${2:-150}-1]}…"; print -r -- $s }
+# Gekürzte Texte landen mit ihrer Vollversion in $MB_VOLL (Zeile „gekürzt<Tab>voll“): der Bericht bleibt kurz, die
+# iPhone-Meldung bekommt den ungekürzten Text (kein „…“ in Push-Meldungen, Maintainer 17.12.2026 über director)
+MB_VOLL=$(mktemp ${TMPDIR:-/tmp}/morgenbrief-voll.XXXXXX); trap 'rm -f $MB_VOLL' EXIT
+kurz() { local s=${1//$'\n'/ } k; s=${s//$'\t'/ }
+  if (( ${#s} > ${2:-150} )); then k="${s[1,${2:-150}-1]}…"; print -r -- "$k"$'\t'"$s" >> $MB_VOLL; print -r -- $k; else print -r -- $s; fi }
 
 # --- 1. handeln.log seit dem letzten Brief (eigene Zeilen „morgenbrief“ zählen nicht) ---
 if [[ -r $HANDELN_LESEN ]]; then
@@ -725,7 +729,20 @@ import os, re, sys, json, datetime as dt
 E = os.environ.get
 def zeilen(k): return [z for z in (E(k) or "").split("\n") if z.strip()]
 HEUTE = dt.date.fromisoformat(E("MB_HEUTE"))
+VOLL = {}   # gekürzter Text -> Vollversion (aus kurz() in der Shell und aus einfach()); nur für die iPhone-Meldung
+for z in open(E("MB_VOLL"), encoding="utf-8", errors="replace") if E("MB_VOLL") and os.path.exists(E("MB_VOLL")) else []:
+    t = z.rstrip("\n").split("\t", 1)
+    if len(t) == 2 and t[0].endswith("…"): VOLL[t[0]] = t[1]
+def voll(s):
+    # Vollversion für die Meldung aufs iPhone: gekürzte Stellen wieder durch den vollen Text ersetzen
+    for k in sorted(VOLL, key=len, reverse=True):
+        if k in s: s = s.replace(k, VOLL[k])
+    return s
 def einfach(s, n=0):
+    r = einfach_(voll(s or ""), n)
+    if r.endswith("…") and n: VOLL[r] = einfach_(voll(s or ""), 0)
+    return r
+def einfach_(s, n=0):
     # Technik heraus: Klammern, Code, Hashes und Lauf-Nummern, Board-ids, Pfade, Fettdruck
     s = (s or "").replace("**", "")
     alt = None
@@ -993,8 +1010,8 @@ if len(sys.argv) > 1 and sys.argv[1]:
     with open(sys.argv[1], "w", encoding="utf-8", errors="replace") as f: f.write("\n".join(B_).rstrip() + "\n")
 # --- iPhone: höchstens 3 Zeilen plus Hinweis, ohne Pfade und Hashes ---
 print("Du musst heute: %d Punkt%s" % (len(aufgaben), "e" if len(aufgaben) != 1 else "") if aufgaben else "Nichts nötig")
-print("Nacht: " + einfach(nacht, 160))
-print(einfach(aufgaben[0], 160) if aufgaben else ("Tests: " + tests if rot else "Heute: " + einfach(heute, 120)))
+print("Nacht: " + voll(einfach(nacht, 160)))
+print(voll(einfach(aufgaben[0], 160)) if aufgaben else ("Tests: " + tests if rot else "Heute: " + voll(einfach(heute, 120))))
 print("Bericht in der Sitzung neon mit /bericht öffnen")
 '
 
@@ -1014,7 +1031,7 @@ VB_NEU=$(awk -F'\t' '$6 == "neu"' $NACHT/vorrang-befunde.txt 2>/dev/null)
 ZEILEN=(${(f)"$(MB_BD=$BD_NEU MB_VB=$VB_NEU MB_SPAR=${(F)SPAR_KURZ} MB_SPAR_DATEIEN=${(F)SPAR_DATEIEN} MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
   MB_INFO=${(F)INFO} MB_TB=${(F)TB_LISTE} MB_KW=$KW MB_K5=$K5 MB_SOLL=$T[SOLL] MB_SOLL_TEXT=$SOLL_TEXT MB_WIN=$WIN MB_CI=$CI_ZEILE \
   MB_PAUSE=$TR_PAUSE MB_VOLLDAMPF=$TR_VD MB_BOARD=$BOARD_JSON MB_BOARD_INFO=$BOARD_INFO MB_START=$TR_START \
-  MB_HAEUFUNG=$HIER/haeufung.py MB_REPO=$ZR \
+  MB_VOLL=$MB_VOLL MB_HAEUFUNG=$HIER/haeufung.py MB_REPO=$ZR \
   MB_IM_SOLL=$(cv IM_SOLL 3) MB_SPAR_MAX=$(cv SPAR_MAX 10) MB_5H_MAX=$(cv FUENF_STUNDEN_MAX 80) MB_ENTFALLEN=${(F)ENTFALLEN} \
   python3 -X utf8 -I -c $ENTSCHIEDEN_PY$BERICHT_PY "${AUSGABE:+$AUSGABE.neu}")"})
 [[ -z $HALO_MB_BOARD && -n $BOARD_JSON ]] && rm -f $BOARD_JSON

@@ -22,7 +22,8 @@ export const OFFEN = ["Thanks", "TRANSLATIONS", "DE", "FR", "ES", "IT", "tr", "p
   "PstFs", "PstImport", "ArchiveAccount", "hookArchiveAccount", "overflowPills", "searchLack",
   "hookMultiweekScroll", "hookMultiweekBuffer", "appleEventLayout", "hookDateTimePickers", "EMOJI_RULES",
   "calDayKey", "calSearchMatch", "calSearchGroups", "occurrenceScope", "shiftSeriesTime", "findCode",
-  "log", "LogoCache", "MacPhotos", "AvatarResolver", "EarlyTheme", "ThemeSheet", "cropSvg", "paneShortcut", "paneShortcutBlocked", "accessCuesHidden", "keyboardCuesFromMask", "accessCuesStep", "bildAnteil", "kachelMessen", "kachelAnteil", "manifestIcons", "LOGO_MISS_V", "BILD_MAX_MS", "animiere", "syncListView", "conversationRoot", "threadCommandTarget", "conversationTarget", "conversationReady", "spaceAction", "nextNewerRow", "sideGrowWatch"];
+  "log", "LogoCache", "MacPhotos", "AvatarResolver", "EarlyTheme", "ThemeSheet", "cropSvg", "paneShortcut", "paneShortcutBlocked", "accessCuesHidden", "keyboardCuesFromMask", "accessCuesStep", "bildAnteil", "kachelMessen", "kachelAnteil", "manifestIcons", "LOGO_MISS_V", "BILD_MAX_MS", "animiere", "syncListView", "conversationRoot", "threadCommandTarget", "conversationTarget", "conversationReady", "spaceAction", "nextNewerRow", "sideGrowWatch",
+  "wischAktion", "wischZaehlt", "wischVersatz", "wischSeite", "wischIcon", "wischRutsch", "wischPilleText", "wischInhaltBreite", "wischAbstand", "wischGeschw", "wischFlick", "wischEntscheid", "wischFortschritt", "wischText", "WISCH_SCHWELLE", "WISCH_MAX"];
 
 // Attrappe: Funktion (aufrufbar, konstruierbar) hinter einem Proxy
 function attrappe(name = "attrappe") {

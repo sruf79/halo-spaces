@@ -6480,7 +6480,7 @@ unified-toolbar {
    Hinweis unten links über der Seitenleiste, solange eine Mail wartet
    (#mcUndoSend, setzt die Erweiterung): „Wird gesendet …“ und der Knopf
    in Akzentfarbe; gleitet kurz herein */
-#mcUndoSend {
+:is(#mcUndoSend, #mcUndoMove) {
   position: fixed;
   z-index: 20;
   inset-inline-start: calc(var(--mc-spaces-w, 88px) + 12px);
@@ -6505,13 +6505,13 @@ unified-toolbar {
   }
 }
 
-#mcUndoSend .mc-us-text {
+:is(#mcUndoSend, #mcUndoMove) .mc-us-text {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-#mcUndoSend .mc-us-undo {
+:is(#mcUndoSend, #mcUndoMove) .mc-us-undo {
   appearance: none;
   flex: none;
   height: 28px;
@@ -6522,6 +6522,41 @@ unified-toolbar {
   color: var(--mt-accent-text);
   font: inherit;
   font-weight: 600;
+}
+
+/* Rückgängig nach Wischen (#mcUndoMove, setzt die Erweiterung): derselbe Stil,
+   aber unten mittig, mit einem Balken, der in der Wartezeit schrumpft */
+#mcUndoMove {
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  overflow: hidden;
+  max-width: min(440px, 80vw);
+  animation-name: mc-undo-move-in;
+}
+
+@keyframes mc-undo-move-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+#mcUndoMove::after {
+  content: "";
+  position: absolute;
+  inset-inline: 14px;
+  bottom: 0;
+  height: 2px;
+  background: var(--mt-accent);
+  opacity: 0.5;
+  transform-origin: left;
+  animation: mc-undo-count var(--mc-um-dauer, 5s) linear forwards;
+}
+
+@keyframes mc-undo-count {
+  to {
+    transform: scaleX(0);
+  }
 }
 
 /* ---------- Toolbar anpassen ----------

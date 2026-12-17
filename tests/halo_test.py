@@ -32482,8 +32482,13 @@ Neu
           };
           const out = { place, labels, three: await pick(3), none: await pick(0), one: await pick(1) };
           Services.prefs.setIntPref("mail.threadpane.listview", viewBefore); await ruhig(600);
-          d.getElementById("menu_View_Popup").dispatchEvent(new w.Event("popupshowing"));
+          // Öffnen von Ansicht nachstellen: wie ein echtes Menü mit bubbles (halo hört am Dokument; ohne bubbles kam das
+          // Ereignis dort nie an, und „cardsEnabled“ las den Stand einer früheren Prüfung, z. B. aus den Einstellungen –
+          // unter Linux nur beim ersten Versuch rot); vorher sperren, damit das Freigeben in Mail selbst geprüft ist
+          menu.setAttribute("disabled", "true");
+          d.getElementById("menu_View_Popup").dispatchEvent(new w.Event("popupshowing", { bubbles: true }));
           out.cardsEnabled = !menu.disabled;
+          out.tab = tm.currentTabInfo?.mode?.name;
           return out;''')
         if res.get("menu") is False:
             return False, "Untermenü Ansicht → Vorschauzeilen fehlt"

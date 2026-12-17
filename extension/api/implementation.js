@@ -17170,8 +17170,9 @@ loadPart("kalenderfenster.js");
 loadPart("halofenster.js");
 loadPart("mailliste.js");
 loadPart("mailkarten.js");
+loadPart("mailwischen.js");
 loadPart("suchvorschlag.js");
-for (const teil of [EnhancerOberflaeche, EnhancerKalender, EnhancerHaloFenster, EnhancerMailliste, EnhancerMailkarten, EnhancerSuchvorschlag]) {
+for (const teil of [EnhancerOberflaeche, EnhancerKalender, EnhancerHaloFenster, EnhancerMailliste, EnhancerMailkarten, EnhancerMailwischen, EnhancerSuchvorschlag]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(teil.prototype))) {
     if (name == "constructor") {
       continue;
@@ -17208,6 +17209,8 @@ const SETTINGS = {
   darkMessages: ["mail.dark-reader.enabled", "bool", true],
   undoSend: [UNDO_SEND_PREF, "int", 10],
   followUp: [FOLLOWUP_PREF, "bool", true],
+  swipeLeft: [WISCH_LEFT_PREF, "string", WISCH_LEFT_DEFAULT],
+  swipeRight: [WISCH_RIGHT_PREF, "string", WISCH_RIGHT_DEFAULT],
   weather: [WEATHER_PREF, "bool", false],
   weatherPlace: [WEATHER_PLACE_PREF, "string", ""],
   fifthSpace: [FIFTH_PREF, "string", "chat"],

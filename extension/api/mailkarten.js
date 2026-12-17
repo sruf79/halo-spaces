@@ -49,7 +49,7 @@ function threadCommandTarget({ count, numSelected, overridden, card, hdrs }) {
 class EnhancerMailkarten {
   // Stylesheet der Kartenansicht samt Höhe der Vorschau
   cardStyle() {
-    return CSS +
+    return CSS + WISCH_CSS +
       `#threadTree tr[is="thread-card"] .mc-preview { -webkit-line-clamp: ${this.previewLines}; min-height: calc(${this.previewLines * 16}px * var(--mt-font-scale, 1)); }` +
       // Antworten einer aufgeklappten Unterhaltung haben keinen Betreff: die
       // Vorschau bekommt dessen Zeile dazu (gleiche Kartenhöhe, Name immer

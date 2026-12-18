@@ -5809,6 +5809,27 @@ def compose_checks(m, results):
         return ok and f["focus"] and same_color(f["bg"], res["accent"]), f"{res}"
     check("Verfassen: Anhänge auf der Fläche des Fensters, markierte Datei abgerundet ohne Rahmen (unfokussiert grau), Größe ohne Plakette", attachments, results)
 
+    def attachments_tile_name():
+        # Verfassen: Anhang-Kachel wie in der Leseansicht (E16): keine Größe unter dem Namen, Größe im Tooltip
+        # „Name (Größe)“, langer Name bis zwei Zeilen, erst dann gekürzt (ähnliche Dateien bleiben unterscheidbar)
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          return await withCompose({}, async (cw, cd) => {
+            const atts = [], names = ["Glashaus_04122026_Rechnung_Mieter.txt", "Glashaus_17122026_Rechnung_Mieter.txt"];
+            for (const n of names) { const path = PathUtils.join(PathUtils.profileDir, n);
+              if (!await IOUtils.exists(path)) await IOUtils.writeUTF8(path, "Erfundene Testdatei\n");
+              const a = Cc["@mozilla.org/messengercompose/attachment;1"].createInstance(Ci.nsIMsgAttachment); a.url = PathUtils.toFileURI(path); a.name = n; a.size = 40345; atts.push(a); }
+            cw.AddAttachments(atts);
+            if (!await till(() => cw.gAttachmentBucket?.itemCount >= 2, 5000)) return { attached: false };
+            await ruhig(1200);
+            const item = cd.querySelector("#attachmentBucket > .attachmentItem"), title = item.querySelector(".mc-att-title"), size = item.querySelector(".attachmentcell-size");
+            const lh = title ? parseFloat(csOf(title).lineHeight) : 0, h = title ? title.getBoundingClientRect().height : 0;
+            return { attached: true, sizeShown: size ? csOf(size).display != "none" : false, hasTitle: !!title, lines: lh ? Math.round(h / lh * 10) / 10 : 0,
+                     tip: item.getAttribute("tooltiptext"), full: names[0], w: Math.round(item.getBoundingClientRect().width) }; });""")
+        ok = (res.get("attached") and not res["sizeShown"] and res["hasTitle"] and 1.8 <= res["lines"] <= 2.2
+              and res["tip"].startswith(res["full"]) and re.search(r"\(.+\)$", res["tip"] or "") is not None and res["w"] == 96)
+        return ok, f"{res}"
+    check("Verfassen: Anhang-Kachel ohne Größe, Name bis zwei Zeilen, Größe im Tooltip „Name (Größe)“", attachments_tile_name, results)
+
     def compose_subject_tab():
         # Tab im Betreff führt gleich in den Mailtext (wie Apple Mail), nicht über Trenner und Formatleiste;
         # Shift-Tab bleibt bei Thunderbird – mit HTML- und Text-Mail

@@ -6534,9 +6534,10 @@ def compose_checks(m, results):
           return await withCompose({}, async (cw, cd) => {
             const R = e => e.getBoundingClientRect(), r1 = x => Math.round(x * 10) / 10;
             const bar = cd.getElementById("composeToolbar2"), send = cd.getElementById("button-send"), later = cd.getElementById("mcSendLater");
-            const caps = [...bar.querySelectorAll(":scope > toolbarbutton")].filter(b => vis(b) && b != send && b != later);
+            const caps0 = [...bar.querySelectorAll(":scope > toolbarbutton")].filter(b => vis(b) && b != send && b != later), caps = caps0;
             const bb = cd.querySelector("#titlebar .titlebar-buttonbox");
-            const measure = () => { const t = R(bar);
+            // (im schmalen Fenster unter Windows ganz ausgeblendete Kapseln zählen nicht)
+            const measure = () => { const t = R(bar), caps = caps0.filter(vis);
               const o = { caps: caps.map(c => r1(R(c).top + R(c).height / 2 - t.top)), send: r1(R(send).top + R(send).height / 2 - t.top),
                           groupEnd: r1(cw.innerWidth - Math.max(R(send).right, later && vis(later) ? R(later).right : 0)),
                           firstCap: r1(Math.min(...caps.map(c => R(c).left))), overflow: bar.scrollWidth - bar.clientWidth,
@@ -6681,6 +6682,142 @@ def compose_checks(m, results):
     check("Verfassen (Windows/Linux): Menüleiste anfangs aus, ≡ ganz links (20 px, bündig mit „To:“, auf der Linie der Kapseln) blendet sie ein "
           "und aus (eingeschaltet in Systemfarbe, gemerkt), Alt vorübergehend; macOS ohne ≡", compose_menu_toggle, results)
 
+    def compose_win_titlebar():
+        # Windows (Fassung 3, Notiz des designers 17.12.2026, Freigabe Maintainer „gut fassung 5 passt“; Wortlaut:
+        # „warum hat das fenster einen namen? ("Write: Re: Anfrage.....") - sollten wir das weglassen?“): das
+        # Verfassen-Fenster hat keine Titelleiste des Systems mehr (vorher „Write: … - Thunderbird“, 31 px), der Name
+        # bleibt für Taskleiste und Alt+Tab; die Kapselzeile ist die oberste Zeile und Ziehfläche; rechts außen
+        # minimieren, maximieren bzw. wiederherstellen, schließen (je 46 px, so hoch wie die Zeile, auf der Linie der
+        # Kapseln), Senden davor, Kapseln mittig. Die Knöpfe wirken (minimieren, maximieren, wiederherstellen,
+        # schließen). macOS und Linux: keine eigenen Fensterknöpfe. Mit HALO_SHOTS Bilder der oberen Zeile
+        shot = "true" if os.environ.get("HALO_SHOTS") else "false"
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const SHOT = %s, win = Services.appinfo.OS == "WINNT";
+          const out = { os: Services.appinfo.OS, dark, bilder: {} };
+          const r1 = x => Math.round(x * 10) / 10;
+          // (-moz-window-dragging wird nicht vererbt: der Wert des Elements selbst bzw. des nächsten Vorfahren mit Wert)
+          // (der berechnete Stil zeigt die Eigenschaft nicht: Wert aus den passenden Regeln, !important vor später vor früher)
+          const dragOf = e => { let v = "", imp = false; try { for (const r of InspectorUtils.getMatchingCSSRules(e)) {
+            const d = r.style?.getPropertyValue("-moz-window-dragging"); if (!d) continue;
+            const i = r.style.getPropertyPriority("-moz-window-dragging") == "important"; if (i || !imp) { v = d; imp = imp || i; } } }
+            catch (x) { return "err:" + x.message; } if (!v) { try { for (const r of InspectorUtils.getMatchingCSSRules(e)) {
+              const mm = /-moz-window-dragging:\s*([a-z-]+)\s*(!\s*important)?/.exec(r.cssText || ""); if (mm && (mm[2] || !imp)) { v = mm[1]; imp = imp || !!mm[2]; } } } catch {} }
+            return v; };
+          const drag = el => { let e = el; while (e && e.nodeType == 1) { const v = dragOf(e);
+            if (v && v != "default") return v; e = e.parentElement; } return "default:" + JSON.stringify(dragOf(el)); };
+          const lage = (cw, cd) => { const tb = cd.getElementById("composeToolbar2"), send = cd.getElementById("button-send"), later = cd.getElementById("mcSendLater");
+            const box = cd.getElementById("mcComposeWinButtons"), menu = cd.getElementById("mcComposeMenu");
+            const caps = [...tb.querySelectorAll(":scope > toolbarbutton")].filter(b => vis(b) && b != send && b != later && b != menu);
+            const t = tb.getBoundingClientRect(), sr = send.getBoundingClientRect(), lr = later && vis(later) ? later.getBoundingClientRect() : null;
+            const o = { sizemode: cd.documentElement.getAttribute("sizemode"), state: cw.windowState, custom: cd.documentElement.getAttribute("customtitlebar"),
+              rand: r1(cw.mozInnerScreenY - cw.screenY), title: cd.title, tbTop: r1(t.top), tbH: r1(t.height), w: cw.innerWidth,
+              sendRight: r1(Math.max(sr.right, lr ? lr.right : 0)), sendMid: r1(sr.top + sr.height / 2),
+              capL: caps.length ? r1(Math.min(...caps.map(c => c.getBoundingClientRect().left))) : null,
+              capR: caps.length ? r1(Math.max(...caps.map(c => c.getBoundingClientRect().right))) : null,
+              capMid: caps[0] ? r1(caps[0].getBoundingClientRect().top + caps[0].getBoundingClientRect().height / 2) : null,
+              menuR: menu && vis(menu) ? r1(menu.getBoundingClientRect().right) : null, knoepfe: [] };
+            if (!box) return o;
+            for (const b of box.children) { if (!vis(b)) continue; const r = b.getBoundingClientRect(), hit = cd.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              o.knoepfe.push({ k: b.className.replace(/mc-win-btn |mc-win-/g, ""), l: r1(r.left), r: r1(r.right), w: r1(r.width), top: r1(r.top), h: r1(r.height),
+                mid: r1(r.top + r.height / 2), hit: !!hit && (hit == b || b.contains(hit)), icon: r1(b.querySelector(".toolbarbutton-icon")?.getBoundingClientRect().width || 0),
+                tip: b.getAttribute("tooltiptext"), drag: drag(b) }); }
+            // leere Stelle der Kapselzeile zwischen ≡ und der ersten Kapsel: Ziehfläche
+            const x = ((o.menuR ?? 0) + (o.capL ?? 0)) / 2, y = o.capMid ?? (t.top + t.height / 2), leer = cd.elementFromPoint(x, y);
+            o.leer = { x: r1(x), el: leer ? (leer.id || leer.localName) : null, drag: leer ? drag(leer) : null };
+            o.capDrag = caps[0] ? drag(caps[0]) : null;
+            return o; };
+          const bild = async (cw, name) => { if (!SHOT) return; const bm = await cw.browsingContext.currentWindowGlobal.drawSnapshot(new cw.DOMRect(0, 0, cw.innerWidth, 160), 1, "white");
+            const cv = cw.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); out.bilder[name] = cv.toDataURL("image/png").split(",")[1]; };
+          const knopf = (cd, k) => cd.querySelector("#mcComposeWinButtons > .mc-win-" + k);
+          if (!win) {
+            return await withCompose({}, async (cw, cd) => ({ os: out.os, box: !!cd.getElementById("mcComposeWinButtons"),
+              attr: cd.documentElement.hasAttribute("mc-compose-titlebar") }));
+          }
+          const cw = await compose({});
+          try {
+            const cd = cw.document;
+            await ruhig(300);
+            out.normal = lage(cw, cd); await bild(cw, "normal");
+            // schmal: Kapseln von hinten ganz ausgeblendet, » mit ihren Aktionen, nichts unter Senden oder abgeschnitten
+            cw.resizeTo(560, 760); await till(() => cw.innerWidth == 560 || cw.outerWidth == 560, 3000); await ruhig(900);
+            { const tb = cd.getElementById("composeToolbar2"), more = cd.getElementById("mcComposeOverflow"), sr = cd.getElementById("button-send").getBoundingClientRect();
+              const shown = [...tb.querySelectorAll(":scope > toolbarbutton")].filter(b => vis(b) && !["button-send", "mcSendLater", "mcComposeMenu"].includes(b.id));
+              const weg = [...tb.querySelectorAll(":scope > toolbarbutton[mc-squeezed]")].map(b => b.id);
+              out.schmal = { w: cw.innerWidth, overflow: tb.scrollWidth - tb.clientWidth, weg, more: vis(more),
+                moreMid: vis(more) ? r1(more.getBoundingClientRect().top + more.getBoundingClientRect().height / 2) : null,
+                rechts: r1(Math.max(...shown.map(b => b.getBoundingClientRect().right))), sendL: r1(sr.left), lage: lage(cw, cd),
+                aa: r1(cd.querySelector("#mcFormatToggle > .toolbarbutton-text")?.getBoundingClientRect().width || 0) };
+              await bild(cw, "schmal");
+              if (vis(more)) { more.doCommand(); const menu = await till(() => { const p = cd.getElementById("mcComposeOverflowMenu"); return p?.state == "open" && p; }, 3000);
+                out.schmal.menu = menu ? [...menu.children].map(i => i.getAttribute("mc-item")) : null; menu?.hidePopup(); await ruhig(300); } }
+            cw.resizeTo(1000, 760); await till(() => cw.innerWidth == 1000 || cw.outerWidth == 1000, 3000); await ruhig(900);
+            out.breit = { weg: [...cd.querySelectorAll("#composeToolbar2 > toolbarbutton[mc-squeezed]")].length, more: vis(cd.getElementById("mcComposeOverflow")) };
+            // minimieren
+            knopf(cd, "min").click();
+            await till(() => cw.windowState == cw.STATE_MINIMIZED, 4000); out.min = cw.windowState;
+            cw.restore(); await till(() => cw.windowState == cw.STATE_NORMAL, 4000); await ruhig(500);
+            // maximieren, dann wiederherstellen
+            knopf(cd, "max").click();
+            await till(() => cw.windowState == cw.STATE_MAXIMIZED && cd.documentElement.getAttribute("sizemode") == "maximized", 4000); await ruhig(600);
+            out.max = lage(cw, cd); await bild(cw, "maximiert");
+            knopf(cd, "restore").click();
+            await till(() => cw.windowState == cw.STATE_NORMAL, 4000); await ruhig(600);
+            out.zurueck = lage(cw, cd);
+            // schließen (ohne Änderungen: ohne Rückfrage)
+            cw.gContentChanged = false; if (cw.gMsgCompose) cw.gMsgCompose.bodyModified = false;
+            knopf(cd, "close").click();
+            await till(() => cw.closed, 5000); out.zu = cw.closed;
+          } finally {
+            await closeCompose(cw);
+          }
+          return out;""" % shot)
+        bilder = res.pop("bilder", None) if isinstance(res, dict) else None
+        save_shots(bilder, "verfassen-fensterknoepfe", res.get("dark"))
+        if res.get("os") != "WINNT":
+            return not res.get("box") and not res.get("attr"), f"{res.get('os')}: keine eigenen Fensterknöpfe ({res})"
+        bad = []
+        def zeile(x, name, knoepfe):
+            ks = x.get("knoepfe") or []
+            if [k.get("k") for k in ks] != knoepfe:
+                bad.append(f"{name}: Knöpfe {[k.get('k') for k in ks]} statt {knoepfe}")
+                return
+            if not (abs(ks[-1]["r"] - x.get("w", 0)) <= 0.5 and all(k["w"] == 46 and k["hit"] and k["icon"] == 10 and k["drag"] == "no-drag" and k["tip"] for k in ks)):
+                bad.append(f"{name}: Fensterknöpfe nicht rechts außen, 46 px, anklickbar")
+            if not all(abs(k["top"] - x.get("tbTop", -9)) <= 0.5 and abs(k["h"] - x.get("tbH", 0)) <= 1 and abs(k["mid"] - (x.get("capMid") or -9)) <= 1 for k in ks):
+                bad.append(f"{name}: Fensterknöpfe nicht so hoch wie die Kapselzeile bzw. nicht auf der Linie der Kapseln")
+            if not (abs(x.get("sendMid", 0) - (x.get("capMid") or -9)) <= 0.5 and ks[0]["l"] - x.get("sendRight", 9999) >= 8):
+                bad.append(f"{name}: Senden nicht vor den Fensterknöpfen auf der Linie der Kapseln")
+            if not (x.get("capL") is not None and abs((x["capL"] + x["capR"]) / 2 - x.get("w", 0) / 2) <= 2 and x["capR"] <= x.get("sendRight", 0) - 30):
+                bad.append(f"{name}: Kapseln nicht mittig bzw. auf Senden")
+            if not (x.get("tbTop", 9) <= 0.5 and x.get("custom") == "true"):
+                bad.append(f"{name}: Kapselzeile nicht oberste Zeile")
+            if not ((x.get("leer") or {}).get("drag") == "drag" and x.get("capDrag") == "no-drag"):
+                bad.append(f"{name}: Kapselzeile keine Ziehfläche bzw. Kapseln ziehen")
+        v, mx, z = (res.get(k) or {} for k in ("normal", "max", "zurueck"))
+        zeile(v, "normal", ["min", "max", "close"])
+        zeile(mx, "maximiert", ["min", "restore", "close"])
+        zeile(z, "wiederhergestellt", ["min", "max", "close"])
+        if not (v.get("rand", 99) <= 12):
+            bad.append(f"Titelleiste des Systems noch da ({v.get('rand')} px)")
+        if "Halo Entwurf" not in v.get("title", ""):
+            bad.append("Fenstername für Taskleiste fehlt")
+        sm, br = res.get("schmal") or {}, res.get("breit") or {}
+        if not (sm.get("overflow", 9) <= 1 and sm.get("weg") and sm.get("more") and sm.get("rechts", 9999) <= sm.get("sendL", 0) - 4
+                and abs((sm.get("moreMid") or 0) - ((sm.get("lage") or {}).get("capMid") or -9)) <= 0.5 and sm.get("menu") == sm.get("weg") and sm.get("aa", 0) >= 8):
+            bad.append("schmal: Kapseln nicht ganz ausgeblendet mit » und Menü bzw. unter Senden")
+        if not (br.get("weg") == 0 and not br.get("more")):
+            bad.append("breit: Kapseln nicht wieder alle da")
+        if res.get("min") != 2:
+            bad.append("Minimieren wirkt nicht")
+        if not (mx.get("state") == 1 and z.get("state") == 3):
+            bad.append("Maximieren bzw. Wiederherstellen wirkt nicht")
+        if not res.get("zu"):
+            bad.append("Schließen wirkt nicht")
+        return not bad, ("; ".join(bad) + " – " if bad else "") + f"{res}"
+    check("Verfassen (Windows): keine Titelleiste des Systems, Kapselzeile oben als Ziehfläche, rechts Senden und eigene Fensterknöpfe "
+          "(minimieren, maximieren, wiederherstellen, schließen wirken); macOS und Linux ohne", compose_win_titlebar, results)
+
     def compose_empty_statusbar():
         # Leere Statusleiste unten ohne Strich und Streifen (Maintainer 1.12.2026 im Gesprächskanal designer: Frage nach
         # dem waagrechten Strich unten im Verfassen-Fenster; Soll des Designers): der Text reicht bis zum Fensterrand.
@@ -6818,7 +6955,9 @@ def compose_checks(m, results):
             const lefts = btns.map(b => b.getBoundingClientRect().left), rights = btns.map(b => b.getBoundingClientRect().right);
             const sr = send.getBoundingClientRect();
             const out = { open: true, center: Math.round((Math.min(...lefts) + Math.max(...rights)) / 2 - cw.innerWidth / 2),
-              send: [Math.round(sr.width), Math.round(sr.height), csOf(send).borderTopLeftRadius, Math.round(cw.innerWidth - sr.right)],
+              // (Abstand bis zum rechten Rand bzw. unter Windows bis zu den Fensterknöpfen, vor denen Senden steht)
+              send: [Math.round(sr.width), Math.round(sr.height), csOf(send).borderTopLeftRadius,
+                Math.round((vis(cd.getElementById("mcComposeWinButtons")) ? cd.getElementById("mcComposeWinButtons").getBoundingClientRect().left : cw.innerWidth) - sr.right)],
               texts: [...bar.querySelectorAll(":scope > toolbarbutton .toolbarbutton-text")].filter(vis).map(t => t.value || t.textContent),
               fmtHidden: !vis(cd.getElementById("FormatToolbar")) };
             aa.doCommand(); await ruhig(400); out.fmtShown = vis(cd.getElementById("FormatToolbar")); out.pref = Services.prefs.getBoolPref("extensions.mailcards.composeFormatBar", false);
@@ -16461,7 +16600,10 @@ def server_checks(m, results):
               await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000); await ruhig(1500);
               const r = id => { const b = cw.document.getElementById(id)?.getBoundingClientRect(); return b ? { l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width), t: Math.round(b.top), b: Math.round(b.bottom) } : null; };
               const later = cw.document.getElementById("mcSendLater");
-              const out = { send: r("button-send"), later: r("mcSendLater"), mask: later ? cw.getComputedStyle(later).maskImage.includes("resource://mailcards/icons/send-later.svg") : false, win: cw.innerWidth };
+              // (unter Windows steht die Senden-Gruppe vor den Fensterknöpfen: deren linke Kante gilt als Rand)
+              const wb = cw.document.getElementById("mcComposeWinButtons"), wbr = wb?.getBoundingClientRect();
+              const out = { send: r("button-send"), later: r("mcSendLater"), mask: later ? cw.getComputedStyle(later).maskImage.includes("resource://mailcards/icons/send-later.svg") : false,
+                win: wbr && wbr.width ? Math.round(wbr.left) : cw.innerWidth };
               cw.gMsgCompose.compFields.subject = ""; cw.close(); await ruhig(500);
               for (const x of [...Services.wm.getEnumerator("msgcompose")]) x.close();
               return out;""" % key)

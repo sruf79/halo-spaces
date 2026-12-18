@@ -451,3 +451,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 17.12.2026 ca. 20:40, über den director): „ja“ auf: „RxQVM, Ia-H0, ShDCo und RyhxA als ein Paket mit deinem Vorzug, ab heute Nacht in dieser Reihenfolge gebaut und morgen von der Tagesroutine fertig gemacht“.
 - **Inhalt** (Deutung des directors): Paket der vier Einträge als Vorzug des Maintainers in der Übergabe `~/halo-nacht/uebergabe-2026-12-17.md`, Nacht 17./18.12. und Tagesroutine 18.12., Reihenfolge RxQVM → Ia-H0 → ShDCo → RyhxA; Merge erst nach Abnahme des designers.
+
+## 18.12.2026: Leeren ignoriert Aufträge des Zweig-Wächters
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 09:0x, über den director): „ja“.
+- **Deutung des directors:** `stand_grund` in `tests/sitzungen-leeren.sh` zählt Aufträge „von zweig-waechter“ in `neon-stand.md` nicht mehr als Hinderungsgrund; alle anderen Bedingungen bleiben. Ursache: Der Wächter schreibt täglich um ~08:21 einen neuen Auftrag (#102–#105), um 00:00 ist der jüngste jünger als 24 h, neon wurde nie geleert (`sitzungen-leeren-gruende.log` 17. und 18.12.). Ausnahme der Betriebs-Pause wegen „Ausfall eines Ablaufs“.

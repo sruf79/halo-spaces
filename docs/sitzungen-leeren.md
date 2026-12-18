@@ -156,3 +156,5 @@ legt einen neuen Dienst an. Das ist Klasse C (`docs/dauerfreigaben.md`).
 - Modell und Effort kommen weiter aus der Dienst-Datei (`ANTHROPIC_MODEL`, `CLAUDE_CODE_EFFORT_LEVEL`);
   an der Wegwerf-Sitzung galt das Modell. Nach jeder Umstellung mit `get_session` prüfen.
 - „Ruhig“ ist eine Messung von außen. Zusagen ohne Notiz erkennt sie nicht.
+
+**Aufträge des Zweig-Wächters (Maintainer 18.12.2026 „ja“ über director):** Offene Aufträge „von zweig-waechter“ in `neon-stand.md` halten das Leeren nicht auf (`stand_grund`); sie kamen täglich neu und hielten neon dauerhaft auf. Alle anderen Bedingungen gelten unverändert.

@@ -5834,11 +5834,18 @@ panel {
   --panel-border-radius: 12px !important;
 }
 
-/* Panel „Kontakt bearbeiten“ aus dem Mailkopf: neutrale Fläche wie die
-   Tooltips statt Thunderbirds bläulichem Grau mit hartem Rand */
+/* Panel „Kontakt bearbeiten“ aus dem Mailkopf: ein Popover mit eigenem Inhalt
+   wie „Anhänge anordnen“ und die Kontaktauswahl am ⊕ (Regel „Popup-Rundung je
+   nach Art“, 15.11.2026): Popover-Fläche, Rand als Haarlinie, Radius 20 statt
+   Thunderbirds bläulichem Grau mit hartem Rand */
 #editContactPanel {
-  --panel-background-color: var(--mt-tooltip-bg) !important;
-  --panel-border-color: var(--mt-tooltip-border) !important;
+  --panel-background-color: var(--mt-popover-bg) !important;
+  --panel-border-color: var(--mt-popover-border) !important;
+  --panel-border-radius: var(--mt-popover-radius) !important;
+}
+
+#editContactPanel::part(content) {
+  border-width: var(--mt-hairline) !important;
 }
 
 /* Symbol vor „Edit Contact“ grau als halo-Adressbuch statt blau gefüllt
@@ -5986,6 +5993,201 @@ treecol[sortDirection="descending"] > .treecol-sortdirection {
 
 #reorderAttachmentsPanel::part(content) {
   border-width: var(--mt-hairline) !important;
+}
+
+/* Kontakte am ⊕ der Empfängerzeile (implementation.js,
+   hookComposeContactPicker): das ⊕ steht rechts nur in der Zeile mit dem
+   Cursor und solange sein Fenster offen ist (unsichtbar statt entfernt, damit
+   die Pillen beim Wechsel der Zeile nicht springen), 20 px, grau, senkrecht
+   auf der Mitte der ersten Pillenzeile; gedrückt und offen mit grauem Grund */
+#MsgHeadersToolbar .address-row > .mc-cp-plus {
+  appearance: none !important;
+  flex: none !important;
+  align-self: flex-start !important;
+  box-sizing: border-box !important;
+  width: 20px !important;
+  min-width: 20px !important;
+  height: 20px !important;
+  min-height: 20px !important;
+  padding: 0 !important;
+  margin-block: calc((var(--mt-compose-row-h, 37px) - var(--mt-hairline) - 20px) / 2) 0 !important;
+  margin-inline: 6px 0 !important;
+  border: none !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+#MsgHeadersToolbar .address-row:not(:focus-within, [mc-cp-open]) > .mc-cp-plus {
+  visibility: hidden !important;
+}
+
+#MsgHeadersToolbar .address-row > .mc-cp-plus > img {
+  display: block !important;
+  width: 20px !important;
+  height: 20px !important;
+  -moz-context-properties: stroke, fill, fill-opacity !important;
+  stroke: var(--mt-text-secondary) !important;
+  fill: transparent !important;
+}
+
+#MsgHeadersToolbar .address-row > .mc-cp-plus:hover:active,
+#MsgHeadersToolbar .address-row[mc-cp-open] > .mc-cp-plus {
+  background: var(--mt-control-hover) !important;
+}
+
+#MsgHeadersToolbar .address-row > .mc-cp-plus:hover:active > img,
+#MsgHeadersToolbar .address-row[mc-cp-open] > .mc-cp-plus > img {
+  stroke: var(--mt-text) !important;
+}
+
+/* Das Fenster dazu: Popover wie „Anhänge anordnen“ und das Schnellfenster
+   (Fläche, Haarlinie, Radius 20, Schatten vom System), 470 × 330 px; links
+   „All Contacts“, je Adressbuch eine graue Überschrift mit „All …“ und seinen
+   Listen (gewählt grau hinterlegt, halbfett), rechts Suchfeld als graue Kapsel
+   und die Namen nach Anfangsbuchstaben in Zeilen von 26 px ohne Symbole;
+   Kontakte ohne Adresse blass */
+#mcContactPicker {
+  --panel-background-color: var(--mt-popover-bg) !important;
+  --panel-border-color: var(--mt-popover-border) !important;
+  --panel-border-radius: var(--mt-popover-radius) !important;
+  --panel-padding: 0 !important;
+  font-family: var(--mt-font) !important;
+}
+
+#mcContactPicker::part(content) {
+  border-width: var(--mt-hairline) !important;
+}
+
+#mcContactPicker .mc-cp {
+  display: flex;
+  width: 470px;
+  height: 330px;
+  font-size: calc(13px * var(--mt-font-scale, 1));
+  color: var(--mt-text);
+  cursor: default;
+}
+
+#mcContactPicker :is(.mc-cp-books, .mc-cp-list) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#mcContactPicker .mc-cp-books {
+  flex: none;
+  box-sizing: border-box;
+  width: 170px;
+  padding: 10px 8px;
+  border-inline-end: var(--mt-hairline) solid var(--mt-pane-line);
+}
+
+#mcContactPicker :is(.mc-cp-book, .mc-cp-name) {
+  box-sizing: border-box;
+  height: 26px;
+  line-height: 26px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#mcContactPicker .mc-cp-book[selected] {
+  background: var(--mt-selected-unfocused);
+  font-weight: 600;
+}
+
+#mcContactPicker :is(.mc-cp-group, .mc-cp-letter) {
+  font-size: calc(11px * var(--mt-font-scale, 1));
+  font-weight: 600;
+  color: var(--mt-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#mcContactPicker .mc-cp-group {
+  padding: 10px 8px 3px;
+}
+
+#mcContactPicker .mc-cp-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 10px 0;
+}
+
+#mcContactPicker .mc-cp-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: var(--mt-field-h, 30px);
+  margin-bottom: 4px;
+  padding-inline: 8px 10px;
+  border-radius: var(--mt-radius-capsule, 999px);
+  background: var(--mt-control);
+}
+
+#mcContactPicker .mc-cp-search:focus-within {
+  box-shadow: var(--mt-focus-ring);
+}
+
+#mcContactPicker .mc-cp-lupe {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: url("resource://mailcards/icons/search.svg") center / 16px 16px no-repeat;
+  -moz-context-properties: stroke, fill, fill-opacity;
+  stroke: var(--mt-text-tertiary);
+  fill: transparent;
+}
+
+#mcContactPicker .mc-cp-search > input {
+  appearance: none !important;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--mt-text) !important;
+  font: inherit;
+}
+
+#mcContactPicker .mc-cp-search > input::-moz-search-clear-button {
+  display: none;
+}
+
+#mcContactPicker .mc-cp-list {
+  flex: 1;
+  padding-bottom: 8px;
+}
+
+#mcContactPicker .mc-cp-letter {
+  padding: 8px 8px 3px;
+  margin: 0 4px 3px;
+  border-bottom: var(--mt-hairline) solid var(--mt-pane-line);
+}
+
+#mcContactPicker .mc-cp-name[aria-disabled] {
+  color: var(--mt-text-tertiary);
+}
+
+#mcContactPicker .mc-cp-name[selected] {
+  background: var(--mt-selection);
+  color: var(--mt-selection-text);
+}
+
+#mcContactPicker .mc-cp-empty {
+  padding: 24px 8px;
+  color: var(--mt-text-secondary);
+  text-align: center;
 }
 
 /* Symbole im Panel „Anhänge anordnen“: feine graue halo-Pfeile statt Thunderbirds

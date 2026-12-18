@@ -3620,7 +3620,8 @@ def reading_checks(m, results):
     check("Suchleiste in der Mail: gleiche Gestalt wie im Verfassen-Fenster (Lupe, Trefferzahl im Feld, Pfeile als Kapsel, „Done“ rechts, alle Optionen da)", find_bar_shape, results)
 
     def contact_panel():
-        # Panel „Kontakt bearbeiten“ (über das Menü zur Absenderadresse) mit der Fläche der Tooltips
+        # Panel „Kontakt bearbeiten“ (über das Menü zur Absenderadresse) als Popover wie „Anhänge anordnen“ und die
+        # Kontaktauswahl am ⊕ (Regel „Popup-Rundung je nach Art“, 15.11.2026): Popover-Fläche, Haarlinie, Radius 20
         res = m.js(READING_JS + r"""
           const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
           let card = book.childCards.find(c => c.primaryEmail == "paula@example.invalid");
@@ -3636,13 +3637,16 @@ def reading_checks(m, results):
           const panel = await until(() => { const p = doc.getElementById("editContactPanel"); return p?.state == "open" && p; }, 4000);
           const out = { shown, open: !!panel };
           if (panel) { await ruhig(300); const s = cs(panel), r = cs(doc.documentElement);
-            Object.assign(out, { bg: s.getPropertyValue("--panel-background-color").trim(), want: r.getPropertyValue("--mt-tooltip-bg").trim(),
-                                 border: s.getPropertyValue("--panel-border-color").trim(), wantBorder: r.getPropertyValue("--mt-tooltip-border").trim() });
+            const c = panel.shadowRoot?.querySelector('[part~="content"]');
+            Object.assign(out, { bg: s.getPropertyValue("--panel-background-color").trim(), want: r.getPropertyValue("--mt-popover-bg").trim(),
+                                 border: s.getPropertyValue("--panel-border-color").trim(), wantBorder: r.getPropertyValue("--mt-popover-border").trim(),
+                                 radius: parseFloat(s.getPropertyValue("--panel-border-radius")), bw: c ? parseFloat(cs(c).borderTopWidth) : null });
             panel.hidePopup(); await ruhig(300); }
           book.deleteCards([card]); return out;""")
-        ok = res.get("open") and res["bg"] == res["want"] and res["border"] == res["wantBorder"] and "262d3b" not in res["bg"].lower()
+        ok = (res.get("open") and res["bg"] == res["want"] and res["border"] == res["wantBorder"] and "262d3b" not in res["bg"].lower()
+              and res.get("radius") == 20 and (res.get("bw") is None or 0 < res["bw"] <= 1))
         return ok, f"{res}"
-    check("Mailkopf: Panel „Kontakt bearbeiten“ mit neutraler Fläche wie die Tooltips", contact_panel, results)
+    check("Mailkopf: Panel „Kontakt bearbeiten“ als Popover (Fläche, Haarlinie, Radius 20) wie „Anhänge anordnen“", contact_panel, results)
 
     def message_tab():
         # Mail im eigenen Tab: kein Listenkopf, kein Grau der Ordnerliste; zurück im Mail-Tab wieder da
@@ -5914,6 +5918,122 @@ def compose_checks(m, results):
               and res["listBorder"] == 0 and res["listRadius"] >= 12 and (res["labelMargin"] or 0) >= 6 and same_color(res["headLine"], res["line"]))
         return ok, f"{res}"
     check("Verfassen: Kontakte-Seitenleiste durchgehend im Seitenleisten-Grau, Adressbuch-Auswahl als Kapsel, Abstand zum Rand", contacts, results)
+
+    def contact_picker():
+        # Kontakte am ⊕ der Empfängerzeile als schwebendes Fenster statt der Tabelle in der Seitenleiste: ⊕ nur in der Zeile mit
+        # dem Cursor und nicht mit Tab erreichbar (To → Cc → Subject bleibt); Fenster als Popover (Fläche, Haarlinie, Radius 20,
+        # 470 × 330, rechtsbündig unter der Zeile) mit Fokus im Suchfeld; links „All Contacts“ und je Adressbuch „All …“; Kontakt
+        # ohne Adresse blass und nicht wählbar; Klick setzt in genau die Zeile des ⊕; Esc schließt nur das Fenster, der Cursor
+        # steht wieder in der Zeile; Suche, Pfeiltaste und Enter; der Knopf „Contacts“ öffnet dasselbe Fenster (Seitenleiste bleibt
+        # zu, über View erreichbar); ein Klick auf Senden bei offenem Fenster schließt nur; ein zweiter Klick auf ⊕ schließt
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const pab = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          const coll = MailServices.ab.directories.find(b => b != pab && !b.isRemote && !b.readOnly) || pab;
+          const mk = (dir, name, mail) => { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+            c.displayName = name; if (mail) c.primaryEmail = mail; return [dir, dir.addCard(c)]; };
+          const cards = [mk(pab, "Clara Cordes", "clara.cordes@example.invalid"), mk(pab, "Otto Ohnemail", ""),
+                         mk(coll, "Bernd Brandt", "bernd.brandt@example.invalid")];
+          await ruhig(300);
+          try { return await withCompose({ to: "" }, async (cw, cd) => {
+            await front(cw);
+            const out = { books: MailServices.ab.directories.filter(b => !b.isRemote).length };
+            const row = id => cd.getElementById(id), inp = id => row(id).querySelector("input.address-row-input");
+            const plus = id => row(id).querySelector(":scope > .mc-cp-plus");
+            const shown = id => { const p = plus(id); return !!p && csOf(p).visibility == "visible" && p.getBoundingClientRect().width > 0; };
+            const panel = cd.getElementById("mcContactPicker");
+            if (!panel || !plus("addressRowTo")) return { ...out, built: false };
+            const search = panel.querySelector(".mc-cp-search > input");
+            const pills = id => [...row(id).querySelectorAll("mail-address-pill")].map(p => p.emailAddress || p.getAttribute("label"));
+            const press = (el, type, x, y) => cw.synthesizeMouseEvent ? cw.synthesizeMouseEvent(type, x, y, { button: 0, clickCount: 1 }, {})
+              : cw.windowUtils.sendMouseEvent(type, x, y, 0, 1, 0);
+            // Klick wie mit der Maus (mousedown, mouseup, click an der Stelle)
+            const click = el => { const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+              press(el, "mousedown", x, y); press(el, "mouseup", x, y); };
+            const key = k => (cd.activeElement || search).dispatchEvent(new cw.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+            const isOpen = () => till(() => panel.state == "open", 3000);
+            const isClosed = () => till(() => panel.state == "closed", 3000);
+            const names = () => [...panel.querySelectorAll(".mc-cp-name")].map(n => [n.textContent, n.hasAttribute("aria-disabled")]);
+            // ⊕ nur in der Zeile mit dem Cursor; Tab-Reihenfolge To → Cc → Subject
+            inp("addressRowTo").focus(); await ruhig(200);
+            out.focusTo = [shown("addressRowTo"), shown("addressRowCc")];
+            out.tabIndex = plus("addressRowTo").tabIndex;
+            Services.focus.moveFocus(cw, null, Services.focus.MOVEFOCUS_FORWARD, 0); await pause(100);
+            out.tab1 = cd.activeElement == inp("addressRowCc");
+            Services.focus.moveFocus(cw, null, Services.focus.MOVEFOCUS_FORWARD, 0); await pause(100);
+            out.tab2 = cd.activeElement?.id;
+            inp("addressRowCc").focus(); await ruhig(200);
+            out.focusCc = [shown("addressRowTo"), shown("addressRowCc")];
+            // Fenster am ⊕ der Cc-Zeile
+            click(plus("addressRowCc")); out.open = !!await isOpen(); await ruhig(300);
+            const val = v => colorOf(cd, csOf(panel).getPropertyValue(v).trim(), "backgroundColor");
+            const content = panel.shadowRoot?.querySelector('[part~="content"]');
+            const pr = panel.querySelector(".mc-cp").getBoundingClientRect(), plr = plus("addressRowCc").getBoundingClientRect(), rr = row("addressRowCc").getBoundingClientRect();
+            Object.assign(out, { radius: parseFloat(csOf(panel).getPropertyValue("--panel-border-radius")), bg: val("--panel-background-color"),
+              border: val("--panel-border-color"), pop: colorOf(cd, "var(--mt-popover-bg)", "backgroundColor"),
+              rim: colorOf(cd, "var(--mt-popover-border)", "backgroundColor"), bw: content ? parseFloat(csOf(content).borderTopWidth) : null,
+              size: [Math.round(pr.width), Math.round(pr.height)], below: Math.round(pr.top - rr.bottom), right: Math.round(pr.right - plr.right),
+              focusSearch: cd.activeElement == search, plusBg: csOf(plus("addressRowCc")).backgroundColor,
+              hover: colorOf(cd, "var(--mt-control-hover)", "backgroundColor"),
+              bookList: [...panel.querySelectorAll(".mc-cp-book")].map(b => b.textContent), groups: panel.querySelectorAll(".mc-cp-group").length,
+              names: names(), rowH: Math.round(panel.querySelector(".mc-cp-name")?.getBoundingClientRect().height || 0) });
+            // ohne Adresse nicht wählbar, mit Adresse in genau diese Zeile
+            const byName = n => [...panel.querySelectorAll(".mc-cp-name")].find(x => x.textContent == n);
+            byName("Otto Ohnemail")?.click(); await ruhig(200);
+            out.ohne = [panel.state, pills("addressRowCc").length];
+            byName("Clara Cordes")?.click(); await isClosed(); await ruhig(200);
+            out.pick = { state: panel.state, cc: pills("addressRowCc"), to: pills("addressRowTo") };
+            // Esc schließt nur das Fenster, der Cursor steht wieder in der Zeile
+            inp("addressRowCc").focus(); await ruhig(100);
+            click(plus("addressRowCc")); await isOpen(); await ruhig(200);
+            search.value = "Text"; key("Escape"); await isClosed(); await ruhig(300);
+            out.esc = { state: panel.state, window: !cw.closed, focus: cd.activeElement == inp("addressRowCc"), search: search.value };
+            // Knopf „Contacts“: dasselbe Fenster für die Zeile mit dem Cursor; Suche, Pfeiltaste, Enter
+            inp("addressRowTo").focus(); await ruhig(100);
+            const btn = cd.getElementById("button-contacts");
+            out.button = !!btn;
+            if (btn) { btn.doCommand(); await isOpen(); await ruhig(200);
+              out.viaButton = { state: panel.state, row: row("addressRowTo").hasAttribute("mc-cp-open"),
+                                sidebar: !cd.getElementById("contactsSplitter").isCollapsed, menu: !!cd.getElementById("menu_AddressSidebar") };
+              search.value = "BRANDT"; search.dispatchEvent(new cw.Event("input", { bubbles: true })); await ruhig(100);
+              out.found = names();
+              key("ArrowDown"); key("Enter"); await isClosed(); await ruhig(200);
+              out.enter = pills("addressRowTo"); }
+            // Klick auf Senden bei offenem Fenster schließt nur
+            let sent = false;
+            const guard = e => { if (["button-send", "cmd_sendButton", "cmd_sendNow", "cmd_sendWithCheck"].includes(e.target?.id)) {
+              sent = true; e.stopPropagation(); e.preventDefault(); } };
+            cd.addEventListener("command", guard, true);
+            try {
+              inp("addressRowTo").focus(); await ruhig(100);
+              click(plus("addressRowTo")); await isOpen(); await ruhig(200);
+              click(cd.getElementById("button-send")); await isClosed(); await ruhig(500);
+              out.send = { state: panel.state, sent, window: !cw.closed };
+            } finally { cd.removeEventListener("command", guard, true); }
+            // zweiter Klick auf ⊕ schließt
+            inp("addressRowTo").focus(); await ruhig(100);
+            click(plus("addressRowTo")); await isOpen(); await ruhig(200);
+            click(plus("addressRowTo")); await isClosed(); await ruhig(400);
+            out.second = panel.state;
+            return out; });
+          } finally { for (const [dir, c] of cards) { try { dir.deleteCards([c]); } catch {} } }""")
+        names = res.get("names") or []
+        ok = (res.get("focusTo") == [True, False] and res.get("focusCc") == [False, True] and res.get("tabIndex") == -1
+              and res.get("tab1") and res.get("tab2") == "msgSubject" and res.get("open")
+              and res.get("radius") == 20 and same_color(res.get("bg"), res.get("pop")) and same_color(res.get("border"), res.get("rim"))
+              and (res.get("bw") is None or 0 < res["bw"] <= 1) and res.get("size") == [470, 330]
+              and 0 <= (res.get("below") or -1) <= 12 and abs(res.get("right") or 99) <= 2 and res.get("focusSearch")
+              and same_color(res.get("plusBg"), res.get("hover"))
+              and (res.get("bookList") or [""])[0] == "All Contacts" and len(res.get("bookList") or []) >= 1 + res.get("books", 9)
+              and res.get("groups") == res.get("books") and res.get("rowH") == 26
+              and ["Otto Ohnemail", True] in names and ["Clara Cordes", False] in names and ["Bernd Brandt", False] in names
+              and res.get("ohne") == ["open", 0]
+              and res.get("pick", {}).get("state") == "closed" and res["pick"].get("cc") == ["clara.cordes@example.invalid"] and res["pick"].get("to") == []
+              and res.get("esc") == {"state": "closed", "window": True, "focus": True, "search": ""}
+              and res.get("button") and res.get("viaButton") == {"state": "open", "row": True, "sidebar": False, "menu": True}
+              and res.get("found") == [["Bernd Brandt", False]] and res.get("enter") == ["bernd.brandt@example.invalid"]
+              and res.get("send") == {"state": "closed", "sent": False, "window": True} and res.get("second") == "closed")
+        return ok, f"{res}"
+    check("Verfassen: Kontakte am ⊕ der Empfängerzeile als Popover (nur in der Zeile mit Cursor, Radius 20, Klick setzt in diese Zeile, ohne Adresse nicht wählbar, Esc und Senden schließen nur, Knopf Contacts öffnet es)", contact_picker, results)
 
     def common_dialog():
         # Rückfragen (hier die des Verfassen-Fensters wie „Speichern?“) dunkel neutral wie die übrigen Dialoge,

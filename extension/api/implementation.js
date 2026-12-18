@@ -2860,6 +2860,403 @@ function hookComposeRows(win, cleanups) {
   });
 }
 
+// Kontakte am ⊕ der Empfängerzeile (Board „Kontakte auswählen in einem
+// schwebenden Fenster“, Maintainer 3.12.2026 auf die Empfehlung A: „ja“): ein
+// schwebendes Fenster wie das des Mac statt der Tabelle in der Seitenleiste.
+// Reine Logik für die rechte Spalte: Suche über Name und Adressen, Sortierung
+// nach Namen, Gruppen nach dem Anfangsbuchstaben (Umlaute beim Grundbuchstaben,
+// Ziffern und Zeichen unter „#“ am Ende), dieselbe Adresse aus zwei
+// Adressbüchern nur einmal (der Eintrag mit Namen gewinnt). Einträge:
+// { name, email, emails: [], … } – email leer heißt nicht wählbar
+function contactPickerGroups(entries, query = "", locale = undefined) {
+  const q = String(query || "").trim().toLowerCase();
+  const hit = e => !q || e.name.toLowerCase().includes(q) || (e.emails || [e.email]).some(a => a && a.toLowerCase().includes(q));
+  const seen = new Map();
+  const list = [];
+  for (const e of entries) {
+    if (!hit(e)) {
+      continue;
+    }
+    const key = e.email ? "@" + e.email.toLowerCase() : "#" + e.name.toLowerCase();
+    const prev = seen.get(key);
+    if (prev) {
+      // ohne eigenen Namen (nur die Adresse) weicht dem Eintrag mit Namen
+      if (prev.name == prev.email && e.name != e.email) {
+        list[list.indexOf(prev)] = e;
+        seen.set(key, e);
+      }
+      continue;
+    }
+    seen.set(key, e);
+    list.push(e);
+  }
+  const letter = e => {
+    const c = e.name.normalize("NFD").replace(/[̀-ͯ]/g, "").charAt(0).toUpperCase();
+    return /\p{L}/u.test(c) ? c : "#";
+  };
+  list.sort((a, b) => {
+    const la = letter(a), lb = letter(b);
+    if ((la == "#") != (lb == "#")) {
+      return la == "#" ? 1 : -1;
+    }
+    return a.name.localeCompare(b.name, locale, { sensitivity: "base" }) || (a.email || "").localeCompare(b.email || "");
+  });
+  const groups = [];
+  for (const e of list) {
+    const l = letter(e);
+    if (groups.at(-1)?.letter != l) {
+      groups.push({ letter: l, items: [] });
+    }
+    groups.at(-1).items.push(e);
+  }
+  return groups;
+}
+
+// Karte des Adressbuchs als Eintrag der Kontaktauswahl
+function contactPickerEntry(card) {
+  let emails = [];
+  try {
+    emails = card.emailAddresses || [];
+  } catch {} // gewollt: ältere Karten ohne Liste, die Hauptadresse genügt
+  const email = card.primaryEmail || emails[0] || "";
+  const name = card.displayName || [card.firstName, card.lastName].filter(Boolean).join(" ").trim() || email ||
+    card.getProperty?.("Company", "") || "";
+  return { name, email, emails: emails.length ? emails : [email].filter(Boolean) };
+}
+
+const CONTACT_PICKER_ROWS = ["addressRowTo", "addressRowCc", "addressRowBcc", "addressRowReply"];
+
+// ⊕ rechts in der Empfängerzeile mit dem Cursor (nur dort, nicht beim bloßen
+// Überfahren), öffnet das schwebende Fenster unter der Zeile; der Knopf
+// „Contacts“ der Symbolleiste öffnet dasselbe Fenster für die Zeile mit dem
+// Cursor bzw. To. Die alte Seitenleiste bleibt über View > Contacts Sidebar
+// und F9 erreichbar (G2). Esc, ein zweiter Klick auf ⊕ oder den Knopf und ein
+// Klick daneben schließen; ein Klick daneben löst sonst nichts aus (Senden
+// sendet nicht), nur ein Klick in den Mailtext oder ein anderes Feld setzt
+// dort den Cursor
+function hookComposeContactPicker(win, cleanups) {
+  const doc = win.document;
+  const HTML = "http://www.w3.org/1999/xhtml";
+  const rows = CONTACT_PICKER_ROWS.map(id => doc.getElementById(id)).filter(Boolean);
+  if (!rows.length || doc.getElementById("mcContactPicker") || typeof win.addressRowAddRecipientsArray != "function") {
+    return;
+  }
+  const el = (tag, cls, text) => {
+    const e = doc.createElementNS(HTML, tag);
+    if (cls) {
+      e.className = cls;
+    }
+    if (text) {
+      e.textContent = text;
+    }
+    return e;
+  };
+  // ⊕ je Zeile (nicht mit Tab erreichbar: To → Cc → Subject bleibt)
+  const pluses = rows.map(row => {
+    const plus = el("button", "mc-cp-plus");
+    plus.type = "button";
+    plus.tabIndex = -1;
+    plus.title = tr("Add from Contacts");
+    plus.setAttribute("aria-label", tr("Add from Contacts"));
+    plus.append(el("img"));
+    plus.firstChild.src = "resource://mailcards/icons/circle-add-20.svg";
+    plus.firstChild.alt = "";
+    const box = row.querySelector(":scope > .address-container");
+    (box?.nextSibling ? row.insertBefore(plus, box.nextSibling) : row.append(plus));
+    // Fokus bleibt im Feld, sonst wäre die Zeile beim Loslassen schon „ohne Cursor“
+    plus.addEventListener("mousedown", event => event.preventDefault());
+    plus.addEventListener("click", () => toggle(row));
+    return plus;
+  });
+
+  const panel = doc.createXULElement("panel");
+  panel.id = "mcContactPicker";
+  panel.setAttribute("type", "arrow");
+  panel.setAttribute("consumeoutsideclicks", "false");
+  panel.setAttribute("noautofocus", "true");
+  const root = el("div", "mc-cp");
+  const books = el("div", "mc-cp-books");
+  books.setAttribute("role", "listbox");
+  const main = el("div", "mc-cp-main");
+  const searchBox = el("div", "mc-cp-search");
+  const search = el("input");
+  search.type = "search";
+  search.placeholder = tr("Search");
+  searchBox.append(el("span", "mc-cp-lupe"), search);
+  const list = el("div", "mc-cp-list");
+  list.setAttribute("role", "listbox");
+  main.append(searchBox, list);
+  root.append(books, main);
+  panel.append(root);
+  (doc.getElementById("mainPopupSet") || doc.documentElement).append(panel);
+
+  // rolledAt: Zeitpunkt, zu dem ein Klick daneben das Fenster geschlossen hat
+  // (macOS schließt es, bevor der Klick ankommt); swallowedAt: letzter
+  // verschluckter Klick
+  const state = { row: null, source: "all", reason: "", rolledAt: -1e9, swallowedAt: -1e9, swallow: false, items: [], sel: -1 };
+  const now = () => win.performance.now();
+  const justRolled = () => now() - state.rolledAt < 300;
+  const locale = (() => {
+    try {
+      return Services.locale.appLocaleAsBCP47;
+    } catch {
+      return undefined; // gewollt: Sortierung der Umgebung
+    }
+  })();
+  const directories = () => {
+    try {
+      return MailServices.ab.directories.filter(d => !d.isRemote);
+    } catch {
+      return [];
+    }
+  };
+  const cardsOf = dir => {
+    try {
+      return dir.childCards.filter(c => !c.isMailList);
+    } catch {
+      return [];
+    }
+  };
+  const entriesFor = key => {
+    if (key == "all") {
+      return directories().flatMap(cardsOf).map(contactPickerEntry);
+    }
+    const [kind, uri] = [key.slice(0, 1), key.slice(2)];
+    const dir = MailServices.ab.getDirectory(uri);
+    return dir ? (kind == "b" || kind == "l" ? cardsOf(dir) : []).map(contactPickerEntry) : [];
+  };
+  const bookItem = (key, label) => {
+    const it = el("div", "mc-cp-book", label);
+    it.dataset.key = key;
+    it.setAttribute("role", "option");
+    it.toggleAttribute("selected", key == state.source);
+    it.addEventListener("click", () => {
+      state.source = key;
+      for (const b of books.querySelectorAll(".mc-cp-book")) {
+        b.toggleAttribute("selected", b == it);
+      }
+      render();
+      search.focus();
+    });
+    return it;
+  };
+  const fillBooks = () => {
+    const out = [bookItem("all", tr("All Contacts"))];
+    for (const dir of directories()) {
+      out.push(el("div", "mc-cp-group", dir.dirName));
+      // („All Contacts“ des Adressbuchs „Contacts“ hieße wie die oberste Zeile: dann nur sein Name)
+      const all = tr("All {name}", { name: dir.dirName });
+      out.push(bookItem("b:" + dir.URI, all.toLowerCase() == tr("All Contacts").toLowerCase() ? dir.dirName : all));
+      let lists = [];
+      try {
+        lists = dir.childNodes || [];
+      } catch {} // gewollt: Adressbuch ohne Listen
+      for (const l of [...lists].sort((a, b) => a.dirName.localeCompare(b.dirName, locale))) {
+        out.push(bookItem("l:" + l.URI, l.dirName));
+      }
+    }
+    if (!out.some(b => b.dataset.key == state.source)) {
+      state.source = "all";
+      out[0].toggleAttribute("selected", true);
+    }
+    books.replaceChildren(...out);
+  };
+  const select = i => {
+    state.sel = i;
+    state.items.forEach((it, k) => it.toggleAttribute("selected", k == i));
+    state.items[i]?.scrollIntoView({ block: "nearest" });
+  };
+  const render = () => {
+    const groups = contactPickerGroups(entriesFor(state.source), search.value, locale);
+    const out = [];
+    state.items = [];
+    for (const g of groups) {
+      out.push(el("div", "mc-cp-letter", g.letter));
+      for (const e of g.items) {
+        const it = el("div", "mc-cp-name", e.name);
+        it.setAttribute("role", "option");
+        if (e.email) {
+          it.title = e.email;
+          const k = state.items.length;
+          it.addEventListener("mousemove", () => state.sel != k && select(k));
+          it.addEventListener("click", () => pick(e));
+          it.__mcEntry = e;
+          state.items.push(it);
+        } else {
+          it.setAttribute("aria-disabled", "true");
+        }
+        out.push(it);
+      }
+    }
+    if (!groups.length) {
+      out.push(el("div", "mc-cp-empty", tr(search.value.trim() ? "No Results" : "No Contacts")));
+    }
+    list.replaceChildren(...out);
+    list.scrollTop = 0;
+    state.sel = -1;
+  };
+  const inputOf = row => row?.querySelector("input.address-row-input");
+  const close = reason => {
+    if (panel.state == "open" || panel.state == "showing") {
+      state.reason = reason;
+      panel.hidePopup();
+    }
+  };
+  const pick = e => {
+    const row = state.row;
+    if (!row || !e?.email) {
+      return;
+    }
+    const address = e.name && e.name != e.email ? MailServices.headerParser.makeMimeAddress(e.name, e.email) : e.email;
+    close("pick");
+    win.addressRowAddRecipientsArray(row, [address]);
+  };
+  const open = row => {
+    const plus = row.querySelector(":scope > .mc-cp-plus");
+    if (!plus || row.classList.contains("hidden")) {
+      return;
+    }
+    state.row = row;
+    state.reason = "";
+    search.value = "";
+    fillBooks();
+    render();
+    row.setAttribute("mc-cp-open", "true");
+    const gap = row.getBoundingClientRect().bottom - plus.getBoundingClientRect().bottom + 6;
+    panel.openPopup(plus, "after_end", 0, gap);
+  };
+  function toggle(row) {
+    // (gleich nach dem Schließen durch denselben Klick nicht wieder öffnen)
+    if (panel.state != "closed") {
+      close("toggle");
+    } else if (!justRolled()) {
+      open(row);
+    }
+  }
+  panel.addEventListener("popupshown", event => {
+    if (event.target == panel) {
+      search.focus();
+    }
+  });
+  panel.addEventListener("popuphiding", event => {
+    if (event.target == panel && !state.reason) {
+      state.rolledAt = now();
+    }
+  });
+  panel.addEventListener("popuphidden", event => {
+    if (event.target != panel) {
+      return;
+    }
+    const row = state.row;
+    row?.removeAttribute("mc-cp-open");
+    search.value = "";
+    // Cursor zurück in die Zeile (Esc, Auswahl, zweiter Klick, Klick auf einen
+    // Knopf); ein Klick in den Mailtext oder ein Feld behält seinen Cursor
+    if (state.reason && state.reason != "field") {
+      inputOf(row)?.focus();
+    }
+    state.reason = "";
+  });
+  const onKey = event => {
+    if (event.key == "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close("esc");
+    } else if (event.key == "ArrowDown" || event.key == "ArrowUp") {
+      event.preventDefault();
+      if (state.items.length) {
+        const d = event.key == "ArrowDown" ? 1 : -1;
+        select(state.sel < 0 ? (d > 0 ? 0 : state.items.length - 1) : Math.max(0, Math.min(state.items.length - 1, state.sel + d)));
+      }
+    } else if (event.key == "Enter") {
+      event.preventDefault();
+      const i = state.sel >= 0 ? state.sel : (search.value.trim() && state.items.length ? 0 : -1);
+      if (i >= 0) {
+        pick(state.items[i].__mcEntry);
+      }
+    }
+  };
+  panel.addEventListener("keydown", onKey);
+  search.addEventListener("input", () => render());
+
+  // Klick neben das Fenster: schließt es; außer in einem Textfeld löst er
+  // nichts weiter aus (auch nicht der Klick, der ein schon geschlossenes
+  // Fenster eben zugemacht hat)
+  const textTarget = t => !!t?.closest?.("input:not([type=button], [type=checkbox], [type=radio]), textarea, #messageEditor, .address-container, #msgSubject");
+  const onDown = event => {
+    if (event.button != 0) {
+      return;
+    }
+    state.swallow = false;
+    const t = event.composedTarget || event.target;
+    if (panel.contains(t)) {
+      return;
+    }
+    if (panel.state != "open" && panel.state != "showing" && !justRolled()) {
+      return;
+    }
+    const field = textTarget(t) && !t.closest?.(".mc-cp-plus");
+    if (panel.state == "open" || panel.state == "showing") {
+      close(field ? "field" : "outside");
+    }
+    if (!field) {
+      event.preventDefault();
+      event.stopPropagation();
+      // (auch der folgende Klick auf ⊕ oder den Knopf schließt nur)
+      state.swallow = true;
+    }
+  };
+  const onUpClick = event => {
+    if (!state.swallow) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type == "click") {
+      state.swallow = false;
+      state.swallowedAt = now();
+    }
+  };
+  // Knopf „Contacts“ der Symbolleiste: Fenster statt Seitenleiste
+  const onCommand = event => {
+    // (Befehl aus dem verschluckten Klick, z. B. Senden: nicht ausführen)
+    if (state.swallow || now() - state.swallowedAt < 300) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (event.target?.id != "button-contacts") {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (panel.state != "closed" || justRolled()) {
+      close("toggle");
+      return;
+    }
+    const focused = doc.activeElement?.closest?.(".address-row");
+    const row = rows.find(r => r == focused && !r.classList.contains("hidden")) || rows[0];
+    open(row);
+  };
+  win.addEventListener("mousedown", onDown, true);
+  win.addEventListener("mouseup", onUpClick, true);
+  win.addEventListener("click", onUpClick, true);
+  win.addEventListener("command", onCommand, true);
+  cleanups?.add(() => {
+    win.removeEventListener("mousedown", onDown, true);
+    win.removeEventListener("mouseup", onUpClick, true);
+    win.removeEventListener("click", onUpClick, true);
+    win.removeEventListener("command", onCommand, true);
+    for (const plus of pluses) {
+      plus.remove();
+    }
+    for (const row of rows) {
+      row.removeAttribute("mc-cp-open");
+    }
+    panel.remove();
+  });
+}
+
 // Kontopunkt vor dem Absender (GitHub #74): derselbe Punkt wie in der
 // Ordnerliste (8 px, Kontofarbe accountColor) vor dem gewählten Absender und
 // vor jeder Adresse im Menü, bei jedem Konto, nicht nur bei einer in
@@ -9581,6 +9978,11 @@ class CardEnhancer {
           hookComposeRows(w, cleanups);
         } catch (e) {
           log("compose rows error", e);
+        }
+        try {
+          hookComposeContactPicker(w, cleanups);
+        } catch (e) {
+          log("compose contact picker error", e);
         }
         try {
           hookComposeIdentityDots(w, cleanups);

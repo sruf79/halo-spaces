@@ -14450,6 +14450,16 @@ addon-card .addon-inline-options {
     padding-block: 0 !important;
     align-items: center !important;
   }
+
+  /* ausgeblendet (≡ aus, ohne Alt) ganz flach: Thunderbird setzt für die
+     Menüleiste im Verfassen-Fenster nur die Höhe 0 (messenger.css,
+     toolbar[type="menubar"][autohide][inactive]), nicht wie beim Hauptfenster
+     auch den Innenabstand; unter Linux behielt sie so den Innenabstand der
+     Menüleisten (toolbar.css, 1 px oben und unten) und blieb 2 px hoch über
+     den Kapseln (CI-Lauf 50252951795) */
+  #compose-toolbar-menubar2[autohide="true"][inactive="true"]:not([customizing="true"]) {
+    padding-block: 0 !important;
+  }
 }
 
 #composeToolbar2 {

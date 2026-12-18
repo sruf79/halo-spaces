@@ -253,7 +253,9 @@ stand_grund() {
   [[ -f $datei ]] || return
   # nur frisch angenommene Aufträge halten auf (Fable 1.12.2026, B2: 17 von 40 Aufträgen standen seit Tagen auf
   # „angenommen“ und hätten neon nie leeren lassen); ältere kommen über den Hook zurück und halten nicht auf
-  nr=$(grep -E '^- #[0-9]+ ' $datei | grep 'Stand: angenommen$' | python3 -I -c '
+  # Aufträge „von zweig-waechter“ zählen nicht (Maintainer 18.12.2026 „ja“ über director): der Wächter schreibt täglich um
+  # ~08:21 einen neuen, um 00:00 ist der jüngste immer jünger als 24 h und neon wurde nie geleert (Grundlog 17. und 18.12.)
+  nr=$(grep -E '^- #[0-9]+ ' $datei | grep -v '| von zweig-waechter |' | grep 'Stand: angenommen$' | python3 -I -c '
 import sys, re, datetime as dt
 jetzt = dt.datetime.strptime(" ".join(sys.argv[1:3]), "%Y-%m-%d %H:%M")
 alter = int(sys.argv[3])

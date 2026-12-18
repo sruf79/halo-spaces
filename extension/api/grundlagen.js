@@ -1608,25 +1608,6 @@ const OVERFLOW_W = 46;
 // Add-on ersetzter Chat, bleibt die Leiste unberührt)
 const OVERFLOW_TABS = ["mail3PaneTab", "mailMessageTab", "calendar", "tasks", "addressBookTab", "chat", "preferencesTab"];
 
-// Knopfzeile im Fenster einer geöffneten Mail (Board Nwzeo): bei Platzmangel
-// weichen ganze Gruppen wie in der Mail-Toolbar (G10), zuerst Knöpfe anderer
-// Erweiterungen (von rechts), dann die rechte Gruppe von außen nach innen
-// (Ordner, Stern mit Pfeil, Drucken), dann Archivieren/Löschen/Werbung, zuletzt
-// die Antworten-Kapsel. „Mehr“ (…) und „»“ weichen nie
-const HDR_SQUEEZE_PILLS = [
-  ["mcHdrMoveButton"], ["starMessageButton", "mcHdrFlagMenuButton"], ["mcHdrPrintButton"],
-  ["hdrArchiveButton", "hdrTrashButton", "hdrJunkButton"], ["hdrReplyToSenderButton", "hdrSmartReplyButton", "hdrForwardButton"],
-];
-const HDR_KEEP = ["otherActionsButton", "mcHdrOverflowButton"];
-
-// ids der sichtbaren Knöpfe in der Reihenfolge der Zeile → Gruppen in der
-// Reihenfolge, in der sie weichen (reine Funktion, tests/logik/ueberlauf.test.mjs)
-function headerPills(ids) {
-  const known = new Set([...HDR_SQUEEZE_PILLS.flat(), ...HDR_KEEP]);
-  const foreign = ids.filter(id => id && !known.has(id)).reverse().map(id => [id]);
-  return [...foreign, ...HDR_SQUEEZE_PILLS.map(pill => pill.filter(id => ids.includes(id))).filter(pill => pill.length)];
-}
-
 // ids der Knöpfe in Toolbar-Reihenfolge → Pillen in der Reihenfolge, in der
 // sie weichen (reine Funktion, siehe tests/logik/ueberlauf.test.mjs)
 function overflowPills(ids) {

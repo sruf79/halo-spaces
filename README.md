@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3500">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3510">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,14 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.51.0
+
+- **Compose**: the message text starts on the same left edge as the To/Cc/Subject labels; recipient chips no longer show a stray grey dot
+- **Tasks and Contacts**: card list, kanban columns and contact details get a soft glass edge with a shadow while scrolling
+- **Calendar**: "Snooze for" with a custom time uses round grey buttons with halo.spaces icons; the invitation window no longer jumps by one line when it opens
+- **Today Pane**: the search field and buttons stay in place at the end of showing or hiding the pane, also on slow machines
+- **Chat**: links that a web page in a space opens in a new window go to your default browser instead of an extra tab
 
 ## What's new in 3.50.0
 

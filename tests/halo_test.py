@@ -22368,9 +22368,11 @@ def run_checks(m, version, profile, results):
 
     def sidebar_ground_tiles():
         # Seitenleiste Variante C und Kachelspalte höher (Maintainer 23.11.2026, „ja c ist am besten“, Kachelspalte
-        # Variante B „ja“): Ordnerbereich #F9F9FA / #232323, Kachelspalte eine Stufe heller (#FFFFFF / #2A2A2A) mit
-        # leisem Schatten nach rechts auf die Ordner (innen leiser als außen), dunkel mit heller Kante innen am rechten
-        # Rand; gleich eingeblendet und schwebend (G7). Gemessen am Bild unten, weit unter der aktiven Kachel
+        # Variante B „ja“): Ordnerbereich #F9F9FA / #232323, Kachelspalte eine Stufe heller (#FFFFFF / #2A2A2A); gleich
+        # eingeblendet und schwebend (G7). Seit der Lichtschiene vom 18.12.2026 (Board …Ssu-M, Maintainer: „die trennleiste
+        # der sidebar wird nur noch angezeigt wo sie blau ist“) zwischen beiden nur der Tonunterschied: keine Linie, kein
+        # grauer Schatten, dunkel keine helle Innenkante, die Ordnerfläche reicht bis an die Kachelspalte; mit Schalter
+        # „Sidebar glow“ aus und mit Licht weit unter der aktiven Kachel. Gemessen am Bild unten
         def act(steps):
             m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
             m.cmd("WebDriver:ReleaseActions", {})
@@ -22387,13 +22389,15 @@ def run_checks(m, version, profile, results):
           const v = await zeile(x0, y, 46);
           return { v, dunkel: w.matchMedia("(prefers-color-scheme: dark)").matches,
                    tiles: getComputedStyle(d.getElementById("spacesToolbar")).backgroundColor };"""
-        # (Schatten neutral mit Schalter „Sidebar glow“ aus; mit Licht ist er farbig, Lichtschiene B6, Prüfung „Lichtschiene B6“)
         m.js('Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false); return 1;')
         try:
             res = {"an": m.js(r"""await toMail(); w.resizeTo(1500, 900); await ruhig(800);
               if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
                 await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(600); }
               """ + MESS)}
+            m.js('Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", true); return 1;')
+            res["licht"] = m.js("await ruhig(600);" + MESS)
+            m.js('Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false); return 1;')
             m.js(r"""d.getElementById("spacesPinnedButton").click();
               await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(600); return 1;""")
             to(400); to(1)
@@ -22408,21 +22412,18 @@ def run_checks(m, version, profile, results):
         grund, kachel = ((35, 35, 35), (42, 42, 42)) if dk else ((249, 249, 250), (255, 255, 255))
         hell = lambda c: sum(c) / 3
         bad = []
-        for zust in ("an", "schwebend"):
+        for zust in ("an", "licht", "schwebend"):
             v = res[zust]["v"]
-            if any(abs(a - b) > 1 for a, b in zip(v[0], kachel)):
-                bad.append(f"{zust}: Kachelspalte {v[0]} statt {kachel}")
-            if any(abs(a - b) > 1 for a, b in zip(v[44], grund)):
-                bad.append(f"{zust}: Ordnergrund {v[44]} statt {grund}")
-            tief = hell(v[44]) - hell(v[6])
-            # leiser Schatten: am ersten Punkt der Ordner dunkler als der Grund, nach rechts stetig heller, aber
-            # deutlich leiser als die Kante der Seitenleiste zur Liste (hell 19, dunkel 10 Stufen)
-            if not (3 <= tief <= (14 if not dk else 7)) or any(hell(v[i + 1]) < hell(v[i]) - 1 for i in range(6, 30)):
-                bad.append(f"{zust}: Schatten {tief:.0f} Stufen {[round(hell(c)) for c in v[5:20]]}")
-            if dk and not hell(v[4]) > hell(v[0]) + 5:
-                bad.append(f"{zust}: helle Innenkante fehlt {v[3:6]}")
-        return not bad, f"{bad}; an {[round(hell(c)) for c in res['an']['v'][:20]]}, schwebend {[round(hell(c)) for c in res['schwebend']['v'][:20]]}"
-    check("Seitenleiste: Grund fast weiß (#F9F9FA / #232323), Kachelspalte eine Stufe heller mit leisem Schatten auf die Ordner (dunkel mit heller Innenkante), eingeblendet und schwebend gleich", sidebar_ground_tiles, results)
+            # (Punkte 0–4 Kachelspalte bis an ihre Kante, 5 der frühere Punkt der Linie, ab 6 Ordnerbereich; je Kanal ±1)
+            # (mit Licht liegt der Kegel auch unten noch leise auf dem Ordnerbereich: dort ab Punkt 5 nur ohne Absatz, je Punkt
+            # höchstens 1 Stufe Unterschied zum nächsten)
+            for i, c in enumerate(v[:30]):
+                soll = kachel if i < 5 else (v[i + 1] if zust == "licht" else grund)
+                if any(abs(a - b) > 1 for a, b in zip(c, soll)):
+                    bad.append(f"{zust}: Punkt {i} {c} statt {soll} (nur Tonunterschied)")
+                    break
+        return not bad, f"{bad}; " + ", ".join(f"{z} {[round(hell(c)) for c in res[z]['v'][:20]]}" for z in ("an", "licht", "schwebend"))
+    check("Seitenleiste: Grund fast weiß (#F9F9FA / #232323), Kachelspalte eine Stufe heller, dazwischen nur der Tonunterschied (keine Linie, kein Schatten; Schalter aus und mit Licht), eingeblendet und schwebend gleich", sidebar_ground_tiles, results)
 
     def sidebar_float_seam():
         # Schwebende Seitenleiste ohne Naht (GitHub #80; designer 4.12.2026, Maintainer „ich stimme zu“): die Flächen
@@ -37003,7 +37004,7 @@ Neu
       return { id: tile.id, float: bar.hasAttribute("mc-float"), c: hex(tile), oc: hex(other),
         bg: px(tr.left - 10, oy), obg: px(orr.left - 10, oy), ringL: px(tr.left - 3, cy), ringT: px(tr.left + tr.width / 2, tr.top - 2),
         faceL: px(tr.left + 6, cy), faceR: px(tr.right - 9, cy), faceT: px(tr.left + 6, tr.top + 5), faceB: px(tr.left + 6, tr.bottom - 5), edgeL: px(tr.left, cy), edgeR: px(tr.right - 1, cy), gap: px(tr.left - 1, cy),
-        halo: px(tr.right + 3, cy), idle: px(orr.left + 6, oy),
+        halo: px(tr.right + 10, cy), idle: px(orr.left + 6, oy),
         // inaktive Kachel leise plastisch (Variante A, 23.11.2026): Kontaktschatten in der ersten Bildzeile unter der Kachel,
         // drei Zeilen tiefer der Grund. Die Zeile, in der der Schatten liegt, ist die mit der Mitte bis 1 px unter der
         // Unterkante (Math.round). Vorher Math.ceil: bei Unterkanten mit Rest knapp über ganz (891.0000153 bei jeder dritten
@@ -37094,10 +37095,10 @@ Neu
             # als die Fläche, zwischen Kachel und Hof ein heller Spalt; dunkel unverändert)
             lum = lambda p: 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
             a["randDunkler"] = round(lum(r["faceL"]) - lum(r["edgeL"]), 1)
-            a["spalt"] = round(lum(r["gap"]) - lum(r["ringL"]), 1)
+            # (ohne Hof seit 18.12.2026 kein heller Spalt mehr zu messen: der Spalt lag zwischen Kachel und Hof)
             if dark and not (a["edgeR"] >= a["edgeL"] + 0.1 and a["edgeL"] >= a["faceL"] + 0.05):
                 bad.append(f"{k}-Kante")
-            if not dark and not (a["randDunkler"] >= 15 and a["spalt"] >= 4):
+            if not dark and not a["randDunkler"] >= 15:
                 bad.append(f"{k}-Kante")
             # Körper (Variante A, Maintainer 20.11.2026: „Variante A bitte auf die liste“): hell oben heller, unten satter in der
             # Spacefarbe (gemessen oben ~46 %, unten ~65 %); dunkel oben heller, unten dunkler (Deckkraft oben über unten)
@@ -37113,13 +37114,22 @@ Neu
                 bad.append(f"{k}-inaktiv ohne Kontaktschatten")
             if r.get("z") != "1":
                 bad.append(f"{k}-aktive Kachel nicht über den Nachbarn")
-            # Lichthof rechts: neben der Kachel zur Spacefarbe hin getönt, links (Grund) nicht
+            # rechts zwischen Kachel und Linie der Schein der Lichtschiene, zur Spacefarbe hin getönt (10 px vor der Linie),
+            # links (Grund) nicht
             if not (dist(r["halo"], r["bg"]) >= 4 and dist(r["halo"], r["c"]) < dist(r["bg"], r["c"])):
-                bad.append(f"{k}-Lichthof")
-            # farbiger Hof rundum, links und oben neben der Kachel zur Spacefarbe hin getönt: hell seit Variante C (17.11.2026),
-            # dunkel seit Variante A (20.11.2026) leiser mit 28 %
-            ring = [dist(r[n], r["bg"]) >= 4 and dist(r[n], r["c"]) < dist(r["bg"], r["c"]) for n in ("ringL", "ringT")]
-            if not all(ring):
+                bad.append(f"{k}-Schein rechts")
+            # ohne eigenen Hof (Board …Ssu-M, Maintainer 18.12.2026: „zusätzlich deaktivieren wir das leuchten der aktiven
+            # kachel.“): links und oben neben der Kachel wie der Grund (vorher farbiger Hof rundum)
+            # (gezählt wird nur Farbe: Buntheit OKLab a/b gegen den Grund ×100; der graue Kontaktschatten der Kachel ist kein Hof)
+            def ab_(p):
+                f = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+                rr, gg, bb = (f(v / 255) for v in p)
+                l, mm, ss = ((0.4122214708 * rr + 0.5363015264 * gg + 0.0514459929 * bb) ** (1 / 3),
+                             (0.2119034982 * rr + 0.6806995451 * gg + 0.1073969566 * bb) ** (1 / 3),
+                             (0.0883024619 * rr + 0.2817104205 * gg + 0.6299787287 * bb) ** (1 / 3))
+                return (1.9779984951 * l - 2.4285922050 * mm + 0.4505937099 * ss, 0.0259040371 * l + 0.7827717662 * mm - 0.8086757660 * ss)
+            a["hof"] = [round(100 * math.dist(ab_(r[n]), ab_(r["bg"])), 2) for n in ("ringL", "ringT")]
+            if any(v >= 1.5 for v in a["hof"]):
                 bad.append(f"{k}-Hof rundum")
             if k.startswith("float-") and r.get("float") is not True:
                 bad.append(f"{k}-nicht schwebend")
@@ -37129,7 +37139,7 @@ Neu
                 bad.append(f"{tile}-schwebend anders")
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: aktive Kachel d2h am Bild – Fläche 54 % (dunkel 42 bis 49 %) mit Verlauf von oben nach unten, Kante rechts kräftiger (hell "
-          "Rand dunkler als die Fläche mit hellem Spalt zum Hof), Lichthof rechts, farbiger Hof rundum (dunkel leiser) und über den Nachbarn, inaktive "
+          "Rand dunkler als die Fläche), rechts der Schein der Lichtschiene, ohne eigenen Hof, über den Nachbarn, inaktive "
           "Kacheln H8 ohne Fläche mit Kontaktschatten, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
 
     def sidebar_glow_switch_line():
@@ -37260,7 +37270,7 @@ Neu
       // Schiene nur neben der aktiven Kachel farbig (13.12.2026): neben der Mitte jeder passiven Kachel die Kante (86–88 px)
       // und der Grund der Leiste links der Kacheln (4 px) auf derselben Höhe
       const passiv = all.filter(e => e != tile).map(e => { const r = e.getBoundingClientRect(), m = Math.round(r.top + r.height / 2);
-        return { id: e.id, y: m - t0, kante: [86, 87, 88].map(o => px(br.left + o, m)), bg: px(br.left + 4, m) }; });
+        return { id: e.id, y: m - t0, kante: [86, 87, 88].map(o => px(br.left + o, m)), bg: px(br.left + 4, m), seite: px(br.left + 96, m) }; });
       const shot = HALO_SHOT ? (() => { const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
         c2.width = 340; c2.height = hh; c2.getContext("2d").drawImage(bm, Math.max(0, Math.floor(br.left) - 3), t0, 340, hh, 0, 0, 340, hh);
         return c2.toDataURL("image/png").split(",")[1]; })() : null;
@@ -37268,7 +37278,10 @@ Neu
         cy: Math.round(cy - t0), glowY: parseFloat(bar.style.getPropertyValue("--mt-glow-y")) || null,
         line: col(br.left + 88), side: [89, 90, 91, 92, 93, 94, 95, 96].flatMap(o => col(br.left + o)),
         ringL: px(tr.left - 3, cy), gap: px(tr.left - 1, cy), edge: px(tr.left + 0.5, cy), face: px(tr.left + 6, cy), bg: px(tr.left - 12, cy),
-        actRow: rowAt(tr, tr.top + 8), idle, passiv, layRight: lay.length ? Math.round(Math.max(...lay.map(r => r.right)) - (br.left + 89)) : null, shot };"""
+        actRow: rowAt(tr, tr.top + 8), idle, passiv, layRight: lay.length ? Math.round(Math.max(...lay.map(r => r.right)) - (br.left + 89)) : null,
+        // (Lichtschiene 18.12.2026: Schein zwischen Linie und Kachel 4, 10 und 18 px vor der Linie, Grund der Kachelspalte
+        // auf derselben Höhe; Ober- und Unterkante der aktiven Kachel in Zeilen der Spalten)
+        schein: [84, 78, 70].map(o => px(br.left + o, cy)), scheinBg: px(br.left + 4, cy), tTop: Math.round(tr.top - t0), tBot: Math.round(tr.bottom - t0), shot };"""
 
     def sidebar_b6():
         # Lichtschiene B6 (Maintainer 6.12.2026: „ok variante b6 machen wir, solange dann die lichtintensität der seitenleiste
@@ -37364,6 +37377,18 @@ Neu
             # (d) Schalter aus: kein Hof um die aktive Kachel (links neben ihr wie der Grund)
             if de(ref["ringL"], ref["bg"]) > 2:
                 bad.append(f"aus{hoehe}: Hof um die aktive Kachel")
+            # Schalter aus (Lichtschiene 18.12.2026): zwischen Kachelspalte und Seitenleiste nur der Tonunterschied, auf jeder
+            # Höhe: der Punkt der Linie und der erste der Seitenleiste wie deren Grund 8 px weiter, die Kachelspalte an der
+            # Kante wie ihr Grund (kein grauer Schatten, dunkel keine helle Innenkante)
+            sd = trip(ref["side"])
+            n_ = ref["h"]
+            l_, s89, s96 = trip(ref["line"]), sd[:n_], sd[7 * n_:8 * n_]
+            ab = [i for i in range(n_) if de(l_[i], s96[i]) >= 1.5 or de(s89[i], s96[i]) >= 1.5]
+            if ab:
+                bad.append(f"aus{hoehe}: Linie oder Schatten an der Kachelspalte in {len(ab)} Zeilen (z. B. {ab[:3]})")
+            for t in ref.get("passiv", []):
+                if max(de(p, t["bg"]) for p in t["kante"][:2]) >= 1.5 or de(t["kante"][2], t["seite"]) >= 1.5:
+                    bad.append(f"aus{hoehe}/{t['id']}: Kante nicht nur Tonunterschied {t['kante']} {t['bg']} {t['seite']}")
             sums = {}
             for k, r in out.items():
                 if r and not k.startswith("aus") and k.endswith(hoehe) and (hoehe or not k.endswith("-niedrig")) and r.get("h") == ref.get("h"):
@@ -37398,9 +37423,31 @@ Neu
             # Spitze auf Höhe der Kachel (±1 px), außer am Fensterrand verschoben
             if r.get("glowY") is not None and not k.startswith("float") and abs(r["glowY"] - r["cy"]) > 1 and 22 < r["cy"] < r["h"] - 22:
                 bad.append(f"{k}: Spitze {r['glowY']} statt {r['cy']}")
-            # (c) keine Ebene weiter als 8 px in die Seitenleiste
-            if r.get("layRight") is None or r["layRight"] > 8:
+            # (c) keine Ebene weiter als 12 px in die Seitenleiste (Lichtschiene 18.12.2026: Leuchten 24 px breit beidseitig der
+            # Linie, vorher 8 px)
+            if r.get("layRight") is None or r["layRight"] > 12:
                 bad.append(f"{k}: Ebenen bis {r.get('layRight')} px in der Seitenleiste")
+            # Lichtschiene (Board …Ssu-M, Maintainer 18.12.2026): aktive Kachel ohne Hof auch mit Licht (links neben ihr wie der
+            # Grund); Linie voll auf der ganzen Kachelhöhe (3 px innerhalb der Ober- und Unterkante mindestens 70 % der Mitte,
+            # Farbabstand zum Zustand Schalter aus), 26 px jenseits davon ganz weg (unter 1,5); Schein zwischen Linie und Kachel
+            # klingt zur Kachel hin aus (4 px vor der Linie stärker als 10, das stärker als 18 px davor)
+            if de(r["ringL"], r["bg"]) > 2:
+                bad.append(f"{k}: Hof um die aktive Kachel ({round(de(r['ringL'], r['bg']), 2)})")
+            ref_ = out.get("aus-niedrig" if k.endswith("-niedrig") else "aus") or {}
+            if not k.startswith("float-") and ref_.get("line") and r.get("h") == ref_.get("h"):
+                at = lambda y: de(r["line"][3 * y:3 * y + 3], ref_["line"][3 * y:3 * y + 3])
+                mitte = at(r["cy"])
+                for y in (r["tTop"] + 3, r["tBot"] - 3):
+                    if 0 <= y < r["h"] and at(y) < 0.7 * mitte:
+                        bad.append(f"{k}: Linie an der Kachelkante {round(at(y), 1)} gegen Mitte {round(mitte, 1)}")
+                for y in (r["tTop"] - 26, r["tBot"] + 26):
+                    if r["tTop"] >= 24 and r["tBot"] <= r["h"] - 24 and 0 <= y < r["h"] and at(y) >= 1.5:
+                        bad.append(f"{k}: Linie 26 px neben der Kachel nicht weg ({round(at(y), 2)})")
+                werte.setdefault("profil", {})[k] = round(mitte, 1)
+            sch = [de(p, r["scheinBg"]) for p in r["schein"]]
+            werte.setdefault("schein", {})[k] = [round(v, 1) for v in sch]
+            if not (sch[0] > sch[1] > sch[2]):
+                bad.append(f"{k}: Schein klingt zur Kachel nicht aus {[round(v, 1) for v in sch]}")
             # Schiene nur neben der aktiven Kachel farbig (Maintainer 13.12.2026: „variante 1 passt“, Board …O6lHg): neben der
             # Mitte jeder passiven Kachel keine Space-Farbe an der Kante (Buntheit OKLab a/b gegen den Grund der Leiste unter 1,
             # auch bei den Einstellungen und schwebend) und eingeblendet die Linie wie mit Schalter aus (Farbabstand unter 1,5)
@@ -37475,8 +37522,9 @@ Neu
                 bad.append(f"{key}: aktive Kachel nur {v['aktivMal']}-mal so stark wie inaktiv (d, mindestens 8)")
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: Lichtschiene B6 und Kegel – gleiche Lichtmenge je Kachel und Farbe (±5 %, zwei Fensterhöhen), Spitze auf "
-          "Höhe der Kachel, nicht weiter als 8 px in der Seitenleiste, Farbe nur neben der aktiven Kachel (neben den passiven neutral "
-          "wie Schalter aus), schwebend wie eingeblendet, Schalter aus ohne Hof; inaktive "
+          "Höhe der Kachel, nicht weiter als 12 px in der Seitenleiste, Farbe nur neben der aktiven Kachel (neben den passiven neutral "
+          "wie Schalter aus), voll auf der ganzen Kachelhöhe und 26 px daneben weg, Schein zur Kachel hin ausklingend, schwebend wie "
+          "eingeblendet, aktive Kachel ohne Hof, Schalter aus nur Tonunterschied an der Kachelspalte; inaktive "
           "Kacheln H8 innen leer (Glas ohne Färbung), Rand in der Spacefarbe, oben so farbig wie seitlich, außen ohne farbiges Licht", sidebar_b6, results)
 
     def sidebar_drag_button():

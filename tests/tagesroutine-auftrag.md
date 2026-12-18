@@ -231,7 +231,9 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   die Wiederholung grün wurden (`tests/flacker-zaehlen.py`; in der Plan-Runde die Zeile „Flacker (Skript)“, im Sparmodus
   filtert `waehlen` selbst), sind Testzeit-Einträge: zugelassen trotz „nur App“, in der Plan-Runde nach Regel 0, im Sparmodus
   mit Aufwand ≤ Grenze und Modell Sonnet. Repariert wird die Ursache; nie Toleranz oder Zeitgrenze lockern, nie die Prüfung
-  abschwächen („Rot bleibt rot“, Regel 4).
+  abschwächen („Rot bleibt rot“, Regel 4). Vorrang vor allem anderen (Regel 0) haben nur rote Prüfungen und flackernde Prüfungen,
+  die ein Release tatsächlich verhindern (Testmarke blockiert; Maintainer 15.11.2026); Flackern, das nur durch Wiederholung grün
+  wird, ist eine normale Gruppe „Tests“ nach der Auswahlregel (AGENTS.md; Maintainer 18.12.2026).
   Scheitert ein Eintrag der Runde (kein Befund nach 20
   Minuten, Prüfung rot, Abbruch), ruft die Runde `zsh tests/spar-aufwand.zsh hochstufen <id>` auf: Aufwand + 2 (höchstens 10),
   Notiz, nie wieder automatisch. VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen

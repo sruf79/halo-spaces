@@ -462,3 +462,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 18.12.2026 ca. 09:3x, über den director): „ja“ (Ausnahme der Betriebs-Pause wegen „Ausfall eines Ablaufs“).
 - **Deutung des directors:** Ist `$E[SPAR_MODELL]` in `spar_runde()` (`tests/tagesroutine.sh`) leer (unter dem Soll werden die Sparmodus-Werte nicht berechnet, seit dem Umbau vom 16.12.), gilt der Standard `SPAR_MODELL` aus `tests/tagesroutine.conf` (sonnet) für Aufruf, Protokollzeile und Auftragstext; sonst nichts geändert. Ursache der Fehlerschleife: leeres Modell, `runde()` bekam den Auftragstext als Modell.
 - **Ergänzung** (Maintainer 18.12.2026 ca. 10:xx, „ja“ über den director): In `om_versuch()` setzt das Ergebnis „zurück“ (`case *`) `OM_NAECHSTER` wie bei „nichts_passend“ auf die nächste volle Stunde (`j - j % 3600 + 3600`) mit einer `om_bericht`-Zeile; vorher startete die nächste Runde ohne Mac sofort.
+
+## 18.12.2026: Flackern nur bei blockiertem Release ist Regel 0
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 10:3x, über den director): „ja. und dann sollten wir die aktuellen prüfungen abbrechen und endlich an der app arbeiten“.
+- **Inhalt** (Deutung des directors, Klarstellung des Wortlauts vom 14.12., kein Umbau): Vorrang vor allem anderen (Regel 0) haben nur rote Prüfungen und flackernde Prüfungen, die ein Release tatsächlich verhindern (Testmarke blockiert; Maintainer 15.11.2026). Flackern, das nur durch Wiederholung grün wird, ist eine normale Gruppe „Tests“ nach der Auswahlregel (AGENTS.md). Klarstellung in `tests/tagesroutine-auftrag.md` (Abschnitt Flackern).

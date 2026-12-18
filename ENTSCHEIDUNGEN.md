@@ -456,3 +456,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 18.12.2026 ca. 09:0x, über den director): „ja“.
 - **Deutung des directors:** `stand_grund` in `tests/sitzungen-leeren.sh` zählt Aufträge „von zweig-waechter“ in `neon-stand.md` nicht mehr als Hinderungsgrund; alle anderen Bedingungen bleiben. Ursache: Der Wächter schreibt täglich um ~08:21 einen neuen Auftrag (#102–#105), um 00:00 ist der jüngste jünger als 24 h, neon wurde nie geleert (`sitzungen-leeren-gruende.log` 17. und 18.12.). Ausnahme der Betriebs-Pause wegen „Ausfall eines Ablaufs“.
+
+## 18.12.2026: Sparrunde ohne Modell nimmt den Standard
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 09:3x, über den director): „ja“ (Ausnahme der Betriebs-Pause wegen „Ausfall eines Ablaufs“).
+- **Deutung des directors:** Ist `$E[SPAR_MODELL]` in `spar_runde()` (`tests/tagesroutine.sh`) leer (unter dem Soll werden die Sparmodus-Werte nicht berechnet, seit dem Umbau vom 16.12.), gilt der Standard `SPAR_MODELL` aus `tests/tagesroutine.conf` (sonnet) für Aufruf, Protokollzeile und Auftragstext; sonst nichts geändert. Ursache der Fehlerschleife: leeres Modell, `runde()` bekam den Auftragstext als Modell.

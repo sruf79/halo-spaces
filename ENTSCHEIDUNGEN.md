@@ -467,3 +467,13 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 18.12.2026 ca. 10:3x, über den director): „ja. und dann sollten wir die aktuellen prüfungen abbrechen und endlich an der app arbeiten“.
 - **Inhalt** (Deutung des directors, Klarstellung des Wortlauts vom 14.12., kein Umbau): Vorrang vor allem anderen (Regel 0) haben nur rote Prüfungen und flackernde Prüfungen, die ein Release tatsächlich verhindern (Testmarke blockiert; Maintainer 15.11.2026). Flackern, das nur durch Wiederholung grün wird, ist eine normale Gruppe „Tests“ nach der Auswahlregel (AGENTS.md). Klarstellung in `tests/tagesroutine-auftrag.md` (Abschnitt Flackern).
+
+## 18.12.2026: Vorzug Gruppe „Mail: Verfassen-Fenster“ (Ia-H0 mit Sqn_E, Nwzeo, OC1yw)
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 10:4x, über den director): „wenn der mac mini frei ist sollte an Ia-H0 im verbund mit anderen einträgen des selben themas gearbeitet werden“.
+- **Inhalt** (Deutung des directors): Vorzug der Gruppe „Mail: Verfassen-Fenster“ (Ia-H0 Rest nach Teil 1, Sqn_E auf Grundlage 287a74c7, Nwzeo, OC1yw) ab freiem Mac nach dem Paket-Merge bis aa6500e9; Übergabe `~/halo-nacht/uebergabe-2026-12-17.md` Punkt 1a; ein gemeinsamer Testlauf, Abnahme des designers, bei Grün auf main bis 22:00, sonst weiter in der Nacht.
+
+## 18.12.2026: Zweiter Vorzug Gruppe „Seitenleiste“ nach „Mail: Verfassen-Fenster“
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 11:0x, über den director): „dann kommt diese gruppe danach“ (gemeint: die Gruppe Seitenleiste nach der Gruppe „Mail: Verfassen-Fenster“).
+- **Inhalt** (Deutung des directors): Gruppe Seitenleiste (Ssu-M, Qy5Oo, Qy5Gw, Qy5Ts, Qy5JM, Ja6u8, Px_nQ; nicht IaEJQ und nicht die Klammer IaEAU) als zweiter Vorzug, Übergabe `~/halo-nacht/uebergabe-2026-12-17.md` Punkt 1b; Start, wenn die Gruppe Verfassen-Fenster im gemeinsamen Testlauf ist; Abnahme des designers.

@@ -1283,6 +1283,9 @@ def main():
     if args.vm_args:
         for k, v in json.load(open(args.vm_args)).items():
             setattr(args, k, v)
+        # Bilder einzelner Prüfungen (HALO_SHOTS) in der VM in den Ordner von --shots, der zurück auf den Mac kommt
+        if args.shots and not os.environ.get("HALO_SHOTS"):
+            os.environ["HALO_SHOTS"] = os.path.join(args.shots, "pruefungen")
     # Frühmeldung (tests/ci-warten.sh meldet Rot ab der ersten FEHLER-Zeile); in der VM die Datei, die der Mac weiterreicht
     nacht = os.path.expanduser("~/halo-nacht")
     FRUEH = getattr(args, "fruehmeldung", None) if args.vm_args else fruehmeldung_datei(os.environ, nacht, os.path.isdir(nacht))
@@ -35488,10 +35491,191 @@ Neu
         return ok, f"{res}"
     check("Ordnerliste: Symbole blau, solange Thunderbird vorn ist, grau mit einem anderen Fenster vorn, danach wieder blau", folder_icon_inactive, results)
 
+    def menu_toggle_button():
+        # ≡ unter Windows und Linux (Fassung 5, Maintainer 17.12.2026 „gut fassung 5 passt“, Notiz des designers am
+        # Eintrag): links oben über den Kacheln an der Stelle der Ampel, 40 px rund, Mitte 44 px vom linken Rand (Mitte
+        # der Kacheln) und auf der Linie des Seitenleisten-Knopfs (±0,5 px); die Kacheln beginnen wie am Mac 52 px unter
+        # der Oberkante der Leiste. Ein echter Klick blendet die Menüleiste dauerhaft ein (wie Thunderbirds „Menu Bar“:
+        # autohide weg, über xulStore gemerkt), öffnet kein App-Menü, alles rückt um ihre Höhe, ≡ mit, Symbol in der
+        # Systemfarbe; auch im Zustand nach einem Neustart (autohide fehlt, Thunderbird setzt inactive beim Start wieder)
+        # bleibt die Leiste da; ein zweiter Klick blendet sie aus, alles wie vorher. ≡ steht fest beim Aus- und
+        # Einblenden der Seitenleiste (jedes Bild der Animation) und liegt über der schwebenden Leiste. Mit einer Meldung
+        # am Knopf (badge-status) öffnet er wie bisher das App-Menü mit dem Hinweis. macOS: ≡ ausgeblendet (wie vorher).
+        # Auf allen Systemen: File › Open (Saved Message…, Calendar File…) mit Thunderbirds Befehlen, stand sonst nur im
+        # App-Menü. Mit HALO_SHOTS Bilder (Ecke oben links und ganzes Fenster: aus, an, schwebend)
+        shot = "true" if os.environ.get("HALO_SHOTS") else "false"
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        def klick(p):
+            act([{"type": "pointerMove", "x": int(round(p[0])), "y": int(round(p[1])), "origin": "viewport", "duration": 20},
+                 {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+        def to(x, y=420):
+            act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        hilfe = r"""
+          const SHOT = %s;
+          const btn = d.getElementById("button-appmenu"), tbm = d.getElementById("toolbar-menubar"), pin = d.getElementById("spacesPinnedButton");
+          const bar = d.getElementById("spacesToolbar"), pop = d.getElementById("appMenu-popup");
+          const rnd = x => Math.round(x * 10) / 10;
+          const R = e => { const b = e?.getBoundingClientRect(); return b && b.width ? { cx: rnd(b.left + b.width / 2), cy: rnd(b.top + b.height / 2), w: rnd(b.width), h: rnd(b.height), t: rnd(b.top), l: rnd(b.left) } : null; };
+          const probe = v => { const e = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); e.style.color = v; d.documentElement.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+          const uri = d.documentURI;
+          const store = () => Services.xulStore.hasValue(uri, "toolbar-menubar", "autohide") ? Services.xulStore.getValue(uri, "toolbar-menubar", "autohide") : null;
+          const tile = () => R([...bar.querySelectorAll(".spaces-toolbar-button")].find(b => !b.hidden && b.getBoundingClientRect().height > 0));
+          const lage = () => { const e = R(btn); const hit = e && d.elementFromPoint(e.cx, e.cy);
+            return { eq: e, pin: R(pin), bar: R(bar), tile: tile(), mb: R(tbm), row: R(d.getElementById("unifiedToolbarContainer")),
+                     autohide: tbm.getAttribute("autohide"), inactive: tbm.getAttribute("inactive"), store: store(), farbe: getComputedStyle(btn).color,
+                     radius: getComputedStyle(btn).borderTopLeftRadius, hit: !!hit && !!hit.closest?.("#button-appmenu"), pop: pop?.state || "closed",
+                     tip: btn.getAttribute("tooltiptext"), z: getComputedStyle(btn).zIndex }; };
+          const bild = async name => { if (!SHOT) return; const out = w.__haloEqBilder = w.__haloEqBilder || {};
+            for (const [k, r] of [["ecke", new w.DOMRect(0, 0, 420, 220)], ["fenster", new w.DOMRect(0, 0, w.innerWidth, w.innerHeight)]]) {
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(r, 1, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+              cv.getContext("2d").drawImage(bm, 0, 0); out[`${name}-${k}`] = cv.toDataURL("image/png").split(",")[1]; } };
+        """ % shot
+        out = {}
+        bilder = {}
+        try:
+            out["start"] = m.js(hilfe + r"""
+              await groesse(1300, 800, 400); await toMail(); await ruhig(600);
+              const o = { mac: Services.appinfo.OS == "Darwin", text: probe("var(--mt-text)"), accent: probe("var(--mt-accent)"),
+                          dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+              // File › Open (alle Systeme): Untermenü mit Thunderbirds Einträgen und Befehlen, vor Import
+              const fp = d.getElementById("menu_FilePopup"), inactive = tbm.getAttribute("inactive");
+              fp.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
+              const vis = [...fp.children].filter(e => !e.hidden && !e.collapsed);
+              const om = d.getElementById("menu_Open");
+              o.file = { items: vis.map(e => e.localName == "menuseparator" ? "|" : e.getAttribute("label")), open: om && vis.includes(om) ? om.getAttribute("label") : null,
+                         sub: om ? [...om.querySelectorAll("menuitem")].filter(e => !e.hidden).map(e => [e.id, e.getAttribute("oncommand")]) : [] };
+              fp.dispatchEvent(new w.Event("popuphiding", { bubbles: true }));
+              if (inactive != null) tbm.setAttribute("inactive", inactive);
+              await ruhig(300);
+              if (o.mac) { o.display = getComputedStyle(btn).display; return o; }
+              o.vorher = lage(); o.spaces = !w.gSpacesToolbar.isHidden;
+              await bild("aus");
+              return o;""")
+            if out["start"].get("mac"):
+                pass
+            else:
+                eq = out["start"]["vorher"]["eq"]
+                klick((eq["cx"], eq["cy"]))
+                out["an"] = m.js(hilfe + r"""
+                  await bis(() => !tbm.hasAttribute("autohide"), "Menüleiste dauerhaft an", 3000); await stabil(lage); await bild("an"); return lage();""")
+                # Zustand nach einem Neustart: autohide fehlt (xulStore), Thunderbird setzt beim Start inactive="true"
+                out["neustart"] = m.js(hilfe + r"""tbm.setAttribute("inactive", "true"); await stabil(lage); return lage();""")
+                eq2 = out["an"]["eq"]
+                klick((eq2["cx"], eq2["cy"]))
+                out["aus"] = m.js(hilfe + r"""
+                  await bis(() => tbm.hasAttribute("autohide") && tbm.getAttribute("inactive") == "true", "Menüleiste wieder aus", 3000); await stabil(lage); return lage();""")
+                # Seitenleiste aus und ein: ≡ in jedem Bild an derselben Stelle
+                out["anim"] = m.js(hilfe + r"""
+                  const pos = [];
+                  const lauf = async weg => { let an = true; const f = () => { pos.push(R(btn)); if (an) w.requestAnimationFrame(f); }; w.requestAnimationFrame(f);
+                    pin.click(); await bis(() => w.gSpacesToolbar.isHidden == weg && !w.__mcSpacesAnimating && !tm.currentAbout3Pane?.__mcAnimating, weg ? "Seitenleiste aus" : "Seitenleiste ein", 3000);
+                    await ruhig(300); an = false; };
+                  await lauf(true);
+                  const aus = lage();
+                  return { bilder: pos.length, lagen: [...new Set(pos.map(p => `${p.cx},${p.cy}`))], aus };""")
+                to(400); to(1)
+                out["float"] = m.js(hilfe + r"""
+                  try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(400);
+                  const o = lage(); o.state = w.__mcSideFloatState?.(); await bild("schwebend"); return o;""")
+                to(900)
+                out["wieder"] = m.js(hilfe + r"""
+                  try { await bis(() => w.__mcSideFloatState?.() != "on", "weg", 2500); } catch {}
+                  const pos = []; let an = true; const f = () => { pos.push(R(btn)); if (an) w.requestAnimationFrame(f); }; w.requestAnimationFrame(f);
+                  pin.click(); await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane?.__mcAnimating, "Seitenleiste ein", 3000);
+                  await ruhig(300); an = false;
+                  return { lagen: [...new Set(pos.map(p => `${p.cx},${p.cy}`))], nach: lage() };""")
+                # Meldung am Knopf: App-Menü wie bisher, Menüleiste bleibt, wie sie ist
+                m.js(hilfe + r"""btn.setAttribute("badge-status", "halo-test"); await ruhig(200); return 1;""")
+                eq3 = out["aus"]["eq"]
+                klick((eq3["cx"], eq3["cy"]))
+                out["meldung"] = m.js(hilfe + r"""
+                  try { await bis(() => pop.state == "open", "App-Menü offen", 3000); } catch {}
+                  const o = { pop: pop.state, autohide: tbm.getAttribute("autohide") };
+                  if (pop.state != "closed") { pop.hidePopup(); await bis(() => pop.state == "closed", "App-Menü zu", 3000); }
+                  return o;""")
+        finally:
+            bilder = m.js(r"""
+              const btn = d.getElementById("button-appmenu"), tbm = d.getElementById("toolbar-menubar");
+              if (btn?.getAttribute("badge-status") == "halo-test") btn.removeAttribute("badge-status");
+              if (Services.appinfo.OS != "Darwin" && tbm) {
+                if (!tbm.hasAttribute("autohide")) { tbm.setAttribute("autohide", "true"); w.AutoHideMenubar?._updateState?.(); }
+                tbm.setAttribute("autohide", "true"); tbm.setAttribute("inactive", "true");
+                Services.xulStore.removeValue(d.documentURI, "toolbar-menubar", "autohide");
+              }
+              await toMail(); await ruhig(300);
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane?.__mcAnimating, "Seitenleiste wieder da", 3000); }
+              await ruhig(300);
+              const bilder = w.__haloEqBilder || {}; delete w.__haloEqBilder; return bilder;""")
+        st = out.get("start") or {}
+        save_shots(bilder, "menueknopf", st.get("dark"))
+        fl = st.get("file") or {}
+        items = fl.get("items") or []
+        # (vor Import…; Text englisch bzw. deutsch je nach Sprache des Testprofils)
+        imp = next((i for i, x in enumerate(items) if x and x.startswith("Import")), len(items))
+        file_ok = (fl.get("open") in ("Open", "Öffnen") and fl["open"] in items[:imp]
+                   and [x[0] for x in fl.get("sub", [])] == ["openMessageFileMenuitem", "calendar-open-calendar-file-menuitem"]
+                   and [x[1] for x in fl["sub"]] == ["MsgOpenFromFile();", "openLocalCalendar();"])
+        if st.get("mac"):
+            return file_ok and st.get("display") == "none", f"macOS: ≡ {st.get('display')}, File {fl}"
+        v, a, n, z = st.get("vorher") or {}, out.get("an") or {}, out.get("neustart") or {}, out.get("aus") or {}
+        bad = []
+        def platz(x, name, dy=0.0):
+            e, p, b, t = x.get("eq") or {}, x.get("pin") or {}, x.get("bar") or {}, x.get("tile") or {}
+            if not (e and abs(e["cx"] - 44) <= 0.5 and e["w"] == 40 and e["h"] == 40 and x.get("radius") in ("999px", "20px")):
+                bad.append(f"{name}: ≡ nicht 40 px rund mit Mitte 44 px vom Rand ({e}, {x.get('radius')})")
+            if not (p and abs(e.get("cy", 0) - p["cy"]) <= 0.5):
+                bad.append(f"{name}: ≡ nicht auf der Linie des Seitenleisten-Knopfs ({e.get('cy')} / {p.get('cy')})")
+            if b and t and not (t["t"] - b["t"] >= 52 - 0.5 and abs(t["cx"] - 44) <= 0.5):
+                bad.append(f"{name}: Kacheln nicht 52 px unter der Oberkante bzw. nicht unter ≡ ({t}, Leiste {b})")
+            if not x.get("hit"):
+                bad.append(f"{name}: ≡ verdeckt")
+        platz(v, "aus")
+        platz(a, "an")
+        platz(z, "wieder aus")
+        mbh = (a.get("mb") or {}).get("h", 0)
+        if not (v.get("autohide") is not None and v.get("inactive") == "true" and 18 <= mbh <= 26 and a.get("autohide") is None
+                and a.get("inactive") is None and a.get("store") == "-moz-missing\n" and a.get("pop") == "closed"):
+            bad.append("Klick blendet die Menüleiste nicht dauerhaft ein (oder öffnet ein Menü)")
+        if v.get("eq") and a.get("eq") and abs(a["eq"]["cy"] - v["eq"]["cy"] - mbh) > 0.5:
+            bad.append("≡ rückt nicht um die Höhe der Menüleiste")
+        if not (same_color(a.get("farbe", ""), st.get("accent", "")) and same_color(v.get("farbe", ""), st.get("text", ""))):
+            bad.append("≡ eingeschaltet nicht in der Systemfarbe bzw. ausgeschaltet nicht in Textfarbe")
+        if not ((n.get("mb") or {}).get("h", 0) == mbh and n.get("eq") == a.get("eq") and same_color(n.get("farbe", ""), st.get("accent", ""))):
+            bad.append("Zustand nach Neustart (inactive ohne autohide): Menüleiste bzw. ≡ nicht wie eingeschaltet")
+        if not (z.get("autohide") is not None and z.get("store") == "" and z.get("eq") == v.get("eq") and z.get("row") == v.get("row")
+                and z.get("tile") == v.get("tile") and z.get("pop") == "closed"):
+            bad.append("zweiter Klick: nicht wie vorher")
+        if z.get("tip") == a.get("tip"):
+            bad.append("Hinweistext wechselt nicht")
+        an_ = out.get("anim") or {}
+        if not (an_.get("bilder", 0) >= 3 and an_.get("lagen") == [f"{v['eq']['cx']},{v['eq']['cy']}"]):
+            bad.append(f"≡ bewegt sich beim Ausblenden der Seitenleiste: {an_.get('lagen')}")
+        if not ((an_.get("aus") or {}).get("hit") and ((an_.get("aus") or {}).get("pin") or {}).get("l", 0) >= 64 + 4):
+            bad.append(f"Seitenleiste aus: ≡ verdeckt oder Seitenleisten-Knopf auf ≡ ({(an_.get('aus') or {}).get('pin')})")
+        fz = out.get("float") or {}
+        if fz.get("state") == "on" and not (fz.get("hit") and fz.get("eq") == v.get("eq")):
+            bad.append("schwebend: ≡ nicht obenauf oder verschoben")
+        wd = out.get("wieder") or {}
+        if not (wd.get("lagen") == [f"{v['eq']['cx']},{v['eq']['cy']}"] and (wd.get("nach") or {}).get("tile") == v.get("tile")):
+            bad.append(f"≡ bewegt sich beim Einblenden der Seitenleiste: {wd.get('lagen')}")
+        mg = out.get("meldung") or {}
+        if not (mg.get("pop") in ("open", "showing") and mg.get("autohide") is not None):
+            bad.append(f"mit Meldung am Knopf kein App-Menü: {mg}")
+        if not file_ok:
+            bad.append(f"File › Open fehlt: {fl}")
+        return not bad, ("; ".join(bad) + " – " if bad else "") + f"{out}"
+    check("Windows/Linux: ≡ links oben über den Kacheln (40 px rund, Mitte 44 px, Linie des Seitenleisten-Knopfs) blendet die Menüleiste "
+          "ein und aus wie Thunderbirds „Menu Bar“ (gemerkt, eingeschaltet in Systemfarbe), steht fest beim Aus-/Einblenden und über der "
+          "schwebenden Leiste; macOS ohne ≡; File › Open auf allen Systemen", menu_toggle_button, results)
+
     def sidebar_column_top():
         # Seitenleiste wie Dia 1/4: auf dem Mac sitzt die Ampel oben in der Bereiche-Leiste, die Kacheln darunter (keine
         # überdeckt); Kacheln und linke Leiste in jedem Bereich ganz sichtbar; Bereiche-Leiste aus → Ampel wie bisher
-        # über der Ordnerliste; Windows/Linux ohne Lücke für die Ampel.
+        # über der Ordnerliste; Windows/Linux mit demselben Streifen oben, darin ≡ (Fassung 5, 17.12.2026).
         # Leiste 88 px + 1 px Linie: Kacheln 48 px mit je 20 px Rand links und rechts (bis zur Linie), die Linie läuft
         # von ganz oben bis unten und liegt rechts der Ampel – auch bei ausgeblendeter Seitenleiste (früher saß der
         # grüne Knopf auf der Grenze, die Linie begann erst unter der Ampel); ab Dia 2/4 blendet der Knopf
@@ -35544,7 +35728,9 @@ Neu
                   and ns.get("side", 1) <= 0 and nsb and nsb["l"] < 20 and nsb["b"] <= 52
                   and (ns.get("btn") or {}).get("l", 0) >= nsb["r"] + 4)
         else:
-            ok = res.get("pad", 0) < 20 and all_tiles and bar_ok
+            # Windows/Linux: oben derselbe Streifen wie für die Ampel, darin ≡ (Fassung 5, Maintainer 17.12.2026; Prüfung
+            # „Windows/Linux: ≡ links oben …“)
+            ok = (res.get("pad") == 52 and all(v.get("first", 0) - top0 >= 52 for v in tiles.values()) and all_tiles and bar_ok)
         return ok, f"{res}"
     check("Seitenleiste wie Dia 1/4: Ampel oben in der Bereiche-Leiste, Kacheln darunter und in jedem Bereich ganz sichtbar; Leiste aus → Ampel über der Ordnerliste; "
           "Bereiche-Leiste 88 px mit Kachelrand 20 px links und rechts, Linie von ganz oben rechts der Ampel", sidebar_column_top, results)

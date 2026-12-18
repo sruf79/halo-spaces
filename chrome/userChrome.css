@@ -718,7 +718,7 @@ unified-toolbar,
     --mt-menubar-h: 22px;
   }
 
-  #titlebar > #toolbar-menubar:not([inactive="true"]) {
+  #titlebar > #toolbar-menubar:not([autohide][inactive="true"]) {
     order: -1 !important;
     block-size: var(--mt-menubar-h) !important;
     min-block-size: var(--mt-menubar-h) !important;
@@ -730,19 +730,19 @@ unified-toolbar,
 
   /* über die Bereiche-Leiste bis an den linken Fensterrand (die Toolbar-Zeile
      beginnt rechts der Leiste, Thunderbird rückt #titlebar um ihre Breite ein) */
-  #spacesToolbar:not([hidden], [mc-float], [mc-ruht]) ~ #navigation-toolbox #titlebar > #toolbar-menubar:not([inactive="true"]) {
+  #spacesToolbar:not([hidden], [mc-float], [mc-ruht]) ~ #navigation-toolbox #titlebar > #toolbar-menubar:not([autohide][inactive="true"]) {
     margin-inline-start: calc(-1 * var(--spaces-total-width)) !important;
   }
 
   /* (Unterkante der Menüleiste auf den ganzen Bildpunkt: Thunderbird setzt die
      Leiste unter Windows 0,5 px tiefer, dann lag der Schein der Seitenleiste in
      der Zeile unter der Toolbar doppelt, eine helle Linie) */
-  #spacesToolbar:has(~ #navigation-toolbox #toolbar-menubar:not([inactive="true"])) {
+  #spacesToolbar:has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"])) {
     top: var(--mt-menubar-h) !important;
     margin-block-start: 0 !important;
   }
 
-  #spacesToolbar[mc-float]:has(~ #navigation-toolbox #toolbar-menubar:not([inactive="true"])) {
+  #spacesToolbar[mc-float]:has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"])) {
     top: calc(var(--mt-float-inset) + var(--mt-menubar-h)) !important;
   }
 }
@@ -750,7 +750,7 @@ unified-toolbar,
 /* Windows mit eigener Titelleiste im Fenstermodus: 1 px Fensterrand oben, die
    Menüleiste beginnt darunter */
 @media (-moz-platform: windows) {
-  :root[sizemode="normal"][customtitlebar] #spacesToolbar:not([mc-float]):has(~ #navigation-toolbox #toolbar-menubar:not([inactive="true"])) {
+  :root[sizemode="normal"][customtitlebar] #spacesToolbar:not([mc-float]):has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"])) {
     top: calc(var(--mt-menubar-h) + 1px) !important;
   }
 }
@@ -4346,54 +4346,64 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   position: relative !important;
 }
 
-/* Platz für die Fensterknöpfe links oben – nur auf dem Mac (Ampel); unter
-   Windows und Linux sitzen sie rechts in der Toolbar-Zeile */
+/* Platz links oben: am Mac für die Ampel, unter Windows und Linux für den
+   Knopf ≡ an derselben Stelle (Fassung 5, Maintainer 17.12.2026: „gut fassung 5
+   passt“); die Fensterknöpfe sitzen dort rechts in der Toolbar-Zeile */
 :root {
   --mc-tl-reserve: 84px;
   --mc-tl-header: 136px;
 }
 
-@media not (-moz-platform: macos) {
-  :root {
-    --mc-tl-reserve: 12px;
-    --mc-tl-header: 64px;
-  }
+/* Seitenleiste wie Dia 1/4: Bereiche-Leiste und Ordnerliste bilden eine
+   Spalte bis ganz oben – Ampel (Mac) bzw. ≡ (Windows, Linux) sitzen oben in
+   der Bereiche-Leiste, die Kacheln rücken darunter, die Toolbar-Zeile braucht
+   keinen Platz mehr dafür. Bereiche-Leiste ausgeblendet: Ampel bzw. ≡ oben
+   über der Ordnerliste */
+/* (an der Toolbar-Zeile, nicht am Wurzelelement über :has(): eine Variable dort
+   ließ Thunderbird beim Ein-/Ausblenden den Stil aller ~3000 Elemente des
+   Fensters neu rechnen, 15–25 ms im Klick – das erste Bild kam spät; die
+   Werte braucht nur die Zeile mit Seitenleisten-Knopf und Ampel-Fläche) */
+#spacesToolbar:not([hidden], [mc-float], [mc-ruht]) ~ #navigation-toolbox #unifiedToolbarContainer {
+  --mc-tl-reserve: 12px;
 }
 
-/* Seitenleiste wie Dia 1/4 (Mac): Bereiche-Leiste und Ordnerliste bilden eine
-   Spalte bis ganz oben – die Ampel sitzt oben in der Bereiche-Leiste, die
-   Kacheln rücken darunter, die Toolbar-Zeile braucht keinen Platz mehr dafür.
-   Bereiche-Leiste ausgeblendet: Ampel wie bisher oben über der Ordnerliste */
+/* Ampel bzw. ≡ immer fest links oben, auch ohne Bereiche-Leiste: läge die
+   Fläche dann im Fluss der Toolbar-Zeile (84 px), spränge beim
+   Ein-/Ausblenden der Seitenleiste der Anfang der Zeile um 84 px. Ihren Platz
+   im Fluss gibt --mc-tl-flow (84 px ohne Bereiche-Leiste, 0 mit ihr); die
+   Animation der Bereiche-Leiste führt den Wert an der Zeile mit */
+:root {
+  --mc-tl-flow: 84px;
+}
+
+#spacesToolbar:not([hidden], [mc-float], [mc-ruht]) ~ #navigation-toolbox #unifiedToolbarContainer {
+  --mc-tl-flow: 0px;
+}
+
+#unifiedToolbarContainer > #unifiedToolbar {
+  margin-inline-start: var(--mc-tl-flow) !important;
+}
+
+/* Trennlinie der Leiste von ganz oben bis unten (border-inline-end unten),
+   auch neben Ampel bzw. ≡ */
+#spacesToolbar:not([hidden], [mc-float], [mc-ruht]) {
+  padding-top: 52px !important;
+}
+
 @media (-moz-platform: macos) {
-  /* (an der Toolbar-Zeile, nicht am Wurzelelement über :has(): eine Variable dort
-     ließ Thunderbird beim Ein-/Ausblenden den Stil aller ~3000 Elemente des
-     Fensters neu rechnen, 15–25 ms im Klick – das erste Bild kam spät; die
-     Werte braucht nur die Zeile mit Seitenleisten-Knopf und Ampel-Fläche) */
-  #spacesToolbar:not([hidden], [mc-float], [mc-ruht]) ~ #navigation-toolbox #unifiedToolbarContainer {
-    --mc-tl-reserve: 12px;
-  }
-
-  /* Ampel 14 px vom Rand wie bei Dia; die Fläche über den Kacheln reicht bis an
-     die Trennlinie der Leiste (88 px), die Ampel liegt ganz links davon – auch
-     bei ausgeblendeter Ordnerliste. Immer fest links oben, auch ohne
-     Bereiche-Leiste: läge die Fläche dann im Fluss der Toolbar-Zeile (84 px),
-     spränge beim Ein-/Ausblenden der Seitenleiste der Anfang der Zeile um
-     84 px und die Ampel um 2 px (12 ↔ 14 px). Ihren Platz im Fluss gibt
-     --mc-tl-flow (84 px ohne Bereiche-Leiste, 0 mit ihr); die Animation der
-     Bereiche-Leiste führt den Wert an der Zeile mit */
-  :root {
-    --mc-tl-flow: 84px;
-  }
-
-  #spacesToolbar:not([hidden], [mc-float], [mc-ruht]) ~ #navigation-toolbox #unifiedToolbarContainer,
+  /* (Vollbild am Mac: keine Ampel, kein Platz dafür, auch nicht während der
+     Animation der Bereiche-Leiste) */
   :root[sizemode="fullscreen"] {
     --mc-tl-flow: 0px;
   }
 
-  :root:not([sizemode="fullscreen"]) #unifiedToolbarContainer > #unifiedToolbar {
-    margin-inline-start: var(--mc-tl-flow) !important;
+  :root[sizemode="fullscreen"] #unifiedToolbarContainer > #unifiedToolbar {
+    margin-inline-start: 0 !important;
   }
 
+  /* Ampel 14 px vom Rand wie bei Dia; die Fläche über den Kacheln reicht bis an
+     die Trennlinie der Leiste (88 px), die Ampel liegt ganz links davon – auch
+     bei ausgeblendeter Ordnerliste */
   :root:not([sizemode="fullscreen"]) #unifiedToolbarContainer .titlebar-buttonbox-container {
     position: fixed !important;
     z-index: 5 !important;
@@ -4409,11 +4419,104 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     /* (die Ampel zeichnet macOS selbst – die Fläche daneben fängt keine Klicks ab) */
     pointer-events: none !important;
   }
+}
 
-  /* Trennlinie der Leiste von ganz oben bis unten (border-inline-end unten),
-     auch neben der Ampel */
-  #spacesToolbar:not([hidden], [mc-float], [mc-ruht]) {
-    padding-top: 52px !important;
+/* ≡ unter Windows und Linux an der Stelle der Ampel (Fassung 5, Notiz des
+   designers 17.12.2026 am Eintrag): 40 px rund in der Bauart des
+   Seitenleisten-Knopfs, Mitte 44 px vom linken Rand (Mitte der Kacheln) und
+   auf der Linie des Seitenleisten-Knopfs (26 px unter der Oberkante der
+   Toolbar-Zeile); steht fest, auch beim Ein-/Ausblenden und über der
+   schwebenden Leiste (z-index über deren 30). Mit eingeblendeter Menüleiste
+   rückt er wie alles andere um deren Höhe (--mc-eq-y).
+   Die Erweiterung hängt ≡ dafür direkt hinter die Bereiche-Leiste
+   (implementation.js hookMenuToggle): in der Toolbar-Zeile lag er unter deren
+   Ebene, die Bereiche-Leiste fing die Klicks ab.
+   Ein Klick blendet die Menüleiste ein und aus wie Thunderbirds „Menu Bar“
+   (implementation.js hookMenuToggle); eingeblendet steht das Symbol in der
+   Systemfarbe (eingeschalteter Symbolknopf, Knopf-Familie). macOS unverändert
+   (dort bleibt ≡ ausgeblendet, siehe oben) */
+@media not (-moz-platform: macos) {
+  #spacesToolbar + #button-appmenu:has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"])) {
+    --mc-eq-y: var(--mt-menubar-h);
+  }
+
+  #spacesToolbar + #button-appmenu {
+    position: fixed !important;
+    z-index: 31 !important;
+    top: calc(var(--mc-eq-y, 0px) + var(--mc-eq-rand, 0px) + 6px) !important;
+    inset-inline-start: 24px !important;
+    width: 40px !important;
+    min-width: 40px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 999px !important;
+    justify-content: center !important;
+    align-items: center !important;
+    color: var(--mt-text) !important;
+    background-color: var(--mt-control) !important;
+    background-image: var(--mt-cap-face) !important;
+    box-shadow: var(--mt-cap-whole) !important;
+    -moz-window-dragging: no-drag !important;
+  }
+
+  #spacesToolbar + #button-appmenu .toolbarbutton-icon {
+    width: 16px !important;
+    height: 16px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    fill: currentColor !important;
+  }
+
+  /* (die Meldung am Knopf, z. B. Neustart für ein Update, bleibt als Punkt sichtbar) */
+  #spacesToolbar + #button-appmenu > .toolbarbutton-text {
+    display: none !important;
+  }
+
+  #spacesToolbar + #button-appmenu::after {
+    content: "" !important;
+    position: absolute !important;
+    z-index: -1 !important;
+    top: calc(50% - var(--mt-cap-dot-d) / 2) !important;
+    inset-inline-start: calc(50% - var(--mt-cap-dot-d) / 2) !important;
+    width: var(--mt-cap-dot-d) !important;
+    height: var(--mt-cap-dot-d) !important;
+    border-radius: 999px !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  #spacesToolbar + #button-appmenu:hover::after {
+    opacity: 1 !important;
+    background-color: var(--mt-cap-hover) !important;
+    box-shadow: var(--mt-btn-ring) !important;
+    translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
+  }
+
+  #spacesToolbar + #button-appmenu:is(:hover:active, [open])::after {
+    opacity: 1 !important;
+    background-color: var(--mt-cap-press) !important;
+    box-shadow: var(--mt-btn-press-in) !important;
+    translate: none !important;
+  }
+
+  #spacesToolbar + #button-appmenu:hover {
+    background-color: var(--mt-control) !important;
+    color: var(--mt-text) !important;
+  }
+
+  /* eingeschaltet (Menüleiste bleibt eingeblendet): Symbol in der Systemfarbe */
+  #spacesToolbar + #button-appmenu:has(~ #navigation-toolbox #toolbar-menubar:not([autohide])) {
+    color: var(--mt-accent) !important;
+  }
+}
+
+/* Windows mit eigener Titelleiste im Fenstermodus: 1 px Fensterrand oben */
+@media (-moz-platform: windows) {
+  :root[sizemode="normal"][customtitlebar] #spacesToolbar + #button-appmenu {
+    --mc-eq-rand: 1px;
   }
 }
 
@@ -4464,11 +4567,10 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   --in-app-notification-offset-inline: var(--in-app-notification-window-padding);
 }
 
-@media (-moz-platform: macos) {
-  /* Ampel oben in der Leiste wie eingeblendet: Kacheln auf derselben Höhe */
-  #spacesToolbar[mc-float] {
-    padding-top: calc(52px - var(--mt-float-inset)) !important;
-  }
+/* Ampel (Mac) bzw. ≡ (Windows, Linux) oben in der Leiste wie eingeblendet:
+   Kacheln auf derselben Höhe */
+#spacesToolbar[mc-float] {
+  padding-top: calc(52px - var(--mt-float-inset)) !important;
 }
 
 #spacesToolbar[mc-float]::after,

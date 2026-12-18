@@ -21409,12 +21409,15 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   border-top: none !important;
 }
 
-/* „Total contacts …“ einzeilig, links an x = 16 wie die Titel der übrigen
-   Seitenleisten (der Einblend-Knopf sitzt oben neben den Fensterknöpfen) */
+/* „<Anzahl> contacts“ einzeilig, links an x = 16 wie die Titel der übrigen
+   Seitenleisten (der Einblend-Knopf sitzt oben neben den Fensterknöpfen),
+   rechts 16 px Luft; zu Enges endet mit „…“, nie mitten im Wort abgeschnitten */
 #cardCount {
   text-align: start !important;
   padding-inline: 16px !important;
   white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
 }
 
 /* Akzentfarbe immer wie macOS (wie in Apples Apps): Thunderbirds eigene

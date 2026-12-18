@@ -2735,6 +2735,93 @@ function hookComposeApple(win, cleanups) {
   });
 }
 
+// Verfassen-Fenster unter Windows und Linux (Fassung 3, Notiz des designers 17.12.2026, Freigabe Maintainer „gut
+// fassung 5 passt“; Wortlaut: „Und was ist mit dem Menü oberhalb mit File, Edit, View? Sollten wir das auch per se
+// ausblenden und und via gedrückter ALT-taste oder zusätzlichem button einblenden lassen?“): die Menüleiste ist
+// anfangs aus; ≡ ganz links in der Kapselzeile blendet sie dauerhaft ein und aus, Alt vorübergehend (Thunderbirds
+// AutoHideMenubar, wie im Hauptfenster). Bauart und Wirkung wie ≡ im Hauptfenster (hookMenuToggle): eingeschaltet
+// steht das Symbol in der Systemfarbe; der Zustand gilt für alle Verfassen-Fenster und bleibt über den Neustart
+// (eigene Einstellung, Thunderbirds xulStore kennt für diese Leiste kein „autohide“). Lage: userChrome.css
+// „≡ im Verfassen-Fenster“. macOS: native Menüleiste, kein Knopf
+const COMPOSE_MENUBAR_PREF = "extensions.mailcards.composeMenubar";
+
+function hookComposeMenuToggle(win, cleanups) {
+  const doc = win.document;
+  const bar = doc.getElementById("compose-toolbar-menubar2");
+  const tb = doc.getElementById("composeToolbar2");
+  if (MENUBAR_MAC || !bar || !tb || bar.__mcMenuToggle) {
+    return;
+  }
+  bar.__mcMenuToggle = true;
+  const had = bar.getAttribute("autohide");
+  const btn = doc.createXULElement("toolbarbutton");
+  btn.id = "mcComposeMenu";
+  btn.className = "toolbarbutton-1";
+  btn.setAttribute("label", tr("Show Menu Bar"));
+  btn.setAttribute("removable", "false");
+  const sync = () => {
+    // AutoHideMenubar (messenger-customization.js) passt „inactive“ und seine Ereignisse an; vor dessen init direkt
+    if (win.AutoHideMenubar?._updateState) {
+      win.AutoHideMenubar._updateState();
+    } else if (bar.hasAttribute("autohide")) {
+      bar.setAttribute("inactive", "true");
+    } else {
+      bar.removeAttribute("inactive");
+    }
+  };
+  const update = () => {
+    const on = !bar.hasAttribute("autohide");
+    btn.setAttribute("tooltiptext", tr(on ? "Hide Menu Bar" : "Show Menu Bar"));
+    btn.setAttribute("aria-pressed", String(on));
+    btn.toggleAttribute("mc-on", on);
+  };
+  const apply = () => {
+    const on = Services.prefs.getBoolPref(COMPOSE_MENUBAR_PREF, false);
+    if (on == !bar.hasAttribute("autohide")) {
+      update();
+      return;
+    }
+    if (on) {
+      bar.removeAttribute("autohide");
+    } else {
+      bar.setAttribute("autohide", "true");
+    }
+    sync();
+    update();
+  };
+  btn.addEventListener("command", () => {
+    Services.prefs.setBoolPref(COMPOSE_MENUBAR_PREF, bar.hasAttribute("autohide"));
+  });
+  // auch Thunderbirds „Menu Bar“ im Kontextmenü der Symbolleiste schaltet über autohide: Zustand übernehmen
+  const observer = new win.MutationObserver(() => {
+    const on = !bar.hasAttribute("autohide");
+    if (on != Services.prefs.getBoolPref(COMPOSE_MENUBAR_PREF, false)) {
+      Services.prefs.setBoolPref(COMPOSE_MENUBAR_PREF, on);
+    }
+    update();
+  });
+  // (gilt für alle offenen Verfassen-Fenster)
+  const prefObs = () => apply();
+  Services.prefs.addObserver(COMPOSE_MENUBAR_PREF, prefObs);
+  tb.prepend(btn);
+  apply();
+  observer.observe(bar, { attributes: true, attributeFilter: ["autohide"] });
+  cleanups?.add(() => {
+    observer.disconnect();
+    Services.prefs.removeObserver(COMPOSE_MENUBAR_PREF, prefObs);
+    btn.remove();
+    if (had == null) {
+      bar.removeAttribute("autohide");
+    } else {
+      bar.setAttribute("autohide", had);
+    }
+    try {
+      sync();
+    } catch {} // gewollt: Verfassen-Fenster schon geschlossen
+    delete bar.__mcMenuToggle;
+  });
+}
+
 // Kopfzeilen beim Verfassen wie beim Mac (Variante B, Maintainer 21.11.2026:
 // „cc und bcc … hier bitte ebenfalls die formulare von apple mail übernehmen“,
 // „bei apple mail ist das bcc feld per default ausgeblendet und kann via menü
@@ -9664,6 +9751,11 @@ class CardEnhancer {
           hookComposeRows(w, cleanups);
         } catch (e) {
           log("compose rows error", e);
+        }
+        try {
+          hookComposeMenuToggle(w, cleanups);
+        } catch (e) {
+          log("compose menu toggle error", e);
         }
         try {
           hookComposeIdentityDots(w, cleanups);

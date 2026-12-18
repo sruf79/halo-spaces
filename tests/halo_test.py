@@ -6554,6 +6554,112 @@ def compose_checks(m, results):
         return ok, f"{res}"
     check("Verfassen: kein Titeltext im Fenster, der Fenstertitel bleibt für Fensterliste und Menü „Window“", compose_no_title, results)
 
+    def compose_menu_toggle():
+        # Windows/Linux (Fassung 3, Notiz des designers 17.12.2026, Freigabe Maintainer „gut fassung 5 passt“): im
+        # Verfassen-Fenster ist die Menüleiste anfangs aus; ≡ ganz links in der Kapselzeile (linke Kante 20 px vom Rand,
+        # bündig mit „To:“, rund, so hoch wie die Kapseln, Mitte auf ihrer Linie, nicht verdeckt) blendet sie mit einem
+        # Klick dauerhaft ein (≡ dann in der Systemfarbe, gilt auch für das nächste Verfassen-Fenster) und mit einem
+        # zweiten wieder aus; Alt (DOMMenuBarActive, wie Thunderbirds AutoHideMenubar) blendet sie vorübergehend ein.
+        # Vorher stand die Menüleiste dauerhaft über den Kapseln. macOS: kein ≡, native Menüleiste.
+        # Mit HALO_SHOTS Bilder der oberen Zeilen (aus, an)
+        shot = "true" if os.environ.get("HALO_SHOTS") else "false"
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const SHOT = %s, PREF = "extensions.mailcards.composeMenubar";
+          const out = { mac: Services.appinfo.OS == "Darwin", dark, bilder: {} };
+          const had = Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getBoolPref(PREF) : null;
+          Services.prefs.clearUserPref(PREF);
+          const r1 = x => Math.round(x * 10) / 10;
+          const lage = (cw, cd) => { const btn = cd.getElementById("mcComposeMenu"), mb = cd.getElementById("compose-toolbar-menubar2");
+            const send = cd.getElementById("button-send"), tb = cd.getElementById("composeToolbar2");
+            const caps = [...tb.querySelectorAll(":scope > toolbarbutton")].filter(b => vis(b) && b != send && b != btn && b.id != "mcSendLater");
+            const label = cd.querySelector("#addressRowTo .address-label-container label, #addressRowTo label");
+            const o = { autohide: mb.getAttribute("autohide"), inactive: mb.getAttribute("inactive"), mb: r1(mb.getBoundingClientRect().height), pref: Services.prefs.getBoolPref(PREF, false) };
+            if (!btn || !vis(btn)) { o.btn = btn ? "unsichtbar" : null; return o; }
+            const b = btn.getBoundingClientRect(), sr = send.getBoundingClientRect(), hit = cd.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+            const lr = label?.getBoundingClientRect();
+            Object.assign(o, { l: r1(b.left), w: r1(b.width), h: r1(b.height), mid: r1(b.top + b.height / 2), sendMid: r1(sr.top + sr.height / 2),
+              capH: caps[0] ? r1(caps[0].getBoundingClientRect().height) : null, capMid: caps[0] ? r1(caps[0].getBoundingClientRect().top + caps[0].getBoundingClientRect().height / 2) : null,
+              firstCap: caps.length ? r1(Math.min(...caps.map(c => c.getBoundingClientRect().left))) : null, right: r1(b.right),
+              toLabel: lr && lr.width ? r1(lr.left) : null, radius: csOf(btn).borderTopLeftRadius, farbe: csOf(btn).color,
+              hit: !!hit && (hit == btn || btn.contains(hit)), tip: btn.getAttribute("tooltiptext"), pressed: btn.getAttribute("aria-pressed"),
+              icon: btn.querySelector(".toolbarbutton-icon")?.getBoundingClientRect().width || 0 });
+            return o; };
+          const bild = async (cw, name) => { if (!SHOT) return; const bm = await cw.browsingContext.currentWindowGlobal.drawSnapshot(new cw.DOMRect(0, 0, cw.innerWidth, 200), 1, "white");
+            const cv = cw.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); out.bilder[name] = cv.toDataURL("image/png").split(",")[1]; };
+          // Klick auf das Element, das an der Mitte von ≡ liegt (trifft nur ≡, wenn nichts darüber liegt)
+          const klick = async (cw, cd) => { const b = cd.getElementById("mcComposeMenu").getBoundingClientRect();
+            const hit = cd.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); (hit?.closest("toolbarbutton") || hit)?.click(); };
+          try {
+            if (out.mac) {
+              return await withCompose({}, async (cw, cd) => { const btn = cd.getElementById("mcComposeMenu");
+                return { mac: true, btn: btn ? csOf(btn).display : null }; });
+            }
+            out.text = colorOf(d, "var(--mt-text)"); out.accent = colorOf(d, "var(--mt-accent)");
+            await withCompose({}, async (cw, cd) => {
+              const mb = cd.getElementById("compose-toolbar-menubar2");
+              await ruhig(300);
+              out.aus = lage(cw, cd); await bild(cw, "aus");
+              await klick(cw, cd);
+              await till(() => !mb.hasAttribute("autohide"), 3000); await ruhig(400);
+              out.an = lage(cw, cd); await bild(cw, "an");
+            });
+            // nächstes Verfassen-Fenster: gemerkt
+            await withCompose({}, async (cw, cd) => {
+              const mb = cd.getElementById("compose-toolbar-menubar2");
+              await ruhig(300);
+              out.zweites = lage(cw, cd);
+              await klick(cw, cd);
+              await till(() => mb.hasAttribute("autohide") && mb.getAttribute("inactive") == "true", 3000); await ruhig(400);
+              out.wieder = lage(cw, cd);
+              // Alt: Thunderbird nimmt bei DOMMenuBarActive „inactive“ weg und setzt es bei DOMMenuBarInactive wieder
+              mb.dispatchEvent(new cw.Event("DOMMenuBarActive")); await ruhig(300);
+              out.alt = lage(cw, cd);
+              mb.dispatchEvent(new cw.Event("DOMMenuBarInactive")); await till(() => mb.getAttribute("inactive") == "true", 2000); await ruhig(300);
+              out.altWeg = lage(cw, cd);
+            });
+            return out;
+          } finally {
+            if (had == null) Services.prefs.clearUserPref(PREF); else Services.prefs.setBoolPref(PREF, had);
+          }""" % shot)
+        bilder = res.pop("bilder", None) if isinstance(res, dict) else None
+        save_shots(bilder, "verfassen-menueknopf", res.get("dark"))
+        if res.get("mac"):
+            return res.get("btn") in (None, "none"), f"macOS: ≡ {res.get('btn')}"
+        bad = []
+        v, a, z, wd, al, aw = (res.get(k) or {} for k in ("aus", "an", "zweites", "wieder", "alt", "altWeg"))
+        def platz(x, name):
+            if not (x.get("l") is not None and abs(x["l"] - 20) <= 0.5 and x.get("w") == x.get("h") == x.get("capH")
+                    and x.get("radius") in ("999px", f"{x.get('h', 0) / 2:g}px") and x.get("icon", 0) >= 14):
+                bad.append(f"{name}: ≡ nicht rund 20 px vom Rand in Kapselhöhe ({x})")
+            if not (abs(x.get("mid", 0) - x.get("sendMid", -9)) <= 0.5 and abs(x.get("mid", 0) - (x.get("capMid") or -9)) <= 0.5):
+                bad.append(f"{name}: ≡ nicht auf der Linie der Kapseln")
+            if x.get("toLabel") is not None and abs(x["toLabel"] - x["l"]) > 1:
+                bad.append(f"{name}: ≡ nicht bündig mit „To:“ ({x.get('toLabel')})")
+            if not (x.get("hit") and (x.get("firstCap") or 0) >= x.get("right", 999) + 4):
+                bad.append(f"{name}: ≡ verdeckt oder auf der ersten Kapsel")
+        for x, n in ((v, "aus"), (a, "an"), (z, "zweites Fenster"), (wd, "wieder aus")):
+            platz(x, n)
+        if not (v.get("autohide") == "true" and v.get("inactive") == "true" and v.get("mb", 9) <= 0.5 and not v.get("pref")):
+            bad.append("Menüleiste anfangs nicht aus")
+        if not (a.get("autohide") is None and 18 <= a.get("mb", 0) <= 26 and a.get("pref") and a.get("pressed") == "true"):
+            bad.append("Klick auf ≡ blendet die Menüleiste nicht dauerhaft ein")
+        if not (same_color(a.get("farbe", ""), res.get("accent", "")) and same_color(v.get("farbe", ""), res.get("text", ""))):
+            bad.append("≡ eingeschaltet nicht in der Systemfarbe bzw. ausgeschaltet nicht in Textfarbe")
+        if not (abs(a.get("mid", 0) - v.get("mid", 0) - a.get("mb", 0)) <= 0.5):
+            bad.append("≡ rückt nicht um die Höhe der Menüleiste")
+        if not (z.get("autohide") is None and z.get("mb") == a.get("mb") and same_color(z.get("farbe", ""), res.get("accent", ""))):
+            bad.append("nächstes Verfassen-Fenster: Menüleiste nicht gemerkt")
+        if not (wd.get("autohide") == "true" and wd.get("mb", 9) <= 0.5 and not wd.get("pref") and wd.get("mid") == v.get("mid")):
+            bad.append("zweiter Klick: Menüleiste nicht wieder aus")
+        if wd.get("tip") == a.get("tip"):
+            bad.append("Hinweistext wechselt nicht")
+        if not (18 <= al.get("mb", 0) <= 26 and aw.get("mb", 9) <= 0.5 and aw.get("autohide") == "true"):
+            bad.append("Alt blendet die Menüleiste nicht vorübergehend ein")
+        return not bad, ("; ".join(bad) + " – " if bad else "") + f"{res}"
+    check("Verfassen (Windows/Linux): Menüleiste anfangs aus, ≡ ganz links (20 px, bündig mit „To:“, auf der Linie der Kapseln) blendet sie ein "
+          "und aus (eingeschaltet in Systemfarbe, gemerkt), Alt vorübergehend; macOS ohne ≡", compose_menu_toggle, results)
+
     def compose_empty_statusbar():
         # Leere Statusleiste unten ohne Strich und Streifen (Maintainer 1.12.2026 im Gesprächskanal designer: Frage nach
         # dem waagrechten Strich unten im Verfassen-Fenster; Soll des Designers): der Text reicht bis zum Fensterrand.
@@ -6686,8 +6792,8 @@ def compose_checks(m, results):
             await till(() => cw.GetCurrentEditorElement?.()?.contentDocument?.querySelector(".moz-forward-container") && cw.document.querySelector("#attachmentBucket > .attachmentItem"), 10000);
             await till(() => cw.innerWidth == 1000 || cw.outerWidth == 1000, 3000); await ruhig(1800);
             const cd = cw.document, bar = cd.getElementById("composeToolbar2"), send = cd.getElementById("button-send"), aa = cd.getElementById("mcFormatToggle");
-            // (der Pfeil „Später senden“ gehört zum Senden-Knopf, nicht zur mittigen Gruppe)
-            const btns = [...bar.querySelectorAll(":scope > toolbarbutton")].filter(b => vis(b) && b != send && b.id != "mcSendLater");
+            // (der Pfeil „Später senden“ gehört zum Senden-Knopf, ≡ unter Windows/Linux steht links außen, beide nicht zur mittigen Gruppe)
+            const btns = [...bar.querySelectorAll(":scope > toolbarbutton")].filter(b => vis(b) && b != send && b.id != "mcSendLater" && b.id != "mcComposeMenu");
             const lefts = btns.map(b => b.getBoundingClientRect().left), rights = btns.map(b => b.getBoundingClientRect().right);
             const sr = send.getBoundingClientRect();
             const out = { open: true, center: Math.round((Math.min(...lefts) + Math.max(...rights)) / 2 - cw.innerWidth / 2),
@@ -6851,7 +6957,7 @@ def compose_checks(m, results):
             await lock(send, [":hover"], true); out.send.hover = look(send);
             await lock(send, [":active"], true); out.send.press = look(send); await lock(send, [":active", ":hover"], false);
             const pill = [...tb.children].find(b => b.localName == "toolbarbutton" && vis(b) && !b.disabled && !b.hasAttribute("checked")
-              && b.getAttribute("is") != "toolbarbutton-menu-button" && !["button-send", "mcSendLater", "mcFormatToggle"].includes(b.id));
+              && b.getAttribute("is") != "toolbarbutton-menu-button" && !["button-send", "mcSendLater", "mcFormatToggle", "mcComposeMenu"].includes(b.id));
             out.pillId = pill?.id;
             // Kreis unter der Maus (::after): 32 px rund, mittig im 38-px-Knopf
             const dot = el => { const s = csOf(el, "::after"); return { op: s.opacity, bg: s.backgroundColor, sh: s.boxShadow, w: s.width, h: s.height, r: s.borderTopLeftRadius }; };

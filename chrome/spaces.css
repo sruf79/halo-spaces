@@ -7127,6 +7127,52 @@ addon-card .addon-inline-options {
   :root:-moz-window-inactive #mcComposeWinButtons > .mc-win-btn:not(:hover) {
     opacity: 0.6 !important;
   }
+
+  /* Mit eingeblendeter Menüleiste (≡ an oder Alt; Notiz des designers
+     18.12.2026 zu Sqn_E): die Fensterknöpfe bleiben ganz oben rechts am
+     Fensterrand und stehen rechts in der Menüleistenzeile, so hoch wie sie
+     (46 px breit, Zeichen 10 px wie ohne Menüleiste), wie Fenster unter
+     Windows mit Menüleiste es zeigen. Die Kapselzeile darunter hat dann keine
+     Knöpfe: Kapseln mittig zwischen ≡ und Senden wie unter Linux, die
+     Senden-Gruppe endet 8 px vor dem rechten Rand wie am Mac. Beim Ein- und
+     Ausblenden rückt die Kapselzeile nur um die Höhe der Menüleiste. Die
+     Menüleistenzeile zieht das Fenster (Doppelklick maximiert bzw. stellt
+     wieder her, wie jede Ziehfläche unter Windows), die Menüs nicht */
+  :root[mc-compose-titlebar] #compose-toolbar-menubar2 {
+    -moz-window-dragging: drag !important;
+  }
+
+  :root[mc-compose-titlebar] #compose-toolbar-menubar2 :is(menubar > menu, toolbarbutton) {
+    -moz-window-dragging: no-drag !important;
+  }
+
+  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2 {
+    padding-inline: var(--mt-compose-send-room-sys, 74px) !important;
+  }
+
+  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2::before {
+    display: none !important;
+  }
+
+  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2 > #mcSendLater {
+    inset-inline-end: 8px !important;
+  }
+
+  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2:has(> #mcSendLater) > #button-send {
+    inset-inline-end: 26px !important;
+  }
+
+  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2:not(:has(> #mcSendLater)) > #button-send {
+    inset-inline-end: 8px !important;
+  }
+
+  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2 > #mcComposeWinButtons {
+    /* (fest am Fenster: die Kapselzeile schneidet ab, was über ihr liegt) */
+    position: fixed !important;
+    z-index: 5 !important;
+    inset-block: 0 auto !important;
+    height: var(--mt-menubar-h, 22px) !important;
+  }
 }
 
 /* Verfassen-Kapseln wie die Mail-Symbolleiste (plastische Kapseln,

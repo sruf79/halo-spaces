@@ -3993,11 +3993,22 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     margin: 0 !important;
   }
 
+  /* Die Zeile hängt am Fenster, nicht am Mailkopf: sonst stand sie bei einer
+     Mail aus einem Verteiler unter dessen Hinweis (#mcListBanner, über dem
+     Mailkopf), die Kapseln 52 px zu tief (Mac-Lauf 16.12.2026: Mitten 78
+     statt 26 px). Inhalt beginnt an der Unterkante der Kapseln, der Mailkopf
+     hält 18 px Abstand, ein Hinweis davor 10 px (sein Rand) */
+  :root[mc-standalone][mc-msgwin] #singleMessage {
+    padding-top: calc(var(--mt-msgwin-mid, 26px) + var(--mt-cap-h, 38px) / 2) !important;
+  }
+
   :root[mc-standalone][mc-msgwin] #messageHeader {
-    --mc-standalone-bar: calc(var(--mt-msgwin-mid, 26px) + var(--mt-cap-h, 38px) / 2 + 6px);
+    --mc-standalone-bar: 6px;
   }
 
   :root[mc-standalone][mc-msgwin] #messageHeader #header-view-toolbox {
+    position: fixed !important;
+    z-index: 4 !important;
     top: 0 !important;
     inset-inline: 0 !important;
     max-width: none !important;

@@ -34897,6 +34897,9 @@ Neu
           try {
             await until(() => mw.document.title.includes("Treffen"), 6000); await ruhig(1500);
             const r1 = x => Math.round(x * 10) / 10;
+            // (-moz-window-dragging steht nicht im berechneten Stil: die zuletzt greifende Regel zählt, wie bei „Tag/Woche/Monat“)
+            const dragOf = el => InspectorUtils.getMatchingCSSRules(el).map(r => /-moz-window-dragging:\s*(no-drag|drag)/.exec(r.cssText)?.[1])
+              .filter(Boolean).pop() || "";
             const measure = async W => {
               await groesse(W, 700, 1000, { x: mw });
               const wd = mw.document, br = wd.getElementById("messageBrowser").getBoundingClientRect();
@@ -34909,13 +34912,14 @@ Neu
                           first: r1(br.left + Math.min(...caps.map(c => c.getBoundingClientRect().left))),
                           capsBottom: r1(br.top + Math.max(...caps.map(c => c.getBoundingClientRect().bottom))),
                           sender: r1(br.top + (md.getElementById("headerSenderToolbarContainer")?.getBoundingClientRect().top ?? -99)),
+                          banner: (q => q?.height ? [r1(br.top + q.top), r1(br.top + q.bottom)] : null)(md.querySelector("#mcListBanner, #mcCodeBanner")?.getBoundingClientRect()),
                           clipped: caps.filter(c => { const q = c.getBoundingClientRect(); return q.left < b.left - 0.5 || q.right > b.right + 0.5 || q.right > mwin.innerWidth; }).map(c => c.id),
                           overflow: bar.scrollWidth - bar.clientWidth,
                           squeezed: [...bar.querySelectorAll(":scope > [mc-squeezed]")].filter(c => c != ov && !c.hidden).map(c => c.id),
                           ovShown: !!ov && ov.getBoundingClientRect().width > 0, width: mwin.innerWidth, barW: r1(b.width),
                           sumW: r1(caps.filter(c => c != ov).reduce((s, c) => s + c.getBoundingClientRect().width, 0)),
                           strip: r1(wd.getElementById("titlebar")?.getBoundingClientRect().height ?? -1),
-                          drag: [mwin.getComputedStyle(box).getPropertyValue("-moz-window-dragging"), caps[0] ? mwin.getComputedStyle(caps[0]).getPropertyValue("-moz-window-dragging") : null] };
+                          drag: [dragOf(box), caps[0] ? dragOf(caps[0]) : null] };
               const bb = wd.querySelector("#titlebar .titlebar-buttonbox");
               if (bb && bb.getBoundingClientRect().width) { const q = bb.getBoundingClientRect(); o.light = [r1(q.left + 7), r1(q.top + q.height / 2)]; o.lightsEnd = r1(q.left + 14 + 2 * 20); }
               if (o.ovShown) {
@@ -34934,6 +34938,13 @@ Neu
           return out;""")
         if res.get("mail") is False:
             return False, "Testmail fehlt"
+        # Mailkopf direkt unter der Zeile (Absender 18 px unter den Kapseln); hat die Mail einen Hinweis (Verteiler, Code),
+        # steht er zwischen Zeile und Mailkopf: er beginnt mit seinem Rand 10 px unter den Kapseln, der Absender darunter
+        def head_ok(o):
+            bn, cb, snd = o.get("banner"), o.get("capsBottom", 999), o.get("sender", 999)
+            if bn:
+                return cb + 8 <= bn[0] <= cb + 12 and bn[1] < snd <= bn[1] + 2 + 18 + 2
+            return snd <= 26 + 19 + 18 + 2
         bad = []
         for k in ("wide", "narrow"):
             o = res.get(k) or {}
@@ -34945,7 +34956,7 @@ Neu
                 lt = o.get("light") or [0, 0]
                 if not (all(abs(x - 26) <= 0.5 for x in mids) and abs(lt[0] - 26) <= 0.5 and abs(lt[1] - 26) <= 0.5
                         and o.get("first", 0) >= o.get("lightsEnd", 999) + 6 and o.get("strip", 9) <= 0.5
-                        and o.get("sender", 999) <= 26 + 19 + 18 + 2 and o.get("drag") == ["drag", "no-drag"]):
+                        and head_ok(o) and o.get("drag") == ["drag", "no-drag"]):
                     bad.append(f"{k}: Mac {o}")
         w, n = res.get("wide") or {}, res.get("narrow") or {}
         if w.get("squeezed") or w.get("ovShown"):
@@ -35192,9 +35203,15 @@ Neu
             try {
               const md = await until(() => { const x = mw.document.getElementById("messageBrowser")?.contentDocument; return x?.defaultView?.gMessage ? x : null; }, 8000);
               out.window = await remote(md);
+              // breit beginnen: Thunderbird öffnet das Fenster so groß wie das zuletzt geschlossene (nach „Knopfzeile auf der
+              // Ampel-Linie …“ also 495 px), dort weicht der Knopf am Mac richtig ins Menü „»“
+              mw.resizeTo(900, 600); await ruhig(600);
               const ext = await until(() => [...md.querySelectorAll("#header-view-toolbar > .webextension-action")].find(b => b.getBoundingClientRect().width > 0), 8000);
-              // schmal wie in „Knöpfe einzeilig … auch schmal“: dort rückt Drucken bis an die linken Kapseln heran
-              mw.resizeTo(560, 600); await ruhig(1000);
+              // schmal wie in „Knöpfe einzeilig … auch schmal“: dort rückt Drucken bis an die linken Kapseln heran (am Mac
+              // beginnt die Zeile rechts der Ampel 86 statt 12 px vom Rand, dieselbe Enge also 74 px breiter; bei 560 px
+              // wich der Knopf dort richtig ins Menü „»“, Board Nwzeo; bei 634 px passte er auf den Pixel genau, daher am Mac
+              // 680 px: Drucken steht dann gut 40 px neben ihm)
+              mw.resizeTo(Services.appinfo.OS == "Darwin" ? 680 : 560, 600); await ruhig(1000);
               const cw = md.defaultView, own = [...md.querySelectorAll("#header-view-toolbar > :is(toolbarbutton, toolbaritem, button)")]
                 .filter(e => e != ext && e.getBoundingClientRect().width > 0);
               out.ext = R(ext);

@@ -226,7 +226,7 @@ Umsetzung (Deutung der eintragenden Sitzung, nicht Wortlaut des Maintainers): Di
 ## 12.12.2026: Mac- und Windows-Läufe dürfen gleichzeitig laufen
 
 - **Wortlaut** (Maintainer 12.12.2026, direkt in neon, nach dem Probebericht `~/halo-berichte/2026-12-12-doppel-probe-ergebnis.md`, Plan Prüfzeit Nr. 11, Satz S4): „Ja: Mac- und Windows-Läufe dürfen gleichzeitig laufen, wie im Probebericht vom 12.12.2026 beschrieben. Wird ein gleichzeitiger Lauf rot mit Wartezeit als Ursache, wird er nacheinander wiederholt und dem director gemeldet.“
-- **Umsetzung:** offen (Stellen laut Suche: `tests/MAC-MINI.md` „nie gleichzeitig“, `docs/testrechner.md`, `tests/halo_test.py` `wait_turn`/`VM_LOCK`, `tests/vm_frisch.py`, `tests/nachtlauf-auftrag.md`, Zweig `pruef/doppel-probe` mit Probeschalter `HALO_DOPPEL_PROBE`); Zuständigkeit director, Termin in `termine.txt`.
+- **Umsetzung:** offen (Stellen laut Suche: `tests/MAC-MINI.md` „nie gleichzeitig“, `docs/testrechner.md`, `tests/halo_test.py` `wait_turn`/`VM_LOCK`, `tests/vm_frisch.py`, `tests/nachtlauf-auftrag.md`, Zweig `pruef/doppel-probe` mit Probeschalter `HALO_DOPPEL_PROBE`); Zuständigkeit director, Termin in `termine.txt`. **Ergänzung 18.12.2026:** CI ab 19.12. (Ausnahme von der Betriebs-Pause, siehe Abschnitt „18.12.2026: Ausnahme von der Betriebs-Pause – Mac und Windows in der CI gleichzeitig“).
 
 ## 12.12.2026: neon leert sich täglich um 00:00
 
@@ -488,3 +488,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 18.12.2026 ca. 19:xx, über den director): „ich möchte nicht dass comms grundsätzlich jeden fremden code ablehnt“; zur Ausnahme von der Betriebs-Pause: „Ja weil es aktiv unseren betrieb stört“.
 - **Inhalt** (Deutung des directors): `docs/github-komm.md` Abschnitt „Angebotener Code (Pull Request, Patch im Issue, Fork)“: erste Antwort zustimmend, nach außen keine interne Freigabe nennen; interne Regel (mergen, schließen, übernehmen nur mit Freigabe des Maintainers) unverändert. Anlass GitHub #87 und #88.
+
+## 18.12.2026: Ausnahme von der Betriebs-Pause – Mac und Windows in der CI gleichzeitig
+
+- **Wortlaut** (Maintainer Fr 18.12.2026 ca. 21:xx, an den director): „gut dann starten wir morgen früh als ausnahme. die produktivität könnten wir damit drastisch erhöhen und das sollten wir als ausnahme berücksichtigen“.
+- **Inhalt** (Deutung des directors): Nur dieser eine Umbau ist von der Betriebs-Pause ausgenommen, sonst gilt die Pause bis 30.12. weiter. Bezug: Freigabe 12.12.2026 (Mac- und Windows-Läufe dürfen gleichzeitig laufen), bisher nur für Läufe von Hand umgesetzt; die CI hat einen Runner, `test.yml` Job `windows` `needs: [changes, linux, mac]`. Termine: 19.12. 09:00 director (Fable-Prüfung, Bauauftrag bis 10:30), 19.12. 11:00 neon (Bau-Lauf engineer Opus, Merge-Frist 20.12. 20:00). Board: Eintrag „Ablauf: Mac und Windows in der CI gleichzeitig“ (`…S3mHc`).

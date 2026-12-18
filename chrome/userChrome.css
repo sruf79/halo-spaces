@@ -15403,7 +15403,7 @@ addon-card .addon-inline-options {
 }
 
 /* Anhänge wie Apple Mail als Kacheln: großes Dateisymbol, darunter der Name
-   (gekürzt) und die Größe in Grau */
+   (bis zwei Zeilen), keine Größe */
 #attachmentBucket {
   gap: 4px 6px !important;
   padding: 8px 12px !important;
@@ -15434,28 +15434,30 @@ addon-card .addon-inline-options {
   margin: 0 0 2px !important;
 }
 
-#attachmentBucket > .attachmentItem > .attachmentcell-name {
-  max-width: 60px !important;
-  justify-self: end !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+/* Name und Endung in einem Block (hookCompose), Name bis zwei Zeilen, erst dann gekürzt wie in der Leseansicht (E16);
+   die Größe steht nur im Tooltip „Name (Größe)“, Thunderbird braucht das Element */
+#attachmentBucket > .attachmentItem > .mc-att-title {
+  grid-column: 1 / -1 !important;
+  max-width: 100% !important;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: calc(11px * var(--mt-font-scale, 1));
+  line-height: 1.25;
 }
 
-#attachmentBucket > .attachmentItem > .attachmentcell-extension {
-  justify-self: start !important;
-  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+#attachmentBucket > .attachmentItem > .mc-att-title > :is(.attachmentcell-name, .attachmentcell-extension) {
+  display: inline !important;
+  margin: 0 !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  font-size: inherit !important;
 }
 
 #attachmentBucket > .attachmentItem > .attachmentcell-size {
-  margin: 0 !important;
-  font-size: calc(10px * var(--mt-font-scale, 1)) !important;
-  color: var(--mt-text-tertiary) !important;
-}
-
-#attachmentBucket:focus > .attachmentItem[selected] > .attachmentcell-size {
-  color: inherit !important;
+  display: none !important;
 }
 
 /* Hinweisleiste unten („Anhang vergessen?“) ohne violettgrauen Rand und

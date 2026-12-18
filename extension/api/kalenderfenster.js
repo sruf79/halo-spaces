@@ -1635,6 +1635,12 @@ class EnhancerKalender {
         return;
       }
       const shown = showing == (k >= 1);
+      // Knöpfe und Suchfeld im letzten Bild mit der Pane an ihren Endplatz (Kurve am Ende): ohne das standen sie noch
+      // um den Rest des vorletzten Bilds verschoben, und das Nachgleiten unten schob diesen Rest nach dem Ende der Pane
+      // nach (bei langen Bildern über 1 px, Linux-CI beta: 2 px)
+      if (shown == showing) {
+        ride(value);
+      }
       // Lage von Knöpfen und Suchfeld im letzten Bild (samt Verschiebung) – Ausgang für das Nachgleiten unten
       const lastShown = shown == showing ? riders.map(li => (li.isConnected ? place(li) : null)) : null;
       const lastSearchW = lastShown && toSearchW != null && searchLi.isConnected ? searchLi.getBoundingClientRect().width : null;
@@ -2537,6 +2543,8 @@ class EnhancerKalender {
         }
       }
 
+      // Platzhalterjahr der Erinnerungszelle vor dem ersten Messen entfernen
+      this.tidyReminderCell(dlg);
       fillStatus();
       fillLabels();
       fillPeople();
@@ -2558,24 +2566,34 @@ class EnhancerKalender {
     }
   }
 
+  // Thunderbirds Platzhalterjahr (1976) und den Zeilenumbruch dahinter aus der
+  // Erinnerungszelle nehmen. Steht schon vor dem ersten Messen des
+  // Einladungsfensters (haloInvitationDialog), sonst misst es die Zelle um
+  // eine Zeile zu hoch und das Fenster schrumpft rund 20 ms später sichtbar
+  // (unter Linux um 10 px); mehrfaches Aufrufen ändert nichts
+  tidyReminderCell(dlg) {
+    const doc = dlg.document;
+    const cell = doc.querySelector(".reminder-details");
+    if (cell) {
+      const year = /\b1976\b/;
+      for (const node of [...cell.childNodes]) {
+        if (node.nodeType == 3 && year.test(node.textContent)) {
+          if (node.nextSibling?.localName == "br") {
+            node.nextSibling.remove();
+          }
+          node.remove();
+        }
+      }
+      if (cell.lastChild?.localName == "br") {
+        cell.lastChild.remove();
+      }
+    }
+  }
+
   fitSummaryDialog(dlg) {
     try {
       const doc = dlg.document;
-      const cell = doc.querySelector(".reminder-details");
-      if (cell) {
-        const year = /\b1976\b/;
-        for (const node of [...cell.childNodes]) {
-          if (node.nodeType == 3 && year.test(node.textContent)) {
-            if (node.nextSibling?.localName == "br") {
-              node.nextSibling.remove();
-            }
-            node.remove();
-          }
-        }
-        if (cell.lastChild?.localName == "br") {
-          cell.lastChild.remove();
-        }
-      }
+      this.tidyReminderCell(dlg);
       // Titel steht groß im Inhalt – nicht zusätzlich in der Fensterleiste
       if (doc.querySelector(".item-title")?.textContent.trim()) {
         doc.title = " ";

@@ -23662,6 +23662,68 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Today-Pane: Ein-/Ausblenden flüssig (kein Sprung), Suchfeld und alle Knöpfe gleiten mit, Suchfeld ändert seine Breite stufenlos, einklappende Knöpfe blenden aus, Überschrift während der Bewegung da und am Ende ohne Ruck, „+“ gleitet mit der Pane herein und hinaus, nach dem letzten Bild springt kein Knopf nach und ändern sich Suchfeld-Breite und Überschrift nicht", today_animation, results)
 
+    def today_slow_frames_end():
+        # Langsame Bilder (Linux-CI beta: rund 30 ms je Bild, das letzte 80 ms): Im letzten Bild der Bewegung standen
+        # Suchfeld und Knöpfe noch um den Rest des vorletzten Bilds verschoben, das Nachgleiten schob diesen Rest nach dem
+        # Ende der Pane um 2 px nach (Prüfung „Today-Pane: Ein-/Ausblenden flüssig …“ flackerte mit nach.knoepfe 2). Hier
+        # hängt jedes Bild mit Absicht 55 ms (die Bewegung rückt dann je Bild um die Höchstzeit von 50 ms weiter, BILD_MAX_MS, und
+        # springt von 0,8 direkt aufs Ende): nach dem letzten
+        # Bild, in dem sich die Pane bewegt, rückt kein Knopf der Leiste mehr als 1 px (Ausblenden und Einblenden, 1500 px)
+        res = m.js(r"""
+          const w0 = w.outerWidth;
+          const panel = d.getElementById("today-pane-panel"), btn = d.getElementById("mcTodayToggle");
+          const out = { visibility: d.visibilityState, reduced: w.matchMedia("(prefers-reduced-motion: reduce)").matches };
+          if (!panel || !btn) return { skipped: true };
+          const tpWar = !!w.TodayPane?.isVisible;
+          const lage = () => Object.fromEntries([...d.getElementById("unifiedToolbarContent").children].map(li => [li.getAttribute("item-id") || li.id, li.getBoundingClientRect()])
+            .filter(([k, r]) => k && k != "spacer" && r.width).map(([k, r]) => [k, Math.round(r.left * 10) / 10]));
+          const breite = () => (w.TodayPane?.isVisible || panel.__mcAnimating ? Math.round(panel.getBoundingClientRect().width * 10) / 10 : 0);
+          try {
+            await toMail();
+            // groesse() statt bis(outerWidth == 1500): unter xvfb meldet outerWidth teils ungenau (dann stimmt innerWidth),
+            // die Prüfung brach in der Linux-CI so mit „Zeitüberschreitung nach 3000 ms: 1500 px“ ab (17.12.2026, Lauf
+            // 50101545753, esr/release/beta 4/4, in der Wiederholung grün)
+            await groesse(1500, w.outerHeight, 1200); out.fenster = [w.outerWidth, w.innerWidth];
+            const a3 = tm.currentAbout3Pane;
+            if (a3?.threadTree && a3.threadTree.view?.rowCount && a3.threadTree.selectedIndex < 0) { a3.threadTree.selectedIndex = 0; await ruhig(800); }
+            if (!w.TodayPane?.isVisible) { btn.click(); await bis(() => w.TodayPane?.isVisible && !panel.__mcAnimating, "Today-Pane da", 3000); await ruhig(800); }
+            for (const phase of ["aus", "ein"]) {
+              const bilder = [[breite(), lage()]];
+              btn.click();
+              const t0 = performance.now();
+              while (performance.now() - t0 < 3000 && (bilder.length < 3 || panel.__mcAnimating)) {
+                await new Promise(r => w.requestAnimationFrame(r));
+                const t = performance.now(); while (performance.now() - t < 55) { /* langsames Bild mit Absicht */ }
+                bilder.push([breite(), lage()]);
+              }
+              for (let i = 0; i < 12; i++) { await new Promise(r => w.requestAnimationFrame(r)); bilder.push([breite(), lage()]); }
+              await ruhig(400);
+              const fin = lage(); bilder.push([breite(), fin]);
+              let iMove = 0; bilder.forEach(([b], i) => { if (i && Math.abs(b - bilder[i - 1][0]) > 0.5) iMove = i; });
+              const nach = {}; bilder.slice(iMove).forEach(([, l]) => Object.keys(fin).forEach(k => { if (k in l) nach[k] = Math.max(nach[k] || 0, Math.round(Math.abs(l[k] - fin[k]) * 10) / 10); }));
+              const weg = Math.max(0, ...Object.keys(fin).map(k => k in bilder[0][1] ? Math.abs(bilder[0][1][k] - fin[k]) : 0));
+              out[phase] = { bilder: bilder.length, iMove, weg: Math.round(weg), breite: [bilder[0][0], fin && breite()], nach: Object.fromEntries(Object.entries(nach).filter(([, v]) => v > 0)) };
+            }
+          } finally {
+            if (!!w.TodayPane?.isVisible != tpWar) { btn.click(); try { await bis(() => !!w.TodayPane?.isVisible == tpWar && !panel.__mcAnimating, "Today-Pane zurück", 3000); } catch {} }
+            await groesse(w0, w.outerHeight, 800);
+          }
+          return out;""")
+        if res.get("skipped"):
+            return True, "keine Today-Pane – übersprungen"
+        if res.get("visibility") == "hidden" or res.get("reduced"):
+            return True, f"Testfenster verdeckt oder Bewegung reduziert – übersprungen {res}"
+        bad = []
+        for ph in ("aus", "ein"):
+            v = res.get(ph) or {}
+            if not v.get("iMove") or v.get("weg", 0) < 3:
+                bad.append(f"{ph}: keine Bewegung der Leiste gemessen ({v})")
+            elif max(v["nach"].values(), default=0) > 1:
+                bad.append(f"{ph}: Knöpfe rücken nach dem Ende der Pane nach ({v})")
+        return not bad, "; ".join(bad) or f"{res}"
+    check("Today-Pane: auch bei langsamen Bildern (je Bild 55 ms) rückt beim Aus- und Einblenden nach dem letzten Bild der Pane "
+          "kein Knopf und kein Suchfeld der Leiste nach (1500 px, gewählte Mail)", today_slow_frames_end, results)
+
     def today_tasks_end():
         # Aufgaben, Adressbuch, Einstellungen und Chat: am Ende des Ein-/Ausblendens springen Suchfeld (Lage, Breite der
         # Kapsel), die Knöpfe der Leiste und die Überschrift „Today“ nicht noch einmal – die Endplätze stehen von Anfang
@@ -28673,6 +28735,40 @@ Neu
         return ok, f"{res}"
     check("Kalender: Erinnerung wie die Mitteilung von Apple Kalender (Symbol mit Monat und Tag, Kalender als Kopf, Pfeil, Knöpfe als Kapsel nebeneinander unten rechts, oben und unten gleich viel Luft, „Alle“-Knöpfe nur bei mehreren)", alarm_dialog, results)
 
+    def alarm_snooze_buttons():
+        # „Snooze for“, eigene Zeit: Bestätigen und Abbrechen als halo-Symbole in grauen Rundknöpfen (kein nacktes Thunderbird-Symbol)
+        res = m.js(r"""
+          const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const c = testCalendar();
+          const e = new CalEvent(); e.title = "Halo Snooze"; e.calendar = c;
+          e.startDate = cal.createDateTime("20261205T140000"); e.endDate = cal.createDateTime("20261205T150000");
+          const a = new CalAlarm(); a.related = Ci.calIAlarm.ALARM_RELATED_START; a.offset = cal.createDuration("-PT15M"); a.action = "DISPLAY"; e.addAlarm(a);
+          const it = await c.addItem(e);
+          const arg = { window_onLoad() {} }; arg.wrappedJSObject = arg;
+          const dlg = w.openDialog("chrome://calendar/content/calendar-alarm-dialog.xhtml", "_blank", "chrome,dialog=no,all,resizable", arg);
+          await until(() => dlg.document?.readyState == "complete" && typeof dlg.addWidgetFor == "function", 5000); await ruhig(400);
+          const doc = dlg.document, cs = x => dlg.getComputedStyle(x), out = {};
+          try {
+            dlg.addWidgetFor(it, it.getAlarms()[0]);
+            await until(() => doc.querySelector(".snooze-popup-ok-button"), 3000); await ruhig(300);
+            // Die Zeile steckt im Aufklappmenü; nur geöffnet wird sie gestaltet
+            const pop = doc.querySelector("menupopup[is='calendar-snooze-popup']");
+            pop.openPopup(doc.querySelector("#alarm-richlist > richlistitem"), "after_start");
+            await until(() => pop.state == "open", 3000); await ruhig(300);
+            const get = sel => { const b = doc.querySelector(sel); const s = b && cs(b);
+              return b ? { radius: s.borderTopLeftRadius, w: s.width, h: s.height, bg: s.backgroundColor, img: s.listStyleImage } : null; };
+            out.ok = get(".snooze-popup-ok-button"); out.cancel = get(".snooze-popup-cancel-button");
+          } finally {
+            dlg.close(); await ruhig(300);
+            try { await c.deleteItem(it); } catch {}
+          }
+          return out;""")
+        def gut(b, icon):
+            return bool(b) and b["radius"] in ("50%", "12px") and b["w"] == "24px" and b["h"] == "24px" and icon in b["img"] and rgba_alpha(b["bg"]) > 0
+        return gut(res.get("ok"), "icons/check.svg") and gut(res.get("cancel"), "icons/close.svg"), f"{res}"
+    check("Kalender: „Snooze for“ mit eigener Zeit, Bestätigen und Abbrechen als halo-Symbole in grauen Rundknöpfen", alarm_snooze_buttons, results)
+
     def tasks_details():
         # Aufgaben: Beschreibung im Detailbereich in Systemschrift 13 px ohne Body-Rand, dunkel hell lesbar (früher schwarz
         # auf #1E1E1E); Spaltenköpfe ohne zweiten Strich aus tree.css; Menüteil von „Erledigt“ als schmaler Pfeil;
@@ -30829,8 +30925,10 @@ Neu
           await toMail();
           const refs = w.__haloSpeicher || []; delete w.__haloSpeicher;
           // Speicher bereinigen, bis höchstens zwei übrig sind (feste Pause: die Bereinigung gibt Fenster erst in späteren Runden frei)
+          // (mit Verwerfen des JIT-Codes wie bei Speicherknappheit, wie bei den Ordner-Tabs unten: unter ESR 153.9 blieben nach
+          //  Cu.forceGC() am 13.12.2026 in einem Linux-Lauf 5 von 5 auch im frischen Profil, beim erneuten Lauf desselben Stands 0 von 5)
           let alive = refs.length, runden = 0;
-          for (; runden < 12 && alive > 2; runden++) { Cu.forceGC(); Cu.forceCC(); await wait(250); alive = refs.filter(r => r.get()).length; }
+          for (; runden < 12 && alive > 2; runden++) { Cu.forceShrinkingGC(); Cu.forceCC(); await wait(250); alive = refs.filter(r => r.get()).length; }
           return { fenster: refs.length, alive, runden, wer: refs.map(r => r.get() ? 1 : 0) };""")
         return res["fenster"] == 5 and res["alive"] <= 2, f"{res}"
     check("Speicher: geschlossene Verfassen-Fenster werden freigegeben (von fünf bleiben höchstens die zwei zuletzt benutzten)", compose_freed, results)
@@ -31372,6 +31470,8 @@ Neu
           const lum = c => { const [r, g, b] = c.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
           const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return Math.round((x + 0.05) / (y + 0.05) * 100) / 100; };
           const mid = r => (r.left + r.right) / 2;
+          // Hintergrund erst lesen, wenn die Liste gestaltet ist (sonst „transparent“ ohne Zahlen: Flackern in der CI)
+          await bis(() => /\d/.test(cs(cd.getElementById("tagList")).backgroundColor), "Schlagwortliste gestaltet", 5000);
           const bg = rgb(cs(cd.getElementById("tagList")).backgroundColor);
           out.tags = [...cd.querySelectorAll("#tagList > richlistitem:not([selected]) > label")].map(l => contrast(rgb(cs(l).color), bg));
           // Schriftgröße neben der Schriftart kompakt statt gleich breit
@@ -32577,8 +32677,13 @@ Neu
           };
           const out = { place, labels, three: await pick(3), none: await pick(0), one: await pick(1) };
           Services.prefs.setIntPref("mail.threadpane.listview", viewBefore); await ruhig(600);
-          d.getElementById("menu_View_Popup").dispatchEvent(new w.Event("popupshowing"));
+          // Öffnen von Ansicht nachstellen: wie ein echtes Menü mit bubbles (halo hört am Dokument; ohne bubbles kam das
+          // Ereignis dort nie an, und „cardsEnabled“ las den Stand einer früheren Prüfung, z. B. aus den Einstellungen –
+          // unter Linux nur beim ersten Versuch rot); vorher sperren, damit das Freigeben in Mail selbst geprüft ist
+          menu.setAttribute("disabled", "true");
+          d.getElementById("menu_View_Popup").dispatchEvent(new w.Event("popupshowing", { bubbles: true }));
           out.cardsEnabled = !menu.disabled;
+          out.tab = tm.currentTabInfo?.mode?.name;
           return out;''')
         if res.get("menu") is False:
             return False, "Untermenü Ansicht → Vorschauzeilen fehlt"
@@ -36138,7 +36243,10 @@ Neu
             saved: Services.xulStore.getValue("chrome://messenger/content/messenger.xhtml", "spacesToolbar", "hidden"),
             radius: [getComputedStyle(bar).borderTopLeftRadius, cs.borderBottomRightRadius], shadow: cs.boxShadow,
             dark: w.matchMedia("(prefers-color-scheme: dark)").matches,
-            right: Math.round(d.getElementById("mcSideCatch")?.getBoundingClientRect().left ?? -1) };"""
+            right: Math.round(d.getElementById("mcSideCatch")?.getBoundingClientRect().left ?? -1),
+            // Unterkante einer sichtbaren Menüleiste (Windows/Linux; 0, wenn sie automatisch versteckt ist)
+            menubar: (() => { const mb = d.getElementById("toolbar-menubar"); if (!mb || mb.getAttribute("inactive") == "true") return 0;
+              const r = mb.getBoundingClientRect(); return r.height ? Math.round(r.bottom) : 0; })() };"""
         out = {}
         m.js("""await groesse(1300, 800, 400); await toMail(); await ruhig(600);
           const sp = tm.currentAbout3Pane.paneLayout.folderPaneSplitter;
@@ -36211,8 +36319,11 @@ Neu
         H = f.get("H", 0)
         # oben darf die Kante unter Windows um 1 px abweichen (4 statt 3 px, CI 9.11.2026, Lauf 42672308269)
         # 3 px vom Fensterrand links, oben, unten; Ordnerliste schließt rechts an die Bereiche-Leiste an und reicht unten
-        # (bzw. mit der Fläche darunter) bis 3 px über den Rand
-        geo = (bar.get("l") == 3 and abs((bar.get("t") or 0) - 3) <= 1 and bar.get("b") == H - 3 and abs(pane.get("l", 0) - bar.get("r", 0)) <= 1
+        # (bzw. mit der Fläche darunter) bis 3 px über den Rand. Ist die Menüleiste sichtbar (Windows/Linux), liegt die
+        # Leiste 3 px unter ihr (userChrome.css, --mt-float-inset + --mt-menubar-h); in langen Windows-Läufen ist sie das
+        # schon vor dieser Prüfung (CI 17.12.2026, Läufe 50063761906 und 50121076733: Leiste oben 25 = 22 + 3)
+        top = f.get("menubar") or 0
+        geo = (bar.get("l") == 3 and abs((bar.get("t") or 0) - top - 3) <= 1 and bar.get("b") == H - 3 and abs(pane.get("l", 0) - bar.get("r", 0)) <= 1
                and pane.get("r", 0) - pane.get("l", 0) >= 160 and pane.get("b", 0) <= H - 3 and f.get("right") == pane.get("r"))
         still = (f.get("list") == b.get("list") and a.get("list") == b.get("list") and f.get("hidden") is True and f.get("collapsed") is True
                  and f.get("saved") == "true" and a.get("saved") == "true" and a.get("pane") is None and a.get("bar") is None)

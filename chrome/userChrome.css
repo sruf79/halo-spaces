@@ -20010,6 +20010,31 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   background: color-mix(in srgb, var(--mt-text) 14%, transparent) !important;
 }
 
+/* „Snooze for“, eigene Zeit: Bestätigen und Abbrechen als halo-Symbole in grauen
+   Rundknöpfen (hell und dunkel über --mt-text) */
+.snooze-popup-button {
+  box-sizing: border-box !important;
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 0 0 4px !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 50% !important;
+  background: color-mix(in srgb, var(--mt-text) 8%, transparent) !important;
+  color: var(--mt-text) !important;
+  -moz-context-properties: fill, stroke !important;
+  fill: none !important;
+  stroke: currentColor !important;
+}
+.snooze-popup-button:hover {
+  background: color-mix(in srgb, var(--mt-text) 14%, transparent) !important;
+}
+.snooze-popup-ok-button { list-style-image: url("resource://mailcards/icons/check.svg") !important; }
+.snooze-popup-cancel-button { list-style-image: url("resource://mailcards/icons/close.svg") !important; }
+.snooze-popup-button > .toolbarbutton-icon { width: 14px !important; height: 14px !important; margin: 0 !important; }
+
 /* Mitteilung wie Apple Kalender (Vorlage erinnerung-vorschau, 346 px breit):
    Kachel links mittig zum Text, darüber der Kalender in kleinen grauen
    Großbuchstaben, Titel fett, „Today at 09:30“, Ort; Knöpfe als kleine

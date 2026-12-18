@@ -1232,6 +1232,7 @@ class EnhancerMailliste {
     });
     safely("account rows", () => colorAccountRows(doc, { push: fn => this.addWinRestorer(win, fn) }));
     safely("search pause", () => this.hookSearchPause(win));
+    safely("swipe actions", () => this.hookSwipe(win));
     safely("search stages", () => this.hookSearchStages(win));
     const mb = win.messageBrowser?.contentDocument;
     if (mb?.readyState == "complete") {

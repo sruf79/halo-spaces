@@ -15163,18 +15163,16 @@ class CardEnhancer {
 
     // Lichtschiene und Lichtkegel in der Spacefarbe (Lichtschiene B6, Maintainer 6.12.2026: „ok variante b6 machen wir,
     // solange dann die lichtintensität der seitenleiste bei jeder kachel insgesamt gleich bleibt“; Kegel 12 % ohne
-    // Neigung mit Ausgleich, 10.12.2026). Die Schiene ist eine Lichtlinie an der Kante Kachelspalte/Seitenleiste mit
-    // Spitze und Neonkern neben der aktiven Kachel; ihr Längsprofil ist immer eine Kachel lang (Spitze 44 px, Auslauf bis
-    // 4 px hinter die Kachelkante), am Fensterrand wird der fehlende Auslauf auf der anderen Seite angehängt, damit jede
-    // Kachel gleich viel Licht bekommt. Der Kegel sitzt ohne Neigung auf der Spitze; was am Rand abgeschnitten würde, läuft auf der
+    // Neigung mit Ausgleich, 10.12.2026). Die Schiene ist eine Lichtlinie an der Kante Kachelspalte/Seitenleiste nur auf
+    // Höhe der aktiven Kachel (Board …Ssu-M, Maintainer 18.12.2026: „die trennleiste der sidebar wird nur noch angezeigt wo
+    // sie blau ist“): Kern, Leuchten und Schein tragen dasselbe Längsprofil, voll auf der ganzen Kachelhöhe und oben und
+    // unten 24 px (Schein 22 px) weich bis ganz weg; am Fensterrand wird das Profil verschoben statt abgeschnitten, damit
+    // jede Kachel gleich viel Licht bekommt. Darüber und darunter nur der Tonunterschied (keine Linie, kein Schatten,
+    // mc-seite). Der Kegel sitzt ohne Neigung auf der Mitte der Kachel; was am Rand abgeschnitten würde, läuft auf der
     // anderen Seite länger aus (obere und untere Hälfte mit eigener Höhe, --mt-glow-ku / --mt-glow-kl). Einstellungen
-    // (mc-glow="hauch"): alle Space-Farben in der Reihenfolge der Kacheln dicht um die Spitze (48 px auseinander), der
-    // leise Auslauf über die ganze Höhe. Webseite, Erweiterung und Tabs ohne Seitenleiste: kein Licht.
-    // Schiene nur neben der aktiven Kachel farbig (Maintainer 13.12.2026: „variante 1 passt“, Board …O6lHg): alle farbigen
-    // Ebenen tragen dasselbe Längsprofil, dessen Auslauf 4 px hinter der Kante der aktiven Kachel endet (in der Lücke zur
-    // Nachbarkachel, mindestens 12 px); darüber und darunter ist die Kante neutral wie mit ausgeschaltetem Leuchten (Linie
-    // der Leiste, grauer Schatten), mit dem umgekehrten Profil weich überblendet. Einstellungen: die Space-Farben nur
-    // entlang der Einstellungs-Kachel. Der Kegel bleibt unverändert
+    // (mc-glow="hauch"): alle Space-Farben in der Reihenfolge der Kacheln dicht um die Mitte (48 px auseinander), der
+    // leise Auslauf über die ganze Höhe, in der Schiene nur entlang der Einstellungs-Kachel. Webseite, Erweiterung und
+    // Tabs ohne Seitenleiste: kein Licht
     const GLOW_MODES = new Set(["mail3PaneTab", "calendar", "tasks", "chat", "addressBookTab", "preferencesTab"]);
     const GLOW_HAUCH = new Set(["preferencesTab"]);
     // Kachel je Bereich: beim Wechsel meldet Thunderbird den neuen Tab, bevor die Kachel „current“ wird – bis
@@ -15182,29 +15180,27 @@ class CardEnhancer {
     const GLOW_TILE = { mail3PaneTab: "mailButton", calendar: "calendarButton", tasks: "tasksButton", chat: "chatButton",
       addressBookTab: "addressBookButton", preferencesTab: "settingsButton" };
     const GLOW_VARS = ["--mt-glow-y", "--mt-glow-ku", "--mt-glow-kl", "--mt-glow-c", "--mt-glow-top", "--mt-glow-bottom", "--mt-glow-w",
-      "--mt-glow-h", "--mt-glow-paint", "--mt-glow-paint-oben", "--mt-glow-paint-unten", "--mt-glow-c-oben", "--mt-glow-c-unten", "--mt-b6-paint", "--mt-b6-prof", "--mt-b6-top",
-      "--mt-b6-glow", "--mt-b6-core", "--mt-b6-k", "--mt-b6-k-kern", "--mt-b6-k-schein", "--mt-b6-k-spalte", "--mt-kegel-k", "--mt-b6-prof-inv", "--mt-b6-prof-kern"];
-    // Längsprofil der Schiene (Zeichnung B6): Spitze 44 px, Auslauf in 8 Stufen bis 4 px hinter die Kante der aktiven
-    // Kachel (mindestens 12 px; Zeichnung „Lichtleiste neben den passiven Kacheln“, Variante 1)
-    const B6_PEAK = 44;
-    const B6_FADE_MIN = 12;
-    const b6Fade = tileH => Math.max(B6_FADE_MIN, tileH / 2 - B6_PEAK / 2 + 4);
-    const B6_CORE = B6_PEAK + 48; // Neonkern: Spitze plus je 24 px, davon 34 px weicher Auslauf (Maske in userChrome.css)
+      "--mt-glow-h", "--mt-glow-paint", "--mt-glow-paint-oben", "--mt-glow-paint-unten", "--mt-glow-c-oben", "--mt-glow-c-unten", "--mt-b6-paint", "--mt-b6-prof",
+      "--mt-b6-core", "--mt-b6-k", "--mt-b6-k-kern", "--mt-b6-k-schein", "--mt-b6-k-spalte", "--mt-kegel-k", "--mt-b6-prof-s"];
+    // Längsprofil der Schiene (Board …Ssu-M, Maintainer 18.12.2026, Vorschau Fassung 25): voll auf der ganzen Höhe der
+    // aktiven Kachel, oben und unten je 24 px weich auslaufend bis ganz weg (Kern und Leuchten); der Schein zwischen Linie
+    // und Kachel läuft 22 px aus. Am Fensterrand wird das ganze Profil verschoben, damit es nie abgeschnitten wird
+    const B6_FADE = 24;
+    const B6_FADE_SCHEIN = 22;
     const B6_STEPS = [[0, 1], [0.08, 0.86], [0.18, 0.66], [0.3, 0.46], [0.45, 0.28], [0.62, 0.14], [0.8, 0.05], [1, 0]];
-    const b6Geo = (y, h, fade) => {
-      const len = B6_PEAK + 2 * fade;
-      const top = Math.max(0, Math.min(y - B6_PEAK / 2 - fade, h - len));
+    const b6Geo = (y, h, peak, fade) => {
+      const len = peak + 2 * fade;
+      const top = Math.max(0, Math.min(y - peak / 2 - fade, h - len));
       const bot = top + len;
-      const pT = Math.max(top, Math.min(y - B6_PEAK / 2, bot - B6_PEAK));
-      return { top, bot, pT, pB: pT + B6_PEAK };
+      const pT = Math.max(top, Math.min(y - peak / 2, bot - peak));
+      return { top, bot, pT, pB: pT + peak };
     };
-    // (off: Lage der Ebene in der Leiste, für Glanz und Kern; inv: umgekehrtes Profil für die neutrale Kante)
-    const b6Prof = (g, off = 0, inv = false) => {
+    const b6Prof = g => {
       const up = g.pT - g.top;
       const dn = g.bot - g.pB;
-      const a = v => `rgba(0,0,0,${inv ? +(1 - v).toFixed(2) : v})`;
-      const stops = [...B6_STEPS].reverse().map(([q, v]) => `${a(v)} ${(g.pT - q * up - off).toFixed(1)}px`)
-        .concat(B6_STEPS.map(([q, v]) => `${a(v)} ${(g.pB + q * dn - off).toFixed(1)}px`));
+      const a = v => `rgba(0,0,0,${v})`;
+      const stops = [...B6_STEPS].reverse().map(([q, v]) => `${a(v)} ${(g.pT - q * up).toFixed(1)}px`)
+        .concat(B6_STEPS.map(([q, v]) => `${a(v)} ${(g.pB + q * dn).toFixed(1)}px`));
       return `linear-gradient(to bottom, ${stops.join(", ")})`;
     };
     // Kegel mit Ausgleich (Zeichnung Fassung 8): Lichtmenge einer Hälfte bis zur Grenze lim, Höhe mit k gestreckt; fehlt
@@ -15301,7 +15297,14 @@ class CardEnhancer {
         bar.append(box);
       }
       // (fehlende Ebenen ergänzen, auch in einer Leiste einer älteren Fassung ohne neutrale Kante)
-      for (const k of ["schiene", "innen", "neutral", "schatten", "schein", "grund", "linie", "glanz", "kern"]) {
+      // (Schein zwischen Linie und Kachel, Leuchten beidseitig der Linie, Kern; Ebenen einer älteren Fassung entfernen)
+      const keys = ["schein", "leuchten", "kern"];
+      for (const e of [...box.children]) {
+        if (!keys.some(k => e.className == `mc-b6-${k}`)) {
+          e.remove();
+        }
+      }
+      for (const k of keys) {
         if (!box.querySelector(`:scope > .mc-b6-${k}`)) {
           const e = w.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
           e.className = `mc-b6-${k}`;
@@ -15357,6 +15360,14 @@ class CardEnhancer {
       if (bar.hasAttribute("mc-glow-aus") == glowOn) {
         bar.toggleAttribute("mc-glow-aus", !glowOn);
       }
+      // Kachelspalte neben ihrer Seitenleiste (Board …Ssu-M, Maintainer 18.12.2026): dazwischen nur der Tonunterschied,
+      // keine Linie und kein grauer Schatten, auch mit Schalter aus (mc-seite); ohne Seitenleiste (Webseite, Erweiterung)
+      // bleibt die Kante zwischen Bereichen
+      // (die Seitenleiste wird nur zusammen mit den Kacheln ausgeblendet; schwebend liegen beide wieder nebeneinander)
+      const seite = GLOW_MODES.has(mode) && !!sidebarFor(tab)[0];
+      if (bar.hasAttribute("mc-seite") != seite) {
+        bar.toggleAttribute("mc-seite", seite);
+      }
       let [el, , win] = glowOn && GLOW_MODES.has(mode) ? sidebarFor(tab) : [];
       w.clearTimeout(glowWait);
       if (tile && (!el || !win) && glowOn && GLOW_MODES.has(mode) && tile.id == GLOW_TILE[mode] && glowTries < 30) {
@@ -15395,7 +15406,8 @@ class CardEnhancer {
       const r = tile.getBoundingClientRect();
       const br = bar.getBoundingClientRect();
       const h = br.height;
-      const geo = b6Geo(r.top + r.height / 2 - br.top, h, b6Fade(r.height));
+      const geo = b6Geo(r.top + r.height / 2 - br.top, h, r.height, B6_FADE);
+      const geoS = b6Geo(r.top + r.height / 2 - br.top, h, r.height, B6_FADE_SCHEIN);
       // Mitte der Spitze (am Fensterrand kann sie gegenüber der Kachel verschoben sein); dort sitzt auch der Kegel
       const cy = (geo.pT + geo.pB) / 2;
       const kind = GLOW_HAUCH.has(mode) ? "hauch" : "true";
@@ -15419,13 +15431,10 @@ class CardEnhancer {
       const er = el.getBoundingClientRect();
       const top = Math.max(0, Math.round(offTop + er.top - br.top));
       const bottom = Math.max(0, Math.round(br.bottom - offTop - er.bottom));
-      const coreTop = cy - B6_CORE / 2;
       const px = v => `${+v.toFixed(1)}px`;
       const extra = {
         "--mt-b6-prof": b6Prof(geo),
-        "--mt-b6-prof-inv": b6Prof(geo, 0, true),
-        "--mt-b6-prof-kern": b6Prof(geo, coreTop),
-        "--mt-b6-top": px(coreTop),
+        "--mt-b6-prof-s": b6Prof(geoS),
       };
       if (kind == "hauch") {
         const others = tiles.filter(b => b != tile && b.id != "settingsButton");
@@ -15451,8 +15460,7 @@ class CardEnhancer {
         extra["--mt-glow-paint-oben"] = windowed(0, Math.max(1, top));
         extra["--mt-glow-paint-unten"] = windowed(Math.min(h - 1, h - bottom), h);
         extra["--mt-b6-paint"] = stopsGrad(deepStops, q => px(q));
-        extra["--mt-b6-glow"] = stopsGrad(deepStops, q => px(q - coreTop));
-        extra["--mt-b6-core"] = stopsGrad(railLight, q => px(q - coreTop), c => `color-mix(in srgb, ${c} var(--mt-b6-core-c), white)`);
+        extra["--mt-b6-core"] = stopsGrad(railLight, q => px(q));
         // (Mitte der Flächen über und unter der Seitenleiste, für die schwebende Leiste)
         extra["--mt-glow-c-oben"] = stopsColorAt(stops, top / 2);
         extra["--mt-glow-c-unten"] = stopsColorAt(stops, h - bottom / 2);
@@ -15462,8 +15470,7 @@ class CardEnhancer {
         // (Kern hell mit Anteil der Kontrastfassung derselben Farbe, --c-kern je Kachel, designer 15.12.2026)
         const kc = cs(tile).getPropertyValue("--c-kern").trim() || c;
         extra["--mt-b6-paint"] = `linear-gradient(${dc}, ${dc})`;
-        extra["--mt-b6-glow"] = `linear-gradient(${dc}, ${dc})`;
-        extra["--mt-b6-core"] = `linear-gradient(color-mix(in srgb, ${kc} var(--mt-b6-core-c), white), color-mix(in srgb, ${kc} var(--mt-b6-core-c), white))`;
+        extra["--mt-b6-core"] = `linear-gradient(${kc}, ${kc})`;
       }
       // (Bereiche-Leiste: Schiene, dazu die Flächen über und unter der Seitenleiste, in denen der Kegel weiterläuft)
       glowSet(bar, {
@@ -15534,6 +15541,7 @@ class CardEnhancer {
           glowSet(glowEl, null);
           glowSet(bar, null);
           bar.removeAttribute("mc-glow-aus");
+          bar.removeAttribute("mc-seite");
           bar.querySelector(":scope > .mc-b6")?.remove();
           glowEl = null;
         });

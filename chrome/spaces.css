@@ -6885,6 +6885,58 @@ addon-card .addon-inline-options {
   }
 }
 
+/* ≡ im Verfassen-Fenster unter Windows und Linux (Fassung 3, Notiz des
+   designers 17.12.2026 am Eintrag, Freigabe „gut fassung 5 passt“): ganz
+   links in der Kapselzeile, linke Kante 20 px vom Rand und damit bündig mit
+   „To:“, „Cc:“, „Subject:“ und dem Mailtext (wie am Mac die linke Kante der
+   roten Ampel), Mitte auf der Linie der Kapseln; rund in der Bauart der
+   Kapseln daneben (Fläche, Kante und Kreis unter der Maus wie sie), so hoch
+   wie sie. Ein Klick blendet die Menüleiste ein und aus (implementation.js
+   hookComposeMenuToggle); eingeschaltet steht das Symbol in der Systemfarbe
+   wie ≡ im Hauptfenster. Die Kapseln halten links schon 74 px frei
+   (--mt-compose-send-room-sys), ≡ endet bei 58 px. Auch im Modus „nur Text“
+   nur das Symbol. macOS: kein Knopf */
+#mcComposeMenu {
+  display: none !important;
+}
+
+@media not (-moz-platform: macos) {
+  #compose-toolbox #composeToolbar2 > toolbarbutton#mcComposeMenu {
+    display: flex !important;
+    position: absolute !important;
+    inset-inline-start: 20px !important;
+    width: var(--mt-cap-h, 38px) !important;
+    min-width: var(--mt-cap-h, 38px) !important;
+    height: var(--mt-cap-h, 38px) !important;
+    min-height: var(--mt-cap-h, 38px) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    justify-content: center !important;
+    align-items: center !important;
+    color: var(--mt-text) !important;
+    list-style-image: var(--icon-app-menu) !important;
+    -moz-window-dragging: no-drag !important;
+  }
+
+  #compose-toolbox #composeToolbar2 > toolbarbutton#mcComposeMenu > .toolbarbutton-icon {
+    display: flex !important;
+    width: 16px !important;
+    height: 16px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    fill: currentColor !important;
+  }
+
+  #compose-toolbox #composeToolbar2 > toolbarbutton#mcComposeMenu > .toolbarbutton-text {
+    display: none !important;
+  }
+
+  #compose-toolbox #composeToolbar2 > toolbarbutton#mcComposeMenu[mc-on] {
+    color: var(--mt-accent) !important;
+  }
+}
+
 /* Verfassen-Kapseln wie die Mail-Symbolleiste (plastische Kapseln,
    17.11.2026; Kapseln C „Neu 2“, Maintainer 8.12.2026 im Kanal designer
    auf die Frage „Soll ich die Verfassen-Leiste als Nachtrag an I6FHI

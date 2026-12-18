@@ -6770,13 +6770,27 @@ addon-card .addon-inline-options {
 #composeToolbar2 > toolbarbutton > .toolbarbutton-menubutton-button,
 #composeToolbar2[mc-icons-only] > toolbarbutton > .toolbarbutton-menubutton-button {
   /* geteilte Kapsel 85 px wie in der Vorschau (2): linke Hälfte 44 px
-     (Kreis 32 px mittig), Pfeilhälfte 41 px */
-  padding-inline: 14px 12px !important;
+     (Kreis 32 px mittig), Pfeilhälfte 41 px; mit dem 26-px-Symbol (unten)
+     Innenabstand je 4 px kleiner, damit die Hälfte 44 px bleibt */
+  padding-inline: 10px 8px !important;
 }
 
 #composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"] > .toolbarbutton-menubutton-dropmarker {
   width: 41px !important;
   min-width: 41px !important;
+}
+
+/* Symbole so groß wie in der Mail-Symbolleiste (Maintainer 3.12.2026: „im
+   vergleich zu den icons in den toolbar buttons wirken die icons in der
+   toolbar des verfassen fensters viel zu klein und passen nicht“): vorher
+   Thunderbirds 18 px. Gemessen an der sichtbaren Glyphe, nicht am Kästchen:
+   die Symbole des Verfassen-Fensters lassen in ihrem Kästchen mehr Rand als
+   die der Mail-Symbolleiste (Glyphe rund 2/3 statt 4/5 des Kästchens), mit
+   26 px sind sie so groß wie dort mit 22 px (rund 17 bis 18 px sichtbar) */
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater, #mcFormatToggle) > .toolbarbutton-icon,
+#composeToolbar2 > toolbarbutton > .toolbarbutton-menubutton-button > .toolbarbutton-icon {
+  width: 26px !important;
+  height: 26px !important;
 }
 
 #composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater):not([disabled]):hover,

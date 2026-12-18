@@ -2690,6 +2690,29 @@ function hookComposeApple(win, cleanups) {
       img.setAttribute("srcset", img.getAttribute("srcset").replace(/size=16/g, "size=32"));
     }
   };
+  // Name und Endung in einen Block (Name bis zwei Zeilen) und die Größe nur im Tooltip „Name (Größe)“, wie die
+  // Anhang-Kachel der Leseansicht (E16)
+  const tiles = () => {
+    for (const item of bucket?.querySelectorAll(":scope > .attachmentItem") || []) {
+      const name = item.querySelector(":scope > .attachmentcell-name");
+      const ext = item.querySelector(":scope > .attachmentcell-extension");
+      if (name && !name.parentElement.classList.contains("mc-att-title")) {
+        const title = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+        title.className = "mc-att-title";
+        item.insertBefore(title, name);
+        title.append(...[name, ext].filter(Boolean));
+      }
+      const full = item.getAttribute("name") || item.attachment?.name || name?.textContent || "";
+      const size = item.querySelector(":scope > .attachmentcell-size")?.textContent.trim();
+      const tip = size ? `${full} (${size})` : full;
+      if (full && item.getAttribute("tooltiptext") != tip) {
+        item.setAttribute("tooltiptext", tip);
+      }
+    }
+  };
+  const tileObserver = bucket ? new win.MutationObserver(tiles) : null;
+  tileObserver?.observe(bucket, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["name", "tooltiptext"] });
+  tiles();
   const iconObserver = bucket ? new win.MutationObserver(bigIcons) : null;
   iconObserver?.observe(bucket, { childList: true, subtree: true, attributes: true, attributeFilter: ["srcset"] });
   bigIcons();
@@ -2722,6 +2745,7 @@ function hookComposeApple(win, cleanups) {
   register();
   cleanups?.add(() => {
     iconObserver?.disconnect();
+    tileObserver?.disconnect();
     subject?.removeEventListener("keydown", onSubjectTab);
     Services.prefs.removeObserver(COMPOSE_FORMAT_PREF, prefObs);
     toggle.remove();

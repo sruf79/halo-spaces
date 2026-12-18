@@ -477,3 +477,9 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 18.12.2026 ca. 11:0x, über den director): „dann kommt diese gruppe danach“ (gemeint: die Gruppe Seitenleiste nach der Gruppe „Mail: Verfassen-Fenster“).
 - **Inhalt** (Deutung des directors): Gruppe Seitenleiste (Ssu-M, Qy5Oo, Qy5Gw, Qy5Ts, Qy5JM, Ja6u8, Px_nQ; nicht IaEJQ und nicht die Klammer IaEAU) als zweiter Vorzug, Übergabe `~/halo-nacht/uebergabe-2026-12-17.md` Punkt 1b; Start, wenn die Gruppe Verfassen-Fenster im gemeinsamen Testlauf ist; Abnahme des designers.
+- **Nachtrag** (Maintainer 18.12.2026 ca. 15:4x, über den director): „x_iA muss ebenfalls zur gruppe 2 hinzukommen“ – Sx_iA (Seitenleiste: passive Kacheln aus getöntem Glas, aktive Kachel unten 2 px Rand) gehört zur Gruppe Seitenleiste; nach Ssu-M bauen (Voraussetzung), Prüfung „Bereichsleiste: aktiver Bereich … inaktive Kacheln H8 …“ genau nach Soll 4 umstellen, dazu die Anpassung aus der Notiz des designers an Ssu-M (Lichthof weg), sonst nichts lockern; Bau durch den designer erst, wenn er das Soll als baufertig meldet (Design-Update Lichtleiste läuft).
+
+## 18.12.2026: Dritter Vorzug Gruppe „Kalender“ nach „Seitenleiste“
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 15:xx, über den director): „ok gruppe 3 ist dann kalender gruppe“.
+- **Inhalt** (Deutung des directors): Gruppe Kalender als dritter Vorzug, Übergabe `~/halo-nacht/uebergabe-2026-12-17.md` Punkt 1c: RAzVs (nur Rest Kontowechsel bei Server-Kalendern), RAf7E, SJIsQ, PxT-M, SkbPQ, SXG1c, RSnwM, RSn_4 (nur Soll 2–5), RIK3k; nicht die Klammer RSocc und nicht QIbAk; GwfbQ nur, wenn es aus der 1b-Mitfahrt herausfliegt. Start, wenn Gruppe 1b im gemeinsamen Testlauf ist; der designer prüft vorher, ob jedes Soll baufertig ist; Abnahme des designers.

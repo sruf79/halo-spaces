@@ -1303,6 +1303,10 @@ class EnhancerOberflaeche {
         vorab = {
           rowLeft: rectOf(row).left,
           leadExact: !!lead && Math.abs(rectOf(lead).right - (start + offsetBefore)) < 0.75,
+          // Windows/Linux: Platz rechts neben der Knopfleiste (Fensterknöpfe) ebenfalls vorab; der Einzug ändert ihn
+          // nicht. Nach dem Schreiben gemessen war das ein dritter Durchgang je Bild, seit die Bewegung auch dort den
+          // Platz links oben (≡, --mc-tl-reserve) mitführt (Linux- und Windows-Lauf 50252951795/50252972140)
+          tail: rowTail(top.document),
         };
       }
       // Today-Pane gleitet ein: Der Einzug steht seit Beginn der Bewegung am Endmaß (gemessen, solange die Pane im
@@ -1314,7 +1318,7 @@ class EnhancerOberflaeche {
       if (!tpSlidingIn) {
         setBarVar(top.document, "--mc-toolbar-offset", `${offset}px`);
       }
-      setVar(top.document.getElementById("unifiedToolbarContainer"), "--mc-row-tail", `${rowTail(top.document)}px`);
+      setVar(top.document.getElementById("unifiedToolbarContainer"), "--mc-row-tail", `${vorab ? vorab.tail : rowTail(top.document)}px`);
       if (!animating) {
         // passt, wenn die Knöpfe an der Listenkante beginnen und das Suchfeld
         // noch nicht ganz zur Lupe (40 px) geschrumpft ist – wie Apple Mail

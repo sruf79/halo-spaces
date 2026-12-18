@@ -451,3 +451,29 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 17.12.2026 ca. 20:40, über den director): „ja“ auf: „RxQVM, Ia-H0, ShDCo und RyhxA als ein Paket mit deinem Vorzug, ab heute Nacht in dieser Reihenfolge gebaut und morgen von der Tagesroutine fertig gemacht“.
 - **Inhalt** (Deutung des directors): Paket der vier Einträge als Vorzug des Maintainers in der Übergabe `~/halo-nacht/uebergabe-2026-12-17.md`, Nacht 17./18.12. und Tagesroutine 18.12., Reihenfolge RxQVM → Ia-H0 → ShDCo → RyhxA; Merge erst nach Abnahme des designers.
+
+## 18.12.2026: Leeren ignoriert Aufträge des Zweig-Wächters
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 09:0x, über den director): „ja“.
+- **Deutung des directors:** `stand_grund` in `tests/sitzungen-leeren.sh` zählt Aufträge „von zweig-waechter“ in `neon-stand.md` nicht mehr als Hinderungsgrund; alle anderen Bedingungen bleiben. Ursache: Der Wächter schreibt täglich um ~08:21 einen neuen Auftrag (#102–#105), um 00:00 ist der jüngste jünger als 24 h, neon wurde nie geleert (`sitzungen-leeren-gruende.log` 17. und 18.12.). Ausnahme der Betriebs-Pause wegen „Ausfall eines Ablaufs“.
+
+## 18.12.2026: Sparrunde ohne Modell nimmt den Standard
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 09:3x, über den director): „ja“ (Ausnahme der Betriebs-Pause wegen „Ausfall eines Ablaufs“).
+- **Deutung des directors:** Ist `$E[SPAR_MODELL]` in `spar_runde()` (`tests/tagesroutine.sh`) leer (unter dem Soll werden die Sparmodus-Werte nicht berechnet, seit dem Umbau vom 16.12.), gilt der Standard `SPAR_MODELL` aus `tests/tagesroutine.conf` (sonnet) für Aufruf, Protokollzeile und Auftragstext; sonst nichts geändert. Ursache der Fehlerschleife: leeres Modell, `runde()` bekam den Auftragstext als Modell.
+- **Ergänzung** (Maintainer 18.12.2026 ca. 10:xx, „ja“ über den director): In `om_versuch()` setzt das Ergebnis „zurück“ (`case *`) `OM_NAECHSTER` wie bei „nichts_passend“ auf die nächste volle Stunde (`j - j % 3600 + 3600`) mit einer `om_bericht`-Zeile; vorher startete die nächste Runde ohne Mac sofort.
+
+## 18.12.2026: Flackern nur bei blockiertem Release ist Regel 0
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 10:3x, über den director): „ja. und dann sollten wir die aktuellen prüfungen abbrechen und endlich an der app arbeiten“.
+- **Inhalt** (Deutung des directors, Klarstellung des Wortlauts vom 14.12., kein Umbau): Vorrang vor allem anderen (Regel 0) haben nur rote Prüfungen und flackernde Prüfungen, die ein Release tatsächlich verhindern (Testmarke blockiert; Maintainer 15.11.2026). Flackern, das nur durch Wiederholung grün wird, ist eine normale Gruppe „Tests“ nach der Auswahlregel (AGENTS.md). Klarstellung in `tests/tagesroutine-auftrag.md` (Abschnitt Flackern).
+
+## 18.12.2026: Vorzug Gruppe „Mail: Verfassen-Fenster“ (Ia-H0 mit Sqn_E, Nwzeo, OC1yw)
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 10:4x, über den director): „wenn der mac mini frei ist sollte an Ia-H0 im verbund mit anderen einträgen des selben themas gearbeitet werden“.
+- **Inhalt** (Deutung des directors): Vorzug der Gruppe „Mail: Verfassen-Fenster“ (Ia-H0 Rest nach Teil 1, Sqn_E auf Grundlage 287a74c7, Nwzeo, OC1yw) ab freiem Mac nach dem Paket-Merge bis aa6500e9; Übergabe `~/halo-nacht/uebergabe-2026-12-17.md` Punkt 1a; ein gemeinsamer Testlauf, Abnahme des designers, bei Grün auf main bis 22:00, sonst weiter in der Nacht.
+
+## 18.12.2026: Zweiter Vorzug Gruppe „Seitenleiste“ nach „Mail: Verfassen-Fenster“
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 11:0x, über den director): „dann kommt diese gruppe danach“ (gemeint: die Gruppe Seitenleiste nach der Gruppe „Mail: Verfassen-Fenster“).
+- **Inhalt** (Deutung des directors): Gruppe Seitenleiste (Ssu-M, Qy5Oo, Qy5Gw, Qy5Ts, Qy5JM, Ja6u8, Px_nQ; nicht IaEJQ und nicht die Klammer IaEAU) als zweiter Vorzug, Übergabe `~/halo-nacht/uebergabe-2026-12-17.md` Punkt 1b; Start, wenn die Gruppe Verfassen-Fenster im gemeinsamen Testlauf ist; Abnahme des designers.

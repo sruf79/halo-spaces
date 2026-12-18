@@ -1193,14 +1193,14 @@ spar_kosten() {
   if [[ -n $3 && -n $4 ]] && (( $4 >= $3 )); then print -r -- "$(printf '%.1f' $(( $4 - $3 ))) woche"; else print -r -- "- woche"; fi
 }
 spar_runde() {   # [<Belegt-Grund> → ohne Mac]
-  local om=$1 sa kd kz kp art="Sparmodus-Runde" jetzt_text NL=$'\n'
+  local om=$1 smod=${E[SPAR_MODELL]:-${KONF[SPAR_MODELL]:-sonnet}} sa kd kz kp art="Sparmodus-Runde" jetzt_text NL=$'\n'
   local WT=$WT PRUEF=$PRUEF   # ohne Mac: runde(), kopf() und spar_ursache_abbruch arbeiten in der eigenen Arbeitskopie
   [[ -n $om ]] && { WT=$OM_WT PRUEF=$OM_ZWEIG art="Sparmodus-Runde ohne Mac" }
   N=$((N + 1)) ERG=$DIR/$TAG-tagesroutine-$N.erg
   SZ=$(spar_zeile) VOR=$K_WOCHE T0=$(date +%s)
   ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)
-  MODELLE_GENUTZT+=("$art $N: $E[SPAR_MODELL]")
-  log "$SZ – ${art#Sparmodus-}${om:+ (Mac mini belegt: $om)} mit $E[SPAR_MODELL]"
+  MODELLE_GENUTZT+=("$art $N: $smod")
+  log "$SZ – ${art#Sparmodus-}${om:+ (Mac mini belegt: $om)} mit $smod"
   # verbindliche Kandidatenliste (Ergänzungen a und c, director 14.12.2026)
   sa=${HALO_SPAR_AUFWAND:-$HIER/spar-aufwand.zsh}; [[ -r $sa ]] || sa=$REPO/tests/spar-aufwand.zsh
   kd=$DIR/$TAG-tagesroutine-$N.kandidaten
@@ -1218,12 +1218,12 @@ spar_runde() {   # [<Belegt-Grund> → ohne Mac]
   zsh $UW $US $UB $RUNDE_SID $UM $KONF[SPAR_URSACHE_MIN] 2>>$LOG &
   UWACHE=$!
   if [[ -n $om ]]; then
-    jetzt_text="JETZT: Sparmodus-Runde ohne Mac (Abschnitt „Sparmodus-Runde ohne Mac“ des Auftrags; Stufe 2). Mac mini belegt: $om. Modell dieser Runde: $E[SPAR_MODELL]. $SZ.
+    jetzt_text="JETZT: Sparmodus-Runde ohne Mac (Abschnitt „Sparmodus-Runde ohne Mac“ des Auftrags; Stufe 2). Mac mini belegt: $om. Modell dieser Runde: $smod. $SZ.
 Arbeitsordner dieser Runde: $WT (Zweig $PRUEF), nicht der Arbeitsordner der Tagesroutine. Kein lokaler Testlauf (kein halo_test.py, kein Thunderbird, nicht auf mac-frei.zsh warten); prüfen nur mit Prüfungen ohne Thunderbird (tests/logik, *_test.zsh) und statisch, den Rest prüft die Linux-CI des Zweigs; Übernahme nach $OM_ZWEIG → Tageszweig macht das Skript erst bei freiem Mac und ohne laufendes Release."
   else
-    jetzt_text="JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; Kandidaten: Auswahlregel aus AGENTS.md, nur Sonnet und Aufwand ≤ Grenze; jeden prüfen, ob er erledigt werden kann, auch Reste großer Einträge). $SZ.$(om_offen_zeile)"
+    jetzt_text="JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $smod (Sparmodus-Modell; Kandidaten: Auswahlregel aus AGENTS.md, nur Sonnet und Aufwand ≤ Grenze; jeden prüfen, ob er erledigt werden kann, auch Reste großer Einträge). $SZ.$(om_offen_zeile)"
   fi
-  runde $E[SPAR_MODELL] "$(kopf)
+  runde $smod "$(kopf)
 
 $jetzt_text
 Heute schon bearbeitet (nicht noch einmal nehmen): $(cut -f1 $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null | tr '\n' ' ').
@@ -1251,8 +1251,8 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
     else ERGW=fehler SR_FEHLT=${kp#fehler }; log "$art $N: Fehler – „nichts_passend“ ohne jeden Kandidaten samt Grund ($SR_FEHLT)"; fi
   fi
   [[ $ERGW == fehler ]] && SR_FEHLER_FOLGE=$((SR_FEHLER_FOLGE + 1)) || SR_FEHLER_FOLGE=0
-  print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$E[SPAR_MODELL]	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW	$KOSTEN_QUELLE" >> $SPAR_DATEI
-  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $E[SPAR_MODELL], Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte$([[ $KOSTEN_QUELLE == schaetzung-token ]] && print -r -- ", Schätzung nach Token-Anteil am Tag")), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
+  print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$smod	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW	$KOSTEN_QUELLE" >> $SPAR_DATEI
+  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $smod, Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte$([[ $KOSTEN_QUELLE == schaetzung-token ]] && print -r -- ", Schätzung nach Token-Anteil am Tag")), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
   log "$art $N: $ERGW, Woche ${VOR:-?} → ${NACH:-?} %, $DAUER Min."
   [[ -n $EID ]] && print -r -- "$EID	$ERGZ" >> $DIR/$TAG-tagesroutine-erledigt.txt
   # Sparlauf-Ergänzung (Termin 10.12.2026 Punkt 3, in tests/board-abgleich.zsh): Zeilen „vorrang <Kennung> <Befund> <Beleg>“
@@ -1352,7 +1352,7 @@ om_versuch() {
     nichts_passend) OM_NAECHSTER=$(( j - j % 3600 + 3600 )); om_bericht "Runde $N: nichts passend ohne Mac, nächster Versuch $(date -r $OM_NAECHSTER +%H:%M)" ;;
     fehler) (( SR_FEHLER_FOLGE >= 2 )) && { OM_NAECHSTER=$(( j - j % 3600 + 3600 )); SR_FEHLER_FOLGE=0 }
       om_bericht "Runde $N: Kandidatenliste unvollständig ($SR_FEHLT)" ;;
-    *) ZURUECK=$((ZURUECK + 1)) ;;
+    *) ZURUECK=$((ZURUECK + 1)); OM_NAECHSTER=$(( j - j % 3600 + 3600 )); om_bericht "Runde $N: zurück ohne Mac, nächster Versuch $(date -r $OM_NAECHSTER +%H:%M)" ;;
   esac
   (( SR_RC == 9 )) && return 9
   return 0

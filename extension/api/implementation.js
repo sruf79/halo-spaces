@@ -3904,6 +3904,92 @@ function hookTaskLists(win, restorers) {
 // Einträge, die nicht passen, sind ausgegraut statt verschwunden. In der
 // nativen macOS-Leiste wirkt nur das hidden-Attribut, kein CSS.
 const MENUBAR_MAC = Services.appinfo.OS == "Darwin";
+// Knopf ≡ unter Windows und Linux (Fassung 5, Maintainer 17.12.2026: „wäre es nicht sinnvoller, wenn dieser
+// button stattdessen die selbe funktion wie die alt-taste hast und das menü am oberen rand ein- und ausblenden
+// würde?“, Freigabe „gut fassung 5 passt“): ein Klick blendet die Menüleiste dauerhaft ein bzw. aus, dieselbe
+// Wirkung wie Thunderbirds „Menu Bar“ im Kontextmenü der Symbolleiste (Attribut autohide, über xulStore gemerkt,
+// gilt nach dem Neustart weiter); Alt blendet sie weiter vorübergehend ein. Alles aus Thunderbirds App-Menü ist über
+// die Menüleiste bzw. die Einstellungen erreichbar (File › Open neu in hookMenubar). Meldet Thunderbird etwas am
+// Knopf (badge-status, z. B. Neustart für ein Update), öffnet er wie bisher das App-Menü mit dem Hinweis, sonst wäre
+// der Hinweis nicht erreichbar. Lage und Aussehen: userChrome.css „≡ unter Windows und Linux“. macOS: Knopf
+// ausgeblendet, native Menüleiste
+function hookMenuToggle(win, restorers) {
+  const doc = win.document;
+  const btn = doc.getElementById("button-appmenu");
+  const bar = doc.getElementById("toolbar-menubar");
+  if (MENUBAR_MAC || !btn || !bar || btn.__mcMenuToggle) {
+    return;
+  }
+  btn.__mcMenuToggle = true;
+  const tip = btn.getAttribute("tooltiptext");
+  // fest links oben über den Kacheln: direkt hinter die Bereiche-Leiste, auf deren Ebene (in der Toolbar-Zeile lag
+  // er unter ihr, sie fing die Klicks ab); PanelUI hält den Knopf selbst fest und findet ihn auch dort
+  const home = [btn.parentNode, btn.nextSibling];
+  const spaces = doc.getElementById("spacesToolbar");
+  spaces?.after(btn);
+  const update = () => {
+    const on = !bar.hasAttribute("autohide");
+    btn.setAttribute("tooltiptext", tr(on ? "Hide Menu Bar" : "Show Menu Bar"));
+    btn.setAttribute("aria-pressed", String(on));
+  };
+  const toggle = () => {
+    if (bar.hasAttribute("autohide")) {
+      bar.removeAttribute("autohide");
+    } else {
+      bar.setAttribute("autohide", "");
+    }
+    Services.xulStore.persist(bar, "autohide");
+    // AutoHideMenubar (messenger-customization.js) passt „inactive“ und seine Ereignisse an; ohne Thunderbirds
+    // Handler direkt
+    if (win.AutoHideMenubar?._updateState) {
+      win.AutoHideMenubar._updateState();
+    } else if (bar.hasAttribute("autohide")) {
+      bar.setAttribute("inactive", "true");
+    } else {
+      bar.removeAttribute("inactive");
+    }
+    update();
+  };
+  // vor Thunderbirds PanelUI (mousedown und keypress am Knopf): bei einer Meldung am Knopf bleibt dessen Menü
+  const onEvent = event => {
+    if (btn.hasAttribute("badge-status")) {
+      return;
+    }
+    if (event.type == "mousedown" && event.button != 0) {
+      return;
+    }
+    if (event.type == "keypress" && event.key != " " && event.key != "Enter") {
+      return;
+    }
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    if (event.type != "click") {
+      toggle();
+    }
+  };
+  for (const type of ["mousedown", "keypress", "click"]) {
+    btn.addEventListener(type, onEvent, true);
+  }
+  win.__mcMenuToggle = toggle;
+  update();
+  restorers.push(() => {
+    for (const type of ["mousedown", "keypress", "click"]) {
+      btn.removeEventListener(type, onEvent, true);
+    }
+    if (tip == null) {
+      btn.removeAttribute("tooltiptext");
+    } else {
+      btn.setAttribute("tooltiptext", tip);
+    }
+    btn.removeAttribute("aria-pressed");
+    if (spaces && home[0]?.isConnected) {
+      home[0].insertBefore(btn, home[1]?.parentNode == home[0] ? home[1] : null);
+    }
+    delete win.__mcMenuToggle;
+    btn.__mcMenuToggle = false;
+  });
+}
+
 function hookMenubar(win, restorers) {
   const doc = win.document;
   const bar = doc.getElementById("mail-menubar");
@@ -4146,7 +4232,9 @@ function hookMenubar(win, restorers) {
     ["menu_FilePopup", [
       L("menu_newNewMsgCmd", "New Message"), L("calendar-new-event-menuitem", "New Event…"), L("calendar-new-task-menuitem", "New Task…"), [newList],
       L("menu_newCard", "New Contact…"), S, L("menu_close"), S, L("menu_saveAsFile", "Save As…"),
-      L("menu_saveAsTemplate", "Save as Template"), S, L("menu_import"), L("menu_export"), S,
+      // „Open“ (gespeicherte Mail, Kalenderdatei; Thunderbirds Untermenü und Befehle): stand sonst nur im App-Menü ≡,
+      // das unter Windows und Linux nur noch die Menüleiste ein- und ausblendet (hookMenuToggle)
+      L("menu_saveAsTemplate", "Save as Template"), S, L("menu_Open", "Open"), L("menu_import"), L("menu_export"), S,
       L("printMenuItem"), ...(MENUBAR_MAC ? [] : [S]), L("menu_FileQuitItem"),
     ]],
     ["menu_EditPopup", [
@@ -13297,6 +13385,11 @@ class CardEnhancer {
         hookMenubar(w, this.restorers);
       } catch (e) {
         log("menubar error", e);
+      }
+      try {
+        hookMenuToggle(w, this.restorers);
+      } catch (e) {
+        log("menu toggle error", e);
       }
       hookNewTabMenus(w.document, this.restorers);
       // Aufgaben-Hooks fragen den Kalender-Manager – erst, wenn Thunderbird

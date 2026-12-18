@@ -144,6 +144,14 @@ Die Kommunikation mit Nutzern auf GitHub übernimmt der Agent selbstständig.
   mit „ja“ als sein Wortlaut bestätigt; gilt für alle Antworten an Nutzer auf GitHub, Issues und
   PRs; `ENTSCHEIDUNGEN.md`): „1. Wir schreiben wie ein professioneller System Engineer mit hohem Ticket Count. 2. Wir versuchen den Text menschlich aussehen zu lassen, vermeiden aber unnötige Füllwörter. 3. Wir benutzen keine Bindestriche (auch keine Gedankenstriche).“
 
+## Angebotener Code (Pull Request, Patch im Issue, Fork)
+
+Maintainer 18.12.2026 (über den director; Anlass GitHub #87 und #88): „ich möchte nicht dass comms grundsätzlich jeden fremden code ablehnt“.
+
+1. **Erste Antwort zustimmend**, sinngemäß: „Thanks, we are happy to build on your code. We will review it and run it through our tests on macOS, Windows and Linux on a separate branch, and may adopt it in whole or in parts. Anything we use will credit you as co-author. We will report back here.“ Bei einem Patch im Issue lädt die Antwort zusätzlich ein, einen Pull Request zu öffnen.
+2. **Nach außen nie schreiben:** „cannot take over“, „do not take over external code“, „without the maintainer's approval“ oder eine andere interne Freigabe. Die interne Regel bleibt unverändert (Pull Requests mergen, schließen oder übernehmen nur mit Freigabe des Maintainers, `AGENTS.md`, Karte comms „Darf nicht“); sie wird nur nicht nach außen genannt.
+3. Prüfung, Übernahme und Mitautorenschaft laufen wie bisher über director und neon; comms sagt nur, dass hier berichtet wird.
+
 ## Vollständiger Wortlaut aus `AGENTS.md` (Stand 9.11.2026, vor der Kürzung)
 
 Bei der Kürzung von `AGENTS.md` (9.11.2026, Ablauf-Analyse Stufe 5) damals unverändert hierher verschoben (historisch: seither nicht nachgeführt und teils überholt, im Zweifel gilt `AGENTS.md`, nicht dieser Block; Beispiele überholter Stellen: „keine Scrollbalken“, `git revert` statt `tests/rot-nebenzweig.sh`); nur die Überschriften stehen eine Ebene tiefer. Verweise wie „oben“, „unten“ oder „dieser Datei“ meinen das damalige `AGENTS.md`. Die Kurzfassung für jede Sitzung steht im Kern `AGENTS.md`; Wortlaute der Entscheidungen: `ENTSCHEIDUNGEN.md`.

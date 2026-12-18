@@ -483,3 +483,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 18.12.2026 ca. 15:xx, über den director): „ok gruppe 3 ist dann kalender gruppe“.
 - **Inhalt** (Deutung des directors): Gruppe Kalender als dritter Vorzug, Übergabe `~/halo-nacht/uebergabe-2026-12-17.md` Punkt 1c: RAzVs (nur Rest Kontowechsel bei Server-Kalendern), RAf7E, SJIsQ, PxT-M, SkbPQ, SXG1c, RSnwM, RSn_4 (nur Soll 2–5), RIK3k; nicht die Klammer RSocc und nicht QIbAk; GwfbQ nur, wenn es aus der 1b-Mitfahrt herausfliegt. Start, wenn Gruppe 1b im gemeinsamen Testlauf ist; der designer prüft vorher, ob jedes Soll baufertig ist; Abnahme des designers.
+
+## 18.12.2026: Angebotener Code wird zustimmend beantwortet
+
+- **Wortlaut** (Maintainer 18.12.2026 ca. 19:xx, über den director): „ich möchte nicht dass comms grundsätzlich jeden fremden code ablehnt“; zur Ausnahme von der Betriebs-Pause: „Ja weil es aktiv unseren betrieb stört“.
+- **Inhalt** (Deutung des directors): `docs/github-komm.md` Abschnitt „Angebotener Code (Pull Request, Patch im Issue, Fork)“: erste Antwort zustimmend, nach außen keine interne Freigabe nennen; interne Regel (mergen, schließen, übernehmen nur mit Freigabe des Maintainers) unverändert. Anlass GitHub #87 und #88.

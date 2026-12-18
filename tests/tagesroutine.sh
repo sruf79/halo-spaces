@@ -1352,7 +1352,7 @@ om_versuch() {
     nichts_passend) OM_NAECHSTER=$(( j - j % 3600 + 3600 )); om_bericht "Runde $N: nichts passend ohne Mac, nächster Versuch $(date -r $OM_NAECHSTER +%H:%M)" ;;
     fehler) (( SR_FEHLER_FOLGE >= 2 )) && { OM_NAECHSTER=$(( j - j % 3600 + 3600 )); SR_FEHLER_FOLGE=0 }
       om_bericht "Runde $N: Kandidatenliste unvollständig ($SR_FEHLT)" ;;
-    *) ZURUECK=$((ZURUECK + 1)) ;;
+    *) ZURUECK=$((ZURUECK + 1)); OM_NAECHSTER=$(( j - j % 3600 + 3600 )); om_bericht "Runde $N: zurück ohne Mac, nächster Versuch $(date -r $OM_NAECHSTER +%H:%M)" ;;
   esac
   (( SR_RC == 9 )) && return 9
   return 0

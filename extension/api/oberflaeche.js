@@ -692,12 +692,11 @@ class EnhancerOberflaeche {
     const body = d.getElementById("messengerBody");
     const title = d.getElementById("titlebar");
     const row = d.getElementById("unifiedToolbarContainer");
-    // Mac: Platz für die Ampel (--mc-tl-reserve) wechselt von 12 auf 84 px, sobald die Bereiche-Leiste weg ist –
-    // mitführen, sonst springt der Seitenleisten-Knopf am Ende um 72 px
-    const followReserve = w.matchMedia("(-moz-platform: macos)").matches;
+    // Platz für die Ampel (Mac) bzw. ≡ (Windows, Linux) (--mc-tl-reserve) wechselt von 12 auf 84 px, sobald die
+    // Bereiche-Leiste weg ist – mitführen, sonst springt der Seitenleisten-Knopf am Ende um 72 px
     const set = v => {
       const px = `${v}px`;
-      if (followReserve && row) {
+      if (row) {
         row.style.setProperty("--mc-tl-reserve", `${Math.round(12 + 72 * (1 - v / FULL))}px`);
         // ebenso der Platz der Ampel-Fläche im Fluss der Zeile (84 → 0 px, userChrome.css --mc-tl-flow)
         row.style.setProperty("--mc-tl-flow", `${Math.round(84 * (1 - v / FULL))}px`);

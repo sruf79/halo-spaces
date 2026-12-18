@@ -2036,6 +2036,10 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
    (mindestens 48 px), die Karte wächst nur nach unten; Kacheln mit Haarlinie
    auf getönter Fläche, 8 px Abstand, Auswahl als Rahmen statt Fläche */
 /* (oben 4 px: die erste Karte beginnt auf Höhe der Knöpfe über der Aufgabe) */
+:root[mc-task-list]:not([mc-task-board]) :is(#calendar-task-box, #calendar-task-box > vbox:has(> #mcTaskCards), #calendarTabPanel, #calendarContent, #calendarDisplayBox, tabpanelcontainer, #tabmail-tabbox, #tabmail, #tabmail-container, #messengerBody) {
+  min-height: 0;
+}
+
 :root[mc-task-list]:not([mc-task-board]) #mcTaskCards {
   padding: 4px 0;
   background: var(--mt-table-stripe);

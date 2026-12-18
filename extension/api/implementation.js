@@ -1721,7 +1721,7 @@ function hookLooseTabs(w, restorers = null) {
   };
   // nur Inhalts-Tabs: Termin im Tab, Suchergebnisse usw. könnten
   // ungespeicherte Eingaben bzw. eine laufende Suche halten
-  const loose = tab => tab?.mode?.name == "contentTab" && !tab.__mcFifth && !tab.__mcByAddon && tm.tabInfo.includes(tab)
+  const loose = tab => tab?.mode?.name == "contentTab" && !tab.__mcFifth && !tab.__mcFifthChild && !tab.__mcByAddon && tm.tabInfo.includes(tab)
     && !w.gSpacesToolbar.spaces.some(space => space.tabInSpace(tab))
     && !FifthSpace.isTarget(w, FifthSpace.target(w), tab);
   // Webseite ins eigene Fenster (lädt dort neu) und den Tab schließen; die
@@ -2417,13 +2417,18 @@ function hookFindbarDone(doc) {
 // Elementen steigen nicht auf, darum im Einfangen am Dokument; das Attribut
 // sitzt am gescrollten Element selbst (Liste, Unterhaltung, Kontaktliste).
 function hookScrollEdge(doc, selector) {
-  if (!doc || doc.__mcScrollEdge) {
+  if (!doc) {
     return;
   }
-  doc.__mcScrollEdge = true;
+  // mehrere Aufrufe (Mailliste, Aufgaben) sammeln ihre Auswahl an einem Lauscher
+  if (doc.__mcScrollEdge) {
+    doc.__mcScrollEdge.push(selector);
+    return;
+  }
+  const selectors = doc.__mcScrollEdge = [selector];
   doc.addEventListener("scroll", event => {
     const el = event.target;
-    if (el?.nodeType == 1 && el.matches(selector)) {
+    if (el?.nodeType == 1 && selectors.some(sel => el.matches(sel))) {
       const on = el.scrollTop > 0;
       if (on && !el.hasAttribute("data-mc-scrolled")) {
         // ein Innenabstand oben schiebt den klebenden Rand von der Kante weg
@@ -6291,6 +6296,8 @@ function hookTaskCards(win, restorers) {
   if (!tree || !box || doc.getElementById("mcTaskCards")) {
     return;
   }
+  // Glasrand der Kanban-Spalten: gescrollt markieren (Aufgaben liegen im Hauptfenster)
+  hookScrollEdge(doc, ".mc-tb-cards, #mcTaskCards");
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
   const X = "http://www.w3.org/1999/xhtml";
   const el = (tag, cls, text) => {
@@ -11637,7 +11644,7 @@ class CardEnhancer {
             hookEditLayout(cw);
             hookBooksHeader(cw, winRestorers);
             hookSplitterReset(cw.document);
-            hookScrollEdge(cw.document, "#cards, #detailsPane");
+            hookScrollEdge(cw.document, "#cards, .contact-details-scroll");
           } catch (e) {
             log("avatar fix error", e);
           }

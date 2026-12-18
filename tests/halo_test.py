@@ -6329,6 +6329,22 @@ def compose_checks(m, results):
                 return out; });"""))
         return rcpt
 
+    def compose_text_edge():
+        # Mailtext beginnt auf der Kante der Beschriftungen (20 px), Empfänger-Kärtchen ohne grauen Zusatzpunkt (Board RyhxA);
+        # die Adresse steht nicht im Adressbuch, Thunderbird blendet den Punkt dann sonst ein
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          return await withCompose({}, async (cw, cd) => {
+            const ed = cw.GetCurrentEditorElement().contentDocument, p = ed.querySelector("p");
+            const rg = ed.createRange(); rg.selectNodeContents(p); const textLeft = rg.getClientRects()[0].left;
+            const edLeft = cw.GetCurrentEditorElement().getBoundingClientRect().left;
+            const lab = cd.getElementById("toAddrLabel").getBoundingClientRect().left;
+            const ind = cd.querySelector("#toAddrContainer mail-address-pill .pill-indicator");
+            return { text: Math.round((edLeft + textLeft) * 10) / 10, lab: Math.round(lab * 10) / 10,
+                     ind: ind ? { shown: vis(ind), hidden: ind.hidden } : null }; });""")
+        ok = abs(res["text"] - 20) <= 1 and abs(res["text"] - res["lab"]) <= 1 and (res["ind"] is None or not res["ind"]["shown"])
+        return ok, f"{res}"
+    check("Verfassen: Mailtext beginnt auf der Kante der Beschriftungen (20 px), Empfänger-Kärtchen ohne Zusatzpunkt", compose_text_edge, results)
+
     def labels():
         r = recipients()
         # Windows (Segoe UI): die zweizeilige An-Zeile liegt dort bis 3 px anders als Cc/Bcc – zulassen
@@ -22949,6 +22965,40 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Glasrand mit Schattenkante beim Scrollen unter Symbolleiste und festen Köpfen (Mailliste, einzelne Mail unter dem Mailkopf, Unterhaltung, Kontaktliste): gescrollt Kante, kurzer Schatten und weich ausgeblendeter Inhalt, ganz oben nichts, ohne Sprung", scroll_glass_edge, results)
 
+    def contact_details_glass_edge():
+        # Glasrand mit Schattenkante in den Kontaktdetails: der Scrollbereich ist .contact-details-scroll (nicht #detailsPane);
+        # gescrollt 26 px weichgezeichnet, ganz oben nichts, Lage des Kopfs ohne Sprung
+        res = m.js(r"""
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          let card = book.childCards.find(c => c.displayName == "Halo Rand Kontakt");
+          if (!card) { card = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard); card.displayName = "Halo Rand Kontakt"; card.primaryEmail = "halorand@example.invalid"; card = book.addCard(card); }
+          const tab = tm.openTab("addressBookTab", {}); const out = {};
+          try {
+            const t0 = Date.now(); let cw;
+            while (Date.now() - t0 < 8000 && !((cw = tab.browser?.contentWindow) && cw.cardsPane?.cardsList?.view?.rowCount > 0 && cw.detailsPane)) await ruhig(100);
+            const list = cw.cardsPane.cardsList, row = () => { for (let k = 0; k < list.view.rowCount; k++) if (list.view.getCardFromRow(k).displayName == "Halo Rand Kontakt") return k; return -1; };
+            list.selectedIndex = row(); await ruhig(1200);
+            const doc = cw.document, sc = doc.querySelector(".contact-details-scroll");
+            const sp = doc.createElement("div"); sp.style.height = "1500px"; sp.id = "haloSpacer"; sc.appendChild(sp); await ruhig(300);
+            const st = () => { const cs = cw.getComputedStyle(sc, "::before"); return { vis: cs.visibility, h: cs.height, blur: cs.backdropFilter, pos: cs.position }; };
+            const head = () => Math.round(doc.getElementById("viewContactPhoto").getBoundingClientRect().top);
+            out.canScroll = sc.scrollHeight > sc.clientHeight + 40;
+            sc.scrollTop = 0; await ruhig(300);
+            out.top = { s: st(), scrolled: sc.hasAttribute("data-mc-scrolled"), y: head() };
+            sc.scrollTop = 40; await ruhig(400);
+            out.down = { s: st(), scrolled: sc.hasAttribute("data-mc-scrolled") };
+            sc.scrollTop = 0; await ruhig(400);
+            out.back = { scrolled: sc.hasAttribute("data-mc-scrolled"), y: head() };
+            sp.remove();
+          } finally { tm.closeTab(tab); }
+          return out;""")
+        t, dn, bk = res.get("top") or {}, res.get("down") or {}, res.get("back") or {}
+        ok = (res.get("canScroll") and not t.get("scrolled") and t["s"]["vis"] == "hidden"
+              and dn.get("scrolled") and dn["s"]["vis"] == "visible" and dn["s"]["h"] == "26px" and dn["s"]["blur"] != "none" and dn["s"]["pos"] == "sticky"
+              and not bk.get("scrolled") and bk["y"] == t["y"])
+        return ok, f"{res}"
+    check("Kontaktdetails: Glasrand mit Schattenkante nur gescrollt (26 px, weichgezeichnet), ganz oben nichts, kein Sprung", contact_details_glass_edge, results)
+
     def scroll_edge_no_flicker():
         # Scrollleiste flackert nicht beim Ziehen ganz nach oben (Board RIYv8, Maintainer 13./14.12.2026: „die scrollleisten
         # von sowohl dem mail-content als auch von der cardview-ansicht flackern wenn man mit dem cursor die scrollbar ganz
@@ -27757,6 +27807,87 @@ Neu
               and bk.get("cols") == 0 and bk.get("cards", 0) >= 2 and not bk.get("board"))
         return ok, f"{res}"
     check("Aufgaben: Kanban-Ansicht über „…“, drei Spalten nach Fortschritt (Not Started, In Progress, Completed) mit Anzahl, ohne Detailspalte, Klick wählt, Doppelklick öffnet, Ziehen in eine Spalte setzt 0/50/100 %", task_board, results)
+
+    def task_board_glass_edge():
+        # Glasrand mit Schattenkante in den Spalten der Kanban-Ansicht: nur die gescrollte Spalte zeigt ihn
+        # (26 px, weichgezeichnet), ganz oben und in der Nachbarspalte nichts, Lage der ersten Karte ohne Sprung
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const saved = [];
+          for (let i = 1; i <= 14; i++) { const t = new CalTodo(); t.title = "Halo Rand " + i; t.calendar = c; saved.push(await c.addItem(t)); }
+          const out = {};
+          try {
+            tm.openTab("tasks", {}); await ruhig(1200);
+            Services.prefs.setCharPref("extensions.mailcards.taskView", "board");
+            const list = d.getElementById("mcTaskCards");
+            await bis(() => list.querySelectorAll(".mc-tb-col").length == 3 && list.querySelectorAll(".mc-tb-cards .mc-tc[data-index]").length >= 14, "Karten", 6000).catch(() => {});
+            await ruhig(400);
+            const [a, b] = [...list.querySelectorAll(".mc-tb-cards")];
+            const st = el => { const cs = w.getComputedStyle(el, "::before"); return { vis: cs.visibility, h: cs.height, blur: cs.backdropFilter, pos: cs.position }; };
+            const first = el => Math.round(el.querySelector(".mc-tc").getBoundingClientRect().top);
+            out.canScroll = a.scrollHeight > a.clientHeight + 40;
+            a.scrollTop = 0; await ruhig(200);
+            out.top = { a: st(a), scrolled: a.hasAttribute("data-mc-scrolled"), y: first(a) };
+            a.scrollTop = 40; await bis(() => a.hasAttribute("data-mc-scrolled"), "gescrollt", 2000).catch(() => {});
+            await ruhig(200);
+            out.down = { a: st(a), b: st(b), scrolled: a.hasAttribute("data-mc-scrolled"), nb: b.hasAttribute("data-mc-scrolled") };
+            a.scrollTop = 0; await ruhig(300);
+            out.back = { scrolled: a.hasAttribute("data-mc-scrolled"), y: first(a) };
+          } finally {
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            if (typeof w.taskViewUpdate == "function") w.taskViewUpdate("throughcurrent");
+            for (const s of saved) { try { await c.deleteItem(s); } catch {} }
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        t, dn, bk = res.get("top") or {}, res.get("down") or {}, res.get("back") or {}
+        ok = (res.get("canScroll") and not t.get("scrolled") and t["a"]["vis"] == "hidden"
+              and dn.get("scrolled") and dn["a"]["vis"] == "visible" and dn["a"]["h"] == "26px" and dn["a"]["blur"] != "none"
+              and dn["a"]["pos"] == "sticky"
+              and not dn.get("nb") and dn["b"]["vis"] == "hidden"
+              and not bk.get("scrolled") and bk["y"] == t["y"])
+        return ok, f"{res}"
+    check("Aufgaben: Kanban-Spalten mit Glasrand und Schattenkante – nur die gescrollte Spalte (26 px, weichgezeichnet), ganz oben und Nachbarspalte nichts, kein Sprung", task_board_glass_edge, results)
+
+    def task_list_glass_edge():
+        # Glasrand mit Schattenkante in der Kartenliste der Aufgaben: nur gescrollt (26 px, weichgezeichnet),
+        # ganz oben nichts, Lage der ersten Karte ohne Sprung
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const saved = [];
+          for (let i = 1; i <= 20; i++) { const t = new CalTodo(); t.title = "Halo Liste " + i; t.calendar = c; saved.push(await c.addItem(t)); }
+          const out = {};
+          try {
+            tm.openTab("tasks", {}); await ruhig(1200);
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            const list = d.getElementById("mcTaskCards");
+            await bis(() => list.querySelectorAll(".mc-tc[data-index]").length >= 20, "Karten", 6000).catch(() => {});
+            await ruhig(400);
+            const st = () => { const cs = w.getComputedStyle(list, "::before"); return { vis: cs.visibility, h: cs.height, blur: cs.backdropFilter, pos: cs.position }; };
+            const first = () => Math.round(list.querySelector(".mc-tc").getBoundingClientRect().top);
+            out.canScroll = list.scrollHeight > list.clientHeight + 40;
+            list.scrollTop = 0; await ruhig(200);
+            out.top = { s: st(), scrolled: list.hasAttribute("data-mc-scrolled"), y: first() };
+            list.scrollTop = 40; await bis(() => list.hasAttribute("data-mc-scrolled"), "gescrollt", 2000).catch(() => {});
+            await ruhig(200);
+            out.down = { s: st(), scrolled: list.hasAttribute("data-mc-scrolled") };
+            list.scrollTop = 0; await ruhig(300);
+            out.back = { scrolled: list.hasAttribute("data-mc-scrolled"), y: first() };
+          } finally {
+            for (const s of saved) { try { await c.deleteItem(s); } catch {} }
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        t, dn, bk = res.get("top") or {}, res.get("down") or {}, res.get("back") or {}
+        ok = (res.get("canScroll") and not t.get("scrolled") and t["s"]["vis"] == "hidden"
+              and dn.get("scrolled") and dn["s"]["vis"] == "visible" and dn["s"]["h"] == "26px" and dn["s"]["blur"] != "none"
+              and dn["s"]["pos"] == "sticky" and not bk.get("scrolled") and bk["y"] == t["y"])
+        return ok, f"{res}"
+    check("Aufgaben: Kartenliste mit Glasrand und Schattenkante – nur gescrollt (26 px, weichgezeichnet), ganz oben nichts, kein Sprung", task_list_glass_edge, results)
 
     def task_board_completed():
         # Rückschritt: mit der Standardliste „Open“ (eigener Filter mcTasks-all, nur offene) blieb die Spalte
@@ -33506,6 +33637,63 @@ Neu
             and look[4] == "none" and look[5] in ("rgba(0, 0, 0, 0)", "transparent")
         return ok, f"{res}"
     check("Bereichsleiste: Webseite als fünfter Bereich – Zurück/Vor und Adresse oben in der Toolbar-Zeile, Seite direkt darunter, Adressfeld nur Anzeige (kein Fokus per Klick oder Tabulator), Name zentriert ohne Rahmen", fifth_space_web_bar, results)
+
+    def fifth_space_web_popup():
+        # Webseite als fünfter Bereich: window.open und ein Link mit target=_blank gehen an den Standardbrowser
+        # (openLinkExternally), in Thunderbird bleibt kein zusätzlicher Tab und kein Fenster zurück
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                if self.path.startswith("/ziel"):
+                    self.wfile.write(b"<!doctype html><title>Ziel</title><p>Ziel")
+                    return
+                self.wfile.write(b'<!doctype html><meta charset="utf-8"><title>Halo Popup</title><style>body{margin:0}'
+                                 b'a,button{display:block;width:100%;height:200px;font-size:30px}</style>'
+                                 b'<button onclick="window.open(\'/ziel-open\')">open</button>'
+                                 b'<a href="/ziel-blank" target="_blank">blank</a>')
+
+            def log_message(self, *a):
+                pass
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        P = "extensions.mailcards.fifthSpace"
+        try:
+            res = m.js(r"""
+              w.resizeTo(1500, 900); await toMail(); await ruhig(400);
+              w.__mcExt = []; w.__mcExtOrig = w.openLinkExternally; w.openLinkExternally = u => { w.__mcExt.push(u); };
+              Services.prefs.setStringPref("extensions.mailcards.fifthSpaceUrl", "http://127.0.0.1:%d/");
+              Services.prefs.setStringPref("%s", "web"); await ruhig(500);
+              d.getElementById("chatButton").click();
+              const wt = await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1") && tm.currentTabInfo, "Webseiten-Tab", 8000);
+              await until(() => wt.browser?.contentTitle == "Halo Popup", 6000); await ruhig(600);
+              const br = wt.browser.getBoundingClientRect();
+              return { x: Math.round(br.left + 100), y1: Math.round(br.top + 100), y2: Math.round(br.top + 300) };""" % (web.server_port, P))
+            for y in (res["y1"], res["y2"]):
+                m.pointer([{"type": "pointerMove", "duration": 0, "x": res["x"], "y": y, "origin": "viewport"},
+                           {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+                m.js("await ruhig(1500); return true;")
+            res.update(m.js(r"""
+              await ruhig(1000);
+              return { ext: w.__mcExt, tabs: tm.tabInfo.length, popups: [...Services.wm.getEnumerator("mail:extensionPopup")].length,
+                       cur: tm.currentTabInfo.browser?.currentURI?.spec };"""))
+        finally:
+            m.js(r"""
+              if (w.__mcExtOrig) { w.openLinkExternally = w.__mcExtOrig; } else { delete w.openLinkExternally; }
+              for (const p of [...Services.wm.getEnumerator("mail:extensionPopup")]) p.close();
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              for (const p of ["%s", "extensions.mailcards.fifthSpaceUrl"]) Services.prefs.clearUserPref(p);
+              await toMail(); return true;""" % P)
+            web.shutdown()
+        ext = res.get("ext") or []
+        ok = (len(ext) == 2 and any("/ziel-open" in u for u in ext) and any("/ziel-blank" in u for u in ext)
+              and res.get("tabs") == 2 and res.get("popups") == 0)
+        return ok, f"{res}"
+    check("Bereichsleiste: Webseite als fünfter Bereich – window.open und target=_blank gehen an den Standardbrowser, kein zusätzlicher Tab oder Fenster", fifth_space_web_popup, results)
 
     def fifth_space_web_color():
         # Webseite als fünfter Bereich: die Leiste über der Seite nimmt die Farbe am oberen Rand der Seite an (blau → weiße

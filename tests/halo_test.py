@@ -33734,7 +33734,7 @@ Neu
             await shoot(ww, "openpgp-erzeugen");
             ww.close(); await ruhig(400);
           }
-          return out;""" % ("\"" + shots + "\"" if shots else "\"\""))
+          return out;""" % json.dumps(shots))
         def page_ok(p, title=True, gap=200, align=True):
             # Überschrift 22 px fett links; Hilfetext grau 13 px; Beschriftungen ohne Doppelpunkt (grau, rechtsbündig, 13 px);
             # Felder 30 px mit 7 px; Hauptknopf rechts; höchstens `gap` px frei über den Knöpfen (niedrigere Seiten haben mehr Luft,

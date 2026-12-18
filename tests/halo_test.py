@@ -7192,6 +7192,46 @@ def compose_checks(m, results):
           "Kapseln 38 px plastisch (einzeln 63 px, geteilt 85 px), unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Kante; "
           "„Aa“ und Signieren eingeschaltet unverändert, Schloss nur offen/zu in gleicher Farbe", compose_family, results)
 
+    def compose_icon_size():
+        # Symbole der Verfassen-Leiste so groß wie in der Mail-Symbolleiste (Maintainer 3.12.2026: „im vergleich zu den
+        # icons in den toolbar buttons wirken die icons in der toolbar des verfassen fensters viel zu klein und passen
+        # nicht“; vorher 16 statt 22 px). Gemessen, was das Auge sieht: je Symbol die gemalte Glyphe (Bild Maßstab 4
+        # gegen dasselbe Bild mit unsichtbarem Symbol), größere Ausdehnung aus Höhe und Breite. Mittelwert (Median) der
+        # Verfassen-Leiste höchstens 1 px vom Median der Mail-Symbolleiste; kein Verfassen-Symbol über 3 px kleiner
+        # (schmale Symbole wie die Klammer folgen der sichtbaren Höhe, nicht nur dem Kästchen)
+        glyph_js = KREIS_JS + r"""
+          const glyphe = async (win, el) => { const s = el.getBoundingClientRect();
+            const R = { left: s.left - 3, top: s.top - 3, width: s.width + 6, height: s.height + 6 };
+            const wu = win.windowUtils, ruhe = await kreisBild(win, R);
+            wu.loadSheetUsingURIString(kreisCss, wu.AUTHOR_SHEET); await ruhig(200);
+            let leer; try { leer = await kreisBild(win, R); } finally { wu.removeSheetUsingURIString(kreisCss, wu.AUTHOR_SHEET); await ruhig(200); }
+            let y0 = 1e9, y1 = -1, x0 = 1e9, x1 = -1;
+            for (let y = 0; y < ruhe.h; y++) for (let x = 0; x < ruhe.w; x++) if (kreisDiff(ruhe, leer, x, y) >= 60) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+            if (y1 < 0) return null; const r2 = v => Math.round(v * 100) / 100;
+            return { h: r2((y1 + 1 - y0) / kreisK), b: r2((x1 + 1 - x0) / kreisK), box: Math.round(s.height) }; };"""
+        res = m.js(glyph_js + r"""
+          const out = {}, vis = el => !!el && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
+          await toMail();
+          for (const li of d.querySelectorAll('#unifiedToolbarContent > li:not([item-id="search-bar"])')) {
+            const ic = li.querySelector("button .button-icon"); if (!vis(li) || !ic || !ic.getBoundingClientRect().width) continue;
+            const g = await glyphe(w, ic); if (g) out[li.getAttribute("item-id")] = g; }
+          return out;""")
+        res2 = m.js(COMPOSE_CHECK_JS + glyph_js + r"""
+          return await withCompose({}, async (cw, cd) => { const out = {};
+            for (const b of cd.querySelectorAll("#composeToolbar2 > toolbarbutton")) {
+              if (!vis(b) || ["button-send", "mcSendLater", "mcFormatToggle", "mcComposeMenu", "mcComposeOverflow"].includes(b.id)) continue;
+              const ic = (b.querySelector(":scope > .toolbarbutton-menubutton-button") || b).querySelector(".toolbarbutton-icon");
+              if (!vis(ic)) continue; const g = await glyphe(cw, ic); if (g) out[b.id] = g; }
+            return out; });""")
+        groesse = lambda v: max(v["h"], v["b"])
+        median = lambda xs: sorted(xs)[len(xs) // 2] if xs else None
+        mail = median([groesse(v) for v in (res or {}).values()])
+        verf = median([groesse(v) for v in (res2 or {}).values()])
+        klein = min([groesse(v) for v in (res2 or {}).values()], default=None)
+        ok = (mail is not None and verf is not None and len(res2) >= 3 and abs(verf - mail) <= 1 and klein >= mail - 3)
+        return ok, f"median mail={mail} verfassen={verf} kleinstes={klein} mail={res} verfassen={res2}"
+    check("Verfassen: Symbole in den Kapseln so groß wie in der Mail-Symbolleiste (sichtbare Glyphe, Median ±1 px, keines über 3 px kleiner)", compose_icon_size, results)
+
 
 DIALOG_READING_JS = READING_JS + r"""
   const { setTimeout: modT } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");

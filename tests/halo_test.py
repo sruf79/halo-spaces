@@ -6739,6 +6739,24 @@ def compose_checks(m, results):
             const cd = cw.document;
             await ruhig(300);
             out.normal = lage(cw, cd); await bild(cw, "normal");
+            // mit Menüleiste (Notiz des designers 18.12.2026): Fensterknöpfe ganz oben rechts in der Menüleistenzeile, so hoch
+            // wie sie; die Kapselzeile darunter ohne Knöpfe, nur um die Höhe der Menüleiste gerückt, Senden 8 px vor dem Rand;
+            // die leere Stelle der Menüleistenzeile zieht das Fenster, die Menüs nicht
+            const mb = cd.getElementById("compose-toolbar-menubar2"), mbAn = () => !mb.hasAttribute("autohide") && mb.getBoundingClientRect().height > 10;
+            Services.prefs.setBoolPref("extensions.mailcards.composeMenubar", true);
+            try {
+              await till(mbAn, 3000); await ruhig(400);
+              const r = mb.getBoundingClientRect(), mbItems = cd.getElementById("menubar-items").getBoundingClientRect();
+              const box = cd.getElementById("mcComposeWinButtons").getBoundingClientRect(), x = (mbItems.right + box.left) / 2, leer = cd.elementFromPoint(x, r.top + r.height / 2);
+              const datei = cd.querySelector("#mail-menubar > menu");
+              out.menue = { ...lage(cw, cd), mbTop: r1(r.top), mbH: r1(r.height), leerMb: { x: r1(x), el: leer ? (leer.id || leer.localName) : null, drag: leer ? drag(leer) : null },
+                menuDrag: datei ? drag(datei) : null };
+              await bild(cw, "menueleiste");
+            } finally {
+              Services.prefs.clearUserPref("extensions.mailcards.composeMenubar");
+            }
+            await till(() => !mbAn(), 3000); await ruhig(400);
+            out.ohneWieder = lage(cw, cd);
             // schmal: Kapseln von hinten ganz ausgeblendet, » mit ihren Aktionen, nichts unter Senden oder abgeschnitten
             cw.resizeTo(560, 760); await till(() => cw.innerWidth == 560 || cw.outerWidth == 560, 3000); await ruhig(900);
             { const tb = cd.getElementById("composeToolbar2"), more = cd.getElementById("mcComposeOverflow"), sr = cd.getElementById("button-send").getBoundingClientRect();
@@ -6796,6 +6814,23 @@ def compose_checks(m, results):
                 bad.append(f"{name}: Kapselzeile keine Ziehfläche bzw. Kapseln ziehen")
         v, mx, z = (res.get(k) or {} for k in ("normal", "max", "zurueck"))
         zeile(v, "normal", ["min", "max", "close"])
+        mn, ow = res.get("menue") or {}, res.get("ohneWieder") or {}
+        ks = mn.get("knoepfe") or []
+        if [k.get("k") for k in ks] != ["min", "max", "close"]:
+            bad.append(f"mit Menüleiste: Knöpfe {[k.get('k') for k in ks]}")
+        elif not (mn.get("mbTop", 9) <= 0.5 and mn.get("mbH", 0) >= 18 and abs(ks[-1]["r"] - mn.get("w", 0)) <= 0.5
+                  and all(abs(k["top"] - mn["mbTop"]) <= 0.5 and abs(k["h"] - mn["mbH"]) <= 0.5 and k["w"] == 46 and k["icon"] == 10 and k["hit"]
+                          and k["drag"] == "no-drag" for k in ks)):
+            bad.append("mit Menüleiste: Fensterknöpfe nicht ganz oben rechts in der Menüleistenzeile (46 px, so hoch wie sie, anklickbar)")
+        if not (abs(mn.get("tbTop", 0) - mn.get("mbTop", 0) - mn.get("mbH", 0)) <= 0.5 and abs((mn.get("capMid") or 0) - (v.get("capMid") or 0) - mn.get("mbH", 0)) <= 0.5
+                and abs((mn.get("capL") or 0) - (v.get("capL") or -9)) <= 1 and mn.get("menuR") == v.get("menuR")):
+            bad.append("mit Menüleiste: Kapselzeile nicht nur um die Höhe der Menüleiste gerückt")
+        if not (abs(mn.get("w", 0) - mn.get("sendRight", 0) - 8) <= 0.5 and abs(mn.get("sendMid", 0) - (mn.get("capMid") or -9)) <= 0.5):
+            bad.append("mit Menüleiste: Senden-Gruppe nicht 8 px vor dem rechten Rand auf der Linie der Kapseln")
+        if not ((mn.get("leerMb") or {}).get("drag") == "drag" and mn.get("menuDrag") == "no-drag" and (mn.get("leer") or {}).get("drag") == "drag"):
+            bad.append("mit Menüleiste: leere Stelle der Menüleisten- bzw. Kapselzeile zieht nicht oder Menüs ziehen")
+        if not (ow.get("capMid") == v.get("capMid") and ow.get("sendRight") == v.get("sendRight") and [k.get("top") for k in ow.get("knoepfe") or []] == [k.get("top") for k in v.get("knoepfe") or []]):
+            bad.append("Menüleiste wieder aus: Kapselzeile und Fensterknöpfe nicht wie vorher")
         zeile(mx, "maximiert", ["min", "restore", "close"])
         zeile(z, "wiederhergestellt", ["min", "max", "close"])
         if not (v.get("rand", 99) <= 12):
@@ -6816,7 +6851,126 @@ def compose_checks(m, results):
             bad.append("Schließen wirkt nicht")
         return not bad, ("; ".join(bad) + " – " if bad else "") + f"{res}"
     check("Verfassen (Windows): keine Titelleiste des Systems, Kapselzeile oben als Ziehfläche, rechts Senden und eigene Fensterknöpfe "
-          "(minimieren, maximieren, wiederherstellen, schließen wirken); macOS und Linux ohne", compose_win_titlebar, results)
+          "(minimieren, maximieren, wiederherstellen, schließen wirken), mit Menüleiste ganz oben rechts in deren Zeile; macOS und Linux ohne",
+          compose_win_titlebar, results)
+
+    def compose_win_ziehen():
+        # Windows (Notiz des designers 18.12.2026 zu Sqn_E): jede leere Stelle der obersten Zeile zieht das Fenster (ohne
+        # Menüleiste die Kapselzeile, mit Menüleiste die Menüleistenzeile), Doppelklick darauf maximiert bzw. stellt wieder
+        # her wie bei einer Titelleiste; Kapseln ziehen nicht. Mit echter Maus des Systems (SetCursorPos, mouse_event), denn
+        # Marionette-Ereignisse erreichen die Ziehfläche des Systems nicht; neue Lage des Fensters gemessen
+        if sys.platform != "win32":
+            return True, f"{sys.platform}: nur unter Windows (eigene Ziehfläche nur dort)"
+        import ctypes
+        u32 = ctypes.windll.user32
+        try:
+            u32.SetProcessDPIAware()
+        except Exception:
+            pass
+        def maus(punkt, ziel=None, doppelt=False):
+            x, y = punkt
+            u32.SetCursorPos(int(x), int(y))
+            time.sleep(0.15)  # feste Pause: das System braucht die Bewegung vor dem Drücken (kein Zustand zum Abfragen)
+            if doppelt:
+                for _ in range(2):
+                    u32.mouse_event(0x0002, 0, 0, 0, 0)
+                    u32.mouse_event(0x0004, 0, 0, 0, 0)
+                    time.sleep(0.06)  # feste Pause: innerhalb der Doppelklickzeit des Systems
+                return
+            u32.mouse_event(0x0002, 0, 0, 0, 0)
+            time.sleep(0.1)  # feste Pause: Drücken vor dem Ziehen
+            if ziel:
+                for i in range(1, 13):
+                    u32.SetCursorPos(int(x + (ziel[0] - x) * i / 12), int(y + (ziel[1] - y) * i / 12))
+                    time.sleep(0.03)  # feste Pause: Schritte der Bewegung wie von Hand
+            time.sleep(0.1)  # feste Pause: Loslassen nach dem Ziehen
+            u32.mouse_event(0x0004, 0, 0, 0, 0)
+        # Fenster öffnen bzw. Lage, Zustand und Punkte (Bildschirm, Bildpunkte des Systems) lesen
+        js = COMPOSE_CHECK_JS + r"""
+          const ART = %s;
+          if (ART == "auf") { const cw = await compose({}); w.__mcZiehCw = cw; cw.moveTo(80, 60); await till(() => cw.screenX == 80, 2000);
+            cw.focus(); await ruhig(500); }
+          const cw = w.__mcZiehCw, cd = cw?.document;
+          if (!cw || cw.closed) return { fehlt: true };
+          if (ART == "zu") { await closeCompose(cw); delete w.__mcZiehCw; return { zu: true }; }
+          if (ART == "menue-an" || ART == "menue-aus") {
+            if (ART == "menue-an") Services.prefs.setBoolPref("extensions.mailcards.composeMenubar", true); else Services.prefs.clearUserPref("extensions.mailcards.composeMenubar");
+            const mb = cd.getElementById("compose-toolbar-menubar2");
+            await till(() => (ART == "menue-an") == (!mb.hasAttribute("autohide") && mb.getBoundingClientRect().height > 10), 3000); }
+          if (ART.startsWith("max")) await till(() => cd.documentElement.getAttribute("sizemode") == (ART == "max" ? "maximized" : "normal"), 3000);
+          cw.focus(); await ruhig(400);
+          const dpr = cw.devicePixelRatio, sx = x => Math.round((cw.mozInnerScreenX + x) * dpr), sy = y => Math.round((cw.mozInnerScreenY + y) * dpr);
+          const mb = cd.getElementById("compose-toolbar-menubar2");
+          const menu = cd.getElementById("mcComposeMenu").getBoundingClientRect(), aa = cd.getElementById("mcFormatToggle").getBoundingClientRect();
+          const box = cd.getElementById("mcComposeWinButtons").getBoundingClientRect(), mr = mb.getBoundingClientRect(), mbItems = cd.getElementById("menubar-items").getBoundingClientRect();
+          const cy = aa.top + aa.height / 2;
+          const mbAn = !mb.hasAttribute("autohide") && mr.height > 10;
+          return { x: cw.screenX, y: cw.screenY, w: cw.outerWidth, sizemode: cd.documentElement.getAttribute("sizemode"), dpr, mbAn,
+            fmt: cd.getElementById("FormatToolbar")?.checkVisibility() ?? null,
+            leer: [sx((menu.right + aa.left) / 2), sy(cy)], kapsel: [sx(aa.left + aa.width / 2), sy(cy)],
+            leerMb: mbAn ? [sx((mbItems.right + box.left) / 2), sy(mr.top + mr.height / 2)] : null };""" 
+        lies = lambda art: m.js(js % json.dumps(art)) or {}
+        out, bad = {}, []
+        try:
+            a = lies("auf")
+            if a.get("fehlt"):
+                return False, f"Verfassen-Fenster nicht offen ({a})"
+            out["vorher"] = a
+            # Ziehen an der leeren Stelle der Kapselzeile (zwischen ≡ und „Aa“)
+            dx, dy = round(150 * a["dpr"]), round(90 * a["dpr"])
+            maus(a["leer"], (a["leer"][0] + dx, a["leer"][1] + dy))
+            b = lies("lage")
+            out["gezogen"] = {k: b.get(k) for k in ("x", "y", "sizemode")}
+            if not (abs(b.get("x", 0) - a["x"] - 150) <= 3 and abs(b.get("y", 0) - a["y"] - 90) <= 3):
+                bad.append(f"Ziehen an der leeren Stelle verschiebt das Fenster nicht um 150/90 ({a['x']},{a['y']} → {b.get('x')},{b.get('y')})")
+            # Doppelklick: maximiert, nochmals: wiederhergestellt an der vorigen Lage
+            maus(b["leer"], doppelt=True)
+            c = lies("max")
+            out["doppelklick"] = c.get("sizemode")
+            if c.get("sizemode") != "maximized":
+                bad.append(f"Doppelklick maximiert nicht ({c.get('sizemode')})")
+            else:
+                maus(c["leer"], doppelt=True)
+                d2 = lies("max-zurueck")
+                out["doppelklick2"] = {k: d2.get(k) for k in ("x", "y", "sizemode")}
+                if not (d2.get("sizemode") == "normal" and abs(d2.get("x", 0) - b.get("x", 0)) <= 3 and abs(d2.get("y", 0) - b.get("y", 0)) <= 3):
+                    bad.append(f"zweiter Doppelklick stellt nicht wieder her ({out['doppelklick2']})")
+                b = d2
+            # Ziehen an einer Kapsel („Aa“, losgelassen neben ihr: kein Befehl) verschiebt nichts
+            maus(b["kapsel"], (b["kapsel"][0] + dx, b["kapsel"][1] + dy))
+            e = lies("lage")
+            out["kapsel"] = {k: e.get(k) for k in ("x", "y", "fmt")}
+            if not (e.get("x") == b.get("x") and e.get("y") == b.get("y") and e.get("fmt") == b.get("fmt")):
+                bad.append(f"Ziehen an einer Kapsel verschiebt das Fenster bzw. löst sie aus ({out['kapsel']})")
+            # mit Menüleiste: leere Stelle der Menüleistenzeile zieht, Doppelklick maximiert
+            f = lies("menue-an")
+            if not f.get("leerMb"):
+                bad.append("Menüleiste nicht eingeblendet")
+            else:
+                maus(f["leerMb"], (f["leerMb"][0] - dx, f["leerMb"][1] - dy))
+                g = lies("lage")
+                out["menue"] = {k: g.get(k) for k in ("x", "y")}
+                if not (abs(g.get("x", 0) - f["x"] + 150) <= 3 and abs(g.get("y", 0) - f["y"] + 90) <= 3):
+                    bad.append(f"Ziehen an der Menüleistenzeile verschiebt das Fenster nicht ({f['x']},{f['y']} → {g.get('x')},{g.get('y')})")
+                maus(g["leerMb"], doppelt=True)
+                h = lies("max")
+                out["menueDoppelklick"] = h.get("sizemode")
+                if h.get("sizemode") != "maximized":
+                    bad.append("Doppelklick auf die Menüleistenzeile maximiert nicht")
+                else:
+                    maus(h["leerMb"], doppelt=True)
+                    out["menueDoppelklick2"] = lies("max-zurueck").get("sizemode")
+                    if out["menueDoppelklick2"] != "normal":
+                        bad.append("zweiter Doppelklick auf die Menüleistenzeile stellt nicht wieder her")
+        finally:
+            try:
+                m.js(COMPOSE_CHECK_JS + r"""Services.prefs.clearUserPref("extensions.mailcards.composeMenubar"); const cw = w.__mcZiehCw;
+                  if (cw && !cw.closed) await closeCompose(cw); delete w.__mcZiehCw; return true;""")
+            except Exception:
+                pass
+        return not bad, ("; ".join(bad) + " – " if bad else "") + f"{out}"
+    check("Verfassen (Windows): Ziehen an einer leeren Stelle der obersten Zeile verschiebt das Fenster (gemessen), Doppelklick maximiert "
+          "und stellt wieder her, Ziehen an einer Kapsel verschiebt nichts; auch mit Menüleiste", compose_win_ziehen, results)
 
     def compose_empty_statusbar():
         # Leere Statusleiste unten ohne Strich und Streifen (Maintainer 1.12.2026 im Gesprächskanal designer: Frage nach

@@ -2846,6 +2846,143 @@ function hookComposeMenuToggle(win, cleanups) {
   });
 }
 
+// Verfassen-Fenster unter Windows ohne Systemtitelleiste (Fassung 3, Notiz des designers 17.12.2026, Freigabe
+// Maintainer „gut fassung 5 passt“; Wortlaut: „warum hat das fenster einen namen? ("Write: Re: Anfrage.....") - sollten
+// wir das weglassen?“): Thunderbird zeichnet hier, anders als im Hauptfenster, die Titelleiste des Systems mit
+// „Write: …“. customtitlebar nimmt sie weg (der Name bleibt für Taskleiste und Alt+Tab); die Kapselzeile wird die
+// oberste Zeile und Ziehfläche, die Fensterknöpfe (minimieren, maximieren bzw. wiederherstellen, schließen) setzt halo
+// selbst rechts hinein, Senden rückt davor (Lage und Zeichnung: spaces.css „Fensterknöpfe im Verfassen-Fenster“).
+// Schließen geht über cmd_close wie das Kreuz des Systems (fragt bei Änderungen nach dem Speichern). Linux bleibt bei
+// der Titelleiste des Fenstermanagers, macOS hat seine Ampel
+function hookComposeTitlebar(win, cleanups) {
+  const doc = win.document;
+  const root = doc.documentElement;
+  const tb = doc.getElementById("composeToolbar2");
+  if (Services.appinfo.OS != "WINNT" || !tb || root.hasAttribute("mc-compose-titlebar")) {
+    return;
+  }
+  const hadCustom = root.getAttribute("customtitlebar");
+  root.setAttribute("customtitlebar", "true");
+  root.setAttribute("mc-compose-titlebar", "");
+  const box = doc.createXULElement("hbox");
+  box.id = "mcComposeWinButtons";
+  const knopf = (cls, label, fn) => {
+    const b = doc.createXULElement("toolbarbutton");
+    b.className = `mc-win-btn ${cls}`;
+    b.setAttribute("tooltiptext", tr(label));
+    b.setAttribute("aria-label", tr(label));
+    b.setAttribute("removable", "false");
+    b.addEventListener("command", fn);
+    box.append(b);
+  };
+  knopf("mc-win-min", "Minimize", () => win.minimize());
+  knopf("mc-win-max", "Maximize", () => win.maximize());
+  knopf("mc-win-restore", "Restore Down", () => win.restore());
+  knopf("mc-win-close", "Close", () => {
+    if (typeof win.goDoCommand == "function") {
+      win.goDoCommand("cmd_close");
+    } else {
+      win.close();
+    }
+  });
+  tb.append(box);
+  const undoOverflow = composeOverflow(win, tb);
+  cleanups?.add(() => {
+    undoOverflow();
+    box.remove();
+    if (hadCustom == null) {
+      root.removeAttribute("customtitlebar");
+    } else {
+      root.setAttribute("customtitlebar", hadCustom);
+    }
+    root.removeAttribute("mc-compose-titlebar");
+  });
+}
+
+// Schmales Verfassen-Fenster unter Windows: neben ≡, Senden und den Fensterknöpfen reicht der Platz im schmalen
+// Fenster nicht mehr für alle Kapseln, auch nur mit Symbolen. Wie in den Symbolleisten der Spaces werden Kapseln dann
+// nie abgeschnitten, sondern von hinten ganz ausgeblendet; » (Kapsel) zeigt ihre Aktionen als Menü (Name des Knopfs,
+// Klick wie auf den Knopf). Gemessen wird nach der Umschaltung auf „nur Symbole“ (watchComposeToolbar)
+function composeOverflow(win, tb) {
+  const doc = win.document;
+  const SQ = "mc-squeezed";
+  const more = doc.createXULElement("toolbarbutton");
+  more.id = "mcComposeOverflow";
+  more.className = "toolbarbutton-1";
+  more.setAttribute("tooltiptext", tr("More"));
+  more.setAttribute("aria-label", tr("More"));
+  more.setAttribute("removable", "false");
+  more.hidden = true;
+  tb.append(more);
+  const send = () => doc.getElementById("button-send");
+  const caps = () => [...tb.querySelectorAll(":scope > toolbarbutton")].filter(b =>
+    b != more && !["button-send", "mcSendLater", "mcComposeMenu"].includes(b.id) && !b.hidden && b.getAttribute("collapsed") != "true");
+  const fits = () => {
+    if (tb.scrollWidth > tb.clientWidth + 1) {
+      return false;
+    }
+    const shown = caps().filter(b => !b.hasAttribute(SQ));
+    const s = send()?.getBoundingClientRect();
+    const right = Math.max(more.hidden ? 0 : more.getBoundingClientRect().right, ...shown.map(b => b.getBoundingClientRect().right));
+    return !s || !s.width || right <= s.left - 4;
+  };
+  let busy = false;
+  const update = () => {
+    if (busy || win.closed || !tb.isConnected) {
+      return;
+    }
+    busy = true;
+    try {
+      for (const b of caps()) {
+        b.removeAttribute(SQ);
+      }
+      more.hidden = true;
+      const list = caps();
+      // (die erste Kapsel „Aa“ bleibt immer)
+      for (let i = list.length - 1; i > 0 && !fits(); i--) {
+        list[i].setAttribute(SQ, "true");
+        more.hidden = false;
+      }
+    } finally {
+      busy = false;
+    }
+  };
+  more.addEventListener("command", () => {
+    doc.getElementById("mcComposeOverflowMenu")?.remove();
+    const menu = doc.createXULElement("menupopup");
+    menu.id = "mcComposeOverflowMenu";
+    for (const b of caps().filter(x => x.hasAttribute(SQ))) {
+      const item = doc.createXULElement("menuitem");
+      item.setAttribute("label", b.getAttribute("label") || b.getAttribute("tooltiptext") || b.id);
+      item.setAttribute("mc-item", b.id);
+      if (b.disabled || b.hasAttribute("disabled")) {
+        item.setAttribute("disabled", "true");
+      }
+      // (ausgeblendete Knöpfe haben keinen Rahmen: doCommand statt click)
+      item.addEventListener("command", () => b.doCommand());
+      menu.append(item);
+    }
+    doc.documentElement.append(menu);
+    menu.addEventListener("popuphidden", event => event.target == menu && menu.remove());
+    menu.openPopup(more, "after_end", 0, 2, false, false);
+  });
+  // nach Thunderbirds bzw. watchComposeToolbar Umschaltung im selben Bild messen
+  const later = () => win.requestAnimationFrame(update);
+  const ro = new win.ResizeObserver(later);
+  ro.observe(tb);
+  const mo = new win.MutationObserver(later);
+  mo.observe(tb, { attributes: true, attributeFilter: ["mc-icons-only"] });
+  later();
+  return () => {
+    ro.disconnect();
+    mo.disconnect();
+    for (const b of caps()) {
+      b.removeAttribute(SQ);
+    }
+    more.remove();
+  };
+}
+
 // Kopfzeilen beim Verfassen wie beim Mac (Variante B, Maintainer 21.11.2026:
 // „cc und bcc … hier bitte ebenfalls die formulare von apple mail übernehmen“,
 // „bei apple mail ist das bcc feld per default ausgeblendet und kann via menü
@@ -9780,6 +9917,11 @@ class CardEnhancer {
           hookComposeMenuToggle(w, cleanups);
         } catch (e) {
           log("compose menu toggle error", e);
+        }
+        try {
+          hookComposeTitlebar(w, cleanups);
+        } catch (e) {
+          log("compose titlebar error", e);
         }
         try {
           hookComposeIdentityDots(w, cleanups);

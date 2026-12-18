@@ -34259,7 +34259,8 @@ Neu
           return out;""")
         dark = res.pop("dark", False)
         icons = {"mail": "envelope-fill", "calendar": "calendar-fill", "addressbook": "contacts-fill", "settings": "settings-fill"}
-        # Schatten kurz (2 px 4 px – nicht bis in die Nachbarkachel), feine Kante innen, Lichthof 6 px nach rechts
+        # Schatten kurz (2 px 4 px – nicht bis in die Nachbarkachel), feine Kante innen; ohne eigenen Hof (Board …Ssu-M,
+        # Maintainer 18.12.2026: „zusätzlich deaktivieren wir das leuchten der aktiven kachel.“; vorher Lichthof 6 px nach rechts)
         # (hell Variante C, 17.11.2026: 54 %; seit Variante A, 20.11.2026, hell und dunkel mit Verlauf und Restverlauf, dunkel 42 %)
         # inaktive Kacheln leise plastisch (Variante A, Maintainer 23.11.2026: „ja variante a passt“): Lichtkante oben (Weiß 70 % / 9 %),
         # feine Kante und Kontaktschatten, beim Überfahren unverändert; die aktive Kachel liegt über den Nachbarn (z-index 1)
@@ -34270,13 +34271,13 @@ Neu
             ("rgba(0, 0, 0, 0.1) 100%" in o["img"] or "rgba(0, 0, 0, 0.1))" in o["img"]) and "rgba(255, 255, 255, 0.12) 0px 1px 0px 0px inset" in o["shadow"]
             if dark else "0.045" in o["img"] and "rgba(0, 0, 0, 0.1) 0px 0.5px 0px 0.5px" in o["shadow"] and "rgba(0, 0, 0, 0.07) 0px 1px 1px 0px" in o["shadow"])
         roehre = lambda sh: all(t in sh for t in ("0px 0px 3px 0px inset", "0px 0px 5px 0px inset", "0px 1px 0px 0px inset")) and "0px 1px 1" in sh.replace("0px 1px 2px", "0px 1px 1")
-        ok = all(v["bg"] == (42 if dark else 54) and v["grad"] == 2 and "2px 4px" in v["shadow"] and "inset" in v["shadow"] and "6px 0px 12px -4px" in v["shadow"]
+        ok = all(v["bg"] == (42 if dark else 54) and v["grad"] == 2 and "2px 4px" in v["shadow"] and "inset" in v["shadow"] and "6px 0px 12px -4px" not in v["shadow"]
                  and v["icon"] == icons[k] and v["fill"] and not v["chevron"] and v["tile"] == 48 and v["z"] == "1"
                  and v["other"]["bg"] == v["other"]["hover"] == 0 and not v["other"]["fill"]
                  and roehre(v["other"]["shadow"]) and glas(v["other"])
                  and v["other"]["hoverShadow"] == v["other"]["shadow"] for k, v in res.items())
         return ok, f"{res}"
-    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante, kurzem Schatten und Lichthof statt Chevron, inaktive Kacheln H8 leer mit Röhre nach innen und Glas, leise plastisch (Lichtkante, Kontaktschatten wie die Kapseln), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
+    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante und kurzem Schatten, ohne Hof und Chevron, inaktive Kacheln H8 leer mit Röhre nach innen und Glas, leise plastisch (Lichtkante, Kontaktschatten wie die Kapseln), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
 
     def fifth_space_web_bar():
         # fünfter Bereich als Webseite: Zurück/Vor und Adresse stehen oben in der Toolbar-Zeile wie beim Chat, die Seite

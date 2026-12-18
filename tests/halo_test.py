@@ -26198,27 +26198,44 @@ Neu
 
     def ab_footer_left():
         # Fußzeile der Adressbuch-Seitenleiste („Total contacts …“): einzeilig, 11 px, Text links an x = 16
-        # (Teil von IaEAU, Variante B der Seitenleisten aller Spaces)
+        # (Teil von IaEAU, Variante B der Seitenleisten aller Spaces); Kurzform „<Anzahl> contacts“ (Zahl vorn, Einzahl
+        # „1 contact“), voller Satz als Tooltip, Zahl ganz sichtbar bei Mindestbreite, eingeblendet und schwebend, mit 1
+        # und 4-stelliger Zahl; zu Enges endet mit „…“ (Abnahme designer 13.12.2026)
         res = m.js(r"""
           tm.openTab("addressBookTab", {});
           const cw = await until(() => { const c = tm.currentTabInfo?.browser?.contentWindow; return c?.document?.getElementById("cardCount") && c; }, 8000);
           const abTab = tm.currentTabInfo; await ruhig(600);
-          const el = cw.document.getElementById("cardCount"); const cs = cw.getComputedStyle(el);
-          el.textContent = "Total contacts in all address books: 1234";
-          await until(() => /^\S+: /.test(el.textContent) && !/contacts/.test(el.textContent), 3000);
-          const parent = el.parentElement.getBoundingClientRect(); const r = el.getBoundingClientRect();
-          const rg = cw.document.createRange(); rg.selectNodeContents(el); const t = rg.getBoundingClientRect();
-          const out = { size: cs.fontSize, align: cs.textAlign, padL: cs.paddingLeft, textLeft: Math.round(t.left - parent.left),
-                        lines: Math.round(t.height / (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3)),
-                        text: el.textContent, tip: el.title, fits: el.scrollWidth <= el.clientWidth };
+          const doc = cw.document; const pane = doc.getElementById("booksPane");
+          const el = doc.getElementById("cardCount"); const cs = cw.getComputedStyle(el);
+          const oldW = pane.style.width; const wasFloat = pane.classList.contains("mc-float-pane");
+          const out = { size: cs.fontSize, align: cs.textAlign, padL: cs.paddingLeft, padR: cs.paddingRight,
+                        ellipsis: cs.textOverflow, overflow: cs.overflowX, cases: [] };
+          for (const float of [false, true]) {
+            pane.classList.toggle("mc-float-pane", float);
+            pane.style.width = "160px"; await wait(100);  // Mindestbreite der Seitenleiste (min-width 160 px)
+            for (const n of ["1", "1234"]) {
+              el.textContent = `Total contacts in all address books: ${n}`;
+              await until(() => !/address books/.test(el.textContent), 3000);
+              const parent = el.parentElement.getBoundingClientRect(); const r = el.getBoundingClientRect();
+              const rg = doc.createRange(); rg.selectNodeContents(el); const t = rg.getBoundingClientRect();
+              out.cases.push({ float, n, w: Math.round(pane.getBoundingClientRect().width), text: el.textContent, tip: el.title,
+                textLeft: Math.round(t.left - parent.left), right: Math.round(r.right - t.right),
+                lines: Math.round(t.height / (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3)),
+                fits: el.scrollWidth <= el.clientWidth });
+            }
+          }
+          pane.classList.toggle("mc-float-pane", wasFloat); pane.style.width = oldW;
           tm.closeTab(abTab);
           return out;""")
+        want = {"1": ("1 contact", "1 Kontakt"), "1234": ("1234 contacts", "1234 Kontakte", "1.234 Kontakte")}
+        cases = res.get("cases") or []
         ok = (res.get("size") == "11px" and res.get("align") in ("start", "left") and res.get("padL") == "16px"
-              and res.get("textLeft") == 16 and res.get("lines") == 1
-              and res.get("text") in ("Total: 1234", "Gesamt: 1234", "Total: 1.234") and "all address books" in (res.get("tip") or "")
-              and res.get("fits"))
+              and res.get("padR") == "16px" and res.get("ellipsis") == "ellipsis" and res.get("overflow") == "hidden"
+              and len(cases) == 4
+              and all(c["text"] in want[c["n"]] and "all address books" in (c["tip"] or "") and c["textLeft"] == 16
+                      and c["lines"] == 1 and c["fits"] and c["right"] >= 16 for c in cases))
         return ok, f"{res}"
-    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16, Kurzform „Total: <Anzahl>“ mit vollem Satz als Tooltip", ab_footer_left, results)
+    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16, Kurzform „<Anzahl> contacts“ (Einzahl „1 contact“) mit vollem Satz als Tooltip, Zahl ganz sichtbar bei Mindestbreite eingeblendet und schwebend", ab_footer_left, results)
 
     def ab_avatar_recycle():
         # Kontaktzeilen werden beim Scrollen wiederverwendet: lädt das Foto des

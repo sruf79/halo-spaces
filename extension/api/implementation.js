@@ -481,14 +481,15 @@ function cacheCardCount(doc, restorers = null) {
     return;
   }
   el.__mcCached = true;
-  // Kurzform „Total: <Anzahl>“ (eine Zeile in der schmalen Seitenleiste); der
-  // volle Satz bleibt als Tooltip
+  // Kurzform „<Anzahl> contacts“ (Zahl vorn, damit sie auch in der schmalsten
+  // Seitenleiste sichtbar bleibt; Einzahl „1 contact“); der volle Satz bleibt
+  // als Tooltip, zu Enges endet per CSS mit „…“
   const shorten = text => {
     const n = /(\d[\d.,\u202f\u00a0 ]*\d|\d)/.exec(text)?.[1];
     if (!n) {
       return;
     }
-    const short = tr("Total: {n}", { n });
+    const short = tr(n == "1" ? "{n} contact" : "{n} contacts", { n });
     el.title = text;
     if (el.textContent != short) {
       el.textContent = short;

@@ -32951,9 +32951,15 @@ Neu
           Services.prefs.setIntPref("mail.threadpane.listview", viewBefore); await ruhig(600);
           // Öffnen von Ansicht nachstellen: wie ein echtes Menü mit bubbles (halo hört am Dokument; ohne bubbles kam das
           // Ereignis dort nie an, und „cardsEnabled“ las den Stand einer früheren Prüfung, z. B. aus den Einstellungen –
-          // unter Linux nur beim ersten Versuch rot); vorher sperren, damit das Freigeben in Mail selbst geprüft ist
+          // unter Linux nur beim ersten Versuch rot); vorher sperren, damit das Freigeben in Mail selbst geprüft ist.
+          // Danach die Menüleiste wieder wie vorher (wie die übrigen Menü-Prüfungen): unter Windows und Linux blendet
+          // „popupshowing“ die automatisch versteckte Menüleiste ein, nur ein echtes Schließen blendet sie wieder aus –
+          // sonst stand sie für alle folgenden Prüfungen da (Windows-Lauf 50252972140: „≡ links oben …“ begann mit
+          // eingeblendeter Menüleiste)
           menu.setAttribute("disabled", "true");
+          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
           d.getElementById("menu_View_Popup").dispatchEvent(new w.Event("popupshowing", { bubbles: true }));
+          if (inactive !== null && inactive !== undefined) tbm?.setAttribute("inactive", inactive);
           out.cardsEnabled = !menu.disabled;
           out.tab = tm.currentTabInfo?.mode?.name;
           return out;''')

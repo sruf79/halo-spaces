@@ -13999,6 +13999,75 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: Mehrwochen-Ansicht scrollen 4/6 – Monatsname im Band über der Woche mit dem 1., wandert mit, Überschrift wechselt beim Scrollen, andere Monate grau", multiweek_months, results)
 
+    def multiweek_monthlabel_free():
+        # Monatsname im Band überdeckte unter Windows den letzten Termin eines vollen Tags in der Woche davor (z. B.
+        # „November 2026“ über dem 16:00-Termin des 25.10.). Gemessen wird plattformunabhängig: volle Tage direkt über
+        # dem Namen (Spalte des 1. und die nächste); kein sichtbarer Teil eines Termins darf den Namen berühren, die
+        # Tage zeigen weiter Termine, ein voller Tag ohne Namen darunter behält die ganze Höhe
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
+          const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
+          const c = testCalendar(); const added = [];
+          const out = {};
+          try {
+            const s = mv.rangeStartDate, base = new Date(s.year, s.month, s.day);
+            const day = n => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
+            // erste Woche nach der obersten, die einen 1. enthält (wie „scrollen 4/6“)
+            let k = 1; while (day(7 * k + 6).getMonth() == day(7 * k - 1).getMonth()) k++;
+            const first = day(7 * k + 6); first.setDate(1);
+            const dt = js => { const x = mv.rangeStartDate.clone(); x.isDate = true; x.year = js.getFullYear(); x.month = js.getMonth(); x.day = js.getDate(); return x; };
+            // über dem Namen: der Tag eine Woche vor dem 1. und der folgende (falls noch in der Woche); Gegenprobe:
+            // der 1. selbst (seine Woche hat keinen Namen darunter)
+            const above = [new Date(first.getFullYear(), first.getMonth(), first.getDate() - 7)];
+            const nxt = new Date(first.getFullYear(), first.getMonth(), first.getDate() - 6);
+            if (nxt.getMonth() != first.getMonth()) above.push(nxt);
+            const free = new Date(first);
+            for (const js of [...above, free]) {
+              for (let h = 8; h < 20; h++) {
+                const e = new CalEvent(); e.title = `Halo Band ${h}`; e.calendar = c;
+                const st = dt(js); st.isDate = false; st.hour = h; st.minute = 0; st.timezone = cal.dtz.defaultTimezone;
+                const en = st.clone(); en.hour = h + 1; e.startDate = st; e.endDate = en; added.push(await c.addItem(e));
+              }
+            }
+            const fmt = new Intl.DateTimeFormat(Services.locale.appLocalesAsBCP47[0], { month: "long", year: "numeric" });
+            const newM = fmt.format(first);
+            const labelEl = () => [...mv.querySelectorAll(".mc-mw-monthlabel")].find(l => l.textContent.trim() == newM);
+            const count = js => [...(mv.findDayBoxForDate(dt(js))?.querySelectorAll("calendar-month-day-box-item") || [])].length;
+            await bis(() => labelEl() && [...above, free].every(js => count(js) >= 12), "Name und Testtermine da", 8000); await ruhig(800);
+            const lr = labelEl().getBoundingClientRect();
+            out.label = { top: Math.round(lr.top), bottom: Math.round(lr.bottom), left: Math.round(lr.left), right: Math.round(lr.right) };
+            // sichtbarer Teil jedes Termins: geschnitten mit dem Rollbereich des Tags
+            const look = js => {
+              const box = mv.findDayBoxForDate(dt(js)); const sc = box.querySelector(".calendar-month-day-box-scroll") || box.querySelector(".calendar-month-day-box-list");
+              const cr = sc.getBoundingClientRect(), br = box.getBoundingClientRect();
+              const vis = [...box.querySelectorAll("calendar-month-day-box-item")].map(i => i.getBoundingClientRect())
+                .map(r => ({ top: Math.max(r.top, cr.top), bottom: Math.min(r.bottom, cr.bottom), left: Math.max(r.left, cr.left), right: Math.min(r.right, cr.right) }))
+                .filter(r => r.bottom - r.top > 0.5 && r.right - r.left > 0.5);
+              const hit = vis.filter(r => r.bottom > lr.top + 0.5 && r.top < lr.bottom - 0.5 && r.right > lr.left + 0.5 && r.left < lr.right - 0.5).length;
+              return { shown: vis.length, hit, gap: Math.round(br.bottom - cr.bottom), band: box.hasAttribute("mc-mw-band"),
+                       under: Math.round(lr.top - Math.max(...vis.map(r => r.bottom))) };
+            };
+            out.above = above.map(look);
+            out.free = look(free);
+            // das Band liegt auf dem Tag direkt über dem 1. (Name sitzt weiter auf der Woche davor)
+            const b1 = mv.findDayBoxForDate(dt(first)).getBoundingClientRect();
+            out.dy = Math.round(lr.bottom - b1.top);
+            if (__SHOT__) { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(0, 0, w.innerWidth, w.innerHeight), 2, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+              cv.getContext("2d").drawImage(bm, 0, 0); out.png = cv.toDataURL("image/png").split(",")[1]; }
+            out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          } finally {
+            for (const it of added) try { await c.deleteItem(it); } catch {}
+            w.switchToView("week"); await ruhig(400);
+          }
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots({"monatsname-band": res.pop("png", None)}, "mw-band", res.get("dark"))
+        ab, fr = res.get("above") or [], res.get("free") or {}
+        ok = (bool(ab) and all(a.get("band") and a.get("hit") == 0 and a.get("shown", 0) >= 2 and a.get("under", -9) >= 0 for a in ab)
+              and not fr.get("band") and fr.get("gap", 99) <= 1 and abs(res.get("dy", 9)) <= 1)
+        return ok, f"{res}"
+    check("Kalender: Mehrwochen-Ansicht – Monatsname im Band überdeckt keinen Termin der vollen Tage darüber, Tage ohne Namen darunter behalten die ganze Höhe", multiweek_monthlabel_free, results)
+
     def folder_menu_filters_junk():
         # GitHub-Issue #34: das ausgeblendete Menü Tools hatte „Run Filters on Folder“ und „Delete Mail Marked as Junk“ –
         # jetzt im Kontextmenü des Ordners: „Apply Rules“ (Filter heißen wie in Apple Mail Regeln) bei Mail-Ordnern, „Erase Junk Mail“ nur beim Spam-Ordner

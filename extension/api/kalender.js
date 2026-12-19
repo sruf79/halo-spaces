@@ -214,6 +214,9 @@ function hookMultiweekScroll(mv, win, B) {
     const use = active() && !!mv.mStartDate;
     boxes = [...t.querySelectorAll("calendar-month-day-box")];
     for (const box of boxes) {
+      box.removeAttribute("mc-mw-band");
+    }
+    for (const box of boxes) {
       const row = box.closest("tr");
       const d = use && row && !row.hasAttribute("hidden") ? box.date : null;
       box.__mcKey = d ? monthKey(d.year, d.month) : NaN;
@@ -227,6 +230,16 @@ function hookMultiweekScroll(mv, win, B) {
         label.style.gridRow = box.style.gridRow;
         label.style.gridColumnStart = Math.max(1, cells.indexOf(box.parentNode) + 1);
         t.append(label);
+        // der Name liegt auf dem unteren Rand der Woche davor: deren Tage ab
+        // der Spalte des 1. halten unten das Band frei (spaces.css), sonst
+        // überdeckt er bei vollen Tagen die letzten Termine
+        const prev = row.previousElementSibling;
+        if (prev && !prev.hasAttribute("hidden")) {
+          const above = [...prev.cells].filter(c => !c.hidden && !c.firstElementChild?.hidden);
+          for (const cell of above.slice(Math.max(0, cells.indexOf(box.parentNode)))) {
+            cell.querySelector("calendar-month-day-box")?.setAttribute("mc-mw-band", "");
+          }
+        }
       }
     }
     if (use) {
@@ -736,8 +749,9 @@ function hookMultiweekScroll(mv, win, B) {
       for (const el of t.querySelectorAll(".mc-mw-monthlabel")) {
         el.remove();
       }
-      for (const box of t.querySelectorAll("calendar-month-day-box[mc-other]")) {
+      for (const box of t.querySelectorAll("calendar-month-day-box:is([mc-other], [mc-mw-band])")) {
         box.removeAttribute("mc-other");
+        box.removeAttribute("mc-mw-band");
       }
       t.style.removeProperty("transform");
       for (const label of t.querySelectorAll("calendar-day-label")) {

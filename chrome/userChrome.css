@@ -9779,6 +9779,11 @@ calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-mw-park] > * {
 /* Schritt 4/6: Monatsname im Band vor der ersten Woche des Monats, ab der
    Spalte des 1. (liegt frei im Raster auf dem unteren Rand der Woche davor,
    wandert mit dem Raster); Tage anderer Monate als des oben stehenden grau */
+calendar-multiweek-view[mc-mw-scroll] {
+  --mt-mw-band-line: calc(18px * var(--mt-font-scale, 1));
+  --mt-mw-band: calc(var(--mt-mw-band-line) + 2px);
+}
+
 calendar-multiweek-view[mc-mw-scroll] .mc-mw-monthlabel {
   position: absolute;
   top: 0;
@@ -9788,10 +9793,18 @@ calendar-multiweek-view[mc-mw-scroll] .mc-mw-monthlabel {
   padding: 0 8px 2px;
   font-size: calc(13px * var(--mt-font-scale, 1));
   font-weight: 600;
-  line-height: calc(18px * var(--mt-font-scale, 1));
+  line-height: var(--mt-mw-band-line);
   white-space: nowrap;
   color: var(--mt-text);
   pointer-events: none;
+}
+
+/* Tage der Woche davor ab der Spalte des 1. (kalender.js, mc-mw-band): die
+   Terminliste endet über dem Band, damit der Monatsname bei vollen Tagen
+   keinen Termin überdeckt (vorher lag er z. B. unter Windows über dem
+   letzten Termin) */
+calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-mw-band] > :is(.calendar-month-day-box-scroll, .calendar-month-day-box-list) {
+  margin-bottom: var(--mt-mw-band) !important;
 }
 
 calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-other] .calendar-month-day-label {

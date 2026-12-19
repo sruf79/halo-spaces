@@ -25,7 +25,7 @@ Wartung (frisch(), immer über tests/vm-frisch.sh, außer dem Herunterfahren dir
 
 Sperre ~/halo-vm/lauf.lock („PID Zeit Zweck“): atomar über os.link einer fertigen Datei, solange sie gilt, warten
 Läufe in der VM; Läufe auf dem Mac nur, wenn sie der Wartung oder der Linux-VM gehört, bzw. nacheinander
-(HALO_NACHEINANDER=1, CI; halo_test.py wait_turn, Maintainer 12.12.2026). Ein Lauf mit --vm, der auf die Sperre
+(HALO_NACHEINANDER=1; halo_test.py wait_turn, Maintainer 12.12.2026; die CI läuft seit 19.12.2026 ebenso gleichzeitig). Ein Lauf mit --vm, der auf die Sperre
 wartet, legt ~/halo-vm/wartet-<PID> an (lauf_lock_nehmen). halo_test.py importiert die VM-Funktionen von hier.
 """
 import os

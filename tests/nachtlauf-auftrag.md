@@ -681,11 +681,16 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
       Gleich nach dem git push den Windows-Lauf zum selben Stand starten:
       gh workflow run test.yml -f ziel=windows --ref main (Plan Prüfzeit
       Nr. 2, Entscheid Fable 4.12.2026). Er läuft auf neon, während Linux auf
-      GitHub prüft; der Job mac folgt danach von selbst (ein Runner,
-      wait_turn), in der CI laufen Mac und Windows weiter nacheinander
-      (von Hand dürfen sie gleichzeitig, Maintainer 12.12.2026; wird ein
-      gleichzeitiger Lauf rot mit Wartezeit als Ursache, nacheinander mit
-      HALO_NACHEINANDER=1 wiederholen und dem director melden). Abwarten:
+      GitHub prüft; der Job mac startet nach Linux gleichzeitig auf seinem
+      eigenen Runner (zwei Runner halo-mac und halo-win, Maintainer 12.12. und
+      19.12.2026). Ein Rot aus dem gleichzeitigen Lauf ist ein gewöhnliches
+      Rot; „Last als Ursache“ ist erst belegt, wenn der andere Job laut
+      Job-Zeiten gleichzeitig lief, die rote Prüfung eine Zeit- oder
+      Bewegungsprüfung ist bzw. die Fehlerzeile Zeit/Warten nennt und dieselbe
+      Prüfung zum selben Stand ohne anderen Job grün ist; dann nacheinander
+      wiederholen und dem director melden, beim ersten solchen Rot dauerhaft
+      zurück auf nacheinander (Rückweg tests/MAC-MINI.md Abschnitt 11, Zeile an
+      den director). Abwarten:
       tests/ci-warten.sh --windows HEAD 9 und tests/ci-warten.sh HEAD 9, je
       erneut aufrufen, solange Exitcode 2. Erst wenn beide Läufe grün sind
       (je Exitcode 0), weiter mit b); release.sh verlangt den grünen

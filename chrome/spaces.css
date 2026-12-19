@@ -14390,29 +14390,24 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   margin-inline-end: 8px !important;
 }
 
-/* Fußzeile: „More Options…“ mittig unter den Notizen, darunter Abbrechen
-   und Hinzufügen gleich breit über die ganze Breite */
+/* Fußzeile: nur „Delete“ unten links als grauer Textknopf der Knopf-Familie
+   (Licht von oben, gedrückt ohne Licht); kein Cancel/Add, das
+   Fenster legt beim Schließen an */
 #mcQuickPanel .mc-qc-footer {
-  display: grid !important;
-  grid-template-columns: 1fr 1fr !important;
+  display: flex !important;
   align-items: center !important;
-  gap: 8px !important;
+  justify-content: flex-start !important;
   padding-top: 2px !important;
 }
 
-#mcQuickPanel .mc-qc-footer > .mc-qc-link {
-  grid-column: 1 / -1 !important;
-  justify-self: center !important;
-  margin-bottom: 2px !important;
-}
-
-#mcQuickPanel .mc-qc-footer > .mc-qc-spacer {
-  display: none !important;
-}
-
-#mcQuickPanel .mc-qc-footer > .mc-qc-btn {
-  width: 100% !important;
+#mcQuickPanel .mc-qc-footer > .mc-qc-delete {
   margin: 0 !important;
+  box-shadow: var(--mt-btn-lite-shadow, none) !important;
+}
+
+#mcQuickPanel .mc-qc-footer > .mc-qc-delete:hover:active {
+  background: var(--mt-btn-press) !important;
+  box-shadow: var(--mt-btn-press-in) !important;
 }
 
 #mcQuickPanel .mc-qc-spacer {

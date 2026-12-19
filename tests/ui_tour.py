@@ -556,7 +556,8 @@ CLEANUP_JS = r"""
     for (const b of dd.querySelectorAll("browser, iframe")) { try { addDoc(b.contentDocument); } catch {} } };
   for (const x of Services.wm.getEnumerator(null)) addDoc(x.document);
   for (const dd of docs) for (const p of dd.querySelectorAll("menupopup, panel")) {
-    if (["open", "showing"].includes(p.state)) { try { p.hidePopup(); } catch {} } }
+    // (Schnellfenster: „Delete“, sonst legte das Schließen einen Termin an)
+    if (["open", "showing"].includes(p.state)) { try { p.__mcDiscard ? p.__mcDiscard() : p.hidePopup(); } catch {} } }
   // Unterdialoge (SubDialog, Druckvorschau) schließen – die Druckvorschau hängt am Fenster, nicht am Tab
   const subs = () => [...docs].flatMap(dd => { try { return [...dd.querySelectorAll(".dialogFrame")]; } catch { return []; } })
     .filter(f => { try { return f.isConnected && f.contentDocument && f.contentDocument.location.href != "about:blank"; } catch { return false; } });

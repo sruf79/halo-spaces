@@ -685,7 +685,7 @@ def readme_shot(m, args, name, out, cache):
             screencapture(mwin["id"], full, shadow=True)
             crop_from_window(full, main, mwin, {**info, "screen": True}, path)
             os.remove(full)
-        m.js("w.__shotPopup?.hidePopup?.(); w.__shotPopup = null; await ruhig(600); return 1;")
+        m.js("const sp = w.__shotPopup; sp?.__mcDiscard ? sp.__mcDiscard() : sp?.hidePopup?.(); w.__shotPopup = null; await ruhig(600); return 1;")
         return path
     if args.snapshot:
         save_data_url(m.js(SNAP2_JS.replace("@WHICH@", which).replace("@RECT@", json.dumps(rect if kind == "crop" else None))), path)

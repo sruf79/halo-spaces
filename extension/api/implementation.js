@@ -17307,16 +17307,17 @@ class CardEnhancer {
       ctrl.__mcQuick = true;
       const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
       let lastClick = null;
-      const onDbl = event => {
-        lastClick = { x: event.screenX, y: event.screenY, time: Date.now() };
+      let lastContext = null;
+      const clickAt = event => {
+        const at = { x: event.screenX, y: event.screenY, time: Date.now() };
         // angeklickter Tag (Monat, Ganztägig-Zeile) bzw. Tagesspalte (Woche/Tag)
         // in Bildschirmkoordinaten – das Schnellfenster erscheint daneben
         const cell = event.target?.closest?.("calendar-month-day-box, calendar-header-container, calendar-event-column");
         const r = cell?.getBoundingClientRect();
-        lastClick.cell = cell || null;
+        at.cell = cell || null;
         if (r?.width) {
           const column = cell.localName == "calendar-event-column";
-          lastClick.rect = {
+          at.rect = {
             left: r.left + w.mozInnerScreenX,
             width: r.width,
             // in der Spalte zählt nur die angeklickte Uhrzeit, nicht der ganze Tag
@@ -17324,8 +17325,24 @@ class CardEnhancer {
             height: column ? 0 : r.height,
           };
         }
+        return at;
+      };
+      const onDbl = event => {
+        lastClick = clickAt(event);
+      };
+      // Rechtsklick › „New Event“ öffnet dasselbe Schnellfenster an der Stelle
+      // des Rechtsklicks (statt Thunderbirds großem Fenster)
+      const onContext = event => {
+        lastContext = clickAt(event);
+        // angeklickte Uhrzeit gleich hier lesen (Thunderbirds eigene Auswahl ist beim Befehl teils schon wieder leer)
+        try {
+          if (lastContext.cell?.localName == "calendar-event-column") {
+            lastContext.dateTime = lastContext.cell.getMouseDateTime(event);
+          }
+        } catch {} // gewollt: ohne Uhrzeit gilt Thunderbirds Auswahl
       };
       box.addEventListener("dblclick", onDbl, true);
+      box.addEventListener("contextmenu", onContext, true);
       const orig = ctrl.createNewEvent;
       const self = this;
       ctrl.createNewEvent = function (calendar, startTime, endTime, forceAllday) {
@@ -17361,9 +17378,47 @@ class CardEnhancer {
         }
         return undefined;
       };
+      const commands = w.calendarController;
+      const origDo = commands?.doCommand;
+      if (origDo) {
+        commands.doCommand = function (command, ...rest) {
+          const at = lastContext;
+          if (command != "calendar_new_event_context_command" || !at?.cell?.isConnected || Date.now() - at.time > 5 * 60000) {
+            return origDo.call(this, command, ...rest);
+          }
+          lastContext = null;
+          try {
+            const view = w.currentView();
+            // Woche/Tag: die angeklickte Uhrzeit (auf die Viertelstunde abgerundet); Monat und
+            // Ganztägig-Zeile: der Tag, ganztägig wie beim Doppelklick
+            const timed = at.cell.localName == "calendar-event-column";
+            let start = null;
+            const picked = timed ? at.dateTime || view?.selectedDateTime : null;
+            if (picked && !picked.isDate) {
+              start = cal.dtz.dateTimeToJsDate(picked.getInTimezone(cal.dtz.defaultTimezone));
+              start.setMinutes(Math.floor(start.getMinutes() / 15) * 15, 0, 0);
+            } else {
+              const day = at.cell.date || view?.selectedDay;
+              start = day ? new Date(day.year, day.month, day.day) : null;
+            }
+            if (!start) {
+              return origDo.call(this, command, ...rest);
+            }
+            self.openQuickCreate(w, "event", null, { start, allDay: !(picked && !picked.isDate), at, calendar: w.getSelectedCalendar?.() });
+          } catch (e) {
+            log("quick context error", e);
+            return origDo.call(this, command, ...rest);
+          }
+          return undefined;
+        };
+      }
       this.restorers.push(() => {
         ctrl.createNewEvent = orig;
+        if (origDo) {
+          commands.doCommand = origDo;
+        }
         box.removeEventListener("dblclick", onDbl, true);
+        box.removeEventListener("contextmenu", onContext, true);
         delete ctrl.__mcQuick;
       });
     };

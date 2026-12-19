@@ -759,6 +759,13 @@ unified-toolbar,
 /* Windows mit eigener Titelleiste im Fenstermodus: 1 px Fensterrand oben, die
    Menüleiste beginnt darunter */
 @media (-moz-platform: windows) {
+  /* (Thunderbird rückt die Leiste dort um 0,5 px nach unten; die feste Leiste wird als Ganzes auf 1 px gerundet, ihre
+     Kacheln mit ihrer Lage innerhalb der Leiste: Ränder von 1 und 2 px lagen dann je nach Fensterhöhe eine Bildzeile
+     neben der gemessenen Lage. 1 px wie gezeichnet, darum am Bild unverändert) */
+  :root[sizemode="normal"][customtitlebar] #spacesToolbar:not(:has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"]))) {
+    margin-block-start: 1px !important;
+  }
+
   :root[sizemode="normal"][customtitlebar] #spacesToolbar:not([mc-float]):has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"])) {
     top: calc(var(--mt-menubar-h) + 1px) !important;
   }

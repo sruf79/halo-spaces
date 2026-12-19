@@ -80,7 +80,7 @@ Tagesroutine nach der Sollkurve: Abschnitt „Modellwahl nach Sollkurve“ unten
 | engineer (kein Dauerdienst) | Opus für Code, Fehlersuche, Tests; Sonnet für Kleines mit benannter Ursache und im Sparmodus (Maintainer 8.12.2026, vorher Haiku) | Standard | Aufstieg nach „Rot bleibt rot“ |
 | orga (Sitzung ab Sa 28.11.) | Sonnet | medium | Umbauvorschläge und Regeländerungen an einen Opus-Unteragenten |
 | inspector (Sitzung eingerichtet am 30.11.2026) | Opus | Sitzung medium | Revision nie schwächer als die Geprüften |
-| comms (heute `github.comm.routine`) | Sonnet | low | Umstrittenes (Ablehnung, Design, Pull Request) an einen Opus-Unteragenten bzw. den Maintainer |
+| comms (früher `github.comm.routine`) | Sonnet | low | Umstrittenes (Ablehnung, Design, Pull Request) an einen Opus-Unteragenten bzw. den Maintainer |
 | neon (Sekretariat) | Sonnet | medium | Komplexes an Opus-Unteragenten, im Zweifel Opus (`docs/neon-sitzung.md`) |
 | neon-board (Sekretariat) | Sonnet | low | Maintainer 25.11.2026 (Zitat oben) |
 | Nachtlauf | Opus; Fable nur nach „Rot bleibt rot“ | Standard | |

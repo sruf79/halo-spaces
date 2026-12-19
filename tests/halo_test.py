@@ -33656,7 +33656,10 @@ Neu
     def pref_embedded_pages():
         # Kontoeinstellungen und Add-ons als Kategorien: Seitenleiste bleibt stehen (gleiche Breite), Inhalt rechts daneben,
         # Kontoseite 28 px neben der Seitenleiste wie die übrigen Einstellungen; Seitenleiste ausblenden zieht die Seite nach links
-        res = m.js(PREFS_OPEN_JS + r"""
+        # Ausgangszustand: Thunderbird merkt sich die zuletzt gewählte Add-on-Ansicht (extensions.ui.lastCategory); frühere
+        # Prüfungen („Add-ons: …“, Themes, Detail) lassen sie auf Themes bzw. Detail stehen, dann lädt die eingebettete Seite die
+        # falsche Ansicht – Prüfung allein grün, im Verbund rot
+        res = m.js(r"""Services.prefs.setStringPref("extensions.ui.lastCategory", "addons://list/extension");""" + PREFS_OPEN_JS + r"""
           const out = { general: { cat: R(pd.getElementById("pref-category-box")), content: R(pd.querySelector(".paneDeckContainer")) } };
           await pick("paneMcAccounts", 3500);
           const acc = page("about:accountsettings"), fd = acc?.contentDocument, inner = fd?.getElementById("contentFrame")?.contentDocument;
@@ -33692,7 +33695,10 @@ Neu
         # (EM-ping in openAddonsMgr); openAddonsMgr lud die Ansicht dann unsichtbar dort und scheiterte beim Wechsel in ihren
         # „Tab“ – „Add-ons and Themes“ (Menü, Erweiterungs-Optionen) öffnete nichts, solange der Einstellungs-Tab mit Add-ons
         # offen war (Ursache der flackernden Prüfungen „Add-ons: …“ in der CI). Erwartet: eigener Tab mit der Seite
-        res = m.js(PREFS_OPEN_JS + r"""
+        # Ausgangszustand: Thunderbird merkt sich die zuletzt gewählte Add-on-Ansicht (extensions.ui.lastCategory); frühere
+        # Prüfungen („Add-ons: …“, Themes, Detail) lassen sie auf Themes bzw. Detail stehen, dann lädt die eingebettete Seite die
+        # falsche Ansicht – Prüfung allein grün, im Verbund rot
+        res = m.js(r"""Services.prefs.setStringPref("extensions.ui.lastCategory", "addons://list/extension");""" + PREFS_OPEN_JS + r"""
           await pick("paneMcAddons", 300);
           const ad = await until(() => { const p = page("about:addons"); return p?.contentDocument?.querySelector('addon-card[addon-id="mail-cards@sebastian.local"]') && p; }, 8000);
           const prefsTab = tm.currentTabInfo, out = { embedded: !!ad };

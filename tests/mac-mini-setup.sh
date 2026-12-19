@@ -21,6 +21,9 @@ ME=$(id -un)
 MOZILLA_TEAM=43AQ936H96                              # Signatur von Mozilla (wie tests/beta.sh)
 TB_APP=/Applications/Thunderbird.app
 RUNNER="${HALO_RUNNER_DIR:-$HOME/actions-runner}"
+# zweiter Runner nur für Job windows (Label halo-win, Maintainer 19.12.2026 über director); der Ordner muss auf
+# /actions-runner enden, sonst erkennen tests/lauf-hilfen.zsh und andere Abläufe seinen Runner.Worker nicht
+RUNNER_WIN="${HALO_RUNNER_WIN_DIR:-$HOME/runner-win/actions-runner}"
 HOOK_ZIEL="$HOME/.config/halo-spaces/runner-hook.sh"  # außerhalb des Checkouts, den Jobs überschreiben
 MIN_B=1600 MIN_H=1000                                # Testfenster 1500×900 plus Rand
 
@@ -429,33 +432,40 @@ pruefe_ssh() {
 }
 
 pruefe_runner() {
-  local quelle=$ROOT/tests/mac-runner-hook.sh zeile plist
-  if [[ ! -f $RUNNER/.runner ]]; then
-    hinweis "GitHub-Runner" "nicht eingerichtet (optional, tests/MAC-MINI.md, Abschnitt 8)"
+  pruefe_ein_runner "$RUNNER" "GitHub-Runner" "Job mac, Label halo-mac"
+  pruefe_ein_runner "$RUNNER_WIN" "GitHub-Runner Windows" "Job windows, Label halo-win"
+}
+
+# Ein Runner-Ordner: LaunchAgent und Wächter. Jeder Runner liest den Wächter aus seiner eigenen .env; fehlt er bei
+# einem, würden dort Jobs aus Pull-Requests nicht abgewiesen
+pruefe_ein_runner() {
+  local dir=$1 name=$2 wozu=$3 quelle=$ROOT/tests/mac-runner-hook.sh zeile plist
+  if [[ ! -f $dir/.runner ]]; then
+    hinweis "$name" "nicht eingerichtet in $dir ($wozu; tests/MAC-MINI.md, Abschnitt 8)"
     return
   fi
-  plist=(~/Library/LaunchAgents/actions.runner.*.plist(N))
-  if (( $#plist )); then
-    ok "GitHub-Runner" "als LaunchAgent von $ME eingerichtet"
+  plist=$(<$dir/.service 2>/dev/null)
+  if [[ -n $plist && -f $plist ]]; then
+    ok "$name" "als LaunchAgent von $ME eingerichtet ($wozu)"
   else
-    offen "GitHub-Runner" "nicht als LaunchAgent eingerichtet (braucht die Bildschirmsitzung von $ME)"
-    tun "cd $RUNNER && ./svc.sh install && ./svc.sh start"
+    offen "$name" "nicht als LaunchAgent eingerichtet (braucht die Bildschirmsitzung von $ME)"
+    tun "cd $dir && ./svc.sh install && ./svc.sh start"
   fi
   # Wächter: weist auf dem Mac alles außer Push auf main und manuellem Start ab
   zeile="ACTIONS_RUNNER_HOOK_JOB_STARTED=$HOOK_ZIEL"
-  if cmp -s $quelle $HOOK_ZIEL && grep -qxF $zeile $RUNNER/.env 2>/dev/null; then
-    ok "Runner-Wächter" "nur Push auf main und manueller Start ($HOOK_ZIEL)"
+  if cmp -s $quelle $HOOK_ZIEL && grep -qxF $zeile $dir/.env 2>/dev/null; then
+    ok "$name: Wächter" "nur Push auf main und manueller Start ($HOOK_ZIEL)"
   elif (( CHECK )); then
-    offen "Runner-Wächter" "fehlt oder ist veraltet – Jobs aus Pull-Requests würden auf dem Mac nicht abgewiesen"
-    tun "tests/mac-mini-setup.sh ohne --check ausführen, danach: cd $RUNNER && ./svc.sh stop && ./svc.sh start"
+    offen "$name: Wächter" "fehlt oder ist veraltet in $dir/.env – Jobs aus Pull-Requests würden auf dem Mac nicht abgewiesen"
+    tun "tests/mac-mini-setup.sh ohne --check ausführen, danach: cd $dir && ./svc.sh stop && ./svc.sh start"
   else
     if mkdir -p ${HOOK_ZIEL:h} && cp $quelle $HOOK_ZIEL && chmod 755 $HOOK_ZIEL &&
-       { grep -v '^ACTIONS_RUNNER_HOOK_JOB_STARTED=' $RUNNER/.env 2>/dev/null; print -r -- $zeile } > $RUNNER/.env.neu &&
-       mv $RUNNER/.env.neu $RUNNER/.env; then
-      ok "Runner-Wächter" "eingerichtet ($HOOK_ZIEL)"
-      tun "Runner neu starten, damit er den Wächter liest: cd $RUNNER && ./svc.sh stop && ./svc.sh start"
+       { grep -v '^ACTIONS_RUNNER_HOOK_JOB_STARTED=' $dir/.env 2>/dev/null; print -r -- $zeile } > $dir/.env.neu &&
+       mv $dir/.env.neu $dir/.env; then
+      ok "$name: Wächter" "eingerichtet ($HOOK_ZIEL)"
+      tun "Runner neu starten, damit er den Wächter liest: cd $dir && ./svc.sh stop && ./svc.sh start"
     else
-      offen "Runner-Wächter" "ließ sich nicht einrichten"
+      offen "$name: Wächter" "ließ sich nicht einrichten"
     fi
   fi
 }

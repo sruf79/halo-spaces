@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3510">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3520">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,15 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.52.0
+
+- **Compose**: a grey ⊕ at the end of the recipient line opens your contacts in a floating window below the line (address books and lists on the left, search and names on the right); the Contacts button opens the same window
+- **Compose**: attachment tiles show the file name on up to two lines without the size (the size is in the tooltip), and toolbar icons are as large as in the mail toolbar
+- **Compose on Windows and Linux**: the menu bar starts hidden; ≡ at the left of the toolbar shows or hides it and is remembered for all compose windows, Alt shows it briefly. On Windows the window has no system title bar: the toolbar moves the window, Send and the window buttons sit on the right
+- **Windows**: ≡ sits at the top left above the space tiles and only shows or hides the menu bar, remembered across restarts; File › Open opens saved messages and calendar files on every system
+- **Sidebar**: showing and hiding it on Windows and Linux needs fewer layout passes per frame
+- **Message header**: "Edit contact" opens as a popover with a hairline and rounded corners
 
 ## What's new in 3.51.0
 

@@ -18559,15 +18559,9 @@ dialog tabpanels:not(#event-grid-tabpanels) {
   color-scheme: light dark !important;
 }
 
-/* Rückfrage wiederholter Termin („Nur diesen / alle …“): Titelkasten als
-   ruhige graue Fläche statt eckigem Feldrahmen; ohne Thunderbirds alte
-   Kalendersymbole neben den Kapselknöpfen; Text mittig, da ohne Symbol.
-   Fenster so hoch wie sein Inhalt: Thunderbird setzt eine feste Höhe von
-   34ex (rund 197 px), mit den 30-px-Kapselknöpfen ragte „Abbrechen“ unten
-   hinaus; die alte Höhe bleibt als Mindesthöhe. Ebenso die Breite: mit
-   „Dieses und alle zukünftigen …“ (eingeblendet von halo.spaces, bei Terminen)
-   reichte die feste Breite von 25em nicht, der Text stieß an den Knopfrand;
-   25em bleibt Mindestbreite, der Text hält mindestens 12 px Rand */
+/* Rückfrage wiederholter Termin („Nur diesen / alle …“): ohne Thunderbirds alte
+   Kalendersymbole neben den Kapselknöpfen; Text mittig, da ohne Symbol. Fenster
+   so hoch und breit wie sein Inhalt (Thunderbird setzt feste 34ex × 25em) */
 #calendar-occurrence-prompt {
   block-size: auto !important;
   inline-size: auto !important;
@@ -18596,8 +18590,157 @@ dialog tabpanels:not(#event-grid-tabpanels) {
 
 /* Text mittig: pack="start" am Knopf setzt justify-content: start über das
    Grundstilblatt (nicht überschreibbar), daher automatische Ränder am Text */
-#accept-buttons-box > .occurrence-accept-buttons > .button-box > .button-text {
+#accept-buttons-box > .occurrence-accept-buttons > .button-box > :is(.button-text, .mc-alert-label) {
   margin-inline: auto !important;
+}
+
+/* Hinweisfenster wie Apple Kalender (Vorlage 2x gemessen): als Kachel im Fenster (openOccurrencePrompt,
+   kalender.js) ohne Titelzeile und Fensterknöpfe, Glas mit Rundung 20 px, 257 px
+   breit; fette Überschrift 13 px und ein Satz 13 px links, 20 px Rand oben und an
+   den Seiten des Texts, 10 px dazwischen; 16 px darunter drei gleich breite
+   Kapseln 28 px übereinander (6 px Abstand, 13 px vom Rand, 15 px unten): Löschen
+   „nur diesen“ satt rot mit weißer Schrift (Standardknopf, Eingabetaste), „alle
+   zukünftigen“ rot getönt mit roter Schrift, „Cancel“ grau (Escape); beim Ändern
+   der Hauptknopf der Dialoge in der Systemfarbe, die übrigen grau. Rot gemessen
+   #D25C45 (Rohwert der Vorlage); dunkel gleiche Fläche, Schrift der getönten
+   Kapsel im hellen Rot von macOS dunkel */
+:root {
+  --mt-alert-radius: 20px;
+  --mt-alert-width: 257px;
+  --mt-alert-glass: color-mix(in srgb, var(--mt-popover-bg) 90%, transparent);
+  --mt-alert-danger: #D25C45;
+  --mt-alert-danger-tint: color-mix(in srgb, #D25C45 26%, transparent);
+  --mt-alert-danger-tint-hover: color-mix(in srgb, #D25C45 34%, transparent);
+  --mt-alert-danger-text: #D25C45;
+  --mt-alert-danger-press: #B94C37;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-alert-glass: color-mix(in srgb, var(--mt-popover-bg) 90%, transparent);
+    --mt-alert-danger-tint: color-mix(in srgb, #D25C45 30%, transparent);
+    --mt-alert-danger-tint-hover: color-mix(in srgb, #D25C45 40%, transparent);
+    --mt-alert-danger-text: #FF6961;
+  }
+}
+
+#mcDialogBox .dialogBox[mc-alert] {
+  border-radius: var(--mt-alert-radius) !important;
+  background: var(--mt-alert-glass) !important;
+  backdrop-filter: blur(24px) saturate(1.6) !important;
+}
+
+#mcDialogBox .dialogBox[mc-alert] .dialogFrame {
+  min-inline-size: 0 !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] {
+  inline-size: var(--mt-alert-width) !important;
+  min-inline-size: 0 !important;
+  min-block-size: 0 !important;
+}
+
+#calendar-occurrence-prompt[mc-alert],
+#calendar-occurrence-prompt[mc-alert] > body,
+#calendar-occurrence-prompt[mc-alert] dialog {
+  background: transparent !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] dialog {
+  padding: 20px 13px 15px !important;
+  font: 13px/16px var(--mt-font) !important;
+  color: var(--mt-text) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #occurrence-prompt-header {
+  display: none !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] .mc-alert-head {
+  padding-inline: 7px;
+  text-align: start;
+}
+
+#calendar-occurrence-prompt[mc-alert] .mc-alert-title {
+  font-weight: 700;
+}
+
+#calendar-occurrence-prompt[mc-alert] .mc-alert-text {
+  margin-top: 10px;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box {
+  flex: none !important;
+  gap: 6px !important;
+  margin: 16px 0 0 !important;
+  padding: 0 !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box > .occurrence-accept-buttons {
+  appearance: none !important;
+  box-sizing: border-box !important;
+  inline-size: 100% !important;
+  min-block-size: 28px !important;
+  block-size: 28px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 14px !important;
+  outline: none !important;
+  background: var(--mt-control) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: var(--mt-text) !important;
+  font: 13px var(--mt-font) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box > .occurrence-accept-buttons:not([disabled]):hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box > .occurrence-accept-buttons:not([disabled]):hover:active {
+  background-color: var(--mt-btn-press) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box > .occurrence-accept-buttons:focus-visible {
+  box-shadow: var(--mt-focus-ring) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box > .occurrence-accept-buttons[mc-own-label] .button-text {
+  display: none !important;
+}
+
+/* Ändern: Hauptknopf der Dialoge (Systemfarbe mit Licht) */
+#calendar-occurrence-prompt[mc-alert=""] #accept-buttons-box > #accept-occurrence-button {
+  background-color: var(--mt-accent) !important;
+  background-image: var(--mt-primary-image) !important;
+  box-shadow: var(--mt-primary-shadow) !important;
+  color: var(--mt-accent-text) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert=""] #accept-buttons-box > #accept-occurrence-button:hover:active {
+  background-color: var(--mt-primary-press) !important;
+  background-image: none !important;
+  box-shadow: var(--mt-primary-press-shadow) !important;
+}
+
+/* Löschen: satt rot, „alle zukünftigen“ rot getönt */
+#calendar-occurrence-prompt[mc-alert="delete"] #accept-buttons-box > #accept-occurrence-button {
+  background-color: var(--mt-alert-danger) !important;
+  color: #FFFFFF !important;
+}
+
+#calendar-occurrence-prompt[mc-alert="delete"] #accept-buttons-box > #accept-occurrence-button:hover:active {
+  background-color: var(--mt-alert-danger-press) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert="delete"] #accept-buttons-box > #accept-allfollowing-button {
+  background-color: var(--mt-alert-danger-tint) !important;
+  color: var(--mt-alert-danger-text) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert="delete"] #accept-buttons-box > #accept-allfollowing-button:hover {
+  background-color: var(--mt-alert-danger-tint-hover) !important;
 }
 
 /* Erinnerungen anpassen: Liste ohne native Rahmenzeichnung (harter dunkler

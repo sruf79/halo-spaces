@@ -9908,8 +9908,7 @@ dialog tabpanels:not(#event-grid-tabpanels) {
   margin-inline: auto !important;
 }
 
-/* Hinweisfenster wie Apple Kalender (Board-Eintrag „Rückfrage bei Serienterminen
-   wie Apple“, Vorlage 2x gemessen): als Kachel im Fenster (openOccurrencePrompt,
+/* Hinweisfenster wie Apple Kalender (Vorlage 2x gemessen): als Kachel im Fenster (openOccurrencePrompt,
    kalender.js) ohne Titelzeile und Fensterknöpfe, Glas mit Rundung 20 px, 257 px
    breit; fette Überschrift 13 px und ein Satz 13 px links, 20 px Rand oben und an
    den Seiten des Texts, 10 px dazwischen; 16 px darunter drei gleich breite

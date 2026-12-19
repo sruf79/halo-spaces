@@ -1057,11 +1057,13 @@ def vm_theme(vm, values=None):
 
 def gleichzeitig_erlaubt(env=None):
     """Dürfen Mac- und Windows-Läufe gleichzeitig laufen? Standard ja (Maintainer 12.12.2026, nach der Probe Plan
-    Prüfzeit Nr. 11). Rückweg HALO_NACHEINANDER=1: das frühere Warten auf die andere Plattform; ebenso in der CI
-    (GITHUB_ACTIONS/GITHUB_RUN_ID), dort bleibt alles wie bisher. Wird ein gleichzeitiger Lauf rot mit Wartezeit als
-    Ursache, wird er mit HALO_NACHEINANDER=1 wiederholt und dem director gemeldet (tests/MAC-MINI.md Abschnitt 11)."""
+    Prüfzeit Nr. 11), auch in der CI (zweiter Runner halo-win, Maintainer 19.12.2026 über director). Rückweg
+    HALO_NACHEINANDER=1: das frühere Warten auf die andere Plattform (in der CI mit zwei Runnern kein Rückweg, dort
+    gilt der Rückweg in test.yml). Ein Rot aus einem gleichzeitigen Lauf ist ein gewöhnliches Rot; erst wenn die
+    Gleichzeitigkeit als Ursache belegt ist, wird nacheinander wiederholt und dem director gemeldet
+    (tests/MAC-MINI.md Abschnitt 11)."""
     env = os.environ if env is None else env
-    return env.get("HALO_NACHEINANDER") != "1" and not env.get("GITHUB_ACTIONS") and not env.get("GITHUB_RUN_ID")
+    return env.get("HALO_NACHEINANDER") != "1"
 
 
 def mac_lauf_sperrt(gleichzeitig, sperre_da, sperre_zweck):
@@ -1078,7 +1080,7 @@ def vm_lauf_sperrt(gleichzeitig, mac_laeuft):
 def wait_turn(mine):
     """Wartet, bis die VM-Sperre frei ist bzw. (nur nacheinander) kein Lauf der anderen Plattform mehr läuft
     (höchstens eine Stunde). Standard gleichzeitig (gleichzeitig_erlaubt): kein Warten auf die andere Plattform; die
-    Sperre gegen Wartung und Linux-VM bleibt. HALO_NACHEINANDER=1 und die CI warten wie früher."""
+    Sperre gegen Wartung und Linux-VM bleibt, auch in der CI. HALO_NACHEINANDER=1 wartet wie früher."""
     gleichzeitig = gleichzeitig_erlaubt()
 
     def busy():
@@ -1099,7 +1101,7 @@ def wait_turn(mine):
             if gleichzeitig:
                 print("Warte: die VM-Sperre ~/halo-vm/lauf.lock liegt (Wartung der Windows-VM, Linux-VM oder anderer Lauf in der Windows-VM) …", flush=True)
             else:
-                print("Warte: es läuft ein Test " + ("auf dem Mac" if mine == "vm" else "in der Windows-VM") + " – Mac- und Windows-Läufe nacheinander (HALO_NACHEINANDER=1 bzw. CI) …", flush=True)
+                print("Warte: es läuft ein Test " + ("auf dem Mac" if mine == "vm" else "in der Windows-VM") + " – Mac- und Windows-Läufe nacheinander (HALO_NACHEINANDER=1) …", flush=True)
             said = True
         time.sleep(10)
 

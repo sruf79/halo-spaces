@@ -38164,7 +38164,12 @@ Neu
         // (CI Linux 2.12.2026 Lauf 46886027329 „schatten: 4.0“, obwohl der Schatten gezeichnet war)
         idleBelow: px(orr.left + orr.width / 2, Math.round(orr.bottom)), idleGap: px(orr.left + orr.width / 2, Math.round(orr.bottom) + 3),
         // aktive Kachel über den Nachbarn, damit ihr Hof oben und unten gleich auf deren Ränder fällt
-        z: getComputedStyle(tile).zIndex };"""
+        z: getComputedStyle(tile).zIndex,
+        // (Fassung 29, Maintainer 18.12.2026: Glanz hell bzw. Saum dunkel innen am rechten Rand): Spalte 2 px innen
+        // neben der Kante und 9 px innen als Fläche, Zeile für Zeile über die ganze Kachelhöhe
+        rand: (() => { const a = []; for (let yy = Math.ceil(tr.top); yy < Math.floor(tr.bottom); yy++) a.push([px(tr.right - 2, yy), px(tr.right - 9, yy), px(tr.right - 1, yy)]); return a; })(),
+        randTop: Math.ceil(tr.top), randBottom: Math.floor(tr.bottom), randMitte: Math.floor(cy),
+        glow: bar.hasAttribute("mc-glow") };"""
 
     # mit HALO_SHOTS: Ausschnitt der Leiste mit der aktiven Kachel (Faktor 2) für Vorher-/Nachher-Bilder des Designers
     tile_shot = r"""
@@ -38285,6 +38290,31 @@ Neu
                 bad.append(f"{k}-Hof rundum")
             if k.startswith("float-") and r.get("float") is not True:
                 bad.append(f"{k}-nicht schwebend")
+            # Fassung 29 (Maintainer 18.12.2026: „ja fassung 29 mit den beschlossenen änderungen für dunkel/hell an su-M
+            # geben“, Prüfpunkt 4): hell am rechten Innenrand in der Mitte deutlich heller als die Fläche daneben; hell und
+            # dunkel der Innenrand 15 px über dem unteren Ende höchstens 10 % dunkler als in der Mitte; Licht oben und unten
+            # gleich lang (±2 px; gezählt die Zeilen, in denen der Innenrand mindestens halb so viel heller ist als die
+            # Fläche wie in der Mitte)
+            rand, t0 = r.get("rand") or [], r.get("randTop", 0)
+            if rand and r.get("glow"):
+                # (nur Zeilen, in denen die Kante selbst schon in der Kachelform liegt; in den Ecken außerhalb der Rundung
+                # stünde sonst der helle Grund der Leiste als „Licht“)
+                hub = [lum(z[0]) - lum(z[1]) if dist(z[2], r["bg"]) >= 20 else 0 for z in rand]
+                mi = r["randMitte"] - t0
+                lm, lu = lum(rand[mi][0]), lum(rand[r["randBottom"] - 15 - t0][0])
+                a["randMitte"], a["randUnten"], a["randHub"] = round(lm, 1), round(lu, 1), round(hub[mi], 1)
+                if not dark and hub[mi] < 15:
+                    bad.append(f"{k}-ohne Glanz innen rechts")
+                if lu < 0.9 * lm:
+                    bad.append(f"{k}-Innenrand unten zu früh aus")
+                if hub[mi] > 3:
+                    ok_ = [j for j, h in enumerate(hub) if h >= hub[mi] / 2]
+                    oben, unten = ok_[0], len(hub) - 1 - ok_[-1]
+                    a["randOben"], a["randUntenRest"] = oben, unten
+                    if abs(oben - unten) > 2:
+                        bad.append(f"{k}-Innenrand oben und unten ungleich lang")
+                else:
+                    bad.append(f"{k}-ohne Licht innen rechts")
         for tile in tiles:
             e, f = werte.get(tile), werte.get(f"float-{tile}")
             if e and f and any(abs(e[n] - f[n]) > 0.04 for n in ("faceL", "faceR", "faceT", "faceB", "idle")):

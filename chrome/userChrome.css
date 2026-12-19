@@ -24218,9 +24218,16 @@ datepicker[mc-inline] > menulist {
   }
 }
 
-/* Kalender: gewählte Ansicht (Tag/Woche/Mehrwochen/Monat) blendet ein */
-#view-box > :is(#day-view, #week-view, #multiweek-view, #month-view):not([hidden]) {
+/* Kalender: gewählte Ansicht (Tag/Woche) blendet ein; „Month“ (Mehrwochen-Ansicht) nicht – sein erstes Bild ist
+   schon das fertige und bewegt sich danach nicht mehr, auch nicht um 1 px (Board „Month: erstes Bild …“; das
+   Einblenden zeigte zuerst eine leere Fläche und schob Raster und Termine 4 px nach oben). Kommen die Termine noch
+   (mc-mw-wait, Erweiterung), bleibt die Ansicht bis dahin unsichtbar statt halbfertig */
+#view-box > :is(#day-view, #week-view, #month-view):not([hidden]) {
   animation: mc-view-in 180ms ease-out;
+}
+
+#multiweek-view[mc-mw-wait] {
+  visibility: hidden !important;
 }
 
 /* „Bewegung reduzieren“: keine Übergänge und Animationen (auch die eigenen

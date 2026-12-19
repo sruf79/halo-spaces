@@ -105,10 +105,18 @@ function hookMultiweekScroll(mv, win, B) {
   // Höhe einer Woche aus dem Platz, den die Ansicht hat (nicht aus ihrem
   // Inhalt – das Raster ist mit den Puffer-Wochen höher als sichtbar);
   // gemessen bei Größenänderung, nicht bei jeder Bewegung
+  // Verborgen (Kalender-Tab hinten, Neuaufbau im Verborgenen) hat die Ansicht keinen Platz: dann die zuletzt
+  // gemessene Höhe behalten – sonst stand beim Öffnen aus der Mail bis zur nächsten Messung das ganze geladene Raster
+  // in 20 px hohen Zeilen
+  let goodRow = 0;
   const measure = () => {
     const headH = mv.querySelector("calendar-day-label")?.getBoundingClientRect().height || 0;
     const weeks = mv.weeksInView || 4;
-    rowCache = Math.max(20, (mv.clientHeight - headH) / weeks);
+    const h = (mv.clientHeight - headH) / weeks;
+    rowCache = h < 20 && goodRow ? goodRow : Math.max(20, h);
+    if (h >= 20) {
+      goodRow = rowCache;
+    }
     mv.style.setProperty("--mc-mw-row", `${rowCache.toFixed(2)}px`);
     return rowCache;
   };
@@ -938,6 +946,36 @@ function hookMultiweekBuffer(mv, restorers) {
       }
     }, () => {});
   };
+  // Erstes Bild fertig (Board „Month: erstes Bild beim Öffnen und Blättern unfertig“): deckt der Vorrat den neuen
+  // Bereich nicht für jeden gezeigten Kalender (erstes Öffnen nach dem Start, Kalender gerade geändert), kämen die
+  // Termine in Schüben – gemessen beim ersten Öffnen: erstes Bild mit 9 von 24 Terminen eines Kalenders, der zweite
+  // Kalender ein Bild später. Dann bleibt die Ansicht unsichtbar, bis Thunderbird alle Kalender abgefragt hat (ready),
+  // höchstens HOLD_MS. Nicht unter dem Standbild beim Scrollen (das zeigt ohnehin das alte Bild)
+  const HOLD_MS = 500;
+  const hold = view => {
+    if (!view.__mcVisible || !view.isVisible?.() || view.itemType != EVENTS || !view.startDate || !view.endDate
+      || view.querySelector(".mc-mw-mask")) {
+      return;
+    }
+    const lo = view.startDate.nativeTime, hi = view.endDate.nativeTime;
+    if (cal.manager.getCalendars().every(c => !shown(c) || covers(store.get(c.id), lo, hi))) {
+      return;
+    }
+    const token = {};
+    view.__mcHold = token;
+    view.setAttribute("mc-mw-wait", "");
+    const done = () => {
+      if (view.__mcHold != token) {
+        return;
+      }
+      win.clearTimeout(cap);
+      view.__mcHold = null;
+      view.removeAttribute("mc-mw-wait");
+      view.__mcHolds = (view.__mcHolds || 0) + 1;
+    };
+    const cap = win.setTimeout(done, HOLD_MS);
+    Promise.resolve(view.ready).then(done, done);
+  };
   proto.relayout = function (...args) {
     dropStale(this);
     const r = orig.relayout.apply(this, args);
@@ -957,6 +995,7 @@ function hookMultiweekBuffer(mv, restorers) {
     const run = () => {
       try {
         prefill(this);
+        hold(this);
       } catch (e) {
         log("multiweek prefill error", String(e).slice(0, 120));
       }
@@ -1271,9 +1310,10 @@ function hookMultiweekBuffer(mv, restorers) {
     }
     win.clearTimeout(busyLoad);
     store.clear();
-    for (const name of ["__mcPreload", "__mcScrollBusy", "__mcPre", "__mcSeen", "__mcPreloads", "__mcPrefills"]) {
+    for (const name of ["__mcPreload", "__mcScrollBusy", "__mcPre", "__mcSeen", "__mcPreloads", "__mcPrefills", "__mcHold", "__mcHolds"]) {
       delete mv[name];
     }
+    mv.removeAttribute("mc-mw-wait");
     for (const [name, own, fn] of saved) {
       if (own) {
         proto[name] = fn;

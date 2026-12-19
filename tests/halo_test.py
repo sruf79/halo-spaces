@@ -30903,6 +30903,88 @@ Neu
         return not bad, (" | ".join(bad) + " || " + info) if bad else info
     check("Kalender: „Month“ zeigt mehrtägige Termine vom ersten Bild an in ihrer Spur, nichts rutscht nachträglich nach unten (Woche → Month, Blättern, Öffnen aus der Mail)", month_spans_first_frame, results)
 
+    def month_first_frame_done():
+        # Board-Eintrag „Month: erstes Bild beim Öffnen und Blättern unfertig“ (Abnahme-Bilder 16.12.2026): beim Öffnen aus
+        # der Mail stand für ein Bild das ganze geladene Raster in 20 px hohen Zeilen, beim Öffnen und Blättern zeigte der
+        # Titel zuerst den Zeitraum („November 29, 2026 – January 9, 2027“), beim Blättern kamen die Termine ein Bild nach
+        # den Tagen. Soll: vom ersten gezeichneten Bild an Titel, Höhe und Lage der Wochen und die Termine wie am Ende.
+        # Gemessen nach jedem gezeichneten Bild (MozAfterPaint), solange der Kalender vorn ist
+        m.js(r'''
+          w.resizeTo(1500, 900);
+          const c = testCalendar(), tz = cal.dtz.defaultTimezone;
+          const mk = async (title, d1, h1, d2, h2, allday) => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = cal.createDateTime(); s.resetTo(2026, 10, d1, h1, 0, 0, allday ? cal.dtz.floating : tz); if (allday) s.isDate = true;
+            const en = s.clone(); en.resetTo(2026, 10, d2, h2, 0, 0, allday ? cal.dtz.floating : tz); if (allday) en.isDate = true;
+            e.startDate = s; e.endDate = en; return await c.addItem(e); };
+          w.__mcFertigMade = [await mk("Halo Fertig Messe", 16, 9, 18, 12), await mk("Qwrtz Fertig Frueh", 10, 6, 10, 7), await mk("Qwrtz Fertig Spaet", 18, 6, 18, 7)];
+          w.__mcFertigView = w.currentView?.()?.type;
+          const names = () => w.__mcFertigMade.map(e => e.title);
+          const snap = () => { const mv = d.getElementById("multiweek-view");
+            if (tm.currentTabInfo?.mode?.name != "calendar" || !mv || w.currentView?.() != mv) return null;
+            const v = mv.getBoundingClientRect(); if (!v.height || w.getComputedStyle(mv).visibility == "hidden") return null;
+            // Tag 11. November: Höhe und Lage seiner Woche in der Ansicht
+            const box = [...mv.querySelectorAll("calendar-month-day-box")].find(b => { const x = b.date; return x && x.year == 2026 && x.month == 10 && x.day == 11; });
+            const r = box?.getBoundingClientRect();
+            const out = { " titel": d.getElementById("intervalDescription")?.textContent.trim(),
+              " woche": r ? `${(r.top - v.top).toFixed(1)}/${r.height.toFixed(1)}` : "–",
+              // Lage und Deckkraft der Ansicht selbst (früher blendete sie 180 ms lang ein und rückte dabei 4 px hoch)
+              " ansicht": `${v.top.toFixed(1)} ${w.getComputedStyle(mv).opacity}` };
+            for (const e of mv.querySelectorAll("calendar-month-day-box-item")) { const n = e.occurrence?.title; if (!names().includes(n)) continue;
+              const q = e.getBoundingClientRect(), b = e.closest("calendar-month-day-box")?.getBoundingClientRect(); if (!q.height || !b?.height) continue;
+              out[n + " " + e.parentBox?.date?.day] = Math.round(q.top - b.top); }
+            return out; };
+          w.__mcFertigStep = async act => { const frames = []; let stop = false;
+            const onPaint = () => { if (!stop) { const s = snap(); if (s) frames.push(s); } };
+            w.addEventListener("MozAfterPaint", onPaint);
+            try { await act(); await bis(() => Object.keys(snap() || {}).filter(k => !k.startsWith(" ")).length >= 5, "Testtermine im Bild", 6000).catch(() => {}); await ruhig(1500); }
+            finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
+            const fin = snap() || {}, bad = [];
+            frames.forEach((f, i) => { const diff = [];
+              for (const k of new Set([...Object.keys(fin), ...Object.keys(f)])) if (f[k] !== fin[k] && !(typeof f[k] == "number" && typeof fin[k] == "number" && Math.abs(f[k] - fin[k]) <= 1)) diff.push(`${k.trim()}: ${f[k] ?? "fehlt"} → ${fin[k] ?? "fehlt"}`);
+              if (diff.length) bad.push(`Bild ${i + 1}: ` + diff.join(", ")); });
+            return { frames: frames.length, fin, bad: bad.slice(0, 4) }; };
+          return 1;''')
+        out = {}
+        # 1. aus der Mail: im verdeckten Kalender auf den November, dann öffnen
+        out["aus der Mail"] = m.js(r'''await toCalendar(); w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20260301")); await ruhig(800); await toMail();
+          w.currentView().goToDay(cal.createDateTime("20261116")); await ruhig(1500);
+          return await w.__mcFertigStep(async () => { tm.openTab("calendar", {}); });''')
+        # 2. vom Oktober einen Monat weiter blättern
+        out["blättern"] = m.js(r'''w.currentView().goToDay(cal.createDateTime("20261015")); await ruhig(1200);
+          return await w.__mcFertigStep(async () => { w.currentView().moveView(1); });''')
+        # 3. Kalender-Tab geschlossen, aus der Mail neu öffnen (wie ein erstes Öffnen: Tab und Ansicht entstehen neu)
+        out["Tab neu"] = m.js(r'''const ct = tm.tabInfo.find(t => t.mode?.name == "calendar"); if (ct) tm.closeTab(ct); await toMail(); await ruhig(1500);
+          return await w.__mcFertigStep(async () => { tm.openTab("calendar", {}); d.getElementById("calendar_month-view_command")?.doCommand(); w.currentView().goToDay(cal.createDateTime("20261116")); });''')
+        # 4. Kalender gerade geändert (sein Vorrat ist verworfen, die Termine kommen erst aus Thunderbirds Abfrage, wie
+        # beim ersten Öffnen nach dem Start): früher erst ein Teil der Termine, der Rest ein Bild später
+        out["Kalender geändert"] = m.js(r'''w.currentView().goToDay(cal.createDateTime("20260301")); await ruhig(1200);
+          // zwei Kalender wie beim ersten Öffnen: Thunderbird liefert jeden für sich (vorher erst der eine, dann der andere)
+          const c2 = w.__mcFertigCal = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://"));
+          c2.name = "Halo Fertig Zwei"; c2.setProperty("color", "#34C759"); cal.manager.registerCalendar(c2);
+          for (const [cc, title, day] of [[testCalendar(), "Halo Fertig Neu", "20261119"], [c2, "Halo Fertig Zwei", "20261120"]]) {
+            const e = new CalEvent(); e.title = title; e.calendar = cc;
+            e.startDate = cal.createDateTime(day + "T100000"); e.endDate = cal.createDateTime(day + "T110000"); w.__mcFertigMade.push(await cc.addItem(e)); }
+          return await w.__mcFertigStep(async () => { w.currentView().goToDay(cal.createDateTime("20261116")); });''')
+        # 5. Woche → „Month“
+        out["Woche → Month"] = m.js(r'''w.switchToView("week"); w.currentView().goToDay(cal.createDateTime("20260301")); await ruhig(800);
+          return await w.__mcFertigStep(async () => { w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20261116")); });''')
+        m.js(r'''for (const e of w.__mcFertigMade || []) { try { await e.calendar.deleteItem(e); } catch {} }
+          if (w.__mcFertigCal) try { cal.manager.unregisterCalendar(w.__mcFertigCal); cal.manager.removeCalendar?.(w.__mcFertigCal); } catch {}
+          await toCalendar(); w.currentView().goToDay(cal.dtz.now()); w.switchToView(w.__mcFertigView || "week");
+          delete w.__mcFertigCal; delete w.__mcFertigMade; delete w.__mcFertigStep; delete w.__mcFertigView; await ruhig(600); return 1;''')
+        bad = []
+        for k, r in out.items():
+            fin = r["fin"]
+            if not str(fin.get(" titel", "")).startswith("November") or len([x for x in fin if not x.startswith(" ")]) < (7 if k in ("Kalender geändert", "Woche → Month") else 5):
+                bad.append(f"{k}: Endzustand nicht wie erwartet {fin}")
+            elif not r["frames"]:
+                bad.append(f"{k}: kein Bild gemessen")
+            elif r["bad"]:
+                bad.append(f"{k}: anders als am Ende ({r['frames']} Bilder): " + "; ".join(r["bad"]))
+        info = ", ".join(f"{k} {r['frames']} Bilder" for k, r in out.items())
+        return not bad, (" | ".join(bad) + " || " + info) if bad else info
+    check("Kalender: „Month“ zeigt vom ersten Bild an Monatstitel, Wochen in endgültiger Höhe und Lage und alle Termine (Öffnen aus der Mail, Blättern, Kalender-Tab neu, Kalender geändert, Woche → Month)", month_first_frame_done, results)
+
     def month_more():
         # volle Tage zeigen „+N weitere“ – danach bleibt die Ansicht ruhig (früher setzte
         # update() den Text in jedem Bild neu und lief so endlos, Dauerlast auf der CPU)

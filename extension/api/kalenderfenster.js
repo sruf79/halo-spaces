@@ -861,8 +861,17 @@ class EnhancerKalender {
       // (unsichtbar heißt wirklich unsichtbar: Thunderbirds Panel überblendet opacity mit einer Transition und
       // „animate=open“ setzt opacity 1, ein einfaches „opacity: 0“ blendete von der alten Deckkraft aus und
       // zeigte das Fenster kurz an der geschätzten Stelle; darum !important und ohne Transition)
-      panel.style.setProperty("opacity", "0", "important");
-      panel.style.setProperty("transition", "none", "important");
+      // macOS ab dem zweiten Öffnen (Höhe bekannt) nicht ausblenden: das System berechnet den Schatten aus dem
+      // Fenster und nicht neu, während die Deckkraft einblendet – das Fenster flackerte jedes Mal einmal kurz.
+      // Dort rückt moveTo ohnehin sofort, nötig ist das Ausblenden nur beim ersten Öffnen
+      const hide = !(Services.appinfo.OS == "Darwin" && panel.__mcHeight);
+      if (hide) {
+        panel.style.setProperty("opacity", "0", "important");
+        panel.style.setProperty("transition", "none", "important");
+      } else {
+        panel.style.removeProperty("opacity");
+        panel.style.removeProperty("transition");
+      }
       const reveal = () => {
         panel.style.removeProperty("transition");
         panel.style.removeProperty("opacity");

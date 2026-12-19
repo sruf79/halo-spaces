@@ -12897,6 +12897,44 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Schnellfenster: erscheint neben dem Tag gleich an seiner Stelle und springt nicht nachträglich", quick_no_jump, results)
 
+    def quick_no_fade_mac():
+        # macOS: Schnellfenster neben dem Tag ab dem zweiten Öffnen (Höhe bekannt) ohne eigenes Ausblenden – früher
+        # öffnete es jedes Mal mit Deckkraft 0 und blendete danach ein; den Schatten des Systems berechnet macOS dabei
+        # aus dem noch leeren Fenster, das Fenster flackerte jedes Mal einmal kurz. Windows und Linux: nicht betroffen
+        res = m.js(CAL_CHECK_JS + r"""
+          if (Services.appinfo.OS != "Darwin") return { mac: false };
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          await toCalendar(); w.switchToView?.("month"); await ruhig(1200);
+          const cell = [...d.querySelectorAll("calendar-month-day-box")].find(vis);
+          if (!cell) return { mac: true, cell: false };
+          const r = cell.getBoundingClientRect();
+          const cellRect = { left: w.mozInnerScreenX + r.left, top: w.mozInnerScreenY + r.top, width: r.width, height: r.height };
+          const runs = [];
+          for (let k = 0; k < 2; k++) {
+            g.__mcQuickArgs = { w, rect: cellRect };
+            Cu.evalInSandbox("enhancer.openQuickCreate(__mcQuickArgs.w, 'event', null, { start: new Date(), allDay: true, at: { x: __mcQuickArgs.rect.left, y: __mcQuickArgs.rect.top, rect: __mcQuickArgs.rect } })", g);
+            const qp = d.getElementById("mcQuickPanel"), ops = [], ys = [];
+            const t0 = Date.now();
+            while (Date.now() - t0 < 600) {
+              await new Promise(res => w.requestAnimationFrame(res));
+              if (qp.state == "showing" || qp.state == "open") {
+                ops.push(w.getComputedStyle(qp).opacity);
+                if (qp.state == "open") ys.push(Math.round(qp.getOuterScreenRect().y));
+              }
+            }
+            runs.push({ ops: [...new Set(ops)], ys: [...new Set(ys)], frames: ops.length });
+            await shutPop(qp); await ruhig(300);
+          }
+          return { mac: true, cell: true, runs };""" % ADDON_ID)
+        if not res.get("mac"):
+            return True, "nur macOS – übersprungen"
+        runs = res.get("runs") or []
+        second = runs[1] if len(runs) == 2 else {}
+        ok = res.get("cell") and second.get("frames", 0) > 0 and second.get("ops") == ["1"] and len(second.get("ys") or []) == 1
+        return ok, f"{res}"
+    check("Schnellfenster: unter macOS ab dem zweiten Öffnen ohne Aus- und Einblenden (kein Flackern)", quick_no_fade_mac, results)
+
     def unifinder_toggle():
         # „Find Events“ (Thunderbirds Terminliste unter dem Kalender): beim Start zu, der Befehl öffnet sie, nochmals zu
         # (GitHub-Issue #28: die Liste blieb immer verborgen)

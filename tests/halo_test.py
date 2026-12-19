@@ -35921,7 +35921,7 @@ Neu
                 const l = g[i - 1].getBoundingClientRect(), r = g[i].getBoundingClientRect(), j = r.left - a.left;
                 const xs = [l.left - a.left + l.width / 2, j - 0.5, j, j + 0.5, j + r.width / 2];
                 joints.push({ at: g[i].id, below: [2, 3, 4].map(dy => xs.map(x => px(x, H + dy - 0.25))), top: xs.map(x => px(x, 3)),
-                             ground: px(xs[2], H + 11.5) });
+                             ground: px(xs[2], H + 7.5) });
               }
               const m1 = g[1].getBoundingClientRect(), mx = m1.left - a.left + m1.width / 2;
               const firstY = [0.25, 0.75, 1.25].find(y => Math.abs(px(mx, y) - px(mx, 5)) >= 10);
@@ -35946,8 +35946,11 @@ Neu
             for jt in gr["joints"]:
                 if not all(max(r) - min(r) <= 2 for r in jt["below"]):
                     bad.append(f"Schatten am Stoß vor {jt['at']}: {jt['below']}")
-                # (Schatten überhaupt da: hell 2 px unter der Kante mindestens 3 dunkler als der Grund 11,5 px darunter
-                # (gemessen 244 gegen 255), vorher schnitt overflow der Leiste ihn ab; dunkel ist er auf dem dunklen
+                # (Schatten überhaupt da: hell 2 px unter der Kante mindestens 3 dunkler als der Grund 7,5 px darunter
+                # (gemessen 244 gegen 255), vorher schnitt overflow der Leiste ihn ab. Grund 7,5 px: der Schatten
+                # (--mt-cap-shadow, 4,5 px versetzt, 2,5 px weich, -2,5 px) endet 4,5 px unter der Kante, und am Mac liegt
+                # der Verteiler-Hinweis der Testmail (#mcListBanner, 5 % Schwarz) 10 px darunter, bei 11,5 px maß der
+                # Grund seine Fläche (242) statt der Seite; dunkel ist er auf dem dunklen
                 # Grund fürs Bild kaum messbar (29 gegen 30, Mail-Symbolleiste ebenso), dort nur Stoß und Mitte gleich)
                 if not res.get("dark") and not all(jt["ground"] - v >= 3 for v in jt["below"][0]):
                     bad.append(f"kein Schatten am Stoß vor {jt['at']}: {jt['below'][0]} Grund {jt['ground']}")

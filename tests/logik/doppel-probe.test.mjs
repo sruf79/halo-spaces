@@ -1,6 +1,7 @@
 // Mac- und Windows-Läufe dürfen gleichzeitig laufen (Maintainer 12.12.2026 nach der Probe Plan Prüfzeit Nr. 11): ein
 // von Hand gestarteter Lauf wartet nicht auf die andere Plattform, außer mit dem Rückweg HALO_NACHEINANDER=1; die
-// Sperre gegen Wartung bleibt, in der CI bleibt es beim Warten wie bisher. Geprüft werden die reinen Funktionen aus
+// Sperre gegen Wartung bleibt; seit dem zweiten Runner (Maintainer 19.12.2026 über director) auch in der CI gleichzeitig,
+// Rückweg dort über test.yml. Geprüft werden die reinen Funktionen aus
 // halo_test.py und lock_zweck aus vm_frisch.py (ohne Thunderbird, ohne VM).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,16 +14,18 @@ import { fileURLToPath } from "node:url";
 const TESTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const py = code => JSON.parse(execFileSync("python3", ["-c", `import json, sys\nsys.path.insert(0, ${JSON.stringify(TESTS)})\nimport halo_test as h\n${code}`], { encoding: "utf8" }));
 
-test("Standard gleichzeitig, Rückweg HALO_NACHEINANDER=1, in der CI nacheinander wie bisher", () => {
+test("Standard gleichzeitig, auch in der CI; Rückweg HALO_NACHEINANDER=1, auch in der CI", () => {
   const g = env => py(`print(json.dumps(h.gleichzeitig_erlaubt(${JSON.stringify(env)})))`);
   assert.equal(g({}), true);
   assert.equal(g({ HALO_NACHEINANDER: "0" }), true);
   assert.equal(g({ HALO_NACHEINANDER: "ja" }), true);
   assert.equal(g({ HALO_NACHEINANDER: "1" }), false);
-  assert.equal(g({ GITHUB_ACTIONS: "true" }), false);
-  assert.equal(g({ GITHUB_RUN_ID: "4711" }), false);
+  assert.equal(g({ GITHUB_ACTIONS: "true" }), true);
+  assert.equal(g({ GITHUB_RUN_ID: "4711" }), true);
+  assert.equal(g({ GITHUB_ACTIONS: "true", GITHUB_RUN_ID: "4711" }), true);
+  assert.equal(g({ GITHUB_ACTIONS: "true", GITHUB_RUN_ID: "4711", HALO_NACHEINANDER: "1" }), false);
   // der frühere Probeschalter ändert nichts mehr, auch nicht in der CI
-  assert.equal(g({ HALO_DOPPEL_PROBE: "1", GITHUB_ACTIONS: "true" }), false);
+  assert.equal(g({ HALO_DOPPEL_PROBE: "1", GITHUB_ACTIONS: "true" }), true);
   assert.equal(g({ HALO_DOPPEL_PROBE: "0" }), true);
 });
 

@@ -368,7 +368,7 @@ open(xpi, "w").write("x")
 
 def ht_lauf(weiter=False, hintergrund_ok=True):
     def ziel(share):
-        args = types.SimpleNamespace(vm=VM, beta=False, tb=ht.DEFAULT_TB, port=2899, dark=False, keep=False, only=None,
+        args = types.SimpleNamespace(vm=VM, beta=False, tb=ht.DEFAULT_TB, port=2899, dark=False, keep=False, only=None, teil=None,
                                      eval=None, perf=False, tb_log=None, shots=None, compare=None, ohne_vergleich=False,
                                      vergleich_neu=False, vm_weiter=weiter)
         gesehen = []

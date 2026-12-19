@@ -1215,7 +1215,8 @@ SURFACES = [
       'await toCalendar(); later(() => d.getElementById("calendar_new_calendar_command").doCommand());', cap="window", win="calendar-creation"),
     S("kal-wiederholung-frage", "kalender", "dialog", "Wiederholten Termin löschen: Nachfrage",
       'await toCalendar(); w.switchCalendarView("week"); w.currentView().goToDay(cal.dtz.now()); await wait(1000); const it = await anyItem("Jour fixe");'
-      ' const occ = it.recurrenceInfo.getNextOccurrence(cal.dtz.now()) || it; later(() => w.calendarViewController.deleteOccurrences([occ], false, false));', cap="window", win="calendar-occurrence-prompt"),
+      ' const occ = it.recurrenceInfo.getNextOccurrence(cal.dtz.now()) || it; later(() => w.calendarViewController.deleteOccurrences([occ], false, false));'
+      ' await bis(() => [...d.querySelectorAll("#mcDialogBox .dialogBox[mc-alert]")].some(vis), "Rückfrage", 6000); await wait(800);'),
     S("kal-druck", "kalender", "zustand", "Kalender drucken (Druckvorschau)",
       'await toCalendar(); w.switchCalendarView("week"); await wait(800); later(() => w.goDoCommand("cmd_print")); await wait(4000);'
       ' if (![...d.querySelectorAll(".dialogFrame, browser")].some(f => /print/.test(f.getAttribute("src") || f.currentURI?.spec || ""))) throw new Error("keine Druckvorschau");'),

@@ -5870,9 +5870,9 @@ function hookTaskInfo(win, restorers, solo = null) {
   // eigene Rückfrage („Nur dieses Vorkommen“ / „Alle Vorkommen“, dieselbe wie
   // beim Löschen und im Termin-Dialog); Rückgabe "occurrence", "series" oder null
   const askOccurrence = (item, action) => {
+    // (als Kachel im Fenster wie die übrigen Rückfragen: openOccurrencePrompt)
     const rv = { value: 0, items: [item], action };
-    win.openDialog("chrome://calendar/content/calendar-occurrence-prompt.xhtml", "PromptOccurrenceModification",
-      "centerscreen,chrome,modal,titlebar", rv);
+    openOccurrencePrompt(win, rv);
     return occurrenceScope(rv.value);
   };
   // abgebrochen: Feld bzw. Titel und Notiz wieder mit dem gespeicherten Stand
@@ -14127,6 +14127,7 @@ class CardEnhancer {
           hookTaskCards(w, this.restorers);
           hookTaskInfo(w, this.restorers);
           hookFollowingOccurrences(w, this.restorers);
+          hookOccurrencePrompt(w, this.restorers);
           hookTaskOpen(w, this.restorers);
         } catch (e) {
           log("task filter error", e);

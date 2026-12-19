@@ -5873,6 +5873,16 @@ COMPOSE_CHECK_JS = r"""
   // mit Verfassen-Fenster: fn(cw, cd), danach das Fenster immer schließen
   const withCompose = async (o, fn) => { const cw = await compose(o); try { return await fn(cw, cw.document); } finally { await closeCompose(cw); } };
   const winUrl = (part, ms = 10000) => till(() => [...Services.wm.getEnumerator(null)].find(x => x.location.href.includes(part) && x.document.readyState == "complete"), ms);
+  // Rückfrage bei Serien (calendar-occurrence-prompt): seit dem Hinweisfenster wie Apple Kalender eine Kachel im Fenster
+  // (Rahmen in #mcDialogBox, umgebaut: mc-alert), ohne Kachel ein eigenes Fenster; Rückgabe ihr Fenster (close() schließt
+  // auch die Kachel, closed wird wahr, sobald sie weg ist)
+  const occNow = () => { for (const x of [...Services.wm.getEnumerator(null)]) {
+      if (x.location.href.includes("calendar-occurrence-prompt") && x.document.readyState == "complete") return x;
+      for (const f of x.document.querySelectorAll("#mcDialogBox .dialogFrame")) { const cw = f.contentWindow;
+        if (cw && !cw.closed && cw.location.href.includes("calendar-occurrence-prompt") && cw.document.readyState == "complete"
+            && cw.document.documentElement.hasAttribute("mc-alert")) return cw; } }
+    return null; };
+  const occWin = (ms = 10000) => till(occNow, ms);
   // Dialog über „Abbrechen“ schließen (die Rechtschreibprüfung gibt nur so ihr Verfassen-Fenster wieder frei)
   const shut = async x => { for (let i = 0; i < 3 && x && !x.closed; i++) {
     try { const dl = x.document.querySelector("dialog"); if (i == 0 && dl?.cancelDialog) dl.cancelDialog(); else x.close(); } catch {}
@@ -12581,53 +12591,126 @@ def calendar_checks(m, results):
     check("Today-Pane: im Chat-Bereich dieselben Termine und derselbe Minikalender wie in Mail, auch wenn das Profil sie dort zugeklappt hatte", agenda_in_chat, results)
 
     def occurrence_prompt():
-        # Rückfrage wiederholter Termin: Titelkasten ohne harten Rahmen, Kapselknöpfe ohne alte Kalendersymbole
+        # Rückfrage wiederholter Termin wie das Hinweisfenster von Apple Kalender: Kachel im Fenster (kein eigenes Fenster
+        # mit Titelzeile und Ampel), Glas mit Rundung 20 px, 257 px breit; fette Überschrift „You’re deleting an event.“
+        # und ein Satz links (20 px Rand); drei gleich breite Kapseln 28 px übereinander (6 px Abstand, 13 px Rand):
+        # „Delete Only This Event“ satt rot mit weißer Schrift, „Delete All Future Events“ rot getönt mit roter Schrift,
+        # „Cancel“ grau; „Delete all occurrences“ entfällt. Eingabetaste löscht nur dieses Vorkommen, Escape bricht ab.
+        # Ändern: „You’re changing a repeating event.“, Hauptknopf in der Systemfarbe
         res = m.js(CAL_CHECK_JS + r"""
           const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
           for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
           const c = testCalendar(); const e = new CalEvent(); e.title = "Halo Serientermin"; e.calendar = c;
-          const s = cal.dtz.now(); s.minute = 0; s.second = 0; s.day -= 7; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
-          e.recurrenceInfo = new CalRecurrenceInfo(e); e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=WEEKLY;COUNT=10"));
-          const saved = await c.addItem(e);
-          const out = {};
+          const s = cal.dtz.now(); s.minute = 0; s.second = 0; s.hour = 10; s.day -= 3; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
+          e.recurrenceInfo = new CalRecurrenceInfo(e); e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=10"));
+          let saved = await c.addItem(e);
+          const occAt = (it, n) => { const r = it.startDate.clone(); r.day += n; return it.recurrenceInfo.getOccurrenceFor(r); };
+          const far = it => { const x = it.startDate.clone(); x.day += 60; return x; };
+          const count = it => it ? it.recurrenceInfo.getOccurrenceDates(it.startDate, far(it), 50).length : -1;
+          const fresh = async cond => { for (let t = 0; t < 60; t++) { const it = await c.getItem(saved.id); if (it && cond(it)) return it; await wait(100); } return c.getItem(saved.id); };
+          const rgb = v => v.replace(/\s/g, "");
+          const out = { windows: [...Services.wm.getEnumerator(null)].length };
           let pw = null;
+          const key = (q, code) => { const t = q.document.activeElement || q.document.querySelector("dialog");
+            t.dispatchEvent(new q.KeyboardEvent("keypress", { keyCode: code, bubbles: true, cancelable: true })); };
           try {
             await toCalendar(); w.switchToView("week"); await ruhig(800);
-            const occ = saved.recurrenceInfo.getNextOccurrence(cal.dtz.now()) || saved;
-            later(() => w.calendarViewController.deleteOccurrences([occ], false, false));
-            pw = await winUrl("calendar-occurrence-prompt"); if (!pw) return { prompt: false };
+            later(() => w.calendarViewController.deleteOccurrences([occAt(saved, 5)], false, false));
+            pw = await occWin(); if (!pw) return { prompt: false };
             await ruhig(1000);
-            const pd = pw.document, h = pd.getElementById("occurrence-prompt-header");
-            out.header = { bw: csOf(h).borderTopWidth, radius: csOf(h).borderTopLeftRadius };
-            out.buttons = [...pd.querySelectorAll(".occurrence-accept-buttons")].filter(vis).map(b => { const ic = b.querySelector(".button-icon");
-              // Textbereich: das Label (.button-text) ist so breit wie sein Text
-              const lab = b.querySelector(".button-text"), t = lab ? lab.getBoundingClientRect() : { width: 0, left: 0, right: 0 }, br = b.getBoundingClientRect();
-              return { img: csOf(b).listStyleImage, icon: !!ic && vis(ic), tw: Math.round(t.width), bw: Math.round(br.width), h: Math.round(br.height),
-                       padL: Math.round((t.left - br.left) * 10) / 10, padR: Math.round((br.right - t.right) * 10) / 10 }; });
-            // Alle Knöpfe vollständig im Fenster (Abbrechen war unten abgeschnitten: feste Höhe 34ex
-            // aus Thunderbirds Stilblatt, Inhalt mit Kapselknöpfen höher)
-            const dlg = pd.querySelector("dialog"), ih = pw.innerHeight, iw = pw.innerWidth;
-            out.win = { ih, iw, sh: pd.documentElement.scrollHeight, root: csOf(pd.documentElement).blockSize };
-            out.all = [...out.buttons.map((_, i) => [...pd.querySelectorAll(".occurrence-accept-buttons")].filter(vis)[i]),
-                       ...["accept", "cancel"].map(t => dlg.getButton(t))].filter(b => b && vis(b)).map(b => {
-              const r = b.getBoundingClientRect(); return { id: b.id || b.getAttribute("dlgtype"), top: Math.round(r.top), bottom: Math.round(r.bottom * 10) / 10,
-                left: Math.round(r.left), right: Math.round(r.right * 10) / 10 }; });
+            const pd = pw.document, root = pd.documentElement, rr = root.getBoundingClientRect();
+            out.ownWindow = !pw.browsingContext?.parent;
+            out.winsDuring = [...Services.wm.getEnumerator(null)].length;
+            const box = pw.browsingContext?.embedderElement?.closest(".dialogBox");
+            out.tile = box ? { radius: csOf(box).borderTopLeftRadius, blur: csOf(box).backdropFilter, alert: box.hasAttribute("mc-alert") } : null;
+            out.width = Math.round(rr.width);
+            const t = pd.querySelector(".mc-alert-title"), x = pd.querySelector(".mc-alert-text");
+            const tr2 = t?.getBoundingClientRect(), xr = x?.getBoundingClientRect();
+            out.title = t ? { text: t.textContent, weight: csOf(t).fontWeight, size: csOf(t).fontSize, left: Math.round(tr2.left - rr.left),
+                              top: Math.round(tr2.top - rr.top), align: csOf(t).textAlign } : null;
+            out.text = x ? { text: x.textContent, weight: csOf(x).fontWeight, size: csOf(x).fontSize, left: Math.round(xr.left - rr.left),
+                             gap: Math.round(xr.top - tr2.bottom) } : null;
+            out.header = vis(pd.getElementById("occurrence-prompt-header"));
+            out.oldCancel = vis(pd.querySelector("dialog").getButton("cancel"));
+            const bs = [...pd.querySelectorAll("#accept-buttons-box > .occurrence-accept-buttons")].filter(vis);
+            out.buttons = bs.map(b => { const r = b.getBoundingClientRect(), cs = csOf(b), lab = b.querySelector(".mc-alert-label") || b.querySelector(".button-text");
+              return { id: b.id, label: lab?.textContent || b.label, h: Math.round(r.height), w: Math.round(r.width), left: Math.round(r.left - rr.left),
+                       top: Math.round(r.top - rr.top), bottom: Math.round(rr.bottom - r.bottom), radius: cs.borderTopLeftRadius,
+                       bg: rgb(cs.backgroundColor), color: rgb(cs.color), outline: cs.outlineStyle, size: cs.fontSize }; });
+            out.textGap = bs[0] && xr ? Math.round(bs[0].getBoundingClientRect().top - xr.bottom) : null;
+            // Eingabetaste: nur dieses Vorkommen
+            key(pw, 13); await till(() => pw.closed, 4000); out.enterClosed = pw.closed;
+            saved = await fresh(it => count(it) != 10); out.enterCount = count(saved);
+            // Escape: nichts geändert
+            later(() => w.calendarViewController.deleteOccurrences([occAt(saved, 6)], false, false));
+            pw = await occWin(); if (!pw) return { ...out, prompt2: false };
+            await ruhig(600); key(pw, 27); await till(() => pw.closed, 4000); out.escClosed = pw.closed;
+            await ruhig(500); out.escCount = count(await c.getItem(saved.id));
+            // Ändern: eigene Überschrift, Hauptknopf in der Systemfarbe; Abbrechen über „Cancel“
+            later(() => w.modifyEventWithDialog(occAt(saved, 7), true));
+            pw = await occWin(); if (!pw) return { ...out, prompt3: false };
+            await ruhig(600);
+            const ed = pw.document, eb = ed.getElementById("accept-occurrence-button");
+            out.edit = { title: ed.querySelector(".mc-alert-title")?.textContent, one: eb.querySelector(".mc-alert-label")?.textContent,
+                         future: ed.querySelector("#accept-allfollowing-button .mc-alert-label")?.textContent, parent: vis(ed.getElementById("accept-parent-button")),
+                         bg: rgb(csOf(eb).backgroundColor), accent: rgb(csOf(w.document.documentElement).getPropertyValue("--mt-accent")) };
+            const probe = ed.createElement("div"); probe.style.color = "var(--mt-accent)"; ed.documentElement.append(probe);
+            out.edit.accentRgb = rgb(csOf(probe).color); probe.remove();
+            ed.getElementById("mc-alert-cancel").doCommand(); await till(() => pw.closed, 4000); out.cancelClosed = pw.closed;
+            await ruhig(500); out.cancelCount = count(await c.getItem(saved.id));
+            out.eventWin = !![...Services.wm.getEnumerator(null)].find(x => x.location.href.includes("calendar-event-dialog"));
+            // Thunderbirds eigene Rückfrage (Verschieben, Kopieren …: promptOccurrenceModification) zeigt dieselbe Kachel,
+            // dort ohne „… und alle zukünftigen“, darum mit „Change All Occurrences“; die Antwort kommt wie bisher zurück
+            const occ8 = occAt(saved, 8);
+            later(() => { out.tb = w.promptOccurrenceModification(occ8, true, "edit"); });
+            pw = await occWin(); if (!pw) return { ...out, prompt4: false };
+            await ruhig(600);
+            const td = pw.document, tp = td.getElementById("accept-parent-button");
+            out.tbPrompt = { shown: [...td.querySelectorAll("#accept-buttons-box > .occurrence-accept-buttons")].filter(vis).map(q => q.id),
+                             all: tp.querySelector(".mc-alert-label")?.textContent, text: td.querySelector(".mc-alert-text")?.textContent };
+            tp.doCommand(); await till(() => out.tb, 4000);
+            out.tbResult = out.tb ? { type: out.tb[2], parent: out.tb[0] == saved || out.tb[0]?.id == saved.id && out.tb[0] == out.tb[0].parentItem } : null;
+            delete out.tb;
           } finally {
-            if (pw && !pw.closed) { pw.close(); await till(() => pw.closed, 4000); await ruhig(500); }
-            try { await c.deleteItem(saved); } catch {}
+            for (let q = occNow(); q; q = occNow()) { q.close(); await till(() => q.closed, 4000); }
+            for (const x of [...Services.wm.getEnumerator(null)]) if (x.location.href.includes("calendar-event-dialog")) x.close();
+            await ruhig(300);
+            try { await c.deleteItem(await c.getItem(saved.id)); } catch {}
           }
           return out;""")
         if res.get("prompt") is False:
             return False, "Rückfrage nicht offen"
         b = res.get("buttons") or []
-        ok = res["header"]["bw"] == "0px" and len(b) >= 2 and all(x["img"] == "none" and not x["icon"] for x in b)
-        ok = ok and all(0 < x["tw"] < x["bw"] - 20 and abs(x["padL"] - x["padR"]) <= 2 and x["h"] >= 30 for x in b)
-        # Alle Knöpfe (beide Wahlknöpfe und „Abbrechen“) ganz im Fenster, mit Rand unten
-        win, alle = res.get("win") or {}, res.get("all") or []
-        ok = ok and any(x["id"] == "cancel" for x in alle) and all(x["top"] >= 0 and x["left"] >= 0 and x["right"] <= win.get("iw", 0)
-                                                                and x["bottom"] <= win.get("ih", 0) - 8 for x in alle)
+        ids = [x["id"] for x in b]
+        ok = not res.get("ownWindow") and res.get("winsDuring") == res.get("windows")
+        tile = res.get("tile") or {}
+        ok = ok and tile.get("alert") and tile.get("radius") == "20px" and tile.get("blur") not in (None, "", "none")
+        ok = ok and abs(res.get("width", 0) - 257) <= 1 and not res.get("header") and not res.get("oldCancel")
+        t, x = res.get("title") or {}, res.get("text") or {}
+        ok = ok and t.get("text") == "You’re deleting an event." and t.get("weight") == "700" and t.get("size") == "13px" and t.get("align") in ("start", "left")
+        ok = ok and abs(t.get("left", 0) - 20) <= 1 and abs(t.get("top", 0) - 20) <= 1
+        ok = ok and x.get("text") == "Do you want to delete this and all future occurrences of this event, or only the selected occurrence?"
+        ok = ok and x.get("weight") == "400" and x.get("size") == "13px" and abs(x.get("left", 0) - 20) <= 1 and abs(x.get("gap", 0) - 10) <= 1
+        ok = ok and ids == ["accept-occurrence-button", "accept-allfollowing-button", "mc-alert-cancel"]
+        ok = ok and [y["label"] for y in b] == ["Delete Only This Event", "Delete All Future Events", "Cancel"]
+        ok = ok and all(y["h"] == 28 and y["w"] == 231 and y["left"] == 13 and y["radius"] == "14px" and y["size"] == "13px" for y in b)
+        ok = ok and len(b) == 3 and all(b[i + 1]["top"] - b[i]["top"] == 34 for i in range(2)) and b[-1]["bottom"] == 15
+        ok = ok and abs((res.get("textGap") or 0) - 16) <= 1
+        ok = ok and b[0]["bg"] == "rgb(210,92,69)" and b[0]["color"] == "rgb(255,255,255)" and b[0]["outline"] == "none"
+        # (getönt: color-mix liefert color(srgb … / 0.26))
+        ok = ok and (b[1]["bg"].startswith("rgba(210,92,69") or b[1]["bg"].startswith("color(srgb0.8235290.3607840.270588/")) and b[1]["color"] in ("rgb(210,92,69)", "rgb(255,105,97)")
+        ok = ok and b[2]["bg"] != b[0]["bg"] and b[2]["bg"] != b[1]["bg"]
+        ok = ok and res.get("enterClosed") and res.get("enterCount") == 9 and res.get("escClosed") and res.get("escCount") == 9
+        e = res.get("edit") or {}
+        ok = ok and e.get("title") == "You’re changing a repeating event." and e.get("one") == "Change Only This Event"
+        ok = ok and e.get("future") == "Change All Future Events" and not e.get("parent") and e.get("bg") == e.get("accentRgb")
+        ok = ok and res.get("cancelClosed") and res.get("cancelCount") == 9 and not res.get("eventWin")
+        tp = res.get("tbPrompt") or {}
+        ok = ok and tp.get("shown") == ["accept-occurrence-button", "accept-parent-button", "mc-alert-cancel"] and tp.get("all") == "Change All Occurrences"
+        ok = ok and tp.get("text") == "Do you want to change only this occurrence of the event, or all occurrences?"
+        ok = ok and (res.get("tbResult") or {}).get("type") == 3 and res["tbResult"].get("parent")
         return ok, f"{res}"
-    check("Rückfrage wiederholter Termin: Titelkasten ohne harten Rahmen, Knöpfe ohne alte Kalendersymbole, 30 px, Text mittig, alle Knöpfe samt Abbrechen ganz sichtbar", occurrence_prompt, results)
+    check("Rückfrage wiederholter Termin wie Apple Kalender: Kachel ohne Titelzeile, Glas mit Rundung 20 px, Überschrift und Satz links, drei gleich breite Kapseln (rot, rot getönt, grau) ohne „alle Vorkommen“, Eingabetaste nur dieses, Escape bricht ab", occurrence_prompt, results)
 
     def occurrence_following():
         # Serie wie Apple Kalender ab einem Vorkommen ändern bzw. löschen: Thunderbirds Rückfrage zeigt bei Terminen
@@ -12649,9 +12732,9 @@ def calendar_checks(m, results):
           // eigene Schleife: bis() wartet nicht auf async-Bedingungen
           const fresh = async (id, cond) => { for (let t = 0; t < 60; t++) { const it = await c.getItem(id); if (it && cond(it)) return it; await wait(100); } return c.getItem(id); };
           const press = b => (b.doCommand ? b.doCommand() : b.click());
-          const prompt = async () => { const pw = await winUrl("calendar-occurrence-prompt"); if (!pw) return null; await ruhig(600);
+          const prompt = async () => { const pw = await occWin(); if (!pw) return null; await ruhig(600);
             const pd = pw.document, b = pd.getElementById("accept-allfollowing-button"), r = b.getBoundingClientRect();
-            const cancel = pd.querySelector("dialog").getButton("cancel").getBoundingClientRect();
+            const cancel = (pd.getElementById("mc-alert-cancel") || pd.querySelector("dialog").getButton("cancel")).getBoundingClientRect();
             return { pw, b, info: { hooked: !!w.__mcFollowing,  shown: [...pd.querySelectorAll(".occurrence-accept-buttons")].filter(vis).map(x => x.id), vis: vis(b), label: b.label, inWin: r.bottom <= pw.innerHeight && cancel.bottom <= pw.innerHeight - 8 } }; };
           const out = {};
           let pw = null, dw = null;
@@ -12742,8 +12825,8 @@ def calendar_checks(m, results):
             const inv = await c.addItem(ie);
             out.invIsInvitation = c.isInvitation(occAt(inv, 5));
             const cancelPrompt = async q => { q.pw.document.querySelector("dialog").cancelDialog(); await till(() => q.pw.closed, 4000);
-              // erst weiter, wenn das Fenster ganz weg ist – sonst fände winUrl() die geschlossene Rückfrage erneut
-              await till(() => ![...Services.wm.getEnumerator(null)].includes(q.pw), 4000); };
+              // erst weiter, wenn das Fenster ganz weg ist – sonst fände occWin() die geschlossene Rückfrage erneut
+              await till(() => occNow() != q.pw, 4000); };
             later(() => w.calendarViewController.deleteOccurrences([occAt(inv, 5)], false, false));
             p = await prompt(); if (!p) return { ...out, prompt: "invDelete" };
             pw = p.pw; out.invDel = p.info.shown; await cancelPrompt(p);
@@ -12751,7 +12834,7 @@ def calendar_checks(m, results):
             // zeigt sie gleich ihre Übersicht ohne Rückfrage (hookFollowingOccurrences, viewOnly); kommt doch eine
             // Rückfrage, darf sie kein „… und alle zukünftigen“ anbieten
             later(() => w.modifyEventWithDialog(occAt(inv, 5), true));
-            const invWin = await till(() => [...Services.wm.getEnumerator(null)].find(x => /calendar-occurrence-prompt|calendar-summary-dialog/.test(x.location.href)
+            const invWin = await till(() => occNow() || [...Services.wm.getEnumerator(null)].find(x => /calendar-summary-dialog/.test(x.location.href)
               && x.document.readyState == "complete"), 10000);
             if (!invWin) return { ...out, prompt: "invEdit" };
             if (/calendar-summary-dialog/.test(invWin.location.href)) {
@@ -28592,7 +28675,7 @@ Neu
           const r = saved.startDate.clone(); r.day += 5; const occ = saved.recurrenceInfo.getOccurrenceFor(r);
           const list = async c => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == "Halo Serie Verschieben").length;
           later(() => w.modifyEventWithDialog(occ, true));
-          const pw = await winUrl("calendar-occurrence-prompt"); if (!pw) return { prompt: false };
+          const pw = await occWin(); if (!pw) return { prompt: false };
           await ruhig(600);
           const bt = pw.document.getElementById("accept-allfollowing-button"); (bt.doCommand ? bt.doCommand() : bt.click());
           await till(() => pw.closed, 4000);
@@ -29528,7 +29611,7 @@ Neu
         # (vorher änderte es still nur das Vorkommen)
         res = m.js(CAL_CHECK_JS + r"""
           await groesse(1500, 900, 400);
-          for (const x of [...Services.wm.getEnumerator(null)]) if (x.location.href.includes("calendar-occurrence-prompt")) x.close();
+          for (let x = occNow(); x; x = occNow()) { x.close(); await till(() => x.closed, 4000); }
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
@@ -29556,7 +29639,7 @@ Neu
               // (die Rückfrage ist modal – aus einem eigenen Zeitgeber auslösen, sonst wartet das Skript auf sie)
               s.item = !!mi; s.labels = [...mp.children].map(x => x.getAttribute("label"));
               later(() => { mi.doCommand(); mp.hidePopup(); });
-              const pw = await winUrl("calendar-occurrence-prompt", 6000);
+              const pw = await occWin(6000);
               s.prompt = !!pw;
               if (pw) {
                 await bis(() => pw.document.getElementById("accept-parent-button")?.label, "Knöpfe beschriftet", 4000);
@@ -29577,7 +29660,7 @@ Neu
             await step("Low", "one");       // nur dieses: Serie bleibt 1, Ausnahme mit 9
             await step("Medium", "cancel"); // nichts ändert sich
           } finally {
-            for (const x of [...Services.wm.getEnumerator(null)]) if (x.location.href.includes("calendar-occurrence-prompt")) x.close();
+            for (let x = occNow(); x; x = occNow()) { x.close(); await till(() => x.closed, 4000); }
             for (const x of await items("Halo Vorkommen")) { try { await c.deleteItem(x); } catch {} }
             for (const tb of [...tm.tabInfo].slice(1)) tm.closeTab(tb);
           }

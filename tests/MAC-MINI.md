@@ -244,10 +244,11 @@ stellen, und ein Pull-Request kann die Workflow-Datei selbst ändern. Die
 2. Job `mac` in `.github/workflows/test.yml` läuft nur bei Push auf `main` und
    beim Start von Hand (`if:`), nie bei `pull_request`.
 3. Wächter auf dem Mini: `tests/mac-runner-hook.sh` wird nach
-   `~/.config/halo-spaces/runner-hook.sh` kopiert und in `~/actions-runner/.env`
-   eingetragen. Der Runner führt ihn vor jedem Job aus; er weist alles außer
-   Push auf `main` und Start von Hand ab. Ein Pull-Request kann diese Datei
-   nicht ändern.
+   `~/.config/halo-spaces/runner-hook.sh` kopiert und in die `.env` jedes
+   Runners eingetragen (`~/actions-runner/.env` und
+   `~/runner-win/actions-runner/.env`). Jeder Runner führt ihn vor jedem Job aus;
+   er weist alles außer Push auf `main` und Start von Hand ab. Ein Pull-Request
+   kann diese Datei nicht ändern.
 
 Dazu begrenzt der Testbenutzer (Standardbenutzer, keine echten Daten) den
 möglichen Schaden.
@@ -275,7 +276,16 @@ möglichen Schaden.
    cd ~/actions-runner && ./svc.sh stop && ./svc.sh start
    ```
 
-4. Probe: GitHub → Actions → **Test** → **Run workflow**. Ergebnis: Artefakt
+4. Zweiter Runner nur für den Job `windows` (Maintainer 19.12.2026 über
+   director, `ENTSCHEIDUNGEN.md` „12.12.2026 …“): wie Schritt 1 bis 3, aber im
+   Ordner `~/runner-win/actions-runner` (er muss auf `/actions-runner` enden, sonst
+   erkennen `tests/lauf-hilfen.zsh` und andere Abläufe seinen `Runner.Worker`
+   nicht), Label `halo-win`, eigener Name. Die Zeile
+   `ACTIONS_RUNNER_HOOK_JOB_STARTED=…/runner-hook.sh` steht **vor dem ersten
+   Start** in seiner `.env` (`tests/mac-mini-setup.sh` ohne `--check`). Danach
+   meldet `tests/mac-mini-setup.sh --check` beide Wächter mit OK; fehlt einer,
+   steht er als OFFEN da.
+5. Probe: GitHub → Actions → **Test** → **Run workflow**. Ergebnis: Artefakt
    `test-mac` mit den Ordnern `hell/` und `dunkel/` (Screenshots und
    Thunderbird-Protokoll). Bei einem Push läuft `dunkel/` nur, wenn Farben
    betroffen sind (`tests/farben-betroffen.sh`).
@@ -429,17 +439,28 @@ python3 tests/halo_test.py --vm --beta --port 2851                          # Th
   Prüfzeit Nr. 11, Bericht `~/halo-berichte/2026-12-12-doppel-probe-ergebnis.md`): ein von Hand gestarteter Lauf
   wartet nicht auf die andere Plattform (`wait_turn` in `tests/halo_test.py`). Die Sperre `~/halo-vm/lauf.lock` gegen
   die Wartung der Windows-VM und gegen die Linux-VM bleibt (höchstens eine Stunde Warten); zwei Läufe in der
-  Windows-VM nie gleichzeitig. In der CI bleibt es wie bisher (ein Runner, `wait_turn` wartet dort weiter).
-  Rückweg `HALO_NACHEINANDER=1`: ein Lauf mit `--vm` wartet, bis kein Test-Thunderbird mehr auf dem Mac läuft, ein
-  Mac-Lauf auf jede VM-Sperre (wie vor dem 12.12.2026).
-  **Rückfallregel** (Maintainer 12.12.2026): Wird ein gleichzeitiger Lauf rot mit Wartezeit als Ursache, wird er
-  nacheinander wiederholt (`HALO_NACHEINANDER=1`) und dem director gemeldet.
+  Windows-VM nie gleichzeitig. Auch in der CI laufen die Jobs `mac` und `windows` gleichzeitig, jeder auf seinem
+  eigenen Runner (`halo-mac`, `halo-win`, Abschnitt 8; Maintainer 19.12.2026 über director).
+  Rückweg von Hand `HALO_NACHEINANDER=1`: ein Lauf mit `--vm` wartet, bis kein Test-Thunderbird mehr auf dem Mac
+  läuft, ein Mac-Lauf auf jede VM-Sperre (wie vor dem 12.12.2026). In der CI mit zwei Runnern ist das kein Rückweg
+  (der Windows-Job würde im Schritt warten und an die 60-Minuten-Grenze stoßen); dort ist der Rückweg ein Commit in
+  `.github/workflows/test.yml`, der beim Job `windows` wieder `needs: [changes, linux, mac]` und
+  `runs-on: [self-hosted, macOS, halo-mac]` setzt, danach den zweiten Runner anhalten
+  (`cd ~/runner-win/actions-runner && ./svc.sh stop`).
+  **Rückfallregel** (Maintainer 12.12.2026, Lesart Maintainer 19.12.2026 über director): Ein Rot aus einem
+  gleichzeitigen Lauf ist ein gewöhnliches Rot („Rot bleibt rot“, Eintrag des CI-Wächters wie immer); es wird nicht
+  mit „Last“ weggeredet oder wegwiederholt. „Last als Ursache“ gilt erst als belegt, wenn (1) der andere Job laut
+  Job-Zeiten gleichzeitig lief, (2) die rote Prüfung eine Zeit- oder Bewegungsprüfung ist bzw. die Fehlerzeile
+  Zeit/Warten nennt und (3) dieselbe Prüfung zum selben Stand ohne anderen Job grün ist; dann wird nacheinander
+  wiederholt und dem director gemeldet. Die Wiederholung im Job (`--wiederholen`) läuft unter derselben Last und
+  belegt nichts. Auch nach den ersten drei gleichzeitigen CI-Runden gilt: beim ersten Rot, das nachweislich nur vom
+  gleichzeitigen Laufen kommt, dauerhaft zurück auf nacheinander (Rückweg oben), Zeile an den director.
 - `prlctl exec` reicht keine Anführungszeichen weiter; deshalb gehen die
   Optionen als `args.json` über die Freigabe in die VM.
 - CI: Job `windows` in `.github/workflows/test.yml` läuft nur von Hand
-  (`workflow_dispatch`, `ziel=alle|windows`), nach `mac` auf demselben Runner
-  und Wächter, vorerst nur hell (`--vm --port 2845`), Screenshots als Artefakt
-  `test-windows`.
+  (`workflow_dispatch`, `ziel=alle|windows`), gleichzeitig mit `mac` auf dem
+  zweiten Runner (`halo-win`, eigener Wächter), vorerst nur hell
+  (`--vm --port 2845`), Screenshots als Artefakt `test-windows`.
 - Windows-Abweichungen werden wie die Linux-Abweichungen behandelt: in der VM
   ist `sys.platform` `win32`, Prüfungen mit `sys.platform != "darwin"` gelten
   dort genauso.

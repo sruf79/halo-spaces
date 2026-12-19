@@ -5344,16 +5344,26 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   height: auto !important;
   min-height: 44px !important;
   margin: 3px 0 !important;
-  padding: 0 !important;
+  /* (passive Kacheln aus getöntem Glas: die Glasfläche liegt im Inhaltsfeld, links und rechts 1,25 px, oben 1 px,
+     unten 2 px eingerückt; gilt auch für die aktive Kachel, damit das Symbol beim Wechsel nicht springt) */
+  padding: 1px 1.25px 2px !important;
   border: none !important;
   border-radius: 12px !important;
   background-color: color-mix(in srgb, var(--c) var(--mt-tile-idle), transparent) !important;
-  /* inaktive Kacheln H8: weiche Neonröhre nach innen, leere Fläche mit Glas, leise Plastik (Werte unten) */
-  background-image: var(--mt-tile-glass) !important;
+  /* passive Kacheln aus getöntem Glas: Farbe aus der Glasdicke, darin die leere Glasfläche (Werte unten) */
+  background-image: var(--mt-tile-glass-kante), var(--mt-tile-glass), linear-gradient(var(--mt-tiles-bg), var(--mt-tiles-bg)), var(--mt-tile-dicke) !important;
+  background-origin: content-box, content-box, content-box, border-box !important;
+  background-clip: content-box, content-box, content-box, border-box !important;
   box-shadow: var(--mt-tile-idle-shadow) !important;
   color: color-mix(in srgb, var(--c) 70%, #3a3a3c) !important;
   justify-content: center !important;
   align-items: center !important;
+}
+
+/* (das Inhaltsfeld liegt mit 1 px oben und 2 px unten 0,5 px über der Mitte der Kachel: 1 px Rand oben am Symbol
+   rückt es wieder genau in die Mitte) */
+#spacesToolbar .spaces-toolbar-button > img {
+  margin-top: 1px !important;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -5486,48 +5496,45 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   }
 }
 
-/* Inaktive Kachel H8: weiche Neonröhre in der Spacefarbe nur nach innen (hell 40 / 15 %, dunkel 46 / 16 %, hell
-   leiser, damit beide fürs Auge gleich stark wirken, 6.12.2026), nach außen kein farbiges Licht; leise Plastik bleibt
-   (Lichtkante oben, Kontaktschatten, E48). Ein leerer Innenschatten als Platzhalter, damit die Liste Stelle für Stelle
-   zu der der aktiven Kachel passt (vier innen, dann außen) und der Wechsel weich überblendet statt umzuspringen.
-   Die Röhre steht in der Liste zuerst und liegt damit über Lichtkante und Glas: oben so farbig wie an den Seiten.
-   (hell plastischer, Maintainer 12.12.2026 über director: Kontaktschatten wie bei den Kapseln, Röhre Kalender ×1,5;
-   dazu Glas, Maintainer 13.12.2026: „die variante "B · Wie A, dazu Glas (Empfehlung)" ist gut“: hell Verlauf Weiß bis
-   30 %, unten Schwarz 4,5 %; dunkel Weiß 6 % oben, klar ab 55 %, unten Schwarz 10 %, Lichtkante Weiß 12 % statt 5 %;
-   neutral, keine Tönung in der Spacefarbe) */
+/* Passive Kacheln aus getöntem Glas (Board …Sx_iA, Fassung 31, Maintainer 18.12.2026: „ja perfekt“; löst H8 ab, die
+   Röhre glomm nach innen, die passiven Kacheln trugen also eigenes Licht; Licht kommt jetzt nur von der Neonlinie).
+   Die Kachel ist ein Körper aus getöntem Glas: die Außenform trägt einen senkrechten Verlauf in der Spacefarbe (hell
+   22 % oben, 48,5 % bei 70 % der Höhe, 75 % unten; Kalender hell 30 / 57,5 / 85 %; dunkel 25 / 47,5 / 70 %), darin
+   liegt die Glasfläche (Inhaltsfeld, links und rechts 1,25 px, oben 1 px, unten 2 px eingerückt): der Farbrand ist
+   oben dünn und blass, unten dicker und satter. Die Glasfläche wie bei H8 (Grund der Kachelspalte, hell Weiß bis 30 %,
+   unten Schwarz 4,5 %; dunkel Weiß 6 % oben, klar ab 55 %, unten Schwarz 10 %) mit Lichtkante innen oben (hell Weiß,
+   dunkel Weiß 12 %), keine Farbe in der Fläche (V5), kein Leuchten nach außen; Kontaktschatten wie die Kapseln.
+   Die vier leeren Innenschatten halten die Liste Stelle für Stelle passend zu der der aktiven Kachel (vier innen, dann
+   außen), damit der Wechsel weich überblendet statt umzuspringen */
 #spacesToolbar .spaces-toolbar-button {
-  --mt-tile-idle-k: 1;
-  --mt-roehre-a: calc(40% * var(--mt-tile-idle-k));
-  --mt-roehre-b: calc(15% * var(--mt-tile-idle-k));
+  --mt-tile-dicke-a: 22%;
+  --mt-tile-dicke-b: 48.5%;
+  --mt-tile-dicke-c: 75%;
+  --mt-tile-dicke: linear-gradient(to bottom, color-mix(in srgb, var(--c) var(--mt-tile-dicke-a), transparent),
+    color-mix(in srgb, var(--c) var(--mt-tile-dicke-b), transparent) 70%, color-mix(in srgb, var(--c) var(--mt-tile-dicke-c), transparent));
+  --mt-tile-glass-kante: linear-gradient(to bottom, #FFFFFF 1px, transparent 1px);
   --mt-tile-glass: linear-gradient(to bottom, #FFFFFF, #FFFFFF 30%, rgba(0, 0, 0, 0.045));
-  --mt-tile-idle-shadow: inset 0 0 3px color-mix(in srgb, var(--c) var(--mt-roehre-a), transparent),
-    inset 0 0 5px color-mix(in srgb, var(--c) var(--mt-roehre-b), transparent),
-    inset 0 1px 0 #FFFFFF, inset 0 0 0 transparent,
+  --mt-tile-idle-shadow: inset 0 0 0 transparent, inset 0 0 0 transparent, inset 0 0 0 transparent, inset 0 0 0 transparent,
     0 0.5px 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 1px rgba(0, 0, 0, 0.07), 0 1px 1.5px rgba(0, 0, 0, 0.09);
 }
 
-/* (Kalender hell ×1,5: Orange auf Weiß wirkte am Bild am schwächsten, Rand hell gegen dunkel 0,64) */
+/* (Kalender hell kräftiger: Orange auf Weiß wirkt sonst am schwächsten, wie schon bei H8) */
 @media not (prefers-color-scheme: dark) {
   #spacesToolbar #calendarButton {
-    --mt-roehre-a: 60%;
-    --mt-roehre-b: 22.5%;
+    --mt-tile-dicke-a: 30%;
+    --mt-tile-dicke-b: 57.5%;
+    --mt-tile-dicke-c: 85%;
   }
-
-  /* (Röhre hell je Farbe angeglichen, designer 13.12.2026: Rand hell gegen dunkel, Farbabstand zum Grund, gemessen
-     Mail 1,15, Aufgaben 1,36, Chat 1,16; Faktor auf beide Röhrenwerte, Kontakte, Kalender und Einstellungen unverändert) */
-  #spacesToolbar #mailButton { --mt-tile-idle-k: 0.87; }
-  #spacesToolbar #tasksButton { --mt-tile-idle-k: 0.74; }
-  #spacesToolbar #chatButton { --mt-tile-idle-k: 0.86; }
 }
 
 @media (prefers-color-scheme: dark) {
   #spacesToolbar .spaces-toolbar-button {
-    --mt-roehre-a: 46%;
-    --mt-roehre-b: 16%;
+    --mt-tile-dicke-a: 25%;
+    --mt-tile-dicke-b: 47.5%;
+    --mt-tile-dicke-c: 70%;
+    --mt-tile-glass-kante: linear-gradient(to bottom, rgba(255, 255, 255, 0.12) 1px, transparent 1px);
     --mt-tile-glass: linear-gradient(to bottom, rgba(255, 255, 255, 0.06), transparent 55%, rgba(0, 0, 0, 0.1));
-    --mt-tile-idle-shadow: inset 0 0 3px color-mix(in srgb, var(--c) var(--mt-roehre-a), transparent),
-      inset 0 0 5px color-mix(in srgb, var(--c) var(--mt-roehre-b), transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 transparent,
+    --mt-tile-idle-shadow: inset 0 0 0 transparent, inset 0 0 0 transparent, inset 0 0 0 transparent, inset 0 0 0 transparent,
       0 1px 2px rgba(0, 0, 0, 0.35);
   }
 }
@@ -5598,13 +5605,19 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   z-index: 1;
   background-color: color-mix(in srgb, var(--c) var(--mt-tile-face), transparent) !important;
   background-image: var(--mt-tile-gloss), linear-gradient(to right, transparent, color-mix(in srgb, var(--c) var(--mt-tile-face-lift), transparent)) !important;
+  background-origin: padding-box !important;
+  background-clip: border-box !important;
+  /* (Kante unten 2 px statt 1 px, der Rundung folgend, Board …Sx_iA: die Kante seitlich und unten als ein um 1 px
+     nach oben versetzter Ring mit 1 px Ausdehnung, oben 0 px; die obere Zeile der Kante zuletzt in der Liste, damit
+     die Stellen davor zu denen der passiven Kachel passen) */
   box-shadow: inset 0 1px 0 var(--mt-tile-top),
-    inset 0 0 0 1px color-mix(in srgb, var(--c-rand, var(--c)) var(--mt-tile-edge), transparent),
+    inset 0 -1px 0 1px color-mix(in srgb, var(--c-rand, var(--c)) var(--mt-tile-edge), transparent),
     inset -1px 0 0 color-mix(in srgb, var(--c-rand, var(--c)) var(--mt-tile-edge-r), transparent),
     var(--mt-tile-saum, var(--mt-tile-naht)),
     var(--mt-tile-drop),
     var(--mt-tile-gap),
-    var(--mt-tile-naht-unten) !important;
+    var(--mt-tile-naht-unten),
+    inset 0 1px 0 color-mix(in srgb, var(--c-rand, var(--c)) var(--mt-tile-edge), transparent) !important;
 }
 
 /* aktiver Bereich: gefülltes Symbol (Aussparungen echt transparent) */

@@ -35369,8 +35369,9 @@ Neu
             out[name] = { bg: pct(cs.backgroundColor), grad: (cs.backgroundImage.match(/linear-gradient/g) || []).length, shadow: cs.boxShadow, icon: (/icons\/([\w-]+-fill)\.svg/.exec(w.getComputedStyle(b.querySelector("img")).maskImage) || [])[1] || null,
                           fill: w.getComputedStyle(b.querySelector("img")).maskImage.includes("-fill.svg"),
                           chevron: after.content != "none" && after.width != "auto", tile: Math.round(b.getBoundingClientRect().width),
-                          z: cs.zIndex,
-                          other: { bg: pct(ob), hover: pct(hov), fill: w.getComputedStyle(other.querySelector("img")).maskImage.includes("-fill.svg"), shadow: os, hoverShadow: hs, img: oi, hoverImg: hi } };
+                          z: cs.zIndex, clip: cs.backgroundClip,
+                          other: { bg: pct(ob), hover: pct(hov), fill: w.getComputedStyle(other.querySelector("img")).maskImage.includes("-fill.svg"), shadow: os, hoverShadow: hs, img: oi, hoverImg: hi,
+                                   clip: w.getComputedStyle(other).backgroundClip, pad: ["Top", "Right", "Bottom", "Left"].map(k => w.getComputedStyle(other)["padding" + k]) } };
           }
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           await toMail();
@@ -35386,17 +35387,23 @@ Neu
         # (inaktive Kacheln H8, Maintainer 6.12.2026: Fläche leer, weiche Röhre nach innen 3 px und 5 px, Lichtkante oben, Kontaktschatten)
         # (Glas und Kontaktschatten wie die Kapseln, Maintainer 12. und 13.12.2026: hell Verlauf Weiß bis 30 %, unten Schwarz
         # 4,5 %, Kante 0 0,5 px 0 0,5 px; dunkel Weiß 6 % oben, unten Schwarz 10 %, Lichtkante Weiß 12 %; beim Überfahren gleich)
-        glas = lambda o: o["img"].count("linear-gradient") == 1 and o["img"] == o["hoverImg"] and (
-            ("rgba(0, 0, 0, 0.1) 100%" in o["img"] or "rgba(0, 0, 0, 0.1))" in o["img"]) and "rgba(255, 255, 255, 0.12) 0px 1px 0px 0px inset" in o["shadow"]
-            if dark else "0.045" in o["img"] and "rgba(0, 0, 0, 0.1) 0px 0.5px 0px 0.5px" in o["shadow"] and "rgba(0, 0, 0, 0.07) 0px 1px 1px 0px" in o["shadow"])
-        roehre = lambda sh: all(t in sh for t in ("0px 0px 3px 0px inset", "0px 0px 5px 0px inset", "0px 1px 0px 0px inset")) and "0px 1px 1" in sh.replace("0px 1px 2px", "0px 1px 1")
+        # (passive Kacheln aus getöntem Glas, Board …Sx_iA, Maintainer 18.12.2026 zu Fassung 31: „ja perfekt“; löst H8 ab):
+        # vier Ebenen – Lichtkante innen oben (hell Weiß, dunkel Weiß 12 %), Glas, Grund der Kachelspalte, darunter der
+        # Verlauf in der Spacefarbe als Glasdicke; die oberen drei im Inhaltsfeld (oben 1, seitlich 1,25, unten 2 px
+        # eingerückt), die Dicke auf der ganzen Form
+        glas = lambda o: o["img"].count("linear-gradient") == 4 and o["img"] == o["hoverImg"] and o["clip"] == "content-box, content-box, content-box, border-box" and o["pad"] == ["1px", "1.25px", "2px", "1.25px"] and (
+            ("rgba(0, 0, 0, 0.1) 100%" in o["img"] or "rgba(0, 0, 0, 0.1))" in o["img"]) and "rgba(255, 255, 255, 0.12) 1px" in o["img"]
+            if dark else "0.045" in o["img"] and "rgb(255, 255, 255) 1px" in o["img"] and "rgba(0, 0, 0, 0.1) 0px 0.5px 0px 0.5px" in o["shadow"] and "rgba(0, 0, 0, 0.07) 0px 1px 1px 0px" in o["shadow"])
+        # (ohne Röhre: kein inneres Glimmen, alle Innenschatten leer; Kontaktschatten außen bleibt)
+        ohne_roehre = lambda sh: sh.count("inset") == 4 and all(t.startswith("rgba(0, 0, 0, 0) 0px 0px 0px 0px inset") for t in [x.strip() for x in re.split(r",(?![^(]*\))", sh)] if "inset" in t) and "0px 1px 1" in sh.replace("0px 1px 2px", "0px 1px 1")
         ok = all(v["bg"] == (42 if dark else 54) and v["grad"] == 2 and "2px 4px" in v["shadow"] and "inset" in v["shadow"] and "6px 0px 12px -4px" not in v["shadow"]
+                 and "0px -1px 0px 1px inset" in v["shadow"] and v["clip"] == "border-box"
                  and v["icon"] == icons[k] and v["fill"] and not v["chevron"] and v["tile"] == 48 and v["z"] == "1"
                  and v["other"]["bg"] == v["other"]["hover"] == 0 and not v["other"]["fill"]
-                 and roehre(v["other"]["shadow"]) and glas(v["other"])
+                 and ohne_roehre(v["other"]["shadow"]) and glas(v["other"])
                  and v["other"]["hoverShadow"] == v["other"]["shadow"] for k, v in res.items())
         return ok, f"{res}"
-    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante und kurzem Schatten, ohne Hof und Chevron, inaktive Kacheln H8 leer mit Röhre nach innen und Glas, leise plastisch (Lichtkante, Kontaktschatten wie die Kapseln), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
+    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante (unten 2 px) und kurzem Schatten, ohne Hof und Chevron, passive Kacheln aus getöntem Glas (Farbe aus der Glasdicke, ohne Röhre), leise plastisch (Lichtkante, Kontaktschatten wie die Kapseln), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
 
     def fifth_space_web_bar():
         # fünfter Bereich als Webseite: Zurück/Vor und Adresse stehen oben in der Toolbar-Zeile wie beim Chat, die Seite
@@ -38833,6 +38840,8 @@ Neu
         bg: px(tr.left - 10, oy), obg: px(orr.left - 10, oy), ringL: px(tr.left - 3, cy), ringT: px(tr.left + tr.width / 2, tr.top - 2),
         faceL: px(tr.left + 6, cy), faceR: px(tr.right - 9, cy), faceT: px(tr.left + 6, tr.top + 5), faceB: px(tr.left + 6, tr.bottom - 5), edgeL: px(tr.left, cy), edgeR: px(tr.right - 1, cy), gap: px(tr.left - 1, cy),
         halo: px(tr.right + 10, cy), idle: px(orr.left + 6, oy),
+        // (aktive Kachel unten 2 px Rand, Board …Sx_iA): Mitte der Kachel, die beiden letzten Zeilen und die vierte von unten
+        edgeB1: px(tr.left + tr.width / 2 - 6, tr.bottom - 0.5), edgeB2: px(tr.left + tr.width / 2 - 6, tr.bottom - 1.5), faceB4: px(tr.left + tr.width / 2 - 6, tr.bottom - 3.5),
         // inaktive Kachel leise plastisch (Variante A, 23.11.2026): Kontaktschatten in der ersten Bildzeile unter der Kachel,
         // drei Zeilen tiefer der Grund. Die Zeile, in der der Schatten liegt, ist die mit der Mitte bis 1 px unter der
         // Unterkante (Math.round). Vorher Math.ceil: bei Unterkanten mit Rest knapp über ganz (891.0000153 bei jeder dritten
@@ -38937,7 +38946,15 @@ Neu
             # Spacefarbe (gemessen oben ~46 %, unten ~65 %); dunkel oben heller, unten dunkler (Deckkraft oben über unten)
             if (a["faceB"] - a["faceT"] if not dark else a["faceT"] - a["faceB"]) < 0.08:
                 bad.append(f"{k}-Verlauf")
-            # (inaktive Kacheln H8, Maintainer 6.12.2026: leere Fläche, die Röhre nur am Rand; vorher 8 %)
+            # (aktive Kachel unten 2 px Rand in der unteren Randfarbe, der Rundung folgend, Board …Sx_iA, Maintainer 18.12.2026
+            # zu Fassung 31: „ja perfekt“): beide unteren Zeilen deutlich anders als die Fläche zwei Zeilen darüber und
+            # die vorletzte näher an der letzten als an der Fläche (hell dunkler als die Fläche; dunkel liegt auf der letzten
+            # Zeile zusätzlich der weiche Saum, darum ist sie dort etwas heller)
+            a["randUnten2"] = [round(dist(r["edgeB1"], r["faceB4"]), 1), round(dist(r["edgeB2"], r["faceB4"]), 1), round(dist(r["edgeB1"], r["edgeB2"]), 1)]
+            if not (min(a["randUnten2"][:2]) >= 12 and a["randUnten2"][2] < a["randUnten2"][1]
+                    and (dark or lum(r["edgeB2"]) < lum(r["faceB4"]) - 10)):
+                bad.append(f"{k}-unten nicht 2 px Rand")
+            # (passive Kacheln aus getöntem Glas seit 19.12.2026, vorher H8, Maintainer 6.12.2026: leere Fläche; vorher 8 %)
             if abs(a["idle"]) > 0.03:
                 bad.append(f"{k}-inaktiv")
             # inaktive Kacheln leise plastisch („ja variante a passt“, Maintainer 23.11.2026): unter der Kachel ein Kontaktschatten
@@ -38997,8 +39014,8 @@ Neu
                 bad.append(f"{tile}-schwebend anders")
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: aktive Kachel d2h am Bild – Fläche 54 % (dunkel 42 bis 49 %) mit Verlauf von oben nach unten, Kante rechts kräftiger (hell "
-          "Rand dunkler als die Fläche), rechts der Schein der Lichtschiene, ohne eigenen Hof, über den Nachbarn, inaktive "
-          "Kacheln H8 ohne Fläche mit Kontaktschatten, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
+          "Rand dunkler als die Fläche, unten 2 px), rechts der Schein der Lichtschiene, ohne eigenen Hof, über den Nachbarn, passive "
+          "Kacheln aus getöntem Glas ohne Fläche mit Kontaktschatten, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
 
     def sidebar_glow_switch_line():
         # Schalter für den Lichtschein aus (Maintainer 14.11.2026: „wenn wir via settings den lichtkegel deaktivieren muss natürlich
@@ -39116,10 +39133,14 @@ Neu
       const ci = all.indexOf(tile);
       // inaktive Kacheln, die nicht neben der aktiven liegen (deren Hof fällt sonst auf den Rand)
       const idle = all.filter((e, i) => Math.abs(i - ci) > 1).map(e => { const r = e.getBoundingClientRect(), m = r.top + r.height / 2;
-        return { id: e.id, c: hex(e), rim: px(r.left + 1, m), inn: px(r.left + 8, m), mid: px(r.left + 8, r.top + 8), out: px(r.left - 2, m),
+        // (getöntes Glas, Board …Sx_iA: der Farbrand seitlich 1,25 px, darum die erste Spalte der Kachel; oben die erste Zeile,
+        // unten die beiden letzten, darüber das Glas)
+        return { id: e.id, c: hex(e), rim: px(r.left + 0.5, m), inn: px(r.left + 8, m), mid: px(r.left + 8, r.top + 8), out: px(r.left - 2, m),
+          rimB1: px(r.left + r.width / 2, r.bottom - 0.5), rimB2: px(r.left + r.width / 2, r.bottom - 1.5), glasB: px(r.left + r.width / 2, r.bottom - 3.5),
+          rimB2L: px(r.left + 0.5, r.bottom - 12), glasT: px(r.left + r.width / 2, r.top + 2.5),
           bg: px(r.left - 10, m), top: px(r.left + r.width / 2, r.top + 0.5), above: px(r.left + r.width / 2, r.top - 3),
           // (Glas, 13.12.2026: Rand oben so farbig wie seitlich, Plastik Element für Element, Lichtmenge und Symbol)
-          rimTop: px(r.left + r.width / 2, r.top + 1), top2: px(r.left + r.width / 2, r.top + 3),
+          rimTop: px(r.left + r.width / 2, r.top + 0.5), top2: px(r.left + r.width / 2, r.top + 3),
           below: px(r.left + r.width / 2, Math.round(r.bottom)), gap: px(r.left + r.width / 2, Math.round(r.bottom) + 3),
           row: rowAt(r, r.top + 8), icon: farbe(getComputedStyle(e).color) }; });
       // (die neutrale Kante, grauer Schatten wie mit Schalter aus, ist kein farbiges Licht und zählt für (c) nicht)
@@ -39322,11 +39343,13 @@ Neu
                     d_aus = de(r["line"][3 * t["y"]:3 * t["y"] + 3], ref_["line"][3 * t["y"]:3 * t["y"] + 3])
                     if d_aus >= 1.5:
                         bad.append(f"{k}/{t['id']}: Linie neben der passiven Kachel nicht neutral ({round(d_aus, 2)} gegen Schalter aus)")
-            # H8: innen leer, Rand in der Spacefarbe, außen kein farbiges Licht (Farbanteil zur Spacefarbe; der neutrale
+            # Passive Kacheln aus getöntem Glas (Board …Sx_iA, Maintainer 18.12.2026 zu Fassung 31: „ja perfekt“; löst H8 ab):
+            # innen leer, Rand in der Spacefarbe, außen kein farbiges Licht (Farbanteil zur Spacefarbe; der neutrale
             # Kontaktschatten der Kachel, unter Linux/Windows 252 statt 254, ist kein farbiges Licht)
             # Glas (Maintainer 13.12.2026): die Fläche trägt einen neutralen Verlauf (dunkel oben sichtbar heller), leer heißt
-            # darum ohne Färbung (Buntheit OKLab a/b zum Grund unter 1, Helligkeit zählt nicht); der Rand oben so farbig wie
-            # seitlich (Farbanteil zur Spacefarbe oben mindestens 80 % von seitlich)
+            # darum ohne Färbung (Buntheit OKLab a/b zum Grund unter 1, Helligkeit zählt nicht). Farbe aus der Glasdicke:
+            # der Rand oben 1 px und blasser als unten, unten 2 px (beide unteren Zeilen deutlich farbig, die dritte Zeile
+            # schon Glas ohne Färbung), oben die zweite Zeile schon Glas
             for t in r.get("idle", []):
                 leer = (de(t["inn"], t["bg"]), de(t["mid"], t["bg"]))
                 bunt = max(100 * math.dist(lab(t[n])[1:], lab(t["bg"])[1:]) for n in ("inn", "mid"))
@@ -39337,8 +39360,16 @@ Neu
                                                                  round(to_ / ts, 2) if ts else None))
                 if bunt >= 1:
                     bad.append(f"{k}/{t['id']}: Fläche nicht leer ({round(max(leer), 2)}, bunt {round(bunt, 2)})")
-                if ts > 1 and to_ < 0.8 * ts:
-                    bad.append(f"{k}/{t['id']}: Rand oben blasser als seitlich ({round(to_, 1)} gegen {round(ts, 1)})")
+                # (Farbabstand zum Grund, nicht nur der Farbanteil: die graue Einstellungs-Kachel hat keinen)
+                to_, b1, b2 = de(t["rimTop"], t["bg"]), de(t["rimB1"], t["bg"]), de(t["rimB2"], t["bg"])
+                bunt_glas = max(100 * math.dist(lab(t[n])[1:], lab(t["bg"])[1:]) for n in ("glasB", "glasT"))
+                werte.setdefault("dicke", {}).setdefault(t["id"] + ("-niedrig" if k.endswith("-niedrig") else ""), (round(to_, 1), round(b1, 1), round(b2, 1), round(bunt_glas, 2)))
+                if not to_ < 0.8 * min(b1, b2):
+                    bad.append(f"{k}/{t['id']}: Farbrand oben nicht schwächer als unten ({round(to_, 1)} gegen {round(b1, 1)}/{round(b2, 1)})")
+                if not (to_ >= 2 and min(b1, b2) >= 0.6 * max(b1, b2) and min(b1, b2) >= 4):
+                    bad.append(f"{k}/{t['id']}: Farbrand nicht oben 1 und unten 2 px ({round(to_, 1)}; {round(b1, 1)}/{round(b2, 1)})")
+                if bunt_glas >= 1:
+                    bad.append(f"{k}/{t['id']}: Glas unten bzw. oben schon gefärbt (bunt {round(bunt_glas, 2)})")
                 if not (rand >= 3 and math.dist(t["rim"], t["c"]) < math.dist(t["bg"], t["c"])):
                     bad.append(f"{k}/{t['id']}: Rand nicht in der Spacefarbe ({round(rand, 1)})")
                 if aussen >= 2.5 or tint(t["out"], t["bg"], t["c"]) > 0.3:
@@ -39382,8 +39413,9 @@ Neu
     check("Seitenleiste: Lichtschiene B6 und Kegel – gleiche Lichtmenge je Kachel und Farbe (±5 %, zwei Fensterhöhen), Spitze auf "
           "Höhe der Kachel, nicht weiter als 12 px in der Seitenleiste, Farbe nur neben der aktiven Kachel (neben den passiven neutral "
           "wie Schalter aus), voll auf der ganzen Kachelhöhe und 26 px daneben weg, Schein zur Kachel hin ausklingend, schwebend wie "
-          "eingeblendet, aktive Kachel ohne Hof, Schalter aus nur Tonunterschied an der Kachelspalte; inaktive "
-          "Kacheln H8 innen leer (Glas ohne Färbung), Rand in der Spacefarbe, oben so farbig wie seitlich, außen ohne farbiges Licht", sidebar_b6, results)
+          "eingeblendet, aktive Kachel ohne Hof, Schalter aus nur Tonunterschied an der Kachelspalte; passive "
+          "Kacheln aus getöntem Glas innen leer (Glas ohne Färbung), Rand in der Spacefarbe aus der Glasdicke (oben 1 px und "
+          "blasser, unten 2 px), außen ohne farbiges Licht", sidebar_b6, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

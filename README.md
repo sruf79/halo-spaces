@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3520">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3530">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,15 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.53.0
+
+- **Mail**: every message has a 16 px margin on the left and right; conversations show their messages without cards on the same background as a single message, separated by hairlines
+- **Mail on macOS**: in a message opened in its own window, the toolbar sits on the line of the window buttons, also for mailing-list messages; in a narrow window whole groups move into a » menu instead of being cut off
+- **Sidebar**: between the space tiles and the folder list only the change of tone remains; the light line stands only next to the active tile, without a halo around the tile
+- **Address Book**: the sidebar footer reads "1234 contacts" (singular "1 contact"), the full sentence is in the tooltip
+- **Calendar**: clicking an event's location opens the map service chosen in Settings › Calendar › Maps; calendar list check boxes use a light outline in the calendar color; the quick event window offers reminders from 10 minutes to 2 days before
+- **Settings**: Notifications and Beta Features (Thunderbird 163) get their own tile color and icon
 
 ## What's new in 3.52.0
 

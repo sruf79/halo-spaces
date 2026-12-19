@@ -23481,6 +23481,67 @@ def run_checks(m, version, profile, results):
                                                                 "heuteKanteT1", "heuteKanteT2", "schmal", "schmalT1", "schmalT2", "innen", "ausLeiste")))
     check("Fenster: Kanten zwischen Bereichen mit leisem Schatten des höheren Bereichs (Seitenleiste, Mailliste auf Mail, Today-Pane und Kontaktliste auf Kontakt bis ganz oben durch die Toolbar-Zeile, Linie Mailliste/Mail und Kontaktliste/Kontakt oben wie unten, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
 
+    def side_edge_common():
+        # Gemeinsame Kantenprüfung (Board qy5Ts, Notiz designer 15.12.2026): die Kante zwischen Seitenleiste und Inhalt sieht in
+        # Kalender, Aufgaben, Chat und Einstellungen aus wie in Mail (Ordnerliste auf Mailliste, im selben Lauf gemessen, keine
+        # festen Zahlen): (1) Helligkeitsverlauf je Kanal auf einer Bildzeile von der Linie (1 Punkt vor der Kante) bis 12 px in
+        # den Inhalt je Punkt gleich der Mail ±2; (2) keine zusätzliche Haarlinie: kein Punkt dunkler als in der Mail (±2);
+        # (3) dunkel: die helle Kante 1 px wie in der Mail (Punkt der Linie heller als der Punkt danach, wie in der Mail).
+        # Nur eingeblendet; der schwebende Zustand ist hier nicht mit gemessen (Zeit der Nachtschicht), er hängt an
+        # „Fenster: Kanten zwischen Bereichen …“ und „Seitenleiste schwebend …“.
+        # (mit Schalter „Sidebar glow“ aus wie in area_edges: gemessen werden die neutralen Kanten)
+        m.js('Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false); return 1;')
+        try:
+            res = m.js(MAILLIST_JS + r"""
+              const out = { dunkel: w.matchMedia("(prefers-color-scheme: dark)").matches, zeilen: {} };
+              const zeile = async (x0, y, n) => {
+                const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x0, y, n, 1), 1, "white");
+                const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
+                const v = []; for (let i = 0; i < n; i++) v.push([p[i * 4], p[i * 4 + 1], p[i * 4 + 2]]); return v; };
+              const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
+                const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { r: Math.round(b.left + r.right), b: Math.round(b.top + r.bottom) }; };
+              // Bildzeile von der Linie (ein Punkt vor der Kante) bis 12 px danach, 40 px über dem unteren Ende der Leiste
+              const messen = async (name, el) => { const o = off(el); out.zeilen[name] = await zeile(o.r - 1, o.b - 40, 14); };
+              await groesse(1500, 900, 800);
+              await showFolder(); await asCards(); await ruhig(800);
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); }
+              await messen("Mail", tm.currentAbout3Pane.document.getElementById("folderPane"));
+              await toCalendar(); w.switchToView("week"); await ruhig(800);
+              await messen("Kalender", d.getElementById("calSidebar"));
+              tm.openTab("tasks", {}); await bis(() => d.getElementById("mcTaskLists")?.getBoundingClientRect().width, "Aufgaben-Ansichten", 6000); await ruhig(1200);
+              await messen("Aufgaben", d.getElementById("calSidebar"));  // (die Seitenleiste der Aufgaben ist ebenfalls #calSidebar)
+              if (typeof w.showChatTab == "function") w.showChatTab(); else await w.toChat();
+              await bis(() => d.documentElement.getAttribute("mc-tab") == "chat" && d.getElementById("listPaneBox")?.getBoundingClientRect().width, "Chat", 6000); await ruhig(1200);
+              await messen("Chat", d.getElementById("listPaneBox"));
+              w.openPreferencesTab(); await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("pref-category-box")?.getBoundingClientRect().width, "Einstellungen", 6000); await ruhig(1200);
+              await messen("Einstellungen", tm.currentTabInfo.browser.contentDocument.getElementById("pref-category-box"));
+              while (tm.tabInfo.length > 1) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
+              await toMail();
+              return out;""")
+        finally:
+            m.js('Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"); return 1;')
+        modus = "dunkel" if res["dunkel"] else "hell"
+        ref = res["zeilen"]["Mail"]
+        bad = []
+        for sp, z in res["zeilen"].items():
+            if sp == "Mail":
+                continue
+            for i, (a, b) in enumerate(zip(z, ref)):
+                px = i - 1  # Bildpunkt relativ zur Kante (-1 = Linie)
+                if max(abs(a[k] - b[k]) for k in range(3)) > 2:
+                    bad.append(f"{sp} {modus} Punkt {px} px: {a} statt wie Mail {b}")
+                if i and min(a) < min(b) - 2 and sum(a) < sum(b) - 6:
+                    bad.append(f"{sp} {modus} Punkt {px} px: dunkler als Mail (zusätzliche Haarlinie) {a} gegen {b}")
+            if res["dunkel"]:
+                # helle Kante 1 px: der Punkt der Linie ist heller als der Punkt danach, wie in der Mail
+                if sum(ref[0]) > sum(ref[1]) and not sum(z[0]) > sum(z[1]):
+                    bad.append(f"{sp} {modus} Punkt -1 px: helle Kante fehlt {z[:3]} (Mail {ref[:3]})")
+        return not bad, f"{bad[:6]}; Mail {ref}"
+    check("Seitenleiste: Kante zu Inhalt in Kalender, Aufgaben, Chat und Einstellungen wie in Mail (Verlauf von der Linie bis 12 px "
+          "je Kanal ±2, keine zusätzliche Haarlinie, dunkel die helle Kante 1 px; eingeblendet)", side_edge_common, results)
+
     def float_rim_even():
         # Schwebende Seitenleiste (GitHub #84): der rechte Rand sieht neben der Toolbar-Zeile und der Statusleiste
         # (Flächen ::after und ::before der Bereiche-Leiste) und daneben (Ordnerliste .mc-float-pane) gleich aus.

@@ -23358,14 +23358,21 @@ def run_checks(m, version, profile, results):
         # nach Wahl eines Kontakts bleiben die Details mindestens so breit wie vorgegeben
         res = m.js(r"""
           await groesse(1500, 900, 800);
+          // eigener Testkontakt (example.invalid): die Prüfung hängt nicht davon ab, ob eine frühere
+          // Prüfung im selben Teil schon einen angelegt hat (die Teile der CI verschieben sich mit jeder neuen Prüfung)
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          if (!book.childCards.length) {
+            const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+            c.displayName = "Anna Beispiel"; c.primaryEmail = "anna@example.invalid"; book.addCard(c);
+          }
           tm.openTab("addressBookTab", {});
           const tab = tm.currentTabInfo;
-          const ab = await until(() => { const c = tab.browser?.contentWindow; return c?.document?.getElementById("cards")?.view?.rowCount && c; }, 8000);
+          const ab = await bis(() => { const c = tab.browser?.contentWindow; return c?.document?.getElementById("cards")?.view?.rowCount && c; }, "Adressbuch mit Kontakten", 8000);
           const ad = ab.document, list = ad.getElementById("cards"), dp = ad.getElementById("detailsPane");
           const out = {};
           // ohne Auswahl gibt es nur noch in einem leeren Adressbuch (sonst wählt
           // halo.spaces immer einen Kontakt)
-          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const empty = MailServices.ab.getDirectoryFromId(MailServices.ab.newAddressBook("Halo Ohne Auswahl", "", Ci.nsIAbManager.JS_DIRECTORY_TYPE));
           try {
             await bis(() => ab.booksList.getIndexForUID(empty.UID) >= 0, "neues Adressbuch in der Liste", 4000);

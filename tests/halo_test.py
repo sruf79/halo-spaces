@@ -35960,6 +35960,7 @@ Neu
           hdr.folder.markMessagesFlagged([hdr], true);
           MailUtils.openMessageInNewWindow(hdr);
           const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          mw.resizeTo(1000, 760); await until(() => mw.outerWidth == 1000 || mw.innerWidth == 1000, 3000); await ruhig(600); // eigene Breite, nicht die der Prüfung davor
           const out = {};
           try {
             await until(() => mw.document.title.includes("Treffen"), 6000); await ruhig(1500);
@@ -35987,6 +35988,42 @@ Neu
         return ok, f"{res}"
     check("Nachrichtenfenster: Knöpfe wie im Vorbild (Archivieren, Löschen, Werbung | Antworten, Allen antworten, Weiterleiten | Mehr, Stern); "
           "markiert kein zweiter Stern unter der Uhrzeit", message_window_order, results)
+
+    def message_window_narrow():
+        # Lesefenster schmal (Board S9vTg): bei 495 und 520 px bleibt jedes sichtbare Kapselstück so breit wie bei
+        # 1000 px (kein Schrumpfen auf Halbpixel), was nicht passt, weicht ganz ins „»“ aus; Stöße ohne Lücke
+        res = m.js(MESSAGE_JS + r"""
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          const hdr = a3.gDBView.hdrForFirstSelectedMessage;
+          MailUtils.openMessageInNewWindow(hdr);
+          const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          const out = {};
+          try {
+            await until(() => mw.document.title.length > 0, 6000);
+            const md = await until(() => { const x = mw.document.getElementById("messageBrowser")?.contentDocument; return x?.documentElement.hasAttribute("mc-standalone") ? x : null; }, 8000);
+            const bar = md.getElementById("header-view-toolbar");
+            const messen = () => [...bar.children].filter(e => e.getBoundingClientRect().width > 0 && !e.hidden && e.id != "mcHdrOverflowButton")
+              .map(e => { const b = e.getBoundingClientRect(); return [e.id, Math.round(b.width * 10) / 10, Math.round(b.left * 10) / 10]; });
+            for (const W of [1000, 520, 495]) {
+              mw.resizeTo(W, 760); await until(() => mw.outerWidth == W || mw.innerWidth == W, 3000); await ruhig(1200);
+              out[W] = { teile: messen(), ueberlauf: !!md.getElementById("mcHdrOverflowButton")?.getBoundingClientRect().width };
+            }
+          } finally { mw.close(); }
+          await ruhig(300);
+          return out;""")
+        if res.get("mail") is False:
+            return False, "Testmail fehlt"
+        breit = {n: w for n, w, _ in (res.get("1000") or {}).get("teile", [])}
+        bad = []
+        for W in ("520", "495"):
+            for n, w, _ in (res.get(W) or {}).get("teile", []):
+                if n in breit and abs(w - breit[n]) > 0.05:
+                    bad.append((W, n, w, breit[n]))
+        # Kapselstücke ohne Halbpixel-Breite
+        halb = [(W, n, w) for W in ("520", "495") for n, w, _ in (res.get(W) or {}).get("teile", []) if abs(w - round(w)) > 0.05]
+        return not bad and not halb and bool(breit), f"geschrumpft: {bad}, Halbpixel: {halb} {res}"
+    check("Nachrichtenfenster: schmal (520, 495 px) schrumpfen die Kapselstücke nicht, Überzähliges weicht ins „»“ aus",
+          message_window_narrow, results)
 
     def message_window_light_line():
         # Fenster einer geöffneten Mail wie im Vorbild (Board Nwzeo, Soll des Designers 2.12.2026): am Mac kein
@@ -36107,6 +36144,7 @@ Neu
           const hdr = a3.gDBView.hdrForFirstSelectedMessage;
           MailUtils.openMessageInNewWindow(hdr);
           const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          mw.resizeTo(1000, 760); await until(() => mw.outerWidth == 1000 || mw.innerWidth == 1000, 3000); await ruhig(600); // eigene Breite, nicht die der Prüfung davor
           try {
             const md = await until(() => { const x = mw.document.getElementById("messageBrowser")?.contentDocument; return x?.documentElement.hasAttribute("mc-standalone") && x.defaultView?.gMessage ? x : null; }, 8000);
             await ruhig(1200);

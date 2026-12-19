@@ -4065,6 +4065,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 
   :root[mc-standalone][mc-msgwin] #header-view-toolbar > * {
     -moz-window-dragging: no-drag;
+    /* Kapselstücke schrumpfen nie: was nicht passt, weicht ganz ins „»“ aus */
+    flex-shrink: 0;
   }
 }
 

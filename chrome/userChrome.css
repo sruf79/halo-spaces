@@ -4797,10 +4797,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    das leuchten der aktiven kachel.“, „dann sind wir uns einig, ich folge deiner empfehlung, und der eintrag kommt aufs
    board.“; Vorschau Fassung 25): zwischen Kachelspalte und Seitenleiste keine Linie und kein grauer Schatten mehr, nur der
    Tonunterschied; nur auf Höhe der aktiven Kachel eine Lichtlinie: Kern in der Spacefarbe (hell 1,5 px mit dem
-   Kontrastanteil, dunkel 1 px), dazu ein weiches Leuchten 24 px breit beidseitig (Mitte dunkel 55 %, nach 6 px 22 %; hell
-   40 % / 14 %), voll auf der ganzen Kachelhöhe, oben und unten je 24 px weich auslaufend. Zwischen Linie und Kachel ein
-   Schein, der von der Linie ausgeht und zur Kachel hin auf 0 ausklingt (dunkel 60 / 32 / 10 / 0 %, hell 45 / 22 / 7 /
-   0 %), Enden 22 px weich; dunkel dazu ein feiner heller Saum an der rechten Kante der Kachel. Hell der Schein und das
+   Kontrastanteil, dunkel 1 px), dazu ein weiches Leuchten 24 px breit beidseitig (Mitte dunkel 33 %, nach 6 px 13 %; hell
+   24 % / 8 %), voll auf der ganzen Kachelhöhe, oben und unten je 24 px weich auslaufend. Zwischen Linie und Kachel ein
+   Schein, der von der Linie ausgeht und zur Kachel hin auf 0 ausklingt (dunkel 36 / 19 / 6 / 0 %, hell 27 / 13 / 4 /
+   0 %), Enden 22 px weich (Leuchten und Schein 60 % der Werte vom 18.12., Maintainer 19.12.2026: „die mischung bitte“,
+   Board …S9x4Y); dunkel dazu ein feiner heller Saum an der rechten Kante der Kachel. Hell der Schein und das
    Leuchten im „tiefen Schein“ (dieselbe Farbe etwas dunkler bei gleicher Sättigung, --c-tief je Kachel). Kegel: Kern
    120 × 113 px am linken Rand der Seitenleiste, Hauptlicht 230 × 219 px, Mitte 80 px vom Rand, genau auf der Mitte der
    Kachel, Stärke 12 % (Einstellungen 7,3 % hell, 6,7 % dunkel); am Fensterrand läuft er auf der anderen Seite länger aus.
@@ -4812,13 +4813,13 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   --mt-glow-g-hauch: 7.3%;
   /* (Leuchten: Deckkraft in der Mitte der Linie und 3, 6, 9 px daneben, 12 px daneben 0, als Ersatz für die 2 px
      Weichzeichnung der Vorschau mit einer Zwischenstufe; Schein: an der Linie, nach 4 und 10 px, an der Kachelkante 0) */
-  --mt-b6-l0: 0.4;
-  --mt-b6-l3: 0.26;
-  --mt-b6-l6: 0.14;
-  --mt-b6-l9: 0.05;
-  --mt-b6-s0: 0.45;
-  --mt-b6-s4: 0.22;
-  --mt-b6-s10: 0.07;
+  --mt-b6-l0: 0.24;
+  --mt-b6-l3: 0.156;
+  --mt-b6-l6: 0.084;
+  --mt-b6-l9: 0.03;
+  --mt-b6-s0: 0.27;
+  --mt-b6-s4: 0.132;
+  --mt-b6-s10: 0.042;
   --mt-b6-kern: 1;
   /* (Leuchten und Schein: Deckkraft der Ebene 0,6, die Maske trägt die Werte geteilt durch 0,6; so bleibt Luft für
      Faktoren je Farbe bis 1,66, die Deckkraft einer Ebene endet bei 1) */
@@ -4830,13 +4831,13 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 @media (prefers-color-scheme: dark) {
   :root {
     --mt-glow-g-hauch: 6.7%;
-    --mt-b6-l0: 0.55;
-    --mt-b6-l3: 0.36;
-    --mt-b6-l6: 0.22;
-    --mt-b6-l9: 0.08;
-    --mt-b6-s0: 0.6;
-    --mt-b6-s4: 0.32;
-    --mt-b6-s10: 0.1;
+    --mt-b6-l0: 0.33;
+    --mt-b6-l3: 0.216;
+    --mt-b6-l6: 0.132;
+    --mt-b6-l9: 0.048;
+    --mt-b6-s0: 0.36;
+    --mt-b6-s4: 0.192;
+    --mt-b6-s10: 0.06;
     --mt-b6-kern-x: 88px;
     --mt-b6-kern-w: 1px;
   }

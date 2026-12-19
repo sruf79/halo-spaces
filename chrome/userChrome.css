@@ -5545,12 +5545,29 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
    zur Seitenleiste kommt allein aus der Lichtschiene. Dunkel mit Licht ein feiner heller Saum an der rechten Kante, wo
    die Schiene auf die Kachel scheint (Vorschau Fassung 25: hell in der Spacefarbe 75 %, nach 3 px ausgelaufen) */
 #spacesToolbar .spaces-toolbar-button.current {
-  --mt-tile-saum: 0 0 0 transparent;
+  --mt-tile-naht: inset -2px 0 3px -1px color-mix(in srgb, var(--c) var(--mt-tile-seam), transparent);
+  --mt-tile-naht-unten: 0 0 0 transparent;
+}
+
+/* Mit Licht steht der Saum an vierter Stelle der Innenschatten (über dem farbigen Saum der Kante, Stelle für Stelle
+   passend zur inaktiven Kachel, damit der Wechsel weich überblendet) und der farbige Saum rückt darunter ans Ende */
+#spacesToolbar[mc-glow] .spaces-toolbar-button.current {
+  --mt-tile-naht-unten: var(--mt-tile-naht);
+}
+
+/* (Fassung 29, Maintainer 18.12.2026: „ja fassung 29 mit den beschlossenen änderungen für dunkel/hell an su-M geben“):
+   hell innen vor der blauen Kante ein Glanz von der Neonlinie, Blassweiß rgb(235,246,255) 90 % am Rand, 45 % nach 2 px,
+   0 nach 6 px; dunkel der helle Saum rgb(160,210,255) innen −2 px 0 2px 70 %. Beide als Innenschatten der Kachelform,
+   damit sie oben und unten gleich der Rundung folgen und erst auf deren letzten Pixeln ausblenden. Nur mit Licht */
+@media not (prefers-color-scheme: dark) {
+  #spacesToolbar[mc-glow] .spaces-toolbar-button.current {
+    --mt-tile-saum: inset -3px 0 4px rgba(235, 246, 255, 0.95);
+  }
 }
 
 @media (prefers-color-scheme: dark) {
   #spacesToolbar[mc-glow] .spaces-toolbar-button.current {
-    --mt-tile-saum: inset -3px 0 3px -2px color-mix(in srgb, color-mix(in srgb, var(--c) 45%, white) 75%, transparent);
+    --mt-tile-saum: inset -2px 0 2px rgba(160, 210, 255, 0.7);
   }
 }
 
@@ -5581,10 +5598,10 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   box-shadow: inset 0 1px 0 var(--mt-tile-top),
     inset 0 0 0 1px color-mix(in srgb, var(--c-rand, var(--c)) var(--mt-tile-edge), transparent),
     inset -1px 0 0 color-mix(in srgb, var(--c-rand, var(--c)) var(--mt-tile-edge-r), transparent),
-    inset -2px 0 3px -1px color-mix(in srgb, var(--c) var(--mt-tile-seam), transparent),
+    var(--mt-tile-saum, var(--mt-tile-naht)),
     var(--mt-tile-drop),
     var(--mt-tile-gap),
-    var(--mt-tile-saum) !important;
+    var(--mt-tile-naht-unten) !important;
 }
 
 /* aktiver Bereich: gefülltes Symbol (Aussparungen echt transparent) */

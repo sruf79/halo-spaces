@@ -34,16 +34,25 @@
 
   /* Zitatbalken durchgehend: Apple Mail leitet Kopfzeilen und Text als zwei
      Zitatblöcke mit einer Leerzeile dazwischen weiter; Thunderbird malt je Block
-     einen Balken samt Außenabstand (7,95 px unten), dazwischen klafft eine Lücke. Der
-     zweite Block rückt um Leerzeile und Außenabstand hoch und trägt sie als Innenabstand, so läuft sein
-     Balken durch; echter Text zwischen zwei Zitaten trennt sie weiter. Nur die
-     Ansicht im Editor, die Mail bleibt unverändert. */
+     einen Balken samt Außenabstand, dazwischen klafft eine Lücke. Erster Block ohne
+     Außenabstand unten, die Leerzeile ohne eigene Höhe, der zweite Block ohne
+     Außenabstand oben und mit dem Platz von Leerzeile und Abstand als Innenabstand –
+     so stoßen die Balken ohne Rechnung mit Schrift- oder Zeilenmaßen aneinander (eine
+     feste Verschiebung ließ unter Linux 1 px Lücke). Echter Text zwischen zwei Zitaten
+     trennt sie weiter. Nur die Ansicht im Editor, die Mail bleibt unverändert. */
+  /* (:has lässt sich nicht verschachteln, daher zwei Bedingungen nebeneinander) */
+  blockquote[type="cite"]:has(+ div > br:only-child):has(+ div + blockquote[type="cite"]) {
+    margin-bottom: 0 !important;
+  }
+
   blockquote[type="cite"] + div:has(> br:only-child):has(+ blockquote[type="cite"]) {
     margin-block: 0 !important;
+    height: 0 !important;
+    overflow: visible !important;
   }
 
   blockquote[type="cite"] + div:has(> br:only-child) + blockquote[type="cite"] {
-    margin-top: calc(-1lh - 7.95px) !important;
+    margin-top: 0 !important;
     padding-top: calc(1lh + 7.95px) !important;
   }
 

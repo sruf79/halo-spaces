@@ -34681,6 +34681,9 @@ Neu
         P = "extensions.mailcards.fifthSpace"
         try:
             res = m.js(r"""
+              // eigener Ausgangszustand: nur der Mail-Tab (Tabs früherer Prüfungen zählten sonst als „zusätzlich“,
+              // je nach Reihenfolge im Teil der CI blieb davor z. B. ein Aufgaben-Tab offen)
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
               w.resizeTo(1500, 900); await toMail(); await ruhig(400);
               w.__mcExt = []; w.__mcExtOrig = w.openLinkExternally; w.openLinkExternally = u => { w.__mcExt.push(u); };
               Services.prefs.setStringPref("extensions.mailcards.fifthSpaceUrl", "http://127.0.0.1:%d/");

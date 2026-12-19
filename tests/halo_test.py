@@ -7436,6 +7436,42 @@ def compose_checks(m, results):
         return ok, f"{res}"
     check("Verfassen wie Apple Mail: Symbole mittig, Senden rund rechts, „Aa“ für die Formatleiste, Bezeichnungen links, Absender-Menü mit 24-px-Zeilen; Weiterleitung mit Apple-Kopf; Anhänge als Kacheln", apple_compose, results)
 
+    def compose_reply_quote_bars():
+        # Antwort auf eine Mail mit Weiterleitung (Apple Mail: Kopfzeilen und Text als zwei Zitatblöcke mit Leerzeile dazwischen):
+        # je Ebene ein durchgehender Balken, Gegenprobe mit echtem Text dazwischen bleibt getrennt (Board S-JEY)
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("ZitatBalken")) root.createSubfolder("ZitatBalken", null);
+          const f = root.getChildNamed("ZitatBalken");
+          if (!f.getTotalMessages(false)) {
+            const html = '<html><body><div>Siehe unten.</div><div><br></div><blockquote type="cite"><div>Begin forwarded message:</div><div><br></div>'
+              + '<blockquote type="cite"><div><b>From:</b> Office &lt;office@kanzlei.example.invalid&gt;</div><div><b>Subject:</b> Unterlagen</div><div><b>Date:</b> 23 Oct 2026</div><div><b>To:</b> Halo</div></blockquote>'
+              + '<div><br></div><blockquote type="cite"><div>Sehr geehrter Herr Test, anbei.</div></blockquote>'
+              + '<div>Echter Text dazwischen.</div><blockquote type="cite"><div>Noch ein Zitat.</div></blockquote></blockquote></body></html>';
+            const raw = ["From - Fri Oct 23 11:21:33 2026", "From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>",
+              "Subject: Halo Zitatbalken", "Date: Fri, 23 Oct 2026 11:21:33 +0000", "Message-ID: <halo-balken-1@example.invalid>", "MIME-Version: 1.0",
+              "Content-Type: text/html; charset=UTF-8", "", html, ""].join("\r\n");
+            f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw); await bis(() => f.getTotalMessages(false) > 0, "Testmail gespeichert", 4000);
+          }
+          const hdr = [...f.messages].find(h => h.messageId == "halo-balken-1@example.invalid");
+          const before = new Set(Services.wm.getEnumerator("msgcompose"));
+          MailServices.compose.OpenComposeWindow(null, hdr, f.getUriForMsg(hdr), Ci.nsIMsgCompType.Reply, Ci.nsIMsgCompFormat.HTML, acc.identities[0], null, w.msgWindow);
+          const cw = await till(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !before.has(x) && x.document.readyState == "complete" && x.gMsgCompose), 12000);
+          if (!cw) return { open: false };
+          try {
+            cw.resizeTo(1000, 760);
+            await till(() => cw.GetCurrentEditorElement?.()?.contentDocument?.querySelector("blockquote blockquote"), 10000);
+            await ruhig(1500);
+            const ed = cw.GetCurrentEditorElement().contentDocument;
+            const qs = [...ed.querySelectorAll("blockquote blockquote blockquote")].map(q => q.getBoundingClientRect());
+            // Lücken entlang des Balkens: Kopf→Text (nur Leerzeile dazwischen, soll 0 sein), Text→Zitat nach echtem Text (bleibt > 0)
+            return { open: true, qs: qs.length, gapEmpty: Math.round(qs[1].top - qs[0].bottom), gapText: Math.round(qs[2].top - qs[1].bottom),
+                     sent: !cw.gMsgCompose.bodyModified};
+          } finally { await closeCompose(cw); }""")
+        ok = bool(res.get("open")) and res.get("qs") == 3 and res["gapEmpty"] == 0 and res["gapText"] > 5 and res["sent"]
+        return ok, f"{res}"
+    check("Verfassen: Antwort auf eine Weiterleitung zeigt je Ebene einen durchgehenden Zitatbalken", compose_reply_quote_bars, results)
+
     def compose_identity_dots():
         # Kontopunkt vor dem Absender (GitHub #74): 8-px-Punkt, 7 px bis zur Adresse, in derselben Farbe wie der Punkt
         # des Kontos in der Ordnerliste – auch ohne in Thunderbird gesetzte Kontofarbe (vorher Thunderbirds 6-px-Punkt

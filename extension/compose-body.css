@@ -32,6 +32,21 @@
     padding-inline-end: 4px !important;
   }
 
+  /* Zitatbalken durchgehend: Apple Mail leitet Kopfzeilen und Text als zwei
+     Zitatblöcke mit einer Leerzeile dazwischen weiter; Thunderbird malt je Block
+     einen Balken samt Außenabstand (7,95 px unten), dazwischen klafft eine Lücke. Der
+     zweite Block rückt um Leerzeile und Außenabstand hoch und trägt sie als Innenabstand, so läuft sein
+     Balken durch; echter Text zwischen zwei Zitaten trennt sie weiter. Nur die
+     Ansicht im Editor, die Mail bleibt unverändert. */
+  blockquote[type="cite"] + div:has(> br:only-child):has(+ blockquote[type="cite"]) {
+    margin-block: 0 !important;
+  }
+
+  blockquote[type="cite"] + div:has(> br:only-child) + blockquote[type="cite"] {
+    margin-top: calc(-1lh - 7.95px) !important;
+    padding-top: calc(1lh + 7.95px) !important;
+  }
+
   @media (prefers-color-scheme: dark) {
     body:not([bgcolor], [style*="background"]) {
       background-color: #1E1E1E !important;

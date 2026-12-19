@@ -25104,6 +25104,86 @@ def run_checks(m, version, profile, results):
     check("Trennlinien: Kalender-Seitenleiste in der Mehrwochen-Ansicht ziehen ohne Neuauswertung aller Termine (nur Einzug der Balkentitel nachgemessen, Titel bleibt bündig)", drag_cal_multiweek, results,
           nach="Ordnerleiste: Ziehen und Doppelklick")
 
+    def sidebar_cal_indent_passes():
+        # Kalender, Mehrwochen-Ansicht mit mehrtägigen Terminen: Ein-/Ausblenden der Seitenleiste ruckelte (Board-Messung
+        # 16.12.2026: 33 bis 45 erzwungene Neuberechnungen und ein Zeitgeber-Rückruf je Bild). Ursache: der Einzug der
+        # Balkentitel (--mc-span-x) maß und schrieb je Folgestück im Wechsel – jedes Messen nach einem Schreiben rechnete
+        # das ganze Fenster neu – und lief über einen Zeitgeber außerhalb des Bildtakts (eine Neuberechnung mehr je Bild,
+        # der Einzug hinkte ein Bild nach). Gezählt wird ohne Zeitmessung: Wechsel von Schreiben (style.setProperty) zu
+        # Messen (getBoundingClientRect) je Bild der Bewegung und Läufe des Einzugs aus einem Zeitgeber; danach Titel bündig
+        res = m.js(r"""
+          const c = testCalendar();
+          const evs = [];
+          for (let i = 0; i < 8; i++) {
+            const s = cal.createDateTime(); s.resetTo(2026, 9, 5 + i * 3, 8 + (i % 3), 0, 0, cal.dtz.defaultTimezone);
+            const en = s.clone(); en.day += 2 + (i % 3);
+            const e = new CalEvent(); e.title = `Halo Einzug Bewegung ${i}`; e.calendar = c; e.startDate = s; e.endDate = en;
+            evs.push(await c.addItem(e));
+          }
+          const view0 = w.currentView().type;
+          await toCalendar(); w.switchToView("multiweek"); w.currentView().goToDay(cal.createDateTime("20261015"));
+          const sb = d.getElementById("calSidebar"), btn = d.getElementById("spacesPinnedButton");
+          const busy = () => !!(w.__mcSpacesAnimating || sb.__mcAnimating);
+          if (sb.classList.contains("mc-side-hidden")) { btn.click(); await bis(() => !busy(), "Animation fertig", 3000); }
+          const pieces = () => [...d.querySelectorAll("#multiweek-view calendar-month-day-box-item[data-mc-join-l]")]
+            .filter(x => /^Halo Einzug Bewegung/.test(x.occurrence?.title || "") && x.getBoundingClientRect().width);
+          await bis(() => pieces().length >= 8, "Folgestücke", 6000); await ruhig(800);
+          const out = { reduced: w.matchMedia("(prefers-reduced-motion: reduce)").matches, stuecke: pieces().length, phasen: {}, zeitgeber: 0 };
+          let dirty = false, wechsel = 0, on = false;
+          const CSD = w.CSSStyleDeclaration.prototype, origSet = CSD.setProperty;
+          CSD.setProperty = function (...a) { if (on) dirty = true; return origSet.apply(this, a); };
+          const EP = w.Element.prototype, origRect = EP.getBoundingClientRect;
+          EP.getBoundingClientRect = function () { if (dirty) { dirty = false; wechsel++; } return origRect.call(this); };
+          const st0 = w.setTimeout;
+          w.setTimeout = function (fn, ms, ...r) {
+            if (on && typeof fn == "function" && ms == 16) { const runs = () => (d.getElementById("view-box").__mcSpanRuns || {}).indent || 0;
+              return st0.call(this, function (...b) { const n0 = runs(); try { return fn.apply(this, b); } finally { out.zeitgeber += runs() - n0; } }, ms, ...r); }
+            return st0.call(this, fn, ms, ...r);
+          };
+          try {
+            for (const phase of ["aus", "ein"]) {
+              const je = []; on = true; btn.click();
+              wechsel = 0; dirty = false; const t0 = performance.now();
+              while (performance.now() - t0 < 1500 && (!je.length || busy())) { await new Promise(q => w.requestAnimationFrame(q)); if (busy()) je.push(wechsel); wechsel = 0; }
+              on = false;
+              await bis(() => !busy(), "Animation fertig", 3000); await ruhig(400);
+              out.phasen[phase] = je;
+            }
+          } finally {
+            on = false; CSD.setProperty = origSet; EP.getBoundingClientRect = origRect; w.setTimeout = st0;
+          }
+          // Titel nach der Bewegung bündig über die Stücke
+          const off = [];
+          for (const x of pieces()) {
+            const id = x.occurrence.hashId, row = x.closest("tr");
+            const first = [...row.querySelectorAll("calendar-month-day-box-item:not([data-mc-join-l])")].find(y => y.occurrence?.hashId == id);
+            const la = x.querySelector(".event-name-label"), lb = first?.querySelector(".event-name-label");
+            if (la && lb) off.push(Math.round(((parseFloat(getComputedStyle(la).textIndent) || 0) + la.getBoundingClientRect().left - lb.getBoundingClientRect().left) * 10) / 10);
+          }
+          out.off = off;
+          for (const e of evs) { try { await c.deleteItem(e); } catch {} }
+          w.currentView().goToDay(cal.dtz.now()); w.switchToView(view0 || "week"); await ruhig(400);
+          return out;""")
+        if res.get("reduced"):
+            return True, f"Bewegung reduziert – übersprungen {res}"
+        # höchstes Bild ohne das erste und das letzte (Aufbau bzw. Aufräumen der Bewegung). Vorher im Wechsel je Bild 3 und
+        # 23 (jedes zweite Bild der Lauf aus dem Zeitgeber, 20 Folgestücke), ohne den Einzug rund 3 (Kanten der Toolbar)
+        med = {}
+        for phase, je in res["phasen"].items():
+            med[phase] = max(je[1:-1]) if len(je) >= 6 else None
+        bad = []
+        if len(med) != 2 or any(v is None or v > 6 for v in med.values()):
+            bad.append(f"Wechsel Schreiben→Messen je Bild (höchstens) {med}")
+        if res["zeitgeber"]:
+            bad.append(f"Einzug {res['zeitgeber']}× aus dem Zeitgeber statt im Bild")
+        if not res["off"] or any(abs(o) > 1 for o in res["off"]):
+            bad.append(f"Titel nicht bündig {res['off']}")
+        info = f"Wechsel je Bild (höchstens) {med}, Bilder {res['phasen']}, Folgestücke {res['stuecke']}, Zeitgeber-Läufe {res['zeitgeber']}"
+        return not bad, ("; ".join(bad) + " | " + info) if bad else info
+    check("Seitenleiste (Kalender, Mehrwochen): Ein-/Ausblenden misst den Einzug der Balkentitel im Bild, ohne je Folgestück zwischen "
+          "Schreiben und Messen zu wechseln (kein Zeitgeber, Titel bleibt bündig)", sidebar_cal_indent_passes, results,
+          nach="Ordnerleiste: Ziehen und Doppelklick")
+
     def anim_ende():
         # Nach dem Ein-/Ausblenden der Seitenleiste bewegt sich nichts mehr: sobald die Leiste ihre Endbreite hat, dürfen
         # Leiste, Trennlinie, Inhalt und Toolbar-Knöpfe sich nicht mehr verschieben (Sprünge am Animationsende, bisher in

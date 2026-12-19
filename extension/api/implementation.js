@@ -16953,8 +16953,14 @@ class CardEnhancer {
     // nur das statt der ganzen Auswertung: die lief über alle Termine im
     // Kalender (Mehrwochen mit den Puffer-Wochen rund 800) und kostete rund
     // 8 ms je Bild; mit dem teureren Layout der Mehrwochen-Ansicht (5 statt
-    // 1,6 ms) ruckelte dort das Ziehen der Trennlinie
+    // 1,6 ms) ruckelte dort das Ziehen der Trennlinie.
+    // Erst alle Stücke messen, dann alle schreiben: im Wechsel rechnete jedes
+    // Messen nach dem Schreiben des vorigen Stücks das ganze Fenster neu (rund
+    // 20 Neuberechnungen je Lauf, beim Ein-/Ausblenden der Seitenleiste in
+    // jedem Bild). --mc-span-x wirkt nur als Texteinzug und verschiebt die
+    // gemessenen Kästen nicht, die Messwerte bleiben also gültig
     const indentSpans = joined => {
+      const found = [];
       for (const el of joined) {
         let dx = null;
         try {
@@ -16971,9 +16977,14 @@ class CardEnhancer {
           }
         } catch {} // gewollt: ohne Layout (verdeckte Ansicht) bleibt der letzte Einzug
         if (dx !== null) {
-          if (el.style.getPropertyValue("--mc-span-x") != `${dx}px`) {
-            el.style.setProperty("--mc-span-x", `${dx}px`);
-          }
+          found.push([el, dx]);
+        }
+      }
+      for (const [el, dx] of found) {
+        if (el.style.getPropertyValue("--mc-span-x") != `${dx}px`) {
+          el.style.setProperty("--mc-span-x", `${dx}px`);
+        }
+        if (!el.hasAttribute("data-mc-span")) {
           el.setAttribute("data-mc-span", "");
         }
       }
@@ -17007,11 +17018,9 @@ class CardEnhancer {
           continue;
         }
         root.__mcEmoji = true;
-        // pending: Lauf geplant; full: ganze Auswertung nötig (sonst nur der Einzug)
-        let pending = false;
+        // full: ganze Auswertung nötig (sonst nur der Einzug)
         let full = true;
         const run = () => {
-          pending = false;
           // Zahl der Läufe je Art (für die Prüfung)
           root.__mcSpanRuns ||= { full: 0, indent: 0 };
           root.__mcSpanRuns[full || id != "view-box" ? "full" : "indent"]++;
@@ -17023,14 +17032,6 @@ class CardEnhancer {
             }
           } else {
             indentSpans(root.querySelectorAll("calendar-month-day-box-item[data-mc-join-l]"));
-          }
-        };
-        const later = all => {
-          full ||= all;
-          if (!pending) {
-            pending = true;
-            // Zeitgeber statt requestAnimationFrame: läuft auch, wenn das Fenster verdeckt ist
-            w.setTimeout(run, 16);
           }
         };
         // neue oder geänderte Termine: gleich im Beobachter, also noch vor dem nächsten Bild. Mit dem Zeitgeber zeichnete
@@ -17060,7 +17061,10 @@ class CardEnhancer {
               full = true;
               run();
             } else {
-              later(false);
+              // nur die Breite geändert (Seitenleiste ein-/ausblenden, Trennlinie, Fenster): Einzug gleich hier im
+              // Bild – das Layout ist an dieser Stelle schon gerechnet, Messen kostet nichts. Über den Zeitgeber lief
+              // er zwischen zwei Bildern mit einer eigenen Neuberechnung des Fensters und hinkte ein Bild nach
+              run();
             }
           });
           // auch die Ansichten selbst: beim Wechsel zu Monat/Mehrwochen bekommen sie erst dann eine Größe

@@ -52,7 +52,9 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   sie warten auf den Runnern des Nachtlaufs und verlängern seine CI-Runde. Mac und
   Windows laufen gleichzeitig, auch in der CI (zwei Runner `halo-mac` und `halo-win`;
   Maintainer 12.12. und 19.12.2026; Rückweg und Rückfallregel `tests/MAC-MINI.md`
-  Abschnitt 11).
+  Abschnitt 11). Auflage des designers (19.12.2026): Windows-Bilder aus gleichzeitigen Läufen zählen nicht für
+  Abnahmen, bis ein Lauf nur mit Windows auf demselben Stand alle 16 Bilder gegen die gleichzeitige Runde bestanden hat
+  (nur Uhrzeit- und Zustandstexte dürfen abweichen, nicht Anordnung, Farbe, Maß); zeigt der Vergleich mehr: Rückweg.
 - Mindestversion (`strict_min_version`) ist die aktuelle ESR (153). Ältere
   Versionen bekommen keine Updates mehr; vor dem Anheben auf eine neue ESR
   einen Volltest mit ihr (`--tb`, Thunderbird ESR aus download.mozilla.org).

@@ -19841,10 +19841,46 @@ def run_checks(m, version, profile, results):
           const out = { menu, alarms: it ? it.getAlarms().map(a => a.offset?.icalString) : null };
           if (it) try { await testCalendar().deleteItem(it); } catch {}
           return out;''' % ADDON_ID)
+        # Häkchen beim gewählten Eintrag wie im Menü von Apple Kalender (Abnahme designer 19.12.): aufgeklappt mit
+        # „30 minutes before“ trägt genau diese Zeile ein sichtbares Häkchen vor dem Text, keine andere
+        open_js = r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          await toCalendar();
+          enh.openQuickCreate(w, "event");
+          const qp = await till(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, 4000);
+          if (!qp) return { open: false, visibility: d.visibilityState };
+          await ruhig(300);
+          const f = qp.__mc; if (!vis(f.alert)) { f.summary.click(); await ruhig(600); }
+          f.alert.value = "PT30M";
+          d.notifyUserGestureActivation(); try { f.alert.showPicker(); } catch {}
+          const sd = await till(() => d.getElementById("ContentSelectDropdown")?.menupopup, 4000);
+          if (sd && await isOpen(sd)) return { open: true };
+          const r = f.alert.getBoundingClientRect(); return { open: true, click: [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)] };""" % ADDON_ID
+        measure_js = r"""
+          const qp = d.getElementById("mcQuickPanel"), sd = d.getElementById("ContentSelectDropdown")?.menupopup;
+          try {
+            if (!sd || !await isOpen(sd)) return null;
+            await ruhig(300);
+            return [...sd.children].filter(x => x.localName == "menuitem" && vis(x)).map(x => {
+              const b = csOf(x, "::before"), lab = x.querySelector(".menu-text, label") || x, r = x.getBoundingClientRect(), lr = lab.getBoundingClientRect();
+              const shown = b.content != "none" && b.content != "normal" && b.content != '""' && b.display != "none" && b.visibility != "hidden";
+              return { label: x.label, selected: x.getAttribute("selected"), content: b.content, check: shown, w: parseFloat(b.width) || 0,
+                       color: b.color, inRow: shown ? Math.round(lr.left - r.left) : null };
+            });
+          } finally { if (sd) await shutPop(sd); await shutPop(qp); }"""
+        op = m.js(CAL_CHECK_JS + open_js)
+        if op.get("click"):
+            x, y = op["click"]
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+        rows = m.js(CAL_CHECK_JS + measure_js) if op.get("open") else None
+        res["rows"], res["open"] = rows, op
+        marked = [r["label"] for r in (rows or []) if r["check"]]
         ok = (res.get("menu") == ["", "PT0M", "PT5M", "PT10M", "PT15M", "PT30M", "PT1H", "PT2H", "P1D", "P2D", "—", "CUSTOM"]
-              and res.get("alarms") == ["-PT2H"])
+              and res.get("alarms") == ["-PT2H"]
+              and marked == ["30 minutes before"] and all(r["w"] > 0 for r in rows if r["check"]))
         return ok, f"{res}"
-    check("Schnellfenster: Erinnerungs-Menü None bis 2 days before, Trennlinie, Custom…; 2 hours before kommt an", quick_alert_menu, results)
+    check("Schnellfenster: Erinnerungs-Menü None bis 2 days before, Trennlinie, Custom…, Häkchen beim gewählten Eintrag; 2 hours before kommt an", quick_alert_menu, results)
 
     def quick_text_fields():
         # Schnellfenster: Datum und Uhrzeit wie im Termin-Dialog als Text zum Eintippen (keine Eingabefelder des Systems):

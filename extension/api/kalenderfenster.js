@@ -226,14 +226,20 @@ class EnhancerKalender {
         const label = select.selectedOptions[0]?.textContent || "";
         return select == f.alert ? `${tr("Alert")}: ${label}` : label;
       }
-      // „Custom…“ bei Wiederholung und Erinnerung: Thunderbirds eigene Dialoge
-      // (wie im großen Fenster); Abbrechen lässt die vorige Auswahl stehen
+      // „Custom…“ bei der Wiederholung: Thunderbirds eigener Dialog (wie im
+      // großen Fenster), bei der Erinnerung das eigene Popover unten;
+      // Abbrechen lässt die vorige Auswahl stehen
       const customOption = select => select.querySelector('option[value="CUSTOM"]');
       const resetCustom = () => {
         panel.__mcRecurrence = null;
         panel.__mcAlarms = null;
+        panel.__mcAlertSpec = null;
         customOption(f.repeat).textContent = tr("Custom…");
         customOption(f.alert).textContent = tr("Custom…");
+        // (beim Öffnen: Abbrechen holt sonst die Wahl vom vorigen Mal zurück)
+        lastChoice.set(f.repeat, f.repeat.value);
+        lastChoice.set(f.alert, f.alert.value);
+        panel.__mcAlertCustomParts?.panel.hidePopup();
       };
       panel.__mcResetCustom = resetCustom;
       const modal = (url, args) => {
@@ -248,6 +254,12 @@ class EnhancerKalender {
       const lastChoice = new WeakMap([[f.repeat, ""], [f.alert, ""]]);
       for (const input of [f.repeat, f.alert]) {
         input.addEventListener("change", () => {
+          // Erinnerung „Custom…“: eigenes kleines Popover an der Zeile (unten);
+          // OK bzw. Abbrechen setzen die Auswahl dort
+          if (input == f.alert && input.value == "CUSTOM") {
+            w.setTimeout(() => panel.__mcAlertCustom?.(), 0);
+            return;
+          }
           if (input.value == "CUSTOM") {
             const draft = buildItem({ plain: true }).item;
             let ok = false;
@@ -268,24 +280,6 @@ class EnhancerKalender {
                 const text = recurrenceRule2String(panel.__mcRecurrence, draft.startDate, draft.endDate, draft.startDate.isDate) || "";
                 customOption(f.repeat).textContent = text.split("\n")[0].replace(/[.,;:]\s*$/, "").trim() || tr("Custom…");
               }
-            } else {
-              modal("chrome://calendar/content/calendar-event-dialog-reminder.xhtml", {
-                reminders: panel.__mcAlarms || [],
-                item: draft,
-                timezone: cal.dtz.defaultTimezone,
-                calendar: selectedCalendar(),
-                onOk: reminders => {
-                  panel.__mcAlarms = reminders;
-                  ok = reminders.length > 0;
-                },
-                onCancel() {},
-              });
-              if (ok) {
-                const alarms = panel.__mcAlarms;
-                customOption(f.alert).textContent = alarms.length == 1
-                  ? alarms[0].toString(draft)
-                  : tr("{n} alerts", { n: alarms.length });
-              }
             }
             if (!ok) {
               input.value = lastChoice.get(input);
@@ -294,6 +288,220 @@ class EnhancerKalender {
           lastChoice.set(input, input.value);
           updateSummary();
         });
+      }
+      // Erinnerung „Custom…“ wie in Apple Kalender (Board RSn_4, Soll 2 bis 5),
+      // ohne dessen oberste Auswahl „Message with sound“: kleines Popover mit
+      // Pfeil an der Zeile „Alert“, Zahl und Einheit (Menü wie die übrigen
+      // Auswahllisten, mit Trennlinie vor „on date“); „on date“ ersetzt die
+      // Zahl durch Datum (mit dem kleinen Monatskalender der Datumsfelder) und
+      // Uhrzeit. OK übernimmt, die Zeile zeigt die Erinnerung kurz („20 minutes
+      // before“); ein Wert aus dem Menü (z. B. 15 minutes before) wählt dort
+      // diesen Eintrag. Cancel, Escape oder Klick daneben lassen die vorige Wahl
+      const UNIT_WORD = { M: "minute", H: "hour", D: "day" };
+      const ac = {};
+      ac.num = el("input", { class: "mc-qa-num", type: "text", inputmode: "numeric", maxlength: "3", "aria-label": tr("Number") });
+      ac.unit = el("select", { class: "mc-qa-unit" }, ...options([
+        ["AT", tr("At time of event")],
+        ["M-", tr("minutes before")], ["H-", tr("hours before")], ["D-", tr("days before")],
+        ["M+", tr("minutes after")], ["H+", tr("hours after")], ["D+", tr("days after")],
+      ]), el("hr"), ...options([["DATE", tr("on date")]]));
+      let absAt = null;
+      const dateEdit = inlineDateEdit(w, {
+        get: () => (absAt ? new Date(absAt) : null),
+        set: t => {
+          absAt = new Date(t.getFullYear(), t.getMonth(), t.getDate(), absAt.getHours(), absAt.getMinutes());
+          dateEdit.render();
+        },
+        off: () => false,
+      });
+      const timeEdit = timeSegEdit(w, {
+        get: () => (absAt ? [absAt.getHours(), absAt.getMinutes()] : null),
+        set: ([h, m]) => (absAt = new Date(absAt.getFullYear(), absAt.getMonth(), absAt.getDate(), h, m)),
+        off: () => false,
+      });
+      ac.cancel = el("button", { type: "button", class: "mc-qc-btn" }, tr("Cancel"));
+      ac.ok = el("button", { type: "button", class: "mc-qc-btn mc-qc-primary" }, tr("OK"));
+      ac.root = el("div", { class: "mc-qa" },
+        el("div", { class: "mc-qa-line mc-qc-ctrl" }, ac.num, ac.unit, dateEdit.box, timeEdit.box),
+        el("div", { class: "mc-qa-footer" }, ac.cancel, ac.ok));
+      const acPanel = d.createXULElement("panel");
+      acPanel.id = "mcAlertCustom";
+      acPanel.setAttribute("type", "arrow");
+      acPanel.setAttribute("noautofocus", "true");
+      acPanel.append(ac.root);
+      // (im Schnellfenster als dessen Kind: Klicks darin schließen es nicht)
+      panel.append(acPanel);
+      const acMini = miniMonthPopover(w, dateEdit, {
+        get: () => (absAt ? new Date(absAt) : null),
+        set: t => (absAt = new Date(t.getFullYear(), t.getMonth(), t.getDate(), absAt.getHours(), absAt.getMinutes())),
+        off: () => false,
+      }, acPanel);
+      ac.panel = acPanel;
+      ac.mini = acMini.panel;
+      panel.__mcAlertCustomParts = ac;
+      const kind = () => (ac.unit.value == "AT" ? "at" : ac.unit.value == "DATE" ? "date" : "rel");
+      const count = () => (/^\d{1,3}$/.test(ac.num.value.trim()) ? Number(ac.num.value.trim()) : 0);
+      const syncKind = () => {
+        ac.root.dataset.kind = kind();
+        ac.ok.disabled = kind() == "rel" && count() < 1;
+      };
+      ac.unit.addEventListener("change", () => {
+        if (kind() == "rel" && count() < 1) {
+          ac.num.value = "15";
+        }
+        syncKind();
+        dateEdit.render();
+        timeEdit.render();
+      });
+      // nur Ziffern; ↑/↓ zählen wie bei Datum und Uhrzeit
+      ac.num.addEventListener("input", () => {
+        const v = ac.num.value.replace(/\D/g, "").slice(0, 3);
+        if (v != ac.num.value) {
+          ac.num.value = v;
+        }
+        syncKind();
+      });
+      ac.num.addEventListener("keydown", event => {
+        if (event.key == "ArrowUp" || event.key == "ArrowDown") {
+          ac.num.value = String(Math.min(999, Math.max(1, count() + (event.key == "ArrowUp" ? 1 : -1))));
+          ac.num.select();
+          syncKind();
+          event.preventDefault();
+        }
+      });
+      // Auswahl → Erinnerung; die Werte des Menüs der Zeile als solche
+      const specOf = () => {
+        dateEdit.commit();
+        const k = kind();
+        if (k == "date") {
+          return { kind: k, at: new Date(absAt) };
+        }
+        return k == "at" ? { kind: k } : { kind: k, n: count(), unit: ac.unit.value[0], before: ac.unit.value[1] == "-" };
+      };
+      const presetOf = spec => {
+        if (spec.kind == "at") {
+          return "PT0M";
+        }
+        if (spec.kind != "rel" || !spec.before) {
+          return null;
+        }
+        const iso = spec.unit == "D" ? `P${spec.n}D` : `PT${spec.n}${spec.unit}`;
+        return customOption(f.alert).parentNode.querySelector(`option[value="${iso}"]`) ? iso : null;
+      };
+      const shortForm = spec => {
+        if (spec.kind == "at") {
+          return tr("At time of event");
+        }
+        if (spec.kind == "date") {
+          return `${fmtDate.format(spec.at)} ${fmtTime.format(spec.at)}`;
+        }
+        const dir = spec.before ? "before" : "after", word = UNIT_WORD[spec.unit];
+        return spec.n == 1 ? tr(`1 ${word} ${dir}`) : tr(`{n} ${word}s ${dir}`, { n: spec.n });
+      };
+      const alarmOf = spec => {
+        const alarm = new CalAlarm();
+        alarm.action = "DISPLAY";
+        if (spec.kind == "date") {
+          alarm.related = Ci.calIAlarm.ALARM_RELATED_ABSOLUTE;
+          alarm.alarmDate = toCal(spec.at, false).getInTimezone(cal.dtz.UTC);
+        } else {
+          alarm.related = state.mode == "task" ? Ci.calIAlarm.ALARM_RELATED_END : Ci.calIAlarm.ALARM_RELATED_START;
+          const offset = cal.createDuration(spec.kind == "at" ? "PT0M" : spec.unit == "D" ? `P${spec.n}D` : `PT${spec.n}${spec.unit}`);
+          offset.isNegative = spec.kind == "rel" && spec.before;
+          alarm.offset = offset;
+        }
+        return alarm;
+      };
+      // Vorbelegung: die zuletzt eigene Erinnerung, sonst der Wert der Zeile, sonst 15 minutes before
+      const fill = () => {
+        const spec = panel.__mcAlertSpec;
+        const prev = lastChoice.get(f.alert);
+        const m = /^P(?:T(\d+)([MH])|(\d+)D)$/.exec(prev || "");
+        ac.num.value = "15";
+        ac.unit.value = "M-";
+        if (spec?.kind == "rel") {
+          ac.num.value = String(spec.n);
+          ac.unit.value = spec.unit + (spec.before ? "-" : "+");
+        } else if (spec?.kind) {
+          ac.unit.value = spec.kind == "at" ? "AT" : "DATE";
+        } else if (prev == "PT0M") {
+          ac.unit.value = "AT";
+        } else if (m) {
+          ac.num.value = m[1] || m[3];
+          ac.unit.value = `${m[2] || "D"}-`;
+        }
+        const start = state.mode == "task" ? parse(f.dueDate.value, f.dueTime.value) : when(f.startDate, f.startTime);
+        absAt = spec?.kind == "date" ? new Date(spec.at) : start || new Date();
+        absAt.setSeconds(0, 0);
+        dateEdit.render();
+        timeEdit.render();
+        syncKind();
+      };
+      let acDone = false;
+      const openAlertCustom = () => {
+        if (panel.state != "open" || acPanel.state == "open" || acPanel.state == "showing") {
+          return;
+        }
+        acDone = false;
+        fill();
+        // Pfeil auf die Zeile „Alert“ (dafür die Zeilen aufgeklappt), das Popover
+        // darunter bzw. darüber, wo kein Platz ist
+        root.toggleAttribute("data-expanded", true);
+        acPanel.openPopup(f.alert, "after_start", 0, 0, false, false);
+      };
+      panel.__mcAlertCustom = openAlertCustom;
+      const okAlertCustom = () => {
+        if (ac.ok.disabled) {
+          return;
+        }
+        const spec = specOf();
+        const preset = presetOf(spec);
+        resetAlertCustom();
+        if (preset) {
+          f.alert.value = preset;
+        } else {
+          panel.__mcAlertSpec = spec;
+          panel.__mcAlarms = [alarmOf(spec)];
+          customOption(f.alert).textContent = shortForm(spec);
+          f.alert.value = "CUSTOM";
+        }
+        lastChoice.set(f.alert, f.alert.value);
+        acDone = true;
+        acPanel.hidePopup();
+        updateSummary();
+      };
+      function resetAlertCustom() {
+        panel.__mcAlertSpec = null;
+        panel.__mcAlarms = null;
+        customOption(f.alert).textContent = tr("Custom…");
+      }
+      ac.ok.addEventListener("click", okAlertCustom);
+      ac.cancel.addEventListener("click", () => acPanel.hidePopup());
+      ac.root.addEventListener("keydown", event => {
+        if (event.key == "Enter" && !event.defaultPrevented && event.target != ac.cancel) {
+          event.preventDefault();
+          okAlertCustom();
+        }
+      });
+      acPanel.addEventListener("popupshown", event => {
+        if (event.target == acPanel && kind() == "rel") {
+          ac.num.focus();
+          ac.num.select();
+        }
+      });
+      acPanel.addEventListener("popuphidden", event => {
+        if (event.target != acPanel) {
+          return;
+        }
+        acMini.panel.hidePopup();
+        if (!acDone) {
+          f.alert.value = lastChoice.get(f.alert);
+          updateSummary();
+        }
+      });
+      // Ereignisse nicht an das Schnellfenster weitergeben (dessen popuphidden räumt sonst auf)
+      for (const type of ["popupshowing", "popupshown", "popuphiding", "popuphidden"]) {
+        acPanel.addEventListener(type, event => event.stopPropagation());
       }
       const setMode = m => {
         state.mode = m;

@@ -19875,8 +19875,8 @@ def run_checks(m, version, profile, results):
     check("Schnellfenster: natürliche Eingabe („morgen 12:30 für 90 min“, „morgen für 2h“ nicht ganztägig)", natural, results)
 
     def quick_custom():
-        # „Custom…“ bei Wiederholung und Erinnerung öffnet Thunderbirds Dialoge (hier nachgestellt: sie würden das Skript
-        # blockieren); die Regel bzw. die Erinnerungen kommen im Termin an, der Text steht in der Auswahl; Abbrechen lässt die
+        # „Custom…“ bei der Wiederholung öffnet Thunderbirds Dialog (hier nachgestellt: er würde das Skript blockieren), bei der
+        # Erinnerung das eigene Popover (Board RSn_4, Soll 2); die Regel bzw. die Erinnerung kommen im Termin an, der Text steht in der Auswahl; Abbrechen lässt die
         # vorige Auswahl stehen
         res = m.js('''
           const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
@@ -19900,10 +19900,6 @@ def run_checks(m, version, profile, results):
             if (url.includes("recurrence")) {
               const info = new CalRecurrenceInfo(args.calendarEvent), r = cal.createRecurrenceRule();
               r.type = "WEEKLY"; r.interval = 2; info.appendRecurrenceItem(r); args.onOk(info);
-            } else {
-              const mk = v => { const a = new CalAlarm(); a.related = Ci.calIAlarm.ALARM_RELATED_START; const o = cal.createDuration(v); o.isNegative = true;
-                                a.offset = o; a.action = "DISPLAY"; return a; };
-              args.onOk([mk("PT10M"), mk("P1D")]);
             }
             return null;
           };
@@ -19914,6 +19910,12 @@ def run_checks(m, version, profile, results):
             out.cancelled = f.repeat.value;
             cancel = false;
             pick(f.repeat, "CUSTOM"); pick(f.alert, "CUSTOM");
+            // Erinnerung: eigenes Popover statt Thunderbirds Dialog (3 days before ist sofort fällig wie früher „1 Tag vorher“)
+            const ac = p.__mcAlertCustomParts;
+            out.popover = !!(await until(() => ac.panel.state == "open", 3000));
+            ac.num.value = "3"; ac.num.dispatchEvent(new w.Event("input", { bubbles: true }));
+            ac.unit.value = "D-"; ac.unit.dispatchEvent(new w.Event("change", { bubbles: true }));
+            ac.ok.click(); await until(() => ac.panel.state == "closed", 3000);
             out.labels = [f.repeat.selectedOptions[0]?.textContent, f.alert.selectedOptions[0]?.textContent];
             out.summary = f.line2.textContent;
             p.querySelector(".mc-qc-primary").click(); for (let i = 0; i < 40 && !(await items("Halo Eigene Regel")).length; i++) await wait(100); await ruhig(1200);
@@ -19921,7 +19923,7 @@ def run_checks(m, version, profile, results):
           out.calls = calls;
           const it = (await items("Halo Eigene Regel"))[0];
           const rule = it?.recurrenceInfo?.getRecurrenceItems()[0];
-          out.item = it ? { type: rule?.type, interval: rule?.interval, alarms: it.getAlarms().length } : null;
+          out.item = it ? { type: rule?.type, interval: rule?.interval, alarms: it.getAlarms().map(a => a.offset?.icalString) } : null;
           // neu geöffnet: wieder „Custom…“ ohne Regel
           li.querySelector("button").click(); await ruhig(900);
           out.reset = [f.repeat.value, f.repeat.querySelector('option[value="CUSTOM"]').textContent];
@@ -19935,12 +19937,161 @@ def run_checks(m, version, profile, results):
           return out;
           } finally { AA.alerts = null; }''')
         it = res.get("item") or {}
-        ok = (res.get("cancelled") == "WEEKLY" and it.get("type") == "WEEKLY" and it.get("interval") == 2 and it.get("alarms") == 2
-              and res["labels"][1] == "2 alerts" and res["labels"][0] not in ("Custom…", "", None) and "\n" not in res["labels"][0] and "2" in res["labels"][0]
-              and res.get("calls", [])[:3] == ["calendar-event-dialog-recurrence.xhtml"] * 2 + ["calendar-event-dialog-reminder.xhtml"]
+        ok = (res.get("cancelled") == "WEEKLY" and it.get("type") == "WEEKLY" and it.get("interval") == 2 and it.get("alarms") == ["-P3D"]
+              and res.get("popover") and res["labels"][1] == "3 days before"
+              and res["labels"][0] not in ("Custom…", "", None) and "\n" not in res["labels"][0] and "2" in res["labels"][0]
+              and res.get("calls", []) == ["calendar-event-dialog-recurrence.xhtml"] * 2
               and res.get("reset") == ["", "Custom…"] and res.get("left") == 0)
         return ok, f"{res}"
-    check("Schnellfenster: „Custom…“ bei Wiederholung und Erinnerung über Thunderbirds Dialoge, Regel und Erinnerungen kommen im Termin an", quick_custom, results)
+    check("Schnellfenster: „Custom…“ bei Wiederholung über Thunderbirds Dialog, bei Erinnerung über das eigene Popover; Regel und Erinnerung kommen im Termin an", quick_custom, results)
+
+    def quick_alert_custom():
+        # Erinnerung „Custom…“ wie in Apple Kalender (Board RSn_4, Soll 2 bis 5): kleines Popover mit Pfeil an der Zeile
+        # „Alert“ statt Thunderbirds Erinnerungsdialog, ohne Auswahl „Message with sound“; Zahl und Einheit (Menü mit
+        # Trennlinie vor „on date“), Cancel als Textknopf, OK als Hauptknopf; „on date“ ersetzt die Zahl durch Datum und
+        # Uhrzeit, Klick aufs Datum öffnet den kleinen Monatskalender der Datumsfelder; nach OK steht die Erinnerung kurz in
+        # der Zeile, ein Wert des Menüs wählt dessen Eintrag, Cancel lässt die vorige Wahl; „on date“ kommt als feste Zeit an.
+        # Mit HALO_SHOTS (nur Mac) Bildschirmfotos der Zustände für die Abnahme
+        shots = os.environ.get("HALO_SHOTS", "") if sys.platform == "darwin" else ""
+        res = m.js(r"""
+          const SHOTS = %s, DARK = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+          const bild = async (name, els) => {
+            if (!SHOTS) return;
+            await ruhig(400);
+            const rs = els.filter(e => e && e.getClientRects().length).map(e => { const r = e.getBoundingClientRect(), o = e.ownerDocument.defaultView;
+              return [o.mozInnerScreenX + r.left, o.mozInnerScreenY + r.top, o.mozInnerScreenX + r.right, o.mozInnerScreenY + r.bottom]; });
+            const x0 = Math.min(...rs.map(r => r[0])) - 24, y0 = Math.min(...rs.map(r => r[1])) - 24;
+            const x1 = Math.max(...rs.map(r => r[2])) + 24, y1 = Math.max(...rs.map(r => r[3])) + 24;
+            const path = `${SHOTS}/schnellfenster-erinnerung-${name}-${DARK ? "dunkel" : "hell"}.png`;
+            try { await Subprocess.call({ command: "/usr/sbin/screencapture", arguments: ["-x", "-R", [x0, y0, x1 - x0, y1 - y0].map(Math.round).join(","), path] })
+                    .then(pr => pr.wait()); } catch (e) { return; }
+            (out.bilder ||= []).push(path);
+          };
+          const vis = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0;
+          const out = {};
+          await toCalendar();
+          const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width);
+          li.querySelector("button").click(); await ruhig(900);
+          const p = d.getElementById("mcQuickPanel"), f = p.__mc, ac = p.__mcAlertCustomParts;
+          const sel = p.querySelector(".mc-qc-calsel"); sel.value = testCalendar().id; sel.dispatchEvent(new w.Event("change"));
+          f.title.value = "Halo Eigene Erinnerung";
+          f.summary.click(); await ruhig(500);
+          const pick = (s, v) => { s.value = v; s.dispatchEvent(new w.Event("change", { bubbles: true })); };
+          const openCustom = async () => { pick(f.alert, "CUSTOM"); return !!(await until(() => ac.panel.state == "open", 3000)); };
+          const typeNum = v => { ac.num.value = v; ac.num.dispatchEvent(new w.Event("input", { bubbles: true })); };
+          const label = () => f.alert.selectedOptions[0]?.textContent;
+          const close = async () => until(() => ac.panel.state == "closed", 3000);
+          try {
+            // Menü der Zeile (Soll 1) für das Bild aufklappen
+            if (SHOTS) {
+              f.alert.value = "PT30M"; d.notifyUserGestureActivation(); try { f.alert.showPicker(); } catch {}
+              const sd = await until(() => { const x = d.getElementById("ContentSelectDropdown")?.menupopup; return x?.state == "open" && x; }, 3000);
+              if (sd) { await bild("menue", [p, sd]); sd.hidePopup(); await ruhig(300); }
+            }
+            pick(f.alert, "PT30M");
+            out.opened = await openCustom(); await ruhig(400);
+            const pr = ac.panel.getBoundingClientRect(), ar = f.alert.closest(".mc-qc-row").getBoundingClientRect();
+            out.popover = { type: ac.panel.getAttribute("type"), anchor: ac.panel.anchorNode == f.alert, inQuick: p.contains(ac.panel),
+                            touches: Math.round(pr.top - ar.bottom) >= -2 && Math.round(pr.top - ar.bottom) <= 24 || Math.round(ar.top - pr.bottom) >= -2 && Math.round(ar.top - pr.bottom) <= 24,
+                            radius: w.getComputedStyle(ac.panel).getPropertyValue("--panel-border-radius").trim(),
+                            quickRadius: w.getComputedStyle(p).getPropertyValue("--panel-border-radius").trim(),
+                            bg: w.getComputedStyle(ac.panel).getPropertyValue("--panel-background-color").trim(),
+                            quickBg: w.getComputedStyle(p).getPropertyValue("--panel-background-color").trim() };
+            out.units = [...ac.unit.children].map(o => o.localName == "hr" ? "—" : o.value);
+            out.unitLabels = [...ac.unit.options].map(o => o.textContent);
+            out.selects = ac.root.querySelectorAll("select").length;
+            out.sound = /sound|message/i.test(ac.root.textContent);
+            out.prefill = [ac.num.value, ac.unit.value];
+            out.relVis = [vis(ac.num), vis(ac.unit), vis(ac.root.querySelector(".mc-date-edit")), vis(ac.root.querySelector(".mc-time-edit"))];
+            const cs = e => w.getComputedStyle(e), hh = e => Math.round(e.getBoundingClientRect().height);
+            const acc = (() => { const e = d.createElement("div"); e.style.color = "AccentColor"; ac.root.append(e); const c = cs(e).color; e.remove(); return c; })();
+            out.buttons = { cancel: ac.cancel.textContent, ok: ac.ok.textContent, okBg: cs(ac.ok).backgroundColor, accent: acc,
+                            cancelBg: cs(ac.cancel).backgroundColor, cancelImg: cs(ac.cancel).backgroundImage, okImg: cs(ac.ok).backgroundImage,
+                            hOk: hh(ac.ok), hCancel: hh(ac.cancel), wOk: Math.round(ac.ok.getBoundingClientRect().width),
+                            wCancel: Math.round(ac.cancel.getBoundingClientRect().width), hNum: hh(ac.num), hUnit: hh(ac.unit),
+                            numRadius: cs(ac.num).borderTopLeftRadius, numBorder: cs(ac.num).borderTopWidth };
+            await bild("custom", [p, ac.panel]);
+            // Einheiten-Menü (Soll 3) aufgeklappt für das Bild
+            if (SHOTS) {
+              d.notifyUserGestureActivation(); try { ac.unit.showPicker(); } catch {}
+              const sd = await until(() => { const x = d.getElementById("ContentSelectDropdown")?.menupopup; return x?.state == "open" && x; }, 3000);
+              if (sd) { await bild("einheiten", [p, ac.panel, sd]); sd.hidePopup(); await ruhig(300); }
+            }
+            // leere Zahl: OK gesperrt
+            typeNum(""); out.emptyDisabled = ac.ok.disabled;
+            // Kurzform nach OK
+            typeNum("20"); out.okEnabled = !ac.ok.disabled; ac.ok.click(); await close();
+            out.short20 = [f.alert.value, label(), f.line2.textContent];
+            await openCustom(); out.refill = [ac.num.value, ac.unit.value];
+            typeNum("1"); pick(ac.unit, "H+"); ac.ok.click(); await close();
+            out.short1h = [f.alert.value, label()];
+            // Wert des Menüs: dessen Eintrag
+            await openCustom(); typeNum("15"); pick(ac.unit, "M-"); ac.ok.click(); await close();
+            out.preset = [f.alert.value, f.alert.querySelector('option[value="CUSTOM"]').textContent];
+            // Cancel: vorige Wahl bleibt
+            await openCustom(); typeNum("45"); ac.cancel.click(); await close();
+            out.cancelled = f.alert.value;
+            // „on date“: Zahl weg, Datum und Uhrzeit da, Auswahl davor; Klick aufs Datum öffnet den Monatskalender
+            await openCustom(); pick(ac.unit, "DATE"); await ruhig(300);
+            const de = ac.root.querySelector(".mc-date-edit"), te = ac.root.querySelector(".mc-time-edit");
+            out.dateVis = [vis(ac.num), vis(ac.unit), vis(de), vis(te)];
+            out.dateOrder = vis(de) && ac.unit.getBoundingClientRect().right <= de.getBoundingClientRect().left + 1 && de.getBoundingClientRect().right <= te.getBoundingClientRect().left + 1;
+            // (Klick im Popover: das Ereignis direkt am Datum, die Koordinaten des Hauptfensters treffen kein Popup)
+            const seg = de.querySelector(".mc-date-seg") || de, dr = seg.getBoundingClientRect();
+            seg.dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: dr.left + 2, clientY: dr.top + dr.height / 2 }));
+            seg.dispatchEvent(new w.MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: dr.left + 2, clientY: dr.top + dr.height / 2 }));
+            const mini = await until(() => ac.mini.state == "open" && ac.mini, 3000);
+            out.mini = { open: !!mini, cls: ac.mini.className, inPopover: ac.panel.contains(ac.mini) };
+            const start = new Date(f.startDate.value + "T" + f.startTime.value), next = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+            await bild("datum", [p, ac.panel, ac.mini]);
+            if (mini) {
+              const want = [next.getFullYear(), next.getMonth(), next.getDate()].join("-");
+              const cell = ac.mini.querySelector(`.mc-mini-day[data-date="${want}"]`);
+              cell?.click(); await until(() => ac.mini.state == "closed", 2000);
+            }
+            ac.ok.click(); await close();
+            out.dateShort = [f.alert.value, label()];
+            const at = new Date(next.getFullYear(), next.getMonth(), next.getDate(), start.getHours(), start.getMinutes());
+            out.wantAt = at.getTime();
+            await bild("zeile", [p]);
+            p.querySelector(".mc-qc-primary").click();
+            for (let i = 0; i < 40 && !(await items("Halo Eigene Erinnerung")).length; i++) await wait(100);
+            await ruhig(600);
+            const it = (await items("Halo Eigene Erinnerung"))[0], al = it?.getAlarms()[0];
+            out.alarm = al ? { abs: al.related == Ci.calIAlarm.ALARM_RELATED_ABSOLUTE, at: al.alarmDate ? al.alarmDate.nativeTime / 1000 : null, n: it.getAlarms().length } : null;
+          } finally {
+            if (ac.panel.state == "open") ac.panel.hidePopup();
+            if (p.state == "open") p.hidePopup();
+            await ruhig(300);
+            for (const x of await items("Halo Eigene Erinnerung")) { try { await x.calendar.deleteItem(x); } catch {} }
+          }
+          return out;""" % json.dumps(shots))
+        for b in (res or {}).get("bilder", []) if isinstance(res, dict) else []:
+            print(f"Bild {b}", flush=True)
+        pop, btn = res.get("popover") or {}, res.get("buttons") or {}
+        ok = (res.get("opened") and pop.get("type") == "arrow" and pop.get("anchor") and pop.get("inQuick") and pop.get("touches")
+              and pop.get("radius") == pop.get("quickRadius") and pop.get("bg") == pop.get("quickBg")
+              and res.get("units") == ["AT", "M-", "H-", "D-", "M+", "H+", "D+", "—", "DATE"]
+              and res.get("unitLabels") == ["At time of event", "minutes before", "hours before", "days before", "minutes after",
+                                            "hours after", "days after", "on date"]
+              and res.get("selects") == 1 and not res.get("sound")
+              and res.get("prefill") == ["30", "M-"] and res.get("relVis") == [True, True, False, False]
+              and btn.get("cancel") == "Cancel" and btn.get("ok") == "OK" and btn.get("okBg") == btn.get("accent")
+              and btn.get("okImg") not in (None, "none") and btn.get("cancelBg") != btn.get("okBg")
+              and btn.get("hOk") == 28 and btn.get("hCancel") == 28 and abs((btn.get("wOk") or 0) - (btn.get("wCancel") or -9)) <= 1
+              and btn.get("hNum") == 26 and btn.get("hUnit") == 26 and btn.get("numRadius") == "6px" and btn.get("numBorder") not in ("0px", None)
+              and res.get("emptyDisabled") is True and res.get("okEnabled") is True
+              and (res.get("short20") or [None])[:2] == ["CUSTOM", "20 minutes before"] and "20 minutes before" in res["short20"][2]
+              and res.get("refill") == ["20", "M-"]
+              and res.get("short1h") == ["CUSTOM", "1 hour after"]
+              and res.get("preset") == ["PT15M", "Custom…"] and res.get("cancelled") == "PT15M"
+              and res.get("dateVis") == [False, True, True, True] and res.get("dateOrder")
+              and (res.get("mini") or {}).get("open") and res["mini"].get("cls") == "mc-date-panel" and res["mini"].get("inPopover")
+              and (res.get("dateShort") or [None])[0] == "CUSTOM" and res["dateShort"][1] not in ("Custom…", "", None)
+              and (res.get("alarm") or {}).get("abs") and res["alarm"].get("n") == 1 and res["alarm"].get("at") == res.get("wantAt"))
+        return ok, f"{res}"
+    check("Schnellfenster: Erinnerung „Custom…“ als Popover mit Pfeil an der Zeile, Zahl und Einheit, on date mit Monatskalender, Kurzform in der Zeile", quick_alert_custom, results)
 
     def natural_rules():
         # parseNatural direkt über das Experiment-Modul, „jetzt“ = Di 20.10.2026 15:00

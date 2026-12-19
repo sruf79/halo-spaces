@@ -14543,6 +14543,102 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-btn-disabled-text) !important;
 }
 
+/* Erinnerung „Custom…“ (#mcAlertCustom, Kind des Schnellfensters): Popover
+   wie das Schnellfenster (Fläche, Haarlinie, Radius 20) mit Pfeil an der
+   Zeile „Alert“. Zahl als Feld mit kleinem Radius und Haarlinie, Einheit als
+   Auswahlfeld in der Bauart der übrigen Auswahlfelder (graue Fläche,
+   Doppelpfeil); „on date“: Auswahl vorn, dahinter Datum und Uhrzeit als Text
+   zum Eintippen wie in den Zeilen. Cancel und OK gleich breit wie unten im
+   Schnellfenster, OK als Hauptknopf */
+#mcAlertCustom {
+  --panel-background-color: var(--mt-popover-bg) !important;
+  --panel-border-radius: var(--mt-popover-radius) !important;
+  --panel-padding: 0 !important;
+  --panel-border-color: var(--mt-popover-border) !important;
+  font-family: var(--mt-font) !important;
+}
+
+#mcAlertCustom::part(content) {
+  border-width: var(--mt-hairline) !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  min-width: 248px !important;
+  padding: 12px !important;
+  box-sizing: border-box !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  color: var(--mt-text) !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-line {
+  gap: 8px !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-num {
+  box-sizing: border-box !important;
+  flex: none !important;
+  width: 48px !important;
+  height: 26px !important;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  border: var(--mt-hairline) solid color-mix(in srgb, var(--mt-text) 18%, transparent) !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  font: inherit !important;
+  font-variant-numeric: tabular-nums !important;
+  text-align: end !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-num:focus {
+  border-color: var(--mt-accent) !important;
+  outline: none !important;
+  box-shadow: var(--mt-focus-ring, 0 0 0 3px color-mix(in srgb, var(--mt-accent) 22%, transparent)) !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-unit {
+  appearance: none !important;
+  box-sizing: border-box !important;
+  flex: 1 1 auto !important;
+  height: 26px !important;
+  margin: 0 !important;
+  padding-block: 0 !important;
+  padding-inline: 10px 29px !important;
+  border: none !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  background: var(--mt-control) url("resource://mailcards/icons/chevron-updown-14.svg") no-repeat right 7px center / 14px !important;
+  -moz-context-properties: stroke !important;
+  stroke: currentColor !important;
+  color: var(--mt-text) !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-unit:hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa[data-kind="date"] .mc-qa-unit {
+  flex: none !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa:not([data-kind="rel"]) .mc-qa-num,
+#mcQuickPanel #mcAlertCustom .mc-qa:not([data-kind="date"]) :is(.mc-date-edit, .mc-time-edit) {
+  display: none !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-footer {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 8px !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-footer > .mc-qc-btn {
+  width: 100% !important;
+  margin: 0 !important;
+}
+
 /* Einstellungen und Kontoeinstellungen unten links („Add-ons und Themes“):
    einzeilig wie die Kategorien darüber, bei schmaler Leiste mit „…“ */
 :is(#pref-category-box, #accountTreeBox) .sidebar-footer-label {

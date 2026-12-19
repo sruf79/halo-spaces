@@ -514,7 +514,8 @@ class EnhancerKalender {
         panel.__mcApplyNatural?.();
       };
       panel.__mcSetMode = setMode;
-      // Aufgabe statt Termin: kein vorläufiger Termin im Tag
+      // Aufgabe statt Termin: kein vorläufiger Termin im Tag (die Spitze am „+“
+      // bleibt, sie zeigt weiter auf den Knopf)
       for (const seg of [f.segEvent, f.segTask]) {
         seg.addEventListener("click", () => {
           if (state.mode == "task" && panel.__mcGhost) {
@@ -909,7 +910,7 @@ class EnhancerKalender {
     let day = now;
     try {
       const ts = w.TodayPane?.start;
-      if (anchor?.id == "todaypane-new-event-button" && ts) {
+      if ((anchor?.id == "todaypane-new-event-button" || anchor?.id == "mcTodayNew") && ts) {
         day = new Date(ts.year, ts.month, ts.day, now.getHours(), now.getMinutes());
       }
     } catch {} // gewollt: Beginn der Today-Pane nicht lesbar, es gilt heute
@@ -951,6 +952,8 @@ class EnhancerKalender {
     // selbst so weit nach links rücken, dass es ganz ins Fenster und auf den
     // Bildschirm passt (z. B. unter dem „+“ ganz rechts in der Today-Pane)
     const PANEL_W = 380;
+    // Mitte der Spitze mindestens so weit vom Rand: Rundung 20 + halbe Breite 12
+    const TIP_EDGE = 32;
     const screenRight = w.screen.availLeft + w.screen.availWidth;
     panel.__mcPlaced = null;
     // wie Apple Kalender: Doppelklick legt sofort sichtbar einen vorläufigen
@@ -1012,6 +1015,10 @@ class EnhancerKalender {
       panel.__mcBack = null;
     }
     panel.__mcReopen = false;
+    // Spitze nur, wo dieser Aufruf sie setzt (vorläufiger Termin, „+“)
+    panel.removeAttribute("mc-tip");
+    panel.style.removeProperty("--mc-tip-x");
+    panel.style.removeProperty("--mc-tip-y");
     if (preset?.at?.rect) {
       // neben dem angeklickten Tag wie in Apple Kalender: auf der Seite zur
       // Fenstermitte hin (Tag rechts → links daneben), senkrecht mittig zur
@@ -1050,8 +1057,9 @@ class EnhancerKalender {
           y: Math.round(bottom - top >= height ? fit(y, height, top, bottom) : fit(y, height, scrT + 8, scrT + w.screen.availHeight - 8)),
           side: toRight ? "right" : "left",
         };
-        // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt)
-        placed.tip = Math.round(Math.max(24, Math.min(height - 24, cell.top + cell.height / 2 - placed.y)));
+        // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt: die
+        // 24 px breite Spitze samt weichem Ansatz bleibt neben den runden Ecken)
+        placed.tip = Math.round(Math.max(TIP_EDGE, Math.min(height - TIP_EDGE, cell.top + cell.height / 2 - placed.y)));
         return placed;
       };
       // Höhe erst nach dem Öffnen bekannt: mit der Höhe vom letzten Mal öffnen
@@ -1135,11 +1143,24 @@ class EnhancerKalender {
       const x = Math.max(w.screen.availLeft + 8, Math.min(preset.at.x + 8, screenRight - PANEL_W - 8));
       panel.openPopupAtScreen(x, preset.at.y + 8, false);
     } else if (anchor) {
-      const r = anchor.getBoundingClientRect();
+      // am „+“ (Symbolleiste, Today-Pane): Fenster mittig über bzw. unter dem
+      // Knopf, am Fenster- und Bildschirmrand eingeschoben; die Spitze steht
+      // schon vor dem Öffnen genau über der Knopfmitte und wandert bei einer
+      // Randverschiebung um genau diese mit (nicht nach dem Öffnen gemessen:
+      // sonst sprang sie oder erschien erst nach dem Fenster)
+      const target = anchor.querySelector?.("button") || anchor;
+      const r = target.getBoundingClientRect();
       const below = r.top < w.innerHeight / 2;
+      const lo = Math.max(8, w.screen.availLeft - w.mozInnerScreenX + 8);
       const right = Math.min(w.innerWidth, screenRight - w.mozInnerScreenX) - 8;
-      const left = Math.max(8, Math.min(r.left + r.width / 2 - PANEL_W / 2, right - PANEL_W));
-      panel.openPopup(anchor, below ? "after_start" : "before_start", Math.round(left - r.left), below ? 4 : -4);
+      const mid = r.left + r.width / 2;
+      const left = Math.round(right - lo >= PANEL_W ? Math.max(lo, Math.min(mid - PANEL_W / 2, right - PANEL_W)) : lo);
+      // (Gecko rundet den Versatz zum Knopf auf ganze Pixel: die Spitze vom
+      // tatsächlichen linken Rand aus rechnen, nicht vom gewünschten)
+      const off = Math.round(left - r.left);
+      panel.setAttribute("mc-tip", below ? "top" : "bottom");
+      panel.style.setProperty("--mc-tip-x", `${Math.max(TIP_EDGE, Math.min(PANEL_W - TIP_EDGE, mid - Math.round(r.left + off)))}px`);
+      panel.openPopup(target, below ? "after_start" : "before_start", off, below ? 4 : -4);
     } else {
       panel.openPopup(null, "", Math.round(w.innerWidth / 2 - 190), 80, false, false);
     }

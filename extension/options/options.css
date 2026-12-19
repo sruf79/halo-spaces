@@ -415,7 +415,7 @@ button.accent {
 /* „Say Thanks“ öffnet darunter eine Sprechblase mit PayPal und Buy Me a
    Coffee (Entscheidung des Maintainers 24.11.2026, Variante A): Bauart wie
    die halo-Popover (Grund und Haarlinie wie --mt-popover-* in
-   userChrome.css, Radius 20 px, Schatten wie #mcNewPopup .mc-pop, im
+   userChrome.css, Radius 20 px, Schatten wie --mt-shadow-popup, im
    Dunkeln stärker), nur die zwei Kapseln (32 px, 10 px Abstand), Innenabstand
    14 px. Lage und Spitze setzt options.js. Die Blase liegt außerhalb der
    Karte (die schneidet mit overflow ab); unten wächst Platz für sie mit */

@@ -1135,9 +1135,9 @@ SURFACES = [
       note="Popup #ContentSelectDropdown – dasselbe erscheint für „Vorschauzeilen“ in den halo.spaces-Einstellungen"),
     S("kal-schnellfenster-kalender", "kalender", "popup", "Schnellfenster: Kalendermenü mit Farbpunkten",
       'const f = await quickPanel(); return await pop("mcQuickCalMenu", () => fire(f.calendar, "mousedown"));', cap="popup"),
-    S("kal-neu-popover", "kalender", "popup", "Today-Pane: „+“ → Neuer Termin / Neue Aufgabe",
+    S("kal-neu-popover", "kalender", "popup", "Today-Pane: „+“ → Schnellfenster mit Spitze nach unten",
       'await toMail(); if (!w.TodayPane.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand(); await wait(1000);'
-      ' return await pop("mcNewPopup", () => d.getElementById("mcTodayNew").click());', cap="popup"),
+      ' return await pop("mcQuickPanel", () => d.getElementById("mcTodayNew").click());', cap="popup"),
     S("kal-termin-dialog", "kalender", "fenster", "Neuer Termin (Dialog)",
       'await toCalendar(); w.switchCalendarView("week"); w.createEventWithDialog(testCalendar(), null, null, "Neuer Testtermin");', cap="window", win="calendar-event-dialog"),
     S("kal-termin-bearbeiten", "kalender", "fenster", "Termin bearbeiten (Ort, Beschreibung)",
@@ -1914,8 +1914,8 @@ BESONDERHEITEN = [
     "Menüleiste: unter macOS nativ (NSMenu) – weder gestaltbar noch aufnehmbar; Inhalt siehe Einträge `menueleiste-*`.",
     "Kontextmenüs sind in Thunderbird nicht nativ (`widget.macos.native-context-menus` = false) – sie laufen über "
     "`menupopup` und damit über das Menü-CSS von halo.spaces.",
-    "Popups/Panels sind eigene Fenster: Menüs liegen auf Fensterebene 101, Panels (z. B. `mcNewPopup`, "
-    "`mcQuickPanel`) als titellose Kindfenster auf Ebene 0 – `screencapture -l` liefert dort das Elternfenster mit, "
+    "Popups/Panels sind eigene Fenster: Menüs liegen auf Fensterebene 101, Panels (z. B. `mcQuickPanel`, "
+    "`mcAlertCustom`) als titellose Kindfenster auf Ebene 0 – `screencapture -l` liefert dort das Elternfenster mit, "
     "der Rundgang schneidet auf das Panel (plus 16 pt Rand) zu.",
     "Mailkopf: halo.spaces blendet die Symbolleiste im Mailkopf aus – „Mehr“-Menü, Kopf anpassen und deren "
     "Kontextmenü sind dadurch nicht erreichbar (Aktionen über Toolbar und Kontextmenü der Liste).",

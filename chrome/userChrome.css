@@ -21813,7 +21813,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 }
 
 /* ---------- Kalender und Aufgaben: ein „+“ wie in Apple Kalender ----------
-   fragt in einem Menü nach Termin oder Aufgabe (#mcNewPopup, Erweiterung) */
+   öffnet gleich das Schnellfenster (#mcQuickPanel, Erweiterung) */
 :root:is([mc-tab="calendar"], [mc-tab="tasks"]) #unifiedToolbarContent > li[item-id="new-task"] {
   display: none !important;
 }
@@ -21830,105 +21830,6 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 
 :root:not([mc-tab="calendar"]) #viewToggle {
   display: none !important;
-}
-
-/* „+“-Popover wie in Apple Kalender: Pfeil zum Knopf, zwei runde Symbole
-   mit Beschriftung darunter */
-#mcNewPopup {
-  appearance: none !important;
-  --panel-background-color: transparent !important;
-  --panel-background: transparent !important;
-  --panel-border-color: transparent !important;
-  --panel-shadow: none !important;
-  --panel-shadow-margin: 0px !important;
-  --panel-padding: 0 !important;
-  background: transparent !important;
-  border: none !important;
-  font-family: var(--mt-font) !important;
-}
-
-/* Inhalt des Popups (Schatten-DOM): extension/parts.css */
-
-#mcNewPopup .mc-pop {
-  --mc-pop-bg: var(--mt-popover-bg);
-  --mc-pop-icon-bg: #ebebed;
-  position: relative !important;
-  display: flex !important;
-  gap: 8px !important;
-  margin: 18px 18px 22px !important;
-  padding: 16px 14px 14px !important;
-  border-radius: var(--mt-popover-radius) !important;
-  background: var(--mc-pop-bg) !important;
-  border: var(--mt-hairline) solid var(--mt-popover-border) !important;
-  box-shadow: var(--mt-shadow-popup) !important;
-}
-
-/* Pfeil über der Mitte des „+“ (die Erweiterung misst die Lage nach dem
-   Öffnen und setzt --mc-arrow-x); bis dahin unsichtbar, sonst springt er von
-   der Vorgabe an seine Stelle */
-#mcNewPopup .mc-pop:not([style*="--mc-arrow-x"])::before {
-  opacity: 0 !important;
-}
-
-#mcNewPopup .mc-pop::before {
-  content: "" !important;
-  position: absolute !important;
-  top: -7px !important;
-  inset-inline-start: var(--mc-arrow-x, 11px) !important;
-  width: 14px !important;
-  height: 14px !important;
-  background: var(--mc-pop-bg) !important;
-  border-top: var(--mt-hairline) solid var(--mt-popover-border) !important;
-  border-left: var(--mt-hairline) solid var(--mt-popover-border) !important;
-  border-top-left-radius: 3px !important;
-  transform: rotate(45deg) !important;
-}
-
-#mcNewPopup .mc-pop-item {
-  appearance: none !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  gap: 8px !important;
-  min-width: 112px !important;
-  height: auto !important;
-  min-height: 0 !important;
-  margin: 0 !important;
-  box-shadow: none !important;
-  padding: 4px 8px 2px !important;
-  border: none !important;
-  border-radius: 12px !important;
-  background: transparent !important;
-  color: var(--mt-text) !important;
-  font: inherit !important;
-  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
-  font-weight: 500 !important;
-}
-
-#mcNewPopup .mc-pop-icon {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 44px !important;
-  height: 44px !important;
-  border-radius: var(--mt-radius-capsule, 999px) !important;
-  background: var(--mc-pop-icon-bg) !important;
-  color: color-mix(in srgb, var(--mt-text) 85%, transparent) !important;
-  transition: background-color 150ms ease !important;
-}
-
-#mcNewPopup .mc-pop-item:hover .mc-pop-icon {
-  background: color-mix(in srgb, var(--mt-text) 14%, transparent) !important;
-}
-
-#mcNewPopup .mc-pop-item:active .mc-pop-icon {
-  background: color-mix(in srgb, var(--mt-text) 20%, transparent) !important;
-}
-
-@media (prefers-color-scheme: dark) {
-  #mcNewPopup .mc-pop {
-    --mc-pop-icon-bg: #3a3a3c;
-  }
 }
 
 /* Monatsansicht ohne Scrollleisten wie in Apple Kalender – weder rechts für
@@ -21989,7 +21890,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   flex: none !important;
   align-self: center !important;
   margin: 8px 12px 12px !important;
-  /* „+“ wie im Kalender (44 × 38), fragt nach Termin oder Aufgabe */
+  /* „+“ wie im Kalender (44 × 38), öffnet das Schnellfenster */
   width: 44px !important;
   min-width: 44px !important;
   height: 38px !important;
@@ -22008,19 +21909,6 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   height: 22px !important;
   background-color: currentColor !important;
   mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.8%22 stroke-linecap=%22round%22%3E%3Cpath d=%22M12 5v14M5 12h14%22/%3E%3C/svg%3E") center / contain no-repeat !important;
-}
-
-/* Popover nach oben geöffnet: Pfeil unten in der Mitte */
-#mcNewPopup.mc-up .mc-pop {
-  margin: 18px 18px 22px !important;
-}
-
-#mcNewPopup.mc-up .mc-pop::before {
-  top: auto !important;
-  bottom: -7px !important;
-  /* über der Mitte des „+“ (gemessen wie oben, sonst die Mitte) */
-  inset-inline-start: var(--mc-arrow-x, calc(50% - 7px)) !important;
-  transform: rotate(225deg) !important;
 }
 
 /* die Leiste darunter ist ohne den Knopf leer */
@@ -22765,26 +22653,41 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-text) !important;
 }
 
-/* Dialog an einem neuen Termin (Doppelklick in einen Tag): Sprechblase mit
-   seitlicher Spitze genau auf die Mitte des Termins (mc-tip = Seite der
-   Spitze, --mc-tip-y setzt die Erweiterung). Das Panel selbst wird
-   durchsichtig, Karte und Spitze zeichnet der Inhalt – der Schatten des
-   Systems folgt der Form */
+/* Spitze des Schnellfensters (mc-tip = Seite der Spitze, Lage setzt die
+   Erweiterung vor dem Öffnen): am vorläufigen Termin nach Doppelklick seitlich
+   (start/end, --mc-tip-y), am „+“ der Symbolleiste oben (top) und am „+“ der
+   Today-Pane unten (bottom, --mc-tip-x). Wie die Popover von macOS sind
+   Fenster und Spitze eine Form: das Panel selbst wird durchsichtig, Karte und
+   Spitze zeichnet der Inhalt in derselben Fläche, die Haarlinie läuft ohne
+   Naht um beide, die Spitze ist leicht gerundet und geht mit weichem Ansatz
+   ins Fenster über. Den Schatten zeichnet unter macOS das System aus der
+   Form, sonst ein Schatten auf der Form statt Thunderbirds Rechteck. Die
+   Spitze blendet mit dem Fenster ein (kein eigenes Ein- oder Nachmessen) */
 #mcQuickPanel[mc-tip] {
   appearance: none !important;
   background: transparent !important;
   --panel-background-color: transparent !important;
   --panel-border-color: transparent !important;
+  --panel-box-shadow: none !important;
 }
+
+/* Rahmen ohne Rand und ohne Zuschnitt: extension/parts.css */
 
 /* Rand um Karte und Spitze zusammen: vier um eine Haarlinie versetzte
    Schatten ohne Unschärfe zeichnen die Umrisslinie der ganzen Form */
 #mcQuickPanel[mc-tip] .mc-qc {
+  --mc-tip-rim: drop-shadow(var(--mt-hairline) 0 0 var(--mt-popover-border)) drop-shadow(calc(-1 * var(--mt-hairline)) 0 0 var(--mt-popover-border))
+                drop-shadow(0 var(--mt-hairline) 0 var(--mt-popover-border)) drop-shadow(0 calc(-1 * var(--mt-hairline)) 0 var(--mt-popover-border));
   position: relative !important;
   border-radius: var(--mt-popover-radius) !important;
   background: var(--mt-popover-bg) !important;
-  filter: drop-shadow(var(--mt-hairline) 0 0 var(--mt-popover-border)) drop-shadow(calc(-1 * var(--mt-hairline)) 0 0 var(--mt-popover-border))
-          drop-shadow(0 var(--mt-hairline) 0 var(--mt-popover-border)) drop-shadow(0 calc(-1 * var(--mt-hairline)) 0 var(--mt-popover-border)) !important;
+  filter: var(--mc-tip-rim) !important;
+}
+
+@media not (-moz-platform: macos) {
+  #mcQuickPanel[mc-tip] .mc-qc {
+    filter: var(--mc-tip-rim) drop-shadow(0 0 4px rgba(0, 0, 0, 0.2)) !important;
+  }
 }
 
 #mcQuickPanel[mc-tip="start"] .mc-qc {
@@ -22795,23 +22698,53 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   margin-inline-end: 9px !important;
 }
 
+#mcQuickPanel[mc-tip="top"] .mc-qc {
+  margin-block-start: 9px !important;
+}
+
+#mcQuickPanel[mc-tip="bottom"] .mc-qc {
+  margin-block-end: 9px !important;
+}
+
+/* Spitze 9 px hoch und 24 px breit samt Ansatz: Flanken aus einem weichen
+   Bogen an der Kante, gerade Seiten, gerundete Spitze; das Feld reicht 1 px
+   in die Karte, die Kante der Karte liegt bei 9 px */
 #mcQuickPanel[mc-tip] .mc-qc::before {
   content: "" !important;
   position: absolute !important;
-  top: calc(var(--mc-tip-y, 50%) - 10px) !important;
-  width: 10px !important;
-  height: 20px !important;
   background: var(--mt-popover-bg) !important;
+}
+
+#mcQuickPanel:is([mc-tip="start"], [mc-tip="end"]) .mc-qc::before {
+  top: calc(var(--mc-tip-y, 50%) - 12px) !important;
+  width: 10px !important;
+  height: 24px !important;
+}
+
+#mcQuickPanel:is([mc-tip="top"], [mc-tip="bottom"]) .mc-qc::before {
+  left: calc(var(--mc-tip-x, 50%) - 12px) !important;
+  width: 24px !important;
+  height: 10px !important;
 }
 
 #mcQuickPanel[mc-tip="start"] .mc-qc::before {
   left: -9px !important;
-  clip-path: polygon(100% 0, 0 50%, 100% 100%) !important;
+  clip-path: path("M10 0 L9 0 C9 3 8.2 4.6 6 6.4 L1.4 10.2 Q-0.6 12 1.4 13.8 L6 17.6 C8.2 19.4 9 21 9 24 L10 24 Z") !important;
 }
 
 #mcQuickPanel[mc-tip="end"] .mc-qc::before {
   right: -9px !important;
-  clip-path: polygon(0 0, 100% 50%, 0 100%) !important;
+  clip-path: path("M0 0 L1 0 C1 3 1.8 4.6 4 6.4 L8.6 10.2 Q10.6 12 8.6 13.8 L4 17.6 C1.8 19.4 1 21 1 24 L0 24 Z") !important;
+}
+
+#mcQuickPanel[mc-tip="top"] .mc-qc::before {
+  top: -9px !important;
+  clip-path: path("M0 10 L0 9 C3 9 4.6 8.2 6.4 6 L10.2 1.4 Q12 -0.6 13.8 1.4 L17.6 6 C19.4 8.2 21 9 24 9 L24 10 Z") !important;
+}
+
+#mcQuickPanel[mc-tip="bottom"] .mc-qc::before {
+  bottom: -9px !important;
+  clip-path: path("M0 0 L0 1 C3 1 4.6 1.8 6.4 4 L10.2 8.6 Q12 10.6 13.8 8.6 L17.6 4 C19.4 1.8 21 1 24 1 L24 0 Z") !important;
 }
 
 /* vorläufiger Termin „New Event“ im Tag: gefüllt in der Farbe des Kalenders,
@@ -23362,7 +23295,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
    den Standardring oben entfernt (nur bei Tastaturbedienung, :focus-visible)
    --------------------------------------------------------------------------- */
 :is(#mcTodayToggle,
-    calendar-month-day-box > .mc-more, #mcNewPopup .mc-pop-item,
+    calendar-month-day-box > .mc-more,
     #editContactForm .add-property-button, .im-placeholder-screen button,
     #appMenu-uiDensity-controls > .subviewbutton):focus-visible,
 #mcQuickPanel :is(button, select, .mc-qc-summary, .mc-qc-calsel, .mc-qc-link):focus-visible,

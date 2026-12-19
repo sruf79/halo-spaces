@@ -10650,7 +10650,7 @@ CAL_CHECK_JS = COMPOSE_CHECK_JS + r"""
 
 def calendar_checks(m, results):
     """Kalender: Tagesköpfe der Woche (Höhe, schmales Fenster), Ganztags-Termine, Rasterlinien, Schnellfenster samt
-    Datumsauswahl und Auswahlliste, Pfeil des „+“-Popovers, Termin-Dialog (Schrift, Minimonat, Uhrzeit-Raster), Drucken."""
+    Datumsauswahl und Auswahlliste, Spitze des Schnellfensters am „+“, Termin-Dialog (Schrift, Minimonat, Uhrzeit-Raster), Drucken."""
 
     def week_heads():
         # Thunderbird versetzt die deckende Ganztags-Zeile um Text + Innenabstand + Rand des Kopfs (ohne min-height) –
@@ -10876,6 +10876,11 @@ def calendar_checks(m, results):
           const out = { open: true, dark, token: colorOf(d, "var(--mt-popover-bg)", "backgroundColor"), rim: colorOf(d, "var(--mt-popover-border)") };
           try {
             const pc = csOf(partOf(qp)); out.panel = { bg: pc.backgroundColor, border: pc.borderTopColor, bw: pc.borderTopWidth };
+            // mit Spitze am „+“ zeichnet die Karte die Fläche und die Haarlinie als Umriss (drop-shadow ohne Unschärfe)
+            if (qp.hasAttribute("mc-tip")) {
+              const qc = csOf(qp.querySelector(".mc-qc")), m1 = qc.filter.match(/drop-shadow\((rgba?\([^)]*\)) ([\d.]+px) 0px 0px\)/);
+              out.panel = { bg: qc.backgroundColor, border: m1?.[1], bw: m1?.[2], tip: qp.getAttribute("mc-tip") };
+            }
             const f = qp.__mc; if (!vis(f.allDay)) { f.summary.click(); await ruhig(600); }
             // Datum zum Eintippen: Klick ins Jahr öffnet den kleinen Monatskalender in derselben Popover-Fläche mit Haarlinie,
             // das Schnellfenster bleibt offen
@@ -10928,71 +10933,107 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Schnellfenster: deckende Popover-Fläche mit Haarlinie; Monatskalender am Datum in derselben Fläche mit Haarlinie; Auswahlliste ohne Kacheln", quick_panel_surfaces, results)
 
-    def new_popup_arrow():
-        # „+“ der Today-Pane: Pfeil des Popovers über der Mitte des Knopfs (früher 240 px daneben) – auch am Bildschirmrand
+    def quick_tip_plus():
+        # Schnellfenster am „+“ (Board RIK3k, Teil von RSocc): das „+“ der Today-Pane öffnet in jedem Bereich direkt das
+        # Schnellfenster nach oben (kein Popup „New Event / New Task“ mehr; vorgewählt Event, in Aufgaben Task), das
+        # „+“ der Symbolleiste in Kalender und Aufgaben nach unten. Die Spitze zeigt auf die Knopfmitte (höchstens 1 px
+        # daneben), steht schon vor dem Öffnen (popupshowing) fest und ist Teil des Fensters: dieselbe Fläche, gerundet
+        # mit weichem Ansatz (clip-path), die Haarlinie als Umriss der ganzen Form (drop-shadow), keine eigene
+        # Deckkraft; am Bildschirmrand wandert sie mit der Verschiebung des Fensters mit
         res = m.js(CAL_CHECK_JS + r"""
-          const sx = w.screenX, sy = w.screenY, sw = w.outerWidth, sh = w.outerHeight; const out = { visibility: d.visibilityState };
-          await toMail();
-          const measure = async () => { await pause(800);
+          const sx = w.screenX, sy = w.screenY, sw = w.outerWidth, sh = w.outerHeight;
+          const out = { visibility: d.visibilityState, old: !!d.getElementById("mcNewPopup") };
+          const qp0 = () => d.getElementById("mcQuickPanel");
+          let seen = null;
+          const onShowing = e => { const q = qp0(); if (e.target != q) return; const qc = q.querySelector(".mc-qc");
+            seen = { tip: q.getAttribute("mc-tip"), x: q.style.getPropertyValue("--mc-tip-x"), op: qc && csOf(qc, "::before").opacity }; };
+          d.addEventListener("popupshowing", onShowing, true);
+          const tipOf = (q, btn) => {
+            const qc = q.querySelector(".mc-qc"), p = q.getBoundingClientRect(), o = q.getOuterScreenRect(), c = qc.getBoundingClientRect(), a0 = btn.getBoundingClientRect();
+            // in Bildschirmkoordinaten (unter Windows hat der Inhalt des Popups eigene Koordinaten)
+            const left = o.left + (c.left - p.left), top = o.top + (c.top - p.top), bc = csOf(qc, "::before");
+            const tip = left + parseFloat(bc.left) + parseFloat(bc.width) / 2, mid = w.mozInnerScreenX + a0.left + a0.width / 2;
+            const side = q.getAttribute("mc-tip");
+            const gap = side == "top" ? top - parseFloat(bc.height) + 1 - (w.mozInnerScreenY + a0.bottom) : (w.mozInnerScreenY + a0.top) - (top + c.height + parseFloat(bc.height) - 1);
+            return { side, diff: Math.round((tip - mid) * 10) / 10, gap: Math.round(gap), dbg: [Math.round(o.left), Math.round(left), Math.round(mid * 2) / 2, w.devicePixelRatio], clip: bc.clipPath.startsWith("path("), bg: bc.backgroundColor, card: csOf(qc).backgroundColor,
+                     rim: (csOf(qc).filter.match(/drop-shadow/g) || []).length, op: bc.opacity, mode: q.querySelector(".mc-qc-seg > button[selected]")?.dataset.mode, w: Math.round(c.width) };
+          };
+          const measure = async (btn, expand) => {
+            seen = null; btn.click();
+            const q = await till(() => { const x = qp0(); return x?.state == "open" && x; }, 4000);
+            if (!q) { w.focus(); await till(() => Services.focus.activeWindow == w, 2000); btn.click(); if (!await till(() => qp0()?.state == "open", 4000)) { const br = btn.getBoundingClientRect(); return { open: false, btn: [br.left, br.top, br.width, br.height, btn.isConnected, qp0()?.state] }; } }
+            await ruhig(500);
+            const r = { open: true, before: seen, ...tipOf(qp0(), btn) };
+            if (expand) { qp0().querySelector(".mc-qc-summary").click(); await ruhig(700); const e = tipOf(qp0(), btn); r.expanded = { diff: e.diff, gap: e.gap }; }
+            if (SHOT && !out.shots) {
+              // Nachbau im Fenster (Gecko zeichnet Popups nicht mit): dieselben Regeln, Spitze 4-fach
+              const qc = qp0().querySelector(".mc-qc"), host = d.createElementNS("http://www.w3.org/1999/xhtml", "div");
+              host.id = "mcQuickPanel"; host.style.cssText = "position: fixed; left: 40px; top: 60px; z-index: 99999; padding: 12px;";
+              out.shots = {};
+              for (const side of ["top", "bottom", "start"]) {
+                host.setAttribute("mc-tip", side); host.style.setProperty("--mc-tip-x", "190px"); host.style.setProperty("--mc-tip-y", "80px");
+                host.replaceChildren(qc.cloneNode(true)); d.documentElement.append(host); await ruhig(200);
+                const hc = host.firstChild.getBoundingClientRect(), hb = host.getBoundingClientRect();
+                const zone = side == "top" ? [hc.left + 160, hc.top - 14, 60, 30] : side == "bottom" ? [hc.left + 160, hc.bottom - 16, 60, 30] : [hc.left - 14, hc.top + 50, 30, 60];
+                for (const [name, R, k] of [["ganz", [hb.left, hb.top, hb.width, Math.min(hb.height, 520)], 1], ["spitze", zone, 4]]) {
+                  const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(...R), k, "white");
+                  const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                  cv.getContext("2d").drawImage(bm, 0, 0); out.shots[`${side}-${name}`] = cv.toDataURL("image/png").split(",")[1];
+                }
+                host.remove();
+              }
+            }
+            await shutPop(qp0()); await ruhig(300);
+            return r;
+          };
+          try {
+            w.moveTo(w.screen.availLeft, w.screen.availTop); await groesse(Math.min(1500, w.screen.availWidth), 900, 900);
+            for (const [name, go] of [["mail", toMail], ["calendar", toCalendar], ["tasks", async () => { tm.openTab("tasks", {}); await ruhig(1500); }]]) {
+              await go();
+              // (der Kalender hat keine Today-Pane, dort nur das „+“ der Symbolleiste; aufgeklappt in Mail und Kalender gemessen)
+              if (name != "calendar") {
+                if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
+                out[`today-${name}`] = await measure(d.getElementById("mcTodayNew"), name == "mail");
+              }
+              if (name != "mail") {
+                const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(vis);
+                out[`bar-${name}`] = li ? await measure(li.querySelector("button") || li, name == "calendar") : { open: false, li: false };
+              }
+            }
+            // rechter Fensterrand am Bildschirmrand, das „+“ der Today-Pane 26 px davor (wie maximiert): das Fenster
+            // wird nach links eingeschoben, die Spitze wandert mit
+            await toMail(); await groesse(Math.min(1300, w.screen.availWidth), 900, 800);
+            w.moveTo(w.screen.availLeft + w.screen.availWidth - w.outerWidth, w.screen.availTop); await pause(800);
             if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
-            const np = d.getElementById("mcNewPopup"), btn = d.getElementById("mcTodayNew");
-            btn.click();
-            // (nach dem Verschieben des Fensters war es auf dem Mac einmal nicht vorn – macOS klappt das Popover dann gleich zu)
-            if (!await isOpen(np)) { w.focus(); await until(() => Services.focus.activeWindow == w, 2000); btn.click(); if (!await isOpen(np)) return { open: false }; }
-            await ruhig(400);
-            // in Bildschirmkoordinaten (unter Windows hat der Popover-Inhalt eigene Koordinaten)
-            const box = np.querySelector(".mc-pop"), p = np.getBoundingClientRect(), o = np.getOuterScreenRect(), c = box.getBoundingClientRect(), a0 = btn.getBoundingClientRect();
-            const b = { left: o.left + (c.left - p.left), right: o.left + (c.left - p.left) + c.width };
-            const a = { left: w.mozInnerScreenX + a0.left, right: w.mozInnerScreenX + a0.right, width: a0.width };
-            const arrow = b.left + parseFloat(csOf(box, "::before").left) + 7, mid = a.left + a.width / 2;
-            const r = { open: true, diff: Math.round(arrow - mid), inL: Math.round(arrow - b.left), inR: Math.round(b.right - arrow), bg: csOf(box).backgroundColor,
-                        rim: [csOf(box).borderTopColor, parseFloat(csOf(box).borderTopWidth), parseFloat(csOf(box).borderTopLeftRadius)],
-                        overButton: arrow >= a.left + 4 && arrow <= a.right - 4,
-                        // Diagnose in Bildschirmkoordinaten: Bildschirm, Fenster, Popover und Knopf
-                        screen: [w.screen.availLeft, w.screen.availWidth], win: [w.screenX, w.outerWidth],
-                        panel: (o => [Math.round(o.left), Math.round(o.width)])(np.getOuterScreenRect()), btnX: Math.round(a.left) };
-            await shutPop(np); return r; };
-          // höchstens so breit wie der Bildschirm (Windows-VM: 1024 px) – sonst läge das „+“ außerhalb
-          w.moveTo(w.screen.availLeft, w.screen.availTop); w.resizeTo(Math.min(1500, w.screen.availWidth), 900); out.left = await measure();
-          // rechter Fensterrand am Bildschirmrand (wie maximiert): Gecko schiebt das Popover nach links
-          await groesse(Math.min(1300, w.screen.availWidth), 900, 800); w.moveTo(w.screen.availLeft + w.screen.availWidth - w.outerWidth, w.screen.availTop);
-          // das „+“ selbst 26 px vor dem Bildschirmrand wie im maximierten Fenster unter macOS (unter Linux/Windows
-          // liegt es wegen Menü und Fensterknöpfen weiter innen, Gecko klappte das Popover dort nie um)
-          await pause(800); const nb = d.getElementById("mcTodayNew");
-          if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
-          const shift = w.screen.availLeft + w.screen.availWidth - 26 - (w.mozInnerScreenX + nb.getBoundingClientRect().right);
-          if (Math.abs(shift) > 2) { w.moveTo(w.screenX + Math.round(shift), w.screen.availTop); await pause(800); }
-          out.edge = await measure();
-          w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
-          out.token = colorOf(d, "var(--mt-popover-bg)", "backgroundColor"); out.rimToken = colorOf(d, "var(--mt-popover-border)", "backgroundColor");
-          return out;""")
-        shots = [res["left"], res["edge"]]
-        if any(not s["open"] for s in shots) and res["visibility"] == "hidden":
+            const nb = d.getElementById("mcTodayNew");
+            const shift = w.screen.availLeft + w.screen.availWidth - 26 - (w.mozInnerScreenX + nb.getBoundingClientRect().right);
+            if (Math.abs(shift) > 2) { w.moveTo(w.screenX + Math.round(shift), w.screen.availTop); await pause(800); }
+            out.edge = await measure(nb, false);
+          } finally {
+            d.removeEventListener("popupshowing", onShowing, true);
+            w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
+          }
+          out.token = colorOf(d, "var(--mt-popover-bg)", "backgroundColor");
+          out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          return out;""".replace("SHOT", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots(res.pop("shots", None), "schnellfenster-spitze", res.get("dark"))
+        keys = ["today-mail", "today-tasks", "bar-calendar", "bar-tasks", "edge"]
+        runs = [res.get(k) or {} for k in keys]
+        if any(not r.get("open") for r in runs) and res.get("visibility") == "hidden":
             return True, f"Testfenster verdeckt – übersprungen {res}"
-        # am Bildschirmrand bleibt der Pfeil vor der runden Ecke – dann zumindest über dem Knopf
-        # Popover-Fläche mit Haarlinie in Popover-Randfarbe und Radius 20
-        ok = all(s["open"] and s["inL"] >= 20 and s["inR"] >= 20 and same_color(s["bg"], res["token"])
-                 and same_color(s["rim"][0], res["rimToken"]) and 0 < s["rim"][1] <= 1 and s["rim"][2] == 20 for s in shots) \
-            and abs(res["left"]["diff"]) <= 3 and (abs(res["edge"]["diff"]) <= 3 or res["edge"]["overButton"])
+        want = {"today-mail": ("bottom", "event"), "today-tasks": ("bottom", "task"),
+                "bar-calendar": ("top", "event"), "bar-tasks": ("top", "task"), "edge": ("bottom", "event")}
+        def good(k):
+            r = res.get(k) or {}
+            b = r.get("before") or {}
+            return (r.get("open") and (r.get("side"), r.get("mode")) == want[k] and abs(r.get("diff", 99)) <= 1 and 0 <= r.get("gap", -9) <= 8
+                    and b.get("tip") == want[k][0] and b.get("x") and b.get("op") == "1" and r.get("op") == "1"
+                    and r.get("clip") and r.get("rim", 0) >= 4 and same_color(r.get("bg", ""), res["token"]) and same_color(r.get("card", ""), res["token"])
+                    and r.get("w", 0) >= 370)
+        exp = [(res.get(k) or {}).get("expanded") or {} for k in ("today-mail", "bar-calendar")]
+        ok = not res.get("old") and all(good(k) for k in keys) and all(abs(e.get("diff", 99)) <= 1 and 0 <= e.get("gap", -9) <= 8 for e in exp)
         return ok, f"{res}"
-    check("Today-Pane: Pfeil des „+“-Popovers über der Mitte des Knopfs (auch am Bildschirmrand), Popover-Fläche mit Haarlinie und Radius 20", new_popup_arrow, results)
-
-    def new_popup_arrow_ruhig():
-        # Pfeil des „+“-Popovers ist erst sichtbar, wenn seine Lage gemessen ist (kein Sprung von der Vorgabe)
-        res = m.js(CAL_CHECK_JS + r"""
-          await toMail(); await pause(800);
-          if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
-          const np = d.getElementById("mcNewPopup"), btn = d.getElementById("mcTodayNew");
-          const box = np.querySelector(".mc-pop"), out = { vorher: csOf(box, "::before").opacity, visibility: d.visibilityState };
-          btn.click();
-          if (!await isOpen(np)) { w.focus(); await until(() => Services.focus.activeWindow == w, 2000); btn.click(); if (!await isOpen(np)) { out.open = false; return out; } }
-          await ruhig(400);
-          out.open = true; out.gesetzt = box.style.getPropertyValue("--mc-arrow-x") != ""; out.nachher = csOf(box, "::before").opacity;
-          await shutPop(np); return out;""")
-        if not res.get("open") and res.get("visibility") == "hidden":
-            return True, f"Testfenster verdeckt – übersprungen {res}"
-        return res["open"] and res["gesetzt"] and res["vorher"] == "0" and res["nachher"] == "1", f"{res}"
-    check("Today-Pane: Pfeil des „+“-Popovers bleibt unsichtbar, bis seine Lage gemessen ist (kein Sprung)", new_popup_arrow_ruhig, results)
+    check("Schnellfenster am „+“: Today-Pane öffnet es direkt (Aufgaben: Task), Spitze vor dem Öffnen genau auf der Knopfmitte (auch Symbolleiste, aufgeklappt, am Bildschirmrand), eine Form mit dem Fenster", quick_tip_plus, results)
 
     def event_dialog():
         # Termin-Dialog: Schrift 13 px (Beschriftungen, Felder, Beschreibung in der Systemschrift), Abstand Beschriftung–Feld;
@@ -19969,6 +20010,7 @@ def run_checks(m, version, profile, results):
             (out.bilder ||= []).push(path);
           };
           const vis = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0;
+          const norm = v => { const e = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); e.style.color = v; d.documentElement.append(e); const c = w.getComputedStyle(e).color; e.remove(); return c; };
           const out = {};
           await toCalendar();
           const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width);
@@ -19995,9 +20037,10 @@ def run_checks(m, version, profile, results):
             out.popover = { type: ac.panel.getAttribute("type"), anchor: ac.panel.anchorNode == f.alert, inQuick: p.contains(ac.panel),
                             touches: Math.round(pr.top - ar.bottom) >= -2 && Math.round(pr.top - ar.bottom) <= 24 || Math.round(ar.top - pr.bottom) >= -2 && Math.round(ar.top - pr.bottom) <= 24,
                             radius: w.getComputedStyle(ac.panel).getPropertyValue("--panel-border-radius").trim(),
-                            quickRadius: w.getComputedStyle(p).getPropertyValue("--panel-border-radius").trim(),
-                            bg: w.getComputedStyle(ac.panel).getPropertyValue("--panel-background-color").trim(),
-                            quickBg: w.getComputedStyle(p).getPropertyValue("--panel-background-color").trim() };
+                            // (mit Spitze am „+“ zeichnet die Karte .mc-qc Fläche und Rundung, das Panel ist durchsichtig)
+                            quickRadius: p.hasAttribute("mc-tip") ? w.getComputedStyle(p.querySelector(".mc-qc")).borderTopLeftRadius : w.getComputedStyle(p).getPropertyValue("--panel-border-radius").trim(),
+                            bg: norm(w.getComputedStyle(ac.panel).getPropertyValue("--panel-background-color").trim()),
+                            quickBg: p.hasAttribute("mc-tip") ? w.getComputedStyle(p.querySelector(".mc-qc")).backgroundColor : norm(w.getComputedStyle(p).getPropertyValue("--panel-background-color").trim()) };
             out.units = [...ac.unit.children].map(o => o.localName == "hr" ? "—" : o.value);
             out.unitLabels = [...ac.unit.options].map(o => o.textContent);
             out.selects = ac.root.querySelectorAll("select").length;
@@ -24631,31 +24674,31 @@ def run_checks(m, version, profile, results):
     check("Aufgaben: Archivieren über Kontextmenü und Taste A, Archiviertes nur unter „Archived“ (nicht Completed, Kanban, Today-Pane), „Unarchive“ holt zurück", task_archive, results)
 
     def today_plus_event():
-        # „+“ ganz rechts → „New Event“: Schnellfenster ganz auf dem Bildschirm
-        # (früher mittig unter dem „+“ geöffnet und von Thunderbird am Rand auf
-        # 224 statt 380 px zusammengedrückt)
+        # „+“ ganz rechts in der Today-Pane: Schnellfenster ganz auf dem Bildschirm (früher mittig unter dem „+“
+        # geöffnet und von Thunderbird am Rand auf 224 statt 380 px zusammengedrückt); im Mail-Bereich Event,
+        # in Aufgaben Task vorgewählt
         res = m.js('''
           await toMail(); const sx = w.screenX, sy = w.screenY, sw = w.outerWidth, sh = w.outerHeight;
           const right = w.screen.availLeft + w.screen.availWidth;
           w.moveTo(right - 1300, w.screen.availTop); await groesse(1300, 900, 1200, { lage: [right - 1300, w.screen.availTop] });
-          if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(800); }
           const out = { visibility: d.visibilityState, screenRight: right };
-          for (const id of ["mcNewEvent", "mcNewTask"]) {
-            d.getElementById("mcTodayNew").click(); await until(() => d.getElementById("mcNewPopup").state == "open", 3000);
-            d.getElementById(id).click();
-            const qp = d.getElementById("mcQuickPanel"); await until(() => qp.state == "open", 3000); await ruhig(400);
+          for (const [id, go] of [["mail", null], ["tasks", async () => { tm.openTab("tasks", {}); await ruhig(1500); }]]) {
+            if (go) await go();
+            if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(800); }
+            d.getElementById("mcTodayNew").click();
+            const qp = d.getElementById("mcQuickPanel"); await until(() => qp?.state == "open", 3000); await ruhig(400);
             const r = qp.getOuterScreenRect();
             out[id] = { state: qp.state, mode: qp.querySelector(".mc-qc-seg > button[selected]")?.dataset.mode, width: Math.round(r.width), right: Math.round(r.left + r.width) };
             qp.hidePopup(); await until(() => qp.state == "closed", 2000);
           }
-          w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
+          await toMail(); w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
           return out;''')
-        panels = [res["mcNewEvent"], res["mcNewTask"]]
+        panels = [res["mail"], res["tasks"]]
         if any(p["state"] != "open" for p in panels) and res["visibility"] == "hidden":
             return True, f"Testfenster verdeckt – übersprungen {res}"
-        modes = res["mcNewEvent"]["mode"] == "event" and res["mcNewTask"]["mode"] == "task"
+        modes = res["mail"]["mode"] == "event" and res["tasks"]["mode"] == "task"
         return modes and all(p["width"] >= 370 and p["right"] <= res["screenRight"] for p in panels), f"{res}"
-    check("Today-Pane: „+“ → Neuer Termin / Neue Aufgabe ganz auf dem Bildschirm", today_plus_event, results)
+    check("Today-Pane: „+“ öffnet das Schnellfenster ganz auf dem Bildschirm (Mail: Event, Aufgaben: Task)", today_plus_event, results)
 
     def today_animation():
         # Breit mit gewählter Mail (1500 px): Mailliste gibt mit Pane nach, Abstand nach „Verfassen“ ändert sich – dort

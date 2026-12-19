@@ -12547,6 +12547,9 @@ search-bar {
   background: transparent !important;
   border: none !important;
   padding: 6px 8px !important;
+  /* Thunderbird zieht die Liste 1 px unter die Linie der Seitenleiste: rechts
+     endeten Auswahl und Pfeile dann 1 px näher am Rand als in Mail und Adressbuch */
+  margin: 0 !important;
 }
 
 /* Zeilen wie in den übrigen Seitenleisten: 32 px, Name 13 px, gewählt halbfett */
@@ -12601,23 +12604,71 @@ search-bar {
   }
 }
 
+/* Abschnittstitel („Conversations“, „Online Contacts“, „Offline Contacts“)
+   wie in den übrigen Seitenleisten: Titel an der Kante x = 16, Titelzeile und
+   Luft darüber wie „Favourites“ in der Mail (erster Titel mit der Mitte 23 px
+   unter der Kante, 6 px davon hält die Liste frei), Pfeil zum Einklappen rechts
+   in der Titelzeile 16 px vom Rand, immer leise sichtbar im Grau der
+   Ungelesen-Zahlen (Maintainer 6.12.2026 „variante a find ich gut.“, E52) */
 #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup) {
   min-height: 0 !important;
+  height: var(--mt-section-h) !important;
+  margin: var(--mt-section-gap) 0 0 !important;
+  padding-inline: 8px !important;
   background: transparent !important;
   color: var(--mt-text-tertiary) !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
 }
 
-/* Pfeile vor den Abschnitten nur beim Überfahren der Seitenleiste, wie in der
-   Ordnerliste der Mail */
-#contactlistbox > richlistitem .twisty {
-  opacity: 0 !important;
-  transition: opacity 0.15s !important;
+#contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup):first-child {
+  margin-block-start: calc(23px - var(--mt-section-h) / 2 - 6px) !important;
 }
 
-#listPaneBox:hover #contactlistbox > richlistitem .twisty {
+#contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup) > label {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  margin-inline: 0 !important;
+}
+
+#contactlistbox > richlistitem .twisty {
+  order: 99 !important;
+  inline-size: 12px !important;
+  block-size: 12px !important;
+  margin: 0 !important;
+  padding: 0 !important;
   opacity: 1 !important;
+  color: var(--mt-folder-count) !important;
+}
+
+/* Zeilen mit Pfeilspalte wie Mail und Adressbuch: Symbolfeld 22 px bei x = 44
+   (das 16-px-Symbol des Chat-Dienstes mittig darin, wie die Kontrollkästchen
+   der Kalenderliste), Name 11 px dahinter bei x = 77; das Kreuz zum Schließen
+   steht unter der Maus in der Pfeilspalte (Mitte wie die Ordnerpfeile, x = 35).
+   Thunderbirds Strich links (.box-line) ist schon unsichtbar und nimmt keinen
+   Platz mehr */
+#contactlistbox > richlistitem:not(:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup)) {
+  position: relative !important;
+  padding-inline-start: calc(36px + (var(--mt-side-icon) - 16px) / 2) !important;
+}
+
+#contactlistbox > richlistitem > .box-line {
+  display: none !important;
+}
+
+#contactlistbox > richlistitem > .closeConversationButton {
+  position: absolute !important;
+  inset-inline-start: 19px !important;
+  inset-block-start: calc(50% - 8px) !important;
+  margin: 0 !important;
+}
+
+#contactlistbox > richlistitem > .prplBuddyIcon {
+  margin-inline: 0 calc((var(--mt-side-icon) - 16px) / 2 + var(--mt-side-gap)) !important;
+}
+
+#contactlistbox > richlistitem :is(.convDisplayName, .contactDisplayName) {
+  margin-inline-start: 0 !important;
 }
 
 /* Seitenleiste rechts (Raum und Thema, Teilnehmer, frühere Unterhaltungen)

@@ -17702,11 +17702,23 @@ def server_checks(m, results):
                 if (d.activeElement == listbox) listbox.blur();
                 await ruhig(300);
                 out.item = { ...look(), focus: listbox.matches(":focus"), wantBg: want("var(--mt-selected-unfocused)"), wantColor: want("var(--mt-text)") };
-                // Schrift und Zeile wie in den übrigen Seitenleisten: Name 13 px, gewählt halbfett, Zeile 32 px; der Pfeil vor
-                // „Conversations“ nur beim Überfahren der Seitenleiste (wie in der Ordnerliste der Mail)
+                // Schrift und Zeile wie in den übrigen Seitenleisten: Name 13 px, gewählt halbfett, Zeile 32 px; der Pfeil von
+                // „Conversations“ immer leise sichtbar (wie die Pfeile der Ordnerliste, E29 Nachtrag, E52)
                 const nameEl = it.querySelector(".blistDisplayName"), tw = d.querySelector("#conversationsGroup .twisty");
                 out.font = { name: nameEl && [w.getComputedStyle(nameEl).fontSize, w.getComputedStyle(nameEl).fontWeight], h: Math.round(it.getBoundingClientRect().height),
-                             twisty: tw ? (d.getElementById("listPaneBox").matches(":hover") ? "hover" : w.getComputedStyle(tw).opacity) : "fehlt" };
+                             twisty: tw ? w.getComputedStyle(tw).opacity : "fehlt" };
+                // Kanten wie in Mail und Adressbuch (Gesamtentwurf 4/5, Pfeilspalte; E52): Titel „Conversations“ an x = 16, Mitte
+                // 23 px unter der Kante wie „Favourites“, Pfeil rechts 16 px vor der Linie der Leiste im Grau der Ungelesen-Zahlen;
+                // Symbolfeld 22 px bei x = 44 (16-px-Symbol mittig, also 47), Name bei 77, Kreuz in der Pfeilspalte (Mitte 35)
+                const lp = d.getElementById("listPaneBox"), L = lp.getBoundingClientRect(), inR = L.right - parseFloat(w.getComputedStyle(lp).borderInlineEndWidth);
+                const grp = d.getElementById("conversationsGroup"), G = grp.getBoundingClientRect(), lab = grp.querySelector("label");
+                const X = e => e ? Math.round((e.getBoundingClientRect().left - L.left) * 10) / 10 : null;
+                const probe = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); probe.style.color = "var(--mt-folder-count)"; d.documentElement.append(probe);
+                const cnt = w.getComputedStyle(probe).color; probe.remove();
+                const close = it.querySelector(".closeConversationButton"), cr = close?.getBoundingClientRect();
+                out.kante = { titel: X(lab), mitte: Math.round(G.top + G.height / 2 - L.top), twR: tw && Math.round((inR - tw.getBoundingClientRect().right) * 10) / 10,
+                              twFarbe: tw && w.getComputedStyle(tw).color == cnt, symbol: X(it.querySelector(".protoIcon")), name: X(nameEl),
+                              kreuz: cr && Math.round((cr.left + cr.width / 2 - L.left) * 10) / 10, rechts: Math.round((inR - it.getBoundingClientRect().right) * 10) / 10 };
                 // Hauptfenster vorn, sonst greift :focus unter Linux (xvfb) nicht, obwohl activeElement die Liste ist
                 for (let i = 0; i < 4 && !listbox.matches(":focus"); i++) {
                   w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
@@ -17761,11 +17773,16 @@ def server_checks(m, results):
             it, itf = res.get("item") or {}, res.get("itemFocus") or {}
             fo = res.get("font") or {}
             ok = (res.get("connected") and it and not it.get("focus") and fo.get("name") == ["13px", "600"] and fo.get("h") == 32
-                  and fo.get("twisty") in ("0", "hover") and it.get("bg") == it.get("wantBg") and it.get("color") == it.get("wantColor")
+                  and fo.get("twisty") == "1" and it.get("bg") == it.get("wantBg") and it.get("color") == it.get("wantColor")
                   and it.get("radius") == "10px" and it.get("borders") and it.get("line") in ("keine", "rgba(0, 0, 0, 0)")
                   and itf.get("focus") and itf.get("bg") == itf.get("wantBg") and itf.get("color") == it.get("wantColor")
                   and itf.get("line") in ("keine", "rgba(0, 0, 0, 0)")
                   and res2.get("shown") and res2.get("own") and ("#halo", "Hallo zurück") in servers.irc.said)
+            ka = res.get("kante") or {}
+            ok = (ok and ka.get("titel") is not None and abs(ka["titel"] - 16) <= 1 and ka.get("mitte") == 23 and ka.get("twR") is not None
+                  and abs(ka["twR"] - 16) <= 1 and ka.get("twFarbe") and ka.get("symbol") is not None and abs(ka["symbol"] - 47) <= 1
+                  and ka.get("name") is not None and abs(ka["name"] - 77) <= 1 and ka.get("kreuz") is not None and abs(ka["kreuz"] - 35) <= 1
+                  and ka.get("rechts") is not None and abs(ka["rechts"] - 8) <= 1)
             lk = res2.get("look") or {}
             ok = (ok and lk.get("side") and lk.get("nicks", 0) >= 1 and lk.get("circles") == lk.get("nicks")
                   and (lk.get("box") or {}).get("radius", 99) <= 8 and (lk.get("box") or {}).get("border", 0) > 0)
@@ -17776,7 +17793,7 @@ def server_checks(m, results):
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
             ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"
-        check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste, mit Fokus getönt, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px, Pfeil nur beim Überfahren), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
+        check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste, mit Fokus getönt, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; Titel an x = 16, Pfeil rechts leise sichtbar, Symbol 44 und Name 77 wie Mail und Adressbuch), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
 
         def wrong_password():
             # Server lehnt die Anmeldung ab → Thunderbirds Nachfrage erscheint als Kachel im Fenster (wie ein macOS-Sheet)

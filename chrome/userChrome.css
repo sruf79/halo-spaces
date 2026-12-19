@@ -8815,6 +8815,13 @@ menuseparator[mc-tidy-hidden] {
   border: none !important;
 }
 
+/* im Kalender ist „Calendars“ der erste Titel der Leiste: Mitte 23 px unter
+   der Kante wie „Favourites“ in der Mail (16 px Luft, Zeile 14 px); in den
+   Aufgaben folgt der Titel den Ansichten und behält die Luft darüber */
+:root:not([mc-tab="tasks"]) #calendarListHeader {
+  padding-top: 16px !important;
+}
+
 #calendar-list-header-label {
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
@@ -8870,7 +8877,9 @@ menuseparator[mc-tidy-hidden] {
 
 :root[mc-tab="tasks"] #mcTaskLists {
   display: block;
-  padding: 10px 8px 2px;
+  /* erste Zeile (32 px) mit der Mitte 23 px unter der Kante wie „Favourites“
+     in der Mail */
+  padding: 7px 8px 2px;
 }
 
 :root[mc-tab="tasks"] :is(#minimonth-pane, #task-filter-pane),
@@ -8966,9 +8975,9 @@ menuseparator[mc-tidy-hidden] {
   font-weight: var(--mt-sidebar-selected-weight);
 }
 
-#mcTaskLists .mc-tl-list:focus-visible .mc-tl-row.selected {
-  outline: 2px solid AccentColor;
-  outline-offset: -2px;
+/* fokussiert wie die Ordnerliste der Mail: getönt statt Rahmen */
+#mcTaskLists .mc-tl-list:focus-within .mc-tl-row.selected {
+  background: color-mix(in srgb, var(--mt-selection) 22%, transparent);
 }
 
 #mcTaskLists .mc-tl-name {
@@ -9078,6 +9087,11 @@ menuseparator[mc-tidy-hidden] {
 
 #calendar-list > li.selected {
   background: var(--mt-selected-unfocused) !important;
+}
+
+/* fokussiert wie die Ordnerliste der Mail: Auswahl in der Auswahlfarbe getönt */
+#calendar-list:focus-within > li.selected {
+  background: color-mix(in srgb, var(--mt-selection) 22%, transparent) !important;
 }
 
 #calendar-list > li.selected .calendar-name {
@@ -12890,8 +12904,9 @@ splitter.splitter:has(+ .conv-bottom) {
 #pref-category-box {
   background: var(--mt-sidebar) !important;
   border-inline-end: 1px solid var(--mt-sidebar-border) !important;
-  /* erster Eintrag auf derselben Höhe wie „Favoriten“ in der Mail */
-  padding-top: 3px !important;
+  /* erster Eintrag (32 px) mit der Mitte 23 px unter der Kante wie
+     „Favourites“ in der Mail */
+  padding-top: 7px !important;
 }
 
 /* Die Kategorien liegen über den Einstellungen: Schatten der Kante
@@ -12973,6 +12988,11 @@ splitter.splitter:has(+ .conv-bottom) {
 #categories > richlistitem.category[selected] {
   background: var(--mt-selected-unfocused) !important;
   font-weight: var(--mt-sidebar-selected-weight) !important;
+}
+
+/* fokussiert wie die Ordnerliste der Mail: Auswahl in der Auswahlfarbe getönt */
+#categories:focus-within > richlistitem.category[selected]:not(.mc-has-current) {
+  background: color-mix(in srgb, var(--mt-selection) 22%, transparent) !important;
 }
 
 /* Kategorienamen 13 px und ohne Thunderbirds Einrückung (common-shared.css) –
@@ -13233,7 +13253,13 @@ splitter.splitter:has(+ .conv-bottom) {
   font-weight: var(--mt-sidebar-selected-weight);
 }
 
-.mc-subcat:focus-visible {
+#categories:focus-within .mc-subcat[current] {
+  background: color-mix(in srgb, var(--mt-selection) 22%, transparent);
+}
+
+/* Tastaturfokus auf einem anderen Unterpunkt: Rahmen; der gewählte zeigt den
+   Fokus über die Tönung wie die Ordnerliste der Mail */
+.mc-subcat:not([current]):focus-visible {
   outline: 2px solid AccentColor;
   outline-offset: -2px;
 }

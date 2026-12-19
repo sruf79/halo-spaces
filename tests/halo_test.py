@@ -16643,6 +16643,72 @@ def server_checks(m, results):
         check("Seitenleisten: Bausteine aller Spaces gleich – Zeilen 32 px ohne Lücken, gewählte Fläche 8 px vom Rand mit Radius 10, Symbole 22 px, "
               "Text 11 px dahinter (Mail und Adressbuch 44/77, Kalender, Aufgaben und Einstellungen 16/49), Einstellungen 206 px", sidebar_blocks, results)
 
+        def sidebar_start_focus():
+            # Seitenleisten wie die Ordnerliste der Mail (Board, Teil von IaEAU, Designer 15.12.2026): erster Eintrag mit der Mitte
+            # 23 px unter der Kante wie „Favourites“ (Kalender: Titel „Calendars“, Aufgaben: erste Ansicht, Einstellungen: erste
+            # Kategorie); Auswahl ohne Fokus --mt-selected-unfocused, mit Fokus in der Liste in der Auswahlfarbe getönt (22 %),
+            # Text in Textfarbe, kein Rahmen (vorher in den Aufgaben ein Rahmen in der Akzentfarbe); Mail im selben Lauf als Gegenprobe
+            res = m.js(r"""
+              const out = {};
+              const mid = (e, T) => { if (!e) return null; const r = e.getBoundingClientRect(); return r.height ? Math.round((r.top + r.height / 2 - T) * 10) / 10 : null; };
+              const txtMid = (e, T) => { if (!e) return null; const r = e.ownerDocument.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return b.height ? Math.round((b.top + b.height / 2 - T) * 10) / 10 : null; };
+              const look = e => { if (!e) return null; const s = e.ownerDocument.defaultView.getComputedStyle(e); return { bg: s.backgroundColor, color: s.color, ol: s.outlineStyle }; };
+              const want = (doc, v) => { const p = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); p.style.backgroundColor = v; p.style.color = v; doc.documentElement.append(p);
+                const c = doc.defaultView.getComputedStyle(p).backgroundColor; p.remove(); return c; };
+              // Hauptfenster vorn, sonst greift :focus-within unter Linux (xvfb) nicht, obwohl activeElement die Liste ist
+              const fokus = async (el, br) => { for (let i = 0; i < 4 && !el.matches(":focus-within"); i++) { w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
+                br?.focus(); el.focus(); await until(() => el.matches(":focus-within"), 2000); } await ruhig(300); return el.matches(":focus-within"); };
+              const both = async (doc, list, sel, br) => { doc.activeElement?.blur?.(); d.activeElement?.blur?.(); await ruhig(300);
+                const o = { off: look(sel), offFocus: list.matches(":focus-within") }; o.on = (await fokus(list, br)) && look(sel); list.blur(); await ruhig(200); return o; };
+              const go = async id => { d.getElementById(id).click(); await until(() => d.getElementById(id).classList.contains("current"), 8000); await ruhig(800); };
+              const a3 = await toMail(), ad = a3.document, fpT = ad.getElementById("folderPane").getBoundingClientRect().top;
+              const tree = ad.getElementById("folderTree");
+              const head = await until(() => [...tree.querySelectorAll(":scope > li > .mode-container")].find(c => c.getBoundingClientRect().height), 6000);
+              const shown = sel => [...tree.querySelectorAll(sel)].find(c => c.getBoundingClientRect().height);
+              if (!shown("li.selected > .container")) { (await until(() => shown('li[is="folder-tree-row"]:not([data-server-type]) > .container'), 6000))?.click(); await ruhig(500); }
+              const fsel = await until(() => shown("li.selected > .container"), 4000);
+              out.mail = { mitte: mid(head, fpT), text: txtMid(head?.querySelector(".mode-name"), fpT), want: want(ad, "color-mix(in srgb, var(--mt-selection) 22%, transparent)"),
+                           wantOff: want(ad, "var(--mt-selected-unfocused)"), wantText: want(ad, "var(--mt-text)"), row: fsel?.querySelector(".name")?.textContent,
+                           ...(fsel ? await both(ad, tree, fsel) : {}) };
+              await go("calendarButton");
+              let T = d.getElementById("calSidebar").getBoundingClientRect().top;
+              const cl = d.getElementById("calendar-list"), csel = await until(() => cl.querySelector(":scope > li.selected"), 4000);
+              // (Titel ohne eigene Zeilenhöhe: gemessen wird die Schrift, bei „Favourites“ liegt sie mittig in der 22-px-Zeile)
+              out.cal = { mitte: txtMid(d.getElementById("calendar-list-header-label"), T), ...(csel ? await both(d, cl, csel) : {}) };
+              await go("tasksButton");
+              T = d.getElementById("calSidebar").getBoundingClientRect().top;
+              const tl = await until(() => d.querySelector("#mcTaskLists .mc-tl-list"), 4000), tsel = await until(() => tl.querySelector(".mc-tl-row.selected"), 4000);
+              out.tasks = { mitte: mid(tl.querySelector(".mc-tl-row"), T), ...(tsel ? await both(d, tl, tsel) : {}) };
+              await toMail();
+              w.openPreferencesTab("paneGeneral");
+              const br = tm.currentTabInfo.browser;
+              const pd = await until(() => br.contentDocument?.querySelector("#categories > richlistitem.category[selected]") && br.contentDocument, 8000);
+              await ruhig(800);
+              const pane = pd?.getElementById("pref-category-box"), cats = pd?.getElementById("categories"), psel = cats?.querySelector("richlistitem.category[selected]");
+              out.set = { mitte: pane && mid(cats.querySelector("richlistitem.category"), pane.getBoundingClientRect().top),
+                          want: pd && want(pd, "color-mix(in srgb, var(--mt-selection) 22%, transparent)"), ...(psel ? await both(pd, cats, psel, br) : {}) };
+              await toMail();
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              return out;""")
+            mail = res.get("mail") or {}
+            def nah(a, b, tol=1):
+                return a is not None and b is not None and abs(a - b) <= tol
+            def farbe(o, bg, text):
+                return bool(o) and o.get("bg") == bg and o.get("color") == text and o.get("ol") == "none"
+            # Gegenprobe Mail: „Favourites“ mit der Mitte 23 px unter der Kante, Auswahl ohne und mit Fokus wie gewollt
+            ok = (nah(mail.get("mitte"), 23) and not mail.get("offFocus") and farbe(mail.get("off"), mail.get("wantOff"), mail.get("wantText"))
+                  and farbe(mail.get("on"), mail.get("want"), mail.get("wantText")))
+            for k in ("cal", "tasks", "set"):
+                o = res.get(k) or {}
+                ok = (ok and nah(o.get("mitte"), 23) and not o.get("offFocus")
+                      and farbe(o.get("off"), mail.get("wantOff"), mail.get("wantText"))
+                      and farbe(o.get("on"), (o.get("want") or mail.get("want")), mail.get("wantText")))
+            # Schrift von „Calendars“ auf der Höhe der Schrift von „Favourites“
+            ok = ok and nah((res.get("cal") or {}).get("mitte"), mail.get("text"))
+            return ok, f"{res}"
+        check("Seitenleisten: erste Zeile in Kalender, Aufgaben und Einstellungen mit der Mitte 23 px unter der Kante wie „Favourites“ in der Mail, "
+              "Auswahl grau und mit Fokus in der Liste getönt wie die Ordnerliste, ohne Rahmen", sidebar_start_focus, results)
+
         def local_hidden():
             # wie Apple Mail: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind (es gibt ein anderes Konto);
             # liegt dort etwas, ist es wieder da

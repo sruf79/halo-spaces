@@ -1,8 +1,9 @@
 # Automatischer Test bei jedem Push: aktuelles Thunderbird unter Linux,
 # frisches Testprofil, virtueller Bildschirm (xvfb). Screenshots als Artefakt.
 # Dazu macOS auf dem eigenen Mac mini (Job mac, nur bei Push auf main oder von Hand)
-# Windows 11 in der Parallels-VM auf demselben Mac (Job windows) nur noch von Hand bzw. einmal je
-# Nacht vor dem Release (workflow_dispatch, ziel=alle|windows), nicht mehr bei Push.
+# Windows 11 in der Parallels-VM auf demselben Mac (Job windows, eigener zweiter Runner halo-win,
+# läuft gleichzeitig mit mac) nur noch von Hand bzw. einmal je Nacht vor dem Release
+# (workflow_dispatch, ziel=alle|windows), nicht mehr bei Push.
 name: Test
 
 # Nur Änderungen, die Thunderbird direkt betreffen, lösen einen Lauf aus: Paket,
@@ -276,8 +277,9 @@ jobs:
     timeout-minutes: 130
     # keine concurrency-Gruppe: GitHub behielte darin nur einen wartenden Job und
     # bräche ältere ab (so ging der CI-Lauf eines Nachtlaufs verloren, wenn jemand
-    # dazwischen pushte). Es gibt nur einen Runner mit diesem Label – die Jobs
-    # warten dort ohnehin der Reihe nach, keiner wird verdrängt
+    # dazwischen pushte). Es gibt nur einen Runner mit diesem Label – die mac-Jobs
+    # warten dort ohnehin der Reihe nach, keiner wird verdrängt (Job windows hat
+    # seinen eigenen Runner halo-win und läuft gleichzeitig)
     steps:
       - uses: actions/checkout@v6
 
@@ -312,16 +314,20 @@ jobs:
     # Windows 11 in der Parallels-VM auf dem Mac mini (tests/MAC-MINI.md, Abschnitt 11).
     # Nur von Hand bzw. durch den Nachtlauf (workflow_dispatch, ziel=alle|windows), nicht mehr
     # bei Push (rund 19 Minuten je Push gespart); release.sh verlangt dafür einen grünen
-    # Windows-Lauf zum Pushstand. !cancelled(), damit der Job auch nach einem roten mac-Lauf
-    # startet; Pull-Requests bleiben ausgeschlossen, der Wächter (tests/mac-runner-hook.sh)
-    # prüft auch diesen Job.
-    # (wie mac erst nach grünem bzw. nicht gelaufenem linux)
-    needs: [changes, linux, mac]
+    # Windows-Lauf zum Pushstand. Eigener zweiter Runner (Label halo-win) auf demselben Mac,
+    # läuft gleichzeitig mit mac (Maintainer 12.12. und 19.12.2026, ENTSCHEIDUNGEN.md);
+    # Pull-Requests bleiben ausgeschlossen, der Wächter (tests/mac-runner-hook.sh) steht auch
+    # in der .env des zweiten Runners.
+    # (wie mac erst nach grünem bzw. nicht gelaufenem linux, wartet nicht mehr auf mac)
+    # Rückweg auf nacheinander: needs: [changes, linux, mac] und runs-on halo-mac, danach den
+    # zweiten Runner anhalten (tests/MAC-MINI.md Abschnitt 11)
+    needs: [changes, linux]
     if: ${{ !cancelled() && (needs.linux.result == 'success' || needs.linux.result == 'skipped') && needs.changes.outputs.test == 'true' && needs.changes.outputs.windows == 'true' && github.event_name == 'workflow_dispatch' }}
-    runs-on: [self-hosted, macOS, halo-mac]
+    runs-on: [self-hosted, macOS, halo-win]
     # ein Lauf rund 19 Minuten, dazu Start der VM (bis 5 Minuten)
     timeout-minutes: 70
-    # (ohne concurrency-Gruppe, siehe Job mac)
+    # (ohne concurrency-Gruppe, siehe Job mac: ein Runner mit Label halo-win, die
+    # windows-Jobs warten dort der Reihe nach, dazu die VM-Sperre in halo_test.py)
     steps:
       - uses: actions/checkout@v6
 

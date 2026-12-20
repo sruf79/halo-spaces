@@ -349,7 +349,7 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
 - **Status:** In Progress bei Beginn; nach dem Commit Status „Wartet auf Prüfung“ mit Notiz und Hash („committet, wartet auf
   Push/CI“); Done erst, wenn sein Commit in einem veröffentlichten Release steckt (Maintainer 14.12.2026, „ja“,
   `ENTSCHEIDUNGEN.md`; bis dahin bleibt der Eintrag „Wartet auf Prüfung“ bzw. „Wartet auf OK“, die Abläufe nach dem Release
-  setzen Done: `docs/release.md`). **Done heißt immer auch
+  setzen Done: `docs/release.md`; Zweifel nach dem Release enden in einem Status, `docs/release.md`). **Done heißt immer auch
   archivieren** (`tests/board.sh status <id> done [<Hash>]`). Insgesamt höchstens fünf begonnene (Status In Progress, Arbeit noch nicht auf `main`; Todo,
   auch mit „Rest: …“, und Veröffentlichtes, das nur auf Abnahme wartet, zählen nicht; Ausnahmen Regel 0
   und Wünsche des Maintainers). Ist ein erster Teil veröffentlicht, mit Notiz „Rest: …“ zurück auf Todo

@@ -162,7 +162,7 @@ gh project item-edit --project-id PVT_kwHODEPpks4BoBQw --id <id> \
 | Feld | Feld-ID | Optionen |
 |---|---|---|
 | Typ | `PVTSSF_lAHODEPpks4BoBQwzhmjN8Y` | Feature `39bb4253`, Bug `ff678ae2` |
-| Status | `PVTSSF_lAHODEPpks4BoBQwzhmjN5E` | Todo `f75ad846`, In Progress `47fc9ee4`, Wartet auf Prüfung `c7ad85b1` (seit 20.12.2026, blau: gebaut und committet, wartet auf grünen Testlauf und bei Design auf die Abnahme; `board.sh status <id> pruefung`), Wartet auf OK `2327eecc`, Pausiert `63db51ef` (seit 22.11.2026, grau: bewusst zurückgestellt, Grund in der Notiz; nicht planen, nicht bearbeiten, nicht schließen; `board.sh status <id> pausiert`; `board.sh neu` mit dem Titel eines pausierten Eintrags legt nichts an und nennt dessen id), Fehlgeschlagen `f069c27a` (seit 20.12.2026, rot: zweimal gescheitert, wird nicht mehr automatisch gebaut, bis die Ursachensuche ihn freigibt; `board.sh status <id> fehlgeschlagen`), Done `98236657`. Die zwei neuen Status kamen am 20.12.2026 über die Schnittstelle dazu, die Kennungen der alten blieben gleich (vorher und nachher verglichen) |
+| Status | `PVTSSF_lAHODEPpks4BoBQwzhmjN5E` | Todo `f75ad846`, In Progress `47fc9ee4`, Wartet auf Prüfung `c7ad85b1` (seit 20.12.2026, blau: gebaut und committet, wartet auf grünen Testlauf und bei Design auf die Abnahme; setzt auch der Schließweg nach dem Release für offene Abnahmen und Commits auf main ohne Release; `board.sh status <id> pruefung`), Wartet auf OK `2327eecc`, Pausiert `63db51ef` (seit 22.11.2026, grau: bewusst zurückgestellt, Grund in der Notiz; nicht planen, nicht bearbeiten, nicht schließen; `board.sh status <id> pausiert`; `board.sh neu` mit dem Titel eines pausierten Eintrags legt nichts an und nennt dessen id), Fehlgeschlagen `f069c27a` (seit 20.12.2026, rot: zweimal gescheitert, wird nicht mehr automatisch gebaut, bis die Ursachensuche ihn freigibt; `board.sh status <id> fehlgeschlagen`), Done `98236657`. Die zwei neuen Status kamen am 20.12.2026 über die Schnittstelle dazu, die Kennungen der alten blieben gleich (vorher und nachher verglichen) |
 
 **Abfragelimit von GitHub** (Wochenprüfung W46, Freigabe des Maintainers 15.11.2026: „ja“): `board.sh`,
 `ci-waechter.sh` und `ci-runde.zsh` rufen `gh` über `tests/gh-wdh.zsh` auf. Meldet GitHub ein Abfragelimit,
@@ -205,9 +205,8 @@ Entscheidung des Maintainers vom 2.12.2026 („alles ja“, Gespräch director; 
   veröffentlicht, gilt weiter „Offen: …“ (Abschnitt „Archiv“); `tests/board-nach-release.zsh` erkennt „Rest“ wie
   „offen“ und lässt den Eintrag offen.
 - **Alte Abnahme-Notiz:** Mit der Notiz „Rest: …“ gilt ein früheres „zur Abnahme“ als erledigt; ein neues „zur
-  Abnahme“ schreibt der designer erst, wenn der Rest fertig ist. Ob `tests/abnahme-nach-release.zsh` (Z. 154,
-  158 bis 178) das so liest, bestätigt oder passt der designer als Halter der Abnahme an (Ablauf-Datei,
-  Ablauf-Ruhe bis 14./15.12.).
+  Abnahme“ schreibt der designer erst, wenn der Rest fertig ist. Halter der Abnahme ist der designer (Abnahme je Lauf,
+  `tests/abnahme-je-lauf.zsh`; die frühere `tests/abnahme-nach-release.zsh` ist seit 20.12.2026 gelöscht).
 
 ## Archiv und „War das schon einmal da?“
 
@@ -222,8 +221,11 @@ Commit-Hash aus einer Notiz „committet, wartet auf Push/CI (<Hash>)“ oder de
 „(GitHub #n)“) im Release steckt. Deshalb den Hash immer in die „committet“-Notiz schreiben; Teil-Fixe mit
 „teilweise“ im Commit kennzeichnen und offene Reste als „Offen: …“ notieren, dann bleibt der Eintrag offen;
 nach dem Release mit Notiz „Rest: …“ zurück auf Todo (Abschnitt „Fertigmachen vor Neuanfangen“).
-Unberührt bleiben „Wartet auf OK“, Reihen n/m (nur Notiz „Schritt n in vX.Y.Z enthalten“) und Zweifelsfälle
-(`~/halo-aufgaben/board-nach-release-zweifel.md`, Morgenbrief). Eine Sitzung setzt Done selbst nur, wenn sie belegt hat, dass der Commit in einem veröffentlichten Release steckt (Maintainer 14.12.2026, „Ein Eintrag ist erst Done, wenn sein Commit in einem veröffentlichten Release steckt?“ – „ja“, `ENTSCHEIDUNGEN.md`; `git merge-base --is-ancestor <Hash> v<Version>`).
+Seit 20.12.2026 bringt dieser Schließweg jeden offenen Eintrag mit Commit in einen Status (Tabelle „Ausgang je Fall“
+in `docs/release.md`): offene Abnahme oder Commit nur auf main „Wartet auf Prüfung“, Reihen n/m „Wartet auf OK“, Commit
+über 3 Tage nicht auf main zurück auf Todo, Klammern ohne offenen Teil Done; Zweifel stehen in der Stand-Datei
+`~/halo-aufgaben/board-offen.tsv` (Morgenbrief), der Entscheid-Schritt (Aufräumen nach dem Release) urteilt über sie,
+was über 3 Tage offen bleibt, geht an den director. Unberührt bleiben „Wartet auf OK“, „Pausiert“ und „Fehlgeschlagen“. Eine Sitzung setzt Done selbst nur, wenn sie belegt hat, dass der Commit in einem veröffentlichten Release steckt (Maintainer 14.12.2026, „Ein Eintrag ist erst Done, wenn sein Commit in einem veröffentlichten Release steckt?“ – „ja“, `ENTSCHEIDUNGEN.md`; `git merge-base --is-ancestor <Hash> v<Version>`).
 **Nachtlauf schließt nur, was im Release steckt** (Maintainer 11.12.2026): Im Schritt „Einträge abschließen“ setzt der
 Nachtlauf Done und Archiv nur, wenn der Commit im Release dieser Nacht steckt (`git merge-base --is-ancestor <Hash>
 v<Version>`). Sonst bleibt der Eintrag In Progress mit Notiz „committet, wartet auf Push/CI (<Hash>)“, damit

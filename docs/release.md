@@ -197,29 +197,71 @@ halten das Release nicht auf. Probe ohne Änderung: `./publish.sh --trocken x.y.
 `zsh tests/pr-schliessen.sh x.y.z --trocken`; Test ohne Netz: `zsh tests/pr_schliessen_test.zsh`
 (Entscheidung vom 9.11.2026, `ENTSCHEIDUNGEN.md`).
 
-## Board nach dem Release (Maintainer 18.11.2026)
+## Board nach dem Release (Maintainer 18.11.2026; Schließweg 20.12.2026)
 
 Auftrag des Maintainers (18.11.2026): „bitte hier einen opus oder fable agenten einen automatismus für das
-automatische schliessen von tasks nach einem release erstellen lassen“. Als letzten Schritt ruft `publish.sh`
-`tests/board-nach-release.zsh <version>` auf (alle Release-Wege enden dort: Nachtlauf, Release unter Tage,
-Zwischen-Release). Es liest das Board einmal und ordnet die Commits `v<vorheriges Tag>..v<version>` offenen
-Einträgen zu, nur über den Commit-Hash in einem „committet“-Absatz der Notizen (auch derselbe Patch nach einem
-Rebase) und über „(GitHub #n)“ im Commit gegen „GitHub #n“ im Titel, nie über Textähnlichkeit. Treffer bekommen
-die Notiz „erledigt in vX.Y.Z (<Hash>), automatisch geschlossen“ und `board.sh status <id> done <Hash>` (archiviert
-mit). Nie geschlossen: „Wartet auf OK“ (unberührt), Reihen n/m (nur Notiz „Schritt n in vX.Y.Z enthalten“) und
-Zweifel (Teil-Fix „teilweise“, Revert, Status Todo, offener Rest oder Rückfrage ab dem Treffer, neuere Arbeit
-ohne Release-Hash): diese stehen mit Datum, Version, Eintrag und Grund in
-`~/halo-aufgaben/board-nach-release-zweifel.md`, der Morgenbrief nennt ihre Zahl. Board nicht lesbar oder
-Schreiben gescheitert: nichts bzw. nur Fehlendes nicht geschlossen, Meldung an neon (`an_neon`); das Release
-scheitert daran nie. Idempotent (zweiter Lauf tut nichts). Probe ohne Änderung:
-`zsh tests/board-nach-release.zsh --probe x.y.z` (auch in `./publish.sh --trocken x.y.z`); Test ohne Netz:
-`zsh tests/board_nach_release_test.zsh`.
+automatische schliessen von tasks nach einem release erstellen lassen“. Seit 20.12.2026 ein **Schließweg mit zwei
+Schritten, einer Frist und einer Stelle je Ausgang**: Kein Zweifel bleibt ohne Status; das Skript schließt nur Belegtes,
+Urteile fällt der Entscheid-Schritt, Überfälliges der director (ersetzt die Regel des directors vom 3.12. „Zweifel nie
+automatisch schließen“; M1 bis M3 mit Wortlaut des Maintainers in `ENTSCHEIDUNGEN.md`).
 
-**Design-Einträge zur Abnahme** (Maintainer 18.11.2026: „wir folgen den empfehlungen des opus agenten“): Steht in einer Notiz „zur Abnahme“ (der Designer schreibt es beim Commit) und danach kein „abgenommen“ (Groß-/Kleinschreibung egal), ist der Eintrag trotz Hash-Treffer ein Zweifel und wird nicht geschlossen. Die Frist von 7 Tagen läuft ab dem Datum in der Notiz, sonst ab dem ersten Auftreten im Zweifel-Protokoll; danach steht „Abnahme überfällig: <Titel>, seit <Datum>“ im Morgenbrief. Mit „abgenommen“ (Designer, Maintainer oder automatische Abnahme) gilt der Treffer wie sonst, auch wenn der Commit in einem früheren Release steckt (Notiz „erledigt bis vX.Y.Z (<Hash>, nach Abnahme), automatisch geschlossen“). Das ist nur eine Markierung, keine neue Regel „Abnahme vor Done“.
+**Schritt 1, ohne Claude:** Als letzten Schritt ruft `publish.sh` `tests/board-nach-release.zsh <version>` auf (alle
+Release-Wege enden dort: Nachtlauf, Release unter Tage, Zwischen-Release). Es liest das Board einmal und prüft **alle**
+offenen Einträge mit „committet“-Notiz gegen **alle** Releases bis `v<version>`, nur über den Commit-Hash in einem
+„committet“-Absatz (auch derselbe Patch nach Rebase oder Cherry-Pick) und über „(GitHub #n)“ im Commit gegen
+„GitHub #n“ im Titel, nie über Textähnlichkeit. Unberührt bleiben „Wartet auf OK“, „Pausiert“, „Fehlgeschlagen“ und
+Einträge mit Abnahme-Urteil Rest oder Mangel (die nimmt der Bau).
 
-**Automatische Abnahme** (ab Bau Teil 5 ersetzt durch die Abnahme je Runde, Maintainer 20.12.2026, `AGENTS.md` Auswahlregel Punkt 8; Maintainer 20.11.2026, neon-Sitzung: „Nein wir brauchen hier eine automatische abnahme nach jedem release. Kümmer dich darum und beauftrage alle tasks auf der liste zu prüfen und abzunehmen was offen ist“): Nach `board-nach-release.zsh` startet `publish.sh` abgekoppelt `tests/abnahme-nach-release.zsh --hintergrund <version>` (publish.sh wartet nicht; Zeile im Release-Bericht; `./publish.sh --trocken` zeigt nur `--probe`). Das Skript wählt ohne Claude die offenen Einträge mit „zur Abnahme“ ohne spätere „abgenommen“ oder „Abnahme: Mangel“, deren Commits alle in v<version> oder früher stecken, wartet auf 09:00–23:00, freies neon (CI, Testlauf, Release) und das Kontingent (`kontingent.sh` höchstens stündlich; Woche ab 98 %: aufs nächste Release verschoben; 5-Stunden-Fenster ab `FUENF_STUNDEN_MAX`, im Volldampf Drosselstufe 3, sonst mehr als `SPAR_MAX` über dem Soll: warten, höchstens 18 Stunden), legt eine Arbeitskopie am Release-Stand an und lässt Opus mit `tests/abnahme-auftrag.md` urteilen (Maßstab des Designers, Gedächtnis `~/halo-nacht/abnahme-gedaechtnis.md`). Das Skript schreibt die Notizen („abgenommen …“, „Abnahme: Mangel – …“ mit Status Todo), Geschmacksfragen nach `~/halo-aufgaben/abnahme-maintainer.md` (Morgenbrief, [handeln]) und schließt Abgenommenes gleich mit `board-nach-release.zsh --nur-abgenommen <version>` (ohne Zweifel-Zeilen). Nie Done ohne Abnahme, nie Code, nie Push; Board nicht lesbar: nichts tun, Meldung an neon. Pause „abnahme“ in `pausen.txt`. Protokoll `~/halo-nacht/abnahme-nach-release.log`, Bericht `~/halo-berichte/<datum>-abnahme-v<version>.md`. Test: `zsh tests/abnahme_nach_release_test.zsh`.
+| Fall | Ausgang | Wer |
+|---|---|---|
+| Commit in einem Release, nichts offen | Notiz „erledigt in vX.Y.Z (<Hash>), automatisch geschlossen“, Done (archiviert) | Skript |
+| Design, „zur Abnahme“ ohne Urteil | „Wartet auf Prüfung“ (die Abnahme je Lauf nimmt ihn) | Skript, dann designer |
+| Abnahme-Urteil Rest oder Mangel | kein Zweifel; „In Progress“, für den Bau wählbar | Bau-Lauf |
+| Reihe n/m, Schritt im Release | Notiz „Schritt n in vX.Y.Z enthalten“, „Wartet auf OK“ (Titel „Tests: …“ sind nie Reihen) | Skript, dann Maintainer |
+| Alle Commits auf main, noch kein Release | „Wartet auf Prüfung“ (wartet auf das Release) | Skript |
+| Commit seit über 3 Tagen nicht auf main | Notiz „zurück auf Todo: …“, Todo, ohne Fehlversuch | Skript, dann Bau-Lauf |
+| Klammer, alle Teile archiviert | Notiz „alle Teile erledigt, automatisch geschlossen“, Done | Skript |
+| Rest, Teil-Fix, Todo trotz Commit, Revert ohne Vermerk, neuere Arbeit nicht auf main | Entscheid-Schritt (Schritt 2) | Lauf mit Claude |
+| Zweifel älter als 3 Tage | AUFTRAG an den director mit Liste | director |
 
-**Aufräumen nach dem Release** (Maintainer 21.11.2026, Sitzung neon: „wir brauchen einen automatismus der nach jedem release erneut mit einem opus agenten durch alle einträge auf dem board geht und schliesst was geht“): Nach der Abnahme startet `publish.sh` abgekoppelt `tests/aufraeumen-nach-release.zsh --hintergrund <version>` (Zeile im Release-Bericht; `./publish.sh --trocken` zeigt die Summe aus `--probe`). Eigenes Skript statt Erweiterung der Abnahme: die Abnahme urteilt mit dem Maßstab des Designers und eigenen Bildern über wenige Design-Einträge, das Aufräumen liest nur (keine Testläufe) und geht durch alles; es wartet, bis die Abnahme fertig ist (sieht deren Ergebnis, nie zwei Opus-Läufe zugleich), und lässt Einträge mit offenem „zur Abnahme“ aus. Kandidaten: alle offenen Board-Einträge außer „Wartet auf OK“, „Wartet bewusst bis …“ und offener Abnahme, dazu alle offenen GitHub-Issues (Pull Requests nie). Warten wie die Abnahme (Pause `release-aufraeumen` in `pausen.txt`, 09:00–23:00, neon frei, Kontingent; höchstens 24 Stunden, nur neon belegt: läuft trotzdem). Dann Arbeitskopie am Release-Stand und Opus mit `tests/aufraeumen-auftrag.md` (höchstens 180 Minuten, Gedächtnis `~/halo-nacht/aufraeumen-gedaechtnis.md`); Claude schreibt nur Ergebnisdatei und Bericht, das Skript schreibt, nachdem es Board und Issues neu gelesen hat (nur Offenes, seit der Prüfung Unverändertes): **erledigt** nur, wenn jeder genannte Hash ein Commit auf `origin/main` ist und im Tag `v<version>` steckt (Board auch: derselbe Patch), Board: Notiz „erledigt in vX.Y.Z (<Hash>), Aufräumen nach Release …“ und `board.sh status <id> done <Hash>` (nie Reihen n/m), Issue: `gh issue close --reason completed` mit festem Text „Fixed in <erstes Release mit allen Hashes>. Thunderbird installs the update automatically. Thanks for reporting!“ (kein Text von Claude nach außen); **maintainer**: Ja/Nein-Frage nach `~/halo-aufgaben/aufraeumen-maintainer.md` (Morgenbrief, [handeln]), Board zusätzlich Notiz „Entscheidung fehlt seit <Datum>: <Frage>“ (je unverändertem Stand nur einmal); **offen**/**ausgelassen**: nur Bericht. Schließen wegen Inaktivität bleibt bei `tests/inaktivitaet.sh` und der GitHub-Routine. Board nicht lesbar: nichts tun, Meldung an neon; Issues nicht lesbar: nur das Board. Protokoll `~/halo-nacht/aufraeumen-nach-release.log` (geschlossene Issues zusätzlich `aufraeumen-issues.log`), Bericht `~/halo-berichte/<datum>-aufraeumen-v<version>.md`. Test: `zsh tests/aufraeumen_nach_release_test.zsh`.
+**Frist** 3 Tage (`BNR_FRIST_TAGE`; M3, Maintainer 20.12.2026), auch für die Abnahme. **Stand-Datei**
+`~/halo-aufgaben/board-offen.tsv` (`HALO_BNR_STAND`), bei jedem echten Lauf neu geschrieben, je Eintrag ohne Ausgang
+eine Zeile `<id> <abnahme|entscheid> <seit> <Grund> <Hash> <Titel>`; `seit` bleibt aus dem vorigen Lauf. Der
+Morgenbrief nennt „Board: n Einträge warten auf Entscheid, m auf Abnahme“ und je Zeile über der Frist „Überfällig seit
+<Datum>: <Titel> – <Grund>“. `~/halo-aufgaben/board-nach-release-zweifel.md` bleibt reines Protokoll. Board nicht
+lesbar oder Schreiben gescheitert: nichts bzw. nur Fehlendes, Meldung an neon (`an_neon`); das Release scheitert daran
+nie. Idempotent. Probe ohne Änderung: `zsh tests/board-nach-release.zsh --probe x.y.z` (auch in
+`./publish.sh --trocken x.y.z`); Test ohne Netz: `zsh tests/board_nach_release_test.zsh`.
+
+**Design-Einträge zur Abnahme** (Maintainer 18.11.2026: „wir folgen den empfehlungen des opus agenten“): Steht in einer
+Notiz „zur Abnahme“ und danach kein „abgenommen“ (Groß-/Kleinschreibung egal), schließt Schritt 1 nicht, sondern setzt
+„Wartet auf Prüfung“; die Abnahme je Lauf (`tests/abnahme-je-lauf.zsh`, `AGENTS.md` Auswahlregel Punkt 8) urteilt. Mit
+„abgenommen“ gilt der Treffer wie sonst, auch für einen Commit in einem früheren Release (Notiz „erledigt bis vX.Y.Z
+(<Hash>, nach Abnahme), automatisch geschlossen“). Die frühere Abnahme nach dem Release
+(`tests/abnahme-nach-release.zsh`, Maintainer 20.11.2026) ist seit 20.12.2026 gelöscht.
+
+**Schritt 2, Entscheid (Aufräumen nach dem Release;** Maintainer 21.11.2026, Sitzung neon: „wir brauchen einen
+automatismus der nach jedem release erneut mit einem opus agenten durch alle einträge auf dem board geht und schliesst
+was geht“, eingeengt durch M1 am 20.12.2026**):** Nach Schritt 1 startet `publish.sh` abgekoppelt
+`tests/aufraeumen-nach-release.zsh --hintergrund <version>` (Zeile im Release-Bericht; `./publish.sh --trocken` zeigt
+die Summe aus `--probe`). Kandidaten: nur die Einträge mit Art `entscheid` aus der Stand-Datei, jeder mit Pflicht-Urteil
+und Grund im Auftrag, dazu alle offenen GitHub-Issues (Pull Requests nie); alle übrigen Einträge prüft der tägliche
+Board-Durchgang. Warten: Pause `release-aufraeumen` in `pausen.txt`, 09:00–23:00, neon frei, Kontingent; höchstens 24
+Stunden, nur neon belegt: läuft trotzdem. Dann Arbeitskopie am Release-Stand und Opus mit `tests/aufraeumen-auftrag.md`
+(höchstens 180 Minuten, Gedächtnis `~/halo-nacht/aufraeumen-gedaechtnis.md`); Claude schreibt nur Ergebnisdatei und
+Bericht, das Skript schreibt, nachdem es Board und Issues neu gelesen hat (nur Offenes, seit der Prüfung Unverändertes):
+- **erledigt** nur, wenn jeder genannte Hash ein Commit auf `origin/main` ist und im Tag `v<version>` steckt (Board
+  auch: derselbe Patch) und keine Abnahme offen ist: Board Notiz „erledigt in vX.Y.Z (<Hash>), Aufräumen nach Release
+  …“ und Done (nie Reihen n/m); Issue `gh issue close --reason completed` mit festem Text „Fixed in <erstes Release mit
+  allen Hashes>. Thunderbird installs the update automatically. Thanks for reporting!“ (kein Text von Claude nach außen);
+- **rest**: neuer Eintrag für den Rest, der alte Done; **abnahme**: „Wartet auf Prüfung“; **zurueck**: Todo mit Grund;
+- **maintainer**: „Wartet auf OK“ und Ja/Nein-Frage nach `~/halo-aufgaben/aufraeumen-maintainer.md` (Morgenbrief,
+  [handeln]), Notiz „Entscheidung fehlt seit <Datum>: <Frage>“;
+- **offen**/**ausgelassen**: nur Bericht; was danach über der Frist in der Stand-Datei steht, meldet Schritt 1 beim nächsten Release dem director.
+Schließen wegen Inaktivität bleibt bei `tests/inaktivitaet.sh` und der GitHub-Routine. Board nicht lesbar: nichts tun,
+Meldung an neon; Issues nicht lesbar: nur das Board. Protokoll `~/halo-nacht/aufraeumen-nach-release.log` (geschlossene
+Issues zusätzlich `aufraeumen-issues.log`), Bericht `~/halo-berichte/<datum>-aufraeumen-v<version>.md`. Test:
+`zsh tests/aufraeumen_nach_release_test.zsh`.
 
 **Verwandte Einträge nach jedem Release** (Maintainer 7.12.2026, Wortlaut in `ENTSCHEIDUNGEN.md` „Verwandte Einträge nach jedem Release suchen und schließen“, Kurzfassung in `AGENTS.md` „Aufgabenliste“): neon-board sucht nach jedem Release zu jedem erledigten Eintrag die verwandten offenen Einträge (gleicher Fehler, gleiche Stelle, gleiches GitHub-Issue). Ist deren Soll durch die Korrektur nachweislich erfüllt, schließt neon-board sie mit Verweis (Done heißt archivieren); sonst Notiz „vermutlich mit <Version> erledigt, prüfen“. Stand: beschlossen, noch nicht als eigener Schritt gebaut; bis dahin geht das „Aufräumen nach dem Release“ (oben) durch alle offenen Einträge und deckt verwandte mit ab. Beschlossen ist die engere Fassung (nur vom Release berührte Einträge); der Umbau steht aus.
 

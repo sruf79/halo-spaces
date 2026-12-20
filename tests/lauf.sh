@@ -358,36 +358,53 @@ rot() {   # 0 = etwas getan (Runde zu Ende), 1 = nichts rot
         zw=pruef/gruppe-${TAG//-/}-r$lauf z=$LAUF_DIR/gruppe-${TAG//-/}-r$lauf
         erg=$PFX-rot-$lauf.erg abschnitt=$(abschnitt rot-$lauf)
         rot_merken $lauf reparatur
-        arbeitskopie $zw $z || return 0
+        arbeitskopie $zw $z || { rot_ruecknahme $lauf; return 0 }
         claude_runde rot $K[MODELL_STARK] "$(kopf "Rot auf main: Lauf $lauf (Abschnitt „Rot“ des Auftrags; Reparatur, höchstens diese eine Runde)" $erg $abschnitt $z $zw)" ${${TROCKEN:+$REPO}:-$z} $(frist $K[RUNDE_MAX])
         nach_bau r$lauf $zw $z $erg $PFX-rot-$lauf.karten "Reparatur Lauf $lauf" vorne
+        # ohne Reparatur-Commit sofort zurücknehmen (der Lauf gilt danach als behandelt)
+        [[ -n $TROCKEN ]] || grep -q "^$zw"$'\t' $WARTESCHLANGE 2>/dev/null || rot_ruecknahme $lauf
       else
-        rot_merken $lauf ruecknahme
-        if [[ -n $TROCKEN ]]; then wuerde "Rücknahme: tests/rot-nebenzweig.sh --lauf $lauf $REPO, dann git push origin main"
-        else
-          git -C $REPO fetch -q origin 2>/dev/null; git -C $REPO merge -q --ff-only origin/main >>$LOG 2>&1
-          z=$(zsh $T/rot-nebenzweig.sh --lauf $lauf $REPO 2>&1); log "Rücknahme (rot-nebenzweig.sh): ${z//$'\n'/ | }"
-          if [[ $z == *NEBENZWEIG* ]] && git -C $REPO push -q origin main >>$LOG 2>&1; then
-            log "Rücknahme gepusht ($(git -C $REPO rev-parse --short HEAD)); Windows-Lauf gestartet"
-            gh workflow run test.yml -R $R -f ziel=windows --ref main >>$LOG 2>&1
-          else
-            HALO_NEON_SITZUNG=director an_neon "INFO [lauf] main rot (Lauf $lauf), Rücknahme nicht möglich: ${${z//$'\n'/ }[1,300]}. Die Schleife baut weiter; Ursache belegen, dann tests/rot-nebenzweig.sh --commit <Hash>." lauf >/dev/null 2>&1
-          fi
-        fi
+        rot_ruecknahme $lauf
       fi
       return 0
     fi
   fi
-  # rote Nebenzweige pruef/rot-*, die nicht in main stecken: je Zweig und Tag eine Untersuchung
+  # rote Nebenzweige pruef/rot-<Karte>, die nicht in main stecken: je Zweig und Tag eine Untersuchung; der Fix kommt auf
+  # einen Zweig pruef/gruppe-<datum>-z<n> vom Nebenzweig und über die Warteschlange nach main (nur mit gemeldeter Karte)
+  local stufe modell n=0
   for zw in $(git -C $REPO for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/pruef/rot-*' 2>/dev/null); do
     git -C $REPO merge-base --is-ancestor origin/$zw origin/main 2>/dev/null && continue
-    grep -qF -- "$TAG"$'\t'"$zw" $ZWEIGE_DATEI 2>/dev/null && continue
+    grep -qE -- "^($TAG|alle)"$'\t'"$zw\$" $ZWEIGE_DATEI 2>/dev/null && continue
     print -r -- "$TAG"$'\t'"$zw" >> $ZWEIGE_DATEI
+    stufe=$(rot_stufe ${zw#pruef/rot-} 2>/dev/null) modell=$K[MODELL_STARK]
+    case $stufe in
+      Fable) modell=fable ;;
+      Maintainer) HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Nebenzweig $zw: Zähler auf Stufe Maintainer (rot_stufe) – die Schleife untersucht ihn nicht." lauf >/dev/null 2>&1; continue ;;
+    esac
+    n=$(grep -c "^$TAG"$'\t' $ZWEIGE_DATEI)
+    z=pruef/gruppe-${TAG//-/}-z$n
     puls rot-zweig - - $zw
-    claude_runde rot-zweig $K[MODELL_STARK] "$(kopf "Roter Nebenzweig $zw: Untersuchung (Abschnitt „Rot“ des Auftrags, Modell nach rot_stufe)" $PFX-${zw//\//-}.erg $(abschnitt ${zw//\//-}))" $REPO $(frist $K[RUNDE_MAX])
+    erg=$PFX-${zw//\//-}.erg
+    arbeitskopie $z $LAUF_DIR/gruppe-${TAG//-/}-z$n origin/$zw || return 0
+    claude_runde rot-zweig $modell "$(kopf "Roter Nebenzweig $zw: Untersuchung und Fix (Abschnitt „Rot“ des Auftrags; Stufe nach rot_stufe: ${stufe:-Opus})" $erg $(abschnitt ${zw//\//-}) $LAUF_DIR/gruppe-${TAG//-/}-z$n $z)" ${${TROCKEN:+$REPO}:-$LAUF_DIR/gruppe-${TAG//-/}-z$n} $(frist $K[RUNDE_MAX])
+    nach_bau z$n $z $LAUF_DIR/gruppe-${TAG//-/}-z$n $erg $PFX-${zw//\//-}.karten "Nebenzweig $zw"
+    [[ -z $TROCKEN ]] && grep -q "^$z"$'\t' $WARTESCHLANGE 2>/dev/null && print -r -- "alle"$'\t'"$zw" >> $ZWEIGE_DATEI
     return 0
   done
   return 1
+}
+rot_ruecknahme() {   # <Lauf> – Verursacher über tests/rot-nebenzweig.sh herausnehmen, main pushen, Windows-Lauf starten
+  rot_merken $1 ruecknahme
+  if [[ -n $TROCKEN ]]; then wuerde "Rücknahme: tests/rot-nebenzweig.sh --lauf $1 $REPO, dann git push origin main"; return 0; fi
+  local z
+  git -C $REPO fetch -q origin 2>/dev/null; git -C $REPO merge -q --ff-only origin/main >>$LOG 2>&1
+  z=$(zsh $T/rot-nebenzweig.sh --lauf $1 $REPO 2>&1); log "Rücknahme (rot-nebenzweig.sh): ${z//$'\n'/ | }"
+  if [[ $z == *NEBENZWEIG* ]] && git -C $REPO push -q origin main >>$LOG 2>&1; then
+    log "Rücknahme gepusht ($(git -C $REPO rev-parse --short HEAD)); Windows-Lauf gestartet"
+    gh workflow run test.yml -R $R -f ziel=windows --ref main >>$LOG 2>&1
+  else
+    HALO_NEON_SITZUNG=director an_neon "INFO [lauf] main rot (Lauf $1), Rücknahme nicht möglich: ${${z//$'\n'/ }[1,300]}. Die Schleife baut weiter; Ursache belegen, dann tests/rot-nebenzweig.sh --commit <Hash>." lauf >/dev/null 2>&1
+  fi
 }
 
 # ======================= Schritt 3: Abnahme =======================
@@ -439,10 +456,10 @@ gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t
   log "Gruppe gewählt: $GRUPPE_NAME (${#${(f)AUSWAHL}} Einträge)"
   return 0
 }
-arbeitskopie() {   # <Zweig> <Ordner> – Arbeitskopie im eigenen Klon von origin/main
-  if [[ -n $TROCKEN ]]; then wuerde "Arbeitskopie $2 auf Zweig $1 von origin/main anlegen"; return 0; fi
+arbeitskopie() {   # <Zweig> <Ordner> [<Basis>] – Arbeitskopie im eigenen Klon, Basis Standard origin/main
+  if [[ -n $TROCKEN ]]; then wuerde "Arbeitskopie $2 auf Zweig $1 von ${3:-origin/main} anlegen"; return 0; fi
   git -C $REPO fetch -q origin 2>/dev/null
-  git -C $REPO worktree add -q -b $1 $2 origin/main >>$LOG 2>&1 || { log "FEHLER: Arbeitskopie $2 nicht angelegt"; return 1 }
+  git -C $REPO worktree add -q -b $1 $2 ${3:-origin/main} >>$LOG 2>&1 || { log "FEHLER: Arbeitskopie $2 nicht angelegt"; return 1 }
 }
 nach_bau() {   # <Nr> <Zweig> <Ordner> <Ergebnisdatei> <Kartendatei> <Name> [vorne] – Ergebnis lesen, Zweig in die Warteschlange
   local nr=$1 zw=$2 wt=$3 erg=$4 kd=$5 name=$6 z
@@ -457,7 +474,8 @@ nach_bau() {   # <Nr> <Zweig> <Ordner> <Ergebnisdatei> <Kartendatei> <Name> [vor
     [[ $z == (#b)erledigt\ ([^ ]##)\ ([0-9a-f](#c7,40))* ]] && print -r -- "$match[1]"$'\t'"$match[2]" >> $kd
   done
   git -C $REPO worktree remove $wt >>$LOG 2>&1 || log "Arbeitskopie $wt bleibt (Ungespeichertes)"
-  if [[ -n $(git -C $REPO rev-list origin/main..$zw 2>/dev/null) ]]; then
+  # Gruppen und Nebenzweige nur mit gemeldeter Karte; eine Reparatur („vorne“) genügt ein Commit
+  if [[ -s $kd || -n $7 ]] && [[ -n $(git -C $REPO rev-list origin/main..$zw 2>/dev/null) ]]; then
     print -r -- "$nr"$'\t'"$zw"$'\t'"$PHASE"$'\t'"wartet"$'\t'"$name" >> $GRUPPEN
     z="$zw"$'\t'"$kd"$'\t'"$nr"$'\t'"$TAG"
     if [[ -n $7 && -s $WARTESCHLANGE ]]; then { print -r -- $z; cat $WARTESCHLANGE } > $WARTESCHLANGE.neu && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE

@@ -128,7 +128,9 @@ begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`
   sie von der **veranlassenden** Sitzung (designer, orga, director …), auch wenn neon-board den Eintrag anlegt; neon-board
   schätzt nicht. Wer später Wesentliches ergänzt, passt die Zeile an. `board.sh neu` lehnt einen Text ohne gültige Zeile
   (`^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)$`; auch 0, 11 und „klein“ nicht) ab. Die Zeile wählt das Modell
-  (bis Aufwand 4 immer Sonnet, ab 5 das genannte; Auswahlregel `AGENTS.md`, Maintainer 20.12.2026). Die Runde ohne Mac nimmt
+  (bis Aufwand 4 immer Sonnet, ab 5 das genannte; Auswahlregel `AGENTS.md`, Maintainer 16.12. und 20.12.2026): eine Zeile
+  wie „Aufwand: 4 · Modell: Opus“ wird trotzdem mit Sonnet gebaut (Ausnahme nur rote Prüfungen); wer so eine Zeile
+  anlegt oder findet, setzt sie auf Sonnet oder hebt den Aufwand auf 5, wenn Opus wirklich nötig ist. Die Runde ohne Mac nimmt
   nur offene App-Einträge (Titelanfänge: Liste `APP` in `tests/spar-aufwand.zsh`, nie Tests, Betrieb, Ablauf, Doku, Store,
   Werbung, Release), deren Zeile Sonnet ergibt. Ein Fehlversuch (rot im Gruppentest oder in der CI durch den Eintrag, Rücknahme,
   Ablehnung des designers) bekommt die Notiz „Fehlversuch n: <Grund>“ (`tests/spar-aufwand.zsh fehlversuch`), beim zweiten

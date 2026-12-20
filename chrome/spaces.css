@@ -13115,15 +13115,10 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   display: none !important;
 }
 
-/* Einstellungen → Window Layout: Erklärung zu „Hide title bar“ unter dem
-   Schalter wie bei den übrigen Optionen */
-#layoutGroup > hbox:first-of-type {
-  flex-direction: column !important;
-  align-items: flex-start !important;
-}
-
-#layoutGroup > hbox:first-of-type > description {
-  margin-inline-start: 22px !important;
+/* Einstellungen → Window Layout entfällt ganz (Board TD2oo): die Titelleiste ist immer
+   ausgeblendet, die Tab-Leiste bleibt aus; die Pref wird in implementation.js zurückgesetzt */
+#layoutGroup {
+  display: none !important;
 }
 
 /* ---------- Kalender und Aufgaben: ein „+“ wie in Apple Kalender ----------

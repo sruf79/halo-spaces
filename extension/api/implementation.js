@@ -1787,6 +1787,18 @@ function hookLooseTabs(w, restorers = null) {
 // Start und bei jeder Änderung umgestellt; die Tabelle wird dabei entfernt
 const LISTVIEW_PREF = "mail.threadpane.listview";
 const PANE_PREF = "mail.pane_config.dynamic";
+// Titelleiste immer ausgeblendet (Maintainer, Board TD2oo: Ampel und Toolbar in einer Zeile; die Optionen „Hide title bar“
+// und „Hide the tab bar …“ samt „Window Layout“ entfallen): ein früher gespeichertes „Titelleiste zeigen“
+// (mail.tabs.drawInTitlebar false) wird beim Start und bei jeder Änderung auf ausgeblendet zurückgesetzt
+const TITLEBAR_PREF = "mail.tabs.drawInTitlebar";
+function syncTitlebar() {
+  if (!Services.prefs.getBoolPref(TITLEBAR_PREF, true)) {
+    Services.prefs.clearUserPref(TITLEBAR_PREF);
+    if (!Services.prefs.getBoolPref(TITLEBAR_PREF, true)) {
+      Services.prefs.setBoolPref(TITLEBAR_PREF, true);
+    }
+  }
+}
 function syncListView() {
   if (Services.prefs.getIntPref(LISTVIEW_PREF, 0) != 0) {
     Services.prefs.clearUserPref(LISTVIEW_PREF);
@@ -9825,6 +9837,10 @@ class CardEnhancer {
     this.restorers.push(() => Services.prefs.removeObserver(CONTACT_PHOTOS_PREF, photosObs));
     // Mailliste nur als Karten, vertikal – beim Start bestehende Profile umstellen
     syncListView();
+    syncTitlebar();
+    const titleObs = { observe: () => Services.tm.dispatchToMainThread(syncTitlebar) };
+    Services.prefs.addObserver(TITLEBAR_PREF, titleObs);
+    this.restorers.push(() => Services.prefs.removeObserver(TITLEBAR_PREF, titleObs));
     // (nach der laufenden Meldung umstellen: Thunderbird baut die Liste erst
     // fertig um – zurück mitten im eigenen Umbau ließ die Karten verschoben stehen)
     const viewObs = { observe: () => Services.tm.dispatchToMainThread(syncListView) };

@@ -21467,6 +21467,29 @@ def run_checks(m, version, profile, results):
     check("Einstellungen: Bilder der Darstellung (Unterhaltungen, Hell/Dunkel/Auto) als halo-Fenster 118×76 ohne Kasten, ohne Wahl Karten/Tabelle, "
           "Wahl als Ring in der Systemfarbe, Name darunter, gewählt halbfett; Theme-Vorschau unter Add-ons abgerundet mit feiner Kante", appearance_pictures, results)
 
+    def window_layout_removed():
+        # „Window Layout“ (Titelleiste ausblenden, Tab-Leiste bei einem Tab ausblenden) entfällt ganz (Board TD2oo): der
+        # Abschnitt ist nicht sichtbar, die Titelleiste ist immer ausgeblendet – ein gespeichertes „Titelleiste zeigen“
+        # (mail.tabs.drawInTitlebar false) wird zurückgesetzt, auch wenn es später wieder gesetzt wird
+        res = m.js(SNAP_JS + r"""
+          const P = "mail.tabs.drawInTitlebar", out = {};
+          Services.prefs.setBoolPref(P, false);
+          out.reset = await until(() => Services.prefs.getBoolPref(P, true) === true, 4000);
+          w.openPreferencesTab("paneAppearance");
+          await bis(() => { const x = tm.currentTabInfo?.browser?.contentDocument; return x?.readyState == "complete" && x.getElementById("mcAppearance")?.getBoundingClientRect().width > 0; }, "Einstellungen Darstellung sichtbar", 10000);
+          await ruhig(400);
+          const t = tm.currentTabInfo, cd = t.browser.contentDocument, pw = t.browser.contentWindow;
+          const g = cd.getElementById("layoutGroup");
+          out.group = g ? { display: pw.getComputedStyle(g).display, h: Math.round(g.getBoundingClientRect().height) } : "fehlt";
+          out.boxen = ["drawInTitlebar", "autoHideTabbar"].map(id => { const e = cd.getElementById(id); return !e || e.getBoundingClientRect().height == 0; });
+          tm.closeTab(t); await ruhig(300);
+          return out;""")
+        g = res.get("group")
+        ok = res.get("reset") is True and (g == "fehlt" or (g["display"] == "none" and g["h"] == 0)) and all(res.get("boxen") or [False])
+        return ok, f"{res}"
+    check("Einstellungen: Abschnitt „Window Layout“ (Titelleiste, Tab-Leiste) fehlt, die Titelleiste ist immer ausgeblendet und ein gespeichertes „zeigen“ wird zurückgesetzt",
+          window_layout_removed, results)
+
     def rare_icons():
         # Seltene Symbole Teil 2: Ordner-Eigenschaften „Farbe zurücksetzen“ als runder grauer Symbolknopf 26 px mit dem halo-
         # Pfeil zurück; Export-Hinweis mit grauem halo-i; Panel „Kontakt bearbeiten“ mit grauem halo-Adressbuch; globale

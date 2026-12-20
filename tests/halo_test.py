@@ -19790,6 +19790,7 @@ def run_checks(m, version, profile, results):
                      clipped: [...content.children].filter(l => l.getAttribute("item-id") != "spacer" && R(l).width && R(l).right > row.right + 1).map(l => l.getAttribute("item-id") || l.id),
                      search: Math.round(sr.width), ov: o ? { w: Math.round(o.width), gap: Math.round(sr.left - o.right), next: ov.nextElementSibling == search } : null,
                      icon: icon ? [getComputedStyle(icon).maskImage != "none", getComputedStyle(icon).backgroundColor] : null,
+                     cap: ov ? [getComputedStyle(ov).backgroundImage.includes("gradient"), getComputedStyle(ov).boxShadow != "none"] : null,
                      labels: hidden.map(id => (content.querySelector(`:scope > li[item-id="${id}"] .button-label`)?.textContent || "").trim()) };
           };
           try {
@@ -19838,6 +19839,7 @@ def run_checks(m, version, profile, results):
         ok = (bool(n.get("hidden")) and not n.get("partial") and not n.get("clipped") and room < last + 6
               and bool(n.get("ov")) and n["ov"]["w"] == 40 and n["ov"]["next"] and 0 <= n["ov"]["gap"] <= 8
               and bool(n.get("icon")) and n["icon"][0] and n["icon"][1] not in ("rgba(0, 0, 0, 0)", "transparent")
+              and n.get("cap") == [True, True]  # plastische Kapsel (Fläche und Schatten) wie alle Kapseln
               and [i["id"] for i in menu] == n["hidden"] and [i["label"] for i in menu] == n["labels"] and all(i["icon"] and i["label"] for i in menu)
               and all(not i["disabled"] for i in menu if i["id"] in ("reply", "forward-inline", "move-to"))
               and res.get("movePopup") is True

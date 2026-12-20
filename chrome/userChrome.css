@@ -3310,7 +3310,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   margin: 0 6px 0 0 !important;
   padding: 0 !important;
   border-radius: 999px !important;
-  background-color: var(--mt-control) !important;
+  /* runde Einzelkapsel in der Bauart aller Kapseln (Fläche, Kante, Lichtlinie, Schatten) */
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 #mcToolbarOverflow > button {
@@ -3320,8 +3322,13 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   border-radius: 999px !important;
 }
 
-#mcToolbarOverflow > button[open] {
-  background-color: var(--mt-control-hover) !important;
+#mcToolbarOverflow > button:hover:not([disabled]) {
+  background-color: var(--mt-cap-hover) !important;
+  color: var(--mt-text) !important;
+}
+
+#mcToolbarOverflow > button:is(:hover:active, [open]):not([disabled]) {
+  background-color: var(--mt-cap-press) !important;
   color: var(--mt-text) !important;
 }
 

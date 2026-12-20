@@ -244,6 +244,19 @@ for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="$
   ${HALO_ABN_REST:-$HOME/halo-aufgaben/abnahme-rest.md} 2>/dev/null)"}; do
   INFO+=("$(kurz ${z%%$'\t'*} 60): teilweise fertig, Rest: $(kurz ${z#*$'\t'} 160)")
 done
+# Fehlgeschlagen (tests/fehlversuch.zsh, Auswahlregel Teil 6, Maintainer 20.12.2026: „Zweimal rot: Status Fehlgeschlagen,
+# nicht mehr automatisch, Meldung im Morgenbrief“; erneut gescheitert → Entscheid director): Zeilen
+# „- <Datum> <Zeit> | <Art> | <id> | <Titel> | <Grund>“ aus ~/halo-aufgaben/fehlgeschlagen.md seit dem letzten Brief
+for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
+  '/^- [0-9-]+ [0-9:]+ [|]/ { split($1, a, " "); z = a[2] " " a[3]; if (z > s && z <= j) print $2 "\t" $4 "\t" $5 }' \
+  ${HALO_FV_DATEI:-$HOME/halo-aufgaben/fehlgeschlagen.md} 2>/dev/null)"}; do
+  f=("${(@ps:\t:)z}")
+  case $f[1] in
+    fehlgeschlagen) INFO+=("Fehlgeschlagen: $(kurz $f[2] 60) – $(kurz $f[3] 160)") ;;
+    ohne-befund) INFO+=("Fehlgeschlagen, Ursache nicht gefunden (Entscheid director): $(kurz $f[2] 60) – $(kurz $f[3] 160)") ;;
+    gefunden) INFO+=("Fehlgeschlagen, Ursache gefunden, zurück auf Todo: $(kurz $f[2] 60) – $(kurz $f[3] 160)") ;;
+  esac
+done
 # kennung_titel "<Kennung>\t<Titel>\t<Frage>" → „[PVTI_… ]<Titel>: <Frage>“: die Board-Kennung bleibt für die Prüfung
 # „schon entschieden“ (Abschnitt 8a) in der Zeile, einfach() nimmt sie im Brief wieder heraus; Issues (#n) ohne Kennung
 kennung_titel() { local k=${1%%$'\t'*} r=${1#*$'\t'}; print -r -- "${${(M)k:#PVTI_*}:+$k }$(kurz ${r%%$'\t'*} 60): $(kurz ${r#*$'\t'} 160)" }

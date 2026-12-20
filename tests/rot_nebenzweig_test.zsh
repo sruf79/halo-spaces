@@ -75,8 +75,8 @@ pruefe "Nebenzweig: ein Commit über main hinaus (Cherry-pick -x), enthält die 
   '^1$' "cherry picked from commit $A" 'Mail: Liste neu'
 pruefe "Nebenzweig ist kein Vorfahr von main (aufraeumen.sh löscht ihn nicht)" "$(git -C $R merge-base --is-ancestor pruef/rot-PVTI_mail main; print anc=$?)" '^anc=1$'
 pruefe "Zähler: Schlüssel Karte, Zweig, Stufe 1, Original-Hash" "$(cut -f2- $T/rot.txt)" $'^PVTI_mail\tpruef/rot-PVTI_mail\t1\t'$A'$'
-pruefe "Board: Notiz mit Hash, Zweig, Lauf, Stufe und Status Todo" "$(cat $T/folge.log)" \
-  "^notiz PVTI_mail .*Lauf 77.*Commit ${A[1,7]} auf main zurückgenommen.*pruef/rot-PVTI_mail.*Modellstufe: 1\." '^status PVTI_mail todo$'
+pruefe "Board: Notiz mit Hash, Zweig, Lauf, Stufe; Fehlversuch 1 und Status In Progress (Auswahlregel Teil 6)" "$(cat $T/folge.log)" \
+  "^notiz PVTI_mail .*Lauf 77.*Commit ${A[1,7]} auf main zurückgenommen.*pruef/rot-PVTI_mail.*Modellstufe: 1\." '^notiz PVTI_mail Fehlversuch 1: Rücknahme, Release-CI rot \(Lauf 77\).*pruef/rot-PVTI_mail' '^status PVTI_mail arbeit$'
 pruefe "keine Arbeitskopie bleibt zurück" "$(git -C $R worktree list | wc -l | tr -d ' ')" '^1$'
 
 # 3. Derselbe Inhalt kommt nach Rebase/Cherry-pick (neuer Hash) wieder und ist wieder rot: Stufe 2 über die Karte

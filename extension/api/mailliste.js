@@ -956,14 +956,18 @@ class EnhancerMailliste {
 
   // „Newest on Top/Bottom“: Standardrichtung setzen, in allen Ordnern speichern
   // (wie Thunderbirds „Apply to all folders“, aber nur die Richtung) und die
-  // offene Liste gleich umdrehen
+  // offene Liste gleich umdrehen. Thunderbird geht die Ordner mit Pausen durch (bei vielen Ordnern
+  // mehrere Sekunden); ein schneller zweiter Wechsel beendet den vorigen Durchgang, sonst liefen beide
+  // nebeneinander und ließen Ordner gemischt auf beiden Richtungen. Das Ende des Durchgangs steht in
+  // a3.__mcSortOrderDone (Promise)
   applySortOrderToAll(a3, order) {
     Services.prefs.setIntPref("mailnews.default_sort_order", order);
+    const run = (this.sortOrderRun = (this.sortOrderRun || 0) + 1);
     try {
       const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
       const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
       const commit = folder => {
-        if (folder.isServer) {
+        if (folder.isServer || run != this.sortOrderRun) {
           return;
         }
         try {
@@ -973,8 +977,11 @@ class EnhancerMailliste {
         }
         folder.msgDatabase = null;
       };
-      (async () => {
+      a3.__mcSortOrderDone = (async () => {
         for (const server of MailServices.accounts.allServers) {
+          if (run != this.sortOrderRun) {
+            return;
+          }
           await MailUtils.takeActionOnFolderAndDescendents(server.rootFolder, commit);
         }
       })().catch(e => log("sort order all error", e));

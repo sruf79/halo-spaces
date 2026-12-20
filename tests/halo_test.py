@@ -5408,10 +5408,11 @@ def reading_checks(m, results):
           const before = Services.prefs.getIntPref(PREF);
           try {
             Services.prefs.setIntPref(PREF, 2); await show(); out.initial = checked();
-            top().doCommand(); await ruhig(300); bottom().doCommand(); await ruhig(1500);
+            // Thunderbird geht die Ordner mit Pausen durch (im vollen Profil viele Ordner): auf das Ende des Durchgangs warten
+            top().doCommand(); await ruhig(300); bottom().doCommand(); await a3.__mcSortOrderDone; await ruhig(300);
             await show();
             out.pref = Services.prefs.getIntPref(PREF); out.checked = checked(); out.view = a3.gDBView.sortOrder; out.folders = infos();
-            top().doCommand(); await ruhig(1500); await show();
+            top().doCommand(); await a3.__mcSortOrderDone; await ruhig(300); await show();
             out.pref2 = Services.prefs.getIntPref(PREF); out.checked2 = checked(); out.view2 = a3.gDBView.sortOrder; out.folders2 = infos();
           } finally { Services.prefs.setIntPref(PREF, before); a3.sortController.sortDescending(); await ruhig(300); }
           return out;""")
@@ -19789,6 +19790,7 @@ def run_checks(m, version, profile, results):
                      clipped: [...content.children].filter(l => l.getAttribute("item-id") != "spacer" && R(l).width && R(l).right > row.right + 1).map(l => l.getAttribute("item-id") || l.id),
                      search: Math.round(sr.width), ov: o ? { w: Math.round(o.width), gap: Math.round(sr.left - o.right), next: ov.nextElementSibling == search } : null,
                      icon: icon ? [getComputedStyle(icon).maskImage != "none", getComputedStyle(icon).backgroundColor] : null,
+                     cap: ov ? [getComputedStyle(ov).backgroundImage.includes("gradient"), getComputedStyle(ov).boxShadow != "none"] : null,
                      labels: hidden.map(id => (content.querySelector(`:scope > li[item-id="${id}"] .button-label`)?.textContent || "").trim()) };
           };
           try {
@@ -19837,6 +19839,7 @@ def run_checks(m, version, profile, results):
         ok = (bool(n.get("hidden")) and not n.get("partial") and not n.get("clipped") and room < last + 6
               and bool(n.get("ov")) and n["ov"]["w"] == 40 and n["ov"]["next"] and 0 <= n["ov"]["gap"] <= 8
               and bool(n.get("icon")) and n["icon"][0] and n["icon"][1] not in ("rgba(0, 0, 0, 0)", "transparent")
+              and n.get("cap") == [True, True]  # plastische Kapsel (Fläche und Schatten) wie alle Kapseln
               and [i["id"] for i in menu] == n["hidden"] and [i["label"] for i in menu] == n["labels"] and all(i["icon"] and i["label"] for i in menu)
               and all(not i["disabled"] for i in menu if i["id"] in ("reply", "forward-inline", "move-to"))
               and res.get("movePopup") is True
@@ -23326,13 +23329,21 @@ def run_checks(m, version, profile, results):
             out.again = await show(); // andere Auswahl und zurück: wieder dunkel
           }
           await api.setSetting("darkMessages", false); out.off = await show();
+          // Schalter im Mailkopf auf hell: weiße Fläche behält Lage, innen 16 px Rahmen; Schalter aus: kein Rahmen
+          if (out.dark) {
+            const md = a3.messageBrowser.contentDocument, cb = md.getElementById("disableDarkReader"), pn = md.getElementById("messagepane");
+            const rahmen = () => { const c = md.defaultView.getComputedStyle(pn); return [c.borderTopWidth, c.borderLeftWidth, c.borderBottomWidth, c.borderRightWidth, c.borderLeftColor].join(" "); };
+            const r0 = rahmen(); cb.checked = true; await ruhig(300); out.rahmenAn = rahmen(); cb.checked = false; await ruhig(300); out.rahmenAus = rahmen(); out.rahmenVor = r0;
+          }
           await api.setSetting("darkMessages", true); out.stored = Services.prefs.prefHasUserValue("mail.dark-reader.enabled");
           return out;""" % ADDON_ID)
         if not res.get("available"):
             return True, f"Thunderbird ohne eigene Umfärbung – Option entfällt {res}"
         ok = (res["option"] is True and res["off"] > 200 and not res["stored"] and (res["on"] < 80 if res["dark"] else res["on"] > 200)
               and (not res["dark"] or (res.get("lightItem") == [False, False, False] and (res.get("light") or 0) > 200
-                                       and res.get("lightChecked") and res.get("again", 999) < 80)))
+                                       and res.get("lightChecked") and res.get("again", 999) < 80
+                                       and res.get("rahmenAn") == "16px 16px 16px 16px rgb(255, 255, 255)"
+                                       and res.get("rahmenAus", "").startswith("0px 0px 0px 0px"))))
         return ok, f"{res}"
     check("Dunkelmodus: HTML-Mail mit hellem Hintergrund dunkel (Option „Dunkle Hintergründe für Nachrichten“), „Show with Light Background“ zeigt nur diese Nachricht hell, ausgeschaltet und hell bleibt sie hell", html_dark, results)
 
@@ -39763,9 +39774,13 @@ Neu
           const names = () => [...pd.querySelectorAll("#paneDeck > .mc-halo-found .mc-halo-found-name")].map(e => e.textContent);
           const dups = list => list.filter((n, i) => list.indexOf(n) != i);
           const out = { before: names().length, dupsBefore: dups(names()) };
+          // laufende Enhancer merken: am Ende alle anhalten und einen einzigen neu starten (sonst liefen drei nebeneinander,
+          // mit doppelten Einfügungen wie #mcTopGrip, und spätere Prüfungen würden rot)
+          const started = [enh];
           for (let i = 0; i < 2; i++) {
             pd.getElementById("mcCat-paneMcHalo").__mcOwner = {};
             Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
+            started.push(Cu.evalInSandbox("enhancer", g));
             await until(() => pd.getElementById("mcCat-paneMcHalo")?.__mcOwner === owner, 8000); await ruhig(500);
           }
           out.after = names().length; out.dupsAfter = dups(names());
@@ -39784,8 +39799,12 @@ Neu
             if (q) out.rounds.push(shown());
           }
           tm.closeTab(tm.currentTabInfo); await ruhig(400);
+          for (const e of started) { try { e.stop(); } catch {} }
+          Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
+          out.restart = await until(() => d.querySelectorAll("#mcTopGrip").length == 1 && d.getElementById("mcTodayToggle")?.__mcOwner === owner, 8000);
+          await toMail(); await ruhig(500);
           return out;""")
-        ok = (res.get("before", 0) > 0 and res["dupsBefore"] == [] and res["after"] == res["before"] and res["dupsAfter"] == []
+        ok = (res.get("before", 0) > 0 and res["dupsBefore"] == [] and res["after"] == res["before"] and res["dupsAfter"] == [] and res.get("restart")
               and all(r.count("Follow-Up Suggestions") == 1 and len(r) == len(set(r)) for r in res["rounds"]))
         return ok, f"{res}"
     check("Einstellungen: Suche zeigt jedes halo.spaces-Ergebnis nur einmal, auch nach neuem Start der Erweiterung und mehrmaligem Tippen („follow“)", pref_search_no_duplicates, results)

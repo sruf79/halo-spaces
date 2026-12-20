@@ -185,6 +185,17 @@ else
   HANDELN+=("Nachtlauf ohne Bericht${g:+ (${g#Grund: })} – ~/halo-nacht/$HEUTE.log ansehen")
   HANDELN_NEU+=(nachtlauf)
 fi
+# 24-Stunden-Schleife (tests/lauf.sh): Pflicht-Marken ~/halo-nacht/<Tag>.pflicht-<Name>. Nur wenn die Schleife läuft bzw.
+# lief (eine Marke von heute oder gestern besteht oder schleife.lock): fehlende Pflichten der Nacht und des Vortags nennen,
+# mit dem Protokoll (nachts <Tag>.log, tagsüber <Tag>-lauf.log); das Morgen-Release ist zur Briefzeit noch nicht fällig
+pf_gestern=$(date -j -v-1d -f %F $HEUTE +%F 2>/dev/null || date -d "$HEUTE - 1 day" +%F)
+pf=($NACHT/$HEUTE.pflicht-*(N) $NACHT/$pf_gestern.pflicht-*(N))
+if [[ -e $NACHT/schleife.lock ]] || (( $#pf )); then
+  pf=()
+  for z in release-nacht nachtbericht; do [[ -e $NACHT/$HEUTE.pflicht-$z ]] || pf+=("$z (~/halo-nacht/$HEUTE.log)"); done
+  [[ -e $NACHT/$pf_gestern.pflicht-tagesbericht ]] || pf+=("tagesbericht ${pf_gestern[9,10]}.${pf_gestern[6,7]}. (~/halo-nacht/$pf_gestern-lauf.log)")
+  (( $#pf )) && INFO+=("Schleife: Pflicht ohne Marke: ${(j:, :)pf}")
+fi
 
 # --- 4. Tagesroutine seit dem letzten Brief (Maintainer 14.11.2026: auch Sa/So) ---
 # Alle Tage vom Tag des letzten Briefs bis gestern: Mo also Fr, Sa, So; Di–Fr der Vortag; Sa Fr, So Sa.
@@ -541,6 +552,11 @@ elif [[ -z $TROCKEN ]]; then
   BOARD_JSON=$(mktemp -t morgenbrief-board) && zsh $BS export > $BOARD_JSON 2>/dev/null \
     || { BOARD_INFO="Aufgabenliste nicht lesbar"; rm -f $BOARD_JSON; BOARD_JSON= }
 else BOARD_INFO="Aufgabenliste im Trockenlauf nicht gelesen"
+fi
+# Wartet auf Prüfung (Auswahlregel Teil 1, 24-Stunden-Schleife): Einträge grün auf main, Done mit dem nächsten Release
+if [[ -n $BOARD_JSON ]]; then
+  wp=$(jq '[.items[] | select((.status // "") == "Wartet auf Prüfung")] | length' $BOARD_JSON 2>/dev/null)
+  [[ $wp == <1-> ]] && INFO+=("Wartet auf Prüfung: $wp Eintr$( (( wp > 1 )) && print äge || print ag ) (grün auf main, Done mit dem nächsten Release)")
 fi
 
 # --- 8a. Schon entschiedene Fragen heraus (Bericht orga 2.12.2026 Vorschlag (a)–(c); Maintainer 2.12.2026: „ja neon darf

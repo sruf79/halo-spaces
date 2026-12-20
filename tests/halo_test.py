@@ -5408,10 +5408,11 @@ def reading_checks(m, results):
           const before = Services.prefs.getIntPref(PREF);
           try {
             Services.prefs.setIntPref(PREF, 2); await show(); out.initial = checked();
-            top().doCommand(); await ruhig(300); bottom().doCommand(); await ruhig(1500);
+            // Thunderbird geht die Ordner mit Pausen durch (im vollen Profil viele Ordner): auf das Ende des Durchgangs warten
+            top().doCommand(); await ruhig(300); bottom().doCommand(); await a3.__mcSortOrderDone; await ruhig(300);
             await show();
             out.pref = Services.prefs.getIntPref(PREF); out.checked = checked(); out.view = a3.gDBView.sortOrder; out.folders = infos();
-            top().doCommand(); await ruhig(1500); await show();
+            top().doCommand(); await a3.__mcSortOrderDone; await ruhig(300); await show();
             out.pref2 = Services.prefs.getIntPref(PREF); out.checked2 = checked(); out.view2 = a3.gDBView.sortOrder; out.folders2 = infos();
           } finally { Services.prefs.setIntPref(PREF, before); a3.sortController.sortDescending(); await ruhig(300); }
           return out;""")
@@ -39756,9 +39757,13 @@ Neu
           const names = () => [...pd.querySelectorAll("#paneDeck > .mc-halo-found .mc-halo-found-name")].map(e => e.textContent);
           const dups = list => list.filter((n, i) => list.indexOf(n) != i);
           const out = { before: names().length, dupsBefore: dups(names()) };
+          // laufende Enhancer merken: am Ende alle anhalten und einen einzigen neu starten (sonst liefen drei nebeneinander,
+          // mit doppelten Einfügungen wie #mcTopGrip, und spätere Prüfungen würden rot)
+          const started = [enh];
           for (let i = 0; i < 2; i++) {
             pd.getElementById("mcCat-paneMcHalo").__mcOwner = {};
             Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
+            started.push(Cu.evalInSandbox("enhancer", g));
             await until(() => pd.getElementById("mcCat-paneMcHalo")?.__mcOwner === owner, 8000); await ruhig(500);
           }
           out.after = names().length; out.dupsAfter = dups(names());
@@ -39777,8 +39782,12 @@ Neu
             if (q) out.rounds.push(shown());
           }
           tm.closeTab(tm.currentTabInfo); await ruhig(400);
+          for (const e of started) { try { e.stop(); } catch {} }
+          Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
+          out.restart = await until(() => d.querySelectorAll("#mcTopGrip").length == 1 && d.getElementById("mcTodayToggle")?.__mcOwner === owner, 8000);
+          await toMail(); await ruhig(500);
           return out;""")
-        ok = (res.get("before", 0) > 0 and res["dupsBefore"] == [] and res["after"] == res["before"] and res["dupsAfter"] == []
+        ok = (res.get("before", 0) > 0 and res["dupsBefore"] == [] and res["after"] == res["before"] and res["dupsAfter"] == [] and res.get("restart")
               and all(r.count("Follow-Up Suggestions") == 1 and len(r) == len(set(r)) for r in res["rounds"]))
         return ok, f"{res}"
     check("Einstellungen: Suche zeigt jedes halo.spaces-Ergebnis nur einmal, auch nach neuem Start der Erweiterung und mehrmaligem Tippen („follow“)", pref_search_no_duplicates, results)

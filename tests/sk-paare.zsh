@@ -17,7 +17,10 @@ SK_PAARE=(mac-remote-control.sh remote-control.sh neon-hook.sh neon-hook.sh
           lauf.sh lauf.sh lauf.conf lauf.conf gruppe-nach-main.zsh gruppe-nach-main.zsh lauf-hilfen.zsh lauf-hilfen.zsh
           stillstand-waechter.sh stillstand-waechter.sh zweig-waechter.sh zweig-waechter.sh
           sitzungen-leeren.sh sitzungen-leeren.sh zeitfenster-hook.sh zeitfenster-hook.sh
-          leitstand-status.zsh leitstand-status.zsh morgenbrief.sh morgenbrief.sh)
+          leitstand-status.zsh leitstand-status.zsh morgenbrief.sh morgenbrief.sh
+          # Teile 5–7 (Auswahlregel; die Schleife ruft sie aus ihrem Klon, die alten Läufe aus ~/.config)
+          abnahme-je-lauf.zsh abnahme-je-lauf.zsh fehlversuch.zsh fehlversuch.zsh ursachensuche.zsh ursachensuche.zsh
+          sparmodus-arbeit.zsh sparmodus-arbeit.zsh sparmodus-luecke.zsh sparmodus-luecke.zsh)
 # sk_veraltet <Quellordner> <Zielordner>: Zieldateinamen, die fehlen oder vom Repo abweichen (eine je Zeile)
 sk_veraltet() {
   local q z

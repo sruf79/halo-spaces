@@ -1,7 +1,5 @@
 #!/bin/zsh
 export HALO_LAUF=lauf
-# Homebrew vor den Minimal-PATH von launchd (O2yX8; gilt auch für gruppe-nach-main.zsh, gh, claude, git)
-export PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH
 # 24-Stunden-Schleife (Bauplan ~/halo-director/2026-12-20-fable-bauplan-24h.md, Schritt C; Maintainer 20.12.2026 „alle
 # empfehlungen von dir sind ok“, ENTSCHEIDUNGEN.md „24-Stunden-Schleife“). Ein Lauf statt Tagesroutine und Nachtlauf:
 # von START (01:30) bis RUHE_AB (23:00) jede Runde dieselben Schritte, Tag und Nacht unterscheiden sich nur durch die
@@ -10,7 +8,8 @@ export PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH
 #      MORGEN_GRUEN bis MORGEN_RELEASE_BIS; Nachtbericht danach; Tagesbericht ab RUHE_AB) → erledigen.
 #   2. Rot auf main (letzter Push-Lauf rot, keine Gruppe unterwegs) bzw. roter Nebenzweig pruef/rot-* → Reparatur
 #      (Claude) bzw. Rücknahme (tests/rot-nebenzweig.sh): nachts Reparatur bis REPARATUR_BIS, tagsüber höchstens eine.
-#   3. Abnahme fällig (tests/abnahme-kandidaten.zsh, Teile 5–7; nur bei frei > 0 und freiem Mac) → designer, Opus.
+#   3. Ursachensuche für „Fehlgeschlagen“ (tests/ursachensuche.zsh, Opus ≤ 20 Min., W7) und Abnahme der Design-Einträge
+#      (tests/abnahme-je-lauf.zsh, einziger Abnahme-Weg; Opus; prüft frei > 0 und Mac selbst), beide nur bei frei > 0.
 #   4. Freies Kontingent messen (tests/frei-messen.zsh, Schritt A), 5-Stunden-Fenster tagsüber, Woche bis WOCHE_MAX.
 #   5. Gruppe wählen (tests/gruppe-waehlen.zsh, Schritt A, Auswahlregel).
 #   6. Gruppe bauen: Claude-Runde nach tests/lauf-auftrag.md im eigenen Klon ~/halo-lauf/repo, Zweig
@@ -40,8 +39,10 @@ export PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH
 #   tests/frei-messen.zsh [--jetzt <ISO>]                letzte Zeile „frei <Punkte> …“ (Wertesatz nach HALO_LAUF_PHASE)
 #   tests/gruppe-waehlen.zsh --frei <n> --phase <p> --bis <HH:MM>   Zeile 1 „gruppe <Name>“, danach je Eintrag
 #                                                        „<Item-ID>\t<Aufwand>\t<Modell>\t<Titel>“; Exitcode ≠ 0 = nichts wählbar
-#   tests/abnahme-kandidaten.zsh                         je Zeile ein Design-Eintrag „Wartet auf Prüfung“, grün auf main
-#   tests/fehlversuch.zsh <Item-ID> <Grund>              (aus tests/gruppe-nach-main.zsh)
+#   tests/abnahme-je-lauf.zsh --frei <n>                 Abnahme samt Board (Teil 5); „Abnahme je Lauf: keine …/verschoben …“ = nichts getan
+#   tests/fehlversuch.zsh kandidaten                     „Fehlgeschlagen“ ohne Ursachensuche (Teil 6); neu <id> <Grund> aus
+#                                                        tests/gruppe-nach-main.zsh und tests/rot-nebenzweig.sh
+#   tests/ursachensuche.zsh 1                            Ursachensuche für einen Eintrag (Teil 6)
 emulate -L zsh
 setopt extendedglob
 export TZ=Europe/Vienna
@@ -417,22 +418,17 @@ rot() {   # 0 = etwas getan (Runde zu Ende), 1 = nichts rot
   fi
   # rote Nebenzweige pruef/rot-<Karte>, die nicht in main stecken: je Zweig und Tag eine Untersuchung; der Fix kommt auf
   # einen Zweig pruef/gruppe-<datum>-z<n> vom Nebenzweig und über die Warteschlange nach main (nur mit gemeldeter Karte)
-  local stufe modell n=0
+  local n=0
   for zw in $(git -C $REPO for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/pruef/rot-*' 2>/dev/null); do
     git -C $REPO merge-base --is-ancestor origin/$zw origin/main 2>/dev/null && continue
     grep -qE -- "^($TAG|alle)"$'\t'"$zw\$" $ZWEIGE_DATEI 2>/dev/null && continue
     print -r -- "$TAG"$'\t'"$zw" >> $ZWEIGE_DATEI
-    stufe=$(rot_stufe ${zw#pruef/rot-} 2>/dev/null) modell=$K[MODELL_STARK]
-    case $stufe in
-      Fable) modell=fable ;;
-      Maintainer) HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Nebenzweig $zw: Zähler auf Stufe Maintainer (rot_stufe) – die Schleife untersucht ihn nicht." lauf >/dev/null 2>&1; continue ;;
-    esac
     n=$(grep -c "^$TAG"$'\t' $ZWEIGE_DATEI)
     z=pruef/gruppe-${TAG//-/}-z$n
     puls rot-zweig - - $zw
     erg=$PFX-${zw//\//-}.erg
     arbeitskopie $z $LAUF_DIR/gruppe-${TAG//-/}-z$n origin/$zw || return 0
-    claude_runde rot-zweig $modell "$(kopf "Roter Nebenzweig $zw: Untersuchung und Fix (Abschnitt „Rot“ des Auftrags; Stufe nach rot_stufe: ${stufe:-Opus})" $erg $(abschnitt ${zw//\//-}) $LAUF_DIR/gruppe-${TAG//-/}-z$n $z)" ${${TROCKEN:+$REPO}:-$LAUF_DIR/gruppe-${TAG//-/}-z$n} $(frist $K[RUNDE_MAX])
+    claude_runde rot-zweig $K[MODELL_STARK] "$(kopf "Roter Nebenzweig $zw: Untersuchung und Fix (Abschnitt „Rot“ des Auftrags; immer Opus, W7)" $erg $(abschnitt ${zw//\//-}) $LAUF_DIR/gruppe-${TAG//-/}-z$n $z)" ${${TROCKEN:+$REPO}:-$LAUF_DIR/gruppe-${TAG//-/}-z$n} $(frist $K[RUNDE_MAX])
     nach_bau z$n $z $LAUF_DIR/gruppe-${TAG//-/}-z$n $erg $PFX-${zw//\//-}.karten "Nebenzweig $zw"
     [[ -z $TROCKEN ]] && grep -q "^$z"$'\t' $WARTESCHLANGE 2>/dev/null && print -r -- "alle"$'\t'"$zw" >> $ZWEIGE_DATEI
     return 0
@@ -453,16 +449,49 @@ rot_ruecknahme() {   # <Lauf> – Verursacher über tests/rot-nebenzweig.sh hera
   fi
 }
 
-# ======================= Schritt 3: Abnahme =======================
-abnahme() {   # 0 = Runde gemacht
-  local ak=$T/abnahme-kandidaten.zsh ids g s=abnahme-$(hm | tr -d :)
+# ======================= Schritt 3: Ursachensuche und Abnahme (Teile 5–7) =======================
+# Beide Skripte starten Claude (Opus) selbst, mit eigener Uhr; die Schleife ruft sie, schreibt Puls und Rundenzeile und
+# hängt die Ausgabe an einen Berichtsabschnitt. Im Trockenlauf nur ihre Probe (liest Board und git, kein Claude).
+skript_runde() {   # <Art> <Minuten> <Ausgabedatei> <Befehl …> – setzt RUNDE_RC
+  local art=$1 min=$2 out=$3 t0=$(jetzt) pid; shift 3
+  RUNDE_NR=$(( $(zeilen $RUNDEN) + 1 ))
+  ( cd $REPO && HALO_REPO=$REPO "$@" ) > $out 2>&1 &
+  pid=$!
+  puls runde-$art $(( t0 + min * 60 )) $pid "${TROCKEN:+Probe }${2:t}"
+  wait $pid; RUNDE_RC=$?
+  print -r -- "$RUNDE_NR"$'\t'"$PHASE"$'\t'"$art"$'\t'"$(hm $t0)"$'\t'"$(hm)"$'\t'"$RUNDE_RC${TROCKEN:+ trocken}" >> $RUNDEN
+  log "$art ($RUNDE_RC): $(tail -3 $out | tr '\n' ' ' | cut -c1-300)"
+}
+ursache() {   # 0 = Runde gemacht (ein Eintrag „Fehlgeschlagen“ untersucht, W7)
+  local us=$T/ursachensuche.zsh fv=$T/fehlversuch.zsh k s=ursache-$(hm | tr -d :)
   (( FREI > 0 )) || return 1
-  [[ -r $ak ]] || { log "Abnahme: ${ak:t} fehlt (Teile 5–7) – übersprungen"; return 1 }
-  ids=$(zsh $ak 2>/dev/null) || return 1
-  [[ -n $ids ]] || return 1
-  if g=$(zsh $T/mac-frei.zsh 2>/dev/null); then :; else log "Abnahme: Mac belegt – später"; return 1; fi
-  puls abnahme - - "${${(f)ids}[1]}"
-  claude_runde abnahme $K[MODELL_STARK] "$(kopf "Abnahme der Design-Einträge (Abschnitt „Abnahme“ des Auftrags): ${(j:, :)${(f)ids}}" $PFX-$s.erg $(abschnitt $s))" $REPO $(frist $K[ABNAHME_MAX])
+  [[ -r $us && -r $fv ]] || { log "Ursachensuche: ${us:t} oder ${fv:t} fehlt (Teile 5–7) – übersprungen"; return 1 }
+  k=$(zsh $fv kandidaten 2>/dev/null | head -1)
+  [[ -n $k ]] || return 1
+  puls ursache - - "${k%%$'\t'*}"
+  if [[ -n $TROCKEN ]]; then
+    skript_runde ursache 1 $PFX-$s.txt zsh $us --probe
+    wuerde "Ursachensuche (Opus, höchstens 20 Min.) für ${k//$'\t'/ }"
+  else
+    skript_runde ursache 25 $PFX-$s.txt zsh $us 1
+  fi
+  { print "Ursachensuche $(hm): ${k//$'\t'/ – }"; tail -5 $PFX-$s.txt } >> $(abschnitt $s)
+  return 0
+}
+abnahme() {   # 0 = Runde gemacht; einziger Abnahme-Weg: tests/abnahme-je-lauf.zsh (Kandidaten, Mac, frei, Board selbst)
+  local abj=$T/abnahme-je-lauf.zsh s=abnahme-$(hm | tr -d :) z
+  (( FREI > 0 )) || return 1
+  [[ -r $abj ]] || { log "Abnahme: ${abj:t} fehlt (Teile 5–7) – übersprungen"; return 1 }
+  if [[ -n $TROCKEN ]]; then
+    skript_runde abnahme 1 $PFX-$s.txt zsh $abj --probe
+  else
+    ABJ_DAUER=$K[ABNAHME_MAX] skript_runde abnahme $(( K[ABNAHME_MAX] + 5 )) $PFX-$s.txt zsh $abj --frei $FREI
+  fi
+  z=$(grep -m1 '^Abnahme je Lauf: ' $PFX-$s.txt)
+  # nichts getan (keine Kandidaten, verschoben) oder Fehler (Board nicht lesbar) → nächster Schritt
+  [[ $z == 'Abnahme je Lauf: '(keine|verschoben)* ]] && return 1
+  (( RUNDE_RC == 0 )) || return 1
+  { print "Abnahme je Lauf $(hm):"; tail -8 $PFX-$s.txt } >> $(abschnitt $s)
   return 0
 }
 
@@ -648,7 +677,8 @@ while true; do
   rot && continue                            # 2
   FENSTER_BIS=
   puls frei; frei_messen                     # 4 (vor 3: Abnahme nur bei frei > 0)
-  abnahme && continue                        # 3
+  ursache && continue                        # 3a Ursachensuche (Fehlgeschlagen)
+  abnahme && continue                        # 3b Abnahme je Lauf
   if [[ $PHASE == abend ]]; then
     ohne_claude "nach $K[LETZTER_BEGINN] keine neue Gruppe"
   elif [[ -n $FENSTER_BIS ]] && (( FENSTER_BIS > $(jetzt) )); then

@@ -31,8 +31,10 @@ export HALO_LAUF=lauf
 #   Test hängt oder fehlt (ci-warten.sh 3/4 oder über CI_MAX): „nicht geprüft“, Exitcode 4; die nächste Runde ruft
 #   --pruefen <Commit>. Abgelehnt (Sperre, Uhrzeit, Vorbedingung): Exitcode 5. Aufruf: 2.
 # Zeilen auf stdout und ins Protokoll $LOG (Standard ~/halo-nacht/<datum>-gruppe-nach-main.log, im Trockenlauf keines).
-# Fehlversuch: HALO_FEHLVERSUCH (Standard <Repo>/tests/fehlversuch.zsh, Teile 5–7) mit <Item-ID> <Grund>; fehlt es, nur
-# eine Zeile „Fehlversuch nicht gezählt“.
+# Fehlversuch: zählt tests/rot-nebenzweig.sh selbst (fehlversuch.zsh neu, findet die Karte über die Notiz „committet, auf
+# main als …“); nur wenn es keine eindeutige Karte fand, zählt dieses Skript mit HALO_FEHLVERSUCH (Standard
+# <Repo>/tests/fehlversuch.zsh, Teile 5–7) „neu <Item-ID> <Grund> gruppe-nach-main“ (nie doppelt); fehlt es, nur eine
+# Zeile „Fehlversuch nicht gezählt“.
 # Zum Proben: HALO_JETZT=<ISO-Zeit> (Uhr), HALO_GNM_BOARD (Befehl statt „zsh <Repo>/tests/board.sh“), CI_MAX (Minuten).
 emulate -L zsh
 setopt extendedglob pipe_fail
@@ -149,7 +151,7 @@ board() {   # notiz|status <id> <…> – im Trockenlauf nur zeigen; Fehler sind
 fehlversuch() {   # <Item-ID> <Grund>
   local f=${HALO_FEHLVERSUCH:-$T/fehlversuch.zsh}
   if [[ -n $TROCKEN ]]; then wuerde "Fehlversuch zählen für $1 ($2)"; return 0; fi
-  if [[ -r $f ]]; then zsh $f $1 "$2" >> $LOG 2>&1 || zeile "WARNUNG: Fehlversuch für $1 nicht gezählt ($f scheiterte)"
+  if [[ -r $f ]]; then zsh $f neu $1 "$2" gruppe-nach-main >> $LOG 2>&1 || zeile "WARNUNG: Fehlversuch für $1 nicht gezählt ($f scheiterte)"
   else zeile "Fehlversuch nicht gezählt für $1: ${f:t} fehlt (Teile 5–7)"; fi
 }
 stempel() { date '+%d.%m.%Y %H:%M' }
@@ -346,7 +348,9 @@ RNZ=$(zsh $T/rot-nebenzweig.sh --lauf $ROT_LAUF --von $BASIS $REPO 2>&1); RNZ_RC
 print -r -- $RNZ | while IFS= read -r z; do zeile "  $z"; done
 if (( RNZ_RC == 0 )) && [[ $RNZ == *NEBENZWEIG* ]]; then
   for c in $ALT; do
-    [[ -n ${KARTE_VON[$c]} && $RNZ == *"NEBENZWEIG ${NEU_VON[$c][1,7]}"* ]] && fehlversuch ${KARTE_VON[$c]} "rot auf main (Lauf $ROT_LAUF)"
+    # rot-nebenzweig.sh hat den Fehlversuch schon gezählt, außer es fand die Karte nicht
+    [[ -n ${KARTE_VON[$c]} && $RNZ == *"NEBENZWEIG ${NEU_VON[$c][1,7]}"* && $RNZ == *"keine eindeutige Board-Karte zu ${NEU_VON[$c][1,7]}"* ]] \
+      && fehlversuch ${KARTE_VON[$c]} "rot auf main (Lauf $ROT_LAUF)"
   done
   if git -C $REPO push -q origin main >>$LOG 2>&1; then
     zeile "Rücknahme gepusht ($(git -C $REPO rev-parse --short HEAD)) – zweite Testrunde"

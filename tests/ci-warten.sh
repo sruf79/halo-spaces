@@ -147,11 +147,24 @@ jobs_zeilen $RUN
 if (( RC != 4 )); then
   DUNKEL=$(gh run view $RUN -R $R --json jobs --jq '[.jobs[] | select(.name == "mac") | .steps[]? | select(.name == "Test dunkel") | .conclusion][0] // "kein Job mac"' 2>/dev/null)
   if KLOG=$(gh run view $RUN -R $R --log 2>/dev/null); then
+    # Schlüssel wie im CI-Wächter (konsole_zeilen, Board K2i5c): ohne „N× “, ohne „ – während …“, Konsole ohne „ (Datei:Zeile)“,
+    # Protokoll ohne „ @ …“; je Schlüssel alle Jobs, alle Prüfungen und „dunkel“. Zeilen der Wiederholung („WDH   KONSOLE …“,
+    # halo_test.py) zählen mit.
     KONSOLE=$(print -r -- $KLOG | grep -aE 'KONSOLE  |PROTOKOLL  ' \
-      | sed -E 's/^([^	]*)	[^	]*	[^ ]* (KONSOLE|PROTOKOLL)  (.*)$/\2  \3	\1/' \
+      | sed -E 's/^([^	]*)	[^	]*	[^ ]* (WDH +)?(KONSOLE|PROTOKOLL)  (.*)$/\3  \4	\1/' \
       | sed -E '/^PROTOKOLL  /s/ @ [^ 	]+//g' \
-      | awk -F'\t' '{ if (!($1 in j)) { o[++n] = $1; j[$1] = $2 } else if (index(", " j[$1] ", ", ", " $2 ", ") == 0) j[$1] = j[$1] ", " $2 }
-                     END { for (i = 1; i <= n; i++) print "  " o[i] "  [" j[o[i]] "]" }')
+      | awk -F'\t' '{
+          t = $1; w = ""; d = 0; s = " – während "
+          if (match(t, /^(KONSOLE|PROTOKOLL)  [0-9]+× /)) t = (t ~ /^KONSOLE/ ? "KONSOLE  " : "PROTOKOLL  ") substr(t, RLENGTH + 1)
+          i = index(t, s); if (i) { w = substr(t, i + length(s)); t = substr(t, 1, i - 1) }
+          if (w ~ / · dunkel$/) { d = 1; sub(/ · dunkel$/, "", w) }
+          sub(/ und [0-9]+ weiteren$/, "", w)
+          if (t ~ /^KONSOLE  /) sub(/ \([^()]*\)$/, "", t)
+          if (!(t in j)) { o[++n] = t; j[t] = $2 } else if (index(", " j[t] ", ", ", " $2 ", ") == 0) j[t] = j[t] ", " $2
+          if (d) dk[t] = 1
+          m = split(w, ps, "; "); for (k = 1; k <= m; k++) if (ps[k] != "" && index("; " p[t] "; ", "; " ps[k] "; ") == 0) p[t] = (p[t] == "" ? "" : p[t] "; ") ps[k]
+        }
+        END { for (i = 1; i <= n; i++) print "  " o[i] "  [" j[o[i]] (dk[o[i]] ? ", auch dunkel" : "") (p[o[i]] != "" ? "; während " p[o[i]] : "") "]" }')
     if [[ -n $KONSOLE ]]; then
       print "Fehlerkonsole/-protokoll (nur Warnung, kein Rot – der CI-Wächter trägt sie als Bug ein; mac dunkel: $DUNKEL):"
       print -r -- $KONSOLE

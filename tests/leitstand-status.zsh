@@ -283,14 +283,17 @@ def oberste(muster):
 # Hauptprozess statt Zeitgeber: die Schleifen starten je Worker eine Unterschale „( sleep 14400; pkill … ) &!“, die
 # wie die Schleife heißt (am 19.11. erschien „Wächter Auslastung“ 14-mal); zählt nur, wer die Sperrdatei hält, sonst
 # jeder passende Prozess ohne Zeitgeber-Muster (einziges Kind „sleep N“, im selben Augenblick gestartet)
-SPERREN = {"Nachtlauf": "lauf.lock", "Tagesroutine": "tagesroutine.lock", "Schleife": "schleife.lock",
+# Schleife: scharf schleife.lock, Trockenlauf schleife-trocken.lock (tests/lauf.sh --trocken; Befund orga 20.12.2026)
+SPERREN = {"Nachtlauf": "lauf.lock", "Tagesroutine": "tagesroutine.lock", "Schleife": ("schleife.lock", "schleife-trocken.lock"),
            "Wächter Auslastung": "auslastung-schleife.lock", "Wächter Zwischen-Release": "zwischen-schleife.lock"}
 def zeitgeber(p):
     k = [q for q, (pp, _, _) in PROZ.items() if pp == p]
     return len(k) == 1 and bool(re.match(r"(\S*/)?sleep \d+\s*$", PROZ[k[0]][2])) and abs(PROZ[k[0]][1] - PROZ[p][1]) <= 2
 def haupt(name, rx):
-    s = ((lies(N + "/" + SPERREN[name]) or "").split() or [""])[0] if name in SPERREN else ""   # schleife.lock: „PID Startzeit“
-    if s.isdigit() and int(s) in PROZ and re.search(rx, PROZ[int(s)][2]): return [int(s)]
+    dateien = SPERREN.get(name, ())
+    for d in (dateien,) if isinstance(dateien, str) else dateien:
+        s = ((lies(N + "/" + d) or "").split() or [""])[0]   # schleife.lock: „PID Startzeit“
+        if s.isdigit() and int(s) in PROZ and re.search(rx, PROZ[int(s)][2]): return [int(s)]
     return [p for p in oberste(rx) if not zeitgeber(p)]
 # Woran ein Agent sitzt: tests/board.sh status <id> arbeit schreibt in-arbeit.tsv „<Epoche> <id> <Titel> <PID-Kette>
 # <Zweig> <Ordner>“ (Tab); passt die PID des Agenten in die Kette (oder Zweig/Arbeitskopie des Workers), gilt der Titel
@@ -663,6 +666,10 @@ def board():
             "zahlen": {"bugs_offen": sum(1 for i in offen if typ(i) == "Bug"),
                        "features_offen": sum(1 for i in offen if typ(i) != "Bug"), "erledigt_woche": erl,
                        "neu_48h": sicher(neu_48h), "erledigt_48h": sicher(erledigt_48h),
+                       # Auswahlregel Punkt 8 (Befund orga 20.12.2026): gebaut, wartet auf Release; Fehlgeschlagen rot
+                       "wartet_auf_pruefung": sum(1 for i in offen if i.get("status") == "Wartet auf Prüfung"),
+                       "fehlgeschlagen": {"zahl": sum(1 for i in offen if i.get("status") == "Fehlgeschlagen"),
+                                          "rot": any(i.get("status") == "Fehlgeschlagen" for i in offen)},
                        "je_bereich": [{"bereich": k, **v} for k, v in sorted(je.items(), key=lambda kv: (-sum(kv[1].values()), kv[0]))]}}
 
 def issues_warten():

@@ -33,6 +33,8 @@ log() { print -r -- "$(zeit) $*" >> $LOG }
 #                              ins Protokoll und in uebersprungen.log (läuft am Ende des Nachtlaufs)
 #   pause_setzen <Routine> <bis> <Grund>
 # Zum Proben: HALO_JETZT=<ISO-Zeit> ersetzt die Uhr, HALO_PAUSEN_DATEI die Datei.
+# Schritt H (Befund orga 20.12.2026): „nachtlauf“ und „tagesroutine“ werden zu „lauf“ (24-Stunden-Schleife), „zwischen-release“
+# und „auslastung“ entfallen (KyXzU); bis dahin pausiert die Schleife über nachtlauf/tagesroutine (tests/lauf.sh).
 PAUSEN_ROUTINEN=(nachtlauf tagesroutine rundgang dokupruefung wochenpruefung github-komm ci-waechter bilder-eingang zwischen-release auslastung abnahme release-aufraeumen sitzungen-leeren sparmodus-arbeit wecker)
 export HALO_ROUTINEN="$PAUSEN_ROUTINEN"
 PAUSEN_PY='
@@ -1190,6 +1192,7 @@ verwaiste_tb_beenden() {
   print "Verwaiste Testprozesse beendet: $n"
 }
 
+# Mit Schritt H gestrichen, samt Regel 3 in tests/zeitfenster-hook.sh (kein Zwischen-Release mehr, KyXzU, Maintainer 20.12.2026).
 # Vorrang für ein fälliges Zwischen-Release (neon-Auftrag #48, 19.11.2026): Anlass 3.33.0, Stand fc2701d wartete über
 # 60 Minuten auf „belegt“, weil Worker und Tagesroutine laufend neue Testläufe begannen. Der Wächter
 # tests/zwischen-schleife.zsh schreibt bei fälligem, grünem Stand und belegtem neon die Marke

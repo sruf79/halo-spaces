@@ -87,7 +87,7 @@ PULS=${HALO_ST_PULS:-$NACHT/lauf.puls} SLOCK=${HALO_ST_SCHLEIFE_LOCK:-$NACHT/sch
 S_FORT=
 if [[ -r $SLOCK && -r $PULS ]]; then
   read -r sp ss < $SLOCK
-  if [[ $sp == <-> ]] && kill -0 $sp 2>/dev/null && [[ -z $ss || $(ps -o lstart= -p $sp 2>/dev/null | tr -s ' ') == "$ss" ]]; then
+  if [[ $sp == <-> ]] && kill -0 $sp 2>/dev/null && [[ -z $ss || ${(j: :)${=$(ps -o lstart= -p $sp 2>/dev/null)}} == "${(j: :)${=ss}}" ]]; then   # Leerzeichen vereinheitlicht (Tag einstellig, angehängte Leerzeichen)
     IFS=$'\t' read -r pz pschritt pwb ppid ptext <<< "$(tail -1 $PULS)"
     pe=$(date -j -f '%Y-%m-%dT%H:%M:%S%z' "$pz" +%s 2>/dev/null)
     if [[ $pe == <-> && $pschritt != ende ]]; then

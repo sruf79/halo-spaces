@@ -151,8 +151,9 @@ viertelstunde() { local q=$(( K[TAKT] * 60 )); print $(( ($(jetzt) / q + 1) * q 
 # --- Sperren ---
 SCHLEIFE_LOCK=$NACHT/schleife.lock; [[ -n $TROCKEN ]] && SCHLEIFE_LOCK=$NACHT/schleife-trocken.lock
 LAUF_LOCK=$NACHT/lauf.lock
-lstart() { ps -o lstart= -p $1 2>/dev/null | tr -s ' ' }
-sperre_lebt() { local p s; [[ -r $1 ]] || return 1; read -r p s < $1; [[ $p == <-> ]] && kill -0 $p 2>/dev/null && [[ $(lstart $p) == "$s" ]] }
+# Startzeit ohne doppelte und angehängte Leerzeichen (ps füllt den Tag auf und hängt Leerzeichen an; read kürzt sie)
+lstart() { local a; a=(${="$(ps -o lstart= -p $1 2>/dev/null)"}); print -r -- "${(j: :)a}" }
+sperre_lebt() { local p s; [[ -r $1 ]] || return 1; read -r p s < $1; [[ $p == <-> ]] && kill -0 $p 2>/dev/null && [[ $(lstart $p) == "${(j: :)${=s}}" ]] }
 dateien_setzen
 if sperre_lebt $SCHLEIFE_LOCK; then log "Schleife läuft schon ($(<$SCHLEIFE_LOCK)) – Ende"; exit 0; fi
 [[ -e $SCHLEIFE_LOCK ]] && log "Sperre $SCHLEIFE_LOCK übernommen (Prozess $(cut -d' ' -f1 $SCHLEIFE_LOCK) lebt nicht mehr)"
@@ -505,6 +506,11 @@ frei_messen() {
   aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $fm ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} ${TROCKEN:+--gespeichert} 2>&1 | tail -1)
   FREI_ZEILE=$aus
   [[ $aus == (#b)frei\ (-#[0-9.]##)* ]] && FREI=${match[1]%%.*} FREI_ZAHL=$match[1]   # ganze Punkte für Vergleiche, Zahl für die Wahl
+  # 98-%-Grenze in jeder Phase, auch nachts (der Nachtanteil gilt nur darunter; Befund orga 20.12.2026); frei-messen.zsh
+  # setzt sie selbst, hier zur Sicherheit noch einmal aus „Ist <w> %“
+  if [[ $aus == (#b)*Ist\ ([0-9.]##)\ %* ]] && (( ${match[1]%%.*} >= K[WOCHE_MAX] )); then
+    FREI=0 FREI_ZAHL=0 FREI_ZEILE+=" | Woche ${match[1]} % ≥ $K[WOCHE_MAX] %: nichts Neues"
+  fi
   # tagsüber: 5-Stunden-Fenster ab FUENF_STUNDEN_MAX_TAG → nichts Neues bis zum Fensterende (höchstens volle Stunde)
   if [[ $PHASE != nacht && -r $NACHT/kontingent.json ]]; then
     read -r w5 ende5 <<< $(python3 -I -c '

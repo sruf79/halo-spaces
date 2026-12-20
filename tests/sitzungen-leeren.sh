@@ -403,6 +403,19 @@ except OSError as e:
 ' $datei "$(zeit)" 2>&1) || { print -r -- "${fehl:-Sichern der offenen Fragen gescheitert}"; return }
 }
 
+# Laufende Runde der 24-Stunden-Schleife (tests/lauf.sh; Befund orga 20.12.2026): schleife.lock lebt (PID, Startzeit mit
+# vereinheitlichten Leerzeichen) und die letzte Puls-Zeile ist eine Runde „runde-…“, deren PID lebt → neon nicht leeren
+# (Meldungen und Aufträge der Runde gingen sonst verloren). Leer = frei. Zum Proben: HALO_LEEREN_SCHLEIFE_LOCK, HALO_LEEREN_PULS.
+schleife_grund() {
+  local lk=${HALO_LEEREN_SCHLEIFE_LOCK:-$DIR/schleife.lock} pu=${HALO_LEEREN_PULS:-$DIR/lauf.puls} sp ss z
+  [[ -r $lk && -r $pu ]] || return 0
+  read -r sp ss < $lk
+  [[ $sp == <-> ]] && kill -0 $sp 2>/dev/null || return 0
+  [[ -z $ss || ${(j: :)${=$(ps -o lstart= -p $sp 2>/dev/null)}} == "${(j: :)${=ss}}" ]] || return 0
+  z=("${(@ps:\t:)$(tail -1 $pu)}")
+  [[ $z[2] == runde-* && $z[4] == <-> ]] && kill -0 $z[4] 2>/dev/null && print -r -- "Runde der Schleife läuft ($z[2] seit ${z[1][12,16]})"
+}
+
 # Grund, der das Leeren von <Name> jetzt verhindert (leer = frei)
 sitzung_grund() {   # <Name> <Tag>
   local name=$1 g rc INFO
@@ -413,6 +426,7 @@ sitzung_grund() {   # <Name> <Tag>
   [[ $INFO[6] == server && -n $SCHARF ]] && { print "läuft noch in der alten Startart (Server), dort ist Leeren nicht möglich"; return }
   if [[ $name == neon ]]; then
     grep -qs neon-hook.sh $REPO/.claude/settings.json || { print "SessionStart-Hook fehlt in $REPO/.claude/settings.json"; return }
+    g=$(schleife_grund); [[ -n $g ]] && { print -r -- $g; return }
   fi
   g=$(ruhe_grund $INFO); [[ -n $g ]] && { print -r -- $g; return }
   g=$(abgekoppelt_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }

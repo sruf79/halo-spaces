@@ -38,7 +38,11 @@ case $1 in
   notiz) print -r -- "notiz $2 $3" >> ${0:h}/folge.log
          jq --arg i $2 --arg t $3 '(.items[] | select(.id == $i) | .body) += "\n\n" + $t' $B > $B.neu && mv $B.neu $B ;;
   status) print -r -- "status $2 $3 $4" >> ${0:h}/folge.log
-         jq --arg i $2 'del(.items[] | select(.id == $i))' $B > $B.neu && mv $B.neu $B ;;
+         if [[ $3 == done ]]; then jq --arg i $2 'del(.items[] | select(.id == $i))' $B > $B.neu && mv $B.neu $B
+         else   # (andere Status ändern nur den Status, wie board.sh)
+           typeset -A S=(todo Todo arbeit "In Progress" pruefung "Wartet auf Prüfung" ok "Wartet auf OK")
+           jq --arg i $2 --arg s "$S[$3]" '(.items[] | select(.id == $i) | .status) = $s' $B > $B.neu && mv $B.neu $B
+         fi ;;
   *) exit 2 ;;
 esac
 ENDE
@@ -61,7 +65,8 @@ jq -n --arg A $(k $A) --arg D $(k $D) --arg E $(k $E) --arg F $(k $F) --arg RB $
 ]}' > $T/board.json
 cp $T/board.json $T/board.anfang.json
 
-export HALO_REPO=$R HALO_BNR_BOARD="zsh $T/board.sh" HALO_BNR_ZWEIFEL=$T/zweifel.md HALO_BNR_LOG=$T/bnr.log HALO_PUSH_TROCKEN=1
+export HALO_REPO=$R HALO_BNR_BOARD="zsh $T/board.sh" HALO_BNR_ZWEIFEL=$T/zweifel.md HALO_BNR_LOG=$T/bnr.log HALO_PUSH_TROCKEN=1 \
+  HALO_BNR_STAND=$T/stand.tsv HALO_ARCHIV=$T/archiv.md BNR_FRIST_TAGE=7   # (Datumsfälle unten mit Frist 7)
 lauf() { zsh $HIER/board-nach-release.zsh "$@" 2>&1 }
 zeile() { print -r -- $aus | grep -q -- "$1" }
 
@@ -83,7 +88,7 @@ pruefe "Lauf: Exitcode 0" '(( rc == 0 ))'
 pruefe "Treffer: erst Notiz, dann Done mit Hash" '[[ $(grep PVTI_treffer $T/folge.log | xargs) == "notiz PVTI_treffer erledigt in v1.1.0 (${A[1,7]}), automatisch geschlossen status PVTI_treffer done ${A[1,7]}" ]]'
 pruefe "GitHub #n: geschlossen" 'grep -q "^status PVTI_gh done ${B[1,7]}$" $T/folge.log'
 pruefe "Rebase: geschlossen mit Hash aus dem Release" 'grep -q "^status PVTI_rebase done ${RM[1,7]}$" $T/folge.log'
-pruefe "Reihe: nur Notiz Schritt 2, kein Status" 'grep -q "^notiz PVTI_reihe Schritt 2 in v1.1.0 enthalten" $T/folge.log && ! grep -q "^status PVTI_reihe" $T/folge.log'
+pruefe "Reihe: Notiz Schritt 2, dann Wartet auf OK (nie Done)" '[[ $(grep PVTI_reihe $T/folge.log | sed "s/ ([0-9a-f]*)//" | xargs) == "notiz PVTI_reihe Schritt 2 in v1.1.0 enthalten, automatisch vermerkt; nächster Schritt nach OK status PVTI_reihe ok" ]]'
 pruefe "Wartet auf OK: unberührt" '! grep -q PVTI_ok $T/folge.log && zeile "^unberührt (Wartet auf OK): PVTI_ok "'
 pruefe "Pausiert mit Commit im Release: unberührt, kein Zweifel" '! grep -q PVTI_pau $T/folge.log && zeile "^unberührt (Pausiert): PVTI_pau " && ! zeile "^Zweifel: PVTI_pau "'
 pruefe "Teil-Fix: nicht geschlossen, Zweifel" '! grep -q PVTI_teil $T/folge.log && grep -q "| v1.1.0 | PVTI_teil | .*Teil-Fix" $T/zweifel.md'
@@ -100,7 +105,7 @@ cp $T/folge.log $T/folge.vorher; cp $T/zweifel.md $T/zweifel.vorher
 aus=$(lauf 1.1.0); rc=$?
 pruefe "Doppellauf: nichts geschrieben" '(( rc == 0 )) && cmp -s $T/folge.log $T/folge.vorher'
 pruefe "Doppellauf: Zweifel nicht doppelt" 'cmp -s $T/zweifel.md $T/zweifel.vorher'
-pruefe "Doppellauf: Summe ohne Schließen" 'zeile "geschlossen 0, Reihen vermerkt 0, Zweifel 4, Wartet auf OK unberührt 1, Pausiert unberührt 1$"'
+pruefe "Doppellauf: Summe ohne Schließen (die Reihe steht jetzt auf Wartet auf OK)" 'zeile "geschlossen 0, Reihen vermerkt 0, Zweifel 4, Wartet auf OK unberührt 2, Pausiert unberührt 1$"'
 
 # --- Notiz schon da, Status fehlte (z. B. Warteschlange): nur Status ---
 jq --arg A ${A[1,7]} '.items += [{id: "PVTI_halb", status: "In Progress", title: "Mail: halb", body: "committet \($A), wartet auf Push/CI\n\nerledigt in v1.1.0 (\($A)), automatisch geschlossen"}]' $T/board.json > $T/x && mv $T/x $T/board.json
@@ -120,7 +125,8 @@ pruefe "cherry-pick von <Hash> außerhalb der Releases: kein „weiterer Commit�
 pruefe "eigener Commit mit „teilweise“ bleibt Teil-Fix, auch wenn er zugleich die Spitze ist" '! grep -q PVTI_pushteil $T/folge.log && grep -q "| PVTI_pushteil | .*Teil-Fix" $T/zweifel.md'
 jq '.items |= map(select(.id != "PVTI_pushteil"))' $T/board.json > $T/x && mv $T/x $T/board.json
 
-# --- Design-Einträge: „zur Abnahme“ (Designer) ohne „abgenommen“ ist ein Zweifel mit Frist von 7 Tagen, Vorrang vor dem Hash ---
+# --- Design-Einträge: „zur Abnahme“ (Designer) ohne „abgenommen“: Status „Wartet auf Prüfung“ (Abnahme je Lauf), Zeile in der
+#     Stand-Datei (Art abnahme) und im Protokoll, Frist BNR_FRIST_TAGE (hier 7), Vorrang vor dem Hash ---
 a=${A[1,7]}
 jq --arg A $a '.items += [
  {id: "PVTI_abn1", status: "In Progress", title: "Optik: eins", body: "Wo: Mail\n\ncommittet, wartet auf Push/CI (\($A)); zur Abnahme, 2026-11-16"},
@@ -136,14 +142,16 @@ jq --arg A $a '.items += [
 print -r -- "- 2026-11-05 10:00 | v1.0.5 | PVTI_abn6 | Optik: sechs | Abnahme steht aus (zur Abnahme seit 2026-11-05, Frist bis 2026-11-12) (abc1234)" >> $T/zweifel.md
 : > $T/folge.log
 aus=$(HALO_BNR_HEUTE=2026-11-18 lauf 1.1.0)
-pruefe "Abnahme: zur Abnahme ohne abgenommen, Frist läuft: nicht geschlossen, Zweifel" '! grep -q PVTI_abn1 $T/folge.log && grep -q "| PVTI_abn1 | .*Abnahme steht aus (zur Abnahme seit 2026-11-16, Frist bis 2026-11-23)" $T/zweifel.md'
+pruefe "Abnahme: zur Abnahme ohne abgenommen, Frist läuft: nicht geschlossen, Wartet auf Prüfung, Zweifel" '[[ $(grep PVTI_abn1 $T/folge.log) == "status PVTI_abn1 pruefung " ]] && grep -q "| PVTI_abn1 | .*Abnahme steht aus (zur Abnahme seit 2026-11-16, Frist bis 2026-11-23)" $T/zweifel.md'
+pruefe "Abnahme: Stand-Datei mit Art abnahme und Datum der Frist" 'grep -qx "PVTI_abn1	abnahme	2026-11-16	Abnahme steht aus (zur Abnahme seit 2026-11-16, Frist bis 2026-11-23)	${A[1,7]}	Optik: eins" $T/stand.tsv'
 pruefe "Abnahme: mit abgenommen danach: normaler Treffer, geschlossen" 'grep -q "^status PVTI_abn2 done ${A[1,7]}$" $T/folge.log && ! grep -q PVTI_abn2 $T/zweifel.md'
-pruefe "Abnahme: Frist abgelaufen: Zweifel „Abnahme überfällig, seit“" '! grep -q PVTI_abn3 $T/folge.log && grep -q "| PVTI_abn3 | .*Abnahme überfällig, seit 2026-11-01" $T/zweifel.md'
-pruefe "Abnahme: Mischfall (abgenommen, dann erneut zur Abnahme): Zweifel, nicht geschlossen" '! grep -q PVTI_abn4 $T/folge.log && grep -q "| PVTI_abn4 | .*Abnahme steht aus (zur Abnahme seit 2026-11-17" $T/zweifel.md'
+pruefe "Abnahme: Frist abgelaufen: Zweifel „Abnahme überfällig, seit“" '[[ $(grep PVTI_abn3 $T/folge.log) == "status PVTI_abn3 pruefung " ]] && grep -q "| PVTI_abn3 | .*Abnahme überfällig, seit 2026-11-01" $T/zweifel.md'
+pruefe "Abnahme: Mischfall (abgenommen, dann erneut zur Abnahme): Zweifel, nicht geschlossen" '[[ $(grep PVTI_abn4 $T/folge.log) == "status PVTI_abn4 pruefung " ]] && grep -q "| PVTI_abn4 | .*Abnahme steht aus (zur Abnahme seit 2026-11-17" $T/zweifel.md'
 pruefe "Abnahme: Groß-/Kleinschreibung egal (ZUR ABNAHME, ABGENOMMEN)" 'grep -q "^status PVTI_abn5 done" $T/folge.log'
-pruefe "Abnahme: ohne Datum in der Notiz zählt das erste Auftreten im Protokoll" '! grep -q PVTI_abn6 $T/folge.log && grep -q "| v1.1.0 | PVTI_abn6 | .*Abnahme überfällig, seit 2026-11-05" $T/zweifel.md'
-pruefe "Abnahme: „Abnahme: Rest offen“ nach „zur Abnahme“: Zweifel ohne Frist „wartet auf Nachbesserung“, nicht geschlossen" '! grep -q PVTI_abn8 $T/folge.log && grep -q "| PVTI_abn8 | .*wartet auf Nachbesserung" $T/zweifel.md && ! grep -qE "PVTI_abn8 .*Abnahme (überfällig|steht aus)" $T/zweifel.md'
-pruefe "Abnahme: „Abnahme: Mangel“ nach „zur Abnahme“: Zweifel ohne Frist „wartet auf Nachbesserung“, nicht geschlossen" '! grep -q PVTI_abn9 $T/folge.log && grep -q "| PVTI_abn9 | .*wartet auf Nachbesserung" $T/zweifel.md && ! grep -qE "PVTI_abn9 .*Abnahme (überfällig|steht aus)" $T/zweifel.md'
+pruefe "Abnahme: ohne Datum in der Notiz zählt das erste Auftreten im Protokoll" '! grep -q "PVTI_abn6 done" $T/folge.log && grep -q "| v1.1.0 | PVTI_abn6 | .*Abnahme überfällig, seit 2026-11-05" $T/zweifel.md'
+pruefe "Abnahme: „Abnahme: Rest offen“ nach „zur Abnahme“: unberührt, kein Zweifel (für den Bau wählbar)" '! grep -q PVTI_abn8 $T/folge.log $T/zweifel.md $T/stand.tsv && ! zeile PVTI_abn8'
+pruefe "Abnahme: „Abnahme: Mangel“ nach „zur Abnahme“: unberührt, kein Zweifel (für den Bau wählbar)" '! grep -q PVTI_abn9 $T/folge.log $T/zweifel.md $T/stand.tsv && ! zeile PVTI_abn9'
+pruefe "Abnahme: Frist überschritten: AUFTRAG an den director mit den Einträgen" 'zeile "^TROCKEN: an_neon AUFTRAG: Board nach Release v1.1.0: [0-9]* Einträge seit über 7 Tagen ohne Ausgang: .*Optik: drei (abnahme, seit 2026-11-01)"'
 pruefe "Abnahme: deutsches Datum in der Notiz (3.11.2026)" 'grep -q "| PVTI_abn7 | .*Abnahme überfällig, seit 2026-11-03" $T/zweifel.md'
 : > $T/folge.log; cp $T/zweifel.md $T/zweifel.vorher
 aus=$(HALO_BNR_HEUTE=2026-11-18 lauf 1.1.0)
@@ -152,33 +160,69 @@ aus=$(HALO_BNR_HEUTE=2026-11-18 lauf --probe 1.1.0)
 pruefe "Abnahme: Probe zeigt Zweifel, schreibt nichts" 'zeile "^Zweifel: PVTI_abn3 " && [[ ! -s $T/folge.log ]]'
 jq '.items |= map(select(.id | startswith("PVTI_abn") | not))' $T/board.json > $T/x && mv $T/x $T/board.json
 
-# --- Abgenommen mit Commit aus einem früheren Release; --nur-abgenommen (tests/abnahme-nach-release.zsh, 20.11.2026) ---
+# --- Alle Releases zählen (Schließweg 20.12.2026; vorher nur mit „abgenommen“ bzw. --nur-abgenommen) ---
 S=$(git -C $R rev-parse v1.0.0); s=${S[1,7]}
 jq --arg S $s --arg A $a '.items += [
  {id: "PVTI_fr_abg", status: "In Progress", title: "Optik: früh abgenommen", body: "committet, wartet auf Push/CI (\($S)); zur Abnahme 2026-11-16\n\nabgenommen 2026-11-19 (automatische Abnahme v1.1.0): Höhe 28 px wie Vorlage, nichts offen"},
  {id: "PVTI_fr_offen", status: "In Progress", title: "Optik: früh, nicht abgenommen", body: "committet, wartet auf Push/CI (\($S)); zur Abnahme 2026-11-16"},
  {id: "PVTI_fr_rest", status: "In Progress", title: "Optik: abgenommen mit Rest", body: "committet (\($S)); zur Abnahme 2026-11-16\n\nabgenommen 2026-11-19\n\nOffen: Dunkelmodus"},
- {id: "PVTI_nur_todo", status: "Todo", title: "Mail: anderes", body: "committet \($A), wartet auf Push/CI"}
+ {id: "PVTI_fr_ohne", status: "In Progress", title: "Mail: früh, ohne Abnahme", body: "committet (\($S)), wartet auf Push/CI"},
+ {id: "PVTI_nur_todo", status: "Todo", title: "Mail: anderes", body: "committet \($A), wartet auf Push/CI\n\nRest: Hervorhebung, nächster Bau"}
 ]' $T/board.json > $T/x && mv $T/x $T/board.json
 : > $T/folge.log; cp $T/zweifel.md $T/zweifel.vorher
-aus=$(HALO_BNR_HEUTE=2026-11-20 lauf --probe --nur-abgenommen 1.1.0); rc=$?
-pruefe "nur abgenommen, Probe: zeigt, schreibt nichts" '(( rc == 0 )) && zeile "^würde schließen: PVTI_fr_abg " && [[ ! -s $T/folge.log ]]'
-aus=$(HALO_BNR_HEUTE=2026-11-20 lauf --nur-abgenommen 1.1.0); rc=$?
-pruefe "nur abgenommen: früherer Commit, abgenommen: geschlossen mit Notiz „erledigt bis … nach Abnahme“" '(( rc == 0 )) && grep -q "^notiz PVTI_fr_abg erledigt bis v1.1.0 ($s, nach Abnahme), automatisch geschlossen" $T/folge.log && grep -q "^status PVTI_fr_abg done $s$" $T/folge.log'
-pruefe "nur abgenommen: „offen“ in der Begründung der Abnahme ist kein Rest" '! zeile "Zweifel: PVTI_fr_abg "'
-pruefe "nur abgenommen: ohne „abgenommen“ unberührt" '! grep -q PVTI_fr_offen $T/folge.log && ! zeile PVTI_fr_offen'
-pruefe "nur abgenommen: andere Einträge unberührt (auch Zweifel)" '! grep -q PVTI_nur_todo $T/folge.log && ! zeile PVTI_nur_todo'
-pruefe "nur abgenommen: Rest nach der Abnahme bleibt Zweifel, ohne Zeile im Protokoll" 'zeile "^Zweifel: PVTI_fr_rest .*offener Rest" && ! grep -q PVTI_fr_rest $T/folge.log && cmp -s $T/zweifel.md $T/zweifel.vorher'
-pruefe "nur abgenommen: Summenzeile" 'zeile "^Board nach Abnahme, Release v1.1.0 (v1.0.0..v1.1.0): geschlossen 1, Reihen vermerkt 0, Zweifel 1, Wartet auf OK unberührt 0$"'
-aus=$(HALO_BNR_HEUTE=2026-11-20 lauf --nur-abgenommen 1.1.0)
-pruefe "nur abgenommen: Doppellauf schließt nichts mehr" 'zeile "geschlossen 0, " && [[ $(grep -c PVTI_fr_abg $T/folge.log) == 2 ]]'
+aus=$(HALO_BNR_HEUTE=2026-11-20 lauf --probe 1.1.0); rc=$?
+pruefe "früheres Release, Probe: zeigt, schreibt nichts" '(( rc == 0 )) && zeile "^würde schließen: PVTI_fr_abg " && zeile "^würde schließen: PVTI_fr_ohne " && [[ ! -s $T/folge.log ]] && cmp -s $T/zweifel.md $T/zweifel.vorher'
+aus=$(HALO_BNR_HEUTE=2026-11-20 lauf 1.1.0); rc=$?
+pruefe "früherer Commit, abgenommen: geschlossen mit Notiz „erledigt bis … nach Abnahme“" '(( rc == 0 )) && grep -q "^notiz PVTI_fr_abg erledigt bis v1.1.0 ($s, nach Abnahme), automatisch geschlossen" $T/folge.log && grep -q "^status PVTI_fr_abg done $s$" $T/folge.log'
+pruefe "früherer Commit ohne Design-Abnahme: geschlossen mit „erledigt bis“ (ohne „nach Abnahme“)" 'grep -qx "notiz PVTI_fr_ohne erledigt bis v1.1.0 ($s), automatisch geschlossen" $T/folge.log && grep -q "^status PVTI_fr_ohne done $s$" $T/folge.log'
+pruefe "„offen“ in der Begründung der Abnahme ist kein Rest" '! zeile "Zweifel: PVTI_fr_abg "'
+pruefe "früherer Commit, zur Abnahme ohne abgenommen: Wartet auf Prüfung, nicht geschlossen" '[[ $(grep PVTI_fr_offen $T/folge.log) == "status PVTI_fr_offen pruefung " ]] && zeile "^Zweifel: PVTI_fr_offen .*Abnahme steht aus"'
+pruefe "Todo mit letztem Vermerk „Rest:“: unberührt, kein Zweifel (der Bau nimmt ihn)" '! grep -q PVTI_nur_todo $T/folge.log && ! zeile PVTI_nur_todo && ! grep -q PVTI_nur_todo $T/stand.tsv'
+pruefe "Rest nach der Abnahme bleibt Zweifel, Zeile im Protokoll und in der Stand-Datei (Art entscheid)" 'zeile "^Zweifel: PVTI_fr_rest .*offener Rest" && ! grep -q PVTI_fr_rest $T/folge.log && grep -q "| v1.1.0 | PVTI_fr_rest |" $T/zweifel.md && grep -q "^PVTI_fr_rest[[:space:]]entscheid[[:space:]]" $T/stand.tsv'
+pruefe "Stand-Datei: Zweifel aus früheren Läufen behalten ihr Datum" 'grep -q "^PVTI_teil[[:space:]]entscheid[[:space:]]$(TZ=Europe/Vienna date +%F)[[:space:]]" $T/stand.tsv'
+pruefe "Summenzeile" 'zeile "^Board nach Release v1.1.0 (v1.0.0..v1.1.0): geschlossen 2, Reihen vermerkt 0, Zweifel [0-9]*, Wartet auf OK unberührt 2, Pausiert unberührt 1"'
+aus=$(HALO_BNR_HEUTE=2026-11-20 lauf 1.1.0)
+pruefe "früheres Release: Doppellauf schließt nichts mehr" 'zeile "geschlossen 0, " && [[ $(grep -c PVTI_fr_abg $T/folge.log) == 2 ]]'
 # normaler Lauf: abgenommener Eintrag mit früherem Commit schließt ebenfalls (Abnahme von Hand nach dem Release)
 jq --arg S $s '.items += [{id: "PVTI_fr_hand", status: "In Progress", title: "Optik: von Hand abgenommen", body: "committet (\($S)); zur Abnahme 2026-11-12\n\nabgenommen vom Designer 2026-11-19"}]' $T/board.json > $T/x && mv $T/x $T/board.json
 aus=$(HALO_BNR_HEUTE=2026-11-20 lauf 1.1.0)
 pruefe "normaler Lauf: abgenommen, Commit aus früherem Release: geschlossen" 'grep -q "^status PVTI_fr_hand done $s$" $T/folge.log'
-pruefe "normaler Lauf: früherer Commit ohne Abnahme bleibt unberührt" '! grep -q PVTI_fr_offen $T/folge.log && ! grep -q "| PVTI_fr_offen |" $T/zweifel.md'
-pruefe "falsche Option: Exitcode 2" '( lauf --gibtsnicht 1.1.0 >/dev/null; (( $? == 2 )) )'
+pruefe "normaler Lauf: früherer Commit ohne Abnahme bleibt offen (Wartet auf Prüfung, nie Done)" '! grep -q "PVTI_fr_offen done" $T/folge.log && [[ $(jq -r ".items[] | select(.id == \"PVTI_fr_offen\") | .status" $T/board.json) == "Wartet auf Prüfung" ]]'
+pruefe "falsche Option (auch das gestrichene --nur-abgenommen): Exitcode 2" '( lauf --gibtsnicht 1.1.0 >/dev/null; (( $? == 2 )) ) && ( lauf --nur-abgenommen 1.1.0 >/dev/null; (( $? == 2 )) )'
 jq '.items |= map(select(.id | test("^PVTI_(fr_|nur_)") | not))' $T/board.json > $T/x && mv $T/x $T/board.json
+
+# --- Ohne Treffer, Klammern, Reihen „Tests: …“, Fehlgeschlagen, Rücknahme schon vermerkt ---
+cd $R; G=$(c a.txt 7 "Mail: nach dem Release"); cd $HIER   # (auf main, in keinem Release)
+w=${WX[1,7]}
+jq --arg G ${G[1,7]} --arg W $w --arg A $a '.items += [
+ {id: "PVTI_main", status: "In Progress", title: "Mail: auf main", body: "committet, auf main als \($G)", statusSeit: "2026-11-01T08:00:00Z"},
+ {id: "PVTI_main_wp", status: "Wartet auf Prüfung", title: "Mail: auf main, wartet", body: "committet \($G)", statusSeit: "2026-11-01T08:00:00Z"},
+ {id: "PVTI_fremd_alt", status: "In Progress", title: "Mail: Prüfzweig verworfen", body: "committet auf pruef/x (\($W))", statusSeit: "2026-11-01T08:00:00Z"},
+ {id: "PVTI_fremd_neu", status: "In Progress", title: "Mail: Prüfzweig frisch", body: "committet auf pruef/y (\($W))", statusSeit: "2026-11-18T08:00:00Z"},
+ {id: "PVTI_ohnehash", status: "In Progress", title: "Mail: ohne Hash, ohne Datum", body: "committet auf pruef/z, wartet auf CI"},
+ {id: "PVTI_teste", status: "In Progress", title: "Tests: beta 1/4 flackert", body: "committet \($A)"},
+ {id: "PVTI_fg", status: "Fehlgeschlagen", title: "Mail: zweimal rot", body: "committet \($A)\n\nFehlversuch 2: rot"},
+ {id: "PVTI_klam_xyz12", status: "In Progress", title: "Mail: Klammer", body: "Aufwand: 1 · Modell: Sonnet · wartet auf Teile"},
+ {id: "PVTI_klam_offen", status: "In Progress", title: "Mail: Klammer mit offenem Teil", body: "Aufwand: 1 · Modell: Sonnet"},
+ {id: "PVTI_teil_offen", status: "Todo", title: "Mail: Teil zwei (Teil von offen)", body: "x"}
+]' $T/board.json > $T/x && mv $T/x $T/board.json
+print -r -- "2026-11-10 | PVTI_teil_eins | Bug | Mail: Teil eins (Teil von xyz12) | ${a}" >> $T/archiv.md
+print -r -- "2026-11-10 | PVTI_teil_drei | Bug | Mail: Teil drei (Teil von offen) | ${a}" >> $T/archiv.md
+: > $T/folge.log
+aus=$(HALO_BNR_HEUTE=2026-11-20 lauf --probe 1.1.0)
+pruefe "Probe: alle Commits auf main → würde Wartet auf Prüfung, Fremdes über der Frist → würde zurück, nichts geschrieben" 'zeile "^würde auf Wartet auf Prüfung setzen (wartet auf Release): PVTI_main " && zeile "^würde zurück auf Todo: PVTI_fremd_alt " && [[ ! -s $T/folge.log ]]'
+aus=$(HALO_BNR_HEUTE=2026-11-20 lauf 1.1.0)
+pruefe "ohne Treffer, alle Commits auf main: Wartet auf Prüfung, keine Notiz" '[[ $(grep PVTI_main $T/folge.log) == "status PVTI_main pruefung " ]]'
+pruefe "ohne Treffer, schon Wartet auf Prüfung: nur gezählt" '! grep -q PVTI_main_wp $T/folge.log && zeile "^wartet auf Release: PVTI_main_wp "'
+pruefe "Commit seit über der Frist nicht auf main: Notiz „zurück auf Todo“, Status Todo, ohne Fehlversuch" '[[ $(grep PVTI_fremd_alt $T/folge.log | xargs) == "notiz PVTI_fremd_alt zurück auf Todo: Commit $w liegt seit 2026-11-01 nicht auf main (nach Release v1.1.0, automatisch, ohne Fehlversuch) status PVTI_fremd_alt todo" ]]'
+pruefe "Commit nicht auf main, Frist läuft noch: unberührt" '! grep -q PVTI_fremd_neu $T/folge.log'
+pruefe "ohne Hash und ohne statusSeit: unberührt" '! grep -q PVTI_ohnehash $T/folge.log'
+pruefe "Titel „Tests: beta 1/4“ ist keine Reihe (geschlossen)" 'grep -q "^status PVTI_teste done" $T/folge.log && ! grep -q "^notiz PVTI_teste Schritt" $T/folge.log'
+pruefe "Fehlgeschlagen: unberührt, kein Zweifel" '! grep -q PVTI_fg $T/folge.log && ! zeile PVTI_fg'
+pruefe "Klammer, alle Teile archiviert: Notiz und Done" '[[ $(grep PVTI_klam_xyz12 $T/folge.log | xargs) == "notiz PVTI_klam_xyz12 alle Teile erledigt, automatisch geschlossen (nach Release v1.1.0) status PVTI_klam_xyz12 done" ]]'
+pruefe "Klammer mit offenem Teil: unberührt" '! grep -q PVTI_klam_offen $T/folge.log'
+pruefe "Summenzeile mit wartet auf Release, zurück auf Todo, Klammern" 'zeile ", wartet auf Release 2, zurück auf Todo 1, Klammern 1"'
+jq '.items |= map(select(.id | test("^PVTI_(main|fremd_|ohnehash|teste|fg|klam_|teil_offen)") | not))' $T/board.json > $T/x && mv $T/x $T/board.json
 
 # --- Board nicht lesbar: nichts schließen, Meldung an neon, Exitcode 1 ---
 mv $T/board.json $T/board.weg; : > $T/folge.log

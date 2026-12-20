@@ -233,7 +233,7 @@ for it in items:
     grund = None
     if any(teil(s) for s in treffer): grund = "Teil-Fix („teilweise“ im Commit)"
     elif any(zurueck(s) for s in treffer): grund = "Commit zurückgenommen (Revert)"
-    elif st != "In Progress": grund = "Status %s trotz Commit im Release" % (st or "leer")
+    elif st not in ("In Progress", "Wartet auf Prüfung"): grund = "Status %s trotz Commit im Release" % (st or "leer")   # (Wartet auf Prüfung seit 20.12.2026: gebaut, schließt wie In Progress)
     elif any(REST.search(a) for a in abs_[j:] if not re.match(r"\s*abgenommen", a, re.I)): grund = "offener Rest oder offene Frage in der Notiz"
     else:
         for i, loes in commit_abs:

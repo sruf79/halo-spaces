@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3530">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3540">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,15 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.54.0
+
+- **Mail**: the "Sort by" menu has a "Newest on Top / Newest on Bottom" group that applies to all folders; the » overflow button is a raised round capsule like the other buttons; a light message in a dark window gets a 16 px inner margin
+- **Sidebar**: inactive space tiles are made of tinted glass; the light line is quieter; the first entry in Calendar, Tasks, Settings and the Chat conversation list sits 23 px below the edge like "Favourites" in Mail
+- **Calendar**: right-click › "New Event" opens the quick event window at the clicked spot; the "+" in the Today pane opens it directly; "Custom..." for reminders opens a small popover; the month name in the multi-week view no longer covers events; the question for recurring events appears as a calm notice inside the window; "Month" opens without fading in; the quick event window no longer flickers on macOS
+- **Settings**: the sections Events and Tasks, Default Search Engine and Window Layout are gone and use fixed defaults; the settings search lists each halo.spaces result only once
+- **Compose**: the quote bar of a reply to a forwarded message has no gap on Linux and runs through when only a blank line separates header and text
+- **Windows**: the Spaces bar sits on the full pixel in windowed mode without a menu bar
 
 ## What's new in 3.53.0
 

@@ -28,7 +28,7 @@
 #      deshalb nicht, bis er nach main zurückkommt. Scheitert der Cherry-pick: Revert auf main zurückgenommen, ZWEIFEL.
 #   3. Zähler: rot_eintragen <Karte bzw. patch:<patch-id>> <Zweig> <X> mit Aliassen (patch-id, X, frühere Hashes mit
 #      derselben patch-id im Zähler) – derselbe Inhalt zählt nach Cherry-pick oder Rebase weiter hoch
-#   4. Board: Notiz an die Karte (Hash, Revert, Zweig, Lauf, Prüfungen, Modellstufe) und Status Todo
+#   4. Board: Notiz an die Karte (Hash, Revert, Zweig, Lauf, Prüfungen, Modellstufe) und Fehlversuch (tests/fehlversuch.zsh: In Progress, beim zweiten Fehlgeschlagen)
 #   5. Ausgabe „NEBENZWEIG …“ und „Modellstufe: <n>. Rot … → <Modell>“
 # Exitcode: 0 alles zugeordnet und erledigt, 3 mindestens ein ZWEIFEL (Erledigtes bleibt), 1 Fehler, 2 Aufruf.
 # Zum Proben: HALO_RNZ_BOARD (Befehl statt „zsh tests/board.sh“), HALO_RNZ_LOG (Pruefzeilen-Datei statt gh für --lauf),
@@ -213,7 +213,11 @@ EOF
     if [[ $(karte_status $karte) == Pausiert ]]; then
       print -r -- "HINWEIS: $karte steht auf Pausiert – Status bleibt, nur Notiz geschrieben"
     else
-      "${BOARD_CMD[@]}" status $karte todo >/dev/null 2>&1 || print -r -- "WARNUNG: Status Todo für $karte nicht gesetzt"
+      # Rücknahme zählt als Fehlversuch (Auswahlregel Teil 6, Maintainer 20.12.2026 W6/W7, Lücke 10): In Progress, beim
+      # zweiten Fehlgeschlagen (tests/fehlversuch.zsh, dieselbe Board-Attrappe beim Proben); früher Status Todo
+      fv=$(LOG=$LOG HALO_FV_BOARD="${BOARD_CMD[*]}" zsh $HIER/fehlversuch.zsh neu $karte "Rücknahme, Release-CI rot${LAUF:+ (Lauf $LAUF)}${pruef:+, Prüfung „$pruef“}, Änderung auf $zweig" rot-nebenzweig 2>&1) \
+        && print -r -- "FEHLVERSUCH ${fv%%$'\n'*}" \
+        || print -r -- "WARNUNG: Fehlversuch für $karte nicht eingetragen (${${fv//$'\n'/ }[1,150]}) – von Hand: zsh tests/fehlversuch.zsh neu $karte <Grund>"
     fi
   else
     print -r -- "WARNUNG: keine eindeutige Board-Karte zu $k7${BOARD_OK:-, Board nicht lesbar} – Notiz von Hand (Zweig $zweig, Schlüssel $schluessel)"

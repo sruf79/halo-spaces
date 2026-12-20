@@ -1136,7 +1136,7 @@ spar_arbeit() {   # <bis Unix-Sek.> <Grund>
 }
 
 # belegt() plus die Routinen mit Sperrdatei (Nachtlauf, Wochen- und Doku-Prüfung, Rundgang): am Wochenende
-# laufen Doku-Prüfung (Sa 08:00) bzw. Wochenprüfung (So 08:00) evtl. noch, wenn die Tagesroutine um 09:00 beginnt
+# laufen Doku-Prüfung (Sa 08:00) bzw. Wochenprüfung (Di 06:00) evtl. noch, wenn die Tagesroutine nach dem Nachtlauf beginnt
 # (Doku-Prüfung 7.11.2026 bis 09:57); der Rundgang (Sa 10:00, derzeit pausiert) wartet bis 14:00. Sie sehen
 # unsere Claude-Runden nicht als belegt (aktive_sitzung() übergeht eigene Läufe), daher warten wir.
 # Ungespeichertes in ~/halo-spaces hält die Tagesroutine nicht mehr auf (BELEGT_OHNE_REPO, Umbau P2 K3, Satz P2 des

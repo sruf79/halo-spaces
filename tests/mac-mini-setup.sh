@@ -807,7 +807,7 @@ EOF
 
 # Tagesroutine täglich 08:45 (Maintainer 16.11.2026: „nur solange volldampf läuft“): ohne Volldampf wartet tagesroutine.sh bis 09:00.
 # Läufe als LaunchAgents (tests/MAC-MINI.md Abschnitte 13–18): Nachtlauf jede
-# Nacht 01:30, CI-Wächter und Bilder-Eingang alle 15 Minuten, Wochenprüfung sonntags 08:00,
+# Nacht 01:30, CI-Wächter und Bilder-Eingang alle 15 Minuten, Wochenprüfung dienstags 06:00,
 # Doku-Prüfung samstags 08:00 (wochenpruefung.sh --doku), Design-Rundgang
 # samstags 22:15 (rundgang-woche.sh). Die
 # Skripte werden mit lauf-hilfen.zsh nach ~/.config/halo-spaces/ kopiert
@@ -932,8 +932,8 @@ pruefe_laeufe() {
     bilder-eingang "alle 15 Minuten, ~/halo-aufgaben/eingang einsortieren, Protokoll ~/halo-aufgaben/bilder-eingang.log"
   pruefe_agent "Wochenprüfung" at.halo-spaces.wochenpruefung wochenpruefung.sh $HOME/Library/Logs/halo-wochenpruefung.log \
     '<key>StartCalendarInterval</key>
-  <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>' \
-    wochenpruefung "sonntags 08:00, Berichte in ~/halo-berichte"
+  <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>' \
+    wochenpruefung "dienstags 06:00, Berichte in ~/halo-berichte"
   # nur samstags 08:00 (director 10.12.2026: kein Umbau auf täglich); werktags startet die Tagesroutine die Prüfung
   # vorgezogen im Hintergrund (vorpruefung.zsh doku_vorziehen, mehr als 150 neue Zeilen in AGENTS.md oder ENTSCHEIDUNGEN.md)
   pruefe_agent "Doku-Prüfung" at.halo-spaces.dokupruefung wochenpruefung.sh $HOME/Library/Logs/halo-dokupruefung.log \

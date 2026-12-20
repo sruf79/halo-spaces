@@ -1,5 +1,5 @@
 Unbeaufsichtigte Wochenprüfung halo.spaces auf neon (gestartet von
-tests/wochenpruefung.sh, sonntags 08:00). Niemand sieht zu, niemand antwortet
+tests/wochenpruefung.sh, dienstags 06:00; ausgewertet werden die 7 Tage bis Dienstag 06:00). Niemand sieht zu, niemand antwortet
 auf Rückfragen. AGENTS.md gilt vollständig; Abweichungen und Ergänzungen
 stehen hier. Ziel: Wie gut liefen Tests, CI, Nachtläufe und Releases in den
 letzten 7 Tagen, was lässt sich an Prüfungen und Abläufen verbessern (als Empfehlung, die der
@@ -153,7 +153,7 @@ Maintainer freigibt) – und wirkten die freigegebenen Änderungen der Vorwochen
 ## 2. Kennzahlen speichern
 
 ~/halo-aufgaben/wochen-kennzahlen.json: ein Objekt, Schlüssel ist die
-ISO-Woche, Montag bis Sonntag („2026-W46“; maßgeblich ist der im Auftrag-Kopf mitgegebene „Wochenschlüssel“, nicht selbst ableiten), Wert ein
+ISO-Woche des Laufs („2026-W46“; maßgeblich ist der im Auftrag-Kopf mitgegebene „Wochenschlüssel“, nicht selbst ableiten), Wert ein
 Objekt mit einer **festen Kennzahlenliste**: immer dieselben Schlüssel, ein fehlender Wert steht
 als `null` (nicht weglassen). Feste Kernliste (zusätzlich zu den weiteren Schlüsseln unten):
   ci_gruen, ci_rot (CI-Läufe grün/rot), releases, pushes_je_tag (Objekt Datum → Anzahl der

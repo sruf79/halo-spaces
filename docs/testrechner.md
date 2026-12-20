@@ -200,7 +200,7 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   ganz – kein Eintrag, kein Push, auch nicht für ihre KONSOLE-/PROTOKOLL-Zeilen
   (Entscheidung des Maintainers vom 5.11.2026); ihre Fehler sammelt ein
   Eintrag von Hand. `tests/MAC-MINI.md` Abschnitt 14.
-- **Wochenprüfung:** sonntags 08:00 (wartet bis 09:15 auf den Nachtlauf, danach wie der Nachtlauf auf eine CI bis zu
+- **Wochenprüfung:** dienstags 06:00 (Maintainer 20.12.2026; wartet bis 09:15 auf den Nachtlauf, danach wie der Nachtlauf auf eine CI bis zu
   ihrem Ende, längstens 10:00, auf Testläufe 60 und auf `release.sh`/`publish.sh` 20 Minuten; andere Sitzung,
   Windows-VM und ungespeicherte Änderungen sofort auslassen; Maintainer 18.11.2026, vorher 90 Minuten nur auf die
   CI; `woche_warten` in `tests/vorpruefung.zsh`, Prüfung `zsh tests/nachtlauf_warten_test.zsh`; Grenze 10:00, weil

@@ -1,12 +1,12 @@
 #!/bin/zsh
 export HALO_LAUF=wochenpruefung
 # Wöchentliche Prüfung der Läufe auf neon (tests/MAC-MINI.md, Abschnitt 15):
-# Claude Code wertet sonntags die letzten 7 Tage aus (CI-Läufe, Nachtläufe,
+# Claude Code wertet dienstags die 7 Tage bis Dienstag 06:00 aus (CI-Läufe, Nachtläufe,
 # Berichte, Board), schreibt Kennzahlen und einen Bericht, korrigiert kleine
 # Dinge an Prüfungen und gibt für Abläufe Empfehlungen ab (Empfehlungsmodus:
 # keine Selbständerung von Abläufen und Regeln; was Entscheidungen des Maintainers berührt, legt
 # er als „Wartet auf OK“ ins Board). Auftrag: tests/wochenpruefung-auftrag.md. Gestartet vom LaunchAgent
-# at.halo-spaces.wochenpruefung sonntags um 08:00; die Datei wird wie
+# at.halo-spaces.wochenpruefung dienstags um 06:00 (Maintainer 20.12.2026, vorher sonntags 08:00); die Datei wird wie
 # nachtlauf.sh nach ~/.config/halo-spaces/ kopiert.
 # Mit --doku dieselbe Prüfung für alle .md-Dateien (Doku-Prüfung, LaunchAgent
 # at.halo-spaces.dokupruefung samstags 08:00; an anderen Tagen nur vorgezogen bei mehr
@@ -238,14 +238,14 @@ Behobene Issues ohne Antwort: Issue-Abgleich nicht möglich – in wochen-kennza
   fi
 fi
 
-# Um 08:00 kann der Nachtlauf noch laufen (hart beendet um 09:00): auf ihn bis
+# Um 06:00 läuft der Nachtlauf meist noch (Morgen-Release, hart beendet um 09:00): auf ihn bis
 # 09:15 warten. Danach wartet die Wochenprüfung wie der Nachtlauf (woche_warten und
 # nachtlauf_warten in vorpruefung.zsh; Maintainer 18.11.2026: „ja die wochenprüfung
 # ebenfalls“, vorher fest 90 Minuten nur auf die CI): CI bis zu ihrem Ende, längstens
 # 10:00; Testläufe 60, release.sh/publish.sh 20 Minuten; andere Sitzung, Windows-VM und
 # ungespeicherte Änderungen sofort auslassen. Grenze 10:00: eine CI, die mit dem Ende
 # der Push-Sperre um 09:00 beginnt, ist auch dunkel (rund 50 Minuten) vorher fertig;
-# länger hielte die Tagesroutine auf, die Sa/So ab 09:00 wartet, solange die Prüfung
+# länger hielte die Tagesroutine auf, die nach dem Nachtlauf wartet, solange die Prüfung
 # läuft oder wartet. Nach 10:00 von Hand gestartet: CI höchstens 90 Minuten.
 # Der Trockenlauf testet nichts und darf neben allem laufen. Die Doku-Prüfung
 # ändert nur .md-Dateien und testet nichts: CI, Testläufe und VM stören sie

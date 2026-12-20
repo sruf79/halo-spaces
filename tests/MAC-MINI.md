@@ -1020,7 +1020,8 @@ Prüfungen; Exitcode 0 grün, 1 rot, 2 läuft noch, 3 abgebrochen, 4 kein Lauf.
 
 ## 15. Wochenprüfung
 
-Sonntags um 08:00 wertet Claude Code die letzten 7 Tage aus (LaunchAgent
+Dienstags um 06:00 (Maintainer 20.12.2026, vorher sonntags 08:00) wertet Claude Code die 7 Tage bis
+Dienstag 06:00 aus (LaunchAgent
 `at.halo-spaces.wochenpruefung`, `tests/wochenpruefung.sh`, Auftrag
 `tests/wochenpruefung-auftrag.md`; keine geplante Aufgabe der Desktop-App).
 

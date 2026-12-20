@@ -545,6 +545,6 @@ rm -f $T/c/sessions/a.json $T/c/sessions/b.json
 pruefe "ci-warten (echte Prozesse): Sitzung unbekannt = nicht zuzuordnen (-)" '[[ "$(cb)" == "-" ]]'
 kill $SA 2>/dev/null; pkill -f "$T/ci-warten.sh" 2>/dev/null
 
-pruefe "CLAUDE.md-Vorlagen: alle fünf tragen die neue Fensterregel ohne Zwischentext (Maintainer 11. und 12.12.2026), die alte steht nirgends mehr" '[[ $(grep -c "^Fensterregel: Während der Arbeit schreibt die Sitzung keinen Zwischentext ins Fenster" $HIER/mac-remote-control.sh) == 5 ]] && ! grep -q "^Fensterregel: Hat die Sitzung ihr Ergebnis" $HIER/mac-remote-control.sh'
+pruefe "CLAUDE.md-Vorlagen: alle fünf tragen die verschärfte Fensterregel (Maintainer 16.12.2026), die älteren stehen nirgends mehr" '[[ $(grep -c "^Fensterregel (verschärft, Maintainer 16.12.2026): Ins Fenster kommen nur Antworten und Fragen an den Maintainer" $HIER/mac-remote-control.sh) == 5 ]] && ! grep -q "^Fensterregel: Hat die Sitzung ihr Ergebnis\|^Fensterregel: Während der Arbeit" $HIER/mac-remote-control.sh'
 
 exit $FEHLER

@@ -155,7 +155,7 @@ cat > $T/board.json <<'ENDE'
 ENDE
 : > $T/board.log
 nummern >/dev/null
-pruefe "Nummern-Datei: nur Zeit und Nummern, keine Board-Inhalte" '[[ $(jq -c . $HALO_INA_NUMMERN) == "{\"zeit\":\"2026-11-15T10:00:00Z\",\"nummern\":[15,16,20,21,22,24,25,29,90,180]}" ]]'
+pruefe "Nummern-Datei: nur Zeit und Nummern (gesamt und aus dem Titel), keine Board-Inhalte" '[[ $(jq -c . $HALO_INA_NUMMERN) == "{\"zeit\":\"2026-11-15T10:00:00Z\",\"nummern\":[15,16,20,21,22,24,25,29,90,180],\"titel\":[15,20,21,22,24,25]}" ]]'
 : > $T/board.log
 aus=$(ina_lauf --trocken); rc=$?
 pruefe "Board ohne Markierung: [GitHub #n] im Titel → ausgenommen, keine Anfrage" 'zeile "^ausgenommen #15 (Nutzer wartet auf uns, offener Board-Eintrag)$"'

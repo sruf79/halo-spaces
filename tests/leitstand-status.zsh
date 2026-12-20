@@ -1043,7 +1043,20 @@ def zustellfehler():
     return {"anzahl": len(treffer), "routinen": routinen, "letzter_grund": treffer[-1][1][:120],
             "zeile": "Zustellfehler (24 h): %d (%s, letzter Grund: %s)" % (len(treffer), ", ".join(routinen), treffer[-1][1][:120])}
 
-st = {"stand": iso(JETZT), "agenten": sicher(agenten), "laeufe": sicher(laeufe), "release_eta": sicher(release_eta_mit),
+# Stillstands-Wächter (Board HepK8, tests/stillstand-waechter.sh, Dienst alle 15 Min.): letzter Lauf aus seiner Marke
+# stillstand-waechter.lauf (älter als 45 Min. → steht), dazu die Bauten, zu denen er schon gemeldet hat (Zustandsdatei:
+# Schlüssel, letzter Fortschritt, Stufe neon, Stufe director). Fehlt die Marke (Dienst nicht geladen): null.
+def stillstand_waechter():
+    m = (lies(N + "/stillstand-waechter.lauf") or "").strip()
+    if not m.isdigit(): return None
+    gemeldet = []
+    for z in (lies(N + "/stillstand-waechter.zustand") or "").splitlines():
+        t = z.split("\t")
+        if len(t) >= 4 and (t[2] == "1" or t[3] == "1"):
+            gemeldet.append({"bau": t[0], "seit": iso(int(t[1])) if t[1].isdigit() else None,
+                             "an": "director" if t[3] == "1" else "neon"})
+    return {"letzter_lauf": iso(int(m)), "steht": JETZT - int(m) > 45 * 60, "gemeldet": gemeldet}
+st = {"stand": iso(JETZT), "agenten": sicher(agenten), "stillstand_waechter": sicher(stillstand_waechter), "laeufe": sicher(laeufe), "release_eta": sicher(release_eta_mit),
       "kontingent": sicher(kontingent), "schalter": sicher(schalter), "board": sicher(board),
       "rueckmeldungen": sicher(rueckmeldungen), "ci": sicher(ci), "ci_main": sicher(ci_main),
       "github_limit": sicher(github_limit), "drossel": sicher(drossel),

@@ -10,8 +10,8 @@
 #      GRUPPE_MIN (3) passenden Einträgen vor kleineren. Höchstens GRUPPE_MAX_NACHT bzw. GRUPPE_MAX_TAG Einträge.
 #   Frei ≤ 0: nur Stufen 2 und 3. Nachts nur, wenn Bau (RUNDE_MAX) und Testrunde (TESTRUNDE) bis --bis reichen (Punkt 7).
 # Genommen werden nur Einträge „Todo“ oder „In Progress“ (nie Wartet auf OK, Pausiert, Wartet auf Prüfung, Fehlgeschlagen),
-# ohne „ · wartet auf …“ in der Aufwandszeile, nicht unterwegs (letzter Vermerk „committet …“ ohne späteres „zurück“,
-# „Fehlversuch“, „zurückgenommen“) und nicht in --ohne. Ablauf und Betrieb nie (Punkt 10); „Tests: …“ nur Flacker-Einträge.
+# ohne „ · wartet auf …“ in der Aufwandszeile, nicht unterwegs (nur „In Progress“: letzter Vermerk „committet …“ ohne späteres
+# „zurück“, „Fehlversuch“, „zurückgenommen“, „Abnahme: Rest“; Todo ist nie unterwegs) und nicht in --ohne. Ablauf und Betrieb nie (Punkt 10); „Tests: …“ nur Flacker-Einträge.
 # Modell nach der Aufwandszeile, bis Aufwand 4 immer Sonnet (Punkt 6); ohne gültige Zeile Aufwand 5, Opus.
 #
 #   tests/gruppe-waehlen.zsh --frei <Punkte> --phase nacht|tag|abend --bis <HH:MM> [--ohne <Datei mit IDs>] [--jetzt <ISO>]
@@ -139,7 +139,7 @@ for z in lies(e["GW_VERBRAUCH"]):
         try: verbrauch[t[0]] = float(t[1])
         except ValueError: pass
 ZEILE = re.compile(r"^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)( · wartet auf .+)?$", re.M)
-VERMERK = re.compile(r"committet|Fehlversuch|zurückgenommen|zurück ohne|zurück auf|ganze Gruppe zurück|ohne Ergebnis", re.I)
+VERMERK = re.compile(r"committet|Fehlversuch|zurückgenommen|zurück ohne|zurück auf|ganze Gruppe zurück|ohne Ergebnis|Abnahme:\s*Rest", re.I)
 def unterwegs(body):
     last = None
     for a in re.split(r"\n\s*\n", body or ""):
@@ -151,7 +151,7 @@ def anfang(t):
 kand = []
 for it in items:
     st, t, body = it.get("status") or "", it.get("title") or "", it.get("body") or ""
-    if st not in ("Todo", "In Progress") or it["id"] in ohne or unterwegs(body): continue
+    if st not in ("Todo", "In Progress") or it["id"] in ohne or (st == "In Progress" and unterwegs(body)): continue
     m = ZEILE.search(body)
     if m and m.group(3): continue
     a, mod = (int(m.group(1)), m.group(2)) if m else (5, "Opus")

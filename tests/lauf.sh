@@ -36,8 +36,8 @@ export HALO_LAUF=lauf
 #                                              simulierte Uhr (Warten springt), --bis <ISO> beendet die Probe, --einmal nach einer Runde.
 # Pausen: ~/halo-nacht/pausen.txt, nachts Routine „nachtlauf“, tagsüber „tagesroutine“ (oder „alle“).
 # Schnittstellen der Skripte aus Schritt A und Teilen 5–7 (fehlt eines, überspringt die Schleife den Schritt mit einer Zeile):
-#   tests/frei-messen.zsh [--jetzt <ISO>]                letzte Zeile „frei <Punkte> …“ (Wertesatz nach HALO_LAUF_PHASE)
-#   tests/gruppe-waehlen.zsh --frei <n> --phase <p> --bis <HH:MM>   Zeile 1 „gruppe <Name>“, danach je Eintrag
+#   tests/frei-messen.zsh [--jetzt <ISO>] [--gespeichert] letzte Zeile „frei <Punkte> …“ (Wertesatz nach HALO_LAUF_PHASE)
+#   tests/gruppe-waehlen.zsh --frei <n> --phase <p> --bis <HH:MM> --ohne <IDs>   Zeile 1 „gruppe <Name>“, danach je Eintrag
 #                                                        „<Item-ID>\t<Aufwand>\t<Modell>\t<Titel>“; Exitcode ≠ 0 = nichts wählbar
 #   tests/abnahme-je-lauf.zsh --frei <n>                 Abnahme samt Board (Teil 5); „Abnahme je Lauf: keine …/verschoben …“ = nichts getan
 #   tests/fehlversuch.zsh kandidaten                     „Fehlgeschlagen“ ohne Ursachensuche (Teil 6); neu <id> <Grund> aus
@@ -80,7 +80,8 @@ K=(START 01:30 TAG_AB 06:30 REPARATUR_BIS 05:00 RUECKNAHME_BIS 06:30 MORGEN_GRUE
    MORGEN_RELEASE_MIN 3 LETZTER_BEGINN 21:15 LETZTER_PUSH 21:30 RUHE_AB 23:00 NUR_TAG nein
    AGENTEN_NACHT 4 AGENTEN_TAG 2 LANG_NACHT ja LANG_TAG nein FUENF_STUNDEN_MAX_TAG 80 WOCHE_MAX 98
    RUNDE_MAX 120 ABNAHME_MAX 60 CI_MAX 180 TESTRUNDE 90 TROCKEN_RUNDE 30 LIMIT_PAUSE 30 TAKT 15 MODELL_STARK opus MODELL_ROUTINE sonnet
-   ARBEIT_OHNE_CLAUDE aus)
+   ARBEIT_OHNE_CLAUDE aus FREI_BIS_TAG 20:30 GRUPPE_MIN 3 GRUPPE_MAX_NACHT 6 GRUPPE_MAX_TAG 4
+   PUNKTE_JE_AUFWAND_SONNET 0.3 PUNKTE_JE_AUFWAND_OPUS 0.8)
 KONF_DATEI=${HALO_LAUF_CONF:-$HOME/.config/halo-spaces/lauf.conf}
 [[ -r $KONF_DATEI ]] || KONF_DATEI=$HIER/lauf.conf
 # danach lauf-lokal.conf neben der Kopie (eigene Werte des Testrechners, z. B. NUR_TAG=ja in Stufe 1): die Kopierliste
@@ -496,14 +497,14 @@ abnahme() {   # 0 = Runde gemacht; einziger Abnahme-Weg: tests/abnahme-je-lauf.z
 }
 
 # ======================= Schritt 4: frei messen =======================
-FREI=0 FREI_ZEILE=
+FREI=0 FREI_ZAHL=0 FREI_ZEILE=
 frei_messen() {
   local fm=$T/frei-messen.zsh aus w5 ende5
-  FREI=0 FREI_ZEILE=
+  FREI=0 FREI_ZAHL=0 FREI_ZEILE=
   if [[ ! -r $fm ]]; then FREI_ZEILE="nicht gemessen: ${fm:t} fehlt (Schritt A)"; log "Frei: $FREI_ZEILE"; return 1; fi
-  aus=$(HALO_LAUF_PHASE=$PHASE zsh $fm ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} 2>&1 | tail -1)
+  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $fm ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} ${TROCKEN:+--gespeichert} 2>&1 | tail -1)
   FREI_ZEILE=$aus
-  [[ $aus == (#b)frei\ (-#[0-9.]##)* ]] && FREI=${match[1]%%.*}
+  [[ $aus == (#b)frei\ (-#[0-9.]##)* ]] && FREI=${match[1]%%.*} FREI_ZAHL=$match[1]   # ganze Punkte für Vergleiche, Zahl für die Wahl
   # tagsüber: 5-Stunden-Fenster ab FUENF_STUNDEN_MAX_TAG → nichts Neues bis zum Fensterende (höchstens volle Stunde)
   if [[ $PHASE != nacht && -r $NACHT/kontingent.json ]]; then
     read -r w5 ende5 <<< $(python3 -I -c '
@@ -524,7 +525,10 @@ gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t
   local gw=$T/gruppe-waehlen.zsh aus
   AUSWAHL= GRUPPE_NAME=
   [[ -r $gw ]] || { log "Gruppe wählen: ${gw:t} fehlt (Schritt A)"; return 1 }
-  aus=$(HALO_LAUF_PHASE=$PHASE zsh $gw --frei $FREI --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) 2>>$LOG) || return 1
+  # Einträge der Gruppen in der Warteschlange bzw. unterwegs nach main nicht noch einmal wählen
+  cut -f2 $WARTESCHLANGE 2>/dev/null | while read -r z; do [[ -r $z ]] && cut -f1 $z; done > $PFX-ohne.txt
+  for z in $NACHT/lauf-gnm-*.kd(N); do [[ -e ${z%.kd}.rc || -e ${z%.kd}.rc.gelesen ]] || cut -f1 $(<$z) 2>/dev/null; done >> $PFX-ohne.txt
+  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 1
   GRUPPE_NAME=${${(f)aus}[1]#gruppe }
   AUSWAHL=${(F)${(f)aus}[2,-1]}
   [[ -n $AUSWAHL ]] || return 1
@@ -627,6 +631,8 @@ nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Wartesch
     ( CI_MAX=$K[CI_MAX] HALO_RUHE_AB=$K[RUHE_AB] HALO_START=$K[START] zsh $gnm --pruefen ${zw#--pruefen } $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
   else
     gruppe_status $tg $nr unterwegs "nach main $(hm)"
+    print -r -- $kd > $NACHT/lauf-gnm-$tg-$nr.kd   # Karten der Gruppe unterwegs (gruppe_waehlen nimmt sie nicht noch einmal)
+    rm -f $NACHT/lauf-gnm-$tg-$nr.rc.gelesen
     ( CI_MAX=$K[CI_MAX] HALO_RUHE_AB=$K[RUHE_AB] HALO_START=$K[START] zsh $gnm --karten $kd $zw $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
   fi
   log "gruppe-nach-main gestartet: $zw (Gruppe $tg-$nr)"

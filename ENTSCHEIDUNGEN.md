@@ -537,3 +537,10 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 20.12.2026, über den director): „Ja ich bin mit m1, m2 und m3 einverstanden“ (Grundlage `~/halo-director/2026-12-20-fable-offene-eintraege.md`, Abschnitt „Braucht ein Wort des Maintainers“).
 - **Inhalt** (Deutung des directors): M1: Das Aufräumen nach dem Release prüft nur noch die Zweifel aus dem Schließweg (Stand-Datei `board-offen.tsv`) und die GitHub-Issues, nicht mehr alle Einträge (die übrigen prüft der tägliche Board-Durchgang); ändert 21.11.2026 „… durch alle einträge auf dem board geht und schliesst was geht“. M2: Die Done-Kandidaten im Board-Abgleich entfallen, die Vorrang-Liste bleibt; ändert 3.12.2026 „ja“ zu „Board-ID im Commit, Morgen-Abgleich“ in diesem Punkt. M3: Die Frist für die Abnahme nach dem Release beträgt 3 statt 7 Tage (eine Frist für den ganzen Schließweg); ändert 18.11.2026 „wir folgen den empfehlungen des opus agenten“ in diesem Punkt. Die Regel des directors vom 3.12. „Zweifel nie automatisch schließen“ ist ersetzt durch: „Kein Zweifel bleibt ohne Status; das Skript schließt nur Belegtes, Urteile fällt der Entscheid-Schritt, Überfälliges der director.“ Ablauf: `docs/release.md` „Board nach dem Release“.
+
+## 20.12.2026: Wochenprüfung dienstags 06:00
+
+- **Wortlaut** (Maintainer 20.12.2026, über den director): „Soll die Wochenprüfung ab dieser Woche am Dienstag um 06:00 laufen statt am Sonntag um 08:00? – ja“
+- **Inhalt** (Deutung des directors): Ausgewertet werden die 7 Tage bis Dienstag 06:00; die Doku-Prüfung (Sa 08:00) bleibt. Die Vorlage in `tests/mac-mini-setup.sh` steht auf Dienstag 06:00.
+- **Wortlaut Dienst** (Maintainer 20.12.2026, direkt in neon; Klasse C): „Ich erlaube die Umstellung des Dienstes at.halo-spaces.wochenpruefung auf dienstags 06:00 statt sonntags 08:00.“
+- **Vermerk:** Dienst am 20.12.2026 von neon umgestellt und neu geladen (Weekday 2, Hour 6, Minute 0; Sicherung `~/halo-nacht/at.halo-spaces.wochenpruefung.plist.bak-2026-12-20`).

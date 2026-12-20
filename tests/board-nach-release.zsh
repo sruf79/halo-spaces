@@ -254,7 +254,7 @@ for it in items:
 PY
 
 # --- Ausführen bzw. zeigen ---
-typeset -i ZU=0 REI=0 ZW=0 OKW=0 PAU=0 FEHL=0
+typeset -i ZU=0 REI=0 ZW=0 OKW=0 PAU=0 FEHL=0 ABL=0
 typeset -a FEHLTEXT
 schreibe() {   # board.sh-Aufruf; Fehler zählen (Warteschlange: Warnung, board.sh trägt später nach)
   local err
@@ -281,11 +281,16 @@ while IFS=$'\t' read -r art id hash titel extra; do
       if [[ -n $PROBE ]]; then print -r -- "würde schließen: $id $titel ($hash)"; continue; fi
       if [[ $extra == frueher ]]; then schreibe notiz $id "erledigt bis v$VERSION ($hash, nach Abnahme), automatisch geschlossen" || continue
       elif [[ $extra != notiz-da ]]; then schreibe notiz $id "erledigt in v$VERSION ($hash), automatisch geschlossen" || continue; fi
-      schreibe status $id done $hash && { print -r -- "geschlossen: $id $titel ($hash)"; log "v$VERSION geschlossen $id ($hash)" } ;;
+      schreibe status $id done $hash && { print -r -- "geschlossen: $id $titel ($hash)"; log "v$VERSION geschlossen $id ($hash)" }
+      # Ablauf-Einträge brauchen eine Zeile in ablauf-aenderungen.json (K2i2w, Maintainer 15.12.2026): fehlt sie, Hinweis im Bericht
+      if [[ $titel == Ablauf(:| )* ]] && ! grep -qF -- "${hash[1,7]}" ${HALO_BNR_ABLAUF:-$HOME/halo-aufgaben/ablauf-aenderungen.json} 2>/dev/null; then
+        ABL+=1; print -r -- "Hinweis: Ablauf-Eintrag $id $titel ($hash) auf Done ohne Zeile in ~/halo-aufgaben/ablauf-aenderungen.json – nachtragen"
+      fi ;;
   esac
 done < $T/plan
 SUMME="Board nach ${NUR:+Abnahme, }Release v$VERSION ($VON..$BIS): ${PROBE:+Probe, }geschlossen $ZU, Reihen vermerkt $REI, Zweifel $ZW, Wartet auf OK unberührt $OKW"
 (( PAU )) && SUMME+=", Pausiert unberührt $PAU"
+(( ABL )) && SUMME+=", Ablauf ohne Zeile in ablauf-aenderungen.json $ABL"
 (( FEHL )) && SUMME+=", nicht geschrieben $FEHL"
 print -r -- $SUMME
 log $SUMME

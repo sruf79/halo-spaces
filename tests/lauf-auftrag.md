@@ -87,7 +87,7 @@ Klons) und den Gruppenzweig pruef/gruppe-<datum>-<n>, abgezweigt von origin/main
    „Commit-Nachrichten“. Danach tests/board.sh notiz <id> „committet, wartet auf Push/CI (<Hash>)“ mit dem Hash auf
    dem Gruppenzweig (das Skript findet die Karte darüber); der Eintrag bleibt In Progress. Den Status „Wartet auf
    Prüfung“ und Done setzen Skript und Release, nicht du. Eintrag mit Titelanfang „Ablauf:“ (K2i2w, Maintainer
-   15.12.2026): zusätzlich eine Zeile in ~/halo-aufgaben/ablauf-aenderungen.json anhängen (datum, commit, problem,
+   15.12.2026): zusätzlich einen Eintrag ans JSON-Array ~/halo-aufgaben/ablauf-aenderungen.json anhängen (datum, commit, problem,
    beleg, kennzahl, vorher, ziel, pruefen_ab, ergebnis: null).
 6. Gelingt ein Eintrag nicht oder ist er lokal rot: seinen Commit wieder vom Gruppenzweig nehmen (bzw. nicht
    übernehmen), Änderungen verwerfen, tests/board.sh status <id> todo und Notiz, was im Weg war; Ergebniszeile

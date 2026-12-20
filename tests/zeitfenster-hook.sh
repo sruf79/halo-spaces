@@ -11,7 +11,8 @@
 #  3. Kein neuer Testlauf, solange ein Zwischen-Release fällig ist (frische Marke ~/halo-nacht/zwischen-faellig.txt des
 #     Wächters tests/zwischen-schleife.zsh, neon-Auftrag #48, 19.11.2026; Prüfung wie zr_vorrang in lauf-hilfen.zsh). Gilt
 #     auch mit HALO_LAUF (Tagesroutine, Worker), nur nicht für HALO_LAUF=zwischen-release (der Wächter und seine Release-
-#     Skripte) und HALO_LAUF=nachtlauf. Laufende Testläufe sieht der Hook nicht und bricht nichts ab.
+#     Skripte), HALO_LAUF=nachtlauf und HALO_LAUF=lauf (24-Stunden-Schleife, kennt kein Zwischen-Release). Laufende
+#     Testläufe sieht der Hook nicht und bricht nichts ab. Mit Schritt H gestrichen (KyXzU, Maintainer 20.12.2026).
 # Ausnahmen: Umgebungsvariable HALO_LAUF gesetzt (Läufe der Routinen; für Regel 3 siehe dort) oder Datei ~/halo-nacht/SPERRE_AUS.
 # Fail open: bei jedem Fehler Exitcode 0 – der Hook darf den Nachtlauf nie blockieren.
 # Eingabe: Hook-JSON auf stdin (tool_input.command). Sperre: Exitcode 2 und Meldung auf stderr.
@@ -19,7 +20,7 @@
 # HALO_ZR_FAELLIG=<Marke>, HALO_ZR_JETZT=<Unix-Sekunden>, HALO_NACHT_FERTIG=ja|nein.
 cd ${0:A:h:h} 2>/dev/null || exit 0
 [[ -e ${HALO_SPERRE_AUS:-$HOME/halo-nacht/SPERRE_AUS} ]] && exit 0
-[[ -n ${HALO_LAUF:-} && $HALO_LAUF == (zwischen-release|nachtlauf) ]] && exit 0
+[[ -n ${HALO_LAUF:-} && $HALO_LAUF == (zwischen-release|nachtlauf|lauf) ]] && exit 0   # lauf: 24-Stunden-Schleife (Bauplan Abschnitt 3)
 
 EIN=$(cat 2>/dev/null) || exit 0
 [[ -n $EIN ]] || exit 0

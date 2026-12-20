@@ -11,7 +11,12 @@ SK_PAARE=(mac-remote-control.sh remote-control.sh neon-hook.sh neon-hook.sh
           aufraeumen.sh aufraeumen.sh haeufung.py haeufung.py inaktivitaet.sh inaktivitaet.sh
           bericht-html.py bericht-html.py gh-wdh.zsh gh-wdh.zsh
           ci-wiederholen.sh ci-wiederholen.sh ci-waechter.sh ci-waechter.sh
-          board-nummern.zsh board-nummern.zsh komm-abgleich.sh komm-abgleich.sh)
+          board-nummern.zsh board-nummern.zsh komm-abgleich.sh komm-abgleich.sh
+          # 24-Stunden-Schleife (Bauplan 20.12.2026 Schritt E); lauf.conf nicht: die Kopie trägt eigene Werte (NUR_TAG)
+          lauf.sh lauf.sh gruppe-nach-main.zsh gruppe-nach-main.zsh lauf-hilfen.zsh lauf-hilfen.zsh
+          stillstand-waechter.sh stillstand-waechter.sh zweig-waechter.sh zweig-waechter.sh
+          sitzungen-leeren.sh sitzungen-leeren.sh zeitfenster-hook.sh zeitfenster-hook.sh
+          leitstand-status.zsh leitstand-status.zsh morgenbrief.sh morgenbrief.sh)
 # sk_veraltet <Quellordner> <Zielordner>: Zieldateinamen, die fehlen oder vom Repo abweichen (eine je Zeile)
 sk_veraltet() {
   local q z

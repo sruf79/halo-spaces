@@ -495,3 +495,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer Fr 18.12.2026 ca. 21:xx, an den director): „gut dann starten wir morgen früh als ausnahme. die produktivität könnten wir damit drastisch erhöhen und das sollten wir als ausnahme berücksichtigen“.
 - **Inhalt** (Deutung des directors): Nur dieser eine Umbau ist von der Betriebs-Pause ausgenommen, sonst gilt die Pause bis 30.12. weiter. Bezug: Freigabe 12.12.2026 (Mac- und Windows-Läufe dürfen gleichzeitig laufen), bisher nur für Läufe von Hand umgesetzt; die CI hat einen Runner, `test.yml` Job `windows` `needs: [changes, linux, mac]`. Termine: 19.12. 09:00 director (Fable-Prüfung, Bauauftrag bis 10:30), 19.12. 11:00 neon (Bau-Lauf engineer Opus, Merge-Frist 20.12. 20:00). Board: Eintrag „Ablauf: Mac und Windows in der CI gleichzeitig“ (`…S3mHc`).
+
+## 20.12.2026: Umbau Auswahlregel vorgezogen (Ausnahme Betriebs-Pause)
+
+- **Wortlaut** (Maintainer 20.12.2026, über den director): „mir wäre es wichtig das vorhandene token kontingent eher für den umbau zu nutzen anstelle für einträge, da sich der umbau deutlich auf unsere produktivität auswirkt wie man am ausgefallenen nachtlauf heute sieht“; „ja“ auf: heute Fable-Prüfung, Entscheidung und Bau auf eigenem Zweig, Mo 21.12. früh (nach Nachtlauf-Ende, vor 09:00) Merge nach grüner CI und Kopie-Satz des Maintainers.
+- **Inhalt** (Deutung des directors): Der Umbau hat beim Kontingent Vorrang vor App-Einträgen; die Fable-Prüfung der Wochenrunde (Termin 22.12. 08:30) ist auf den 20.12. vorgezogen; die Betriebs-Pause gilt für alles andere weiter bis 30.12. Fassung der Regel: `~/halo-director/auswahlregel-neu-2026-12-20.md`; der Bauauftrag kommt erst nach der Entscheidung des directors.

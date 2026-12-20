@@ -746,17 +746,27 @@ const SENDER_LOGOS_PREF = "extensions.mailcards.senderLogos";
 const MAC_PHOTOS_SCRIPT = `
 ObjC.import('Contacts');
 ObjC.import('Foundation');
+ObjC.import('AppKit');
 function run(argv) {
   const dir = argv[0];
   const store = $.CNContactStore.alloc.init;
   const keys = $([$.CNContactIdentifierKey, $.CNContactImageDataAvailableKey, $.CNContactThumbnailImageDataKey,
-    $.CNContactEmailAddressesKey, $.CNContactGivenNameKey, $.CNContactFamilyNameKey, $.CNContactOrganizationNameKey]);
+    $.CNContactImageDataKey, $.CNContactEmailAddressesKey, $.CNContactGivenNameKey, $.CNContactFamilyNameKey, $.CNContactOrganizationNameKey]);
   const req = $.CNContactFetchRequest.alloc.initWithKeysToFetch(keys);
   const out = [];
   store.enumerateContactsWithFetchRequestErrorUsingBlock(req, null, function (c, stop) {
     if (!c.imageDataAvailable) return;
-    const data = c.thumbnailImageData;
-    if (!data || Number(data.length) == 0) return;
+    // Kontakte aus CardDAV (z. B. Google) haben oft kein Vorschaubild, nur das volle Foto.
+    // Fehlende Daten kommen in JXA als nil-Objekt, nicht als null.
+    // Das volle Foto kann TIFF sein, das Thunderbird nicht anzeigt: als JPEG speichern.
+    const thumb = c.thumbnailImageData;
+    let data = thumb;
+    if (thumb.isNil()) {
+      const rep = c.imageData.isNil() ? null : $.NSBitmapImageRep.imageRepWithData(c.imageData);
+      if (!rep || rep.isNil()) return;
+      data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypeJPEG, $({}));
+    }
+    if (data.isNil() || Number(data.length) == 0) return;
     const file = ObjC.unwrap(c.identifier).replace(/[^A-Za-z0-9]/g, "_") + ".img";
     data.writeToFileAtomically(dir + "/" + file, true);
     const emails = [];

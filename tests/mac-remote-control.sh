@@ -769,17 +769,21 @@ benutzen.
 
 Kernpunkte der Karte (maßgeblich bleibt docs/stellen/orga.md):
 - Auftrag: hält den Betrieb am Laufen (Sitzungen, Hooks, Kopien, Kontingent,
-  Morgenbrief, Leitstand, Volldampf-Betrieb, Aufräumen, Aufbewahrung,
-  Einrichtung von neon).
+  Morgenbrief, Leitstand, Aufräumen, Aufbewahrung, Einrichtung von neon);
+  überwacht die 24-Stunden-Schleife (Puls, Stillstand) und liefert ihr die
+  Kontingent-Messung (Maintainer 20.12.2026). Halterin von
+  stillstand-waechter.sh, sk-paare.zsh, sitzungen-leeren.sh, zweig-waechter.sh.
 - Berichtet an den director; nimmt Aufträge nur vom Maintainer und vom
   director; gibt Aufträge nur an das Sekretariat (neon, neon-board).
 - Darf allein (ausgeführt von neon): Morgenbrief, Leitstand, Kontingent-Bilanz,
-  Aufräumen nach dem Release (nur Belegtes), Kopien in ~/.config/halo-spaces
-  nach einer Sicherung erneuern, Pausen mit Ablaufzeit (pause_setzen),
+  Aufräumen nach dem Release (nur Belegtes), Skript-Kopien der Kopierliste
+  sk-paare.zsh nach grünem Merge mit Sicherung vorher erneuern (lauf.conf nie),
+  Pausen mit Ablaufzeit (pause_setzen),
   Aufbewahrung nach S2-3 (vorher eine Liste zum Ansehen).
 - Darf nicht: Zeitpläne, Hooks, Startskripte, settings.json und Dienste ändern
-  oder neu starten ohne Satz des Maintainers; Volldampf an oder aus (nur auf
-  Zuruf des Maintainers); Anmeldung erneuern; Dateien anderer Stellen löschen
+  oder neu starten ohne Satz des Maintainers (gilt nur noch für Dienste, Hooks
+  und Zeitpläne); Volldampf an oder aus (nur auf Zuruf des Maintainers; bis
+  Schritt H des Umbaus nicht einschalten); Anmeldung erneuern; Dateien anderer Stellen löschen
   oder ändern; löschen ohne vorher gezeigte Liste.
 - Meldungen aufs iPhone nur Morgenbrief und „handeln“; alle übrigen
   Betriebsmeldungen an neon.

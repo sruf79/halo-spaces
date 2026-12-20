@@ -69,7 +69,7 @@ mkdir -p $T/home
 # lauf <Jetzt> [<Ausgabe>]  (weitere Umgebung wie HALO_PAUSEN_DATEI/HALO_VOLLDAMPF_DATEI vom Aufrufer)
 lauf() {
   HOME=$T/home HALO_JETZT=$1 HALO_MB_BERICHTE=$T/berichte HALO_MB_NACHT=$T/nacht HALO_MB_HANDELN=$T/nacht/handeln.log \
-  HALO_MB_HANDELN_SCHREIBEN=$T/handeln-schreiben.log HALO_BNR_ZWEIFEL=${HALO_BNR_ZWEIFEL:-$T/kein-zweifel.md} HALO_ABN_FRAGEN=${HALO_ABN_FRAGEN:-$T/keine-fragen.md} HALO_ABN_REST=${HALO_ABN_REST:-$T/kein-rest.md} HALO_AUF_FRAGEN=${HALO_AUF_FRAGEN:-$T/keine-auf-fragen.md} HALO_PAUSEN_DATEI=${HALO_PAUSEN_DATEI:-$T/keine-pausen.txt} \
+  HALO_MB_HANDELN_SCHREIBEN=$T/handeln-schreiben.log HALO_BNR_STAND=${HALO_BNR_STAND:-$T/kein-stand.tsv} HALO_ABN_FRAGEN=${HALO_ABN_FRAGEN:-$T/keine-fragen.md} HALO_ABN_REST=${HALO_ABN_REST:-$T/kein-rest.md} HALO_AUF_FRAGEN=${HALO_AUF_FRAGEN:-$T/keine-auf-fragen.md} HALO_PAUSEN_DATEI=${HALO_PAUSEN_DATEI:-$T/keine-pausen.txt} \
   HALO_VOLLDAMPF_DATEI=${HALO_VOLLDAMPF_DATEI:-$T/kein-volldampf.txt} HALO_VOLLDAMPF_BEENDET=$T/vd-beendet.txt HALO_WOCHENANKER=${HALO_WOCHENANKER:-$T/kein-anker.txt} \
   HALO_KONTINGENT_JSON=$T/kein-kontingent.json HALO_TAGESROUTINE_CONF=$T/leer.conf \
   HALO_MB_RELEASES=$T/rel.json HALO_MB_CI=$T/ci.json HALO_MB_WINDOWS=${HALO_MB_WINDOWS:-failure} HALO_MB_BOARD=$T/board.json \
@@ -134,13 +134,14 @@ pruefe "Sonntag ohne Auffälligkeit: kein Bericht, keine Meldung, Grund im Proto
 A=$(HALO_MB_WINDOWS=success HALO_MB_ANMELDUNG=2026-11-16T20:00:00+01:00 lauf 2026-11-15T08:30:00+01:00 $T/w.md)
 pruefe "Sonntag mit Grund d: Bericht, Meldung [handeln], Tests grün" '[[ -s $T/w.md ]] && grep -q "^- \*\*Tests:\*\* alles grün." $T/w.md && print -r -- $A | grep -q "^TROCKEN: push \[handeln\]"'
 A=$(lauf $MO "")
-# Board nach Release (tests/board-nach-release.zsh): Zweifelsfälle seit dem letzten Brief als Info-Zeile, ältere nicht
-print -l -- "- 2026-11-10 14:05 | v3.26.0 | PVTI_alt | Alt | Teil-Fix" "- 2026-11-15 21:10 | v3.27.1 | PVTI_neu | Neu | Status Todo trotz Commit im Release" > $T/zweifel.md
-HALO_BNR_ZWEIFEL=$T/zweifel.md lauf $MO $T/z.md >/dev/null
-pruefe "Board nach Release: nur neue Zweifelsfälle gezählt" 'grep -q "Board nach Release: 1 Einträge nicht automatisch geschlossen" $T/z.md && ! grep -q "Board nach Release" $T/b.md'
-print -l -- "- 2026-11-15 21:10 | v3.27.1 | PVTI_neu | Neu | Status Todo trotz Commit im Release" "- 2026-11-15 21:20 | v3.27.1 | PVTI_a | Optik: Seitenleiste mit sehr langem Titel | Abnahme überfällig, seit 2026-11-05" > $T/zweifel.md
-HALO_BNR_ZWEIFEL=$T/zweifel.md lauf $MO $T/z.md >/dev/null
-pruefe "Abnahme überfällig: eigener Satz, nicht in der Zweifel-Zahl" 'grep -q "Board nach Release: 1 Einträge nicht automatisch geschlossen" $T/z.md && grep -q "Abnahme überfällig: Optik: Seitenleiste mit sehr langem Titel, seit 2026-11-05" $T/z.md'
+# Board nach Release (tests/board-nach-release.zsh): Stand-Datei board-offen.tsv als Zahlen-Zeile, je Eintrag über der
+# Frist von 3 Tagen ein eigener Satz (Brief am 16.11.: Grenze 13.11.)
+print -l -- $'PVTI_neu\tentscheid\t2026-11-15\tStatus Todo trotz Commit im Release\tabc1234\tNeu' \
+  $'PVTI_a\tabnahme\t2026-11-14\tAbnahme offen\tdef5678\tOptik: Seitenleiste mit sehr langem Titel' \
+  $'PVTI_alt\tentscheid\t2026-11-05\tTeil-Fix\t0123abc\tAlt' > $T/stand.tsv
+HALO_BNR_STAND=$T/stand.tsv lauf $MO $T/z.md >/dev/null
+pruefe "Board nach Release: Einträge je Art aus der Stand-Datei gezählt" 'grep -q "Board: 2 Einträge warten auf Entscheid, 1 auf Abnahme" $T/z.md && ! grep -q "Board: " $T/b.md'
+pruefe "Board nach Release: eigener Satz nur für Einträge über der Frist" 'grep -q "Überfällig seit 2026-11-05: Alt – Teil-Fix" $T/z.md && ! grep -q "Überfällig seit 2026-11-1[45]" $T/z.md'
 # Automatische Abnahme (tests/abnahme-je-lauf.zsh): Geschmacksfragen seit dem letzten Brief als [handeln], ältere nicht
 print -l -- "- 2026-11-10 14:05 | v3.26.0 | PVTI_alt | Optik: alt | Alte Frage?" "- 2026-11-15 21:30 | v3.27.1 | PVTI_f | Optik: Ungelesen-Zahl | Soll das Grau so blass bleiben wie in der Vorlage?" > $T/fragen.md
 HALO_ABN_FRAGEN=$T/fragen.md lauf $MO $T/f.md >/dev/null
@@ -586,7 +587,7 @@ echt() {
   : > $T/aufrufe.log; rm -f $T/echt-berichte/2026-11-17-bericht.md $T/echt-berichte/2026-11-17-bericht.md.neu
   HOME=$T/home HALO_PUSH_TROCKEN=1 HALO_UEBERSPRUNGEN_LOG=/dev/null HALO_HANDELN_LOG=$T/echt-handeln.log \
   HALO_JETZT=${ECHT_JETZT:-$DI} HALO_MB_BERICHTE=$T/echt-berichte HALO_MB_NACHT=$T/echt-nacht HALO_MB_HANDELN=$T/echt-nacht/handeln.log \
-  HALO_BNR_ZWEIFEL=$T/kein-zweifel.md HALO_ABN_FRAGEN=$T/keine-fragen.md HALO_ABN_REST=$T/kein-rest.md HALO_AUF_FRAGEN=$T/keine-auf-fragen.md \
+  HALO_BNR_STAND=$T/kein-stand.tsv HALO_ABN_FRAGEN=$T/keine-fragen.md HALO_ABN_REST=$T/kein-rest.md HALO_AUF_FRAGEN=$T/keine-auf-fragen.md \
   HALO_PAUSEN_DATEI=$T/keine-pausen.txt HALO_VOLLDAMPF_DATEI=$T/kein-volldampf.txt HALO_VOLLDAMPF_BEENDET=$T/vd-beendet.txt \
   HALO_WOCHENANKER=$T/echt-anker.txt HALO_KONTINGENT_JSON=$T/kontingent-echt.json HALO_TAGESROUTINE_CONF=$T/leer.conf \
   HALO_MB_RELEASES=$T/rel.json HALO_MB_CI=$T/ci.json HALO_MB_WINDOWS=success HALO_MB_BOARD=$T/board.json \

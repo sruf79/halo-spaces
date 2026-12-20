@@ -9101,6 +9101,23 @@ function monthPrefs(doc, restorers) {
   });
 }
 
+// Einstellungen › General: „Default Search Engine“ entfällt ohne Lücke (Board TD-k8). Die Karte
+// wird für Thunderbirds Einstellungssuche ausgenommen (data-hidden-from-search) und über
+// mc-gone ausgeblendet (spaces.css); die gewählte Suchmaschine (Services.search) bleibt
+// unberührt, die Websuche im Kontextmenü nutzt sie weiter
+function hideSearchEnginePref(doc, restorers) {
+  const card = doc.getElementById("defaultWebSearch")?.closest("#paneDeck > div[data-category]");
+  if (!card || card.hasAttribute("mc-gone")) {
+    return;
+  }
+  card.setAttribute("mc-gone", "");
+  card.setAttribute("data-hidden-from-search", "");
+  restorers?.push(() => {
+    card.removeAttribute("mc-gone");
+    card.removeAttribute("data-hidden-from-search");
+  });
+}
+
 function addPrefTools(doc, restorers) {
   const mailWin = Services.wm.getMostRecentWindow("mail:3pane");
   const deck = doc.getElementById("paneDeck");
@@ -9108,6 +9125,7 @@ function addPrefTools(doc, restorers) {
     return;
   }
   monthPrefs(doc, restorers);
+  hideSearchEnginePref(doc, restorers);
   // Thunderbird legt manche Bereiche erst beim ersten Öffnen an – dann nachziehen
   if (!deck.__mcPrefTools) {
     deck.__mcPrefTools = true;

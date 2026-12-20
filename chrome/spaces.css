@@ -5075,6 +5075,11 @@ splitter.splitter:has(+ .conv-bottom) {
   row-gap: 6px !important;
 }
 
+/* „Default Search Engine“ entfällt (Board TD-k8); gesetzt von hideSearchEnginePref */
+#paneDeck > div[mc-gone] {
+  display: none !important;
+}
+
 /* Abschnittsüberschriften wie in den übrigen Bereichen */
 #paneDeck h2 {
   font-size: calc(15px * var(--mt-font-scale, 1)) !important;

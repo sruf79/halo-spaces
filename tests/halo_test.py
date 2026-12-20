@@ -33427,7 +33427,7 @@ Neu
           const pd = tm.currentTabInfo.browser.contentDocument, url = pd.getElementById("mailnewsStartPageUrl");
           url.scrollIntoView({ block: "center" }); await ruhig(400);
           const restore = [...url.parentElement.querySelectorAll("button")].find(vis);
-          out.prefs = { url: H(url), restore: H(restore), engine: H(pd.getElementById("defaultWebSearch")), font: H(pd.getElementById("defaultFont")),
+          out.prefs = { url: H(url), restore: H(restore), font: H(pd.getElementById("defaultFont")),
                         location: T(url.previousElementSibling?.localName == "label" ? url.previousElementSibling : pd.querySelector('label[control="mailnewsStartPageUrl"]')),
                         fontLabel: T(pd.querySelector('label[control="defaultFont"]')) };
           tm.closeTab(tm.currentTabInfo); await ruhig(500);
@@ -33463,7 +33463,7 @@ Neu
         p, a, c, f = res.get("prefs") or {}, res.get("account") or {}, res.get("compose") or {}, res.get("filter") or {}
         im = c.get("image") or {}
         ok = (len(res.get("contact") or []) >= 3 and all(near(h, 30) and r == "7px" for h, r in res["contact"])
-              and near(p.get("url"), 30) and near(p.get("restore"), 30) and near(p.get("engine"), 30) and near(p.get("font"), 30)
+              and near(p.get("url"), 30) and near(p.get("restore"), 30) and near(p.get("font"), 30)
               and p.get("location") == "Location" and p.get("fontLabel") == "Default font"
               and a.get("cc") == "Cc these email addresses" and a.get("fcc") == "Place a copy in:" and near(a.get("ccList"), 30) and near(a.get("picker"), 30)
               and near(c.get("identity"), 24)
@@ -34947,6 +34947,28 @@ Neu
             return True, "Kategorien gibt es erst ab Thunderbird 163 (bzw. Beta-Kanal), übersprungen"
         return all(v[0] and v[1] for v in res.values()), str(res)
     check("Einstellungen: Notifications und Beta Features mit eigener Kachelfarbe und eigenem Symbol", pref_new_category_tiles, results)
+
+    def pref_no_search_engine_section():
+        # Board TD-k8: „Default Search Engine“ (Auswahl, Add…, Remove) entfällt ohne Lücke und ist in der Einstellungssuche
+        # nicht zu finden; die gewählte Suchmaschine bleibt (Websuche im Kontextmenü)
+        res = m.js(PREFS_OPEN_JS + r"""
+          // gewählte Suchmaschine aus der (ausgeblendeten) Auswahl selbst; Services.search gibt es im Prüf-Kontext nicht
+          const sel = pd.querySelector("#defaultWebSearch");
+          const engine0 = sel?.selectedItem?.label || sel?.value;
+          const card = sel?.closest("#paneDeck > div[data-category]");
+          pw.gotoPref("paneGeneral"); await ruhig(500);
+          const out = { engine0 };
+          out.da = !!card;
+          out.size = card ? [card.getBoundingClientRect().width, card.getBoundingClientRect().height] : null;
+          out.display = card ? getComputedStyle(card).display : null;
+          out.fromSearch = card?.hasAttribute("data-hidden-from-search");
+          out.engine1 = sel?.selectedItem?.label || sel?.value;
+          tm.closeTab(tm.currentTabInfo); await ruhig(400);
+          return out;""")
+        ok = (res["da"] and res["display"] == "none" and res["size"] == [0, 0] and res["fromSearch"]
+              and res["engine0"] and res["engine0"] == res["engine1"])
+        return ok, str(res)
+    check("Einstellungen: Abschnitt Default Search Engine entfällt ohne Lücke, gewählte Suchmaschine bleibt", pref_no_search_engine_section, results)
 
     def pref_rules_pane():
         # Regeln wie Apple Mail: Kategorie „Rules“ nach Composition, eine Liste aller Regeln aller Konten (Konto unter dem

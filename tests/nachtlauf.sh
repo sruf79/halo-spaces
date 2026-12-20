@@ -111,13 +111,13 @@ aufraeumen_abschluss() {
 # Rote Nebenzweige (docs/release.md „Rote Änderung auf einen Nebenzweig“, Maintainer 18.11.2026: „opus soll hier eine
 # lösung finden damit die regel ab sofort für alle sessions und agents und wächter aktiv ist“; Bericht
 # ~/halo-berichte/2026-11-19-rot-regel.md): mechanischer Auslöser nach Laufende, kein Claude. Neue Zweige pruef/rot-*
-# (von tests/rot-nebenzweig.sh, noch nicht in ~/halo-nacht/rot-gemeldet.txt) gehen mit der Modellstufe aus
-# rot-zaehler.txt an neon (an_neon, kein iPhone-Push), neon startet die Untersuchung. Nachkontrolle: Reverts auf main seit
-# Beginn des Laufs ohne Zählerzeile für den zurückgenommenen Commit → WARNUNG im Bericht (Rücknahme an
-# tests/rot-nebenzweig.sh vorbei). Zeilen auf stdout; nie ein Abbruch. Nicht zugestellt: bleibt offen, nächster Lauf
+# (von tests/rot-nebenzweig.sh, noch nicht in ~/halo-nacht/rot-gemeldet.txt) gehen an neon (an_neon, kein iPhone-Push),
+# neon startet die Untersuchung, immer mit Opus (W7, Maintainer 20.12.2026: Rot-Eskalation Opus/Fable/Maintainer entfällt,
+# gezählt wird nur der Fehlversuch am Eintrag). Nachkontrolle: Reverts auf main seit Beginn des Laufs, deren Betreff den
+# Vermerk „(tests/rot-nebenzweig.sh)“ nicht trägt → WARNUNG im Bericht (Rücknahme an tests/rot-nebenzweig.sh vorbei). Zeilen auf stdout; nie ein Abbruch. Nicht zugestellt: bleibt offen, nächster Lauf
 # meldet erneut. Zum Proben: HALO_ROT_GEMELDET (Datei), HALO_PUSH_TROCKEN=1, ROT_TROCKEN=1 (nichts vermerkt).
 rot_zweige_abschluss() {   # <Start-Epoch>
-  local start=$1 gemeldet=${HALO_ROT_GEMELDET:-$DIR/rot-gemeldet.txt} zaehler=$(rot_datei) z zw k st c x text= n=0
+  local start=$1 gemeldet=${HALO_ROT_GEMELDET:-$DIR/rot-gemeldet.txt} z zw st c x text= n=0
   local -a neu
   for zw in $(git -C $REPO for-each-ref --format='%(refname:short)' 'refs/heads/pruef/rot-*' 2>/dev/null); do
     [[ -r $gemeldet ]] && grep -qxF -- $zw $gemeldet && continue
@@ -127,11 +127,8 @@ rot_zweige_abschluss() {   # <Start-Epoch>
     neu+=($zw)
   done
   for zw in $neu; do
-    z=$( [[ -r $zaehler ]] && awk -F'\t' -v z=$zw '$3 == z' $zaehler | tail -1)
-    k=$(print -r -- $z | cut -f2) st=$(print -r -- $z | cut -f4) c=$(print -r -- $z | cut -f5)
-    if [[ -n $st ]]; then st="Modellstufe: $st. Rot in 14 Tagen → $(rot_wort $st)"
-    else st="Modellstufe: unbekannt (keine Zählerzeile) → Opus"; fi
-    text+="- $zw (Commit ${${c:-$(git -C $REPO log -1 --format=%H $zw 2>/dev/null)}[1,7]}${k:+, Schlüssel $k}: $(git -C $REPO log -1 --format=%s $zw 2>/dev/null | cut -c1-100)); $st"$'\n'
+    st="Untersuchung: Opus" c=$(git -C $REPO log -1 --format=%H $zw 2>/dev/null)
+    text+="- $zw (Commit ${c[1,7]}: $(git -C $REPO log -1 --format=%s $zw 2>/dev/null | cut -c1-100)); $st"$'\n'
   done
   if (( ${#neu} )); then
     print -r -- "- Neue rote Nebenzweige: ${#neu}"
@@ -147,17 +144,14 @@ neon kümmert sich." nachtlauf; then
   else
     print -r -- "- Neue rote Nebenzweige: keine"
   fi
-  # Nachkontrolle: Reverts seit Beginn des Laufs ohne Zählerzeile
-  for z in ${(f)"$(git -C $REPO log main --since=@$start --format='%h%x09%b' --grep='This reverts commit' 2>/dev/null | grep -E '^[0-9a-f]{7,}\t|This reverts commit')"}; do
-    [[ $z == (#b)([0-9a-f](#c7,))$'\t'* ]] && c=$match[1]
-    [[ $z == (#b)*'This reverts commit '([0-9a-f](#c7,40))* ]] || continue
-    x=$match[1]
-    if [[ ! -r $zaehler ]] || ! awk -F'\t' -v x=$x 'index($5, substr(x, 1, 7)) == 1 || index(x, $5) == 1 && length($5) >= 7 { f = 1 } END { exit !f }' $zaehler; then
-      print -r -- "- WARNUNG: Revert $c nimmt ${x[1,7]} zurück, ohne Zählerzeile in rot-zaehler.txt – war es wegen roter CI, lief es an tests/rot-nebenzweig.sh vorbei (Nebenzweig, Zähler und Board-Notiz fehlen; nachholen nach docs/release.md)"
-      n=$((n + 1))
-    fi
+  # Nachkontrolle: Reverts seit Beginn des Laufs ohne den Vermerk von tests/rot-nebenzweig.sh im Betreff
+  for c in $(git -C $REPO log main --since=@$start --format='%h' --grep='This reverts commit' 2>/dev/null); do
+    [[ $(git -C $REPO log -1 --format=%s $c) == *'(tests/rot-nebenzweig.sh)'* ]] && continue
+    x=$(git -C $REPO log -1 --format=%b $c | sed -n 's/.*This reverts commit \([0-9a-f]\{7,40\}\).*/\1/p' | head -1)
+    print -r -- "- WARNUNG: Revert $c nimmt ${x[1,7]} zurück, ohne Vermerk von tests/rot-nebenzweig.sh – war es wegen roter CI, lief es an tests/rot-nebenzweig.sh vorbei (Nebenzweig, Board-Notiz und Fehlversuch fehlen; nachholen nach docs/release.md)"
+    n=$((n + 1))
   done
-  (( n )) || print -r -- "- Nachkontrolle: kein Revert seit Beginn des Laufs ohne Zählerzeile"
+  (( n )) || print -r -- "- Nachkontrolle: kein Revert seit Beginn des Laufs ohne Vermerk von tests/rot-nebenzweig.sh"
   return 0
 }
 rot_abschluss() {

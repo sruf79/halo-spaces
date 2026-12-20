@@ -59,14 +59,15 @@ ref() { git -C $R rev-parse -q --verify $1 }
 # 1. Probe ändert nichts
 neu_repo; KOPF=$(ref HEAD)
 pruefe "Probe: zeigt Rücknahme, ändert nichts" "$(lauf --probe --pruefung 'Mail: Liste neu'; print kopf=$(ref HEAD))" \
-  "^PROBE: würde ${A[1,7]} „Mail: Liste neu“" "kopf=$KOPF" 'Modellstufe Opus'
+  "^PROBE: würde ${A[1,7]} „Mail: Liste neu“" "kopf=$KOPF" 'Untersuchung Opus'
 pruefe "Probe: kein Zweig, kein Zähler" "$( git -C $R branch --list 'pruef/*' | wc -l | tr -d ' '; [[ -e $T/rot.txt ]] && print zaehler; print ende )" '^0$' '^ende$'
 
-# 2. Eindeutige Zuordnung ohne Karte: Revert, Nebenzweig, Zähler mit patch-id
+# 2. Eindeutige Zuordnung: Revert, Nebenzweig, Fehlversuch; kein alter Rot-Zähler mehr (W7, Maintainer 20.12.2026)
 jq -n --arg a ${A[1,7]} '{items: [{id: "PVTI_mail", status: "In Progress", title: "Mail: Liste", body: "Wo\n\ncommittet, wartet auf Push/CI (\($a))"}]}' > $T/board.json
 O=$(HALO_RNZ_LOG=$T/leer lauf --lauf 77 --pruefung 'Mail: Liste neu'); RC=$?
-pruefe "eindeutig: NEBENZWEIG, Karte gefunden, Modellstufe Opus, Exitcode 0" "$O
-rc=$RC" "^NEBENZWEIG ${A[1,7]} .* → pruef/rot-PVTI_mail, Revert" '^Modellstufe: 1\. Rot .* → Opus ' 'systematic-debugging' 'rc=0$'
+pruefe "eindeutig: NEBENZWEIG, Karte gefunden, Untersuchung Opus, Exitcode 0" "$O
+rc=$RC" "^NEBENZWEIG ${A[1,7]} .* → pruef/rot-PVTI_mail, Revert" '^Untersuchung: Opus mit Skill systematic-debugging auf pruef/rot-PVTI_mail' 'rc=0$'
+pruefe "eindeutig: keine Modellstufe mehr in der Ausgabe (W7)" "$(print -r -- $O | grep -c Modellstufe)" '^0$'
 pruefe "main: letzter Commit ist der Revert mit „This reverts commit“ und Zweig im Betreff" \
   "$(git -C $R log -1 --format='%s%n%b')" "^Mail: vorerst zurückgenommen, .*Lauf 77; die Änderung liegt auf pruef/rot-PVTI_mail" "This reverts commit $A\."
 pruefe "main: Prüfung aus halo_test.py entfernt" "$(grep -c 'Mail: Liste neu' $R/tests/halo_test.py)" '^0$'
@@ -74,16 +75,16 @@ pruefe "Nebenzweig: ein Commit über main hinaus (Cherry-pick -x), enthält die 
   "$(git -C $R rev-list --count main..pruef/rot-PVTI_mail; git -C $R log -1 --format=%b pruef/rot-PVTI_mail; git -C $R show pruef/rot-PVTI_mail:tests/halo_test.py)" \
   '^1$' "cherry picked from commit $A" 'Mail: Liste neu'
 pruefe "Nebenzweig ist kein Vorfahr von main (aufraeumen.sh löscht ihn nicht)" "$(git -C $R merge-base --is-ancestor pruef/rot-PVTI_mail main; print anc=$?)" '^anc=1$'
-pruefe "Zähler: Schlüssel Karte, Zweig, Stufe 1, Original-Hash" "$(cut -f2- $T/rot.txt)" $'^PVTI_mail\tpruef/rot-PVTI_mail\t1\t'$A'$'
+pruefe "alter Rot-Zähler wird nicht mehr geschrieben (W7: ein Zähler, der Fehlversuch am Eintrag)" "$([[ -e $T/rot.txt ]] && print zaehler; print ende)" '^ende$'
 pruefe "Board: Notiz mit Hash, Zweig, Lauf, Stufe; Fehlversuch 1 und Status In Progress (Auswahlregel Teil 6)" "$(cat $T/folge.log)" \
-  "^notiz PVTI_mail .*Lauf 77.*Commit ${A[1,7]} auf main zurückgenommen.*pruef/rot-PVTI_mail.*Modellstufe: 1\." '^notiz PVTI_mail Fehlversuch 1: Rücknahme, Release-CI rot \(Lauf 77\).*pruef/rot-PVTI_mail' '^status PVTI_mail arbeit$'
+  "^notiz PVTI_mail .*Lauf 77.*Commit ${A[1,7]} auf main zurückgenommen.*pruef/rot-PVTI_mail.*Untersuchung: Opus" '^notiz PVTI_mail Fehlversuch 1: Rücknahme, Release-CI rot \(Lauf 77\).*pruef/rot-PVTI_mail' '^status PVTI_mail arbeit$'
 pruefe "keine Arbeitskopie bleibt zurück" "$(git -C $R worktree list | wc -l | tr -d ' ')" '^1$'
 
-# 3. Derselbe Inhalt kommt nach Rebase/Cherry-pick (neuer Hash) wieder und ist wieder rot: Stufe 2 über die Karte
+# 3. Derselbe Inhalt kommt nach Rebase/Cherry-pick (neuer Hash) wieder und ist wieder rot: wieder Opus (keine Eskalation, W7)
 cd $R; git cherry-pick pruef/rot-PVTI_mail >/dev/null 2>&1 || print -r -- 'FEHLER  Testaufbau: cherry-pick'; A2=$(git rev-parse HEAD); cd $HIER
 jq -n --arg a ${A2[1,7]} '{items: [{id: "PVTI_mail", status: "In Progress", title: "Mail: Liste", body: "committet \($a)"}]}' > $T/board.json
-pruefe "wieder rot (neuer Hash, gleiche Karte): Stufe 2 Fable, Zweig mit Anhang" "$(lauf --pruefung 'Mail: Liste neu')" \
-  "→ pruef/rot-PVTI_mail-${A2[1,7]}," '^Modellstufe: 2\. Rot .* → Fable '
+pruefe "wieder rot (neuer Hash, gleiche Karte): Zweig mit Anhang, wieder Opus, zweiter Fehlversuch über fehlversuch.zsh" "$(lauf --pruefung 'Mail: Liste neu')" \
+  "→ pruef/rot-PVTI_mail-${A2[1,7]}," '^Untersuchung: Opus ' '^FEHLVERSUCH '
 
 # 3b. Pausierte Karte (Umbau-Woche): Notiz ja, Status bleibt (kein Todo); auch mit --karte
 neu_repo; rm -f $T/rot.txt $T/folge.log
@@ -99,13 +100,14 @@ pruefe "--karte auf pausierter Karte: Hinweis, kein Status Todo" "$O
 status=$(grep -c '^status ' $T/folge.log)" '^HINWEIS: PVTI_kal steht auf Pausiert' '^status=0$'
 rm -f $T/folge.log
 
-# 4. Ohne Karte: Schlüssel patch-id; frühere Zählerzeile mit altem Hash derselben Änderung zählt mit
+# 4. Ohne Karte: Schlüssel patch-id; eine alte Zeile im früheren Rot-Zähler bleibt unbeachtet und unverändert
 neu_repo; rm -f $T/rot.txt $T/folge.log
 jq -n '{items: []}' > $T/board.json
 print -r -- $'2026-11-17 10:00:00\t'${E[1,9]}$'\tpruef/alt\t1' > $T/rot.txt
 O=$(lauf --pruefung 'Kontakte: Feld')
-pruefe "ohne Karte: Zweig pruef/rot-<Hash>, Schlüssel patch:…, alte Hash-Zeile zählt (Stufe 2), Warnung" "$O" \
-  "→ pruef/rot-${E[1,7]}, .*Schlüssel patch:[0-9a-f]{16}" '^Modellstufe: 2\. ' '^WARNUNG: keine eindeutige Board-Karte'
+pruefe "ohne Karte: Zweig pruef/rot-<Hash>, Schlüssel patch:…, Untersuchung Opus, Warnung" "$O" \
+  "→ pruef/rot-${E[1,7]}, .*Schlüssel patch:[0-9a-f]{16}" '^Untersuchung: Opus ' '^WARNUNG: keine eindeutige Board-Karte'
+pruefe "ohne Karte: alter Rot-Zähler unverändert (eine Zeile)" "$(wc -l < $T/rot.txt | tr -d ' ')" '^1$'
 pruefe "ohne Karte: keine Board-Schreibzugriffe" "$([[ -e $T/folge.log ]] && cat $T/folge.log; print ende)" '^ende$'
 
 # 5. Zweifel: nur melden, nichts zurücknehmen
@@ -120,7 +122,7 @@ pruefe "nur CSS geändert, Prüfung unverändert: Zweifel" "$(lauf --pruefung 'K
 
 # 6. --commit: von der Sitzung belegter Verursacher (z. B. CSS) wird zurückgenommen; außerhalb des Bereichs nicht
 O=$(HALO_RNZ_LOG=$T/leer lauf --commit $B --karte PVTI_kal --lauf 5 --pruefung 'Alt: bleibt')
-pruefe "--commit mit --karte: Revert des CSS-Commits, Zweig pruef/rot-PVTI_kal" "$O" "^NEBENZWEIG ${B[1,7]} .*→ pruef/rot-PVTI_kal," '^Modellstufe: 1\. '
+pruefe "--commit mit --karte: Revert des CSS-Commits, Zweig pruef/rot-PVTI_kal" "$O" "^NEBENZWEIG ${B[1,7]} .*→ pruef/rot-PVTI_kal," '^Untersuchung: Opus '
 pruefe "--commit außerhalb des Bereichs: Fehler, nichts geändert" "$(KOPF=$(ref HEAD); lauf --commit v1.0.0; print rc=$? gleich=$([[ $(ref HEAD) == $KOPF ]] && print ja))" \
   'liegt nicht in' 'rc=1 gleich=ja'
 
@@ -154,8 +156,8 @@ NFN=$(sed -n '/^rot_zweige_abschluss() {/,/^}/p' $HIER/nachtlauf.sh)
 NA() { ( setopt extendedglob; LOG=/dev/null; source $HIER/lauf-hilfen.zsh; REPO=$R DIR=$T TAG=2026-11-19 HALO_ROT_GEMELDET=$T/gemeldet.txt HALO_PUSH_TROCKEN=1
          eval "$NFN"; rot_zweige_abschluss $START0 ) 2>&1 }
 O=$(NA)
-pruefe "Nachtlauf: neuer Zweig an neon mit Modellstufe aus dem Zähler, kein iPhone-Push" "$O" \
-  '^- Neue rote Nebenzweige: 1$' "^- pruef/rot-PVTI_kon \(Commit ${E[1,7]}, Schlüssel PVTI_kon: .*Modellstufe: 1\. Rot in 14 Tagen → Opus" \
+pruefe "Nachtlauf: neuer Zweig an neon mit Untersuchung Opus (ohne Zähler, W7), kein iPhone-Push" "$O" \
+  '^- Neue rote Nebenzweige: 1$' "^- pruef/rot-PVTI_kon \(Commit [0-9a-f]{7}: .*Untersuchung: Opus$" \
   '^TROCKEN: an_neon \[nachtlauf\] Rote Nebenzweige' '^- an neon gemeldet$' '^- Nachkontrolle: kein Revert'
 pruefe "Nachtlauf: kein push (iPhone) im Auslöser" "$(print -r -- $NFN | grep -cE '(^|[^_])push ')" '^0$'
 pruefe "Nachtlauf: gemeldeter Zweig nicht noch einmal" "$(NA)" '^- Neue rote Nebenzweige: keine$'
@@ -163,7 +165,7 @@ git -C $R branch pruef/rot-arbeit main >/dev/null 2>&1
 pruefe "Nachtlauf: Zweig pruef/rot-*, der ganz in main steckt, ist kein Nebenzweig" "$(NA)" '^- Neue rote Nebenzweige: keine$'
 git -C $R branch -D pruef/rot-arbeit >/dev/null 2>&1
 cd $R; git revert --no-edit $D2 >/dev/null 2>&1; cd $HIER
-pruefe "Nachtlauf: nackter Revert ohne Zählerzeile → WARNUNG im Bericht" "$(NA)" "^- WARNUNG: Revert [0-9a-f]{7,} nimmt ${D2[1,7]} zurück, ohne Zählerzeile"
+pruefe "Nachtlauf: nackter Revert ohne Vermerk von rot-nebenzweig.sh → WARNUNG im Bericht" "$(NA)" "^- WARNUNG: Revert [0-9a-f]{7,} nimmt ${D2[1,7]} zurück, ohne Vermerk von tests/rot-nebenzweig.sh"
 pruefe "Nachtlauf: rot_abschluss nach ci_abschluss aufgerufen" "$(grep -A1 -x 'ci_abschluss' $HIER/nachtlauf.sh | tail -1)" '^rot_abschluss$'
 
 pruefe "Tagesroutine-Auftrag: pruef/rot-* als erster Eintrag, auch nach einem Release" "$(sed -n '/Schritt 1b (Vorrang)/,/Schritt 2:/p' $HIER/tagesroutine-auftrag.md)" \

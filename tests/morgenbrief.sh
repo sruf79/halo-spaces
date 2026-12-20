@@ -1118,10 +1118,10 @@ board_stand() {
 board_stand || true
 
 # --- Board-/Vorrang-Abgleich (Maintainer 10.12.2026 „einen automatismus, damit beides täglich up to date gehalten wird“):
-# tests/board-abgleich.zsh, ohne Modell, nur lesend am Board, setzt nie einen Status (Done macht neon-board nach Ja des
-# directors). Harte Grenze HALO_MB_BA_SEK (60 s) wie beim Protokollblick; Ändert nichts am Brief, Rückgabe immer 0, eine
-# Protokollzeile. Neue Done-Kandidaten und „Vorrang-Liste neu sortieren“ gehen als INFO an den director; nach der Zustellung
-# markiert „--zugestellt“ die Kandidaten als gemeldet (scheitert die Zustellung, kommen sie morgen wieder).
+# tests/board-abgleich.zsh, ohne Modell, nur lesend am Board, setzt nie einen Status. Harte Grenze HALO_MB_BA_SEK (60 s)
+# wie beim Protokollblick; ändert nichts am Brief, Rückgabe immer 0, eine Protokollzeile. „Vorrang-Liste neu sortieren“ geht
+# als INFO an den director (Done-Kandidaten entfallen, M2, Maintainer 20.12.2026; fertige Einträge schließt
+# tests/board-nach-release.zsh).
 # Im Trockenlauf des Briefs läuft er nicht (schreibt nach ~/halo-nacht). Probe: HALO_MB_BA_SKRIPT, HALO_MB_BA_SEK.
 board_abgleich() {
   [[ -n $TROCKEN ]] && return 0
@@ -1136,9 +1136,8 @@ board_abgleich() {
   log "${zeilen[1,200]:-Board-Abgleich: keine Ausgabe (rc=$rc)}"
   (( rc == 0 )) || return 0
   [[ -n $meld ]] || return 0
-  if HALO_NEON_SITZUNG=director an_neon "INFO Board-Abgleich: ${meld//MELDUNG director: /}. Done setzt neon-board erst nach deinem Ja; Liste in ~/halo-nacht/board-abgleich-done.txt." board-abgleich >/dev/null 2>&1; then
-    HALO_BA_NACHT=$NACHT zsh $ba --zugestellt >/dev/null 2>&1
-  else log "Board-Abgleich: Zustellung an director gescheitert, morgen erneut"; fi
+  HALO_NEON_SITZUNG=director an_neon "INFO Board-Abgleich: ${meld//MELDUNG director: /}." board-abgleich >/dev/null 2>&1 \
+    || log "Board-Abgleich: Zustellung an director gescheitert, morgen erneut"
   return 0
 }
 board_abgleich || true

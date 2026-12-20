@@ -46,32 +46,18 @@ lauf() {   # [Argumente]: Ausgabe nach $T/out.txt, RC merken
   RC=$?
 }
 lauf
-D=$N/board-abgleich-done.txt
 ok "Lauf: Exitcode 0, letzte Zeile ist die Protokollzeile" '(( RC == 0 )) && [[ $(tail -1 $T/out.txt) == PROTOKOLL:* ]]'
-ok "Commit mit Kennung („Board AAA11“) wird Done-Kandidat mit Commit und Quelle" 'grep -q "^$A1	[0-9a-f]\{7,\}	Commit auf main	" $D'
-ok "Volle PVTI-Kennung im Commit wird Done-Kandidat" 'grep -q "^$A3	" $D'
-ok "Gegenprobe: Commit ohne Kennung ergibt keinen Treffer (nur 3 Kandidaten: 1, 3, 5)" '[[ $(grep -vc "^#" $D) == 3 ]] && ! grep -q "^$A2	" $D'
-ok "Gegenprobe: Teil-Commit („teilweise“) ist kein Kandidat, nur eine Notiz-Zeile" '! grep -q "^$A2	" $D && grep -q "^# Notiz: $A2 teilweise" $D'
-ok "Gegenprobe: „pruef/rot-PVTI“-Commits zählen nicht; Bericht mit „Rest:“ ist nur Notiz, kein Kandidat" '! grep -q "^$A4" $D'
-ok "Bericht „- EEE55: … erledigt 1234567“ wird Kandidat (Quelle Bericht), Status Wartet auf OK mitgeführt" 'grep -q "^$A5	1234567	Bericht 2026-12-10-nachtlauf.md	.*	Wartet auf OK$" $D'
-ok "Gegenprobe: zu alter Bericht (älter als 14 Tage) zählt nicht" '! grep -q "7654321" $D'
-ok "Ohne Schalterdatei: Markierung „wartet auf Ja des directors“, nie „Setzen erlaubt“" 'grep -q "wartet auf Ja des directors" $D && ! grep -q "Setzen erlaubt" $D'
-ok "Meldung nennt jeden neuen Kandidaten mit ID, Commit, Quelle" '[[ $(grep -c "^MELDUNG director: Done-Kandidat: " $T/out.txt) == 3 ]]'
+ok "Done-Kandidaten entfallen (M2, Maintainer 20.12.2026): keine Meldung, keine Datei, Commits mit Kennung zählen nicht" '! grep -q "Done-Kandidat" $T/out.txt && [[ ! -e $N/board-abgleich-done.txt ]]'
 ok "Vorrang: erledigter Eintrag (archiviert) aus vorrang.txt entfernt, offener bleibt" '! grep -q "^$A6" $N/vorrang.txt && grep -q "^$A1 " $N/vorrang.txt'
 ok "Vorrang: erledigter Eintrag mit Datum in vorrang-erledigt.txt, Sicherung daneben" '[[ $(cat $N/vorrang-erledigt.txt) == "2026-12-10	$A6 Erledigter Eintrag" ]] && grep -q "^$A6" $N/vorrang.txt.sicherung'
 ok "Vorrang: Kommentar, spar:-Zeile und unbekannter Eintrag bleiben unberührt" 'grep -q "^# Kommentar" $N/vorrang.txt && grep -q "^spar: windows" $N/vorrang.txt && grep -q "^PVTI_fremd_unbekannt " $N/vorrang.txt'
 ok "Vorrang: Datei älter als 3 Tage → Zeile „neu sortieren“, Änderungszeit trotz Umschreiben nicht erneuert" 'grep -q "^MELDUNG director: Vorrang-Liste neu sortieren (älter als 3 Tage)" $T/out.txt && [[ $(stat -f %Sm -t %Y%m%d $N/vorrang.txt 2>/dev/null || stat -c %y $N/vorrang.txt | tr -d - | cut -c1-8) == 20261201 ]]'
 ok "Skript setzt nie einen Status: Attrappe zählt 0 Schreibaufrufe" '[[ ! -s $T/schreib.txt ]]'
-# Zweiter Lauf: gemeldet, nicht erneut
+# Zweiter Lauf: nichts erneut; --zugestellt (alte Aufrufer) ohne Wirkung
 lauf --zugestellt
-ok "--zugestellt: „neu“ wird „gemeldet“, Kommentar bleibt" '! grep -q "	neu	" $D && grep -q "	gemeldet	" $D && head -1 $D | grep -q "^# Done-Kandidaten"'
+ok "--zugestellt: Exitcode 0, keine Ausgabe, nichts geändert" '(( RC == 0 )) && [[ ! -s $T/out.txt && ! -e $N/board-abgleich-done.txt ]]'
 lauf
-ok "Zweiter Lauf: keine erneute Meldung der Kandidaten, Vorrang nicht erneut verschoben (idempotent)" '! grep -q "Done-Kandidat:" $T/out.txt && [[ $(wc -l < $N/vorrang-erledigt.txt | tr -d " ") == 1 ]] && grep -q "0 Vorrang-Zeile" $T/out.txt'
-# Schalter scharf: nur Markierung
-: > $N/board-abgleich-done.scharf
-lauf
-ok "Schalterdatei scharf: Markierung „Setzen erlaubt“, trotzdem 0 Schreibaufrufe" 'grep -q "Setzen erlaubt" $D && [[ ! -s $T/schreib.txt ]]'
-rm -f $N/board-abgleich-done.scharf
+ok "Zweiter Lauf: Vorrang nicht erneut verschoben (idempotent)" '[[ $(wc -l < $N/vorrang-erledigt.txt | tr -d " ") == 1 ]] && grep -q "0 Vorrang-Zeile" $T/out.txt'
 # Leere Liste
 print -r -- "# nur Kommentar" > $N/vorrang.txt
 lauf

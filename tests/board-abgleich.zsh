@@ -3,41 +3,30 @@
 # Nur lesend am Board: das Skript setzt NIE einen Status und sendet nichts; es schreibt nur Dateien in ~/halo-nacht und
 # gibt Zeilen für die Aufrufseite aus (tests/morgenbrief.sh meldet sie an den director und hängt die Protokollzeile an).
 #
-#   tests/board-abgleich.zsh              Abgleich (a) Done-Kandidaten, (b) Vorrang-Liste, (c) Protokollzeile
-#   tests/board-abgleich.zsh --zugestellt die Aufrufseite hat die Meldung zugestellt: „neu“ wird „gemeldet“
+#   tests/board-abgleich.zsh              Abgleich (b) Vorrang-Liste, (c) Protokollzeile
+#   tests/board-abgleich.zsh --zugestellt ohne Wirkung (früher für die Done-Kandidaten; Aufrufer in alten Kopien)
 #
 # Ausgabe: Zeilen „MELDUNG director: …“ (nur Neues) und als letzte Zeile „PROTOKOLL: …“. Exitcode 0; 2 = Board nicht lesbar
 # (dann nichts geändert, Protokollzeile sagt es).
 #
-# (a) Done-Kandidaten: Eintrag nicht Done UND (ein Commit auf main der letzten HALO_BA_TAGE Tage nennt seine Kennung
-#     („Board <Kurz-ID>“, „(Board XXXXX)“ oder die volle PVTI_-Kennung; Kurz-ID = letzte 5 Zeichen, nur eindeutig; Kennungen
-#     in „pruef/rot-PVTI_…“ zählen nicht) ODER ein Nachtlauf-/Tagesroutine-Bericht führt ihn als „- <Kurz-ID>: … erledigt <Hash>“).
-#     Teilerledigung (teilweise, Rest:, Teil-Fix, zurückgenommen, vorerst, nicht erledigt, noch nicht) ist nie Kandidat, nur
-#     eine Zeile „# Notiz“ in der Datei. Datei ~/halo-nacht/board-abgleich-done.txt (HALO_BA_DONE), je Zeile
-#     ID<TAB>Commit<TAB>Quelle<TAB>Markierung<TAB>neu|gemeldet<TAB>Status. Markierung „Setzen erlaubt“ nur, wenn die
-#     Schalterdatei ~/halo-nacht/board-abgleich-done.scharf existiert (fehlt = aus, nur gelesen, scharf erst Mo 14.12.2026
-#     10:00), sonst „wartet auf Ja des directors“. Auch „Setzen erlaubt“ setzt das Skript nie selbst; Setzen macht neon-board.
+# (a) Done-Kandidaten entfallen (Maintainer 20.12.2026: „Ja ich bin mit m1, m2 und m3 einverstanden“, M2; Fable-Plan
+#     „Fertige Einträge, die offen bleiben“ Teil 4b): fertige Einträge schließt allein tests/board-nach-release.zsh.
 # (b) Vorrang-Liste ~/halo-nacht/vorrang.txt (HALO_VORRANG): Zeilen „PVTI_… Titel“, deren Eintrag Done (oder archiviert) ist,
 #     wandern mit Datum nach vorrang-erledigt.txt (anhängen, dann atomar aus vorrang.txt entfernen, Änderungszeit bleibt,
 #     Sicherungskopie vorrang.txt.sicherung). Ohne Board-Eintrag der Liste (leer) oder bei Datei älter als 3 Tage:
 #     Meldung „Vorrang-Liste neu sortieren“. Zeilen mit „#“, „spar:“ und fremde Kennungen bleiben unberührt.
 # Board-Zugriff nur lesend (Whitelist liste, archiv-zeige): HALO_BOARD_DATEN (Datei „ID<TAB>Status“, auch Done-Zeilen) oder
 # HALO_BOARD_CMD (Befehl statt „zsh ~/.config/halo-spaces/board.sh“), sonst das echte board.sh.
-# Zum Proben: HALO_BA_NACHT, HALO_BA_REPO, HALO_BA_BERICHTE, HALO_BA_HEUTE, HALO_BA_TAGE, HALO_BA_DONE, HALO_VORRANG.
+# Zum Proben: HALO_BA_NACHT, HALO_BA_REPO, HALO_BA_HEUTE, HALO_VORRANG.
 emulate -L zsh
 setopt pipe_fail extended_glob
 zmodload zsh/stat 2>/dev/null
 
 NACHT=${HALO_BA_NACHT:-${HALO_NACHT_DIR:-$HOME/halo-nacht}}
 REPO=${HALO_BA_REPO:-${0:A:h:h}}
-BERICHTE=${HALO_BA_BERICHTE:-$HOME/halo-berichte}
 HEUTE=${HALO_BA_HEUTE:-$(date +%F)}
-TAGE=${HALO_BA_TAGE:-14}
-DONE=${HALO_BA_DONE:-$NACHT/board-abgleich-done.txt}
-SCHARF=${HALO_BA_SCHARF:-$NACHT/board-abgleich-done.scharf}
 VORRANG=${HALO_VORRANG:-$NACHT/vorrang.txt}
 ERLEDIGT=${HALO_BA_ERLEDIGT:-$NACHT/vorrang-erledigt.txt}
-TEIL='teilweise|Rest:|Teil-Fix|zurückgenommen|vorerst|nicht erledigt|noch nicht'
 
 # Vorrang-Zeilen entfernen (gemeinsam für (b) und die Sparlauf-Ergänzung): Sicherung, an vorrang-erledigt.txt anhängen
 # (<Datum><TAB><Zeile>[<TAB><Vermerk>]), dann atomar aus vorrang.txt; Änderungszeit bleibt (sie zeigt, wann der director sortierte)
@@ -54,12 +43,8 @@ vorrang_entfernen() {   # <Vermerk oder leer> <Zeile> [<Zeile> …]
   print -r -- ${(F)bleibt} > $VORRANG.neu && touch -r $VORRANG $VORRANG.neu && mv $VORRANG.neu $VORRANG
 }
 
-# --- nach Übergabe der Meldung: „neu“ wird „gemeldet“ ---
-if [[ $1 == --zugestellt ]]; then
-  [[ -r $DONE ]] || exit 0
-  awk -F'\t' -v OFS='\t' '/^#/ {print; next} $5 == "neu" {$5 = "gemeldet"} {print}' $DONE > $DONE.neu && mv $DONE.neu $DONE
-  exit 0
-fi
+# --- früher: Done-Kandidaten als gemeldet markieren (entfallen, M2); alte Aufrufer bekommen Exitcode 0 ---
+[[ $1 == --zugestellt ]] && exit 0
 
 # --- Sparlauf-Ergänzung (Termin 10.12.2026 Punkt 3, director/Maintainer: „IN tests/board-abgleich.zsh, gleicher Lauf“; Fable-Bericht
 # 2026-12-10 g4) ---
@@ -143,72 +128,7 @@ status_von() {   # <id> → Status; nicht in der Liste: Done/archiviert über ar
   else print unbekannt; fi
 }
 
-# --- (a) Done-Kandidaten ---
-typeset -A KAND NOTIZ   # id → "Commit<TAB>Quelle"
-typeset -A TEILID
-alte=(); [[ -r $DONE ]] && alte=("${(@f)$(grep -v '^#' $DONE)}")
-typeset -A GEMELDET
-for z in $alte; do f=("${(@ps:\t:)z}"); [[ $f[5] == gemeldet ]] && GEMELDET[$f[1]]=1; done
-
-zuordnen() {   # <Kennung-Text> → vollständige id (genau ein Treffer unter den nicht erledigten Einträgen), sonst leer
-  local tok=$1 id treffer=() st
-  for id st in ${(kv)STATUS}; do
-    [[ $st == Done ]] && continue
-    [[ $id == $tok || ( ${#tok} -ge 5 && $id == *$tok ) ]] && treffer+=$id
-  done
-  (( $#treffer == 1 )) && print -r -- $treffer[1]
-}
-merke() {   # <id> <Commit> <Quelle> <teil 0|1>
-  if (( $4 )); then TEILID[$1]=1; NOTIZ[$1]="$2${3:+ $3}"; return; fi
-  [[ -z $KAND[$1] ]] && KAND[$1]="$2"$'\t'"$3"
-}
-if git -C $REPO rev-parse --verify -q main >/dev/null 2>&1; then
-  commits=$(git -C $REPO log main --since="$TAGE days ago" --format='%h%x1f%B%x1e' 2>/dev/null)
-  for c in ${(0)${commits//$'\x1e'/$'\0'}}; do
-    c=${c##[[:space:]]#}; h=${c%%$'\x1f'*}; txt=${c#*$'\x1f'}
-    [[ -n $h && -n $txt ]] || continue
-    txt=${txt//pruef\/rot-PVTI_[A-Za-z0-9_-]##/}
-    teil=0; [[ $txt =~ "($TEIL)" || ${txt:l} == *teilweise* ]] && teil=1
-    toks=(); t=$txt
-    while [[ $t =~ 'Board[ :#]+([A-Za-z0-9_-]{5,})' ]]; do toks+=$match[1]; t=${t#*$MATCH}; done
-    t=$txt
-    while [[ $t =~ '(PVTI_[A-Za-z0-9_-]+)' ]]; do toks+=$match[1]; t=${t#*$MATCH}; done
-    for tok in $toks; do
-      id=$(zuordnen $tok); [[ -n $id ]] && merke $id $h "Commit auf main" $teil
-    done
-  done
-fi
-if [[ -d $BERICHTE ]]; then
-  grenze=$(python3 -I -c 'import sys, datetime as d; print(d.date.fromisoformat(sys.argv[1]) - d.timedelta(days=int(sys.argv[2])))' $HEUTE $TAGE 2>/dev/null)
-  for f in $BERICHTE/*-(nachtlauf|tagesroutine).md(N); do
-    n=${f:t}; [[ ${n[1,10]} < $grenze ]] && continue
-    while IFS= read -r z; do
-      [[ $z =~ '^[[:space:]]*[-*][[:space:]]+([A-Za-z0-9_-]{5,}):.*erledigt[[:space:]]+([0-9a-f]{7,40})' ]] || continue
-      tok=$match[1]; hash=$match[2]
-      id=$(zuordnen $tok); [[ -n $id ]] || continue
-      teil=0; [[ $z =~ "($TEIL)" ]] && teil=1
-      merke $id $hash "Bericht $n" $teil
-    done < $f
-  done
-fi
-
-mark="wartet auf Ja des directors"; [[ -e $SCHARF ]] && mark="Setzen erlaubt"
-zeilen=(); nneu=0; meld=()
-for id in ${(ko)KAND}; do
-  [[ -n $TEILID[$id] ]] && continue
-  c=${KAND[$id]%%$'\t'*}; q=${KAND[$id]#*$'\t'}
-  stand=neu; [[ -n $GEMELDET[$id] ]] && stand=gemeldet
-  zeilen+=("$id"$'\t'"$c"$'\t'"$q"$'\t'"$mark"$'\t'"$stand"$'\t'"$STATUS[$id]")
-  [[ $stand == neu ]] && (( nneu++ ))
-  [[ $stand == neu ]] && meld+=("MELDUNG director: Done-Kandidat: $id, $c, $q ($mark)")
-done
-for id in ${(ko)TEILID}; do zeilen+=("# Notiz: $id teilweise erledigt (${NOTIZ[$id]}), kein Done-Kandidat"); done
-mkdir -p ${DONE:h} && {
-  print -r -- "# Done-Kandidaten $HEUTE: ID, Commit, Quelle, Markierung, Stand, Status. Das Skript setzt nie einen Status; Setzen macht neon-board nach Ja des directors."
-  (( $#zeilen )) && print -r -- ${(F)zeilen}
-} > $DONE.neu && mv $DONE.neu $DONE
-nkand=$(grep -vc '^#' $DONE)
-
+meld=()
 # --- (b) Vorrang-Liste ---
 verschoben=0; sortieren=
 if [[ -r $VORRANG ]]; then
@@ -231,5 +151,5 @@ fi
 [[ -n $sortieren ]] && meld+=("MELDUNG director: Vorrang-Liste neu sortieren ($sortieren)")
 
 (( $#meld )) && print -r -- ${(F)meld}
-print "PROTOKOLL: Board-Abgleich $HEUTE: $nkand Done-Kandidat(en) ($nneu neu), $verschoben Vorrang-Zeile(n) nach vorrang-erledigt verschoben${sortieren:+, Vorrang-Liste neu sortieren ($sortieren)}"
+print "PROTOKOLL: Board-Abgleich $HEUTE: $verschoben Vorrang-Zeile(n) nach vorrang-erledigt verschoben${sortieren:+, Vorrang-Liste neu sortieren ($sortieren)}"
 exit 0

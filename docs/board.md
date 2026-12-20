@@ -291,13 +291,8 @@ Täglich einmal um 08:30 im Morgenbrief (`tests/morgenbrief.sh`, Funktion `board
 Test: `zsh tests/board_abgleich_test.zsh`. Das Skript liest das Board nur (`liste`, `archiv-zeige`), **setzt nie einen Status**
 und sendet nichts; die Aufrufseite meldet an den director und hängt die Protokollzeile an.
 
-- **Done-Kandidaten:** nicht erledigter Eintrag, dessen Kennung in einem Commit auf `main` der letzten 14 Tage steht
-  („Board <Kurz-ID>“, „(Board XXXXX)“ oder volle `PVTI_…`; Kurz-ID = letzte 5 Zeichen; `pruef/rot-PVTI_…` zählt nicht) oder
-  den ein Nachtlauf-/Tagesroutine-Bericht als „- <Kurz-ID>: … erledigt <Hash>“ führt. Teilerledigung (teilweise, Rest:,
-  Teil-Fix, zurückgenommen, vorerst) ist nie Kandidat, nur eine „# Notiz“-Zeile. Liste: `~/halo-nacht/board-abgleich-done.txt`
-  (ID, Commit, Quelle, Markierung, neu/gemeldet, Status). Done setzt neon-board erst nach Ja des directors. Die Schalterdatei
-  `~/halo-nacht/board-abgleich-done.scharf` (fehlt = aus; scharf erst Mo 14.12.2026 10:00) ändert nur die Markierung auf
-  „Setzen erlaubt“, gesetzt wird auch dann nie vom Skript.
+- **Done-Kandidaten** entfallen (Maintainer 20.12.2026: „Ja ich bin mit m1, m2 und m3 einverstanden“, M2): fertige
+  Einträge schließt allein der Schließweg nach dem Release (`tests/board-nach-release.zsh`, `docs/release.md`).
 - **Vorrang-Liste** (`~/halo-nacht/vorrang.txt`): Zeilen, deren Eintrag Done oder archiviert ist, wandern mit Datum nach
   `vorrang-erledigt.txt` (anhängen, dann atomar entfernen, Änderungszeit bleibt, Sicherung `vorrang.txt.sicherung`). Ist
   keine Board-Zeile mehr übrig oder die Datei älter als 3 Tage: Meldung „Vorrang-Liste neu sortieren“ an den director.

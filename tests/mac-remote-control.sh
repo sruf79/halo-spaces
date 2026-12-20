@@ -1232,6 +1232,8 @@ PY
   args=(--remote-control $NAME ${MODUS:+--permission-mode} ${MODUS})
   # inspector: ~/halo-berichte als Arbeitsordner (nur die Datei <Datum>-inspector-wochenrunde.md ist per Erlaubnis schreibbar; Maintainer 20.12.2026)
   [[ $NAME == inspector ]] && args+=(--add-dir $HOME/halo-berichte)
+  # comms: ~/halo-aufgaben als Arbeitsordner (Erlaubnis nur für github-komm-stand.md und issue-abgleich.txt; Maintainer 20.12.2026)
+  [[ $NAME == comms ]] && args+=(--add-dir $HOME/halo-aufgaben)
   sid=$(cat $MERK 2>/dev/null)
   [[ -n $sid && -f $PROJ/$sid.jsonl ]] && args=(--resume $sid $args)
   $tmux -L $TS kill-server 2>/dev/null

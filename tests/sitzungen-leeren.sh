@@ -7,7 +7,7 @@
 # 30.11.2026: „Bitte fable den task mit dem automatischen clear für jede session
 # so bald wie möglich zu erledigen und einzubauen“). Die Regeln unten sind die
 # Deutung des Agenten, übernommen aus tests/neon-neustart.sh.
-#   sitzungen-leeren.sh [--scharf] [<Repo-Ordner>]
+#   sitzungen-leeren.sh [--scharf | --probe <Name>] [<Repo-Ordner>]
 # Weg (Befund 30.11.2026, docs/sitzungen-leeren.md): Eine Sitzung lässt sich nur
 # leeren, wenn sie als interaktive Sitzung in tmux läuft (Startart
 # HALO_RC_ART=tmux in tests/mac-remote-control.sh). Dann tippt dieses Skript
@@ -78,8 +78,12 @@
 # Stellenkarte, Gedächtnis-Datei, offen.md), das Claude nach /clear neu lädt.
 emulate -L zsh
 
-SCHARF=
+SCHARF= PROBE=
 [[ $1 == --scharf ]] && { SCHARF=1; shift }
+# Probe von Hand (Board O6i1o): --probe <Name> leert scharf nur diese eine Sitzung, mit allen Sicherungen und ohne das
+# Fenster zu umgehen (außerhalb steht nur der Grund im Protokoll), aber mit eigener Marke leeren-<Name>.probe: die
+# Tagesmarke leeren-<Name>.heute und der Vermerk für den Morgenbrief bleiben unberührt.
+[[ $1 == --probe && -n $2 ]] && { SCHARF=1 PROBE=$2; shift 2 }
 REPO=${1:-$HOME/halo-spaces}
 path=(~/.local/bin /opt/homebrew/bin /usr/local/bin $path)
 DIR=${HALO_NACHT_DIR:-$HOME/halo-nacht}
@@ -88,6 +92,7 @@ AUFGABEN=${HALO_NEON_STAND:-$HOME/halo-aufgaben}
 CLAUDE_DIR=${HALO_CLAUDE_DIR:-$HOME/.claude}
 TMUX_BIN=${HALO_TMUX:-tmux}
 SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms inspector neon})
+[[ -n $PROBE ]] && SITZUNGEN=($PROBE)
 RUHE=${HALO_LEEREN_RUHE:-1200}
 AGENT_ALTER=${HALO_LEEREN_AGENT_ALTER:-1800}   # Board-Halter zählt nur mit Unteragent-Eintrag jünger als das (s)
 MAINTAINER_RUHE=${HALO_LEEREN_MAINTAINER_RUHE:-3600}   # neon, director, designer: Ruhe nach seiner Nachricht (s)
@@ -517,7 +522,7 @@ nachtlauf_fertig() {   # <Tag>
 # „<Tag>\t<Name>\t<offen|zu>\t<Grund>“; offen = bisher nicht geleert (Fenster läuft noch), zu = bis 09:00 nicht geleert.
 # Nur scharf; Zeilen älter als 3 Tage fallen weg. morgen_vermerk <Name> <Tag> <offen|zu|geleert> [<Grund>]
 morgen_vermerk() {
-  [[ -z $SCHARF ]] && return
+  [[ -z $SCHARF || -n $PROBE ]] && return
   local datei=$DIR/sitzungen-leeren-morgen.txt alt grenze
   grenze=$(date -j -v-3d -f %F $2 +%F 2>/dev/null || date -d "$2 - 3 days" +%F)
   alt=$(awk -F'\t' -v n=$1 -v t=$2 -v g=$grenze '!($1 == t && $2 == n) && $1 > g' $datei 2>/dev/null)
@@ -533,7 +538,7 @@ hauptlauf() {
   pause_aktiv sitzungen-leeren >/dev/null && exit 0
   [[ -z $SCHARF ]] && vor="TROCKEN "
   for name in $SITZUNGEN; do
-    marke=$DIR/leeren-$name.heute; [[ -z $SCHARF ]] && marke+=.trocken
+    marke=$DIR/leeren-$name.heute; [[ -z $SCHARF ]] && marke+=.trocken; [[ -n $PROBE ]] && marke=$DIR/leeren-$name.probe
     if [[ -r $marke && $(<$marke) == $tag* ]]; then
       inhalt=$(<$marke)
       # „ausgelassen“ (Fenster zu) sperrt nichts vor 09:00; sonst zählt jede andere Marke von heute als erledigt

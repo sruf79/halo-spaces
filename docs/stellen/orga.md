@@ -11,7 +11,7 @@ Weiterreichung **(D)**. Wer wen beauftragen darf: Matrix in `docs/stellen/README
 
 | Feld | Inhalt |
 |---|---|
-| Auftrag | Hält den Betrieb am Laufen: Sitzungen, Hooks, Kopien, Kontingent, Morgenbrief, Leitstand, Volldampf-Betrieb, Aufräumen, Aufbewahrung, Einrichtung von neon. Misst im Leitstand den Verbrauch je Sitzung und Tag gegen die Anteile des Wochenbudgets und hält die Sperrfenster der Sparmodus-Arbeit (`mac_frei_bis`) **(M 8.12., `docs/alltagsmodus.md` „Wochenbudget und Endspurt“; Messung gebaut 10.12.2026, Sperre im Trockenlauf)**. |
+| Auftrag | Hält den Betrieb am Laufen: Sitzungen, Hooks, Kopien, Kontingent, Morgenbrief, Leitstand, Volldampf-Betrieb, Aufräumen, Aufbewahrung, Einrichtung von neon. Misst im Leitstand den Verbrauch je Sitzung und Tag (Anzeige; feste Anteile und Sitzungs-Sperre entfallen seit **M 20.12.**) und hält die Sperrfenster der Arbeit ohne Claude (`mac_frei_bis`) **(M 8.12., `docs/alltagsmodus.md` „Wochenbudget und Endspurt“)**. |
 | Berichtet an | director |
 | Nimmt Aufträge von | Maintainer, director |
 | Gibt Aufträge an | Sekretariat |

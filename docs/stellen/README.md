@@ -34,7 +34,7 @@ Modelle und Stärken je Stelle und Sitzung stehen nur in `docs/alltagsmodus.md` 
 Quelle, `2026-11-25-modelle.md` E5; vom Maintainer angenommen 25.11.2026: „ja alle empfehlungen von fable folgen ausser
 punkt 3, wir lassen einfach das modell sonnet low für neon-board.“), Zeiten der Dienste nur in `docs/alltagsmodus.md`
 „Zeitplan eines Tages“. Zahlen und Schwellen zum Kontingent stehen nur an ihrer Quelle:
-`docs/alltagsmodus.md` („Modellwahl nach Sollkurve“), `docs/regelwerk-kontingent.md`,
+`docs/alltagsmodus.md` („Freies Kontingent und Modell“), `docs/regelwerk-kontingent.md`,
 `~/.config/halo-spaces/tagesroutine.conf`, `~/.config/halo-spaces/auslastung.conf`. Eine Sitzung steigt nie von selbst
 auf; Höheres läuft als Unteragent oder eigener Lauf (F).
 

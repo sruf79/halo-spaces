@@ -68,7 +68,8 @@ Ablauf (je Eintrag genau einer)
    „Rest: README-Absatz, kein Design“).
    Schreibe dabei in dieselbe Notiz „zur Abnahme“ (mit Datum, z. B. 2026-11-18) und lass die Vorlage der Notiz bestehen:
    der Board-Automatismus schließt den Eintrag dann nicht, bis „abgenommen“ in einer Notiz steht. Das schreibt nach dem
-   nächsten Release die automatische Abnahme (tests/abnahme-nach-release.zsh, Maintainer 20.11.2026) nach deinem Maßstab;
+   nächsten Release die automatische Abnahme (tests/abnahme-nach-release.zsh, Maintainer 20.11.2026; ab Bau Teil 5 die
+   Abnahme je Runde, sobald der Commit grün auf main ist, Maintainer 20.12.2026) nach deinem Maßstab;
    bei „Abnahme: Mangel – …“ oder „Abnahme: Rest offen – …“ steht der Eintrag wieder auf Todo, dann nachbessern bzw. den
    Rest liefern und erneut „zur Abnahme“ schreiben.
    Von Hand „abgenommen“ schreiben bleibt möglich; ohne Abnahme nach 7 Tagen nennt der Morgenbrief den Eintrag.

@@ -2,7 +2,7 @@
 
 Aufgabenliste (GitHub-Project „halo.spaces Aufgaben“), Bilder und Apple-Vorlagen: Einzelheiten, aus
 `AGENTS.md` „Aufgabenliste“ ausgelagert (Stufe 5 des Stufenplans, 6.11.2026). Die Pflichtregeln
-(Board nie öffentlich, Reihenfolge eines Laufs, Status-Pflege, höchstens drei in Arbeit, Grenze von fünf
+(Board nie öffentlich, Reihenfolge eines Laufs, Status-Pflege, Grenze von fünf
 begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`. Wortlaute: `ENTSCHEIDUNGEN.md`.
 
 ## Neue Bugs und Wünsche, Bilder
@@ -127,9 +127,12 @@ begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`
   Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.** Abgegeben wird
   sie von der **veranlassenden** Sitzung (designer, orga, director …), auch wenn neon-board den Eintrag anlegt; neon-board
   schätzt nicht. Wer später Wesentliches ergänzt, passt die Zeile an. `board.sh neu` lehnt einen Text ohne gültige Zeile
-  (`^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)$`; auch 0, 11 und „klein“ nicht) ab. Der Sparmodus nimmt automatisch nur
-  offene App-Einträge (Titelanfänge: Liste `APP` in `tests/spar-aufwand.zsh`, nie Tests, Betrieb, Ablauf, Doku, Store, Werbung, Release) mit Aufwand ≤ `SPAR_MAX_AUFWAND` (`tests/tagesroutine.conf`, Start 4) und Modell Sonnet
-  (`docs/regelwerk-kontingent.md`); scheitert einer dort, steigt der Aufwand um 2 (Notiz) und er wird nie wieder automatisch genommen. Hat der Eintrag eine offene Abhängigkeit, steht hinter der Zeile
+  (`^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)$`; auch 0, 11 und „klein“ nicht) ab. Die Zeile wählt das Modell
+  (bis Aufwand 4 immer Sonnet, ab 5 das genannte; Auswahlregel `AGENTS.md`, Maintainer 20.12.2026). Die Runde ohne Mac nimmt
+  nur offene App-Einträge (Titelanfänge: Liste `APP` in `tests/spar-aufwand.zsh`, nie Tests, Betrieb, Ablauf, Doku, Store,
+  Werbung, Release), deren Zeile Sonnet ergibt. Ein Fehlversuch (rot im Gruppentest oder in der CI durch den Eintrag, Rücknahme,
+  Ablehnung des designers) bekommt die Notiz „Fehlversuch n: <Grund>“ (`tests/spar-aufwand.zsh fehlversuch`), beim zweiten
+  Status „Fehlgeschlagen“; „Aufwand + 2, nie wieder automatisch“ entfällt (20.12.2026). Hat der Eintrag eine offene Abhängigkeit, steht hinter der Zeile
   ` · wartet auf <Kennung>` (z. B. `Aufwand: 3 · Modell: Sonnet · wartet auf I6FHI`); solche Einträge nimmt die Automatik nicht.
 - **Mehrteilige Einträge teilen (Maintainer 12.12.2026 über director, nur Text, keine Sperre in `board.sh`):** Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer, ohne Aufwandszeile für Bau („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“), und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
 - Gilt für alle, die Einträge anlegen (neon-board, designer, Sitzungen, Skill „aufgabe“); der Skill liegt außerhalb des
@@ -186,7 +189,7 @@ Entscheidung des Maintainers vom 2.12.2026 („alles ja“, Gespräch director; 
   committet, nicht übernommen; Zählung nach Möglichkeit wie in `tests/board.sh` bzw. `tests/haeufung.py`, damit
   jede Sitzung gleich zählt). Einträge auf Todo, auch mit „Rest: …“, zählen nicht: ihr veröffentlichter Teil ist
   auf `main`. Veröffentlichtes, das nur auf Abnahme wartet, zählt nicht. Ausnahmen: Regel 0 und ausdrückliche
-  Wünsche des Maintainers. Die Grenze von drei je Sitzung (`AGENTS.md` „Status“) bleibt daneben bestehen.
+  Wünsche des Maintainers. Die frühere Grenze von drei je Sitzung entfällt (Maintainer 20.12.2026).
 - **Altlast** (Maintainer 11.12.2026 über den director): Der Nachtlauf nimmt begonnene Einträge (In Progress) mit
   fertigem, nicht übernommenem Zweig von selbst zuerst (nach Regel 0), auch wenn die Übergabe sie nicht nennt;
   höchstens eine solche Altlast je Nacht, die älteste zuerst; scheitert der Rebase oder die CI, bleibt der Eintrag
@@ -330,7 +333,7 @@ Vorschlag 1; Bau Kette 1c 14.12.2026). Notizen werden angehängt, der Stand oben
 Maintainer 8.12.2026 (ENTSCHEIDUNGEN.md „Täglicher Board-Durchgang“ und „Board-Pflege“): einmal am Tag prüft Sonnet offene
 Einträge, die in den letzten 14 Tagen nicht geprüft wurden, sodass das ganze Board reihum drankommt (seit 10.12.2026 je Tag
 ein Thema statt der 15 ältesten, unten). Gestartet aus der
-Tagesroutine (`board_durchgang`, bevorzugt in einer Lücke, sonst ab 20:00 bzw. am Ende; docs/alltagsmodus.md „Sparmodus“).
+Tagesroutine (`board_durchgang`, bevorzugt in einer Lücke, sonst ab 20:00 bzw. am Ende; docs/alltagsmodus.md „Runde ohne Mac und weitere Teile der Tagesroutine“).
 Skript `tests/board-durchgang.zsh`, Auftrag `tests/board-durchgang-auftrag.md`, Test `zsh tests/board_durchgang_test.zsh`.
 
 - **Auswahl (ohne Claude):** zuerst die auffälligen, höchstens 10 (Zeile in `~/halo-nacht/board-auffaellig.txt` vom
@@ -355,7 +358,7 @@ Skript `tests/board-durchgang.zsh`, Auftrag `tests/board-durchgang-auftrag.md`, 
 - **Alles andere ist ein Vorschlag** (schließen, zusammenlegen, veraltet, behalten) in `~/halo-nacht/board-durchgang-vorschlaege.txt`;
   der Morgenbrief zeigt die neuen im Bericht und meldet sie als INFO an den director (`board_durchgang_melden`), der dem
   Maintainer freitags höchstens 5 Ja/Nein-Fragen vorlegt; ohne Antwort bleibt ein Eintrag offen.
-- Zählt nicht zu den Sparmodus-Einträgen. Bericht `~/halo-nacht/<Datum>-board-durchgang.md`, Versuche in
+- Zählt nicht als Eintrag der Tagesroutine. Bericht `~/halo-nacht/<Datum>-board-durchgang.md`, Versuche in
   `~/halo-nacht/board-durchgang.lauf` (höchstens 2 am Tag).
 
 ## Vollständiger Wortlaut aus `AGENTS.md` (Stand 9.11.2026, vor der Kürzung)
@@ -448,8 +451,8 @@ offenen Aufträge aus `neon-stand.md`.
   `~/halo-aufgaben/bilder-offen.md` (Cloud/Laptop: bei `neon-board` erfragen); nie in automatischen
   Läufen. Einzelheiten: `docs/board.md`.
 - Bei Arbeitsbeginn Status In Progress; nach dem Commit Notiz mit
-  Commit-Hash („committet, wartet auf Push/CI“), Status bleibt In Progress
-  (gepusht wird gesammelt, siehe „Testrechner“). Erst wenn der Commit auf
+  Commit-Hash („committet, wartet auf Push/CI“) und Status „Wartet auf Prüfung“ (`board.sh status <id> pruefung`,
+  Maintainer 20.12.2026; gepusht wird gesammelt, siehe „Testrechner“). Erst wenn der Commit auf
   `main` ist, die CI dazu grün war und er in einem veröffentlichten Release steckt (Maintainer 14.12.2026, `ENTSCHEIDUNGEN.md`): Status Done, dann archivieren. Das
   übernimmt, wer pusht und die CI prüft (Nachtlauf, Cloud-Session über
   `neon-board`, ersatzweise `neon`).
@@ -457,12 +460,9 @@ offenen Aufträge aus `neon-stand.md`.
   Eintrag offen mit Notiz zum Grund. Teilweise Erledigtes bleibt
   In Progress mit Notiz, was fehlt (gilt nicht, wenn ein erster Teil veröffentlicht ist: siehe Abschnitt
   „Fertigmachen vor Neuanfangen“).
-- **Höchstens drei Einträge in Arbeit je Sitzung** (Entscheidung des
-  Maintainers vom 5.11.2026): gleichzeitig In Progress, an denen gerade
-  gearbeitet wird; Einträge mit Notiz „committet, wartet auf Push/CI“ zählen
-  nicht mit. Am Ende eines Laufs bzw. einer Sitzung geht, woran nicht mehr
-  gearbeitet wird und was nicht committet ist, mit Notiz zum Stand zurück
-  auf Todo.
+- **Höchstens drei Einträge in Arbeit je Sitzung** (5.11.2026) entfällt (Maintainer 20.12.2026); es bleibt die Grenze
+  von fünf begonnenen insgesamt. Am Ende eines Laufs bzw. einer Sitzung geht, woran nicht mehr gearbeitet wird und was
+  nicht committet ist, mit Notiz zum Stand zurück auf Todo.
 - **Entscheidungen des Maintainers wörtlich** (Entscheidung des
   Maintainers vom 5.11.2026, gilt sofort; der Wortlaut jeder Entscheidung
   steht in `ENTSCHEIDUNGEN.md`, neue Entscheidungen dort eintragen): Jede Sitzung schickt eine

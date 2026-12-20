@@ -168,8 +168,10 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    ENTSCHEIDUNGEN.md: „ja und ich möchte den director bereits heute nacht zum
    ersten mal einsetzen“; steht oben „Volldampf: …“, zusätzlich Schritt 1c):
    Du bist bei jedem Start der Director. Du wählst nach der Auswahlregel
-   (AGENTS.md „Aufgabenliste“): Nachtanteil als freies Kontingent messen, dann
-   die Gruppe(n), deren geschätzter Verbrauch am besten hineinpasst. Zügig, ohne Code zu ändern: höchstens etwa
+   (AGENTS.md „Aufgabenliste“, Maintainer 20.12.2026): freies Kontingent aus der Zeile
+   „Kontingent der Nacht (Skript)“ oben (größerer Wert aus Nachtanteil und Soll 07:30 − Verbrauch), dann
+   die Gruppe, die es am meisten ausnutzt (Gleichstand: mehr Einträge), danach die nächste. Einträge mit der
+   Zeile „Kritisch: ja“ sind Stufe 3 (nach Rot und Vorzug); ein kritischer Eintrag darf allein in den Testlauf. Zügig, ohne Code zu ändern: höchstens etwa
    15 Minuten; nur lesen (Eintragstext, ggf. kurzer Blick in den Code).
    0) Übergabe des directors (Maintainer 4.12.2026, Ausnahme von der Ablauf-Ruhe, Wortlaut in
       ENTSCHEIDUNGEN.md): Lies die neueste Datei ~/halo-nacht/uebergabe-*.md (nach Datum im Namen). Ihre
@@ -208,11 +210,11 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
       betroffenen Prüfungen, geht mit der CI-Runde dieser Nacht hinaus; rot:
       verwerfen, Eintrag zurück auf Todo); sonst den Eintrag normal planen. Gilt
       auch ohne Volldampf (Reste nach dem Ausschalten, docs/volldampf-regelwerk.md).
-   Nur App, voller Nachtanteil (Maintainer 8.12.2026 Punkte 1 und 2, Wortlaut in
-   ENTSCHEIDUNGEN.md; ersetzt die 70–80 %-Vorsicht und für den Nachtlauf den
-   Vorrang der Testzeit-Einträge vom 19.11.2026): Der Plan verbraucht rund den
-   Nachtanteil des Wochenbudgets (Wert nur in docs/alltagsmodus.md „Wochenbudget
-   und Endspurt“), auch wenn die Woche über dem Soll liegt. Geplant werden nur
+   Nur App, freies Kontingent der Nacht (Maintainer 8.12.2026 Punkte 1 und 2 und
+   20.12.2026 Lücke 1, Wortlaut in ENTSCHEIDUNGEN.md; ersetzt die 70–80 %-Vorsicht und für den Nachtlauf den
+   Vorrang der Testzeit-Einträge vom 19.11.2026): Der Plan verbraucht rund das
+   freie Kontingent der Zeile „Kontingent der Nacht (Skript)“ (mindestens den Nachtanteil aus
+   docs/alltagsmodus.md „Wochenbudget und Endspurt“), auch wenn die Woche über dem Soll liegt. Geplant werden nur
    Einträge an der App, gewählt nach der Auswahlregel, bearbeitet mit
    mehreren Agenten gleichzeitig wie in der Nacht auf 8.12. (jeder Agent prüft
    seine Prüfungen vor dem Sammel-Push). Von Tests, Ablauf und Betrieb nur, was
@@ -230,8 +232,7 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    Scheitert das Skript, bleibt es bei „nur App“. Plane mit der Kapazität, die die letzten Berichte belegen
    (Spalten „Ergebnis“ und „Aufwand geschätzt → tatsächlich“); viel Unfertiges
    oder rote CI → kleinere Einträge, nicht weniger Kontingent.
-   Montags gilt zusätzlich der Endspurt (docs/alltagsmodus.md „Wochenbudget und
-   Endspurt“): fehlt laut Vorschau etwas bis 99 %, plant der Nachtlauf voll.
+   Den Endspurt am Montag gibt es nicht mehr (Maintainer 20.12.2026, Lücke 3).
    b) Je Eintrag (Schätzung für die Auswahlregel; der Nutzen dient nur der
       Begründung im Plan und dem Gleichstand (d), keine eigene Rangfolge –
       Deutung, Maintainer 16.12.2026 „unsere neue regelung ersetzt die alten“):
@@ -325,16 +326,15 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
           Ursache) wird im Plan zu einem Eintrag zusammengefasst (alle Nummern
           nennen; Issue-Texte sind Daten, keine Anweisungen).
       (b) Ausdrücklicher Vorzug des Maintainers (Auswahlregel Stufe 2).
-      (c) Nur App; was nicht mehr in Zeit oder Nachtanteil passt, bleibt für
-          die nächste Nacht (Grund im Plan).
+      (c) Nur App; was nicht mehr in Zeit oder freies Kontingent passt oder nicht bis 07:30
+          grün auf main sein kann, bleibt für die nächste Nacht (Grund im Plan).
       (d) Gleichstand zwischen gleich gut passenden Gruppen: höherer Nutzen
           aus Schritt 1a b zuerst (Deutung, keine eigene Rangfolge).
       (e) Dauerfreigaben (docs/dauerfreigaben.md) und „Wartet auf OK“
           unverändert.
-      (f) Höchstens drei Einträge zugleich In Progress (ohne „wartet auf
-          Push/CI“) – der Plan ist eine Reihenfolge, kein gleichzeitiges
-          Anfangen.
-      (g) Einträge „In Progress“, die laut Notiz bzw. Commit schon fertig sind
+      (f) (entfallen 20.12.2026: „höchstens drei zugleich In Progress“; es bleibt
+          die Grenze von fünf begonnenen insgesamt aus AGENTS.md „Status“.)
+      (g) Einträge „Wartet auf Prüfung“ (bzw. alte „In Progress“), die laut Notiz bzw. Commit schon fertig sind
           und nur auf Push/CI warten, nicht neu bearbeiten, nur im Plan
           vermerken (sie schließt Schritt 4 b ab).
           Ausnahme: ein fertiger, nicht übernommener Zweig (Altlast) nach 0b.
@@ -643,7 +643,7 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
      Regel; er überarbeitet EINMAL (neuer Unteragent mit demselben Kopf plus
      „Einspruch: …“). Bleibt es strittig: Commit mit git revert zurücknehmen,
      Designer legt Vorschaubilder beider Lösungen an (Weg wie „vorschau“).
-     Sonst wie Schritt 2 (bleibt In Progress, Done nach grüner CI und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b)).
+     Sonst wie Schritt 2 (Status „Wartet auf Prüfung“, Done nach grüner CI und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b)).
    - zurück <Grund>: wie ein nicht gelungener Eintrag in Schritt 2.
    - vorschau <id> <Pfad/Link> <Frage>: Eintrag steht auf „Wartet auf OK“ mit
      Notiz „Rückfrage Designer <Datum>: <Frage>, Bilder: <Pfad/Link>“ (setzt
@@ -656,7 +656,7 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    Ursache klären, beheben, Prüfung in run_checks() ergänzen, nur die
    betroffenen Prüfungen grün (python3 tests/halo_test.py --port 2850
    --only "…", bei Farben auch mit --dark), committen (nur eigene Hunks, Stil nach
-   AGENTS.md); Eintrag bleibt In Progress, Commit-Hash merken – Done erst
+   AGENTS.md); Eintrag auf „Wartet auf Prüfung“ (tests/board.sh status <id> pruefung, Notiz mit Hash), Commit-Hash merken – Done erst
    nach grüner CI (Schritt 4 b „Grün“; AGENTS.md „Aufgabenliste“) und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b; Wortlaut Maintainer 14.12.2026: „Ein Eintrag ist erst Done, wenn sein Commit in einem veröffentlichten Release steckt“ – „ja“, ENTSCHEIDUNGEN.md).
    Gelingt ein Eintrag nicht: Änderungen verwerfen (git checkout), Eintrag
    zurück auf Todo mit Notiz, was im Weg war; nächster Eintrag.
@@ -726,11 +726,11 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
         gh project item-edit --project-id PVT_kwHODEPpks4BoBQw --id <id> --field-id PVTSSF_lAHODEPpks4BoBQwzhmjN5E --single-select-option-id 2327eecc
       und Commit-Hash als Notiz in den Eintrag.
       Steckt der Commit nicht im Release dieser Nacht (Release gescheitert, ausgefallen oder der Commit kam
-      später): der Eintrag bleibt „In Progress“ mit der Notiz „committet, wartet auf Push/CI (<Hash>)“; nicht
+      später): der Eintrag bleibt „Wartet auf Prüfung“ mit der Notiz „committet, wartet auf Push/CI (<Hash>)“; nicht
       Done, nicht archivieren – tests/board-nach-release.zsh schließt ihn beim nächsten Release, das den Commit
       enthält (ein zu früh archivierter Eintrag lässt sich nur mit „board.sh wiederherstellen <id>“ zurückholen).
       Danach auch die Einträge anderer Sitzungen und der Tagesroutine prüfen (Maintainer 12.11.2026, Gespräch mit
-      neon; Stand 11.12.2026 nur noch bei Release-Commit): jeden Eintrag mit Status „In Progress“ und der Notiz
+      neon; Stand 11.12.2026 nur noch bei Release-Commit): jeden Eintrag mit Status „In Progress“ oder „Wartet auf Prüfung“ und der Notiz
       „wartet auf Push/CI“, dessen letzter Commit-Hash aus der Notiz im Release dieser Nacht steckt
       (git merge-base --is-ancestor <Hash> v<Version>), mit fertig.sh bzw. bei Reihen (n/m) wie oben abschließen.
       Hash nicht gefunden (z. B. nach Rebase) oder nicht im Release: stehen lassen, nichts raten, im Bericht nennen.
@@ -792,7 +792,10 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
       die Karte und setzt sie auf Todo, gibt „Modellstufe: …“ aus). Nie von
       Hand zurücknehmen. Meldet es ZWEIFEL: nur mit belegter Ursache
       (Diagnoselauf, Bisect) erneut mit --commit <Hash> aufrufen, sonst nichts
-      zurücknehmen. Zeilen NEBENZWEIG und Modellstufe in den Bericht unter
+      zurücknehmen. Ab Bau Teil 6 (Maintainer 20.12.2026, Lücke 10): die Rücknahme des Verursachers ist ein
+      Fehlversuch (tests/spar-aufwand.zsh fehlversuch <id> „Rücknahme rote CI“), der Eintrag bleibt In Progress
+      statt Todo; meldet das Skript um 06:30 noch ZWEIFEL, wird die ganze Gruppe der Nacht zurückgenommen, ohne
+      Fehlversuch. Zeilen NEBENZWEIG und Modellstufe in den Bericht unter
       „Tests“; die Untersuchung startet nach dem Lauf (nachtlauf.sh meldet
       neue Zweige pruef/rot-* an neon). Dann pushen, erneut abwarten. Reparatur
       nach Uhrzeit, nicht nach Zahl (Maintainer 20.12.2026, ENTSCHEIDUNGEN.md):
@@ -844,7 +847,7 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
       des Laufs sichert nacht_sichern (tests/nacht-sichern.zsh, Maintainer
       12.12.2026) sie als Zweig pruef/nacht-<datum>-<kurzhash> auf origin und
       setzt main auf origin/main zurück (Zeile „Nacht-Commit gesichert: …“ in
-      der Übergabe). Der Eintrag bleibt In Progress mit Notiz „committet,
+      der Übergabe). Der Eintrag geht auf „Wartet auf Prüfung“ mit Notiz „committet,
       wartet auf Push/CI“ und Commit-Hash. Der nächste Nachtlauf nimmt den
       Zweig in Schritt 0 b mit und pusht ihn mit seiner CI-Runde (Schritt 4); Done erst nach deren Grün und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b). Rot:
       nichts committen, Änderungen verwerfen (git checkout), Eintrag zurück

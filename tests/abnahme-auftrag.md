@@ -1,6 +1,8 @@
 Auftrag „Abnahme“ für halo.spaces auf neon (gestartet von tests/abnahme-nach-release.zsh nach jedem Release, im
 Hintergrund). Niemand sieht zu. Anlass, Maintainer 20.11.2026: „Nein wir brauchen hier eine automatische abnahme nach
 jedem release. Kümmer dich darum und beauftrage alle tasks auf der liste zu prüfen und abzunehmen was offen ist“.
+Ab Bau Teil 5 ersetzt die Abnahme je Runde (Design-Einträge „Wartet auf Prüfung“, deren Commit grün auf main ist;
+Maintainer 20.12.2026, AGENTS.md Auswahlregel Punkt 8) diesen Lauf nach dem Release; bis dahin gilt er unverändert.
 AGENTS.md gilt vollständig. Oben unter „JETZT:“ stehen Version, Release-CI, Arbeitskopie, die Einträge, Pfade der
 Ergebnisdatei, des Berichts und des Gedächtnisses und ob Testläufe erlaubt sind.
 

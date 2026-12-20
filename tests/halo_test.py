@@ -5875,6 +5875,16 @@ COMPOSE_CHECK_JS = r"""
   // mit Verfassen-Fenster: fn(cw, cd), danach das Fenster immer schließen
   const withCompose = async (o, fn) => { const cw = await compose(o); try { return await fn(cw, cw.document); } finally { await closeCompose(cw); } };
   const winUrl = (part, ms = 10000) => till(() => [...Services.wm.getEnumerator(null)].find(x => x.location.href.includes(part) && x.document.readyState == "complete"), ms);
+  // Rückfrage bei Serien (calendar-occurrence-prompt): seit dem Hinweisfenster wie Apple Kalender eine Kachel im Fenster
+  // (Rahmen in #mcDialogBox, umgebaut: mc-alert), ohne Kachel ein eigenes Fenster; Rückgabe ihr Fenster (close() schließt
+  // auch die Kachel, closed wird wahr, sobald sie weg ist)
+  const occNow = () => { for (const x of [...Services.wm.getEnumerator(null)]) {
+      if (x.location.href.includes("calendar-occurrence-prompt") && x.document.readyState == "complete") return x;
+      for (const f of x.document.querySelectorAll("#mcDialogBox .dialogFrame")) { const cw = f.contentWindow;
+        if (cw && !cw.closed && cw.location.href.includes("calendar-occurrence-prompt") && cw.document.readyState == "complete"
+            && cw.document.documentElement.hasAttribute("mc-alert")) return cw; } }
+    return null; };
+  const occWin = (ms = 10000) => till(occNow, ms);
   // Dialog über „Abbrechen“ schließen (die Rechtschreibprüfung gibt nur so ihr Verfassen-Fenster wieder frei)
   const shut = async x => { for (let i = 0; i < 3 && x && !x.closed; i++) {
     try { const dl = x.document.querySelector("dialog"); if (i == 0 && dl?.cancelDialog) dl.cancelDialog(); else x.close(); } catch {}
@@ -7428,6 +7438,42 @@ def compose_checks(m, results):
         return ok, f"{res}"
     check("Verfassen wie Apple Mail: Symbole mittig, Senden rund rechts, „Aa“ für die Formatleiste, Bezeichnungen links, Absender-Menü mit 24-px-Zeilen; Weiterleitung mit Apple-Kopf; Anhänge als Kacheln", apple_compose, results)
 
+    def compose_reply_quote_bars():
+        # Antwort auf eine Mail mit Weiterleitung (Apple Mail: Kopfzeilen und Text als zwei Zitatblöcke mit Leerzeile dazwischen):
+        # je Ebene ein durchgehender Balken, Gegenprobe mit echtem Text dazwischen bleibt getrennt (Board S-JEY)
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("ZitatBalken")) root.createSubfolder("ZitatBalken", null);
+          const f = root.getChildNamed("ZitatBalken");
+          if (!f.getTotalMessages(false)) {
+            const html = '<html><body><div>Siehe unten.</div><div><br></div><blockquote type="cite"><div>Begin forwarded message:</div><div><br></div>'
+              + '<blockquote type="cite"><div><b>From:</b> Office &lt;office@kanzlei.example.invalid&gt;</div><div><b>Subject:</b> Unterlagen</div><div><b>Date:</b> 23 Oct 2026</div><div><b>To:</b> Halo</div></blockquote>'
+              + '<div><br></div><blockquote type="cite"><div>Sehr geehrter Herr Test, anbei.</div></blockquote>'
+              + '<div>Echter Text dazwischen.</div><blockquote type="cite"><div>Noch ein Zitat.</div></blockquote></blockquote></body></html>';
+            const raw = ["From - Fri Oct 23 11:21:33 2026", "From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>",
+              "Subject: Halo Zitatbalken", "Date: Fri, 23 Oct 2026 11:21:33 +0000", "Message-ID: <halo-balken-1@example.invalid>", "MIME-Version: 1.0",
+              "Content-Type: text/html; charset=UTF-8", "", html, ""].join("\r\n");
+            f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw); await bis(() => f.getTotalMessages(false) > 0, "Testmail gespeichert", 4000);
+          }
+          const hdr = [...f.messages].find(h => h.messageId == "halo-balken-1@example.invalid");
+          const before = new Set(Services.wm.getEnumerator("msgcompose"));
+          MailServices.compose.OpenComposeWindow(null, hdr, f.getUriForMsg(hdr), Ci.nsIMsgCompType.Reply, Ci.nsIMsgCompFormat.HTML, acc.identities[0], null, w.msgWindow);
+          const cw = await till(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !before.has(x) && x.document.readyState == "complete" && x.gMsgCompose), 12000);
+          if (!cw) return { open: false };
+          try {
+            cw.resizeTo(1000, 760);
+            await till(() => cw.GetCurrentEditorElement?.()?.contentDocument?.querySelector("blockquote blockquote"), 10000);
+            await ruhig(1500);
+            const ed = cw.GetCurrentEditorElement().contentDocument;
+            const qs = [...ed.querySelectorAll("blockquote blockquote blockquote")].map(q => q.getBoundingClientRect());
+            // Lücken entlang des Balkens: Kopf→Text (nur Leerzeile dazwischen, soll 0 sein), Text→Zitat nach echtem Text (bleibt > 0)
+            return { open: true, qs: qs.length, gapEmpty: Math.round(qs[1].top - qs[0].bottom), gapText: Math.round(qs[2].top - qs[1].bottom),
+                     sent: !cw.gMsgCompose.bodyModified};
+          } finally { await closeCompose(cw); }""")
+        ok = bool(res.get("open")) and res.get("qs") == 3 and res["gapEmpty"] == 0 and res["gapText"] > 5 and res["sent"]
+        return ok, f"{res}"
+    check("Verfassen: Antwort auf eine Weiterleitung zeigt je Ebene einen durchgehenden Zitatbalken", compose_reply_quote_bars, results)
+
     def compose_identity_dots():
         # Kontopunkt vor dem Absender (GitHub #74): 8-px-Punkt, 7 px bis zur Adresse, in derselben Farbe wie der Punkt
         # des Kontos in der Ordnerliste – auch ohne in Thunderbird gesetzte Kontofarbe (vorher Thunderbirds 6-px-Punkt
@@ -8552,10 +8598,11 @@ def dialog_checks(m, results):
           const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width);
           li.querySelector("button").click();
           const p = await bis(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, "Schnellfenster offen", 4000);
-          try { await ruhig(400); const pr = p.querySelector(".mc-qc-primary"); const was = pr.disabled; pr.disabled = false; await ruhig(100);
-            out.quick = await states(pr); pr.disabled = was;
+          // Schnellfenster ohne Hauptknopf (G15): „Delete“ ist ein Textknopf mit Lichtkante, gedrückt ohne Licht
+          try { await ruhig(400); const del = p.querySelector(".mc-qc-delete");
+            out.quickDel = del && await states(del);
             out.quickLit = [...p.querySelectorAll("button")].filter(b => b.getBoundingClientRect().width && look(b).img.match(/^radial-gradient.*linear-gradient/) != null).length;
-          } finally { p.hidePopup(); await ruhig(400); }
+          } finally { p.__mcDiscard(); await ruhig(400); }
           return out;""")
         def good(r):
             if not r: return False
@@ -8564,10 +8611,15 @@ def dialog_checks(m, results):
                     and same_color(hv["bg"], res["accent"]) and hv["img"] == rd["img"] and hv["sh"] == rd["sh"]
                     and pr["img"] == "none" and "inset" in pr["sh"] and luminance(pr["bg"]) < luminance(rd["bg"]))
         ok = (good(res.get("contact")) and res.get("contactLit") == ["saveEditButton"] and all(x[1] for x in res.get("contactOthers") or [])
-              and good(res.get("event")) and res.get("eventLit") == ["button-saveandclose"] and good(res.get("quick")) and res.get("quickLit") == 1)
+              and good(res.get("event")) and res.get("eventLit") == ["button-saveandclose"] and text_lit(res.get("quickDel")) and res.get("quickLit") == 0)
         return ok, f"{res}"
-    check("Knöpfe: Hauptknöpfe ohne Standard-Merkmal leuchten wie im Dialog (Kontakt sichern, Termin-Fenster Sichern, Schnellfenster), "
-          "je Fenster nur einer; Maus ohne Änderung, gedrückt dunkler ohne Licht", primary_elsewhere, results)
+    def text_lit(r):
+        # Textknopf der Knopf-Familie: grau mit Lichtkante (innerer Schleier 999 px), gedrückt ohne Licht
+        if not r: return False
+        rd, pr = r["ready"], r["press"]
+        return rd["img"] == "none" and "inset" in rd["sh"] and "999px" in rd["sh"] and "inset" in pr["sh"] and "999px" not in pr["sh"]
+    check("Knöpfe: Hauptknöpfe ohne Standard-Merkmal leuchten wie im Dialog (Kontakt sichern, Termin-Fenster Sichern), "
+          "je Fenster nur einer, das Schnellfenster ohne Hauptknopf mit „Delete“ als Textknopf; Maus ohne Änderung, gedrückt dunkler ohne Licht", primary_elsewhere, results)
 
     def family_more():
         # Knopf-Familie an weiteren Stellen: Import/Export („Continue“ usw. Hauptknopf mit Licht, „Back“ Textknopf mit Lichtkante),
@@ -10635,14 +10687,15 @@ CAL_CHECK_JS = COMPOSE_CHECK_JS + r"""
   const cols = () => [...d.querySelectorAll("#week-view .day-column-container")]
     .map(c => ({ h: c.querySelector(".day-column-heading"), hc: c.querySelector("calendar-header-container") })).filter(x => vis(x.h));
   const isOpen = p => till(() => p?.state == "open", 4000);
-  const shutPop = async p => { if (p && p.state != "closed") { p.hidePopup(); await till(() => p.state == "closed", 2000); } };
+  // (Schnellfenster mit „Delete“ schließen: einfaches Schließen legt dort an)
+  const shutPop = async p => { if (p && p.state != "closed") { p.__mcDiscard ? p.__mcDiscard() : p.hidePopup(); await till(() => p.state == "closed", 2000); } };
   const partOf = p => p?.shadowRoot?.querySelector('[part~="content"]');
   const today = () => { const t = cal.dtz.now(); t.isDate = true; return t; };"""
 
 
 def calendar_checks(m, results):
     """Kalender: Tagesköpfe der Woche (Höhe, schmales Fenster), Ganztags-Termine, Rasterlinien, Schnellfenster samt
-    Datumsauswahl und Auswahlliste, Pfeil des „+“-Popovers, Termin-Dialog (Schrift, Minimonat, Uhrzeit-Raster), Drucken."""
+    Datumsauswahl und Auswahlliste, Spitze des Schnellfensters am „+“, Termin-Dialog (Schrift, Minimonat, Uhrzeit-Raster), Drucken."""
 
     def week_heads():
         # Thunderbird versetzt die deckende Ganztags-Zeile um Text + Innenabstand + Rand des Kopfs (ohne min-height) –
@@ -10868,6 +10921,11 @@ def calendar_checks(m, results):
           const out = { open: true, dark, token: colorOf(d, "var(--mt-popover-bg)", "backgroundColor"), rim: colorOf(d, "var(--mt-popover-border)") };
           try {
             const pc = csOf(partOf(qp)); out.panel = { bg: pc.backgroundColor, border: pc.borderTopColor, bw: pc.borderTopWidth };
+            // mit Spitze am „+“ zeichnet die Karte die Fläche und die Haarlinie als Umriss (drop-shadow ohne Unschärfe)
+            if (qp.hasAttribute("mc-tip")) {
+              const qc = csOf(qp.querySelector(".mc-qc")), m1 = qc.filter.match(/drop-shadow\((rgba?\([^)]*\)) ([\d.]+px) 0px 0px\)/);
+              out.panel = { bg: qc.backgroundColor, border: m1?.[1], bw: m1?.[2], tip: qp.getAttribute("mc-tip") };
+            }
             const f = qp.__mc; if (!vis(f.allDay)) { f.summary.click(); await ruhig(600); }
             // Datum zum Eintippen: Klick ins Jahr öffnet den kleinen Monatskalender in derselben Popover-Fläche mit Haarlinie,
             // das Schnellfenster bleibt offen
@@ -10920,71 +10978,107 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Schnellfenster: deckende Popover-Fläche mit Haarlinie; Monatskalender am Datum in derselben Fläche mit Haarlinie; Auswahlliste ohne Kacheln", quick_panel_surfaces, results)
 
-    def new_popup_arrow():
-        # „+“ der Today-Pane: Pfeil des Popovers über der Mitte des Knopfs (früher 240 px daneben) – auch am Bildschirmrand
+    def quick_tip_plus():
+        # Schnellfenster am „+“ (Board RIK3k, Teil von RSocc): das „+“ der Today-Pane öffnet in jedem Bereich direkt das
+        # Schnellfenster nach oben (kein Popup „New Event / New Task“ mehr; vorgewählt Event, in Aufgaben Task), das
+        # „+“ der Symbolleiste in Kalender und Aufgaben nach unten. Die Spitze zeigt auf die Knopfmitte (höchstens 1 px
+        # daneben), steht schon vor dem Öffnen (popupshowing) fest und ist Teil des Fensters: dieselbe Fläche, gerundet
+        # mit weichem Ansatz (clip-path), die Haarlinie als Umriss der ganzen Form (drop-shadow), keine eigene
+        # Deckkraft; am Bildschirmrand wandert sie mit der Verschiebung des Fensters mit
         res = m.js(CAL_CHECK_JS + r"""
-          const sx = w.screenX, sy = w.screenY, sw = w.outerWidth, sh = w.outerHeight; const out = { visibility: d.visibilityState };
-          await toMail();
-          const measure = async () => { await pause(800);
+          const sx = w.screenX, sy = w.screenY, sw = w.outerWidth, sh = w.outerHeight;
+          const out = { visibility: d.visibilityState, old: !!d.getElementById("mcNewPopup") };
+          const qp0 = () => d.getElementById("mcQuickPanel");
+          let seen = null;
+          const onShowing = e => { const q = qp0(); if (e.target != q) return; const qc = q.querySelector(".mc-qc");
+            seen = { tip: q.getAttribute("mc-tip"), x: q.style.getPropertyValue("--mc-tip-x"), op: qc && csOf(qc, "::before").opacity }; };
+          d.addEventListener("popupshowing", onShowing, true);
+          const tipOf = (q, btn) => {
+            const qc = q.querySelector(".mc-qc"), p = q.getBoundingClientRect(), o = q.getOuterScreenRect(), c = qc.getBoundingClientRect(), a0 = btn.getBoundingClientRect();
+            // in Bildschirmkoordinaten (unter Windows hat der Inhalt des Popups eigene Koordinaten)
+            const left = o.left + (c.left - p.left), top = o.top + (c.top - p.top), bc = csOf(qc, "::before");
+            const tip = left + parseFloat(bc.left) + parseFloat(bc.width) / 2, mid = w.mozInnerScreenX + a0.left + a0.width / 2;
+            const side = q.getAttribute("mc-tip");
+            const gap = side == "top" ? top - parseFloat(bc.height) + 1 - (w.mozInnerScreenY + a0.bottom) : (w.mozInnerScreenY + a0.top) - (top + c.height + parseFloat(bc.height) - 1);
+            return { side, diff: Math.round((tip - mid) * 10) / 10, gap: Math.round(gap), dbg: [Math.round(o.left), Math.round(left), Math.round(mid * 2) / 2, w.devicePixelRatio], clip: bc.clipPath.startsWith("path("), bg: bc.backgroundColor, card: csOf(qc).backgroundColor,
+                     rim: (csOf(qc).filter.match(/drop-shadow/g) || []).length, op: bc.opacity, mode: q.querySelector(".mc-qc-seg > button[selected]")?.dataset.mode, w: Math.round(c.width) };
+          };
+          const measure = async (btn, expand) => {
+            seen = null; btn.click();
+            const q = await till(() => { const x = qp0(); return x?.state == "open" && x; }, 4000);
+            if (!q) { w.focus(); await till(() => Services.focus.activeWindow == w, 2000); btn.click(); if (!await till(() => qp0()?.state == "open", 4000)) { const br = btn.getBoundingClientRect(); return { open: false, btn: [br.left, br.top, br.width, br.height, btn.isConnected, qp0()?.state] }; } }
+            await ruhig(500);
+            const r = { open: true, before: seen, ...tipOf(qp0(), btn) };
+            if (expand) { qp0().querySelector(".mc-qc-summary").click(); await ruhig(700); const e = tipOf(qp0(), btn); r.expanded = { diff: e.diff, gap: e.gap }; }
+            if (SHOT && !out.shots) {
+              // Nachbau im Fenster (Gecko zeichnet Popups nicht mit): dieselben Regeln, Spitze 4-fach
+              const qc = qp0().querySelector(".mc-qc"), host = d.createElementNS("http://www.w3.org/1999/xhtml", "div");
+              host.id = "mcQuickPanel"; host.style.cssText = "position: fixed; left: 40px; top: 60px; z-index: 99999; padding: 12px;";
+              out.shots = {};
+              for (const side of ["top", "bottom", "start"]) {
+                host.setAttribute("mc-tip", side); host.style.setProperty("--mc-tip-x", "190px"); host.style.setProperty("--mc-tip-y", "80px");
+                host.replaceChildren(qc.cloneNode(true)); d.documentElement.append(host); await ruhig(200);
+                const hc = host.firstChild.getBoundingClientRect(), hb = host.getBoundingClientRect();
+                const zone = side == "top" ? [hc.left + 160, hc.top - 14, 60, 30] : side == "bottom" ? [hc.left + 160, hc.bottom - 16, 60, 30] : [hc.left - 14, hc.top + 50, 30, 60];
+                for (const [name, R, k] of [["ganz", [hb.left, hb.top, hb.width, Math.min(hb.height, 520)], 1], ["spitze", zone, 4]]) {
+                  const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(...R), k, "white");
+                  const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                  cv.getContext("2d").drawImage(bm, 0, 0); out.shots[`${side}-${name}`] = cv.toDataURL("image/png").split(",")[1];
+                }
+                host.remove();
+              }
+            }
+            await shutPop(qp0()); await ruhig(300);
+            return r;
+          };
+          try {
+            w.moveTo(w.screen.availLeft, w.screen.availTop); await groesse(Math.min(1500, w.screen.availWidth), 900, 900);
+            for (const [name, go] of [["mail", toMail], ["calendar", toCalendar], ["tasks", async () => { tm.openTab("tasks", {}); await ruhig(1500); }]]) {
+              await go();
+              // (der Kalender hat keine Today-Pane, dort nur das „+“ der Symbolleiste; aufgeklappt in Mail und Kalender gemessen)
+              if (name != "calendar") {
+                if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
+                out[`today-${name}`] = await measure(d.getElementById("mcTodayNew"), name == "mail");
+              }
+              if (name != "mail") {
+                const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(vis);
+                out[`bar-${name}`] = li ? await measure(li.querySelector("button") || li, name == "calendar") : { open: false, li: false };
+              }
+            }
+            // rechter Fensterrand am Bildschirmrand, das „+“ der Today-Pane 26 px davor (wie maximiert): das Fenster
+            // wird nach links eingeschoben, die Spitze wandert mit
+            await toMail(); await groesse(Math.min(1300, w.screen.availWidth), 900, 800);
+            w.moveTo(w.screen.availLeft + w.screen.availWidth - w.outerWidth, w.screen.availTop); await pause(800);
             if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
-            const np = d.getElementById("mcNewPopup"), btn = d.getElementById("mcTodayNew");
-            btn.click();
-            // (nach dem Verschieben des Fensters war es auf dem Mac einmal nicht vorn – macOS klappt das Popover dann gleich zu)
-            if (!await isOpen(np)) { w.focus(); await until(() => Services.focus.activeWindow == w, 2000); btn.click(); if (!await isOpen(np)) return { open: false }; }
-            await ruhig(400);
-            // in Bildschirmkoordinaten (unter Windows hat der Popover-Inhalt eigene Koordinaten)
-            const box = np.querySelector(".mc-pop"), p = np.getBoundingClientRect(), o = np.getOuterScreenRect(), c = box.getBoundingClientRect(), a0 = btn.getBoundingClientRect();
-            const b = { left: o.left + (c.left - p.left), right: o.left + (c.left - p.left) + c.width };
-            const a = { left: w.mozInnerScreenX + a0.left, right: w.mozInnerScreenX + a0.right, width: a0.width };
-            const arrow = b.left + parseFloat(csOf(box, "::before").left) + 7, mid = a.left + a.width / 2;
-            const r = { open: true, diff: Math.round(arrow - mid), inL: Math.round(arrow - b.left), inR: Math.round(b.right - arrow), bg: csOf(box).backgroundColor,
-                        rim: [csOf(box).borderTopColor, parseFloat(csOf(box).borderTopWidth), parseFloat(csOf(box).borderTopLeftRadius)],
-                        overButton: arrow >= a.left + 4 && arrow <= a.right - 4,
-                        // Diagnose in Bildschirmkoordinaten: Bildschirm, Fenster, Popover und Knopf
-                        screen: [w.screen.availLeft, w.screen.availWidth], win: [w.screenX, w.outerWidth],
-                        panel: (o => [Math.round(o.left), Math.round(o.width)])(np.getOuterScreenRect()), btnX: Math.round(a.left) };
-            await shutPop(np); return r; };
-          // höchstens so breit wie der Bildschirm (Windows-VM: 1024 px) – sonst läge das „+“ außerhalb
-          w.moveTo(w.screen.availLeft, w.screen.availTop); w.resizeTo(Math.min(1500, w.screen.availWidth), 900); out.left = await measure();
-          // rechter Fensterrand am Bildschirmrand (wie maximiert): Gecko schiebt das Popover nach links
-          await groesse(Math.min(1300, w.screen.availWidth), 900, 800); w.moveTo(w.screen.availLeft + w.screen.availWidth - w.outerWidth, w.screen.availTop);
-          // das „+“ selbst 26 px vor dem Bildschirmrand wie im maximierten Fenster unter macOS (unter Linux/Windows
-          // liegt es wegen Menü und Fensterknöpfen weiter innen, Gecko klappte das Popover dort nie um)
-          await pause(800); const nb = d.getElementById("mcTodayNew");
-          if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
-          const shift = w.screen.availLeft + w.screen.availWidth - 26 - (w.mozInnerScreenX + nb.getBoundingClientRect().right);
-          if (Math.abs(shift) > 2) { w.moveTo(w.screenX + Math.round(shift), w.screen.availTop); await pause(800); }
-          out.edge = await measure();
-          w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
-          out.token = colorOf(d, "var(--mt-popover-bg)", "backgroundColor"); out.rimToken = colorOf(d, "var(--mt-popover-border)", "backgroundColor");
-          return out;""")
-        shots = [res["left"], res["edge"]]
-        if any(not s["open"] for s in shots) and res["visibility"] == "hidden":
+            const nb = d.getElementById("mcTodayNew");
+            const shift = w.screen.availLeft + w.screen.availWidth - 26 - (w.mozInnerScreenX + nb.getBoundingClientRect().right);
+            if (Math.abs(shift) > 2) { w.moveTo(w.screenX + Math.round(shift), w.screen.availTop); await pause(800); }
+            out.edge = await measure(nb, false);
+          } finally {
+            d.removeEventListener("popupshowing", onShowing, true);
+            w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
+          }
+          out.token = colorOf(d, "var(--mt-popover-bg)", "backgroundColor");
+          out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          return out;""".replace("SHOT", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots(res.pop("shots", None), "schnellfenster-spitze", res.get("dark"))
+        keys = ["today-mail", "today-tasks", "bar-calendar", "bar-tasks", "edge"]
+        runs = [res.get(k) or {} for k in keys]
+        if any(not r.get("open") for r in runs) and res.get("visibility") == "hidden":
             return True, f"Testfenster verdeckt – übersprungen {res}"
-        # am Bildschirmrand bleibt der Pfeil vor der runden Ecke – dann zumindest über dem Knopf
-        # Popover-Fläche mit Haarlinie in Popover-Randfarbe und Radius 20
-        ok = all(s["open"] and s["inL"] >= 20 and s["inR"] >= 20 and same_color(s["bg"], res["token"])
-                 and same_color(s["rim"][0], res["rimToken"]) and 0 < s["rim"][1] <= 1 and s["rim"][2] == 20 for s in shots) \
-            and abs(res["left"]["diff"]) <= 3 and (abs(res["edge"]["diff"]) <= 3 or res["edge"]["overButton"])
+        want = {"today-mail": ("bottom", "event"), "today-tasks": ("bottom", "task"),
+                "bar-calendar": ("top", "event"), "bar-tasks": ("top", "task"), "edge": ("bottom", "event")}
+        def good(k):
+            r = res.get(k) or {}
+            b = r.get("before") or {}
+            return (r.get("open") and (r.get("side"), r.get("mode")) == want[k] and abs(r.get("diff", 99)) <= 1 and 0 <= r.get("gap", -9) <= 8
+                    and b.get("tip") == want[k][0] and b.get("x") and b.get("op") == "1" and r.get("op") == "1"
+                    and r.get("clip") and r.get("rim", 0) >= 4 and same_color(r.get("bg", ""), res["token"]) and same_color(r.get("card", ""), res["token"])
+                    and r.get("w", 0) >= 370)
+        exp = [(res.get(k) or {}).get("expanded") or {} for k in ("today-mail", "bar-calendar")]
+        ok = not res.get("old") and all(good(k) for k in keys) and all(abs(e.get("diff", 99)) <= 1 and 0 <= e.get("gap", -9) <= 8 for e in exp)
         return ok, f"{res}"
-    check("Today-Pane: Pfeil des „+“-Popovers über der Mitte des Knopfs (auch am Bildschirmrand), Popover-Fläche mit Haarlinie und Radius 20", new_popup_arrow, results)
-
-    def new_popup_arrow_ruhig():
-        # Pfeil des „+“-Popovers ist erst sichtbar, wenn seine Lage gemessen ist (kein Sprung von der Vorgabe)
-        res = m.js(CAL_CHECK_JS + r"""
-          await toMail(); await pause(800);
-          if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
-          const np = d.getElementById("mcNewPopup"), btn = d.getElementById("mcTodayNew");
-          const box = np.querySelector(".mc-pop"), out = { vorher: csOf(box, "::before").opacity, visibility: d.visibilityState };
-          btn.click();
-          if (!await isOpen(np)) { w.focus(); await until(() => Services.focus.activeWindow == w, 2000); btn.click(); if (!await isOpen(np)) { out.open = false; return out; } }
-          await ruhig(400);
-          out.open = true; out.gesetzt = box.style.getPropertyValue("--mc-arrow-x") != ""; out.nachher = csOf(box, "::before").opacity;
-          await shutPop(np); return out;""")
-        if not res.get("open") and res.get("visibility") == "hidden":
-            return True, f"Testfenster verdeckt – übersprungen {res}"
-        return res["open"] and res["gesetzt"] and res["vorher"] == "0" and res["nachher"] == "1", f"{res}"
-    check("Today-Pane: Pfeil des „+“-Popovers bleibt unsichtbar, bis seine Lage gemessen ist (kein Sprung)", new_popup_arrow_ruhig, results)
+    check("Schnellfenster am „+“: Today-Pane öffnet es direkt (Aufgaben: Task), Spitze vor dem Öffnen genau auf der Knopfmitte (auch Symbolleiste, aufgeklappt, am Bildschirmrand), eine Form mit dem Fenster", quick_tip_plus, results)
 
     def event_dialog():
         # Termin-Dialog: Schrift 13 px (Beschriftungen, Felder, Beschreibung in der Systemschrift), Abstand Beschriftung–Feld;
@@ -12583,53 +12677,126 @@ def calendar_checks(m, results):
     check("Today-Pane: im Chat-Bereich dieselben Termine und derselbe Minikalender wie in Mail, auch wenn das Profil sie dort zugeklappt hatte", agenda_in_chat, results)
 
     def occurrence_prompt():
-        # Rückfrage wiederholter Termin: Titelkasten ohne harten Rahmen, Kapselknöpfe ohne alte Kalendersymbole
+        # Rückfrage wiederholter Termin wie das Hinweisfenster von Apple Kalender: Kachel im Fenster (kein eigenes Fenster
+        # mit Titelzeile und Ampel), Glas mit Rundung 20 px, 257 px breit; fette Überschrift „You’re deleting an event.“
+        # und ein Satz links (20 px Rand); drei gleich breite Kapseln 28 px übereinander (6 px Abstand, 13 px Rand):
+        # „Delete Only This Event“ satt rot mit weißer Schrift, „Delete All Future Events“ rot getönt mit roter Schrift,
+        # „Cancel“ grau; „Delete all occurrences“ entfällt. Eingabetaste löscht nur dieses Vorkommen, Escape bricht ab.
+        # Ändern: „You’re changing a repeating event.“, Hauptknopf in der Systemfarbe
         res = m.js(CAL_CHECK_JS + r"""
           const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
           for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
           const c = testCalendar(); const e = new CalEvent(); e.title = "Halo Serientermin"; e.calendar = c;
-          const s = cal.dtz.now(); s.minute = 0; s.second = 0; s.day -= 7; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
-          e.recurrenceInfo = new CalRecurrenceInfo(e); e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=WEEKLY;COUNT=10"));
-          const saved = await c.addItem(e);
-          const out = {};
+          const s = cal.dtz.now(); s.minute = 0; s.second = 0; s.hour = 10; s.day -= 3; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
+          e.recurrenceInfo = new CalRecurrenceInfo(e); e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=10"));
+          let saved = await c.addItem(e);
+          const occAt = (it, n) => { const r = it.startDate.clone(); r.day += n; return it.recurrenceInfo.getOccurrenceFor(r); };
+          const far = it => { const x = it.startDate.clone(); x.day += 60; return x; };
+          const count = it => it ? it.recurrenceInfo.getOccurrenceDates(it.startDate, far(it), 50).length : -1;
+          const fresh = async cond => { for (let t = 0; t < 60; t++) { const it = await c.getItem(saved.id); if (it && cond(it)) return it; await wait(100); } return c.getItem(saved.id); };
+          const rgb = v => v.replace(/\s/g, "");
+          const out = { windows: [...Services.wm.getEnumerator(null)].length };
           let pw = null;
+          const key = (q, code) => { const t = q.document.activeElement || q.document.querySelector("dialog");
+            t.dispatchEvent(new q.KeyboardEvent("keypress", { keyCode: code, bubbles: true, cancelable: true })); };
           try {
             await toCalendar(); w.switchToView("week"); await ruhig(800);
-            const occ = saved.recurrenceInfo.getNextOccurrence(cal.dtz.now()) || saved;
-            later(() => w.calendarViewController.deleteOccurrences([occ], false, false));
-            pw = await winUrl("calendar-occurrence-prompt"); if (!pw) return { prompt: false };
+            later(() => w.calendarViewController.deleteOccurrences([occAt(saved, 5)], false, false));
+            pw = await occWin(); if (!pw) return { prompt: false };
             await ruhig(1000);
-            const pd = pw.document, h = pd.getElementById("occurrence-prompt-header");
-            out.header = { bw: csOf(h).borderTopWidth, radius: csOf(h).borderTopLeftRadius };
-            out.buttons = [...pd.querySelectorAll(".occurrence-accept-buttons")].filter(vis).map(b => { const ic = b.querySelector(".button-icon");
-              // Textbereich: das Label (.button-text) ist so breit wie sein Text
-              const lab = b.querySelector(".button-text"), t = lab ? lab.getBoundingClientRect() : { width: 0, left: 0, right: 0 }, br = b.getBoundingClientRect();
-              return { img: csOf(b).listStyleImage, icon: !!ic && vis(ic), tw: Math.round(t.width), bw: Math.round(br.width), h: Math.round(br.height),
-                       padL: Math.round((t.left - br.left) * 10) / 10, padR: Math.round((br.right - t.right) * 10) / 10 }; });
-            // Alle Knöpfe vollständig im Fenster (Abbrechen war unten abgeschnitten: feste Höhe 34ex
-            // aus Thunderbirds Stilblatt, Inhalt mit Kapselknöpfen höher)
-            const dlg = pd.querySelector("dialog"), ih = pw.innerHeight, iw = pw.innerWidth;
-            out.win = { ih, iw, sh: pd.documentElement.scrollHeight, root: csOf(pd.documentElement).blockSize };
-            out.all = [...out.buttons.map((_, i) => [...pd.querySelectorAll(".occurrence-accept-buttons")].filter(vis)[i]),
-                       ...["accept", "cancel"].map(t => dlg.getButton(t))].filter(b => b && vis(b)).map(b => {
-              const r = b.getBoundingClientRect(); return { id: b.id || b.getAttribute("dlgtype"), top: Math.round(r.top), bottom: Math.round(r.bottom * 10) / 10,
-                left: Math.round(r.left), right: Math.round(r.right * 10) / 10 }; });
+            const pd = pw.document, root = pd.documentElement, rr = root.getBoundingClientRect();
+            out.ownWindow = !pw.browsingContext?.parent;
+            out.winsDuring = [...Services.wm.getEnumerator(null)].length;
+            const box = pw.browsingContext?.embedderElement?.closest(".dialogBox");
+            out.tile = box ? { radius: csOf(box).borderTopLeftRadius, blur: csOf(box).backdropFilter, alert: box.hasAttribute("mc-alert") } : null;
+            out.width = Math.round(rr.width);
+            const t = pd.querySelector(".mc-alert-title"), x = pd.querySelector(".mc-alert-text");
+            const tr2 = t?.getBoundingClientRect(), xr = x?.getBoundingClientRect();
+            out.title = t ? { text: t.textContent, weight: csOf(t).fontWeight, size: csOf(t).fontSize, left: Math.round(tr2.left - rr.left),
+                              top: Math.round(tr2.top - rr.top), align: csOf(t).textAlign } : null;
+            out.text = x ? { text: x.textContent, weight: csOf(x).fontWeight, size: csOf(x).fontSize, left: Math.round(xr.left - rr.left),
+                             gap: Math.round(xr.top - tr2.bottom) } : null;
+            out.header = vis(pd.getElementById("occurrence-prompt-header"));
+            out.oldCancel = vis(pd.querySelector("dialog").getButton("cancel"));
+            const bs = [...pd.querySelectorAll("#accept-buttons-box > .occurrence-accept-buttons")].filter(vis);
+            out.buttons = bs.map(b => { const r = b.getBoundingClientRect(), cs = csOf(b), lab = b.querySelector(".mc-alert-label") || b.querySelector(".button-text");
+              return { id: b.id, label: lab?.textContent || b.label, h: Math.round(r.height), w: Math.round(r.width), left: Math.round(r.left - rr.left),
+                       top: Math.round(r.top - rr.top), bottom: Math.round(rr.bottom - r.bottom), radius: cs.borderTopLeftRadius,
+                       bg: rgb(cs.backgroundColor), color: rgb(cs.color), outline: cs.outlineStyle, size: cs.fontSize }; });
+            out.textGap = bs[0] && xr ? Math.round(bs[0].getBoundingClientRect().top - xr.bottom) : null;
+            // Eingabetaste: nur dieses Vorkommen
+            key(pw, 13); await till(() => pw.closed, 4000); out.enterClosed = pw.closed;
+            saved = await fresh(it => count(it) != 10); out.enterCount = count(saved);
+            // Escape: nichts geändert
+            later(() => w.calendarViewController.deleteOccurrences([occAt(saved, 6)], false, false));
+            pw = await occWin(); if (!pw) return { ...out, prompt2: false };
+            await ruhig(600); key(pw, 27); await till(() => pw.closed, 4000); out.escClosed = pw.closed;
+            await ruhig(500); out.escCount = count(await c.getItem(saved.id));
+            // Ändern: eigene Überschrift, Hauptknopf in der Systemfarbe; Abbrechen über „Cancel“
+            later(() => w.modifyEventWithDialog(occAt(saved, 7), true));
+            pw = await occWin(); if (!pw) return { ...out, prompt3: false };
+            await ruhig(600);
+            const ed = pw.document, eb = ed.getElementById("accept-occurrence-button");
+            out.edit = { title: ed.querySelector(".mc-alert-title")?.textContent, one: eb.querySelector(".mc-alert-label")?.textContent,
+                         future: ed.querySelector("#accept-allfollowing-button .mc-alert-label")?.textContent, parent: vis(ed.getElementById("accept-parent-button")),
+                         bg: rgb(csOf(eb).backgroundColor), accent: rgb(csOf(w.document.documentElement).getPropertyValue("--mt-accent")) };
+            const probe = ed.createElement("div"); probe.style.color = "var(--mt-accent)"; ed.documentElement.append(probe);
+            out.edit.accentRgb = rgb(csOf(probe).color); probe.remove();
+            ed.getElementById("mc-alert-cancel").doCommand(); await till(() => pw.closed, 4000); out.cancelClosed = pw.closed;
+            await ruhig(500); out.cancelCount = count(await c.getItem(saved.id));
+            out.eventWin = !![...Services.wm.getEnumerator(null)].find(x => x.location.href.includes("calendar-event-dialog"));
+            // Thunderbirds eigene Rückfrage (Verschieben, Kopieren …: promptOccurrenceModification) zeigt dieselbe Kachel,
+            // dort ohne „… und alle zukünftigen“, darum mit „Change All Occurrences“; die Antwort kommt wie bisher zurück
+            const occ8 = occAt(saved, 8);
+            later(() => { out.tb = w.promptOccurrenceModification(occ8, true, "edit"); });
+            pw = await occWin(); if (!pw) return { ...out, prompt4: false };
+            await ruhig(600);
+            const td = pw.document, tp = td.getElementById("accept-parent-button");
+            out.tbPrompt = { shown: [...td.querySelectorAll("#accept-buttons-box > .occurrence-accept-buttons")].filter(vis).map(q => q.id),
+                             all: tp.querySelector(".mc-alert-label")?.textContent, text: td.querySelector(".mc-alert-text")?.textContent };
+            tp.doCommand(); await till(() => out.tb, 4000);
+            out.tbResult = out.tb ? { type: out.tb[2], parent: out.tb[0] == saved || out.tb[0]?.id == saved.id && out.tb[0] == out.tb[0].parentItem } : null;
+            delete out.tb;
           } finally {
-            if (pw && !pw.closed) { pw.close(); await till(() => pw.closed, 4000); await ruhig(500); }
-            try { await c.deleteItem(saved); } catch {}
+            for (let q = occNow(); q; q = occNow()) { q.close(); await till(() => q.closed, 4000); }
+            for (const x of [...Services.wm.getEnumerator(null)]) if (x.location.href.includes("calendar-event-dialog")) x.close();
+            await ruhig(300);
+            try { await c.deleteItem(await c.getItem(saved.id)); } catch {}
           }
           return out;""")
         if res.get("prompt") is False:
             return False, "Rückfrage nicht offen"
         b = res.get("buttons") or []
-        ok = res["header"]["bw"] == "0px" and len(b) >= 2 and all(x["img"] == "none" and not x["icon"] for x in b)
-        ok = ok and all(0 < x["tw"] < x["bw"] - 20 and abs(x["padL"] - x["padR"]) <= 2 and x["h"] >= 30 for x in b)
-        # Alle Knöpfe (beide Wahlknöpfe und „Abbrechen“) ganz im Fenster, mit Rand unten
-        win, alle = res.get("win") or {}, res.get("all") or []
-        ok = ok and any(x["id"] == "cancel" for x in alle) and all(x["top"] >= 0 and x["left"] >= 0 and x["right"] <= win.get("iw", 0)
-                                                                and x["bottom"] <= win.get("ih", 0) - 8 for x in alle)
+        ids = [x["id"] for x in b]
+        ok = not res.get("ownWindow") and res.get("winsDuring") == res.get("windows")
+        tile = res.get("tile") or {}
+        ok = ok and tile.get("alert") and tile.get("radius") == "20px" and tile.get("blur") not in (None, "", "none")
+        ok = ok and abs(res.get("width", 0) - 257) <= 1 and not res.get("header") and not res.get("oldCancel")
+        t, x = res.get("title") or {}, res.get("text") or {}
+        ok = ok and t.get("text") == "You’re deleting an event." and t.get("weight") == "700" and t.get("size") == "13px" and t.get("align") in ("start", "left")
+        ok = ok and abs(t.get("left", 0) - 20) <= 1 and abs(t.get("top", 0) - 20) <= 1
+        ok = ok and x.get("text") == "Do you want to delete this and all future occurrences of this event, or only the selected occurrence?"
+        ok = ok and x.get("weight") == "400" and x.get("size") == "13px" and abs(x.get("left", 0) - 20) <= 1 and abs(x.get("gap", 0) - 10) <= 1
+        ok = ok and ids == ["accept-occurrence-button", "accept-allfollowing-button", "mc-alert-cancel"]
+        ok = ok and [y["label"] for y in b] == ["Delete Only This Event", "Delete All Future Events", "Cancel"]
+        ok = ok and all(y["h"] == 28 and y["w"] == 231 and y["left"] == 13 and y["radius"] == "14px" and y["size"] == "13px" for y in b)
+        ok = ok and len(b) == 3 and all(b[i + 1]["top"] - b[i]["top"] == 34 for i in range(2)) and b[-1]["bottom"] == 15
+        ok = ok and abs((res.get("textGap") or 0) - 16) <= 1
+        ok = ok and b[0]["bg"] == "rgb(210,92,69)" and b[0]["color"] == "rgb(255,255,255)" and b[0]["outline"] == "none"
+        # (getönt: color-mix liefert color(srgb … / 0.26))
+        ok = ok and (b[1]["bg"].startswith("rgba(210,92,69") or b[1]["bg"].startswith("color(srgb0.8235290.3607840.270588/")) and b[1]["color"] in ("rgb(210,92,69)", "rgb(255,105,97)")
+        ok = ok and b[2]["bg"] != b[0]["bg"] and b[2]["bg"] != b[1]["bg"]
+        ok = ok and res.get("enterClosed") and res.get("enterCount") == 9 and res.get("escClosed") and res.get("escCount") == 9
+        e = res.get("edit") or {}
+        ok = ok and e.get("title") == "You’re changing a repeating event." and e.get("one") == "Change Only This Event"
+        ok = ok and e.get("future") == "Change All Future Events" and not e.get("parent") and e.get("bg") == e.get("accentRgb")
+        ok = ok and res.get("cancelClosed") and res.get("cancelCount") == 9 and not res.get("eventWin")
+        tp = res.get("tbPrompt") or {}
+        ok = ok and tp.get("shown") == ["accept-occurrence-button", "accept-parent-button", "mc-alert-cancel"] and tp.get("all") == "Change All Occurrences"
+        ok = ok and tp.get("text") == "Do you want to change only this occurrence of the event, or all occurrences?"
+        ok = ok and (res.get("tbResult") or {}).get("type") == 3 and res["tbResult"].get("parent")
         return ok, f"{res}"
-    check("Rückfrage wiederholter Termin: Titelkasten ohne harten Rahmen, Knöpfe ohne alte Kalendersymbole, 30 px, Text mittig, alle Knöpfe samt Abbrechen ganz sichtbar", occurrence_prompt, results)
+    check("Rückfrage wiederholter Termin wie Apple Kalender: Kachel ohne Titelzeile, Glas mit Rundung 20 px, Überschrift und Satz links, drei gleich breite Kapseln (rot, rot getönt, grau) ohne „alle Vorkommen“, Eingabetaste nur dieses, Escape bricht ab", occurrence_prompt, results)
 
     def occurrence_following():
         # Serie wie Apple Kalender ab einem Vorkommen ändern bzw. löschen: Thunderbirds Rückfrage zeigt bei Terminen
@@ -12651,9 +12818,9 @@ def calendar_checks(m, results):
           // eigene Schleife: bis() wartet nicht auf async-Bedingungen
           const fresh = async (id, cond) => { for (let t = 0; t < 60; t++) { const it = await c.getItem(id); if (it && cond(it)) return it; await wait(100); } return c.getItem(id); };
           const press = b => (b.doCommand ? b.doCommand() : b.click());
-          const prompt = async () => { const pw = await winUrl("calendar-occurrence-prompt"); if (!pw) return null; await ruhig(600);
+          const prompt = async () => { const pw = await occWin(); if (!pw) return null; await ruhig(600);
             const pd = pw.document, b = pd.getElementById("accept-allfollowing-button"), r = b.getBoundingClientRect();
-            const cancel = pd.querySelector("dialog").getButton("cancel").getBoundingClientRect();
+            const cancel = (pd.getElementById("mc-alert-cancel") || pd.querySelector("dialog").getButton("cancel")).getBoundingClientRect();
             return { pw, b, info: { hooked: !!w.__mcFollowing,  shown: [...pd.querySelectorAll(".occurrence-accept-buttons")].filter(vis).map(x => x.id), vis: vis(b), label: b.label, inWin: r.bottom <= pw.innerHeight && cancel.bottom <= pw.innerHeight - 8 } }; };
           const out = {};
           let pw = null, dw = null;
@@ -12744,8 +12911,8 @@ def calendar_checks(m, results):
             const inv = await c.addItem(ie);
             out.invIsInvitation = c.isInvitation(occAt(inv, 5));
             const cancelPrompt = async q => { q.pw.document.querySelector("dialog").cancelDialog(); await till(() => q.pw.closed, 4000);
-              // erst weiter, wenn das Fenster ganz weg ist – sonst fände winUrl() die geschlossene Rückfrage erneut
-              await till(() => ![...Services.wm.getEnumerator(null)].includes(q.pw), 4000); };
+              // erst weiter, wenn das Fenster ganz weg ist – sonst fände occWin() die geschlossene Rückfrage erneut
+              await till(() => occNow() != q.pw, 4000); };
             later(() => w.calendarViewController.deleteOccurrences([occAt(inv, 5)], false, false));
             p = await prompt(); if (!p) return { ...out, prompt: "invDelete" };
             pw = p.pw; out.invDel = p.info.shown; await cancelPrompt(p);
@@ -12753,7 +12920,7 @@ def calendar_checks(m, results):
             // zeigt sie gleich ihre Übersicht ohne Rückfrage (hookFollowingOccurrences, viewOnly); kommt doch eine
             // Rückfrage, darf sie kein „… und alle zukünftigen“ anbieten
             later(() => w.modifyEventWithDialog(occAt(inv, 5), true));
-            const invWin = await till(() => [...Services.wm.getEnumerator(null)].find(x => /calendar-occurrence-prompt|calendar-summary-dialog/.test(x.location.href)
+            const invWin = await till(() => occNow() || [...Services.wm.getEnumerator(null)].find(x => /calendar-summary-dialog/.test(x.location.href)
               && x.document.readyState == "complete"), 10000);
             if (!invWin) return { ...out, prompt: "invEdit" };
             if (/calendar-summary-dialog/.test(invWin.location.href)) {
@@ -12898,6 +13065,44 @@ def calendar_checks(m, results):
             return True, f"Fenster verdeckt (keine Bilder) – übersprungen {res}"
         return ok, f"{res}"
     check("Schnellfenster: erscheint neben dem Tag gleich an seiner Stelle und springt nicht nachträglich", quick_no_jump, results)
+
+    def quick_no_fade_mac():
+        # macOS: Schnellfenster neben dem Tag ab dem zweiten Öffnen (Höhe bekannt) ohne eigenes Ausblenden – früher
+        # öffnete es jedes Mal mit Deckkraft 0 und blendete danach ein; den Schatten des Systems berechnet macOS dabei
+        # aus dem noch leeren Fenster, das Fenster flackerte jedes Mal einmal kurz. Windows und Linux: nicht betroffen
+        res = m.js(CAL_CHECK_JS + r"""
+          if (Services.appinfo.OS != "Darwin") return { mac: false };
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          await toCalendar(); w.switchToView?.("month"); await ruhig(1200);
+          const cell = [...d.querySelectorAll("calendar-month-day-box")].find(vis);
+          if (!cell) return { mac: true, cell: false };
+          const r = cell.getBoundingClientRect();
+          const cellRect = { left: w.mozInnerScreenX + r.left, top: w.mozInnerScreenY + r.top, width: r.width, height: r.height };
+          const runs = [];
+          for (let k = 0; k < 2; k++) {
+            g.__mcQuickArgs = { w, rect: cellRect };
+            Cu.evalInSandbox("enhancer.openQuickCreate(__mcQuickArgs.w, 'event', null, { start: new Date(), allDay: true, at: { x: __mcQuickArgs.rect.left, y: __mcQuickArgs.rect.top, rect: __mcQuickArgs.rect } })", g);
+            const qp = d.getElementById("mcQuickPanel"), ops = [], ys = [];
+            const t0 = Date.now();
+            while (Date.now() - t0 < 600) {
+              await new Promise(res => w.requestAnimationFrame(res));
+              if (qp.state == "showing" || qp.state == "open") {
+                ops.push(w.getComputedStyle(qp).opacity);
+                if (qp.state == "open") ys.push(Math.round(qp.getOuterScreenRect().y));
+              }
+            }
+            runs.push({ ops: [...new Set(ops)], ys: [...new Set(ys)], frames: ops.length });
+            await shutPop(qp); await ruhig(300);
+          }
+          return { mac: true, cell: true, runs };""" % ADDON_ID)
+        if not res.get("mac"):
+            return True, "nur macOS – übersprungen"
+        runs = res.get("runs") or []
+        second = runs[1] if len(runs) == 2 else {}
+        ok = res.get("cell") and second.get("frames", 0) > 0 and second.get("ops") == ["1"] and len(second.get("ys") or []) == 1
+        return ok, f"{res}"
+    check("Schnellfenster: unter macOS ab dem zweiten Öffnen ohne Aus- und Einblenden (kein Flackern)", quick_no_fade_mac, results)
 
     def unifinder_toggle():
         # „Find Events“ (Thunderbirds Terminliste unter dem Kalender): beim Start zu, der Befehl öffnet sie, nochmals zu
@@ -13880,6 +14085,75 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: Mehrwochen-Ansicht scrollen 4/6 – Monatsname im Band über der Woche mit dem 1., wandert mit, Überschrift wechselt beim Scrollen, andere Monate grau", multiweek_months, results)
 
+    def multiweek_monthlabel_free():
+        # Monatsname im Band überdeckte unter Windows den letzten Termin eines vollen Tags in der Woche davor (z. B.
+        # „November 2026“ über dem 16:00-Termin des 25.10.). Gemessen wird plattformunabhängig: volle Tage direkt über
+        # dem Namen (Spalte des 1. und die nächste); kein sichtbarer Teil eines Termins darf den Namen berühren, die
+        # Tage zeigen weiter Termine, ein voller Tag ohne Namen darunter behält die ganze Höhe
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
+          const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
+          const c = testCalendar(); const added = [];
+          const out = {};
+          try {
+            const s = mv.rangeStartDate, base = new Date(s.year, s.month, s.day);
+            const day = n => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
+            // erste Woche nach der obersten, die einen 1. enthält (wie „scrollen 4/6“)
+            let k = 1; while (day(7 * k + 6).getMonth() == day(7 * k - 1).getMonth()) k++;
+            const first = day(7 * k + 6); first.setDate(1);
+            const dt = js => { const x = mv.rangeStartDate.clone(); x.isDate = true; x.year = js.getFullYear(); x.month = js.getMonth(); x.day = js.getDate(); return x; };
+            // über dem Namen: der Tag eine Woche vor dem 1. und der folgende (falls noch in der Woche); Gegenprobe:
+            // der 1. selbst (seine Woche hat keinen Namen darunter)
+            const above = [new Date(first.getFullYear(), first.getMonth(), first.getDate() - 7)];
+            const nxt = new Date(first.getFullYear(), first.getMonth(), first.getDate() - 6);
+            if (nxt.getMonth() != first.getMonth()) above.push(nxt);
+            const free = new Date(first);
+            for (const js of [...above, free]) {
+              for (let h = 8; h < 20; h++) {
+                const e = new CalEvent(); e.title = `Halo Band ${h}`; e.calendar = c;
+                const st = dt(js); st.isDate = false; st.hour = h; st.minute = 0; st.timezone = cal.dtz.defaultTimezone;
+                const en = st.clone(); en.hour = h + 1; e.startDate = st; e.endDate = en; added.push(await c.addItem(e));
+              }
+            }
+            const fmt = new Intl.DateTimeFormat(Services.locale.appLocalesAsBCP47[0], { month: "long", year: "numeric" });
+            const newM = fmt.format(first);
+            const labelEl = () => [...mv.querySelectorAll(".mc-mw-monthlabel")].find(l => l.textContent.trim() == newM);
+            const count = js => [...(mv.findDayBoxForDate(dt(js))?.querySelectorAll("calendar-month-day-box-item") || [])].length;
+            await bis(() => labelEl() && [...above, free].every(js => count(js) >= 12), "Name und Testtermine da", 8000); await ruhig(800);
+            const lr = labelEl().getBoundingClientRect();
+            out.label = { top: Math.round(lr.top), bottom: Math.round(lr.bottom), left: Math.round(lr.left), right: Math.round(lr.right) };
+            // sichtbarer Teil jedes Termins: geschnitten mit dem Rollbereich des Tags
+            const look = js => {
+              const box = mv.findDayBoxForDate(dt(js)); const sc = box.querySelector(".calendar-month-day-box-scroll") || box.querySelector(".calendar-month-day-box-list");
+              const cr = sc.getBoundingClientRect(), br = box.getBoundingClientRect();
+              const vis = [...box.querySelectorAll("calendar-month-day-box-item")].map(i => i.getBoundingClientRect())
+                .map(r => ({ top: Math.max(r.top, cr.top), bottom: Math.min(r.bottom, cr.bottom), left: Math.max(r.left, cr.left), right: Math.min(r.right, cr.right) }))
+                .filter(r => r.bottom - r.top > 0.5 && r.right - r.left > 0.5);
+              const hit = vis.filter(r => r.bottom > lr.top + 0.5 && r.top < lr.bottom - 0.5 && r.right > lr.left + 0.5 && r.left < lr.right - 0.5).length;
+              return { shown: vis.length, hit, gap: Math.round(br.bottom - cr.bottom), band: box.hasAttribute("mc-mw-band"),
+                       under: Math.round(lr.top - Math.max(...vis.map(r => r.bottom))) };
+            };
+            out.above = above.map(look);
+            out.free = look(free);
+            // das Band liegt auf dem Tag direkt über dem 1. (Name sitzt weiter auf der Woche davor)
+            const b1 = mv.findDayBoxForDate(dt(first)).getBoundingClientRect();
+            out.dy = Math.round(lr.bottom - b1.top);
+            if (__SHOT__) { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(0, 0, w.innerWidth, w.innerHeight), 2, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+              cv.getContext("2d").drawImage(bm, 0, 0); out.png = cv.toDataURL("image/png").split(",")[1]; }
+            out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          } finally {
+            for (const it of added) try { await c.deleteItem(it); } catch {}
+            w.switchToView("week"); await ruhig(400);
+          }
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots({"monatsname-band": res.pop("png", None)}, "mw-band", res.get("dark"))
+        ab, fr = res.get("above") or [], res.get("free") or {}
+        ok = (bool(ab) and all(a.get("band") and a.get("hit") == 0 and a.get("shown", 0) >= 2 and a.get("under", -9) >= 0 for a in ab)
+              and not fr.get("band") and fr.get("gap", 99) <= 1 and abs(res.get("dy", 9)) <= 1)
+        return ok, f"{res}"
+    check("Kalender: Mehrwochen-Ansicht – Monatsname im Band überdeckt keinen Termin der vollen Tage darüber, Tage ohne Namen darunter behalten die ganze Höhe", multiweek_monthlabel_free, results)
+
     def folder_menu_filters_junk():
         # GitHub-Issue #34: das ausgeblendete Menü Tools hatte „Run Filters on Folder“ und „Delete Mail Marked as Junk“ –
         # jetzt im Kontextmenü des Ordners: „Apply Rules“ (Filter heißen wie in Apple Mail Regeln) bei Mail-Ordnern, „Erase Junk Mail“ nur beim Spam-Ordner
@@ -13969,11 +14243,11 @@ def calendar_checks(m, results):
           out.month.live = ghost?.querySelector(".mc-ghost-title")?.textContent;
           await shutPop(qp); await ruhig(400);
           out.month.afterCancel = !!cell.querySelector(".mc-qc-ghost");
-          // „Add“: vorläufiger weg, echter Termin da
+          // Schließen legt an: vorläufiger weg, echter Termin da
           open(cell, day, true);
           await till(() => qp.state == "open", 4000); await ruhig(500);
           f.title.value = "Halo Geist"; f.title.dispatchEvent(new w.Event("input", { bubbles: true })); await ruhig(200);
-          f.add.click();
+          qp.hidePopup();
           let found = null;
           for (let t = 0; t < 40 && !found; t++) { const items = await testCalendar().getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null); found = items.find(i => i.title == "Halo Geist"); if (!found) await pause(100); }
           await ruhig(800);
@@ -14065,8 +14339,8 @@ def calendar_checks(m, results):
     check("Kalender: Doppelklick an einem Tag mit Ganztagstermin: vorläufiger Termin von Anfang an darunter, Spitze zeigt darauf (Monat und Ganztags-Zeile)", quick_ghost_allday, results)
 
     def quick_footer():
-        # Fußzeile des Schnellfensters: „More Options…“ mittig unter den Notizen, darunter Abbrechen und Hinzufügen gleich breit,
-        # zusammen bündig mit den Feldern darüber
+        # Fußzeile des Schnellfensters : keine Knöpfe Cancel, Add, Save, „More Options…“; unten links nur
+        # „Delete“ als Textknopf, bündig mit den Feldern links, unter den Notizen; keiner der Knöpfe ist ein Hauptknopf
         res = m.js(CAL_CHECK_JS + r"""
           await toWeek();
           const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(vis);
@@ -14075,18 +14349,20 @@ def calendar_checks(m, results):
           if (!qp) return { open: false, visibility: d.visibilityState };
           await ruhig(300);
           try {
-            const f = qp.__mc, R = e => e.getBoundingClientRect(), n = R(f.notes), mo = R(f.more), c = R(f.cancel), a = R(f.add);
-            return { open: true, notes: [n.left, n.right, n.bottom].map(Math.round), more: [mo.left, mo.right, mo.top].map(Math.round),
-                     cancel: [c.left, c.right, c.top].map(Math.round), add: [a.left, a.right, a.top].map(Math.round) };
+            const f = qp.__mc, R = e => e.getBoundingClientRect(), n = R(f.notes), root = qp.querySelector(".mc-qc");
+            const btns = [...root.querySelectorAll("button")].filter(b => b.getClientRects().length && R(b).width);
+            const del = root.querySelector(".mc-qc-delete"), dr = del && R(del);
+            return { open: true, notes: [n.left, n.right, n.bottom].map(Math.round), del: dr && [dr.left, dr.right, dr.top, dr.height].map(Math.round),
+                     text: del?.textContent, labels: btns.map(b => b.textContent.trim()), primary: btns.filter(b => b.classList.contains("mc-qc-primary")).length };
           } finally { await shutPop(qp); }""")
         if not res.get("open"):
             return res.get("visibility") == "hidden", f"Schnellfenster nicht offen {res}"
-        n, mo, c, a = res["notes"], res["more"], res["cancel"], res["add"]
-        near = lambda x, y: abs(x - y) <= 1
-        ok = (mo[2] >= n[2] and abs((mo[0] + mo[1]) / 2 - (n[0] + n[1]) / 2) <= 2 and c[2] > mo[2] and near(c[2], a[2])
-              and near(c[0], n[0]) and near(a[1], n[1]) and abs((c[1] - c[0]) - (a[1] - a[0])) <= 1)
+        n, dl = res["notes"], res.get("del") or [0, 0, 0, 0]
+        gone = not any(x in ("Cancel", "Add", "Save", "More Options…", "Abbrechen", "Hinzufügen") for x in res["labels"])
+        ok = (gone and res["primary"] == 0 and res["text"] in ("Delete", "Löschen") and abs(dl[0] - n[0]) <= 1 and dl[2] >= n[2]
+              and dl[1] - dl[0] < (n[1] - n[0]) / 2 and dl[3] == 28)
         return ok, f"{res}"
-    check("Schnellfenster: „More Options…“ mittig unter den Notizen, Abbrechen und Hinzufügen gleich breit und bündig mit den Feldern", quick_footer, results)
+    check("Schnellfenster: keine Knöpfe Cancel/Add/More Options, unten links nur „Delete“ als Textknopf, bündig mit den Feldern", quick_footer, results)
 
     def quick_time_fits():
         # Schnellfenster aufgeklappt: Datum, Uhrzeit (samt Uhrsymbol) und Auswahllisten bleiben auf der grauen Karte
@@ -16645,6 +16921,72 @@ def server_checks(m, results):
         check("Seitenleisten: Bausteine aller Spaces gleich – Zeilen 32 px ohne Lücken, gewählte Fläche 8 px vom Rand mit Radius 10, Symbole 22 px, "
               "Text 11 px dahinter (Mail und Adressbuch 44/77, Kalender, Aufgaben und Einstellungen 16/49), Einstellungen 206 px", sidebar_blocks, results)
 
+        def sidebar_start_focus():
+            # Seitenleisten wie die Ordnerliste der Mail (Board, Teil von IaEAU, Designer 15.12.2026): erster Eintrag mit der Mitte
+            # 23 px unter der Kante wie „Favourites“ (Kalender: Titel „Calendars“, Aufgaben: erste Ansicht, Einstellungen: erste
+            # Kategorie); Auswahl ohne Fokus --mt-selected-unfocused, mit Fokus in der Liste in der Auswahlfarbe getönt (22 %),
+            # Text in Textfarbe, kein Rahmen (vorher in den Aufgaben ein Rahmen in der Akzentfarbe); Mail im selben Lauf als Gegenprobe
+            res = m.js(r"""
+              const out = {};
+              const mid = (e, T) => { if (!e) return null; const r = e.getBoundingClientRect(); return r.height ? Math.round((r.top + r.height / 2 - T) * 10) / 10 : null; };
+              const txtMid = (e, T) => { if (!e) return null; const r = e.ownerDocument.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return b.height ? Math.round((b.top + b.height / 2 - T) * 10) / 10 : null; };
+              const look = e => { if (!e) return null; const s = e.ownerDocument.defaultView.getComputedStyle(e); return { bg: s.backgroundColor, color: s.color, ol: s.outlineStyle }; };
+              const want = (doc, v) => { const p = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); p.style.backgroundColor = v; p.style.color = v; doc.documentElement.append(p);
+                const c = doc.defaultView.getComputedStyle(p).backgroundColor; p.remove(); return c; };
+              // Hauptfenster vorn, sonst greift :focus-within unter Linux (xvfb) nicht, obwohl activeElement die Liste ist
+              const fokus = async (el, br) => { for (let i = 0; i < 4 && !el.matches(":focus-within"); i++) { w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
+                br?.focus(); el.focus(); await until(() => el.matches(":focus-within"), 2000); } await ruhig(300); return el.matches(":focus-within"); };
+              const both = async (doc, list, sel, br) => { doc.activeElement?.blur?.(); d.activeElement?.blur?.(); await ruhig(300);
+                const o = { off: look(sel), offFocus: list.matches(":focus-within") }; o.on = (await fokus(list, br)) && look(sel); list.blur(); await ruhig(200); return o; };
+              const go = async id => { d.getElementById(id).click(); await until(() => d.getElementById(id).classList.contains("current"), 8000); await ruhig(800); };
+              const a3 = await toMail(), ad = a3.document, fpT = ad.getElementById("folderPane").getBoundingClientRect().top;
+              const tree = ad.getElementById("folderTree");
+              const head = await until(() => [...tree.querySelectorAll(":scope > li > .mode-container")].find(c => c.getBoundingClientRect().height), 6000);
+              const shown = sel => [...tree.querySelectorAll(sel)].find(c => c.getBoundingClientRect().height);
+              if (!shown("li.selected > .container")) { (await until(() => shown('li[is="folder-tree-row"]:not([data-server-type]) > .container'), 6000))?.click(); await ruhig(500); }
+              const fsel = await until(() => shown("li.selected > .container"), 4000);
+              out.mail = { mitte: mid(head, fpT), text: txtMid(head?.querySelector(".mode-name"), fpT), want: want(ad, "color-mix(in srgb, var(--mt-selection) 22%, transparent)"),
+                           wantOff: want(ad, "var(--mt-selected-unfocused)"), wantText: want(ad, "var(--mt-text)"), row: fsel?.querySelector(".name")?.textContent,
+                           ...(fsel ? await both(ad, tree, fsel) : {}) };
+              await go("calendarButton");
+              let T = d.getElementById("calSidebar").getBoundingClientRect().top;
+              const cl = d.getElementById("calendar-list"), csel = await until(() => cl.querySelector(":scope > li.selected"), 4000);
+              // (Titel ohne eigene Zeilenhöhe: gemessen wird die Schrift, bei „Favourites“ liegt sie mittig in der 22-px-Zeile)
+              out.cal = { mitte: txtMid(d.getElementById("calendar-list-header-label"), T), ...(csel ? await both(d, cl, csel) : {}) };
+              await go("tasksButton");
+              T = d.getElementById("calSidebar").getBoundingClientRect().top;
+              const tl = await until(() => d.querySelector("#mcTaskLists .mc-tl-list"), 4000), tsel = await until(() => tl.querySelector(".mc-tl-row.selected"), 4000);
+              out.tasks = { mitte: mid(tl.querySelector(".mc-tl-row"), T), ...(tsel ? await both(d, tl, tsel) : {}) };
+              await toMail();
+              w.openPreferencesTab("paneGeneral");
+              const br = tm.currentTabInfo.browser;
+              const pd = await until(() => br.contentDocument?.querySelector("#categories > richlistitem.category[selected]") && br.contentDocument, 8000);
+              await ruhig(800);
+              const pane = pd?.getElementById("pref-category-box"), cats = pd?.getElementById("categories"), psel = cats?.querySelector("richlistitem.category[selected]");
+              out.set = { mitte: pane && mid(cats.querySelector("richlistitem.category"), pane.getBoundingClientRect().top),
+                          want: pd && want(pd, "color-mix(in srgb, var(--mt-selection) 22%, transparent)"), ...(psel ? await both(pd, cats, psel, br) : {}) };
+              await toMail();
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              return out;""")
+            mail = res.get("mail") or {}
+            def nah(a, b, tol=1):
+                return a is not None and b is not None and abs(a - b) <= tol
+            def farbe(o, bg, text):
+                return bool(o) and o.get("bg") == bg and o.get("color") == text and o.get("ol") == "none"
+            # Gegenprobe Mail: „Favourites“ mit der Mitte 23 px unter der Kante, Auswahl ohne und mit Fokus wie gewollt
+            ok = (nah(mail.get("mitte"), 23) and not mail.get("offFocus") and farbe(mail.get("off"), mail.get("wantOff"), mail.get("wantText"))
+                  and farbe(mail.get("on"), mail.get("want"), mail.get("wantText")))
+            for k in ("cal", "tasks", "set"):
+                o = res.get(k) or {}
+                ok = (ok and nah(o.get("mitte"), 23) and not o.get("offFocus")
+                      and farbe(o.get("off"), mail.get("wantOff"), mail.get("wantText"))
+                      and farbe(o.get("on"), (o.get("want") or mail.get("want")), mail.get("wantText")))
+            # Schrift von „Calendars“ auf der Höhe der Schrift von „Favourites“
+            ok = ok and nah((res.get("cal") or {}).get("mitte"), mail.get("text"))
+            return ok, f"{res}"
+        check("Seitenleisten: erste Zeile in Kalender, Aufgaben und Einstellungen mit der Mitte 23 px unter der Kante wie „Favourites“ in der Mail, "
+              "Auswahl grau und mit Fokus in der Liste getönt wie die Ordnerliste, ohne Rahmen", sidebar_start_focus, results)
+
         def local_hidden():
             # wie Apple Mail: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind (es gibt ein anderes Konto);
             # liegt dort etwas, ist es wieder da
@@ -17704,11 +18046,23 @@ def server_checks(m, results):
                 if (d.activeElement == listbox) listbox.blur();
                 await ruhig(300);
                 out.item = { ...look(), focus: listbox.matches(":focus"), wantBg: want("var(--mt-selected-unfocused)"), wantColor: want("var(--mt-text)") };
-                // Schrift und Zeile wie in den übrigen Seitenleisten: Name 13 px, gewählt halbfett, Zeile 32 px; der Pfeil vor
-                // „Conversations“ nur beim Überfahren der Seitenleiste (wie in der Ordnerliste der Mail)
+                // Schrift und Zeile wie in den übrigen Seitenleisten: Name 13 px, gewählt halbfett, Zeile 32 px; der Pfeil von
+                // „Conversations“ immer leise sichtbar (wie die Pfeile der Ordnerliste, E29 Nachtrag, E52)
                 const nameEl = it.querySelector(".blistDisplayName"), tw = d.querySelector("#conversationsGroup .twisty");
                 out.font = { name: nameEl && [w.getComputedStyle(nameEl).fontSize, w.getComputedStyle(nameEl).fontWeight], h: Math.round(it.getBoundingClientRect().height),
-                             twisty: tw ? (d.getElementById("listPaneBox").matches(":hover") ? "hover" : w.getComputedStyle(tw).opacity) : "fehlt" };
+                             twisty: tw ? w.getComputedStyle(tw).opacity : "fehlt" };
+                // Kanten wie in Mail und Adressbuch (Gesamtentwurf 4/5, Pfeilspalte; E52): Titel „Conversations“ an x = 16, Mitte
+                // 23 px unter der Kante wie „Favourites“, Pfeil rechts 16 px vor der Linie der Leiste im Grau der Ungelesen-Zahlen;
+                // Symbolfeld 22 px bei x = 44 (16-px-Symbol mittig, also 47), Name bei 77, Kreuz in der Pfeilspalte (Mitte 35)
+                const lp = d.getElementById("listPaneBox"), L = lp.getBoundingClientRect(), inR = L.right - parseFloat(w.getComputedStyle(lp).borderInlineEndWidth);
+                const grp = d.getElementById("conversationsGroup"), G = grp.getBoundingClientRect(), lab = grp.querySelector("label");
+                const X = e => e ? Math.round((e.getBoundingClientRect().left - L.left) * 10) / 10 : null;
+                const probe = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); probe.style.color = "var(--mt-folder-count)"; d.documentElement.append(probe);
+                const cnt = w.getComputedStyle(probe).color; probe.remove();
+                const close = it.querySelector(".closeConversationButton"), cr = close?.getBoundingClientRect();
+                out.kante = { titel: X(lab), mitte: Math.round(G.top + G.height / 2 - L.top), twR: tw && Math.round((inR - tw.getBoundingClientRect().right) * 10) / 10,
+                              twFarbe: tw && w.getComputedStyle(tw).color == cnt, symbol: X(it.querySelector(".protoIcon")), name: X(nameEl),
+                              kreuz: cr && Math.round((cr.left + cr.width / 2 - L.left) * 10) / 10, rechts: Math.round((inR - it.getBoundingClientRect().right) * 10) / 10 };
                 // Hauptfenster vorn, sonst greift :focus unter Linux (xvfb) nicht, obwohl activeElement die Liste ist
                 for (let i = 0; i < 4 && !listbox.matches(":focus"); i++) {
                   w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
@@ -17763,11 +18117,16 @@ def server_checks(m, results):
             it, itf = res.get("item") or {}, res.get("itemFocus") or {}
             fo = res.get("font") or {}
             ok = (res.get("connected") and it and not it.get("focus") and fo.get("name") == ["13px", "600"] and fo.get("h") == 32
-                  and fo.get("twisty") in ("0", "hover") and it.get("bg") == it.get("wantBg") and it.get("color") == it.get("wantColor")
+                  and fo.get("twisty") == "1" and it.get("bg") == it.get("wantBg") and it.get("color") == it.get("wantColor")
                   and it.get("radius") == "10px" and it.get("borders") and it.get("line") in ("keine", "rgba(0, 0, 0, 0)")
                   and itf.get("focus") and itf.get("bg") == itf.get("wantBg") and itf.get("color") == it.get("wantColor")
                   and itf.get("line") in ("keine", "rgba(0, 0, 0, 0)")
                   and res2.get("shown") and res2.get("own") and ("#halo", "Hallo zurück") in servers.irc.said)
+            ka = res.get("kante") or {}
+            ok = (ok and ka.get("titel") is not None and abs(ka["titel"] - 16) <= 1 and ka.get("mitte") == 23 and ka.get("twR") is not None
+                  and abs(ka["twR"] - 16) <= 1 and ka.get("twFarbe") and ka.get("symbol") is not None and abs(ka["symbol"] - 47) <= 1
+                  and ka.get("name") is not None and abs(ka["name"] - 77) <= 1 and ka.get("kreuz") is not None and abs(ka["kreuz"] - 35) <= 1
+                  and ka.get("rechts") is not None and abs(ka["rechts"] - 8) <= 1)
             lk = res2.get("look") or {}
             ok = (ok and lk.get("side") and lk.get("nicks", 0) >= 1 and lk.get("circles") == lk.get("nicks")
                   and (lk.get("box") or {}).get("radius", 99) <= 8 and (lk.get("box") or {}).get("border", 0) > 0)
@@ -17778,7 +18137,7 @@ def server_checks(m, results):
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
             ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"
-        check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste, mit Fokus getönt, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px, Pfeil nur beim Überfahren), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
+        check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste, mit Fokus getönt, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; Titel an x = 16, Pfeil rechts leise sichtbar, Symbol 44 und Name 77 wie Mail und Adressbuch), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
 
         def wrong_password():
             # Server lehnt die Anmeldung ab → Thunderbirds Nachfrage erscheint als Kachel im Fenster (wie ein macOS-Sheet)
@@ -19572,7 +19931,7 @@ def run_checks(m, version, profile, results):
           const p = await until(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, 4000);
           if (!p) return { err: "nicht offen" };
           const r = { panel: w.getComputedStyle(p).getPropertyValue("--panel-border-radius").trim() };
-          p.hidePopup(); await until(() => p.state == "closed", 3000); return r;""")
+          p.__mcDiscard(); await until(() => p.state == "closed", 3000); return r;""")
         return res.get("panel") == "20px", f"{res}"
     check("Schnellfenster: Popover mit 20 px Radius", quick_radius, results)
 
@@ -19584,7 +19943,7 @@ def run_checks(m, version, profile, results):
           const p = d.getElementById("mcQuickPanel"); const t = p.querySelector(".mc-qc-title");
           p.querySelector(".mc-qc-calsel").value = testCalendar().id; p.querySelector(".mc-qc-calsel").dispatchEvent(new w.Event("change"));
           t.value = "Halo NL Essen morgen 12:30 für 90 min"; t.dispatchEvent(new w.Event("input", { bubbles: true })); await ruhig(300);
-          p.querySelector(".mc-qc-primary").click(); for (let i = 0; i < 40 && !(await items("Halo NL Essen")).length; i++) await wait(100); await ruhig(1200);
+          p.hidePopup(); for (let i = 0; i < 40 && !(await items("Halo NL Essen")).length; i++) await wait(100); await ruhig(1200);
           const it = (await items("Halo NL Essen"))[0];
           if (!it) return null;
           const s = cal.dtz.dateTimeToJsDate(it.startDate), e = cal.dtz.dateTimeToJsDate(it.endDate), tm2 = new Date(); tm2.setDate(tm2.getDate() + 1);
@@ -19593,7 +19952,7 @@ def run_checks(m, version, profile, results):
           const t2 = p.querySelector(".mc-qc-title");
           p.querySelector(".mc-qc-calsel").value = testCalendar().id; p.querySelector(".mc-qc-calsel").dispatchEvent(new w.Event("change"));
           t2.value = "Halo NL Dauer morgen für 2h"; t2.dispatchEvent(new w.Event("input", { bubbles: true })); await ruhig(300);
-          p.querySelector(".mc-qc-primary").click(); for (let i = 0; i < 40 && !(await items("Halo NL Dauer")).length; i++) await wait(100); await ruhig(1200);
+          p.hidePopup(); for (let i = 0; i < 40 && !(await items("Halo NL Dauer")).length; i++) await wait(100); await ruhig(1200);
           const it2 = (await items("Halo NL Dauer"))[0];
           const dur = it2 ? { allDay: it2.startDate.isDate, minutes: (cal.dtz.dateTimeToJsDate(it2.endDate) - cal.dtz.dateTimeToJsDate(it2.startDate)) / 60000,
                               tomorrow: cal.dtz.dateTimeToJsDate(it2.startDate).getDate() == tm2.getDate() } : null;
@@ -19604,8 +19963,8 @@ def run_checks(m, version, profile, results):
     check("Schnellfenster: natürliche Eingabe („morgen 12:30 für 90 min“, „morgen für 2h“ nicht ganztägig)", natural, results)
 
     def quick_custom():
-        # „Custom…“ bei Wiederholung und Erinnerung öffnet Thunderbirds Dialoge (hier nachgestellt: sie würden das Skript
-        # blockieren); die Regel bzw. die Erinnerungen kommen im Termin an, der Text steht in der Auswahl; Abbrechen lässt die
+        # „Custom…“ bei der Wiederholung öffnet Thunderbirds Dialog (hier nachgestellt: er würde das Skript blockieren), bei der
+        # Erinnerung das eigene Popover (Board RSn_4, Soll 2); die Regel bzw. die Erinnerung kommen im Termin an, der Text steht in der Auswahl; Abbrechen lässt die
         # vorige Auswahl stehen
         res = m.js('''
           const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
@@ -19629,10 +19988,6 @@ def run_checks(m, version, profile, results):
             if (url.includes("recurrence")) {
               const info = new CalRecurrenceInfo(args.calendarEvent), r = cal.createRecurrenceRule();
               r.type = "WEEKLY"; r.interval = 2; info.appendRecurrenceItem(r); args.onOk(info);
-            } else {
-              const mk = v => { const a = new CalAlarm(); a.related = Ci.calIAlarm.ALARM_RELATED_START; const o = cal.createDuration(v); o.isNegative = true;
-                                a.offset = o; a.action = "DISPLAY"; return a; };
-              args.onOk([mk("PT10M"), mk("P1D")]);
             }
             return null;
           };
@@ -19643,18 +19998,24 @@ def run_checks(m, version, profile, results):
             out.cancelled = f.repeat.value;
             cancel = false;
             pick(f.repeat, "CUSTOM"); pick(f.alert, "CUSTOM");
+            // Erinnerung: eigenes Popover statt Thunderbirds Dialog (3 days before ist sofort fällig wie früher „1 Tag vorher“)
+            const ac = p.__mcAlertCustomParts;
+            out.popover = !!(await until(() => ac.panel.state == "open", 3000));
+            ac.num.value = "3"; ac.num.dispatchEvent(new w.Event("input", { bubbles: true }));
+            ac.unit.value = "D-"; ac.unit.dispatchEvent(new w.Event("change", { bubbles: true }));
+            ac.ok.click(); await until(() => ac.panel.state == "closed", 3000);
             out.labels = [f.repeat.selectedOptions[0]?.textContent, f.alert.selectedOptions[0]?.textContent];
             out.summary = f.line2.textContent;
-            p.querySelector(".mc-qc-primary").click(); for (let i = 0; i < 40 && !(await items("Halo Eigene Regel")).length; i++) await wait(100); await ruhig(1200);
+            p.hidePopup(); for (let i = 0; i < 40 && !(await items("Halo Eigene Regel")).length; i++) await wait(100); await ruhig(1200);
           } finally { w.openDialog = orig; }
           out.calls = calls;
           const it = (await items("Halo Eigene Regel"))[0];
           const rule = it?.recurrenceInfo?.getRecurrenceItems()[0];
-          out.item = it ? { type: rule?.type, interval: rule?.interval, alarms: it.getAlarms().length } : null;
+          out.item = it ? { type: rule?.type, interval: rule?.interval, alarms: it.getAlarms().map(a => a.offset?.icalString) } : null;
           // neu geöffnet: wieder „Custom…“ ohne Regel
           li.querySelector("button").click(); await ruhig(900);
           out.reset = [f.repeat.value, f.repeat.querySelector('option[value="CUSTOM"]').textContent];
-          p.hidePopup(); await ruhig(300);
+          p.__mcDiscard(); await ruhig(300);
           // Termin wieder weg, sonst gehen seine Erinnerungen mitten im Lauf auf. Vorher abwarten, bis halo.spaces die
           // schon fällige Erinnerung (1 Tag vorher) als erledigt gespeichert hat: Löschen davor lässt dieses Speichern
           // scheitern, Thunderbird hält den Testkalender dann für „Lesen fehlgeschlagen“ (später rot: Kalenderliste zeigt Status)
@@ -19664,12 +20025,163 @@ def run_checks(m, version, profile, results):
           return out;
           } finally { AA.alerts = null; }''')
         it = res.get("item") or {}
-        ok = (res.get("cancelled") == "WEEKLY" and it.get("type") == "WEEKLY" and it.get("interval") == 2 and it.get("alarms") == 2
-              and res["labels"][1] == "2 alerts" and res["labels"][0] not in ("Custom…", "", None) and "\n" not in res["labels"][0] and "2" in res["labels"][0]
-              and res.get("calls", [])[:3] == ["calendar-event-dialog-recurrence.xhtml"] * 2 + ["calendar-event-dialog-reminder.xhtml"]
+        ok = (res.get("cancelled") == "WEEKLY" and it.get("type") == "WEEKLY" and it.get("interval") == 2 and it.get("alarms") == ["-P3D"]
+              and res.get("popover") and res["labels"][1] == "3 days before"
+              and res["labels"][0] not in ("Custom…", "", None) and "\n" not in res["labels"][0] and "2" in res["labels"][0]
+              and res.get("calls", []) == ["calendar-event-dialog-recurrence.xhtml"] * 2
               and res.get("reset") == ["", "Custom…"] and res.get("left") == 0)
         return ok, f"{res}"
-    check("Schnellfenster: „Custom…“ bei Wiederholung und Erinnerung über Thunderbirds Dialoge, Regel und Erinnerungen kommen im Termin an", quick_custom, results)
+    check("Schnellfenster: „Custom…“ bei Wiederholung über Thunderbirds Dialog, bei Erinnerung über das eigene Popover; Regel und Erinnerung kommen im Termin an", quick_custom, results)
+
+    def quick_alert_custom():
+        # Erinnerung „Custom…“ wie in Apple Kalender (Board RSn_4, Soll 2 bis 5): kleines Popover mit Pfeil an der Zeile
+        # „Alert“ statt Thunderbirds Erinnerungsdialog, ohne Auswahl „Message with sound“; Zahl und Einheit (Menü mit
+        # Trennlinie vor „on date“), Cancel als Textknopf, OK als Hauptknopf; „on date“ ersetzt die Zahl durch Datum und
+        # Uhrzeit, Klick aufs Datum öffnet den kleinen Monatskalender der Datumsfelder; nach OK steht die Erinnerung kurz in
+        # der Zeile, ein Wert des Menüs wählt dessen Eintrag, Cancel lässt die vorige Wahl; „on date“ kommt als feste Zeit an.
+        # Mit HALO_SHOTS (nur Mac) Bildschirmfotos der Zustände für die Abnahme
+        shots = os.environ.get("HALO_SHOTS", "") if sys.platform == "darwin" else ""
+        res = m.js(r"""
+          const SHOTS = %s, DARK = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+          const bild = async (name, els) => {
+            if (!SHOTS) return;
+            await ruhig(400);
+            const rs = els.filter(e => e && e.getClientRects().length).map(e => { const r = e.getBoundingClientRect(), o = e.ownerDocument.defaultView;
+              return [o.mozInnerScreenX + r.left, o.mozInnerScreenY + r.top, o.mozInnerScreenX + r.right, o.mozInnerScreenY + r.bottom]; });
+            const x0 = Math.min(...rs.map(r => r[0])) - 24, y0 = Math.min(...rs.map(r => r[1])) - 24;
+            const x1 = Math.max(...rs.map(r => r[2])) + 24, y1 = Math.max(...rs.map(r => r[3])) + 24;
+            const path = `${SHOTS}/schnellfenster-erinnerung-${name}-${DARK ? "dunkel" : "hell"}.png`;
+            try { await Subprocess.call({ command: "/usr/sbin/screencapture", arguments: ["-x", "-R", [x0, y0, x1 - x0, y1 - y0].map(Math.round).join(","), path] })
+                    .then(pr => pr.wait()); } catch (e) { return; }
+            (out.bilder ||= []).push(path);
+          };
+          const vis = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0;
+          const norm = v => { const e = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); e.style.color = v; d.documentElement.append(e); const c = w.getComputedStyle(e).color; e.remove(); return c; };
+          const out = {};
+          await toCalendar();
+          const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width);
+          li.querySelector("button").click(); await ruhig(900);
+          const p = d.getElementById("mcQuickPanel"), f = p.__mc, ac = p.__mcAlertCustomParts;
+          const sel = p.querySelector(".mc-qc-calsel"); sel.value = testCalendar().id; sel.dispatchEvent(new w.Event("change"));
+          f.title.value = "Halo Eigene Erinnerung";
+          f.summary.click(); await ruhig(500);
+          const pick = (s, v) => { s.value = v; s.dispatchEvent(new w.Event("change", { bubbles: true })); };
+          const openCustom = async () => { pick(f.alert, "CUSTOM"); return !!(await until(() => ac.panel.state == "open", 3000)); };
+          const typeNum = v => { ac.num.value = v; ac.num.dispatchEvent(new w.Event("input", { bubbles: true })); };
+          const label = () => f.alert.selectedOptions[0]?.textContent;
+          const close = async () => until(() => ac.panel.state == "closed", 3000);
+          try {
+            // Menü der Zeile (Soll 1) für das Bild aufklappen
+            if (SHOTS) {
+              f.alert.value = "PT30M"; d.notifyUserGestureActivation(); try { f.alert.showPicker(); } catch {}
+              const sd = await until(() => { const x = d.getElementById("ContentSelectDropdown")?.menupopup; return x?.state == "open" && x; }, 3000);
+              if (sd) { await bild("menue", [p, sd]); sd.hidePopup(); await ruhig(300); }
+            }
+            pick(f.alert, "PT30M");
+            out.opened = await openCustom(); await ruhig(400);
+            const pr = ac.panel.getBoundingClientRect(), ar = f.alert.closest(".mc-qc-row").getBoundingClientRect();
+            out.popover = { type: ac.panel.getAttribute("type"), anchor: ac.panel.anchorNode == f.alert, inQuick: p.contains(ac.panel),
+                            touches: Math.round(pr.top - ar.bottom) >= -2 && Math.round(pr.top - ar.bottom) <= 24 || Math.round(ar.top - pr.bottom) >= -2 && Math.round(ar.top - pr.bottom) <= 24,
+                            radius: w.getComputedStyle(ac.panel).getPropertyValue("--panel-border-radius").trim(),
+                            // (mit Spitze am „+“ zeichnet die Karte .mc-qc Fläche und Rundung, das Panel ist durchsichtig)
+                            quickRadius: p.hasAttribute("mc-tip") ? w.getComputedStyle(p.querySelector(".mc-qc")).borderTopLeftRadius : w.getComputedStyle(p).getPropertyValue("--panel-border-radius").trim(),
+                            bg: norm(w.getComputedStyle(ac.panel).getPropertyValue("--panel-background-color").trim()),
+                            quickBg: p.hasAttribute("mc-tip") ? w.getComputedStyle(p.querySelector(".mc-qc")).backgroundColor : norm(w.getComputedStyle(p).getPropertyValue("--panel-background-color").trim()) };
+            out.units = [...ac.unit.children].map(o => o.localName == "hr" ? "—" : o.value);
+            out.unitLabels = [...ac.unit.options].map(o => o.textContent);
+            out.selects = ac.root.querySelectorAll("select").length;
+            out.sound = /sound|message/i.test(ac.root.textContent);
+            out.prefill = [ac.num.value, ac.unit.value];
+            out.relVis = [vis(ac.num), vis(ac.unit), vis(ac.root.querySelector(".mc-date-edit")), vis(ac.root.querySelector(".mc-time-edit"))];
+            const cs = e => w.getComputedStyle(e), hh = e => Math.round(e.getBoundingClientRect().height);
+            const acc = (() => { const e = d.createElement("div"); e.style.color = "AccentColor"; ac.root.append(e); const c = cs(e).color; e.remove(); return c; })();
+            out.buttons = { cancel: ac.cancel.textContent, ok: ac.ok.textContent, okBg: cs(ac.ok).backgroundColor, accent: acc,
+                            cancelBg: cs(ac.cancel).backgroundColor, cancelImg: cs(ac.cancel).backgroundImage, okImg: cs(ac.ok).backgroundImage,
+                            hOk: hh(ac.ok), hCancel: hh(ac.cancel), wOk: Math.round(ac.ok.getBoundingClientRect().width),
+                            wCancel: Math.round(ac.cancel.getBoundingClientRect().width), hNum: hh(ac.num), hUnit: hh(ac.unit),
+                            numRadius: cs(ac.num).borderTopLeftRadius, numBorder: cs(ac.num).borderTopWidth };
+            await bild("custom", [p, ac.panel]);
+            // Einheiten-Menü (Soll 3) aufgeklappt für das Bild
+            if (SHOTS) {
+              d.notifyUserGestureActivation(); try { ac.unit.showPicker(); } catch {}
+              const sd = await until(() => { const x = d.getElementById("ContentSelectDropdown")?.menupopup; return x?.state == "open" && x; }, 3000);
+              if (sd) { await bild("einheiten", [p, ac.panel, sd]); sd.hidePopup(); await ruhig(300); }
+            }
+            // leere Zahl: OK gesperrt
+            typeNum(""); out.emptyDisabled = ac.ok.disabled;
+            // Kurzform nach OK
+            typeNum("20"); out.okEnabled = !ac.ok.disabled; ac.ok.click(); await close();
+            out.short20 = [f.alert.value, label(), f.line2.textContent];
+            await openCustom(); out.refill = [ac.num.value, ac.unit.value];
+            typeNum("1"); pick(ac.unit, "H+"); ac.ok.click(); await close();
+            out.short1h = [f.alert.value, label()];
+            // Wert des Menüs: dessen Eintrag
+            await openCustom(); typeNum("15"); pick(ac.unit, "M-"); ac.ok.click(); await close();
+            out.preset = [f.alert.value, f.alert.querySelector('option[value="CUSTOM"]').textContent];
+            // Cancel: vorige Wahl bleibt
+            await openCustom(); typeNum("45"); ac.cancel.click(); await close();
+            out.cancelled = f.alert.value;
+            // „on date“: Zahl weg, Datum und Uhrzeit da, Auswahl davor; Klick aufs Datum öffnet den Monatskalender
+            await openCustom(); pick(ac.unit, "DATE"); await ruhig(300);
+            const de = ac.root.querySelector(".mc-date-edit"), te = ac.root.querySelector(".mc-time-edit");
+            out.dateVis = [vis(ac.num), vis(ac.unit), vis(de), vis(te)];
+            out.dateOrder = vis(de) && ac.unit.getBoundingClientRect().right <= de.getBoundingClientRect().left + 1 && de.getBoundingClientRect().right <= te.getBoundingClientRect().left + 1;
+            // (Klick im Popover: das Ereignis direkt am Datum, die Koordinaten des Hauptfensters treffen kein Popup)
+            const seg = de.querySelector(".mc-date-seg") || de, dr = seg.getBoundingClientRect();
+            seg.dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: dr.left + 2, clientY: dr.top + dr.height / 2 }));
+            seg.dispatchEvent(new w.MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: dr.left + 2, clientY: dr.top + dr.height / 2 }));
+            const mini = await until(() => ac.mini.state == "open" && ac.mini, 3000);
+            out.mini = { open: !!mini, cls: ac.mini.className, inPopover: ac.panel.contains(ac.mini) };
+            const start = new Date(f.startDate.value + "T" + f.startTime.value), next = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+            await bild("datum", [p, ac.panel, ac.mini]);
+            if (mini) {
+              const want = [next.getFullYear(), next.getMonth(), next.getDate()].join("-");
+              const cell = ac.mini.querySelector(`.mc-mini-day[data-date="${want}"]`);
+              cell?.click(); await until(() => ac.mini.state == "closed", 2000);
+            }
+            ac.ok.click(); await close();
+            out.dateShort = [f.alert.value, label()];
+            const at = new Date(next.getFullYear(), next.getMonth(), next.getDate(), start.getHours(), start.getMinutes());
+            out.wantAt = at.getTime();
+            await bild("zeile", [p]);
+            p.hidePopup();
+            for (let i = 0; i < 40 && !(await items("Halo Eigene Erinnerung")).length; i++) await wait(100);
+            await ruhig(600);
+            const it = (await items("Halo Eigene Erinnerung"))[0], al = it?.getAlarms()[0];
+            out.alarm = al ? { abs: al.related == Ci.calIAlarm.ALARM_RELATED_ABSOLUTE, at: al.alarmDate ? al.alarmDate.nativeTime / 1000 : null, n: it.getAlarms().length } : null;
+          } finally {
+            if (ac.panel.state == "open") ac.panel.hidePopup();
+            if (p.state == "open") p.__mcDiscard();
+            await ruhig(300);
+            for (const x of await items("Halo Eigene Erinnerung")) { try { await x.calendar.deleteItem(x); } catch {} }
+          }
+          return out;""" % json.dumps(shots))
+        for b in (res or {}).get("bilder", []) if isinstance(res, dict) else []:
+            print(f"Bild {b}", flush=True)
+        pop, btn = res.get("popover") or {}, res.get("buttons") or {}
+        ok = (res.get("opened") and pop.get("type") == "arrow" and pop.get("anchor") and pop.get("inQuick") and pop.get("touches")
+              and pop.get("radius") == pop.get("quickRadius") and pop.get("bg") == pop.get("quickBg")
+              and res.get("units") == ["AT", "M-", "H-", "D-", "M+", "H+", "D+", "—", "DATE"]
+              and res.get("unitLabels") == ["At time of event", "minutes before", "hours before", "days before", "minutes after",
+                                            "hours after", "days after", "on date"]
+              and res.get("selects") == 1 and not res.get("sound")
+              and res.get("prefill") == ["30", "M-"] and res.get("relVis") == [True, True, False, False]
+              and btn.get("cancel") == "Cancel" and btn.get("ok") == "OK" and btn.get("okBg") == btn.get("accent")
+              and btn.get("okImg") not in (None, "none") and btn.get("cancelBg") != btn.get("okBg")
+              and btn.get("hOk") == 28 and btn.get("hCancel") == 28 and abs((btn.get("wOk") or 0) - (btn.get("wCancel") or -9)) <= 1
+              and btn.get("hNum") == 26 and btn.get("hUnit") == 26 and btn.get("numRadius") == "6px" and btn.get("numBorder") not in ("0px", None)
+              and res.get("emptyDisabled") is True and res.get("okEnabled") is True
+              and (res.get("short20") or [None])[:2] == ["CUSTOM", "20 minutes before"] and "20 minutes before" in res["short20"][2]
+              and res.get("refill") == ["20", "M-"]
+              and res.get("short1h") == ["CUSTOM", "1 hour after"]
+              and res.get("preset") == ["PT15M", "Custom…"] and res.get("cancelled") == "PT15M"
+              and res.get("dateVis") == [False, True, True, True] and res.get("dateOrder")
+              and (res.get("mini") or {}).get("open") and res["mini"].get("cls") == "mc-date-panel" and res["mini"].get("inPopover")
+              and (res.get("dateShort") or [None])[0] == "CUSTOM" and res["dateShort"][1] not in ("Custom…", "", None)
+              and (res.get("alarm") or {}).get("abs") and res["alarm"].get("n") == 1 and res["alarm"].get("at") == res.get("wantAt"))
+        return ok, f"{res}"
+    check("Schnellfenster: Erinnerung „Custom…“ als Popover mit Pfeil an der Zeile, Zahl und Einheit, on date mit Monatskalender, Kurzform in der Zeile", quick_alert_custom, results)
 
     def natural_rules():
         # parseNatural direkt über das Experiment-Modul, „jetzt“ = Di 20.10.2026 15:00
@@ -19728,7 +20240,7 @@ def run_checks(m, version, profile, results):
             Cu.evalInSandbox("enhancer", g).openQuickCreate(w, "event", null, { start: new Date(2026, 9, 21), allDay: true });
             const p = d.getElementById("mcQuickPanel"); const f = p.__mc;
             out = { start: f.startDate.value, time: f.startTime.value, end: f.endDate.value, allDay: f.allDay.checked };
-            p.hidePopup();
+            p.__mcDiscard(); await until(() => p.state == "closed", 3000);
             // „+“ der Today-Pane mit heute als Tag: 0:00 am Folgetag statt 23:00 heute (Beginn in der Vergangenheit)
             const tp = w.TodayPane; const origStart = tp.start;
             tp.start = { year: 2026, month: 9, day: 20 };
@@ -19741,7 +20253,7 @@ def run_checks(m, version, profile, results):
           } finally {
             Cu.evalInSandbox("Date = globalThis.__mcRealDate; delete globalThis.__mcRealDate;", g);
           }
-          d.getElementById("mcQuickPanel").hidePopup(); await ruhig(400);
+          d.getElementById("mcQuickPanel").__mcDiscard(); await ruhig(400);
           return out;''' % ADDON_ID)
         ok = res == {"start": "2026-10-21", "time": "23:00", "end": "2026-10-21", "allDay": True,
                      "todayPane": {"start": "2026-10-21", "time": "00:00"}}
@@ -19763,7 +20275,7 @@ def run_checks(m, version, profile, results):
           const preset = [f.startTime.value, f.endDate.value, f.endTime.value].join(" ");
           f.title.value = "Halo Umstellung 25.10.2026 für 2h"; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
           const typed = [f.startDate.value, f.startTime.value, f.endDate.value, f.endTime.value].join(" ");
-          f.add.click();
+          p.hidePopup();
           let it = null;
           for (let i = 0; i < 40 && !it; i++) { it = (await items("Halo Umstellung"))[0]; if (!it) await wait(100); }
           await until(() => p.state == "closed", 3000);
@@ -19797,7 +20309,7 @@ def run_checks(m, version, profile, results):
           let [p, f] = open("event");
           f.title.value = "Halo Ganztag rückwärts"; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
           set(f.allDay, true); set(f.startDate, "2026-11-12"); set(f.endDate, "2026-11-10");
-          f.add.click();
+          p.hidePopup();
           const ev = await find("Halo Ganztag rückwärts");
           await until(() => p.state == "closed", 3000);
           [p, f] = open("task");
@@ -19812,7 +20324,7 @@ def run_checks(m, version, profile, results):
           // (CI mac hell 11.11. 03:46: „Kalenderliste zeigt Status bei Schreibschutz“ rot)
           const morgen = new Date(Date.now() + 864e5), zwei = n => String(n).padStart(2, "0");
           set(f.dueDate, `${morgen.getFullYear()}-${zwei(morgen.getMonth() + 1)}-${zwei(morgen.getDate())}`);
-          f.add.click();
+          p.hidePopup();
           const td = await find("Halo Aufgabe Erinnerung");
           await until(() => p.state == "closed", 3000);
           const out = { ev: ev ? [ev.startDate.icalString, ev.endDate.icalString] : null,
@@ -19836,7 +20348,7 @@ def run_checks(m, version, profile, results):
           const menu = [...f.alert.children].map(x => x.localName == "hr" ? "—" : x.value);
           f.title.value = "Halo Erinnerung zwei Stunden"; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
           f.alert.value = "PT2H"; f.alert.dispatchEvent(new w.Event("change"));
-          f.add.click();
+          p.hidePopup();
           let it = null;
           for (let i = 0; i < 40 && !it; i++) { it = (await items("Halo Erinnerung zwei Stunden"))[0]; if (!it) await wait(100); }
           await until(() => p.state == "closed", 3000);
@@ -20089,7 +20601,7 @@ def run_checks(m, version, profile, results):
           const r = { state: p?.state, line: p?.querySelector(".mc-qc-line1").textContent, shown: w.__mcQp?.shown || 0, hiddenAfter: w.__mcQp?.hiddenAfter ?? null,
             dialogs: [...Services.wm.getEnumerator(null)].filter(x => /calendar-event-dialog/.test(x.location.href)).length,
             placed: p?.__mcPlaced, colRight: w.__mcColRight, colLeft: w.__mcColLeft, leftHalf: w.__mcColLeftHalf };
-          p?.hidePopup();
+          p?.__mcDiscard?.();
           // falls doch ein Fenster aufging: schließen, sonst fehlt den folgenden Prüfungen der Fokus
           for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
           return r;''')
@@ -20107,6 +20619,120 @@ def run_checks(m, version, profile, results):
         return ok, (f"Fenster {res['state']} (gezeigt {res['shown']}×, zu nach {res['hiddenAfter']} ms), {res['line']}, große Dialoge {res['dialogs']}, "
                     f"Lage {placed} (Spalte endet bei {res['colRight']})")
     check("Doppelklick im Kalender öffnet das Schnellfenster", double_click, results)
+
+    def quick_ways():
+        # Ein Fenster für alle Wege wie Apple Kalender: Rechtsklick › „New Event“ öffnet dasselbe Schnellfenster an der Stelle
+        # (vorläufiger Termin mit Spitze, kein großes Fenster); zu mit „Add Alert, Repeat or Show As“, aufgeklappt mit Privacy
+        # (Beschriftungen ohne Doppelpunkt); Schließen legt an (Privacy kommt an), „Delete“ verwirft (auch nach „+“).
+        # Mit HALO_SHOTS (nur Mac) Bilder zu und aufgeklappt je Weg (Rechtsklick, Doppelklick, „+“)
+        shots = os.environ.get("HALO_SHOTS", "") if sys.platform == "darwin" else ""
+        prep = r"""
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          await toCalendar(); w.switchToView("week"); await Promise.race([w.currentView().ready, wait(4000)]); await ruhig(1200);
+          const cols = [...d.querySelectorAll("#week-view calendar-event-column")].filter(c => c.getBoundingClientRect().width && ![...c.querySelectorAll("calendar-event-box")].some(b => !b.hidden && b.occurrence));
+          const col = cols[%d];
+          const lbl = [...d.querySelectorAll("#week-view .multiday-timebar-time")].find(l => /^\s*(14[:.]00|0?2:00\s*PM)\s*$/i.test(l.textContent));
+          lbl.scrollIntoView({ block: "center" }); await ruhig(500);
+          w.__mcKnown = new Set([...Services.wm.getEnumerator(null)]);
+          const r = col.getBoundingClientRect();
+          return [Math.round(r.left + r.width / 2), Math.round(lbl.getBoundingClientRect().top + 8)];"""
+        look = r"""
+          const SHOTS = %s, WAY = %s, DARK = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+          const bilder = [];
+          const bild = async (name, els) => {
+            if (!SHOTS) return;
+            await ruhig(500);
+            const rs = els.filter(e => e && e.getClientRects().length).map(e => { const r = e.getBoundingClientRect(), o = e.ownerDocument.defaultView;
+              return e.getOuterScreenRect ? (q => [q.x, q.y, q.x + q.width, q.y + q.height])(e.getOuterScreenRect()) : [o.mozInnerScreenX + r.left, o.mozInnerScreenY + r.top, o.mozInnerScreenX + r.right, o.mozInnerScreenY + r.bottom]; });
+            const x0 = Math.min(...rs.map(r => r[0])) - 24, y0 = Math.min(...rs.map(r => r[1])) - 24;
+            const x1 = Math.max(...rs.map(r => r[2])) + 24, y1 = Math.max(...rs.map(r => r[3])) + 24;
+            const path = `${SHOTS}/schnellfenster-wege-${WAY}-${name}-${DARK ? "dunkel" : "hell"}.png`;
+            try { await Subprocess.call({ command: "/usr/sbin/screencapture", arguments: ["-x", "-R", [x0, y0, x1 - x0, y1 - y0].map(Math.round).join(","), path] })
+                    .then(pr => pr.wait()); bilder.push(path); } catch (e) {}
+          };
+          const p = await until(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, 4000) || d.getElementById("mcQuickPanel");
+          const f = p?.__mc, out = { way: WAY, state: p?.state, bilder };
+          if (!f || p.state != "open") return out;
+          await ruhig(400);
+          const ghost = d.querySelector(".mc-qc-ghost");
+          out.ghost = !!ghost; out.tip = p.getAttribute("mc-tip");
+          out.dialogs = [...Services.wm.getEnumerator(null)].filter(x => !w.__mcKnown?.has(x) && /calendar-event-dialog/.test(x.location.href)).length;
+          out.line1 = f.line1.textContent; out.line2 = f.line2.textContent;
+          await bild("zu", [p, ghost]);
+          f.summary.click(); await until(() => f.privacy.getClientRects().length > 0, 3000); await ruhig(300);
+          const rows = [...p.querySelectorAll(".mc-qc-details > .mc-qc-row")].filter(r => r.getClientRects().length);
+          out.labels = rows.map(r => r.querySelector("label").textContent);
+          out.privacy = [...f.privacy.options].map(o => o.value);
+          await bild("auf", [p, ghost]);
+          return out;"""
+        def way(name, js_open, col):
+            x, y = m.js(prep % col)
+            time.sleep(1.0)
+            js_open(x, y)
+            return m.js(look % (json.dumps(shots), json.dumps(name)))
+        def rightclick(x, y):
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 2}, {"type": "pointerUp", "button": 2}])
+            m.js(r"""const menu = d.getElementById("calendar-view-context-menu");
+              await until(() => menu.state == "open", 3000); await ruhig(200);
+              const it = d.getElementById("calendar-view-context-menu-newevent");
+              if (menu.state == "open" && menu.activateItem) menu.activateItem(it); else it.doCommand();
+              await until(() => menu.state == "closed", 2000); if (menu.state != "closed") menu.hidePopup(); return 1;""")
+        def dblclick(x, y):
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0},
+                       {"type": "pause", "duration": 80}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+        def plus(x, y):
+            m.js(r"""const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width);
+              li.querySelector("button").click(); return 1;""")
+        out = {}
+        # Rechtsklick: anlegen beim Schließen, Privacy kommt an
+        out["rechtsklick"] = way("rechtsklick", rightclick, 1)
+        out["rechtsklick"]["saved"] = m.js(r"""
+          const p = d.getElementById("mcQuickPanel"), f = p.__mc;
+          if (p.state != "open") return null;
+          f.calendar.value = testCalendar().id; f.calendar.dispatchEvent(new w.Event("change"));
+          f.title.value = "Halo Rechtsklick"; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+          f.privacy.value = "PRIVATE"; f.privacy.dispatchEvent(new w.Event("change", { bubbles: true }));
+          const line2 = f.line2.textContent;
+          p.hidePopup();
+          let it = null;
+          for (let i = 0; i < 40 && !it; i++) { it = (await items("Halo Rechtsklick"))[0]; if (!it) await wait(100); }
+          await until(() => p.state == "closed", 3000); await ruhig(300);
+          const r = it ? { cls: it.getProperty("CLASS"), hour: cal.dtz.dateTimeToJsDate(it.startDate).getHours(), allDay: it.startDate.isDate } : null;
+          const ghost = !!d.querySelector(".mc-qc-ghost");
+          for (const x of await items("Halo Rechtsklick")) { try { await x.calendar.deleteItem(x); } catch {} }
+          return { item: r, line2, ghost };""")
+        # Doppelklick und „+“: „Delete“ verwirft, nichts angelegt
+        for name, fn in (("doppelklick", dblclick), ("plus", plus)):
+            out[name] = way(name, fn, 2)
+            out[name]["deleted"] = m.js(r"""
+              const p = d.getElementById("mcQuickPanel"), f = p.__mc;
+              if (p.state != "open") return null;
+              f.calendar.value = testCalendar().id; f.calendar.dispatchEvent(new w.Event("change"));
+              f.title.value = "Halo Verworfen"; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+              f.del.click(); await until(() => p.state == "closed", 3000); await ruhig(800);
+              return { state: p.state, left: (await items("Halo Verworfen")).length, ghost: !!d.querySelector(".mc-qc-ghost") };""")
+        m.js("""for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close(); return 1;""")
+        for r in out.values():
+            for b in r.get("bilder") or []:
+                print(f"Bild {b}", flush=True)
+        def common(r):
+            labels = r.get("labels") or []
+            return (r.get("state") == "open" and r.get("dialogs") == 0
+                    and r.get("line2") in ("Add Alert, Repeat or Show As", "Hinweis, Wiederholung oder Anzeigen als hinzufügen")
+                    and ("Privacy" in labels or "Sichtbarkeit" in labels) and not any(":" in l for l in labels)
+                    and r.get("privacy") == ["PUBLIC", "PRIVATE", "CONFIDENTIAL"])
+        rc, dc, pl = out["rechtsklick"], out["doppelklick"], out["plus"]
+        saved = rc.get("saved") or {}
+        ok = (all(common(r) for r in (rc, dc, pl))
+              and rc.get("ghost") and rc.get("tip") in ("start", "end") and ("14:" in rc.get("line1", "") or "2:00 PM" in rc.get("line1", ""))
+              and saved.get("item") == {"cls": "PRIVATE", "hour": 14, "allDay": False} and not saved.get("ghost")
+              and saved.get("line2") in ("Private", "Privat")
+              and dc.get("ghost") and all((r.get("deleted") or {}).get("state") == "closed" and (r.get("deleted") or {}).get("left") == 0
+                                          and not (r.get("deleted") or {}).get("ghost") for r in (dc, pl)))
+        return ok, f"{out}"
+    check("Schnellfenster für alle Wege: Rechtsklick › New Event öffnet es an der Stelle (vorläufiger Termin, kein großes Fenster), "
+          "zu „Add Alert, Repeat or Show As“, aufgeklappt mit Privacy; Schließen legt an, „Delete“ verwirft", quick_ways, results)
 
     def quick_beside_day():
         # Schnellfenster neben dem angeklickten Tag (Monat), auf der Seite zur Fenstermitte: Tag links → rechts
@@ -20132,7 +20758,7 @@ def run_checks(m, version, profile, results):
             const placed = p.__mcPlaced, rr = p.getOuterScreenRect(), shown = open && rr.width > 0 ? rr : null;
             out[name] = { side: placed?.side, x: placed?.x, y: placed?.y, cellL: Math.round(rect.left), cellR: Math.round(rect.left + rect.width),
                           shown: shown && { x: Math.round(shown.x), y: Math.round(shown.y), w: Math.round(shown.width), h: Math.round(shown.height) } };
-            p.hidePopup(); await until(() => p.state == "closed", 2000); await ruhig(200);
+            p.__mcDiscard(); await until(() => p.state == "closed", 2000); await ruhig(200);
           }
           // Tagesansicht: eine Spalte fast so breit wie das Fenster – das Fenster
           // erscheint neben der Klickstelle, nicht am Fensterrand
@@ -20143,7 +20769,7 @@ def run_checks(m, version, profile, results):
             await until(() => p.state == "open", 3000);
             const placed = p.__mcPlaced;
             out[name] = { side: placed?.side, x: placed?.x, click: Math.round(cx), cellW: Math.round(wide.width) };
-            p.hidePopup(); await until(() => p.state == "closed", 2000); await ruhig(200);
+            p.__mcDiscard(); await until(() => p.state == "closed", 2000); await ruhig(200);
           }
           out.win = { l: Math.round(win.l), t: Math.round(win.t), r: Math.round(win.r), b: Math.round(win.b) };
           return out;''' % ADDON_ID)
@@ -22734,14 +23360,21 @@ def run_checks(m, version, profile, results):
         # nach Wahl eines Kontakts bleiben die Details mindestens so breit wie vorgegeben
         res = m.js(r"""
           await groesse(1500, 900, 800);
+          // eigener Testkontakt (example.invalid): die Prüfung hängt nicht davon ab, ob eine frühere
+          // Prüfung im selben Teil schon einen angelegt hat (die Teile der CI verschieben sich mit jeder neuen Prüfung)
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          if (!book.childCards.length) {
+            const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+            c.displayName = "Anna Beispiel"; c.primaryEmail = "anna@example.invalid"; book.addCard(c);
+          }
           tm.openTab("addressBookTab", {});
           const tab = tm.currentTabInfo;
-          const ab = await until(() => { const c = tab.browser?.contentWindow; return c?.document?.getElementById("cards")?.view?.rowCount && c; }, 8000);
+          const ab = await bis(() => { const c = tab.browser?.contentWindow; return c?.document?.getElementById("cards")?.view?.rowCount && c; }, "Adressbuch mit Kontakten", 8000);
           const ad = ab.document, list = ad.getElementById("cards"), dp = ad.getElementById("detailsPane");
           const out = {};
           // ohne Auswahl gibt es nur noch in einem leeren Adressbuch (sonst wählt
           // halo.spaces immer einen Kontakt)
-          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const empty = MailServices.ab.getDirectoryFromId(MailServices.ab.newAddressBook("Halo Ohne Auswahl", "", Ci.nsIAbManager.JS_DIRECTORY_TYPE));
           try {
             await bis(() => ab.booksList.getIndexForUID(empty.UID) >= 0, "neues Adressbuch in der Liste", 4000);
@@ -24209,31 +24842,31 @@ def run_checks(m, version, profile, results):
     check("Aufgaben: Archivieren über Kontextmenü und Taste A, Archiviertes nur unter „Archived“ (nicht Completed, Kanban, Today-Pane), „Unarchive“ holt zurück", task_archive, results)
 
     def today_plus_event():
-        # „+“ ganz rechts → „New Event“: Schnellfenster ganz auf dem Bildschirm
-        # (früher mittig unter dem „+“ geöffnet und von Thunderbird am Rand auf
-        # 224 statt 380 px zusammengedrückt)
+        # „+“ ganz rechts in der Today-Pane: Schnellfenster ganz auf dem Bildschirm (früher mittig unter dem „+“
+        # geöffnet und von Thunderbird am Rand auf 224 statt 380 px zusammengedrückt); im Mail-Bereich Event,
+        # in Aufgaben Task vorgewählt
         res = m.js('''
           await toMail(); const sx = w.screenX, sy = w.screenY, sw = w.outerWidth, sh = w.outerHeight;
           const right = w.screen.availLeft + w.screen.availWidth;
           w.moveTo(right - 1300, w.screen.availTop); await groesse(1300, 900, 1200, { lage: [right - 1300, w.screen.availTop] });
-          if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(800); }
           const out = { visibility: d.visibilityState, screenRight: right };
-          for (const id of ["mcNewEvent", "mcNewTask"]) {
-            d.getElementById("mcTodayNew").click(); await until(() => d.getElementById("mcNewPopup").state == "open", 3000);
-            d.getElementById(id).click();
-            const qp = d.getElementById("mcQuickPanel"); await until(() => qp.state == "open", 3000); await ruhig(400);
+          for (const [id, go] of [["mail", null], ["tasks", async () => { tm.openTab("tasks", {}); await ruhig(1500); }]]) {
+            if (go) await go();
+            if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(800); }
+            d.getElementById("mcTodayNew").click();
+            const qp = d.getElementById("mcQuickPanel"); await until(() => qp?.state == "open", 3000); await ruhig(400);
             const r = qp.getOuterScreenRect();
             out[id] = { state: qp.state, mode: qp.querySelector(".mc-qc-seg > button[selected]")?.dataset.mode, width: Math.round(r.width), right: Math.round(r.left + r.width) };
-            qp.hidePopup(); await until(() => qp.state == "closed", 2000);
+            qp.__mcDiscard(); await until(() => qp.state == "closed", 2000);
           }
-          w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
+          await toMail(); w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
           return out;''')
-        panels = [res["mcNewEvent"], res["mcNewTask"]]
+        panels = [res["mail"], res["tasks"]]
         if any(p["state"] != "open" for p in panels) and res["visibility"] == "hidden":
             return True, f"Testfenster verdeckt – übersprungen {res}"
-        modes = res["mcNewEvent"]["mode"] == "event" and res["mcNewTask"]["mode"] == "task"
+        modes = res["mail"]["mode"] == "event" and res["tasks"]["mode"] == "task"
         return modes and all(p["width"] >= 370 and p["right"] <= res["screenRight"] for p in panels), f"{res}"
-    check("Today-Pane: „+“ → Neuer Termin / Neue Aufgabe ganz auf dem Bildschirm", today_plus_event, results)
+    check("Today-Pane: „+“ öffnet das Schnellfenster ganz auf dem Bildschirm (Mail: Event, Aufgaben: Task)", today_plus_event, results)
 
     def today_animation():
         # Breit mit gewählter Mail (1500 px): Mailliste gibt mit Pane nach, Abstand nach „Verfassen“ ändert sich – dort
@@ -25021,6 +25654,86 @@ def run_checks(m, version, profile, results):
     # (Kalenderleiste auf ihrer Mindestbreite 228 px); ohne sie startete sie bei 240 px und zählte beim Ziehen einen
     # vollen Lauf (CI-Lauf 46246707375, Hälfte 1)
     check("Trennlinien: Kalender-Seitenleiste in der Mehrwochen-Ansicht ziehen ohne Neuauswertung aller Termine (nur Einzug der Balkentitel nachgemessen, Titel bleibt bündig)", drag_cal_multiweek, results,
+          nach="Ordnerleiste: Ziehen und Doppelklick")
+
+    def sidebar_cal_indent_passes():
+        # Kalender, Mehrwochen-Ansicht mit mehrtägigen Terminen: Ein-/Ausblenden der Seitenleiste ruckelte (Board-Messung
+        # 16.12.2026: 33 bis 45 erzwungene Neuberechnungen und ein Zeitgeber-Rückruf je Bild). Ursache: der Einzug der
+        # Balkentitel (--mc-span-x) maß und schrieb je Folgestück im Wechsel – jedes Messen nach einem Schreiben rechnete
+        # das ganze Fenster neu – und lief über einen Zeitgeber außerhalb des Bildtakts (eine Neuberechnung mehr je Bild,
+        # der Einzug hinkte ein Bild nach). Gezählt wird ohne Zeitmessung: Wechsel von Schreiben (style.setProperty) zu
+        # Messen (getBoundingClientRect) je Bild der Bewegung und Läufe des Einzugs aus einem Zeitgeber; danach Titel bündig
+        res = m.js(r"""
+          const c = testCalendar();
+          const evs = [];
+          for (let i = 0; i < 8; i++) {
+            const s = cal.createDateTime(); s.resetTo(2026, 9, 5 + i * 3, 8 + (i % 3), 0, 0, cal.dtz.defaultTimezone);
+            const en = s.clone(); en.day += 2 + (i % 3);
+            const e = new CalEvent(); e.title = `Halo Einzug Bewegung ${i}`; e.calendar = c; e.startDate = s; e.endDate = en;
+            evs.push(await c.addItem(e));
+          }
+          const view0 = w.currentView().type;
+          await toCalendar(); w.switchToView("multiweek"); w.currentView().goToDay(cal.createDateTime("20261015"));
+          const sb = d.getElementById("calSidebar"), btn = d.getElementById("spacesPinnedButton");
+          const busy = () => !!(w.__mcSpacesAnimating || sb.__mcAnimating);
+          if (sb.classList.contains("mc-side-hidden")) { btn.click(); await bis(() => !busy(), "Animation fertig", 3000); }
+          const pieces = () => [...d.querySelectorAll("#multiweek-view calendar-month-day-box-item[data-mc-join-l]")]
+            .filter(x => /^Halo Einzug Bewegung/.test(x.occurrence?.title || "") && x.getBoundingClientRect().width);
+          await bis(() => pieces().length >= 8, "Folgestücke", 6000); await ruhig(800);
+          const out = { reduced: w.matchMedia("(prefers-reduced-motion: reduce)").matches, stuecke: pieces().length, phasen: {}, zeitgeber: 0 };
+          let dirty = false, wechsel = 0, on = false;
+          const CSD = w.CSSStyleDeclaration.prototype, origSet = CSD.setProperty;
+          CSD.setProperty = function (...a) { if (on) dirty = true; return origSet.apply(this, a); };
+          const EP = w.Element.prototype, origRect = EP.getBoundingClientRect;
+          EP.getBoundingClientRect = function () { if (dirty) { dirty = false; wechsel++; } return origRect.call(this); };
+          const st0 = w.setTimeout;
+          w.setTimeout = function (fn, ms, ...r) {
+            if (on && typeof fn == "function" && ms == 16) { const runs = () => (d.getElementById("view-box").__mcSpanRuns || {}).indent || 0;
+              return st0.call(this, function (...b) { const n0 = runs(); try { return fn.apply(this, b); } finally { out.zeitgeber += runs() - n0; } }, ms, ...r); }
+            return st0.call(this, fn, ms, ...r);
+          };
+          try {
+            for (const phase of ["aus", "ein"]) {
+              const je = []; on = true; btn.click();
+              wechsel = 0; dirty = false; const t0 = performance.now();
+              while (performance.now() - t0 < 1500 && (!je.length || busy())) { await new Promise(q => w.requestAnimationFrame(q)); if (busy()) je.push(wechsel); wechsel = 0; }
+              on = false;
+              await bis(() => !busy(), "Animation fertig", 3000); await ruhig(400);
+              out.phasen[phase] = je;
+            }
+          } finally {
+            on = false; CSD.setProperty = origSet; EP.getBoundingClientRect = origRect; w.setTimeout = st0;
+          }
+          // Titel nach der Bewegung bündig über die Stücke
+          const off = [];
+          for (const x of pieces()) {
+            const id = x.occurrence.hashId, row = x.closest("tr");
+            const first = [...row.querySelectorAll("calendar-month-day-box-item:not([data-mc-join-l])")].find(y => y.occurrence?.hashId == id);
+            const la = x.querySelector(".event-name-label"), lb = first?.querySelector(".event-name-label");
+            if (la && lb) off.push(Math.round(((parseFloat(getComputedStyle(la).textIndent) || 0) + la.getBoundingClientRect().left - lb.getBoundingClientRect().left) * 10) / 10);
+          }
+          out.off = off;
+          for (const e of evs) { try { await c.deleteItem(e); } catch {} }
+          w.currentView().goToDay(cal.dtz.now()); w.switchToView(view0 || "week"); await ruhig(400);
+          return out;""")
+        if res.get("reduced"):
+            return True, f"Bewegung reduziert – übersprungen {res}"
+        # höchstes Bild ohne das erste und das letzte (Aufbau bzw. Aufräumen der Bewegung). Vorher im Wechsel je Bild 3 und
+        # 23 (jedes zweite Bild der Lauf aus dem Zeitgeber, 20 Folgestücke), ohne den Einzug rund 3 (Kanten der Toolbar)
+        med = {}
+        for phase, je in res["phasen"].items():
+            med[phase] = max(je[1:-1]) if len(je) >= 6 else None
+        bad = []
+        if len(med) != 2 or any(v is None or v > 6 for v in med.values()):
+            bad.append(f"Wechsel Schreiben→Messen je Bild (höchstens) {med}")
+        if res["zeitgeber"]:
+            bad.append(f"Einzug {res['zeitgeber']}× aus dem Zeitgeber statt im Bild")
+        if not res["off"] or any(abs(o) > 1 for o in res["off"]):
+            bad.append(f"Titel nicht bündig {res['off']}")
+        info = f"Wechsel je Bild (höchstens) {med}, Bilder {res['phasen']}, Folgestücke {res['stuecke']}, Zeitgeber-Läufe {res['zeitgeber']}"
+        return not bad, ("; ".join(bad) + " | " + info) if bad else info
+    check("Seitenleiste (Kalender, Mehrwochen): Ein-/Ausblenden misst den Einzug der Balkentitel im Bild, ohne je Folgestück zwischen "
+          "Schreiben und Messen zu wechseln (kein Zeitgeber, Titel bleibt bündig)", sidebar_cal_indent_passes, results,
           nach="Ordnerleiste: Ziehen und Doppelklick")
 
     def anim_ende():
@@ -28393,7 +29106,7 @@ Neu
           const r = saved.startDate.clone(); r.day += 5; const occ = saved.recurrenceInfo.getOccurrenceFor(r);
           const list = async c => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == "Halo Serie Verschieben").length;
           later(() => w.modifyEventWithDialog(occ, true));
-          const pw = await winUrl("calendar-occurrence-prompt"); if (!pw) return { prompt: false };
+          const pw = await occWin(); if (!pw) return { prompt: false };
           await ruhig(600);
           const bt = pw.document.getElementById("accept-allfollowing-button"); (bt.doCommand ? bt.doCommand() : bt.click());
           await till(() => pw.closed, 4000);
@@ -29329,7 +30042,7 @@ Neu
         # (vorher änderte es still nur das Vorkommen)
         res = m.js(CAL_CHECK_JS + r"""
           await groesse(1500, 900, 400);
-          for (const x of [...Services.wm.getEnumerator(null)]) if (x.location.href.includes("calendar-occurrence-prompt")) x.close();
+          for (let x = occNow(); x; x = occNow()) { x.close(); await till(() => x.closed, 4000); }
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
@@ -29357,7 +30070,7 @@ Neu
               // (die Rückfrage ist modal – aus einem eigenen Zeitgeber auslösen, sonst wartet das Skript auf sie)
               s.item = !!mi; s.labels = [...mp.children].map(x => x.getAttribute("label"));
               later(() => { mi.doCommand(); mp.hidePopup(); });
-              const pw = await winUrl("calendar-occurrence-prompt", 6000);
+              const pw = await occWin(6000);
               s.prompt = !!pw;
               if (pw) {
                 await bis(() => pw.document.getElementById("accept-parent-button")?.label, "Knöpfe beschriftet", 4000);
@@ -29378,7 +30091,7 @@ Neu
             await step("Low", "one");       // nur dieses: Serie bleibt 1, Ausnahme mit 9
             await step("Medium", "cancel"); // nichts ändert sich
           } finally {
-            for (const x of [...Services.wm.getEnumerator(null)]) if (x.location.href.includes("calendar-occurrence-prompt")) x.close();
+            for (let x = occNow(); x; x = occNow()) { x.close(); await till(() => x.closed, 4000); }
             for (const x of await items("Halo Vorkommen")) { try { await c.deleteItem(x); } catch {} }
             for (const tb of [...tm.tabInfo].slice(1)) tm.closeTab(tb);
           }
@@ -30703,6 +31416,88 @@ Neu
         info = ", ".join(f"{k} {r['frames']} Bilder" for k, r in out.items())
         return not bad, (" | ".join(bad) + " || " + info) if bad else info
     check("Kalender: „Month“ zeigt mehrtägige Termine vom ersten Bild an in ihrer Spur, nichts rutscht nachträglich nach unten (Woche → Month, Blättern, Öffnen aus der Mail)", month_spans_first_frame, results)
+
+    def month_first_frame_done():
+        # Board-Eintrag „Month: erstes Bild beim Öffnen und Blättern unfertig“ (Abnahme-Bilder 16.12.2026): beim Öffnen aus
+        # der Mail stand für ein Bild das ganze geladene Raster in 20 px hohen Zeilen, beim Öffnen und Blättern zeigte der
+        # Titel zuerst den Zeitraum („November 29, 2026 – January 9, 2027“), beim Blättern kamen die Termine ein Bild nach
+        # den Tagen. Soll: vom ersten gezeichneten Bild an Titel, Höhe und Lage der Wochen und die Termine wie am Ende.
+        # Gemessen nach jedem gezeichneten Bild (MozAfterPaint), solange der Kalender vorn ist
+        m.js(r'''
+          w.resizeTo(1500, 900);
+          const c = testCalendar(), tz = cal.dtz.defaultTimezone;
+          const mk = async (title, d1, h1, d2, h2, allday) => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = cal.createDateTime(); s.resetTo(2026, 10, d1, h1, 0, 0, allday ? cal.dtz.floating : tz); if (allday) s.isDate = true;
+            const en = s.clone(); en.resetTo(2026, 10, d2, h2, 0, 0, allday ? cal.dtz.floating : tz); if (allday) en.isDate = true;
+            e.startDate = s; e.endDate = en; return await c.addItem(e); };
+          w.__mcFertigMade = [await mk("Halo Fertig Messe", 16, 9, 18, 12), await mk("Qwrtz Fertig Frueh", 10, 6, 10, 7), await mk("Qwrtz Fertig Spaet", 18, 6, 18, 7)];
+          w.__mcFertigView = w.currentView?.()?.type;
+          const names = () => w.__mcFertigMade.map(e => e.title);
+          const snap = () => { const mv = d.getElementById("multiweek-view");
+            if (tm.currentTabInfo?.mode?.name != "calendar" || !mv || w.currentView?.() != mv) return null;
+            const v = mv.getBoundingClientRect(); if (!v.height || w.getComputedStyle(mv).visibility == "hidden") return null;
+            // Tag 11. November: Höhe und Lage seiner Woche in der Ansicht
+            const box = [...mv.querySelectorAll("calendar-month-day-box")].find(b => { const x = b.date; return x && x.year == 2026 && x.month == 10 && x.day == 11; });
+            const r = box?.getBoundingClientRect();
+            const out = { " titel": d.getElementById("intervalDescription")?.textContent.trim(),
+              " woche": r ? `${(r.top - v.top).toFixed(1)}/${r.height.toFixed(1)}` : "–",
+              // Lage und Deckkraft der Ansicht selbst (früher blendete sie 180 ms lang ein und rückte dabei 4 px hoch)
+              " ansicht": `${v.top.toFixed(1)} ${w.getComputedStyle(mv).opacity}` };
+            for (const e of mv.querySelectorAll("calendar-month-day-box-item")) { const n = e.occurrence?.title; if (!names().includes(n)) continue;
+              const q = e.getBoundingClientRect(), b = e.closest("calendar-month-day-box")?.getBoundingClientRect(); if (!q.height || !b?.height) continue;
+              out[n + " " + e.parentBox?.date?.day] = Math.round(q.top - b.top); }
+            return out; };
+          w.__mcFertigStep = async act => { const frames = []; let stop = false;
+            const onPaint = () => { if (!stop) { const s = snap(); if (s) frames.push(s); } };
+            w.addEventListener("MozAfterPaint", onPaint);
+            try { await act(); await bis(() => Object.keys(snap() || {}).filter(k => !k.startsWith(" ")).length >= 5, "Testtermine im Bild", 6000).catch(() => {}); await ruhig(1500); }
+            finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
+            const fin = snap() || {}, bad = [];
+            frames.forEach((f, i) => { const diff = [];
+              for (const k of new Set([...Object.keys(fin), ...Object.keys(f)])) if (f[k] !== fin[k] && !(typeof f[k] == "number" && typeof fin[k] == "number" && Math.abs(f[k] - fin[k]) <= 1)) diff.push(`${k.trim()}: ${f[k] ?? "fehlt"} → ${fin[k] ?? "fehlt"}`);
+              if (diff.length) bad.push(`Bild ${i + 1}: ` + diff.join(", ")); });
+            return { frames: frames.length, fin, bad: bad.slice(0, 4) }; };
+          return 1;''')
+        out = {}
+        # 1. aus der Mail: im verdeckten Kalender auf den November, dann öffnen
+        out["aus der Mail"] = m.js(r'''await toCalendar(); w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20260301")); await ruhig(800); await toMail();
+          w.currentView().goToDay(cal.createDateTime("20261116")); await ruhig(1500);
+          return await w.__mcFertigStep(async () => { tm.openTab("calendar", {}); });''')
+        # 2. vom Oktober einen Monat weiter blättern
+        out["blättern"] = m.js(r'''w.currentView().goToDay(cal.createDateTime("20261015")); await ruhig(1200);
+          return await w.__mcFertigStep(async () => { w.currentView().moveView(1); });''')
+        # 3. Kalender-Tab geschlossen, aus der Mail neu öffnen (wie ein erstes Öffnen: Tab und Ansicht entstehen neu)
+        out["Tab neu"] = m.js(r'''const ct = tm.tabInfo.find(t => t.mode?.name == "calendar"); if (ct) tm.closeTab(ct); await toMail(); await ruhig(1500);
+          return await w.__mcFertigStep(async () => { tm.openTab("calendar", {}); d.getElementById("calendar_month-view_command")?.doCommand(); w.currentView().goToDay(cal.createDateTime("20261116")); });''')
+        # 4. Kalender gerade geändert (sein Vorrat ist verworfen, die Termine kommen erst aus Thunderbirds Abfrage, wie
+        # beim ersten Öffnen nach dem Start): früher erst ein Teil der Termine, der Rest ein Bild später
+        out["Kalender geändert"] = m.js(r'''w.currentView().goToDay(cal.createDateTime("20260301")); await ruhig(1200);
+          // zwei Kalender wie beim ersten Öffnen: Thunderbird liefert jeden für sich (vorher erst der eine, dann der andere)
+          const c2 = w.__mcFertigCal = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://"));
+          c2.name = "Halo Fertig Zwei"; c2.setProperty("color", "#34C759"); cal.manager.registerCalendar(c2);
+          for (const [cc, title, day] of [[testCalendar(), "Halo Fertig Neu", "20261119"], [c2, "Halo Fertig Zwei", "20261120"]]) {
+            const e = new CalEvent(); e.title = title; e.calendar = cc;
+            e.startDate = cal.createDateTime(day + "T100000"); e.endDate = cal.createDateTime(day + "T110000"); w.__mcFertigMade.push(await cc.addItem(e)); }
+          return await w.__mcFertigStep(async () => { w.currentView().goToDay(cal.createDateTime("20261116")); });''')
+        # 5. Woche → „Month“
+        out["Woche → Month"] = m.js(r'''w.switchToView("week"); w.currentView().goToDay(cal.createDateTime("20260301")); await ruhig(800);
+          return await w.__mcFertigStep(async () => { w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20261116")); });''')
+        m.js(r'''for (const e of w.__mcFertigMade || []) { try { await e.calendar.deleteItem(e); } catch {} }
+          if (w.__mcFertigCal) try { cal.manager.unregisterCalendar(w.__mcFertigCal); cal.manager.removeCalendar?.(w.__mcFertigCal); } catch {}
+          await toCalendar(); w.currentView().goToDay(cal.dtz.now()); w.switchToView(w.__mcFertigView || "week");
+          delete w.__mcFertigCal; delete w.__mcFertigMade; delete w.__mcFertigStep; delete w.__mcFertigView; await ruhig(600); return 1;''')
+        bad = []
+        for k, r in out.items():
+            fin = r["fin"]
+            if not str(fin.get(" titel", "")).startswith("November") or len([x for x in fin if not x.startswith(" ")]) < (7 if k in ("Kalender geändert", "Woche → Month") else 5):
+                bad.append(f"{k}: Endzustand nicht wie erwartet {fin}")
+            elif not r["frames"]:
+                bad.append(f"{k}: kein Bild gemessen")
+            elif r["bad"]:
+                bad.append(f"{k}: anders als am Ende ({r['frames']} Bilder): " + "; ".join(r["bad"]))
+        info = ", ".join(f"{k} {r['frames']} Bilder" for k, r in out.items())
+        return not bad, (" | ".join(bad) + " || " + info) if bad else info
+    check("Kalender: „Month“ zeigt vom ersten Bild an Monatstitel, Wochen in endgültiger Höhe und Lage und alle Termine (Öffnen aus der Mail, Blättern, Kalender-Tab neu, Kalender geändert, Woche → Month)", month_first_frame_done, results)
 
     def month_more():
         # volle Tage zeigen „+N weitere“ – danach bleibt die Ansicht ruhig (früher setzte
@@ -34576,8 +35371,9 @@ Neu
             out[name] = { bg: pct(cs.backgroundColor), grad: (cs.backgroundImage.match(/linear-gradient/g) || []).length, shadow: cs.boxShadow, icon: (/icons\/([\w-]+-fill)\.svg/.exec(w.getComputedStyle(b.querySelector("img")).maskImage) || [])[1] || null,
                           fill: w.getComputedStyle(b.querySelector("img")).maskImage.includes("-fill.svg"),
                           chevron: after.content != "none" && after.width != "auto", tile: Math.round(b.getBoundingClientRect().width),
-                          z: cs.zIndex,
-                          other: { bg: pct(ob), hover: pct(hov), fill: w.getComputedStyle(other.querySelector("img")).maskImage.includes("-fill.svg"), shadow: os, hoverShadow: hs, img: oi, hoverImg: hi } };
+                          z: cs.zIndex, clip: cs.backgroundClip,
+                          other: { bg: pct(ob), hover: pct(hov), fill: w.getComputedStyle(other.querySelector("img")).maskImage.includes("-fill.svg"), shadow: os, hoverShadow: hs, img: oi, hoverImg: hi,
+                                   clip: w.getComputedStyle(other).backgroundClip, pad: ["Top", "Right", "Bottom", "Left"].map(k => w.getComputedStyle(other)["padding" + k]) } };
           }
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           await toMail();
@@ -34593,17 +35389,23 @@ Neu
         # (inaktive Kacheln H8, Maintainer 6.12.2026: Fläche leer, weiche Röhre nach innen 3 px und 5 px, Lichtkante oben, Kontaktschatten)
         # (Glas und Kontaktschatten wie die Kapseln, Maintainer 12. und 13.12.2026: hell Verlauf Weiß bis 30 %, unten Schwarz
         # 4,5 %, Kante 0 0,5 px 0 0,5 px; dunkel Weiß 6 % oben, unten Schwarz 10 %, Lichtkante Weiß 12 %; beim Überfahren gleich)
-        glas = lambda o: o["img"].count("linear-gradient") == 1 and o["img"] == o["hoverImg"] and (
-            ("rgba(0, 0, 0, 0.1) 100%" in o["img"] or "rgba(0, 0, 0, 0.1))" in o["img"]) and "rgba(255, 255, 255, 0.12) 0px 1px 0px 0px inset" in o["shadow"]
-            if dark else "0.045" in o["img"] and "rgba(0, 0, 0, 0.1) 0px 0.5px 0px 0.5px" in o["shadow"] and "rgba(0, 0, 0, 0.07) 0px 1px 1px 0px" in o["shadow"])
-        roehre = lambda sh: all(t in sh for t in ("0px 0px 3px 0px inset", "0px 0px 5px 0px inset", "0px 1px 0px 0px inset")) and "0px 1px 1" in sh.replace("0px 1px 2px", "0px 1px 1")
+        # (passive Kacheln aus getöntem Glas, Board …Sx_iA, Maintainer 18.12.2026 zu Fassung 31: „ja perfekt“; löst H8 ab):
+        # vier Ebenen – Lichtkante innen oben (hell Weiß, dunkel Weiß 12 %), Glas, Grund der Kachelspalte, darunter der
+        # Verlauf in der Spacefarbe als Glasdicke; die oberen drei im Inhaltsfeld (oben 1, seitlich 1,25, unten 2 px
+        # eingerückt), die Dicke auf der ganzen Form
+        glas = lambda o: o["img"].count("linear-gradient") == 4 and o["img"] == o["hoverImg"] and o["clip"] == "content-box, content-box, content-box, border-box" and o["pad"] == ["1px", "1.25px", "2px", "1.25px"] and (
+            ("rgba(0, 0, 0, 0.1) 100%" in o["img"] or "rgba(0, 0, 0, 0.1))" in o["img"]) and "rgba(255, 255, 255, 0.12) 1px" in o["img"]
+            if dark else "0.045" in o["img"] and "rgb(255, 255, 255) 1px" in o["img"] and "rgba(0, 0, 0, 0.1) 0px 0.5px 0px 0.5px" in o["shadow"] and "rgba(0, 0, 0, 0.07) 0px 1px 1px 0px" in o["shadow"])
+        # (ohne Röhre: kein inneres Glimmen, alle Innenschatten leer; Kontaktschatten außen bleibt)
+        ohne_roehre = lambda sh: sh.count("inset") == 4 and all(t.startswith("rgba(0, 0, 0, 0) 0px 0px 0px 0px inset") for t in [x.strip() for x in re.split(r",(?![^(]*\))", sh)] if "inset" in t) and "0px 1px 1" in sh.replace("0px 1px 2px", "0px 1px 1")
         ok = all(v["bg"] == (42 if dark else 54) and v["grad"] == 2 and "2px 4px" in v["shadow"] and "inset" in v["shadow"] and "6px 0px 12px -4px" not in v["shadow"]
+                 and "0px -1px 0px 1px inset" in v["shadow"] and v["clip"] == "border-box"
                  and v["icon"] == icons[k] and v["fill"] and not v["chevron"] and v["tile"] == 48 and v["z"] == "1"
                  and v["other"]["bg"] == v["other"]["hover"] == 0 and not v["other"]["fill"]
-                 and roehre(v["other"]["shadow"]) and glas(v["other"])
+                 and ohne_roehre(v["other"]["shadow"]) and glas(v["other"])
                  and v["other"]["hoverShadow"] == v["other"]["shadow"] for k, v in res.items())
         return ok, f"{res}"
-    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante und kurzem Schatten, ohne Hof und Chevron, inaktive Kacheln H8 leer mit Röhre nach innen und Glas, leise plastisch (Lichtkante, Kontaktschatten wie die Kapseln), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
+    check("Bereichsleiste: aktiver Bereich mit gefülltem Symbol (Adressbuch als Person im Kreis), Kachel d2h mit Kante (unten 2 px) und kurzem Schatten, ohne Hof und Chevron, passive Kacheln aus getöntem Glas (Farbe aus der Glasdicke, ohne Röhre), leise plastisch (Lichtkante, Kontaktschatten wie die Kapseln), aktive Kachel über den Nachbarn; Überfahren ändert nichts", spaces_current_fill, results)
 
     def fifth_space_web_bar():
         # fünfter Bereich als Webseite: Zurück/Vor und Adresse stehen oben in der Toolbar-Zeile wie beim Chat, die Seite
@@ -35180,6 +35982,7 @@ Neu
           hdr.folder.markMessagesFlagged([hdr], true);
           MailUtils.openMessageInNewWindow(hdr);
           const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          mw.resizeTo(1000, 760); await until(() => mw.outerWidth == 1000 || mw.innerWidth == 1000, 3000); await ruhig(600); // eigene Breite, nicht die der Prüfung davor
           const out = {};
           try {
             await until(() => mw.document.title.includes("Treffen"), 6000); await ruhig(1500);
@@ -35207,6 +36010,42 @@ Neu
         return ok, f"{res}"
     check("Nachrichtenfenster: Knöpfe wie im Vorbild (Archivieren, Löschen, Werbung | Antworten, Allen antworten, Weiterleiten | Mehr, Stern); "
           "markiert kein zweiter Stern unter der Uhrzeit", message_window_order, results)
+
+    def message_window_narrow():
+        # Lesefenster schmal (Board S9vTg): bei 495 und 520 px bleibt jedes sichtbare Kapselstück so breit wie bei
+        # 1000 px (kein Schrumpfen auf Halbpixel), was nicht passt, weicht ganz ins „»“ aus; Stöße ohne Lücke
+        res = m.js(MESSAGE_JS + r"""
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          const hdr = a3.gDBView.hdrForFirstSelectedMessage;
+          MailUtils.openMessageInNewWindow(hdr);
+          const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          const out = {};
+          try {
+            await until(() => mw.document.title.length > 0, 6000);
+            const md = await until(() => { const x = mw.document.getElementById("messageBrowser")?.contentDocument; return x?.documentElement.hasAttribute("mc-standalone") ? x : null; }, 8000);
+            const bar = md.getElementById("header-view-toolbar");
+            const messen = () => [...bar.children].filter(e => e.getBoundingClientRect().width > 0 && !e.hidden && e.id != "mcHdrOverflowButton")
+              .map(e => { const b = e.getBoundingClientRect(); return [e.id, Math.round(b.width * 10) / 10, Math.round(b.left * 10) / 10]; });
+            for (const W of [1000, 520, 495]) {
+              mw.resizeTo(W, 760); await until(() => mw.outerWidth == W || mw.innerWidth == W, 3000); await ruhig(1200);
+              out[W] = { teile: messen(), ueberlauf: !!md.getElementById("mcHdrOverflowButton")?.getBoundingClientRect().width };
+            }
+          } finally { mw.close(); }
+          await ruhig(300);
+          return out;""")
+        if res.get("mail") is False:
+            return False, "Testmail fehlt"
+        breit = {n: w for n, w, _ in (res.get("1000") or {}).get("teile", [])}
+        bad = []
+        for W in ("520", "495"):
+            for n, w, _ in (res.get(W) or {}).get("teile", []):
+                if n in breit and abs(w - breit[n]) > 0.05:
+                    bad.append((W, n, w, breit[n]))
+        # Kapselstücke ohne Halbpixel-Breite
+        halb = [(W, n, w) for W in ("520", "495") for n, w, _ in (res.get(W) or {}).get("teile", []) if abs(w - round(w)) > 0.05]
+        return not bad and not halb and bool(breit), f"geschrumpft: {bad}, Halbpixel: {halb} {res}"
+    check("Nachrichtenfenster: schmal (520, 495 px) schrumpfen die Kapselstücke nicht, Überzähliges weicht ins „»“ aus",
+          message_window_narrow, results)
 
     def message_window_light_line():
         # Fenster einer geöffneten Mail wie im Vorbild (Board Nwzeo, Soll des Designers 2.12.2026): am Mac kein
@@ -35327,6 +36166,7 @@ Neu
           const hdr = a3.gDBView.hdrForFirstSelectedMessage;
           MailUtils.openMessageInNewWindow(hdr);
           const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          mw.resizeTo(1000, 760); await until(() => mw.outerWidth == 1000 || mw.innerWidth == 1000, 3000); await ruhig(600); // eigene Breite, nicht die der Prüfung davor
           try {
             const md = await until(() => { const x = mw.document.getElementById("messageBrowser")?.contentDocument; return x?.documentElement.hasAttribute("mc-standalone") && x.defaultView?.gMessage ? x : null; }, 8000);
             await ruhig(1200);
@@ -38002,6 +38842,8 @@ Neu
         bg: px(tr.left - 10, oy), obg: px(orr.left - 10, oy), ringL: px(tr.left - 3, cy), ringT: px(tr.left + tr.width / 2, tr.top - 2),
         faceL: px(tr.left + 6, cy), faceR: px(tr.right - 9, cy), faceT: px(tr.left + 6, tr.top + 5), faceB: px(tr.left + 6, tr.bottom - 5), edgeL: px(tr.left, cy), edgeR: px(tr.right - 1, cy), gap: px(tr.left - 1, cy),
         halo: px(tr.right + 10, cy), idle: px(orr.left + 6, oy),
+        // (aktive Kachel unten 2 px Rand, Board …Sx_iA): Mitte der Kachel, die beiden letzten Zeilen und die vierte von unten
+        edgeB1: px(tr.left + tr.width / 2 - 6, tr.bottom - 0.5), edgeB2: px(tr.left + tr.width / 2 - 6, tr.bottom - 1.5), faceB4: px(tr.left + tr.width / 2 - 6, tr.bottom - 3.5),
         // inaktive Kachel leise plastisch (Variante A, 23.11.2026): Kontaktschatten in der ersten Bildzeile unter der Kachel,
         // drei Zeilen tiefer der Grund. Die Zeile, in der der Schatten liegt, ist die mit der Mitte bis 1 px unter der
         // Unterkante (Math.round). Vorher Math.ceil: bei Unterkanten mit Rest knapp über ganz (891.0000153 bei jeder dritten
@@ -38009,7 +38851,12 @@ Neu
         // (CI Linux 2.12.2026 Lauf 46886027329 „schatten: 4.0“, obwohl der Schatten gezeichnet war)
         idleBelow: px(orr.left + orr.width / 2, Math.round(orr.bottom)), idleGap: px(orr.left + orr.width / 2, Math.round(orr.bottom) + 3),
         // aktive Kachel über den Nachbarn, damit ihr Hof oben und unten gleich auf deren Ränder fällt
-        z: getComputedStyle(tile).zIndex };"""
+        z: getComputedStyle(tile).zIndex,
+        // (Fassung 29, Maintainer 18.12.2026: Glanz hell bzw. Saum dunkel innen am rechten Rand): Spalte 2 px innen
+        // neben der Kante und 9 px innen als Fläche, Zeile für Zeile über die ganze Kachelhöhe
+        rand: (() => { const a = []; for (let yy = Math.ceil(tr.top); yy < Math.floor(tr.bottom); yy++) a.push([px(tr.right - 2, yy), px(tr.right - 9, yy), px(tr.right - 1, yy)]); return a; })(),
+        randTop: Math.ceil(tr.top), randBottom: Math.floor(tr.bottom), randMitte: Math.floor(cy),
+        glow: bar.hasAttribute("mc-glow") };"""
 
     # mit HALO_SHOTS: Ausschnitt der Leiste mit der aktiven Kachel (Faktor 2) für Vorher-/Nachher-Bilder des Designers
     tile_shot = r"""
@@ -38101,7 +38948,15 @@ Neu
             # Spacefarbe (gemessen oben ~46 %, unten ~65 %); dunkel oben heller, unten dunkler (Deckkraft oben über unten)
             if (a["faceB"] - a["faceT"] if not dark else a["faceT"] - a["faceB"]) < 0.08:
                 bad.append(f"{k}-Verlauf")
-            # (inaktive Kacheln H8, Maintainer 6.12.2026: leere Fläche, die Röhre nur am Rand; vorher 8 %)
+            # (aktive Kachel unten 2 px Rand in der unteren Randfarbe, der Rundung folgend, Board …Sx_iA, Maintainer 18.12.2026
+            # zu Fassung 31: „ja perfekt“): beide unteren Zeilen deutlich anders als die Fläche zwei Zeilen darüber und
+            # die vorletzte näher an der letzten als an der Fläche (hell dunkler als die Fläche; dunkel liegt auf der letzten
+            # Zeile zusätzlich der weiche Saum, darum ist sie dort etwas heller)
+            a["randUnten2"] = [round(dist(r["edgeB1"], r["faceB4"]), 1), round(dist(r["edgeB2"], r["faceB4"]), 1), round(dist(r["edgeB1"], r["edgeB2"]), 1)]
+            if not (min(a["randUnten2"][:2]) >= 12 and a["randUnten2"][2] < a["randUnten2"][1]
+                    and (dark or lum(r["edgeB2"]) < lum(r["faceB4"]) - 10)):
+                bad.append(f"{k}-unten nicht 2 px Rand")
+            # (passive Kacheln aus getöntem Glas seit 19.12.2026, vorher H8, Maintainer 6.12.2026: leere Fläche; vorher 8 %)
             if abs(a["idle"]) > 0.03:
                 bad.append(f"{k}-inaktiv")
             # inaktive Kacheln leise plastisch („ja variante a passt“, Maintainer 23.11.2026): unter der Kachel ein Kontaktschatten
@@ -38130,14 +38985,39 @@ Neu
                 bad.append(f"{k}-Hof rundum")
             if k.startswith("float-") and r.get("float") is not True:
                 bad.append(f"{k}-nicht schwebend")
+            # Fassung 29 (Maintainer 18.12.2026: „ja fassung 29 mit den beschlossenen änderungen für dunkel/hell an su-M
+            # geben“, Prüfpunkt 4): hell am rechten Innenrand in der Mitte deutlich heller als die Fläche daneben; hell und
+            # dunkel der Innenrand 15 px über dem unteren Ende höchstens 10 % dunkler als in der Mitte; Licht oben und unten
+            # gleich lang (±2 px; gezählt die Zeilen, in denen der Innenrand mindestens halb so viel heller ist als die
+            # Fläche wie in der Mitte)
+            rand, t0 = r.get("rand") or [], r.get("randTop", 0)
+            if rand and r.get("glow"):
+                # (nur Zeilen, in denen die Kante selbst schon in der Kachelform liegt; in den Ecken außerhalb der Rundung
+                # stünde sonst der helle Grund der Leiste als „Licht“)
+                hub = [lum(z[0]) - lum(z[1]) if dist(z[2], r["bg"]) >= 20 else 0 for z in rand]
+                mi = r["randMitte"] - t0
+                lm, lu = lum(rand[mi][0]), lum(rand[r["randBottom"] - 15 - t0][0])
+                a["randMitte"], a["randUnten"], a["randHub"] = round(lm, 1), round(lu, 1), round(hub[mi], 1)
+                if not dark and hub[mi] < 15:
+                    bad.append(f"{k}-ohne Glanz innen rechts")
+                if lu < 0.9 * lm:
+                    bad.append(f"{k}-Innenrand unten zu früh aus")
+                if hub[mi] > 3:
+                    ok_ = [j for j, h in enumerate(hub) if h >= hub[mi] / 2]
+                    oben, unten = ok_[0], len(hub) - 1 - ok_[-1]
+                    a["randOben"], a["randUntenRest"] = oben, unten
+                    if abs(oben - unten) > 2:
+                        bad.append(f"{k}-Innenrand oben und unten ungleich lang")
+                else:
+                    bad.append(f"{k}-ohne Licht innen rechts")
         for tile in tiles:
             e, f = werte.get(tile), werte.get(f"float-{tile}")
             if e and f and any(abs(e[n] - f[n]) > 0.04 for n in ("faceL", "faceR", "faceT", "faceB", "idle")):
                 bad.append(f"{tile}-schwebend anders")
         return not bad, f"abweichend: {bad} dunkel={dark} {werte}"
     check("Seitenleiste: aktive Kachel d2h am Bild – Fläche 54 % (dunkel 42 bis 49 %) mit Verlauf von oben nach unten, Kante rechts kräftiger (hell "
-          "Rand dunkler als die Fläche), rechts der Schein der Lichtschiene, ohne eigenen Hof, über den Nachbarn, inaktive "
-          "Kacheln H8 ohne Fläche mit Kontaktschatten, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
+          "Rand dunkler als die Fläche, unten 2 px), rechts der Schein der Lichtschiene, ohne eigenen Hof, über den Nachbarn, passive "
+          "Kacheln aus getöntem Glas ohne Fläche mit Kontaktschatten, alle Spaces, eingeblendet und schwebend gleich", sidebar_tile_d2h, results)
 
     def sidebar_glow_switch_line():
         # Schalter für den Lichtschein aus (Maintainer 14.11.2026: „wenn wir via settings den lichtkegel deaktivieren muss natürlich
@@ -38255,10 +39135,14 @@ Neu
       const ci = all.indexOf(tile);
       // inaktive Kacheln, die nicht neben der aktiven liegen (deren Hof fällt sonst auf den Rand)
       const idle = all.filter((e, i) => Math.abs(i - ci) > 1).map(e => { const r = e.getBoundingClientRect(), m = r.top + r.height / 2;
-        return { id: e.id, c: hex(e), rim: px(r.left + 1, m), inn: px(r.left + 8, m), mid: px(r.left + 8, r.top + 8), out: px(r.left - 2, m),
+        // (getöntes Glas, Board …Sx_iA: der Farbrand seitlich 1,25 px, darum die erste Spalte der Kachel; oben die erste Zeile,
+        // unten die beiden letzten, darüber das Glas)
+        return { id: e.id, c: hex(e), rim: px(r.left + 0.5, m), inn: px(r.left + 8, m), mid: px(r.left + 8, r.top + 8), out: px(r.left - 2, m),
+          rimB1: px(r.left + r.width / 2, r.bottom - 0.5), rimB2: px(r.left + r.width / 2, r.bottom - 1.5), glasB: px(r.left + r.width / 2, r.bottom - 3.5),
+          rimB2L: px(r.left + 0.5, r.bottom - 12), glasT: px(r.left + r.width / 2, r.top + 2.5),
           bg: px(r.left - 10, m), top: px(r.left + r.width / 2, r.top + 0.5), above: px(r.left + r.width / 2, r.top - 3),
           // (Glas, 13.12.2026: Rand oben so farbig wie seitlich, Plastik Element für Element, Lichtmenge und Symbol)
-          rimTop: px(r.left + r.width / 2, r.top + 1), top2: px(r.left + r.width / 2, r.top + 3),
+          rimTop: px(r.left + r.width / 2, r.top + 0.5), top2: px(r.left + r.width / 2, r.top + 3),
           below: px(r.left + r.width / 2, Math.round(r.bottom)), gap: px(r.left + r.width / 2, Math.round(r.bottom) + 3),
           row: rowAt(r, r.top + 8), icon: farbe(getComputedStyle(e).color) }; });
       // (die neutrale Kante, grauer Schatten wie mit Schalter aus, ist kein farbiges Licht und zählt für (c) nicht)
@@ -38461,11 +39345,13 @@ Neu
                     d_aus = de(r["line"][3 * t["y"]:3 * t["y"] + 3], ref_["line"][3 * t["y"]:3 * t["y"] + 3])
                     if d_aus >= 1.5:
                         bad.append(f"{k}/{t['id']}: Linie neben der passiven Kachel nicht neutral ({round(d_aus, 2)} gegen Schalter aus)")
-            # H8: innen leer, Rand in der Spacefarbe, außen kein farbiges Licht (Farbanteil zur Spacefarbe; der neutrale
+            # Passive Kacheln aus getöntem Glas (Board …Sx_iA, Maintainer 18.12.2026 zu Fassung 31: „ja perfekt“; löst H8 ab):
+            # innen leer, Rand in der Spacefarbe, außen kein farbiges Licht (Farbanteil zur Spacefarbe; der neutrale
             # Kontaktschatten der Kachel, unter Linux/Windows 252 statt 254, ist kein farbiges Licht)
             # Glas (Maintainer 13.12.2026): die Fläche trägt einen neutralen Verlauf (dunkel oben sichtbar heller), leer heißt
-            # darum ohne Färbung (Buntheit OKLab a/b zum Grund unter 1, Helligkeit zählt nicht); der Rand oben so farbig wie
-            # seitlich (Farbanteil zur Spacefarbe oben mindestens 80 % von seitlich)
+            # darum ohne Färbung (Buntheit OKLab a/b zum Grund unter 1, Helligkeit zählt nicht). Farbe aus der Glasdicke:
+            # der Rand oben 1 px und blasser als unten, unten 2 px (beide unteren Zeilen deutlich farbig, die dritte Zeile
+            # schon Glas ohne Färbung), oben die zweite Zeile schon Glas
             for t in r.get("idle", []):
                 leer = (de(t["inn"], t["bg"]), de(t["mid"], t["bg"]))
                 bunt = max(100 * math.dist(lab(t[n])[1:], lab(t["bg"])[1:]) for n in ("inn", "mid"))
@@ -38476,8 +39362,16 @@ Neu
                                                                  round(to_ / ts, 2) if ts else None))
                 if bunt >= 1:
                     bad.append(f"{k}/{t['id']}: Fläche nicht leer ({round(max(leer), 2)}, bunt {round(bunt, 2)})")
-                if ts > 1 and to_ < 0.8 * ts:
-                    bad.append(f"{k}/{t['id']}: Rand oben blasser als seitlich ({round(to_, 1)} gegen {round(ts, 1)})")
+                # (Farbabstand zum Grund, nicht nur der Farbanteil: die graue Einstellungs-Kachel hat keinen)
+                to_, b1, b2 = de(t["rimTop"], t["bg"]), de(t["rimB1"], t["bg"]), de(t["rimB2"], t["bg"])
+                bunt_glas = max(100 * math.dist(lab(t[n])[1:], lab(t["bg"])[1:]) for n in ("glasB", "glasT"))
+                werte.setdefault("dicke", {}).setdefault(t["id"] + ("-niedrig" if k.endswith("-niedrig") else ""), (round(to_, 1), round(b1, 1), round(b2, 1), round(bunt_glas, 2)))
+                if not to_ < 0.8 * min(b1, b2):
+                    bad.append(f"{k}/{t['id']}: Farbrand oben nicht schwächer als unten ({round(to_, 1)} gegen {round(b1, 1)}/{round(b2, 1)})")
+                if not (to_ >= 2 and min(b1, b2) >= 0.6 * max(b1, b2) and min(b1, b2) >= 4):
+                    bad.append(f"{k}/{t['id']}: Farbrand nicht oben 1 und unten 2 px ({round(to_, 1)}; {round(b1, 1)}/{round(b2, 1)})")
+                if bunt_glas >= 1:
+                    bad.append(f"{k}/{t['id']}: Glas unten bzw. oben schon gefärbt (bunt {round(bunt_glas, 2)})")
                 if not (rand >= 3 and math.dist(t["rim"], t["c"]) < math.dist(t["bg"], t["c"])):
                     bad.append(f"{k}/{t['id']}: Rand nicht in der Spacefarbe ({round(rand, 1)})")
                 if aussen >= 2.5 or tint(t["out"], t["bg"], t["c"]) > 0.3:
@@ -38521,8 +39415,9 @@ Neu
     check("Seitenleiste: Lichtschiene B6 und Kegel – gleiche Lichtmenge je Kachel und Farbe (±5 %, zwei Fensterhöhen), Spitze auf "
           "Höhe der Kachel, nicht weiter als 12 px in der Seitenleiste, Farbe nur neben der aktiven Kachel (neben den passiven neutral "
           "wie Schalter aus), voll auf der ganzen Kachelhöhe und 26 px daneben weg, Schein zur Kachel hin ausklingend, schwebend wie "
-          "eingeblendet, aktive Kachel ohne Hof, Schalter aus nur Tonunterschied an der Kachelspalte; inaktive "
-          "Kacheln H8 innen leer (Glas ohne Färbung), Rand in der Spacefarbe, oben so farbig wie seitlich, außen ohne farbiges Licht", sidebar_b6, results)
+          "eingeblendet, aktive Kachel ohne Hof, Schalter aus nur Tonunterschied an der Kachelspalte; passive "
+          "Kacheln aus getöntem Glas innen leer (Glas ohne Färbung), Rand in der Spacefarbe aus der Glasdicke (oben 1 px und "
+          "blasser, unten 2 px), außen ohne farbiges Licht", sidebar_b6, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

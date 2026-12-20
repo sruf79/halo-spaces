@@ -105,10 +105,18 @@ function hookMultiweekScroll(mv, win, B) {
   // Höhe einer Woche aus dem Platz, den die Ansicht hat (nicht aus ihrem
   // Inhalt – das Raster ist mit den Puffer-Wochen höher als sichtbar);
   // gemessen bei Größenänderung, nicht bei jeder Bewegung
+  // Verborgen (Kalender-Tab hinten, Neuaufbau im Verborgenen) hat die Ansicht keinen Platz: dann die zuletzt
+  // gemessene Höhe behalten – sonst stand beim Öffnen aus der Mail bis zur nächsten Messung das ganze geladene Raster
+  // in 20 px hohen Zeilen
+  let goodRow = 0;
   const measure = () => {
     const headH = mv.querySelector("calendar-day-label")?.getBoundingClientRect().height || 0;
     const weeks = mv.weeksInView || 4;
-    rowCache = Math.max(20, (mv.clientHeight - headH) / weeks);
+    const h = (mv.clientHeight - headH) / weeks;
+    rowCache = h < 20 && goodRow ? goodRow : Math.max(20, h);
+    if (h >= 20) {
+      goodRow = rowCache;
+    }
     mv.style.setProperty("--mc-mw-row", `${rowCache.toFixed(2)}px`);
     return rowCache;
   };
@@ -206,6 +214,9 @@ function hookMultiweekScroll(mv, win, B) {
     const use = active() && !!mv.mStartDate;
     boxes = [...t.querySelectorAll("calendar-month-day-box")];
     for (const box of boxes) {
+      box.removeAttribute("mc-mw-band");
+    }
+    for (const box of boxes) {
       const row = box.closest("tr");
       const d = use && row && !row.hasAttribute("hidden") ? box.date : null;
       box.__mcKey = d ? monthKey(d.year, d.month) : NaN;
@@ -219,6 +230,16 @@ function hookMultiweekScroll(mv, win, B) {
         label.style.gridRow = box.style.gridRow;
         label.style.gridColumnStart = Math.max(1, cells.indexOf(box.parentNode) + 1);
         t.append(label);
+        // der Name liegt auf dem unteren Rand der Woche davor: deren Tage ab
+        // der Spalte des 1. halten unten das Band frei (spaces.css), sonst
+        // überdeckt er bei vollen Tagen die letzten Termine
+        const prev = row.previousElementSibling;
+        if (prev && !prev.hasAttribute("hidden")) {
+          const above = [...prev.cells].filter(c => !c.hidden && !c.firstElementChild?.hidden);
+          for (const cell of above.slice(Math.max(0, cells.indexOf(box.parentNode)))) {
+            cell.querySelector("calendar-month-day-box")?.setAttribute("mc-mw-band", "");
+          }
+        }
       }
     }
     if (use) {
@@ -728,8 +749,9 @@ function hookMultiweekScroll(mv, win, B) {
       for (const el of t.querySelectorAll(".mc-mw-monthlabel")) {
         el.remove();
       }
-      for (const box of t.querySelectorAll("calendar-month-day-box[mc-other]")) {
+      for (const box of t.querySelectorAll("calendar-month-day-box:is([mc-other], [mc-mw-band])")) {
         box.removeAttribute("mc-other");
+        box.removeAttribute("mc-mw-band");
       }
       t.style.removeProperty("transform");
       for (const label of t.querySelectorAll("calendar-day-label")) {
@@ -938,6 +960,36 @@ function hookMultiweekBuffer(mv, restorers) {
       }
     }, () => {});
   };
+  // Erstes Bild fertig (Board „Month: erstes Bild beim Öffnen und Blättern unfertig“): deckt der Vorrat den neuen
+  // Bereich nicht für jeden gezeigten Kalender (erstes Öffnen nach dem Start, Kalender gerade geändert), kämen die
+  // Termine in Schüben – gemessen beim ersten Öffnen: erstes Bild mit 9 von 24 Terminen eines Kalenders, der zweite
+  // Kalender ein Bild später. Dann bleibt die Ansicht unsichtbar, bis Thunderbird alle Kalender abgefragt hat (ready),
+  // höchstens HOLD_MS. Nicht unter dem Standbild beim Scrollen (das zeigt ohnehin das alte Bild)
+  const HOLD_MS = 500;
+  const hold = view => {
+    if (!view.__mcVisible || !view.isVisible?.() || view.itemType != EVENTS || !view.startDate || !view.endDate
+      || view.querySelector(".mc-mw-mask")) {
+      return;
+    }
+    const lo = view.startDate.nativeTime, hi = view.endDate.nativeTime;
+    if (cal.manager.getCalendars().every(c => !shown(c) || covers(store.get(c.id), lo, hi))) {
+      return;
+    }
+    const token = {};
+    view.__mcHold = token;
+    view.setAttribute("mc-mw-wait", "");
+    const done = () => {
+      if (view.__mcHold != token) {
+        return;
+      }
+      win.clearTimeout(cap);
+      view.__mcHold = null;
+      view.removeAttribute("mc-mw-wait");
+      view.__mcHolds = (view.__mcHolds || 0) + 1;
+    };
+    const cap = win.setTimeout(done, HOLD_MS);
+    Promise.resolve(view.ready).then(done, done);
+  };
   proto.relayout = function (...args) {
     dropStale(this);
     const r = orig.relayout.apply(this, args);
@@ -957,6 +1009,7 @@ function hookMultiweekBuffer(mv, restorers) {
     const run = () => {
       try {
         prefill(this);
+        hold(this);
       } catch (e) {
         log("multiweek prefill error", String(e).slice(0, 120));
       }
@@ -1271,9 +1324,10 @@ function hookMultiweekBuffer(mv, restorers) {
     }
     win.clearTimeout(busyLoad);
     store.clear();
-    for (const name of ["__mcPreload", "__mcScrollBusy", "__mcPre", "__mcSeen", "__mcPreloads", "__mcPrefills"]) {
+    for (const name of ["__mcPreload", "__mcScrollBusy", "__mcPre", "__mcSeen", "__mcPreloads", "__mcPrefills", "__mcHold", "__mcHolds"]) {
       delete mv[name];
     }
+    mv.removeAttribute("mc-mw-wait");
     for (const [name, own, fn] of saved) {
       if (own) {
         proto[name] = fn;
@@ -3393,15 +3447,150 @@ function splitSeries(parent, rid) {
 // 0 Abbrechen, 1 nur dieses, 2 dieses und alle zukünftigen, 3 alle
 function askOccurrenceFollowing(win, item, action) {
   const rv = { value: 0, items: [item], action, mcFollowing: true };
-  const show = w => {
-    try {
-      if (w.arguments?.[0]?.mcFollowing) {
-        w.document.getElementById("accept-allfollowing-button")?.removeAttribute("hidden");
-      }
-    } catch (e) {
-      log("occurrence following button error", e);
-    }
+  openOccurrencePrompt(win, rv);
+  return rv.value;
+}
+
+// Rückfrage bei Serien wie das Hinweisfenster von Apple Kalender: als Kachel im
+// Fenster (gDialogBox, wie die übrigen Rückfragen) statt als eigenes Fenster mit
+// Titelzeile und Fensterknöpfen; fette Überschrift, ein Satz, darunter die Wahlen
+// als gleich breite Kapseln übereinander und zuletzt „Cancel“. Wo „… und alle
+// zukünftigen“ angeboten wird, entfällt „Alle Vorkommen“ (die ganze Serie löscht
+// bzw. ändert man über das erste Vorkommen). Gestaltung: spaces.css „Rückfrage
+// wiederholter Termin“. Thunderbirds Antworten bleiben: 0 Abbrechen (Escape),
+// 1 nur dieses (Standardknopf, Eingabetaste), 2 dieses und alle zukünftigen, 3 alle
+const OCCURRENCE_PROMPT_URL = "chrome://calendar/content/calendar-occurrence-prompt.xhtml";
+
+function occurrencePromptTexts(action, type, following) {
+  const del = action == "delete";
+  if (type == "event") {
+    return {
+      title: del ? "You’re deleting an event." : "You’re changing a repeating event.",
+      text: del
+        ? (following ? "Do you want to delete this and all future occurrences of this event, or only the selected occurrence?"
+          : "Do you want to delete all occurrences of this event, or only the selected occurrence?")
+        : (following ? "Do you want to change only this occurrence of the event, or this and all future occurrences?"
+          : "Do you want to change only this occurrence of the event, or all occurrences?"),
+      one: del ? "Delete Only This Event" : "Change Only This Event",
+      future: del ? "Delete All Future Events" : "Change All Future Events",
+      all: del ? "Delete All Occurrences" : "Change All Occurrences",
+    };
+  }
+  return {
+    title: del ? "You’re deleting a task." : "You’re changing a repeating task.",
+    text: del ? "Do you want to delete all occurrences of this task, or only the selected occurrence?"
+      : "Do you want to change only this occurrence of the task, or all occurrences?",
+    one: del ? "Delete Only This Task" : "Change Only This Task",
+    future: del ? "Delete All Future Tasks" : "Change All Future Tasks",
+    all: del ? "Delete All Occurrences" : "Change All Occurrences",
   };
+}
+
+// Inhalt der geladenen Rückfrage umbauen (nach Thunderbirds onLoad); Knopftexte
+// als eigene Zeile im Knopf, damit Thunderbirds Übersetzung sie nicht zurücksetzt
+function setupOccurrencePrompt(pw) {
+  const doc = pw.document, root = doc.documentElement;
+  const rv = pw.arguments?.[0];
+  const box = doc.getElementById("accept-buttons-box"), dlg = doc.querySelector("dialog");
+  if (!rv || !box || !dlg || root.hasAttribute("mc-alert")) {
+    return;
+  }
+  const action = rv.action || "edit";
+  const items = rv.items || [];
+  const types = new Set(items.map(i => (i.isEvent?.() ? "event" : "task")));
+  const type = types.size == 1 ? [...types][0] : "mixed";
+  const following = doc.getElementById("accept-allfollowing-button");
+  const parent = doc.getElementById("accept-parent-button");
+  const one = doc.getElementById("accept-occurrence-button");
+  if (rv.mcFollowing) {
+    following?.removeAttribute("hidden");
+  }
+  const withFuture = !!following && !following.hidden;
+  if (withFuture) {
+    parent?.setAttribute("hidden", "true");
+  }
+  // eigene Texte nur für ein einzelnes Vorkommen beim Löschen und Ändern; Kopieren,
+  // Ausschneiden und mehrere Termine behalten Thunderbirds Texte im neuen Aufbau
+  const own = items.length == 1 && type != "mixed" && (action == "delete" || action == "edit")
+    ? occurrencePromptTexts(action, type, withFuture) : null;
+  const X = "http://www.w3.org/1999/xhtml";
+  const head = doc.createElementNS(X, "div");
+  head.className = "mc-alert-head";
+  const title = doc.createElementNS(X, "div");
+  title.className = "mc-alert-title";
+  title.textContent = own ? tr(own.title) : doc.title;
+  head.append(title);
+  if (own) {
+    const text = doc.createElementNS(X, "div");
+    text.className = "mc-alert-text";
+    text.textContent = tr(own.text);
+    head.append(text);
+  }
+  box.before(head);
+  const label = (b, text) => {
+    const inner = b?.querySelector(".button-box");
+    if (!inner || !text) {
+      return;
+    }
+    const span = doc.createElementNS(X, "span");
+    span.className = "mc-alert-label";
+    span.textContent = text;
+    inner.append(span);
+    b.setAttribute("mc-own-label", "");
+    b.setAttribute("aria-label", text);
+  };
+  if (own) {
+    label(one, tr(own.one));
+    label(following, tr(own.future));
+    label(parent, tr(own.all));
+  }
+  // „Cancel“ als letzte Kapsel der Reihe; Thunderbirds Knopfzeile unten rechts entfällt
+  const cancel = doc.createXULElement("button");
+  cancel.id = "mc-alert-cancel";
+  cancel.className = "occurrence-accept-buttons";
+  cancel.setAttribute("label", tr("Cancel"));
+  cancel.addEventListener("command", () => dlg.cancelDialog());
+  box.append(cancel);
+  dlg.shadowRoot?.querySelector(".dialog-button-box")?.setAttribute("hidden", "true");
+  root.setAttribute("mc-alert", own && action == "delete" ? "delete" : "");
+  // Kachel im Fenster: große Rundung und Glas (spaces.css)
+  pw.browsingContext?.embedderElement?.closest?.(".dialogBox")?.setAttribute("mc-alert", "");
+}
+
+function openOccurrencePrompt(win, rv) {
+  const top = win.browsingContext?.topChromeWindow || win;
+  const dialogBox = top.gDialogBox;
+  // Kachel im Fenster: SubDialog lädt die Rückfrage in einen Rahmen und misst sie
+  // erst, wenn mozSubdialogReady erfüllt ist – der Umbau steht dann schon
+  if (dialogBox?.open) {
+    const observer = {
+      observe(pw) {
+        try {
+          if (pw.arguments?.[0] === rv && pw.location.href == OCCURRENCE_PROMPT_URL) {
+            pw.document.mozSubdialogReady = (async () => {
+              await pw.document.l10n?.ready;
+              setupOccurrencePrompt(pw);
+            })().catch(e => log("occurrence prompt setup error", e));
+          }
+        } catch (e) {
+          log("occurrence prompt error", e);
+        }
+      },
+    };
+    Services.obs.addObserver(observer, "subdialog-loaded");
+    let done = false;
+    try {
+      dialogBox.open(OCCURRENCE_PROMPT_URL, rv).catch(e => log("occurrence prompt open error", e)).finally(() => {
+        done = true;
+      });
+      // modal wie bisher: die Aufrufer brauchen die Antwort sofort (wie Thunderbirds Prompter)
+      Services.tm.spinEventLoopUntil("halo.spaces:occurrence-prompt", () => done || top.closed);
+    } finally {
+      Services.obs.removeObserver(observer, "subdialog-loaded");
+    }
+    return rv.value;
+  }
+  // ohne Kachel (Fenster ohne gDialogBox): eigenes Fenster mit demselben Umbau
   const observer = {
     observe(w, topic) {
       // neues Fenster lädt zuerst about:blank – bis zur Rückfrage weiter horchen
@@ -3409,7 +3598,8 @@ function askOccurrenceFollowing(win, item, action) {
         const onLoad = () => {
           if (w.location.href.includes("calendar-occurrence-prompt")) {
             w.removeEventListener("load", onLoad, true);
-            show(w);
+            Promise.resolve(w.document.l10n?.ready).then(() => setupOccurrencePrompt(w))
+              .catch(e => log("occurrence prompt setup error", e));
           }
         };
         w.addEventListener("load", onLoad, true);
@@ -3418,12 +3608,46 @@ function askOccurrenceFollowing(win, item, action) {
   };
   Services.ww.registerNotification(observer);
   try {
-    win.openDialog("chrome://calendar/content/calendar-occurrence-prompt.xhtml", "PromptOccurrenceModification",
-      "centerscreen,chrome,modal,titlebar", rv);
+    win.openDialog(OCCURRENCE_PROMPT_URL, "PromptOccurrenceModification", "centerscreen,chrome,modal,titlebar", rv);
   } finally {
     Services.ww.unregisterNotification(observer);
   }
   return rv.value;
+}
+
+// Thunderbirds eigene Rückfrage (Verschieben, Kopieren, Ausschneiden, Löschen
+// mehrerer Termine …) über dieselbe Kachel; Ablauf wie promptOccurrenceModification
+// in calendar-item-editing.js
+function hookOccurrencePrompt(win, restorers) {
+  const orig = win.promptOccurrenceModification;
+  if (typeof orig != "function" || win.__mcOccurrencePrompt) {
+    return;
+  }
+  const prompt = function (aItem, aNeedsFuture, aAction) {
+    const items = Array.isArray(aItem) ? aItem : [aItem];
+    if (!aItem || !items.length || items.every(item => item == item.parentItem)) {
+      return orig.call(this, aItem, aNeedsFuture, aAction);
+    }
+    const rv = { value: 0, items, action: aAction };
+    openOccurrencePrompt(win, rv);
+    let past = [];
+    if (rv.value == 3) {
+      past = items.map(item => item.parentItem);
+    } else if (rv.value == 2) {
+      throw Components.Exception("", Cr.NS_ERROR_NOT_IMPLEMENTED);
+    } else if (rv.value == 1) {
+      past = items;
+    }
+    return [Array.isArray(aItem) ? past : past[0], false, rv.value];
+  };
+  win.promptOccurrenceModification = prompt;
+  win.__mcOccurrencePrompt = true;
+  restorers.push(() => {
+    if (win.promptOccurrenceModification === prompt) {
+      win.promptOccurrenceModification = orig;
+    }
+    delete win.__mcOccurrencePrompt;
+  });
 }
 
 function hookFollowingOccurrences(win, restorers) {

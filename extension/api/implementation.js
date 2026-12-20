@@ -5870,9 +5870,9 @@ function hookTaskInfo(win, restorers, solo = null) {
   // eigene Rückfrage („Nur dieses Vorkommen“ / „Alle Vorkommen“, dieselbe wie
   // beim Löschen und im Termin-Dialog); Rückgabe "occurrence", "series" oder null
   const askOccurrence = (item, action) => {
+    // (als Kachel im Fenster wie die übrigen Rückfragen: openOccurrencePrompt)
     const rv = { value: 0, items: [item], action };
-    win.openDialog("chrome://calendar/content/calendar-occurrence-prompt.xhtml", "PromptOccurrenceModification",
-      "centerscreen,chrome,modal,titlebar", rv);
+    openOccurrencePrompt(win, rv);
     return occurrenceScope(rv.value);
   };
   // abgebrochen: Feld bzw. Titel und Notiz wieder mit dem gespeicherten Stand
@@ -10832,7 +10832,7 @@ class CardEnhancer {
       log("dialog box error", e);
     }
     // je Fenster (nicht am gemeinsamen Enhancer, sonst wirkt der Knopf im zuletzt
-    // geöffneten Fenster): Tooltip des Seitenleisten-Knopfs und Popover „Neu“
+    // geöffneten Fenster): Tooltip des Seitenleisten-Knopfs und „+“ der Today-Pane
     let sidebarTip = null;
     let newPopup = null;
     this.hookMinWindowWidth(w);
@@ -14127,6 +14127,7 @@ class CardEnhancer {
           hookTaskCards(w, this.restorers);
           hookTaskInfo(w, this.restorers);
           hookFollowingOccurrences(w, this.restorers);
+          hookOccurrencePrompt(w, this.restorers);
           hookTaskOpen(w, this.restorers);
         } catch (e) {
           log("task filter error", e);
@@ -15811,7 +15812,7 @@ class CardEnhancer {
       (row || d.body).append(btn);
       // „+“ fest mittig am unteren Rand der Today-Pane in eigenem Streifen
       // (#mcTodayFoot): die Liste rollt darüber und läuft aus, das „+“ bewegt
-      // sich nie – fragt nach Termin oder Aufgabe (Popover nach oben)
+      // sich nie – öffnet das Schnellfenster nach oben
       const foot = d.createElementNS("http://www.w3.org/1999/xhtml", "div");
       foot.id = "mcTodayFoot";
       const plus = d.createElementNS("http://www.w3.org/1999/xhtml", "button");
@@ -16953,8 +16954,14 @@ class CardEnhancer {
     // nur das statt der ganzen Auswertung: die lief über alle Termine im
     // Kalender (Mehrwochen mit den Puffer-Wochen rund 800) und kostete rund
     // 8 ms je Bild; mit dem teureren Layout der Mehrwochen-Ansicht (5 statt
-    // 1,6 ms) ruckelte dort das Ziehen der Trennlinie
+    // 1,6 ms) ruckelte dort das Ziehen der Trennlinie.
+    // Erst alle Stücke messen, dann alle schreiben: im Wechsel rechnete jedes
+    // Messen nach dem Schreiben des vorigen Stücks das ganze Fenster neu (rund
+    // 20 Neuberechnungen je Lauf, beim Ein-/Ausblenden der Seitenleiste in
+    // jedem Bild). --mc-span-x wirkt nur als Texteinzug und verschiebt die
+    // gemessenen Kästen nicht, die Messwerte bleiben also gültig
     const indentSpans = joined => {
+      const found = [];
       for (const el of joined) {
         let dx = null;
         try {
@@ -16971,9 +16978,14 @@ class CardEnhancer {
           }
         } catch {} // gewollt: ohne Layout (verdeckte Ansicht) bleibt der letzte Einzug
         if (dx !== null) {
-          if (el.style.getPropertyValue("--mc-span-x") != `${dx}px`) {
-            el.style.setProperty("--mc-span-x", `${dx}px`);
-          }
+          found.push([el, dx]);
+        }
+      }
+      for (const [el, dx] of found) {
+        if (el.style.getPropertyValue("--mc-span-x") != `${dx}px`) {
+          el.style.setProperty("--mc-span-x", `${dx}px`);
+        }
+        if (!el.hasAttribute("data-mc-span")) {
           el.setAttribute("data-mc-span", "");
         }
       }
@@ -17007,11 +17019,9 @@ class CardEnhancer {
           continue;
         }
         root.__mcEmoji = true;
-        // pending: Lauf geplant; full: ganze Auswertung nötig (sonst nur der Einzug)
-        let pending = false;
+        // full: ganze Auswertung nötig (sonst nur der Einzug)
         let full = true;
         const run = () => {
-          pending = false;
           // Zahl der Läufe je Art (für die Prüfung)
           root.__mcSpanRuns ||= { full: 0, indent: 0 };
           root.__mcSpanRuns[full || id != "view-box" ? "full" : "indent"]++;
@@ -17023,14 +17033,6 @@ class CardEnhancer {
             }
           } else {
             indentSpans(root.querySelectorAll("calendar-month-day-box-item[data-mc-join-l]"));
-          }
-        };
-        const later = all => {
-          full ||= all;
-          if (!pending) {
-            pending = true;
-            // Zeitgeber statt requestAnimationFrame: läuft auch, wenn das Fenster verdeckt ist
-            w.setTimeout(run, 16);
           }
         };
         // neue oder geänderte Termine: gleich im Beobachter, also noch vor dem nächsten Bild. Mit dem Zeitgeber zeichnete
@@ -17060,7 +17062,10 @@ class CardEnhancer {
               full = true;
               run();
             } else {
-              later(false);
+              // nur die Breite geändert (Seitenleiste ein-/ausblenden, Trennlinie, Fenster): Einzug gleich hier im
+              // Bild – das Layout ist an dieser Stelle schon gerechnet, Messen kostet nichts. Über den Zeitgeber lief
+              // er zwischen zwei Bildern mit einer eigenen Neuberechnung des Fensters und hinkte ein Bild nach
+              run();
             }
           });
           // auch die Ansichten selbst: beim Wechsel zu Monat/Mehrwochen bekommen sie erst dann eine Größe
@@ -17302,16 +17307,17 @@ class CardEnhancer {
       ctrl.__mcQuick = true;
       const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
       let lastClick = null;
-      const onDbl = event => {
-        lastClick = { x: event.screenX, y: event.screenY, time: Date.now() };
+      let lastContext = null;
+      const clickAt = event => {
+        const at = { x: event.screenX, y: event.screenY, time: Date.now() };
         // angeklickter Tag (Monat, Ganztägig-Zeile) bzw. Tagesspalte (Woche/Tag)
         // in Bildschirmkoordinaten – das Schnellfenster erscheint daneben
         const cell = event.target?.closest?.("calendar-month-day-box, calendar-header-container, calendar-event-column");
         const r = cell?.getBoundingClientRect();
-        lastClick.cell = cell || null;
+        at.cell = cell || null;
         if (r?.width) {
           const column = cell.localName == "calendar-event-column";
-          lastClick.rect = {
+          at.rect = {
             left: r.left + w.mozInnerScreenX,
             width: r.width,
             // in der Spalte zählt nur die angeklickte Uhrzeit, nicht der ganze Tag
@@ -17319,8 +17325,24 @@ class CardEnhancer {
             height: column ? 0 : r.height,
           };
         }
+        return at;
+      };
+      const onDbl = event => {
+        lastClick = clickAt(event);
+      };
+      // Rechtsklick › „New Event“ öffnet dasselbe Schnellfenster an der Stelle
+      // des Rechtsklicks (statt Thunderbirds großem Fenster)
+      const onContext = event => {
+        lastContext = clickAt(event);
+        // angeklickte Uhrzeit gleich hier lesen (Thunderbirds eigene Auswahl ist beim Befehl teils schon wieder leer)
+        try {
+          if (lastContext.cell?.localName == "calendar-event-column") {
+            lastContext.dateTime = lastContext.cell.getMouseDateTime(event);
+          }
+        } catch {} // gewollt: ohne Uhrzeit gilt Thunderbirds Auswahl
       };
       box.addEventListener("dblclick", onDbl, true);
+      box.addEventListener("contextmenu", onContext, true);
       const orig = ctrl.createNewEvent;
       const self = this;
       ctrl.createNewEvent = function (calendar, startTime, endTime, forceAllday) {
@@ -17356,9 +17378,47 @@ class CardEnhancer {
         }
         return undefined;
       };
+      const commands = w.calendarController;
+      const origDo = commands?.doCommand;
+      if (origDo) {
+        commands.doCommand = function (command, ...rest) {
+          const at = lastContext;
+          if (command != "calendar_new_event_context_command" || !at?.cell?.isConnected || Date.now() - at.time > 5 * 60000) {
+            return origDo.call(this, command, ...rest);
+          }
+          lastContext = null;
+          try {
+            const view = w.currentView();
+            // Woche/Tag: die angeklickte Uhrzeit (auf die Viertelstunde abgerundet); Monat und
+            // Ganztägig-Zeile: der Tag, ganztägig wie beim Doppelklick
+            const timed = at.cell.localName == "calendar-event-column";
+            let start = null;
+            const picked = timed ? at.dateTime || view?.selectedDateTime : null;
+            if (picked && !picked.isDate) {
+              start = cal.dtz.dateTimeToJsDate(picked.getInTimezone(cal.dtz.defaultTimezone));
+              start.setMinutes(Math.floor(start.getMinutes() / 15) * 15, 0, 0);
+            } else {
+              const day = at.cell.date || view?.selectedDay;
+              start = day ? new Date(day.year, day.month, day.day) : null;
+            }
+            if (!start) {
+              return origDo.call(this, command, ...rest);
+            }
+            self.openQuickCreate(w, "event", null, { start, allDay: !(picked && !picked.isDate), at, calendar: w.getSelectedCalendar?.() });
+          } catch (e) {
+            log("quick context error", e);
+            return origDo.call(this, command, ...rest);
+          }
+          return undefined;
+        };
+      }
       this.restorers.push(() => {
         ctrl.createNewEvent = orig;
+        if (origDo) {
+          commands.doCommand = origDo;
+        }
         box.removeEventListener("dblclick", onDbl, true);
+        box.removeEventListener("contextmenu", onContext, true);
         delete ctrl.__mcQuick;
       });
     };
@@ -17501,52 +17561,6 @@ class CardEnhancer {
         return;
       }
       bar.__mcNewHooked = true;
-      let lastAnchor = null;
-      // Popover wie in Apple Kalender: zwei runde Symbole mit Beschriftung
-      const popup = d.createXULElement("panel");
-      popup.id = "mcNewPopup";
-      popup.setAttribute("type", "arrow");
-      popup.setAttribute("noautofocus", "true");
-      // am Bildschirmrand einschieben statt umklappen: beim Umklappen dreht
-      // Gecko auch den Versatz um (28 px), das Popover rutschte dann ganz neben
-      // das „+“ und der Pfeil zeigte daneben (maximiertes Fenster)
-      popup.setAttribute("flip", "slide");
-      const NS = "http://www.w3.org/1999/xhtml";
-      const box = d.createElementNS(NS, "div");
-      box.className = "mc-pop";
-      const ICONS = {
-        // Kalenderblatt mit Uhr
-        event: '<rect x="3.5" y="5" width="15" height="13.5" rx="2.4"/><path d="M3.5 9.2h15M7.6 3.2v3.2M14.4 3.2v3.2"/><circle cx="17.6" cy="17.6" r="4.4" fill="var(--mc-pop-icon-bg)"/><path d="M17.6 15.6v2.2l1.4 0.9"/>',
-        // Liste mit abgehaktem und offenem Punkt
-        task: '<circle cx="6" cy="7.5" r="2.4"/><path d="M4.9 7.5l0.8 0.8 1.4-1.6"/><circle cx="6" cy="16.5" r="2.4"/><path d="M11 7.5h9M11 16.5h9"/>',
-      };
-      for (const [id, label, icon, command] of [
-        ["mcNewEvent", tr("New Event"), "event", "calendar_new_event_command"],
-        ["mcNewTask", tr("New Task"), "task", "calendar_new_todo_command"],
-      ]) {
-        const btn = d.createElementNS(NS, "button");
-        btn.id = id;
-        btn.className = "mc-pop-item";
-        const circle = d.createElementNS(NS, "span");
-        circle.className = "mc-pop-icon";
-        // festes, eingebautes Symbol – per DOMParser statt innerHTML
-        const svg = new w.DOMParser().parseFromString(
-          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</svg>`,
-          "image/svg+xml"
-        ).documentElement;
-        circle.append(d.importNode(svg, true));
-        const text = d.createElementNS(NS, "span");
-        text.className = "mc-pop-label";
-        text.textContent = label;
-        btn.append(circle, text);
-        btn.addEventListener("click", () => {
-          popup.hidePopup();
-          this.openQuickCreate(w, command == "calendar_new_todo_command" ? "task" : "event", lastAnchor);
-        });
-        box.append(btn);
-      }
-      popup.append(box);
-      (d.getElementById("mainPopupSet") || d.documentElement).append(popup);
       const onClick = event => {
         const li = event.target.closest?.('li[item-id="new-event"]');
         const mode = d.getElementById("tabmail")?.currentTabInfo?.mode?.name;
@@ -17555,66 +17569,26 @@ class CardEnhancer {
         }
         event.preventDefault();
         event.stopPropagation();
-        // im Kalender gleich ein neuer Termin, in den Aufgaben gleich eine
-        // neue Aufgabe (die Auswahl gibt es über das „+“ der Today-Pane)
+        // im Kalender gleich ein neuer Termin, in den Aufgaben gleich eine neue Aufgabe
         this.openQuickCreate(w, mode == "tasks" ? "task" : "event", li);
       };
       bar.addEventListener("click", onClick, true);
-      // dasselbe Popover über einem Knopf unten (Today-Pane): nach oben, mittig
-      const above = anchor => {
-        if (popup.state == "open" || popup.state == "showing") {
-          popup.hidePopup();
-          return;
-        }
-        popup.classList.add("mc-up");
-        lastAnchor = anchor;
-        const width = 294; // Breite des Popovers samt Rand für den Schatten
-        // am Bildschirmrand schiebt Gecko es ein – Pfeil danach nachmessen
-        popup.addEventListener("popupshown", () => aimArrow(anchor), { once: true });
-        popup.openPopup(anchor, "before_start", Math.round(anchor.getBoundingClientRect().width / 2 - width / 2), 12);
+      // „+“ der Today-Pane (unten mittig): dasselbe Schnellfenster nach oben über
+      // dem Knopf, vorgewählt wie beim „+“ des Bereichs (Aufgaben: Task, sonst
+      // Event); ein zweiter Klick bei offenem Fenster schließt es
+      newPopup = {
+        above: anchor => {
+          const qp = d.getElementById("mcQuickPanel");
+          if (qp && (qp.state == "open" || qp.state == "showing")) {
+            qp.hidePopup();
+            return;
+          }
+          const mode = d.getElementById("tabmail")?.currentTabInfo?.mode?.name;
+          this.openQuickCreate(w, mode == "tasks" ? "task" : "event", anchor);
+        },
       };
-      // Pfeil über die Mitte des Knopfs – nach dem Öffnen gemessen, so stimmt
-      // er auch, wenn Gecko das Popover am Bildschirmrand verschiebt (höchstens
-      // bis 20 px vor die runden Ecken)
-      // (in Bildschirmkoordinaten: unter Windows hat der Inhalt des Popovers
-      // eigene Koordinaten, der Vergleich mit dem Knopf lag 300 px daneben)
-      const aimArrow = anchor => {
-        const a = anchor.getBoundingClientRect();
-        const b = box.getBoundingClientRect();
-        if (!a.width || !b.width) {
-          return;
-        }
-        const mid = w.mozInnerScreenX + a.left + a.width / 2;
-        const p = popup.getBoundingClientRect(), outer = popup.getOuterScreenRect();
-        const left = outer.left + (b.left - p.left), right = left + b.width;
-        const x = w.getComputedStyle(box).direction == "rtl" ? right - mid - 7 : mid - left - 7;
-        box.style.setProperty("--mc-arrow-x", `${Math.round(Math.min(Math.max(x, 20), b.width - 34))}px`);
-      };
-      // dasselbe Popover unter dem „+“ oben rechts in der Today-Pane:
-      // rechtsbündig, um 28 px nach rechts versetzt – sonst läge die Mitte des
-      // Knopfs in der runden Ecke und der Pfeil zeigte 240 px daneben
-      const below = anchor => {
-        if (popup.state == "open" || popup.state == "showing") {
-          popup.hidePopup();
-          return;
-        }
-        popup.classList.remove("mc-up");
-        lastAnchor = anchor;
-        popup.addEventListener("popupshown", () => aimArrow(anchor), { once: true });
-        // am Bildschirmrand schiebt Gecko das Popover ein (flip="slide"), der
-        // Pfeil wird danach in aimArrow nachgemessen
-        popup.openPopup(anchor, "after_end", 28, 6);
-      };
-      newPopup = { above, below };
-      const onHidden = () => {
-        popup.classList.remove("mc-up");
-        box.style.removeProperty("--mc-arrow-x");
-      };
-      popup.addEventListener("popuphidden", onHidden);
       this.restorers.push(() => {
         bar.removeEventListener("click", onClick, true);
-        popup.removeEventListener("popuphidden", onHidden);
-        popup.remove();
         delete bar.__mcNewHooked;
         newPopup = null;
       });
@@ -17633,7 +17607,7 @@ class CardEnhancer {
       const home = button?.parentElement;
       const next = button?.nextSibling;
       // ganz unten in der Today-Pane, unter den Einträgen: ein „+“ wie im
-      // Kalender, das nach Termin oder Aufgabe fragt
+      // Kalender, öffnet das Schnellfenster
       const panel = d.getElementById("today-pane-panel");
       const savedCommand = button?.getAttribute("command");
       const onPlus = event => {

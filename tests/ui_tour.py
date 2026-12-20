@@ -556,7 +556,8 @@ CLEANUP_JS = r"""
     for (const b of dd.querySelectorAll("browser, iframe")) { try { addDoc(b.contentDocument); } catch {} } };
   for (const x of Services.wm.getEnumerator(null)) addDoc(x.document);
   for (const dd of docs) for (const p of dd.querySelectorAll("menupopup, panel")) {
-    if (["open", "showing"].includes(p.state)) { try { p.hidePopup(); } catch {} } }
+    // (Schnellfenster: „Delete“, sonst legte das Schließen einen Termin an)
+    if (["open", "showing"].includes(p.state)) { try { p.__mcDiscard ? p.__mcDiscard() : p.hidePopup(); } catch {} } }
   // Unterdialoge (SubDialog, Druckvorschau) schließen – die Druckvorschau hängt am Fenster, nicht am Tab
   const subs = () => [...docs].flatMap(dd => { try { return [...dd.querySelectorAll(".dialogFrame")]; } catch { return []; } })
     .filter(f => { try { return f.isConnected && f.contentDocument && f.contentDocument.location.href != "about:blank"; } catch { return false; } });
@@ -1135,9 +1136,9 @@ SURFACES = [
       note="Popup #ContentSelectDropdown – dasselbe erscheint für „Vorschauzeilen“ in den halo.spaces-Einstellungen"),
     S("kal-schnellfenster-kalender", "kalender", "popup", "Schnellfenster: Kalendermenü mit Farbpunkten",
       'const f = await quickPanel(); return await pop("mcQuickCalMenu", () => fire(f.calendar, "mousedown"));', cap="popup"),
-    S("kal-neu-popover", "kalender", "popup", "Today-Pane: „+“ → Neuer Termin / Neue Aufgabe",
+    S("kal-neu-popover", "kalender", "popup", "Today-Pane: „+“ → Schnellfenster mit Spitze nach unten",
       'await toMail(); if (!w.TodayPane.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand(); await wait(1000);'
-      ' return await pop("mcNewPopup", () => d.getElementById("mcTodayNew").click());', cap="popup"),
+      ' return await pop("mcQuickPanel", () => d.getElementById("mcTodayNew").click());', cap="popup"),
     S("kal-termin-dialog", "kalender", "fenster", "Neuer Termin (Dialog)",
       'await toCalendar(); w.switchCalendarView("week"); w.createEventWithDialog(testCalendar(), null, null, "Neuer Testtermin");', cap="window", win="calendar-event-dialog"),
     S("kal-termin-bearbeiten", "kalender", "fenster", "Termin bearbeiten (Ort, Beschreibung)",
@@ -1215,7 +1216,8 @@ SURFACES = [
       'await toCalendar(); later(() => d.getElementById("calendar_new_calendar_command").doCommand());', cap="window", win="calendar-creation"),
     S("kal-wiederholung-frage", "kalender", "dialog", "Wiederholten Termin löschen: Nachfrage",
       'await toCalendar(); w.switchCalendarView("week"); w.currentView().goToDay(cal.dtz.now()); await wait(1000); const it = await anyItem("Jour fixe");'
-      ' const occ = it.recurrenceInfo.getNextOccurrence(cal.dtz.now()) || it; later(() => w.calendarViewController.deleteOccurrences([occ], false, false));', cap="window", win="calendar-occurrence-prompt"),
+      ' const occ = it.recurrenceInfo.getNextOccurrence(cal.dtz.now()) || it; later(() => w.calendarViewController.deleteOccurrences([occ], false, false));'
+      ' await bis(() => [...d.querySelectorAll("#mcDialogBox .dialogBox[mc-alert]")].some(vis), "Rückfrage", 6000); await wait(800);'),
     S("kal-druck", "kalender", "zustand", "Kalender drucken (Druckvorschau)",
       'await toCalendar(); w.switchCalendarView("week"); await wait(800); later(() => w.goDoCommand("cmd_print")); await wait(4000);'
       ' if (![...d.querySelectorAll(".dialogFrame, browser")].some(f => /print/.test(f.getAttribute("src") || f.currentURI?.spec || ""))) throw new Error("keine Druckvorschau");'),
@@ -1913,8 +1915,8 @@ BESONDERHEITEN = [
     "Menüleiste: unter macOS nativ (NSMenu) – weder gestaltbar noch aufnehmbar; Inhalt siehe Einträge `menueleiste-*`.",
     "Kontextmenüs sind in Thunderbird nicht nativ (`widget.macos.native-context-menus` = false) – sie laufen über "
     "`menupopup` und damit über das Menü-CSS von halo.spaces.",
-    "Popups/Panels sind eigene Fenster: Menüs liegen auf Fensterebene 101, Panels (z. B. `mcNewPopup`, "
-    "`mcQuickPanel`) als titellose Kindfenster auf Ebene 0 – `screencapture -l` liefert dort das Elternfenster mit, "
+    "Popups/Panels sind eigene Fenster: Menüs liegen auf Fensterebene 101, Panels (z. B. `mcQuickPanel`, "
+    "`mcAlertCustom`) als titellose Kindfenster auf Ebene 0 – `screencapture -l` liefert dort das Elternfenster mit, "
     "der Rundgang schneidet auf das Panel (plus 16 pt Rand) zu.",
     "Mailkopf: halo.spaces blendet die Symbolleiste im Mailkopf aus – „Mehr“-Menü, Kopf anpassen und deren "
     "Kontextmenü sind dadurch nicht erreichbar (Aktionen über Toolbar und Kontextmenü der Liste).",

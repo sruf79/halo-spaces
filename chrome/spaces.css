@@ -147,6 +147,13 @@
   border: none !important;
 }
 
+/* im Kalender ist „Calendars“ der erste Titel der Leiste: Mitte 23 px unter
+   der Kante wie „Favourites“ in der Mail (16 px Luft, Zeile 14 px); in den
+   Aufgaben folgt der Titel den Ansichten und behält die Luft darüber */
+:root:not([mc-tab="tasks"]) #calendarListHeader {
+  padding-top: 16px !important;
+}
+
 #calendar-list-header-label {
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
@@ -202,7 +209,9 @@
 
 :root[mc-tab="tasks"] #mcTaskLists {
   display: block;
-  padding: 10px 8px 2px;
+  /* erste Zeile (32 px) mit der Mitte 23 px unter der Kante wie „Favourites“
+     in der Mail */
+  padding: 7px 8px 2px;
 }
 
 :root[mc-tab="tasks"] :is(#minimonth-pane, #task-filter-pane),
@@ -298,9 +307,9 @@
   font-weight: var(--mt-sidebar-selected-weight);
 }
 
-#mcTaskLists .mc-tl-list:focus-visible .mc-tl-row.selected {
-  outline: 2px solid AccentColor;
-  outline-offset: -2px;
+/* fokussiert wie die Ordnerliste der Mail: getönt statt Rahmen */
+#mcTaskLists .mc-tl-list:focus-within .mc-tl-row.selected {
+  background: color-mix(in srgb, var(--mt-selection) 22%, transparent);
 }
 
 #mcTaskLists .mc-tl-name {
@@ -410,6 +419,11 @@
 
 #calendar-list > li.selected {
   background: var(--mt-selected-unfocused) !important;
+}
+
+/* fokussiert wie die Ordnerliste der Mail: Auswahl in der Auswahlfarbe getönt */
+#calendar-list:focus-within > li.selected {
+  background: color-mix(in srgb, var(--mt-selection) 22%, transparent) !important;
 }
 
 #calendar-list > li.selected .calendar-name {
@@ -1079,6 +1093,11 @@ calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-mw-park] > * {
 /* Schritt 4/6: Monatsname im Band vor der ersten Woche des Monats, ab der
    Spalte des 1. (liegt frei im Raster auf dem unteren Rand der Woche davor,
    wandert mit dem Raster); Tage anderer Monate als des oben stehenden grau */
+calendar-multiweek-view[mc-mw-scroll] {
+  --mt-mw-band-line: calc(18px * var(--mt-font-scale, 1));
+  --mt-mw-band: calc(var(--mt-mw-band-line) + 2px);
+}
+
 calendar-multiweek-view[mc-mw-scroll] .mc-mw-monthlabel {
   position: absolute;
   top: 0;
@@ -1088,10 +1107,18 @@ calendar-multiweek-view[mc-mw-scroll] .mc-mw-monthlabel {
   padding: 0 8px 2px;
   font-size: calc(13px * var(--mt-font-scale, 1));
   font-weight: 600;
-  line-height: calc(18px * var(--mt-font-scale, 1));
+  line-height: var(--mt-mw-band-line);
   white-space: nowrap;
   color: var(--mt-text);
   pointer-events: none;
+}
+
+/* Tage der Woche davor ab der Spalte des 1. (kalender.js, mc-mw-band): die
+   Terminliste endet über dem Band, damit der Monatsname bei vollen Tagen
+   keinen Termin überdeckt (vorher lag er z. B. unter Windows über dem
+   letzten Termin) */
+calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-mw-band] > :is(.calendar-month-day-box-scroll, .calendar-month-day-box-list) {
+  margin-bottom: var(--mt-mw-band) !important;
 }
 
 calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-other] .calendar-month-day-label {
@@ -3879,6 +3906,9 @@ search-bar {
   background: transparent !important;
   border: none !important;
   padding: 6px 8px !important;
+  /* Thunderbird zieht die Liste 1 px unter die Linie der Seitenleiste: rechts
+     endeten Auswahl und Pfeile dann 1 px näher am Rand als in Mail und Adressbuch */
+  margin: 0 !important;
 }
 
 /* Zeilen wie in den übrigen Seitenleisten: 32 px, Name 13 px, gewählt halbfett */
@@ -3933,23 +3963,71 @@ search-bar {
   }
 }
 
+/* Abschnittstitel („Conversations“, „Online Contacts“, „Offline Contacts“)
+   wie in den übrigen Seitenleisten: Titel an der Kante x = 16, Titelzeile und
+   Luft darüber wie „Favourites“ in der Mail (erster Titel mit der Mitte 23 px
+   unter der Kante, 6 px davon hält die Liste frei), Pfeil zum Einklappen rechts
+   in der Titelzeile 16 px vom Rand, immer leise sichtbar im Grau der
+   Ungelesen-Zahlen (Maintainer 6.12.2026 „variante a find ich gut.“, E52) */
 #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup) {
   min-height: 0 !important;
+  height: var(--mt-section-h) !important;
+  margin: var(--mt-section-gap) 0 0 !important;
+  padding-inline: 8px !important;
   background: transparent !important;
   color: var(--mt-text-tertiary) !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
 }
 
-/* Pfeile vor den Abschnitten nur beim Überfahren der Seitenleiste, wie in der
-   Ordnerliste der Mail */
-#contactlistbox > richlistitem .twisty {
-  opacity: 0 !important;
-  transition: opacity 0.15s !important;
+#contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup):first-child {
+  margin-block-start: calc(23px - var(--mt-section-h) / 2 - 6px) !important;
 }
 
-#listPaneBox:hover #contactlistbox > richlistitem .twisty {
+#contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup) > label {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  margin-inline: 0 !important;
+}
+
+#contactlistbox > richlistitem .twisty {
+  order: 99 !important;
+  inline-size: 12px !important;
+  block-size: 12px !important;
+  margin: 0 !important;
+  padding: 0 !important;
   opacity: 1 !important;
+  color: var(--mt-folder-count) !important;
+}
+
+/* Zeilen mit Pfeilspalte wie Mail und Adressbuch: Symbolfeld 22 px bei x = 44
+   (das 16-px-Symbol des Chat-Dienstes mittig darin, wie die Kontrollkästchen
+   der Kalenderliste), Name 11 px dahinter bei x = 77; das Kreuz zum Schließen
+   steht unter der Maus in der Pfeilspalte (Mitte wie die Ordnerpfeile, x = 35).
+   Thunderbirds Strich links (.box-line) ist schon unsichtbar und nimmt keinen
+   Platz mehr */
+#contactlistbox > richlistitem:not(:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup)) {
+  position: relative !important;
+  padding-inline-start: calc(36px + (var(--mt-side-icon) - 16px) / 2) !important;
+}
+
+#contactlistbox > richlistitem > .box-line {
+  display: none !important;
+}
+
+#contactlistbox > richlistitem > .closeConversationButton {
+  position: absolute !important;
+  inset-inline-start: 19px !important;
+  inset-block-start: calc(50% - 8px) !important;
+  margin: 0 !important;
+}
+
+#contactlistbox > richlistitem > .prplBuddyIcon {
+  margin-inline: 0 calc((var(--mt-side-icon) - 16px) / 2 + var(--mt-side-gap)) !important;
+}
+
+#contactlistbox > richlistitem :is(.convDisplayName, .contactDisplayName) {
+  margin-inline-start: 0 !important;
 }
 
 /* Seitenleiste rechts (Raum und Thema, Teilnehmer, frühere Unterhaltungen)
@@ -4171,8 +4249,9 @@ splitter.splitter:has(+ .conv-bottom) {
 #pref-category-box {
   background: var(--mt-sidebar) !important;
   border-inline-end: 1px solid var(--mt-sidebar-border) !important;
-  /* erster Eintrag auf derselben Höhe wie „Favoriten“ in der Mail */
-  padding-top: 3px !important;
+  /* erster Eintrag (32 px) mit der Mitte 23 px unter der Kante wie
+     „Favourites“ in der Mail */
+  padding-top: 7px !important;
 }
 
 /* Die Kategorien liegen über den Einstellungen: Schatten der Kante
@@ -4254,6 +4333,11 @@ splitter.splitter:has(+ .conv-bottom) {
 #categories > richlistitem.category[selected] {
   background: var(--mt-selected-unfocused) !important;
   font-weight: var(--mt-sidebar-selected-weight) !important;
+}
+
+/* fokussiert wie die Ordnerliste der Mail: Auswahl in der Auswahlfarbe getönt */
+#categories:focus-within > richlistitem.category[selected]:not(.mc-has-current) {
+  background: color-mix(in srgb, var(--mt-selection) 22%, transparent) !important;
 }
 
 /* Kategorienamen 13 px und ohne Thunderbirds Einrückung (common-shared.css) –
@@ -4514,7 +4598,13 @@ splitter.splitter:has(+ .conv-bottom) {
   font-weight: var(--mt-sidebar-selected-weight);
 }
 
-.mc-subcat:focus-visible {
+#categories:focus-within .mc-subcat[current] {
+  background: color-mix(in srgb, var(--mt-selection) 22%, transparent);
+}
+
+/* Tastaturfokus auf einem anderen Unterpunkt: Rahmen; der gewählte zeigt den
+   Fokus über die Tönung wie die Ordnerliste der Mail */
+.mc-subcat:not([current]):focus-visible {
   outline: 2px solid AccentColor;
   outline-offset: -2px;
 }
@@ -9796,15 +9886,9 @@ dialog tabpanels:not(#event-grid-tabpanels) {
   color-scheme: light dark !important;
 }
 
-/* Rückfrage wiederholter Termin („Nur diesen / alle …“): Titelkasten als
-   ruhige graue Fläche statt eckigem Feldrahmen; ohne Thunderbirds alte
-   Kalendersymbole neben den Kapselknöpfen; Text mittig, da ohne Symbol.
-   Fenster so hoch wie sein Inhalt: Thunderbird setzt eine feste Höhe von
-   34ex (rund 197 px), mit den 30-px-Kapselknöpfen ragte „Abbrechen“ unten
-   hinaus; die alte Höhe bleibt als Mindesthöhe. Ebenso die Breite: mit
-   „Dieses und alle zukünftigen …“ (eingeblendet von halo.spaces, bei Terminen)
-   reichte die feste Breite von 25em nicht, der Text stieß an den Knopfrand;
-   25em bleibt Mindestbreite, der Text hält mindestens 12 px Rand */
+/* Rückfrage wiederholter Termin („Nur diesen / alle …“): ohne Thunderbirds alte
+   Kalendersymbole neben den Kapselknöpfen; Text mittig, da ohne Symbol. Fenster
+   so hoch und breit wie sein Inhalt (Thunderbird setzt feste 34ex × 25em) */
 #calendar-occurrence-prompt {
   block-size: auto !important;
   inline-size: auto !important;
@@ -9833,8 +9917,157 @@ dialog tabpanels:not(#event-grid-tabpanels) {
 
 /* Text mittig: pack="start" am Knopf setzt justify-content: start über das
    Grundstilblatt (nicht überschreibbar), daher automatische Ränder am Text */
-#accept-buttons-box > .occurrence-accept-buttons > .button-box > .button-text {
+#accept-buttons-box > .occurrence-accept-buttons > .button-box > :is(.button-text, .mc-alert-label) {
   margin-inline: auto !important;
+}
+
+/* Hinweisfenster wie Apple Kalender (Vorlage 2x gemessen): als Kachel im Fenster (openOccurrencePrompt,
+   kalender.js) ohne Titelzeile und Fensterknöpfe, Glas mit Rundung 20 px, 257 px
+   breit; fette Überschrift 13 px und ein Satz 13 px links, 20 px Rand oben und an
+   den Seiten des Texts, 10 px dazwischen; 16 px darunter drei gleich breite
+   Kapseln 28 px übereinander (6 px Abstand, 13 px vom Rand, 15 px unten): Löschen
+   „nur diesen“ satt rot mit weißer Schrift (Standardknopf, Eingabetaste), „alle
+   zukünftigen“ rot getönt mit roter Schrift, „Cancel“ grau (Escape); beim Ändern
+   der Hauptknopf der Dialoge in der Systemfarbe, die übrigen grau. Rot gemessen
+   #D25C45 (Rohwert der Vorlage); dunkel gleiche Fläche, Schrift der getönten
+   Kapsel im hellen Rot von macOS dunkel */
+:root {
+  --mt-alert-radius: 20px;
+  --mt-alert-width: 257px;
+  --mt-alert-glass: color-mix(in srgb, var(--mt-popover-bg) 90%, transparent);
+  --mt-alert-danger: #D25C45;
+  --mt-alert-danger-tint: color-mix(in srgb, #D25C45 26%, transparent);
+  --mt-alert-danger-tint-hover: color-mix(in srgb, #D25C45 34%, transparent);
+  --mt-alert-danger-text: #D25C45;
+  --mt-alert-danger-press: #B94C37;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-alert-glass: color-mix(in srgb, var(--mt-popover-bg) 90%, transparent);
+    --mt-alert-danger-tint: color-mix(in srgb, #D25C45 30%, transparent);
+    --mt-alert-danger-tint-hover: color-mix(in srgb, #D25C45 40%, transparent);
+    --mt-alert-danger-text: #FF6961;
+  }
+}
+
+#mcDialogBox .dialogBox[mc-alert] {
+  border-radius: var(--mt-alert-radius) !important;
+  background: var(--mt-alert-glass) !important;
+  backdrop-filter: blur(24px) saturate(1.6) !important;
+}
+
+#mcDialogBox .dialogBox[mc-alert] .dialogFrame {
+  min-inline-size: 0 !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] {
+  inline-size: var(--mt-alert-width) !important;
+  min-inline-size: 0 !important;
+  min-block-size: 0 !important;
+}
+
+#calendar-occurrence-prompt[mc-alert],
+#calendar-occurrence-prompt[mc-alert] > body,
+#calendar-occurrence-prompt[mc-alert] dialog {
+  background: transparent !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] dialog {
+  padding: 20px 13px 15px !important;
+  font: 13px/16px var(--mt-font) !important;
+  color: var(--mt-text) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #occurrence-prompt-header {
+  display: none !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] .mc-alert-head {
+  padding-inline: 7px;
+  text-align: start;
+}
+
+#calendar-occurrence-prompt[mc-alert] .mc-alert-title {
+  font-weight: 700;
+}
+
+#calendar-occurrence-prompt[mc-alert] .mc-alert-text {
+  margin-top: 10px;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box {
+  flex: none !important;
+  gap: 6px !important;
+  margin: 16px 0 0 !important;
+  padding: 0 !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box > .occurrence-accept-buttons {
+  appearance: none !important;
+  box-sizing: border-box !important;
+  inline-size: 100% !important;
+  min-block-size: 28px !important;
+  block-size: 28px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 14px !important;
+  outline: none !important;
+  background: var(--mt-control) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: var(--mt-text) !important;
+  font: 13px var(--mt-font) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box > .occurrence-accept-buttons:not([disabled]):hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box > .occurrence-accept-buttons:not([disabled]):hover:active {
+  background-color: var(--mt-btn-press) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box > .occurrence-accept-buttons:focus-visible {
+  box-shadow: var(--mt-focus-ring) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert] #accept-buttons-box > .occurrence-accept-buttons[mc-own-label] .button-text {
+  display: none !important;
+}
+
+/* Ändern: Hauptknopf der Dialoge (Systemfarbe mit Licht) */
+#calendar-occurrence-prompt[mc-alert=""] #accept-buttons-box > #accept-occurrence-button {
+  background-color: var(--mt-accent) !important;
+  background-image: var(--mt-primary-image) !important;
+  box-shadow: var(--mt-primary-shadow) !important;
+  color: var(--mt-accent-text) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert=""] #accept-buttons-box > #accept-occurrence-button:hover:active {
+  background-color: var(--mt-primary-press) !important;
+  background-image: none !important;
+  box-shadow: var(--mt-primary-press-shadow) !important;
+}
+
+/* Löschen: satt rot, „alle zukünftigen“ rot getönt */
+#calendar-occurrence-prompt[mc-alert="delete"] #accept-buttons-box > #accept-occurrence-button {
+  background-color: var(--mt-alert-danger) !important;
+  color: #FFFFFF !important;
+}
+
+#calendar-occurrence-prompt[mc-alert="delete"] #accept-buttons-box > #accept-occurrence-button:hover:active {
+  background-color: var(--mt-alert-danger-press) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert="delete"] #accept-buttons-box > #accept-allfollowing-button {
+  background-color: var(--mt-alert-danger-tint) !important;
+  color: var(--mt-alert-danger-text) !important;
+}
+
+#calendar-occurrence-prompt[mc-alert="delete"] #accept-buttons-box > #accept-allfollowing-button:hover {
+  background-color: var(--mt-alert-danger-tint-hover) !important;
 }
 
 /* Erinnerungen anpassen: Liste ohne native Rahmenzeichnung (harter dunkler
@@ -12894,7 +13127,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 }
 
 /* ---------- Kalender und Aufgaben: ein „+“ wie in Apple Kalender ----------
-   fragt in einem Menü nach Termin oder Aufgabe (#mcNewPopup, Erweiterung) */
+   öffnet gleich das Schnellfenster (#mcQuickPanel, Erweiterung) */
 :root:is([mc-tab="calendar"], [mc-tab="tasks"]) #unifiedToolbarContent > li[item-id="new-task"] {
   display: none !important;
 }
@@ -12911,105 +13144,6 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 
 :root:not([mc-tab="calendar"]) #viewToggle {
   display: none !important;
-}
-
-/* „+“-Popover wie in Apple Kalender: Pfeil zum Knopf, zwei runde Symbole
-   mit Beschriftung darunter */
-#mcNewPopup {
-  appearance: none !important;
-  --panel-background-color: transparent !important;
-  --panel-background: transparent !important;
-  --panel-border-color: transparent !important;
-  --panel-shadow: none !important;
-  --panel-shadow-margin: 0px !important;
-  --panel-padding: 0 !important;
-  background: transparent !important;
-  border: none !important;
-  font-family: var(--mt-font) !important;
-}
-
-/* Inhalt des Popups (Schatten-DOM): extension/parts.css */
-
-#mcNewPopup .mc-pop {
-  --mc-pop-bg: var(--mt-popover-bg);
-  --mc-pop-icon-bg: #ebebed;
-  position: relative !important;
-  display: flex !important;
-  gap: 8px !important;
-  margin: 18px 18px 22px !important;
-  padding: 16px 14px 14px !important;
-  border-radius: var(--mt-popover-radius) !important;
-  background: var(--mc-pop-bg) !important;
-  border: var(--mt-hairline) solid var(--mt-popover-border) !important;
-  box-shadow: var(--mt-shadow-popup) !important;
-}
-
-/* Pfeil über der Mitte des „+“ (die Erweiterung misst die Lage nach dem
-   Öffnen und setzt --mc-arrow-x); bis dahin unsichtbar, sonst springt er von
-   der Vorgabe an seine Stelle */
-#mcNewPopup .mc-pop:not([style*="--mc-arrow-x"])::before {
-  opacity: 0 !important;
-}
-
-#mcNewPopup .mc-pop::before {
-  content: "" !important;
-  position: absolute !important;
-  top: -7px !important;
-  inset-inline-start: var(--mc-arrow-x, 11px) !important;
-  width: 14px !important;
-  height: 14px !important;
-  background: var(--mc-pop-bg) !important;
-  border-top: var(--mt-hairline) solid var(--mt-popover-border) !important;
-  border-left: var(--mt-hairline) solid var(--mt-popover-border) !important;
-  border-top-left-radius: 3px !important;
-  transform: rotate(45deg) !important;
-}
-
-#mcNewPopup .mc-pop-item {
-  appearance: none !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  gap: 8px !important;
-  min-width: 112px !important;
-  height: auto !important;
-  min-height: 0 !important;
-  margin: 0 !important;
-  box-shadow: none !important;
-  padding: 4px 8px 2px !important;
-  border: none !important;
-  border-radius: 12px !important;
-  background: transparent !important;
-  color: var(--mt-text) !important;
-  font: inherit !important;
-  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
-  font-weight: 500 !important;
-}
-
-#mcNewPopup .mc-pop-icon {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 44px !important;
-  height: 44px !important;
-  border-radius: var(--mt-radius-capsule, 999px) !important;
-  background: var(--mc-pop-icon-bg) !important;
-  color: color-mix(in srgb, var(--mt-text) 85%, transparent) !important;
-  transition: background-color 150ms ease !important;
-}
-
-#mcNewPopup .mc-pop-item:hover .mc-pop-icon {
-  background: color-mix(in srgb, var(--mt-text) 14%, transparent) !important;
-}
-
-#mcNewPopup .mc-pop-item:active .mc-pop-icon {
-  background: color-mix(in srgb, var(--mt-text) 20%, transparent) !important;
-}
-
-@media (prefers-color-scheme: dark) {
-  #mcNewPopup .mc-pop {
-    --mc-pop-icon-bg: #3a3a3c;
-  }
 }
 
 /* Monatsansicht ohne Scrollleisten wie in Apple Kalender – weder rechts für
@@ -13070,7 +13204,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   flex: none !important;
   align-self: center !important;
   margin: 8px 12px 12px !important;
-  /* „+“ wie im Kalender (44 × 38), fragt nach Termin oder Aufgabe */
+  /* „+“ wie im Kalender (44 × 38), öffnet das Schnellfenster */
   width: 44px !important;
   min-width: 44px !important;
   height: 38px !important;
@@ -13089,19 +13223,6 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   height: 22px !important;
   background-color: currentColor !important;
   mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.8%22 stroke-linecap=%22round%22%3E%3Cpath d=%22M12 5v14M5 12h14%22/%3E%3C/svg%3E") center / contain no-repeat !important;
-}
-
-/* Popover nach oben geöffnet: Pfeil unten in der Mitte */
-#mcNewPopup.mc-up .mc-pop {
-  margin: 18px 18px 22px !important;
-}
-
-#mcNewPopup.mc-up .mc-pop::before {
-  top: auto !important;
-  bottom: -7px !important;
-  /* über der Mitte des „+“ (gemessen wie oben, sonst die Mitte) */
-  inset-inline-start: var(--mc-arrow-x, calc(50% - 7px)) !important;
-  transform: rotate(225deg) !important;
 }
 
 /* die Leiste darunter ist ohne den Knopf leer */
@@ -13846,26 +13967,41 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-text) !important;
 }
 
-/* Dialog an einem neuen Termin (Doppelklick in einen Tag): Sprechblase mit
-   seitlicher Spitze genau auf die Mitte des Termins (mc-tip = Seite der
-   Spitze, --mc-tip-y setzt die Erweiterung). Das Panel selbst wird
-   durchsichtig, Karte und Spitze zeichnet der Inhalt – der Schatten des
-   Systems folgt der Form */
+/* Spitze des Schnellfensters (mc-tip = Seite der Spitze, Lage setzt die
+   Erweiterung vor dem Öffnen): am vorläufigen Termin nach Doppelklick seitlich
+   (start/end, --mc-tip-y), am „+“ der Symbolleiste oben (top) und am „+“ der
+   Today-Pane unten (bottom, --mc-tip-x). Wie die Popover von macOS sind
+   Fenster und Spitze eine Form: das Panel selbst wird durchsichtig, Karte und
+   Spitze zeichnet der Inhalt in derselben Fläche, die Haarlinie läuft ohne
+   Naht um beide, die Spitze ist leicht gerundet und geht mit weichem Ansatz
+   ins Fenster über. Den Schatten zeichnet unter macOS das System aus der
+   Form, sonst ein Schatten auf der Form statt Thunderbirds Rechteck. Die
+   Spitze blendet mit dem Fenster ein (kein eigenes Ein- oder Nachmessen) */
 #mcQuickPanel[mc-tip] {
   appearance: none !important;
   background: transparent !important;
   --panel-background-color: transparent !important;
   --panel-border-color: transparent !important;
+  --panel-box-shadow: none !important;
 }
+
+/* Rahmen ohne Rand und ohne Zuschnitt: extension/parts.css */
 
 /* Rand um Karte und Spitze zusammen: vier um eine Haarlinie versetzte
    Schatten ohne Unschärfe zeichnen die Umrisslinie der ganzen Form */
 #mcQuickPanel[mc-tip] .mc-qc {
+  --mc-tip-rim: drop-shadow(var(--mt-hairline) 0 0 var(--mt-popover-border)) drop-shadow(calc(-1 * var(--mt-hairline)) 0 0 var(--mt-popover-border))
+                drop-shadow(0 var(--mt-hairline) 0 var(--mt-popover-border)) drop-shadow(0 calc(-1 * var(--mt-hairline)) 0 var(--mt-popover-border));
   position: relative !important;
   border-radius: var(--mt-popover-radius) !important;
   background: var(--mt-popover-bg) !important;
-  filter: drop-shadow(var(--mt-hairline) 0 0 var(--mt-popover-border)) drop-shadow(calc(-1 * var(--mt-hairline)) 0 0 var(--mt-popover-border))
-          drop-shadow(0 var(--mt-hairline) 0 var(--mt-popover-border)) drop-shadow(0 calc(-1 * var(--mt-hairline)) 0 var(--mt-popover-border)) !important;
+  filter: var(--mc-tip-rim) !important;
+}
+
+@media not (-moz-platform: macos) {
+  #mcQuickPanel[mc-tip] .mc-qc {
+    filter: var(--mc-tip-rim) drop-shadow(0 0 4px rgba(0, 0, 0, 0.2)) !important;
+  }
 }
 
 #mcQuickPanel[mc-tip="start"] .mc-qc {
@@ -13876,23 +14012,53 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   margin-inline-end: 9px !important;
 }
 
+#mcQuickPanel[mc-tip="top"] .mc-qc {
+  margin-block-start: 9px !important;
+}
+
+#mcQuickPanel[mc-tip="bottom"] .mc-qc {
+  margin-block-end: 9px !important;
+}
+
+/* Spitze 9 px hoch und 24 px breit samt Ansatz: Flanken aus einem weichen
+   Bogen an der Kante, gerade Seiten, gerundete Spitze; das Feld reicht 1 px
+   in die Karte, die Kante der Karte liegt bei 9 px */
 #mcQuickPanel[mc-tip] .mc-qc::before {
   content: "" !important;
   position: absolute !important;
-  top: calc(var(--mc-tip-y, 50%) - 10px) !important;
-  width: 10px !important;
-  height: 20px !important;
   background: var(--mt-popover-bg) !important;
+}
+
+#mcQuickPanel:is([mc-tip="start"], [mc-tip="end"]) .mc-qc::before {
+  top: calc(var(--mc-tip-y, 50%) - 12px) !important;
+  width: 10px !important;
+  height: 24px !important;
+}
+
+#mcQuickPanel:is([mc-tip="top"], [mc-tip="bottom"]) .mc-qc::before {
+  left: calc(var(--mc-tip-x, 50%) - 12px) !important;
+  width: 24px !important;
+  height: 10px !important;
 }
 
 #mcQuickPanel[mc-tip="start"] .mc-qc::before {
   left: -9px !important;
-  clip-path: polygon(100% 0, 0 50%, 100% 100%) !important;
+  clip-path: path("M10 0 L9 0 C9 3 8.2 4.6 6 6.4 L1.4 10.2 Q-0.6 12 1.4 13.8 L6 17.6 C8.2 19.4 9 21 9 24 L10 24 Z") !important;
 }
 
 #mcQuickPanel[mc-tip="end"] .mc-qc::before {
   right: -9px !important;
-  clip-path: polygon(0 0, 100% 50%, 0 100%) !important;
+  clip-path: path("M0 0 L1 0 C1 3 1.8 4.6 4 6.4 L8.6 10.2 Q10.6 12 8.6 13.8 L4 17.6 C1.8 19.4 1 21 1 24 L0 24 Z") !important;
+}
+
+#mcQuickPanel[mc-tip="top"] .mc-qc::before {
+  top: -9px !important;
+  clip-path: path("M0 10 L0 9 C3 9 4.6 8.2 6.4 6 L10.2 1.4 Q12 -0.6 13.8 1.4 L17.6 6 C19.4 8.2 21 9 24 9 L24 10 Z") !important;
+}
+
+#mcQuickPanel[mc-tip="bottom"] .mc-qc::before {
+  bottom: -9px !important;
+  clip-path: path("M0 0 L0 1 C3 1 4.6 1.8 6.4 4 L10.2 8.6 Q12 10.6 13.8 8.6 L17.6 4 C19.4 1.8 21 1 24 1 L24 0 Z") !important;
 }
 
 /* vorläufiger Termin „New Event“ im Tag: gefüllt in der Farbe des Kalenders,
@@ -14224,29 +14390,24 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   margin-inline-end: 8px !important;
 }
 
-/* Fußzeile: „More Options…“ mittig unter den Notizen, darunter Abbrechen
-   und Hinzufügen gleich breit über die ganze Breite */
+/* Fußzeile: nur „Delete“ unten links als grauer Textknopf der Knopf-Familie
+   (Licht von oben, gedrückt ohne Licht); kein Cancel/Add, das
+   Fenster legt beim Schließen an */
 #mcQuickPanel .mc-qc-footer {
-  display: grid !important;
-  grid-template-columns: 1fr 1fr !important;
+  display: flex !important;
   align-items: center !important;
-  gap: 8px !important;
+  justify-content: flex-start !important;
   padding-top: 2px !important;
 }
 
-#mcQuickPanel .mc-qc-footer > .mc-qc-link {
-  grid-column: 1 / -1 !important;
-  justify-self: center !important;
-  margin-bottom: 2px !important;
-}
-
-#mcQuickPanel .mc-qc-footer > .mc-qc-spacer {
-  display: none !important;
-}
-
-#mcQuickPanel .mc-qc-footer > .mc-qc-btn {
-  width: 100% !important;
+#mcQuickPanel .mc-qc-footer > .mc-qc-delete {
   margin: 0 !important;
+  box-shadow: var(--mt-btn-lite-shadow, none) !important;
+}
+
+#mcQuickPanel .mc-qc-footer > .mc-qc-delete:hover:active {
+  background: var(--mt-btn-press) !important;
+  box-shadow: var(--mt-btn-press-in) !important;
 }
 
 #mcQuickPanel .mc-qc-spacer {
@@ -14310,6 +14471,102 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-btn-disabled-text) !important;
 }
 
+/* Erinnerung „Custom…“ (#mcAlertCustom, Kind des Schnellfensters): Popover
+   wie das Schnellfenster (Fläche, Haarlinie, Radius 20) mit Pfeil an der
+   Zeile „Alert“. Zahl als Feld mit kleinem Radius und Haarlinie, Einheit als
+   Auswahlfeld in der Bauart der übrigen Auswahlfelder (graue Fläche,
+   Doppelpfeil); „on date“: Auswahl vorn, dahinter Datum und Uhrzeit als Text
+   zum Eintippen wie in den Zeilen. Cancel und OK gleich breit wie unten im
+   Schnellfenster, OK als Hauptknopf */
+#mcAlertCustom {
+  --panel-background-color: var(--mt-popover-bg) !important;
+  --panel-border-radius: var(--mt-popover-radius) !important;
+  --panel-padding: 0 !important;
+  --panel-border-color: var(--mt-popover-border) !important;
+  font-family: var(--mt-font) !important;
+}
+
+#mcAlertCustom::part(content) {
+  border-width: var(--mt-hairline) !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  min-width: 248px !important;
+  padding: 12px !important;
+  box-sizing: border-box !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  color: var(--mt-text) !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-line {
+  gap: 8px !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-num {
+  box-sizing: border-box !important;
+  flex: none !important;
+  width: 48px !important;
+  height: 26px !important;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  border: var(--mt-hairline) solid color-mix(in srgb, var(--mt-text) 18%, transparent) !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  font: inherit !important;
+  font-variant-numeric: tabular-nums !important;
+  text-align: end !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-num:focus {
+  border-color: var(--mt-accent) !important;
+  outline: none !important;
+  box-shadow: var(--mt-focus-ring, 0 0 0 3px color-mix(in srgb, var(--mt-accent) 22%, transparent)) !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-unit {
+  appearance: none !important;
+  box-sizing: border-box !important;
+  flex: 1 1 auto !important;
+  height: 26px !important;
+  margin: 0 !important;
+  padding-block: 0 !important;
+  padding-inline: 10px 29px !important;
+  border: none !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  background: var(--mt-control) url("resource://mailcards/icons/chevron-updown-14.svg") no-repeat right 7px center / 14px !important;
+  -moz-context-properties: stroke !important;
+  stroke: currentColor !important;
+  color: var(--mt-text) !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-unit:hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa[data-kind="date"] .mc-qa-unit {
+  flex: none !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa:not([data-kind="rel"]) .mc-qa-num,
+#mcQuickPanel #mcAlertCustom .mc-qa:not([data-kind="date"]) :is(.mc-date-edit, .mc-time-edit) {
+  display: none !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-footer {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 8px !important;
+}
+
+#mcQuickPanel #mcAlertCustom .mc-qa-footer > .mc-qc-btn {
+  width: 100% !important;
+  margin: 0 !important;
+}
+
 /* Einstellungen und Kontoeinstellungen unten links („Add-ons und Themes“):
    einzeilig wie die Kategorien darüber, bei schmaler Leiste mit „…“ */
 :is(#pref-category-box, #accountTreeBox) .sidebar-footer-label {
@@ -14347,7 +14604,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
    den Standardring oben entfernt (nur bei Tastaturbedienung, :focus-visible)
    --------------------------------------------------------------------------- */
 :is(#mcTodayToggle,
-    calendar-month-day-box > .mc-more, #mcNewPopup .mc-pop-item,
+    calendar-month-day-box > .mc-more,
     #editContactForm .add-property-button, .im-placeholder-screen button,
     #appMenu-uiDensity-controls > .subviewbutton):focus-visible,
 #mcQuickPanel :is(button, select, .mc-qc-summary, .mc-qc-calsel, .mc-qc-link):focus-visible,
@@ -15455,9 +15712,16 @@ datepicker[mc-inline] > menulist {
   }
 }
 
-/* Kalender: gewählte Ansicht (Tag/Woche/Mehrwochen/Monat) blendet ein */
-#view-box > :is(#day-view, #week-view, #multiweek-view, #month-view):not([hidden]) {
+/* Kalender: gewählte Ansicht (Tag/Woche) blendet ein; „Month“ (Mehrwochen-Ansicht) nicht – sein erstes Bild ist
+   schon das fertige und bewegt sich danach nicht mehr, auch nicht um 1 px (Board „Month: erstes Bild …“; das
+   Einblenden zeigte zuerst eine leere Fläche und schob Raster und Termine 4 px nach oben). Kommen die Termine noch
+   (mc-mw-wait, Erweiterung), bleibt die Ansicht bis dahin unsichtbar statt halbfertig */
+#view-box > :is(#day-view, #week-view, #month-view):not([hidden]) {
   animation: mc-view-in 180ms ease-out;
+}
+
+#multiweek-view[mc-mw-wait] {
+  visibility: hidden !important;
 }
 
 /* „Bewegung reduzieren“: keine Übergänge und Animationen (auch die eigenen

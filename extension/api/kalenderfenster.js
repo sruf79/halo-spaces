@@ -17,9 +17,11 @@
 class EnhancerKalender {
   // ---------------------------------------------------------------------------
   // Schnellfenster „Neuer Termin / Neue Aufgabe“ wie in Apple Kalender: ein
-  // Popover am „+“ mit den wichtigsten Feldern; „Mehr Optionen …“ öffnet
-  // Thunderbirds großes Fenster mit allen Eingaben. Gespeichert wird über
-  // Thunderbirds eigene Transaktion (damit „Rückgängig“ funktioniert).
+  // Fenster für alle Wege (Doppelklick, Rechtsklick › New Event, „+“), zu mit
+  // den wichtigsten Feldern, ein Klick auf die Datumszeile klappt es auf. Keine
+  // Knöpfe Cancel/Add: Schließen (Klick daneben, Esc, Eingabetaste im Titel)
+  // legt an, „Delete“ unten links verwirft. Gespeichert wird über Thunderbirds
+  // eigene Transaktion (damit „Rückgängig“ funktioniert).
   // ---------------------------------------------------------------------------
   // preset (Doppelklick im Kalender): { start: Date, allDay, at: {x, y} (Bildschirm), calendar }
   openQuickCreate(w, mode = "event", anchor = null, preset = null) {
@@ -125,6 +127,8 @@ class EnhancerKalender {
         ["P2D", tr("2 days before")],
       ]), el("hr"), ...options([["CUSTOM", tr("Custom…")]]));
       f.showAs = el("select", {}, ...options([["OPAQUE", tr("Busy")], ["TRANSPARENT", tr("Free")]]));
+      // Sichtbarkeit aus Thunderbirds großem Fenster (CLASS), aufgeklappt unter „Show As“
+      f.privacy = el("select", {}, ...options([["PUBLIC", tr("Public")], ["PRIVATE", tr("Private")], ["CONFIDENTIAL", tr("Confidential")]]));
       const row = (label, cls, ...ctrls) => el("div", { class: `mc-qc-row ${cls || ""}` }, el("label", {}, label), el("div", { class: "mc-qc-ctrl" }, ...ctrls));
       f.details = el("div", { class: "mc-qc-details" },
         row(tr("All Day"), "mc-ev", f.allDay),
@@ -134,6 +138,7 @@ class EnhancerKalender {
         row(tr("Repeat"), "mc-ev", f.repeat),
         row(tr("Alert"), "", f.alert),
         row(tr("Show As"), "mc-ev", f.showAs),
+        row(tr("Privacy"), "", f.privacy),
       );
       f.time = el("div", { class: "mc-qc-time mc-qc-card" }, f.summary, f.details);
       f.main = el("div", { class: "mc-qc-main" }, el("div", { class: "mc-qc-card mc-qc-titlecard" }, f.title), f.time);
@@ -142,18 +147,21 @@ class EnhancerKalender {
       f.calendar = el("select", { class: "mc-qc-calsel" });
       f.calCard = el("div", { class: "mc-qc-card mc-qc-field mc-qc-calcard" }, f.calendar);
       f.notes = el("textarea", { class: "mc-qc-card mc-qc-field", rows: "2", placeholder: tr("Add Notes or URL") });
-      f.more = el("button", { type: "button", class: "mc-qc-link" }, tr("More Options…"));
-      f.cancel = el("button", { type: "button", class: "mc-qc-btn" }, tr("Cancel"));
-      f.add = el("button", { type: "button", class: "mc-qc-btn mc-qc-primary" }, tr("Add"));
+      // unten links nur „Delete“ als grauer Textknopf, kein Hauptknopf (G15)
+      f.del = el("button", { type: "button", class: "mc-qc-btn mc-qc-delete" }, tr("Delete"));
       const root = el("div", { class: "mc-qc" },
         el("div", { class: "mc-qc-seg" }, f.segEvent, f.segTask),
         f.main, f.location, f.invitees, f.calCard, f.notes,
-        el("div", { class: "mc-qc-footer" }, f.more, el("span", { class: "mc-qc-spacer" }), f.cancel, f.add),
+        el("div", { class: "mc-qc-footer" }, f.del),
       );
       panel.append(root);
       (d.getElementById("mainPopupSet") || d.documentElement).append(panel);
       panel.__mc = f;
-      this.restorers.push(() => panel.remove());
+      this.restorers.push(() => {
+        // (beim Entladen nichts mehr anlegen)
+        panel.__mcDone = true;
+        panel.remove();
+      });
 
       // --- Verhalten ---
       const state = { mode: "event" };
@@ -184,11 +192,23 @@ class EnhancerKalender {
           f.calendar.replaceChildren(el("option", { value: "" },
             state.mode == "task" ? tr("No calendar for tasks") : tr("No writable calendar")));
         }
-        f.add.disabled = !list.length;
-        f.more.disabled = !list.length;
         updateColor();
+        updatePrivacy();
       };
       const selectedCalendar = () => cal.manager.getCalendarById(f.calendar.value);
+      // Sichtbarkeit nur, soweit der Kalender sie kann (wie Thunderbirds Fenster)
+      const updatePrivacy = () => {
+        const c = selectedCalendar();
+        const supported = c?.getProperty("capabilities.privacy.supported") !== false;
+        const values = supported ? c?.getProperty("capabilities.privacy.values") : null;
+        for (const o of f.privacy.options) {
+          o.hidden = Array.isArray(values) && !values.includes(o.value);
+        }
+        if (!supported || f.privacy.selectedOptions[0]?.hidden) {
+          f.privacy.value = "PUBLIC";
+        }
+        f.privacy.disabled = !supported;
+      };
       const updateColor = () => {
         root.style.setProperty("--mc-qc-color", color(selectedCalendar()));
         panel.__mcGhost?.style.setProperty("--mc-ghost-color", color(selectedCalendar()));
@@ -219,21 +239,33 @@ class EnhancerKalender {
             : `${fmtDate.format(s)} ${fmtTime.format(s)} – ${e ? `${fmtDate.format(e)} ${fmtTime.format(e)}` : ""}`;
         }
         const set = [f.repeat, f.alert].filter(x => x.value).map(chosen);
-        f.line2.textContent = set.length ? set.join(" · ") : tr("Add Alert or Repeat");
+        if (f.showAs.value != "OPAQUE") {
+          set.push(chosen(f.showAs));
+        }
+        if (f.privacy.value != "PUBLIC") {
+          set.push(chosen(f.privacy));
+        }
+        f.line2.textContent = set.length ? set.join(" · ") : tr("Add Alert, Repeat or Show As");
       };
       // gewählte Wiederholung/Erinnerung als Text („Wöchentlich · 15 Minuten vorher“)
       function chosen(select) {
         const label = select.selectedOptions[0]?.textContent || "";
         return select == f.alert ? `${tr("Alert")}: ${label}` : label;
       }
-      // „Custom…“ bei Wiederholung und Erinnerung: Thunderbirds eigene Dialoge
-      // (wie im großen Fenster); Abbrechen lässt die vorige Auswahl stehen
+      // „Custom…“ bei der Wiederholung: Thunderbirds eigener Dialog (wie im
+      // großen Fenster), bei der Erinnerung das eigene Popover unten;
+      // Abbrechen lässt die vorige Auswahl stehen
       const customOption = select => select.querySelector('option[value="CUSTOM"]');
       const resetCustom = () => {
         panel.__mcRecurrence = null;
         panel.__mcAlarms = null;
+        panel.__mcAlertSpec = null;
         customOption(f.repeat).textContent = tr("Custom…");
         customOption(f.alert).textContent = tr("Custom…");
+        // (beim Öffnen: Abbrechen holt sonst die Wahl vom vorigen Mal zurück)
+        lastChoice.set(f.repeat, f.repeat.value);
+        lastChoice.set(f.alert, f.alert.value);
+        panel.__mcAlertCustomParts?.panel.hidePopup();
       };
       panel.__mcResetCustom = resetCustom;
       const modal = (url, args) => {
@@ -248,6 +280,12 @@ class EnhancerKalender {
       const lastChoice = new WeakMap([[f.repeat, ""], [f.alert, ""]]);
       for (const input of [f.repeat, f.alert]) {
         input.addEventListener("change", () => {
+          // Erinnerung „Custom…“: eigenes kleines Popover an der Zeile (unten);
+          // OK bzw. Abbrechen setzen die Auswahl dort
+          if (input == f.alert && input.value == "CUSTOM") {
+            w.setTimeout(() => panel.__mcAlertCustom?.(), 0);
+            return;
+          }
           if (input.value == "CUSTOM") {
             const draft = buildItem({ plain: true }).item;
             let ok = false;
@@ -268,24 +306,6 @@ class EnhancerKalender {
                 const text = recurrenceRule2String(panel.__mcRecurrence, draft.startDate, draft.endDate, draft.startDate.isDate) || "";
                 customOption(f.repeat).textContent = text.split("\n")[0].replace(/[.,;:]\s*$/, "").trim() || tr("Custom…");
               }
-            } else {
-              modal("chrome://calendar/content/calendar-event-dialog-reminder.xhtml", {
-                reminders: panel.__mcAlarms || [],
-                item: draft,
-                timezone: cal.dtz.defaultTimezone,
-                calendar: selectedCalendar(),
-                onOk: reminders => {
-                  panel.__mcAlarms = reminders;
-                  ok = reminders.length > 0;
-                },
-                onCancel() {},
-              });
-              if (ok) {
-                const alarms = panel.__mcAlarms;
-                customOption(f.alert).textContent = alarms.length == 1
-                  ? alarms[0].toString(draft)
-                  : tr("{n} alerts", { n: alarms.length });
-              }
             }
             if (!ok) {
               input.value = lastChoice.get(input);
@@ -294,6 +314,220 @@ class EnhancerKalender {
           lastChoice.set(input, input.value);
           updateSummary();
         });
+      }
+      // Erinnerung „Custom…“ wie in Apple Kalender (Board RSn_4, Soll 2 bis 5),
+      // ohne dessen oberste Auswahl „Message with sound“: kleines Popover mit
+      // Pfeil an der Zeile „Alert“, Zahl und Einheit (Menü wie die übrigen
+      // Auswahllisten, mit Trennlinie vor „on date“); „on date“ ersetzt die
+      // Zahl durch Datum (mit dem kleinen Monatskalender der Datumsfelder) und
+      // Uhrzeit. OK übernimmt, die Zeile zeigt die Erinnerung kurz („20 minutes
+      // before“); ein Wert aus dem Menü (z. B. 15 minutes before) wählt dort
+      // diesen Eintrag. Cancel, Escape oder Klick daneben lassen die vorige Wahl
+      const UNIT_WORD = { M: "minute", H: "hour", D: "day" };
+      const ac = {};
+      ac.num = el("input", { class: "mc-qa-num", type: "text", inputmode: "numeric", maxlength: "3", "aria-label": tr("Number") });
+      ac.unit = el("select", { class: "mc-qa-unit" }, ...options([
+        ["AT", tr("At time of event")],
+        ["M-", tr("minutes before")], ["H-", tr("hours before")], ["D-", tr("days before")],
+        ["M+", tr("minutes after")], ["H+", tr("hours after")], ["D+", tr("days after")],
+      ]), el("hr"), ...options([["DATE", tr("on date")]]));
+      let absAt = null;
+      const dateEdit = inlineDateEdit(w, {
+        get: () => (absAt ? new Date(absAt) : null),
+        set: t => {
+          absAt = new Date(t.getFullYear(), t.getMonth(), t.getDate(), absAt.getHours(), absAt.getMinutes());
+          dateEdit.render();
+        },
+        off: () => false,
+      });
+      const timeEdit = timeSegEdit(w, {
+        get: () => (absAt ? [absAt.getHours(), absAt.getMinutes()] : null),
+        set: ([h, m]) => (absAt = new Date(absAt.getFullYear(), absAt.getMonth(), absAt.getDate(), h, m)),
+        off: () => false,
+      });
+      ac.cancel = el("button", { type: "button", class: "mc-qc-btn" }, tr("Cancel"));
+      ac.ok = el("button", { type: "button", class: "mc-qc-btn mc-qc-primary" }, tr("OK"));
+      ac.root = el("div", { class: "mc-qa" },
+        el("div", { class: "mc-qa-line mc-qc-ctrl" }, ac.num, ac.unit, dateEdit.box, timeEdit.box),
+        el("div", { class: "mc-qa-footer" }, ac.cancel, ac.ok));
+      const acPanel = d.createXULElement("panel");
+      acPanel.id = "mcAlertCustom";
+      acPanel.setAttribute("type", "arrow");
+      acPanel.setAttribute("noautofocus", "true");
+      acPanel.append(ac.root);
+      // (im Schnellfenster als dessen Kind: Klicks darin schließen es nicht)
+      panel.append(acPanel);
+      const acMini = miniMonthPopover(w, dateEdit, {
+        get: () => (absAt ? new Date(absAt) : null),
+        set: t => (absAt = new Date(t.getFullYear(), t.getMonth(), t.getDate(), absAt.getHours(), absAt.getMinutes())),
+        off: () => false,
+      }, acPanel);
+      ac.panel = acPanel;
+      ac.mini = acMini.panel;
+      panel.__mcAlertCustomParts = ac;
+      const kind = () => (ac.unit.value == "AT" ? "at" : ac.unit.value == "DATE" ? "date" : "rel");
+      const count = () => (/^\d{1,3}$/.test(ac.num.value.trim()) ? Number(ac.num.value.trim()) : 0);
+      const syncKind = () => {
+        ac.root.dataset.kind = kind();
+        ac.ok.disabled = kind() == "rel" && count() < 1;
+      };
+      ac.unit.addEventListener("change", () => {
+        if (kind() == "rel" && count() < 1) {
+          ac.num.value = "15";
+        }
+        syncKind();
+        dateEdit.render();
+        timeEdit.render();
+      });
+      // nur Ziffern; ↑/↓ zählen wie bei Datum und Uhrzeit
+      ac.num.addEventListener("input", () => {
+        const v = ac.num.value.replace(/\D/g, "").slice(0, 3);
+        if (v != ac.num.value) {
+          ac.num.value = v;
+        }
+        syncKind();
+      });
+      ac.num.addEventListener("keydown", event => {
+        if (event.key == "ArrowUp" || event.key == "ArrowDown") {
+          ac.num.value = String(Math.min(999, Math.max(1, count() + (event.key == "ArrowUp" ? 1 : -1))));
+          ac.num.select();
+          syncKind();
+          event.preventDefault();
+        }
+      });
+      // Auswahl → Erinnerung; die Werte des Menüs der Zeile als solche
+      const specOf = () => {
+        dateEdit.commit();
+        const k = kind();
+        if (k == "date") {
+          return { kind: k, at: new Date(absAt) };
+        }
+        return k == "at" ? { kind: k } : { kind: k, n: count(), unit: ac.unit.value[0], before: ac.unit.value[1] == "-" };
+      };
+      const presetOf = spec => {
+        if (spec.kind == "at") {
+          return "PT0M";
+        }
+        if (spec.kind != "rel" || !spec.before) {
+          return null;
+        }
+        const iso = spec.unit == "D" ? `P${spec.n}D` : `PT${spec.n}${spec.unit}`;
+        return customOption(f.alert).parentNode.querySelector(`option[value="${iso}"]`) ? iso : null;
+      };
+      const shortForm = spec => {
+        if (spec.kind == "at") {
+          return tr("At time of event");
+        }
+        if (spec.kind == "date") {
+          return `${fmtDate.format(spec.at)} ${fmtTime.format(spec.at)}`;
+        }
+        const dir = spec.before ? "before" : "after", word = UNIT_WORD[spec.unit];
+        return spec.n == 1 ? tr(`1 ${word} ${dir}`) : tr(`{n} ${word}s ${dir}`, { n: spec.n });
+      };
+      const alarmOf = spec => {
+        const alarm = new CalAlarm();
+        alarm.action = "DISPLAY";
+        if (spec.kind == "date") {
+          alarm.related = Ci.calIAlarm.ALARM_RELATED_ABSOLUTE;
+          alarm.alarmDate = toCal(spec.at, false).getInTimezone(cal.dtz.UTC);
+        } else {
+          alarm.related = state.mode == "task" ? Ci.calIAlarm.ALARM_RELATED_END : Ci.calIAlarm.ALARM_RELATED_START;
+          const offset = cal.createDuration(spec.kind == "at" ? "PT0M" : spec.unit == "D" ? `P${spec.n}D` : `PT${spec.n}${spec.unit}`);
+          offset.isNegative = spec.kind == "rel" && spec.before;
+          alarm.offset = offset;
+        }
+        return alarm;
+      };
+      // Vorbelegung: die zuletzt eigene Erinnerung, sonst der Wert der Zeile, sonst 15 minutes before
+      const fill = () => {
+        const spec = panel.__mcAlertSpec;
+        const prev = lastChoice.get(f.alert);
+        const m = /^P(?:T(\d+)([MH])|(\d+)D)$/.exec(prev || "");
+        ac.num.value = "15";
+        ac.unit.value = "M-";
+        if (spec?.kind == "rel") {
+          ac.num.value = String(spec.n);
+          ac.unit.value = spec.unit + (spec.before ? "-" : "+");
+        } else if (spec?.kind) {
+          ac.unit.value = spec.kind == "at" ? "AT" : "DATE";
+        } else if (prev == "PT0M") {
+          ac.unit.value = "AT";
+        } else if (m) {
+          ac.num.value = m[1] || m[3];
+          ac.unit.value = `${m[2] || "D"}-`;
+        }
+        const start = state.mode == "task" ? parse(f.dueDate.value, f.dueTime.value) : when(f.startDate, f.startTime);
+        absAt = spec?.kind == "date" ? new Date(spec.at) : start || new Date();
+        absAt.setSeconds(0, 0);
+        dateEdit.render();
+        timeEdit.render();
+        syncKind();
+      };
+      let acDone = false;
+      const openAlertCustom = () => {
+        if (panel.state != "open" || acPanel.state == "open" || acPanel.state == "showing") {
+          return;
+        }
+        acDone = false;
+        fill();
+        // Pfeil auf die Zeile „Alert“ (dafür die Zeilen aufgeklappt), das Popover
+        // darunter bzw. darüber, wo kein Platz ist
+        root.toggleAttribute("data-expanded", true);
+        acPanel.openPopup(f.alert, "after_start", 0, 0, false, false);
+      };
+      panel.__mcAlertCustom = openAlertCustom;
+      const okAlertCustom = () => {
+        if (ac.ok.disabled) {
+          return;
+        }
+        const spec = specOf();
+        const preset = presetOf(spec);
+        resetAlertCustom();
+        if (preset) {
+          f.alert.value = preset;
+        } else {
+          panel.__mcAlertSpec = spec;
+          panel.__mcAlarms = [alarmOf(spec)];
+          customOption(f.alert).textContent = shortForm(spec);
+          f.alert.value = "CUSTOM";
+        }
+        lastChoice.set(f.alert, f.alert.value);
+        acDone = true;
+        acPanel.hidePopup();
+        updateSummary();
+      };
+      function resetAlertCustom() {
+        panel.__mcAlertSpec = null;
+        panel.__mcAlarms = null;
+        customOption(f.alert).textContent = tr("Custom…");
+      }
+      ac.ok.addEventListener("click", okAlertCustom);
+      ac.cancel.addEventListener("click", () => acPanel.hidePopup());
+      ac.root.addEventListener("keydown", event => {
+        if (event.key == "Enter" && !event.defaultPrevented && event.target != ac.cancel) {
+          event.preventDefault();
+          okAlertCustom();
+        }
+      });
+      acPanel.addEventListener("popupshown", event => {
+        if (event.target == acPanel && kind() == "rel") {
+          ac.num.focus();
+          ac.num.select();
+        }
+      });
+      acPanel.addEventListener("popuphidden", event => {
+        if (event.target != acPanel) {
+          return;
+        }
+        acMini.panel.hidePopup();
+        if (!acDone) {
+          f.alert.value = lastChoice.get(f.alert);
+          updateSummary();
+        }
+      });
+      // Ereignisse nicht an das Schnellfenster weitergeben (dessen popuphidden räumt sonst auf)
+      for (const type of ["popupshowing", "popupshown", "popuphiding", "popuphidden"]) {
+        acPanel.addEventListener(type, event => event.stopPropagation());
       }
       const setMode = m => {
         state.mode = m;
@@ -306,7 +540,8 @@ class EnhancerKalender {
         panel.__mcApplyNatural?.();
       };
       panel.__mcSetMode = setMode;
-      // Aufgabe statt Termin: kein vorläufiger Termin im Tag
+      // Aufgabe statt Termin: kein vorläufiger Termin im Tag (die Spitze am „+“
+      // bleibt, sie zeigt weiter auf den Knopf)
       for (const seg of [f.segEvent, f.segTask]) {
         seg.addEventListener("click", () => {
           if (state.mode == "task" && panel.__mcGhost) {
@@ -355,6 +590,10 @@ class EnhancerKalender {
         updateSummary();
       });
       f.calendar.addEventListener("change", updateColor);
+      f.calendar.addEventListener("change", updatePrivacy);
+      for (const input of [f.showAs, f.privacy]) {
+        input.addEventListener("change", updateSummary);
+      }
 
       // Natürliche Eingabe: Datum/Uhrzeit aus dem Titel übernehmen, solange
       // sie nicht von Hand geändert wurden; der Titel wird ohne sie angelegt
@@ -512,13 +751,27 @@ class EnhancerKalender {
           name.textContent = (panel.__mcParsed?.title || f.title.value).trim() || tr("New Event");
         }
       });
-      // zu (Abbrechen, Esc, Klick daneben): vorläufigen Termin entfernen – nach
-      // „Add“ erst, wenn der echte Termin da ist (sonst kurz eine Lücke)
+      // zu (Klick daneben, Esc, Eingabetaste im Titel): wie Apple Kalender
+      // angelegt, außer nach „Delete“; den vorläufigen Termin erst entfernen,
+      // wenn der echte da ist (sonst kurz eine Lücke)
+      panel.addEventListener("popupshown", event => {
+        if (event.target == panel && !panel.__mcShownAt) {
+          panel.__mcShownAt = Date.now();
+        }
+      });
       panel.addEventListener("popuphidden", event => {
         // (__mcReopen: nur unsichtbar zum Neuöffnen an der richtigen Stelle geschlossen, siehe openQuickCreate)
         if (event.target != panel || panel.__mcReopen) {
           return;
         }
+        // (nie gezeigt oder gleich wieder zu, ohne Titel: kein Schließen durch
+        // den Nutzer – unter Linux ohne Fenstermanager klappt es teils sofort zu)
+        const shown = panel.__mcShownAt;
+        const spurious = !f.title.value.trim() && (!shown || Date.now() - shown < 250);
+        if (!panel.__mcDone && !spurious) {
+          save();
+        }
+        panel.__mcDone = true;
         panel.removeAttribute("mc-tip");
         const ghost = panel.__mcGhost;
         panel.__mcGhost = null;
@@ -621,6 +874,9 @@ class EnhancerKalender {
         if (notes) {
           item.setProperty("DESCRIPTION", notes);
         }
+        if (f.privacy.value != "PUBLIC" && !f.privacy.disabled) {
+          item.setProperty("CLASS", f.privacy.value);
+        }
         if (!plain && f.alert.value == "CUSTOM" && panel.__mcAlarms) {
           for (const alarm of panel.__mcAlarms) {
             item.addAlarm(alarm.clone());
@@ -637,15 +893,14 @@ class EnhancerKalender {
         item.calendar = calendar;
         return { item, calendar };
       };
-      const add = async () => {
+      // anlegen (beim Schließen): der vorläufige Termin bleibt, bis der echte da ist
+      const save = async () => {
         const { item, calendar } = buildItem();
         if (!calendar) {
           return;
         }
-        // (vor dem Schließen: der vorläufige Termin bleibt, bis der echte da ist)
         let added;
         panel.__mcAdding = new Promise(resolve => (added = resolve));
-        panel.hidePopup();
         try {
           await w.doTransaction("add", item, calendar, null, null);
         } catch (e) {
@@ -655,8 +910,14 @@ class EnhancerKalender {
           panel.__mcAdding = null;
         }
       };
+      // Teilnehmer: vorerst Thunderbirds großes Fenster mit allem Eingegebenen
+      // (dort angelegt, hier nicht noch einmal)
       const more = () => {
         const { item, calendar } = buildItem();
+        if (!calendar) {
+          return;
+        }
+        panel.__mcDone = true;
         panel.hidePopup();
         try {
           if (state.mode == "task") {
@@ -668,19 +929,41 @@ class EnhancerKalender {
           log("quick create dialog error", String(e).slice(0, 160));
         }
       };
-      f.add.addEventListener("click", add);
-      f.more.addEventListener("click", more);
       f.invitees.addEventListener("click", more);
-      f.cancel.addEventListener("click", () => panel.hidePopup());
+      // „Delete“: verwerfen, nichts anlegen
+      const discard = () => {
+        panel.__mcDone = true;
+        panel.hidePopup();
+      };
+      panel.__mcDiscard = discard;
+      f.del.addEventListener("click", discard);
       root.addEventListener("keydown", e => {
         if (e.key == "Enter" && !e.isComposing && e.target.localName == "input" && e.target.type == "text") {
           e.preventDefault();
-          add();
+          panel.hidePopup();
         }
       });
     }
 
     // --- Vorbelegen und öffnen ---
+    // noch offen (z. B. „+“ bei offenem Fenster): erst schließen (legt das
+    // bisherige an), dann neu öffnen – sonst überschriebe das Vorbelegen
+    // dessen Felder, bevor es angelegt ist
+    if (["open", "showing", "hiding"].includes(panel.state) && !panel.__mcReopen) {
+      const again = event => {
+        if (event.target == panel) {
+          panel.removeEventListener("popuphidden", again);
+          this.openQuickCreate(w, mode, anchor, preset);
+        }
+      };
+      panel.addEventListener("popuphidden", again);
+      if (panel.state != "hiding") {
+        panel.hidePopup();
+      }
+      return;
+    }
+    panel.__mcDone = false;
+    panel.__mcShownAt = null;
     const f = panel.__mc;
     const root = panel.firstElementChild;
     root.removeAttribute("data-expanded");
@@ -695,13 +978,14 @@ class EnhancerKalender {
     f.alert.value = "";
     panel.__mcResetCustom?.();
     f.showAs.value = "OPAQUE";
+    f.privacy.value = "PUBLIC";
     // Tag: in der Today-Pane der dort gewählte Tag, sonst heute; Beginn zur
     // nächsten vollen Stunde, eine Stunde lang
     const now = new Date();
     let day = now;
     try {
       const ts = w.TodayPane?.start;
-      if (anchor?.id == "todaypane-new-event-button" && ts) {
+      if ((anchor?.id == "todaypane-new-event-button" || anchor?.id == "mcTodayNew") && ts) {
         day = new Date(ts.year, ts.month, ts.day, now.getHours(), now.getMinutes());
       }
     } catch {} // gewollt: Beginn der Today-Pane nicht lesbar, es gilt heute
@@ -743,6 +1027,8 @@ class EnhancerKalender {
     // selbst so weit nach links rücken, dass es ganz ins Fenster und auf den
     // Bildschirm passt (z. B. unter dem „+“ ganz rechts in der Today-Pane)
     const PANEL_W = 380;
+    // Mitte der Spitze mindestens so weit vom Rand: Rundung 20 + halbe Breite 12
+    const TIP_EDGE = 32;
     const screenRight = w.screen.availLeft + w.screen.availWidth;
     panel.__mcPlaced = null;
     // wie Apple Kalender: Doppelklick legt sofort sichtbar einen vorläufigen
@@ -804,6 +1090,10 @@ class EnhancerKalender {
       panel.__mcBack = null;
     }
     panel.__mcReopen = false;
+    // Spitze nur, wo dieser Aufruf sie setzt (vorläufiger Termin, „+“)
+    panel.removeAttribute("mc-tip");
+    panel.style.removeProperty("--mc-tip-x");
+    panel.style.removeProperty("--mc-tip-y");
     if (preset?.at?.rect) {
       // neben dem angeklickten Tag wie in Apple Kalender: auf der Seite zur
       // Fenstermitte hin (Tag rechts → links daneben), senkrecht mittig zur
@@ -842,8 +1132,9 @@ class EnhancerKalender {
           y: Math.round(bottom - top >= height ? fit(y, height, top, bottom) : fit(y, height, scrT + 8, scrT + w.screen.availHeight - 8)),
           side: toRight ? "right" : "left",
         };
-        // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt)
-        placed.tip = Math.round(Math.max(24, Math.min(height - 24, cell.top + cell.height / 2 - placed.y)));
+        // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt: die
+        // 24 px breite Spitze samt weichem Ansatz bleibt neben den runden Ecken)
+        placed.tip = Math.round(Math.max(TIP_EDGE, Math.min(height - TIP_EDGE, cell.top + cell.height / 2 - placed.y)));
         return placed;
       };
       // Höhe erst nach dem Öffnen bekannt: mit der Höhe vom letzten Mal öffnen
@@ -861,8 +1152,17 @@ class EnhancerKalender {
       // (unsichtbar heißt wirklich unsichtbar: Thunderbirds Panel überblendet opacity mit einer Transition und
       // „animate=open“ setzt opacity 1, ein einfaches „opacity: 0“ blendete von der alten Deckkraft aus und
       // zeigte das Fenster kurz an der geschätzten Stelle; darum !important und ohne Transition)
-      panel.style.setProperty("opacity", "0", "important");
-      panel.style.setProperty("transition", "none", "important");
+      // macOS ab dem zweiten Öffnen (Höhe bekannt) nicht ausblenden: das System berechnet den Schatten aus dem
+      // Fenster und nicht neu, während die Deckkraft einblendet – das Fenster flackerte jedes Mal einmal kurz.
+      // Dort rückt moveTo ohnehin sofort, nötig ist das Ausblenden nur beim ersten Öffnen
+      const hide = !(Services.appinfo.OS == "Darwin" && panel.__mcHeight);
+      if (hide) {
+        panel.style.setProperty("opacity", "0", "important");
+        panel.style.setProperty("transition", "none", "important");
+      } else {
+        panel.style.removeProperty("opacity");
+        panel.style.removeProperty("transition");
+      }
       const reveal = () => {
         panel.style.removeProperty("transition");
         panel.style.removeProperty("opacity");
@@ -918,11 +1218,24 @@ class EnhancerKalender {
       const x = Math.max(w.screen.availLeft + 8, Math.min(preset.at.x + 8, screenRight - PANEL_W - 8));
       panel.openPopupAtScreen(x, preset.at.y + 8, false);
     } else if (anchor) {
-      const r = anchor.getBoundingClientRect();
+      // am „+“ (Symbolleiste, Today-Pane): Fenster mittig über bzw. unter dem
+      // Knopf, am Fenster- und Bildschirmrand eingeschoben; die Spitze steht
+      // schon vor dem Öffnen genau über der Knopfmitte und wandert bei einer
+      // Randverschiebung um genau diese mit (nicht nach dem Öffnen gemessen:
+      // sonst sprang sie oder erschien erst nach dem Fenster)
+      const target = anchor.querySelector?.("button") || anchor;
+      const r = target.getBoundingClientRect();
       const below = r.top < w.innerHeight / 2;
+      const lo = Math.max(8, w.screen.availLeft - w.mozInnerScreenX + 8);
       const right = Math.min(w.innerWidth, screenRight - w.mozInnerScreenX) - 8;
-      const left = Math.max(8, Math.min(r.left + r.width / 2 - PANEL_W / 2, right - PANEL_W));
-      panel.openPopup(anchor, below ? "after_start" : "before_start", Math.round(left - r.left), below ? 4 : -4);
+      const mid = r.left + r.width / 2;
+      const left = Math.round(right - lo >= PANEL_W ? Math.max(lo, Math.min(mid - PANEL_W / 2, right - PANEL_W)) : lo);
+      // (Gecko rundet den Versatz zum Knopf auf ganze Pixel: die Spitze vom
+      // tatsächlichen linken Rand aus rechnen, nicht vom gewünschten)
+      const off = Math.round(left - r.left);
+      panel.setAttribute("mc-tip", below ? "top" : "bottom");
+      panel.style.setProperty("--mc-tip-x", `${Math.max(TIP_EDGE, Math.min(PANEL_W - TIP_EDGE, mid - Math.round(r.left + off)))}px`);
+      panel.openPopup(target, below ? "after_start" : "before_start", off, below ? 4 : -4);
     } else {
       panel.openPopup(null, "", Math.round(w.innerWidth / 2 - 190), 80, false, false);
     }

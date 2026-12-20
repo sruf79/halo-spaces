@@ -184,6 +184,9 @@ PICK_HASH = re.compile(r"\bcherry[- ]pick(?:ed)?(?:\s+(?:von|from|aus))?\s*\(?\s
 # (18.11.2026: „Rest (gemessen, nicht Teil dieses Fixes)“ stand ohne „Offen:“ in einer Notiz)
 REST = re.compile(r"\boffen(?:e[nrs]?)?\b|\bRest\b|teilweise|Rückfrage|kein Fix|nicht behoben|nicht gelöst|nicht Teil|noch nicht|bleibt (?:In Progress|Todo)(?!\s+bis\b[^.\n]*\b(?:Release|Windows|CI|Push))", re.I)
 # („bleibt In Progress bis grüner Windows-Lauf“ wartet nur auf das Release, das jetzt da ist)
+# Ursache nicht belegt, im Titel oder in irgendeiner Notiz (Maintainer 18.12.2026: „bleibt offen, Ursache nur vermutet“):
+# solche Einträge (meist „Tests: flackert …“) schließt der Schließweg nie selbst, sie gehen in den Entscheid-Schritt
+UNBELEGT = re.compile(r"bleibt offen|nur durch Wiederholung grün|Ursache nur vermutet", re.I)
 REIHE = re.compile(r"(?<![0-9/])([0-9]+)/([0-9]+|n)(?![0-9/])(?!\s*(?:px|pt|%|ms))")
 def reihe(titel):   # „(2/5)“, „Teil 3/n“ – keine Maße wie „30/24 px“ (n größer als m); „Tests: …“ nie (CI-Kennungen wie „beta 1/4“)
     if re.match(r"Tests\s*:", titel): return None
@@ -297,6 +300,7 @@ for it in items:
     elif any(zurueck(s) for s in treffer):
         if any(RUECK.search(a) for a in abs_[j + 1:]): continue   # Rücknahme schon vermerkt (Fehlversuch bzw. zurückgenommen)
         grund = "Commit zurückgenommen (Revert)"
+    elif UNBELEGT.search(titel) or any(UNBELEGT.search(a) for a in abs_): grund = "Ursache nicht belegt (bleibt offen, nur durch Wiederholung grün oder Ursache nur vermutet)"
     elif st not in ("In Progress", "Wartet auf Prüfung"): grund = "Status %s trotz Commit im Release" % (st or "leer")   # (Wartet auf Prüfung seit 20.12.2026: gebaut, schließt wie In Progress)
     elif any(REST.search(a) for a in abs_[j:] if not re.match(r"\s*abgenommen", a, re.I)): grund = "offener Rest oder offene Frage in der Notiz"
     else:

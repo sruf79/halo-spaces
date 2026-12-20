@@ -203,6 +203,8 @@ jq --arg G ${G[1,7]} --arg W $w --arg A $a '.items += [
  {id: "PVTI_fremd_neu", status: "In Progress", title: "Mail: Prüfzweig frisch", body: "committet auf pruef/y (\($W))", statusSeit: "2026-11-18T08:00:00Z"},
  {id: "PVTI_ohnehash", status: "In Progress", title: "Mail: ohne Hash, ohne Datum", body: "committet auf pruef/z, wartet auf CI"},
  {id: "PVTI_teste", status: "In Progress", title: "Tests: beta 1/4 flackert", body: "committet \($A)"},
+ {id: "PVTI_unbel_titel", status: "In Progress", title: "Tests: flackert – Knöpfe (linux beta 1/4, nur durch Wiederholung grün)", body: "committet \($A)"},
+ {id: "PVTI_unbel_notiz", status: "In Progress", title: "Tests: flackert – Ports", body: "committet \($A)\n\nbleibt offen, Ursache nur vermutet"},
  {id: "PVTI_fg", status: "Fehlgeschlagen", title: "Mail: zweimal rot", body: "committet \($A)\n\nFehlversuch 2: rot"},
  {id: "PVTI_klam_xyz12", status: "In Progress", title: "Mail: Klammer", body: "Aufwand: 1 · Modell: Sonnet · wartet auf Teile"},
  {id: "PVTI_klam_offen", status: "In Progress", title: "Mail: Klammer mit offenem Teil", body: "Aufwand: 1 · Modell: Sonnet"},
@@ -220,11 +222,13 @@ pruefe "Commit seit über der Frist nicht auf main: Notiz „zurück auf Todo“
 pruefe "Commit nicht auf main, Frist läuft noch: unberührt" '! grep -q PVTI_fremd_neu $T/folge.log'
 pruefe "ohne Hash und ohne statusSeit: unberührt" '! grep -q PVTI_ohnehash $T/folge.log'
 pruefe "Titel „Tests: beta 1/4“ ist keine Reihe (geschlossen)" 'grep -q "^status PVTI_teste done" $T/folge.log && ! grep -q "^notiz PVTI_teste Schritt" $T/folge.log'
+pruefe "Ursache nicht belegt im Titel („nur durch Wiederholung grün“): Zweifel, nicht geschlossen" '! grep -q PVTI_unbel_titel $T/folge.log && zeile "^Zweifel: PVTI_unbel_titel .*Ursache nicht belegt"'
+pruefe "Ursache nicht belegt in der Notiz („Ursache nur vermutet“): Zweifel, nicht geschlossen" '! grep -q PVTI_unbel_notiz $T/folge.log && zeile "^Zweifel: PVTI_unbel_notiz .*Ursache nicht belegt"'
 pruefe "Fehlgeschlagen: unberührt, kein Zweifel" '! grep -q PVTI_fg $T/folge.log && ! zeile PVTI_fg'
 pruefe "Klammer, alle Teile archiviert: Notiz und Done" '[[ $(grep PVTI_klam_xyz12 $T/folge.log | xargs) == "notiz PVTI_klam_xyz12 alle Teile erledigt, automatisch geschlossen (nach Release v1.1.0) status PVTI_klam_xyz12 done" ]]'
 pruefe "Klammer mit offenem Teil: unberührt" '! grep -q PVTI_klam_offen $T/folge.log'
 pruefe "Summenzeile mit wartet auf Release, zurück auf Todo, Klammern" 'zeile ", wartet auf Release 2, zurück auf Todo 1, Klammern 1"'
-jq '.items |= map(select(.id | test("^PVTI_(main|fremd_|ohnehash|teste|fg|klam_|teil_offen)") | not))' $T/board.json > $T/x && mv $T/x $T/board.json
+jq '.items |= map(select(.id | test("^PVTI_(main|fremd_|ohnehash|teste|unbel_|fg|klam_|teil_offen)") | not))' $T/board.json > $T/x && mv $T/x $T/board.json
 
 # --- Board nicht lesbar: nichts schließen, Meldung an neon, Exitcode 1 ---
 mv $T/board.json $T/board.weg; : > $T/folge.log

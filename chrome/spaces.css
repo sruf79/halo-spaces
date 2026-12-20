@@ -13126,6 +13126,15 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   display: none !important;
 }
 
+/* Einstellungen → Kalender: „Events and Tasks“ samt „New Calendar Event Dialog
+   (EXPERIMENTAL)“ entfällt ganz (Maintainer 19.12.2026, Board TD-zQ); das
+   Verhalten ist fest (Erweiterung, syncCalendarDefaults). Auch die
+   umschließende Fläche, damit keine Lücke bleibt */
+#paneDeck div[data-category="paneCalendar"]:has(> #defaults-itemtype-groupbox),
+#defaults-itemtype-groupbox {
+  display: none !important;
+}
+
 /* ---------- Kalender und Aufgaben: ein „+“ wie in Apple Kalender ----------
    öffnet gleich das Schnellfenster (#mcQuickPanel, Erweiterung) */
 :root:is([mc-tab="calendar"], [mc-tab="tasks"]) #unifiedToolbarContent > li[item-id="new-task"] {

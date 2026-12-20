@@ -5915,22 +5915,6 @@ menupopup > menuseparator::before {
   background-color: transparent !important;
 }
 
-/* Häkchen beim gewählten Eintrag wie in den Auswahllisten der Einstellungen
-   (Zeichen im Feld 8 px links davor im Rand, 1 px Luft, der Text bleibt in
-   derselben Spalte); Thunderbird zeigt im aufgeklappten <select> sonst nur
-   beim Öffnen die Akzentfläche (Erinnerungs-Menü des Schnellfensters) */
-#ContentSelectDropdown > menupopup > menuitem[selected]::before {
-  content: "\2713" !important;
-  display: block !important;
-  visibility: visible !important;
-  box-sizing: border-box !important;
-  width: var(--mt-menu-check-field) !important;
-  margin-inline: calc(-1 * (var(--mt-menu-check-field) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
-  padding: 0 !important;
-  text-align: center !important;
-  font-size: calc(var(--mt-menu-check-field) + 1px) !important;
-}
-
 panel {
   --panel-border-radius: 12px !important;
 }
@@ -21847,6 +21831,15 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 /* Einstellungen → Window Layout entfällt ganz (Board TD2oo): die Titelleiste ist immer
    ausgeblendet, die Tab-Leiste bleibt aus; die Pref wird in implementation.js zurückgesetzt */
 #layoutGroup {
+  display: none !important;
+}
+
+/* Einstellungen → Kalender: „Events and Tasks“ samt „New Calendar Event Dialog
+   (EXPERIMENTAL)“ entfällt ganz (Maintainer 19.12.2026, Board TD-zQ); das
+   Verhalten ist fest (Erweiterung, syncCalendarDefaults). Auch die
+   umschließende Fläche, damit keine Lücke bleibt */
+#paneDeck div[data-category="paneCalendar"]:has(> #defaults-itemtype-groupbox),
+#defaults-itemtype-groupbox {
   display: none !important;
 }
 

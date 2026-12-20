@@ -1813,6 +1813,33 @@ function syncListView() {
   }
 }
 
+// Einstellungen → Kalender → „Events and Tasks“ und „New Calendar Event Dialog
+// (EXPERIMENTAL)“ entfallen (Maintainer 19.12.2026, „ja“, Board TD-zQ); festes
+// Verhalten wie in Apple Kalender: neuer Termin 60 Minuten, Aufgaben ohne
+// Start und Fälligkeit, Termine und Aufgaben im eigenen Fenster statt im Tab,
+// der experimentelle Dialog aus, Löschen ohne Rückfrage (bei Serien bleibt die
+// eigene Frage „nur diesen oder alle“). Beim Start und bei jeder Änderung
+const CAL_FIXED_PREFS = {
+  "calendar.event.defaultlength": 60,
+  "calendar.task.defaultstart": "none",
+  "calendar.task.defaultdue": "none",
+  "calendar.item.editInTab": false,
+  "calendar.item.promptDelete": false,
+  "calendar.dialogs.new.enabled": false,
+};
+function syncCalendarDefaults() {
+  const p = Services.prefs;
+  for (const [name, soll] of Object.entries(CAL_FIXED_PREFS)) {
+    if (typeof soll == "number") {
+      if (p.getIntPref(name, -1) !== soll) p.setIntPref(name, soll);
+    } else if (typeof soll == "string") {
+      if (p.getStringPref(name, "") !== soll) p.setStringPref(name, soll);
+    } else if (p.getBoolPref(name, !soll) !== soll) {
+      p.setBoolPref(name, soll);
+    }
+  }
+}
+
 // Optionen, die es nicht mehr gibt (17.11.2026): „On My Mac“ erscheint von
 // selbst, sobald darin etwas liegt; Menüs immer wie macOS (keine deckenden);
 // Rückfragen immer als Blatt im Fenster; Updates nach Thunderbirds eigener
@@ -9869,6 +9896,13 @@ class CardEnhancer {
     this.restorers.push(() => {
       Services.prefs.removeObserver(LISTVIEW_PREF, viewObs);
       Services.prefs.removeObserver(PANE_PREF, viewObs);
+    });
+    // Kalender-Vorgaben fest (Termin 60 Minuten, Aufgaben ohne Datum, …)
+    syncCalendarDefaults();
+    const calObs = { observe: () => syncCalendarDefaults() };
+    for (const name of Object.keys(CAL_FIXED_PREFS)) Services.prefs.addObserver(name, calObs);
+    this.restorers.push(() => {
+      for (const name of Object.keys(CAL_FIXED_PREFS)) Services.prefs.removeObserver(name, calObs);
     });
     // Wie Apple Mail: Absender, Betreff mit Büroklammer und Stern daneben,
     // darunter die Vorschau. Thunderbirds dreizeilige Karte setzte die Symbole

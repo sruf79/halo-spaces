@@ -13953,6 +13953,38 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: „Month“ ist die stufenlose Mehrwochen-Ansicht (Umschalter Day | Week | Month, Monatsanfang oben, Pfeile je Monat, Today, Minikalender, Menü, gemerkte Ansicht, sechs Wochen, Einstellungen)", month_is_multiweek, results)
 
+    def cal_prefs_fixed():
+        # Einstellungen › Kalender: „Events and Tasks“ und „New Calendar Event Dialog (EXPERIMENTAL)“ entfallen
+        # (Maintainer 19.12.2026, Board TD-zQ); Termin 60 Minuten, Aufgaben ohne Start/Fälligkeit, nicht im Tab,
+        # experimenteller Dialog aus, Löschen ohne Rückfrage – ein geänderter Wert springt zurück
+        res = m.js(r"""
+          const P = Services.prefs;
+          const lies = () => [P.getIntPref("calendar.event.defaultlength", -1), P.getStringPref("calendar.task.defaultstart", ""),
+            P.getStringPref("calendar.task.defaultdue", ""), P.getBoolPref("calendar.item.editInTab", true),
+            P.getBoolPref("calendar.item.promptDelete", true), P.getBoolPref("calendar.dialogs.new.enabled", true)];
+          const out = { start: lies() };
+          P.setIntPref("calendar.event.defaultlength", 30);
+          P.setStringPref("calendar.task.defaultstart", "now");
+          P.setStringPref("calendar.task.defaultdue", "tomorrow");
+          P.setBoolPref("calendar.item.editInTab", true);
+          P.setBoolPref("calendar.item.promptDelete", true);
+          P.setBoolPref("calendar.dialogs.new.enabled", true);
+          out.zurueck = await until(() => JSON.stringify(lies()) == JSON.stringify([60, "none", "none", false, false, false]), 4000);
+          out.nachher = lies();
+          w.openPreferencesTab("paneCalendar");
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.readyState == "complete" && tm.currentTabInfo.browser.contentDocument.getElementById("viewsMultiweekGroupbox"), "Einstellungen › Kalender", 8000); await ruhig(1000);
+          const cd = tm.currentTabInfo.browser.contentDocument;
+          const gb = cd.getElementById("defaults-itemtype-groupbox");
+          out.abschnitt = !gb || gb.getBoundingClientRect().height == 0 || cd.defaultView.getComputedStyle(gb).display == "none";
+          out.legenden = [...cd.querySelectorAll("#paneDeck legend")].filter(l => l.getBoundingClientRect().height > 0).map(l => l.textContent.trim());
+          tm.closeTab(tm.currentTabInfo); await ruhig(500);
+          return out;""")
+        ok = (res.get("start") == [60, "none", "none", False, False, False] and res.get("zurueck") is True
+              and res.get("abschnitt") is True
+              and not any(x in ("Events and Tasks", "New Calendar Event Dialog") for x in res.get("legenden", [])))
+        return ok, f"{res}"
+    check("Kalender: Einstellungen ohne Abschnitt „Events and Tasks“ und „New Calendar Event Dialog“, feste Vorgaben (Termin 60 Minuten, Aufgaben ohne Start/Fälligkeit, nicht im Tab, ohne Rückfrage löschen), geänderter Wert springt zurück", cal_prefs_fixed, results)
+
     def month_today_white():
         # Designer 2.12.2026: in „Month“ war die Heute-Zahl grau auf dem roten Kreis, sobald oben ein anderer Monat steht
         # (die [mc-other]-Regel war spezifischer als die Heute-Regel). Soll: immer weiß und halbfett, gewählt oder nicht;

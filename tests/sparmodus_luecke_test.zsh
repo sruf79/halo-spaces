@@ -14,11 +14,10 @@ print -r -- 'print -r -- "$1 $2 SPAR_ARBEIT=$SPAR_ARBEIT STARTS=$SPAR_ARBEIT_MAC
 print -r -- "SPAR_ARBEIT=an" > $T/an.conf
 print -r -- "SPAR_ARBEIT=aus" > $T/aus.conf
 u() { date -j -f '%F %H:%M:%S' "$1:00" +%s }
-neu() {   # <ISO-Zeit> [<Abstand>]
+neu() {   # <ISO-Zeit>
   rm -rf $T/n; mkdir -p $T/n
   export HALO_NACHT_DIR=$T/n HALO_JETZT=$1 HALO_SL_SA=$T/sa.zsh SL_AUFRUFE=$T/n/aufrufe.txt HALO_TAGESROUTINE_CONF=$T/an.conf
   export HALO_PAUSEN_DATEI=$T/n/pausen.txt HALO_VOLLDAMPF_DATEI=$T/n/volldampf.txt HALO_UEBERSPRUNGEN_LOG=$T/n/ueb.log HALO_PUSH_TROCKEN=1
-  export HALO_SL_ABSTAND=${2-3.0}
   unset HALO_KONTINGENT_JSON HALO_WOCHENANKER
 }
 lauf() { zsh ${SL:-$HIER/sparmodus-luecke.zsh} "$@" $T/repo >/dev/null 2>&1 }
@@ -27,7 +26,7 @@ prot() { cat $T/n/*-sparmodus-luecke.log 2>/dev/null }
 
 neu 2026-12-10T23:00+01:00
 lauf
-pruefe "23:00, Sparmodus aktiv: Sparmodus-Arbeit bis 00:40, Grund luecke, Schalter aus tagesroutine.conf" '[[ $(aufrufe) == "$(u "2026-12-11 00:40") luecke SPAR_ARBEIT=an STARTS=6" ]] && [[ $(prot) == *"Sparmodus aktiv (Abstand +3.0 Punkte), Lücke bis 00:40"* ]]'
+pruefe "23:00, Testrechner frei: Arbeit ohne Claude bis 00:40, Grund luecke, Schalter aus tagesroutine.conf" '[[ $(aufrufe) == "$(u "2026-12-11 00:40") luecke SPAR_ARBEIT=an STARTS=6" ]] && [[ $(prot) == *"Testrechner frei, Lücke bis 00:40: Arbeit ohne Claude (an)"* ]]'
 neu 2026-12-11T00:20+01:00
 lauf
 pruefe "00:20: noch in der Lücke bis 00:40" '[[ $(aufrufe) == "$(u "2026-12-11 00:40") luecke"* ]]'
@@ -41,12 +40,11 @@ neu 2026-12-10T23:00+01:00
 print -r -- "2026-12-10T22:30+01:00"$'\t'"neon"$'\t'"Messlauf, Mac bis 00:30"$'\t'"director"$'\t'"offen" > $T/n/termine.txt
 lauf
 pruefe "Mac-Termin 22:30 bis 00:30: um 23:00 keine Sparmodus-Arbeit, Grund im Protokoll" '[[ -z $(aufrufe) ]] && [[ $(prot) == *"gesperrt: gesperrt Mac reserviert 22:30 bis 00:30"* ]]'
-neu 2026-12-10T23:00+01:00 -2.0
+# Arbeit ohne Claude ohne Soll-Bedingung (Auswahlregel Teil 7, Maintainer 20.12.2026 Punkt 8 und Lücke 11): früher
+# „Kontingent da: nichts“ und „Kontingent nicht lesbar: nichts“, jetzt läuft sie in beiden Fällen
+neu 2026-12-10T23:00+01:00
 lauf
-pruefe "Kontingent da (Abstand −2): keine Sparmodus-Arbeit in der Lücke" '[[ -z $(aufrufe) ]] && [[ $(prot) == *"Kontingent da (Abstand -2.0 Punkte zum Soll)"* ]]'
-neu 2026-12-10T23:00+01:00 ""
-lauf
-pruefe "Kontingent nicht lesbar: nichts" '[[ -z $(aufrufe) ]] && [[ $(prot) == *"Kontingent nicht lesbar"* ]]'
+pruefe "ohne Sparmodus-Bedingung: Arbeit ohne Claude auch mit freiem Kontingent, kein Kontingent gelesen" '[[ -n $(aufrufe) ]] && [[ $(prot) != *Kontingent* ]]'
 neu 2026-12-11T06:00+01:00
 lauf
 pruefe "06:00 ohne Protokoll des Nachtlaufs: gesperrt, nichts" '[[ -z $(aufrufe) ]] && [[ $(prot) == *"gesperrt"* ]]'
@@ -69,13 +67,13 @@ pruefe "Volldampf: nichts" '[[ -z $(aufrufe) ]]'
 neu 2026-12-10T23:00+01:00
 HALO_TAGESROUTINE_CONF=$T/aus.conf lauf
 pruefe "Schalter SPAR_ARBEIT=aus: nichts" '[[ -z $(aufrufe) ]] && [[ $(prot) == *"SPAR_ARBEIT=aus"* ]]'
-# echter Abstand aus kontingent.json (höchstens 3 Stunden alt) und der Sollkurve: Do 11.12. 23:00 → Soll 94/168 = 56 %
+# kontingent.json über und unter dem Soll (Do 11.12. 23:00 → Soll 94/168 = 56 %): beide Male dieselbe Arbeit ohne Claude
 kj() { print -r -- '{"stand": "2026-12-11T22:30:00+0100", "info": {"unifiedWindows": {"seven_day": {"utilization": '$1'}}}}' > $T/n/kontingent.json }
-neu 2026-12-11T23:00+01:00; unset HALO_SL_ABSTAND; export HALO_KONTINGENT_JSON=$T/n/kontingent.json HALO_WOCHENANKER=$T/n/kein-anker.txt
+neu 2026-12-11T23:00+01:00; export HALO_KONTINGENT_JSON=$T/n/kontingent.json HALO_WOCHENANKER=$T/n/kein-anker.txt
 kj 0.70; lauf
-pruefe "kontingent.json 70 % bei Soll 56 %: Sparmodus aktiv, Sparmodus-Arbeit" '[[ -n $(aufrufe) ]] && [[ $(prot) == *"Sparmodus aktiv (Abstand +14"* ]]'
+pruefe "kontingent.json 70 % bei Soll 56 %: Arbeit ohne Claude" '[[ -n $(aufrufe) ]]'
 : > $T/n/aufrufe.txt; kj 0.40; lauf
-pruefe "Gegenprobe kontingent.json 40 %: Kontingent da, nichts" '[[ -z $(aufrufe) ]] && [[ $(prot) == *"Kontingent da (Abstand -16"* ]]'
+pruefe "kontingent.json 40 % (unter dem Soll): ebenso Arbeit ohne Claude" '[[ -n $(aufrufe) ]]'
 # Schleife: ein Durchgang (HALO_SL_EINMAL), Sperrdatei danach weg; läuft schon eine, nichts
 neu 2026-12-10T23:00+01:00
 HALO_SL_EINMAL=1 lauf --schleife
@@ -87,13 +85,16 @@ pruefe "Schleife läuft schon: keine zweite" '[[ -z $(aufrufe) ]]'
 pruefe "Verdrahtung: Nachtlauf (Ende) und Tagesroutine (Ende) starten die Schleife im Hintergrund, nicht im Trockenlauf" \
   'grep -q "nohup zsh \$SL --schleife \$REPO" $HIER/nachtlauf.sh && grep -q "^\[\[ -z \$TROCKEN && -r \$SL \]\]" $HIER/nachtlauf.sh && grep -q "nohup zsh \$SL --schleife \$REPO" $HIER/tagesroutine.sh'
 
-# Rote Gegenprobe: ohne die Sparmodus-Bedingung liefe die Arbeit auch mit Kontingent
-sed -e 's/sys.exit(0 if float(sys.argv\[1\]) > 0 else 1)/sys.exit(0)/' $HIER/sparmodus-luecke.zsh > $T/mut.zsh
+# Schleife koppelt sich ab (Auswahlregel Teil 7: am 20.12.2026 endete sie mit dem Nachtlauf nach einem Durchgang)
+pruefe "Schleife: koppelt sich ab (fork, setsid) außer beim Proben mit HALO_SL_EINMAL" 'grep -q "os.setsid()" $HIER/sparmodus-luecke.zsh && grep -q "HALO_SL_ABGEKOPPELT=1 python3" $HIER/sparmodus-luecke.zsh'
+# Rote Gegenprobe: ohne die Sperre gegen eine laufende Tagesroutine liefe die Arbeit doppelt
+sed -e 's/kill -0 $(<$N\/tagesroutine.lock) 2>\/dev\/null; then/false; then/' $HIER/sparmodus-luecke.zsh > $T/mut.zsh
 cp $HIER/lauf-hilfen.zsh $T/
 if cmp -s $HIER/sparmodus-luecke.zsh $T/mut.zsh; then fehler "Gegenprobe: Ersetzung greift nicht"
 else
-  neu 2026-12-10T23:00+01:00 -2.0
+  neu 2026-12-10T23:00+01:00
+  print $$ > $T/n/tagesroutine.lock
   SL=$T/mut.zsh lauf
-  if [[ -z $(aufrufe) ]]; then fehler "Gegenprobe ohne Sparmodus-Bedingung: Prüfung wäre grün"; else ok "Gegenprobe ohne Sparmodus-Bedingung: Prüfung erkennt den Fehler"; fi
+  if [[ -z $(aufrufe) ]]; then fehler "Gegenprobe ohne Tagesroutine-Sperre: Prüfung wäre grün"; else ok "Gegenprobe ohne Tagesroutine-Sperre: Prüfung erkennt den Fehler"; fi
 fi
 exit $FEHLER

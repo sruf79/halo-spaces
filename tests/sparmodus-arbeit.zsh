@@ -36,6 +36,9 @@
 #   6 messung  (E1) Animationen/Sprünge/Werkzeugleiste auf main: in diesem Bau NUR Trockenlauf
 #   7 zweige   Liste ungemergter Zweige → ~/halo-nacht/<datum>-zweige.txt; aufraeumen: tests/aufraeumen.sh --trocken →
 #              ~/halo-nacht/<datum>-aufraeumen-liste.txt (löscht nichts); je einmal am Tag
+# Arbeit ohne Claude (Auswahlregel Teil 7, Maintainer 20.12.2026 Punkt 8 und Lücke 11 „ja“): Rundgang zuletzt unter den
+# echten Arbeiten (Maintainer 16.12.2026: nur, wenn sonst nichts zu tun ist); Schätzung voller Lauf 150 Min. (17.12.2026
+# belegte er den Mac so lange, früher 110). „Tagsüber nur kurze“ regelt der Aufrufer (Teil 3: SPAR_ARBEIT_TAGSUEBER=1).
 # Mac mini (voll, windows, bilder, rundgang, messung) nur, wenn belegt_tag nichts meldet, kein Mac-/Windows-Lauf von test.yml
 # wartet, das Sperrfenster frei ist (mac_frei_bis in lauf-hilfen.zsh: gesperrt nur 00:40 bis Ende Nachtlauf, 09:00 bis 09:15,
 # Sa ab 20:30; Maintainer 8.12.2026 Punkt 5; Sperre des Tag-Release entfallen 16.12.2026) und das geschätzte Ende vor der Sperre
@@ -168,7 +171,7 @@ W = ZoneInfo("Europe/Vienna"); e = os.environ
 J, BIS = int(e["S_J"]), int(e["S_BIS"]); tag = e["S_TAG"]
 jetzt = dt.datetime.fromtimestamp(J, W)
 # rundgang (D1): gemessen 10.12.2026 auf neon 7 Min. (Bau, hell und dunkel je 32 Bilder), mit Reserve 10; Grenze des designer 90
-SCHAETZ = {"voll": 110, "windows": 40, "flackermw": 30, "rundgang": 10, "basis": 10, "bilder": 20, "messung": 30}
+SCHAETZ = {"voll": 150, "windows": 40, "flackermw": 30, "rundgang": 10, "basis": 10, "bilder": 20, "messung": 30}
 NUR_TROCKEN = {"bilder", "messung"}
 def lies(p):
     try: return open(p, encoding="utf-8", errors="replace").read().splitlines()
@@ -239,8 +242,10 @@ kand += [("flackermw", p, "flackerte zweimal in 7 Tagen") for p in fl]
 rel, rsha = e.get("S_RELEASE", ""), e.get("S_RELEASE_SHA", "")
 if rel and rsha and e.get("S_BASIS_DA") != "1":
     kand.append(("basis", rel + "@" + rsha[:7], "Vergleichsbilder des letzten Release fehlen"))
-if main7: kand += [("rundgang", "main@" + main7, "Aufnahme ohne KI"), ("messung", "main@" + main7, "Messungen")]
 kand += [("zweige", "-", "Liste"), ("aufraeumen", "-", "Liste")]
+# Rundgang zuletzt unter den echten Arbeiten; Messung danach (in diesem Bau nur Trockenlauf, sonst sperrte ihre
+# Zeile den Rundgang für eine Stunde)
+if main7: kand += [("rundgang", "main@" + main7, "Aufnahme ohne KI"), ("messung", "main@" + main7, "Messungen")]
 gruende = []
 for art, ziel, warum in kand:
     g = grund(art, ziel.split("@")[0] if art == "windows" else ziel)

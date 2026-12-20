@@ -6,15 +6,15 @@
 # publish.sh startet dieses Skript im Hintergrund (--hintergrund). Fehler halten das Release nie auf. Läuft nur auf neon.
 # Entscheid-Schritt des Schließwegs (Fable-Plan 20.12.2026 „Fertige Einträge, die offen bleiben“, Teil 2): Einträge, die
 # tests/board-nach-release.zsh in der Stand-Datei (~/halo-aufgaben/board-offen.tsv, HALO_BNR_STAND) als „entscheid“ führt,
-# stehen im Prompt als Pflicht mit Grund und bekommen genau ein Urteil. (Die Liste bleibt alle offenen Einträge, bis der
-# Maintainer die Verengung auf die Zweifel bestätigt; Plan M1.)
+# sind die einzigen Board-Kandidaten; sie stehen im Prompt als Pflicht mit Grund und bekommen genau ein Urteil (M1, Maintainer
+# 20.12.2026: „Ja ich bin mit m1, m2 und m3 einverstanden“; alle übrigen Einträge prüft der tägliche Board-Durchgang).
 #
 #   tests/aufraeumen-nach-release.zsh [--probe|--hintergrund] <version>
 #     --probe        zeigt nur, wie viele Einträge und Issues geprüft würden (liest Board und Issues, kein Claude, schreibt nichts)
 #     --hintergrund  startet sich selbst abgekoppelt (eigene Sitzung, Ausgabe ~/halo-nacht/aufraeumen-v<version>.out)
 #
-# Kandidaten (ohne Claude): ALLE offenen Board-Einträge außer Status „Wartet auf OK“, „Pausiert“, „Fehlgeschlagen“ und
-# „Wartet bewusst bis …“ im Text; ALLE offenen GitHub-Issues (gh issue list, Pull Requests nie).
+# Kandidaten (ohne Claude): die offenen Board-Einträge der Stand-Datei mit Art „entscheid“ außer Status „Wartet auf OK“,
+# „Pausiert“, „Fehlgeschlagen“ und „Wartet bewusst bis …“ im Text; ALLE offenen GitHub-Issues (gh issue list, Pull Requests nie).
 # Ablauf: Pause „release-aufraeumen“ (pausen.txt) beachten; warten, bis 09:00–23:00 ist,
 # neon frei ist (CI, Testlauf, Thunderbird mit Marionette, Release) und das Kontingent es erlaubt (
 # kontingent.sh höchstens stündlich; Woche ab VOLLDAMPF_WOCHE_ENDE → aufs nächste Release verschoben; 5-Stunden-Fenster
@@ -158,6 +158,7 @@ for it in json.load(open(sys.argv[1], encoding="utf-8"))["items"]:
     st = it.get("status") or ""
     body = it.get("body") or ""
     if st in ("Done", "Wartet auf OK", "Pausiert", "Fehlgeschlagen") or re.search(r"Wartet bewusst bis ", body): continue
+    if it.get("id", "") not in pflicht: continue   # nur die Zweifel (M1; alle übrigen prüft der tägliche Board-Durchgang)
     abs_ = re.split(r"\n\s*\n", body)
     za = [i for i, a in enumerate(abs_) if ABN.search(a)]
     abn = "1" if za and not any(ZU.search(a) for a in abs_[za[-1] + 1:]) else "0"   # offene Abnahme: nie „erledigt“

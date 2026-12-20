@@ -158,6 +158,8 @@ aus=$(HALO_BNR_HEUTE=2026-11-18 lauf 1.1.0)
 pruefe "Abnahme: Doppellauf schreibt nichts nochmals" '[[ ! -s $T/folge.log ]] && cmp -s $T/zweifel.md $T/zweifel.vorher'
 aus=$(HALO_BNR_HEUTE=2026-11-18 lauf --probe 1.1.0)
 pruefe "Abnahme: Probe zeigt Zweifel, schreibt nichts" 'zeile "^Zweifel: PVTI_abn3 " && [[ ! -s $T/folge.log ]]'
+aus=$(BNR_FRIST_TAGE= HALO_BNR_HEUTE=2026-11-18 lauf --probe 1.1.0)
+pruefe "Abnahme: Standardfrist 3 Tage (M3, Maintainer 20.12.2026)" 'zeile "^Zweifel: PVTI_abn1 .*Frist bis 2026-11-19)"'
 jq '.items |= map(select(.id | startswith("PVTI_abn") | not))' $T/board.json > $T/x && mv $T/x $T/board.json
 
 # --- Alle Releases zählen (Schließweg 20.12.2026; vorher nur mit „abgenommen“ bzw. --nur-abgenommen) ---

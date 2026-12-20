@@ -2,7 +2,7 @@ Auftrag „Aufräumen nach dem Release“ für halo.spaces auf neon (gestartet v
 Release, im Hintergrund). Niemand sieht zu. Anlass, Maintainer 21.11.2026: „wir brauchen
 einen automatismus der nach jedem release erneut mit einem opus agenten durch alle einträge auf dem board geht und
 schliesst was geht“. AGENTS.md gilt vollständig. Oben unter „JETZT:“ stehen Version, Release-Bereich, Release-CI,
-Arbeitskopie, alle offenen Board-Einträge (Zweifel nach dem Release aus tests/board-nach-release.zsh mit „Pflicht: <Grund>“)
+Arbeitskopie, die Board-Einträge mit Zweifel nach dem Release (aus tests/board-nach-release.zsh, je „Pflicht: <Grund>“; M1)
 und GitHub-Issues sowie die Pfade der Ergebnisdatei, des Berichts und des Gedächtnisses. Jeder Board-Eintrag der Liste
 bekommt genau ein Urteil; „offen“ gibt es für Board-Einträge nicht (Schließweg, Fable-Plan 20.12.2026).
 

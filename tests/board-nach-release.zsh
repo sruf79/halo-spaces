@@ -21,7 +21,7 @@
 # Ausgang je Fall:
 #   - Commit in einem Release, nichts offen: Notiz „erledigt in|bis vX.Y.Z (<Hash>), automatisch geschlossen“, Done
 #   - Design, „zur Abnahme“ ohne späteres „abgenommen“: Status „Wartet auf Prüfung“ (Abnahme je Lauf), Stand-Datei Art
-#     abnahme, Frist BNR_FRIST_TAGE (Standard 7) ab Datum in der Notiz, sonst Stand-Datei, sonst Zweifel-Protokoll, sonst heute
+#     abnahme, Frist BNR_FRIST_TAGE (Standard 3) ab Datum in der Notiz, sonst Stand-Datei, sonst Zweifel-Protokoll, sonst heute
 #   - „Abnahme: Rest“ oder „Abnahme: Mangel“ nach „zur Abnahme“: kein Zweifel (der Eintrag ist für den Bau wählbar)
 #   - Reihe n/m (nicht bei Titeln „Tests: …“): Notiz „Schritt n in vX.Y.Z enthalten“, dann „Wartet auf OK“
 #   - ohne Treffer, In Progress oder Wartet auf Prüfung mit „committet“-Absatz: alle Commits auf main → „Wartet auf
@@ -48,8 +48,8 @@ BOARD_CMD=(${=${HALO_BNR_BOARD:-zsh $HIER/board.sh}})
 ZWEIFEL=${HALO_BNR_ZWEIFEL:-$HOME/halo-aufgaben/board-nach-release-zweifel.md}
 STAND=${HALO_BNR_STAND:-$HOME/halo-aufgaben/board-offen.tsv}
 ARCHIV=${HALO_ARCHIV:-$HOME/halo-aufgaben/archiv.md}
-FRIST=${BNR_FRIST_TAGE:-7}   # (Plan: 3 Tage; bleibt 7, bis der Maintainer die Frist für die Abnahme ändert, M3)
-[[ $FRIST == <-> ]] || FRIST=7
+FRIST=${BNR_FRIST_TAGE:-3}   # Tage (Maintainer 20.12.2026: „Ja ich bin mit m1, m2 und m3 einverstanden“, M3: 3 statt 7)
+[[ $FRIST == <-> ]] || FRIST=3
 LOG=${HALO_BNR_LOG:-$HOME/halo-nacht/board-nach-release.log}
 mkdir -p ${LOG:h} 2>/dev/null || LOG=/dev/null
 source $HIER/lauf-hilfen.zsh   # log, an_neon

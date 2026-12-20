@@ -84,9 +84,13 @@ jq -n --arg S $S --arg A $A '{items: [
  {id: "PVTI_rsx", status: "In Progress", title: "Mail: Rest ohne Aufwand", body: "committet (\($A))"},
  {id: "PVTI_rsf", status: "In Progress", title: "Mail: Rest Fehlschlag", body: "committet (\($A))"},
  {id: "PVTI_ab2", status: "In Progress", title: "Optik: Abnahme nötig", body: "committet (\($A))"},
- {id: "PVTI_zu", status: "In Progress", title: "Mail: zurück", body: "committet auf pruef/z"}
+ {id: "PVTI_zu", status: "In Progress", title: "Mail: zurück", body: "committet auf pruef/z"},
+ {id: "PVTI_kein", status: "Todo", title: "Mail: kein Zweifel", body: "nicht in der Stand-Datei"}
 ]}' > $T/board.json
 print -r -- "PVTI_rst12	entscheid	2026-11-20	offener Rest oder offene Frage in der Notiz	${A[1,7]}	Mail: mit Rest" > $T/stand.tsv
+# Stand-Datei von board-nach-release.zsh: alle Attrappen außer PVTI_kein sind Zweifel (Art entscheid; M1: nur sie sind Kandidaten)
+jq -r '.items[] | select(.id != "PVTI_kein" and .id != "PVTI_rst12") | [.id, "entscheid", "2026-11-20", "Zweifel", "-", .title] | @tsv' $T/board.json >> $T/stand.tsv
+print -l -- PVTI_rest PVTI_man | sed 's/$/	abnahme	2026-11-20	x	-	x/' >> $T/stand.tsv   # (Art abnahme ist keine Pflicht)
 jq -n '[
  {number: 10, title: "Fehler B", updatedAt: "2026-11-20T10:00:00Z"},
  {number: 11, title: "Alter Fehler", updatedAt: "2026-11-01T10:00:00Z"},
@@ -141,6 +145,7 @@ aus=$(lauf --probe 1.1.0); rc=$?
 pruefe "Probe: Exitcode 0" '(( rc == 0 ))'
 pruefe "Probe: offene Einträge und Issues" 'zeile "^würde prüfen: PVTI_a \[Todo\] Mail: Fehler A" && zeile "^würde prüfen: PVTI_abg " && zeile "^würde prüfen: Issue #10 Fehler B"'
 pruefe "Probe: ohne Wartet auf OK, Pausiert, Wartet bewusst bis; offene Abnahme ist Kandidat (Urteil „abnahme“, nie „erledigt“)" '! zeile PVTI_ok && ! zeile PVTI_pau && ! zeile PVTI_bew && zeile "^würde prüfen: PVTI_abn "'
+pruefe "Probe: nur Einträge der Stand-Datei (Art entscheid), nicht alle offenen (M1)" '! zeile PVTI_kein'
 pruefe "Probe: Zweifel aus der Stand-Datei als Pflicht mit Grund" 'zeile "^würde prüfen: PVTI_rst12 \[In Progress\] Mail: mit Rest (Pflicht: offener Rest oder offene Frage in der Notiz)"'
 pruefe "Probe: Summe mit Release-Bereich" 'zeile "Probe gegen v1.0.0..v1.1.0, 15 Board-Einträge und 7 offene Issues würden geprüft"'
 # „Abnahme: Rest offen“ nach „zur Abnahme“ beendet die Abnahme wie „Abnahme: Mangel“ (director 3.12.2026)
@@ -150,7 +155,10 @@ jq --arg A ${A[1,7]} '.items += [
  {id: "PVTI_man", status: "Todo", title: "Optik: Mangel", body: "committet (\($A)); zur Abnahme 2026-11-18\n\nAbnahme: Mangel – Rand zu breit (automatische Abnahme v1.0.9, 2026-11-19)"}
 ]' $T/board.sic > $T/board.json
 aus=$(lauf --probe 1.1.0)
-pruefe "Probe: „Abnahme: Rest offen“ nach „zur Abnahme“ wie „Abnahme: Mangel“ behandelt (Kandidat)" 'zeile "^würde prüfen: PVTI_rest " && zeile "^würde prüfen: PVTI_man "'
+cp $T/stand.tsv $T/stand.sic; print -l -- PVTI_rest PVTI_man | sed 's/$/	entscheid	2026-11-20	x	-	x/' >> $T/stand.tsv
+aus=$(lauf --probe 1.1.0)
+pruefe "Probe: „Abnahme: Rest offen“ nach „zur Abnahme“ wie „Abnahme: Mangel“ behandelt (als Zweifel Kandidat)" 'zeile "^würde prüfen: PVTI_rest " && zeile "^würde prüfen: PVTI_man "'
+mv $T/stand.sic $T/stand.tsv
 mv $T/board.sic $T/board.json
 pruefe "Probe: kein Claude, nichts geschrieben" '[[ ! -e $T/claude.args && ! -e $T/folge.log ]] && cmp -s $T/board.json $T/board.anfang.json && cmp -s $T/issues.json $T/issues.anfang.json'
 pruefe "Probe: nur offene Issues, ohne Pull Requests (gh issue list --state open)" 'grep -q "issue list -R sruf79/halo-spaces --state open" $T/gh.args'
@@ -160,7 +168,7 @@ aus=$(lauf 1.1.0); rc=$?
 pruefe "Lauf: Exitcode 1 (ein Schreibvorgang gescheitert: „neu“ für den Rest), an neon" '(( rc == 1 )) && zeile "TROCKEN: an_neon .*PVTI_rsf neu (Rest)"'
 pruefe "Claude: Opus, auto, eigene Sitzung" 'grep -q -- "-p --model opus --session-id [0-9a-f-]* --permission-mode auto" $T/claude.args'
 pruefe "Claude: in der Arbeitskopie am Release-Stand" '[[ $(<$T/claude.pwd) == $T/wt/v1.1.0-* && ! -e $(<$T/claude.pwd)/x.txt ]]'
-pruefe "Claude: Prompt mit Bereich, CI, Einträgen, Issues und Auftrag" 'grep -q "^Release-Bereich: v1.0.0..v1.1.0" $T/claude.prompt && grep -q "^Release-CI: grün" $T/claude.prompt && grep -q "^- PVTI_a | Todo | Mail: Fehler A$" $T/claude.prompt && grep -q "^- PVTI_rst12 | In Progress | Mail: mit Rest | Pflicht: offener Rest" $T/claude.prompt && grep -q "^- #13 | Wunsch mit Tab" $T/claude.prompt && grep -q "Auftrag „Aufräumen nach dem Release“" $T/claude.prompt'
+pruefe "Claude: Prompt mit Bereich, CI, Einträgen, Issues und Auftrag" 'grep -q "^Release-Bereich: v1.0.0..v1.1.0" $T/claude.prompt && grep -q "^Release-CI: grün" $T/claude.prompt && grep -q "^- PVTI_a | Todo | Mail: Fehler A | Pflicht: Zweifel$" $T/claude.prompt && grep -q "^- PVTI_rst12 | In Progress | Mail: mit Rest | Pflicht: offener Rest" $T/claude.prompt && grep -q "^- #13 | Wunsch mit Tab" $T/claude.prompt && grep -q "Auftrag „Aufräumen nach dem Release“" $T/claude.prompt'
 pruefe "Board erledigt: Notiz mit Version und Beleg, dann Done mit Hash" 'grep -q "^notiz PVTI_a erledigt in v1.1.0 ($A), Aufräumen nach Release v1.1.0: Fehler A behoben in Mail, zur Ab-nahme kein Anlass" $T/folge.log && grep -q "^status PVTI_a done $A" $T/folge.log'
 pruefe "Board erledigt, früheres Release: „erledigt bis“" 'grep -q "^notiz PVTI_s erledigt bis v1.1.0 (in v1.0.0) ($S)" $T/folge.log && grep -q "^status PVTI_s done $S" $T/folge.log'
 pruefe "Board: abgenommener Design-Eintrag schließt" 'grep -q "^status PVTI_abg done $A" $T/folge.log'

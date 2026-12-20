@@ -272,6 +272,7 @@ $(for n in $offen; do print "This reverts commit $n."; done)
 EOF
     git -C $REPO push -q origin main >>$LOG 2>&1 || { zeile "FEHLER: Rücknahme nicht gepusht – main bleibt rot"; return 1 }
     zeile "Gruppe zurückgenommen: Revert $(git -C $REPO rev-parse --short HEAD) auf main gepusht"
+    gh workflow run test.yml -R $R -f ziel=windows --ref main >> $LOG 2>&1 || zeile "WARNUNG: Windows-Lauf für die Rücknahme nicht gestartet"
   fi
   git -C $REPO push -q origin $NEU:refs/heads/$z >>$LOG 2>&1 && zeile "Gruppe liegt auf $z" || zeile "WARNUNG: $z nicht gepusht (Stand ${NEU[1,7]} bleibt lokal als Zweig)"
   git -C $REPO branch -q -f $z $NEU 2>/dev/null

@@ -243,7 +243,7 @@ docs/, tests/MAC-MINI.md, Zeitpläne, LaunchAgents, mac-mini-setup.sh, neue Rout
 Erlaubt bleibt allein Abschnitt 3 (kleine Korrekturen an Prüfungen in tests/halo_test.py und
 tests/update_test.py).
 
-**Empfehlung** (höchstens drei je Woche; Maintainer 14.12.2026: Regelvorschläge aller Läufe nur noch als Bericht
+**Empfehlung** (Maintainer 14.12.2026: Regelvorschläge aller Läufe nur noch als Bericht
 an den director, keine Board-Einträge): ein Abschnitt „Für den director“ im Wochenbericht, je Empfehlung mit vier Angaben:
 - Kennzahl (Abschnitt 2) und aktueller Wert, mit dem Beleg aus den Zahlen (mindestens
   zweimal dasselbe Problem in zwei Nächten, Läufen oder Wochen, oder einmal mit klarem

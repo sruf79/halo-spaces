@@ -3,7 +3,7 @@ export HALO_LAUF=wochenpruefung
 # Wöchentliche Prüfung der Läufe auf neon (tests/MAC-MINI.md, Abschnitt 15):
 # Claude Code wertet sonntags die letzten 7 Tage aus (CI-Läufe, Nachtläufe,
 # Berichte, Board), schreibt Kennzahlen und einen Bericht, korrigiert kleine
-# Dinge an Prüfungen und gibt für Abläufe höchstens drei Empfehlungen ab (Empfehlungsmodus:
+# Dinge an Prüfungen und gibt für Abläufe Empfehlungen ab (Empfehlungsmodus:
 # keine Selbständerung von Abläufen und Regeln; was Entscheidungen des Maintainers berührt, legt
 # er als „Wartet auf OK“ ins Board). Auftrag: tests/wochenpruefung-auftrag.md. Gestartet vom LaunchAgent
 # at.halo-spaces.wochenpruefung sonntags um 08:00; die Datei wird wie

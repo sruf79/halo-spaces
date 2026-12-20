@@ -190,8 +190,8 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   Nachtlauf auf `rest/<datum>`, nie auf `main` und nie in ein Release – wer fertig ist, committet selbst.
 - **Termine nicht auf morgen schieben** (Maintainer 9.12.2026): Ein Termin wird nicht auf einen späteren Tag verschoben, solange heute noch ein Fenster frei sein kann. Fehlt nur ein freies Fenster, bleibt er heute mit der Bedingung „sobald frei“. Fehlt eine Voraussetzung, wird sie heute zuerst erledigt. Erst wenn bis 22:00 kein Fenster frei war, auf den nächsten Tag mit echter Uhrzeit. Jede Verschiebung auf einen anderen Tag nennt den Grund (`ENTSCHEIDUNGEN.md`).
 - **Den Nachtlauf nicht behindern:** Jede von Hand gestartete Sitzung plant so, dass um 01:30 nichts
-  mehr läuft: ab 23:00 keinen Push mit Codeänderung mehr, keine Testläufe auf neon über 01:30 hinaus,
-  keine Runde, die um 01:30 noch arbeitet.
+  mehr läuft: ab 23:00 keinen Push mit Codeänderung mehr (eine Uhrzeit für alle Sitzungen und die Läufe; Maintainer
+  20.12.2026, ersetzt 23:30 vom 8.12.), keine Testläufe auf neon über 01:30 hinaus, keine Runde, die um 01:30 noch arbeitet.
 - **Push-Sperre 01:30–09:00** (Wiener Zeit) für alle außer Nachtlauf, Wochen- und Doku-Prüfung; sie endet mit dem Ende
   des Nachtlaufs (Bericht liegt vor, `lauf.lock` frei; Maintainer 20.12.2026, der Zeitfenster-Hook prüft es selbst).
   Ausnahme nur für Zweige `pruef/nacht-*`, nie für `main`: der Nachtlauf sichert damit ungepushte Nacht-Commits (`tests/nacht-sichern.zsh`, Zeitfenster-Hook; Maintainer 12.12.2026, `ENTSCHEIDUNGEN.md`).
@@ -220,7 +220,8 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   veröffentlicht der nächste Nachtlauf. Patch für Korrekturen, Minor für
   Funktionen; Versionshinweise im `README.md` (eigener Commit) und als englische Notizen-Datei.
   Ausnahme nach einem Nachtlauf ohne Release: Release unter Tage entscheidet der director (Karte
-  director, Maintainer 15.11.2026), nur über `tests/release-unter-tage.sh`. Die Karten engen das ein:
+  director, Maintainer 15.11.2026), nur über `tests/release-unter-tage.sh`; kein automatisches Release unter Tage nach
+  einer grünen Gruppe (Maintainer 20.12.2026, ersetzt den Beschluss vom 1.12.). Die Karten engen das ein:
   Wer laut Karte nicht veröffentlichen darf (z. B. designer), tut es nicht; ausgeführt wird ein Release
   von neon bzw. den Läufen (Karten `docs/stellen/`, Maintainer 25.11.2026 S3).
 - `release.sh` und `publish.sh` laufen **nur auf neon**, nie auf dem Laptop oder in Cloud-Sessions –
@@ -236,7 +237,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   Rücknahme nur über `tests/rot-nebenzweig.sh` (`docs/release.md`).
 - **Höchstens zwei reguläre Releases pro Kalendertag:** das Release der Nacht und das Morgen-Release
   (Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md`; nach einer Nacht ohne Release stattdessen höchstens ein Release unter Tage)
-  (im Volldampf Zwischen-Releases nach `docs/release.md` „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
+  (auch im Volldampf: Zwischen-Release und Eil-Release des directors entfallen, Maintainer 20.12.2026). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
 - **Hotfix** nur auf ausdrückliche Anweisung des Maintainers und nur ohne Änderung am Aussehen:
   `HOTFIX="<Muster>" ./release.sh x.y.z`.
 - Zwischen `release.sh` und `publish.sh` nicht neu bauen (sonst passt der Hash nicht). Meldet

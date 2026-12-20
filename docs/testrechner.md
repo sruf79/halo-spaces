@@ -79,7 +79,7 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   5.11.2026): Jede von Hand gestartete Sitzung – neon, Cloud, Laptop,
   Desktop-App – plant ihre Arbeit so, dass um 01:30 nichts mehr läuft, was
   den Nachtlauf auslassen lässt (siehe „Nachtlauf“ unten): ab 23:00 keinen
-  Push mit Codeänderung mehr (die CI dazu muss bis 01:30 durch sein; eine
+  Push mit Codeänderung mehr (eine Uhrzeit für alle, Maintainer 20.12.2026) (die CI dazu muss bis 01:30 durch sein; eine
   Runde mit Dunkelmodus dauert gut 70 Minuten – Entscheidung des Maintainers
   vom 6.11.2026, vorher 00:30), keine
   Testläufe auf neon, die über 01:30 hinausgehen, und keine Runde, die um

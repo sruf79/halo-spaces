@@ -23,6 +23,8 @@ Entfallen mit dem Tag-Release (16.12.2026): Tag-Release um 13:00 (`tests/release
 
 ## Volldampf: mehrere Releases je Tag, Zwischen-Release
 
+**Entfällt** (Maintainer 20.12.2026: Zwischen-Release im Volldampf und Eil-Release des directors, Schritte 8 und 9, entfallen; auch im Volldampf nur Release der Nacht, Morgen-Release und Release unter Tage auf Urteil des directors). Die Skripte (`tests/zwischen-schleife.zsh`, `zwischen-release.zsh`) löscht der Umbau in Schritt H; der Abschnitt bleibt bis dahin als Verlauf.
+
 Maintainer 17.11.2026 (Wortlaut in `ENTSCHEIDUNGEN.md`): „volldampf bedeutet maximale produktivität. … das betrifft
 die anzahl der gleichzeitigen agents, die anzahl der releases, einfach alles.“ und „wir wollen keine defekten
 releases veröffentlichen mit nicht funktionalen features von daher sollten die tests weiterhin laufen wie bisher.“

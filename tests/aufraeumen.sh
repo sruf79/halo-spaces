@@ -29,6 +29,10 @@
 #      Worker-Zweige pruef/worker-… zählen auch dann als enthalten, wenn jeder Commit per Patch-Vergleich (git cherry)
 #      in origin/main steckt (lokal dann git branch -D).
 #      Ersetzt zweige_aufraeumen aus tests/nachtlauf.sh (Entscheidung vom 7.11.2026, nur claude/…).
+#   d) 24-Stunden-Schleife (tests/lauf.sh, Bauplan 20.12.2026 Schritt E): Arbeitskopien ~/halo-lauf/gruppe-* (HALO_LAUF_DIR)
+#      wie a2) und Gruppenzweige pruef/gruppe-… wie pruef/worker-… (nach dem Nachziehen stecken sie per Patch in main);
+#      Zweige in der Warteschlange der Schleife sind nie in main und bleiben so von selbst stehen; pruef/gruppe-…-zurueck
+#      (zurückgenommene Gruppen: ihr Inhalt steckt per Patch in main und wurde dort zurückgenommen) nie per Patch-Vergleich.
 #   Nichts anderes: keine Berichte, Bilder, Sitzungen, Sicherungen, kein dist/, nichts im Arbeitsbaum
 #   von main.
 # Ausgabe: „Aufgeräumt: …“ und „Rest mit Risiko, nichts angefasst: …“ als Listen; je Entfernung eine
@@ -60,6 +64,7 @@ STUNDEN=${HALO_AUFR_STUNDEN:-6}
 LOCK_MIN=${HALO_AUFR_LOCK_MIN:-60}
 WORKER_DIR=${HALO_WORKER_DIR:-$HOME/halo-worker}
 WORKER_DIR=${WORKER_DIR:A}
+LAUF_DIR=${${HALO_LAUF_DIR:-$HOME/halo-lauf}:A}
 JETZT=$(date +%s)
 
 WEG=() REST=()
@@ -112,6 +117,7 @@ for pfad in ${(k)KOPIE_ZWEIG}; do
   art=
   [[ $pfad == */.claude/worktrees/agent-* ]] && art=agent
   [[ ${pfad:A} == $WORKER_DIR/worker-* ]] && art=worker
+  [[ ${pfad:A} == $LAUF_DIR/gruppe-* ]] && art=worker   # Gruppen-Arbeitskopien der Schleife: wie Worker
   [[ -n $art ]] || continue
   name=${pfad:t} zweig=$KOPIE_ZWEIG[$pfad] k=$(kurz $pfad) grund=
   admin=$(git -C $pfad rev-parse --absolute-git-dir 2>/dev/null)
@@ -218,7 +224,7 @@ fi
   ausgecheckt $b && continue          # gehört zu einer Arbeitskopie: dort entschieden bzw. in Benutzung
   patch=
   if ! g merge-base --is-ancestor $b $HAUPT 2>/dev/null; then
-    [[ $b == pruef/worker-* ]] && in_main $b || continue    # eigene Commits: kein Rest, ein Zweig
+    { [[ $b == pruef/worker-* ]] || [[ $b == pruef/gruppe-* && $b != *-zurueck ]] } && in_main $b || continue    # eigene Commits: kein Rest, ein Zweig
     patch=" per Patch-Vergleich"
   fi
   if (( ! PRS_OK )); then rest "Zweig $b: offene Pull Requests nicht lesbar"
@@ -231,7 +237,7 @@ done
 if (( NETZ )); then
   for b in $(g for-each-ref --format='%(refname:strip=3)' refs/remotes/origin/claude/ refs/remotes/origin/rest/ refs/remotes/origin/pruef/); do
     if [[ -n $(g rev-list -n 1 $HAUPT..origin/$b 2>/dev/null) ]]; then
-      [[ $b == pruef/worker-* ]] && in_main origin/$b || continue   # eigene Commits: bleibt (Worker: außer per Patch in main)
+      { [[ $b == pruef/worker-* ]] || [[ $b == pruef/gruppe-* && $b != *-zurueck ]] } && in_main origin/$b || continue   # eigene Commits: bleibt (Worker: außer per Patch in main)
     fi
     if (( ! PRS_OK )); then rest "Zweig origin/$b: offene Pull Requests nicht lesbar"
     elif print -r -- $OFFEN | grep -qxF -- $b; then rest "Zweig origin/$b: offener Pull Request"

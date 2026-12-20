@@ -283,13 +283,13 @@ def oberste(muster):
 # Hauptprozess statt Zeitgeber: die Schleifen starten je Worker eine Unterschale „( sleep 14400; pkill … ) &!“, die
 # wie die Schleife heißt (am 19.11. erschien „Wächter Auslastung“ 14-mal); zählt nur, wer die Sperrdatei hält, sonst
 # jeder passende Prozess ohne Zeitgeber-Muster (einziges Kind „sleep N“, im selben Augenblick gestartet)
-SPERREN = {"Nachtlauf": "lauf.lock", "Tagesroutine": "tagesroutine.lock",
+SPERREN = {"Nachtlauf": "lauf.lock", "Tagesroutine": "tagesroutine.lock", "Schleife": "schleife.lock",
            "Wächter Auslastung": "auslastung-schleife.lock", "Wächter Zwischen-Release": "zwischen-schleife.lock"}
 def zeitgeber(p):
     k = [q for q, (pp, _, _) in PROZ.items() if pp == p]
     return len(k) == 1 and bool(re.match(r"(\S*/)?sleep \d+\s*$", PROZ[k[0]][2])) and abs(PROZ[k[0]][1] - PROZ[p][1]) <= 2
 def haupt(name, rx):
-    s = (lies(N + "/" + SPERREN[name]) or "").strip() if name in SPERREN else ""
+    s = ((lies(N + "/" + SPERREN[name]) or "").split() or [""])[0] if name in SPERREN else ""   # schleife.lock: „PID Startzeit“
     if s.isdigit() and int(s) in PROZ and re.search(rx, PROZ[int(s)][2]): return [int(s)]
     return [p for p in oberste(rx) if not zeitgeber(p)]
 # Woran ein Agent sitzt: tests/board.sh status <id> arbeit schreibt in-arbeit.tsv „<Epoche> <id> <Titel> <PID-Kette>
@@ -320,7 +320,8 @@ def eintrag_von(pid):
         m = KOPF.search(PROZ[k][2])
         if m: return m.group(1)
     return eintrag_aus_liste(pid)
-LAEUFE = {"nachtlauf": ("Nachtlauf", r"/nachtlauf\.sh(\s|$)"), "tagesroutine": ("Tagesroutine", r"/tagesroutine\.sh(\s|$)")}
+LAEUFE = {"nachtlauf": ("Nachtlauf", r"/nachtlauf\.sh(\s|$)"), "tagesroutine": ("Tagesroutine", r"/tagesroutine\.sh(\s|$)"),
+          "schleife": ("Schleife", r"/lauf\.sh(\s|$)")}   # 24-Stunden-Schleife (tests/lauf.sh, auch --trocken)
 SONST_LAEUFE = [("Wochenprüfung", r"/wochenpruefung\.sh(?!.*--doku)"), ("Doku-Prüfung", r"/wochenpruefung\.sh.*--doku"),
                 ("Design-Rundgang", r"/rundgang-woche\.sh"), ("Morgenbrief", r"/morgenbrief\.sh")]
 WAECHTER = [("Wächter Auslastung", r"auslastung-schleife\.zsh"), ("Wächter Zwischen-Release", r"zwischen-schleife\.zsh"),
@@ -385,8 +386,31 @@ def weiter_aus(schritt, wann):
     z = wann.replace(hour=h, minute=mi, second=0, microsecond=0)
     if z < wann.replace(second=0, microsecond=0): z += dt.timedelta(days=1)
     return iso(z.timestamp())
+# Puls der 24-Stunden-Schleife (tests/lauf.sh): je Schritt eine Zeile in lauf.puls, Tab: ISO-Zeit, Schritt, „wartet bis“
+# HH:MM oder -, PID der Claude-Runde oder -, Text (im Trockenlauf „TROCKEN “ davor). Zustand kommt nur aus dem Puls,
+# nicht aus den Protokollen (Bauplan 20.12.2026, Schritt E).
+def puls():
+    """(schritt, text, wann, weiter_um) der letzten Puls-Zeile oder None"""
+    zeilen = (lies(N + "/lauf.puls") or "").splitlines()
+    if not zeilen: return None
+    t = zeilen[-1].split("\t")
+    if len(t) < 5: return None
+    try: wann = dt.datetime.strptime(t[0], "%Y-%m-%dT%H:%M:%S%z").astimezone(WIEN)
+    except ValueError: return None
+    wu = None
+    m = re.match(r"(\d\d):(\d\d)$", t[2])
+    if m:
+        z = wann.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+        if z < wann.replace(second=0, microsecond=0): z += dt.timedelta(days=1)
+        wu = iso(z.timestamp())
+    return t[1], t[4], wann, wu
 def zustand_von(name, p):
     """(zustand, grund, weiter_um) eines Laufs mit Hauptprozess p"""
+    if name == "Schleife":
+        if runde_von(p): return "arbeitet", None, None
+        pu = puls()
+        if not pu: return "wartet", None, None
+        return "wartet", kurz("%s: %s" % (pu[0], pu[1]), 80), pu[3]
     if name not in LOGS or runde_von(p): return "arbeitet", None, None
     schritt, wann = schritt_von(name)
     return "wartet", grund_aus(schritt), weiter_aus(schritt, wann)
@@ -397,7 +421,7 @@ def agenten():
         for p in haupt(name, rx):
             zu, gr, wu = zustand_von(name, p)
             aus.append({"name": name, "art": "lauf", "seit": iso(PROZ[p][1]), "modell": modell_von(p),
-                        "eintrag": t200(eintrag_von(p)) if name in LOGS and zu == "arbeitet" else None,
+                        "eintrag": t200(eintrag_von(p)) if (name in LOGS or name == "Schleife") and zu == "arbeitet" else None,
                         "zustand": zu, "grund": gr, "weiter_um": wu})
             # Designer als Unteragent einer Runde (Auftrag mit „Design-Eintrag:“): eigener Eintrag
             for k in kinder(p):
@@ -451,9 +475,21 @@ def lauf(schluessel, logmuster):
                 "weiter_um": None if r else zustand_von(name, p[0])[2]}
     return {"aktiv": False, "runde": False, "schritt": ("zuletzt: " + schritt) if schritt else None, "eintrag": None,
             "seit": iso(wann.timestamp()) if wann else None, "weiter_um": None}
+def schleife():
+    """24-Stunden-Schleife: aktiv aus Prozess bzw. schleife.lock, Schritt und weiter_um aus dem Puls"""
+    p, pu = haupt("Schleife", LAEUFE["schleife"][1]), puls()
+    schritt = kurz("%s: %s" % (pu[0], pu[1]), 160) if pu else None
+    if p:
+        r = runde_von(p[0])
+        return {"aktiv": True, "runde": r, "schritt": schritt, "eintrag": t200(eintrag_von(p[0])) if r else None,
+                "seit": iso(PROZ[p[0]][1]), "weiter_um": None if r else (pu[3] if pu else None),
+                "trocken": "--trocken" in PROZ[p[0]][2], "puls": iso(pu[2].timestamp()) if pu else None}
+    return {"aktiv": False, "runde": False, "schritt": ("zuletzt: " + schritt) if schritt else None, "eintrag": None,
+            "seit": iso(pu[2].timestamp()) if pu else None, "weiter_um": None, "trocken": False,
+            "puls": iso(pu[2].timestamp()) if pu else None}
 def laeufe():
     return {"nachtlauf": lauf("nachtlauf", "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].log"),
-            "tagesroutine": lauf("tagesroutine", "*-tagesroutine.log")}
+            "tagesroutine": lauf("tagesroutine", "*-tagesroutine.log"), "schleife": sicher(schleife)}
 
 def kontingent():
     k = lies(N + "/kontingent.json", True)

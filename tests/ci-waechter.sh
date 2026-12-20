@@ -97,6 +97,27 @@ nacht_fenster() {
     [[ -z $bis ]] && bis=$( [[ -n $laeuft ]] && date -v+1d +%s || stat -f %m $f )
     print "$von $bis $art"
   done
+  # 24-Stunden-Schleife (tests/lauf.sh, Bauplan 20.12.2026 Schritt E): ganztägig wie der Nachtlauf – ihre Läufe auf main
+  # behandelt sie selbst (Rot auf main, tests/gruppe-nach-main.zsh). Fenster aus dem Puls (~/halo-nacht/lauf.puls, Zeilen
+  # „start“ bis „ende“, ohne Trockenlauf); ohne „ende“ bis morgen, solange schleife.lock lebt, sonst bis zur letzten Zeile.
+  local puls=$NACHT/lauf.puls p s t schritt rest
+  [[ -r $puls ]] || return 0
+  laeuft=
+  if [[ -r $NACHT/schleife.lock ]]; then read -r p s < $NACHT/schleife.lock; [[ $p == <-> ]] && kill -0 $p 2>/dev/null && laeuft=1; fi
+  von= bis=
+  while IFS=$'\t' read -r z schritt t p rest; do
+    [[ $rest == TROCKEN* ]] && continue
+    t=$(date -j -f '%Y-%m-%dT%H:%M:%S%z' "$z" +%s 2>/dev/null) || continue
+    if [[ $schritt == start ]]; then
+      [[ -n $von ]] && print "$von $bis schleife"   # Neustart ohne „ende“ (Absturz): altes Fenster bis zur letzten Zeile
+      von=$t bis=$t
+    elif [[ -n $von ]]; then
+      bis=$t
+      [[ $schritt == ende ]] && { print "$von $bis schleife"; von= }
+    fi
+  done < <(tail -2000 $puls)
+  [[ -n $von ]] && { [[ -n $laeuft ]] && bis=$(date -v+1d +%s); print "$von $bis schleife" }
+  return 0
 }
 VOM_ART= VOM_BIS=
 vom_nachtlauf() {   # <Epoch des Laufbeginns>; setzt VOM_ART (nacht/woche) und VOM_BIS (Ende des Fensters)
@@ -612,7 +633,8 @@ auswerten() {   # <ID> <status> <conclusion> <Beginn-Epoch> <sha>
 auswerten_rot() {   # <ID> <status> <conclusion> <Beginn-Epoch> <sha>
   local run=$1 st=$2 erg=$3 beginn=$4 sha=$5
   if [[ -z $NUR ]] && vom_nachtlauf $beginn; then
-    melde "Lauf $run ($sha): $erg – während Nachtlauf/Wochenprüfung, übernimmt deren Bericht"
+    if [[ $VOM_ART == schleife ]]; then melde "Lauf $run ($sha): $erg – während der 24-Stunden-Schleife, die ihn selbst behandelt"
+    else melde "Lauf $run ($sha): $erg – während Nachtlauf/Wochenprüfung, übernimmt deren Bericht"; fi
     # Rot aus dem Nachtlauf: nach seinem Ende nachholen, falls er es nicht selbst eingetragen hat
     [[ $erg == failure && $VOM_ART == nacht && -z $TROCKEN ]] && print $run >> $NACHHOLEN
     return 0

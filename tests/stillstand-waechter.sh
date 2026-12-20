@@ -78,9 +78,33 @@ if [[ -r $BAUTEN ]]; then
     bau $zw $ep "${notiz:-$zw}" $zw
   done < $BAUTEN
 fi
+# 24-Stunden-Schleife (tests/lauf.sh, Bauplan 20.12.2026 Abschnitt 3 „Stillstand“): ein Bau „Schleife“, solange
+# ~/halo-nacht/schleife.lock lebt (PID und Startzeit). Fortschritt = Zeit der letzten Puls-Zeile (~/halo-nacht/lauf.puls,
+# Tab: ISO-Zeit, Schritt, „wartet bis“ HH:MM oder -, PID der Claude-Runde oder -, Text); ein „wartet bis“ in der Zukunft
+# und eine lebende Claude-Runde jünger als SCHLEIFE_RUNDE_MAX Minuten (Standard 135, über RUNDE_MAX hinaus beendet die
+# Wache sie) zählen als Fortschritt „jetzt“. Ruhezeit der Schleife (Puls „ende“) meldet nichts.
+PULS=${HALO_ST_PULS:-$NACHT/lauf.puls} SLOCK=${HALO_ST_SCHLEIFE_LOCK:-$NACHT/schleife.lock}
+S_FORT=
+if [[ -r $SLOCK && -r $PULS ]]; then
+  read -r sp ss < $SLOCK
+  if [[ $sp == <-> ]] && kill -0 $sp 2>/dev/null && [[ -z $ss || $(ps -o lstart= -p $sp 2>/dev/null | tr -s ' ') == "$ss" ]]; then
+    IFS=$'\t' read -r pz pschritt pwb ppid ptext <<< "$(tail -1 $PULS)"
+    pe=$(date -j -f '%Y-%m-%dT%H:%M:%S%z' "$pz" +%s 2>/dev/null)
+    if [[ $pe == <-> && $pschritt != ende ]]; then
+      S_FORT=$pe
+      if [[ $pwb == [0-2][0-9]:[0-5][0-9] ]]; then   # „wartet bis“ HH:MM, am Tag der Puls-Zeile oder am nächsten
+        we=$(date -j -r $pe -v${pwb%%:*}H -v${pwb##*:}M -v0S +%s 2>/dev/null)
+        [[ $we == <-> ]] && { (( we < pe )) && (( we += 86400 )); (( we > JETZT )) && S_FORT=$JETZT }
+      fi
+      [[ $ppid == <-> ]] && kill -0 $ppid 2>/dev/null && (( JETZT - pe < ${SCHLEIFE_RUNDE_MAX:-135} * 60 )) && S_FORT=$JETZT
+      bau Schleife $pe "24-Stunden-Schleife, Schritt $pschritt" ""
+    fi
+  fi
+fi
 
 fortschritt() {   # <Schlüssel> → Epoche des letzten Fortschritts
   local z=${B_ZWEIG[$1]} f=${B_START[$1]} t n ref lg
+  [[ $1 == Schleife && -n $S_FORT ]] && { print -r -- $S_FORT; return }
   if [[ -n $z ]]; then
     for ref in refs/remotes/origin/$z refs/heads/$z; do
       t=$(git -C $REPO log -1 --format=%ct $ref -- 2>/dev/null)

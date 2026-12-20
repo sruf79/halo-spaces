@@ -505,8 +505,10 @@ leeren_buchen() {
 }
 
 # Nachtlauf des Tages zu Ende? (Bericht <Tag>-nachtlauf.md da, Sperrdatei lauf.lock tot; so schon vor dem 15.12.2026 belegt)
+# 24-Stunden-Schleife (tests/lauf.sh): ihr Nacht-Teil ist zu Ende, wenn die Pflicht-Marke <Tag>.pflicht-nachtbericht
+# steht; lauf.lock hält die Schleife nur im Nacht-Teil (gleiche Bedeutung wie beim alten Nachtlauf, Prüfung unten).
 nachtlauf_fertig() {   # <Tag>
-  [[ -e $BERICHTE/$1-nachtlauf.md ]] || return 1
+  [[ -e $BERICHTE/$1-nachtlauf.md || -e $DIR/$1.pflicht-nachtbericht ]] || return 1
   [[ -e $DIR/lauf.lock ]] && kill -0 $(<$DIR/lauf.lock) 2>/dev/null && return 1
   return 0
 }

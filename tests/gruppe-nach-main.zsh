@@ -92,13 +92,16 @@ trap '[[ -n $WT ]] && git -C $REPO worktree remove --force $WT 2>/dev/null; rm -
 
 # --- Vorbedingungen ---
 U=$(hhmm)
+# Ruhezeit aus lauf.conf (RUHE_AB = Push-Stopp, START), lauf.sh gibt sie mit; einziger Wert (Maintainer 20.12.2026, OpUI4)
+RA=${HALO_RUHE_AB:-23:00} ST=${HALO_START:-01:30}
+RA=${RA/:/} ST=${ST/:/}
 if [[ -z $TROCKEN ]]; then
-  (( 10#$U >= 2300 || 10#$U < 130 )) && abgelehnt "Ruhezeit 23:00–01:30 (kein Push mit Codeänderung)"
+  (( 10#$U >= 10#$RA || 10#$U < 10#$ST )) && abgelehnt "Ruhezeit ${HALO_RUHE_AB:-23:00}–${HALO_START:-01:30} (kein Push mit Codeänderung)"
   [[ $REPO == ${${HALO_SPACES_REPO:-$HOME/halo-spaces}:A} ]] && abgelehnt "nie in ~/halo-spaces (die Schleife arbeitet in ihrem eigenen Klon, Bauplan Punkt 4)"
   [[ $(git -C $REPO symbolic-ref -q --short HEAD) == main ]] || abgelehnt "$REPO ist nicht auf main"
   [[ -z $(git -C $REPO status --porcelain -uno) ]] || abgelehnt "ungespeicherte Änderungen in $REPO"
-elif (( 10#$U >= 2300 || 10#$U < 130 )); then
-  zeile "Hinweis: Ruhezeit 23:00–01:30 – scharf würde das Skript hier ablehnen"
+elif (( 10#$U >= 10#$RA || 10#$U < 10#$ST )); then
+  zeile "Hinweis: Ruhezeit ${HALO_RUHE_AB:-23:00}–${HALO_START:-01:30} – scharf würde das Skript hier ablehnen"
 fi
 git -C $REPO fetch -q origin 2>/dev/null || abgelehnt "git fetch gescheitert"
 if [[ -z $TROCKEN ]]; then

@@ -1,5 +1,7 @@
 #!/bin/zsh
 export HALO_LAUF=lauf
+# Homebrew vor den Minimal-PATH von launchd (O2yX8; gilt auch für gruppe-nach-main.zsh, gh, claude, git)
+export PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH
 # 24-Stunden-Schleife (Bauplan ~/halo-director/2026-12-20-fable-bauplan-24h.md, Schritt C; Maintainer 20.12.2026 „alle
 # empfehlungen von dir sind ok“, ENTSCHEIDUNGEN.md „24-Stunden-Schleife“). Ein Lauf statt Tagesroutine und Nachtlauf:
 # von START (01:30) bis RUHE_AB (23:00) jede Runde dieselben Schritte, Tag und Nacht unterscheiden sich nur durch die
@@ -346,7 +348,7 @@ bericht_schreiben() {   # nacht|tag
     if [[ $art == nacht ]]; then
       print; print "## Release"; print
       for z in release-nacht morgen-release; do print "- $z: $(cat $(marke $z) 2>/dev/null || print offen)"; done
-      [[ -z $rel ]] && print "Release unter Tage: Wunsch nein – die Schleife bringt Tagesarbeit laufend nach main; ein Release unter Tage entscheidet der director"
+      [[ -z $rel ]] && print "Release unter Tage: Wunsch nein – die Schleife bringt Tagesarbeit laufend nach main; kein automatisches Release unter Tage, nur auf Urteil director über tests/release-unter-tage.sh (OpT7w)"
     fi
     print; print "## Gruppen"; print
     awk -F'\t' -v p="${(j:|:)phasen}" '$3 ~ "^(" p ")$" { print "- " $1 " " $2 ": " $4 " " $5 }' $GRUPPEN 2>/dev/null
@@ -593,10 +595,10 @@ nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Wartesch
     return 0
   fi
   if [[ $zw == --pruefen\ * ]]; then
-    ( CI_MAX=$K[CI_MAX] zsh $gnm --pruefen ${zw#--pruefen } $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
+    ( CI_MAX=$K[CI_MAX] HALO_RUHE_AB=$K[RUHE_AB] HALO_START=$K[START] zsh $gnm --pruefen ${zw#--pruefen } $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
   else
     gruppe_status $tg $nr unterwegs "nach main $(hm)"
-    ( CI_MAX=$K[CI_MAX] zsh $gnm --karten $kd $zw $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
+    ( CI_MAX=$K[CI_MAX] HALO_RUHE_AB=$K[RUHE_AB] HALO_START=$K[START] zsh $gnm --karten $kd $zw $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
   fi
   log "gruppe-nach-main gestartet: $zw (Gruppe $tg-$nr)"
 }

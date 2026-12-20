@@ -33060,7 +33060,13 @@ Neu
           const cw = tm.currentTabInfo.browser.contentWindow; const cd = cw.document; const cs = e => cw.getComputedStyle(e);
           const deck = cd.querySelector(".paneDeckContainer").getBoundingClientRect();
           const box = cd.getElementById("preferencesContainer").getBoundingClientRect();
-          const checked = [...cd.querySelectorAll("#paneDeck checkbox[checked]")].find(c => c.getBoundingClientRect().width)?.querySelector(".checkbox-check");
+          // Form des Kästchens hängt nicht vom Zustand ab: zuerst ein gesetztes, sonst irgendein sichtbares (unter Linux war
+          // „Hide title bar“ im entfallenen Abschnitt Window Layout das einzige gesetzte)
+          const vis = c => c.getBoundingClientRect().width;
+          const findBox = () => ([...cd.querySelectorAll("#paneDeck checkbox[checked]")].find(vis) || [...cd.querySelectorAll("#paneDeck checkbox")].find(vis))?.querySelector(".checkbox-check");
+          let checked = findBox();
+          // in „Appearance“ blieb ohne Window Layout und Tabellen-Optionen kein Kästchen sichtbar: dann aus „General“
+          if (!checked) { cw.gotoPref("paneGeneral"); await ruhig(800); checked = findBox(); }
           const radio = cd.querySelector("#paneDeck radio:not(.appearance-options radio) .radio-check");
           const tileCheck = cd.querySelector("#defaultFlagUnthreaded .radio-check");
           // verschachtelte Unterüberschriften („Card view options“, „Display width“) wie der Kartentitel 13 px

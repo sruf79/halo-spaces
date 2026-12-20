@@ -244,22 +244,56 @@ for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="$
   ${HALO_ABN_REST:-$HOME/halo-aufgaben/abnahme-rest.md} 2>/dev/null)"}; do
   INFO+=("$(kurz ${z%%$'\t'*} 60): teilweise fertig, Rest: $(kurz ${z#*$'\t'} 160)")
 done
+# kennung_titel "<Kennung>\t<Titel>\t<Frage>" → „[PVTI_… ]<Titel>: <Frage>“: die Board-Kennung bleibt für die Prüfung
+# „schon entschieden“ (Abschnitt 8a) in der Zeile, einfach() nimmt sie im Brief wieder heraus; Issues (#n) ohne Kennung
+kennung_titel() { local k=${1%%$'\t'*} r=${1#*$'\t'}; print -r -- "${${(M)k:#PVTI_*}:+$k }$(kurz ${r%%$'\t'*} 60): $(kurz ${r#*$'\t'} 160)" }
 # Fehlgeschlagen (tests/fehlversuch.zsh, Auswahlregel Teil 6, Maintainer 20.12.2026: „Zweimal rot: Status Fehlgeschlagen,
 # nicht mehr automatisch, Meldung im Morgenbrief“; erneut gescheitert → Entscheid director): Zeilen
 # „- <Datum> <Zeit> | <Art> | <id> | <Titel> | <Grund>“ aus ~/halo-aufgaben/fehlgeschlagen.md seit dem letzten Brief
 for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
-  '/^- [0-9-]+ [0-9:]+ [|]/ { split($1, a, " "); z = a[2] " " a[3]; if (z > s && z <= j) print $2 "\t" $4 "\t" $5 }' \
-  ${HALO_FV_DATEI:-$HOME/halo-aufgaben/fehlgeschlagen.md} 2>/dev/null)"}; do
+  '/^- [0-9-]+ [0-9:]+ [|]/ { split($1, a, " "); z = a[2] " " a[3]; if (z > s && z <= j) print $2 "\t" $3 "\t" $4 "\t" $5 }' \
+  ${HALO_FV_DATEI:-$HOME/halo-aufgaben/fehlgeschlagen.md} 2>/dev/null | awk -F'\t' '{ k = $1 "\t" $2; if (!(k in z)) o[++n] = k; z[k] = $0 } END { for (i = 1; i <= n; i++) print z[o[i]] }')"}; do
+  # (je Eintrag und Art nur eine Zeile, die neueste: ein dritter Fehlversuch wiederholt den Block nicht; orga 20.12.2026)
   f=("${(@ps:\t:)z}")
   case $f[1] in
-    fehlgeschlagen) INFO+=("Fehlgeschlagen: $(kurz $f[2] 60) – $(kurz $f[3] 160)") ;;
-    ohne-befund) INFO+=("Fehlgeschlagen, Ursache nicht gefunden (Entscheid director): $(kurz $f[2] 60) – $(kurz $f[3] 160)") ;;
-    gefunden) INFO+=("Fehlgeschlagen, Ursache gefunden, zurück auf Todo: $(kurz $f[2] 60) – $(kurz $f[3] 160)") ;;
+    # fehlgeschlagen und ohne Befund: in den Brief ([handeln], orga Befund 1 über director 20.12.2026); gefunden nur Info
+    fehlgeschlagen) HANDELN+=("Fehlgeschlagen: $(kennung_titel "$f[2]"$'\t'"$f[3]"$'\t'"$f[4]")"); HANDELN_NEU+=(fehlgeschlagen) ;;
+    ohne-befund) HANDELN+=("Fehlgeschlagen, Ursache nicht gefunden (Entscheid director): $(kennung_titel "$f[2]"$'\t'"$f[3]"$'\t'"$f[4]")"); HANDELN_NEU+=(fehlgeschlagen) ;;
+    gefunden) INFO+=("Fehlgeschlagen, Ursache gefunden, zurück auf Todo: $(kurz $f[3] 60) – $(kurz $f[4] 160)") ;;
   esac
 done
-# kennung_titel "<Kennung>\t<Titel>\t<Frage>" → „[PVTI_… ]<Titel>: <Frage>“: die Board-Kennung bleibt für die Prüfung
-# „schon entschieden“ (Abschnitt 8a) in der Zeile, einfach() nimmt sie im Brief wieder heraus; Issues (#n) ohne Kennung
-kennung_titel() { local k=${1%%$'\t'*} r=${1#*$'\t'}; print -r -- "${${(M)k:#PVTI_*}:+$k }$(kurz ${r%%$'\t'*} 60): $(kurz ${r#*$'\t'} 160)" }
+# 24-Stunden-Schleife (tests/lauf.sh, Teil 8): Pflicht ohne Marke ~/halo-nacht/<Tag>.pflicht-<Name> → [handeln] (orga Befund 2
+# über director 20.12.2026). Nur Tage, an denen die Schleife mindestens eine Marke schrieb (alte Läufe: keine Zeile); jede Pflicht
+# erst ab ihrer Frist: release-nacht ab MORGEN_RELEASE_BIS, morgen-release und nachtbericht ab MORGEN_RELEASE_BIS + 1 h + 30 Min.
+# Berichtszeit, tagesbericht ab LETZTER_BEGINN + RUNDE_MAX + 30 Min. Berichtszeit (der Tagesbericht des Vortags erst nach dem
+# letzten Beginn 21:15 und der letzten Runde); NUR_TAG=ja: nur tagesbericht. Werte aus lauf.conf (HALO_LAUF_CONF).
+for z in ${(f)"$(LC=${HALO_LAUF_CONF:-$HOME/.config/halo-spaces/lauf.conf} LT=$HIER/lauf.conf N=$NACHT SEIT=$T[SEIT] JETZT=$T[JETZT] python3 -X utf8 -I -c '
+import os, re, datetime as dt
+e = os.environ
+k = {"MORGEN_RELEASE_BIS": "08:15", "LETZTER_BEGINN": "21:15", "RUNDE_MAX": "120", "NUR_TAG": "nein"}
+for p in (e["LC"], e["LT"]):
+    try:
+        for z in open(p, encoding="utf-8"):
+            m = re.match(r"^([A-Z_]+)=(\S+)", z)
+            if m and m[1] in k: k[m[1]] = m[2]
+        break
+    except OSError: pass
+jetzt = dt.datetime.fromisoformat(e["JETZT"][:16]); d = dt.date.fromisoformat(e["SEIT"][:10])
+def um(tag, hm, plus=0):
+    h, m = hm.split(":"); return dt.datetime.combine(tag, dt.time(int(h), int(m))) + dt.timedelta(minutes=plus)
+while d <= jetzt.date():
+    if any(n.startswith(d.isoformat() + ".pflicht-") for n in os.listdir(e["N"]) if os.path.isfile(os.path.join(e["N"], n))):
+        frist = {"tagesbericht": um(d, k["LETZTER_BEGINN"], int(k["RUNDE_MAX"]) + 30)}
+        if k["NUR_TAG"] != "ja":
+            frist.update({"release-nacht": um(d, k["MORGEN_RELEASE_BIS"]), "morgen-release": um(d, k["MORGEN_RELEASE_BIS"], 90),
+                          "nachtbericht": um(d, k["MORGEN_RELEASE_BIS"], 90)})
+        for p, f in frist.items():
+            if jetzt >= f and not os.path.exists(os.path.join(e["N"], "%s.pflicht-%s" % (d.isoformat(), p))):
+                print("%s.%s.: %s (fällig %s)" % (d.strftime("%d"), d.strftime("%m"), p, f.strftime("%H:%M")))
+    d += dt.timedelta(days=1)
+' 2>/dev/null)"}; do
+  HANDELN+=("Schleife: Pflicht ohne Marke $z"); HANDELN_NEU+=(schleife)
+done
 # Automatische Abnahme nach dem Release (tests/abnahme-nach-release.zsh, Maintainer 20.11.2026): Geschmacksfragen ohne
 # Regelgrundlage, Zeilen „- <Datum> <Zeit> | v<Version> | <id> | <Titel> | <Frage>“ seit dem letzten Brief; der Eintrag
 # bleibt offen, bis der Maintainer entscheidet. „Abnahme überfällig“ oben bleibt der Rückfall, falls die Abnahme nicht lief.
@@ -644,6 +678,7 @@ for z in zeilen:
     HANDELN=("${hb[@]}")
     [[ -n ${(M)HANDELN:#Abnahme, deine Entscheidung: *} ]] || HANDELN_NEU=(${HANDELN_NEU:#abnahme})
     [[ -n ${(M)HANDELN:#Aufräumen, deine Entscheidung: *} ]] || HANDELN_NEU=(${HANDELN_NEU:#aufraeumen})
+    [[ -n ${(M)HANDELN:#Fehlgeschlagen*} ]] || HANDELN_NEU=(${HANDELN_NEU:#fehlgeschlagen})
   else
     ENTFALLEN=(); INFO+=("Fragen gegen die Aufgabenliste: nicht geprüft (Prüfung gescheitert)")
   fi
@@ -1164,7 +1199,7 @@ board_durchgang_melden || true
 # Zweifel Brief). Überfällige Entscheidungen allein (einziger Punkt, kein HANDELN) nur montags (Maintainer 8.12.2026 „ja“).
 # Sonst: kein Bericht, keine Meldung, eine Protokollzeile. kontingent-tage.tsv ist schon geschrieben.
 typeset -A VP_ART; VP_ART=(rueckfragen a abnahme a aufraeumen a release b notfall-hinweis b notfall b nachtlauf b
-  rot-maintainer b kontingent c anmeldung d klasse-c d werkzeug e zweige a)
+  rot-maintainer b kontingent c anmeldung d klasse-c d werkzeug e zweige a fehlgeschlagen a schleife b)
 typeset -a VP_G; VP_G=()
 for g in ${(u)HANDELN_NEU}; do VP_G+=("${VP_ART[$g]:-?} $g"); done
 (( VP_HLOG )) && VP_G+=("c handeln.log ($VP_HLOG)")

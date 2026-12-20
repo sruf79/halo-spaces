@@ -150,6 +150,25 @@ pruefe "Abnahme: Frage an den Maintainer im Brief, ältere nicht" 'grep -q "Abna
 print -l -- "- 2026-11-10 14:05 | v3.26.0 | PVTI_ra | Optik: alt | Alter Rest" "- 2026-11-15 21:35 | v3.27.1 | PVTI_rn | Optik: Leiste | Store-Text, kein Design (comms)" > $T/rest.md
 HALO_ABN_REST=$T/rest.md lauf $MO $T/r.md >/dev/null
 pruefe "Abnahme-Rest: „teilweise fertig, Rest: …“ im Brief, ältere nicht, kein Fehler" 'grep -q "Optik: Leiste: teilweise fertig, Rest: Store-Text, kein Design (comms)" $T/r.md && ! grep -q "Alter Rest" $T/r.md && ! grep -q "Mangel.*Optik: Leiste\|handeln.*Optik: Leiste" $T/r.md'
+# Fehlgeschlagen (tests/fehlversuch.zsh, Teil 6; orga Befund 1 über director 20.12.2026): fehlgeschlagen und ohne Befund
+# als [handeln], gefunden nur Info; je Eintrag und Art nur eine Zeile (die neueste), ältere als der letzte Brief nicht (Kennungen
+# ohne PVTI_ und Titel, die nicht auf der Attrappe stehen: sonst entfiele die Zeile in 8a als „nicht mehr auf der Aufgabenliste“)
+print -l -- "- 2026-11-10 14:05 | fehlgeschlagen | fa | Mail: alt | Alter Fehlversuch" \
+  "- 2026-11-15 21:45 | fehlgeschlagen | fg | Mail: Absturz nach Fehlversuch | Fehlversuch 2: CI rot" \
+  "- 2026-11-15 21:50 | fehlgeschlagen | fg | Mail: Absturz nach Fehlversuch | Fehlversuch 3: CI wieder rot" \
+  "- 2026-11-15 21:55 | ohne-befund | fo | Kalender: Wiederholung kaputt | Ursache nicht gefunden" \
+  "- 2026-11-15 22:00 | gefunden | fu | Chat: Timer | Timer fehlte" > $T/fv.md
+A=$(HALO_FV_DATEI=$T/fv.md lauf $MO $T/fv-b.md)
+pruefe "Fehlgeschlagen: als [handeln] im Brief, nur einmal, die neueste Zeile, ältere nicht" '[[ $(grep -c "Fehlgeschlagen: Mail: Absturz nach Fehlversuch" $T/fv-b.md) == 1 ]] && grep -q "Fehlgeschlagen: Mail: Absturz nach Fehlversuch: Fehlversuch 3" $T/fv-b.md && ! grep -q "Fehlversuch 2\|Alter Fehlversuch" $T/fv-b.md && print -r -- $A | grep -q "^TROCKEN: push \[handeln\]" && print -r -- $A | grep -q "^Vorprüfung:.*fehlgeschlagen"'
+pruefe "Fehlgeschlagen ohne Befund: [handeln] mit Entscheid director; gefunden nur Info" 'grep -q "Ursache nicht gefunden (Entscheid director): Kalender: Wiederholung kaputt" $T/fv-b.md && grep -q "Ursache gefunden, zurück auf Todo: Chat: Timer – Timer fehlte" $T/fv-b.md && ! print -r -- $A | grep -q "^Vorprüfung:.*gefunden"'
+# 24-Stunden-Schleife (tests/lauf.sh; orga Befund 2 über director 20.12.2026): Pflicht ohne Marke als [handeln], nur an Tagen
+# mit Marken, jede erst ab ihrer Frist (Tagesbericht erst nach dem letzten Beginn 21:15 + Runde + Berichtszeit)
+print -l "LETZTER_BEGINN=21:15" "RUNDE_MAX=120" "MORGEN_RELEASE_BIS=08:15" "NUR_TAG=nein" > $T/lauf.conf
+: > $T/nacht/2026-11-15.pflicht-release-nacht; : > $T/nacht/2026-11-15.pflicht-morgen-release; : > $T/nacht/2026-11-16.pflicht-release-nacht
+A=$(HALO_LAUF_CONF=$T/lauf.conf lauf $MO $T/sl.md)
+pruefe "Schleife: fehlende Marke des Vortags als [handeln] (nachtbericht, tagesbericht nach 23:45), vorhandene nicht" 'grep -q "Schleife: Pflicht ohne Marke 15.11.: nachtbericht" $T/sl.md && grep -q "Schleife: Pflicht ohne Marke 15.11.: tagesbericht (fällig 23:45)" $T/sl.md && ! grep -q "Pflicht ohne Marke 15.11.: \(release-nacht\|morgen-release\)" $T/sl.md && print -r -- $A | grep -q "^Vorprüfung:.*schleife"'
+pruefe "Schleife: heute vor der Frist nichts verlangt (morgen-release 09:45, tagesbericht 23:45); ohne Marken keine Zeile" '! grep -q "Pflicht ohne Marke 16.11." $T/sl.md && ! grep -q "Pflicht ohne Marke" $T/b.md'
+rm -f $T/nacht/2026-11-1[56].pflicht-*
 # Aufräumen nach dem Release (tests/aufraeumen-nach-release.zsh): gleiches Format, eigene Datei
 print -l -- "- 2026-11-10 14:05 | v3.26.0 | #9 | Alt | Alte Aufräumfrage?" "- 2026-11-15 21:40 | v3.27.1 | #66 | Wunsch Chat-Ansicht | Soll das Issue trotz offener Einzelpunkte geschlossen werden?" > $T/auf-fragen.md
 HALO_AUF_FRAGEN=$T/auf-fragen.md lauf $MO $T/af.md >/dev/null

@@ -31130,12 +31130,19 @@ Neu
             const tw = [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
             out.opened = tw.map(x => x.document.title);
             for (const x of tw) x.close();
+            // Nach dem Schließen des Aufgabenfensters wieder im aktiven Hauptfenster weiter (in Linux ESR 1/4 blieb danach in
+            // rund jedem dritten Lauf die Löschung aus, afterDelete 3; gleiches Muster wie b0425b40: Hauptfenster nach dem
+            // Vorgänger nicht aktiv). Wartebedingung, keine Lockerung; menu2/delItem zeigen im Fehlerfall, woran es lag.
+            await bis(() => !tw.some(x => !x.closed), "Aufgabenfenster zu", 3000).catch(() => {});
+            if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 3000).catch(() => {}); }
             // Delete Task über „…“ löscht die gewählte Aufgabe (ohne Thunderbirds Rückfrage, Marionette schlösse sie selbst)
             Services.prefs.setBoolPref("calendar.item.promptDelete", false);
             await sel();
             more.click();
             const pop2 = await till(() => { const p = d.getElementById("mcTaskMoreMenu"); return p?.state == "open" ? p : null; }, 3000);
-            [...(pop2?.children || [])].find(x => x.getAttribute("label") == "Delete Task")?.doCommand(); pop2?.hidePopup();
+            const delItem = [...(pop2?.children || [])].find(x => x.getAttribute("label") == "Delete Task");
+            out.menu2 = !!pop2; out.delItem = !!delItem;
+            delItem?.doCommand(); pop2?.hidePopup();
             for (let k = 0; k < 40 && (await mine()).length > 2; k++) await pause(100);
             out.afterDelete = (await mine()).length;
           } finally {

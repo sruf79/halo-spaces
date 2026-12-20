@@ -75,16 +75,18 @@ pruefe "Abbruch: Protokollzeile" 'grep -q "Ursachensuche nach 20 Min. ohne Befun
 abbruch $T/keine.abbruch $T/n.erg; ARC=$?
 pruefe "Gegenprobe ohne Marke: Rückgabe 1, Ergebnis unverändert, keine Notiz" '(( ARC == 1 )) && [[ $(<$T/n.erg) == erledigt && ! -s $T/aw.log ]]'
 
-# 6) spar-aufwand.zsh fehlversuch <id> <Grund>: Grund steht in der Notiz „Fehlversuch n: <Grund> (<Datum>)“ (Auswahlregel 20.12.2026)
+# 6) spar-aufwand.zsh fehlversuch <id> <Grund> (seit 20.12.2026 weiter an tests/fehlversuch.zsh neu … sparmodus, W7): Grund steht
+#    in der Notiz „Fehlversuch n: <Grund> (sparmodus, <Datum Zeit>)“ (Protokoll und Morgenbrief-Datei hier in $T, nie die echten)
 cat > $T/board.json <<'BJ'
 {"items": [{"id": "PVTI_abc", "title": "Mail: Probe", "status": "Todo", "typ": "Bug", "body": "Wo: x\nAufwand: 2 · Modell: Sonnet"}]}
 BJ
 print -r -- 'print -r -- "$*" >> '$T'/board.log' > $T/board.sh
-HALO_SPAR_BOARD=$T/board.json HALO_SPAR_BOARD_SH=$T/board.sh zsh $HIER/spar-aufwand.zsh fehlversuch PVTI_abc "Ursachensuche nach 20 Min. ohne Befund" >/dev/null 2>&1
-pruefe "fehlversuch mit Grund: Notiz „Fehlversuch 1: <Grund> (<Datum>)“, Aufwand bleibt" 'grep -q "^notiz PVTI_abc Fehlversuch 1: Ursachensuche nach 20 Min. ohne Befund ([0-9-]*)$" $T/board.log && ! grep -q "^text" $T/board.log'
+FV=(LOG=$T/fv.log HALO_FV_DATEI=$T/fg.md HALO_PUSH_TROCKEN=1 HALO_SPAR_BOARD=$T/board.json HALO_SPAR_BOARD_SH=$T/board.sh)
+env $FV zsh $HIER/spar-aufwand.zsh fehlversuch PVTI_abc "Ursachensuche nach 20 Min. ohne Befund" >/dev/null 2>&1
+pruefe "fehlversuch mit Grund: Notiz „Fehlversuch 1: <Grund> (sparmodus, <Zeit>)“, In Progress, Aufwand bleibt" 'grep -q "^notiz PVTI_abc Fehlversuch 1: Ursachensuche nach 20 Min. ohne Befund (sparmodus, [0-9-]* [0-9:]*)$" $T/board.log && grep -qx "status PVTI_abc arbeit" $T/board.log && ! grep -q "^text" $T/board.log'
 : > $T/board.log
-HALO_SPAR_BOARD=$T/board.json HALO_SPAR_BOARD_SH=$T/board.sh zsh $HIER/spar-aufwand.zsh fehlversuch PVTI_abc >/dev/null 2>&1
-pruefe "fehlversuch ohne Grund: Notiz „Fehlversuch 1: ohne Grund (<Datum>)“" 'grep -q "^notiz PVTI_abc Fehlversuch 1: ohne Grund ([0-9-]*)$" $T/board.log'
+env $FV zsh $HIER/spar-aufwand.zsh fehlversuch PVTI_abc >/dev/null 2>&1
+pruefe "fehlversuch ohne Grund: Notiz „Fehlversuch 1: ohne Grund (sparmodus, <Zeit>)“" 'grep -q "^notiz PVTI_abc Fehlversuch 1: ohne Grund (sparmodus, [0-9-]* [0-9:]*)$" $T/board.log'
 
 # 7) Verdrahtung in tagesroutine.sh: Sparmodus-Runde startet die Wache mit derselben Sitzungs-ID wie die Runde
 pruefe "Tagesroutine: runde() nimmt RUNDE_SID, Sparmodus-Runde startet die Wache und wertet die Marke aus" \

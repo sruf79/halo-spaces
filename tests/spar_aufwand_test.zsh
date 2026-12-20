@@ -51,10 +51,13 @@ nein=("Tests: x" "Betrieb: x" "Ablauf: x" "Doku: x" "Store: x" "Store und Manife
 pruefe "alle App-Anfänge (${#app}) werden gewählt" '[[ "$(HALO_SPAR_BOARD=$T/app.json SPAR_MAX_AUFWAND=10 zsh $S waehlen 100 | grep -c "PVTI_app")" == ${#app} ]]'
 pruefe "Tests, Betrieb, Ablauf, Doku, Store, Werbung, Release, Logo (Store), Organigramm, Sparmodus, Rundgang, Designvorgaben, VM und Fremdanfänge (${#nein}) nie" '[[ "$(HALO_SPAR_BOARD=$T/app.json SPAR_MAX_AUFWAND=10 zsh $S waehlen 100 | grep -c "PVTI_nein")" == 0 ]]'
 # Fehlversuch (Maintainer 20.12.2026: „2 Fehlversuche → Fehlgeschlagen“; Lücke 7: Notiz „Fehlversuch n: <Grund>“, höchste Nummer lesen)
+# Seit 20.12.2026 nur ein Weg (W7): spar-aufwand.zsh fehlversuch leitet an tests/fehlversuch.zsh neu … sparmodus weiter
+# (Protokoll und Morgenbrief-Datei hier in $T, nie die echten)
+export LOG=$T/fv.log HALO_FV_DATEI=$T/fehlgeschlagen.md HALO_PUSH_TROCKEN=1
 : > $T/aufrufe
-pruefe "fehlversuch: erste Notiz „Fehlversuch 1: <Grund> (<Datum>)“, Status und Aufwandszeile bleiben" 'HALO_HEUTE=2026-12-20 zsh $S fehlversuch PVTI_a3 "Prüfung rot" && grep -qx "notiz PVTI_a3 Fehlversuch 1: Prüfung rot (2026-12-20)" $T/aufrufe && ! grep -q "^status" $T/aufrufe && ! grep -q "^text" $T/aufrufe'
+pruefe "fehlversuch: erste Notiz „Fehlversuch 1: <Grund> (sparmodus, <Zeit>)“ über fehlversuch.zsh, Status In Progress, Aufwandszeile bleibt" 'HALO_HEUTE=2026-12-20 zsh $S fehlversuch PVTI_a3 "Prüfung rot" && grep -qx "notiz PVTI_a3 Fehlversuch 1: Prüfung rot (sparmodus, 2026-12-20 00:00)" $T/aufrufe && grep -qx "status PVTI_a3 arbeit" $T/aufrufe && ! grep -q "fehlgeschlagen" $T/aufrufe && ! grep -q "^text" $T/aufrufe && [[ ! -s $T/fehlgeschlagen.md ]]'
 : > $T/aufrufe; print -r -- "{\"items\":[$(e PVTI_f1 Bug Todo "Mail: einmal" "Text\nAufwand: 3 · Modell: Sonnet\n\nFehlversuch 1: rot (2026-12-19)")]}" > $T/f1.json
-pruefe "fehlversuch: zweiter Fehlversuch → Notiz „Fehlversuch 2“ und Status Fehlgeschlagen" 'HALO_SPAR_BOARD=$T/f1.json HALO_HEUTE=2026-12-20 zsh $S fehlversuch PVTI_f1 && grep -qx "notiz PVTI_f1 Fehlversuch 2: ohne Grund (2026-12-20)" $T/aufrufe && grep -qx "status PVTI_f1 fehlgeschlagen" $T/aufrufe'
+pruefe "fehlversuch: zweiter Fehlversuch → Notiz „Fehlversuch 2“, Status Fehlgeschlagen und Zeile für den Morgenbrief" 'HALO_SPAR_BOARD=$T/f1.json HALO_HEUTE=2026-12-20 zsh $S fehlversuch PVTI_f1 && grep -qx "notiz PVTI_f1 Fehlversuch 2: ohne Grund (sparmodus, 2026-12-20 00:00)" $T/aufrufe && grep -qx "status PVTI_f1 fehlgeschlagen" $T/aufrufe && ! grep -q "status PVTI_f1 arbeit" $T/aufrufe && grep -q "| fehlgeschlagen | PVTI_f1 | Mail: einmal |" $T/fehlgeschlagen.md'
 : > $T/aufrufe; print -r -- "{\"items\":[$(e PVTI_f3 Bug Todo "Mail: drei Mal" "Text\nFehlversuch 3: x (2026-12-18)\nFehlversuch 1: y (2026-12-10)")]}" > $T/f3.json
 pruefe "fehlversuch: höchste Nummer lesen, nicht zählen (3 vorhanden → 4)" 'HALO_SPAR_BOARD=$T/f3.json zsh $S fehlversuch PVTI_f3 z && grep -q "^notiz PVTI_f3 Fehlversuch 4: z " $T/aufrufe'
 : > $T/aufrufe

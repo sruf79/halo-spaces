@@ -17,17 +17,16 @@
 #                                         gescheitert“ (bis zur einmaligen Umstellung beim Wechsel). „Wartet auf Prüfung“ und „Fehlgeschlagen“
 #                                         sind nie Kandidaten (nur Todo und In Progress). Die Bedingungen der Runde prüft danach der Agent.
 #   spar-aufwand.zsh kandidaten [<Heute-Datei>]  Ausgabe von `waehlen 20` ohne die heute schon bearbeiteten, mit Spalte Hinweis.
-#   spar-aufwand.zsh fehlversuch <id> [<Grund>]  Runde am Eintrag gescheitert: Notiz „Fehlversuch <n>: <Grund> (<Datum>)“ (n = höchste
-#                                         vorhandene Nummer + 1),
-#                                         beim zweiten Fehlversuch Status Fehlgeschlagen (board.sh status <id> fehlgeschlagen; Auswahlregel,
-#                                         Maintainer 20.12.2026: „2 Fehlversuche → Fehlgeschlagen“; ersetzt Aufwand + 2 und „nie wieder
-#                                         automatisch“). „hochstufen“ ist der alte Name (Aufrufer in alten Kopien) und tut dasselbe.
+#   spar-aufwand.zsh fehlversuch <id> [<Grund>]  Runde am Eintrag gescheitert: leitet an „tests/fehlversuch.zsh neu <id> <Grund>
+#                                         sparmodus“ weiter (ein Weg, W7): Notiz „Fehlversuch <n>: <Grund> (sparmodus, <Zeit>)“, beim
+#                                         ersten In Progress, ab dem zweiten Fehlgeschlagen (Maintainer 20.12.2026: „2 Fehlversuche →
+#                                         Fehlgeschlagen“). „hochstufen“ ist der alte Name (Aufrufer in alten Kopien) und tut dasselbe.
 #                                         Zeilen mit Zusatz „ · wartet auf <Kennung>“ (offene Abhängigkeit) werden nie automatisch genommen.
 #   spar-aufwand.zsh kritisch            offene Einträge (Todo, In Progress) mit der Zeile „Kritisch: ja“ (Lücke 5, Maintainer
 #                                         20.12.2026 „ja“: die anlegende Sitzung schreibt die Zeile, die Läufe urteilen nicht selbst):
 #                                         <id><TAB><Titel>; Board nicht lesbar: Exitcode 1.
 # Zum Proben: HALO_SPAR_BOARD (JSON wie „board.sh export“ statt des Boards), HALO_SPAR_BOARD_SH (Ersatz für tests/board.sh),
-# HALO_HEUTE (Datum der Notiz).
+# HALO_HEUTE (Datum der Notiz, als „<Datum> 00:00“ an fehlversuch.zsh; dort auch HALO_FV_DATEI, LOG).
 emulate -L zsh
 HIER=${0:A:h}
 BOARD_SH=${HALO_SPAR_BOARD_SH:-$HIER/board.sh}
@@ -101,20 +100,16 @@ case $1 in
     rc=$?; rm -f $tmp; exit $rc
     ;;
   (fehlversuch|hochstufen)
+    # Nur noch ein Weg für Fehlversuche (W7, director 20.12.2026): weiter an tests/fehlversuch.zsh neu, Lauf „sparmodus“.
+    # Das Board liest fehlversuch.zsh über „_board“ unten, damit HALO_SPAR_BOARD und HALO_SPAR_BOARD_SH weiter gelten.
     id=$2; [[ $id == PVTI_* ]] || { print -u2 "Aufruf: ${0:t} fehlversuch <id> [<Grund>]"; exit 2 }
-    body=$(export_json | jq -r --arg i $id '.items[] | select(.id == $i) | .body // ""')
-    # (ein Eintrag ohne Text zählt bei 0; fehlt er im Export, gibt es keine Notiz)
-    export_json | jq -e --arg i $id '.items[] | select(.id == $i)' >/dev/null 2>&1 || { print -u2 "Eintrag $id nicht gefunden"; exit 1 }
-    # höchste Nummer lesen, nicht zählen (Lücke 7, Maintainer 20.12.2026 „ja“: Notiz „Fehlversuch n: <Grund>“ am Eintrag)
-    n=$(print -r -- "$body" | sed -nE 's/^Fehlversuch ([0-9]+)[: ].*/\1/p' | sort -n | tail -1)
-    n=$(( ${n:-0} + 1 ))
-    zsh $BOARD_SH notiz $id "Fehlversuch $n: ${3:-ohne Grund} (${HALO_HEUTE:-$(date +%F)})" || exit 1
-    if (( n >= 2 )); then
-      zsh $BOARD_SH status $id fehlgeschlagen || exit 1
-      print "$id Fehlversuch $n -> Fehlgeschlagen"
-    else
-      print "$id Fehlversuch $n"
-    fi
+    HALO_FV_BOARD="zsh ${0:A} _board" HALO_FV_JETZT=${HALO_FV_JETZT:-${HALO_HEUTE:+$HALO_HEUTE 00:00}} \
+      exec zsh $HIER/fehlversuch.zsh neu $id "${3:-ohne Grund}" sparmodus
+    ;;
+  (_board)
+    # (intern für fehlversuch.zsh) „export“ aus HALO_SPAR_BOARD bzw. dem Board, alles andere an board.sh
+    shift
+    if [[ $1 == export ]]; then export_json; else zsh $BOARD_SH "$@"; fi
     ;;
   (*) print -u2 "Aufruf: ${0:t} waehlen [<Anzahl>] | kandidaten [<Heute-Datei>] | kritisch | fehlversuch <id> [<Grund>]"; exit 2 ;;
 esac

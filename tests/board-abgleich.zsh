@@ -125,7 +125,7 @@ else
   out=$(board liste 2>/dev/null) || LESBAR=0
   if (( LESBAR )); then
     while IFS= read -r z; do
-      [[ $z =~ '^(PVTI_[A-Za-z0-9_-]+)  [^ ]+  (Todo|In Progress|Wartet auf OK|Pausiert|Done|-)  ' ]] && STATUS[$match[1]]=$match[2]
+      [[ $z =~ '^(PVTI_[A-Za-z0-9_-]+)  [^ ]+  (Todo|In Progress|Wartet auf Prüfung|Wartet auf OK|Pausiert|Fehlgeschlagen|Done|-)  ' ]] && STATUS[$match[1]]=$match[2]
     done <<< $out
     (( $#STATUS )) || LESBAR=0
   fi

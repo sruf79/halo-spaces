@@ -351,7 +351,7 @@ def sortieren(args):
           "; Summe %d = In Progress %d%s" % (summe, len(ip), "" if summe == len(ip) else " – FEHLER"))
     print("# gezählt ohne In Progress: " + ", ".join(
         "%s %d" % (s, sum(1 for i in items if i.get("status") == s))
-        for s in ("Todo", "Wartet auf OK", "Pausiert")))
+        for s in ("Todo", "Wartet auf Prüfung", "Wartet auf OK", "Pausiert", "Fehlgeschlagen")))
     for x in "ABCDNWU":
         print("# %s = %s" % (x, NAMEN[x]))
     return 0 if summe == len(ip) else 1

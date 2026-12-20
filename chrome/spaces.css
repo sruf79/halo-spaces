@@ -13120,6 +13120,16 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   display: none !important;
 }
 
+/* Standardrichtung der Mailliste und „Apply these view settings to“ entfallen:
+   die Richtung steht im Menü „Sort by“ (Newest on Top / Newest on Bottom) und
+   gilt für alle Ordner; Trenner davor mit weg, damit keine Lücke bleibt */
+#paneDeck label[control="defaultSortOrder"],
+#paneDeck #defaultSortOrder,
+#paneDeck .pane-appearance-sorting-buttons,
+#paneDeck .pane-appearance-sorting-options > separator {
+  display: none !important;
+}
+
 /* Einstellungen → Window Layout entfällt ganz (Board TD2oo): die Titelleiste ist immer
    ausgeblendet, die Tab-Leiste bleibt aus; die Pref wird in implementation.js zurückgesetzt */
 #layoutGroup {

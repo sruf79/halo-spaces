@@ -5383,6 +5383,71 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Sortiermenü mit neun Sortierungen wie Apple Mail, Richtung je Sortierung benannt, Stern zuerst mit Datum als zweiter Sortierung", sort_menu, results)
 
+    def sort_default_order():
+        # „Newest on Top/Bottom“ im Menü „Sort by“ (eigene Gruppe mit Trennlinie; ersetzt „Default sort order“ und „Apply these view
+        # settings to“ der Einstellungen, Maintainer 19.12.2026): Haken bei der gespeicherten Standardrichtung, Wechsel setzt die
+        # Vorgabe, speichert die Richtung in allen Ordnern und dreht die offene Liste; ein früher gesetzter Wert bleibt erhalten
+        res = m.js(READING_JS + r"""
+          await showMail("Halo Kontakt");
+          const ad = a3.document, PREF = "mailnews.default_sort_order";
+          const popup = ad.getElementById("menu_threadPaneSortPopup");
+          const show = async () => { popup.dispatchEvent(new a3.Event("popupshowing")); await ruhig(200); };
+          const top = () => ad.getElementById("mcSortNewestOnTop"), bottom = () => ad.getElementById("mcSortNewestOnBottom");
+          const checked = () => [top(), bottom()].map(e => e?.hasAttribute("checked"));
+          const kids = [...popup.children], it = kids.indexOf(top());
+          const out = { labels: [top()?.label, bottom()?.label], sepBefore: kids[it - 1]?.localName, sepAfter: kids[it + 2]?.localName,
+                        grouped: kids[it + 3]?.id };
+          const infos = () => {
+            const root = MailServices.accounts.localFoldersServer.rootFolder, orders = [];
+            for (const fo of [root, ...root.descendants]) {
+              if (fo.isServer) continue;
+              try { orders.push(fo.msgDatabase.dBFolderInfo.sortOrder); } catch {}
+            }
+            return orders;
+          };
+          const before = Services.prefs.getIntPref(PREF);
+          try {
+            Services.prefs.setIntPref(PREF, 2); await show(); out.initial = checked();
+            top().doCommand(); await ruhig(300); bottom().doCommand(); await ruhig(1500);
+            await show();
+            out.pref = Services.prefs.getIntPref(PREF); out.checked = checked(); out.view = a3.gDBView.sortOrder; out.folders = infos();
+            top().doCommand(); await ruhig(1500); await show();
+            out.pref2 = Services.prefs.getIntPref(PREF); out.checked2 = checked(); out.view2 = a3.gDBView.sortOrder; out.folders2 = infos();
+          } finally { Services.prefs.setIntPref(PREF, before); a3.sortController.sortDescending(); await ruhig(300); }
+          return out;""")
+        names = (["Newest on Top", "Newest on Bottom"], ["Neueste oben", "Neueste unten"])
+        f1, f2 = res.get("folders") or [], res.get("folders2") or []
+        ok = (res.get("labels") in names and res.get("sepBefore") == "menuseparator" and res.get("sepAfter") == "menuseparator"
+              and res.get("grouped") == "threadPaneSortThreaded" and res.get("initial") == [True, False]
+              and res.get("pref") == 1 and res.get("checked") == [False, True] and res.get("view") == 1
+              and len(f1) >= 2 and set(f1) == {1}
+              and res.get("pref2") == 2 and res.get("checked2") == [True, False] and res.get("view2") == 2
+              and len(f2) >= 2 and set(f2) == {2})
+        return ok, f"{res}"
+    check("Mailliste: Sortiermenü hat die Gruppe „Newest on Top/Bottom“ mit Trennlinie und Haken bei der Standardrichtung, Wechsel gilt in allen Ordnern und der offenen Liste", sort_default_order, results)
+
+    def sort_settings_gone():
+        # Einstellungen → Darstellung: „Default sort order“ und „Apply these view settings to“ entfallen ohne Lücke (Maintainer 19.12.2026);
+        # „Default sort by“ und die Konversationswahl bleiben
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          w.openPreferencesTab("paneAppearance");
+          await bis(() => { const x = tm.currentTabInfo?.browser?.contentDocument, e = x?.getElementById("defaultSortType");
+            return x?.readyState == "complete" && e?.getBoundingClientRect().width > 0 && e; }, "Einstellungen Darstellung sichtbar", 10000);
+          await ruhig(600);
+          const t = tm.currentTabInfo, cd = t.browser.contentDocument, pw = t.browser.contentWindow;
+          const shown = e => !!e && pw.getComputedStyle(e).display != "none" && e.getBoundingClientRect().height > 0;
+          const out = { order: shown(cd.getElementById("defaultSortOrder")), label: shown(cd.querySelector('label[control="defaultSortOrder"]')),
+                        buttons: shown(cd.querySelector(".pane-appearance-sorting-buttons")), applyAll: shown(cd.getElementById("applyAll")),
+                        sortType: shown(cd.getElementById("defaultSortType")), flags: shown(cd.getElementById("defaultViewFlags")) };
+          const fs = cd.getElementById("defaultSortType").closest("fieldset"), last = cd.getElementById("defaultSortType").getBoundingClientRect().bottom;
+          out.gap = Math.round(fs.getBoundingClientRect().bottom - last);
+          tm.closeTab(t); await ruhig(400);
+          return out;""")
+        ok = (res["order"] is False and res["label"] is False and res["buttons"] is False and res["applyAll"] is False
+              and res["sortType"] and res["flags"] and res["gap"] < 60)
+        return ok, f"{res}"
+    check("Einstellungen: „Default sort order“ und „Apply these view settings to“ ausgeblendet ohne Lücke, Sortierung und Konversationswahl bleiben", sort_settings_gone, results)
+
     def attachment_header():
         # Anhänge: Kopfzeile als leise Überschrift (12 px, grau, mit Chevron, ohne Büroklammer); „Save All“ als leiser Hinweis
         # (Maintainer 18.11.2026: „dezenten hinweis und keinen grossen button“): in Ruhe nur Text und ⌄ in Grau (12 px, 400 wie die

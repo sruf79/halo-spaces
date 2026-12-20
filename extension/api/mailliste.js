@@ -880,6 +880,34 @@ class EnhancerMailliste {
       [doc.getElementById("threadPaneGroupBySort"), "In Sections"],
     ].filter(([el]) => el);
     const labels = new Map([asc, desc, ...grouping.map(([el]) => el)].filter(Boolean).map(el => [el, el.getAttribute("label")]));
+    // Eigene Gruppe „Newest on Top/Bottom“ (ersetzt „Default sort order“ und „Apply these
+    // view settings to“ aus den Einstellungen): setzt die Standardrichtung neuer Ordner
+    // (mailnews.default_sort_order) und wendet sie sofort auf alle Ordner und die offene
+    // Liste an. Thunderbirds cmd_sort bleibt außen vor (stopPropagation)
+    const ORDER_PREF = "mailnews.default_sort_order";
+    const orderItems = [];
+    let orderSep = null;
+    const anchor = doc.getElementById("threadPaneSortAfterDescendingSeparator");
+    if (anchor) {
+      const O = Ci.nsMsgViewSortOrder;
+      orderSep = doc.createXULElement("menuseparator");
+      orderSep.id = "mcSortDefaultOrderSeparator";
+      for (const [id, label, value] of [["mcSortNewestOnTop", "Newest on Top", O.descending],
+                                        ["mcSortNewestOnBottom", "Newest on Bottom", O.ascending]]) {
+        const item = doc.createXULElement("menuitem");
+        item.id = id;
+        item.setAttribute("type", "radio");
+        item.setAttribute("name", "mcdefaultorder");
+        item.setAttribute("label", tr(label));
+        item.__mcOrder = value;
+        item.addEventListener("command", event => {
+          event.stopPropagation();
+          this.applySortOrderToAll(doc.defaultView, value);
+        });
+        orderItems.push(item);
+      }
+      anchor.after(...orderItems, orderSep);
+    }
     // Apples Reihenfolge, ausgeblendete dahinter (nur sichtbar, wenn aktiv)
     popup.prepend(...shown, ...hidden);
     for (const [el, label] of grouping) {
@@ -893,6 +921,15 @@ class EnhancerMailliste {
       for (const el of hidden) {
         el.hidden = !el.hasAttribute("checked");
       }
+      const order = Services.prefs.getIntPref(ORDER_PREF, Ci.nsMsgViewSortOrder.descending);
+      for (const el of orderItems) {
+        el.setAttribute("label", tr(el.id == "mcSortNewestOnTop" ? "Newest on Top" : "Newest on Bottom"));
+        if (el.__mcOrder == order) {
+          el.setAttribute("checked", "true");
+        } else {
+          el.removeAttribute("checked");
+        }
+      }
       const current = popup.querySelector('menuitem[name="sortby"][checked]');
       const names = SORT_CHOICES.find(([key]) => byKey(key) == current)?.[1];
       if (asc && desc) {
@@ -904,6 +941,9 @@ class EnhancerMailliste {
     this.addWinRestorer(doc.defaultView, () => {
       popup.removeEventListener("popupshowing", onShowing);
       popup.append(...original);
+      for (const el of [...orderItems, orderSep]) {
+        el?.remove();
+      }
       for (const el of hidden) {
         el.hidden = false;
       }
@@ -912,6 +952,43 @@ class EnhancerMailliste {
       }
       delete popup.__mcSortMenu;
     });
+  }
+
+  // „Newest on Top/Bottom“: Standardrichtung setzen, in allen Ordnern speichern
+  // (wie Thunderbirds „Apply to all folders“, aber nur die Richtung) und die
+  // offene Liste gleich umdrehen
+  applySortOrderToAll(a3, order) {
+    Services.prefs.setIntPref("mailnews.default_sort_order", order);
+    try {
+      const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+      const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+      const commit = folder => {
+        if (folder.isServer) {
+          return;
+        }
+        try {
+          folder.msgDatabase.dBFolderInfo.sortOrder = order;
+        } catch (e) {
+          log("sort order folder error", folder.URI, e);
+        }
+        folder.msgDatabase = null;
+      };
+      (async () => {
+        for (const server of MailServices.accounts.allServers) {
+          await MailUtils.takeActionOnFolderAndDescendents(server.rootFolder, commit);
+        }
+      })().catch(e => log("sort order all error", e));
+    } catch (e) {
+      log("sort order error", e);
+    }
+    const view = a3.gDBView;
+    if (view && view.sortOrder != order) {
+      if (order == Ci.nsMsgViewSortOrder.ascending) {
+        a3.sortController.sortAscending();
+      } else {
+        a3.sortController.sortDescending();
+      }
+    }
   }
 
   // Filter wie in Apple Mail: nur ungelesene Mails bzw. wieder alle – über

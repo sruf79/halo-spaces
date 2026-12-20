@@ -88,7 +88,7 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
 - **Push-Sperre 01:30–09:00** (Wiener Zeit) für alle Sitzungen außer dem
   Nachtlauf selbst (und der Wochen- bzw. Doku-Prüfung, die erst nach dem
   Nachtlauf pushen): Der Nachtlauf wartet auf die CI genau seines Commits,
-  Reparaturrunden bis 07:30, Ende spätestens 09:00; ein weiterer Push
+  letzte Reparaturrunde Beginn spätestens 05:00, Rücknahme spätestens 06:30 gepusht, Ende spätestens 09:00; ein weiterer Push
   verdrängt dessen Lauf zwar nicht mehr, verlängert aber die Wartezeit auf
   dem einen Runner um eine ganze Runde. Früher nur, wenn neon bestätigt, dass
   der Nachtlauf fertig ist (Bericht `~/halo-berichte/<datum>-nachtlauf.md`
@@ -102,8 +102,9 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
 - **Nachtlauf:** jede Nacht 01:30 (ab 4.11.2026) arbeitet `tests/nachtlauf.sh`
   die Aufgabenliste ab (kein neuer Eintrag ab 04:30), pusht, wartet auf die
   CI für genau diesen Commit (`tests/ci-warten.sh`) und veröffentlicht bei
-  Grün; bei Rot höchstens zwei Reparaturrunden (beheben oder Rücknahme über `tests/rot-nebenzweig.sh`),
-  sonst kein Release (Entscheidung des Maintainers vom 3.11.2026). Nach
+  Grün; bei Rot Reparatur nach Uhrzeit: letzte Reparaturrunde beginnt spätestens 05:00, sonst Rücknahme über
+  `tests/rot-nebenzweig.sh`, spätestens 06:30 gepusht; sonst kein Release (Maintainer 20.12.2026, ersetzt „höchstens
+  zwei Reparaturrunden“ vom 3.11.2026; `ENTSCHEIDUNGEN.md`). Nach
   grüner CI und Release arbeitet er vor 06:30 alle machbaren Einträge weiter
   ab (Entscheidungen des Maintainers vom 5. und 8.11.2026, Wortlaut in
   `ENTSCHEIDUNGEN.md`): je Eintrag committen, nur `--only` lokal (rot: zurück

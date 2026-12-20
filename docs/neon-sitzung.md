@@ -151,8 +151,9 @@ für Nachtlauf und andere Läufe; `neon-board` arbeitet ebenso, nur mit
     Stopp-Regel aber weiter. **Stopp-Regel:** Nach zwei Fable-Versuchen ohne
     belegte Ursache keine weitere Reparatur, Übergabe an den Maintainer mit
     Befund (Messwerte, verworfene Hypothesen, Zweige). Der Nachtlauf behält
-    seine Grenze von zwei Reparaturrunden; die Zählung läuft in der nächsten
-    Sitzung weiter.
+    seine Grenzen nach Uhrzeit (letzte Reparaturrunde Beginn spätestens 05:00,
+    Rücknahme spätestens 06:30 gepusht; Maintainer 20.12.2026); die Zählung
+    läuft in der nächsten Sitzung weiter.
     Sperrt das Rot ein Release oder wird deswegen etwas zurückgenommen (auch
     wenn der Rest veröffentlicht wird), gilt zusätzlich `docs/release.md` „Rote Änderung auf einen Nebenzweig“
     (Maintainer 18.11.2026): belegter trennbarer Verursacher auf einen

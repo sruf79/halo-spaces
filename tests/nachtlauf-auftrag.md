@@ -660,9 +660,10 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    nach grüner CI (Schritt 4 b „Grün“; AGENTS.md „Aufgabenliste“) und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b; Wortlaut Maintainer 14.12.2026: „Ein Eintrag ist erst Done, wenn sein Commit in einem veröffentlichten Release steckt“ – „ja“, ENTSCHEIDUNGEN.md).
    Gelingt ein Eintrag nicht: Änderungen verwerfen (git checkout), Eintrag
    zurück auf Todo mit Notiz, was im Weg war; nächster Eintrag.
-3. Ab 04:30 keinen neuen Eintrag mehr anfangen (Platz für CI und zwei
-   Reparaturrunden – die letzte beginnt spätestens 07:30, ihre CI endet vor
-   09:00); weiter geht es erst nach grüner CI in Schritt 5.
+3. Ab 04:30 keinen neuen Eintrag mehr anfangen (Platz für CI und Reparatur:
+   die letzte Reparaturrunde beginnt spätestens 05:00, eine Rücknahme ist
+   spätestens 06:30 gepusht, Maintainer 20.12.2026, ENTSCHEIDUNGEN.md); weiter
+   geht es erst nach grüner CI in Schritt 5.
 4. Wurde mindestens ein Bug/Feature committet: pushen und die schnelle CI
    abwarten (Entscheidung des Maintainers vom 3.11.2026), dann veröffentlichen, wenn in dieser Nacht
    noch kein Release hinausging; ging schon eines hinaus (Zuerst-Release), nur als Morgen-Release (b).
@@ -793,10 +794,14 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
       (Diagnoselauf, Bisect) erneut mit --commit <Hash> aufrufen, sonst nichts
       zurücknehmen. Zeilen NEBENZWEIG und Modellstufe in den Bericht unter
       „Tests“; die Untersuchung startet nach dem Lauf (nachtlauf.sh meldet
-      neue Zweige pruef/rot-* an neon). Dann pushen, erneut abwarten. Höchstens zwei
-      Reparaturrunden und keine neue ab 07:30 – danach kein Release, die
-      Commits bleiben gepusht, im Bericht sagen, was rot ist; die Einträge
-      bleiben In Progress mit Notiz „CI rot“.
+      neue Zweige pruef/rot-* an neon). Dann pushen, erneut abwarten. Reparatur
+      nach Uhrzeit, nicht nach Zahl (Maintainer 20.12.2026, ENTSCHEIDUNGEN.md):
+      eine Reparaturrunde beginnt nur bis 05:00; ist es danach noch rot, wird
+      der Verursacher über tests/rot-nebenzweig.sh zurückgenommen und die
+      Rücknahme spätestens 06:30 gepusht (ihre CI reicht dann fürs
+      Morgen-Release, spätester Beginn 08:15). Ist auch das nicht möglich: kein
+      Release, die Commits bleiben gepusht, im Bericht sagen, was rot ist; die
+      Einträge bleiben In Progress mit Notiz „CI rot“.
       Abgebrochen (Exitcode 3): einmal neu starten mit
       gh run rerun <id> -R sruf79/halo-spaces und erneut abwarten.
    Veröffentlicht wird nur, wenn der CI-Lauf des letzten Commits grün ist.
@@ -831,7 +836,7 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    Plan dieses Laufs (Plandatei ~/halo-nacht/<Heute>-plan.md, Schritt 1a)
    weiter abarbeiten wie Schritt 2 bzw. 2a für Designer-Einträge (gleiche Reihenfolge wie im Director-Plan,
    bzw. im Rückfall Bugs, einfache Features, Reihen; alle Arten; keine neu
-   dazugekommenen Einträge). Bei roter CI in Schritt 4 (auch nach den Reparaturrunden)
+   dazugekommenen Einträge). Bei roter CI in Schritt 4 (auch nach Reparatur bzw. Rücknahme)
    entfällt dieser Schritt.
    a) Je Eintrag: nur die betroffenen Prüfungen lokal (--only, Port 2850,
       hell; --dark nur bei Farben). Grün: committen (nur eigene Hunks), nicht

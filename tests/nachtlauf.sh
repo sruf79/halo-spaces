@@ -361,8 +361,14 @@ rm -f $CI_D*
 # oder der Schalter unlesbar ist (dann FEHLER sichtbar); Tag 1 sortiert der Lauf nach tests/umbau-tag1-auftrag.md
 UMBAU_ZEILE=$(zsh $REPO/tests/umbau-woche.sh status 2>/dev/null)
 case $? in 0) zsh $REPO/tests/umbau-woche.sh faellig 2>/dev/null && UMBAU_ZEILE+="; Tag 1: heute sortieren (tests/umbau-tag1-auftrag.md)" ;; 4) ;; *) UMBAU_ZEILE= ;; esac
+# Kontingent der Nacht (Lücke 1, Maintainer 20.12.2026 „ja“): frei = max(Nachtanteil, Soll um 07:30 − Verbrauch jetzt),
+# gerechnet von tagesroutine.sh --nacht-frei (eine Stelle für Sollkurve und Reset); scheitert es, gilt der Nachtanteil allein
+NACHT_FREI=$(zsh $REPO/tests/tagesroutine.sh --nacht-frei $REPO 2>/dev/null)
+[[ -n $NACHT_FREI ]] || NACHT_FREI="nicht berechnet (tagesroutine.sh --nacht-frei gescheitert) – Nachtanteil laut docs/alltagsmodus.md"
+log "Kontingent der Nacht: $NACHT_FREI"
 AUFTRAG="Heute: $TAG. Bericht: $BERICHT. Fertig-Datei: $FERTIG. Protokoll: $LOG.
 Thunderbird auf neon vor dem Lauf: $TB_INFO
+Kontingent der Nacht (Skript): $NACHT_FREI
 $CI_HINWEIS${VD_STATUS:+
 Volldampf: $VD_STATUS}${UMBAU_ZEILE:+
 Umbau-Woche: $UMBAU_ZEILE}

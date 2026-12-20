@@ -1,6 +1,7 @@
 #!/bin/zsh
-# Prüft die Entscheidung der Tagesroutine im Trockenlauf (kein Claude, nichts geschrieben), besonders den
-# Sparmodus (Maintainer 12.11.2026): Rate = (100 − Ist − Reserve) / Stunden bis zum Reset, nie negativ.
+# Prüft die Entscheidung der Tagesroutine im Trockenlauf (kein Claude, nichts geschrieben), besonders das freie
+# Kontingent der Auswahlregel (Maintainer 20.12.2026, ersetzt den Sparmodus vom 12.11.2026): frei = Soll um LETZTER_BEGINN
+# (20:30) − Ist der Woche; ≤ 0 → nur Stufen 1–3 (rote Prüfungen, Vorzug, kritische Fehler).
 # Die Rechnung liegt in Python im Skript (ENTSCHEID_PY), daher kein node-Test unter tests/logik/.
 #   zsh tests/tagesroutine_test.zsh    eine Zeile OK/FEHLER je Prüfung, Exitcode 0 nur bei Erfolg
 emulate -L zsh
@@ -8,7 +9,7 @@ SKRIPT=${0:A:h}/tagesroutine.sh
 REPO=${0:A:h:h}
 T=$(mktemp -d); trap 'rm -rf $T' EXIT
 : > $T/leer.conf
-print 'RESERVE_NACHT=0' > $T/ohne-reserve.conf
+print -l 'RESERVE_NACHT=0' 'SPAR_MAX_AUFWAND=4' 'SPAR_MODELL=sonnet' 'WEIT_DARUNTER=8' 'IM_SOLL=3' 'SPAR_MAX=10' 'SPAR_KOSTEN_JE_EINTRAG=1.0' > $T/ohne-reserve.conf   # alte Schlüssel (Kopie vor dem 20.12.2026)
 FEHLER=0
 
 # lauf <Jetzt> <Woche %> [<5h %>] [<Konfig>] [<Spar-Datei>]
@@ -31,56 +32,44 @@ pruefe() {
   print -r -- "OK     $name"
 }
 
-# Do 12.11.2026 09:00 Wien = 08:00 UTC: 56 h seit Di 00:00 UTC, Soll 33.3 %, 112 h bis zum Reset
+# Do 12.11.2026 09:00 Wien = 08:00 UTC: 56 h seit Di 00:00 UTC, Soll 33.3 %; Soll um 20:30 (67,5 h) = 40.2 %
 J9=2026-11-12T09:00:00+01:00
-pruefe "Abstand −2: normale Stufen (im Soll, neu beginnen)" "$(lauf $J9 31.3)" \
-  'Abstand: -2\.0 Punkte' 'Entscheidung: neu beginnen' 'komplexe Einträge: opus, Routine: sonnet'
-pruefe "Abstand +3,7 um 09:00: Sparmodus, Rate (63−15)/112 h = 0.43, noch nichts angespart → warten" "$(lauf $J9 37)" \
-  'Abstand: \+3\.7' 'Rate 0\.43 Punkte/h, Rest 63\.0, Reserve 15' 'Modell sonnet' 'Entscheidung: Sparmodus: warten' 'nächster Versuch 10:00'
-# 12:00: 59 h, Soll 35.1, Rate 48/109 = 0.44, angespart 3 h × 0.44 = 1.32 ≥ 1.0
-# Modell seit Maintainer 8.12.2026 Punkt 4 Sonnet statt Haiku (Standard ohne tagesroutine.conf)
-pruefe "Abstand +1,9 um 12:00: Sparmodus beginnt einen Eintrag mit sonnet" "$(lauf 2026-11-12T12:00:00+01:00 37)" \
-  'Rate 0\.44' 'angespart 1\.32' 'Entscheidung: Sparmodus: ein Eintrag mit sonnet' 'claude -p --model sonnet'
-# Punkt (f), Maintainer 12.12.2026: Abstand über SPAR_MAX bleibt im Sparmodus (J9 = 09:00: noch nichts angespart → warten;
-# 12:00: 3 h angespart, Rate (100−57,3−15)/109 h = 0.25 → 0.76 reicht für 1.0 nicht, 15:00: 6 h → 1.52 ≥ 1.0)
-pruefe "Abstand +12 um 09:00: Sparmodus, nichts angespart → warten bis zur vollen Stunde (kein „nichts Neues“ mehr)" "$(lauf $J9 45.3)" \
-  'Abstand: \+12\.0' 'Sparmodus \(Abstand > 0\)' 'Modell sonnet' 'Entscheidung: Sparmodus: warten' 'nächster Versuch 10:00'
-pruefe "Abstand +12 mit genug angesparten Punkten (15:00): ein Sparmodus-Eintrag mit sonnet" "$(lauf 2026-11-12T15:00:00+01:00 50)" \
-  'Abstand: \+1[0-9]\.' 'Entscheidung: Sparmodus: ein Eintrag mit sonnet' 'claude -p --model sonnet'
-pruefe "Abstand +12 ohne genug angesparte Punkte (10:00, 1 h): warten" "$(lauf 2026-11-12T10:00:00+01:00 46.3)" \
-  'Abstand: \+1[0-9]\.' 'Entscheidung: Sparmodus: warten – Sparmodus: warte, Rate .* angespart' 'nächster Versuch 11:00'
-pruefe "Abstand > SPAR_MAX um 20:10: Sparmodus wartet bis 21:00, höchstens bis LETZTER_BEGINN" "$(lauf 2026-11-12T20:10:00+01:00 50)" \
-  'Entscheidung: Sparmodus' 'Sparmodus \(Abstand > 0\)'
-pruefe "Abstand +5 unverändert Sparmodus (Gegenprobe)" "$(lauf $J9 38.3)" \
-  'Abstand: \+5\.0' 'Entscheidung: Sparmodus: warten'
-[[ "$(lauf $J9 45.3)" != *'deutlich darüber'* && "$(lauf $J9 45.3)" != *'nichts Neues – Woche'* ]] \
-  && print "OK     Gegenprobe: Text „deutlich darüber/nichts Neues“ kommt bei Abstand > SPAR_MAX nicht mehr vor" || { print "FEHLER „nichts Neues“ bei Abstand > SPAR_MAX noch vorhanden"; FEHLER=1 }
-# So 15.11. 12:00 Wien: 131 h, Soll 78.0; Ist 87 → Rest 13 < Reserve 15 → Rate 0
-pruefe "Rest unter der Reserve: Rate 0, nichts Neues" "$(lauf 2026-11-15T12:00:00+01:00 87)" \
-  'Rate 0\.00' 'Entscheidung: nichts Neues – Sparmodus: Rest 13\.0 nicht über der Reserve 15'
-# Mo 16.11. 12:00 Wien: 155 h, Soll 92.3; Ist 95 → montags Reserve 1 (Ziel 99 %, Maintainer 8.12.2026 Punkt 3):
-# Rate (5 − 1) / 13 h = 0.31
-pruefe "Montag: Reserve entfällt bis auf 1 Punkt (Ziel 99 %)" "$(lauf 2026-11-16T12:00:00+01:00 95)" \
-  'Rate 0\.31 Punkte/h, Rest 5\.0, Reserve 1 '
-pruefe "Montag mit 99 %: Rest 1 nicht über der Reserve 1, nichts Neues" "$(lauf 2026-11-16T20:00:00+01:00 99)" \
-  'Entscheidung: nichts Neues – Sparmodus: Rest 1\.0 nicht über der Reserve 1'
-# kurz vor dem Reset (Mo 16.11. 19:00 Wien, 6 h übrig), Reserve 0: Rest 2 / 6 h = 0.33
-pruefe "kurz vor dem Reset: Rate aus Reststunden (2 / 6 h)" "$(lauf 2026-11-16T19:00:00+01:00 98 10 $T/ohne-reserve.conf)" \
-  'Rate 0\.33 Punkte/h, Rest 2\.0, Reserve 0 \(noch 6\.0 h'
+pruefe "Abstand −2: frei 8,9 Punkte bis 20:30, neu beginnen nach der Auswahlregel" "$(lauf $J9 31.3)" \
+  'Abstand: -2\.0 Punkte' 'frei 8\.9 Punkte bis 20:30' 'Entscheidung: neu beginnen – freies Kontingent 8\.9' 'komplexe Einträge: opus, Routine: sonnet'
+pruefe "Abstand +3,7 um 09:00: über dem Soll, aber frei 3,2 Punkte bis 20:30 → neu beginnen (kein Sparmodus mehr)" "$(lauf $J9 37)" \
+  'Abstand: \+3\.7' 'Frei: +frei \+3\.2 Punkte \(Soll 20:30 40\.2 % − Ist 37 %\)' 'Entscheidung: neu beginnen – freies Kontingent 3\.2' 'Würde: +Plan-Runde mit opus, dann'
+pruefe "12:00 gleiches Fensterende: frei bleibt 3,2 (Soll um 20:30, nicht jetzt)" "$(lauf 2026-11-12T12:00:00+01:00 37)" \
+  'frei \+3\.2 Punkte' 'Entscheidung: neu beginnen'
+pruefe "Abstand +12 um 09:00: frei −5,1 ≤ 0 → nur Stufen 1–3 (Rot, Vorzug, kritisch), kein Warten" "$(lauf $J9 45.3)" \
+  'Abstand: \+12\.0' 'frei ≤ 0 \(-5\.1 Punkte bis 20:30\)' 'Entscheidung: neu beginnen, nur Stufen 1–3' 'Plan-Runde mit opus \(nur Stufen 1–3: rote Prüfungen, Vorzug, kritische Fehler\)'
+pruefe "15:00 mit 50 %: frei −9,8, nur Stufen 1–3" "$(lauf 2026-11-12T15:00:00+01:00 50)" \
+  'frei -9\.8 Punkte' 'Entscheidung: neu beginnen, nur Stufen 1–3'
+pruefe "20:10: Fensterende bleibt 20:30, nur Stufen 1–3" "$(lauf 2026-11-12T20:10:00+01:00 50)" \
+  'Soll 20:30 40\.2 %' 'nur Stufen 1-3'
+pruefe "Abstand +5: frei 1,9 > 0, alle Stufen (Gegenprobe)" "$(lauf $J9 38.3)" \
+  'Abstand: \+5\.0' 'frei \+1\.9' 'Entscheidung: neu beginnen – '
+[[ "$(lauf $J9 45.3)" != *'Sparmodus ('* && "$(lauf $J9 45.3)" != *'Sparmodus:'* && "$(lauf $J9 37)" != *'Sparmodus:'* && "$(lauf $J9 45.3)" != *'nichts Neues'* ]] \
+  && print "OK     Gegenprobe: kein Sparmodus und kein „nichts Neues“ mehr über dem Soll (Auswahlregel 20.12.2026)" || { print "FEHLER Sparmodus oder „nichts Neues“ über dem Soll noch vorhanden"; FEHLER=1 }
+# So 15.11. 12:00 Wien: Soll um 20:30 (139,5 h) = 83.0; Ist 87 → frei −4,0 (früher: Rest unter der Reserve, nichts Neues)
+pruefe "Sonntag über dem Soll am Fensterende: nur Stufen 1–3 statt „nichts Neues“" "$(lauf 2026-11-15T12:00:00+01:00 87)" \
+  'frei -4\.0 Punkte' 'Entscheidung: neu beginnen, nur Stufen 1–3'
+# Mo 16.11. 12:00 Wien: Soll um 20:30 (163,5 h) = 97.3; Ist 95 → frei 2,3; keine Reserve für die Nacht (sie behält ihren Anteil)
+pruefe "Montag: frei bis 20:30 ohne Reserve (Nacht behält ihren Anteil, Maintainer 20.12.2026)" "$(lauf 2026-11-16T12:00:00+01:00 95)" \
+  'frei \+2\.3 Punkte \(Soll 20:30 97\.3 %' 'Entscheidung: neu beginnen – '
+pruefe "Montag mit 99 % um 20:00: frei −1,7, nur Stufen 1–3" "$(lauf 2026-11-16T20:00:00+01:00 99)" \
+  'frei -1\.7' 'Entscheidung: neu beginnen, nur Stufen 1–3'
+A=$(lauf 2026-11-16T19:00:00+01:00 98 10 $T/ohne-reserve.conf)
+pruefe "alte Schlüssel einer Kopie (RESERVE_NACHT, SPAR_*, WEIT_DARUNTER, IM_SOLL) still übergangen, Rechnung unverändert" "$A" \
+  'frei -0\.7' 'Entscheidung: neu beginnen, nur Stufen 1–3'
+[[ $A != *'unbekannter Schlüssel'* ]] && print "OK     alte Schlüssel ohne Meldung „unbekannter Schlüssel“" || { print "FEHLER alte Schlüssel melden „unbekannter Schlüssel“"; FEHLER=1 }
+# Messungen der Runden ohne Mac (früher Kostenprüfung des Sparmodus) ändern die Entscheidung nicht mehr
 print -r -- "2026-11-12	10:05	PVTI_x	sonnet	37	38	0.2	12	erledigt" > $T/heute.tsv
-pruefe "keine feste Tagesgrenze: nach einem Eintrag nur Kostenprüfung (Maintainer 11.12.2026)" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
-  'Grenze keine \(nur Kostenprüfung\)'
 for i in 2 3 4 5 6; do print -r -- "2026-11-12	1$i:05	PVTI_$i	sonnet	37	37	0.2	12	zurück" >> $T/heute.tsv; done
-pruefe "mehr als fünf Einträge am Tag möglich: sechs erledigt, angespart reicht, Entscheidung spar" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
-  'Entscheidung: Sparmodus: ein Eintrag' 'heute 6' 'Grenze keine'
 print -r -- "2026-11-12	09:30	PVTI_t	sonnet	37	41	4.0	12	erledigt" >> $T/heute.tsv
-pruefe "Abbruch durch die Kostenprüfung: viel verbraucht, angespart reicht nicht, warten statt Tagesgrenze" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
-  'spar_warten|Sparmodus: warte, Rate'
-print -lr -- "2026-11-10	10:00	a	haiku	30	32	2.0	10	erledigt" "2026-11-10	12:00	b	haiku	32	34	2.0	10	erledigt" \
-  "2026-11-11	10:00	c	haiku	34	37	3.0	10	erledigt" > $T/drei.tsv
-pruefe "nach 3 Messungen: Kosten = Mittel (2.33), keine Tagesgrenze mehr" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/drei.tsv)" \
-  'Kosten je Eintrag 2\.33 \(Mittel aus 3 Messungen\)' 'Grenze keine'
-pruefe "5-Stunden-Fenster ≥ 80 % hat Vorrang vor dem Sparmodus, wartet bis zur vollen Stunde" "$(lauf 2026-11-12T12:00:00+01:00 37 85)" \
+pruefe "Messdatei der Runden ohne Mac: keine Kostenprüfung, keine Tagesgrenze, gleiche Entscheidung" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
+  'frei \+3\.2' 'Entscheidung: neu beginnen – '
+[[ "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" != *'Kosten je Eintrag'* ]] && print "OK     Gegenprobe: keine Zeile „Kosten je Eintrag“ mehr" || { print "FEHLER Kostenprüfung des Sparmodus noch im Trockenlauf"; FEHLER=1 }
+pruefe "5-Stunden-Fenster ≥ 80 % hat Vorrang vor dem freien Kontingent, wartet bis zur vollen Stunde" "$(lauf 2026-11-12T12:00:00+01:00 37 85)" \
   'Entscheidung: warten bis 13:00 – 5-Stunden-Fenster 85 %' 'Pause schreiben, warten bis 13:00'
 pruefe "5-Stunden-Fenster: Fensterende vor der vollen Stunde wird genommen" \
   "$(HALO_KONTINGENT_5H_ENDE=2026-11-12T12:20:00+01:00 HALO_JETZT=2026-11-12T12:00:00+01:00 HALO_KONTINGENT_WOCHE=30 \
@@ -177,12 +166,12 @@ pruefe "Samstag 08:30: noch außerhalb des Zeitfensters, wartet ohne Claude bis 
   'heute ab 09:00: nein' 'Würde: +ohne Claude warten bis 09:00'
 pruefe "Sonntag 09:05: im Zeitfenster, Plan-Runde" "$(lauf 2026-11-15T09:05:00+01:00 30)" \
   'heute ab 09:00: ja' 'Würde: +Plan-Runde'
-pruefe "Montag 09:05: Werktag ab 09:00" "$(lauf 2026-11-16T09:05:00+01:00 85)" 'heute ab 09:00: ja'
+pruefe "Montag 09:05: Werktag ab 06:30 (nach dem Nachtlauf, Lücke 9, 20.12.2026)" "$(lauf 2026-11-16T09:05:00+01:00 85)" 'heute ab 06:30: ja'
 # Volldampf (Maintainer 13.11.2026): Override für Sollkurve und Sparmodus; 5-Stunden-Fenster bremst weiter
 print -r -- "volldampf 2026-11-17T01:00+01:00 2026-11-24T01:00+01:00 Probe" > $T/vd.txt
 JD=2026-11-17T10:00:00+01:00   # 9 h nach dem Reset, Soll 5.4 %
-pruefe "ohne Volldampf: Woche 30 % am Dienstag 10:00 → weit über Soll, Sparmodus (seit 12.12.2026), warten" "$(lauf $JD 30)" \
-  'Sparmodus \(Abstand > 0\)' 'Entscheidung: Sparmodus: warten' 'nächster Versuch 11:00' 'Volldampf: +keine Zeile' 'Tageslimit 40 eigene'
+pruefe "ohne Volldampf: Woche 30 % am Dienstag 10:00 → weit über Soll, freies Kontingent ≤ 0, nur Stufen 1–3 (seit 20.12.2026)" "$(lauf $JD 30)" \
+  'frei ≤ 0 \(-18\.4 Punkte bis 20:30\)' 'Entscheidung: neu beginnen, nur Stufen 1–3' 'Volldampf: +keine Zeile' 'Tageslimit 40 eigene'
 pruefe "Volldampf aktiv: Sollkurve bremst nicht, Plan-Runde, kein Tageslimit für Commits (17.11.2026)" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf $JD 30)" \
   'Volldampf: +Volldampf aktiv bis 2026-11-24T01:00\+01:00 \(pausiert beim Wochenlimit bis zum freien Reset\)' '→ Volldampf \(Sollkurve bremst nicht\)' \
   'Entscheidung: neu beginnen' 'komplexe Einträge: opus, Routine: sonnet' 'kein Tageslimit für Commits \(Volldampf\)' 'Würde: +Plan-Runde'
@@ -282,10 +271,10 @@ pruefe "Drossel: Hauptschleife wendet sie vor jedem neuen Eintrag an" "$(grep -c
 pruefe "Fenster-Takt: Skript nutzt die gemeinsame Rechnung aus lauf-hilfen.zsh" "$(grep -c 'FENSTER_DEF_PY\$ENTSCHEID_PY' $SKRIPT; grep -c '^FENSTER_DEF_PY=' $REPO/tests/lauf-hilfen.zsh)" '^1
 1$'
 pruefe "Volldampf angemeldet (Montag): keine Wirkung, nur Vermerk" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf 2026-11-16T12:00:00+01:00 95)" \
-  'Volldampf angemeldet \(ab 2026-11-17T01:00\+01:00, bis 2026-11-24T01:00\+01:00\), nicht aktiv' 'Rate 0\.31 Punkte/h, Rest 5\.0, Reserve 1 ' 'Tageslimit 40 eigene'
+  'Volldampf angemeldet \(ab 2026-11-17T01:00\+01:00, bis 2026-11-24T01:00\+01:00\), nicht aktiv' 'frei \+2\.3 Punkte \(Soll 20:30 97\.3 %' 'Tageslimit 40 eigene'
 print -r -- "2026-11-17T01:00+01:00 2026-11-24T01:00+01:00 2026-11-17T08:00+01:00 98" > $T/volldampf-beendet.txt
 pruefe "Volldampf pausiert (Wochenlimit): normale Regeln, Vermerk" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf $JD 30)" \
-  'Volldampf pausiert: Wochenlimit erreicht um 17\.11\. 08:00 \(98 %\), wartet auf den freien Reset' 'Sparmodus \(Abstand > 0\)' 'Tageslimit 40 eigene'
+  'Volldampf pausiert: Wochenlimit erreicht um 17\.11\. 08:00 \(98 %\), wartet auf den freien Reset' 'frei ≤ 0 \(-18\.4 Punkte' 'Tageslimit 40 eigene'
 # freier Reset (Maintainer 18.11.2026): Anker nach der Marke → Volldampf läuft weiter; im Volldampf gilt seit 20.11.2026 das
 # Soll der Kalenderwoche (9 h von 168 h = 5,4 %), auch nach dem freien Reset
 print -r -- "anker 2026-11-17T09:00+01:00 98 2" > $T/anker.txt
@@ -300,23 +289,25 @@ rm -f $T/anker.txt
 rm -f $T/volldampf-beendet.txt
 pruefe "Trockenlauf beendet Volldampf nie (Woche 99 %, kein Marker)" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf $JD 99)" 'Volldampf aktiv'
 [[ -e $T/volldampf-beendet.txt ]] && { print "FEHLER Trockenlauf hat volldampf-beendet.txt geschrieben"; FEHLER=1 }
-# Beginn 08:45 nur mit Volldampf (Maintainer 16.11.2026: „nur solange volldampf läuft“); LaunchAgent startet 08:45
+# Beginn (Lücke 9, Maintainer 20.12.2026 „ja“): Mo–Fr ab 06:30, sobald der Nachtlauf fertig ist (Skript wartet auf lauf.lock);
+# Sa/So unverändert 09:00 (Doku- und Wochenprüfung), mit Volldampf ab 08:45 (Maintainer 16.11.2026); LaunchAgent Mo–Fr 06:30
 J845=2026-11-17T08:45:00+01:00
-pruefe "ohne Volldampf 08:45: außerhalb, wartet ohne Claude bis 09:00" "$(lauf $J845 3)" \
-  'heute ab 09:00: nein' 'Würde: +ohne Claude warten bis 09:00 \(Beginn ohne Volldampf\)'
-pruefe "Volldampf 08:45: Zeitfenster ab 08:45, Plan-Runde" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf $J845 3)" \
-  'mit Volldampf ab 08:45' 'heute ab 08:45: ja' 'Würde: +Plan-Runde'
+pruefe "Dienstag 08:45 ohne Volldampf: im Zeitfenster ab 06:30, Plan-Runde" "$(lauf $J845 3)" \
+  'heute ab 06:30: ja' 'Würde: +Plan-Runde'
+pruefe "Dienstag 06:30: Beginn (nach dem Nachtlauf)" "$(lauf 2026-11-17T06:30:00+01:00 3)" 'heute ab 06:30: ja'
 pruefe "Volldampf Samstag 08:45: auch am Wochenende ab 08:45" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf 2026-11-21T08:45:00+01:00 30)" \
   'heute ab 08:45: ja'
-pruefe "Volldampf 08:30: noch vor dem Beginn, wartet bis 08:45" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf 2026-11-17T08:30:00+01:00 3)" \
-  'heute ab 08:45: nein' 'warten bis 08:45'
-pruefe "ohne Volldampf 07:00: nichts tun (mehr als 60 Min. vor dem Beginn)" "$(lauf 2026-11-17T07:00:00+01:00 3)" \
+pruefe "Samstag 08:00 ohne Volldampf: wartet ohne Claude bis 09:00" "$(lauf 2026-11-21T08:00:00+01:00 30)" \
+  'heute ab 09:00: nein' 'Würde: +ohne Claude warten bis 09:00 \(Beginn ohne Volldampf\)'
+pruefe "Dienstag 05:00 ohne Volldampf: nichts tun (mehr als 60 Min. vor dem Beginn)" "$(lauf 2026-11-17T05:00:00+01:00 3)" \
   'Würde: +nichts tun \(außerhalb des Zeitfensters\)'
-pruefe "ohne Volldampf 09:05: Beginn 09:00 unverändert" "$(lauf 2026-11-17T09:05:00+01:00 3)" 'heute ab 09:00: ja'
+pruefe "Dienstag 06:00 ohne Volldampf: wartet ohne Claude bis 06:30" "$(lauf 2026-11-17T06:00:00+01:00 3)" \
+  'heute ab 06:30: nein' 'Würde: +ohne Claude warten bis 06:30'
+pruefe "Skript wartet bis zum Ende des Nachtlaufs (bis 09:05, ohne 30-Minuten-Grenze)" "$(grep -c 'NL_BIS=$(uhr 09:05)' $SKRIPT) $(grep -c 'for i in {1..30}' $SKRIPT)" '^1 0$'
 pruefe "Skript wartet vor dem Beginn auf WARTE_START, dann neu entscheiden" "$(grep -c 'E\[WARTE_START\]' $SKRIPT)" '^[3-9]'
 pruefe "Skript wartet auf das Ende des Nachtlaufs (lauf.lock) vor der ersten Runde" "$(grep -c 'lauf.lock.*kill -0' $SKRIPT)" '^[1-9]'
-pruefe "LaunchAgent: sieben Tage 08:45" "$(grep -A2 'pruefe_agent "Tagesroutine"' $REPO/tests/mac-mini-setup.sh)" \
-  'for t in 1 2 3 4 5 6 0;.*<integer>8</integer>.*<integer>45</integer>'
+pruefe "LaunchAgent: Mo–Fr 06:30, Sa/So 08:45" "$(grep -A2 'pruefe_agent "Tagesroutine"' $REPO/tests/mac-mini-setup.sh)" \
+  'for t in 1 2 3 4 5;.*<integer>6</integer>.*<integer>30</integer>.*for t in 6 0;.*<integer>8</integer>.*<integer>45</integer>'
 # Häufung (Maintainer 14.11.2026: „der automatismus soll natürlich bei der tagesroutine und auch bei der
 # nachtroutine automatisch eingesetzt werden“): jede Plan-Runde ruft tests/haeufung.py, Gruppen gehen in den Auftrag
 pruefe "Häufung: Trockenlauf nennt den Aufruf vor jeder Plan-Runde" "$(lauf 2026-11-15T09:05:00+01:00 30)" \
@@ -335,13 +326,17 @@ print kaputt > $T/kaputt.json
 pruefe "Häufung: Skript scheitert → Rückfall-Zeile, Plan-Runde läuft trotzdem" \
   "$(DIR=$T TAG=2026-11-15 HAEUFUNG_SKRIPT=$REPO/tests/haeufung.py HALO_HAEUFUNG_EINGABE=$T/kaputt.json haeufung_zeile; print rc=$?)" \
   '^FEHLER, Skript gescheitert .*selbst gruppieren' 'rc=0'
-# Designer (Freigabe des Maintainers 14.11.2026): Design-Einträge mit mindestens Opus, Designfragen sofort aufs iPhone
-pruefe "Designer: Trockenlauf nennt Design-Einträge mit Opus" "$(lauf 2026-11-15T09:05:00+01:00 30)" \
-  'Designer: +Einträge „design“ mit opus \(Director beauftragt den Designer, Designfragen sofort aufs iPhone\)'
-eval "$(sed -n '/^designer_modell()/,/^}/p;/^designfrage_melden()/,/^}/p;/^push_handeln()/,/^}/p' $SKRIPT)"
-pruefe "Designer: Modell opus bleibt, sonnet wird nicht beauftragt" \
-  "$(designer_modell opus; designer_modell claude-opus-5-5; designer_modell fable; print -n x; designer_modell sonnet; print y)" \
-  '^opus$' '^claude-opus-5-5$' '^fable$' '^xy$'
+# Designer (Freigabe des Maintainers 14.11.2026): Designfragen sofort aufs iPhone; Modell seit 20.12.2026 wie bei allen
+# Einträgen nach der Aufwandszeile (Maintainer 20.12.2026; früher „mindestens Opus, sonst heute nicht“)
+pruefe "Designer: Trockenlauf nennt Design-Einträge mit dem Modell der Aufwandszeile, ohne Zeile opus" "$(lauf 2026-11-15T09:05:00+01:00 30)" \
+  'Designer: +Einträge „design“ mit dem Modell ihrer Aufwandszeile, ohne Zeile opus \(Director beauftragt den Designer, Designfragen sofort aufs iPhone\)'
+eval "$(sed -n '/^modell_nach_aufwand()/,/^}/p;/^designfrage_melden()/,/^}/p;/^push_handeln()/,/^}/p' $SKRIPT)"
+typeset -A KONF; KONF=(MODELL_STARK opus MODELL_ROUTINE sonnet)
+pruefe "Modell nach der Aufwandszeile: 4 Opus → sonnet, 5 Opus → opus, 7 Sonnet → sonnet, 2 mit „wartet auf“ → sonnet" \
+  "$(print -r -- $(modell_nach_aufwand $'Text\nAufwand: 4 · Modell: Opus') $(modell_nach_aufwand 'Aufwand: 5 · Modell: Opus') $(modell_nach_aufwand 'Aufwand: 7 · Modell: Sonnet') $(modell_nach_aufwand 'Aufwand: 2 · Modell: Sonnet · wartet auf X'))" \
+  '^sonnet opus sonnet sonnet$'
+pruefe "Modell nach der Aufwandszeile: ohne gültige Zeile nichts (Rückfall nach Art)" \
+  "$(print -n x; modell_nach_aufwand 'kein Aufwand'; print -n y; modell_nach_aufwand 'Aufwand: 11 · Modell: Opus'; print z)" '^xyz$'
 dm() { ( source $REPO/tests/lauf-hilfen.zsh; LOG=/dev/null HALO_PUSH_TROCKEN=1 HALO_HANDELN_LOG=$T/handeln.log designfrage_melden "$@" ) 2>&1 }
 pruefe "Designer: vorschau meldet sofort als [handeln] mit Link" \
   "$(dm design 'Mail-Toolbar: Spacer' 'vorschau PVTI_x https://claude.ai/artifact/abc Welche Variante, A oder B?')" \
@@ -373,10 +368,10 @@ pruefe "Kennung: Sammelzeile zählt Einträge ohne Kennung als „+k ohne Kennun
 pruefe "Kennung: dieselbe Kennung steht in der Sammelzeile nur einmal, Reihenfolge bleibt" \
   "[$(entscheidung_kennungen 3 PVTI_b PVTI_a PVTI_b)]" '^\[ \(PVTI_b, PVTI_a, \+1 ohne Kennung\)\]$'
 # drei Runden merken die Kennung: Eintragsrunde, Sparmodus-Runde und seit 14.12.2026 die Sparmodus-Runde ohne Mac (Stufe 2)
-pruefe "Kennung: Sammelzeile und Designfrage geben die Kennung weiter, alle drei Runden merken sie" \
+pruefe "Kennung: Sammelzeile und Designfrage geben die Kennung weiter, beide Runden (Eintrag, ohne Mac) merken sie" \
   "$(print -r -- $(grep -cF 'Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_NOETIG $ENTSCHEIDUNG_IDS)' $SKRIPT) \
     $(grep -cF 'ENTSCHEIDUNG_IDS+=' $SKRIPT) $(grep -cF 'designfrage_melden $ART "$TITEL" "$(head -1 $ERG 2>/dev/null)" $ID' $SKRIPT))" \
-  '^1 3 1$'
+  '^1 2 1$'
 # Die Kennung steht nur in handeln.log, nicht im Text der iPhone-Meldung (orga, 2.12.2026)
 rm -f $T/handeln.log
 pruefe "Kennung: iPhone-Text der Designfrage ohne Kennung, handeln.log mit Kennung" \
@@ -534,32 +529,24 @@ if [[ $SKRIPTTEXT == *'if [[ $a == auslassen ]]; then'*'nach_plan 0 0 $OHNE_ERGE
   print "OK     Auslassen in der Schleife: wartet wie ein leerer Plan (nach_plan 0 0), kein Ende"
 else print "FEHLER Auslassen in der Schleife: Verdrahtung nicht gefunden"; FEHLER=1; fi
 
-# Design-Ausnahme (Maintainer „Ja“ 2.12.2026, über director): nur Art „design“, nur an Daten aus design-ausnahme.txt,
-# nur im Sparmodus (Abstand > 0): Design mit MODELL_STARK, alles andere bleibt Sparmodus
-print -lr -- "# Kommentar" "2026-11-11" "2026-11-12   # heute" > $T/da.txt
-print -r -- "2026-11-13" > $T/da-anders.txt
-pruefe "Design-Ausnahme, Abstand +3,7 mit heutigem Datum: Design mit opus, übrige Einträge Sparmodus" \
-  "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf $J9 37)" \
-  'Design-Ausnahme: ja' 'Design-Ausnahme: ja .*Einträge „design“ mit opus' 'Modell sonnet' 'Entscheidung: Sparmodus: warten' \
-  'Würde: +Design-Ausnahme: .*Plan-Runde mit opus.*nur Einträge „design“ mit opus'
-pruefe "Design-Ausnahme ohne Datei: wie bisher" "$(lauf $J9 37)" \
-  'Design-Ausnahme: nein' 'Entscheidung: Sparmodus: warten' 'Designer: +Einträge „design“ heute nicht \(Modellstufe sonnet unter Opus\)'
-pruefe "Design-Ausnahme mit anderem Datum: wie bisher" "$(HALO_DESIGN_AUSNAHME=$T/da-anders.txt lauf $J9 37)" \
-  'Design-Ausnahme: nein' 'Entscheidung: Sparmodus: warten'
-pruefe "Design-Ausnahme bei Abstand +12: gilt wie im Sparmodus (seit 12.12.2026 kein „nichts Neues“ mehr über SPAR_MAX)" "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf $J9 45.3)" \
-  'Design-Ausnahme: ja' 'Entscheidung: Sparmodus: warten'
-pruefe "Design-Ausnahme bei Abstand −1: unverändert im Soll" "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf $J9 32.3)" \
-  'Design-Ausnahme: nein' 'Entscheidung: neu beginnen' 'komplexe Einträge: opus, Routine: sonnet'
-pruefe "Design-Ausnahme: 5-Stunden-Fenster bremst weiter" "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf 2026-11-12T12:00:00+01:00 37 85)" \
-  'Design-Ausnahme: nein' 'Entscheidung: warten bis 13:00'
-if [[ $SKRIPTTEXT == *'entscheiden; drossel_anwenden; log "Kontingent'*'design_ausnahme_pruefen'*'if [[ $E[ENTSCHEIDUNG] == (warten|spar_warten) ]]'* \
-   && $SKRIPTTEXT == *'[[ -n $NUR_DESIGN ]] && DA_GEPLANT=1'*'ZEILE=$(offene_planzeilen | design_zuerst $NUR_DESIGN | head -1)'* ]]; then
-  print "OK     Design-Ausnahme in der Schleife: nach der Entscheidung vor dem Sparmodus, eine Plan-Runde, nur Design-Einträge"
-else print "FEHLER Design-Ausnahme in der Schleife: Verdrahtung nicht gefunden"; FEHLER=1; fi
-DZ=$(print -lr -- "a	routine	A" "b	design	B" "c	komplex	C" | { source <(sed -n '/^design_zuerst()/,/^}/p' $SKRIPT); design_zuerst 1 })
-[[ $DZ == "b	design	B" ]] && print "OK     design_zuerst 1: nur Einträge der Art design" || { print "FEHLER design_zuerst 1: $DZ"; FEHLER=1 }
-DZ=$(print -lr -- "a	routine	A" "b	design	B" | { source <(sed -n '/^design_zuerst()/,/^}/p' $SKRIPT); design_zuerst '' } | head -1)
-[[ $DZ == "a	routine	A" ]] && print "OK     design_zuerst ohne Ausnahme: Plan unverändert" || { print "FEHLER design_zuerst ohne Ausnahme: $DZ"; FEHLER=1 }
+# Design-Ausnahme (2.12.2026) und Designer-Sperre „heute nicht unter Opus“ entfallen mit der Auswahlregel 20.12.2026:
+# Modell je Eintrag nach der Aufwandszeile, kein Sparmodus mehr
+pruefe "Design-Ausnahme entfallen: auch mit Datei keine Zeile, Entscheidung nach freiem Kontingent" \
+  "$(print -lr -- '2026-11-12' > $T/da.txt; HALO_DESIGN_AUSNAHME=$T/da.txt lauf $J9 37)" \
+  'Entscheidung: neu beginnen' 'frei \+3\.2 Punkte'
+[[ "$(HALO_DESIGN_AUSNAHME=$T/da.txt lauf $J9 37)" != *'Design-Ausnahme'* ]] \
+  && print "OK     Design-Ausnahme: keine Zeile mehr im Trockenlauf" || { print "FEHLER Design-Ausnahme steht noch im Trockenlauf"; FEHLER=1 }
+if [[ $SKRIPTTEXT == *'ZEILE=$(offene_planzeilen | head -1)'*'MODELL=$(modell_nach_aufwand "$(aufwand_text $ID)")'* \
+   && $SKRIPTTEXT != *'design_ausnahme_pruefen'* && $SKRIPTTEXT != *'designer_modell'* ]]; then
+  print "OK     Schleife: nächster Eintrag ohne Design-Vorrang, Modell nach der Aufwandszeile"
+else print "FEHLER Schleife: Modell nach der Aufwandszeile nicht verdrahtet oder Design-Ausnahme noch da"; FEHLER=1; fi
+print -r -- $'PVTI_a\tAufwand: 6 · Modell: Opus' > $T/aufwand.tsv
+pruefe "aufwand_text liest die Zeile aus HALO_TR_AUFWAND_DATEI" \
+  "$(source <(sed -n '/^aufwand_text()/,/^}/p' $SKRIPT); HALO_TR_AUFWAND_DATEI=$T/aufwand.tsv aufwand_text PVTI_a; print -n x; HALO_TR_AUFWAND_DATEI=$T/aufwand.tsv aufwand_text PVTI_b; print y)" \
+  '^Aufwand: 6 · Modell: Opus$' '^xy$'
+if [[ $SKRIPTTEXT == *'${E[NUR_STUFEN]:-alle} != ${PLAN_STUFEN:-alle}'* && $SKRIPTTEXT == *'print -r -- "Stufen: ${E[NUR_STUFEN]:-alle}"'* ]]; then
+  print "OK     Wechsel zwischen „alle Stufen“ und „nur Stufen 1–3“ plant neu (Fingerabdruck und Schleife)"
+else print "FEHLER Stufen-Wechsel nicht verdrahtet"; FEHLER=1; fi
 
 # Sparmodus-Arbeit (Lauf B, 4.12.2026): Standard aus, Schalter aus der Konfiguration, Aufruf an allen fünf Wartestellen
 print -r -- "SPAR_ARBEIT=trocken" > $T/spar-arbeit.conf
@@ -567,9 +554,9 @@ pruefe "Sparmodus-Arbeit: Standard aus" "$(HALO_VORRANG=$T/kein-vorrang.txt lauf
 print -rl -- "PVTI_x zuerst" "spar: windows pruef/y" > $T/vorrang.txt
 pruefe "Sparmodus-Arbeit: Schlüssel SPAR_ARBEIT aus tagesroutine.conf, Vorrang-Liste gezählt" "$(HALO_VORRANG=$T/vorrang.txt lauf $J9 31.3 10 $T/spar-arbeit.conf)" '^Sparmodus-Arbeit: trocken ' 'Vorrang-Liste: 1 Einträge, 1 spar-Zeilen'
 SA_N=$(grep -c '^ *spar_arbeit \$bis ' $SKRIPT)
-(( SA_N == 5 )) && print "OK     Sparmodus-Arbeit an allen fünf Wartestellen (warten, nichts_passend, ausgelassen, leerer Plan, abgearbeitet)" || { print "FEHLER Sparmodus-Arbeit: $SA_N statt 5 Wartestellen"; FEHLER=1 }
+(( SA_N == 4 )) && print "OK     Sparmodus-Arbeit an allen vier Wartestellen (warten, ausgelassen, leerer Plan, abgearbeitet; nichts_passend entfällt mit dem Sparmodus 20.12.2026)" || { print "FEHLER Sparmodus-Arbeit: $SA_N statt 4 Wartestellen"; FEHLER=1 }
 SA_W=$(grep -n -A1 '^ *spar_arbeit \$bis ' $SKRIPT | grep -c 'while (( \$(date +%s) < bis ))')
-(( SA_W == 5 )) && print "OK     Sparmodus-Arbeit jeweils direkt vor dem Schlafen bis zum nächsten Versuch" || { print "FEHLER Sparmodus-Arbeit nicht direkt vor dem Schlafen ($SA_W von 5)"; FEHLER=1 }
+(( SA_W == 4 )) && print "OK     Sparmodus-Arbeit jeweils direkt vor dem Schlafen bis zum nächsten Versuch" || { print "FEHLER Sparmodus-Arbeit nicht direkt vor dem Schlafen ($SA_W von 4)"; FEHLER=1 }
 grep -q 'log "Wartezeit ohne Claude bis $(date -r $1 +%H:%M) ($2)"' $SKRIPT && print "OK     Wartezeit-Zeile für den Wecker im Protokoll" || { print "FEHLER Wartezeit-Zeile fehlt"; FEHLER=1 }
 
 # Pause: warten statt beenden (Maintainer 12.12.2026): pause_schritt über --pause-schritt (HALO_JETZT, HALO_PAUSEN_DATEI)
@@ -590,5 +577,31 @@ if [[ $SKRIPTTEXT == *'if ! pause_warten; then'*'ohne_runde_melden; bericht_schr
    && $SKRIPTTEXT != *'if g=$(pause_aktiv tagesroutine); then ENDGRUND="Pause $g"; break; fi'* && $SKRIPTTEXT == *'log "Tagesroutine ohne Runde: $ENDGRUND"'* ]]; then
   print "OK     Pause in Start und Schleife: warten statt beenden, ohne Runde mit Grund im Protokoll und Bericht (Morgenbrief)"
 else print "FEHLER Pause warten: Verdrahtung nicht gefunden"; FEHLER=1; fi
+
+# Lücken 1, 5, 11 der Auswahlregel (Maintainer 20.12.2026 „ja“, über director)
+# Lücke 1: Nacht frei = max(Nachtanteil, Soll um 07:30 − Verbrauch); Nachtanteil = ALLTAG_NACHT / 7 aus budget.conf
+nf() { HALO_JETZT=$1 HALO_KONTINGENT_WOCHE=$2 HALO_TAGESROUTINE_CONF=$T/leer.conf HALO_BUDGET_CONF=${3:-$REPO/tests/budget.conf} \
+  HALO_VOLLDAMPF_DATEI=$T/kein-volldampf.txt HALO_VOLLDAMPF_BEENDET=$T/volldampf-beendet.txt HALO_WOCHENANKER=$T/kein-anker.txt \
+  HALO_PAUSEN_DATEI=$T/pausen.txt zsh $SKRIPT --nacht-frei $REPO 2>&1 }
+pruefe "Nacht frei: Woche zurück (60 % Mo 01:30) → Soll 07:30 − Ist" "$(nf 2026-11-23T01:30:00+01:00 60)" \
+  '^frei 29\.6 Punkte bis 07:30 \(größerer Wert aus Nachtanteil 4 und Soll 07:30 89\.6 % − Ist 60 %\)$'
+pruefe "Nacht frei: Woche voraus (95 %) → Nachtanteil 4" "$(nf 2026-11-23T01:30:00+01:00 95)" '^frei 4\.0 Punkte bis 07:30'
+print -r -- "ALLTAG_NACHT=35" > $T/budget35.conf
+pruefe "Nacht frei: Nachtanteil aus budget.conf (35 / 7 = 5)" "$(nf 2026-11-23T01:30:00+01:00 95 $T/budget35.conf)" '^frei 5\.0 Punkte bis 07:30'
+pruefe "Nacht frei: Trockenlauf zeigt die Zeile" "$(lauf $J9 37)" '^Nacht: +frei [0-9.]+ Punkte bis 07:30'
+pruefe "Nachtlauf: Auftrag bekommt die Zeile „Kontingent der Nacht (Skript)“ aus --nacht-frei" \
+  "$(grep -cF 'NACHT_FREI=$(zsh $REPO/tests/tagesroutine.sh --nacht-frei $REPO' $REPO/tests/nachtlauf.sh) $(grep -cF 'Kontingent der Nacht (Skript): $NACHT_FREI' $REPO/tests/nachtlauf.sh)" '^1 1$'
+# Lücke 2: kein Sitzungsanteil, kein Abzug; vor jeder Runde neu entscheiden (Schleife)
+if [[ $SKRIPTTEXT == *'entscheiden; drossel_anwenden; log "Kontingent: $(kontingent_zeile)"'* && $SKRIPTTEXT != *'ALLTAG_SITZUNGEN'* ]]; then
+  print "OK     freies Kontingent vor jeder Runde neu aus dem gemessenen Verbrauch, ohne Abzug eines Sitzungsanteils"
+else print "FEHLER freies Kontingent: Neuberechnung je Runde fehlt oder Sitzungsanteil im Skript"; FEHLER=1; fi
+# Lücke 5: kritisch nur über die Zeile „Kritisch: ja“ (spar-aufwand.zsh kritisch), im Auftrag der Plan-Runde
+print -r -- '{"items":[{"id":"PVTI_k","status":"Todo","title":"Mail: kaputt","body":"x\nKritisch: ja"},{"id":"PVTI_d","status":"Done","title":"Mail: alt","body":"Kritisch: ja"},{"id":"PVTI_n","status":"Todo","title":"Mail: n","body":"Kritisch: nein"}]}' > $T/krit.json
+pruefe "kritisch_zeile: nur offene Einträge mit „Kritisch: ja“, Board nicht lesbar → Hinweis" \
+  "$(source <(sed -n '/^kritisch_zeile()/,/^}/p' $SKRIPT); HIER=$REPO/tests; HALO_SPAR_BOARD=$T/krit.json kritisch_zeile; HALO_SPAR_BOARD=/nonexistent kritisch_zeile)" \
+  '^PVTI_k Mail: kaputt$' '^nicht lesbar \(Board\)'
+pruefe "Plan-Runde: Zeile „Kritisch (Skript …)“ im Auftrag" "$(grep -c 'Kritisch (Skript, nur Einträge mit der Zeile „Kritisch: ja“' $SKRIPT)" '^1$'
+# Lücke 11: tagsüber nur kurze Läufe ohne Claude (sparmodus-arbeit.zsh, SPAR_ARBEIT_TAGSUEBER=1)
+pruefe "Sparmodus-Arbeit aus der Tagesroutine mit SPAR_ARBEIT_TAGSUEBER=1" "$(grep -c 'SPAR_ARBEIT_TAGSUEBER=1' $SKRIPT)" '^1$'
 
 exit $FEHLER

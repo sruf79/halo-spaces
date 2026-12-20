@@ -4,6 +4,9 @@
 #  1. Push-Sperre: 01:30–09:00 (Wiener Zeit) kein `git push`; 23:00–01:30 nur, wenn
 #     tests/ci-noetig.sh origin/main HEAD Exitcode 0 meldet (Codeänderung). Push von Tags allein und
 #     `--delete` sind nicht gesperrt. Ausnahme: Push nur auf Zweige pruef/nacht-* (nacht_sichern), nie main.
+#     Die Sperre endet mit dem Ende des Nachtlaufs (Lücke 9, Maintainer 20.12.2026 „ja“): Bericht
+#     ~/halo-berichte/<heute>-nachtlauf.md da und ~/halo-nacht/lauf.lock ohne lebenden Prozess (wie nachtlauf_fertig in
+#     tests/sitzungen-leeren.sh).
 #  2. Kein Testlauf (halo_test.py, update_test.py, store_shots.py, ui_tour.py), solange Runner.Worker läuft.
 #  3. Kein neuer Testlauf, solange ein Zwischen-Release fällig ist (frische Marke ~/halo-nacht/zwischen-faellig.txt des
 #     Wächters tests/zwischen-schleife.zsh, neon-Auftrag #48, 19.11.2026; Prüfung wie zr_vorrang in lauf-hilfen.zsh). Gilt
@@ -13,7 +16,7 @@
 # Fail open: bei jedem Fehler Exitcode 0 – der Hook darf den Nachtlauf nie blockieren.
 # Eingabe: Hook-JSON auf stdin (tool_input.command). Sperre: Exitcode 2 und Meldung auf stderr.
 # Für Tests: HALO_JETZT=HHMM, HALO_CI_NOETIG=ja|nein, HALO_RUNNER=ja|nein, HALO_SPERRE_AUS=<Datei>,
-# HALO_ZR_FAELLIG=<Marke>, HALO_ZR_JETZT=<Unix-Sekunden>.
+# HALO_ZR_FAELLIG=<Marke>, HALO_ZR_JETZT=<Unix-Sekunden>, HALO_NACHT_FERTIG=ja|nein.
 cd ${0:A:h:h} 2>/dev/null || exit 0
 [[ -e ${HALO_SPERRE_AUS:-$HOME/halo-nacht/SPERRE_AUS} ]] && exit 0
 [[ -n ${HALO_LAUF:-} && $HALO_LAUF == (zwischen-release|nachtlauf) ]] && exit 0
@@ -74,10 +77,18 @@ if [[ $BEFEHL =~ '(^|[;&|(]|[[:space:]])git([[:space:]]+(-C|-c)[[:space:]]+[^[:s
     REST=$(print -r -- $BEFEHL | sed -E 's#[^[:space:]]*pruef/nacht-[^[:space:]]*##g')
     [[ ! $REST =~ '(^|[^[:alnum:]_/.-])(main|master|HEAD)([^[:alnum:]_/.-]|$)' ]] && exit 0
   fi
-  if (( JETZT >= 130 && JETZT < 900 )); then
-    sperre "Push gesperrt (01:30–09:00 Wiener Zeit)." \
+  NFERTIG=${HALO_NACHT_FERTIG:-}
+  if [[ -z $NFERTIG ]]; then
+    NFERTIG=nein
+    if [[ -e $HOME/halo-berichte/$(TZ=Europe/Vienna date +%F)-nachtlauf.md ]]; then
+      NFERTIG=ja
+      [[ -e $HOME/halo-nacht/lauf.lock ]] && kill -0 $(<$HOME/halo-nacht/lauf.lock) 2>/dev/null && NFERTIG=nein
+    fi
+  fi
+  if (( JETZT >= 130 && JETZT < 900 )) && [[ $NFERTIG != ja ]]; then
+    sperre "Push gesperrt (01:30–09:00 Wiener Zeit, bis der Nachtlauf fertig ist)." \
       "Der Nachtlauf wartet auf die CI genau seines Commits; ein weiterer Push verlängert sie um eine Runde." \
-      "Nach 09:00 pushen, oder früher nur, wenn der Bericht ~/halo-berichte/<datum>-nachtlauf.md vorliegt und der Maintainer zustimmt."
+      "Nach dem Ende des Nachtlaufs pushen (Bericht ~/halo-berichte/<datum>-nachtlauf.md da, lauf.lock frei), spätestens ab 09:00."
   fi
   if (( JETZT < 130 || JETZT >= 2300 )); then
     NOETIG=${HALO_CI_NOETIG:-}

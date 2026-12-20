@@ -56,7 +56,7 @@ typeset -a ABSCHNITTE MODELLE_GENUTZT
 E[SPAR_MODELL]=sonnet
 log() { print -r -- "$*" >> $LOG }
 kopf() { print -r -- "KOPF $WT $PRUEF" }
-spar_zeile() { print -r -- "Sparmodus: Probe" }
+frei_zeile() { print -r -- "frei +3.0 Punkte (Probe)" }
 kontingent_lesen() { K_WOCHE=95 }
 # Ersatz-Kandidatenliste (spar-aufwand.zsh kandidaten)
 print -r -- '#!/bin/zsh
@@ -80,10 +80,10 @@ pruefe "a im Ablauf: erledigt wird nicht nachgezählt" '[[ $ERGW == erledigt && 
 : > $T/runde.log
 RUNDE_ERG=$T/erl.erg spar_runde "Testlauf (halo_test.py o. ä.)"
 pruefe "Stufe 2: Runde ohne Mac arbeitet in eigener Arbeitskopie und auf eigenem Zweig, Auftrag ohne lokalen Testlauf" \
-  '[[ $(<$T/runde.log) == "$T/wt-om pruef/tagesroutine-20260101-ohne-mac" ]] && grep -q "JETZT: Sparmodus-Runde ohne Mac" $T/auftrag.txt && grep -q "Kein lokaler Testlauf" $T/auftrag.txt && grep -q "Mac mini belegt: Testlauf" $T/auftrag.txt'
+  '[[ $(<$T/runde.log) == "$T/wt-om pruef/tagesroutine-20260101-ohne-mac" ]] && grep -q "JETZT: Runde ohne Mac" $T/auftrag.txt && grep -q "Kein lokaler Testlauf" $T/auftrag.txt && grep -q "Mac mini belegt: Testlauf" $T/auftrag.txt'
 pruefe "Stufe 2: nach der Runde ohne Mac gelten wieder Arbeitskopie und Zweig der Tagesroutine" '[[ $WT == $T/wt && $PRUEF == pruef/tagesroutine-20260101 ]]'
 : > $T/runde.log; RUNDE_ERG=$T/erl.erg spar_runde
-pruefe "Gegenprobe: normale Sparmodus-Runde bleibt in \$WT auf dem Tageszweig" '[[ $(<$T/runde.log) == "$T/wt pruef/tagesroutine-20260101" ]] && ! grep -q "ohne Mac" $T/auftrag.txt'
+pruefe "Gegenprobe: Kandidaten-Runde ohne Belegt-Grund bleibt in \$WT auf dem Tageszweig" '[[ $(<$T/runde.log) == "$T/wt pruef/tagesroutine-20260101" ]] && ! grep -q "JETZT: Runde ohne Mac" $T/auftrag.txt'
 
 # ---------------------------------------------------------------- Punkt 6: Kosten je Runde aus den eigenen Token (Schätzung)
 # Termin 10.12. Punkt 6 (Maintainer 11.12.2026 „ja“ über director); Deutung des directors 15.12.: Umrechnung über Punkte des
@@ -115,12 +115,12 @@ runde() { print -r -- "$WT $PRUEF" >> $T/runde.log; print -r -- "$2" > $T/auftra
 eval "$(fn om_faellig om_lage release_laeuft)"
 J=$(date +%s)
 pruefe "Stufe 2: Mac belegt (Testlauf) → erst Entscheidung lesen („pruefen“)" '[[ $(om_faellig "Testlauf (halo_test.py o. ä.)" - $J 0) == pruefen ]]'
-pruefe "Stufe 2: Mac belegt, Entscheidung spar (Kostenprüfung bestanden) → Runde ohne Mac statt Schlaf" '[[ $(om_faellig "CI-Lauf auf dem GitHub-Runner" spar $J 0) == runde ]]'
+pruefe "Stufe 2: Mac belegt, Entscheidung neu mit freiem Kontingent > 0 → Runde ohne Mac statt Schlaf (Auswahlregel 20.12.2026)" '[[ $(om_faellig "CI-Lauf auf dem GitHub-Runner" neu $J 0) == runde ]]'
 pruefe "Stufe 2: Release läuft (Mac belegt) → Runde ohne Mac" '[[ $(om_faellig "Release-Skript läuft" neu $J 0) == runde ]]'
-pruefe "Gegenprobe: Kostenprüfung nicht bestanden (spar_warten) → keine Runde, Schlaf" '[[ $(om_faellig "Testlauf" spar_warten $J 0) == "nein Entscheidung spar_warten"* ]]'
+pruefe "Gegenprobe: freies Kontingent ≤ 0 (neu_eng, nur Stufen 1–3) → keine Runde, Schlaf" '[[ $(om_faellig "Testlauf" neu_eng $J 0) == "nein freies Kontingent ≤ 0"* ]]'
 pruefe "Gegenprobe: 5-Stunden-Fenster (warten) und „nichts“ → keine Runde" '[[ $(om_faellig "Testlauf" warten $J 0) == nein* && $(om_faellig "Testlauf" nichts $J 0) == nein* ]]'
-pruefe "Gegenprobe: Nachtlauf läuft → keine Runde" '[[ $(om_faellig "Nachtlauf läuft oder wartet" spar $J 0) == "nein Nachtlauf"* ]]'
-pruefe "Gegenprobe: vor dem nächsten Versuch (nach nichts_passend) → keine Runde" '[[ $(om_faellig "Testlauf" spar $J $((J+600))) == "nein nächster Versuch"* ]]'
+pruefe "Gegenprobe: Nachtlauf läuft → keine Runde" '[[ $(om_faellig "Nachtlauf läuft oder wartet" neu $J 0) == "nein Nachtlauf"* ]]'
+pruefe "Gegenprobe: vor dem nächsten Versuch (nach nichts_passend) → keine Runde" '[[ $(om_faellig "Testlauf" neu $J $((J+600))) == "nein nächster Versuch"* ]]'
 
 # ---------------------------------------------------------------- Stufe 2: om_lage (Übernahme erst bei freiem Mac, ohne Release)
 pruefe "Übernahme: Mac belegt → warten" '[[ $(om_lage "Testlauf" - 0 success) == "warten Mac mini belegt: Testlauf" ]]'
@@ -172,19 +172,19 @@ pruefe "nichts Neues auf dem Zweig ohne Mac → nichts zu tun" '[[ $(git -C $R r
 # ---------------------------------------------------------------- Stufe 2: om_versuch (Belegt-Warteschleife)
 eval "$(fn om_versuch)"
 OM_WT=$R REPO=$R PRUEF=pruef/tagesroutine-20260101 OM_ZWEIG=pruef/tagesroutine-20260101-ohne-mac
-entscheiden() { E[ENTSCHEIDUNG]=$TEST_E E[WARTEN_BIS]= }
+entscheiden() { E[ENTSCHEIDUNG]=$TEST_E E[NUR_STUFEN]=$TEST_N E[WARTEN_BIS]= }
 drossel_anwenden() { : }
 arbeitskopie_bereit() { return 0 }
 spar_runde() { print -r -- "$1" >> $T/om-runde.log; ERGW=nichts_passend SR_RC=0 }
 : > $T/om-runde.log; OM_NAECHSTER=0
-TEST_E=spar om_versuch "Testlauf (halo_test.py o. ä.)"; r=$?
-pruefe "Stufe 2: Mac belegt und Kostenprüfung bestanden → Runde ohne Mac (Rückgabe 0, kein Schlaf)" '(( r == 0 )) && [[ $(<$T/om-runde.log) == "Testlauf (halo_test.py o. ä.)" ]]'
+TEST_E=neu TEST_N= om_versuch "Testlauf (halo_test.py o. ä.)"; r=$?
+pruefe "Stufe 2: Mac belegt und freies Kontingent > 0 → Runde ohne Mac (Rückgabe 0, kein Schlaf)" '(( r == 0 )) && [[ $(<$T/om-runde.log) == "Testlauf (halo_test.py o. ä.)" ]]'
 pruefe "Stufe 2: nach nichts_passend nächster Versuch erst zur vollen Stunde" '(( OM_NAECHSTER > J && OM_NAECHSTER % 3600 == 0 ))'
 : > $T/om-runde.log; OM_NAECHSTER=0
-TEST_E=spar_warten om_versuch "Testlauf"; r=$?
-pruefe "Gegenprobe: Kostenprüfung nicht bestanden → keine Runde, Rückgabe 1 (Schleife schläft)" '(( r == 1 )) && [[ ! -s $T/om-runde.log ]]'
+TEST_E=neu TEST_N=1-3 om_versuch "Testlauf"; r=$?
+pruefe "Gegenprobe: freies Kontingent ≤ 0 (nur Stufen 1–3) → keine Runde, Rückgabe 1 (Schleife schläft)" '(( r == 1 )) && [[ ! -s $T/om-runde.log ]]'
 : > $T/om-runde.log; OM_NAECHSTER=0
-TEST_E=spar om_versuch "Nachtlauf läuft oder wartet"; r=$?
+TEST_E=neu TEST_N= om_versuch "Nachtlauf läuft oder wartet"; r=$?
 pruefe "Gegenprobe: Nachtlauf → keine Runde" '(( r == 1 )) && [[ ! -s $T/om-runde.log ]]'
 
 # ---------------------------------------------------------------- Verdrahtung im Skript und Doku
@@ -196,12 +196,12 @@ if [[ $S == *'if GRUND=$(belegt_tag); then log "belegt nach'*'om_uebernahme'*'if
   ok "Verdrahtung: Übernahme nach der Belegt-Prüfung (Mac frei) und einmal am Ende"
 else fehler "Verdrahtung: om_uebernahme nicht an der richtigen Stelle"; fi
 pruefe "Verdrahtung: Sparmodus-Arbeit in der Belegt-Warteschleife nur Linux" 'grep -qF "SPAR_ARBEIT_NUR_LINUX=\$([[ \$2 == belegt ]] && print 1)" $SKRIPT && grep -q "S_NUR_LINUX" $HIER/sparmodus-arbeit.zsh'
-pruefe "Verdrahtung: normale Sparmodus-Runde über spar_runde, Fehler der Kandidatenliste behandelt" 'grep -q "^    spar_runde; rc=\$SR_RC" $SKRIPT && grep -q "^      fehler)" $SKRIPT'
+pruefe "Verdrahtung: keine Sparmodus-Runde mehr in der Hauptschleife (Auswahlregel 20.12.2026), Runde ohne Mac behandelt Fehler der Kandidatenliste" '! grep -q "^ *spar_runde; rc=" $SKRIPT && grep -q "^    fehler) (( SR_FEHLER_FOLGE" $SKRIPT'
 pruefe "Verdrahtung: Commits der Runden ohne Mac zählen fürs Tageslimit" 'grep -q "COMMIT_ZWEIG_OM=\$OM_ZWEIG" $SKRIPT && grep -q "zw+=(\$COMMIT_ZWEIG_OM)" $SKRIPT'
 pruefe "Skript ohne Push nach main und ohne Force (auch Stufe 2)" '! grep -vE "^[[:space:]]*#" $SKRIPT | grep -qE "push[^|;]* origin[^|;]* (HEAD:main|main:)|push .*(--force|-f )"'
 AUF=$HIER/tagesroutine-auftrag.md
-pruefe "Auftrag: Abschnitt „Sparmodus-Runde ohne Mac“ (kein lokaler Testlauf, Übernahme durch das Skript)" \
-  'grep -q "^Sparmodus-Runde ohne Mac" $AUF && grep -q "kein lokaler Testlauf" $AUF'
+pruefe "Auftrag: Abschnitt „Runde ohne Mac“ (kein lokaler Testlauf, Übernahme durch das Skript)" \
+  'grep -q "^Runde ohne Mac" $AUF && grep -q "kein lokaler Testlauf" $AUF'
 pruefe "Doku: alltagsmodus.md nennt Stufe 2 und die Ergänzungen a bis c" \
   'grep -q "Stufe 2" $HIER/../docs/alltagsmodus.md && grep -q "Ergänzung a" $HIER/../docs/alltagsmodus.md && grep -q "Ergänzung c" $HIER/../docs/alltagsmodus.md'
 exit $FEHLER

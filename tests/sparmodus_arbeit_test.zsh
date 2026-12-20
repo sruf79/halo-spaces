@@ -78,6 +78,11 @@ pruefe "nach einer Stunde: Rundgang-Aufnahme (nur Trockenlauf) mit Ablage rundga
 neu 2026-12-10T17:00+01:00 trocken
 lauf $(u "2026-12-10 18:00") nichts_passend
 pruefe "Grund nichts_passend: voller Lauf darf über den nächsten Versuch hinaus" '[[ $(arten) == voll:trocken* ]]'
+# Vorrang am Testrechner (Lücke 11, Maintainer 20.12.2026): aus der Tagesroutine (SPAR_ARBEIT_TAGSUEBER=1) keine Läufe über 30 Min.
+neu 2026-12-10T17:00+01:00 trocken
+SPAR_ARBEIT_TAGSUEBER=1 lauf $(u "2026-12-10 18:00") nichts_passend
+pruefe "tagsüber (Tagesroutine): kein voller Lauf (110 Min.) und kein Windows-Lauf (40 Min.), kurze Arbeit geht weiter" '[[ $(arten) != *voll* && $(arten) != *windows* && $(arten) == *flacker:trocken* ]]'
+pruefe "Gegenprobe ohne SPAR_ARBEIT_TAGSUEBER (Randzeit, sparmodus-luecke.zsh): voller Lauf erlaubt" 'neu 2026-12-10T17:00+01:00 trocken; lauf $(u "2026-12-10 18:00") nichts_passend; [[ $(arten) == voll:trocken* ]]'
 
 neu 2026-12-10T17:00+01:00 trocken
 HALO_SA_BELEGT="CI-Lauf auf dem GitHub-Runner" lauf $(u "2026-12-10 18:00")

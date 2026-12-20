@@ -213,7 +213,7 @@ die geschätzten Kosten eines Eintrags deckt. Bei
 Stunde, liest das Kontingent neu und entscheidet erneut (bis 20:30, Maintainer 12.11.2026). Nach 40 eigenen
 Commits des Laufs (`MAX_COMMITS_TAG`) beginnt er keinen neuen Eintrag.
 
-Sparmodus-Runde („JETZT: Sparmodus-Runde“):
+Kandidaten-Runde („JETZT: Kandidaten-Runde“; bis 20.12.2026 Sparmodus-Runde, heute nur noch als Runde ohne Mac):
 - Der Sparmodus prüft IMMER, ob Fehler oder Funktionen erledigt werden können, auch Reste großer Einträge (Maintainer
   8.12.2026, ENTSCHEIDUNGEN.md: „der sparmodus prüft ab sofort IMMER ob bugs oder features erledigt werden können. gilt ab
   sofort und in zukunft.“; ergänzt: auch Reste großer Einträge). Bei einem Eintrag mit „Rest: …“ (Hinweis „Rest eines
@@ -289,10 +289,10 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   welche Bedingung fehlt), dann wie bei der Eintragsrunde. Kontingent vor/nach und Dauer misst das
   Skript (~/halo-nacht/tagesroutine-spar.tsv) und schreibt sie in den Bericht.
 
-Sparmodus-Runde ohne Mac („JETZT: Sparmodus-Runde ohne Mac“; Stufe 2, Maintainer 14.12.2026 über den director,
+Runde ohne Mac („JETZT: Runde ohne Mac“; Stufe 2, Maintainer 14.12.2026 über den director,
 ENTSCHEIDUNGEN.md): Ist der Mac mini belegt (Testlauf, CI auf dem Mac-Runner oder Release unter Tage),
 schläft die Tagesroutine nicht, sondern startet solche Runden, solange die Kostenprüfung sie erlaubt. Es gilt alles aus
-„Sparmodus-Runde“ (Kostenprüfung, Kandidatenliste und Nachzählen, Bedingungen 1 bis 5, 20 Minuten Ursachensuche,
+„Kandidaten-Runde“ (Kostenprüfung, Kandidatenliste und Nachzählen, Bedingungen 1 bis 5, 20 Minuten Ursachensuche,
 „Rot bleibt rot“), dazu:
 - Nur Kandidaten, die sich ohne den Mac prüfen lassen. Hier ist „braucht Mac-Messung, Mac belegt“ ein gültiger Grund
   für „kandidat <Kennung> <Grund>“ (der Mac ist ja belegt); in der normalen Runde nicht (Ergänzung c).

@@ -80,14 +80,17 @@ K=(START 01:30 TAG_AB 06:30 REPARATUR_BIS 05:00 RUECKNAHME_BIS 06:30 MORGEN_GRUE
    ARBEIT_OHNE_CLAUDE aus)
 KONF_DATEI=${HALO_LAUF_CONF:-$HOME/.config/halo-spaces/lauf.conf}
 [[ -r $KONF_DATEI ]] || KONF_DATEI=$HIER/lauf.conf
-if [[ -r $KONF_DATEI ]]; then
+# danach lauf-lokal.conf neben der Kopie (eigene Werte des Testrechners, z. B. NUR_TAG=ja in Stufe 1): die Kopierliste
+# tests/sk-paare.zsh überschreibt lauf.conf mit dem Repo-Stand, lauf-lokal.conf nie
+for f in $KONF_DATEI ${KONF_DATEI:h}/lauf-lokal.conf; do
+  [[ -r $f ]] || continue
   while IFS= read -r z; do
     z=${z%%\#*}; z=${z##[[:space:]]##}; z=${z%%[[:space:]]##}
     [[ $z == (#b)([A-Z0-9_]##)=(*) ]] || continue
-    (( ${+K[$match[1]]} )) || { print -u2 "lauf.conf: unbekannter Schlüssel $match[1] – übergangen"; continue }
+    (( ${+K[$match[1]]} )) || { print -u2 "${f:t}: unbekannter Schlüssel $match[1] – übergangen"; continue }
     K[$match[1]]=$match[2]
-  done < $KONF_DATEI
-fi
+  done < $f
+done
 
 LOG=/dev/null
 source $HIER/lauf-hilfen.zsh   # log, an_neon, pause_*, mac_belegt, vorrang_datei
@@ -296,6 +299,28 @@ pflichten() {
 }
 
 # --- Berichte (Skript, ohne Claude) ---
+nicht_gepusht() {   # Commits im Klon ~/halo-lauf/repo (lokaler main, lokale Zweige), die weder auf main noch auf ihrem Zweig auf GitHub liegen
+  local b n z=()
+  n=$(git -C $REPO rev-list --count origin/main..main 2>/dev/null); (( n > 0 )) && z+=("main: $n Commit(s)")
+  for b in $(git -C $REPO for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null); do
+    [[ $b == main ]] && continue
+    n=$(git -C $REPO rev-list --count $b --not origin/main --remotes=origin 2>/dev/null)
+    (( n > 0 )) && z+=("$b: $n Commit(s)")
+  done
+  print -r -- ${${(j:; :)z}:-nichts}
+}
+rot_art() {   # je roter Testrunde von tests/gruppe-nach-main.zsh (Zeile „ROT: Lauf <id>“) heute: flackert (Wiederholung grün laut
+              # ~/halo-nacht/flackern.log) oder echt
+  local f id z=()
+  for f in $NACHT/lauf-gnm-$TAG-*.txt(N); do
+    for id in ${(f)"$(sed -n 's/^.*ROT[^:]*: Lauf \([0-9][0-9]*\).*$/\1/p' $f | sort -u)"}; do
+      [[ -n $id ]] || continue
+      if awk -F'\t' -v i=$id '$3 == i && $2 ~ /^flackert/ { f = 1 } END { exit !f }' $NACHT/flackern.log 2>/dev/null; then z+=("Lauf $id flackert")
+      else z+=("Lauf $id echt"); fi
+    done
+  done
+  print -r -- ${${(j:; :)z}:-keine roten Testrunden}
+}
 bericht_schreiben() {   # nacht|tag
   local art=$1 datei titel kurz rel z p
   if [[ $art == nacht ]]; then titel="Nachtlauf" datei=$BERICHTE/$TAG-nachtlauf.md
@@ -325,6 +350,9 @@ bericht_schreiben() {   # nacht|tag
     fi
     print; print "## Gruppen"; print
     awk -F'\t' -v p="${(j:|:)phasen}" '$3 ~ "^(" p ")$" { print "- " $1 " " $2 ": " $4 " " $5 }' $GRUPPEN 2>/dev/null
+    # Selbstprüfung (Board O4e60): zwei feste Zeilen
+    print; print "Nicht gepusht: $(nicht_gepusht)"
+    print "Rot: $(rot_art)"
     print; print "## Runden"; print
     awk -F'\t' -v p="${(j:|:)phasen}" '$2 ~ "^(" p ")$" { print "- Runde " $1 " " $3 ", " $4 "–" $5 ", " $6 }' $RUNDEN 2>/dev/null
     for z in $PFX-*-abschnitt.md(N); do
@@ -343,8 +371,8 @@ abschluss_nacht() {   # Abschluss-Teile des Nachtlaufs (nachtlauf.sh ci_abschlus
   print; print "## CI-Runde der Nacht (lauf.sh)"; print
   ( source $T/ci-runde.zsh && { [[ -n $TROCKEN ]] && CI_TROCKEN=1; ci_nacht_abschluss $start $(( start + 9 * 3600 )) } ) 2>/dev/null
   print; print "## Rote Nebenzweige (lauf.sh)"; print
-  z=$(for b in $(git -C $REPO for-each-ref --format='%(refname:short)' 'refs/heads/pruef/rot-*' 2>/dev/null); do
-        git -C $REPO merge-base --is-ancestor $b origin/main 2>/dev/null || print "- $b (Untersuchung in Schritt 2 der Schleife)"; done)
+  z=$(for b in $(git -C $REPO for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/pruef/rot-*' 2>/dev/null); do
+        git -C $REPO merge-base --is-ancestor origin/$b origin/main 2>/dev/null || print "- $b (Untersuchung in Schritt 2 der Schleife)"; done)
   print -r -- ${z:-- keine offenen}
   if [[ -z $TROCKEN ]]; then
     [[ -r $T/sk-paare.zsh ]] && ( source $T/sk-paare.zsh && sk_kopien_melden $T $SK_DIR ) >/dev/null 2>&1

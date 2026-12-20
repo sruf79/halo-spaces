@@ -8,7 +8,8 @@
      NICHT geladen. Einschalten nur mit Klasse-C-Satz des Maintainers (Wechsel Stufe 1 bzw. 2, Bauplan Abschnitt 5):
      lauf.sh, lauf.conf, gruppe-nach-main.zsh und lauf-hilfen.zsh nach ~/.config/halo-spaces kopieren (tests/sk-paare.zsh),
      Klon ~/halo-lauf/repo anlegen, plist nach ~/Library/LaunchAgents, launchctl bootstrap. Stufe 1 (nur Tag): Hour 6,
-     Minute 30 und NUR_TAG=ja in ~/.config/halo-spaces/lauf.conf; Stufe 2: wie hier (01:30), NUR_TAG=nein. -->
+     Minute 30 und NUR_TAG=ja in ~/.config/halo-spaces/lauf-lokal.conf (überschreibt die Kopierliste nie); Stufe 2: wie
+     hier (01:30), NUR_TAG=ja dort entfernen. -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>at.halo-spaces.lauf</string>

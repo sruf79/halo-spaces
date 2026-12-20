@@ -247,7 +247,7 @@ for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="$
   ${HALO_BNR_ZWEIFEL:-$HOME/halo-aufgaben/board-nach-release-zweifel.md} 2>/dev/null)"}; do
   INFO+=("Abnahme überfällig: $(kurz ${z%%$'\t'*} 60), seit ${z##*$'\t'}")
 done
-# Abnahme-Urteil „rest“ (tests/abnahme-nach-release.zsh, Maintainer „alles ja“ 2.12.2026, Punkt 4 des designers):
+# Abnahme-Urteil „rest“ (Abnahme je Lauf, tests/abnahme-je-lauf.zsh; Maintainer „alles ja“ 2.12.2026, Punkt 4 des designers):
 # halb fertige Design-Einträge als „teilweise fertig, Rest: …“, nicht als Fehler und ohne [handeln]; Zeilen
 # „- <Datum> <Zeit> | v<Version> | <id> | <Titel> | <Rest>“ aus ~/halo-aufgaben/abnahme-rest.md seit dem letzten Brief
 for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
@@ -271,7 +271,7 @@ done
 # kennung_titel "<Kennung>\t<Titel>\t<Frage>" → „[PVTI_… ]<Titel>: <Frage>“: die Board-Kennung bleibt für die Prüfung
 # „schon entschieden“ (Abschnitt 8a) in der Zeile, einfach() nimmt sie im Brief wieder heraus; Issues (#n) ohne Kennung
 kennung_titel() { local k=${1%%$'\t'*} r=${1#*$'\t'}; print -r -- "${${(M)k:#PVTI_*}:+$k }$(kurz ${r%%$'\t'*} 60): $(kurz ${r#*$'\t'} 160)" }
-# Automatische Abnahme nach dem Release (tests/abnahme-nach-release.zsh, Maintainer 20.11.2026): Geschmacksfragen ohne
+# Automatische Abnahme nach dem Release (seit 20.12.2026 tests/abnahme-je-lauf.zsh, gleiche Datei): Geschmacksfragen ohne
 # Regelgrundlage, Zeilen „- <Datum> <Zeit> | v<Version> | <id> | <Titel> | <Frage>“ seit dem letzten Brief; der Eintrag
 # bleibt offen, bis der Maintainer entscheidet. „Abnahme überfällig“ oben bleibt der Rückfall, falls die Abnahme nicht lief.
 for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \

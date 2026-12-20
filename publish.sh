@@ -235,7 +235,7 @@ BNR=$(HALO_REPO="$ROOT" zsh "$ROOT/tests/board-nach-release.zsh" "$VERSION" 2>&1
 echo "$BNR"
 STATUS+=("$(echo "${BNR:-Board nach Release: keine Ausgabe}" | tail -1 | sed 's/FEHLER/Fehler/g')")
 
-# Die automatische Abnahme nach dem Release (tests/abnahme-nach-release.zsh, Maintainer 20.11.2026) startet hier nicht
+# Die automatische Abnahme nach dem Release (früher tests/abnahme-nach-release.zsh, gelöscht 20.12.2026) startet hier nicht
 # mehr: Maintainer 20.12.2026 „Abnahme designer unabhängig vom Release“ (ja), die Läufe rufen tests/abnahme-je-lauf.zsh.
 
 # Aufräumen nach dem Release (Maintainer 21.11.2026: „wir brauchen einen automatismus der nach jedem release erneut mit

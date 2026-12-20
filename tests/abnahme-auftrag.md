@@ -1,4 +1,4 @@
-Auftrag „Abnahme“ für halo.spaces auf neon (gestartet von tests/abnahme-nach-release.zsh nach jedem Release, im
+Auftrag „Abnahme“ für halo.spaces auf neon (gestartet von tests/abnahme-je-lauf.zsh aus den Läufen, im
 Hintergrund). Niemand sieht zu. Anlass, Maintainer 20.11.2026: „Nein wir brauchen hier eine automatische abnahme nach
 jedem release. Kümmer dich darum und beauftrage alle tasks auf der liste zu prüfen und abzunehmen was offen ist“.
 Ab Bau Teil 5 ersetzt die Abnahme je Runde (Design-Einträge „Wartet auf Prüfung“, deren Commit grün auf main ist;

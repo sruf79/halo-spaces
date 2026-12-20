@@ -13,7 +13,7 @@
 # Notiz „abgenommen“, „Abnahme: Mangel“ oder „Abnahme: Rest“; alle Hashes der „committet“-Absätze liegen auf origin/main
 # (Vorfahr oder derselbe Patch), mindestens einer, und sind „grün“ (Lücke 6: der Commit liegt auf main und ein voller
 # CI-Lauf von test.yml eines Standes, der ihn enthält, war grün; ein Release-Tag, der ihn enthält, zählt ebenso).
-# Schon an den Maintainer gegebene Fragen nicht nochmals (~/halo-nacht/abnahme-gefragt.txt, wie abnahme-nach-release.zsh).
+# Schon an den Maintainer gegebene Fragen nicht nochmals (~/halo-nacht/abnahme-gefragt.txt).
 # Nur bei Treffern, freiem Mac (tests/mac-frei.zsh) und frei > 0 startet ein Opus-Unteragent für alle Treffer zusammen
 # (Abnahme des designers immer Opus, W4), höchstens ABJ_DAUER Minuten (Standard 60, Bauplan 24 h „Abnahme hängt“), in
 # einer Arbeitskopie am Stand origin/main. Nicht frei: Ausgabe „verschoben“, Exitcode 0, der nächste Lauf versucht es.

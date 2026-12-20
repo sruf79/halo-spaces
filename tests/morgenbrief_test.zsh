@@ -141,11 +141,11 @@ pruefe "Board nach Release: nur neue Zweifelsfälle gezählt" 'grep -q "Board na
 print -l -- "- 2026-11-15 21:10 | v3.27.1 | PVTI_neu | Neu | Status Todo trotz Commit im Release" "- 2026-11-15 21:20 | v3.27.1 | PVTI_a | Optik: Seitenleiste mit sehr langem Titel | Abnahme überfällig, seit 2026-11-05" > $T/zweifel.md
 HALO_BNR_ZWEIFEL=$T/zweifel.md lauf $MO $T/z.md >/dev/null
 pruefe "Abnahme überfällig: eigener Satz, nicht in der Zweifel-Zahl" 'grep -q "Board nach Release: 1 Einträge nicht automatisch geschlossen" $T/z.md && grep -q "Abnahme überfällig: Optik: Seitenleiste mit sehr langem Titel, seit 2026-11-05" $T/z.md'
-# Automatische Abnahme (tests/abnahme-nach-release.zsh): Geschmacksfragen seit dem letzten Brief als [handeln], ältere nicht
+# Automatische Abnahme (tests/abnahme-je-lauf.zsh): Geschmacksfragen seit dem letzten Brief als [handeln], ältere nicht
 print -l -- "- 2026-11-10 14:05 | v3.26.0 | PVTI_alt | Optik: alt | Alte Frage?" "- 2026-11-15 21:30 | v3.27.1 | PVTI_f | Optik: Ungelesen-Zahl | Soll das Grau so blass bleiben wie in der Vorlage?" > $T/fragen.md
 HALO_ABN_FRAGEN=$T/fragen.md lauf $MO $T/f.md >/dev/null
 pruefe "Abnahme: Frage an den Maintainer im Brief, ältere nicht" 'grep -q "Abnahme, deine Entscheidung: Optik: Ungelesen-Zahl: Soll das Grau so blass bleiben" $T/f.md && ! grep -q "Alte Frage" $T/f.md'
-# Abnahme-Urteil „rest“ (tests/abnahme-nach-release.zsh, 2.12.2026): „teilweise fertig, Rest: …“ als Info, kein Fehler,
+# Abnahme-Urteil „rest“ (tests/abnahme-je-lauf.zsh, 2.12.2026): „teilweise fertig, Rest: …“ als Info, kein Fehler,
 # kein [handeln]; ältere Zeilen nicht
 print -l -- "- 2026-11-10 14:05 | v3.26.0 | PVTI_ra | Optik: alt | Alter Rest" "- 2026-11-15 21:35 | v3.27.1 | PVTI_rn | Optik: Leiste | Store-Text, kein Design (comms)" > $T/rest.md
 HALO_ABN_REST=$T/rest.md lauf $MO $T/r.md >/dev/null

@@ -37660,7 +37660,9 @@ Neu
             return { eq: e, pin: R(pin), bar: R(bar), tile: tile(), mb: R(tbm), row: R(d.getElementById("unifiedToolbarContainer")),
                      autohide: tbm.getAttribute("autohide"), inactive: tbm.getAttribute("inactive"), store: store(), farbe: getComputedStyle(btn).color,
                      radius: getComputedStyle(btn).borderTopLeftRadius, hit: !!hit && !!hit.closest?.("#button-appmenu"), pop: pop?.state || "closed",
-                     tip: btn.getAttribute("tooltiptext"), z: getComputedStyle(btn).zIndex }; };
+                     tip: btn.getAttribute("tooltiptext"), z: getComputedStyle(btn).zIndex,
+                     maske: (getComputedStyle(btn.querySelector(".toolbarbutton-icon")).maskImage || "").includes("14.5") ? "auf" : "ab",
+                     bg: getComputedStyle(btn).backgroundColor }; };
           const bild = async name => { if (!SHOT) return; const out = w.__haloEqBilder = w.__haloEqBilder || {};
             for (const [k, r] of [["ecke", new w.DOMRect(0, 0, 420, 220)], ["fenster", new w.DOMRect(0, 0, w.innerWidth, w.innerHeight)]]) {
               const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(r, 1, "white");
@@ -37776,13 +37778,17 @@ Neu
             bad.append("Klick blendet die Menüleiste nicht dauerhaft ein (oder öffnet ein Menü)")
         if v.get("eq") and a.get("eq") and abs(a["eq"]["cy"] - v["eq"]["cy"] - mbh) > 0.5:
             bad.append("≡ rückt nicht um die Höhe der Menüleiste")
-        if not (same_color(a.get("farbe", ""), st.get("accent", "")) and same_color(v.get("farbe", ""), st.get("text", ""))):
-            bad.append("≡ eingeschaltet nicht in der Systemfarbe bzw. ausgeschaltet nicht in Textfarbe")
-        if not ((n.get("mb") or {}).get("h", 0) == mbh and n.get("eq") == a.get("eq") and same_color(n.get("farbe", ""), st.get("accent", ""))):
+        if not (same_color(a.get("farbe", ""), st.get("text", "")) and same_color(v.get("farbe", ""), st.get("text", ""))):
+            bad.append("Menüknopf eingeschaltet oder ausgeschaltet nicht in Textfarbe (kein Blau)")
+        if not ((n.get("mb") or {}).get("h", 0) == mbh and n.get("eq") == a.get("eq") and same_color(n.get("farbe", ""), st.get("text", ""))):
             bad.append("Zustand nach Neustart (inactive ohne autohide): Menüleiste bzw. ≡ nicht wie eingeschaltet")
         if not (z.get("autohide") is not None and z.get("store") == "" and z.get("eq") == v.get("eq") and z.get("row") == v.get("row")
                 and z.get("tile") == v.get("tile") and z.get("pop") == "closed"):
             bad.append("zweiter Klick: nicht wie vorher")
+        if not (v.get("maske") == "ab" and a.get("maske") == "auf" and n.get("maske") == "auf" and z.get("maske") == "ab"):
+            bad.append(f"Menüknopf: Chevron nicht ⌄ aus und ^ an ({v.get('maske')}, {a.get('maske')}, {n.get('maske')}, {z.get('maske')})")
+        if v.get("bg") != a.get("bg"):
+            bad.append("Menüknopf: Kapsel eingeschaltet anders als ausgeschaltet")
         if z.get("tip") == a.get("tip"):
             bad.append("Hinweistext wechselt nicht")
         an_ = out.get("anim") or {}

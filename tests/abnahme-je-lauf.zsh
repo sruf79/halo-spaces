@@ -1,0 +1,275 @@
+#!/bin/zsh
+# Abnahme der Design-Einträge je Lauf, unabhängig vom Release (Auswahlregel Teil 5; neue Fassung Punkt 11, Maintainer
+# 20.12.2026 „ja“: „Jede Tagesroutine-Runde und jeder Nachtlauf nimmt zuerst Design-Einträge ‚Wartet auf Prüfung‘ ab, deren
+# Commit grün auf main ist (designer-Unteragent, tests/abnahme-auftrag.md); abgelehnt → In Bearbeitung + Fehlversuch.
+# abnahme-nach-release.zsh (Aufruf aus publish.sh) … entfallen“; ersetzt „Abnahme nach jedem Release“ vom 20.11.2026, W12;
+# Lücken 6 und 8 „ja“). Gerufen von den alten Läufen und der 24-Stunden-Schleife gleich, vor der Auswahl einer Gruppe.
+#
+#   tests/abnahme-je-lauf.zsh [--probe] [--frei <Punkte>]
+#     --probe   Kandidaten ohne Claude zeigen (liest Board, git, gh), schreibt nichts
+#     --frei    freies Kontingent des Aufrufers (Soll am Fensterende − Verbrauch); ≤ 0 → keine Abnahme (Lücke 8)
+#
+# Kandidaten (ein Skriptschritt ohne Claude, Lücke 8): Status „Wartet auf Prüfung“, ein Absatz „zur Abnahme“ ohne spätere
+# Notiz „abgenommen“, „Abnahme: Mangel“ oder „Abnahme: Rest“; alle Hashes der „committet“-Absätze liegen auf origin/main
+# (Vorfahr oder derselbe Patch), mindestens einer, und sind „grün“ (Lücke 6: der Commit liegt auf main und ein voller
+# CI-Lauf von test.yml eines Standes, der ihn enthält, war grün; ein Release-Tag, der ihn enthält, zählt ebenso).
+# Schon an den Maintainer gegebene Fragen nicht nochmals (~/halo-nacht/abnahme-gefragt.txt, wie abnahme-nach-release.zsh).
+# Nur bei Treffern, freiem Mac (tests/mac-frei.zsh) und frei > 0 startet ein Opus-Unteragent für alle Treffer zusammen
+# (Abnahme des designers immer Opus, W4), höchstens ABJ_DAUER Minuten (Standard 60, Bauplan 24 h „Abnahme hängt“), in
+# einer Arbeitskopie am Stand origin/main. Nicht frei: Ausgabe „verschoben“, Exitcode 0, der nächste Lauf versucht es.
+# Ergebnis (Zeilen „<art>\t<id>\t<Text>“ wie in tests/abnahme-auftrag.md), das Skript schreibt ins Board:
+#   abgenommen  → Notiz „abgenommen <Datum> (Abnahme je Lauf, main <Hash>): …“; Status bleibt „Wartet auf Prüfung“,
+#                 Done setzt board-nach-release.zsh mit dem nächsten Release (Lücke 6)
+#   mangel      → Notiz „Abnahme: Mangel – …“, dann Fehlversuch (tests/fehlversuch.zsh: In Progress, beim zweiten Fehlgeschlagen)
+#   rest        → Notiz „Abnahme: Rest offen – …“, Zeile in ~/halo-aufgaben/abnahme-rest.md (Morgenbrief), Status In Progress
+#                 (der Rest ist der nächste Schritt; kein Fehlversuch, der geprüfte Teil hielt)
+#   maintainer  → Zeile in ~/halo-aufgaben/abnahme-maintainer.md (Morgenbrief, [handeln]), Status „Wartet auf OK“ (NF 10)
+#   ausgelassen → nichts (nächster Lauf versucht es erneut)
+# Nie Done, nie Code, nie Push. Board nicht lesbar: nichts tun, Exitcode 1. Ein Lauf zur Zeit (~/halo-nacht/abnahme-lauf.lock.d).
+# Protokoll ~/halo-nacht/abnahme-je-lauf.log, Bericht ~/halo-berichte/<datum>-abnahme-lauf.md.
+# Zum Proben: HALO_REPO, HALO_ABJ_BOARD (statt „zsh tests/board.sh“), HALO_ABJ_FV (statt „zsh tests/fehlversuch.zsh“),
+# HALO_ABJ_CLAUDE (statt „claude“), HALO_ABJ_NACHT, HALO_ABJ_BERICHTE, HALO_ABJ_FRAGEN, HALO_ABJ_REST, HALO_ABJ_WT,
+# HALO_ABJ_GRUEN (grüne main-Stände, durch Leerzeichen getrennt, statt gh), HALO_ABJ_MAC (frei | <Grund>),
+# HALO_ABJ_KONTINGENT (Zeile wie kontingent.sh).
+emulate -L zsh
+setopt pipe_fail extendedglob
+HIER=${0:A:h} NAME=${0:t}
+REPO=${HALO_REPO:-${HIER:h}}
+BOARD_CMD=(${=${HALO_ABJ_BOARD:-zsh $HIER/board.sh}})
+FV_CMD=(${=${HALO_ABJ_FV:-zsh $HIER/fehlversuch.zsh}})
+CLAUDE_CMD=(${=${HALO_ABJ_CLAUDE:-claude}})
+NACHT=${HALO_ABJ_NACHT:-$HOME/halo-nacht}
+BERICHTE=${HALO_ABJ_BERICHTE:-$HOME/halo-berichte}
+FRAGEN=${HALO_ABJ_FRAGEN:-$HOME/halo-aufgaben/abnahme-maintainer.md}
+REST=${HALO_ABJ_REST:-$HOME/halo-aufgaben/abnahme-rest.md}
+GEFRAGT=$NACHT/abnahme-gefragt.txt
+GEDAECHTNIS=$NACHT/abnahme-gedaechtnis.md
+WT_BASIS=${HALO_ABJ_WT:-$HOME/halo-abnahme}
+LOG=$NACHT/abnahme-je-lauf.log
+mkdir -p $NACHT 2>/dev/null || LOG=/dev/null
+source $HIER/lauf-hilfen.zsh   # log
+GH=sruf79/halo-spaces
+ABJ_DAUER=${ABJ_DAUER:-60}   # Minuten
+KONF=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}
+FUENF_MAX=$(sed -n 's/^FUENF_STUNDEN_MAX=\([0-9]*\).*/\1/p' $KONF 2>/dev/null | head -1); FUENF_MAX=${FUENF_MAX:-80}
+
+PROBE= FREI=
+while [[ $1 == --* ]]; do
+  case $1 in
+    --probe) PROBE=1; shift ;;
+    --frei) FREI=$2; shift 2 ;;
+    *) print -u2 "Aufruf: $NAME [--probe] [--frei <Punkte>]"; exit 2 ;;
+  esac
+done
+[[ -z $FREI || $FREI == (-|)<->(.<->|) ]] || { print -u2 "Aufruf: $NAME [--probe] [--frei <Punkte>] (Punkte als Zahl)"; exit 2 }
+ende() { print -r -- "Abnahme je Lauf: $1"; log "$1"; exit ${2:-0} }
+cd $REPO || ende "kein Checkout unter $REPO, nichts getan" 1
+
+T=$(mktemp -d) || ende "kein Zwischenordner, nichts getan" 1
+WT= WACHE= SPERRE=
+aufraeumen() {
+  [[ -n $WACHE ]] && { pkill -P $WACHE sleep 2>/dev/null; kill $WACHE 2>/dev/null }
+  [[ -n $WT && -d $WT ]] && { git -C $REPO worktree remove --force $WT 2>/dev/null; git -C $REPO worktree prune 2>/dev/null }
+  rm -rf $T
+  [[ -n $SPERRE ]] && rm -rf $SPERRE
+}
+trap aufraeumen EXIT
+trap 'exit 1' INT TERM
+
+git fetch -q --tags origin main 2>/dev/null || true
+MAIN=$(git rev-parse -q --verify origin/main 2>/dev/null) || MAIN=$(git rev-parse HEAD) || ende "Stand von main nicht lesbar" 1
+# grüne Stände: volle CI auf main (Push oder von Hand gestartet, Ergebnis success), dazu das neueste Release-Tag
+GRUEN=${HALO_ABJ_GRUEN-$(gh run list -R $GH -w test.yml -b main -L 30 --json headSha,conclusion,event \
+  --jq '.[] | select(.conclusion == "success" and (.event == "push" or .event == "workflow_dispatch")) | .headSha' 2>/dev/null | sort -u | tr '\n' ' ')}
+TAG=$(git tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -1)
+[[ -n $TAG ]] && GRUEN+=" $(git rev-parse -q --verify "$TAG^{commit}" 2>/dev/null)"
+
+# Kandidaten: <id> \t <Titel> \t <Hashes> \t <Schlüssel der Notiz>
+kandidaten() {   # <Ausgabe>
+  "${BOARD_CMD[@]}" export > $T/board.json 2>$T/board.err || ende "Board nicht lesbar ($(head -c 200 $T/board.err | tr '\n' ' ')), nichts getan" 1
+  jq -e '.items | type == "array"' $T/board.json >/dev/null 2>&1 || ende "Board nicht lesbar (Export ohne items), nichts getan" 1
+  python3 -I - $T/board.json $MAIN $GEFRAGT "$GRUEN" > $1 <<'PY' || ende "Auswertung gescheitert, nichts getan" 1
+import hashlib, json, re, subprocess, sys
+board, main, gefragt_f, gruen = sys.argv[1:5]
+gruen = [g for g in gruen.split() if g]
+items = json.load(open(board, encoding="utf-8"))["items"]
+try: gefragt = set(open(gefragt_f, encoding="utf-8").read().split("\n"))
+except OSError: gefragt = set()
+def git(*a, eingabe=None):
+    r = subprocess.run(["git", *a], capture_output=True, text=True, input=eingabe)
+    return r.returncode, r.stdout.strip()
+def anc(a, b): return git("merge-base", "--is-ancestor", a, b)[0] == 0
+pcache = {}
+def patch_ids(bis):   # Patches der letzten 500 Commits bis <bis> (gleicher Patch nach Rebase oder Cherry-Pick)
+    if bis not in pcache:
+        out = git("log", "-p", "--no-merges", "-500", bis)[1]
+        pcache[bis] = {z.split()[0]: None for z in git("patch-id", "--stable", eingabe=out + "\n")[1].splitlines() if z.strip()}
+    return pcache[bis]
+def gleicher_patch_in(sha, bis):
+    p = git("patch-id", "--stable", eingabe=git("show", sha)[1] + "\n")[1].split()
+    return bool(p) and p[0] in patch_ids(bis)
+cache = {}
+def lage(tok):   # "gruen" | "main" (auf main, nicht grün) | "fremd" (Commit, nicht auf main) | None (kein Commit)
+    if tok in cache: return cache[tok]
+    rc, sha = git("rev-parse", "-q", "--verify", tok + "^{commit}")
+    erg = None
+    if rc == 0 and sha:
+        if anc(sha, main) or gleicher_patch_in(sha, main):
+            erg = "gruen" if any(anc(sha, g) or gleicher_patch_in(sha, g) for g in gruen) else "main"
+        else: erg = "fremd"
+    cache[tok] = erg
+    return erg
+ABN = re.compile(r"zur\s+Abnahme", re.I)
+ZU = re.compile(r"abgenommen|Abnahme:\s*(?:Mangel|Rest)", re.I)
+HEX = re.compile(r"(?<![0-9A-Za-z#])[0-9a-f]{7,40}(?![0-9A-Za-z])")
+PUSH = re.compile(r"\bgepusht(?:\s+(?:bis|als|mit|auf))?\s*\(?\s*([0-9a-f]{7,40})(?![0-9A-Za-z])", re.I)
+PICK = re.compile(r"\bcherry[- ]pick(?:ed)?(?:\s+(?:von|from|aus))?\s*\(?\s*([0-9a-f]{7,40})(?![0-9A-Za-z])", re.I)
+for it in items:
+    if (it.get("status") or "") != "Wartet auf Prüfung": continue
+    iid, titel, body = it.get("id", ""), it.get("title") or "", it.get("body") or ""
+    abs_ = re.split(r"\n\s*\n", body)
+    za = [i for i, a in enumerate(abs_) if ABN.search(a)]
+    if not za or any(ZU.search(a) for a in abs_[za[-1] + 1:]): continue
+    hashes, nicht = [], False
+    for a in abs_:
+        if not re.search(r"committet", a, re.I): continue
+        weg = {m.start(1) for m in PUSH.finditer(a)} | {m.start(1) for m in PICK.finditer(a)}
+        for m in HEX.finditer(a):
+            if m.start() in weg or m.group(0).isdigit(): continue
+            r = lage(m.group(0))
+            if r is None: continue
+            if r == "gruen": hashes.append(m.group(0))
+            else: nicht = True
+    if nicht or not hashes: continue
+    schl = hashlib.sha1(abs_[za[-1]].encode("utf-8")).hexdigest()[:12]
+    if "%s %s" % (iid, schl) in gefragt: continue
+    print("\t".join(x.replace("\t", " ").replace("\n", " ") for x in (iid, titel, ",".join(dict.fromkeys(hashes)), schl)))
+PY
+}
+kandidaten $T/kand
+typeset -i N=$(grep -c . $T/kand)
+(( N )) || ende "keine Design-Einträge zur Abnahme (Wartet auf Prüfung, grün auf main)"
+if [[ -n $PROBE ]]; then
+  while IFS=$'\t' read -r id titel hashes schl; do print -r -- "würde prüfen: $id $titel ($hashes)"; done < $T/kand
+  ende "Probe, $N Einträge würden geprüft"
+fi
+
+# --- Bedingungen: frei > 0, Kontingent, Mac frei (sonst verschoben, nächster Lauf) ---
+if [[ -n $FREI ]] && python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) <= 0 else 1)' $FREI; then
+  ende "verschoben: freies Kontingent $FREI ≤ 0 (Lücke 8), $N Einträge warten"
+fi
+z=${HALO_ABJ_KONTINGENT:-$(zsh $HIER/kontingent.sh 2>/dev/null)}
+if [[ $z == Woche* ]]; then
+  w=${${z#Woche }%% *} h=${${z#*5 Stunden }%% *}
+  [[ $w == <-> ]] && (( w >= ${VOLLDAMPF_WOCHE_ENDE:-98} )) && ende "verschoben: Woche $w % (Wochenlimit), $N Einträge warten"
+  [[ $h == <-> ]] && (( h >= FUENF_MAX )) && ende "verschoben: 5-Stunden-Fenster $h % (ab $FUENF_MAX % nichts Neues), $N Einträge warten"
+fi
+mac=${HALO_ABJ_MAC:-$(zsh $HIER/mac-frei.zsh 2>/dev/null)}
+[[ $mac == frei ]] || ende "verschoben: Mac ${mac:-nicht prüfbar}, $N Einträge warten"
+SPERRE=$NACHT/abnahme-lauf.lock.d
+if ! mkdir $SPERRE 2>/dev/null; then
+  p=$(<$SPERRE/pid 2>/dev/null)
+  if [[ -n $p ]] && kill -0 $p 2>/dev/null; then SPERRE=; ende "läuft schon (PID $p), dieser Lauf entfällt"; fi
+  rm -rf $SPERRE; mkdir $SPERRE 2>/dev/null || { SPERRE=; ende "Sperre nicht anlegbar, nichts getan" 1 }
+fi
+print $$ > $SPERRE/pid
+log "$N Einträge zur Abnahme: $(cut -f1 $T/kand | tr '\n' ' ')"
+
+# --- Arbeitskopie am Stand main, Claude ---
+mkdir -p $WT_BASIS
+WT=$WT_BASIS/lauf-$$
+git -C $REPO worktree add -q --detach $WT $MAIN 2>$T/wt.err || { WT=; ende "Arbeitskopie nicht anlegbar ($(head -c 150 $T/wt.err | tr '\n' ' ')), nichts getan" 1 }
+HEUTE=$(TZ=Europe/Vienna date +%F)
+BERICHT=$BERICHTE/$HEUTE-abnahme-lauf.md
+ERGEBNIS=$T/ergebnis
+BILDER=$HOME/halo-aufgaben/abnahme/$HEUTE-lauf-$(date +%H%M)
+mkdir -p $BERICHTE ${FRAGEN:h} ${REST:h}
+{
+  print -r -- "# Abnahme je Lauf ($(TZ=Europe/Vienna date '+%d.%m.%Y %H:%M'))"
+  print
+  print -r -- "Gestartet von tests/abnahme-je-lauf.zsh${HALO_LAUF:+ (Lauf $HALO_LAUF)}, Modell opus, $N Einträge, Stand main ${MAIN[1,9]} (grün auf main)."
+  print
+} >> $BERICHT
+PROMPT="JETZT: Abnahme je Lauf, $(TZ=Europe/Vienna date '+%F %H:%M'). Anlass geändert (Maintainer 20.12.2026, ersetzt die
+Abnahme nach jedem Release): abgenommen wird, was grün auf main ist; wo der Auftrag unten „Release“ oder „Release-Stand“ sagt,
+gilt der Stand main unten, wo er „v<version>“ schreibt, schreibe „main ${MAIN[1,9]}“.
+Repo: $REPO. Arbeitskopie (Stand main ${MAIN[1,9]}, nur lesen und testen): $WT
+Release-CI: grün (volle CI auf main bzw. Release-Tag, der die Commits enthält)
+Testläufe: erlaubt nach zsh tests/mac-frei.zsh, Port 2860 (bei Belegung 2861–2864)
+Bilderordner: $BILDER
+Ergebnisdatei: $ERGEBNIS
+Bericht (anhängen): $BERICHT
+Gedächtnis: $GEDAECHTNIS
+Einträge (id, Titel, Commits):
+$(while IFS=$'\t' read -r id titel hashes schl; do print -r -- "- $id | $titel | $hashes"; done < $T/kand)
+
+$(<$HIER/abnahme-auftrag.md)"
+SID=$(uuidgen | tr A-Z a-z)
+log "Start Claude (opus), Sitzung $SID, Arbeitskopie $WT, höchstens $ABJ_DAUER Min."
+( typeset -i t=0; while (( t < ABJ_DAUER * 60 )); do sleep 30; t+=30; done; pkill -f -- "--session-id $SID" ) </dev/null >/dev/null 2>&1 &
+WACHE=$!
+( cd $WT && "${CLAUDE_CMD[@]}" -p --model opus --session-id $SID --permission-mode auto "$PROMPT" ) </dev/null > $T/claude.out 2>&1
+RC=$?
+pkill -P $WACHE sleep 2>/dev/null; kill $WACHE 2>/dev/null; WACHE=
+log "Claude beendet (Exitcode $RC): $(tail -c 300 $T/claude.out | tr '\n' ' ')"
+if [[ ! -s $ERGEBNIS ]]; then
+  print -l -- "## Ergebnis (Skript)" "" "Claude ohne Ergebnis (Exitcode $RC), nichts geschrieben; der nächste Lauf versucht es erneut." >> $BERICHT
+  ende "Claude ohne Ergebnis (Exitcode $RC), nichts geschrieben" 1
+fi
+
+# --- Ergebnis ins Board (Board neu lesen: nur Einträge, die noch Kandidat sind) ---
+kandidaten $T/kand2
+typeset -A OFFEN TITEL SCHL HAT_MANGEL ERLEDIGT
+while IFS=$'\t' read -r id titel hashes schl; do OFFEN[$id]=1 TITEL[$id]=$titel SCHL[$id]=$schl; done < $T/kand2
+typeset -i ABG=0 MAN=0 RST=0 FRA=0 AUSG=0 FEHL=0
+typeset -a ZEILEN
+schreibe() { "${BOARD_CMD[@]}" "$@" >/dev/null 2>&1 || { FEHL+=1; log "board.sh $1 $2 gescheitert"; return 1 } }
+saeubern() {   # <Text> <Höchstlänge>: einzeilig, ohne Markierungswörter
+  local s=${1//[$'\t\n\r']/ }
+  s=${s//(#i)zur Abnahme/zur Ab-nahme}
+  print -r -- ${s[1,$2]}
+}
+DATUM=$(TZ=Europe/Vienna date +%F) JETZT=$(TZ=Europe/Vienna date '+%F %H:%M') STAND="main ${MAIN[1,7]}"
+# Mangel geht vor Rest (designer 2.12.2026)
+while IFS=$'\t' read -r art id text; do [[ $art == mangel ]] && HAT_MANGEL[$id]=1; done < $ERGEBNIS
+while IFS=$'\t' read -r art id text; do
+  [[ -n $art ]] || continue
+  [[ $art == rest && -n $HAT_MANGEL[$id] ]] && continue
+  [[ -z $OFFEN[$id] ]] && { log "übergangen (nicht mehr Kandidat oder nicht verlangt): $art $id"; continue }
+  [[ -n $ERLEDIGT[$id] ]] && continue
+  ERLEDIGT[$id]=1
+  case $art in
+    abgenommen)
+      text=$(saeubern "$text" 400)
+      schreibe notiz $id "abgenommen $DATUM (Abnahme je Lauf, $STAND): $text" && { ABG+=1; ZEILEN+=("abgenommen: $TITEL[$id]") } ;;
+    mangel)
+      text=$(saeubern "${text//(#i)abgenommen/ab-genommen}" 400)
+      schreibe notiz $id "Abnahme: Mangel – $text (Abnahme je Lauf, $STAND, $DATUM)" \
+        && { "${FV_CMD[@]}" neu $id "Abnahme abgelehnt: ${text[1,200]}" abnahme >> $LOG 2>&1 || { FEHL+=1; log "Fehlversuch für $id nicht eingetragen" } } \
+        && { MAN+=1; ZEILEN+=("Mangel: $TITEL[$id] – $text") } ;;
+    rest)   # „<geprüfter Teil mit Messwerten>; Rest: <Rest mit Eigentümer>“
+      text=$(saeubern "${text//(#i)abgenommen/ab-genommen}" 500)
+      RREST=${text##*(#i)Rest[[:space:]]#:[[:space:]]#} RTEIL=${text%(#i)Rest[[:space:]]#:*}
+      [[ $RREST == $text ]] && RTEIL=
+      RTEIL=${${RTEIL%%[[:space:];,.–-]#}:-ohne Angabe}
+      schreibe notiz $id "Abnahme: Rest offen – $RREST (geprüft: $RTEIL; Abnahme je Lauf, $STAND, $DATUM)" && schreibe status $id arbeit \
+        && { print -r -- "- $JETZT | $STAND | $id | $TITEL[$id] | $RREST" >> $REST; RST+=1; ZEILEN+=("teilweise fertig: $TITEL[$id] – Rest: $RREST") } ;;
+    maintainer)
+      text=$(saeubern "$text" 300)
+      print -r -- "- $JETZT | $STAND | $id | $TITEL[$id] | $text" >> $FRAGEN
+      print -r -- "$id $SCHL[$id]" >> $GEFRAGT
+      schreibe status $id ok
+      FRA+=1; ZEILEN+=("an den Maintainer: $TITEL[$id] – $text") ;;
+    ausgelassen) AUSG+=1; ZEILEN+=("ausgelassen: $TITEL[$id] – $(saeubern "$text" 200)") ;;
+    *) ERLEDIGT[$id]=; log "unbekannte Ergebniszeile: $art $id" ;;
+  esac
+done < $ERGEBNIS
+SUMME="abgenommen $ABG, Mangel $MAN, Rest offen $RST, an den Maintainer $FRA, ausgelassen $AUSG, ohne Ergebnis $(( ${#OFFEN} - ${#${(@)ERLEDIGT:#}} ))"
+(( FEHL )) && SUMME+=", nicht geschrieben $FEHL"
+{
+  print -r -- "## Ergebnis (Skript)"
+  print
+  for z in "${ZEILEN[@]}"; do print -r -- "- $z"; done
+  print -r -- "- $SUMME"
+} >> $BERICHT
+ende "$SUMME" $(( FEHL ? 1 : 0 ))

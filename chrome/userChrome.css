@@ -2218,6 +2218,16 @@ body:has(> #accountCentral),
   margin-inline: var(--mt-mail-rand) !important;
 }
 
+/* Helle Mail im dunklen Fenster (Schalter im Mailkopf, Thunderbird zeigt die Mail
+   dann ohne Dunkelumfärbung): die weiße Fläche behält Lage und Breite, der Inhalt
+   bekommt innen --mt-mail-rand Abstand als weißer Rahmen (Rand liegt im Feld, die
+   Mail bleibt unverändert) */
+@media (prefers-color-scheme: dark) {
+  body:has(#disableDarkReader:checked) #messagepanebox #messagepane {
+    border: var(--mt-mail-rand) solid #FFFFFF !important;
+  }
+}
+
 #messageHeader {
   background: var(--mt-window) !important;
   border: none !important;

@@ -23329,13 +23329,21 @@ def run_checks(m, version, profile, results):
             out.again = await show(); // andere Auswahl und zurück: wieder dunkel
           }
           await api.setSetting("darkMessages", false); out.off = await show();
+          // Schalter im Mailkopf auf hell: weiße Fläche behält Lage, innen 16 px Rahmen; Schalter aus: kein Rahmen
+          if (out.dark) {
+            const md = a3.messageBrowser.contentDocument, cb = md.getElementById("disableDarkReader"), pn = md.getElementById("messagepane");
+            const rahmen = () => { const c = md.defaultView.getComputedStyle(pn); return [c.borderTopWidth, c.borderLeftWidth, c.borderBottomWidth, c.borderRightWidth, c.borderLeftColor].join(" "); };
+            const r0 = rahmen(); cb.checked = true; await ruhig(300); out.rahmenAn = rahmen(); cb.checked = false; await ruhig(300); out.rahmenAus = rahmen(); out.rahmenVor = r0;
+          }
           await api.setSetting("darkMessages", true); out.stored = Services.prefs.prefHasUserValue("mail.dark-reader.enabled");
           return out;""" % ADDON_ID)
         if not res.get("available"):
             return True, f"Thunderbird ohne eigene Umfärbung – Option entfällt {res}"
         ok = (res["option"] is True and res["off"] > 200 and not res["stored"] and (res["on"] < 80 if res["dark"] else res["on"] > 200)
               and (not res["dark"] or (res.get("lightItem") == [False, False, False] and (res.get("light") or 0) > 200
-                                       and res.get("lightChecked") and res.get("again", 999) < 80)))
+                                       and res.get("lightChecked") and res.get("again", 999) < 80
+                                       and res.get("rahmenAn") == "16px 16px 16px 16px rgb(255, 255, 255)"
+                                       and res.get("rahmenAus", "").startswith("0px 0px 0px 0px"))))
         return ok, f"{res}"
     check("Dunkelmodus: HTML-Mail mit hellem Hintergrund dunkel (Option „Dunkle Hintergründe für Nachrichten“), „Show with Light Background“ zeigt nur diese Nachricht hell, ausgeschaltet und hell bleibt sie hell", html_dark, results)
 

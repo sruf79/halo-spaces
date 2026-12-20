@@ -39642,6 +39642,44 @@ Neu
         return ok, f"{res}"
     check("Erweiterung: Aus- und Einschalten setzt Ordnernamen und Einfügungen zurück und hängt sie wieder an; Einfügungen einer älteren Fassung werden ersetzt (auch Today-Pane-Überschrift: eine Sonne)", restart_cycle, results)
 
+    def pref_search_no_duplicates():
+        # Suche der Einstellungen: jedes halo.spaces-Ergebnis genau einmal. Ursache der Mehrfachtreffer („follow“ dreimal
+        # „Follow-Up Suggestions“): nach einem Update ohne Neustart blieben die Trefferzeilen der älteren Fassung stehen
+        # und jeder neue Aufruf hängte einen weiteren Satz an. Nachgestellt: Kategorie als „ältere Fassung“ kennzeichnen,
+        # neuer Start des Enhancers (zweimal), dann mehrmals „follow“ tippen und löschen
+        res = m.js(PREFS_OPEN_JS + ENH_JS + r"""
+          const input = pd.getElementById("searchInput");
+          const owner = Cu.evalInSandbox("HOOK_OWNER", g);
+          const names = () => [...pd.querySelectorAll("#paneDeck > .mc-halo-found .mc-halo-found-name")].map(e => e.textContent);
+          const dups = list => list.filter((n, i) => list.indexOf(n) != i);
+          const out = { before: names().length, dupsBefore: dups(names()) };
+          for (let i = 0; i < 2; i++) {
+            pd.getElementById("mcCat-paneMcHalo").__mcOwner = {};
+            Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
+            await until(() => pd.getElementById("mcCat-paneMcHalo")?.__mcOwner === owner, 8000); await ruhig(500);
+          }
+          out.after = names().length; out.dupsAfter = dups(names());
+          const fire = q => { input.value = q; input.dispatchEvent(new pw.Event("command", { bubbles: true })); input.dispatchEvent(new pw.Event("input", { bubbles: true })); };
+          const shown = () => [...pd.querySelectorAll("#paneDeck > .mc-halo-found")].filter(e => !e.hidden && !e.classList.contains("visually-hidden")
+            && e.getBoundingClientRect().height > 0).map(e => e.querySelector(".mc-halo-found-name").textContent);
+          out.rounds = [];
+          for (const q of ["follow", "", "follow", "follow-up", "", "follow"]) {
+            fire(q);
+            if (q) {
+              const done = () => pd.getElementById("sorry-message-query")?.textContent == q;
+              if (!await until(done, 6000)) { fire(""); await ruhig(300); fire(q); }
+              await bis(done, "Suche nach " + q + " fertig", 10000);
+            }
+            await ruhig(900);
+            if (q) out.rounds.push(shown());
+          }
+          tm.closeTab(tm.currentTabInfo); await ruhig(400);
+          return out;""")
+        ok = (res.get("before", 0) > 0 and res["dupsBefore"] == [] and res["after"] == res["before"] and res["dupsAfter"] == []
+              and all(r.count("Follow-Up Suggestions") == 1 and len(r) == len(set(r)) for r in res["rounds"]))
+        return ok, f"{res}"
+    check("Einstellungen: Suche zeigt jedes halo.spaces-Ergebnis nur einmal, auch nach neuem Start der Erweiterung und mehrmaligem Tippen („follow“)", pref_search_no_duplicates, results)
+
     def send_progress():
         # kein Fortschrittsfenster beim Senden; Ausschalten stellt den vorherigen
         # Wert her (Standard bzw. vom Nutzer abgeschaltet), Einschalten setzt wieder aus

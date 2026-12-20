@@ -1004,8 +1004,10 @@ function hookPrefCategories(cw, restorers = null) {
     footerDone();
     return;
   }
-  // Reste einer älteren Fassung (Update ohne Neustart) entfernen
-  for (const old of doc.querySelectorAll(".mc-embed-cat, .mc-embed-pane, .mc-subcats")) {
+  // Reste einer älteren Fassung (Update ohne Neustart) entfernen – auch die Zeilen der Suchtreffer
+  // (.mc-halo-found): blieben sie stehen, hängte jeder Aufruf einen weiteren Satz an, und die Suche
+  // zeigte jedes Ergebnis mehrfach
+  for (const old of doc.querySelectorAll(".mc-embed-cat, .mc-embed-pane, .mc-subcats, .mc-halo-found")) {
     old.remove();
   }
   // Kontoeinstellungen und Add-ons laufen nicht innerhalb dieser Seite: Sie

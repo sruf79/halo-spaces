@@ -37,6 +37,7 @@ der Plan-Tabelle der Umbau-Woche (`~/halo-berichte/2026-11-25-plan-tabelle.md` A
 | 09:00–20:30 | Tagesroutine | je Runde verwaiste Test-Thunderbird beenden, dann `belegt_tag` (bis 60 Min.; in jeder 5-Min.-Warterunde mit Thunderbird mit Marionette bzw. belegtem Port als Grund erneut aufräumen); Ungespeichertes in `~/halo-spaces` hält nicht auf | `tests/tagesroutine.sh` (Umbau P2 K2, K3) |
 | 09:15–21:30 | Übernahme-Wächter | darf grüne Tagesarbeit nach `main` übernehmen (höchstens 3 je Tag insgesamt); letzte um 21:30, damit der Lauf vor 00:00 grün ist. Keine Pause mehr für ein Tag-Release (entfallen 16.12.2026) | Tempo-Regel 3 (ENTSCHEIDUNGEN.md 26.11.2026); Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4); Maintainer 16.12.2026 (Fable R2) |
 | Ende Nachtlauf bis 09:00, 09:15 bis 00:40 | Sparmodus-Arbeit (ohne Claude) | wenn der Mac mini frei ist; Nachtlauf, CI und Übernahme gehen vor | Abschnitt „Wochenbudget und Endspurt“; `mac_frei_bis` in `tests/lauf-hilfen.zsh` |
+| Di 06:00 (Wochenprüfung) bis 08:00, Bericht bis 09:30 | inspector (Wochenrunden-Prüfung, Fable) | startet nach Ende der Wochenprüfung, spätestens 08:00; prüft die Änderungen der letzten Woche gegen das ganze Regelwerk (Widersprüche, Streichbares, Lücken); Bericht `~/halo-berichte/<Datum>-inspector-wochenrunde.md`, je eine Zeile an Maintainer und director | Maintainer 20.12.2026, `ENTSCHEIDUNGEN.md`; Karte inspector |
 | 09:00, 14:00, 19:00 | comms (geplante Aufgabe `halo-github-kommunikation`) | GitHub-Antworten | `docs/testrechner.md`, `docs/github-komm.md` |
 | 09:15, 14:15, 19:15 | comms (`github-komm-waechter`) | Wächter, Zustellung | `tests/github-komm-waechter.sh` |
 | 20:30 | Tagesroutine | letzter Beginn eines neuen Eintrags | `tagesroutine.conf` `LETZTER_BEGINN`; `tests/tagesroutine.sh:78` |
@@ -86,6 +87,7 @@ Tagesroutine nach der Sollkurve: Abschnitt „Modellwahl nach Sollkurve“ unten
 | Nachtlauf | Opus; Fable nur nach „Rot bleibt rot“ | Standard | |
 | Tagesroutine | nach Sollkurve | Standard | Abschnitt „Modellwahl nach Sollkurve“ |
 | Wochenprüfung | Opus | Standard | `tests/wochenpruefung.sh` (Entscheidung vom 9.11.2026) |
+| Wochenrunden-Prüfung (inspector, Di) | Fable | Standard | Maintainer 20.12.2026; Start nach der Wochenprüfung, spätestens 08:00 |
 | Doku-Prüfung | Fable (Teil- und Vollprüfung) | Standard | `tests/wochenpruefung.sh` (Maintainer 9.12.2026) |
 | Abnahme und Aufräumen nach dem Release | Opus, nie darunter | Standard | |
 | Rundgang, Bilder-Eingang | Sonnet | low | gestaltet nicht; Umsetzung durch den designer |

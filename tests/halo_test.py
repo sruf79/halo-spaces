@@ -20355,10 +20355,46 @@ def run_checks(m, version, profile, results):
           const out = { menu, alarms: it ? it.getAlarms().map(a => a.offset?.icalString) : null };
           if (it) try { await testCalendar().deleteItem(it); } catch {}
           return out;''' % ADDON_ID)
+        # Häkchen beim gewählten Eintrag wie im Menü von Apple Kalender (Abnahme designer 19.12.): aufgeklappt mit
+        # „30 minutes before“ trägt genau diese Zeile ein sichtbares Häkchen vor dem Text, keine andere
+        open_js = r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          await toCalendar();
+          enh.openQuickCreate(w, "event");
+          const qp = await till(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, 4000);
+          if (!qp) return { open: false, visibility: d.visibilityState };
+          await ruhig(300);
+          const f = qp.__mc; if (!vis(f.alert)) { f.summary.click(); await ruhig(600); }
+          f.alert.value = "PT30M";
+          d.notifyUserGestureActivation(); try { f.alert.showPicker(); } catch {}
+          const sd = await till(() => d.getElementById("ContentSelectDropdown")?.menupopup, 4000);
+          if (sd && await isOpen(sd)) return { open: true };
+          const r = f.alert.getBoundingClientRect(); return { open: true, click: [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)] };""" % ADDON_ID
+        measure_js = r"""
+          const qp = d.getElementById("mcQuickPanel"), sd = d.getElementById("ContentSelectDropdown")?.menupopup;
+          try {
+            if (!sd || !await isOpen(sd)) return null;
+            await ruhig(300);
+            return [...sd.children].filter(x => x.localName == "menuitem" && vis(x)).map(x => {
+              const b = csOf(x, "::before"), lab = x.querySelector(".menu-text, label") || x, r = x.getBoundingClientRect(), lr = lab.getBoundingClientRect();
+              const shown = b.content != "none" && b.content != "normal" && b.content != '""' && b.display != "none" && b.visibility != "hidden";
+              return { label: x.label, selected: x.getAttribute("selected"), content: b.content, check: shown, w: parseFloat(b.width) || 0,
+                       color: b.color, inRow: shown ? Math.round(lr.left - r.left) : null };
+            });
+          } finally { if (sd) await shutPop(sd); await shutPop(qp); }"""
+        op = m.js(CAL_CHECK_JS + open_js)
+        if op.get("click"):
+            x, y = op["click"]
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+        rows = m.js(CAL_CHECK_JS + measure_js) if op.get("open") else None
+        res["rows"], res["open"] = rows, op
+        marked = [r["label"] for r in (rows or []) if r["check"]]
         ok = (res.get("menu") == ["", "PT0M", "PT5M", "PT10M", "PT15M", "PT30M", "PT1H", "PT2H", "P1D", "P2D", "—", "CUSTOM"]
-              and res.get("alarms") == ["-PT2H"])
+              and res.get("alarms") == ["-PT2H"]
+              and marked == ["30 minutes before"] and all(r["w"] > 0 for r in rows if r["check"]))
         return ok, f"{res}"
-    check("Schnellfenster: Erinnerungs-Menü None bis 2 days before, Trennlinie, Custom…; 2 hours before kommt an", quick_alert_menu, results)
+    check("Schnellfenster: Erinnerungs-Menü None bis 2 days before, Trennlinie, Custom…, Häkchen beim gewählten Eintrag; 2 hours before kommt an", quick_alert_menu, results)
 
     def quick_text_fields():
         # Schnellfenster: Datum und Uhrzeit wie im Termin-Dialog als Text zum Eintippen (keine Eingabefelder des Systems):
@@ -24079,6 +24115,67 @@ def run_checks(m, version, profile, results):
                          + ", ".join(f"{k}={res[k]}" for k in ("kante", "kanteT1", "kanteT2", "abKante", "abKanteT1", "abKanteT2", "heuteKante",
                                                                 "heuteKanteT1", "heuteKanteT2", "schmal", "schmalT1", "schmalT2", "innen", "ausLeiste")))
     check("Fenster: Kanten zwischen Bereichen mit leisem Schatten des höheren Bereichs (Seitenleiste, Mailliste auf Mail, Today-Pane und Kontaktliste auf Kontakt bis ganz oben durch die Toolbar-Zeile, Linie Mailliste/Mail und Kontaktliste/Kontakt oben wie unten, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
+
+    def side_edge_common():
+        # Gemeinsame Kantenprüfung (Board qy5Ts, Notiz designer 15.12.2026): die Kante zwischen Seitenleiste und Inhalt sieht in
+        # Kalender, Aufgaben, Chat und Einstellungen aus wie in Mail (Ordnerliste auf Mailliste, im selben Lauf gemessen, keine
+        # festen Zahlen): (1) Helligkeitsverlauf je Kanal auf einer Bildzeile von der Linie (1 Punkt vor der Kante) bis 12 px in
+        # den Inhalt je Punkt gleich der Mail ±2; (2) keine zusätzliche Haarlinie: kein Punkt dunkler als in der Mail (±2);
+        # (3) dunkel: die helle Kante 1 px wie in der Mail (Punkt der Linie heller als der Punkt danach, wie in der Mail).
+        # Nur eingeblendet; der schwebende Zustand ist hier nicht mit gemessen (Zeit der Nachtschicht), er hängt an
+        # „Fenster: Kanten zwischen Bereichen …“ und „Seitenleiste schwebend …“.
+        # (mit Schalter „Sidebar glow“ aus wie in area_edges: gemessen werden die neutralen Kanten)
+        m.js('Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false); return 1;')
+        try:
+            res = m.js(MAILLIST_JS + r"""
+              const out = { dunkel: w.matchMedia("(prefers-color-scheme: dark)").matches, zeilen: {} };
+              const zeile = async (x0, y, n) => {
+                const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x0, y, n, 1), 1, "white");
+                const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const p = cx.getImageData(0, 0, n, 1).data;
+                const v = []; for (let i = 0; i < n; i++) v.push([p[i * 4], p[i * 4 + 1], p[i * 4 + 2]]); return v; };
+              const off = el => { const r = el.getBoundingClientRect(); const fe = el.ownerDocument.defaultView.browsingContext.embedderElement;
+                const b = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 }; return { r: Math.round(b.left + r.right), b: Math.round(b.top + r.bottom) }; };
+              // Bildzeile von der Linie (ein Punkt vor der Kante) bis 12 px danach, 40 px über dem unteren Ende der Leiste
+              const messen = async (name, el) => { const o = off(el); out.zeilen[name] = await zeile(o.r - 1, o.b - 40, 14); };
+              await groesse(1500, 900, 800);
+              await showFolder(); await asCards(); await ruhig(800);
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); }
+              await messen("Mail", tm.currentAbout3Pane.document.getElementById("folderPane"));
+              await toCalendar(); w.switchToView("week"); await ruhig(800);
+              await messen("Kalender", d.getElementById("calSidebar"));
+              tm.openTab("tasks", {}); await bis(() => d.getElementById("mcTaskLists")?.getBoundingClientRect().width, "Aufgaben-Ansichten", 6000); await ruhig(1200);
+              await messen("Aufgaben", d.getElementById("calSidebar"));  // (die Seitenleiste der Aufgaben ist ebenfalls #calSidebar)
+              if (typeof w.showChatTab == "function") w.showChatTab(); else await w.toChat();
+              await bis(() => d.documentElement.getAttribute("mc-tab") == "chat" && d.getElementById("listPaneBox")?.getBoundingClientRect().width, "Chat", 6000); await ruhig(1200);
+              await messen("Chat", d.getElementById("listPaneBox"));
+              w.openPreferencesTab(); await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("pref-category-box")?.getBoundingClientRect().width, "Einstellungen", 6000); await ruhig(1200);
+              await messen("Einstellungen", tm.currentTabInfo.browser.contentDocument.getElementById("pref-category-box"));
+              while (tm.tabInfo.length > 1) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
+              await toMail();
+              return out;""")
+        finally:
+            m.js('Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"); return 1;')
+        modus = "dunkel" if res["dunkel"] else "hell"
+        ref = res["zeilen"]["Mail"]
+        bad = []
+        for sp, z in res["zeilen"].items():
+            if sp == "Mail":
+                continue
+            for i, (a, b) in enumerate(zip(z, ref)):
+                px = i - 1  # Bildpunkt relativ zur Kante (-1 = Linie)
+                if max(abs(a[k] - b[k]) for k in range(3)) > 2:
+                    bad.append(f"{sp} {modus} Punkt {px} px: {a} statt wie Mail {b}")
+                if i and min(a) < min(b) - 2 and sum(a) < sum(b) - 6:
+                    bad.append(f"{sp} {modus} Punkt {px} px: dunkler als Mail (zusätzliche Haarlinie) {a} gegen {b}")
+            if res["dunkel"]:
+                # helle Kante 1 px: der Punkt der Linie ist heller als der Punkt danach, wie in der Mail
+                if sum(ref[0]) > sum(ref[1]) and not sum(z[0]) > sum(z[1]):
+                    bad.append(f"{sp} {modus} Punkt -1 px: helle Kante fehlt {z[:3]} (Mail {ref[:3]})")
+        return not bad, f"{bad[:6]}; Mail {ref}"
+    check("Seitenleiste: Kante zu Inhalt in Kalender, Aufgaben, Chat und Einstellungen wie in Mail (Verlauf von der Linie bis 12 px "
+          "je Kanal ±2, keine zusätzliche Haarlinie, dunkel die helle Kante 1 px; eingeblendet)", side_edge_common, results)
 
     def float_rim_even():
         # Schwebende Seitenleiste (GitHub #84): der rechte Rand sieht neben der Toolbar-Zeile und der Statusleiste

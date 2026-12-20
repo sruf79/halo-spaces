@@ -19,7 +19,7 @@ Jede Stelle fragt selbst `volldampf_aktiv` (`tests/lauf-hilfen.zsh:261`), bei je
 
 | Bereich | Alltag | Volldampf | Fundstelle |
 |---|---|---|---|
-| Tagesroutine Beginn | Mo–Fr nach dem Nachtlauf, frühestens 06:30; Sa/So 09:00 | 08:45 (`START_VOLLDAMPF`) | `tests/tagesroutine.sh:209–211` |
+| Tagesroutine Beginn | jeden Tag nach dem Nachtlauf, frühestens 06:30 | 08:45 (`START_VOLLDAMPF`) | `tests/tagesroutine.sh:209–211` |
 | Tagesroutine letzter Beginn / Ende | 20:30 / 22:00 | 23:30 / 23:59 | `tagesroutine.conf:12–13`; `grenzen_setzen` `tests/tagesroutine.sh:111`; ENTSCHEIDUNGEN.md:755 |
 | Sollkurve, freies Kontingent | bremsen (≤ 0: nur Stufen 1–3) | ausgesetzt bis 98 %; Modell nach der Aufwandszeile | `tests/tagesroutine.sh:230–239` |
 | Fenster-Takt Tagesroutine | – | neue Einträge nur, solange das 5-Stunden-Fenster nicht über verstrichener Zeit + `FENSTER_RESERVE` (25) liegt; sonst ohne Claude warten, bis der Takt aufholt (höchstens volle Stunde); dieselbe Rechnung wie der Wächter (Maintainer 18.11.2026: „ich folge allen empfehlungen von dir.“) | `fenster_takt` in `tests/lauf-hilfen.zsh`; `ENTSCHEID_PY` in `tests/tagesroutine.sh`; `tests/tagesroutine_test.zsh` „Fenster-Takt …“ |

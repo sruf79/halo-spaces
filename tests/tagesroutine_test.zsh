@@ -162,10 +162,10 @@ pruefe "Plan abgearbeitet um 14:20: warten bis 15:00, dann neu planen" "$(lauf 2
 pruefe "Plan abgearbeitet um 20:10: Ende, kein neuer Plan" "$(lauf 2026-11-12T20:10:00+01:00 30)" \
   'Plan abgearbeitet: Ende \(nächste volle Stunde nach 20:30\), kein neuer Plan'
 # Wochenende ab 09:00 (Maintainer 13.11.2026: zuerst 12:00, dann „um 10::00“, zuletzt „Start am Wochenende um 09:00“)
-pruefe "Samstag 08:30: noch außerhalb des Zeitfensters, wartet ohne Claude bis 09:00 (16.11.2026)" "$(lauf 2026-11-14T08:30:00+01:00 30)" \
-  'heute ab 09:00: nein' 'Würde: +ohne Claude warten bis 09:00'
-pruefe "Sonntag 09:05: im Zeitfenster, Plan-Runde" "$(lauf 2026-11-15T09:05:00+01:00 30)" \
-  'heute ab 09:00: ja' 'Würde: +Plan-Runde'
+pruefe "Samstag 08:30: im Zeitfenster ab 06:30, Plan-Runde (Wochenende wie Werktag, 20.12.2026; vorher Warten bis 09:00)" "$(lauf 2026-11-14T08:30:00+01:00 30)" \
+  'heute ab 06:30: ja' 'Würde: +Plan-Runde'
+pruefe "Sonntag 09:05: im Zeitfenster ab 06:30, Plan-Runde" "$(lauf 2026-11-15T09:05:00+01:00 30)" \
+  'heute ab 06:30: ja' 'Würde: +Plan-Runde'
 pruefe "Montag 09:05: Werktag ab 06:30 (nach dem Nachtlauf, Lücke 9, 20.12.2026)" "$(lauf 2026-11-16T09:05:00+01:00 85)" 'heute ab 06:30: ja'
 # Volldampf (Maintainer 13.11.2026): Override für Sollkurve und Sparmodus; 5-Stunden-Fenster bremst weiter
 print -r -- "volldampf 2026-11-17T01:00+01:00 2026-11-24T01:00+01:00 Probe" > $T/vd.txt
@@ -290,15 +290,17 @@ rm -f $T/volldampf-beendet.txt
 pruefe "Trockenlauf beendet Volldampf nie (Woche 99 %, kein Marker)" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf $JD 99)" 'Volldampf aktiv'
 [[ -e $T/volldampf-beendet.txt ]] && { print "FEHLER Trockenlauf hat volldampf-beendet.txt geschrieben"; FEHLER=1 }
 # Beginn (Lücke 9, Maintainer 20.12.2026 „ja“): Mo–Fr ab 06:30, sobald der Nachtlauf fertig ist (Skript wartet auf lauf.lock);
-# Sa/So unverändert 09:00 (Doku- und Wochenprüfung), mit Volldampf ab 08:45 (Maintainer 16.11.2026); LaunchAgent Mo–Fr 06:30
+# auch Sa/So ab 06:30 (ohne Ausnahme fürs Wochenende, Maintainer 20.12.2026 über director), mit Volldampf ab 08:45; LaunchAgent Mo–So 06:30
 J845=2026-11-17T08:45:00+01:00
 pruefe "Dienstag 08:45 ohne Volldampf: im Zeitfenster ab 06:30, Plan-Runde" "$(lauf $J845 3)" \
   'heute ab 06:30: ja' 'Würde: +Plan-Runde'
 pruefe "Dienstag 06:30: Beginn (nach dem Nachtlauf)" "$(lauf 2026-11-17T06:30:00+01:00 3)" 'heute ab 06:30: ja'
-pruefe "Volldampf Samstag 08:45: auch am Wochenende ab 08:45" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf 2026-11-21T08:45:00+01:00 30)" \
-  'heute ab 08:45: ja'
-pruefe "Samstag 08:00 ohne Volldampf: wartet ohne Claude bis 09:00" "$(lauf 2026-11-21T08:00:00+01:00 30)" \
-  'heute ab 09:00: nein' 'Würde: +ohne Claude warten bis 09:00 \(Beginn ohne Volldampf\)'
+pruefe "Volldampf Samstag 08:45: im Zeitfenster (Beginn 06:30 liegt vor START_VOLLDAMPF 08:45)" "$(HALO_VOLLDAMPF_DATEI=$T/vd.txt lauf 2026-11-21T08:45:00+01:00 30)" \
+  'heute ab 06:30: ja'
+pruefe "Samstag 08:00 ohne Volldampf: im Zeitfenster ab 06:30 (kein Warten bis 09:00 mehr)" "$(lauf 2026-11-21T08:00:00+01:00 30)" \
+  'heute ab 06:30: ja'
+pruefe "Sonntag 06:00 ohne Volldampf: wartet ohne Claude bis 06:30" "$(lauf 2026-11-22T06:00:00+01:00 30)" \
+  'heute ab 06:30: nein' 'Würde: +ohne Claude warten bis 06:30'
 pruefe "Dienstag 05:00 ohne Volldampf: nichts tun (mehr als 60 Min. vor dem Beginn)" "$(lauf 2026-11-17T05:00:00+01:00 3)" \
   'Würde: +nichts tun \(außerhalb des Zeitfensters\)'
 pruefe "Dienstag 06:00 ohne Volldampf: wartet ohne Claude bis 06:30" "$(lauf 2026-11-17T06:00:00+01:00 3)" \
@@ -306,8 +308,9 @@ pruefe "Dienstag 06:00 ohne Volldampf: wartet ohne Claude bis 06:30" "$(lauf 202
 pruefe "Skript wartet bis zum Ende des Nachtlaufs (bis 09:05, ohne 30-Minuten-Grenze)" "$(grep -c 'NL_BIS=$(uhr 09:05)' $SKRIPT) $(grep -c 'for i in {1..30}' $SKRIPT)" '^1 0$'
 pruefe "Skript wartet vor dem Beginn auf WARTE_START, dann neu entscheiden" "$(grep -c 'E\[WARTE_START\]' $SKRIPT)" '^[3-9]'
 pruefe "Skript wartet auf das Ende des Nachtlaufs (lauf.lock) vor der ersten Runde" "$(grep -c 'lauf.lock.*kill -0' $SKRIPT)" '^[1-9]'
-pruefe "LaunchAgent: Mo–Fr 06:30, Sa/So 08:45" "$(grep -A2 'pruefe_agent "Tagesroutine"' $REPO/tests/mac-mini-setup.sh)" \
-  'for t in 1 2 3 4 5;.*<integer>6</integer>.*<integer>30</integer>.*for t in 6 0;.*<integer>8</integer>.*<integer>45</integer>'
+pruefe "LaunchAgent: Mo–So 06:30" "$(grep -A2 'pruefe_agent "Tagesroutine"' $REPO/tests/mac-mini-setup.sh)" \
+  'for t in 1 2 3 4 5 6 0;.*<integer>6</integer>.*<integer>30</integer>'
+pruefe "Gegenprobe: kein Wochenend-Start 08:45 mehr in der Vorlage" "$(grep -A2 'pruefe_agent "Tagesroutine"' $REPO/tests/mac-mini-setup.sh | grep -c '<integer>45</integer>')" '^0$'
 # Häufung (Maintainer 14.11.2026: „der automatismus soll natürlich bei der tagesroutine und auch bei der
 # nachtroutine automatisch eingesetzt werden“): jede Plan-Runde ruft tests/haeufung.py, Gruppen gehen in den Auftrag
 pruefe "Häufung: Trockenlauf nennt den Aufruf vor jeder Plan-Runde" "$(lauf 2026-11-15T09:05:00+01:00 30)" \

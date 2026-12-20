@@ -117,7 +117,7 @@ path=(~/.local/bin /opt/homebrew/bin /usr/local/bin /Library/Frameworks/Python.f
 # --- Schwellen: Standard, dann tagesroutine.conf ---
 typeset -A KONF
 KONF=(
-  WOCHENTAGE "1 2 3 4 5 6 7"  START 06:30  START_WOCHENENDE 09:00  NACHT_ENDE 07:30  START_VOLLDAMPF 08:45  LETZTER_BEGINN 20:30  ENDE 22:00  LETZTER_BEGINN_VOLLDAMPF 23:30  ENDE_VOLLDAMPF 23:59
+  WOCHENTAGE "1 2 3 4 5 6 7"  START 06:30  START_WOCHENENDE 06:30  NACHT_ENDE 07:30  START_VOLLDAMPF 08:45  LETZTER_BEGINN 20:30  ENDE 22:00  LETZTER_BEGINN_VOLLDAMPF 23:30  ENDE_VOLLDAMPF 23:59
   RESET_WOCHENTAG 2  RESET_ZEIT 00:00
   SPAR_URSACHE_MIN 20
   FUENF_STUNDEN_MAX 80  PAUSE_OHNE_ENDE 60  FENSTER_RESERVE ''
@@ -969,7 +969,7 @@ if ! pause_warten; then
 fi
 
 # Beginn nach dem Nachtlauf (Lücke 9, Maintainer 20.12.2026 „ja“: „Tagesroutine startet nach Nachtlauf-Ende, frühestens
-# 06:30“; START 06:30, Sa/So START_WOCHENENDE wegen Doku- und Wochenprüfung unverändert): läuft der Nachtlauf noch
+# 06:30“; START und START_WOCHENENDE 06:30, auch Sa/So, director 20.12.2026 „ohne Ausnahme fürs Wochenende“): läuft der Nachtlauf noch
 # (lauf.lock lebt; claude endet spätestens 09:00), ohne Claude minütlich warten, bis er fertig ist, höchstens bis 09:05;
 # danach wartet belegt_tag weiter (nie zwei Läufe zugleich).
 NL_BIS=$(uhr 09:05) i=0

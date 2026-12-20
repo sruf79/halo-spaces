@@ -942,8 +942,8 @@ pruefe_laeufe() {
     dokupruefung "samstags 08:00, alle .md-Dateien, Berichte in ~/halo-berichte" --doku
   pruefe_agent "Tagesroutine" at.halo-spaces.tagesroutine tagesroutine.sh $HOME/Library/Logs/halo-tagesroutine.log \
     '<key>StartCalendarInterval</key>
-  <array>'"$(for t in 1 2 3 4 5; do print -n "<dict><key>Weekday</key><integer>$t</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>30</integer></dict>"; done; for t in 6 0; do print -n "<dict><key>Weekday</key><integer>$t</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>45</integer></dict>"; done)"'</array>' \
-    tagesroutine "Start Mo–Fr 06:30 (beginnt nach dem Ende des Nachtlaufs, Lücke 9, Maintainer 20.12.2026), Sa/So 08:45 (mit Volldampf ab 08:45, sonst wartet das Skript bis 09:00); bis 22:00, pusht nie nach main, Berichte in ~/halo-berichte"
+  <array>'"$(for t in 1 2 3 4 5 6 0; do print -n "<dict><key>Weekday</key><integer>$t</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>30</integer></dict>"; done)"'</array>' \
+    tagesroutine "Start Mo–So 06:30 (beginnt nach dem Ende des Nachtlaufs, Lücke 9 ohne Ausnahme fürs Wochenende, Maintainer 20.12.2026); bis 22:00, pusht nie nach main, Berichte in ~/halo-berichte"
   pruefe_agent "Morgenbrief" at.halo-spaces.morgenbrief morgenbrief.sh $HOME/Library/Logs/halo-morgenbrief.log \
     '<key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>' \

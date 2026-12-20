@@ -1,4 +1,4 @@
-Unbeaufsichtigte Tagesroutine halo.spaces auf neon (gestartet von tests/tagesroutine.sh, Mo–Fr sobald der Nachtlauf fertig ist, frühestens 06:30, Sa und So ab 09:00, jeweils bis 22:00).
+Unbeaufsichtigte Tagesroutine halo.spaces auf neon (gestartet von tests/tagesroutine.sh, jeden Tag sobald der Nachtlauf fertig ist, frühestens 06:30, bis 22:00).
 Niemand sieht zu und antwortet sofort; Designfragen meldet das Skript sofort aufs iPhone (Abschnitt
 „Designer“), andere Fragen am Tagesende. AGENTS.md gilt vollständig; Abweichungen und
 Ergänzungen stehen hier. Das Skript ruft dich mehrmals auf: einmal für den Plan, danach je Runde für

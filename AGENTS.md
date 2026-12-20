@@ -321,8 +321,8 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   11. App-Einträge bauen nur die Läufe; neon baut einen nur auf ausdrücklichen Auftrag des Maintainers und setzt dieselben Status.
   Unverändert daneben: „Wartet auf OK“ und „Pausiert“ bleiben liegen, Reihen (n/m) nur der nächste Schritt, Doppelte zusammenlegen;
   ab 80 % im 5-Stunden-Fenster beginnt tagsüber nichts Neues bis zum Fensterende, nachts gilt nur die Limit-Pause; im Volldampf gilt
-  dieselbe Regel ohne Kontingentgrenze (bis 98 %). Die Tagesroutine beginnt Mo–Fr, sobald der Nachtlauf fertig ist, frühestens 06:30
-  (Sa/So 09:00).
+  dieselbe Regel ohne Kontingentgrenze (bis 98 %). Die Tagesroutine beginnt jeden Tag (auch Sa/So), sobald der Nachtlauf fertig
+  ist, frühestens 06:30.
 - **In Progress heißt in Arbeit** (Maintainer 10.12.2026, `ENTSCHEIDUNGEN.md`): Ein Eintrag steht nur auf In Progress,
   solange ein nächster Schritt ohne Wartebedingung möglich ist; gebaut geht er auf „Wartet auf Prüfung“ (Auswahlregel Punkt 8),
   wartet er auf einen Baustein, auf Todo, wartet er auf den Maintainer, auf „Wartet auf OK“, jeweils mit Notiz, worauf.

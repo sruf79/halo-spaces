@@ -595,6 +595,17 @@ gruppe_status() {   # <Tag> <Nr> <Status> <Text> – Zeile in der Gruppen-Datei 
   [[ -r $f ]] || return 0
   awk -F'\t' -v OFS='\t' -v n=$2 -v s=$3 -v t="$4" '$1 == n { $4 = s; $5 = $5 " – " t } { print }' $f > $f.neu && mv -f $f.neu $f
 }
+alt_pruefen() {   # Auswahlregel Punkt 8: „Wartet auf Prüfung“ über 2 Tage ohne Testlauf → Testrunde von origin/main zuerst
+  local gw=$T/gruppe-waehlen.zsh aus sha
+  [[ -r $gw ]] || return 0
+  grep -q -- '^--pruefen ' $WARTESCHLANGE 2>/dev/null && return 0   # eine Testrunde wartet schon (sie prüft den neuesten Stand)
+  git -C $REPO fetch -q origin main 2>>$LOG
+  aus=$(zsh $gw --ungetestet --repo $REPO ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 0
+  sha=$(git -C $REPO rev-parse -q --verify origin/main) || return 0
+  { print -r -- "--pruefen ${sha[1,12]}"$'\t'"-"$'\t'"alt$(date +%H%M)"$'\t'"$TAG"; cat $WARTESCHLANGE 2>/dev/null } > $WARTESCHLANGE.neu \
+    && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE
+  log "Punkt 8: ${#${(f)aus}} Einträge „Wartet auf Prüfung“ über 2 Tage ohne Testlauf ($(cut -f1 <<< $aus | paste -sd' ' -)) → Testrunde ${sha[1,7]} zuerst"
+}
 nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Warteschlange abgekoppelt starten
   local z zw kd nr tg rc t=$(jetzt) gnm=$HIER/gruppe-nach-main.zsh
   [[ -r $gnm ]] || gnm=$T/gruppe-nach-main.zsh
@@ -615,8 +626,9 @@ nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Wartesch
     mv -f $z $z.gelesen
   done
   sperre_lebt $NACHT/gruppe.lock && return 0
-  [[ -s $WARTESCHLANGE ]] || return 0
   [[ $PHASE == ruhe ]] && return 0
+  alt_pruefen
+  [[ -s $WARTESCHLANGE ]] || return 0
   (( t >= $(uhr $K[LETZTER_PUSH]) )) && { log "nach main: nach $K[LETZTER_PUSH] keine Gruppe mehr (wartet auf die Nacht)"; return 0 }
   # Morgen-Release offen: keine Gruppe, deren Testrunde über MORGEN_GRUEN hinausreicht (main soll dann grün sein)
   if [[ $K[NUR_TAG] != ja ]] && ! erledigt morgen-release && (( t < $(uhr $K[MORGEN_GRUEN]) && t + K[TESTRUNDE] * 60 > $(uhr $K[MORGEN_GRUEN]) )); then

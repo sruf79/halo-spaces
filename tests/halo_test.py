@@ -39169,7 +39169,7 @@ Neu
         // neben der Kante und 9 px innen als Fläche, Zeile für Zeile über die ganze Kachelhöhe
         rand: (() => { const a = []; for (let yy = Math.ceil(tr.top); yy < Math.floor(tr.bottom); yy++) a.push([px(tr.right - 2, yy), px(tr.right - 9, yy), px(tr.right - 1, yy)]); return a; })(),
         randTop: Math.ceil(tr.top), randBottom: Math.floor(tr.bottom), randMitte: Math.floor(cy),
-        glow: bar.hasAttribute("mc-glow") };"""
+        glow: bar.hasAttribute("mc-glow"), aktiv: Services.focus.activeWindow == w && !d.documentElement.matches(":-moz-window-inactive") };"""
 
     # mit HALO_SHOTS: Ausschnitt der Leiste mit der aktiven Kachel (Faktor 2) für Vorher-/Nachher-Bilder des Designers
     tile_shot = r"""
@@ -39200,7 +39200,12 @@ Neu
         out = {}
         before = m.js("return tm.tabInfo.length;")
         try:
-            out["dark"] = m.js("""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+            # Hauptfenster aktiv: Thunderbird blendet die Kacheln in einem inaktiven Fenster auf 70 % ab (spacesToolbar.css,
+            # :-moz-window-inactive → --spaces-button-opacity: 0.7). Linux 4/4 maß nach einer Prüfung, die ein anderes Fenster
+            # aktiv ließ, alle Werte genau 0,7-fach (Fläche 0,392 statt 0,56; Läufe 50430247141, 50492623395, 50516876651).
+            # Sauberer Ausgangszustand, keine Lockerung; „aktiv“ steht in jeder Messung.
+            out["dark"] = m.js("""if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 3000).catch(() => {}); }
+              await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
               await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); }
               await ruhig(600); return w.matchMedia("(prefers-color-scheme: dark)").matches;""")
             to(900, 700)
@@ -39296,6 +39301,8 @@ Neu
             a["hof"] = [round(100 * math.dist(ab_(r[n]), ab_(r["bg"])), 2) for n in ("ringL", "ringT")]
             if any(v >= 1.5 for v in a["hof"]):
                 bad.append(f"{k}-Hof rundum")
+            if r.get("aktiv") is not True:
+                bad.append(f"{k}-Hauptfenster nicht aktiv")
             if k.startswith("float-") and r.get("float") is not True:
                 bad.append(f"{k}-nicht schwebend")
             # Fassung 29 (Maintainer 18.12.2026: „ja fassung 29 mit den beschlossenen änderungen für dunkel/hell an su-M

@@ -48,7 +48,7 @@ export HALO_LAUF=morgenbrief
 # --json tagName,publishedAt` bzw. `gh run list --json databaseId,headSha,status,conclusion,event,createdAt`);
 # HALO_BUDGET_CONF, HALO_MB_UMBAU=ja|nein (statt tests/umbau-woche.sh aktiv), HALO_MB_ZWEIGE_REPO (Repo für die Zweige);
 # HALO_MB_ZURTEIL/HALO_MB_ZERGEBNIS (zwischen-urteil.txt, zwischen-ergebnis.txt); HALO_MB_WINDOWS=success|failure|cancelled|läuft|keiner (Ergebnis des Jobs „windows“); HALO_MB_BOARD (JSON wie
-# `board.sh export`), HALO_BNR_ZWEIFEL (Zweifel-Liste von board-nach-release.zsh), HALO_ABN_FRAGEN (Fragen der Abnahme), HALO_ABN_REST (Rest-Urteile der Abnahme),HALO_VOLLDAMPF_DATEI, HALO_TAGESROUTINE_CONF; HALO_MB_AUSGABE: im Trockenlauf den Bericht dorthin
+# `board.sh export`), HALO_BNR_STAND (Stand-Datei board-offen.tsv von board-nach-release.zsh), HALO_ABN_FRAGEN (Fragen der Abnahme), HALO_ABN_REST (Rest-Urteile der Abnahme),HALO_VOLLDAMPF_DATEI, HALO_TAGESROUTINE_CONF; HALO_MB_AUSGABE: im Trockenlauf den Bericht dorthin
 # schreiben (sonst schreibt der Trockenlauf keinen Bericht).
 emulate -L zsh
 setopt extendedglob
@@ -185,6 +185,17 @@ else
   HANDELN+=("Nachtlauf ohne Bericht${g:+ (${g#Grund: })} – ~/halo-nacht/$HEUTE.log ansehen")
   HANDELN_NEU+=(nachtlauf)
 fi
+# 24-Stunden-Schleife (tests/lauf.sh): Pflicht-Marken ~/halo-nacht/<Tag>.pflicht-<Name>. Nur wenn die Schleife läuft bzw.
+# lief (eine Marke von heute oder gestern besteht oder schleife.lock): fehlende Pflichten der Nacht und des Vortags nennen,
+# mit dem Protokoll (nachts <Tag>.log, tagsüber <Tag>-lauf.log); das Morgen-Release ist zur Briefzeit noch nicht fällig
+pf_gestern=$(date -j -v-1d -f %F $HEUTE +%F 2>/dev/null || date -d "$HEUTE - 1 day" +%F)
+pf=($NACHT/$HEUTE.pflicht-*(N) $NACHT/$pf_gestern.pflicht-*(N))
+if [[ -e $NACHT/schleife.lock ]] || (( $#pf )); then
+  pf=()
+  for z in release-nacht nachtbericht; do [[ -e $NACHT/$HEUTE.pflicht-$z ]] || pf+=("$z (~/halo-nacht/$HEUTE.log)"); done
+  [[ -e $NACHT/$pf_gestern.pflicht-tagesbericht ]] || pf+=("tagesbericht ${pf_gestern[9,10]}.${pf_gestern[6,7]}. (~/halo-nacht/$pf_gestern-lauf.log)")
+  (( $#pf )) && INFO+=("Schleife: Pflicht ohne Marke: ${(j:, :)pf}")
+fi
 
 # --- 4. Tagesroutine seit dem letzten Brief (Maintainer 14.11.2026: auch Sa/So) ---
 # Alle Tage vom Tag des letzten Briefs bis gestern: Mo also Fr, Sa, So; Di–Fr der Vortag; Sa Fr, So Sa.
@@ -224,19 +235,20 @@ zf=(${(f)"$(awk -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]
   '$3 == "AN-NEON-FEHLER" { z = $1 " " substr($2, 1, 5); if (z > s && z <= j) print $4 "|" substr($0, index($0, $5)) }' ${HALO_MB_UEBERSPRUNGEN:-$NACHT/uebersprungen.log} 2>/dev/null)"})
 (( $#zf )) && INFO+=("Zustellfehler seit dem letzten Brief: $#zf (${(j:, :)${(u)${zf%%|*}}}, letzter Grund: ${${zf[-1]#*|}[1,120]})")
 
-# --- 4b. Board nach Release: Zweifelsfälle seit dem letzten Brief (tests/board-nach-release.zsh, Maintainer 18.11.2026):
-# Zeilen „- <Datum> <Zeit> | v<Version> | <id> | <Titel> | <Grund>“, nichts geschlossen, der Maintainer entscheidet
-bnr=$(awk -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
-  '/^- [0-9-]+ [0-9:]+ [|]/ && !/Abnahme überfällig/ { z = $2 " " $3; if (z > s && z <= j) n++ } END { print n + 0 }' \
-  ${HALO_BNR_ZWEIFEL:-$HOME/halo-aufgaben/board-nach-release-zweifel.md} 2>/dev/null)
-(( bnr )) && INFO+=("Board nach Release: $bnr Einträge nicht automatisch geschlossen (Zweifel, ~/halo-aufgaben/board-nach-release-zweifel.md)")
-# Design-Einträge „zur Abnahme“ ohne „abgenommen“ nach 7 Tagen: ein Satz je Eintrag (Maintainer 18.11.2026)
-for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
-  '/^- [0-9-]+ [0-9:]+ [|]/ && /Abnahme überfällig, seit / { split($1, a, " "); z = a[2] " " a[3]; if (z > s && z <= j) { d = $5; sub(/.*seit /, "", d); sub(/ .*/, "", d); print $4 "\t" d } }' \
-  ${HALO_BNR_ZWEIFEL:-$HOME/halo-aufgaben/board-nach-release-zweifel.md} 2>/dev/null)"}; do
-  INFO+=("Abnahme überfällig: $(kurz ${z%%$'\t'*} 60), seit ${z##*$'\t'}")
-done
-# Abnahme-Urteil „rest“ (tests/abnahme-nach-release.zsh, Maintainer „alles ja“ 2.12.2026, Punkt 4 des designers):
+# --- 4b. Board nach Release: Stand-Datei des Schließwegs (tests/board-nach-release.zsh, ~/halo-aufgaben/board-offen.tsv,
+# Zeilen „<id>\t<abnahme|entscheid>\t<seit>\t<Grund>\t<Hash>\t<Titel>“): eine Zeile mit den Zahlen, je Eintrag über der
+# Frist (BNR_FRIST_TAGE, Standard 3 Tage; Maintainer 20.12.2026) ein eigener Satz
+bnr_ent=0 bnr_abn=0 bnr_grenze=
+zmodload -F zsh/datetime b:strftime
+bnr_s=; strftime -r -s bnr_s '%Y-%m-%d' $HEUTE 2>/dev/null && strftime -s bnr_grenze '%Y-%m-%d' $(( bnr_s - ${BNR_FRIST_TAGE:-3} * 86400 ))
+bnr_ueber=() bnr_datei=${HALO_BNR_STAND:-$HOME/halo-aufgaben/board-offen.tsv}
+[[ -r $bnr_datei ]] && while IFS=$'\t' read -r b_id b_art b_seit b_grund b_hash b_titel; do
+  case $b_art in entscheid) (( bnr_ent++ )) ;; abnahme) (( bnr_abn++ )) ;; *) continue ;; esac
+  [[ -n $bnr_grenze && $b_seit == [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] && $b_seit < $bnr_grenze ]] && \
+    bnr_ueber+=("Überfällig seit $b_seit: $(kurz $b_titel 60) – $(kurz $b_grund 80)")
+done < $bnr_datei
+(( bnr_ent + bnr_abn )) && INFO+=("Board: $bnr_ent Einträge warten auf Entscheid, $bnr_abn auf Abnahme" $bnr_ueber)
+# Abnahme-Urteil „rest“ (Abnahme je Lauf, tests/abnahme-je-lauf.zsh; Maintainer „alles ja“ 2.12.2026, Punkt 4 des designers):
 # halb fertige Design-Einträge als „teilweise fertig, Rest: …“, nicht als Fehler und ohne [handeln]; Zeilen
 # „- <Datum> <Zeit> | v<Version> | <id> | <Titel> | <Rest>“ aus ~/halo-aufgaben/abnahme-rest.md seit dem letzten Brief
 for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
@@ -244,10 +256,23 @@ for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="$
   ${HALO_ABN_REST:-$HOME/halo-aufgaben/abnahme-rest.md} 2>/dev/null)"}; do
   INFO+=("$(kurz ${z%%$'\t'*} 60): teilweise fertig, Rest: $(kurz ${z#*$'\t'} 160)")
 done
+# Fehlgeschlagen (tests/fehlversuch.zsh, Auswahlregel Teil 6, Maintainer 20.12.2026: „Zweimal rot: Status Fehlgeschlagen,
+# nicht mehr automatisch, Meldung im Morgenbrief“; erneut gescheitert → Entscheid director): Zeilen
+# „- <Datum> <Zeit> | <Art> | <id> | <Titel> | <Grund>“ aus ~/halo-aufgaben/fehlgeschlagen.md seit dem letzten Brief
+for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
+  '/^- [0-9-]+ [0-9:]+ [|]/ { split($1, a, " "); z = a[2] " " a[3]; if (z > s && z <= j) print $2 "\t" $4 "\t" $5 }' \
+  ${HALO_FV_DATEI:-$HOME/halo-aufgaben/fehlgeschlagen.md} 2>/dev/null)"}; do
+  f=("${(@ps:\t:)z}")
+  case $f[1] in
+    fehlgeschlagen) INFO+=("Fehlgeschlagen: $(kurz $f[2] 60) – $(kurz $f[3] 160)") ;;
+    ohne-befund) INFO+=("Fehlgeschlagen, Ursache nicht gefunden (Entscheid director): $(kurz $f[2] 60) – $(kurz $f[3] 160)") ;;
+    gefunden) INFO+=("Fehlgeschlagen, Ursache gefunden, zurück auf Todo: $(kurz $f[2] 60) – $(kurz $f[3] 160)") ;;
+  esac
+done
 # kennung_titel "<Kennung>\t<Titel>\t<Frage>" → „[PVTI_… ]<Titel>: <Frage>“: die Board-Kennung bleibt für die Prüfung
 # „schon entschieden“ (Abschnitt 8a) in der Zeile, einfach() nimmt sie im Brief wieder heraus; Issues (#n) ohne Kennung
 kennung_titel() { local k=${1%%$'\t'*} r=${1#*$'\t'}; print -r -- "${${(M)k:#PVTI_*}:+$k }$(kurz ${r%%$'\t'*} 60): $(kurz ${r#*$'\t'} 160)" }
-# Automatische Abnahme nach dem Release (tests/abnahme-nach-release.zsh, Maintainer 20.11.2026): Geschmacksfragen ohne
+# Automatische Abnahme nach dem Release (seit 20.12.2026 tests/abnahme-je-lauf.zsh, gleiche Datei): Geschmacksfragen ohne
 # Regelgrundlage, Zeilen „- <Datum> <Zeit> | v<Version> | <id> | <Titel> | <Frage>“ seit dem letzten Brief; der Eintrag
 # bleibt offen, bis der Maintainer entscheidet. „Abnahme überfällig“ oben bleibt der Rückfall, falls die Abnahme nicht lief.
 for z in ${(f)"$(awk -F' [|] ' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
@@ -528,6 +553,11 @@ elif [[ -z $TROCKEN ]]; then
   BOARD_JSON=$(mktemp -t morgenbrief-board) && zsh $BS export > $BOARD_JSON 2>/dev/null \
     || { BOARD_INFO="Aufgabenliste nicht lesbar"; rm -f $BOARD_JSON; BOARD_JSON= }
 else BOARD_INFO="Aufgabenliste im Trockenlauf nicht gelesen"
+fi
+# Wartet auf Prüfung (Auswahlregel Teil 1, 24-Stunden-Schleife): Einträge grün auf main, Done mit dem nächsten Release
+if [[ -n $BOARD_JSON ]]; then
+  wp=$(jq '[.items[] | select((.status // "") == "Wartet auf Prüfung")] | length' $BOARD_JSON 2>/dev/null)
+  [[ $wp == <1-> ]] && INFO+=("Wartet auf Prüfung: $wp Eintr$( (( wp > 1 )) && print äge || print ag ) (grün auf main, Done mit dem nächsten Release)")
 fi
 
 # --- 8a. Schon entschiedene Fragen heraus (Bericht orga 2.12.2026 Vorschlag (a)–(c); Maintainer 2.12.2026: „ja neon darf
@@ -1089,10 +1119,10 @@ board_stand() {
 board_stand || true
 
 # --- Board-/Vorrang-Abgleich (Maintainer 10.12.2026 „einen automatismus, damit beides täglich up to date gehalten wird“):
-# tests/board-abgleich.zsh, ohne Modell, nur lesend am Board, setzt nie einen Status (Done macht neon-board nach Ja des
-# directors). Harte Grenze HALO_MB_BA_SEK (60 s) wie beim Protokollblick; Ändert nichts am Brief, Rückgabe immer 0, eine
-# Protokollzeile. Neue Done-Kandidaten und „Vorrang-Liste neu sortieren“ gehen als INFO an den director; nach der Zustellung
-# markiert „--zugestellt“ die Kandidaten als gemeldet (scheitert die Zustellung, kommen sie morgen wieder).
+# tests/board-abgleich.zsh, ohne Modell, nur lesend am Board, setzt nie einen Status. Harte Grenze HALO_MB_BA_SEK (60 s)
+# wie beim Protokollblick; ändert nichts am Brief, Rückgabe immer 0, eine Protokollzeile. „Vorrang-Liste neu sortieren“ geht
+# als INFO an den director (Done-Kandidaten entfallen, M2, Maintainer 20.12.2026; fertige Einträge schließt
+# tests/board-nach-release.zsh).
 # Im Trockenlauf des Briefs läuft er nicht (schreibt nach ~/halo-nacht). Probe: HALO_MB_BA_SKRIPT, HALO_MB_BA_SEK.
 board_abgleich() {
   [[ -n $TROCKEN ]] && return 0
@@ -1107,9 +1137,8 @@ board_abgleich() {
   log "${zeilen[1,200]:-Board-Abgleich: keine Ausgabe (rc=$rc)}"
   (( rc == 0 )) || return 0
   [[ -n $meld ]] || return 0
-  if HALO_NEON_SITZUNG=director an_neon "INFO Board-Abgleich: ${meld//MELDUNG director: /}. Done setzt neon-board erst nach deinem Ja; Liste in ~/halo-nacht/board-abgleich-done.txt." board-abgleich >/dev/null 2>&1; then
-    HALO_BA_NACHT=$NACHT zsh $ba --zugestellt >/dev/null 2>&1
-  else log "Board-Abgleich: Zustellung an director gescheitert, morgen erneut"; fi
+  HALO_NEON_SITZUNG=director an_neon "INFO Board-Abgleich: ${meld//MELDUNG director: /}." board-abgleich >/dev/null 2>&1 \
+    || log "Board-Abgleich: Zustellung an director gescheitert, morgen erneut"
   return 0
 }
 board_abgleich || true

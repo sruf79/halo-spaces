@@ -11,7 +11,18 @@ SK_PAARE=(mac-remote-control.sh remote-control.sh neon-hook.sh neon-hook.sh
           aufraeumen.sh aufraeumen.sh haeufung.py haeufung.py inaktivitaet.sh inaktivitaet.sh
           bericht-html.py bericht-html.py gh-wdh.zsh gh-wdh.zsh
           ci-wiederholen.sh ci-wiederholen.sh ci-waechter.sh ci-waechter.sh
-          board-nummern.zsh board-nummern.zsh komm-abgleich.sh komm-abgleich.sh)
+          board-nummern.zsh board-nummern.zsh komm-abgleich.sh komm-abgleich.sh
+          # 24-Stunden-Schleife (Bauplan 20.12.2026 Schritt E, Board O1_J8); eigene Werte des Testrechners (NUR_TAG) stehen
+          # in ~/.config/halo-spaces/lauf-lokal.conf, die nie überschrieben wird; zeitfenster-hook.sh nicht: der Hook läuft aus
+          # dem Checkout, Hooks bleiben Satz des Maintainers (Befund orga 20.12.2026)
+          lauf.sh lauf.sh lauf.conf lauf.conf gruppe-nach-main.zsh gruppe-nach-main.zsh lauf-hilfen.zsh lauf-hilfen.zsh
+          stillstand-waechter.sh stillstand-waechter.sh zweig-waechter.sh zweig-waechter.sh
+          sitzungen-leeren.sh sitzungen-leeren.sh
+          frei-messen.zsh frei-messen.zsh gruppe-waehlen.zsh gruppe-waehlen.zsh
+          leitstand-status.zsh leitstand-status.zsh morgenbrief.sh morgenbrief.sh
+          # Teile 5–7 (Auswahlregel; die Schleife ruft sie aus ihrem Klon, die alten Läufe aus ~/.config)
+          abnahme-je-lauf.zsh abnahme-je-lauf.zsh fehlversuch.zsh fehlversuch.zsh ursachensuche.zsh ursachensuche.zsh
+          sparmodus-arbeit.zsh sparmodus-arbeit.zsh sparmodus-luecke.zsh sparmodus-luecke.zsh)
 # sk_veraltet <Quellordner> <Zielordner>: Zieldateinamen, die fehlen oder vom Repo abweichen (eine je Zeile)
 sk_veraltet() {
   local q z

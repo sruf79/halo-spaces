@@ -5,7 +5,7 @@ letzten 14 Tagen nicht geprüft wurden, sodass das ganze Board reihum drankommt.
 durch eine Entscheidung, oder hängt seit über 14 Tagen. Ist ein Eintrag belegt erledigt (Fix veröffentlicht) oder klar
 doppelt, lässt er ihn über neon-board mit Beleg schließen. Alles andere kommt als Vorschlag in den Morgenbrief: schließen,
 zusammenlegen oder behalten. Ich entscheide dann. Er ändert keinen Code und lockert keine Prüfung.“ Ergänzung Board-Pflege
-(Maintainer 8.12.2026): zuerst die auffälligen Einträge (höchstens 10); zählt nicht zu den Sparmodus-Einträgen. Geändert
+(Maintainer 8.12.2026): zuerst die auffälligen Einträge (höchstens 10); zählt nicht als Eintrag der Tagesroutine. Geändert
 10.12.2026 (director, Maintainer): danach NACH THEMA statt „15 älteste“ – je Tag ein Thema (die elf Titelanfänge: Mail,
 Kalender, Adressbuch, Aufgaben, Chat, Einstellungen, Seitenleiste, Bausteine, Tests, Betrieb, Store), damit „überholt durch
 einen neueren Eintrag“ sichtbar wird. Unter „JETZT:“ stehen Auswahl, Thema mit Übersicht, Ergebnisdatei, Bericht und Repo.

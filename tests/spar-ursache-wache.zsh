@@ -8,7 +8,7 @@
 # („befund <Satz>“), sobald die Ursache belegt ist. Ab dem ersten Sehen der Suchdatei zählt die Uhr (ein späteres
 # Überschreiben setzt sie nicht zurück). Ist nach <Minuten> (Standard SPAR_URSACHE_MIN, sonst 20) keine Befunddatei da,
 # schreibt die Wache die Abbruchmarke („<HH:MM> <Zeile der Suchdatei>“), beendet die Sitzung (pkill auf --session-id)
-# und endet mit Exitcode 3; die Tagesroutine schreibt danach Ergebnis und Notiz am Eintrag (spar-aufwand.zsh hochstufen).
+# und endet mit Exitcode 3; die Tagesroutine schreibt danach Ergebnis und Notiz am Eintrag (spar-aufwand.zsh fehlversuch → fehlversuch.zsh).
 # Befund da oder Aufrufer weg: Exitcode 0. Zum Proben: HALO_URSACHE_SEK (Grenze in Sekunden), HALO_WACHE_TAKT (Sekunden).
 # Beginn der Uhr steht in <Suchdatei>.beginn (Unix-Sekunden). Restzeit für die Runde (Ergänzung b, director 14.12.2026: die
 # Runde gab PcBik nach 5 Min. mit „Zeit der Ursachensuche aufgebraucht“ zurück, die Grenze im Skript ist 20 Min.):

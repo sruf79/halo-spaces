@@ -97,6 +97,27 @@ nacht_fenster() {
     [[ -z $bis ]] && bis=$( [[ -n $laeuft ]] && date -v+1d +%s || stat -f %m $f )
     print "$von $bis $art"
   done
+  # 24-Stunden-Schleife (tests/lauf.sh, Bauplan 20.12.2026 Schritt E): ganztägig wie der Nachtlauf – ihre Läufe auf main
+  # behandelt sie selbst (Rot auf main, tests/gruppe-nach-main.zsh). Fenster aus dem Puls (~/halo-nacht/lauf.puls, Zeilen
+  # „start“ bis „ende“, ohne Trockenlauf); ohne „ende“ bis morgen, solange schleife.lock lebt, sonst bis zur letzten Zeile.
+  local puls=$NACHT/lauf.puls p s t schritt rest
+  [[ -r $puls ]] || return 0
+  laeuft=
+  if [[ -r $NACHT/schleife.lock ]]; then read -r p s < $NACHT/schleife.lock; [[ $p == <-> ]] && kill -0 $p 2>/dev/null && laeuft=1; fi
+  von= bis=
+  while IFS=$'\t' read -r z schritt t p rest; do
+    [[ $rest == TROCKEN* ]] && continue
+    t=$(date -j -f '%Y-%m-%dT%H:%M:%S%z' "$z" +%s 2>/dev/null) || continue
+    if [[ $schritt == start ]]; then
+      [[ -n $von ]] && print "$von $bis schleife"   # Neustart ohne „ende“ (Absturz): altes Fenster bis zur letzten Zeile
+      von=$t bis=$t
+    elif [[ -n $von ]]; then
+      bis=$t
+      [[ $schritt == ende ]] && { print "$von $bis schleife"; von= }
+    fi
+  done < <(tail -2000 $puls)
+  [[ -n $von ]] && { [[ -n $laeuft ]] && bis=$(date -v+1d +%s); print "$von $bis schleife" }
+  return 0
 }
 VOM_ART= VOM_BIS=
 vom_nachtlauf() {   # <Epoch des Laufbeginns>; setzt VOM_ART (nacht/woche) und VOM_BIS (Ende des Fensters)
@@ -167,9 +188,13 @@ Schlüssel: $schluessel"
       '[.items[] | select(.status != "Done" and .status != "Pausiert" and (.title | startswith($a)) and (.title | contains($p)))][0] | "\(.id // "") \(.content.id // "")"')
   fi
   if [[ -n $id ]]; then
-    # Fehlerkonsole/-protokoll: höchstens eine Ergänzung pro Tag (sonst wächst der Eintrag mit jedem Lauf)
-    if [[ -n $schluessel ]] && print -r -- $b | jq -e --arg i $id --arg t "${zusatz[1,15]}" \
-         '.items[] | select(.id == $i) | (.content.body // "") | contains($t)' >/dev/null; then
+    # Fehlerkonsole/-protokoll: am selben Tag keine zweite gleiche Ergänzung (sonst wächst der Eintrag mit jedem Lauf).
+    # Gesperrt nur durch eine eigene Zeile des Wächters mit denselben Jobs (Board K2i5c: früher sperrte jede Notiz mit dem
+    # heutigen Datum, etwa „committet …“, und ein weiterer Job desselben Tages fehlte): „<Datum> erneut …, <Jobs> – …“
+    # bzw. am Tag des Eintrags „<Datum> erkannt vom CI-Wächter“ mit derselben Zeile „Wo: …“.
+    if [[ -n $schluessel ]] && print -r -- $b | jq -e --arg i $id --arg t "${zusatz%% – *} – " \
+         --arg e "${zusatz[1,15]} erkannt vom CI-Wächter" --arg w "${${text#Wo: }%%$'\n'*}" \
+         '.items[] | select(.id == $i) | (.content.body // "") | (contains($t) or (contains($e) and (split("\n") | any(. == "Wo: " + $w))))' >/dev/null; then
       print ergänzt
       return
     fi
@@ -511,7 +536,8 @@ protokoll_schluessel() {   # <Meldung des Fehlerprotokolls> → ohne Ort („ @ 
 konsole_zeilen() {   # <Zeilen> <Quelle (Lauf-Adresse bzw. Datei)> <Commit> <Commit-Titel> [<Job für Zeilen ohne Job>]
   local zeilen=$1 quelle=$2 sha=$3 titel=$4 standardjob=$5 heute zeile job fehler key n=0 neu=0 erg=0 fehl=0 ergebnis art wo meldung
   local -a keys
-  local -A jobs_von zeile_von
+  local -A jobs_von zeile_von pruef_von dunkel_von
+  local w p
   heute=$(date '+%d.%m.%Y')
   for zeile in ${(f)zeilen}; do
     if [[ -n $standardjob ]]; then job=$standardjob; else job=${zeile%%$'\t'*}; fi
@@ -533,6 +559,16 @@ konsole_zeilen() {   # <Zeilen> <Quelle (Lauf-Adresse bzw. Datei)> <Commit> <Com
       zeile_von[$key]=$fehler
     elif [[ ", ${jobs_von[$key]}, " != *", $job, "* ]]; then
       jobs_von[$key]+=", $job"
+    fi
+    # alle Prüfungen („– während a; b“) und „dunkel“ je Schlüssel sammeln, nicht nur die der ersten Zeile (Board K2i5c):
+    # sonst prüft der Lauf nur hell bzw. nur die erste Prüfung und setzt den Eintrag zu früh auf Done
+    if [[ $fehler == *" – während "* ]]; then
+      w=${fehler##* – während }
+      [[ $w == *" · dunkel" ]] && { dunkel_von[$key]=1; w=${w% · dunkel} }
+      w=${w% und <-> weiteren}
+      for p in ${(s:; :)w}; do
+        [[ -n $p && "; ${pruef_von[$key]}; " != *"; $p; "* ]] && pruef_von[$key]+="${pruef_von[$key]:+; }$p"
+      done
     fi
   done
   (( ${#keys} )) || return 0
@@ -557,7 +593,8 @@ konsole_zeilen() {   # <Zeilen> <Quelle (Lauf-Adresse bzw. Datei)> <Commit> <Com
       art="Tests: Fehlerkonsole" wo="in die Fehlerkonsole"
     fi
     melde "  ${art#Tests: }: ${jobs_von[$key]}: ${meldung[1,150]}"
-    ergebnis=$(eintragen "" "$meldung" "Wo: ${jobs_von[$key]}
+    ergebnis=$(eintragen "" "$meldung" "Wo: ${jobs_von[$key]}${dunkel_von[$key]:+ (auch dunkel)}${pruef_von[$key]:+
+Prüfungen: ${pruef_von[$key][1,600]}}
 
 Ist: halo.spaces schreibt einen Fehler $wo (die Prüfungen selbst können grün sein; solche Fehler halten kein Release auf).
 
@@ -567,7 +604,7 @@ Quelle: $quelle
 Commit: $sha „$titel“
 
 **$heute:** erkannt vom CI-Wächter (tests/ci-waechter.sh) – am selben Tag keine Ergänzung mehr. Ursache und Lösungsidee noch offen. Absichtlich ausgelöst? Dann in der Prüfung mit erwartet(/Muster/) anmelden. Behoben erst, wenn ein Lauf mit denselben Jobs (bei „dunkel“ auch dunkel) die Meldung nicht mehr nennt." \
-      "**$heute:** erneut ${wo#in }, ${jobs_von[$key]} – $quelle, Commit $sha" "$art" "$meldung") || { fehl=1; continue }
+      "**$heute:** erneut ${wo#in }, ${jobs_von[$key]}${dunkel_von[$key]:+ (auch dunkel)}${pruef_von[$key]:+, Prüfungen: ${pruef_von[$key][1,300]}} – $quelle, Commit $sha" "$art" "$meldung") || { fehl=1; continue }
     [[ $ergebnis == neu ]] && neu=$((neu + 1)) || erg=$((erg + 1))
   done
   melde "Fehlerkonsole/-protokoll ($quelle): $n Meldung(en), $neu neu, $erg ergänzt"
@@ -612,7 +649,8 @@ auswerten() {   # <ID> <status> <conclusion> <Beginn-Epoch> <sha>
 auswerten_rot() {   # <ID> <status> <conclusion> <Beginn-Epoch> <sha>
   local run=$1 st=$2 erg=$3 beginn=$4 sha=$5
   if [[ -z $NUR ]] && vom_nachtlauf $beginn; then
-    melde "Lauf $run ($sha): $erg – während Nachtlauf/Wochenprüfung, übernimmt deren Bericht"
+    if [[ $VOM_ART == schleife ]]; then melde "Lauf $run ($sha): $erg – während der 24-Stunden-Schleife, die ihn selbst behandelt"
+    else melde "Lauf $run ($sha): $erg – während Nachtlauf/Wochenprüfung, übernimmt deren Bericht"; fi
     # Rot aus dem Nachtlauf: nach seinem Ende nachholen, falls er es nicht selbst eingetragen hat
     [[ $erg == failure && $VOM_ART == nacht && -z $TROCKEN ]] && print $run >> $NACHHOLEN
     return 0

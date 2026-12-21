@@ -64,8 +64,8 @@ Für alle Stellen und Sitzungen gilt:
 - **Design-Einträge:** Jeder Eintrag zu Optik und Design geht an den designer; keine andere Sitzung
   setzt einen Design-Eintrag selbst um (Maintainer 15.11.2026, `ENTSCHEIDUNGEN.md`; Karte designer). Ausnahme
   (Maintainer 11.12.2026, in AGENTS.md eingetragen 14.12.2026): Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile
-  „Modell: Sonnet“ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus
-  (`docs/alltagsmodus.md` „Modelle je Stelle und Sitzung“).
+  „Modell: Sonnet“ nennt, darf mit Sonnet umgesetzt werden; die Abnahme macht der designer immer mit Opus
+  (Modell nach der Aufwandszeile, Auswahlregel 20.12.2026; `docs/alltagsmodus.md` „Modelle je Stelle und Sitzung“).
 - Eine Stelle committet nur ihre eigenen Dateien laut Karte. Regeländerungen nur mit OK des Maintainers.
 - Stellen unter dem director geben sich keine Aufträge; Bedarf geht als Hinweis an den director.
 - Einspruch nur mit Zitat der verletzten Regel; es entscheidet ein frischer Agent eine Modellstufe über
@@ -80,11 +80,10 @@ Für alle Stellen und Sitzungen gilt:
   Verlauf oder aus älteren Briefen übernehmen. Zahlen aus Briefen und Berichten vor dem Weitergeben an der Quelle
   prüfen, sonst mit dem Datum des Briefs nennen.
 - Dauerfreigaben A bis D: `docs/dauerfreigaben.md`; im Zweifel wie C.
-- **Wochenbudget** (Maintainer 8.12.2026): Nachtlauf, Tagesroutine und alle von Hand geführten Sitzungen zusammen haben
-  feste Anteile (Zahlen und Endspurt: `docs/alltagsmodus.md` „Wochenbudget und Endspurt“); ist der Anteil der Sitzungen
-  verbraucht, antworten sie bis zum Ende des Tages (die Sperre endet um 00:00 Wiener Zeit; Maintainer 14.12.2026, „ja“,
-  `ENTSCHEIDUNGEN.md`) nur noch dem Maintainer, geben keine Aufträge weiter, starten keine
-  Agenten und werden geleert.
+- **Wochenbudget** (Maintainer 20.12.2026, `ENTSCHEIDUNGEN.md`; ersetzt die festen Anteile vom 8. und 15.12.): Die
+  Sitzungen von Hand haben keinen festen Anteil und keine Sitzungs-Sperre; Nachtlauf und Tagesroutine rechnen ihr freies
+  Kontingent vor jeder Runde neu aus dem gemessenen Verbrauch (Auswahlregel unten), die Nacht behält ihren Nachtanteil;
+  Zahlen: `docs/alltagsmodus.md` „Wochenbudget und Endspurt“ (der Endspurt entfällt). Ab 98 % der Woche beginnt nichts Neues.
 
 ## Aufbau
 
@@ -189,12 +188,12 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 - **Nicht Eiliges nimmt der Nachtlauf mit:** Sitzungen auf neon committen Fertiges auf `main` und
   pushen nicht, außer etwas hängt davon ab. Ungespeicherte Änderungen anderer Sitzungen legt der
   Nachtlauf auf `rest/<datum>`, nie auf `main` und nie in ein Release – wer fertig ist, committet selbst.
-- **Termine nicht auf morgen schieben** (Maintainer 9.12.2026): Ein Termin wird nicht auf einen späteren Tag verschoben, solange heute noch ein Fenster frei sein kann. Fehlt nur ein freies Fenster, bleibt er heute mit der Bedingung „sobald frei bzw. im Sparmodus“. Fehlt eine Voraussetzung, wird sie heute zuerst erledigt. Erst wenn bis 22:00 kein Fenster frei war, auf den nächsten Tag mit echter Uhrzeit. Jede Verschiebung auf einen anderen Tag nennt den Grund (`ENTSCHEIDUNGEN.md`).
+- **Termine nicht auf morgen schieben** (Maintainer 9.12.2026): Ein Termin wird nicht auf einen späteren Tag verschoben, solange heute noch ein Fenster frei sein kann. Fehlt nur ein freies Fenster, bleibt er heute mit der Bedingung „sobald frei“. Fehlt eine Voraussetzung, wird sie heute zuerst erledigt. Erst wenn bis 22:00 kein Fenster frei war, auf den nächsten Tag mit echter Uhrzeit. Jede Verschiebung auf einen anderen Tag nennt den Grund (`ENTSCHEIDUNGEN.md`).
 - **Den Nachtlauf nicht behindern:** Jede von Hand gestartete Sitzung plant so, dass um 01:30 nichts
-  mehr läuft: ab 23:00 keinen Push mit Codeänderung mehr, keine Testläufe auf neon über 01:30 hinaus,
-  keine Runde, die um 01:30 noch arbeitet.
-- **Push-Sperre 01:30–09:00** (Wiener Zeit) für alle außer Nachtlauf, Wochen- und Doku-Prüfung;
-  früher nur, wenn neon bestätigt, dass der Nachtlauf fertig ist (Bericht liegt vor).
+  mehr läuft: ab 23:00 keinen Push mit Codeänderung mehr (eine Uhrzeit für alle Sitzungen und die Läufe; Maintainer
+  20.12.2026, ersetzt 23:30 vom 8.12.), keine Testläufe auf neon über 01:30 hinaus, keine Runde, die um 01:30 noch arbeitet.
+- **Push-Sperre 01:30–09:00** (Wiener Zeit) für alle außer Nachtlauf, Wochen- und Doku-Prüfung; sie endet mit dem Ende
+  des Nachtlaufs (Bericht liegt vor, `lauf.lock` frei; Maintainer 20.12.2026, der Zeitfenster-Hook prüft es selbst).
   Ausnahme nur für Zweige `pruef/nacht-*`, nie für `main`: der Nachtlauf sichert damit ungepushte Nacht-Commits (`tests/nacht-sichern.zsh`, Zeitfenster-Hook; Maintainer 12.12.2026, `ENTSCHEIDUNGEN.md`).
 - Pausen nur über `~/halo-nacht/pausen.txt` mit Ablaufzeit (`pause_setzen` aus `tests/lauf-hilfen.zsh`).
 - Kontingent nur bei Bedarf auslesen (vor Push, Revert, CI-Warten, langen Läufen), nicht in Schleifen:
@@ -221,7 +220,8 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   veröffentlicht der nächste Nachtlauf. Patch für Korrekturen, Minor für
   Funktionen; Versionshinweise im `README.md` (eigener Commit) und als englische Notizen-Datei.
   Ausnahme nach einem Nachtlauf ohne Release: Release unter Tage entscheidet der director (Karte
-  director, Maintainer 15.11.2026), nur über `tests/release-unter-tage.sh`. Die Karten engen das ein:
+  director, Maintainer 15.11.2026), nur über `tests/release-unter-tage.sh`; kein automatisches Release unter Tage nach
+  einer grünen Gruppe (Maintainer 20.12.2026, ersetzt den Beschluss vom 1.12.). Die Karten engen das ein:
   Wer laut Karte nicht veröffentlichen darf (z. B. designer), tut es nicht; ausgeführt wird ein Release
   von neon bzw. den Läufen (Karten `docs/stellen/`, Maintainer 25.11.2026 S3).
 - `release.sh` und `publish.sh` laufen **nur auf neon**, nie auf dem Laptop oder in Cloud-Sessions –
@@ -237,7 +237,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   Rücknahme nur über `tests/rot-nebenzweig.sh` (`docs/release.md`).
 - **Höchstens zwei reguläre Releases pro Kalendertag:** das Release der Nacht und das Morgen-Release
   (Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md`; nach einer Nacht ohne Release stattdessen höchstens ein Release unter Tage)
-  (im Volldampf Zwischen-Releases nach `docs/release.md` „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
+  (auch im Volldampf: Zwischen-Release und Eil-Release des directors entfallen, Maintainer 20.12.2026). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
 - **Hotfix** nur auf ausdrückliche Anweisung des Maintainers und nur ohne Änderung am Aussehen:
   `HOTFIX="<Muster>" ./release.sh x.y.z`.
 - Zwischen `release.sh` und `publish.sh` nicht neu bauen (sonst passt der Hash nicht). Meldet
@@ -286,20 +286,49 @@ Bugs und Wünsche führt der Maintainer im privaten GitHub-Project „halo.space
 iPhone-Sitzungen immer über `neon-board` (ersatzweise `neon`). Feld-IDs, Befehle, Titelform, Bilder,
 Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
 
-- **Auswahlregel** (eine Regel für Tagesroutine, neon-Tagesarbeit und Nachtlauf; Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md`;
-  ersetzt alle früheren Auswahlregeln; andere Dateien verweisen nur hierher):
-  1. Reihenfolge: rote Prüfungen („Rot bleibt rot“) > ausdrücklicher Vorzug des Maintainers > Gruppen mit Einträgen „In Progress“ > Todo-Gruppen.
-  2. Eine Gruppe sind Einträge mit ähnlichem Bereich, erkennbar am Titelanfang (z. B. „Kalender:“, „Verfassen:“).
-  3. Gewählt wird die Gruppe, deren geschätzter Verbrauch (`~/halo-nacht/verbrauch-je-eintrag.tsv`, sonst Aufwandszeile) am besten ins gemessene freie Kontingent passt (Tag: um 09:00 bis 20:30; Nacht: Nachtanteil), sonst einzelne passende Einträge.
-  4. Jeder Testlauf prüft eine ganze Gruppe (mindestens 3 Einträge), während die nächste gebaut wird; ein roter Eintrag fliegt heraus, der Rest geht weiter, nichts wird gelockert.
-  5. Nachts ist die Gruppe bis 07:30 mit grüner voller CI auf main (für das Morgen-Release); das Release der Nacht kommt zuerst.
-  6. Über dem Wochen-Soll gilt der Sparmodus unverändert (`docs/alltagsmodus.md` „Sparmodus“), sonst allein diese Regel.
-  Unverändert daneben: „Wartet auf OK“ und „Pausiert“ bleiben liegen, Reihen (n/m) nur der nächste Schritt, Doppelte zusammenlegen.
+- **Auswahlregel** (eine Regel für Nachtlauf und Tagesroutine; Maintainer 20.12.2026 mit den Entscheidungen zum Fable-Bericht
+  und zu den 14 Lücken, `ENTSCHEIDUNGEN.md`; ersetzt die Fassung vom 16.12.2026 und alle früheren, auch den Sparmodus; andere
+  Dateien verweisen nur hierher):
+  1. Reihenfolge: rote Prüfungen („Rot bleibt rot“) > Vorzug des Maintainers > kritische Fehler > Gruppen mit Einträgen „In Progress“ > übrige Gruppen.
+  2. Vorzug steht nur in `~/halo-nacht/vorrang.txt` (nur Vorzüge des Maintainers); jeder Lauf liest sie, bis die Einträge erledigt sind.
+  3. Kritisch ist ein Eintrag mit der Zeile „Kritisch: ja“. Die anlegende Sitzung schreibt sie bei: Absturz; startet nicht korrekt;
+     Datenverlust; Mails nicht senden oder empfangen; Mails nicht öffnen oder anzeigen; Sicherheit (Zugangsdaten offen, falsche
+     Empfänger); Update oder Installation scheitert. Die Läufe lesen nur die Zeile und urteilen nicht selbst.
+  4. Gruppe = Titelanfang (z. B. „Kalender:“). Pull Requests nach Freigabe des Maintainers in die Gruppe ihres Bereichs, kritische in Stufe 3.
+  5. Freies Kontingent = Soll am Fensterende − Verbrauch jetzt, vor jeder Runde neu gemessen, ohne Abzug für Sitzungen von Hand:
+     tagsüber Fensterende 20:30; nachts der größere Wert aus Nachtanteil (`docs/alltagsmodus.md`) und Soll um 07:30 − Verbrauch
+     (das Skript nennt den Wert). Gewählt wird die Gruppe, die das freie Kontingent am meisten ausnutzt (Schätzung
+     `~/halo-nacht/verbrauch-je-eintrag.tsv`, sonst Aufwandszeile), bei Gleichstand die mit mehr Einträgen; danach die nächste
+     Gruppe, bis Kontingent oder Zeit aufgebraucht sind. Ist es ≤ 0, nur Stufen 1–3.
+  6. Modell allein nach der Aufwandszeile: bis Aufwand 4 immer Sonnet, ab 5 das genannte; die Abnahme des designers immer Opus.
+  7. Jeder Testlauf prüft eine ganze Gruppe (mindestens 3 Einträge; ein kritischer Eintrag darf allein), während die nächste gebaut
+     wird; ein roter Eintrag fliegt heraus, der Rest geht weiter, nichts wird gelockert. Nachts nur Gruppen, die bis 07:30 grün auf
+     main sein können; das Release der Nacht kommt zuerst. Grün heißt: Commit auf main und die volle CI eines Standes, der ihn enthält, war grün.
+  8. Gebaut heißt Status „Wartet auf Prüfung“ (`board.sh status <id> pruefung`); Done setzen die Abläufe nach dem Release, wenn sein
+     Commit im Release steckt. Ein Fehlversuch ist rot im Gruppentest oder in der CI durch diesen Eintrag, eine Rücknahme oder die
+     Ablehnung des designers (rot während des Bauens zählt nicht): Notiz „Fehlversuch n: <Grund>“ (`tests/spar-aufwand.zsh
+     fehlversuch`), der Eintrag geht zurück auf In Progress; beim zweiten Status „Fehlgeschlagen“, nicht mehr automatisch.
+     Ab Bau Teil 6: der nächste Lauf sucht die Ursache mit Opus höchstens 20 Minuten; gefunden → Todo mit Notiz und neuer
+     Aufwandszeile, sonst Morgenbrief und Entscheidung des directors (kritische sofort an den director).
+     Ab Bau Teil 5: jede Runde der Tagesroutine und jeder Nachtlauf nimmt zuerst Design-Einträge „Wartet auf Prüfung“ ab, deren
+     Commit grün auf main ist (ein Opus-Unteragent für alle Treffer, nur bei Treffern und freiem Mac, nicht bei freiem Kontingent
+     ≤ 0; ersetzt die Abnahme nach jedem Release vom 20.11.); ein Eintrag „Wartet auf Prüfung“ ohne Testlauf seit über 2 Tagen wird zuerst getestet.
+  9. Arbeit ohne Claude (früher Sparmodus-Arbeit): Tests, Flacker-Wiederholung, Bildvergleich, Messungen, wann immer der Testrechner
+     frei ist. Vorrang am Testrechner: Release und CI der Nacht, Gruppentest, Abnahme, dann Arbeit ohne Claude; Läufe ohne Claude über
+     30 Minuten nur nachts und in den Randzeiten.
+  10. Ablauf und Betrieb laufen nicht über diese Regel: Auswahl dienstags in der Wochenrunde (Fable prüft gegen das Regelwerk), Bau
+      Di/Mi; sofort nur bei Rot, Ausfall oder ausdrücklicher Anordnung des Maintainers. Flacker-Einträge „Tests: …“ bleiben in der täglichen Auswahl.
+  11. App-Einträge bauen nur die Läufe; neon baut einen nur auf ausdrücklichen Auftrag des Maintainers und setzt dieselben Status.
+  Unverändert daneben: „Wartet auf OK“ und „Pausiert“ bleiben liegen, Reihen (n/m) nur der nächste Schritt, Doppelte zusammenlegen;
+  ab 80 % im 5-Stunden-Fenster beginnt tagsüber nichts Neues bis zum Fensterende, nachts gilt nur die Limit-Pause; im Volldampf gilt
+  dieselbe Regel ohne Kontingentgrenze (bis 98 %). Die Tagesroutine beginnt jeden Tag (auch Sa/So), sobald der Nachtlauf fertig
+  ist, frühestens 06:30.
 - **In Progress heißt in Arbeit** (Maintainer 10.12.2026, `ENTSCHEIDUNGEN.md`): Ein Eintrag steht nur auf In Progress,
-  solange ein nächster Schritt ohne Wartebedingung möglich ist; wartet er auf einen Baustein, geht er auf Todo, wartet er auf
-  Abnahme oder den Maintainer, auf „Wartet auf OK“, jeweils mit Notiz, worauf. Einzelheiten: `docs/board.md`.
+  solange ein nächster Schritt ohne Wartebedingung möglich ist; gebaut geht er auf „Wartet auf Prüfung“ (Auswahlregel Punkt 8),
+  wartet er auf einen Baustein, auf Todo, wartet er auf den Maintainer, auf „Wartet auf OK“, jeweils mit Notiz, worauf.
+  Einzelheiten: `docs/board.md`.
 - **Termin = Notiz am Eintrag** (Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md`): Wer in `termine.txt` einen Termin zu einem Board-Eintrag einträgt, verschiebt, abhakt oder streicht, setzt im selben Schritt am Eintrag eine Notiz (`board.sh notiz`; Datum und Uhrzeit, was, wer, Grund).
-- **Vorzug nur auf Nennung:** Ein Eintrag wird nur vorgezogen, wenn der Maintainer den Vorzug ausdrücklich nennt; sonst gilt die Auswahlregel oben. Das gilt für alle Sitzungen, Nachtlauf, Tagesroutine und Sparmodus; ein neuer Eintrag oder eine Nennung durch eine Sitzung ist kein Vorzug (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
+- **Vorzug nur auf Nennung:** Ein Eintrag wird nur vorgezogen, wenn der Maintainer den Vorzug ausdrücklich nennt; sonst gilt die Auswahlregel oben. Er steht nur in `~/halo-nacht/vorrang.txt` (Maintainer 20.12.2026). Das gilt für alle Sitzungen, Nachtlauf und Tagesroutine; ein neuer Eintrag oder eine Nennung durch eine Sitzung ist kein Vorzug (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
 - **Wer die Liste abarbeitet:** die Läufe (Karte engineer), jede andere Sitzung nur auf Aufforderung des
   Maintainers (dann ohne Rückfrage je Eintrag; je Eintrag committen, gesammelt pushen).
 - **Wünsche und Meldungen von Nutzern** kommen nie sofort ins Board: erst Einschätzung zu Machbarkeit
@@ -317,12 +346,11 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   „ja“, `ENTSCHEIDUNGEN.md`). Sagt der Maintainer
   zu einem Vorschlag „anlegen“, „eintragen“ oder „ja“, ist das sein OK: sein Wortlaut sofort in `ENTSCHEIDUNGEN.md` und
   als Termin in `termine.txt` (Punkt oben), nicht „Wartet auf OK“.
-- **Status:** In Progress bei Beginn; nach dem Commit Notiz mit Hash („committet, wartet auf
+- **Status:** In Progress bei Beginn; nach dem Commit Status „Wartet auf Prüfung“ mit Notiz und Hash („committet, wartet auf
   Push/CI“); Done erst, wenn sein Commit in einem veröffentlichten Release steckt (Maintainer 14.12.2026, „ja“,
-  `ENTSCHEIDUNGEN.md`; bis dahin bleibt der Eintrag In Progress bzw. „Wartet auf OK“, die Abläufe nach dem Release
-  setzen Done: `docs/release.md`). **Done heißt immer auch
-  archivieren** (`tests/board.sh status <id> done [<Hash>]`). Höchstens drei Einträge in Arbeit je
-  Sitzung; insgesamt höchstens fünf begonnene (Status In Progress, Arbeit noch nicht auf `main`; Todo,
+  `ENTSCHEIDUNGEN.md`; bis dahin bleibt der Eintrag „Wartet auf Prüfung“ bzw. „Wartet auf OK“, die Abläufe nach dem Release
+  setzen Done: `docs/release.md`; Zweifel nach dem Release enden in einem Status, `docs/release.md`). **Done heißt immer auch
+  archivieren** (`tests/board.sh status <id> done [<Hash>]`). Insgesamt höchstens fünf begonnene (Status In Progress, Arbeit noch nicht auf `main`; Todo,
   auch mit „Rest: …“, und Veröffentlichtes, das nur auf Abnahme wartet, zählen nicht; Ausnahmen Regel 0
   und Wünsche des Maintainers). Ist ein erster Teil veröffentlicht, mit Notiz „Rest: …“ zurück auf Todo
   (Maintainer 2.12.2026). Unfertiges am Ende mit Notiz zurück auf Todo; solange der Schalter der
@@ -332,10 +360,10 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   erfüllt, schließt neon-board sie mit Verweis (Done heißt archivieren); sonst Notiz „vermutlich mit <Version> erledigt,
   prüfen“ (Maintainer 7.12.2026, `ENTSCHEIDUNGEN.md`; Ablauf nach dem Release: `docs/release.md`).
 - **Titelanfang und Verweiszeile** (Maintainer 10.12.2026 über director, „alle vier beauftragen“, Fable-Bericht `2026-12-10-board-bereiche-fable.md`): Titel neuer Einträge beginnen mit einem von elf Anfängen (Mail, Kalender, Adressbuch, Aufgaben, Chat, Einstellungen, Seitenleiste, Bausteine, Tests, Betrieb, Store); jeder neue oder nachgetragene Eintrag trägt die Zeile „Überholt durch / Ersetzt: <ID oder –>“ (`docs/board.md`, `ENTSCHEIDUNGEN.md`).
-- **Aufwandszeile** (Maintainer 11.12.2026 über director, `ENTSCHEIDUNGEN.md`): Jeder neue Eintrag (egal ob die Sitzung ihn selbst oder über neon-board anlegt) trägt die Pflichtzeile `Aufwand: <1–10> · Modell: Sonnet|Opus` (Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau), abgegeben von der **veranlassenden** Sitzung (z. B. designer), nicht von neon-board; wer später Wesentliches ergänzt, passt sie an. `board.sh neu` lehnt Einträge ohne gültige Zeile ab. Sie ist die Schätzung des Verbrauchs für die Auswahlregel, bis Messwerte je Eintrag vorliegen. Der Sparmodus (nur über dem Soll) nimmt automatisch offene App-Einträge mit Aufwand ≤ `SPAR_MAX_AUFWAND` (`tests/tagesroutine.conf`, Start 4; Maintainer 14.12.2026, „ja“) und Modell Sonnet (`docs/regelwerk-kontingent.md`); scheitert einer, steigt der Aufwand um 2 (höchstens 10) und er wird nie wieder automatisch genommen.
+- **Aufwandszeile** (Maintainer 11.12.2026 über director, `ENTSCHEIDUNGEN.md`): Jeder neue Eintrag (egal ob die Sitzung ihn selbst oder über neon-board anlegt) trägt die Pflichtzeile `Aufwand: <1–10> · Modell: Sonnet|Opus` (Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau), abgegeben von der **veranlassenden** Sitzung (z. B. designer), nicht von neon-board; wer später Wesentliches ergänzt, passt sie an. `board.sh neu` lehnt Einträge ohne gültige Zeile ab. Sie ist die Schätzung des Verbrauchs für die Auswahlregel, bis Messwerte je Eintrag vorliegen, und bestimmt das Modell (Auswahlregel Punkt 6). Scheitert ein Eintrag, zählt ein Fehlversuch (Auswahlregel Punkt 8); eine neue Aufwandszeile kommt nur aus der Ursachensuche (Maintainer 20.12.2026).
 - **Sonnet bis Aufwand 4** (Maintainer 16.12.2026, `ENTSCHEIDUNGEN.md`): Jeder Eintrag mit Aufwand bis 4 wird mit Sonnet gebaut, nie mit Opus, auch wenn die Aufwandszeile „Modell: Opus“ nennt; Ausnahme nur rote Prüfungen („Rot bleibt rot“); ab Aufwand 5 gilt die Aufwandszeile.
-- **Verwandt-Zeile** (Maintainer 13.12.2026 über director: „ja variante 1 und 2 bauen“): `board.sh neu` schreibt nach dem Anlegen aus der Häufung (`tests/haeufung.py --zu`) „Verwandt: <Kurz-IDs> (Häufung)“ in den neuen und „Verwandt: <Kurz-ID>“ in die gefundenen Einträge (ohne Treffer „Verwandt: –“); nur Hinweis, Gruppen für die Auswahlregel (auch im Sparmodus) bildet der Titelanfang (`docs/board.md`).
-- **Mehrteilige Einträge teilen** (Maintainer 12.12.2026 über director; `docs/board.md`): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (Auswahlregel und Sparmodus erkennen Bereich und App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer, ohne Aufwandszeile für Bau („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“), und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
+- **Verwandt-Zeile** (Maintainer 13.12.2026 über director: „ja variante 1 und 2 bauen“): `board.sh neu` schreibt nach dem Anlegen aus der Häufung (`tests/haeufung.py --zu`) „Verwandt: <Kurz-IDs> (Häufung)“ in den neuen und „Verwandt: <Kurz-ID>“ in die gefundenen Einträge (ohne Treffer „Verwandt: –“); nur Hinweis, Gruppen für die Auswahlregel bildet der Titelanfang (`docs/board.md`).
+- **Mehrteilige Einträge teilen** (Maintainer 12.12.2026 über director; `docs/board.md`): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (die Auswahlregel und die Läufe erkennen Bereich und App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer, ohne Aufwandszeile für Bau („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“), und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
 - **Entscheidungen des Maintainers wörtlich:** mit Zitat und Herkunft eintragen (neu auch in
   `ENTSCHEIDUNGEN.md`), nie umschreiben; ändern oder aufheben nur mit neuem Zitat; eigene Deutungen
   kennzeichnen.

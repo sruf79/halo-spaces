@@ -22,7 +22,7 @@ Nutzer in GitHub nach `docs/github-komm.md`.
 
 ## B. neon entscheidet allein und meldet im Morgenbrief
 
-Reihenfolge der Liste (Auswahlregel in `AGENTS.md` „Aufgabenliste“), Modellwahl nach Sollkurve und 5-Stunden-Fenster, Zurücksetzen
+Reihenfolge der Liste (Auswahlregel in `AGENTS.md` „Aufgabenliste“), Modellwahl nach der Aufwandszeile und 5-Stunden-Fenster, Zurücksetzen
 eines Eintrags mit Notiz, Aufteilen großer Einträge in Schritte (`n/m`), Lauf der Tagesroutine,
 Kontingent-Schwellen innerhalb von `~/.config/halo-spaces/tagesroutine.conf`.
 

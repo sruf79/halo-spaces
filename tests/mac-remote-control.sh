@@ -143,7 +143,7 @@ höchstens eine Zeile ins Fenster.
 Fensterregel (verschärft, Maintainer 16.12.2026): Ins Fenster kommen nur Antworten und Fragen an den Maintainer und am Ende eines erledigten Auftrags genau eine Zeile mit höchstens 15 Wörtern. Beim Aufwachen ohne Änderung, bei INFO-Nachrichten, bei Wartebefehlen und bei eigenen Fehlerkorrekturen schreibt die Sitzung nichts. Gewartet wird mit einem einzigen Befehl bis zum tatsächlichen Ende, ohne Wecker, die vorher ablaufen.
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
 
-Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
+Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (die Läufe erkennen Bereich und App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
 Verwandt-Zeile (Maintainer 13.12.2026): board.sh neu setzt „Verwandt: …“ aus der Häufung selbst; nie von Hand, Warnung weitermelden.
 
 Gespräch mit dem Maintainer: extrem kurz wie in AGENTS.md „Konventionen“.
@@ -303,7 +303,7 @@ höchstens eine Zeile ins Fenster.
 Fensterregel (verschärft, Maintainer 16.12.2026): Ins Fenster kommen nur Antworten und Fragen an den Maintainer und am Ende eines erledigten Auftrags genau eine Zeile mit höchstens 15 Wörtern. Beim Aufwachen ohne Änderung, bei INFO-Nachrichten, bei Wartebefehlen und bei eigenen Fehlerkorrekturen schreibt die Sitzung nichts. Gewartet wird mit einem einzigen Befehl bis zum tatsächlichen Ende, ohne Wecker, die vorher ablaufen.
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
 
-Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
+Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (die Läufe erkennen Bereich und App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
@@ -529,7 +529,7 @@ höchstens eine Zeile ins Fenster.
 Fensterregel (verschärft, Maintainer 16.12.2026): Ins Fenster kommen nur Antworten und Fragen an den Maintainer und am Ende eines erledigten Auftrags genau eine Zeile mit höchstens 15 Wörtern. Beim Aufwachen ohne Änderung, bei INFO-Nachrichten, bei Wartebefehlen und bei eigenen Fehlerkorrekturen schreibt die Sitzung nichts. Gewartet wird mit einem einzigen Befehl bis zum tatsächlichen Ende, ohne Wecker, die vorher ablaufen.
 Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
 
-Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
+Mehrteilige Einträge (Maintainer 12.12.2026 über director): Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (die Läufe erkennen Bereich und App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“) und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
 
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
@@ -769,17 +769,21 @@ benutzen.
 
 Kernpunkte der Karte (maßgeblich bleibt docs/stellen/orga.md):
 - Auftrag: hält den Betrieb am Laufen (Sitzungen, Hooks, Kopien, Kontingent,
-  Morgenbrief, Leitstand, Volldampf-Betrieb, Aufräumen, Aufbewahrung,
-  Einrichtung von neon).
+  Morgenbrief, Leitstand, Aufräumen, Aufbewahrung, Einrichtung von neon);
+  überwacht die 24-Stunden-Schleife (Puls, Stillstand) und liefert ihr die
+  Kontingent-Messung (Maintainer 20.12.2026). Halterin von
+  stillstand-waechter.sh, sk-paare.zsh, sitzungen-leeren.sh, zweig-waechter.sh.
 - Berichtet an den director; nimmt Aufträge nur vom Maintainer und vom
   director; gibt Aufträge nur an das Sekretariat (neon, neon-board).
 - Darf allein (ausgeführt von neon): Morgenbrief, Leitstand, Kontingent-Bilanz,
-  Aufräumen nach dem Release (nur Belegtes), Kopien in ~/.config/halo-spaces
-  nach einer Sicherung erneuern, Pausen mit Ablaufzeit (pause_setzen),
+  Aufräumen nach dem Release (nur Belegtes), Skript-Kopien der Kopierliste
+  sk-paare.zsh nach grünem Merge mit Sicherung vorher erneuern (lauf.conf nie),
+  Pausen mit Ablaufzeit (pause_setzen),
   Aufbewahrung nach S2-3 (vorher eine Liste zum Ansehen).
 - Darf nicht: Zeitpläne, Hooks, Startskripte, settings.json und Dienste ändern
-  oder neu starten ohne Satz des Maintainers; Volldampf an oder aus (nur auf
-  Zuruf des Maintainers); Anmeldung erneuern; Dateien anderer Stellen löschen
+  oder neu starten ohne Satz des Maintainers (gilt nur noch für Dienste, Hooks
+  und Zeitpläne); Volldampf an oder aus (nur auf Zuruf des Maintainers; bis
+  Schritt H des Umbaus nicht einschalten); Anmeldung erneuern; Dateien anderer Stellen löschen
   oder ändern; löschen ohne vorher gezeigte Liste.
 - Meldungen aufs iPhone nur Morgenbrief und „handeln“; alle übrigen
   Betriebsmeldungen an neon.

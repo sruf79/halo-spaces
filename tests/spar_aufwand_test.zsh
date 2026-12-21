@@ -1,4 +1,7 @@
-# Prüfung von tests/spar-aufwand.zsh (Aufwandsauswahl des Sparmodus) ohne Netz:   zsh tests/spar_aufwand_test.zsh
+# Prüfung von tests/spar-aufwand.zsh (Kandidaten der Runde ohne Mac; bis 20.12.2026 Aufwandsauswahl des Sparmodus) ohne Netz:
+#   zsh tests/spar_aufwand_test.zsh
+# Seit der Auswahlregel (Maintainer 20.12.2026): Kandidat ist, wessen Aufwandszeile Sonnet ergibt (Aufwand ≤ 4 oder „Modell: Sonnet“),
+# keine Grenze SPAR_MAX_AUFWAND mehr; gescheitert → Notiz „Fehlversuch n: <Grund>“, beim zweiten Status Fehlgeschlagen.
 emulate -L zsh
 HIER=${0:A:h}; T=$(mktemp -d); trap 'rm -rf $T' EXIT; F=0
 pruefe() { if eval "$2" >/dev/null 2>&1; then print "OK      $1"; else print "FEHLER  $1"; F=1; fi }
@@ -28,17 +31,15 @@ Z() { print -r -- "Text\\nAufwand: $1\\nRest" }
   e PVTI_gs Bug Todo "Mail: gescheitert" "Text\\nAufwand: 1 · Modell: Sonnet\\nSparmodus-Automatik: gescheitert"
   print ']}' } > $T/b.json
 ids() { zsh $S waehlen ${1:-20} | cut -f1 | paste -sd' ' - }
-pruefe "Standardgrenze 4: nur Aufwand ≤ 4, Sonnet, Todo, App, Zeile gültig, ohne Vermerk (Bereichsfolge)" '[[ "$(ids)" == "PVTI_a3 PVTI_a4 PVTI_b2 PVTI_a1" ]]'
-pruefe "Grenzfall 4 aufgenommen, 5 nicht" '[[ "$(ids)" == *PVTI_a4* && "$(ids)" != *PVTI_a5* ]]'
-pruefe "Grenze 3 (Umgebung): Aufwand 4 fällt weg" '[[ "$(SPAR_MAX_AUFWAND=3 ids)" == "PVTI_a3 PVTI_b2 PVTI_a1" ]]'
-print 'SPAR_MAX_AUFWAND=5' > $T/k.conf
-pruefe "Grenze aus tagesroutine.conf (5): Aufwand 5 kommt dazu" '[[ "$(HALO_TAGESROUTINE_CONF=$T/k.conf ids)" == *PVTI_a5* ]]'
-pruefe "Grenze 10 nimmt alles mit gültiger Zeile und Sonnet (kein Opus, keine 0, kein klein, kein Vermerk)" '[[ "$(SPAR_MAX_AUFWAND=10 ids 20)" == "PVTI_a3 PVTI_a4 PVTI_b2 PVTI_a5 PVTI_a1" ]]'
-pruefe "Höchstens <Anzahl>" '[[ "$(ids 2)" == "PVTI_a3 PVTI_a4" ]]'
-pruefe "Zeile mit „· wartet auf <Kennung>“ wird auch bei Grenze 10 nie gewählt" '[[ "$(SPAR_MAX_AUFWAND=10 ids 20)" != *PVTI_wa* ]]'
-print -r -- "{\"items\":[$(e PVTI_w3 Bug Todo "Mail: warte drei" "$(Z '3 · Modell: Sonnet · wartet auf I6FHI')")]}" > $T/w.json
-: > $T/aufrufe
-pruefe "hochstufen behält den Zusatz „wartet auf“" 'HALO_SPAR_BOARD=$T/w.json zsh $S hochstufen PVTI_w3 && grep -q "Aufwand: 5 · Modell: Sonnet · wartet auf I6FHI" $T/aufrufe'
+pruefe "Aufwandszeile ergibt Sonnet: Aufwand ≤ 4 (auch Opus) oder Modell Sonnet; Todo, App, Zeile gültig, ohne Vermerk (Bereichsfolge)" '[[ "$(ids)" == "PVTI_op PVTI_a3 PVTI_a4 PVTI_b2 PVTI_a5 PVTI_a1" ]]'
+pruefe "Aufwand 3 mit Modell Opus aufgenommen (bis Aufwand 4 immer Sonnet), Aufwand 5 mit Sonnet auch" '[[ "$(ids)" == *PVTI_op* && "$(ids)" == *PVTI_a5* ]]'
+print -r -- "{\"items\":[$(e PVTI_o5 Bug Todo "Mail: Opus fünf" "$(Z '5 · Modell: Opus')"),$(e PVTI_o10 Bug Todo "Mail: Opus zehn" "$(Z '10 · Modell: Opus')")]}" > $T/o.json
+pruefe "Gegenprobe: ab Aufwand 5 mit Modell Opus kein Kandidat" '[[ -z "$(HALO_SPAR_BOARD=$T/o.json zsh $S waehlen)" ]]'
+print 'SPAR_MAX_AUFWAND=1' > $T/k.conf
+pruefe "SPAR_MAX_AUFWAND (Umgebung und tagesroutine.conf) wirkt nicht mehr (entfallen 20.12.2026)" '[[ "$(SPAR_MAX_AUFWAND=1 ids)" == "$(ids)" && "$(HALO_TAGESROUTINE_CONF=$T/k.conf ids)" == "$(ids)" ]]'
+pruefe "keine 0, kein „klein“, kein Vermerk, nichts ohne Zeile, nicht Wartet auf OK, kein Tests-Eintrag" '[[ "$(ids 20)" != *PVTI_x0* && "$(ids 20)" != *PVTI_kl* && "$(ids 20)" != *PVTI_gs* && "$(ids 20)" != *PVTI_no* && "$(ids 20)" != *PVTI_ok* && "$(ids 20)" != *PVTI_te* ]]'
+pruefe "Höchstens <Anzahl>" '[[ "$(ids 2)" == "PVTI_op PVTI_a3" ]]'
+pruefe "Zeile mit „· wartet auf <Kennung>“ wird nie gewählt" '[[ "$(ids 20)" != *PVTI_wa* ]]'
 # App-Anfänge (abgeleitet aus den 118 Einträgen vom 11.12.2026): je ein Beispiel, Aufwand 1, Sonnet
 app=("Mail-Suche: x" "Mailansicht: x" "Mail und Adressbuch: x" "Verfassen: x" "Verfassen-Fenster: x" "Lesefenster (einzeln geöffnete Mail): x" "Ordnerliste: x" "Suche: x" "Such- und Eingabefelder: x" "Kontakte: x" "Erinnerung „Snooze for“: x" "Einstellungen-Kachel per Ziehen" "Inaktive Kacheln: x" "Lichtschiene B6 statt Kegel" "Today Pane: x" "Toolbar: x" "Statusleiste entfernen, x" "Trennlinie Liste zu Vorschau: x" "Übergang: x" "Menü View: x" "Menüs: x" "Windows-Menü als Ring" "Dialoge: x" "Knöpfe: x" "Symbole: x" "Schrift: x" "Fenster: x" "Import: x" "Design: x" "CSS: x" "Spenden: x" "Logo neu: x" "Beim Öffnen einer Kachel" "Leistung/Tests: x" "Aufbau: x" "Seitenleiste: x" "Bausteine: x")
 nein=("Tests: x" "Betrieb: x" "Ablauf: x" "Doku: x" "Store: x" "Store und Manifest: x" "README und Store: x" "Werbung: x" "Release: x" "Logo: Store-Bild" "Organigramm: x" "Sparmodus: x" "Rundgang: x" "Designvorgaben: x" "Linux-VM auf neon" "Mailserver: x" "Designer: x")
@@ -49,21 +50,30 @@ nein=("Tests: x" "Betrieb: x" "Ablauf: x" "Doku: x" "Store: x" "Store und Manife
   print ']}' } > $T/app.json
 pruefe "alle App-Anfänge (${#app}) werden gewählt" '[[ "$(HALO_SPAR_BOARD=$T/app.json SPAR_MAX_AUFWAND=10 zsh $S waehlen 100 | grep -c "PVTI_app")" == ${#app} ]]'
 pruefe "Tests, Betrieb, Ablauf, Doku, Store, Werbung, Release, Logo (Store), Organigramm, Sparmodus, Rundgang, Designvorgaben, VM und Fremdanfänge (${#nein}) nie" '[[ "$(HALO_SPAR_BOARD=$T/app.json SPAR_MAX_AUFWAND=10 zsh $S waehlen 100 | grep -c "PVTI_nein")" == 0 ]]'
-# Hochstufung
+# Fehlversuch (Maintainer 20.12.2026: „2 Fehlversuche → Fehlgeschlagen“; Lücke 7: Notiz „Fehlversuch n: <Grund>“, höchste Nummer lesen)
+# Seit 20.12.2026 nur ein Weg (W7): spar-aufwand.zsh fehlversuch leitet an tests/fehlversuch.zsh neu … sparmodus weiter
+# (Protokoll und Morgenbrief-Datei hier in $T, nie die echten)
+export LOG=$T/fv.log HALO_FV_DATEI=$T/fehlgeschlagen.md HALO_PUSH_TROCKEN=1
 : > $T/aufrufe
-pruefe "hochstufen: Aufwand 3 → 5 über text, Notiz mit Vermerk" 'zsh $S hochstufen PVTI_a3 && grep -q "^text PVTI_a3 " $T/aufrufe && grep -q "^Aufwand: 5 · Modell: Sonnet" $T/aufrufe && ! grep -q "^Aufwand: 3" $T/aufrufe && grep -q "^notiz PVTI_a3 Sparmodus-Automatik: gescheitert" $T/aufrufe'
-: > $T/aufrufe; print -r -- "{\"items\":[$(e PVTI_h9 Bug Todo "Mail: neun" "$(Z '9 · Modell: Sonnet')")]}" > $T/h.json
-pruefe "hochstufen: höchstens 10" 'HALO_SPAR_BOARD=$T/h.json zsh $S hochstufen PVTI_h9 && grep -q "Aufwand: 10 · Modell: Sonnet" $T/aufrufe'
+pruefe "fehlversuch: erste Notiz „Fehlversuch 1: <Grund> (sparmodus, <Zeit>)“ über fehlversuch.zsh, Status In Progress, Aufwandszeile bleibt" 'HALO_HEUTE=2026-12-20 zsh $S fehlversuch PVTI_a3 "Prüfung rot" && grep -qx "notiz PVTI_a3 Fehlversuch 1: Prüfung rot (sparmodus, 2026-12-20 00:00)" $T/aufrufe && grep -qx "status PVTI_a3 arbeit" $T/aufrufe && ! grep -q "fehlgeschlagen" $T/aufrufe && ! grep -q "^text" $T/aufrufe && [[ ! -s $T/fehlgeschlagen.md ]]'
+: > $T/aufrufe; print -r -- "{\"items\":[$(e PVTI_f1 Bug Todo "Mail: einmal" "Text\nAufwand: 3 · Modell: Sonnet\n\nFehlversuch 1: rot (2026-12-19)")]}" > $T/f1.json
+pruefe "fehlversuch: zweiter Fehlversuch → Notiz „Fehlversuch 2“, Status Fehlgeschlagen und Zeile für den Morgenbrief" 'HALO_SPAR_BOARD=$T/f1.json HALO_HEUTE=2026-12-20 zsh $S fehlversuch PVTI_f1 && grep -qx "notiz PVTI_f1 Fehlversuch 2: ohne Grund (sparmodus, 2026-12-20 00:00)" $T/aufrufe && grep -qx "status PVTI_f1 fehlgeschlagen" $T/aufrufe && ! grep -q "status PVTI_f1 arbeit" $T/aufrufe && grep -q "| fehlgeschlagen | PVTI_f1 | Mail: einmal |" $T/fehlgeschlagen.md'
+: > $T/aufrufe; print -r -- "{\"items\":[$(e PVTI_f3 Bug Todo "Mail: drei Mal" "Text\nFehlversuch 3: x (2026-12-18)\nFehlversuch 1: y (2026-12-10)")]}" > $T/f3.json
+pruefe "fehlversuch: höchste Nummer lesen, nicht zählen (3 vorhanden → 4)" 'HALO_SPAR_BOARD=$T/f3.json zsh $S fehlversuch PVTI_f3 z && grep -q "^notiz PVTI_f3 Fehlversuch 4: z " $T/aufrufe'
 : > $T/aufrufe
-pruefe "hochstufen ohne gültige Zeile: nur Notiz mit Vermerk, Exit ≠ 0" '! zsh $S hochstufen PVTI_no && grep -q "^notiz PVTI_no Sparmodus-Automatik: gescheitert" $T/aufrufe && ! grep -q "^text" $T/aufrufe'
-# nach der Hochstufung (Vermerk im Text) nie wieder automatisch, auch wenn die Grenze groß genug wäre
+pruefe "fehlversuch: Eintrag fehlt → Exit ≠ 0, keine Notiz" '! zsh $S fehlversuch PVTI_gibtsnicht && [[ ! -s $T/aufrufe ]]'
+: > $T/aufrufe
+pruefe "hochstufen ist der alte Name und tut dasselbe (Notiz Fehlversuch, kein Aufwand + 2)" 'zsh $S hochstufen PVTI_a4 && grep -q "^notiz PVTI_a4 Fehlversuch 1: " $T/aufrufe && ! grep -q "^text" $T/aufrufe'
+# Altvermerk „Sparmodus-Automatik: gescheitert“ (bis zur einmaligen Umstellung beim Wechsel, Lücke 13) bleibt draußen
 print -r -- "{\"items\":[$(e PVTI_h5 Bug Todo "Mail: fünf" "Text\\nAufwand: 5 · Modell: Sonnet\\nSparmodus-Automatik: gescheitert im Sparmodus")]}" > $T/h5.json
-pruefe "nach Hochstufung mit Vermerk auch bei Grenze 10 nicht mehr gewählt" '[[ -z "$(HALO_SPAR_BOARD=$T/h5.json SPAR_MAX_AUFWAND=10 zsh $S waehlen)" ]]'
-# Design-Eintrag mit festem Soll und „Modell: Sonnet“ (Maintainer 11.12.2026, Beispiel QibBQ) wird genommen; mit „Modell: Opus“ nicht
+pruefe "Altvermerk „Sparmodus-Automatik: gescheitert“: nicht gewählt" '[[ -z "$(HALO_SPAR_BOARD=$T/h5.json zsh $S waehlen)" ]]'
+# Design-Eintrag mit festem Soll und „Modell: Sonnet“ (Maintainer 11.12.2026, Beispiel QibBQ) wird genommen; mit „Modell: Opus“
+# seit 20.12.2026 bis Aufwand 4 auch (Modell nach der Aufwandszeile), ab 5 nicht
 { print '{"items":['; e PVTI_d4 Feature Todo "Mail: Absenderbild: Logos größer in den Kreis (Variante A)" "$(Z '4 · Modell: Sonnet')"; print ,
-  e PVTI_d5 Feature Todo "Mail: Absenderbild: Rand schärfer" "$(Z '4 · Modell: Opus')"; print ']}' } > $T/d.json
-pruefe "Design-Eintrag (Absenderbild) mit Modell Sonnet wird gewählt" '[[ "$(HALO_SPAR_BOARD=$T/d.json ids)" == "PVTI_d4" ]]'
-pruefe "Gegenprobe: gleicher Eintrag mit Modell Opus wird nicht gewählt" '[[ "$(HALO_SPAR_BOARD=$T/d.json ids)" != *PVTI_d5* ]]'
+  e PVTI_d5 Feature Todo "Mail: Absenderbild: Rand schärfer" "$(Z '4 · Modell: Opus')"; print ,
+  e PVTI_d6 Feature Todo "Mail: Absenderbild: Schatten" "$(Z '6 · Modell: Opus')"; print ']}' } > $T/d.json
+pruefe "Design-Eintrag (Absenderbild) mit Modell Sonnet und mit Aufwand 4 und Modell Opus wird gewählt" '[[ "$(HALO_SPAR_BOARD=$T/d.json ids)" == "PVTI_d4 PVTI_d5" ]]'
+pruefe "Gegenprobe: Design-Eintrag mit Aufwand 6 und Modell Opus wird nicht gewählt" '[[ "$(HALO_SPAR_BOARD=$T/d.json ids)" != *PVTI_d6* ]]'
 # Auswahlregel (AGENTS.md „Aufgabenliste“, Maintainer 16.12.2026): Gruppe mit „In Progress“ zuerst, Gruppen nach Bereich am Stück
 { print '{"items":['
   e PVTI_ga1 Feature Todo "Mail: Gruppe a1" "$(Z '3 · Modell: Sonnet')"; print ,
@@ -98,11 +108,11 @@ pruefe "Gegenprobe: die alte Sperre „kein Design-Eintrag (der Designer braucht
 print -r -- "PVTI_kh1	erledigt abc" > $T/heute.txt
 kand() { HALO_SPAR_BOARD=$T/k.json zsh $S kandidaten $T/heute.txt }
 kids() { kand | cut -f1 | paste -sd' ' - }
-pruefe "kandidaten: Reihenfolge von waehlen, ohne heute Bearbeitete" '[[ "$(kids)" == "PVTI_kn1 PVTI_kd1 PVTI_km1 PVTI_kv1" ]]'
+pruefe "kandidaten: Reihenfolge von waehlen, ohne heute Bearbeitete" '[[ "$(kids)" == "PVTI_kn1 PVTI_kd1 PVTI_ko1 PVTI_km1 PVTI_kv1" ]]'
 pruefe "kandidaten (c): Design-Eintrag mit „Soll:“-Zeile ist Kandidat, Hinweis Bedingung 5" '[[ "$(kand)" == *"PVTI_kd1	Design mit festem Soll: zulässig (Bedingung 5)	Design: Griff Variante A"* ]]'
 pruefe "kandidaten (c): Eintrag mit Mac-Messung ist Kandidat, Hinweis „wenn der Mac frei ist“" '[[ "$(kand)" == *"PVTI_km1	Mac-Messung: zulässig, wenn der Mac frei ist (mac-frei.zsh)	Fenster: Ausblenden am Mac"* ]]'
 pruefe "kandidaten: Hinweis „-“, wenn nichts davon zutrifft" '[[ "$(kand)" == *"PVTI_kn1	-	Kalender: normal"* ]]'
-pruefe "Gegenprobe: Design mit Modell Opus, Eintrag mit Opus, Done und heute Bearbeitetes sind keine Kandidaten" '[[ "$(kids)" != *PVTI_ko1* && "$(kids)" != *PVTI_kvo* && "$(kids)" != *PVTI_kv2* && "$(kids)" != *PVTI_kh1* ]]'
+pruefe "Gegenprobe: Eintrag mit Aufwand 6 und Opus, Done und heute Bearbeitetes sind keine Kandidaten (Design Aufwand 3 Opus schon)" '[[ "$(kids)" == *PVTI_ko1* && "$(kids)" != *PVTI_kvo* && "$(kids)" != *PVTI_kv2* && "$(kids)" != *PVTI_kh1* ]]'
 pruefe "Board nicht lesbar: Exitcode 1, keine Ausgabe" 'print kaputt > $T/kaputt.json; ! HALO_SPAR_BOARD=$T/kaputt.json zsh $S kandidaten $T/heute.txt && [[ -z "$(HALO_SPAR_BOARD=$T/kaputt.json zsh $S kandidaten 2>/dev/null)" ]]'
 pruefe "Auftrag (c): „braucht Mac-Messung“ und „Design-Umbau“ mit festem Soll sind keine Ausschlussgründe" 'grep -q "Keine Ausschlussgründe nach diesen Bedingungen" $A && grep -q "„braucht Mac-Messung“ (Messen am Mac ist erlaubt" $A && grep -q "„Design-Umbau“ bzw. „Design“ bei einem Eintrag mit festem Soll" $A'
 # Testzeit-Einträge zu oft flackernden Prüfungen (RAS_o, Maintainer 14.12.2026): „Tests: …“ mit dem Namen einer Prüfung, die in
@@ -114,12 +124,22 @@ for l in 1 2 3 4; do print -r -- "$jetzt	flackert	80$l	1	main	abc1234	linux (esr
 { print '{"items":['
   e PVTI_fl1 Bug Todo "Tests: Today-Pane: Trennstrich gleitet beim Ausblenden mit flackert" "$(Z '2 · Modell: Sonnet')"; print ,
   e PVTI_fl2 Bug Todo "Tests: Kalender: Monatsansicht Ganztagstermine bleiben stehen flackert" "$(Z '2 · Modell: Sonnet')"; print ,
-  e PVTI_fl3 Bug Todo "Tests: Ablauf der Prüfung Today-Pane: Trennstrich gleitet beim Ausblenden mit" "$(Z '2 · Modell: Opus')"; print ,
+  e PVTI_fl3 Bug Todo "Tests: Ablauf der Prüfung Today-Pane: Trennstrich gleitet beim Ausblenden mit" "$(Z '6 · Modell: Opus')"; print ,
   e PVTI_fl4 Bug Todo "Betrieb: Today-Pane: Trennstrich gleitet beim Ausblenden mit" "$(Z '2 · Modell: Sonnet')"; print ,
   e PVTI_fl5 Bug Todo "Tests: Fehlerkonsole etwas anderes" "$(Z '2 · Modell: Sonnet')"
   print ']}' } > $T/fl.json
 wf() { HALO_SPAR_BOARD=$T/fl.json HALO_FLACKERN_LOG=$FL zsh $S waehlen 20 | cut -f1 | paste -sd' ' - }
 pruefe "flacker: Tests-Eintrag zu einer Prüfung mit 5 Wiederholungen in 7 Tagen wird Kandidat" '[[ "$(wf)" == "PVTI_fl1" ]]'
-pruefe "flacker Gegenprobe: 4 Wiederholungen, Modell Opus, Betrieb-Titel und fremder Tests-Eintrag bleiben draußen" '[[ "$(wf)" != *PVTI_fl2* && "$(wf)" != *PVTI_fl3* && "$(wf)" != *PVTI_fl4* && "$(wf)" != *PVTI_fl5* ]]'
+pruefe "flacker Gegenprobe: 4 Wiederholungen, Aufwand 6 mit Modell Opus, Betrieb-Titel und fremder Tests-Eintrag bleiben draußen" '[[ "$(wf)" != *PVTI_fl2* && "$(wf)" != *PVTI_fl3* && "$(wf)" != *PVTI_fl4* && "$(wf)" != *PVTI_fl5* ]]'
 pruefe "flacker Gegenprobe: ohne flackern.log bleibt jeder Tests-Eintrag draußen" '[[ -z "$(HALO_SPAR_BOARD=$T/fl.json HALO_FLACKERN_LOG=$T/nichts.log zsh $S waehlen 20)" ]]'
+# kritisch (Lücke 5, Maintainer 20.12.2026): nur offene Einträge mit der Zeile „Kritisch: ja“
+{ print '{"items":['
+  e PVTI_kr1 Bug Todo "Mail: Absturz" "Text\nKritisch: ja\n$(Z '6 · Modell: Opus')"; print ,
+  e PVTI_kr2 Bug "In Progress" "Kalender: Datenverlust" "Kritisch: ja"; print ,
+  e PVTI_kr3 Bug Done "Mail: alt" "Kritisch: ja"; print ,
+  e PVTI_kr4 Bug Todo "Mail: nur erwähnt" "Ist das Kritisch: ja oder nein?"; print ,
+  e PVTI_kr5 Bug Todo "Mail: nein" "Kritisch: nein"
+  print ']}' } > $T/kr.json
+pruefe "kritisch: offene Einträge mit eigener Zeile „Kritisch: ja“ (Todo, In Progress), nichts sonst" '[[ "$(HALO_SPAR_BOARD=$T/kr.json zsh $S kritisch | cut -f1 | paste -sd" " -)" == "PVTI_kr1 PVTI_kr2" ]]'
+pruefe "kritisch: Board nicht lesbar → Exitcode 1" '! HALO_SPAR_BOARD=$T/kaputt.json zsh $S kritisch'
 exit $F

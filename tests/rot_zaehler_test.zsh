@@ -71,13 +71,13 @@ RF=$(sed -n '/^rot_melden() {/,/^}/p' $RU)
 RM() { ( LOG=/dev/null; source $HIER/lauf-hilfen.zsh; HALO_ROT_JETZT=$J HALO_PUSH_TROCKEN=1 VERSION=3.33.0 HIER=$HIER VOLLDAMPF=$1; shift
          eval "$RF"; rot_melden "$@" ) 2>&1 }
 rm -f $T/rot.txt
-pruefe "Release unter Tage: Push-Lauf nach Wiederholung rot → Zähler, Stufe, Meldung an neon" \
-  "$(HALO_RUT_CI='failure 2' RM '' fedcba9876543210)" '^ROT-STUFE: 1\. Rot von Stand fedcba9 .* → Opus$' \
+pruefe "Release unter Tage: Push-Lauf nach Wiederholung rot → Meldung an neon, Untersuchung Opus (W7)" \
+  "$(HALO_RUT_CI='failure 2' RM '' fedcba9876543210)" '^ROT: Stand fedcba9 nach der Wiederholung rot → Untersuchung Opus$' \
   '^TROCKEN: an_neon \[release-unter-tage\] ROT: Release 3\.33\.0, Stand fedcba9' 'systematic-debugging' 'docs/release\.md'
-pruefe "Release unter Tage: Zählerzeile mit Schlüssel „Stand <Hash>“" "$(cut -f2,3,4 $T/rot.txt)" $'^Stand fedcba9\tmain\t1$'
-pruefe "Release unter Tage: erster Versuch rot (noch keine Wiederholung) zählt nicht" "$(HALO_RUT_CI='failure 1' RM '' fedcba9876543210; grep -c . $T/rot.txt)" '^1$'
-pruefe "Release unter Tage: CI grün (Update-Test o. ä.) zählt nicht" "$(HALO_RUT_CI='success 1' RM '' fedcba9876543210; grep -c . $T/rot.txt)" '^1$'
-pruefe "Release unter Tage im Volldampf: meldet der Wächter, hier nichts" "$(HALO_RUT_CI='failure 2' RM 1 fedcba9876543210; grep -c . $T/rot.txt)" '^1$'
+pruefe "Release unter Tage: kein alter Rot-Zähler, keine Modellstufe mehr (W7)" "$([[ -e $T/rot.txt ]] && print zaehler; HALO_RUT_CI='failure 2' RM '' fedcba9876543210 | grep -c Modellstufe)" '^0$'
+pruefe "Release unter Tage: erster Versuch rot (noch keine Wiederholung) meldet nichts" "$(HALO_RUT_CI='failure 1' RM '' fedcba9876543210 | grep -c .)" '^0$'
+pruefe "Release unter Tage: CI grün (Update-Test o. ä.) meldet nichts" "$(HALO_RUT_CI='success 1' RM '' fedcba9876543210 | grep -c .)" '^0$'
+pruefe "Release unter Tage im Volldampf: meldet der Wächter, hier nichts" "$(HALO_RUT_CI='failure 2' RM 1 fedcba9876543210 | grep -c .)" '^0$'
 pruefe "Release unter Tage: rot_melden vor dem Abbruch bei gescheitertem release.sh" "$(grep -c '^NUR_CI=1 ./release.sh \$VERSION || { rot_melden' $RU)" '^1$'
 
 # --- Verweise für Sitzungen und Agenten ---

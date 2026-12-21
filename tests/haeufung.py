@@ -469,9 +469,10 @@ def aelteste_machbar(items, datum, n=3, git=None, arbeit=None, jetzt=None):
 
 
 def offen(items):
-    # „Pausiert“ (22.11.2026): bewusst zurückgestellt, nicht planen
+    # „Pausiert“ (22.11.2026): bewusst zurückgestellt, nicht planen; „Wartet auf Prüfung“ (gebaut) und
+    # „Fehlgeschlagen“ (zweimal gescheitert) ebenso nicht (Auswahlregel, Maintainer 20.12.2026)
     return [Eintrag(d) for d in items
-            if (d.get('status') or '') not in ('Done', 'Wartet auf OK', 'Pausiert')]
+            if (d.get('status') or '') not in ('Done', 'Wartet auf OK', 'Pausiert', 'Wartet auf Prüfung', 'Fehlgeschlagen')]
 
 
 def board_lesen():

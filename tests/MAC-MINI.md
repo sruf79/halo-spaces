@@ -834,8 +834,8 @@ kein neuer Eintrag mehr; dann pushen und den CI-Lauf für genau diesen Commit
 abwarten (`tests/ci-warten.sh`, etwa 50 Minuten, mit Dunkelmodus etwa 70:
 erst Linux ~17, danach `mac` hell ~17 bzw. hell und dunkel ~35, `windows` ~19). Grün: Versionshinweise, `release.sh` (überspringt die Tests
 dank grüner CI), `publish.sh`. Rot: kleine Ursache beheben oder den Verursacher
-über `tests/rot-nebenzweig.sh` zurücknehmen (nie ein nacktes `git revert`), erneut pushen und warten – höchstens zwei
-Reparaturrunden, keine neue ab 07:30, sonst kein Release. Nach grüner CI
+über `tests/rot-nebenzweig.sh` zurücknehmen (nie ein nacktes `git revert`), erneut pushen und warten – letzte
+Reparaturrunde Beginn spätestens 05:00, Rücknahme spätestens 06:30 gepusht, sonst kein Release (Maintainer 20.12.2026). Nach grüner CI
 und Release arbeitet er vor 06:30 alle machbaren Einträge des Plans weiter ab
 (Entscheidungen des Maintainers vom 5. und 8.11.2026, Wortlaut in
 `ENTSCHEIDUNGEN.md`): je Eintrag nur `--only` lokal, grün committen, rot
@@ -1020,7 +1020,8 @@ Prüfungen; Exitcode 0 grün, 1 rot, 2 läuft noch, 3 abgebrochen, 4 kein Lauf.
 
 ## 15. Wochenprüfung
 
-Sonntags um 08:00 wertet Claude Code die letzten 7 Tage aus (LaunchAgent
+Dienstags um 06:00 (Maintainer 20.12.2026, vorher sonntags 08:00) wertet Claude Code die 7 Tage bis
+Dienstag 06:00 aus (LaunchAgent
 `at.halo-spaces.wochenpruefung`, `tests/wochenpruefung.sh`, Auftrag
 `tests/wochenpruefung-auftrag.md`; keine geplante Aufgabe der Desktop-App).
 

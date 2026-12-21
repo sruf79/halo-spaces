@@ -9,7 +9,7 @@ fall() {
   local json rc
   if [[ $cmd == @roh:* ]]; then json=${cmd#@roh:}
   else json=$(python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":sys.argv[1]}}))' "$cmd"); fi
-  print -r -- "$json" | env HALO_SPERRE_AUS=/nonexistent/sperre HALO_RUNNER=nein HALO_CI_NOETIG=nein HALO_ZR_FAELLIG=/nonexistent/zf.txt "$@" zsh $H 2>/dev/null
+  print -r -- "$json" | env HALO_SPERRE_AUS=/nonexistent/sperre HALO_RUNNER=nein HALO_CI_NOETIG=nein HALO_ZR_FAELLIG=/nonexistent/zf.txt HALO_NACHT_FERTIG=nein "$@" zsh $H 2>/dev/null
   rc=$?; ((ANZ++))
   if [[ $rc == $erw ]]; then print "OK      $name"; else print "FEHLER  $name (Exit $rc, erwartet $erw)"; ((FEHL++)); fi
 }
@@ -29,6 +29,8 @@ fall "02:00 Push in Kette gesperrt" 2 "cd x && git push" HALO_JETZT=0200
 fall "02:00 Push mit HALO_LAUF erlaubt" 0 $P HALO_JETZT=0200 HALO_LAUF=nachtlauf
 fall "08:59 Push gesperrt" 2 $P HALO_JETZT=0859
 fall "09:00 Push erlaubt" 0 $P HALO_JETZT=0900
+fall "06:40 Push nach dem Ende des Nachtlaufs erlaubt (Lücke 9, 20.12.2026)" 0 $P HALO_JETZT=0640 HALO_NACHT_FERTIG=ja
+fall "06:40 Push gesperrt, solange der Nachtlauf läuft" 2 $P HALO_JETZT=0640 HALO_NACHT_FERTIG=nein
 fall "02:00 push --delete erlaubt" 0 "git push origin --delete x" HALO_JETZT=0200
 fall "02:00 Push von Tags allein erlaubt" 0 "git push origin --tags" HALO_JETZT=0200
 fall "02:00 Push main:pruef/nacht-* erlaubt" 0 "git push origin main:refs/heads/pruef/nacht-2026-12-13-ab12cd34" HALO_JETZT=0200

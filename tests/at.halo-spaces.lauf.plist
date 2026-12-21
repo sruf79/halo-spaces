@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Vorlage der 24-Stunden-Schleife (tests/lauf.sh, Bauplan 20.12.2026 Abschnitt 3 und 5): Start täglich 01:30; endet das
+     Skript vorher mit einem Fehler (Absturz, Exitcode ungleich 0), startet launchd es neu (KeepAlive SuccessfulExit false;
+     eine lebende Schleife hält schleife.lock, ein zweiter Start endet sofort mit 0). Ab 23:00 endet es mit 0 und bleibt bis
+     zum nächsten Start aus. Kein Repo-Argument: das Skript arbeitet im eigenen Klon ~/halo-lauf/repo.
+     Programm wie beim Nachtlauf ~/.config/halo-spaces/bin/halo-zsh (Festplattenvollzugriff, tests/mac-mini-setup.sh).
+     NICHT geladen. Einschalten nur mit Klasse-C-Satz des Maintainers (Wechsel Stufe 1 bzw. 2, Bauplan Abschnitt 5):
+     lauf.sh, lauf.conf, gruppe-nach-main.zsh und lauf-hilfen.zsh nach ~/.config/halo-spaces kopieren (tests/sk-paare.zsh),
+     Klon ~/halo-lauf/repo anlegen, plist nach ~/Library/LaunchAgents, launchctl bootstrap. Stufe 1 (nur Tag): Hour 6,
+     Minute 30 und NUR_TAG=ja in ~/.config/halo-spaces/lauf-lokal.conf (überschreibt die Kopierliste nie); Stufe 2: wie
+     hier (01:30), NUR_TAG=ja dort entfernen. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>at.halo-spaces.lauf</string>
+  <key>ProgramArguments</key>
+  <array><string>/Users/neosky.cat/.config/halo-spaces/bin/halo-zsh</string><string>/Users/neosky.cat/.config/halo-spaces/lauf.sh</string></array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>1</integer><key>Minute</key><integer>30</integer></dict>
+  <key>KeepAlive</key>
+  <dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><false/>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>/Users/neosky.cat/Library/Logs/halo-lauf.log</string>
+  <key>StandardErrorPath</key><string>/Users/neosky.cat/Library/Logs/halo-lauf.log</string>
+</dict>
+</plist>

@@ -1,4 +1,4 @@
-Unbeaufsichtigte Tagesroutine halo.spaces auf neon (gestartet von tests/tagesroutine.sh, Mo–Fr ab 09:00, Sa und So ab 09:00, jeweils bis 22:00).
+Unbeaufsichtigte Tagesroutine halo.spaces auf neon (gestartet von tests/tagesroutine.sh, jeden Tag sobald der Nachtlauf fertig ist, frühestens 06:30, bis 22:00).
 Niemand sieht zu und antwortet sofort; Designfragen meldet das Skript sofort aufs iPhone (Abschnitt
 „Designer“), andere Fragen am Tagesende. AGENTS.md gilt vollständig; Abweichungen und
 Ergänzungen stehen hier. Das Skript ruft dich mehrmals auf: einmal für den Plan, danach je Runde für
@@ -30,7 +30,7 @@ der Woche nur P4 und spürbare Nutzer-Bugs; Sammelfrage S0 22.11.2026; ENTSCHEID
 Regeln:
 1. Reihenfolge: neue bzw. nicht gepushte Commits durchsehen (im Arbeitsordner git log origin/main..HEAD und
    in ~/halo-spaces git log origin/main..main, Commits seit dem letzten Nachtlauf), dann die Liste laden und allein nach der Auswahlregel wählen (AGENTS.md
-   „Aufgabenliste“, Block „Auswahlregel“; Maintainer 16.12.2026). „Wartet auf OK“ bleibt liegen. Einträge mit Status „Pausiert“ (seit 22.11.2026,
+   „Aufgabenliste“, Block „Auswahlregel“; Maintainer 20.12.2026). „Wartet auf OK“ bleibt liegen. Einträge mit Status „Pausiert“ (seit 22.11.2026,
    Umbau-Woche) werden nicht geplant, nicht bearbeitet und nicht geschlossen. Je Eintrag committen (nur eigene
    Hunks, Stil nach AGENTS.md), nie pushen. Betroffene Prüfungen nur lokal mit
    python3 tests/halo_test.py --port 2850 --only "…" (hell; --dark nur bei Farben). Frei-Prüfung vor jedem lokalen
@@ -43,8 +43,8 @@ Regeln:
    arbeitet, ist kein Grund zu warten.
 1-0. Übergabe des directors (Maintainer 4.12.2026, Ausnahme von der Ablauf-Ruhe, Wortlaut in ENTSCHEIDUNGEN.md):
    Lies vor der Planung die neueste Datei ~/halo-nacht/uebergabe-*.md (nach Datum im Namen). Ihre Punkte gehen nach
-   Regel 0 vor allen anderen Einträgen, in ihrer Reihenfolge, soweit Modell und Sparmodus sie erlauben (ein Punkt, den
-   das Modell der Runde nicht schafft oder den der Sparmodus nicht zulässt, bleibt stehen; im Bericht je Punkt gemacht
+   Regel 0 vor allen anderen Einträgen, in ihrer Reihenfolge, soweit Modell und freies Kontingent sie erlauben (ein Punkt, den
+   das Modell der Runde nicht schafft oder den die Stufe der Runde nicht zulässt, bleibt stehen; im Bericht je Punkt gemacht
    oder mit Grund nicht). Sie gehen auch vor Belegung und Abnahme-Ausschluss. Gibt es keine Übergabe-Datei, gilt Regel 1.
 1a. Redesign-Woche (gilt nur bis 24.11.2026 01:00, Ende der Zeile in ~/halo-nacht/volldampf.txt; Freigabe des
    Maintainers 16.11.2026, Wortlaut in ENTSCHEIDUNGEN.md, Plan ~/halo-aufgaben/vorschau/nachtlauf-plan-2026-11-17.md,
@@ -70,8 +70,8 @@ Regeln:
    „committet auf pruef/tagesroutine-<datum>, wartet auf Push/CI“ mit Hash.
 4. Prüfungen nie abschwächen (keine Toleranzen hochsetzen, keine Prüfung entfernen oder als bekannt
    markieren, um Rot zu verdecken). Bei Rot: Ursache beheben oder Änderungen verwerfen (git checkout)
-   und den Eintrag mit Notiz zurück auf Todo. Höchstens drei Einträge zugleich in Arbeit (In Progress
-   ohne „wartet auf Push/CI“). Nichts veröffentlichen.
+   und den Eintrag mit Notiz zurück auf Todo. Insgesamt höchstens fünf begonnene Einträge (AGENTS.md „Status“; die
+   Grenze von drei je Sitzung entfällt seit 20.12.2026). Nichts veröffentlichen.
 5. Zeitfenster-Hook und HALO_LAUF wie beim Nachtlauf. Pausen nur über ~/halo-nacht/pausen.txt
    (setzt das Skript); nie eigene Sperrdateien anlegen.
 
@@ -118,8 +118,10 @@ Plan-Runde („JETZT: Plan-Runde“):
   4 Stunden). Ältere Notiz ohne „committet auf …“: Eintrag normal planen; mit „committet auf pruef/worker-…“: nicht
   planen, den Commit übernimmt der Nachtlauf.
   Ist keine geeignete Aufgabe da: nichts erfinden, leeren Plan lassen und im Abschnitt sagen, warum.
-- Auswahl (Maintainer 16.12.2026): allein die Auswahlregel in AGENTS.md „Aufgabenliste“ (Gruppen nach Titelanfang,
-  gewählt nach dem freien Kontingent; Einträge einer Gruppe stehen im Plan hintereinander). Die Zeile „Häufung (Skript)“
+- Auswahl (Maintainer 20.12.2026): allein die Auswahlregel in AGENTS.md „Aufgabenliste“ (Gruppen nach Titelanfang,
+  gewählt nach dem freien Kontingent der Zeile „Kontingent“ oben; Einträge einer Gruppe stehen im Plan hintereinander).
+  Steht oben „nur Stufen 1–3“ (freies Kontingent ≤ 0), plane nur rote Prüfungen, Vorzüge aus vorrang.txt und Einträge
+  der Zeile „Kritisch (Skript)“ (Zeile „Kritisch: ja“ im Eintrag; nicht selbst urteilen). Die Zeile „Häufung (Skript)“
   oben und ~/halo-nacht/<datum>-haeufung.md (Gruppen, Alter) sind nur Hinweis; verbindlich bleibt daraus nur die
   „Belegung (Skript)“ (oben). Der Abschnitt „## Plan“ nennt die gewählte Gruppe, ihren geschätzten Verbrauch und das
   gemessene freie Kontingent.
@@ -131,7 +133,7 @@ Plan-Runde („JETZT: Plan-Runde“):
 oder Platzierung: Größe, Abstand, Knopf, Symbol, Platzierung, Farbe, Schrift, Ausrichtung), nur wenn die
 Vorab-Prüfung (design-vorgaben.md 6a, auch: kein jüngerer freigegebener Eintrag zur selben Stelle, Maintainer 15.11.2026) besteht; im Abschnitt „## Plan“ je Design-Eintrag „Vorab geprüft:
 ja, Designer“ bzw. „Vorab geprüft: nein, <was fehlt>“ (dann nicht planen). Reihenfolge nach der Auswahlregel
-(Regel 1). Das Skript wählt danach je Zeile das Modell (design mindestens Opus, sonst heute nicht; Ausnahme nur im Sparmodus: Design-Eintrag mit festgelegtem Soll und Aufwandszeile ‚Modell: Sonnet‘, Punkt 5 dort).
+(Regel 1). Das Skript wählt danach je Zeile das Modell nach der Aufwandszeile (bis Aufwand 4 Sonnet, ab 5 das genannte; ohne Zeile komplex und design Opus, routine Sonnet; Maintainer 20.12.2026).
 - Abschnitt „## Plan“ (Pfad oben): Plan mit Begründung je Einstufung, Zusammenlegungen,
   übersprungene Einträge mit Grund. Board-Stände zitieren statt zusammenfassen.
 
@@ -179,8 +181,8 @@ Tagesroutine veröffentlicht nur noch über „Release unter Tage“.
 Eintragsrunde („JETZT: genau einen Eintrag bearbeiten“):
 - Status In Progress (tests/board.sh status <id> arbeit), Ursache klären, beheben, Prüfung in
   run_checks() ergänzen, betroffene Prüfungen grün (Regel 1), im Arbeitsordner committen. Danach Notiz in den
-  Eintrag „committet auf pruef/tagesroutine-<datum>, wartet auf Push/CI“ mit Hash; Status bleibt In Progress (Done erst nach grüner CI des
-  Nachtlaufs).
+  Eintrag „committet auf pruef/tagesroutine-<datum>, wartet auf Push/CI“ mit Hash und Status „Wartet auf Prüfung“
+  (tests/board.sh status <id> pruefung; Done erst, wenn der Commit in einem Release steckt).
 - Nur diesen einen Eintrag. Kein weiterer, auch wenn Zeit bleibt – das Skript prüft vorher das
   Kontingent.
 - Ergebnisdatei (Pfad oben), genau eine Zeile:
@@ -195,51 +197,39 @@ Eintragsrunde („JETZT: genau einen Eintrag bearbeiten“):
   mit Ergebnis, bei „zurück“ was im Weg war. Deutsch, knapp, für einen Admin, der kein Programmierer
   ist.
 
-Kontingent und Sparmodus (Maintainer 12.11.2026, „wäre es nicht sinnvoller, anstatt nichts zu machen
-weil wir über dem soll sind das vorhandene restkontingent auf die verbleibende restzeit (tage, stunden)
-zu dividieren und nur vorhandene aufgaben der liste welche mit dem niedrigsten ki modell erledigt werden
-können abzuarbeiten?“, Freigabe „Ja, einspielen und heute starten“): Das Skript liest vor jeder Runde
-das Kontingent und entscheidet allein. Bis zum Soll gelten die Stufen oben (Plan-Runde, Eintragsrunden; Auswahl allein nach
-der Auswahlregel in AGENTS.md). Der Sparmodus gilt nur über dem Soll und bleibt dort, wie er ist (Maintainer 16.12.2026).
-Liegt die Woche über dem Soll (auch über SPAR_MAX, Maintainer 12.12.2026), ruft es statt Plan- und Eintragsrunden
-je Entscheidung eine Sparmodus-Runde mit dem Sparmodus-Modell auf (seit Maintainer 8.12.2026 Punkt 4 Sonnet statt
-Haiku; kleine App-Einträge, die der director vorsortiert hat, ohne feste Tagesgrenze, es zählt nur die Kostenprüfung,
-Maintainer 11.12.2026; sie gehen mit dem Release der Nacht hinaus, ohne eigenes Release am Tag; Wortlaut in
-ENTSCHEIDUNGEN.md). Rate = Restkontingent
-abzüglich der Reserve (Wert in docs/alltagsmodus.md „Sparmodus“; montags entfällt sie bis auf das Ziel
-99 %), verteilt auf die Stunden bis zum Reset; begonnen wird erst, wenn das seit Tagesbeginn Angesparte
-die geschätzten Kosten eines Eintrags deckt. Bei
-5-Stunden-Fenster ab 80 %: nichts Neues; das Skript wartet ohne Claude bis zur vollen
+Kontingent (Auswahlregel, Maintainer 20.12.2026, ersetzt den Sparmodus vom 12.11.2026): Das Skript liest vor jeder Runde
+das Kontingent und entscheidet allein. Freies Kontingent = Soll um 20:30 − Verbrauch jetzt, ohne Abzug für Sitzungen von
+Hand. Ist es > 0, gelten alle Stufen der Auswahlregel; ist es ≤ 0, nur Stufen 1–3 (Rot, Vorzug, kritisch) und keine Runde
+ohne Mac. Bei 5-Stunden-Fenster ab 80 %: nichts Neues; das Skript wartet ohne Claude bis zur vollen
 Stunde, liest das Kontingent neu und entscheidet erneut (bis 20:30, Maintainer 12.11.2026). Nach 40 eigenen
 Commits des Laufs (`MAX_COMMITS_TAG`) beginnt er keinen neuen Eintrag.
 
-Sparmodus-Runde („JETZT: Sparmodus-Runde“):
-- Der Sparmodus prüft IMMER, ob Fehler oder Funktionen erledigt werden können, auch Reste großer Einträge (Maintainer
+Kandidaten-Runde („JETZT: Kandidaten-Runde“; bis 20.12.2026 Sparmodus-Runde, heute nur noch als Runde ohne Mac):
+- Die Runde prüft IMMER, ob Fehler oder Funktionen erledigt werden können, auch Reste großer Einträge (Maintainer
   8.12.2026, ENTSCHEIDUNGEN.md: „der sparmodus prüft ab sofort IMMER ob bugs oder features erledigt werden können. gilt ab
   sofort und in zukunft.“; ergänzt: auch Reste großer Einträge). Bei einem Eintrag mit „Rest: …“ (Hinweis „Rest eines
   größeren Eintrags“ in der Kandidatenliste) prüfst du nur den Rest gegen die Bedingungen 1 bis 5, nicht den ganzen
   ursprünglichen Eintrag; „Teil eines großen Eintrags“ ist kein Ausschlussgrund.
-- Kandidaten wählt die eine Auswahlregel in AGENTS.md „Aufgabenliste“ (Maintainer 16.12.2026 über director), im Sparmodus
-  nur eingeschränkt auf Modell Sonnet, Aufwand ≤ `SPAR_MAX_AUFWAND` und die Kostenprüfung: `zsh tests/spar-aufwand.zsh waehlen`
-  liefert offene App-Einträge im Status „In Progress“ oder „Todo“ mit „Aufwand: <n> · Modell: Sonnet“ und
-  n ≤ `SPAR_MAX_AUFWAND` (tagesroutine.conf, Start 4; keine feste Tagesgrenze, es zählt nur die Kostenprüfung der
-  Tagesroutine), ohne „Wartet auf OK“, ohne Heute-schon-bearbeitete; Reihenfolge: Gruppen (Bereich = Titelanfang) mit einem
+- Kandidaten wählt die eine Auswahlregel in AGENTS.md „Aufgabenliste“ (Maintainer 20.12.2026), eingeschränkt auf Einträge,
+  deren Aufwandszeile Sonnet ergibt: `zsh tests/spar-aufwand.zsh waehlen` liefert offene App-Einträge im Status
+  „In Progress“ oder „Todo“ mit Aufwand bis 4 oder „Modell: Sonnet“ (keine feste Tagesgrenze), ohne „Wartet auf OK“,
+  ohne „Fehlgeschlagen“, ohne Heute-schon-bearbeitete; Reihenfolge: Gruppen (Bereich = Titelanfang) mit einem
   Eintrag „In Progress“ vor Todo-Gruppen, jede Gruppe am Stück, darin „In Progress“ vor Todo. Die Vorrang-Liste
   (~/halo-nacht/vorrang.txt) und die Gruppen der Häufung sortieren nicht mehr; „nichts_passend keine Vorsortierung“ nur,
   wenn die Kandidatenliste des Skripts leer ist.
   Flackern (RAS_o, Maintainer 14.12.2026): Einträge „Tests: …“ zu Prüfungen, die in 7 Tagen in mindestens 5 Läufen nur durch
-  die Wiederholung grün wurden (`tests/flacker-zaehlen.py`; in der Plan-Runde die Zeile „Flacker (Skript)“, im Sparmodus
-  filtert `waehlen` selbst), sind Testzeit-Einträge: zugelassen trotz „nur App“, in der Plan-Runde nach Regel 0, im Sparmodus
-  mit Aufwand ≤ Grenze und Modell Sonnet. Repariert wird die Ursache; nie Toleranz oder Zeitgrenze lockern, nie die Prüfung
+  die Wiederholung grün wurden (`tests/flacker-zaehlen.py`; in der Plan-Runde die Zeile „Flacker (Skript)“, in dieser Runde
+  filtert `waehlen` selbst), sind Testzeit-Einträge: zugelassen trotz „nur App“, in der Plan-Runde nach Regel 0, in dieser Runde
+  wenn die Aufwandszeile Sonnet ergibt. Repariert wird die Ursache; nie Toleranz oder Zeitgrenze lockern, nie die Prüfung
   abschwächen („Rot bleibt rot“, Regel 4). Vorrang vor allem anderen (Regel 0) haben nur rote Prüfungen und flackernde Prüfungen,
   die ein Release tatsächlich verhindern (Testmarke blockiert; Maintainer 15.11.2026); Flackern, das nur durch Wiederholung grün
   wird, ist eine normale Gruppe „Tests“ nach der Auswahlregel (AGENTS.md; Maintainer 18.12.2026).
   Scheitert ein Eintrag der Runde (kein Befund nach 20
-  Minuten, Prüfung rot, Abbruch), ruft die Runde `zsh tests/spar-aufwand.zsh hochstufen <id>` auf: Aufwand + 2 (höchstens 10),
-  Notiz, nie wieder automatisch. VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen
+  Minuten, Prüfung rot, Abbruch), ruft die Runde `zsh tests/spar-aufwand.zsh fehlversuch <id> "<Grund>"` auf: Notiz
+  „Fehlversuch n: <Grund>“, beim zweiten Status „Fehlgeschlagen“ (Maintainer 20.12.2026; „Aufwand + 2“ entfällt). VOR dem Beginn jeden Kandidaten prüfen; „machbar“ nur, wenn ALLE Bedingungen
   gelten, im Zweifel nicht:
   1. Eintrag an der App (Fehler oder kleine Funktion) mit klarer Beschreibung (Wo, Schritte, Erwartet,
-     Ist), genau ein Bereich; die Ursache muss nicht benannt sein, sie sucht der Sparmodus selbst: findet er
+     Ist), genau ein Bereich; die Ursache muss nicht benannt sein, sie sucht die Runde selbst: findet sie
      nach 20 Minuten keinen Befund, bricht er ab, schreibt eine Notiz an den Eintrag und meldet „nichts_passend“
      (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Die Grenze setzt das Skript selbst durch (director 8.12.2026,
      `tests/spar-ursache-wache.zsh`, `SPAR_URSACHE_MIN`): sofort nach der Wahl „eintrag <Item-ID> <Titel>“ in die
@@ -253,9 +243,9 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   2. Änderung in höchstens drei Dateien desselben Bereichs;
   3. eine vorhandene Prüfung deckt es ab oder die Runde fügt eine neue Prüfung hinzu, die vor dem Fix rot und danach grün ist; bestehende Prüfungen bleiben unverändert (Maintainer 12.12.2026, ENTSCHEIDUNGEN.md);
   4. nicht „Wartet auf OK“, keine Sicherheit/Datenschutz, kein Ablauf-/Test-/Betriebs-/Release-Eintrag;
-  5. Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt (Maintainer 11.12.2026, ENTSCHEIDUNGEN.md: „Opus bleibt Pflicht für die Gestaltungsarbeit des designers (Entwurf, Entscheidung, Abnahme; Maintainer 14.11.2026). Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile ‚Modell: Sonnet‘ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus.“); ohne festgelegtes Soll oder mit „Modell: Opus“ bleibt der Eintrag dem designer (mindestens Opus). Die Abnahme beantragst du nach dem Commit mit einer Notiz „wartet auf Abnahme designer“.
+  5. Design-Einträge nur, wenn ihr Soll festgelegt ist und die Aufwandszeile „Modell: Sonnet“ nennt (Maintainer 11.12.2026, ENTSCHEIDUNGEN.md: „Opus bleibt Pflicht für die Gestaltungsarbeit des designers (Entwurf, Entscheidung, Abnahme; Maintainer 14.11.2026). Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile ‚Modell: Sonnet‘ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus.“; seit 20.12.2026 gilt das ohne Sparmodus nach der Aufwandszeile); ohne festgelegtes Soll oder mit „Modell: Opus“ bleibt der Eintrag dem designer (mindestens Opus). Die Abnahme beantragst du nach dem Commit mit einer Notiz „wartet auf Abnahme designer“.
   Keine Ausschlussgründe nach diesen Bedingungen (Klarstellung, Ergänzung c, director 14.12.2026; keine Regeländerung,
-  docs/alltagsmodus.md „Sparmodus“ und ENTSCHEIDUNGEN.md 11.12.2026): „braucht Mac-Messung“ (Messen am Mac ist erlaubt,
+  docs/alltagsmodus.md „Runde ohne Mac und weitere Teile der Tagesroutine“ und ENTSCHEIDUNGEN.md 11.12.2026): „braucht Mac-Messung“ (Messen am Mac ist erlaubt,
   wenn `zsh tests/mac-frei.zsh` „frei“ meldet; Regel 1) und „Design-Umbau“ bzw. „Design“ bei einem Eintrag mit festem Soll
   und „Modell: Sonnet“ (Bedingung 5). Am 14.12. 12:55 und 15:32 wurden Kandidaten mit genau diesen Gründen verworfen. Die
   Spalte „Hinweis“ der Kandidatenliste nennt solche Fälle; ausschließen darf nur eine der Bedingungen 1 bis 5.
@@ -265,15 +255,15 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   Kennung, Hinweis, Titel); sie ist verbindlich. Bei „nichts_passend“ stehen in der Ergebnisdatei nach Zeile 1 (bzw. 2) für JEDEN
   Kandidaten der Liste eine Zeile „kandidat <Kennung> <Grund>“ (Kennung ganz oder die letzten 5 Zeichen, Grund nicht
   leer); „übrige: schon bearbeitet …“ und ähnliche Sammelgründe zählen nicht. Das Skript zählt nach (Ergänzung a,
-  director 14.12.2026, Durchsetzung der Regel docs/alltagsmodus.md „Sparmodus“): weniger genannte als Kandidaten heißt,
+  director 14.12.2026, Durchsetzung der Regel docs/alltagsmodus.md „Runde ohne Mac und weitere Teile der Tagesroutine“): weniger genannte als Kandidaten heißt,
   die Runde gilt als Fehler, wird im Bericht mit den fehlenden Kennungen vermerkt und die nächste Runde prüft sie.
   Im Berichtsabschnitt steht jeder geprüfte Kandidat mit Grund; lautet der Grund „schon erledigt“ oder „auf main“,
   gehört ein Hash auf origin/main dazu, ohne Beleg gilt der Eintrag nicht als erledigt. Wird ein Kandidat nur
-  verworfen, weil er nicht machbar ist, ohne gescheitert zu sein, nicht hochstufen; `hochstufen` gilt nur für
+  verworfen, weil er nicht machbar ist, ohne gescheitert zu sein, kein Fehlversuch; `fehlversuch` gilt nur für
   gescheiterte Bearbeitung.
 - Den ersten passenden Eintrag wie eine Eintragsrunde bearbeiten, genau einen je Runde.
   Kein passender: nichts erfinden, Ergebnis „nichts_passend“. Das beendet den Lauf nicht: das Skript
-  wartet bis zur nächsten vollen Stunde und startet dann wieder eine Sparmodus-Runde (bis 20:30); die Runde
+  wartet bis zur nächsten vollen Stunde und entscheidet neu (bis 20:30); die Runde
   zählt nicht als Eintrag.
 - Ergebnisdatei: Zeile 1 wie bei der Eintragsrunde (erledigt/zurück/entscheidung) oder
   „nichts_passend <Grund>“; Zeile 2 „eintrag <Item-ID> <Titel>“, wenn ein Eintrag gewählt wurde;
@@ -285,14 +275,14 @@ Sparmodus-Runde („JETZT: Sparmodus-Runde“):
   einem Satz). Das Skript (`tests/board-abgleich.zsh spar`) nimmt bei erledigt (nur mit Commit auf main) und wartet die
   Zeile aus vorrang.txt und schreibt Befund und Beleg in den Morgenbrief; das Board fasst es nicht an, du auch nicht.
   „fable“ ist kein gültiges Ergebnis.
-- Berichtsabschnitt „## Sparmodus-Runde“: Einstufung je geprüftem Kandidaten (Titel, machbar ja/nein,
+- Berichtsabschnitt „## Kandidaten-Runde“: Einstufung je geprüftem Kandidaten (Titel, machbar ja/nein,
   welche Bedingung fehlt), dann wie bei der Eintragsrunde. Kontingent vor/nach und Dauer misst das
   Skript (~/halo-nacht/tagesroutine-spar.tsv) und schreibt sie in den Bericht.
 
-Sparmodus-Runde ohne Mac („JETZT: Sparmodus-Runde ohne Mac“; Stufe 2, Maintainer 14.12.2026 über den director,
+Runde ohne Mac („JETZT: Runde ohne Mac“; Stufe 2, Maintainer 14.12.2026 über den director,
 ENTSCHEIDUNGEN.md): Ist der Mac mini belegt (Testlauf, CI auf dem Mac-Runner oder Release unter Tage),
-schläft die Tagesroutine nicht, sondern startet solche Runden, solange die Kostenprüfung sie erlaubt. Es gilt alles aus
-„Sparmodus-Runde“ (Kostenprüfung, Kandidatenliste und Nachzählen, Bedingungen 1 bis 5, 20 Minuten Ursachensuche,
+schläft die Tagesroutine nicht, sondern startet solche Runden, solange das freie Kontingent über 0 liegt. Es gilt alles aus
+„Kandidaten-Runde“ (Kandidatenliste und Nachzählen, Bedingungen 1 bis 5, 20 Minuten Ursachensuche,
 „Rot bleibt rot“), dazu:
 - Nur Kandidaten, die sich ohne den Mac prüfen lassen. Hier ist „braucht Mac-Messung, Mac belegt“ ein gültiger Grund
   für „kandidat <Kennung> <Grund>“ (der Mac ist ja belegt); in der normalen Runde nicht (Ergänzung c).
@@ -305,7 +295,7 @@ schläft die Tagesroutine nicht, sondern startet solche Runden, solange die Kost
   Release läuft und die Linux-CI nicht rot ist; danach prüft es die Commits mit `tests/ci-noetig.sh`. Berühren sie
   Thunderbird-Pfade, nennt der JETZT-Kopf der nächsten Runde bei freiem Mac „lokale Prüfung offen“: dann zuerst die
   betroffenen `--only`-Prüfungen nachholen.
-- Ergebnisdatei und Berichtsabschnitt wie bei der Sparmodus-Runde.
+- Ergebnisdatei und Berichtsabschnitt wie bei der Kandidaten-Runde.
 
 Designer (Freigabe des Maintainers 14.11.2026, Wortlaute in ENTSCHEIDUNGEN.md: „designer ist jetzt
 freigegeben von mir. verbinde den direktor mit dem designer.“; „bezüglich tagesroutine - wenn unklarheiten
@@ -369,7 +359,7 @@ Beleg-Regel (Maintainer 17.11.2026: „bitte auch bei nachtläufen fable für sc
 Prioritäten im Volldampf (Maintainer 17.11.2026, Wortlaut: „prioritäten reihenfolge während volldampf: 1. wochenkontingent so rasch wie möglich verbrauchen indem die token-intensivsten tasks priorisiert werden 2.multiple releases ohne limit von halo.spaces innerhalb des tages“): 1. Das Wochenkontingent so rasch wie möglich verbrauchen: in der Plan-Runde die token-intensivsten Einträge zuerst (große, aufwendige, mit Opus/Fable und vielen parallelen Agenten), kleine Einträge danach; 2. beliebig viele Releases am Tag über den Wächter. Tests, CI und Windows bleiben wie bisher.
 
 Volldampf (nur wenn die Zeile „Kontingent (Skript): …“ mit „Volldampf aktiv“ beginnt; Maintainer
-13.11.2026, docs/testrechner.md „Volldampf“): Sollkurve und Sparmodus bremsen nicht, das Skript wählt
+13.11.2026, docs/testrechner.md „Volldampf“): Sollkurve und freies Kontingent bremsen nicht, das Skript wählt
 Modell und Fable; in der Plan-Runde die token-intensivsten wertvollen Einträge mit hohem Nutzen nicht
 scheuen (reine Umbauten ohne Nutzernutzen nachrangig), alle übrigen Regeln unverändert. Kein Tageslimit für
 Commits (MAX_COMMITS_VOLLDAMPF, Maintainer 17.11.2026); Zwischen-Release siehe oben. „fable“ als

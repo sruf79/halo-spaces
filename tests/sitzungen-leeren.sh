@@ -7,7 +7,7 @@
 # 30.11.2026: „Bitte fable den task mit dem automatischen clear für jede session
 # so bald wie möglich zu erledigen und einzubauen“). Die Regeln unten sind die
 # Deutung des Agenten, übernommen aus tests/neon-neustart.sh.
-#   sitzungen-leeren.sh [--scharf] [<Repo-Ordner>]
+#   sitzungen-leeren.sh [--scharf | --probe <Name>] [<Repo-Ordner>]
 # Weg (Befund 30.11.2026, docs/sitzungen-leeren.md): Eine Sitzung lässt sich nur
 # leeren, wenn sie als interaktive Sitzung in tmux läuft (Startart
 # HALO_RC_ART=tmux in tests/mac-remote-control.sh). Dann tippt dieses Skript
@@ -78,8 +78,12 @@
 # Stellenkarte, Gedächtnis-Datei, offen.md), das Claude nach /clear neu lädt.
 emulate -L zsh
 
-SCHARF=
+SCHARF= PROBE=
 [[ $1 == --scharf ]] && { SCHARF=1; shift }
+# Probe von Hand (Board O6i1o): --probe <Name> leert scharf nur diese eine Sitzung, mit allen Sicherungen und ohne das
+# Fenster zu umgehen (außerhalb steht nur der Grund im Protokoll), aber mit eigener Marke leeren-<Name>.probe: die
+# Tagesmarke leeren-<Name>.heute und der Vermerk für den Morgenbrief bleiben unberührt.
+[[ $1 == --probe && -n $2 ]] && { SCHARF=1 PROBE=$2; shift 2 }
 REPO=${1:-$HOME/halo-spaces}
 path=(~/.local/bin /opt/homebrew/bin /usr/local/bin $path)
 DIR=${HALO_NACHT_DIR:-$HOME/halo-nacht}
@@ -88,6 +92,7 @@ AUFGABEN=${HALO_NEON_STAND:-$HOME/halo-aufgaben}
 CLAUDE_DIR=${HALO_CLAUDE_DIR:-$HOME/.claude}
 TMUX_BIN=${HALO_TMUX:-tmux}
 SITZUNGEN=(${=HALO_LEEREN_SITZUNGEN:-neon-board designer director orga comms inspector neon})
+[[ -n $PROBE ]] && SITZUNGEN=($PROBE)
 RUHE=${HALO_LEEREN_RUHE:-1200}
 AGENT_ALTER=${HALO_LEEREN_AGENT_ALTER:-1800}   # Board-Halter zählt nur mit Unteragent-Eintrag jünger als das (s)
 MAINTAINER_RUHE=${HALO_LEEREN_MAINTAINER_RUHE:-3600}   # neon, director, designer: Ruhe nach seiner Nachricht (s)
@@ -398,6 +403,19 @@ except OSError as e:
 ' $datei "$(zeit)" 2>&1) || { print -r -- "${fehl:-Sichern der offenen Fragen gescheitert}"; return }
 }
 
+# Laufende Runde der 24-Stunden-Schleife (tests/lauf.sh; Befund orga 20.12.2026): schleife.lock lebt (PID, Startzeit mit
+# vereinheitlichten Leerzeichen) und die letzte Puls-Zeile ist eine Runde „runde-…“, deren PID lebt → neon nicht leeren
+# (Meldungen und Aufträge der Runde gingen sonst verloren). Leer = frei. Zum Proben: HALO_LEEREN_SCHLEIFE_LOCK, HALO_LEEREN_PULS.
+schleife_grund() {
+  local lk=${HALO_LEEREN_SCHLEIFE_LOCK:-$DIR/schleife.lock} pu=${HALO_LEEREN_PULS:-$DIR/lauf.puls} sp ss z
+  [[ -r $lk && -r $pu ]] || return 0
+  read -r sp ss < $lk
+  [[ $sp == <-> ]] && kill -0 $sp 2>/dev/null || return 0
+  [[ -z $ss || ${(j: :)${=$(ps -o lstart= -p $sp 2>/dev/null)}} == "${(j: :)${=ss}}" ]] || return 0
+  z=("${(@ps:\t:)$(tail -1 $pu)}")
+  [[ $z[2] == runde-* && $z[4] == <-> ]] && kill -0 $z[4] 2>/dev/null && print -r -- "Runde der Schleife läuft ($z[2] seit ${z[1][12,16]})"
+}
+
 # Grund, der das Leeren von <Name> jetzt verhindert (leer = frei)
 sitzung_grund() {   # <Name> <Tag>
   local name=$1 g rc INFO
@@ -408,6 +426,7 @@ sitzung_grund() {   # <Name> <Tag>
   [[ $INFO[6] == server && -n $SCHARF ]] && { print "läuft noch in der alten Startart (Server), dort ist Leeren nicht möglich"; return }
   if [[ $name == neon ]]; then
     grep -qs neon-hook.sh $REPO/.claude/settings.json || { print "SessionStart-Hook fehlt in $REPO/.claude/settings.json"; return }
+    g=$(schleife_grund); [[ -n $g ]] && { print -r -- $g; return }
   fi
   g=$(ruhe_grund $INFO); [[ -n $g ]] && { print -r -- $g; return }
   g=$(abgekoppelt_grund $INFO[1]); [[ -n $g ]] && { print -r -- $g; return }
@@ -505,8 +524,10 @@ leeren_buchen() {
 }
 
 # Nachtlauf des Tages zu Ende? (Bericht <Tag>-nachtlauf.md da, Sperrdatei lauf.lock tot; so schon vor dem 15.12.2026 belegt)
+# 24-Stunden-Schleife (tests/lauf.sh): ihr Nacht-Teil ist zu Ende, wenn die Pflicht-Marke <Tag>.pflicht-nachtbericht
+# steht; lauf.lock hält die Schleife nur im Nacht-Teil (gleiche Bedeutung wie beim alten Nachtlauf, Prüfung unten).
 nachtlauf_fertig() {   # <Tag>
-  [[ -e $BERICHTE/$1-nachtlauf.md ]] || return 1
+  [[ -e $BERICHTE/$1-nachtlauf.md || -e $DIR/$1.pflicht-nachtbericht ]] || return 1
   [[ -e $DIR/lauf.lock ]] && kill -0 $(<$DIR/lauf.lock) 2>/dev/null && return 1
   return 0
 }
@@ -515,7 +536,7 @@ nachtlauf_fertig() {   # <Tag>
 # „<Tag>\t<Name>\t<offen|zu>\t<Grund>“; offen = bisher nicht geleert (Fenster läuft noch), zu = bis 09:00 nicht geleert.
 # Nur scharf; Zeilen älter als 3 Tage fallen weg. morgen_vermerk <Name> <Tag> <offen|zu|geleert> [<Grund>]
 morgen_vermerk() {
-  [[ -z $SCHARF ]] && return
+  [[ -z $SCHARF || -n $PROBE ]] && return
   local datei=$DIR/sitzungen-leeren-morgen.txt alt grenze
   grenze=$(date -j -v-3d -f %F $2 +%F 2>/dev/null || date -d "$2 - 3 days" +%F)
   alt=$(awk -F'\t' -v n=$1 -v t=$2 -v g=$grenze '!($1 == t && $2 == n) && $1 > g' $datei 2>/dev/null)
@@ -531,7 +552,7 @@ hauptlauf() {
   pause_aktiv sitzungen-leeren >/dev/null && exit 0
   [[ -z $SCHARF ]] && vor="TROCKEN "
   for name in $SITZUNGEN; do
-    marke=$DIR/leeren-$name.heute; [[ -z $SCHARF ]] && marke+=.trocken
+    marke=$DIR/leeren-$name.heute; [[ -z $SCHARF ]] && marke+=.trocken; [[ -n $PROBE ]] && marke=$DIR/leeren-$name.probe
     if [[ -r $marke && $(<$marke) == $tag* ]]; then
       inhalt=$(<$marke)
       # „ausgelassen“ (Fenster zu) sperrt nichts vor 09:00; sonst zählt jede andere Marke von heute als erledigt

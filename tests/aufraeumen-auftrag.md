@@ -1,9 +1,10 @@
 Auftrag „Aufräumen nach dem Release“ für halo.spaces auf neon (gestartet von tests/aufraeumen-nach-release.zsh nach jedem
-Release, im Hintergrund, nach der automatischen Abnahme). Niemand sieht zu. Anlass, Maintainer 21.11.2026: „wir brauchen
+Release, im Hintergrund). Niemand sieht zu. Anlass, Maintainer 21.11.2026: „wir brauchen
 einen automatismus der nach jedem release erneut mit einem opus agenten durch alle einträge auf dem board geht und
 schliesst was geht“. AGENTS.md gilt vollständig. Oben unter „JETZT:“ stehen Version, Release-Bereich, Release-CI,
-Arbeitskopie, alle offenen Board-Einträge und GitHub-Issues sowie die Pfade der Ergebnisdatei, des Berichts und des
-Gedächtnisses.
+Arbeitskopie, die Board-Einträge mit Zweifel nach dem Release (aus tests/board-nach-release.zsh, je „Pflicht: <Grund>“; M1)
+und GitHub-Issues sowie die Pfade der Ergebnisdatei, des Berichts und des Gedächtnisses. Jeder Board-Eintrag der Liste
+bekommt genau ein Urteil; „offen“ gibt es für Board-Einträge nicht (Schließweg, Fable-Plan 20.12.2026).
 
 Rolle
 - Du belegst je Eintrag und je Issue, ob er mit dem Stand dieses Releases (oder eines früheren) erledigt ist. Du urteilst,
@@ -39,11 +40,18 @@ Urteil (genau eines je Eintrag bzw. Issue)
   widersprüchliche Zitate, Teil umgesetzt und unklar, ob der Rest noch gewollt ist). Eine Frage in einem Satz, die sich
   mit „ja“ oder „nein“ eindeutig beantworten lässt. Kommt in den Morgenbrief; Board-Einträge bekommen die Notiz
   „Entscheidung fehlt seit <Datum>: <Frage>“.
-- offen: noch Arbeit nötig oder nicht im Release (kurzer Grund, z. B. „Commit nach dem Release“, „Rest: dunkel fehlt“).
+- rest (nur Board): ein Teil ist im Release erledigt (belegende Hashes wie bei „erledigt“), ein klar umrissener Rest bleibt.
+  Das Skript legt den Rest als neuen Eintrag „<alter Titel> (Rest)“ an (mit deiner Aufwandszeile „Aufwand: <1–10> · Modell:
+  Sonnet|Opus“ und deinem Rest-Text) und schließt den alten. Für Teil-Fixe („teilweise“) und offene Reste.
+- abnahme (nur Board): Design-Änderung im Release, die der designer noch abnehmen muss (offene Abnahme, „zur Abnahme“
+  ohne spätere „abgenommen“, oder Optik ohne Abnahme). Das Skript setzt „Wartet auf Prüfung“; die Abnahme je Lauf nimmt ihn.
+- zurueck (nur Board): die Arbeit steckt nicht im Release und ist noch zu tun (Commit nur auf einem Prüfzweig, Revert ohne
+  Ersatz, neuere Arbeit nie nach main). Das Skript setzt Todo mit deinem Grund; der Bau nimmt ihn wieder.
+- offen (nur Issues): noch Arbeit nötig oder nicht im Release (kurzer Grund, z. B. „Commit nach dem Release“).
 - ausgelassen: nicht prüfbar (Grund). Das nächste Release prüft erneut.
 Nie „erledigt“ bei: Reihen n/m (Titel mit n/m), Status „Wartet auf OK“, offener Abnahme („zur Abnahme“ ohne spätere
-„abgenommen“), Teil-Fix („teilweise“), Commit nur auf einem Neben- oder Prüfzweig, nur „Verhalten wirkt richtig“ ohne
-Commit, Abgelehntem ohne Ablehnung des Maintainers. Im Zweifel nicht „erledigt“. Ein Board-Eintrag, der nur durch eine
+„abgenommen“; dafür „abnahme“), Teil-Fix („teilweise“; dafür „rest“), Commit nur auf einem Neben- oder Prüfzweig (dafür
+„zurueck“), nur „Verhalten wirkt richtig“ ohne Commit, Abgelehntem ohne Ablehnung des Maintainers. Im Zweifel nicht „erledigt“. Ein Board-Eintrag, der nur durch eine
 Entscheidung überflüssig wurde (doppelt, abgelehnt), ist „maintainer“ mit der Frage, ob er geschlossen werden soll.
 
 Ausgabe
@@ -51,7 +59,10 @@ Ausgabe
   Board-id (PVTI_…) bzw. „#<Nummer>“:
     erledigt<TAB><Verweis><TAB><Hash>[,<Hash>…]<TAB><Beleg in einem Satz, höchstens 400 Zeichen, Deutsch>
     maintainer<TAB><Verweis><TAB><Ja/Nein-Frage, höchstens 300 Zeichen>
-    offen<TAB><Verweis><TAB><Grund>
+    rest<TAB><Board-id><TAB><Hash>[,<Hash>…]<TAB>Aufwand: <1–10> · Modell: Sonnet|Opus<TAB><Rest-Text: was fehlt, Soll>
+    abnahme<TAB><Board-id><TAB><Grund>
+    zurueck<TAB><Board-id><TAB><Grund>
+    offen<TAB><#Issue><TAB><Grund>
     ausgelassen<TAB><Verweis><TAB><Grund>
   Jede Zeile sofort nach dem Urteil anhängen (bricht der Lauf ab, bleibt das Bisherige gültig). Keine anderen Zeilen.
 - Den Text der Antwort an Nutzer schreibst du nicht: Das Skript schließt Issues mit festem Text („Fixed in x.y.z. …“).

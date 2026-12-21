@@ -58,7 +58,7 @@ pruefe "falscher Aufruf: Exitcode 2" 'zsh $HIER/sparmodus-arbeit.zsh morgen; (( 
 
 neu 2026-12-10T17:00+01:00 trocken
 lauf $(u "2026-12-10 18:00") nichts_passend_nein
-pruefe "trocken: voller Lauf (110 Min.) passt nicht vor den nächsten Versuch" '[[ $(arten) != *voll* ]]'
+pruefe "trocken: voller Lauf (150 Min.) passt nicht vor den nächsten Versuch" '[[ $(arten) != *voll* ]]'
 pruefe "trocken: Reihenfolge windows, flacker, zweige, aufraeumen; Rundgang/Messung erst nach einer Stunde" '[[ $(arten) == "windows:trocken flacker:trocken zweige:trocken aufraeumen:trocken " ]]'
 pruefe "trocken: alte Flacker-Zeile (über 7 Tage) nicht dabei" '[[ $(tsv) != *"Zu alt"* ]]'
 pruefe "trocken: kein gh workflow run, nur „würde“ im Bericht" '! grep -q "workflow run" $T/gh.log && [[ $(mdt) == *"würde: Windows-Lauf auf pruef/tagesroutine-20261210"* ]]'
@@ -78,6 +78,11 @@ pruefe "nach einer Stunde: Rundgang-Aufnahme (nur Trockenlauf) mit Ablage rundga
 neu 2026-12-10T17:00+01:00 trocken
 lauf $(u "2026-12-10 18:00") nichts_passend
 pruefe "Grund nichts_passend: voller Lauf darf über den nächsten Versuch hinaus" '[[ $(arten) == voll:trocken* ]]'
+# Vorrang am Testrechner (Lücke 11, Maintainer 20.12.2026): aus der Tagesroutine (SPAR_ARBEIT_TAGSUEBER=1) keine Läufe über 30 Min.
+neu 2026-12-10T17:00+01:00 trocken
+SPAR_ARBEIT_TAGSUEBER=1 lauf $(u "2026-12-10 18:00") nichts_passend
+pruefe "tagsüber (Tagesroutine): kein voller Lauf (110 Min.) und kein Windows-Lauf (40 Min.), kurze Arbeit geht weiter" '[[ $(arten) != *voll* && $(arten) != *windows* && $(arten) == *flacker:trocken* ]]'
+pruefe "Gegenprobe ohne SPAR_ARBEIT_TAGSUEBER (Randzeit, sparmodus-luecke.zsh): voller Lauf erlaubt" 'neu 2026-12-10T17:00+01:00 trocken; lauf $(u "2026-12-10 18:00") nichts_passend; [[ $(arten) == voll:trocken* ]]'
 
 neu 2026-12-10T17:00+01:00 trocken
 HALO_SA_BELEGT="CI-Lauf auf dem GitHub-Runner" lauf $(u "2026-12-10 18:00")
@@ -121,8 +126,8 @@ lauf $(u "2026-12-11 08:00")
 pruefe "06:00 ohne Protokoll des Nachtlaufs: gesperrt" '[[ $(arten) != *windows* ]]'
 neu 2026-12-11T06:00+01:00 trocken
 : > $T/n/2026-12-11.log; print 999999 > $T/n/lauf.lock
-lauf $(u "2026-12-11 08:00")
-pruefe "06:00 nach dem Nachtlauf (Protokoll da, lauf.lock ohne lebenden Prozess): voller Lauf passt vor 08:00" '[[ $(arten) == voll:trocken* ]]'
+lauf $(u "2026-12-11 09:00")
+pruefe "06:00 nach dem Nachtlauf (Protokoll da, lauf.lock ohne lebenden Prozess): voller Lauf (150 Min.) passt vor 09:00" '[[ $(arten) == voll:trocken* ]]'
 neu 2026-12-11T06:00+01:00 trocken
 : > $T/n/2026-12-11.log; print $$ > $T/n/lauf.lock
 lauf $(u "2026-12-11 08:00")
@@ -209,10 +214,10 @@ lueck_neu() {   # <ISO-Zeit>: nach dem Nachtlauf, ohne Tageszweig und ohne Flack
 }
 lueck_neu 2026-12-11T03:00+01:00
 lauf $(u "2026-12-11 09:00")
-pruefe "Lücke: voller Lauf am aktuellen main (gh workflow run --ref main -f ziel=alle)" 'grep -q "workflow run test.yml -R sruf79/halo-spaces --ref main -f ziel=alle" $T/gh.log && [[ $(tsv) == *"${TAB}voll${TAB}main@abcdef0${TAB}110${TAB}gestartet${TAB}4711${TAB}"* ]]'
+pruefe "Lücke: voller Lauf am aktuellen main (gh workflow run --ref main -f ziel=alle)" 'grep -q "workflow run test.yml -R sruf79/halo-spaces --ref main -f ziel=alle" $T/gh.log && [[ $(tsv) == *"${TAB}voll${TAB}main@abcdef0${TAB}150${TAB}gestartet${TAB}4711${TAB}"* ]]'
 pruefe "Lücke: in derselben Stunde kein zweiter Start mit Mac mini" '(( $(grep -c "workflow run" $T/gh.log) == 1 ))'
 HALO_JETZT=2026-12-11T04:05+01:00 lauf $(u "2026-12-11 09:00")
-pruefe "Lücke: danach offener Prüfzweig voll (pruef/a, Linux grün)" 'grep -q "workflow run test.yml -R sruf79/halo-spaces --ref pruef/a -f ziel=alle" $T/gh.log && [[ $(tsv) == *"${TAB}voll${TAB}pruef/a@1111111${TAB}110${TAB}gestartet"* ]]'
+pruefe "Lücke: danach offener Prüfzweig voll (pruef/a, Linux grün)" 'grep -q "workflow run test.yml -R sruf79/halo-spaces --ref pruef/a -f ziel=alle" $T/gh.log && [[ $(tsv) == *"${TAB}voll${TAB}pruef/a@1111111${TAB}150${TAB}gestartet"* ]]'
 HALO_JETZT=2026-12-11T05:10+01:00 lauf $(u "2026-12-11 09:00")
 pruefe "Lücke: Prüfzweig mit rotem Linux (pruef/b) nie, main nicht zweimal" '! grep -q -- "--ref pruef/b" $T/gh.log && (( $(grep -c -- "--ref main -f ziel=alle" $T/gh.log) == 1 ))'
 # verworfene Zweige (Maintainer 13.12.2026 über director): gleiche Spitze → übersprungen (mit Berichtszeile), neue Spitze und „geplant bis“ → geprüft
@@ -236,7 +241,7 @@ export HALO_SA_MAIN_LINUX= HALO_SA_PRUEF=$'pruef/a 1111111aaaaaaaaaaaaaaaaaaaaaa
 lauf $(u "2026-12-11 09:00")
 pruefe "Gegenprobe: ohne zweige-entschieden.tsv wird pruef/a geprüft" 'grep -q -- "--ref pruef/a -f ziel=alle" $T/gh.log'
 lueck_neu 2026-12-12T03:00+01:00
-print -r -- "03:00${TAB}voll${TAB}main@abcdef0${TAB}110${TAB}gestartet${TAB}4711${TAB}x" > $T/n/2026-12-11-sparmodus-arbeit.tsv
+print -r -- "03:00${TAB}voll${TAB}main@abcdef0${TAB}150${TAB}gestartet${TAB}4711${TAB}x" > $T/n/2026-12-11-sparmodus-arbeit.tsv
 HALO_SA_PRUEF= lauf $(u "2026-12-12 09:00")
 pruefe "voller Lauf auf main je Stand nur einmal, auch über Tage" '! grep -q -- "--ref main -f ziel=alle" $T/gh.log'
 lueck_neu 2026-12-11T03:00+01:00

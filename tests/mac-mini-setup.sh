@@ -807,7 +807,7 @@ EOF
 
 # Tagesroutine täglich 08:45 (Maintainer 16.11.2026: „nur solange volldampf läuft“): ohne Volldampf wartet tagesroutine.sh bis 09:00.
 # Läufe als LaunchAgents (tests/MAC-MINI.md Abschnitte 13–18): Nachtlauf jede
-# Nacht 01:30, CI-Wächter und Bilder-Eingang alle 15 Minuten, Wochenprüfung sonntags 08:00,
+# Nacht 01:30, CI-Wächter und Bilder-Eingang alle 15 Minuten, Wochenprüfung dienstags 06:00,
 # Doku-Prüfung samstags 08:00 (wochenpruefung.sh --doku), Design-Rundgang
 # samstags 22:15 (rundgang-woche.sh). Die
 # Skripte werden mit lauf-hilfen.zsh nach ~/.config/halo-spaces/ kopiert
@@ -932,8 +932,8 @@ pruefe_laeufe() {
     bilder-eingang "alle 15 Minuten, ~/halo-aufgaben/eingang einsortieren, Protokoll ~/halo-aufgaben/bilder-eingang.log"
   pruefe_agent "Wochenprüfung" at.halo-spaces.wochenpruefung wochenpruefung.sh $HOME/Library/Logs/halo-wochenpruefung.log \
     '<key>StartCalendarInterval</key>
-  <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>' \
-    wochenpruefung "sonntags 08:00, Berichte in ~/halo-berichte"
+  <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>' \
+    wochenpruefung "dienstags 06:00, Berichte in ~/halo-berichte"
   # nur samstags 08:00 (director 10.12.2026: kein Umbau auf täglich); werktags startet die Tagesroutine die Prüfung
   # vorgezogen im Hintergrund (vorpruefung.zsh doku_vorziehen, mehr als 150 neue Zeilen in AGENTS.md oder ENTSCHEIDUNGEN.md)
   pruefe_agent "Doku-Prüfung" at.halo-spaces.dokupruefung wochenpruefung.sh $HOME/Library/Logs/halo-dokupruefung.log \
@@ -942,8 +942,8 @@ pruefe_laeufe() {
     dokupruefung "samstags 08:00, alle .md-Dateien, Berichte in ~/halo-berichte" --doku
   pruefe_agent "Tagesroutine" at.halo-spaces.tagesroutine tagesroutine.sh $HOME/Library/Logs/halo-tagesroutine.log \
     '<key>StartCalendarInterval</key>
-  <array>'"$(for t in 1 2 3 4 5 6 0; do print -n "<dict><key>Weekday</key><integer>$t</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>45</integer></dict>"; done)"'</array>' \
-    tagesroutine "Start 08:45; mit Volldampf ab 08:45 (nach dem Nachtlauf), sonst wartet das Skript bis 09:00; bis 22:00, pusht nie nach main, Berichte in ~/halo-berichte"
+  <array>'"$(for t in 1 2 3 4 5 6 0; do print -n "<dict><key>Weekday</key><integer>$t</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>30</integer></dict>"; done)"'</array>' \
+    tagesroutine "Start Mo–So 06:30 (beginnt nach dem Ende des Nachtlaufs, Lücke 9 ohne Ausnahme fürs Wochenende, Maintainer 20.12.2026); bis 22:00, pusht nie nach main, Berichte in ~/halo-berichte"
   pruefe_agent "Morgenbrief" at.halo-spaces.morgenbrief morgenbrief.sh $HOME/Library/Logs/halo-morgenbrief.log \
     '<key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>' \

@@ -1,7 +1,10 @@
 #!/bin/zsh
-# Aufwandsauswahl des Sparmodus (Maintainer 11.12.2026 über director: Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“
-# in jedem Board-Eintrag, docs/board.md „Aufwandszeile“). Ohne Claude, nur Board-Text und Konfiguration.
-#   spar-aufwand.zsh waehlen [<Anzahl>]   gibt höchstens <Anzahl> (Standard 20; keine Tagesgrenze, die Kostenprüfung der Tagesroutine bremst) Kandidaten aus:
+# Kandidaten der Runde ohne Mac der Tagesroutine (bis 20.12.2026 Aufwandsauswahl des Sparmodus; Pflichtzeile „Aufwand: <1–10> ·
+# Modell: Sonnet|Opus“ in jedem Board-Eintrag, docs/board.md „Aufwandszeile“). Ohne Claude, nur Board-Text. Seit der Auswahlregel
+# vom 20.12.2026 (Maintainer: Sparmodus-Auswahl, SPAR_MAX_AUFWAND und „nie wieder automatisch“ entfallen; Modell allein nach der
+# Aufwandszeile, bis Aufwand 4 immer Sonnet) nimmt die Liste jeden Eintrag, dessen Aufwandszeile Sonnet ergibt (Aufwand ≤ 4
+# oder „Modell: Sonnet“), denn die Runde ohne Mac läuft mit Sonnet; es gibt keine Grenze aus der Konfiguration mehr.
+#   spar-aufwand.zsh waehlen [<Anzahl>]   gibt höchstens <Anzahl> (Standard 20) Kandidaten aus:
 #                                         <id><TAB><Aufwand><TAB><Titel>, Reihenfolge nach der einen Auswahlregel (AGENTS.md
 #                                         „Aufgabenliste“, Maintainer 16.12.2026 über director): Gruppen (Bereich = Titelanfang) mit
 #                                         einem Eintrag „In Progress“ vor Todo-Gruppen, Gruppen am Stück in der Bereichsfolge
@@ -9,15 +12,21 @@
 #                                         in der Gruppe „In Progress“ vor Todo, dann Titel. Rote Prüfungen und Vorzug des Maintainers
 #                                         stehen außerhalb dieses Skripts; vorrang.txt und Häufungs-Gruppen sortieren nicht mehr.
 #                                         Aufgenommen wird nur ein offener App-Eintrag (Titelanfang laut APP unten,
-#                                         nicht Tests/Betrieb/Ablauf/Doku/Store/Werbung/Release) im Status Todo oder In Progress mit gültiger Zeile, Aufwand ≤ SPAR_MAX_AUFWAND
-#                                         (tagesroutine.conf, Standard 4), Modell Sonnet und ohne Vermerk „Sparmodus-Automatik:
-#                                         gescheitert“. Die Bedingungen 1 bis 5 der Sparmodus-Runde prüft danach weiter der Agent.
+#                                         nicht Tests/Betrieb/Ablauf/Doku/Store/Werbung/Release) im Status Todo oder In Progress mit gültiger Zeile,
+#                                         die Sonnet ergibt (Aufwand ≤ 4 oder Modell Sonnet), und ohne den Altvermerk „Sparmodus-Automatik:
+#                                         gescheitert“ (bis zur einmaligen Umstellung beim Wechsel). „Wartet auf Prüfung“ und „Fehlgeschlagen“
+#                                         sind nie Kandidaten (nur Todo und In Progress). Die Bedingungen der Runde prüft danach der Agent.
 #   spar-aufwand.zsh kandidaten [<Heute-Datei>]  Ausgabe von `waehlen 20` ohne die heute schon bearbeiteten, mit Spalte Hinweis.
-#   spar-aufwand.zsh hochstufen <id> [<Grund>]  Sparmodus-Eintrag gescheitert (Grund steht in der Notiz): Aufwand + 2 (höchstens 10) über board.sh text, Notiz mit Vermerk
-#                                         „Sparmodus-Automatik: gescheitert“; der Eintrag wird nie wieder automatisch genommen.
+#   spar-aufwand.zsh fehlversuch <id> [<Grund>]  Runde am Eintrag gescheitert: leitet an „tests/fehlversuch.zsh neu <id> <Grund>
+#                                         sparmodus“ weiter (ein Weg, W7): Notiz „Fehlversuch <n>: <Grund> (sparmodus, <Zeit>)“, beim
+#                                         ersten In Progress, ab dem zweiten Fehlgeschlagen (Maintainer 20.12.2026: „2 Fehlversuche →
+#                                         Fehlgeschlagen“). „hochstufen“ ist der alte Name (Aufrufer in alten Kopien) und tut dasselbe.
 #                                         Zeilen mit Zusatz „ · wartet auf <Kennung>“ (offene Abhängigkeit) werden nie automatisch genommen.
+#   spar-aufwand.zsh kritisch            offene Einträge (Todo, In Progress) mit der Zeile „Kritisch: ja“ (Lücke 5, Maintainer
+#                                         20.12.2026 „ja“: die anlegende Sitzung schreibt die Zeile, die Läufe urteilen nicht selbst):
+#                                         <id><TAB><Titel>; Board nicht lesbar: Exitcode 1.
 # Zum Proben: HALO_SPAR_BOARD (JSON wie „board.sh export“ statt des Boards), HALO_SPAR_BOARD_SH (Ersatz für tests/board.sh),
-# SPAR_MAX_AUFWAND, HALO_TAGESROUTINE_CONF.
+# HALO_HEUTE (Datum der Notiz, als „<Datum> 00:00“ an fehlversuch.zsh; dort auch HALO_FV_DATEI, LOG).
 emulate -L zsh
 HIER=${0:A:h}
 BOARD_SH=${HALO_SPAR_BOARD_SH:-$HIER/board.sh}
@@ -27,14 +36,6 @@ MARKE="Sparmodus-Automatik: gescheitert"
 APP='^(Mail|Mail-Suche|Mailansicht|Mail und Adressbuch|Verfassen|Verfassen-Fenster|Lesefenster|Ordnerliste|Suche|Such- und Eingabefelder|Kalender|Adressbuch|Kontakte|Aufgaben|Erinnerung|Chat|Einstellungen|Einstellungen-Kachel|Seitenleiste|Inaktive Kacheln|Lichtschiene|Bausteine|Today Pane|Toolbar|Statusleiste|Trennlinie|Übergang|Menü|Menüs|Menü View|Windows-Menü|Dialoge|Knöpfe|Symbole|Schrift|Fenster|Import|Design|CSS|Spenden|Logo neu|Beim Öffnen|Leistung|Aufbau)([ :/,(-]|$)'
 ZEILE='^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)( · wartet auf .+)?$'
 
-grenze() {
-  local g=$SPAR_MAX_AUFWAND k
-  if [[ -z $g ]]; then
-    k=${HALO_TAGESROUTINE_CONF:-$HOME/.config/halo-spaces/tagesroutine.conf}; [[ -r $k ]] || k=$HIER/tagesroutine.conf
-    g=$(sed -n 's/^SPAR_MAX_AUFWAND=\([0-9]*\).*/\1/p' $k 2>/dev/null | tail -1)
-  fi
-  [[ $g == <-> ]] && print $g || print 4
-}
 # Kandidaten (Bedingungen unverändert); Gruppe = Titelanfang (APP-Anfang, sonst Text vor dem ersten „:“)
 JQ_KAND='
   # Testzeit-Eintrag zu einer oft flackernden Prüfung (RAS_o, Maintainer 14.12.2026): Titelanfang „Tests“ und der Name einer
@@ -48,7 +49,7 @@ JQ_KAND='
     | [.items[] | select((.status == "Todo" or .status == "In Progress")
         and ((.title | test($app)) or (flackertest))
         and ((.body // "") | contains($marke) | not)
-        and (zeile != null) and (zeile | test(" · wartet auf ") | not) and ((aufwand.a | tonumber) <= $g) and (aufwand.m == "Sonnet"))]
+        and (zeile != null) and (zeile | test(" · wartet auf ") | not) and (((aufwand.a | tonumber) <= 4) or (aufwand.m == "Sonnet")))]
     | map(gruppe as $gr | . + {a: (aufwand.a | tonumber), grp: $gr,
                gip: (if ($ipg | index($gr)) then 0 else 1 end),
                st: (if .status == "In Progress" then 0 else 1 end),
@@ -65,12 +66,11 @@ export_json() { if [[ -n $HALO_SPAR_BOARD ]]; then cat $HALO_SPAR_BOARD; else zs
 case $1 in
   (waehlen)
     n=${2:-20}; [[ $n == <-> ]] || { print -u2 "Aufruf: ${0:t} waehlen [<Anzahl>]"; exit 2 }
-    g=$(grenze)
-    export_json | jq -r --argjson g $g --argjson n $n --arg marke $MARKE --arg z $ZEILE --arg app $APP --argjson fl "$(flacker_json)" "$JQ_KAND"'
+    export_json | jq -r --argjson n $n --arg marke $MARKE --arg z $ZEILE --arg app $APP --argjson fl "$(flacker_json)" "$JQ_KAND"'
       kand | sort_by([.gip, .ber, .grp, .st, .title])[:$n][] | "\(.id)\t\(.a)\t\(.title)"'
     ;;
   (kandidaten)
-    # Vollständige Kandidatenliste der Sparmodus-Runde (Ergänzungen a und c, director 14.12.2026): `waehlen 20` in dessen
+    # Vollständige Kandidatenliste der Runde ohne Mac (Ergänzungen a und c, director 14.12.2026): `waehlen 20` in dessen
     # Reihenfolge (Auswahlregel, Maintainer 16.12.2026; keine Vorrang-Liste mehr), ohne die heute schon bearbeiteten (erste
     # Spalte von <Heute-Datei>). Ausgabe <id><TAB><Hinweis><TAB><Titel>;
     # der Hinweis sagt nur, was KEIN Ausschlussgrund ist: Design mit festem Soll (Bedingung 5), Mac-Messung (erlaubt, wenn
@@ -92,18 +92,24 @@ case $1 in
       | "\($i)\t\(if ($hw | length) > 0 then ($hw | join("; ")) else "-" end)\t\($e.title)"' $tmp
     rc=$?; rm -f $tmp; exit $rc
     ;;
-  (hochstufen)
-    id=$2; [[ $id == PVTI_* ]] || { print -u2 "Aufruf: ${0:t} hochstufen <id>"; exit 2 }
-    body=$(export_json | jq -r --arg i $id '.items[] | select(.id == $i) | .body // ""')
-    [[ -n $body ]] || { print -u2 "Eintrag $id nicht gefunden oder ohne Text"; exit 1 }
-    alt=$(print -r -- "$body" | grep -E "$ZEILE" | head -1)
-    [[ -n $alt ]] || { print -u2 "Eintrag $id ohne gültige Aufwandszeile – nur Notiz"; zsh $BOARD_SH notiz $id "$MARKE${3:+ ($3)} (Zeile fehlte, nicht mehr automatisch)"; exit 1 }
-    a=${${alt#Aufwand: }%% *}; m=${${alt#*Modell: }%% *}; rest=${alt#*Modell: $m}
-    neu=$(( a + 2 > 10 ? 10 : a + 2 ))
-    nz="Aufwand: $neu · Modell: $m$rest"
-    zsh $BOARD_SH text $id "${body//$alt/$nz}" || exit 1
-    zsh $BOARD_SH notiz $id "$MARKE im Sparmodus am $(date +%F)${3:+ ($3)}: Aufwand $a → $neu, wird nicht mehr automatisch genommen" || exit 1
-    print "$id Aufwand $a -> $neu"
+  (kritisch)
+    tmp=$(mktemp -t spar-krit) || exit 1
+    if ! export_json > $tmp 2>/dev/null || ! jq -e '.items' $tmp >/dev/null 2>&1; then rm -f $tmp; print -u2 "Board nicht lesbar"; exit 1; fi
+    jq -r '.items[] | select((.status == "Todo" or .status == "In Progress")
+      and ((.body // "") | split("\n") | any(. == "Kritisch: ja"))) | "\(.id)\t\(.title)"' $tmp
+    rc=$?; rm -f $tmp; exit $rc
     ;;
-  (*) print -u2 "Aufruf: ${0:t} waehlen [<Anzahl>] | kandidaten [<Heute-Datei>] | hochstufen <id>"; exit 2 ;;
+  (fehlversuch|hochstufen)
+    # Nur noch ein Weg für Fehlversuche (W7, director 20.12.2026): weiter an tests/fehlversuch.zsh neu, Lauf „sparmodus“.
+    # Das Board liest fehlversuch.zsh über „_board“ unten, damit HALO_SPAR_BOARD und HALO_SPAR_BOARD_SH weiter gelten.
+    id=$2; [[ $id == PVTI_* ]] || { print -u2 "Aufruf: ${0:t} fehlversuch <id> [<Grund>]"; exit 2 }
+    HALO_FV_BOARD="zsh ${0:A} _board" HALO_FV_JETZT=${HALO_FV_JETZT:-${HALO_HEUTE:+$HALO_HEUTE 00:00}} \
+      exec zsh $HIER/fehlversuch.zsh neu $id "${3:-ohne Grund}" sparmodus
+    ;;
+  (_board)
+    # (intern für fehlversuch.zsh) „export“ aus HALO_SPAR_BOARD bzw. dem Board, alles andere an board.sh
+    shift
+    if [[ $1 == export ]]; then export_json; else zsh $BOARD_SH "$@"; fi
+    ;;
+  (*) print -u2 "Aufruf: ${0:t} waehlen [<Anzahl>] | kandidaten [<Heute-Datei>] | kritisch | fehlversuch <id> [<Grund>]"; exit 2 ;;
 esac

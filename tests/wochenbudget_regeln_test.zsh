@@ -15,9 +15,10 @@ pruefe "ENTSCHEIDUNGEN.md: Wortlaut vom 8.12.2026 mit allen sechs Punkten" \
 satz() { grep -o '„Jede Woche gilt: Ziel ist 99 % des Wochenkontingents.*nicht behindert.“' <(tr '\n' ' ' < $1 | sed 's/  */ /g') | head -1 }
 pruefe "Satz zu h: in ENTSCHEIDUNGEN.md und docs/alltagsmodus.md wörtlich gleich" '[[ -n $(satz $EN) && $(satz $EN) == $(satz $AM) ]]'
 pruefe "Satz zu h: Endspurt bis 23:30, ab 98 % nichts Neues, bei 99 % Ende" '[[ $(satz $AM) == *"bis 23:30"*"Ab 98 % startet nichts Neues, bei 99 %"* ]]'
-# Zahlen: Tabelle in docs/alltagsmodus.md und Kopie in tests/budget.conf passen zusammen (4 × 7, 1 × 7, 9 × 7, Reserve 1)
-pruefe "alltagsmodus: Anteile 4 je Nacht, 1 und 9 je Tag, Reserve 1" \
-  'grep -qF "| Nachtlauf | rund 4 je Nacht (28 je Woche) |" $AM && grep -qF "| Tagesroutine | 1 je Tag (7 je Woche) |" $AM && grep -qF "| 9 je Tag (63 je Woche) |" $AM && grep -qF "| Reserve | 1 |" $AM'
+# Zahlen: Nachtanteil in docs/alltagsmodus.md und Kopie in tests/budget.conf passen zusammen (4 × 7); feste Anteile für
+# Tagesroutine und Sitzungen samt Reserve entfallen seit 20.12.2026 (Lücke 2), die Werte bleiben nur für den Morgenbrief
+pruefe "alltagsmodus: Nachtanteil 4 je Nacht, keine festen Anteile für Tagesroutine und Sitzungen mehr" \
+  'grep -qF "| Nachtanteil | rund 4 je Nacht (\`ALLTAG_NACHT\` 28 je Woche" $AM && ! grep -qF "| Tagesroutine | 1 je Tag (7 je Woche) |" $AM && ! grep -qF "| 9 je Tag (63 je Woche) |" $AM && grep -qF "Entfallen am 20.12.2026: die Anteils-Tabelle vom 15.12.2026" $AM'
 pruefe "budget.conf passt zur Tabelle (28/7/63/1)" \
   '[[ $(grep -E "^ALLTAG_(NACHT|TAG|SITZUNGEN|RESERVE)=" $R/tests/budget.conf | tr "\n" " ") == "ALLTAG_NACHT=28 ALLTAG_TAG=7 ALLTAG_SITZUNGEN=63 ALLTAG_RESERVE=1 " ]]'
 pruefe "Zahlen des Budgets nicht in AGENTS.md und den Stellenkarten (nur Verweis)" \
@@ -26,14 +27,17 @@ pruefe "AGENTS.md verweist auf „Wochenbudget und Endspurt“ und regelt Wünsc
   'grep -qF "„Wochenbudget und Endspurt“" $R/AGENTS.md && grep -qF "Wünsche des Maintainers zu Ablauf, Tests und Betrieb** kommen nicht aufs Board" $R/AGENTS.md'
 # alte Regeln an Ort und Stelle bereinigt
 pruefe "Sparmodus: kein Haiku mehr als Modell (alltagsmodus, regelwerk, tagesroutine.sh)" \
-  '! grep -nE "Sparmodus Haiku|Haiku im Sparmodus|Haiku nur im Sparmodus|nur .SPAR_MODELL. haiku" $AM $RK && grep -q "SPAR_MODELL sonnet" $R/tests/tagesroutine.sh'
+  '! grep -nE "Sparmodus Haiku|Haiku im Sparmodus|Haiku nur im Sparmodus|nur .SPAR_MODELL. haiku" $AM $RK && grep -q "MODELL_ROUTINE sonnet" $R/tests/tagesroutine.sh && ! grep -qi "MODELL_ROUTINE haiku" $R/tests/tagesroutine.sh'
 pruefe "Nachtlauf-Auftrag: keine 70–80 %-Vorsicht und keine Drittel-Reserve mehr in Kraft" \
   '! grep -nE "grob 70–80 %|grob ein Drittel der Nachtzeit" $NL'
 pruefe "Nachtlauf-Auftrag: Testzeit-Vorrang nicht mehr in den Vorranglisten" \
   '! grep -qF "Testzeit-Verkürzung" $NL'
 pruefe "Sparmodus-Arbeit: keine Grenze von 240 Minuten mehr" \
   '! grep -nE "SPAR_ARBEIT_MAC_MIN_TAG:-240|S_MIN|240 Min\. je Tag" $R/tests/sparmodus-arbeit.zsh $R/tests/tagesroutine.sh'
-pruefe "Sparmodus: montags Reserve 1 im Skript" 'grep -q "if jetzt.isoweekday() == 1:" $R/tests/tagesroutine.sh && grep -q "reserve = min(reserve, 1.0)" $R/tests/tagesroutine.sh'
-pruefe "regelwerk-kontingent: Zustand Endspurt und Bremse 8a (Anteile) vorhanden" \
-  'grep -qF "| **Endspurt**" $RK && grep -qF "8a. **Anteile des Wochenbudgets**" $RK'
+# Auswahlregel (Maintainer 20.12.2026): Sparmodus samt Reserve und Rate entfallen; freies Kontingent = Soll am Fensterende − Ist
+pruefe "Auswahlregel: keine Sparmodus-Reserve mehr im Skript, freies Kontingent = Soll am Fensterende − Ist" '! grep -q "reserve = min(reserve" $R/tests/tagesroutine.sh && grep -qF "frei_k = soll_ende - woche" $R/tests/tagesroutine.sh'
+pruefe "regelwerk-kontingent: Endspurt und Bremse 8a (Anteile) als entfallen vermerkt (20.12.2026)" \
+  'grep -qF "| **Endspurt** (entfallen 20.12.2026" $RK && grep -qF "8a. **Anteile des Wochenbudgets** (entfallen 20.12.2026" $RK'
+pruefe "Auswahlregel: kein Sparmodus, kein SPAR_MAX_AUFWAND mehr in alltagsmodus, regelwerk und AGENTS.md (außer Verlauf)" \
+  '! grep -nE "SPAR_MAX_AUFWAND \(|nie wieder automatisch" $AM $RK $R/AGENTS.md && ! grep -nE "^\| Sparmodus|^### Sparmodus" $AM'
 exit $FEHLER

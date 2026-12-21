@@ -3,7 +3,7 @@
 # 18.11.2026: „opus soll hier eine lösung finden damit die regel ab sofort für alle sessions und agents und wächter
 # aktiv ist“; 19.11.2026: „damit diese logik in zukunft fehlerfrei funktioniert“; Bericht
 # ~/halo-berichte/2026-11-19-rot-regel.md). Jede Rücknahme eines Commits wegen einer roten Release-CI läuft über dieses
-# Skript, nie als nacktes git revert: Zuordnung, Nebenzweig, Revert, Zähler, Board-Notiz und Modellstufe in einem Zug.
+# Skript, nie als nacktes git revert: Zuordnung, Nebenzweig, Revert, Board-Notiz und Fehlversuch in einem Zug.
 # Ohne Claude, nur git, jq, python3 und tests/board.sh. Pusht nichts (main pusht die aufrufende Sitzung).
 #
 #   tests/rot-nebenzweig.sh [--probe] [--lauf <ID>] [--pruefung <Name>]… [--commit <Hash>] [--karte <PVTI_…>]
@@ -26,18 +26,19 @@
 #   2. Nebenzweig pruef/rot-<Karte> (ohne Karte pruef/rot-<Hash>; besteht er, mit Anhang -<Hash>): Revert plus
 #      git cherry-pick -x X, also die Änderung als eigener Commit über main hinaus. tests/aufraeumen.sh löscht ihn
 #      deshalb nicht, bis er nach main zurückkommt. Scheitert der Cherry-pick: Revert auf main zurückgenommen, ZWEIFEL.
-#   3. Zähler: rot_eintragen <Karte bzw. patch:<patch-id>> <Zweig> <X> mit Aliassen (patch-id, X, frühere Hashes mit
-#      derselben patch-id im Zähler) – derselbe Inhalt zählt nach Cherry-pick oder Rebase weiter hoch
-#   4. Board: Notiz an die Karte (Hash, Revert, Zweig, Lauf, Prüfungen, Modellstufe) und Status Todo
-#   5. Ausgabe „NEBENZWEIG …“ und „Modellstufe: <n>. Rot … → <Modell>“
+#   3. Board: Notiz an die Karte (Hash, Revert, Zweig, Lauf, Prüfungen) und Fehlversuch (tests/fehlversuch.zsh: In
+#      Progress, beim zweiten Fehlgeschlagen). Es gibt nur diesen einen Zähler (Maintainer 20.12.2026, W7: „ein Zähler:
+#      2 Fehlversuche → Fehlgeschlagen → Ursachensuche Opus ≤ 20 Min. → director; Rot-Eskalation Opus/Fable/Maintainer
+#      entfällt“); der alte Rot-Zähler ~/halo-nacht/rot-zaehler.txt und die Modellstufe werden nicht mehr geschrieben.
+#   4. Ausgabe „NEBENZWEIG …“ und „Untersuchung: Opus …“
 # Exitcode: 0 alles zugeordnet und erledigt, 3 mindestens ein ZWEIFEL (Erledigtes bleibt), 1 Fehler, 2 Aufruf.
 # Zum Proben: HALO_RNZ_BOARD (Befehl statt „zsh tests/board.sh“), HALO_RNZ_LOG (Pruefzeilen-Datei statt gh für --lauf),
-# HALO_ROT_ZAEHLER, HALO_ROT_JETZT. Test: zsh tests/rot_nebenzweig_test.zsh.
+# HALO_ROT_JETZT. Test: zsh tests/rot_nebenzweig_test.zsh.
 emulate -L zsh
 setopt pipe_fail extendedglob
 HIER=${0:A:h}
 LOG=${LOG:-/dev/null}
-source $HIER/lauf-hilfen.zsh   # rot_eintragen, rot_wort
+source $HIER/lauf-hilfen.zsh   # LOG, gh_wdh
 BOARD_CMD=(${=${HALO_RNZ_BOARD:-zsh $HIER/board.sh}})
 
 PROBE= LAUF= COMMIT= KARTE= VON=
@@ -167,16 +168,9 @@ for c in $REIHE; do
   zweig=pruef/rot-${karte:-$k7}
   git show-ref -q --verify refs/heads/$zweig && zweig=$zweig-$k7
   git show-ref -q --verify refs/heads/$zweig && { zweifel "${k7}: Zweig $zweig besteht schon – von Hand klären"; continue }
-  # Aliasse: patch-id, Hash, frühere Hashes mit derselben patch-id im Zähler
-  alias=(patch:${pid[1,16]} $c)
-  if [[ -r $(rot_datei) ]]; then
-    for h in ${(u)${(f)"$(cut -f2 $(rot_datei) | grep -xE '[0-9a-f]{7,40}')"}}; do
-      [[ $(git cat-file -t $h 2>/dev/null) == commit && $(patch_id $h) == $pid ]] && alias+=($h)
-    done
-  fi
   pruef=${PRUEF_VON[$c]//$'\n'/“, „}
   if [[ -n $PROBE ]]; then
-    print -r -- "PROBE: würde $k7 „${subj[1,80]}“ auf main zurücknehmen, Zweig $zweig, Schlüssel $schluessel, Prüfungen „$pruef“; jetzige Modellstufe $(rot_stufe $schluessel $alias)"
+    print -r -- "PROBE: würde $k7 „${subj[1,80]}“ auf main zurücknehmen, Zweig $zweig, Schlüssel $schluessel, Prüfungen „$pruef“; Untersuchung Opus"
     continue
   fi
   # 1. Revert auf main
@@ -200,12 +194,11 @@ EOF
     zweifel "${k7}: Cherry-pick auf den Nebenzweig scheiterte – Revert auf main zurückgenommen, nichts geändert"; continue
   fi
   git worktree remove $wt 2>/dev/null || git worktree remove --force $wt 2>/dev/null
-  # 3. Zähler
-  e=$(rot_eintragen $schluessel $zweig $c $alias)
-  stufe="Modellstufe: ${e%% *}. Rot dieser Änderung in 14 Tagen → ${e#* } (1 Opus, 2 und 3 Fable unter 50 % im 5-Stunden-Fenster, ab 4 Maintainer); Untersuchung mit Skill systematic-debugging auf $zweig (docs/release.md „Rote Änderung auf einen Nebenzweig“)"
+  # 3. kein eigener Rot-Zähler mehr (W7): gezählt wird allein der Fehlversuch am Eintrag (unten)
+  stufe="Untersuchung: Opus mit Skill systematic-debugging auf $zweig (docs/release.md „Rote Änderung auf einen Nebenzweig“)"
   print -r -- "NEBENZWEIG $k7 „${subj[1,80]}“ → $zweig, Revert ${rv[1,7]} auf main (nicht gepusht), Schlüssel $schluessel"
   print -r -- $stufe
-  # 4. Board
+  # 3. Board und Fehlversuch
   if [[ -n $karte ]]; then
     "${BOARD_CMD[@]}" notiz $karte "**$(date '+%d.%m.%Y %H:%M'):** Release-CI rot${LAUF:+ (Lauf $LAUF)}${pruef:+, Prüfung „$pruef“}: Commit $k7 auf main zurückgenommen (Revert ${rv[1,7]}), die Änderung liegt auf $zweig. ${stufe}. Wiederaufnahme: Ursache belegen, Fix auf $zweig, dann zurück nach main (tests/rot-nebenzweig.sh)." >/dev/null 2>&1 \
       || print -r -- "WARNUNG: Board-Notiz für $karte nicht geschrieben – von Hand nachholen"
@@ -213,7 +206,11 @@ EOF
     if [[ $(karte_status $karte) == Pausiert ]]; then
       print -r -- "HINWEIS: $karte steht auf Pausiert – Status bleibt, nur Notiz geschrieben"
     else
-      "${BOARD_CMD[@]}" status $karte todo >/dev/null 2>&1 || print -r -- "WARNUNG: Status Todo für $karte nicht gesetzt"
+      # Rücknahme zählt als Fehlversuch (Auswahlregel Teil 6, Maintainer 20.12.2026 W6/W7, Lücke 10): In Progress, beim
+      # zweiten Fehlgeschlagen (tests/fehlversuch.zsh, dieselbe Board-Attrappe beim Proben); früher Status Todo
+      fv=$(LOG=$LOG HALO_FV_BOARD="${BOARD_CMD[*]}" zsh $HIER/fehlversuch.zsh neu $karte "Rücknahme, Release-CI rot${LAUF:+ (Lauf $LAUF)}${pruef:+, Prüfung „$pruef“}, Änderung auf $zweig" rot-nebenzweig 2>&1) \
+        && print -r -- "FEHLVERSUCH ${fv%%$'\n'*}" \
+        || print -r -- "WARNUNG: Fehlversuch für $karte nicht eingetragen (${${fv//$'\n'/ }[1,150]}) – von Hand: zsh tests/fehlversuch.zsh neu $karte <Grund>"
     fi
   else
     print -r -- "WARNUNG: keine eindeutige Board-Karte zu $k7${BOARD_OK:-, Board nicht lesbar} – Notiz von Hand (Zweig $zweig, Schlüssel $schluessel)"

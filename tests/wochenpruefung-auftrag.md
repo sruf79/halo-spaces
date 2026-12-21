@@ -1,5 +1,5 @@
 Unbeaufsichtigte Wochenprüfung halo.spaces auf neon (gestartet von
-tests/wochenpruefung.sh, sonntags 08:00). Niemand sieht zu, niemand antwortet
+tests/wochenpruefung.sh, dienstags 06:00; ausgewertet werden die 7 Tage bis Dienstag 06:00). Niemand sieht zu, niemand antwortet
 auf Rückfragen. AGENTS.md gilt vollständig; Abweichungen und Ergänzungen
 stehen hier. Ziel: Wie gut liefen Tests, CI, Nachtläufe und Releases in den
 letzten 7 Tagen, was lässt sich an Prüfungen und Abläufen verbessern (als Empfehlung, die der
@@ -153,7 +153,7 @@ Maintainer freigibt) – und wirkten die freigegebenen Änderungen der Vorwochen
 ## 2. Kennzahlen speichern
 
 ~/halo-aufgaben/wochen-kennzahlen.json: ein Objekt, Schlüssel ist die
-ISO-Woche, Montag bis Sonntag („2026-W46“; maßgeblich ist der im Auftrag-Kopf mitgegebene „Wochenschlüssel“, nicht selbst ableiten), Wert ein
+ISO-Woche des Laufs („2026-W46“; maßgeblich ist der im Auftrag-Kopf mitgegebene „Wochenschlüssel“, nicht selbst ableiten), Wert ein
 Objekt mit einer **festen Kennzahlenliste**: immer dieselben Schlüssel, ein fehlender Wert steht
 als `null` (nicht weglassen). Feste Kernliste (zusätzlich zu den weiteren Schlüsseln unten):
   ci_gruen, ci_rot (CI-Läufe grün/rot), releases, pushes_je_tag (Objekt Datum → Anzahl der
@@ -243,7 +243,7 @@ docs/, tests/MAC-MINI.md, Zeitpläne, LaunchAgents, mac-mini-setup.sh, neue Rout
 Erlaubt bleibt allein Abschnitt 3 (kleine Korrekturen an Prüfungen in tests/halo_test.py und
 tests/update_test.py).
 
-**Empfehlung** (höchstens drei je Woche; Maintainer 14.12.2026: Regelvorschläge aller Läufe nur noch als Bericht
+**Empfehlung** (Maintainer 14.12.2026: Regelvorschläge aller Läufe nur noch als Bericht
 an den director, keine Board-Einträge): ein Abschnitt „Für den director“ im Wochenbericht, je Empfehlung mit vier Angaben:
 - Kennzahl (Abschnitt 2) und aktueller Wert, mit dem Beleg aus den Zahlen (mindestens
   zweimal dasselbe Problem in zwei Nächten, Läufen oder Wochen, oder einmal mit klarem

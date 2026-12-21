@@ -26,14 +26,17 @@ print -r -- "$1	$2" >> $f/gemeldet.txt
 EOF
 chmod +x $T/gh $T/melden
 
-# Wegwerf-Repo mit Zweig pruef/x
-git init -q -b main $T/r; git -C $T/r commit -q --allow-empty -m "Start"
-git -C $T/r branch pruef/x; git -C $T/r branch pruef/y
-
 # Mittag Wiener Zeit als Bezug (Epoche), alle Zeiten davon abhängig
 # Sekunden ausdrücklich :00: BSD date -j füllt sie sonst aus der echten Uhr (Ursache des Flackerns, 14.12.2026)
 J0=$(TZ=Europe/Vienna date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-14 12:00:00' +%s)
 min() { print $(( J0 + $1 * 60 )) }   # Epoche für „Minuten nach 12:00“ (negativ erlaubt)
+
+# Wegwerf-Repo mit Zweig pruef/x. Der Start-Commit liegt einen Tag vor dem Bezug: mit der echten Uhr datiert lag er ab dem
+# 15.12.2026 nach der simulierten Zeit, galt als Fortschritt „in der Zukunft“ und kein Stillstand wurde mehr gemeldet
+# (15 FEHLER auf main, Befund 20.12.2026)
+d0="@$(min -1440) +0100"
+git init -q -b main $T/r; GIT_AUTHOR_DATE=$d0 GIT_COMMITTER_DATE=$d0 git -C $T/r commit -q --allow-empty -m "Start"
+git -C $T/r branch pruef/x; git -C $T/r branch pruef/y
 
 bau_eintragen() {   # <Start-Minute> <id> <Titel> <Zweig>: Kette „PID des Tests“ (der erste Eintrag wird übersprungen, wie board.sh)
   print -r -- "$(min $1)	$2	$3	$$,$$	$4	$T/r" >> $T/in-arbeit.tsv

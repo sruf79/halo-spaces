@@ -4,7 +4,7 @@
 # Nur lesen und berichten: er löscht nie einen Zweig, pusht nie, ändert keinen Worktree (einziger Schreibzugriff auf das
 # Repo ist `git fetch origin`; HALO_ZW_OHNE_FETCH=1 lässt auch den weg).
 #   zweig-waechter.sh [<Repo-Ordner>]      Standard ~/halo-spaces; weitere Repos in HALO_ZW_REPOS (Doppelpunkt-Liste,
-#                                          Standard ~/halo-tagesroutine)
+#                                          Standard ~/halo-tagesroutine und ~/halo-lauf/repo)
 # Quellen je Repo: origin/pruef/*, lokale Zweige, Worktrees (auch .claude/worktrees/*, auch losgelöste), ungepushte
 # Commits auf dem lokalen main. Gezählt werden nur wirklich fehlende Änderungen:
 #   git rev-list --cherry-pick --right-only --no-merges origin/main...<spitze>
@@ -32,7 +32,7 @@ path=(/opt/homebrew/bin /usr/local/bin $path)
 REPO=${1:-$HOME/halo-spaces}
 NACHT=${HALO_NACHT_DIR:-$HOME/halo-nacht}
 BERICHTE=${HALO_BERICHTE_DIR:-$HOME/halo-berichte}
-REPOS=($REPO ${(s/:/)${HALO_ZW_REPOS-$HOME/halo-tagesroutine}})
+REPOS=($REPO ${(s/:/)${HALO_ZW_REPOS-$HOME/halo-tagesroutine:$HOME/halo-lauf/repo}})
 JETZT=${HALO_JETZT:-$EPOCHSECONDS}
 strftime -s HEUTE '%Y-%m-%d' $JETZT
 GRENZE_INFO=24 GRENZE_MAINT=48
@@ -101,6 +101,19 @@ ausnahme() {   # <name> <spitze> → Ausgabe: Urteil, wenn gültig
   return 1
 }
 
+# 24-Stunden-Schleife (tests/lauf.sh, Bauplan 20.12.2026 Schritt E): Gruppenzweige pruef/gruppe-*, die in ihrer
+# Warteschlange stehen (~/halo-nacht/lauf-gruppen-warten.tsv) oder gerade von tests/gruppe-nach-main.zsh nach main gebracht
+# werden (gruppe.lock lebt, Zweig in dessen Aufruf), hängen nicht: kein Punkt dafür. Der eigene Klon ~/halo-lauf/repo gehört
+# zu den Standard-Repos (HALO_ZW_REPOS).
+schleife_zweig() {   # <name> → 0, wenn die Schleife den Zweig gerade führt
+  [[ $1 == pruef/gruppe-* ]] || return 1
+  [[ -r $NACHT/lauf-gruppen-warten.tsv ]] && cut -f1 $NACHT/lauf-gruppen-warten.tsv | grep -qxF -- $1 && return 0
+  local p s
+  [[ -r $NACHT/gruppe.lock ]] || return 1
+  read -r p s < $NACHT/gruppe.lock
+  [[ $p == <-> ]] && kill -0 $p 2>/dev/null && [[ " $(ps -o args= -p $p 2>/dev/null) " == *" $1 "* ]]
+}
+
 alter_text() { local h=$(( $1 / 3600 )); (( h >= 48 )) && print "$(( h / 24 )) Tage" || print "$h h" }
 
 typeset -a ALLE INFO_Z NAMEN_NEON NAMEN_MAINT
@@ -112,6 +125,7 @@ for k in $KEYS; do
   alter=$(( JETZT - ts ))
   ALLE+=("$name"$'\t'"$anz"$'\t'"$(alter_text $alter)"$'\t'"$erst"$'\t'"$K_QUELLE[$k]"$'\t'"$alter")
   ausnahme $name $tip >/dev/null && continue
+  schleife_zweig $name && continue
   (( alter > GRENZE_INFO * 3600 )) || continue
   (( anz == 1 )) && wort="Commit fehlt" || wort="Commits fehlen"
   INFO_Z+=("Zweig $name: $anz $wort in main, $(alter_text $alter) alt, erster: $erst ($K_QUELLE[$k])")

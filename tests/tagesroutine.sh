@@ -37,19 +37,13 @@ export HALO_LAUF=tagesroutine
 #   Anker steht nur noch als Information im Trockenlauf. Rechenstück wochen_soll aus lauf-hilfen.zsh (WOCHE_DEF_PY).
 #   Im Volldampf zeigt Soll die vergangene Zeit der Kalenderwoche (Maintainer 20.11.2026, kalender_woche in WOCHE_DEF_PY,
 #   resetsAt aus kontingent.json, auch nach einem freien Reset); es bremst dort nicht (Volldampf ist der Override).
-#   Abstand > 0 → Sparmodus, auch über SPAR_MAX (Maintainer 12.12.2026, Punkt (f): kein „nichts Neues“ mehr bei Abstand > SPAR_MAX;
-#   SPAR_MAX bleibt als Schlüssel bestehen, bremst hier nicht mehr; Maintainer 12.11.2026): Rate = (100 − Ist − RESERVE_NACHT) / Stunden bis zum Reset (nie negativ; montags Reserve 1 statt
-#   RESERVE_NACHT, Ziel 99 %, Maintainer 8.12.2026 Punkt 3); seit START
-#   angesparte Punkte (Rate × Stunden − heute im Sparmodus verbraucht) müssen die geschätzten Kosten je
-#   Eintrag decken (SPAR_KOSTEN_JE_EINTRAG, ab 3 Messungen deren Mittel), sonst bis zur vollen Stunde
-#   warten; nur SPAR_MODELL (Standard sonnet, bis 8.12.2026 haiku; Maintainer 8.12.2026 Punkt 4: „mit Sonnet statt Haiku
-#   bis zu fünf kleine App-Einträge am Tag“; die feste Tagesgrenze entfällt seit Maintainer 11.12.2026, es zählt nur die
-#   Kostenprüfung oben), nur vom director vorsortierte Einträge und danach Einträge mit „Aufwand: <n> · Modell: Sonnet“,
-#   n ≤ SPAR_MAX_AUFWAND (Standard 4, tests/spar-aufwand.zsh); Messungen in ~/halo-nacht/tagesroutine-spar.tsv (HALO_SPAR_DATEI).
-#   Design-Ausnahme (Maintainer „Ja“ 2.12.2026): steht das heutige Datum in ~/halo-nacht/design-ausnahme.txt
-#   (HALO_DESIGN_AUSNAHME; eine Zeile JJJJ-MM-TT, „#“ Kommentar), bearbeitet der Sparmodus Einträge „design“ mit
-#   MODELL_STARK (eine Plan-Runde, falls noch kein Plan); alle anderen Einträge bleiben im Sparmodus.
-#   < −WEIT_DARUNTER → alle mit Opus (Fable nur nach Regel); sonst komplexe Opus, Routine Sonnet.
+#   Auswahlregel (Maintainer 20.12.2026, AGENTS.md „Aufgabenliste“, ersetzt Sparmodus und Modellwahl nach Abstand):
+#   freies Kontingent = Soll am Fensterende (LETZTER_BEGINN, Tag 20:30) − Ist der Woche (Punkte). Über 0: Plan-Runde nach der
+#   Auswahlregel; ≤ 0: Plan-Runde nur für die Stufen 1–3 (rote Prüfungen, Vorzug des Maintainers aus ~/halo-nacht/vorrang.txt,
+#   kritische Fehler; E[NUR_STUFEN]). Der Nachtlauf behält seinen festen Anteil (Maintainer 20.12.2026, 8.12. bleibt), hier wird
+#   nichts für ihn zurückgelegt. Modell je Eintrag allein nach der Aufwandszeile („Aufwand: <n> · Modell: …“, modell_nach_aufwand):
+#   bis Aufwand 4 immer MODELL_ROUTINE (Sonnet), ab 5 das genannte Modell; ohne Zeile komplex/design MODELL_STARK, Routine
+#   MODELL_ROUTINE. Fable nur im Volldampf (sonst nur nach „Rot bleibt rot“, nicht aus diesem Skript).
 #   Im Volldampf zusätzlich der Fenster-Takt (18.11.2026, fenster_takt in lauf-hilfen.zsh, wie der Auslastungswächter):
 #   5-Stunden-Fenster über verstrichenem Anteil + FENSTER_RESERVE (25) → nichts Neues, bis der Takt aufholt (höchstens volle Stunde).
 #   Im Volldampf außerdem die Kontingent-Drossel (19.11.2026, seit 20.11.2026 Verbrauch gegen vergangene Zeit der Kalenderwoche,
@@ -67,21 +61,21 @@ export HALO_LAUF=tagesroutine
 #   Nach einem leeren Plan wird die nächste Plan-Runde ohne Claude ausgelassen, solange sich nichts geändert hat
 #   (Fingerabdruck, plan_fingerabdruck; Logikprüfung 27.11.2026 Punkt 7), spätestens nach 4 Stunden wieder echt.
 # Sparmodus-Arbeit (Maintainer 2.12.2026, Entwurf orga ~/halo-orga/vorschlag-sparmodus.md, Bau Fr 4.12., scharf Mo 7.12. 09:00):
-#   an jeder Wartestelle ohne Claude (warten/spar_warten, nichts_passend, ausgelassene, leere bzw. abgearbeitete Plan-Runde,
+#   an jeder Wartestelle ohne Claude (warten, ausgelassene, leere bzw. abgearbeitete Plan-Runde,
 #   seit 10.12.2026 auch zu Beginn jeder Wartezeit bei belegtem Mac mini, Grund „belegt“)
 #   schreibt das Skript „Wartezeit ohne Claude bis HH:MM (<Grund>)“ ins Protokoll (der Wecker im Leitstand liest sie) und ruft
 #   bei SPAR_ARBEIT=an|trocken tests/sparmodus-arbeit.zsh <bis> <Grund> auf (kein Sprachmodell, kehrt sofort zurück);
 #   Bericht „## Sparmodus-Arbeit“ aus ~/halo-nacht/<datum>-sparmodus-arbeit.md. Standard SPAR_ARBEIT=aus.
 #   Vorrang-Liste des directors (~/halo-nacht/vorrang.txt, vorrang_eintraege in lauf-hilfen.zsh): geht seit 16.12.2026 nicht
 #   mehr in die Plan-Runde (Auswahlregel in AGENTS.md, Maintainer 16.12.2026); Zeilen „spar: …“ liest die Sparmodus-Arbeit,
-#   auch nicht mehr in die Kandidatenliste des Sparmodus (tests/spar-aufwand.zsh wählt nach derselben Auswahlregel).
+#   auch nicht mehr in die Kandidatenliste der Runde ohne Mac (tests/spar-aufwand.zsh wählt nach derselben Auswahlregel).
 # Auswahl der Plan-Runde: allein die Auswahlregel in AGENTS.md „Aufgabenliste“ (Maintainer 16.12.2026). Häufung
 #   (tests/haeufung.py, vor jeder Plan-Runde, ~/halo-nacht/<datum>-haeufung.md mit Belegung und Alter) ist nur Hinweis.
 # Tageslimit MAX_COMMITS_TAG zählt nur Commits dieses Laufs: Autorzeit innerhalb einer eigenen Claude-Runde
 #   (übersteht Rebase und Amend, fremde Commits außerhalb der Runden zählen nicht). Probe:
 #   HALO_RUNDEN_ZEIT="<von> <bis>;…" (Unix-Sekunden) tagesroutine.sh --zaehlen [<Repo>]
 # Volldampf (Maintainer 13.11.2026, docs/testrechner.md „Volldampf“, Datei ~/halo-nacht/volldampf.txt, Hilfen in
-#   lauf-hilfen.zsh): solange aktiv, bremsen Sollkurve und Sparmodus nicht (Modellwahl wie im Normalbetrieb),
+#   lauf-hilfen.zsh): solange aktiv, bremsen Sollkurve und freies Kontingent nicht (Modellwahl wie im Normalbetrieb),
 #   statt MAX_COMMITS_TAG gilt MAX_COMMITS_VOLLDAMPF (0 = keine Grenze, Maintainer 17.11.2026), Fable ohne Soll-Bedingung bei 5-Stunden-Fenster unter FABLE_5H_MAX_VOLLDAMPF und
 #   „Fable only“ höchstens FABLE_WOCHE_MAX (nicht lesbar: kein Halt, im Bericht vermerkt); das 5-Stunden-Fenster
 #   bremst wie sonst. Vor jeder Entscheidung pausiert volldampf_wochenlimit_pruefen Volldampf, sobald die Woche
@@ -110,6 +104,7 @@ FP_PROBE= AUSLASSEN_PROBE=()
 [[ $1 == --auslassen ]] && { AUSLASSEN_PROBE=("$2" "$3" "$4"); shift 4 }
 [[ $1 == --trocken ]] && { TROCKEN=1; shift }
 [[ $1 == --zaehlen ]] && { ZAEHLEN=1; shift }
+NACHTFREI=; [[ $1 == --nacht-frei ]] && { NACHTFREI=1; shift }
 REPO=${1:-$HOME/halo-spaces}
 HIER=${0:A:h}
 if [[ ! -e $REPO/.git ]]; then   # -e: in einem Worktree ist .git eine Datei
@@ -122,10 +117,9 @@ path=(~/.local/bin /opt/homebrew/bin /usr/local/bin /Library/Frameworks/Python.f
 # --- Schwellen: Standard, dann tagesroutine.conf ---
 typeset -A KONF
 KONF=(
-  WOCHENTAGE "1 2 3 4 5 6 7"  START 09:00  START_WOCHENENDE 09:00  START_VOLLDAMPF 08:45  LETZTER_BEGINN 20:30  ENDE 22:00  LETZTER_BEGINN_VOLLDAMPF 23:30  ENDE_VOLLDAMPF 23:59
+  WOCHENTAGE "1 2 3 4 5 6 7"  START 06:30  START_WOCHENENDE 06:30  NACHT_ENDE 07:30  START_VOLLDAMPF 08:45  LETZTER_BEGINN 20:30  ENDE 22:00  LETZTER_BEGINN_VOLLDAMPF 23:30  ENDE_VOLLDAMPF 23:59
   RESET_WOCHENTAG 2  RESET_ZEIT 00:00
-  WEIT_DARUNTER 8  IM_SOLL 3
-  SPAR_MAX 10  RESERVE_NACHT 15  SPAR_KOSTEN_JE_EINTRAG 1.0  SPAR_MODELL sonnet  SPAR_MAX_AUFWAND 4  SPAR_URSACHE_MIN 20
+  SPAR_URSACHE_MIN 20
   FUENF_STUNDEN_MAX 80  PAUSE_OHNE_ENDE 60  FENSTER_RESERVE ''
   MODELL_STARK opus  MODELL_ROUTINE sonnet  MODELL_FABLE fable  FABLE_5H_MAX 50  FABLE_JE_LAUF 1
   MAX_COMMITS_TAG 40 BELEGT_WARTEN 60  MAX_COMMITS_VOLLDAMPF 0
@@ -144,6 +138,8 @@ conf_laden() {   # nur SCHLÜSSEL=Wert, kein Code wird ausgeführt
     k=$match[1] v=$match[2]
     [[ $k == DROSSEL_* ]] && continue   # Schwellen der Kontingent-Drossel liest drossel_stufe selbst (lauf-hilfen.zsh)
     [[ $k == SPAR_MAX_EINTRAEGE_TAG ]] && continue   # entfallen (Maintainer 11.12.2026), alte Kopien still übergehen
+    # entfallen mit Sparmodus und Modellwahl nach Abstand (Auswahlregel, Maintainer 20.12.2026), alte Kopien still übergehen
+    [[ $k == (WEIT_DARUNTER|IM_SOLL|SPAR_MAX|RESERVE_NACHT|SPAR_KOSTEN_JE_EINTRAG|SPAR_MODELL|SPAR_MAX_AUFWAND) ]] && continue
     [[ $k == (MACVORAB*|TAGREL_*) ]] && continue   # entfallen mit dem Tag-Release (Maintainer 16.12.2026), alte Kopien still übergehen
     (( ${+KONF[$k]} )) || { print -u2 "tagesroutine.conf: unbekannter Schlüssel $k – übergangen"; continue }
     KONF[$k]=$v
@@ -174,7 +170,7 @@ grenzen_setzen
 DIR=$HOME/halo-nacht
 BERICHTE=$HOME/halo-berichte
 KONT_JSON=$DIR/kontingent.json
-SPAR_DATEI=${HALO_SPAR_DATEI:-$DIR/tagesroutine-spar.tsv}   # Messungen des Sparmodus (eine Zeile je Runde)
+SPAR_DATEI=${HALO_SPAR_DATEI:-$DIR/tagesroutine-spar.tsv}   # Messungen der Runden ohne Mac (eine Zeile je Runde)
 KONT_SKRIPT=$HIER/kontingent.sh
 [[ -r $KONT_SKRIPT ]] || KONT_SKRIPT=$REPO/tests/kontingent.sh
 AUFTRAG_DATEI=$REPO/tests/tagesroutine-auftrag.md
@@ -249,34 +245,8 @@ anker = wochen_anker(jetzt, e.get("K_WOCHENANKER", ""), rt, rh, rm) if e.get("K_
 if e.get("K_VOLLDAMPF") == "ja":
     std, soll, _q, _n, soll_bezug = kalender_woche(jetzt, e.get("K_KONT_JSON", ""), rt, rh, rm); soll_art = "kalender"
 woche, h5 = zahl("K_WOCHE"), zahl("K_5H")
-weit, band = zahl("K_WEIT_DARUNTER", 8), zahl("K_IM_SOLL", 3)
-h5max, fmax = zahl("K_FUENF_STUNDEN_MAX", 80), zahl("K_FABLE_5H_MAX", 50)
+h5max = zahl("K_FUENF_STUNDEN_MAX", 80)
 stark, routine = e["K_MODELL_STARK"], e["K_MODELL_ROUTINE"]
-spar_max, reserve = zahl("K_SPAR_MAX", 10), zahl("K_RESERVE_NACHT", 15)
-kosten0 = zahl("K_SPAR_KOSTEN_JE_EINTRAG", 1.0)
-spar_m = e.get("K_SPAR_MODELL") or "sonnet"
-# Montag (Maintainer 8.12.2026 Punkt 3, Satz h: „die Reserve von 15 Punkten entfällt am Montag nach dem Nachtlauf“): die
-# Tagesroutine beginnt erst nach dem Nachtlauf; montags zählt nur das Wochenziel 99 %, also Reserve 1 (100 − 99)
-if jetzt.isoweekday() == 1:
-    reserve = min(reserve, 1.0)
-def spar_rate(ist, std_bis_reset, reserve):
-    """Punkte je Stunde: (Rest − Reserve) / Stunden bis zum Reset, nie negativ"""
-    if std_bis_reset <= 0: return 0.0
-    return max(0.0, (100 - ist - reserve) / std_bis_reset)
-# Sparmodus-Messungen (Tabulator: Datum Zeit Item Modell vor nach Kosten Minuten Ergebnis [Quelle der Kosten]), nur lesen
-zeilen = []
-try:
-    with open(e.get("K_SPAR_DATEI", ""), encoding="utf-8", errors="replace") as f:
-        zeilen = [t for t in (z.rstrip("\n").split("\t") for z in f if z.strip() and not z.startswith("#")) if len(t) >= 9]
-except OSError:
-    pass
-def fl(x):
-    try: return float(x)
-    except ValueError: return None
-heute_z = [t for t in zeilen if t[0] == jetzt.strftime("%Y-%m-%d")]
-eintraege = sum(1 for t in heute_z if t[8] != "nichts_passend")
-verbraucht = sum(max(0.0, fl(t[6]) or 0.0) for t in heute_z)
-gemessen = [fl(t[6]) for t in zeilen if t[8] == "erledigt" and fl(t[6]) is not None]
 # Zeitfenster
 tage = {int(x) for x in e["K_WOCHENTAGE"].split()}
 def heute(s):
@@ -306,51 +276,44 @@ if math.isnan(woche):
 else:
     a = woche - soll
     aus["ABSTAND"] = "%+.1f" % a
+    # Nacht (Lücke 1, Maintainer 20.12.2026 „ja“): frei = der größere Wert aus Nachtanteil (budget.conf ALLTAG_NACHT / 7) und
+    # „Soll am Ende der Nacht (NACHT_ENDE, 07:30) − Verbrauch jetzt“; der Nachtlauf liest die Zeile über --nacht-frei
+    nh, nm = hm(e.get("K_NACHT_ENDE") or "07:30")
+    nende = jetzt.replace(hour=nh, minute=nm, second=0, microsecond=0)
+    if jetzt >= nende: nende += dt.timedelta(days=1)
+    soll_nacht = min(100.0, max(0.0, (nende.astimezone(UTC) - reset.astimezone(UTC)).total_seconds() / 3600 / 168 * 100))
+    nanteil = zahl("K_NACHT_ANTEIL", 4.0)
+    if math.isnan(nanteil): nanteil = 4.0
+    aus.update(NACHT_ENDE=nende.strftime("%H:%M"), NACHT_SOLL="%.1f" % soll_nacht, NACHT_ANTEIL="%g" % nanteil,
+               NACHT_FREI="%.1f" % max(nanteil, soll_nacht - woche))
     if volldampf:
-        # Volldampf (Maintainer 13.11.2026, „Ist wie ein override schalter“): Sollkurve, Sparmodus und Reserve
+        # Volldampf (Maintainer 13.11.2026, „Ist wie ein override schalter“): Sollkurve und freies Kontingent
         # bremsen nicht; Modellwahl wie im Normalbetrieb (komplex/Plan stark, Routine routine). Fable freier:
         # 5-Stunden-Fenster unter FABLE_5H_MAX_VOLLDAMPF, ohne Soll-Bedingung, nicht bei „Fable only“ über
         # FABLE_WOCHE_MAX. Das 5-Stunden-Fenster bremst weiter (unten).
         aus.update(STUFE="Volldampf (Sollkurve bremst nicht)", ENTSCHEIDUNG="neu", M_KOMPLEX=stark, M_ROUTINE=routine,
-                   GRUND="Volldampf aktiv – Sollkurve und Sparmodus ausgesetzt")
+                   GRUND="Volldampf aktiv – Sollkurve und freies Kontingent ausgesetzt")
         if not math.isnan(h5) and h5 < zahl("K_FABLE_5H_MAX_VOLLDAMPF", 100) and \
            (math.isnan(fable_woche) or fable_woche <= zahl("K_FABLE_WOCHE_MAX", 100)):
             aus["FABLE"] = "ja"
-    elif a > 0:
-        # Sparmodus (Maintainer 12.11.2026): Restkontingent abzüglich Reserve auf die Stunden bis zum Reset
-        # verteilen; seit Tagesbeginn (START) angespart, minus heute im Sparmodus verbraucht
-        std_rest = (naechster.astimezone(UTC) - ju).total_seconds() / 3600
-        rest, rate = 100 - woche, spar_rate(woche, std_rest, reserve)
-        seit = max(0.0, (jetzt - start).total_seconds() / 3600)
-        angespart = rate * seit - verbraucht
-        kosten, quelle = (sum(gemessen) / len(gemessen), "Mittel aus %d Messungen" % len(gemessen)) \
-            if len(gemessen) >= 3 else (kosten0, "Standard, %d von 3 gemessen" % len(gemessen))
-        bis = volle
-        aus.update(STUFE="Sparmodus (Abstand > 0)", M_KOMPLEX=spar_m, M_ROUTINE=spar_m,
-                   SPAR_RATE="%.2f" % rate, SPAR_REST="%.1f" % rest, SPAR_RESERVE="%g" % reserve,
-                   SPAR_STD="%.1f" % std_rest, SPAR_ANGESPART="%.2f" % angespart, SPAR_KOSTEN="%.2f" % kosten,
-                   SPAR_KOSTEN_QUELLE=quelle, SPAR_HEUTE="%d" % eintraege,
-                   SPAR_GRENZE="keine (nur Kostenprüfung)",
-                   SPAR_VERBRAUCHT="%.2f" % verbraucht, SPAR_MODELL=spar_m)
-        if rate <= 0:
-            aus.update(ENTSCHEIDUNG="nichts", M_KOMPLEX="-", M_ROUTINE="-",
-                       GRUND="Sparmodus: Rest %.1f nicht über der Reserve %g – nichts Neues bis zum Reset" % (rest, reserve))
-        elif angespart < kosten:
-            aus.update(ENTSCHEIDUNG="spar_warten", SPAR_WARTEN_BIS=bis.isoformat(timespec="minutes"),
-                       WARTEN_BIS=bis.isoformat(timespec="minutes"),
-                       GRUND="Sparmodus: warte, Rate %.2f Punkte/h, angespart %.2f von %.2f Punkten – nächster Versuch %s" % (
-                           rate, angespart, kosten, bis.strftime("%H:%M")))
-        else:
-            aus.update(ENTSCHEIDUNG="spar",
-                       GRUND="Sparmodus: angespart %.2f ≥ Kosten %.2f – ein Eintrag mit %s" % (angespart, kosten, spar_m))
-    elif a < -weit:
-        aus.update(STUFE="weit darunter (< -%g)" % weit, ENTSCHEIDUNG="neu", M_KOMPLEX=stark, M_ROUTINE=stark,
-                   GRUND="weit unter dem Soll – aufholen")
-        if not math.isnan(h5) and h5 < fmax:
-            aus["FABLE"] = "ja"
     else:
-        aus.update(STUFE=("im Soll (±%g)" % band) if abs(a) <= band else "darunter", ENTSCHEIDUNG="neu",
-                   M_KOMPLEX=stark, M_ROUTINE=routine, GRUND="im Soll" if abs(a) <= band else "unter dem Soll")
+        # Auswahlregel (Maintainer 20.12.2026): freies Kontingent = Soll am Fensterende (LETZTER_BEGINN) − Ist der Woche;
+        # ≤ 0 → nur Stufen 1–3 (Rot, Vorzug, kritische Fehler). Modell je Eintrag nach der Aufwandszeile (Schleife), hier nur
+        # der Rückfall für Einträge ohne Zeile (komplex stark, Routine routine). Der Nachtanteil bleibt (8.12.), kein Abzug;
+        # kein fester Anteil der Sitzungen von Hand (Lücke 2, Maintainer 20.12.2026): die Schleife rechnet vor jeder Runde neu
+        # aus dem gemessenen Verbrauch (entscheiden vor jeder Runde), die Grenze 98 % im Volldampf bleibt.
+        fende = max(jetzt, heute(e["K_LETZTER_BEGINN"]))
+        soll_ende = min(100.0, max(0.0, (fende.astimezone(UTC) - reset.astimezone(UTC)).total_seconds() / 3600 / 168 * 100))
+        frei_k = soll_ende - woche
+        aus.update(SOLL_ENDE="%.1f" % soll_ende, FREI="%+.1f" % frei_k, ENTSCHEIDUNG="neu", M_KOMPLEX=stark, M_ROUTINE=routine)
+        if frei_k > 0:
+            aus.update(STUFE="frei %.1f Punkte bis %s" % (frei_k, e["K_LETZTER_BEGINN"]), NUR_STUFEN="",
+                       GRUND="freies Kontingent %.1f Punkte (Soll %s um %.1f %% − Ist %g %%) – Auswahl nach der Auswahlregel" % (
+                           frei_k, e["K_LETZTER_BEGINN"], soll_ende, woche))
+        else:
+            aus.update(STUFE="frei ≤ 0 (%.1f Punkte bis %s)" % (frei_k, e["K_LETZTER_BEGINN"]), NUR_STUFEN="1-3",
+                       GRUND="freies Kontingent %.1f Punkte ≤ 0 (Soll %s um %.1f %% − Ist %g %%) – nur Stufen 1–3: rote Prüfungen, Vorzug, kritische Fehler" % (
+                           frei_k, e["K_LETZTER_BEGINN"], soll_ende, woche))
     # Fenster-Takt nur im Volldampf (Maintainer 18.11.2026: „ich folge allen empfehlungen von dir.“, Empfehlung 3: derselbe
     # Takt wie im Auslastungswächter, fenster_takt aus lauf-hilfen.zsh): nichts Neues, solange das 5-Stunden-Fenster
     # schneller verbraucht ist als die verstrichene Zeit plus FENSTER_RESERVE; warten, bis der Takt aufholt, höchstens
@@ -382,21 +345,6 @@ else:
                    GRUND="5-Stunden-Fenster %.0f %% ≥ %g %% – nichts Neues, Fensterende %s%s, nächster Versuch %s" % (
                        h5, h5max, fe.strftime("%H:%M"), "" if ende else " (unbekannt, %g Min.)" % zahl("K_PAUSE_OHNE_ENDE", 60),
                        bis.strftime("%H:%M")))
-# Design-Ausnahme (Maintainer „Ja“ 2.12.2026, über director): nur im Sparmodus (Abstand > 0, Rate > 0, kein
-# 5-Stunden-Fenster, kein Volldampf) und nur an einem Datum aus design-ausnahme.txt (eine Zeile JJJJ-MM-TT, „#“ Kommentar):
-# Einträge der Art „design“ mit MODELL_STARK (D_KOMPLEX), alle anderen bleiben im Sparmodus (Schleife: design_ausnahme_pruefen)
-da = "nein"
-if not volldampf and aus.get("STUFE", "").startswith("Sparmodus") and aus.get("ENTSCHEIDUNG") in ("spar", "spar_warten", "nichts") \
-   and (fl(aus.get("SPAR_RATE", "0")) or 0.0) > 0:
-    try:
-        with open(e.get("K_DESIGN_AUSNAHME", ""), encoding="utf-8", errors="replace") as f:
-            if jetzt.strftime("%Y-%m-%d") in {z.split("#")[0].strip() for z in f}:
-                da = "ja"
-    except OSError:
-        pass
-aus["DESIGN_AUSNAHME"] = da
-if da == "ja":
-    aus["D_KOMPLEX"] = stark
 for k, v in aus.items():
     print("%s=%s" % (k, v))
 '
@@ -439,6 +387,14 @@ print(round(100 * u), round(100 * h.get("utilization", 0)), ende or "-",
   return 0
 }
 
+# Nachtanteil in Punkten je Nacht: ALLTAG_NACHT / 7 aus tests/budget.conf (eine Quelle der Zahlen, docs/alltagsmodus.md);
+# nicht lesbar → 4 (Wert vom 15.12.2026). Probe: HALO_BUDGET_CONF
+nacht_anteil() {
+  local b=${HALO_BUDGET_CONF:-$HIER/budget.conf} v
+  [[ -r $b ]] || b=$REPO/tests/budget.conf
+  v=$(sed -n 's/^ALLTAG_NACHT=\([0-9][0-9]*\).*/\1/p' $b 2>/dev/null | head -1)
+  [[ $v == <-> ]] && print -r -- $(( v / 7.0 )) || print 4
+}
 # Entscheidung berechnen → Feld E (SOLL, ABSTAND, STUFE, ENTSCHEIDUNG, M_KOMPLEX, M_ROUTINE, FABLE, PAUSE_BIS, GRUND …)
 typeset -A E
 entscheiden() {
@@ -450,14 +406,11 @@ entscheiden() {
     K_WOCHE=$K_WOCHE K_5H=$K_5H K_5H_ENDE=$K_5H_ENDE \
     K_RESET_WOCHENTAG=$KONF[RESET_WOCHENTAG] K_RESET_ZEIT=$KONF[RESET_ZEIT] K_WOCHENTAGE=$KONF[WOCHENTAGE] \
     K_START=$KONF[START] K_START_WOCHENENDE=$KONF[START_WOCHENENDE] K_START_VOLLDAMPF=$KONF[START_VOLLDAMPF] K_ENDE=$KONF[ENDE] K_LETZTER_BEGINN=$KONF[LETZTER_BEGINN] \
-    K_WEIT_DARUNTER=$KONF[WEIT_DARUNTER] K_IM_SOLL=$KONF[IM_SOLL] K_FUENF_STUNDEN_MAX=$KONF[FUENF_STUNDEN_MAX] \
-    K_SPAR_MAX=$KONF[SPAR_MAX] K_RESERVE_NACHT=$KONF[RESERVE_NACHT] \
-    K_SPAR_KOSTEN_JE_EINTRAG=$KONF[SPAR_KOSTEN_JE_EINTRAG] K_SPAR_MODELL=$KONF[SPAR_MODELL] K_SPAR_DATEI=$SPAR_DATEI \
-    K_PAUSE_OHNE_ENDE=$KONF[PAUSE_OHNE_ENDE] K_FABLE_5H_MAX=$KONF[FABLE_5H_MAX] K_FENSTER_RESERVE=$KONF[FENSTER_RESERVE] \
+    K_FUENF_STUNDEN_MAX=$KONF[FUENF_STUNDEN_MAX] K_NACHT_ENDE=$KONF[NACHT_ENDE] K_NACHT_ANTEIL=$(nacht_anteil) \
+    K_PAUSE_OHNE_ENDE=$KONF[PAUSE_OHNE_ENDE] K_FENSTER_RESERVE=$KONF[FENSTER_RESERVE] \
     K_MODELL_STARK=$KONF[MODELL_STARK] K_MODELL_ROUTINE=$KONF[MODELL_ROUTINE] \
     K_VOLLDAMPF=$VD K_FABLE_5H_MAX_VOLLDAMPF=$KONF[FABLE_5H_MAX_VOLLDAMPF] K_FABLE_WOCHE_MAX=$KONF[FABLE_WOCHE_MAX] \
     K_FABLE_WOCHE=${${K_FABLE##*=}%\%} \
-    K_DESIGN_AUSNAHME=${HALO_DESIGN_AUSNAHME:-$DIR/design-ausnahme.txt} \
     K_WOCHENANKER=$(wochenanker_datei) K_KONT_JSON=${HALO_KONTINGENT_JSON:-$KONT_JSON} python3 -I -c "$WOCHE_DEF_PY$FENSTER_DEF_PY$ENTSCHEID_PY")
   # Kontingent-Drossel (Maintainer 19.11.2026, drossel_stufe in lauf-hilfen.zsh, dieselbe Stufe wie der Auslastungswächter):
   # seit 20.11.2026 Verbrauch gegen vergangene Zeit der Kalenderwoche (kontingent.json dieses Laufs);
@@ -533,15 +486,13 @@ zs_zustand() {
 }
 entscheidung_text() {
   case $E[ENTSCHEIDUNG] in
-    neu)        print -r -- "neu beginnen" ;;
-    spar)       print -r -- "Sparmodus: ein Eintrag mit $E[SPAR_MODELL]" ;;
-    spar_warten) print -r -- "Sparmodus: warten" ;;
+    neu)        [[ -n $E[NUR_STUFEN] ]] && print -r -- "neu beginnen, nur Stufen 1–3 (Rot, Vorzug, kritisch)" || print -r -- "neu beginnen" ;;
     warten)     print -r -- "warten bis ${${E[WARTEN_BIS]}[12,16]}" ;;
     *)          print -r -- "nichts Neues" ;;
   esac
 }
 kontingent_zeile() {   # eine Zeile für Protokoll und Bericht
-  print -r -- "${VD_BERICHT:+$VD_BERICHT; }Woche ${K_WOCHE:-?} % ($(soll_text) %, Abstand $E[ABSTAND] Punkte, $E[STUFE]), 5 Stunden ${K_5H:-?} %${K_5H_ENDE:+ bis ${K_5H_ENDE[12,16]}}${K_FABLE:+, Fable $K_FABLE}${E[DROSSEL]:+; Drossel $E[DROSSEL]} → $(entscheidung_text)${E[SPAR_RATE]:+; $(spar_zeile)}"
+  print -r -- "${VD_BERICHT:+$VD_BERICHT; }Woche ${K_WOCHE:-?} % ($(soll_text) %, Abstand $E[ABSTAND] Punkte, $E[STUFE]), 5 Stunden ${K_5H:-?} %${K_5H_ENDE:+ bis ${K_5H_ENDE[12,16]}}${K_FABLE:+, Fable $K_FABLE}${E[DROSSEL]:+; Drossel $E[DROSSEL]} → $(entscheidung_text)${E[FREI]:+; $(frei_zeile)}"
 }
 soll_text() {
   case $E[SOLL_ART] in
@@ -549,8 +500,17 @@ soll_text() {
     *)        print -r -- "Soll $E[SOLL]" ;;
   esac
 }
-spar_zeile() {   # Messzeile des Sparmodus (Auftrag 12.11.2026)
-  print -r -- "Sparmodus: Rate $E[SPAR_RATE] Punkte/h, Rest $E[SPAR_REST], Reserve $E[SPAR_RESERVE] (noch $E[SPAR_STD] h bis zum Reset; angespart $E[SPAR_ANGESPART], Kosten je Eintrag $E[SPAR_KOSTEN] ($E[SPAR_KOSTEN_QUELLE]), heute $E[SPAR_HEUTE] Einträge, Grenze $E[SPAR_GRENZE])"
+frei_zeile() {   # freies Kontingent (Auswahlregel, Maintainer 20.12.2026)
+  print -r -- "frei $E[FREI] Punkte (Soll $KONF[LETZTER_BEGINN] $E[SOLL_ENDE] % − Ist ${K_WOCHE:-?} %)${E[NUR_STUFEN]:+, nur Stufen $E[NUR_STUFEN]}"
+}
+# Modell nach der Aufwandszeile (Maintainer 20.12.2026, Entscheidung 3; AGENTS.md „Sonnet bis Aufwand 4“, 16.12.2026):
+# modell_nach_aufwand <Text des Eintrags> → MODELL_ROUTINE bei Aufwand ≤ 4, sonst das genannte Modell (Sonnet → MODELL_ROUTINE,
+# Opus → MODELL_STARK); ohne gültige Zeile nichts (Exitcode 1, dann gilt der Rückfall nach Art des Eintrags)
+modell_nach_aufwand() {
+  local z a m
+  z=$(print -r -- "$1" | grep -E -m1 '^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)( · .*)?$') || return 1
+  a=${${z#Aufwand: }%% *}; m=${${z#*Modell: }%% *}
+  if (( a <= 4 )) || [[ $m == Sonnet ]]; then print -r -- $KONF[MODELL_ROUTINE]; else print -r -- $KONF[MODELL_STARK]; fi
 }
 
 # Commits dieses Laufs: auf dem Zweig COMMIT_ZWEIG (im echten Lauf der Prüfzweig, Probe: HALO_TR_ZWEIG, sonst main), Autorzeit (%at) innerhalb einer eigenen Runde (RUNDEN_ZEIT: „<von> <bis>“).
@@ -620,7 +580,7 @@ main_nachziehen() {   # <Ordner> <Zweig>
   git -C $wt rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 && { was="Konflikt mit origin/main"; git -C $wt merge --abort 2>>$LOG }
   NZ_INFO="nicht nachgezogen: $was ($(git -C $wt rev-parse --short origin/main)), Zweig unverändert"; return 1
 }
-# Nach einer Sparmodus-Runde „nichts_passend“ (Maintainer 12.11.2026, „einfachere variante umsetzen mit jeder
+# Nach einer Runde ohne Ergebnis „nichts_passend“ bzw. einem leeren oder abgearbeiteten Plan (Maintainer 12.11.2026, „einfachere variante umsetzen mit jeder
 # stunde“): kein Ende, sondern ohne Claude bis zur nächsten vollen Stunde warten und neu entscheiden; nur
 # solange die nächste volle Stunde vor dem letzten Beginn liegt. Ausgabe: „warten <Unix-Sekunden>“ oder „ende“.
 nichts_passend_weiter() {   # <jetzt> <letzter Beginn> (Unix-Sekunden)
@@ -661,6 +621,9 @@ plan_fingerabdruck() {
     print -r -- "Umbau-Woche:"; cat $umbau 2>/dev/null || print -r -- "(fehlt)"
     print -r -- "Lockerung:"; cat $lockerung 2>/dev/null || print -r -- "(fehlt)"
     print -r -- "erledigt:"; cat $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null || print -r -- "(fehlt)"
+    # Auswahlregel (Maintainer 20.12.2026): Stufen (frei ≤ 0) und Vorzug gehören zu den Eingaben der Plan-Runde
+    print -r -- "Stufen: ${E[NUR_STUFEN]:-alle}"
+    print -r -- "Vorzug:"; cat $(vorrang_datei) 2>/dev/null || print -r -- "(fehlt)"
   } | shasum -a 256 | cut -c1-16
 }
 # plan_auslassen <Fingerabdruck der letzten leeren Runde> <Fingerabdruck jetzt> <Beginn der letzten echten Runde> <jetzt>
@@ -716,16 +679,28 @@ if [[ -n $ZAEHLEN ]]; then
   exit 0
 fi
 
-# Designer (Freigabe des Maintainers 14.11.2026, docs/design-vorgaben.md): Einträge der Art „design“ bearbeitet
-# die Runde als Director, der den Designer (tests/designer-auftrag.md) mit mindestens Opus beauftragt.
-# designer_modell <Modell für komplexe Einträge>: gibt das Modell aus oder nichts, wenn es unter Opus liegt
-# (dann wird der Eintrag heute nicht beauftragt, statt mit einem kleineren Modell zu gestalten).
-designer_modell() {
-  [[ ${1:l} == *(opus|fable)* ]] && print -r -- $1
+# kritisch_zeile: offene Einträge mit „Kritisch: ja“ (Lücke 5, Maintainer 20.12.2026 „ja“; spar-aufwand.zsh kritisch, eine
+# Board-Abfrage je Plan-Runde) als Zeile für den Auftrag; scheitert nie
+kritisch_zeile() {
+  local sa=${HALO_SPAR_AUFWAND:-$HIER/spar-aufwand.zsh} aus
+  [[ -r $sa ]] || sa=$REPO/tests/spar-aufwand.zsh
+  if aus=$(zsh $sa kritisch 2>/dev/null); then
+    [[ -n $aus ]] && print -r -- "${(j:; :)${(f)${aus//$'\t'/ }}}" || print -r -- "keine"
+  else
+    print -r -- "nicht lesbar (Board) – nur Einträge mit der Zeile „Kritisch: ja“ gelten als kritisch"
+  fi
 }
-# Design-Ausnahme (Maintainer „Ja“ 2.12.2026): design_zuerst <1|leer> filtert Planzeilen (id, Art, Titel) auf die Art „design“
-design_zuerst() {
-  if [[ -n $1 ]]; then awk -F'\t' '$2 == "design"'; else cat; fi
+# Designer (Freigabe des Maintainers 14.11.2026, docs/design-vorgaben.md): Einträge der Art „design“ bearbeitet
+# die Runde als Director, der den Designer (tests/designer-auftrag.md) beauftragt; das Modell kommt seit 20.12.2026 wie bei
+# allen Einträgen aus der Aufwandszeile (modell_nach_aufwand; früher „mindestens Opus, sonst heute nicht“ und die
+# Design-Ausnahme im Sparmodus, beide mit dem Sparmodus entfallen; Abnahme des designers immer Opus).
+# aufwand_text <Board-id>: Text des Eintrags für modell_nach_aufwand (board.sh zeige, eine Einzelabfrage); Probe:
+# HALO_TR_AUFWAND_DATEI (Zeilen „<id><TAB><Aufwandszeile>“) statt des Boards
+aufwand_text() {
+  if [[ -n $HALO_TR_AUFWAND_DATEI ]]; then awk -F'\t' -v i="$1" '$1 == i {print $2}' $HALO_TR_AUFWAND_DATEI 2>/dev/null; return 0; fi
+  local b=$HIER/board.sh; [[ -r $b ]] || b=$REPO/tests/board.sh
+  zsh $b zeige $1 2>>$LOG
+  return 0
 }
 # Designfragen sofort aufs iPhone (Maintainer 14.11.2026: „wenn unklarheiten bezüglich design auftreten die ich
 # sofort entscheiden muss möchte ich die nachricht aufs iphone geschickt haben“). designfrage_melden <Art> <Titel>
@@ -772,6 +747,22 @@ entscheidung_kennungen() {
   print -r -- " (${(j:, :)ids})"
 }
 
+# =================================== Kontingent der Nacht ===================================
+# tagesroutine.sh --nacht-frei [<Repo>]: eine Zeile für den Auftrag des Nachtlaufs (tests/nachtlauf.sh; Lücke 1, Maintainer
+# 20.12.2026 „ja“): frei = max(Nachtanteil, Soll um NACHT_ENDE − Verbrauch jetzt). Liest das Kontingent (kontingent.sh bzw.
+# HALO_KONTINGENT_WOCHE), schreibt nichts; nicht lesbar → Exitcode 1 und eine Zeile mit dem Nachtanteil allein.
+if [[ -n $NACHTFREI ]]; then
+  LOG=/dev/null
+  export HALO_PAUSE_TROCKEN=1 HALO_UEBERSPRUNGEN_LOG=/dev/null
+  NUR_ZEIT=1 entscheiden 2>/dev/null
+  if [[ -n $E[NACHT_FREI] ]]; then
+    print -r -- "frei $E[NACHT_FREI] Punkte bis $E[NACHT_ENDE] (größerer Wert aus Nachtanteil $E[NACHT_ANTEIL] und Soll $E[NACHT_ENDE] $E[NACHT_SOLL] % − Ist ${K_WOCHE} %)"
+    exit 0
+  fi
+  print -r -- "frei $(nacht_anteil) Punkte (nur Nachtanteil, Wochenkontingent nicht lesbar)"
+  exit 1
+fi
+
 # =================================== Trockenlauf ===================================
 if [[ -n $TROCKEN ]]; then
   LOG=/dev/null                         # pause_aktiv & Co. schreiben nichts
@@ -788,11 +779,11 @@ if [[ -n $TROCKEN ]]; then
   print "Volldampf:    ${VD_STATUS:-keine Zeile in ${HALO_VOLLDAMPF_DATEI:-~/halo-nacht/volldampf.txt}}; $(tageslimit_text)"
   print -r -- "Zwischen-Release: $(zs_zustand)"
   print -r -- "Sparmodus-Arbeit: $KONF[SPAR_ARBEIT] (an jeder Wartestelle ohne Claude tests/sparmodus-arbeit.zsh; Mac mini höchstens $KONF[SPAR_ARBEIT_MAC_STARTS_TAG] Starts am Tag, keine Minutengrenze); Vorrang-Liste: $(vorrang_eintraege | grep -c .) Einträge, $(vorrang_spar | grep -c .) spar-Zeilen"
-  print -r -- "Ohne Mac:     Mac mini belegt → statt zu schlafen Sparmodus-Runde ohne Mac (Stufe 2) in ${HALO_TR_WT_OM:-~/halo-tagesroutine-ohne-mac} auf pruef/tagesroutine-${E[TAG]//-/}-ohne-mac, nur bei Entscheidung spar/neu, nicht bei Nachtlauf; Übernahme in den Tageszweig erst bei freiem Mac ohne laufendes Release, danach ci-noetig.sh"
-  print "Modellwahl:   komplexe Einträge: $E[M_KOMPLEX], Routine: $E[M_ROUTINE]; Fable: $( [[ $E[FABLE] == ja ]] && print "erlaubt ($KONF[MODELL_FABLE], nur nach Opus-Fehlschlag, nacheinander, höchstens $KONF[FABLE_JE_LAUF])" || print nein ); Fable-Woche: ${K_FABLE:-nicht lesbar}"
-  print "Designer:     Einträge „design“ $( m=$(designer_modell $E[M_KOMPLEX]) && print "mit $m (Director beauftragt den Designer, Designfragen sofort aufs iPhone)" || print "heute nicht (Modellstufe $E[M_KOMPLEX] unter Opus)" )"
-  print -r -- "Design-Ausnahme: $E[DESIGN_AUSNAHME]$( [[ $E[DESIGN_AUSNAHME] == ja ]] && print -rn -- " (${HALO_DESIGN_AUSNAHME:-~/halo-nacht/design-ausnahme.txt}: heute Einträge „design“ mit $E[D_KOMPLEX], übrige Einträge Sparmodus)")"
-  [[ -n $E[SPAR_RATE] ]] && print -r -- "Sparen:       $(spar_zeile); Modell $E[SPAR_MODELL]; Messungen $SPAR_DATEI"
+  print -r -- "Ohne Mac:     Mac mini belegt → statt zu schlafen Runde ohne Mac (Stufe 2, $KONF[MODELL_ROUTINE], nur Einträge, deren Aufwandszeile Sonnet ergibt) in ${HALO_TR_WT_OM:-~/halo-tagesroutine-ohne-mac} auf pruef/tagesroutine-${E[TAG]//-/}-ohne-mac, nur bei Entscheidung neu mit freiem Kontingent > 0, nicht bei Nachtlauf; Übernahme in den Tageszweig erst bei freiem Mac ohne laufendes Release, danach ci-noetig.sh"
+  print "Modellwahl:   nach der Aufwandszeile; ohne Zeile komplexe Einträge: $E[M_KOMPLEX], Routine: $E[M_ROUTINE]; Fable: $( [[ $E[FABLE] == ja ]] && print "erlaubt ($KONF[MODELL_FABLE], nur nach Opus-Fehlschlag, nacheinander, höchstens $KONF[FABLE_JE_LAUF])" || print nein ); Fable-Woche: ${K_FABLE:-nicht lesbar}"
+  print "Designer:     Einträge „design“ mit dem Modell ihrer Aufwandszeile, ohne Zeile $E[M_KOMPLEX] (Director beauftragt den Designer, Designfragen sofort aufs iPhone)"
+  [[ -n $E[FREI] ]] && print -r -- "Frei:         $(frei_zeile)"
+  [[ -n $E[NACHT_FREI] ]] && print -r -- "Nacht:        frei $E[NACHT_FREI] Punkte bis $E[NACHT_ENDE] (größerer Wert aus Nachtanteil $E[NACHT_ANTEIL] und Soll $E[NACHT_ENDE] $E[NACHT_SOLL] % − Ist ${K_WOCHE:-?} %; Zeile für den Nachtlauf: --nacht-frei)"
   [[ $VD == ja ]] && print -r -- "Drossel:      ${E[DROSSEL]:-Woche nicht lesbar, keine Drossel}$( (( DROSSEL_STUFE == 2 )) && print -r -- " (diese Runde läuft, die nächste wird ausgesetzt)")"
   drossel_anwenden
   print "Entscheidung: $(entscheidung_text) – $E[GRUND]"
@@ -801,23 +792,18 @@ if [[ -n $TROCKEN ]]; then
     print "              tagesroutine $E[PAUSE_BIS] 5-Stunden-Fenster ${K_5H} % ≥ $KONF[FUENF_STUNDEN_MAX] %, keine neuen Einträge"
   fi
   if g=$(pause_aktiv tagesroutine); then print "Pause aktiv:  $g"; else print "Pause aktiv:  nein"; fi
-  [[ $E[FENSTER] == ja && $E[DESIGN_AUSNAHME] == ja ]] && \
-    print -r -- "Würde:        Design-Ausnahme: einmal Plan-Runde mit $E[D_KOMPLEX] (ohne Plan), dann nur Einträge „design“ mit $E[D_KOMPLEX]; sonst wie folgt"
   if [[ $E[FENSTER] != ja && -n $E[WARTE_START] ]]; then
     print "Würde:        ohne Claude warten bis ${${E[WARTE_START]}[12,16]} (Beginn ohne Volldampf), dann neu entscheiden"
   elif [[ $E[FENSTER] != ja ]]; then
     print "Würde:        nichts tun (außerhalb des Zeitfensters), kein Bericht"
   elif [[ $E[ENTSCHEIDUNG] == nichts ]]; then
     print "Würde:        Bericht „nichts Neues“, Lauf beenden"
-  elif [[ $E[ENTSCHEIDUNG] == (warten|spar_warten) ]]; then
+  elif [[ $E[ENTSCHEIDUNG] == warten ]]; then
     print "Würde:        kein Claude, ${E[PAUSE_BIS]:+Pause schreiben, }warten bis ${${E[WARTEN_BIS]}[12,16]} (höchstens bis $KONF[LETZTER_BEGINN], sonst Lauf beenden), dann Kontingent neu lesen und neu entscheiden"
-  elif [[ $E[ENTSCHEIDUNG] == spar ]]; then
-    print "Würde:        eine Sparmodus-Runde mit claude -p --model $E[SPAR_MODELL] (kein Plan-Lauf): Einstufung, höchstens ein passender Eintrag,"
-    print "              Messung vor/nach in $SPAR_DATEI; Arbeitskopie ${HALO_TR_WT:-~/halo-tagesroutine}, Zweig und Prüfzweig pruef/tagesroutine-${E[TAG]//-/}"
   else
     print -r -- "Release:      erste Plan-Runde, Release unter Tage: $(rut_zeile $E[TAG])"
     print "Häufung:      vor jeder Plan-Runde python3 $HAEUFUNG_SKRIPT → ~/halo-nacht/$E[TAG]-haeufung.md (nur Hinweis; Auswahl nach AGENTS.md „Auswahlregel“)"
-    print "Würde:        Plan-Runde mit $E[M_KOMPLEX], dann je Eintrag Kontingent prüfen und claude -p --model <komplex: $E[M_KOMPLEX] | Routine: $E[M_ROUTINE]>;"
+    print "Würde:        Plan-Runde mit $E[M_KOMPLEX]${E[NUR_STUFEN]:+ (nur Stufen 1–3: rote Prüfungen, Vorzug, kritische Fehler)}, dann je Eintrag Kontingent prüfen und claude -p --model <nach der Aufwandszeile: bis Aufwand 4 $KONF[MODELL_ROUTINE], sonst das genannte; ohne Zeile komplex $E[M_KOMPLEX] | Routine $E[M_ROUTINE]>;"
     print "              Arbeitskopie ${HALO_TR_WT:-~/halo-tagesroutine} auf Zweig pruef/tagesroutine-${E[TAG]//-/} (nie main), Fertiges ohne Force"
     print "              auf den gleichnamigen Prüfzweig, nach main über Zwischen-Release oder Nachtlauf; Bericht ~/halo-berichte/$E[TAG]-tagesroutine.md"
     print "              Plan abgearbeitet: $(nichts_passend_weiter_text);"
@@ -869,7 +855,7 @@ bericht_schreiben() {
     [[ -n $VD_BERICHT ]] && print -r -- "- $VD_BERICHT; $(tageslimit_text)"
     print -r -- "- Fable-Wochenzähler: ${K_FABLE:-Fable only nicht lesbar, Stopp nur über die Zahl der Agenten (kein Fable-Wert im rate_limit_event von kontingent.sh)}"
     print -r -- "- Fable-Läufe heute: $FABLE_LAEUFE"
-    [[ -n $SPAR_MESSUNG ]] && print -r -- "- Sparmodus-Runden heute:" && print -r -- "$SPAR_MESSUNG"
+    [[ -n $SPAR_MESSUNG ]] && print -r -- "- Runden ohne Mac heute:" && print -r -- "$SPAR_MESSUNG"
     print
     if [[ -n $RUT_INFO ]]; then
       print "## Release unter Tage"
@@ -982,11 +968,13 @@ if ! pause_warten; then
   ENDGRUND="Pause $PAUSE_ENDE"; ohne_runde_melden; bericht_schreiben "ohne Runde"; exit 0
 fi
 
-# Nachtlauf noch nicht fertig (claude endet spätestens 09:00; mit Volldampf beginnen wir schon 08:45)? Bis 30 Minuten
-# warten, minütlich prüfen, damit der Übergang nahtlos ist; danach wartet belegt_tag weiter (nie zwei Läufe zugleich).
-for i in {1..30}; do
-  [[ -e $DIR/lauf.lock ]] && kill -0 $(<$DIR/lauf.lock) 2>/dev/null || break
-  (( i == 1 )) && log "warte: Nachtlauf läuft noch"; sleep 60
+# Beginn nach dem Nachtlauf (Lücke 9, Maintainer 20.12.2026 „ja“: „Tagesroutine startet nach Nachtlauf-Ende, frühestens
+# 06:30“; START und START_WOCHENENDE 06:30, auch Sa/So, director 20.12.2026 „ohne Ausnahme fürs Wochenende“): läuft der Nachtlauf noch
+# (lauf.lock lebt; claude endet spätestens 09:00), ohne Claude minütlich warten, bis er fertig ist, höchstens bis 09:05;
+# danach wartet belegt_tag weiter (nie zwei Läufe zugleich).
+NL_BIS=$(uhr 09:05) i=0
+while [[ -e $DIR/lauf.lock ]] && kill -0 $(<$DIR/lauf.lock) 2>/dev/null && (( $(date +%s) < NL_BIS )); do
+  (( i++ == 0 )) && log "warte: Nachtlauf läuft noch (Beginn nach seinem Ende, frühestens $KONF[START])"; sleep 60
 done
 
 # Erste Runde: vorgezogene Doku-Prüfung an Werktagen (director 10.12.2026; Auslöser doku_geaendert in vorpruefung.zsh:
@@ -1010,7 +998,7 @@ log "Arbeitskopie: $AK_INFO"
 runde() {   # <Modell> <Prompt> <Ausgabe>
   # vor der Runde main nachziehen (vor t0: der Merge-Commit liegt in keiner Runde und zählt nicht als eigener)
   main_nachziehen $WT $PRUEF; log "Prüfzweig: $NZ_INFO"
-  local sid=${RUNDE_SID:-$(uuidgen | tr A-Z a-z)} t0=$(date +%s)   # RUNDE_SID: Sparmodus-Runde (Wache der Ursachensuche)
+  local sid=${RUNDE_SID:-$(uuidgen | tr A-Z a-z)} t0=$(date +%s)   # RUNDE_SID: Runde ohne Mac (Wache der Ursachensuche)
   log "Runde mit $1, Sitzung $sid"
   # harte Grenze jede Minute neu: nach „Volldampf aus“ gilt sofort ENDE ohne Volldampf (22:00)
   ( while (( $(date +%s) < $(grenzen_setzen; print $HART) )); do sleep 60; done; pkill -f -- "--session-id $sid" ) &
@@ -1050,43 +1038,29 @@ pruef_rot() {   # gibt „<Lauf-ID> <Commit>“ aus, wenn der letzte abgeschloss
 }
 
 # offene Zeilen des aktuellen Plans: ohne Kommentare, Leerzeilen und heute schon Bearbeitetes
-# Design-Ausnahme nach entscheiden (E[DESIGN_AUSNAHME]=ja nur im Sparmodus an einem freigegebenen Datum): offener
-# Design-Eintrag im Plan, oder noch kein Plan und heute noch keine Ausnahme-Plan-Runde → Entscheidung „neu“ mit D_KOMPLEX,
-# NUR_DESIGN=1 (nur Einträge „design“); sonst bleibt alles beim Sparmodus
-NUR_DESIGN= DA_GEPLANT=
-design_ausnahme_pruefen() {
-  NUR_DESIGN=
-  if [[ $E[DESIGN_AUSNAHME] != ja ]]; then log "Design-Ausnahme: nein"; return 0; fi
-  if [[ -n $GEPLANT ]]; then
-    [[ -n $(offene_planzeilen | design_zuerst 1 | head -1) ]] || { log "Design-Ausnahme: ja – kein offener Eintrag „design“ im Plan, weiter Sparmodus"; return 0 }
-  elif [[ -n $DA_GEPLANT ]]; then
-    log "Design-Ausnahme: ja – Plan-Runde der Ausnahme heute schon gelaufen, weiter Sparmodus"; return 0
-  fi
-  NUR_DESIGN=1 E[ENTSCHEIDUNG]=neu E[M_KOMPLEX]=$E[D_KOMPLEX] E[M_ROUTINE]=$E[D_KOMPLEX]
-  log "Design-Ausnahme: ja – Einträge „design“ mit $E[D_KOMPLEX], übrige Einträge Sparmodus"
-}
 offene_planzeilen() {
   grep -v -e '^#' -e '^[[:space:]]*$' $PLAN 2>/dev/null \
     | grep -vFf <(cut -f1 $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null; print -- '@@')
 }
 
 
-# Nach einer Sparmodus-Runde: hat tests/spar-ursache-wache.zsh die Ursachensuche abgebrochen (Marke da), Ergebnisdatei
-# „nichts_passend …“ samt Eintrag schreiben, Notiz am Eintrag (spar-aufwand.zsh hochstufen: Aufwand + 2, nie wieder
-# automatisch) und Ungespeichertes der Runde in der Arbeitskopie mit git stash sichern. Rückgabe 1 ohne Marke.
+# Nach einer Runde ohne Mac: hat tests/spar-ursache-wache.zsh die Ursachensuche abgebrochen (Marke da), Ergebnisdatei
+# „nichts_passend …“ samt Eintrag schreiben, Notiz am Eintrag (spar-aufwand.zsh fehlversuch: Notiz „Fehlversuch n“, beim
+# zweiten Status Fehlgeschlagen; ersetzt „Aufwand + 2, nie wieder automatisch“, Maintainer 20.12.2026) und Ungespeichertes
+# der Runde in der Arbeitskopie mit git stash sichern. Rückgabe 1 ohne Marke.
 spar_ursache_abbruch() {   # <Marke> <Ergebnisdatei> <Minuten>
   [[ -s $1 ]] || return 1
   local z=$(head -1 $1) e id sa=${HALO_SPAR_AUFWAND:-$HIER/spar-aufwand.zsh}
   [[ -r $sa ]] || sa=$REPO/tests/spar-aufwand.zsh
   e=${${z#* }#eintrag }; id=${e%%[[:space:]]*}
   print -rl -- "nichts_passend Ursachensuche nach $3 Min. ohne Befund, Abbruch durch das Skript" "eintrag $e" > $2
-  log "Sparmodus: Ursachensuche nach $3 Min. ohne Befund abgebrochen (${e:-ohne Eintrag})"
+  log "Runde ohne Mac: Ursachensuche nach $3 Min. ohne Befund abgebrochen (${e:-ohne Eintrag})"
   if [[ $id == PVTI_* ]]; then
-    zsh $sa hochstufen $id "Ursachensuche nach $3 Min. ohne Befund, Abbruch durch das Skript" >>$LOG 2>&1 \
-      || log "Sparmodus: Notiz am Eintrag $id gescheitert (spar-aufwand.zsh hochstufen)"
+    zsh $sa fehlversuch $id "Ursachensuche nach $3 Min. ohne Befund, Abbruch durch das Skript" >>$LOG 2>&1 \
+      || log "Runde ohne Mac: Notiz am Eintrag $id gescheitert (spar-aufwand.zsh fehlversuch)"
   fi
   if [[ -n ${WT:-} && -n $(git -C $WT status --porcelain --untracked-files=no 2>/dev/null) ]]; then
-    git -C $WT stash push -q -m "Tagesroutine: Abbruch Ursachensuche ${id:-?}" 2>>$LOG && log "Sparmodus: Ungespeichertes der Runde mit git stash gesichert"
+    git -C $WT stash push -q -m "Tagesroutine: Abbruch Ursachensuche ${id:-?}" 2>>$LOG && log "Runde ohne Mac: Ungespeichertes der Runde mit git stash gesichert"
   fi
   return 0
 }
@@ -1105,7 +1079,7 @@ ursache_vorzeitig() {   # <Suchdatei> <Marke> <Ende Unix-Sek.> <Minuten> <Datei 
   return 0
 }
 
-# Kandidatenliste der Sparmodus-Runde nachzählen (Ergänzung a, director 14.12.2026; Regel docs/alltagsmodus.md „Sparmodus“:
+# Kandidatenliste der Runde ohne Mac nachzählen (Ergänzung a, director 14.12.2026; Regel docs/alltagsmodus.md „Sparmodus“:
 # „nichts_passend“ nur nach Prüfung jedes einzelnen Kandidaten). Die Runde nennt jeden Kandidaten mit „kandidat <Kennung>
 # <Grund>“ (Kennung ganz oder die letzten 5 Zeichen, Grund nicht leer) in Ergebnisdatei bzw. Berichtsabschnitt. Ausgabe
 # „ok <n>“ oder „fehler <genannt> von <n>; fehlt: <Kurzkennungen>“; Rückgabe 1 bei Fehler.
@@ -1155,13 +1129,14 @@ spar_arbeit() {   # <bis Unix-Sek.> <Grund>
   [[ $KONF[SPAR_ARBEIT] == (an|trocken) ]] || return 0
   SA_MD=$DIR/$TAG-sparmodus-arbeit.md
   # Grund „belegt“ (Belegt-Warteschleife): nur die Arbeiten ohne Mac mini (Fable-Bericht 9.12.2026 Abschnitt 9 Punkt 2)
-  SPAR_ARBEIT=$KONF[SPAR_ARBEIT] SPAR_ARBEIT_MAC_STARTS_TAG=$KONF[SPAR_ARBEIT_MAC_STARTS_TAG] SPAR_ARBEIT_NUR_LINUX=$([[ $2 == belegt ]] && print 1) \
+  # tagsüber nur kurze Läufe ohne Claude (Lücke 11, Maintainer 20.12.2026: volle Läufe über 30 Min. nur nachts und in den Randzeiten)
+  SPAR_ARBEIT=$KONF[SPAR_ARBEIT] SPAR_ARBEIT_MAC_STARTS_TAG=$KONF[SPAR_ARBEIT_MAC_STARTS_TAG] SPAR_ARBEIT_NUR_LINUX=$([[ $2 == belegt ]] && print 1) SPAR_ARBEIT_TAGSUEBER=1 \
     LOG=$LOG zsh $sa $1 $2 $REPO >/dev/null 2>>$LOG || log "Sparmodus-Arbeit: Exitcode $?"
   return 0
 }
 
 # belegt() plus die Routinen mit Sperrdatei (Nachtlauf, Wochen- und Doku-Prüfung, Rundgang): am Wochenende
-# laufen Doku-Prüfung (Sa 08:00) bzw. Wochenprüfung (So 08:00) evtl. noch, wenn die Tagesroutine um 09:00 beginnt
+# laufen Doku-Prüfung (Sa 08:00) bzw. Wochenprüfung (Di 06:00) evtl. noch, wenn die Tagesroutine nach dem Nachtlauf beginnt
 # (Doku-Prüfung 7.11.2026 bis 09:57); der Rundgang (Sa 10:00, derzeit pausiert) wartet bis 14:00. Sie sehen
 # unsere Claude-Runden nicht als belegt (aktive_sitzung() übergeht eigene Läufe), daher warten wir.
 # Ungespeichertes in ~/halo-spaces hält die Tagesroutine nicht mehr auf (BELEGT_OHNE_REPO, Umbau P2 K3, Satz P2 des
@@ -1173,13 +1148,13 @@ belegt_tag() {
   mac_belegt $DIR
 }
 
-# Sparmodus-Runde (bis 14.12.2026 inline in der Hauptschleife). Ohne Argument: normale Runde in $WT auf $PRUEF. Mit
+# Kandidaten-Runde (bis 20.12.2026 Sparmodus-Runde; seit der Auswahlregel nur noch als Runde ohne Mac aufgerufen). Ohne Argument: Runde in $WT auf $PRUEF. Mit
 # <Belegt-Grund>: Runde „ohne Mac“ (Stufe 2, unten) in $OM_WT auf $OM_ZWEIG, ohne lokalen Testlauf. Vor der Runde bildet
 # das Skript die verbindliche Kandidatenliste (spar-aufwand.zsh kandidaten), danach zählt es bei „nichts_passend“ nach
 # (kandidaten_pruefen; Ergänzung a). Setzt ERGW (erledigt|zurück|entscheidung|nichts_passend|fehler), ERGZ, EZ, EID, SR_RC,
 # SR_FEHLER_FOLGE (Fehler hintereinander) und SR_FEHLT (fehlende Kennungen für die nächste Runde).
 SR_RC=0 SR_FEHLER_FOLGE=0 SR_FEHLT=
-# Kosten einer Sparmodus-Runde (Termin 10.12. Punkt 6, Maintainer 11.12.2026 „ja“ über director): jede Runde zählt ihre eigenen
+# Kosten einer Runde ohne Mac (Termin 10.12. Punkt 6, Maintainer 11.12.2026 „ja“ über director): jede Runde zählt ihre eigenen
 # Token (Sitzungs-ID der Runde samt Unteragenten), tests/token-bilanz.py rechnet sie in Wochenpunkte um. Deutung des directors
 # 15.12.: Umrechnung über Punkte des Tages ÷ Token des Tages (token-bilanz.py --tag), 5-Stunden-Wert nicht verwendet. Schätzung
 # wie im Leitstand (keine Messung je Sitzung). Nicht messbar → Anstieg der Woche vor/nach wie bisher (ganze Prozent).
@@ -1193,14 +1168,14 @@ spar_kosten() {
   if [[ -n $3 && -n $4 ]] && (( $4 >= $3 )); then print -r -- "$(printf '%.1f' $(( $4 - $3 ))) woche"; else print -r -- "- woche"; fi
 }
 spar_runde() {   # [<Belegt-Grund> → ohne Mac]
-  local om=$1 smod=${E[SPAR_MODELL]:-${KONF[SPAR_MODELL]:-sonnet}} sa kd kz kp art="Sparmodus-Runde" jetzt_text NL=$'\n'
+  local om=$1 smod=${KONF[MODELL_ROUTINE]:-sonnet} sa kd kz kp art="Kandidaten-Runde" jetzt_text NL=$'\n'
   local WT=$WT PRUEF=$PRUEF   # ohne Mac: runde(), kopf() und spar_ursache_abbruch arbeiten in der eigenen Arbeitskopie
-  [[ -n $om ]] && { WT=$OM_WT PRUEF=$OM_ZWEIG art="Sparmodus-Runde ohne Mac" }
+  [[ -n $om ]] && { WT=$OM_WT PRUEF=$OM_ZWEIG art="Runde ohne Mac" }
   N=$((N + 1)) ERG=$DIR/$TAG-tagesroutine-$N.erg
-  SZ=$(spar_zeile) VOR=$K_WOCHE T0=$(date +%s)
+  SZ=$(frei_zeile) VOR=$K_WOCHE T0=$(date +%s)
   ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)
   MODELLE_GENUTZT+=("$art $N: $smod")
-  log "$SZ – ${art#Sparmodus-}${om:+ (Mac mini belegt: $om)} mit $smod"
+  log "$SZ – $art${om:+ (Mac mini belegt: $om)} mit $smod"
   # verbindliche Kandidatenliste (Ergänzungen a und c, director 14.12.2026)
   sa=${HALO_SPAR_AUFWAND:-$HIER/spar-aufwand.zsh}; [[ -r $sa ]] || sa=$REPO/tests/spar-aufwand.zsh
   kd=$DIR/$TAG-tagesroutine-$N.kandidaten
@@ -1208,7 +1183,7 @@ spar_runde() {   # [<Belegt-Grund> → ohne Mac]
     kz="Kandidatenliste (Skript, verbindlich, $(grep -c . $kd) Einträge; Spalten Kennung, Hinweis, Titel): $kd – bei „nichts_passend“ für JEDEN Kandidaten eine Zeile „kandidat <Kennung> <Grund>“ in die Ergebnisdatei, das Skript zählt nach."
   else
     kd= kz="Kandidatenliste: Board nicht lesbar (Skript) – Liste selbst bilden (Auftrag) und jeden Kandidaten mit „kandidat <Kennung> <Grund>“ nennen."
-    log "Sparmodus: Kandidatenliste nicht lesbar (spar-aufwand.zsh kandidaten) – Runde ohne Nachzählen"
+    log "$art: Kandidatenliste nicht lesbar (spar-aufwand.zsh kandidaten) – Runde ohne Nachzählen"
   fi
   [[ -n $SR_FEHLT ]] && kz+=" Die vorige Runde nannte nicht jeden Kandidaten ($SR_FEHLT) – diese zuerst prüfen."
   # feste Grenze der Ursachensuche (director 8.12.2026, im Code): Wache neben der Runde, Abbruch durch das Skript
@@ -1218,10 +1193,10 @@ spar_runde() {   # [<Belegt-Grund> → ohne Mac]
   zsh $UW $US $UB $RUNDE_SID $UM $KONF[SPAR_URSACHE_MIN] 2>>$LOG &
   UWACHE=$!
   if [[ -n $om ]]; then
-    jetzt_text="JETZT: Sparmodus-Runde ohne Mac (Abschnitt „Sparmodus-Runde ohne Mac“ des Auftrags; Stufe 2). Mac mini belegt: $om. Modell dieser Runde: $smod. $SZ.
+    jetzt_text="JETZT: Runde ohne Mac (Abschnitt „Runde ohne Mac“ des Auftrags; Stufe 2). Mac mini belegt: $om. Modell dieser Runde: $smod (Kandidaten: nur Einträge, deren Aufwandszeile Sonnet ergibt). $SZ.
 Arbeitsordner dieser Runde: $WT (Zweig $PRUEF), nicht der Arbeitsordner der Tagesroutine. Kein lokaler Testlauf (kein halo_test.py, kein Thunderbird, nicht auf mac-frei.zsh warten); prüfen nur mit Prüfungen ohne Thunderbird (tests/logik, *_test.zsh) und statisch, den Rest prüft die Linux-CI des Zweigs; Übernahme nach $OM_ZWEIG → Tageszweig macht das Skript erst bei freiem Mac und ohne laufendes Release."
   else
-    jetzt_text="JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $smod (Sparmodus-Modell; Kandidaten: Auswahlregel aus AGENTS.md, nur Sonnet und Aufwand ≤ Grenze; jeden prüfen, ob er erledigt werden kann, auch Reste großer Einträge). $SZ.$(om_offen_zeile)"
+    jetzt_text="JETZT: Kandidaten-Runde (wie Abschnitt „Runde ohne Mac“ des Auftrags, aber mit lokalem Testlauf). Modell dieser Runde: $smod (Kandidaten: Auswahlregel aus AGENTS.md, nur Einträge, deren Aufwandszeile Sonnet ergibt; jeden prüfen, ob er erledigt werden kann, auch Reste großer Einträge). $SZ.$(om_offen_zeile)"
   fi
   runde $smod "$(kopf)
 
@@ -1236,7 +1211,7 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
   kill $UWACHE 2>/dev/null; RUNDE_SID= UWACHE=
   spar_ursache_abbruch $UM $ERG $KONF[SPAR_URSACHE_MIN] && rc=0
   UV=$(ursache_vorzeitig $US $UM $(date +%s) $KONF[SPAR_URSACHE_MIN] $ERG $DIR/$TAG-tagesroutine-$N.md $DIR/$TAG-tagesroutine-$N.txt)
-  [[ -n $UV ]] && log "Sparmodus: Runde nennt die Zeit der Ursachensuche als Grund, aber nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. – Grenze nicht erreicht (Auftrag: bis $KONF[SPAR_URSACHE_MIN] Min. suchen)"
+  [[ -n $UV ]] && log "$art: Runde nennt die Zeit der Ursachensuche als Grund, aber nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. – Grenze nicht erreicht (Auftrag: bis $KONF[SPAR_URSACHE_MIN] Min. suchen)"
   DAUER=$(( ($(date +%s) - T0 + 59) / 60 ))
   kontingent_lesen || K_WOCHE=
   NACH=$K_WOCHE
@@ -1252,7 +1227,7 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
   fi
   [[ $ERGW == fehler ]] && SR_FEHLER_FOLGE=$((SR_FEHLER_FOLGE + 1)) || SR_FEHLER_FOLGE=0
   print -r -- "$TAG	$(date +%H:%M)	${EID:--}	$smod	${VOR:--}	${NACH:--}	$KOSTEN	$DAUER	$ERGW	$KOSTEN_QUELLE" >> $SPAR_DATEI
-  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - ${art#Sparmodus-} $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $smod, Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte$([[ $KOSTEN_QUELLE == schaetzung-token ]] && print -r -- ", Schätzung nach Token-Anteil am Tag")), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
+  SPAR_MESSUNG+="${SPAR_MESSUNG:+$NL}  - $art $N: $ERGW${EZ:+ ($EZ)}${SR_FEHLT:+, Kandidatenliste unvollständig: $SR_FEHLT}${om:+, Mac mini belegt: $om}, Modell $smod, Woche vor ${VOR:-?} % / nach ${NACH:-?} % (Kosten $KOSTEN Punkte$([[ $KOSTEN_QUELLE == schaetzung-token ]] && print -r -- ", Schätzung nach Token-Anteil am Tag")), Dauer $DAUER Min.${UV:+; Ursachensuche vorzeitig nach ${UV#vorzeitig } von $KONF[SPAR_URSACHE_MIN] Min. mit Zeit als Grund beendet}; $SZ"
   log "$art $N: $ERGW, Woche ${VOR:-?} → ${NACH:-?} %, $DAUER Min."
   [[ -n $EID ]] && print -r -- "$EID	$ERGZ" >> $DIR/$TAG-tagesroutine-erledigt.txt
   # Sparlauf-Ergänzung (Termin 10.12.2026 Punkt 3, in tests/board-abgleich.zsh): Zeilen „vorrang <Kennung> <Befund> <Beleg>“
@@ -1266,15 +1241,15 @@ Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobal
   return 0
 }
 
-# --- Stufe 2: Sparmodus-Runde „ohne Mac“ (Maintainer 14.12.2026 über den director: „ja“ auf den Vorschlag Stufe 2,
+# --- Stufe 2: Runde „ohne Mac“ (Maintainer 14.12.2026 über den director: „ja“ auf den Vorschlag Stufe 2,
 # Abschnitt 9 Punkt 2 und Abschnitt 12 Zeile 7 des Fable-Berichts ~/halo-berichte/2026-12-09-fable-tagesroutine-mac-belegt.md).
 # Ist der Mac mini belegt (Testlauf, CI auf dem Mac-Runner, Release …), schläft die Tagesroutine nicht, sondern macht eine
-# Sparmodus-Runde ohne lokalen Testlauf in eigener Arbeitskopie $OM_WT auf $OM_ZWEIG (vom Tageszweig); das Skript schiebt
+# Runde ohne lokalen Testlauf (MODELL_ROUTINE, nur Einträge, deren Aufwandszeile Sonnet ergibt; Auswahlregel 20.12.2026) in eigener Arbeitskopie $OM_WT auf $OM_ZWEIG (vom Tageszweig); das Skript schiebt
 # Fertiges auf GitHub (pruef/**: nur Linux-CI, belegt den Mac nicht). Übernahme in den Tageszweig (und damit Richtung main)
 # erst, wenn der Mac frei ist und kein Release läuft (AGENTS.md „Release“: zwischen release.sh und publish.sh nichts nach
 # main), danach tests/ci-noetig.sh auf die übernommenen Commits: berühren sie Thunderbird-Pfade, steht „lokale Prüfung
 # offen“ für die nächste Runde bei freiem Mac (om_offen_zeile). Kostenprüfung, „Rot bleibt rot“ und die übrigen
-# Bedingungen der Sparmodus-Runde bleiben unverändert. Probe der reinen Entscheidungen: om_faellig, om_lage (Logik-Test).
+# Bedingungen der Runde (früher Sparmodus-Runde) bleiben unverändert; bei freiem Kontingent ≤ 0 keine Runde ohne Mac. Probe der reinen Entscheidungen: om_faellig, om_lage (Logik-Test).
 OM_NAECHSTER=0 OM_GRUND_ALT= OM_ROT= OM_BERICHT= OM_LIMIT=
 # om_faellig <Belegt-Grund> <Entscheidung|-> <jetzt> <frühester Versuch> → „runde“, „pruefen“
 # (Entscheidung noch nicht gelesen, alles andere passt) oder „nein <Grund>“
@@ -1283,8 +1258,9 @@ om_faellig() {
   (( $3 < $4 )) && { print -r -- "nein nächster Versuch $(date -r $4 +%H:%M)"; return }
   case $2 in
     (-) print pruefen ;;
-    (spar|neu) print runde ;;
-    (*) print -r -- "nein Entscheidung $2 (Kostenprüfung bzw. 5-Stunden-Fenster)" ;;
+    (neu) print runde ;;
+    (neu_eng) print -r -- "nein freies Kontingent ≤ 0 (nur Stufen 1–3 über die Plan-Runde)" ;;
+    (*) print -r -- "nein Entscheidung $2 (5-Stunden-Fenster bzw. Kontingent nicht lesbar)" ;;
   esac
 }
 # om_lage <Mac-Grund|-> <Release-Grund|-> <ci-noetig: 0 nötig, 1 nicht nötig> <Linux: success|failure|…|laeuft|-> →
@@ -1328,7 +1304,7 @@ om_versuch() {
   f=$(om_faellig "$1" - $j $OM_NAECHSTER)
   [[ $f == pruefen ]] || { om_log "keine Runde – ${f#nein }"; OM_NAECHSTER=$(( j + 900 )); return 1 }
   entscheiden; drossel_anwenden
-  f=$(om_faellig "$1" "$E[ENTSCHEIDUNG]" $j 0)
+  f=$(om_faellig "$1" "$E[ENTSCHEIDUNG]${E[NUR_STUFEN]:+_eng}" $j 0)
   if [[ $f != runde ]]; then
     om_log "keine Runde – ${f#nein }"
     OM_NAECHSTER=$(( j + 900 ))
@@ -1416,7 +1392,7 @@ while true; do
       sa_bis=$(( $(date +%s) + KONF[BELEGT_WARTEN] * 60 )); (( sa_bis > LETZTER )) && sa_bis=$LETZTER
       spar_arbeit $sa_bis belegt
     fi
-    # Stufe 2: statt zu schlafen eine Sparmodus-Runde ohne Mac (om_versuch prüft Nachtlauf, Kostenprüfung)
+    # Stufe 2: statt zu schlafen eine Runde ohne Mac (om_versuch prüft Nachtlauf, freies Kontingent)
     if (( $(date +%s) >= OM_NAECHSTER )); then
       om_versuch "$GRUND"; omr=$?
       (( omr == 9 )) && { OM_LIMIT=1; break }
@@ -1439,11 +1415,10 @@ while true; do
   fi
   # Kontingent vor jedem neuen Eintrag
   entscheiden; drossel_anwenden; log "Kontingent: $(kontingent_zeile)"
-  design_ausnahme_pruefen
-  # --- Kontingentgrenzen (5-Stunden-Fenster, Sparmodus noch nicht angespart):
+  # --- Kontingentgrenzen (5-Stunden-Fenster, Fenster-Takt, Drossel):
   # ohne Claude warten (bis zur vollen Stunde bzw. zum Fensterende), dann neu entscheiden; nur bis LETZTER_BEGINN ---
-  if [[ $E[ENTSCHEIDUNG] == (warten|spar_warten) ]]; then
-    log "$E[GRUND]${E[SPAR_RATE]:+; $(spar_zeile)}"
+  if [[ $E[ENTSCHEIDUNG] == warten ]]; then
+    log "$E[GRUND]"
     bis=$(python3 -I -c 'import sys,datetime as d;print(int(d.datetime.fromisoformat(sys.argv[1]).timestamp()))' $E[WARTEN_BIS])
     [[ -n $bis ]] || { ENDGRUND="$E[GRUND] (Wartezeit nicht lesbar)"; break }
     (( bis >= LETZTER )) && { ENDGRUND="$E[GRUND] (nach $KONF[LETZTER_BEGINN], heute kein Versuch mehr)"; break }
@@ -1456,37 +1431,11 @@ while true; do
     continue
   fi
   if [[ $E[ENTSCHEIDUNG] == nichts ]]; then ENDGRUND=$E[GRUND]; break; fi
-  # --- Sparmodus: genau eine Runde mit SPAR_MODELL (Sonnet, Maintainer 8.12.2026; vorsortierte Einträge, höchstens ein Eintrag) ---
-  if [[ $E[ENTSCHEIDUNG] == spar ]]; then
-    spar_runde; rc=$SR_RC
-    case $ERGW in
-      erledigt)       ERLEDIGT=$((ERLEDIGT + 1)); pruef_pushen ;;
-      entscheidung)   ENTSCHEIDUNG_NOETIG=$((ENTSCHEIDUNG_NOETIG + 1)); [[ -n $EID ]] && ENTSCHEIDUNG_IDS+=($EID) ;;
-      fehler)
-        # Kandidatenliste unvollständig (Ergänzung a): die nächste Runde prüft die fehlenden sofort; nach zwei Fehlern
-        # hintereinander wie „nichts_passend“ (warten bis zur vollen Stunde), damit keine Schleife entsteht
-        if (( SR_FEHLER_FOLGE < 2 )); then (( rc == 9 )) && { ENDGRUND="Limit erreicht"; break }; continue; fi
-        w=$(nichts_passend_weiter $(date +%s) $LETZTER)
-        if [[ $w == ende ]]; then ENDGRUND="Sparmodus: Kandidatenliste zweimal unvollständig (bis $KONF[LETZTER_BEGINN])"; break; fi
-        log "Sparmodus: Kandidatenliste zweimal hintereinander unvollständig; warte bis $(date -r ${w#warten } +%H:%M) ohne Claude"
-        (( rc == 9 )) && { ENDGRUND="Limit erreicht"; break }
-        SR_FEHLER_FOLGE=0
-        while (( $(date +%s) < ${w#warten } )); do sleep 120; done
-        continue ;;
-      nichts_passend)
-        # kein Ende: ohne Claude bis zur nächsten vollen Stunde warten, Kontingent neu lesen, neu entscheiden
-        w=$(nichts_passend_weiter $(date +%s) $LETZTER)
-        if [[ $w == ende ]]; then ENDGRUND="Sparmodus: nichts Passendes (bis $KONF[LETZTER_BEGINN] stündlich geprüft)"; break; fi
-        bis=${w#warten }
-        log "Sparmodus: nichts Passendes für $E[SPAR_MODELL]; warte bis $(date -r $bis +%H:%M) ohne Claude, dann neu entscheiden"
-        (( rc == 9 )) && { ENDGRUND="Limit erreicht"; break }
-        spar_arbeit $bis nichts_passend
-        while (( $(date +%s) < bis )); do sleep 120; done
-        continue ;;
-      *)              ZURUECK=$((ZURUECK + 1)) ;;
-    esac
-    (( rc == 9 )) && { ENDGRUND="Limit erreicht"; break }
-    continue      # Tagesgrenze und Kontingent prüft die nächste Entscheidung
+  # freies Kontingent ≤ 0 (Auswahlregel, Maintainer 20.12.2026): eine laufende Plan mit allen Stufen nicht weiter abarbeiten,
+  # sondern neu planen (nur Stufen 1–3); umgekehrt nach ≤ 0 wieder frei: neu planen mit allen Stufen
+  if [[ -n $GEPLANT && ${E[NUR_STUFEN]:-alle} != ${PLAN_STUFEN:-alle} ]]; then
+    log "Auswahlregel: Stufen gewechselt (${PLAN_STUFEN:-alle} → ${E[NUR_STUFEN]:-alle}) – neue Plan-Runde"
+    GEPLANT=
   fi
 
   if [[ -z $GEPLANT ]]; then
@@ -1526,7 +1475,6 @@ while true; do
     FP_RUNDE=$FP_NEU FP_START=$(date +%s)
     # Plan-Runde: Commits durchsehen, Liste laden, Plan schreiben (komplexe zuerst). Ab der zweiten Runde
     # (vorheriger Plan abgearbeitet, Maintainer 13.11.2026) eigene Dateien und heute Bearbeitetes ausgeschlossen
-    [[ -n $NUR_DESIGN ]] && DA_GEPLANT=1
     PLANRUNDE=$((PLANRUNDE + 1))
     if (( PLANRUNDE == 1 )); then
       PLANMD=$DIR/$TAG-tagesroutine-plan.md UEB="## Plan" NEUPLAN= PTXT=$DIR/$TAG-tagesroutine-plan.txt
@@ -1547,11 +1495,12 @@ while true; do
 
 JETZT: Plan-Runde (Schritte 1–2 des Auftrags). ${NEUPLAN}Häufung (Skript): $HAEUFUNG
 Flacker (Skript): ${FLACKER:-nicht gezählt}
-Auswahl: allein die Auswahlregel in AGENTS.md „Aufgabenliste“ (Gruppen nach Titelanfang, nach dem freien Kontingent).
+Auswahl: allein die Auswahlregel in AGENTS.md „Aufgabenliste“ (Gruppen nach Titelanfang, nach dem freien Kontingent). Freies Kontingent (Skript): $(frei_zeile)${E[NUR_STUFEN]:+ – nur Stufen 1–3 planen: rote Prüfungen, Vorzug des Maintainers ($(vorrang_datei)), kritische Fehler; sonst leeren Plan lassen}. Das Modell je Eintrag setzt das Skript nach der Aufwandszeile.
+Kritisch (Skript, nur Einträge mit der Zeile „Kritisch: ja“; nicht selbst urteilen; ein kritischer Eintrag darf allein in den Testlauf): $(kritisch_zeile)
 Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen Eintrag bearbeiten." \
       $PTXT
     rc=$?
-    GEPLANT=1 ERLEDIGT_VOR_PLAN=$ERLEDIGT
+    GEPLANT=1 ERLEDIGT_VOR_PLAN=$ERLEDIGT PLAN_STUFEN=$E[NUR_STUFEN]
     if (( PLANRUNDE == 1 )) && [[ -s $RUT_ERG ]]; then
       RUT_INFO=$(head -1 $RUT_ERG); log "Release unter Tage: $RUT_INFO"
       [[ $RUT_INFO == release\ * ]] && push "Tagesroutine $TAG: Release unter Tage ${${RUT_INFO#release }%% *} veröffentlicht (Nachtlauf ohne Release) – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine
@@ -1586,7 +1535,7 @@ Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen E
   fi
 
   # nächster offener Eintrag aus dem Plan (Spalten: id, komplex|routine, Titel)
-  ZEILE=$(offene_planzeilen | design_zuerst $NUR_DESIGN | head -1)
+  ZEILE=$(offene_planzeilen | head -1)
   if [[ -z $ZEILE ]]; then
     # Plan abgearbeitet (Maintainer 13.11.2026, „Ja“): kein Ende, sondern wie nach „nichts_passend“ ohne Claude
     # bis zur nächsten vollen Stunde warten, dann Kontingent neu lesen und neu planen (nur vor LETZTER_BEGINN).
@@ -1610,19 +1559,18 @@ Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen E
     continue      # Zeitgrenze, Pause, belegt, Tageslimit und Kontingent prüft der Schleifenanfang
   fi
   ID=${ZEILE%%$'\t'*} REST=${ZEILE#*$'\t'}; ART=${REST%%$'\t'*} TITEL=${REST#*$'\t'}
-  [[ $ART == (komplex|design) ]] && MODELL=$E[M_KOMPLEX] || MODELL=$E[M_ROUTINE]
-  if [[ $ART == design ]] && ! MODELL=$(designer_modell $E[M_KOMPLEX]); then
-    log "Designer: $ID „$TITEL“ heute nicht beauftragt – Modellstufe $E[M_KOMPLEX] unter Opus"
-    print -r -- "$ID	übersprungen Designer braucht mindestens Opus (heute $E[M_KOMPLEX])" >> $DIR/$TAG-tagesroutine-erledigt.txt
-    continue
-  fi
+  # Modell allein nach der Aufwandszeile (Maintainer 20.12.2026): bis Aufwand 4 MODELL_ROUTINE, sonst das genannte; ohne
+  # lesbare Zeile der Rückfall nach Art (komplex/design MODELL_STARK, Routine MODELL_ROUTINE)
+  if MODELL=$(modell_nach_aufwand "$(aufwand_text $ID)"); then MODELL_QUELLE="Aufwandszeile"
+  else [[ $ART == (komplex|design) ]] && MODELL=$E[M_KOMPLEX] || MODELL=$E[M_ROUTINE]; MODELL_QUELLE="ohne Aufwandszeile, nach Art $ART"; fi
+  log "Modell für $ID: $MODELL ($MODELL_QUELLE)"
   DESIGNER=
   [[ $ART == design ]] && DESIGNER="
 Design-Eintrag: Du bist der Director und beauftragst den Designer als Unteragent (Agent-Werkzeug, Modell $MODELL, nie kleiner) mit dem Inhalt von $REPO/tests/designer-auftrag.md und dem Kopf aus Abschnitt „Designer“ des Auftrags; Ergebnisdatei des Designers $DIR/$TAG-designer-$ID.erg, Berichtsabschnitt $DIR/$TAG-designer-$ID.md."
   N=$((N + 1)) ERG=$DIR/$TAG-tagesroutine-$N.erg
   ROT=$(pruef_rot); [[ -n $ROT && $ROT != $ROT_GEMELDET ]] || ROT=
   ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)
-  MODELLE_GENUTZT+=("Eintrag $N ($ART): $MODELL – $TITEL")
+  MODELLE_GENUTZT+=("Eintrag $N ($ART): $MODELL ($MODELL_QUELLE) – $TITEL")
   runde $MODELL "$(kopf)
 
 JETZT: genau einen Eintrag bearbeiten (Schritt 3 des Auftrags): $ID ($ART) „$TITEL“. Modell dieser Runde: $MODELL.$(om_offen_zeile)

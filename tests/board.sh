@@ -8,7 +8,7 @@
 #   tests/board.sh export                        offene Einträge mit Text als JSON {"items":[…]} (für tests/haeufung.py)
 #   tests/board.sh zeige <id|Muster> […]         Einträge mit Text (mehrere in einem Aufruf: Board nur einmal geladen)
 #   tests/board.sh neu <bug|feature> <Titel> <Text> [<Status>]   legt an, gibt die id aus (Text braucht die Zeile „Aufwand: <1–10> · Modell: Sonnet|Opus“)
-#   tests/board.sh status <id> <todo|arbeit|ok|pausiert|done> [<Commit-Hash>]   done archiviert gleich mit (Hash fürs Archivverzeichnis);
+#   tests/board.sh status <id> <todo|arbeit|pruefung|ok|pausiert|fehlgeschlagen|done> [<Commit-Hash>]   done archiviert gleich mit (Hash fürs Archivverzeichnis);
 #                                                arbeit merkt sich, wer daran sitzt (~/halo-nacht/in-arbeit.tsv, Leitstand)
 #   tests/board.sh notiz <id> <Text>             hängt einen Absatz an den Text an
 #   tests/board.sh titel <id|Muster> <neuer Titel>   ersetzt den Titel eines offenen Eintrags (alter Wert ins Protokoll)
@@ -23,7 +23,8 @@
 #   tests/board.sh archiv-zeige <id>             Status und Text eines (auch archivierten) Eintrags per Board-id
 #   tests/board.sh nachtragen                    Warteschlange (nicht angekommene Notizen/Status) nachtragen, Rest zeigen
 # HALO_BOARD_NUR_LESEN=1: nur liste, export, zeige, suche und archiv-zeige (Board-Durchgang, tests/board-durchgang.zsh)
-# Status: todo = Todo, arbeit (auch in_progress) = In Progress, ok = Wartet auf OK, pausiert = Pausiert, done = Done.
+# Status: todo = Todo, arbeit (auch in_progress) = In Progress, pruefung = Wartet auf Prüfung, ok = Wartet auf OK,
+# pausiert = Pausiert, fehlgeschlagen = Fehlgeschlagen, done = Done (zwei neue Status: Auswahlregel, Maintainer 20.12.2026).
 # Abfragelimit von GitHub: jeder gh-Aufruf wartet und wiederholt (tests/gh-wdh.zsh). Kommt eine Notiz, ein
 # Status, Titel oder Text trotzdem nicht an (Limit hält an, Board nicht lesbar), steht er in der Warteschlange
 # ~/halo-nacht/board-warteschlange.txt (Warnung, Exitcode 0 – nicht selbst wiederholen, sonst doppelt); der nächste
@@ -42,13 +43,14 @@ typ_option() { case $1 in bug) print ff678ae2;; feature) print 39bb4253;; *) ret
 status_option() {
   case ${1:l} in
     todo) print f75ad846;; arbeit|"in progress"|in_progress) print 47fc9ee4;;
-    ok|"wartet auf ok") print 2327eecc;; done) print 98236657;; pausiert) print 63db51ef;; *) return 1;;
+    ok|"wartet auf ok") print 2327eecc;; done) print 98236657;; pausiert) print 63db51ef;;
+    pruefung|prüfung|"wartet auf prüfung"|"wartet auf pruefung") print c7ad85b1;; fehlgeschlagen) print f069c27a;; *) return 1;;
   esac
 }
 # Anzeigename je Status-Wort (für den Zwischenspeicher: sonst stünde dort bis zum nächsten Laden ein leerer Status)
 status_name() {
   case $1 in todo) print Todo;; arbeit) print "In Progress";; ok) print "Wartet auf OK";; done) print Done;;
-    pausiert) print Pausiert;; *) return 1;; esac
+    pausiert) print Pausiert;; pruefung) print "Wartet auf Prüfung";; fehlgeschlagen) print Fehlgeschlagen;; *) return 1;; esac
 }
 fehler() { print -u2 "FEHLER: $*"; exit 1 }
 source ${0:A:h}/gh-wdh.zsh 2>/dev/null || gh_wdh() { gh "$@" }   # (ältere Kopie ohne gh-wdh.zsh: ohne Wiederholen)
@@ -301,8 +303,8 @@ case $befehl in
     ;;
   status)
     typeset opt e
-    opt=$(status_option "$2") || fehler "Aufruf: board.sh status <id> <todo|arbeit|ok|pausiert|done> [<Commit-Hash>]"
-    set -- $1 ${${${${2:l}/in progress/arbeit}/in_progress/arbeit}/wartet auf ok/ok} $3   # (für die Warteschlange ein Wort)
+    opt=$(status_option "$2") || fehler "Aufruf: board.sh status <id> <todo|arbeit|pruefung|ok|pausiert|fehlgeschlagen|done> [<Commit-Hash>]"
+    set -- $1 ${${${${${${${2:l}/in progress/arbeit}/in_progress/arbeit}/wartet auf ok/ok}/wartet auf prüfung/pruefung}/wartet auf pruefung/pruefung}/prüfung/pruefung} $3   # (für die Warteschlange ein Wort)
     # (vor dem Lesen: auch ein Status aus der Warteschlange zählt für den Leitstand)
     [[ $2 != arbeit && $1 == PVTI_* ]] && in_arbeit_weg $1
     e=$(eintrag $1) || { [[ $1 == PVTI_* ]] && in_warteschlange status $1 "$2${3:+ $3}" "Eintrag nicht lesbar, Status $2 für $1 nicht gesetzt"; exit 1 }
@@ -413,8 +415,8 @@ $2"
   wiederherstellen)
     # Archivierte Einträge lehnt die API für Änderungen ab (status/notiz); hier erst zurückholen, dann Status setzen
     typeset e aid opt
-    [[ $1 == PVTI_* ]] || fehler "Aufruf: board.sh wiederherstellen <PVTI_…-id> [<todo|arbeit|ok|pausiert>]"
-    opt=$(status_option "${2:-todo}") || fehler "Aufruf: board.sh wiederherstellen <PVTI_…-id> [<todo|arbeit|ok|pausiert>]"
+    [[ $1 == PVTI_* ]] || fehler "Aufruf: board.sh wiederherstellen <PVTI_…-id> [<todo|arbeit|pruefung|ok|pausiert|fehlgeschlagen>]"
+    opt=$(status_option "${2:-todo}") || fehler "Aufruf: board.sh wiederherstellen <PVTI_…-id> [<todo|arbeit|pruefung|ok|pausiert|fehlgeschlagen>]"
     [[ ${2:l} == done ]] && fehler "Status done passt nicht zu wiederherstellen (Eintrag wäre sofort wieder zu archivieren)"
     e=$(eintrag_direkt $1) && [[ -n $e ]] || fehler "Eintrag $1 nicht lesbar"
     [[ $(print -r -- $e | jq -r '.archiviert // false') == true ]] || fehler "$1 ist nicht archiviert – dort mit status/notiz arbeiten"

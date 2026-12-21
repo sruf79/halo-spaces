@@ -5,7 +5,7 @@ englischen Beispieldaten (Mails, Kontakte, Termine, Aufgaben) – nie echte Date
 README-Bilder (Standard, Vorgabe des Designers, nur macOS):
 
     python3 tests/store_shots.py --port 2852 [--out /tmp/halo-readme-bilder] [--only mail-inbox,search]
-        [--calendar week|month] [--search-menu] [--today-closed] [--snapshot] [--compose]
+        [--calendar week|month] [--search-menu] [--today-closed] [--snapshot]
 
 - Ganze Fenster 1500 × 940 pt in der Auflösung des Bildschirms (Testrechner 1x: 1500 × 940 px, Weg A des
   Designers), einzeln per `screencapture -l <Fenster-ID>` MIT Schatten, Rahmen und durchsichtigen Rändern,
@@ -23,9 +23,11 @@ README-Bilder (Standard, Vorgabe des Designers, nur macOS):
   (nur das Wetter ist eingeschaltet, wie nach „Yes“ in der Begrüßung). Alles hell außer mail-dark (dieselbe
   Szene wie mail-inbox in einem zweiten, dunklen Lauf).
 - Bilder: mail-inbox, sender-pictures, mail-dark, today-pane, search (--search-menu: offenes
-  Vorschlagsmenü statt Trefferliste), calendar-week bzw. calendar-month (--calendar), quick-event,
-  tasks, addressbook-contacts (--today-closed: Today Pane dafür zu), welcome. compose entfällt
-  (--compose meldet nur „wartet auf I6FHI“).
+  Vorschlagsmenü statt Trefferliste), conversation (Unterhaltung mit eigener Antwort aus „Sent“, zitierter
+  Verlauf eingeklappt, „Show More“), calendar-week bzw. calendar-month (--calendar), quick-event, tasks
+  (Kanban-Ansicht, drei Spalten), addressbook-contacts (--today-closed: Today Pane dafür zu), welcome, compose
+  (Verfassen-Fenster mit To, Subject, kurzem Text und Kontopunkt, ohne Kontaktfenster). Szenen mit eigenen
+  Daten nur für ihr Bild räumen nach der Aufnahme über w.__shotAfter auf.
 - Ausgabe nur außerhalb des Repos (--out); ins Repo nur mit --ins-repo, nach Freigabe des Maintainers.
 
 Store-Bilder (bisheriger Weg, unverändert):
@@ -329,7 +331,10 @@ await IOUtils.writeUTF8(uhrDatei, `(function (g) { if (g.__haloUhr) return; cons
   const F = function Date(...a) { if (!new.target) return new D(D.now() + off).toString(); return a.length ? new D(...a) : new D(D.now() + off); };
   Object.setPrototypeOf(F, D); F.prototype = D.prototype; F.now = () => D.now() + off;
   Object.defineProperty(g, "Date", { value: F, writable: true, configurable: true }); g.__haloUhr = D; })(this);`);
-const uhrUrl = PathUtils.toFileURI(uhrDatei);
+// (über resource: laden – file:-Adressen lehnt loadSubScript ab, gesehen mit Thunderbird 162: „Trying to load untrusted URI“)
+Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
+  .setSubstitution("halo-uhr", Services.io.newURI(PathUtils.toFileURI(PathUtils.profileDir) + "/"));
+const uhrUrl = "resource://halo-uhr/halo-uhr.js";
 const uhr = g => { try { if (!g) return "fehlt"; Services.scriptloader.loadSubScript(uhrUrl, g); return (g.wrappedJSObject || g).__haloUhr ? "ok" : "?"; }
   catch (e) { return String(e).slice(0, 80); } };
 const haloGlobal = () => ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs").ExtensionParent
@@ -349,10 +354,13 @@ for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.inclu
 while (tm.tabInfo.length > 1) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
 w.moveTo(40, 60); w.resizeTo(@WIN_W@, @WIN_H@); await stabil(() => [w.outerWidth, w.outerHeight]);
 const uhrStand = uhrAlle();
-// zwei Konten (Personal, Work) ohne Server; „Lokale Ordner“ ausgeblendet, damit die Seitenleiste nur
-// Favoriten und die zwei Konten zeigt
+// zwei Konten (Personal, Work) als POP3 ohne Abruf (kein Biff, keine Anmeldung beim Start, Adressen unter .example:
+// nie eine Verbindung); „Lokale Ordner“ ausgeblendet, damit die Seitenleiste nur Favoriten und die zwei Konten zeigt.
+// (Nicht Typ „none“: solche Konten heißen in der Seitenleiste alle „On My Mac“, haben keinen Kontopunkt und dürfen nicht
+// Standardkonto sein – der Setter warf NS_ERROR_ILLEGAL_VALUE)
 const konto = (user, host, pretty, email) => {
-  const s = MailServices.accounts.createIncomingServer(user, host, "none"); s.prettyName = pretty;
+  const s = MailServices.accounts.createIncomingServer(user, host, "pop3"); s.prettyName = pretty; s.doBiff = false;
+  try { s.loginAtStartUp = false; } catch {}
   const id = MailServices.accounts.createIdentity(); id.fullName = "Alex Morgan"; id.email = email;
   const a = MailServices.accounts.createAccount(); a.incomingServer = s; a.addIdentity(id);
   const root = s.rootFolder;
@@ -360,9 +368,12 @@ const konto = (user, host, pretty, email) => {
     if (!root.containsChildNamed(n)) root.createSubfolder(n, null);
     root.getChildNamed(n).setFlag(Ci.nsMsgFolderFlags[f]); }
   return a; };
+// „Lokale Ordner“ zuerst anlegen (frisches Profil ohne Kontoeinrichtung hat noch keine), damit das Ausblenden unten sie trifft
+try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
 const personal = konto("alex", "personal.example", "Personal", "alex@morgan.example");
 const workAcc = konto("alex.morgan", "work.example", "Work", "alex@brightlane.example");
 MailServices.accounts.defaultAccount = personal;
+w.__readmePersonal = personal;
 try { MailServices.accounts.localFoldersServer.hidden = true; } catch {}
 await wait(800);  // Ordner anlegen (kein Fertig-Zeichen)
 // Mails relativ zu Freitag 09:41 (Minuten davor); Anhang-Bild selbst gezeichnet
@@ -464,7 +475,8 @@ return { uhr: uhrStand, heute: cal.dtz.now().icalString, mails: inboxOf(personal
 # gemeinsame Hilfen der Szenen (Rechtecke in Koordinaten des Hauptfensters)
 SCENE_JS = r"""
 const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
-const personalInbox = () => MailServices.accounts.accounts.find(a => a.incomingServer.prettyName == "Personal").incomingServer.rootFolder.getChildNamed("Inbox");
+const personalAccount = () => w.__readmePersonal || MailServices.accounts.accounts.find(a => a.incomingServer?.prettyName == "Personal");
+const personalInbox = () => personalAccount().incomingServer.rootFolder.getChildNamed("Inbox");
 const todayPane = async open => { if (w.TodayPane.isVisible != open) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1200); } };
 const box = (el, off = { x: 0, y: 0 }) => { const r = el.getBoundingClientRect(); return { x: r.left + off.x, y: r.top + off.y, w: r.width, h: r.height }; };
 const mailScene = async () => { const a3 = await toMail();
@@ -499,6 +511,68 @@ SCENES = {
       if (!input) throw new Error("Suchfeld fehlt");
       input.focus(); input.value = "wee"; input.dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true, data: "e", inputType: "insertText" }));
       await ruhig(2000);"""),
+    # Unterhaltung als Karten (Board Qywmk: beim Öffnen keine Karte umrandet): zwei empfangene Mails von Ben Carter und
+    # die eigene Antwort dazwischen aus „Sent“ (Personal), neueste oben; der zitierte ältere Verlauf jeder Antwort ist
+    # eingeklappt, darunter „Show More“. Die drei Mails gibt es nur für dieses Bild (danach wieder gelöscht)
+    "conversation": ("conversation.png", "window", r"""
+      const { GlodaMsgIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/IndexMsg.sys.mjs");
+      const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
+      if (!Services.prefs.getBoolPref("mailnews.database.global.indexer.enabled", false)) throw new Error("Suchindex (Gloda) aus");
+      const FIX = new Date(2026, 10, 20, 9, 41, 0).getTime();
+      const inbox = personalInbox(), sent = inbox.parent.getChildNamed("Sent");
+      const ALEX = "Alex Morgan <alex@morgan.example>", BEN = "Ben Carter <ben@carter.example>";
+      const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const when = min => new Date(FIX - min * 60000);
+      const prefix = (min, who) => `On ${when(min).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short", year: "numeric" })} at ` +
+        `${when(min).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}, ${esc(who)} wrote:`;
+      const html = (paras, sign, quote) => `<html><body><p>${paras.map(esc).join("</p><p>")}</p><p>Best,<br>${sign}</p>` +
+        (quote ? `<div class="moz-cite-prefix">${prefix(quote.min, quote.from)}</div><blockquote type="cite">${quote.body}</blockquote>` : "") + "</body></html>";
+      const m1 = { from: BEN, min: 2950, body: html(["Hi Alex,", "the cabin at the lake is free on the first weekend of December. Shall we go? There is room for four, and the boat is included."], "Ben") };
+      const m2 = { from: ALEX, min: 2400, body: html(["Hi Ben,", "that sounds wonderful, count me in! I can drive and bring food for Saturday. Shall we ask Mia and Noah too?"], "Alex", m1) };
+      const m3 = { from: BEN, min: 18, body: html(["Great news: Mia and Noah are in as well. We leave on Friday at four, and I will book the boat for Saturday morning."], "Ben", m2) };
+      const put = (folder, m, subject, id, ref) => folder.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(
+        `From: ${m.from}\r\nTo: ${m.from == ALEX ? BEN : ALEX}\r\nSubject: ${subject}\r\nDate: ${when(m.min).toUTCString().replace("GMT", "+0000")}\r\n` +
+        `Message-ID: <readme-lake${id}@example.invalid>\r\n` + (ref ? `In-Reply-To: <readme-lake${ref}@example.invalid>\r\nReferences: ${ref == 2 ? "<readme-lake1@example.invalid> " : ""}<readme-lake${ref}@example.invalid>\r\n` : "") +
+        `MIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n${m.body}\r\n`);
+      put(inbox, m1, "Weekend at the lake", 1); put(sent, m2, "Re: Weekend at the lake", 2, 1); put(inbox, m3, "Re: Weekend at the lake", 3, 2);
+      const mine = f => [...f.messages].filter(h => /^<?readme-lake/.test(h.messageId));
+      await bis(() => mine(inbox).length == 2 && mine(sent).length == 1, "Mails der Unterhaltung gespeichert", 8000);
+      for (const h of mine(inbox)) h.markRead(true);
+      const all = [...mine(inbox), ...mine(sent)];
+      GlodaMsgIndexer.indexMessages(all.map(h => [h.folder, h.messageKey]));
+      const newest = mine(inbox).find(h => h.messageId.startsWith("readme-lake3"));
+      // Suchindex abfragen im 100-ms-Takt, höchstens 30 s, bis die Unterhaltung alle drei Mails kennt
+      for (let i = 0; i < 300; i++) { const ok = await new Promise(r => Gloda.getMessageCollectionForHeader(newest, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {},
+          onQueryCompleted: c => { const conv = c.items[0]?.conversation; if (!conv) return r(false);
+            conv.getMessagesCollection({ onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: x => r(x.items.filter(y => y.folderMessage).length >= 3) }); } }));
+        if (ok) break; await wait(100); }
+      const a3 = await toMail();
+      // Suchfeld leeren (die Szene search davor ließ „week“ und den Löschknopf stehen)
+      try { const bar = d.querySelector("#unifiedToolbarContent global-search-bar"); bar?.reset?.();
+        const input = bar?.shadowRoot?.querySelector("input") || bar?.querySelector("input"); if (input?.value) { input.value = ""; input.dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true })); } input?.blur(); } catch {}
+      try { a3.paneLayout.folderPaneVisible = true; } catch {}
+      a3.displayFolder(inbox.URI); await bis(() => a3.gDBView?.rowCount > 0, "Mails im Posteingang");
+      await todayPane(true);
+      // (die neueste Mail steckt im Faden der ersten: Faden aufklappen und sie wählen)
+      const row = a3.gDBView.findIndexOfMsgHdr(newest, true);
+      if (row < 0) throw new Error("neueste Mail der Unterhaltung nicht in der Liste");
+      a3.threadTree.selectedIndex = row;
+      const convBox = () => a3.document.getElementById("mcConversation");
+      const shown = () => { const b = convBox(); if (!b || a3.getComputedStyle(b).visibility != "visible") return 0;
+        const cards = [...b.querySelectorAll(".mc-conv-card")];
+        return cards.length == 3 && cards.every(c => (c.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentDocument?.body?.textContent || "").trim()) && cards.length; };
+      await bis(shown, "Unterhaltung mit drei Karten", 15000).catch(e => { const b = convBox();
+        throw new Error(e.message + " " + JSON.stringify({ box: !!b, vis: b && a3.getComputedStyle(b).visibility, cards: b?.querySelectorAll(".mc-conv-card").length,
+          gloda: Services.prefs.getBoolPref("mailnews.database.global.indexer.enabled", false), sel: a3.gDBView.hdrForFirstSelectedMessage?.messageId,
+          texte: [...(b?.querySelectorAll(".mc-conv-card") || [])].map(c => (c.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentDocument?.body?.textContent || "").trim().slice(0, 30)) })); });
+      await bis(() => [...convBox().querySelectorAll(".mc-conv-browser")].some(b => b.contentDocument?.getElementById("messagepane")?.contentDocument?.querySelector(".mc-show-more")), "„Show More“", 8000);
+      a3.threadTree.focus(); await ruhig(2500);
+      // Statuszeile ohne „Loading Message…“ (die Karten laden ihre Mails einzeln nach)
+      await bis(() => !(d.getElementById("statusText")?.value || d.getElementById("statusText")?.textContent || "").trim(), "Statuszeile leer", 8000).catch(() => {});
+      await ruhig(500);
+      w.__shotAfter = async () => {
+        for (const f of [inbox, sent]) { const hs = mine(f); if (hs.length) f.deleteMessages(hs, null, true, false, null, false); }
+        await ruhig(800); };"""),
     "calendar-week": ("calendar-week.png", "window", r"""
       await toCalendar(); w.switchCalendarView("week", true); await ruhig(1500); w.currentView().goToDay(cal.dtz.now()); await ruhig(2000);"""),
     "calendar-month": ("calendar-month.png", "window", r"""
@@ -513,12 +587,30 @@ SCENES = {
       const f = p.__mc; f.title.value = "Team Lunch"; f.location.value = "Café Central";
       f.repeat.value = "WEEKLY"; f.repeat.dispatchEvent(new w.Event("change")); f.alert.value = "PT15M"; f.alert.dispatchEvent(new w.Event("change"));
       f.title.blur(); await ruhig(800); w.__shotPopup = p;"""),
+    # Aufgaben in der Kanban-Ansicht (Not Started, In Progress, Completed), je Spalte mindestens zwei Karten, Today Pane
+    # offen wie bei mail-inbox; die Aufgaben für „In Progress“ und „Completed“ gibt es nur für dieses Bild
+    # (w.__shotAfter nimmt sie und die Ansicht nach der Aufnahme zurück, die übrigen Szenen bleiben wie bisher)
     "tasks": ("tasks.png", "window", r"""
-      tm.openTab("tasks", {}); await ruhig(2000);
-      const tree = d.getElementById("calendar-task-tree");
-      await until(() => tree?.view?.rowCount > 0, 5000);
-      for (let i = 0; i < (tree?.view?.rowCount || 0); i++) { const it = tree.getTaskAtRow?.(i); if (it?.title == "Prepare slides for Monday") { tree.view.selection.select(i); break; } }
-      await ruhig(2000);"""),
+      const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+      const kal = n => cal.manager.getCalendars().find(c => c.name == n);
+      const due = dd => { const t = cal.dtz.now().clone(); t.day = dd; t.hour = 12; t.minute = 0; t.second = 0; return t; };
+      const extra = [];
+      for (const [c, title, dd, pct] of [["Personal", "Plan the garden project", 25, 40], ["Work", "Draft the newsletter", 23, 60],
+                                         ["Family", "Order new hiking boots", 17, 100], ["Work", "Send the updated offer", 18, 100]]) {
+        const x = new CalTodo(); x.title = title; x.dueDate = due(dd);
+        if (pct == 100) x.isCompleted = true; else { x.percentComplete = pct; x.status = "IN-PROCESS"; }
+        extra.push(await kal(c).addItem(x)); }
+      Services.prefs.setCharPref("extensions.mailcards.taskView", "board");
+      tm.openTab("tasks", {}); await todayPane(true);
+      const list = d.getElementById("mcTaskCards");
+      await bis(() => { const cols = [...(list?.querySelectorAll(".mc-tb-col") || [])];
+        return cols.length == 3 && cols.every(col => col.querySelectorAll(".mc-tc[data-index]").length >= 2); }, "drei Spalten mit je zwei Karten", 10000);
+      await ruhig(2000);
+      w.__shotAfter = async () => {
+        Services.prefs.clearUserPref("extensions.mailcards.taskView");
+        for (const x of extra) { try { await x.calendar.deleteItem(x); } catch {} }
+        for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+        await ruhig(800); };"""),
     "addressbook-contacts": ("addressbook-contacts.png", "window", r"""
       tm.openTab("addressBookTab", {}); await ruhig(2500);
       if (@TODAY_CLOSED@) await todayPane(false);
@@ -538,9 +630,32 @@ SCENES = {
       btn("weather", "Yes")?.click(); await ruhig(900);
       btn("fifth", "No")?.click(); await ruhig(900);
       w.__shotWin = sw;"""),
+    # Verfassen-Fenster: To und Subject ausgefüllt, kurzer Text, Kontopunkt vor dem Absender (Konto Personal), ohne
+    # Kontaktfenster, Knöpfe in Ruhe (Fokus im Text)
+    "compose": ("compose.png", "other", r"""
+      const id = personalAccount().defaultIdentity;
+      const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+      const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+      fields.to = "Grace Lee <grace@lee.example>"; fields.subject = "Coffee on Tuesday";
+      fields.body = "<p>Hi Grace,</p><p>Tuesday morning works great for me. Shall we meet at nine at the little café by the park?</p><p>See you soon,<br>Alex</p>";
+      params.composeFields = fields; params.identity = id; params.format = Ci.nsIMsgCompFormat.HTML;
+      const before = new Set(Services.wm.getEnumerator("msgcompose"));
+      MailServices.compose.OpenComposeWindowWithParams(null, params);
+      const cw = await bis(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !before.has(x) && x.document.readyState == "complete" && x.gMsgCompose), "Verfassen-Fenster", 15000);
+      w.__shotAfter = async () => { if (!cw.closed) { cw.gContentChanged = false; if (cw.gMsgCompose) cw.gMsgCompose.bodyModified = false; cw.close(); await bis(() => cw.closed, "Verfassen zu", 5000); }
+        await ruhig(600); };
+      cw.moveTo(40, 60); cw.resizeTo(@WIN_W@, @WIN_H@); await stabil(() => [cw.outerWidth, cw.outerHeight]);
+      const cd = cw.document;
+      const side = cd.getElementById("contactsSidebar");
+      if (side && side.getBoundingClientRect().width > 0) { cw.toggleContactsSidebar(); await ruhig(600); }
+      await bis(() => cd.getElementById("msgIdentity")?.style.getPropertyValue("--mc-acc"), "Kontopunkt am Absender", 6000);
+      try { cw.SetMsgBodyFrameFocus(); } catch { cd.getElementById("messageEditor")?.focus(); }
+      await ruhig(2000);
+      w.__shotWin = cw;"""),
 }
-README_ORDER = ["mail-inbox", "sender-pictures", "mail-dark", "today-pane", "search", "calendar", "quick-event", "tasks",
-                "addressbook-contacts", "welcome", "compose"]
+# (conversation nach den Szenen des Posteingangs, compose zuletzt: beide legen für ihr Bild kurz eigene Daten an)
+README_ORDER = ["mail-inbox", "sender-pictures", "mail-dark", "today-pane", "search", "conversation", "calendar", "quick-event",
+                "tasks", "addressbook-contacts", "welcome", "compose"]
 
 WIN_INFO_JS = r"""
 const tw = (@WHICH@) || w;
@@ -662,7 +777,8 @@ def readme_shot(m, args, name, out, cache):
     (Ausschnitte kommen aus derselben Aufnahme)."""
     file, kind, js = SCENES[name]
     path = os.path.join(out, file)
-    rect = m.js(SCENE_JS + js.replace("@TODAY_CLOSED@", "true" if args.today_closed else "false") + "\nreturn null;")
+    js = js.replace("@TODAY_CLOSED@", "true" if args.today_closed else "false").replace("@WIN_W@", str(WIN_W)).replace("@WIN_H@", str(WIN_H))
+    rect = m.js(SCENE_JS + "w.__shotAfter = null;\n" + js + "\nreturn null;")
     which = "w.__shotWin" if kind == "other" else "null"
     if kind == "popup":
         info = None
@@ -704,6 +820,8 @@ def readme_shot(m, args, name, out, cache):
             screencapture(win["id"], path, shadow=True)
             if name == "mail-inbox":
                 cache["mail-inbox"] = path
+    # Aufräumen der Szene (eigene Daten nur für dieses Bild, siehe tasks, conversation, compose), dann anderes Fenster zu
+    m.js("try { await w.__shotAfter?.(); } catch (e) { console.error('README-Szene aufräumen:', e); } w.__shotAfter = null; return 1;")
     if kind == "other":
         m.js("try { w.__shotWin?.close(); } catch {} w.__shotWin = null; await ruhig(600); return 1;")
     return path
@@ -738,10 +856,16 @@ def readme_run(args, xpi, names, dark):
             print("Hinweis: Uhr nicht festgenagelt in", ", ".join(bad), flush=True)
         for name in names:
             scene = "mail-inbox" if name == "mail-dark" else name
-            path = readme_shot(m, args, scene, args.out, cache)
             if name == "mail-dark":
-                os.replace(path, os.path.join(args.out, "mail-dark.png"))
+                # (erst in einen eigenen Ordner aufnehmen: sonst überschrieb die dunkle Aufnahme mail-inbox.png des hellen Laufs)
+                tmp = os.path.join(args.out, ".dunkel")
+                os.makedirs(tmp, exist_ok=True)
                 path = os.path.join(args.out, "mail-dark.png")
+                os.replace(readme_shot(m, args, scene, tmp, cache), path)
+                shutil.rmtree(tmp, ignore_errors=True)
+                cache.pop("mail-inbox", None)
+            else:
+                path = readme_shot(m, args, scene, args.out, cache)
             w_, h_ = _ut().png_size(path)
             print(f"Bild: {path} ({w_} × {h_})", flush=True)
             done.append(path)
@@ -770,10 +894,6 @@ def readme_names(args):
         sys.exit("Unbekannte Bilder: " + ", ".join(unknown) + " (möglich: " + ", ".join(README_ORDER) + ")")
     names = []
     for x in wanted:
-        if x == "compose":
-            if args.compose or args.only:
-                print("compose: wartet auf I6FHI (kein Bild)", flush=True)
-            continue
         if x == "calendar":
             x = f"calendar-{args.calendar}"
         if x == "search" and args.search_menu:
@@ -811,7 +931,7 @@ def main():
     ap.add_argument("--calendar", choices=["week", "month"], default="week", help="README: calendar-week.png oder calendar-month.png")
     ap.add_argument("--search-menu", action="store_true", help="README: search.png mit offenem Vorschlagsmenü statt Trefferliste")
     ap.add_argument("--today-closed", action="store_true", help="README: Today Pane für addressbook-contacts zu")
-    ap.add_argument("--compose", action="store_true", help="README: Verfassen-Fenster (noch ohne Bild, wartet auf I6FHI)")
+    ap.add_argument("--compose", action="store_true", help="README: ohne Wirkung (compose gehört seit 21.12.2026 zu den Standardbildern)")
     ap.add_argument("--snapshot", action="store_true", help="README: drawSnapshot in 2x statt screencapture (ohne Schatten, Ampel und Rahmen; nicht Standard)")
     ap.add_argument("--ins-repo", action="store_true", help="README: --out im Repo erlauben (nur nach Freigabe des Maintainers)")
     args = ap.parse_args()

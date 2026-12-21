@@ -62,6 +62,13 @@ class EnhancerMailliste {
   // Liste (die am Mac sonst die Auswahl umschaltet) und vor cmd_space; Umschalt+Leertaste, Eingabefelder und alles
   // außerhalb der Liste bleiben bei Thunderbird
   hookSpaceKey(win) {
+    const soft = { pane: null, target: 0, at: 0 };
+    const smoothTo = (pane, top) => {
+      soft.pane = pane;
+      soft.target = top;
+      soft.at = Date.now();
+      pane.scrollTo({ top, behavior: "smooth" }); // flüssig wie Apple Mail (folgt der Systemeinstellung für sanftes Blättern)
+    };
     const onKey = event => {
       if (event.key != " " || event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
           event.defaultPrevented || !event.target?.closest?.("#threadTree") || event.target.closest("thead, input, textarea")) {
@@ -76,7 +83,12 @@ class EnhancerMailliste {
       }
       const pane = win.messageBrowser?.contentWindow?.getMessagePaneBrowser?.()?.contentWindow;
       const visible = !!win.paneLayout?.messagePaneVisible;
-      const action = spaceAction({ single, paneVisible: visible, scrollY: pane?.scrollY ?? 0, scrollMaxY: pane?.scrollMaxY ?? 0,
+      // läuft noch ein weiches Blättern (Druck innerhalb einer Sekunde), zählt dessen Ziel als Ausgangspunkt,
+      // damit zwei schnelle Drücke genau zwei Höhen ergeben
+      const now = Date.now();
+      const pend = pane && soft.pane === pane && now - soft.at < 1000 ? soft.target : null;
+      const baseY = pend ?? pane?.scrollY ?? 0;
+      const action = spaceAction({ single, paneVisible: visible, scrollY: baseY, scrollMaxY: pane?.scrollMaxY ?? 0,
         back: event.shiftKey });
       if (!action || (visible && !pane && action != "native")) {
         return; // Leseansicht in eigenem Prozess: Thunderbirds cmd_space
@@ -86,11 +98,11 @@ class EnhancerMailliste {
       if (action == "native") {
         win.top.goDoCommand("cmd_space", event); // mit dem Ereignis, damit Thunderbird die Umschalttaste sieht
       } else if (action == "back") {
-        pane.scrollBy({ top: -pane.innerHeight, behavior: "instant" });
+        smoothTo(pane, Math.max(0, baseY - pane.innerHeight));
       } else if (action == "show") {
         win.top.goDoCommand("cmd_toggleMessagePane"); // wie F8, die markierte Mail erscheint
       } else if (action == "scroll") {
-        pane.scrollBy({ top: pane.innerHeight, behavior: "instant" });
+        smoothTo(pane, Math.min(pane.scrollMaxY, baseY + pane.innerHeight));
       } else {
         const next = this.nextNewerIndex(win, i);
         if (next >= 0) {

@@ -3476,6 +3476,8 @@ def reading_checks(m, results):
           const SPACE = K(" ", "Space", 32), SHIFT = K("Shift", "ShiftLeft", 16);
           const space = async (shift = false) => { if (shift) tip.keydown(SHIFT); tip.keydown(SPACE); tip.keyup(SPACE); if (shift) tip.keyup(SHIFT); await ruhig(250); };
           const y = () => Math.round(mw()?.scrollY ?? -1);
+          // weiches Blättern: warten, bis die Ansicht steht (Wert 300 ms unverändert)
+          const settle = async () => { let last = -9, since = Date.now(); while (Date.now() - since < 300 && Date.now() < since + 4000) { await new Promise(r => w.setTimeout(r, 50)); const c = y(); if (c != last) { last = c; since = Date.now(); } } };
           // Beleg der Ursache: läuft die Taste bis zu Thunderbirds cmd_space?
           const calls = []; const origDo = w.goDoCommand;
           w.goDoCommand = function (c, ...a) { if (c == "cmd_space" || c == "cmd_nextUnreadMsg") calls.push(c); return origDo.call(this, c, ...a); };
@@ -3491,12 +3493,15 @@ def reading_checks(m, results):
             out.h = Math.round(mw().innerHeight); out.max = Math.round(mw().scrollMaxY);
             out.focus = Services.focus.focusedElement?.closest?.("#threadTree")?.id || Services.focus.focusedElement?.localName;
             const ys = [y()];
-            await space(); await until(() => y() != ys[0], 1500); ys.push(y());
-            await space(); await until(() => y() != ys[1], 1500); ys.push(y());
+            await space(); await until(() => y() != ys[0], 1500); await settle(); ys.push(y());
+            await space(); await until(() => y() != ys[1], 1500); await settle(); ys.push(y());
             out.ys = ys; out.selNachBlaettern = sel(); out.calls = [...calls];
             // Umschalt+Leertaste blättert genau eine sichtbare Höhe zurück (die ESR 153 verlor die Umschalttaste und
             // blätterte vorwärts: 1452 → 2140 im Linux-Lauf 48218703669)
-            await space(true); await until(() => y() != ys[2], 1500); out.shiftY = y();
+            await space(true); await until(() => y() != ys[2], 1500); await settle(); out.shiftY = y();
+            // zwei schnelle Drücke hintereinander ergeben genau zwei sichtbare Höhen (Ziel des laufenden weichen Blätterns zählt)
+            mw().scrollTo({ top: 0, behavior: "instant" }); await settle();
+            tip.keydown(SPACE); tip.keyup(SPACE); tip.keydown(SPACE); tip.keyup(SPACE); await settle(); out.schnell = y();
             // 3) am Ende: nächste neuere Mail (absteigend sortiert: eine Zeile höher)
             mw().scrollTo(0, mw().scrollMaxY); await ruhig(200); out.endeY = [y(), Math.round(mw().scrollMaxY)];
             await space(); await until(() => sel() != "Lang", 2000); out.abwaerts = sel();
@@ -3542,6 +3547,7 @@ def reading_checks(m, results):
         h = res.get("h") or 0
         ok = (res.get("max", 0) > 3 * h > 0 and ys[0] == 0 and abs(ys[1] - h) <= 1 and abs(ys[2] - 2 * h) <= 1
               and res.get("selNachBlaettern") == "Lang" and abs(res.get("shiftY", -1) - (ys[2] - h)) <= 1
+              and abs(res.get("schnell", -1) - 2 * h) <= 1
               and res.get("abwaerts") == "Drei" and res.get("abwaertsKopf") == "Drei" and res.get("aufwaerts") == "Vier"
               and res.get("betreff") == "Zwei" and res.get("neueste") == "Vier"
               and res.get("ausVorher", [None])[0] is False and (res.get("ausNachher") or [None])[:3] == [True, "Zwei", "Zwei"]

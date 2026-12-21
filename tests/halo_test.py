@@ -33437,7 +33437,12 @@ Neu
           cw.gotoPref("paneChat"); await ruhig(1500);
           const pb = cd.getElementById("previewBox"); const pl = pb.parentNode.querySelector(":scope > label");
           out.preview = [Math.round(pb.getBoundingClientRect().left - pl.getBoundingClientRect().right), cs(pb).borderTopLeftRadius, parseFloat(cs(pb).borderTopWidth) <= 1];
-          const body = await until(() => cd.querySelector("#previewBox browser")?.contentDocument?.body, 5000);
+          // Die Vorschau startet mit about:blank und lädt dann conv.html samt Stil: der Körper des ersetzten
+          // Dokuments liefert leere Stilwerte (Flackern „c.match(...) is null“), daher erst den fertig gestalteten lesen
+          const body = await until(() => { const d = cd.querySelector("#previewBox browser")?.contentDocument;
+            return d?.location.href.startsWith("chrome://chat/content/conv.html") && d.readyState == "complete" && d.body
+              && [...d.querySelectorAll('link[rel~="stylesheet"]')].every(l => l.sheet)
+              && /\d/.test(d.defaultView.getComputedStyle(d.body).backgroundColor) && d.body; }, 5000);
           out.chat = [Services.prefs.getCharPref("messenger.options.messagesStyle.variant"), dark,
             body ? Math.round(lum(rgb(body.ownerDocument.defaultView.getComputedStyle(body).backgroundColor)) * 100) / 100 : null];
           cw.gotoPref("paneCalendar"); await ruhig(1500);

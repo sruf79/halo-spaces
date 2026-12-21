@@ -28281,33 +28281,52 @@ Neu
     check("Menü Help: Eintrag „halo.spaces“ ohne drei Punkte, mit unserem Symbol (unter Windows/Linux farbig, 16 px)", help_menu_entry, results)
 
     def logo_ring():
-        # Logo (Freigabe 16.11.2026 „die neue variante 1 ist gut.“): fünf getrennte Teile in den Space-Farben,
-        # Lichthof mit Filterbereich über die ganze Kachel, Kachel hell/dunkel; in 16 px bleibt die Mitte leer (Kachelfarbe)
+        # Logo (Board TfzZg, Maintainer 21.12.2026 „ja“ zu Fassung H1): fünf getrennte Teile in den Space-Farben, im
+        # Uhrzeigersinn Mail, Kontakte, Kalender, Aufgaben, Chat, gedreht mit Blau unten mittig; Ring 8 % kleiner; unter
+        # Blau ein Neonbogen (Kern hell 2,2, dunkel 1,8, Enden symmetrisch); kein Lichthof (Weichzeichner nur am Bogen);
+        # Kachel hell/dunkel in einer Datei. In 16 und 24 px: Mitte leer, alle fünf Farben in der Reihenfolge, Blau unten,
+        # Bogen blau darunter; in 24 px alle fünf Lücken sichtbar (in 16 px sind sie schmaler als ein halbes Pixel, das Soll
+        # verlangt dort nur Ring, leere Mitte und Bogen).
         res = m.js(r"""const lw = d.defaultView;
           const txt = await (await lw.fetch("resource://mailcards/about/icon.svg")).text();
           const doc = new lw.DOMParser().parseFromString(txt, "image/svg+xml");
-          const teile = [...doc.querySelectorAll("g[stroke-width='11'] > path")].map(p => p.getAttribute("stroke"));
-          const licht = [...doc.querySelectorAll("g.l > path")].length;
-          const f = doc.querySelector("filter"), fb = f && [f.getAttribute("filterUnits"), f.getAttribute("width")].join(" ");
+          const teile = [...doc.querySelectorAll("g.ring > path")].map(p => p.getAttribute("fill"));
+          const ringFilter = doc.getElementById((doc.querySelector("g.ring")?.getAttribute("filter") || "").replace(/^url\(#|\)$/g, ""));
+          const schatten = !!ringFilter?.querySelector("feDropShadow") && !ringFilter.querySelector("feGaussianBlur");
+          const blurIds = [...doc.querySelectorAll("filter")].filter(f => f.querySelector("feGaussianBlur")).map(f => f.id);
+          const blurNutzer = [...doc.querySelectorAll("[filter]")].filter(e => blurIds.some(id => e.getAttribute("filter") == `url(#${id})`));
+          const lichthof = blurNutzer.filter(e => !e.closest("g.bogen")).length;
+          const kern = [...doc.querySelectorAll("g.bogen .kern")].map(k => {
+            const n = k.getAttribute("d").match(/-?[\d.]+/g).map(Number);
+            return { w: k.getAttribute("stroke-width"), sym: Math.abs(n[0] + n[n.length - 2] - 64) < 0.05 && n[1] == n[n.length - 1], unten: n[1] > 50 };
+          });
+          const skal = /scale\(\.92\)/.test(txt);
           const img = new lw.Image(); img.src = "resource://mailcards/about/icon.svg"; await img.decode();
+          const farben = { blau: [10, 132, 255], gruen: [48, 184, 80], orange: [255, 138, 0], pink: [255, 45, 120], lila: [175, 82, 222] };
           const px = {};
           for (const s of [16, 24]) {
             const c = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = c.height = s;
             const g = c.getContext("2d"); g.drawImage(img, 0, 0, s, s);
-            const mid = g.getImageData(s / 2, s / 2, 1, 1).data;
-            // Teile getrennt: an den Lücken liegt die Farbe näher an der Kachel als 20° davor und danach
-            // (24 px alle fünf; 16 px vier von fünf, die obere Lücke fällt dort genau auf eine Pixelkante)
-            const near = (x, y) => { const p = g.getImageData(Math.floor(x * s / 64), Math.floor(y * s / 64), 1, 1).data; return Math.hypot(p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]); };
-            const at = deg => { const r = (deg - 90) * Math.PI / 180; return near(32 + 16 * Math.cos(r), 32 + 16 * Math.sin(r)); };
-            px[s] = { mid: [...mid].slice(0, 3), gaps: [0, 72, 144, 216, 288].map(a => [Math.round(at(a)), Math.round(at(a - 20)), Math.round(at(a + 20))]) };
+            const get = (x, y) => [...g.getImageData(Math.floor(x * s / 64), Math.floor(y * s / 64), 1, 1).data].slice(0, 3);
+            const mid = get(32, 32);
+            const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+            // Mitte des Rings nach der Verkleinerung: 16 · 0,92; der Bogen liegt bei 25,4 · 0,92 unter der Mitte
+            const polar = (deg, r) => { const a = (deg - 90) * Math.PI / 180; return get(32 + r * Math.cos(a), 32 + r * Math.sin(a)); };
+            const naechste = p => Object.entries(farben).sort((a, b) => dist(p, a[1]) - dist(p, b[1]))[0][0];
+            const bogen = get(32, 32 + 25.4 * 0.92);
+            px[s] = { mid, gaps: [0, 72, 144, 216, 288].map(a => [dist(polar(a, 14.72), mid), dist(polar(a - 20, 14.72), mid), dist(polar(a + 20, 14.72), mid)].map(Math.round)),
+                      teile: [180, 252, 324, 36, 108].map(a => naechste(polar(a, 14.72))), bogen, bogenAbstand: Math.round(dist(bogen, mid)) };
           }
-          return { teile, licht, fb, dark: /prefers-color-scheme:dark/.test(txt) && txt.includes("#1C1C1E"), px };""")
-        ok = (bool(res) and res["teile"] == ["#0A84FF", "#30B850", "#FF8A00", "#FF2D78", "#AF52DE"] and res["licht"] == 5
-              and res["fb"] == "userSpaceOnUse 84" and res["dark"]
-              and all(max(q["mid"]) - min(q["mid"]) < 20 and sum(gp < min(l, r) for gp, l, r in q["gaps"]) >= n
-                      for q, n in ((res["px"]["16"], 4), (res["px"]["24"], 5))))
+          return { teile, schatten, lichthof, blur: blurNutzer.length, kern, skal, dark: /prefers-color-scheme:dark/.test(txt) && txt.includes("#232325"), px };""")
+        reihe = ["blau", "gruen", "orange", "pink", "lila"]
+        ok = (bool(res) and res["teile"] == ["#0A84FF", "#30B850", "#FF8A00", "#FF2D78", "#AF52DE"] and res["schatten"]
+              and res["lichthof"] == 0 and res["blur"] >= 1 and res["skal"] and res["dark"]
+              and sorted(k["w"] for k in res["kern"]) == ["1.8", "2.2"] and all(k["sym"] and k["unten"] for k in res["kern"])
+              and all(max(q["mid"]) - min(q["mid"]) < 20 and q["teile"] == reihe
+                      and q["bogen"][2] - q["bogen"][0] > 60 and q["bogenAbstand"] > 40 for q in res["px"].values())
+              and all(gp < min(l, r) for gp, l, r in res["px"]["24"]["gaps"]))
         return ok, f"{res}"
-    check("Logo: Ring aus fünf getrennten Teilen in den Space-Farben mit Lichthof, Mitte in 16 und 24 px leer", logo_ring, results)
+    check("Logo: Ring aus fünf getrennten Teilen in den Space-Farben, Blau unten mit Neonbogen, ohne Lichthof, Mitte in 16 und 24 px leer", logo_ring, results)
 
     def info_install_now():
         # Info-Fenster: „Install version …“ setzt das zurückgestellte Update gleich fort (Thunderbird hält es sonst bis

@@ -24397,6 +24397,52 @@ def run_checks(m, version, profile, results):
     check("Seitenleiste: Kante zu Inhalt in Kalender, Aufgaben, Chat und Einstellungen wie in Mail (Verlauf von der Linie bis 12 px "
           "je Kanal ±2, keine zusätzliche Haarlinie, dunkel die helle Kante 1 px; eingeblendet)", side_edge_common, results)
 
+    def side_wait_observer():
+        # Größenbeobachter der Seitenleiste (Board, nachgereicht aus Plan Prüfzeit 5b): hat die Seitenleiste der Einstellungen
+        # beim Wechsel in den Tab noch keine Breite (eingeklappt bzw. nicht aufgebaut), sieht halo.spaces nicht 5 s lang
+        # in jedem Bild nach (polls: Aufrufe der Abfrage über 30 Bilder, höchstens der erste), sondern ein
+        # Größenbeobachter meldet die Breite: sobald sie da ist, steht die Kante der Toolbar-Zeile (--mc-side-right) nach
+        # spätestens zwei Bildern an der Seitenleiste. Gegenproben: Abfrage je Bild statt Beobachter → polls rot;
+        # stillgelegter Beobachter → Kante bleibt stehen, rot
+        res = m.js(r"""
+          const out = {};
+          const raf = w.requestAnimationFrame;
+          const frame = () => new Promise(r => raf.call(w, r));
+          w.openPreferencesTab("paneGeneral");
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("pref-category-box")?.getBoundingClientRect().width, "Einstellungen", 8000);
+          await ruhig(800);
+          const tab = tm.currentTabInfo, pd = tab.browser.contentDocument, box = pd.getElementById("pref-category-box");
+          const row = d.getElementById("unifiedToolbarContainer");
+          const kante = () => parseFloat(w.getComputedStyle(row).getPropertyValue("--mc-side-right")) || 0;
+          const soll = () => Math.round(tab.browser.getBoundingClientRect().left + box.getBoundingClientRect().right - row.getBoundingClientRect().left);
+          out.vorher = [kante(), soll()];
+          try {
+            await toMail(); await ruhig(300);
+            // Leiste da, aber ohne Breite (wie eingeklappt bzw. noch nicht aufgebaut)
+            box.style.setProperty("display", "none", "important");
+            let polls = 0;
+            w.requestAnimationFrame = cb => { if (cb?.name == "poll") polls++; return raf.call(w, cb); };
+            try {
+              tm.switchToTab(tab);
+              await bis(() => tab.__mcSideWait, "wartet auf die Breite", 3000);
+              for (let i = 0; i < 30; i++) await frame();
+              out.polls = polls; out.wartet = !!tab.__mcSideWait; out.ohneBreite = kante();
+            } finally { w.requestAnimationFrame = raf; }
+            box.style.removeProperty("display");
+            await frame(); await frame();
+            out.nachher = [kante(), soll()]; out.wartetNoch = !!tab.__mcSideWait;
+          } finally {
+            box.style.removeProperty("display");
+            await toMail();
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        v, n = res.get("vorher") or [0, -1], res.get("nachher") or [0, -1]
+        ok = (abs(v[0] - v[1]) <= 1 and v[1] > 100 and res.get("wartet") and res.get("polls", 99) <= 1
+              and abs(n[0] - n[1]) <= 1 and n[1] > 100 and not res.get("wartetNoch"))
+        return ok, f"{res}"
+    check("Seitenleiste: Einstellungen ohne Breite beim Tabwechsel – Größenbeobachter statt Abfrage je Bild, Kante steht spätestens zwei Bilder nach der Breite an der Seitenleiste", side_wait_observer, results)
+
     def float_rim_even():
         # Schwebende Seitenleiste (GitHub #84): der rechte Rand sieht neben der Toolbar-Zeile und der Statusleiste
         # (Flächen ::after und ::before der Bereiche-Leiste) und daneben (Ordnerliste .mc-float-pane) gleich aus.

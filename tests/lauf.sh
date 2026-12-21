@@ -227,9 +227,12 @@ board() { if [[ -n $TROCKEN ]]; then wuerde "board.sh $1 $2 ${3[1,100]}"; return
 letzte_version() { git -C $REPO describe --tags --abbrev=0 --match 'v[0-9]*' origin/main 2>/dev/null | sed 's/^v//' }
 produkt_commits() { git -C $REPO rev-list --count --no-merges v$1..origin/main -- extension chrome 2>/dev/null || print 0 }
 main_ci() {   # → „gruen“, „rot <Lauf>“, „laeuft“ oder „unbekannt“: letzter Push-Lauf auf main UND Windows-Lauf (ziel=windows) desselben Stands
-  local s sha w id st j
+  local s sha hd w id st j
   s=$(gh run list -R $R -w test.yml -b main -e push -L 1 --json databaseId,status,conclusion,headSha --jq '.[0] | "\(.status) \(.conclusion) \(.databaseId) \(.headSha)"' 2>/dev/null)
   sha=${s##* } s=${s% *}
+  # Der Windows-Lauf (gh workflow run --ref main) prüft die Spitze von main, nicht den Push-Stand: Wächter und Suche brauchen diese Kennung
+  # (Push-Stand ≠ Spitze, wenn spätere Commits keine CI brauchten; sonst startet jede Runde einen neuen Lauf und bricht den vorigen ab)
+  hd=$(gh api repos/$R/commits/main --jq .sha 2>/dev/null); [[ $hd == [0-9a-f](#c40) ]] || hd=$sha
   case $s in
     "completed success "*) ;;
     "completed failure "*) print "rot ${s##* }"; return ;;
@@ -237,16 +240,16 @@ main_ci() {   # → „gruen“, „rot <Lauf>“, „laeuft“ oder „unbekann
     *) print laeuft; return ;;
   esac
   # Windows läuft nicht bei Push: jüngster Lauf von Hand für denselben Stand mit Job windows (wie tests/ci-warten.sh --windows)
-  w=$(gh run list -R $R -w test.yml -b main -e workflow_dispatch -c $sha -L 5 --json databaseId,status --jq '.[] | "\(.databaseId) \(.status)"' 2>/dev/null | while read -r id st; do
+  w=$(gh run list -R $R -w test.yml -b main -e workflow_dispatch -c $hd -L 5 --json databaseId,status --jq '.[] | "\(.databaseId) \(.status)"' 2>/dev/null | while read -r id st; do
         [[ $st != completed ]] && { print -r -- "$id $st -"; break }   # läuft noch (Jobs evtl. noch nicht angelegt)
         j=$(gh run view $id -R $R --json jobs --jq '[.jobs[] | select(.name == "windows")] | if length == 0 then "fehlt" else (.[0].conclusion // "fehlt") end | if . == "skipped" then "fehlt" else . end' 2>/dev/null)
         [[ $j == fehlt ]] && continue
         print -r -- "$id $st $j"; break
       done)
   case $w in
-    "") if zsh $T/ci-lauf-offen.sh $sha; then log "main ${sha[1,7]}: Testlauf läuft oder wartet schon (oder gh unklar) – kein neuer Windows-Lauf"
-        elif [[ -n $TROCKEN ]]; then wuerde "Windows-Lauf für main ${sha[1,7]} starten (gh workflow run test.yml -f ziel=windows --ref main)"
-        else gh workflow run test.yml -R $R -f ziel=windows --ref main >>$LOG 2>&1 && log "main ${sha[1,7]}: Push-Lauf grün, kein Windows-Lauf – gestartet"; fi
+    "") if zsh $T/ci-lauf-offen.sh $hd; then log "main ${hd[1,7]}: Testlauf läuft oder wartet schon (oder gh unklar) – kein neuer Windows-Lauf"
+        elif [[ -n $TROCKEN ]]; then wuerde "Windows-Lauf für main ${hd[1,7]} starten (gh workflow run test.yml -f ziel=windows --ref main)"
+        else gh workflow run test.yml -R $R -f ziel=windows --ref main >>$LOG 2>&1 && log "main ${hd[1,7]}: Push-Lauf grün, kein Windows-Lauf – gestartet"; fi
         print laeuft ;;
     *" completed success") print gruen ;;
     *" completed failure") print "rot ${w%% *}" ;;
@@ -713,6 +716,8 @@ while true; do
   elif puls waehlen - - "frei $FREI" && gruppe_waehlen; then   # 5 (bei frei ≤ 0 wählt das Skript nur Vorzug und kritische Fehler, W2)
     gruppe_bauen                             # 6
     nach_main                                # 7
+    # Gruppe ohne Ergebnis (alle Karten „zurück“, nichts gebaut): nicht sofort dieselbe Auswahl noch einmal, sondern bis zum nächsten Takt warten
+    [[ -z $TROCKEN && $(tail -1 $GRUPPEN 2>/dev/null | cut -f4) == leer ]] && warten_bis $(viertelstunde) "Gruppe ohne Ergebnis"
   else
     ohne_claude "nichts wählbar (frei $FREI)"   # 8
   fi

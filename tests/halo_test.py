@@ -26675,7 +26675,14 @@ def run_checks(m, version, profile, results):
         # (gemessen 577 neu berechnete Elemente je Bild, jetzt rund 390). Gezählt wird ohne Zeitmessung: Schreiben an
         # der Zeile und das nächste Messen (getBoundingClientRect im Hauptfenster oder in der Mailansicht) danach
         res = m.js(r"""
-          const a3 = await toMail(); await ruhig(800);
+          const a3 = await toMail();
+          // Beim Einzellauf steht zunächst die Kontoübersicht ohne Leseansicht im Fenster.
+          if (!a3.gFolder || a3.gFolder.isServer) {
+            const trash = MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash);
+            a3.displayFolder(trash.URI);
+            await bis(() => a3.gFolder?.URI == trash.URI && a3.gDBView, "Ordner mit Mailliste");
+          }
+          await ruhig(800);
           const btn = d.getElementById("spacesPinnedButton"), row = d.getElementById("unifiedToolbarContainer");
           const still = () => !w.__mcSpacesAnimating && !a3.__mcAnimating;
           const out = { visibility: d.visibilityState, reduced: w.matchMedia("(prefers-reduced-motion: reduce)").matches, phasen: {} };
@@ -26686,25 +26693,53 @@ def run_checks(m, version, profile, results):
           let dirty = false, wechsel = 0;
           const st = row.style, origSet = st.setProperty;
           st.setProperty = function (...a) { dirty = true; return origSet.apply(this, a); };
+          // Im vertikalen Layout müssen Ordner- und Mailbreite zusammen ins Raster.
+          // Eine Messung dazwischen erzwingt ein Layout für einen nie sichtbaren Zwischenstand.
+          const grid = a3.document.getElementById("folderPaneSplitter").parentNode;
+          const gs = grid.style, setGrid = gs.setProperty;
+          let ordner = false, gelesen = false, zwischen = 0;
+          gs.setProperty = function (name, ...args) {
+            if (name == "--folderPaneSplitter-width") {
+              // __mcFortschritt endet vor dem abschließenden Ausgleich des Teilers.
+              ordner = !!a3.__mcFortschritt && !w.__mcDry;
+              gelesen = false;
+            } else if (name == "--messagePaneSplitter-width" && ordner) {
+              if (gelesen) zwischen++;
+              ordner = false;
+            }
+            return setGrid.call(this, name, ...args);
+          };
           const protos = [w, a3].map(x => [x.Element.prototype, x.Element.prototype.getBoundingClientRect]);
-          for (const [p, orig] of protos) p.getBoundingClientRect = function () { if (dirty) { dirty = false; wechsel++; } return orig.call(this); };
+          for (const [p, orig] of protos) p.getBoundingClientRect = function () {
+            if (ordner && this == grid) gelesen = true;
+            if (dirty) { dirty = false; wechsel++; }
+            return orig.call(this);
+          };
           try {
             for (const phase of ["aus", "ein"]) {
               const je = []; btn.click();
               // (die Vorabrechnung im Klick zählt nicht, nur die Bilder der Bewegung)
-              wechsel = 0; dirty = false; const t0 = performance.now();
-              while (performance.now() - t0 < 1500 && (!je.length || !still())) { await new Promise(q => w.requestAnimationFrame(q)); if (!still()) je.push(wechsel); wechsel = 0; }
+              ordner = false; wechsel = 0; dirty = false; const t0 = performance.now();
+              while (performance.now() - t0 < 1500 && (!je.length || !still())) {
+                await new Promise(q => w.requestAnimationFrame(q));
+                if (!still()) je.push(wechsel);
+                ordner = false; wechsel = 0;
+              }
               await bis(still, "Animation fertig", 3000); await ruhig(400);
               out.phasen[phase] = je;
             }
           } finally {
+            delete gs.setProperty;
             delete st.setProperty;
             for (const [p, orig] of protos) p.getBoundingClientRect = orig;
             if (w.gSpacesToolbar.isHidden) { btn.click(); await bis(still, "Animation fertig", 3000); await ruhig(400); }
           }
+          out.zwischen = zwischen;
           return out;""")
         if res.get("reduced"):
             return True, f"Bewegung reduziert – übersprungen {res}"
+        if res["zwischen"]:
+            return False, f"Raster zwischen Ordner- und Mailbreite gemessen: {res['zwischen']} Mal"
         if res.get("lead") is None or abs(res["lead"]) > 0.75:
             return True, f"erster Abstandhalter fehlt oder ist gestaucht (dann wird wie bisher nachgemessen) – übersprungen {res}"
         med = {}

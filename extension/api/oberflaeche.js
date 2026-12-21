@@ -299,6 +299,10 @@ class EnhancerOberflaeche {
     const apply = () => {
       const shown = collapsing ? 1 - curve(k) : curve(k); // sichtbarer Anteil 1 → 0 bzw. 0 → 1
       const width = vertical ? (collapsing ? endFolder + (full - endFolder) * shown : endFolder * shown) : full * shown;
+      // msgAt liest bei gleichzeitiger Bewegung der Bereiche-Leiste die Rasterbreite.
+      // Vor beiden Änderungen messen, sonst berechnet Thunderbird die ganze Mailansicht
+      // zwischen der neuen Ordnerbreite und der passenden Mailbreite ein zweites Mal.
+      const msgWidth = vertical ? msgAt() : 0;
       grid.style.setProperty(prop, `${width}px`);
       // Mindestbreite = aktuelle Breite: die Spalte verhält sich wie am Ende (in
       // engen Fenstern hielt das Raster sie sonst bei 150 px fest, und sie
@@ -308,7 +312,7 @@ class EnhancerOberflaeche {
         // Leseansicht gleichmäßig von ihrer Ausgangs- zur gemessenen Endbreite – als
         // Rastervariable, damit das letzte Bild genau dem Endwert entspricht (unter
         // Windows ändert sich unterwegs der Zuschlag für die Bildlaufleiste)
-        grid.style.setProperty(msgProp, `${Math.max(0, msgAt())}px`);
+        grid.style.setProperty(msgProp, `${Math.max(0, msgWidth)}px`);
       }
     };
     // sichtbarer Fortschritt 0 → 1 vom Anfang zum Ende (für Werte der Toolbar, die mitgleiten)

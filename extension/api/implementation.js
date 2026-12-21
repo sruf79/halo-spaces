@@ -963,14 +963,16 @@ async function openRulesSettings(w) {
 const dataURIs = new Map();
 // Zuschnitt eines Symbols: neuer viewBox („x y b h“) und ohne die Kachel. Kachel ist das erste <rect>
 // außerhalb von <defs>/<clipPath>/<mask>/<pattern>/<symbol> – nicht das erste beliebige, sonst leert ein
-// Rechteck im clipPath den Zuschnitt und vom Symbol bleibt nur die Kachel (leeres weißes Quadrat)
+// Rechteck im clipPath den Zuschnitt und vom Symbol bleibt nur die Kachel (leeres weißes Quadrat).
+// Besteht die Kachel aus mehreren Rechtecken (Fläche, Lichtkante, Haarlinie), tragen sie die Klasse „kachel“
+// und fallen alle weg (sonst blieben die Ecken der Kanten im Zuschnitt sichtbar)
 function cropSvg(text, crop) {
   text = text.replace(/viewBox="[^"]*"/, `viewBox="${crop}"`);
   const inDefs = [...text.matchAll(/<(defs|clipPath|mask|pattern|symbol)\b[^>]*>[^]*?<\/\1>/g)].map(m => [m.index, m.index + m[0].length]);
-  for (const m of text.matchAll(/<rect\b[^>]*\/>/g)) {
-    if (!inDefs.some(([a, b]) => m.index >= a && m.index < b)) {
-      return text.slice(0, m.index) + text.slice(m.index + m[0].length);
-    }
+  const draussen = [...text.matchAll(/<rect\b[^>]*\/>/g)].filter(m => !inDefs.some(([a, b]) => m.index >= a && m.index < b));
+  const kachel = draussen.filter(m => /\bclass="[^"]*\bkachel\b/.test(m[0]));
+  for (const m of (kachel.length ? kachel : draussen.slice(0, 1)).reverse()) {
+    text = text.slice(0, m.index) + text.slice(m.index + m[0].length);
   }
   return text;
 }

@@ -33763,7 +33763,8 @@ Neu
             const txt = decodeURIComponent(img.src.replace(/^data:[^,]*,/, ""));
             const doc = new pw.DOMParser().parseFromString(txt, "image/svg+xml");
             out.clipRects = doc.querySelectorAll("clipPath rect").length;
-            out.teile = [...doc.querySelectorAll("g[stroke-width='11'] > path")].map(p => p.getAttribute("stroke"));
+            out.teile = [...doc.querySelectorAll("g.ring > path")].map(p => p.getAttribute("fill"));
+            out.kachel = doc.querySelectorAll("rect.kachel").length;
             const s = 32, c = pd.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = c.height = s;
             const g = c.getContext("2d"); g.drawImage(img, 0, 0, s, s);
             const data = g.getImageData(0, 0, s, s).data;
@@ -33773,7 +33774,7 @@ Neu
           }
           tm.closeTab(tm.currentTabInfo); await ruhig(400);
           return out;""")
-        ok = (res["src"] and res.get("clipRects", 0) >= 1
+        ok = (res["src"] and res.get("clipRects", 0) >= 1 and res.get("kachel") == 0
               and res.get("teile") == ["#0A84FF", "#30B850", "#FF8A00", "#FF2D78", "#AF52DE"]
               and all(n >= 3 for n in res.get("px", [])) and len(res.get("px", [])) == 5)
         return ok, f"{res}"

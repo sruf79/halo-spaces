@@ -5,15 +5,14 @@
 </p>
 
 <p align="center">
-  <b>A calm, tidy Mac look for Mozilla Thunderbird.</b><br>
-  Mail, Calendar, Contacts, Tasks and Chat in one quiet design, with the details that make a mail app feel at home on macOS.
+  <b>A modern, colorful revamp of Thunderbird:</b><br>
+  dimensional glass surfaces, a neon glow on the active space, and clean design and powerful features for Mail, Calendar, Contacts, Tasks and Chat.
 </p>
 
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><img src="https://img.shields.io/github/v/release/sruf79/halo-spaces?label=version" alt="Latest version"></a>
   <a href="https://github.com/sruf79/halo-spaces/releases"><img src="https://img.shields.io/github/downloads/sruf79/halo-spaces/total?label=downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Thunderbird-153%2B-0a84ff" alt="Thunderbird 153 or newer">
-  <img src="https://img.shields.io/badge/macOS-first-lightgrey" alt="Made for macOS">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MPL%202.0-green" alt="Mozilla Public License 2.0"></a>
 </p>
 
@@ -29,8 +28,9 @@
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
 clean icons and an extension for everything a theme alone can't do. Install it,
-and Thunderbird looks and feels different right away. No restart, no
-`userChrome.css`, no settings to hunt for. Updates arrive automatically.
+and Thunderbird looks and feels different right away, from the main window down
+to settings, dialogs and printouts. No restart, no settings to hunt for, and you
+don't need a `userChrome.css`. Updates arrive automatically.
 
 All screenshots show made-up test data.
 
@@ -52,8 +52,9 @@ Every message gets a round sender picture, **automatically**:
 
 The list shows calm message cards with a two-line preview, time, star and
 paperclip. Unread mail can get a light accent tint, replied and forwarded
-mail a small arrow. Prefer columns? Switch to a classic table in one menu.
-Attachments sit below the message as tiles with their own save button; verification and sign-in codes appear above the message with a Copy button.
+mail a small arrow, a conversation shows its count.
+Attachments sit below the message as tiles with their own save button;
+verification and sign-in codes appear above the message with a Copy button.
 
 <br clear="right">
 
@@ -64,41 +65,53 @@ Attachments sit below the message as tiles with their own save button; verificat
 </p>
 
 - **Light and dark** follow macOS, the **accent colour** follows your system
-- **Coloured spaces** on the left: Mail, Contacts, Calendar, Tasks and Chat, all with the same toolbar and sidebar edges; the active tile catches the light with a soft glow in its colour (can be turned off)
+- **Coloured spaces** on the left: Mail, Contacts, Calendar, Tasks and Chat, all with the same toolbar and sidebar edges; the tiles are tinted glass, and a light rail in the colour of the space marks the active one (can be turned off)
 - Its **own icons** throughout: toolbar, folders, menus
-- **No scrollbars**: scrolling still works with wheel, trackpad and keyboard
+- **Scrollbars only while you scroll**, as a slim capsule that fades out
 - Sidebars **slide** in and out: hide the sidebar with its button or ⌃⌘S; when hidden, rest the pointer at the left edge and it floats in; drag a divider all the way to close it, double-click it to reset
 - When the window gets narrow, the search field shrinks to the magnifier and whole button groups move into a » menu
-- Questions appear as a **sheet** at the top of the window, dialogs without a title bar
-- Messages in the **system font**; respects **Increase contrast** in the accessibility settings
+- Questions appear as a **sheet** at the top of the window; settings, account setup, import and other dialogs share the same calm cards
+- Messages in the **system font**, **Interface Text Size** in the View menu, and **Increase contrast** in the accessibility settings is respected
 
 ### Today pane with weather
 
-<img src="screenshots/today-pane.png" alt="Today pane with weather symbol, mini calendar and agenda" width="32%" align="right">
+<img src="screenshots/today-pane.png" alt="Today pane with mini calendar, today's weather and the event list" width="32%" align="right">
 
 The Today pane runs to the top of the window and stays the same in every space:
 
-- the **current weather** as the symbol next to the title, for your city or your location (optional, data from Open-Meteo)
 - a **mini calendar**
-- an **agenda card** up to the end of the month, with "now" and "in 2 hr" for upcoming events
+- **Today** with the **current weather** below it, for your city or your location (optional, data from Open-Meteo)
+- an **event list** for the whole month and at least the next two weeks, with "now" and "in 2 hr" for upcoming events
+- a **+** at the bottom opens the quick event window
 - Control-Command-T shows and hides the Today pane
-- a button for a **new event** right in the header
 
 <br clear="right">
 
 ### Search that answers right away
 
 <p align="center">
-  <img src="screenshots/search.png" alt="Search results in the message list" width="100%">
+  <img src="screenshots/search.png" alt="Search results in the message list with highlighted matches" width="100%">
 </p>
 
-The search field sits top right, like on the Mac:
+The search field sits top right:
 
-- results from Thunderbird's index appear **instantly**, also matches **only in the message text**
+- results from Thunderbird's index appear **instantly**, also matches **only in the message text**, highlighted word by word
 - a background search then checks the folder and adds mail that isn't indexed yet, **without duplicates**
 - it searches the **selected folder**, or **all mailboxes** from a unified folder such as All Inboxes
-- the header shows where you are searching and how many results there are
-- scrolling through results stays smooth even while a long search is still running
+- a person with several addresses is found with all of them
+- **Search for "Name"** at any sender or recipient finds all mail from and to that person
+
+### Conversations
+
+<p align="center">
+  <img src="screenshots/conversation.png" alt="A conversation with received mail and your own replies" width="100%">
+</p>
+
+- **Whole conversations**: received mail and your own replies from Sent, from all folders; older read messages fold away
+- Newest at the top or at the bottom, your choice
+- Click a message and Reply, Reply All and Forward act on that one; right-click a collapsed conversation to reply to it directly
+- Long quoted history folds behind **Show More**
+- The **space bar** reads on: it scrolls the message and then moves to the next one
 
 ### Mail that helps
 
@@ -106,31 +119,47 @@ The search field sits top right, like on the Mac:
 - **Send Later**: tonight, tomorrow morning or a time of your choice, from the arrow on the send button
 - **Remind Me**: the message comes back unread in an hour, tonight, tomorrow or next week
 - **Follow Up**: a gentle note about your own messages that got no reply
-- **Whole conversations**: received mail and your own replies from Sent, newest first; click a card and Reply, Reply All and Forward act on that message; long quoted history folds behind Show More
 - **Filter menu**: hold or right-click the filter button for Unread, Starred, Only from Contacts or Only Mail with Attachments
 - **Quick Look** for attachments: press the space bar in the attachment list or choose Quick Look from its menu (macOS, Thunderbird 158 or newer)
 - **Mailing lists** show a quiet note with Unsubscribe, which disappears once you're out
 - **Unified inboxes**, Inbox always first
 - **Rules**: all rules of all accounts in one list in Settings, each with its own switch
 - **Import Outlook data files (PST)** from File > Import…: mail, contacts, events and tasks, without duplicates; **Archive Account Locally** keeps a local copy of an account, later runs copy only new mail
-- A calm **writing window**: symbols-only toolbar, round send button, format bar on demand, attachments as tiles
 - **Encryption** at a glance: a clear lock while writing, a quiet lock and seal on encrypted or signed mail
+- Optional **dark backgrounds for messages** in dark mode
+
+### Writing
+
+<p align="center">
+  <img src="screenshots/compose.png" alt="Writing window with the account dot next to the sender" width="100%">
+</p>
+
+- A calm **writing window**: symbols-only toolbar, round send button, format bar on demand, attachments as tiles
+- The **⊕** at the end of the recipient line opens your contacts in a small window right below it
+- The sender shows the **account colour**, so you can tell the account at a glance
+- Cc has its own row; Bcc and Reply-To are switched on in the View menu
 
 ### Calendar and tasks
 
 <p align="center">
-  <img src="screenshots/calendar-month.png" alt="Calendar month view with emojis before event titles" width="64%">
+  <img src="screenshots/calendar-month.png" alt="Calendar month view with symbols before event titles" width="64%">
   <img src="screenshots/quick-event.png" alt="Quick event window" width="30%">
 </p>
 
-- Day, Week, Multiweek and Month switcher in the title bar, a **month view without scrollbars**
-- **Quick event window**: just type, "tomorrow 12:30 for 90 min" or "Fri 9 to 11"; repeat and alerts with custom rules; a double-click in the calendar opens it too
+- **Day, Week and Month** in the title bar; Month scrolls smoothly through the weeks, the arrows jump by a month
+- **Quick event window**: just type, "tomorrow 12:30 for 90 min" or "Fri 9 to 11"; repeat and alerts with custom rules; a double-click or right-click › New Event opens it right there
 - Type date and time right in the fields; change one occurrence or all future events of a series; search shows matches in a panel next to the calendar
-- A clear **event window** with cards for time, location, invitees and calendar, and date and time in one popover
-- **Emojis** before event titles (birthday, dentist, training …), with your own keywords
+- A clear **event window** with cards for time, location, invitees and calendar; a click on the location opens it in Maps, Google Maps or OpenStreetMap
+- A calm **invitation window** with Accept as the main button
+- **Emojis** before event titles (birthday, dentist, training …), with your own keywords, also with a single symbol from a symbol font
 - **Birthdays** from your address books as their own calendar
-- **Tasks** laid out like Mail: list, card, table or **Kanban** view, details editable right in the column, archive done tasks
 - Calm **reminders** as system notifications with a calendar icon showing month and day; a click opens the event
+
+<p align="center">
+  <img src="screenshots/tasks.png" alt="Tasks in the Kanban view" width="100%">
+</p>
+
+- **Tasks** laid out like Mail: **card**, **table** or **Kanban** view, details editable right in the column, archive done tasks
 
 ### One address book
 
@@ -144,14 +173,19 @@ The search field sits top right, like on the Mac:
 
 ### Your spaces, your order
 
-<img src="screenshots/welcome.png" alt="Welcome window: weather and what to show instead of Chat" width="38%" align="right">
+<img src="screenshots/welcome.png" alt="Welcome window: weather, colours and what to show instead of Chat" width="38%" align="right">
 
 - **Drag** a space up or down in the spaces bar to reorder it, the others move out of the way; ⌘1 to ⌘5 follow your order
 - Don't use Chat? Replace it with **the space of another add-on**, for example your favourite chat or notes add-on, or with **a website** you keep open all day, or with nothing at all
-- A short **welcome** after installing asks about weather and Chat, everything else just works
-- All options in one place: **Settings → halo.spaces**, next to Account Settings and Add-ons, and found by the settings search
+- A short **welcome** after installing asks about weather, colours and Chat, everything else just works
+- Options sit where they belong (preview lines in the View menu, birthdays in the calendar list); the rest is in **Settings → halo.spaces**, found by the settings search
 
 <br clear="right">
+
+### Also on Windows and Linux
+
+It runs on macOS, Windows and Linux. On Windows and Linux you get the bundled Inter font,
+the menu bar behind one button and access keys only while Alt is held.
 
 ---------------------------------------------------------------
 

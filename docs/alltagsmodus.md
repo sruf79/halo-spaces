@@ -38,6 +38,7 @@ der Plan-Tabelle der Umbau-Woche (`~/halo-berichte/2026-11-25-plan-tabelle.md` A
 | Beginn–20:30 | Tagesroutine | je Runde verwaiste Test-Thunderbird beenden, dann `belegt_tag` (bis 60 Min.; in jeder 5-Min.-Warterunde mit Thunderbird mit Marionette bzw. belegtem Port als Grund erneut aufräumen); Ungespeichertes in `~/halo-spaces` hält nicht auf | `tests/tagesroutine.sh` (Umbau P2 K2, K3) |
 | – | Übernahme-Wächter | entfällt (nicht gebaut; Maintainer 20.12.2026, Lücke 6): Tagesarbeit kommt mit dem Nachtlauf nach `main` | ENTSCHEIDUNGEN.md 20.12.2026 |
 | Ende Nachtlauf bis Beginn der Tagesroutine, Ende der Tagesroutine bis 00:40 und tagsüber | Arbeit ohne Claude (Dateien heißen noch `sparmodus-*`) | wenn der Mac mini frei ist; Vorrang am Testrechner: Release und CI der Nacht, Gruppentest, Abnahme, dann Arbeit ohne Claude; Läufe über 30 Min. nur nachts und in den Randzeiten, tagsüber nur kurze (`SPAR_ARBEIT_TAGSUEBER`) | Abschnitt „Wochenbudget und Endspurt“; `mac_frei_bis` in `tests/lauf-hilfen.zsh`; Maintainer 20.12.2026 (Lücke 11) |
+| Di 06:00 (Wochenprüfung) bis 08:00, Bericht bis 09:30 | inspector (Wochenrunden-Prüfung, Fable) | startet nach Ende der Wochenprüfung, spätestens 08:00; prüft die Änderungen der letzten Woche gegen das ganze Regelwerk (Widersprüche, Streichbares, Lücken); Bericht `~/halo-berichte/<Datum>-inspector-wochenrunde.md`, je eine Zeile an Maintainer und director | Maintainer 20.12.2026, `ENTSCHEIDUNGEN.md`; Karte inspector |
 | 09:00, 14:00, 19:00 | comms (geplante Aufgabe `halo-github-kommunikation`) | GitHub-Antworten | `docs/testrechner.md`, `docs/github-komm.md` |
 | 09:15, 14:15, 19:15 | comms (`github-komm-waechter`) | Wächter, Zustellung | `tests/github-komm-waechter.sh` |
 | 20:30 | Tagesroutine | letzter Beginn eines neuen Eintrags | `tagesroutine.conf` `LETZTER_BEGINN`; `tests/tagesroutine.sh:78` |
@@ -87,6 +88,7 @@ Tagesroutine: nach der Aufwandszeile (Abschnitt „Freies Kontingent und Modell�
 | Nachtlauf | Plan Opus, Einträge nach der Aufwandszeile | Standard | |
 | Tagesroutine | Plan Opus, Einträge nach der Aufwandszeile | Standard | Abschnitt „Freies Kontingent und Modell“ |
 | Wochenprüfung | Opus | Standard | `tests/wochenpruefung.sh` (Entscheidung vom 9.11.2026) |
+| Wochenrunden-Prüfung (inspector, Di) | Fable | Standard | Maintainer 20.12.2026; Start nach der Wochenprüfung, spätestens 08:00 |
 | Doku-Prüfung | Fable (Teil- und Vollprüfung) | Standard | `tests/wochenpruefung.sh` (Maintainer 9.12.2026) |
 | Abnahme und Aufräumen nach dem Release | Opus, nie darunter | Standard | |
 | Rundgang, Bilder-Eingang | Sonnet | low | gestaltet nicht; Umsetzung durch den designer |

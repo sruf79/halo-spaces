@@ -4618,8 +4618,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    (implementation.js hookMenuToggle): in der Toolbar-Zeile lag er unter deren
    Ebene, die Bereiche-Leiste fing die Klicks ab.
    Ein Klick blendet die Menüleiste ein und aus wie Thunderbirds „Menu Bar“
-   (implementation.js hookMenuToggle); eingeblendet steht das Symbol in der
-   Systemfarbe (eingeschalteter Symbolknopf, Knopf-Familie). macOS unverändert
+   (implementation.js hookMenuToggle); das Symbol ist ein Chevron (⌄ aus, ^ an),
+   in beiden Zuständen in der Textfarbe. macOS unverändert
    (dort bleibt ≡ ausgeblendet, siehe oben) */
 @media not (-moz-platform: macos) {
   #spacesToolbar + #button-appmenu:has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"])) {
@@ -4648,12 +4648,20 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     -moz-window-dragging: no-drag !important;
   }
 
+  /* Symbol: Chevron ⌄ (Menüleiste aus, ein Klick klappt sie auf) bzw. ^ (an, ein Klick klappt sie ein),
+     Strich wie --mi-chevron; die Richtung wechselt ohne Drehung mit dem Ein-/Ausblenden der Leiste */
   #spacesToolbar + #button-appmenu .toolbarbutton-icon {
     width: 16px !important;
     height: 16px !important;
     margin: 0 !important;
     padding: 0 !important;
-    fill: currentColor !important;
+    list-style-image: none !important;
+    background-color: currentColor !important;
+    mask: var(--mi-chevron) center / 16px 16px no-repeat !important;
+  }
+
+  #spacesToolbar + #button-appmenu:has(~ #navigation-toolbox #toolbar-menubar:not([autohide])) .toolbarbutton-icon {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m6.5 14.5 5.5-5.5 5.5 5.5%22/%3E%3C/svg%3E") !important;
   }
 
   /* (die Meldung am Knopf, z. B. Neustart für ein Update, bleibt als Punkt sichtbar) */
@@ -4693,10 +4701,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     color: var(--mt-text) !important;
   }
 
-  /* eingeschaltet (Menüleiste bleibt eingeblendet): Symbol in der Systemfarbe */
-  #spacesToolbar + #button-appmenu:has(~ #navigation-toolbox #toolbar-menubar:not([autohide])) {
-    color: var(--mt-accent) !important;
-  }
+  /* eingeschaltet: Kapsel und Symbolfarbe wie ausgeschaltet (kein Blau, kein Eindrücken, E54) */
 }
 
 /* Windows mit eigener Titelleiste im Fenstermodus: 1 px Fensterrand oben */
@@ -9766,14 +9771,27 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   align-items: center !important;
   box-sizing: border-box !important;
   top: calc(var(--mc-row-top, 0px) + (var(--mc-row-h, 50px) - 38px) / 2) !important;
-  /* mittig über der Kalenderfläche (rechts der Seitenleiste), nie über „+“ */
+  /* mittig über der Kalenderfläche (rechts der Seitenleiste), nie über „+“;
+     die Fensterknöpfe rechts (Windows/Linux) zählen nicht mit, die Kalenderfläche
+     reicht bis an den Fensterrand (sonst stand die Kapsel um ihre halbe Breite
+     zu weit links) – das Suchfeld weicht über --mc-cal-search-max; Kante der
+     Fläche aus --mc-cal-area-left (gleitet beim Ein-/Ausblenden der Leiste bis 0) */
   inset-inline-start: max(
-    calc((var(--mc-tab-left, 300px) - 12px + 100vw - var(--mc-caption-w, 0px)) / 2),
+    calc((var(--mc-cal-area-left, calc(var(--mc-tab-left, 300px) - 12px)) + 100vw) / 2),
     calc(var(--mc-tab-left, 300px) + 56px + var(--mc-toggle-half, 157px))
   ) !important;
   transform: translateX(-50%) !important;
   z-index: 3 !important;
   margin: 0 !important;
+}
+
+/* Seitenleiste ausgeblendet oder schwebend: die Kapsel steht mittig im ganzen
+   Fenster (die verborgene Leiste zählt nicht mit), nie über „+“ */
+:root:has(#calSidebar:is(.mc-side-hidden, .mc-float-pane)) #viewToggle {
+  inset-inline-start: max(
+    calc(100vw / 2),
+    calc(var(--mc-tab-left, 300px) + 56px + var(--mc-toggle-half, 157px))
+  ) !important;
 }
 
 /* In die Toolbar-Zeile verlegte Leisten: Windows (und Linux mit eigener

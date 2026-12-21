@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3540">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3541">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,11 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.54.1
+
+- **Calendar**: the Day/Week/Month capsule sits centered over the calendar area, also on Windows and Linux, and centered in the window when the sidebar is hidden or floating; it glides along without jumping when the sidebar is shown or hidden
+- **Sidebar**: on Windows and Linux the menu bar button is a chevron (down when off, up when on) instead of ≡, without blue and without a pressed look
 
 ## What's new in 3.54.0
 

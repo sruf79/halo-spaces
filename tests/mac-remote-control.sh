@@ -78,7 +78,7 @@
 # (Vorlage tests/at.halo-spaces.inspector.plist, Modell opus, Effort medium laut
 # docs/alltagsmodus.md) mit HALO_RC_NAME=inspector und ~/halo-inspector. Wie bei
 # orga schreibt das Skript CLAUDE.md und .claude/settings.json bei jedem Start
-# neu (nur lesen, keine Schreibrechte außerhalb von ~/halo-inspector;
+# neu (nur lesen, Schreibrechte nur in ~/halo-inspector und für ~/halo-berichte/<Datum>-inspector-wochenrunde.md, Maintainer 20.12.2026;
 # Ausführung über neon). Kein SessionStart-Hook: tests/neon-hook.sh kennt die
 # Rolle inspector noch nicht.
 #   HALO_RC_NAME=inspector mac-remote-control.sh ~/halo-inspector --nur-ordner
@@ -1056,13 +1056,14 @@ TEXT
       "Edit($HOME/halo-nacht/inspector-gedaechtnis.md)",
       "Write($HOME/halo-nacht/inspector-gedaechtnis.md)",
       "Edit($d/gedaechtnis.md)",
-      "Write($d/gedaechtnis.md)"
+      "Write($d/gedaechtnis.md)",
+      "Edit($HOME/halo-berichte/*-inspector-wochenrunde.md)",
+      "Write($HOME/halo-berichte/*-inspector-wochenrunde.md)"
     ],
     "deny": [
       "Edit(~/halo-spaces/**)", "Write(~/halo-spaces/**)",
       "Edit(~/halo-aufgaben/**)", "Write(~/halo-aufgaben/**)",
       "Edit(~/halo-nacht/**)", "Write(~/halo-nacht/**)",
-      "Edit(~/halo-berichte/**)", "Write(~/halo-berichte/**)",
       "Edit(~/.config/**)", "Write(~/.config/**)",
       "Edit(~/Library/**)", "Write(~/Library/**)",
       "Edit(/CLAUDE.md)", "Write(/CLAUDE.md)",
@@ -1233,6 +1234,10 @@ PY
     [[ $4 == idle ]] && RC_AKTION=neustart || RC_AKTION=melden
   }
   args=(--remote-control $NAME ${MODUS:+--permission-mode} ${MODUS})
+  # inspector: ~/halo-berichte als Arbeitsordner (nur die Datei <Datum>-inspector-wochenrunde.md ist per Erlaubnis schreibbar; Maintainer 20.12.2026)
+  [[ $NAME == inspector ]] && args+=(--add-dir $HOME/halo-berichte)
+  # comms: ~/halo-aufgaben als Arbeitsordner (Erlaubnis nur für github-komm-stand.md und issue-abgleich.txt; Maintainer 20.12.2026)
+  [[ $NAME == comms ]] && args+=(--add-dir $HOME/halo-aufgaben)
   sid=$(cat $MERK 2>/dev/null)
   [[ -n $sid && -f $PROJ/$sid.jsonl ]] && args=(--resume $sid $args)
   $tmux -L $TS kill-server 2>/dev/null

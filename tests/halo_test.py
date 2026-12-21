@@ -1894,11 +1894,25 @@ def maillist_checks(m, results):
     def unread_tint():
         # Option „Ungelesene Mails hinterlegen“ (Standard aus): zarte Akzentfläche hinter ungelesenen Karten,
         # gelesene bleiben ohne, Auswahl bleibt Akzent bzw. Grau
+        # Zeiger vorher aus der Liste auf den Mailbereich: Ließ eine frühere Prüfung ihn über der einzigen sichtbaren
+        # ungelesenen Karte („Halo Ungelesen“; „Re: Halo Faden“ liegt im Faden), fand die Suche ohne Karte unter dem
+        # Zeiger keine (Linux 4/4: hover 1, unread None; Läufe 50562182713, 50564261260). Sauberer Ausgangszustand,
+        # keine Lockerung; ein Sprung ohne Dauer, damit der Weg nicht durch den Auslösestreifen links führt
+        ziel = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); await ruhig(600);
+          const mp = ad.getElementById("messagePane")?.getBoundingClientRect(), b = tm.currentTabInfo.chromeBrowser.getBoundingClientRect();
+          return mp?.width && mp.height ? [Math.round(b.left + mp.left + mp.width / 2), Math.round(b.top + mp.top + mp.height / 2)] : null;""")
+        if ziel:
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"},
+                  "actions": [{"type": "pointerMove", "x": ziel[0], "y": ziel[1], "origin": "viewport", "duration": 0}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
         res = m.js(MAILLIST_JS + r"""
           await showFolder(); await asCards(); await ruhig(600);
-          const unread = () => cards().find(c => !props(c).includes("dummy") && props(c).includes("unread") && !c.classList.contains("selected") && !c.matches(":hover"));
+          // (nur Karten oben im Faden: eine aufgeklappte Antwort im Faden hat ihre eigene graue Fläche, die nicht die Tönung ist)
+          const top = c => !props(c).includes("dummy") && !props(c).includes("thread-children");
+          const unread = () => cards().find(c => top(c) && props(c).includes("unread") && !c.classList.contains("selected") && !c.matches(":hover"));
           // ohne Karte unter dem Mauszeiger (beide Suchen): unter Linux (xvfb) steht er über der Liste, deren Hover-Fläche ist nicht die Tönung
-          const read = () => cards().find(c => !props(c).includes("dummy") && !props(c).includes("unread") && !c.classList.contains("selected") && !c.matches(":hover"));
+          const read = () => cards().find(c => top(c) && !props(c).includes("unread") && !c.classList.contains("selected") && !c.matches(":hover"));
           const bg = r => r ? cs(r.querySelector(".card-container")).backgroundColor : null;
           let selHdr = null;
           const out = { off: { unread: bg(unread()), read: bg(read()) }, hover: cards().filter(c => c.matches(":hover")).length };
@@ -10818,6 +10832,46 @@ def calendar_checks(m, results):
     check("Toolbar: Knöpfe ohne eigenes Symbol behalten Thunderbirds Bild (kein graues Quadrat), eigene Symbole bleiben", foreign_toolbar_icons, results)
 
     check("Kalender: Tag/Woche/Monat in der Toolbar-Zeile nimmt Klicks an (kein Ziehen des Fensters, ein Klick wechselt die Ansicht)", toggle_no_drag, results)
+
+    def view_toggle_centered():
+        # Ansichtskapsel mittig über dem Kalenderbereich: mit Seitenleiste rechts davon, ohne oder mit schwebender
+        # Seitenleiste im ganzen Fenster (die ausgeblendete Leiste zählte vorher mit, Kapsel ca. 35 pt zu weit rechts),
+        # in zwei Fensterbreiten (Abnahme des Eintrags)
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        def to(x, y=420):
+            act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        MESS = r"""
+          const vt = d.getElementById("viewToggle"), r = vt.getBoundingClientRect(), k = d.getElementById("calendarDisplayBox")?.getBoundingClientRect();
+          return { kapsel: r.left + r.width / 2, bereich: k ? k.left + k.width / 2 : null, fenster: w.innerWidth / 2,
+                   schwebt: w.__mcSideFloatState?.() == "on" };"""
+        HIN = r"""const side = d.getElementById("calSidebar");
+          if (side.classList.contains("mc-side-hidden") != %s) { d.getElementById("spacesPinnedButton").click();
+            await bis(() => side.classList.contains("mc-side-hidden") == %s && !w.__mcSpacesAnimating, "Seitenleiste", 4000); }
+          await ruhig(900);"""
+        res = {}
+        try:
+            for breite in (1500, 1280):
+                m.js(CAL_CHECK_JS + f"await toWeek({breite}); await ruhig(800); return 1;")
+                res[f"ein {breite}"] = m.js(CAL_CHECK_JS + HIN % ("false", "false") + MESS)
+                res[f"aus {breite}"] = m.js(CAL_CHECK_JS + HIN % ("true", "true") + MESS)
+                to(400); to(1)
+                res[f"schwebend {breite}"] = m.js(CAL_CHECK_JS + r"""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {}
+                  await ruhig(500);""" + MESS)
+                to(900)
+                m.js(CAL_CHECK_JS + r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {} return 1;""")
+        finally:
+            m.js(CAL_CHECK_JS + HIN % ("false", "false") + "await toWeek(); await ruhig(600); return 1;")
+        bad = []
+        for lage, v in res.items():
+            soll = v.get("bereich") if lage.startswith("ein") else v.get("fenster")
+            if lage.startswith("schwebend") and not v.get("schwebt"):
+                bad.append(f"{lage}: Leiste schwebt nicht")
+            elif soll is None or abs(v["kapsel"] - soll) > 1.5:
+                bad.append(f"{lage}: Kapsel {v['kapsel']:.1f} gegen {soll}")
+        return not bad, "; ".join(bad) or f"{res}"
+    check("Kalender: Ansichtskapsel Tag/Woche/Monat steht mit Seitenleiste mittig über dem Kalender, ohne Seitenleiste mittig im Fenster", view_toggle_centered, results)
 
     def event_stripe():
         # Termine in Woche und Tag: frei stehender, runder Farbstrich wie in der Monatsansicht (früher ein Innenschatten,
@@ -23531,9 +23585,12 @@ def run_checks(m, version, profile, results):
           // Prüfung im selben Teil schon einen angelegt hat (die Teile der CI verschieben sich mit jeder neuen Prüfung)
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          // (eigener Name und am Ende wieder weg: als „Anna Beispiel“ ohne Telefon blieb er liegen, und „Kontakt bearbeiten
+          // in Systemschrift“ im selben Teil nahm ihn statt ihrer Anna mit Telefon – Linux 2/4 rot, tel ohne Eingabefeld)
+          let own = null;
           if (!book.childCards.length) {
             const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
-            c.displayName = "Anna Beispiel"; c.primaryEmail = "anna@example.invalid"; book.addCard(c);
+            c.displayName = "Halo Ohne-Auswahl"; c.primaryEmail = "ohne-auswahl@example.invalid"; own = book.addCard(c);
           }
           tm.openTab("addressBookTab", {});
           const tab = tm.currentTabInfo;
@@ -23560,7 +23617,9 @@ def run_checks(m, version, profile, results):
             out.today = w.TodayPane?.isVisible ? Math.round(d.getElementById("today-pane-panel").getBoundingClientRect().width) : 0;
           } finally {
             tm.closeTab(tab); await groesse(1500, 900, 800);
-            MailServices.ab.deleteAddressBook(empty.URI); await ruhig(300);
+            MailServices.ab.deleteAddressBook(empty.URI);
+            if (own) book.deleteCards([own]);
+            await ruhig(300);
           }
           return out;""")
         # (mit Today-Pane – seit sie auch im Adressbuch steht – entsprechend breiter)
@@ -31135,9 +31194,13 @@ Neu
             // ⌘O und der Knopf „In eigenem Fenster öffnen“
             await sel();
             tree.dispatchEvent(new w.KeyboardEvent("keydown", { key: "o", bubbles: true, cancelable: true, ...mod }));
-            d.getElementById("mcTaskOpenWindow").click(); await ruhig(300);
-            // (beide öffnen dasselbe Aufgabenfenster, 5c/5d)
-            const tw = [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+            d.getElementById("mcTaskOpenWindow").click();
+            // (beide öffnen dasselbe Aufgabenfenster, 5c/5d). openTaskWindow baut das Fenster erst nach dem Laden auf
+            // (mc-task-window, Titel); ruhig(300) wartete höchstens 300 ms, in Linux ESR/Beta war es dann noch leer
+            // (opened: []). Auf das fertige Fenster warten wie die übrigen Fenster-Prüfungen, keine Lockerung.
+            const taskWins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+            await bis(() => taskWins().some(x => x.document.title == "Halo Mehr-Aufgabe"), "Aufgabenfenster mit Titel", 6000).catch(() => {});
+            const tw = taskWins();
             out.opened = tw.map(x => x.document.title);
             for (const x of tw) x.close();
             // Nach dem Schließen des Aufgabenfensters wieder im aktiven Hauptfenster weiter (in Linux ESR 1/4 blieb danach in
@@ -37660,7 +37723,9 @@ Neu
             return { eq: e, pin: R(pin), bar: R(bar), tile: tile(), mb: R(tbm), row: R(d.getElementById("unifiedToolbarContainer")),
                      autohide: tbm.getAttribute("autohide"), inactive: tbm.getAttribute("inactive"), store: store(), farbe: getComputedStyle(btn).color,
                      radius: getComputedStyle(btn).borderTopLeftRadius, hit: !!hit && !!hit.closest?.("#button-appmenu"), pop: pop?.state || "closed",
-                     tip: btn.getAttribute("tooltiptext"), z: getComputedStyle(btn).zIndex }; };
+                     tip: btn.getAttribute("tooltiptext"), z: getComputedStyle(btn).zIndex,
+                     maske: (getComputedStyle(btn.querySelector(".toolbarbutton-icon")).maskImage || "").includes("14.5") ? "auf" : "ab",
+                     bg: getComputedStyle(btn).backgroundColor }; };
           const bild = async name => { if (!SHOT) return; const out = w.__haloEqBilder = w.__haloEqBilder || {};
             for (const [k, r] of [["ecke", new w.DOMRect(0, 0, 420, 220)], ["fenster", new w.DOMRect(0, 0, w.innerWidth, w.innerHeight)]]) {
               const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(r, 1, "white");
@@ -37776,13 +37841,17 @@ Neu
             bad.append("Klick blendet die Menüleiste nicht dauerhaft ein (oder öffnet ein Menü)")
         if v.get("eq") and a.get("eq") and abs(a["eq"]["cy"] - v["eq"]["cy"] - mbh) > 0.5:
             bad.append("≡ rückt nicht um die Höhe der Menüleiste")
-        if not (same_color(a.get("farbe", ""), st.get("accent", "")) and same_color(v.get("farbe", ""), st.get("text", ""))):
-            bad.append("≡ eingeschaltet nicht in der Systemfarbe bzw. ausgeschaltet nicht in Textfarbe")
-        if not ((n.get("mb") or {}).get("h", 0) == mbh and n.get("eq") == a.get("eq") and same_color(n.get("farbe", ""), st.get("accent", ""))):
+        if not (same_color(a.get("farbe", ""), st.get("text", "")) and same_color(v.get("farbe", ""), st.get("text", ""))):
+            bad.append("Menüknopf eingeschaltet oder ausgeschaltet nicht in Textfarbe (kein Blau)")
+        if not ((n.get("mb") or {}).get("h", 0) == mbh and n.get("eq") == a.get("eq") and same_color(n.get("farbe", ""), st.get("text", ""))):
             bad.append("Zustand nach Neustart (inactive ohne autohide): Menüleiste bzw. ≡ nicht wie eingeschaltet")
         if not (z.get("autohide") is not None and z.get("store") == "" and z.get("eq") == v.get("eq") and z.get("row") == v.get("row")
                 and z.get("tile") == v.get("tile") and z.get("pop") == "closed"):
             bad.append("zweiter Klick: nicht wie vorher")
+        if not (v.get("maske") == "ab" and a.get("maske") == "auf" and n.get("maske") == "auf" and z.get("maske") == "ab"):
+            bad.append(f"Menüknopf: Chevron nicht ⌄ aus und ^ an ({v.get('maske')}, {a.get('maske')}, {n.get('maske')}, {z.get('maske')})")
+        if v.get("bg") != a.get("bg"):
+            bad.append("Menüknopf: Kapsel eingeschaltet anders als ausgeschaltet")
         if z.get("tip") == a.get("tip"):
             bad.append("Hinweistext wechselt nicht")
         an_ = out.get("anim") or {}
@@ -39119,7 +39188,7 @@ Neu
         // neben der Kante und 9 px innen als Fläche, Zeile für Zeile über die ganze Kachelhöhe
         rand: (() => { const a = []; for (let yy = Math.ceil(tr.top); yy < Math.floor(tr.bottom); yy++) a.push([px(tr.right - 2, yy), px(tr.right - 9, yy), px(tr.right - 1, yy)]); return a; })(),
         randTop: Math.ceil(tr.top), randBottom: Math.floor(tr.bottom), randMitte: Math.floor(cy),
-        glow: bar.hasAttribute("mc-glow") };"""
+        glow: bar.hasAttribute("mc-glow"), aktiv: Services.focus.activeWindow == w && !d.documentElement.matches(":-moz-window-inactive") };"""
 
     # mit HALO_SHOTS: Ausschnitt der Leiste mit der aktiven Kachel (Faktor 2) für Vorher-/Nachher-Bilder des Designers
     tile_shot = r"""
@@ -39150,7 +39219,12 @@ Neu
         out = {}
         before = m.js("return tm.tabInfo.length;")
         try:
-            out["dark"] = m.js("""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+            # Hauptfenster aktiv: Thunderbird blendet die Kacheln in einem inaktiven Fenster auf 70 % ab (spacesToolbar.css,
+            # :-moz-window-inactive → --spaces-button-opacity: 0.7). Linux 4/4 maß nach einer Prüfung, die ein anderes Fenster
+            # aktiv ließ, alle Werte genau 0,7-fach (Fläche 0,392 statt 0,56; Läufe 50430247141, 50492623395, 50516876651).
+            # Sauberer Ausgangszustand, keine Lockerung; „aktiv“ steht in jeder Messung.
+            out["dark"] = m.js("""if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 3000).catch(() => {}); }
+              await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
               await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); }
               await ruhig(600); return w.matchMedia("(prefers-color-scheme: dark)").matches;""")
             to(900, 700)
@@ -39246,6 +39320,8 @@ Neu
             a["hof"] = [round(100 * math.dist(ab_(r[n]), ab_(r["bg"])), 2) for n in ("ringL", "ringT")]
             if any(v >= 1.5 for v in a["hof"]):
                 bad.append(f"{k}-Hof rundum")
+            if r.get("aktiv") is not True:
+                bad.append(f"{k}-Hauptfenster nicht aktiv")
             if k.startswith("float-") and r.get("float") is not True:
                 bad.append(f"{k}-nicht schwebend")
             # Fassung 29 (Maintainer 18.12.2026: „ja fassung 29 mit den beschlossenen änderungen für dunkel/hell an su-M

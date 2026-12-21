@@ -31175,9 +31175,13 @@ Neu
             // ⌘O und der Knopf „In eigenem Fenster öffnen“
             await sel();
             tree.dispatchEvent(new w.KeyboardEvent("keydown", { key: "o", bubbles: true, cancelable: true, ...mod }));
-            d.getElementById("mcTaskOpenWindow").click(); await ruhig(300);
-            // (beide öffnen dasselbe Aufgabenfenster, 5c/5d)
-            const tw = [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+            d.getElementById("mcTaskOpenWindow").click();
+            // (beide öffnen dasselbe Aufgabenfenster, 5c/5d). openTaskWindow baut das Fenster erst nach dem Laden auf
+            // (mc-task-window, Titel); ruhig(300) wartete höchstens 300 ms, in Linux ESR/Beta war es dann noch leer
+            // (opened: []). Auf das fertige Fenster warten wie die übrigen Fenster-Prüfungen, keine Lockerung.
+            const taskWins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+            await bis(() => taskWins().some(x => x.document.title == "Halo Mehr-Aufgabe"), "Aufgabenfenster mit Titel", 6000).catch(() => {});
+            const tw = taskWins();
             out.opened = tw.map(x => x.document.title);
             for (const x of tw) x.close();
             // Nach dem Schließen des Aufgabenfensters wieder im aktiven Hauptfenster weiter (in Linux ESR 1/4 blieb danach in

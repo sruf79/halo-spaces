@@ -210,6 +210,12 @@ function rowGone(row) {
   }
 }
 
+// Trennlinien aus Newslettern (Striche, Unicode-Linien, Rahmenzeichen) und Leerraum:
+// führend ganz, sonst nur Folgen ab drei Zeichen (ein einzelner Strich im Satz bleibt)
+const PREVIEW_RULE = "\\-_=*~\\u00b7\\u2010-\\u2015\\u2212\\u2022\\u2500-\\u257f\\u2580-\\u259f";
+const PREVIEW_LEAD_RE = new RegExp(`^[\\s${PREVIEW_RULE}]+`);
+const PREVIEW_RUN_RE = new RegExp(`[${PREVIEW_RULE}]{3,}`, "g");
+
 function cleanPreview(text) {
   return stripHtml(text || "")
     .replace(/[\u034f\u00ad\u200b-\u200f\u2060\ufeff]/g, "")
@@ -219,7 +225,9 @@ function cleanPreview(text) {
     .replace(/<https?:[^>]*>/g, "")
     .replace(/https?:\/\/\S+/g, "")
     .replace(/\[(?:image|cid):[^\]]*\]/gi, "")
+    .replace(PREVIEW_RUN_RE, " ")
     .replace(/\s+/g, " ")
+    .replace(PREVIEW_LEAD_RE, "")
     .trim()
     .slice(0, 300);
 }

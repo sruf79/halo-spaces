@@ -1875,6 +1875,31 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Betreff der Karte bündig mit Absender und Vorschau (auch gruppiert), Abstand zu Thread-Knopf und Symbolen", card_alignment, results)
 
+    def card_preview_rules():
+        # Newsletter-Vorschau mit Trennlinien, Unicode-Strichen und Leerzeichen am Anfang (Board „Vorschauzeile zeigt Linie“):
+        # die Vorschau beginnt mit dem ersten Wort, ein Strich im Satz bleibt
+        res = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); await ruhig(600);
+          const r = await until(() => cards().find(c => !props(c).includes("dummy") && subjectOf(c).includes("Halo Ungelesen")), 6000);
+          const hdr = list.msgDatabase.getMsgHdrForMessageID("halo-ml-5@example.invalid");
+          const alt = hdr.getStringProperty("preview");
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const sb = ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global;
+          const out = {};
+          try {
+            for (const [k, t] of [["linie", "\u2500\u2500\u2500\u2500\u2500\u2500 \u00a0\u00a0 \u200b ======  Celebrate the season - with us"],
+                                  ["nur", "\u2501\u2501\u2501 --- ___ \u00a0 ***"]]) {
+              hdr.setStringProperty("preview", t);
+              r.querySelector(".mc-preview").textContent = "";
+              Cu.evalInSandbox("enhancer.refreshPreviewsNow()", sb);
+              out[k] = r.querySelector(".mc-preview").textContent;
+            }
+          } finally { hdr.setStringProperty("preview", alt); r.querySelector(".mc-preview").textContent = ""; Cu.evalInSandbox("enhancer.refreshPreviewsNow()", sb); }
+          return out;""".replace("__ADDON__", ADDON_ID))
+        ok = res.get("linie") == "Celebrate the season - with us" and res.get("nur") == ""
+        return ok, f"{res}"
+    check("Mailliste: Vorschau der Karte beginnt mit dem ersten Wort (Trennlinien, Unicode-Striche und Leerzeichen am Anfang herausgefiltert)", card_preview_rules, results)
+
     def card_right_gap():
         # Rückmeldung 21.10.2026: Auswahl endete direkt hinter der Uhrzeit – rechts derselbe Abstand wie links
         res = m.js(MAILLIST_JS + r"""

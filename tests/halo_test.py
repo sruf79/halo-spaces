@@ -28301,6 +28301,15 @@ Neu
             return { w: k.getAttribute("stroke-width"), sym: Math.abs(n[0] + n[n.length - 2] - 64) < 0.05 && n[1] == n[n.length - 1], unten: n[1] > 50 };
           });
           const skal = /scale\(\.92\)/.test(txt);
+          // kein Schein zwischen Bogen und Teil (Abnahme designer 21.12.2026): im Bogen nur Striche, keine Flächen;
+          // Lücke Bogen–Teil (Kernkante bis Außenradius des Teils) so groß wie die mittlere Lücke zwischen den Ringteilen
+          const schein = [...doc.querySelectorAll("g.bogen path")].filter(p => (p.getAttribute("fill") || "none") != "none").length;
+          const zahlen = el => el.getAttribute("d").match(/-?[\d.]+/g).map(Number);
+          const rp = [...doc.querySelectorAll("g.ring > path")].map(zahlen);
+          const ab = (a, b, i, j) => Math.hypot(a[i] - b[j], a[i + 1] - b[j + 1]);
+          // blaues Teil: Außenbogen endet bei [7,8], Innenbogen beginnt bei [9,10]; grünes Teil: Außenbogen beginnt bei [0,1], Innenbogen endet bei [16,17]
+          const ringLuecke = (ab(rp[0], rp[1], 7, 0) + ab(rp[0], rp[1], 9, 16)) / 2, aussen = rp[0][2];
+          const luecken = [...doc.querySelectorAll("g.bogen .kern")].map(k => Math.round((zahlen(k)[2] - k.getAttribute("stroke-width") / 2 - aussen - ringLuecke) * 100) / 100);
           const img = new lw.Image(); img.src = "resource://mailcards/about/icon.svg"; await img.decode();
           const farben = { blau: [10, 132, 255], gruen: [48, 184, 80], orange: [255, 138, 0], pink: [255, 45, 120], lila: [175, 82, 222] };
           const px = {};
@@ -28317,16 +28326,17 @@ Neu
             px[s] = { mid, gaps: [0, 72, 144, 216, 288].map(a => [dist(polar(a, 14.72), mid), dist(polar(a - 20, 14.72), mid), dist(polar(a + 20, 14.72), mid)].map(Math.round)),
                       teile: [180, 252, 324, 36, 108].map(a => naechste(polar(a, 14.72))), bogen, bogenAbstand: Math.round(dist(bogen, mid)) };
           }
-          return { teile, schatten, lichthof, blur: blurNutzer.length, kern, skal, dark: /prefers-color-scheme:dark/.test(txt) && txt.includes("#232325"), px };""")
+          return { teile, schatten, lichthof, blur: blurNutzer.length, kern, skal, schein, luecken, dark: /prefers-color-scheme:dark/.test(txt) && txt.includes("#232325"), px };""")
         reihe = ["blau", "gruen", "orange", "pink", "lila"]
         ok = (bool(res) and res["teile"] == ["#0A84FF", "#30B850", "#FF8A00", "#FF2D78", "#AF52DE"] and res["schatten"]
-              and res["lichthof"] == 0 and res["blur"] >= 1 and res["skal"] and res["dark"]
+              and res["lichthof"] == 0 and res["blur"] >= 1 and res["skal"] and res["dark"] and res["schein"] == 0
+              and len(res["luecken"]) == 2 and all(abs(x) <= 0.3 for x in res["luecken"])
               and sorted(k["w"] for k in res["kern"]) == ["1.8", "2.2"] and all(k["sym"] and k["unten"] for k in res["kern"])
               and all(max(q["mid"]) - min(q["mid"]) < 20 and q["teile"] == reihe
                       and q["bogen"][2] - q["bogen"][0] > 60 and q["bogenAbstand"] > 40 for q in res["px"].values())
               and all(gp < min(l, r) for gp, l, r in res["px"]["24"]["gaps"]))
         return ok, f"{res}"
-    check("Logo: Ring aus fünf getrennten Teilen in den Space-Farben, Blau unten mit Neonbogen, ohne Lichthof, Mitte in 16 und 24 px leer", logo_ring, results)
+    check("Logo: Ring aus fünf getrennten Teilen in den Space-Farben, Blau unten mit Neonbogen ohne Schein, ohne Lichthof, Mitte in 16 und 24 px leer", logo_ring, results)
 
     def info_install_now():
         # Info-Fenster: „Install version …“ setzt das zurückgestellte Update gleich fort (Thunderbird hält es sonst bis

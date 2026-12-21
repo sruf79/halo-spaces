@@ -755,10 +755,16 @@ function run(argv) {
   const out = [];
   store.enumerateContactsWithFetchRequestErrorUsingBlock(req, null, function (c, stop) {
     if (!c.imageDataAvailable) return;
-    const data = c.thumbnailImageData;
-    if (!data || Number(data.length) == 0) return;
+    // Kontakte ohne Vorschaubild (z. B. Google/CardDAV) liefern ein nil-Objekt, das "!data" passiert:
+    // jeder Fehler an einem Kontakt überspringt nur diesen, nie die ganze Aufzählung (GitHub #89)
     const file = ObjC.unwrap(c.identifier).replace(/[^A-Za-z0-9]/g, "_") + ".img";
-    data.writeToFileAtomically(dir + "/" + file, true);
+    try {
+      const data = c.thumbnailImageData;
+      if (!data || Number(data.length) == 0) return;
+      if (!data.writeToFileAtomically(dir + "/" + file, true)) return;
+    } catch (e) {
+      return;
+    }
     const emails = [];
     for (let i = 0; i < Number(c.emailAddresses.count); i++) {
       emails.push(String(ObjC.unwrap(c.emailAddresses.objectAtIndex(i).value)).toLowerCase());

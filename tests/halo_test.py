@@ -17103,6 +17103,12 @@ def server_checks(m, results):
               const shown = sel => [...tree.querySelectorAll(sel)].find(c => c.getBoundingClientRect().height);
               if (!shown("li.selected > .container")) { (await until(() => shown('li[is="folder-tree-row"]:not([data-server-type]) > .container'), 6000))?.click(); await ruhig(500); }
               const fsel = await until(() => shown("li.selected > .container"), 4000);
+              // Ordnerliste ganz oben: im vollen Lauf legen frühere Prüfungen viele Ordner an, die gewählte Zeile („Inbox“)
+              // steht dann weiter unten und die Liste ist dorthin gerollt („Favourites“ lag 1917 px über der Kante; Läufe
+              // 50706338085, 50706345902) – gemessen wird die erste Zeile im Ruhezustand oben, wie in den anderen Spaces
+              for (let e = head; e && e != ad.documentElement; e = e.parentElement) if (e.scrollTop) e.scrollTop = 0;
+              await bis(() => { for (let e = head; e && e != ad.documentElement; e = e.parentElement) if (e.scrollTop) return false; return true; }, "Ordnerliste oben", 3000);
+              await ruhig(300);
               out.mail = { mitte: mid(head, fpT), text: txtMid(head?.querySelector(".mode-name"), fpT), want: want(ad, "color-mix(in srgb, var(--mt-selection) 22%, transparent)"),
                            wantOff: want(ad, "var(--mt-selected-unfocused)"), wantText: want(ad, "var(--mt-text)"), row: fsel?.querySelector(".name")?.textContent,
                            ...(fsel ? await both(ad, tree, fsel) : {}) };

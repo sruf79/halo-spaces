@@ -1894,11 +1894,25 @@ def maillist_checks(m, results):
     def unread_tint():
         # Option „Ungelesene Mails hinterlegen“ (Standard aus): zarte Akzentfläche hinter ungelesenen Karten,
         # gelesene bleiben ohne, Auswahl bleibt Akzent bzw. Grau
+        # Zeiger vorher aus der Liste auf den Mailbereich: Ließ eine frühere Prüfung ihn über der einzigen sichtbaren
+        # ungelesenen Karte („Halo Ungelesen“; „Re: Halo Faden“ liegt im Faden), fand die Suche ohne Karte unter dem
+        # Zeiger keine (Linux 4/4: hover 1, unread None; Läufe 50562182713, 50564261260). Sauberer Ausgangszustand,
+        # keine Lockerung; ein Sprung ohne Dauer, damit der Weg nicht durch den Auslösestreifen links führt
+        ziel = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); await ruhig(600);
+          const mp = ad.getElementById("messagePane")?.getBoundingClientRect(), b = tm.currentTabInfo.chromeBrowser.getBoundingClientRect();
+          return mp?.width && mp.height ? [Math.round(b.left + mp.left + mp.width / 2), Math.round(b.top + mp.top + mp.height / 2)] : null;""")
+        if ziel:
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"},
+                  "actions": [{"type": "pointerMove", "x": ziel[0], "y": ziel[1], "origin": "viewport", "duration": 0}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
         res = m.js(MAILLIST_JS + r"""
           await showFolder(); await asCards(); await ruhig(600);
-          const unread = () => cards().find(c => !props(c).includes("dummy") && props(c).includes("unread") && !c.classList.contains("selected") && !c.matches(":hover"));
+          // (nur Karten oben im Faden: eine aufgeklappte Antwort im Faden hat ihre eigene graue Fläche, die nicht die Tönung ist)
+          const top = c => !props(c).includes("dummy") && !props(c).includes("thread-children");
+          const unread = () => cards().find(c => top(c) && props(c).includes("unread") && !c.classList.contains("selected") && !c.matches(":hover"));
           // ohne Karte unter dem Mauszeiger (beide Suchen): unter Linux (xvfb) steht er über der Liste, deren Hover-Fläche ist nicht die Tönung
-          const read = () => cards().find(c => !props(c).includes("dummy") && !props(c).includes("unread") && !c.classList.contains("selected") && !c.matches(":hover"));
+          const read = () => cards().find(c => top(c) && !props(c).includes("unread") && !c.classList.contains("selected") && !c.matches(":hover"));
           const bg = r => r ? cs(r.querySelector(".card-container")).backgroundColor : null;
           let selHdr = null;
           const out = { off: { unread: bg(unread()), read: bg(read()) }, hover: cards().filter(c => c.matches(":hover")).length };

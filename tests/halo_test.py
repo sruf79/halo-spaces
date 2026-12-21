@@ -23571,9 +23571,12 @@ def run_checks(m, version, profile, results):
           // Prüfung im selben Teil schon einen angelegt hat (die Teile der CI verschieben sich mit jeder neuen Prüfung)
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          // (eigener Name und am Ende wieder weg: als „Anna Beispiel“ ohne Telefon blieb er liegen, und „Kontakt bearbeiten
+          // in Systemschrift“ im selben Teil nahm ihn statt ihrer Anna mit Telefon – Linux 2/4 rot, tel ohne Eingabefeld)
+          let own = null;
           if (!book.childCards.length) {
             const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
-            c.displayName = "Anna Beispiel"; c.primaryEmail = "anna@example.invalid"; book.addCard(c);
+            c.displayName = "Halo Ohne-Auswahl"; c.primaryEmail = "ohne-auswahl@example.invalid"; own = book.addCard(c);
           }
           tm.openTab("addressBookTab", {});
           const tab = tm.currentTabInfo;
@@ -23600,7 +23603,9 @@ def run_checks(m, version, profile, results):
             out.today = w.TodayPane?.isVisible ? Math.round(d.getElementById("today-pane-panel").getBoundingClientRect().width) : 0;
           } finally {
             tm.closeTab(tab); await groesse(1500, 900, 800);
-            MailServices.ab.deleteAddressBook(empty.URI); await ruhig(300);
+            MailServices.ab.deleteAddressBook(empty.URI);
+            if (own) book.deleteCards([own]);
+            await ruhig(300);
           }
           return out;""")
         # (mit Today-Pane – seit sie auch im Adressbuch steht – entsprechend breiter)

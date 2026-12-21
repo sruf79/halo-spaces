@@ -11115,7 +11115,8 @@ class CardEnhancer {
       const content = d.getElementById("unifiedToolbarContent");
       // Bezug: erster Abstandhalter (davor liegen ausgeblendete Knöpfe anderer Bereiche)
       const start = rectOf(leadSpacer(content) || content)?.left ?? rowLeft;
-      let edge = shift + (r.width ? r.right : 0) + 12;
+      const areaLeft = shift + (r.width ? r.right : 0);
+      let edge = areaLeft + 12;
       // erste Knöpfe in jedem Bereich an derselben Stelle wie in der Mail
       // (Kalender und Aufgaben: „+“ wie in Apple Kalender gleich rechts der
       // Seitenleiste)
@@ -11369,6 +11370,11 @@ class CardEnhancer {
         setVar(d.getElementById("today-minimonth"), "--mc-mm-w", `${calMm.offsetWidth}px`);
       }
       rowVar("--mc-tab-left", `${Math.round(edge)}px`);
+      // Kalender: linke Kante der Kalenderfläche (rechte Kante der Seitenleiste, ausgeblendet 0) für die mittige
+      // Ansichtskapsel – anders als --mc-tab-left nie an den Seitenleisten-Knopf gebunden, gleitet daher beim
+      // Ein-/Ausblenden stetig bis zur Fenstermitte (vorher sprang die Kapsel am Ende bzw. Anfang um die halbe
+      // Breite der Leiste)
+      setVar(d.getElementById("viewToggle"), "--mc-cal-area-left", `${Math.max(0, Math.round(areaLeft))}px`);
       // linke Kante des Suchfelds: der Hinweis „schreibgeschützter Kalender“
       // in der Toolbar-Zeile endet davor
       const sb = rectOf(d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]:not([hidden])'));

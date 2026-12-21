@@ -10819,6 +10819,46 @@ def calendar_checks(m, results):
 
     check("Kalender: Tag/Woche/Monat in der Toolbar-Zeile nimmt Klicks an (kein Ziehen des Fensters, ein Klick wechselt die Ansicht)", toggle_no_drag, results)
 
+    def view_toggle_centered():
+        # Ansichtskapsel mittig über dem Kalenderbereich: mit Seitenleiste rechts davon, ohne oder mit schwebender
+        # Seitenleiste im ganzen Fenster (die ausgeblendete Leiste zählte vorher mit, Kapsel ca. 35 pt zu weit rechts),
+        # in zwei Fensterbreiten (Abnahme des Eintrags)
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        def to(x, y=420):
+            act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}])
+        MESS = r"""
+          const vt = d.getElementById("viewToggle"), r = vt.getBoundingClientRect(), k = d.getElementById("calendarDisplayBox")?.getBoundingClientRect();
+          return { kapsel: r.left + r.width / 2, bereich: k ? k.left + k.width / 2 : null, fenster: w.innerWidth / 2,
+                   schwebt: w.__mcSideFloatState?.() == "on" };"""
+        HIN = r"""const side = d.getElementById("calSidebar");
+          if (side.classList.contains("mc-side-hidden") != %s) { d.getElementById("spacesPinnedButton").click();
+            await bis(() => side.classList.contains("mc-side-hidden") == %s && !w.__mcSpacesAnimating, "Seitenleiste", 4000); }
+          await ruhig(900);"""
+        res = {}
+        try:
+            for breite in (1500, 1280):
+                m.js(CAL_CHECK_JS + f"await toWeek({breite}); await ruhig(800); return 1;")
+                res[f"ein {breite}"] = m.js(CAL_CHECK_JS + HIN % ("false", "false") + MESS)
+                res[f"aus {breite}"] = m.js(CAL_CHECK_JS + HIN % ("true", "true") + MESS)
+                to(400); to(1)
+                res[f"schwebend {breite}"] = m.js(CAL_CHECK_JS + r"""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {}
+                  await ruhig(500);""" + MESS)
+                to(900)
+                m.js(CAL_CHECK_JS + r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {} return 1;""")
+        finally:
+            m.js(CAL_CHECK_JS + HIN % ("false", "false") + "await toWeek(); await ruhig(600); return 1;")
+        bad = []
+        for lage, v in res.items():
+            soll = v.get("bereich") if lage.startswith("ein") else v.get("fenster")
+            if lage.startswith("schwebend") and not v.get("schwebt"):
+                bad.append(f"{lage}: Leiste schwebt nicht")
+            elif soll is None or abs(v["kapsel"] - soll) > 1.5:
+                bad.append(f"{lage}: Kapsel {v['kapsel']:.1f} gegen {soll}")
+        return not bad, "; ".join(bad) or f"{res}"
+    check("Kalender: Ansichtskapsel Tag/Woche/Monat steht mit Seitenleiste mittig über dem Kalender, ohne Seitenleiste mittig im Fenster", view_toggle_centered, results)
+
     def event_stripe():
         # Termine in Woche und Tag: frei stehender, runder Farbstrich wie in der Monatsansicht (früher ein Innenschatten,
         # der der Ecke folgte und wie eine Klammer „[“ aussah); ausgewählt weiß

@@ -244,7 +244,8 @@ main_ci() {   # → „gruen“, „rot <Lauf>“, „laeuft“ oder „unbekann
         print -r -- "$id $st $j"; break
       done)
   case $w in
-    "") if [[ -n $TROCKEN ]]; then wuerde "Windows-Lauf für main ${sha[1,7]} starten (gh workflow run test.yml -f ziel=windows --ref main)"
+    "") if zsh $T/ci-lauf-offen.sh $sha; then log "main ${sha[1,7]}: Testlauf läuft oder wartet schon (oder gh unklar) – kein neuer Windows-Lauf"
+        elif [[ -n $TROCKEN ]]; then wuerde "Windows-Lauf für main ${sha[1,7]} starten (gh workflow run test.yml -f ziel=windows --ref main)"
         else gh workflow run test.yml -R $R -f ziel=windows --ref main >>$LOG 2>&1 && log "main ${sha[1,7]}: Push-Lauf grün, kein Windows-Lauf – gestartet"; fi
         print laeuft ;;
     *" completed success") print gruen ;;
@@ -444,8 +445,9 @@ rot_ruecknahme() {   # <Lauf> – Verursacher über tests/rot-nebenzweig.sh hera
   git -C $REPO fetch -q origin 2>/dev/null; git -C $REPO merge -q --ff-only origin/main >>$LOG 2>&1
   z=$(zsh $T/rot-nebenzweig.sh --lauf $1 $REPO 2>&1); log "Rücknahme (rot-nebenzweig.sh): ${z//$'\n'/ | }"
   if [[ $z == *NEBENZWEIG* ]] && git -C $REPO push -q origin main >>$LOG 2>&1; then
-    log "Rücknahme gepusht ($(git -C $REPO rev-parse --short HEAD)); Windows-Lauf gestartet"
-    gh workflow run test.yml -R $R -f ziel=windows --ref main >>$LOG 2>&1
+    if zsh $T/ci-lauf-offen.sh $(git -C $REPO rev-parse HEAD); then log "Rücknahme gepusht ($(git -C $REPO rev-parse --short HEAD)); Testlauf läuft oder wartet schon, kein Windows-Lauf"
+    else log "Rücknahme gepusht ($(git -C $REPO rev-parse --short HEAD)); Windows-Lauf gestartet"
+      gh workflow run test.yml -R $R -f ziel=windows --ref main >>$LOG 2>&1; fi
   else
     HALO_NEON_SITZUNG=director an_neon "INFO [lauf] main rot (Lauf $1), Rücknahme nicht möglich: ${${z//$'\n'/ }[1,300]}. Die Schleife baut weiter; Ursache belegen, dann tests/rot-nebenzweig.sh --commit <Hash>." lauf >/dev/null 2>&1
   fi

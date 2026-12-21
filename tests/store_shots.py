@@ -316,6 +316,7 @@ def store_main(args):
 _TEL = '\n           "TEL;TYPE=cell:+1 555 01" + String(10 + people.findIndex(p => p[0] == first)), `PHOTO:${face(look)}`]);'
 assert _TEL in DATA_CONTACTS_JS, "Kontaktteil geändert: Telefonzeile nicht gefunden"
 WIN_W, WIN_H = 1500, 940  # Fenster in pt, Aufnahme in der Auflösung des Bildschirms (Testrechner 1x)
+COMPOSE_W, COMPOSE_H = 900, 620  # Verfassen-Fenster in eigener Größe (Vorgabe des Designers 21.12.2026)
 README_OUT = "/tmp/halo-readme-bilder"
 
 # Uhr des Testprofils auf Freitag, 20.11.2026, 09:41 (Ortszeit) stellen, ohne die Systemuhr zu ändern: in jedem
@@ -478,6 +479,9 @@ const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailSer
 const personalAccount = () => w.__readmePersonal || MailServices.accounts.accounts.find(a => a.incomingServer?.prettyName == "Personal");
 const personalInbox = () => personalAccount().incomingServer.rootFolder.getChildNamed("Inbox");
 const todayPane = async open => { if (w.TodayPane.isVisible != open) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1200); } };
+// Suchfeld der Mail (es gibt je Bereich eines; nur das sichtbare nimmt die Suche an)
+const searchInput = () => { const bar = [...d.querySelectorAll("#unifiedToolbarContent global-search-bar")].find(b => b.getBoundingClientRect().width > 0);
+  return bar && { bar, input: bar.shadowRoot?.querySelector("input") || bar.querySelector("input") }; };
 const box = (el, off = { x: 0, y: 0 }) => { const r = el.getBoundingClientRect(); return { x: r.left + off.x, y: r.top + off.y, w: r.width, h: r.height }; };
 const mailScene = async () => { const a3 = await toMail();
   try { a3.paneLayout.folderPaneVisible = true; } catch {}
@@ -496,13 +500,33 @@ SCENES = {
     "today-pane": ("today-pane.png", "crop", r"""
       await mailScene(); return box(d.getElementById("today-pane-panel"));"""),
     # Suche oben rechts: Treffer in der Kartenliste mit Kopf „Searching … results“
+    # Suchbegriff im Feld, Kopf „Searching“ mit Ort und Anzahl, Wort in den Karten markiert, erster Treffer geöffnet
     "search": ("search.png", "window", r"""
-      const a3 = await toMail(); await todayPane(true);
-      const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
-      const input = bar.shadowRoot?.querySelector("input") || bar.querySelector("input");
-      if (input) { input.value = "week"; }
-      bar.dispatchEvent(new w.CustomEvent("search", { detail: "week", bubbles: true, composed: true })); await ruhig(3500);
-      a3.threadTree.selectedIndex = 0; await ruhig(2500);"""),
+      // (der Suchordner liegt in „Lokale Ordner“: solange sie ausgeblendet sind, öffnet die Mail ihn nicht – für die Suche
+      // kurz einblenden, danach wieder aus, solange der Suchordner offen bleibt)
+      const a3 = await mailScene();
+      MailServices.accounts.localFoldersServer.hidden = false; await ruhig(800);
+      w.__shotKeepSearch = true;
+      // danach Suche beenden wie von Hand (Feld leeren, Fokus weg): sonst blieb das Feld offen samt Fokusring in den
+      // folgenden Bildern (li[mc-search-open] schließt erst bei leerem Feld)
+      w.__shotAfter = async () => { w.__shotKeepSearch = false;
+        const s2 = searchInput();
+        if (s2?.input) { s2.input.value = ""; s2.input.dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true }));
+          s2.bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); s2.input.blur(); }
+        await ruhig(800);
+        d.querySelector("#unifiedToolbarContent > li[mc-search-open]")?.removeAttribute("mc-search-open");
+        MailServices.accounts.localFoldersServer.hidden = true; await ruhig(800); };
+      const s = searchInput(); if (!s?.input) throw new Error("Suchfeld fehlt");
+      s.input.focus(); s.input.value = "week";
+      s.input.dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true, data: "k", inputType: "insertText" }));
+      s.bar.dispatchEvent(new w.CustomEvent("search", { detail: "week", bubbles: true, composed: true }));
+      const kopf = () => d.querySelector("#mcListHeader .mc-lh-count")?.textContent || "";
+      await bis(() => /[1-9]\d* results?/.test(kopf()) && tm.currentAbout3Pane.gDBView?.rowCount > 0, "Trefferliste", 15000);
+      await ruhig(1500);
+      const b3 = tm.currentAbout3Pane, suchordner = b3.gFolder?.URI;
+      MailServices.accounts.localFoldersServer.hidden = true; await ruhig(1200);
+      if (b3.gFolder?.URI != suchordner) { MailServices.accounts.localFoldersServer.hidden = false; await ruhig(800); b3.displayFolder(suchordner); await ruhig(1500); }
+      b3.threadTree.selectedIndex = 0; await ruhig(2500); b3.threadTree.focus(); await ruhig(800);"""),
     # Ausweich (--search-menu): offenes Vorschlagsmenü der Suche
     "search-menu": ("search.png", "window", r"""
       await mailScene();
@@ -548,8 +572,8 @@ SCENES = {
         if (ok) break; await wait(100); }
       const a3 = await toMail();
       // Suchfeld leeren (die Szene search davor ließ „week“ und den Löschknopf stehen)
-      try { const bar = d.querySelector("#unifiedToolbarContent global-search-bar"); bar?.reset?.();
-        const input = bar?.shadowRoot?.querySelector("input") || bar?.querySelector("input"); if (input?.value) { input.value = ""; input.dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true })); } input?.blur(); } catch {}
+      try { const s = searchInput(); if (s?.input?.value) { s.input.value = ""; s.input.dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true }));
+        s.bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(1200); } s?.input?.blur(); } catch {}
       try { a3.paneLayout.folderPaneVisible = true; } catch {}
       a3.displayFolder(inbox.URI); await bis(() => a3.gDBView?.rowCount > 0, "Mails im Posteingang");
       await todayPane(true);
@@ -644,7 +668,7 @@ SCENES = {
       const cw = await bis(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !before.has(x) && x.document.readyState == "complete" && x.gMsgCompose), "Verfassen-Fenster", 15000);
       w.__shotAfter = async () => { if (!cw.closed) { cw.gContentChanged = false; if (cw.gMsgCompose) cw.gMsgCompose.bodyModified = false; cw.close(); await bis(() => cw.closed, "Verfassen zu", 5000); }
         await ruhig(600); };
-      cw.moveTo(40, 60); cw.resizeTo(@WIN_W@, @WIN_H@); await stabil(() => [cw.outerWidth, cw.outerHeight]);
+      cw.moveTo(40, 60); cw.resizeTo(@COMPOSE_W@, @COMPOSE_H@); await stabil(() => [cw.outerWidth, cw.outerHeight]);
       const cd = cw.document;
       const side = cd.getElementById("contactsSidebar");
       if (side && side.getBoundingClientRect().width > 0) { cw.toggleContactsSidebar(); await ruhig(600); }
@@ -674,6 +698,147 @@ const c = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width =
 c.getContext("2d").drawImage(bmp, 0, 0);
 return c.toDataURL("image/png");
 """
+
+
+# Vor jeder Aufnahme: Zielfenster aktiv (sonst graue Ampel, Thunderbird blendet inaktive Fenster ab), Statuszeile leer
+# („Done“, „Loading Message…“). Today Pane: der Glasrand oben gilt, sobald die Liste gescrollt ist – heute steht als
+# erste Zeile ganz oben (darüber liegen die früheren Termine des Monats), der Rand verdeckt sie also halb. Fehler der App,
+# nicht des Skripts (Messung 21.12.2026: erste Zeile von heute bei 0 px, data-mc-scrolled gesetzt); bis zur Korrektur
+# nimmt das Skript den Rand vor der Aufnahme weg, damit der laufende Termin ganz zu sehen ist
+BEFORE_SHOT_JS = r"""
+const tw = (@WHICH@) || w;
+tw.focus(); await bis(() => tw.document.hasFocus(), "Fenster aktiv", 3000).catch(() => {});
+// Suchfeld in Ruhe (kein Fokusring), außer die Szene zeigt die Suche (w.__shotKeepSearch)
+// (Thunderbird gibt dem Fenster den Fokus erst kurz nach dem Aktivieren zurück, oft an das Suchfeld: mehrmals prüfen)
+if (tw == w && !w.__shotKeepSearch) {
+  for (let i = 0; i < 8; i++) {
+    const bar = [...d.querySelectorAll("#unifiedToolbarContent global-search-bar")].find(b => b.getBoundingClientRect().width > 0);
+    const inp = bar && (bar.shadowRoot?.querySelector("input") || bar.querySelector("input"));
+    // (das Feld im Schatten-DOM: :focus des Eingabefelds selbst prüfen, :focus-within am Feld meldete es nicht)
+    if (bar && (inp?.matches(":focus") || bar.matches(":focus-within") || d.activeElement == bar || bar.shadowRoot?.activeElement)) {
+      // (nach der Suche zeigte das Feld :focus, obwohl der Fokus längst in der Liste lag (Services.focus ohne Element):
+      // einmal richtig hinein und wieder heraus setzt den Zustand zurück)
+      inp?.focus(); inp?.blur(); Services.focus.clearFocus(w);
+      if (tm.currentTabInfo?.mode?.name == "mail3PaneTab") tm.currentAbout3Pane?.threadTree.focus();
+    }
+    await ruhig(250);
+  }
+  const bar = [...d.querySelectorAll("#unifiedToolbarContent global-search-bar")].find(b => b.getBoundingClientRect().width > 0);
+  if ((bar?.shadowRoot?.querySelector("input") || bar?.querySelector("input"))?.matches(":focus")) console.warn("README-Bild: Suchfeld hat noch den Fokus");
+}
+const st = d.getElementById("statusText"); if (st) { if ("value" in st) st.value = ""; st.textContent = ""; }
+d.getElementById("agenda")?.removeAttribute("data-mc-scrolled");
+await ruhig(600); return 1;
+"""
+# Hintergrund hinter dem Schnellfenster (es ist kein eigenes Fenster für screencapture): Fläche über dem Hauptfenster
+BACKDROP_JS = r"""
+let b = d.getElementById("haloShotBackdrop");
+if (!b) { b = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); b.id = "haloShotBackdrop"; d.documentElement.appendChild(b); }
+b.setAttribute("style", "position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; background: @COLOR@;");
+await ruhig(500); return 1;
+"""
+
+
+def activate(m):
+    """Thunderbird nach vorn holen (NSRunningApplication der Test-PID, ohne System Events)."""
+    pid = m.js("return Services.appinfo.processID;")
+    subprocess.run(["osascript", "-l", "JavaScript", "-e",
+                    f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({int(pid)}).activateWithOptions(3)'],
+                   capture_output=True, timeout=20)
+
+
+def png_read(path):
+    """PNG (8 Bit, RGB oder RGBA, ohne Zeilensprung) → Breite, Höhe, RGBA-Bytes. Nur Standardbibliothek."""
+    import struct
+    import zlib
+    with open(path, "rb") as f:
+        raw = f.read()
+    pos, idat, ihdr = 8, [], None
+    while pos < len(raw):
+        n, typ = struct.unpack(">I4s", raw[pos:pos + 8])
+        body = raw[pos + 8:pos + 8 + n]
+        if typ == b"IHDR":
+            ihdr = struct.unpack(">IIBBBBB", body)
+        elif typ == b"IDAT":
+            idat.append(body)
+        elif typ == b"IEND":
+            break
+        pos += 12 + n
+    width, height, depth, ctype, _, _, interlace = ihdr
+    if depth != 8 or ctype not in (2, 6) or interlace:
+        raise RuntimeError(f"PNG-Form nicht unterstützt: {path}")
+    bpp = 4 if ctype == 6 else 3
+    stride = width * bpp
+    data = zlib.decompress(b"".join(idat))
+    out, prev = bytearray(), bytearray(stride)
+    for y in range(height):
+        line = data[y * (stride + 1):(y + 1) * (stride + 1)]
+        ft, cur = line[0], bytearray(line[1:])
+        for i in range(stride):
+            a = cur[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if ft == 1:
+                cur[i] = (cur[i] + a) & 255
+            elif ft == 2:
+                cur[i] = (cur[i] + b) & 255
+            elif ft == 3:
+                cur[i] = (cur[i] + ((a + b) >> 1)) & 255
+            elif ft == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                cur[i] = (cur[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        out += cur if bpp == 4 else b"".join(bytes(cur[i:i + 3]) + b"\xff" for i in range(0, stride, 3))
+        prev = cur
+    return width, height, out
+
+
+def png_write(path, width, height, rgba):
+    import struct
+    import zlib
+    chunk = lambda t, b: struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + bytes(rgba[y * width * 4:(y + 1) * width * 4]) for y in range(height))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+def popup_matte(m, info, path, margin=32):
+    """Schnellfenster samt Spitze und Systemschatten freistellen: screencapture liefert für das Popup das Hauptfenster
+    mit dem Popup darüber. Zwei Aufnahmen mit schwarzer bzw. weißer Fläche im Hauptfenster hinter dem Popup ergeben
+    Deckkraft und Farbe je Pixel (a = 1 − (weiß − schwarz)), der Rand rund um das Popup bleibt durchsichtig."""
+    main = m.js(WIN_INFO_JS.replace("@WHICH@", "null"))
+    mwin = cg_window(main["pid"], main)
+    scale = info.get("dpr") or 1
+    shots = []
+    try:
+        for color in ("#000", "#fff"):
+            m.js(BACKDROP_JS.replace("@COLOR@", color))
+            full = f"{path}.{color[1:]}.png"
+            screencapture(mwin["id"], full, shadow=False)  # ohne Schatten: Bild beginnt an der Fensterecke
+            cut = f"{path}.{color[1:]}.ausschnitt.png"
+            x = max(0, (info["x"] - margin - mwin["x"]) * scale)
+            y = max(0, (info["y"] - margin - mwin["y"]) * scale)
+            sips_crop(full, x, y, (info["w"] + 2 * margin) * scale, (info["h"] + 2 * margin) * scale, cut)
+            os.remove(full)
+            shots.append(cut)
+    finally:
+        m.js('d.getElementById("haloShotBackdrop")?.remove(); return 1;')
+    wb, hb, black = png_read(shots[0])
+    ww, hw, white = png_read(shots[1])
+    if (wb, hb) != (ww, hw):
+        raise RuntimeError("Aufnahmen des Schnellfensters verschieden groß")
+    out = bytearray(len(black))
+    for i in range(0, len(black), 4):
+        diff = ((white[i] - black[i]) + (white[i + 1] - black[i + 1]) + (white[i + 2] - black[i + 2])) / 3
+        a = max(0.0, min(1.0, 1 - diff / 255))
+        if a > 0.004:
+            for k in range(3):
+                out[i + k] = max(0, min(255, round(black[i + k] / a)))
+        out[i + 3] = round(a * 255)
+    png_write(path, wb, hb, out)
+    for p in shots:
+        os.remove(p)
 
 
 def _ut():
@@ -778,6 +943,8 @@ def readme_shot(m, args, name, out, cache):
     file, kind, js = SCENES[name]
     path = os.path.join(out, file)
     js = js.replace("@TODAY_CLOSED@", "true" if args.today_closed else "false").replace("@WIN_W@", str(WIN_W)).replace("@WIN_H@", str(WIN_H))
+    js = js.replace("@COMPOSE_W@", str(COMPOSE_W)).replace("@COMPOSE_H@", str(COMPOSE_H))
+    activate(m)
     rect = m.js(SCENE_JS + "w.__shotAfter = null;\n" + js + "\nreturn null;")
     which = "w.__shotWin" if kind == "other" else "null"
     if kind == "popup":
@@ -790,22 +957,13 @@ def readme_shot(m, args, name, out, cache):
         if not info or info["state"] != "open":
             raise RuntimeError("Popup nicht offen")
         info["dpr"] = m.js("return w.devicePixelRatio;") or 1
-        win = cg_window(info["pid"], info, popup=True)
-        screencapture(win["id"], path, shadow=True)
-        width, height = _ut().png_size(path)
-        if width > (info["w"] + 200) * info["dpr"] or height > (info["h"] + 200) * info["dpr"]:
-            # kein eigenes Fenster: screencapture lieferte das Hauptfenster – daraus zuschneiden
-            main = m.js(WIN_INFO_JS.replace("@WHICH@", "null"))
-            mwin = cg_window(main["pid"], main)
-            full = path + ".fenster.png"
-            screencapture(mwin["id"], full, shadow=True)
-            crop_from_window(full, main, mwin, {**info, "screen": True}, path)
-            os.remove(full)
+        popup_matte(m, info, path)
         m.js("const sp = w.__shotPopup; sp?.__mcDiscard ? sp.__mcDiscard() : sp?.hidePopup?.(); w.__shotPopup = null; await ruhig(600); return 1;")
         return path
     if args.snapshot:
         save_data_url(m.js(SNAP2_JS.replace("@WHICH@", which).replace("@RECT@", json.dumps(rect if kind == "crop" else None))), path)
     else:
+        m.js(BEFORE_SHOT_JS.replace("@WHICH@", which))
         info = m.js(WIN_INFO_JS.replace("@WHICH@", which))
         win = cg_window(info["pid"], info)
         if kind == "crop":

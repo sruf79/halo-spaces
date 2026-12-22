@@ -32796,14 +32796,23 @@ Neu
           out.loc = d.visibilityState == "visible" ? await locs() : null;
           // Konto „Lokale Ordner“ (A und B liegen dort): beide Treffer
           const localKey = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer)?.key;
+          // offene Mail beim Wechsel von Bereich oder Begriff: nichts gewählt, rechts keine Mail (auch keine später wiederhergestellte)
+          const openFirst = async () => { a3.threadTree.selectedIndex = 0; await bis(() => a3.gDBView?.numSelected == 1 && !a3.messageBrowser.hidden, "Mail offen", 5000); await ruhig(500); };
+          const leer = () => [a3.gDBView?.numSelected ?? 0, a3.messageBrowser.hidden, a3.multiMessageBrowser.hidden];
+          await openFirst();
           await pick("account:" + localKey); out.inLocal = hits(); out.titleLocal = lh(".mc-lh-title");
+          out.leerBereich = leer();
+          // rechte Kante des Orts wie das Datum, wenn kein Symbol folgt
+          out.kante = d.visibilityState == "visible" ? cards().filter(c => c.querySelector(".mc-loc")?.getClientRects().length && ![...c.querySelectorAll(".thread-card-icon-info > :not(.mc-loc)")].some(e => e.getBoundingClientRect().width > 0))
+            .map(c => Math.round((c.querySelector(".date").getBoundingClientRect().right - c.querySelector(".mc-loc").getBoundingClientRect().right) * 10) / 10) : null;
           // nur das Postfach, aus dem gesucht wurde
           await pick("folder"); out.inA = hits(); out.locA = d.visibilityState == "visible" ? await locs() : null;
           // gemerkte Treffer einer früheren Suche (die Mail ohne Begriff) – müssen bei der nächsten Suche verschwinden
           const sf = a3.gFolder, a2 = [...A.messages].find(h => h.messageId == "suche-a2@example.invalid");
           out.cacheApi = typeof A.msgDatabase.refreshCache == "function";
           if (out.cacheApi && a2) { A.msgDatabase.refreshCache(sf.URI, [a2.messageKey]); }
-          await search("zebrafin"); out.afterStale = hits(); out.staleLeft = [...A.msgDatabase.getCachedHits(sf.URI)].map(h => h.messageId.split("@")[0]); out.header = lh(".mc-lh-count"); out.titleA = lh(".mc-lh-title");
+          await openFirst();
+          await search("zebrafin"); out.leerBegriff = leer(); out.afterStale = hits(); out.staleLeft = [...A.msgDatabase.getCachedHits(sf.URI)].map(h => h.messageId.split("@")[0]); out.header = lh(".mc-lh-count"); out.titleA = lh(".mc-lh-title");
           // Ordnerwechsel während der Suche: sucht im neuen Ordner weiter
           a3.displayFolder(B.URI); await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche in SucheB fertig", 8000); await ruhig(2500); out.inB = hits(); out.phB = ph();
           out.curB = [scopeRow("folder")?.hasAttribute("mc-current"), scopeRow("folder")?.querySelector(".name")?.textContent];
@@ -32847,6 +32856,8 @@ Neu
               and (res.get("loc") is None or (len(res["loc"]) == 3 and sum(t.startswith("SucheB – On ") for t in res["loc"]) == 1
                                               and sum(t.startswith("SucheA – On ") for t in res["loc"]) == 2))
               and (res.get("locA") is None or (len(res["locA"]) == 2 and all(t.startswith("SucheA – On ") for t in res["locA"])))
+              and res.get("leerBereich") == [0, True, True] and res.get("leerBegriff") == [0, True, True]
+              and (res.get("kante") is None or (res["kante"] and all(abs(k) <= 1 for k in res["kante"])))
               and res.get("curB") == [True, "SucheB"] and res.get("sectionAfter") is False and res.get("backB")
               and (res.get("phSmart") is None or (res["phSmart"] == "Search All Mailboxes" and {"suche-a1", "suche-b1"} <= set(res.get("inSmart") or [])
                                                   and not {"suche-a2", "suche-a3", "suche-b2"} & set(res.get("inSmart") or [])

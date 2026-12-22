@@ -1969,6 +1969,12 @@ hr[is="pane-splitter"]::after {
   order: -1 !important;
 }
 
+/* mit Ort davor gilt das auch für ihn: ohne Schlagwort ganz nach vorn, sonst
+   endete der Ort rund 6 px vor der Kante des Datums */
+#threadTree tr[is="thread-card"] .thread-card-icon-info > .mc-loc ~ thread-card-tags:is(:not([tags]), [tags=""]) {
+  order: -3 !important;
+}
+
 #threadTree:focus-within tr[is="thread-card"]:is(.selected, [aria-selected="true"]) button.twisty {
   background-color: color-mix(in srgb, var(--mt-selection-text) 22%, transparent) !important;
   color: var(--mt-selection-text) !important;

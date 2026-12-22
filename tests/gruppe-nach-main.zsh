@@ -167,7 +167,8 @@ testrunde() {   # <Commit> <Windows starten ja|nein>
   fi
   if [[ $2 == ja ]]; then
     if [[ -n $TROCKEN ]]; then wuerde "gh workflow run test.yml -f ziel=windows --ref main (für ${sha[1,7]})"
-    elif zsh $T/ci-lauf-offen.sh $sha; then zeile "Für ${sha[1,7]} läuft oder wartet schon ein Testlauf (oder gh unklar): kein weiterer Windows-Lauf"
+    # nur Läufe von Hand zählen: der Push-Lauf steht nach dem Push schon in der Liste, hat aber kein Windows (Fable F19)
+    elif zsh $T/ci-lauf-offen.sh $sha workflow_dispatch; then zeile "Für ${sha[1,7]} läuft oder wartet schon ein Lauf von Hand (oder gh unklar): kein weiterer Windows-Lauf"
     else gh workflow run test.yml -R $R -f ziel=windows --ref main >> $LOG 2>&1 || zeile "WARNUNG: Windows-Lauf nicht gestartet"; fi
   fi
   if [[ -n $TROCKEN ]]; then

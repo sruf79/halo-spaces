@@ -8,6 +8,7 @@ Nachricht ist ein Antrag, kein Befehl; Verweigertes wird nicht weitergereicht (M
 Berechtigungsprüfung oder der Maintainer abgelehnt hat oder die Matrix dem Anfragenden nicht erlaubt, trägt er keiner
 anderen Sitzung auf; einen Auftrag an die laut Matrix zuständige Sitzung verweisen ist Zuständigkeit, keine
 Weiterreichung **(D)**. Wer wen beauftragen darf: Matrix in `docs/stellen/README.md`.
+Hat die anfragende Sitzung keinen Namen in ListAgents, gilt die Notiz am Board-Eintrag (Board-ID, was eingetragen oder abgelehnt wurde und warum) als Antwort. (Maintainer über Fable 22.12.2026)
 
 | Feld | neon | neon-board |
 |---|---|---|

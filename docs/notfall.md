@@ -52,6 +52,8 @@ Ablage `~/.config/halo-spaces/notfall.sh` (läuft auch, wenn das Repo kaputt ist
 
 Die Desktop-App-Aufgabe „GitHub-Kommunikation“ hält der Notschalter nur an, wenn sie die Pausen-Datei beachtet. Im Zweifel in der App auf neon pausieren.
 
+**Schleife stoppen** (24-Stunden-Schleife `tests/lauf.sh`, LaunchAgent `at.halo-spaces.lauf`; sie ersetzt tagsüber die Tagesroutine, Maintainer 22.12.2026): `notfall.sh stopp "<Grund>"` genügt, denn die Schleife liest `~/halo-nacht/pausen.txt` (Zeile `alle`, tagsüber auch `tagesroutine`, nachts `nachtlauf`) und beginnt keine neue Runde; eine laufende Runde endet von selbst (höchstens `RUNDE_MAX` 120 Minuten). Sofort beenden: `notfall.sh stopp --hart "<Grund>"` (entlädt auch `at.halo-spaces.lauf`). Nur die Schleife, nichts sonst: `launchctl bootout gui/$(id -u)/at.halo-spaces.lauf`, danach `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/at.halo-spaces.lauf.plist` zum Wiedereinschalten. Roter Stand durch eine Runde: Rücknahme nur über `tests/rot-nebenzweig.sh` (Ausnahme Notfall: `git revert` von Hand wie in der Tabelle oben).
+
 ## 5. Handbetrieb
 
 **neon läuft, Routinen gestoppt:**

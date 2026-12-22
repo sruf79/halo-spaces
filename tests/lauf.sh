@@ -80,7 +80,7 @@ K=(START 01:30 TAG_AB 06:30 REPARATUR_BIS 05:00 RUECKNAHME_BIS 06:30 MORGEN_GRUE
    MORGEN_RELEASE_MIN 3 LETZTER_BEGINN 21:15 LETZTER_PUSH 21:30 RUHE_AB 23:00 NUR_TAG nein
    AGENTEN_NACHT 4 AGENTEN_TAG 2 LANG_NACHT ja LANG_TAG nein FUENF_STUNDEN_MAX_TAG 80 WOCHE_MAX 98
    RUNDE_MAX 120 ABNAHME_MAX 60 CI_MAX 180 TESTRUNDE 90 TROCKEN_RUNDE 30 LIMIT_PAUSE 30 TAKT 15 MODELL_STARK opus MODELL_ROUTINE sonnet
-   ARBEIT_OHNE_CLAUDE aus FREI_BIS_TAG 20:30 GRUPPE_MIN 3 GRUPPE_MAX_NACHT 6 GRUPPE_MAX_TAG 4
+   ARBEIT_OHNE_CLAUDE aus BOARD_DURCHGANG an FREI_BIS_TAG 20:30 GRUPPE_MIN 3 GRUPPE_MAX_NACHT 6 GRUPPE_MAX_TAG 4
    PUNKTE_JE_AUFWAND_SONNET 0.3 PUNKTE_JE_AUFWAND_OPUS 0.8)
 KONF_DATEI=${HALO_LAUF_CONF:-$HOME/.config/halo-spaces/lauf.conf}
 [[ -r $KONF_DATEI ]] || KONF_DATEI=$HIER/lauf.conf
@@ -226,6 +226,14 @@ board() { if [[ -n $TROCKEN ]]; then wuerde "board.sh $1 $2 ${3[1,100]}"; return
 # ======================= Schritt 1: Pflichten =======================
 letzte_version() { git -C $REPO describe --tags --abbrev=0 --match 'v[0-9]*' origin/main 2>/dev/null | sed 's/^v//' }
 produkt_commits() { git -C $REPO rev-list --count --no-merges v$1..origin/main -- extension chrome 2>/dev/null || print 0 }
+windows_gruen_stand() {   # → Commit des jüngsten grünen Windows-Laufs auf main (Lauf von Hand mit Job windows), sonst Exit 1
+  local id sha j erg
+  erg=$(gh run list -R $R -w test.yml -b main -e workflow_dispatch -L 20 --json databaseId,status,conclusion,headSha --jq '.[] | select(.status == "completed" and .conclusion == "success") | "\(.databaseId) \(.headSha)"' 2>/dev/null | while read -r id sha; do
+    j=$(gh run view $id -R $R --json jobs --jq '[.jobs[] | select(.name == "windows")] | if length == 0 then "fehlt" else (.[0].conclusion // "fehlt") end' 2>/dev/null)
+    [[ $j == success ]] && { print -r -- $sha; break }
+  done)
+  [[ -n $erg ]] && print -r -- $erg
+}
 main_ci() {   # → „gruen“, „rot <Lauf>“, „laeuft“ oder „unbekannt“: letzter Push-Lauf auf main UND Windows-Lauf (ziel=windows) desselben Stands
   local s sha hd w id st j
   s=$(gh run list -R $R -w test.yml -b main -e push -L 1 --json databaseId,status,conclusion,headSha --jq '.[0] | "\(.status) \(.conclusion) \(.databaseId) \(.headSha)"' 2>/dev/null)
@@ -246,6 +254,12 @@ main_ci() {   # → „gruen“, „rot <Lauf>“, „laeuft“ oder „unbekann
         [[ $j == fehlt ]] && continue
         print -r -- "$id $st $j"; break
       done)
+  # Seit dem jüngsten grünen Windows-Lauf auf main nur Text oder Versionszeile geändert: derselbe Befund, kein neuer Lauf
+  # (Fable 22.12.2026 Teil B Vorschlag 1, Maintainer 22.12.2026; nur bei Erfolg des älteren Laufs, im Zweifel neuer Lauf)
+  if [[ -z $w ]]; then
+    ws=$(windows_gruen_stand) && text_seit_gruen $ws $hd $REPO \
+      && { log "main ${hd[1,7]}: seit grünem Windows-Lauf (${ws[1,7]}) nur Text oder Version geändert – kein neuer Lauf"; w="0 completed success"; }
+  fi
   case $w in
     "") if zsh $T/ci-lauf-offen.sh $hd; then log "main ${hd[1,7]}: Testlauf läuft oder wartet schon (oder gh unklar) – kein neuer Windows-Lauf"
         elif [[ -n $TROCKEN ]]; then wuerde "Windows-Lauf für main ${hd[1,7]} starten (gh workflow run test.yml -f ziel=windows --ref main)"
@@ -674,6 +688,24 @@ ohne_claude() {   # <Grund>
   warten_bis $bis "$1"
 }
 
+# Täglicher Board-Durchgang (Sonnet, höchstens 20 Min.; Maintainer 8.12.2026, ENTSCHEIDUNGEN.md; seit 21.12. lief er nicht mehr,
+# weil nur tests/tagesroutine.sh ihn startete). Ob er heute fällig ist, Sperre (board-durchgang.lock.d), Zählung, Bericht und
+# Ausgabe regelt tests/board-durchgang.zsh selbst („faellig luecke“: einmal je Kalendertag, nach ok/leer oder zwei Fehlversuchen
+# nicht mehr). Hier nur: Tagphase (tag/abend, nie Nacht oder Ruhe), nie im Trockenlauf, Schalter BOARD_DURCHGANG, und nur zwischen
+# den Runden (die Schleife ist sequentiell: keine Claude-Runde läuft währenddessen). Braucht keinen Testrechner.
+BD_SKRIPT=$HIER/board-durchgang.zsh
+[[ -r $BD_SKRIPT ]] || BD_SKRIPT=$T/board-durchgang.zsh
+board_durchgang_tag() {
+  [[ -z $TROCKEN && $K[BOARD_DURCHGANG] == an && $PHASE == (tag|abend) && -r $BD_SKRIPT ]] || return 0
+  local f
+  f=$(zsh $BD_SKRIPT faellig luecke 2>>$LOG) || return 0
+  puls board-durchgang - - "Board-Durchgang: $f"
+  log "Board-Durchgang: $f, Lauf mit Sonnet (höchstens 20 Min.)"
+  f=$(LOG=$LOG zsh $BD_SKRIPT lauf $REPO 2>>$LOG | tail -1)
+  log "Board-Durchgang: ${f:-keine Ausgabe}"
+  return 0
+}
+
 # ======================= Hauptschleife =======================
 ITER=0
 while true; do
@@ -700,6 +732,7 @@ while true; do
   if HALO_PAUSE_EINMAL=1 pause_start $([[ $PHASE == nacht ]] && print nachtlauf || print tagesroutine); then
     warten_bis $(viertelstunde) "pausiert $PAUSE_GRUND"; continue
   fi
+  board_durchgang_tag                        # täglich, einmal (nur Tagphase)
   puls runde - - "Phase $PHASE"
   nach_main                                  # Ergebnis der letzten Gruppe, nächste nach main
   pflichten                                  # 1

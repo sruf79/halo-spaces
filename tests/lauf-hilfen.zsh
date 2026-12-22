@@ -1614,3 +1614,33 @@ frei(letzter, ende)
 vorrang_datei() { print -r -- ${HALO_VORRANG:-${HALO_NACHT_DIR:-$HOME/halo-nacht}/vorrang.txt} }
 vorrang_eintraege() { grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' -e '^[[:space:]]*spar:' $(vorrang_datei) 2>/dev/null }
 vorrang_spar() { sed -n 's/^[[:space:]]*spar:[[:space:]]*//p' $(vorrang_datei) 2>/dev/null }
+
+# Braucht der Stand <bis> keinen neuen Windows-Lauf, wenn <von> (ein grün getesteter Stand auf main) schon grün war?
+# Exit 0 nur, wenn seit <von> keine Thunderbird-Änderung nach tests/ci-noetig.sh kam; die Versionszeile in
+# extension/manifest.json (Release-Commit) zählt nicht, wie im Job „changes“ von .github/workflows/test.yml (nur die Zeile
+# "version"; andere Änderung im Manifest zählt). Im Zweifel (Stand fehlt, <von> kein Vorfahre, Fehler) Exit 1 = neuer Lauf.
+#   text_seit_gruen <von> <bis> [<Repo>]
+text_seit_gruen() {
+  local von=$1 bis=$2 r=${3:-$REPO} f ix tr c
+  [[ $von =~ '^[0-9a-f]{40}$' && $bis =~ '^[0-9a-f]{40}$' ]] || return 1
+  git -C $r cat-file -e "${von}^{commit}" 2>/dev/null && git -C $r cat-file -e "${bis}^{commit}" 2>/dev/null || return 1
+  git -C $r merge-base --is-ancestor $von $bis 2>/dev/null || return 1
+  if git -C $r diff --name-only $von $bis | grep -q '^extension/manifest.json$'; then
+    # nur die Zeile "version" im Manifest geändert? Dann das Manifest von <von> in den Stand <bis> einsetzen und prüfen
+    f=$(git -C $r diff -U0 $von $bis -- extension/manifest.json | grep -E '^[+-][^+-]' | grep -vE '^[+-][[:space:]]*"version":' || true)
+    [[ -z $f ]] || return 1
+    ix=$(mktemp) || return 1
+    tr=$( { rm -f $ix; export GIT_INDEX_FILE=$ix
+            git -C $r read-tree $bis \
+              && git -C $r update-index --cacheinfo 100644,$(git -C $r rev-parse ${von}:extension/manifest.json),extension/manifest.json \
+              && git -C $r write-tree; } 2>/dev/null )
+    rm -f $ix
+    [[ -n $tr ]] || return 1
+    c=$(GIT_AUTHOR_NAME=lauf GIT_AUTHOR_EMAIL=lauf@localhost GIT_COMMITTER_NAME=lauf GIT_COMMITTER_EMAIL=lauf@localhost \
+        git -C $r commit-tree $tr -p $bis -m ci-vergleich 2>/dev/null) || return 1
+    bis=$c
+  fi
+  # ci-noetig.sh: Exit 0 = CI nötig, 1 = nicht nötig, sonst Fehler (zählt als „nötig“)
+  zsh $r/tests/ci-noetig.sh $von $bis >/dev/null 2>&1
+  (( $? == 1 ))
+}

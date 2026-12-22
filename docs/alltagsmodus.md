@@ -14,6 +14,10 @@ Soll = Stand vor Volldampf, belegt durch Skript, `~/.config/halo-spaces/tagesrou
 `~/halo-sicherung/`), git log und `ENTSCHEIDUNGEN.md`. Zeilenangaben beziehen sich auf den Stand dieses Commits.
 Zeiten in Wiener Zeit.
 
+## Volldampf 22.12. bis 4.1.
+
+Ausnahme des Maintainers (21.12.2026: „Volldampf vom 22.12. 01:00 bis 4.1. 01:00“; Umsetzung `ENTSCHEIDUNGEN.md` 21.12.2026): Der Nachtlauf darf bis 08:45 arbeiten. Tagsüber arbeitet die Schleife mit `AGENTEN_TAG=4`, nachts `AGENTEN_NACHT=6`; im 5-Stunden-Fenster beginnt ab 90 % nichts Neues bis zum Fensterende (`FUENF_STUNDEN_MAX_TAG=90`), die Wochengrenze bleibt 98 %. Push-Stopp 23:00 für alle. Es gibt keinen Volldampf-Wächter (Dienst entladen), keine Drossel und kein Zwischen-Release. Der Schalter ist `volldampf_setzen`; am 4.1. 09:15 nimmt neon die drei Werte aus `lauf-lokal.conf` (Termin in `termine.txt`). Die Tabellenzeilen dieser Datei zu Tagesroutine, Wächter und Drossel gelten in dieser Zeit nicht.
+
 ## Zeitplan eines Tages
 
 Eine Quelle für die Zeiten der Stellen und Dienste; die Stellenkarten (`docs/stellen/`) verweisen hierher. Übernommen aus
@@ -34,15 +38,16 @@ der Plan-Tabelle der Umbau-Woche (`~/halo-berichte/2026-11-25-plan-tabelle.md` A
 | 08:15 | Zweig-Wächter (`tests/zweig-waechter.sh`, Halter offen) | erfasst hängende Nebenzweige, Worktrees und ungepushte Commits, nur lesend, meldet im Morgenbrief | `docs/testrechner.md` „Zweig-Wächter“; Maintainer 13.12.2026 |
 | 08:30 | orga (Morgenbrief) | nur bei Handlungsbedarf des Maintainers (Vorprüfung, Maintainer 7.12.2026 „Variante a“; überfällige Entscheidungen allein nur montags) ein Bericht, eine Meldung aufs iPhone, sonst nur die Protokollzeile „Vorprüfung: kein Brief: <Grund>“; Zeilen „verbraucht/Budget“ (Nacht, Tag, Rest) und „fertig, nicht in main: n Zweige“; neu: „Release der Nacht: x.y.z um hh:mm“ bzw. „keins, Grund“ | `tests/morgenbrief.sh`, Budgets in `tests/budget.conf` (Umbau P2 K4); Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
 | 09:00 | Nachtlauf | claude hart beendet; Push-Sperre endet spätestens hier, sonst schon mit dem Ende des Nachtlaufs (Zeitfenster-Hook, Maintainer 20.12.2026) | `tests/nachtlauf.sh:58`; AGENTS.md „Push-Sperre“ |
-| Mo–So ab 06:30 nach dem Nachtlauf | Tagesroutine (engineer, Plan-Runde director) | LaunchAgent Mo–So 06:30 (`START` und `START_WOCHENENDE` 06:30): wartet ohne Claude, bis der Nachtlauf fertig ist (`lauf.lock`, höchstens bis 09:05), dann Beginn; Doku-Prüfung Sa 08:00 und Wochenprüfung Di 06:00 warten bei laufender Tagesroutine wie bisher (`woche_warten`) | `tagesroutine.conf` `START`, `START_WOCHENENDE`; `tests/mac-mini-setup.sh`; Maintainer 20.12.2026 (Lücke 9, auch Sa/So; vorher 09:00, 13.11. und 15.12.2026) |
-| Beginn–20:30 | Tagesroutine | je Runde verwaiste Test-Thunderbird beenden, dann `belegt_tag` (bis 60 Min.; in jeder 5-Min.-Warterunde mit Thunderbird mit Marionette bzw. belegtem Port als Grund erneut aufräumen); Ungespeichertes in `~/halo-spaces` hält nicht auf | `tests/tagesroutine.sh` (Umbau P2 K2, K3) |
-| – | Übernahme-Wächter | entfällt (nicht gebaut; Maintainer 20.12.2026, Lücke 6): Tagesarbeit kommt mit dem Nachtlauf nach `main` | ENTSCHEIDUNGEN.md 20.12.2026 |
+| Mo–So ab 06:30 (Stufe 1: bis 23:00; nachts noch der Nachtlauf) | 24-Stunden-Schleife (`tests/lauf.sh`, LaunchAgent `at.halo-spaces.lauf`; Halter engineer, überwacht von orga) | ersetzt die Tagesroutine: wartet, bis der Nachtlauf fertig ist, dann Runden nach der Auswahlregel; Werte Tag in `tests/lauf.conf` (`TAG_AB` 06:30, `LETZTER_BEGINN` 21:15, `LETZTER_PUSH` 21:30, `RUHE_AB` 23:00, `FUENF_STUNDEN_MAX_TAG`, `WOCHE_MAX` 98), lokal `~/.config/halo-spaces/lauf-lokal.conf` (`NUR_TAG=ja`); Puls `~/halo-nacht/lauf.puls`; Stopp `docs/notfall.md` „Schleife stoppen“ | `ENTSCHEIDUNGEN.md` „24-Stunden-Schleife“ und 22.12.2026 |
+| Mo–So ab 06:30 nach dem Nachtlauf | Tagesroutine (Verlauf, ersetzt durch die Schleife; Dienst nicht geladen) (engineer, Plan-Runde director) | LaunchAgent Mo–So 06:30 (`START` und `START_WOCHENENDE` 06:30): wartet ohne Claude, bis der Nachtlauf fertig ist (`lauf.lock`, höchstens bis 09:05), dann Beginn; Doku-Prüfung Sa 08:00 und Wochenprüfung Di 06:00 warten bei laufender Tagesroutine wie bisher (`woche_warten`) | `tagesroutine.conf` `START`, `START_WOCHENENDE`; `tests/mac-mini-setup.sh`; Maintainer 20.12.2026 (Lücke 9, auch Sa/So; vorher 09:00, 13.11. und 15.12.2026) |
+| Beginn–20:30 | Tagesroutine (Verlauf, ersetzt durch die Schleife; Dienst nicht geladen) | je Runde verwaiste Test-Thunderbird beenden, dann `belegt_tag` (bis 60 Min.; in jeder 5-Min.-Warterunde mit Thunderbird mit Marionette bzw. belegtem Port als Grund erneut aufräumen); Ungespeichertes in `~/halo-spaces` hält nicht auf | `tests/tagesroutine.sh` (Umbau P2 K2, K3) |
+| – | Übernahme-Wächter | entfällt (Maintainer 20.12.2026): Tagesarbeit geht laufend nach `main` | ENTSCHEIDUNGEN.md 20.12.2026 |
 | Ende Nachtlauf bis Beginn der Tagesroutine, Ende der Tagesroutine bis 00:40 und tagsüber | Arbeit ohne Claude (Dateien heißen noch `sparmodus-*`) | wenn der Mac mini frei ist; Vorrang am Testrechner: Release und CI der Nacht, Gruppentest, Abnahme, dann Arbeit ohne Claude; Läufe über 30 Min. nur nachts und in den Randzeiten, tagsüber nur kurze (`SPAR_ARBEIT_TAGSUEBER`) | Abschnitt „Wochenbudget und Endspurt“; `mac_frei_bis` in `tests/lauf-hilfen.zsh`; Maintainer 20.12.2026 (Lücke 11) |
-| Di 06:00 (Wochenprüfung) bis 08:00, Bericht bis 09:30 | inspector (Wochenrunden-Prüfung, Fable) | startet nach Ende der Wochenprüfung, spätestens 08:00; prüft die Änderungen der letzten Woche gegen das ganze Regelwerk (Widersprüche, Streichbares, Lücken); Bericht `~/halo-berichte/<Datum>-inspector-wochenrunde.md`, je eine Zeile an Maintainer und director | Maintainer 20.12.2026, `ENTSCHEIDUNGEN.md`; Karte inspector |
+| Di 06:00 (Wochenprüfung) bis 08:00, Bericht bis 09:30 | inspector (Wochenrunden-Prüfung, Fable) | startet Di 08:00 mit dem Stand, der da ist (fehlt der Wochenbericht, steht das im Bericht; Maintainer 22.12.2026); prüft die Änderungen der letzten Woche gegen das ganze Regelwerk (Widersprüche, Streichbares, Lücken); Bericht `~/halo-berichte/<Datum>-inspector-wochenrunde.md`, je eine Zeile an Maintainer und director | Maintainer 20.12.2026, `ENTSCHEIDUNGEN.md`; Karte inspector |
 | 09:00, 14:00, 19:00 | comms (geplante Aufgabe `halo-github-kommunikation`) | GitHub-Antworten | `docs/testrechner.md`, `docs/github-komm.md` |
 | 09:15, 14:15, 19:15 | comms (`github-komm-waechter`) | Wächter, Zustellung | `tests/github-komm-waechter.sh` |
-| 20:30 | Tagesroutine | letzter Beginn eines neuen Eintrags | `tagesroutine.conf` `LETZTER_BEGINN`; `tests/tagesroutine.sh:78` |
-| 22:00 | Tagesroutine | Ende, Wache beendet claude | `tagesroutine.conf` `ENDE`; `tests/tagesroutine.sh:110–119` |
+| 20:30 | Tagesroutine (Verlauf, ersetzt durch die Schleife; Dienst nicht geladen) | letzter Beginn eines neuen Eintrags | `tagesroutine.conf` `LETZTER_BEGINN`; `tests/tagesroutine.sh:78` |
+| 22:00 | Tagesroutine (Verlauf, ersetzt durch die Schleife; Dienst nicht geladen) | Ende, Wache beendet claude | `tagesroutine.conf` `ENDE`; `tests/tagesroutine.sh:110–119` |
 | 01:30 bis Ende des Nachtlaufs (spätestens 09:00) | alle außer Nachtlauf, Wochen-, Doku-Prüfung | Push-Sperre | AGENTS.md „Push-Sperre“ |
 | alle 5 Min. | orga (`leitstand`) | `status.json`, Kontingent höchstens alle 15 Min. | `tests/leitstand-status.zsh` |
 | alle 10 Min. | orga (`volldampf-waechter`) | im Alltag ohne Wirkung | `docs/volldampf-regelwerk.md` |
@@ -86,9 +91,10 @@ Tagesroutine: nach der Aufwandszeile (Abschnitt „Freies Kontingent und Modell�
 | neon (Sekretariat) | Sonnet | medium | Komplexes an Opus-Unteragenten, im Zweifel Opus (`docs/neon-sitzung.md`) |
 | neon-board (Sekretariat) | Sonnet | low | Maintainer 25.11.2026 (Zitat oben) |
 | Nachtlauf | Plan Opus, Einträge nach der Aufwandszeile | Standard | |
-| Tagesroutine | Plan Opus, Einträge nach der Aufwandszeile | Standard | Abschnitt „Freies Kontingent und Modell“ |
+| Schleife (ersetzt die Tagesroutine) | Plan Opus, Einträge nach der Aufwandszeile | Standard | `tests/lauf.conf` `MODELL_STARK`/`MODELL_ROUTINE`; Abschnitt „Freies Kontingent und Modell“ |
+| Tagesroutine (nicht geladen) | Plan Opus, Einträge nach der Aufwandszeile | Standard | Verlauf |
 | Wochenprüfung | Opus | Standard | `tests/wochenpruefung.sh` (Entscheidung vom 9.11.2026) |
-| Wochenrunden-Prüfung (inspector, Di) | Fable | Standard | Maintainer 20.12.2026; Start nach der Wochenprüfung, spätestens 08:00 |
+| Wochenrunden-Prüfung (inspector, Di) | Fable | Standard | Maintainer 20.12.2026; Start Di 08:00 mit dem vorhandenen Stand (Maintainer 22.12.2026) |
 | Doku-Prüfung | Fable (Teil- und Vollprüfung) | Standard | `tests/wochenpruefung.sh` (Maintainer 9.12.2026) |
 | Abnahme und Aufräumen nach dem Release | Opus, nie darunter | Standard | |
 | Rundgang, Bilder-Eingang | Sonnet | low | gestaltet nicht; Umsetzung durch den designer |
@@ -112,7 +118,7 @@ Entfallen am 20.12.2026: die Anteils-Tabelle vom 15.12.2026 (Tag 7, Sitzungen 63
 `ALLTAG_RESERVE` stehen nur noch für die Zeile „verbraucht/Budget“ des Morgenbriefs in `tests/budget.conf`) und die
 Sitzungs-Sperre (Vorschlag 2: der Hook bleibt im Trockenlauf und wird nicht scharf geschaltet).
 
-**Messung und Sperre der Sitzungen (gebaut 10.12.2026, Sperre im Trockenlauf; die Sperre entfällt seit 20.12.2026, die Messung bleibt als Anzeige).** Der Leitstand (`tests/leitstand-status.zsh`,
+**Messung der Sitzungen (gebaut 10.12.2026; die Sperre gibt es seit 20.12.2026 nicht mehr, die Messung bleibt als Anzeige).** Der Leitstand (`tests/leitstand-status.zsh`,
 alle 5 Minuten) ruft `tests/token-bilanz.py --tag` auf: Wochenstand aus `kontingent.json` als Probe in
 `~/halo-nacht/leitstand/kontingent-proben.tsv` (8 Tage), Ergebnis `~/halo-nacht/budget-sperre.json` und Feld `verbrauch` in
 `status.json` (Tokens und Punkte je Sitzung, Sitzungen von Hand zusammen, gesperrt ja/nein; nur Zahlen und Sitzungsnamen).
@@ -120,17 +126,9 @@ Deutung (kein Wortlaut, Frage an den director offen): Punkte des Tages = Anstieg
 (höchstens 2 h alt) bis jetzt, bei einem Reset zählt der neue Stand; verteilt nach dem Anteil an allen Tokens des Tages auf
 neon (Unteragenten bei ihrer Hauptsitzung), wie die Umrechnung im Fable-Bericht 8.12.2026. Von Hand: neon, neon-board,
 director, designer, orga, inspector, comms und „sonstige“; Nachtlauf, Tagesroutine, Prüfungen, Rundgang, GitHub-Routine,
-Push, Wecker und Worker nicht. Tag = Kalenderdatum (Wiener Zeit), die Sperre endet um 00:00. Gesperrt, sobald die Sitzungen von
-Hand zusammen über dem Tagesanteil (`ALLTAG_SITZUNGEN` / 7 aus `tests/budget.conf`) liegen („über 9“, genau 9,0 sperrt nicht;
-director 10.12.2026); je Sitzung getrennt die Sitzung selbst (`eigen`) und ihre beauftragten Agenten (`unteragenten`), für
+Push, Wecker und Worker nicht. Tag = Kalenderdatum (Wiener Zeit). Je Sitzung getrennt die Sitzung selbst (`eigen`) und ihre beauftragten Agenten (`unteragenten`), für
 neon zusätzlich oben im Feld `neon`; die Punkte heißen in JSON, Mitschrift und Leitstand ausdrücklich Schätzung
-(`punkte_methode`), die Mitschrift schreibt je Stunde eine Zeile „Stand …“; nicht messbar (weniger als zwei
-Proben am Tag) heißt nicht gesperrt. Durchsetzung: `tests/budget-sperre-hook.sh` (PreToolUse für Agent/Task, SendMessage und
-send_message: Exitcode 2; UserPromptSubmit: Hinweis „nur dem Maintainer antworten“); Läufe mit `HALO_LAUF` nie. Schalter
-`~/halo-nacht/budget-sperre.txt` (erstes Wort `scharf`), sonst Trockenlauf: nichts gesperrt, Mitschrift „TROCKEN würde sperren …“
-in `~/halo-nacht/budget-sperre.log`, dort auch je Tag eine Zeile beim ersten Verbrauch. Scharf nur mit Satz des Maintainers;
-dazu gehören die Kopie `~/.config/halo-spaces/leitstand-status.zsh` und der Eintrag des Hooks in die Einstellungen der
-Sitzungen von Hand. Das Leeren der Sitzungen übernimmt `tests/sitzungen-leeren.sh` (scharf seit 12.12.2026, täglich 00:00 bis 01:15; `docs/sitzungen-leeren.md`). Logik-Prüfungen: `python3 tests/budget_sperre_test.py`, `zsh tests/leitstand_status_test.zsh`.
+(`punkte_methode`), die Mitschrift schreibt je Stunde eine Zeile „Stand …“. Das Leeren der Sitzungen übernimmt `tests/sitzungen-leeren.sh` (scharf seit 12.12.2026, täglich 00:00 bis 01:15; `docs/sitzungen-leeren.md`). Logik-Prüfungen: `python3 tests/budget_sperre_test.py`, `zsh tests/leitstand_status_test.zsh`.
 
 **Endspurt (Punkt 3, entfallen 20.12.2026).** Satz zu h aus `~/halo-berichte/2026-12-08-fable-mehr-fixes.md`, wörtlich (nur
 Verlauf, gilt nicht mehr): „Jede Woche gilt: Ziel ist 99 % des Wochenkontingents am
@@ -183,7 +181,7 @@ im Morgenbrief, keine Board-Einträge; feste Grenze der Ursachensuche der Sparmo
 | Letzter Beginn / Ende | 20:30 / 22:00 | `tagesroutine.conf:10–11` |
 | Commits je Tag | `MAX_COMMITS_TAG`: 40 (Maintainer 17.11.2026: „40 commits“; Skript-Standard angeglichen) | `tests/tagesroutine.sh` (`MAX_COMMITS_TAG`); ENTSCHEIDUNGEN.md 17.11.2026 („1. 40 commits“) |
 | Push | nie nach `main`; nur `pruef/tagesroutine-<datum>` (Linux, statisch); Ausnahme Release unter Tage | `docs/testrechner.md` „Tagesroutine“; ENTSCHEIDUNGEN.md ab :612 (15.11.2026) |
-| Commits | nur in der Arbeitskopie `~/halo-tagesroutine` auf `pruef/tagesroutine-<datum>` (von `origin/main`), nie auf `main`; nach `main` über Zwischen-Release (Volldampf) oder Nachtlauf Schritt 0 b (`git merge`) | `tests/tagesroutine.sh` (`arbeitskopie_bereit`); ENTSCHEIDUNGEN.md „18.11.2026 – Tagesroutine committet auf ihren Prüfzweig“ |
+| Commits | nur in der Arbeitskopie `~/halo-tagesroutine` auf `pruef/tagesroutine-<datum>` (von `origin/main`), Verlauf (vor 20.12.2026); jetzt geht Tagesarbeit laufend nach `main` (ENTSCHEIDUNGEN.md 20.12.2026) | `tests/tagesroutine.sh` (`arbeitskopie_bereit`); ENTSCHEIDUNGEN.md „18.11.2026 – Tagesroutine committet auf ihren Prüfzweig“ |
 | belegt | wartet bis `BELEGT_WARTEN` 60 Min. (CI, Testlauf, Release, andere Sitzung; **ab 9.12.2026** hält eine Sitzung, die nur im Repo arbeitet, Tagesroutine und Leeren der Sitzungen nicht mehr auf, hart gesperrt bleibt nur ein belegter Mac mini; Nachtlauf, Release unter Tage, Rundgang, Doku- und Wochenprüfung bleiben bei Sitzung im Repo gesperrt; Umbau nach `~/halo-berichte/2026-12-09-fable-tagesroutine-mac-belegt.md`, Stufe 1 gebaut 10.12.2026: `mac_belegt` und Schalter `BELEGT_OHNE_SITZUNG` in `tests/lauf-hilfen.zsh`, Frei-Prüfung `tests/mac-frei.zsh` vor jedem eigenen Testlauf, Sparmodus-Arbeit auch zu Beginn jeder Belegt-Wartezeit; wirkt erst mit den Kopien in `~/.config/halo-spaces/`; Prüfung `zsh tests/mac_frei_test.zsh`); Ungespeichertes in `~/halo-spaces` zählt nicht (`BELEGT_OHNE_REPO`, Umbau P2 K3) | `tests/tagesroutine.sh:84`; `tests/lauf-hilfen.zsh:478` |
 | Pausen | nur `~/halo-nacht/pausen.txt` mit Ablaufzeit | `tests/lauf-hilfen.zsh:95, 138` |
 | Pause der Tagesroutine | wartet statt zu enden (bis zum Pauseende, sonst alle 15 Min., höchstens bis `LETZTER_BEGINN`), läuft nach Aufhebung selbst weiter; Mac belegt und Release warten wie bisher; lief bis `LETZTER_BEGINN` keine Runde, Zeile „Tagesroutine ohne Runde: <Grund>“ im Protokoll und in der Kurzzeile des Berichts (Morgenbrief) | `tests/tagesroutine.sh` (`pause_schritt`, `pause_warten`); Maintainer 12.12.2026 |

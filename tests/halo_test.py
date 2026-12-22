@@ -26818,6 +26818,89 @@ def run_checks(m, version, profile, results):
     check("Seitenleiste (Mail): Ein-/Ausblenden richtet die Toolbar-Zeile je Bild aus, ohne zwischen Schreiben und Messen zu wechseln "
           "(höchstens zwei Neuberechnungen der Zeile je Bild statt vier)", sidebar_mail_passes, results)
 
+    def sidebar_mail_vererbung():
+        # Mail, Seitenleiste aus- und einblenden: Die Breiten der Spalten stehen als Variablen am Raster (body). Vererbten sie
+        # sich, ließ jede Änderung Thunderbird alle rund 2400 Elemente der Mailansicht neu berechnen, zwei- bis dreimal je
+        # Bild (gemessen rund 26 ms Aufbau je Bild gegenüber 7 ms im Kalender). Geprüft ohne Zeitmessung: Was sich am Raster
+        # während der Bewegung ändert, kommt tief in der Mailliste, in der Ordnerliste und in der Leseansicht nicht an
+        # (dort müsste sonst neu gerechnet werden). Umgekehrt müssen die Stellen, die die Breiten brauchen, ihnen in jedem Bild
+        # folgen: Schatten der Seitenleiste auf der Mailliste, größte Breite der Liste, kleinste Breite der Mail.
+        # Dazu in einem zweiten Durchgang (ohne eigenes Messen) gezählt: wie oft je Bild ein Messen der Erweiterung die ganze
+        # Mailansicht neu anordnen lässt (vorher dreimal: für den Platz, den die Bereiche-Leiste freigibt, bzw. den Lichtschein,
+        # für das Raster und für die Toolbar; jetzt höchstens zweimal). Zwischen Mailliste und Trennlinie bleibt in keinem Bild
+        # eine Lücke
+        res = m.js(MAILLIST_JS + r"""
+          const before = Services.prefs.getIntPref("mail.pane_config.dynamic", 0);
+          Services.prefs.setIntPref("mail.pane_config.dynamic", 2);
+          const btn = d.getElementById("spacesPinnedButton"), out = { phasen: {}, tief: [], folgt: [], reduced: w.matchMedia("(prefers-reduced-motion: reduce)").matches };
+          if (out.reduced) return out;
+          try {
+            await showFolder(); await asCards(); await ruhig(600);
+            const ad = a3.document, grid = ad.getElementById("folderPaneSplitter").parentNode, cs = (el, p) => a3.getComputedStyle(el, p);
+            const list = ad.getElementById("threadPane"), msg = ad.getElementById("messagePane"), folders = ad.getElementById("folderPane");
+            const tief = { Mailliste: ad.querySelector("#threadTree tbody tr") || ad.getElementById("threadTree"), Ordnerliste: ad.querySelector("#folderTree li"),
+              Leseansicht: msg.querySelector("browser") };
+            out.ziele = Object.entries(tief).filter(([, el]) => !el).map(([n]) => n);
+            const PLATZ = ["--mt-3p-room", "--mt-msg-want"];
+            const still = () => !w.__mcSpacesAnimating && !a3.__mcAnimating;
+            const lies = () => { const v = {}; for (const n of [...grid.style].filter(n => n.startsWith("--")).concat(PLATZ)) v[n] = cs(grid).getPropertyValue(n).trim(); return v; };
+            // Sollwerte an den drei Stellen aus der Breite am Raster nachrechnen (wie spaces.css bzw. userChrome.css)
+            const soll = () => { const f = parseFloat(cs(grid).getPropertyValue("--folderPaneSplitter-width")), vw = a3.innerWidth, room = vw - f - 2;
+              const want = parseFloat(cs(grid).getPropertyValue("--mt-list-want")) || 0, mail = Math.min(480, Math.max(300, room - want));
+              const sh = cs(list, "::before"), schattenB = parseFloat(cs(list).getPropertyValue("--mt-area-shadow-w"));
+              return { max: [parseFloat(cs(list).maxWidth), Math.max(300, room - mail)], min: [parseFloat(cs(msg).minWidth), Math.max(300, Math.min(mail, room - 300))],
+                schatten: folders.classList.contains("collapsed-by-splitter") || !Number.isFinite(schattenB) ? null : [parseFloat(sh.width), Math.max(0, Math.min(f - 1, schattenB - 1))] }; };
+            // (Breite noch in Thunderbirds Vorgabe 18em: nicht nachgerechnet)
+            const pruefe = phase => { if (!cs(grid).getPropertyValue("--folderPaneSplitter-width").trim().endsWith("px")) return; for (const [n, p] of Object.entries(soll())) if (p && !(Math.abs(p[0] - p[1]) <= 1)) out.folgt.push([phase, n, ...p]); };
+            const split = ad.getElementById("messagePaneSplitter");
+            const luecke = () => Math.round((split.getBoundingClientRect().left - (parseFloat(cs(split).marginInlineStart) || 0) - list.getBoundingClientRect().right) * 100) / 100;
+            for (const phase of ["aus", "ein"]) {
+              const luecken = [luecke()];
+              const geaendert = new Set(); let alt = lies(), bilder = 0; btn.click(); const t0 = performance.now();
+              while (performance.now() - t0 < 4000 && (bilder < 3 || !still())) {
+                await new Promise(q => w.requestAnimationFrame(q)); bilder++;
+                if (!still()) luecken.push(luecke());
+                const neu = lies(); for (const n in neu) if (neu[n] != alt[n]) geaendert.add(n); alt = neu;
+                pruefe(phase);
+              }
+              await bis(still, "Animation fertig", 3000); await ruhig(400); pruefe(phase + " Ruhe");
+              for (const n of geaendert) for (const [wo, el] of Object.entries(tief)) { const v = el && cs(el).getPropertyValue(n).trim(); if (v) out.tief.push([phase, n, wo, v]); }
+              luecken.push(luecke());
+              out.phasen[phase] = { bilder, geaendert: [...geaendert], luecken };
+            }
+            // Zählen: getBoundingClientRect (Hauptfenster und Mailansicht), das viele Kästen der Mailansicht neu anordnet
+            const zahl = () => a3.windowUtils.framesReflowed;
+            const protos = [w, a3].map(x => [x.Element.prototype, x.Element.prototype.getBoundingClientRect]);
+            let jetzt = [];
+            for (const [p, orig] of protos) p.getBoundingClientRect = function () { const n = zahl(), r = orig.call(this), m = zahl() - n; if (m > 0) jetzt.push([m, new Error().stack.split("\n").slice(1, 4).map(z => z.replace(/@.*\//, "@")).join(" < ")]); return r; };
+            try {
+              for (const phase of ["aus", "ein"]) {
+                const bilder = []; btn.click(); jetzt = []; const t0 = performance.now();
+                while (performance.now() - t0 < 4000 && (bilder.length < 3 || !still())) { await new Promise(q => w.requestAnimationFrame(q)); bilder.push(jetzt); jetzt = []; }
+                await bis(still, "Animation fertig", 3000); await ruhig(400);
+                const gross = Math.max(...bilder.flat().map(m => m[0]), 0) / 2, mitte = bilder[bilder.length >> 1];
+                out.phasen[phase].durchgaenge = bilder.map(b => b.filter(m => m[0] > gross).length);
+                out.phasen[phase].werMisst = mitte;
+              }
+            } finally { for (const [p, orig] of protos) p.getBoundingClientRect = orig; }
+          } finally {
+            if (w.gSpacesToolbar.isHidden) { btn.click(); await ruhig(900); }
+            Services.prefs.setIntPref("mail.pane_config.dynamic", before); await ruhig(500);
+          }
+          return out;""")
+        if res["reduced"]:
+            return True, "Bewegung reduziert – übersprungen"
+        # (Mitte der Bilder der Bewegung, ohne die ersten beiden – Beginn erst nach zwei Bildwechseln – und das letzte)
+        zuviel = {n: p["durchgaenge"] for n, p in res["phasen"].items() if len(p["durchgaenge"]) >= 7 and
+                  sorted(p["durchgaenge"][2:-1])[len(p["durchgaenge"][2:-1]) // 2] > 2}
+        offen = {n: p["luecken"] for n, p in res["phasen"].items() if max(p["luecken"]) > 1}
+        ok = not res["ziele"] and not res["tief"] and not res["folgt"] and not zuviel and not offen and all(
+            "--folderPaneSplitter-width" in p["geaendert"] for p in res["phasen"].values()) and len(res["phasen"]) == 2
+        return ok, (f"Mailansicht mehr als zweimal je Bild angeordnet {zuviel}, Lücke neben der Liste {offen}, kommt tief in der Ansicht an {res['tief'][:6]}, folgt nicht (Phase, Stelle, ist, soll) {res['folgt'][:6]}, "
+                    f"am Raster geändert {res['phasen']}, fehlt {res['ziele']}")
+    check("Seitenleiste (Mail): Ein-/Ausblenden ändert die Spaltenbreiten nur am Raster, ohne die ganze Mailansicht neu zu berechnen; "
+          "Schatten, Mailliste und Mail folgen in jedem Bild", sidebar_mail_vererbung, results)
+
     def sidebar_toolbar_no_jump():
         # Seitenleiste mehrmals ein-/ausblenden (Mail rechts neben der Liste): die Knöpfe der Toolbar-Zeile gleiten in
         # eine Richtung und springen nie zurück – beim Einblenden standen sie ein Bild lang am Endplatz (Flackern oben)

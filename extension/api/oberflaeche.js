@@ -14,6 +14,9 @@
 
 "use strict";
 
+// volle Breite der Bereiche-Leiste (CSS-Pixel, wie --mc-spaces-w)
+const SPALTE_VOLL = 89;
+
 class EnhancerOberflaeche {
   // Suchfeld wie Apple Mail: Lupe links, Platzhalter nur „Search“/„Suchen“
   // (ohne „…“ und ohne ⌘+K-Hinweis). Liegt im Shadow-DOM, daher hier statt CSS.
@@ -262,16 +265,35 @@ class EnhancerOberflaeche {
     // jedem ihrer Bilder auf: sie startet ein Bild früher und läuft im
     // Hauptfenster – sonst nahm die Mailliste je Bild deren Schritt auf
     // (ESR: bis 27 px hin und her)
-    const msgAt = () => {
+    const msgAt = (dazu = grow()) => {
       const from = msgStart - msgExtra;
       const to = parseFloat(endMsgProp);
-      return (Number.isFinite(to) ? from + (to - from) * curve(k) : msgStart + (endMsg - msgStart) * curve(k) - msgExtra) + grow();
+      return (Number.isFinite(to) ? from + (to - from) * curve(k) : msgStart + (endMsg - msgStart) * curve(k) - msgExtra) + dazu;
     };
     const top = column && vertical ? ab.browsingContext?.topChromeWindow : null;
-    const follow = () => {
-      if (!ab.closed) {
-        grid.style.setProperty(msgProp, `${Math.max(0, msgAt())}px`);
+    // spalte: Breite, die die Bereiche-Leiste gerade gesetzt hat. Was sie weniger braucht, wird die Ansicht breiter – das
+    // steht damit fest und muss nicht gemessen werden. Gemessen ließ es Thunderbird die ganze Mailansicht samt geöffneter
+    // Mail erst mit der neuen Breite des Fensters und gleich danach noch einmal mit der neuen Breite der Mail anordnen,
+    // in jedem Bild. Beim ersten Aufruf wird verglichen; passt die Rechnung nicht (andere Breite der Leiste), wird wie bisher
+    // gemessen. Kanten liegen auf ganzen Bildpunkten des Bildschirms, darum gerundet
+    let spalteStart = null; // Breite der Bereiche-Leiste bei gridStart, false: passt nicht
+    const follow = spalte => {
+      if (ab.closed) {
+        return;
       }
+      let dazu;
+      if (Number.isFinite(spalte) && spalteStart !== false) {
+        const dpr = ab.devicePixelRatio || 1;
+        const px = Math.round(spalte * dpr) / dpr;
+        if (spalteStart === null) {
+          dazu = grow();
+          const start = dazu + px;
+          spalteStart = [0, SPALTE_VOLL].find(v => Math.abs(v - start) < 0.75) ?? false;
+        } else {
+          dazu = spalteStart - px;
+        }
+      }
+      grid.style.setProperty(msgProp, `${Math.max(0, msgAt(dazu))}px`);
     };
     if (top) {
       top.__mcColumnFollow = follow;
@@ -679,7 +701,7 @@ class EnhancerOberflaeche {
     if (!spaces || w.__mcSpacesAnimating) {
       return;
     }
-    const FULL = 89;
+    const FULL = SPALTE_VOLL;
     const DURATION = motionMs(250);
     const curve = cubicBezier(0.25, 0.1, 0.25, 1);
     const showing = spaces.isHidden;
@@ -713,7 +735,7 @@ class EnhancerOberflaeche {
       }
       // gemeinsame Animation mit der Ordnerliste: Leseansicht im selben Bild
       // nachziehen, die Mailliste bleibt stehen (animateSidebar, column)
-      w.__mcColumnFollow?.();
+      w.__mcColumnFollow?.(v);
     };
     const clear = () => {
       bar?.style.removeProperty("--spaces-total-width");

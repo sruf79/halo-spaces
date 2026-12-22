@@ -15041,6 +15041,44 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
    sonst ließ sich die Trennlinie bei wenig Platz (Today-Pane offen, schmales
    Fenster) in keine Richtung bewegen. --mt-msg-want: gewünschte Mailbreite,
    ohne gezogene Liste wie bisher 480 px */
+/* Breiten der drei Spalten nicht an alles darunter vererben: Thunderbird und das
+   Ein-/Ausblenden der Seitenleiste (oberflaeche.js) schreiben sie als Variable an
+   das Raster (body). Eigene Variablen vererben sich sonst, jede Änderung ließ
+   Thunderbird alle rund 2400 Elemente der Mailansicht neu berechnen (rund 5 ms),
+   beim Ein-/Ausblenden zwei- bis dreimal je Bild; ebenso jede neue Breite des
+   Fensters über --mt-3p-room. Gebraucht werden sie nur am Raster selbst, an
+   Mailliste und Mail und am Schatten der Seitenleiste – dort ausdrücklich
+   übernommen (inherit), tiefer nicht */
+@property --folderPaneSplitter-width {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --messagePaneSplitter-width {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --mt-3p-room {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --mt-msg-want {
+  syntax: "*";
+  inherits: false;
+}
+
+#threadPane,
+#threadPane::before {
+  --folderPaneSplitter-width: inherit;
+}
+
+body.layout-vertical :is(#threadPane, #messagePane) {
+  --mt-3p-room: inherit;
+  --mt-msg-want: inherit;
+}
+
 body.layout-vertical {
   --mt-list-min: 300px;
   --mt-3p-room: calc(100vw - var(--folderPaneSplitter-width, 0px) - 2px);

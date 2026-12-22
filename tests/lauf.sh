@@ -165,21 +165,15 @@ trap 'exit 1' INT TERM HUP
 puls_kuerzen
 puls start - - "Schleife gestartet (PID $$, ${TROCKEN:+Trockenlauf, }Repo $REPO, Werte $KONF_DATEI)"
 log "Start ${TROCKEN:+(Trockenlauf) }PID $$, Repo $REPO, Werte $KONF_DATEI"
-# Testrunde durch Neustart abgerissen (Gruppe „unterwegs“: .kd ohne .rc, gruppe.lock tot, Protokoll über eine Minute alt):
-# Ergebnis 6 schreiben, nach_main reiht sie wie „abgelehnt“ wieder ein; schon gepusht → nur noch --pruefen (Fable A3)
+# Testrunde durch Neustart abgerissen (lauf-gnm-*.zeile ohne .rc und ohne .rc.gelesen, gruppe.lock tot, Protokoll über eine
+# Minute alt): Ergebnis 6 schreiben, nach_main reiht sie wie „abgelehnt“ wieder ein, schon gepusht nur noch als --pruefen
+# (Fable-Prüfung 22.12.2026 A3 und Gegenprüfung; nur beim Start)
 if [[ -z $TROCKEN ]] && ! sperre_lebt $NACHT/gruppe.lock; then
-  for z in $NACHT/lauf-gnm-*.kd(N); do
-    b=${z%.kd}
+  for z in $NACHT/lauf-gnm-*.zeile(N); do
+    b=${z%.zeile}
     [[ -e $b.rc || -e $b.rc.gelesen ]] && continue
     (( EPOCHSECONDS - $(stat -f %m $b.txt 2>/dev/null || print 0) > 60 )) || continue
-    n=${b##*-} tg=${${b:t}#lauf-gnm-}; tg=${tg%-*}
-    p=$(sed -n 's/^nach main gepusht: [0-9a-f]*\.\.\([0-9a-f]*\)$/\1/p' $b.txt 2>/dev/null | tail -1)
-    if [[ -n $p ]]; then print -r -- "--pruefen $p"$'\t'"-"$'\t'"$n"$'\t'"$tg" > $b.zeile
-    elif [[ ! -s $b.zeile ]]; then
-      zw=$(awk -F'\t' -v n=$n '$1 == n { z = $2 } END { print z }' $NACHT/$tg-lauf-gruppen.tsv 2>/dev/null)
-      [[ -n $zw ]] && print -r -- "$zw"$'\t'"$(<$z)"$'\t'"$n"$'\t'"$tg" > $b.zeile
-    fi
-    print 6 > $b.rc; log "Gruppe $tg-$n: Testrunde abgerissen (Neustart) – wird wieder eingereiht${p:+ (schon gepusht: --pruefen $p)}"
+    print 6 > $b.rc; log "${b:t}: Testrunde abgerissen (Neustart) – wird wieder eingereiht"
   done
 fi
 
@@ -654,10 +648,15 @@ alt_pruefen() {   # Auswahlregel Punkt 8: „Wartet auf Prüfung“ über 2 Tage
   log "Punkt 8: ${#${(f)aus}} Einträge „Wartet auf Prüfung“ über 2 Tage ohne Testlauf ($(cut -f1 <<< $aus | paste -sd' ' -)) → Testrunde ${sha[1,7]} zuerst"
 }
 gruppe_wieder_vorn() {   # <lauf-gnm-Basis> <Tag> <Nr> <Grund> – abgelehnte Gruppe mit ihrer Zeile (.zeile) wieder vorn in die
-                         # Warteschlange, höchstens dreimal, dann Meldung an den director (Fable-Prüfung 22.12.2026 A2/F12)
-  local b=$1 z n
+                         # Warteschlange, höchstens dreimal, dann Meldung an den director (Fable-Prüfung 22.12.2026 A2/F12, A3);
+                         # war der Push schon durch, nur noch „--pruefen <Stand>“, nie den Zweig (sonst „grün“ ohne Test)
+  local b=$1 z n p
   [[ -r $b.zeile ]] && z=$(<$b.zeile)
   [[ -n $z ]] || { log "Gruppe $2-$3 ($4): keine Zeile $b.zeile – nicht wieder eingereiht"; return 0 }
+  if [[ $z != --pruefen\ * ]]; then
+    p=$(sed -n 's/^nach main gepusht: [0-9a-f]*\.\.\([0-9a-f]*\)$/\1/p' $b.txt 2>/dev/null | tail -1)
+    [[ -n $p ]] && z="--pruefen $p"$'\t'"-"$'\t'"$3"$'\t'"$2"
+  fi
   n=$(( $(cat $b.versuche 2>/dev/null || print 0) + 1 ))
   if (( n > 3 )); then
     HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Gruppe $2-$3 (${z%%$'\t'*}) zum vierten Mal abgelehnt ($4), nicht mehr eingereiht. Protokoll $b.txt. Die Schleife baut weiter." lauf >/dev/null 2>&1
@@ -708,13 +707,13 @@ nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Wartesch
     wuerde "tests/gruppe-nach-main.zsh ${${zw:#--pruefen *}:+--karten $kd }$zw $REPO abgekoppelt starten"
     return 0
   fi
-  print -r -- "$zw"$'\t'"$kd"$'\t'"$nr"$'\t'"$tg" > $NACHT/lauf-gnm-$tg-$nr.zeile   # Zeile für gruppe_wieder_vorn (abgelehnt)
+  # Zeile für gruppe_wieder_vorn (abgelehnt, abgerissen); ohne alte .rc.gelesen ist ein laufender Versuch am Start erkennbar
+  print -r -- "$zw"$'\t'"$kd"$'\t'"$nr"$'\t'"$tg" > $NACHT/lauf-gnm-$tg-$nr.zeile; rm -f $NACHT/lauf-gnm-$tg-$nr.rc.gelesen
   if [[ $zw == --pruefen\ * ]]; then
     ( CI_MAX=$K[CI_MAX] HALO_RUHE_AB=$K[RUHE_AB] HALO_START=$K[START] zsh $gnm --pruefen ${zw#--pruefen } $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
   else
     gruppe_status $tg $nr unterwegs "nach main $(hm)"
     print -r -- $kd > $NACHT/lauf-gnm-$tg-$nr.kd   # Karten der Gruppe unterwegs (gruppe_waehlen nimmt sie nicht noch einmal)
-    rm -f $NACHT/lauf-gnm-$tg-$nr.rc.gelesen
     ( CI_MAX=$K[CI_MAX] HALO_RUHE_AB=$K[RUHE_AB] HALO_START=$K[START] zsh $gnm --karten $kd $zw $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
   fi
   log "gruppe-nach-main gestartet: $zw (Gruppe $tg-$nr)"

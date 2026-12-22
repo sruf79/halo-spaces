@@ -19,7 +19,7 @@
 # einen Lauf, der älter als 45 Minuten ist (erst ab dem ersten Lauf).
 # Meldeweg: an_neon() aus tests/lauf-hilfen.zsh (HALO_NEON_SITZUNG je Ziel); HALO_PUSH_TROCKEN=1 sendet nichts.
 # Proben (Umgebung): HALO_ST_JETZT=<Epoche>, HALO_NACHT_DIR, HALO_IN_ARBEIT, HALO_ST_BAUTEN, HALO_ST_REPO (Standard
-# ~/halo-spaces), HALO_ST_LAUF_REPO (Klon der Schleife, Standard ~/halo-lauf/repo), HALO_ST_GH (Standard gh), HALO_ST_MELDEN (Befehl „<Ziel> <Text>“ statt an_neon, Rückgabe 0 = zugestellt).
+# ~/halo-spaces), HALO_ST_GH (Standard gh), HALO_ST_MELDEN (Befehl „<Ziel> <Text>“ statt an_neon, Rückgabe 0 = zugestellt).
 emulate -L zsh
 export TZ=Europe/Vienna LC_ALL=en_US.UTF-8
 zmodload zsh/datetime
@@ -28,7 +28,6 @@ path=(/opt/homebrew/bin /usr/local/bin $path)
 
 NACHT=${HALO_NACHT_DIR:-$HOME/halo-nacht}
 REPO=${HALO_ST_REPO:-$HOME/halo-spaces}
-LREPO=${HALO_ST_LAUF_REPO:-$HOME/halo-lauf/repo}   # Gruppen-Zweige der Schleife liegen dort, nicht in ~/halo-spaces (Fable F3 a)
 GH=${HALO_ST_GH:-gh}
 GHREPO=${HALO_ST_GHREPO:-sruf79/halo-spaces}
 IN_ARBEIT=${HALO_IN_ARBEIT:-$NACHT/in-arbeit.tsv}
@@ -64,10 +63,19 @@ lebt() {   # <Kette mit Komma>: lebt ein Prozess außer dem ersten?
   for p in $k; do kill -0 $p 2>/dev/null && return 0; done
   return 1
 }
+# Lebende 24-Stunden-Schleife (~/halo-nacht/schleife.lock, PID und Startzeit): ihre Einträge in in-arbeit.tsv (Prozesskette mit
+# ihrer PID) überspringen, sie wird unten über den Puls überwacht (Fable-Prüfung 22.12.2026 F3 a und Gegenprüfung)
+PULS=${HALO_ST_PULS:-$NACHT/lauf.puls} SLOCK=${HALO_ST_SCHLEIFE_LOCK:-$NACHT/schleife.lock}
+S_PID=
+if [[ -r $SLOCK ]]; then
+  read -r sp ss < $SLOCK
+  [[ $sp == <-> ]] && kill -0 $sp 2>/dev/null && [[ -z $ss || ${(j: :)${=$(ps -o lstart= -p $sp 2>/dev/null)}} == "${(j: :)${=ss}}" ]] && S_PID=$sp   # Leerzeichen vereinheitlicht (Tag einstellig, angehängte Leerzeichen)
+fi
 if [[ -r $IN_ARBEIT ]]; then
   while IFS=$'\t' read -r ep id titel kette zw ord; do
     [[ $ep == <-> ]] && (( JETZT - ep <= 86400 )) || continue
     lebt "$kette" || continue
+    [[ -n $S_PID && ,$kette, == *,$S_PID,* ]] && continue
     z=$zw; [[ $z == - || $z == main || $z == HEAD ]] && z=
     bau "${z:-$id}" $ep "$titel" "$z"
   done < $IN_ARBEIT
@@ -83,15 +91,12 @@ fi
 # ~/halo-nacht/schleife.lock lebt (PID und Startzeit). Fortschritt = Zeit der letzten Puls-Zeile (~/halo-nacht/lauf.puls,
 # Tab: ISO-Zeit, Schritt, „wartet bis“ HH:MM oder -, PID der Claude-Runde oder -, Text); ein „wartet bis“ in der Zukunft
 # und eine lebende Claude-Runde jünger als SCHLEIFE_RUNDE_MAX Minuten (Standard 135, über RUNDE_MAX hinaus beendet die
-# Wache sie) zählen als Fortschritt „jetzt“, solange auch für die Zweige pruef/gruppe-* (Bau-Runde ohne Commit). Ruhezeit
-# der Schleife (Puls „ende“) meldet nichts; fehlt die Schleife von 06:30 bis 23:00 (kein lebendes schleife.lock), ist das
-# ein Bau „Schleife-fehlt“ ab der letzten Puls-Zeile, frühestens 06:30 (Fable-Prüfung 22.12.2026 F3 c).
-PULS=${HALO_ST_PULS:-$NACHT/lauf.puls} SLOCK=${HALO_ST_SCHLEIFE_LOCK:-$NACHT/schleife.lock}
-S_FORT= S_RUNDE= S_LEBT=
-if [[ -r $SLOCK && -r $PULS ]]; then
-  read -r sp ss < $SLOCK
-  if [[ $sp == <-> ]] && kill -0 $sp 2>/dev/null && [[ -z $ss || ${(j: :)${=$(ps -o lstart= -p $sp 2>/dev/null)}} == "${(j: :)${=ss}}" ]]; then   # Leerzeichen vereinheitlicht (Tag einstellig, angehängte Leerzeichen)
-    S_LEBT=1
+# Wache sie) zählen als Fortschritt „jetzt“. Ruhezeit der Schleife (Puls „ende“) meldet nichts; fehlt die Schleife von
+# 06:30 bis 23:00 (kein lebendes schleife.lock), ist das ein Bau „Schleife-fehlt“ ab der letzten Puls-Zeile, frühestens
+# 06:30, mit den Schwellen oben (Fable-Prüfung 22.12.2026 F3 c).
+S_FORT=
+if [[ -r $PULS ]]; then
+  if [[ -n $S_PID ]]; then
     IFS=$'\t' read -r pz pschritt pwb ppid ptext <<< "$(tail -1 $PULS)"
     pe=$(date -j -f '%Y-%m-%dT%H:%M:%S%z' "$pz" +%s 2>/dev/null)
     if [[ $pe == <-> && $pschritt != ende ]]; then
@@ -100,12 +105,12 @@ if [[ -r $SLOCK && -r $PULS ]]; then
         we=$(date -j -r $pe -v${pwb%%:*}H -v${pwb##*:}M -v0S +%s 2>/dev/null)
         [[ $we == <-> ]] && { (( we < pe )) && (( we += 86400 )); (( we > JETZT )) && S_FORT=$JETZT }
       fi
-      [[ $ppid == <-> ]] && kill -0 $ppid 2>/dev/null && (( JETZT - pe < ${SCHLEIFE_RUNDE_MAX:-135} * 60 )) && S_FORT=$JETZT S_RUNDE=1
+      [[ $ppid == <-> ]] && kill -0 $ppid 2>/dev/null && (( JETZT - pe < ${SCHLEIFE_RUNDE_MAX:-135} * 60 )) && S_FORT=$JETZT
       bau Schleife $pe "24-Stunden-Schleife, Schritt $pschritt" ""
     fi
   fi
 fi
-if [[ -z $S_LEBT && -r $PULS ]] && (( HM >= 630 && HM < 2300 )); then
+if [[ -z $S_PID && -r $PULS ]] && (( HM >= 630 && HM < 2300 )); then
   pz=$(tail -1 $PULS | cut -f1); pe=$(date -j -f '%Y-%m-%dT%H:%M:%S%z' "$pz" +%s 2>/dev/null)
   ab=$(date -j -r $JETZT -v6H -v30M -v0S +%s)
   [[ $pe == <-> ]] && (( pe > ab )) && ab=$pe
@@ -113,16 +118,13 @@ if [[ -z $S_LEBT && -r $PULS ]] && (( HM >= 630 && HM < 2300 )); then
 fi
 
 fortschritt() {   # <Schlüssel> → Epoche des letzten Fortschritts
-  local z=${B_ZWEIG[$1]} f=${B_START[$1]} t n r ref lg
+  local z=${B_ZWEIG[$1]} f=${B_START[$1]} t n ref lg
   [[ $1 == Schleife && -n $S_FORT ]] && { print -r -- $S_FORT; return }
   if [[ -n $z ]]; then
-    for r in $REPO $LREPO; do
-      for ref in refs/remotes/origin/$z refs/heads/$z; do
-        t=$(git -C $r log -1 --format=%ct $ref -- 2>/dev/null)
-        [[ $t == <-> ]] && (( t > f )) && f=$t
-      done
+    for ref in refs/remotes/origin/$z refs/heads/$z; do
+      t=$(git -C $REPO log -1 --format=%ct $ref -- 2>/dev/null)
+      [[ $t == <-> ]] && (( t > f )) && f=$t
     done
-    [[ $z == pruef/gruppe-* && -n $S_RUNDE ]] && f=$JETZT   # Bau-Runde der Schleife läuft (Puls mit lebender Claude-Runde)
     lg=$NACHT/bau/${z//\//-}.log
     if [[ -e $lg ]]; then
       t=$(zstat +mtime $lg 2>/dev/null)

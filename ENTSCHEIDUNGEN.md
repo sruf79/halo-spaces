@@ -581,3 +581,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Wortlaut** (Maintainer 22.12.2026, laut director, der ihn mir weitergegeben hat; neon hat ihn nicht selbst gehört): „ja dann folge ich deinen entscheidungen“.
 - **Inhalt** (Deutung des directors, 22.12.2026, `~/halo-director/2026-12-22-vorarbeit-pr88-wischen.md` Abschnitt 4): (a) Aus PR #88 (DDespo, Wischen auf Mailkarten) werden nur die Funktionen und Tests übernommen, die dort unter „Übernehmen“ stehen, mit DDespo als Mitautor, kein Merge; Aktionen und Aussehen sind eigener Bau; das Löschen einer zugeklappten Unterhaltung fragt weiter nach. (b) Store-Text: „Mails erscheinen immer als Karten“ / „Messages always appear as cards“ statt der Tabelle (Board Lt6Lk); der Store-Text selbst ist Sache von comms (Entwurf).
 - **Umsetzung** (neon, 22.12.2026): Eintrag hier mit dem nächsten Doku-Push; `termine.txt`: Termin 23.12. 12:00 (SV7pc) erledigt, neuer Termin 28.12. 10:00 neon (Standardwert „Move discarded messages into“ in Apple Mail, frisches Konto, Notiz an SV7pc und designer), Notiz am Eintrag SV7pc.
+
+## 22.12.2026: M_uvg auf die Vorzugsliste
+
+- **Wortlaut** (Maintainer 22.12.2026, direkt in neon): „M_uvg auf die Vorzugsliste, allein in einer Runde, nach TLMzA.“
+- **Umsetzung** (neon, 22.12.2026): Zeile in `~/halo-nacht/vorrang.txt` (Schritte 1–3, allein in einer Runde, nach TLMzA); Termin 5.1.2027 09:30 director (M_uvg) abgehakt (entfällt); Notiz am Board-Eintrag steht aus, weil das GitHub-Abfragelimit sie gerade ablehnt.

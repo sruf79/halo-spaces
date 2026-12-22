@@ -596,10 +596,11 @@ nach_bau() {   # <Nr> <Zweig> <Ordner> <Ergebnisdatei> <Kartendatei> <Name> [vor
     if [[ -n $7 && -s $WARTESCHLANGE ]]; then { print -r -- $z; cat $WARTESCHLANGE } > $WARTESCHLANGE.neu && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE
     else print -r -- $z >> $WARTESCHLANGE; fi
     log "$name fertig gebaut ($(zeilen $kd) Karten), wartet auf main"
-  elif [[ -n $ABGEBROCHEN || ! -s $erg ]] && z=$(git -C $REPO rev-list --count origin/main..$zw 2>/dev/null) && (( z > 0 )); then
-    # Runde abgebrochen bzw. ohne Ergebnisdatei, aber mit eigenen Commits: Zweig nicht löschen, director melden (Fable A7/F13)
+  elif [[ $nr == <-> ]] && z=$(git -C $REPO rev-list --count origin/main..$zw 2>/dev/null) && (( z > 0 )); then
+    # echte Gruppe ohne gemeldete Karte, aber mit eigenen Commits (Abbruch, Limit, Absturz): Zweig nicht löschen, director
+    # melden; die Karten behält gruppe_bauen (keine Notiz „ohne Ergebnis“), bis er entschieden hat (Fable A7/F13, Gegenprüfung)
     print -r -- "$nr"$'\t'"$zw"$'\t'"$PHASE"$'\t'"liegt"$'\t'"$name" >> $GRUPPEN
-    HALO_NEON_SITZUNG=director an_neon "INFO [lauf] $name: Bau-Runde ohne Ergebnis${ABGEBROCHEN:+ (von der Wache beendet)}, Zweig $zw mit $z Commit(s) bleibt im Klon $REPO stehen (nicht gelöscht, nicht nach main); die Einträge gingen ohne Fehlversuch zurück." lauf >/dev/null 2>&1
+    HALO_NEON_SITZUNG=director an_neon "INFO [lauf] $name: Bau-Runde ohne gemeldete Karte${ABGEBROCHEN:+ (von der Wache beendet)}, Zweig $zw mit $z Commit(s) bleibt im Klon $REPO stehen (nicht gelöscht, nicht nach main); Karten unverändert. Bitte entscheiden." lauf >/dev/null 2>&1
     log "$name: Runde ohne Ergebnis, Zweig $zw mit $z Commit(s) bleibt stehen (director gemeldet)"
   else
     print -r -- "$nr"$'\t'"$zw"$'\t'"$PHASE"$'\t'"leer"$'\t'"$name" >> $GRUPPEN
@@ -622,8 +623,10 @@ gruppe_bauen() {
   arbeitskopie $zw $wt || return 1
   claude_runde bauen $modell "$(kopf "Gruppe $nr „$GRUPPE_NAME“ bauen (Abschnitt „Bau-Runde“ des Auftrags). Einträge (Item-ID, Aufwand, Modell, Titel):
 $AUSWAHL" $erg $abschnitt $wt $zw)" ${${TROCKEN:+$REPO}:-$wt} $(frist $K[RUNDE_MAX])
-  # nicht gemeldete Einträge ohne Fehlversuch zurück
-  [[ -z $TROCKEN ]] && for id in ${(f)"$(cut -f1 <<< $AUSWAHL)"}; do
+  # nicht gemeldete Einträge ohne Fehlversuch zurück; nicht, wenn nichts gemeldet ist, der Zweig aber Commits trägt (nach_bau
+  # lässt ihn dann stehen und meldet ihn dem director, Gegenprüfung Punkt 4)
+  [[ -z $TROCKEN ]] && { grep -q '^erledigt ' $erg 2>/dev/null || (( $(git -C $REPO rev-list --count origin/main..$zw 2>/dev/null || print 0) == 0 )) } \
+    && for id in ${(f)"$(cut -f1 <<< $AUSWAHL)"}; do
     grep -qE "^(erledigt|zurück|zurueck) $id( |$)" $erg 2>/dev/null && continue
     board notiz $id "**$(date '+%d.%m.%Y %H:%M'):** Bau-Runde der Schleife ohne Ergebnis${ABGEBROCHEN:+ (Höchstdauer $K[RUNDE_MAX] Min.)}: zurück ohne Fehlversuch."
     board status $id arbeit

@@ -16,7 +16,7 @@ Zeiten in Wiener Zeit.
 
 ## Volldampf 22.12. bis 4.1.
 
-Ausnahme des Maintainers (21.12.2026: „Volldampf vom 22.12. 01:00 bis 4.1. 01:00“; Umsetzung `ENTSCHEIDUNGEN.md` 21.12.2026): Der Nachtlauf darf bis 08:45 arbeiten. Tagsüber arbeitet die Schleife mit `AGENTEN_TAG=4`, nachts `AGENTEN_NACHT=6`; im 5-Stunden-Fenster beginnt ab 90 % nichts Neues bis zum Fensterende (`FUENF_STUNDEN_MAX_TAG=90`), die Wochengrenze bleibt 98 %. Push-Stopp 23:00 für alle. Es gibt keinen Volldampf-Wächter (Dienst entladen), keine Drossel und kein Zwischen-Release. Der Schalter ist `volldampf_setzen`; am 4.1. 09:15 nimmt neon die drei Werte aus `lauf-lokal.conf` (Termin in `termine.txt`). Die Tabellenzeilen dieser Datei zu Tagesroutine, Wächter und Drossel gelten in dieser Zeit nicht.
+Ausnahme des Maintainers (21.12.2026: „Volldampf vom 22.12. 01:00 bis 4.1. 01:00“; Umsetzung `ENTSCHEIDUNGEN.md` 21.12.2026): Der Nachtlauf darf bis 08:45 arbeiten. Tagsüber arbeitet die Schleife mit `AGENTEN_TAG=4`; `AGENTEN_NACHT=6` wirkt erst mit Stufe 2, bis dahin arbeitet nachts der Nachtlauf; im 5-Stunden-Fenster beginnt ab 90 % nichts Neues bis zum Fensterende (`FUENF_STUNDEN_MAX_TAG=90`), die Wochengrenze bleibt 98 %. Push-Stopp 23:00 für alle. Es gibt keinen Volldampf-Wächter (Dienst entladen), keine Drossel und kein Zwischen-Release. Der Schalter ist `volldampf_setzen`; am 4.1. 09:15 nimmt neon die drei Werte aus `lauf-lokal.conf` (Termin in `termine.txt`). Die Tabellenzeilen dieser Datei zu Tagesroutine, Wächter und Drossel gelten in dieser Zeit nicht.
 
 ## Zeitplan eines Tages
 
@@ -58,7 +58,7 @@ der Plan-Tabelle der Umbau-Woche (`~/halo-berichte/2026-11-25-plan-tabelle.md` A
 | Tag | Zeit | Wer | Was | Fundstelle |
 |---|---|---|---|---|
 | Di | 01:00 | – | automatischer Wochenreset, Sollkurve beginnt neu | Maintainer 19.11.2026, 23.11.2026 (ENTSCHEIDUNGEN.md) |
-| Sa (die werktägliche vorgezogene Doku-Prüfung bei +150 Zeilen entfällt, Maintainer 22.12.2026; die Dienstags-Prüfung des inspectors deckt Regeländerungen ab) | 08:00 | inspector (`dokupruefung`, `wochenpruefung.sh --doku`, Dienst nur samstags) | Doku-Prüfung; vorher verwaiste Test-Thunderbird beenden, wartet auf den Nachtlauf bis 09:15, CI bis 10:00 | `tests/wochenpruefung.sh` |
+| Sa | 08:00 | inspector (`dokupruefung`, `wochenpruefung.sh --doku`, Dienst nur samstags) | Doku-Prüfung; vorher verwaiste Test-Thunderbird beenden, wartet auf den Nachtlauf bis 09:15, CI bis 10:00 | `tests/wochenpruefung.sh` |
 | Sa | 22:15 | designer (`rundgang`) | Design-Rundgang; Start spätestens 23:30, Ende im Skript spätestens So 00:30 (vorher 01:15); vorher und in jeder Warterunde mit Thunderbird als Grund verwaiste Test-Thunderbird beenden. Sammelfrage S3 Punkt 6 (25.11.2026): Rundgang endet spätestens 00:30, der Kaltstart 00:45 bleibt; im Skript umgesetzt am 27.11.2026 (`HART`, Plan Z6) | `tests/rundgang-woche.sh` |
 | Di | 06:00 | inspector (`wochenpruefung`) | Wochenprüfung (7 Tage bis Di 06:00; Maintainer 20.12.2026, vorher So 08:00); vorher verwaiste Test-Thunderbird beenden, wartet wie die Doku-Prüfung | `tests/wochenpruefung.sh` |
 

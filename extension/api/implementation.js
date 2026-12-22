@@ -15694,8 +15694,11 @@ class CardEnhancer {
       }
       glowSoon();
     };
+    // (Solange die Bereiche-Leiste gleitet, ruht sie: Größenänderungen der eingebetteten Seiten steigen bis ins Hauptfenster
+    // auf, die Mailansicht ändert ihre Breite dabei in jedem Bild, und jede Aktualisierung ließ sie zusätzlich ganz neu
+    // anordnen. Die Breite führt glowResized nach, am Ende der Bewegung rufen die sideEdgeUpdaters sie wieder auf)
     const glowSoon = () => {
-      if (!glowFrame) {
+      if (!glowFrame && !w.__mcSpacesAnimating) {
         glowFrame = w.requestAnimationFrame(() => {
           glowFrame = 0;
           updateGlow();

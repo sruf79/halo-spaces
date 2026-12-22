@@ -13,6 +13,7 @@ art=other
 [[ "$1 $2" == "api graphql" ]] && art=node
 [[ "$1 $2" == "project item-create" ]] && art=create
 [[ "$1 $2" == "api graphql" && "$*" == *updateProjectV2DraftIssue* ]] && art=mut
+[[ "$1 $2" == "api graphql" && "$*" == *"items(first:100,after:"* && "$*" == *"__typename"* ]] && art=liste
 [[ "$1 $2" == "api rate_limit" ]] && { print $(( $(date +%s) + 2 )); exit 0 }
 print -r -- "$art ${(j: :)@}" >> $T/aufrufe
 for f in limit kaputt; do
@@ -23,6 +24,10 @@ for f in limit kaputt; do
   fi
 done
 [[ $art == list ]] && cat $T/board.json
+if [[ $art == liste ]]; then   # (sparsame Abfrage: nur mit liste.an, dann je Eintrag eine Zeile wie nach --jq; sonst Fehler → Rückfall auf item-list)
+  [[ -e $T/liste.an ]] || exit 1
+  jq -c '.items[] | {id, status, typ, title, content: {id: .content.id, title: .title, body: .content.body, type: "DraftIssue"}}' $T/board.json
+fi
 [[ $art == create ]] && print PVTI_new
 if [[ $art == node ]]; then   # (Einzelabfrage per id: gh wendet --jq an, hier gleich das Ergebnis)
   i=${${(M)@:#i=*}#i=}
@@ -204,11 +209,11 @@ B export > $T/aus 2>&1; rc=$?
 pruefe "export ohne Datumsquelle: createdAt und statusSeit null, kein Abbruch" '(( rc == 0 )) && [[ $(jq -c "[.items[] | [.createdAt, .statusSeit]] | unique" $T/aus) == "[[null,null]]" ]]'
 print -r -- '[{"id":"PVTI_a","createdAt":"2026-11-01T10:00:00Z","statusSeit":"2026-11-10T09:00:00Z"}]' > $T/alter.json
 : > $T/aufrufe; B export > $T/aus 2>&1
-pruefe "export: Datum aus dem frischen Zwischenspeicher, keine Abfrage" '[[ $(jq -r ".items[] | select(.id == \"PVTI_a\") | \"\(.createdAt) \(.statusSeit)\"" $T/aus) == "2026-11-01T10:00:00Z 2026-11-10T09:00:00Z" ]] && ! grep -q "api graphql --paginate" $T/aufrufe'
+pruefe "export: Datum aus dem frischen Zwischenspeicher, keine Abfrage" '[[ $(jq -r ".items[] | select(.id == \"PVTI_a\") | \"\(.createdAt) \(.statusSeit)\"" $T/aus) == "2026-11-01T10:00:00Z 2026-11-10T09:00:00Z" ]] && ! grep -q "api graphql --paginate.*createdAt" $T/aufrufe'
 touch -t 202001010000 $T/alter.json
 print -r -- '[{"id":"PVTI_b","createdAt":"2026-11-05T10:00:00Z","fieldValueByName":{"name":"Todo","updatedAt":"2026-11-06T10:00:00Z"}}]' > $T/leitstand.json
 : > $T/aufrufe; B export > $T/aus 2>&1
-pruefe "export: jüngerer Leitstand-Stand zählt, keine Abfrage" '[[ $(jq -r ".items[] | select(.id == \"PVTI_b\") | \"\(.createdAt) \(.statusSeit)\"" $T/aus) == "2026-11-05T10:00:00Z 2026-11-06T10:00:00Z" ]] && ! grep -q "api graphql --paginate" $T/aufrufe'
+pruefe "export: jüngerer Leitstand-Stand zählt, keine Abfrage" '[[ $(jq -r ".items[] | select(.id == \"PVTI_b\") | \"\(.createdAt) \(.statusSeit)\"" $T/aus) == "2026-11-05T10:00:00Z 2026-11-06T10:00:00Z" ]] && ! grep -q "api graphql --paginate.*createdAt" $T/aufrufe'
 touch -t 202001010000 $T/alter.json $T/leitstand.json
 : > $T/aufrufe; B export > $T/aus 2>&1; rc=$?
 pruefe "export: alter Stand → Abfrage; liefert sie nichts, bleibt der alte Stand" '(( rc == 0 )) && grep -q "api graphql --paginate" $T/aufrufe && [[ $(jq -r ".items[] | select(.id == \"PVTI_b\") | .createdAt" $T/aus) == "2026-11-05T10:00:00Z" ]]'
@@ -315,4 +320,13 @@ pruefe "Aufrufhilfe nennt stand" 'B 2>/dev/null | grep -q "board.sh stand <id|Mu
 for a in nachtlauf tagesroutine designer wochenpruefung rundgang auslastung; do
   pruefe "Auftrag $a-auftrag.md nennt Status „Pausiert“" "grep -q 'Pausiert' $HIER/$a-auftrag.md"
 done
+
+# 10. Sparsame Listenabfrage (board-liste.zsh): gültig → keine item-list; leer oder Fehler → Rückfall auf item-list
+rm -f $T/w.txt $T/list.limit $T/node.limit $T/zw.json
+: > $T/aufrufe; : > $T/liste.an
+B liste >/dev/null 2>&1; rc=$?
+pruefe "sparsame Abfrage: Liste ohne item-list" '(( rc == 0 )) && (( $(anzahl liste) == 1 )) && (( $(anzahl list) == 0 ))'
+rm -f $T/liste.an $T/zw.json; : > $T/aufrufe
+B liste >/dev/null 2>&1; rc=$?
+pruefe "sparsame Abfrage ohne Antwort: Rückfall auf item-list" '(( rc == 0 )) && (( $(anzahl list) == 1 ))'
 exit $F

@@ -111,7 +111,11 @@ if netz; then
   # Board schonend: ein frischerer Zwischenspeicher von board.sh zählt mit, sonst höchstens alle 15 Minuten neu laden
   ZW=$N/board-zwischen.json
   if [[ -s $ZW && ( ! -s $Q/board.json || $(zstat +mtime $ZW) -gt $(zstat +mtime $Q/board.json) ) ]]; then cp $ZW $Q/board.json.neu && mv $Q/board.json.neu $Q/board.json; fi
-  alt $Q/board.json 900 && holen $Q/board.json gh project item-list 1 --owner sruf79 --limit 1000 --format json
+  # sparsame Abfrage (board-liste.zsh), sonst wie bisher gh project item-list
+  if alt $Q/board.json 900; then
+    if [[ -r $HIER/board-liste.zsh ]] && zsh $HIER/board-liste.zsh > $Q/board.json.neu 2>/dev/null </dev/null && [[ -s $Q/board.json.neu ]]; then mv $Q/board.json.neu $Q/board.json
+    else rm -f $Q/board.json.neu; holen $Q/board.json gh project item-list 1 --owner sruf79 --limit 1000 --format json; fi
+  fi
   # Issues: nur Nummer, Titel, Zeit des letzten Beitrags und ob er von uns (oder einem Bot) ist – keine Nutzernamen
   alt $Q/issues.json 900 && holen $Q/issues.json gh issue list -R $GH_REPO --state open -L 100 --json number,title,createdAt,author,comments \
     --jq '[.[] | ((.comments | last) // {author: .author, createdAt: .createdAt}) as $l

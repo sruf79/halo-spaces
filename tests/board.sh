@@ -112,7 +112,9 @@ FRISCH=
 board_laden() {
   [[ -n $BOARD ]] && return 0
   if [[ -z $FRISCH ]] && zw_frisch; then BOARD=$(<$ZWISCHEN); [[ -n $BOARD ]] && return 0; fi
-  BOARD=$(gh_wdh project item-list 1 --owner sruf79 --limit 1000 --format json) || BOARD=
+  # sparsame Abfrage zuerst (board-liste.zsh), sonst wie bisher gh project item-list
+  [[ -r ${SKRIPT:h}/board-liste.zsh ]] && BOARD=$(zsh ${SKRIPT:h}/board-liste.zsh </dev/null 2>/dev/null) || BOARD=
+  [[ -n $BOARD ]] || BOARD=$(gh_wdh project item-list 1 --owner sruf79 --limit 1000 --format json) || BOARD=
   [[ -n $BOARD ]] && zw_speichern $BOARD
   [[ -n $BOARD ]]
 }

@@ -19147,8 +19147,8 @@ def run_checks(m, version, profile, results):
           const zu = async () => { if (nw) { nw.close(); await bis(() => nw.closed, "zweites Fenster zu", 5000); nw = null; } };
           const auf = async (name, gemerkt) => {
             await zu();
-            // (das Hauptfenster merkt sich seine Stelle ebenfalls, 1 s nach der letzten Messung)
-            await ruhig(300); w.clearTimeout(w.__mcBarSave);
+            // (das Hauptfenster merkt sich seine Stelle ebenfalls, bis zu 1 s nach einer Messung)
+            await ruhig(300); w.clearTimeout(w.__mcBarSave); w.__mcBarSave = null;
             if (gemerkt) Services.prefs.setStringPref(PREF, JSON.stringify(gemerkt)); else Services.prefs.clearUserPref(PREF);
             nw = w.openDialog("chrome://messenger/content/messenger.xhtml", "_blank", "chrome,all,dialog=no");
             const x = nw;
@@ -19191,6 +19191,10 @@ def run_checks(m, version, profile, results):
             T.apply(x, falsch); falsch.x = T.places(x);
             await auf("falsch", falsch);
             await zu();
+            // dicht folgende Messungen (wie kurz nach dem Start) schieben das Merken nicht hinaus
+            await ruhig(1200); Services.prefs.clearUserPref(PREF);
+            for (let i = 0; i < 9; i++) { T.remember(w); await wait(200); } // feste Pause: der Abstand der Messungen ist hier die Prüfung
+            out.gemerktTrotzMessungen = !!Services.prefs.getStringPref(PREF, "");
             // Rückfall im Stilblatt
             const root = d.documentElement, op = () => +getComputedStyle(d.getElementById("unifiedToolbarContent")).opacity;
             root.setAttribute("mc-bar-wait", ""); await new Promise(q => w.requestAnimationFrame(q));
@@ -19209,7 +19213,7 @@ def run_checks(m, version, profile, results):
               and not ohne["gemerkt"] and ohne["eingeblendet"] and ohne["falsch"] == 0
               and mit["gemerkt"] and mit["ausGemerkt"] and not mit["eingeblendet"] and mit["falsch"] == 0
               and falsch["gemerkt"] and falsch["ausGemerkt"] and falsch["eingeblendet"]
-              and res["warten"] == 0 and res["rueckfall"])
+              and res["gemerktTrotzMessungen"] and res["warten"] == 0 and res["rueckfall"])
         return ok, f"{res}"
     check("Symbolleiste (Mail): Knöpfe stehen beim Öffnen des Fensters sofort richtig – ohne gemerkte Stelle erst eingeblendet, wenn sie "
           "feststeht, nie ein sichtbarer Sprung; ohne Messung erscheinen sie von selbst", toolbar_start_place, results)

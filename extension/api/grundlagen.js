@@ -2226,6 +2226,7 @@ const ToolbarStart = {
   forget() {
     for (const top of Services.wm.getEnumerator("mail:3pane")) {
       top.clearTimeout(top.__mcBarSave);
+      top.__mcBarSave = null;
     }
     Services.prefs.clearUserPref(BAR_PLACE_PREF);
   },
@@ -2239,10 +2240,14 @@ const ToolbarStart = {
     }
   },
 
-  // 1 s nach der letzten Messung merken (nicht bei jedem Bild einer Größenänderung)
+  // höchstens einmal je Sekunde merken (nicht bei jedem Bild einer Größenänderung), immer mit dem Stand danach
   remember(top) {
-    top.clearTimeout(top.__mcBarSave);
+    // (läuft schon: nicht neu ansetzen, sonst schieben dicht folgende Messungen das Merken endlos hinaus)
+    if (top.__mcBarSave) {
+      return;
+    }
     top.__mcBarSave = top.setTimeout(() => {
+      top.__mcBarSave = null;
       try {
         const content = this.content(top);
         // (per Klick geöffnetes Suchfeld lässt Pillen weichen, das gilt beim nächsten Start nicht)

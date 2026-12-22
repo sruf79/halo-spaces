@@ -34112,14 +34112,16 @@ Neu
           const findBox = () => ([...cd.querySelectorAll("#paneDeck checkbox[checked]")].find(vis) || [...cd.querySelectorAll("#paneDeck checkbox")].find(vis))?.querySelector(".checkbox-check");
           let checked = findBox();
           // in „Appearance“ blieb ohne Window Layout und Tabellen-Optionen kein Kästchen sichtbar: dann aus „General“
-          // gotoPref ist asynchron (fügt die Seite erst nach der Übersetzung ein): abwarten, sonst auf langsamen Rechnern
-          // noch kein sichtbares Kästchen (Flackern „checkbox: None“ unter Linux)
-          if (!checked) { await cw.gotoPref("paneGeneral"); checked = await until(findBox, 5000); }
+          // Kategorie anklicken wie ein Nutzer, nicht gotoPref() rufen: hing die Erweiterung schon in der Seite, bevor
+          // „Appearance“ gewählt war, übergeht sie den ersten direkten Aufruf der Startseite (verspäteter Startaufruf
+          // Thunderbirds) – die Seite blieb auf „Appearance“ ohne Kästchen (Flackern „checkbox: None“). Der Wechsel ist
+          // asynchron (Thunderbird fügt die Seite erst nach der Übersetzung ein): auf das Kästchen warten
+          if (!checked) { cd.getElementById("category-general").click(); checked = await until(findBox, 5000); }
           const radio = cd.querySelector("#paneDeck radio:not(.appearance-options radio) .radio-check");
           const tileCheck = cd.querySelector("#defaultFlagUnthreaded .radio-check");
           // verschachtelte Unterüberschriften („Card view options“, „Display width“) wie der Kartentitel 13 px
           const legends = [...new Set([...cd.querySelectorAll("#paneDeck legend")].map(l => cs(l).fontSize))];
-          await cw.gotoPref("paneChat"); await ruhig(1200);
+          cd.getElementById("category-chat").click(); await ruhig(1200);
           const num = await until(() => cd.querySelector("#paneDeck input[type=number]"), 5000);
           const out = { width: Math.round(deck.width), offset: Math.round(deck.left - box.left),
             checkbox: checked ? [cs(checked).appearance, cs(checked).borderTopLeftRadius] : null,

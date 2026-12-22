@@ -555,3 +555,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Wortlaut** (Maintainer 21.12.2026, direkt in neon): „Ausnahme zu meinem Entscheid vom 20.12.: Volldampf vom 22.12. 01:00 bis 4.1. 01:00.“
 - **Umsetzung** (neon, 21.12.2026, Schritte genau nach seinem Satz): Dienst `at.halo-spaces.volldampf-waechter` entladen; `volldampf_setzen 2026-12-22T01:00+01:00 2027-01-04T01:00+01:00 "Doppelte Nutzung bis 3.1. (Maintainer 21.12.2026)"`; in `~/.config/halo-spaces/lauf-lokal.conf` `AGENTEN_TAG=4`, `AGENTEN_NACHT=6`, `FUENF_STUNDEN_MAX_TAG=90`; Schleife (`at.halo-spaces.lauf`) neu gestartet, damit sie die Werte liest. Grundlage: `~/halo-berichte/2026-12-21-fable-volldampf.md`.
+
+## 22.12.2026: Fable-Entscheidungen (Notfall-Halbsatz, Antwortweg ohne Namen)
+
+- **Wortlaut** (Maintainer 22.12.2026, direkt in neon): „Fable-Entscheidung 22.12.: AGENTS.md:203 Halbsatz Notfall und Antwortweg-Satz in AGENTS.md und sekretariat.md eintragen“
+- **Umsetzung** (neon, 22.12.2026; Inhalt laut `~/halo-director/2026-12-22-fable-entscheidungen.md` Punkte 5e und 7, Maintainer über Fable 22.12.2026): `AGENTS.md` „Rot bleibt rot“: „nie ein nacktes `git revert` (Ausnahme: Notfall nach `docs/notfall.md`)“; `AGENTS.md` „neon erreichen“ und `docs/stellen/sekretariat.md`: „Hat die anfragende Sitzung keinen Namen in ListAgents, gilt die Notiz am Board-Eintrag (Board-ID, was eingetragen oder abgelehnt wurde und warum) als Antwort.“

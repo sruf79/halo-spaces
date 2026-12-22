@@ -162,6 +162,7 @@ bekannte Sitzung, `docs/neon-sitzung.md`) – dann sagen, welcher mit welcher Me
 Ergebnisse von neon abwarten und weitergeben, nie selbst erfinden. Keine Anfrage bleibt ohne Antwort
 (Antwortregel oben), auch nicht bei einem Fehler des Sendewegs: nacheinander Namen (`SendMessage`),
 `ListAgents`/`get_session` versuchen, dann den Maintainer bitten (keine Kennungen als Weg).
+Hat die anfragende Sitzung keinen Namen in ListAgents, gilt die Notiz am Board-Eintrag (Board-ID, was eingetragen oder abgelehnt wurde und warum) als Antwort.
 
 **neon schlank halten** – alle Sitzungen teilen sich neons Kontext: eine vollständige Nachricht je
 Auftrag (was, Zweig bzw. Commit, Port ab 2850, Form der Antwort, z. B. „nur OK/FEHLER-Zeilen“), keine
@@ -200,7 +201,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   `zsh tests/kontingent.sh`.
 - Die Aufgabenliste nur zu Beginn eines Laufs laden, vor Push, CI und Release nicht erneut.
 - **Rot bleibt rot:** Ursache belegen, dann höheres Modell; ein belegter Fix, nie die Prüfung abschwächen.
-  Rücknahme nur über `tests/rot-nebenzweig.sh`, nie ein nacktes `git revert`. Stufen und Ablauf:
+  Rücknahme nur über `tests/rot-nebenzweig.sh`, nie ein nacktes `git revert` (Ausnahme: Notfall nach `docs/notfall.md`). Stufen und Ablauf:
   `docs/neon-sitzung.md` Schritte 0–6, `docs/release.md` „Rote Änderung auf einen Nebenzweig“.
 - Alltag und Volldampf: `docs/alltagsmodus.md`, `docs/volldampf-regelwerk.md`,
   `docs/regelwerk-kontingent.md`; Volldampf-Schalter `zsh tests/volldampf.sh an|aus|status` nur auf neon,

@@ -70,7 +70,7 @@ Klons) und den Gruppenzweig pruef/gruppe-<datum>-<n>, abgezweigt von origin/main
    tests/designer-auftrag.md, davor ein Kopf „JETZT: Eintrag <id> „<Titel>“; Lauf: Schleife <Tag>; Ergebnisdatei
    <Arbeitsordner>/designer-<id>.erg; Berichtsabschnitt <Arbeitsordner>/designer-<id>.md“. Nie zwei Designer zugleich.
    Ausnahme (Maintainer 11.12.2026): Soll festgelegt und Aufwandszeile „Modell: Sonnet“ → ein Sonnet-Unteragent baut
-   nach dem Soll; Notiz „wartet auf Abnahme designer“. Vorgaben: docs/design-vorgaben.md (G1–G15). Gemischte
+   nach dem Soll; Notiz „zur Abnahme“ (mit Datum, Wortlaut wie in tests/designer-auftrag.md). Vorgaben: docs/design-vorgaben.md (G1–G15). Gemischte
    Einträge: der sichtbare Teil an den designer; ist das sichtbare Ergebnis der Kern, der ganze Eintrag. Ergebnis des
    designers gegen G1–G15 prüfen; verstößt es gegen eine Regel, einmal Einspruch mit Kennung und Zitat (neuer
    Unteragent mit demselben Kopf plus „Einspruch: …“); bleibt es strittig, „zurück <id> strittig“, nichts committen.

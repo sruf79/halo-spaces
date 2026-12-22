@@ -1160,6 +1160,19 @@ class EnhancerOberflaeche {
         const msgGap = Math.round(msg.width + gap);
         if (gap >= 0.5 && msgGap > msg.width) {
           msgSplitter.width = msgGap;
+          return;
+        }
+        // Ohne gesetzte Mailbreite (nach dem Start) teilt Thunderbirds Raster den Platz zwischen Ordnerliste und Mail
+        // auf: Bei 1280 px mit Today-Pane war die Ordnerliste 183 statt 206 px breit, Mailliste und Knöpfe standen
+        // 23 px weiter links als vor dem Beenden. Was der Ordnerliste fehlt, gibt die Mail bis zu ihrer Mindestbreite
+        const folderSplitter = win.paneLayout?.folderPaneSplitter;
+        const folder = win.document.getElementById("folderPane")?.getBoundingClientRect().width;
+        if (msgSplitter.width == null && folder && folderSplitter?.width && !folderSplitter.isCollapsed) {
+          const spare = msg.width - (parseFloat(win.getComputedStyle(pane).minWidth) || 300);
+          const give = Math.min(folderSplitter.width - folder, spare);
+          if (give >= 1) {
+            msgSplitter.width = Math.round(msg.width - give);
+          }
         }
         return;
       }

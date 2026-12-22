@@ -19173,6 +19173,64 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Import: Outlook-PST – Mails als Kopie in Lokale Ordner mit Ordnerbaum, Betreff, gelesen/markiert und Anhang, zweiter Import ohne Duplikate, im Import-Assistenten eigene Quelle mit Ordnern, Anzahl und Häkchen, Ziel, Abschluss; Menü File ohne eigenen PST-Punkt", pst_import_mail, results)
 
+    def pst_import_lost():
+        # Outlook-Datendatei importieren: was in der Datei nicht lesbar war (Anhänge, Unterordner), nennt der Abschluss im
+        # Assistenten – Einzahl und Mehrzahl, nach den Zahlen und vor „Not copied“, nur bei einer Zahl über 0, als
+        # gewöhnlicher Text des Berichts; die Mail kommt trotzdem an, Bcc bleibt in der Kopie. Erfundene Daten: lost und
+        # broken setzen hier die Attrappen (das Zählen beim Lesen prüfen die Logik-Tests)
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { MsgHdrToMimeMessage } = ChromeUtils.importESModule("resource:///modules/gloda/MimeMessage.sys.mjs");
+          const name = "Halo PST-Verlust";
+          const mk = (i, extra = {}) => ({ subject: `Verlust ${i}`, date: new Date(Date.UTC(2026, 9, i, 10)),
+            from: { name: "Dora", email: "dora@example.invalid" }, to: [{ name: "Halo", email: "halo@example.invalid" }],
+            text: `Text ${i}`, messageId: `pst-verlust-${i}@example.invalid`, read: true, ...extra });
+          const src = (broken, ...folders) => ({ name, broken, mail: folders.map(([f, ...items]) => ({ name: f, count: items.length, depth: 0, path: [f], items })) });
+          const runs = {
+            many: src(2, ["Eingang", mk(1, { lost: 2, bcc: [{ name: "Berta", email: "berta@example.invalid" }] }), mk(2, { lost: 1 }), mk(3)], ["Defekt", mk(4), { error: true }]),
+            one: src(1, ["Eingang", mk(5, { lost: 1 })]),
+            onlyFolder: src(1, ["Eingang", mk(6)]),
+            onlyAtt: src(0, ["Eingang", mk(7, { lost: 2 })]),
+            // zweiter Import: die Mail ist schon da und wird nicht noch einmal kopiert
+            again: src(0, ["Eingang", mk(7, { lost: 2 })]),
+            none: src(0, ["Eingang", mk(8)]) };
+          const out = {};
+          const local = () => MailServices.accounts.localFoldersServer.rootFolder;
+          for (const [key, source] of Object.entries(runs)) {
+            const cw = await w.__mcPstWizard(source);
+            const doc = cw?.document;
+            if (!doc) { out[key] = null; continue; }
+            const pane = doc.getElementById("tabPane-halopst");
+            pane.querySelector("footer .continue").click();
+            await until(() => pane.dataset.step == "summary", 5000);
+            pane.querySelector(".before-progress").click();
+            await until(() => pane.classList.contains("complete"), 30000);
+            const report = doc.querySelector(".mc-pst-report"), c = cw.getComputedStyle(report);
+            out[key] = { text: report.textContent, plain: !report.childElementCount, look: [c.color, c.fontWeight, c.fontSize, c.backgroundColor].join(" "),
+              result: pane.dataset.result };
+            cw.close();
+          }
+          const target = local().getChildNamed(name), inbox = target?.getChildNamed("Eingang");
+          const h = inbox && [...inbox.msgDatabase.enumerateMessages()].find(x => x.messageId == "pst-verlust-1@example.invalid");
+          out.bcc = h ? await Promise.race([new Promise(r => MsgHdrToMimeMessage(h, null, (_, mm) => r(mm?.headers?.bcc ?? null), true)), wait(8000)]) : null;
+          out.total = inbox?.getTotalMessages(false);
+          try { target && local().propagateDelete(target, true); } catch (e) { out.cleanup = String(e); }
+          return out;""")
+        rest = "The originals are still in the Outlook data file."
+        want = {
+            "many": f"Import finished. 4 messages imported in 2 folders. 3 attachments could not be read. 2 folders could not be read. {rest} Not copied: Defekt",
+            "one": f"Import finished. 1 messages imported in 1 folders. 1 attachment could not be read. 1 folder could not be read. {rest}",
+            "onlyFolder": f"Import finished. 1 messages imported in 1 folders. 1 folder could not be read. {rest}",
+            "onlyAtt": f"Import finished. 1 messages imported in 1 folders. 2 attachments could not be read. {rest}",
+            "again": "Import finished. 0 messages imported in 1 folders. 1 messages were already there.",
+            "none": "Import finished. 1 messages imported in 1 folders."}
+        got = {k: (res.get(k) or {}).get("text") for k in want}
+        ok = (got == want and all(res[k]["plain"] and res[k]["look"] == res["none"]["look"] for k in want) and res["none"]["result"] == res["again"]["result"] == "done"
+              and res["one"]["result"] == "failed" and res.get("total") == 7
+              and len(res.get("bcc") or []) == 1 and "berta@example.invalid" in res["bcc"][0])
+        return ok, f"{res}"
+    check("Import: Outlook-PST – Abschluss nennt nicht lesbare Anhänge und Ordner (Einzahl, Mehrzahl, vor „Not copied“, ohne Zeile bei 0) und wo die Originale liegen, die Mail kommt trotzdem an und behält Bcc", pst_import_lost, results)
+
     def pst_import_contacts_calendar():
         # Outlook-Datendatei importieren (Reihe PST 3/3): Kontakte als neues Adressbuch und Termine/Aufgaben als neuer lokaler
         # Kalender mit dem Namen der Datei, je als Kopie; zweiter Import ohne Duplikate (UID); im Assistenten die Auswahl der

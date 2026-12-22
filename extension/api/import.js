@@ -107,7 +107,8 @@ const PstImport = {
   // Ordnerbaum { name, count, cls, children, ref }. Grenzen für Tiefe und
   // Ordnerzahl; ein Ordner, dessen Unterordner nicht lesbar sind, fehlt nur
   // selbst (die Bibliothek scheitert an manchen neueren PSTs aus Office 365 –
-  // vorher hing sie dabei endlos, siehe tools/pst-bundle/fix.py)
+  // vorher hing sie dabei endlos, siehe tools/pst-bundle/fix.py). broken an der
+  // Wurzel: so viele Unterordner fehlen (mindestens einer je nicht lesbarer Liste)
   scan(pst) {
     let n = 0, broken = 0;
     const MAX_DEPTH = 30, MAX_FOLDERS = 10000;
@@ -116,7 +117,7 @@ const PstImport = {
       try {
         subs = folder.hasSubfolders ? folder.getSubFolders() : [];
       } catch (e) {
-        broken++;
+        broken += Math.max(1, Number(folder?.subfoldersTable?.rowCount) || 0);
         log("pst folder error", String(e).slice(0, 160));
       }
       const out = [];
@@ -138,6 +139,7 @@ const PstImport = {
     if (!n && broken) {
       throw new Error("pst: folder tree unreadable");
     }
+    root.broken = broken;
     return root;
   },
   // Ordnerbaum als Liste: [{ name, count, depth }], Gesamtzahl der Mails
@@ -342,9 +344,9 @@ const PstImport = {
     }
     return out;
   },
-  KEEP: ["from", "sender", "reply-to", "to", "cc", "subject", "date", "in-reply-to", "references"],
+  KEEP: ["from", "sender", "reply-to", "to", "cc", "bcc", "subject", "date", "in-reply-to", "references"],
   // Mail als RFC-822-Text. d: { headers (Original-Kopf, optional), from: { name,
-  // email }, to, cc: [{ name, email }], subject, date, messageId, inReplyTo,
+  // email }, to, cc, bcc: [{ name, email }], subject, date, messageId, inReplyTo,
   // text, html, attachments: [{ name, type, data (Bytes), cid, message (d) }] }.
   // Kopfzeilen aus dem Original gehen vor; Inhalte als Base64, Zeilenende CRLF
   mime(d, depth = 0) {
@@ -368,6 +370,7 @@ const PstImport = {
     put("reply-to");
     put("to", list(d.to) && `To: ${list(d.to)}`);
     put("cc", list(d.cc) && `Cc: ${list(d.cc)}`);
+    put("bcc", list(d.bcc) && `Bcc: ${list(d.bcc)}`);
     put("subject", `Subject: ${this.word(d.subject || "")}`);
     put("date", this.rfcDate(d.date) && `Date: ${this.rfcDate(d.date)}`);
     if (this.bare(d.messageId)) {
@@ -701,39 +704,62 @@ const PstImport = {
       }
     }
   },
+  // Mail aus der PST. lost: so viele Anhänge und eingebettete Mails (auch in
+  // eingebetteten Mails) waren nicht lesbar und fehlen in der Kopie
   mailOf(msg, store, depth = 0) {
     const s = v => (v == null ? "" : String(v));
     const date = msg.clientSubmitTime || msg.messageDeliveryTime || null;
-    const to = [], cc = [];
+    const to = [], cc = [], bcc = [];
     for (let i = 0; i < (msg.numberOfRecipients || 0); i++) {
       try {
         const r = msg.getRecipient(i);
         if (r) {
-          (r.recipientType == 2 ? cc : r.recipientType == 1 ? to : []).push({ name: s(r.displayName), email: this.email(r.smtpAddress, r.emailAddress) });
+          ({ 1: to, 2: cc, 3: bcc }[r.recipientType] || []).push({ name: s(r.displayName), email: this.email(r.smtpAddress, r.emailAddress) });
         }
       } catch {}
     }
     const attachments = [];
-    for (let i = 0; i < (msg.numberOfAttachments || 0); i++) {
+    let lost = 0;
+    const count = msg.numberOfAttachments || 0;
+    if (!count) {
+      // die Bibliothek meldet auch bei nicht lesbarer Anhangsliste 0: nachfragen (wie viele fehlen, ist dann
+      // unbekannt, mindestens einer)
+      try {
+        msg.processAttachments?.();
+      } catch (e) {
+        lost++;
+        log("pst attachment error", String(e).slice(0, 160));
+      }
+    }
+    for (let i = 0; i < count; i++) {
       try {
         const a = msg.getAttachment(i);
         const name = s(a.longFilename || a.filename || a.displayName) || "attachment";
         // 5: eingebettete Nachricht (weitergeleitete Mail als Anhang)
         if (a.attachMethod == 5) {
           const inner = depth < 3 && a.embeddedPSTMessage;
-          if (inner) {
-            attachments.push({ name: name.endsWith(".eml") ? name : `${name}.eml`, message: this.mailOf(inner, store, depth + 1) });
+          if (!inner) {
+            throw new Error(depth < 3 ? "embedded message unreadable" : "embedded message too deep");
           }
+          const message = this.mailOf(inner, store, depth + 1);
+          attachments.push({ name: name.endsWith(".eml") ? name : `${name}.eml`, message });
+          lost += message.lost;
           continue;
         }
         const stream = a.fileInputStream;
         const len = stream ? Number(stream.length) : 0;
+        // ohne Daten: nur ein wirklich leerer Anhang bleibt (filesize wirft, wenn die Daten fehlen); ein Verweis
+        // oder Objekt (attachMethod über 1) ohne Daten ist keine leere Datei
+        if (!len && (a.filesize > 0 || (!stream && a.attachMethod > 1))) {
+          throw new Error("attachment without data");
+        }
         const data = new Uint8Array(len);
         if (len) {
           stream.read(data);
         }
         attachments.push({ name, type: s(a.mimeTag), data, cid: s(a.contentId), inline: !!a.contentId && !!msg.bodyHTML });
       } catch (e) {
+        lost++;
         log("pst attachment error", String(e).slice(0, 160));
       }
     }
@@ -745,7 +771,7 @@ const PstImport = {
     return {
       headers: s(msg.transportMessageHeaders), subject, date,
       from: { name: s(msg.senderName || msg.sentRepresentingName), email: this.email(msg.senderEmailAddress, msg.sentRepresentingEmailAddress) },
-      to, cc, text: s(msg.body), html: s(msg.bodyHTML), attachments,
+      to, cc, bcc, text: s(msg.body), html: s(msg.bodyHTML), attachments, lost,
       messageId: this.bare(msg.internetMessageId) || `pst.${this.hash(`${store}|${s(msg.descriptorNodeId)}|${subject}|${date?.getTime?.()}`)}@halo.spaces`,
       inReplyTo: s(msg.inReplyToId), read: !!msg.isRead, flagged,
     };
@@ -807,12 +833,13 @@ const PstImport = {
   // was der Assistent und der Import brauchen: { name, mail: [{ name, count,
   // depth, path, items() }], contacts: [{ name, count, items() }], calendar:
   // [{ name, count, items() }] (Termine und Aufgaben) } – items() liefert die
-  // Einträge nacheinander
+  // Einträge nacheinander; broken: so viele Ordner waren nicht lesbar
   source(pst, name) {
-    const plan = this.plan(this.scan(pst));
+    const root = this.scan(pst);
+    const plan = this.plan(root);
     const wrap = (list, conv) => list.map(f => ({ name: f.name, count: f.count, depth: f.depth, path: f.path,
       items: () => this.items(f.node.ref, x => conv(x, name)) }));
-    return { name, mail: wrap(plan.mail, (m, n) => this.mailOf(m, n)), contacts: wrap(plan.contacts, (c, n) => this.contactOf(c, n)),
+    return { name, broken: root.broken, mail: wrap(plan.mail, (m, n) => this.mailOf(m, n)), contacts: wrap(plan.contacts, (c, n) => this.contactOf(c, n)),
       calendar: [...wrap(plan.calendar, (a, n) => this.eventOf(a, n)), ...wrap(plan.tasks, (t, n) => this.taskOf(t, n))] };
   },
   // Anzahl je Teil (für Übersicht und Auswahl)
@@ -866,6 +893,7 @@ const PstImport = {
       return null;
     }
     const job = { stop: false, folders: 0, copied: 0, skipped: 0, failedMessages: 0, failed: [], done: [],
+      lostAttachments: 0, lostFolders: Number(source.broken) || 0,
       contacts: { added: 0, skipped: 0, failed: 0 }, events: { added: 0, skipped: 0, failed: 0 } };
     this.running = job;
     try {
@@ -955,6 +983,7 @@ const PstImport = {
         } else if (await this.addMessage(d, dest)) {
           id && have.add(id);
           job.copied++;
+          job.lostAttachments += Number(d.lost) || 0;
           mine++;
         } else {
           failed++;
@@ -1373,12 +1402,23 @@ PstImport.hookWizard = function (cw) {
       job.events.skipped && lines.push(tr("{n} events and tasks were already there.", { n: job.events.skipped }));
       job.events.failed && job.failed.push(tr("Calendar"));
     }
+    // was in der Kopie fehlt, weil es in der Datei nicht lesbar war
+    const lostAtts = job?.lostAttachments || 0, lostFolders = job?.lostFolders || 0;
+    if (lostAtts) {
+      lines.push(lostAtts == 1 ? tr("1 attachment could not be read.") : tr("{n} attachments could not be read.", { n: lostAtts }));
+    }
+    if (lostFolders) {
+      lines.push(lostFolders == 1 ? tr("1 folder could not be read.") : tr("{n} folders could not be read.", { n: lostFolders }));
+    }
+    if (lostAtts || lostFolders) {
+      lines.push(tr("The originals are still in the Outlook data file."));
+    }
     if (!job || job.failed.length) {
       lines.push(tr("Not copied: {list}", { list: [...new Set(job?.failed || [state.source.name])].join(", ") }));
     }
     report.textContent = lines.join(" ");
     desc.textContent = tr(job?.stop ? "Import stopped." : "Import finished.");
-    pane.dataset.result = job?.stop ? "stopped" : job && !job.failed.length ? "done" : "failed";
+    pane.dataset.result = job?.stop ? "stopped" : job && !job.failed.length && !lostAtts && !lostFolders ? "done" : "failed";
     pane.classList.add("complete");
     close();
   };

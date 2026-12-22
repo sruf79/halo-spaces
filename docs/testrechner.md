@@ -159,7 +159,7 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   (Stand `~/halo-aufgaben/doku-pruefung.stand`) nur bei geänderten `.md` oder geänderten
   Skripten, die eine `.md` nennt, mit Abgleich gegen alle `.md` auf Widersprüche,
   und als Vollprüfung am ersten Samstag im Monat bzw. mit `~/halo-nacht/DOKU-VOLL`,
-  werktags nur vorgezogen (**entfällt seit Maintainer 22.12.2026**) bei mehr als 150 neuen Zeilen in `AGENTS.md` oder `ENTSCHEIDUNGEN.md`
+  (die vorgezogene Prüfung an Werktagen entfällt, Maintainer 22.12.2026)
   (Maintainer 9.12.2026) (Ergänzung vom selben Tag, Wortlaut in `ENTSCHEIDUNGEN.md`; Regeln = Deutung der Sitzung
   global.design.comparison, `tests/MAC-MINI.md` Abschnitt 16);
   GitHub-Kommunikation nur bei Neuem von anderen seit „Letzte Prüfung“ (dazu fällige Nachfragen bzw.
@@ -221,10 +221,7 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   die Wirkung an der Kennzahl; wirkt es nicht, empfiehlt sie die Rücknahme. Release-Sperre,
   `if:`-Bedingungen der Mac-Jobs und Freigaberegeln bleiben ohnehin unangetastet. Bericht
   `~/halo-berichte/<datum>-wochenpruefung.md`. `tests/MAC-MINI.md` Abschnitt 15.
-- **Doku-Prüfung:** samstags 08:00 (LaunchAgent, unverändert nur samstags), werktags nur vorgezogen (**entfällt seit Maintainer 22.12.2026**)
-  bei mehr als 150 neuen Zeilen in `AGENTS.md` oder `ENTSCHEIDUNGEN.md`: dann startet sie die Tagesroutine in
-  ihrer ersten Runde im Hintergrund und wartet nicht auf sie (director 10.12.2026, `doku_vorziehen` in
-  `tests/vorpruefung.zsh`; kein Doppelstart, höchstens einmal am Tag). Wartet ebenso bis 09:15 auf den
+- **Doku-Prüfung:** samstags 08:00 (LaunchAgent, unverändert nur samstags) (die vorgezogene Prüfung an Werktagen entfällt, Maintainer 22.12.2026). Wartet ebenso bis 09:15 auf den
   Nachtlauf, prüft `tests/wochenpruefung.sh --doku` mit Fable die `.md`-Dateien auf
   Widersprüche, Veraltetes, Doppeltes, Unklares und Abweichungen vom Code
   (Kennzahlen in `~/halo-aufgaben/doku-kennzahlen.json`), berichtigt

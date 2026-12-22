@@ -78,7 +78,7 @@ Die Kommunikation mit Nutzern auf GitHub übernimmt der Agent selbstständig.
   schließbare PRs mit fertiger Zeile für `tests/pr-freigaben.txt` vor; eingetragen wird erst mit Zitat
   des Maintainers (13.11.2026). Ausnahme (Dauerfreigabe 14.11.2026, „ja bitte“, `ENTSCHEIDUNGEN.md`):
   Der Director trägt selbst ein (Issue-Feld `director`, Vermerk „Director <Datum>, Nachweis: <Hashes>,
-  Release <x.y.z>“), wenn der Inhalt nachweislich in `main` ist (kein nicht übernommener Fremdcode),
+  Release <x.y.z>“), wenn unser eigener Code das Problem oder den Wunsch aus dem PR nachweislich ganz löst und geprüft ist (Maintainer 22.12.2026),
   die Hashes in einem Release liegen bzw. mit dem laufenden kommen und der Dank „Fixed in x.y.z“ nennt;
   `tests/pr-schliessen.sh` schließt erst, wenn jeder Hash im Tag `v<x.y.z>` liegt. Abgelehnt, unklar
   oder Inhalt nicht in `main`: weiter nur Vorschlag. Einen eigenen Hinweis an die GitHub-Routine gibt es nicht: Nach einem
@@ -166,7 +166,7 @@ Forks, Nachsehen und die feste Routine: `docs/github-komm.md` (vor jeder Bearbei
   Nutzer antworten (GitHub-Routine, Liste aus `tests/issue-abgleich.sh`), das Issue erst beim
   Release mit „Fixed in x.y.z“ schließen (`publish.sh`).
 - Pull Requests mergen, schließen oder Teile übernehmen nur mit Freigabe des Maintainers (Ausnahme:
-  Director-Einträge in `tests/pr-freigaben.txt` nach der Dauerfreigabe vom 14.11.2026, oben, mit der Bedingung vom 22.12.2026: unser eigener Code löst das Problem oder den Wunsch aus dem PR nachweislich ganz, ist geprüft und steht in einem veröffentlichten Release, sonst bleibt der PR offen).
+  Director-Einträge in `tests/pr-freigaben.txt` nach der Dauerfreigabe vom 14.11.2026, oben).
 - Abgelehnte PRs (Maintainer 18.11.2026): Ist die Ablehnung auf dem PR geschrieben, schließt neon ihn auf Meldung von `github.comm.routine` ohne Merge mit kurzem englischem Kommentar (ohne Apple, ohne Gedankenstriche) und trägt es in den Stand ein; die Routine selbst schließt nie.
 - Ton und Inhalt: Englisch, freundlich, knapp; nie auf die private Aufgabenliste verweisen, keine
   Interna (Testrechner, VM, Tokens), keine Zusagen zu Terminen.

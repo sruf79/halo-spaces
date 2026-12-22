@@ -112,7 +112,7 @@ Entfallen am 20.12.2026: die Anteils-Tabelle vom 15.12.2026 (Tag 7, Sitzungen 63
 `ALLTAG_RESERVE` stehen nur noch für die Zeile „verbraucht/Budget“ des Morgenbriefs in `tests/budget.conf`) und die
 Sitzungs-Sperre (Vorschlag 2: der Hook bleibt im Trockenlauf und wird nicht scharf geschaltet).
 
-**Messung und Sperre der Sitzungen (gebaut 10.12.2026, Sperre im Trockenlauf; die Sperre entfällt seit 20.12.2026, die Messung bleibt als Anzeige).** Der Leitstand (`tests/leitstand-status.zsh`,
+**Messung der Sitzungen (gebaut 10.12.2026; die Sperre gibt es seit 20.12.2026 nicht mehr, die Messung bleibt als Anzeige).** Der Leitstand (`tests/leitstand-status.zsh`,
 alle 5 Minuten) ruft `tests/token-bilanz.py --tag` auf: Wochenstand aus `kontingent.json` als Probe in
 `~/halo-nacht/leitstand/kontingent-proben.tsv` (8 Tage), Ergebnis `~/halo-nacht/budget-sperre.json` und Feld `verbrauch` in
 `status.json` (Tokens und Punkte je Sitzung, Sitzungen von Hand zusammen, gesperrt ja/nein; nur Zahlen und Sitzungsnamen).
@@ -120,17 +120,9 @@ Deutung (kein Wortlaut, Frage an den director offen): Punkte des Tages = Anstieg
 (höchstens 2 h alt) bis jetzt, bei einem Reset zählt der neue Stand; verteilt nach dem Anteil an allen Tokens des Tages auf
 neon (Unteragenten bei ihrer Hauptsitzung), wie die Umrechnung im Fable-Bericht 8.12.2026. Von Hand: neon, neon-board,
 director, designer, orga, inspector, comms und „sonstige“; Nachtlauf, Tagesroutine, Prüfungen, Rundgang, GitHub-Routine,
-Push, Wecker und Worker nicht. Tag = Kalenderdatum (Wiener Zeit), die Sperre endet um 00:00. Gesperrt, sobald die Sitzungen von
-Hand zusammen über dem Tagesanteil (`ALLTAG_SITZUNGEN` / 7 aus `tests/budget.conf`) liegen („über 9“, genau 9,0 sperrt nicht;
-director 10.12.2026); je Sitzung getrennt die Sitzung selbst (`eigen`) und ihre beauftragten Agenten (`unteragenten`), für
+Push, Wecker und Worker nicht. Tag = Kalenderdatum (Wiener Zeit). Je Sitzung getrennt die Sitzung selbst (`eigen`) und ihre beauftragten Agenten (`unteragenten`), für
 neon zusätzlich oben im Feld `neon`; die Punkte heißen in JSON, Mitschrift und Leitstand ausdrücklich Schätzung
-(`punkte_methode`), die Mitschrift schreibt je Stunde eine Zeile „Stand …“; nicht messbar (weniger als zwei
-Proben am Tag) heißt nicht gesperrt. Durchsetzung: `tests/budget-sperre-hook.sh` (PreToolUse für Agent/Task, SendMessage und
-send_message: Exitcode 2; UserPromptSubmit: Hinweis „nur dem Maintainer antworten“); Läufe mit `HALO_LAUF` nie. Schalter
-`~/halo-nacht/budget-sperre.txt` (erstes Wort `scharf`), sonst Trockenlauf: nichts gesperrt, Mitschrift „TROCKEN würde sperren …“
-in `~/halo-nacht/budget-sperre.log`, dort auch je Tag eine Zeile beim ersten Verbrauch. Scharf nur mit Satz des Maintainers;
-dazu gehören die Kopie `~/.config/halo-spaces/leitstand-status.zsh` und der Eintrag des Hooks in die Einstellungen der
-Sitzungen von Hand. Das Leeren der Sitzungen übernimmt `tests/sitzungen-leeren.sh` (scharf seit 12.12.2026, täglich 00:00 bis 01:15; `docs/sitzungen-leeren.md`). Logik-Prüfungen: `python3 tests/budget_sperre_test.py`, `zsh tests/leitstand_status_test.zsh`.
+(`punkte_methode`), die Mitschrift schreibt je Stunde eine Zeile „Stand …“. Das Leeren der Sitzungen übernimmt `tests/sitzungen-leeren.sh` (scharf seit 12.12.2026, täglich 00:00 bis 01:15; `docs/sitzungen-leeren.md`). Logik-Prüfungen: `python3 tests/budget_sperre_test.py`, `zsh tests/leitstand_status_test.zsh`.
 
 **Endspurt (Punkt 3, entfallen 20.12.2026).** Satz zu h aus `~/halo-berichte/2026-12-08-fable-mehr-fixes.md`, wörtlich (nur
 Verlauf, gilt nicht mehr): „Jede Woche gilt: Ziel ist 99 % des Wochenkontingents am

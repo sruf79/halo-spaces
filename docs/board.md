@@ -146,7 +146,7 @@ begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`
   `sruf79`). Die Einträge sind Entwürfe im Board (Draft Issues), keine
   Issues im Repo.
 - Titel auf Deutsch im Commit-Stil: `Bereich: kurze Beschreibung` (Bereich = einer der elf Anfänge, Abschnitt „Titelanfang und Verweiszeile“)
-  (z. B. `Kalender: …`, `Mailliste: …`), Details in den Text. Einträge aus einem
+  (z. B. `Kalender: …`, `Mail: …`), Details in den Text. Einträge aus einem
   GitHub-Issue oder Pull Request enden auf „[GitHub #n]“ (z. B.
   `Kalender: Termin verschwindet beim Verschieben [GitHub #42]`, siehe `docs/github-komm.md`).
 - Lokal: Zugriff über `gh` mit Scope `project` (auf neon per Homebrew, siehe

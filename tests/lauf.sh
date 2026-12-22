@@ -30,7 +30,8 @@ export HALO_LAUF=lauf
 #                                              nie ~/halo-spaces); endet ab RUHE_AB (der Dienst startet um START neu)
 #   lauf.sh --trocken [--einmal] [--bis <ISO>] [<Repo>]
 #                                              schreibt je Schritt nur „würde jetzt: …“ (Protokoll <datum>-lauf-trocken.log, Puls
-#                                              lauf-trocken.puls mit TROCKEN, Ergebnisse lauf-gnm-* bleiben unberührt, Berichte nach ~/halo-nacht/<datum>-lauf-trocken-*.md): kein Claude, kein
+#                                              lauf-trocken.puls mit TROCKEN, Ergebnisse lauf-gnm-* bleiben unberührt, Berichte
+#                                              nach ~/halo-nacht/<datum>-lauf-trocken-*.md): kein Claude, kein
 #                                              Push, kein Board, keine Arbeitskopie, kein lauf.lock; liest git, gh und Board. Läuft
 #                                              durch die Ruhezeit (24-Stunden-Probe). Mit HALO_JETZT=<ISO-Zeit> läuft eine
 #                                              simulierte Uhr (Warten springt), --bis <ISO> beendet die Probe, --einmal nach einer Runde.

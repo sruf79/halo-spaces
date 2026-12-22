@@ -32016,7 +32016,10 @@ Neu
     check("Kalender: „+N weitere“ in der Monatsansicht ohne Endlosschleife, volle Tage rollen nicht", month_more, results)
 
     def mail_search():
-        # Suchfeld oben: alle Postfächer, Datum („12.10“), Trefferzahl, gelbe Markierung, zurück beim Leeren
+        # Suchfeld oben: alle Postfächer, Datum („12.10“), Trefferzahl, gelbe Markierung, zurück beim Leeren. Die Suche
+        # beginnt über alle Postfächer: dort zählen Mails früherer Prüfungen mit (unter Linux gemessen: „Glasrand 12“,
+        # „Halo Rechnung“) – genau verglichen wird darum im Bereich „Suchtest“, über alle Postfächer müssen beide Treffer
+        # dabei sein, die unpassende Mail nicht, und der Kopf zählt genau die Zeilen
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
@@ -32040,16 +32043,27 @@ Neu
           const header = () => d.querySelector("#mcListHeader .mc-lh-count")?.textContent;
           const subjects = () => { const v = a3.gDBView; const r = []; for (let i = 0; i < (v?.rowCount || 0); i++) r.push(v.getMsgHdrAt(i).subject); return r.sort(); };
           const out = {};
-          fire("search", "12.10"); await until(() => a3.gDBView?.rowCount >= 2, 6000); await ruhig(500);
+          const done = () => !a3.document.documentElement.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching;
+          const has = (...l) => l.every(x => subjects().includes(x));
+          fire("search", "12.10"); await bis(() => done() && has("Rechnung Oktober", "Versendet: Paket"), "Suche 12.10 fertig", 10000);
+          await bis(() => header() == `${a3.gDBView.rowCount} results`, "Kopf zählt die Treffer", 5000);
+          out.dateAll = subjects(); out.countAll = header(); out.rowsAll = a3.gDBView.rowCount;
+          // Bereich „Suchtest“ (Abschnitt „Search“ der Ordnerliste)
+          const scope = () => a3.document.querySelector('#folderTree > li[data-mode="mc-search"] li.mc-search-row[data-mc-scope="folder"]');
+          scope().click(); await bis(() => scope()?.hasAttribute("mc-current") && done() && a3.gDBView?.rowCount == 2, "Suche 12.10 in Suchtest fertig", 10000);
+          await bis(() => header() == "2 results", "Kopf zählt 2 Treffer", 5000);
           out.date = subjects(); out.count = header();
-          fire("search", "rechnung"); await until(() => a3.gDBView?.rowCount == 1, 6000); await ruhig(800);
+          fire("search", "rechnung"); await bis(() => done() && a3.gDBView?.rowCount == 1, "Suche rechnung in Suchtest fertig", 10000);
+          // (die Karten füllt Thunderbird erst im nächsten Bild; verdecktes Testfenster: keine Karten, unten übersprungen)
+          await until(() => a3.document.querySelector('#threadTree tr[is="thread-card"] mark.mc-hit'), 3000); await ruhig(500);
           out.text = subjects();
           out.marks = [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"] mark.mc-hit')].map(e => e.textContent);
           out.visible = (() => { const row = a3.folderPane?.getRowForFolder?.(a3.gFolder.URI); return row ? Math.round(row.getBoundingClientRect().height) : 0; })();
           fire("autocomplete", ""); await bis(() => a3.gFolder?.name == "Suchtest" && a3.gDBView?.rowCount >= 3 && !a3.document.documentElement.hasAttribute("mc-search-stage"), "zurück im Ordner Suchtest", 5000); await ruhig(1500);
           out.back = a3.gFolder?.name; out.marksAfter = a3.document.querySelectorAll("mark.mc-hit").length;
           return out;""")
-        ok = (res["date"] == ["Rechnung Oktober", "Versendet: Paket"] and "2" in (res["count"] or "")
+        ok = (res["date"] == ["Rechnung Oktober", "Versendet: Paket"] and res["count"] == "2 results"
+              and "Ganz anderes Thema" not in res["dateAll"] and res["countAll"] == f"{res['rowsAll']} results"
               and res["text"] == ["Rechnung Oktober"] and res["visible"] == 0 and res["back"] == "Suchtest" and not res["marksAfter"])
         # Markierung braucht gezeichnete Karten (verdecktes Testfenster: übersprungen)
         visible = m.js("return d.visibilityState;") == "visible"
@@ -32587,17 +32601,17 @@ Neu
           out.section = { first: sec?.dataset.mode, title: sec?.querySelector(".mode-name")?.textContent,
                           rows: [...(sec?.querySelectorAll("li.mc-search-row") || [])].map(r => [r.dataset.mcScope.replace(/:.*/, ""), r.querySelector(".name")?.textContent, r.hasAttribute("mc-current")]) };
           out.titleAll = lh(".mc-lh-title"); out.countAll = lh(".mc-lh-count");
-          // Ort je Treffer „<Ordner> – <Konto>“ in der zweiten Zeile der Karte
-          out.loc = [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"] .thread-card-icon-info > .mc-loc')].map(e => e.textContent);
-          // (Befund, falls der Ort fehlt: welche Zeilen gezeichnet sind und ob die Karten geschmückt wurden)
-          if (!out.loc.length) { const q = sel => a3.document.querySelectorAll(sel).length;
-            out.locDiag = { cards: q('#threadTree tr[is="thread-card"]'), rows: q("#threadTree tbody tr"), infos: q('#threadTree tr[is="thread-card"] .thread-card-icon-info'),
-                            avatars: q('#threadTree tr[is="thread-card"] .mc-avatar'), dup: q("#threadTree tr[data-mc-dup]"), folder: a3.gFolder?.name, vis: d.visibilityState }; }
+          // Ort je Treffer „<Ordner> – <Konto>“ in der zweiten Zeile der Karte (hits() klappt alle Konversationen auf, Thunderbird
+          // legt dabei die Karten neu an und füllt sie erst im nächsten Bild: erst dann lesen)
+          const cards = () => [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"]')];
+          const locs = async () => { await bis(() => cards().length && cards().every(c => c.querySelector(".mc-avatar")), "Karten gefüllt", 5000);
+            return cards().map(c => c.querySelector(".thread-card-icon-info > .mc-loc")?.textContent ?? ""); };
+          out.loc = d.visibilityState == "visible" ? await locs() : null;
           // Konto „Lokale Ordner“ (A und B liegen dort): beide Treffer
           const localKey = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer)?.key;
           await pick("account:" + localKey); out.inLocal = hits(); out.titleLocal = lh(".mc-lh-title");
           // nur das Postfach, aus dem gesucht wurde
-          await pick("folder"); out.inA = hits();
+          await pick("folder"); out.inA = hits(); out.locA = d.visibilityState == "visible" ? await locs() : null;
           // gemerkte Treffer einer früheren Suche (die Mail ohne Begriff) – müssen bei der nächsten Suche verschwinden
           const sf = a3.gFolder, a2 = [...A.messages].find(h => h.messageId == "suche-a2@example.invalid");
           out.cacheApi = typeof A.msgDatabase.refreshCache == "function";
@@ -32642,7 +32656,10 @@ Neu
               and ["folder", "SucheA", False] in ((res.get("section") or {}).get("rows") or [])
               and any(r[0] == "account" for r in ((res.get("section") or {}).get("rows") or []))
               and res.get("titleAll") == "Searching – All Mailboxes" and (res.get("countAll") or "").endswith("results")
-              and any(t.startswith("SucheB – On ") for t in (res.get("loc") or []))
+              # (verdecktes Testfenster zeichnet keine Karten: Ort dann nicht prüfbar)
+              and (res.get("loc") is None or (len(res["loc"]) == 3 and sum(t.startswith("SucheB – On ") for t in res["loc"]) == 1
+                                              and sum(t.startswith("SucheA – On ") for t in res["loc"]) == 2))
+              and (res.get("locA") is None or (len(res["locA"]) == 2 and all(t.startswith("SucheA – On ") for t in res["locA"])))
               and res.get("curB") == [True, "SucheB"] and res.get("sectionAfter") is False and res.get("backB")
               and (res.get("phSmart") is None or (res["phSmart"] == "Search All Mailboxes" and {"suche-a1", "suche-b1"} <= set(res.get("inSmart") or [])
                                                   and not {"suche-a2", "suche-a3", "suche-b2"} & set(res.get("inSmart") or [])

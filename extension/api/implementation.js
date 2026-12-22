@@ -12982,6 +12982,7 @@ class CardEnhancer {
         }
         const state = JSON.stringify([card.UID, card.displayName, ...mails.map(m => [m.id, m.subject, m.read, dateText(m.date)])]);
         if (old?.__mcState == state) {
+          old.hidden = false; // Thunderbird blendet beim Neuanzeigen alle Abschnitte aus, siehe refresh()
           return;
         }
         const own = new Set([card.primaryEmail, ...(card.emailAddresses || [])].map(a => String(a || "").toLowerCase()));
@@ -13038,6 +13039,11 @@ class CardEnhancer {
           : [...new Set([card.primaryEmail, ...(card.emailAddresses || [])].filter(Boolean))];
         const key = addresses.length ? [card.UID, ...addresses].join("|") : null;
         if (key == shownKey && !again) {
+          // derselbe Kontakt neu angezeigt (z. B. nach dem Abgleich geändert): Thunderbird blendet dabei alle Abschnitte
+          // aus und nur seine eigenen wieder ein
+          if (key && d.getElementById("mcRecentMail")?.hidden) {
+            render(card, known.get(key) || []);
+          }
           return;
         }
         shownKey = key;

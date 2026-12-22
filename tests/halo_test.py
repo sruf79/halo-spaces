@@ -33074,7 +33074,7 @@ Neu
             const list = cw.cardsPane.cardsList;
             const row = await bis(() => { const v = list.view; const i = [...Array(v?.rowCount || 0).keys()].find(k => v.getCardFromRow(k)?.primaryEmail == addr); return i === undefined ? null : { i }; }, "Kontakt in der Liste", 6000);
             list.selectedIndex = row.i;
-            await bis(() => cw.detailsPane.currentCard?.primaryEmail == addr && cw.document.querySelectorAll("#mcRecentMail .mc-recent-row").length, "Recent Mail", 8000);
+            await bis(() => cw.detailsPane.currentCard?.primaryEmail == addr && cw.document.querySelectorAll("#mcRecentMail:not([hidden]) .mc-recent-row").length, "Recent Mail", 8000);
             await ruhig(500);
             return cw;
           };
@@ -33195,16 +33195,23 @@ Neu
           const list = cw.cardsPane.cardsList;
           const row = await bis(() => { const v = list.view; const i = [...Array(v?.rowCount || 0).keys()].find(k => v.getCardFromRow(k)?.primaryEmail == addr); return i === undefined ? null : { i }; }, "Kontakt in der Liste", 6000);
           list.selectedIndex = row.i;
-          const rows = () => [...cw.document.querySelectorAll("#mcRecentMail .mc-recent-subject")].map(e => e.textContent);
+          // nur der sichtbare Abschnitt: gleich nach der Auswahl steht noch der ausgeblendete des vorigen Kontakts da (hatte
+          // der auch zwei Mails, galt das Warten sofort als erfüllt, und danach war der Abschnitt weg)
+          const rows = () => [...cw.document.querySelectorAll("#mcRecentMail:not([hidden]) .mc-recent-subject")].map(e => e.textContent);
           await bis(() => rows().length == 2, "zwei Mails", 8000).catch(() => null);
           out.rows = rows();
+          // derselbe Kontakt wird im Hintergrund geändert (Abgleich): Thunderbird zeigt ihn neu an, der Abschnitt bleibt
+          const c2 = book.childCards.find(c => c.UID == card.UID); c2.setProperty("PopularityIndex", 7); book.modifyCard(c2);
+          await ruhig(800);
+          out.changed = rows();
           book.deleteCards([card]);
           for (const t of [...tm.tabInfo]) { if (t.mode?.name == "addressBookTab") tm.closeTab(t); }
           await ruhig(400);
           return out;""")
-        ok = res.get("indexed") is True and res.get("rows") == ["Me – Re: Index zwei", "Ina Index – Index eins"]
+        ok = (res.get("indexed") is True and res.get("rows") == ["Me – Re: Index zwei", "Ina Index – Index eins"]
+              and res.get("changed") == res.get("rows"))
         return ok, f"{res}"
-    check("Kontakte: Kontaktkarte zeigt „Recent Mail“ auch aus dem Suchindex (Ordner nicht geöffnet), eigene Mail als „Me“, Antwort mit „Re:“", contact_card_index, results)
+    check("Kontakte: Kontaktkarte zeigt „Recent Mail“ auch aus dem Suchindex (Ordner nicht geöffnet), eigene Mail als „Me“, Antwort mit „Re:“; bleibt stehen, wenn der angezeigte Kontakt im Hintergrund geändert wird", contact_card_index, results)
 
     def address_search():
         # Adressmenü im Mailkopf: „Search for <Name>“ vor „Send Message To“ sucht wie „Search“ am Kontakt

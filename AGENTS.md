@@ -243,7 +243,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   `HOTFIX="<Muster>" ./release.sh x.y.z`.
 - Zwischen `release.sh` und `publish.sh` nicht neu bauen (sonst passt der Hash nicht). Meldet
   `publish.sh` „FEHLER“, sofort klären, sonst bekommen Nutzer das Update nicht.
-- Abläufe nach dem Release (Board auf Done, Abnahme der Design-Einträge, Aufräumen), Bericht, Store,
+- Abläufe nach dem Release (Board auf Done, Aufräumen), Bericht, Store,
   Issues: `docs/release.md`.
 
 ## Konventionen

@@ -61,7 +61,6 @@ der Plan-Tabelle der Umbau-Woche (`~/halo-berichte/2026-11-25-plan-tabelle.md` A
 | Sa (werktags nur vorgezogen bei +150 Zeilen `AGENTS.md`/`ENTSCHEIDUNGEN.md`: Start durch die Tagesroutine in ihrer ersten Runde, im Hintergrund, director 10.12.2026) | 08:00 | inspector (`dokupruefung`, `wochenpruefung.sh --doku`, Dienst nur samstags) | Doku-Prüfung; vorher verwaiste Test-Thunderbird beenden, wartet auf den Nachtlauf bis 09:15, CI bis 10:00 | `tests/wochenpruefung.sh` |
 | Sa | 22:15 | designer (`rundgang`) | Design-Rundgang; Start spätestens 23:30, Ende im Skript spätestens So 00:30 (vorher 01:15); vorher und in jeder Warterunde mit Thunderbird als Grund verwaiste Test-Thunderbird beenden. Sammelfrage S3 Punkt 6 (25.11.2026): Rundgang endet spätestens 00:30, der Kaltstart 00:45 bleibt; im Skript umgesetzt am 27.11.2026 (`HART`, Plan Z6) | `tests/rundgang-woche.sh` |
 | Di | 06:00 | inspector (`wochenpruefung`) | Wochenprüfung (7 Tage bis Di 06:00; Maintainer 20.12.2026, vorher So 08:00); vorher verwaiste Test-Thunderbird beenden, wartet wie die Doku-Prüfung | `tests/wochenpruefung.sh` |
-| Sa, So | 09:00 | Tagesroutine | wartet, solange Doku- bzw. Wochenprüfung läuft (`belegt_tag`) | Maintainer 19.11.2026 („7. lieber am morgen machen. ja die tagesroutine läuft wochenende gleich wie werktags“) |
 
 ### Verwaiste Test-Thunderbird
 

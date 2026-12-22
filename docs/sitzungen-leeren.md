@@ -59,7 +59,7 @@ Versuch in 30 Minuten:
 | Arbeitsordner (4) | keine ungespeicherten Änderungen im Ordner der Sitzung |
 | Board (5) | kein Eintrag der Sitzung in `in-arbeit.tsv`, solange dafür ein Unteragent läuft (Verlauf unter `<Kennung>/` mit Zeitstempel jünger als 30 Minuten, `HALO_LEEREN_AGENT_ALTER`); ein Halter ohne laufenden Agent hält nicht mehr auf (Maintainer 16.12.2026); das Skript liest Notizen im Board nicht |
 | Termine (6) | kein heute offener Termin der Sitzung in `termine.txt`, der VOR 06:00 Wiener Zeit liegt (14.12.2026; Termine ab 06:00 halten nicht auf, sie bleiben in `termine.txt`/`offen.md`; Grenze: 05:59 hält, 06:00 nicht) |
-| Aufträge (7, B2, B3) | neon und neon-board: kein „Stand: angenommen“ jünger als 24 h; übrige: keine Sperre; die Merkliste (`offen.md`, `stand.md`, `github-komm-stand.md`, Gedächtnis-Datei) hält nicht mehr auf, die Dateien überleben `/clear` (Maintainer 16.12.2026 „ja“, gestrichen) |
+| Aufträge (7, B2, B3) | neon und neon-board: kein „Stand: angenommen“ jünger als 24 h, ausgenommen offene Aufträge „von zweig-waechter“ (Maintainer 18.12.2026 „ja“ über director, `stand_grund`); übrige: keine Sperre; die Merkliste (`offen.md`, `stand.md`, `github-komm-stand.md`, Gedächtnis-Datei) hält nicht mehr auf, die Dateien überleben `/clear` (Maintainer 16.12.2026 „ja“, gestrichen) |
 | Gespräch (8) | neon, director, designer: 60 Minuten nach der letzten Nachricht des Maintainers (im Verlauf `origin.kind` „human“) |
 | Ungelesen (entfällt seit 12.12.2026) | Maintainer 1.12.2026 „4. nein“, Erkennung nach Wahl des director (2.12.2026, Variante b): gelesen, wenn die letzte Antwort älter als 12 Stunden ist. Ein Fragezeichen in der letzten Antwort hält nicht mehr auf, wenn die offenen Fragen vorher gesichert sind (7.12.2026, siehe unten); für neon gilt die Regel nicht. „unread“ des Servers zählt nicht (B7) |
 | Server (9) | **nicht gebaut**: Ob ein Claude-Aufruf ohne Bildschirm die Sitzungsliste lesen darf, ist nicht belegt; Variante (b) deckt „needs_action“ ab |
@@ -156,5 +156,3 @@ legt einen neuen Dienst an. Das ist Klasse C (`docs/dauerfreigaben.md`).
 - Modell und Effort kommen weiter aus der Dienst-Datei (`ANTHROPIC_MODEL`, `CLAUDE_CODE_EFFORT_LEVEL`);
   an der Wegwerf-Sitzung galt das Modell. Nach jeder Umstellung mit `get_session` prüfen.
 - „Ruhig“ ist eine Messung von außen. Zusagen ohne Notiz erkennt sie nicht.
-
-**Aufträge des Zweig-Wächters (Maintainer 18.12.2026 „ja“ über director):** Offene Aufträge „von zweig-waechter“ in `neon-stand.md` halten das Leeren nicht auf (`stand_grund`); sie kamen täglich neu und hielten neon dauerhaft auf. Alle anderen Bedingungen gelten unverändert.

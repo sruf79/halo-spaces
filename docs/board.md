@@ -399,7 +399,7 @@ offenen Aufträge aus `neon-stand.md`.
 - **Regeländerungen wöchentlich bündeln** (Entscheidung des Maintainers vom
   5.11.2026): Ideen für Abläufe und Regeln dieser Datei sammelt jede Sitzung
   als Eintrag „Ablauf: …“ mit Status „Wartet auf OK“, statt sie gleich
-  umzusetzen. Der Maintainer entscheidet sonntags mit der Wochenprüfung; die
+  umzusetzen. Der Maintainer entscheidet dienstags in der Wochenrunde (Wochenprüfung Di 06:00); die
   freigegebenen werden dann in einem Commit übernommen. Ausnahme: Sicherheit
   und Datenschutz (sofort). Eine Entscheidung, die der Maintainer im Gespräch
   ausdrücklich trifft, gilt wie bisher gleich. Wünsche und Entscheidungen des

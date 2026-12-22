@@ -288,8 +288,8 @@ iPhone-Sitzungen immer über `neon-board` (ersatzweise `neon`). Feld-IDs, Befehl
 Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
 
 - **Auswahlregel** (eine Regel für Nachtlauf und Tagesroutine; Maintainer 20.12.2026 mit den Entscheidungen zum Fable-Bericht
-  und zu den 14 Lücken, `ENTSCHEIDUNGEN.md`; ersetzt die Fassung vom 16.12.2026 und alle früheren, auch den Sparmodus; andere
-  Dateien verweisen nur hierher):
+  und zu den 14 Lücken, `ENTSCHEIDUNGEN.md`; Reihenfolge der Gruppen und Einträge Maintainer 22.12.2026; ersetzt die Fassung vom
+  16.12.2026 und alle früheren, auch den Sparmodus; andere Dateien verweisen nur hierher):
   1. Reihenfolge: rote Prüfungen („Rot bleibt rot“) > Vorzug des Maintainers > kritische Fehler > Gruppen mit Einträgen „In Progress“ > übrige Gruppen.
   2. Vorzug steht nur in `~/halo-nacht/vorrang.txt` (nur Vorzüge des Maintainers); jeder Lauf liest sie, bis die Einträge erledigt sind.
   3. Kritisch ist ein Eintrag mit der Zeile „Kritisch: ja“. Die anlegende Sitzung schreibt sie bei: Absturz; startet nicht korrekt;
@@ -298,12 +298,18 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   4. Gruppe = Titelanfang (z. B. „Kalender:“). Pull Requests nach Freigabe des Maintainers in die Gruppe ihres Bereichs, kritische in Stufe 3.
   5. Freies Kontingent = Soll am Fensterende − Verbrauch jetzt, vor jeder Runde neu gemessen, ohne Abzug für Sitzungen von Hand:
      tagsüber Fensterende 20:30; nachts der größere Wert aus Nachtanteil (`docs/alltagsmodus.md`) und Soll um 07:30 − Verbrauch
-     (das Skript nennt den Wert). Gewählt wird die Gruppe, die das freie Kontingent am meisten ausnutzt (Schätzung
-     `~/halo-nacht/verbrauch-je-eintrag.tsv`, sonst Aufwandszeile), bei Gleichstand die mit mehr Einträgen; danach die nächste
-     Gruppe, bis Kontingent oder Zeit aufgebraucht sind. Ist es ≤ 0, nur Stufen 1–3.
+     (das Skript nennt den Wert). Nach Rot, Vorzug und kritischen Fehlern sieht die Schleife vor jeder Runde alle Gruppen mit
+     allen baubaren Einträgen an. Gruppen mit einem angefangenen Eintrag („In Progress“) gehen vor, danach Gruppen mit
+     mindestens drei Einträgen. Dann gewinnt die Gruppe mit dem höchsten Gesamtaufwand (Summe der Aufwandszahlen), bei
+     Gleichstand die mit mehr Einträgen, dann die im Alphabet erste. In der Gruppe kommen zuerst die angefangenen Einträge,
+     dann der höchste Aufwand zuerst (Gleichstand: nach Titel); genommen werden so viele, wie die Runde fasst (Tag 4, Nacht 6)
+     und ins freie Kontingent passen (Schätzung `~/halo-nacht/verbrauch-je-eintrag.tsv`, sonst Aufwandszeile). Kein Eintrag
+     wird am selben Tag zweimal gewählt. Dieselbe Reihenfolge (angefangen, dann größter Aufwand) gilt auch für kritische
+     Fehler; der Vorzug bleibt in der Reihenfolge des Maintainers. Ist es ≤ 0, nur Stufen 1–3.
   6. Modell allein nach der Aufwandszeile: bis Aufwand 4 immer Sonnet, ab 5 das genannte; die Abnahme des designers immer Opus.
-  7. Jeder Testlauf prüft eine ganze Gruppe (mindestens 3 Einträge; ein kritischer Eintrag darf allein), während die nächste gebaut
-     wird; ein roter Eintrag fliegt heraus, der Rest geht weiter, nichts wird gelockert. Nachts nur Gruppen, die bis 07:30 grün auf
+  7. Jeder Testlauf prüft eine ganze Gruppe (mindestens 3 Einträge; ein kritischer Eintrag darf allein); eine Bau-Runde beginnt erst,
+     wenn auf dem Mac kein Testlauf läuft oder ansteht (Maintainer 22.12.2026, ersetzt das gleichzeitige Bauen und Testen; Pflichten,
+     Rot und Gruppen nach main warten nicht); ein roter Eintrag fliegt heraus, der Rest geht weiter, nichts wird gelockert. Nachts nur Gruppen, die bis 07:30 grün auf
      main sein können; das Release der Nacht kommt zuerst. Grün heißt: Commit auf main und die volle CI eines Standes, der ihn enthält, war grün.
   8. Gebaut heißt Status „Wartet auf Prüfung“ (`board.sh status <id> pruefung`); Done setzen die Abläufe nach dem Release, wenn sein
      Commit im Release steckt. Ein Fehlversuch ist rot im Gruppentest oder in der CI durch diesen Eintrag, eine Rücknahme oder die

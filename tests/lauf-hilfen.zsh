@@ -1109,6 +1109,31 @@ mac_belegt() {
   BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt
 }
 
+# mac_testet [<Nacht-Ordner>] [<Warteschlange>] – läuft oder steht auf dem Mac ein Testlauf an? Gibt den Grund aus (Rückgabe
+# 0 = ja, die Bau-Runde wartet; 1 = frei). Maintainer 22.12.2026: „Die Schleife beginnt eine Bau-Runde erst, wenn auf dem Mac
+# kein Testlauf läuft oder ansteht. Das ersetzt im Bauplan vom 20.12. das gleichzeitige Bauen und Testen.“ (ENTSCHEIDUNGEN.md)
+# Läuft: mac_belegt (CI auf dem Runner, Testlauf, Thunderbird mit Marionette, Windows-VM, Release, Nachtlauf u. a.), eine
+# Gruppe unterwegs nach main (lebende gruppe.lock oder ein gestarteter Lauf lauf-gnm-*.zeile ohne Ergebnis). Steht an: Gruppe
+# oder Testrunde in der Warteschlange (lauf-gruppen-warten.tsv), ein CI-Lauf auf main bei GitHub nicht fertig (auch queued).
+# GitHub nicht lesbar gilt als belegt (warten und neu fragen, nicht bauen). Nur lesend.
+mac_testet() {
+  local n=${1:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} w=${2:-${HALO_NACHT_DIR:-$HOME/halo-nacht}/lauf-gruppen-warten.tsv} g z p s
+  g=$(mac_belegt $n) && { print -r -- "$g"; return 0 }
+  if [[ -r $n/gruppe.lock ]] && read -r p s < $n/gruppe.lock && [[ $p == <-> ]] && kill -0 $p 2>/dev/null; then
+    print "Gruppe unterwegs nach main (gruppe.lock)"; return 0
+  fi
+  for z in $n/lauf-gnm-*.zeile(N); do
+    [[ -e ${z%.zeile}.rc || -e ${z%.zeile}.rc.gelesen ]] && continue
+    print "Gruppe unterwegs nach main (${${z:t}%.zeile} ohne Ergebnis)"; return 0
+  done
+  [[ -s $w ]] && { print "Gruppe oder Testrunde wartet auf den Mac ($(cut -f1 $w | head -1))"; return 0 }
+  z=$(gh run list -R sruf79/halo-spaces -w test.yml -b main -L 20 --json databaseId,status \
+        --jq '[.[] | select(.status != "completed")] | map("\(.databaseId) \(.status)") | join(", ")' 2>/dev/null) \
+    || { print "GitHub nicht lesbar (CI-Läufe auf main unbekannt)"; return 0 }
+  [[ -n $z ]] && { print "CI-Lauf auf main nicht fertig ($z)"; return 0 }
+  return 1
+}
+
 # Verwaiste Test-Thunderbird beenden und alte Testprofile löschen, ohne Rückfrage (Maintainer 25.11.2026: „Nein ich kann
 # solche entscheidungen nicht nachts treffen, ich brauche einen Automatismus damit solche Situationen automatisch gelöst
 # werden“, ENTSCHEIDUNGEN.md; Vorfall ~/halo-berichte/2026-11-25-verwaiste-testprozesse.md). Engste Fassung:

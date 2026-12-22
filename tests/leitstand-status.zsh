@@ -182,7 +182,7 @@ if netz; then
     TB=$Q/tb-zahlen.tsv; touch $TB
     for sha zw in ${=$(jq -r '.[] | select(.workflowName == "Test" and .event == "push" and (.headBranch | startswith("pruef/")) and .status != "completed") | "\(.headSha) \(.headBranch)"' $Q/ci.json 2>/dev/null)}; do
       grep -q "^$sha " $TB && continue
-      git -C $G cat-file -e "$sha^{commit}" 2>/dev/null || gitg fetch -q --filter=blob:none origin "+refs/heads/$zw:refs/remotes/origin/$zw" 2>>$LOG
+      git -C $G cat-file -e "$sha^{commit}" 2>/dev/null || gitg fetch -q --filter=blob:none origin "+refs/heads/${zw}:refs/remotes/origin/$zw" 2>>$LOG
       git -C $G cat-file -e "$sha^{commit}" 2>/dev/null || continue
       ( export GIT_DIR=$G GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.renames GIT_CONFIG_VALUE_0=false
         n=0 mb=1 np=0

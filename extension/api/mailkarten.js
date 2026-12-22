@@ -876,6 +876,11 @@ class EnhancerMailkarten {
       win.threadTree.selectedIndex = -1;
     }
     win.messagePane?.clearAll();
+    // Antworten, Archivieren, Löschen … fragen Thunderbird nur bei Auswahl, Ordnerwechsel und Laden einer Mail: beim
+    // Wechsel des Bereichs kommt nichts davon, sie blieben aktiv (alle Knöpfe: Löschen und Junk sind eigene Arten)
+    for (const b of win.top?.document.querySelectorAll("#unifiedToolbarContent button") || []) {
+      b.onCommandContextChange?.();
+    }
   }
 
   // Gloda aktiv (Thunderbirds Einstellung „Globale Suche und Indizierung“)

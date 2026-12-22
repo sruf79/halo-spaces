@@ -23643,7 +23643,7 @@ def run_checks(m, version, profile, results):
           const find = s => { for (let i = 0; i < a3.gDBView.rowCount; i++) if (a3.gDBView.getMsgHdrAt(i).subject == s) return i; return -1; };
           const add = (n, type, body) => lf.addMessage(`From: Halo <h@example.invalid>\r\nSubject: ${n}\r\nDate: Sat, 17 Oct 2026 12:00:00 +0200\r\nMessage-ID: <halo-${n.replace(/ /g, "-")}@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: ${type}; charset=UTF-8\r\n\r\n${body}\r\n\r\n`);
           if (find("Zoom Grafik") < 0) {
-            add("Zoom Grafik", "text/html", "<html><body><table width='100%' style='max-width:600px'><tr><td><div id='g' style='width:100%;height:120px;background:#c33'></div><p id='t'>Erfundener Newsletter fast nur aus Grafik</p></td></tr></table></body></html>");
+            add("Zoom Grafik", "text/html", "<html><body><table width='100%' style='max-width:600px'><tr><td><div id='g' style='width:100%;height:120px;background:#c33'></div><img id='i' style='display:block;width:100%' src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221200%22 height=%22300%22%3E%3Crect width=%221200%22 height=%22300%22 fill=%22teal%22/%3E%3C/svg%3E'><p id='t'>Erfundener Newsletter fast nur aus Grafik</p></td></tr></table></body></html>");
             add("Zoom Text", "text/plain", "Kurze Textmail zum Zoomen");
             await bis(() => [...f.messages].some(h => h.subject == "Zoom Text"), "Testmails Zoom", 4000); a3.displayFolder(f.URI); await bis(() => find("Zoom Grafik") >= 0 && find("Zoom Text") >= 0, "Zoom-Mails in der Liste", 5000); await ruhig(800);
           }
@@ -23653,7 +23653,9 @@ def run_checks(m, version, profile, results):
           const zoomOf = () => Math.round((mp().browsingContext.fullZoom || 1) * 100) / 100;
           const state = () => { const p = mp(), d = p.contentDocument, z = p.browsingContext.fullZoom || 1, g = d.getElementById("g"), sc = d.scrollingElement || d.documentElement;
             const h = md().getElementById("messageHeader")?.getBoundingClientRect();
-            return { z: zoomOf(), g: g ? Math.round(g.getBoundingClientRect().width * z) : null, scroll: sc.scrollWidth, client: sc.clientWidth,
+            return { z: zoomOf(), g: g ? Math.round(g.getBoundingClientRect().width * z) : null,
+                     // echtes Bild: Thunderbird begrenzt es auf die Breite der Ansicht (shrinktofit), es blieb deshalb gleich groß
+                     img: d.getElementById("i")?.hasAttribute("shrinktofit") ? Math.round(d.getElementById("i").getBoundingClientRect().width * z) : null, scroll: sc.scrollWidth, client: sc.clientWidth,
                      head: h ? [Math.round(h.top), Math.round(h.height)] : null }; };
           const setZoom = async z => { mp().browsingContext.fullZoom = z; await ruhig(500); await stabil(() => JSON.stringify(state()), 3000); };
           const out = {};
@@ -23677,8 +23679,9 @@ def run_checks(m, version, profile, results):
           } finally { await setZoom(1); }
           return out;""")
         a, b, c = res.get("z100") or {}, res.get("z150") or {}, res.get("z200") or {}
-        ratio = lambda s: (s.get("g") or 0) / max(1, a.get("g") or 0)
+        ratio = lambda s, k="g": (s.get(k) or 0) / max(1, a.get(k) or 0)
         ok = bool(a.get("g") and abs(ratio(b) - 1.5) <= 0.05 and abs(ratio(c) - 2) <= 0.06
+                  and a.get("img") and abs(ratio(b, "img") - 1.5) <= 0.05 and abs(ratio(c, "img") - 2) <= 0.06
                   and a.get("scroll", 0) <= a.get("client", 0) + 1 and c.get("scroll", 0) > c.get("client", 0) + 10
                   and a.get("head") == b.get("head") == c.get("head")
                   and res.get("next") == 2 and res.get("reset") == 1 and 1.4 <= (res.get("pinch") or 0) <= 1.6
@@ -32886,9 +32889,12 @@ Neu
           // offene Mail beim Wechsel von Bereich oder Begriff: nichts gewählt, rechts keine Mail (auch keine später wiederhergestellte)
           const openFirst = async () => { a3.threadTree.selectedIndex = 0; await bis(() => a3.gDBView?.numSelected == 1 && !a3.messageBrowser.hidden, "Mail offen", 5000); await ruhig(500); };
           const leer = () => [a3.gDBView?.numSelected ?? 0, a3.messageBrowser.hidden, a3.multiMessageBrowser.hidden];
-          await openFirst();
+          // Knöpfe der Symbolleiste: mit offener Mail aktiv, danach gesperrt (Löschen, Junk, Verschieben, Markieren – Antworten und
+          // Archivieren sind im Testprofil ohne Konto mit Absender immer gesperrt)
+          const knoepfe = () => ["delete", "junk", "move-to", "mark-as"].map(k => d.querySelector(`#unifiedToolbarContent li[item-id="${k}"] button`)).filter(Boolean).map(b => b.disabled);
+          await openFirst(); out.knopfOffen = knoepfe();
           await pick("account:" + localKey); out.inLocal = hits(); out.titleLocal = lh(".mc-lh-title");
-          out.leerBereich = leer();
+          out.leerBereich = leer(); out.knopfBereich = knoepfe();
           // rechte Kante des Orts wie das Datum, wenn kein Symbol folgt
           if (d.visibilityState == "visible") await locs();
           out.kante = d.visibilityState == "visible" ? cards().filter(c => c.querySelector(".mc-loc")?.getClientRects().length && ![...c.querySelectorAll(".thread-card-icon-info > :not(.mc-loc)")].some(e => e.getBoundingClientRect().width > 0))
@@ -32900,7 +32906,7 @@ Neu
           out.cacheApi = typeof A.msgDatabase.refreshCache == "function";
           if (out.cacheApi && a2) { A.msgDatabase.refreshCache(sf.URI, [a2.messageKey]); }
           await openFirst();
-          await search("zebrafin"); out.leerBegriff = leer(); out.afterStale = hits(); out.staleLeft = [...A.msgDatabase.getCachedHits(sf.URI)].map(h => h.messageId.split("@")[0]); out.header = lh(".mc-lh-count"); out.titleA = lh(".mc-lh-title");
+          await search("zebrafin"); out.leerBegriff = leer(); out.knopfBegriff = knoepfe(); out.afterStale = hits(); out.staleLeft = [...A.msgDatabase.getCachedHits(sf.URI)].map(h => h.messageId.split("@")[0]); out.header = lh(".mc-lh-count"); out.titleA = lh(".mc-lh-title");
           // Ordnerwechsel während der Suche: sucht im neuen Ordner weiter
           a3.displayFolder(B.URI); await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche in SucheB fertig", 8000); await ruhig(2500); out.inB = hits(); out.phB = ph();
           out.curB = [scopeRow("folder")?.hasAttribute("mc-current"), scopeRow("folder")?.querySelector(".name")?.textContent];
@@ -32945,6 +32951,7 @@ Neu
                                               and sum(t.startswith("SucheA – On ") for t in res["loc"]) == 2))
               and (res.get("locA") is None or (len(res["locA"]) == 2 and all(t.startswith("SucheA – On ") for t in res["locA"])))
               and res.get("leerBereich") == [0, True, True] and res.get("leerBegriff") == [0, True, True]
+              and res.get("knopfOffen") and not any(res["knopfOffen"]) and all(res["knopfBereich"]) and all(res["knopfBegriff"])
               and (res.get("kante") is None or (res["kante"] and all(abs(k) <= 1 for k in res["kante"])))
               and res.get("curB") == [True, "SucheB"] and res.get("sectionAfter") is False and res.get("backB")
               and (res.get("phSmart") is None or (res["phSmart"] == "Search All Mailboxes" and {"suche-a1", "suche-b1"} <= set(res.get("inSmart") or [])

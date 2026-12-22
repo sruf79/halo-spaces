@@ -2559,6 +2559,8 @@ function applyMailZoom(target) {
           root.style.removeProperty("width");
           root.style.removeProperty("min-width");
           root.style.removeProperty("max-width");
+          root.style.removeProperty("--mc-mail-base");
+          root.style.removeProperty("--mc-mail-zoom");
         } else {
           // Breite bei 100 % = sichtbare Breite jetzt × Zoom; feste Breite der Seite statt Neuumbruch (die sichtbare
           // Breite des scrollenden Elements hängt nicht an der Breite der Seite)
@@ -2572,7 +2574,10 @@ function applyMailZoom(target) {
             root.style.setProperty("width", `${base}px`, "important");
             root.style.setProperty("min-width", `${base}px`, "important");
             root.style.setProperty("max-width", "none", "important");
+            root.style.setProperty("--mc-mail-base", `${base}px`);
           }
+          // (Grenze der Bilder: noscroll.css)
+          root.style.setProperty("--mc-mail-zoom", String(z));
         }
         mdoc.__mcFitApply?.();
       } catch {} // gewollt: Mail schon entladen
@@ -2594,6 +2599,8 @@ function applyMailZoom(target) {
         root.style.removeProperty("width");
         root.style.removeProperty("min-width");
         root.style.removeProperty("max-width");
+        root.style.removeProperty("--mc-mail-base");
+        root.style.removeProperty("--mc-mail-zoom");
         delete mdoc.__mcZoomBase;
         delete mdoc.__mcZoomApply;
         delete mdoc.__mcZoomHooked;

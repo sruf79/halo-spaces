@@ -307,8 +307,9 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
      wird am selben Tag zweimal gewählt. Dieselbe Reihenfolge (angefangen, dann größter Aufwand) gilt auch für kritische
      Fehler; der Vorzug bleibt in der Reihenfolge des Maintainers. Ist es ≤ 0, nur Stufen 1–3.
   6. Modell allein nach der Aufwandszeile: bis Aufwand 4 immer Sonnet, ab 5 das genannte; die Abnahme des designers immer Opus.
-  7. Jeder Testlauf prüft eine ganze Gruppe (mindestens 3 Einträge; ein kritischer Eintrag darf allein), während die nächste gebaut
-     wird; ein roter Eintrag fliegt heraus, der Rest geht weiter, nichts wird gelockert. Nachts nur Gruppen, die bis 07:30 grün auf
+  7. Jeder Testlauf prüft eine ganze Gruppe (mindestens 3 Einträge; ein kritischer Eintrag darf allein); eine Bau-Runde beginnt erst,
+     wenn auf dem Mac kein Testlauf läuft oder ansteht (Maintainer 22.12.2026, ersetzt das gleichzeitige Bauen und Testen; Pflichten,
+     Rot und Gruppen nach main warten nicht); ein roter Eintrag fliegt heraus, der Rest geht weiter, nichts wird gelockert. Nachts nur Gruppen, die bis 07:30 grün auf
      main sein können; das Release der Nacht kommt zuerst. Grün heißt: Commit auf main und die volle CI eines Standes, der ihn enthält, war grün.
   8. Gebaut heißt Status „Wartet auf Prüfung“ (`board.sh status <id> pruefung`); Done setzen die Abläufe nach dem Release, wenn sein
      Commit im Release steckt. Ein Fehlversuch ist rot im Gruppentest oder in der CI durch diesen Eintrag, eine Rücknahme oder die

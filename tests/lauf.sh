@@ -11,11 +11,14 @@ export HALO_LAUF=lauf
 #   3. Ursachensuche für „Fehlgeschlagen“ (tests/ursachensuche.zsh, Opus ≤ 20 Min., W7) und Abnahme der Design-Einträge
 #      (tests/abnahme-je-lauf.zsh, einziger Abnahme-Weg; Opus; prüft frei > 0 und Mac selbst), beide nur bei frei > 0.
 #   4. Freies Kontingent messen (tests/frei-messen.zsh, Schritt A), 5-Stunden-Fenster tagsüber, Woche bis WOCHE_MAX.
-#   5. Gruppe wählen (tests/gruppe-waehlen.zsh, Schritt A, Auswahlregel).
+#   5. Gruppe wählen (tests/gruppe-waehlen.zsh, Schritt A, Auswahlregel), aber erst, wenn auf dem Mac kein Testlauf läuft oder
+#      ansteht (mac_testet in tests/lauf-hilfen.zsh; Maintainer 22.12.2026, ersetzt das gleichzeitige Bauen und Testen des
+#      Bauplans vom 20.12.): sonst Arbeit ohne Claude bis zum nächsten Takt; Pflichten, Rot, Gruppen nach main laufen weiter.
+#      Wartet die Bau-Runde länger als CI_MAX Minuten (Test hängt), baut sie trotzdem und meldet es dem director.
 #   6. Gruppe bauen: Claude-Runde nach tests/lauf-auftrag.md im eigenen Klon ~/halo-lauf/repo, Zweig
 #      pruef/gruppe-<datum>-<nr>, Arbeitskopie ~/halo-lauf/gruppe-<datum>-<nr>, Agenten AGENTEN_NACHT bzw. AGENTEN_TAG.
-#   7. Fertige Gruppe nach main: tests/gruppe-nach-main.zsh abgekoppelt (eine zugleich, Sperre gruppe.lock); währenddessen
-#      beginnt Schritt 4 für die nächste Gruppe. Nach LETZTER_PUSH wartet eine Gruppe auf die Nacht.
+#   7. Fertige Gruppe nach main: tests/gruppe-nach-main.zsh abgekoppelt (eine zugleich, Sperre gruppe.lock); die nächste
+#      Bau-Runde wartet bis zum Ende ihrer Testrunde (Schritt 5). Nach LETZTER_PUSH wartet eine Gruppe auf die Nacht.
 #   8. Nichts wählbar → Arbeit ohne Claude (ARBEIT_OHNE_CLAUDE, tests/sparmodus-arbeit.zsh), warten bis zur nächsten
 #      vollen Viertelstunde (TAKT).
 # Puls: zu Beginn jedes Schritts eine Zeile nach ~/halo-nacht/lauf.puls (Tab: Zeit, Schritt, „wartet bis“ HH:MM oder -,
@@ -577,6 +580,20 @@ gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t
   log "Gruppe gewählt: $GRUPPE_NAME (${#${(f)AUSWAHL}} Einträge)"
   return 0
 }
+bau_wartet() {   # 0 = die Bau-Runde wartet (Grund in BAU_GRUND): Testlauf läuft oder steht an (Maintainer 22.12.2026)
+  local seit=$PFX-bau-wartet-seit t=$(jetzt) s
+  BAU_GRUND=
+  BAU_GRUND=$(mac_testet $NACHT $WARTESCHLANGE) || { rm -f $seit; return 1 }
+  [[ -s $seit ]] || print $t > $seit
+  s=$(<$seit)
+  if (( t - s >= K[CI_MAX] * 60 )); then   # hängender Test hält die Schleife nicht ewig
+    log "Bau-Runde: wartet seit $(hm $s) über $K[CI_MAX] Min. auf den Mac ($BAU_GRUND) – baut trotzdem"
+    [[ -z $TROCKEN ]] && HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Bau-Runde wartete seit $(hm $s) über $K[CI_MAX] Min. auf den Mac ($BAU_GRUND), baut jetzt trotzdem. Test hängt?" lauf >/dev/null 2>&1
+    rm -f $seit; return 1
+  fi
+  log "Bau-Runde wartet: $BAU_GRUND (seit $(hm $s))"
+  return 0
+}
 arbeitskopie() {   # <Zweig> <Ordner> [<Basis>] – Arbeitskopie im eigenen Klon, Basis Standard origin/main
   if [[ -n $TROCKEN ]]; then wuerde "Arbeitskopie $2 auf Zweig $1 von ${3:-origin/main} anlegen"; return 0; fi
   git -C $REPO fetch -q origin 2>/dev/null
@@ -809,6 +826,8 @@ while true; do
   elif [[ -n $FENSTER_BIS ]] && (( FENSTER_BIS > $(jetzt) )); then
     f=$(( FENSTER_BIS < $(jetzt) + 3600 ? FENSTER_BIS : $(viertelstunde) + 2700 ))
     warten_bis $f "5-Stunden-Fenster"
+  elif bau_wartet; then                      # vor der Wahl: sonst wären die Einträge für den Tag verbraucht
+    ohne_claude "Bau wartet auf den Mac: $BAU_GRUND"
   elif puls waehlen - - "frei $FREI" && gruppe_waehlen; then   # 5 (bei frei ≤ 0 wählt das Skript nur Vorzug und kritische Fehler, W2)
     gruppe_bauen                             # 6
     nach_main                                # 7

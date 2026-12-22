@@ -26533,7 +26533,7 @@ def run_checks(m, version, profile, results):
                         lage = f"{name} sl{seite} {richtung}"
                         for k in ("suche", "pillen", "today", "lupe"):
                             if a[k]:
-                                bad.append(f"{lage}: {k} rückwärts {a[k][:3]}")
+                                bad.append(f"{lage}: {k} rückwärts {a[k][:3]}; Umfeld {T.umfeld(daten, a[k][0][1])}")
         finally:
             m.js('for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1000); } w.resizeTo(1500, 900); await ruhig(800); return 1;')
         return not bad, f"{n} Folgen; " + ("; ".join(bad[:8]) if bad else "Suchfeld, Pillen und Today-Pane monoton")

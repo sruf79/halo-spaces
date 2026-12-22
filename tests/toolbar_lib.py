@@ -16,11 +16,35 @@ w.__mcTb.mess = () => {
   const tp = d.getElementById("today-pane-panel");
   const tpw = tp && w.TodayPane?.isVisible && !tp.collapsed ? R(tp) : 0;
   const st = d.getElementById("unifiedToolbarContainer").style;
+  // nur für die Fehlermeldung (umfeld): Mailansicht im selben Bild und was die Toolbar-Zeile von ihr schon übernommen hat
+  const lead = [...content.children].find(li => li.getAttribute("item-id") == "spacer" && R(li) > 0);
+  const br = tm.currentTabInfo?.chromeBrowser, a3d = br?.contentDocument;
+  const mr = id => { const r = a3d?.getElementById(id)?.getBoundingClientRect(); return r ? Math.round(r.width * 10) / 10 : null; };
+  const lr = a3d?.getElementById("threadPane")?.getBoundingClientRect();
+  const lage = { liste: mr("threadPane"), mail: mr("messagePane"), ansicht: br ? R(br) : null, zeile: R(content), einzug: st.getPropertyValue("--mc-toolbar-offset"),
+                 anfang: lead ? Math.round(lead.getBoundingClientRect().right * 10) / 10 : null,
+                 anfangSoll: lr ? Math.round((br.getBoundingClientRect().left + lr.right + 6) * 10) / 10 : null };
   return { w: w.outerWidth, inner: w.innerWidth, items, search: search ? R(search) : null, searchMax: search ? w.getComputedStyle(search).maxWidth : null,
-           tp: tpw, tpLeft: tp && tpw ? Math.round(tp.getBoundingClientRect().left) : null, gap: st.getPropertyValue("--mc-write-gap"), fit: st.getPropertyValue("--mc-search-fit"),
+           tp: tpw, tpLeft: tp && tpw ? Math.round(tp.getBoundingClientRect().left) : null, gap: st.getPropertyValue("--mc-write-gap"), fit: st.getPropertyValue("--mc-search-fit"), lage,
            t: Math.round(performance.now()) };
 };
 """
+
+
+def umfeld(daten, breite, n=2):
+    """Messbilder um den Schritt auf diese Fensterbreite (n davor, n danach) für die Fehlermeldung: Fenster, Suchfeld, Abstand
+    nach „Verfassen“, Zeit und Lage der Mailansicht – zeigt, ob die Zeile der Liste (anfang gegen anfangSoll) nachhinkt."""
+    i = next((k for k, x in enumerate(daten) if x["w"] == breite and not x.get("ruhe")), None)
+    if i is None:
+        return []
+    out = []
+    for k in range(max(0, i - n), min(len(daten), i + n + 1)):
+        x = daten[k]
+        # Einträge der Zeile (samt Abstandhaltern), deren Breite oder Sichtbarkeit sich gegenüber dem Bild davor geändert hat
+        vor = daten[k - 1]["items"] if k else []
+        anders = [(a[0], a[1:], b[1:]) for a, b in zip(vor, x["items"]) if a != b] if len(vor) == len(x["items"]) else "andere Einträge" if vor else []
+        out.append({**{f: x.get(f) for f in ("w", "inner", "t", "search", "gap", "lage")}, "anders": anders})
+    return out
 
 
 def auswerten(daten, richtung):

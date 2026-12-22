@@ -33227,7 +33227,7 @@ Neu
 
     def search_suggest():
         # Mail-Suche: beim Tippen ein Vorschlagsmenü unter dem Suchfeld zum Eingrenzen (Personen aus dem Adressbuch,
-        # „Subject contains“, „Message contains“, frühere Suchen; ein Kontakt mit mehreren Adressen nur einmal, gleichnamige Kontakte getrennt;
+        # „Subject contains“, „Message contains“, „Attachment name contains“, frühere Suchen; ein Kontakt mit mehreren Adressen nur einmal, gleichnamige Kontakte getrennt;
         # die Personen-Kapsel sucht nach allen Adressen des Kontakts, nicht nach dem Namen); ↓ ↑ wählen, ↩ übernimmt die Wahl als graue Kapsel
         # ins Feld, ⎋ schließt nur das Menü, ⌫ am Feldanfang und das × entfernen Kapseln; Klick auf die Kapsel wechselt
         # den Bereich (Subject/Message bzw. From/To/Any). Kapseln und freier Text müssen gemeinsam zutreffen
@@ -33307,13 +33307,13 @@ Neu
             out.grey = w.getComputedStyle(row).color != w.getComputedStyle(term).color;
             // 2. ⎋ schließt nur das Menü, der Text bleibt
             out.escStop = key("Escape"); await bis(() => panel.state == "closed", "Menü nach Escape zu"); out.escText = input.value;
-            // 3. ↓ wählt die erste Zeile, ↓↓↓ landet wieder ohne Wahl, ↑ auf der letzten; ↩ übernimmt als Kapsel
+            // 3. ↓ wählt die erste Zeile, ↓↓↓↓ landet wieder ohne Wahl, ↑ auf der letzten; ↩ übernimmt als Kapsel
             type("kolibri"); await open(2, "Menü wieder offen"); await ruhig(500);
             key("ArrowDown"); out.sel1 = [...panel.querySelectorAll(".mc-sg-row")].findIndex(r => r.hasAttribute("selected"));
             out.selColor = w.getComputedStyle(row).color == w.getComputedStyle(term).color;
-            key("ArrowDown"); key("ArrowDown"); out.selNone = panel.querySelectorAll(".mc-sg-row[selected]").length;
+            key("ArrowDown"); key("ArrowDown"); key("ArrowDown"); out.selNone = panel.querySelectorAll(".mc-sg-row[selected]").length;
             key("ArrowUp"); out.selLast = [...panel.querySelectorAll(".mc-sg-row")].findIndex(r => r.hasAttribute("selected"));
-            key("ArrowUp"); out.enterStop = key("Enter");
+            key("ArrowUp"); key("ArrowUp"); out.enterStop = key("Enter");
             await bis(() => caps().length == 1, "Kapsel nach Enter"); await fertig("Betreff-Kapsel");
             out.cap1 = caps(); out.textAfter = input.value; out.closed = panel.state; out.subject = hits();
             const cap = bar.shadowRoot.querySelector("#mc-caps .mc-cap"), cr = cap.getBoundingClientRect(), b2 = bar.getBoundingClientRect(), cs = w.getComputedStyle(cap);
@@ -33353,15 +33353,15 @@ Neu
         g, c = res.get("geo") or {}, res.get("capGeo") or {}
         lp = res.get("lupe") or {}
         ok = (lp.get("gesperrt") and lp.get("fokus") and lp.get("breit", 99) <= 42 and lp.get("offen")
-              and res.get("rows") == ["subject:Subject contains:kolibri", "body:Message contains:kolibri"] and res.get("focus")
+              and res.get("rows") == ["subject:Subject contains:kolibri", "body:Message contains:kolibri", "attachment:Attachment name contains:kolibri"] and res.get("focus")
               and g.get("width", 0) == max(g.get("field", 9999), min(333, g.get("room", 0))) and abs(g.get("end", 99)) <= 2
               and 0 <= g.get("below", -1) <= 8 and g.get("rowH") == 22 and g.get("rowIn") == 5 and g.get("icon") == 15 and g.get("iconW") == 16 and g.get("text") == 39
               and res.get("grey") and res.get("escStop") and res.get("escText") == "kolibri"
-              and res.get("sel1") == 0 and res.get("selColor") and res.get("selNone") == 0 and res.get("selLast") == 1 and res.get("enterStop")
+              and res.get("sel1") == 0 and res.get("selColor") and res.get("selNone") == 0 and res.get("selLast") == 2 and res.get("enterStop")
               and res.get("cap1") == ["Subject|kolibri"] and res.get("textAfter") == "" and res.get("closed") == "closed" and res.get("subject") == "sv-1,sv-3,sv-8"
               and c.get("h") == 20 and c.get("radius") == "10px" and c.get("inside") and 0 <= c.get("pad", -1) <= 8 and c.get("ph") == "none"
               and res.get("both") == "sv-1" and res.get("capOnly") == "sv-1,sv-3,sv-8"
-              and res.get("menu1") == "Subject*,Message" and res.get("cap2") == ["Message|kolibri"] and res.get("body") == "sv-2"
+              and res.get("menu1") == "Subject*,Message,Attachment" and res.get("cap2") == ["Message|kolibri"] and res.get("body") == "sv-2"
               and res.get("bsStop") and res.get("capsAfterBs") == 0 and res.get("attrAfterBs") is False
               and (res.get("rowsAnna") or [""])[0] == "person:Vera Suchfeld"
               and [r for r in (res.get("rowsAnna") or []) if r.startswith("person:")] == ["person:Vera Suchfeld", "person:Vera Suchfeld"]
@@ -33442,6 +33442,150 @@ Neu
         return ok, f"{res}"
     check("Mail-Suche: weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf mit mittiger Lupe, nichts liegt unter dem Knopf der "
           "Today-Pane (leer, mit Text und mit Kapsel); mit Fokus wie bisher", search_lupe_round, results)
+
+    def search_attachment():
+        # Mail-Suche: Zeile „Attachment name contains“ und Kapsel „Attachment“. Die Namen kennt nur Thunderbirds Suchindex:
+        # „rech“ findet genau die Mail mit „Rechnung_2026.pdf“, auch gemeinsam mit Personen-Kapsel und freiem Text und im
+        # gewählten Suchbereich; während der ganzen Suche steht nie eine andere Mail in der Liste, und kein Treffer
+        # verschwindet wieder. Antwortet der Index langsam, bleibt die Liste bis dahin leer; scheitert die Abfrage, endet die
+        # Suche ohne Treffer; ist er abgeschaltet, fehlen Zeile und Menüpunkt. (Andere Prüfungen haben eigene Mails mit
+        # Anhang: verglichen werden nur die eigenen, „an-…“, der leere Zustand mit allen Zeilen.)
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { GlodaMsgIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/IndexMsg.sys.mjs");
+          const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("ADDON").experimentAPIManager.global);
+          const INDEX = "mailnews.database.global.indexer.enabled", indexBefore = Services.prefs.getBoolPref(INDEX, false);
+          Services.prefs.setBoolPref(INDEX, true);
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const folder = async name => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name); } return root.getChildNamed(name); };
+          const A = await folder("SucheAnhang"), B = await folder("SucheAnhangB"); await ruhig(800);
+          const vera = "Vera Anhang <vera@anhang.example.invalid>", bert = "Bert Anhang <bert@anhang.example.invalid>";
+          const mail = (subject, id, from, text, file) => unescape(encodeURIComponent([`From: ${from}`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+            "Date: Mon, 19 Oct 2026 10:00:00 +0200", `Message-ID: <${id}@example.invalid>`, "MIME-Version: 1.0",
+            ...(file ? ['Content-Type: multipart/mixed; boundary="halo-an"', "", "--halo-an", "Content-Type: text/plain; charset=UTF-8", "", text,
+              "--halo-an", "Content-Type: application/pdf", `Content-Disposition: attachment; filename${file}`, "Content-Transfer-Encoding: base64", "", "SGFsbG8=", "--halo-an--"]
+              : ["Content-Type: text/plain; charset=UTF-8", "", text]), ""].join("\r\n")));
+          if (!A.getTotalMessages(false)) {
+            const la = A.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            la.addMessage(mail("Halo Unterlagen", "an-1", vera, "Der Beleg liegt bei.", '="Rechnung_2026.pdf"'));
+            la.addMessage(mail("Halo Unterlagen neu", "an-2", vera, "Der Beleg liegt bei.", '="Angebot.pdf"'));
+            la.addMessage(mail("Halo Rechnung im Text", "an-3", vera, "Der Beleg zur Rechnung folgt.", ""));
+            // Umlaut zerlegt gespeichert (Dateinamen vom Mac), in einem zweiten Ordner
+            B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Halo Bericht", "an-4", bert, "Bitte lesen.", "*=UTF-8''Bericht%20Ma%CC%88rz.txt"));
+            await bis(() => A.getTotalMessages(false) >= 3 && B.getTotalMessages(false) >= 1, "Testmails gespeichert", 5000);
+          }
+          const hdrs = [...A.messages, ...B.messages];
+          GlodaMsgIndexer.indexMessages(hdrs.map(h => [h.folder, h.messageKey]));
+          const indexed = h => new Promise(r => Gloda.getMessageCollectionForHeader(h, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: c => r(!!c.items[0]?.folderMessage) }));
+          for (const h of hdrs) { let ok = false; for (let i = 0; i < 300 && !(ok = await indexed(h)); i++) await wait(100); if (!ok) throw new Error("nicht im Index: " + h.messageId); }
+
+          const a3 = await toMail(), html = a3.document.documentElement;
+          const bar = d.querySelector("#unifiedToolbarContent global-search-bar"), input = bar.shadowRoot.querySelector("input");
+          const panel = await bis(() => d.getElementById("mcSearchSuggest"), "Vorschlagsmenü angelegt");
+          const inSearch = () => a3.gFolder?.name == "halo.spaces search";
+          const all = () => { const v = a3.gDBView, ids = []; for (let i = 0; i < (v?.rowCount || 0); i++) { try { ids.push(v.getMsgHdrAt(i).messageId.split("@")[0]); } catch {} } return ids; };
+          const own = () => all().filter(id => id.startsWith("an-")).sort();
+          const type = text => { input.value = text; input.dispatchEvent(new w.Event("input", { bubbles: true, composed: true })); };
+          const key = k => input.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
+          const rows = () => [...panel.querySelectorAll(".mc-sg-row")];
+          const caps = () => [...bar.shadowRoot.querySelectorAll("#mc-caps .mc-cap")].map(c => c.querySelector(".mc-cap-k").textContent + "|" + c.querySelector(".mc-cap-v").textContent);
+          const capMenu = async label => { [...bar.shadowRoot.querySelectorAll("#mc-caps .mc-cap")].at(-1).click();
+            const menu = await bis(() => (p => p?.state == "open" && p)(d.getElementById("mcSearchCapMenu")), "Menü der Kapsel offen");
+            const labels = [...menu.children].map(i => i.label + (i.getAttribute("checked") == "true" ? "*" : "")).join();
+            if (label) menu.activateItem([...menu.children].find(i => i.label == label)); else menu.hidePopup();
+            await bis(() => menu.state == "closed", "Menü der Kapsel zu"); return labels; };
+          // Suche verfolgen: was zwischendurch in der Liste stand (seen) und was davon wieder verschwand (lost)
+          const follow = async was => { const seen = new Set(), lost = new Set(); let done = 0;
+            const end = Date.now() + 20000;
+            while (Date.now() < end && done < 5) { if (inSearch()) { const now = own(); for (const id of seen) if (!now.includes(id)) lost.add(id); now.forEach(id => seen.add(id)); }
+              done = inSearch() && !html.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching ? done + 1 : 0; await takt(20); }
+            if (done < 5) throw new Error("Suche nicht fertig: " + was);
+            await ruhig(1000);
+            return [own().join(), [...seen].sort().join(), [...lost].join()]; };
+          const filters = (list, text = "") => { input.value = text; enh.setSearchFilters(w, list, text); };
+          const attach = value => ({ kind: "attachment", value });
+          const person = (name, address) => ({ kind: "person", field: "from", value: address, name, addresses: [address] });
+          const out = {};
+          Services.prefs.clearUserPref("extensions.mailcards.searchRecent");
+          try {
+            a3.displayFolder(A.URI); await bis(() => a3.gFolder?.URI == A.URI && a3.gDBView?.rowCount >= 3, "SucheAnhang offen"); await ruhig(600);
+            // 1. Zeile nach „Message contains“, vor früheren Suchen, gebaut wie „Subject contains“; ↩ macht daraus die Kapsel
+            enh.rememberSearch("rechnung alt"); input.focus(); type("rech");
+            await bis(() => panel.state == "open" && rows().length >= 4, "Vorschlagsmenü offen"); await ruhig(800);
+            out.kinds = rows().map(r => r.dataset.kind).filter(k => k != "person").join();
+            const look = r => { const l = r.getBoundingClientRect(), x = e => Math.round(e.getBoundingClientRect().left - l.left), i = r.querySelector(".mc-sg-icon"), t = r.querySelector(".mc-sg-term"), cs = w.getComputedStyle(i);
+              return JSON.stringify([Math.round(l.height), x(i), Math.round(i.getBoundingClientRect().width), x(r.querySelector(".mc-sg-label")), w.getComputedStyle(r).color, w.getComputedStyle(t).color, cs.stroke, cs.fillOpacity]); };
+            const row = rows().find(r => r.dataset.kind == "attachment");
+            out.text = row.textContent; out.icon = row.querySelector(".mc-sg-icon").src.split("/").pop(); out.same = look(row) == look(rows().find(r => r.dataset.kind == "subject")); out.look = look(row);
+            for (let i = 0; i <= rows().indexOf(row); i++) key("ArrowDown");
+            out.selected = row.hasAttribute("selected"); key("Enter");
+            await bis(() => caps().length == 1, "Kapsel nach Enter"); out.rech = await follow("rech"); out.cap = caps().join();
+            // 2. Wechsel über das Kapselmenü und zurück, der Begriff bleibt
+            out.menu = await capMenu("Subject"); out.subject = (await follow("Subject"))[0]; out.capSubject = caps().join();
+            await capMenu("Attachment"); out.back = await follow("zurück auf Attachment"); out.capBack = caps().join();
+            // 3. mehrere Wörter, Umlaut zerlegt, Ziffern mitten im Namen, Endung
+            for (const [name, text] of [["words", "pdf rechnung"], ["apart", "rechnung angebot"], ["umlaut", "märz bericht"], ["y2026", "2026"], ["pdf", "pdf"]]) { filters([attach(text)]); out[name] = await follow(text); }
+            // 4. gemeinsam mit Person und freiem Text, zwei Anhang-Kapseln
+            filters([person("Vera Anhang", "vera@anhang.example.invalid"), attach("rech")]); out.vera = await follow("Vera");
+            filters([person("Bert Anhang", "bert@anhang.example.invalid"), attach("rech")]); out.bert = await follow("Bert");
+            filters([attach("rech")], "beleg"); out.free = await follow("freier Text");
+            filters([attach("rech")], "gibtesnicht"); out.freeNone = await follow("freier Text ohne Treffer");
+            filters([person("Vera Anhang", "vera@anhang.example.invalid"), attach("rech")], "beleg"); out.three = await follow("Person und Text");
+            filters([attach("rech"), attach("angebot")]); out.two = await follow("zwei Anhang-Kapseln");
+            // 5. Suchbereich: das Postfach, aus dem gesucht wurde, und wieder alle
+            filters([attach("bericht")]); out.scopeAll = await follow("alle Postfächer");
+            enh.setSearchScope(w, "folder"); out.scopeFolder = await follow("nur SucheAnhang");
+            enh.setSearchScope(w, "all"); out.scopeBack = await follow("wieder alle");
+            // 6. langsamer Index: die Liste ist sofort leer und bleibt es, bis die Antwort da ist
+            filters([]); await bis(() => a3.gFolder?.URI == A.URI, "zurück im Ordner", 6000); await ruhig(600);
+            let release = null;
+            enh.attachmentStatement = values => { delete enh.attachmentStatement; const real = enh.attachmentStatement(values);
+              return { finalize() {}, executeAsync: cb => { release = () => { real.executeAsync(cb); real.finalize(); }; return { cancel() {} }; } }; };
+            filters([attach("rech")], "beleg");
+            await bis(() => inSearch() && !a3.gViewWrapper?.searching, "leerer Suchordner offen", 10000);
+            // (länger als jede Wartegrenze der übrigen Suche, GLODA_WAIT_MS)
+            const max = []; for (let i = 0; i < 40; i++) { max.push(all().length); await takt(25); }
+            out.slow = { rows: Math.max(...max), stage: html.getAttribute("mc-search-stage"), asked: !!release };
+            release(); out.slowEnd = await follow("nach der Antwort");
+            // 7. Abfrage scheitert: keine Treffer, die Suche endet
+            erwartet(/Halo Test: Index gestört/);
+            enh.attachmentStatement = () => { delete enh.attachmentStatement; throw new Error("Halo Test: Index gestört"); };
+            filters([attach("rech")]); out.broken = await follow("Abfrage gescheitert"); out.brokenRows = all().length;
+            // danach sucht das Feld wie immer
+            filters([], "Halo Unterlagen neu"); out.after = (await follow("gewöhnliche Suche"))[0];
+            // 8. Index aus: Zeile und Menüpunkt fehlen
+            Services.prefs.setBoolPref(INDEX, false);
+            filters([{ kind: "subject", value: "rech" }]); await follow("Index aus"); out.menuOff = await capMenu(null);
+            type("rech"); await bis(() => panel.state == "open" && rows().length >= 3, "Vorschlagsmenü ohne Index"); await ruhig(800);
+            out.kindsOff = rows().map(r => r.dataset.kind).filter(k => k != "person").join();
+          } finally {
+            delete enh.attachmentStatement;
+            Services.prefs.setBoolPref(INDEX, indexBefore);
+            Services.prefs.clearUserPref("extensions.mailcards.searchRecent");
+            try { d.getElementById("mcSearchCapMenu")?.hidePopup(); } catch {}
+            enh.closeSearchSuggest(w); filters([]);
+            await until(() => !inSearch(), 6000); await ruhig(600);
+            for (const f of [A, B]) f.deleteMessages([...f.messages], null, true, false, null, false);
+            await until(() => !A.getTotalMessages(false) && !B.getTotalMessages(false), 5000);
+            for (const f of [A, B]) f.parent.propagateDelete(f, true);
+          }
+          return out;""".replace("ADDON", ADDON_ID))
+        only = lambda key, want: res.get(key) == [want, want, ""]
+        slow = res.get("slow") or {}
+        ok = (res.get("kinds") == "subject,body,attachment,recent" and res.get("text") == "Attachment name contains:rech"
+              and res.get("icon") == "attachment.svg" and res.get("same") and res.get("selected") and res.get("cap") == "Attachment|rech"
+              and only("rech", "an-1") and res.get("menu") == "Subject,Message,Attachment*" and res.get("capSubject") == "Subject|rech"
+              and res.get("subject") == "an-3" and only("back", "an-1") and res.get("capBack") == "Attachment|rech"
+              and only("words", "an-1") and only("apart", "") and only("umlaut", "an-4") and only("y2026", "an-1") and only("pdf", "an-1,an-2")
+              and only("vera", "an-1") and only("bert", "") and only("free", "an-1") and only("freeNone", "") and only("three", "an-1") and only("two", "")
+              and only("scopeAll", "an-4") and only("scopeFolder", "") and only("scopeBack", "an-4")
+              and slow.get("rows") == 0 and slow.get("stage") == "index" and slow.get("asked") and only("slowEnd", "an-1")
+              and only("broken", "") and res.get("brokenRows") == 0 and res.get("after") == "an-2"
+              and res.get("menuOff") == "Subject*,Message" and res.get("kindsOff") == "subject,body,recent")
+        return ok, f"{res}"
+    check("Mail-Suche: Anhangname als Zeile und Kapsel (nur mit Suchindex), nie eine andere Mail in der Liste, bei langsamem Index bis zur Antwort leer", search_attachment, results)
 
     def contact_search():
         # „Search“ am geöffneten Kontakt: Thunderbird öffnete eine eigene Suchansicht ohne Ordnerliste;

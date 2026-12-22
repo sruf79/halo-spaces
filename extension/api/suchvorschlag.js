@@ -3,10 +3,11 @@
  * (Services, MailServices, tr, log …) gelten hier wie eigene.
  *
  * Mail-Suche: Vorschlagsmenü unter dem Suchfeld oben zum Eingrenzen der Suche
- * (Personen, „Subject contains“, „Message contains“, frühere Suchen) und die
- * gewählten Eingrenzungen als graue Kapseln im Feld. Reine Hilfen stehen oben
+ * (Personen, „Subject contains“, „Message contains“, „Attachment name
+ * contains“, frühere Suchen) und die gewählten Eingrenzungen als graue Kapseln im Feld. Reine Hilfen stehen oben
  * (searchSuggestRows, searchRecentAdd, searchFilterSpecs, searchGroupTerms,
- * searchContactFilter, searchCapText), die
+ * searchContactFilter, searchCapText, searchAttachMatch,
+ * searchAttachLike), die
  * Oberfläche in der Klasse EnhancerSuchvorschlag; implementation.js übernimmt
  * deren Methoden auf CardEnhancer.prototype.
  */
@@ -19,11 +20,15 @@ const SEARCH_RECENT_MAX = 10;
 // Zeilen im Vorschlagsmenü
 const SEARCH_SUGGEST_MAX = 8;
 const SEARCH_SUGGEST_PERSONS = 3;
+const SEARCH_ATTACH_ATTRIB = "AttachmentName";
 // Eingrenzungen: Bezeichnung in der Kapsel und Suchfeld von Thunderbird
 // (nsMsgSearchAttrib); Personen je nach Wahl From / To / Any
 const SEARCH_FILTER_KINDS = {
   subject: { label: "Subject", attrib: "Subject" },
   body: { label: "Message", attrib: "Body" },
+  // kein Suchfeld von Thunderbird: eigener Suchbegriff (attachmentTerm in
+  // mailkarten.js), die Namen kennt nur der Suchindex
+  attachment: { label: "Attachment", attrib: SEARCH_ATTACH_ATTRIB },
 };
 const SEARCH_PERSON_FIELDS = {
   from: { label: "From", attrib: "Sender" },
@@ -36,8 +41,9 @@ const SEARCH_PERSON_FIELDS = {
 // Kontakts und dieselbe Adresse aus mehreren Adressbüchern oder gesammelten
 // Adressen in einer Zeile; zwei Kontakte mit gleichem Namen bleiben zwei
 // Zeilen –, höchstens drei, nur der Name), dann „Subject contains“
-// und „Message contains“, zuletzt frühere Suchen, die den Text enthalten
-function searchSuggestRows(text, persons = [], recent = [], max = SEARCH_SUGGEST_MAX) {
+// und „Message contains“, mit Suchindex (attachment) „Attachment name
+// contains“, zuletzt frühere Suchen, die den Text enthalten
+function searchSuggestRows(text, persons = [], recent = [], max = SEARCH_SUGGEST_MAX, attachment = false) {
   const term = (text || "").trim();
   if (!term) {
     return [];
@@ -80,6 +86,9 @@ function searchSuggestRows(text, persons = [], recent = [], max = SEARCH_SUGGEST
   }
   rows.push({ kind: "subject", value: term });
   rows.push({ kind: "body", value: term });
+  if (attachment) {
+    rows.push({ kind: "attachment", value: term });
+  }
   const lower = term.toLowerCase();
   for (const old of recent || []) {
     if (rows.length >= max) {
@@ -161,6 +170,29 @@ function searchGroupTerms(terms) {
 function searchContactFilter(name, addresses) {
   const list = [...new Set((addresses || []).map(a => String(a || "").trim()).filter(Boolean))];
   return list.length ? { kind: "person", field: "any", contact: true, value: list[0], name: String(name || "").trim() || list[0], addresses: list } : null;
+}
+
+// Wörter eines gesuchten Anhangnamens; NFC, weil Dateinamen vom Mac Umlaute
+// oft zerlegt enthalten
+function searchAttachWords(value) {
+  return (value || "").normalize("NFC").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+// Trifft jeder gesuchte Anhangname (values, je Kapsel einer) auf die Anhänge
+// einer Mail zu? names: Namen je Zeile, wie der Suchindex sie speichert. Die
+// Wörter eines Begriffs müssen alle im selben Namen vorkommen
+function searchAttachMatch(names, values) {
+  const list = (names || "").normalize("NFC").toLowerCase().split("\n");
+  const wanted = (values || []).map(searchAttachWords).filter(words => words.length);
+  return wanted.length > 0 && wanted.every(words => list.some(name => words.every(word => name.includes(word))));
+}
+
+// Vorauswahl für die Datenbank: LIKE-Muster (ESCAPE '/') der Wörter ohne
+// Umlaute; die übrigen (Groß-/Kleinschreibung, zerlegte Zeichen) prüft allein
+// searchAttachMatch
+function searchAttachLike(values) {
+  const words = (values || []).flatMap(searchAttachWords).filter(word => /^[\x21-\x7e]+$/.test(word));
+  return [...new Set(words)].map(word => `%${word.replace(/[/%_]/g, "/$&")}%`);
 }
 
 // Kapsel im Feld: Bezeichnung (grau) und Begriff, z. B. „Subject“ + „rechnung“,
@@ -384,7 +416,7 @@ class EnhancerSuchvorschlag {
     }
     const choices = filter.kind == "person"
       ? Object.entries(SEARCH_PERSON_FIELDS).map(([key, v]) => ({ key, label: v.label, on: (filter.field || "from") == key, set: { field: key } }))
-      : Object.entries(SEARCH_FILTER_KINDS).map(([key, v]) => ({ key, label: v.label, on: filter.kind == key, set: { kind: key } }));
+      : Object.entries(SEARCH_FILTER_KINDS).filter(([key]) => key != "attachment" || this.glodaEnabled()).map(([key, v]) => ({ key, label: v.label, on: filter.kind == key, set: { kind: key } }));
     popup.replaceChildren(...choices.map(c => {
       const item = d.createXULElement("menuitem");
       item.setAttribute("label", tr(c.label));
@@ -441,8 +473,8 @@ class EnhancerSuchvorschlag {
     const st = (w.__mcSearchSuggest = { panel, rows: [], index: -1, token: 0 });
     const inMail = () => w.__mcSearchMode == "mail3PaneTab";
     const input = () => bar.shadowRoot.querySelector("input");
-    const ICONS = { person: "user", subject: "mail", body: "file", recent: "search" };
-    const LABELS = { subject: "Subject contains:", body: "Message contains:" };
+    const ICONS = { person: "user", subject: "mail", body: "file", attachment: "attachment", recent: "search" };
+    const LABELS = { subject: "Subject contains:", body: "Message contains:", attachment: "Attachment name contains:" };
 
     const select = index => {
       st.index = index;
@@ -510,15 +542,16 @@ class EnhancerSuchvorschlag {
         return;
       }
       const recent = this.searchRecentList();
+      const attachment = this.glodaEnabled(); // nur der Suchindex kennt Anhangnamen
       // sofort ohne Personen, die Adressbuchsuche ergänzt gleich
       if (!st.rows.length) {
-        show(searchSuggestRows(text, [], recent));
+        show(searchSuggestRows(text, [], recent, SEARCH_SUGGEST_MAX, attachment));
       }
       this.searchPersons(text.trim()).then(persons => {
         if (token == st.token) {
           const index = st.index;
           const before = st.rows[index];
-          show(searchSuggestRows(text, persons, recent));
+          show(searchSuggestRows(text, persons, recent, SEARCH_SUGGEST_MAX, attachment));
           // gewählte Zeile behalten, wenn es sie noch gibt
           const again = before ? st.rows.findIndex(r => r.kind == before.kind && r.value == before.value) : -1;
           select(again);

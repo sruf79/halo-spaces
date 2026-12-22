@@ -34,9 +34,14 @@ class EnhancerOberflaeche {
     const ellipsis = `::slotted([slot="placeholder"]) { display: block !important; overflow: hidden !important; white-space: nowrap !important;${own ? " text-overflow: ellipsis !important;" : ""} }`;
     const style = w.document.createElementNS("http://www.w3.org/1999/xhtml", "style");
     style.id = "mail-cards-search";
+    // Nur Lupe (40 px): Innenabstände samt Rand höchstens so breit wie das Feld, sonst bleibt es breiter als sein Platz
+    // (42 px, mit Kapseln 82 px) und läuft rechts unter den Knopf der Today-Pane; dazu die Lupe mittig (7 statt 4 px).
+    // Beides folgt stufenlos der Feldbreite, damit beim Gleiten nichts springt; ab 50 px gelten 30, 10 und 4 px
     style.textContent = `
-      .button { inset-inline-start: 4px !important; inset-inline-end: auto !important; }
-      input { padding-inline: 30px 10px !important; }
+      .button { inset-inline-start: clamp(4px, calc(27px - 50%), 7px) !important; inset-inline-end: auto !important; }
+      input { padding-inline: clamp(30px, calc(78px - 100%), 38px) clamp(0px, calc(100% - 40px), 10px) !important; }
+      /* (als Lupe ohne ×, es stünde rechts neben dem Feld; --mc-search-lock siehe lockSearch) */
+      input::-moz-search-clear-button { inline-size: clamp(0px, calc((var(--mc-search-lock, 999px) - 40px) * 999), 22px) !important; }
       div { inset-inline-start: 30px !important; inset-inline-end: 10px !important; }
       ${ellipsis}
     `;

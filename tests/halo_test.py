@@ -33315,6 +33315,76 @@ Neu
         return ok, f"{res}"
     check("Mail-Suche: Vorschlagsmenü zum Eingrenzen (Personen, Betreff, Text, frühere Suchen), Wahl als Kapsel im Feld, Kapseln und Text treffen gemeinsam zu", search_suggest, results)
 
+    def search_lupe_round():
+        # Weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf wie „»“ daneben: Das Eingabefeld war durch seine
+        # Innenabstände breiter als sein Platz (42 px, mit Kapsel aus dem Vorschlagsmenü 82 px), die graue Fläche lief
+        # rechts unter den Knopf der Today-Pane, die Lupe stand 3 px zu weit links. Echter Zustand: Today-Pane auf, Fenster
+        # so breit, dass Pillen weichen; ohne Fokus, leer, mit Text und mit Kapsel
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          const fensterVorher = [w.outerWidth, w.outerHeight], paneAn = !!w.TodayPane?.isVisible, a3 = await toMail();
+          const content = d.getElementById("unifiedToolbarContent"), bar = content.querySelector("global-search-bar"), li = bar.closest("li"), sr = bar.shadowRoot, input = sr.querySelector("input");
+          const pane = async an => { if (!!w.TodayPane?.isVisible != an) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1500); } };
+          const out = { innen: null, zustand: {}, bilder: {}, dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+          const screenDesc = Object.getOwnPropertyDescriptor(w, "screen");
+          const daneben = {}, messen = async name => {
+            a3.threadTree.focus(); await ruhig(900);
+            const f = input.getBoundingClientRect(), l = li.getBoundingClientRect(), i = (sr.querySelector("#search-button img") || sr.querySelector("#search-button")).getBoundingClientRect();
+            const ov = d.getElementById("mcToolbarOverflow").getBoundingClientRect(), t = d.getElementById("mcTodayToggle").getBoundingClientRect(), z = v => Math.round(v * 10) / 10;
+            out.zustand[name] = { gesperrt: content.hasAttribute("mc-search-lupe") && !li.hasAttribute("mc-search-open"), fokus: sr.activeElement == input, caps: bar.hasAttribute("mc-caps"), text: input.value,
+              breit: z(f.width), hoch: z(f.height), platz: z(l.width), versatz: z(f.left - l.left), lupe: z((i.left + i.right) / 2 - (f.left + f.right) / 2), radius: parseFloat(w.getComputedStyle(input).borderTopLeftRadius),
+              abstand: z(f.left - ov.right), knopf: ov.width ? z(ov.width) : null, rechts: t.width ? z(t.left - f.right) : null };
+            const R = new w.DOMRect(ov.left - 60, 0, Math.min(w.innerWidth, t.right + 20) - ov.left + 60, 52), bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(R, 2, "white");
+            const c = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = bm.width; c.height = bm.height; c.getContext("2d").drawImage(bm, 0, 0); out.bilder[name] = c.toDataURL("image/png").split(",")[1];
+            // zwischen Feld und Knopf der Today-Pane steht nichts (das × des Felds ragte heraus): Bild wie beim leeren Feld
+            const x0 = Math.ceil((l.right + 1 - R.left) * 2), px = [...c.getContext("2d").getImageData(x0, 0, Math.max(1, Math.floor((t.left - 4 - R.left) * 2) - x0), bm.height).data];
+            daneben[name] = px;
+          };
+          try {
+            // Kapsel im breiten Fenster anlegen (ihre Breite wird dort gemessen), dann erst Platzmangel
+            await pane(false); w.resizeTo(w.screen.availWidth, fensterVorher[1]); await ruhig(1200);
+            enh.setSearchFilters(w, [{ kind: "subject", value: "kolibri" }], ""); await ruhig(900);
+            li.removeAttribute("mc-search-open"); await pane(true);
+            for (const breite of [1500, 1400, 1300, 1237, 1180]) {
+              if (w.outerWidth > breite) { w.resizeTo(breite, fensterVorher[1]); await ruhig(1200); }
+              if (content.hasAttribute("mc-search-lupe")) break;
+            }
+            out.innen = w.innerWidth;
+            await messen("kapsel");
+            enh.setSearchFilters(w, [], ""); await ruhig(900); li.removeAttribute("mc-search-open"); a3.__mcRelayout(); await messen("leer");
+            input.value = "paula@example.invalid"; await messen("text"); input.value = "";
+            out.daneben = ["kapsel", "text"].map(n => daneben[n].length == daneben.leer.length ? daneben[n].filter((v, i) => Math.abs(v - daneben.leer[i]) > 12).length : -1);
+            // und im Fenster der Abnahme (1237 px), wieder mit Kapsel
+            // (kleiner Bildschirm vorgetäuscht: auf einem großen hält die Mindestbreite des Fensters es bei rund 1500 px, wenn eine
+            // Prüfung davor der Mail Breite gelassen hat; sie endet am Bildschirm)
+            w.screen = { availWidth: 1237, availHeight: 860, availLeft: 0, availTop: 0, width: 1237, height: 900, left: 0, top: 0 };
+            w.dispatchEvent(new w.Event("resize")); await ruhig(300); d.documentElement.style.minWidth = "";
+            w.resizeTo(1237, fensterVorher[1]); await bis(() => w.outerWidth == 1237, "Fenster 1237 px", 4000); await ruhig(1200);
+            enh.setSearchFilters(w, [{ kind: "subject", value: "kolibri" }], ""); await ruhig(900);
+            li.removeAttribute("mc-search-open"); a3.__mcRelayout(); await messen("schmal"); out.schmal = w.innerWidth;
+            enh.setSearchFilters(w, [], ""); await ruhig(900); li.removeAttribute("mc-search-open"); a3.__mcRelayout(); await ruhig(400);
+            // mit Fokus wie bisher: Feld geöffnet, Innenabstände 30 und 10 px, Lupe 4 px vom Rand
+            input.focus(); await bis(() => li.hasAttribute("mc-search-open"), "Suchfeld geöffnet", 4000); await ruhig(900);
+            const s = w.getComputedStyle(input), f = input.getBoundingClientRect();
+            out.offen = { breit: Math.round(f.width), platz: Math.round(li.getBoundingClientRect().width), innen: [s.paddingInlineStart, s.paddingInlineEnd], lupe: w.getComputedStyle(sr.querySelector("#search-button")).insetInlineStart };
+          } finally {
+            input.value = ""; enh.setSearchFilters(w, [], ""); a3.threadTree.focus(); await ruhig(400);
+            if (screenDesc) Object.defineProperty(w, "screen", screenDesc); else delete w.screen;
+            w.dispatchEvent(new w.Event("resize")); w.resizeTo(...fensterVorher); await pane(paneAn); await ruhig(1200);
+          }
+          return out;""" % ADDON_ID)
+        save_shots(res.pop("bilder"), "suche-lupe", res.get("dark"))
+        z, o = res["zustand"], res["offen"]
+        ok = (set(z) == {"kapsel", "leer", "text", "schmal"} and res["schmal"] <= 1240 and z["kapsel"]["caps"] and z["schmal"]["caps"] and z["text"]["text"]
+              and all(s["gesperrt"] and not s["fokus"] and abs(s["breit"] - 40) <= 0.5 and abs(s["platz"] - 40) <= 0.5 and abs(s["versatz"]) <= 0.5
+                      and abs(s["lupe"]) <= 0.6 and s["radius"] >= s["hoch"] / 2 and 36 <= s["hoch"] <= 40 and s["knopf"] and abs(s["abstand"] - 6) <= 0.5
+                      and (s["rechts"] is None or s["rechts"] >= 0) for s in z.values())
+              and res["daneben"] == [0, 0] and o["breit"] == o["platz"] > 80 and o["innen"] == ["30px", "10px"] and o["lupe"] == "4px")
+        return ok, f"{res}"
+    check("Mail-Suche: weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf mit mittiger Lupe, nichts liegt unter dem Knopf der "
+          "Today-Pane (leer, mit Text und mit Kapsel); mit Fokus wie bisher", search_lupe_round, results)
+
     def contact_search():
         # „Search“ am geöffneten Kontakt: Thunderbird öffnete eine eigene Suchansicht ohne Ordnerliste;
         # jetzt Mail-Space mit Ordnerliste, Name als graue Kapsel im Suchfeld, Treffer zu allen Adressen des Kontakts aus allen

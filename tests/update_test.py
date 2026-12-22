@@ -636,6 +636,14 @@ def main():
         if not args.github:
             code_check(results, m, "nach Neustart", new, old)
         recommend_check(results, m, "nach Neustart")
+        # Knöpfe der Symbolleiste nach dem Start: sichtbar, das Warten auf ihre Stelle ist vorbei, die Stelle ist gemerkt
+        bar = m.js(r"""
+          const c = d.getElementById("unifiedToolbarContent"), root = d.documentElement;
+          const frei = () => !w.__mcBarStart && !root.hasAttribute("mc-bar-wait") && +w.getComputedStyle(c).opacity == 1;
+          const pref = () => Services.prefs.getStringPref("extensions.mailcards.toolbarPlace", "");
+          for (let i = 0; i < 80 && !(frei() && pref()); i++) await wait(100);
+          return { frei: frei(), gemerkt: pref() };""")
+        results.append(("Symbolleiste nach dem Start sichtbar, Stelle für den nächsten Start gemerkt", bar["frei"] and bool(bar["gemerkt"]), str(bar)[:300]))
 
         # 4. Deaktivieren lässt die Einstellungen stehen, Deinstallieren räumt sie weg (selbst angepasste
         #    Toolbar bleibt)
@@ -646,6 +654,13 @@ def main():
           let addon = await AddonManager.getAddonByID("mail-cards@sebastian.local");
           await addon.disable(); await wait(2000);
           const out = { disabled: ours(), toolbar: toolbar() };
+          // gemerkte Stelle der Symbolleiste (ToolbarStart): nichts davon bleibt, auch nicht in der Datei im Profil
+          const row = d.getElementById("unifiedToolbarContainer"), content = d.getElementById("unifiedToolbarContent");
+          out.leiste = { rest: [d.documentElement.hasAttribute("mc-bar-wait") && "mc-bar-wait",
+              ...["--mc-toolbar-offset", "--mc-write-gap"].filter(n => row.style.getPropertyValue(n)),
+              Services.prefs.prefHasUserValue("extensions.mailcards.toolbarPlace") && "toolbarPlace",
+              (await IOUtils.exists(PathUtils.join(PathUtils.profileDir, "chrome", "userChrome.css"))) && "userChrome.css"].filter(Boolean),
+            sichtbar: +w.getComputedStyle(content).opacity == 1 };
           await addon.enable(); await wait(4000);
           addon = await AddonManager.getAddonByID("mail-cards@sebastian.local");
           await addon.uninstall(); await wait(4000);
@@ -657,6 +672,8 @@ def main():
         # Start der neuen Version (dort entstehen Fehler wie GitHub #38), Deaktivieren, Deinstallieren (Aufräumen)
         konsole(m, "Neustart, Deaktivieren, Deinstallieren")
         results.append(("Deaktivieren behält die Einstellungen", gone["disabled"] > 0, f"{gone['disabled']} Einträge"))
+        results.append(("Deaktivieren lässt von der gemerkten Stelle der Symbolleiste nichts zurück, Knöpfe sichtbar",
+                        gone["leiste"]["rest"] == [] and gone["leiste"]["sichtbar"], str(gone["leiste"])))
         results.append(("Deinstallieren entfernt alle extensions.mailcards.*, angepasste Toolbar bleibt",
                         gone["gone"] and gone["uninstalled"] == 0 and gone["toolbarKept"],
                         f"übrig {gone['uninstalled']} {gone.get('left') or ''}, Toolbar gleich={gone['toolbarKept']}"))

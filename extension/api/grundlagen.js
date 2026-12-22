@@ -2054,6 +2054,283 @@ const EarlyTheme = {
   },
 };
 
+// Knöpfe der Mail-Symbolleiste beim Start sofort an der richtigen Stelle: Thunderbird zeigt sie nach rund 0,3 s, ihre
+// Stelle (Kante der Mailliste) steht aber erst nach rund 0,6 s fest, dazwischen sprangen sie mehrmals. Darum merkt sich
+// halo.spaces die letzte Anordnung (Einzug, Abstand nach „Verfassen“, gewichene Pillen, Suchfeld) samt der Lage jedes
+// Knopfs. Beim Öffnen des Fensters bleibt die Leiste unsichtbar (mc-bar-wait, userChrome.css), bis die Knöpfe genau
+// an den gemerkten Stellen stehen; diese Anordnung bleibt dann, bis die Messung zur Ruhe gekommen ist (die ersten Werte
+// sind oft falsch). Ohne passende gemerkte Anordnung (erster Start, andere Fensterbreite, Seitenleiste oder Today-Pane)
+// blenden die Knöpfe ein, sobald die Messung steht. Rückfall ohne Messung: nach LIMIT_MS hier, bei einem Fehler
+// sofort, und unabhängig vom Skript nach 5 s in userChrome.css. In die userChrome.css im Profil (EarlyTheme) kommt
+// davon nichts: halo.spaces hängt vor den Knöpfen am Fenster (gemessen 0,2 gegen 0,3 s)
+const BAR_PLACE_PREF = "extensions.mailcards.toolbarPlace";
+const ToolbarStart = {
+  STILL_MS: 150, // so lange unverändert: Messung steht (falsche Zwischenwerte lagen höchstens 35 ms auseinander)
+  LIMIT_MS: 4000,
+  YOUNG_MS: 10000, // nur frisch geöffnete Fenster (nicht beim Einschalten oder Update im laufenden Thunderbird)
+  VARS: ["--mc-toolbar-offset", "--mc-write-gap", "--mc-row-tail"],
+
+  content: top => top.document.getElementById("unifiedToolbarContent"),
+  searchOf: content => content?.querySelector(':scope > li[item-id="search-bar"]'),
+  mode: top => top.document.getElementById("tabmail")?.currentTabInfo?.mode?.name,
+
+  begin(top) {
+    if (top.__mcBarStart || top.performance.now() > this.YOUNG_MS) {
+      return;
+    }
+    const s = { held: this.load(), shown: false, last: null, lastAt: 0, measure: null };
+    top.__mcBarStart = s;
+    top.document.documentElement.setAttribute("mc-bar-wait", "");
+    s.timer = top.setTimeout(() => this.finish(top), this.LIMIT_MS);
+    const step = () => {
+      if (top.__mcBarStart != s) {
+        return;
+      }
+      s.raf = top.requestAnimationFrame(step);
+      try {
+        this.tick(top, s);
+      } catch (e) {
+        log("toolbar start error", e);
+        this.finish(top, true);
+      }
+    };
+    s.raf = top.requestAnimationFrame(step);
+  },
+
+  // je Bild, bis die Leiste steht
+  tick(top, s) {
+    const mode = this.mode(top);
+    if (mode && mode != "mail3PaneTab") {
+      this.finish(top); // anderer Bereich vorne: dort misst die Mail nicht
+      return;
+    }
+    if (s.held) {
+      const fits = this.sameKey(this.key(top), s.held.key);
+      if (s.shown && !fits) {
+        // Fenster, Seitenleiste oder Today-Pane inzwischen anders: gemerkte Stelle gilt nicht mehr
+        s.shown = false;
+        s.held = null;
+        top.document.documentElement.setAttribute("mc-bar-wait", "");
+      } else if (!s.shown && !s.last && fits && this.present(top, s.held)) {
+        this.apply(top, s.held);
+        if (this.inPlace(this.places(top), s.held.x)) {
+          s.shown = true;
+          top.document.documentElement.removeAttribute("mc-bar-wait");
+        }
+      }
+    }
+    if (s.last && top.performance.now() - s.lastAt >= this.STILL_MS) {
+      const at = s.lastAt;
+      s.measure();
+      if (top.__mcBarStart == s && s.lastAt == at) {
+        this.finish(top);
+      }
+    }
+  },
+
+  // Messung der Mailansicht (trackToolbarOffset): measure misst und setzt einmal, liefert true, wenn sie zuständig war;
+  // update ist derselbe Aufruf von außen; moving: es gleitet gerade etwas (dann hat jemand geklickt)
+  run(top, measure, update, moving) {
+    if (top.__mcBarStart && moving) {
+      this.finish(top);
+    }
+    const s = top.__mcBarStart;
+    if (!s) {
+      if (measure() && !moving) {
+        this.remember(top);
+      }
+      return;
+    }
+    let found = null;
+    try {
+      // bis zum Stillstand: ein Durchgang führt den Abstand nach „Verfassen“ erst teilweise nach
+      let before = s.shown ? s.held : null;
+      for (let i = 0; i < 4 && measure(); i++) {
+        found = this.read(top);
+        if (before && this.same(found, before)) {
+          break;
+        }
+        before = found;
+      }
+    } catch (e) {
+      this.finish(top, true);
+      throw e;
+    }
+    if (s.shown) {
+      this.apply(top, s.held); // noch vor dem Zeichnen zurück auf die gemerkte Anordnung
+    }
+    if (found) {
+      s.measure = update;
+      if (!s.last || !this.same(found, s.last)) {
+        s.last = found;
+        s.lastAt = top.performance.now();
+      }
+    }
+  },
+
+  // Leiste freigeben; weicht die Messung von der gezeigten gemerkten Anordnung ab, blendet sie an der neuen Stelle ein
+  finish(top, failed = false) {
+    const s = top.__mcBarStart;
+    if (!s) {
+      return;
+    }
+    top.__mcBarStart = null;
+    top.clearTimeout(s.timer);
+    top.cancelAnimationFrame(s.raf);
+    let fade = !s.shown;
+    try {
+      if (!failed && s.measure) {
+        for (let i = 0, before = null; i < 4; i++) {
+          s.measure();
+          const now = this.read(top);
+          if (before && this.same(now, before)) {
+            break;
+          }
+          before = now;
+        }
+        fade ||= !this.same(this.read(top), s.held);
+      }
+    } catch (e) {
+      log("toolbar start error", e);
+    } finally {
+      const root = top.document.documentElement;
+      if (fade) {
+        root.setAttribute("mc-bar-wait", "in");
+        top.__mcBarFade = top.setTimeout(() => root.removeAttribute("mc-bar-wait"), 400);
+      } else {
+        root.removeAttribute("mc-bar-wait");
+      }
+    }
+  },
+
+  // Abschalten: nichts zurücklassen
+  end(top) {
+    const s = top.__mcBarStart;
+    if (s) {
+      top.clearTimeout(s.timer);
+      top.cancelAnimationFrame(s.raf);
+    }
+    top.clearTimeout(top.__mcBarSave);
+    top.clearTimeout(top.__mcBarFade);
+    delete top.__mcBarStart;
+    delete top.__mcBarSave;
+    delete top.__mcBarFade;
+    top.document.documentElement.removeAttribute("mc-bar-wait");
+    for (const name of this.VARS) {
+      barTarget(top.document).style.removeProperty(name);
+    }
+    this.searchOf(this.content(top))?.style.removeProperty("--mc-search-fit");
+  },
+
+  // Deaktivieren/Deinstallieren: gemerkte Stelle weg
+  forget() {
+    for (const top of Services.wm.getEnumerator("mail:3pane")) {
+      top.clearTimeout(top.__mcBarSave);
+    }
+    Services.prefs.clearUserPref(BAR_PLACE_PREF);
+  },
+
+  load() {
+    try {
+      const p = JSON.parse(Services.prefs.getStringPref(BAR_PLACE_PREF, "") || "null");
+      return p && p.key && p.vars && Array.isArray(p.away) && p.x && Object.keys(p.x).length ? p : null;
+    } catch {
+      return null; // gewollt: unlesbarer Wert zählt als nicht gemerkt
+    }
+  },
+
+  // 1 s nach der letzten Messung merken (nicht bei jedem Bild einer Größenänderung)
+  remember(top) {
+    top.clearTimeout(top.__mcBarSave);
+    top.__mcBarSave = top.setTimeout(() => {
+      try {
+        const content = this.content(top);
+        // (per Klick geöffnetes Suchfeld lässt Pillen weichen, das gilt beim nächsten Start nicht)
+        if (top.closed || !content || top.__mcSideFloat || this.mode(top) != "mail3PaneTab" ||
+            this.searchOf(content)?.hasAttribute("mc-search-open")) {
+          return;
+        }
+        const text = JSON.stringify({ key: this.key(top), ...this.read(top), x: this.places(top) });
+        if (Services.prefs.getStringPref(BAR_PLACE_PREF, "") != text) {
+          Services.prefs.setStringPref(BAR_PLACE_PREF, text);
+        }
+      } catch (e) {
+        log("toolbar place error", e);
+      }
+    }, 1000);
+  },
+
+  // wofür eine gemerkte Anordnung gilt: Fensterbreite, Bereiche-Leiste, Breite der Today-Pane
+  key(top) {
+    const pane = top.document.getElementById("today-pane-panel");
+    return { width: top.innerWidth, side: !top.gSpacesToolbar?.isHidden, today: Math.round(pane?.getBoundingClientRect().width || 0) };
+  },
+  sameKey(a, b) {
+    return a.width == b.width && a.side == b.side && Math.abs(a.today - b.today) <= 1;
+  },
+
+  // Anordnung der Leiste lesen und setzen
+  read(top) {
+    const content = this.content(top);
+    const row = barTarget(top.document).style;
+    return {
+      vars: Object.fromEntries(this.VARS.map(name => [name, row.getPropertyValue(name)])),
+      fit: this.searchOf(content)?.style.getPropertyValue("--mc-search-fit") || "",
+      away: [...content.children].filter(li => li.id != OVERFLOW_ID && li.hasAttribute("mc-squeezed")).map(li => li.getAttribute("item-id")),
+      lupe: content.hasAttribute("mc-search-lupe"),
+      noLead: content.hasAttribute("mc-no-lead"),
+    };
+  },
+  apply(top, place) {
+    const content = this.content(top);
+    for (const name of this.VARS) {
+      if (place.vars[name]) {
+        setBarVar(top.document, name, place.vars[name]);
+      } else {
+        barTarget(top.document).style.removeProperty(name);
+      }
+    }
+    for (const li of content.children) {
+      if (li.id != OVERFLOW_ID) {
+        li.toggleAttribute("mc-squeezed", place.away.includes(li.getAttribute("item-id")));
+      }
+    }
+    overflowButton(top.document, content).toggleAttribute("mc-squeezed", !place.away.length);
+    content.toggleAttribute("mc-no-lead", !!place.noLead);
+    const search = this.searchOf(content);
+    lockSearch(content, search, !!place.lupe);
+    // (misst das Suchfeld selbst nach, sobald sein Platzhalter steht)
+    if (search && place.fit && !search.style.getPropertyValue("--mc-search-fit")) {
+      search.style.setProperty("--mc-search-fit", place.fit);
+    }
+  },
+  same(a, b) {
+    const near = (x, y) => x == y || Math.abs(parseFloat(x) - parseFloat(y)) <= 1;
+    return this.VARS.every(name => near(a.vars[name] || "", b.vars[name] || "")) && near(a.fit || "", b.fit || "") &&
+      !!a.lupe == !!b.lupe && !!a.noLead == !!b.noLead && a.away.join() == b.away.join();
+  },
+
+  // sichtbare Knöpfe mit linker Kante; gezeigt wird nur, wenn alle da sind und genau wie gemerkt stehen
+  places(top) {
+    const x = {};
+    for (const li of this.content(top).children) {
+      const r = li.getAttribute("item-id") == "spacer" ? null : li.getBoundingClientRect();
+      if (r?.width) {
+        x[li.id == OVERFLOW_ID ? OVERFLOW_ID : li.getAttribute("item-id")] = Math.round(r.left * 2) / 2;
+      }
+    }
+    return x;
+  },
+  present(top, place) {
+    const ids = new Set([...this.content(top)?.children || []].filter(li => !li.hidden).map(li => li.getAttribute("item-id")));
+    return Object.keys(place.x).every(id => id == OVERFLOW_ID || ids.has(id));
+  },
+  inPlace(now, want) {
+    const ids = Object.keys(now);
+    return ids.length == Object.keys(want).length && ids.every(id => Math.abs(now[id] - want[id]) <= 1);
+  },
+};
+
 const ThemeSheet = {
   uri: "resource://mailcards/theme.css",
   active: false,

@@ -11077,6 +11077,7 @@ class CardEnhancer {
       return;
     }
     this.mainWindows.add(w);
+    ToolbarStart.begin(w); // vor den Knöpfen: Symbolleiste erst zeigen, wenn ihre Stelle feststeht
     try {
       installDialogBox(w, { push: fn => this.addWinRestorer(w, fn) });
     } catch (e) {
@@ -18219,6 +18220,12 @@ class CardEnhancer {
       try {
         restore();
       } catch {} // Kandidat fürs Protokoll: Zurücksetzen beim Entladen fehlgeschlagen (Fenster schon geschlossen ist gewollt)
+    }
+    // (nach allen anderen: manche von ihnen stoßen noch eine Messung der Symbolleiste an)
+    for (const top of Services.wm.getEnumerator("mail:3pane")) {
+      try {
+        ToolbarStart.end(top);
+      } catch {} // gewollt: Fenster schon geschlossen
     }
     this.windows.clear();
     for (const cleanup of [...DOC_CLEANUPS]) {

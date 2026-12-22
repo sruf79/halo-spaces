@@ -19131,6 +19131,89 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Fenster: ein geschlossenes zweites Hauptfenster trägt Ausrichtung, Lichtschein, Statusleiste und „Danke sagen“ gleich aus (nicht erst beim Deaktivieren)", closed_main_window_unregisters, results)
 
+    def toolbar_start_place():
+        # Symbolleiste beim Öffnen des Hauptfensters: kein Bild mit Knöpfen an falscher Stelle. Die Kante der Mailliste
+        # steht erst nach mehreren Messungen fest, die Knöpfe standen davor schon da und sprangen. Drei neue Fenster:
+        # ohne gemerkte Stelle (unsichtbar, dann einblenden), mit gemerkter (sofort dort) und mit einer gemerkten, die
+        # nicht mehr stimmt (Wechsel nur mit neuem Einblenden). Dazu der Rückfall: Kennzeichen gesetzt und keine Messung,
+        # die Knöpfe erscheinen allein durch das Stilblatt
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const T = Cu.evalInSandbox("ToolbarStart", g), PREF = "extensions.mailcards.toolbarPlace";
+          const vorher = Services.prefs.getStringPref(PREF, "");
+          const out = { reduced: w.matchMedia("(prefers-reduced-motion: reduce)").matches, starts: {} };
+          let nw = null;
+          const zu = async () => { if (nw) { nw.close(); await bis(() => nw.closed, "zweites Fenster zu", 5000); nw = null; } };
+          const auf = async (name, gemerkt) => {
+            await zu();
+            // (das Hauptfenster merkt sich seine Stelle ebenfalls, 1 s nach der letzten Messung)
+            await ruhig(300); w.clearTimeout(w.__mcBarSave);
+            if (gemerkt) Services.prefs.setStringPref(PREF, JSON.stringify(gemerkt)); else Services.prefs.clearUserPref(PREF);
+            nw = w.openDialog("chrome://messenger/content/messenger.xhtml", "_blank", "chrome,all,dialog=no");
+            const x = nw;
+            await bis(() => x.__mcBarStart, "Fenster wartet auf seine Stelle", 15000);
+            const st = { gemerkt: !!x.__mcBarStart.held, bilder: [], ausGemerkt: false }, t0 = x.performance.now(), root = x.document.documentElement;
+            let ende = 0;
+            await new Promise(fertig => {
+              const bild = () => {
+                const jetzt = x.performance.now(), c = x.document.getElementById("unifiedToolbarContent");
+                if (x.__mcBarStart?.shown) st.ausGemerkt = true;
+                const b = { t: Math.round(jetzt - t0), o: Math.round(100 * x.getComputedStyle(c).opacity), art: root.getAttribute("mc-bar-wait"), x: T.places(x) };
+                const alt = st.bilder.at(-1);
+                if (!alt || alt.o != b.o || alt.art != b.art || JSON.stringify(alt.x) != JSON.stringify(b.x)) st.bilder.push(b);
+                if (!x.__mcBarStart && !root.hasAttribute("mc-bar-wait")) ende ||= jetzt;
+                if ((ende && jetzt - ende > 1500) || jetzt - t0 > 15000) fertig(); else x.requestAnimationFrame(bild);
+              };
+              x.requestAnimationFrame(bild);
+            });
+            st.fertig = !!ende; st.key = T.key(x); st.ziel = T.places(x);
+            // sichtbare Bilder: Ort anders als im sichtbaren Bild davor, ohne dass die Leiste neu einblendet
+            st.spruenge = []; let davor = null;
+            for (const b of st.bilder) {
+              if (b.o <= 2 || !Object.keys(b.x).length) continue;
+              if (davor) for (const id in b.x) if (id in davor.x && Math.abs(b.x[id] - davor.x[id]) > 1 && !(b.art == "in" && davor.art != "in")) st.spruenge.push([b.t, id, davor.x[id], b.x[id], b.o]);
+              davor = b;
+            }
+            const sichtbar = st.bilder.filter(b => b.o > 2 && Object.keys(b.x).length);
+            st.erstes = sichtbar[0]; st.falsch = sichtbar.filter(b => Object.keys(b.x).some(id => !(Math.abs(b.x[id] - st.ziel[id]) <= 1))).length;
+            st.eingeblendet = st.bilder.some(b => b.art == "in"); st.bilder = st.bilder.slice(0, 12);
+            out.starts[name] = st;
+            return x;
+          };
+          try {
+            await toMail();
+            let x = await auf("ohne", null);
+            const place = { key: T.key(x), ...T.read(x), x: T.places(x) };
+            x = await auf("mit", place);
+            const falsch = JSON.parse(JSON.stringify(place));
+            falsch.vars["--mc-toolbar-offset"] = Math.max(0, parseFloat(place.vars["--mc-toolbar-offset"]) - 60) + "px";
+            T.apply(x, falsch); falsch.x = T.places(x);
+            await auf("falsch", falsch);
+            await zu();
+            // Rückfall im Stilblatt
+            const root = d.documentElement, op = () => +getComputedStyle(d.getElementById("unifiedToolbarContent")).opacity;
+            root.setAttribute("mc-bar-wait", ""); await new Promise(q => w.requestAnimationFrame(q));
+            out.warten = op();
+            out.rueckfall = !!(await until(() => op() == 1, 9000)) && root.getAttribute("mc-bar-wait") === "";
+          } finally {
+            d.documentElement.removeAttribute("mc-bar-wait");
+            await zu(); w.focus();
+            if (vorher) Services.prefs.setStringPref(PREF, vorher); else Services.prefs.clearUserPref(PREF);
+            await ruhig(400);
+          }
+          return out;""" % ADDON_ID)
+        s = res["starts"]
+        ohne, mit, falsch = s["ohne"], s["mit"], s["falsch"]
+        ok = (all(x["fertig"] and x["erstes"] and not x["spruenge"] for x in s.values())
+              and not ohne["gemerkt"] and ohne["eingeblendet"] and ohne["falsch"] == 0
+              and mit["gemerkt"] and mit["ausGemerkt"] and not mit["eingeblendet"] and mit["falsch"] == 0
+              and falsch["gemerkt"] and falsch["ausGemerkt"] and falsch["eingeblendet"]
+              and res["warten"] == 0 and res["rueckfall"])
+        return ok, f"{res}"
+    check("Symbolleiste (Mail): Knöpfe stehen beim Öffnen des Fensters sofort richtig – ohne gemerkte Stelle erst eingeblendet, wenn sie "
+          "feststeht, nie ein sichtbarer Sprung; ohne Messung erscheinen sie von selbst", toolbar_start_place, results)
+
     def welcome_steps():
         # Begrüßung schrittweise (KISS): Wetter und Chat erst nur Ja/Nein; Ja beim Wetter bzw. Nein beim Chat lässt die
         # Einzelheiten aufgleiten und das Fenster wächst mit; Stadt mit Vorschlägen beim Tippen; keine Gedankenstriche

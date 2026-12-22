@@ -3678,6 +3678,208 @@ body:not(.layout-table) #cardsPane:not([hidden]) ~ #detailsPane::before {
   color: var(--mt-text) !important;
 }
 
+/* Kontaktkarte neu (Variante A, Board Qy5xg; Designer 16.11., 1.12. und
+   8.12.2026). Farbe aus Foto oder Logo (--mc-card-color setzt die
+   Erweiterung, ohne eigenes Bild die Farbe des Initialen-Kreises) als leiser
+   Schein hinter dem Bild, der ins Neutrale ausläuft (Vorschau a3) */
+#viewContact {
+  container: mc-contact / inline-size !important;
+}
+
+#viewContact > header {
+  position: relative !important;
+  isolation: isolate !important;
+}
+
+/* Der Schein reicht bis an die Ränder des Detailbereichs (Innenabstand von
+   #viewContact 21 px) und ist dort überall ausgelaufen: seitlich höchstens
+   die halbe Breite, nach oben blendet ihn die Maske vor der Leiste aus, die
+   in einem anderen Dokument liegt. Mitte = Mitte des Bildes (21 + 40 + 130) */
+#viewContact > header:has(.contact-header:not([hidden]))::before {
+  content: "" !important;
+  position: absolute !important;
+  z-index: -1 !important;
+  inset-inline-start: 50% !important;
+  translate: -50% 0 !important;
+  top: -21px !important;
+  width: min(680px, 100% + 42px) !important;
+  height: 520px !important;
+  pointer-events: none !important;
+  --mc-glow: 26%;
+  --mc-glow-mid: 12%;
+  background: radial-gradient(50% 329px at 50% 191px,
+    color-mix(in srgb, var(--mc-card-color, #8A97C5) var(--mc-glow), transparent),
+    color-mix(in srgb, var(--mc-card-color, #8A97C5) var(--mc-glow-mid), transparent) 55%,
+    transparent) !important;
+  mask-image: linear-gradient(to bottom, transparent, #000 110px) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  #viewContact > header:has(.contact-header:not([hidden]))::before {
+    --mc-glow: 34%;
+    --mc-glow-mid: 15%;
+  }
+}
+
+/* Ring um das große Bild: Bauart der kleinen Kreise (NhUro Variante C,
+   --mt-av-rim-img) bei 260 px verhältnisgleich verstärkt, Kante im helleren
+   Ton der Bildfarbe, Lichtkante oben, keine dunkle Unterkante; weicher Schein
+   in der Bildfarbe und leiser Schatten, hell und dunkel gleich stark */
+#viewContact .mc-photo-ring {
+  position: relative !important;
+  display: block !important;
+  flex: none !important;
+  width: 260px !important;
+  height: 260px !important;
+  border-radius: 50% !important;
+  box-shadow:
+    0 0 26px 4px color-mix(in srgb, var(--mc-card-color, #8A97C5) 40%, transparent),
+    0 4px 6px rgba(0, 0, 0, 0.10),
+    0 8px 16px rgba(0, 0, 0, 0.06) !important;
+}
+
+#viewContact .mc-photo-ring::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  border-radius: inherit !important;
+  pointer-events: none !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.35),
+    inset 0 0 0 2px color-mix(in srgb, color-mix(in srgb, var(--mc-card-color, #8A97C5) 60%, #fff) 70%, transparent) !important;
+}
+
+#viewContact .mc-photo-ring > #viewContactPhoto {
+  display: block !important;
+  object-fit: cover !important;
+}
+
+/* Kreis der Verteilerliste: dieselbe Auflage wie die Kreise der Liste */
+#viewContact .list-header .recipient-avatar::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  border-radius: 50% !important;
+  pointer-events: none !important;
+  box-shadow: var(--mt-av-rim) !important;
+}
+
+/* Logo einer Firma: Ring folgt der eckigen Form */
+#detailsPane[mc-card-logo] :is(.mc-photo-ring, .mc-photo-ring > #viewContactPhoto) {
+  border-radius: 56px !important;
+}
+
+/* „Recent Mail“ (Board Qy5xg): Karte wie die übrigen Angaben, letzte drei
+   Mails mit Punkt für ungelesen, „Show All“ rechts */
+#detailsBody > #mcRecentMail {
+  padding-bottom: 4px !important;
+}
+
+#mcRecentMail .mc-recent-head {
+  display: flex !important;
+  align-items: center !important;
+  margin-bottom: 2px !important;
+}
+
+#mcRecentMail .mc-recent-head > h2 {
+  flex: 1 !important;
+  margin: 0 !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+  color: var(--mt-text-tertiary) !important;
+}
+
+#mcRecentMail button {
+  appearance: none !important;
+  min-width: 0 !important;
+  border: none !important;
+  background: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  color: var(--mt-text) !important;
+  font: inherit !important;
+  cursor: default !important;
+}
+
+#mcRecentMail .mc-recent-all {
+  font-size: calc(12px * var(--mt-font-scale, 1)) !important;
+  font-weight: 500 !important;
+}
+
+#mcRecentMail .mc-recent-all:hover {
+  text-decoration: underline !important;
+}
+
+#mcRecentMail ul {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+#mcRecentMail li + li {
+  border-top: var(--mt-hairline, 1px) solid var(--mt-separator) !important;
+}
+
+#mcRecentMail .mc-recent-row {
+  display: flex !important;
+  align-items: baseline !important;
+  gap: 12px !important;
+  width: 100% !important;
+  padding: 9px 0 9px 14px !important;
+  position: relative !important;
+  text-align: start !important;
+  font-size: calc(14px * var(--mt-font-scale, 1)) !important;
+}
+
+#mcRecentMail .mc-recent-row[mc-unread]::before {
+  content: "" !important;
+  position: absolute !important;
+  inset-inline-start: 0 !important;
+  top: 50% !important;
+  width: 7px !important;
+  height: 7px !important;
+  margin-top: -3.5px !important;
+  border-radius: 50% !important;
+  background: var(--mt-accent) !important;
+}
+
+#mcRecentMail .mc-recent-subject {
+  flex: 1 !important;
+  min-width: 0 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+#mcRecentMail .mc-recent-subject > strong {
+  font-weight: 600 !important;
+}
+
+#mcRecentMail .mc-recent-date {
+  flex: none !important;
+  font-size: calc(12px * var(--mt-font-scale, 1)) !important;
+  color: var(--mt-text-tertiary) !important;
+}
+
+/* Zwei Spalten bei breitem Fenster (Maintainer 8.12.2026): Angaben
+   nebeneinander, Aktionen, Notizen und „Recent Mail“ über die ganze Breite.
+   Ab 824 px Detailbreite (760 px Karten plus Rand; die Abfrage misst ohne die
+   2 × 21 px Innenabstand): jede Spalte ist dann mit mindestens 374 px nicht
+   schmaler als die Karten der Vorschau a3 */
+@container mc-contact (min-width: 782px) {
+  #detailsBody {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    align-items: start !important;
+    max-width: 760px !important;
+  }
+
+  #detailsBody > :is(#detailsActions, #notes, #mcRecentMail, #selectedCards) {
+    grid-column: 1 / -1 !important;
+  }
+}
+
 /* Links (E-Mail, Telefon, Webseite) in der Akzentfarbe, ohne Unterstrich */
 #detailsBody a {
   color: var(--mt-accent) !important;

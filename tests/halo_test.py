@@ -32886,6 +32886,7 @@ Neu
           await pick("account:" + localKey); out.inLocal = hits(); out.titleLocal = lh(".mc-lh-title");
           out.leerBereich = leer();
           // rechte Kante des Orts wie das Datum, wenn kein Symbol folgt
+          if (d.visibilityState == "visible") await locs();
           out.kante = d.visibilityState == "visible" ? cards().filter(c => c.querySelector(".mc-loc")?.getClientRects().length && ![...c.querySelectorAll(".thread-card-icon-info > :not(.mc-loc)")].some(e => e.getBoundingClientRect().width > 0))
             .map(c => Math.round((c.querySelector(".date").getBoundingClientRect().right - c.querySelector(".mc-loc").getBoundingClientRect().right) * 10) / 10) : null;
           // nur das Postfach, aus dem gesucht wurde

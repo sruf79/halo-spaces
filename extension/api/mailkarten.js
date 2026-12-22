@@ -157,6 +157,35 @@ class EnhancerMailkarten {
       dateEl.textContent = appleListDate(hdr.date / 1000);
     }
     this.markSearchHits(win, row, hdr, outgoing);
+    this.fillLocation(win, row, hdr);
+  }
+
+  // Ort jedes Treffers in der Suche wie Apple Mail (Board NAM2M, Soll des
+  // designers 15.12.2026): „<Ordner> – <Konto>“ grau in der zweiten Zeile vor
+  // Büroklammer und Stern, bei Platzmangel mit „…“ gekürzt (Gestaltung in
+  // userChrome.css). Außerhalb der Suche weg (Zeilen werden wiederverwendet)
+  fillLocation(win, row, hdr) {
+    const info = row.querySelector(".thread-card-icon-info");
+    let loc = info?.querySelector(":scope > .mc-loc");
+    const folder = hdr?.folder;
+    if (!info || !folder || !this.isSearchFolder(win.gFolder)) {
+      loc?.remove();
+      return;
+    }
+    let account = "";
+    try {
+      account = folder.server.type == "none" ? localFoldersName() : folder.server.prettyName;
+    } catch {} // gewollt: Konto inzwischen entfernt, dann nur der Ordner
+    const text = account ? `${appleFolderName(folder)} – ${account}` : appleFolderName(folder);
+    if (!loc) {
+      loc = win.document.createElement("span");
+      loc.className = "mc-loc";
+      info.prepend(loc);
+    }
+    if (loc.textContent != text) {
+      loc.textContent = text;
+      loc.title = text;
+    }
   }
 
   // Zeigt die Karte Empfänger statt Absender? Wie Thunderbird: in Ordnern für
@@ -416,12 +445,32 @@ class EnhancerMailkarten {
     }
   }
 
-  // Ordner, in dem gesucht wird (während der Suche: der Ordner davor)
+  // Ordner, in dem gesucht wird (während der Suche: der gewählte Bereich der
+  // Abschnitts „Search“ in der Ordnerliste, Board NAM2M): zu Beginn alle
+  // Postfächer wie Apple Mail (Maintainer 15.12.2026: „1. ja wie bei apple.“),
+  // „account:<Schlüssel>“ ein Konto mit allen Ordnern (dessen Wurzel), „folder“
+  // das Postfach, aus dem gesucht wurde
   searchBase(a3) {
     // Suche aus einem Kontakt („Search“ am Kontakt): immer alle Postfächer
     if (this.searchAllMailboxes) {
       return null;
     }
+    const key = this.searchScopeKey || "all";
+    if (key == "all") {
+      return null;
+    }
+    if (key.startsWith("account:")) {
+      try {
+        return MailServices.accounts.getAccount(key.slice(8))?.incomingServer?.rootFolder || null;
+      } catch {
+        return null; // gewollt: Konto inzwischen entfernt, dann alle Postfächer
+      }
+    }
+    return this.searchOrigin(a3);
+  }
+
+  // Postfach, aus dem gesucht wurde (während der Suche: der Ordner davor)
+  searchOrigin(a3) {
     let base = a3?.gFolder;
     if (this.isSearchFolder(base)) {
       try {
@@ -518,6 +567,7 @@ class EnhancerMailkarten {
       this.mailSearchTerm = "";
       this.mailSearchFilters = [];
       this.searchAllMailboxes = false;
+      this.searchScopeKey = "all";
       this.searchRun = null;
       a3.document.documentElement.removeAttribute("mc-search-stage");
       a3.document.documentElement.removeAttribute("mc-search-gloda");
@@ -635,6 +685,115 @@ class EnhancerMailkarten {
     });
   }
 
+  // Bereich der laufenden Suche wechseln (Zeile im Abschnitt „Search“ der
+  // Ordnerliste); der Suchbegriff bleibt stehen
+  setSearchScope(top, key) {
+    if ((this.searchScopeKey || "all") == key && !this.searchAllMailboxes) {
+      return;
+    }
+    this.searchAllMailboxes = false;
+    this.searchScopeKey = key;
+    this.searchScopeChanged = true;
+    this.mailSearch(top, this.mailSearchTerm);
+  }
+
+  // Abschnitt „Search“ ganz oben in der Ordnerliste, solange eine Suche läuft
+  // (Soll des designers 15.12.2026, Board NAM2M): „All Mailboxes“ mit dem
+  // Symbol der Sammelordner, je Konto eine Zeile mit Kontopunkt (alle Ordner
+  // des Kontos) und das Postfach, aus dem gesucht wurde (nicht bei
+  // Sammelordnern). Die Zeilen sind keine Ordner („unselectable“, Thunderbirds
+  // Auswahl übergeht sie); gewählt ist die Zeile mit mc-current. Ohne Suche
+  // verschwindet der Abschnitt
+  renderSearchSection(a3) {
+    const doc = a3?.document;
+    const tree = doc?.getElementById("folderTree");
+    if (!tree) {
+      return;
+    }
+    let section = tree.querySelector(':scope > li[data-mode="mc-search"]');
+    if (!this.isSearchFolder(a3.gFolder)) {
+      section?.remove();
+      return;
+    }
+    const top = a3.browsingContext?.topChromeWindow;
+    const rows = [{ key: "all", name: tr("All Mailboxes"), type: "inbox" }];
+    for (const account of MailServices.accounts.accounts) {
+      const server = account.incomingServer;
+      if (!server || !["imap", "pop3", "none", "ews", "owl"].includes(server.type)) {
+        continue;
+      }
+      const local = server.type == "none";
+      rows.push({ key: `account:${account.key}`, name: local ? localFoldersName() : server.prettyName, acc: local ? "" : accountColor(server.prettyName) });
+    }
+    const origin = this.searchOrigin(a3);
+    if (origin && !this.isUnifiedFolder(origin) && !origin.isServer) {
+      let type = "";
+      try {
+        type = a3.folderPane?.getRowForFolder?.(origin.URI)?.dataset.folderType || "";
+      } catch {} // gewollt: Zeile nicht da (eingeklappt), dann Ordnersymbol
+      rows.push({ key: "folder", name: appleFolderName(origin), type });
+    }
+    const current = this.searchAllMailboxes ? "all" : this.searchScopeKey || "all";
+    const sig = JSON.stringify([rows, current]);
+    if (section && section.__mcSig == sig && tree.firstElementChild == section) {
+      return;
+    }
+    if (!section) {
+      section = doc.createElement("li");
+      section.className = "unselectable";
+      section.dataset.mode = "mc-search";
+      const head = doc.createElement("div");
+      head.className = "mode-container";
+      const title = doc.createElement("div");
+      title.className = "mode-name";
+      title.textContent = tr("Search");
+      head.append(title);
+      section.append(head, doc.createElement("ul"));
+      section.addEventListener("click", event => {
+        const row = event.target.closest?.("li.mc-search-row");
+        if (!row || event.button != 0) {
+          return;
+        }
+        event.stopPropagation();
+        this.setSearchScope(top, row.dataset.mcScope);
+      });
+    }
+    if (tree.firstElementChild != section) {
+      tree.prepend(section);
+    }
+    section.__mcSig = sig;
+    const list = section.querySelector(":scope > ul");
+    list.replaceChildren(...rows.map(r => {
+      const li = doc.createElement("li");
+      li.className = "unselectable mc-search-row";
+      li.dataset.mcScope = r.key;
+      if (r.type) {
+        li.dataset.folderType = r.type;
+      }
+      if (r.key.startsWith("account:")) {
+        li.setAttribute("mc-search-account", "");
+      }
+      if (r.acc) {
+        li.style.setProperty("--mc-acc", r.acc);
+      }
+      li.toggleAttribute("mc-current", r.key == current);
+      li.setAttribute("aria-selected", String(r.key == current));
+      const box = doc.createElement("div");
+      box.className = "container";
+      const twisty = doc.createElement("div");
+      twisty.className = "twisty";
+      const icon = doc.createElement("img");
+      icon.className = "icon";
+      icon.alt = "";
+      const name = doc.createElement("span");
+      name.className = "name";
+      name.textContent = r.name;
+      box.append(twisty, icon, name);
+      li.append(box);
+      return li;
+    }));
+  }
+
   startMailSearch(top, a3, folder, run, hits) {
     const term = run.term;
     try {
@@ -685,7 +844,14 @@ class EnhancerMailkarten {
           this.searchPrevURI = a3.gFolder.URI;
         }
         wrapper.cleanUpMessageDatabase();
-        a3.displayFolder(folder.URI);
+        const viewWrapper = (a3.wrappedJSObject || a3).gViewWrapper;
+        if (this.isSearchFolder(a3.gFolder) && viewWrapper) {
+          // anderer Bereich bei laufender Suche: Thunderbird öffnet denselben Suchordner nicht neu über die
+          // Ordnerliste (Zeile schon gewählt), darum die Ansicht direkt mit den neuen Postfächern öffnen
+          viewWrapper.open(folder);
+        } else {
+          a3.displayFolder(folder.URI);
+        }
         // frisch angelegt: die Ordnerliste hat die Zeile evtl. erst gleich
         if (!this.isSearchFolder(a3.gFolder)) {
           top.setTimeout(() => this.mailSearchTerm == term && a3.displayFolder(folder.URI), 300);
@@ -1116,7 +1282,10 @@ class EnhancerMailkarten {
   // Treffern kam dabei jedes zweite Bild der Liste 50–70 ms zu spät, das
   // Scrollen ruckelte, bis die Suche fertig war. Darum die Suche anhalten,
   // solange gescrollt wird, und 300 ms nach der letzten Bewegung weiterlaufen
-  // lassen (die Treffer kommen dann wie gewohnt nach)
+  // lassen (die Treffer kommen dann wie gewohnt nach). Dasselbe beim Scrollen
+  // in einer Mail oder Konversation, auch im eigenen Fenster
+  // (hookMessageSearchPause): dort lief die Suche weiter und nahm dem Text
+  // bei jedem zweiten Bild die Zeit
   hookSearchPause(win) {
     const tree = win.threadTree;
     let paused = null;
@@ -1153,12 +1322,45 @@ class EnhancerMailkarten {
     };
     tree.addEventListener("scroll", onScroll, { passive: true, capture: true });
     tree.addEventListener("wheel", onScroll, { passive: true });
+    // Scrollen in einer Mail hält die Suchen aller Mailansichten an
+    this.searchPausers.add(onScroll);
+    const drop = () => this.searchPausers.delete(onScroll);
+    win.addEventListener("unload", drop, { once: true });
+    // Konversation: das Feld mit den Karten scrollt in der Mailansicht selbst (Einfangen: „scroll“ steigt nicht auf)
+    const onConversation = event => event.target?.id == "mcConversation" && onScroll();
+    win.document.addEventListener("scroll", onConversation, { passive: true, capture: true });
     this.addWinRestorer(win, () => {
       tree.removeEventListener("scroll", onScroll, { capture: true });
       tree.removeEventListener("wheel", onScroll);
+      win.document.removeEventListener("scroll", onConversation, { capture: true });
+      win.removeEventListener("unload", drop);
+      drop();
       if (paused) {
         resume();
       }
+    });
+  }
+
+  // Einzelne Mail (Leseansicht, Karte einer Konversation, eigenes Fenster):
+  // der Text scrollt im Inhaltsfenster, dessen Ereignisse kommen am
+  // Browser-Element an
+  hookMessageSearchPause(doc) {
+    const pane = doc?.getElementById("messagepane");
+    if (!pane || pane.__mcSearchPause) {
+      return;
+    }
+    pane.__mcSearchPause = true;
+    const onScroll = () => {
+      for (const pause of this.searchPausers) {
+        pause();
+      }
+    };
+    pane.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    pane.addEventListener("wheel", onScroll, { passive: true, capture: true });
+    this.addWinRestorer(doc.defaultView, () => {
+      pane.removeEventListener("scroll", onScroll, { capture: true });
+      pane.removeEventListener("wheel", onScroll, { capture: true });
+      delete pane.__mcSearchPause;
     });
   }
 

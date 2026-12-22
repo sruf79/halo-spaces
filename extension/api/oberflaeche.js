@@ -553,13 +553,16 @@ class EnhancerOberflaeche {
     const count = box.querySelector(".mc-lh-count");
     try {
       const folder = ab.gFolder;
+      // Abschnitt „Search“ in der Ordnerliste (Bereich der Suche) ein- bzw. ausblenden
+      this.renderSearchSection(ab);
       if (this.isSearchFolder(folder)) {
-        // Suche: „Suche“ und „Alle Postfächer, 12 Treffer“ wie Apple Mail
+        // Suche wie Apple Mail: „Searching – All Mailboxes“ (bzw. Konto oder Postfach), darunter „12 results“
         const n = this.searchHitCount(ab);
-        title.textContent = tr("Searching");
         const base = this.searchBase(ab);
-        count.textContent = (this.isUnifiedFolder(base) ? tr("All Mailboxes") : appleFolderName(base)) + ", " +
-          tr(n == 1 ? "{n} result" : "{n} results", { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
+        const scope = this.isUnifiedFolder(base) ? tr("All Mailboxes")
+          : base.isServer ? (base.server.type == "none" ? localFoldersName() : base.server.prettyName) : appleFolderName(base);
+        title.textContent = tr("Searching – {scope}", { scope });
+        count.textContent = tr(n == 1 ? "{n} result" : "{n} results", { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
         return;
       }
       title.textContent = folder ? appleFolderTitle(folder) : ab.document.title || "";

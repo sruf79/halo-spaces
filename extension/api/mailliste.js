@@ -780,7 +780,9 @@ class EnhancerMailliste {
     // zwei Zeilen, Größe darunter): dessen Aufruf bei „MsgLoaded“ erreicht
     // dieses Fenster nicht, ohne ihn blieb Thunderbirds Zeile (Name einzeilig
     // in eigener Schrift, Größe rechts, kein Knopf)
+    // (ebenso der Zoom der Mailansicht ohne Neuumbruch, Stufe wie im Hauptfenster)
     const decorate = () => {
+      applyMailZoom(mwin.document);
       decorateAttachments(mwin.document);
       decorateInvitation(mwin.document);
       decorateCode(mwin.document);
@@ -1473,6 +1475,7 @@ class EnhancerMailliste {
       safely("address search", () => this.hookAddressSearch(mb));
       safely("find bar", () => hookFindbarDone(mb));
       safely("message edge", () => hookMessageScrollEdge(mb));
+      safely("message search pause", () => this.hookMessageSearchPause(mb));
     }
     safely("scroll edge", () => hookScrollEdge(doc, "#threadTree, #mcConversation"));
     const threadPane = win.threadPane;
@@ -1643,6 +1646,7 @@ class EnhancerMailliste {
       }
       if ((self.mailSearchTerm || self.mailSearchFilters?.length) && win.gFolder && !self.isSearchFolder(win.gFolder)) {
         self.searchAllMailboxes = false; // Suche aus dem Kontakt: jetzt im gewählten Ordner
+        self.searchScopeKey = "folder"; // (Bereich „Search“: das neu gewählte Postfach)
         self.searchPrevURI = win.gFolder.URI;
         self.mailSearch(top, self.mailSearchTerm);
       }
@@ -1854,6 +1858,17 @@ class EnhancerMailliste {
           return rowsGetter.call(this).filter(r => !r.closest("li[mc-collapsed]") || r.classList.contains("selected"));
         },
       });
+    }
+    // Abschnitt „Search“ der Suche (renderSearchSection) ist ein Kind der Ordnerliste, aber kein Modus von
+    // Thunderbird: activeModes liest die Modi aus den Kindern der Liste, getRowForFolder u. a. griffen sonst auf
+    // _modes["mc-search"] zu (TypeError „containerList“). Darum zählen nur angemeldete Modi
+    const pane = win.folderPane;
+    const modesDesc = pane && Object.getOwnPropertyDescriptor(pane, "activeModes");
+    const modesGet = function () {
+      return modesDesc.get.call(this).filter(name => name in this._modes);
+    };
+    if (modesDesc?.get && modesDesc.configurable) {
+      Object.defineProperty(pane, "activeModes", { configurable: true, enumerable: modesDesc.enumerable, set: modesDesc.set, get: modesGet });
     }
     const apply = () => {
       try {
@@ -2112,6 +2127,11 @@ class EnhancerMailliste {
       tree.querySelectorAll("li[data-mc-starred]").forEach(li => li.remove());
       tree.removeEventListener("click", onModeClick);
       delete tree.rows;
+      tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());
+      // (nur den eigenen Getter zurücknehmen – hat eine neuere Version schon übernommen, bleibt deren)
+      if (Object.getOwnPropertyDescriptor(pane || {}, "activeModes")?.get === modesGet) {
+        Object.defineProperty(pane, "activeModes", modesDesc);
+      }
       tree.querySelectorAll(".mc-mode-twisty").forEach(tw => tw.remove());
       tree.querySelectorAll(":scope > li[mc-collapsed]").forEach(li => li.removeAttribute("mc-collapsed"));
       for (const li of tree.querySelectorAll("[data-mc-hide], [data-mc-flatten]")) {

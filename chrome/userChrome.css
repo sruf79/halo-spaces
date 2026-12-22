@@ -1169,12 +1169,12 @@ body.layout-wide {
   background: var(--mt-hover) !important;
 }
 
-#folderTree li.selected > .container {
+#folderTree li:is(.selected, [mc-current]) > .container {
   background: var(--mt-selected-unfocused) !important;
   color: var(--mt-text) !important;
 }
 
-#folderTree:focus-within li.selected > .container {
+#folderTree:focus-within li:is(.selected, [mc-current]) > .container {
   background: color-mix(in srgb, var(--mt-selection) 22%, transparent) !important;
   color: var(--mt-text) !important;
 }
@@ -1220,7 +1220,7 @@ body.layout-wide {
 
 /* gewählter Ordner halbfett wie in allen Seitenleisten, auch ungelesen oder mit
    neuen Mails (nach den Regeln darüber; die Zahlen rechts bleiben normal) */
-#folderTree li.selected > .container > .name,
+#folderTree li:is(.selected, [mc-current]) > .container > .name,
 #folderTree li.selected:is(.unread, .new-messages) > .container > .name {
   font-weight: var(--mt-sidebar-selected-weight) !important;
 }
@@ -1290,7 +1290,7 @@ body.layout-wide {
    Maintainer 15.11.2026): All Inboxes/All Sent/Starred und die Schlagwörter
    stehen mit Symbol und Text bündig über den Ordnern der Konten; die Konten
    darunter je Stufe eine Textspalte tiefer */
-#folderTree > li:is([data-mode="smart"], [data-mode="tags"]) li > .container {
+#folderTree > li:is([data-mode="smart"], [data-mode="tags"], [data-mode="mc-search"]) li > .container {
   padding-inline-start: calc(var(--mt-fav-row-start) + var(--depth, 0) * var(--mt-fav-level)) !important;
 }
 
@@ -1300,6 +1300,28 @@ body.layout-wide {
    keinen Punkt, sein Name steht trotzdem bei 92 */
 #folderTree > li[data-mode="smart"] > ul > li > ul > li > .container .icon {
   display: none !important;
+}
+
+/* Abschnitt „Search“ während einer Suche (Board NAM2M, Soll des designers
+   15.12.2026): Zeilen wie Ordnerzeilen, „All Mailboxes“ mit dem Symbol der
+   Sammelordner; Konten ohne Symbol mit Kontopunkt an dessen Stelle, der Name
+   bündig mit den übrigen Namen (Symbol 24 px = 9 px + Punkt 8 px + 7 px);
+   „On My Mac“ ohne Punkt, Name ebenso bündig. Die Zeilen sind keine Ordner,
+   Thunderbirds Twisty bleibt leer */
+#folderTree li.mc-search-row > .container > .twisty {
+  visibility: hidden !important;
+}
+
+#folderTree li.mc-search-row[mc-search-account] > .container .icon {
+  display: none !important;
+}
+
+#folderTree li.mc-search-row[mc-search-account] > .container .name {
+  padding-inline-start: 9px !important;
+}
+
+#folderTree li.mc-search-row[mc-search-account]:not([style*="--mc-acc"]) > .container .name {
+  padding-inline-start: 24px !important;
 }
 
 #folderTree > li[data-mode="smart"] > ul > li > ul > li > .container {
@@ -1915,6 +1937,30 @@ hr[is="pane-splitter"]::after {
 
 #threadTree tr[is="thread-card"]:not([data-properties~="dummy"]) .thread-card-icon-info {
   margin-inline-start: 4px !important;
+}
+
+/* Ort des Treffers in der Suche („<Ordner> – <Konto>“, setzt die Erweiterung,
+   Board NAM2M, Soll des designers 15.12.2026): grau 11 px vor Büroklammer und
+   Stern, bei Platzmangel mit „…“ gekürzt; auf der gewählten Karte wie die
+   Vorschau in deren Schriftfarbe gemischt */
+#threadTree tr[is="thread-card"] .thread-card-icon-info > .mc-loc {
+  order: -2 !important;
+  min-width: 0 !important;
+  max-width: 16em !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  color: var(--mt-text-secondary) !important;
+}
+
+#threadTree:focus-within tr[is="thread-card"]:is(.selected, [aria-selected="true"]) .thread-card-icon-info > .mc-loc {
+  color: color-mix(in srgb, currentColor 70%, transparent) !important;
+}
+
+#threadTree tr[is="thread-card"]:is([data-mc-dup], .dummy, [data-properties~="dummy"]) .mc-loc {
+  display: none !important;
 }
 
 /* Schlagwörter vor die Symbole: das Element ist auch ohne Schlagwort da und

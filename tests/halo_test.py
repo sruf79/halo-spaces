@@ -1875,6 +1875,31 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Betreff der Karte bündig mit Absender und Vorschau (auch gruppiert), Abstand zu Thread-Knopf und Symbolen", card_alignment, results)
 
+    def card_preview_rules():
+        # Newsletter-Vorschau mit Trennlinien, Unicode-Strichen und Leerzeichen am Anfang (Board „Vorschauzeile zeigt Linie“):
+        # die Vorschau beginnt mit dem ersten Wort, ein Strich im Satz bleibt
+        res = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); await ruhig(600);
+          const r = await until(() => cards().find(c => !props(c).includes("dummy") && subjectOf(c).includes("Halo Ungelesen")), 6000);
+          const hdr = list.msgDatabase.getMsgHdrForMessageID("halo-ml-5@example.invalid");
+          const alt = hdr.getStringProperty("preview");
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const sb = ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global;
+          const out = {};
+          try {
+            for (const [k, t] of [["linie", "\u2500\u2500\u2500\u2500\u2500\u2500 \u00a0\u00a0 \u200b ======  Celebrate the season - with us"],
+                                  ["nur", "\u2501\u2501\u2501 --- ___ \u00a0 ***"]]) {
+              hdr.setStringProperty("preview", t);
+              r.querySelector(".mc-preview").textContent = "";
+              Cu.evalInSandbox("enhancer.refreshPreviewsNow()", sb);
+              out[k] = r.querySelector(".mc-preview").textContent;
+            }
+          } finally { hdr.setStringProperty("preview", alt); r.querySelector(".mc-preview").textContent = ""; Cu.evalInSandbox("enhancer.refreshPreviewsNow()", sb); }
+          return out;""".replace("__ADDON__", ADDON_ID))
+        ok = res.get("linie") == "Celebrate the season - with us" and res.get("nur") == ""
+        return ok, f"{res}"
+    check("Mailliste: Vorschau der Karte beginnt mit dem ersten Wort (Trennlinien, Unicode-Striche und Leerzeichen am Anfang herausgefiltert)", card_preview_rules, results)
+
     def card_right_gap():
         # Rückmeldung 21.10.2026: Auswahl endete direkt hinter der Uhrzeit – rechts derselbe Abstand wie links
         res = m.js(MAILLIST_JS + r"""
@@ -3476,6 +3501,8 @@ def reading_checks(m, results):
           const SPACE = K(" ", "Space", 32), SHIFT = K("Shift", "ShiftLeft", 16);
           const space = async (shift = false) => { if (shift) tip.keydown(SHIFT); tip.keydown(SPACE); tip.keyup(SPACE); if (shift) tip.keyup(SHIFT); await ruhig(250); };
           const y = () => Math.round(mw()?.scrollY ?? -1);
+          // weiches Blättern: warten, bis die Ansicht steht (Wert 300 ms unverändert)
+          const settle = async () => { let last = -9, since = Date.now(); while (Date.now() - since < 300 && Date.now() < since + 4000) { await new Promise(r => w.setTimeout(r, 50)); const c = y(); if (c != last) { last = c; since = Date.now(); } } };
           // Beleg der Ursache: läuft die Taste bis zu Thunderbirds cmd_space?
           const calls = []; const origDo = w.goDoCommand;
           w.goDoCommand = function (c, ...a) { if (c == "cmd_space" || c == "cmd_nextUnreadMsg") calls.push(c); return origDo.call(this, c, ...a); };
@@ -3491,12 +3518,15 @@ def reading_checks(m, results):
             out.h = Math.round(mw().innerHeight); out.max = Math.round(mw().scrollMaxY);
             out.focus = Services.focus.focusedElement?.closest?.("#threadTree")?.id || Services.focus.focusedElement?.localName;
             const ys = [y()];
-            await space(); await until(() => y() != ys[0], 1500); ys.push(y());
-            await space(); await until(() => y() != ys[1], 1500); ys.push(y());
+            await space(); await until(() => y() != ys[0], 1500); await settle(); ys.push(y());
+            await space(); await until(() => y() != ys[1], 1500); await settle(); ys.push(y());
             out.ys = ys; out.selNachBlaettern = sel(); out.calls = [...calls];
             // Umschalt+Leertaste blättert genau eine sichtbare Höhe zurück (die ESR 153 verlor die Umschalttaste und
             // blätterte vorwärts: 1452 → 2140 im Linux-Lauf 48218703669)
-            await space(true); await until(() => y() != ys[2], 1500); out.shiftY = y();
+            await space(true); await until(() => y() != ys[2], 1500); await settle(); out.shiftY = y();
+            // zwei schnelle Drücke hintereinander ergeben genau zwei sichtbare Höhen (Ziel des laufenden weichen Blätterns zählt)
+            mw().scrollTo({ top: 0, behavior: "instant" }); await settle();
+            tip.keydown(SPACE); tip.keyup(SPACE); tip.keydown(SPACE); tip.keyup(SPACE); await settle(); out.schnell = y();
             // 3) am Ende: nächste neuere Mail (absteigend sortiert: eine Zeile höher)
             mw().scrollTo(0, mw().scrollMaxY); await ruhig(200); out.endeY = [y(), Math.round(mw().scrollMaxY)];
             await space(); await until(() => sel() != "Lang", 2000); out.abwaerts = sel();
@@ -3542,6 +3572,7 @@ def reading_checks(m, results):
         h = res.get("h") or 0
         ok = (res.get("max", 0) > 3 * h > 0 and ys[0] == 0 and abs(ys[1] - h) <= 1 and abs(ys[2] - 2 * h) <= 1
               and res.get("selNachBlaettern") == "Lang" and abs(res.get("shiftY", -1) - (ys[2] - h)) <= 1
+              and abs(res.get("schnell", -1) - 2 * h) <= 1
               and res.get("abwaerts") == "Drei" and res.get("abwaertsKopf") == "Drei" and res.get("aufwaerts") == "Vier"
               and res.get("betreff") == "Zwei" and res.get("neueste") == "Vier"
               and res.get("ausVorher", [None])[0] is False and (res.get("ausNachher") or [None])[:3] == [True, "Zwei", "Zwei"]
@@ -13316,9 +13347,10 @@ def calendar_checks(m, results):
     check("Kalender: Mehrwochen-Ansicht scrollen 2/6 – Puffer-Wochen außerhalb des Sichtbaren (immer an), sichtbar, Pfeile (Monat), Heute, Zoom und Ansichtswechsel unverändert", multiweek_buffer, results)
 
     def multiweek_scroll():
-        # Mehrwochen-Ansicht scrollen 3/6: eine Raste verschiebt um ein Stück, nicht um eine Woche; jede
-        # Bewegung sofort; schnelle Rastenfolge ohne Verlust (Bereich rückt unbemerkt um ganze Wochen weiter); nach dem
-        # Scrollen Einrasten auf die nächstgelegene ganze Woche; Termine am richtigen Tag
+        # Mehrwochen-Ansicht scrollen 3/6: eine Mausrad-Raste verschiebt in einem weichen Zug um genau eine Woche
+        # (seit 21.12.2026, Board: vorher ein Stück und das Einrasten 160 ms später); jede Bewegung sofort; schnelle
+        # Rastenfolge ohne Verlust (Bereich rückt unbemerkt um ganze Wochen weiter); Pixel-Bewegungen rasten danach auf
+        # die nächstgelegene ganze Woche ein; Termine am richtigen Tag
         res = m.js(CAL_CHECK_JS + r"""
           await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
           const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
@@ -13335,14 +13367,29 @@ def calendar_checks(m, results):
             const item = await testCalendar().addItem(ev); added.push(item); await bis(() => mv.findDayBoxesForItem(item).length, "Termin angezeigt", 4000); await ruhig(500);
             const t0 = top(first), h0 = head(), range0 = iso(mv.rangeStartDate);
             out.aligned0 = Math.round(t0 - h0);
-            // eine Raste: ein Stück (im nächsten Bild), Bereich unverändert
-            const nextFrame = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
-            wheel(1, 1); await nextFrame(); out.oneNotch = { moved: Math.round(t0 - top(first)), range: iso(mv.rangeStartDate) == range0 };
-            // zehn schnelle Rasten: alles ankommen (Verschiebung der Tageszelle = 11 Rasten), Bereich unverändert (Vorrat reicht)
-            for (let i = 0; i < 10; i++) wheel(1, 1);
-            await nextFrame();
+            // eine Raste (Zeilen): genau eine Woche in einem weichen Zug (Board, Maintainer 18.12.2026; vorher 18 px
+            // sofort und der Rest 160 ms später – zwei Rucke): Lage je Bild, bis sie steht; nur vorwärts, ohne Halt
+            // unterwegs (kein Bild gleich dem vorigen vor dem Ziel); mit reduzierter Bewegung ein Sprung
             const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
-            out.fast = { moved: Math.round(t0 - top(first)), rowH: Math.round(rowH) };
+            const frame = () => new Promise(r => w.requestAnimationFrame(r));
+            const track = async () => { const tr = []; let still = 0; const s0 = w.performance.now();
+              while (w.performance.now() - s0 < 3000 && still < 8) { await frame(); const p = mv.__mcScrollPos(); still = tr.length && tr[tr.length - 1] === p ? still + 1 : 0; tr.push(p); }
+              return tr.slice(0, tr.length - still); };
+            const p0 = mv.__mcScrollPos();
+            wheel(1, 1); const tr1 = await track();
+            out.oneNotch = { moved: Math.round(t0 - top(first)), rowH: Math.round(rowH), frames: tr1.length, rm: w.matchMedia("(prefers-reduced-motion: reduce)").matches,
+                             first: Math.round(tr1[0] - p0), back: tr1.some((p, i) => p < (i ? tr1[i - 1] : p0) - 0.5),
+                             halt: tr1.some((p, i) => i && Math.abs(p - tr1[i - 1]) < 0.01 && Math.abs(p - tr1[tr1.length - 1]) > 0.5) };
+            // zehn schnelle Rasten: je Raste eine Woche weiter (Verschiebung der Tageszelle = 11 Wochen), ohne Verlust
+            const pf0 = mv.__mcScrollPos();
+            for (let i = 0; i < 10; i++) wheel(1, 1);
+            const tr2 = await track();
+            // (bis zur weitesten Lage: danach baut der Leerlauf den Bereich um ganze Wochen neu auf, die Lage gegen den
+            // geladenen Bereich springt dabei zurück, das Bild nicht; die Endlage prüft „snap“ an der Woche)
+            const top2 = tr2.indexOf(Math.max(...tr2));
+            out.fast = { rowH: Math.round(rowH), weit: Math.round((tr2[top2] - pf0) / rowH * 100) / 100, back: tr2.slice(0, top2 + 1).some((p, i) => i && p < tr2[i - 1] - 0.5) };
+            // hochauflösendes Rad (Bruchteile einer Zeile): erst die volle Zeile ist eine Raste
+            const pf = mv.__mcScrollPos(); wheel(0.4, 1); await frame(); await frame(); out.fraction = Math.round(mv.__mcScrollPos() - pf);
             // Einrasten: liegt danach genau auf einer Wochengrenze (unter xvfb mit der ESR kam das Einrasten nach
             // ruhig(900) gelegentlich noch nicht an – bis zu 3 s darauf warten, eingerastet sein muss es trotzdem)
             const eingerastet = () => until(() => { const f = mv.rangeStartDate.clone(); f.isDate = true; return Math.abs(top(f) - head()) <= 1; }, 3000);
@@ -13368,13 +13415,15 @@ def calendar_checks(m, results):
           return out;""")
         one, fast, sn, hf, bk = (res.get(k) or {} for k in ("oneNotch", "fast", "snap", "half", "back"))
         rh = fast.get("rowH") or 0
-        ok = (abs(res.get("aligned0", 9)) <= 1 and 10 <= one.get("moved", 0) <= 30 and one.get("range")
-              and abs(fast.get("moved", 0) - 11 * one.get("moved", 0)) <= 2 and rh > 40
-              and abs(sn.get("aligned", 9)) <= 1 and rh and sn.get("weeks") == round(11 * one.get("moved", 0) / rh)
+        ok = (abs(res.get("aligned0", 9)) <= 1 and rh > 40 and abs(one.get("moved", 0) - rh) <= 1
+              and (one.get("rm") or (one.get("frames", 0) >= 3 and 0 <= one.get("first", rh) < rh))
+              and not one.get("back") and not one.get("halt")
+              and abs(fast.get("weit", 0) - 10) <= 0.01 and not fast.get("back") and res.get("fraction") == 0
+              and abs(sn.get("aligned", 9)) <= 1 and sn.get("weeks") == 11
               and abs(hf.get("aligned", 9)) <= 1 and hf.get("weeks") == 1 and abs(bk.get("aligned", 9)) <= 1 and bk.get("weeks") == 0
               and res.get("day") and res.get("label"))
         return ok, f"{res}"
-    check("Kalender: Mehrwochen-Ansicht scrollen 3/6 – pixelgenau und sofort, schnelle Rasten ohne Verlust, Einrasten auf ganze Wochen, Termine am richtigen Tag", multiweek_scroll, results)
+    check("Kalender: Mehrwochen-Ansicht scrollen 3/6 – Mausrad je Raste genau eine Woche in einem weichen Zug ohne Halt, schnelle Rasten ohne Verlust, Pixel sofort und Einrasten auf ganze Wochen, Termine am richtigen Tag", multiweek_scroll, results)
 
     def multiweek_smooth():
         # Nacharbeit 3/6 (Rückmeldung 5.11.2026, 120 Hz: langsam, Termine kamen zu spät, Flackern beim Einrasten):
@@ -13586,8 +13635,8 @@ def calendar_checks(m, results):
             const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
             // Weg des Wischers ohne Schwung: zehnmal 40 Pixel, auf die nächste Woche gerundet
             out.plain = Math.round(10 * 40 / rowH);
-            // Weg von zehn Mausrad-Rasten ohne Schwung (eine Raste 18 px wie LINE in kalender.js)
-            out.wheelPlain = Math.max(1, Math.round(10 * 18 / rowH));
+            // Weg von zehn Mausrad-Rasten ohne Schwung: je Raste eine Woche (seit 21.12.2026)
+            out.wheelPlain = 10;
             out.on = await run(0, 40);
             out.wheel = await run(1, 1);
             out.late = await run(0, 40, 20);
@@ -13598,7 +13647,7 @@ def calendar_checks(m, results):
         on, wh, lt = (res.get(k) or {} for k in ("on", "wheel", "late"))
         ok = (isinstance(res.get("plain"), int) and abs(on.get("aligned", 9)) <= 1 and abs(wh.get("aligned", 9)) <= 1
               and on.get("weeks", 0) >= res["plain"] + 2 and not on.get("back") and on.get("frames", 0) >= 12
-              and wh.get("weeks", 9) <= res.get("wheelPlain", 1)
+              and wh.get("weeks") == res.get("wheelPlain") and not wh.get("back")
               and abs(lt.get("aligned", 9)) <= 1 and lt.get("weeks", 0) >= res["plain"] + 2 and not lt.get("back")
               and lt.get("frames", 0) >= 12 and lt.get("lead", 0) < 0)
         return ok, f"{res}"
@@ -17097,6 +17146,12 @@ def server_checks(m, results):
               const shown = sel => [...tree.querySelectorAll(sel)].find(c => c.getBoundingClientRect().height);
               if (!shown("li.selected > .container")) { (await until(() => shown('li[is="folder-tree-row"]:not([data-server-type]) > .container'), 6000))?.click(); await ruhig(500); }
               const fsel = await until(() => shown("li.selected > .container"), 4000);
+              // Ordnerliste ganz oben: im vollen Lauf legen frühere Prüfungen viele Ordner an, die gewählte Zeile („Inbox“)
+              // steht dann weiter unten und die Liste ist dorthin gerollt („Favourites“ lag 1917 px über der Kante; Läufe
+              // 50706338085, 50706345902) – gemessen wird die erste Zeile im Ruhezustand oben, wie in den anderen Spaces
+              for (let e = head; e && e != ad.documentElement; e = e.parentElement) if (e.scrollTop) e.scrollTop = 0;
+              await bis(() => { for (let e = head; e && e != ad.documentElement; e = e.parentElement) if (e.scrollTop) return false; return true; }, "Ordnerliste oben", 3000);
+              await ruhig(300);
               out.mail = { mitte: mid(head, fpT), text: txtMid(head?.querySelector(".mode-name"), fpT), want: want(ad, "color-mix(in srgb, var(--mt-selection) 22%, transparent)"),
                            wantOff: want(ad, "var(--mt-selected-unfocused)"), wantText: want(ad, "var(--mt-text)"), row: fsel?.querySelector(".name")?.textContent,
                            ...(fsel ? await both(ad, tree, fsel) : {}) };
@@ -24366,6 +24421,52 @@ def run_checks(m, version, profile, results):
         return not bad, f"{bad[:6]}; Mail {ref}"
     check("Seitenleiste: Kante zu Inhalt in Kalender, Aufgaben, Chat und Einstellungen wie in Mail (Verlauf von der Linie bis 12 px "
           "je Kanal ±2, keine zusätzliche Haarlinie, dunkel die helle Kante 1 px; eingeblendet)", side_edge_common, results)
+
+    def side_wait_observer():
+        # Größenbeobachter der Seitenleiste (Board, nachgereicht aus Plan Prüfzeit 5b): hat die Seitenleiste der Einstellungen
+        # beim Wechsel in den Tab noch keine Breite (eingeklappt bzw. nicht aufgebaut), sieht halo.spaces nicht 5 s lang
+        # in jedem Bild nach (polls: Aufrufe der Abfrage über 30 Bilder, höchstens der erste), sondern ein
+        # Größenbeobachter meldet die Breite: sobald sie da ist, steht die Kante der Toolbar-Zeile (--mc-side-right) nach
+        # spätestens zwei Bildern an der Seitenleiste. Gegenproben: Abfrage je Bild statt Beobachter → polls rot;
+        # stillgelegter Beobachter → Kante bleibt stehen, rot
+        res = m.js(r"""
+          const out = {};
+          const raf = w.requestAnimationFrame;
+          const frame = () => new Promise(r => raf.call(w, r));
+          w.openPreferencesTab("paneGeneral");
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("pref-category-box")?.getBoundingClientRect().width, "Einstellungen", 8000);
+          await ruhig(800);
+          const tab = tm.currentTabInfo, pd = tab.browser.contentDocument, box = pd.getElementById("pref-category-box");
+          const row = d.getElementById("unifiedToolbarContainer");
+          const kante = () => parseFloat(w.getComputedStyle(row).getPropertyValue("--mc-side-right")) || 0;
+          const soll = () => Math.round(tab.browser.getBoundingClientRect().left + box.getBoundingClientRect().right - row.getBoundingClientRect().left);
+          out.vorher = [kante(), soll()];
+          try {
+            await toMail(); await ruhig(300);
+            // Leiste da, aber ohne Breite (wie eingeklappt bzw. noch nicht aufgebaut)
+            box.style.setProperty("display", "none", "important");
+            let polls = 0;
+            w.requestAnimationFrame = cb => { if (cb?.name == "poll") polls++; return raf.call(w, cb); };
+            try {
+              tm.switchToTab(tab);
+              await bis(() => tab.__mcSideWait, "wartet auf die Breite", 3000);
+              for (let i = 0; i < 30; i++) await frame();
+              out.polls = polls; out.wartet = !!tab.__mcSideWait; out.ohneBreite = kante();
+            } finally { w.requestAnimationFrame = raf; }
+            box.style.removeProperty("display");
+            await frame(); await frame();
+            out.nachher = [kante(), soll()]; out.wartetNoch = !!tab.__mcSideWait;
+          } finally {
+            box.style.removeProperty("display");
+            await toMail();
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        v, n = res.get("vorher") or [0, -1], res.get("nachher") or [0, -1]
+        ok = (abs(v[0] - v[1]) <= 1 and v[1] > 100 and res.get("wartet") and res.get("polls", 99) <= 1
+              and abs(n[0] - n[1]) <= 1 and n[1] > 100 and not res.get("wartetNoch"))
+        return ok, f"{res}"
+    check("Seitenleiste: Einstellungen ohne Breite beim Tabwechsel – Größenbeobachter statt Abfrage je Bild, Kante steht spätestens zwei Bilder nach der Breite an der Seitenleiste", side_wait_observer, results)
 
     def float_rim_even():
         # Schwebende Seitenleiste (GitHub #84): der rechte Rand sieht neben der Toolbar-Zeile und der Statusleiste

@@ -90,7 +90,6 @@ function monthTitle(key) {
 // über die Hälfte des Vorrats verbraucht ist, im Leerlauf. Termine werden
 // schon kurz nach dem Start von Thunderbird für ein halbes Jahr vorab abgefragt
 function hookMultiweekScroll(mv, win, B) {
-  const LINE = 18; // eine Mausrad-Raste: etwa eine Textzeile
   // pos: Verschiebung gegen den geladenen Bereich; moved: alles, was seit
   // dem Öffnen um ganze Wochen weitergerückt wurde (für das Standbild)
   let pos = 0, moved = 0, idle = 0, anim = 0, frame = 0, rowCache = 0, mask = null, wheelAt = -1e9;
@@ -492,6 +491,12 @@ function hookMultiweekScroll(mv, win, B) {
         curve = k => 1 - Math.pow(1 - k, 3);
       }
     }
+    glide(target, dur, curve);
+  };
+  // weich nach target (Pixel gegen den geladenen Bereich) gleiten, am Ende den
+  // sichtbaren Bereich nachziehen (Einrasten und Mausrad-Rasten)
+  const glide = (target, dur, curve) => {
+    const h = rowH();
     const start = pos, t0 = win.performance.now(), ms = motionMs(dur);
     let first = true;
     const step = now => {
@@ -510,12 +515,39 @@ function hookMultiweekScroll(mv, win, B) {
         return;
       }
       anim = 0;
+      wheelGoal = null;
       pos = target;
       show(Math.round(pos / h));
       paint();
       refill();
     };
     anim = win.requestAnimationFrame(step);
+  };
+  // Mausrad mit Rasten (Zeilen bzw. Seiten): eine Raste = genau eine Woche, in
+  // einem weichen Zug wie das Einrasten (Board, Maintainer 18.12.2026; vorher
+  // erst 18 px je Raste und 160 ms später der Rest bis zur Wochengrenze – zwei
+  // Rucke). Weitere Rasten während des Zugs rücken das Ziel je eine Woche
+  // weiter, der Zug läuft von der aktuellen Lage aus weiter. Mit reduzierter
+  // Bewegung ein einziger Sprung je Raste (motionMs)
+  let wheelGoal = null, wheelRest = 0;
+  const wheelWeeks = weeks => {
+    const h = rowH();
+    const gliding = wheelGoal != null && anim;
+    halt();
+    let target = (gliding ? wheelGoal : Math.round(pos / h) * h) + weeks * h;
+    // Ziel hinter dem Vorrat: erst die ganzen Wochen der Lage übernehmen
+    // (Neuaufbau hinter dem Standbild), Ziel und Lage rücken gleich mit
+    if (Math.abs(target) > (B - 1) * h) {
+      const before = pos;
+      settle();
+      target -= before - pos;
+    }
+    const limit = (B - 1) * h;
+    target = Math.max(-limit, Math.min(limit, target));
+    mv.__mcDir = Math.sign(weeks);
+    samples = [];
+    wheelGoal = target;
+    glide(target, 180, gliding ? k => 1 - Math.pow(1 - k, 3) : cubicBezier(0.25, 0.1, 0.25, 1));
   };
   // Geschwindigkeit (px/ms) aus den Bewegungen der letzten 100 ms vor dem
   // Ende; 0, wenn zu langsam oder von einem Mausrad
@@ -571,12 +603,24 @@ function hookMultiweekScroll(mv, win, B) {
     if (touch) {
       return;
     }
+    // Mausrad mit Rasten: je Raste eine Woche (Bruchteile hochauflösender Räder
+    // werden gesammelt, bis eine Zeile voll ist; eine Seite zählt wie eine Raste)
+    if (event.deltaMode == event.DOM_DELTA_LINE || event.deltaMode == event.DOM_DELTA_PAGE) {
+      if (Math.sign(wheelRest) != Math.sign(event.deltaY)) {
+        wheelRest = 0;
+      }
+      wheelRest += event.deltaMode == event.DOM_DELTA_PAGE ? Math.sign(event.deltaY) : event.deltaY;
+      if (Math.abs(wheelRest) >= 1) {
+        wheelRest = 0;
+        wheelWeeks(Math.sign(event.deltaY));
+      }
+      return;
+    }
     halt();
-    const h = rowH();
-    // nur Pixel-Bewegungen (Trackpad) tragen Schwung, ein Mausrad nicht
-    samples = event.deltaMode === 0 ? [...samples.slice(-12), { t: event.timeStamp, dy: event.deltaY }] : [];
-    move(event.deltaMode == event.DOM_DELTA_LINE ? event.deltaY * LINE
-      : event.deltaMode == event.DOM_DELTA_PAGE ? event.deltaY * h : event.deltaY);
+    wheelGoal = null;
+    // nur Pixel-Bewegungen (Trackpad) tragen Schwung
+    samples = [...samples.slice(-12), { t: event.timeStamp, dy: event.deltaY }];
+    move(event.deltaY);
     // mit Schwung früher einrasten bzw. loslaufen (die Wartezeit wäre sonst
     // eine Pause zwischen Wischer und Auslaufen)
     idle = win.setTimeout(snap, glideSpeed() ? 70 : 160);

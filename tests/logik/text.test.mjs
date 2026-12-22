@@ -37,3 +37,13 @@ test("Vorschautext: ohne Zitate, Links, Bildverweise und Füllzeichen, höchsten
   assert.equal(cleanPreview(null), "");
   assert.equal(cleanPreview("x".repeat(400)).length, 300);
 });
+
+test("Vorschautext: führende Trennlinien und Leerraum entfallen, Striche im Satz bleiben", () => {
+  const { cleanPreview } = lade();
+  assert.equal(cleanPreview("\u2500\u2500\u2500\u2500 \u00a0\u00a0 \u200b ====== Hallo Welt"), "Hallo Welt");
+  assert.equal(cleanPreview("--------\n   \n  Hallo"), "Hallo");
+  assert.equal(cleanPreview("\u2501\u2501\u2501 --- ___ \u00a0 ***"), "");
+  assert.equal(cleanPreview("Hallo Welt"), "Hallo Welt");
+  assert.equal(cleanPreview("Hallo - Welt \u2013 ende"), "Hallo - Welt \u2013 ende");
+  assert.equal(cleanPreview("Hallo ------ Welt"), "Hallo Welt");
+});

@@ -29889,7 +29889,8 @@ Neu
 
     def task_list_glass_edge():
         # Glasrand mit Schattenkante in der Kartenliste der Aufgaben: nur gescrollt (26 px, weichgezeichnet),
-        # ganz oben nichts, Lage der ersten Karte ohne Sprung
+        # ganz oben nichts, Lage der ersten Karte ohne Sprung. Gescrollt zu Kanban und zurück: die Liste steht wieder oben,
+        # der Glasrand ist weg (er blieb stehen; stand die Liste vor der Kanban-Prüfung gescrollt, war diese hier rot)
         res = m.js(CAL_CHECK_JS + r"""
           await groesse(1500, 900, 400);
           const c = testCalendar();
@@ -29913,15 +29914,25 @@ Neu
             out.down = { s: st(), scrolled: list.hasAttribute("data-mc-scrolled") };
             list.scrollTop = 0; await ruhig(300);
             out.back = { scrolled: list.hasAttribute("data-mc-scrolled"), y: first() };
+            list.scrollTop = 40; await bis(() => list.hasAttribute("data-mc-scrolled"), "gescrollt", 2000).catch(() => {});
+            const vorher = list.hasAttribute("data-mc-scrolled");
+            Services.prefs.setCharPref("extensions.mailcards.taskView", "board");
+            await bis(() => list.querySelectorAll(".mc-tb-col").length == 3, "Kanban", 6000).catch(() => {}); await ruhig(400);
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            await bis(() => !list.querySelector(".mc-tb-col") && list.querySelectorAll(".mc-tc[data-index]").length >= 20, "Karten wieder", 6000).catch(() => {}); await ruhig(400);
+            out.wechsel = { vorher, scrollTop: list.scrollTop, scrolled: list.hasAttribute("data-mc-scrolled"), vis: st().vis };
           } finally {
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
             for (const s of saved) { try { await c.deleteItem(s); } catch {} }
             for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           }
           return out;""")
         t, dn, bk = res.get("top") or {}, res.get("down") or {}, res.get("back") or {}
+        ws = res.get("wechsel") or {}
         ok = (res.get("canScroll") and not t.get("scrolled") and t["s"]["vis"] == "hidden"
               and dn.get("scrolled") and dn["s"]["vis"] == "visible" and dn["s"]["h"] == "26px" and dn["s"]["blur"] != "none"
-              and dn["s"]["pos"] == "sticky" and not bk.get("scrolled") and bk["y"] == t["y"])
+              and dn["s"]["pos"] == "sticky" and not bk.get("scrolled") and bk["y"] == t["y"]
+              and ws.get("vorher") and ws["scrolled"] == (ws["scrollTop"] > 0) and ws["vis"] == ("visible" if ws["scrollTop"] > 0 else "hidden"))
         return ok, f"{res}"
     check("Aufgaben: Kartenliste mit Glasrand und Schattenkante – nur gescrollt (26 px, weichgezeichnet), ganz oben nichts, kein Sprung", task_list_glass_edge, results)
 

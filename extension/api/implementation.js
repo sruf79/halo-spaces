@@ -7224,6 +7224,11 @@ function hookTaskCards(win, restorers) {
       list.replaceChildren(...cards, newTaskRow());
     }
     list.toggleAttribute("data-focused", doc.activeElement == tree);
+    // Wechsel von gescrollten Karten zu Kanban (und zurück): die Liste steht
+    // danach ohne Scroll-Ereignis wieder ganz oben, der Glasrand blieb stehen
+    if (list.hasAttribute("data-mc-scrolled") && !list.scrollTop) {
+      list.removeAttribute("data-mc-scrolled");
+    }
     enhancer?.updateListHeader?.(win); // Anzahl im Listenkopf
   };
   // Kanban-Ansicht: drei Spalten nach Fortschritt – „Not Started“ (0 %),

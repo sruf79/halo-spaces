@@ -62,3 +62,15 @@ panel * {
     }
   }
 }
+
+/* Vergrößerte Mailansicht (applyMailZoom, implementation.js): Thunderbird
+   begrenzt Bilder auf die Breite der Ansicht (100svi in messageBody.css), und
+   die schrumpft in Pixeln der Mail mit jeder Zoomstufe – Bilder blieben gleich
+   groß, nur der Text wuchs. Gleiche Grenze, gerechnet mit der Breite bei 100 %
+   (die Scrollleiste zoomt nicht mit) */
+@-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
+               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:"), url-prefix("file:") {
+  :root[style*="--mc-mail-base"] img[shrinktofit] {
+    max-inline-size: calc(var(--mc-mail-base) - 16px - env(scrollbar-inline-size) * var(--mc-mail-zoom)) !important;
+  }
+}

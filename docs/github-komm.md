@@ -196,7 +196,7 @@ Andere Abschnitte bleiben unberührt.
 - **Scharf:** nur solange die Schalterdatei `~/halo-nacht/komm-abgleich.scharf` besteht (Vorprüfung ruft dann
   `--scharf`): Sicherung `<Stand>.vor-abgleich-<Zeit>`, Vergleich mit dem gelesenen Stand direkt vor dem Ersetzen
   (geändert: nichts schreiben), neue Datei und `mv`, danach `cmp`; der ganze Unterschied steht in `komm-funde.md`.
-  Scharf erst nach den S7-Kopien und dem Ende der Probe des Tag-Release; bei Fehler im Stand Schalterdatei löschen,
+  Bei Fehler im Stand Schalterdatei löschen,
   comms schreibt wieder selbst, Meldung an den director (Opus-Entscheidung 5.12.).
 - Funde wecken die Routine nur im scharfen Modus (Fundzeile „Stand-Abgleich: FUND #n …“, damit „NICHTS NEU“ sie nicht
   verdeckt); trocken bleiben sie eine Hinweiszeile (comms 10.12.2026). Ein Fehler ist nur ein Hinweis und geht per

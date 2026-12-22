@@ -61,7 +61,7 @@ die geschlossenen Issues (`docs/github-komm.md` „Inaktivität“).
 **Release unter Tage nach fehlgeschlagenem Nachtlauf** (Maintainer 15.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`):
 der Director der Tagesroutine entscheidet in der ersten Plan-Runde selbst und veröffentlicht nur über
 `tests/release-unter-tage.sh` (Bedingungen unverändert: Testmarke nach vollständig grüner CI samt Windows, höchstens
-ein Release am Tag zusätzlich zu dem der Nacht (das Skript erzwingt bis zum Schalter des engineers weiter höchstens eines am Tag) und nur nach einer Nacht ohne Release (das Morgen-Release gibt es nur nach einem Release der Nacht,
+ein Release unter Tage am Tag und nur nach einer Nacht ohne Release (das Morgen-Release gibt es nur nach einem Release der Nacht,
 Maintainer 16.12.2026, `docs/release.md`); nicht 01:30–09:00); Entscheidung und Begründung im Bericht der Tagesroutine, `docs/release.md`.
 
 ## C. Immer der Maintainer (nur mit seinem Satz direkt in neon)

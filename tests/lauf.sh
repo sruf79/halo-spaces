@@ -30,7 +30,7 @@ export HALO_LAUF=lauf
 #                                              nie ~/halo-spaces); endet ab RUHE_AB (der Dienst startet um START neu)
 #   lauf.sh --trocken [--einmal] [--bis <ISO>] [<Repo>]
 #                                              schreibt je Schritt nur „würde jetzt: …“ (Protokoll <datum>-lauf-trocken.log, Puls
-#                                              mit TROCKEN, Berichte nach ~/halo-nacht/<datum>-lauf-trocken-*.md): kein Claude, kein
+#                                              lauf-trocken.puls mit TROCKEN, Ergebnisse lauf-gnm-* bleiben unberührt, Berichte nach ~/halo-nacht/<datum>-lauf-trocken-*.md): kein Claude, kein
 #                                              Push, kein Board, keine Arbeitskopie, kein lauf.lock; liest git, gh und Board. Läuft
 #                                              durch die Ruhezeit (24-Stunden-Probe). Mit HALO_JETZT=<ISO-Zeit> läuft eine
 #                                              simulierte Uhr (Warten springt), --bis <ISO> beendet die Probe, --einmal nach einer Runde.
@@ -109,7 +109,7 @@ jetzt() { print -r -- ${SIM:-$EPOCHSECONDS} }
 hm() { date -r ${1:-$(jetzt)} +%H:%M }
 uhr() { date -j -r $(jetzt) -v${1%%:*}H -v${1##*:}M -v0S +%s }   # HH:MM am Tag von jetzt
 log() { print -r -- "$(date -r $(jetzt) '+%F %T')${SIM:+ (sim)} $*" >> $LOG }
-PULS=$NACHT/lauf.puls
+PULS=$NACHT/lauf.puls; [[ -n $TROCKEN ]] && PULS=$NACHT/lauf-trocken.puls   # nie in den echten Puls (Fable A17/F3 b)
 puls() {   # <Schritt> [<wartet bis Epoch>] [<PID>] [<Text>]
   local wb=-; [[ $2 == <-> ]] && wb=$(hm $2)
   print -r -- "$(date -r $(jetzt) '+%FT%T%z')"$'\t'"$1"$'\t'"$wb"$'\t'"${3:--}"$'\t'"${TROCKEN:+TROCKEN }$4" >> $PULS
@@ -668,7 +668,8 @@ gruppe_wieder_vorn() {   # <lauf-gnm-Basis> <Tag> <Nr> <Grund> – abgelehnte Gr
 nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Warteschlange abgekoppelt starten
   local z zw kd nr tg rc t=$(jetzt) gnm=$HIER/gruppe-nach-main.zsh
   [[ -r $gnm ]] || gnm=$T/gruppe-nach-main.zsh
-  for z in $NACHT/lauf-gnm-*.rc(N); do
+  # Ergebnisse von gruppe-nach-main.zsh gehören der echten Schleife: der Trockenlauf liest, ändert und meldet nichts (Fable A17)
+  [[ -z $TROCKEN ]] && for z in $NACHT/lauf-gnm-*.rc(N); do
     rc=$(<$z) tg=${${z:t}#lauf-gnm-}; nr=${${tg%.rc}##*-}; tg=${tg%-*}
     case $rc in
       0) gruppe_status $tg $nr gruen "grün auf main" ;;

@@ -1948,6 +1948,16 @@ function recentMailPick(items, addresses, n = 3) {
     .slice(0, n);
 }
 
+// Ordner, deren Kopfzeilen „Recent Mail“ liest, in zwei Teilen: now gleich (isFirst: Posteingang und Gesendet, dann die
+// offenen, dort liegen die eben eingetroffenen Mails, dann höchstens maxClosed geschlossene), later der Rest. Eine
+// geschlossene Datenbank muss erst geöffnet werden (das hält das Fenster kurz an), darum kommen die übrigen erst nach
+// der ersten Anzeige und nur, wenn das Fenster nichts zu tun hat; ausgelassen wird keiner
+function recentMailFolders(folders, isFirst, maxClosed) {
+  const first = folders.filter(f => isFirst(f)), rest = folders.filter(f => !isFirst(f));
+  const closed = rest.filter(f => !f.databaseOpen);
+  return { now: [...first, ...rest.filter(f => f.databaseOpen), ...closed.slice(0, maxClosed)], later: closed.slice(maxClosed) };
+}
+
 // Seitenleiste, die nach dem ersten Bild mit Breite noch wächst (Add-ons: erst 63 px, ein Bild später 191 px, sobald
 // die Beschriftungen eingesetzt sind; Board PnQWA): ein MutationObserver auf die Leiste meldet jede Änderung in ihr noch
 // vor dem nächsten Bild; ist die Breite dann eine andere, richtet onChange(breite) im selben Bild aus. Kein Nachsehen
@@ -12807,7 +12817,7 @@ class CardEnhancer {
       // Kopfzeilen der Ordner für alles, was im Index noch fehlt. Ein Ordner, dessen Datenbank nicht offen ist, wird nur
       // bis OPEN_MAX Mails geöffnet: das Öffnen lässt sich nicht unterbrechen (2 × 8000 Mails: Fenster stand 0,65 s).
       // Gelesen wird in Scheiben von SLICE_MS, ein Kontaktwechsel bricht ab (token)
-      const PER_FOLDER = 3000, MAX_FOLDERS = 60, OPEN_MAX = 1500, SLICE_MS = 6, START_MS = 60, INDEX_WAIT_MS = 1500;
+      const PER_FOLDER = 3000, MAX_CLOSED = 60, OPEN_MAX = 1500, SLICE_MS = 6, LATER_IDLE_MS = 1000, START_MS = 60, INDEX_WAIT_MS = 1500;
       let token = 0, shownKey = null, timer = null;
       const known = new Map(); // Kontakt und Adressen → zuletzt gezeigte Mails (beim Zurückblättern sofort da)
       const F = Ci.nsMsgFolderFlags;
@@ -12818,9 +12828,8 @@ class CardEnhancer {
         } catch {} // gewollt: ohne Konten keine Mails
         // alle Postfächer außer Papierkorb, Werbung, Entwürfe, Vorlagen und Ausgang; Posteingänge und Gesendet zuerst
         const skip = F.Virtual | F.Trash | F.Junk | F.Drafts | F.Templates | F.Queue;
-        const first = f => f.isSpecialFolder(F.Inbox | F.SentMail, true) ? 0 : 1;
-        return all.filter(f => !f.isServer && !(f.flags & skip) && !f.isSpecialFolder(F.Trash | F.Junk, true))
-          .sort((x, y) => first(x) - first(y)).slice(0, MAX_FOLDERS);
+        return recentMailFolders(all.filter(f => !f.isServer && !(f.flags & skip) && !f.isSpecialFolder(F.Trash | F.Junk, true)),
+          f => f.isSpecialFolder(F.Inbox | F.SentMail, true), MAX_CLOSED);
       };
       // Mails von und an die Adressen aus dem Suchindex; leer, wenn er aus ist oder nicht rechtzeitig antwortet
       const fromIndex = addresses => new Promise(resolve => {
@@ -12874,11 +12883,25 @@ class CardEnhancer {
           finish([]);
         }
       });
-      // Kopfzeilen der Ordner, in Scheiben; done(items) nur, wenn der Kontakt noch derselbe ist
-      const fromHeaders = (my, addresses, done) => {
+      // Kopfzeilen der Ordner, in Scheiben; show(items, fertig) nur, wenn der Kontakt noch derselbe ist: nach den ersten
+      // Ordnern und, gibt es weitere, noch einmal am Ende
+      const fromHeaders = (my, addresses, show) => {
         const want = addresses.map(a => a.toLowerCase());
-        const list = folders();
+        const { now, later } = folders();
+        const list = [...now, ...later];
         const items = [];
+        let shown = false;
+        // selbst geöffnete Datenbanken der übrigen Ordner wieder freigeben, sonst bleiben Hunderte zugleich offen; nicht,
+        // wenn der Ordner inzwischen in einem Fenster angezeigt wird (zwischen zwei Scheiben kann er gewählt worden sein)
+        let opened = false;
+        const displayed = f => [...Services.wm.getEnumerator("mail:3pane")].some(win =>
+          win.document.getElementById("tabmail")?.tabInfo.some(t => t.chromeBrowser?.contentWindow?.gFolder == f));
+        const release = f => {
+          if (opened && i >= now.length && !displayed(f)) {
+            f.msgDatabase = null;
+          }
+          opened = false;
+        };
         let i = 0, en = null, k = 0;
         const step = () => {
           if (my != token) {
@@ -12890,10 +12913,14 @@ class CardEnhancer {
               if (!en) {
                 const f = list[i];
                 const count = f.getTotalMessages(false);
+                opened = !f.databaseOpen;
                 en = count > 0 && (f.databaseOpen || count <= OPEN_MAX) ? f.msgDatabase?.reverseEnumerateMessages() : null;
                 k = 0;
               }
               if (!en || k++ >= PER_FOLDER || !en.hasMoreElements()) {
+                if (en) {
+                  release(list[i]);
+                }
                 en = null;
                 i++;
                 continue;
@@ -12910,11 +12937,15 @@ class CardEnhancer {
               i++;
             }
           }
-          if (i < list.length) {
-            cw.requestIdleCallback(step, { timeout: 200 });
-          } else {
-            done(items);
+          if (i >= list.length) {
+            show(items, true);
+            return;
           }
+          if (i >= now.length && !shown) {
+            shown = true;
+            show(items, false);
+          }
+          cw.requestIdleCallback(step, { timeout: i >= now.length ? LATER_IDLE_MS : 200 });
         };
         step();
       };
@@ -12933,15 +12964,18 @@ class CardEnhancer {
           }
           render(card, mails);
         };
+        // Zwischenstände ergänzen, was schon dasteht: sonst verschwände beim Zurückblättern eine Mail aus einem der
+        // übrigen Ordner, bis dieser wieder an der Reihe ist
+        const before = known.get(key) || [];
         const index = await fromIndex(addresses);
         if (my != token) {
           return;
         }
         if (index.length) {
-          show(index);
+          show([...index, ...before]);
         }
         // Kopfzeilen zuerst: bei derselben Mail gilt deren Stand (gelesen, Betreff)
-        fromHeaders(my, addresses, items => show([...items, ...index]));
+        fromHeaders(my, addresses, (items, complete) => show([...items, ...index, ...(complete ? [] : before)]));
       };
       const dateText = usec => {
         const t = new cw.Date(usec / 1000);

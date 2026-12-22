@@ -33535,6 +33535,7 @@ Neu
           await ruhig(1000);
           const list = cw.cardsPane.cardsList;
           const row = await bis(() => { const v = list.view; const i = [...Array(v?.rowCount || 0).keys()].find(k => v.getCardFromRow(k)?.primaryEmail == addr); return i === undefined ? null : { i }; }, "Kontakt in der Liste", 6000);
+          Object.assign(out, { offen: F.databaseOpen, ordner: MailServices.accounts.allFolders.length });
           list.selectedIndex = row.i;
           // nur der sichtbare Abschnitt: gleich nach der Auswahl steht noch der ausgeblendete des vorigen Kontakts da (hatte
           // der auch zwei Mails, galt das Warten sofort als erfüllt, und danach war der Abschnitt weg)
@@ -33553,6 +33554,79 @@ Neu
               and res.get("changed") == res.get("rows"))
         return ok, f"{res}"
     check("Kontakte: Kontaktkarte zeigt „Recent Mail“ auch aus dem Suchindex (Ordner nicht geöffnet), eigene Mail als „Me“, Antwort mit „Re:“; bleibt stehen, wenn der angezeigte Kontakt im Hintergrund geändert wird", contact_card_index, results)
+
+    def contact_card_many_folders():
+        # Abnahme 22.12.2026: bei über 60 Ordnern fehlte „Recent Mail“, solange der Suchindex die Mails nicht kannte. Hier
+        # 70 eigene Ordner, die Mails in den letzten beiden (einer offen, einer geschlossen), Suchindex aus; danach
+        # sind die gelesenen Ordner wieder geschlossen und beide Mails bleiben beim Zurückblättern stehen
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { VCardUtils } = ChromeUtils.importESModule("resource:///modules/VCardUtils.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const addr = "olga@vieleordner.example.invalid", GLODA = "mailnews.database.global.indexer.enabled";
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          const out = {}, cards = [];
+          let H = null;
+          const gloda = Services.prefs.getBoolPref(GLODA, false);
+          Services.prefs.setBoolPref(GLODA, false);
+          try {
+            root.createSubfolder("KarteViele", null);
+            H = await bis(() => root.containsChildNamed("KarteViele") && root.getChildNamed("KarteViele"), "Ordner KarteViele", 4000);
+            const name = i => `KV${String(i).padStart(2, "0")}`;
+            for (let i = 0; i < 70; i++) H.createSubfolder(name(i), null);
+            await bis(() => H.subFolders.length == 70, "70 Ordner", 15000);
+            const mail = (subject, id, day) => [`From: Olga Ordner <${addr}>`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+              `Date: ${day} Nov 2026 10:00:00 +0100`, `Message-ID: <${id}@example.invalid>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Hallo.", ""].join("\r\n");
+            const zu = H.getChildNamed(name(68)), offen = H.getChildNamed(name(69));
+            zu.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Viele zu", "kv-1", "Mon, 02"));
+            offen.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Viele offen", "kv-2", "Tue, 03"));
+            await bis(() => zu.getTotalMessages(false) == 1 && offen.getTotalMessages(false) == 1, "Testmails gespeichert", 4000); await ruhig(800);
+            const add = (n, a) => cards.push(book.addCard(VCardUtils.vCardToAbCard(`BEGIN:VCARD\r\nVERSION:4.0\r\nFN:${n}\r\nEMAIL;PREF=1:${a}\r\nEND:VCARD\r\n`)));
+            add("Olga Ordner", addr); add("Olga Ohne", "ohne@vieleordner.example.invalid");
+            tm.openTab("addressBookTab", {});
+            const cw = await bis(() => tm.currentTabInfo.mode.name == "addressBookTab" && tm.currentTabInfo.browser?.contentWindow?.cardsPane?.cardsList && tm.currentTabInfo.browser.contentWindow, "Adressbuch", 8000);
+            await ruhig(1000);
+            const list = cw.cardsPane.cardsList;
+            const pick = async a => {
+              const row = await bis(() => { const v = list.view; const i = [...Array(v?.rowCount || 0).keys()].find(k => v.getCardFromRow(k)?.primaryEmail == a); return i === undefined ? null : { i }; }, "Kontakt in der Liste", 6000);
+              list.selectedIndex = row.i;
+              await bis(() => cw.detailsPane.currentCard?.primaryEmail == a, "Kontakt gewählt", 6000);
+            };
+            const rows = () => [...cw.document.querySelectorAll("#mcRecentMail:not([hidden]) .mc-recent-subject")].map(e => e.textContent);
+            await pick("ohne@vieleordner.example.invalid"); await ruhig(500);
+            // unmittelbar vor der Auswahl: alle eigenen Ordner geschlossen, nur einer offen
+            for (const f of H.subFolders) f.msgDatabase = null;
+            offen.msgDatabase;
+            out.vorher = { zu: zu.databaseOpen, offen: offen.databaseOpen, ordner: MailServices.accounts.allFolders.length };
+            // längste Zeit ohne Bild, während gelesen wird (nur zur Auskunft)
+            let last = w.performance.now(), gap = 0, on = true;
+            const tick = () => { const t = w.performance.now(); gap = Math.max(gap, t - last); last = t; if (on) w.setTimeout(tick, 5); };
+            tick();
+            await pick(addr);
+            await bis(() => rows().length == 2, "beide Mails", 15000).catch(() => null);
+            on = false; out.pause = Math.round(gap); out.rows = rows();
+            await ruhig(500); out.nachher = zu.databaseOpen;
+            // zurückblättern: beide stehen sofort wieder da und verschwinden nicht zwischendurch
+            await pick("ohne@vieleordner.example.invalid"); await ruhig(400); out.ohne = rows();
+            await pick(addr);
+            await bis(() => rows().length == 2, "beide Mails wieder", 3000).catch(() => null);
+            out.min = 9;
+            for (let i = 0; i < 40; i++) { out.min = Math.min(out.min, rows().length); await wait(50); } // (Zeitraum beobachten, keine Bedingung)
+          } finally {
+            Services.prefs.setBoolPref(GLODA, gloda);
+            for (const t of [...tm.tabInfo]) { if (t.mode?.name == "addressBookTab") tm.closeTab(t); }
+            if (cards.length) book.deleteCards(cards);
+            if (H) { root.propagateDelete(H, true); }
+            await ruhig(600);
+          }
+          out.weg = !root.containsChildNamed("KarteViele");
+          return out;""")
+        v = res.get("vorher") or {}
+        ok = (v.get("zu") is False and v.get("offen") is True and v.get("ordner", 0) > 70
+              and res.get("rows") == ["Olga Ordner – Viele offen", "Olga Ordner – Viele zu"]
+              and res.get("nachher") is False and res.get("ohne") == [] and res.get("min") == 2 and res.get("weg"))
+        return ok, f"{res}"
+    check("Kontakte: Kontaktkarte zeigt „Recent Mail“ auch bei über 60 Ordnern ohne Suchindex (offener und geschlossener Ordner), beim Zurückblättern sofort und ohne Lücke", contact_card_many_folders, results)
 
     def address_search():
         # Adressmenü im Mailkopf: „Search for <Name>“ vor „Send Message To“ sucht wie „Search“ am Kontakt

@@ -170,7 +170,8 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    Du bist bei jedem Start der Director. Du wählst nach der Auswahlregel
    (AGENTS.md „Aufgabenliste“, Maintainer 20.12.2026): freies Kontingent aus der Zeile
    „Kontingent der Nacht (Skript)“ oben (größerer Wert aus Nachtanteil und Soll 07:30 − Verbrauch), dann
-   die Gruppe, die es am meisten ausnutzt (Gleichstand: mehr Einträge), danach die nächste. Einträge mit der
+   die Gruppe und die Einträge nach AGENTS.md Auswahlregel Punkt 5 (Angefangenes zuerst, höchster Gesamtaufwand,
+   in der Gruppe größter Aufwand zuerst). Einträge mit der
    Zeile „Kritisch: ja“ sind Stufe 3 (nach Rot und Vorzug); ein kritischer Eintrag darf allein in den Testlauf. Zügig, ohne Code zu ändern: höchstens etwa
    15 Minuten; nur lesen (Eintragstext, ggf. kurzer Blick in den Code).
    0) Übergabe des directors (Maintainer 4.12.2026, Ausnahme von der Ablauf-Ruhe, Wortlaut in
@@ -328,8 +329,7 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
       (b) Ausdrücklicher Vorzug des Maintainers (Auswahlregel Stufe 2).
       (c) Nur App; was nicht mehr in Zeit oder freies Kontingent passt oder nicht bis 07:30
           grün auf main sein kann, bleibt für die nächste Nacht (Grund im Plan).
-      (d) Gleichstand zwischen gleich gut passenden Gruppen: höherer Nutzen
-          aus Schritt 1a b zuerst (Deutung, keine eigene Rangfolge).
+      (d) (entfallen 22.12.2026: Gleichstand regelt AGENTS.md Auswahlregel Punkt 5.)
       (e) Dauerfreigaben (docs/dauerfreigaben.md) und „Wartet auf OK“
           unverändert.
       (f) (entfallen 20.12.2026: „höchstens drei zugleich In Progress“; es bleibt

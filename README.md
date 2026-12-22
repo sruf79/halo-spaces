@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3550">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3560">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -97,7 +97,7 @@ The search field sits top right:
 
 - results from Thunderbird's index appear **instantly**, also matches **only in the message text**, highlighted word by word
 - a background search then checks the folder and adds mail that isn't indexed yet, **without duplicates**
-- it searches the **selected folder**, or **all mailboxes** from a unified folder such as All Inboxes
+- it starts in **all mailboxes**; a Search section at the top of the folder list switches to **one account** or the **mailbox you came from**, and every result shows its folder and account
 - a person with several addresses is found with all of them
 - **Search for "Name"** at any sender or recipient finds all mail from and to that person
 
@@ -220,6 +220,20 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.56.0
+
+- **Search**: a search now starts in all mailboxes; while it runs, a "Search" section at the top of the folder list lets you switch to one account or to the mailbox you came from, the search term stays; every result shows its folder and account
+- **Search**: scrolling a message or conversation stays smooth while a search is still running
+- **Zoom**: ⌘+ and ⌘− now enlarge text and pictures of a message together, wide messages scroll sideways; pinch on the trackpad zooms smoothly around your fingers; the zoom level stays until ⌘0
+- **Reading**: the space bar scrolls the message smoothly by exactly one visible page, also backwards
+- **Sidebar**: showing and hiding the sidebar in Mail runs more smoothly
+- **Calendar**: in the month view each notch of the mouse wheel moves by exactly one week in one smooth motion
+- **Message list**: the preview starts with the first word, separator lines are left out
+- **New message**: picking a contact with the ⊕ button always adds exactly one recipient with the right address, also after a double-click
+- **Contact photos on the Mac**: one contact without a thumbnail no longer stops the photo sync (GitHub #89)
+- **Today pane**: the dividing line stays in place while the pane slides in and out
+- **Tasks**: the glass edge no longer stays over the list after switching from Kanban back to the cards
 
 ## What's new in 3.55.0
 

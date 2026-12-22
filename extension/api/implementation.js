@@ -2449,11 +2449,13 @@ function applyMailZoom(target) {
         const py = (iw?.scrollY || 0) + cy;
         bc.fullZoom = z1;
         MAIL_ZOOM = z1;
-        iw?.requestAnimationFrame(() => {
-          try {
-            iw.scrollTo(px - (cx * z0) / z1, py - (cy * z0) / z1);
-          } catch {} // gewollt: Mail inzwischen gewechselt
-        });
+        try {
+          // zuerst die Breite der Seite für die neue Stufe setzen (sonst erst nach „resize“): bei der ersten Bewegung war die
+          // Seite noch so schmal wie die Ansicht, ließ sich waagrecht nicht scrollen, und der Pinch zoomte um den linken Rand.
+          // Beides gleich hier, damit die nächste Bewegung von der richtigen Stelle aus rechnet
+          mp.contentDocument?.__mcZoomApply?.();
+          iw?.scrollTo({ left: px - (cx * z0) / z1, top: py - (cy * z0) / z1, behavior: "instant" });
+        } catch {} // gewollt: Mail inzwischen gewechselt
       };
       const onEnd = () => {
         start = null;
@@ -2516,6 +2518,7 @@ function applyMailZoom(target) {
     if (Math.abs((bc.fullZoom || 1) - MAIL_ZOOM) >= 0.005) {
       bc.fullZoom = MAIL_ZOOM;
     }
+    mdoc.__mcZoomApply = apply;
     apply();
     // (Zoomstufe und Breite der Ansicht ändern die sichtbare Breite in Pixeln des Mailtexts – beides löst „resize“ aus)
     const onResize = () => iw.requestAnimationFrame(apply);
@@ -2528,6 +2531,7 @@ function applyMailZoom(target) {
         root.style.removeProperty("min-width");
         root.style.removeProperty("max-width");
         delete mdoc.__mcZoomBase;
+        delete mdoc.__mcZoomApply;
         delete mdoc.__mcZoomHooked;
       } catch {} // gewollt: Mail schon entladen
     };

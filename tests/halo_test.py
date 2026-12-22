@@ -23519,12 +23519,15 @@ def run_checks(m, version, profile, results):
             // ⌘0 (100 %), nächste Mail wieder bei 100 %
             await setZoom(1); await show("Zoom Grafik"); out.reset = zoomOf();
             // Pinch: +50 % um die Mitte der Ansicht
-            const w = mp().contentWindow, u = w.windowUtils, x = Math.round(w.innerWidth / 2), y = Math.round(w.innerHeight / 2);
-            u.sendSimpleGestureEvent("MozMagnifyGestureStart", x, y, 0, 0, 0);
-            u.sendSimpleGestureEvent("MozMagnifyGestureUpdate", x, y, 0, 25, 0);
-            u.sendSimpleGestureEvent("MozMagnifyGestureUpdate", x, y, 0, 25, 0);
-            u.sendSimpleGestureEvent("MozMagnifyGesture", x, y, 0, 50, 0);
-            await ruhig(500); out.pinch = zoomOf();
+            // (die Finger bleiben an derselben Stelle der Ansicht: Mitte je Schritt neu in Pixeln des Mailtexts); der Punkt der
+            // Grafik unter der Mitte bleibt dabei stehen, auch waagrecht (vorher zoomte die erste Bewegung um den linken Rand)
+            const pw = mp().contentWindow, u = pw.windowUtils;
+            const geste = (typ, delta) => u.sendSimpleGestureEvent(typ, Math.round(pw.innerWidth / 2), Math.round(pw.innerHeight / 2), 0, delta, 0);
+            const mitte = () => { const r = pw.document.getElementById("g").getBoundingClientRect(); return Math.round(1000 * (pw.innerWidth / 2 - r.left) / r.width) / 1000; };
+            out.mitte = [mitte()];
+            geste("MozMagnifyGestureStart", 0); geste("MozMagnifyGestureUpdate", 25); geste("MozMagnifyGestureUpdate", 25); geste("MozMagnifyGesture", 50);
+            await ruhig(500); out.mitte.push(mitte());
+            out.pinch = zoomOf();
           } finally { await setZoom(1); }
           return out;""")
         a, b, c = res.get("z100") or {}, res.get("z150") or {}, res.get("z200") or {}
@@ -23532,9 +23535,10 @@ def run_checks(m, version, profile, results):
         ok = bool(a.get("g") and abs(ratio(b) - 1.5) <= 0.05 and abs(ratio(c) - 2) <= 0.06
                   and a.get("scroll", 0) <= a.get("client", 0) + 1 and c.get("scroll", 0) > c.get("client", 0) + 10
                   and a.get("head") == b.get("head") == c.get("head")
-                  and res.get("next") == 2 and res.get("reset") == 1 and 1.4 <= (res.get("pinch") or 0) <= 1.6)
+                  and res.get("next") == 2 and res.get("reset") == 1 and 1.4 <= (res.get("pinch") or 0) <= 1.6
+                  and len(res.get("mitte") or []) == 2 and abs(res["mitte"][1] - res["mitte"][0]) <= 0.02)
         return ok, f"{res}"
-    check("Mailansicht: Zoom vergrößert Text und Grafiken im selben Verhältnis ohne Neuumbruch (waagrecht scrollbar, Kopf unverändert), Stufe gilt für die nächste Mail bis ⌘0, Pinch zoomt", mail_zoom, results)
+    check("Mailansicht: Zoom vergrößert Text und Grafiken im selben Verhältnis ohne Neuumbruch (waagrecht scrollbar, Kopf unverändert), Stufe gilt für die nächste Mail bis ⌘0, Pinch zoomt um seine Mitte", mail_zoom, results)
 
     def print_style():
         # gedruckte Mail wie Apple Mail: Kopf in Systemschrift, Beschriftungen halbfett grau, Betreff fett, feine Linie

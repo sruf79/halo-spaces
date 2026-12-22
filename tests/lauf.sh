@@ -539,7 +539,7 @@ frei_messen() {
   local fm=$T/frei-messen.zsh aus w5 ende5
   FREI=0 FREI_ZAHL=0 FREI_ZEILE=
   if [[ ! -r $fm ]]; then FREI_ZEILE="nicht gemessen: ${fm:t} fehlt (Schritt A)"; log "Frei: $FREI_ZEILE"; return 1; fi
-  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $fm ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} ${TROCKEN:+--gespeichert} 2>&1 | tail -1)
+  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $fm ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} ${TROCKEN:+--gespeichert} 2>&1 | tail -1)
   FREI_ZEILE=$aus
   [[ $aus == (#b)frei\ (-#[0-9.]##)* ]] && FREI=${match[1]%%.*} FREI_ZAHL=$match[1]   # ganze Punkte für Vergleiche, Zahl für die Wahl
   # 98-%-Grenze in jeder Phase, auch nachts (der Nachtanteil gilt nur darunter; Befund orga 20.12.2026); frei-messen.zsh
@@ -570,7 +570,7 @@ gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t
   # Einträge der Gruppen in der Warteschlange bzw. unterwegs nach main nicht noch einmal wählen
   cut -f2 $WARTESCHLANGE 2>/dev/null | while read -r z; do [[ -r $z ]] && cut -f1 $z; done > $PFX-ohne.txt
   for z in $NACHT/lauf-gnm-*.kd(N); do [[ -e ${z%.kd}.rc || -e ${z%.kd}.rc.gelesen ]] || cut -f1 $(<$z) 2>/dev/null; done >> $PFX-ohne.txt
-  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 1
+  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 1
   GRUPPE_NAME=${${(f)aus}[1]#gruppe }
   AUSWAHL=${(F)${(f)aus}[2,-1]}
   [[ -n $AUSWAHL ]] || return 1
@@ -645,7 +645,7 @@ alt_pruefen() {   # Auswahlregel Punkt 8: „Wartet auf Prüfung“ über 2 Tage
   [[ -r $gw ]] || return 0
   grep -q -- '^--pruefen ' $WARTESCHLANGE 2>/dev/null && return 0   # eine Testrunde wartet schon (sie prüft den neuesten Stand)
   git -C $REPO fetch -q origin main 2>>$LOG
-  aus=$(zsh $gw --ungetestet --repo $REPO ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 0
+  aus=$(zsh $gw --ungetestet --repo $REPO ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 0
   sha=$(git -C $REPO rev-parse -q --verify origin/main) || return 0
   { print -r -- "--pruefen ${sha[1,12]}"$'\t'"-"$'\t'"alt$(date +%H%M)"$'\t'"$TAG"; cat $WARTESCHLANGE 2>/dev/null } > $WARTESCHLANGE.neu \
     && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE

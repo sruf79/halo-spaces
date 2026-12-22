@@ -281,7 +281,8 @@ const mdnMail = () => tempMail("Inbox", { key: "mdn", subject: "Bitte um Bestät
 const scamMail = () => tempMail("Inbox", { key: "betrug", from: "Kontoservice <service@example.invalid>", subject: "Konto bestätigen (Formular-Test)", type: "text/html; charset=UTF-8",
   body: "<html><body><p>Bitte bestätigen Sie Ihr Konto (erfundene Testnachricht).</p><form action='https://example.invalid/login' method='post'><input name='benutzer'> <input type='submit' value='Bestätigen'></form></body></html>" });
 const noteOf = (doc, value) => until(() => doc.querySelector(`notification-message[value="${value}"]`), 6000);
-const noteBtn = n => n?.querySelector("button") || n?.shadowRoot?.querySelector("button");
+// (Thunderbird baut den Knopf der Hinweisleiste je nach Version als „button“ oder „moz-button“)
+const noteBtn = n => n?.querySelector("button, moz-button") || n?.shadowRoot?.querySelector("button");
 // verschiedene Testdateien im Profilordner anhängen (Anhänge mit gleicher URL fasst Thunderbird zusammen)
 const attachFiles = async (cw, names) => { const atts = [];
   for (const n of names) { const path = PathUtils.join(PathUtils.profileDir, n); if (!await IOUtils.exists(path)) await IOUtils.writeUTF8(path, "Erfundene Testdatei " + n + "\n");
@@ -853,7 +854,7 @@ SURFACES = [
       ' return await pop(md.getElementById("attachmentSaveAllMultipleMenu"), p => p.openPopup(b, "after_end"));', cap="popup"),
     S("lesen-fremdinhalt-optionen", "lesen", "popup", "Hinweisleiste: Optionen für entfernte Inhalte",
       'await pick("Inbox", "Bilder vom Ausflug"); const md = msgDoc(); const n = await until(() => md.querySelector(\'#mail-notification-top notification-message[value="remoteContent"]\'));'
-      ' const b = n?.querySelector("button") || n?.shadowRoot?.querySelector("button"); if (!b) throw new Error("Knopf fehlt");'
+      ' const b = noteBtn(n); if (!b) throw new Error("Knopf fehlt");'
       ' return await pop(md.getElementById("remoteContentOptions"), p => p.openPopup(b, "after_start"));', cap="popup"),
     # Mails nur für diese Oberflächen (tempMail): Einladung, Empfangsbestätigung, Betrugswarnung – keinen Knopf der Leisten auslösen
     S("lesen-einladung", "lesen", "zustand", "Mail mit Kalender-Einladung (iMIP-Leiste: Zusagen, Vielleicht, Absagen, Mehr)",

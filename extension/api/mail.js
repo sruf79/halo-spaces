@@ -187,6 +187,23 @@ function sendOutboxInBackground() {
 }
 const SendLater = {
   timer: null,
+  // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
+  // lässt den gesendeten Entwurf mit diesem Merkmal stehen
+  scheduledAt(hdr) {
+    const at = Number(hdr.getStringProperty(SEND_AT));
+    return at > 0 && !(hdr.flags & (Ci.nsMsgMessageFlags.Expunged | Ci.nsMsgMessageFlags.IMAPDeleted)) ? at : 0;
+  },
+  // Adressen der Entwürfe, die gerade in einem Verfassen-Fenster offen sind
+  openDrafts() {
+    const out = new Set();
+    for (const win of Services.wm.getEnumerator("msgcompose")) {
+      const id = win.gMsgCompose?.compFields?.draftId;
+      if (id) {
+        out.add(id);
+      }
+    }
+    return out;
+  },
   ensureHeaderIndexed() {
     const have = Services.prefs.getCharPref("mailnews.customDBHeaders", "").toLowerCase().split(/\s+/).filter(Boolean);
     if (!have.includes(SEND_AT)) {
@@ -332,6 +349,7 @@ const SendLater = {
     this.busy = true;
     try {
       const now = Date.now();
+      const open = this.openDrafts();
       let moved = 0;
       for (const folder of await this.draftFolders()) {
         if (update && folder.server?.type == "imap") {
@@ -348,9 +366,10 @@ const SendLater = {
         }
         const due = [];
         for (const hdr of db.enumerateMessages()) {
-          const at = Number(hdr.getStringProperty(SEND_AT));
-          // IMAPDeleted: IMAP „nur als gelöscht markieren“ lässt den gesendeten Entwurf mit diesem Merkmal stehen
-          if (at && at <= now && !(hdr.flags & (Ci.nsMsgMessageFlags.Expunged | Ci.nsMsgMessageFlags.IMAPDeleted))) {
+          const at = this.scheduledAt(hdr);
+          // gerade zum Bearbeiten geöffnet: nicht unter der Hand senden, sonst ginge sie mit „Senden“ dort
+          // ein zweites Mal hinaus; nach dem Schließen nimmt die nächste Runde sie
+          if (at && at <= now && !(open.size && open.has(folder.getUriForMsg(hdr)))) {
             due.push(hdr);
           }
         }
@@ -393,6 +412,7 @@ const SendLater = {
       log("send later check error", e);
     } finally {
       this.busy = false;
+      enhancer?.countScheduled(); // Zeile „Send Later“ in den Favoriten
     }
   },
   // Rohtext einer Mail als Byte-String (auch IMAP-Entwürfe, Thunderbird holt sie)

@@ -710,12 +710,16 @@ class EnhancerOberflaeche {
     const showing = spaces.isHidden;
     // Die Breite nicht als Variable am Wurzelelement ändern – das ließe
     // Thunderbird pro Bild alle ~5000 Elemente des Fensters neu durchrechnen
-    // (~20 ms, die Animation ruckelt). Stattdessen direkt an den fünf
-    // Elementen, die sich bewegen; am Ende wieder entfernen.
+    // (~20 ms, die Animation ruckelt). Stattdessen direkt an den Elementen,
+    // die sich bewegen (und der Menüleiste, die dabei stillsteht); am Ende wieder entfernen.
     const d = w.document;
     const bar = d.getElementById("spacesToolbar");
     const body = d.getElementById("messengerBody");
     const title = d.getElementById("titlebar");
+    // Menüleiste (Windows, Linux): gleicht die Einrückung von #titlebar bis an den Fensterrand aus
+    // (userChrome.css, margin -var(--spaces-total-width)) und braucht darum in jedem Bild denselben Wert,
+    // sonst rutscht sie mit
+    const menubar = Services.appinfo.OS == "Darwin" ? null : d.getElementById("toolbar-menubar");
     const row = d.getElementById("unifiedToolbarContainer");
     // Platz für die Ampel (Mac) bzw. ≡ (Windows, Linux) (--mc-tl-reserve) wechselt von 12 auf 84 px, sobald die
     // Bereiche-Leiste weg ist – mitführen, sonst springt der Seitenleisten-Knopf am Ende um 72 px
@@ -727,6 +731,7 @@ class EnhancerOberflaeche {
         row.style.setProperty("--mc-tl-flow", `${Math.round(84 * (1 - v / FULL))}px`);
       }
       bar?.style.setProperty("--spaces-total-width", px);
+      menubar?.style.setProperty("--spaces-total-width", px);
       if (body) {
         body.style.marginInlineStart = px;
       }
@@ -742,6 +747,7 @@ class EnhancerOberflaeche {
     };
     const clear = () => {
       bar?.style.removeProperty("--spaces-total-width");
+      menubar?.style.removeProperty("--spaces-total-width");
       body?.style.removeProperty("margin-inline-start");
       title?.style.removeProperty("margin-inline-start");
       row?.style.removeProperty("inline-size");
@@ -1232,7 +1238,8 @@ class EnhancerOberflaeche {
         msgSplitter.width = Math.ceil(min);
       }
     };
-    const update = () => {
+    // (liefert true, wenn diese Mailansicht vorne ist und gemessen hat)
+    const measure = () => {
       const content = top.document.getElementById("unifiedToolbarContent");
       const browserEl = win.browsingContext.embedderElement;
       // (schwebende Seitenleiste: die Ordnerliste liegt nur darüber)
@@ -1476,7 +1483,11 @@ class EnhancerOberflaeche {
           setVar(status, "--mc-sidebar-right", `${Math.max(0, Math.round(right - shift))}px`);
         }
       }
+      return true;
     };
+    // beim Öffnen des Fensters erst zeigen, wenn die Stelle feststeht, danach die Stelle merken (ToolbarStart)
+    const update = () => ToolbarStart.run(top, measure, update, !!(top.__mcDry || top.__mcSpacesAnimating || win.__mcAnimating ||
+      top.document.getElementById("today-pane-panel")?.__mcAnimating));
     this.offsetUpdaters ??= new Set();
     this.offsetUpdaters.add(update);
     // von außen anstoßen (automatisches Einklappen misst danach den Platz)

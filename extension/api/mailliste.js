@@ -981,7 +981,8 @@ class EnhancerMailliste {
       const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
       const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
       const commit = folder => {
-        if (folder.isServer || run != this.sortOrderRun) {
+        // („Send Later“ hat eine feste Reihenfolge: die nächste Sendung oben)
+        if (folder.isServer || run != this.sortOrderRun || this.isScheduledFolder(folder)) {
           return;
         }
         try {
@@ -1003,7 +1004,7 @@ class EnhancerMailliste {
       log("sort order error", e);
     }
     const view = a3.gDBView;
-    if (view && view.sortOrder != order) {
+    if (view && view.sortOrder != order && !this.isScheduledFolder(a3.gFolder)) {
       if (order == Ci.nsMsgViewSortOrder.ascending) {
         a3.sortController.sortAscending();
       } else {
@@ -1340,7 +1341,12 @@ class EnhancerMailliste {
     if (typeof orig != "function" || orig.__mcThread) {
       return;
     }
+    const self = this;
     const wrapped = function (event, ...rest) {
+      // „Send Later“: geplante Mail zum Bearbeiten öffnen wie im Ordner „Entwürfe“ (hookScheduledView)
+      if (self.isScheduledFolder(win.gFolder)) {
+        return cc.doCommand("cmd_editDraftMsg", event);
+      }
       try {
         const view = win.gDBView, tree = win.threadTree;
         const idx = tree?.selectedIndex ?? -1;
@@ -1367,6 +1373,97 @@ class EnhancerMailliste {
         cc._callbackCommands.cmd_openMessage = orig;
       }
     });
+  }
+
+  // Ansicht „Send Later“: nach Sendezeit sortiert, die nächste oben; Öffnen bearbeitet
+  // den Entwurf wie im Ordner „Entwürfe“ (Thunderbird erkennt Entwürfe am gezeigten Ordner)
+  hookScheduledView(win) {
+    const listener = win.dbViewWrapperListener, cc = win.commandController;
+    if (!listener || !cc || listener.__mcScheduled) {
+      return;
+    }
+    const T = Ci.nsMsgViewSortType, COLUMN = "mcSendAt";
+    const shown = () => this.isScheduledFolder(win.gFolder);
+    const handler = {
+      QueryInterface: ChromeUtils.generateQI(["nsIMsgCustomColumnHandler"]),
+      getCellText: hdr => String(SendLater.scheduledAt(hdr)),
+      getSortStringForRow: hdr => String(SendLater.scheduledAt(hdr)),
+      getSortLongForRow: hdr => Math.floor(SendLater.scheduledAt(hdr) / 1000),
+      isString: () => false,
+    };
+    const arrange = () => {
+      const wrapper = win.gViewWrapper, view = wrapper?.dbView;
+      if (!view || !shown()) {
+        return;
+      }
+      view.addColumnHandler(COLUMN, handler);
+      const bySendTime = order => {
+        view.curCustomColumn = COLUMN;
+        view.sort(T.byCustom, order);
+        // nach außen und gespeichert „nach Datum“: das Sortiermenü hakt „Date“ an, und ohne halo.spaces kennt
+        // Thunderbird die eigene Sortierung nicht
+        wrapper._sort = [[T.byDate, order]];
+        win.gFolder.msgDatabase.dBFolderInfo.sortType = T.byDate;
+      };
+      // „Date“ im Sortiermenü meint hier die Sendezeit
+      wrapper.sort = function (column, order) {
+        if (column != "dateCol" || this.dbView != view) {
+          return Object.getPrototypeOf(this).sort.call(this, column, order);
+        }
+        bySendTime(order);
+        this.listener.onSortChanged();
+        return undefined;
+      };
+      bySendTime(Ci.nsMsgViewSortOrder.ascending);
+    };
+    const origCreated = listener.onCreatedView;
+    const created = function (...args) {
+      const result = origCreated.apply(this, args);
+      try {
+        arrange();
+      } catch (e) {
+        log("scheduled view error", e);
+      }
+      return result;
+    };
+    listener.onCreatedView = created;
+    listener.__mcScheduled = true;
+    const origEnabled = cc.isCommandEnabled;
+    const enabled = function (command, ...rest) {
+      return command == "cmd_editDraftMsg" && shown() ? win.gDBView?.numSelected >= 1 : origEnabled.call(this, command, ...rest);
+    };
+    cc.isCommandEnabled = enabled;
+    // jeden Entwurf mit seinem eigenen Ordner öffnen: mit dem Suchordner nähme Thunderbird die Identität des ersten
+    // Kontos und legte den Entwurf beim Sichern dort ab
+    const origDo = cc.doCommand;
+    const run = function (command, event, ...rest) {
+      if (command != "cmd_editDraftMsg" || !shown()) {
+        return origDo.call(this, command, event, ...rest);
+      }
+      const F = Ci.nsIMsgCompFormat;
+      for (const hdr of win.gDBView?.getSelectedMsgHdrs() || []) {
+        win.top.ComposeMessage(Ci.nsIMsgCompType.Draft, event?.shiftKey ? F.OppositeOfDefault : F.Default, hdr.folder, [hdr.folder.getUriForMsg(hdr)]);
+      }
+      return undefined;
+    };
+    cc.doCommand = run;
+    this.addWinRestorer(win, () => {
+      if (listener.onCreatedView === created) {
+        listener.onCreatedView = origCreated;
+      }
+      if (cc.isCommandEnabled === enabled) {
+        cc.isCommandEnabled = origEnabled;
+      }
+      if (cc.doCommand === run) {
+        cc.doCommand = origDo;
+      }
+      delete listener.__mcScheduled;
+    });
+    // beim Start schon gezeigt: vor dem Anmelden des Suchbegriffs blieb die Liste leer
+    this.scheduledTerm();
+    if (shown()) {
+      win.gViewWrapper?.refresh();
+    }
   }
 
   patch(win, attempt) {
@@ -1404,6 +1501,7 @@ class EnhancerMailliste {
     safely("sort menu", () => this.hookSortMenu(doc));
     safely("unread filter", () => this.hookUnreadFilter(win));
     safely("open thread", () => this.hookOpenThread(win));
+    safely("scheduled view", () => this.hookScheduledView(win));
     safely("remind menu", () => Remind.hookMenu(win.document));
     safely("follow up", () => FollowUp.hook(win));
     safely("arrivals", () => this.hookArrivals(win));
@@ -1757,13 +1855,16 @@ class EnhancerMailliste {
         return true;
       }
     };
-    const starredRow = () => {
+    const retried = new Set();
+    // eigene Zeile unter den Favoriten: attr = Merkmal der Zeile, any = zeigen?, folderFor(anlegen),
+    // after = Zeile, hinter der sie steht
+    const favouriteRow = (attr, any, folderFor, label, after) => {
       if (gone()) {
         return;
       }
       const smart = tree.querySelector(':scope > li[data-mode="smart"]');
-      const folder = this.starredAny ? this.starredFolder(true) : this.starredFolder(false);
-      let row = smart?.querySelector(':scope > ul > li[data-mc-starred]');
+      const folder = folderFor(any);
+      let row = smart?.querySelector(`:scope > ul > li[${attr}]`);
       if (!smart || !folder || !win.folderPane?._createFolderRow) {
         return;
       }
@@ -1782,31 +1883,36 @@ class EnhancerMailliste {
           if (gone()) {
             return;
           }
-          if (!starredRow.retried) {
-            starredRow.retried = true;
+          if (!retried.has(attr)) {
+            retried.add(attr);
             win.setTimeout(() => {
               try {
-                starredRow();
+                favouriteRow(attr, any, folderFor, label, after);
               } catch (err) {
                 if (!gone()) {
-                  log("starred row error", err);
+                  log("favourite row error", attr, err);
                 }
               } finally {
-                starredRow.retried = false;
+                retried.delete(attr);
               }
             }, 500);
             return;
           }
           throw e;
         }
-        row.setAttribute("data-mc-starred", "");
+        row.setAttribute(attr, "");
         const list = smart.querySelector(":scope > ul");
-        const sent = list?.querySelector(':scope > li[data-folder-type="sent"]');
-        sent ? sent.after(row) : list?.append(row);
+        const place = after(list);
+        place ? place.after(row) : list?.append(row);
       }
-      setAttr(row, "data-mc-hide", !this.starredAny);
-      setText(row.querySelector(":scope > .container .name"), tr("Starred"));
+      setAttr(row, "data-mc-hide", !any);
+      setText(row.querySelector(":scope > .container .name"), tr(label));
     };
+    const sentRow = list => list?.querySelector(':scope > li[data-folder-type="sent"]');
+    // geplante Mails: gleich nach „Alle gesendeten“, nur solange etwas geplant ist
+    const scheduledRow = () => favouriteRow("data-mc-scheduled", !!this.scheduledCount, any => this.scheduledFolder(any), "Send Later", sentRow);
+    const starredRow = () => favouriteRow("data-mc-starred", !!this.starredAny, any => this.starredFolder(any), "Starred",
+      list => list?.querySelector(":scope > li[data-mc-scheduled]") || sentRow(list));
     // Abschnittstitel („Favourites“, „Tags“, „Unread Folders“ …) lassen sich
     // einklappen wie die Konten (Maintainer 17.11.2026: „Bezüglich 1 und 2
     // folge ich deiner Empfehlung“): derselbe Pfeil links vom Titel, nur beim
@@ -1872,6 +1978,11 @@ class EnhancerMailliste {
     }
     const apply = () => {
       try {
+        scheduledRow();
+      } catch (e) {
+        log("scheduled row error", e);
+      }
+      try {
         starredRow();
       } catch (e) {
         log("starred row error", e);
@@ -1898,11 +2009,11 @@ class EnhancerMailliste {
         const label = li.querySelector(":scope > .container .name");
         const topLevel = li.parentElement?.parentElement === modeLi;
         // der Suchordner ist nur Mittel zum Zweck – nie in der Ordnerliste;
-        // der für „Markiert“ nur als eigene Zeile unter den Favoriten
-        if (li.hasAttribute("data-mc-starred")) {
+        // die für „Markiert“ und „Send Later“ nur als eigene Zeilen unter den Favoriten
+        if (li.hasAttribute("data-mc-starred") || li.hasAttribute("data-mc-scheduled")) {
           continue;
         }
-        if (this.isSearchFolder(folder) || this.isStarredFolder(folder)) {
+        if (this.isSearchFolder(folder) || this.isStarredFolder(folder) || this.isScheduledFolder(folder)) {
           setAttr(li, "data-mc-hide", true);
           continue;
         }
@@ -2111,7 +2222,39 @@ class EnhancerMailliste {
     MailServices.mailSession.AddFolderListener(starListener, Ci.nsIFolderListener.propertyFlagChanged);
     win.addEventListener("unload", () => MailServices.mailSession.RemoveFolderListener(starListener), { once: true });
     this.countStarred(() => apply());
+    // Mail geplant, gesendet, gelöscht oder verschoben: Zeile „Send Later“ nachziehen
+    let scheduledTimer = 0;
+    const recount = folder => {
+      if (!win.closed && !scheduledTimer && folder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Drafts, true)) {
+        // nicht mitten in Thunderbirds Benachrichtigung; viele Mails auf einmal nur einmal zählen
+        scheduledTimer = win.setTimeout(() => {
+          scheduledTimer = 0;
+          this.countScheduled();
+        }, 100);
+      }
+    };
+    const draftListener = {
+      onMessageAdded: folder => recount(folder),
+      onMessageRemoved: folder => recount(folder),
+      onFolderPropertyFlagChanged: (hdr, property, oldFlag, newFlag) => {
+        if ((oldFlag ^ newFlag) & Ci.nsMsgMessageFlags.IMAPDeleted) {
+          recount(hdr?.folder);
+        }
+      },
+    };
+    const LF = Ci.nsIFolderListener;
+    MailServices.mailSession.AddFolderListener(draftListener, LF.added | LF.removed | LF.propertyFlagChanged);
+    (this.scheduledWatchers ??= new Set()).add(apply);
+    const unwatchDrafts = () => {
+      this.scheduledWatchers.delete(apply);
+      MailServices.mailSession.RemoveFolderListener(draftListener);
+    };
+    win.addEventListener("unload", unwatchDrafts, { once: true });
+    this.countScheduled();
     this.addWinRestorer(win, () => {
+      win.removeEventListener("unload", unwatchDrafts);
+      unwatchDrafts();
+      win.clearTimeout(scheduledTimer);
       stopped = true;
       top?.removeEventListener("activate", syncActive);
       top?.removeEventListener("deactivate", syncActive);
@@ -2124,7 +2267,19 @@ class EnhancerMailliste {
       Services.prefs.removeObserver(ACCOUNTS_ORDERED_PREF, orderedObs);
       tree.removeAttribute("mc-accounts-ordered");
       MailServices.mailSession.RemoveFolderListener(starListener);
-      tree.querySelectorAll("li[data-mc-starred]").forEach(li => li.remove());
+      tree.querySelectorAll("li[data-mc-starred], li[data-mc-scheduled]").forEach(li => li.remove());
+      // Beim Abschalten sind die versteckten Suchordner schon gelöscht. Thunderbird hat dabei je Abschnitt nur eine
+      // Zeile entfernt; standen dort zwei (die eigene und Thunderbirds), bliebe seine als Zeile ohne Ordner stehen
+      for (const li of tree.querySelectorAll('li[is="folder-tree-row"]')) {
+        if ([SEARCH_FOLDER_NAME, STARRED_FOLDER_NAME, SCHEDULED_FOLDER_NAME].some(n => li.uri?.endsWith("/" + encodeURIComponent(n))) &&
+            !MailServices.folderLookup.getFolderForURL(li.uri)) {
+          const server = li.parentElement.closest("li[data-server-type]");
+          li.remove();
+          if (server && server.closest("li[data-mode]")?.dataset.mode == "smart" && !server.querySelector("li")) {
+            server.remove(); // (wie Thunderbird: Konto ohne eigene Zeilen)
+          }
+        }
+      }
       tree.removeEventListener("click", onModeClick);
       delete tree.rows;
       tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());

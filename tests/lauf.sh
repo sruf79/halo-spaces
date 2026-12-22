@@ -165,6 +165,23 @@ trap 'exit 1' INT TERM HUP
 puls_kuerzen
 puls start - - "Schleife gestartet (PID $$, ${TROCKEN:+Trockenlauf, }Repo $REPO, Werte $KONF_DATEI)"
 log "Start ${TROCKEN:+(Trockenlauf) }PID $$, Repo $REPO, Werte $KONF_DATEI"
+# Testrunde durch Neustart abgerissen (Gruppe „unterwegs“: .kd ohne .rc, gruppe.lock tot, Protokoll über eine Minute alt):
+# Ergebnis 6 schreiben, nach_main reiht sie wie „abgelehnt“ wieder ein; schon gepusht → nur noch --pruefen (Fable A3)
+if [[ -z $TROCKEN ]] && ! sperre_lebt $NACHT/gruppe.lock; then
+  for z in $NACHT/lauf-gnm-*.kd(N); do
+    b=${z%.kd}
+    [[ -e $b.rc || -e $b.rc.gelesen ]] && continue
+    (( EPOCHSECONDS - $(stat -f %m $b.txt 2>/dev/null || print 0) > 60 )) || continue
+    n=${b##*-} tg=${${b:t}#lauf-gnm-}; tg=${tg%-*}
+    p=$(sed -n 's/^nach main gepusht: [0-9a-f]*\.\.\([0-9a-f]*\)$/\1/p' $b.txt 2>/dev/null | tail -1)
+    if [[ -n $p ]]; then print -r -- "--pruefen $p"$'\t'"-"$'\t'"$n"$'\t'"$tg" > $b.zeile
+    elif [[ ! -s $b.zeile ]]; then
+      zw=$(awk -F'\t' -v n=$n '$1 == n { z = $2 } END { print z }' $NACHT/$tg-lauf-gruppen.tsv 2>/dev/null)
+      [[ -n $zw ]] && print -r -- "$zw"$'\t'"$(<$z)"$'\t'"$n"$'\t'"$tg" > $b.zeile
+    fi
+    print 6 > $b.rc; log "Gruppe $tg-$n: Testrunde abgerissen (Neustart) – wird wieder eingereiht${p:+ (schon gepusht: --pruefen $p)}"
+  done
+fi
 
 # --- Claude-Runde mit Wache ---
 RUNDE_NR=0 RUNDE_RC=0 RUNDE_OUT= ABGEBROCHEN=
@@ -640,7 +657,7 @@ gruppe_wieder_vorn() {   # <lauf-gnm-Basis> <Tag> <Nr> <Grund> – abgelehnte Gr
     log "Gruppe $2-$3 ($4): dreimal wieder eingereiht, jetzt Meldung an director"; return 0
   fi
   print $n > $b.versuche
-  { print -r -- $z; cat $WARTESCHLANGE 2>/dev/null } > $WARTESCHLANGE.neu && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE
+  { print -r -- $z; [[ -r $WARTESCHLANGE ]] && cat $WARTESCHLANGE; true } > $WARTESCHLANGE.neu && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE
   log "Gruppe $2-$3 ($4): wieder vorn in der Warteschlange (Versuch $n von 3)"
 }
 nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Warteschlange abgekoppelt starten

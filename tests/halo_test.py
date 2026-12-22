@@ -32770,6 +32770,112 @@ Neu
         return ok, f"{res}"
     check("Kontakte: „Search“ am Kontakt sucht im Mail-Space über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt", contact_search, results)
 
+    def contact_card():
+        # Kontaktkarte neu (Board Qy5xg, Variante A): Ring um das Bild und Schein dahinter in der Bildfarbe (ohne Foto
+        # die Farbe des Initialen-Kreises), „Recent Mail“ mit den letzten drei Mails von und an den Kontakt (neueste
+        # zuerst, ungelesen mit Punkt), „Show All“ und Klick auf eine Mail springen in den Mail-Space (die Mail ist
+        # gewählt); zwei Spalten erst ab 824 px Breite, Notizen und „Recent Mail“ über die ganze Breite
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { VCardUtils } = ChromeUtils.importESModule("resource:///modules/VCardUtils.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KarteMails")) { root.createSubfolder("KarteMails", null); await bis(() => root.containsChildNamed("KarteMails"), "Ordner KarteMails", 4000); }
+          const F = root.getChildNamed("KarteMails");
+          const addr = "rita@kontaktkarte.example.invalid";
+          const mail = (subject, id, from, to, day) => unescape(encodeURIComponent([`From: ${from}`, `To: ${to}`, `Subject: ${subject}`,
+            `Date: ${day} Nov 2026 10:00:00 +0100`, `Message-ID: <${id}@example.invalid>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Hallo.", ""].join("\r\n")));
+          if (!F.getTotalMessages(false)) {
+            const L = F.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            L.addMessage(mail("Karte eins", "kk-1", `Rita Recent <${addr}>`, "Halo Test <halo@example.invalid>", "Mon, 02"));
+            L.addMessage(mail("Karte zwei", "kk-2", "Halo Test <halo@example.invalid>", `Rita Recent <${addr}>`, "Tue, 03"));
+            L.addMessage(mail("Karte fremd", "kk-x", "Otto Fremd <otto@example.invalid>", "Halo Test <halo@example.invalid>", "Fri, 06"));
+            L.addMessage(mail("Karte drei", "kk-3", `Rita Recent <${addr}>`, "Halo Test <halo@example.invalid>", "Wed, 04"));
+            L.addMessage(mail("Karte vier", "kk-4", `Rita Recent <${addr}>`, "Halo Test <halo@example.invalid>", "Thu, 05"));
+            await bis(() => F.getTotalMessages(false) >= 5, "Testmails gespeichert", 4000); await ruhig(800);
+          }
+          // „Karte drei“ gelesen, „Karte vier“ ungelesen
+          for (const h of F.messages) h.markRead(h.messageId == "kk-3@example.invalid");
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          let card = book.childCards.find(c => c.primaryEmail == addr);
+          if (!card) card = book.addCard(VCardUtils.vCardToAbCard("BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Rita Recent\r\nN:Recent;Rita;;;\r\nEMAIL;PREF=1:" + addr + "\r\nTEL;TYPE=cell:+43 660 000 0012\r\nNOTE:Erfundener Testkontakt\r\nEND:VCARD\r\n"));
+          const out = {};
+          const openCard = async () => {
+            tm.openTab("addressBookTab", {});
+            const cw = await bis(() => tm.currentTabInfo.mode.name == "addressBookTab" && tm.currentTabInfo.browser?.contentWindow?.cardsPane?.cardsList && tm.currentTabInfo.browser.contentWindow, "Adressbuch", 8000);
+            await ruhig(1000);
+            const list = cw.cardsPane.cardsList;
+            const row = await bis(() => { const v = list.view; const i = [...Array(v?.rowCount || 0).keys()].find(k => v.getCardFromRow(k)?.primaryEmail == addr); return i === undefined ? null : { i }; }, "Kontakt in der Liste", 6000);
+            list.selectedIndex = row.i;
+            await bis(() => cw.detailsPane.currentCard?.primaryEmail == addr && cw.document.querySelectorAll("#mcRecentMail .mc-recent-row").length, "Recent Mail", 8000);
+            await ruhig(500);
+            return cw;
+          };
+          let cw = await openCard();
+          const ad = cw.document, cs = (e, p) => cw.getComputedStyle(e, p);
+          const photo = ad.getElementById("viewContactPhoto"), pane = ad.getElementById("detailsPane");
+          const ring = photo.parentElement;
+          out.ring = { cls: ring.className, w: Math.round(ring.getBoundingClientRect().width), photoW: Math.round(photo.getBoundingClientRect().width),
+            shadow: cs(ring).boxShadow.includes("26px"), rim: cs(ring, "::after").boxShadow.includes("inset") };
+          out.color = pane.style.getPropertyValue("--mc-card-color");
+          const glow = cs(ad.querySelector("#viewContact > header"), "::before");
+          out.glow = { content: glow.content, bg: glow.backgroundImage.startsWith("radial-gradient"), w: glow.width };
+          const rows = [...ad.querySelectorAll("#mcRecentMail .mc-recent-row")];
+          out.rows = rows.map(r => r.querySelector(".mc-recent-subject").textContent);
+          out.unread = rows.map(r => r.hasAttribute("mc-unread"));
+          out.date = rows[0]?.querySelector(".mc-recent-date")?.textContent;
+          out.head = [ad.querySelector("#mcRecentMail h2")?.textContent, ad.querySelector("#mcRecentMail .mc-recent-all")?.textContent];
+          // vor den Notizen
+          out.beforeNotes = ad.getElementById("mcRecentMail").nextElementSibling?.id;
+          // Spalten: schmal eine, breit zwei; Notizen und Recent Mail über die ganze Breite
+          const view = ad.getElementById("viewContact"), body = ad.getElementById("detailsBody");
+          const cols = () => cs(body).gridTemplateColumns.split(" ").filter(Boolean).length;
+          const R = e => e.getBoundingClientRect();
+          const em = ad.getElementById("emailAddresses"), ph = ad.getElementById("phoneNumbers"), notes = ad.getElementById("notes"), rm = ad.getElementById("mcRecentMail");
+          view.style.setProperty("width", "700px", "important"); await ruhig(300);
+          out.narrow = { display: cs(body).display, sameRow: Math.round(R(em).top) == Math.round(R(ph).top) };
+          view.style.setProperty("width", "1000px", "important"); await ruhig(300);
+          out.wide = { cols: cols(), sameRow: Math.round(R(em).top) == Math.round(R(ph).top), colW: Math.round(R(em).width),
+            notesFull: Math.round(R(notes).width) == Math.round(R(body).width), recentFull: Math.round(R(rm).width) == Math.round(R(body).width) };
+          view.style.removeProperty("width"); await ruhig(200);
+          // „Show All“: Mail-Space mit der Adresse im Suchfeld
+          ad.querySelector("#mcRecentMail .mc-recent-all").click();
+          await bis(() => tm.currentTabInfo?.mode?.name == "mail3PaneTab", "Mail-Space nach Show All", 6000);
+          let a3 = tm.currentAbout3Pane;
+          await bis(() => (d.querySelector("#unifiedToolbarContent global-search-bar")?.value || "") == addr, "Adresse im Suchfeld", 6000);
+          out.showAll = { mode: tm.currentTabInfo.mode.name, term: d.querySelector("#unifiedToolbarContent global-search-bar")?.value };
+          await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig", 10000); await ruhig(800);
+          // Klick auf „Karte drei“: dieselbe Suche, genau diese Mail gewählt
+          cw = await openCard();
+          const third = [...cw.document.querySelectorAll("#mcRecentMail .mc-recent-row")].find(r => r.textContent.includes("Karte drei"));
+          third.click();
+          await bis(() => tm.currentTabInfo?.mode?.name == "mail3PaneTab", "Mail-Space nach Klick", 6000);
+          a3 = tm.currentAbout3Pane;
+          // auf genau diese Mail warten: aus „Show All“ kann schon eine andere Mail gewählt sein, die Auswahl setzt
+          // das Produkt erst nach dem Start der neuen Suche (CI 49634534538 las sonst sofort die alte Auswahl)
+          const selId = () => { try { return a3.gDBView?.hdrForFirstSelectedMessage?.messageId || null; } catch { return null; } };
+          await bis(() => selId() == "kk-3@example.invalid", "Karte drei gewählt", 10000).catch(() => null);
+          out.selected = selId();
+          const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+          bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(1000);
+          bar.reset?.();
+          book.deleteCards([card]);
+          for (const t of [...tm.tabInfo]) { if (t.mode?.name == "addressBookTab") tm.closeTab(t); }
+          await ruhig(400);
+          return out;""")
+        r, wd, nr = res.get("ring") or {}, res.get("wide") or {}, res.get("narrow") or {}
+        ok = (r.get("cls") == "mc-photo-ring" and r.get("w") == 260 and r.get("photoW") == 260 and r.get("shadow") and r.get("rim")
+              and (res.get("color") or "").lower() == "#8a97c5"
+              and (res.get("glow") or {}).get("content") not in (None, "none") and (res.get("glow") or {}).get("bg")
+              and res.get("rows") == ["Rita Recent – Karte vier", "Rita Recent – Karte drei", "Me – Karte zwei"]
+              and res.get("unread") == [True, False, True]
+              and bool(res.get("date")) and res.get("head") == ["Recent Mail", "Show All"] and res.get("beforeNotes") == "notes"
+              and not nr.get("sameRow") and wd.get("cols") == 2 and wd.get("sameRow") and wd.get("colW", 0) >= 374
+              and wd.get("notesFull") and wd.get("recentFull")
+              and (res.get("showAll") or {}).get("term") == "rita@kontaktkarte.example.invalid"
+              and res.get("selected") == "kk-3@example.invalid")
+        return ok, f"{res}"
+    check("Kontakte: Kontaktkarte mit Ring und Schein in der Bildfarbe, „Recent Mail“ (drei neueste von und an den Kontakt, ungelesen mit Punkt), „Show All“ und Klick auf eine Mail springen in den Mail-Space, zwei Spalten erst ab 824 px", contact_card, results)
+
     def address_search():
         # Adressmenü im Mailkopf: „Search for <Name>“ vor „Send Message To“ sucht wie „Search“ am Kontakt
         # alle Mails von und an die Adresse über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt

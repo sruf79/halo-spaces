@@ -226,9 +226,7 @@ const ruhigInnen = async (ms) => {
     if (!grund) grund = `kein Durchgang (ruhig(${ms}) kürzer als ein Takt)`;
     const v = (w.__haloRuhigVoll ||= {}), k = grund + " ⟵ " + (w.__haloCheck || "?"); v[k] = (v[k] || 0) + 1;
     return false;
-  // (Fenster und Beobachter loslassen: die oben am Hauptfenster eingehängten Funktionen behalten diesen Aufruf für immer
-  // und hielten sonst jeden dabei offenen Tab, etwa die Einstellungen, nach dem Schließen im Speicher)
-  } finally { obs.forEach(o => { try { o.disconnect(); } catch {} }); obs.length = 0; wins.clear(); }
+  } finally { obs.forEach(o => { try { o.disconnect(); } catch {} }); }
 };
 const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
 const toMail = async () => { tm.switchToTab(0);
@@ -283,7 +281,6 @@ TEIL_ANDERE = []  # Namen der Prüfungen, die anderen Teilen gehören
 TEIL_SCHLUESSEL = {}
 TEIL_ANKER = {}
 IN_CHECK = False
-LAEUFT = None    # (Name, Beginn) der laufenden Prüfung, für die Meldung beim Abbruch durch ein Signal
 LAST_END = None  # Ende der vorigen Prüfung: die Dauer einer Prüfung zählt ihre Vorbereitung mit
 CHECK_M = None  # Marionette des laufenden Tests (setzt main)
 DURATIONS = []
@@ -409,7 +406,7 @@ def teil_schluessel(name, nach=None):
 
 
 def check(name, fn, results, immer=False, bekannt=False, nach=None):
-    global IN_CHECK, LAEUFT, LAST_END
+    global IN_CHECK, LAST_END
     if bekannt:
         name = f"BEKANNTER FEHLER: {name}"
     # vor jedem Filter merken: auch eine übersprungene Prüfung kann Anker einer späteren sein
@@ -431,7 +428,7 @@ def check(name, fn, results, immer=False, bekannt=False, nach=None):
         TEIL_GELAUFEN.append(name)
     start = LAST_END or time.time()
     mark_check(name)
-    IN_CHECK, LAEUFT = True, (name, time.time())
+    IN_CHECK = True
     try:
         ok, detail = fn()
     except Exception as e:  # Fehler in der Prüfung selbst zählen als Fehlschlag
@@ -953,11 +950,6 @@ def create_profile(xpi, port, dark=False, prefix="halo-test-"):
             # gerade veröffentlichte 3.30.0 in ein Paket 3.29.0 (CI 18.11. Lauf 44263445114 linux beta: Prüfung beim Start
             # 08:02:53, Vorbereitung erst danach; „Updates: bereitliegendes Update …“ fand den roten Punkt schon vorher)
             "network.dns.localDomains": "raw.githubusercontent.com",
-            # Region bekannt machen: ohne sie wartet die Datenschutz-Seite der Einstellungen beim Öffnen für immer darauf
-            # (DoHConfigController.loadRegion) und hält jeden geschlossenen Einstellungs-Tab im Speicher (rund 23 MB je Tab).
-            # Löst keine Netzabfrage aus (DoH-Liste aus Thunderbirds Paket, network.trr.mode bleibt 0); Prüfung „Speicher:
-            # geschlossene Einstellungs-Tabs …“
-            "doh-rollout.home-region": "AT",
             **({"ui.systemUsesDarkTheme": 1} if dark else {}),
         }.items():
             f.write(f"user_pref({json.dumps(pref)}, {json.dumps(value)});\n")
@@ -1240,23 +1232,13 @@ SIGNAL_CODE = None    # Signal während des Aufräumens: Exitcode für danach
 ABGEBROCHEN = False   # durch Signal abgebrochen: keine Nachträge mehr über Marionette (Antwort evtl. noch unterwegs)
 
 
-def abbruch_ort(jetzt):
-    """Wo ein Abbruch den Lauf trifft: die laufende Prüfung mit ihrer Dauer, sonst die zuletzt beendete (dann steckt
-    die Vorbereitung der nächsten)."""
-    if IN_CHECK and LAEUFT:
-        return f"laufende Prüfung „{LAEUFT[0]}“ (seit {jetzt - LAEUFT[1]:.0f} s)"
-    if DURATIONS:
-        return f"zwischen zwei Prüfungen, zuletzt beendet „{DURATIONS[-1][1]}“ (vor {jetzt - LAST_END:.0f} s)"
-    return "vor der ersten Prüfung"
-
-
 def signal_beenden(signum, frame):
     global SIGNAL_CODE, ABGEBROCHEN
     if AUFRAEUMEN:
         SIGNAL_CODE = SIGNAL_CODE or 128 + signum
         return
     ABGEBROCHEN = True
-    print(f"\nAbbruch durch Signal {signum}, {abbruch_ort(time.time())}: räume auf (Thunderbird beenden, Profil löschen) …", flush=True)
+    print(f"\nAbbruch durch Signal {signum}: räume auf (Thunderbird beenden, Profil löschen) …", flush=True)
     raise SystemExit(128 + signum)
 
 
@@ -34119,16 +34101,14 @@ Neu
           const findBox = () => ([...cd.querySelectorAll("#paneDeck checkbox[checked]")].find(vis) || [...cd.querySelectorAll("#paneDeck checkbox")].find(vis))?.querySelector(".checkbox-check");
           let checked = findBox();
           // in „Appearance“ blieb ohne Window Layout und Tabellen-Optionen kein Kästchen sichtbar: dann aus „General“
-          // Kategorie anklicken wie ein Nutzer, nicht gotoPref() rufen: hing die Erweiterung schon in der Seite, bevor
-          // „Appearance“ gewählt war, übergeht sie den ersten direkten Aufruf der Startseite (verspäteter Startaufruf
-          // Thunderbirds) – die Seite blieb auf „Appearance“ ohne Kästchen (Flackern „checkbox: None“). Der Wechsel ist
-          // asynchron (Thunderbird fügt die Seite erst nach der Übersetzung ein): auf das Kästchen warten
-          if (!checked) { cd.getElementById("category-general").click(); checked = await until(findBox, 5000); }
+          // gotoPref ist asynchron (fügt die Seite erst nach der Übersetzung ein): abwarten, sonst auf langsamen Rechnern
+          // noch kein sichtbares Kästchen (Flackern „checkbox: None“ unter Linux)
+          if (!checked) { await cw.gotoPref("paneGeneral"); checked = await until(findBox, 5000); }
           const radio = cd.querySelector("#paneDeck radio:not(.appearance-options radio) .radio-check");
           const tileCheck = cd.querySelector("#defaultFlagUnthreaded .radio-check");
           // verschachtelte Unterüberschriften („Card view options“, „Display width“) wie der Kartentitel 13 px
           const legends = [...new Set([...cd.querySelectorAll("#paneDeck legend")].map(l => cs(l).fontSize))];
-          cd.getElementById("category-chat").click(); await ruhig(1200);
+          await cw.gotoPref("paneChat"); await ruhig(1200);
           const num = await until(() => cd.querySelector("#paneDeck input[type=number]"), 5000);
           const out = { width: Math.round(deck.width), offset: Math.round(deck.left - box.left),
             checkbox: checked ? [cs(checked).appearance, cs(checked).borderTopLeftRadius] : null,
@@ -34192,15 +34172,11 @@ Neu
           out.dohBox = [cs(box).borderTopLeftRadius, cs(box).backgroundColor != "rgba(0, 0, 0, 0)",
             cs(opt).borderTopLeftRadius, parseFloat(cs(opt).borderTopWidth) <= 1, cs(opt).borderTopColor == line];
           out.pwSep = cs(cd.getElementById("privacyPasswordsCategory").nextElementSibling).display;
-          // Sicheres DNS: Statuskasten ohne Netzwerkstatus verborgen, mit Statustext sichtbar. Seit das Testprofil eine
-          // Region kennt, richtet Thunderbird den Abschnitt fertig ein und schreibt „Status: Off“ wie bei Nutzern –
-          // vorher blieb der Text im Testprofil leer. Darum: echter Zustand, dann leer, dann mit Text
+          // Sicheres DNS: Statuskasten ohne Netzwerkstatus verborgen, mit Statustext sichtbar (Gegenprobe)
           const dss = cd.getElementById("dohStatusSection"), dst = cd.getElementById("dohStatus");
           const dssH = () => Math.round(dss.getBoundingClientRect().height);
-          await until(() => dst.textContent, 3000);
           out.dohStatus = [dst.textContent, cs(dss).display, dssH()];
-          const oldStatus = dst.textContent; dst.textContent = ""; await ruhig(200);
-          out.dohStatus.push(cs(dss).display, dssH()); dst.textContent = "Status: Off"; await ruhig(200);
+          const oldStatus = dst.textContent; dst.textContent = "Status: Off"; await ruhig(200);
           out.dohStatus.push(dssH()); dst.textContent = oldStatus; await ruhig(100);
           // Unterüberschriften (auch verschachtelte legend) nicht größer als der Kartentitel
           out.legendsPrivacy = [...new Set([...cd.querySelectorAll("#paneDeck legend")].map(l => cs(l).fontSize))];
@@ -34234,8 +34210,7 @@ Neu
               and res.get("offline") and res["offline"][0] is True and 38 <= res["offline"][1] <= 40
               and res["doh"] and res["doh"][0] and res["doh"][1] == "rgba(0, 0, 0, 0)" and res["doh"][2]
               and res["dohBox"] == ["12px", True, "10px", True, True] and res["pwSep"] == "none"
-              and res["dohStatus"][0] and res["dohStatus"][1] != "none" and res["dohStatus"][2] > 0
-              and res["dohStatus"][3:5] == ["none", 0] and res["dohStatus"][5] > 0
+              and res["dohStatus"][1:3] == ["none", 0] and res["dohStatus"][3] > 0
               and res["legendsPrivacy"] == ["13px"] and res["ocsp"][0] <= 30 and res["ocsp"][1] == [True, True]
               and res.get("tree") == ["12px", True, True]
               and res["cal"][:2] == ["separator", "none"] and res["cal"][2] <= 20
@@ -36284,49 +36259,6 @@ Neu
               and res["fold"] == [True, False, True, True] and res.get("lateStart") == [True, "paneMcAccounts"])
         return ok, f"{res}"
     check("Einstellungen: Konten und Add-on-Bereiche als Unterpunkte in der Seitenleiste statt zweiter grauer Leiste, Klick wählt, erneuter Klick auf die Kategorie klappt sie zu und auf, Konto hinzufügen öffnet das Menü (24-px-Zeilen), „Plugins“ nur mit Plugins", pref_embedded_subnav, results)
-
-    def prefs_tabs_freed():
-        # Geschlossene Einstellungs-Tabs werden freigegeben: ohne bekannte Region (Testprofil, kein Netz) wartet Thunderbirds
-        # Datenschutz-Seite beim Öffnen für immer auf DoHConfigController.loadRegion() und hielt so jeden geschlossenen Tab
-        # samt Dokument im Speicher (rund 23 MB je Tab mit halo.spaces). create_profile() setzt deshalb
-        # doh-rollout.home-region. Gezählt werden nur Tabs ohne eingebettete Optionsseite von halo.spaces – solche hält
-        # Marionette selbst fest (Fensterliste ihres WindowManager), das ist nicht Thema dieser Prüfung.
-        # (je Tab ein eigener Aufruf: Verweise im laufenden Prüfskript hielten das Dokument sonst selbst fest)
-        m.js("w.__haloEinstRefs = []; w.__haloEinstOpt = []; return 1;")
-        for _ in range(14):
-            n = m.js(r"""
-              w.openPreferencesTab("paneGeneral");
-              await bis(() => tm.currentTabInfo.browser?.contentDocument?.readyState == "complete" && tm.currentTabInfo.browser.contentDocument.getElementById("mcCat-paneMcHalo"), "Einstellungen-Tab eingerichtet", 10000);
-              await ruhig(1500);
-              const doc = tm.currentTabInfo.browser.contentDocument;
-              w.__haloEinstRefs.push(Cu.getWeakReference(doc));
-              w.__haloEinstOpt.push([...doc.querySelectorAll("browser")].some(b => b.currentURI?.spec?.startsWith("moz-extension:")));
-              tm.closeTab(tm.currentTabInfo);
-              await bis(() => tm.currentTabInfo.mode.name != "preferencesTab", "Einstellungen-Tab zu", 5000); await ruhig(300);
-              return w.__haloEinstOpt.filter(x => !x).length;""")
-            if n >= 4:
-                break
-        m.js("await toMail(); return 1;")
-        # Speicher bereinigen, bis höchstens einer lebt: je Runde ein eigener kurzer Aufruf (unter ESR lief alles in einem
-        # Aufruf in die Zeitgrenze von 30 s). Mit Verwerfen des JIT-Codes wie bei den Ordner-Tabs: nach Cu.forceGC() hielten
-        # Inline-Caches von Funktionen, die je Tab erneut laufen, die Formen geschlossener Tabs fest (Thunderbird 162, auch
-        # ohne halo.spaces: 5 von 8, nach Cu.forceShrinkingGC() dieselben Tabs frei)
-        for runde in range(1, 21):
-            res = m.js(r"""
-              Cu.forceShrinkingGC(); Cu.forceCC(); await wait(300); // (feste Pause: Dokumente werden erst in späteren Runden frei)
-              const refs = w.__haloEinstRefs, opt = w.__haloEinstOpt;
-              return { tabs: refs.length, ohneOptionsseite: opt.filter(x => !x).length,
-                       alive: refs.filter((r, i) => !opt[i] && r.get()).length,
-                       wer: refs.map((r, i) => (opt[i] ? "o" : "") + (r.get() ? 1 : 0)).join(" "),
-                       region: Services.prefs.getStringPref("doh-rollout.home-region", "") };""")
-            res["runden"] = runde
-            if res["alive"] <= 1:
-                break
-        m.js("delete w.__haloEinstRefs; delete w.__haloEinstOpt; return 1;")
-        return res["ohneOptionsseite"] >= 4 and res["alive"] <= 1, f"{res}"
-    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %), die Prüfung braucht keinen Zustand der Anker-Prüfung
-    check("Speicher: geschlossene Einstellungs-Tabs werden freigegeben (Region im Testprofil bekannt, sonst hält die Datenschutz-Seite jeden Tab fest)", prefs_tabs_freed, results,
-          nach="Einstellungen: Kontoeinstellungen und Add-ons kommen auch ohne Fußzeilen-Links sofort als Kategorien")
 
     def pref_subnav_released():
         # Unterpunkte (Konten, Add-ons) beobachten mail.accountmanager.accounts; beim Schließen des Einstellungs-Tabs

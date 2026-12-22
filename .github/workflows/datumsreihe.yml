@@ -6,11 +6,6 @@
 # danach wieder echte Zeit (vor dem Hochladen). Sie läuft ab der Grenzzeit normal weiter. libfaketime geht nicht:
 # Thunderbird hängt damit schon beim Laden der Bibliotheken (strace, Probeläufe 47381075053 bis 47384083906), die
 # Systemuhr dagegen wirkt (Thunderbird zeigt „Tue Feb 29 2028“, Probelauf 47384083906).
-# Die verstellte Uhr trifft auch den Runner von GitHub selbst: Liegt der Grenztag Monate voraus, reißt seine Verbindung zu
-# GitHub nach einiger Zeit ab (vermutlich, weil deren Zertifikate, rund 90 Tage gültig, dann als abgelaufen gelten). Lauf
-# 50763769033: vier Jobs mitten in laufenden Prüfungen nach rund 15 Min. „The operation was canceled“, fünf nach 60 Min.
-# ohne Protokoll; Silvester und der 10.1. liefen immer durch, ebenso alle Grenztage in Läufen bis 8 Min. Deshalb vier Teile
-# je Grenztag (je höchstens rund 7 statt 18 Min.) und eine eigene Zeitgrenze von 12 Min., danach sofort wieder echte Zeit.
 # Zeitzone Europe/Vienna wie beim Maintainer. Rot wie rote CI: Ursache belegen, beheben, nie die Prüfung abschwächen.
 name: Datumsreihe
 
@@ -27,14 +22,13 @@ permissions:
 
 jobs:
   datum:
-    name: datum (${{ matrix.grenze.tag }}, ${{ matrix.teil }}/4)
+    name: datum (${{ matrix.tag }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        teil: [1, 2, 3, 4]
-        grenze:
+        include:
           - { tag: monatsletzter, zeit: "2027-04-30 14:00:00" }
           - { tag: monatserster, zeit: "2027-05-01 09:00:00" }
           - { tag: silvester, zeit: "2026-12-31 20:00:00" }
@@ -58,30 +52,29 @@ jobs:
           mkdir tb && tar -xf tb.tar -C tb
           tb/thunderbird/thunderbird --version
 
-      - name: Uhr verstellen (${{ matrix.grenze.zeit }})
+      - name: Uhr verstellen (${{ matrix.zeit }})
         run: |
           echo "echte Zeit: $(date)"
           sudo timedatectl set-ntp false
           sudo systemctl stop systemd-timesyncd 2>/dev/null || true
-          sudo date -s "${{ matrix.grenze.zeit }}"
+          sudo date -s "${{ matrix.zeit }}"
 
       - name: Uhr in Thunderbird
         run: timeout -k 30 5m xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --port 2846 --ohne-vergleich --eval 'return new Date().toString()'
 
       - name: Test
-        timeout-minutes: 15
+        timeout-minutes: 45
         env:
           ONLY: ${{ inputs.only }}
-        # Eigene Zeitgrenze (coreutils timeout, 12 Min.), weil timeout-minutes mit verstellter Systemuhr nicht verlässlich
-        # greift (Probelauf 47384835726) und die Uhr zurück sein muss, bevor die Verbindung des Runners abreißt (oben).
-        # timeout steht direkt vor python3: halo_test.py nennt beim Abbruch die laufende Prüfung und räumt auf
+        # Eigene Zeitgrenze (coreutils timeout, 40 Min.): mit verstellter Systemuhr griffen timeout-minutes nicht, zwei
+        # Jobs hingen über 2 h (Probelauf 47384835726); bei Überschreitung eine Zeile „HÄNGT“
         run: |
           mkdir -p shots
           set +e
-          xvfb-run -a -s "-screen 0 1920x1200x24" timeout -k 60 12m python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --ohne-vergleich --teil "${{ matrix.teil }}/4" --shots shots --tb-log shots/thunderbird.log --only "${ONLY:-$AUSWAHL}"
+          timeout -k 30 40m xvfb-run -a -s "-screen 0 1920x1200x24" python3 -u tests/halo_test.py --tb tb/thunderbird/thunderbird --ohne-vergleich --shots shots --tb-log shots/thunderbird.log --only "${ONLY:-$AUSWAHL}"
           rc=$?
           if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then
-            echo "HÄNGT  Datumsreihe ${{ matrix.grenze.tag }} (${{ matrix.grenze.zeit }}), Teil ${{ matrix.teil }}/4: Test nach 12 Min. abgebrochen, laufende Prüfung in der Zeile Abbruch durch Signal"
+            echo "HÄNGT  Datumsreihe ${{ matrix.tag }} (${{ matrix.zeit }}): Test nach 40 Min. abgebrochen"
             pkill -f 'thunderbird' || true
           fi
           exit $rc
@@ -98,23 +91,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: datum-${{ matrix.grenze.tag }}-${{ matrix.teil }}
+          name: datum-${{ matrix.tag }}
           path: shots/
           if-no-files-found: ignore
-
-  # Alle vier Teile eines Grenztags zusammen = alle ausgewählten Prüfungen, jede genau einmal (wie Job teile in test.yml)
-  teile:
-    needs: datum
-    if: ${{ !cancelled() && needs.datum.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: datum-*
-          path: teile
-
-      - name: Jede Prüfung genau einmal
-        run: python3 tests/halo_test.py --teile-pruefen teile

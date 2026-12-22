@@ -602,6 +602,11 @@ nach_bau() {   # <Nr> <Zweig> <Ordner> <Ergebnisdatei> <Kartendatei> <Name> [vor
     if [[ -n $7 && -s $WARTESCHLANGE ]]; then { print -r -- $z; cat $WARTESCHLANGE } > $WARTESCHLANGE.neu && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE
     else print -r -- $z >> $WARTESCHLANGE; fi
     log "$name fertig gebaut ($(zeilen $kd) Karten), wartet auf main"
+  elif [[ -n $ABGEBROCHEN || ! -s $erg ]] && z=$(git -C $REPO rev-list --count origin/main..$zw 2>/dev/null) && (( z > 0 )); then
+    # Runde abgebrochen bzw. ohne Ergebnisdatei, aber mit eigenen Commits: Zweig nicht löschen, director melden (Fable A7/F13)
+    print -r -- "$nr"$'\t'"$zw"$'\t'"$PHASE"$'\t'"liegt"$'\t'"$name" >> $GRUPPEN
+    HALO_NEON_SITZUNG=director an_neon "INFO [lauf] $name: Bau-Runde ohne Ergebnis${ABGEBROCHEN:+ (von der Wache beendet)}, Zweig $zw mit $z Commit(s) bleibt im Klon $REPO stehen (nicht gelöscht, nicht nach main); die Einträge gingen ohne Fehlversuch zurück." lauf >/dev/null 2>&1
+    log "$name: Runde ohne Ergebnis, Zweig $zw mit $z Commit(s) bleibt stehen (director gemeldet)"
   else
     print -r -- "$nr"$'\t'"$zw"$'\t'"$PHASE"$'\t'"leer"$'\t'"$name" >> $GRUPPEN
     git -C $REPO branch -q -D $zw 2>/dev/null

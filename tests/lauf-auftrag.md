@@ -84,7 +84,9 @@ Klons) und den Gruppenzweig pruef/gruppe-<datum>-<n>, abgezweigt von origin/main
    vollständiger Testlauf, keine CI starten, keine VM: die Testrunde nach main macht das Skript.
 5. Commit: je Eintrag genau ein Commit auf dem Gruppenzweig, linear (kein Merge-Commit; Ergebnisse der Unteragenten
    mit git cherry-pick in der Reihenfolge der Gruppe übernehmen), nur eigene Hunks, Stil nach AGENTS.md
-   „Commit-Nachrichten“. Danach tests/board.sh notiz <id> „committet, wartet auf Push/CI (<Hash>)“ mit dem Hash auf
+   „Commit-Nachrichten“. Ergebniszeile „erledigt <id> <Hash>“ sofort nach jedem Commit an die Ergebnisdatei anhängen,
+   nicht erst am Ende (beendet die Wache die Runde, zählt nur, was dort steht); nimmst du den Commit wieder vom Zweig
+   (Schritt 6), die Zeile durch „zurück …“ ersetzen. Danach tests/board.sh notiz <id> „committet, wartet auf Push/CI (<Hash>)“ mit dem Hash auf
    dem Gruppenzweig (das Skript findet die Karte darüber); der Eintrag bleibt In Progress. Den Status „Wartet auf
    Prüfung“ und Done setzen Skript und Release, nicht du. Eintrag mit Titelanfang „Ablauf:“ (K2i2w, Maintainer
    15.12.2026): zusätzlich einen Eintrag ans JSON-Array ~/halo-aufgaben/ablauf-aenderungen.json anhängen (datum, commit, problem,

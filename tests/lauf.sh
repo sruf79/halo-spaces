@@ -141,6 +141,7 @@ markieren() { print -r -- "$2" > $(marke $1); log "Pflicht $1: $2" }
 warten_bis() {   # <Epoch> <Grund> – ohne Claude; simulierte Uhr springt
   local bis=$1
   (( bis > $(jetzt) )) || return 0
+  GEWARTET=1   # Merker für die Mindestdauer am Schleifenkopf
   puls warten $bis - "$2"
   log "Wartezeit ohne Claude bis $(hm $bis) ($2)"
   if [[ -n $SIM ]]; then SIM=$bis; return 0; fi
@@ -757,12 +758,12 @@ board_durchgang_tag() {
 ITER=0 RUNDE_T0=
 while true; do
   (( ++ITER > 1 )) && [[ -n $EINMAL ]] && break
-  # Mindestdauer: war die vorige Runde kürzer als eine Minute (schnelles Scheitern von Ursachensuche, Abnahme, Arbeitskopie),
-  # bis zum nächsten Takt warten statt im Sekundentakt zu kreisen (Fable-Prüfung 22.12.2026 A9)
-  [[ -n $RUNDE_T0 ]] && (( $(jetzt) - RUNDE_T0 < 60 )) && warten_bis $(viertelstunde) "vorige Runde kürzer als eine Minute"
-  RUNDE_T0=$(jetzt)
   dateien_setzen
   [[ -n $SIM_ENDE ]] && (( $(jetzt) >= SIM_ENDE )) && { log "Probe beendet (--bis)"; break }
+  # Mindestdauer: war die vorige Runde kürzer als eine Minute und hat sie nicht selbst gewartet (schnelles Scheitern von
+  # Ursachensuche, Abnahme, Arbeitskopie), bis zum nächsten Takt warten statt im Sekundentakt zu kreisen (Fable A9)
+  [[ -n $RUNDE_T0 && -z $GEWARTET ]] && (( $(jetzt) - RUNDE_T0 < 60 )) && { warten_bis $(viertelstunde) "vorige Runde kürzer als eine Minute"; dateien_setzen }
+  RUNDE_T0=$(jetzt) GEWARTET=
   # Ruhe: Tagesbericht, dann enden (scharf) bzw. bis START warten (Trockenlauf)
   if [[ $PHASE == ruhe ]]; then
     if (( $(jetzt) >= $(uhr $K[RUHE_AB]) )) && ! erledigt tagesbericht; then

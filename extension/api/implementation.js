@@ -15992,7 +15992,10 @@ class CardEnhancer {
           // Zeile vererbt sich an alle Knöpfe der Symbolleiste, die dann in
           // jedem Bild neu gestaltet wurden (rund 150 Elemente je Bild, auf
           // langsamen Rechnern reichte die Zeit eines Bildes nicht mehr)
-          setVar(top, "--mc-tp-w", `${Math.round(animWidth)}px`);
+          // (Fläche mit derselben ungerundeten Breite wie die Pane in
+          // kalenderfenster.js: gerundet stand ihre Linie, sobald ein Bild auf
+          // einen halben Bildpunkt fiel, 1 px links neben der Kante der Pane)
+          setVar(top, "--mc-tp-w", `${animWidth}px`);
           setVar(btn, "--mc-tp-w", `${Math.round(animWidth)}px`);
           // „+“ gleitet mit (data-mc-tp-slide), braucht die Breite im Bild ebenso
           setVar(plus, "--mc-tp-w", `${Math.round(animWidth)}px`);

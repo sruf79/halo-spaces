@@ -16222,7 +16222,10 @@ def calendar_checks(m, results):
         # verschwand beim Ausblenden gleich zu Beginn). Die Animation wird bei rund 30 und 65 % angehalten (Bilder der
         # Seite zurückgehalten, dann weiter), gemessen werden in Mail-Höhe und in der Toolbar-Zeile: Linie an der Kante
         # (Unterschied zur Fläche daneben) und Schatten (Summe der Abdunklung über 16 px links davon) im Vergleich zur
-        # ruhenden, ganz eingeblendeten Pane
+        # ruhenden, ganz eingeblendeten Pane. An jeder Marke dazu mit einer Breite auf einen halben Bildpunkt genau
+        # (x,5 px, „halb“; über die Zeit, die die Bewegung je Bild bekommt): dort rundeten Pane und Fläche der
+        # Toolbar-Zeile verschieden, die Linie der Zeile stand 1 px neben der Pane (Linux-CI: nur wenn ein Bild zufällig
+        # auf den halben Punkt fiel)
         res = m.js(MESSAGE_JS + r"""
           const tpWas = !!w.TodayPane?.isVisible, panel = d.getElementById("today-pane-panel");
           a3.threadTree.selectedIndex = -1;
@@ -16246,12 +16249,23 @@ def calendar_checks(m, results):
           const toggle = async (on, full) => {
             if (!!w.TodayPane?.isVisible == on) return null;
             const marks = on ? [0.3, 0.65] : [0.65, 0.3], seen = [];
-            let held = [], hold = false;
+            let held = [], hold = false, zeit = 0;
+            const breite = () => parseFloat(panel.style.width);
+            // angehaltene Bewegung in kleinen Zeitschritten weiter, bis die Breite x,5 px (bis 1/120 px darüber) ist
+            const halb = () => {
+              const rest = v => { const f = v - Math.floor(v) - 0.504; return on ? (f > 0.004 ? 1 - f : -f) : (f < -0.004 ? 1 + f : f); };
+              let tempo = 1;
+              for (let i = 0; i < 80 && Math.abs(breite() - Math.floor(breite()) - 0.504) > 0.0035; i++) {
+                const v0 = breite(), dt = Math.max(0.0005, rest(v0) / tempo), fns = held; held = [];
+                zeit += dt; fns.forEach(fn => fn(zeit));
+                tempo = Math.max(0.05, Math.abs(breite() - v0) / dt);
+              }
+            };
             w.requestAnimationFrame = fn => {
               if (hold) { held.push(fn); return 0; }
               const wpx = panel.__mcAnimating ? panel.getBoundingClientRect().width : null;
               if (wpx != null && marks.length && (on ? wpx >= marks[0] * full : wpx <= marks[0] * full)) { marks.shift(); hold = true; held.push(fn); return 0; }
-              return raf.call(w, fn);
+              return raf.call(w, t => { zeit = t; fn(t); });
             };
             try {
               d.getElementById("mcTodayToggle").click();
@@ -16260,6 +16274,9 @@ def calendar_checks(m, results):
                 if (hold) {
                   await new Promise(r => setTimeout(r, 150)); // (Bild der angehaltenen Lage zeichnen lassen)
                   seen.push({ anteil: Math.round(panel.getBoundingClientRect().width / full * 100) / 100, ...(await edge()) });
+                  halb();
+                  await new Promise(r => setTimeout(r, 150)); // (ebenso)
+                  seen.push({ halb: Math.round(breite() * 1000) / 1000, ...(await edge()) });
                   hold = false; const fns = held; held = []; fns.forEach(fn => raf.call(w, fn));
                 }
                 await new Promise(r => setTimeout(r, 4)); // (Abfrage, ob die nächste Marke erreicht ist)
@@ -16286,7 +16303,8 @@ def calendar_checks(m, results):
         def gut(s):
             return all(s.get(k) and s[k]["linie"] >= 0.6 * r0[k]["linie"] and s[k]["schatten"] >= 0.6 * r0[k]["schatten"] for k in ("mail", "leiste"))
         ok = (all(r0.get(k) and r0[k]["linie"] >= 2 and r0[k]["schatten"] >= 10 for k in ("mail", "leiste"))
-              and all(len(res.get(x) or []) == 2 and all(gut(s) for s in res[x]) for x in ("ein", "aus")))
+              and all(len(res.get(x) or []) == 4 and all(gut(s) for s in res[x])
+                      and all(0.5 <= s["halb"] % 1 < 0.5084 for s in res[x] if "halb" in s) for x in ("ein", "aus")))
         return ok, f"{res}"
     check("Today-Pane: Trennstrich und Schatten an der Kante gleiten beim Ein-/Ausblenden mit (auch in der Toolbar-Zeile), statt erst am Ende aufzutauchen", today_edge_while_sliding, results)
 

@@ -70,6 +70,8 @@ ICONS = {
     "sent": (24, '<path d="M20.6 3.4 3.4 10.4l7.2 2.9 2.9 7.2z"/><path d="m20.6 3.4-10 9.9"/>'),
     "outbox": (24, '<path d="M3.5 13.4v4.5a1.6 1.6 0 0 0 1.6 1.6h13.8a1.6 1.6 0 0 0 1.6-1.6v-4.5H16l-1.1 2.1H9.1L8 13.4z"/>'
                    '<path d="M12 3.6v8.2"/><path d="M8.7 6.9 12 3.6l3.3 3.3"/>'),
+    # Zeile „Send Later“ in den Favoriten und Uhr vor der Sendezeit (wie extension/icons/clock.svg)
+    "clock": (24, '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
     "folder": (24, '<path d="M3 7.8A2.3 2.3 0 0 1 5.3 5.5h3.9l2.1 2.1h7.4A2.3 2.3 0 0 1 21 9.9v7.8a2.3 2.3 0 0 1-2.3 2.3H5.3A2.3 2.3 0 0 1 3 17.7z"/><path d="M3 10.3h18"/>'),
     "server": (24, '<path d="M3.5 13.4 6 6.6A1.6 1.6 0 0 1 7.5 5.5h9a1.6 1.6 0 0 1 1.5 1.1l2.5 6.8v4.5a1.6 1.6 0 0 1-1.6 1.6H5.1a1.6 1.6 0 0 1-1.6-1.6z"/><path d="M3.6 13.4h16.8"/>'),
     "rss": (24, '<path d="M5.5 11a7.5 7.5 0 0 1 7.5 7.5M5.5 5.5a13 13 0 0 1 13 13"/><circle cx="6.5" cy="17.5" r="1.4" fill="#000" stroke="none"/>'),

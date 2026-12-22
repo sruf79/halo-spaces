@@ -154,8 +154,10 @@ Pull Requests (TLMzA; Maintainer 13.11. „Ja direktor schlägt PRs vor welche g
 - Im Berichtsabschnitt (nur Nachtrunde) ein Unterabschnitt „Pull Requests zum Schließen vorgeschlagen“: offene PRs,
   die nach dem Stand von main schließbar scheinen, je mit Grund und der Zeile, die der Maintainer in
   tests/pr-freigaben.txt eintragen müsste (sein Zitat als „…“ offen); keine: „keine“.
-- Selbst in tests/pr-freigaben.txt eintragen nur, wenn alle drei Bedingungen belegt sind: (1) Inhalt nachweislich in
-  main (Hashes), ohne nicht übernommenen Fremdcode; (2) Hashes in einem veröffentlichten Release (git tag --contains)
+- Selbst in tests/pr-freigaben.txt eintragen nur, wenn alle drei Bedingungen belegt sind: (1) unser eigener Code löst
+  das Problem oder den Wunsch aus dem PR nachweislich ganz und ist geprüft (Hashes); fehlt ein Teil, bleibt der PR offen, bis
+  auch der Rest veröffentlicht ist (Maintainer 22.12.2026, ersetzt „Inhalt in main“; Ablehnen und Übernehmen von fremdem Code
+  bleibt beim Maintainer); (2) Hashes in einem veröffentlichten Release (git tag --contains)
   oder im Release dieser Nacht; (3) publish.sh schließt mit „Fixed in x.y.z“. Format dort, eigener Commit „Ablauf: …“.
 - Nie selbst einen PR schließen oder mergen (kein gh pr close/merge); geschlossen wird nur durch publish.sh.
 

@@ -414,9 +414,12 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
       Ausnahme (Dauerfreigabe des Maintainers vom 14.11.2026, Wortlaut in
       ENTSCHEIDUNGEN.md: „ja bitte“): Einen PR trägst du selbst in
       tests/pr-freigaben.txt ein, aber NUR wenn alle drei Bedingungen belegt
-      sind: (1) der Inhalt ist nachweislich in main (git cherry bzw.
-      Patch-Vergleich oder gleichwertige eigene Commits; Hashes nennen), ohne
-      Fremdcode aus dem PR, der nicht übernommen wurde; (2) die Hashes liegen
+      sind: (1) unser eigener Code löst das Problem oder den Wunsch aus dem PR
+      nachweislich ganz und ist geprüft (git cherry bzw. Patch-Vergleich oder
+      gleichwertige eigene Commits; Hashes nennen); fehlt ein Teil, bleibt der
+      PR offen, bis auch der Rest veröffentlicht ist (Maintainer 22.12.2026,
+      ersetzt „Inhalt in main“; Ablehnen und Übernehmen von fremdem Code bleibt
+      beim Maintainer); (2) die Hashes liegen
       in einem veröffentlichten Release (git tag --contains <Hash>) oder kommen
       mit dem Release dieser Nacht; (3) publish.sh schließt dann mit
       „Fixed in x.y.z“. Zeile (Format dort): „<PR> | director | <Datum> |

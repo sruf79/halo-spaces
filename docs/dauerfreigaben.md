@@ -28,8 +28,7 @@ Kontingent-Schwellen innerhalb von `~/.config/halo-spaces/tagesroutine.conf`.
 
 **PRs zum Schließen eintragen** (Maintainer 14.11.2026, „ja bitte“, Wortlaut in `ENTSCHEIDUNGEN.md`): Der
 Director trägt einen PR selbst in `tests/pr-freigaben.txt` ein (Issue-Feld `director`, „Nachweis: <Hashes>,
-Release <x.y.z>“), nur wenn (1) der Inhalt nachweislich in `main` ist (Commit-Vergleich, kein nicht
-übernommener Fremdcode), (2) der Fix in einem Release steht bzw. mit dem laufenden kommt und (3) `publish.sh`
+Release <x.y.z>“), nur wenn (1) unser eigener Code das Problem oder den Wunsch aus dem PR nachweislich ganz löst und geprüft ist (Commit-Vergleich; fehlt ein Teil, bleibt der PR offen, bis auch der Rest veröffentlicht ist; Maintainer 22.12.2026, ersetzt „Inhalt in `main`“ vom 14.11.2026; Ablehnen und Übernehmen von fremdem Code bleibt beim Maintainer), (2) der Fix in einem Release steht bzw. mit dem laufenden kommt und (3) `publish.sh`
 dem Autor mit „Fixed in x.y.z“ dankt; geschlossen wird nur durch `publish.sh`, nie per `gh` und nie gemergt.
 Bericht: „PRs zum Schließen eingetragen: #n (Nachweis …)“. Abgelehnt, unklar oder Inhalt nicht in `main`:
 bleibt beim Maintainer (Vorschlag im Bericht).

@@ -166,7 +166,7 @@ Forks, Nachsehen und die feste Routine: `docs/github-komm.md` (vor jeder Bearbei
   Nutzer antworten (GitHub-Routine, Liste aus `tests/issue-abgleich.sh`), das Issue erst beim
   Release mit „Fixed in x.y.z“ schließen (`publish.sh`).
 - Pull Requests mergen, schließen oder Teile übernehmen nur mit Freigabe des Maintainers (Ausnahme:
-  Director-Einträge in `tests/pr-freigaben.txt` nach der Dauerfreigabe vom 14.11.2026, oben).
+  Director-Einträge in `tests/pr-freigaben.txt` nach der Dauerfreigabe vom 14.11.2026, oben, mit der Bedingung vom 22.12.2026: unser eigener Code löst das Problem oder den Wunsch aus dem PR nachweislich ganz, ist geprüft und steht in einem veröffentlichten Release, sonst bleibt der PR offen).
 - Abgelehnte PRs (Maintainer 18.11.2026): Ist die Ablehnung auf dem PR geschrieben, schließt neon ihn auf Meldung von `github.comm.routine` ohne Merge mit kurzem englischem Kommentar (ohne Apple, ohne Gedankenstriche) und trägt es in den Stand ein; die Routine selbst schließt nie.
 - Ton und Inhalt: Englisch, freundlich, knapp; nie auf die private Aufgabenliste verweisen, keine
   Interna (Testrechner, VM, Tokens), keine Zusagen zu Terminen.

@@ -80,7 +80,7 @@ K=(START 01:30 TAG_AB 06:30 REPARATUR_BIS 05:00 RUECKNAHME_BIS 06:30 MORGEN_GRUE
    MORGEN_RELEASE_MIN 3 LETZTER_BEGINN 21:15 LETZTER_PUSH 21:30 RUHE_AB 23:00 NUR_TAG nein
    AGENTEN_NACHT 4 AGENTEN_TAG 2 LANG_NACHT ja LANG_TAG nein FUENF_STUNDEN_MAX_TAG 80 WOCHE_MAX 98
    RUNDE_MAX 120 ABNAHME_MAX 60 CI_MAX 180 TESTRUNDE 90 TROCKEN_RUNDE 30 LIMIT_PAUSE 30 TAKT 15 MODELL_STARK opus MODELL_ROUTINE sonnet
-   ARBEIT_OHNE_CLAUDE aus FREI_BIS_TAG 20:30 GRUPPE_MIN 3 GRUPPE_MAX_NACHT 6 GRUPPE_MAX_TAG 4
+   ARBEIT_OHNE_CLAUDE aus BOARD_DURCHGANG an FREI_BIS_TAG 20:30 GRUPPE_MIN 3 GRUPPE_MAX_NACHT 6 GRUPPE_MAX_TAG 4
    PUNKTE_JE_AUFWAND_SONNET 0.3 PUNKTE_JE_AUFWAND_OPUS 0.8)
 KONF_DATEI=${HALO_LAUF_CONF:-$HOME/.config/halo-spaces/lauf.conf}
 [[ -r $KONF_DATEI ]] || KONF_DATEI=$HIER/lauf.conf
@@ -688,6 +688,24 @@ ohne_claude() {   # <Grund>
   warten_bis $bis "$1"
 }
 
+# Täglicher Board-Durchgang (Sonnet, höchstens 20 Min.; Maintainer 8.12.2026, ENTSCHEIDUNGEN.md; seit 21.12. lief er nicht mehr,
+# weil nur tests/tagesroutine.sh ihn startete). Ob er heute fällig ist, Sperre (board-durchgang.lock.d), Zählung, Bericht und
+# Ausgabe regelt tests/board-durchgang.zsh selbst („faellig luecke“: einmal je Kalendertag, nach ok/leer oder zwei Fehlversuchen
+# nicht mehr). Hier nur: Tagphase (tag/abend, nie Nacht oder Ruhe), nie im Trockenlauf, Schalter BOARD_DURCHGANG, und nur zwischen
+# den Runden (die Schleife ist sequentiell: keine Claude-Runde läuft währenddessen). Braucht keinen Testrechner.
+BD_SKRIPT=$HIER/board-durchgang.zsh
+[[ -r $BD_SKRIPT ]] || BD_SKRIPT=$T/board-durchgang.zsh
+board_durchgang_tag() {
+  [[ -z $TROCKEN && $K[BOARD_DURCHGANG] == an && $PHASE == (tag|abend) && -r $BD_SKRIPT ]] || return 0
+  local f
+  f=$(zsh $BD_SKRIPT faellig luecke 2>>$LOG) || return 0
+  puls board-durchgang - - "Board-Durchgang: $f"
+  log "Board-Durchgang: $f, Lauf mit Sonnet (höchstens 20 Min.)"
+  f=$(LOG=$LOG zsh $BD_SKRIPT lauf $REPO 2>>$LOG | tail -1)
+  log "Board-Durchgang: ${f:-keine Ausgabe}"
+  return 0
+}
+
 # ======================= Hauptschleife =======================
 ITER=0
 while true; do
@@ -714,6 +732,7 @@ while true; do
   if HALO_PAUSE_EINMAL=1 pause_start $([[ $PHASE == nacht ]] && print nachtlauf || print tagesroutine); then
     warten_bis $(viertelstunde) "pausiert $PAUSE_GRUND"; continue
   fi
+  board_durchgang_tag                        # täglich, einmal (nur Tagphase)
   puls runde - - "Phase $PHASE"
   nach_main                                  # Ergebnis der letzten Gruppe, nächste nach main
   pflichten                                  # 1

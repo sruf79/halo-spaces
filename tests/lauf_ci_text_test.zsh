@@ -2,6 +2,7 @@
 # und Thunderbird, in einem Wegwerf-Repo.
 # Aufruf: zsh tests/lauf_ci_text_test.zsh   → je Fall eine Zeile OK/FEHLER, Exitcode 1 bei einem Fehler
 emulate -L zsh
+setopt extendedglob   # wie lauf.sh
 HIER=${0:A:h}
 T=$(mktemp -d) || exit 1
 trap 'rm -rf $T' EXIT
@@ -32,5 +33,5 @@ pruefe "unbekannter Commit: neuer Lauf" '! text_seit_gruen 000000000000000000000
 pruefe "Version im Manifest der Arbeitskopie unverändert (Index sauber)" '[[ -z $(g status --porcelain) ]]'
 L=$HIER/lauf.sh
 pruefe "lauf.sh: main_ci fragt zuerst den jüngsten grünen Windows-Lauf (windows_gruen_stand, text_seit_gruen)" 'grep -q "windows_gruen_stand) && text_seit_gruen" $L'
-pruefe "lauf.sh: Board-Durchgang in der Hauptschleife nur in Phase tag/abend, nie trocken" 'grep -q "board_durchgang_tag" $L && grep -q "PHASE == (tag|abend)" $L'
+pruefe "lauf.sh: Board-Durchgang in der Hauptschleife nur in Phase tag/abend, nie trocken" 'grep -q "board_durchgang_tag" $L && grep -q "PHASE == (tag|abend)" $L && grep -qx "BOARD_DURCHGANG=an" $HIER/lauf.conf'
 exit $FEHLER

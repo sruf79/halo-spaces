@@ -226,6 +226,14 @@ board() { if [[ -n $TROCKEN ]]; then wuerde "board.sh $1 $2 ${3[1,100]}"; return
 # ======================= Schritt 1: Pflichten =======================
 letzte_version() { git -C $REPO describe --tags --abbrev=0 --match 'v[0-9]*' origin/main 2>/dev/null | sed 's/^v//' }
 produkt_commits() { git -C $REPO rev-list --count --no-merges v$1..origin/main -- extension chrome 2>/dev/null || print 0 }
+windows_gruen_stand() {   # → Commit des jüngsten grünen Windows-Laufs auf main (Lauf von Hand mit Job windows), sonst Exit 1
+  local id sha j erg
+  erg=$(gh run list -R $R -w test.yml -b main -e workflow_dispatch -L 20 --json databaseId,status,conclusion,headSha --jq '.[] | select(.status == "completed" and .conclusion == "success") | "\(.databaseId) \(.headSha)"' 2>/dev/null | while read -r id sha; do
+    j=$(gh run view $id -R $R --json jobs --jq '[.jobs[] | select(.name == "windows")] | if length == 0 then "fehlt" else (.[0].conclusion // "fehlt") end' 2>/dev/null)
+    [[ $j == success ]] && { print -r -- $sha; break }
+  done)
+  [[ -n $erg ]] && print -r -- $erg
+}
 main_ci() {   # → „gruen“, „rot <Lauf>“, „laeuft“ oder „unbekannt“: letzter Push-Lauf auf main UND Windows-Lauf (ziel=windows) desselben Stands
   local s sha hd w id st j
   s=$(gh run list -R $R -w test.yml -b main -e push -L 1 --json databaseId,status,conclusion,headSha --jq '.[0] | "\(.status) \(.conclusion) \(.databaseId) \(.headSha)"' 2>/dev/null)
@@ -246,6 +254,12 @@ main_ci() {   # → „gruen“, „rot <Lauf>“, „laeuft“ oder „unbekann
         [[ $j == fehlt ]] && continue
         print -r -- "$id $st $j"; break
       done)
+  # Seit dem jüngsten grünen Windows-Lauf auf main nur Text oder Versionszeile geändert: derselbe Befund, kein neuer Lauf
+  # (Fable 22.12.2026 Teil B Vorschlag 1, Maintainer 22.12.2026; nur bei Erfolg des älteren Laufs, im Zweifel neuer Lauf)
+  if [[ -z $w ]]; then
+    ws=$(windows_gruen_stand) && text_seit_gruen $ws $hd $REPO \
+      && { log "main ${hd[1,7]}: seit grünem Windows-Lauf (${ws[1,7]}) nur Text oder Version geändert – kein neuer Lauf"; w="0 completed success"; }
+  fi
   case $w in
     "") if zsh $T/ci-lauf-offen.sh $hd; then log "main ${hd[1,7]}: Testlauf läuft oder wartet schon (oder gh unklar) – kein neuer Windows-Lauf"
         elif [[ -n $TROCKEN ]]; then wuerde "Windows-Lauf für main ${hd[1,7]} starten (gh workflow run test.yml -f ziel=windows --ref main)"

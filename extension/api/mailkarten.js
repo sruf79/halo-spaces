@@ -857,10 +857,25 @@ class EnhancerMailkarten {
           top.setTimeout(() => this.mailSearchTerm == term && a3.displayFolder(folder.URI), 300);
         }
       }
+      this.clearSearchSelection(a3);
     } catch (e) {
       log("mail search error", e);
     }
     this.updateListHeader(top);
+  }
+
+  // Neuer Begriff oder Bereich: keine Mail gewählt, rechts „No Message
+  // Selected“. Die Ansicht wird dabei direkt neu gefüllt, ohne Thunderbirds
+  // Ordnerwechsel, der die Mailansicht sonst leert: die alte Mail blieb rechts
+  // stehen, auch wenn sie nicht unter den Treffern war. Die gemerkte Auswahl
+  // muss mit weg, Thunderbird stellte sie nach dem Laden wieder her
+  clearSearchSelection(a3) {
+    const win = a3.wrappedJSObject || a3;
+    win.threadPane?.forgetSavedSelection();
+    if (win.threadTree && win.gDBView?.numSelected) {
+      win.threadTree.selectedIndex = -1;
+    }
+    win.messagePane?.clearAll();
   }
 
   // Gloda aktiv (Thunderbirds Einstellung „Globale Suche und Indizierung“)

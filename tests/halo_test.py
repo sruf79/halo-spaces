@@ -24483,6 +24483,10 @@ def run_checks(m, version, profile, results):
         # festen Zahlen): (1) Helligkeitsverlauf je Kanal auf einer Bildzeile von der Linie (1 Punkt vor der Kante) bis 12 px in
         # den Inhalt je Punkt gleich der Mail ±2; (2) keine zusätzliche Haarlinie: kein Punkt dunkler als in der Mail (±2);
         # (3) dunkel: die helle Kante 1 px wie in der Mail (Punkt der Linie heller als der Punkt danach, wie in der Mail).
+        # Aufgaben in zwei selbst hergestellten Zuständen (Entscheidung designer 22.12.2026, vorher hing die Prüfung daran, ob
+        # frühere Prüfungen Aufgaben hinterlassen hatten): ohne Aufgabe wie die anderen; mit Aufgabe liegt die Kartenliste auf
+        # ihrer getönten Fläche, die bis an die Kante reicht: gleiche Kante, gleicher Schatten, je Kanal umgerechnet auf den
+        # Grund der Aufgaben (aus den CSS-Variablen, nicht aus dem Bild), am letzten Punkt genau dieser Grund, alles ±2.
         # Nur eingeblendet; der schwebende Zustand ist hier nicht mit gemessen (Zeit der Nachtschicht), er hängt an
         # „Fenster: Kanten zwischen Bereichen …“ und „Seitenleiste schwebend …“.
         # (mit Schalter „Sidebar glow“ aus wie in area_edges: gemessen werden die neutralen Kanten)
@@ -24507,7 +24511,22 @@ def run_checks(m, version, profile, results):
               await toCalendar(); w.switchToView("week"); await ruhig(800);
               await messen("Kalender", d.getElementById("calSidebar"));
               tm.openTab("tasks", {}); await bis(() => d.getElementById("mcTaskLists")?.getBoundingClientRect().width, "Aufgaben-Ansichten", 6000); await ruhig(1200);
-              await messen("Aufgaben", d.getElementById("calSidebar"));  // (die Seitenleiste der Aufgaben ist ebenfalls #calSidebar)
+              // Reste früherer Prüfungen weg, dann ohne und mit einer eigenen Aufgabe messen
+              const sichtbar = id => { const e = d.getElementById(id); return !!e && !e.hidden && e.getBoundingClientRect().width > 0; };
+              await leftoverTodos(); await bis(() => sichtbar("mcTasksEmpty"), "Aufgaben leer", 6000); await ruhig(600);
+              await messen("Aufgaben leer", d.getElementById("calSidebar"));  // (die Seitenleiste der Aufgaben ist ebenfalls #calSidebar)
+              const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+              const c = testCalendar(), neu = new CalTodo(); neu.title = "Halo Kante"; neu.calendar = c; const eigene = await c.addItem(neu);
+              try {
+                await bis(() => sichtbar("mcTaskCards") && !sichtbar("mcTasksEmpty") && d.querySelector("#mcTaskCards .mc-tc-title"), "Aufgabenkarte", 6000); await ruhig(600);
+                // Messzeile auf freiem Grund, nicht auf einer Karte
+                const y = off(d.getElementById("calSidebar")).b - 40;
+                out.frei = ![...d.querySelectorAll("#mcTaskCards .mc-tc")].some(e => { const q = e.getBoundingClientRect(); return q.top <= y + 1 && q.bottom >= y - 1; });
+                const farbe = v => { const e = d.createElementNS("http://www.w3.org/1999/xhtml", "span"); e.style.color = `var(${v})`; d.documentElement.append(e);
+                  const z = w.getComputedStyle(e).color.match(/[\d.]+/g).map(Number); e.remove(); return z; };
+                out.grund = farbe("--mt-window"); out.ton = farbe("--mt-table-stripe");
+                await messen("Aufgaben mit Karte", d.getElementById("calSidebar"));
+              } finally { await c.deleteItem(eigene); }
               if (typeof w.showChatTab == "function") w.showChatTab(); else await w.toChat();
               await bis(() => d.documentElement.getAttribute("mc-tab") == "chat" && d.getElementById("listPaneBox")?.getBoundingClientRect().width, "Chat", 6000); await ruhig(1200);
               await messen("Chat", d.getElementById("listPaneBox"));
@@ -24520,10 +24539,19 @@ def run_checks(m, version, profile, results):
             m.js('Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"); return 1;')
         modus = "dunkel" if res["dunkel"] else "hell"
         ref = res["zeilen"]["Mail"]
-        bad = []
+        bad = [] if res["frei"] else ["Aufgaben mit Karte: Messzeile liegt auf einer Karte"]
+        mail_ref = ref
+        grund, ton = res["grund"][:3], res["ton"]
+        alpha = ton[3] if len(ton) > 3 else 1
+        flaeche = [ton[k] * alpha + grund[k] * (1 - alpha) for k in range(3)]
         for sp, z in res["zeilen"].items():
             if sp == "Mail":
                 continue
+            ref = mail_ref
+            if sp == "Aufgaben mit Karte":
+                ref = [mail_ref[0]] + [[round(p[k] * flaeche[k] / grund[k], 1) for k in range(3)] for p in mail_ref[1:]]
+                if max(abs(z[-1][k] - flaeche[k]) for k in range(3)) > 2:
+                    bad.append(f"{sp} {modus} Punkt 12 px: {z[-1]} statt Grund der Aufgaben {[round(v, 1) for v in flaeche]}")
             for i, (a, b) in enumerate(zip(z, ref)):
                 px = i - 1  # Bildpunkt relativ zur Kante (-1 = Linie)
                 if max(abs(a[k] - b[k]) for k in range(3)) > 2:
@@ -24534,7 +24562,7 @@ def run_checks(m, version, profile, results):
                 # helle Kante 1 px: der Punkt der Linie ist heller als der Punkt danach, wie in der Mail
                 if sum(ref[0]) > sum(ref[1]) and not sum(z[0]) > sum(z[1]):
                     bad.append(f"{sp} {modus} Punkt -1 px: helle Kante fehlt {z[:3]} (Mail {ref[:3]})")
-        return not bad, f"{bad[:6]}; Mail {ref}"
+        return not bad, f"{bad[:6]}; Mail {mail_ref}; Aufgaben {res['zeilen'].get('Aufgaben mit Karte')}"
     check("Seitenleiste: Kante zu Inhalt in Kalender, Aufgaben, Chat und Einstellungen wie in Mail (Verlauf von der Linie bis 12 px "
           "je Kanal ±2, keine zusätzliche Haarlinie, dunkel die helle Kante 1 px; eingeblendet)", side_edge_common, results)
 

@@ -1321,7 +1321,7 @@ om_versuch() {
   case $ERGW in
     erledigt)
       ERLEDIGT=$((ERLEDIGT + 1))
-      if git -C $OM_WT push -q origin refs/heads/$OM_ZWEIG:refs/heads/$OM_ZWEIG 2>>$LOG; then
+      if git -C $OM_WT push -q origin "refs/heads/${OM_ZWEIG}:refs/heads/$OM_ZWEIG" 2>>$LOG; then
         om_bericht "Runde $N erledigt ($EZ), $OM_ZWEIG $(git -C $OM_WT rev-parse --short HEAD) auf GitHub (Linux-CI), Übernahme bei freiem Mac"
       else om_bericht "Runde $N erledigt ($EZ), Push von $OM_ZWEIG abgelehnt (kein Force)"; fi ;;
     entscheidung) ENTSCHEIDUNG_NOETIG=$((ENTSCHEIDUNG_NOETIG + 1)); [[ -n $EID ]] && ENTSCHEIDUNG_IDS+=($EID) ;;

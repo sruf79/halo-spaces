@@ -28,7 +28,11 @@ export HALO_LAUF=lauf
 #      grün). ZWEIFEL, Konflikt oder wieder rot → alle noch nicht zurückgenommenen Commits der Gruppe in einem Commit
 #      zurück, Gruppe auf <Zweig>-zurueck (neuer Name, kein Force), Karten zurück auf In Progress ohne Fehlversuch,
 #      Exitcode 3. Die Testrunde für diesen Revert startet die Schleife (Stufe „Rot auf main“).
-#   Test hängt oder fehlt (ci-warten.sh 3/4 oder über CI_MAX): „nicht geprüft“, Exitcode 4; die nächste Runde ruft
+#   Rot heißt erst nach dem Ende des Laufs rot: eine Frühmeldung von ci-warten.sh (Lauf läuft noch, ein Job schon rot) wird
+#   nur protokolliert, dann wird bis zum Ende des Laufs weiter gewartet; erst dann rot-nebenzweig.sh (das Protokoll eines
+#   laufenden Laufs ist nicht lesbar, ohne es findet es keinen Verursacher; Maintainer 22.12.2026, Gruppe 9).
+#   Gewartet wird höchstens CI_MAX Minuten und nie über den Beginn der Ruhezeit (HALO_RUHE_AB) hinaus.
+#   Test hängt oder fehlt (ci-warten.sh 3/4, über CI_MAX oder Ruhezeit erreicht): „nicht geprüft“, Exitcode 4; die nächste Runde ruft
 #   --pruefen <Commit>. Abgelehnt (Sperre, Uhrzeit, Vorbedingung): Exitcode 5. Aufruf: 2.
 # Zeilen auf stdout und ins Protokoll $LOG (Standard ~/halo-nacht/<datum>-gruppe-nach-main.log, im Trockenlauf keines).
 # Fehlversuch: zählt tests/rot-nebenzweig.sh selbst (fehlversuch.zsh neu, findet die Karte über die Notiz „committet, auf
@@ -159,8 +163,11 @@ stempel() { date '+%d.%m.%Y %H:%M' }
 # --- Warten auf Linux/Mac (Push-Lauf) und Windows für <Commit>; setzt ERG (gruen|rot|offen) und ROT_LAUF ---
 ERG= ROT_LAUF= LAEUFE=
 testrunde() {   # <Commit> <Windows starten ja|nein>
-  local sha=$1 l_rc= w_rc= l_out w_out ende=$(( $(date +%s) + CI_MAX * 60 ))
+  local sha=$1 l_rc= w_rc= l_out w_out l_frueh= w_frueh= ende=$(( $(date +%s) + CI_MAX * 60 )) ruhe
   ERG= ROT_LAUF= LAEUFE=
+  # nie über den Beginn der Ruhezeit hinaus warten (danach kein Push mit Codeänderung, also auch keine Rücknahme)
+  ruhe=$(( ( (10#$RA / 100 * 60 + 10#$RA % 100) - (10#$(hhmm) / 100 * 60 + 10#$(hhmm) % 100) ) * 60 ))
+  (( ruhe > 0 && $(date +%s) + ruhe < ende )) && ende=$(( $(date +%s) + ruhe ))
   if ! zsh $T/ci-noetig.sh $BASIS $sha >/dev/null 2>&1 && [[ -z $PRUEFEN ]]; then
     zeile "Kein CI-Lauf nötig für ${sha[1,7]} (tests/ci-noetig.sh: nichts, was Thunderbird direkt betrifft)"
     ERG=gruen; return 0
@@ -175,14 +182,23 @@ testrunde() {   # <Commit> <Windows starten ja|nein>
     wuerde "tests/ci-warten.sh ${sha[1,7]} 9 und --windows ${sha[1,7]} 9 wiederholen, bis beide fertig sind (höchstens $CI_MAX Min.)"
     ERG=trocken; return 0
   fi
+  # Frühmeldung (rot, Lauf läuft noch): nur protokollieren und bis zum Ende des Laufs weiter warten; ein erneuter Aufruf von
+  # ci-warten.sh wartet aufs Ende (Marke ci-laufend-<Lauf>-<Versuch>.gemeldet). Eine zweite Frühmeldung derselben Seite
+  # (Marke nicht schreibbar) gilt als rot, damit die Schleife nicht leer dreht.
   while true; do
     [[ -z $l_rc || $l_rc == 2 ]] && { l_out=$(zsh $T/ci-warten.sh $sha 9 2>&1); l_rc=$? }
+    if (( l_rc == 1 )) && [[ -z $l_frueh && ${l_out%%$'\n'*} == *Frühmeldung* ]]; then
+      l_frueh=1 l_rc=2; zeile "Push-Lauf: ${l_out%%$'\n'*} – warte aufs Ende des Laufs, erst dann Verursacher suchen"
+    fi
     [[ -z $w_rc || $w_rc == 2 ]] && { w_out=$(zsh $T/ci-warten.sh --windows $sha 9 2>&1); w_rc=$? }
+    if (( w_rc == 1 )) && [[ -z $w_frueh && ${w_out%%$'\n'*} == *Frühmeldung* ]]; then
+      w_frueh=1 w_rc=2; zeile "Windows-Lauf: ${w_out%%$'\n'*} – warte aufs Ende des Laufs, erst dann Verursacher suchen"
+    fi
     (( l_rc != 2 && w_rc != 2 )) && break
-    (( $(date +%s) >= ende )) && break
+    (( $(date +%s) >= ende )) && { zeile "Warten beendet (höchstens $CI_MAX Min., nie über ${HALO_RUHE_AB:-23:00} hinaus)"; break }
   done
-  zeile "Push-Lauf: ${${(f)l_out}[1]}"
-  zeile "Windows-Lauf: ${${(f)w_out}[1]}"
+  zeile "Push-Lauf: ${l_out%%$'\n'*}"
+  zeile "Windows-Lauf: ${w_out%%$'\n'*}"
   LAEUFE="$(lauf_id $l_out)/$(lauf_id $w_out)"
   if (( l_rc == 1 || w_rc == 1 )); then
     ERG=rot
@@ -281,7 +297,7 @@ EOF
     zeile "Gruppe zurückgenommen: Revert $(git -C $REPO rev-parse --short HEAD) auf main gepusht"
     gh workflow run test.yml -R $R -f ziel=windows --ref main >> $LOG 2>&1 || zeile "WARNUNG: Windows-Lauf für die Rücknahme nicht gestartet"
   fi
-  git -C $REPO push -q origin $NEU:refs/heads/$z >>$LOG 2>&1 && zeile "Gruppe liegt auf $z" || zeile "WARNUNG: $z nicht gepusht (Stand ${NEU[1,7]} bleibt lokal als Zweig)"
+  git -C $REPO push -q origin "${NEU}:refs/heads/$z" >>$LOG 2>&1 && zeile "Gruppe liegt auf $z" || zeile "WARNUNG: $z nicht gepusht (Stand ${NEU[1,7]} bleibt lokal als Zweig)"
   git -C $REPO branch -q -f $z $NEU 2>/dev/null
   for c in $ALT; do
     [[ -n ${KARTE_VON[$c]} ]] || continue

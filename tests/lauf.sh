@@ -382,10 +382,10 @@ bericht_schreiben() {   # nacht|tag
     print; print "Kurz: $kurz"; print
     print "$(date '+%F %T'), $(hostname -s), tests/lauf.sh"
     print; print "## Rückfragen an den Maintainer"; print
-    [[ -s $PFX-rueckfragen.md ]] && cat $PFX-rueckfragen.md || print "- keine"
+    [[ -s $PFX-rueckfragen.md ]] && cat $PFX-rueckfragen.md || print -r -- "- keine"
     if [[ $art == nacht ]]; then
       print; print "## Release"; print
-      for z in release-nacht morgen-release; do print "- $z: $(cat $(marke $z) 2>/dev/null || print offen)"; done
+      for z in release-nacht morgen-release; do print -r -- "- $z: $(cat $(marke $z) 2>/dev/null || print offen)"; done
       [[ -z $rel ]] && print "Release unter Tage: Wunsch nein – die Schleife bringt Tagesarbeit laufend nach main; kein automatisches Release unter Tage, nur auf Urteil director über tests/release-unter-tage.sh (OpT7w)"
     fi
     print; print "## Gruppen"; print
@@ -412,7 +412,7 @@ abschluss_nacht() {   # Abschluss-Teile des Nachtlaufs (nachtlauf.sh ci_abschlus
   ( source $T/ci-runde.zsh && { [[ -n $TROCKEN ]] && CI_TROCKEN=1; ci_nacht_abschluss $start $(( start + 9 * 3600 )) } ) 2>/dev/null
   print; print "## Rote Nebenzweige (lauf.sh)"; print
   z=$(for b in $(git -C $REPO for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/pruef/rot-*' 2>/dev/null); do
-        git -C $REPO merge-base --is-ancestor origin/$b origin/main 2>/dev/null || print "- $b (Untersuchung in Schritt 2 der Schleife)"; done)
+        git -C $REPO merge-base --is-ancestor origin/$b origin/main 2>/dev/null || print -r -- "- $b (Untersuchung in Schritt 2 der Schleife)"; done)
   print -r -- ${z:-- keine offenen}
   if [[ -z $TROCKEN ]]; then
     [[ -r $T/sk-paare.zsh ]] && ( source $T/sk-paare.zsh && sk_kopien_melden $T $SK_DIR ) >/dev/null 2>&1

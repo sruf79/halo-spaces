@@ -271,10 +271,11 @@ jobs:
     needs: [changes, linux]
     if: ${{ !cancelled() && (needs.linux.result == 'success' || needs.linux.result == 'skipped') && needs.changes.outputs.test == 'true' && needs.changes.outputs.mac == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch') }}
     runs-on: [self-hosted, macOS, halo-mac]
-    # hell rund 17 Minuten, mit dunkel rund 35 (Stand 3.18.0, gut 340 Prüfungen), dunkel nur,
+    # hell zuletzt 49 bis 51 Minuten, mit dunkel entsprechend länger (Stand 22.12.2026; 3.18.0: rund 17 und 35),
+    # dunkel nur,
     # wenn Farben betroffen sind (Job changes); Beta nur unter Linux (Entscheidung
     # des Maintainers vom 3.11.2026)
-    timeout-minutes: 130
+    timeout-minutes: 160
     # keine concurrency-Gruppe: GitHub behielte darin nur einen wartenden Job und
     # bräche ältere ab (so ging der CI-Lauf eines Nachtlaufs verloren, wenn jemand
     # dazwischen pushte). Es gibt nur einen Runner mit diesem Label – die mac-Jobs
@@ -290,14 +291,14 @@ jobs:
           if python3 tests/halo_test.py --help | grep -- --port >/dev/null; then echo "PORT_OPT=--port 2845" >> "$GITHUB_ENV"; fi
 
       - name: Test hell
-        timeout-minutes: 60
+        timeout-minutes: 75
         env:
           ONLY: ${{ inputs.only }}
         run: mkdir -p shots/hell && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --shots shots/hell --tb-log shots/hell/thunderbird.log ${ONLY:+--only "$ONLY"}
 
       - name: Test dunkel
         if: ${{ !cancelled() && needs.changes.outputs.dark == 'true' }}
-        timeout-minutes: 60
+        timeout-minutes: 75
         env:
           ONLY: ${{ inputs.only }}
         run: mkdir -p shots/dunkel && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --dark --shots shots/dunkel --tb-log shots/dunkel/thunderbird.log ${ONLY:+--only "$ONLY"}
@@ -324,8 +325,8 @@ jobs:
     needs: [changes, linux]
     if: ${{ !cancelled() && (needs.linux.result == 'success' || needs.linux.result == 'skipped') && needs.changes.outputs.test == 'true' && needs.changes.outputs.windows == 'true' && github.event_name == 'workflow_dispatch' }}
     runs-on: [self-hosted, macOS, halo-win]
-    # ein Lauf rund 19 Minuten, dazu Start der VM (bis 5 Minuten)
-    timeout-minutes: 70
+    # ein Lauf zuletzt bis über 60 Minuten (22.12.2026), dazu Start der VM (bis 5 Minuten)
+    timeout-minutes: 100
     # (ohne concurrency-Gruppe, siehe Job mac: ein Runner mit Label halo-win, die
     # windows-Jobs warten dort der Reihe nach, dazu die VM-Sperre in halo_test.py)
     steps:
@@ -338,7 +339,7 @@ jobs:
       # Hintergrund heruntergefahren (gibt den Speicher frei)
       - name: Test Windows hell
         id: windows
-        timeout-minutes: 60
+        timeout-minutes: 90
         env:
           ONLY: ${{ inputs.only }}
         run: mkdir -p shots/windows && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" --vm --port 2845 --shots shots/windows --tb-log shots/windows/thunderbird.log ${ONLY:+--only "$ONLY"}

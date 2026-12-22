@@ -615,13 +615,15 @@ nach_bau() {   # <Nr> <Zweig> <Ordner> <Ergebnisdatei> <Kartendatei> <Name> [vor
 gruppe_bauen() {
   local nr zw wt erg abschnitt modell=$K[MODELL_ROUTINE] id kd
   nr=$(( $(zeilen $GRUPPEN) + 1 ))
-  # Nummer belegt (Neustart mitten in einer Bau-Runde: Zweig, Ordner oder Ergebnisdatei liegen schon da) → nächste freie
-  # (Fable-Prüfung 22.12.2026 A1/F2; sonst scheitert jede weitere Runde des Tages an „branch already exists“)
+  # Nummer belegt (Neustart mitten in einer Bau-Runde: Zweig, Ordner oder Abschnittsdatei der Nummer liegen schon da) →
+  # nächste freie, jede Nummer am Tag nur einmal (Fable-Prüfung 22.12.2026 A1/F2 und Gegenprüfung; sonst scheitert jede
+  # weitere Runde des Tages an „branch already exists“)
   while git -C $REPO rev-parse -q --verify refs/heads/pruef/gruppe-${TAG//-/}-$nr >/dev/null || [[ -e $LAUF_DIR/gruppe-${TAG//-/}-$nr \
-        || -e $PFX-gruppe-$nr.erg ]] || grep -q "^$nr"$'\t' $GRUPPEN 2>/dev/null; do (( nr++ )); done
+        || -e $PFX-gruppe-$nr-abschnitt.md || -e $PFX-gruppe-$nr.erg ]] || grep -q "^$nr"$'\t' $GRUPPEN 2>/dev/null; do (( nr++ )); done
   zw=pruef/gruppe-${TAG//-/}-$nr wt=$LAUF_DIR/gruppe-${TAG//-/}-$nr
   erg=$PFX-gruppe-$nr.erg abschnitt=$(abschnitt gruppe-$nr) kd=$PFX-gruppe-$nr.karten
   [[ $AUSWAHL == *$'\t'(#i)opus$'\t'* ]] && modell=$K[MODELL_STARK]
+  rm -f $erg
   puls bauen - - "Gruppe $nr $GRUPPE_NAME"
   arbeitskopie $zw $wt || return 1
   claude_runde bauen $modell "$(kopf "Gruppe $nr „$GRUPPE_NAME“ bauen (Abschnitt „Bau-Runde“ des Auftrags). Einträge (Item-ID, Aufwand, Modell, Titel):

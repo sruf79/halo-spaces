@@ -23483,6 +23483,59 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Leseansicht: breiter Newsletter auf die Lesebreite verkleinert, schmale Mail unverändert", wide_newsletter, results)
 
+    def mail_zoom():
+        # Zoom der Mailansicht wie Apple Mail (Board OXJXw, Soll des designers 15.12.2026): Text und Grafiken wachsen im
+        # selben Verhältnis ohne Neuumbruch (vorher blieb eine Grafik mit Breite 100 % gleich groß, weil die Mail auf die
+        # geschrumpfte Breite neu umbrach), breiter als die Ansicht → waagrecht scrollen; Kopf bleibt unverändert; die
+        # Stufe gilt für die nächste Mail, bis ⌘0; Pinch (MozMagnifyGesture) zoomt stufenlos
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Zoom")) { root.createSubfolder("Zoom", null); await bis(() => root.containsChildNamed("Zoom"), "Ordner Zoom angelegt", 4000); }
+          const f = root.getChildNamed("Zoom"); const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && (a3.gDBView?.rowCount > 0 || !f.getTotalMessages(false)), "Ordner Zoom angezeigt", 5000); await ruhig(800);
+          const find = s => { for (let i = 0; i < a3.gDBView.rowCount; i++) if (a3.gDBView.getMsgHdrAt(i).subject == s) return i; return -1; };
+          const add = (n, type, body) => lf.addMessage(`From: Halo <h@example.invalid>\r\nSubject: ${n}\r\nDate: Sat, 17 Oct 2026 12:00:00 +0200\r\nMessage-ID: <halo-${n.replace(/ /g, "-")}@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: ${type}; charset=UTF-8\r\n\r\n${body}\r\n\r\n`);
+          if (find("Zoom Grafik") < 0) {
+            add("Zoom Grafik", "text/html", "<html><body><table width='100%' style='max-width:600px'><tr><td><div id='g' style='width:100%;height:120px;background:#c33'></div><p id='t'>Erfundener Newsletter fast nur aus Grafik</p></td></tr></table></body></html>");
+            add("Zoom Text", "text/plain", "Kurze Textmail zum Zoomen");
+            await bis(() => [...f.messages].some(h => h.subject == "Zoom Text"), "Testmails Zoom", 4000); a3.displayFolder(f.URI); await bis(() => find("Zoom Grafik") >= 0 && find("Zoom Text") >= 0, "Zoom-Mails in der Liste", 5000); await ruhig(800);
+          }
+          const md = () => a3.messageBrowser.contentDocument, mp = () => md().getElementById("messagepane");
+          const show = async s => { a3.threadTree.selectedIndex = find(s); await bis(() => a3.messageBrowser.contentWindow.gMessage?.subject == s, "Mail " + s + " geladen", 6000); await ruhig(1200);
+            await until(() => mp()?.contentDocument?.body?.textContent.includes(s == "Zoom Text" ? "Textmail" : "Newsletter")); await ruhig(600); };
+          const zoomOf = () => Math.round((mp().browsingContext.fullZoom || 1) * 100) / 100;
+          const state = () => { const p = mp(), d = p.contentDocument, z = p.browsingContext.fullZoom || 1, g = d.getElementById("g"), sc = d.scrollingElement || d.documentElement;
+            const h = md().getElementById("messageHeader")?.getBoundingClientRect();
+            return { z: zoomOf(), g: g ? Math.round(g.getBoundingClientRect().width * z) : null, scroll: sc.scrollWidth, client: sc.clientWidth,
+                     head: h ? [Math.round(h.top), Math.round(h.height)] : null }; };
+          const setZoom = async z => { mp().browsingContext.fullZoom = z; await ruhig(500); await stabil(() => JSON.stringify(state()), 3000); };
+          const out = {};
+          try {
+            await show("Zoom Grafik"); await setZoom(1);
+            out.z100 = state(); await setZoom(1.5); out.z150 = state(); await setZoom(2); out.z200 = state();
+            // nächste Mail: Stufe bleibt
+            await show("Zoom Text"); out.next = zoomOf();
+            // ⌘0 (100 %), nächste Mail wieder bei 100 %
+            await setZoom(1); await show("Zoom Grafik"); out.reset = zoomOf();
+            // Pinch: +50 % um die Mitte der Ansicht
+            const w = mp().contentWindow, u = w.windowUtils, x = Math.round(w.innerWidth / 2), y = Math.round(w.innerHeight / 2);
+            u.sendSimpleGestureEvent("MozMagnifyGestureStart", x, y, 0, 0, 0);
+            u.sendSimpleGestureEvent("MozMagnifyGestureUpdate", x, y, 0, 25, 0);
+            u.sendSimpleGestureEvent("MozMagnifyGestureUpdate", x, y, 0, 25, 0);
+            u.sendSimpleGestureEvent("MozMagnifyGesture", x, y, 0, 50, 0);
+            await ruhig(500); out.pinch = zoomOf();
+          } finally { await setZoom(1); }
+          return out;""")
+        a, b, c = res.get("z100") or {}, res.get("z150") or {}, res.get("z200") or {}
+        ratio = lambda s: (s.get("g") or 0) / max(1, a.get("g") or 0)
+        ok = bool(a.get("g") and abs(ratio(b) - 1.5) <= 0.05 and abs(ratio(c) - 2) <= 0.06
+                  and a.get("scroll", 0) <= a.get("client", 0) + 1 and c.get("scroll", 0) > c.get("client", 0) + 10
+                  and a.get("head") == b.get("head") == c.get("head")
+                  and res.get("next") == 2 and res.get("reset") == 1 and 1.4 <= (res.get("pinch") or 0) <= 1.6)
+        return ok, f"{res}"
+    check("Mailansicht: Zoom vergrößert Text und Grafiken im selben Verhältnis ohne Neuumbruch (waagrecht scrollbar, Kopf unverändert), Stufe gilt für die nächste Mail bis ⌘0, Pinch zoomt", mail_zoom, results)
+
     def print_style():
         # gedruckte Mail wie Apple Mail: Kopf in Systemschrift, Beschriftungen halbfett grau, Betreff fett, feine Linie
         # darunter, Textmail in Systemschrift (Druckdarstellung über mediumOverride = "print" nachgestellt)
@@ -32489,8 +32542,10 @@ Neu
     check("Suche: Platzhalter je Bereich sichtbar und übersetzt (Search Calendar, Tasks, Contacts, Settings), Überschrift „Adressbücher“, Today-Pane-Titel", search_placeholder, results)
 
     def search_scope():
-        # Suche wie Apple Mail: im gewählten Ordner nur dort, in Sammelordnern global; nie Mails ohne den Begriff;
-        # Platzhalter „Search <Ordner>“ bzw. „Search All Mailboxes“; Ordnerwechsel während der Suche sucht dort weiter
+        # Suche wie Apple Mail: zu Beginn über alle Postfächer, Bereich im Abschnitt „Search“ der Ordnerliste wählbar (All
+        # Mailboxes, Konto mit allen Ordnern, Postfach, aus dem gesucht wurde; Board NAM2M), Kopf „Searching – <Bereich>“
+        # und „<n> results“; nie Mails ohne den Begriff; Platzhalter „Search <Ordner>“ bzw. „Search All Mailboxes“;
+        # Ordnerwechsel während der Suche sucht dort weiter; Ende der Suche: Abschnitt weg, Postfach wieder gewählt
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const root = MailServices.accounts.localFoldersServer.rootFolder;
@@ -32517,15 +32572,39 @@ Neu
             return [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort(); };
           const out = {};
           a3.displayFolder(A.URI); await ruhig(900); out.phA = ph();
-          await search("zebrafink"); out.inA = hits();
+          // Bereich wie Apple Mail (Board NAM2M, Maintainer 15.12.2026 „1. ja wie bei apple.“): zu Beginn alle Postfächer,
+          // Abschnitt „Search“ oben in der Ordnerliste mit All Mailboxes, je Konto einer Zeile und dem Postfach SucheA
+          const tree = a3.document.getElementById("folderTree"), lh = sel => d.getElementById("mcListHeader")?.querySelector(sel)?.textContent;
+          const scopeRow = key => tree.querySelector(`:scope > li[data-mode="mc-search"] li.mc-search-row[data-mc-scope="${key}"]`);
+          const pick = async key => { scopeRow(key)?.click(); await bis(() => scopeRow(key)?.hasAttribute("mc-current"), "Bereich " + key, 4000);
+            await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche im Bereich " + key + " fertig", 8000); await ruhig(2000); };
+          await search("zebrafink"); out.inAll = hits();
+          const sec = tree.firstElementChild;
+          out.section = { first: sec?.dataset.mode, title: sec?.querySelector(".mode-name")?.textContent,
+                          rows: [...(sec?.querySelectorAll("li.mc-search-row") || [])].map(r => [r.dataset.mcScope.replace(/:.*/, ""), r.querySelector(".name")?.textContent, r.hasAttribute("mc-current")]) };
+          out.titleAll = lh(".mc-lh-title"); out.countAll = lh(".mc-lh-count");
+          // Ort je Treffer „<Ordner> – <Konto>“ in der zweiten Zeile der Karte
+          out.loc = [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"] .thread-card-icon-info > .mc-loc')].map(e => e.textContent);
+          // (Befund, falls der Ort fehlt: welche Zeilen gezeichnet sind und ob die Karten geschmückt wurden)
+          if (!out.loc.length) { const q = sel => a3.document.querySelectorAll(sel).length;
+            out.locDiag = { cards: q('#threadTree tr[is="thread-card"]'), rows: q("#threadTree tbody tr"), infos: q('#threadTree tr[is="thread-card"] .thread-card-icon-info'),
+                            avatars: q('#threadTree tr[is="thread-card"] .mc-avatar'), dup: q("#threadTree tr[data-mc-dup]"), folder: a3.gFolder?.name, vis: d.visibilityState }; }
+          // Konto „Lokale Ordner“ (A und B liegen dort): beide Treffer
+          const localKey = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer)?.key;
+          await pick("account:" + localKey); out.inLocal = hits(); out.titleLocal = lh(".mc-lh-title");
+          // nur das Postfach, aus dem gesucht wurde
+          await pick("folder"); out.inA = hits();
           // gemerkte Treffer einer früheren Suche (die Mail ohne Begriff) – müssen bei der nächsten Suche verschwinden
           const sf = a3.gFolder, a2 = [...A.messages].find(h => h.messageId == "suche-a2@example.invalid");
           out.cacheApi = typeof A.msgDatabase.refreshCache == "function";
           if (out.cacheApi && a2) { A.msgDatabase.refreshCache(sf.URI, [a2.messageKey]); }
-          await search("zebrafin"); out.afterStale = hits(); out.staleLeft = [...A.msgDatabase.getCachedHits(sf.URI)].map(h => h.messageId.split("@")[0]); out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-count")?.textContent;
+          await search("zebrafin"); out.afterStale = hits(); out.staleLeft = [...A.msgDatabase.getCachedHits(sf.URI)].map(h => h.messageId.split("@")[0]); out.header = lh(".mc-lh-count"); out.titleA = lh(".mc-lh-title");
           // Ordnerwechsel während der Suche: sucht im neuen Ordner weiter
           a3.displayFolder(B.URI); await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche in SucheB fertig", 8000); await ruhig(2500); out.inB = hits(); out.phB = ph();
+          out.curB = [scopeRow("folder")?.hasAttribute("mc-current"), scopeRow("folder")?.querySelector(".name")?.textContent];
           await search(""); await ruhig(600);
+          // Suche beendet: Abschnitt weg, SucheB wieder gewählt
+          out.sectionAfter = !!tree.querySelector(':scope > li[data-mode="mc-search"]'); out.backB = a3.gFolder?.URI == B.URI;
           // Sammelordner „Alle Eingänge“ (smart mailboxes): global
           // „Alle Eingänge“ legt Thunderbird erst mit der Ansicht „Unified Folders“ an – dafür einschalten
           const { SmartMailboxUtils } = ChromeUtils.importESModule("resource:///modules/SmartMailboxUtils.sys.mjs");
@@ -32550,13 +32629,22 @@ Neu
         # Treffer über die Empfängeradresse (a4) sind gewollt – Apple Mail sucht auch in Adressen; nur im HTML-Link (a3) nicht
         ok = ("suche-a1" in a and "suche-a2" not in a and "suche-a3" not in a and "suche-b1" not in a
               and res.get("cacheApi") and "suche-a2" not in (res.get("afterStale") or []) and "suche-a2" not in (res.get("staleLeft") or [])
-              and res.get("phA") == "Search SucheA" and res.get("phB") == "Search SucheB"
-              and res.get("inB") == ["suche-b1"] and (res.get("header") or "").startswith("SucheA")
+              and res.get("phA") == "Search All Mailboxes" and res.get("phB") == "Search SucheB"
+              and res.get("inB") == ["suche-b1"] and (res.get("header") or "").endswith("results") and res.get("titleA") == "Searching – SucheA"
+              and {"suche-a1", "suche-b1"} <= set(res.get("inAll") or []) and "suche-a2" not in (res.get("inAll") or [])
+              and {"suche-a1", "suche-b1"} <= set(res.get("inLocal") or []) and (res.get("titleLocal") or "").startswith("Searching – On ")
+              and (res.get("section") or {}).get("first") == "mc-search" and (res.get("section") or {}).get("title") == "Search"
+              and ((res.get("section") or {}).get("rows") or [[]])[0] == ["all", "All Mailboxes", True]
+              and ["folder", "SucheA", False] in ((res.get("section") or {}).get("rows") or [])
+              and any(r[0] == "account" for r in ((res.get("section") or {}).get("rows") or []))
+              and res.get("titleAll") == "Searching – All Mailboxes" and (res.get("countAll") or "").endswith("results")
+              and any(t.startswith("SucheB – On ") for t in (res.get("loc") or []))
+              and res.get("curB") == [True, "SucheB"] and res.get("sectionAfter") is False and res.get("backB")
               and (res.get("phSmart") is None or (res["phSmart"] == "Search All Mailboxes" and {"suche-a1", "suche-b1"} <= set(res.get("inSmart") or [])
                                                   and not {"suche-a2", "suche-a3", "suche-b2"} & set(res.get("inSmart") or [])
                                                   and set(res.get("typedSmart") or []) == set(res.get("inSmart") or []))))
         return ok, f"{res}"
-    check("Suche: im gewählten Ordner nur dort, in Sammelordnern global, keine Mails ohne den Begriff, Platzhalter je Ordner, Ordnerwechsel sucht weiter", search_scope, results)
+    check("Suche: zu Beginn alle Postfächer, Bereich im Abschnitt „Search“ wählbar (Konto, Postfach), Kopf „Searching – <Bereich>“, in Sammelordnern global, keine Mails ohne den Begriff, Platzhalter je Ordner, Ordnerwechsel sucht weiter", search_scope, results)
 
     def search_suggest():
         # Mail-Suche: beim Tippen ein Vorschlagsmenü unter dem Suchfeld zum Eingrenzen (Personen aus dem Adressbuch,
@@ -32750,7 +32838,7 @@ Neu
           out.folderAfter = folderWidth(); out.folderVisible = a3.paneLayout?.folderPaneVisible;
           const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
           out.term = bar?.value;
-          out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-count")?.textContent;
+          out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-title")?.textContent;
           try { a3.gDBView?.doCommand(Ci.nsMsgViewCommandType.expandAll); } catch {}
           out.hits = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort();
           // Leeren kehrt zum Ordner davor zurück
@@ -32766,7 +32854,7 @@ Neu
               and res.get("folderVisible") is not False and res.get("folderAfter", 0) > 0 and res.get("folderAfter") == res.get("folderBefore")
               and res.get("term") == "kora@kontaktsuche.example.invalid"
               and {"ks-a1", "ks-b1"} <= hits and "ks-a2" not in hits
-              and (res.get("header") or "").startswith("All Mailboxes") and res.get("back"))
+              and res.get("header") == "Searching – All Mailboxes" and res.get("back"))
         return ok, f"{res}"
     check("Kontakte: „Search“ am Kontakt sucht im Mail-Space über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt", contact_search, results)
 
@@ -32803,7 +32891,7 @@ Neu
           out.folderAfter = folderWidth(); out.folderVisible = a3.paneLayout?.folderPaneVisible;
           const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
           out.term = bar?.value;
-          out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-count")?.textContent;
+          out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-title")?.textContent;
           try { a3.gDBView?.doCommand(Ci.nsMsgViewCommandType.expandAll); } catch {}
           out.hits = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort();
           // Leeren kehrt zum Ordner davor zurück
@@ -32817,7 +32905,7 @@ Neu
               and res.get("folderVisible") is not False and res.get("folderAfter", 0) > 0 and res.get("folderAfter") == res.get("folderBefore")
               and res.get("term") == "paula@example.invalid"
               and {"halo-kopf-kontakt", "as-b1"} <= hits and "halo-kopf-jetzt" not in hits
-              and (res.get("header") or "").startswith("All Mailboxes") and res.get("back"))
+              and res.get("header") == "Searching – All Mailboxes" and res.get("back"))
         return ok, f"{res}"
     check("Mailkopf: „Search for <Name>“ im Adressmenü sucht alle Mails von und an die Adresse über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt", address_search, results)
 
@@ -32868,9 +32956,10 @@ Neu
           bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(1200);
           out.attrAfter = html.getAttribute("mc-search-stage");
           return out;""")
+        # zu Beginn über alle Postfächer (Board NAM2M, Maintainer 15.12.2026 „1. ja wie bei apple.“): StufeB zählt mit
         ok = (res.get("done") and res.get("stages") == ["headers", "body", None]
-              and res.get("headersEnd") == ["stufe-1", "stufe-2", "stufe-5"]
-              and res.get("inA") == ["stufe-1", "stufe-2", "stufe-3", "stufe-5"] and res.get("rows") == 4
+              and res.get("headersEnd") == ["stufe-1", "stufe-2", "stufe-5", "stufe-7"]
+              and res.get("inA") == ["stufe-1", "stufe-2", "stufe-3", "stufe-5", "stufe-6", "stufe-7"] and res.get("rows") == 6
               and "body" in (res.get("saved") or "").lower()
               and res.get("doneB") and (res.get("stagesB") or [])[-3:] == ["headers", "body", None] and res.get("inB") == ["stufe-6", "stufe-7"]
               and res.get("attrAfter") is None)
@@ -32939,9 +33028,10 @@ Neu
         ok = (res.get("done") and res.get("stages") == ["index", "body", None]
               and isinstance(seeded, list) and "index-1" in seeded and "index-2" in seeded and "index-4" not in seeded
               and int(res.get("gloda") or 0) >= 2 and early.get("searching") and {"index-1", "index-2"} <= set(early.get("ids") or [])
-              and res.get("ids") == ["index-1", "index-2", "index-5"] and res.get("rows") == 3 and res.get("glodaAfter") is None)
+              # zu Beginn über alle Postfächer (Board NAM2M): index-4 aus IndexB gehört dazu, sonst nichts
+              and res.get("ids") == ["index-1", "index-2", "index-4", "index-5"] and res.get("rows") == 4 and res.get("glodaAfter") is None)
         return ok, f"{res}"
-    check("Suche: Treffer aus Thunderbirds Index sofort, auch nur im Text; Ordnersuche ergänzt neue Mails, keine doppelten, nur im gewählten Ordner", search_gloda, results)
+    check("Suche: Treffer aus Thunderbirds Index sofort, auch nur im Text; Ordnersuche ergänzt neue Mails, keine doppelten, nur im gewählten Bereich (zu Beginn alle Postfächer)", search_gloda, results)
 
     def compose_freed():
         # Geschlossene Verfassen-Fenster werden freigegeben (21.11.2026): die Aufräumer der Erweiterung blieben bis zu ihrem
@@ -33152,7 +33242,7 @@ Neu
           if (out.paused) {
             // angehalten: die Zeilen stehen still, der Kopf muss sie gleich nennen (nicht erst am Ende der Suche)
             out.rows = rows();
-            out.header = await until(() => ownText?.endsWith(`, ${rows().toLocaleString("en-US")} results`) && ownText, 800) || ownText;
+            out.header = await until(() => ownText == `${rows().toLocaleString("en-US")} results` && ownText, 800) || ownText;
             out.rowsAfter = rows();
             session.resumeSearch();
           }
@@ -33168,8 +33258,9 @@ Neu
         if not res.get("paused"):
             return True, f"Suche schon vor dem Anhalten fertig – übersprungen {res}"
         n = res.get("rows") or 0
-        ok = (240 <= n < 960 and res.get("rowsAfter") == n and (res.get("header") or "").endswith(f", {n:,} results")
-              and res.get("endRows") == 960 and (res.get("endHeader") or "").endswith(", 960 results"))
+        # Unterzeile nur „<n> results“, der Bereich steht seit NAM2M im Titel „Searching – <Bereich>“
+        ok = (240 <= n < 960 and res.get("rowsAfter") == n and res.get("header") == f"{n:,} results"
+              and res.get("endRows") == 960 and res.get("endHeader") == "960 results")
         return ok, f"{res}"
     check("Suche: Kopf zählt die Treffer schon während der laufenden Suche über viele Postfächer (nicht „0 results“ bis zum Ende)", search_count_running, results)
 

@@ -2332,10 +2332,14 @@ function fitShortMessage(target) {
       const ro = new iw.ResizeObserver(later);
       ro.observe(mdoc.body || mdoc.documentElement);
       mdoc.addEventListener("load", later, true);
+      // Zoomstufe der Mailansicht: applyMailZoom hält die Breite der Seite fest, der Text ändert dann seine Größe in
+      // eigenen Pixeln nicht mehr (kein ResizeObserver-Aufruf) – „resize“ des Mailtexts kommt bei jeder Stufe
+      iw.addEventListener("resize", later);
       box.__mcShortFit.inner = () => {
         try {
           ro.disconnect();
           mdoc.removeEventListener("load", later, true);
+          iw.removeEventListener("resize", later);
           delete mdoc.__mcShortFit;
         } catch {} // gewollt: Dokument der Mail schon entladen
       };
@@ -2365,7 +2369,8 @@ function fitWideMessage(target) {
       try {
         const root = mdoc.documentElement;
         body.style.removeProperty("zoom");
-        const avail = root.clientWidth;
+        // vergrößerte Mailansicht (applyMailZoom): gerechnet wird mit der Breite bei 100 %, nicht mit der geschrumpften
+        const avail = mdoc.__mcZoomBase || root.clientWidth;
         const need = Math.max(body.scrollWidth, root.scrollWidth);
         if (avail > 0 && need > avail + 2) {
           // nicht kleiner als die Hälfte – sonst wird die Schrift unlesbar
@@ -2379,6 +2384,8 @@ function fitWideMessage(target) {
       }
     };
     apply();
+    // (applyMailZoom rechnet nach jeder Zoomstufe neu, die Breite bei 100 % bleibt dabei gleich)
+    mdoc.__mcFitApply = apply;
     if (!mdoc.__mcFitHooked) {
       mdoc.__mcFitHooked = true;
       // (Fensterbreite, Today-Pane, Seitenleiste – und nachgeladene Bilder)
@@ -2387,6 +2394,145 @@ function fitWideMessage(target) {
     }
   } catch (e) {
     log("fit message error", String(e).slice(0, 120));
+  }
+}
+
+// Zoom der Mailansicht wie Apple Mail (Board OXJXw): ⌘+ / ⌘− / ⌘0, Menü View › Zoom und Strg/⌘ + Mausrad bleiben
+// Thunderbirds Ganzseitenzoom des Mailtexts (browsingContext.fullZoom). Ohne Weiteres bricht eine Mail dabei neu
+// um (die Breite in CSS-Pixeln schrumpft mit jeder Stufe), Grafiken in Newslettern mit Breite 100 % bleiben dann
+// gleich groß und nur der Text wächst. Darum steht die Seite der Mail bei jeder Stufe auf der Breite, die sie bei
+// 100 % hätte: Text und Grafiken wachsen im selben Verhältnis, ist sie breiter als die Ansicht, scrollt sie
+// waagrecht. Pinch auf Trackpad oder Touch zoomt stufenlos (50–300 %), die Mitte des Pinchs bleibt stehen. Kopf und
+// Anhangsleiste liegen außerhalb des Mailtexts und bleiben unverändert. Die gewählte Stufe gilt auch für die
+// nächsten Mails und im eigenen Fenster, bis ⌘0 (Maintainer 15.12.2026); über einen Neustart hinaus nicht
+// gespeichert (Deutung des Designers). Nicht in den Karten der Konversation (Thunderbirds Zoom wirkt dort nicht)
+let MAIL_ZOOM = 1;
+const MAIL_ZOOM_MIN = 0.5;
+const MAIL_ZOOM_MAX = 3;
+function applyMailZoom(target) {
+  try {
+    const doc = target?.document || target?.ownerDocument || target;
+    const mp = doc?.getElementById?.("messagepane");
+    const cwin = doc?.defaultView;
+    if (!mp || !cwin || doc.documentElement.hasAttribute("mc-conv-card")) {
+      return;
+    }
+    // Pinch: einmal je Mailansicht (die Gesten des Mailtexts steigen zum Browser-Element auf)
+    if (!mp.__mcPinch) {
+      let start = null;
+      const onGesture = event => {
+        const bc = mp.browsingContext;
+        if (!bc) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.type == "MozMagnifyGestureStart" || !start) {
+          start = { z: bc.fullZoom || 1, acc: 0 };
+        }
+        if (event.type == "MozMagnifyGestureStart") {
+          return;
+        }
+        start.acc += event.delta || 0;
+        const z0 = bc.fullZoom || 1;
+        const z1 = Math.max(MAIL_ZOOM_MIN, Math.min(MAIL_ZOOM_MAX, Math.round(start.z * (1 + start.acc / 100) * 100) / 100));
+        if (Math.abs(z1 - z0) < 0.005) {
+          return;
+        }
+        const iw = mp.contentWindow;
+        // Mitte des Pinchs: im Mailtext liegen clientX/Y in dessen Pixeln (bei Stufe z0); danach so scrollen, dass
+        // derselbe Punkt an derselben Stelle der Ansicht bleibt. Außerhalb des Mailtexts um die Mitte der Ansicht
+        const inside = event.target?.ownerDocument == mp.contentDocument;
+        const cx = inside ? event.clientX : (iw?.innerWidth || 0) / 2;
+        const cy = inside ? event.clientY : (iw?.innerHeight || 0) / 2;
+        const px = (iw?.scrollX || 0) + cx;
+        const py = (iw?.scrollY || 0) + cy;
+        bc.fullZoom = z1;
+        MAIL_ZOOM = z1;
+        iw?.requestAnimationFrame(() => {
+          try {
+            iw.scrollTo(px - (cx * z0) / z1, py - (cy * z0) / z1);
+          } catch {} // gewollt: Mail inzwischen gewechselt
+        });
+      };
+      const onEnd = () => {
+        start = null;
+      };
+      const types = ["MozMagnifyGestureStart", "MozMagnifyGestureUpdate"];
+      types.forEach(t => mp.addEventListener(t, onGesture, true));
+      mp.addEventListener("MozMagnifyGesture", onEnd, true);
+      mp.__mcPinch = true;
+      onStop(cwin, () => {
+        types.forEach(t => mp.removeEventListener(t, onGesture, true));
+        mp.removeEventListener("MozMagnifyGesture", onEnd, true);
+        mp.__mcZoomUndo?.();
+        delete mp.__mcZoomUndo;
+        delete mp.__mcPinch;
+      });
+    }
+    const iw = mp.contentWindow;
+    const mdoc = mp.contentDocument;
+    const bc = mp.browsingContext;
+    if (!iw || !mdoc?.documentElement || !bc || mdoc.__mcZoomHooked) {
+      return;
+    }
+    mdoc.__mcZoomHooked = true;
+    const root = mdoc.documentElement;
+    const apply = () => {
+      try {
+        if (!root.isConnected) {
+          return;
+        }
+        const z = bc.fullZoom || 1;
+        // Stufe gilt für die nächsten Mails: geänderte Stufe merken (⌘0 = 1 setzt zurück)
+        MAIL_ZOOM = z;
+        const sc = mdoc.scrollingElement || root;
+        if (Math.abs(z - 1) < 0.005) {
+          delete mdoc.__mcZoomBase;
+          delete mdoc.__mcZoomPane;
+          root.style.removeProperty("width");
+          root.style.removeProperty("min-width");
+          root.style.removeProperty("max-width");
+        } else {
+          // Breite bei 100 % = sichtbare Breite jetzt × Zoom; feste Breite der Seite statt Neuumbruch (die sichtbare
+          // Breite des scrollenden Elements hängt nicht an der Breite der Seite)
+          // (gleich breite Ansicht: Breite behalten – klassische Scrollleisten zoomen nicht mit und änderten sie sonst
+          // je Stufe um ein paar Pixel)
+          const pane = Math.round(mp.getBoundingClientRect().width);
+          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : Math.round(sc.clientWidth * z);
+          mdoc.__mcZoomPane = pane;
+          if (base > 0 && mdoc.__mcZoomBase != base) {
+            mdoc.__mcZoomBase = base;
+            root.style.setProperty("width", `${base}px`, "important");
+            root.style.setProperty("min-width", `${base}px`, "important");
+            root.style.setProperty("max-width", "none", "important");
+          }
+        }
+        mdoc.__mcFitApply?.();
+      } catch {} // gewollt: Mail schon entladen
+    };
+    // neue Mail: die zuletzt gewählte Stufe übernehmen (setzt Thunderbird sie für das neue Dokument zurück oder ist es ein
+    // neues Fenster), danach misst „resize“ jede Änderung
+    if (Math.abs((bc.fullZoom || 1) - MAIL_ZOOM) >= 0.005) {
+      bc.fullZoom = MAIL_ZOOM;
+    }
+    apply();
+    // (Zoomstufe und Breite der Ansicht ändern die sichtbare Breite in Pixeln des Mailtexts – beides löst „resize“ aus)
+    const onResize = () => iw.requestAnimationFrame(apply);
+    iw.addEventListener("resize", onResize);
+    // Aufräumen: je Mailansicht nur das Dokument der gerade gezeigten Mail (das nächste ersetzt es)
+    mp.__mcZoomUndo = () => {
+      try {
+        iw.removeEventListener("resize", onResize);
+        root.style.removeProperty("width");
+        root.style.removeProperty("min-width");
+        root.style.removeProperty("max-width");
+        delete mdoc.__mcZoomBase;
+        delete mdoc.__mcZoomHooked;
+      } catch {} // gewollt: Mail schon entladen
+    };
+  } catch (e) {
+    log("mail zoom error", String(e).slice(0, 120));
   }
 }
 
@@ -16111,6 +16257,7 @@ class CardEnhancer {
       const refresh = event => {
         w.setTimeout(() => this.updateStarButton(w), 0);
         if (event?.type == "MsgLoaded") {
+          applyMailZoom(event.target);
           fitWideMessage(event.target);
           fitShortMessage(event.target);
           decorateAttachments(event.target);

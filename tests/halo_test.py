@@ -281,6 +281,7 @@ TEIL_ANDERE = []  # Namen der Prüfungen, die anderen Teilen gehören
 TEIL_SCHLUESSEL = {}
 TEIL_ANKER = {}
 IN_CHECK = False
+LAEUFT = None    # (Name, Beginn) der laufenden Prüfung, für die Meldung beim Abbruch durch ein Signal
 LAST_END = None  # Ende der vorigen Prüfung: die Dauer einer Prüfung zählt ihre Vorbereitung mit
 CHECK_M = None  # Marionette des laufenden Tests (setzt main)
 DURATIONS = []
@@ -406,7 +407,7 @@ def teil_schluessel(name, nach=None):
 
 
 def check(name, fn, results, immer=False, bekannt=False, nach=None):
-    global IN_CHECK, LAST_END
+    global IN_CHECK, LAEUFT, LAST_END
     if bekannt:
         name = f"BEKANNTER FEHLER: {name}"
     # vor jedem Filter merken: auch eine übersprungene Prüfung kann Anker einer späteren sein
@@ -428,7 +429,7 @@ def check(name, fn, results, immer=False, bekannt=False, nach=None):
         TEIL_GELAUFEN.append(name)
     start = LAST_END or time.time()
     mark_check(name)
-    IN_CHECK = True
+    IN_CHECK, LAEUFT = True, (name, time.time())
     try:
         ok, detail = fn()
     except Exception as e:  # Fehler in der Prüfung selbst zählen als Fehlschlag
@@ -1232,13 +1233,23 @@ SIGNAL_CODE = None    # Signal während des Aufräumens: Exitcode für danach
 ABGEBROCHEN = False   # durch Signal abgebrochen: keine Nachträge mehr über Marionette (Antwort evtl. noch unterwegs)
 
 
+def abbruch_ort(jetzt):
+    """Wo ein Abbruch den Lauf trifft: die laufende Prüfung mit ihrer Dauer, sonst die zuletzt beendete (dann steckt
+    die Vorbereitung der nächsten)."""
+    if IN_CHECK and LAEUFT:
+        return f"laufende Prüfung „{LAEUFT[0]}“ (seit {jetzt - LAEUFT[1]:.0f} s)"
+    if DURATIONS:
+        return f"zwischen zwei Prüfungen, zuletzt beendet „{DURATIONS[-1][1]}“ (vor {jetzt - LAST_END:.0f} s)"
+    return "vor der ersten Prüfung"
+
+
 def signal_beenden(signum, frame):
     global SIGNAL_CODE, ABGEBROCHEN
     if AUFRAEUMEN:
         SIGNAL_CODE = SIGNAL_CODE or 128 + signum
         return
     ABGEBROCHEN = True
-    print(f"\nAbbruch durch Signal {signum}: räume auf (Thunderbird beenden, Profil löschen) …", flush=True)
+    print(f"\nAbbruch durch Signal {signum}, {abbruch_ort(time.time())}: räume auf (Thunderbird beenden, Profil löschen) …", flush=True)
     raise SystemExit(128 + signum)
 
 

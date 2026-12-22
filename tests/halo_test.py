@@ -26278,8 +26278,14 @@ def run_checks(m, version, profile, results):
                                         sicht = lambda i: all((fr[j]["e"].get(k) or [0, 0, 0])[2] > 0 for j in (i - 1, i))
                                         gross = [g for g in gross if sicht(g[0])]
                                     if passt(k) and gross:
-                                        bad.append(f"{lage}: {k} springt {gross[0][1]:.0f} px in Bild {gross[0][0]} (Kante höchstens {a['kante']} px"
-                                                   + (f", Weg {a['weg'][k]} × Kante" if k in a.get("weg", {}) else "") + ")")
+                                        b0 = gross[0][0]
+                                        bad.append(f"{lage}: {k} springt {gross[0][1]:.0f} px (Breite {gross[0][2]:.0f}, oben {gross[0][3]:.0f} px) in Bild {b0} (Kante höchstens {a['kante']} px"
+                                                   + (f", Weg {a['weg'][k]} × Kante" if k in a.get("weg", {}) else "") + ")"
+                                                   # Bildreihe (Zeit, Leiste [links, Breite], Element [links, oben, Breite, Höhe, Deckkraft], Zeichen
+                                                   # der laufenden Bewegung, Variablen der Zeile): was im Sprungbild woher kommt
+                                                   + f"; Bewegung Bild {a['i0']}–{a['i1']}; Bilder "
+                                                   + str([(round(f["t"]), f["kern"], f["e"].get(k), f["flags"], f.get("vars"), (f.get("bar") or {}).get("--mc-chat-search-max"))
+                                                          for f in fr[max(0, b0 - 4):b0 + 3]]))
                                 for k, v in a["ende"].items():
                                     if passt(k) and max(x[1] for x in v) > 1.5:
                                         bad.append(f"{lage}: {k} nach dem Ende noch {max(x[1] for x in v)} px")

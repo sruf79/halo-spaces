@@ -23,6 +23,11 @@ test("Bildfarbe: bunte Punkte wiegen mehr als graue", () => {
   assert.ok(r > 190, `Rotanteil ${r} näher an der bunten Farbe`);
 });
 
+test("Bildfarbe: mehrfarbiges Bild ergibt die stärkste Farbe, nicht das trübe Mittel; nur Graues ergibt Grau", () => {
+  assert.equal(bildFarbe(punkte([220, 40, 40], [220, 40, 40], [40, 160, 60], [40, 80, 220])), "#dc2828");
+  assert.equal(bildFarbe(punkte([120, 120, 120], [140, 140, 140])), "#828282");
+});
+
 const mail = (id, author, recipients, date, ccList = "") => ({ id, author, recipients, ccList, date });
 
 test("Recent Mail: von und an den Kontakt, neueste zuerst, höchstens drei", () => {

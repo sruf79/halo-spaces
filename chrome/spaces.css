@@ -3689,32 +3689,35 @@ body:not(.layout-table) #cardsPane:not([hidden]) ~ #detailsPane::before {
 #viewContact > header {
   position: relative !important;
   isolation: isolate !important;
-  overflow: clip !important;
 }
 
+/* Der Schein reicht bis an die Ränder des Detailbereichs (Innenabstand von
+   #viewContact 21 px) und ist dort überall ausgelaufen: seitlich höchstens
+   die halbe Breite, nach oben blendet ihn die Maske vor der Leiste aus, die
+   in einem anderen Dokument liegt. Mitte = Mitte des Bildes (21 + 40 + 130) */
 #viewContact > header:has(.contact-header:not([hidden]))::before {
   content: "" !important;
   position: absolute !important;
   z-index: -1 !important;
   inset-inline-start: 50% !important;
-  top: -140px !important;
-  width: 640px !important;
-  height: 520px !important;
   translate: -50% 0 !important;
-  border-radius: 50% !important;
+  top: -21px !important;
+  width: min(680px, 100% + 42px) !important;
+  height: 520px !important;
   pointer-events: none !important;
-  background: radial-gradient(closest-side,
-    color-mix(in srgb, var(--mc-card-color, #8A97C5) 26%, transparent),
-    color-mix(in srgb, var(--mc-card-color, #8A97C5) 12%, transparent) 55%,
+  --mc-glow: 26%;
+  --mc-glow-mid: 12%;
+  background: radial-gradient(50% 329px at 50% 191px,
+    color-mix(in srgb, var(--mc-card-color, #8A97C5) var(--mc-glow), transparent),
+    color-mix(in srgb, var(--mc-card-color, #8A97C5) var(--mc-glow-mid), transparent) 55%,
     transparent) !important;
+  mask-image: linear-gradient(to bottom, transparent, #000 110px) !important;
 }
 
 @media (prefers-color-scheme: dark) {
   #viewContact > header:has(.contact-header:not([hidden]))::before {
-    background: radial-gradient(closest-side,
-      color-mix(in srgb, var(--mc-card-color, #8A97C5) 34%, transparent),
-      color-mix(in srgb, var(--mc-card-color, #8A97C5) 15%, transparent) 55%,
-      transparent) !important;
+    --mc-glow: 34%;
+    --mc-glow-mid: 15%;
   }
 }
 
@@ -3751,6 +3754,16 @@ body:not(.layout-table) #cardsPane:not([hidden]) ~ #detailsPane::before {
   object-fit: cover !important;
 }
 
+/* Kreis der Verteilerliste: dieselbe Auflage wie die Kreise der Liste */
+#viewContact .list-header .recipient-avatar::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  border-radius: 50% !important;
+  pointer-events: none !important;
+  box-shadow: var(--mt-av-rim) !important;
+}
+
 /* Logo einer Firma: Ring folgt der eckigen Form */
 #detailsPane[mc-card-logo] :is(.mc-photo-ring, .mc-photo-ring > #viewContactPhoto) {
   border-radius: 56px !important;
@@ -3778,6 +3791,7 @@ body:not(.layout-table) #cardsPane:not([hidden]) ~ #detailsPane::before {
 
 #mcRecentMail button {
   appearance: none !important;
+  min-width: 0 !important;
   border: none !important;
   background: none !important;
   margin: 0 !important;
@@ -3850,9 +3864,10 @@ body:not(.layout-table) #cardsPane:not([hidden]) ~ #detailsPane::before {
 
 /* Zwei Spalten bei breitem Fenster (Maintainer 8.12.2026): Angaben
    nebeneinander, Aktionen, Notizen und „Recent Mail“ über die ganze Breite.
-   Ab 824 px Detailbreite (760 px Karten plus Rand): jede Spalte ist dann mit
-   mindestens 374 px nicht schmaler als die Karten der Vorschau a3 */
-@container mc-contact (min-width: 824px) {
+   Ab 824 px Detailbreite (760 px Karten plus Rand; die Abfrage misst ohne die
+   2 × 21 px Innenabstand): jede Spalte ist dann mit mindestens 374 px nicht
+   schmaler als die Karten der Vorschau a3 */
+@container mc-contact (min-width: 782px) {
   #detailsBody {
     display: grid !important;
     grid-template-columns: 1fr 1fr !important;

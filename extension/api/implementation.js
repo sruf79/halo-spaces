@@ -1885,31 +1885,44 @@ function bildAnteil(now, last, dauer) {
 }
 
 // Kontaktkarte (Variante A, Board Qy5xg): Hauptfarbe eines Fotos oder Logos für Schein und Ring. data sind RGBA-Werte
-// eines klein gezeichneten Bildes; durchsichtige, fast weiße und fast schwarze Punkte zählen nicht, bunte Punkte
-// zählen nach ihrer Sättigung mehr als graue. Ohne verwertbare Punkte null (dann die Farbe des Initialen-Kreises)
+// eines klein gezeichneten Bildes; durchsichtige, fast weiße und fast schwarze Punkte zählen nicht. Bunte Punkte werden
+// nach Farbton gesammelt (12 Fächer, Gewicht Sättigung im Quadrat), das stärkste Fach ergibt die Farbe:
+// ein Mittel über alles wäre bei mehrfarbigen Bildern ein trübes Braun oder Grau. Ohne bunte Punkte das Mittel
+// der grauen, ohne verwertbare Punkte null (dann die Farbe des Initialen-Kreises)
 function bildFarbe(data) {
-  let r = 0, g = 0, b = 0, n = 0;
+  const bins = Array.from({ length: 12 }, () => [0, 0, 0, 0]);
+  const grey = [0, 0, 0, 0];
+  const add = (t, w, pr, pg, pb) => {
+    t[0] += pr * w;
+    t[1] += pg * w;
+    t[2] += pb * w;
+    t[3] += w;
+  };
   for (let i = 0; i + 3 < data.length; i += 4) {
     const a = data[i + 3] / 255;
     if (a < 0.5) {
       continue;
     }
     const pr = data[i], pg = data[i + 1], pb = data[i + 2];
-    const max = Math.max(pr, pg, pb), min = Math.min(pr, pg, pb);
+    const max = Math.max(pr, pg, pb), min = Math.min(pr, pg, pb), span = max - min;
     if (max > 245 && min > 235 || max < 18) {
       continue;
     }
-    const w = a * (0.15 + (max ? (max - min) / max : 0));
-    r += pr * w;
-    g += pg * w;
-    b += pb * w;
-    n += w;
+    const sat = span / max;
+    if (sat < 0.12) {
+      add(grey, a, pr, pg, pb);
+      continue;
+    }
+    const hue = max == pr ? ((pg - pb) / span + 6) % 6 : max == pg ? (pb - pr) / span + 2 : (pr - pg) / span + 4;
+    add(bins[Math.floor(hue * 2) % 12], a * sat * sat, pr, pg, pb);
   }
-  if (!n) {
+  const best = bins.reduce((x, y) => y[3] > x[3] ? y : x);
+  const sum = best[3] ? best : grey;
+  if (!sum[3]) {
     return null;
   }
-  const hex = v => Math.round(v / n).toString(16).padStart(2, "0");
-  return `#${hex(r)}${hex(g)}${hex(b)}`;
+  const hex = v => Math.round(v / sum[3]).toString(16).padStart(2, "0");
+  return `#${hex(sum[0])}${hex(sum[1])}${hex(sum[2])}`;
 }
 
 // Kontaktkarte „Recent Mail“ (Board Qy5xg): aus Kopfzeilen ({ id, author, recipients, ccList, date }) die neuesten n
@@ -12603,10 +12616,13 @@ class CardEnhancer {
       };
       photo.addEventListener("load", setColor);
 
-      // „Recent Mail“: neueste Mails aus den Postfächern aller Konten (höchstens 60), je Ordner nur die
-      // jüngsten Kopfzeilen, ein Ordner je Schritt (die Ansicht bleibt bedienbar)
-      const PER_FOLDER = 300, MAX_FOLDERS = 60;
-      let token = 0, shownUID = null;
+      // „Recent Mail“: zuerst Thunderbirds Suchindex (rechnet im Hintergrund und kennt den ganzen Bestand), danach die
+      // Kopfzeilen der Ordner für alles, was im Index noch fehlt. Ein Ordner, dessen Datenbank nicht offen ist, wird nur
+      // bis OPEN_MAX Mails geöffnet: das Öffnen lässt sich nicht unterbrechen (2 × 8000 Mails: Fenster stand 0,65 s).
+      // Gelesen wird in Scheiben von SLICE_MS, ein Kontaktwechsel bricht ab (token)
+      const PER_FOLDER = 3000, MAX_FOLDERS = 60, OPEN_MAX = 1500, SLICE_MS = 6, START_MS = 60, INDEX_WAIT_MS = 1500;
+      let token = 0, shownKey = null, timer = null;
+      const known = new Map(); // Kontakt und Adressen → zuletzt gezeigte Mails (beim Zurückblättern sofort da)
       const F = Ci.nsMsgFolderFlags;
       const folders = () => {
         let all = [];
@@ -12617,32 +12633,135 @@ class CardEnhancer {
         const skip = F.Virtual | F.Trash | F.Junk | F.Drafts | F.Templates | F.Queue;
         const first = f => f.isSpecialFolder(F.Inbox | F.SentMail, true) ? 0 : 1;
         return all.filter(f => !f.isServer && !(f.flags & skip) && !f.isSpecialFolder(F.Trash | F.Junk, true))
-          .sort((a, b) => first(a) - first(b)).slice(0, MAX_FOLDERS);
+          .sort((x, y) => first(x) - first(y)).slice(0, MAX_FOLDERS);
       };
-      const collect = (addresses, done) => {
-        const my = ++token;
+      const isOpen = f => {
+        try {
+          return !!MailServices.db.cachedDBForFolder(f);
+        } catch {
+          return false;
+        }
+      };
+      // Mails von und an die Adressen aus dem Suchindex; leer, wenn er aus ist oder nicht rechtzeitig antwortet
+      const fromIndex = addresses => new Promise(resolve => {
+        if (!this.glodaEnabled()) {
+          resolve([]);
+          return;
+        }
+        const wait = cw.setTimeout(() => resolve([]), INDEX_WAIT_MS);
+        const finish = items => {
+          cw.clearTimeout(wait);
+          resolve(items);
+        };
+        try {
+          const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
+          const { GlodaConstants } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaConstants.sys.mjs");
+          const ask = (query, then) => query.getCollection({
+            onItemsAdded() {},
+            onItemsModified() {},
+            onItemsRemoved() {},
+            onQueryCompleted: c => {
+              try {
+                then(c.items);
+              } catch (e) {
+                log("recent mail index error", e);
+                finish([]);
+              }
+            },
+          });
+          const who = Gloda.newQuery(GlodaConstants.NOUN_IDENTITY);
+          who.kind("email");
+          who.value(...addresses.map(a => a.toLowerCase()));
+          ask(who, ids => {
+            if (!ids.length) {
+              finish([]);
+              return;
+            }
+            const query = Gloda.newQuery(GlodaConstants.NOUN_MESSAGE);
+            query.involves(...ids);
+            query.orderBy("-date");
+            query.limit(12);
+            const list = l => (l || []).map(i => `<${i.value}>`).join(", ");
+            const skip = F.Trash | F.Junk | F.Drafts | F.Templates | F.Queue;
+            ask(query, msgs => finish(msgs.filter(m => {
+              const f = m.folderURI && MailServices.folderLookup.getFolderForURL(m.folderURI);
+              return f && !f.isSpecialFolder(skip, true);
+            }).map(m => ({ id: m.headerMessageID, author: `<${m.from?.value || ""}>`, recipients: list(m.to), ccList: list(m.cc),
+              date: m.date.getTime() * 1000, subject: m.subject, name: m.from?.contact?.name, read: m.read !== false, index: m }))));
+          });
+        } catch (e) {
+          log("recent mail index error", e);
+          finish([]);
+        }
+      });
+      // Kopfzeilen der Ordner, in Scheiben; done(items) nur, wenn der Kontakt noch derselbe ist
+      const fromHeaders = (my, addresses, done) => {
+        const want = addresses.map(a => a.toLowerCase());
         const list = folders();
         const items = [];
-        const step = i => {
+        let i = 0, en = null, k = 0;
+        const step = () => {
           if (my != token) {
             return;
           }
-          if (i >= list.length) {
-            done(recentMailPick(items, addresses, 3));
-            return;
-          }
-          try {
-            const en = list[i].msgDatabase?.reverseEnumerateMessages();
-            let k = 0;
-            while (en?.hasMoreElements() && k++ < PER_FOLDER) {
+          const end = cw.performance.now() + SLICE_MS;
+          while (i < list.length && cw.performance.now() < end) {
+            try {
+              if (!en) {
+                const f = list[i];
+                const count = f.getTotalMessages(false);
+                en = count > 0 && (isOpen(f) || count <= OPEN_MAX) ? f.msgDatabase?.reverseEnumerateMessages() : null;
+                k = 0;
+              }
+              if (!en || k++ >= PER_FOLDER || !en.hasMoreElements()) {
+                en = null;
+                i++;
+                continue;
+              }
               const hdr = en.getNext().QueryInterface(Ci.nsIMsgDBHdr);
-              items.push({ id: hdr.messageId, author: hdr.author, recipients: hdr.recipients,
-                ccList: hdr.ccList, date: hdr.date, hdr });
+              const text = `${hdr.author},${hdr.recipients},${hdr.ccList}`.toLowerCase();
+              if (want.some(a => text.includes(a))) {
+                items.push({ id: hdr.messageId, author: hdr.author, recipients: hdr.recipients, ccList: hdr.ccList,
+                  date: hdr.date, subject: (hdr.flags & Ci.nsMsgMessageFlags.HasRe ? "Re: " : "") + (hdr.mime2DecodedSubject || ""), name: senderName(hdr), read: hdr.isRead, hdr });
+              }
+            } catch {
+              // gewollt: Ordner ohne lesbare Datenbank (IMAP noch nie geöffnet) auslassen
+              en = null;
+              i++;
             }
-          } catch {} // gewollt: Ordner ohne geöffnete Datenbank (IMAP noch nie geöffnet) auslassen
-          cw.setTimeout(() => step(i + 1), 0);
+          }
+          if (i < list.length) {
+            cw.requestIdleCallback(step, { timeout: 200 });
+          } else {
+            done(items);
+          }
         };
-        step(0);
+        step();
+      };
+      const senderName = hdr => {
+        const a = MailServices.headerParser.parseDecodedHeader(hdr.mime2DecodedAuthor)[0];
+        return a?.name || a?.email || "";
+      };
+      const collect = async (card, addresses, key) => {
+        const my = ++token;
+        const show = items => {
+          const mails = recentMailPick(items, addresses, 3);
+          known.delete(key);
+          known.set(key, mails);
+          if (known.size > 50) {
+            known.delete(known.keys().next().value);
+          }
+          render(card, mails);
+        };
+        const index = await fromIndex(addresses);
+        if (my != token) {
+          return;
+        }
+        if (index.length) {
+          show(index);
+        }
+        // Kopfzeilen zuerst: bei derselben Mail gilt deren Stand (gelesen, Betreff)
+        fromHeaders(my, addresses, items => show([...items, ...index]));
       };
       const dateText = usec => {
         const t = new cw.Date(usec / 1000);
@@ -12651,10 +12770,19 @@ class CardEnhancer {
         if (t.toDateString() == now.toDateString()) {
           return `${tr("Today")}, ${t.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit" })}`;
         }
-        return t.toLocaleDateString(loc, { weekday: "short", month: "short", day: "numeric" });
+        // ältere Jahre mit Jahr statt Wochentag
+        return t.toLocaleDateString(loc, t.getFullYear() == now.getFullYear() ? { weekday: "short", month: "short", day: "numeric" }
+          : { year: "numeric", month: "short", day: "numeric" });
       };
       // Klick auf eine Mail: dieselbe Suche wie „Show All“, danach genau diese Mail auswählen
-      const selectLater = hdr => {
+      const selectLater = mail => {
+        let hdr = mail.hdr;
+        try {
+          hdr ||= mail.index.folderMessage;
+        } catch {} // gewollt: Mail inzwischen verschoben, dann bleibt es bei der Suche
+        if (!hdr) {
+          return;
+        }
         const until = Date.now() + 8000;
         const tryIt = () => {
           const a3 = w.document.getElementById("tabmail")?.currentAbout3Pane;
@@ -12674,14 +12802,21 @@ class CardEnhancer {
         w.setTimeout(tryIt, 200);
       };
       const render = (card, mails) => {
-        d.getElementById("mcRecentMail")?.remove();
+        const old = d.getElementById("mcRecentMail");
         const body = d.getElementById("detailsBody");
         if (!mails.length || !body) {
+          old?.remove();
+          return;
+        }
+        const state = JSON.stringify([card.UID, card.displayName, ...mails.map(m => [m.id, m.subject, m.read, dateText(m.date)])]);
+        if (old?.__mcState == state) {
           return;
         }
         const own = new Set([card.primaryEmail, ...(card.emailAddresses || [])].map(a => String(a || "").toLowerCase()));
+        const me = new Set([...MailServices.accounts.allIdentities].map(i => (i.email || "").toLowerCase()).filter(Boolean));
         const sec = d.createElement("section");
         sec.id = "mcRecentMail";
+        sec.__mcState = state;
         const head = d.createElement("div");
         head.className = "mc-recent-head";
         const h2 = d.createElement("h2");
@@ -12696,49 +12831,62 @@ class CardEnhancer {
           const li = d.createElement("li");
           const row = d.createElement("button");
           row.className = "mc-recent-row";
-          row.toggleAttribute("mc-unread", !m.hdr.isRead);
-          const fromContact = (String(m.hdr.author || "").toLowerCase().match(/[^\s<>,;"']+@[^\s<>,;"']+/g) || [])
-            .some(a => own.has(a));
+          row.toggleAttribute("mc-unread", !m.read);
+          // Absender: der Kontakt, ich oder jemand Drittes (Mail an mehrere)
+          const from = String(m.author || "").toLowerCase().match(/[^\s<>,;"']+@[^\s<>,;"']+/g) || [];
           const who = d.createElement("strong");
-          who.textContent = fromContact ? (card.displayName || card.primaryEmail) : tr("Me");
+          who.textContent = from.some(x => own.has(x)) ? (card.displayName || card.primaryEmail)
+            : from.some(x => me.has(x)) ? tr("Me") : m.name || from[0] || "";
           const subj = d.createElement("span");
           subj.className = "mc-recent-subject";
-          subj.append(who, ` – ${m.hdr.mime2DecodedSubject || ""}`);
+          subj.append(who, m.subject ? ` – ${m.subject}` : "");
           const date = d.createElement("span");
           date.className = "mc-recent-date";
           date.textContent = dateText(m.date);
           row.append(subj, date);
           row.addEventListener("click", () => {
             if (this.contactMailSearch(w, card.primaryEmail)) {
-              selectLater(m.hdr);
+              selectLater(m);
             }
           });
           li.appendChild(row);
           ul.appendChild(li);
         }
         sec.append(head, ul);
+        if (old) {
+          old.replaceWith(sec);
+          return;
+        }
         const notes = d.getElementById("notes");
         body.insertBefore(sec, notes?.parentNode == body ? notes : null);
       };
-      const refresh = () => {
+      const refresh = again => {
         const card = cw.detailsPane?.currentCard;
-        const uid = view.hidden || !card || card.isMailList ? null : card.UID;
-        if (uid == shownUID) {
+        const addresses = view.hidden || !card || card.isMailList ? []
+          : [...new Set([card.primaryEmail, ...(card.emailAddresses || [])].filter(Boolean))];
+        const key = addresses.length ? [card.UID, ...addresses].join("|") : null;
+        if (key == shownKey && !again) {
           return;
         }
-        shownUID = uid;
+        shownKey = key;
         token++;
-        d.getElementById("mcRecentMail")?.remove();
-        if (!uid) {
+        cw.clearTimeout(timer);
+        if (!key) {
+          d.getElementById("mcRecentMail")?.remove();
           return;
         }
-        const addresses = [card.primaryEmail, ...(card.emailAddresses || [])].filter(Boolean);
-        collect(addresses, mails => {
-          if (shownUID == uid) {
-            render(card, mails);
-          }
-        });
+        render(card, known.get(key) || []);
+        // kurz warten: beim Blättern durch die Liste sucht nur der Kontakt, bei dem man stehen bleibt
+        timer = cw.setTimeout(() => collect(card, addresses, key).catch(e => log("recent mail error", e)), START_MS);
       };
+      // zurück im Adressbuch: inzwischen gekommene oder gelesene Mails
+      const onTab = () => {
+        if (w.document.getElementById("tabmail")?.currentTabInfo?.browser?.contentWindow == cw) {
+          refresh(true);
+        }
+      };
+      const tabs = w.document.getElementById("tabmail")?.tabContainer;
+      tabs?.addEventListener("TabSelect", onTab);
       let queued = false;
       const mo = new cw.MutationObserver(() => {
         if (!queued) {
@@ -12760,6 +12908,8 @@ class CardEnhancer {
       restorers.push(() => {
         mo.disconnect();
         token++;
+        cw.clearTimeout(timer);
+        tabs?.removeEventListener("TabSelect", onTab);
         photo.removeEventListener("load", setColor);
         wrap.before(photo);
         wrap.remove();

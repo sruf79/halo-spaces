@@ -32787,7 +32787,7 @@ Neu
           if (!F.getTotalMessages(false)) {
             const L = F.QueryInterface(Ci.nsIMsgLocalMailFolder);
             L.addMessage(mail("Karte eins", "kk-1", `Rita Recent <${addr}>`, "Halo Test <halo@example.invalid>", "Mon, 02"));
-            L.addMessage(mail("Karte zwei", "kk-2", "Halo Test <halo@example.invalid>", `Rita Recent <${addr}>`, "Tue, 03"));
+            L.addMessage(mail("Karte zwei", "kk-2", "Otto Dritt <otto@example.invalid>", `Halo Test <halo@example.invalid>, Rita Recent <${addr}>`, "Tue, 03"));
             L.addMessage(mail("Karte fremd", "kk-x", "Otto Fremd <otto@example.invalid>", "Halo Test <halo@example.invalid>", "Fri, 06"));
             L.addMessage(mail("Karte drei", "kk-3", `Rita Recent <${addr}>`, "Halo Test <halo@example.invalid>", "Wed, 04"));
             L.addMessage(mail("Karte vier", "kk-4", `Rita Recent <${addr}>`, "Halo Test <halo@example.invalid>", "Thu, 05"));
@@ -32823,6 +32823,11 @@ Neu
           out.rows = rows.map(r => r.querySelector(".mc-recent-subject").textContent);
           out.unread = rows.map(r => r.hasAttribute("mc-unread"));
           out.date = rows[0]?.querySelector(".mc-recent-date")?.textContent;
+          // „Show All“ endet an derselben Kante wie die Datumsangaben; der Schein bleibt im Detailbereich (keine harte Kante, kein Querscrollen)
+          const re = q => Math.round(ad.querySelector(q).getBoundingClientRect().right);
+          out.kante = re("#mcRecentMail .mc-recent-all") - re("#mcRecentMail .mc-recent-date");
+          const vc = ad.getElementById("viewContact");
+          out.schein = { rand: vc.clientWidth - parseFloat(glow.width), quer: vc.scrollWidth - vc.clientWidth, maske: glow.maskImage.startsWith("linear-gradient") };
           out.head = [ad.querySelector("#mcRecentMail h2")?.textContent, ad.querySelector("#mcRecentMail .mc-recent-all")?.textContent];
           // vor den Notizen
           out.beforeNotes = ad.getElementById("mcRecentMail").nextElementSibling?.id;
@@ -32831,12 +32836,15 @@ Neu
           const cols = () => cs(body).gridTemplateColumns.split(" ").filter(Boolean).length;
           const R = e => e.getBoundingClientRect();
           const em = ad.getElementById("emailAddresses"), ph = ad.getElementById("phoneNumbers"), notes = ad.getElementById("notes"), rm = ad.getElementById("mcRecentMail");
+          view.style.setProperty("box-sizing", "border-box", "important"); // Breite samt Innenabstand wie im Fenster
           view.style.setProperty("width", "700px", "important"); await ruhig(300);
           out.narrow = { display: cs(body).display, sameRow: Math.round(R(em).top) == Math.round(R(ph).top) };
-          view.style.setProperty("width", "1000px", "important"); await ruhig(300);
+          view.style.setProperty("width", "823px", "important"); await ruhig(300);
+          out.knapp = Math.round(R(em).top) == Math.round(R(ph).top);
+          view.style.setProperty("width", "824px", "important"); await ruhig(300);
           out.wide = { cols: cols(), sameRow: Math.round(R(em).top) == Math.round(R(ph).top), colW: Math.round(R(em).width),
             notesFull: Math.round(R(notes).width) == Math.round(R(body).width), recentFull: Math.round(R(rm).width) == Math.round(R(body).width) };
-          view.style.removeProperty("width"); await ruhig(200);
+          view.style.removeProperty("width"); view.style.removeProperty("box-sizing"); await ruhig(200);
           // „Show All“: Mail-Space mit der Adresse im Suchfeld
           ad.querySelector("#mcRecentMail .mc-recent-all").click();
           await bis(() => tm.currentTabInfo?.mode?.name == "mail3PaneTab", "Mail-Space nach Show All", 6000);
@@ -32866,7 +32874,9 @@ Neu
         ok = (r.get("cls") == "mc-photo-ring" and r.get("w") == 260 and r.get("photoW") == 260 and r.get("shadow") and r.get("rim")
               and (res.get("color") or "").lower() == "#8a97c5"
               and (res.get("glow") or {}).get("content") not in (None, "none") and (res.get("glow") or {}).get("bg")
-              and res.get("rows") == ["Rita Recent – Karte vier", "Rita Recent – Karte drei", "Me – Karte zwei"]
+              and res.get("rows") == ["Rita Recent – Karte vier", "Rita Recent – Karte drei", "Otto Dritt – Karte zwei"]
+              and abs(res.get("kante", 99)) <= 1 and (res.get("schein") or {}).get("rand", -1) >= 0
+              and (res.get("schein") or {}).get("quer") == 0 and (res.get("schein") or {}).get("maske") and res.get("knapp") is False
               and res.get("unread") == [True, False, True]
               and bool(res.get("date")) and res.get("head") == ["Recent Mail", "Show All"] and res.get("beforeNotes") == "notes"
               and not nr.get("sameRow") and wd.get("cols") == 2 and wd.get("sameRow") and wd.get("colW", 0) >= 374
@@ -32875,6 +32885,58 @@ Neu
               and res.get("selected") == "kk-3@example.invalid")
         return ok, f"{res}"
     check("Kontakte: Kontaktkarte mit Ring und Schein in der Bildfarbe, „Recent Mail“ (drei neueste von und an den Kontakt, ungelesen mit Punkt), „Show All“ und Klick auf eine Mail springen in den Mail-Space, zwei Spalten erst ab 824 px", contact_card, results)
+
+    def contact_card_index():
+        # „Recent Mail“ aus Thunderbirds Suchindex: Ordner, deren Datenbank nicht offen ist und die viele Mails haben,
+        # öffnet die Karte nicht (das Fenster stünde sonst), die Mails kommen dann aus dem Index. Nachgestellt: die
+        # Kopfzeile nennt nach dem Indizieren einen anderen Absender, nur der Index kennt die Mail noch als die des Kontakts.
+        # Dazu: eigene Mail heißt „Me“, eine Antwort behält „Re:“
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { VCardUtils } = ChromeUtils.importESModule("resource:///modules/VCardUtils.sys.mjs");
+          const { GlodaMsgIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/IndexMsg.sys.mjs");
+          const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KarteIndex")) { root.createSubfolder("KarteIndex", null); await bis(() => root.containsChildNamed("KarteIndex"), "Ordner KarteIndex", 4000); }
+          const F = root.getChildNamed("KarteIndex"), addr = "ina@kontaktindex.example.invalid";
+          // eigene Adresse: im gezielten Lauf (--only) gibt es noch keine, dann eine für diese Prüfung anlegen
+          let me = [...MailServices.accounts.allIdentities].map(i => i.email).find(Boolean), neu = null;
+          const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
+          if (!me) { neu = MailServices.accounts.createIdentity(); me = neu.email = "halo@example.invalid"; acc.addIdentity(neu); }
+          const mail = (subject, id, from, to, day) => unescape(encodeURIComponent([`From: ${from}`, `To: ${to}`, `Subject: ${subject}`,
+            `Date: ${day} Nov 2026 10:00:00 +0100`, `Message-ID: <${id}@example.invalid>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Hallo.", ""].join("\r\n")));
+          if (!F.getTotalMessages(false)) {
+            const L = F.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            L.addMessage(mail("Index eins", "ki-1", `Ina Index <${addr}>`, `<${me}>`, "Mon, 02"));
+            L.addMessage(mail("Re: Index zwei", "ki-2", `<${me}>`, `Ina Index <${addr}>`, "Tue, 03"));
+            await bis(() => F.getTotalMessages(false) >= 2, "Testmails gespeichert", 4000);
+          }
+          const h1 = [...F.messages].find(h => h.messageId == "ki-1@example.invalid");
+          GlodaMsgIndexer.indexMessages([[F, h1.messageKey]]);
+          const indexed = () => new Promise(r => Gloda.getMessageCollectionForHeader(h1, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {},
+            onQueryCompleted: c => r(c.items.length > 0) }));
+          const out = { me };
+          for (let i = 0; i < 300 && !(out.indexed = await indexed()); i++) await wait(100);
+          h1.author = "Jemand Anders <anders@example.invalid>";
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          const card = book.addCard(VCardUtils.vCardToAbCard("BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ina Index\r\nEMAIL;PREF=1:" + addr + "\r\nEND:VCARD\r\n"));
+          tm.openTab("addressBookTab", {});
+          const cw = await bis(() => tm.currentTabInfo.mode.name == "addressBookTab" && tm.currentTabInfo.browser?.contentWindow?.cardsPane?.cardsList && tm.currentTabInfo.browser.contentWindow, "Adressbuch", 8000);
+          await ruhig(1000);
+          const list = cw.cardsPane.cardsList;
+          const row = await bis(() => { const v = list.view; const i = [...Array(v?.rowCount || 0).keys()].find(k => v.getCardFromRow(k)?.primaryEmail == addr); return i === undefined ? null : { i }; }, "Kontakt in der Liste", 6000);
+          list.selectedIndex = row.i;
+          const rows = () => [...cw.document.querySelectorAll("#mcRecentMail .mc-recent-subject")].map(e => e.textContent);
+          await bis(() => rows().length == 2, "zwei Mails", 8000).catch(() => null);
+          out.rows = rows();
+          book.deleteCards([card]);
+          if (neu) acc.removeIdentity(neu);
+          for (const t of [...tm.tabInfo]) { if (t.mode?.name == "addressBookTab") tm.closeTab(t); }
+          await ruhig(400);
+          return out;""")
+        ok = res.get("indexed") is True and res.get("rows") == ["Me – Re: Index zwei", "Ina Index – Index eins"]
+        return ok, f"{res}"
+    check("Kontakte: Kontaktkarte zeigt „Recent Mail“ auch aus dem Suchindex (Ordner nicht geöffnet), eigene Mail als „Me“, Antwort mit „Re:“", contact_card_index, results)
 
     def address_search():
         # Adressmenü im Mailkopf: „Search for <Name>“ vor „Send Message To“ sucht wie „Search“ am Kontakt

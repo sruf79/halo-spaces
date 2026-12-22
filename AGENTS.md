@@ -304,7 +304,7 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
      Gleichstand die mit mehr Einträgen, dann die im Alphabet erste. In der Gruppe kommen zuerst die angefangenen Einträge,
      dann der höchste Aufwand zuerst (Gleichstand: nach Titel); genommen werden so viele, wie die Runde fasst (Tag 4, Nacht 6)
      und ins freie Kontingent passen (Schätzung `~/halo-nacht/verbrauch-je-eintrag.tsv`, sonst Aufwandszeile). Kein Eintrag
-     wird am selben Tag zweimal gewählt. Dieselbe Reihenfolge (angefangen, dann größter Aufwand) gilt auch für kritische
+     wird am selben Tag zweimal gewählt (gilt auch für Vorzug und nach Abbruch oder Rückfrage). Dieselbe Reihenfolge (angefangen, dann größter Aufwand) gilt auch für kritische
      Fehler; der Vorzug bleibt in der Reihenfolge des Maintainers. Ist es ≤ 0, nur Stufen 1–3.
   6. Modell allein nach der Aufwandszeile: bis Aufwand 4 immer Sonnet, ab 5 das genannte; die Abnahme des designers immer Opus.
   7. Jeder Testlauf prüft eine ganze Gruppe (mindestens 3 Einträge; ein kritischer Eintrag darf allein); eine Bau-Runde beginnt erst,

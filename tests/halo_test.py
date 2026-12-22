@@ -10746,7 +10746,7 @@ def menu_checks(m, results):
             await bis(() => w.gSpacesToolbar.isHidden == weg && still(), weg ? "Seitenleiste aus" : "Seitenleiste ein", 3000);
             await ruhig(300); r.an = false; return { lagen: [...r.lagen], laufend: r.laufend }; };
         '''
-        out = {}
+        out, ohne_wm = {}, False
         try:
             m.js(r'''
               const tbm = d.getElementById("toolbar-menubar"), P = "ui.prefersReducedMotion";
@@ -10757,7 +10757,18 @@ def menu_checks(m, results):
               await groesse(1300, 800, 400); await toMail(); await ruhig(600); return 1;''')
             for art in ("fenster", "maximiert"):
                 if art == "maximiert":
-                    m.js('w.maximize(); await bis(() => w.windowState == w.STATE_MAXIMIZED, "maximiert", 3000); await ruhig(900); return 1;')
+                    # Linux in der CI (xvfb ohne Fenstermanager): maximize() bleibt ohne Wirkung, der Zustand bleibt normal
+                    # (wie in „Fenster: Hauptfenster passt …“) – dort so groß wie der Bildschirm, unter Windows echt maximiert
+                    ohne_wm = m.js(r'''
+                      w.maximize();
+                      try { await bis(() => w.windowState == w.STATE_MAXIMIZED, "maximiert", 3000); }
+                      catch (e) {
+                        if (Services.appinfo.OS != "Linux" || w.windowState != w.STATE_NORMAL) throw e;
+                        const sc = w.screen;
+                        await groesse(sc.availWidth, sc.availHeight, 400, { lage: [sc.availLeft, sc.availTop] }); await ruhig(900);
+                        return true;
+                      }
+                      await ruhig(900); return false;''')
                 out[art] = m.js(hilfe + r'''
                   await stabil(file); const vorher = file();
                   const aus = await klick(true), ein = await klick(false);
@@ -10797,7 +10808,7 @@ def menu_checks(m, results):
                 ok = ok and gut
                 teile.append(f"{art} {name}: {'still' if gut else lauf['lagen'][:8]} ({lauf.get('laufend', '-')} Bilder)")
         ok = ok and out.get("schwebend", {}).get("state") == "on"
-        return ok, f"File {[r.get('vorher') for r in out.values()]}, schwebt {out.get('schwebend', {}).get('state')}; " + "; ".join(teile)
+        return ok, f"File {[r.get('vorher') for r in out.values()]}{' (maximiert: ohne Fenstermanager bildschirmgroß)' if ohne_wm else ''}, schwebt {out.get('schwebend', {}).get('state')}; " + "; ".join(teile)
     check("Menüleiste (Windows/Linux): bleibt beim Aus- und Einblenden der Seitenleiste in jedem Bild stehen, auch maximiert und schwebend", menubar_still, results)
 
     def menubar_customize_toolbar():

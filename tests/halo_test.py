@@ -281,6 +281,7 @@ TEIL_ANDERE = []  # Namen der Prüfungen, die anderen Teilen gehören
 TEIL_SCHLUESSEL = {}
 TEIL_ANKER = {}
 IN_CHECK = False
+LAEUFT = None    # (Name, Beginn) der laufenden Prüfung, für die Meldung beim Abbruch durch ein Signal
 LAST_END = None  # Ende der vorigen Prüfung: die Dauer einer Prüfung zählt ihre Vorbereitung mit
 CHECK_M = None  # Marionette des laufenden Tests (setzt main)
 DURATIONS = []
@@ -406,7 +407,7 @@ def teil_schluessel(name, nach=None):
 
 
 def check(name, fn, results, immer=False, bekannt=False, nach=None):
-    global IN_CHECK, LAST_END
+    global IN_CHECK, LAEUFT, LAST_END
     if bekannt:
         name = f"BEKANNTER FEHLER: {name}"
     # vor jedem Filter merken: auch eine übersprungene Prüfung kann Anker einer späteren sein
@@ -428,7 +429,7 @@ def check(name, fn, results, immer=False, bekannt=False, nach=None):
         TEIL_GELAUFEN.append(name)
     start = LAST_END or time.time()
     mark_check(name)
-    IN_CHECK = True
+    IN_CHECK, LAEUFT = True, (name, time.time())
     try:
         ok, detail = fn()
     except Exception as e:  # Fehler in der Prüfung selbst zählen als Fehlschlag
@@ -1232,13 +1233,23 @@ SIGNAL_CODE = None    # Signal während des Aufräumens: Exitcode für danach
 ABGEBROCHEN = False   # durch Signal abgebrochen: keine Nachträge mehr über Marionette (Antwort evtl. noch unterwegs)
 
 
+def abbruch_ort(jetzt):
+    """Wo ein Abbruch den Lauf trifft: die laufende Prüfung mit ihrer Dauer, sonst die zuletzt beendete (dann steckt
+    die Vorbereitung der nächsten)."""
+    if IN_CHECK and LAEUFT:
+        return f"laufende Prüfung „{LAEUFT[0]}“ (seit {jetzt - LAEUFT[1]:.0f} s)"
+    if DURATIONS:
+        return f"zwischen zwei Prüfungen, zuletzt beendet „{DURATIONS[-1][1]}“ (vor {jetzt - LAST_END:.0f} s)"
+    return "vor der ersten Prüfung"
+
+
 def signal_beenden(signum, frame):
     global SIGNAL_CODE, ABGEBROCHEN
     if AUFRAEUMEN:
         SIGNAL_CODE = SIGNAL_CODE or 128 + signum
         return
     ABGEBROCHEN = True
-    print(f"\nAbbruch durch Signal {signum}: räume auf (Thunderbird beenden, Profil löschen) …", flush=True)
+    print(f"\nAbbruch durch Signal {signum}, {abbruch_ort(time.time())}: räume auf (Thunderbird beenden, Profil löschen) …", flush=True)
     raise SystemExit(128 + signum)
 
 
@@ -33306,7 +33317,8 @@ Neu
 
     def contact_search():
         # „Search“ am geöffneten Kontakt: Thunderbird öffnete eine eigene Suchansicht ohne Ordnerliste;
-        # jetzt Mail-Space mit Ordnerliste, Adresse im Suchfeld, Treffer aus allen Postfächern (gesendet und empfangen)
+        # jetzt Mail-Space mit Ordnerliste, Name als graue Kapsel im Suchfeld, Treffer zu allen Adressen des Kontakts aus allen
+        # Postfächern (gesendet und empfangen); über das Menü der Kapsel eingrenzbar, das × beendet die Suche
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const root = MailServices.accounts.localFoldersServer.rootFolder;
@@ -33319,12 +33331,15 @@ Neu
             A.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Halo von Kora", "ks-a1", `Kora Kontakt <${addr}>`, "Halo Test <halo@example.invalid>"));
             A.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Halo von jemand anderem", "ks-a2", "Otto Fremd <otto@example.invalid>", "Halo Test <halo@example.invalid>"));
             B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Halo an Kora", "ks-b1", "Halo Test <halo@example.invalid>", `Kora Kontakt <${addr}>`));
-            await bis(() => A.getTotalMessages(false) >= 2 && B.getTotalMessages(false) >= 1, "Testmails gespeichert", 4000); await ruhig(1000);
+            // zweite Adresse des Kontakts, ohne Anzeigenamen
+            B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Halo von der Zweitadresse", "ks-b2", "kora2@kontaktsuche.example.invalid", "Halo Test <halo@example.invalid>"));
+            await bis(() => A.getTotalMessages(false) >= 2 && B.getTotalMessages(false) >= 2, "Testmails gespeichert", 4000); await ruhig(1000);
           }
           const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
           let card = book.childCards.find(c => c.primaryEmail == addr);
           if (!card) { card = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
-            card.displayName = "Kora Kontakt"; card.primaryEmail = addr; card = book.addCard(card); }
+            card.displayName = "Kora Kontakt"; card.primaryEmail = addr;
+            card.setProperty("SecondEmail", "kora2@kontaktsuche.example.invalid"); card = book.addCard(card); }
           const out = {};
           // Mail im Ordner A: ohne die Regel suchte das Suchfeld nur dort
           let a3 = await toMail(); a3.displayFolder(A.URI); await ruhig(900);
@@ -33338,21 +33353,30 @@ Neu
           list.selectedIndex = row.i;
           const button = await bis(() => { const b = cw.document.getElementById("detailsSearchButton"); return b && !b.hidden && cw.detailsPane.currentCard?.primaryEmail == addr && b; }, "Knopf Search am Kontakt", 6000);
           const tabsBefore = tm.tabInfo.length;
+          const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+          const caps = () => [...bar.shadowRoot.querySelectorAll("#mc-caps .mc-cap")].map(c => (c.querySelector(".mc-cap-k")?.textContent || "") + "|" + c.querySelector(".mc-cap-v").textContent);
           button.click();
           await bis(() => tm.currentTabInfo?.mode?.name == "mail3PaneTab", "Mail-Space nach Search", 6000);
           a3 = tm.currentAbout3Pane;
-          await bis(() => a3.document.documentElement.getAttribute("mc-search-stage") || tm.currentTabInfo && (d.querySelector("#unifiedToolbarContent global-search-bar")?.value || "") == addr, "Suche gestartet", 6000);
+          await bis(() => a3.document.documentElement.getAttribute("mc-search-stage") || tm.currentTabInfo && caps().length == 1, "Suche gestartet", 6000);
           await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig", 10000); await ruhig(2000);
           out.mode = tm.currentTabInfo.mode.name; out.newTabs = tm.tabInfo.length - tabsBefore;
           out.gloda = tm.tabInfo.some(t => /^gloda/.test(t.mode?.name || ""));
           out.folderAfter = folderWidth(); out.folderVisible = a3.paneLayout?.folderPaneVisible;
-          const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
-          out.term = bar?.value;
+          out.term = bar?.value; out.caps = caps();
           out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-title")?.textContent;
           try { a3.gDBView?.doCommand(Ci.nsMsgViewCommandType.expandAll); } catch {}
           out.hits = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort();
-          // Leeren kehrt zum Ordner davor zurück
-          bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(1200);
+          // Menü der Kapsel: Any gewählt; From grenzt ein und bekommt die Bezeichnung
+          bar.shadowRoot.querySelector("#mc-caps .mc-cap").click();
+          const menu = await bis(() => (p => p?.state == "open" && p)(d.getElementById("mcSearchCapMenu")), "Menü der Kapsel offen");
+          out.menu = [...menu.children].map(i => i.label + (i.getAttribute("checked") == "true" ? "*" : "")).join();
+          menu.activateItem([...menu.children].find(i => i.label == "From")); await bis(() => menu.state == "closed", "Menü der Kapsel zu");
+          await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching, "Suche From fertig", 10000); await ruhig(1500);
+          try { a3.gDBView?.doCommand(Ci.nsMsgViewCommandType.expandAll); } catch {}
+          out.from = { caps: caps(), hits: [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort().join() };
+          // das × beendet die Suche und kehrt zum Ordner davor zurück
+          bar.shadowRoot.getElementById("mc-caps-clear").click(); await ruhig(1200); out.capsEnd = caps().length;
           out.back = a3.gFolder?.URI == A.URI;
           bar.reset?.();
           book.deleteCards([card]);
@@ -33362,11 +33386,12 @@ Neu
         hits = set(res.get("hits") or [])
         ok = (res.get("mode") == "mail3PaneTab" and not res.get("gloda") and res.get("newTabs", 1) <= 0
               and res.get("folderVisible") is not False and res.get("folderAfter", 0) > 0 and res.get("folderAfter") == res.get("folderBefore")
-              and res.get("term") == "kora@kontaktsuche.example.invalid"
-              and {"ks-a1", "ks-b1"} <= hits and "ks-a2" not in hits
+              and res.get("term") == "" and res.get("caps") == ["|Kora Kontakt"] and res.get("capsEnd") == 0
+              and hits == {"ks-a1", "ks-b1", "ks-b2"} and res.get("menu") == "From,To,Any*"
+              and res.get("from") == {"caps": ["From|Kora Kontakt"], "hits": "ks-a1,ks-b2"}
               and res.get("header") == "Searching – All Mailboxes" and res.get("back"))
         return ok, f"{res}"
-    check("Kontakte: „Search“ am Kontakt sucht im Mail-Space über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt", contact_search, results)
+    check("Kontakte: „Search“ am Kontakt sucht im Mail-Space über alle Postfächer nach allen Adressen des Kontakts, Name als Kapsel im Suchfeld (Menü From/To/Any, × beendet), Ordnerliste bleibt", contact_search, results)
 
     def contact_card():
         # Kontaktkarte neu (Board Qy5xg, Variante A): Ring um das Bild und Schein dahinter in der Bildfarbe (ohne Foto
@@ -33443,13 +33468,16 @@ Neu
           out.wide = { cols: cols(), sameRow: Math.round(R(em).top) == Math.round(R(ph).top), colW: Math.round(R(em).width),
             notesFull: Math.round(R(notes).width) == Math.round(R(body).width), recentFull: Math.round(R(rm).width) == Math.round(R(body).width) };
           view.style.removeProperty("width"); view.style.removeProperty("box-sizing"); await ruhig(200);
-          // „Show All“: Mail-Space mit der Adresse im Suchfeld
+          // „Show All“: Mail-Space mit dem Namen als Kapsel im Suchfeld, neueste zuerst
+          const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+          const caps = () => [...bar.shadowRoot.querySelectorAll("#mc-caps .mc-cap")].map(c => (c.querySelector(".mc-cap-k")?.textContent || "") + "|" + c.querySelector(".mc-cap-v").textContent);
           ad.querySelector("#mcRecentMail .mc-recent-all").click();
           await bis(() => tm.currentTabInfo?.mode?.name == "mail3PaneTab", "Mail-Space nach Show All", 6000);
           let a3 = tm.currentAbout3Pane;
-          await bis(() => (d.querySelector("#unifiedToolbarContent global-search-bar")?.value || "") == addr, "Adresse im Suchfeld", 6000);
-          out.showAll = { mode: tm.currentTabInfo.mode.name, term: d.querySelector("#unifiedToolbarContent global-search-bar")?.value };
+          await bis(() => caps().length == 1, "Kapsel im Suchfeld", 6000);
+          out.showAll = { mode: tm.currentTabInfo.mode.name, term: bar.value, caps: caps() };
           await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig", 10000); await ruhig(800);
+          out.showAll.hits = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).join();
           // Klick auf „Karte drei“: dieselbe Suche, genau diese Mail gewählt
           cw = await openCard();
           const third = [...cw.document.querySelectorAll("#mcRecentMail .mc-recent-row")].find(r => r.textContent.includes("Karte drei"));
@@ -33460,9 +33488,10 @@ Neu
           // das Produkt erst nach dem Start der neuen Suche (CI 49634534538 las sonst sofort die alte Auswahl)
           const selId = () => { try { return a3.gDBView?.hdrForFirstSelectedMessage?.messageId || null; } catch { return null; } };
           await bis(() => selId() == "kk-3@example.invalid", "Karte drei gewählt", 10000).catch(() => null);
-          out.selected = selId();
-          const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
-          bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(1000);
+          // (bleibt gewählt, wenn die Suche fertig ist)
+          await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig", 10000); await ruhig(800);
+          out.selected = selId(); out.capsClick = caps();
+          bar.shadowRoot.getElementById("mc-caps-clear").click(); await ruhig(1000);
           bar.reset?.();
           book.deleteCards([card]);
           for (const t of [...tm.tabInfo]) { if (t.mode?.name == "addressBookTab") tm.closeTab(t); }
@@ -33479,7 +33508,8 @@ Neu
               and bool(res.get("date")) and res.get("head") == ["Recent Mail", "Show All"] and res.get("beforeNotes") == "notes"
               and not nr.get("sameRow") and wd.get("cols") == 2 and wd.get("sameRow") and wd.get("colW", 0) >= 374
               and wd.get("notesFull") and wd.get("recentFull")
-              and (res.get("showAll") or {}).get("term") == "rita@kontaktkarte.example.invalid"
+              and res.get("showAll") == {"mode": "mail3PaneTab", "term": "", "caps": ["|Rita Recent"], "hits": "kk-4,kk-3,kk-2,kk-1"}
+              and res.get("capsClick") == ["|Rita Recent"]
               and res.get("selected") == "kk-3@example.invalid")
         return ok, f"{res}"
     check("Kontakte: Kontaktkarte mit Ring und Schein in der Bildfarbe, „Recent Mail“ (drei neueste von und an den Kontakt, ungelesen mit Punkt), „Show All“ und Klick auf eine Mail springen in den Mail-Space, zwei Spalten erst ab 824 px", contact_card, results)
@@ -33524,6 +33554,7 @@ Neu
           await ruhig(1000);
           const list = cw.cardsPane.cardsList;
           const row = await bis(() => { const v = list.view; const i = [...Array(v?.rowCount || 0).keys()].find(k => v.getCardFromRow(k)?.primaryEmail == addr); return i === undefined ? null : { i }; }, "Kontakt in der Liste", 6000);
+          Object.assign(out, { offen: F.databaseOpen, ordner: MailServices.accounts.allFolders.length });
           list.selectedIndex = row.i;
           // nur der sichtbare Abschnitt: gleich nach der Auswahl steht noch der ausgeblendete des vorigen Kontakts da (hatte
           // der auch zwei Mails, galt das Warten sofort als erfüllt, und danach war der Abschnitt weg)
@@ -33543,9 +33574,82 @@ Neu
         return ok, f"{res}"
     check("Kontakte: Kontaktkarte zeigt „Recent Mail“ auch aus dem Suchindex (Ordner nicht geöffnet), eigene Mail als „Me“, Antwort mit „Re:“; bleibt stehen, wenn der angezeigte Kontakt im Hintergrund geändert wird", contact_card_index, results)
 
+    def contact_card_many_folders():
+        # Abnahme 22.12.2026: bei über 60 Ordnern fehlte „Recent Mail“, solange der Suchindex die Mails nicht kannte. Hier
+        # 70 eigene Ordner, die Mails in den letzten beiden (einer offen, einer geschlossen), Suchindex aus; danach
+        # sind die gelesenen Ordner wieder geschlossen und beide Mails bleiben beim Zurückblättern stehen
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { VCardUtils } = ChromeUtils.importESModule("resource:///modules/VCardUtils.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const addr = "olga@vieleordner.example.invalid", GLODA = "mailnews.database.global.indexer.enabled";
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          const out = {}, cards = [];
+          let H = null;
+          const gloda = Services.prefs.getBoolPref(GLODA, false);
+          Services.prefs.setBoolPref(GLODA, false);
+          try {
+            root.createSubfolder("KarteViele", null);
+            H = await bis(() => root.containsChildNamed("KarteViele") && root.getChildNamed("KarteViele"), "Ordner KarteViele", 4000);
+            const name = i => `KV${String(i).padStart(2, "0")}`;
+            for (let i = 0; i < 70; i++) H.createSubfolder(name(i), null);
+            await bis(() => H.subFolders.length == 70, "70 Ordner", 15000);
+            const mail = (subject, id, day) => [`From: Olga Ordner <${addr}>`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+              `Date: ${day} Nov 2026 10:00:00 +0100`, `Message-ID: <${id}@example.invalid>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Hallo.", ""].join("\r\n");
+            const zu = H.getChildNamed(name(68)), offen = H.getChildNamed(name(69));
+            zu.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Viele zu", "kv-1", "Mon, 02"));
+            offen.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Viele offen", "kv-2", "Tue, 03"));
+            await bis(() => zu.getTotalMessages(false) == 1 && offen.getTotalMessages(false) == 1, "Testmails gespeichert", 4000); await ruhig(800);
+            const add = (n, a) => cards.push(book.addCard(VCardUtils.vCardToAbCard(`BEGIN:VCARD\r\nVERSION:4.0\r\nFN:${n}\r\nEMAIL;PREF=1:${a}\r\nEND:VCARD\r\n`)));
+            add("Olga Ordner", addr); add("Olga Ohne", "ohne@vieleordner.example.invalid");
+            tm.openTab("addressBookTab", {});
+            const cw = await bis(() => tm.currentTabInfo.mode.name == "addressBookTab" && tm.currentTabInfo.browser?.contentWindow?.cardsPane?.cardsList && tm.currentTabInfo.browser.contentWindow, "Adressbuch", 8000);
+            await ruhig(1000);
+            const list = cw.cardsPane.cardsList;
+            const pick = async a => {
+              const row = await bis(() => { const v = list.view; const i = [...Array(v?.rowCount || 0).keys()].find(k => v.getCardFromRow(k)?.primaryEmail == a); return i === undefined ? null : { i }; }, "Kontakt in der Liste", 6000);
+              list.selectedIndex = row.i;
+              await bis(() => cw.detailsPane.currentCard?.primaryEmail == a, "Kontakt gewählt", 6000);
+            };
+            const rows = () => [...cw.document.querySelectorAll("#mcRecentMail:not([hidden]) .mc-recent-subject")].map(e => e.textContent);
+            await pick("ohne@vieleordner.example.invalid"); await ruhig(500);
+            // unmittelbar vor der Auswahl: alle eigenen Ordner geschlossen, nur einer offen
+            for (const f of H.subFolders) f.msgDatabase = null;
+            offen.msgDatabase;
+            out.vorher = { zu: zu.databaseOpen, offen: offen.databaseOpen, ordner: MailServices.accounts.allFolders.length };
+            // längste Zeit ohne Bild, während gelesen wird (nur zur Auskunft)
+            let last = w.performance.now(), gap = 0, on = true;
+            const tick = () => { const t = w.performance.now(); gap = Math.max(gap, t - last); last = t; if (on) w.setTimeout(tick, 5); };
+            tick();
+            await pick(addr);
+            await bis(() => rows().length == 2, "beide Mails", 15000).catch(() => null);
+            on = false; out.pause = Math.round(gap); out.rows = rows();
+            await ruhig(500); out.nachher = zu.databaseOpen;
+            // zurückblättern: beide stehen sofort wieder da und verschwinden nicht zwischendurch
+            await pick("ohne@vieleordner.example.invalid"); await ruhig(400); out.ohne = rows();
+            await pick(addr);
+            await bis(() => rows().length == 2, "beide Mails wieder", 3000).catch(() => null);
+            out.min = 9;
+            for (let i = 0; i < 40; i++) { out.min = Math.min(out.min, rows().length); await wait(50); } // (Zeitraum beobachten, keine Bedingung)
+          } finally {
+            Services.prefs.setBoolPref(GLODA, gloda);
+            for (const t of [...tm.tabInfo]) { if (t.mode?.name == "addressBookTab") tm.closeTab(t); }
+            if (cards.length) book.deleteCards(cards);
+            if (H) { root.propagateDelete(H, true); }
+            await ruhig(600);
+          }
+          out.weg = !root.containsChildNamed("KarteViele");
+          return out;""")
+        v = res.get("vorher") or {}
+        ok = (v.get("zu") is False and v.get("offen") is True and v.get("ordner", 0) > 70
+              and res.get("rows") == ["Olga Ordner – Viele offen", "Olga Ordner – Viele zu"]
+              and res.get("nachher") is False and res.get("ohne") == [] and res.get("min") == 2 and res.get("weg"))
+        return ok, f"{res}"
+    check("Kontakte: Kontaktkarte zeigt „Recent Mail“ auch bei über 60 Ordnern ohne Suchindex (offener und geschlossener Ordner), beim Zurückblättern sofort und ohne Lücke", contact_card_many_folders, results)
+
     def address_search():
         # Adressmenü im Mailkopf: „Search for <Name>“ vor „Send Message To“ sucht wie „Search“ am Kontakt
-        # alle Mails von und an die Adresse über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt
+        # alle Mails von und an die Person über alle Postfächer, Name als Kapsel im Suchfeld, Ordnerliste bleibt
         res = m.js(READING_JS + r"""
           const addr = "paula@example.invalid";
           if (!root.containsChildNamed("AdressSuche")) { root.createSubfolder("AdressSuche", null); await bis(() => root.containsChildNamed("AdressSuche"), "Ordner AdressSuche", 4000); }
@@ -33567,20 +33671,21 @@ Neu
           const before = [...menu.children].filter(e => e.localName == "menuitem").map(e => e.id);
           out.afterContact = before.indexOf("mcSearchAddressItem") > before.indexOf("viewContactItem");
           const tabsBefore = tm.tabInfo.length;
+          const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+          const caps = () => [...bar.shadowRoot.querySelectorAll("#mc-caps .mc-cap")].map(c => (c.querySelector(".mc-cap-k")?.textContent || "") + "|" + c.querySelector(".mc-cap-v").textContent);
           if (item) menu.activateItem(item); else menu.hidePopup();
           await bis(() => menu.state == "closed", "Adressmenü zu", 3000);
-          await bis(() => a3.document.documentElement.getAttribute("mc-search-stage") || (d.querySelector("#unifiedToolbarContent global-search-bar")?.value || "") == addr, "Suche gestartet", 6000);
+          await bis(() => a3.document.documentElement.getAttribute("mc-search-stage") || caps().length == 1, "Suche gestartet", 6000);
           await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig", 10000); await ruhig(2000);
           out.mode = tm.currentTabInfo.mode.name; out.newTabs = tm.tabInfo.length - tabsBefore;
           out.gloda = tm.tabInfo.some(t => /^gloda/.test(t.mode?.name || ""));
           out.folderAfter = folderWidth(); out.folderVisible = a3.paneLayout?.folderPaneVisible;
-          const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
-          out.term = bar?.value;
+          out.term = bar?.value; out.caps = caps();
           out.header = d.getElementById("mcListHeader")?.querySelector(".mc-lh-title")?.textContent;
           try { a3.gDBView?.doCommand(Ci.nsMsgViewCommandType.expandAll); } catch {}
           out.hits = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort();
-          // Leeren kehrt zum Ordner davor zurück
-          bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(1200);
+          // das × beendet die Suche und kehrt zum Ordner davor zurück
+          bar.shadowRoot.getElementById("mc-caps-clear").click(); await ruhig(1200);
           out.back = a3.gFolder?.URI == f.URI;
           bar.reset?.();
           return out;""")
@@ -33588,11 +33693,11 @@ Neu
         ok = (res.get("label") == "Search for “Paula Panel”" and not res.get("hidden") and res.get("next") == "sendMailToItem"
               and res.get("afterContact") and res.get("mode") == "mail3PaneTab" and not res.get("gloda") and res.get("newTabs", 1) <= 0
               and res.get("folderVisible") is not False and res.get("folderAfter", 0) > 0 and res.get("folderAfter") == res.get("folderBefore")
-              and res.get("term") == "paula@example.invalid"
+              and res.get("term") == "" and res.get("caps") == ["|Paula Panel"]
               and {"halo-kopf-kontakt", "as-b1"} <= hits and "halo-kopf-jetzt" not in hits
               and res.get("header") == "Searching – All Mailboxes" and res.get("back"))
         return ok, f"{res}"
-    check("Mailkopf: „Search for <Name>“ im Adressmenü sucht alle Mails von und an die Adresse über alle Postfächer, Adresse im Suchfeld, Ordnerliste bleibt", address_search, results)
+    check("Mailkopf: „Search for <Name>“ im Adressmenü sucht alle Mails von und an die Adresse über alle Postfächer, Name als Kapsel im Suchfeld, Ordnerliste bleibt", address_search, results)
 
     def search_stages():
         # zweistufige Suche: erst Betreff/Absender/Empfänger (Treffer sofort), danach der Text – die Treffer der
@@ -34101,14 +34206,16 @@ Neu
           const findBox = () => ([...cd.querySelectorAll("#paneDeck checkbox[checked]")].find(vis) || [...cd.querySelectorAll("#paneDeck checkbox")].find(vis))?.querySelector(".checkbox-check");
           let checked = findBox();
           // in „Appearance“ blieb ohne Window Layout und Tabellen-Optionen kein Kästchen sichtbar: dann aus „General“
-          // gotoPref ist asynchron (fügt die Seite erst nach der Übersetzung ein): abwarten, sonst auf langsamen Rechnern
-          // noch kein sichtbares Kästchen (Flackern „checkbox: None“ unter Linux)
-          if (!checked) { await cw.gotoPref("paneGeneral"); checked = await until(findBox, 5000); }
+          // Kategorie anklicken wie ein Nutzer, nicht gotoPref() rufen: hing die Erweiterung schon in der Seite, bevor
+          // „Appearance“ gewählt war, übergeht sie den ersten direkten Aufruf der Startseite (verspäteter Startaufruf
+          // Thunderbirds) – die Seite blieb auf „Appearance“ ohne Kästchen (Flackern „checkbox: None“). Der Wechsel ist
+          // asynchron (Thunderbird fügt die Seite erst nach der Übersetzung ein): auf das Kästchen warten
+          if (!checked) { cd.getElementById("category-general").click(); checked = await until(findBox, 5000); }
           const radio = cd.querySelector("#paneDeck radio:not(.appearance-options radio) .radio-check");
           const tileCheck = cd.querySelector("#defaultFlagUnthreaded .radio-check");
           // verschachtelte Unterüberschriften („Card view options“, „Display width“) wie der Kartentitel 13 px
           const legends = [...new Set([...cd.querySelectorAll("#paneDeck legend")].map(l => cs(l).fontSize))];
-          await cw.gotoPref("paneChat"); await ruhig(1200);
+          cd.getElementById("category-chat").click(); await ruhig(1200);
           const num = await until(() => cd.querySelector("#paneDeck input[type=number]"), 5000);
           const out = { width: Math.round(deck.width), offset: Math.round(deck.left - box.left),
             checkbox: checked ? [cs(checked).appearance, cs(checked).borderTopLeftRadius] : null,

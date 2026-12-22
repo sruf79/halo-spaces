@@ -6,7 +6,7 @@
  * (Personen, „Subject contains“, „Message contains“, frühere Suchen) und die
  * gewählten Eingrenzungen als graue Kapseln im Feld. Reine Hilfen stehen oben
  * (searchSuggestRows, searchRecentAdd, searchFilterSpecs, searchGroupTerms,
- * searchCapText), die
+ * searchContactFilter, searchCapText), die
  * Oberfläche in der Klasse EnhancerSuchvorschlag; implementation.js übernimmt
  * deren Methoden auf CardEnhancer.prototype.
  */
@@ -156,9 +156,20 @@ function searchGroupTerms(terms) {
   return needed;
 }
 
+// Kontakt aus „Search“, „Show All“, „Recent Mail“ und „Search for <Name>“ als Eingrenzung: alle Mails von und an alle
+// seine Adressen (contact: die Kapsel zeigt dann nur den Namen); null ohne Adresse
+function searchContactFilter(name, addresses) {
+  const list = [...new Set((addresses || []).map(a => String(a || "").trim()).filter(Boolean))];
+  return list.length ? { kind: "person", field: "any", contact: true, value: list[0], name: String(name || "").trim() || list[0], addresses: list } : null;
+}
+
 // Kapsel im Feld: Bezeichnung (grau) und Begriff, z. B. „Subject“ + „rechnung“,
-// bei einer Person „From“ + Name
+// bei einer Person „From“ + Name, bei einem Kontakt (searchContactFilter) nur der
+// Name, bis über das Menü der Kapsel From oder To gewählt ist
 function searchCapText(filter) {
+  if (filter?.contact && filter.field == "any") {
+    return { label: "", value: filter.name || filter.value || "" };
+  }
   if (filter?.kind == "person") {
     return { label: (SEARCH_PERSON_FIELDS[filter.field] || SEARCH_PERSON_FIELDS.from).label, value: filter.name || filter.value || "" };
   }
@@ -334,13 +345,16 @@ class EnhancerSuchvorschlag {
       cap.dataset.i = i;
       cap.dataset.kind = f.kind;
       cap.setAttribute("role", "button");
-      const k = d.createElementNS(X, "span");
-      k.className = "mc-cap-k";
-      k.textContent = tr(label);
+      if (label) {
+        const k = d.createElementNS(X, "span");
+        k.className = "mc-cap-k";
+        k.textContent = tr(label);
+        cap.append(k);
+      }
       const v = d.createElementNS(X, "span");
       v.className = "mc-cap-v";
       v.textContent = value;
-      cap.append(k, v);
+      cap.append(v);
       return cap;
     }));
     bar.toggleAttribute("mc-caps", filters.length > 0);

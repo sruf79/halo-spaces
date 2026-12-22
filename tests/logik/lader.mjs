@@ -17,12 +17,12 @@ const teil = name => fileURLToPath(new URL(`../../extension/api/${name}`, import
 export const OFFEN = ["Thanks", "TRANSLATIONS", "DE", "FR", "ES", "IT", "tr", "parseNatural", "TASK_LISTS", "taskListFilter", "TASK_ARCHIVED_PROP", "isTaskArchived", "taskInList", "archiveAction",
   "DONATE_URL", "THANKS_UPDATE_DAY_PREF", "UpdateNote", "MULTIWEEK_BUFFER_WEEKS", "listDeleteText", "msgStillInFolder", "rowGone",
   "timeTypeDigit", "timeStep", "durationText", "endFromTime", "dateTypeDigit", "dateFinish", "systemDateFormat", "dateStep", "monthWeeks", "daysInMonth", "mapsUrl", "openMaps", "mapsService", "mapsServices", "mapsAppExists", "MAPS_NAMES",
-  "initialsFor", "decodeEntities", "stripHtml", "cleanPreview", "searchDate", "hitRanges", "markRanges", "searchSuggestRows", "searchRecentAdd", "searchFilterSpecs", "searchGroupTerms", "searchCapText", "emojiFor", "resetEmojiRules", "isTextSymbol", "senderLabel", "orgDomain", "appleListDate",
+  "initialsFor", "decodeEntities", "stripHtml", "cleanPreview", "searchDate", "hitRanges", "markRanges", "searchSuggestRows", "searchRecentAdd", "searchFilterSpecs", "searchGroupTerms", "searchContactFilter", "searchCapText", "emojiFor", "resetEmojiRules", "isTextSymbol", "senderLabel", "orgDomain", "appleListDate",
   "UndoSend", "SendLater", "TagMenus", "Remind", "FollowUp", "Weather", "SpacesOrder", "FifthSpace",
   "PstFs", "PstImport", "ArchiveAccount", "hookArchiveAccount", "overflowPills", "headerPills", "searchLack",
   "hookMultiweekScroll", "hookMultiweekBuffer", "appleEventLayout", "hookDateTimePickers", "EMOJI_RULES",
   "calDayKey", "calSearchMatch", "calSearchGroups", "occurrenceScope", "shiftSeriesTime", "findCode",
-  "log", "LogoCache", "MacPhotos", "AvatarResolver", "EarlyTheme", "ToolbarStart", "ThemeSheet", "cropSvg", "paneShortcut", "paneShortcutBlocked", "accessCuesHidden", "keyboardCuesFromMask", "accessCuesStep", "bildAnteil", "bildFarbe", "recentMailPick", "kachelMessen", "kachelAnteil", "manifestIcons", "LOGO_MISS_V", "BILD_MAX_MS", "animiere", "syncListView", "conversationRoot", "threadCommandTarget", "conversationTarget", "conversationReady", "spaceAction", "nextNewerRow", "sideGrowWatch", "contactPickerGroups", "contactPickerEntry"];
+  "log", "LogoCache", "MacPhotos", "AvatarResolver", "EarlyTheme", "ToolbarStart", "ThemeSheet", "cropSvg", "paneShortcut", "paneShortcutBlocked", "accessCuesHidden", "keyboardCuesFromMask", "accessCuesStep", "bildAnteil", "bildFarbe", "recentMailPick", "recentMailFolders", "kachelMessen", "kachelAnteil", "manifestIcons", "LOGO_MISS_V", "BILD_MAX_MS", "animiere", "syncListView", "conversationRoot", "threadCommandTarget", "conversationTarget", "conversationReady", "spaceAction", "nextNewerRow", "sideGrowWatch", "contactPickerGroups", "contactPickerEntry"];
 
 // Attrappe: Funktion (aufrufbar, konstruierbar) hinter einem Proxy
 function attrappe(name = "attrappe") {

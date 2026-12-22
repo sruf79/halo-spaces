@@ -156,3 +156,19 @@ test("Eingrenzungen: Suchfelder je Kapsel, Person nach Wahl From, To oder Any; L
   assert.deepEqual({ ...searchCapText(filter[4]) }, { label: "Subject", value: " rechnung " });
   assert.deepEqual({ ...searchCapText(filter[5]) }, { label: "Message", value: "text" });
 });
+
+test("Mail-Suche: Kontakt als Kapsel nur mit Namen, gesucht wird nach allen Adressen von und an", () => {
+  const { searchContactFilter, searchFilterSpecs, searchCapText } = lade();
+  const f = searchContactFilter(" Kora Kontakt ", ["kora@example.invalid", "", null, "kora@example.invalid", "kora2@example.invalid"]);
+  assert.deepEqual({ ...searchCapText(f) }, { label: "", value: "Kora Kontakt" });
+  const [spec, ...rest] = searchFilterSpecs([f]);
+  assert.equal(rest.length, 0);
+  assert.equal(spec.attrib, "AllAddresses");
+  assert.deepEqual([...spec.values], ["kora@example.invalid", "kora2@example.invalid"]);
+  // über das Menü der Kapsel eingegrenzt: Bezeichnung wie bei jeder Person, zurück auf Any wieder nur der Name
+  assert.deepEqual({ ...searchCapText({ ...f, field: "from" }) }, { label: "From", value: "Kora Kontakt" });
+  assert.equal(searchCapText({ ...f, field: "any" }).label, "");
+  // ohne Namen die Adresse, ohne Adresse keine Suche
+  assert.equal(searchCapText(searchContactFilter("", ["x@example.invalid"])).value, "x@example.invalid");
+  assert.equal(searchContactFilter("Ohne", [""]), null);
+});

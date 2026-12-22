@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { bildFarbe, recentMailPick } = lade();
+const { bildFarbe, recentMailPick, recentMailFolders } = lade();
 
 const punkte = (...farben) => farben.flatMap(([r, g, b, a = 255]) => [r, g, b, a]);
 
@@ -40,6 +40,18 @@ test("Recent Mail: von und an den Kontakt, neueste zuerst, höchstens drei", () 
   ];
   const got = recentMailPick(items, ["lena@hofer.example", "Lena.Hofer@muster.example"]);
   assert.deepEqual([...got.map(m => m.id)], ["4", "2", "5"]);
+});
+
+test("Recent Mail: Posteingang, offene und 60 geschlossene Ordner gleich, die übrigen danach, keiner fehlt", () => {
+  // Abnahme 22.12.2026: ab dem 61. Ordner fehlten die Mails, solange der Suchindex sie nicht kannte
+  const zu = [...Array(70).keys()].map(i => ({ name: `Ordner ${i}`, databaseOpen: false }));
+  const offen = { name: "Offen", databaseOpen: true }, eingang = { name: "Eingang", databaseOpen: false };
+  const got = recentMailFolders([...zu, offen, eingang], f => f == eingang, 60);
+  const now = [...got.now].map(f => f.name), later = [...got.later].map(f => f.name);
+  assert.deepEqual(now.slice(0, 3), ["Eingang", "Offen", "Ordner 0"]);
+  assert.equal(now.length, 62);
+  assert.deepEqual(later, zu.slice(60).map(f => f.name));
+  assert.equal(recentMailFolders(zu.slice(0, 5), () => false, 60).later.length, 0);
 });
 
 test("Recent Mail: dieselbe Mail aus zwei Ordnern nur einmal, ohne Adresse nichts", () => {

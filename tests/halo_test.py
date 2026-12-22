@@ -6336,6 +6336,47 @@ def compose_checks(m, results):
         return ok, f"{res}"
     check("Verfassen: Kontakte am ⊕ der Empfängerzeile als Popover (nur in der Zeile mit Cursor, Radius 20, Klick setzt in diese Zeile, ohne Adresse nicht wählbar, Esc und Senden schließen nur, Knopf Contacts öffnet es)", contact_picker, results)
 
+    def contact_picker_safe():
+        # Kontakte am ⊕, Randfälle beim Einsetzen: je Auswahl genau ein Empfänger mit genau der Adresse des Kontakts,
+        # auch in den Feldern der fertigen Mail (Namen mit Adresse und Komma ergaben zwei Empfänger); ein Doppelklick setzt
+        # nur einmal ein; Enter in einer Eingabemethode wählt nichts
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const pab = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          const N = [["Cordes, Clara", "komma@example.invalid"], ["Muster; Firma", "semi@example.invalid"], ["Team: A; B", "gruppe@example.invalid"],
+            ["alt@example.invalid, Chef", "chef@example.invalid"], ["x@example.invalid; y@example.invalid", "zwei@example.invalid"],
+            ['Anna "Anni" Zart', "quote@example.invalid"], ["Spitz <falsch@example.invalid>", "spitz@example.invalid"], ["Zoë Grün", "zoe@example.invalid"]];
+          const cards = N.map(([n, a]) => { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+            c.displayName = n; c.primaryEmail = a; return pab.addCard(c); });
+          await ruhig(300);
+          try { return await withCompose({ to: "" }, async (cw, cd) => {
+            await front(cw);
+            const out = { falsch: [] }, row = cd.getElementById("addressRowCc"), inp = row.querySelector("input.address-row-input");
+            const panel = cd.getElementById("mcContactPicker"), plus = row.querySelector(":scope > .mc-cp-plus");
+            const search = panel.querySelector(".mc-cp-search > input");
+            const pills = () => [...cd.querySelectorAll("mail-address-pill")].map(p => p.emailAddress);
+            const clear = () => cd.querySelectorAll("mail-address-pill").forEach(p => p.remove());
+            const open = async () => { clear(); inp.focus(); await ruhig(100); plus.click(); await till(() => panel.state == "open", 3000); await ruhig(100); };
+            const closed = async () => { await till(() => panel.state == "closed", 3000); await ruhig(100); };
+            const item = n => [...panel.querySelectorAll(".mc-cp-name")].find(x => x.textContent == n);
+            for (const [n, a] of N) {
+              await open(); item(n)?.click(); await closed();
+              const cc = cw.GetComposeDetails().cc, sent = MailServices.headerParser.parseEncodedHeader(cc, "UTF-8").map(x => x.email);
+              if (JSON.stringify([pills(), sent]) != JSON.stringify([[a], [a]])) out.falsch.push([n, pills(), cc]);
+            }
+            await open(); { const it = item("Zoë Grün"); it.click(); it.click(); } await closed(); out.doppelt = pills();
+            const enter = async o => { await open(); search.value = "zoe@"; search.dispatchEvent(new cw.Event("input", { bubbles: true })); await ruhig(100);
+              search.dispatchEvent(new cw.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...o })); };
+            await enter({ isComposing: true }); await ruhig(200); out.ime = [panel.state, pills()];
+            panel.hidePopup(); await closed(); await pause(350); // (kurz nach dem Schließen öffnet ⊕ nicht wieder: 300 ms)
+            await enter({}); await closed(); out.enter = pills();
+            clear();
+            return out; });
+          } finally { pab.deleteCards(cards); }""")
+        ok = (res.get("falsch") == [] and res.get("doppelt") == ["zoe@example.invalid"] and res.get("ime") == ["open", []]
+              and res.get("enter") == ["zoe@example.invalid"])
+        return ok, f"{res}"
+    check("Verfassen: Kontakte am ⊕ setzen je Auswahl genau einen Empfänger mit der Adresse des Kontakts ein (auch Namen mit Adresse, Komma, Strichpunkt; Doppelklick nur einmal, Eingabemethode wählt nichts)", contact_picker_safe, results)
+
     def common_dialog():
         # Rückfragen (hier die des Verfassen-Fensters wie „Speichern?“) dunkel neutral wie die übrigen Dialoge,
         # ohne violettgrauen Farbstich; hell weiß. Sie gehört nicht zum Hauptfenster – Marionette lässt sie offen

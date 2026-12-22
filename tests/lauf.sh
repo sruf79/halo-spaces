@@ -749,9 +749,13 @@ board_durchgang_tag() {
 }
 
 # ======================= Hauptschleife =======================
-ITER=0
+ITER=0 RUNDE_T0=
 while true; do
   (( ++ITER > 1 )) && [[ -n $EINMAL ]] && break
+  # Mindestdauer: war die vorige Runde kürzer als eine Minute (schnelles Scheitern von Ursachensuche, Abnahme, Arbeitskopie),
+  # bis zum nächsten Takt warten statt im Sekundentakt zu kreisen (Fable-Prüfung 22.12.2026 A9)
+  [[ -n $RUNDE_T0 ]] && (( $(jetzt) - RUNDE_T0 < 60 )) && warten_bis $(viertelstunde) "vorige Runde kürzer als eine Minute"
+  RUNDE_T0=$(jetzt)
   dateien_setzen
   [[ -n $SIM_ENDE ]] && (( $(jetzt) >= SIM_ENDE )) && { log "Probe beendet (--bis)"; break }
   # Ruhe: Tagesbericht, dann enden (scharf) bzw. bis START warten (Trockenlauf)

@@ -3216,6 +3216,23 @@ function contactPickerEntry(card) {
   return { name, email, emails: emails.length ? emails : [email].filter(Boolean) };
 }
 
+// Text für die Empfängerzeile: „Name <Adresse>“, aber nur, wenn Thunderbird ihn beim Einsetzen und beim Senden wieder als
+// genau diese eine Adresse liest. Ein Name wie „alt@firma.at, Chef“ ergab sonst zwei Empfänger, „Team: A; B“ wird beim
+// Lesen zur Gruppe – dann nur die Adresse
+function contactPickerAddress(e, parser) {
+  if (!e.name || e.name == e.email) {
+    return e.email;
+  }
+  const only = list => list.length == 1 && list[0].email == e.email;
+  try {
+    const full = parser.makeMimeAddress(e.name, e.email);
+    const shown = parser.makeFromDisplayAddress(full);
+    return only(shown) && only(parser.parseDecodedHeader(shown[0].toString())) ? full : e.email;
+  } catch {
+    return e.email; // gewollt: Name nicht lesbar, die Adresse genügt
+  }
+}
+
 const CONTACT_PICKER_ROWS = ["addressRowTo", "addressRowCc", "addressRowBcc", "addressRowReply"];
 
 // ⊕ rechts in der Empfängerzeile mit dem Cursor (nur dort, nicht beim bloßen
@@ -3396,10 +3413,11 @@ function hookComposeContactPicker(win, cleanups) {
   };
   const pick = e => {
     const row = state.row;
-    if (!row || !e?.email) {
+    // (ein Kontakt je Öffnen: der zweite Klick eines Doppelklicks setzte ihn sonst doppelt ein)
+    if (!row || !e?.email || state.reason || (panel.state != "open" && panel.state != "showing")) {
       return;
     }
-    const address = e.name && e.name != e.email ? MailServices.headerParser.makeMimeAddress(e.name, e.email) : e.email;
+    const address = contactPickerAddress(e, MailServices.headerParser);
     close("pick");
     win.addressRowAddRecipientsArray(row, [address]);
   };
@@ -3450,6 +3468,10 @@ function hookComposeContactPicker(win, cleanups) {
     state.reason = "";
   });
   const onKey = event => {
+    // (Eingabemethode offen, z. B. Japanisch: Enter und Esc gehören ihr)
+    if (event.isComposing) {
+      return;
+    }
     if (event.key == "Escape") {
       event.preventDefault();
       event.stopPropagation();

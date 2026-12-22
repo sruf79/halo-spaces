@@ -5,7 +5,7 @@
 // Läuft ohne Thunderbird unter macOS und Linux (CI, Job statisch).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -94,3 +94,28 @@ async function lauf(signal) {
 
 test("halo_test.py: SIGTERM beendet Thunderbird und löscht das Testprofil (Exitcode 143)", { timeout: 180000 }, () => lauf("SIGTERM"));
 test("halo_test.py: SIGHUP beendet Thunderbird und löscht das Testprofil (Exitcode 129)", { timeout: 180000 }, () => lauf("SIGHUP"));
+
+// Datumsreihe: bricht die Zeitgrenze einen hängenden Lauf ab, muss das Protokoll die hängende Prüfung nennen
+function abbruch(code) {
+  const r = spawnSync("python3", ["-u", "-c", `
+import os, signal, sys, time
+sys.path.insert(0, ${JSON.stringify(path.join(ROOT, "tests"))})
+import halo_test as ht
+ht.signale_abfangen()
+def haengt():
+    os.kill(os.getpid(), signal.SIGTERM)
+    time.sleep(30)
+    return True, ""
+${code}`], { encoding: "utf8", timeout: 60000 });
+  assert.equal(r.status, 143, `Exitcode ${r.status}. Ausgabe:\n${r.stdout}${r.stderr}`);
+  return r.stdout;
+}
+
+test("halo_test.py: Abbruch durch Signal nennt die laufende Prüfung", () => {
+  const aus = abbruch('ht.check("Probe fertig", lambda: (True, ""), [])\nht.check("Probe hängt", haengt, [])');
+  assert.match(aus, /Abbruch durch Signal 15, laufende Prüfung „Probe hängt“ \(seit \d+ s\)/);
+});
+test("halo_test.py: Abbruch zwischen zwei Prüfungen nennt die zuletzt beendete, davor „vor der ersten Prüfung“", () => {
+  assert.match(abbruch('ht.check("Probe fertig", lambda: (True, ""), [])\nhaengt()'), /zwischen zwei Prüfungen, zuletzt beendet „Probe fertig“/);
+  assert.match(abbruch("haengt()"), /Abbruch durch Signal 15, vor der ersten Prüfung/);
+});

@@ -568,6 +568,8 @@ gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t
   for z in $NACHT/lauf-gnm-*.kd(N); do [[ -e ${z%.kd}.rc || -e ${z%.kd}.rc.gelesen ]] || cut -f1 $(<$z) 2>/dev/null; done >> $PFX-ohne.txt
   # heute schon „zurück“ gemeldete Einträge nicht noch einmal anbieten (unbaubarer Vorzug blockierte sonst alles, Fable A13/F6)
   sed -nE 's/^(zurück|zurueck) ([^ ]+).*$/\2/p' $PFX-gruppe-*.erg(N) /dev/null >> $PFX-ohne.txt
+  # kein Eintrag am selben Tag zweimal gewählt (Maintainer 22.12.2026, Auswahlregel Satz 5; $PFX trägt das Datum)
+  cat $PFX-gewaehlt.txt 2>/dev/null >> $PFX-ohne.txt
   aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 1
   GRUPPE_NAME=${${(f)aus}[1]#gruppe }
   AUSWAHL=${(F)${(f)aus}[2,-1]}
@@ -625,6 +627,7 @@ gruppe_bauen() {
   rm -f $erg
   puls bauen - - "Gruppe $nr $GRUPPE_NAME"
   arbeitskopie $zw $wt || return 1
+  cut -f1 <<< $AUSWAHL >> $PFX-gewaehlt.txt
   claude_runde bauen $modell "$(kopf "Gruppe $nr „$GRUPPE_NAME“ bauen (Abschnitt „Bau-Runde“ des Auftrags). Einträge (Item-ID, Aufwand, Modell, Titel):
 $AUSWAHL" $erg $abschnitt $wt $zw)" ${${TROCKEN:+$REPO}:-$wt} $(frist $K[RUNDE_MAX])
   # nicht gemeldete Einträge ohne Fehlversuch zurück; nicht, wenn nichts gemeldet ist, der Zweig aber Commits trägt (nach_bau

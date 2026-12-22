@@ -4,10 +4,11 @@
 # behandelt tests/lauf.sh selbst):
 #   2. Vorzug: Einträge aus ~/halo-nacht/vorrang.txt (erste Spalte Board-Kennung; nur Vorzüge des Maintainers) → Gruppe „vorzug“
 #   3. kritisch: Zeile „Kritisch: ja“ → Gruppe „kritisch“ (darf allein)
-#   4./5. Gruppen nach Titelanfang, solche mit einem Eintrag „In Progress“ vor den übrigen; gewählt wird die Gruppe, die das
-#      freie Kontingent am meisten ausnutzt (Schätzung ~/halo-nacht/verbrauch-je-eintrag.tsv „<id>\t<Punkte>“, sonst
-#      Aufwand × PUNKTE_JE_AUFWAND_<SONNET|OPUS>), bei Gleichstand die mit mehr Einträgen; Gruppen mit mindestens
-#      GRUPPE_MIN (3) passenden Einträgen vor kleineren. Höchstens GRUPPE_MAX_NACHT bzw. GRUPPE_MAX_TAG Einträge.
+#   4./5. Gruppen nach Titelanfang (Maintainer 22.12.2026): mit „In Progress“ vor den übrigen, dann mit mindestens GRUPPE_MIN (3)
+#      passenden Einträgen, dann höchster Gesamtaufwand (Summe der Aufwandszahlen), mehr Einträge, Name im Alphabet. In der
+#      Gruppe angefangene zuerst, dann größter Aufwand (Gleichstand Titel), so viele, wie GRUPPE_MAX_NACHT bzw. GRUPPE_MAX_TAG
+#      erlauben und ins freie Kontingent passen (Schätzung ~/halo-nacht/verbrauch-je-eintrag.tsv „<id>\t<Punkte>“, sonst
+#      Aufwand × PUNKTE_JE_AUFWAND_<SONNET|OPUS>). Am selben Tag schon Gewähltes steht in --ohne (tests/lauf.sh).
 #   Frei ≤ 0: nur Stufen 2 und 3. Nachts nur, wenn Bau (RUNDE_MAX) und Testrunde (TESTRUNDE) bis --bis reichen (Punkt 7).
 # Genommen werden nur Einträge „Todo“ oder „In Progress“ (nie Wartet auf OK, Pausiert, Wartet auf Prüfung, Fehlgeschlagen),
 # ohne „ · wartet auf …“ in der Aufwandszeile, nicht unterwegs (nur „In Progress“: letzter Vermerk „committet …“ ohne späteres
@@ -169,7 +170,7 @@ def ausgabe(name, liste, grund):
 vz = [k for v in vorrang for k in kand if k["id"] == v][:gmax]
 if vz: ausgabe("vorzug", vz, "Vorzug aus vorrang.txt (%d)" % len(vz))
 # Stufe 3: kritisch (darf allein)
-kr = sorted([k for k in kand if k["krit"]], key=lambda k: (not k["ip"], k["a"]))[:gmax]
+kr = sorted([k for k in kand if k["krit"]], key=lambda k: (not k["ip"], -k["a"], k["t"], k["id"]))[:gmax]
 if kr: ausgabe("kritisch", kr, "Zeile „Kritisch: ja“ (%d)" % len(kr))
 if frei <= 0:
     warum("frei %.1f ≤ 0: nur Vorzug und kritische Fehler, keine vorhanden" % frei); sys.exit(1)
@@ -188,17 +189,17 @@ for k in kand:
     gruppen.setdefault(k["g"], []).append(k)
 beste = None
 for name, liste in gruppen.items():
-    liste.sort(key=lambda k: (not k["ip"], k["a"], k["t"]))
+    liste.sort(key=lambda k: (not k["ip"], -k["a"], k["t"], k["id"]))
     wahl, summe = [], 0.0
     for k in liste:
         if len(wahl) >= gmax: break
         if summe + k["k"] <= frei: wahl.append(k); summe += k["k"]
     if not wahl: continue
-    schluessel = (any(k["ip"] for k in liste), len(wahl) >= gmin, round(summe, 2), len(wahl))
-    if beste is None or schluessel > beste[0]: beste = (schluessel, name, wahl, summe)
+    schluessel = (any(k["ip"] for k in liste), len(wahl) >= gmin, sum(k["a"] for k in liste), len(liste))
+    if beste is None or schluessel > beste[0] or (schluessel == beste[0] and name < beste[1]): beste = (schluessel, name, wahl, summe)
 if not beste:
     warum("frei %.1f: keine Gruppe mit passendem Eintrag (%d Kandidaten)" % (frei, len(kand))); sys.exit(1)
 s, name, wahl, summe = beste
-ausgabe(name, wahl, "%s, %d Einträge, geschätzt %.1f von %.1f Punkten%s" % (
-    "mit In Progress" if s[0] else "Todo", len(wahl), summe, frei, "" if s[1] else ", weniger als %d (keine größere Gruppe passt)" % gmin))
+ausgabe(name, wahl, "%s, Gesamtaufwand %d aus %d Einträgen, gewählt %d, geschätzt %.1f von %.1f Punkten%s" % (
+    "mit In Progress" if s[0] else "Todo", s[2], s[3], len(wahl), summe, frei, "" if s[1] else ", weniger als %d (keine größere Gruppe passt)" % gmin))
 PY

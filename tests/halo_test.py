@@ -19356,8 +19356,11 @@ def run_checks(m, version, profile, results):
                 const jetzt = x.performance.now(), c = x.document.getElementById("unifiedToolbarContent");
                 if (x.__mcBarStart?.shown) st.ausGemerkt = true;
                 const b = { t: Math.round(jetzt - t0), o: Math.round(100 * x.getComputedStyle(c).opacity), art: root.getAttribute("mc-bar-wait"), x: T.places(x) };
+                try { const a3 = x.document.getElementById("tabmail")?.currentAbout3Pane, ad = a3?.document, rr = e => { const q = e?.getBoundingClientRect(); return q ? [Math.round(q.left), Math.round(q.right)] : null; };
+                  b.dg = JSON.stringify({ k: T.key(x), st: !!x.__mcBarStart, rs: ad?.readyState, tp: rr(ad?.getElementById("threadPane")), fp: rr(ad?.getElementById("folderPane")), mp: rr(ad?.getElementById("messagePane")),
+                    lay: ad?.body?.classList?.value, br: rr(a3?.frameElement || x.document.getElementById("tabmail")), off: x.document.querySelector("#unifiedToolbar, #unifiedToolbarContainer")?.style?.cssText?.slice(0, 200) }); } catch (e) { b.dg = String(e); }
                 const alt = st.bilder.at(-1);
-                if (!alt || alt.o != b.o || alt.art != b.art || JSON.stringify(alt.x) != JSON.stringify(b.x)) st.bilder.push(b);
+                if (!alt || alt.o != b.o || alt.art != b.art || JSON.stringify(alt.x) != JSON.stringify(b.x) || alt.dg != b.dg) st.bilder.push(b);
                 if (!x.__mcBarStart && !root.hasAttribute("mc-bar-wait")) ende ||= jetzt;
                 if ((ende && jetzt - ende > 1500) || jetzt - t0 > 15000) fertig(); else x.requestAnimationFrame(bild);
               };
@@ -19373,7 +19376,7 @@ def run_checks(m, version, profile, results):
             }
             const sichtbar = st.bilder.filter(b => b.o > 2 && Object.keys(b.x).length);
             st.erstes = sichtbar[0]; st.falsch = sichtbar.filter(b => Object.keys(b.x).some(id => !(Math.abs(b.x[id] - st.ziel[id]) <= 1))).length;
-            st.eingeblendet = st.bilder.some(b => b.art == "in"); st.bilder = st.bilder.slice(0, 12);
+            st.eingeblendet = st.bilder.some(b => b.art == "in"); st.bilder = st.bilder.slice(0, 40);
             out.starts[name] = st;
             return x;
           };

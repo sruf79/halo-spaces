@@ -2118,9 +2118,6 @@ const ToolbarStart = {
       this.finish(top); // anderer Bereich vorne: dort misst die Mail nicht
       return;
     }
-    if (s.held && !s.held.key.side) {
-      this.keepSideClosed(top);
-    }
     if (s.held) {
       const fits = this.sameKey(this.key(top), s.held.key);
       if (s.shown && !fits) {
@@ -2148,15 +2145,6 @@ const ToolbarStart = {
       if (top.__mcBarStart == s && s.lastAt == at) {
         this.finish(top);
       }
-    }
-  },
-
-  // Seitenleiste war zuletzt ausgeblendet: Thunderbird zeigt die Ordnerliste beim Laden der Mailansicht trotzdem kurz und
-  // schiebt damit Mailliste und Listenkopf samt Knöpfen unter die Knöpfe rechts davon. Noch vor dem Zeichnen wieder zu
-  keepSideClosed(top) {
-    const splitter = top.document.getElementById("tabmail")?.currentAbout3Pane?.paneLayout?.folderPaneSplitter;
-    if (splitter && !splitter.isCollapsed && top.gSpacesToolbar?.isHidden && !this.ready(top)) {
-      splitter.isCollapsed = true;
     }
   },
 
@@ -2281,12 +2269,6 @@ const ToolbarStart = {
     top.__mcBarSave = top.setTimeout(() => {
       top.__mcBarSave = null;
       try {
-        // (mitten im Ein-/Ausblenden der Seitenleiste oder Today-Pane kein Zwischenstand: danach)
-        if (!top.closed && (top.__mcSpacesAnimating || top.document.getElementById("today-pane-panel")?.__mcAnimating ||
-            top.document.getElementById("tabmail")?.currentAbout3Pane?.__mcAnimating)) {
-          this.remember(top);
-          return;
-        }
         const content = this.content(top);
         // (per Klick geöffnetes Suchfeld lässt Pillen weichen, das gilt beim nächsten Start nicht)
         if (top.closed || !content || top.__mcSideFloat || this.mode(top) != "mail3PaneTab" ||

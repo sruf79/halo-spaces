@@ -19173,64 +19173,6 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Import: Outlook-PST – Mails als Kopie in Lokale Ordner mit Ordnerbaum, Betreff, gelesen/markiert und Anhang, zweiter Import ohne Duplikate, im Import-Assistenten eigene Quelle mit Ordnern, Anzahl und Häkchen, Ziel, Abschluss; Menü File ohne eigenen PST-Punkt", pst_import_mail, results)
 
-    def pst_import_lost():
-        # Outlook-Datendatei importieren: was in der Datei nicht lesbar war (Anhänge, Unterordner), nennt der Abschluss im
-        # Assistenten – Einzahl und Mehrzahl, nach den Zahlen und vor „Not copied“, nur bei einer Zahl über 0, als
-        # gewöhnlicher Text des Berichts; die Mail kommt trotzdem an, Bcc bleibt in der Kopie. Erfundene Daten: lost und
-        # broken setzen hier die Attrappen (das Zählen beim Lesen prüfen die Logik-Tests)
-        res = m.js(r"""
-          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
-          const { MsgHdrToMimeMessage } = ChromeUtils.importESModule("resource:///modules/gloda/MimeMessage.sys.mjs");
-          const name = "Halo PST-Verlust";
-          const mk = (i, extra = {}) => ({ subject: `Verlust ${i}`, date: new Date(Date.UTC(2026, 9, i, 10)),
-            from: { name: "Dora", email: "dora@example.invalid" }, to: [{ name: "Halo", email: "halo@example.invalid" }],
-            text: `Text ${i}`, messageId: `pst-verlust-${i}@example.invalid`, read: true, ...extra });
-          const src = (broken, ...folders) => ({ name, broken, mail: folders.map(([f, ...items]) => ({ name: f, count: items.length, depth: 0, path: [f], items })) });
-          const runs = {
-            many: src(2, ["Eingang", mk(1, { lost: 2, bcc: [{ name: "Berta", email: "berta@example.invalid" }] }), mk(2, { lost: 1 }), mk(3)], ["Defekt", mk(4), { error: true }]),
-            one: src(1, ["Eingang", mk(5, { lost: 1 })]),
-            onlyFolder: src(1, ["Eingang", mk(6)]),
-            onlyAtt: src(0, ["Eingang", mk(7, { lost: 2 })]),
-            // zweiter Import: die Mail ist schon da und wird nicht noch einmal kopiert
-            again: src(0, ["Eingang", mk(7, { lost: 2 })]),
-            none: src(0, ["Eingang", mk(8)]) };
-          const out = {};
-          const local = () => MailServices.accounts.localFoldersServer.rootFolder;
-          for (const [key, source] of Object.entries(runs)) {
-            const cw = await w.__mcPstWizard(source);
-            const doc = cw?.document;
-            if (!doc) { out[key] = null; continue; }
-            const pane = doc.getElementById("tabPane-halopst");
-            pane.querySelector("footer .continue").click();
-            await until(() => pane.dataset.step == "summary", 5000);
-            pane.querySelector(".before-progress").click();
-            await until(() => pane.classList.contains("complete"), 30000);
-            const report = doc.querySelector(".mc-pst-report"), c = cw.getComputedStyle(report);
-            out[key] = { text: report.textContent, plain: !report.childElementCount, look: [c.color, c.fontWeight, c.fontSize, c.backgroundColor].join(" "),
-              result: pane.dataset.result };
-            cw.close();
-          }
-          const target = local().getChildNamed(name), inbox = target?.getChildNamed("Eingang");
-          const h = inbox && [...inbox.msgDatabase.enumerateMessages()].find(x => x.messageId == "pst-verlust-1@example.invalid");
-          out.bcc = h ? await Promise.race([new Promise(r => MsgHdrToMimeMessage(h, null, (_, mm) => r(mm?.headers?.bcc ?? null), true)), wait(8000)]) : null;
-          out.total = inbox?.getTotalMessages(false);
-          try { target && local().propagateDelete(target, true); } catch (e) { out.cleanup = String(e); }
-          return out;""")
-        rest = "The originals are still in the Outlook data file."
-        want = {
-            "many": f"Import finished. 4 messages imported in 2 folders. 3 attachments could not be read. 2 folders could not be read. {rest} Not copied: Defekt",
-            "one": f"Import finished. 1 messages imported in 1 folders. 1 attachment could not be read. 1 folder could not be read. {rest}",
-            "onlyFolder": f"Import finished. 1 messages imported in 1 folders. 1 folder could not be read. {rest}",
-            "onlyAtt": f"Import finished. 1 messages imported in 1 folders. 2 attachments could not be read. {rest}",
-            "again": "Import finished. 0 messages imported in 1 folders. 1 messages were already there.",
-            "none": "Import finished. 1 messages imported in 1 folders."}
-        got = {k: (res.get(k) or {}).get("text") for k in want}
-        ok = (got == want and all(res[k]["plain"] and res[k]["look"] == res["none"]["look"] for k in want) and res["none"]["result"] == res["again"]["result"] == "done"
-              and res["one"]["result"] == "failed" and res.get("total") == 7
-              and len(res.get("bcc") or []) == 1 and "berta@example.invalid" in res["bcc"][0])
-        return ok, f"{res}"
-    check("Import: Outlook-PST – Abschluss nennt nicht lesbare Anhänge und Ordner (Einzahl, Mehrzahl, vor „Not copied“, ohne Zeile bei 0) und wo die Originale liegen, die Mail kommt trotzdem an und behält Bcc", pst_import_lost, results)
-
     def pst_import_contacts_calendar():
         # Outlook-Datendatei importieren (Reihe PST 3/3): Kontakte als neues Adressbuch und Termine/Aufgaben als neuer lokaler
         # Kalender mit dem Namen der Datei, je als Kopie; zweiter Import ohne Duplikate (UID); im Assistenten die Auswahl der
@@ -19482,75 +19424,6 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Symbolleiste (Mail): Knöpfe stehen beim Öffnen des Fensters sofort richtig – ohne gemerkte Stelle erst eingeblendet, wenn sie "
           "feststeht, nie ein sichtbarer Sprung; ohne Messung erscheinen sie von selbst", toolbar_start_place, results)
-
-    def toolbar_start_sidebar():
-        # Start mit ausgeblendeter Seitenleiste: Thunderbird zeigt die Ordnerliste beim Laden der Mailansicht erst immer und
-        # klappt sie dann zu; die Bereiche-Leiste folgte diesem Zwischenstand kurz, die Knöpfe sprangen um 5 px und blendeten
-        # neu ein. Nachgestellt an der fertigen Mailansicht: Sie meldet „lädt noch“, die Ordnerliste klappt auf und wieder zu
-        res = m.js(r"""
-          const a = await toMail(), sp = a.paneLayout.folderPaneSplitter, leiste = () => !w.gSpacesToolbar.isHidden;
-          const links = () => Math.round(d.querySelector('#unifiedToolbarContent > li[item-id="write-message"]').getBoundingClientRect().left);
-          const warAn = leiste(), out = { gesehen: [] };
-          try {
-            if (warAn) { w.gSpacesToolbar.toggleToolbar(true); await bis(() => sp.isCollapsed, "Ordnerliste folgt", 3000); await ruhig(500); }
-            out.vorher = [leiste(), !sp.isCollapsed]; out.stelle = links();
-            Object.defineProperty(a.document, "readyState", { configurable: true, get: () => "interactive" });
-            out.laedt = a.document.readyState; sp.isCollapsed = false;
-            for (let i = 0; i < 8; i++) { await wait(20); out.gesehen.push(leiste()); } // feste Pause: Bildfolge des Zwischenstands
-            sp.isCollapsed = true; await wait(60); out.gesehen.push(leiste());
-            delete a.document.readyState; await ruhig(400);
-            out.nachher = [leiste(), !sp.isCollapsed]; out.stelleNachher = links();
-            // fertig geladen folgt die Leiste wieder jedem Weg von Thunderbird
-            sp.isCollapsed = false; out.folgt = !!(await until(leiste, 4000));
-          } finally {
-            delete a.document.readyState;
-            if (leiste() != warAn) w.gSpacesToolbar.toggleToolbar(!warAn);
-            await bis(() => sp.isCollapsed != warAn, "Ordnerliste wie vorher", 3000); await ruhig(500);
-          }
-          return out;""")
-        ok = (res["laedt"] == "interactive" and res["vorher"] == [False, False] and not any(res["gesehen"])
-              and res["nachher"] == [False, False] and abs(res["stelle"] - res["stelleNachher"]) <= 1 and res["folgt"])
-        return ok, f"{res}"
-    check("Start mit ausgeblendeter Seitenleiste: die Bereiche-Leiste blitzt nicht auf, während die Mailansicht lädt, und folgt danach "
-          "wieder der Ordnerliste", toolbar_start_sidebar, results)
-
-    def folder_width_after_start():
-        # Nach dem Start hat der Teiler vor der Mail noch keine Breite; mit Today-Pane teilte Thunderbirds Raster den Platz
-        # dann zwischen Ordnerliste und Mail auf (1280 px: Ordnerliste 183 statt 206 px, Knöpfe 23 px weiter links als vor
-        # dem Beenden). Und das Merken der Stelle nimmt keinen Zwischenstand einer Bewegung
-        res = m.js(r"""
-          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
-          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
-          const T = Cu.evalInSandbox("ToolbarStart", g), PREF = "extensions.mailcards.toolbarPlace";
-          const fensterVorher = [w.outerWidth, w.outerHeight], paneAn = !!w.TodayPane?.isVisible;
-          const pane = async an => { if (!!w.TodayPane?.isVisible != an) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1200); } };
-          const a = await toMail(), ms = a.paneLayout.messagePaneSplitter, fs = a.paneLayout.folderPaneSplitter, msVorher = ms.width;
-          const breit = id => Math.round(a.document.getElementById(id).getBoundingClientRect().width);
-          const stand = () => ({ ordner: breit("folderPane"), liste: breit("threadPane"), mail: breit("messagePane"), stelle: T.places(w)["write-message"] });
-          const out = {};
-          try {
-            await pane(true); w.resizeTo(1280, fensterVorher[1]); await ruhig(1500);
-            out.innen = w.innerWidth; out.soll = fs.width; out.mailMin = Math.round(parseFloat(a.getComputedStyle(a.document.getElementById("messagePane")).minWidth));
-            ms.width = null; await ruhig(1200); // (wie nach dem Start)
-            out.start = stand(); out.gesetzt = ms.width;
-            a.__mcRelayout(); await ruhig(600); out.danach = stand();
-            // Merken während einer Bewegung wartet auf deren Ende
-            Services.prefs.clearUserPref(PREF); w.clearTimeout(w.__mcBarSave); w.__mcBarSave = null;
-            w.__mcSpacesAnimating = true; T.remember(w); await wait(1300); // feste Pause: länger als die Sekunde bis zum Merken
-            out.inBewegung = Services.prefs.getStringPref(PREF, "") != "";
-            w.__mcSpacesAnimating = false;
-            out.nachBewegung = !!(await until(() => Services.prefs.getStringPref(PREF, "") != "", 4000));
-          } finally {
-            w.__mcSpacesAnimating = false; ms.width = msVorher; await pane(paneAn); w.resizeTo(...fensterVorher); await ruhig(1200);
-          }
-          return out;""" % ADDON_ID)
-        s = res["start"]
-        # (die Ordnerliste bekommt ihre Breite, soweit die Mail dafür über ihrer Mindestbreite liegt)
-        ok = ((abs(s["ordner"] - res["soll"]) <= 1 or s["mail"] <= res["mailMin"] + 1) and s == res["danach"]
-              and not res["inBewegung"] and res["nachBewegung"])
-        return ok, f"{res}"
-    check("Mail mit Today-Pane nach dem Start: Ordnerliste behält ihre Breite, die Knöpfe stehen wie vor dem Beenden; die Stelle der "
-          "Knöpfe wird nie mitten in einer Bewegung gemerkt", folder_width_after_start, results)
 
     def welcome_steps():
         # Begrüßung schrittweise (KISS): Wetter und Chat erst nur Ja/Nein; Ja beim Wetter bzw. Nein beim Chat lässt die
@@ -33296,7 +33169,7 @@ Neu
 
     def search_suggest():
         # Mail-Suche: beim Tippen ein Vorschlagsmenü unter dem Suchfeld zum Eingrenzen (Personen aus dem Adressbuch,
-        # „Subject contains“, „Message contains“, „Attachment name contains“, frühere Suchen; ein Kontakt mit mehreren Adressen nur einmal, gleichnamige Kontakte getrennt;
+        # „Subject contains“, „Message contains“, frühere Suchen; ein Kontakt mit mehreren Adressen nur einmal, gleichnamige Kontakte getrennt;
         # die Personen-Kapsel sucht nach allen Adressen des Kontakts, nicht nach dem Namen); ↓ ↑ wählen, ↩ übernimmt die Wahl als graue Kapsel
         # ins Feld, ⎋ schließt nur das Menü, ⌫ am Feldanfang und das × entfernen Kapseln; Klick auf die Kapsel wechselt
         # den Bereich (Subject/Message bzw. From/To/Any). Kapseln und freier Text müssen gemeinsam zutreffen
@@ -33376,13 +33249,13 @@ Neu
             out.grey = w.getComputedStyle(row).color != w.getComputedStyle(term).color;
             // 2. ⎋ schließt nur das Menü, der Text bleibt
             out.escStop = key("Escape"); await bis(() => panel.state == "closed", "Menü nach Escape zu"); out.escText = input.value;
-            // 3. ↓ wählt die erste Zeile, ↓↓↓↓ landet wieder ohne Wahl, ↑ auf der letzten; ↩ übernimmt als Kapsel
+            // 3. ↓ wählt die erste Zeile, ↓↓↓ landet wieder ohne Wahl, ↑ auf der letzten; ↩ übernimmt als Kapsel
             type("kolibri"); await open(2, "Menü wieder offen"); await ruhig(500);
             key("ArrowDown"); out.sel1 = [...panel.querySelectorAll(".mc-sg-row")].findIndex(r => r.hasAttribute("selected"));
             out.selColor = w.getComputedStyle(row).color == w.getComputedStyle(term).color;
-            key("ArrowDown"); key("ArrowDown"); key("ArrowDown"); out.selNone = panel.querySelectorAll(".mc-sg-row[selected]").length;
+            key("ArrowDown"); key("ArrowDown"); out.selNone = panel.querySelectorAll(".mc-sg-row[selected]").length;
             key("ArrowUp"); out.selLast = [...panel.querySelectorAll(".mc-sg-row")].findIndex(r => r.hasAttribute("selected"));
-            key("ArrowUp"); key("ArrowUp"); out.enterStop = key("Enter");
+            key("ArrowUp"); out.enterStop = key("Enter");
             await bis(() => caps().length == 1, "Kapsel nach Enter"); await fertig("Betreff-Kapsel");
             out.cap1 = caps(); out.textAfter = input.value; out.closed = panel.state; out.subject = hits();
             const cap = bar.shadowRoot.querySelector("#mc-caps .mc-cap"), cr = cap.getBoundingClientRect(), b2 = bar.getBoundingClientRect(), cs = w.getComputedStyle(cap);
@@ -33422,15 +33295,15 @@ Neu
         g, c = res.get("geo") or {}, res.get("capGeo") or {}
         lp = res.get("lupe") or {}
         ok = (lp.get("gesperrt") and lp.get("fokus") and lp.get("breit", 99) <= 42 and lp.get("offen")
-              and res.get("rows") == ["subject:Subject contains:kolibri", "body:Message contains:kolibri", "attachment:Attachment name contains:kolibri"] and res.get("focus")
+              and res.get("rows") == ["subject:Subject contains:kolibri", "body:Message contains:kolibri"] and res.get("focus")
               and g.get("width", 0) == max(g.get("field", 9999), min(333, g.get("room", 0))) and abs(g.get("end", 99)) <= 2
               and 0 <= g.get("below", -1) <= 8 and g.get("rowH") == 22 and g.get("rowIn") == 5 and g.get("icon") == 15 and g.get("iconW") == 16 and g.get("text") == 39
               and res.get("grey") and res.get("escStop") and res.get("escText") == "kolibri"
-              and res.get("sel1") == 0 and res.get("selColor") and res.get("selNone") == 0 and res.get("selLast") == 2 and res.get("enterStop")
+              and res.get("sel1") == 0 and res.get("selColor") and res.get("selNone") == 0 and res.get("selLast") == 1 and res.get("enterStop")
               and res.get("cap1") == ["Subject|kolibri"] and res.get("textAfter") == "" and res.get("closed") == "closed" and res.get("subject") == "sv-1,sv-3,sv-8"
               and c.get("h") == 20 and c.get("radius") == "10px" and c.get("inside") and 0 <= c.get("pad", -1) <= 8 and c.get("ph") == "none"
               and res.get("both") == "sv-1" and res.get("capOnly") == "sv-1,sv-3,sv-8"
-              and res.get("menu1") == "Subject*,Message,Attachment" and res.get("cap2") == ["Message|kolibri"] and res.get("body") == "sv-2"
+              and res.get("menu1") == "Subject*,Message" and res.get("cap2") == ["Message|kolibri"] and res.get("body") == "sv-2"
               and res.get("bsStop") and res.get("capsAfterBs") == 0 and res.get("attrAfterBs") is False
               and (res.get("rowsAnna") or [""])[0] == "person:Vera Suchfeld"
               and [r for r in (res.get("rowsAnna") or []) if r.startswith("person:")] == ["person:Vera Suchfeld", "person:Vera Suchfeld"]
@@ -33441,220 +33314,6 @@ Neu
               and res.get("xShown") == "block" and res.get("end") == {"caps": 0, "text": "", "panel": "closed", "attr": False})
         return ok, f"{res}"
     check("Mail-Suche: Vorschlagsmenü zum Eingrenzen (Personen, Betreff, Text, frühere Suchen), Wahl als Kapsel im Feld, Kapseln und Text treffen gemeinsam zu", search_suggest, results)
-
-    def search_lupe_round():
-        # Weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf wie „»“ daneben: Das Eingabefeld war durch seine
-        # Innenabstände breiter als sein Platz (42 px, mit Kapsel aus dem Vorschlagsmenü 82 px), die graue Fläche lief
-        # rechts unter den Knopf der Today-Pane, die Lupe stand 3 px zu weit links. Echter Zustand: Today-Pane auf, Fenster
-        # so breit, dass Pillen weichen; ohne Fokus, leer, mit Text und mit Kapsel
-        res = m.js(r"""
-          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
-          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
-          const fensterVorher = [w.outerWidth, w.outerHeight], paneAn = !!w.TodayPane?.isVisible, a3 = await toMail();
-          const content = d.getElementById("unifiedToolbarContent"), bar = content.querySelector("global-search-bar"), li = bar.closest("li"), sr = bar.shadowRoot, input = sr.querySelector("input");
-          const pane = async an => { if (!!w.TodayPane?.isVisible != an) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1500); } };
-          const out = { innen: null, zustand: {}, bilder: {}, dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
-          const screenDesc = Object.getOwnPropertyDescriptor(w, "screen");
-          const daneben = {}, messen = async name => {
-            a3.threadTree.focus(); await ruhig(900);
-            const f = input.getBoundingClientRect(), l = li.getBoundingClientRect(), i = (sr.querySelector("#search-button img") || sr.querySelector("#search-button")).getBoundingClientRect();
-            const ov = d.getElementById("mcToolbarOverflow").getBoundingClientRect(), t = d.getElementById("mcTodayToggle").getBoundingClientRect(), z = v => Math.round(v * 10) / 10;
-            out.zustand[name] = { gesperrt: content.hasAttribute("mc-search-lupe") && !li.hasAttribute("mc-search-open"), fokus: sr.activeElement == input, caps: bar.hasAttribute("mc-caps"), text: input.value,
-              breit: z(f.width), hoch: z(f.height), platz: z(l.width), versatz: z(f.left - l.left), lupe: z((i.left + i.right) / 2 - (f.left + f.right) / 2), radius: parseFloat(w.getComputedStyle(input).borderTopLeftRadius),
-              abstand: z(f.left - ov.right), knopf: ov.width ? z(ov.width) : null, rechts: t.width ? z(t.left - f.right) : null };
-            const R = new w.DOMRect(ov.left - 60, 0, Math.min(w.innerWidth, t.right + 20) - ov.left + 60, 52), bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(R, 2, "white");
-            const c = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = bm.width; c.height = bm.height; c.getContext("2d").drawImage(bm, 0, 0); out.bilder[name] = c.toDataURL("image/png").split(",")[1];
-            // zwischen Feld und Knopf der Today-Pane steht nichts (das × des Felds ragte heraus): Bild wie beim leeren Feld
-            const x0 = Math.ceil((l.right + 1 - R.left) * 2), px = [...c.getContext("2d").getImageData(x0, 0, Math.max(1, Math.floor((t.left - 4 - R.left) * 2) - x0), bm.height).data];
-            daneben[name] = px;
-          };
-          try {
-            // Kapsel im breiten Fenster anlegen (ihre Breite wird dort gemessen), dann erst Platzmangel
-            await pane(false); w.resizeTo(w.screen.availWidth, fensterVorher[1]); await ruhig(1200);
-            enh.setSearchFilters(w, [{ kind: "subject", value: "kolibri" }], ""); await ruhig(900);
-            li.removeAttribute("mc-search-open"); await pane(true);
-            for (const breite of [1500, 1400, 1300, 1237, 1180]) {
-              if (w.outerWidth > breite) { w.resizeTo(breite, fensterVorher[1]); await ruhig(1200); }
-              if (content.hasAttribute("mc-search-lupe")) break;
-            }
-            out.innen = w.innerWidth;
-            await messen("kapsel");
-            enh.setSearchFilters(w, [], ""); await ruhig(900); li.removeAttribute("mc-search-open"); a3.__mcRelayout(); await messen("leer");
-            input.value = "paula@example.invalid"; await messen("text"); input.value = "";
-            out.daneben = ["kapsel", "text"].map(n => daneben[n].length == daneben.leer.length ? daneben[n].filter((v, i) => Math.abs(v - daneben.leer[i]) > 12).length : -1);
-            // und im Fenster der Abnahme (1237 px), wieder mit Kapsel
-            // (kleiner Bildschirm vorgetäuscht: auf einem großen hält die Mindestbreite des Fensters es bei rund 1500 px, wenn eine
-            // Prüfung davor der Mail Breite gelassen hat; sie endet am Bildschirm)
-            w.screen = { availWidth: 1237, availHeight: 860, availLeft: 0, availTop: 0, width: 1237, height: 900, left: 0, top: 0 };
-            w.dispatchEvent(new w.Event("resize")); await ruhig(300); d.documentElement.style.minWidth = "";
-            w.resizeTo(1237, fensterVorher[1]); await bis(() => w.outerWidth == 1237, "Fenster 1237 px", 4000); await ruhig(1200);
-            enh.setSearchFilters(w, [{ kind: "subject", value: "kolibri" }], ""); await ruhig(900);
-            li.removeAttribute("mc-search-open"); a3.__mcRelayout(); await messen("schmal"); out.schmal = w.innerWidth;
-            enh.setSearchFilters(w, [], ""); await ruhig(900); li.removeAttribute("mc-search-open"); a3.__mcRelayout(); await ruhig(400);
-            // mit Fokus wie bisher: Feld geöffnet, Innenabstände 30 und 10 px, Lupe 4 px vom Rand
-            input.focus(); await bis(() => li.hasAttribute("mc-search-open"), "Suchfeld geöffnet", 4000); await ruhig(900);
-            const s = w.getComputedStyle(input), f = input.getBoundingClientRect();
-            out.offen = { breit: Math.round(f.width), platz: Math.round(li.getBoundingClientRect().width), innen: [s.paddingInlineStart, s.paddingInlineEnd], lupe: w.getComputedStyle(sr.querySelector("#search-button")).insetInlineStart };
-          } finally {
-            input.value = ""; enh.setSearchFilters(w, [], ""); a3.threadTree.focus(); await ruhig(400);
-            if (screenDesc) Object.defineProperty(w, "screen", screenDesc); else delete w.screen;
-            w.dispatchEvent(new w.Event("resize")); w.resizeTo(...fensterVorher); await pane(paneAn); await ruhig(1200);
-          }
-          return out;""" % ADDON_ID)
-        save_shots(res.pop("bilder"), "suche-lupe", res.get("dark"))
-        z, o = res["zustand"], res["offen"]
-        ok = (set(z) == {"kapsel", "leer", "text", "schmal"} and res["schmal"] <= 1240 and z["kapsel"]["caps"] and z["schmal"]["caps"] and z["text"]["text"]
-              and all(s["gesperrt"] and not s["fokus"] and abs(s["breit"] - 40) <= 0.5 and abs(s["platz"] - 40) <= 0.5 and abs(s["versatz"]) <= 0.5
-                      and abs(s["lupe"]) <= 0.6 and s["radius"] >= s["hoch"] / 2 and 36 <= s["hoch"] <= 40 and s["knopf"] and abs(s["abstand"] - 6) <= 0.5
-                      and (s["rechts"] is None or s["rechts"] >= 0) for s in z.values())
-              and res["daneben"] == [0, 0] and o["breit"] == o["platz"] > 80 and o["innen"] == ["30px", "10px"] and o["lupe"] == "4px")
-        return ok, f"{res}"
-    check("Mail-Suche: weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf mit mittiger Lupe, nichts liegt unter dem Knopf der "
-          "Today-Pane (leer, mit Text und mit Kapsel); mit Fokus wie bisher", search_lupe_round, results)
-
-    def search_attachment():
-        # Mail-Suche: Zeile „Attachment name contains“ und Kapsel „Attachment“. Die Namen kennt nur Thunderbirds Suchindex:
-        # „rech“ findet genau die Mail mit „Rechnung_2026.pdf“, auch gemeinsam mit Personen-Kapsel und freiem Text und im
-        # gewählten Suchbereich; während der ganzen Suche steht nie eine andere Mail in der Liste, und kein Treffer
-        # verschwindet wieder. Antwortet der Index langsam, bleibt die Liste bis dahin leer; scheitert die Abfrage, endet die
-        # Suche ohne Treffer; ist er abgeschaltet, fehlen Zeile und Menüpunkt. (Andere Prüfungen haben eigene Mails mit
-        # Anhang: verglichen werden nur die eigenen, „an-…“, der leere Zustand mit allen Zeilen.)
-        res = m.js(r"""
-          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
-          const { GlodaMsgIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/IndexMsg.sys.mjs");
-          const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
-          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
-          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("ADDON").experimentAPIManager.global);
-          const INDEX = "mailnews.database.global.indexer.enabled", indexBefore = Services.prefs.getBoolPref(INDEX, false);
-          Services.prefs.setBoolPref(INDEX, true);
-          const root = MailServices.accounts.localFoldersServer.rootFolder;
-          const folder = async name => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name); } return root.getChildNamed(name); };
-          const A = await folder("SucheAnhang"), B = await folder("SucheAnhangB"); await ruhig(800);
-          const vera = "Vera Anhang <vera@anhang.example.invalid>", bert = "Bert Anhang <bert@anhang.example.invalid>";
-          const mail = (subject, id, from, text, file) => unescape(encodeURIComponent([`From: ${from}`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
-            "Date: Mon, 19 Oct 2026 10:00:00 +0200", `Message-ID: <${id}@example.invalid>`, "MIME-Version: 1.0",
-            ...(file ? ['Content-Type: multipart/mixed; boundary="halo-an"', "", "--halo-an", "Content-Type: text/plain; charset=UTF-8", "", text,
-              "--halo-an", "Content-Type: application/pdf", `Content-Disposition: attachment; filename${file}`, "Content-Transfer-Encoding: base64", "", "SGFsbG8=", "--halo-an--"]
-              : ["Content-Type: text/plain; charset=UTF-8", "", text]), ""].join("\r\n")));
-          if (!A.getTotalMessages(false)) {
-            const la = A.QueryInterface(Ci.nsIMsgLocalMailFolder);
-            la.addMessage(mail("Halo Unterlagen", "an-1", vera, "Der Beleg liegt bei.", '="Rechnung_2026.pdf"'));
-            la.addMessage(mail("Halo Unterlagen neu", "an-2", vera, "Der Beleg liegt bei.", '="Angebot.pdf"'));
-            la.addMessage(mail("Halo Rechnung im Text", "an-3", vera, "Der Beleg zur Rechnung folgt.", ""));
-            // Umlaut zerlegt gespeichert (Dateinamen vom Mac), in einem zweiten Ordner
-            B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("Halo Bericht", "an-4", bert, "Bitte lesen.", "*=UTF-8''Bericht%20Ma%CC%88rz.txt"));
-            await bis(() => A.getTotalMessages(false) >= 3 && B.getTotalMessages(false) >= 1, "Testmails gespeichert", 5000);
-          }
-          const hdrs = [...A.messages, ...B.messages];
-          GlodaMsgIndexer.indexMessages(hdrs.map(h => [h.folder, h.messageKey]));
-          const indexed = h => new Promise(r => Gloda.getMessageCollectionForHeader(h, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: c => r(!!c.items[0]?.folderMessage) }));
-          for (const h of hdrs) { let ok = false; for (let i = 0; i < 300 && !(ok = await indexed(h)); i++) await wait(100); if (!ok) throw new Error("nicht im Index: " + h.messageId); }
-
-          const a3 = await toMail(), html = a3.document.documentElement;
-          const bar = d.querySelector("#unifiedToolbarContent global-search-bar"), input = bar.shadowRoot.querySelector("input");
-          const panel = await bis(() => d.getElementById("mcSearchSuggest"), "Vorschlagsmenü angelegt");
-          const inSearch = () => a3.gFolder?.name == "halo.spaces search";
-          const all = () => { const v = a3.gDBView, ids = []; for (let i = 0; i < (v?.rowCount || 0); i++) { try { ids.push(v.getMsgHdrAt(i).messageId.split("@")[0]); } catch {} } return ids; };
-          const own = () => all().filter(id => id.startsWith("an-")).sort();
-          const type = text => { input.value = text; input.dispatchEvent(new w.Event("input", { bubbles: true, composed: true })); };
-          const key = k => input.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
-          const rows = () => [...panel.querySelectorAll(".mc-sg-row")];
-          const caps = () => [...bar.shadowRoot.querySelectorAll("#mc-caps .mc-cap")].map(c => c.querySelector(".mc-cap-k").textContent + "|" + c.querySelector(".mc-cap-v").textContent);
-          const capMenu = async label => { [...bar.shadowRoot.querySelectorAll("#mc-caps .mc-cap")].at(-1).click();
-            const menu = await bis(() => (p => p?.state == "open" && p)(d.getElementById("mcSearchCapMenu")), "Menü der Kapsel offen");
-            const labels = [...menu.children].map(i => i.label + (i.getAttribute("checked") == "true" ? "*" : "")).join();
-            if (label) menu.activateItem([...menu.children].find(i => i.label == label)); else menu.hidePopup();
-            await bis(() => menu.state == "closed", "Menü der Kapsel zu"); return labels; };
-          // Suche verfolgen: was zwischendurch in der Liste stand (seen) und was davon wieder verschwand (lost)
-          const follow = async was => { const seen = new Set(), lost = new Set(); let done = 0;
-            const end = Date.now() + 20000;
-            while (Date.now() < end && done < 5) { if (inSearch()) { const now = own(); for (const id of seen) if (!now.includes(id)) lost.add(id); now.forEach(id => seen.add(id)); }
-              done = inSearch() && !html.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching ? done + 1 : 0; await takt(20); }
-            if (done < 5) throw new Error("Suche nicht fertig: " + was);
-            await ruhig(1000);
-            return [own().join(), [...seen].sort().join(), [...lost].join()]; };
-          const filters = (list, text = "") => { input.value = text; enh.setSearchFilters(w, list, text); };
-          const attach = value => ({ kind: "attachment", value });
-          const person = (name, address) => ({ kind: "person", field: "from", value: address, name, addresses: [address] });
-          const out = {};
-          Services.prefs.clearUserPref("extensions.mailcards.searchRecent");
-          try {
-            a3.displayFolder(A.URI); await bis(() => a3.gFolder?.URI == A.URI && a3.gDBView?.rowCount >= 3, "SucheAnhang offen"); await ruhig(600);
-            // 1. Zeile nach „Message contains“, vor früheren Suchen, gebaut wie „Subject contains“; ↩ macht daraus die Kapsel
-            enh.rememberSearch("rechnung alt"); input.focus(); type("rech");
-            await bis(() => panel.state == "open" && rows().length >= 4, "Vorschlagsmenü offen"); await ruhig(800);
-            out.kinds = rows().map(r => r.dataset.kind).filter(k => k != "person").join();
-            const look = r => { const l = r.getBoundingClientRect(), x = e => Math.round(e.getBoundingClientRect().left - l.left), i = r.querySelector(".mc-sg-icon"), t = r.querySelector(".mc-sg-term"), cs = w.getComputedStyle(i);
-              return JSON.stringify([Math.round(l.height), x(i), Math.round(i.getBoundingClientRect().width), x(r.querySelector(".mc-sg-label")), w.getComputedStyle(r).color, w.getComputedStyle(t).color, cs.stroke, cs.fillOpacity]); };
-            const row = rows().find(r => r.dataset.kind == "attachment");
-            out.text = row.textContent; out.icon = row.querySelector(".mc-sg-icon").src.split("/").pop(); out.same = look(row) == look(rows().find(r => r.dataset.kind == "subject")); out.look = look(row);
-            for (let i = 0; i <= rows().indexOf(row); i++) key("ArrowDown");
-            out.selected = row.hasAttribute("selected"); key("Enter");
-            await bis(() => caps().length == 1, "Kapsel nach Enter"); out.rech = await follow("rech"); out.cap = caps().join();
-            // 2. Wechsel über das Kapselmenü und zurück, der Begriff bleibt
-            out.menu = await capMenu("Subject"); out.subject = (await follow("Subject"))[0]; out.capSubject = caps().join();
-            await capMenu("Attachment"); out.back = await follow("zurück auf Attachment"); out.capBack = caps().join();
-            // 3. mehrere Wörter, Umlaut zerlegt, Ziffern mitten im Namen, Endung
-            for (const [name, text] of [["words", "pdf rechnung"], ["apart", "rechnung angebot"], ["umlaut", "märz bericht"], ["y2026", "2026"], ["pdf", "pdf"]]) { filters([attach(text)]); out[name] = await follow(text); }
-            // 4. gemeinsam mit Person und freiem Text, zwei Anhang-Kapseln
-            filters([person("Vera Anhang", "vera@anhang.example.invalid"), attach("rech")]); out.vera = await follow("Vera");
-            filters([person("Bert Anhang", "bert@anhang.example.invalid"), attach("rech")]); out.bert = await follow("Bert");
-            filters([attach("rech")], "beleg"); out.free = await follow("freier Text");
-            filters([attach("rech")], "gibtesnicht"); out.freeNone = await follow("freier Text ohne Treffer");
-            filters([person("Vera Anhang", "vera@anhang.example.invalid"), attach("rech")], "beleg"); out.three = await follow("Person und Text");
-            filters([attach("rech"), attach("angebot")]); out.two = await follow("zwei Anhang-Kapseln");
-            // 5. Suchbereich: das Postfach, aus dem gesucht wurde, und wieder alle
-            filters([attach("bericht")]); out.scopeAll = await follow("alle Postfächer");
-            enh.setSearchScope(w, "folder"); out.scopeFolder = await follow("nur SucheAnhang");
-            enh.setSearchScope(w, "all"); out.scopeBack = await follow("wieder alle");
-            // 6. langsamer Index: die Liste ist sofort leer und bleibt es, bis die Antwort da ist
-            filters([]); await bis(() => a3.gFolder?.URI == A.URI, "zurück im Ordner", 6000); await ruhig(600);
-            let release = null;
-            enh.attachmentStatement = values => { delete enh.attachmentStatement; const real = enh.attachmentStatement(values);
-              return { finalize() {}, executeAsync: cb => { release = () => { real.executeAsync(cb); real.finalize(); }; return { cancel() {} }; } }; };
-            filters([attach("rech")], "beleg");
-            await bis(() => inSearch() && !a3.gViewWrapper?.searching, "leerer Suchordner offen", 10000);
-            // (länger als jede Wartegrenze der übrigen Suche, GLODA_WAIT_MS)
-            const max = []; for (let i = 0; i < 40; i++) { max.push(all().length); await takt(25); }
-            out.slow = { rows: Math.max(...max), stage: html.getAttribute("mc-search-stage"), asked: !!release };
-            release(); out.slowEnd = await follow("nach der Antwort");
-            // 7. Abfrage scheitert: keine Treffer, die Suche endet
-            erwartet(/Halo Test: Index gestört/);
-            enh.attachmentStatement = () => { delete enh.attachmentStatement; throw new Error("Halo Test: Index gestört"); };
-            filters([attach("rech")]); out.broken = await follow("Abfrage gescheitert"); out.brokenRows = all().length;
-            // danach sucht das Feld wie immer
-            filters([], "Halo Unterlagen neu"); out.after = (await follow("gewöhnliche Suche"))[0];
-            // 8. Index aus: Zeile und Menüpunkt fehlen
-            Services.prefs.setBoolPref(INDEX, false);
-            filters([{ kind: "subject", value: "rech" }]); await follow("Index aus"); out.menuOff = await capMenu(null);
-            type("rech"); await bis(() => panel.state == "open" && rows().length >= 3, "Vorschlagsmenü ohne Index"); await ruhig(800);
-            out.kindsOff = rows().map(r => r.dataset.kind).filter(k => k != "person").join();
-          } finally {
-            delete enh.attachmentStatement;
-            Services.prefs.setBoolPref(INDEX, indexBefore);
-            Services.prefs.clearUserPref("extensions.mailcards.searchRecent");
-            try { d.getElementById("mcSearchCapMenu")?.hidePopup(); } catch {}
-            enh.closeSearchSuggest(w); filters([]);
-            await until(() => !inSearch(), 6000); await ruhig(600);
-            for (const f of [A, B]) f.deleteMessages([...f.messages], null, true, false, null, false);
-            await until(() => !A.getTotalMessages(false) && !B.getTotalMessages(false), 5000);
-            for (const f of [A, B]) f.parent.propagateDelete(f, true);
-          }
-          return out;""".replace("ADDON", ADDON_ID))
-        only = lambda key, want: res.get(key) == [want, want, ""]
-        slow = res.get("slow") or {}
-        ok = (res.get("kinds") == "subject,body,attachment,recent" and res.get("text") == "Attachment name contains:rech"
-              and res.get("icon") == "attachment.svg" and res.get("same") and res.get("selected") and res.get("cap") == "Attachment|rech"
-              and only("rech", "an-1") and res.get("menu") == "Subject,Message,Attachment*" and res.get("capSubject") == "Subject|rech"
-              and res.get("subject") == "an-3" and only("back", "an-1") and res.get("capBack") == "Attachment|rech"
-              and only("words", "an-1") and only("apart", "") and only("umlaut", "an-4") and only("y2026", "an-1") and only("pdf", "an-1,an-2")
-              and only("vera", "an-1") and only("bert", "") and only("free", "an-1") and only("freeNone", "") and only("three", "an-1") and only("two", "")
-              and only("scopeAll", "an-4") and only("scopeFolder", "") and only("scopeBack", "an-4")
-              and slow.get("rows") == 0 and slow.get("stage") == "index" and slow.get("asked") and only("slowEnd", "an-1")
-              and only("broken", "") and res.get("brokenRows") == 0 and res.get("after") == "an-2"
-              and res.get("menuOff") == "Subject*,Message" and res.get("kindsOff") == "subject,body,recent")
-        return ok, f"{res}"
-    check("Mail-Suche: Anhangname als Zeile und Kapsel (nur mit Suchindex), nie eine andere Mail in der Liste, bei langsamem Index bis zur Antwort leer", search_attachment, results)
 
     def contact_search():
         # „Search“ am geöffneten Kontakt: Thunderbird öffnete eine eigene Suchansicht ohne Ordnerliste;

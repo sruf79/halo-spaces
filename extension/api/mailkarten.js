@@ -471,59 +471,6 @@ class EnhancerMailkarten {
     return term;
   }
 
-  // eigener Suchbegriff „Anhangname“ (Kapsel „Attachment“ im Suchfeld): wahr nur
-  // für die Treffer des Suchindex (attachmentHits) der laufenden Suche. Der Wert
-  // ist deren Kennung, nie der getippte Begriff: ein Rest im gespeicherten
-  // Suchordner (Neustart mitten in der Suche) trifft so keine Mail. Angemeldet
-  // schon beim Start (mailliste.js), damit ein solcher Rest nie unbekannt ist.
-  // Nie auf dem Server suchen: der kennt die Bedingung nicht
-  attachmentTerm(session = null) {
-    const id = "halo.spaces@attachmentName";
-    const match = (hdr, value) => {
-      const current = this.searchAttach;
-      return !!hdr && !!current?.hits && current.id == value &&
-        !!current.hits.get(hdr.messageKey)?.some(hit => hit.id == hdr.messageId && hit.uri == hdr.folder?.URI);
-    };
-    const known = MailServices.filters.getCustomTerm(id)?.wrappedJSObject;
-    if (known) {
-      known.mcMatch = match;
-    } else {
-      const custom = {
-        QueryInterface: ChromeUtils.generateQI(["nsIMsgSearchCustomTerm"]),
-        id,
-        name: "halo.spaces Attachment Name",
-        needsBody: false,
-        mcMatch: match,
-        getEnabled: () => false,
-        getAvailable: scope => scope == Ci.nsMsgSearchScope.offlineMail || scope == Ci.nsMsgSearchScope.onlineManual,
-        getAvailableOperators: () => [Ci.nsMsgSearchOp.Is],
-        match: (hdr, value) => custom.mcMatch(hdr, value),
-      };
-      custom.wrappedJSObject = custom;
-      MailServices.filters.addCustomTerm(custom);
-    }
-    if (!session) {
-      return null;
-    }
-    const term = session.createTerm();
-    term.attrib = Ci.nsMsgSearchAttrib.Custom;
-    term.customId = id;
-    term.op = Ci.nsMsgSearchOp.Is;
-    const value = term.value;
-    value.attrib = Ci.nsMsgSearchAttrib.Custom;
-    value.str = this.searchAttach?.id || "0";
-    term.value = value;
-    term.booleanAnd = true;
-    return term;
-  }
-
-  // Treffer für den Suchbegriff oben setzen (null: der Index sucht noch, bis
-  // dahin trifft keine Mail zu); jede Suche mit eigener Kennung
-  setSearchAttach(hits) {
-    this.searchAttachCount = (this.searchAttachCount || 0) + 1;
-    this.searchAttach = { id: `${Date.now()}-${this.searchAttachCount}`, hits };
-  }
-
   scheduledFolder(create = false) {
     let root = null;
     try {
@@ -705,14 +652,8 @@ class EnhancerMailkarten {
       }
     }
     // eine Person mit mehreren Adressen: ODER-Gruppe ihrer Adressen
-    const specs = searchFilterSpecs(filters);
-    for (const spec of specs.filter(s => s.attrib != SEARCH_ATTACH_ATTRIB)) {
+    for (const spec of searchFilterSpecs(filters)) {
       (spec.values || [spec.value]).forEach((value, i) => add(A[spec.attrib], O.Contains, v => (v.str = value), i == 0));
-    }
-    // Anhangname immer zuletzt: so gilt er auch ohne Klammern für alles davor,
-    // und Thunderbird sucht nicht auf dem Server (es fragt die letzte Bedingung)
-    if (specs.some(s => s.attrib == SEARCH_ATTACH_ATTRIB)) {
-      terms.push(this.attachmentTerm(session));
     }
     searchGroupTerms(terms);
     return terms;
@@ -759,9 +700,6 @@ class EnhancerMailkarten {
     let folder = this.searchFolder(false);
     // Eingrenzungen (Kapseln im Suchfeld) allein sind auch eine Suche
     const filters = searchFilterSpecs(this.mailSearchFilters);
-    // Index-Abfrage der vorigen Suche nicht weiterlaufen lassen
-    this.cancelAttachmentQuery?.();
-    this.searchAttach = null;
     if (!term && !filters.length) {
       this.mailSearchTerm = "";
       this.mailSearchFilters = [];
@@ -794,22 +732,8 @@ class EnhancerMailkarten {
     this.searchRun = run;
     const html = a3.document.documentElement;
     html.removeAttribute("mc-search-gloda");
-    const names = filters.filter(f => f.attrib == SEARCH_ATTACH_ATTRIB).map(f => f.value);
     // (mit Eingrenzungen ohne den Index: seine Treffer gelten nur dem freien Text)
-    if (names.length) {
-      // Anhangname: nur der Index kennt ihn. Die Suche öffnet sofort, aber leer
-      // (kein Treffer, solange die Antwort fehlt), und beginnt mit ihr neu – ohne
-      // Zeitgrenze und ohne Obergrenze der Treffer: es gibt keine Ersatzsuche.
-      // Scheitert die Abfrage, bleibt die Liste leer und die Suche endet
-      this.setSearchAttach(null);
-      this.startMailSearch(top, a3, folder, run, null);
-      this.attachmentHits(names).then(hits => {
-        if (this.searchRun === run) {
-          this.setSearchAttach(hits);
-          this.startMailSearch(top, a3, this.searchFolder(false), run, null);
-        }
-      });
-    } else if (!this.glodaEnabled() || term.length < GLODA_MIN_CHARS || filters.length) {
+    if (!this.glodaEnabled() || term.length < GLODA_MIN_CHARS || filters.length) {
       this.startMailSearch(top, a3, folder, run, null);
     } else {
       html.setAttribute("mc-search-stage", "index");
@@ -1038,14 +962,10 @@ class EnhancerMailkarten {
       // ohne freien Text oder mit „Message contains“ gibt es keine schnelle
       // erste Stufe nur über die Kopfzeilen
       const body = seeded > 0 || !term || searchFilterSpecs(this.mailSearchFilters).some(s => s.attrib == "Body");
-      // Anhangname, Antwort des Index steht aus: nur diese Bedingung (trifft
-      // keine Mail), ohne Mails von der Platte zu lesen
-      const waiting = !!this.searchAttach && !this.searchAttach.hits;
-      wrapper.searchTerms = waiting ? [this.attachmentTerm(wrapper.searchTermsSession)]
-        : this.searchTerms(wrapper.searchTermsSession, term, body);
+      wrapper.searchTerms = this.searchTerms(wrapper.searchTermsSession, term, body);
       wrapper.onlineSearch = false;
       MailServices.accounts.saveVirtualFolders();
-      run.stage = waiting ? "index" : body ? "body" : "headers";
+      run.stage = body ? "body" : "headers";
       run.start = Date.now();
       debugLog("search: gloda", hits ? `${seeded} hits` : "off", "after", run.start - run.created, "ms");
       a3.document.documentElement.setAttribute("mc-search-stage", run.stage);
@@ -1152,79 +1072,6 @@ class EnhancerMailkarten {
       } catch (e) {
         log("search gloda error", e);
         finish(null);
-      }
-    });
-  }
-
-  // Abfrage der Mails, deren Anhangnamen infrage kommen. Bewusst nicht über
-  // „attachmentNamesMatch“: der Volltext-Index kürzt Wörter auf ihren Stamm
-  // („meetin“ findet „Meeting.pdf“ nicht) und trennt nicht am Unterstrich
-  // („2026“ findet „Rechnung_2026.pdf“ nicht; gemessen mit Thunderbird 162).
-  // Gelesen werden nur Mails mit Anhang (Merkmal „attachmentTypes“)
-  attachmentStatement(values) {
-    const { GlodaDatastore } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaDatastore.sys.mjs");
-    const like = searchAttachLike(values);
-    const statement = GlodaDatastore.asyncConnection.createAsyncStatement(
-      `SELECT folderLocations.folderURI, messages.messageKey, messages.headerMessageID, messagesText.attachmentNames
-        FROM messages
-        JOIN folderLocations ON folderLocations.id = messages.folderID
-        JOIN messagesText ON messagesText.docid = messages.id
-        WHERE messages.id IN (SELECT messageID FROM messageAttributes WHERE attributeID IN
-            (SELECT id FROM attributeDefinitions WHERE name = 'attachmentTypes'))
-          AND messages.deleted = 0 AND messages.messageKey IS NOT NULL
-          ${like.map((_, i) => `AND messagesText.attachmentNames LIKE ?${i + 1} ESCAPE '/'`).join(" ")}`);
-    like.forEach((pattern, i) => statement.bindByIndex(i, pattern));
-    return statement;
-  }
-
-  // Mails mit passendem Anhangnamen aus dem Suchindex: Nachrichtennummer →
-  // [{ uri, id }] (Postfach und Message-ID). Endet immer: abgeschaltet,
-  // gescheitert oder abgebrochen gibt es keine Treffer
-  attachmentHits(values) {
-    return new Promise(resolve => {
-      const hits = new Map();
-      let failed = false;
-      let cancel = null;
-      const finish = ok => {
-        if (cancel && this.cancelAttachmentQuery === cancel) {
-          this.cancelAttachmentQuery = null;
-        }
-        resolve(ok ? hits : new Map());
-      };
-      if (!this.glodaEnabled()) {
-        finish(false);
-        return;
-      }
-      try {
-        const statement = this.attachmentStatement(values);
-        const pending = statement.executeAsync({
-          handleResult: result => {
-            try {
-              for (let row = result.getNextRow(); row; row = result.getNextRow()) {
-                if (searchAttachMatch(row.getResultByIndex(3), values)) {
-                  const key = row.getResultByIndex(1);
-                  if (!hits.has(key)) {
-                    hits.set(key, []);
-                  }
-                  hits.get(key).push({ uri: row.getResultByIndex(0), id: row.getResultByIndex(2) });
-                }
-              }
-            } catch (e) {
-              failed = true;
-              log("search attachment row error", e);
-            }
-          },
-          handleError: e => log("search attachment error", e.message),
-          handleCompletion: reason => finish(!failed && reason == Ci.mozIStorageStatementCallback.REASON_FINISHED),
-        });
-        statement.finalize();
-        cancel = this.cancelAttachmentQuery = () => {
-          this.cancelAttachmentQuery = null;
-          pending.cancel();
-        };
-      } catch (e) {
-        log("search attachment error", e);
-        finish(false);
       }
     });
   }
@@ -1443,9 +1290,6 @@ class EnhancerMailkarten {
 
   removeSearchFolder() {
     try {
-      // laufende Index-Abfrage: ihre Antwort startet keine Suche mehr
-      this.searchRun = null;
-      this.cancelAttachmentQuery?.();
       for (const folder of [this.searchFolder(false), this.starredFolder(false), this.scheduledFolder(false)]) {
         folder?.parent?.propagateDelete(folder, true);
       }

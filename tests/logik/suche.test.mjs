@@ -132,31 +132,6 @@ test("Suchvorschläge: leerer Text ohne Zeilen, ohne Personen nur Betreff und Te
   assert.deepEqual(Array.from(searchSuggestRows("zebra"), z => z.kind), ["subject", "body"]);
 });
 
-test("Suchvorschläge: Anhangname nur mit Suchindex, nach „Message contains“ und vor früheren Suchen, höchstens acht Zeilen", () => {
-  const { searchSuggestRows } = lade();
-  const personen = ["a", "b", "c", "d"].map(n => ({ name: n, address: `${n}@example.invalid` }));
-  const arten = (...a) => Array.from(searchSuggestRows(...a), z => z.kind);
-  assert.deepEqual(arten("rech", [], ["rechnung"], 8, true), ["subject", "body", "attachment", "recent"]);
-  assert.deepEqual(arten("rech", [], ["rechnung"], 8, false), ["subject", "body", "recent"]);
-  assert.deepEqual(arten("rech", personen, ["rech 1", "rech 2", "rech 3", "rech 4"], 8, true),
-    ["person", "person", "person", "subject", "body", "attachment", "recent", "recent"]);
-});
-
-test("Anhangname: ohne Groß-/Kleinschreibung, alle Wörter im selben Namen, zerlegte Umlaute; mehrere Kapseln treffen gemeinsam zu", () => {
-  const { searchAttachMatch, searchAttachLike, searchFilterSpecs, searchCapText } = lade();
-  const namen = "Rechnung_2026.pdf\nBericht Ma\u0308rz.TXT";
-  for (const ja of [["rech"], ["2026"], ["PDF"], ["pdf rechnung"], ["märz bericht"], ["MÄRZ"], ["rech", "bericht"]]) {
-    assert.equal(searchAttachMatch(namen, ja), true, ja.join());
-  }
-  for (const nein of [["rechnung bericht"], ["angebot"], ["rech", "angebot"], ["pdf\nbericht"], [], [" "]]) {
-    assert.equal(searchAttachMatch(namen, nein), false, nein.join());
-  }
-  assert.equal(searchAttachMatch(null, ["rech"]), false);
-  assert.deepEqual([...searchAttachLike(["Rech 100%_a/b märz", "rech"])], ["%rech%", "%100/%/_a//b%"]);
-  assert.deepEqual(Array.from(searchFilterSpecs([{ kind: "attachment", value: " rech " }]), s => ({ ...s })), [{ attrib: "AttachmentName", value: "rech" }]);
-  assert.deepEqual({ ...searchCapText({ kind: "attachment", value: "rech" }) }, { label: "Attachment", value: "rech" });
-});
-
 test("Frühere Suchen: neueste zuerst, jede einmal, höchstens zehn, Einzelzeichen nicht", () => {
   const { searchRecentAdd } = lade();
   assert.deepEqual([...searchRecentAdd(["alt", "Zebra"], " zebra ")], ["zebra", "alt"]);

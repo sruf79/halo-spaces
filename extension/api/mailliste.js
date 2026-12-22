@@ -1461,7 +1461,6 @@ class EnhancerMailliste {
     });
     // beim Start schon gezeigt: vor dem Anmelden des Suchbegriffs blieb die Liste leer
     this.scheduledTerm();
-    this.attachmentTerm();
     if (shown()) {
       win.gViewWrapper?.refresh();
     }

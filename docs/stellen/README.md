@@ -27,7 +27,7 @@ Sekretariat (keine Stelle): neon (Tests, CI, Release), neon-board (Board, Bilder
 | engineer | `engineer.md` | keine (M) |
 | orga | `orga.md` | `orga` (eingerichtet am 28.11.2026, Sonnet, Stärke medium) |
 | inspector | `inspector.md` | `inspector` (eingerichtet am 30.11.2026, Opus, Stärke medium) |
-| comms | `comms.md` | `comms` (seit 27.11.2026; alter Name `github.comm.routine` wird bis 4.12.2026 mitgesucht) |
+| comms | `comms.md` | `comms` (seit 27.11.2026; vorher `github.comm.routine`) |
 | Sekretariat | `sekretariat.md` | `neon`, `neon-board` |
 
 Modelle und Stärken je Stelle und Sitzung stehen nur in `docs/alltagsmodus.md` „Modelle je Stelle und Sitzung“ (eine

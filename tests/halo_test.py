@@ -10645,6 +10645,83 @@ def menu_checks(m, results):
         return ok, f"Leiste {mb}, Fenster {res.get('breite')} px, gerückt {ruecken}, Bereiche-Leiste oben {a.get('bar', [0, 0])[1]} (Menüleiste unten {unten}), File {res.get('file')}, Farbe {res.get('farbe')}/{res.get('fenster')}, danach wie vorher {res.get('danach') == v}"
     check("Menüleiste (Windows/Linux): eingeblendet wie mit Alt eine Zeile über die volle Fensterbreite ganz oben, Bereiche-Leiste, Toolbar-Zeile, Inhalt und Today Pane rücken um ihre Höhe, danach wie vorher", menubar_full_width, results)
 
+    def menubar_still():
+        # Windows/Linux: die eingeblendete Menüleiste bewegt sich beim Aus- und Einblenden der Seitenleiste in keinem
+        # Bild. Sie gleicht die Einrückung der Zeile darüber aus, die während der Animation mitläuft; blieb der Ausgleich
+        # auf voller Breite, rutschte „File“ bis zu 89 px nach links und sprang am Ende zurück. Lage von „File“ in jedem
+        # Bild: ein und aus, im Fenster und maximiert, dazu schwebend (Einschweben und Festheften). macOS: native Leiste.
+        if m.js('return Services.appinfo.OS == "Darwin";'):
+            return True, "macOS: native Menüleiste, nicht im Fenster"
+        def maus(x, y=420):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"},
+                  "actions": [{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        hilfe = r'''
+          const tbm = d.getElementById("toolbar-menubar"), pin = d.getElementById("spacesPinnedButton");
+          const file = () => { const b = d.getElementById("menu_File").getBoundingClientRect(); return `${Math.round(b.left * 10) / 10},${Math.round(b.top * 10) / 10}`; };
+          const still = () => !w.__mcSpacesAnimating && !tm.currentAbout3Pane?.__mcAnimating;
+          // Stichprobe je Bild; „laufend“ zählt die Bilder mitten in der Animation (sonst hätte die Prüfung nichts gesehen)
+          const aufnehmen = () => { const r = { lagen: new Set(), laufend: 0, an: true };
+            const f = () => { if (!r.an) return; r.lagen.add(file()); if (w.__mcSpacesAnimating) r.laufend++; w.requestAnimationFrame(f); };
+            w.requestAnimationFrame(f); return r; };
+          const klick = async weg => { const r = aufnehmen(); pin.click();
+            await bis(() => w.gSpacesToolbar.isHidden == weg && still(), weg ? "Seitenleiste aus" : "Seitenleiste ein", 3000);
+            await ruhig(300); r.an = false; return { lagen: [...r.lagen], laufend: r.laufend }; };
+        '''
+        out = {}
+        try:
+            m.js(r'''
+              const tbm = d.getElementById("toolbar-menubar"), P = "ui.prefersReducedMotion";
+              w.__haloMenue = { autohide: tbm.getAttribute("autohide"), inactive: tbm.getAttribute("inactive"),
+                                motion: Services.prefs.prefHasUserValue(P) ? Services.prefs.getIntPref(P) : null };
+              Services.prefs.setIntPref(P, 0);
+              tbm.removeAttribute("autohide"); tbm.removeAttribute("inactive");
+              await groesse(1300, 800, 400); await toMail(); await ruhig(600); return 1;''')
+            for art in ("fenster", "maximiert"):
+                if art == "maximiert":
+                    m.js('w.maximize(); await bis(() => w.windowState == w.STATE_MAXIMIZED, "maximiert", 3000); await ruhig(900); return 1;')
+                out[art] = m.js(hilfe + r'''
+                  await stabil(file); const vorher = file();
+                  const aus = await klick(true), ein = await klick(false);
+                  return { vorher, aus, ein };''')
+            m.js('w.restore(); await ruhig(600); await groesse(1300, 800, 400); return 1;')
+            vorher = m.js(hilfe + 'await stabil(file); const v = file(); await klick(true); await ruhig(300); return v;')
+            maus(400)
+            m.js(hilfe + 'w.__haloMenueBild = aufnehmen(); return 1;')
+            maus(1)
+            out["schwebend"] = m.js(hilfe + r'''
+              try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {}
+              await ruhig(400); const r = w.__haloMenueBild; r.an = false;
+              const state = w.__mcSideFloatState?.(), ein = await klick(false);
+              return { state, schweben: { lagen: [...r.lagen] }, ein };''')
+            out["schwebend"]["vorher"] = vorher
+        finally:
+            maus(900)
+            m.js(r'''
+              const tbm = d.getElementById("toolbar-menubar"), alt = w.__haloMenue, P = "ui.prefersReducedMotion";
+              if (w.windowState == w.STATE_MAXIMIZED) { w.restore(); await ruhig(600); }
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating, "Seitenleiste wieder ein", 3000); }
+              if (alt) {
+                for (const a of ["autohide", "inactive"]) { if (alt[a] == null) tbm.removeAttribute(a); else tbm.setAttribute(a, alt[a]); }
+                if (alt.motion == null) Services.prefs.clearUserPref(P); else Services.prefs.setIntPref(P, alt.motion);
+                delete w.__haloMenue; delete w.__haloMenueBild;
+              }
+              await ruhig(400); return 1;''')
+        ok, teile = True, []
+        for art, r in out.items():
+            v = r.get("vorher")
+            for name in ("aus", "schweben", "ein"):
+                lauf = r.get(name)
+                if lauf is None:
+                    continue
+                gut = lauf["lagen"] == [v] and (name == "schweben" or lauf["laufend"] >= 3)
+                ok = ok and gut
+                teile.append(f"{art} {name}: {'still' if gut else lauf['lagen'][:8]} ({lauf.get('laufend', '-')} Bilder)")
+        ok = ok and out.get("schwebend", {}).get("state") == "on"
+        return ok, f"File {[r.get('vorher') for r in out.values()]}, schwebt {out.get('schwebend', {}).get('state')}; " + "; ".join(teile)
+    check("Menüleiste (Windows/Linux): bleibt beim Aus- und Einblenden der Seitenleiste in jedem Bild stehen, auch maximiert und schwebend", menubar_still, results)
+
     def menubar_customize_toolbar():
         # Ansicht → „Customize Toolbar…“ in der Gruppe der Leisten (nach „Show Status Bar“): öffnet Thunderbirds
         # Anpassung der Symbolleiste (vorher nur über das Kontextmenü der Symbolleiste, das Untermenü „Toolbars“ fehlt);

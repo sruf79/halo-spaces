@@ -321,6 +321,8 @@ Neue Werte nur aus einer Vorlage gemessen (Abschnitt 6) oder vom Maintainer ents
 
 #### Glasröhre (entschieden 22.12.2026, noch nicht gebaut (UDeEA))
 
+Werte Stand 22.12.2026 abends (Fassung 25 der Vorschau, Board-Eintrag UDeEA Abschnitte 3, 4, 6): Übergang bis 240 px mit Kosinus-Stufen, Ring hell 2 px, Ringfarben und Scheine hell wie unten; übernommen auf das Wort des Maintainers in neon („Ja, UDeEA übernehmen“, 22.12.2026, Antwort auf die Frage, ob die neueren Werte aus UDeEA zusätzlich zu glasroehre.md gelten sollen).
+
 Quelle: `~/halo-designer/soll-2026-12-22/glasroehre.md` Abschnitt B (Teil 1), Werte unverändert übernommen; Wortlaut des Maintainers in der Zeile „Glasröhre“ oben und in G6/G15. Bis zum Bau gelten die alten Zeilen der Tabelle weiter. Das wandernde Licht beim Wechsel gehört nicht dazu (eigener Eintrag nach der Vorschau); bis dahin wechselt der Kreis ohne Bewegung.
 
 1. **Entfällt:** Fläche, Rand, Glas und Schatten der einzelnen Kacheln, Lichtschiene, Lichtkegel, Kantenschatten der Spalte. In der Ordnerliste liegt keine Farbe mehr.
@@ -341,12 +343,12 @@ Quelle: `~/halo-designer/soll-2026-12-22/glasroehre.md` Abschnitt B (Teil 1), We
 
 | Bereich | Ring hell | Licht hell | Stärke hell | Stärke dunkel |
 |---|---|---|---|---|
-| Mail | #4DABFF | #3DA5FF | 16,5 % | 25 % |
-| Contacts | #24C558 | #3BE36F | 17,8 % | 21 % |
-| Calendar | #FF9020 | #FFA84A | 21,8 % | 19 % |
-| Tasks | #FF6CAA | #FF7AB3 | 18,5 % | 22 % |
-| Chat | #C684FA | #C684FA | 17,8 % | 23 % |
-| Settings | #949EB0 | #B4C1D6 | 30 % | 24 % |
+| Mail | #2F96FF | #3DA5FF | 16,5 % | 25 % |
+| Contacts | #24BF52 | #3BE36F | 17,8 % | 21 % |
+| Calendar | #FF8D16 | #FFA84A | 21,8 % | 19 % |
+| Tasks | #FF509A | #FF7AB3 | 18,5 % | 22 % |
+| Chat | #BC6DF2 | #C684FA | 17,8 % | 23 % |
+| Settings | #9197A3 | #B4C1D6 | 30 % | 24 % |
 
    Dunkel ist die Lichtfarbe die heutige Space-Farbe. Settings bekommt keinen Regenbogen mehr. Im fünften Platz (Website oder Add-on) gelten die Werte von Chat.
 5. **Licht im Glas:** Deckung = Stärke × (1 − s(d / R))², s = 6x⁵ − 15x⁴ + 10x³, d = senkrechter Abstand zur Mitte des aktiven Kreises, R = 168 px, bei kleinen Fenstern höchstens 1,15 × Abschnittshöhe. Diese Ebene liegt mit 86 % auf dem Glas. Darüber dasselbe Licht nochmals mit 20 % in einer Form, die den Abschnitt gerade noch erkennen lässt: 42 px breit, 3 px Abstand zum Glas und zu den Abschnittsgrenzen, Rundung 21 px, 2,6 px weichgezeichnet. Nichts davon tritt aus der Röhre.
@@ -356,9 +358,9 @@ Quelle: `~/halo-designer/soll-2026-12-22/glasroehre.md` Abschnitt B (Teil 1), We
 |---|---|---|
 | Fläche | Weiß | Weiß 8 % |
 | Ring | Farbe aus der Tabelle | Space-Farbe 62 % mit Weiß |
-| Schein außen, nah: 0 0 5px 2px | Ringfarbe 46 % (Settings 37 %) | Space-Farbe, voll |
-| Schein außen, weit: 0 0 15px 4px | Lichtfarbe 31 % (Settings 45 %) | Space-Farbe 55 % |
-| Schein innen | 0 0 6px, Lichtfarbe 28 % | 0 0 7px, Space-Farbe 60 % |
+| Schein außen, nah | 0 0 4px 2,5px, Space-Farbe: Mail 50 %, Contacts 52 %, Calendar 52 %, Tasks 44 %, Chat 44 %, Settings 42 % | 0 0 5px 2px, Space-Farbe, voll |
+| Schein außen, weit | 0 0 14px 5px, Lichtfarbe: Mail 46 %, Contacts 46 %, Calendar 48 %, Tasks 44 %, Chat 44 %, Settings 50 % | 0 0 15px 4px, Space-Farbe 55 % |
+| Schein innen | 0 0 6px, Lichtfarbe 32 % | 0 0 7px, Space-Farbe 60 % |
 | Symbol | Umriss, dieselbe Form und Farbe wie die passiven | gefüllt, wie heute |
 
    Passive Symbole: Umriss in ihrer Space-Farbe wie heute, ohne Kreis.

@@ -9842,6 +9842,7 @@ class CardEnhancer {
     this.previewLines = Math.max(0, Math.min(4, lines));
     this.contactPhotos = Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true);
     this.windows = new Set();
+    this.searchPausers = new Set(); // je Mailansicht: laufende Suche beim Scrollen anhalten (hookSearchPause)
     this.restorers = [];
     this.winRestorers = new WeakMap();
     this.requested = new Set();
@@ -10398,6 +10399,7 @@ class CardEnhancer {
                 this.hookAddressSearch(doc);
                 hookFindbarDone(doc);
                 hookMessageScrollEdge(doc);
+                this.hookMessageSearchPause(doc);
               }
               // Nachricht im eigenen Fenster: Knöpfe im Mailkopf zeigen
               // – ebenso, wenn die Mail-Toolbar keine Antworten-Knöpfe hat

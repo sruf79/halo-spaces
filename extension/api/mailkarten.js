@@ -1282,7 +1282,10 @@ class EnhancerMailkarten {
   // Treffern kam dabei jedes zweite Bild der Liste 50–70 ms zu spät, das
   // Scrollen ruckelte, bis die Suche fertig war. Darum die Suche anhalten,
   // solange gescrollt wird, und 300 ms nach der letzten Bewegung weiterlaufen
-  // lassen (die Treffer kommen dann wie gewohnt nach)
+  // lassen (die Treffer kommen dann wie gewohnt nach). Dasselbe beim Scrollen
+  // in einer Mail oder Konversation, auch im eigenen Fenster
+  // (hookMessageSearchPause): dort lief die Suche weiter und nahm dem Text
+  // bei jedem zweiten Bild die Zeit
   hookSearchPause(win) {
     const tree = win.threadTree;
     let paused = null;
@@ -1319,12 +1322,45 @@ class EnhancerMailkarten {
     };
     tree.addEventListener("scroll", onScroll, { passive: true, capture: true });
     tree.addEventListener("wheel", onScroll, { passive: true });
+    // Scrollen in einer Mail hält die Suchen aller Mailansichten an
+    this.searchPausers.add(onScroll);
+    const drop = () => this.searchPausers.delete(onScroll);
+    win.addEventListener("unload", drop, { once: true });
+    // Konversation: das Feld mit den Karten scrollt in der Mailansicht selbst (Einfangen: „scroll“ steigt nicht auf)
+    const onConversation = event => event.target?.id == "mcConversation" && onScroll();
+    win.document.addEventListener("scroll", onConversation, { passive: true, capture: true });
     this.addWinRestorer(win, () => {
       tree.removeEventListener("scroll", onScroll, { capture: true });
       tree.removeEventListener("wheel", onScroll);
+      win.document.removeEventListener("scroll", onConversation, { capture: true });
+      win.removeEventListener("unload", drop);
+      drop();
       if (paused) {
         resume();
       }
+    });
+  }
+
+  // Einzelne Mail (Leseansicht, Karte einer Konversation, eigenes Fenster):
+  // der Text scrollt im Inhaltsfenster, dessen Ereignisse kommen am
+  // Browser-Element an
+  hookMessageSearchPause(doc) {
+    const pane = doc?.getElementById("messagepane");
+    if (!pane || pane.__mcSearchPause) {
+      return;
+    }
+    pane.__mcSearchPause = true;
+    const onScroll = () => {
+      for (const pause of this.searchPausers) {
+        pause();
+      }
+    };
+    pane.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    pane.addEventListener("wheel", onScroll, { passive: true, capture: true });
+    this.addWinRestorer(doc.defaultView, () => {
+      pane.removeEventListener("scroll", onScroll, { capture: true });
+      pane.removeEventListener("wheel", onScroll, { capture: true });
+      delete pane.__mcSearchPause;
     });
   }
 

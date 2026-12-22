@@ -33197,6 +33197,54 @@ Neu
         return ok, f"{res}"
     check("Suche: Scrollen während einer laufenden Suche flüssig (Suche wartet), danach alle Treffer, Scrollposition bleibt", search_scroll, results)
 
+    def search_pause_message():
+        # Scrollen in einer Mail, während die Suche noch läuft (Board TK7Gs): die Suche wartet wie beim Scrollen der Liste, sonst
+        # nahm sie dem Text jedes zweite Bild (gemessen über 36000 Mails: 35 von 40 Bildern über 25 ms, angehalten 1 von 150).
+        # Ohne Zeitmessung: eine nachgestellte laufende Suche zählt Anhalten und Weiterlaufen – beim Scrollen der Mail im
+        # Lesebereich, beim Mausrad darüber, in einer Konversation und in der Mail im eigenen Fenster
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Suchpause")) { root.createSubfolder("Suchpause", null); await bis(() => root.containsChildNamed("Suchpause"), "Ordner Suchpause angelegt", 4000); }
+          const f = root.getChildNamed("Suchpause");
+          if (!f.getTotalMessages(false)) {
+            f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(`From: Halo <h@example.invalid>\r\nSubject: Halo Suchpause\r\nDate: Sat, 17 Oct 2026 12:00:00 +0200\r\nMessage-ID: <suchpause-1@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<html><body>${"<p>Lange Mail zum Scrollen</p>".repeat(200)}</body></html>\r\n`);
+            await bis(() => f.getTotalMessages(false) == 1, "Testmail Suchpause", 4000);
+          }
+          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount == 1, "Ordner Suchpause angezeigt", 5000);
+          a3.threadTree.selectedIndex = 0;
+          const inner = mdoc => mdoc?.getElementById("messagepane");
+          const ready = mdoc => { const c = inner(mdoc)?.contentDocument; return c?.readyState == "complete" && c.querySelectorAll("p").length == 200; };
+          const md = () => a3.messageBrowser.contentDocument;
+          await bis(() => ready(md()), "Mail Suchpause geladen", 6000); await ruhig(800);
+          const real = a3.gViewWrapper; let pause = 0, resume = 0;
+          const session = { pauseSearch() { pause++; }, resumeSearch() { resume++; } };
+          a3.gViewWrapper = new Proxy(real, { get: (t, k) => k == "searching" ? true : k == "search" ? { session } : Reflect.get(t, k, t) });
+          const out = {}; let mw = null, box = null;
+          // je Bedienung genau einmal anhalten, danach genau einmal weiter
+          const probe = async act => { pause = resume = 0; act(); await until(() => pause, 3000); const p = pause; await until(() => resume, 3000); return [p, pause, resume]; };
+          try {
+            out.scroll = await probe(() => inner(md()).contentWindow.scrollBy(0, 200));
+            const mwin = inner(md()).contentWindow;
+            out.wheel = await probe(() => mwin.document.body.dispatchEvent(new mwin.WheelEvent("wheel", { deltaY: 30, bubbles: true, cancelable: true })));
+            // (Feld der Konversation nachgestellt: dieselbe Kennung, scrollt in der Mailansicht)
+            box = a3.document.createElement("div"); box.id = "mcConversation"; box.style.cssText = "position:fixed;top:0;left:0;width:50px;height:50px;overflow:auto;opacity:0";
+            const tall = a3.document.createElement("div"); tall.style.height = "500px"; box.append(tall); a3.document.body.append(box);
+            out.conversation = await probe(() => { box.scrollTop = 100; });
+            box.remove(); box = null;
+            MailUtils.openMessageInNewWindow(a3.gDBView.getMsgHdrAt(0));
+            mw = await bis(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), "Mailfenster offen", 8000);
+            const wmd = () => mw.document.getElementById("messageBrowser")?.contentDocument;
+            await bis(() => ready(wmd()), "Mail im Fenster geladen", 8000); await ruhig(800);
+            out.window = await probe(() => inner(wmd()).contentWindow.scrollBy(0, 200));
+          } finally { box?.remove(); a3.gViewWrapper = real; mw?.close(); await ruhig(500); }
+          return out;""")
+        ok = all(res.get(k) == [1, 1, 1] for k in ("scroll", "wheel", "conversation", "window"))
+        return ok, f"{res}"
+    check("Suche: Scrollen in einer Mail hält die laufende Suche an und lässt sie danach weiterlaufen (Lesebereich, Mausrad, Konversation, eigenes Fenster)", search_pause_message, results)
+
     def search_count_running():
         # laufende Suche über viele Postfächer: Thunderbird meldet die Anzahl des Suchordners erst am Ende – der Kopf
         # zeigte bis dahin „0 results“ über einer Liste voller Treffer. Suche anhalten, dann muss der Kopf die Zeilen zählen

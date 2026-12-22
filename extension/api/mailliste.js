@@ -1475,6 +1475,7 @@ class EnhancerMailliste {
       safely("address search", () => this.hookAddressSearch(mb));
       safely("find bar", () => hookFindbarDone(mb));
       safely("message edge", () => hookMessageScrollEdge(mb));
+      safely("message search pause", () => this.hookMessageSearchPause(mb));
     }
     safely("scroll edge", () => hookScrollEdge(doc, "#threadTree, #mcConversation"));
     const threadPane = win.threadPane;

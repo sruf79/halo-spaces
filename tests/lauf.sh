@@ -707,6 +707,11 @@ nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Wartesch
     [[ -r $NACHT/$z.lock ]] && kill -0 $(<$NACHT/$z.lock) 2>/dev/null && { log "nach main: $z.lock lebt – Gruppe wartet"; return 0 }
   done
   IFS=$'\t' read -r zw kd nr tg < $WARTESCHLANGE
+  # main rot (letzte Zeile der Rot-Datei nicht „gruen“): keine Gruppe darauf schieben, sie erbte das Rot; Reparatur-Zweige
+  # (…-r<Lauf>) und Testrunden (--pruefen) gehen weiter (Fable-Prüfung 22.12.2026 F15)
+  if [[ $zw != (--pruefen\ *|*-r<->) && -s $ROT_DATEI && $(tail -1 $ROT_DATEI | cut -f3) != gruen ]]; then
+    log "nach main: main rot ($(tail -1 $ROT_DATEI | cut -f2,3 | tr '\t' ' ')) – Gruppe $zw wartet"; return 0
+  fi
   sed -i '' 1d $WARTESCHLANGE
   puls nach-main - - "$zw"
   if [[ -n $TROCKEN ]]; then

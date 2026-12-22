@@ -629,6 +629,20 @@ alt_pruefen() {   # Auswahlregel Punkt 8: „Wartet auf Prüfung“ über 2 Tage
     && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE
   log "Punkt 8: ${#${(f)aus}} Einträge „Wartet auf Prüfung“ über 2 Tage ohne Testlauf ($(cut -f1 <<< $aus | paste -sd' ' -)) → Testrunde ${sha[1,7]} zuerst"
 }
+gruppe_wieder_vorn() {   # <lauf-gnm-Basis> <Tag> <Nr> <Grund> – abgelehnte Gruppe mit ihrer Zeile (.zeile) wieder vorn in die
+                         # Warteschlange, höchstens dreimal, dann Meldung an den director (Fable-Prüfung 22.12.2026 A2/F12)
+  local b=$1 z n
+  [[ -r $b.zeile ]] && z=$(<$b.zeile)
+  [[ -n $z ]] || { log "Gruppe $2-$3 ($4): keine Zeile $b.zeile – nicht wieder eingereiht"; return 0 }
+  n=$(( $(cat $b.versuche 2>/dev/null || print 0) + 1 ))
+  if (( n > 3 )); then
+    HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Gruppe $2-$3 (${z%%$'\t'*}) zum vierten Mal abgelehnt ($4), nicht mehr eingereiht. Protokoll $b.txt. Die Schleife baut weiter." lauf >/dev/null 2>&1
+    log "Gruppe $2-$3 ($4): dreimal wieder eingereiht, jetzt Meldung an director"; return 0
+  fi
+  print $n > $b.versuche
+  { print -r -- $z; cat $WARTESCHLANGE 2>/dev/null } > $WARTESCHLANGE.neu && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE
+  log "Gruppe $2-$3 ($4): wieder vorn in der Warteschlange (Versuch $n von 3)"
+}
 nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Warteschlange abgekoppelt starten
   local z zw kd nr tg rc t=$(jetzt) gnm=$HIER/gruppe-nach-main.zsh
   [[ -r $gnm ]] || gnm=$T/gruppe-nach-main.zsh
@@ -643,7 +657,8 @@ nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Wartesch
          if grep -q '^Prüfen:' ${z%.rc}.txt; then   # zweimal hintereinander nicht geprüft → director (Bauplan Abschnitt 3)
            HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Gruppe $tg-$nr zweimal hintereinander nicht geprüft (${zw#--pruefen }): Test hängt oder fehlt, Protokoll ${z%.rc}.txt. Die Schleife baut weiter." lauf >/dev/null 2>&1
          elif [[ -n $zw ]]; then print -r -- "$zw"$'\t'"-"$'\t'"$nr"$'\t'"$tg" >> $WARTESCHLANGE; fi ;;
-      *) gruppe_status $tg $nr wartet "abgelehnt (Exitcode $rc), neuer Versuch" ;;
+      *) gruppe_status $tg $nr wartet "abgelehnt (Exitcode $rc), neuer Versuch"
+         gruppe_wieder_vorn ${z%.rc} $tg $nr "Exitcode $rc" ;;
     esac
     log "gruppe-nach-main Gruppe $tg-$nr: Exitcode $rc"
     mv -f $z $z.gelesen
@@ -668,6 +683,7 @@ nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Wartesch
     wuerde "tests/gruppe-nach-main.zsh ${${zw:#--pruefen *}:+--karten $kd }$zw $REPO abgekoppelt starten"
     return 0
   fi
+  print -r -- "$zw"$'\t'"$kd"$'\t'"$nr"$'\t'"$tg" > $NACHT/lauf-gnm-$tg-$nr.zeile   # Zeile für gruppe_wieder_vorn (abgelehnt)
   if [[ $zw == --pruefen\ * ]]; then
     ( CI_MAX=$K[CI_MAX] HALO_RUHE_AB=$K[RUHE_AB] HALO_START=$K[START] zsh $gnm --pruefen ${zw#--pruefen } $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
   else

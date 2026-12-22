@@ -1104,6 +1104,7 @@ class EnhancerMailkarten {
         this.removeSearchFolder();
         restorePersonalBookName();
         EarlyTheme.remove().catch(e => log("early theme remove error", e));
+        ToolbarStart.forget();
       }
     };
     // Einstellungen erst aufräumen, wenn die Deinstallation wirklich

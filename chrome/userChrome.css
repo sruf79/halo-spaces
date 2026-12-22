@@ -3284,6 +3284,25 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   align-items: center !important;
 }
 
+/* Beim Öffnen des Fensters: Knöpfe unsichtbar, bis ihre Stelle feststeht (mc-bar-wait, Erweiterung: ToolbarStart),
+   dann ruhig einblenden („in“). Unsichtbar macht sie nur die Wartezeit der Animation: Meldet sich die Erweiterung nicht,
+   erscheinen sie nach 5 s von selbst. Zwei Namen, damit das Einblenden neu beginnt */
+@keyframes mc-bar-fallback {
+  from { opacity: 0; }
+}
+
+@keyframes mc-bar-in {
+  from { opacity: 0; }
+}
+
+:root[mc-bar-wait] #unifiedToolbarContent {
+  animation: mc-bar-fallback 180ms ease-out 5s backwards;
+}
+
+:root[mc-bar-wait="in"] #unifiedToolbarContent {
+  animation: mc-bar-in 180ms ease-out backwards;
+}
+
 /* Toolbar-Zeile immer 52 px hoch wie die Fläche der Ampel, alles darin
    senkrecht mittig (Mitte 26 px vom oberen Rand, auf der Linie der Ampel).
    Thunderbird rechnet die Höhe sonst aus --unified-toolbar-padding (Dichte

@@ -1232,7 +1232,8 @@ class EnhancerOberflaeche {
         msgSplitter.width = Math.ceil(min);
       }
     };
-    const update = () => {
+    // (liefert true, wenn diese Mailansicht vorne ist und gemessen hat)
+    const measure = () => {
       const content = top.document.getElementById("unifiedToolbarContent");
       const browserEl = win.browsingContext.embedderElement;
       // (schwebende Seitenleiste: die Ordnerliste liegt nur darüber)
@@ -1476,7 +1477,11 @@ class EnhancerOberflaeche {
           setVar(status, "--mc-sidebar-right", `${Math.max(0, Math.round(right - shift))}px`);
         }
       }
+      return true;
     };
+    // beim Öffnen des Fensters erst zeigen, wenn die Stelle feststeht, danach die Stelle merken (ToolbarStart)
+    const update = () => ToolbarStart.run(top, measure, update, !!(top.__mcDry || top.__mcSpacesAnimating || win.__mcAnimating ||
+      top.document.getElementById("today-pane-panel")?.__mcAnimating));
     this.offsetUpdaters ??= new Set();
     this.offsetUpdaters.add(update);
     // von außen anstoßen (automatisches Einklappen misst danach den Platz)

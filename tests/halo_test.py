@@ -32899,10 +32899,11 @@ Neu
           const root = MailServices.accounts.localFoldersServer.rootFolder;
           if (!root.containsChildNamed("KarteIndex")) { root.createSubfolder("KarteIndex", null); await bis(() => root.containsChildNamed("KarteIndex"), "Ordner KarteIndex", 4000); }
           const F = root.getChildNamed("KarteIndex"), addr = "ina@kontaktindex.example.invalid";
-          // eigene Adresse: im gezielten Lauf (--only) gibt es noch keine, dann eine für diese Prüfung anlegen
-          let me = [...MailServices.accounts.allIdentities].map(i => i.email).find(Boolean), neu = null;
+          // eigene Adresse: im gezielten Lauf (--only) gibt es noch keine, dann dieselbe Test-Identität wie
+          // in COMPOSE_JS (bleibt stehen, die letzte Identität eines Kontos lässt sich nicht entfernen)
+          let me = [...MailServices.accounts.allIdentities].map(i => i.email).find(Boolean);
           const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
-          if (!me) { neu = MailServices.accounts.createIdentity(); me = neu.email = "halo@example.invalid"; acc.addIdentity(neu); }
+          if (!me) { const neu = MailServices.accounts.createIdentity(); neu.fullName = "Halo Test"; me = neu.email = "halo@example.invalid"; acc.addIdentity(neu); }
           const mail = (subject, id, from, to, day) => unescape(encodeURIComponent([`From: ${from}`, `To: ${to}`, `Subject: ${subject}`,
             `Date: ${day} Nov 2026 10:00:00 +0100`, `Message-ID: <${id}@example.invalid>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Hallo.", ""].join("\r\n")));
           if (!F.getTotalMessages(false)) {
@@ -32930,7 +32931,6 @@ Neu
           await bis(() => rows().length == 2, "zwei Mails", 8000).catch(() => null);
           out.rows = rows();
           book.deleteCards([card]);
-          if (neu) acc.removeIdentity(neu);
           for (const t of [...tm.tabInfo]) { if (t.mode?.name == "addressBookTab") tm.closeTab(t); }
           await ruhig(400);
           return out;""")

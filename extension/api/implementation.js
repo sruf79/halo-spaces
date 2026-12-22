@@ -12635,13 +12635,6 @@ class CardEnhancer {
         return all.filter(f => !f.isServer && !(f.flags & skip) && !f.isSpecialFolder(F.Trash | F.Junk, true))
           .sort((x, y) => first(x) - first(y)).slice(0, MAX_FOLDERS);
       };
-      const isOpen = f => {
-        try {
-          return !!MailServices.db.cachedDBForFolder(f);
-        } catch {
-          return false;
-        }
-      };
       // Mails von und an die Adressen aus dem Suchindex; leer, wenn er aus ist oder nicht rechtzeitig antwortet
       const fromIndex = addresses => new Promise(resolve => {
         if (!this.glodaEnabled()) {
@@ -12710,7 +12703,7 @@ class CardEnhancer {
               if (!en) {
                 const f = list[i];
                 const count = f.getTotalMessages(false);
-                en = count > 0 && (isOpen(f) || count <= OPEN_MAX) ? f.msgDatabase?.reverseEnumerateMessages() : null;
+                en = count > 0 && (f.databaseOpen || count <= OPEN_MAX) ? f.msgDatabase?.reverseEnumerateMessages() : null;
                 k = 0;
               }
               if (!en || k++ >= PER_FOLDER || !en.hasMoreElements()) {

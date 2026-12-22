@@ -565,6 +565,8 @@ gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t
   # Einträge der Gruppen in der Warteschlange bzw. unterwegs nach main nicht noch einmal wählen
   cut -f2 $WARTESCHLANGE 2>/dev/null | while read -r z; do [[ -r $z ]] && cut -f1 $z; done > $PFX-ohne.txt
   for z in $NACHT/lauf-gnm-*.kd(N); do [[ -e ${z%.kd}.rc || -e ${z%.kd}.rc.gelesen ]] || cut -f1 $(<$z) 2>/dev/null; done >> $PFX-ohne.txt
+  # heute schon „zurück“ gemeldete Einträge nicht noch einmal anbieten (unbaubarer Vorzug blockierte sonst alles, Fable A13/F6)
+  sed -nE 's/^(zurück|zurueck) ([^ ]+).*$/\2/p' $PFX-gruppe-*.erg(N) /dev/null >> $PFX-ohne.txt
   aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 1
   GRUPPE_NAME=${${(f)aus}[1]#gruppe }
   AUSWAHL=${(F)${(f)aus}[2,-1]}

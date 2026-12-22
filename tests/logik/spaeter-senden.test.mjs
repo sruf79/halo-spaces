@@ -50,3 +50,40 @@ test("Später senden: scheitert das Löschen des Entwurfs (Ordner beschäftigt),
   await SendLater.check();
   assert.equal(eingestellt.length, 1);
 });
+
+test("Später senden: ein fälliger Entwurf, der gerade im Verfassen-Fenster offen ist, geht erst nach dem Schließen hinaus", async () => {
+  const { SendLater, eingestellt } = pruefling(() => {});
+  const [folder] = await SendLater.draftFolders();
+  folder.getUriForMsg = () => "mailbox-message://halo@example.invalid/Drafts#1";
+  SendLater.openDrafts = () => new Set(["mailbox-message://halo@example.invalid/Drafts#1"]);
+  await SendLater.check();
+  assert.equal(eingestellt.length, 0);
+  SendLater.openDrafts = () => new Set(["mailbox-message://halo@example.invalid/Drafts#2"]);
+  await SendLater.check();
+  assert.equal(eingestellt.length, 1);
+});
+
+test("Später senden: geplante Sendezeit nur mit gültiger Kopfzeile, nicht bei gelöschten Entwürfen", () => {
+  const { SendLater, context } = lade();
+  context.Ci.nsMsgMessageFlags.Expunged = 0x8;
+  context.Ci.nsMsgMessageFlags.IMAPDeleted = 0x200000;
+  const at = (wert, flags = 0) => SendLater.scheduledAt({ flags, getStringProperty: k => (k == "x-halo-send-at" ? wert : "") });
+  assert.equal(at("1795000000000"), 1795000000000);
+  assert.deepEqual([at(""), at("abc"), at("-5"), at("1795000000000", 0x8), at("1795000000000", 0x200000)], [0, 0, 0, 0, 0]);
+});
+
+test("Sendezeit in der Karte: heute, morgen, sonst ganzes Datum; „Morgen“ nur bei geplanten Mails", () => {
+  for (const [locale, heute, morgen] of [["en-US", "Today", "Tomorrow"], ["de", "Heute", "Morgen"], ["fr", "Aujourd’hui", "Demain"], ["es", "Hoy", "Mañana"], ["it", "Oggi", "Domani"]]) {
+    const { appleListDate, context } = lade({ locale });
+    context.Services.intl.DateTimeFormat = function (_, opts) {
+      return new Intl.DateTimeFormat("de-DE", opts);
+    };
+    const jetzt = new Date(2026, 11, 22, 15, 0);
+    const text = (tag, planned) => appleListDate(new Date(2026, 11, tag, 8, 0).getTime(), jetzt, planned);
+    assert.equal(text(22, true), `${heute}, 08:00`);
+    assert.equal(text(23, true), `${morgen}, 08:00`);
+    assert.equal(text(24, true), "24.12.2026, 08:00");
+    assert.equal(text(23), "23.12.2026, 08:00");
+    assert.equal(text(21, true), text(21));
+  }
+});

@@ -3017,6 +3017,31 @@ SCROLL_JS = MAILLIST_JS + r"""
 """
 
 
+# geplante Mails („Send Later“) mit erfundenen Entwürfen, nach READING_JS
+PLANUNG_JS = r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const SL = Cu.evalInSandbox("SendLater", g), EN = Cu.evalInSandbox("enhancer", g);
+          // zwei Entwurfsordner wie von zwei Konten; SendLater sieht nur dort nach, solange die Prüfung läuft
+          const ordner = async name => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name, 4000); }
+            const o = root.getChildNamed(name); o.setFlag(Ci.nsMsgFolderFlags.Drafts); return o; };
+          const tree = a3.document.getElementById("folderTree");
+          const row = () => tree.querySelector('li[data-mode="smart"] > ul > li[data-mc-scheduled]');
+          const shown = () => !!row() && vis(row());
+          const um = (tage, stunde) => { const t = new Date(); t.setDate(t.getDate() + tage); t.setHours(stunde, 0, 0, 0); return t.getTime(); };
+          const entwurf = (o, subject, at, alter = 1) => o.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(["From: Halo Test <halo@example.invalid>",
+            "To: Anna Beispiel <anna@example.invalid>", `Subject: ${subject}`, `Date: ${rfc(new Date(Date.now() - alter * 86400000))}`,
+            `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, ...(at ? [`X-Halo-Send-At: ${at}`] : []), "MIME-Version: 1.0",
+            "Content-Type: text/plain; charset=UTF-8", "", "Erfundener Entwurf.", ""].join("\r\n"));
+          const liste = () => [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i).mime2DecodedSubject);
+          const karte = subject => [...a3.threadTree.querySelectorAll('tr[is="thread-card"]')].find(r => vis(r) && r.querySelector(".subject")?.textContent.includes(subject));
+          const zeige = async uri => { a3.displayFolder(uri); await bis(() => a3.gFolder?.URI == uri && a3.gDBView, "Ordner angezeigt", 6000); await ruhig(800); };
+          const aufraeumen = async (alt, ...os) => { if (a3.gFolder?.URI != f.URI) await zeige(f.URI);
+            for (const o of os) { o.clearFlag(Ci.nsMsgFolderFlags.Drafts); root.propagateDelete(o, true); }
+            SL.draftFolders = alt; await EN.countScheduled(); await ruhig(500); };
+""" % ADDON_ID
+
+
 def scrollbar_checks(m, results):
     """Scrollleiste nur beim Scrollen, plastisch (GitHub #76): Form, Zeiger, Ausblenden, Stellen ohne Leiste."""
 
@@ -5387,6 +5412,59 @@ def reading_checks(m, results):
               and v.get("rows") == 1 and v.get("subject") == "Halo Kontakt" and res.get("after") is False and res.get("hiddenInAll") == 0)
         return ok, f"{res}"
     check("Ordnerliste: „Starred“ unter Favoriten über alle Konten, nur solange es markierte Mails gibt, zeigt die markierten Mails", starred_mailbox, results)
+
+    def scheduled_mailbox():
+        # Favoriten: „Send Later“ (GitHub #70) nach „All Sent“ mit den geplanten Mails aller Konten, nur solange etwas geplant ist; nach
+        # Sendezeit sortiert, Karte mit Empfänger und Sendezeit, in den Entwürfen mit Uhr; Löschen und Verschieben hebt die Planung auf
+        res = m.js(READING_JS + PLANUNG_JS + r"""
+          const alt = SL.draftFolders, k1 = await ordner("Halo Planung 1"), k2 = await ordner("Halo Planung 2"), ziel = f, out = {};
+          SL.draftFolders = async () => [k1, k2];
+          // Favoriten schaltet halo.spaces erst mit einem Posteingang ein (mit --only gibt es hier noch keinen)
+          const modi = a3.folderPane.activeModes; if (!modi.includes("smart")) { a3.folderPane.activeModes = ["smart", ...modi]; await ruhig(500); }
+          try {
+            entwurf(k1, "Halo Plan ohne", 0); await EN.countScheduled(); await ruhig(500); out.before = shown();
+            entwurf(k1, "Halo Plan spaeter", um(5, 8), 1); entwurf(k2, "Halo Plan morgen", um(1, 8), 2); entwurf(k1, "Halo Plan heute", um(0, 23), 3);
+            await bis(() => shown() && EN.scheduledCount == 3, "Zeile „Send Later“", 6000);
+            const sent = row().previousElementSibling;
+            const mass = r => { const i = r.querySelector(".icon"), c = i.getBoundingClientRect();
+              return [c.left, c.width, r.querySelector(".name").getBoundingClientRect().left, r.querySelector(".container").getBoundingClientRect().height, cs(i, null).backgroundColor].join(" "); };
+            out.row = { name: row().querySelector(".name").textContent, afterSent: sent.dataset.folderType, gleich: mass(row()) == mass(sent),
+              maske: cs(row().querySelector(".icon"), null).maskImage != cs(sent.querySelector(".icon"), null).maskImage,
+              zahl: [...row().querySelectorAll(":scope > .container :is(.unread-count, .total-count)")].some(vis) };
+            await zeige(row().uri); await bis(() => a3.gDBView.rowCount == 3, "drei geplante Mails", 6000); await ruhig(500);
+            out.liste = liste(); out.titel = d.querySelector("#mcListHeader .mc-lh-title")?.textContent;
+            out.karten = ["heute", "morgen", "spaeter"].map(s => { const k = karte("Halo Plan " + s); return [k.querySelector(".sender").textContent, k.querySelector(".date").textContent, k.querySelector(".date").hasAttribute("data-mc-later")]; });
+            // neu geplant, während die Ansicht offen ist: gleich an der richtigen Stelle
+            entwurf(k2, "Halo Plan uebermorgen", um(2, 8), 9); await until(() => a3.gDBView.rowCount == 4, 4000); out.neu = liste();
+            // „Date“ im Sortiermenü meint die Sendezeit
+            a3.sortController.sortThreadPane("subjectCol"); a3.sortController.sortThreadPane("dateCol"); await ruhig(300); out.datum = liste();
+            const waehle = async s => { a3.threadTree.selectedIndex = liste().indexOf("Halo Plan " + s); await ruhig(500); };
+            await waehle("uebermorgen"); a3.commandController.doCommand("cmd_moveMessage", ziel);
+            await until(() => a3.gDBView.rowCount == 3 && EN.scheduledCount == 3, 5000); out.verschoben = [liste().length, EN.scheduledCount];
+            await waehle("spaeter"); a3.commandController.doCommand("cmd_delete");
+            await until(() => a3.gDBView.rowCount == 2 && EN.scheduledCount == 2, 5000); out.geloescht = [liste(), EN.scheduledCount];
+            await zeige(k1.URI);
+            out.entwuerfe = ["heute", "ohne"].map(s => { const e = karte("Halo Plan " + s).querySelector(".date"); return [e.hasAttribute("data-mc-later"), cs(e, "::before").width]; });
+            for (const o of [k1, k2]) o.deleteMessages([...o.messages], null, true, false, null, false);
+            await until(() => !shown(), 5000); out.after = shown();
+            out.hiddenInAll = [...tree.querySelectorAll('li[data-mode="all"] li')].filter(li => /halo\.spaces%20send|halo\.spaces send/.test(li.uri || "") && vis(li)).length;
+          } finally {
+            const weg = [...ziel.messages].filter(h => h.mime2DecodedSubject.startsWith("Halo Plan")); if (weg.length) ziel.deleteMessages(weg, null, true, false, null, false);
+            await aufraeumen(alt, k1, k2);
+            if (!modi.includes("smart")) { a3.folderPane.activeModes = modi; await ruhig(300); }
+          }
+          return out;""")
+        r, k, plan = res.get("row") or {}, res.get("karten") or [], lambda *n: [f"Halo Plan {x}" for x in n]
+        ok = (res.get("before") is False and r.get("name") in ("Send Later", "Später senden") and r.get("afterSent") == "sent" and r.get("gleich")
+              and r.get("maske") and r.get("zahl") is False and res.get("titel") in ("Send Later", "Später senden")
+              and res.get("liste") == plan("heute", "morgen", "spaeter") and [x[0] for x in k] == ["Anna Beispiel"] * 3 and not any(x[2] for x in k)
+              and k[0][1].startswith(("Today, ", "Heute, ")) and k[1][1].startswith(("Tomorrow, ", "Morgen, ")) and re.search(r"20\d\d", k[2][1])
+              and res.get("neu") == res.get("datum") == plan("heute", "morgen", "uebermorgen", "spaeter")
+              and res.get("verschoben") == [3, 3] and res.get("geloescht") == [plan("heute", "morgen"), 2]
+              and [x[0] for x in res.get("entwuerfe") or []] == [True, False] and res["entwuerfe"][0][1] == "12px"
+              and res.get("after") is False and res.get("hiddenInAll") == 0)
+        return ok, f"{res}"
+    check("Ordnerliste: „Send Later“ unter Favoriten nach „All Sent“ mit allen geplanten Mails, nur solange etwas geplant ist, nächste Sendung oben, Sendezeit statt Datum, Löschen und Verschieben hebt die Planung auf", scheduled_mailbox, results)
 
     def sort_menu():
         # „Sort by“ wie Apple Mail: neun Sortierungen, Richtung je Sortierung benannt, Gruppierung mit Apples Begriffen;
@@ -17710,6 +17788,36 @@ def server_checks(m, results):
             ok = res.get("closed") and res.get("draft") == {"at": True} and first == 1 and len(sent()) == 1
             return ok, f"{res} nach der ersten Runde gesendet: {first}, Entwurf danach {res2}, insgesamt gesendet: {len(sent())}"
         check("Testkonto: Später senden mit IMAP „nur als gelöscht markieren“ – die Mail geht genau einmal hinaus, nicht in jeder Runde erneut", send_later_imap_deleted, results)
+
+        def scheduled_open():
+            # „Send Later“ in den Favoriten: Doppelklick öffnet den Entwurf zum Bearbeiten (nicht zum Lesen) mit der Identität seines Kontos;
+            # solange er offen ist, geht er auch zur Sendezeit nicht hinaus (sonst käme er mit „Senden“ dort zweimal an), danach schon
+            res = m.js(READING_JS + PLANUNG_JS + r"""
+              const id = MailServices.accounts.getAccount("%s").defaultIdentity;
+              const alt = SL.draftFolders, k1 = await ordner("Halo Planung 1"), k2 = await ordner("Halo Planung 2"), out = {}, raus = [], echt = SL.queueWithoutHeader;
+              SL.draftFolders = async () => [k1, k2]; SL.queueWithoutHeader = async h => { raus.push(h.mime2DecodedSubject); return false; };
+              const fenster = () => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose);
+              try {
+                k2.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage([`From: <${id.email}>`, `X-Identity-Key: ${id.key}`, "To: anna@example.invalid", "Subject: Halo Plan offen", `Date: ${rfc(new Date())}`,
+                  "Message-ID: <halo-plan-offen@example.invalid>", `X-Halo-Send-At: ${um(1, 8)}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Erfundener Entwurf.", ""].join("\r\n"));
+                await bis(() => shown() && EN.scheduledCount == 1, "Zeile „Send Later“", 6000);
+                await zeige(row().uri); await bis(() => a3.gDBView.rowCount == 1, "geplante Mail in der Liste", 6000);
+                const hdr = a3.gDBView.getMsgHdrAt(0); a3.threadTree.selectedIndex = 0; await ruhig(500);
+                a3.commandController.doCommand("cmd_openMessage", new a3.MouseEvent("dblclick"));
+                const cw = await bis(fenster, "Verfassen-Fenster", 10000); await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000); await ruhig(1000);
+                out.offen = { entwurf: cw.gMsgCompose.type == Ci.nsIMsgCompType.Draft, selbe: cw.gMsgCompose.compFields.draftId == k2.getUriForMsg(hdr), identitaet: cw.gCurrentIdentity?.key == id.key };
+                hdr.setStringProperty("x-halo-send-at", String(Date.now() - 1000));
+                await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(); out.waehrend = [...raus];
+                cw.gContentChanged = false; cw.close(); await bis(() => !fenster(), "Verfassen-Fenster zu", 5000);
+                await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(); out.danach = raus.includes("Halo Plan offen");
+              } finally {
+                for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                await aufraeumen(alt, k1, k2); SL.queueWithoutHeader = echt;
+              }
+              return out;""" % key)
+            ok = res.get("offen") == {"entwurf": True, "selbe": True, "identitaet": True} and res.get("waehrend") == [] and res.get("danach") is True
+            return ok, f"{res}"
+        check("Testkonto: „Send Later“ öffnet die geplante Mail zum Bearbeiten, solange sie offen ist, wird sie nicht gesendet", scheduled_open, results)
 
         def outbox_held():
             # Thunderbirds „Später senden“ (Datei-Menü, Postausgang) hält die Mail zurück; halo.spaces sendet im Hintergrund

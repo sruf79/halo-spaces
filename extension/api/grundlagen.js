@@ -78,7 +78,8 @@ function orgDomain(domain) {
 // Formatiert wie der Mailkopf: Thunderbirds eigener Formatierer ohne Sprache
 // nimmt die Regionaleinstellungen des Systems (auch 12/24 Stunden) – sonst
 // stand in der Liste „12:49 AM“ neben „00:49“ im Kopf
-function appleListDate(ms, now = new Date()) {
+// planned: Sendezeit einer geplanten Mail – nur dort heißt der nächste Tag „Morgen, 08:00“
+function appleListDate(ms, now = new Date(), planned = false) {
   const fmt = opts => new Services.intl.DateTimeFormat(undefined, opts);
   const d = new Date(ms);
   const startOfDay = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
@@ -92,6 +93,9 @@ function appleListDate(ms, now = new Date()) {
   }
   if (days == 1) {
     return tr("Yesterday, {time}", { time });
+  }
+  if (days == -1 && planned) {
+    return tr("Tomorrow, {time}", { time });
   }
   // „mittel“ ist das ganze Datum im Muster des Systems (17.10.2026); Datum
   // und Uhrzeit getrennt formatiert und mit Komma verbunden – zusammen
@@ -240,6 +244,8 @@ function cleanPreview(text) {
 const SEARCH_FOLDER_NAME = "halo.spaces search";
 // Suchordner für „Markiert“ unter den Favoriten (versteckt unter „Lokale Ordner“)
 const STARRED_FOLDER_NAME = "halo.spaces starred";
+// versteckter Suchordner für „Send Later“ (mit SendLater geplante Mails aller Konten)
+const SCHEDULED_FOLDER_NAME = "halo.spaces send later";
 // Thunderbirds Index (Gloda): so lange wird vor der Suche auf seine Treffer
 // gewartet (sonst ohne ihn), höchstens so viele Treffer (neueste zuerst);
 // kürzere Begriffe fragen ihn nicht (riesige Präfix-Abfragen, die sich beim
@@ -622,6 +628,9 @@ function appleFolderName(folder) {
   if (folder.name == STARRED_FOLDER_NAME && folder.getFlag(Ci.nsMsgFolderFlags.Virtual)) {
     return tr("Starred");
   }
+  if (folder.name == SCHEDULED_FOLDER_NAME && folder.getFlag(Ci.nsMsgFolderFlags.Virtual)) {
+    return tr("Send Later");
+  }
   if (/^mailbox:\/\/[^/]*smart%20mailboxes\//i.test(folder.URI)) {
     if (role == "Inbox" && !L.native) return L.allInboxes;
     if (role == "SentMail" && !L.native) return L.allSent;
@@ -633,7 +642,7 @@ function appleFolderName(folder) {
 function appleFolderTitle(folder) {
   const L = appleLabels();
   const name = appleFolderName(folder);
-  if (/^mailbox:\/\/[^/]*smart%20mailboxes\//i.test(folder.URI) || folder.name == STARRED_FOLDER_NAME) {
+  if (/^mailbox:\/\/[^/]*smart%20mailboxes\//i.test(folder.URI) || folder.name == STARRED_FOLDER_NAME || folder.name == SCHEDULED_FOLDER_NAME) {
     return name;
   }
   const account = folder.server?.type == "none" && !L.native ? L.onMyMac : folder.server?.prettyName;

@@ -154,7 +154,10 @@ class EnhancerMailkarten {
     this.fillSender(row, hdr, outgoing);
     const dateEl = row.querySelector(".thread-card-row .date");
     if (dateEl && hdr.date) {
-      dateEl.textContent = appleListDate(hdr.date / 1000);
+      // geplante Mail („Send Later“): Sendezeit statt Datum, außerhalb der eigenen Ansicht mit kleiner Uhr
+      const at = this.scheduledTime(hdr);
+      dateEl.textContent = at ? appleListDate(at, new Date(), true) : appleListDate(hdr.date / 1000);
+      dateEl.toggleAttribute("data-mc-later", !!at && !this.isScheduledFolder(win.gFolder));
     }
     this.markSearchHits(win, row, hdr, outgoing);
     this.fillLocation(win, row, hdr);
@@ -194,6 +197,9 @@ class EnhancerMailkarten {
     try {
       if (win.gFolder) {
         const F = Ci.nsMsgFolderFlags;
+        if (this.isScheduledFolder(win.gFolder)) {
+          return true;
+        }
         return win.gFolder.isSpecialFolder(F.SentMail | F.Drafts | F.Queue | F.Templates, true);
       }
     } catch {} // gewollt: Ordner nicht lesbar, dann entscheidet die Zeile
@@ -223,6 +229,12 @@ class EnhancerMailkarten {
         el.textContent = label;
         el.title = label;
       }
+      return;
+    }
+    // „Send Later“: Thunderbird kennt den Suchordner nicht als Ausgehendes und schreibt den Absender hin
+    if (label && this.isScheduledFolder(row.ownerDocument.defaultView?.gFolder)) {
+      el.textContent = label;
+      el.title = hdr.mime2DecodedRecipients || label;
       return;
     }
     const text = el.textContent.toLowerCase();
@@ -271,7 +283,7 @@ class EnhancerMailkarten {
   // zählt nicht – er behält nach einer Suche die Trefferzahl; gespeicherte
   // Suchen des Nutzers zählen weiter
   localIsEmpty(root) {
-    return !root || root.subFolders.every(f => this.isSearchFolder(f) || this.isStarredFolder(f) || (!f.hasSubFolders && f.getTotalMessages(false) == 0));
+    return !root || root.subFolders.every(f => this.isSearchFolder(f) || this.isStarredFolder(f) || this.isScheduledFolder(f) || (!f.hasSubFolders && f.getTotalMessages(false) == 0));
   }
 
   isSearchFolder(folder) {
@@ -399,6 +411,131 @@ class EnhancerMailkarten {
     } catch (e) {
       log("starred count error", e);
       finish();
+    }
+  }
+
+  // „Send Later“: alle mit SendLater geplanten Mails aller Konten in einem
+  // versteckten Suchordner über die Entwurfsordner, in denen SendLater selbst
+  // nachsieht (scheduledScope, setzt countScheduled)
+  isScheduledFolder(folder) {
+    try {
+      return !!folder && folder.name == SCHEDULED_FOLDER_NAME && folder.getFlag(Ci.nsMsgFolderFlags.Virtual) &&
+        folder.parent?.isServer && folder.server == MailServices.accounts.localFoldersServer;
+    } catch {
+      return false;
+    }
+  }
+
+  // Sendezeit (ms), wenn diese Mail wirklich hinausginge – im Papierkorb oder in
+  // anderen Ordnern trägt sie die Kopfzeile noch, SendLater sieht dort aber nicht nach
+  scheduledTime(hdr) {
+    const at = SendLater.scheduledAt(hdr);
+    return at && this.scheduledScope?.some(f => f == hdr.folder) ? at : 0;
+  }
+
+  // eigener Suchbegriff „mit Sendezeit“: Thunderbirds Suche nach Kopfzeilen läse
+  // bei jedem gewöhnlichen Entwurf die ganze Mail. Abmelden lässt er sich nicht
+  // (keine Schnittstelle), er ist in keiner Auswahl sichtbar und mit dem Beenden
+  // weg; nach einem Update bekommt der schon angemeldete die neue Funktion
+  scheduledTerm() {
+    const id = "halo.spaces@sendLater";
+    const match = hdr => !!hdr && SendLater.scheduledAt(hdr) > 0;
+    const known = MailServices.filters.getCustomTerm(id)?.wrappedJSObject;
+    if (known) {
+      known.mcMatch = match;
+    } else {
+      const custom = {
+        QueryInterface: ChromeUtils.generateQI(["nsIMsgSearchCustomTerm"]),
+        id,
+        name: "halo.spaces Send Later",
+        needsBody: false,
+        mcMatch: match,
+        getEnabled: () => false,
+        getAvailable: () => true,
+        getAvailableOperators: () => [Ci.nsMsgSearchOp.Is],
+        match: hdr => custom.mcMatch(hdr),
+      };
+      custom.wrappedJSObject = custom;
+      MailServices.filters.addCustomTerm(custom);
+    }
+    const session = Cc["@mozilla.org/messenger/searchSession;1"].createInstance(Ci.nsIMsgSearchSession);
+    const term = session.createTerm();
+    term.attrib = Ci.nsMsgSearchAttrib.Custom;
+    term.customId = id;
+    term.op = Ci.nsMsgSearchOp.Is;
+    const value = term.value;
+    value.attrib = Ci.nsMsgSearchAttrib.Custom;
+    value.str = "1";
+    term.value = value;
+    term.booleanAnd = true;
+    return term;
+  }
+
+  scheduledFolder(create = false) {
+    let root = null;
+    try {
+      root = MailServices.accounts.localFoldersServer?.rootFolder;
+    } catch {} // gewollt: ohne „Lokale Ordner“ kein Merkordner (unten behandelt)
+    if (!root) {
+      return null;
+    }
+    const existing = root.subFolders.find(f => this.isScheduledFolder(f));
+    if (!existing && !create) {
+      return null;
+    }
+    const { VirtualFolderHelper } = ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs");
+    const scope = this.scheduledScope || [];
+    let folder = existing;
+    if (!existing) {
+      folder = VirtualFolderHelper.createNewVirtualFolder(SCHEDULED_FOLDER_NAME, root, scope, [this.scheduledTerm()], false).virtualFolder;
+    } else if (scope.length) {
+      const wrapped = VirtualFolderHelper.wrapVirtualFolder(existing);
+      if (wrapped.searchFolderURIs != scope.map(f => f.URI).join("|")) {
+        wrapped.searchFolders = scope;
+      }
+    }
+    // immer einzelne Mails, nie Unterhaltungen
+    const info = folder.msgDatabase.dBFolderInfo;
+    if (info.viewFlags != Ci.nsMsgViewFlagsType.kNone) {
+      info.viewFlags = Ci.nsMsgViewFlagsType.kNone;
+    }
+    return folder;
+  }
+
+  // geplante Mails zählen (scheduledCount) und die Ordnerlisten nachziehen, wenn
+  // sich etwas geändert hat; Aufrufe während eines Durchgangs ergeben genau einen weiteren
+  async countScheduled() {
+    if (this.scheduledCounting) {
+      this.scheduledAgain = true;
+      return;
+    }
+    this.scheduledCounting = true;
+    try {
+      do {
+        this.scheduledAgain = false;
+        const scope = await SendLater.draftFolders();
+        let count = 0;
+        for (const folder of scope) {
+          try {
+            for (const hdr of folder.msgDatabase.enumerateMessages()) {
+              count += SendLater.scheduledAt(hdr) ? 1 : 0;
+            }
+          } catch {} // gewollt: Ordner noch ohne Datenbank, die nächste Runde sieht wieder nach
+        }
+        const key = [count, ...scope.map(f => f.URI)].join("|");
+        this.scheduledScope = scope;
+        this.scheduledCount = count;
+        if (key != this.scheduledKey) {
+          this.scheduledKey = key;
+          for (const fn of this.scheduledWatchers || []) {
+            fn();
+          }
+        }
+      } while (this.scheduledAgain);
+    } catch (e) {
+      log("scheduled count error", e);
+    } finally {
+      this.scheduledCounting = false;
     }
   }
 
@@ -1153,7 +1290,7 @@ class EnhancerMailkarten {
 
   removeSearchFolder() {
     try {
-      for (const folder of [this.searchFolder(false), this.starredFolder(false)]) {
+      for (const folder of [this.searchFolder(false), this.starredFolder(false), this.scheduledFolder(false)]) {
         folder?.parent?.propagateDelete(folder, true);
       }
       MailServices.accounts.saveVirtualFolders();

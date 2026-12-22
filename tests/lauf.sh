@@ -30,7 +30,8 @@ export HALO_LAUF=lauf
 #                                              nie ~/halo-spaces); endet ab RUHE_AB (der Dienst startet um START neu)
 #   lauf.sh --trocken [--einmal] [--bis <ISO>] [<Repo>]
 #                                              schreibt je Schritt nur „würde jetzt: …“ (Protokoll <datum>-lauf-trocken.log, Puls
-#                                              mit TROCKEN, Berichte nach ~/halo-nacht/<datum>-lauf-trocken-*.md): kein Claude, kein
+#                                              lauf-trocken.puls mit TROCKEN, Ergebnisse lauf-gnm-* bleiben unberührt, Berichte
+#                                              nach ~/halo-nacht/<datum>-lauf-trocken-*.md): kein Claude, kein
 #                                              Push, kein Board, keine Arbeitskopie, kein lauf.lock; liest git, gh und Board. Läuft
 #                                              durch die Ruhezeit (24-Stunden-Probe). Mit HALO_JETZT=<ISO-Zeit> läuft eine
 #                                              simulierte Uhr (Warten springt), --bis <ISO> beendet die Probe, --einmal nach einer Runde.
@@ -109,7 +110,7 @@ jetzt() { print -r -- ${SIM:-$EPOCHSECONDS} }
 hm() { date -r ${1:-$(jetzt)} +%H:%M }
 uhr() { date -j -r $(jetzt) -v${1%%:*}H -v${1##*:}M -v0S +%s }   # HH:MM am Tag von jetzt
 log() { print -r -- "$(date -r $(jetzt) '+%F %T')${SIM:+ (sim)} $*" >> $LOG }
-PULS=$NACHT/lauf.puls
+PULS=$NACHT/lauf.puls; [[ -n $TROCKEN ]] && PULS=$NACHT/lauf-trocken.puls   # nie in den echten Puls (Fable A17/F3 b)
 puls() {   # <Schritt> [<wartet bis Epoch>] [<PID>] [<Text>]
   local wb=-; [[ $2 == <-> ]] && wb=$(hm $2)
   print -r -- "$(date -r $(jetzt) '+%FT%T%z')"$'\t'"$1"$'\t'"$wb"$'\t'"${3:--}"$'\t'"${TROCKEN:+TROCKEN }$4" >> $PULS
@@ -141,6 +142,7 @@ markieren() { print -r -- "$2" > $(marke $1); log "Pflicht $1: $2" }
 warten_bis() {   # <Epoch> <Grund> – ohne Claude; simulierte Uhr springt
   local bis=$1
   (( bis > $(jetzt) )) || return 0
+  GEWARTET=1   # Merker für die Mindestdauer am Schleifenkopf
   puls warten $bis - "$2"
   log "Wartezeit ohne Claude bis $(hm $bis) ($2)"
   if [[ -n $SIM ]]; then SIM=$bis; return 0; fi
@@ -165,6 +167,17 @@ trap 'exit 1' INT TERM HUP
 puls_kuerzen
 puls start - - "Schleife gestartet (PID $$, ${TROCKEN:+Trockenlauf, }Repo $REPO, Werte $KONF_DATEI)"
 log "Start ${TROCKEN:+(Trockenlauf) }PID $$, Repo $REPO, Werte $KONF_DATEI"
+# Testrunde durch Neustart abgerissen (lauf-gnm-*.zeile ohne .rc und ohne .rc.gelesen, gruppe.lock tot, Protokoll über eine
+# Minute alt): Ergebnis 6 schreiben, nach_main reiht sie wie „abgelehnt“ wieder ein, schon gepusht nur noch als --pruefen
+# (Fable-Prüfung 22.12.2026 A3 und Gegenprüfung; nur beim Start)
+if [[ -z $TROCKEN ]] && ! sperre_lebt $NACHT/gruppe.lock; then
+  for z in $NACHT/lauf-gnm-*.zeile(N); do
+    b=${z%.zeile}
+    [[ -e $b.rc || -e $b.rc.gelesen ]] && continue
+    (( EPOCHSECONDS - $(stat -f %m $b.txt 2>/dev/null || print 0) > 60 )) || continue
+    print 6 > $b.rc; log "${b:t}: Testrunde abgerissen (Neustart) – wird wieder eingereiht"
+  done
+fi
 
 # --- Claude-Runde mit Wache ---
 RUNDE_NR=0 RUNDE_RC=0 RUNDE_OUT= ABGEBROCHEN=
@@ -365,10 +378,10 @@ bericht_schreiben() {   # nacht|tag
     print; print "Kurz: $kurz"; print
     print "$(date '+%F %T'), $(hostname -s), tests/lauf.sh"
     print; print "## Rückfragen an den Maintainer"; print
-    [[ -s $PFX-rueckfragen.md ]] && cat $PFX-rueckfragen.md || print "- keine"
+    [[ -s $PFX-rueckfragen.md ]] && cat $PFX-rueckfragen.md || print -r -- "- keine"
     if [[ $art == nacht ]]; then
       print; print "## Release"; print
-      for z in release-nacht morgen-release; do print "- $z: $(cat $(marke $z) 2>/dev/null || print offen)"; done
+      for z in release-nacht morgen-release; do print -r -- "- $z: $(cat $(marke $z) 2>/dev/null || print offen)"; done
       [[ -z $rel ]] && print "Release unter Tage: Wunsch nein – die Schleife bringt Tagesarbeit laufend nach main; kein automatisches Release unter Tage, nur auf Urteil director über tests/release-unter-tage.sh (OpT7w)"
     fi
     print; print "## Gruppen"; print
@@ -395,7 +408,7 @@ abschluss_nacht() {   # Abschluss-Teile des Nachtlaufs (nachtlauf.sh ci_abschlus
   ( source $T/ci-runde.zsh && { [[ -n $TROCKEN ]] && CI_TROCKEN=1; ci_nacht_abschluss $start $(( start + 9 * 3600 )) } ) 2>/dev/null
   print; print "## Rote Nebenzweige (lauf.sh)"; print
   z=$(for b in $(git -C $REPO for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/pruef/rot-*' 2>/dev/null); do
-        git -C $REPO merge-base --is-ancestor origin/$b origin/main 2>/dev/null || print "- $b (Untersuchung in Schritt 2 der Schleife)"; done)
+        git -C $REPO merge-base --is-ancestor origin/$b origin/main 2>/dev/null || print -r -- "- $b (Untersuchung in Schritt 2 der Schleife)"; done)
   print -r -- ${z:-- keine offenen}
   if [[ -z $TROCKEN ]]; then
     [[ -r $T/sk-paare.zsh ]] && ( source $T/sk-paare.zsh && sk_kopien_melden $T $SK_DIR ) >/dev/null 2>&1
@@ -522,7 +535,7 @@ frei_messen() {
   local fm=$T/frei-messen.zsh aus w5 ende5
   FREI=0 FREI_ZAHL=0 FREI_ZEILE=
   if [[ ! -r $fm ]]; then FREI_ZEILE="nicht gemessen: ${fm:t} fehlt (Schritt A)"; log "Frei: $FREI_ZEILE"; return 1; fi
-  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $fm ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} ${TROCKEN:+--gespeichert} 2>&1 | tail -1)
+  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $fm ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} ${TROCKEN:+--gespeichert} 2>&1 | tail -1)
   FREI_ZEILE=$aus
   [[ $aus == (#b)frei\ (-#[0-9.]##)* ]] && FREI=${match[1]%%.*} FREI_ZAHL=$match[1]   # ganze Punkte für Vergleiche, Zahl für die Wahl
   # 98-%-Grenze in jeder Phase, auch nachts (der Nachtanteil gilt nur darunter; Befund orga 20.12.2026); frei-messen.zsh
@@ -553,7 +566,9 @@ gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t
   # Einträge der Gruppen in der Warteschlange bzw. unterwegs nach main nicht noch einmal wählen
   cut -f2 $WARTESCHLANGE 2>/dev/null | while read -r z; do [[ -r $z ]] && cut -f1 $z; done > $PFX-ohne.txt
   for z in $NACHT/lauf-gnm-*.kd(N); do [[ -e ${z%.kd}.rc || -e ${z%.kd}.rc.gelesen ]] || cut -f1 $(<$z) 2>/dev/null; done >> $PFX-ohne.txt
-  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 1
+  # heute schon „zurück“ gemeldete Einträge nicht noch einmal anbieten (unbaubarer Vorzug blockierte sonst alles, Fable A13/F6)
+  sed -nE 's/^(zurück|zurueck) ([^ ]+).*$/\2/p' $PFX-gruppe-*.erg(N) /dev/null >> $PFX-ohne.txt
+  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 1
   GRUPPE_NAME=${${(f)aus}[1]#gruppe }
   AUSWAHL=${(F)${(f)aus}[2,-1]}
   [[ -n $AUSWAHL ]] || return 1
@@ -585,6 +600,12 @@ nach_bau() {   # <Nr> <Zweig> <Ordner> <Ergebnisdatei> <Kartendatei> <Name> [vor
     if [[ -n $7 && -s $WARTESCHLANGE ]]; then { print -r -- $z; cat $WARTESCHLANGE } > $WARTESCHLANGE.neu && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE
     else print -r -- $z >> $WARTESCHLANGE; fi
     log "$name fertig gebaut ($(zeilen $kd) Karten), wartet auf main"
+  elif [[ $nr == <-> ]] && z=$(git -C $REPO rev-list --count origin/main..$zw 2>/dev/null) && (( z > 0 )); then
+    # echte Gruppe ohne gemeldete Karte, aber mit eigenen Commits (Abbruch, Limit, Absturz): Zweig nicht löschen, director
+    # melden; die Karten behält gruppe_bauen (keine Notiz „ohne Ergebnis“), bis er entschieden hat (Fable A7/F13, Gegenprüfung)
+    print -r -- "$nr"$'\t'"$zw"$'\t'"$PHASE"$'\t'"liegt"$'\t'"$name" >> $GRUPPEN
+    HALO_NEON_SITZUNG=director an_neon "INFO [lauf] $name: Bau-Runde ohne gemeldete Karte${ABGEBROCHEN:+ (von der Wache beendet)}, Zweig $zw mit $z Commit(s) bleibt im Klon $REPO stehen (nicht gelöscht, nicht nach main); Karten unverändert. Bitte entscheiden." lauf >/dev/null 2>&1
+    log "$name: Runde ohne Ergebnis, Zweig $zw mit $z Commit(s) bleibt stehen (director gemeldet)"
   else
     print -r -- "$nr"$'\t'"$zw"$'\t'"$PHASE"$'\t'"leer"$'\t'"$name" >> $GRUPPEN
     git -C $REPO branch -q -D $zw 2>/dev/null
@@ -593,15 +614,23 @@ nach_bau() {   # <Nr> <Zweig> <Ordner> <Ergebnisdatei> <Kartendatei> <Name> [vor
 gruppe_bauen() {
   local nr zw wt erg abschnitt modell=$K[MODELL_ROUTINE] id kd
   nr=$(( $(zeilen $GRUPPEN) + 1 ))
+  # Nummer belegt (Neustart mitten in einer Bau-Runde: Zweig, Ordner oder Abschnittsdatei der Nummer liegen schon da) →
+  # nächste freie, jede Nummer am Tag nur einmal (Fable-Prüfung 22.12.2026 A1/F2 und Gegenprüfung; sonst scheitert jede
+  # weitere Runde des Tages an „branch already exists“)
+  while git -C $REPO rev-parse -q --verify refs/heads/pruef/gruppe-${TAG//-/}-$nr >/dev/null || [[ -e $LAUF_DIR/gruppe-${TAG//-/}-$nr \
+        || -e $PFX-gruppe-$nr-abschnitt.md || -e $PFX-gruppe-$nr.erg ]] || grep -q "^$nr"$'\t' $GRUPPEN 2>/dev/null; do (( nr++ )); done
   zw=pruef/gruppe-${TAG//-/}-$nr wt=$LAUF_DIR/gruppe-${TAG//-/}-$nr
   erg=$PFX-gruppe-$nr.erg abschnitt=$(abschnitt gruppe-$nr) kd=$PFX-gruppe-$nr.karten
   [[ $AUSWAHL == *$'\t'(#i)opus$'\t'* ]] && modell=$K[MODELL_STARK]
+  rm -f $erg
   puls bauen - - "Gruppe $nr $GRUPPE_NAME"
   arbeitskopie $zw $wt || return 1
   claude_runde bauen $modell "$(kopf "Gruppe $nr „$GRUPPE_NAME“ bauen (Abschnitt „Bau-Runde“ des Auftrags). Einträge (Item-ID, Aufwand, Modell, Titel):
 $AUSWAHL" $erg $abschnitt $wt $zw)" ${${TROCKEN:+$REPO}:-$wt} $(frist $K[RUNDE_MAX])
-  # nicht gemeldete Einträge ohne Fehlversuch zurück
-  [[ -z $TROCKEN ]] && for id in ${(f)"$(cut -f1 <<< $AUSWAHL)"}; do
+  # nicht gemeldete Einträge ohne Fehlversuch zurück; nicht, wenn nichts gemeldet ist, der Zweig aber Commits trägt (nach_bau
+  # lässt ihn dann stehen und meldet ihn dem director, Gegenprüfung Punkt 4)
+  [[ -z $TROCKEN ]] && { grep -q '^erledigt ' $erg 2>/dev/null || (( $(git -C $REPO rev-list --count origin/main..$zw 2>/dev/null || print 0) == 0 )) } \
+    && for id in ${(f)"$(cut -f1 <<< $AUSWAHL)"}; do
     grep -qE "^(erledigt|zurück|zurueck) $id( |$)" $erg 2>/dev/null && continue
     board notiz $id "**$(date '+%d.%m.%Y %H:%M'):** Bau-Runde der Schleife ohne Ergebnis${ABGEBROCHEN:+ (Höchstdauer $K[RUNDE_MAX] Min.)}: zurück ohne Fehlversuch."
     board status $id arbeit
@@ -619,16 +648,36 @@ alt_pruefen() {   # Auswahlregel Punkt 8: „Wartet auf Prüfung“ über 2 Tage
   [[ -r $gw ]] || return 0
   grep -q -- '^--pruefen ' $WARTESCHLANGE 2>/dev/null && return 0   # eine Testrunde wartet schon (sie prüft den neuesten Stand)
   git -C $REPO fetch -q origin main 2>>$LOG
-  aus=$(zsh $gw --ungetestet --repo $REPO ${SIM:+--jetzt $(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 0
+  aus=$(zsh $gw --ungetestet --repo $REPO ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 0
   sha=$(git -C $REPO rev-parse -q --verify origin/main) || return 0
   { print -r -- "--pruefen ${sha[1,12]}"$'\t'"-"$'\t'"alt$(date +%H%M)"$'\t'"$TAG"; cat $WARTESCHLANGE 2>/dev/null } > $WARTESCHLANGE.neu \
     && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE
   log "Punkt 8: ${#${(f)aus}} Einträge „Wartet auf Prüfung“ über 2 Tage ohne Testlauf ($(cut -f1 <<< $aus | paste -sd' ' -)) → Testrunde ${sha[1,7]} zuerst"
 }
+gruppe_wieder_vorn() {   # <lauf-gnm-Basis> <Tag> <Nr> <Grund> – abgelehnte Gruppe mit ihrer Zeile (.zeile) wieder vorn in die
+                         # Warteschlange, höchstens dreimal, dann Meldung an den director (Fable-Prüfung 22.12.2026 A2/F12, A3);
+                         # war der Push schon durch, nur noch „--pruefen <Stand>“, nie den Zweig (sonst „grün“ ohne Test)
+  local b=$1 z n p
+  [[ -r $b.zeile ]] && z=$(<$b.zeile)
+  [[ -n $z ]] || { log "Gruppe $2-$3 ($4): keine Zeile $b.zeile – nicht wieder eingereiht"; return 0 }
+  if [[ $z != --pruefen\ * ]]; then
+    p=$(sed -n 's/^nach main gepusht: [0-9a-f]*\.\.\([0-9a-f]*\)$/\1/p' $b.txt 2>/dev/null | tail -1)
+    [[ -n $p ]] && z="--pruefen $p"$'\t'"-"$'\t'"$3"$'\t'"$2"
+  fi
+  n=$(( $(cat $b.versuche 2>/dev/null || print 0) + 1 ))
+  if (( n > 3 )); then
+    HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Gruppe $2-$3 (${z%%$'\t'*}) zum vierten Mal abgelehnt ($4), nicht mehr eingereiht. Protokoll $b.txt. Die Schleife baut weiter." lauf >/dev/null 2>&1
+    log "Gruppe $2-$3 ($4): dreimal wieder eingereiht, jetzt Meldung an director"; return 0
+  fi
+  print $n > $b.versuche
+  { print -r -- $z; [[ -r $WARTESCHLANGE ]] && cat $WARTESCHLANGE; true } > $WARTESCHLANGE.neu && mv -f $WARTESCHLANGE.neu $WARTESCHLANGE
+  log "Gruppe $2-$3 ($4): wieder vorn in der Warteschlange (Versuch $n von 3)"
+}
 nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Warteschlange abgekoppelt starten
   local z zw kd nr tg rc t=$(jetzt) gnm=$HIER/gruppe-nach-main.zsh
   [[ -r $gnm ]] || gnm=$T/gruppe-nach-main.zsh
-  for z in $NACHT/lauf-gnm-*.rc(N); do
+  # Ergebnisse von gruppe-nach-main.zsh gehören der echten Schleife: der Trockenlauf liest, ändert und meldet nichts (Fable A17)
+  [[ -z $TROCKEN ]] && for z in $NACHT/lauf-gnm-*.rc(N); do
     rc=$(<$z) tg=${${z:t}#lauf-gnm-}; nr=${${tg%.rc}##*-}; tg=${tg%-*}
     case $rc in
       0) gruppe_status $tg $nr gruen "grün auf main" ;;
@@ -639,7 +688,8 @@ nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Wartesch
          if grep -q '^Prüfen:' ${z%.rc}.txt; then   # zweimal hintereinander nicht geprüft → director (Bauplan Abschnitt 3)
            HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Gruppe $tg-$nr zweimal hintereinander nicht geprüft (${zw#--pruefen }): Test hängt oder fehlt, Protokoll ${z%.rc}.txt. Die Schleife baut weiter." lauf >/dev/null 2>&1
          elif [[ -n $zw ]]; then print -r -- "$zw"$'\t'"-"$'\t'"$nr"$'\t'"$tg" >> $WARTESCHLANGE; fi ;;
-      *) gruppe_status $tg $nr wartet "abgelehnt (Exitcode $rc), neuer Versuch" ;;
+      *) gruppe_status $tg $nr wartet "abgelehnt (Exitcode $rc), neuer Versuch"
+         gruppe_wieder_vorn ${z%.rc} $tg $nr "Exitcode $rc" ;;
     esac
     log "gruppe-nach-main Gruppe $tg-$nr: Exitcode $rc"
     mv -f $z $z.gelesen
@@ -658,18 +708,24 @@ nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Wartesch
     [[ -r $NACHT/$z.lock ]] && kill -0 $(<$NACHT/$z.lock) 2>/dev/null && { log "nach main: $z.lock lebt – Gruppe wartet"; return 0 }
   done
   IFS=$'\t' read -r zw kd nr tg < $WARTESCHLANGE
+  # main rot (letzte Zeile der Rot-Datei nicht „gruen“): keine Gruppe darauf schieben, sie erbte das Rot; Reparatur-Zweige
+  # (…-r<Lauf>) und Testrunden (--pruefen) gehen weiter (Fable-Prüfung 22.12.2026 F15)
+  if [[ $zw != (--pruefen\ *|*-r<->) && -s $ROT_DATEI && $(tail -1 $ROT_DATEI | cut -f3) != gruen ]]; then
+    log "nach main: main rot ($(tail -1 $ROT_DATEI | cut -f2,3 | tr '\t' ' ')) – Gruppe $zw wartet"; return 0
+  fi
   sed -i '' 1d $WARTESCHLANGE
   puls nach-main - - "$zw"
   if [[ -n $TROCKEN ]]; then
     wuerde "tests/gruppe-nach-main.zsh ${${zw:#--pruefen *}:+--karten $kd }$zw $REPO abgekoppelt starten"
     return 0
   fi
+  # Zeile für gruppe_wieder_vorn (abgelehnt, abgerissen); ohne alte .rc.gelesen ist ein laufender Versuch am Start erkennbar
+  print -r -- "$zw"$'\t'"$kd"$'\t'"$nr"$'\t'"$tg" > $NACHT/lauf-gnm-$tg-$nr.zeile; rm -f $NACHT/lauf-gnm-$tg-$nr.rc.gelesen
   if [[ $zw == --pruefen\ * ]]; then
     ( CI_MAX=$K[CI_MAX] HALO_RUHE_AB=$K[RUHE_AB] HALO_START=$K[START] zsh $gnm --pruefen ${zw#--pruefen } $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
   else
     gruppe_status $tg $nr unterwegs "nach main $(hm)"
     print -r -- $kd > $NACHT/lauf-gnm-$tg-$nr.kd   # Karten der Gruppe unterwegs (gruppe_waehlen nimmt sie nicht noch einmal)
-    rm -f $NACHT/lauf-gnm-$tg-$nr.rc.gelesen
     ( CI_MAX=$K[CI_MAX] HALO_RUHE_AB=$K[RUHE_AB] HALO_START=$K[START] zsh $gnm --karten $kd $zw $REPO > $NACHT/lauf-gnm-$tg-$nr.txt 2>&1; print $? > $NACHT/lauf-gnm-$tg-$nr.rc ) &!
   fi
   log "gruppe-nach-main gestartet: $zw (Gruppe $tg-$nr)"
@@ -707,11 +763,15 @@ board_durchgang_tag() {
 }
 
 # ======================= Hauptschleife =======================
-ITER=0
+ITER=0 RUNDE_T0=
 while true; do
   (( ++ITER > 1 )) && [[ -n $EINMAL ]] && break
   dateien_setzen
   [[ -n $SIM_ENDE ]] && (( $(jetzt) >= SIM_ENDE )) && { log "Probe beendet (--bis)"; break }
+  # Mindestdauer: war die vorige Runde kürzer als eine Minute und hat sie nicht selbst gewartet (schnelles Scheitern von
+  # Ursachensuche, Abnahme, Arbeitskopie), bis zum nächsten Takt warten statt im Sekundentakt zu kreisen (Fable A9)
+  [[ -n $RUNDE_T0 && -z $GEWARTET ]] && (( $(jetzt) - RUNDE_T0 < 60 )) && { warten_bis $(viertelstunde) "vorige Runde kürzer als eine Minute"; dateien_setzen }
+  RUNDE_T0=$(jetzt) GEWARTET=
   # Ruhe: Tagesbericht, dann enden (scharf) bzw. bis START warten (Trockenlauf)
   if [[ $PHASE == ruhe ]]; then
     if (( $(jetzt) >= $(uhr $K[RUHE_AB]) )) && ! erledigt tagesbericht; then

@@ -12745,6 +12745,9 @@ class CardEnhancer {
       }
     };
 
+    // Mails von und an einen Kontakt im Mail-Space: Name als Kapsel im Suchfeld, gesucht wird nach allen seinen Adressen
+    const searchContact = card => this.contactMailSearch(w, card.displayName || card.generateName(0), [card.primaryEmail, ...(card.emailAddresses || [])]);
+
     // Knopf „Search“ am geöffneten Kontakt: Suche im Mail-Space statt
     // Thunderbirds Suchansicht ohne Ordnerliste (contactMailSearch)
     const hookContactSearch = (cw, restorers) => {
@@ -12757,8 +12760,8 @@ class CardEnhancer {
         if (event.button || !event.target.closest?.("#detailsSearchButton")) {
           return;
         }
-        const address = cw.detailsPane?.currentCard?.primaryEmail;
-        if (address && this.contactMailSearch(w, address)) {
+        const card = cw.detailsPane?.currentCard;
+        if (card && searchContact(card)) {
           event.stopImmediatePropagation();
           event.preventDefault();
         }
@@ -13002,7 +13005,9 @@ class CardEnhancer {
           const a3 = w.document.getElementById("tabmail")?.currentAbout3Pane;
           let idx = -1;
           try {
-            idx = a3?.gDBView ? a3.gDBView.findIndexOfMsgHdr(hdr, true) : -1;
+            // erst in den Treffern der neuen Suche: solange der Index antwortet, steht noch die vorige Ansicht da
+            const ready = this.isSearchFolder(a3?.gFolder) && this.searchRun?.stage != "index";
+            idx = ready && a3.gDBView ? a3.gDBView.findIndexOfMsgHdr(hdr, true) : -1;
           } catch {} // gewollt: Suche läuft noch, später erneut
           if (idx >= 0 && a3.threadTree) {
             a3.threadTree.selectedIndex = idx;
@@ -13039,7 +13044,7 @@ class CardEnhancer {
         const all = d.createElement("button");
         all.className = "mc-recent-all";
         all.textContent = tr("Show All");
-        all.addEventListener("click", () => this.contactMailSearch(w, card.primaryEmail));
+        all.addEventListener("click", () => searchContact(card));
         head.append(h2, all);
         const ul = d.createElement("ul");
         for (const m of mails) {
@@ -13060,7 +13065,7 @@ class CardEnhancer {
           date.textContent = dateText(m.date);
           row.append(subj, date);
           row.addEventListener("click", () => {
-            if (this.contactMailSearch(w, card.primaryEmail)) {
+            if (searchContact(card)) {
               selectLater(m);
             }
           });

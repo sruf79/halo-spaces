@@ -732,12 +732,15 @@ class EnhancerMailkarten {
     this.searchRun = run;
     const html = a3.document.documentElement;
     html.removeAttribute("mc-search-gloda");
-    // (mit Eingrenzungen ohne den Index: seine Treffer gelten nur dem freien Text)
-    if (!this.glodaEnabled() || term.length < GLODA_MIN_CHARS || filters.length) {
+    // (mit Eingrenzungen ohne den Index: seine Treffer gelten nur dem freien Text; Ausnahme: allein ein Kontakt,
+    // dessen Mails kennt der Index über die Adressen)
+    const only = !term && this.mailSearchFilters.length == 1 ? this.mailSearchFilters[0] : null;
+    const people = only?.contact && only.field == "any" ? only.addresses : null;
+    if (!this.glodaEnabled() || (!people && (term.length < GLODA_MIN_CHARS || filters.length))) {
       this.startMailSearch(top, a3, folder, run, null);
     } else {
       html.setAttribute("mc-search-stage", "index");
-      this.glodaHits(term).then(hits => {
+      this.glodaHits(term, people).then(hits => {
         if (this.searchRun === run && this.mailSearchTerm == term) {
           this.startMailSearch(top, a3, this.searchFolder(false), run, hits);
         }
@@ -746,36 +749,38 @@ class EnhancerMailkarten {
     this.updateListHeader(top);
   }
 
-  // „Search“ an einem geöffneten Kontakt: Thunderbird öffnet dafür eine eigene
-  // Suchansicht ohne Ordnerliste (Gloda-Tab). Stattdessen wie Apple Mail in
-  // den Mail-Space wechseln, die Adresse ins Suchfeld oben setzen und über
-  // alle Postfächer suchen, gesendet wie empfangen; die Ordnerliste bleibt
-  contactMailSearch(top, address) {
-    const term = (address || "").trim();
+  // „Search“, „Show All“ und „Recent Mail“ an einem geöffneten Kontakt:
+  // Thunderbird öffnet dafür eine eigene Suchansicht ohne Ordnerliste
+  // (Gloda-Tab). Stattdessen wie Apple Mail in den Mail-Space wechseln, den
+  // Namen als Kapsel ins Suchfeld oben setzen und über alle Postfächer nach
+  // allen Adressen suchen, gesendet wie empfangen; die Ordnerliste bleibt
+  contactMailSearch(top, name, addresses) {
+    const filter = searchContactFilter(name, addresses);
     const tm = top.document.getElementById("tabmail");
     const mailTab = tm?.tabInfo.find(t => t.mode?.name == "mail3PaneTab");
-    if (!term || !mailTab) {
+    if (!filter || !mailTab) {
       return false;
     }
     tm.switchToTab(mailTab);
+    // Text einer früheren Suche nicht mitnehmen, auch keine noch wartende
+    top.clearTimeout(top.__mcMailSearchTimer);
     this.mailSearchFilters = [];
     this.searchAllMailboxes = true;
     // nach dem Tabwechsel: der Wechsel setzt das Suchfeld auf den Begriff des
     // Bereichs zurück (syncSearchForTab)
     top.setTimeout(() => {
       this.searchAllMailboxes = true;
-      this.mailSearchFilters = [];
-      this.renderSearchCaps(top);
-      top.document.querySelector("#unifiedToolbarContent global-search-bar")?.overrideSearchTerm?.(term);
-      this.mailSearch(top, term);
-      top.__mcSearchPlaceholder?.();
+      this.searchFieldBar(top)?.overrideSearchTerm?.("");
+      this.closeSearchSuggest(top);
+      this.setSearchFilters(top, [filter], "");
     }, 0);
     return true;
   }
 
   // Adressmenü im Mailkopf (Klick auf Absender, An, Cc): „Search for <Name>“
   // wie Apple Mail, sucht wie „Search“ am Kontakt alle Mails von und an diese
-  // Adresse über alle Postfächer im Mail-Space. Steht unter den
+  // Person (steht sie im Adressbuch, mit allen ihren Adressen) über alle
+  // Postfächer im Mail-Space. Steht unter den
   // Kontakt-Einträgen; Thunderbirds Einträge bleiben unverändert
   hookAddressSearch(doc) {
     const win = doc?.defaultView;
@@ -788,13 +793,14 @@ class EnhancerMailkarten {
     item.className = "menuitem-iconic";
     const anchor = doc.getElementById("sendMailToItem");
     popup.insertBefore(item, anchor?.parentNode == popup ? anchor : null);
+    const nameOf = field => (field?.displayName || "").trim().replace(/^"?(.*?)"?\s*<[^<>\s]+@[^<>\s]+>$/, "$1").trim();
     const showing = event => {
       if (event.target != popup) {
         return;
       }
       const field = popup.headerField;
       const email = field?.emailAddress || "";
-      const name = (field?.displayName || "").trim().replace(/^"?(.*?)"?\s*<[^<>\s]+@[^<>\s]+>$/, "$1").trim();
+      const name = nameOf(field);
       item.hidden = !email;
       item.setAttribute("label", tr("Search for “{name}”", { name: name || email }));
     };
@@ -811,7 +817,8 @@ class EnhancerMailkarten {
         top?.focus();
       }
       if (top) {
-        this.contactMailSearch(top, email);
+        const card = MailServices.ab.cardForEmailAddress(email);
+        this.contactMailSearch(top, nameOf(popup.headerField), [email, ...(card?.emailAddresses || [])]);
       }
     };
     popup.addEventListener("popupshowing", showing);
@@ -1025,9 +1032,10 @@ class EnhancerMailkarten {
     return Services.prefs.getBoolPref("mailnews.database.global.indexer.enabled", false);
   }
 
-  // Treffer aus Gloda je Postfach (Ordner-URI → Nachrichtennummern); null,
-  // wenn Gloda nicht oder nicht rechtzeitig antwortet
-  glodaHits(term) {
+  // Treffer aus Gloda je Postfach (Ordner-URI → Nachrichtennummern), zum
+  // Begriff oder zu den Adressen eines Kontakts (von und an ihn); null, wenn
+  // Gloda nicht oder nicht rechtzeitig antwortet
+  glodaHits(term, addresses = null) {
     return new Promise(resolve => {
       let timer = null;
       const finish = value => {
@@ -1038,7 +1046,7 @@ class EnhancerMailkarten {
       // „Rechnung“); Anführungszeichen und Sterne hätten im Volltext-Index
       // eigene Bedeutung
       const words = term.replace(/["*]/g, " ").trim().split(/\s+/).filter(Boolean);
-      if (!words.length) {
+      if (!words.length && !addresses) {
         finish(null);
         return;
       }
@@ -1046,27 +1054,53 @@ class EnhancerMailkarten {
       try {
         const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
         const { GlodaConstants } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaConstants.sys.mjs");
-        const query = Gloda.newQuery(GlodaConstants.NOUN_MESSAGE);
-        query.fulltextMatches(`"${words.join(" ")}*"`);
-        query.orderBy("-date");
-        query.limit(GLODA_LIMIT);
-        query.getCollection({
+        const ask = fill => {
+          const query = Gloda.newQuery(GlodaConstants.NOUN_MESSAGE);
+          fill(query);
+          query.orderBy("-date");
+          query.limit(GLODA_LIMIT);
+          query.getCollection({
+            onItemsAdded() {},
+            onItemsModified() {},
+            onItemsRemoved() {},
+            onQueryCompleted: collection => {
+              const hits = new Map();
+              for (const msg of collection.items) {
+                const uri = msg.folderURI;
+                const key = msg.messageKey;
+                if (uri && key != null) {
+                  if (!hits.has(uri)) {
+                    hits.set(uri, []);
+                  }
+                  hits.get(uri).push(key);
+                }
+              }
+              finish(hits);
+            },
+          });
+        };
+        if (!addresses) {
+          ask(query => query.fulltextMatches(`"${words.join(" ")}*"`));
+          return;
+        }
+        const who = Gloda.newQuery(GlodaConstants.NOUN_IDENTITY);
+        who.kind("email");
+        who.value(...addresses.map(a => a.toLowerCase()));
+        who.getCollection({
           onItemsAdded() {},
           onItemsModified() {},
           onItemsRemoved() {},
-          onQueryCompleted: collection => {
-            const hits = new Map();
-            for (const msg of collection.items) {
-              const uri = msg.folderURI;
-              const key = msg.messageKey;
-              if (uri && key != null) {
-                if (!hits.has(uri)) {
-                  hits.set(uri, []);
-                }
-                hits.get(uri).push(key);
-              }
+          onQueryCompleted: ids => {
+            if (!ids.items.length) {
+              finish(null);
+              return;
             }
-            finish(hits);
+            try {
+              ask(query => query.involves(...ids.items));
+            } catch (e) {
+              log("search gloda error", e);
+              finish(null);
+            }
           },
         });
       } catch (e) {

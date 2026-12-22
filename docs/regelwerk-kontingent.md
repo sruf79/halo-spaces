@@ -38,14 +38,6 @@ Prozentpunkte des Wochenkontingents („alle Modelle“). Bei Widerspruch gilt d
    Tagesroutine und Sitzungen-Leeren prüfen seit 10.12.2026 nur den Mac mini selbst (`mac_belegt` bzw. `BELEGT_OHNE_SITZUNG=1`):
    eine andere Sitzung, die nur im Repo arbeitet, hält sie nicht auf; vor jedem eigenen Testlauf prüft die Tagesroutine mit
    `tests/mac-frei.zsh`, ob der Mac mini frei ist (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`).
-   **Vorrang des Zwischen-Release** (neon-Auftrag #48, 19.11.2026; Anlass: 3.33.0 wartete über 60 Minuten auf „belegt“, weil
-   Worker und Tagesroutine laufend neue Testläufe begannen): Hat der Zwischen-Release-Wächter einen fälligen grünen Stand und
-   ist neon belegt, schreibt er `~/halo-nacht/zwischen-faellig.txt` (je Takt erneuert, auch während des ganzen Release-Laufs;
-   frisch = jünger als 60 Minuten und Wächter lebt). Solange sie frisch ist: der Auslastungswächter startet keine Worker (auch
-   keinen Rundgang), der Zeitfenster-Hook weist neue Testläufe ab („Zwischen-Release fällig, bitte warten“), auch mit
-   `HALO_LAUF` (Tagesroutine), nur nicht für `HALO_LAUF=zwischen-release` und `nachtlauf`. Laufende Testläufe brechen nie ab,
-   der Wächter wartet. Die Marke fällt nach Release, Rot oder Abbruch, wenn kein Stand mehr fällig ist, und nach 120 Minuten
-   Warten auf denselben Stand (`ZS_VORRANG_MAX`, Meldung an neon). Die Meldung „belegt über 60 Min.“ an neon bleibt.
    Wartezeiten des Nachtlaufs vor dem Start (Maintainer 18.11.2026, `nachtlauf_warten` in `tests/vorpruefung.zsh`): CI bis zu
    ihrem Ende, längstens 03:30; Testlauf, Thunderbird mit Marionette, Marionette-Port bis 60 Minuten ab dem ersten Sehen;
    release.sh/publish.sh bis 20 Minuten (dauert wenige Minuten); andere Claude-Sitzung (der Lauf des Maintainers geht immer
@@ -75,11 +67,11 @@ Tabelle ordnet nur Modell und Lauf zu. Den Sparmodus gibt es nicht mehr (20.12.2
 | Klasse | Token | Zeit | Beispiele | Wer und wann (heute umgesetzt) |
 |---|---|---|---|---|
 | T1 schwer | sehr hoch | mittel | Fehlersuche ohne belegte Ursache, Analyse, Design-Grundsatz | Fable nur mit Beleg; Wächter bei ≥ `FABLE_ABSTAND` Punkten unter dem Soll der Kalenderwoche; Nachtlauf und Tagesroutine nur für rote Prüfungen nach „Rot bleibt rot“ (Eskalation über Fable sonst entfallen, 20.12.2026) |
-| T2 Code | hoch | mittel | Bugs, Features, Prüfungen | Opus: Plan und „komplex“ der Tagesroutine, Worker, Nachtlauf; kurz und nur lesend: Director-Urteil über Zwischen-Releases (höchstens 6 je Tag) |
+| T2 Code | hoch | mittel | Bugs, Features, Prüfungen | Opus: Plan und „komplex“ der Tagesroutine, Worker, Nachtlauf |
 | T3 Routine | mittel | kurz | kleine Korrekturen, Texte in Code | Sonnet: Einträge bis Aufwand 4 und mit „Modell: Sonnet“ (Aufwandszeile, Runde ohne Mac; seit 8.12.2026 statt Haiku); Wächter ab 70 %: Worker Klasse „tokenarm“ (b) |
-| T4 Text | niedrig | kurz | README, Notizen, Doku | Sonnet (Zwischen-Release-Vorbereitung) |
-| Z1 Prüfen | kaum | lang | CI, Windows-Lauf, Warten auf Tests, Prüfung wiederholen | Zwischen-Release-Wächter (ab 85 % Fenster schon ab 1 Commit), Nachtlauf; Wächter ab 70 %: Worker Klasse „tokenarm“ (a); Arbeit ohne Claude, wenn der Mac mini frei ist, Läufe über 30 Min. nur nachts und in den Randzeiten (Maintainer 8.12.2026 Punkt 5 und 20.12.2026 Lücke 11, Zeiten `docs/alltagsmodus.md`) |
-| Z2 Release | kaum | lang | release.sh, publish.sh | Nachtlauf; Volldampf: Zwischen-Release-Wächter (roter Lauf vorher einmal wiederholt, jedes Ergebnis an neon, `docs/release.md`) |
+| T4 Text | niedrig | kurz | README, Notizen, Doku | Sonnet |
+| Z1 Prüfen | kaum | lang | CI, Windows-Lauf, Warten auf Tests, Prüfung wiederholen | Nachtlauf; Wächter ab 70 %: Worker Klasse „tokenarm“ (a); Arbeit ohne Claude, wenn der Mac mini frei ist, Läufe über 30 Min. nur nachts und in den Randzeiten (Maintainer 8.12.2026 Punkt 5 und 20.12.2026 Lücke 11, Zeiten `docs/alltagsmodus.md`) |
+| Z2 Release | kaum | lang | release.sh, publish.sh | Nachtlauf (Release der Nacht und Morgen-Release, `docs/release.md`) |
 | Z3 VM, Bilder | kaum | lang | Windows-Rundgang, Bilder | Rundgang-Routine nach Plan; Windows-Rundgang (offener Bildauftrag `RUNDGANG_NR` in `neon-stand.md`): Wächter ab 85 % im 5-Stunden-Fenster oder bei greifender Kontingent-Drossel (Stufe ab 1, `RUNDGANG_BEI_DROSSEL`; Maintainer 19.11.2026: „Der start sollte nicht nur das 5h-limit sondern auch das wochenlimit und aktuelle wochenkontingent berücksichtigen“), nie beim Wochenlimit oder ab 98 % im Fenster, 09:00–22:00, nicht belegt, kein Nachtlauf, einmal je Tag, bis erledigt (Sonnet, Rahmen `tests/auslastung-rundgang.md`) |
 
 Klasse „tokenarm“ (Maintainer 18.11.2026: „ich folge allen empfehlungen von dir.“): ab 70 % im 5-Stunden-Fenster startet der

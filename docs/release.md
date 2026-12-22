@@ -21,69 +21,9 @@ Entfallen mit dem Tag-Release (16.12.2026): Tag-Release um 13:00 (`tests/release
 
 **Urteil „Release JA“ erzeugt sofort einen Termin** (Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`): Sobald ein Urteil „Release JA“ vorliegt (`~/halo-nacht/release-urteil.txt`, gesetzt von `tests/release-unter-tage.sh`), trägt neon ohne eigenen Auftrag sofort einen Termin in `termine.txt` ein: Wer neon, Text „Release unter Tage starten (tests/release-unter-tage.sh), Urteil JA <Uhrzeit>“, Zeit der nächste freie Start, spätestens 22:00. Absage nur durch den director, ausdrücklich und mit Grund.
 
-## Volldampf: mehrere Releases je Tag, Zwischen-Release
+## Volldampf und Zwischen-Release
 
-**Entfällt** (Maintainer 20.12.2026: Zwischen-Release im Volldampf und Eil-Release des directors, Schritte 8 und 9, entfallen; auch im Volldampf nur Release der Nacht, Morgen-Release und Release unter Tage auf Urteil des directors). Die Skripte (`tests/zwischen-schleife.zsh`, `zwischen-release.zsh`) löscht der Umbau in Schritt H; der Abschnitt bleibt bis dahin als Verlauf.
-
-Maintainer 17.11.2026 (Wortlaut in `ENTSCHEIDUNGEN.md`): „volldampf bedeutet maximale produktivität. … das betrifft
-die anzahl der gleichzeitigen agents, die anzahl der releases, einfach alles.“ und „wir wollen keine defekten
-releases veröffentlichen mit nicht funktionalen features von daher sollten die tests weiterhin laufen wie bisher.“
-
-- Nur bei aktiver Volldampf-Zeile (`~/halo-nacht/volldampf.txt`, endet beim Wochenlimit): „Höchstens ein reguläres
-  Release pro Tag“ gilt nicht. Der Nachtlauf bleibt bei einem Release je Nacht.
-- Dazu (17.11.2026): „nochmals: produktivität steht über allem. ich habe auch kein problem mit 30 releases untertags
-  während volldampf läuft solange wir so viel wie möglich abarbeiten können“.
-- **Zwischen-Release** über den Wächter `tests/zwischen-schleife.zsh`, von Hand im Hintergrund gestartet (kein
-  LaunchAgent): `nohup zsh ~/halo-spaces/tests/zwischen-schleife.zsh >/dev/null 2>&1 &!`; Probe `--trocken`, ein
-  Durchgang `--einmal`, anhalten über `pause_setzen zwischen-release <bis> <Grund>` oder Prozess beenden. Alle 5 Minuten:
-  Kandidaten sind seit 18.11.2026 alle Prüfzweige `pruef/<name>` (Tagesroutine, Worker, Sammelzweige), je Zweig der
-  neueste Stand mit grünem Push-Lauf laut GitHub (Linux-CI, nicht Behauptung), neueste zuerst; übersprungen werden
-  Stände schon in `origin/main`, Stände roter Versuche (`~/halo-nacht/zwischen-gesperrt.txt`, auch über Neustarts),
-  Stände, die weder Vorfahr von `main` sind noch sich sauber mit `origin/main` mischen lassen (`git merge-tree`;
-  Konflikt = kein Release), Diagnose- und Probezweige (Name mit `diagnose`, `flackern`, `probe`) und Stände mit einem
-  Commit „nicht nach main“ bzw. „nur Prüfzweig“ in der Nachricht. Fällig ist der erste Kandidat mit mindestens 3
-  Thunderbird-Commits über `origin/main` (Kopien per cherry-pick zählen nicht, die Mischung muss Thunderbird ändern);
-  **5-Stunden-Fenster ab 85 %** (`kontingent.json`, höchstens 15 Min. alt, sonst `tests/kontingent.sh`; Fensterende
-  über `fenster_rest` noch nicht erreicht): **ab 1 Commit**, damit die volle CI samt Windows die Pause der Agenten
-  nutzt (Maintainer 18.11.2026: „bei Situationen wie dieser wo wir wieder knapp davor sind das 5h-limit mehrmals am tag
-  zu erreichen könnten wir mehrmals ein neues release machen? …“ – „Ja.“). **Nur Spürbares** (Maintainer 20.11.2026,
-  `ENTSCHEIDUNGEN.md` „Zwischen-Releases nur für Spürbares“): zusätzlich muss seit dem letzten Tag mindestens ein Commit
-  unter `extension/` oder `chrome/` eine Nachricht mit Absturz, Datenverlust, Crash, Notfall oder
-  „dringend“ haben (ein „(GitHub #n)“ allein reicht nicht mehr, Maintainer 21.11.2026) (`spuerbar`, Muster `SPUERBAR`); sonst wartet der Wächter mit Logzeile und der Nachtlauf nimmt es mit. Seit
-  21.11.2026 urteilt daneben ein Director (Opus) nach „Release am Tag: Kriterien“, zuerst im Schattenbetrieb: die Wortliste
-  entscheidet weiter und ist der Rückfall, bis der Maintainer den Wechsel freigibt (Abschnitt „Zwischen-Release: Urteil des
-  Directors“ unten).
-  Nur auf ausdrücklichen Wunsch des Maintainers: Wächter mit `ZWISCHEN_ERZWINGEN=1` starten. Push-Beginn 09:00–22:30 (danach wartet der Wächter bis 09:00, das Release darf bis 24:00 fertig werden), keine Pause
-  `zwischen-release`, nichts belegt (Runner.Worker u. a.). Dann im eigenen Worktree `~/halo-zwischen-release` (Zweig `zr/release`,
-  Upstream `origin/main`, `repo.conf` kopiert): `origin/main` hineinmischen, nächste Minor-Version, kurze Claude-Runde
-  (README-Commit, Notizdatei), `tests/zwischen-release.zsh` (Push, Push-Lauf und Windows-Lauf grün), dann
-  `tests/release-unter-tage.sh --volldampf` mit `NUR_CI=1 ./release.sh` und `./publish.sh` (pusht über den Upstream,
-  `push.default=upstream` nur für diesen Aufruf; `HALO_PRUEFZWEIG` = Zweig des Stands, dessen grüner Lauf geprüft wird). Abstand zwischen Releases = Dauer von CI und Windows. Rot: kein
-  Release, derselbe Stand erst wieder nach einem neuen grünen Stand; Protokoll `~/halo-nacht/<datum>-zwischen-schleife.log`.
-- **Rot erst nach Wiederholung, jedes Ergebnis an neon** (18.11.2026, nach dem Zwischen-Release 3.31.0, das um 11:25 an
-  einem Flackerer scheiterte, ohne zweiten Versuch und ohne Meldung): `tests/zwischen-release.zsh` wiederholt einen roten
-  Push- oder Windows-Lauf vor dem Urteil ROT einmal (`gh run rerun --failed`, dann bis 100 bzw. 60 Minuten warten); nur ein
-  zweites Rot sperrt den Stand. Keine Wiederholung bei mehr als 5 roten Prüfungen in einem Job (echter Fehler), vor 09:00 und
-  nach 23:00 (Release bis 24:00; gemeinsame Startgrenze 09:00 bis 00:00 mit `tests/ci-wiederholen.sh`). Gestartet und
-  ausgewertet wird über `ci-wiederholen.sh --lauf` (Zeilen in `~/halo-nacht/flackern.log`, Hinweis an neon beim zweiten
-  Flackern derselben Prüfung in 7 Tagen), ohne das Skript direkt mit `gh run rerun --failed`; hat schon jemand wiederholt (`tests/ci-wiederholen.sh` über den CI-Wächter, Versuch ≥ 2), wartet
-  es nur auf diesen Versuch. Der Wächter meldet **jedes Ergebnis** (veröffentlicht, ROT nach Wiederholung, ABBRUCH, Fehler
-  nach dem Tag, fälliger Stand über 60 Minuten belegt) an die Sitzung **neon**, nicht aufs iPhone (Maintainer 18.11.2026:
-  „ich möchte hier nicht involviert und informiert werden. der wächter soll solche probleme direkt an dich wenden und du
-  kümmerst dich um die nächsten schritte automatisch.“): `an_neon` in `tests/lauf-hilfen.zsh` (Zustellweg wie `push()`,
-  Haiku mit SendMessage an den Namen `neon`, ohne „PUSH:“). Nachricht ab „[zwischen-release] <Ergebnis>: Version, Stand,
-  Zweig“, Zeile „Läufe:“, je rote Prüfung eine Zeile „- <Job>: <Prüfung>“, „Wiederholung: ja …|nein: <Grund>“, „neon
-  kümmert sich.“ Dazu je Ergebnis eine Zeile in `~/halo-nacht/zwischen-ergebnis.txt` (`tail -1` genügt):
-  `<Zeit> | <Version> | <Stand> | <Zweig> | <Ergebnis> | <Läufe> | <rote Prüfungen bzw. Grund> | Wiederholung <…>`. Nur wenn
-  neon nicht erreichbar ist (Zeile `AN-NEON-FEHLER` in `~/halo-nacht/uebersprungen.log`), einmal `push()` aufs iPhone
-  „Wächter konnte neon nicht erreichen“. Prüfung: `zsh tests/zwischen_schleife_test.zsh`. Der laufende Wächter übernimmt
-  Änderungen an `zwischen-schleife.zsh` erst nach einem Neustart; `zwischen-release.zsh` wird je Release neu gelesen.
-- **Worktree statt Checkout:** `~/halo-spaces` wird nie angefasst (kein stash, reset, checkout, merge), fremde
-  ungespeicherte Arbeit stört nicht. Nur Committetes wird veröffentlicht. Den Checkout gleicht der Nachtlauf ab
-  (`git rebase origin/main`; die Commits von main sind dann schon in `origin/main`). Weiter gilt `belegt()`: eine
-  andere arbeitende Claude-Sitzung, CI, Testlauf oder Marionette-Port lässt den Wächter warten.
-- Unverändert: grüne Tests samt Windows und Testmarke als einzige Bedingung, Push-Sperre 01:30–09:00, ab 23:00
-  kein Push, Notfall- und Hotfix-Regeln, Hooks.
+**Entfallen** (Maintainer 20.12.2026: Zwischen-Release im Volldampf und Eil-Release des directors, Schritte 8 und 9, entfallen; auch im Volldampf nur Release der Nacht, Morgen-Release und Release unter Tage auf Urteil des directors). Wortlaut und Verlauf der früheren Regeln (17.11. bis 21.11.2026): `docs/entscheidungen/2026-11.md`.
 
 ## Release unter Tage nach fehlgeschlagenem Nachtlauf
 
@@ -100,7 +40,7 @@ des direktors im morgenbericht stehen damit ich es weiss“.
   `nein <Grund>`. Bei „ja“ entscheidet der Director endgültig nach den Kriterien unten, begründet in Bericht und
   Plan-Datei (Abweichung vom Wunsch mit Grund) und veröffentlicht nur über `tests/release-unter-tage.sh` (Ablauf
   Schritt für Schritt: `tests/tagesroutine-auftrag.md` „Release unter Tage“).
-- **Bedingungen unverändert, vom Skript erzwungen:** 09:00–22:00, höchstens ein Release am Tag (das Skript erzwingt es), nichts belegt
+- **Bedingungen unverändert, vom Skript erzwungen:** 09:00–22:00, höchstens ein Release unter Tage am Tag, nur nach einer Nacht ohne Release (das Skript erzwingt es), nichts belegt
   (Runner.Worker, Testlauf, andere Sitzung, Ungespeichertes, Nachtlauf), lokale Commits über `origin/main` ohne
   Thunderbird-Änderung, README-Commit „What's new in x.y.z“, Notizdatei; dann `NUR_CI=1 ./release.sh` (Marke nur
   bei vollständig grüner CI samt Windows, keine eigenen Tests als Ersatz) und `./publish.sh`. Rot oder Marke fehlt:
@@ -111,8 +51,7 @@ des direktors im morgenbericht stehen damit ich es weiss“.
 ### Release am Tag: Kriterien
 
 Eine gemeinsame Liste für alle Releases am Tag: den Wunsch des Nachtlaufs („Release unter Tage: Wunsch …“), die
-Entscheidung der Tagesroutine über das Release unter Tage und das Urteil des Directors über ein Zwischen-Release im
-Volldampf (`tests/zwischen-director-auftrag.md`). Maintainer 21.11.2026 (`ENTSCHEIDUNGEN.md` „Director statt Wortliste
+Entscheidung der Tagesroutine über das Release unter Tage. Maintainer 21.11.2026 (`ENTSCHEIDUNGEN.md` „Director statt Wortliste
 für Zwischen-Releases …“): „Ansonsten folge ich den fable Empfehlungen“; die Liste ist die geschärfte Fassung aus dem
 Bericht `~/halo-berichte/2026-11-21-director-zwischenrelease.md`.
 
@@ -137,34 +76,9 @@ Grenzen: Ein Release am Tag läuft immer mit vollen Tests samt Windows und Testm
 sollte die Notwendigkeit eines Notfall releases verordnen.“); kein Director und keine Sitzung löst es aus oder verordnet
 es, ein Director darf im Bericht nur auf einen möglichen Notfall hinweisen.
 
-### Zwischen-Release: Urteil des Directors (21.11.2026)
+### Zwischen-Release: Urteil des Directors (entfallen 20.12.2026)
 
-- Im Volldampf fragt `tests/zwischen-schleife.zsh` statt (später) der Wortliste `SPUERBAR` einen Director (`claude -p
-  --model opus`, nur lesend: nur `git log/show/diff`, `gh issue view/list`, Read, Grep, Glob; Modus `dontAsk`; höchstens 10
-  Minuten), sobald alle Tatsachen stimmen (Volldampf, 09:00–22:30, keine Pause, grüner Stand auf einem Prüfzweig, mischbar,
-  genug Thunderbird-Commits). Auftrag: `tests/zwischen-director-auftrag.md`. Ausgabe genau eine Zeile `ja <Commit>
-  <Kriterium 1–4> <Satz>` oder `nein <Satz>`, dazu höchstens `LEHRE:` und `NOTFALL-HINWEIS:`.
-- **Zweiter Schlüssel im Skript:** Der Commit muss im Stand liegen, nach dem letzten Tag kommen und `extension/` oder
-  `chrome/` ändern, das Kriterium 1–4 sein; sonst gilt „nein (Beleg ungültig)“. Nach Kriterium 4 höchstens ein
-  Zwischen-Release je Tag (`ZS_K4_MAX`).
-- **Sparen:** Ein Urteil gilt je Schlüssel (Menge der Commits unter `extension/`/`chrome/` seit dem letzten Tag): derselbe
-  Stand und ein Stand ohne neuen Commit dort werden nicht neu beurteilt. Höchstens `ZS_URTEIL_MAX` (6) Director-Aufrufe je
-  Tag; kein Aufruf ab 5-Stunden-Fenster `ZS_URTEIL_FENSTER` (95 %) oder im Trockenlauf; anhalten: Modus `aus` (die Pause
-  `zwischen-release` hält den ganzen Wächter an).
-  `ZWISCHEN_ERZWINGEN=1` (nur der Maintainer) braucht kein Urteil.
-- **Schattenbetrieb (Start, Maintainer-Freigabe für den Wechsel offen):** Modus aus `ZS_URTEIL` bzw. erstes Wort von
-  `~/halo-nacht/zwischen-urteil-modus.txt` (je Takt gelesen, kein Neustart nötig), Standard `schatten`: der Director urteilt
-  und protokolliert, entscheiden tut die Wortliste. `an`: der Director entscheidet, bei Ausfall (Fehler, Zeitgrenze,
-  Tagesgrenze, Kontingent) die Wortliste. `aus`: nur die Wortliste. Umschalten auf `an` nur mit dem Wort des
-  Maintainers.
-- **Protokoll:** je Urteil eine Zeile in `~/halo-nacht/zwischen-urteil.txt`: `<Zeit> | <Stand> | <Zweig> | <Modus> |
-  <ja|nein|ausfall> | <Commit> | <Kriterium> | <Satz> | wortliste <ja|nein> | quelle <director|gemerkt|…> | schlüssel <…>`.
-  Ein „nein“ geht nicht an neon. Der Morgenbrief zeigt „Zwischen-Releases: n veröffentlicht, Director x ja, y nein …“, ein
-  `NOTFALL-HINWEIS` erscheint dort als Punkt für den Maintainer (nur er verordnet ein Notfall-Release).
-- **Gedächtnis:** `~/halo-nacht/zwischen-director-gedaechtnis.md` (außerhalb des Repos). Der Director liest es; er
-  schreibt nichts, seine `LEHRE:`-Zeile trägt das Skript mit Datum und Ablauf (30 Tage) ein, höchstens 40 Zeilen.
-  Korrekturen des Maintainers trägt neon dort ein. Regeländerungen nur als Vorschlag im Bericht.
-- Prüfung: `zsh tests/zwischen_schleife_test.zsh`.
+Entfallen mit dem Zwischen-Release (siehe oben); Wortlaut vom 21.11.2026: `docs/entscheidungen/2026-11.md` „Director statt Wortliste für Zwischen-Releases …“. „Release am Tag: Kriterien“ oben gilt weiter für das Release unter Tage.
 
 ## Release aus eigenem Worktree (Umbau P5, Probebetrieb)
 

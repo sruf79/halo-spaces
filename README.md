@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3541">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3550">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -220,6 +220,10 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.55.0
+
+- **Logo**: the halo.spaces logo follows the look of the app: a ring of five raised parts in the Space colors with Mail (blue) at the bottom, and a neon arc below it like the light line next to the active Space; it adapts to light and dark and appears in the Add-ons list, the Help menu, the About window, Settings and the welcome window
 
 ## What's new in 3.54.1
 

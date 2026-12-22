@@ -322,8 +322,10 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   11. App-Einträge bauen nur die Läufe; neon baut einen nur auf ausdrücklichen Auftrag des Maintainers und setzt dieselben Status.
   Unverändert daneben: „Wartet auf OK“ und „Pausiert“ bleiben liegen, Reihen (n/m) nur der nächste Schritt, Doppelte zusammenlegen;
   ab 80 % im 5-Stunden-Fenster beginnt tagsüber nichts Neues bis zum Fensterende, nachts gilt nur die Limit-Pause; im Volldampf gilt
-  dieselbe Regel ohne Kontingentgrenze (bis 98 %). Die Tagesroutine beginnt jeden Tag (auch Sa/So), sobald der Nachtlauf fertig
-  ist, frühestens 06:30.
+  dieselbe Regel ohne Kontingentgrenze (bis 98 %), aber mit der Grenze 90 % im 5-Stunden-Fenster (Maintainer 22.12.2026; Volldampf
+  22.12.2026 bis 4.1.2027 01:00, Einzelheiten `docs/alltagsmodus.md` „Volldampf 22.12. bis 4.1.“). Tagsüber arbeitet die 24-Stunden-Schleife
+  (`tests/lauf.sh`, LaunchAgent `at.halo-spaces.lauf`; Stufe 1: nachts noch der Nachtlauf; Stopp: `docs/notfall.md`), die Tagesroutine
+  ist nicht geladen. Die Schleife beginnt jeden Tag (auch Sa/So), sobald der Nachtlauf fertig ist, frühestens 06:30.
 - **In Progress heißt in Arbeit** (Maintainer 10.12.2026, `ENTSCHEIDUNGEN.md`): Ein Eintrag steht nur auf In Progress,
   solange ein nächster Schritt ohne Wartebedingung möglich ist; gebaut geht er auf „Wartet auf Prüfung“ (Auswahlregel Punkt 8),
   wartet er auf einen Baustein, auf Todo, wartet er auf den Maintainer, auf „Wartet auf OK“, jeweils mit Notiz, worauf.

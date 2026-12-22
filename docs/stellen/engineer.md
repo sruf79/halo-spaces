@@ -13,6 +13,7 @@ Weiterreichung **(D)**. Wer wen beauftragen darf: Matrix in `docs/stellen/README
 |---|---|
 | Auftrag | Setzt um: Logik, Fehlerbehebung, Tests, rote und flackernde Prüfungen. Alles am Produkt außer der Optik. |
 | Berichtet an | director |
+| Hält | die 24-Stunden-Schleife (`tests/lauf.sh`, `tests/lauf.conf`; Dienst `at.halo-spaces.lauf`; Puls und Stillstand überwacht orga; Stopp `docs/notfall.md`) |
 | Nimmt Aufträge von | director (über den Plan des Laufs). Technikfragen tagsüber an neon **(M)**. |
 | Gibt Aufträge an | Sekretariat (Testläufe, gezielte CI-Läufe). Design-Anteile gibt er an den director zurück, nicht selbst an den designer **(F)**. |
 | Sitzung | keine **(M)**. Arbeitet in Nachtlauf, Tagesroutine, Workern des Auslastungswächters und in Agenten nach „Rot bleibt rot“. |

@@ -2082,6 +2082,11 @@ const ToolbarStart = {
   content: top => top.document.getElementById("unifiedToolbarContent"),
   searchOf: content => content?.querySelector(':scope > li[item-id="search-bar"]'),
   mode: top => top.document.getElementById("tabmail")?.currentTabInfo?.mode?.name,
+  // vordere Mailansicht fertig geladen (ohne Mailansicht nichts abzuwarten)
+  ready: top => {
+    const doc = top.document.getElementById("tabmail")?.currentAbout3Pane?.document;
+    return !doc || (doc.readyState == "complete" && doc.URL.startsWith("about:3pane"));
+  },
 
   begin(top) {
     if (top.__mcBarStart || top.performance.now() > this.YOUNG_MS) {
@@ -2128,7 +2133,13 @@ const ToolbarStart = {
         }
       }
     }
-    if (s.last && top.performance.now() - s.lastAt >= this.STILL_MS) {
+    // Die Mailansicht lädt noch (readyState nicht „complete“): Ordnerliste, Mailliste und Nachricht haben ihre Breiten
+    // noch nicht, die Mailliste reicht bis zum rechten Rand. Diese Messung stand auf langsamen Rechnern länger als
+    // STILL_MS still, die Leiste blendete an falscher Stelle ein und sprang beim Laden. Still zählt erst ab „complete“
+    if (!s.readyAt && this.ready(top)) {
+      s.readyAt = top.performance.now();
+    }
+    if (s.last && s.readyAt && top.performance.now() - Math.max(s.lastAt, s.readyAt) >= this.STILL_MS) {
       const at = s.lastAt;
       s.measure();
       if (top.__mcBarStart == s && s.lastAt == at) {

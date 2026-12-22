@@ -23,7 +23,7 @@ function fenster({ gemerkt = null, mode = "mail3PaneTab", key = KEY, alter = 200
     document: { documentElement: { setAttribute: (n, v) => attrs.set(n, v), removeAttribute: n => attrs.delete(n) } },
   };
   Object.assign(T, {
-    mode: t => t.mode, key: t => t.key, read: t => structuredClone(t.jetzt), present: () => true,
+    mode: t => t.mode, ready: t => t.bereit ?? true, key: t => t.key, read: t => structuredClone(t.jetzt), present: () => true,
     apply: (t, p) => { t.jetzt = { vars: p.vars, fit: p.fit, away: p.away, lupe: p.lupe, noLead: p.noLead }; },
     places: t => ({ "write-message": parseFloat(t.jetzt.vars["--mc-toolbar-offset"]) + 163 }),
     remember: t => { t.gemerkt = (t.gemerkt || 0) + 1; },
@@ -106,6 +106,20 @@ test("Gemerkte Stelle gilt nur bei gleicher Breite, Seitenleiste und Today-Pane 
   h.messung.soll = 800; h.update(); h.vor(700);
   assert.equal(h.warten(), undefined);
   assert.equal(h.top.jetzt.vars["--mc-toolbar-offset"], "800px");
+});
+
+test("Mailansicht lädt noch: eine lange ruhige Messung zählt erst ab dem fertigen Laden, dann an der neuen Stelle", () => {
+  // (langsamer Rechner: vor dem Laden reicht die Mailliste bis zum Rand, erst danach haben die Spalten ihre Breiten)
+  const f = fenster();
+  f.top.bereit = false;
+  f.T.begin(f.top);
+  f.vor(100); f.update(); f.vor(400);
+  assert.equal(f.warten(), "", "lädt noch: unsichtbar trotz ruhiger Messung");
+  f.top.bereit = true; f.messung.soll = 643; f.update(); f.vor(100);
+  assert.equal(f.warten(), "", "nach dem Laden erst wieder ruhig werden");
+  f.vor(100);
+  assert.equal(f.warten(), "in", "blendet ein");
+  assert.ok(f.top.verlauf.filter(v => v[1] !== "").every(v => v[2] == "643px"), "nie an der Stelle vor dem Laden sichtbar");
 });
 
 test("Rückfall: ohne Messung spätestens nach 4 s sichtbar, bei einem Fehler in der Messung sofort", () => {

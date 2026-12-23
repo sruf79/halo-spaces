@@ -37807,6 +37807,119 @@ Neu
           "linken Rand, kein Titelstreifen, freie Fläche zieht das Fenster, Mailkopf rückt nach oben); schmal weichen ganze Gruppen "
           "ins Menü „»“, keine Kapsel abgeschnitten", message_window_light_line, results)
 
+    def message_window_drag():
+        # Mail im eigenen Fenster (Mac): die freie Fläche der Knopfzeile zieht das Fenster, auch nach dem Laden einer anderen
+        # Mail; Knöpfe ziehen nicht, Text im Mailkopf lässt sich markieren, Doppelklick dort lässt das Fenster stehen. Mit
+        # echter Maus des Systems (CGEventPost), denn Ereignisse aus Marionette oder sendNativeMouseEvent erreichen die
+        # Ziehfläche des Systems nicht. Liegt ein anderes Fenster darüber, kommt der Griff nicht an: an anderer Lage
+        # wiederholen; kommt er nie an (gesperrter Bildschirm, kein Recht), bleibt das Ziehen ungeprüft
+        if sys.platform != "darwin":
+            return True, f"{sys.platform}: nur unter macOS"
+        import ctypes
+        cg = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+        cg.CGPreflightPostEventAccess.restype = ctypes.c_bool
+        if not cg.CGPreflightPostEventAccess():
+            return True, "übersprungen: ohne Recht für Mausereignisse (Bedienungshilfen), Ziehen ungeprüft"
+        class Punkt(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+        cg.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+        cg.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, Punkt, ctypes.c_uint32]
+        cg.CGEventSetIntegerValueField.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int64]
+        cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        cg.CFRelease.argtypes = [ctypes.c_void_p]
+        def ereignis(art, x, y, pause, klick=1):
+            e = cg.CGEventCreateMouseEvent(None, art, Punkt(x, y), 0)
+            cg.CGEventSetIntegerValueField(e, 1, klick)  # Klickzähler
+            cg.CGEventPost(0, e)
+            cg.CFRelease(e)
+            time.sleep(pause)  # feste Pause: Schritte der Bewegung wie von Hand (kein Zustand zum Abfragen)
+        def ziehen(punkt):
+            x, y = punkt
+            ereignis(5, x, y, 0.15)   # bewegen
+            ereignis(1, x, y, 0.15)   # drücken
+            for i in range(1, 17):
+                ereignis(6, x + 5 * i, y + 3 * i, 0.04)
+            ereignis(6, x + 80, y + 48, 0.3)  # kurz halten, das Fenster folgt dem Zeiger
+            ereignis(2, x + 80, y + 48, 0.1)  # loslassen
+        def doppelklick(punkt):
+            ereignis(5, *punkt, 0.15)
+            for klick in (1, 2):
+                ereignis(1, *punkt, 0.02, klick)
+                ereignis(2, *punkt, 0.08, klick)
+        def lies(art, ort=(100, 100)):
+            return m.js((MESSAGE_JS if art == "auf" else """const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const root = MailServices.accounts.localFoldersServer.rootFolder;""") + r"""
+              const [ART, X, Y] = %s;
+              const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+              if (ART == "auf") {
+                MailUtils.openMessageInNewWindow(a3.gDBView.hdrForFirstSelectedMessage);
+                w.__mcZieh = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+                w.__mcZieh.resizeTo(900, 700);
+              }
+              const mw = w.__mcZieh;
+              const innen = () => mw.document.getElementById("messageBrowser")?.contentDocument;
+              if (ART == "andere") {
+                if (!root.containsChildNamed("Lesen2")) { root.createSubfolder("Lesen2", null); await bis(() => root.containsChildNamed("Lesen2"), "Ordner Lesen2", 4000); }
+                const g = root.getChildNamed("Lesen2");
+                g.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From - Sat Oct 17 11:00:00 2026\r\nFrom: Ben Muster <ben@example.invalid>\r\nSubject: Zweite Mail\r\nDate: Sat, 17 Oct 2026 11:00:00 +0200\r\nMessage-ID: <halo-zieh2@example.invalid>\r\n\r\nZwei\r\n");
+                await bis(() => g.getTotalMessages(false) > 0, "zweite Mail gespeichert", 4000);
+                mw.displayMessage([...g.messages][0]);
+                await until(() => innen()?.getElementById("expandedsubjectBox")?.textContent.includes("Zweite"), 8000);
+              }
+              Cc["@mozilla.org/widget/macdocksupport;1"].getService(Ci.nsIMacDockSupport).activateApplication(true);
+              mw.moveTo(X, Y); mw.focus();
+              await until(() => mw.screenX == X && mw.screenY == Y && Services.focus.activeWindow == mw, 3000);
+              const md = await until(() => innen()?.documentElement.hasAttribute("mc-msgwin") ? innen() : null, 8000);
+              await ruhig(400);
+              const iw = md.defaultView, sx = x => iw.mozInnerScreenX + x, sy = y => iw.mozInnerScreenY + y;
+              md.defaultView.getSelection().removeAllRanges();
+              // angekommene Griffe mitschreiben
+              iw.__mcGriff = 0;
+              if (!md.__mcGriffHoert) { md.__mcGriffHoert = true; md.addEventListener("mousedown", () => iw.__mcGriff++, true); }
+              const btn = md.getElementById("starMessageButton").getBoundingClientRect();
+              const name = md.getElementById("expandedsubjectBox").getBoundingClientRect();
+              // freie Fläche: unter den Kapseln (ganz oben greift der Rand zum Größenändern)
+              return { pos: [mw.screenX, mw.screenY], size: [mw.outerWidth, mw.outerHeight],
+                frei: [sx(iw.innerWidth / 2), sy(49)], knopf: [sx(btn.left + btn.width / 2), sy(btn.top + btn.height / 2)],
+                text: [sx(name.left + 4), sy(name.top + name.height / 2)] };""" % json.dumps([art, *ort]))
+        def griff(ziel, tun, art="lage"):
+            for ort in ((100, 100), (100, 100), (420, 180), (60, 300), (300, 60), (100, 100)):
+                a = lies(art, ort)
+                art = "lage"
+                tun(a[ziel])
+                p = m.js("""const mw = w.__mcZieh, iw = mw.document.getElementById("messageBrowser").contentWindow; await ruhig(700);
+                  return { griff: iw.__mcGriff, pos: [mw.screenX, mw.screenY], size: [mw.outerWidth, mw.outerHeight],
+                    auswahl: String(iw.getSelection()) };""")
+                if p["griff"]:
+                    return a, p
+            return None, None
+        out, bad = {}, []
+        try:
+            lies("auf")
+            for name, ziel, tun, art in (("frei", "frei", ziehen, "lage"), ("andere", "frei", ziehen, "andere"),
+                                         ("knopf", "knopf", ziehen, "lage"), ("text", "text", ziehen, "lage"),
+                                         ("doppel-text", "text", doppelklick, "lage"), ("doppel-frei", "frei", doppelklick, "lage")):
+                a, p = griff(ziel, tun, art)
+                if not a:
+                    out[name] = "ungeprüft: Griff kam nicht an"
+                    continue
+                dx, dy = p["pos"][0] - a["pos"][0], p["pos"][1] - a["pos"][1]
+                out[name] = [dx, dy]
+                if name in ("frei", "andere"):
+                    if not (abs(dx - 80) <= 8 and abs(dy - 48) <= 8):
+                        bad.append(f"{name}: freie Fläche zieht das Fenster nicht um 80/48, sondern {dx}/{dy}")
+                elif name == "doppel-frei":
+                    out[name] = [a["size"], p["size"]]  # nur festgehalten: was er tut, stellt man im System ein
+                elif dx or dy or p["size"] != a["size"]:
+                    bad.append(f"{name}: Fenster bewegt oder verändert ({dx}/{dy}, {a['size']} → {p['size']})")
+                if name.endswith("text") and not p["auswahl"]:
+                    bad.append(f"{name}: im Mailkopf nichts markiert")
+        finally:
+            m.js("w.__mcZieh?.close(); delete w.__mcZieh; w.focus(); return true;")
+        return not bad, ("; ".join(bad) + " – " if bad else "") + f"{out}"
+    check("Nachrichtenfenster: Ziehen an der freien Fläche der Knopfzeile verschiebt das Fenster (Mac, echte Maus, auch nach dem Laden "
+          "einer anderen Mail); Knöpfe ziehen nicht, Text im Mailkopf lässt sich markieren", message_window_drag, results)
+
     def message_window_strength():
         # Knöpfe im Mailkopf einer Mail im eigenen Fenster: im aktiven Fenster bereit und so kräftig wie die Mail-Leiste
         # des Hauptfensters (Symbol in Textfarbe, volle Deckkraft); nur im inaktiven Fenster blasser (wie macOS) –

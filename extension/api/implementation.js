@@ -10521,6 +10521,10 @@ class CardEnhancer {
                 // Mailansicht des Fensters, nicht die Karten einer Konversation darin
                 if (win.frameElement?.id == "messageBrowser") {
                   doc.documentElement.setAttribute("mc-msgwin", "true");
+                  // Ziehflächen im eingebetteten Dokument (userChrome.css, Knopfzeile) wirken nur mit dieser Freigabe
+                  if (Services.appinfo.OS == "Darwin") {
+                    win.docShell.windowDraggingAllowed = true;
+                  }
                 }
                 this.alwaysReplyAll(win);
                 this.hookWindowConversation(win);
@@ -10553,6 +10557,15 @@ class CardEnhancer {
     Services.obs.addObserver(docObserver, "document-element-inserted");
     this.restorers.push(() => Services.obs.removeObserver(docObserver, "document-element-inserted"));
     this.restorers.push(restoreFieldColons);
+    this.restorers.push(() => {
+      // Ziehfläche der eigenen Nachrichtenfenster wieder zurücknehmen
+      for (const w of Services.wm.getEnumerator("mail:messageWindow")) {
+        const shell = w.document.getElementById("messageBrowser")?.docShell;
+        if (shell && Services.appinfo.OS == "Darwin") {
+          shell.windowDraggingAllowed = false;
+        }
+      }
+    });
     this.restorers.push(restoreAddonMenuOrder);
     const onPhotos = () => this.avatars.byEmail.clear(); // neue Fotos beim nächsten Anzeigen nutzen
     MacPhotos.listeners.add(onPhotos);

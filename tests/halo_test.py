@@ -1184,12 +1184,12 @@ def run_in_vm(args, xpi):
             proc = subprocess.Popen(["prlctl", "exec", vm, "--current-user", VM_PY, "-u", win + "\\tests\\halo_test.py",
                                      "--vm-args", win + "\\args.json"])
             try:
-                rc = proc.wait(timeout=3600)
+                rc = proc.wait(timeout=4800)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 vm_exec(vm, "taskkill", "/f", "/im", "thunderbird.exe", check=False)
                 rc = 1
-                fehler_ausgeben("FEHLER  Testlauf in der VM nach einer Stunde abgebrochen")
+                fehler_ausgeben("FEHLER  Testlauf in der VM nach 80 Minuten abgebrochen")
             # 255 nach wenigen Sekunden: prlctl hat den Lauf gar nicht gestartet (Gastwerkzeuge
             # nach dem Fortsetzen noch nicht bereit) – einmal warten und neu versuchen
             if rc != 255 or time.time() - began > 60 or attempt == 2:

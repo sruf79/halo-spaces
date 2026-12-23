@@ -1279,7 +1279,10 @@ class EnhancerKalender {
       const mid = r.left + r.width / 2;
       const rim = rimOf();
       const pw = PANEL_W + 2 * rim;
-      const left = Math.round(right - lo >= pw ? Math.max(lo, Math.min(mid - pw / 2, right - pw)) : lo);
+      // (die 8 px Abstand zum Rand gelten für die Karte, nicht für den
+      // durchsichtigen Rand um sie: sonst rückte die Karte am Bildschirmrand
+      // um --mc-rim ein und die Spitze stieß an ihre Grenze neben der Ecke)
+      const left = Math.round(right - lo >= PANEL_W ? Math.max(lo - rim, Math.min(mid - pw / 2, right + rim - pw)) : lo - rim);
       // (Gecko rundet den Versatz zum Knopf auf ganze Pixel: die Spitze vom
       // tatsächlichen linken Rand aus rechnen, nicht vom gewünschten)
       const off = Math.round(left - r.left);

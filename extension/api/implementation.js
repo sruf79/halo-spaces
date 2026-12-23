@@ -6330,7 +6330,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!item || num.hasAttribute("data-readonly") || num.querySelector("input")) {
       return;
     }
-    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0), { type: "number" });
+    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0), { type: "number", track: false });
     const input = num.querySelector("input");
     if (input) {
       input.min = "0";
@@ -6434,6 +6434,42 @@ function hookTaskInfo(win, restorers, solo = null) {
     openOccurrencePrompt(win, rv);
     return occurrenceScope(rv.value);
   };
+  // Frischer Stand einer Aufgabe aus ihrem Kalender (Vorkommen einer Serie: das
+  // Vorkommen der frischen Serie); null, wenn sie inzwischen gelöscht ist
+  const freshTask = async task => {
+    try {
+      const fresh = await task.calendar?.getItem(task.id);
+      if (!fresh) {
+        return null;
+      }
+      return task.recurrenceId ? fresh.recurrenceInfo?.getOccurrenceFor(task.recurrenceId) || null : fresh;
+    } catch (e) {
+      log("task info fresh error", e);
+      return null;
+    }
+  };
+  // Offene Eingabe (Titel, Ort, URL, Notiz): { hashId, alive(), flush() }. Solange sie
+  // offen ist, zeichnet ein Abgleich derselben Aufgabe nichts neu (pending), sonst wäre
+  // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe
+  let editing = null;
+  let pending = false;
+  const editOpen = () => {
+    if (editing && !editing.alive()) {
+      editing = null;
+    }
+    return editing;
+  };
+  // nach dem Ende einer Eingabe: aufgeschobenen Stand zeigen (hat das eigene Speichern
+  // schon neu gezeichnet, ist pending wieder aus)
+  const settle = async job => {
+    try {
+      await job;
+    } catch {} // gewollt: Fehler beim Speichern meldet save selbst
+    if (pending && !editOpen()) {
+      pending = false;
+      reshow();
+    }
+  };
   // abgebrochen: Feld bzw. Titel und Notiz wieder mit dem gespeicherten Stand
   const reshow = () => {
     try {
@@ -6468,7 +6504,15 @@ function hookTaskInfo(win, restorers, solo = null) {
   const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
     // (dann ihr aktueller Stand aus der Liste, falls sie seit dem Öffnen gespeichert wurde)
     const sel = tree.currentTask;
-    const cur = target && sel?.hashId != target.hashId ? tree.mTaskArray?.find(x => x.hashId == target.hashId) || target : sel;
+    let cur = target && sel?.hashId != target.hashId ? tree.mTaskArray?.find(x => x.hashId == target.hashId) || null : sel;
+    if (target && !cur) {
+      // (nicht mehr in der Liste – z. B. anderswo erledigt und ausgeblendet: frischer Stand aus dem
+      // Kalender, sonst schriebe der gemerkte alte Stand die fremde Änderung zurück; gelöscht: nichts)
+      cur = await freshTask(target);
+      if (!cur) {
+        return;
+      }
+    }
     let scope = series ? "series" : "occurrence";
     if (!series && !occurrence && cur && cur.parentItem && cur.parentItem != cur && writable(cur)) {
       scope = askOccurrence(cur, "edit");
@@ -6523,7 +6567,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     menu.openPopup(anchor, "after_end", 0, 2, false, false);
   };
   // Textfeld an Stelle eines Werts (Enter oder Verlassen speichert, Esc bricht ab)
-  const editText = (host, value, apply, { type = "text", remove = null } = {}) => {
+  const editText = (host, value, apply, { type = "text", remove = null, track = true } = {}) => {
     const input = el("input", "mc-ti-input");
     input.type = type;
     input.value = value || "";
@@ -6534,12 +6578,22 @@ function hookTaskInfo(win, restorers, solo = null) {
         return;
       }
       done = true;
+      // (vor dem Speichern lösen, sonst bliebe die eigene Änderung aufgeschoben)
+      if (editing?.input == input) {
+        editing = null;
+      }
+      let job = null;
       if (keep && input.value != (value || "")) {
-        apply(input.value);
+        job = apply(input.value);
       } else {
         host.replaceChildren(...old);
       }
+      settle(job);
     };
+    // (Prozentzahl nicht: sie speichert in die gewählte Aufgabe, ein Wechsel darf sie nicht mitnehmen)
+    if (track) {
+      editing = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
+    }
     input.addEventListener("keydown", event => {
       if (event.key == "Enter") {
         event.preventDefault();
@@ -6932,34 +6986,44 @@ function hookTaskInfo(win, restorers, solo = null) {
     let finished = false;
     // Text schon beim Verlassen festhalten: ein Klick auf eine andere Aufgabe
     // lädt deren Notiz in dasselbe Dokument, bevor hier gespeichert wird
-    const onBlur = () => {
-      const snap = ndoc.body ? { inner: ndoc.body.innerHTML, text: ndoc.body.innerText.replace(/\n+$/, ""),
-        formatted: !!ndoc.body.querySelector(FORMATTED) } : null;
-      win.setTimeout(() => {
-        if (finished || noteBusy || frame.contentDocument != ndoc || !snap) {
-          return;
+    const snapNow = () => ndoc.body ? { inner: ndoc.body.innerHTML, text: ndoc.body.innerText.replace(/\n+$/, ""),
+      formatted: !!ndoc.body.querySelector(FORMATTED) } : null;
+    const end = snap => {
+      if (finished || frame.contentDocument != ndoc || !snap) {
+        return;
+      }
+      finished = true;
+      // (vor dem Speichern lösen, sonst bliebe die eigene Änderung aufgeschoben)
+      if (editing?.ndoc == ndoc) {
+        editing = null;
+      }
+      frame.contentWindow.removeEventListener("blur", onBlur);
+      ndoc.removeEventListener("selectionchange", noteState);
+      ndoc.designMode = "off";
+      noteBar.hidden = true;
+      doc.documentElement.removeAttribute("mc-task-note-edit");
+      if (snap.inner == before) {
+        place();
+        settle(null);
+        return;
+      }
+      const { text } = snap;
+      const html = snap.formatted ? snap.inner : null;
+      settle(save(it => {
+        if (html && text.trim()) {
+          it.descriptionHTML = html;
+        } else {
+          it.descriptionText = text;
         }
-        finished = true;
-        frame.contentWindow.removeEventListener("blur", onBlur);
-        ndoc.removeEventListener("selectionchange", noteState);
-        ndoc.designMode = "off";
-        noteBar.hidden = true;
-        doc.documentElement.removeAttribute("mc-task-note-edit");
-        if (snap.inner == before) {
-          place();
-          return;
-        }
-        const { text } = snap;
-        const html = snap.formatted ? snap.inner : null;
-        save(it => {
-          if (html && text.trim()) {
-            it.descriptionHTML = html;
-          } else {
-            it.descriptionText = text;
-          }
-        }, null, { target: item }).catch(() => {});
-      }, 0);
+      }, null, { target: item }));
     };
+    const onBlur = () => {
+      const snap = snapNow();
+      win.setTimeout(() => !noteBusy && end(snap), 0);
+    };
+    // offen, solange der Text bearbeitbar ist; ein Wechsel der Aufgabe speichert sofort
+    editing = { ndoc, hashId: item.hashId, alive: () => !finished && frame.contentDocument == ndoc && ndoc.designMode == "on",
+      flush: () => end(snapNow()) };
     frame.contentWindow.addEventListener("blur", onBlur);
   };
   const noteDoc = () => frame.contentDocument;
@@ -7170,6 +7234,23 @@ function hookTaskInfo(win, restorers, solo = null) {
   };
   if (!solo) {
     view.onSelect = function (...args) {
+      // Thunderbird wählt nach jeder geänderten Aufgabe neu aus (auch Abgleich, andere
+      // Geräte): bei offener Eingabe in derselben Aufgabe nichts neu zeichnen, später
+      // nachholen; bei einer anderen Aufgabe zuerst die Eingabe für die alte speichern
+      const open = editOpen();
+      if (open && open.hashId && tree.currentTask?.hashId == open.hashId) {
+        pending = true;
+        return undefined;
+      }
+      if (open) {
+        try {
+          open.flush();
+        } catch (e) {
+          log("task info flush error", e);
+        }
+        editing = null;
+      }
+      pending = false;
       const result = orig.apply(this, args);
       refresh();
       return result;
@@ -7179,10 +7260,32 @@ function hookTaskInfo(win, restorers, solo = null) {
   frame.addEventListener("load", hookNote, true);
   hookNote();
   render();
+  // eigenes Fenster: Abgleich bei offener Eingabe aufschieben (true), nachgeholt über reshow
+  if (solo) {
+    solo.defer = () => {
+      if (editOpen()) {
+        pending = true;
+        return true;
+      }
+      return false;
+    };
+    // Tippen und gleich schließen (⌘W, roter Knopf): offene Eingabe noch speichern – der
+    // Zeitgeber nach dem Verlassen des Felds liefe im geschlossenen Fenster nicht mehr
+    win.addEventListener("unload", () => {
+      try {
+        editOpen()?.flush();
+      } catch (e) {
+        log("task window flush error", e);
+      }
+    }, { once: true });
+  }
   restorers.push(() => {
     if (!solo) {
       view.onSelect = orig;
     }
+    // (Update ohne Neustart mitten im Tippen: kein hängender Zustand)
+    editing = null;
+    pending = false;
     titleCell?.removeEventListener("click", onTitle);
     if (win.__mcEditTaskTitle === onTitle) {
       delete win.__mcEditTaskTitle;
@@ -7524,7 +7627,10 @@ async function openTaskWindow(main, item) {
           }
           const occ = info ? info.getOccurrenceFor(cur.recurrenceId) : null;
           solo.tree.currentTask = occ || newItem;
-          show();
+          // (offene Eingabe: Getipptes bleibt, der neue Stand kommt nach ihrem Ende)
+          if (!solo.defer?.()) {
+            show();
+          }
         }
       },
       onDeleteItem(gone) {

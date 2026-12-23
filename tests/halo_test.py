@@ -19958,8 +19958,15 @@ def run_checks(m, version, profile, results):
     check("Mailliste behält ihre Breite", list_width, results)
 
     def toolbar_edges():
+        # Linie und Knöpfe richten sich nach der Mailliste. Hat eine Prüfung davor (Import nach Lokale Ordner) die
+        # Kontoübersicht geöffnet, gibt es keine Liste (Breite 0) und die Kanten bleiben gewollt stehen: Ordner öffnen
         res = m.js("""
-          const out = [];
+          const out = [], a30 = await toMail(), liste = () => a30.document.getElementById("threadPane").getBoundingClientRect().width;
+          if (a30.document.body.classList.contains("account-central")) {
+            const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+            a30.displayFolder(MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash).URI);
+            await bis(() => liste() > 0, "Mailliste sichtbar", 4000); await ruhig(500);
+          }
           for (const width of [1280, 1500, 2400]) { await groesse(width, 900, 1300);
             const a3 = await toMail(); const off = a3.browsingContext.embedderElement.getBoundingClientRect();
             const row = d.getElementById("unifiedToolbarContainer"); const rl = row.getBoundingClientRect().left;

@@ -32098,6 +32098,125 @@ Neu
         return ok, f"{res}"
     check("Aufgaben: Feld in der Detailspalte (Titel, Fälligkeit, Notiz) ändern und ohne Enter eine andere Aufgabe anklicken speichert in die bearbeitete Aufgabe, die angeklickte bleibt unverändert", task_edit_then_other, results)
 
+    def task_edit_sync():
+        # Aufgaben: Thunderbird wählt nach jeder geänderten Aufgabe neu aus (Abgleich, anderes Gerät) und zeichnete die
+        # Detailspalte neu – Getipptes in Notiz oder Titel war ohne Meldung weg. Jetzt bleibt es, der fremde Stand kommt
+        # nach dem Ende der Eingabe; ohne Eingabe erscheint er sofort; Wechsel der Aufgabe speichert in die alte
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+          w.taskViewUpdate?.("all"); await ruhig(600);
+          const c = testCalendar(), tree = d.getElementById("calendar-task-tree");
+          const frame = d.getElementById("calendar-task-details-description");
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const mk = async (title, note) => { const t = new CalTodo(); t.title = title; t.calendar = c; t.descriptionText = note; return (await c.addItem(t)).id; };
+          const ida = await mk("Halo Tipp A", "Notiz A"), idb = await mk("Halo Tipp B", "Notiz B");
+          const spaeter = async (fn, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          // (wie ein Abgleich: geänderte Aufgabe direkt im Kalender, ohne die Detailspalte)
+          const change = async (id, fn) => { const o = await c.getItem(id); const n = o.clone(); fn(n); await c.modifyItem(n, o); };
+          const idx = id => (tree.mTaskArray || []).findIndex(x => x.id == id);
+          const text = () => frame.contentDocument?.body?.textContent.trim();
+          const tippe = async t => {
+            const nd = frame.contentDocument, nwin = frame.contentWindow;
+            nd.body.dispatchEvent(new nwin.MouseEvent("click", { bubbles: true }));
+            await bis(() => nd.designMode == "on", "Notiz bearbeitbar", 3000);
+            nwin.focus(); nd.execCommand("selectAll", false, null); nd.execCommand("insertText", false, t);
+          };
+          const out = {};
+          try {
+            await bis(() => idx(ida) >= 0 && idx(idb) >= 0, "A und B in der Liste", 6000);
+            tree.view.selection.select(idx(ida));
+            await bis(() => tree.currentTask?.id == ida && text() == "Notiz A", "A gewählt", 6000);
+            await ruhig(400);
+            w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
+            // Notiz: (a) eine andere, (b) dieselbe Aufgabe ändert sich während des Tippens
+            await tippe("Getippt");
+            await change(idb, n => (n.title = "Halo Tipp B fremd")); await ruhig(600);
+            out.other = [frame.contentDocument.designMode, text()];
+            await change(ida, n => (n.title = "Halo Tipp A fremd")); await ruhig(600);
+            out.same = [frame.contentDocument.designMode, text()];
+            frame.contentWindow.dispatchEvent(new frame.contentWindow.FocusEvent("blur"));
+            out.noteSaved = !!(await spaeter(async () => { const a = await c.getItem(ida); return a.descriptionText == "Getippt" && a.title == "Halo Tipp A fremd"; }));
+            out.titleShown = !!(await until(() => d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Tipp A fremd"), 3000));
+            // Titel: fremde Notiz kommt während des Tippens
+            d.getElementById("calendar-task-details-title").click();
+            const inp = await bis(() => d.querySelector("#calendar-task-details-title input.mc-ti-input"), "Titelfeld", 3000);
+            inp.value = "Halo Tipp A Titel";
+            await change(ida, n => (n.descriptionText = "Notiz fremd")); await ruhig(600);
+            out.title = [inp.isConnected, inp.value];
+            inp.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            out.titleSaved = !!(await spaeter(async () => { const a = await c.getItem(ida); return a.title == "Halo Tipp A Titel" && a.descriptionText == "Notiz fremd"; }));
+            out.noteShown = !!(await until(() => text() == "Notiz fremd" && !d.querySelector("#calendar-task-details-title input"), 3000));
+            // Gegenprobe: ohne Eingabe erscheint die fremde Notiz sofort
+            await change(ida, n => (n.descriptionText = "Notiz frisch"));
+            out.fresh = !!(await until(() => text() == "Notiz frisch", 3000));
+            // Wechsel auf B mitten im Tippen: B zeigt seine Notiz, der Text landet in A samt fremder Änderung
+            await tippe("Wechsel");
+            await change(ida, n => (n.priority = 1)); await ruhig(400);
+            tree.view.selection.select(idx(idb));
+            out.switchShown = !!(await until(() => tree.currentTask?.id == idb && text() == "Notiz B" && frame.contentDocument.designMode != "on", 3000));
+            out.switchSaved = !!(await spaeter(async () => { const a = await c.getItem(ida); return a.descriptionText == "Wechsel" && a.priority == 1; }));
+            out.b = (await c.getItem(idb))?.descriptionText;
+          } finally {
+            try { frame.contentWindow.dispatchEvent(new frame.contentWindow.FocusEvent("blur")); } catch {}
+            await ruhig(300);
+            for (const id of [ida, idb]) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        ok = (res.get("other") == ["on", "Getippt"] and res.get("same") == ["on", "Getippt"]
+              and res.get("noteSaved") and res.get("titleShown")
+              and res.get("title") == [True, "Halo Tipp A Titel"] and res.get("titleSaved") and res.get("noteShown")
+              and res.get("fresh") and res.get("switchShown") and res.get("switchSaved") and res.get("b") == "Notiz B")
+        return ok, f"{res}"
+    check("Aufgaben: Abgleich während des Tippens in der Detailspalte (Notiz, Titel) lässt das Getippte stehen und zeigt den fremden Stand danach; ohne Eingabe sofort; Wechsel der Aufgabe speichert in die alte", task_edit_sync, results)
+
+    def task_window_edit_sync():
+        # Eigenes Aufgabenfenster: eine fremde Änderung während des Tippens im Titel lässt das Getippte stehen (vorher
+        # zeichnete das Fenster neu, das Feld war weg); Tippen und sofort schließen speichert die Eingabe noch
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const t = new CalTodo(); t.title = "Halo Fenster Tipp"; t.calendar = c; t.descriptionText = "Notiz F";
+          const id = (await c.addItem(t)).id;
+          const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+          const change = async fn => { const o = await c.getItem(id); const n = o.clone(); fn(n); await c.modifyItem(n, o); };
+          const spaeter = async (fn, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          const out = {};
+          const open = async () => {
+            w.modifyEventWithDialog(await c.getItem(id), true);
+            const nw = await bis(() => wins()[0], "Aufgabenfenster", 6000);
+            await bis(() => nw.document.querySelector("#mcTaskInfo .mc-ti-row") && nw.document.getElementById("calendar-task-details-title")?.textContent, "Ansicht gefüllt", 6000);
+            await ruhig(400);
+            return nw;
+          };
+          try {
+            let nw = await open(), nd = nw.document;
+            nd.getElementById("calendar-task-details-title").click();
+            let inp = await bis(() => nd.querySelector("#calendar-task-details-title input.mc-ti-input"), "Titelfeld", 3000);
+            inp.value = "Halo Fenster getippt";
+            await change(n => (n.descriptionText = "Notiz fremd")); await ruhig(600);
+            out.keeps = [inp.isConnected, inp.value];
+            inp.dispatchEvent(new nw.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            out.saved = !!(await spaeter(async () => { const a = await c.getItem(id); return a.title == "Halo Fenster getippt" && a.descriptionText == "Notiz fremd"; }));
+            out.shown = !!(await until(() => nd.getElementById("calendar-task-details-description")?.contentDocument?.body?.textContent.includes("Notiz fremd"), 3000));
+            // tippen und sofort schließen (wie ⌘W)
+            nd.getElementById("calendar-task-details-title").click();
+            inp = await bis(() => nd.querySelector("#calendar-task-details-title input.mc-ti-input"), "Titelfeld 2", 3000);
+            inp.value = "Halo Fenster zu";
+            nw.close();
+            await bis(() => !wins().length, "Fenster zu", 3000);
+            out.closeSaved = !!(await spaeter(async () => (await c.getItem(id))?.title == "Halo Fenster zu", 3000));
+          } finally {
+            for (const x of wins()) x.close();
+            try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {}
+          }
+          return out;""")
+        ok = res.get("keeps") == [True, "Halo Fenster getippt"] and res.get("saved") and res.get("shown") and res.get("closeSaved")
+        return ok, f"{res}"
+    check("Aufgaben: eigenes Aufgabenfenster – Abgleich während des Tippens im Titel lässt das Getippte stehen; Tippen und sofort schließen speichert die Eingabe", task_window_edit_sync, results)
+
     def task_bar_cancel():
         # Rechtsklick auf den Fortschrittsstrich, „Cancelled“: auch eine erledigte Aufgabe wird abgesagt (vorher blieb sie
         # über Erledigt-Datum und 100 % erledigt, nur der Status wechselte unsichtbar)

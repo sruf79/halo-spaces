@@ -15435,6 +15435,108 @@ def calendar_checks(m, results):
         return res.get("hour") == 10, f"{res}"
     check("Kalender: Termin in der Woche per Ziehen verschieben (9 → 10 Uhr)", event_drag, results)
 
+    def touch_mail_drag():
+        # Mailkarte mit dem Finger in einen Ordner (Touchscreen): Zeiger-Ereignisse mit pointerType touch wie in der
+        # Mehrwochen-Ansicht. swipe: Wischen über die Karte zum Ordner (bewegt vor der Haltezeit) verschiebt nichts,
+        # markiert keinen Ordner und ändert die Auswahl nicht, auch wenn der Finger danach lange auf dem Ordner liegt;
+        # tap: kurzes Halten ohne Weg verschiebt nichts; mouse: dasselbe Halten und Ziehen mit pointerType mouse
+        # verschiebt nichts (die Maus zieht weiter über Thunderbirds Ziehen und Ablegen); drag: Halten (0,7 s, über der
+        # Haltezeit von 0,5 s), dann Ziehen auf den Zielordner markiert ihn wie die Maus (drop-target), ein Kontextmenü
+        # bleibt währenddessen zu, Loslassen verschiebt genau die gehaltene Karte (sie war nicht gewählt) in den
+        # Zielordner, die beiden anderen bleiben in der Quelle
+        res = m.js(READING_JS + r"""
+          const mk = name => { if (!root.containsChildNamed(name)) root.createSubfolder(name, null); return bis(() => root.containsChildNamed(name), "Ordner " + name, 4000).then(() => root.getChildNamed(name)); };
+          const src = await mk("Finger Quelle"), dst = await mk("Finger Ziel");
+          const subjects = f => [...f.messages].map(h => h.mime2DecodedSubject).sort();
+          if (!src.getTotalMessages(false) && !dst.getTotalMessages(false)) {
+            const lf = src.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            for (const [id, s, n] of [["a", "Finger Eins", 3], ["b", "Finger Zwei", 2], ["c", "Finger Drei", 1]]) lf.addMessage(raw({ id: "halo-finger-" + id, subject: s, date: new Date(Date.now() - n * 86400000) }));
+            await bis(() => src.getTotalMessages(false) >= 3, "Testmails gespeichert", 5000);
+          }
+          a3.displayFolder(src.URI); await bis(() => a3.gFolder?.URI == src.URI && a3.gDBView?.rowCount >= 3, "Ordner Finger Quelle", 6000); await ruhig(600);
+          const ad = a3.document, v = () => a3.gDBView;
+          const idx = s => { for (let k = 0; k < v().rowCount; k++) if (v().getMsgHdrAt(k)?.mime2DecodedSubject == s) return k; return -1; };
+          a3.threadTree.selectedIndex = idx("Finger Eins"); await ruhig(400);
+          const rowOf = s => { const i = idx(s); a3.threadTree.scrollToIndex?.(i); return [...ad.querySelectorAll('#threadTree tbody tr[is^="thread-"]')].find(r => r.index == i); };
+          const folderRow = () => [...ad.querySelectorAll('#folderTree li[is="folder-tree-row"]')].find(r => r.uri == dst.URI);
+          await bis(() => folderRow() && rowOf("Finger Zwei"), "Karte und Zielordner sichtbar", 4000);
+          folderRow().scrollIntoView({ block: "center" }); await ruhig(300);
+          const mid = el => { const r = el.getBoundingClientRect(); return [Math.round(r.left + Math.min(r.width / 2, 120)), Math.round(r.top + r.height / 2)]; };
+          const sleep = ms => new Promise(r => a3.setTimeout(r, ms));
+          const zeiger = (type, [x, y], art = "touch") => (ad.elementFromPoint(x, y) || ad.documentElement).dispatchEvent(new a3.PointerEvent(type,
+            { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: art, isPrimary: true, clientX: x, clientY: y, buttons: type == "pointerup" ? 0 : 1 }));
+          // Weg in n Schritten zu je 16 ms (feste Pausen: Bewegungen mit echtem Zeitabstand)
+          const weg = async (a, b, n, art = "touch") => { for (let i = 1; i <= n; i++) { zeiger("pointermove", [Math.round(a[0] + (b[0] - a[0]) * i / n), Math.round(a[1] + (b[1] - a[1]) * i / n)], art); await sleep(16); } };
+          const lage = () => ({ src: subjects(src), dst: subjects(dst), sel: a3.threadTree.selectedIndex == idx("Finger Eins") && v().numSelected == 1,
+                                marked: !!ad.querySelector("#folderTree .drop-target") });
+          const out = {};
+          const HOLD = 700; // über der Haltezeit von 500 ms
+          { const a = mid(rowOf("Finger Zwei")), b = mid(folderRow());
+            zeiger("pointerdown", a); await sleep(16); await weg(a, b, 8); out.swipeMark = !!ad.querySelector("#folderTree .drop-target");
+            await sleep(HOLD); zeiger("pointerup", b); await ruhig(600); out.swipe = lage(); }
+          { const a = mid(rowOf("Finger Zwei")); zeiger("pointerdown", a); await sleep(200); zeiger("pointerup", a); await ruhig(600); out.tap = lage(); }
+          { const a = mid(rowOf("Finger Zwei")), b = mid(folderRow());
+            zeiger("pointerdown", a, "mouse"); await sleep(HOLD); await weg(a, b, 8, "mouse"); zeiger("pointerup", b, "mouse"); await ruhig(600); out.mouse = lage(); }
+          { const a = mid(rowOf("Finger Zwei")), b = mid(folderRow());
+            zeiger("pointerdown", a); await sleep(HOLD);
+            const menu = new a3.MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, clientX: a[0], clientY: a[1], button: 2 });
+            (ad.elementFromPoint(...a) || ad.documentElement).dispatchEvent(menu);
+            out.menuBlocked = menu.defaultPrevented; await ruhig(300);
+            out.menuOpen = ["open", "showing"].includes(ad.getElementById("mailContext")?.state);
+            await weg(a, b, 10); out.markedOnTarget = folderRow()?.classList.contains("drop-target");
+            zeiger("pointerup", b);
+            try { await bis(() => dst.getTotalMessages(false) >= 1 && src.getTotalMessages(false) <= 2, "verschoben", 5000); } catch {}
+            await ruhig(600); out.drag = lage(); }
+          ad.getElementById("mailContext")?.hidePopup?.();
+          return out;""")
+        sw, tp, ms, dr = (res.get(k) or {} for k in ("swipe", "tap", "mouse", "drag"))
+        alle = ["Finger Drei", "Finger Eins", "Finger Zwei"]
+        unberuehrt = lambda o: o.get("src") == alle and o.get("dst") == [] and o.get("sel") and not o.get("marked")
+        ok = (unberuehrt(sw) and res.get("swipeMark") is False and unberuehrt(tp) and unberuehrt(ms)
+              and res.get("menuBlocked") is True and res.get("menuOpen") is False and res.get("markedOnTarget") is True
+              and dr.get("src") == ["Finger Drei", "Finger Eins"] and dr.get("dst") == ["Finger Zwei"] and not dr.get("marked"))
+        return ok, f"{res}"
+    check("Mail: Karte mit dem Finger in einen Ordner ziehen (Touchscreen) – erst nach kurzem Halten, Wischen und Maus verschieben nichts, genau die gehaltene Mail landet im Zielordner", touch_mail_drag, results)
+
+    def touch_event_drag():
+        # Termin in der Woche mit dem Finger (Touchscreen): swipe: Wischen über den Termin (bewegt vor der Haltezeit)
+        # ändert ihn nicht; move: Halten (0,7 s) in der Mitte und eine Stunde nach unten ziehen verschiebt ihn von 9–10
+        # auf 10–11 Uhr; end: Halten an der Unterkante und eine Stunde nach unten verlängert bis 12 Uhr, Beginn bleibt;
+        # start: Halten an der Oberkante und eine Stunde nach oben zieht den Beginn auf 9 Uhr, Ende bleibt
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(); const e = new CalEvent(); e.title = "Halo Fingertermin"; e.calendar = c;
+          const s = cal.dtz.now(); s.hour = 9; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
+          let item = await c.addItem(e);
+          const out = {};
+          try {
+            await toWeek(); w.currentView().scrollToMinute(420); await ruhig(800);
+            const sleep = ms => new Promise(r => w.setTimeout(r, ms));
+            const hour = Math.round(w.currentView().pixelsPerMinute * 60);
+            const zeiger = (type, [x, y]) => (d.elementFromPoint(x, y) || d.documentElement).dispatchEvent(new w.PointerEvent(type,
+              { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, buttons: type == "pointerup" ? 0 : 1 }));
+            const box = () => till(() => [...d.querySelectorAll("#week-view calendar-event-box")].find(b => vis(b) && b.occurrence?.id == item.id), 4000);
+            const zeit = async () => { item = await c.getItem(item.id); const tz = cal.dtz.defaultTimezone, a = item.startDate.getInTimezone(tz), b = item.endDate.getInTimezone(tz);
+              return [a.hour * 60 + a.minute, b.hour * 60 + b.minute]; };
+            const bisAnders = async alt => { for (let i = 0; i < 30; i++) { const t = await zeit(); if (t.join() != alt.join()) break; await sleep(100); } await ruhig(500); return zeit(); };
+            // Weg in 6 Schritten zu je 16 ms (feste Pausen: Bewegungen mit echtem Zeitabstand), hold: vorher halten
+            const ziehen = async (where, dy, hold) => { const b = await box(); if (!b) return null; const r = b.getBoundingClientRect();
+              const x = Math.round(r.left + r.width / 2), y = Math.round(where == "start" ? r.top + 3 : where == "end" ? r.bottom - 3 : r.top + r.height / 2);
+              const alt = await zeit(); zeiger("pointerdown", [x, y]); await sleep(hold);
+              for (let k = 1; k <= 6; k++) { zeiger("pointermove", [x, y + Math.round(dy * k / 6)]); await sleep(16); }
+              await sleep(150); zeiger("pointerup", [x, y + dy]); return bisAnders(alt); };
+            out.start0 = await zeit();
+            out.swipe = await ziehen("middle", hour, 16);
+            out.move = await ziehen("middle", hour, 700);
+            out.end = await ziehen("end", hour, 700);
+            out.start = await ziehen("start", -hour, 700);
+            out.dragging = !!d.calendarEventColumnDragging;
+          } finally { try { await c.deleteItem(item); } catch {} }
+          return out;""")
+        ok = (res.get("start0") == [540, 600] and res.get("swipe") == [540, 600] and res.get("move") == [600, 660]
+              and res.get("end") == [600, 720] and res.get("start") == [540, 720] and res.get("dragging") is False)
+        return ok, f"{res}"
+    check("Kalender: Termin mit dem Finger verschieben und verlängern (Touchscreen) – erst nach kurzem Halten, Wischen ändert nichts, Mitte verschiebt, Kanten ändern Beginn und Ende", touch_event_drag, results)
+
     def agenda_soon():
         # Today-Pane: laufender Termin mit „now“ statt Uhrzeit, bald beginnender (in 40 Min.) mit rotem Hinweis darunter
         res = m.js(CAL_CHECK_JS + r"""

@@ -30435,8 +30435,8 @@ Neu
           const row = [...ad.querySelectorAll('addon-details section[name="details"] > .addon-detail-row')].find(e => R(e).height > 0);
           out.detail = tg && row ? { tgBottom: cs(tg).borderBottomWidth, gap: Math.round(R(row).top - R(tg).bottom), rowLine: cs(row).borderTopColor == fg("var(--mt-separator)"),
             tgTop: cs(tg).borderTopColor == fg("var(--mt-separator)") } : null;
-          // Reiter als Segment-Kapseln (rund, 28 px, gewählter mit Knopffläche, Text in Textfarbe statt Akzent)
-          out.tabs = [...tg.querySelectorAll("button.tab-button")].filter(b => R(b).width).map(b => [Math.round(R(b).height), cs(b).borderTopLeftRadius,
+          // Reiter als Segment-Kapseln (rund, 30 px, gewählter mit Knopffläche, Text in Textfarbe statt Akzent)
+          out.tabs = [...tg.querySelectorAll("button.tab-button")].filter(b => R(b).width).map(b => [Math.round(R(b).height * 10) / 10, cs(b).borderTopLeftRadius,
             cs(b).borderTopWidth, b.hasAttribute("selected"), cs(b).backgroundColor == bg(b.hasAttribute("selected") ? "var(--mt-control)" : "transparent"),
             cs(b).color == fg("var(--mt-text)"), cs(b).fontSize]);
           // Werkzeug in der Karte mit eigenem Symbol statt developer.svg
@@ -30470,7 +30470,7 @@ Neu
         dt = res.get("detail") or {}
         detail_ok = dt.get("tgBottom") == "0px" and dt.get("gap") is not None and abs(dt["gap"]) <= 1 and dt.get("rowLine") and dt.get("tgTop")
         tabs = res.get("tabs") or []
-        tabs_ok = len(tabs) >= 3 and sum(t[3] for t in tabs) == 1 and all(26 <= t[0] <= 30 and t[1] == "999px" and t[2] == "0px" and t[4] and t[5] and t[6] == "13px" for t in tabs)
+        tabs_ok = len(tabs) >= 3 and sum(t[3] for t in tabs) == 1 and all(abs(t[0] - 30) <= 0.5 and t[1] == "999px" and t[2] == "0px" and t[4] and t[5] and t[6] == "13px" for t in tabs)
         ic = res.get("icons") or ["", ""]
         icons_ok = len(ic) == 2 and "mailcards/icons/tools.svg" in ic[0] and "mailcards/icons/settings.svg" in ic[1]
         inline_ok = res.get("inline") == "rgba(0, 0, 0, 0)" and res.get("inlinePixel") == [255, 0, 255, 255]
@@ -30652,7 +30652,7 @@ Neu
             const ctl = probe("var(--mt-control)");
             out[k] = [...ad.querySelectorAll("moz-button")].map(h => [h, h.shadowRoot?.querySelector('[part~="button"]')]).filter(([h, b]) => b && R(b).width)
               .map(([h, b]) => [h.closest("addon-card") ? (h.matches(".more-options-button") ? "karte-symbol" : "karte-text") : "kopf",
-                                Math.round(R(b).height), cs(b).borderTopLeftRadius, cs(b).backgroundColor == ctl ? "fläche" : cs(b).backgroundColor]);
+                                Math.round(R(b).height * 10) / 10, cs(b).borderTopLeftRadius, cs(b).backgroundColor == ctl ? "fläche" : cs(b).backgroundColor]);
             // Zurück-Knopf nur mit einem Pfeil: Thunderbird malt ihn zusätzlich als Hintergrund des Knopfs (GitHub #55).
             // In der Ansicht des Add-ons und seinen Einstellungen: ohne das Bild im Knopf bleibt die Fläche leer
             // (Bildpunkte innerhalb der Kapsel, die deutlich von der Knopffläche abweichen), mit Bild genau ein Pfeil
@@ -30681,12 +30681,12 @@ Neu
           return out;''')
         back = res.pop("back", None) or {}
         # Kopfknöpfe 30 px wie das Suchfeld daneben (Felder und Knöpfe 30 px, E28)
-        want = {"kopf": [30, "999px", "fläche"], "karte-text": [28, "999px", "fläche"], "karte-symbol": [24, "50%", "rgba(0, 0, 0, 0)"]}
+        want = {"kopf": [30, "999px", "fläche"], "karte-text": [30, "999px", "fläche"], "karte-symbol": [24, "50%", "rgba(0, 0, 0, 0)"]}
         ok = all(res.get(k) for k in ("list", "theme", "detail", "pref")) and any(b[0] == "karte-text" for b in res["theme"]) \
-            and all(b[1:] == want[b[0]] for v in res.values() for b in v) and set(back) == {"detail", "pref"} \
+            and all(abs(b[1] - want[b[0]][0]) <= 0.5 and b[2:] == want[b[0]][1:] for v in res.values() for b in v) and set(back) == {"detail", "pref"} \
             and all(v["bg"] == "none" and v["mit"] > 0 and v["ohne"] == 0 for v in back.values())
         return ok, f"{res} zurück={back}"
-    check("Add-ons: Knöpfe in Liste, Themes, Detail und halo-Einstellungen – Textknöpfe („Enable“) als 28-px-, Kopfknöpfe als 30-px-Kapsel mit Fläche, „…“ in der Karte 24 px rund ohne Fläche, Zurück mit nur einem Pfeil (auch in den Einstellungen des Add-ons)",
+    check("Add-ons: Knöpfe in Liste, Themes, Detail und halo-Einstellungen – Textknöpfe („Enable“) und Kopfknöpfe als 30-px-Kapsel mit Fläche, „…“ in der Karte 24 px rund ohne Fläche, Zurück mit nur einem Pfeil (auch in den Einstellungen des Add-ons)",
           addons_buttons, results)
 
 
@@ -35890,6 +35890,33 @@ Neu
               and res.get("smtp") and min(res["smtp"]) >= 4)
         return ok, f"{res}"
     check("Kontoeinstellungen: Fußzeile einzeilig, Fläche --mt-window, Abstände Überschrift/Karten, Junk-Adressbücher, SMTP-Port, Archiv-Beispiel", account_pages, results)
+
+    def account_buttons():
+        # Kontoeinstellungen: „Add Account“ und die Textknöpfe der Kontoseite 30 px (mit eigenem
+        # IMAP-Konto, das danach wieder entfernt wird)
+        res = m.js(r"""
+          const acc = MailServices.accounts.createAccount();
+          try {
+            acc.incomingServer = MailServices.accounts.createIncomingServer("halo", "knopf.example.invalid", "imap");
+            acc.incomingServer.loginAtStartUp = false; acc.incomingServer.doBiff = false;
+            const id = MailServices.accounts.createIdentity(); id.email = "halo@knopf.example.invalid"; acc.addIdentity(id);
+            w.MsgAccountManager(null);
+            const R = e => e.getBoundingClientRect(), hoch = e => Math.round(R(e).height * 10) / 10;
+            const ad = await bis(() => { const x = tm.currentTabInfo.browser?.contentDocument; return x?.getElementById("accountTreeCreateAccount") && x; }, "Kontoeinstellungen", 8000);
+            // erst wenn die anfangs gewählte Seite steht, sonst überschreibt sie die eigene Wahl
+            await bis(() => { const x = ad.getElementById("contentFrame").contentDocument; return x?.readyState == "complete" && x.location.href.includes("am-main.xhtml"); }, "erste Kontoseite", 8000);
+            await ruhig(800);
+            const out = { add: hoch(ad.getElementById("accountTreeCreateAccount")) };
+            const doc = () => ad.getElementById("contentFrame").contentDocument;
+            const knoepfe = () => [...doc().querySelectorAll("#containerBox button:not(.close-icon, .icon-only, .button-flat, .twisty, .text-link, [type=checkbox])")].filter(b => R(b).width && R(b).height);
+            await bis(() => knoepfe().length >= 2, "Knöpfe der Kontoseite", 8000); await ruhig(800);
+            out.seite = knoepfe().map(b => [b.id || b.textContent.trim(), hoch(b)]);
+            tm.closeTab(tm.currentTabInfo); await ruhig(300);
+            return out;
+          } finally { MailServices.accounts.removeAccount(acc, true); }""")
+        ok = abs(res["add"] - 30) <= 0.5 and len(res["seite"]) >= 2 and all(abs(h - 30) <= 0.5 for _, h in res["seite"])
+        return ok, f"{res}"
+    check("Kontoeinstellungen: Textknöpfe 30 px („Add Account“ und die Knöpfe der Kontoseite)", account_buttons, results)
 
     def select_fields():
         # Auswahlfelder (Wert wählen) überall in einer Bauart: graues Feld --mt-control ohne Rand, Ecken 7 px,

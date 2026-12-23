@@ -333,10 +333,10 @@ addon-page-header .back-button {
 }
 
 /* Add-ons-Verwaltung: Textknöpfe in den Karten („Enable“ bei den Themes)
-   als 28-px-Kapsel mit der üblichen Knopffläche wie die übrigen Knöpfe in
+   als 30-px-Kapsel mit der üblichen Knopffläche wie die übrigen Knöpfe in
    halo.spaces statt 24 px hoch; die Symbolknöpfe „…“ bleiben wie oben */
 addon-card moz-button:not(.more-options-button)::part(button) {
-  min-height: 28px !important;
+  min-height: var(--mt-btn-h, 30px) !important;
   padding-inline: 12px !important;
   border: none !important;
   border-radius: 999px !important;

@@ -13775,6 +13775,12 @@ splitter.splitter:has(+ .conv-bottom) {
   color: var(--mt-text-secondary) !important;
 }
 
+/* „Browse…“, „Advanced…“ und die übrigen Textknöpfe der Kontoseiten 30 px wie
+   in den Einstellungen (vorher 26,6 px) */
+:is(#containerBox, .account-settings) button:not(.close-icon, .icon-only, .button-flat, .twisty, [type="checkbox"]) {
+  min-height: var(--mt-btn-h, 30px) !important;
+}
+
 #paneDeck .mc-halo-found-show {
   flex: none !important;
 }
@@ -14585,7 +14591,7 @@ addon-card .card-heading-image {
 
 :is(addon-list, addon-page-header, .main-search, .addon-details) button:not(.toggle-button, [role="switch"], .extension-options-button),
 .main-search button {
-  min-height: 28px !important;
+  min-height: var(--mt-btn-h, 30px) !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
   background-color: var(--mt-control) !important;
@@ -15155,7 +15161,7 @@ addon-details .tab-group {
 }
 
 addon-details .tab-group > button.tab-button {
-  min-height: 28px !important;
+  min-height: var(--mt-btn-h, 30px) !important;
   margin: 0 4px 0 0 !important;
   padding: 4px 14px !important;
   border: none !important;
@@ -19289,7 +19295,7 @@ button:not(.icon-only, .tree-button-more, .twisty, .button-flat, [is="tree-view-
 
 #accountTreeBox .sidebar-panel-header button,
 #accountTreeBox > header button {
-  height: 34px !important;
+  height: var(--mt-btn-h, 30px) !important;
   padding-block: 0 !important;
   padding-inline: 32px 14px !important;
   background-position-x: 12px !important;

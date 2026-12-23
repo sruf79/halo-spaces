@@ -3218,7 +3218,9 @@ function hookComposeTitlebar(win, cleanups) {
     }
   });
   tb.append(box);
+  const undoOverflow = composeOverflow(win, tb);
   cleanups?.add(() => {
+    undoOverflow();
     box.remove();
     if (hadCustom == null) {
       root.removeAttribute("customtitlebar");
@@ -3229,45 +3231,32 @@ function hookComposeTitlebar(win, cleanups) {
   });
 }
 
-// Schmales Verfassen-Fenster: Wie in den Symbolleisten der Spaces (G10) wird nichts abgeschnitten oder umbrochen.
-// Kapseln werden von hinten ganz ausgeblendet, ebenso die Elemente der Formatleiste (sie bleibt einzeilig); » zeigt die
-// ausgeblendeten Funktionen als Menü. Passt keine Kapsel mehr, rücken Senden und » direkt neben die Ampel (bzw. ≡),
-// Attribut „mc-narrow“. Die Mindestbreite des Fensters steht in spaces.css. Gemessen wird nach der Umschaltung auf
-// „nur Symbole“ (watchComposeToolbar)
+// Schmales Verfassen-Fenster unter Windows: neben ≡, Senden und den Fensterknöpfen reicht der Platz im schmalen
+// Fenster nicht mehr für alle Kapseln, auch nur mit Symbolen. Wie in den Symbolleisten der Spaces werden Kapseln dann
+// nie abgeschnitten, sondern von hinten ganz ausgeblendet; » (Kapsel) zeigt ihre Aktionen als Menü (Name des Knopfs,
+// Klick wie auf den Knopf). Gemessen wird nach der Umschaltung auf „nur Symbole“ (watchComposeToolbar)
 function composeOverflow(win, tb) {
   const doc = win.document;
-  const root = doc.documentElement;
   const SQ = "mc-squeezed";
-  const fmt = doc.getElementById("FormatToolbar");
   const more = doc.createXULElement("toolbarbutton");
   more.id = "mcComposeOverflow";
   more.className = "toolbarbutton-1";
   more.setAttribute("tooltiptext", tr("More"));
   more.setAttribute("aria-label", tr("More"));
-  more.setAttribute("aria-haspopup", "menu");
   more.setAttribute("removable", "false");
   more.hidden = true;
   tb.append(more);
-  const rendered = el => !el.hidden && el.getAttribute("collapsed") != "true" && win.getComputedStyle(el).display != "none";
-  const caps = () => [...tb.querySelectorAll(":scope > :is(toolbarbutton, toolbaritem)")].filter(b =>
+  const send = () => doc.getElementById("button-send");
+  const caps = () => [...tb.querySelectorAll(":scope > toolbarbutton")].filter(b =>
     b != more && !["button-send", "mcSendLater", "mcComposeMenu"].includes(b.id) && !b.hidden && b.getAttribute("collapsed") != "true");
-  const unsqueeze = el => el?.querySelectorAll(`:scope > [${SQ}]`).forEach(x => x.removeAttribute(SQ));
-  // Kapseln und » liegen mittig zwischen den frei gehaltenen Rändern (Ampel links, Senden rechts)
-  const capsFit = () => {
-    const cs = win.getComputedStyle(tb);
-    const box = tb.getBoundingClientRect();
-    const rects = [...caps(), more].map(b => b.getBoundingClientRect()).filter(r => r.width);
-    return rects.every(r => r.left >= box.left + parseFloat(cs.paddingLeft) - 0.5 && r.right <= box.right - parseFloat(cs.paddingRight) + 0.5);
-  };
-  const squeezeFormat = () => {
-    if (!fmt?.clientWidth) {
-      return;
+  const fits = () => {
+    if (tb.scrollWidth > tb.clientWidth + 1) {
+      return false;
     }
-    const end = () => fmt.getBoundingClientRect().right - parseFloat(win.getComputedStyle(fmt).paddingRight) + 0.5;
-    const items = [...fmt.children].filter(rendered);
-    for (let i = items.length - 1; i >= 0 && items.some(el => !el.hasAttribute(SQ) && el.getBoundingClientRect().right > end()); i--) {
-      items[i].setAttribute(SQ, "true");
-    }
+    const shown = caps().filter(b => !b.hasAttribute(SQ));
+    const s = send()?.getBoundingClientRect();
+    const right = Math.max(more.hidden ? 0 : more.getBoundingClientRect().right, ...shown.map(b => b.getBoundingClientRect().right));
+    return !s || !s.width || right <= s.left - 4;
   };
   let busy = false;
   const update = () => {
@@ -3276,135 +3265,54 @@ function composeOverflow(win, tb) {
     }
     busy = true;
     try {
-      unsqueeze(tb);
-      unsqueeze(fmt);
-      tb.removeAttribute("mc-narrow");
-      squeezeFormat();
-      more.hidden = !fmt?.querySelector(`:scope > [${SQ}]`);
+      for (const b of caps()) {
+        b.removeAttribute(SQ);
+      }
+      more.hidden = true;
       const list = caps();
-      for (let i = list.length - 1; i >= 0 && !capsFit(); i--) {
+      // (die erste Kapsel „Aa“ bleibt immer)
+      for (let i = list.length - 1; i > 0 && !fits(); i--) {
         list[i].setAttribute(SQ, "true");
         more.hidden = false;
-      }
-      if (list.length && list.every(b => b.hasAttribute(SQ))) {
-        tb.setAttribute("mc-narrow", "true");
       }
     } finally {
       busy = false;
     }
   };
-  // Menüeintrag zu einem ausgeblendeten Knopf, Auswahlfeld oder Farbfeld; Knöpfe mit eigenem Menü und
-  // Auswahlfelder als Untermenü (der Befehl läuft über den Eintrag des Originals)
-  const entry = el => {
-    // („Aa“ heißt im Menü wie sein Tooltip, „Show/Hide Format Bar“)
-    const named = el.localName != "menulist" && el.id != "mcFormatToggle" && el.getAttribute("label");
-    const label = named || el.getAttribute("tooltiptext") || el.id;
-    const popup = el.querySelector(":scope > menupopup");
-    const pureMenu = popup && (el.localName == "menulist" || el.getAttribute("type") == "menu" && el.getAttribute("is") != "toolbarbutton-menu-button");
-    const item = doc.createXULElement(pureMenu ? "menu" : "menuitem");
-    item.setAttribute("label", label);
-    item.setAttribute("mc-item", el.id);
-    if (el.disabled || el.hasAttribute("disabled")) {
-      item.setAttribute("disabled", "true");
-    }
-    if (el.getAttribute("checked") == "true" && el.id != "mcFormatToggle") {
-      item.setAttribute("type", "checkbox");
-      item.setAttribute("checked", "true");
-    }
-    if (pureMenu) {
-      const sub = doc.createXULElement("menupopup");
-      for (const child of popup.children) {
-        if (child.localName == "menuseparator" && !child.hidden) {
-          sub.append(doc.createXULElement("menuseparator"));
-        } else if (child.localName == "menuitem" && !child.hidden) {
-          const copy = doc.createXULElement("menuitem");
-          copy.setAttribute("label", child.getAttribute("label"));
-          if (child.getAttribute("disabled") == "true") {
-            copy.setAttribute("disabled", "true");
-          }
-          copy.addEventListener("command", () => {
-            if (el.localName == "menulist") {
-              el.selectedItem = child;
-              el.doCommand();
-            } else {
-              child.doCommand();
-            }
-          });
-          sub.append(copy);
-        }
-      }
-      item.append(sub);
-    } else {
-      // (ausgeblendete Knöpfe haben keinen Rahmen: doCommand statt click; die Farbfelder hören nur auf click)
-      item.addEventListener("command", () => (el.classList.contains("color-button") ? el.click() : el.doCommand()));
-    }
-    return item;
-  };
-  more.addEventListener("command", event => {
-    // (Befehle der Menüeinträge nicht als Klick auf » werten)
-    if (event.target != more) {
-      return;
-    }
+  more.addEventListener("command", () => {
     doc.getElementById("mcComposeOverflowMenu")?.remove();
     const menu = doc.createXULElement("menupopup");
     menu.id = "mcComposeOverflowMenu";
-    menu.append(...caps().filter(x => x.hasAttribute(SQ)).map(entry));
-    const format = [...(fmt?.querySelectorAll(`:scope > [${SQ}]`) || [])].flatMap(el =>
-      el.localName == "toolbaritem" ? [...el.querySelectorAll(".color-button, toolbarbutton")] : [el]).filter(el => el.localName != "toolbarseparator");
-    if (format.length) {
-      if (menu.children.length) {
-        menu.append(doc.createXULElement("menuseparator"));
+    for (const b of caps().filter(x => x.hasAttribute(SQ))) {
+      const item = doc.createXULElement("menuitem");
+      item.setAttribute("label", b.getAttribute("label") || b.getAttribute("tooltiptext") || b.id);
+      item.setAttribute("mc-item", b.id);
+      if (b.disabled || b.hasAttribute("disabled")) {
+        item.setAttribute("disabled", "true");
       }
-      menu.append(...format.map(entry));
+      // (ausgeblendete Knöpfe haben keinen Rahmen: doCommand statt click)
+      item.addEventListener("command", () => b.doCommand());
+      menu.append(item);
     }
-    (doc.querySelector("popupset") || root).append(menu);
-    more.setAttribute("open", "true");
-    menu.addEventListener("popuphidden", event => {
-      if (event.target == menu) {
-        more.removeAttribute("open");
-        menu.remove();
-      }
-    });
+    doc.documentElement.append(menu);
+    menu.addEventListener("popuphidden", event => event.target == menu && menu.remove());
     menu.openPopup(more, "after_end", 0, 2, false, false);
   });
-  // nach Thunderbirds bzw. watchComposeToolbar Umschaltung im nächsten Bild messen
-  let frame = 0;
-  const later = () => {
-    frame ||= win.requestAnimationFrame(() => {
-      frame = 0;
-      update();
-    });
-  };
+  // nach Thunderbirds bzw. watchComposeToolbar Umschaltung im selben Bild messen
+  const later = () => win.requestAnimationFrame(update);
   const ro = new win.ResizeObserver(later);
   ro.observe(tb);
-  if (fmt) {
-    ro.observe(fmt);
-  }
   const mo = new win.MutationObserver(later);
   mo.observe(tb, { attributes: true, attributeFilter: ["mc-icons-only"] });
-  mo.observe(tb, { childList: true });
-  mo.observe(root, { attributes: true, attributeFilter: ["mc-format-hidden", "sizemode", "mc-compose-titlebar"] });
   later();
   return () => {
     ro.disconnect();
     mo.disconnect();
-    if (frame) {
-      win.cancelAnimationFrame(frame);
+    for (const b of caps()) {
+      b.removeAttribute(SQ);
     }
-    unsqueeze(tb);
-    unsqueeze(fmt);
-    tb.removeAttribute("mc-narrow");
-    doc.getElementById("mcComposeOverflowMenu")?.remove();
     more.remove();
   };
-}
-
-function hookComposeOverflow(win, cleanups) {
-  const tb = win.document.getElementById("composeToolbar2");
-  if (!tb || win.document.getElementById("mcComposeOverflow")) {
-    return;
-  }
-  cleanups?.add(composeOverflow(win, tb));
 }
 
 // Kopfzeilen beim Verfassen wie beim Mac (Variante B, Maintainer 21.11.2026:
@@ -10867,11 +10775,6 @@ class CardEnhancer {
           hookComposeTitlebar(w, cleanups);
         } catch (e) {
           log("compose titlebar error", e);
-        }
-        try {
-          hookComposeOverflow(w, cleanups);
-        } catch (e) {
-          log("compose overflow error", e);
         }
         try {
           hookComposeContactPicker(w, cleanups);

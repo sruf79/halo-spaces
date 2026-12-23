@@ -15629,24 +15629,12 @@ addon-card .addon-inline-options {
   padding-inline: 10px !important;
 }
 
-/* Formatleiste immer einzeilig; was nicht passt, blendet die Erweiterung
-   ganz aus (mc-squeezed, Menü ») statt es zu umbrechen oder abzuschneiden */
-#FormatToolbox,
+/* Formatleiste: bei wenig Platz enger gesetzt und notfalls in eine zweite
+   Zeile umbrochen, statt am Rand abgeschnitten zu werden (Thunderbird lässt
+   sie über das Fenster hinauslaufen) */
 #FormatToolbar {
-  min-width: 0 !important;
-}
-
-#FormatToolbar {
-  flex-wrap: nowrap !important;
-  overflow: hidden !important;
-}
-
-#FormatToolbar > * {
-  flex-shrink: 0 !important;
-}
-
-#FormatToolbar > [mc-squeezed] {
-  display: none !important;
+  flex-wrap: wrap !important;
+  row-gap: 0 !important;
 }
 
 @media (max-width: 680px) {
@@ -15676,16 +15664,6 @@ addon-card .addon-inline-options {
    vorn nur der ersten Pille im Feld) */
 #MsgHeadersToolbar mail-address-pill {
   margin-inline: 0 4px !important;
-  /* schmales Fenster: lange Namen mit „…“ statt waagrecht zu scrollen */
-  min-width: 0 !important;
-  max-width: calc(100% - 4px) !important;
-}
-
-#MsgHeadersToolbar mail-address-pill > :is(hbox, .pill-label),
-#MsgHeadersToolbar mail-address-pill .pill-label {
-  min-width: 0 !important;
-  flex-shrink: 1 !important;
-  overflow: hidden !important;
 }
 
 /* Wert direkt hinter der Beschriftung (6 px): Feld ohne eigenen Einzug,
@@ -16153,91 +16131,6 @@ addon-card .addon-inline-options {
   }
 }
 
-/* Schmales Verfassen-Fenster (G10 wie im Hauptfenster): Mindestbreite, unter
-   der Ampel, Senden und » nicht mehr nebeneinander passen (etwa 185 px, wie das
-   Vorbild); Kapseln ganz ausgeblendet, » zeigt ihre Aktionen (implementation.js
-   composeOverflow). Passt keine Kapsel mehr (mc-narrow), stehen Senden und »
-   direkt neben der Ampel bzw. unter Windows und Linux neben ≡. Unter Windows
-   ist die Mindestbreite größer, weil ≡ und die Fensterknöpfe Platz brauchen */
-:root[windowtype="msgcompose"] {
-  min-width: 185px !important;
-  --mc-compose-narrow-send: 79px;
-}
-
-@media not (-moz-platform: macos) {
-  :root[windowtype="msgcompose"] {
-    --mc-compose-narrow-send: 64px;
-  }
-}
-
-@media (-moz-platform: windows) {
-  :root[windowtype="msgcompose"][mc-compose-titlebar] {
-    min-width: 310px !important;
-  }
-}
-
-#composeToolbar2 > toolbarbutton[mc-squeezed],
-#composeToolbar2 > toolbaritem[mc-squeezed],
-#mcComposeOverflow[hidden] {
-  display: none !important;
-}
-
-#compose-toolbox #composeToolbar2 > toolbarbutton#mcComposeOverflow {
-  position: relative !important;
-  width: var(--mt-cap-h, 38px) !important;
-  min-width: var(--mt-cap-h, 38px) !important;
-  padding: 0 !important;
-  justify-content: center !important;
-  border-radius: 999px !important;
-}
-
-#compose-toolbox #composeToolbar2 > toolbarbutton#mcComposeOverflow > .toolbarbutton-icon {
-  display: flex !important;
-  width: 16px !important;
-  height: 16px !important;
-  margin: 0 !important;
-  background-color: currentColor !important;
-  mask: url("resource://mailcards/icons/ueberlauf.svg") center / contain no-repeat !important;
-  list-style-image: none !important;
-}
-
-#compose-toolbox #composeToolbar2 > toolbarbutton#mcComposeOverflow > .toolbarbutton-text {
-  display: none !important;
-}
-
-/* „Aa“ hat kein Symbol: auch bei „nur Symbole“ bleibt seine Beschriftung
-   (sonst eine leere Kapsel; der Platz kommt aus dem Ausblenden) */
-#compose-toolbox #composeToolbar2[mc-icons-only] > #mcFormatToggle > .toolbarbutton-text {
-  display: inline !important;
-}
-
-/* (Senden-Knopf, 2 px, Pfeil „Später senden“ 16 px, 4 px, ») */
-#compose-toolbox #composeToolbar2[mc-narrow] {
-  justify-content: flex-start !important;
-  padding-inline: calc(var(--mc-compose-narrow-send) + var(--mt-cap-h, 38px) + 22px) 0 !important;
-}
-
-#compose-toolbox #composeToolbar2[mc-narrow]::before {
-  display: none !important;
-}
-
-#compose-toolbox #composeToolbar2[mc-narrow]:not(:has(> #mcSendLater)) {
-  padding-inline-start: calc(var(--mc-compose-narrow-send) + var(--mt-cap-h, 38px) + 4px) !important;
-}
-
-#compose-toolbox #composeToolbar2[mc-narrow] > #button-send {
-  inset-inline: var(--mc-compose-narrow-send) auto !important;
-}
-
-#compose-toolbox #composeToolbar2[mc-narrow] > #mcSendLater {
-  inset-inline: calc(var(--mc-compose-narrow-send) + var(--mt-cap-h, 38px) + 2px) auto !important;
-}
-
-/* Betreff im schmalen Fenster mit „…“ statt mitten im Wort */
-#MsgHeadersToolbar #msgSubject {
-  text-overflow: ellipsis !important;
-}
-
 /* Fensterknöpfe im Verfassen-Fenster unter Windows (Fassung 3, Notiz des
    designers 17.12.2026, Freigabe „gut fassung 5 passt“): ohne die
    Titelleiste des Systems („Write: …“) ist die Kapselzeile die oberste Zeile;
@@ -16284,6 +16177,44 @@ addon-card .addon-inline-options {
 
   :root[mc-compose-titlebar] #composeToolbar2 > #mcSendLater {
     inset-inline-end: calc(3 * var(--mt-compose-winbtn-w) + 12px) !important;
+  }
+
+  /* schmales Fenster: Kapseln von hinten ganz ausgeblendet, » zeigt ihre
+     Aktionen (implementation.js composeOverflow), Kapsel wie die übrigen */
+  :root[mc-compose-titlebar] #composeToolbar2 > toolbarbutton[mc-squeezed] {
+    display: none !important;
+  }
+
+  :root[mc-compose-titlebar] #composeToolbar2 > toolbarbutton#mcComposeOverflow {
+    width: var(--mt-cap-h, 38px) !important;
+    min-width: var(--mt-cap-h, 38px) !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    border-radius: 999px !important;
+  }
+
+  :root[mc-compose-titlebar] #composeToolbar2 > toolbarbutton#mcComposeOverflow > .toolbarbutton-icon {
+    display: flex !important;
+    width: 16px !important;
+    height: 16px !important;
+    margin: 0 !important;
+    background-color: currentColor !important;
+    mask: url("resource://mailcards/icons/ueberlauf.svg") center / contain no-repeat !important;
+    list-style-image: none !important;
+  }
+
+  :root[mc-compose-titlebar] #composeToolbar2 > toolbarbutton#mcComposeOverflow > .toolbarbutton-text {
+    display: none !important;
+  }
+
+  /* „Aa“ hat kein Symbol: auch bei „nur Symbole“ bleibt seine Beschriftung
+     (sonst eine leere Kapsel; der Platz kommt aus dem Ausblenden oben) */
+  :root[mc-compose-titlebar] #composeToolbar2[mc-icons-only] > #mcFormatToggle > .toolbarbutton-text {
+    display: inline !important;
+  }
+
+  #mcComposeOverflow[hidden] {
+    display: none !important;
   }
 
   :root[mc-compose-titlebar] #composeToolbar2 > #mcComposeWinButtons {

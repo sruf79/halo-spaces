@@ -1279,10 +1279,19 @@ body.layout-wide {
   margin-block-start: var(--mt-section-acc-gap) !important;
 }
 
-/* steht „All Folders“ ganz oben (ohne Favoriten), beginnt das erste Konto
-   oben an derselben Stelle wie bisher */
+/* steht „All Folders“ ganz oben (ohne Favoriten), liegt die Mitte des ersten
+   Kontotitels wie die von „Favourites“ 23 px unter der Kante (halbe Zeilenhöhe
+   der Dichte; die Luft über dem Konto ist hier schon abgezogen) */
 #folderTree > li[data-mode="all"]:first-child > ul {
-  margin-block-start: calc(-1 * var(--mt-section-acc-gap)) !important;
+  margin-block-start: calc(23px - 32px / 2 - var(--mt-section-acc-gap)) !important;
+}
+
+:root[uidensity="compact"] #folderTree > li[data-mode="all"]:first-child > ul {
+  margin-block-start: calc(23px - 24px / 2 - var(--mt-section-acc-gap)) !important;
+}
+
+:root[uidensity="touch"] #folderTree > li[data-mode="all"]:first-child > ul {
+  margin-block-start: calc(23px - 38px / 2 - var(--mt-section-acc-gap)) !important;
 }
 
 /* Favoriten und Schlagwörter in den Spalten der Konten (Variante A, Maintainer
@@ -12094,7 +12103,8 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
    wie „Favoriten“ in der Mail, an der Kante aller Abschnittstitel (x = 16,
    Maintainer 6.12.2026 „variante a find ich gut.“) */
 #mcBooksHeader {
-  padding: 14px 16px 6px 16px !important;
+  /* Mitte der Zeile 23 px unter der Kante (halbe Zeilenhöhe abgezogen) */
+  padding: calc(23px - 7px * var(--mt-font-scale, 1)) 16px 6px 16px !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   line-height: calc(14px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;

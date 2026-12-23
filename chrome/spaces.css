@@ -3246,7 +3246,8 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
    wie „Favoriten“ in der Mail, an der Kante aller Abschnittstitel (x = 16,
    Maintainer 6.12.2026 „variante a find ich gut.“) */
 #mcBooksHeader {
-  padding: 14px 16px 6px 16px !important;
+  /* Mitte der Zeile 23 px unter der Kante (halbe Zeilenhöhe abgezogen) */
+  padding: calc(23px - 7px * var(--mt-font-scale, 1)) 16px 6px 16px !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   line-height: calc(14px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;

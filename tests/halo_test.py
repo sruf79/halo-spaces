@@ -17668,6 +17668,57 @@ def server_checks(m, results):
               await toMail();
               for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
               return out;""")
+            # erste Zeile auch im Adressbuch und in der Mail ohne Favourites („All Folders“ allein: das erste Konto) mit der
+            # Mitte 23 px unter der Kante, in jeder Dichte, eingeblendet und schwebend (Maintainer 22.12.2026)
+            HOEHE = r"""
+              const out = {}, dens = Services.prefs.getIntPref("mail.uidensity", 1);
+              const mid = (e, pane) => { const r = e?.getBoundingClientRect(); return r?.height ? Math.round((r.top + r.height / 2 - pane.getBoundingClientRect().top) * 10) / 10 : null; };
+              const dichten = async (f, oben) => { const o = {}; for (const [n, v] of [["kompakt", 0], ["touch", 2], ["normal", 1]]) {
+                Services.prefs.setIntPref("mail.uidensity", v); await ruhig(600); await oben?.(); o[n] = f(); } Services.prefs.setIntPref("mail.uidensity", dens); await ruhig(400); return o; };
+              if (ORT == "mail") {
+                const a3 = tm.currentAbout3Pane, ad = a3.document, fp = a3.folderPane, modi = fp.activeModes, tree = ad.getElementById("folderTree"), pane = ad.getElementById("folderPane");
+                // Ordnerliste ganz oben: nach vielen Ordnern früherer Prüfungen rollt sie sonst zur gewählten Zeile
+                const oben = async () => { for (let e = tree; e && e != ad.documentElement; e = e.parentElement) if (e.scrollTop) e.scrollTop = 0; await ruhig(300); };
+                try { fp.activeModes = ["all"]; await ruhig(1000);
+                  // das oberste Konto am Bild (Konten lassen sich umsortieren, die Reihenfolge im Dokument zählt nicht)
+                  out.d = await dichten(() => mid([...tree.querySelectorAll('li[data-server-type] > .container')].filter(c => c.getBoundingClientRect().height)
+                    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0], pane), oben);
+                } finally { fp.activeModes = modi; await ruhig(800); }
+                out.float = pane.classList.contains("mc-float-pane");
+              } else {
+                const ad = tm.currentTabInfo.browser.contentDocument, pane = ad.getElementById("booksPane"), h = ad.getElementById("mcBooksHeader");
+                out.d = await dichten(() => { const r = ad.createRange(); r.selectNodeContents(h); const b = r.getBoundingClientRect();
+                  return b.height ? Math.round((b.top + b.height / 2 - pane.getBoundingClientRect().top) * 10) / 10 : null; });
+                out.float = pane.classList.contains("mc-float-pane");
+              }
+              return out;"""
+            hoehe = {}
+            def messen(ort, art):
+                hoehe[f"{ort} {art}"] = m.js(f'const ORT = "{ort}";' + HOEHE)
+            def zum(ort):
+                if ort == "mail":
+                    m.js("await toMail(); return 1;")
+                else:
+                    m.js('tm.openTab("addressBookTab", {}); await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("mcBooksHeader"), "Adressbuch", 8000); await ruhig(800); return 1;')
+            def maus(x):
+                m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                           {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+            try:
+                for ort in ("mail", "ab"):
+                    zum(ort); messen(ort, "fest")
+                m.js("""await toMail(); if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+                  await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+                  await ruhig(600); return 1;""")
+                for ort in ("mail", "ab"):
+                    zum(ort); maus(900); maus(1)
+                    m.js('try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(400); return 1;')
+                    messen(ort, "schwebend"); maus(900)
+                    m.js('try { await bis(() => w.__mcSideFloatState?.() != "on", "weg", 2500); } catch {} return 1;')
+            finally:
+                m.js("""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                  await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+                  for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await ruhig(400); return 1;""")
+            res["hoehe"] = hoehe
             mail = res.get("mail") or {}
             def nah(a, b, tol=1):
                 return a is not None and b is not None and abs(a - b) <= tol
@@ -17683,8 +17734,10 @@ def server_checks(m, results):
                       and farbe(o.get("on"), (o.get("want") or mail.get("want")), mail.get("wantText")))
             # Schrift von „Calendars“ auf der Höhe der Schrift von „Favourites“
             ok = ok and nah((res.get("cal") or {}).get("mitte"), mail.get("text"))
+            ok = ok and len(hoehe) == 4 and all(o.get("float") == k.endswith("schwebend") and all(nah(o["d"].get(n), 23, 0.5) for n in ("kompakt", "normal", "touch"))
+                                                for k, o in hoehe.items())
             return ok, f"{res}"
-        check("Seitenleisten: erste Zeile in Kalender, Aufgaben und Einstellungen mit der Mitte 23 px unter der Kante wie „Favourites“ in der Mail, "
+        check("Seitenleisten: erste Zeile in Kalender, Aufgaben, Einstellungen, Adressbuch und Mail ohne Favourites mit der Mitte 23 px unter der Kante wie „Favourites“ in der Mail, "
               "Auswahl grau und mit Fokus in der Liste getönt wie die Ordnerliste, ohne Rahmen", sidebar_start_focus, results)
 
         def local_hidden():

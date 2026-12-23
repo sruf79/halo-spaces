@@ -16339,6 +16339,54 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Aufgaben: Werte direkt in der Detailspalte ändern (Menüs, Felder, Datum zum Eintippen mit sofort offenem Monatskalender und „Remove“), sofort gespeichert; Fortschritt im Kopf (Strich, Zahl, Pfeiltasten), Titel linksbündig; Kopfkarte scrollt mit", tasks_info_edit, results)
 
+    def tasks_series_no_date():
+        # Aufgaben: „Remove“ beim letzten Datum einer Serie (alle Vorkommen) lässt eine einzelne Aufgabe ohne Datum zurück;
+        # eine schon beschädigte Serie (Wiederholung ohne Start und Fälligkeit) lässt die übrigen Aufgaben der Liste stehen
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 600);
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const c = testCalendar();
+          const mk = async (title, due, rrule) => { const t = new CalTodo(); t.title = title; t.calendar = c;
+            if (due) { const dd = cal.dtz.now(); dd.day += 2; dd.hour = 16; dd.minute = 0; dd.second = 0; t.dueDate = dd; }
+            if (rrule) { const ri = new CalRecurrenceInfo(t); ri.appendRecurrenceItem(cal.createRecurrenceRule(`RRULE:FREQ=${rrule}`)); t.recurrenceInfo = ri; }
+            return c.addItem(t); };
+          let saved = await mk("Halo Serie Ein", true, "WEEKLY");
+          const made = [saved];
+          const out = {};
+          try {
+            // beschädigte Serie direkt anlegen (ohne Start und Fälligkeit), daneben eine gewöhnliche Aufgabe
+            made.push(await mk("Halo Serie Kaputt", false, "WEEKLY"), await mk("Halo Serie Einzeln", true, null));
+            tm.openTab("tasks", {}); await ruhig(800);
+            w.taskViewUpdate?.("all"); await bis(() => d.querySelector("#mcTaskCards .mc-tc-title"), "Aufgabenkarte", 6000); await ruhig(1200);
+            const tree = d.getElementById("calendar-task-tree"), info = () => d.getElementById("mcTaskInfo");
+            const titles = () => (tree.mTaskArray || []).map(x => x.title);
+            out.titles = titles().filter(x => x.startsWith("Halo Serie"));
+            out.listed = ["Halo Serie Ein", "Halo Serie Kaputt", "Halo Serie Einzeln"].every(x => titles().includes(x));
+            // „Remove“ bei der Fälligkeit der Serie, alle Vorkommen
+            const idx = () => tree.mTaskArray.findIndex(x => x.title == "Halo Serie Ein");
+            tree.view.selection.select(idx());
+            await bis(() => info()?.querySelector(".mc-ti-row") && d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Serie Ein"), "Details", 6000); await ruhig(300);
+            const row = icon => info().querySelector(`.mc-ti-row[data-icon="${icon}"]`);
+            row("clock").querySelector(".mc-ti-value").click(); await ruhig(300);
+            row("clock").querySelector(".mc-ti-remove")?.click();
+            const pw = await occWin(3000);
+            if (pw) { out.prompted = true; await ruhig(400); pw.document.getElementById("accept-parent-button")?.click(); await till(() => pw.closed, 4000); }
+            for (let t = 0; t < 5000; t += 100) { const x = await c.getItem(saved.id); if (!x.dueDate) break; await wait(100); }
+            const after = await c.getItem(saved.id);
+            out.after = { due: !!after.dueDate, entry: !!after.entryDate, rec: !!after.recurrenceInfo };
+            w.taskViewUpdate?.("all"); await ruhig(1000);
+            out.listedAfter = ["Halo Serie Ein", "Halo Serie Kaputt", "Halo Serie Einzeln"].every(x => titles().includes(x));
+          } finally {
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+            for (const x of made) { try { await c.deleteItem(await c.getItem(x.id)); } catch {} }
+          }
+          return out;""")
+        a = res.get("after") or {}
+        ok = (res.get("listed") and res.get("listedAfter") and a.get("due") is False and a.get("entry") is False and a.get("rec") is False)
+        return ok, f"{res}"
+    check("Aufgaben: Due entfernen bei einer Serie (alle Vorkommen) lässt eine einzelne Aufgabe ohne Datum, eine beschädigte Serie ohne Datum lässt die Liste der übrigen Aufgaben stehen", tasks_series_no_date, results)
+
     def tasks_new_list_sort():
         # Aufgaben 4/5 wie Apple Erinnerungen: unter den Listen „⊕ New List“ (ohne Darüberfahren, nur im Bereich Aufgaben,
         # mit dem Abschnitt eingeklappt) – Klick, Name tippen, Enter legt eine lokale Liste an und wählt sie, Esc verwirft;

@@ -5975,6 +5975,42 @@ function shiftSeriesTime(series, occOld, occNew) {
   return series + (occNew - occOld);
 }
 
+// Wiederholung ohne Start und Fälligkeit bricht Thunderbirds Berechnung des nächsten
+// Vorkommens ab (und damit das Einlesen der Aufgaben des Kalenders). Nach dem Ändern
+// einer Aufgabe: "ok" (nichts zu tun), "drop" (Serie: Wiederholung entfernen, es bleibt
+// eine einzelne Aufgabe ohne Datum) oder "refuse" (ein einzelnes Vorkommen darf nicht
+// ohne beide Daten bleiben)
+function datelessFix(recurring, isOccurrence, hasStart, hasDue) {
+  if (!recurring || hasStart || hasDue) {
+    return "ok";
+  }
+  return isOccurrence ? "refuse" : "drop";
+}
+
+// Schon beschädigte Serien (Wiederholung ohne Datum) vertragen: bricht Thunderbirds
+// Ausdehnung der Vorkommen ab, zeigt die Liste die Aufgabe unausgedehnt als einzelne,
+// statt dass alle Aufgaben des Kalenders fehlen
+function hookTaskSeriesGuard(win, restorers) {
+  const proto = win.calFilter?.prototype;
+  if (!proto?.getOccurrences || proto.__mcSeriesGuard) {
+    return;
+  }
+  const orig = proto.getOccurrences;
+  proto.getOccurrences = function (item) {
+    try {
+      return orig.call(this, item);
+    } catch (e) {
+      log("task series without date", e);
+      return this.mFilterProperties ? this.filterItems([item]) : null;
+    }
+  };
+  proto.__mcSeriesGuard = true;
+  restorers?.push(() => {
+    proto.getOccurrences = orig;
+    delete proto.__mcSeriesGuard;
+  });
+}
+
 function hookTaskInfo(win, restorers, solo = null) {
   const doc = win.document;
   const tree = solo ? solo.tree : doc.getElementById("calendar-task-tree");
@@ -6438,6 +6474,16 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (shift && scope == "series" && old != cur) {
       const ms = shiftSeriesTime(wall(old[shift]), wall(cur[shift]), wall(item[shift]));
       item[shift] = ms == null ? null : fromWall(ms, !!(old[shift]?.isValid ? old[shift] : item[shift]).isDate);
+    }
+    // eine Wiederholung braucht ein Datum: fällt das letzte weg, bleibt die Serie als einzelne Aufgabe
+    const fix = datelessFix(!!(item.recurrenceInfo || item.parentItem?.recurrenceInfo), !!item.parentItem && item.parentItem != item,
+      !!item.entryDate?.isValid, !!item.dueDate?.isValid);
+    if (fix == "refuse") {
+      reshow();
+      return;
+    }
+    if (fix == "drop") {
+      item.recurrenceInfo = null;
     }
     try {
       await win.doTransaction("modify", item, calendar || item.calendar, old, null);
@@ -15261,6 +15307,7 @@ class CardEnhancer {
           hookTaskFilter();
           hookTaskLists(w, this.restorers);
           hookTaskArchive(w, this.restorers);
+          hookTaskSeriesGuard(w, this.restorers);
           relinkTaskTree(w, this.restorers);
           hookTaskView(w, this.restorers);
           hookTaskCards(w, this.restorers);

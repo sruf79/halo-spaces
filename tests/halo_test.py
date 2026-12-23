@@ -11907,8 +11907,10 @@ def calendar_checks(m, results):
                            csOf(id.querySelector("#event-starttime datepicker > menulist")).display];
             out.catLeft = Math.round(R(id.getElementById("item-categories-label")).left - R(id.getElementById("event-grid-location-row")).left);
             out.locLeft = Math.round(R(id.getElementById("item-location")).left - R(id.getElementById("event-grid-location-row")).left);
-            // langer Titel: Feld so breit wie der Ort (über die ganze Karte), nicht 20 Zeichen
-            out.titleW = [Math.round(R(id.getElementById("item-title")).width), Math.round(R(id.getElementById("item-location")).width)];
+            // langer Titel: Feld über die ganze Karte wie der Ort, nicht 20 Zeichen (Karte ohne 2 × 12 px Innenabstand; die
+            // Ortskarte ist 10 px breiter, sie beginnt am Kalenderstreifen)
+            out.titleW = [["item-title", "event-grid-title-row"], ["item-location", "event-grid-location-row"]]
+              .map(([f, r]) => [Math.round(R(id.getElementById(f)).width), Math.round(R(id.getElementById(r)).width) - 24]);
           } finally { if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); } }
           return out;""")
         if res.get("dialog") is False or res.get("apple") is False:
@@ -11920,7 +11922,7 @@ def calendar_checks(m, results):
               and res["notesBelow"] and res["title"] == "17px"
               and res["pickers"][0] <= 120 and res["pickers"][1] <= 100 and res["pickers"][2] == 0 and res["pickers"][3] == "none"
               and abs(res["catLeft"] - res["locLeft"]) <= 4
-              and abs(res["titleW"][0] - res["titleW"][1]) <= 4 and res["titleW"][0] > 250)
+              and all(abs(field - card) <= 4 and field > 250 for field, card in res["titleW"]))
         return ok, f"{res}"
     check("Termin-Dialog wie Apple Kalender: Karten Titel · Zeit · Ort · Teilnehmer · Kalender · Kategorie, Notiz unten, Streifen in der Kalenderfarbe, Platzhalter, Datum/Uhrzeit schmal ohne Kasten, Kategorie bündig", event_apple_layout, results)
 
@@ -12156,6 +12158,76 @@ def calendar_checks(m, results):
               and bool(bar.get("gaps")) and max(bar["gaps"]) - min(bar["gaps"]) <= 1 and bool(bar.get("edges")) and abs(bar["edges"][0] - bar["edges"][1]) <= 1)
         return ok, f"{res}"
     check("Termin-Fenster wie die Kalender-App: schmal (320 px, auch unter Linux), Knöpfe unten gleichmäßig, Sichern rechts, Zeitkarte „All Day“ … „Show As“ ohne Doppelpunkt mit Werten auf einer Linie ohne Pfeile, ihre Auswahlmenüs bleiben offen", event_dialog_narrow, results)
+
+    def event_card_family():
+        # Termin-Fenster in derselben Bauart wie Einladungs- und Schnellfenster: Karten mit einer Zeile 36 px (vorher 46–48),
+        # Titel 46 px, 10 px Abstand; Titel und Zeit neben dem Streifen, alles darunter ab dessen linker Kante, rechts bündig;
+        # Texte und Farbpunkt auf einer Kante (Teilnehmer standen 4, der Punkt 7 px weiter rechts); ein Grau je Rolle;
+        # graue Knöpfe 30 px mit Lichtkante, gedrückt ohne. Zustände über addPseudoClassLock, nie anklicken
+        res = m.js(CAL_CHECK_JS + r"""
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          let dw = null; const out = {};
+          try {
+            await toCalendar(); w.createEventWithDialog(testCalendar(), null, null, "Halo Bauart");
+            dw = await winUrl("calendar-event-dialog.xhtml"); if (!dw) return { dialog: false };
+            const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+              return f?.document?.documentElement?.hasAttribute("mc-apple-event") && f; }, 8000);
+            if (!iw) return { apple: false };
+            await ruhig(800); const id = iw.document, R = e => e.getBoundingClientRect(), $ = x => id.getElementById(x), n = v => Math.round(v * 10) / 10;
+            const cards = {};
+            for (const r of id.querySelectorAll("#event-grid > tr[data-mc-card]")) {
+              const b = R(r); if (!b.height) continue;
+              const c = cards[r.dataset.mcCard] ??= { l: b.left, r: b.right, t: b.top, b: b.bottom };
+              c.t = Math.min(c.t, b.top); c.b = Math.max(c.b, b.bottom);
+            }
+            const nb = R($("event-grid-tabpanels")); cards.notes = { l: nb.left, r: nb.right, t: nb.top, b: nb.bottom };
+            const list = Object.entries(cards).sort((a, b) => a[1].t - b[1].t);
+            out.heights = Object.fromEntries(list.map(([k, c]) => [k, n(c.b - c.t)]));
+            out.gaps = list.slice(1).map(([, c], i) => n(c.t - list[i][1].b));
+            const st = R($("mc-calendar-stripe"));
+            out.lefts = Object.fromEntries(list.map(([k, c]) => [k, n(c.l - st.left)]));
+            out.rights = list.map(([, c]) => n(id.documentElement.clientWidth - c.r));
+            out.stripeLeft = n(st.left);
+            const text = el => R(el).left + (parseFloat(csOf(el).paddingLeft) || 0);
+            const dot = $("item-calendar").shadowRoot.querySelector('[part~="icon"]');
+            out.edges = { location: n(text($("item-location")) - cards.location.l), invitees: n(text(id.querySelector(".mc-invitees")) - cards.invitees.l),
+                          calendar: n(R(dot).left - cards.calendar.l), category: n(text($("item-categories-label")) - cards.category.l) };
+            const inv = csOf(id.querySelector(".mc-invitees")).color;
+            out.placeholders = [inv, ...["item-title", "item-location"].map(x => { const s = iw.getComputedStyle($(x), "::placeholder"); return s.color + (s.opacity == "1" ? "" : " " + s.opacity); })];
+            const nd = await till(() => { const x = $("item-description").contentDocument; return x?.body?.classList.contains("mc-empty") && x; }, 3000);
+            out.placeholders.push(nd && nd.defaultView.getComputedStyle(nd.body, "::before").color);
+            out.labels = [$("item-categories-label"), [...id.querySelectorAll("#event-grid-startdate-row > th label")].find(l => R(l).width)].map(l => csOf(l).color);
+            const bs = [...dw.document.querySelectorAll("#event-toolbar > toolbarbutton")].filter(b => R(b).width);
+            out.buttons = bs.map(b => [b.id, n(R(b).height)]);
+            const look = b => dw.getComputedStyle(b).boxShadow;
+            out.lit = []; out.press = [];
+            for (const b of bs.filter(b => b.id != "button-saveandclose" && !b.hasAttribute("disabled"))) {
+              out.lit.push(look(b));
+              InspectorUtils.addPseudoClassLock(b, ":hover"); InspectorUtils.addPseudoClassLock(b, ":active"); await ruhig(150);
+              out.press.push(look(b));
+              InspectorUtils.removePseudoClassLock(b, ":active"); InspectorUtils.removePseudoClassLock(b, ":hover");
+            }
+            const bm = await dw.browsingContext.currentWindowGlobal.drawSnapshot(new dw.DOMRect(0, 0, dw.innerWidth, dw.innerHeight), 2, "white");
+            const c = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = bm.width; c.height = bm.height; c.getContext("2d").drawImage(bm, 0, 0);
+            out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches; out.bild = c.toDataURL("image/png").split(",")[1];
+          } finally { if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); } }
+          return out;""")
+        save_shots({"bearbeiten": res.pop("bild", None)}, "termin-fenster", res.get("dark"))
+        if res.get("dialog") is False or res.get("apple") is False:
+            return False, f"Termin-Dialog nicht wie erwartet {res}"
+        h, l = res["heights"], res["lefts"]
+        single = ["location", "invitees", "calendar", "category"]
+        ok = (all(abs(h.get(k, 0) - 36) <= 1 for k in single) and abs(h.get("title", 0) - 46) <= 1
+              and all(abs(g - 10) <= 1 for g in res["gaps"])
+              and all(abs(l.get(k, 99)) <= 1 for k in single + ["notes"]) and all(abs(l.get(k, 99) - 10) <= 1 for k in ("title", "time"))
+              and all(abs(r - 12) <= 1 for r in res["rights"]) and abs(res["stripeLeft"] - 12) <= 1
+              and max(res["edges"].values()) - min(res["edges"].values()) <= 1
+              and len(set(res["placeholders"])) == 1 and len(set(res["labels"])) == 1 and res["labels"][0] != res["placeholders"][0]
+              and len(res["buttons"]) >= 4 and all(abs(b[1] - 30) <= 1 for b in res["buttons"])
+              and len(res["lit"]) >= 2 and all("inset" in x and "999px" in x for x in res["lit"])
+              and all("inset" in x and "999px" not in x for x in res["press"]))
+        return ok, f"{res}"
+    check("Termin-Fenster in einer Bauart mit Einladungs- und Schnellfenster: Karten 36 px, Karten unter der Zeit ab dem Kalenderstreifen, Texte auf einer Kante, ein Grau für Platzhalter und eines für Beschriftungen, Knöpfe 30 px mit Lichtkante", event_card_family, results)
 
 
     def dialog_edge_reset():

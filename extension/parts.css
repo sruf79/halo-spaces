@@ -51,6 +51,12 @@
   padding-inline: 0 !important;
 }
 
+/* Farbpunkt des Kalenders an der Textkante der übrigen Karten (Thunderbird
+   rückt ihn 7 px ein) */
+:root[mc-apple-event] #item-calendar::part(icon) {
+  margin-inline-start: 0 !important;
+}
+
 /* Termin-Dialog: Farbchips der gewählten Kategorien im Feld mit feinem Ring
    wie die Punkte im Menü (spaces.css) – helle bzw. dunkle Farben verschwanden */
 #item-categories::part(color) {

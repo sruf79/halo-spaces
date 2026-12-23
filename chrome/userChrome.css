@@ -24968,6 +24968,21 @@ datepicker[mc-inline] > menulist {
   min-width: 0 !important;
 }
 
+/* Karten mit nur einer Zeile (Ort, Teilnehmer, Kalender, Kategorie, Link) 36 px
+   hoch wie im Vorbild und im Einladungsfenster (vorher 46 bis 48 px); das
+   lässt der Notiz darunter mehr Platz */
+:root[mc-apple-event] #event-grid tr[data-mc-first][data-mc-last]:not([data-mc-card="title"]) {
+  min-height: 36px !important;
+  padding-block: 0 !important;
+}
+
+/* nur Titel und Zeit stehen neben dem Kalenderstreifen eingerückt; die Karten
+   darunter beginnen an seiner linken Kante wie im Vorbild und im
+   Schnellfenster – links und rechts 12 px wie die Knopfzeile */
+:root[mc-apple-event] #event-grid tr[data-mc-card]:not([data-mc-card="title"], [data-mc-card="time"]) {
+  margin-inline-start: -10px !important;
+}
+
 /* Beschriftungen nur in der Zeitkarte, rechtsbündig wie „Starts:“ */
 :root[mc-apple-event] #event-grid tr[data-mc-card]:not([data-mc-card="time"]):not([data-mc-card="category"]) > th {
   display: none !important;
@@ -25024,7 +25039,7 @@ datepicker[mc-inline] > menulist {
 
 /* Kategorie: Beschriftung direkt am linken Rand der Karte wie der Text der
    übrigen Karten (Ort, Teilnehmer, Kalender), nicht in der Spalte der
-   Zeitkarte – das wirkte wie ein Einzug */
+   Zeitkarte – das wirkte wie ein Einzug; Farbe wie die übrigen Beschriftungen */
 :root[mc-apple-event] #event-grid tr[data-mc-card="category"] > th {
   flex: none !important;
   padding-inline-end: 10px !important;
@@ -25033,10 +25048,6 @@ datepicker[mc-inline] > menulist {
 
 :root[mc-apple-event] #event-grid tr[data-mc-card="category"] > th > hbox {
   justify-content: flex-start !important;
-}
-
-:root[mc-apple-event] #event-grid tr[data-mc-card="category"] > th label {
-  color: var(--mt-text-tertiary) !important;
 }
 
 /* Zeitkarte wie freigegeben: Beschriftung ohne Doppelpunkt rechtsbündig
@@ -25094,7 +25105,7 @@ datepicker[mc-inline] > menulist {
   margin-inline-start: -6px !important;
 }
 
-/* Titel groß und halbfett */
+/* Titel groß und halbfett, Karte 46 px wie im Schnell- und Einladungsfenster */
 :root[mc-apple-event] #item-title {
   font-size: calc(17px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
@@ -25102,7 +25113,7 @@ datepicker[mc-inline] > menulist {
 }
 
 :root[mc-apple-event] #event-grid tr[data-mc-card="title"] {
-  padding-block: 4px !important;
+  padding-block: 3px !important;
 }
 
 /* Titel und Ort über die ganze Karte – sonst bleibt das Feld bei 20 Zeichen
@@ -25114,11 +25125,19 @@ datepicker[mc-inline] > menulist {
   box-sizing: border-box !important;
 }
 
-/* Teilnehmer: Text wie ein Platzhalter, mit Namen in Textfarbe */
+/* Platzhalter in einem Grau wie „Add Invitees“ und im Schnellfenster */
+:root[mc-apple-event] :is(#item-title, #item-location)::placeholder {
+  color: var(--mt-text-tertiary) !important;
+  opacity: 1 !important;
+}
+
+/* Teilnehmer: Text wie ein Platzhalter, mit Namen in Textfarbe; ohne den
+   Außenabstand der Knöpfe, sonst stand er 4 px weiter rechts als der Ort */
 :root[mc-apple-event] .mc-invitees {
   appearance: none !important;
   width: 100% !important;
   min-height: 28px !important;
+  margin: 0 !important;
   padding: 0 !important;
   border: none !important;
   background: none !important;
@@ -25132,10 +25151,11 @@ datepicker[mc-inline] > menulist {
   color: var(--mt-text) !important;
 }
 
-/* Kalenderfarbe als Streifen links */
+/* Kalenderfarbe als Streifen links, bündig mit den Karten darunter, 6 px vor
+   Titel und Zeit wie im Einladungsfenster */
 :root[mc-apple-event] #mc-calendar-stripe {
   position: absolute;
-  inset-inline-start: 10px;
+  inset-inline-start: 12px;
   width: 4px;
   border-radius: 2px;
 }
@@ -25150,7 +25170,7 @@ datepicker[mc-inline] > menulist {
 }
 
 :root[mc-apple-event] #event-grid-tab-vbox {
-  margin: 10px 12px 12px 22px !important;
+  margin: 10px 12px 12px !important;
   padding: 0 !important;
 }
 
@@ -25701,8 +25721,21 @@ datepicker[mc-inline] > menulist {
 
 #calendar-event-window[mc-event] #event-toolbar > toolbarbutton {
   min-width: 44px !important;
-  min-height: 32px !important;
+  height: var(--mt-btn-h, 30px) !important;
+  min-height: var(--mt-btn-h, 30px) !important;
   margin: 0 !important;
+}
+
+/* graue Knöpfe wie die Knopfzeile des Einladungsfensters (Knopf-Familie): Licht
+   von oben, gedrückt dunkler ohne Licht, gesperrt flach. Nur im Termin-Fenster,
+   das Aufgaben-Fenster behält seine Leiste */
+#calendar-event-window[mc-event] #event-toolbar > toolbarbutton:not(#button-saveandclose, [disabled]) {
+  box-shadow: var(--mt-btn-lite-shadow, none) !important;
+}
+
+#calendar-event-window[mc-event] #event-toolbar > toolbarbutton:not(#button-saveandclose, [disabled]):hover:active {
+  background-color: var(--mt-btn-press) !important;
+  box-shadow: var(--mt-btn-press-in) !important;
 }
 
 #calendar-event-window[mc-event] #event-toolbar > #button-saveandclose {

@@ -2496,7 +2496,9 @@ const MAIL_ZOOM_MAX = 3;
 // z ungerundet weiterreichen, sonst bleiben kleine Pinch-Schritte an der Rundung hängen
 function mailZoomStep(z, { deltaY = 0, deltaMode = 0, metaKey = false }) {
   const step = metaKey ? deltaY * (deltaMode ? 0.05 : 0.005) : deltaY * (deltaMode ? 0.05 : 0.01);
-  const log = Math.max(-0.25, Math.min(0.25, -step));
+  // eine Raste am Mausrad zählt überall höchstens 3 Zeilen (rund 15 %): Windows meldet je Raste die doppelte Zahl
+  const most = deltaMode ? 0.15 : 0.25;
+  const log = Math.max(-most, Math.min(most, -step));
   return Math.max(MAIL_ZOOM_MIN, Math.min(MAIL_ZOOM_MAX, z * Math.exp(log)));
 }
 

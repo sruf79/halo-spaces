@@ -15,3 +15,14 @@ test("Zoom: Pinch und ⌘ + Mausrad vergrößern bei negativem deltaY, in den Gr
   assert.equal(mailZoomStep(2.9, { deltaY: -400, deltaMode: 0 }), 3);
   assert.equal(mailZoomStep(0.52, { deltaY: 400, deltaMode: 0 }), 0.5);
 });
+
+test("Zoom: eine Raste am Mausrad zoomt gleich weit, auch wenn Windows die Zeilen verdoppelt", () => {
+  const { mailZoomStep } = lade();
+  for (const richtung of [-1, 1]) {
+    const mac = mailZoomStep(1, { deltaY: 3 * richtung, deltaMode: 1, metaKey: true });
+    const windows = mailZoomStep(1, { deltaY: 6 * richtung, deltaMode: 1, metaKey: true });
+    assert.equal(windows, mac);
+  }
+  // Strg + Mausrad (Windows, Linux) ebenso
+  assert.equal(mailZoomStep(1, { deltaY: -6, deltaMode: 1 }), mailZoomStep(1, { deltaY: -3, deltaMode: 1 }));
+});

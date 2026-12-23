@@ -1,0 +1,22 @@
+/* Am Mac „Scrollbalken einblenden: Immer“ (Maintainer 19.12.2026): die flache
+   Leiste aus scrollbar.css bleibt stehen, Griff und leise Spur, und nimmt
+   Klicks an. Sie bleibt über dem Inhalt, nichts verschiebt sich. Geladen als
+   Agent-Stilblatt nur bei dieser Systemeinstellung (oberflaeche.js). */
+scrollbar,
+scrollbar slider,
+scrollbar thumb {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+scrollbar[vertical] slider {
+  background: var(--mt-track-v) !important;
+}
+scrollbar:not([vertical]) slider {
+  background: var(--mt-track-h) !important;
+}
+
+/* die stehende Leiste gewinnt am Rand: die Greifzone der Trennlinie greift
+   nicht in die Fläche davor (sonst wie mc-bar-wins in userChrome.css) */
+hr[is="pane-splitter"][resize-direction="horizontal"]::before {
+  inset-inline-start: 0 !important;
+}

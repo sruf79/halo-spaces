@@ -199,7 +199,15 @@ Einspruchsrechts in Abschnitt 7 und in E, 14.11.2026). Jede Regel mit Quelle:
   abschneiden, Suchfeld wird beim Verkleinern nie wieder größer (9.11. und 11.11.2026, E).
 - **G11 Hell und dunkel, Systemakzent.** Werte für Hell und Dunkel, Akzent über `AccentColor`, keine
   dauerhaften Scrollbalken (A Konventionen „CSS“). Der Hauptknopf bleibt in der Systemfarbe (G15 Halo-Licht).
-  Seit 25.11.2026: Scrollleiste nur beim Scrollen, plastisch wie die Kapseln, über dem Inhalt, und nur wo der
+  Seit 19.12.2026: Der Griff der Scrollleiste ist eine flache, volle Fläche in einem Grau (hell Schwarz 42 %, dunkel
+  Weiß 42 %), ohne Lichtkante, Rand, Verlauf und Schatten (Maintainer 19.12.2026, Gesprächskanal designer: „ehrlich
+  gesagt bin ich nicht sicher ob die optik unserer scroll-leiste zum restlichen design von halo.spaces passt“, „aber
+  eine scroll-leiste ist doch fest oder? sollte die leiste dann nicht eher flach und voll sein?“, auf den Vorschlag:
+  „ja“). Eigene Leiste auf allen Systemen („wir sollten eigene flache leisten nehmen da breitere systemleisten bei
+  anderen betriebssystemen sonst unser GUI brechen könnten“). Ausnahme von „keine dauerhaften Scrollbalken“: Ist am
+  Mac „Scrollbalken einblenden: Immer“ gewählt, bleibt sie mit Spur stehen (Frage des Designers, Maintainer: „ja“).
+  Bis 19.12.2026: „plastisch wie die Kapseln“ (25.11.2026), Griff mit Licht quer (Variante A, 4.12.2026).
+  Seit 25.11.2026: Scrollleiste nur beim Scrollen, über dem Inhalt, und nur wo der
   Scrollbereich nicht begrenzt ist (Maintainer 25.11.2026, Gesprächskanal designer: „Alle bereiche wo der
   scrollbereich nicht limitiert ist (durch ende des monats zb) können die neue scrollbar kriegen. Aber vielleicht
   wäre ein plastischer look wie unsere plastischen kapseln besser?“, auf die Vorschau flach oder plastisch: „ja

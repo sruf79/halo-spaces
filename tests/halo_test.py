@@ -3054,11 +3054,11 @@ PLANUNG_JS = r"""
 
 
 def scrollbar_checks(m, results):
-    """Scrollleiste nur beim Scrollen, plastisch (GitHub #76): Form, Zeiger, Ausblenden, Stellen ohne Leiste."""
+    """Scrollleiste nur beim Scrollen, Griff flach (GitHub #76): Form, Zeiger, Ausblenden, Systemeinstellung, Stellen ohne Leiste."""
 
     def mailliste():
         # Mailliste mit 80 Mails: ohne Scrollen keine Leiste (durchsichtig, nimmt keine Klicks an); beim Scrollen der
-        # Griff 6 px breit, 2 px vom Rand, als gezeichnete Kapsel (hell grau, dunkel gedämpft), in den 8 px Luft rechts
+        # Griff 6 px breit, 2 px vom Rand, flach in einem Grau (hell Schwarz 42 %, dunkel Weiß 42 %), in den 8 px Luft rechts
         # der Karten; unter dem Zeiger 7 px, 1 px vom Rand, mit leiser Spur; etwa 1 s nach dem Scrollen wieder weg.
         # Leisten über dem Inhalt auf jedem System (ui.useOverlayScrollbars)
         res = m.js(SCROLL_JS + r"""
@@ -3094,35 +3094,131 @@ def scrollbar_checks(m, results):
         m.pointer([{"type": "pointerMove", "duration": 0, "x": x0, "y": y, "origin": "viewport"}])
         res["weg"] = m.js(SCROLL_JS + r"""await bis(() => !leiste().hasAttribute("active"), "Leiste aus nach dem Zeiger", 4000); return lage().spur;""")
         v, b, u, n = res["vorher"], res.get("beim") or {}, res["unter"], res["danach"]
-        hell = lambda c: sum(c) / 3
-        farbe_ok = lambda c: (55 <= hell(c) <= 115) if res["dunkel"] else (180 <= hell(c) <= 228)
+        # 42 % Schwarz bzw. Weiß über dem Grund daneben (unter dem Zeiger liegt dazwischen die leise Spur)
+        def farbe_ok(l, spur=False):
+            oben, deckung = (255, 0.05) if res["dunkel"] else (0, 0.04)
+            unter = [g * (1 - deckung) + oben * deckung if spur else g for g in l.get("grund", [0] * 3)]
+            return all(abs(c - (g * 0.58 + oben * 0.42)) <= 4 for c, g in zip(l.get("farbe", [-99] * 3), unter))
         ok = (res["ueber"] and res["breiteSoll"] == "auto" and v["deckkraft"] == 0 and v["zeiger"] == "none" and not v["aktiv"]
               and res["luft"] is not None and res["luft"] >= 8
               and b.get("aktiv") and b.get("griffBild") and b.get("dicke") == "6px" and not b.get("spur") and b.get("breite", 0) >= 10
-              and b.get("bis") == 3 and b.get("von") in (8, 9) and farbe_ok(b.get("farbe", [0, 0, 0]))
+              and b.get("bis") == 3 and b.get("von") == 8 and farbe_ok(b)
               and 600 <= res["aus"] <= 3000 and n["deckkraft"] == 0 and n["zeiger"] == "none"
-              and u["hover"] and u["dicke"] == "7px" and u["spur"] and u["bis"] == 2 and u["von"] in (8, 9) and farbe_ok(u["farbe"])
+              and u["hover"] and u["dicke"] == "7px" and u["spur"] and u["bis"] == 2 and u["von"] == 8 and farbe_ok(u, True)
               and u["bleibt"] and res["weg"] is False)
         return ok, f"{res}"
-    check("Scrollleiste: Mailliste nur beim Scrollen, plastisch 6 px 2 px vom Rand, unter dem Zeiger 7 px mit Spur, nach etwa 1 s weg (GitHub #76)",
+    check("Scrollleiste: Mailliste nur beim Scrollen, flach 6 px 2 px vom Rand, unter dem Zeiger 7 px mit Spur, nach etwa 1 s weg (GitHub #76)",
           mailliste, results)
 
-    def griff_quer():
-        # Licht quer zur Länge (Variante A, Maintainer 4.12.2026): der senkrechte Griff ist links heller als rechts,
-        # unabhängig von der Länge (Mailliste kurz, Einstellungen/Mailtext lang): Spalten links und rechts in Griffmitte vergleichen
-        res = m.js(SCROLL_JS + r"""
-          sc.scrollTop = 0; await bis(() => !leiste().hasAttribute("active"), "Leiste aus", 5000);
-          for (let i = 0; i < 3 && !out; i++) { sc.scrollBy(0, 300);
-            if (await until(() => leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 1, 800)) { var out = true; } }
-          const b = leiste().getBoundingClientRect(), y = lage().mitte, k = 2;
-          const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(b.right - 16, y - 2, 16, 4), k, "white");
-          const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0);
-          const p = cx.getImageData(0, 2 * k, cv.width, 1).data;
-          const hell = x => { const i = (x * k + 1) * 4; return (p[i] + p[i + 1] + p[i + 2]) / 3; };
-          // Griff 6 px, 2 px vom Rand: Spalten 8 (links, Lichtkante) bis 3 (rechts) von rechts gezählt, also x = 16 - 8 ... 16 - 3
-          return { links: hell(16 - 7), rechts: hell(16 - 4), sc: sc.scrollHeight, h: sc.clientHeight };""")
-        return res["links"] - res["rechts"] >= 6, f"{res}"
-    check("Scrollleiste: Griff mit Licht quer zur Länge, links heller als rechts (Variante A)", griff_quer, results)
+    def griff_flach():
+        # Griff flach und voll (Maintainer 19.12.2026): eine Fläche ohne Kante, Verlauf und Schatten – senkrecht und
+        # waagrecht, kurz (Mindestlänge) und lang, im Gerätepunkt-Bild (Maßstab 2) an eigenen Scrollflächen gemessen:
+        # alle Punkte im Inneren der Kapsel gleich (höchstens 3 Stufen), alle außerhalb wie der Grund daneben
+        res = m.js(MAILLIST_JS + r"""
+          const html = "http://www.w3.org/1999/xhtml", doc = a3.document, out = {};
+          const teile = (n, t = 0) => t > 4 ? [] : [...InspectorUtils.getChildrenForNode(n, true, false)].flatMap(c => [c, ...teile(c, t + 1)]);
+          for (const [name, quer, inhalt] of [["senkrecht kurz", false, 20000], ["senkrecht lang", false, 320], ["waagrecht kurz", true, 20000], ["waagrecht lang", true, 320]]) {
+            const box = doc.createElementNS(html, "div"), fuell = doc.createElementNS(html, "div");
+            box.style.cssText = `position:fixed;left:40px;top:40px;width:200px;height:200px;overflow:${quer ? "auto hidden" : "hidden auto"};background:Canvas;z-index:2147483647`;
+            fuell.style.cssText = quer ? `width:${inhalt}px;height:10px` : `width:10px;height:${inhalt}px`;
+            box.append(fuell); doc.body.append(box);
+            const leiste = () => teile(box).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical") != quer && n.getBoundingClientRect().width > 0);
+            await bis(leiste, "Leiste " + name, 4000);
+            let bm, b, t;
+            for (let i = 0; i < 4 && !bm; i++) {
+              box.scrollTo(quer ? 30 + i * 7 : 0, quer ? 0 : 30 + i * 7);
+              if (await until(() => leiste().hasAttribute("active") && Number(a3.getComputedStyle(leiste()).opacity) == 1, 800)) {
+                b = leiste().getBoundingClientRect(); t = teile(leiste()).find(n => n.localName == "thumb").getBoundingClientRect();
+                bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(b.left, b.top, b.width, b.height), 2, "white"); } }
+            const cv = d.createElementNS(html, "canvas"); cv.width = bm.width; cv.height = bm.height; const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0);
+            const p = cx.getImageData(0, 0, cv.width, cv.height).data;
+            // Kapsel in Gerätepunkten: 6 breit (12), 2 vom Rand, 2 vor den Enden des Griffs; „laengs“ = entlang der Leiste
+            const laengs0 = ((quer ? t.left - b.left : t.top - b.top) + 2) * 2, laengs1 = ((quer ? t.right - b.left : t.bottom - b.top) - 2) * 2;
+            const mitte = ((quer ? b.height : b.width) - 5) * 2, r = 6, innen = [], aussen = [];
+            for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) {
+              const u = (quer ? x : y) + 0.5, q = (quer ? y : x) + 0.5;
+              const abst = Math.hypot(Math.max(laengs0 + r - u, u - (laengs1 - r), 0), q - mitte), i = (y * cv.width + x) * 4;
+              const hell = (p[i] + p[i + 1] + p[i + 2]) / 3;
+              if (abst <= r - 1.5) innen.push(hell); else if (abst >= r + 1.5) aussen.push(hell); }
+            const spanne = a => [Math.min(...a), Math.max(...a)];
+            out[name] = { laenge: Math.round(quer ? t.width : t.height), innen: spanne(innen), aussen: spanne(aussen), n: innen.length,
+                          schatten: a3.getComputedStyle(teile(leiste()).find(n => n.localName == "thumb")).filter };
+            box.remove();
+          }
+          return out;""")
+        ok = len(res) == 4 and all(
+            v["n"] > 100 and v["innen"][1] - v["innen"][0] <= 3 and v["aussen"][1] - v["aussen"][0] <= 3
+            and abs(v["innen"][0] - v["aussen"][0]) >= 60 and v["schatten"] == "none"
+            and (v["laenge"] == 24 if n.endswith("kurz") else v["laenge"] > 80) for n, v in res.items())
+        return ok, f"{res}"
+    check("Scrollleiste: Griff flach und voll in einem Grau ohne Kante, Verlauf und Schatten, senkrecht und waagrecht, kurz und lang", griff_flach, results)
+
+    def immer():
+        # Am Mac „Scrollbalken einblenden: Immer“ (Maintainer 19.12.2026): die Leiste steht ohne Scrollen, mit Spur, über
+        # dem Inhalt (nichts verschiebt sich) und lässt sich ziehen; „Beim Scrollen“ wie bisher. Die Einstellung des Macs
+        # bleibt unberührt: nur das Lesen in halo.spaces wird für die Prüfung ersetzt, dann wie nach der Rückkehr aus den
+        # Systemeinstellungen gemeldet. Andere Systeme: auch mit „Always“ unverändert
+        sysv = subprocess.run(["defaults", "read", "-g", "AppleShowScrollBars"], capture_output=True, text=True) if sys.platform == "darwin" else None
+        erwartet_gelesen = sysv.stdout.strip() if sysv and sysv.returncode == 0 else None
+        setzen = r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const R = Cu.evalInSandbox("Rollbalken", g);
+          const stelle = wert => { g.__haloLesen ||= R.einstellung; R.einstellung = wert ? () => wert : g.__haloLesen; Services.obs.notifyObservers(null, "mac_app_activate"); };
+        """ % ADDON_ID
+        messen = r"""
+          const zustand = async () => { await bis(() => !a3.document.documentElement.classList.contains("mc-bar-wins"), "Greifzone der Trennlinie wieder frei", 4000); await ruhig(600); const l = lage(), s = await spalten(), karte = sc.querySelector(".card-container");
+            return { ...l, ...s, inhalt: [sc.clientWidth, Math.round(karte.getBoundingClientRect().right)],
+                     griff: stil(teil("thumb")).pointerEvents, zone: a3.getComputedStyle(a3.document.querySelector('hr[is="pane-splitter"][resize-direction="horizontal"]'), "::before").insetInlineStart }; };
+        """
+        try:
+            res = m.js(SCROLL_JS + setzen + messen + r"""
+              const out = { gelesen: R.einstellung() };
+              stelle("WhenScrolling"); sc.scrollTop = 0; await bis(() => !leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 0, "Leiste aus", 5000);
+              out.scrollen = await zustand();
+              stelle("Always"); out.immer = await zustand();
+              // Mailtext: eine danach geöffnete lange Mail zeigt den Griff ohne Scrollen (Spalten 8 bis 3 von rechts)
+              const langText = await folder("Scrollleiste Text", [{ id: "halo-sl-text", from: "Ben Muster <ben@example.invalid>", subject: "Halo langer Text", date: ago(1, 9), read: true }]);
+              if (!root.containsChildNamed("Scrollleiste Text lang")) await folder("Scrollleiste Text lang", []);
+              const tl = root.getChildNamed("Scrollleiste Text lang").QueryInterface(Ci.nsIMsgLocalMailFolder);
+              if (!tl.getTotalMessages(false)) tl.addMessage(["From: Ben Muster <ben@example.invalid>", "Subject: Halo sehr langer Text", "Date: " + rfc(ago(1, 9)), "Message-ID: <halo-sl-sehrlang@example.invalid>",
+                "Content-Type: text/plain; charset=UTF-8", "", [...Array(150).keys()].map(i => "Zeile " + i).join("\r\n"), ""].join("\r\n"));
+              await showFolder(tl); a3.threadTree.selectedIndex = 0;
+              const mp = () => a3.messageBrowser.contentDocument?.getElementById("messagepane");
+              await bis(() => mp()?.contentDocument?.body?.textContent?.includes("Zeile 149"), "lange Mail", 8000); await ruhig(900);
+              { const b = mp().getBoundingClientRect(), mb = a3.messageBrowser.getBoundingClientRect();
+                const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(off.left + mb.left + b.right - 16, off.top + mb.top + b.top, 16, 200), 1, "white");
+                const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
+                const p = c.getImageData(0, 0, 16, 200).data, grund = p[0];
+                out.mailtext = [...Array(16).keys()].filter(x => [...Array(200).keys()].some(y => Math.abs(p[(y * 16 + x) * 4] - grund) > 24)).map(x => 16 - x); }
+              await showFolder(lang); await asCards();
+              const t = teil("thumb").getBoundingClientRect();
+              out.zeiger = [Math.round(off.left + leiste().getBoundingClientRect().right - 5), Math.round(off.top + t.top + t.height / 2)];
+              return out;""")
+            x, y = res.pop("zeiger")
+            m.pointer([{"type": "pointerMove", "duration": 0, "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 0},
+                       {"type": "pointerMove", "duration": 100, "x": x, "y": y + 60, "origin": "viewport"}, {"type": "pointerUp", "button": 0}])
+            res["gezogen"] = m.js(SCROLL_JS + "await until(() => sc.scrollTop > 100, 1500); return Math.round(sc.scrollTop);")
+            m.pointer([{"type": "pointerMove", "duration": 0, "x": x - 300, "y": y, "origin": "viewport"}])
+            res.update(m.js(SCROLL_JS + setzen + messen + r"""
+              stelle("WhenScrolling"); sc.scrollTop = 0; await bis(() => !leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 0, "Leiste wieder aus", 5000);
+              return { wieder: await zustand() };"""))
+        finally:
+            m.js(setzen + "stelle(null); return 1;")
+        a, b, w = res["scrollen"], res["immer"], res["wieder"]
+        aus = lambda z: z["deckkraft"] == 0 and z["zeiger"] == "none" and not z["spur"] and z["n"] == 0
+        if sys.platform != "darwin":
+            steht_text = res["mailtext"] == []
+        else:
+            steht_text = res["mailtext"] == [8, 7, 6, 5, 4, 3]
+        if sys.platform == "darwin":
+            steht = (b["deckkraft"] == 1 and b["zeiger"] == "auto" and b["griff"] == "auto" and b["spur"] and not b["aktiv"]
+                     and b["bis"] == 3 and b["von"] == 8 and b["zone"] == "0px" and res["gezogen"] > 100)
+        else:
+            steht = aus(b)
+        ok = res["gelesen"] == erwartet_gelesen and aus(a) and aus(w) and steht and steht_text and a["inhalt"] == b["inhalt"] == w["inhalt"] and w["zone"] == a["zone"] != "0px"
+        return ok, f"{res}"
+    check("Scrollleiste: mit „Scrollbalken einblenden: Immer“ (Mac) steht sie mit Spur, lässt sich ziehen und verschiebt nichts, sonst nur beim Scrollen", immer, results)
 
     def ohne_leiste():
         # Mit Leiste, wo der Scrollbereich nicht begrenzt ist (stellvertretend Mailliste und Ordnerliste);

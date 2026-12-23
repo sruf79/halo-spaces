@@ -17,6 +17,43 @@
 // volle Breite der Bereiche-Leiste (CSS-Pixel, wie --mc-spaces-w)
 const SPALTE_VOLL = 89;
 
+// Bleiben die Scrollleisten stehen? Nur am Mac mit „Scrollbalken einblenden:
+// Immer“; „Automatisch“ (auch mit Maus) und „Beim Scrollen“ nicht
+const leistenImmer = (os, einstellung) => os == "Darwin" && einstellung == "Always";
+
+const Rollbalken = {
+  // Systemeinstellung des Macs (AppleShowScrollBars: "Always", "Automatic",
+  // "WhenScrolling"), null ohne Eintrag und auf anderen Systemen. Nur lesend;
+  // Thunderbird selbst verrät nur die Darstellung, nicht die Wahl
+  einstellung() {
+    if (Services.appinfo.OS != "Darwin") {
+      return null;
+    }
+    const { ctypes } = ChromeUtils.importESModule("resource://gre/modules/ctypes.sys.mjs");
+    const cf = ctypes.open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
+    try {
+      const ref = ctypes.voidptr_t, abi = ctypes.default_abi, UTF8 = 0x08000100;
+      const create = cf.declare("CFStringCreateWithCString", abi, ref, ref, ctypes.char.ptr, ctypes.uint32_t);
+      const copy = cf.declare("CFPreferencesCopyAppValue", abi, ref, ref, ref);
+      const text = cf.declare("CFStringGetCString", abi, ctypes.unsigned_char, ref, ctypes.char.ptr, ctypes.long, ctypes.uint32_t);
+      const release = cf.declare("CFRelease", abi, ctypes.void_t, ref);
+      const app = cf.declare("kCFPreferencesCurrentApplication", ref);
+      const key = create(null, "AppleShowScrollBars", UTF8);
+      const value = copy(key, app);
+      release(key);
+      if (value.isNull()) {
+        return null;
+      }
+      const buf = ctypes.char.array(64)();
+      const ok = text(value, buf, 64, UTF8);
+      release(value);
+      return ok ? buf.readString() : null;
+    } finally {
+      cf.close();
+    }
+  },
+};
+
 class EnhancerOberflaeche {
   // Suchfeld wie Apple Mail: Lupe links, Platzhalter nur „Search“/„Suchen“
   // (ohne „…“ und ohne ⌘+K-Hinweis). Liegt im Shadow-DOM, daher hier statt CSS.
@@ -1610,7 +1647,7 @@ class EnhancerOberflaeche {
     }
     this.restorers.push(() => ThemeSheet.removeAll());
     const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
-    // Scrollleisten nur beim Scrollen, plastisch (GitHub #76) – global, damit
+    // Scrollleisten nur beim Scrollen, Griff flach (GitHub #76) – global, damit
     // auch Nachrichtentexte und Dialoge ohne eigenes Design-Stylesheet erfasst
     // sind: noscroll.css nimmt sie dort ganz weg, wo der Scrollbereich begrenzt
     // ist, scrollbar.css (Agent-Stilblatt, nur das erreicht die Teile der
@@ -1627,8 +1664,8 @@ class EnhancerOberflaeche {
         }
       });
     }
-    // Leisten über dem Inhalt, nur beim Scrollen, auf jedem System und auch bei
-    // der Systemeinstellung „immer“; ausblenden 1 s nach dem Scrollen (wie unter
+    // Leisten über dem Inhalt auf jedem System, nur beim Scrollen (am Mac mit
+    // „immer“ bleiben sie stehen, unten); ausblenden 1 s nach dem Scrollen (wie unter
     // macOS). Als Vorgabe: eine eigene Einstellung in about:config bleibt.
     // Eine Vorgabe, die es vorher nicht gab, bleibt beim Zurücknehmen bis zum
     // Neustart stehen (Vorgaben werden nicht gespeichert): nach deleteBranch
@@ -1648,6 +1685,33 @@ class EnhancerOberflaeche {
         log("scrollbar pref error", pref, String(e).slice(0, 120));
       }
     }
+    // Am Mac „Scrollbalken einblenden: Immer“: dieselbe Leiste bleibt stehen.
+    // Neu gelesen bei Wechsel der Darstellung und wenn Thunderbird wieder nach
+    // vorn kommt (dazwischen liegen die Systemeinstellungen)
+    const immer = Services.io.newURI(`resource://mailcards/scrollbar-always.css?v=${extensionVersion}`);
+    const applyImmer = () => {
+      try {
+        const on = leistenImmer(Services.appinfo.OS, Rollbalken.einstellung());
+        const has = sss.sheetRegistered(immer, sss.AGENT_SHEET);
+        if (on && !has) {
+          sss.loadAndRegisterSheet(immer, sss.AGENT_SHEET);
+        } else if (!on && has) {
+          sss.unregisterSheet(immer, sss.AGENT_SHEET);
+        }
+      } catch (e) {
+        log("scrollbar setting error", String(e).slice(0, 120));
+      }
+    };
+    const immerObs = { observe: applyImmer };
+    const immerTopics = ["look-and-feel-changed", "mac_app_activate"];
+    immerTopics.forEach(t => Services.obs.addObserver(immerObs, t));
+    applyImmer();
+    this.restorers.push(() => {
+      immerTopics.forEach(t => Services.obs.removeObserver(immerObs, t));
+      if (sss.sheetRegistered(immer, sss.AGENT_SHEET)) {
+        sss.unregisterSheet(immer, sss.AGENT_SHEET);
+      }
+    });
     // Textmails in der Systemschrift – schaltet sofort mit der Einstellung um
     const plain = Services.io.newURI(`resource://mailcards/plaintext.css?v=${extensionVersion}`);
     const applyPlain = () => {

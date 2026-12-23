@@ -3186,6 +3186,10 @@ def scrollbar_checks(m, results):
               await showFolder(tl); a3.threadTree.selectedIndex = 0;
               const mp = () => a3.messageBrowser.contentDocument?.getElementById("messagepane");
               await bis(() => mp()?.contentDocument?.body?.textContent?.includes("Zeile 149"), "lange Mail", 8000); await ruhig(900);
+              // Thunderbird blendet die Leiste beim Laden kurz ein (unter Linux belegt: aktiv, nach 0,4 s Ausblenden weg):
+              // erst danach messen, sonst zählt das Aufblitzen als stehende Leiste bzw. fehlt am Mac der Beleg, dass sie bleibt
+              { const mw = () => mp().contentWindow, sbar = () => teile(mp().contentDocument.documentElement).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical"));
+                await bis(() => { const s = sbar(); return s && !s.hasAttribute("active") && ["0", "1"].includes(mw().getComputedStyle(s).opacity); }, "Aufblitzen beim Laden vorbei", 5000); await ruhig(300); }
               { const b = mp().getBoundingClientRect(), mb = a3.messageBrowser.getBoundingClientRect();
                 const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(off.left + mb.left + b.right - 16, off.top + mb.top + b.top, 16, 200), 1, "white");
                 const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);

@@ -14050,6 +14050,9 @@ def calendar_checks(m, results):
           await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
           const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
           const out = {}; const added = [];
+          // Bildzeit = Abstand der Zeitstempel der Bildwechsel, nicht performance.now() im Rückruf: der läuft nach einem
+          // langen Bild verspätet, dieselbe Verspätung zählte dann in zwei Bildern (gemessen 42 + 38 ms bei Bildwechseln
+          // von 17 + 50 ms), „slow“ schwankte dadurch bei gleichem Ablauf zwischen 3 und 8
           const frame = () => new Promise(r => w.requestAnimationFrame(r));
           try {
             const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
@@ -14065,7 +14068,7 @@ def calendar_checks(m, results):
             // längstes Eintragen in einem Stück (Thunderbird ruft addItems je Kalender bzw. je Häppchen)
             let longest = 0; const origAdd = mv.addItems;
             mv.addItems = function (items) { const t = performance.now(); const r = origAdd.call(this, items); longest = Math.max(longest, performance.now() - t); return r; };
-            const idle = []; let tp = performance.now(); for (let i = 0; i < 20; i++) { await frame(); const t = performance.now(); idle.push(t - tp); tp = t; }
+            const idle = []; let tp = await frame(); for (let i = 0; i < 20; i++) { const t = await frame(); idle.push(t - tp); tp = t; }
             out.idle = Math.round(idle.sort((a, b) => a - b)[10] * 10) / 10;
             const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
             const target = mv.monthbody.querySelector("calendar-month-day-box");
@@ -14077,10 +14080,10 @@ def calendar_checks(m, results):
                   if (!r || !r.width || r.top < head() - 1 || r.bottom > vb() + 1) continue;
                   if (![...box.querySelectorAll("calendar-month-day-box-item")].some(i => /^Halo Viel/.test(i.occurrence?.title || ""))) n++; } }
               return n; };
-            const s0 = mv.__mcScrollShifts; const times = []; let miss = 0, queued = 0, last = performance.now();
+            const s0 = mv.__mcScrollShifts; const times = []; let miss = 0, queued = 0, last = await frame();
             for (let i = 0; i < 120; i++) {
               target.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: rowH / 3, deltaMode: 0 }));
-              await frame(); const t = performance.now(); times.push(t - last); last = t; miss += missing();
+              const t = await frame(); times.push(t - last); last = t; miss += missing();
               queued = Math.max(queued, mv.__mcQueue?.items.length || 0);
             }
             const sorted = [...times].sort((a, b) => a - b);

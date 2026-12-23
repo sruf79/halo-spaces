@@ -166,7 +166,7 @@ Stunden, nur neon belegt: läuft trotzdem. Dann Arbeitskopie am Release-Stand un
 Bericht, das Skript schreibt, nachdem es Board und Issues neu gelesen hat (nur Offenes, seit der Prüfung Unverändertes):
 - **erledigt** nur, wenn jeder genannte Hash ein Commit auf `origin/main` ist und im Tag `v<version>` steckt (Board
   auch: derselbe Patch) und keine Abnahme offen ist: Board Notiz „erledigt in vX.Y.Z (<Hash>), Aufräumen nach Release
-  …“ und Done (nie Reihen n/m); Issue `gh issue close --reason completed` mit festem Text „Fixed in <erstes Release mit
+  …“ und Done (nie Reihen n/m, erkannt wie in Schritt 1, Tabelle „Reihe n/m“: Titel „Tests: …“ und Maße sind keine Reihen); Issue `gh issue close --reason completed` mit festem Text „Fixed in <erstes Release mit
   allen Hashes>. Thunderbird installs the update automatically. Thanks for reporting!“ (kein Text von Claude nach außen);
 - **rest**: neuer Eintrag für den Rest, der alte Done; **abnahme**: „Wartet auf Prüfung“; **zurueck**: Todo mit Grund;
 - **maintainer**: „Wartet auf OK“ und Ja/Nein-Frage nach `~/halo-aufgaben/aufraeumen-maintainer.md` (Morgenbrief,

@@ -49,7 +49,7 @@ Urteil (genau eines je Eintrag bzw. Issue)
   Ersatz, neuere Arbeit nie nach main). Das Skript setzt Todo mit deinem Grund; der Bau nimmt ihn wieder.
 - offen (nur Issues): noch Arbeit nötig oder nicht im Release (kurzer Grund, z. B. „Commit nach dem Release“).
 - ausgelassen: nicht prüfbar (Grund). Das nächste Release prüft erneut.
-Nie „erledigt“ bei: Reihen n/m (Titel mit n/m), Status „Wartet auf OK“, offener Abnahme („zur Abnahme“ ohne spätere
+Nie „erledigt“ bei: Reihen n/m (Titel mit n/m; Titel „Tests: …“ und Maße wie „125/150 %“ oder „30/24 px“ sind keine Reihen), Status „Wartet auf OK“, offener Abnahme („zur Abnahme“ ohne spätere
 „abgenommen“; dafür „abnahme“), Teil-Fix („teilweise“; dafür „rest“), Commit nur auf einem Neben- oder Prüfzweig (dafür
 „zurueck“), nur „Verhalten wirkt richtig“ ohne Commit, Abgelehntem ohne Ablehnung des Maintainers. Im Zweifel nicht „erledigt“. Ein Board-Eintrag, der nur durch eine
 Entscheidung überflüssig wurde (doppelt, abgelehnt), ist „maintainer“ mit der Frage, ob er geschlossen werden soll.

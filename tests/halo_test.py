@@ -14699,7 +14699,7 @@ def calendar_checks(m, results):
             // der 1. selbst (seine Woche hat keinen Namen darunter)
             const above = [new Date(first.getFullYear(), first.getMonth(), first.getDate() - 7)];
             const nxt = new Date(first.getFullYear(), first.getMonth(), first.getDate() - 6);
-            if (nxt.getMonth() != first.getMonth()) above.push(nxt);
+            if (nxt.getMonth() != first.getMonth() && first < day(7 * k + 6)) above.push(nxt);
             const free = new Date(first);
             for (const js of [...above, free]) {
               for (let h = 8; h < 20; h++) {

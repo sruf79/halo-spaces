@@ -23252,6 +23252,8 @@ def run_checks(m, version, profile, results):
         # kompakte Dichte: Abstand oben und unten gleich (früher unten ~10 px mehr)
         res = m.js('''
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          // „Lokale Ordner“ selbst anlegen: in der Datumsreihe (--only, --teil) läuft keine Prüfung davor, die sie anlegt
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
           const root = MailServices.accounts.localFoldersServer.rootFolder;
           if (!root.containsChildNamed("Karten")) { root.createSubfolder("Karten", null); await bis(() => root.containsChildNamed("Karten"), "Ordner Karten angelegt", 4000); }
           const f = root.getChildNamed("Karten");

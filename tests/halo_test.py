@@ -20403,6 +20403,94 @@ def run_checks(m, version, profile, results):
     check("Toolbar: Suchfeld als Lupe öffnet sich per Klick (und per Tastatur) auf Lupe + Platzhalter mit Fokus, dafür weichen Pillen; "
           "leer verlassen wieder die Lupe; wieder breit alles wie vorher (GitHub #67)", search_lupe_opens, results)
 
+    def search_lupe_glides():
+        # Suchfeld als Lupe: Öffnen und Schließen sind eine Bewegung. Bild für Bild im festen Takt: das Feld wächst nach links,
+        # sein rechtes Ende steht; weichende Knöpfe blenden aus und wandern dabei nie von „»“ weg; alles Übrige gleitet; das letzte
+        # Bild steht schon an der Endlage. Zurück ebenso, danach alles wie vorher. Läuft eine Suche, bleibt das Feld ohne Fokus
+        # offen. „Bewegung reduzieren“: sofort am Ende, kein Zwischenstand
+        res = m.js(r"""
+          const a3 = await toMail(), P = "ui.prefersReducedMotion";
+          const motion = Services.prefs.prefHasUserValue(P) ? Services.prefs.getIntPref(P) : null;
+          Services.prefs.setIntPref(P, 0);
+          const tpCmd = d.getElementById("calendar_toggle_todaypane_command");
+          const opened = !w.TodayPane.isVisible; if (opened) { tpCmd.doCommand(); await ruhig(1500); }
+          const c = d.getElementById("unifiedToolbarContent"), li = c.querySelector(':scope > li[item-id="search-bar"]');
+          const bar = li.querySelector("global-search-bar"), inp = bar.shadowRoot.querySelector("input");
+          const rund = x => Math.round(x * 10) / 10;
+          const bild = () => { const b = bar.getBoundingClientRect(), o = {};
+            for (const x of c.children) { const r = x.getBoundingClientRect(); if (x == li || x.getAttribute("item-id") == "spacer" || !r.width) continue;
+              o[x.id || x.getAttribute("item-id")] = [rund(r.left), rund(parseFloat(getComputedStyle(x).opacity))]; }
+            return { l: rund(b.left), r: rund(b.right), b: rund(b.width), g: getComputedStyle(inp).backgroundColor, o }; };
+          const st = () => ({ offen: li.hasAttribute("mc-search-open"), lupe: c.hasAttribute("mc-search-lupe"), ...bild(),
+            rest: [...c.children].filter(x => x.style.transform || x.style.opacity || x.hasAttribute("data-mc-vanish")).length + (li.style.getPropertyValue("--mc-search-extra") ? 1 : 0) });
+          const weg = () => a3.document.getElementById("threadTree").focus();
+          const film = async tun => { const bilder = [bild()]; tun(); await wait(20); await imTakt(600, () => bilder.push(bild())); await ruhig(500); bilder.push(bild()); return bilder; };
+          const out = {};
+          try {
+            weg(); let b = Math.min(1900, w.screen.availWidth);
+            await groesse(b, 900, 1500);
+            while (b > 820 && !(c.hasAttribute("mc-search-lupe") && bar.getBoundingClientRect().width < 42)) { b -= 30; await groesse(b, 900, 800); }
+            out.breite = b; out.verdeckt = w.document.hidden; out.zu = st();
+            out.auf = await film(() => inp.focus()); out.offen = st();
+            out.ab = await film(weg); out.wiederZu = st();
+            // laufende Suche: Feld bleibt ohne Fokus offen, geleert wird es wieder die Lupe
+            inp.focus(); await ruhig(800); inp.value = "kolibri"; weg(); await ruhig(800); out.sucht = st();
+            inp.value = ""; inp.focus(); await ruhig(300); weg(); await ruhig(800); out.geleert = st();
+            Services.prefs.setIntPref(P, 1); await bis(() => w.matchMedia("(prefers-reduced-motion: reduce)").matches, "Bewegung reduziert");
+            inp.focus(); out.sofort = { ...st(), laeuft: !!w.__mcSearchGliding };
+            weg(); await ruhig(500);
+          } finally {
+            inp.value = ""; weg();
+            if (motion === null) Services.prefs.clearUserPref(P); else Services.prefs.setIntPref(P, motion);
+            await ruhig(600);
+            if (opened) { tpCmd.doCommand(); await ruhig(800); }
+            await groesse(1500, 900, 800);
+          }
+          return out;""")
+        zu, offen = res.get("zu") or {}, res.get("offen") or {}
+        fehler = []
+        def pruefe(name, bilder, richtung):
+            breiten = [x["b"] for x in bilder]
+            weit = abs(breiten[-1] - breiten[0])
+            schritte = [(y - x) * richtung for x, y in zip(breiten, breiten[1:])]
+            if weit < 60: fehler.append(f"{name}: Feld ändert sich nur um {weit} px")
+            if min(schritte) < -0.6: fehler.append(f"{name}: Breite läuft zurück")
+            if len({round(x) for x in breiten}) < 6 or max(schritte) > 0.4 * weit: fehler.append(f"{name}: Feld springt (größter Schritt {max(schritte)} von {weit} px)")
+            if max(x["r"] for x in bilder) - min(x["r"] for x in bilder) > 1: fehler.append(f"{name}: rechtes Ende steht nicht")
+            # die Kurve läuft weich aus: ein großer letzter Schritt hieße, dass am Ende umgeschaltet statt geglitten wird
+            if [abs(x) for x in schritte if abs(x) >= 0.3][-1:] > [max(3, 0.06 * weit)]: fehler.append(f"{name}: Feld springt am Ende")
+            vorher, letzt, ruhe = bilder[0]["o"], bilder[-2], bilder[-1]
+            if abs(letzt["b"] - ruhe["b"]) > 1 or any(abs(letzt["o"].get(k, [-99])[0] - v[0]) > 1 for k, v in ruhe["o"].items()):
+                fehler.append(f"{name}: Sprung nach dem letzten Bild")
+            for k in set(vorher) | set(ruhe["o"]):
+                lage = [x["o"][k] for x in bilder if k in x["o"]]
+                deck = [x[1] for x in lage]
+                if k in vorher and k in ruhe["o"]:
+                    ganz = abs(lage[-1][0] - lage[0][0])
+                    if ganz > 8 and max(abs(y[0] - x[0]) for x, y in zip(lage, lage[1:])) > 0.4 * ganz: fehler.append(f"{name}: {k} springt")
+                    if [x for x in (abs(y[0] - x[0]) for x, y in zip(lage, lage[1:])) if x >= 0.3][-1:] > [max(3, 0.06 * ganz)]: fehler.append(f"{name}: {k} springt am Ende")
+                    if min(deck) < 0.99: fehler.append(f"{name}: {k} bleibt, blendet aber")
+                else:
+                    if not any(0.05 < x < 0.95 for x in deck): fehler.append(f"{name}: {k} blendet nicht")
+                    # Knöpfe wandern beim Weichen nach rechts zu „»“ (oder stehen, wenn er über sie gleitet), zurück umgekehrt
+                    if k != "mcToolbarOverflow" and any((y[0] - x[0]) * richtung < -0.6 for x, y in zip(lage, lage[1:])): fehler.append(f"{name}: {k} läuft von » weg")
+        if res.get("verdeckt"):
+            return True, f"Testfenster verdeckt – übersprungen {res.get('breite')}"
+        pruefe("auf", res["auf"], 1)
+        pruefe("zu", res["ab"], -1)
+        # die Fläche bleibt beim Wachsen sichtbar: der helle Fokusgrund kommt erst mit dem Ring, nicht im ersten Bild
+        if res["auf"] and any(x["g"] == res["auf"][-1]["g"] for x in res["auf"][:4]): fehler.append("auf: Feld ohne Fläche")
+        weicht = [k for k in zu.get("o", {}) if k not in offen.get("o", {})]
+        gleich = lambda z: not z.get("offen") and z.get("lupe") and abs(z["b"] - zu["b"]) <= 1 and z["o"].keys() == zu["o"].keys() \
+            and all(abs(z["o"][k][0] - v[0]) <= 1 for k, v in zu["o"].items()) and not z.get("rest")
+        ok = (not fehler and zu.get("lupe") and offen.get("offen") and not offen.get("rest") and bool(weicht) and "mcToolbarOverflow" in offen["o"]
+              and gleich(res["wiederZu"]) and res["sucht"]["offen"] and res["sucht"]["b"] >= offen["b"] - 1 and gleich(res["geleert"])
+              and not res["sofort"]["laeuft"] and not res["sofort"]["rest"] and abs(res["sofort"]["b"] - offen["b"]) <= 1)
+        kurz = {k: res.get(k) for k in ("breite", "zu", "offen", "wiederZu", "sucht", "geleert", "sofort")}
+        return ok, f"{fehler} weicht {weicht} {kurz} Breiten auf {[x['b'] for x in res['auf']]} zu {[x['b'] for x in res['ab']]}"
+    check("Toolbar: Suchfeld wächst aus der Lupe in einer Bewegung nach links, weichende Knöpfe wandern dabei zu „»“ und blenden aus, zurück genauso; "
+          "bei laufender Suche bleibt es offen, bei reduzierter Bewegung ohne Übergang", search_lupe_glides, results)
+
     def toolbar_overflow():
         # Symbolleisten-Überlauf wie Apple Mail (alle Bereiche): im schmalen Fenster mit Today-Pane ist das Suchfeld nur noch die
         # Lupe, Pillen weichen ganz (nie einzelne Knöpfe daraus, nichts ragt aus der Zeile), direkt links neben dem Suchfeld steht
@@ -33486,7 +33574,7 @@ Neu
             await bis(() => caps().length == 1, "Kapsel nach Enter"); await fertig("Betreff-Kapsel");
             out.cap1 = caps(); out.textAfter = input.value; out.closed = panel.state; out.subject = hits();
             const cap = bar.shadowRoot.querySelector("#mc-caps .mc-cap"), cr = cap.getBoundingClientRect(), b2 = bar.getBoundingClientRect(), cs = w.getComputedStyle(cap);
-            out.capGeo = { h: Math.round(cr.height), radius: cs.borderTopLeftRadius, inside: cr.left >= b2.left + 24 && cr.right <= b2.right - 24,
+            out.capGeo = { h: Math.round(cr.height), radius: cs.borderTopLeftRadius, inside: cr.left >= b2.left + 24 && cr.right <= b2.right - 24, platz: Math.round(b2.right - 28 - cr.right),
               pad: Math.round(parseFloat(w.getComputedStyle(input).paddingInlineStart) - (cr.right - b2.left)), ph: w.getComputedStyle(bar.shadowRoot.querySelector("div")).display };
             // 4. freier Text dazu: beides muss zutreffen; ↩ ohne Wahl sucht normal und merkt sich den Begriff
             type("rechnung"); await open(2, "Menü mit Kapsel offen"); bar.dispatchEvent(new w.CustomEvent("search", { detail: "rechnung", bubbles: true, composed: true }));
@@ -33547,7 +33635,7 @@ Neu
               and res.get("grey") and res.get("escStop") and res.get("escText") == "kolibri"
               and res.get("sel1") == 0 and res.get("selColor") and res.get("selNone") == 0 and res.get("selLast") == 2 and res.get("enterStop")
               and res.get("cap1") == ["Subject|kolibri"] and res.get("textAfter") == "" and res.get("closed") == "closed" and res.get("subject") == "sv-1,sv-3,sv-8"
-              and c.get("h") == 20 and c.get("radius") == "10px" and c.get("inside") and 0 <= c.get("pad", -1) <= 8 and c.get("ph") == "none"
+              and c.get("h") == 20 and c.get("radius") == "10px" and c.get("inside") and c.get("platz", 0) >= 80 and 0 <= c.get("pad", -1) <= 8 and c.get("ph") == "none"
               and res.get("both") == "sv-1" and res.get("capOnly") == "sv-1,sv-3,sv-8"
               and res.get("menu1") == "Subject*,Message,Attachment" and res.get("cap2") == ["Message|kolibri"] and res.get("body") == "sv-2"
               and res.get("bsStop") and res.get("capsAfterBs") == 0 and res.get("attrAfterBs") is False
@@ -33570,7 +33658,9 @@ Neu
         # Weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf wie „»“ daneben: Das Eingabefeld war durch seine
         # Innenabstände breiter als sein Platz (42 px, mit Kapsel aus dem Vorschlagsmenü 82 px), die graue Fläche lief
         # rechts unter den Knopf der Today-Pane, die Lupe stand 3 px zu weit links. Echter Zustand: Today-Pane auf, Fenster
-        # so breit, dass Pillen weichen; ohne Fokus, leer, mit Text und mit Kapsel
+        # so breit, dass Pillen weichen; ohne Fokus, leer und mit Text. Mit Kapsel läuft eine Suche, dann bleibt das Feld auch
+        # ohne Fokus offen (Maintainer 13.12.2026): breit genug für die Kapsel
+        # (ist dafür zu wenig Platz, sind alle Pillen gewichen, die weichen dürfen), ebenfalls nichts unter dem Knopf der Today-Pane
         res = m.js(r"""
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
@@ -33585,6 +33675,7 @@ Neu
             const ov = d.getElementById("mcToolbarOverflow").getBoundingClientRect(), t = d.getElementById("mcTodayToggle").getBoundingClientRect(), z = v => Math.round(v * 10) / 10;
             out.zustand[name] = { gesperrt: content.hasAttribute("mc-search-lupe") && !li.hasAttribute("mc-search-open"), fokus: sr.activeElement == input, caps: bar.hasAttribute("mc-caps"), text: input.value,
               breit: z(f.width), hoch: z(f.height), platz: z(l.width), versatz: z(f.left - l.left), lupe: z((i.left + i.right) / 2 - (f.left + f.right) / 2), radius: parseFloat(w.getComputedStyle(input).borderTopLeftRadius),
+              knoepfe: [...content.children].filter(x => x.id != "mcToolbarOverflow" && x != li && x.getAttribute("item-id") != "spacer" && x.getBoundingClientRect().width).map(x => x.getAttribute("item-id")).join(),
               abstand: z(f.left - ov.right), knopf: ov.width ? z(ov.width) : null, rechts: t.width ? z(t.left - f.right) : null };
             const R = new w.DOMRect(ov.left - 60, 0, Math.min(w.innerWidth, t.right + 20) - ov.left + 60, 52), bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(R, 2, "white");
             const c = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = bm.width; c.height = bm.height; c.getContext("2d").drawImage(bm, 0, 0); out.bilder[name] = c.toDataURL("image/png").split(",")[1];
@@ -33630,13 +33721,16 @@ Neu
         save_shots(res.pop("bilder"), "suche-lupe", res.get("dark"))
         z, o = res["zustand"], res["offen"]
         ok = (set(z) == {"kapsel", "leer", "text", "schmal"} and res["schmal"] <= 1240 and z["kapsel"]["caps"] and z["schmal"]["caps"] and z["text"]["text"]
+              and all(not s["gesperrt"] and not s["fokus"] and (s["breit"] >= 180 or s["breit"] >= 100 and s["knoepfe"] == "get-messages,write-message") and abs(s["breit"] - s["platz"]) <= 0.5 and abs(s["versatz"]) <= 0.5
+                      and 36 <= s["hoch"] <= 40 and s["radius"] >= s["hoch"] / 2 and s["knopf"] and abs(s["abstand"] - 6) <= 0.5
+                      and (s["rechts"] is None or s["rechts"] >= 0) for s in (z["kapsel"], z["schmal"]))
               and all(s["gesperrt"] and not s["fokus"] and abs(s["breit"] - 40) <= 0.5 and abs(s["platz"] - 40) <= 0.5 and abs(s["versatz"]) <= 0.5
                       and abs(s["lupe"]) <= 0.6 and s["radius"] >= s["hoch"] / 2 and 36 <= s["hoch"] <= 40 and s["knopf"] and abs(s["abstand"] - 6) <= 0.5
-                      and (s["rechts"] is None or s["rechts"] >= 0) for s in z.values())
+                      and (s["rechts"] is None or s["rechts"] >= 0) for s in (z["leer"], z["text"]))
               and res["daneben"] == [0, 0] and o["breit"] == o["platz"] > 80 and o["innen"] == ["30px", "10px"] and o["lupe"] == "4px")
         return ok, f"{res}"
     check("Mail-Suche: weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf mit mittiger Lupe, nichts liegt unter dem Knopf der "
-          "Today-Pane (leer, mit Text und mit Kapsel); mit Fokus wie bisher", search_lupe_round, results)
+          "Today-Pane (leer und mit Text); mit Kapsel und mit Fokus offen", search_lupe_round, results)
 
     def search_attachment():
         # Mail-Suche: Zeile „Attachment name contains“ und Kapsel „Attachment“. Die Namen kennt nur Thunderbirds Suchindex:

@@ -11840,7 +11840,8 @@ class CardEnhancer {
       });
     };
     const updateSideEdge = () => {
-      if (w.__mcSideFloat) {
+      // (wächst oder schrumpft das Suchfeld gerade, sind die Knöpfe nur verschoben: glideSearch misst am Ende nach)
+      if (w.__mcSideFloat || w.__mcSearchGliding) {
         return;
       }
       updateSideEdgeLayout();
@@ -11853,50 +11854,66 @@ class CardEnhancer {
     this.restorers.push(() => removeOverflowButton(w.document));
     // Suchfeld, das nur noch die Lupe ist: ein Klick darauf (bzw. der Fokus,
     // z. B. mit ⌘K) öffnet es wie in Apple Mail auf Lupe + Platzhalter, dafür
-    // weichen Pillen ins Menü „»“ (squeezeToolbar). Verliert es leer den Fokus,
-    // wird es wieder die Lupe. Vorher blieb es 40 px schmal, man tippte
-    // unsichtbar hinein (GitHub #67)
+    // weichen Pillen ins Menü „»“ (squeezeToolbar), alles in einer Bewegung
+    // (glideSearch). Verliert es leer den Fokus, wird es ebenso wieder die
+    // Lupe; solange eine Suche läuft, bleibt es offen (Maintainer 13.12.2026).
+    // Vorher blieb es 40 px schmal, man tippte unsichtbar hinein (GitHub #67)
     const searchLiOf = e => e.target?.closest?.('#unifiedToolbarContent > li[item-id="search-bar"]');
-    const searchInput = li => {
-      const bar = li.querySelector("global-search-bar, search-bar, .search-bar");
-      return bar?.shadowRoot?.querySelector("input") || li.querySelector("input");
-    };
+    // Leiste neu rechnen, bis sie still steht: ein Durchgang führt den Abstand
+    // nach „Verfassen“ erst teilweise nach (wie offsetsNow beim Gleiten der
+    // Today-Pane) – der Rest käme sonst erst nach der Bewegung und spränge
     const relayoutToolbar = () => {
-      this.sideEdgeUpdaters?.forEach(fn => fn());
-      this.offsetUpdaters?.forEach(fn => fn());
+      const content = w.document.getElementById("unifiedToolbarContent");
+      for (let i = 0, before = null; i < 4; i++) {
+        this.sideEdgeUpdaters?.forEach(fn => fn());
+        this.offsetUpdaters?.forEach(fn => fn());
+        const now = [...(content?.children || [])].map(li => Math.round(rectOf(li).left)).join();
+        if (now == before) {
+          break;
+        }
+        before = now;
+      }
     };
     const openSearch = e => {
       const li = searchLiOf(e);
-      // (nur, wenn es wegen weichender Pillen die Lupe ist; im Kalender und
-      // im Chat begrenzt die Umschaltung bzw. die Chat-Leiste seine Breite –
-      // dort brächte das Weichen der Pillen ihm keinen Platz)
-      if (!li || li.hasAttribute("mc-search-open") || !li.parentNode?.hasAttribute("mc-search-lupe") ||
-          ["calendar", "chat"].includes(w.document.documentElement.getAttribute("mc-tab"))) {
+      // (nur, wenn es wegen weichender Pillen die Lupe ist)
+      if (!li || li.hasAttribute("mc-search-open") || !li.parentNode?.hasAttribute("mc-search-lupe") || !searchOpens(w.document)) {
         return;
       }
-      li.setAttribute("mc-search-open", "");
-      relayoutToolbar();
+      glideSearch(w, () => li.setAttribute("mc-search-open", ""), relayoutToolbar, 250);
       // (die Lupe ist ein Knopf im Feld – der Klick soll ins Textfeld führen)
-      const input = searchInput(li);
+      const input = searchInputOf(li);
       if (input && input.getRootNode().activeElement != input) {
         input.focus();
       }
     };
-    const closeSearch = e => {
-      const li = searchLiOf(e);
-      if (!li?.hasAttribute("mc-search-open")) {
+    // offenes Feld wieder zur Lupe, wenn es leer ist und den Fokus nicht hat;
+    // Lupe öffnen, wenn ohne Klick eine Suche beginnt („Mails von …“ einer
+    // Kontaktkarte, Rückkehr in die Mail mit laufender Suche)
+    // (erst nach dem Fokuswechsel: innerhalb des Felds wandert er nur)
+    const settleSearch = () => w.setTimeout(() => {
+      const li = w.document.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]');
+      if (!li) {
         return;
       }
-      // (erst nach dem Fokuswechsel: innerhalb des Felds wandert er nur)
-      w.setTimeout(() => {
-        if (!li.hasAttribute("mc-search-open") || li.matches(":focus-within") || searchInput(li)?.value?.trim() ||
-            li.querySelector("global-search-bar[mc-caps]")) {
-          return;
-        }
-        li.removeAttribute("mc-search-open");
-        relayoutToolbar();
-      }, 0);
+      const open = li.hasAttribute("mc-search-open"), busy = searchBusy(li);
+      if (open && !busy && !li.matches(":focus-within")) {
+        glideSearch(w, () => li.removeAttribute("mc-search-open"), relayoutToolbar, 200);
+      } else if (!open && busy && li.parentNode.hasAttribute("mc-search-lupe") && searchOpens(w.document)) {
+        glideSearch(w, () => li.setAttribute("mc-search-open", ""), relayoutToolbar, 250);
+      }
+    }, 0);
+    const closeSearch = e => {
+      if (searchLiOf(e)?.hasAttribute("mc-search-open")) {
+        settleSearch();
+      }
     };
+    w.__mcSearchSettle = settleSearch;
+    w.__mcSearchGlide = change => glideSearch(w, change, relayoutToolbar, 250);
+    // Bereichswechsel mitten in der Bewegung: sofort ans Ende
+    const stopGlide = () => w.__mcSearchGlideStop?.();
+    const tabBar = w.document.getElementById("tabmail")?.tabContainer;
+    tabBar?.addEventListener("TabSelect", stopGlide);
     w.document.addEventListener("click", openSearch, true);
     w.document.addEventListener("focusin", openSearch, true);
     // (auch beim Tippen: lag der Fokus schon im Feld, als es zur Lupe wurde,
@@ -11909,6 +11926,10 @@ class CardEnhancer {
       w.document.removeEventListener("focusin", openSearch, true);
       w.document.removeEventListener("input", openSearch, true);
       w.document.removeEventListener("focusout", closeSearch, true);
+      tabBar?.removeEventListener("TabSelect", stopGlide);
+      w.__mcSearchGlideStop?.(false);
+      delete w.__mcSearchSettle;
+      delete w.__mcSearchGlide;
       w.document.querySelector("#unifiedToolbarContent > li[mc-search-open]")?.removeAttribute("mc-search-open");
     });
     this.sideEdgeUpdaters ??= new Set();
@@ -13709,6 +13730,7 @@ class CardEnhancer {
       if (!el || el.__mcAnimating) {
         return;
       }
+      w.__mcSearchGlideStop?.();
       const show = el.classList.contains("mc-side-hidden");
       const DURATION = motionMs(250);
       const curve = cubicBezier(0.25, 0.1, 0.25, 1);
@@ -14420,6 +14442,10 @@ class CardEnhancer {
         const term = target.input(currentTarget()?.cw)?.value || "";
         bar.overrideSearchTerm?.(term);
       }
+      // im anderen Bereich läuft keine Suche mehr: Feld nicht offen stehen lassen
+      if (!sameTab) {
+        w.__mcSearchSettle?.();
+      }
     };
     const hookSearchForwarding = () => {
       const content = w.document.getElementById("unifiedToolbarContent");
@@ -15068,6 +15094,7 @@ class CardEnhancer {
     // mit gleicher Dauer und Kurve. Ein Klick währenddessen kehrt beide um.
     // Bereiche bleiben über ⌃1–⌃5 bzw. das Menü erreichbar.
     const toggleSidebar = () => {
+      w.__mcSearchGlideStop?.(); // (ein gerade wachsendes Suchfeld zuerst an seine Endlage)
       // schwebt die Leiste gerade, sofort weg – der Knopf blendet sie richtig ein
       sideFloat.end?.(false);
       const spaces = w.gSpacesToolbar;

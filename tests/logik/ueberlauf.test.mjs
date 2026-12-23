@@ -41,6 +41,27 @@ test("Überlauf: geöffnetes Suchfeld braucht Platz für Lupe + Platzhalter, son
   assert.equal(searchLack(100, true, false, 0), 59);
 });
 
+test("Überlauf: Suchfeld mit Kapseln braucht seine ganze Breite, höchstens 333 px", () => {
+  const { searchLack } = lade();
+  assert.equal(searchLack(160, true, false, 285, true), 124);
+  assert.equal(searchLack(284, true, false, 285, true), 0);
+  assert.equal(searchLack(300, true, false, 420, true), 32);
+  // als Lupe gehalten ändert die Kapsel nichts
+  assert.equal(searchLack(40, false, true, 285, true), 0);
+});
+
+test("Suchfeld wächst: weichende Knöpfe sind nach der Hälfte weg, zurückkommende erscheinen danach, Lage ohne Sprung", () => {
+  const { glideAt } = lade();
+  const at = (m, p) => j(glideAt(m, p));
+  const weg = { x0: -30, x1: 10, o0: 1, o1: 0 }, her = { x0: 40, x1: 0, o0: 0, o1: 1 };
+  assert.deepEqual([0, 0.25, 0.5, 1].map(p => at(weg, p)), [{ x: -30, opacity: 1 }, { x: -20, opacity: 0.5 }, { x: -10, opacity: 0 }, { x: 10, opacity: 0 }]);
+  assert.deepEqual([0, 0.5, 0.75, 1].map(p => at(her, p)), [{ x: 40, opacity: 0 }, { x: 20, opacity: 0 }, { x: 10, opacity: 0.5 }, { x: 0, opacity: 1 }]);
+  // mitten in der Bewegung umgekehrt: weiter von der sichtbaren Deckkraft aus, sofort
+  assert.deepEqual([0, 0.5, 1].map(p => at({ x0: 8, x1: 0, o0: 0.4, o1: 1 }, p).opacity), [0.4, 0.7, 1]);
+  // Überlauf-Knopf: eigenes Fenster
+  assert.deepEqual([0, 0.2, 0.4, 1].map(p => at({ x0: 0, x1: 0, o0: 0, o1: 1, fade: [0, 0.4] }, p).opacity), [0, 0.5, 1, 1]);
+});
+
 test("Überlauf: Knopfzeile im Fenster einer Mail – Add-ons zuerst, dann rechts von außen nach innen, Antworten zuletzt, „Mehr“ nie (Board Nwzeo)", () => {
   const { headerPills } = lade();
   const ZEILE = ["hdrArchiveButton", "hdrTrashButton", "hdrJunkButton", "hdrReplyToSenderButton", "hdrSmartReplyButton", "hdrForwardButton",

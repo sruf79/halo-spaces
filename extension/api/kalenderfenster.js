@@ -1543,6 +1543,8 @@ class EnhancerKalender {
     }
     // Nachgleiten vom letzten Mal (settleToolbar) beenden, bevor gemessen wird
     panel.__mcSettleStop?.();
+    // ebenso ein gerade wachsendes oder schrumpfendes Suchfeld (glideSearch)
+    w.__mcSearchGlideStop?.();
     const showing = !w.TodayPane?.isVisible;
     const startMode = panel.currentMode;
     // Lage und Breite von Suchfeld und Knöpfen rechts davon VOR dem Umschalten

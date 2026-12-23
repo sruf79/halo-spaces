@@ -44,6 +44,11 @@ class EnhancerOberflaeche {
       input::-moz-search-clear-button { inline-size: clamp(0px, calc((var(--mc-search-lock, 999px) - 40px) * 999), 22px) !important; }
       div { inset-inline-start: 30px !important; inset-inline-end: 10px !important; }
       ${ellipsis}
+      :host([mc-growing]) input:focus-visible {
+        outline-color: color-mix(in srgb, var(--focus-outline-color) var(--mc-search-ring, 0%), transparent) !important;
+        /* (Fokusgrund erst mit dem Ring: ohne ihn stünde die Lupe beim Wachsen ohne Fläche im Weiß) */
+        background-color: color-mix(in srgb, var(--search-bar-focus-background) var(--mc-search-ring, 0%), var(--search-bar-background)) !important;
+      }
     `;
     bar.shadowRoot.appendChild(style);
 
@@ -72,7 +77,15 @@ class EnhancerOberflaeche {
         return;
       }
       const text = node.data;
+      const caps = bar.__mcCapsWidth || 0;
       const full = textWidth(node, text.length);
+      if (caps) {
+        // (der Platzhalter ist dann ausgeblendet und lässt sich nicht messen) Lupe, Kapseln, Platz für
+        // etwa zwölf Zeichen, Kreuz; der Text beginnt hinter dem sichtbaren Teil der Kapseln
+        setVar(li, "--mc-search-fit", `${Math.ceil(32 + caps + 90 + 28)}px`);
+        bar.__mcCapsFollow?.();
+        return;
+      }
       if (!full) {
         return; // (noch nicht dargestellt)
       }
@@ -81,10 +94,8 @@ class EnhancerOberflaeche {
       const ctx = canvas.getContext("2d");
       ctx.font = w.getComputedStyle(placeholder).font;
       const dots = ctx.measureText("…").width;
-      // 30 px links (Lupe), 14 px rechts; mit Kapseln der Mail-Suche
-      // (renderSearchCaps) kommen deren Breite und Platz zum Tippen dazu
-      const caps = bar.__mcCapsWidth || 0;
-      const fit = `${Math.ceil(caps ? 32 + caps + Math.max(full, 90) + 28 : 30 + full + 14)}px`;
+      // 30 px links (Lupe), 14 px rechts
+      const fit = `${Math.ceil(30 + full + 14)}px`;
       if (li && li.style.getPropertyValue("--mc-search-fit") != fit) {
         li.style.setProperty("--mc-search-fit", fit);
       }
@@ -1491,7 +1502,8 @@ class EnhancerOberflaeche {
       return true;
     };
     // beim Öffnen des Fensters erst zeigen, wenn die Stelle feststeht, danach die Stelle merken (ToolbarStart)
-    const update = () => ToolbarStart.run(top, measure, update, !!(top.__mcDry || top.__mcSpacesAnimating || win.__mcAnimating ||
+    // (nicht, solange das Suchfeld wächst oder schrumpft: Knöpfe sind dann nur verschoben, glideSearch misst am Ende nach)
+    const update = () => top.__mcSearchGliding || ToolbarStart.run(top, measure, update, !!(top.__mcDry || top.__mcSpacesAnimating || win.__mcAnimating ||
       top.document.getElementById("today-pane-panel")?.__mcAnimating));
     this.offsetUpdaters ??= new Set();
     this.offsetUpdaters.add(update);

@@ -295,10 +295,17 @@ class EnhancerSuchvorschlag {
   // Text im Feld neu suchen
   setSearchFilters(w, filters, text) {
     this.mailSearchFilters = filters;
-    this.renderSearchCaps(w);
+    // (Kapseln ändern die Breite des Felds: dieselbe Bewegung wie beim Öffnen)
+    if (w.__mcSearchGlide) {
+      w.__mcSearchGlide(() => this.renderSearchCaps(w));
+    } else {
+      this.renderSearchCaps(w);
+    }
     w.clearTimeout(w.__mcMailSearchTimer);
     this.mailSearch(w, text ?? this.searchFieldInput(w)?.value ?? "");
     w.__mcSearchPlaceholder?.();
+    // leer und ohne Fokus: zurück zur Lupe
+    w.__mcSearchSettle?.();
   }
 
   searchFieldBar(w) {
@@ -389,6 +396,7 @@ class EnhancerSuchvorschlag {
         bar.removeAttribute("mc-caps");
         bar.style.removeProperty("--mc-caps-w");
         delete bar.__mcCapsWidth;
+        delete bar.__mcCapsFollow;
         delete bar.__mcCapsSig;
         bar.__mcFit?.();
       });
@@ -413,13 +421,20 @@ class EnhancerSuchvorschlag {
       return cap;
     }));
     bar.toggleAttribute("mc-caps", filters.length > 0);
-    // erst mit voller Feldbreite messen (bar.__mcFit, styleSearch), sonst
-    // misst man die im schmalen Feld gestauchten Kapseln
-    const natural = [...box.children].reduce((sum, c) => sum + c.scrollWidth + 16 + 4, 0);
+    // natürliche Breite messen, sonst misst man die im schmalen Feld gestauchten Kapseln
+    box.style.maxInlineSize = "none";
+    box.style.inlineSize = "max-content";
+    const natural = Math.ceil(box.getBoundingClientRect().width);
+    box.style.removeProperty("max-inline-size");
+    box.style.removeProperty("inline-size");
     bar.__mcCapsWidth = filters.length ? natural : 0;
+    // der Text beginnt hinter den Kapseln, wie sie gerade zu sehen sind (styleSearch ruft das bei jeder Breite auf)
+    bar.__mcCapsFollow = () => {
+      const width = bar.__mcCapsWidth ? Math.ceil(box.getBoundingClientRect().width) : 0;
+      setVar(bar, "--mc-caps-w", `${width}px`);
+    };
     bar.__mcFit?.();
-    const width = filters.length ? Math.ceil(box.getBoundingClientRect().width) : 0;
-    bar.style.setProperty("--mc-caps-w", `${width}px`);
+    bar.__mcCapsFollow();
   }
 
   openSearchCapMenu(w, cap, index) {

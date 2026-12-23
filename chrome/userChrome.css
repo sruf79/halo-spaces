@@ -3469,6 +3469,17 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   min-width: min(160px, var(--mc-search-fit, 160px), var(--mc-search-lock, 160px)) !important;
 }
 
+/* „Bewegung reduzieren“: Die Regel weiter unten setzt überall eine Dauer von
+   1 ms, damit gleiten auch Breite und Abstände hier 1 ms lang. Wer gleich nach
+   dem Umschalten misst (Überlauf „»“, Suchfeld), sah noch die alten Maße, und
+   alle Knöpfe verschwanden für ein, zwei Bilder. Die Zeile steht sofort */
+@media (prefers-reduced-motion: reduce) {
+  #unifiedToolbarContent > li,
+  #unifiedToolbarContent > li[item-id="search-bar"] > .live-content {
+    transition: none !important;
+  }
+}
+
 /* Thunderbird gibt dem Suchfeld innen 5em Mindestbreite – sonst bliebe es
    bei rund 80 px stehen und Knöpfe müssten weichen, bevor es zur Lupe wird */
 #unifiedToolbarContent > li[item-id="search-bar"] :is(.search-bar, global-search-bar) {

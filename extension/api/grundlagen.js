@@ -1700,7 +1700,11 @@ function squeezeToolbar(doc, fits) {
   // Pillen wieder passen, gibt die Messung oben das Feld wieder frei
   // (Maintainer 11.11.2026).
   // Ausnahme: per Klick auf die Lupe geöffnet (mc-search-open, wie Apple Mail)
-  // bleibt es offen, dafür weichen die Pillen (GitHub #67)
+  // bleibt es offen, dafür weichen die Pillen (GitHub #67). Ebenso, solange
+  // eine Suche läuft: als Lupe sähe man nicht, dass gesucht wird
+  if (searchBusy(search) && searchOpens(doc)) {
+    search.setAttribute("mc-search-open", "");
+  }
   if (!search?.hasAttribute("mc-search-open")) {
     lockSearch(content, search, true);
   }
@@ -1732,10 +1736,13 @@ function squeezeToolbar(doc, fits) {
 // (mc-search-open) braucht es Lupe + Platzhalter (160 px bzw.
 // --mc-search-fit, wenn kürzer) – sonst hörten die Pillen auf zu weichen,
 // sobald es 42 px breit war, und man tippte weiter in ein fast unsichtbares
-// Feld (GitHub #67; reine Funktion, siehe tests/logik/ueberlauf.test.mjs)
-function searchLack(width, open, lupe, fit) {
+// Feld (GitHub #67; reine Funktion, siehe tests/logik/ueberlauf.test.mjs).
+// Mit Kapseln (caps, „From …“) braucht es seine ganze Breite (--mc-search-fit,
+// höchstens 333 px), sonst ist die Kapsel auf zwei Buchstaben gekürzt
+function searchLack(width, open, lupe, fit, caps = false) {
   if (open) {
-    return Math.max(0, Math.min(160, fit || 160) - 1 - width);
+    const most = caps ? 333 : 160;
+    return Math.max(0, Math.min(most, fit || most) - 1 - width);
   }
   return lupe || width > 41 ? 0 : 42 - width;
 }
@@ -1747,7 +1754,189 @@ function searchLackOf(content, search) {
     return 0;
   }
   return searchLack(width, search.hasAttribute("mc-search-open"), content.hasAttribute("mc-search-lupe"),
-    parseFloat(search.style.getPropertyValue("--mc-search-fit")));
+    parseFloat(search.style.getPropertyValue("--mc-search-fit")), !!search.querySelector("global-search-bar[mc-caps]"));
+}
+
+// Eingabefeld im Suchfeld der Leiste (liegt im Schatten-DOM)
+function searchInputOf(li) {
+  const bar = li?.querySelector("global-search-bar, search-bar, .search-bar");
+  return bar?.shadowRoot?.querySelector("input") || li?.querySelector("input") || null;
+}
+
+// Läuft eine Suche (Text im Feld oder Kapseln)?
+function searchBusy(li) {
+  return !!(li && (searchInputOf(li)?.value?.trim() || li.querySelector("global-search-bar[mc-caps]")));
+}
+
+// Öffnet sich die Lupe in diesem Bereich? Im Kalender und im Chat begrenzt die
+// Umschaltung bzw. die Chat-Leiste die Breite des Suchfelds, dort brächte das
+// Weichen der Pillen ihm keinen Platz
+function searchOpens(doc) {
+  return !["calendar", "chat"].includes(doc.documentElement.getAttribute("mc-tab"));
+}
+
+// Eine Bewegung der Symbolleiste zum Zeitpunkt p (0 → 1, schon mit Kurve):
+// Verschiebung gegenüber der Endlage und Deckkraft. Wer weicht, ist nach der
+// Hälfte weg, wer zurückkommt, erscheint in der zweiten Hälfte (die Nachbarn
+// gleiten dazwischen an ihren Platz); fade verlegt das Fenster (reine
+// Funktion, siehe tests/logik/ueberlauf.test.mjs)
+function glideAt({ x0, x1, o0, o1, fade }, p) {
+  const [a, b] = fade || (o1 < o0 ? [0, 0.5] : o0 > 0 ? [0, 1] : [0.5, 1]);
+  const k = Math.min(1, Math.max(0, (p - a) / (b - a)));
+  return { x: x0 + (x1 - x0) * p, opacity: o0 + (o1 - o0) * k };
+}
+
+// Suchfeld öffnen, schließen oder in der Breite ändern, in einer Bewegung wie
+// in Apple Mail: Das Feld wächst nach links (Ende fest), weichende Pillen
+// schieben sich zum Überlauf-Knopf „»“ und blenden aus, „»“ und die übrigen
+// Knöpfe gleiten an ihren Platz; zurück genau umgekehrt. Das Layout steht vom
+// ersten Bild an am Ende, dazwischen wird nur verschoben (wie beim Gleiten der
+// Today-Pane, animateTodayPane), darum springt am Ende nichts.
+// change() schaltet um, relayout() rechnet die Leiste danach neu. Ein neuer
+// Aufruf während der Bewegung setzt an der sichtbaren Stelle an. Solange
+// __mcSearchGliding steht, messen die Kanten der Leiste nicht nach.
+const GLIDE_VARS = ["--mc-search-left", "--mc-ta-left"];
+const GLIDE_VAR_IDS = ["task-addition-box", "task-actions-toolbar"];
+function glideSearch(win, change, relayout, ms) {
+  const doc = win.document;
+  const content = doc.getElementById("unifiedToolbarContent");
+  const search = content?.querySelector(':scope > li[item-id="search-bar"]');
+  const DURATION = motionMs(ms);
+  const still = DURATION <= 1 || !search || win.__mcSpacesAnimating || doc.getElementById("today-pane-panel")?.__mcAnimating ||
+    doc.getElementById("tabmail")?.currentAbout3Pane?.__mcAnimating;
+  if (still) {
+    win.__mcSearchGlideStop?.(false);
+    change();
+    relayout();
+    return;
+  }
+  const isSpacer = li => li.getAttribute("item-id") == "spacer";
+  const look = () => new Map([...content.children].filter(li => !isSpacer(li) && !li.hidden).map(li => {
+    const r = rectOf(li);
+    const cs = r.width ? win.getComputedStyle(li) : null;
+    return [li, cs && { left: r.left, right: r.right, width: r.width, top: li.getBoundingClientRect().top, display: cs.display, opacity: parseFloat(cs.opacity) }];
+  }).filter(([, at]) => at));
+  // Leisten in derselben Zeile, die sich nach dem Suchfeld richten (Aufgaben)
+  const looseVars = () => GLIDE_VAR_IDS.flatMap(id => {
+    const el = doc.getElementById(id);
+    return el ? GLIDE_VARS.map(name => [el, name, parseFloat(el.style.getPropertyValue(name))]) : [];
+  });
+  const from = look();
+  const varsFrom = looseVars();
+  const extraNow = parseFloat(search.style.getPropertyValue("--mc-search-extra")) || 0;
+  const widthFrom = from.get(search)?.width + extraNow;
+  win.__mcSearchGlideStop?.(false);
+  change();
+  relayout();
+  const to = look();
+  const varsTo = looseVars();
+  if (!from.has(search) || !to.has(search)) {
+    return;
+  }
+  const dir = doc.__mcRtl ? -1 : 1; // (Lagen aus rectOf zählen in Schreibrichtung)
+  const chevron = doc.getElementById(OVERFLOW_ID);
+  const edgeMove = from.get(search).left - to.get(search).left;
+  const extra = widthFrom - to.get(search).width;
+  // ganze Pillen bewegen sich gemeinsam: Ende der Pille, zu der ein Knopf gehört
+  const pillOf = li => SQUEEZE_PILLS.find(pill => pill.includes(li.getAttribute("item-id"))) || [li.getAttribute("item-id")];
+  const pillEnd = (li, at) => Math.max(...[...at].filter(([other]) => pillOf(li).includes(other.getAttribute("item-id"))).map(([, r]) => r.right));
+  // Weg einer Pille bis unter „»“, nie von ihm weg: über weiter rechts stehende gleitet „»“ hinweg
+  const intoChevron = (li, at, chevronEnd) => Math.max(0, chevronEnd - pillEnd(li, at));
+  const chevronFrom = from.get(chevron)?.right ?? (to.has(chevron) ? to.get(chevron).right + edgeMove : from.get(search).left);
+  const chevronTo = to.get(chevron)?.right ?? (from.has(chevron) ? from.get(chevron).right - edgeMove : to.get(search).left);
+  const moves = [];
+  const leaving = [];
+  for (const [li, at] of from) {
+    const end = to.get(li);
+    if (end) {
+      if (Math.abs(at.left - end.left) >= 0.5 || at.opacity < end.opacity) {
+        moves.push({ li, y: 0, x0: at.left - end.left, x1: 0, o0: at.opacity, o1: end.opacity });
+      }
+    } else if (li.hasAttribute("mc-squeezed")) {
+      leaving.push([li, at]);
+    }
+  }
+  for (const [li, end] of to) {
+    if (!from.has(li)) {
+      moves.push(li == chevron
+        ? { li, y: 0, x0: edgeMove, x1: 0, o0: 0, o1: end.opacity, fade: [0, 0.4] }
+        : { li, y: 0, x0: intoChevron(li, to, chevronFrom), x1: 0, o0: 0, o1: end.opacity });
+    }
+  }
+  if (!moves.length && !leaving.length && Math.abs(extra) < 0.5) {
+    return;
+  }
+  // Weichende bleiben außerhalb des Flusses sichtbar (data-mc-vanish), von ihrer alten Stelle aus
+  for (const [li, at] of leaving) {
+    li.style.setProperty("--mc-vanish-display", at.display);
+    li.setAttribute("data-mc-vanish", "");
+    const base = rectOf(li);
+    const x0 = at.left - base.left;
+    moves.push({
+      li, y: at.top - li.getBoundingClientRect().top, x0, o0: at.opacity, o1: 0,
+      ...(li == chevron ? { x1: x0 - edgeMove, fade: [0.6, 1] } : { x1: x0 + intoChevron(li, from, chevronTo) }),
+    });
+  }
+  const vars = varsTo.map(([el, name, end], i) => ({ el, name, start: varsFrom[i]?.[2], end }))
+    .filter(v => Number.isFinite(v.start) && Number.isFinite(v.end) && Math.abs(v.start - v.end) >= 1);
+  const bar = search.querySelector("global-search-bar");
+  const grows = extra < -0.5;
+  // das Feld deckt zu, was unter ihm weicht (erstes Stück einer Kapsel liegt sonst höher)
+  search.style.setProperty("z-index", "3", "important");
+  bar?.toggleAttribute("mc-growing", grows);
+  const show = p => {
+    for (const m of moves) {
+      const { x, opacity } = glideAt(m, p);
+      m.li.style.transform = Math.abs(x) >= 0.25 || m.y ? `translate(${(dir * x).toFixed(2)}px, ${m.y.toFixed(2)}px)` : "";
+      m.li.style.setProperty("opacity", opacity.toFixed(3));
+    }
+    search.style.setProperty("--mc-search-extra", `${(extra * (1 - p)).toFixed(2)}px`);
+    // der Fokusring und mit ihm der helle Grund kommen erst gegen Ende
+    bar?.style.setProperty("--mc-search-ring", `${Math.round(Math.max(0, p - 0.8) * 500)}%`);
+    for (const v of vars) {
+      v.el.style.setProperty(v.name, `${(v.start + (v.end - v.start) * p).toFixed(2)}px`);
+    }
+  };
+  let timer = null;
+  // aufräumen: alles steht damit an der Endlage; again: danach nachmessen
+  const stop = (again = true) => {
+    if (win.__mcSearchGlideStop != stop) {
+      return;
+    }
+    delete win.__mcSearchGlideStop;
+    delete win.__mcSearchGliding;
+    win.clearTimeout(timer);
+    win.removeEventListener("resize", stop);
+    for (const { li } of moves) {
+      li.style.transform = "";
+      li.style.removeProperty("opacity");
+      li.removeAttribute("data-mc-vanish");
+      li.style.removeProperty("--mc-vanish-display");
+    }
+    search.style.removeProperty("--mc-search-extra");
+    search.style.removeProperty("z-index");
+    bar?.removeAttribute("mc-growing");
+    bar?.style.removeProperty("--mc-search-ring");
+    for (const v of vars) {
+      v.el.style.setProperty(v.name, `${v.end}px`);
+    }
+    if (again) {
+      relayout();
+    }
+  };
+  win.__mcSearchGliding = true;
+  win.__mcSearchGlideStop = stop;
+  // beim Ziehen der Fensterbreite keine Bewegung: sofort ans Ende
+  win.addEventListener("resize", stop);
+  // (Sicherheitsnetz: in einem verdeckten Fenster kommen keine Bilder)
+  timer = win.setTimeout(stop, 2000);
+  show(0);
+  animiere(win, {
+    dauer: DURATION,
+    kurve: cubicBezier(0.25, 0.1, 0.25, 1),
+    bild: p => win.__mcSearchGlideStop == stop && show(p),
+    ende: () => stop(),
+  });
 }
 
 // Suchfeld auf die Lupe festhalten (mc-search-lupe), solange Pillen weichen

@@ -27,12 +27,3 @@ test("Vorkommen: bei „alle“ verschiebt ein neues Datum die Serie um dieselbe
   assert.equal(shiftSeriesTime(null, null, alt), alt);
   assert.equal(shiftSeriesTime(serie, null, alt), alt);
 });
-
-test("Serie ohne Datum: Wiederholung fällt mit dem letzten Datum weg, ein Vorkommen darf nicht ohne beide Daten bleiben", () => {
-  const { datelessFix } = lade();
-  assert.equal(datelessFix(true, false, false, false), "drop");
-  assert.equal(datelessFix(true, true, false, false), "refuse");
-  assert.equal(datelessFix(true, false, false, true), "ok");
-  assert.equal(datelessFix(true, true, true, false), "ok");
-  assert.equal(datelessFix(false, false, false, false), "ok");
-});

@@ -15,10 +15,6 @@
 // TRANSLATIONS eintragen.
 // ---------------------------------------------------------------------------
 const DE = {
-  "One duplicate of this selection will also be deleted.": "Eine Dublette dieser Auswahl wird mitgelöscht.",
-  "{n} duplicates of this selection will also be deleted.": "{n} Dubletten dieser Auswahl werden mitgelöscht.",
-  "One duplicate of this selection will also be removed from the list.": "Eine Dublette dieser Auswahl wird ebenfalls aus der Liste entfernt.",
-  "{n} duplicates of this selection will also be removed from the list.": "{n} Dubletten dieser Auswahl werden ebenfalls aus der Liste entfernt.",
   "Add Rule": "Regel hinzufügen",
   "Edit": "Bearbeiten",
   "No Rules": "Keine Regeln",
@@ -648,10 +644,6 @@ const DE = {
   "Change All Future Tasks": "Alle zukünftigen Aufgaben ändern",
 };
 const FR = {
-  "One duplicate of this selection will also be deleted.": "Un doublon de cette sélection sera aussi supprimé.",
-  "{n} duplicates of this selection will also be deleted.": "{n} doublons de cette sélection seront aussi supprimés.",
-  "One duplicate of this selection will also be removed from the list.": "Un doublon de cette sélection sera aussi retiré de la liste.",
-  "{n} duplicates of this selection will also be removed from the list.": "{n} doublons de cette sélection seront aussi retirés de la liste.",
   "Add Rule": "Ajouter une règle",
   "Edit": "Modifier",
   "No Rules": "Aucune règle",
@@ -1280,10 +1272,6 @@ const FR = {
   "Change All Future Tasks": "Modifier toutes les tâches futures",
 };
 const ES = {
-  "One duplicate of this selection will also be deleted.": "También se eliminará un duplicado de esta selección.",
-  "{n} duplicates of this selection will also be deleted.": "También se eliminarán {n} duplicados de esta selección.",
-  "One duplicate of this selection will also be removed from the list.": "También se quitará de la lista un duplicado de esta selección.",
-  "{n} duplicates of this selection will also be removed from the list.": "También se quitarán de la lista {n} duplicados de esta selección.",
   "Add Rule": "Añadir regla",
   "Edit": "Editar",
   "No Rules": "No hay reglas",
@@ -1912,10 +1900,6 @@ const ES = {
   "Change All Future Tasks": "Cambiar todas las tareas futuras",
 };
 const IT = {
-  "One duplicate of this selection will also be deleted.": "Verrà eliminato anche un duplicato di questa selezione.",
-  "{n} duplicates of this selection will also be deleted.": "Verranno eliminati anche {n} duplicati di questa selezione.",
-  "One duplicate of this selection will also be removed from the list.": "Verrà rimosso dall’elenco anche un duplicato di questa selezione.",
-  "{n} duplicates of this selection will also be removed from the list.": "Verranno rimossi dall’elenco anche {n} duplicati di questa selezione.",
   "Add Rule": "Aggiungi regola",
   "Edit": "Modifica",
   "No Rules": "Nessuna regola",

@@ -179,7 +179,6 @@ class ConversationCards {
 
   hide() {
     this.seq++;
-    this.gesperrt = false;
     this.shown = null;
     this.copies = null;
     clearTimeout(this.readyTimer);
@@ -608,7 +607,6 @@ class ConversationCards {
       c.classList.remove("mc-selected");
     }
     card.classList.add("mc-selected");
-    this.gesperrt = false;
     this.refreshToolbar();
     // eigenes Fenster: die Knöpfe oben gehören zur Mailansicht unter den
     // Karten – sie zeigt die gewählte Mail, damit Antworten, Löschen …

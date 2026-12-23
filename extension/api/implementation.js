@@ -3532,89 +3532,6 @@ function hookComposeRows(win, cleanups) {
   });
 }
 
-// Adressbuch: Regel für doppelte Kontakte (Zusammenführen in der Liste und
-// Mitlöschen). Gleichnamige Kontakte sind nur dann derselbe Mensch, wenn sie
-// – beide mit E-Mail – dieselbe E-Mail haben, sonst nur bei einer gemeinsamen
-// Telefonnummer. Zwei verschiedene Personen gleichen Namens ohne E-Mail
-// (verschiedene Nummern) galten früher als einer: die zweite war unsichtbar und
-// wurde beim Löschen der ersten mitgelöscht.
-// Telefonnummer zum Vergleich: nur Ziffern; ab 8 Ziffern zählen die letzten 8
-// (+43 660 …, 0043 660 … und 0660 … sind gleich), kürzere nur ganz gleich
-function phoneKey(text) {
-  const digits = String(text || "").replace(/\D/g, "");
-  return digits.length < 3 ? "" : digits.length > 8 ? digits.slice(-8) : digits;
-}
-// a, b: { name, email, phones } (phones: Liste von phoneKey-Werten, darf ein
-// Getter sein – gelesen wird sie erst, wenn Name gleich und eine E-Mail fehlt)
-function sameContact(a, b) {
-  if (!a?.name || a.name != b?.name) {
-    return false;
-  }
-  if (a.email && b.email) {
-    return a.email == b.email;
-  }
-  const mine = new Set((a.phones || []).filter(Boolean));
-  return mine.size > 0 && (b.phones || []).some(p => p && mine.has(p));
-}
-// Teilt Kontakte in Gruppen desselben Menschen (Liste von Index-Listen in der
-// Reihenfolge der Eingabe; null-Einträge stehen allein). Zwei Durchgänge, damit
-// die Sortierung nicht entscheidet: erst nach E-Mail, dann Kontakte ohne E-Mail
-// über die Nummer. Passt ein Kontakt ohne E-Mail zu mehr als einer Gruppe, bleibt
-// er allein; Kontakte ohne E-Mail untereinander nur, wenn er mit jedem der Gruppe
-// eine Nummer teilt (keine Ketten über verschiedene Nummern)
-function contactClusters(entries) {
-  const clusters = [];
-  const byName = new Map();
-  entries.forEach((e, i) => {
-    if (!e?.name) {
-      clusters.push([i]);
-      return;
-    }
-    const list = byName.get(e.name) || [];
-    byName.set(e.name, list);
-    list.push(i);
-  });
-  for (const list of byName.values()) {
-    const groups = [];
-    const byMail = new Map();
-    const without = [];
-    for (const i of list) {
-      const mail = entries[i].email;
-      if (!mail) {
-        without.push(i);
-        continue;
-      }
-      if (!byMail.has(mail)) {
-        byMail.set(mail, []);
-        groups.push(byMail.get(mail));
-      }
-      byMail.get(mail).push(i);
-    }
-    const mailGroups = [...groups];
-    const loose = [];
-    for (const i of without) {
-      const e = entries[i];
-      const hits = mailGroups.filter(g => g.some(j => sameContact(e, entries[j])));
-      if (hits.length == 1) {
-        hits[0].push(i);
-      } else if (!hits.length) {
-        const fits = loose.filter(g => g.every(j => sameContact(e, entries[j])));
-        if (fits.length == 1) {
-          fits[0].push(i);
-        } else {
-          const g = [i];
-          loose.push(g);
-          groups.push(g);
-        }
-      } else {
-        groups.push([i]);
-      }
-    }
-    clusters.push(...groups);
-  }
-  return clusters.map(g => g.sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
-}
-
 // Kontakte am ⊕ der Empfängerzeile (Board „Kontakte auswählen in einem
 // schwebenden Fenster“, Maintainer 3.12.2026 auf die Empfehlung A: „ja“): ein
 // schwebendes Fenster wie das des Mac statt der Tabelle in der Seitenleiste.
@@ -5849,10 +5766,6 @@ var confirmDeleteList = async (win, kind, text) => {
     tr(kind == "delete" ? "Delete" : "Unsubscribe"), null, kind == "both" ? tr("Delete") : null, null, false);
   return result.getProperty("buttonNumClicked");
 };
-// Rückfrage „Kontakt löschen“ mit mitgelöschten Dubletten (eigene Funktion:
-// der Test ersetzt sie, Marionette schlösse den Dialog selbst); true = löschen
-var confirmDeleteContacts = async (win, title, text) =>
-  Services.prompt.confirmEx(win, title, text, Ci.nsIPromptService.STD_YES_NO_BUTTONS, null, null, null, null, {}) === 0;
 // Zustand einer Aufgabe über den Standard-Status (RFC 5545): 0 offen, 1 in
 // Arbeit, 2 erledigt. Prozentwerte anderer Programme zählen beim Lesen mit
 // (auch NEEDS-ACTION mit 30 % ist „in Arbeit“)
@@ -6065,42 +5978,6 @@ function shiftSeriesTime(series, occOld, occNew) {
     return occNew;
   }
   return series + (occNew - occOld);
-}
-
-// Wiederholung ohne Start und Fälligkeit bricht Thunderbirds Berechnung des nächsten
-// Vorkommens ab (und damit das Einlesen der Aufgaben des Kalenders). Nach dem Ändern
-// einer Aufgabe: "ok" (nichts zu tun), "drop" (Serie: Wiederholung entfernen, es bleibt
-// eine einzelne Aufgabe ohne Datum) oder "refuse" (ein einzelnes Vorkommen darf nicht
-// ohne beide Daten bleiben)
-function datelessFix(recurring, isOccurrence, hasStart, hasDue) {
-  if (!recurring || hasStart || hasDue) {
-    return "ok";
-  }
-  return isOccurrence ? "refuse" : "drop";
-}
-
-// Schon beschädigte Serien (Wiederholung ohne Datum) vertragen: bricht Thunderbirds
-// Ausdehnung der Vorkommen ab, zeigt die Liste die Aufgabe unausgedehnt als einzelne,
-// statt dass alle Aufgaben des Kalenders fehlen
-function hookTaskSeriesGuard(win, restorers) {
-  const proto = win.calFilter?.prototype;
-  if (!proto?.getOccurrences || proto.__mcSeriesGuard) {
-    return;
-  }
-  const orig = proto.getOccurrences;
-  proto.getOccurrences = function (item) {
-    try {
-      return orig.call(this, item);
-    } catch (e) {
-      log("task series without date", e);
-      return this.mFilterProperties ? this.filterItems([item]) : null;
-    }
-  };
-  proto.__mcSeriesGuard = true;
-  restorers?.push(() => {
-    proto.getOccurrences = orig;
-    delete proto.__mcSeriesGuard;
-  });
 }
 
 function hookTaskInfo(win, restorers, solo = null) {
@@ -6366,7 +6243,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!item || num.hasAttribute("data-readonly") || num.querySelector("input")) {
       return;
     }
-    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0), { type: "number", track: false });
+    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0), { type: "number" });
     const input = num.querySelector("input");
     if (input) {
       input.min = "0";
@@ -6470,42 +6347,6 @@ function hookTaskInfo(win, restorers, solo = null) {
     openOccurrencePrompt(win, rv);
     return occurrenceScope(rv.value);
   };
-  // Frischer Stand einer Aufgabe aus ihrem Kalender (Vorkommen einer Serie: das
-  // Vorkommen der frischen Serie); null, wenn sie inzwischen gelöscht ist
-  const freshTask = async task => {
-    try {
-      const fresh = await task.calendar?.getItem(task.id);
-      if (!fresh) {
-        return null;
-      }
-      return task.recurrenceId ? fresh.recurrenceInfo?.getOccurrenceFor(task.recurrenceId) || null : fresh;
-    } catch (e) {
-      log("task info fresh error", e);
-      return null;
-    }
-  };
-  // Offene Eingabe (Titel, Ort, URL, Notiz): { hashId, alive(), flush() }. Solange sie
-  // offen ist, zeichnet ein Abgleich derselben Aufgabe nichts neu (pending), sonst wäre
-  // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe
-  let editing = null;
-  let pending = false;
-  const editOpen = () => {
-    if (editing && !editing.alive()) {
-      editing = null;
-    }
-    return editing;
-  };
-  // nach dem Ende einer Eingabe: aufgeschobenen Stand zeigen (hat das eigene Speichern
-  // schon neu gezeichnet, ist pending wieder aus)
-  const settle = async job => {
-    try {
-      await job;
-    } catch {} // gewollt: Fehler beim Speichern meldet save selbst
-    if (pending && !editOpen()) {
-      pending = false;
-      reshow();
-    }
-  };
   // abgebrochen: Feld bzw. Titel und Notiz wieder mit dem gespeicherten Stand
   const reshow = () => {
     try {
@@ -6540,15 +6381,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
     // (dann ihr aktueller Stand aus der Liste, falls sie seit dem Öffnen gespeichert wurde)
     const sel = tree.currentTask;
-    let cur = target && sel?.hashId != target.hashId ? tree.mTaskArray?.find(x => x.hashId == target.hashId) || null : sel;
-    if (target && !cur) {
-      // (nicht mehr in der Liste – z. B. anderswo erledigt und ausgeblendet: frischer Stand aus dem
-      // Kalender, sonst schriebe der gemerkte alte Stand die fremde Änderung zurück; gelöscht: nichts)
-      cur = await freshTask(target);
-      if (!cur) {
-        return;
-      }
-    }
+    const cur = target && sel?.hashId != target.hashId ? tree.mTaskArray?.find(x => x.hashId == target.hashId) || target : sel;
     let scope = series ? "series" : "occurrence";
     if (!series && !occurrence && cur && cur.parentItem && cur.parentItem != cur && writable(cur)) {
       scope = askOccurrence(cur, "edit");
@@ -6566,16 +6399,6 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (shift && scope == "series" && old != cur) {
       const ms = shiftSeriesTime(wall(old[shift]), wall(cur[shift]), wall(item[shift]));
       item[shift] = ms == null ? null : fromWall(ms, !!(old[shift]?.isValid ? old[shift] : item[shift]).isDate);
-    }
-    // eine Wiederholung braucht ein Datum: fällt das letzte weg, bleibt die Serie als einzelne Aufgabe
-    const fix = datelessFix(!!(item.recurrenceInfo || item.parentItem?.recurrenceInfo), !!item.parentItem && item.parentItem != item,
-      !!item.entryDate?.isValid, !!item.dueDate?.isValid);
-    if (fix == "refuse") {
-      reshow();
-      return;
-    }
-    if (fix == "drop") {
-      item.recurrenceInfo = null;
     }
     try {
       await win.doTransaction("modify", item, calendar || item.calendar, old, null);
@@ -6613,7 +6436,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     menu.openPopup(anchor, "after_end", 0, 2, false, false);
   };
   // Textfeld an Stelle eines Werts (Enter oder Verlassen speichert, Esc bricht ab)
-  const editText = (host, value, apply, { type = "text", remove = null, track = true } = {}) => {
+  const editText = (host, value, apply, { type = "text", remove = null } = {}) => {
     const input = el("input", "mc-ti-input");
     input.type = type;
     input.value = value || "";
@@ -6624,22 +6447,12 @@ function hookTaskInfo(win, restorers, solo = null) {
         return;
       }
       done = true;
-      // (vor dem Speichern lösen, sonst bliebe die eigene Änderung aufgeschoben)
-      if (editing?.input == input) {
-        editing = null;
-      }
-      let job = null;
       if (keep && input.value != (value || "")) {
-        job = apply(input.value);
+        apply(input.value);
       } else {
         host.replaceChildren(...old);
       }
-      settle(job);
     };
-    // (Prozentzahl nicht: sie speichert in die gewählte Aufgabe, ein Wechsel darf sie nicht mitnehmen)
-    if (track) {
-      editing = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
-    }
     input.addEventListener("keydown", event => {
       if (event.key == "Enter") {
         event.preventDefault();
@@ -7032,44 +6845,34 @@ function hookTaskInfo(win, restorers, solo = null) {
     let finished = false;
     // Text schon beim Verlassen festhalten: ein Klick auf eine andere Aufgabe
     // lädt deren Notiz in dasselbe Dokument, bevor hier gespeichert wird
-    const snapNow = () => ndoc.body ? { inner: ndoc.body.innerHTML, text: ndoc.body.innerText.replace(/\n+$/, ""),
-      formatted: !!ndoc.body.querySelector(FORMATTED) } : null;
-    const end = snap => {
-      if (finished || frame.contentDocument != ndoc || !snap) {
-        return;
-      }
-      finished = true;
-      // (vor dem Speichern lösen, sonst bliebe die eigene Änderung aufgeschoben)
-      if (editing?.ndoc == ndoc) {
-        editing = null;
-      }
-      frame.contentWindow.removeEventListener("blur", onBlur);
-      ndoc.removeEventListener("selectionchange", noteState);
-      ndoc.designMode = "off";
-      noteBar.hidden = true;
-      doc.documentElement.removeAttribute("mc-task-note-edit");
-      if (snap.inner == before) {
-        place();
-        settle(null);
-        return;
-      }
-      const { text } = snap;
-      const html = snap.formatted ? snap.inner : null;
-      settle(save(it => {
-        if (html && text.trim()) {
-          it.descriptionHTML = html;
-        } else {
-          it.descriptionText = text;
-        }
-      }, null, { target: item }));
-    };
     const onBlur = () => {
-      const snap = snapNow();
-      win.setTimeout(() => !noteBusy && end(snap), 0);
+      const snap = ndoc.body ? { inner: ndoc.body.innerHTML, text: ndoc.body.innerText.replace(/\n+$/, ""),
+        formatted: !!ndoc.body.querySelector(FORMATTED) } : null;
+      win.setTimeout(() => {
+        if (finished || noteBusy || frame.contentDocument != ndoc || !snap) {
+          return;
+        }
+        finished = true;
+        frame.contentWindow.removeEventListener("blur", onBlur);
+        ndoc.removeEventListener("selectionchange", noteState);
+        ndoc.designMode = "off";
+        noteBar.hidden = true;
+        doc.documentElement.removeAttribute("mc-task-note-edit");
+        if (snap.inner == before) {
+          place();
+          return;
+        }
+        const { text } = snap;
+        const html = snap.formatted ? snap.inner : null;
+        save(it => {
+          if (html && text.trim()) {
+            it.descriptionHTML = html;
+          } else {
+            it.descriptionText = text;
+          }
+        }, null, { target: item }).catch(() => {});
+      }, 0);
     };
-    // offen, solange der Text bearbeitbar ist; ein Wechsel der Aufgabe speichert sofort
-    editing = { ndoc, hashId: item.hashId, alive: () => !finished && frame.contentDocument == ndoc && ndoc.designMode == "on",
-      flush: () => end(snapNow()) };
     frame.contentWindow.addEventListener("blur", onBlur);
   };
   const noteDoc = () => frame.contentDocument;
@@ -7280,23 +7083,6 @@ function hookTaskInfo(win, restorers, solo = null) {
   };
   if (!solo) {
     view.onSelect = function (...args) {
-      // Thunderbird wählt nach jeder geänderten Aufgabe neu aus (auch Abgleich, andere
-      // Geräte): bei offener Eingabe in derselben Aufgabe nichts neu zeichnen, später
-      // nachholen; bei einer anderen Aufgabe zuerst die Eingabe für die alte speichern
-      const open = editOpen();
-      if (open && open.hashId && tree.currentTask?.hashId == open.hashId) {
-        pending = true;
-        return undefined;
-      }
-      if (open) {
-        try {
-          open.flush();
-        } catch (e) {
-          log("task info flush error", e);
-        }
-        editing = null;
-      }
-      pending = false;
       const result = orig.apply(this, args);
       refresh();
       return result;
@@ -7306,32 +7092,10 @@ function hookTaskInfo(win, restorers, solo = null) {
   frame.addEventListener("load", hookNote, true);
   hookNote();
   render();
-  // eigenes Fenster: Abgleich bei offener Eingabe aufschieben (true), nachgeholt über reshow
-  if (solo) {
-    solo.defer = () => {
-      if (editOpen()) {
-        pending = true;
-        return true;
-      }
-      return false;
-    };
-    // Tippen und gleich schließen (⌘W, roter Knopf): offene Eingabe noch speichern – der
-    // Zeitgeber nach dem Verlassen des Felds liefe im geschlossenen Fenster nicht mehr
-    win.addEventListener("unload", () => {
-      try {
-        editOpen()?.flush();
-      } catch (e) {
-        log("task window flush error", e);
-      }
-    }, { once: true });
-  }
   restorers.push(() => {
     if (!solo) {
       view.onSelect = orig;
     }
-    // (Update ohne Neustart mitten im Tippen: kein hängender Zustand)
-    editing = null;
-    pending = false;
     titleCell?.removeEventListener("click", onTitle);
     if (win.__mcEditTaskTitle === onTitle) {
       delete win.__mcEditTaskTitle;
@@ -7673,10 +7437,7 @@ async function openTaskWindow(main, item) {
           }
           const occ = info ? info.getOccurrenceFor(cur.recurrenceId) : null;
           solo.tree.currentTask = occ || newItem;
-          // (offene Eingabe: Getipptes bleibt, der neue Stand kommt nach ihrem Ende)
-          if (!solo.defer?.()) {
-            show();
-          }
+          show();
         }
       },
       onDeleteItem(gone) {
@@ -12673,28 +12434,11 @@ class CardEnhancer {
 
     // Adressbuch: doppelte Kontakte zusammenführen (nur in der Anzeige – an den
     // Kontakten in Google/iCloud ändert sich nichts). Gleich ist, was denselben
-    // Namen hat und – beide mit E-Mail – dieselbe E-Mail, sonst eine gemeinsame
-    // Telefonnummer (Regel: sameContact, contactClusters).
+    // Namen hat und dieselbe E-Mail-Adresse oder bei einem von beiden keine.
     // Von mehreren gleichen bleibt der vollständigste Eintrag stehen.
     // Ein-/ausschalten im Darstellungsmenü der Kontaktliste.
     const DEDUPE_PREF = "extensions.mailcards.hideDuplicateContacts";
-    // Telefonnummern einer Karte (vCard „tel“, sonst die alten Felder)
-    const cardPhones = card => {
-      let list = [];
-      try {
-        list = (card.vCardProperties?.getAllValues?.("tel") || []).map(v => String(v).replace(/^tel:/i, ""));
-      } catch {} // gewollt: Karte ohne vCard, dann die Felder
-      if (!list.length) {
-        for (const k of ["HomePhone", "WorkPhone", "CellularNumber", "FaxNumber", "PagerNumber"]) {
-          try {
-            list.push(card.getProperty(k, ""));
-          } catch {} // gewollt: Feld fehlt
-        }
-      }
-      return list.map(phoneKey).filter(Boolean);
-    };
-    // Name, E-Mail und (erst bei Bedarf gelesen) Nummern, nach denen zusammengeführt
-    // wird (null: Liste oder Zeile ohne Namen, bleibt stehen)
+    // Name und E-Mail, nach denen zusammengeführt wird (null: Liste oder Zeile ohne Namen, bleibt stehen)
     const dupKey = row => {
       const norm = t => (t || "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
       const card = row?.card;
@@ -12708,19 +12452,10 @@ class CardEnhancer {
       } catch {} // gewollt: Zeile ohne Text, Name kommt aus der Karte
       const name = norm(shown) || norm(card.displayName) ||
         norm(`${card.firstName || ""} ${card.lastName || ""}`);
-      if (!name) {
-        return null;
-      }
-      let phones = null;
-      return {
-        name,
-        email: norm(card.primaryEmail),
-        get phones() {
-          return (phones ??= cardPhones(card));
-        },
-      };
+      return name ? { name, email: norm(card.primaryEmail) } : null;
     };
-    const isDuplicate = (a, b) => sameContact(a, b);
+    // gleich wie in dedupeRows: derselbe Name, dieselbe E-Mail oder bei einem keine
+    const isDuplicate = (a, b) => a.name == b.name && (!a.email || !b.email || a.email == b.email);
     const dedupeRows = rows => {
       const score = card => {
         let n = 0;
@@ -12731,61 +12466,49 @@ class CardEnhancer {
         const photo = card.photoURL || "";
         return n + (/^(data|file|moz-icon):/.test(photo) ? 6 : photo ? 1 : 0);
       };
-      const keys = rows.map(dupKey);
+      const groups = new Map(); // Name → Liste von Clustern { email, best, rows }
       const keep = new Set();
-      for (const idx of contactClusters(keys)) {
-        const c = idx.map(i => rows[i]);
-        if (!keys[idx[0]]) {
-          keep.add(c[0]);
+      for (const row of rows) {
+        const key = dupKey(row);
+        if (!key) {
+          keep.add(row);
           continue;
         }
-        let best = c[0];
-        for (const r of c) {
-          if (score(r.card) > score(best.card)) {
-            best = r;
-          }
+        const { name, email } = key;
+        const clusters = groups.get(name) || [];
+        groups.set(name, clusters);
+        let cluster = clusters.find(c => !email || !c.email || c.email == email);
+        if (!cluster) {
+          cluster = { email, best: row, rows: [row] };
+          clusters.push(cluster);
+          continue;
         }
-        keep.add(best);
-        // welcher Eintrag stehen bleibt (Auswahl beim Zusammenführen übertragen);
-        // alle Zeilen des Kontakts (c enthält auch die ausgeblendeten aus
-        // __mcHidden) merkt sich der verbliebene Eintrag – zum Löschen der Dubletten
-        for (const r of c) {
-          r.mcBest = best;
-          if (r != best) {
-            delete r.mcCluster;
-          }
+        cluster.rows.push(row);
+        if (!cluster.email && email) {
+          cluster.email = email;
         }
-        best.mcCluster = c;
-        // in welchen Adressbüchern es diesen Kontakt gibt (für die Labels)
-        best.mcSources = [...new Set(c.map(r => r.directory?.dirName).filter(Boolean))];
+        if (score(row.card) > score(cluster.best.card)) {
+          cluster.best = row;
+        }
+      }
+      for (const clusters of groups.values()) {
+        for (const c of clusters) {
+          keep.add(c.best);
+          // welcher Eintrag stehen bleibt (Auswahl beim Zusammenführen übertragen);
+          // alle Zeilen des Kontakts (c.rows enthält auch die ausgeblendeten aus
+          // __mcHidden) merkt sich der verbliebene Eintrag – zum Löschen der Dubletten
+          for (const r of c.rows) {
+            r.mcBest = c.best;
+            if (r != c.best) {
+              delete r.mcCluster;
+            }
+          }
+          c.best.mcCluster = c.rows;
+          // in welchen Adressbüchern es diesen Kontakt gibt (für die Labels)
+          c.best.mcSources = [...new Set(c.rows.map(r => r.directory?.dirName).filter(Boolean))];
+        }
       }
       return rows.filter(r => keep.has(r));
-    };
-    // Karten, die das Löschen der gewählten Zeilen mitlöscht (ausgeblendete
-    // Dubletten): nur aus beschreibbaren Büchern, in einer Verteilerliste nur
-    // deren Mitglieder, Verteilerlisten selbst nie. Dieselbe Liste nennt die
-    // Rückfrage und löscht deleteSelectedCards
-    const dupExtras = (view, indices) => {
-      const extra = new Map();
-      const list = view?.directory?.isMailList ? view.directory : null;
-      for (const i of indices || []) {
-        const row = view?._rowMap?.[i];
-        for (const r of row?.mcCluster || []) {
-          const card = r.card;
-          if (r == row || !card || card.isMailList) {
-            continue;
-          }
-          try {
-            const dir = list || MailServices.ab.getDirectoryFromUID(card.directoryUID);
-            if (dir && !dir.readOnly && dir.hasCard(card)) {
-              extra.set(`${card.directoryUID}\n${card.UID}`, card);
-            }
-          } catch (e) {
-            log("dedupe delete collect error", e);
-          }
-        }
-      }
-      return [...extra.values()];
     };
     const hookDedupe = cw => {
       const restorers = { push: fn => this.addWinRestorer(cw, fn) };
@@ -12955,16 +12678,18 @@ class CardEnhancer {
       const origDelete = Adapter.prototype.deleteSelectedCards;
       if (typeof origDelete == "function") {
         Adapter.prototype.deleteSelectedCards = function (...args) {
-          // von der Rückfrage festgehalten (genannt und gelöscht ist dasselbe),
-          // sonst jetzt gesammelt
-          let extra = this.__mcDeleteExtra;
-          if (!extra) {
-            try {
-              extra = dupExtras(this, this._tree?.selectedIndices);
-            } catch (e) {
-              extra = [];
-              log("dedupe delete collect error", e);
+          const extra = [];
+          try {
+            for (const i of this._tree?.selectedIndices || []) {
+              const row = this._rowMap?.[i];
+              for (const r of row?.mcCluster || []) {
+                if (r != row && r.card && !r.card.isMailList) {
+                  extra.push(r.card);
+                }
+              }
             }
+          } catch (e) {
+            log("dedupe delete collect error", e);
           }
           const result = origDelete.apply(this, args);
           const list = this.directory?.isMailList ? this.directory : null;
@@ -12981,74 +12706,6 @@ class CardEnhancer {
           }
           return result;
         };
-      }
-      // Rückfrage nennt die mitgelöschten Dubletten (Thunderbirds Rückfrage nannte
-      // nur die gewählten Kontakte, ein Rückgängig gibt es nicht). Ohne Dubletten
-      // bleibt es bei Thunderbirds Rückfrage
-      const cardsPane = cw.cardsPane;
-      if (cardsPane && typeof cardsPane.deleteSelected == "function" && !cardsPane.__mcDupDelete) {
-        const origAsk = cardsPane.deleteSelected;
-        cardsPane.deleteSelected = async function (...args) {
-          const cardsList = this.cardsList;
-          const view = cardsList?.view;
-          let extra = [];
-          try {
-            if (Services.prefs.getBoolPref(DEDUPE_PREF, true) && this._canModifySelected?.()) {
-              extra = dupExtras(view, cardsList.selectedIndices);
-            }
-          } catch (e) {
-            log("dedupe delete ask error", e);
-          }
-          if (!extra.length) {
-            return origAsk.apply(this, args);
-          }
-          // Titel und Frage wie bei Thunderbird, dazu ein Satz mit der Zahl
-          const picked = cardsList.selectedIndices.map(i => view.getCardFromRow(i));
-          const lists = picked.filter(c => c.isMailList);
-          const contacts = picked.filter(c => !c.isMailList);
-          const count = picked.length;
-          const dir = view.directory;
-          let action;
-          let name;
-          let listName;
-          if (lists.length && contacts.length) {
-            action = "delete-mixed";
-          } else if (lists.length) {
-            action = "delete-lists";
-            name = lists[0].displayName;
-          } else {
-            name = contacts[0].generateName(Services.prefs.getIntPref("mail.addr_book.lastnamefirst", 0));
-            action = dir?.isMailList ? "remove-contacts" : "delete-contacts";
-            listName = dir?.isMailList ? dir.dirName : undefined;
-          }
-          const which = /-contacts$/.test(action) ? `${action}-${count > 1 ? "multi" : "single"}` : action;
-          const [title, message] = await cw.document.l10n.formatValues([
-            { id: `about-addressbook-confirm-${action}-title`, args: { count } },
-            { id: `about-addressbook-confirm-${which}`, args: { count, name, list: listName } },
-          ]);
-          const n = extra.length;
-          const remove = !!dir?.isMailList;
-          const more = n == 1
-            ? tr(remove ? "One duplicate of this selection will also be removed from the list." : "One duplicate of this selection will also be deleted.")
-            : tr(remove ? "{n} duplicates of this selection will also be removed from the list." : "{n} duplicates of this selection will also be deleted.",
-              { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
-          if (!(await confirmDeleteContacts(cw, title, `${message}\n\n${more}`))) {
-            return;
-          }
-          const indexAfterDelete = cardsList.currentIndex;
-          view.__mcDeleteExtra = extra;
-          try {
-            view.deleteSelectedCards();
-          } finally {
-            delete view.__mcDeleteExtra;
-          }
-          cardsList.currentIndex = Math.min(indexAfterDelete, view.rowCount - 1);
-        };
-        cardsPane.__mcDupDelete = true;
-        restorers.push(() => {
-          cardsPane.deleteSelected = origAsk;
-          delete cardsPane.__mcDupDelete;
-        });
       }
       Adapter.prototype.__mcDedupe = true;
       restorers.push(() => {
@@ -15404,7 +15061,6 @@ class CardEnhancer {
           hookTaskFilter();
           hookTaskLists(w, this.restorers);
           hookTaskArchive(w, this.restorers);
-          hookTaskSeriesGuard(w, this.restorers);
           relinkTaskTree(w, this.restorers);
           hookTaskView(w, this.restorers);
           hookTaskCards(w, this.restorers);

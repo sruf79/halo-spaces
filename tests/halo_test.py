@@ -11728,27 +11728,13 @@ def calendar_checks(m, results):
     def quick_rim():
         # Rand rundum (Board TRoTg Punkt 3): das Fenster ist auf jeder Seite mindestens --mc-rim größer als die Karte
         # (sonst schneidet es die Haarlinie ab), bei Spitze links, rechts, oben und unten, zu und aufgeklappt; „Custom…“
-        # der Erinnerung hat dieselbe Form mit Spitze auf die Zeile „Alert“. Mit HALO_SHOTS (nur Mac) Bildschirmfotos
-        shots = os.environ.get("HALO_SHOTS", "") if sys.platform == "darwin" else ""
+        # der Erinnerung hat dieselbe Form mit Spitze auf die Zeile „Alert“.
         res = m.js(CAL_CHECK_JS + r"""
-          const SHOTS = %s, DARK = w.matchMedia("(prefers-color-scheme: dark)").matches;
-          const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
           const sx = w.screenX, sy = w.screenY, sw = w.outerWidth, sh = w.outerHeight;
           const out = { visibility: d.visibilityState, cases: {} };
           const qp0 = () => d.getElementById("mcQuickPanel");
-          const bild = async (name, ...pops) => {
-            if (!SHOTS) return;
-            await ruhig(400);
-            const rs = pops.map(x => x.getOuterScreenRect());
-            const x0 = Math.min(...rs.map(r => r.left)) - 24, y0 = Math.min(...rs.map(r => r.top)) - 24;
-            const x1 = Math.max(...rs.map(r => r.left + r.width)) + 24, y1 = Math.max(...rs.map(r => r.top + r.height)) + 24;
-            const path = `${SHOTS}/schnellfenster-rand-${name}-${DARK ? "dunkel" : "hell"}.png`;
-            try { await Subprocess.call({ command: "/usr/sbin/screencapture", arguments: ["-x", "-R", [x0, y0, x1 - x0, y1 - y0].map(Math.round).join(","), path] })
-                    .then(pr => pr.wait()); } catch (e) { return; }
-            (out.bilder ||= []).push(path);
-          };
           // Rand: kleinster Abstand Karte–Fensterrand; Spitze: Mitte in Bildschirmkoordinaten gegen das Ziel
           const look = (pop, target) => {
             const card = pop.querySelector(":scope > .mc-qc, :scope > .mc-qa"), p = pop.getBoundingClientRect(), o = pop.getOuterScreenRect(), c = card.getBoundingClientRect();
@@ -11771,10 +11757,8 @@ def calendar_checks(m, results):
             const q = await opened();
             if (!q) return;
             out.cases[name] = look(q, target);
-            await bild(`${name}-zu`, q);
             q.querySelector(".mc-qc-summary").click(); await ruhig(700);
             out.cases[`${name}-auf`] = look(q, target);
-            await bild(`${name}-auf`, q);
           };
           const closeQuick = async () => { await shutPop(qp0()); await ruhig(300); };
           try {
@@ -11803,7 +11787,6 @@ def calendar_checks(m, results):
               const top = ac.panel.getOuterScreenRect().top;
               c.facing = c.side == "top" ? top >= inQuick(f.alert)().y : top < inQuick(f.alert)().y;
               out.custom = c;
-              await bild("custom", q, ac.panel);
               ac.panel.hidePopup(); await till(() => ac.panel.state == "closed", 2000);
             }
             await closeQuick();
@@ -11815,9 +11798,7 @@ def calendar_checks(m, results):
             await closeQuick();
             w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
           }
-          return out;""" % (json.dumps(shots), ADDON_ID))
-        for b in (res or {}).get("bilder", []):
-            print(f"Bild {b}", flush=True)
+          return out;""" % ADDON_ID)
         cases, custom = res.get("cases") or {}, res.get("custom") or {}
         sides = {"spitze-links": "start", "spitze-rechts": "end", "spitze-oben": "top", "spitze-unten": "bottom"}
         if (len(cases) < 8 or not custom) and res.get("visibility") == "hidden":

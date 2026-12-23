@@ -271,7 +271,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   Verhalten, mehrere Änderungen mit `;`. Behebt er ein GitHub-Issue, endet er auf „(GitHub #n)“,
   ein Teil-Fix auf „(GitHub #n, teilweise)“.
 - **CSS:** Variablen mit Präfix `--mt-`, Werte für Hell und Dunkel, Akzent über `AccentColor`; Scrollleiste nur beim
-  Scrollen, Griff flach und voll in einem Grau (hell Schwarz 42 %, dunkel Weiß 42 %); am Mac bleibt sie bei „Scrollbalken einblenden: Immer“ mit Spur sichtbar; ohne Leiste nur, wo der Scrollbereich begrenzt ist (Today Pane, Kalender Tag/Woche,
+  Scrollen, plastisch wie die Kapseln; ohne Leiste nur, wo der Scrollbereich begrenzt ist (Today Pane, Kalender Tag/Woche,
   Minikalender, kleine Aufklappfenster) – Maintainer 25.11. und 12.12.2026, Board Luzfk; Maße wie Apple Mail. Knöpfe und Suchfelder als Kapsel, übrige Felder mit
   kleinem Radius und Haarlinie; Suchfelder ohne Hover-Zustand, erst der Fokus zeigt den Fokusring.
 - **Symbolleisten bei Platzmangel:** zuerst das Suchfeld bis auf die Lupe, danach Pillen nie abschneiden, sondern ganz ausblenden mit Chevron-Menü (alle Spaces außer ersetztem Chat; `ENTSCHEIDUNGEN.md`).

@@ -3190,7 +3190,11 @@ def scrollbar_checks(m, results):
                 const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(off.left + mb.left + b.right - 16, off.top + mb.top + b.top, 16, 200), 1, "white");
                 const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
                 const p = c.getImageData(0, 0, 16, 200).data, grund = p[0];
-                out.mailtext = [...Array(16).keys()].filter(x => [...Array(200).keys()].some(y => Math.abs(p[(y * 16 + x) * 4] - grund) > 24)).map(x => 16 - x); }
+                out.mailtext = [...Array(16).keys()].filter(x => [...Array(200).keys()].some(y => Math.abs(p[(y * 16 + x) * 4] - grund) > 24)).map(x => 16 - x);
+                out.diag = { b: [b.left, b.top, b.right, b.bottom], mb: [mb.left, mb.top, mb.width, mb.height], off: [off.left, off.top], inner: [w.innerWidth, w.innerHeight], dpr: w.devicePixelRatio, grund,
+                  zeilen: [0, 1, 2, 3, 5, 10, 50, 100, 150, 190, 197, 198, 199].map(y => [y, [...Array(16).keys()].map(x => p[(y * 16 + x) * 4]).join(",")]),
+                  abw: [...Array(200).keys()].filter(y => [...Array(16).keys()].some(x => Math.abs(p[(y * 16 + x) * 4] - grund) > 24)).slice(0, 40),
+                  sb: (() => { try { const dd = mp().contentDocument, sc = dd.scrollingElement; return [sc.scrollHeight, sc.clientHeight, mp().contentWindow.getComputedStyle(sc).scrollbarWidth, Services.prefs.getIntPref("widget.gtk.overlay-scrollbars.enabled", -1)]; } catch (e) { return String(e); } })() }; }
               await showFolder(lang); await asCards();
               const t = teil("thumb").getBoundingClientRect();
               out.zeiger = [Math.round(off.left + leiste().getBoundingClientRect().right - 5), Math.round(off.top + t.top + t.height / 2)];

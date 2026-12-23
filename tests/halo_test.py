@@ -3190,8 +3190,9 @@ def scrollbar_checks(m, results):
               // erst danach messen, sonst zählt das Aufblitzen als stehende Leiste bzw. fehlt am Mac der Beleg, dass sie bleibt
               { const mw = () => mp().contentWindow, sbar = () => teile(mp().contentDocument.documentElement).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical"));
                 await bis(() => { const s = sbar(); return s && !s.hasAttribute("active") && ["0", "1"].includes(mw().getComputedStyle(s).opacity); }, "Aufblitzen beim Laden vorbei", 5000); await ruhig(300); }
+              // (ab 2 px unter der Oberkante: in der Beta liegt dort die Trennlinie unter dem Kopf, sie wäre sonst der Grund)
               { const b = mp().getBoundingClientRect(), mb = a3.messageBrowser.getBoundingClientRect();
-                const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(off.left + mb.left + b.right - 16, off.top + mb.top + b.top, 16, 200), 1, "white");
+                const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(off.left + mb.left + b.right - 16, off.top + mb.top + b.top + 2, 16, 200), 1, "white");
                 const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
                 const p = c.getImageData(0, 0, 16, 200).data, grund = p[0];
                 out.mailtext = [...Array(16).keys()].filter(x => [...Array(200).keys()].some(y => Math.abs(p[(y * 16 + x) * 4] - grund) > 24)).map(x => 16 - x); }

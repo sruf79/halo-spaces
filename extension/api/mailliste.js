@@ -1486,7 +1486,6 @@ class EnhancerMailliste {
     };
     safely("mail context", () => this.hookMailContext(doc));
     safely("folder context", () => hookFolderContextExtras(doc.defaultView, { push: fn => this.addWinRestorer(doc.defaultView, fn) }));
-    safely("touch mail drag", () => hookTouchMailDrag(doc.defaultView, { push: fn => this.addWinRestorer(doc.defaultView, fn) }));
     safely("archive account", () => hookArchiveAccount(doc.defaultView, { push: fn => this.addWinRestorer(doc.defaultView, fn) }));
     safely("dialog box", () => shareDialogBox(win, { push: fn => this.addWinRestorer(win, fn) }));
     safely("view choice", () => this.hookViewChoice(doc));

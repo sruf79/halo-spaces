@@ -355,9 +355,7 @@ class EnhancerSuchvorschlag {
         :host([mc-caps]) #mc-caps-clear { display: block; }
         /* Suchfeld auf die Lupe festgehalten (--mc-search-lock: 40px, von der Erweiterung am li gesetzt): das Kreuz
            stünde sonst rechts außerhalb der Kapsel; ohne Sperre ist die Breite 22 px */
-        #mc-caps-clear { inline-size: clamp(0px, calc((var(--mc-search-lock, 999px) - 40px) * 999), 22px);
-          /* beim Wachsen aus der Lupe erst mit dem Platz, nie über der Lupe (--mc-search-x siehe glideSearch) */
-          opacity: var(--mc-search-x, 1); }
+        #mc-caps-clear { inline-size: clamp(0px, calc((var(--mc-search-lock, 999px) - 40px) * 999), 22px); }
         /* (beide Abstände nie breiter als das Feld: als Lupe bliebe es sonst breiter als 40 px, siehe styleSearch) */
         :host([mc-caps]) input { padding-inline-start: min(calc(32px + var(--mc-caps-w, 0px)), calc(100% - 2px - clamp(0px, calc(100% - 40px), 28px))) !important;
           padding-inline-end: clamp(0px, calc(100% - 40px), 28px) !important; }

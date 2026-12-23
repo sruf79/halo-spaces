@@ -33616,6 +33616,8 @@ Neu
             li.removeAttribute("mc-search-open"); a3.__mcRelayout(); await messen("schmal"); out.schmal = w.innerWidth;
             enh.setSearchFilters(w, [], ""); await ruhig(900); li.removeAttribute("mc-search-open"); a3.__mcRelayout(); await ruhig(400);
             // mit Fokus wie bisher: Feld geöffnet, Innenabstände 30 und 10 px, Lupe 4 px vom Rand
+            // (nur im aktiven Fenster kommt der Fokus an: am Mac liegt es nach anderen Prüfungen manchmal hinten)
+            if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 3000); }
             input.focus(); await bis(() => li.hasAttribute("mc-search-open"), "Suchfeld geöffnet", 4000); await ruhig(900);
             const s = w.getComputedStyle(input), f = input.getBoundingClientRect();
             out.offen = { breit: Math.round(f.width), platz: Math.round(li.getBoundingClientRect().width), innen: [s.paddingInlineStart, s.paddingInlineEnd], lupe: w.getComputedStyle(sr.querySelector("#search-button")).insetInlineStart };

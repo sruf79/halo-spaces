@@ -13565,10 +13565,10 @@ def calendar_checks(m, results):
     check("Kalender: Mehrwochen-Ansicht scrollen 2/6 – Puffer-Wochen außerhalb des Sichtbaren (immer an), sichtbar, Pfeile (Monat), Heute, Zoom und Ansichtswechsel unverändert", multiweek_buffer, results)
 
     def multiweek_scroll():
-        # Mehrwochen-Ansicht scrollen 3/6: eine Mausrad-Raste verschiebt in einem weichen Zug um genau eine Woche
-        # (seit 21.12.2026, Board: vorher ein Stück und das Einrasten 160 ms später); jede Bewegung sofort; schnelle
-        # Rastenfolge ohne Verlust (Bereich rückt unbemerkt um ganze Wochen weiter); Pixel-Bewegungen rasten danach auf
-        # die nächstgelegene ganze Woche ein; Termine am richtigen Tag
+        # Mehrwochen-Ansicht scrollen 3/6: eine Mausrad-Raste verschiebt nur um ihren Weg und bleibt dort stehen, ohne
+        # Wochensprung und ohne Einrasten (Maintainer 22.12.2026; vorher je Raste eine Woche); jede Bewegung sofort;
+        # schnelle Rastenfolge ohne Verlust; Pixel-Bewegungen (Trackpad) rasten danach auf die nächstgelegene ganze Woche
+        # ein; Termine am richtigen Tag
         res = m.js(CAL_CHECK_JS + r"""
           await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
           const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
@@ -13585,29 +13585,22 @@ def calendar_checks(m, results):
             const item = await testCalendar().addItem(ev); added.push(item); await bis(() => mv.findDayBoxesForItem(item).length, "Termin angezeigt", 4000); await ruhig(500);
             const t0 = top(first), h0 = head(), range0 = iso(mv.rangeStartDate);
             out.aligned0 = Math.round(t0 - h0);
-            // eine Raste (Zeilen): genau eine Woche in einem weichen Zug (Board, Maintainer 18.12.2026; vorher 18 px
-            // sofort und der Rest 160 ms später – zwei Rucke): Lage je Bild, bis sie steht; nur vorwärts, ohne Halt
-            // unterwegs (kein Bild gleich dem vorigen vor dem Ziel); mit reduzierter Bewegung ein Sprung
             const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
-            const frame = () => new Promise(r => w.requestAnimationFrame(r));
-            const track = async () => { const tr = []; let still = 0; const s0 = w.performance.now();
-              while (w.performance.now() - s0 < 3000 && still < 8) { await frame(); const p = mv.__mcScrollPos(); still = tr.length && tr[tr.length - 1] === p ? still + 1 : 0; tr.push(p); }
-              return tr.slice(0, tr.length - still); };
-            const p0 = mv.__mcScrollPos();
-            wheel(1, 1); const tr1 = await track();
-            out.oneNotch = { moved: Math.round(t0 - top(first)), rowH: Math.round(rowH), frames: tr1.length, rm: w.matchMedia("(prefers-reduced-motion: reduce)").matches,
-                             first: Math.round(tr1[0] - p0), back: tr1.some((p, i) => p < (i ? tr1[i - 1] : p0) - 0.5),
-                             halt: tr1.some((p, i) => i && Math.abs(p - tr1[i - 1]) < 0.01 && Math.abs(p - tr1[tr1.length - 1]) > 0.5) };
-            // zehn schnelle Rasten: je Raste eine Woche weiter (Verschiebung der Tageszelle = 11 Wochen), ohne Verlust
-            const pf0 = mv.__mcScrollPos();
+            const nextFrame = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+            const moved = () => Math.round(t0 - top(first));
+            // eine Raste: ein Stück im nächsten Bild; auch nach der Ruhe (länger als die Wartezeit des Einrastens) weder
+            // weiter noch zurück, Bereich unverändert
+            wheel(1, 1); await nextFrame(); out.oneNotch = { moved: moved(), rowH: Math.round(rowH) };
+            await ruhig(900); Object.assign(out.oneNotch, { later: moved(), range: iso(mv.rangeStartDate) == range0 });
+            // zehn schnelle Rasten: alle kommen an (11 Rasten), kein Einrasten danach, Überschrift folgt der Woche,
+            // die am meisten im Bild ist
             for (let i = 0; i < 10; i++) wheel(1, 1);
-            const tr2 = await track();
-            // (bis zur weitesten Lage: danach baut der Leerlauf den Bereich um ganze Wochen neu auf, die Lage gegen den
-            // geladenen Bereich springt dabei zurück, das Bild nicht; die Endlage prüft „snap“ an der Woche)
-            const top2 = tr2.indexOf(Math.max(...tr2));
-            out.fast = { rowH: Math.round(rowH), weit: Math.round((tr2[top2] - pf0) / rowH * 100) / 100, back: tr2.slice(0, top2 + 1).some((p, i) => i && p < tr2[i - 1] - 0.5) };
-            // hochauflösendes Rad (Bruchteile einer Zeile): erst die volle Zeile ist eine Raste
-            const pf = mv.__mcScrollPos(); wheel(0.4, 1); await frame(); await frame(); out.fraction = Math.round(mv.__mcScrollPos() - pf);
+            await nextFrame();
+            out.fast = { rowH: Math.round(rowH), moved: moved() };
+            await ruhig(900); out.fast.later = moved();
+            out.fast.shown = Math.round((mv.rangeStartDate.nativeTime - first.nativeTime) / 6048e8);
+            // Trackpad danach (1 Pixel): rastet wie immer ein
+            wheel(1, 0);
             // Einrasten: liegt danach genau auf einer Wochengrenze (unter xvfb mit der ESR kam das Einrasten nach
             // ruhig(900) gelegentlich noch nicht an – bis zu 3 s darauf warten, eingerastet sein muss es trotzdem)
             const eingerastet = () => until(() => { const f = mv.rangeStartDate.clone(); f.isDate = true; return Math.abs(top(f) - head()) <= 1; }, 3000);
@@ -13633,15 +13626,15 @@ def calendar_checks(m, results):
           return out;""")
         one, fast, sn, hf, bk = (res.get(k) or {} for k in ("oneNotch", "fast", "snap", "half", "back"))
         rh = fast.get("rowH") or 0
-        ok = (abs(res.get("aligned0", 9)) <= 1 and rh > 40 and abs(one.get("moved", 0) - rh) <= 1
-              and (one.get("rm") or (one.get("frames", 0) >= 3 and 0 <= one.get("first", rh) < rh))
-              and not one.get("back") and not one.get("halt")
-              and abs(fast.get("weit", 0) - 10) <= 0.01 and not fast.get("back") and res.get("fraction") == 0
-              and abs(sn.get("aligned", 9)) <= 1 and sn.get("weeks") == 11
+        ok = (abs(res.get("aligned0", 9)) <= 1 and rh > 40 and abs(one.get("moved", 0) - 18) <= 1
+              and one.get("later") == one.get("moved") and one.get("range")
+              and abs(fast.get("moved", 0) - 198) <= 2 and fast.get("later") == fast.get("moved")
+              and fast.get("shown") == round(198 / rh)
+              and abs(sn.get("aligned", 9)) <= 1 and rh and sn.get("weeks") == round(199 / rh)
               and abs(hf.get("aligned", 9)) <= 1 and hf.get("weeks") == 1 and abs(bk.get("aligned", 9)) <= 1 and bk.get("weeks") == 0
               and res.get("day") and res.get("label"))
         return ok, f"{res}"
-    check("Kalender: Mehrwochen-Ansicht scrollen 3/6 – Mausrad je Raste genau eine Woche in einem weichen Zug ohne Halt, schnelle Rasten ohne Verlust, Pixel sofort und Einrasten auf ganze Wochen, Termine am richtigen Tag", multiweek_scroll, results)
+    check("Kalender: Mehrwochen-Ansicht scrollen 3/6 – Mausrad frei ohne Wochensprung und ohne Einrasten, schnelle Rasten ohne Verlust, Pixel sofort und Einrasten auf ganze Wochen, Termine am richtigen Tag", multiweek_scroll, results)
 
     def multiweek_smooth():
         # Nacharbeit 3/6 (Rückmeldung 5.11.2026, 120 Hz: langsam, Termine kamen zu spät, Flackern beim Einrasten):
@@ -13834,7 +13827,7 @@ def calendar_checks(m, results):
               const first = mv.rangeStartDate.clone(); first.isDate = true;
               const raf = w.requestAnimationFrame;
               if (late) w.requestAnimationFrame = cb => raf.call(w, t => cb(t - late));
-              const track = []; let still = 0;
+              const track = []; let still = 0, y0 = top(first);
               try {
                 await swipe(10, dy, mode);
                 const t0 = w.performance.now();
@@ -13847,29 +13840,29 @@ def calendar_checks(m, results):
               await ruhig(900);
               const now = mv.rangeStartDate.clone(); now.isDate = true;
               return { weeks: Math.round((now.nativeTime - first.nativeTime) / 6048e8), aligned: Math.round(top(now) - head()),
+                       moved: Math.round(y0 - top(first)),
                        lead: Math.round((mv.__mcSnapLead ?? NaN) * 10) / 10,
                        back: track.slice(0, track.indexOf(Math.max(...track)) + 1).some((p, i, a) => i && p < a[i - 1] - 0.5), frames: track.length };
             };
             const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
             // Weg des Wischers ohne Schwung: zehnmal 40 Pixel, auf die nächste Woche gerundet
             out.plain = Math.round(10 * 40 / rowH);
-            // Weg von zehn Mausrad-Rasten ohne Schwung: je Raste eine Woche (seit 21.12.2026)
-            out.wheelPlain = 10;
             out.on = await run(0, 40);
-            out.wheel = await run(1, 1);
             out.late = await run(0, 40, 20);
+            // zehn Mausrad-Rasten: genau ihr Weg (je 18 px), weder Schwung noch Einrasten (Maintainer 22.12.2026)
+            out.wheel = await run(1, 1);
           } finally {
             w.switchToView("week"); await ruhig(400);
           }
           return out;""")
         on, wh, lt = (res.get(k) or {} for k in ("on", "wheel", "late"))
-        ok = (isinstance(res.get("plain"), int) and abs(on.get("aligned", 9)) <= 1 and abs(wh.get("aligned", 9)) <= 1
+        ok = (isinstance(res.get("plain"), int) and abs(on.get("aligned", 9)) <= 1
               and on.get("weeks", 0) >= res["plain"] + 2 and not on.get("back") and on.get("frames", 0) >= 12
-              and wh.get("weeks") == res.get("wheelPlain") and not wh.get("back")
+              and abs(wh.get("moved", 0) - 180) <= 2 and not wh.get("back")
               and abs(lt.get("aligned", 9)) <= 1 and lt.get("weeks", 0) >= res["plain"] + 2 and not lt.get("back")
               and lt.get("frames", 0) >= 12 and lt.get("lead", 0) < 0)
         return ok, f"{res}"
-    check("Kalender: Mehrwochen-Ansicht scrollen 5/6 – Schwung nach dem Wischer (immer an), läuft ohne Zucken aus, Endlage auf einer Wochengrenze, Mausrad ohne Schwung", multiweek_momentum, results)
+    check("Kalender: Mehrwochen-Ansicht scrollen 5/6 – Schwung nach dem Wischer (immer an), läuft ohne Zucken aus, Endlage auf einer Wochengrenze, Mausrad ohne Schwung und ohne Einrasten", multiweek_momentum, results)
 
     def multiweek_touch():
         # Mehrwochen-Ansicht mit dem Finger (Touchscreen, gemeldet 22.11.2026 unter Windows: Wischen tat nichts – die

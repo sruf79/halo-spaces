@@ -15425,6 +15425,10 @@ addon-card .addon-inline-options {
 #MsgHeadersToolbar {
   position: relative !important;
   grid-template-rows: minmax(0, min-content) min-content min-content !important;
+  /* eine Spalte in Fensterbreite: Thunderbird 153 (ESR) legt keine an, die
+     implizite Spalte wäre so breit wie der Betreff mindestens braucht und
+     schöbe Betreff, Absender und Empfänger im schmalen Fenster über den Rand */
+  grid-template-columns: minmax(0, 1fr) !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
 }
 

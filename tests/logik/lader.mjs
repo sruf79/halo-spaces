@@ -22,7 +22,7 @@ export const OFFEN = ["Thanks", "TRANSLATIONS", "DE", "FR", "ES", "IT", "tr", "p
   "PstFs", "PstImport", "ArchiveAccount", "hookArchiveAccount", "overflowPills", "headerPills", "searchLack",
   "hookMultiweekScroll", "hookMultiweekBuffer", "appleEventLayout", "hookDateTimePickers", "EMOJI_RULES",
   "calDayKey", "calSearchMatch", "calSearchGroups", "occurrenceScope", "shiftSeriesTime", "findCode",
-  "log", "LogoCache", "MacPhotos", "AvatarResolver", "EarlyTheme", "ToolbarStart", "ThemeSheet", "cropSvg", "paneShortcut", "paneShortcutBlocked", "accessCuesHidden", "keyboardCuesFromMask", "accessCuesStep", "bildAnteil", "bildFarbe", "recentMailPick", "recentMailFolders", "kachelMessen", "kachelAnteil", "manifestIcons", "LOGO_MISS_V", "BILD_MAX_MS", "animiere", "syncListView", "conversationRoot", "threadCommandTarget", "conversationTarget", "conversationReady", "spaceAction", "nextNewerRow", "sideGrowWatch", "contactPickerGroups", "contactPickerEntry"];
+  "log", "LogoCache", "MacPhotos", "AvatarResolver", "EarlyTheme", "ToolbarStart", "ThemeSheet", "cropSvg", "paneShortcut", "paneShortcutBlocked", "accessCuesHidden", "keyboardCuesFromMask", "accessCuesStep", "bildAnteil", "bildFarbe", "recentMailPick", "recentMailFolders", "kachelMessen", "kachelAnteil", "manifestIcons", "LOGO_MISS_V", "BILD_MAX_MS", "animiere", "syncListView", "conversationRoot", "threadCommandTarget", "conversationTarget", "conversationReady", "spaceAction", "nextMailRow", "sideGrowWatch", "contactPickerGroups", "contactPickerEntry"];
 
 // Attrappe: Funktion (aufrufbar, konstruierbar) hinter einem Proxy
 function attrappe(name = "attrappe") {

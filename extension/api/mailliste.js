@@ -18,7 +18,8 @@
 // blättert nur in einer sichtbaren Leseansicht (ist sie mit F8 ausgeblendet, blättert es unsichtbar weiter), springt am
 // Ende zur nächsten ungelesenen (sind alle gelesen, geschieht nichts) und blättert eine Seite abzüglich Überlappung.
 // Was die Taste tun soll: "show" Leseansicht einblenden (zeigt die markierte Mail), "scroll" eine sichtbare Höhe weiter,
-// "next" zur nächsten neueren Mail, null Thunderbird überlassen (keine oder mehrere Mails markiert).
+// "next" zur nächsten Zeile der Liste, null Thunderbird überlassen (keine oder mehrere Mails markiert). Steht eine
+// Konversation als Karten da, gelten Scrollstand und Höhe der Karten (spaceTarget), nicht die der verdeckten Einzelmail.
 // Umschalt+Leertaste (back): "back" eine sichtbare Höhe zurück, am Anfang "native" Thunderbirds cmd_space mit dem
 // Tastenereignis (die ESR 153 ruft cmd_space aus der Mailliste ohne das Ereignis auf, verliert so die Umschalttaste und
 // blättert vorwärts statt zurück); bei ausgeblendeter Leseansicht bleibt sie bei Thunderbird
@@ -35,30 +36,20 @@ function spaceAction({ single, paneVisible, scrollY, scrollMaxY, back = false })
   return Math.ceil(scrollY) < scrollMaxY ? "scroll" : "next";
 }
 
-// Zeile der nächsten neueren Mail: dates[k] Zeitpunkt der Zeile k (null für Zeilen ohne Mail, etwa Gruppenköpfe), cur
-// die angezeigte Zeile, dir +1, wenn die neuere bei gleicher Zeit weiter unten steht (nach Datum aufsteigend), sonst -1.
-// Die zeitlich nächste gewinnt, gleich wie die Liste sortiert ist; -1, wenn keine neuere da ist
-function nextNewerRow(dates, cur, dir = 1) {
-  const t0 = dates[cur];
-  if (t0 == null) {
-    return -1;
-  }
-  let best = -1;
-  for (let k = 0; k < dates.length; k++) {
-    const t = dates[k];
-    if (k == cur || t == null || t < t0 || (t == t0 && (k - cur) * dir < 0)) {
-      continue;
-    }
-    if (best < 0 || t < dates[best] || (t == dates[best] && (k - best) * dir < 0)) {
-      best = k;
+// Nächste Zeile mit einer Mail in der Reihenfolge, in der die Liste gerade steht: isMail(k) ist false für Zeilen ohne
+// Mail (Gruppenköpfe), cur die angezeigte Zeile; -1, wenn darunter keine mehr kommt
+function nextMailRow(rows, cur, isMail) {
+  for (let k = cur + 1; k < rows; k++) {
+    if (isMail(k)) {
+      return k;
     }
   }
-  return best;
+  return -1;
 }
 
 class EnhancerMailliste {
-  // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextNewerRow): ausgeblendete Leseansicht einblenden, je
-  // Druck genau eine sichtbare Höhe blättern, am Ende die nächste neuere Mail. In der Einfangphase vor Thunderbirds
+  // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextMailRow): ausgeblendete Leseansicht einblenden, je
+  // Druck genau eine sichtbare Höhe blättern, am Ende die nächste Mail der Liste. In der Einfangphase vor Thunderbirds
   // Liste (die am Mac sonst die Auswahl umschaltet) und vor cmd_space; Umschalt+Leertaste, Eingabefelder und alles
   // außerhalb der Liste bleiben bei Thunderbird
   hookSpaceKey(win) {
@@ -75,21 +66,30 @@ class EnhancerMailliste {
         return;
       }
       const tree = win.threadTree, view = win.gDBView, i = tree?.selectedIndex ?? -1;
+      const visible = !!win.paneLayout?.messagePaneVisible;
+      const cards = visible ? this.spaceCards(win) : null;
       let single = false;
       try {
-        single = !!view && view.numSelected == 1 && i >= 0 && !!view.getMsgHdrAt(i);
+        // ein zugeklappter Faden zählt als eine Zeile mit mehreren Mails – mit Karten ist er eine Konversation
+        single = !!view && i >= 0 && !!view.getMsgHdrAt(i) && (view.numSelected == 1 || (!!cards && view.selection.count == 1));
       } catch {
         // gewollt: markiert ist ein Gruppenkopf ohne Mail
       }
-      const pane = win.messageBrowser?.contentWindow?.getMessagePaneBrowser?.()?.contentWindow;
-      const visible = !!win.paneLayout?.messagePaneVisible;
+      const pane = cards ? cards.scroller : win.messageBrowser?.contentWindow?.getMessagePaneBrowser?.()?.contentWindow;
+      // Karten noch im Aufbau: ihre Höhe steht noch nicht fest – nichts tun statt zu früh weiterzuspringen
+      if (single && cards?.loading) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       // läuft noch ein weiches Blättern (Druck innerhalb einer Sekunde), zählt dessen Ziel als Ausgangspunkt,
       // damit zwei schnelle Drücke genau zwei Höhen ergeben
       const now = Date.now();
       const pend = pane && soft.pane === pane && now - soft.at < 1000 ? soft.target : null;
-      const baseY = pend ?? pane?.scrollY ?? 0;
-      const action = spaceAction({ single, paneVisible: visible, scrollY: baseY, scrollMaxY: pane?.scrollMaxY ?? 0,
-        back: event.shiftKey });
+      const baseY = pend ?? (cards ? pane.scrollTop : pane?.scrollY) ?? 0;
+      const height = (cards ? pane?.clientHeight : pane?.innerHeight) ?? 0;
+      const maxY = (cards ? pane.scrollHeight - height : pane?.scrollMaxY) ?? 0;
+      const action = spaceAction({ single, paneVisible: visible, scrollY: baseY, scrollMaxY: maxY, back: event.shiftKey });
       if (!action || (visible && !pane && action != "native")) {
         return; // Leseansicht in eigenem Prozess: Thunderbirds cmd_space
       }
@@ -98,13 +98,13 @@ class EnhancerMailliste {
       if (action == "native") {
         win.top.goDoCommand("cmd_space", event); // mit dem Ereignis, damit Thunderbird die Umschalttaste sieht
       } else if (action == "back") {
-        smoothTo(pane, Math.max(0, baseY - pane.innerHeight));
+        smoothTo(pane, Math.max(0, baseY - height));
       } else if (action == "show") {
         win.top.goDoCommand("cmd_toggleMessagePane"); // wie F8, die markierte Mail erscheint
       } else if (action == "scroll") {
-        smoothTo(pane, Math.min(pane.scrollMaxY, baseY + pane.innerHeight));
+        smoothTo(pane, Math.min(maxY, baseY + height));
       } else {
-        const next = this.nextNewerIndex(win, i);
+        const next = nextMailRow(view.rowCount, i, k => !(view.getFlagsAt(k) & 0x20000000));
         if (next >= 0) {
           tree.selectedIndex = next;
           tree.scrollToIndex?.(next);
@@ -115,27 +115,17 @@ class EnhancerMailliste {
     this.addWinRestorer(win, () => win.removeEventListener("keydown", onKey, true));
   }
 
-  // nächste neuere Mail zur Zeile i: flach nach Datum sortiert die Nachbarzeile, sonst die zeitlich nächste aller Zeilen
-  nextNewerIndex(win, i) {
-    const view = win.gDBView, T = Ci.nsMsgViewSortType, F = Ci.nsMsgViewFlagsType;
-    const asc = view.sortOrder == Ci.nsMsgViewSortOrder.ascending;
-    const flat = !(view.viewFlags & (F.kThreadedDisplay | F.kGroupBySort));
-    const date = k => {
-      try {
-        return view.getMsgHdrAt(k)?.date ?? null;
-      } catch {
-        return null; // gewollt: Zeile ohne Mail (Gruppenkopf)
-      }
-    };
-    if (flat && view.sortType == T.byDate) {
-      const k = i + (asc ? 1 : -1);
-      return k >= 0 && k < view.rowCount && date(k) != null ? k : -1;
+  // Karten der Konversation über der Leseansicht (ConversationCards): sie scrollen selbst, die Einzelmail darunter ist
+  // verdeckt. loading: die Karten im Blickfeld sind noch nicht geladen und vermessen
+  spaceCards(win) {
+    const box = win.document.getElementById("messagePane")?.__mcConversation?.box;
+    if (!box?.isConnected || box.classList.contains("mc-stack")) {
+      return null;
     }
-    const dates = [];
-    for (let k = 0; k < view.rowCount; k++) {
-      dates.push(date(k));
-    }
-    return nextNewerRow(dates, i, view.sortType == T.byDate && !asc ? -1 : 1);
+    const bottom = box.getBoundingClientRect().bottom;
+    const loading = box.classList.contains("mc-conv-loading") ||
+      [...box.querySelectorAll(".mc-conv-card")].some(c => !c.__mcFitted && c.getBoundingClientRect().top < bottom);
+    return { scroller: box, loading };
   }
 
   // Leseansicht ohne gewählte Mail: mittig grau „No Message Selected“ (Text in

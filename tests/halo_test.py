@@ -3506,7 +3506,7 @@ def reading_checks(m, results):
     def space_key():
         # Leertaste in der Mailliste wie in Apple Mail: bei ausgeblendeter Leseansicht (F8) blendet der erste Druck sie ein
         # und zeigt die markierte Mail; bei offener Leseansicht blättert jeder Druck genau eine sichtbare Höhe; am Ende
-        # öffnet der nächste Druck die nächste neuere Mail (nicht „nächste ungelesene“), gleich in welcher Sortierrichtung.
+        # öffnet der nächste Druck die nächste Zeile der Liste (nicht „nächste ungelesene“), gleich wie sortiert.
         # Umschalt+Leertaste blättert zurück; im Suchfeld bleibt die Leertaste ein Leerzeichen
         res = m.js(READING_JS + r"""
           if (!root.containsChildNamed("Leertaste")) { root.createSubfolder("Leertaste", null); await bis(() => root.containsChildNamed("Leertaste"), "Ordner Leertaste", 4000); }
@@ -3563,22 +3563,22 @@ def reading_checks(m, results):
             // zwei schnelle Drücke hintereinander ergeben genau zwei sichtbare Höhen (Ziel des laufenden weichen Blätterns zählt)
             mw().scrollTo({ top: 0, behavior: "instant" }); await settle();
             tip.keydown(SPACE); tip.keyup(SPACE); tip.keydown(SPACE); tip.keyup(SPACE); await settle(); out.schnell = y();
-            // 3) am Ende: nächste neuere Mail (absteigend sortiert: eine Zeile höher)
+            // 3) am Ende: die Zeile darunter (neueste oben: die nächstältere)
             mw().scrollTo(0, mw().scrollMaxY); await ruhig(200); out.endeY = [y(), Math.round(mw().scrollMaxY)];
             await space(); await until(() => sel() != "Lang", 2000); out.abwaerts = sel();
             await until(() => shown(out.abwaerts), 4000); out.abwaertsKopf = head();
-            // aufsteigend sortiert: die neuere steht eine Zeile tiefer
-            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.ascending); await ruhig(300);
+            // aufsteigend sortiert: die Zeile darunter ist die neuere
+            a3.sortController.sortThreadPane("dateCol"); a3.sortController.sortAscending(); await ruhig(300); out.ord1 = Array.from({ length: v().rowCount }, (_, k) => subj(k));
             await choose("Drei"); mw().scrollTo(0, mw().scrollMaxY); await ruhig(200);
             await space(); await until(() => sel() != "Drei", 2000); out.aufwaerts = sel();
-            // nach Betreff sortiert (weder auf- noch absteigend nach Datum): trotzdem die zeitlich nächste
-            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.bySubject, Ci.nsMsgViewSortOrder.ascending); await ruhig(300);
+            // nach Betreff sortiert: ebenso die Zeile darunter
+            a3.sortController.sortThreadPane("subjectCol"); a3.sortController.sortAscending(); await ruhig(300); out.ord2 = Array.from({ length: v().rowCount }, (_, k) => subj(k));
             await choose("Eins"); mw().scrollTo(0, mw().scrollMaxY); await ruhig(200);
             await space(); await until(() => sel() != "Eins", 2000); out.betreff = sel();
-            // neueste Mail am Ende: nichts weiter
-            await choose("Vier"); mw().scrollTo(0, mw().scrollMaxY); await ruhig(200);
-            await space(); await ruhig(300); out.neueste = sel();
-            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(300);
+            // letzte Zeile (nach Betreff: „Zwei“): nichts weiter
+            await choose("Zwei"); mw().scrollTo(0, mw().scrollMaxY); await ruhig(200);
+            await space(); await ruhig(300); out.letzte = sel();
+            a3.sortController.sortThreadPane("dateCol"); a3.sortController.sortDescending(); await ruhig(300);
             // 1) Leseansicht ausgeblendet: erster Druck blendet sie ein und zeigt die markierte Mail
             await choose("Lang");
             w.goDoCommand("cmd_toggleMessagePane"); await bis(() => !a3.paneLayout?.messagePaneVisible, "Leseansicht aus", 3000);
@@ -3600,7 +3600,7 @@ def reading_checks(m, results):
           } finally {
             w.goDoCommand = origDo; Services.prefs.clearUserPref("mailnews.nav_crosses_folders");
             if (!a3.paneLayout?.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await until(() => a3.paneLayout?.messagePaneVisible, 3000); }
-            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(200);
+            a3.sortController.sortThreadPane("dateCol"); a3.sortController.sortDescending(); await ruhig(200);
           }
           out.allCalls = calls;
           return out;""")
@@ -3609,13 +3609,104 @@ def reading_checks(m, results):
         ok = (res.get("max", 0) > 3 * h > 0 and ys[0] == 0 and abs(ys[1] - h) <= 1 and abs(ys[2] - 2 * h) <= 1
               and res.get("selNachBlaettern") == "Lang" and abs(res.get("shiftY", -1) - (ys[2] - h)) <= 1
               and abs(res.get("schnell", -1) - 2 * h) <= 1
-              and res.get("abwaerts") == "Drei" and res.get("abwaertsKopf") == "Drei" and res.get("aufwaerts") == "Vier"
-              and res.get("betreff") == "Zwei" and res.get("neueste") == "Vier"
+              and res.get("abwaerts") == "Zwei" and res.get("abwaertsKopf") == "Zwei" and res.get("aufwaerts") == "Vier"
+              and res.get("betreff") == "Lang" and res.get("letzte") == "Zwei"
               and res.get("ausVorher", [None])[0] is False and (res.get("ausNachher") or [None])[:3] == [True, "Zwei", "Zwei"]
               and (res.get("ausNachher") or [0, 0, 0, 0])[3] > 100
               and (res.get("filter") or [""])[:2] == [" ", True])
         return ok, str(res)
-    check("Mail: Leertaste in der Mailliste blendet die ausgeblendete Leseansicht ein, blättert je Druck eine sichtbare Höhe und springt am Ende zur nächsten neueren Mail (nicht zur nächsten ungelesenen), gleich wie sortiert", space_key, results)
+    check("Mail: Leertaste in der Mailliste blendet die ausgeblendete Leseansicht ein, blättert je Druck eine sichtbare Höhe und springt am Ende zur nächsten Mail der Liste (nicht zur nächsten ungelesenen), gleich wie sortiert", space_key, results)
+
+    def space_conversation():
+        # Leertaste bei Konversationen (Karten): vorher sprang sie sofort weiter, weil sie die verdeckte Einzelansicht bzw.
+        # bei zugeklapptem Faden Thunderbirds Befehl bediente. Jetzt blättert sie die Karten und springt erst ganz unten
+        # zur nächsten Zeile der Liste, gleich wie sortiert
+        setup = READING_JS + r"""
+          if (!root.containsChildNamed("LeerKonv")) { root.createSubfolder("LeerKonv", null); await bis(() => root.containsChildNamed("LeerKonv"), "Ordner LeerKonv", 4000); }
+          const lk = root.getChildNamed("LeerKonv");
+          const text = n => Array.from({ length: n }, (_, k) => `Zeile ${k + 1} einer erfundenen Antwort.`).join("\r\n");
+          const day = n => new Date(Date.now() - n * 86400000);
+          const mails = [["a", "Alt", 9], ["l1", "Lang", 8], ["l2", "Re: Lang", 7, "l1", 300], ["v1", "Viele", 6, null, 30], ["v2", "Re: Viele", 5, "v1", 30],
+            ["v3", "Re: Viele", 4, "v1", 30], ["v4", "Re: Viele", 3, "v1", 30], ["n", "Neu", 1]];
+          if (!lk.getTotalMessages(false)) {
+            const lf = lk.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            for (const [id, s, n, ref, lines] of mails) lf.addMessage((ref ? `References: <halo-lk-${ref}@example.invalid>\r\nIn-Reply-To: <halo-lk-${ref}@example.invalid>\r\n` : "")
+              + raw({ id: "halo-lk-" + id, subject: s, date: day(n), ...(lines ? { body: text(lines) } : {}) }));
+            await bis(() => lk.getTotalMessages(false) >= mails.length, "Testmails gespeichert", 5000);
+          }
+          if (a3.gFolder?.URI != lk.URI) { a3.displayFolder(lk.URI); await bis(() => a3.gFolder?.URI == lk.URI && a3.gDBView?.rowCount > 0, "Ordner LeerKonv", 6000); }
+          if (!a3.paneLayout?.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await bis(() => a3.paneLayout?.messagePaneVisible, "Leseansicht an", 3000); }
+          const T = Ci.nsMsgViewSortType, O = Ci.nsMsgViewSortOrder;
+          const v = () => a3.gDBView, subj = k => k < 0 ? "" : v().getMsgHdrAt(k).mime2DecodedSubject;
+          const idx = s => { for (let k = 0; k < v().rowCount; k++) if (subj(k) == s) return k; return -1; };
+          // Zeile eines Fadens (zugeklappt zeigt sie eine seiner Mails)
+          const rowOf = s => { for (let k = 0; k < v().rowCount; k++) if (subj(k).endsWith(s)) return k; return -1; };
+          const sel = () => subj(a3.threadTree.selectedIndex).replace("Re: ", "");
+          const box = () => a3.document.querySelector("#mcConversation:not(.mc-stack)");
+          const full = n => { const b = box(); if (!b || b.classList.contains("mc-conv-loading")) return false;
+            const c = [...b.querySelectorAll(".mc-conv-card")]; return c.length == n && c.every(x => x.__mcFitted); };
+          const choose = async (i, n) => { a3.threadTree.selectedIndex = -1; await ruhig(100); a3.threadTree.selectedIndex = i; await bis(() => full(n), `Konversation mit ${n} Karten`, 8000); a3.threadTree.focus(); await ruhig(300); };
+          const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+          tip.beginInputTransactionForTests(w);
+          const K = (key, code, keyCode) => new w.KeyboardEvent("", { key, code, keyCode });
+          const SPACE = K(" ", "Space", 32), SHIFT = K("Shift", "ShiftLeft", 16);
+          const space = async (shift = false) => { if (shift) tip.keydown(SHIFT); tip.keydown(SPACE); tip.keyup(SPACE); if (shift) tip.keyup(SHIFT); await ruhig(200); };
+          const y = () => Math.round(box()?.scrollTop ?? -1);
+          const settle = async () => { let last = -9, since = Date.now(); while (Date.now() - since < 300 && Date.now() < since + 4000) { await new Promise(r => w.setTimeout(r, 50)); const c = y(); if (c != last) { last = c; since = Date.now(); } } };
+          // blättern bis zum Sprung: Scrollstände je Druck, Höhe und Ende
+          const run = async () => { const start = sel(), ys = [y()]; const h = box().clientHeight;
+            let max = 0;
+            for (let k = 0; k < 30; k++) { max = Math.round(box().scrollHeight - box().clientHeight); const before = y(); await space();
+              await until(() => sel() != start || y() != before, 1500); if (sel() != start) break; await settle(); ys.push(y()); }
+            return { start, h, max, ys, next: sel() }; };
+          const sorted = async order => { a3.gViewWrapper.showThreaded = true; a3.sortController.sortThreadPane("dateCol"); if (order == O.ascending) a3.sortController.sortAscending(); else a3.sortController.sortDescending(); await ruhig(400); v().doCommand(Ci.nsMsgViewCommandType.collapseAll); await ruhig(300); };
+          const out = {};
+          // ohne Rückfrage „weiter zum nächsten Ordner?“ (Thunderbirds cmd_space am Ende)
+          Services.prefs.setIntPref("mailnews.nav_crosses_folders", 2);"""
+        res = {}
+        try:
+            # zugeklappter Faden mit langer Mail, neueste oben: ganz blättern, dann die Zeile darunter
+            res.update(m.js(setup + r"""
+              await sorted(O.descending);
+              out.rows = Array.from({ length: v().rowCount }, (_, k) => subj(k));
+              await choose(rowOf("Lang"), 2);
+              out.focus = Services.focus.focusedElement?.closest?.("#threadTree")?.id || Services.focus.focusedElement?.localName;
+              out.langNext = subj(rowOf("Lang") + 1).replace("Re: ", ""); out.lang = await run();
+              return out;"""))
+            # Umschalt+Leertaste blättert die Karten eine Höhe zurück
+            res.update(m.js(setup + r"""
+              await choose(rowOf("Lang"), 2);
+              await space(); await settle(); await space(); await settle(); const y2 = y(); await space(true); await until(() => y() != y2, 1500); await settle(); out.shift = [y2, y()];
+              return out;"""))
+            # mehrere Mails, älteste oben: die Zeile darunter ist die neuere
+            res.update(m.js(setup + r"""
+              await sorted(O.ascending);
+              await choose(rowOf("Viele"), 4);
+              out.vieleNext = subj(rowOf("Viele") + 1).replace("Re: ", ""); out.viele = await run();
+              return out;"""))
+            # aufgeklappter Faden, einzelne Zeile gewählt
+            res.update(m.js(setup + r"""
+              v().doCommand(Ci.nsMsgViewCommandType.expandAll); await ruhig(300);
+              const i = idx("Viele"); await choose(i, 4);
+              await space(); await until(() => y() > 0 || a3.threadTree.selectedIndex != i, 1500); await settle();
+              out.offen = [y(), a3.threadTree.selectedIndex - i];
+              return out;"""))
+        finally:
+            m.js(READING_JS + r"""
+              a3.sortController.sortThreadPane("dateCol"); a3.sortController.sortDescending(); a3.gViewWrapper.showUnthreaded = true;
+              Services.prefs.clearUserPref("mailnews.nav_crosses_folders");""")
+
+        def ganz(r):
+            ys, h, mx = r.get("ys") or [0], r.get("h") or 0, r.get("max") or 0
+            return (h > 0 and mx > h and ys[0] == 0 and abs(ys[-1] - mx) <= 2 and
+                    all(abs(b - min(mx, a + h)) <= 2 for a, b in zip(ys, ys[1:])))
+        lang, viele = res.get("lang") or {}, res.get("viele") or {}
+        sh = res.get("shift") or [0, 0]
+        ok = (ganz(lang) and lang.get("next") == res.get("langNext") != "Lang" and ganz(viele)
+              and viele.get("next") == res.get("vieleNext") != "Viele" and sh[0] > sh[1] >= 0
+              and (res.get("offen") or [0, 1])[0] > 0 and res["offen"][1] == 0)
+        return ok, str(res)
+    check("Mail: Leertaste blättert auch eine Konversation seitenweise und springt erst ganz unten zur nächsten Zeile der Liste", space_conversation, results)
 
     def menu_text_column():
         # Eine Textspalte in allen Menüs: „Save All“ der Anhänge und das Kontextmenü eines Anhangs hielten eine leere

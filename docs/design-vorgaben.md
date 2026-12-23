@@ -266,7 +266,7 @@ Neue Werte nur aus einer Vorlage gemessen (Abschnitt 6) oder vom Maintainer ents
 ### Formen und Radien
 | Was | Wert | Quelle |
 |---|---|---|
-| Kapsel (Knöpfe, Suchfelder) | `--mt-radius-capsule: 999px` | C userChrome.css:48; G9 |
+| Kapsel (Knöpfe, Suchfelder) | `--mt-radius-capsule: 999px` | C `--mt-radius-capsule` in `chrome/userChrome.css`; G9 |
 | Popup (Menüs, Tooltips) | `--mt-radius-popup: 12px` | C :49 (B `…GYq_c`: 12 px heute überwiegend für Karten/Gruppen) |
 | Tooltip (alle) | Gilt für jeden Tooltip, auch wenn er technisch in einem anderen Fenster angezeigt wird (z. B. Text in `#itemTooltip`); einzige Ausnahme ist der mehrzeilige Tooltip eines Termins im Kalender. Fläche `--mt-popover-bg` (hell #F9F9F9, dunkel #1A1A1A); Rand 0,5 px `--mt-popover-border`; Rundung 12 px (`--mt-radius-popup`); Schrift 12 px, normal, Schrift der Oberfläche (`--mt-font`); Abstand zum Text oben und unten 4 px, links und rechts 10 px; höchstens 300 px breit (wie macOS), längerer Text bricht in eine weitere Zeile um, linksbündig, die Abstände bleiben; kein eigener Schatten (den zeichnet das System). Eine Prüfung vergleicht mehrere Arten von Tooltips, darunter das Wetter-Symbol und „Go to Today“, mit einem Toolbar-Tooltip (±1 px, gleiche Fläche und gleicher Rand, hell und dunkel). | Maintainer 6.12.2026, Gesprächskanal designer: „bei anderen tooltips ist links und rechts vom text mehr platz in der kapsel. in der wetter tooltip ist die kapsel viel zu eng gefasst.“; „wie kann es eigentlich sein, dass die tooltip kapsel für das wetter eine andere grösse hat als andere tooltips? haben wir keine verbindlichen tooltip regeln für alle tooltips?“; auf den Vorschlag des Designers (Regel schriftlich, dazu Prüfung): „ja ich folge deinen empfehlungen.“; auf den Wortlaut: „ja“. Werte wie bisher im Code (userChrome.css tooltip:not(#itemTooltip), extension/tooltip.css, Freigabe 15.11.2026 „Kleine Original-Fenster“); Messung neon 6.12.2026 ~/halo-aufgaben/vorschau/tooltip-abstand-2026-12-06/; Umsetzung B `…O2ZFA`. Maintainer 9.12.2026, Gesprächskanal designer, auf die Frage nach langen Städtenamen im Wetter-Tooltip und den Vorschlag des Designers (Ort weglassen, Umbruch bei Höchstbreite): „ja wir lassen die ortsangabe weg und tooltips brechen bei einer höchstbreite in einer zweite zeile um. ändere hierfür den satz in der tooltip-regel“. Die 300 px setzt der Designer nach macOS. |
 | Eingabefeld | `--mt-radius-field: 7px`, Rand Haarlinie | C :50; G9 |
@@ -409,7 +409,7 @@ Quelle: `~/halo-designer/soll-2026-12-22/glasroehre.md` Abschnitt B (Teil 1), We
 ### Symbole
 | Was | Wert | Quelle |
 |---|---|---|
-| Strichstärke | 1.7 bei 16 px; gestaffelt nach Eigengröße `{8: 2.8, 12: 2.1, 16: 1.7, 20: 1.6, 24: 1.5}` (viewBox 24), Enden rund | `icons/make_icons.py:20`, `icons/make_iconvars.py:210–217`; Befund B `…GYrXA` (8.11.2026): Staffelung gewollt; siehe F5 |
+| Strichstärke | 1.7 bei 16 px; gestaffelt nach Eigengröße `{8: 2.8, 12: 2.1, 16: 1.7, 20: 1.6, 24: 1.5}` (viewBox 24), Enden rund | `STROKE` in `icons/make_icons.py`, `WIDTHS` in `icons/make_iconvars.py`; Befund B `…GYrXA` (8.11.2026): Staffelung gewollt; siehe F5 |
 | Gefüllte Symbole | „müssen fein gezeichnet werden (ausdrücklich verlangt)“ | M `spaces-leiste-aktiv` (2.11.2026) |
 | Eigene Symbole | „Its own icons throughout: toolbar, folders, menus“ | README.md Z. 68 |
 | Form und Farbe | Apples Bildidee und Ruhe in eigener halo-Geometrie (keine Nachzeichnung), Farbe nach Ort (Leiste Textfarbe, Seitenleiste Akzent, Zeilen grau, Zustände farbig) | Eichfall E27 (Maintainer 16.11.2026) |
@@ -592,7 +592,7 @@ neon). Die dafür fehlenden Vorlagen hat der Maintainer am 14.11.2026 nachgelief
   5.11.2026 geht vor).
 - **F5 Strichstärke.** Entschieden aus G14 (Maintainer 14.11.2026: „der designer sollte sich um ein
   einheitliches und konsistentes design in allen spaces kümmern“): ein Symbolsatz mit derselben
-  Strichstärke je Größe in allen Spaces; die Staffelung nach Größe (`icons/make_iconvars.py:210`)
+  Strichstärke je Größe in allen Spaces; die Staffelung nach Größe (`WIDTHS` in `icons/make_iconvars.py`)
   bleibt, weil sie gleich große Symbole überall gleich zeichnet und kleine nicht zu dünn werden
   (Befund B `…GYrXA`, 8.11.2026, wie SF Symbols). Verbliebene Original-Symbole werden ersetzt, weil
   sie das Bild uneinheitlich machen (B `…GYrXA`).
@@ -619,7 +619,7 @@ neon). Die dafür fehlenden Vorlagen hat der Maintainer am 14.11.2026 nachgelief
   (G5: eine Zeile weniger je Kachel, Name bis zwei Zeilen lesbar, was B `…IqvDo` bemängelte); die
   Angabe fällt nicht ersatzlos weg (G2). Outlook und Thunderbird zeigen sie, gelten aber nicht als
   Vorbild (G3, Maintainer zu Outlook oben).
-- **F8 Radius schwebend.** Entschieden: 10 px, gemessen an der Vorlage „Dia 3/4“ (C userChrome.css:37–41,
+- **F8 Radius schwebend.** Entschieden: 10 px, gemessen an der Vorlage „Dia 3/4“ (C `--mt-float-radius` in `chrome/userChrome.css`,
   Eintrag „Seitenleiste: wie Dia 3/4“, archiviert 11.11.2026, e20fb91) und vom Maintainer angenommen
   (13.11.2026).
 - **F9 Seitenleiste Reihe n/5.** Entschieden für die Arbeit des Designers: Inhalt von 2/5 (Grundgerüst)

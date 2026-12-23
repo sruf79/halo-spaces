@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3560">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3570">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -220,6 +220,16 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.57.0
+
+- **Address Book**: the contact card is new, with a ring and a soft glow in the color of the photo or logo, a "Recent Mail" section with the three latest messages from and to the contact, and two columns in a wide window
+- **Address Book**: "Search" and "Show All" on a contact, and "Search for …" in the message header, search Mail for all addresses of that person; the name appears as a grey capsule in the search field and can be narrowed to From or To
+- **Send Later**: a "Send Later" row in the favorites lists the scheduled messages of all accounts, the next one on top, with the time they will be sent; a scheduled message you are editing is sent only after you close it (GitHub #70)
+- **Toolbar**: the mail buttons appear in the right place at startup instead of jumping there
+- **Search**: after switching the scope or the search term no message stays open from before, and the message buttons are disabled until you pick a result
+- **Zoom**: photos in a message now grow along with the text
+- **Sidebar**: on Windows and Linux the menu bar stays still while the sidebar is shown or hidden
 
 ## What's new in 3.56.0
 

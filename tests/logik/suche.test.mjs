@@ -197,3 +197,16 @@ test("Mail-Suche: Kontakt als Kapsel nur mit Namen, gesucht wird nach allen Adre
   assert.equal(searchCapText(searchContactFilter("", ["x@example.invalid"])).value, "x@example.invalid");
   assert.equal(searchContactFilter("Ohne", [""]), null);
 });
+
+test("Vorschlagsmenü: getippter Teil – Wortanfang zuerst, sonst erste Fundstelle, ohne Fundstelle nichts", () => {
+  const { searchMatchSplit } = lade();
+  const teile = (text, term) => { const t = searchMatchSplit(text, term); return t && Array.from(t); };
+  assert.deepEqual(teile("Blanka Pranjic", "bla"), ["", "Bla", "nka Pranjic"]);
+  assert.deepEqual(teile("Uxylo Xylofon", "xylo"), ["Uxylo ", "Xylo", "fon"]);
+  assert.deepEqual(teile("Halluxylo", "XYLO"), ["Hallu", "xylo", ""]);
+  assert.deepEqual(teile("Jörg Ömer", "öm"), ["Jörg ", "Öm", "er"]);
+  assert.deepEqual(teile("black friday", " fri "), ["black ", "fri", "day"]);
+  assert.deepEqual(teile("a (b) c", "(b)"), ["a ", "(b)", " c"]);
+  assert.equal(teile("Vera Suchfeld", "zweit"), null);
+  assert.equal(teile("Vera", "  "), null);
+});

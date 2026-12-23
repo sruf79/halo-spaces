@@ -5,7 +5,7 @@
  * Mail-Suche: Vorschlagsmenü unter dem Suchfeld oben zum Eingrenzen der Suche
  * (Personen, „Subject contains“, „Message contains“, „Attachment name
  * contains“, frühere Suchen) und die gewählten Eingrenzungen als graue Kapseln im Feld. Reine Hilfen stehen oben
- * (searchSuggestRows, searchRecentAdd, searchFilterSpecs, searchGroupTerms,
+ * (searchSuggestRows, searchMatchSplit, searchRecentAdd, searchFilterSpecs, searchGroupTerms,
  * searchContactFilter, searchCapText, searchAttachMatch,
  * searchAttachLike), die
  * Oberfläche in der Klasse EnhancerSuchvorschlag; implementation.js übernimmt
@@ -100,6 +100,27 @@ function searchSuggestRows(text, persons = [], recent = [], max = SEARCH_SUGGEST
     }
   }
   return rows.slice(0, max);
+}
+
+// Getippter Teil in Personen- und Lupenzeilen: die erste Fundstelle am Anfang
+// eines Worts, ohne Groß-/Kleinschreibung; gibt es dort keine, die erste
+// überhaupt. Ergebnis [davor, Fundstelle, danach], null ohne Fundstelle
+function searchMatchSplit(text, term) {
+  const full = text || "", wanted = (term || "").trim();
+  if (!wanted) {
+    return null;
+  }
+  // (Suchmuster statt toLowerCase: das kann die Länge ändern, z. B. „İ“)
+  const re = new RegExp(wanted.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
+  let first = null;
+  for (let m; (m = re.exec(full)); re.lastIndex = m.index + 1) {
+    first = first || m;
+    if (!/[\p{L}\p{M}\p{N}]$/u.test(full.slice(0, m.index))) {
+      first = m;
+      break;
+    }
+  }
+  return first && [full.slice(0, first.index), first[0], full.slice(first.index + first[0].length)];
 }
 
 // frühere Suchen: neueste zuerst, jede nur einmal (ohne Groß-/Kleinschreibung)
@@ -501,7 +522,16 @@ class EnhancerSuchvorschlag {
           term.textContent = r.value;
           row.append(label, term);
         } else {
-          label.textContent = r.kind == "person" ? r.name : r.value;
+          const text = r.kind == "person" ? r.name : r.value;
+          const parts = searchMatchSplit(text, st.term);
+          if (parts) {
+            const hit = d.createElementNS(X, "span");
+            hit.className = "mc-sg-hit";
+            hit.textContent = parts[1];
+            label.append(parts[0], hit, parts[2]);
+          } else {
+            label.textContent = text;
+          }
           row.append(label);
         }
         return row;
@@ -537,6 +567,7 @@ class EnhancerSuchvorschlag {
     const update = () => {
       const token = ++st.token;
       const text = input()?.value || "";
+      st.term = text.trim();
       if (!inMail() || !text.trim()) {
         show([]);
         return;

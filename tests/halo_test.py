@@ -33345,7 +33345,26 @@ Neu
             await bis(() => a3.gFolder?.URI == V.URI, "zurück im Ordner nach ⌫", 6000); await ruhig(600); out.capsAfterBs = caps().length; out.attrAfterBs = bar.hasAttribute("mc-caps");
             // 7. Person aus dem Adressbuch: nur der Name, als Kapsel „From“; To und Any über das Menü der Kapsel
             type("vera"); await bis(() => panel.state == "open" && rows().filter(r => r.startsWith("person:")).length >= 2, "Personenzeilen", 6000); await ruhig(900);
-            out.rowsAnna = rows(); key("ArrowDown"); key("Enter");
+            out.rowsAnna = rows();
+            // getippter Teil in Textfarbe, der Rest grau, die Zeile gleich breit wie ohne Hervorhebung; gewählt alles in
+            // der Akzentfarbe
+            const probe = r => { const l = r.querySelector(".mc-sg-label"), h = l.querySelector(".mc-sg-hit"), col = e => w.getComputedStyle(e).color;
+              const c = l.cloneNode(false); c.textContent = l.textContent; const width = l.getBoundingClientRect().width;
+              l.replaceWith(c); const plain = c.getBoundingClientRect().width; c.replaceWith(l);
+              return { text: l.textContent, hit: h?.textContent ?? "", at: h ? l.firstChild.textContent.length : -1,
+                own: !!h && col(h) != col(r), same: Math.abs(width - plain) < 0.5 }; };
+            const person = () => panel.querySelector('.mc-sg-row[data-kind="person"]');
+            out.hitPerson = probe(person()); key("ArrowDown"); out.hitSel = probe(person()).own; key("Escape"); await bis(() => panel.state == "closed", "Menü zu");
+            // nur über die Adresse gefunden: ganz grau
+            type("zweit"); await bis(() => panel.state == "open" && person(), "Person über die Adresse", 6000); await ruhig(600); out.hitAddress = probe(person());
+            // Wortanfang vor früherer Fundstelle mitten im Wort; ohne Wortanfang die erste; ohne Groß-/Kleinschreibung
+            const before = Services.prefs.getStringPref("extensions.mailcards.searchRecent", "[]");
+            Services.prefs.setStringPref("extensions.mailcards.searchRecent", JSON.stringify(["Uxylo Xylofon", "Halluxylo"]));
+            type("xylo"); await bis(() => panel.state == "open" && rows().filter(r => r.startsWith("recent:")).length == 2, "frühere Suchen mit Fundstelle", 6000); await ruhig(600);
+            out.hitRecent = [...panel.querySelectorAll('.mc-sg-row[data-kind="recent"]')].map(probe);
+            Services.prefs.setStringPref("extensions.mailcards.searchRecent", before);
+            type("vera"); await bis(() => panel.state == "open" && rows().filter(r => r.startsWith("person:")).length >= 2, "Personenzeilen wieder", 6000); await ruhig(600);
+            key("ArrowDown"); key("Enter");
             await bis(() => caps().length == 1, "Personen-Kapsel"); await fertig("From"); out.capFrom = caps(); out.from = hits();
             out.menu2 = await choose("To"); await fertig("To"); out.capTo = caps(); out.to = hits();
             await choose("Any"); await fertig("Any"); out.any = hits();
@@ -33384,6 +33403,11 @@ Neu
               and res.get("menu2") == "From*,To,Any" and res.get("capTo") == ["To|Vera Suchfeld"] and res.get("to") == "sv-3"
               and res.get("any") == "sv-1,sv-2,sv-3,sv-4,sv-5,sv-6,sv-7"
               and res.get("fromText") == "sv-1,sv-2" and "recent:rechnung" in (res.get("rowsRecent") or [])
+              and res.get("hitPerson") == {"text": "Vera Suchfeld", "hit": "Vera", "at": 0, "own": True, "same": True}
+              and res.get("hitSel") is False
+              and res.get("hitAddress") == {"text": "Vera Suchfeld", "hit": "", "at": -1, "own": False, "same": True}
+              and res.get("hitRecent") == [{"text": "Uxylo Xylofon", "hit": "Xylo", "at": 6, "own": True, "same": True},
+                                           {"text": "Halluxylo", "hit": "xylo", "at": 5, "own": True, "same": True}]
               and res.get("xShown") == "block" and res.get("end") == {"caps": 0, "text": "", "panel": "closed", "attr": False})
         return ok, f"{res}"
     check("Mail-Suche: Vorschlagsmenü zum Eingrenzen (Personen, Betreff, Text, frühere Suchen), Wahl als Kapsel im Feld, Kapseln und Text treffen gemeinsam zu", search_suggest, results)

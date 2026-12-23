@@ -6515,8 +6515,8 @@ menulist.align-menu > menupopup {
    contains“, „Message contains“, frühere Suchen; suchvorschlag.js): gebaut
    wie die Vorschlagsliste darüber, dazu eine Symbolspalte. Zeilen 22 px,
    Symbol 16 px an der Textkante (15 px vom Rand), 8 px Luft zum Text;
-   Bezeichnung, Personen und frühere Suchen grau, der getippte Begriff in
-   Textfarbe; gewählt alles in der Akzentfarbe. Breite setzt die Erweiterung
+   Bezeichnung, Personen und frühere Suchen grau, der getippte Begriff bzw.
+   sein Vorkommen im Namen oder in der früheren Suche in Textfarbe; gewählt alles in der Akzentfarbe. Breite setzt die Erweiterung
    (--mc-suggest-width: Suchfeld in voller Breite, bündig mit dem Feldende) */
 #mcSearchSuggest {
   appearance: auto !important;
@@ -6575,6 +6575,10 @@ menulist.align-menu > menupopup {
   color: var(--mt-text);
 }
 
+#mcSearchSuggest .mc-sg-hit {
+  color: var(--mt-text);
+}
+
 #mcSearchSuggest .mc-sg-row:hover {
   background-color: var(--mt-hover);
 }
@@ -6584,7 +6588,7 @@ menulist.align-menu > menupopup {
   color: var(--mt-accent-text);
 }
 
-#mcSearchSuggest .mc-sg-row[selected] .mc-sg-term {
+#mcSearchSuggest .mc-sg-row[selected] :is(.mc-sg-term, .mc-sg-hit) {
   color: inherit;
 }
 

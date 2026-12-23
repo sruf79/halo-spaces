@@ -3186,6 +3186,12 @@ def scrollbar_checks(m, results):
               await showFolder(tl); a3.threadTree.selectedIndex = 0;
               const mp = () => a3.messageBrowser.contentDocument?.getElementById("messagepane");
               await bis(() => mp()?.contentDocument?.body?.textContent?.includes("Zeile 149"), "lange Mail", 8000); await ruhig(900);
+              out.verlauf = [];
+              for (const t of [0, 400, 800, 1600, 2400, 3600]) { if (t) await pause(t - (out.verlauf.at(-1)?.[0] ?? 0));
+                const dd = mp().contentDocument, kids = (n, tf = 0) => tf > 4 ? [] : [...InspectorUtils.getChildrenForNode(n, true, false)].flatMap(c => [c, ...kids(c, tf + 1)]);
+                const sb = kids(dd.documentElement).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical"));
+                const th = sb && kids(sb).find(n => n.localName == "thumb");
+                out.verlauf.push([t, sb ? [sb.getAttribute("active"), th?.getAttribute("active"), mp().contentWindow.getComputedStyle(sb).opacity, mp().contentWindow.getComputedStyle(sb).transition, sb.getBoundingClientRect().width] : "keine", w.matchMedia("(-moz-overlay-scrollbars)").matches, mp().contentWindow.matchMedia("(-moz-overlay-scrollbars)").matches]); }
               { const b = mp().getBoundingClientRect(), mb = a3.messageBrowser.getBoundingClientRect();
                 const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(off.left + mb.left + b.right - 16, off.top + mb.top + b.top, 16, 200), 1, "white");
                 const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);

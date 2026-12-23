@@ -25556,6 +25556,19 @@ def run_checks(m, version, profile, results):
               plus: pl ? { mid: Math.round((pl.left + pl.width / 2 - (pr.left + pr.width / 2)) * 10) / 10, size: [Math.round(pl.width), Math.round(pl.height)],
                            underCard: ag ? Math.round(pl.top - ag.bottom) : null, toBottom: Math.round(pr.bottom - pl.bottom), inPane: pl.top >= pr.top && pl.bottom <= pr.bottom + 0.5,
                            hit: d.elementFromPoint(pl.left + pl.width / 2, pl.top + pl.height / 2) == plus } : null };
+            // Liste bündig am Rahmen (Maintainer 22.12.2026 „ja am rahmen passt“): links und rechts ohne Außenabstand, ohne
+            // Rundung und seitlichen Strich, der Text bleibt 14 px (links) bzw. 18 px (rechts) vom Rand; die obersten Bildpunkte
+            // am linken und rechten Rand haben die Farbe der Liste (kein Spalt, keine zweite Linie)
+            agenda.scrollTop = 0; await ruhig(100);
+            const x0 = pr.left + panel.clientLeft, x1 = x0 + panel.clientWidth, st = w.getComputedStyle(agenda);
+            const zeile = R(agenda.querySelector(":scope > li.agenda-listitem"));
+            const farbe = st.backgroundColor.match(/\d+/g).slice(0, 3).map(Number), rand = [];
+            for (const x of [x0, x1 - 4]) { const bmp = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x, ag.top + 2, 4, 1), 1, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bmp.width; cv.height = bmp.height; const cx = cv.getContext("2d"); cx.drawImage(bmp, 0, 0);
+              const px = cx.getImageData(0, 0, cv.width, 1).data;
+              for (let i = 0; i < px.length; i += 4) rand.push(Math.max(...[0, 1, 2].map(j => Math.abs(px[i + j] - farbe[j])))); }
+            v.card = { seiten: [ag.left - x0, x1 - ag.right].map(Math.round), radius: st.borderTopLeftRadius + " " + st.borderBottomRightRadius,
+              oben: Math.round(ag.top - ti.bottom), text: zeile ? [zeile.left - x0, x1 - zeile.right].map(Math.round) : null, rand: Math.max(...rand) };
             // Liste rollen: das „+“ bleibt stehen, die Liste läuft unten aus (Verlauf, solange unten noch Termine verborgen sind)
             agenda.scrollTop = 0; await ruhig(300);
             const more = agenda.scrollHeight > agenda.clientHeight + 2;
@@ -25570,16 +25583,18 @@ def run_checks(m, version, profile, results):
           return out;
           } finally { for (const e of added) { try { await c.deleteItem(e); } catch {} } }""")
         def gut(v):
-            t, p = v.get("title") or {}, v.get("plus") or {}
+            t, p, c = v.get("title") or {}, v.get("plus") or {}, v.get("card") or {}
             return (v.get("inRow") == ["mcTodayToggle"] and v.get("toggle") is not None and 0 <= v["toggle"] <= 14
                     and t.get("text") == "Today" and abs(t.get("mid", 99)) <= 1 and t.get("hit")
                     and t.get("belowMini") is not None and 0 <= t["belowMini"] <= 12 and t.get("aboveCard") is not None and 4 <= t["aboveCard"] <= 12
                     and abs(p.get("mid", 99)) <= 1 and p.get("size") == [40, 38] and p.get("inPane") and p.get("hit")
                     and p.get("underCard") is not None and 8 <= p["underCard"] <= 16 and p.get("toBottom") is not None and 6 <= p["toBottom"] <= 14
-                    and v.get("fade") and v["scroll"]["plusShift"] == 0)
+                    and v.get("fade") and v["scroll"]["plusShift"] == 0
+                    and c.get("seiten") == [0, 0] and c.get("radius") == "0px 0px" and c.get("oben") == 8 and p.get("underCard") == 12
+                    and c.get("text") == [14, 18] and c.get("rand", 99) <= 2)
         ok = len(res) == 5 and all(gut(v) for v in res.values()) and any(v["scroll"]["more"] and v["scroll"]["moved"] > 0 for v in res.values())
         return ok, f"{res}"
-    check("Today-Pane: Kopf aufgeräumt – oben nur der Today-Knopf, „Today“ mittig zwischen Mini-Kalender und Liste, „+“ fest mittig unten unter der Liste (Mail, Aufgaben, Adressbuch, Chat, Einstellungen)", today_head_tidy, results)
+    check("Today-Pane: Kopf aufgeräumt – oben nur der Today-Knopf, „Today“ mittig zwischen Mini-Kalender und Liste, „+“ fest mittig unten unter der Liste, Liste links und rechts bündig am Rahmen (Mail, Aufgaben, Adressbuch, Chat, Einstellungen)", today_head_tidy, results)
 
     def today_glass_edge():
         # Glasrand der Terminliste (Maintainer 23.11.2026, Variante A „auch für die today pane am oberen und unteren ende
@@ -25598,7 +25613,7 @@ def run_checks(m, version, profile, results):
             await bis(() => w.TodayPane?.isVisible && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane offen", 3000);
             const agenda = d.getElementById("agenda");
             await bis(() => agenda.scrollHeight > agenda.clientHeight + 150, "Liste länger als die Karte", 6000); await ruhig(300);
-            const P = k => { const s = getComputedStyle(agenda, k); return { content: s.content, pos: s.position, h: s.height, bf: s.backdropFilter, mask: s.maskImage != "none", shadow: s.boxShadow, bg: s.backgroundImage.startsWith("linear-gradient") }; };
+            const P = k => { const s = getComputedStyle(agenda, k); return { content: s.content, pos: s.position, h: s.height, voll: Math.abs(parseFloat(s.width) - agenda.clientWidth) <= 0.5, bf: s.backdropFilter, mask: s.maskImage != "none", shadow: s.boxShadow, bg: s.backgroundImage.startsWith("linear-gradient") }; };
             const zustand = () => ({ scrolled: agenda.hasAttribute("data-mc-scrolled"), more: agenda.hasAttribute("data-mc-more"), vor: P("::before"), nach: P("::after") });
             const roll = async y => { agenda.scrollTop = y; agenda.dispatchEvent(new w.Event("scroll")); await ruhig(300); };
             await roll(0); out.oben = zustand();
@@ -25631,7 +25646,7 @@ def run_checks(m, version, profile, results):
           } finally { for (const e of added) { try { await c.deleteItem(e); } catch {} } }
           return out;""")
         def streifen(p):
-            return (p["pos"] == "sticky" and p["h"] == "26px" and p["bf"] == "blur(5px)" and p["mask"] and p["bg"] and p["shadow"] == "none")
+            return (p["pos"] == "sticky" and p["h"] == "26px" and p["voll"] and p["bf"] == "blur(5px)" and p["mask"] and p["bg"] and p["shadow"] == "none")
         o, mi, u = res.get("oben", {}), res.get("mitte", {}), res.get("unten", {})
         ok = (not o.get("scrolled") and o.get("more") and o["vor"]["content"] == "none" and streifen(o["nach"])
               and mi.get("scrolled") and mi.get("more") and streifen(mi["vor"]) and streifen(mi["nach"])
@@ -25639,7 +25654,7 @@ def run_checks(m, version, profile, results):
               and all(abs(x) <= 0.5 for x in res.get("sprung", [9]))
               and res.get("kante", {}).get("aus") and res["kante"]["lage"] == 0 and res["kante"]["ohne"] >= 60 and res["kante"]["mit"] <= 32)
         return ok, f"{res}"
-    check("Today-Pane: Glasrand der Terminliste – oben nur gescrollt, unten nur solange Termine verborgen sind (26 px, weichgezeichnet, zum Grund der Karte, ohne Schattenkante, ohne Sprung)", today_glass_edge, results)
+    check("Today-Pane: Glasrand der Terminliste – oben nur gescrollt, unten nur solange Termine verborgen sind (26 px über die volle Breite, weichgezeichnet, zum Grund der Karte, ohne Schattenkante, ohne Sprung)", today_glass_edge, results)
 
     def scroll_glass_edge():
         # Glasrand mit Schattenkante (Maintainer 23.11.2026, Variante A mit Kante B; G14 überall gleich): wo Inhalt unter

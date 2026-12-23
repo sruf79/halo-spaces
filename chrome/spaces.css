@@ -8535,22 +8535,26 @@ addon-card .addon-inline-options {
   padding: 8px 12px 4px !important;
 }
 
-/* Terminliste als weiße, abgerundete Karte in der grauen Today-Pane –
-   Inhalt weiß, Navigation (Minikalender, Monat) grau */
+/* Terminliste als weiße Fläche in der grauen Today-Pane – Inhalt weiß,
+   Navigation (Minikalender, Monat) grau. Links und rechts bündig am Rahmen
+   (Maintainer 22.12.2026: „ja am rahmen passt“): ein Kartenrand neben der
+   Bereichskante sah wie ein Doppelstrich aus */
 #agenda {
   /* oben wie bisher 0,5 + 4 px bis zur ersten Zeile */
   /* unten derselbe Abstand wie oben (Kante bis Text, 25 px) – als
      Innenabstand, der mitscrollt: am Ende der Liste ist er voll da, beim
      Scrollen läuft der Text unten in einen Verlauf (::after) statt hart
      abgeschnitten zu werden */
-  padding: 4.5px 10px 25px 6px !important;
-  /* außen rundum gleich: 8 px wie seitlich, auch unten zur Statusleiste und
-     oben zur Linie unter dem Minikalender (der Monat steht nur noch über dem
-     Minikalender, eine eigene Monatszeile über der Liste gibt es nicht) */
-  margin: 8px !important;
-  border-radius: 12px !important;
+  /* seitlich 8 px mehr als früher, weil der Außenabstand entfällt: der Text
+     bleibt an derselben Stelle (14 px links, 18 px rechts vom Rand) */
+  padding: 4.5px 18px 25px 14px !important;
+  /* außen nur oben und unten 8 px (zur Statusleiste und zur Linie unter dem
+     Minikalender; der Monat steht nur noch über dem Minikalender, eine eigene
+     Monatszeile über der Liste gibt es nicht), Haarlinie ebenso */
+  margin: 8px 0 !important;
+  border-radius: 0 !important;
   border: none !important;
-  box-shadow: 0 0 0 0.5px var(--mt-sidebar-border) !important;
+  box-shadow: 0 -0.5px 0 var(--mt-sidebar-border), 0 0.5px 0 var(--mt-sidebar-border) !important;
   background: var(--mt-window) !important;
 }
 
@@ -8566,7 +8570,7 @@ addon-card .addon-inline-options {
    → 0. Ein Element hat nur eine Maske; Maske M' = G + M − G·M und Verlauf
    G' = G / M' ergeben dasselbe Bild (Deckkraft von Grund, Weichzeichner und
    Inhalt stimmen an jeder Stelle), darum die krummen Werte. Klebt mit
-   negativem Rand am Kartenrand (Innenabstand 4,5 / 25 px, seitlich 6 / 10 px)
+   negativem Rand am Kartenrand (Innenabstand 4,5 / 25 px, seitlich 14 / 18 px)
    und nimmt mit negativem Rand keinen Platz (kein Sprung beim Einblenden). */
 #agenda[data-mc-scrolled]::before,
 #agenda[data-mc-more]::after {
@@ -8575,7 +8579,7 @@ addon-card .addon-inline-options {
   position: sticky !important;
   z-index: 1 !important;
   height: var(--mt-glass-edge) !important;
-  margin-inline: -6px -10px !important;
+  margin-inline: -14px -18px !important;
   pointer-events: none !important;
   backdrop-filter: blur(var(--mt-glass-blur)) !important;
   --mc-glass-mask: #000 30%, rgba(0,0,0,.936) 45%, rgba(0,0,0,.79) 60%, rgba(0,0,0,.562) 75%, rgba(0,0,0,.252) 90%, transparent;

@@ -4579,6 +4579,143 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: Konversation erscheint erst fertig (oberste Karte springt nicht über 2 px, keine leeren Rahmen) und ohne umrandete Karte, Antworten wirkt auf die neueste Mail, nach Klick auf die angeklickte (neueste und älteste oben)", conversation_appears_ready, results)
 
+    def conversation_card_commands():
+        # Konversation: Löschen, Umschalt+Entf, Verschieben und das Rechtsklick-Menü wirken auf die umrandete Karte bzw.
+        # die Karte unter dem Zeiger, nicht auf die in der Liste gewählte Mail (vorher löschte Entf nach Klick auf die
+        # eigene Antwort aus „Gesendet“ die gewählte Mail der Liste). Faden aus Annas Mails und drei eigenen Antworten
+        # in „Gesendet“; Annas Antwort ist in der Liste gewählt. Erwartet: Klick auf die erste eigene Antwort, Entf (in
+        # der Karte) → nur sie ist weg; sofort noch einmal Entf bzw. Umschalt+Entf → nichts, Löschen grau (Vorgabe
+        # designer: nach dem Löschen der umrandeten Karte nichts bis zur nächsten Wahl); Klick auf die zweite,
+        # Verschieben → nur sie wandert; Rechtsklick (ohne Klick) auf die dritte, „Löschen“ im Menü → nur sie ist weg.
+        # Gegenprobe ohne Rahmen: Löschen trifft wie bisher die Mail der Liste
+        # (Suchindex für vier Mails plus vier Schritte: länger als die üblichen 30 s; jeder Schritt steht in
+        # w.__kbStand, damit eine Zeitüberschreitung den Schritt nennt)
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = _kartenbefehle()
+        except Exception as e:
+            stand = m.js("return w.__kbStand || null;")
+            return False, f"{e}; Stand: {stand}"
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        r = res or {}
+        ok = (r.get("umrandet1") is True and r.get("nachEntf") == {"eingang": ["halo-kb-1", "halo-kb-3"], "gesendet": ["halo-kb-4", "halo-kb-5"], "ziel": []}
+              and r.get("grau") is True and r.get("nachZweitemEntf") == r.get("nachEntf")
+              and r.get("umrandet2") is True and r.get("nachVerschieben") == {"eingang": ["halo-kb-1", "halo-kb-3"], "gesendet": ["halo-kb-5"], "ziel": ["halo-kb-4"]}
+              and r.get("umrandetVorMenue") == 0 and r.get("menueLoeschen") is True
+              and r.get("nachMenue") == {"eingang": ["halo-kb-1", "halo-kb-3"], "gesendet": [], "ziel": ["halo-kb-4"]}
+              and r.get("gegenprobe") == {"eingang": ["halo-kb-1"], "gesendet": [], "ziel": ["halo-kb-4"]})
+        return ok, f"{res}"
+
+    def _kartenbefehle():
+        return m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { GlodaMsgIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/IndexMsg.sys.mjs");
+          const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
+          const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
+          if (!acc.identities.length) { const id = MailServices.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const folder = name => { if (!root.containsChildNamed(name)) root.createSubfolder(name, null); return root.getChildNamed(name); };
+          const eingang = folder("KbEingang"), gesendet = folder("KbGesendet"), ziel = folder("KbZiel"); gesendet.setFlag(Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const mail = (from, to, subject, id, refs, minutesAgo) => unescape(encodeURIComponent([`From: ${from}`, `To: ${to}`, `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text von ${from.split(" ")[0]}.\n`.repeat(3), ""].join("\r\n")));
+          const anna = "Anna Beispiel <anna@example.invalid>", ich = "Halo Test <halo@example.invalid>";
+          if (!eingang.getTotalMessages(false)) {
+            eingang.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(anna, ich, "Halo Kartenbefehle", "halo-kb-1", null, 240));
+            gesendet.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(ich, anna, "Re: Halo Kartenbefehle", "halo-kb-2", "halo-kb-1", 180));
+            eingang.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(anna, ich, "Re: Halo Kartenbefehle", "halo-kb-3", "halo-kb-2", 120));
+            gesendet.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(ich, anna, "Re: Halo Kartenbefehle", "halo-kb-4", "halo-kb-3", 60));
+            gesendet.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(ich, anna, "Re: Halo Kartenbefehle", "halo-kb-5", "halo-kb-4", 30));
+            await bis(() => eingang.getTotalMessages(false) >= 2 && gesendet.getTotalMessages(false) >= 3, "Testmails gespeichert", 5000);
+          }
+          const hdrs = f => [...f.messages];
+          const ids = f => hdrs(f).map(h => h.messageId.split("@")[0]).sort();
+          const stand = () => ({ eingang: ids(eingang), gesendet: ids(gesendet), ziel: ids(ziel) });
+          GlodaMsgIndexer.indexMessages([...hdrs(eingang), ...hdrs(gesendet)].map(h => [h.folder, h.messageKey]));
+          const first = hdrs(eingang).find(h => h.messageId == "halo-kb-3@example.invalid");
+          // Gloda-Index abfragen im 100-ms-Takt, höchstens 30 s (Mails der Konversation; als erste Prüfung
+          // mit Suchindex nach dem Start dauert das länger)
+          let glodaOk = false;
+          for (let i = 0; i < 300 && !glodaOk; i++) { const ok = await new Promise(r => Gloda.getMessageCollectionForHeader(first, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {},
+              onQueryCompleted: c => { const conv = c.items[0]?.conversation; if (!conv) return r(false);
+                conv.getMessagesCollection({ onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: m => r(m.items.filter(x => x.folderMessage).length >= 3) }); } }));
+            glodaOk = ok; if (!ok) await wait(100); }
+          const a3 = await toMail(); a3.displayFolder(eingang.URI); await bis(() => a3.gFolder?.URI == eingang.URI && a3.gDBView?.rowCount >= 2, "Ordner KbEingang", 6000); await ruhig(900);
+          const threaded = a3.gViewWrapper.showThreaded;
+          a3.gViewWrapper.showUnthreaded = true; await ruhig(500);
+          const select = id => { const i = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == id); a3.threadTree.selectedIndex = i ?? -1; return i; };
+          const kurz = c => c?.dataset.messageId.split("@")[0];
+          const box = () => a3.document.getElementById("mcConversation");
+          const karte = id => [...(box()?.querySelectorAll(".mc-conv-card") || [])].find(c => kurz(c) == id);
+          const inhalt = c => c?.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentWindow;
+          const klick = async id => { const c = karte(id), cw = inhalt(c);
+            cw?.document?.body?.dispatchEvent(new cw.MouseEvent("click", { bubbles: true, button: 0 }));
+            await until(() => c?.classList.contains("mc-selected"), 3000); await ruhig(300); return !!c?.classList.contains("mc-selected"); };
+          const kartenCC = id => karte(id)?.querySelector(".mc-conv-browser")?.contentWindow?.commandController;
+          const out = { gloda: glodaOk }; w.__kbStand = out;
+          const warnShift = Services.prefs.getBoolPref("mail.warn_on_shift_delete", true);
+          try {
+            Services.prefs.setBoolPref("mail.warn_on_shift_delete", false);
+            // (der Suchindex kann nach dem Start länger brauchen: bis alle vier Karten stehen, neu wählen)
+            for (let n = 0; n < 6; n++) {
+              a3.threadTree.selectedIndex = -1; await ruhig(200);
+              select("halo-kb-3@example.invalid");
+              if (await until(() => ["halo-kb-2", "halo-kb-4", "halo-kb-5"].every(karte) && box().dataset.mcReady, 8000)) break;
+            }
+            await ruhig(600);
+            out.karten = [...(box()?.querySelectorAll(".mc-conv-card") || [])].map(kurz);
+            out.vorher = stand();
+            // 1. Klick auf die erste eigene Antwort, Entf in der Karte
+            out.umrandet1 = await klick("halo-kb-2");
+            kartenCC("halo-kb-2")?.doCommand("cmd_delete");
+            await until(() => !ids(gesendet).includes("halo-kb-2") || !ids(eingang).includes("halo-kb-1"), 3000); await ruhig(500);
+            out.nachEntf = stand();
+            // 2. sofort noch einmal Entf und Umschalt+Entf: nichts, Löschen grau
+            out.grau = !a3.commandController.isCommandEnabled("cmd_deleteMessage") && !a3.commandController.isCommandEnabled("cmd_shiftDeleteMessage");
+            kartenCC("halo-kb-5")?.doCommand("cmd_delete");
+            a3.commandController.doCommand("cmd_deleteMessage");
+            a3.commandController.doCommand("cmd_shiftDeleteMessage");
+            await ruhig(800);
+            out.nachZweitemEntf = stand();
+            // 3. Klick auf die zweite eigene Antwort, Verschieben
+            out.umrandet2 = await klick("halo-kb-4");
+            a3.commandController.doCommand("cmd_moveMessage", ziel);
+            await until(() => ids(ziel).length, 3000); await ruhig(500);
+            out.nachVerschieben = stand();
+            // 4. Rechtsklick (ohne Klick) auf Annas zweite Mail, „Löschen“ im Menü
+            const ctx = a3.document.getElementById("mailContext");
+            const cw = inhalt(karte("halo-kb-5"));
+            out.umrandetVorMenue = box()?.querySelectorAll(".mc-conv-card.mc-selected").length;
+            if (cw) { const r = cw.document.body.getBoundingClientRect();
+              const x = r.left + 20, y = r.top + 10;
+              if (cw.synthesizeMouseEvent) cw.synthesizeMouseEvent("contextmenu", x, y, { button: 2, buttons: 2, clickCount: 1 }, {});
+              else cw.windowUtils.sendMouseEvent("contextmenu", x, y, 2, 1, 0); }
+            await until(() => ctx.state == "open", 3000);
+            out.menue = ctx.state;
+            const del = a3.document.getElementById("navContext-delete");
+            out.menueLoeschen = del && !del.hidden && !del.disabled;
+            if (ctx.state == "open" && out.menueLoeschen) ctx.activateItem(del); else ctx.hidePopup?.();
+            await until(() => !ids(gesendet).includes("halo-kb-5") || !ids(eingang).includes("halo-kb-3"), 3000); await ruhig(500);
+            out.nachMenue = stand();
+            // Gegenprobe: ohne Rahmen löscht Entf wie bisher die Mail der Liste
+            // (erst neu wählen: nach dem Verschieben der umrandeten Karte wirkt sonst nichts)
+            a3.threadTree.selectedIndex = -1; await ruhig(300);
+            select("halo-kb-3@example.invalid"); await until(() => karte("halo-kb-3"), 5000); await ruhig(500);
+            out.umrandetGegenprobe = box()?.querySelectorAll(".mc-conv-card.mc-selected").length ?? 0;
+            a3.commandController.doCommand("cmd_deleteMessage");
+            await until(() => !ids(eingang).includes("halo-kb-3"), 3000); await ruhig(300);
+            out.gegenprobe = stand();
+          } finally {
+            Services.prefs.setBoolPref("mail.warn_on_shift_delete", warnShift);
+            a3.threadTree.selectedIndex = -1; await ruhig(300);
+            a3.gViewWrapper.showThreaded = threaded; await ruhig(300);
+          }
+          return out;""")
+    check("Leseansicht: Löschen, Umschalt+Entf, Verschieben und Rechtsklick-Menü in der Konversation wirken auf die umrandete Karte bzw. die Karte unter dem Zeiger, nicht auf die Mail der Liste; nach dem Löschen der umrandeten Karte wirkt ein zweites Entf auf nichts", conversation_card_commands, results)
+
     def single_mail_no_frame():
         # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da
         # erscheint nach einem klick auf den mail-content kein blauer rahmen“): eine einzelne Mail bekommt nie einen

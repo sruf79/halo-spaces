@@ -31,3 +31,40 @@ test("Konversation: einzelne Mail und Mehrfachauswahl einzelner Zeilen bleiben b
 test("Konversation: Köpfe ohne Ordner zählen nicht", () => {
   assert.equal(threadCommandTarget({ count: 1, numSelected: 2, overridden: false, card: null, hdrs: [{ date: 9 }, { date: 10 }] }), null);
 });
+
+// Löschen, Archivieren, Verschieben … auf die umrandete Karte bzw. die Karte unter dem Rechtsklick
+const { cardCommandTarget } = lade();
+const anna = { folder: ordner, date: 100 }, antwort = { folder: {}, date: 200 };
+const kA = { __mcHdr: anna }, kB = { __mcHdr: antwort };
+
+test("Konversation: umrandete Karte ist Ziel der Mailbefehle, auch bei zugeklapptem Faden", () => {
+  assert.equal(cardCommandTarget({ selectedCard: kB, listHdrs: [anna] }), kB);
+  assert.equal(cardCommandTarget({ selectedCard: kA, listHdrs: [anna, antwort] }), kA);
+});
+
+test("Konversation: Rechtsklick auf eine Karte geht vor der umrandeten", () => {
+  assert.equal(cardCommandTarget({ menuOpen: true, menuCard: kA, selectedCard: kB, listHdrs: [antwort, anna] }), kA);
+  assert.equal(cardCommandTarget({ menuOpen: true, menuCard: kB, listHdrs: [anna] }), kB);
+});
+
+test("Konversation: Kontextmenü der Liste, Stapel und ohne Rahmen bleiben bei Thunderbird", () => {
+  assert.equal(cardCommandTarget({ menuOpen: true, selectedCard: kB, listHdrs: [anna] }), null);
+  assert.equal(cardCommandTarget({ overridden: true, selectedCard: kB, listHdrs: [anna] }), null);
+  assert.equal(cardCommandTarget({ stack: true, menuCard: kB, selectedCard: kB, listHdrs: [anna] }), null);
+  assert.equal(cardCommandTarget({ listHdrs: [anna] }), null);
+});
+
+test("Konversation: Zielkarte ist die eine gewählte Mail der Liste → Thunderbird", () => {
+  assert.equal(cardCommandTarget({ selectedCard: kA, listHdrs: [anna] }), null);
+  assert.equal(cardCommandTarget({ menuOpen: true, menuCard: kA, listHdrs: [anna] }), null);
+});
+
+test("Konversation: nach dem Löschen der umrandeten Karte wirkt nichts, bis wieder gewählt wird", () => {
+  assert.equal(cardCommandTarget({ gesperrt: true, listHdrs: [anna] }), "gesperrt");
+  assert.equal(cardCommandTarget({ gesperrt: true, selectedCard: kB, listHdrs: [anna] }), kB);
+  assert.equal(cardCommandTarget({ gesperrt: true, menuOpen: true, listHdrs: [anna] }), null);
+});
+
+test("Konversation: Karten ohne Ordner sind kein Ziel", () => {
+  assert.equal(cardCommandTarget({ selectedCard: { __mcHdr: { date: 1 } }, listHdrs: [anna] }), null);
+});

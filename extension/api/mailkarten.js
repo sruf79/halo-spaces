@@ -46,6 +46,35 @@ function threadCommandTarget({ count, numSelected, overridden, card, hdrs }) {
   return newest ? { __mcHdr: newest } : null;
 }
 
+// Ziel der Mailbefehle (Löschen, Umschalt+Entf, Archivieren, Verschieben, Kopieren,
+// Gelesen, Stern …) in der Konversation: die Karte unter dem Zeiger des offenen
+// Kontextmenüs, sonst die umrandete Karte; ein Kontextmenü der Liste (auch auf
+// einer nicht gewählten Zeile) und der Stapel der Mehrfachauswahl bleiben bei
+// Thunderbird. Ist die Zielkarte genau die eine in der Liste gewählte Mail, ebenso
+// (Folgemail und Rückgängig wie gewohnt). gesperrt: die umrandete Karte wurde
+// eben gelöscht, archiviert bzw. verschoben – bis zur nächsten Wahl wirken die
+// Befehle auf gar nichts (sonst träfe ein zweites Entf die Liste).
+// Ergebnis: Karte, „gesperrt“ oder null (Thunderbird wie bisher)
+function cardCommandTarget({ stack, menuOpen, menuCard, overridden, selectedCard, gesperrt, listHdrs }) {
+  if (stack) {
+    return null;
+  }
+  const own = card => {
+    const hdrs = listHdrs || [];
+    return hdrs.length == 1 && hdrs[0] == card.__mcHdr ? null : card;
+  };
+  if (menuCard?.__mcHdr?.folder) {
+    return own(menuCard);
+  }
+  if (menuOpen || overridden) {
+    return null;
+  }
+  if (selectedCard?.__mcHdr?.folder) {
+    return own(selectedCard);
+  }
+  return gesperrt ? "gesperrt" : null;
+}
+
 class EnhancerMailkarten {
   // Stylesheet der Kartenansicht samt Höhe der Vorschau
   cardStyle() {

@@ -1281,8 +1281,12 @@ class EnhancerKalender {
       const pw = PANEL_W + 2 * rim;
       // (die 8 px Abstand zum Rand gelten für die Karte, nicht für den
       // durchsichtigen Rand um sie: sonst rückte die Karte am Bildschirmrand
-      // um --mc-rim ein und die Spitze stieß an ihre Grenze neben der Ecke)
-      const left = Math.round(right - lo >= PANEL_W ? Math.max(lo - rim, Math.min(mid - pw / 2, right + rim - pw)) : lo - rim);
+      // um --mc-rim ein und die Spitze stieß an ihre Grenze neben der Ecke).
+      // Das Fenster selbst bleibt 1 px innerhalb des Bildschirms: reicht es bis
+      // an den Rand oder darüber, setzt Gecko es unter Linux neu an den Knopf
+      const pLo = Math.max(lo - rim, Math.ceil(w.screen.availLeft - w.mozInnerScreenX) + 1);
+      const pHi = Math.min(right + rim, Math.floor(screenRight - w.mozInnerScreenX) - 1);
+      const left = Math.round(pHi - pLo >= pw ? Math.max(pLo, Math.min(mid - pw / 2, pHi - pw)) : pLo);
       // (Gecko rundet den Versatz zum Knopf auf ganze Pixel: die Spitze vom
       // tatsächlichen linken Rand aus rechnen, nicht vom gewünschten)
       const off = Math.round(left - r.left);

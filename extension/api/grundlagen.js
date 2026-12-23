@@ -763,6 +763,17 @@ const SENDER_LOGOS_PREF = "extensions.mailcards.senderLogos";
 const MAC_PHOTOS_SCRIPT = `
 ObjC.import('Contacts');
 ObjC.import('Foundation');
+ObjC.import('AppKit');
+ObjC.import('ImageIO');
+// volles Foto als JPEG, höchstens 320 px, nach EXIF gedreht (das Original kann ein großes TIFF sein);
+// bei einem beschädigten Bild wirft die Funktion
+function klein(data) {
+  const src = $.CGImageSourceCreateWithData(data, $());
+  const img = $.CGImageSourceCreateThumbnailAtIndex(src, 0, $({ kCGImageSourceCreateThumbnailFromImageAlways: true,
+    kCGImageSourceThumbnailMaxPixelSize: 320, kCGImageSourceCreateThumbnailWithTransform: true }));
+  return $.NSBitmapImageRep.alloc.initWithCGImage(img)
+    .representationUsingTypeProperties($.NSBitmapImageFileTypeJPEG, $({}));
+}
 function run(argv) {
   const dir = argv[0];
   const store = $.CNContactStore.alloc.init;
@@ -776,8 +787,14 @@ function run(argv) {
     // jeder Fehler an einem Kontakt überspringt nur diesen, nie die ganze Aufzählung (GitHub #89)
     const file = ObjC.unwrap(c.identifier).replace(/[^A-Za-z0-9]/g, "_") + ".img";
     try {
-      const data = c.thumbnailImageData;
-      if (!data || Number(data.length) == 0) return;
+      let data = c.thumbnailImageData;
+      if (data.isNil()) {
+        // ohne Vorschaubild das volle Foto – nur für diesen Kontakt geladen, damit nicht alle Originale im Speicher liegen
+        const voll = store.unifiedContactWithIdentifierKeysToFetchError(c.identifier, $([$.CNContactImageDataKey]), null);
+        if (voll.isNil() || voll.imageData.isNil()) return;
+        data = klein(voll.imageData);
+      }
+      if (data.isNil() || Number(data.length) == 0) return;
       if (!data.writeToFileAtomically(dir + "/" + file, true)) return;
     } catch (e) {
       return;

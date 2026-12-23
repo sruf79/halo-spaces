@@ -19368,8 +19368,9 @@ def run_checks(m, version, profile, results):
 
     def closed_main_window_unregisters():
         # Ein geschlossenes zweites Hauptfenster trägt sich aus den gemeinsamen Listen des Enhancers (Ausrichtung der
-        # Seitenleiste samt Lichtschein, Statusleiste) und bei „Danke sagen“ gleich aus, nicht erst beim Deaktivieren –
-        # sonst hielten sie das tote Fenster bis zum Beenden im Speicher und liefen für es weiter
+        # Seitenleiste samt Lichtschein, Statusleiste) gleich aus, nicht erst beim Deaktivieren – sonst hielten sie das tote
+        # Fenster bis zum Beenden im Speicher und liefen für es weiter; bei „Danke sagen“ trägt sich kein Hauptfenster ein
+        # (das Help-Menü zeigt keinen Punkt)
         res = m.js(r"""
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
@@ -19392,9 +19393,9 @@ def run_checks(m, version, profile, results):
           return { before, open, after: sizes(), err, mainOpen: !w.closed };""" % ADDON_ID)
         b, o, a = res.get("before") or {}, res.get("open") or {}, res.get("after") or {}
         ok = (bool(b) and o.get("side", 0) >= b.get("side", 0) + 2 and o.get("status", 0) > b.get("status", 0)
-              and o.get("thanks", 0) > b.get("thanks", 0) and a == b and not res.get("err") and res.get("mainOpen"))
+              and o.get("thanks", 0) == b.get("thanks", 0) and a == b and not res.get("err") and res.get("mainOpen"))
         return ok, f"{res}"
-    check("Fenster: ein geschlossenes zweites Hauptfenster trägt Ausrichtung, Lichtschein, Statusleiste und „Danke sagen“ gleich aus (nicht erst beim Deaktivieren)", closed_main_window_unregisters, results)
+    check("Fenster: ein geschlossenes zweites Hauptfenster trägt Ausrichtung, Lichtschein und Statusleiste gleich aus (nicht erst beim Deaktivieren)", closed_main_window_unregisters, results)
 
     def toolbar_start_place():
         # Symbolleiste beim Öffnen des Hauptfensters: kein Bild mit Knöpfen an falscher Stelle. Die Kante der Mailliste
@@ -28947,9 +28948,8 @@ Neu
     check("Ordnerliste: Dichte „Kompakt“ macht die Zeilen niedriger, „Touch“ höher", folder_density, results)
 
     def help_menu_entry():
-        # Help → „halo.spaces“: ohne „…“ (öffnet nur ein Info-Fenster), mit unserem Symbol davor
-        # Windows/Linux (Menü von Thunderbird statt der Leiste von macOS): Symbol farbig sichtbar, 16 px, ohne Maske
-        # (Hinweis aus Pull-Request #36: unter Windows fehlte es bzw. war grau)
+        # Help → „halo.spaces“: ohne „…“ (öffnet nur ein Info-Fenster) und wie die übrigen Einträge reiner Text ohne Symbol
+        # Windows/Linux (Menü von Thunderbird statt der Leiste von macOS): kein Bild gezeichnet, Text in der Spalte von „About“
         res = m.js(r"""const it = d.getElementById("mcHaloSpaces");
           if (!it) return null;
           const out = { label: it.getAttribute("label"), image: it.getAttribute("image"), iconic: it.classList.contains("menuitem-iconic") };
@@ -28957,17 +28957,18 @@ Neu
             const pop = d.getElementById("menu_HelpPopup");
             pop.openPopup(d.getElementById("menubar-items") || d.documentElement, "after_start", 0, 0, false);
             await until(() => pop.state == "open", 3000); await ruhig(400);
-            const ic = it.querySelector(".menu-iconic-icon, .menu-icon, image"), r = ic?.getBoundingClientRect(), cs = ic && getComputedStyle(ic);
-            out.icon = ic ? { w: Math.round(r.width), h: Math.round(r.height), mask: cs.maskImage, opacity: cs.opacity, src: (ic.src || cs.listStyleImage || "").slice(0, 60) } : null;
-            out.popup = pop.state; out.kids = [...it.querySelectorAll("*")].map(e => e.localName + "." + e.className).slice(0, 8);
-            pop.hidePopup(); await ruhig(300);
+            const text = e => { const t = e?.querySelector(".menu-iconic-text, .menu-text, label"); return t ? Math.round(t.getBoundingClientRect().left) : null; };
+            const ic = it.querySelector(".menu-iconic-icon, .menu-icon, image");
+            out.icon = ic ? Math.round(ic.getBoundingClientRect().width) && getComputedStyle(ic).listStyleImage : null;
+            out.links = [text(it), text(d.getElementById("aboutName"))];
+            out.popup = pop.state; pop.hidePopup(); await ruhig(300);
           }
           return out;""")
-        ic = (res or {}).get("icon")
-        ok = (bool(res) and res["label"] == "halo.spaces" and res["iconic"] and (res["image"] or "").endswith("/about/icon.svg")
-              and (sys.platform == "darwin" or (ic and ic["w"] == 16 and ic["h"] == 16 and ic["mask"] == "none" and ic["opacity"] == "1")))
+        ok = bool(res) and res["label"] == "halo.spaces" and not res["iconic"] and res["image"] is None
+        if ok and sys.platform != "darwin":
+            ok = res["icon"] in (None, 0, "none") and res["links"][0] == res["links"][1]
         return ok, f"{res}"
-    check("Menü Help: Eintrag „halo.spaces“ ohne drei Punkte, mit unserem Symbol (unter Windows/Linux farbig, 16 px)", help_menu_entry, results)
+    check("Menü Help: Eintrag „halo.spaces“ ohne drei Punkte und ohne Symbol, in der Textspalte der übrigen Einträge", help_menu_entry, results)
 
     def logo_ring():
         # Logo (Board TfzZg, Maintainer 21.12.2026 „ja“ zu Fassung H1): fünf getrennte Teile in den Space-Farben, im
@@ -29246,7 +29247,7 @@ Neu
 
     def thanks_reminder():
         # „Danke sagen“ mit leiser Erinnerung: Nutzungstage zählen (frisches Profil: Tag 1, nichts fällig), Plan 14, 35, 67 …;
-        # fällig: Punkt am Symbol von Help → halo.spaces und Ring um „Say Thanks“ im Info-Fenster; Klick öffnet die
+        # fällig: Info-Fenster mit aufgeklapptem Danke-Feld und Ring um „Say Thanks“, Help → halo.spaces ohne Symbol und Punkt; Klick öffnet die
         # Spendenseite und gilt als erledigt (einmal am Tag); unbeachtet erlischt sie nach 7 Nutzungstagen
         res = m.js(r"""
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
@@ -29254,13 +29255,14 @@ Neu
           const T = Cu.waiveXrays(Cu.evalInSandbox("Thanks", g));
           const P = "extensions.mailcards.thanks.";
           const item = d.getElementById("mcHaloSpaces");
+          const eintrag = () => [item.getAttribute("image"), item.hasAttribute("mc-thanks"), item.classList.contains("menuitem-iconic")];
           const halo = () => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html"));
           halo()?.close(); await ruhig(300);
           // (lief der Test über Mitternacht, steht der Starttag noch auf gestern – der stündliche Zähler holt ihn nach)
           const last = Services.prefs.getStringPref(P + "lastDay", ""), y = new Date(Date.now() - 864e5);
           const yesterday = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, "0")}-${String(y.getDate()).padStart(2, "0")}`;
           const out = { start: { days: Services.prefs.getIntPref(P + "usageDays", 0), today: last == T.today() || last == yesterday,
-            due: T.due(), image: item?.getAttribute("image") }, plan: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => T.dueDay(n)) };
+            due: T.due() }, plan: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => T.dueDay(n)) };
           const orig = w.openLinkExternally; let opened = [];
           w.openLinkExternally = url => { opened.push(String(url)); };
           try {
@@ -29270,17 +29272,17 @@ Neu
             var U0 = Cu.waiveXrays(Cu.evalInSandbox("UpdateNote", g)), pending0 = U0.pending;
             U0.pending = null; Services.prefs.clearUserPref(P + "updateDay");
             Services.prefs.setIntPref(P + "usageDays", 14); Services.prefs.setIntPref(P + "count", 0);
-            await bis(() => item.getAttribute("image").startsWith("data:image/svg+xml"), "Punkt am Symbol");
-            out.dueMenu = { due: T.due(), dot: item.getAttribute("image").includes("FF8A00"), attr: item.hasAttribute("mc-thanks") };
+            await ruhig(400);
+            out.dueMenu = { due: T.due(), eintrag: eintrag() };
             // eine Bitte zur Zeit: liegt ein Update bereit bzw. kam heute der Hinweis, keine Danke-Erinnerung
             const U = Cu.waiveXrays(Cu.evalInSandbox("UpdateNote", g)), had = U.pending;
             U.set("99.0.0", false);
-            await bis(() => !item.hasAttribute("mc-thanks"), "Punkt weg beim Update-Hinweis");
-            out.withUpdate = { due: T.due(), attr: item.hasAttribute("mc-thanks") };
+            await bis(() => !T.due(), "keine Erinnerung beim Update-Hinweis");
+            out.withUpdate = { due: T.due() };
             U.pending = had; for (const x of Services.wm.getEnumerator("mail:3pane")) U.mark(x);
             out.sameDay = T.due();
             Services.prefs.clearUserPref(P + "updateDay"); Services.prefs.setIntPref(P + "usageDays", 14);
-            await bis(() => item.hasAttribute("mc-thanks"), "Punkt wieder da");
+            await bis(() => T.due(), "Erinnerung wieder fällig");
             item.doCommand();
             const hw = await bis(() => { const x = halo(); return x?.document.getElementById("version")?.textContent && x; }, "Info-Fenster offen", 8000);
             await ruhig(300);
@@ -29300,7 +29302,7 @@ Neu
             btn.click(); await bis(() => isOpen(), "Fläche wieder auf"); await ruhig(300);
             hw.document.getElementById("pay-paypal").click(); await ruhig(300);
             out.after = { count: Services.prefs.getIntPref(P + "count", 0), due: T.due(), ring: btn.classList.contains("due"),
-              image: item.getAttribute("image"), opened: opened.length, url: opened[0] || "", url2: opened[1] || "" };
+              opened: opened.length, url: opened[0] || "", url2: opened[1] || "" };
             hw.close();
             // unbeachtet: nach 7 Nutzungstagen von selbst erledigt (kein dauerhafter Punkt)
             Services.prefs.setIntPref(P + "count", 0); Services.prefs.setIntPref(P + "usageDays", 20); Services.prefs.setStringPref(P + "lastDay", "2000-01-01");
@@ -29313,22 +29315,22 @@ Neu
             T.countDay(); await ruhig(300);
             halo()?.close();
           }
-          out.restored = { days: Services.prefs.getIntPref(P + "usageDays", 0), image: item.getAttribute("image") };
+          out.restored = { days: Services.prefs.getIntPref(P + "usageDays", 0) };
           return out;""" % ADDON_ID)
         st, dm, ring, after, exp = (res.get(k) or {} for k in ("start", "dueMenu", "ring", "after", "expired"))
-        ok = (st.get("days") == 1 and st.get("today") and st.get("due") is False and (st.get("image") or "").endswith("/about/icon.svg")
+        ok = (st.get("days") == 1 and st.get("today") and st.get("due") is False
               and res.get("plan") == [14, 35, 67, 114, 185, 291, 451, 690, 1049, 1414]
-              and dm == {"due": True, "dot": True, "attr": True}
-              and res.get("withUpdate") == {"due": False, "attr": False} and res.get("sameDay") is False
+              and dm == {"due": True, "eintrag": [None, False, False]}
+              and res.get("withUpdate") == {"due": False} and res.get("sameDay") is False
               and ring.get("due") and ring.get("shadow") not in (None, "", "none") and ring.get("coffee") and ring.get("wisps") == 5 and float(ring.get("steam") or 0) >= 0.9
               and after.get("count") == 1 and after.get("due") is False and after.get("ring") is False
-              and (after.get("image") or "").endswith("/about/icon.svg") and after.get("opened") == 2
+              and after.get("opened") == 2
               and after.get("url", "").startswith("https://buymeacoffee.com/diversion?") and after.get("url2") == "https://paypal.me/neoskycat"
               and res.get("startOpen") and res.get("unfold") == {"count": 0, "due": True, "ring": True, "opened": 0}
               and exp == {"days": 21, "count": 1, "due": False}
-              and res.get("restored", {}).get("days") == 1 and (res["restored"].get("image") or "").endswith("/about/icon.svg"))
+              and res.get("restored", {}).get("days") == 1)
         return ok, f"{res}"
-    check("Danke sagen: Nutzungstage zählen, Erinnerung am 14., 35., 67. … Tag als Punkt im Menü Help und Ring im Info-Fenster; "
+    check("Danke sagen: Nutzungstage zählen, Erinnerung am 14., 35., 67. … Tag als Ring im Info-Fenster (Menü Help ohne Symbol und Punkt); "
           "Info-Fenster öffnet dann mit PayPal und Buy Me a Coffee aufgeklappt, erst ein Anbieter erledigt sie (einmal am Tag), unbeachtet erlischt sie nach 7 Tagen; nicht am Tag eines Update-Hinweises", thanks_reminder, results)
 
     def thanks_settings():

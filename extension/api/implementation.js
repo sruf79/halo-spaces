@@ -14478,30 +14478,14 @@ class CardEnhancer {
       sep.id = "mcCheckUpdatesSeparator";
       const item = d.createXULElement("menuitem");
       item.id = "mcHaloSpaces";
-      // ohne „…“ (öffnet nur ein Info-Fenster, wie „About“), mit unserem Symbol
-      // davor – auch in der Menüleiste von macOS (menuitem-iconic + image)
+      // ohne „…“ (öffnet nur ein Info-Fenster, wie „About“) und wie die übrigen Einträge ohne Symbol
       item.setAttribute("label", "halo.spaces");
-      item.classList.add("menuitem-iconic");
-      item.setAttribute("image", "resource://mailcards/about/icon.svg");
       item.addEventListener("command", () => this.openHaloWindow(w));
       ownHelpItems.add(item);
       const anchor = d.getElementById("aboutName");
       popup.insertBefore(sep, anchor);
       popup.insertBefore(item, anchor);
-      // „Danke sagen“ fällig: Punkt am Symbol (siehe Thanks)
-      // (nach dem Laden des Bildes erneut fragen: mehrere Pref-Änderungen
-      // kurz hintereinander, ein späterer Aufruf darf nicht überschrieben werden)
-      const markThanks = async () => {
-        const image = Thanks.due() ? await Thanks.iconWithDot(w).catch(() => null) : null;
-        const due = Thanks.due();
-        item.setAttribute("image", (due && image) || "resource://mailcards/about/icon.svg");
-        item.toggleAttribute("mc-thanks", due);
-      };
-      markThanks();
-      Thanks.listeners.add(markThanks);
-      w.addEventListener("unload", () => Thanks.listeners.delete(markThanks), { once: true });
       this.restorers.push(() => {
-        Thanks.listeners.delete(markThanks);
         sep.remove();
         item.remove();
       });

@@ -10,7 +10,7 @@ New since 3.10.0, for the review:
 - Reminder window: shows the calendar name and a button that opens the event in the calendar tab (switchToView("month"), goToDate, setSelectedItems, then Thunderbird's own modifyEventWithDialog).
 - Cmd+1 to Cmd+5 select the spaces in the order of the spaces bar: the oncommand attribute of Thunderbird's key_mail/key_selectTab2..5 is replaced by a command listener; restored on disable.
 - Conversation view: Reply/Reply All/Forward of the toolbar act on the clicked (or newest) message of the conversation by wrapping the about:3pane commandController's isCommandEnabled/doCommand for those commands only; restored on disable.
-- "Say Thanks": a button in the settings and the help window opens https://buymeacoffee.com/diversion in the default browser (openLinkExternally). A small reminder dot appears on a few fixed usage days and disappears by itself after 7 days; usage days are counted locally in a pref, nothing is sent.
+- "Say Thanks": a button in the settings and the help window opens https://buymeacoffee.com/diversion in the default browser (openLinkExternally). A small reminder (a ring around the button; the help window opens with the donation links unfolded) appears on a few fixed usage days and disappears by itself after 7 days; usage days are counted locally in a pref, nothing is sent.
 - Tasks: a details column next to the task list built from the selected task's properties (read only), "Edit Task…" at the top of the task context menu (Thunderbird's own modify command).
 - Startup: hooks that touch the calendar manager wait until Thunderbird has run loadCalendarComponent for the window.
 

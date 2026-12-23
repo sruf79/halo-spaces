@@ -16,9 +16,9 @@
 // kein Fenster, keine Mitteilung, kein Server – nur lokale Prefs. Gezählt werden
 // Nutzungstage (Tage, an denen Thunderbird mit halo.spaces lief), nicht
 // Kalendertage: Wer Thunderbird eine Woche nicht öffnet, wird nicht früher
-// erinnert. Ist eine Erinnerung fällig, bekommt das Symbol von Hilfe →
-// halo.spaces einen Punkt in der Spendenfarbe und „Danke sagen“ im
-// Info-Fenster und in den Einstellungen einen Ring. Ein Klick auf „Danke
+// erinnert. Ist eine Erinnerung fällig, öffnet das Info-Fenster mit
+// aufgeklapptem Danke-Feld, und „Danke sagen“ trägt dort und in den
+// Einstellungen einen Ring (das Help-Menü zeigt nichts). Ein Klick auf „Danke
 // sagen“ und dann auf PayPal oder Buy Me a Coffee gilt als erledigt (höchstens einmal am Tag), ebenso eine Erinnerung,
 // die THANKS_SHOW_DAYS Nutzungstage unbeachtet blieb – sie leuchtet also nie
 // dauerhaft. Ob jemand wirklich spendet, wissen wir nicht (gewollt).
@@ -105,17 +105,6 @@ const Thanks = {
         .getService(Ci.nsIExternalProtocolService)
         .loadURI(Services.io.newURI(url), Services.scriptSecurityManager.getSystemPrincipal());
     }
-  },
-  // Symbol mit Punkt für Hilfe → halo.spaces (macOS-Menüleiste kann nur ein
-  // Bild zeigen, kein CSS): icon.svg mit Kreis oben rechts, als data:-Adresse
-  dotIcon: null,
-  async iconWithDot(w) {
-    if (!this.dotIcon) {
-      const svg = await (await w.fetch("resource://mailcards/about/icon.svg")).text();
-      const dot = '<circle cx="53" cy="11" r="10.5" fill="#FF8A00" stroke="#FFFFFF" stroke-width="3"/>';
-      this.dotIcon = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/<\/svg>\s*$/, dot + "</svg>"));
-    }
-    return this.dotIcon;
   },
 };
 

@@ -16149,187 +16149,38 @@ class CardEnhancer {
       });
     };
 
-    // Lichtschiene und Lichtkegel in der Spacefarbe (Lichtschiene B6, Maintainer 6.12.2026: „ok variante b6 machen wir,
-    // solange dann die lichtintensität der seitenleiste bei jeder kachel insgesamt gleich bleibt“; Kegel 12 % ohne
-    // Neigung mit Ausgleich, 10.12.2026). Die Schiene ist eine Lichtlinie an der Kante Kachelspalte/Seitenleiste nur auf
-    // Höhe der aktiven Kachel (Board …Ssu-M, Maintainer 18.12.2026: „die trennleiste der sidebar wird nur noch angezeigt wo
-    // sie blau ist“): Kern, Leuchten und Schein tragen dasselbe Längsprofil, voll auf der ganzen Kachelhöhe und oben und
-    // unten 24 px (Schein 22 px) weich bis ganz weg; am Fensterrand wird das Profil verschoben statt abgeschnitten, damit
-    // jede Kachel gleich viel Licht bekommt. Darüber und darunter nur der Tonunterschied (keine Linie, kein Schatten,
-    // mc-seite). Der Kegel sitzt ohne Neigung auf der Mitte der Kachel; was am Rand abgeschnitten würde, läuft auf der
-    // anderen Seite länger aus (obere und untere Hälfte mit eigener Höhe, --mt-glow-ku / --mt-glow-kl). Einstellungen
-    // (mc-glow="hauch"): alle Space-Farben in der Reihenfolge der Kacheln dicht um die Mitte (48 px auseinander), der
-    // leise Auslauf über die ganze Höhe, in der Schiene nur entlang der Einstellungs-Kachel. Webseite, Erweiterung und
-    // Tabs ohne Seitenleiste: kein Licht
+    // Glasröhre (Board …UDeEA, Stand 23.12.2026; ersetzt Lichtschiene B6 und Lichtkegel, in der Ordnerliste liegt keine
+    // Farbe mehr): eine Röhre in der Bereiche-Leiste mit so vielen gleich hohen Abschnitten wie sichtbare Knöpfe; der
+    // aktive Kreis und sein Licht stehen im Abschnitt des aktiven Knopfs. Die Lage ergibt sich in userChrome.css allein aus
+    // Anzahl und Platz (--mt-r-n, --mt-r-i), die Farben aus dem Bereich (mc-bereich); nichts wird je Bild gemessen oder
+    // geschrieben. Der Beobachter ruft direkt auf, damit der Kreis im selben Bild wie die Klasse „current“ wechselt.
+    // Ohne Seitenleiste (Webseite, Erweiterung) bleibt die Kante zwischen den Bereichen (mc-seite fehlt)
     const GLOW_MODES = new Set(["mail3PaneTab", "calendar", "tasks", "chat", "addressBookTab", "preferencesTab"]);
-    const GLOW_HAUCH = new Set(["preferencesTab"]);
-    // Kachel je Bereich: beim Wechsel meldet Thunderbird den neuen Tab, bevor die Kachel „current“ wird – bis
-    // beide zusammenpassen, bleibt der Schein stehen (sonst kurz Farbe und Höhe der vorigen Kachel im neuen Bereich)
-    const GLOW_TILE = { mail3PaneTab: "mailButton", calendar: "calendarButton", tasks: "tasksButton", chat: "chatButton",
-      addressBookTab: "addressBookButton", preferencesTab: "settingsButton" };
-    const GLOW_VARS = ["--mt-glow-y", "--mt-glow-ku", "--mt-glow-kl", "--mt-glow-c", "--mt-glow-top", "--mt-glow-bottom", "--mt-glow-w",
-      "--mt-glow-h", "--mt-glow-paint", "--mt-glow-paint-oben", "--mt-glow-paint-unten", "--mt-glow-c-oben", "--mt-glow-c-unten", "--mt-b6-paint", "--mt-b6-prof",
-      "--mt-b6-core", "--mt-b6-k", "--mt-b6-k-kern", "--mt-b6-k-schein", "--mt-b6-k-spalte", "--mt-kegel-k", "--mt-b6-prof-s"];
-    // Längsprofil der Schiene (Board …Ssu-M, Maintainer 18.12.2026, Vorschau Fassung 25): voll auf der ganzen Höhe der
-    // aktiven Kachel, oben und unten je 24 px weich auslaufend bis ganz weg (Kern und Leuchten); der Schein zwischen Linie
-    // und Kachel läuft 22 px aus. Am Fensterrand wird das ganze Profil verschoben, damit es nie abgeschnitten wird
-    const B6_FADE = 24;
-    const B6_FADE_SCHEIN = 22;
-    const B6_STEPS = [[0, 1], [0.08, 0.86], [0.18, 0.66], [0.3, 0.46], [0.45, 0.28], [0.62, 0.14], [0.8, 0.05], [1, 0]];
-    const b6Geo = (y, h, peak, fade) => {
-      const len = peak + 2 * fade;
-      const top = Math.max(0, Math.min(y - peak / 2 - fade, h - len));
-      const bot = top + len;
-      const pT = Math.max(top, Math.min(y - peak / 2, bot - peak));
-      return { top, bot, pT, pB: pT + peak };
-    };
-    const b6Prof = g => {
-      const up = g.pT - g.top;
-      const dn = g.bot - g.pB;
-      const a = v => `rgba(0,0,0,${v})`;
-      const stops = [...B6_STEPS].reverse().map(([q, v]) => `${a(v)} ${(g.pT - q * up).toFixed(1)}px`)
-        .concat(B6_STEPS.map(([q, v]) => `${a(v)} ${(g.pB + q * dn).toFixed(1)}px`));
-      return `linear-gradient(to bottom, ${stops.join(", ")})`;
-    };
-    // Kegel mit Ausgleich (Zeichnung Fassung 8): Lichtmenge einer Hälfte bis zur Grenze lim, Höhe mit k gestreckt; fehlt
-    // oben etwas, wird die untere Hälfte so gestreckt, dass die Summe wieder die eines ganzen Kegels ist (und umgekehrt)
-    const coneAlpha = (x, dy, k) => {
-      let a = 0;
-      let r = Math.hypot(x / 120, dy / (113 * k));
-      if (r < 1) {
-        a += r < 0.45 ? 1 - (r / 0.45) * 0.6 : 0.4 * (1 - (r - 0.45) / 0.55);
-      }
-      r = Math.hypot((x - 80) / 230, dy / (219 * k));
-      if (r < 1) {
-        const P = [[0, 0.7], [0.35, 0.38], [0.65, 0.12], [1, 0]];
-        for (let j = 0; j < 3; j++) {
-          const [r0, v0] = P[j];
-          const [r1, v1] = P[j + 1];
-          if (r <= r1) {
-            a += v0 + ((v1 - v0) * (r - r0)) / (r1 - r0);
-            break;
-          }
-        }
-      }
-      return a;
-    };
-    const coneAmt = (lim, k) => {
-      let t = 0;
-      for (let dy = 0; dy < lim && dy < 219 * k; dy += 3) {
-        for (let x = 0; x < 310; x += 4) {
-          t += coneAlpha(x, dy, k);
-        }
-      }
-      return t;
-    };
-    const coneHalf = coneAmt(1e9, 1);
-    const coneCache = new Map();
-    const coneK = (up, dn) => {
-      const key = `${Math.round(up)}:${Math.round(dn)}`;
-      if (!coneCache.has(key)) {
-        const solve = (lim, need) => {
-          let lo = 1;
-          let hi = 4;
-          for (let it = 0; it < 18; it++) {
-            const mid = (lo + hi) / 2;
-            if (coneAmt(lim, mid) < need) {
-              lo = mid;
-            } else {
-              hi = mid;
-            }
-          }
-          return hi;
-        };
-        const U = coneAmt(up, 1);
-        const L = coneAmt(dn, 1);
-        if (coneCache.size > 200) {
-          coneCache.clear();
-        }
-        coneCache.set(key, [L < coneHalf ? solve(up, 2 * coneHalf - L) : 1, U < coneHalf ? solve(dn, 2 * coneHalf - U) : 1]);
-      }
-      return coneCache.get(key);
-    };
-    // Einstellungen: Farbstellen in Leistenkoordinaten (px ab Oberkante der Bereiche-Leiste); dicht um die Spitze je
-    // 48 px, Mitte auf der Kachel, am Rand so verschoben, dass alle Platz haben; weiter weg die Verteilung über die Höhe
-    const hauchStops = (colors, cy, h) => {
-      const n = colors.length;
-      if (n < 2) {
-        return [[0, colors[0]]];
-      }
-      const sp = 48;
-      const half = ((n - 1) / 2) * sp;
-      const cc = Math.max(half, Math.min(h - half, cy));
-      const wide = colors.map((c, i) => [Math.round((h * i) / (n - 1)), c]).filter(([q]) => Math.abs(q - cc) > half + sp + 40);
-      const near = colors.map((c, i) => [cc - half + i * sp, c]);
-      return wide.concat(near).sort((u, v) => u[0] - v[0]);
-    };
-    const stopsGrad = (stops, at, f = c => c) =>
-      `linear-gradient(to bottom, ${stops.map(([q, c]) => `${f(c)} ${at(q)}`).join(", ")})`;
-    // Farbe des Verlaufs an einer Stelle (für die Flächen der schwebenden Leiste; als color-mix aus den Farben selbst)
-    const stopsColorAt = (stops, pos) => {
-      let i = 0;
-      while (i < stops.length - 1 && stops[i + 1][0] < pos) {
-        i++;
-      }
-      const [qa, a] = stops[i];
-      const [qb, b] = stops[Math.min(stops.length - 1, i + 1)];
-      const t = qb > qa ? Math.min(1, Math.max(0, (pos - qa) / (qb - qa))) : 0;
-      return `color-mix(in srgb, ${a} ${+(100 - t * 100).toFixed(1)}%, ${b})`;
-    };
-    // Ebenen der Schiene in der Bereiche-Leiste (Maße und Stärken in userChrome.css, „Lichtschiene B6“)
-    const b6Layers = bar => {
-      let box = bar.querySelector(":scope > .mc-b6");
+    const XHTML = "http://www.w3.org/1999/xhtml";
+    const roehreEbenen = bar => {
+      // (Ebenen der Lichtschiene einer älteren Fassung entfernen)
+      bar.querySelector(":scope > .mc-b6")?.remove();
+      let box = bar.querySelector(":scope > .mc-roehre");
       if (!box) {
-        box = w.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
-        box.className = "mc-b6";
-        bar.append(box);
-      }
-      // (fehlende Ebenen ergänzen, auch in einer Leiste einer älteren Fassung ohne neutrale Kante)
-      // (Schein zwischen Linie und Kachel, Leuchten beidseitig der Linie, Kern; Ebenen einer älteren Fassung entfernen)
-      const keys = ["schein", "leuchten", "kern"];
-      for (const e of [...box.children]) {
-        if (!keys.some(k => e.className == `mc-b6-${k}`)) {
-          e.remove();
+        box = w.document.createElementNS(XHTML, "div");
+        box.className = "mc-roehre";
+        const glas = w.document.createElementNS(XHTML, "div");
+        glas.className = "mc-roehre-glas";
+        // (Licht im Glas unter dem Kreis; eine spätere Lichtform tauscht nur .mc-roehre-licht und seinen CSS-Block)
+        for (const k of ["licht", "ring"]) {
+          const e = w.document.createElementNS(XHTML, "div");
+          e.className = `mc-roehre-${k}`;
+          glas.append(e);
         }
-      }
-      for (const k of keys) {
-        if (!box.querySelector(`:scope > .mc-b6-${k}`)) {
-          const e = w.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
-          e.className = `mc-b6-${k}`;
-          box.append(e);
-        }
+        box.append(glas);
+        bar.prepend(box);
       }
       return box;
     };
-    let glowEl = null;
-    let glowRo = null;
-    let glowFrame = 0;
-    let glowWait = 0;
-    let glowTries = 0;
-    // (keep: nur das Attribut abnehmen, die Variablen bleiben stehen – sie wirken nur mit mc-glow, und beim
-    // nächsten Besuch des Bereichs muss so nichts neu ins style-Attribut geschrieben werden, das sonst bei jedem
-    // Wechsel das Nachmessen der Seitenleiste und der Toolbar anstößt)
-    const glowSet = (el, vals, kind = "true", keep = false) => {
-      if (!el) {
-        return;
+    const setStyle = (el, k, v) => {
+      if (el.style.getPropertyValue(k) != v) {
+        el.style.setProperty(k, v);
       }
-      try {
-        if (vals) {
-          for (const [k, v] of Object.entries(vals)) {
-            if (el.style.getPropertyValue(k) != v) {
-              el.style.setProperty(k, v);
-            }
-          }
-          if (el.getAttribute("mc-glow") != kind) {
-            el.setAttribute("mc-glow", kind);
-          }
-        } else {
-          el.removeAttribute("mc-glow");
-          if (!keep) {
-            GLOW_VARS.forEach(p => el.style.removeProperty(p));
-          }
-        }
-      } catch {} // gewollt: Dokument des Bereichs schon geschlossen
     };
     const updateGlow = () => {
       const d = w.document;
@@ -16337,204 +16188,60 @@ class CardEnhancer {
       if (!bar) {
         return;
       }
-      const tab = d.getElementById("tabmail")?.currentTabInfo;
-      const mode = tab?.mode?.name;
-      const tiles = [...bar.querySelectorAll(".spaces-toolbar-button")].filter(b => b.getBoundingClientRect().height > 0);
-      const tile = tiles.find(b => b.classList.contains("current"));
-      // Schalter „Sidebar glow“ aus (Variante A, Maintainer 8.12.2026): kein farbiges Licht außerhalb der Kacheln, also
-      // Linie neutral, kein farbiger Schatten, kein Kegel und kein Hof um die aktive Kachel (mc-glow-aus); Flächen und
-      // Symbole der Kacheln bleiben farbig
+      // Schalter „Sidebar glow“ aus: Ring bleibt, sein Schein und das Licht im Glas entfallen (mc-glow-aus)
       const glowOn = Services.prefs.getBoolPref(GLOW_PREF, true);
       if (bar.hasAttribute("mc-glow-aus") == glowOn) {
         bar.toggleAttribute("mc-glow-aus", !glowOn);
       }
-      // Kachelspalte neben ihrer Seitenleiste (Board …Ssu-M, Maintainer 18.12.2026): dazwischen nur der Tonunterschied,
-      // keine Linie und kein grauer Schatten, auch mit Schalter aus (mc-seite); ohne Seitenleiste (Webseite, Erweiterung)
-      // bleibt die Kante zwischen Bereichen
-      // (die Seitenleiste wird nur zusammen mit den Kacheln ausgeblendet; schwebend liegen beide wieder nebeneinander)
+      const tab = d.getElementById("tabmail")?.currentTabInfo;
+      const mode = tab?.mode?.name;
       const seite = GLOW_MODES.has(mode) && !!sidebarFor(tab)[0];
       if (bar.hasAttribute("mc-seite") != seite) {
         bar.toggleAttribute("mc-seite", seite);
       }
-      let [el, , win] = glowOn && GLOW_MODES.has(mode) ? sidebarFor(tab) : [];
-      w.clearTimeout(glowWait);
-      if (tile && (!el || !win) && glowOn && GLOW_MODES.has(mode) && tile.id == GLOW_TILE[mode] && glowTries < 30) {
-        // Seitenleiste noch nicht aufgebaut (Einstellungen beim ersten Öffnen: die Kachel ist „current“, bevor
-        // about:preferences die Kategorienliste hat, gemessen 33 gegen 99 ms): kurz darauf erneut, statt auf ein
-        // zufälliges späteres Ereignis zu warten (unter Linux mit der Beta blieb der Hauch sonst ganz aus)
-        glowTries++;
-        glowWait = w.setTimeout(glowSoon, 100);
-      } else {
-        glowTries = 0;
-      }
-      if (!tile || !el || !win) {
-        el = null;
-      } else if (GLOW_TILE[mode] && tile.id != GLOW_TILE[mode]) {
-        return; // (Wechsel noch nicht fertig, die Klasse der Kachel meldet sich gleich)
-      }
-      if (glowEl != el) {
-        glowSet(glowEl, null, "true", true);
-        if (glowEl && !el) {
-          // (beim Verlassen aller Bereiche mit Schein, z. B. Webseite oder Schalter aus, ganz aufräumen)
-          glowSet(glowEl, null);
-        }
-        // Breite der Seitenleiste (Ziehen am Teiler, Ein-/Ausblenden) für die Flächen der Bereiche-Leiste
-        try {
-          glowRo?.disconnect();
-        } catch {} // gewollt: Dokument des Bereichs schon geschlossen
-        glowRo = el ? new win.ResizeObserver(glowResized) : null;
-        glowRo?.observe(el);
-      }
-      glowEl = el;
-      if (!el) {
-        glowSet(bar, null);
+      const box = roehreEbenen(bar);
+      // (sichtbare Knöpfe in der Reihenfolge der Leiste; offsetTop ohne das transform beim Ziehen)
+      const tiles = [...bar.querySelectorAll(".spaces-toolbar-button")].filter(b => b.offsetHeight > 0)
+        .sort((a, b) => a.offsetTop - b.offsetTop);
+      const i = tiles.findIndex(b => b.classList.contains("current"));
+      setStyle(box, "--mt-r-n", `${Math.max(1, tiles.length)}`);
+      if (i < 0) {
+        box.removeAttribute("mc-bereich");
         return;
       }
-      b6Layers(bar);
-      const r = tile.getBoundingClientRect();
-      const br = bar.getBoundingClientRect();
-      const h = br.height;
-      const geo = b6Geo(r.top + r.height / 2 - br.top, h, r.height, B6_FADE);
-      const geoS = b6Geo(r.top + r.height / 2 - br.top, h, r.height, B6_FADE_SCHEIN);
-      // Mitte der Spitze (am Fensterrand kann sie gegenüber der Kachel verschoben sein); dort sitzt auch der Kegel
-      const cy = (geo.pT + geo.pB) / 2;
-      const kind = GLOW_HAUCH.has(mode) ? "hauch" : "true";
-      const cs = b => w.getComputedStyle(b);
-      const tileColor = b => cs(b).getPropertyValue("--c").trim();
-      // (hell der „tiefe Schein“: dieselbe Farbe etwas dunkler bei gleicher Sättigung, feste Werte je Kachel)
-      const deepColor = b => cs(b).getPropertyValue("--c-tief").trim() || tileColor(b);
-      const [ku, kl] = coneK(cy, h - cy);
-      const common = {
-        "--mt-glow-c": tileColor(tile) || "#8E8E93",
-        "--mt-glow-ku": `${ku.toFixed(3)}`,
-        "--mt-glow-kl": `${kl.toFixed(3)}`,
-        "--mt-b6-k": cs(tile).getPropertyValue("--mt-b6-k").trim() || "1",
-        // (Faktoren je Element der Schiene: Kern an der Linie, Schein nach außen, Schiene in der Kachelspalte)
-        "--mt-b6-k-kern": cs(tile).getPropertyValue("--mt-b6-k-kern").trim() || "1",
-        "--mt-b6-k-schein": cs(tile).getPropertyValue("--mt-b6-k-schein").trim() || "1",
-        "--mt-b6-k-spalte": cs(tile).getPropertyValue("--mt-b6-k-spalte").trim() || "1",
-        "--mt-kegel-k": cs(tile).getPropertyValue("--mt-kegel-k").trim() || "1",
-      };
-      const offTop = el.ownerDocument == d ? 0 : win.browsingContext?.embedderElement?.getBoundingClientRect().top || 0;
-      const er = el.getBoundingClientRect();
-      const top = Math.max(0, Math.round(offTop + er.top - br.top));
-      const bottom = Math.max(0, Math.round(br.bottom - offTop - er.bottom));
-      const px = v => `${+v.toFixed(1)}px`;
-      const extra = {
-        "--mt-b6-prof": b6Prof(geo),
-        "--mt-b6-prof-s": b6Prof(geoS),
-      };
-      if (kind == "hauch") {
-        const others = tiles.filter(b => b != tile && b.id != "settingsButton");
-        const colors = others.map(tileColor).filter(Boolean);
-        const deep = others.map(deepColor).filter(Boolean);
-        const stops = hauchStops(colors.length ? colors : [common["--mt-glow-c"]], cy, h);
-        // (Schiene: die Farben nur entlang der Einstellungs-Kachel, gleichmäßig über das Profil bis in den Auslauf)
-        const railStops = cols => {
-          const fade = geo.pT - geo.top;
-          const a = geo.top + fade * 0.3;
-          const b = geo.bot - fade * 0.3;
-          return cols.length < 2 ? [[a, cols[0]]] : cols.map((c, i) => [a + (i * (b - a)) / (cols.length - 1), c]);
-        };
-        const railLight = railStops(colors.length ? colors : [common["--mt-glow-c"]]);
-        const deepStops = railStops(deep.length ? deep : [common["--mt-glow-c"]]);
-        // (Kegel: je Fläche nur die Stellen in ihr, an ihren Enden die Farbe des Verlaufs genau dort, damit er über die
-        // Kanten zwischen Seitenleiste und den Flächen darüber und darunter ohne Absatz weiterläuft; Farbstellen jenseits
-        // des Endes einer Fläche verschiebt die Darstellung sonst um bis zu 100 px)
-        const windowed = (a, b) => stopsGrad([[a, stopsColorAt(stops, a)], ...stops.filter(([q]) => q > a && q < b),
-          [b, stopsColorAt(stops, b)]], q => px(q - a));
-        const paneTop = offTop + er.top - br.top;
-        common["--mt-glow-paint"] = windowed(paneTop, paneTop + er.height);
-        extra["--mt-glow-paint-oben"] = windowed(0, Math.max(1, top));
-        extra["--mt-glow-paint-unten"] = windowed(Math.min(h - 1, h - bottom), h);
-        extra["--mt-b6-paint"] = stopsGrad(deepStops, q => px(q));
-        extra["--mt-b6-core"] = stopsGrad(railLight, q => px(q));
-        // (Mitte der Flächen über und unter der Seitenleiste, für die schwebende Leiste)
-        extra["--mt-glow-c-oben"] = stopsColorAt(stops, top / 2);
-        extra["--mt-glow-c-unten"] = stopsColorAt(stops, h - bottom / 2);
-      } else {
-        const c = common["--mt-glow-c"];
-        const dc = deepColor(tile) || c;
-        // (Kern hell mit Anteil der Kontrastfassung derselben Farbe, --c-kern je Kachel, designer 15.12.2026)
-        const kc = cs(tile).getPropertyValue("--c-kern").trim() || c;
-        extra["--mt-b6-paint"] = `linear-gradient(${dc}, ${dc})`;
-        extra["--mt-b6-core"] = `linear-gradient(${kc}, ${kc})`;
-      }
-      // (Bereiche-Leiste: Schiene, dazu die Flächen über und unter der Seitenleiste, in denen der Kegel weiterläuft)
-      glowSet(bar, {
-        ...common,
-        ...extra,
-        "--mt-glow-y": `${Math.round(cy)}px`,
-        "--mt-glow-h": `${Math.round(h)}px`,
-        "--mt-glow-w": `${Math.round(er.width)}px`,
-        "--mt-glow-top": `${top}px`,
-        "--mt-glow-bottom": `${bottom}px`,
-      }, kind);
-      glowSet(el, { ...common, "--mt-glow-y": `${Math.round(cy + br.top - offTop - er.top)}px` }, kind);
-    };
-    // Größe der Seitenleiste geändert: während des Ein-/Ausblendens nur die Breite der Flächen nachführen, direkt aus
-    // der Messung des ResizeObservers – die volle Aktualisierung misst Kacheln und Seitenleiste in zwei Dokumenten
-    // nach (erzwungenes Layout in jedem Bild; unter Windows ging dabei beim Ausblenden ein Bild verloren); am Ende der
-    // Bewegung rechnet sie wieder alles (sideEdgeUpdaters)
-    const glowResized = entries => {
-      const bar = w.document.getElementById("spacesToolbar");
-      if ((w.__mcSpacesAnimating || glowEl?.__mcAnimating) && glowEl && bar?.hasAttribute("mc-glow")) {
-        const e = entries[entries.length - 1];
-        const v = `${Math.round(e.borderBoxSize?.[0]?.inlineSize ?? e.contentRect.width)}px`;
-        if (bar.style.getPropertyValue("--mt-glow-w") != v) {
-          bar.style.setProperty("--mt-glow-w", v);
-        }
-        return;
-      }
-      glowSoon();
-    };
-    // (Solange die Bereiche-Leiste gleitet, ruht sie: Größenänderungen der eingebetteten Seiten steigen bis ins Hauptfenster
-    // auf, die Mailansicht ändert ihre Breite dabei in jedem Bild, und jede Aktualisierung ließ sie zusätzlich ganz neu
-    // anordnen. Die Breite führt glowResized nach, am Ende der Bewegung rufen die sideEdgeUpdaters sie wieder auf)
-    const glowSoon = () => {
-      if (!glowFrame && !w.__mcSpacesAnimating) {
-        glowFrame = w.requestAnimationFrame(() => {
-          glowFrame = 0;
-          updateGlow();
-        });
+      setStyle(box, "--mt-r-i", `${i}`);
+      if (box.getAttribute("mc-bereich") != tiles[i].id) {
+        box.setAttribute("mc-bereich", tiles[i].id);
       }
     };
     const hookGlow = () => {
       const bar = w.document.getElementById("spacesToolbar");
       if (bar && !bar.__mcGlowMo) {
-        // Kachelwechsel, Umsortieren, fünfter Bereich ein/aus, Größe des Fensters
-        const mo = new w.MutationObserver(glowSoon);
-        mo.observe(bar, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden", "mc-fifth-hidden", "mc-float"] });
+        // Wechsel des Bereichs, Umsortieren, fünfter Bereich ein/aus
+        const mo = new w.MutationObserver(updateGlow);
+        mo.observe(bar, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden", "mc-fifth-hidden"] });
+        const moRoot = new w.MutationObserver(updateGlow);
+        moRoot.observe(w.document.documentElement, { attributes: true, attributeFilter: ["mc-fifth"] });
         bar.__mcGlowMo = mo;
-        w.addEventListener("resize", glowSoon);
-        Services.prefs.addObserver(GLOW_PREF, glowSoon);
+        Services.prefs.addObserver(GLOW_PREF, updateGlow);
         this.sideEdgeUpdaters ??= new Set();
-        this.sideEdgeUpdaters.add(glowSoon);
+        this.sideEdgeUpdaters.add(updateGlow);
         // geschlossenes Hauptfenster: Beobachter gleich austragen (nicht erst beim Deaktivieren)
         const unglow = () => {
-          Services.prefs.removeObserver(GLOW_PREF, glowSoon);
-          this.sideEdgeUpdaters?.delete(glowSoon);
+          Services.prefs.removeObserver(GLOW_PREF, updateGlow);
+          this.sideEdgeUpdaters?.delete(updateGlow);
         };
         w.addEventListener("unload", unglow, { once: true });
         this.restorers.push(() => {
           mo.disconnect();
+          moRoot.disconnect();
           unglow();
           w.removeEventListener("unload", unglow);
           delete bar.__mcGlowMo;
-          w.removeEventListener("resize", glowSoon);
-          w.cancelAnimationFrame(glowFrame);
-          glowFrame = 0;
-          w.clearTimeout(glowWait);
-          try {
-            glowRo?.disconnect();
-          } catch {} // gewollt: Dokument des Bereichs schon geschlossen
-          glowRo = null;
-          glowSet(glowEl, null);
-          glowSet(bar, null);
           bar.removeAttribute("mc-glow-aus");
           bar.removeAttribute("mc-seite");
+          bar.querySelector(":scope > .mc-roehre")?.remove();
           bar.querySelector(":scope > .mc-b6")?.remove();
-          glowEl = null;
         });
       }
       updateGlow();

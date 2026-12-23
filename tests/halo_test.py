@@ -17043,6 +17043,8 @@ def calendar_checks(m, results):
           out.normal = normal ? form(normal) : null;
           try {
             await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
+            // ein nicht aktives Fenster zeigt keine Tooltips (eine frühere Prüfung mit zweitem Fenster kann es so hinterlassen)
+            w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 4000);
             await ruhig(800);
             const wi = await till(() => { const x = d.getElementById("mcTodayWeather"); return x && x.getBoundingClientRect().width ? x : null; }, 4000);
             const tt = d.querySelector("#mcTodayTitle .mc-tt-text");
@@ -25727,6 +25729,8 @@ def run_checks(m, version, profile, results):
             return { mitten: ms.map(x => Math.round((x.top + x.height / 2) * 10) / 10), monat: F(mm.querySelector(".minimonth-month-name")), jahr: F(mm.querySelector(".minimonth-year-name")) }; };
           await toMail(); const cmd = d.getElementById("calendar_toggle_todaypane_command"), was = w.TodayPane?.isVisible;
           if (!was) { cmd.doCommand(); await bis(() => w.TodayPane?.isVisible && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane offen", 3000); }
+          // im nicht aktiven Fenster ist „Today“ grau statt in Textfarbe
+          w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 4000);
           await ruhig(400);
           const titel = d.querySelector("#mcTodayTitle .mc-tt-text"), out = { titel: titel ? F(titel) : null, today: kopf(d.getElementById("today-minimonth")) };
           await toCalendar(); await ruhig(600); out.kalender = kopf(d.getElementById("calMinimonth"));

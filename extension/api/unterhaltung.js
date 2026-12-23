@@ -381,6 +381,7 @@ class ConversationCards {
       }
     });
     this.refreshToolbar();
+    hookZoomWheel(box, () => MAIL_ZOOM, (z, event) => this.zoomCards(box, z, event));
     // Karten erst laden, wenn sie in die Nähe kommen (lange Konversationen)
     this.observer = new win.IntersectionObserver(entries => {
       for (const entry of entries) {
@@ -396,6 +397,32 @@ class ConversationCards {
     // neueren Antworten in Gesendet) – Maintainer 10.12.2026. Vorher richtete
     // keepInView die gewählte Karte oben aus (GitHub #60); #60 war die falsche
     // Konversation, das sichert fromGloda über die Message-ID
+  }
+
+  // Pinch und ⌘ + Rad über den Karten: alle auf dieselbe Stufe; die Stelle der Karte unter dem Zeiger bleibt stehen
+  zoomCards(box, z, event) {
+    const rect = box.getBoundingClientRect();
+    const at = Math.max(0, Math.min(rect.height, event.screenY - (this.win.mozInnerScreenY + rect.top)));
+    const cards = [...box.querySelectorAll(".mc-conv-card")];
+    const anchor = cards.find(c => c.getBoundingClientRect().bottom > rect.top + at);
+    const share = () => (rect.top + at - anchor.getBoundingClientRect().top) / anchor.getBoundingClientRect().height;
+    const part = anchor ? share() : 0;
+    MAIL_ZOOM = z;
+    // auch die verdeckte Einzelansicht: ihre nächste Messung setzte die Stufe sonst zurück
+    const single = this.win.messageBrowser?.contentDocument?.getElementById("messagepane");
+    const docs = [single, ...cards.map(c => c.querySelector("browser.mc-conv-browser")?.contentDocument?.getElementById("messagepane"))];
+    for (const mp of docs) {
+      if (mp?.browsingContext) {
+        mp.browsingContext.fullZoom = z;
+        applyMailZoom(mp.ownerDocument);
+        mp.contentDocument?.__mcZoomApply?.();
+      }
+    }
+    cards.forEach(c => c.__mcFit?.());
+    if (anchor) {
+      const r = anchor.getBoundingClientRect();
+      box.scrollTop += r.top + part * r.height - (rect.top + at);
+    }
   }
 
   // Karte einer Mail (noch leer, loadCard füllt sie); eigene Mail: in einem
@@ -643,7 +670,12 @@ class ConversationCards {
         const mb = inner.ownerDocument.body, mw = inner.ownerDocument.defaultView;
         const content = Math.max(inner.offsetHeight, mb ? mb.getBoundingClientRect().bottom + (mw?.scrollY || 0) +
           (parseFloat(mw?.getComputedStyle(mb).marginBottom) || 0) : 0);
-        const body = inner.scrollHeight > inner.clientHeight + 1 ? Math.max(inner.scrollHeight, content) : content;
+        // Zoomstufe der Mailansicht auch in der Karte; die Höhe des Texts ist in dessen Pixeln gemessen
+        if (MAIL_ZOOM != 1) {
+          applyMailZoom(cdoc);
+        }
+        const zoom = mp.browsingContext?.fullZoom || 1;
+        const body = (inner.scrollHeight > inner.clientHeight + 1 ? Math.max(inner.scrollHeight, content) : content) * zoom;
         const height = Math.ceil(rest + body) + 2;
         if (Math.abs(parseFloat(browserEl.style.height || 0) - height) > 1) {
           browserEl.style.height = `${height}px`;
@@ -659,6 +691,7 @@ class ConversationCards {
         }
       } catch {} // gewollt: Seite schon geschlossen, nächste Messung folgt
     };
+    card.__mcFit = fit;
     browserEl.addEventListener("load", () => {
       const cw = browserEl.contentWindow;
       if (!cw?.displayMessage || card.__mcLoaded) {

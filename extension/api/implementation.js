@@ -2479,20 +2479,84 @@ function fitWideMessage(target) {
 // waagrecht. Pinch auf Trackpad oder Touch zoomt stufenlos (50–300 %), die Mitte des Pinchs bleibt stehen. Kopf und
 // Anhangsleiste liegen außerhalb des Mailtexts und bleiben unverändert. Die gewählte Stufe gilt auch für die
 // nächsten Mails und im eigenen Fenster, bis ⌘0 (Maintainer 15.12.2026); über einen Neustart hinaus nicht
-// gespeichert (Deutung des Designers). Nicht in den Karten der Konversation (Thunderbirds Zoom wirkt dort nicht)
+// gespeichert (Deutung des Designers). In den Karten der Konversation zoomen Pinch und ⌘ + Mausrad alle Karten
+// gemeinsam (ConversationCards, zoomWheel).
+// Ein echter Pinch am Mac ist kein MozMagnifyGesture: Gecko meldet ihn (apz.allow_zooming) als „wheel“ mit ctrlKey, und
+// ⌘ + Mausrad rollt in Thunderbird nur (mousewheel.with_meta.action = 1) – beides übernimmt darum mailZoomStep
 let MAIL_ZOOM = 1;
 const MAIL_ZOOM_MIN = 0.5;
 const MAIL_ZOOM_MAX = 3;
+// neue Zoomstufe aus einem Rad-Ereignis mit ⌘ oder Strg (Strg ohne Taste: Pinch, deltaY = −100 × Spreizung);
+// z ungerundet weiterreichen, sonst bleiben kleine Pinch-Schritte an der Rundung hängen
+function mailZoomStep(z, { deltaY = 0, deltaMode = 0, metaKey = false }) {
+  const step = metaKey ? deltaY * (deltaMode ? 0.05 : 0.005) : deltaY * (deltaMode ? 0.05 : 0.01);
+  const log = Math.max(-0.25, Math.min(0.25, -step));
+  return Math.max(MAIL_ZOOM_MIN, Math.min(MAIL_ZOOM_MAX, z * Math.exp(log)));
+}
+
+// Rad-Ereignisse mit ⌘ oder Strg an target in Zoomstufen umsetzen; zoom(stufe, event) stellt sie ein. Gibt den
+// Abmelder zurück
+function hookZoomWheel(target, current, zoom) {
+  let state = null;
+  const onWheel = event => {
+    if (!event.ctrlKey && !event.metaKey) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const now = Date.now();
+    const z0 = current();
+    if (!state || now - state.at > 500 || Math.abs(Math.round(state.z * 100) / 100 - z0) >= 0.005) {
+      state = { z: z0 };
+    }
+    state.at = now;
+    state.z = mailZoomStep(state.z, event);
+    const z1 = Math.round(state.z * 100) / 100;
+    if (Math.abs(z1 - z0) >= 0.005) {
+      zoom(z1, event);
+    }
+  };
+  const options = { capture: true, passive: false };
+  target.addEventListener("wheel", onWheel, options);
+  return () => target.removeEventListener("wheel", onWheel, options);
+}
+
+// Mailansicht auf Stufe z1; der Punkt unter dem Zeiger bzw. zwischen den Fingern bleibt stehen
+function zoomMessagePane(mp, z1, event) {
+  const bc = mp.browsingContext;
+  if (!bc) {
+    return;
+  }
+  const z0 = bc.fullZoom || 1;
+  const iw = mp.contentWindow;
+  // im Mailtext liegen clientX/Y in dessen Pixeln (bei Stufe z0); außerhalb um die Mitte der Ansicht
+  const inside = event.target?.ownerDocument == mp.contentDocument;
+  const cx = inside ? event.clientX : (iw?.innerWidth || 0) / 2;
+  const cy = inside ? event.clientY : (iw?.innerHeight || 0) / 2;
+  const px = (iw?.scrollX || 0) + cx;
+  const py = (iw?.scrollY || 0) + cy;
+  bc.fullZoom = z1;
+  MAIL_ZOOM = z1;
+  try {
+    // zuerst die Breite der Seite für die neue Stufe setzen (sonst erst nach „resize“): bei der ersten Bewegung war die
+    // Seite noch so schmal wie die Ansicht, ließ sich waagrecht nicht scrollen, und der Pinch zoomte um den linken Rand.
+    // Beides gleich hier, damit die nächste Bewegung von der richtigen Stelle aus rechnet
+    mp.contentDocument?.__mcZoomApply?.();
+    iw?.scrollTo({ left: px - (cx * z0) / z1, top: py - (cy * z0) / z1, behavior: "instant" });
+  } catch {} // gewollt: Mail inzwischen gewechselt
+}
+
 function applyMailZoom(target) {
   try {
     const doc = target?.document || target?.ownerDocument || target;
     const mp = doc?.getElementById?.("messagepane");
     const cwin = doc?.defaultView;
-    if (!mp || !cwin || doc.documentElement.hasAttribute("mc-conv-card")) {
+    if (!mp || !cwin) {
       return;
     }
-    // Pinch: einmal je Mailansicht (die Gesten des Mailtexts steigen zum Browser-Element auf)
-    if (!mp.__mcPinch) {
+    // Pinch und ⌘ + Rad: einmal je Mailansicht (die Ereignisse des Mailtexts steigen zum Browser-Element auf); in den
+    // Karten hört der Kasten der Konversation
+    if (!mp.__mcPinch && !doc.documentElement.hasAttribute("mc-conv-card")) {
       let start = null;
       const onGesture = event => {
         const bc = mp.browsingContext;
@@ -2510,26 +2574,9 @@ function applyMailZoom(target) {
         start.acc += event.delta || 0;
         const z0 = bc.fullZoom || 1;
         const z1 = Math.max(MAIL_ZOOM_MIN, Math.min(MAIL_ZOOM_MAX, Math.round(start.z * (1 + start.acc / 100) * 100) / 100));
-        if (Math.abs(z1 - z0) < 0.005) {
-          return;
+        if (Math.abs(z1 - z0) >= 0.005) {
+          zoomMessagePane(mp, z1, event);
         }
-        const iw = mp.contentWindow;
-        // Mitte des Pinchs: im Mailtext liegen clientX/Y in dessen Pixeln (bei Stufe z0); danach so scrollen, dass
-        // derselbe Punkt an derselben Stelle der Ansicht bleibt. Außerhalb des Mailtexts um die Mitte der Ansicht
-        const inside = event.target?.ownerDocument == mp.contentDocument;
-        const cx = inside ? event.clientX : (iw?.innerWidth || 0) / 2;
-        const cy = inside ? event.clientY : (iw?.innerHeight || 0) / 2;
-        const px = (iw?.scrollX || 0) + cx;
-        const py = (iw?.scrollY || 0) + cy;
-        bc.fullZoom = z1;
-        MAIL_ZOOM = z1;
-        try {
-          // zuerst die Breite der Seite für die neue Stufe setzen (sonst erst nach „resize“): bei der ersten Bewegung war die
-          // Seite noch so schmal wie die Ansicht, ließ sich waagrecht nicht scrollen, und der Pinch zoomte um den linken Rand.
-          // Beides gleich hier, damit die nächste Bewegung von der richtigen Stelle aus rechnet
-          mp.contentDocument?.__mcZoomApply?.();
-          iw?.scrollTo({ left: px - (cx * z0) / z1, top: py - (cy * z0) / z1, behavior: "instant" });
-        } catch {} // gewollt: Mail inzwischen gewechselt
       };
       const onEnd = () => {
         start = null;
@@ -2537,8 +2584,10 @@ function applyMailZoom(target) {
       const types = ["MozMagnifyGestureStart", "MozMagnifyGestureUpdate"];
       types.forEach(t => mp.addEventListener(t, onGesture, true));
       mp.addEventListener("MozMagnifyGesture", onEnd, true);
+      const unhookWheel = hookZoomWheel(mp, () => mp.browsingContext?.fullZoom || 1, (z1, event) => zoomMessagePane(mp, z1, event));
       mp.__mcPinch = true;
       onStop(cwin, () => {
+        unhookWheel();
         types.forEach(t => mp.removeEventListener(t, onGesture, true));
         mp.removeEventListener("MozMagnifyGesture", onEnd, true);
         mp.__mcZoomUndo?.();

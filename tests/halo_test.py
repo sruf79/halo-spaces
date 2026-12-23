@@ -24003,7 +24003,9 @@ def run_checks(m, version, profile, results):
         # Zoom der Mailansicht wie Apple Mail (Board OXJXw, Soll des designers 15.12.2026): Text und Grafiken wachsen im
         # selben Verhältnis ohne Neuumbruch (vorher blieb eine Grafik mit Breite 100 % gleich groß, weil die Mail auf die
         # geschrumpfte Breite neu umbrach), breiter als die Ansicht → waagrecht scrollen; Kopf bleibt unverändert; die
-        # Stufe gilt für die nächste Mail, bis ⌘0; Pinch (MozMagnifyGesture) zoomt stufenlos
+        # Stufe gilt für die nächste Mail, bis ⌘0; Pinch und ⌘ + Mausrad zoomen stufenlos. Ein echter Pinch kommt am Mac als
+        # „wheel“ mit ctrlKey an (Gecko, PinchGestureInput), nicht als MozMagnifyGesture: die Prüfung schickt darum
+        # Rad-Ereignisse durch den Weg des Fensters (sendWheelEvent; native Pinch-Ereignisse gibt es am Mac nicht)
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const root = MailServices.accounts.localFoldersServer.rootFolder;
@@ -24036,16 +24038,20 @@ def run_checks(m, version, profile, results):
             await show("Zoom Text"); out.next = zoomOf();
             // ⌘0 (100 %), nächste Mail wieder bei 100 %
             await setZoom(1); await show("Zoom Grafik"); out.reset = zoomOf();
-            // Pinch: +50 % um die Mitte der Ansicht
-            // (die Finger bleiben an derselben Stelle der Ansicht: Mitte je Schritt neu in Pixeln des Mailtexts); der Punkt der
-            // Grafik unter der Mitte bleibt dabei stehen, auch waagrecht (vorher zoomte die erste Bewegung um den linken Rand)
-            const pw = mp().contentWindow, u = pw.windowUtils;
-            const geste = (typ, delta) => u.sendSimpleGestureEvent(typ, Math.round(pw.innerWidth / 2), Math.round(pw.innerHeight / 2), 0, delta, 0);
+            // Pinch (Strg-Rad in Pixeln, zusammen −40 ≈ +50 %) um die Mitte der Ansicht: der Punkt der Grafik unter der Mitte
+            // bleibt stehen, auch waagrecht
+            const pw = mp().contentWindow;
             const mitte = () => { const r = pw.document.getElementById("g").getBoundingClientRect(); return Math.round(1000 * (pw.innerWidth / 2 - r.left) / r.width) / 1000; };
+            const rad = async (dy, mode, mod) => { const p = mp(), r = p.getBoundingClientRect(), mw = md().defaultView;
+              w.windowUtils.sendWheelEvent(mw.mozInnerScreenX - w.mozInnerScreenX + r.left + r.width / 2, mw.mozInnerScreenY - w.mozInnerScreenY + r.top + r.height / 2,
+                0, dy, 0, mode, mod, 0, mode ? dy : 0, 0); await ruhig(100); };
             out.mitte = [mitte()];
-            geste("MozMagnifyGestureStart", 0); geste("MozMagnifyGestureUpdate", 25); geste("MozMagnifyGestureUpdate", 25); geste("MozMagnifyGesture", 50);
-            await ruhig(500); out.mitte.push(mitte());
-            out.pinch = zoomOf();
+            for (let i = 0; i < 4; i++) await rad(-10, 0, Ci.nsIDOMWindowUtils.MODIFIER_CONTROL);
+            await ruhig(400); out.mitte.push(mitte()); out.pinch = zoomOf();
+            // ⌘ + Mausrad: hinein und wieder hinaus; ohne Taste wird nur gerollt
+            await setZoom(1); for (let i = 0; i < 3; i++) await rad(-3, 1, Ci.nsIDOMWindowUtils.MODIFIER_META); await ruhig(400); out.meta = zoomOf();
+            await rad(3, 1, Ci.nsIDOMWindowUtils.MODIFIER_META); await ruhig(400); out.metaBack = zoomOf();
+            await rad(3, 1, 0); await ruhig(300); out.plain = zoomOf();
           } finally { await setZoom(1); }
           return out;""")
         a, b, c = res.get("z100") or {}, res.get("z150") or {}, res.get("z200") or {}
@@ -24055,9 +24061,54 @@ def run_checks(m, version, profile, results):
                   and a.get("scroll", 0) <= a.get("client", 0) + 1 and c.get("scroll", 0) > c.get("client", 0) + 10
                   and a.get("head") == b.get("head") == c.get("head")
                   and res.get("next") == 2 and res.get("reset") == 1 and 1.4 <= (res.get("pinch") or 0) <= 1.6
+                  and (res.get("meta") or 0) >= 1.3 and 1 < (res.get("metaBack") or 0) < res["meta"] and res.get("plain") == res.get("metaBack")
                   and len(res.get("mitte") or []) == 2 and abs(res["mitte"][1] - res["mitte"][0]) <= 0.02)
         return ok, f"{res}"
-    check("Mailansicht: Zoom vergrößert Text und Grafiken im selben Verhältnis ohne Neuumbruch (waagrecht scrollbar, Kopf unverändert), Stufe gilt für die nächste Mail bis ⌘0, Pinch zoomt um seine Mitte", mail_zoom, results)
+    check("Mailansicht: Zoom vergrößert Text und Grafiken im selben Verhältnis ohne Neuumbruch (waagrecht scrollbar, Kopf unverändert), Stufe gilt für die nächste Mail bis ⌘0, Pinch zoomt um seine Mitte, ⌘ + Mausrad zoomt", mail_zoom, results)
+
+    def conversation_zoom():
+        # Pinch (Strg-Rad) und ⌘ + Mausrad über den Karten einer Konversation: beide Mails wachsen, die Karten mit
+        res = m.js(READING_JS + r"""
+          if (!root.containsChildNamed("ZoomKonv")) { root.createSubfolder("ZoomKonv", null); await bis(() => root.containsChildNamed("ZoomKonv"), "Ordner ZoomKonv", 4000); }
+          const zk = root.getChildNamed("ZoomKonv");
+          if (!zk.getTotalMessages(false)) {
+            const lf = zk.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            lf.addMessage(raw({ id: "halo-zk-1", subject: "Zoomkonv", date: new Date(Date.now() - 86400000 * 3), body: "Erste erfundene Zeile.\r\n".repeat(8) }));
+            lf.addMessage("References: <halo-zk-1@example.invalid>\r\n" + raw({ id: "halo-zk-2", subject: "Re: Zoomkonv", body: "Zweite erfundene Zeile.\r\n".repeat(8) }));
+            await bis(() => zk.getTotalMessages(false) >= 2, "Testmails gespeichert", 5000);
+          }
+          a3.displayFolder(zk.URI); await bis(() => a3.gFolder?.URI == zk.URI && a3.gDBView?.rowCount > 0, "Ordner ZoomKonv", 6000);
+          a3.gViewWrapper.showThreaded = true; await ruhig(300); a3.gDBView.doCommand(Ci.nsMsgViewCommandType.collapseAll); await ruhig(200);
+          const box = () => a3.document.querySelector("#mcConversation:not(.mc-stack)");
+          const cards = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])];
+          const panes = () => cards().map(c => c.querySelector("browser.mc-conv-browser")?.contentDocument?.getElementById("messagepane"));
+          const state = () => ({ z: panes().map(p => Math.round((p?.browsingContext?.fullZoom || 0) * 100) / 100),
+            h: cards().map(c => Math.round(c.getBoundingClientRect().height)) });
+          const rad = async (dy, mode, mod) => { const r = box().getBoundingClientRect(), mw = a3;
+            w.windowUtils.sendWheelEvent(mw.mozInnerScreenX - w.mozInnerScreenX + r.left + r.width / 2, mw.mozInnerScreenY - w.mozInnerScreenY + r.top + 150,
+              0, dy, 0, mode, mod, 0, mode ? dy : 0, 0); await ruhig(100); };
+          const out = {};
+          try {
+            a3.threadTree.selectedIndex = -1; await ruhig(100); a3.threadTree.selectedIndex = 0;
+            await bis(() => box() && !box().classList.contains("mc-conv-loading") && cards().length == 2 && cards().every(c => c.__mcFitted), "Konversation", 8000); await ruhig(500);
+            out.vor = state();
+            for (let i = 0; i < 4; i++) await rad(-10, 0, Ci.nsIDOMWindowUtils.MODIFIER_CONTROL);
+            await ruhig(800); out.pinch = state();
+            for (let i = 0; i < 2; i++) await rad(3, 1, Ci.nsIDOMWindowUtils.MODIFIER_META);
+            await ruhig(800); out.meta = state();
+          } finally {
+            for (let i = 0; i < 8 && box(); i++) { const z = state().z[0]; if (z == 1) break; await rad(Math.round(Math.log(z) * 100), 0, Ci.nsIDOMWindowUtils.MODIFIER_CONTROL); await ruhig(300); }
+            out.ende = state().z;
+            a3.gViewWrapper.showUnthreaded = true;
+          }
+          return out;""")
+        v, p, k = res.get("vor") or {}, res.get("pinch") or {}, res.get("meta") or {}
+        ok = (v.get("z") == [1, 1] and len(p.get("z", [])) == 2 and all(1.4 <= z <= 1.6 for z in p["z"])
+              and all(b > a * 1.15 for a, b in zip(v.get("h", []), p.get("h", [])))
+              and all(1 <= z < p["z"][0] for z in k.get("z", [0])) and all(b < a for a, b in zip(p.get("h", []), k.get("h", [])))
+              and res.get("ende") == [1, 1])
+        return ok, str(res)
+    check("Mailansicht: Pinch und ⌘ + Mausrad zoomen auch die Karten einer Konversation", conversation_zoom, results)
 
     def print_style():
         # gedruckte Mail wie Apple Mail: Kopf in Systemschrift, Beschriftungen halbfett grau, Betreff fett, feine Linie

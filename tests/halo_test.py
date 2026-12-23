@@ -25507,6 +25507,122 @@ def run_checks(m, version, profile, results):
                                                                 "heuteKanteT1", "heuteKanteT2", "schmal", "schmalT1", "schmalT2", "innen", "ausLeiste")))
     check("Fenster: Kanten zwischen Bereichen mit leisem Schatten des höheren Bereichs (Seitenleiste, Mailliste auf Mail, Today-Pane und Kontaktliste auf Kontakt bis ganz oben durch die Toolbar-Zeile, Linie Mailliste/Mail und Kontaktliste/Kontakt oben wie unten, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
 
+    def side_edge_float(modus):
+        # schwebender Teil der Prüfung „Seitenleiste: Kante zu Inhalt …“: liefert (Abweichungen, Messwerte der Mail)
+        def zeiger(x):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"},
+                  "actions": [{"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        # Bildstreifen (Reihen ab 2 px vor dem rechten Rand, Spalten über und unter der Fläche), erst wenn er ruht (die
+        # Leiste der Ordnerliste blendet beim Einschweben kurz ein)
+        STREIFEN = r"""
+          const streifen = async (rechts, mitte) => { const H = w.innerHeight;
+            const bild = async (x, y, b, h) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x, y, b, h), 1, "white");
+              const c = new w.OffscreenCanvas(b, h), cx = c.getContext("2d"); cx.drawImage(bm, 0, 0); return Array.from(cx.getImageData(0, 0, b, h).data); };
+            let alt, neu;
+            for (let i = 0; i < 40; i++) { neu = { H, reihen: await bild(rechts - 2, 0, 16, H), oben: await bild(mitte, 0, 1, 3), unten: await bild(mitte, H - 3, 1, 3) };
+              if (alt && String(alt.reihen) == String(neu.reihen)) { break; } alt = neu; await wait(100); }
+            return neu; };
+        """
+        oeffnen = {
+            "Mail": MAILLIST_JS + "await showFolder(); await asCards();",
+            "Kalender": "await toCalendar(); w.switchToView('week');",
+            "Aufgaben leer": """tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo.mode.name == "tasks", "Aufgaben", 6000);
+              await leftoverTodos(); await bis(() => d.getElementById("mcTasksEmpty")?.getBoundingClientRect().width, "Aufgaben leer", 6000);""",
+            "Aufgaben mit Karte": """const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+              const neu = new CalTodo(); neu.title = "Halo Kante"; neu.calendar = testCalendar(); await testCalendar().addItem(neu);
+              await bis(() => d.querySelector("#mcTaskCards .mc-tc-title"), "Aufgabenkarte", 6000);""",
+            "Chat": """if (typeof w.showChatTab == "function") w.showChatTab(); else await w.toChat();
+              await bis(() => d.documentElement.getAttribute("mc-tab") == "chat", "Chat", 6000);""",
+            "Einstellungen": """w.openPreferencesTab(); await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("pref-category-box"), "Einstellungen", 6000);""",
+        }
+        leiste = {
+            "Mail": 'tm.currentAbout3Pane.document.getElementById("folderPane")',
+            "Chat": 'd.getElementById("listPaneBox")',
+            "Einstellungen": 'tm.currentTabInfo.browser.contentDocument.getElementById("pref-category-box")',
+        }
+        werte = {}
+        m.js('Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false); return 1;')
+        try:
+            m.js(MAILLIST_JS + r"""await showFolder(); await groesse(1500, 900, 800);
+              if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              return 1;""")
+            for name, auf in oeffnen.items():
+                zeiger(900)
+                el = leiste.get(name, 'd.getElementById("calSidebar")')
+                m.js(auf + " await ruhig(800); return 1;")
+                # erst schwebend (liefert die Lage), dann dieselben Stellen ohne die schwebende Leiste
+                zeiger(400)
+                zeiger(1)
+                an = m.js(STREIFEN + f"""try {{ await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); }} catch {{}} await ruhig(500);
+                  const el = {el}, fe = el.ownerDocument == d ? {{ left: 0, top: 0 }} : el.ownerDocument.defaultView.browsingContext.embedderElement.getBoundingClientRect();
+                  const r = el.getBoundingClientRect(), rechts = Math.round(fe.left + r.right), mitte = Math.round(fe.left + r.left + r.width / 2);
+                  return {{ an: w.__mcSideFloatState?.() == "on" && el.classList.contains("mc-float-pane"), rechts, mitte, bild: await streifen(rechts, mitte) }};""")
+                zeiger(900)
+                aus = m.js(STREIFEN + f"""try {{ await bis(() => w.__mcSideFloatState?.() == "off", "weg", 3000); }} catch {{}} await ruhig(400);
+                  return {{ weg: w.__mcSideFloatState?.() == "off", bild: await streifen({an["rechts"]}, {an["mitte"]}) }};""")
+                werte[name] = (an, aus)
+        finally:
+            zeiger(900)
+            m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+              await leftoverTodos();
+              while (tm.tabInfo.length > 1) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
+              await toMail();
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+              await ruhig(400); return 1;""")
+            m.js('Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"); return 1;')
+
+        def px(data, breite, x, y):
+            i = (y * breite + x) * 4
+            return data[i:i + 3]
+        bad = [f"{n} {modus}: {'schwebt nicht' if not an['an'] else 'schwebt noch'}" for n, (an, aus) in werte.items()
+               if not an["an"] or not aus["weg"]]
+        if bad:
+            return bad, "-"
+        mail_an, mail_aus = werte["Mail"]
+        H = mail_an["bild"]["H"]
+        grund = px(mail_aus["bild"]["reihen"], 16, 14, H // 2)
+        # ruhigste Zeile ohne Schwebeleiste in ±6 px um die Höhe (Text oder Linien darunter machen das Verhältnis grob);
+        # am Fuß fest, dort läuft der Schatten aus und ist von der Höhe abhängig
+        def zeile(name, y):
+            an, aus = werte[name]
+            if y < H - 24:
+                y = min(range(y - 6, y + 7), key=lambda q: (max(max(c) - min(c) for c in zip(*[px(aus["bild"]["reihen"], 16, i, q) for i in range(2, 16)])), abs(q - y)))
+            return y
+        def wert(an, aus):
+            return [round(min(255, a * g / max(o, 1)), 1) for a, o, g in zip(an, aus, grund)]
+        def messen(name, y):
+            an, aus = werte[name]
+            rand = [px(an["bild"]["reihen"], 16, 1, y)]  # letzter Punkt der Fläche (helle Innenkante), wie er ist
+            return rand + [wert(px(an["bild"]["reihen"], 16, i, y), px(aus["bild"]["reihen"], 16, i, y)) for i in range(2, 16)]
+        def kante(name, seite):
+            an, aus = werte[name]
+            return [wert(px(an["bild"][seite], 1, 0, i), px(aus["bild"][seite], 1, 0, i)) for i in range(3)]
+        hoehen = {"Toolbar-Zeile": 30, "Mitte": H // 2, "unten": H * 3 // 4, "Fuß": H - 12}
+        for name in werte:
+            if name == "Mail":
+                continue
+            for wo, y0 in hoehen.items():
+                y = zeile(name, y0)
+                # (die Mail an derselben Höhe: dort gleicher Schatten, ihr eigener Inhalt kürzt sich im Verhältnis heraus)
+                ref, ist = messen("Mail", zeile("Mail", y)), messen(name, y)
+                for i, (a, b) in enumerate(zip(ist, ref)):
+                    if max(abs(p - q) for p, q in zip(a, b)) > 2:
+                        bad.append(f"{name} {modus} schwebend {wo} Bildpunkt x={werte[name][0]['rechts'] - 1 + i} y={y}: {a} statt wie Mail {b}")
+                        break
+            for seite, y0 in (("oben", 0), ("unten", H - 3)):
+                for i, (a, b) in enumerate(zip(kante(name, seite), kante("Mail", seite))):
+                    if max(abs(p - q) for p, q in zip(a, b)) > 2:
+                        bad.append(f"{name} {modus} schwebend {seite} Bildpunkt x={werte[name][0]['mitte']} y={y0 + i}: {a} statt wie Mail {b}")
+                        break
+        ref = messen("Mail", zeile("Mail", H // 2))
+        # die Mail selbst muss einen Schatten zeigen, sonst vergliche die Prüfung zweimal nichts
+        if not grund[0] - ref[1][0] >= 3:
+            bad.append(f"Mail {modus} schwebend: kein Schatten {ref[:4]} auf Grund {grund}")
+        return bad, f"Mail Mitte {ref}, oben {kante('Mail', 'oben')}, unten {kante('Mail', 'unten')}"
+
     def side_edge_common():
         # Gemeinsame Kantenprüfung (Board qy5Ts, Notiz designer 15.12.2026): die Kante zwischen Seitenleiste und Inhalt sieht in
         # Kalender, Aufgaben, Chat und Einstellungen aus wie in Mail (Ordnerliste auf Mailliste, im selben Lauf gemessen, keine
@@ -25517,8 +25633,11 @@ def run_checks(m, version, profile, results):
         # frühere Prüfungen Aufgaben hinterlassen hatten): ohne Aufgabe wie die anderen; mit Aufgabe liegt die Kartenliste auf
         # ihrer getönten Fläche, die bis an die Kante reicht: gleiche Kante, gleicher Schatten, je Kanal umgerechnet auf den
         # Grund der Aufgaben (aus den CSS-Variablen, nicht aus dem Bild), am letzten Punkt genau dieser Grund, alles ±2.
-        # Nur eingeblendet; der schwebende Zustand ist hier nicht mit gemessen (Zeit der Nachtschicht), er hängt an
-        # „Fenster: Kanten zwischen Bereichen …“ und „Seitenleiste schwebend …“.
+        # Schwebend (Soll designer 15.12.2026): Seitenleiste ausgeblendet, je Bereich mit der Maus am linken Rand
+        # eingeblendet; Schatten rundum wie bei der schwebenden Ordnerliste der Mail, ±2 je Kanal: rechts der Kante (helle
+        # Innenkante 1 px und 14 px Schatten auf vier Höhen: Toolbar-Zeile, Mitte, unten, Fuß) und die 3 px über und unter
+        # der Fläche. Unter dem Schatten liegt je Bereich anderer Inhalt: außen zählt deshalb das Verhältnis schwebend zu
+        # nicht schwebend derselben Stelle, umgerechnet auf den Grund der Mail.
         # (mit Schalter „Sidebar glow“ aus wie in area_edges: gemessen werden die neutralen Kanten)
         m.js('Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false); return 1;')
         try:
@@ -25592,9 +25711,11 @@ def run_checks(m, version, profile, results):
                 # helle Kante 1 px: der Punkt der Linie ist heller als der Punkt danach, wie in der Mail
                 if sum(ref[0]) > sum(ref[1]) and not sum(z[0]) > sum(z[1]):
                     bad.append(f"{sp} {modus} Punkt -1 px: helle Kante fehlt {z[:3]} (Mail {ref[:3]})")
-        return not bad, f"{bad[:6]}; Mail {mail_ref}; Aufgaben {res['zeilen'].get('Aufgaben mit Karte')}"
+        schweb = side_edge_float(modus)
+        bad += schweb[0]
+        return not bad, f"{bad[:6]}; Mail {mail_ref}; Aufgaben {res['zeilen'].get('Aufgaben mit Karte')}; schwebend {schweb[1]}"
     check("Seitenleiste: Kante zu Inhalt in Kalender, Aufgaben, Chat und Einstellungen wie in Mail (Verlauf von der Linie bis 12 px "
-          "je Kanal ±2, keine zusätzliche Haarlinie, dunkel die helle Kante 1 px; eingeblendet)", side_edge_common, results)
+          "je Kanal ±2, keine zusätzliche Haarlinie, dunkel die helle Kante 1 px; eingeblendet; schwebend Schatten rundum wie die Ordnerliste)", side_edge_common, results)
 
     def side_wait_observer():
         # Größenbeobachter der Seitenleiste (Board, nachgereicht aus Plan Prüfzeit 5b): hat die Seitenleiste der Einstellungen

@@ -5766,6 +5766,43 @@ var confirmDeleteList = async (win, kind, text) => {
     tr(kind == "delete" ? "Delete" : "Unsubscribe"), null, kind == "both" ? tr("Delete") : null, null, false);
   return result.getProperty("buttonNumClicked");
 };
+// Zustand einer Aufgabe über den Standard-Status (RFC 5545): 0 offen, 1 in
+// Arbeit, 2 erledigt. Prozentwerte anderer Programme zählen beim Lesen mit
+// (auch NEEDS-ACTION mit 30 % ist „in Arbeit“)
+function taskStage(task) {
+  if (task.isCompleted || task.status == "COMPLETED" || task.percentComplete >= 100) {
+    return 2;
+  }
+  return task.status == "IN-PROCESS" || task.percentComplete > 0 ? 1 : 0;
+}
+
+// Zustand setzen (auf einer Kopie): geschrieben werden nur erlaubte Werte.
+// „In Arbeit“ behält einen Prozentwert unter 100, sonst 50 % – Thunderbirds
+// Filter erkennt „in Arbeit“ nur an einem Wert über 0
+function setTaskStage(item, k) {
+  if (k == 2) {
+    item.isCompleted = true;
+    return;
+  }
+  const pct = item.isCompleted ? 0 : item.percentComplete || 0;
+  item.isCompleted = false; // (entfernt STATUS, PERCENT-COMPLETE und COMPLETED)
+  item.status = k == 1 ? "IN-PROCESS" : "NEEDS-ACTION";
+  if (k == 1) {
+    item.percentComplete = pct > 0 && pct < 100 ? pct : 50;
+  }
+}
+
+// Absagen behält einen Prozentwert unter 100 (auch zuvor erledigt: erst
+// „nicht erledigt“, sonst bliebe die Aufgabe über Datum und 100 % erledigt)
+function setTaskCancelled(item) {
+  const pct = item.percentComplete;
+  item.isCompleted = false;
+  item.status = "CANCELLED";
+  if (pct > 0 && pct < 100) {
+    item.percentComplete = pct;
+  }
+}
+
 async function reopenTasks(win, tasks) {
   const done = tasks.filter(t => t?.isCompleted);
   if (!done.length) {
@@ -6070,8 +6107,9 @@ function hookTaskInfo(win, restorers, solo = null) {
   };
   const isAllDay = item => !!(item.entryDate?.isValid && item.entryDate.isDate) || !!(item.dueDate?.isValid && item.dueDate.isDate);
   const STATUS = { NONE: "Not Started", "IN-PROCESS": "In Progress", COMPLETED: "Completed", CANCELLED: "Cancelled" };
+  // („NONE“ ist nur der Schlüssel des Menüpunkts, geschrieben wird er nie)
   const statusOf = item => (item.isCompleted ? "COMPLETED" : item.status == "CANCELLED" ? "CANCELLED" :
-    item.status == "IN-PROCESS" || (item.percentComplete > 0 && item.percentComplete < 100) ? "IN-PROCESS" : "NONE");
+    ["NONE", "IN-PROCESS", "COMPLETED"][taskStage(item)]);
   // Kopfkarte wie eine vergrößerte Karte (K2, Entscheidung des Maintainers
   // vom 6.11.2026): links der Streifen in Listenfarbe, rechts der
   // Fortschrittsstrich (farbig von unten, offener Teil fein rot gestrichelt)
@@ -6115,11 +6153,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     }
     showPct(p);
     save(it => {
-      if (p == 100) {
-        it.isCompleted = true;
-      } else {
-        it.isCompleted = false;
-        it.status = p ? "IN-PROCESS" : "NONE";
+      setTaskStage(it, p == 100 ? 2 : p ? 1 : 0);
+      if (p > 0 && p < 100) {
         it.percentComplete = p;
       }
     }).catch(() => {});
@@ -6200,15 +6235,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     openMenu(bar, [
       ...[0, 25, 50, 75, 100].map(v => ({ label: `${v} %`, type: "radio", checked: pct == v && item.status != "CANCELLED", run: () => setPct(v) })),
       null,
-      // (wie im Statusmenü: erst „nicht erledigt“ – sonst bliebe eine erledigte Aufgabe über Datum und 100 % erledigt)
-      { label: tr("Cancelled"), type: "radio", checked: item.status == "CANCELLED", run: () => save(it => {
-        const pct = it.percentComplete;
-        it.isCompleted = false;
-        it.status = "CANCELLED";
-        if (pct > 0 && pct < 100) {
-          it.percentComplete = pct;
-        }
-      }).catch(() => {}) },
+      { label: tr("Cancelled"), type: "radio", checked: item.status == "CANCELLED", run: () => save(setTaskCancelled).catch(() => {}) },
     ]);
   };
   const onNum = () => {
@@ -6604,21 +6631,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     on("status", r => {
       const cur = statusOf(item);
       openMenu(r, Object.entries(STATUS).map(([v, label]) => ({ label: tr(label), type: "radio", checked: cur == v,
-        run: () => v != cur && save(it => {
-          if (v == "COMPLETED") {
-            it.isCompleted = true;
-            return;
-          }
-          // (isCompleted = false löscht auch den Fortschritt – „In Progress“ behält ihn, sonst 50 %)
-          const pct = it.percentComplete;
-          it.isCompleted = false;
-          it.status = v;
-          if (v == "IN-PROCESS") {
-            it.percentComplete = pct > 0 && pct < 100 ? pct : 50;
-          } else if (v == "CANCELLED" && pct > 0 && pct < 100) {
-            it.percentComplete = pct;
-          }
-        }, null, { occurrence: true }) })));
+        run: () => v != cur && save(it => (v == "CANCELLED" ? setTaskCancelled(it) :
+          setTaskStage(it, ["NONE", "IN-PROCESS", "COMPLETED"].indexOf(v))), null, { occurrence: true }) })));
     });
     // Anhänge: Klick öffnet (Webseite im Browser, Datei mit ihrem Programm),
     // Rechtsklick bietet „Remove“; „Add Link…“ hängt eine Webseite an wie der Dialog
@@ -7395,11 +7409,7 @@ async function openTaskWindow(main, item) {
       const task = solo.tree.currentTask;
       const done = !task.isCompleted;
       const copy = task.clone();
-      copy.isCompleted = done;
-      if (!done) {
-        copy.status = "NONE";
-        copy.percentComplete = 0;
-      }
+      setTaskStage(copy, done ? 2 : 0);
       nw.doTransaction("modify", copy, copy.calendar, task, null).catch(e => log("task complete error", e));
     });
     complete.addEventListener("click", event => event.button == 0 && complete.doCommand?.());
@@ -7677,7 +7687,6 @@ function hookTaskCards(win, restorers) {
   // In Progress 50 %, Completed erledigt (Entscheidung des Maintainers vom
   // 9.11.2026), über Thunderbirds Transaktion (mit Rückgängig). Beim Ziehen
   // folgt eine Kopie der Karte der Maus, die Zielspalte ist umrandet
-  const BOARD_PCT = [0, 50, 100];
   const setStage = async (task, k) => {
     if (!task || stageOf(task) == k) {
       return;
@@ -7690,14 +7699,7 @@ function hookTaskCards(win, restorers) {
       return;
     }
     const item = task.clone();
-    const p = BOARD_PCT[k];
-    if (p == 100) {
-      item.isCompleted = true;
-    } else {
-      item.isCompleted = false;
-      item.status = p ? "IN-PROCESS" : "NONE";
-      item.percentComplete = p;
-    }
+    setTaskStage(item, k);
     try {
       await win.doTransaction("modify", item, item.calendar, task, null);
     } catch (e) {

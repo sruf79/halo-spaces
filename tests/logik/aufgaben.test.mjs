@@ -1,0 +1,66 @@
+// Aufgaben: Zustand über den Standard-Status (nie STATUS:NONE), Prozentwerte bleiben erhalten
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { lade } from "./lader.mjs";
+
+// Nachbau von Thunderbirds CalTodo, soweit es um Status und Prozent geht (CalTodo.sys.mjs:
+// erledigt über Datum, 100 % oder COMPLETED; false entfernt STATUS, PERCENT-COMPLETE und COMPLETED)
+function aufgabe({ status = null, percentComplete = 0, completedDate = null } = {}) {
+  return {
+    status, percentComplete, completedDate,
+    get isCompleted() {
+      return this.completedDate != null || this.percentComplete == 100 || this.status == "COMPLETED";
+    },
+    set isCompleted(v) {
+      if (v) {
+        this.completedDate ??= "jetzt";
+        this.status = "COMPLETED";
+        this.percentComplete = 100;
+      } else {
+        this.completedDate = null;
+        this.status = null;
+        this.percentComplete = 0;
+      }
+    },
+  };
+}
+const stand = a => [a.status, a.percentComplete, a.completedDate];
+
+test("Aufgaben: Zustand aus Status, Prozentwerte anderer Programme zählen mit", () => {
+  const { taskStage } = lade();
+  assert.equal(taskStage(aufgabe()), 0);
+  assert.equal(taskStage(aufgabe({ status: "NEEDS-ACTION" })), 0);
+  assert.equal(taskStage(aufgabe({ status: "NONE" })), 0); // früher geschrieben, wird weiter gelesen
+  assert.equal(taskStage(aufgabe({ status: "NEEDS-ACTION", percentComplete: 30 })), 1);
+  assert.equal(taskStage(aufgabe({ status: "IN-PROCESS" })), 1);
+  assert.equal(taskStage(aufgabe({ percentComplete: 50 })), 1);
+  assert.equal(taskStage(aufgabe({ percentComplete: 100 })), 2);
+  assert.equal(taskStage(aufgabe({ status: "COMPLETED" })), 2);
+  assert.equal(taskStage(aufgabe({ completedDate: "gestern" })), 2);
+});
+
+test("Aufgaben: Zustand setzen schreibt nur erlaubte Status, Prozent unter 100 bleibt bei In Arbeit", () => {
+  const { setTaskStage } = lade();
+  const a = aufgabe({ status: "NEEDS-ACTION", percentComplete: 30 });
+  setTaskStage(a, 1);
+  assert.deepEqual(stand(a), ["IN-PROCESS", 30, null]);
+  setTaskStage(a, 2);
+  assert.deepEqual(stand(a), ["COMPLETED", 100, "jetzt"]);
+  setTaskStage(a, 0); // erledigt → offen
+  assert.deepEqual(stand(a), ["NEEDS-ACTION", 0, null]);
+  setTaskStage(a, 1); // ohne Vorwert 50 %
+  assert.deepEqual(stand(a), ["IN-PROCESS", 50, null]);
+  const b = aufgabe({ status: "COMPLETED", percentComplete: 100, completedDate: "gestern" });
+  setTaskStage(b, 1); // erledigt → in Arbeit: kein 100 % mehr
+  assert.deepEqual(stand(b), ["IN-PROCESS", 50, null]);
+});
+
+test("Aufgaben: Absagen behält den Prozentwert unter 100", () => {
+  const { setTaskCancelled } = lade();
+  const a = aufgabe({ status: "IN-PROCESS", percentComplete: 30 });
+  setTaskCancelled(a);
+  assert.deepEqual(stand(a), ["CANCELLED", 30, null]);
+  const b = aufgabe({ status: "COMPLETED", percentComplete: 100, completedDate: "gestern" });
+  setTaskCancelled(b);
+  assert.deepEqual(stand(b), ["CANCELLED", 0, null]);
+});

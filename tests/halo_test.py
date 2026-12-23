@@ -16189,6 +16189,9 @@ def calendar_checks(m, results):
               await saw(x => !x.isCompleted && x.percentComplete == 25); out.back = [saved.isCompleted, saved.percentComplete]; await pick();
               bar.focus(); bar.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
               await saw(x => x.percentComplete == 30); out.arrow = saved.percentComplete; await pick(); }
+            // Status „Not Started“: geschrieben wird NEEDS-ACTION, nie STATUS:NONE
+            out.open = await menuPick("status", "Not Started") && await saw(x => x.status == "NEEDS-ACTION");
+            out.openStatus = saved.status;
             out.rep = await menuPick("repeat", "Every week"); out.repSaved = !!(await fresh()).recurrenceInfo;
             await menuPick("repeat", "Never"); out.repOff = !(await fresh()).recurrenceInfo;
             // Ort: Feld an Stelle des Werts, Enter speichert
@@ -16261,7 +16264,7 @@ def calendar_checks(m, results):
           return out;""")
         sc = res.get("scroll") or {}
         ok = (res.get("titleAlign") == ["start", "start"] and res.get("editable") and res.get("prio") and res.get("prioSaved") == 9 and res.get("prog") and res.get("done") is True
-              and res.get("back") == [False, 25] and res.get("arrow") == 30 and res.get("rep") and res.get("repSaved") and res.get("repOff")
+              and res.get("back") == [False, 25] and res.get("arrow") == 30 and res.get("open") is True and res.get("rep") and res.get("repSaved") and res.get("repOff")
               and res.get("locInput") and res.get("loc") == "Graz" and res.get("dueGone")
               and res.get("dueEdit") == {"date": True, "time": True, "input": False, "panel": True} and res.get("panelClosed")
               and res.get("timeAfterSmall") and res.get("timeAfterNotch") and res.get("timeAfterSmall") != res.get("timeAfterNotch")
@@ -31066,6 +31069,8 @@ Neu
             const moved = async () => [await after(saved[0]), await after(saved[1]), await after(saved[2])];
             for (const end = Date.now() + 5000; Date.now() < end && JSON.stringify(await moved()) != '["done","0","50"]';) await takt(25);
             out.moved = await moved();
+            // nach „Not Started“ gezogen: gespeichert wird ein erlaubter Status, nie STATUS:NONE
+            out.status = (await c.getItem(saved[1].id))?.status;
             // (die Karten zieht erst der nächste Bildwechsel nach Thunderbirds Meldung an die Liste nach – auf den
             // Stand der Spalten warten statt auf Ruhe)
             const colsNow = () => [...list.querySelectorAll(".mc-tb-col")].map(col => [...col.querySelectorAll(".mc-tc[data-index] .mc-tc-title")].map(x => x.textContent).filter(t => /Halo Kanban/.test(t)));
@@ -31096,7 +31101,7 @@ Neu
               and res.get("details") == 0 and res.get("attr")
               and res.get("selected") == {"task": "Halo Kanban halb", "card": True} and res.get("dbl") == "Halo Kanban halb"
               and res.get("drag") == {"drop": True, "ghost": True, "faded": True, "clean": True}
-              and res.get("moved") == ["done", "0", "50"]
+              and res.get("moved") == ["done", "0", "50"] and res.get("status") == "NEEDS-ACTION"
               and res.get("movedCols") == [["Halo Kanban halb"], ["Halo Kanban fertig"], ["Halo Kanban offen"]]
               and bk.get("cols") == 0 and bk.get("cards", 0) >= 2 and not bk.get("board"))
         return ok, f"{res}"
@@ -31379,6 +31384,8 @@ Neu
             out.done = await until(() => nd.getElementById("task-actions-markcompleted").hasAttribute("data-done") && nd.getElementById("mcTaskProgNum").textContent.startsWith("100"), 4000);
             nd.getElementById("task-actions-markcompleted").click();
             out.undone = await until(() => !nd.getElementById("task-actions-markcompleted").hasAttribute("data-done"), 4000);
+            // wieder offen: gespeichert ist ein erlaubter Status, nie STATUS:NONE
+            out.undoneStatus = (await items("Halo Fenster neu"))[0]?.status;
             // „…“: Menü ohne „Open in New Window“, Delete Task schließt das Fenster
             Services.prefs.setBoolPref("calendar.item.promptDelete", false);
             nd.getElementById("mcTaskMore").click();
@@ -31400,7 +31407,7 @@ Neu
               # Knöpfe oben über der Kopfkarte, nicht darin (vorher griff die Lage der Toolbar-Zeile des Hauptfensters)
               and bool(res.get("card")) and cb["t"] + cb["h"] <= res["card"]["t"] and mb["t"] + mb["h"] <= res["card"]["t"] and cb["t"] >= 0 and mb["l"] + mb["w"] >= res["inner"][0] - 30
               and (not res.get("mac") or res.get("titlebar", 99) <= 2) and res.get("icon", [None, False])[1]
-              and pr and pr["h"] >= 20 and not res.get("dialogs") and res.get("count") == 1 and res.get("renamed") and res.get("done") and res.get("undone")
+              and pr and pr["h"] >= 20 and not res.get("dialogs") and res.get("count") == 1 and res.get("renamed") and res.get("done") and res.get("undone") and res.get("undoneStatus") == "NEEDS-ACTION"
               and res.get("menu") == ["Duplicate", "Move to List", "-", "Delete Task"] and res.get("closed") and not res.get("left"))
         return ok, f"{res}"
     check("Aufgaben: Aufgabe in eigenem Fenster (Doppelklick, Enter, ⌘O, Edit Task) mit derselben Ansicht wie die Detailspalte, oben Complete und „…“ (macOS in der Zeile der Fensterknöpfe, ohne Titelleiste), Bearbeiten, zweites Öffnen holt es nach vorn, Löschen schließt es", task_window, results)

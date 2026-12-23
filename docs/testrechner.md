@@ -125,7 +125,7 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
   Prüfung `zsh tests/nachtlauf_warten_test.zsh`; nach 03:30 von Hand gestartet: CI höchstens 90 Minuten).
   Grenze 03:30 statt 04:00: bis 06:30 bleiben drei Stunden für Arbeit, Push, CI-Runde (35–50 Minuten) und
   Release, und die Vollrunde kann noch vor 04:30 starten; läuft eine CI zwei Stunden nach dem Push-Stopp
-  (00:00) noch, hängt sie meist. Er lässt aus, nur, wenn neon
+  (seit 14.12.2026 23:00) noch, hängt sie meist. Er lässt aus, nur, wenn neon
   wirklich belegt ist: eine andere Claude-Sitzung ist mitten in einer Runde
   (fertige Sitzungen, die auf eine Antwort warten, zählen nicht; Entscheidung
   des Maintainers vom 4.11.2026; sofort, ohne Warten), ein VM-Lauf (sofort), oder CI, Tests bzw. Release
@@ -475,6 +475,8 @@ Seit 16.12.2026 wählt der Director allein nach der Auswahlregel in `AGENTS.md` 
 
 ## Volldampf (ab 17.11.2026)
 
+Quelle der heutigen Regeln und Werte: `docs/volldampf-regelwerk.md` und `docs/alltagsmodus.md` „Volldampf 22.12. bis 4.1.“; dieser Abschnitt ist der Verlauf der Beschlüsse und gilt bei Abweichung nicht.
+
 Überblick auf einer Seite (Zustände des Kontingents, Reihenfolge der Bremsen, Aufgaben nach Aufwand): `docs/regelwerk-kontingent.md`.
 
 Entscheidung des Maintainers vom 13.11.2026 (Wortlaute in `ENTSCHEIDUNGEN.md`): nach dem Wochenreset „mit volldampf die Token-intensivsten dinge anzugehen“, „Ist wie ein override schalter“, und „wenn das wochenlimit erreicht wurde wird Volldampf automatisch deaktiviert. Nur bei erreichen des wichenlimits und nicht bei erreichen des 5 Stunden Limits“.
@@ -725,10 +727,10 @@ Erstlauf: einmalige Liste `~/halo-berichte/<Datum>-zweige.md` statt Briefzeilen.
 Dazu: `nacht_sichern` schreibt die Übergabe-Zeile „Sicherungszweig noch nicht in main“; der Nachtlauf holt Tageszweige samt CI
 auf deren Spitze nach (`tests/nachtlauf-auftrag.md` Schritt 0 b).
 
-## Stillstands-Wächter (`tests/stillstand-waechter.sh`, gebaut 14.12.2026, noch nicht eingeschaltet)
+## Stillstands-Wächter (`tests/stillstand-waechter.sh`, gebaut 14.12.2026, geladen laut `launchctl list` am 23.12.2026)
 
 Maintainer 13.12.2026 über director („ja“). Zweck: Bauten, die stehen, fallen auf, ohne dass jemand nachfragen muss. Läuft alle
-15 Minuten ohne Claude (Vorlage `tests/at.halo-spaces.stillstand-waechter.plist`, nicht geladen), nur lesend. Bauten: lebende
+15 Minuten ohne Claude (Vorlage `tests/at.halo-spaces.stillstand-waechter.plist`, am 23.12.2026 geladen), nur lesend. Bauten: lebende
 Einträge aus `~/halo-nacht/in-arbeit.tsv` (jünger als 24 h) und von Hand geführte Zeilen in `~/halo-nacht/bauten.txt` (Tab: Zweig,
 Start-Epoche, Notiz). Fortschritt: Start, neuer Commit auf `origin/<Zweig>` oder lokal, Änderung von
 `~/halo-nacht/bau/<Zweig mit - statt />.log`, laufender CI-Lauf (`gh run list`). Schwellen: 45 Minuten ohne Fortschritt → INFO an
@@ -736,5 +738,5 @@ neon („Bau … steht seit … Minuten“), 90 Minuten → zusätzlich an direc
 gibt. Zustand: `~/halo-nacht/stillstand-waechter.zustand` (Schlüssel, letzter Fortschritt, Stufe 1, Stufe 2), Lauf-Marke
 `stillstand-waechter.lauf` (Epoche; der Morgenbrief meldet einen Lauf, der über 45 Minuten alt ist). Schweigt 23:30–01:15 Wiener
 Zeit. Die Agentenliste von Claude ist ohne Claude nicht lesbar und wird nicht ausgewertet. Meldeweg: `an_neon()`
-(`HALO_PUSH_TROCKEN=1` sendet nichts). Prüfen: `zsh tests/stillstand-waechter_test.zsh`. **Noch nicht eingeschaltet:** Kopie nach
-`~/.config/halo-spaces` und LaunchAgent sind Klasse C, Satz an director.
+(`HALO_PUSH_TROCKEN=1` sendet nichts). Prüfen: `zsh tests/stillstand-waechter_test.zsh`. Das Einschalten (Kopie nach
+`~/.config/halo-spaces`, LaunchAgent) ist Klasse C; der Satz des Maintainers dazu steht nicht in `ENTSCHEIDUNGEN.md` (Frage an den director).

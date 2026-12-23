@@ -307,11 +307,6 @@
   font-weight: var(--mt-sidebar-selected-weight);
 }
 
-/* fokussiert wie die Ordnerliste der Mail: getönt statt Rahmen */
-#mcTaskLists .mc-tl-list:focus-within .mc-tl-row.selected {
-  background: color-mix(in srgb, var(--mt-selection) 22%, transparent);
-}
-
 #mcTaskLists .mc-tl-name {
   flex: 1;
   min-width: 0;
@@ -419,11 +414,6 @@
 
 #calendar-list > li.selected {
   background: var(--mt-selected-unfocused) !important;
-}
-
-/* fokussiert wie die Ordnerliste der Mail: Auswahl in der Auswahlfarbe getönt */
-#calendar-list:focus-within > li.selected {
-  background: color-mix(in srgb, var(--mt-selection) 22%, transparent) !important;
 }
 
 #calendar-list > li.selected .calendar-name {
@@ -3366,11 +3356,6 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   font-weight: var(--mt-sidebar-selected-weight) !important;
 }
 
-/* fokussiert wie die Ordnerliste der Mail: Auswahl in der Auswahlfarbe getönt */
-#books:focus-within :is(.bookRow, .listRow).selected > :is(.bookRow-container, .listRow-container) {
-  background: color-mix(in srgb, var(--mt-selection) 22%, transparent) !important;
-  color: var(--mt-text) !important;
-}
 
 /* Listensymbol in der Akzentfarbe wie die Buchsymbole (Personen-Umriss) */
 #books .listRow-icon {
@@ -4141,15 +4126,10 @@ search-bar {
   font-weight: var(--mt-sidebar-selected-weight) !important;
 }
 
-/* Auswahl wie in der Ordnerliste der Mail (G14): grau, Schrift in Textfarbe;
-   mit Fokus in der Liste in der Auswahlfarbe getönt */
+/* Auswahl wie in der Ordnerliste der Mail (G14): grau, Schrift in Textfarbe,
+   mit und ohne Fokus */
 #contactlistbox > richlistitem[selected] {
   background: var(--mt-selected-unfocused) !important;
-  color: var(--mt-text) !important;
-}
-
-#contactlistbox:focus > richlistitem[selected] {
-  background: color-mix(in srgb, var(--mt-selection) 22%, transparent) !important;
   color: var(--mt-text) !important;
 }
 
@@ -4551,11 +4531,6 @@ splitter.splitter:has(+ .conv-bottom) {
   font-weight: var(--mt-sidebar-selected-weight) !important;
 }
 
-/* fokussiert wie die Ordnerliste der Mail: Auswahl in der Auswahlfarbe getönt */
-#categories:focus-within > richlistitem.category[selected]:not(.mc-has-current) {
-  background: color-mix(in srgb, var(--mt-selection) 22%, transparent) !important;
-}
-
 /* Kategorienamen 13 px und ohne Thunderbirds Einrückung (common-shared.css) –
    Text bündig mit „Kontoeinstellungen“ und „Add-ons“ darunter, der Abstand
    zum Symbol kommt nur aus der Lücke der Zeile */
@@ -4814,12 +4789,8 @@ splitter.splitter:has(+ .conv-bottom) {
   font-weight: var(--mt-sidebar-selected-weight);
 }
 
-#categories:focus-within .mc-subcat[current] {
-  background: color-mix(in srgb, var(--mt-selection) 22%, transparent);
-}
-
-/* Tastaturfokus auf einem anderen Unterpunkt: Rahmen; der gewählte zeigt den
-   Fokus über die Tönung wie die Ordnerliste der Mail */
+/* Tastaturfokus auf einem anderen Unterpunkt: Rahmen; der gewählte bleibt
+   grau wie die Ordnerliste der Mail */
 .mc-subcat:not([current]):focus-visible {
   outline: 2px solid AccentColor;
   outline-offset: -2px;

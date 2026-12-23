@@ -17618,8 +17618,8 @@ def server_checks(m, results):
         def sidebar_start_focus():
             # Seitenleisten wie die Ordnerliste der Mail (Board, Teil von IaEAU, Designer 15.12.2026): erster Eintrag mit der Mitte
             # 23 px unter der Kante wie „Favourites“ (Kalender: Titel „Calendars“, Aufgaben: erste Ansicht, Einstellungen: erste
-            # Kategorie); Auswahl ohne Fokus --mt-selected-unfocused, mit Fokus in der Liste in der Auswahlfarbe getönt (22 %),
-            # Text in Textfarbe, kein Rahmen (vorher in den Aufgaben ein Rahmen in der Akzentfarbe); Mail im selben Lauf als Gegenprobe
+            # Kategorie); Auswahl mit und ohne Fokus in der Liste grau --mt-selected-unfocused (Maintainer 22.12.2026, vorher
+            # mit Fokus 22 % der Auswahlfarbe), Text in Textfarbe, kein Rahmen; Mail im selben Lauf als Gegenprobe
             res = m.js(r"""
               const out = {};
               const mid = (e, T) => { if (!e) return null; const r = e.getBoundingClientRect(); return r.height ? Math.round((r.top + r.height / 2 - T) * 10) / 10 : null; };
@@ -17630,8 +17630,10 @@ def server_checks(m, results):
               // Hauptfenster vorn, sonst greift :focus-within unter Linux (xvfb) nicht, obwohl activeElement die Liste ist
               const fokus = async (el, br) => { for (let i = 0; i < 4 && !el.matches(":focus-within"); i++) { w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
                 br?.focus(); el.focus(); await until(() => el.matches(":focus-within"), 2000); } await ruhig(300); return el.matches(":focus-within"); };
+              // (sel auch als Funktion: die Unterpunkte der Einstellungen werden neu aufgebaut, ein gemerktes Element wäre dann weg)
               const both = async (doc, list, sel, br) => { doc.activeElement?.blur?.(); d.activeElement?.blur?.(); await ruhig(300);
-                const o = { off: look(sel), offFocus: list.matches(":focus-within") }; o.on = (await fokus(list, br)) && look(sel); list.blur(); await ruhig(200); return o; };
+                const jetzt = () => look(typeof sel == "function" ? sel() : sel);
+                const o = { off: jetzt(), offFocus: list.matches(":focus-within") }; o.on = (await fokus(list, br)) && jetzt(); list.blur(); await ruhig(200); return o; };
               const go = async id => { d.getElementById(id).click(); await until(() => d.getElementById(id).classList.contains("current"), 8000); await ruhig(800); };
               const a3 = await toMail(), ad = a3.document, fpT = ad.getElementById("folderPane").getBoundingClientRect().top;
               const tree = ad.getElementById("folderTree");
@@ -17645,7 +17647,7 @@ def server_checks(m, results):
               for (let e = head; e && e != ad.documentElement; e = e.parentElement) if (e.scrollTop) e.scrollTop = 0;
               await bis(() => { for (let e = head; e && e != ad.documentElement; e = e.parentElement) if (e.scrollTop) return false; return true; }, "Ordnerliste oben", 3000);
               await ruhig(300);
-              out.mail = { mitte: mid(head, fpT), text: txtMid(head?.querySelector(".mode-name"), fpT), want: want(ad, "color-mix(in srgb, var(--mt-selection) 22%, transparent)"),
+              out.mail = { mitte: mid(head, fpT), text: txtMid(head?.querySelector(".mode-name"), fpT),
                            wantOff: want(ad, "var(--mt-selected-unfocused)"), wantText: want(ad, "var(--mt-text)"), row: fsel?.querySelector(".name")?.textContent,
                            ...(fsel ? await both(ad, tree, fsel) : {}) };
               await go("calendarButton");
@@ -17657,6 +17659,10 @@ def server_checks(m, results):
               T = d.getElementById("calSidebar").getBoundingClientRect().top;
               const tl = await until(() => d.querySelector("#mcTaskLists .mc-tl-list"), 4000), tsel = await until(() => tl.querySelector(".mc-tl-row.selected"), 4000);
               out.tasks = { mitte: mid(tl.querySelector(".mc-tl-row"), T), ...(tsel ? await both(d, tl, tsel) : {}) };
+              await go("addressBookButton");
+              const ab = tm.currentTabInfo.browser, bd = await until(() => ab.contentDocument?.querySelector("#books .bookRow.selected") && ab.contentDocument, 8000);
+              const books = bd?.getElementById("books"), bsel = books?.querySelector(".bookRow.selected > .bookRow-container");
+              out.ab = bsel ? await both(bd, books, bsel, ab) : {};
               await toMail();
               w.openPreferencesTab("paneGeneral");
               const br = tm.currentTabInfo.browser;
@@ -17664,7 +17670,13 @@ def server_checks(m, results):
               await ruhig(800);
               const pane = pd?.getElementById("pref-category-box"), cats = pd?.getElementById("categories"), psel = cats?.querySelector("richlistitem.category[selected]");
               out.set = { mitte: pane && mid(cats.querySelector("richlistitem.category"), pane.getBoundingClientRect().top),
-                          want: pd && want(pd, "color-mix(in srgb, var(--mt-selection) 22%, transparent)"), ...(psel ? await both(pd, cats, psel, br) : {}) };
+                          ...(psel ? await both(pd, cats, psel, br) : {}) };
+              // Unterpunkt (Konto unter „Account Settings“)
+              pd?.getElementById("mcCat-paneMcAccounts")?.click();
+              (await until(() => pd.querySelector("#mcSub-paneMcAccounts .mc-subcat[data-account]"), 30000))?.click();
+              const usel = await until(() => pd.querySelector(".mc-subcat[current]"), 8000);
+              await ruhig(800);
+              out.sub = usel ? await both(pd, cats, () => pd.querySelector(".mc-subcat[current]"), br) : {};
               await toMail();
               for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
               return out;""")
@@ -17725,20 +17737,20 @@ def server_checks(m, results):
             def farbe(o, bg, text):
                 return bool(o) and o.get("bg") == bg and o.get("color") == text and o.get("ol") == "none"
             # Gegenprobe Mail: „Favourites“ mit der Mitte 23 px unter der Kante, Auswahl ohne und mit Fokus wie gewollt
-            ok = (nah(mail.get("mitte"), 23) and not mail.get("offFocus") and farbe(mail.get("off"), mail.get("wantOff"), mail.get("wantText"))
-                  and farbe(mail.get("on"), mail.get("want"), mail.get("wantText")))
+            def grau(o):
+                return not o.get("offFocus") and all(farbe(o.get(z), mail.get("wantOff"), mail.get("wantText")) for z in ("off", "on"))
+            ok = nah(mail.get("mitte"), 23) and grau(mail)
             for k in ("cal", "tasks", "set"):
                 o = res.get(k) or {}
-                ok = (ok and nah(o.get("mitte"), 23) and not o.get("offFocus")
-                      and farbe(o.get("off"), mail.get("wantOff"), mail.get("wantText"))
-                      and farbe(o.get("on"), (o.get("want") or mail.get("want")), mail.get("wantText")))
+                ok = ok and nah(o.get("mitte"), 23) and grau(o)
+            ok = ok and all(grau(res.get(k) or {}) for k in ("ab", "sub"))
             # Schrift von „Calendars“ auf der Höhe der Schrift von „Favourites“
             ok = ok and nah((res.get("cal") or {}).get("mitte"), mail.get("text"))
             ok = ok and len(hoehe) == 4 and all(o.get("float") == k.endswith("schwebend") and all(nah(o["d"].get(n), 23, 0.5) for n in ("kompakt", "normal", "touch"))
                                                 for k, o in hoehe.items())
             return ok, f"{res}"
         check("Seitenleisten: erste Zeile in Kalender, Aufgaben, Einstellungen, Adressbuch und Mail ohne Favourites mit der Mitte 23 px unter der Kante wie „Favourites“ in der Mail, "
-              "Auswahl grau und mit Fokus in der Liste getönt wie die Ordnerliste, ohne Rahmen", sidebar_start_focus, results)
+              "Auswahl in allen Seitenleisten grau mit und ohne Fokus in der Liste, ohne Rahmen", sidebar_start_focus, results)
 
         def local_hidden():
             # wie Apple Mail: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind (es gibt ein anderes Konto);
@@ -18818,7 +18830,7 @@ def server_checks(m, results):
               if (it) listbox.selectedItem = it;
               await ruhig(1500);
               // Auswahl wie in der Ordnerliste der Mail: grau (--mt-selected-unfocused), Schrift in Textfarbe, ohne
-              // Thunderbirds blauen Strich links und ohne Ränder; mit Fokus in der Liste in der Akzentfarbe getönt
+              // Thunderbirds blauen Strich links und ohne Ränder; mit Fokus in der Liste genauso grau
               const want = v => { const p = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); p.style.backgroundColor = v; p.style.color = v;
                                   d.documentElement.append(p); const c = w.getComputedStyle(p).backgroundColor; p.remove(); return c; };
               const look = () => { const cs = w.getComputedStyle(it), line = it.querySelector(".box-line");
@@ -18853,7 +18865,7 @@ def server_checks(m, results):
                 }
                 await ruhig(300);
                 out.itemFocus = { ...look(), focus: listbox.matches(":focus"), active: Services.focus.activeWindow == w,
-                                  wantBg: want("color-mix(in srgb, var(--mt-selection) 22%%, transparent)") };
+                                  wantBg: want("var(--mt-selected-unfocused)") };
                 listbox.blur(); await ruhig(200);
               }
               conv?.sendMsg("Hallo zurück");
@@ -18920,7 +18932,7 @@ def server_checks(m, results):
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
             ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"
-        check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste, mit Fokus getönt, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; Titel an x = 16, Pfeil rechts leise sichtbar, Symbol 44 und Name 77 wie Mail und Adressbuch), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
+        check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste mit und ohne Fokus, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; Titel an x = 16, Pfeil rechts leise sichtbar, Symbol 44 und Name 77 wie Mail und Adressbuch), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
 
         def wrong_password():
             # Server lehnt die Anmeldung ab → Thunderbirds Nachfrage erscheint als Kachel im Fenster (wie ein macOS-Sheet)
@@ -28725,17 +28737,16 @@ Neu
     const lrow = [...ad.querySelectorAll("#books li.listRow")].find(li => li.textContent.includes("Halo Liste"));
     ab.booksList.selectedIndex = ab.booksList.rows.indexOf(lrow); await ruhig(1200);
     const lc = lrow.querySelector(".listRow-container") || lrow.firstElementChild;
-    // Auswahl unfokussiert grau, fokussiert wie die Ordnerliste akzentgetönt
+    // Auswahl mit und ohne Fokus grau wie die Ordnerliste
     list.focus(); await ruhig(300);
     const bgBlur = cs(lc).backgroundColor;
     const tint = ad.createElement("span"); ad.body.append(tint);
     tint.style.backgroundColor = "var(--mt-selected-unfocused)"; const unfocused = cs(tint).backgroundColor;
-    tint.style.backgroundColor = "color-mix(in srgb, var(--mt-selection) 22%, transparent)"; const focused = cs(tint).backgroundColor;
     tint.remove();
     // Hauptfenster und Tab nach vorn, sonst gilt :focus-within nicht
     w.focus(); abTab.browser.focus(); ad.getElementById("books").focus(); await wait(300);
     const licon = lrow.querySelector(".listRow-icon");
-    out.listSel = { bgBlur, bgFocus: cs(lc).backgroundColor, unfocused, focused, fw: ad.getElementById("books").matches(":focus-within"),
+    out.listSel = { bgBlur, bgFocus: cs(lc).backgroundColor, unfocused, fw: ad.getElementById("books").matches(":focus-within"),
       icon: [cs(licon).backgroundColor, cs(licon).maskImage.startsWith('url("data:'), Math.round(R(licon).width)] };
     const brow = ad.querySelector("#books .bookRow > .bookRow-container");
     out.listRow = { border: cs(lc).borderTopWidth, radius: cs(lc).borderTopLeftRadius, font: cs(lc).fontSize,
@@ -28866,16 +28877,15 @@ Neu
 
     def ab_list_select_new():
         # Verteilerliste in der Bücherliste: Auswahl unfokussiert grau, fokussiert
-        # akzentgetönt wie die Ordnerliste, Symbol in der Akzentfarbe; neuer
+        # grau wie die Ordnerliste, Symbol in der Akzentfarbe; neuer
         # Kontakt ohne Namen mit Silhouette statt „NC“, danach mit Initialen
         res = ab_views()
         ls, nc = res.get("listSel") or {}, res.get("newContact") or {}
-        ok = (bool(ls) and same_color(ls["bgBlur"], ls["unfocused"]) and same_color(ls["bgFocus"], ls["focused"])
-              and not same_color(ls["bgFocus"], ls["bgBlur"])
+        ok = (bool(ls) and ls["fw"] and same_color(ls["bgBlur"], ls["unfocused"]) and same_color(ls["bgFocus"], ls["unfocused"])
               and same_color(ls["icon"][0], res["accent"]) and ls["icon"][1] and ls["icon"][2] == 22
               and nc.get("person") is True and nc.get("initials") is True)
         return ok, f"listSel={ls} newContact={nc}"
-    check("Adressbuch: Verteilerliste in der Bücherliste fokussiert akzentgetönt mit Akzentsymbol; neuer Kontakt mit Silhouette statt „NC“", ab_list_select_new, results)
+    check("Adressbuch: Verteilerliste in der Bücherliste auch mit Fokus grau mit Akzentsymbol; neuer Kontakt mit Silhouette statt „NC“", ab_list_select_new, results)
 
     def ab_search_dialog():
         # Adressen suchen: Bedingungen und Ergebnisse als Flächen mit Haarlinie

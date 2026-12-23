@@ -1058,7 +1058,9 @@ TEXT
       "Edit($d/gedaechtnis.md)",
       "Write($d/gedaechtnis.md)",
       "Edit($HOME/halo-berichte/*-inspector-wochenrunde.md)",
-      "Write($HOME/halo-berichte/*-inspector-wochenrunde.md)"
+      "Write($HOME/halo-berichte/*-inspector-wochenrunde.md)",
+      "Edit($HOME/halo-inspector/offen-fuer-wochenbericht.md)",
+      "Write($HOME/halo-inspector/offen-fuer-wochenbericht.md)"
     ],
     "deny": [
       "Edit(~/halo-spaces/**)", "Write(~/halo-spaces/**)",

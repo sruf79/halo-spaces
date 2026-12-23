@@ -17,3 +17,4 @@
 # Geschlossen wird nur, wenn der PR offen ist, in sruf79/halo-spaces liegt, kein Entwurf ist, kein Label
 # „hold“ trägt und ein voller Fix „(GitHub #<Issue-Nr>)“ im Release liegt. Danach wandert die Zeile nach
 # tests/pr-freigaben-erledigt.txt. Kein Merge, nie.
+90 | 89 | 23.12.2026 | „PR #88 und #90 dürfen nach dem Release geschlossen werden, sobald alle freigegebenen Teile veröffentlicht sind.“, Maintainer 22.12.2026 direkt in neon (ENTSCHEIDUNGEN.md); Teil TLMzA 4337d4da liegt in v3.58.0

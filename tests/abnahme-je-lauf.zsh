@@ -14,6 +14,11 @@
 # (Vorfahr oder derselbe Patch), mindestens einer, und sind „grün“ (Lücke 6: der Commit liegt auf main und ein voller
 # CI-Lauf von test.yml eines Standes, der ihn enthält, war grün; ein Release-Tag, der ihn enthält, zählt ebenso).
 # Schon an den Maintainer gegebene Fragen nicht nochmals (~/halo-nacht/abnahme-gefragt.txt).
+# Hänger-Prüfung im Kandidaten-Schritt (Lücke 1, Fable-Prüfung 22.12.2026 Abschnitt 7 d, Auftrag director/Maintainer
+# 23.12.2026): Steht nach dem letzten „zur Abnahme“ als letztes Urteil „Abnahme: Mangel“ oder „Abnahme: Rest“ und folgt
+# danach ein „committet“-Absatz (Nachbau ohne neues „zur Abnahme“), gilt der Eintrag als Kandidat (Hashes wie oben). Folgt
+# keiner, ist das Urteil da, der Statuswechsel aber nicht geschehen: Notiz „zurück auf In Progress: Abnahme-Urteil offen“
+# und Status In Progress (die Wörter „zurück auf“ machen ihn für gruppe-waehlen.zsh wählbar); bei --probe nur Anzeige.
 # Nur bei Treffern, freiem Mac (tests/mac-frei.zsh) und frei > 0 startet ein Opus-Unteragent für alle Treffer zusammen
 # (Abnahme des designers immer Opus, W4), höchstens ABJ_DAUER Minuten (Standard 60, Bauplan 24 h „Abnahme hängt“), in
 # einer Arbeitskopie am Stand origin/main. Nicht frei: Ausgabe „verschoben“, Exitcode 0, der nächste Lauf versucht es.
@@ -88,9 +93,11 @@ TAG=$(git tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -1)
 kandidaten() {   # <Ausgabe>
   "${BOARD_CMD[@]}" export > $T/board.json 2>$T/board.err || ende "Board nicht lesbar ($(head -c 200 $T/board.err | tr '\n' ' ')), nichts getan" 1
   jq -e '.items | type == "array"' $T/board.json >/dev/null 2>&1 || ende "Board nicht lesbar (Export ohne items), nichts getan" 1
-  python3 -I - $T/board.json $MAIN $GEFRAGT "$GRUEN" > $1 <<'PY' || ende "Auswertung gescheitert, nichts getan" 1
+  : > $1.haenger
+  python3 -I - $T/board.json $MAIN $GEFRAGT "$GRUEN" $1.haenger > $1 <<'PY' || ende "Auswertung gescheitert, nichts getan" 1
 import hashlib, json, re, subprocess, sys
-board, main, gefragt_f, gruen = sys.argv[1:5]
+board, main, gefragt_f, gruen, haenger_f = sys.argv[1:6]
+haenger = open(haenger_f, "w", encoding="utf-8")
 gruen = [g for g in gruen.split() if g]
 items = json.load(open(board, encoding="utf-8"))["items"]
 try: gefragt = set(open(gefragt_f, encoding="utf-8").read().split("\n"))
@@ -121,6 +128,8 @@ def lage(tok):   # "gruen" | "main" (auf main, nicht grün) | "fremd" (Commit, n
     return erg
 ABN = re.compile(r"zur\s+Abnahme", re.I)
 ZU = re.compile(r"abgenommen|Abnahme:\s*(?:Mangel|Rest)", re.I)
+MR = re.compile(r"Abnahme:\s*(?:Mangel|Rest)", re.I)
+COMMIT = re.compile(r"committet", re.I)
 HEX = re.compile(r"(?<![0-9A-Za-z#])[0-9a-f]{7,40}(?![0-9A-Za-z])")
 PUSH = re.compile(r"\bgepusht(?:\s+(?:bis|als|mit|auf))?\s*\(?\s*([0-9a-f]{7,40})(?![0-9A-Za-z])", re.I)
 PICK = re.compile(r"\bcherry[- ]pick(?:ed)?(?:\s+(?:von|from|aus))?\s*\(?\s*([0-9a-f]{7,40})(?![0-9A-Za-z])", re.I)
@@ -129,7 +138,17 @@ for it in items:
     iid, titel, body = it.get("id", ""), it.get("title") or "", it.get("body") or ""
     abs_ = re.split(r"\n\s*\n", body)
     za = [i for i, a in enumerate(abs_) if ABN.search(a)]
-    if not za or any(ZU.search(a) for a in abs_[za[-1] + 1:]): continue
+    if not za: continue
+    urteile = [i for i in range(za[-1] + 1, len(abs_)) if ZU.search(abs_[i])]
+    schl_abs = abs_[za[-1]]
+    if urteile:   # Lücke 1: Urteil nach dem letzten „zur Abnahme“
+        u = urteile[-1]
+        if not MR.search(abs_[u]): continue   # abgenommen: wartet auf das Release
+        nach = [i for i in range(u + 1, len(abs_)) if COMMIT.search(abs_[i])]
+        if not nach:   # Urteil da, Status nicht gewechselt → zurück auf In Progress
+            haenger.write("\t".join(x.replace("\t", " ").replace("\n", " ") for x in (iid, titel)) + "\n")
+            continue
+        schl_abs = abs_[nach[-1]]   # Nachbau ohne neues „zur Abnahme“: Kandidat
     hashes, nicht = [], False
     for a in abs_:
         if not re.search(r"committet", a, re.I): continue
@@ -141,12 +160,25 @@ for it in items:
             if r == "gruen": hashes.append(m.group(0))
             else: nicht = True
     if nicht or not hashes: continue
-    schl = hashlib.sha1(abs_[za[-1]].encode("utf-8")).hexdigest()[:12]
+    schl = hashlib.sha1(schl_abs.encode("utf-8")).hexdigest()[:12]
     if "%s %s" % (iid, schl) in gefragt: continue
     print("\t".join(x.replace("\t", " ").replace("\n", " ") for x in (iid, titel, ",".join(dict.fromkeys(hashes)), schl)))
 PY
 }
 kandidaten $T/kand
+# Lücke 1: Hänger (Urteil Mangel/Rest ohne Statuswechsel und ohne Nachbau) zurück auf In Progress, ohne Claude
+typeset -i HAENGER=0 HAENGER_FEHL=0
+while IFS=$'\t' read -r id titel; do
+  [[ -n $id ]] || continue
+  if [[ -n $PROBE ]]; then print -r -- "würde zurücksetzen (Abnahme-Urteil offen): $id $titel"; HAENGER+=1; continue; fi
+  if "${BOARD_CMD[@]}" notiz $id "zurück auf In Progress: Abnahme-Urteil offen (Urteil Mangel/Rest ohne Statuswechsel und ohne Nachbau; Abnahme je Lauf, $(TZ=Europe/Vienna date '+%F %H:%M'))" >/dev/null 2>&1 \
+    && "${BOARD_CMD[@]}" status $id arbeit >/dev/null 2>&1; then
+    HAENGER+=1; log "Hänger zurück auf In Progress: $id $titel"
+  else
+    HAENGER_FEHL+=1; log "Hänger $id: board.sh notiz/status gescheitert"
+  fi
+done < $T/kand.haenger
+(( HAENGER || HAENGER_FEHL )) && log "Hänger: $HAENGER zurückgesetzt, $HAENGER_FEHL gescheitert"
 typeset -i N=$(grep -c . $T/kand)
 (( N )) || ende "keine Design-Einträge zur Abnahme (Wartet auf Prüfung, grün auf main)"
 if [[ -n $PROBE ]]; then

@@ -22014,6 +22014,134 @@ def run_checks(m, version, profile, results):
     check("Schnellfenster für alle Wege: Rechtsklick › New Event öffnet es an der Stelle (vorläufiger Termin, kein großes Fenster), "
           "zu „Add Alert, Repeat or Show As“, aufgeklappt mit Privacy; Schließen legt an, „Delete“ verwirft", quick_ways, results)
 
+    # Schnellfenster öffnen (Auslöser), auf einem Weg schließen und zählen, was in den Kalendern dazukam
+    quick_js = r"""
+      const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+      const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+      const all = async () => (await Promise.all(cal.manager.getCalendars().map(c => c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)))).flat();
+      const panel = () => d.getElementById("mcQuickPanel");
+    """ % ADDON_ID
+
+    def quick_open(trigger):
+        xy = m.js(quick_js + r"""
+          const T = %s;
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          let btn = null;
+          if (T == "today" || T == "todaytask") {
+            if (T == "today") await toMail(); else { tm.openTab("tasks", {}); await ruhig(600); }
+            if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(600); }
+            btn = d.getElementById("mcTodayNew");
+          } else {
+            await toCalendar();
+            if (T == "plus") btn = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width).querySelector("button");
+          }
+          w.__mcBefore = (await all()).map(i => i.id);
+          if (btn) btn.click();
+          else {
+            // wie Doppelklick bzw. Rechtsklick › New Event: Stelle samt Tag
+            w.switchToView("month"); await ruhig(800);
+            const cell = [...d.querySelectorAll("#month-view calendar-month-day-box")].filter(b => b.getBoundingClientRect().width)[9];
+            const r = cell.getBoundingClientRect(), rect = { left: r.left + w.mozInnerScreenX, top: r.top + w.mozInnerScreenY, width: r.width, height: r.height };
+            enh.openQuickCreate(w, "event", null, { start: new Date(2026, 10, 18), allDay: true, at: { x: rect.left + 5, y: rect.top + 5, rect, cell } });
+          }
+          await bis(() => panel()?.state == "open", "Schnellfenster offen", 4000);
+          await bis(() => panel().__mc.title.matches(":focus"), "Titelfeld hat den Fokus", 1500).catch(() => panel().__mc.title.focus());
+          await wait(300); // feste Pause: wie ein Mensch nicht im Augenblick des Öffnens schließen
+          const b = btn?.getBoundingClientRect();
+          return b ? [Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)] : null;""" % json.dumps(trigger))
+        return xy
+
+    def quick_close(way, xy):
+        if way == "escape":
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "tasten", "actions": [
+                {"type": "keyDown", "value": "\ue00c"}, {"type": "keyUp", "value": "\ue00c"}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        else:
+            if way == "daneben":
+                xy = m.js("return [w.innerWidth - 4, w.innerHeight - 4];")
+            m.pointer([{"type": "pointerMove", "x": xy[0], "y": xy[1], "origin": "viewport"}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+        # (nicht jeder nachgestellte Klick schließt das Popup: dann zu, wie es macOS beim Klick daneben tut; ein zweiter
+        # Klick auf „+“ öffnet dann neu – auch das wird geschlossen)
+        return m.js(quick_js + r"""
+          await ruhig(500);
+          const real = panel().state == "closed";
+          if (!real) panel().hidePopup();
+          await bis(() => panel().state == "closed", "Schnellfenster zu", 4000);
+          return real;""")
+
+    def quick_added(want):
+        return m.js(quick_js + r"""
+          const neu = async () => (await all()).filter(i => !w.__mcBefore.includes(i.id));
+          if (%s) await bis(async () => (await neu()).length, "Eintrag da", 4000).catch(() => {}); else await ruhig(600);
+          const list = await neu();
+          const out = list.map(i => ({ title: i.title, todo: !!i.isTodo?.(), cal: i.calendar.name, loc: i.getProperty("LOCATION"),
+            notes: i.getProperty("DESCRIPTION"), hour: i.startDate && !i.startDate.isDate ? cal.dtz.dateTimeToJsDate(i.startDate).getHours() : null }));
+          for (const i of list) { try { await i.calendar.deleteItem(i); } catch {} }
+          return out;""" % ("true" if want else "false"))
+
+    quick_cases = [(t, way) for t, ways in (("plus", ("escape", "daneben", "nochmal")), ("today", ("escape", "daneben", "nochmal")),
+                                             ("todaytask", ("escape", "daneben")), ("tag", ("escape", "daneben"))) for way in ways]
+
+    def quick_empty():
+        # ohne jede Eingabe geschlossen: nichts angelegt; Umschalten Event/Task ist keine Eingabe; Uhrzeit zu wie aufgeklappt
+        bad, real = [], []
+        for trigger, way in quick_cases:
+            xy = quick_open(trigger)
+            if quick_close(way, xy):
+                real.append(f"{trigger}/{way}")
+            added = quick_added(False)
+            if added:
+                bad.append(f"{trigger}/{way}: {added}")
+        quick_open("plus")
+        clock = m.js(quick_js + r"""
+          const f = panel().__mc;
+          const shown = [f.startTime, f.endTime].map(i => i.nextElementSibling.textContent);
+          const line = f.line1.textContent;
+          f.segTask.click(); f.segEvent.click(); f.segTask.click(); await ruhig(200);
+          panel().hidePopup(); await bis(() => panel().state == "closed", "zu", 4000);
+          return { line, shown };""")
+        added = quick_added(False)
+        same = " – ".join(clock["shown"]) in clock["line"]
+        return not bad and not added and same, f"angelegt {bad} {added}, Uhrzeit {clock}, Klick selbst geschlossen: {real}"
+    check("Schnellfenster ohne Eingabe: Escape, Klick daneben und „+“ legen nichts an, Uhrzeit zu wie aufgeklappt", quick_empty, results)
+
+    def quick_entered():
+        # mit Titel auf jedem Weg gespeichert; ebenso, wenn nur ein anderes Feld geändert wurde
+        bad = []
+        title = r"""const f = panel().__mc; f.title.value = "Halo Eingabe"; f.title.dispatchEvent(new w.Event("input", { bubbles: true })); return 1;"""
+        for trigger, way in quick_cases:
+            xy = quick_open(trigger)
+            m.js(quick_js + title)
+            quick_close(way, xy)
+            added = quick_added(True)
+            if [(a["title"], a["todo"]) for a in added] != [("Halo Eingabe", trigger == "todaytask")]:
+                bad.append(f"{trigger}/{way}: {added}")
+        change = r"""const f = panel().__mc; const set = (i, v) => { if (i.type == "checkbox") i.checked = v; else i.value = v; i.dispatchEvent(new w.Event("change", { bubbles: true })); };"""
+        only = {
+            "Kalender": ('set(f.calendar, [...f.calendar.options].find(o => o.value != f.calendar.value).value); return f.calendar.selectedOptions[0].textContent;',
+                         lambda a, v: a["cal"] == v),
+            "Uhrzeit": ('set(f.startTime, "05:00"); return 5;', lambda a, v: a["hour"] == v),
+            "Ort": ('f.location.value = "Halo Ort"; return "Halo Ort";', lambda a, v: a["loc"] == v),
+            "Notiz": ('f.notes.value = "https://example.org"; return "https://example.org";', lambda a, v: a["notes"] == v),
+            "Ganztägig": ('set(f.allDay, !f.allDay.checked); return 1;', lambda a, v: True),
+        }
+        for name, (code, good) in only.items():
+            quick_open("plus")
+            if name == "Kalender":
+                m.js(quick_js + r"""if (panel().__mc.calendar.options.length < 2) {
+                  const c = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://")); c.name = "Halo Zweiter"; cal.manager.registerCalendar(c);
+                  w.__mcSecond = c; panel().__mcDiscard(); await bis(() => panel().state == "closed", "zu", 4000);
+                  [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width).querySelector("button").click();
+                  await bis(() => panel().state == "open", "offen", 4000); } return 1;""")
+            value = m.js(quick_js + change + code)
+            quick_close("escape", None)
+            added = quick_added(True)
+            if len(added) != 1 or not good(added[0], value):
+                bad.append(f"nur {name} ({value}): {added}")
+        m.js("if (w.__mcSecond) { cal.manager.unregisterCalendar(w.__mcSecond); delete w.__mcSecond; } await toCalendar(); return 1;")
+        return not bad, f"{bad}"
+    check("Schnellfenster mit Eingabe: Titel oder nur Kalender, Uhrzeit, Ort, Notiz, Ganztägig wird gespeichert", quick_entered, results)
+
     def quick_beside_day():
         # Schnellfenster neben dem angeklickten Tag (Monat), auf der Seite zur Fenstermitte: Tag links → rechts
         # daneben, Tag rechts → links daneben; senkrecht ganz im Fenster. Aufruf wie beim Doppelklick, nur ohne Maus

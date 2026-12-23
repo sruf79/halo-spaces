@@ -14,20 +14,29 @@
 
 "use strict";
 
+// Alle Eingaben des Schnellfensters als ein Text (nur die sichtbaren Werte):
+// gleich wie beim Öffnen = nichts eingegeben, beim Schließen verworfen. Ein
+// neues Feld im Schnellfenster gehört hierher, sonst ginge seine Eingabe
+// verloren (tests/logik/schnellfenster.test.mjs)
+function quickFieldState(f) {
+  return JSON.stringify(["title", "location", "notes", "allDay", "startDate", "startTime", "endDate", "endTime",
+    "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "calendar"]
+    .map(k => (f[k].type == "checkbox" ? f[k].checked : String(f[k].value).trim())));
+}
+
 class EnhancerKalender {
   // ---------------------------------------------------------------------------
   // Schnellfenster „Neuer Termin / Neue Aufgabe“ wie in Apple Kalender: ein
   // Fenster für alle Wege (Doppelklick, Rechtsklick › New Event, „+“), zu mit
   // den wichtigsten Feldern, ein Klick auf die Datumszeile klappt es auf. Keine
   // Knöpfe Cancel/Add: Schließen (Klick daneben, Esc, Eingabetaste im Titel)
-  // legt an, „Delete“ unten links verwirft. Gespeichert wird über Thunderbirds
+  // legt an, ohne jede Eingabe verwirft es; „Delete“ unten links verwirft immer. Gespeichert wird über Thunderbirds
   // eigene Transaktion (damit „Rückgängig“ funktioniert).
   // ---------------------------------------------------------------------------
   // preset (Doppelklick im Kalender): { start: Date, allDay, at: {x, y} (Bildschirm), calendar }
   openQuickCreate(w, mode = "event", anchor = null, preset = null) {
     const d = w.document;
     const X = "http://www.w3.org/1999/xhtml";
-    const locale = regionLocale();
     let cal, CalEvent, CalTodo, CalAlarm, CalRecurrenceInfo;
     try {
       ({ cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs"));
@@ -87,7 +96,9 @@ class EnhancerKalender {
       return x && dateValue(x) == di.value && timeValue(x) == time ? x : parse(di.value, time);
     };
     const fmtDate = systemDateFormat();
-    const fmtTime = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+    // wie die Zeitfelder (timeSegEdit) nach dem Uhrzeitformat des Systems,
+    // sonst zu „02:00 PM“ und aufgeklappt „14:00“
+    const fmtTime = new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" });
     const toCal = (js, dateOnly) => {
       const dt = cal.dtz.jsDateToDateTime(js, cal.dtz.defaultTimezone);
       if (dateOnly) {
@@ -561,6 +572,9 @@ class EnhancerKalender {
         acPanel.addEventListener(type, event => event.stopPropagation());
       }
       const setMode = m => {
+        // Umschalten ist keine Eingabe: war noch nichts geändert, gilt danach
+        // der neue Stand als Ausgang (der Kalender kann dabei wechseln)
+        const pristine = !panel.__mcTouched && quickFieldState(f) == panel.__mcStart;
         state.mode = m;
         root.dataset.mode = m;
         f.segEvent.toggleAttribute("selected", m == "event");
@@ -569,6 +583,9 @@ class EnhancerKalender {
         fillCalendars();
         updateSummary();
         panel.__mcApplyNatural?.();
+        if (pristine) {
+          panel.__mcStart = quickFieldState(f);
+        }
       };
       panel.__mcSetMode = setMode;
       // Aufgabe statt Termin: kein vorläufiger Termin im Tag (die Spitze am „+“
@@ -783,23 +800,17 @@ class EnhancerKalender {
         }
       });
       // zu (Klick daneben, Esc, Eingabetaste im Titel): wie Apple Kalender
-      // angelegt, außer nach „Delete“; den vorläufigen Termin erst entfernen,
-      // wenn der echte da ist (sonst kurz eine Lücke)
-      panel.addEventListener("popupshown", event => {
-        if (event.target == panel && !panel.__mcShownAt) {
-          panel.__mcShownAt = Date.now();
-        }
-      });
+      // angelegt, außer nach „Delete“ und wenn nichts eingegeben wurde (auch
+      // wenn das Fenster von selbst gleich wieder zuklappt, z. B. unter Linux
+      // ohne Fenstermanager); den vorläufigen Termin erst entfernen, wenn der
+      // echte da ist (sonst kurz eine Lücke)
       panel.addEventListener("popuphidden", event => {
         // (__mcReopen: nur unsichtbar zum Neuöffnen an der richtigen Stelle geschlossen, siehe openQuickCreate)
         if (event.target != panel || panel.__mcReopen) {
           return;
         }
-        // (nie gezeigt oder gleich wieder zu, ohne Titel: kein Schließen durch
-        // den Nutzer – unter Linux ohne Fenstermanager klappt es teils sofort zu)
-        const shown = panel.__mcShownAt;
-        const spurious = !f.title.value.trim() && (!shown || Date.now() - shown < 250);
-        if (!panel.__mcDone && !spurious) {
+        const untouched = !panel.__mcTouched && quickFieldState(f) == panel.__mcStart;
+        if (!panel.__mcDone && !untouched) {
           save();
         }
         panel.__mcDone = true;
@@ -836,6 +847,8 @@ class EnhancerKalender {
             item.setAttribute("mc-current", "true");
           }
           item.addEventListener("command", () => {
+            // ein selbst gewählter Kalender ist eine Eingabe
+            panel.__mcTouched ||= c.id != f.calendar.value;
             f.calendar.value = c.id;
             f.calendar.dispatchEvent(new w.Event("change", { bubbles: true }));
           });
@@ -994,7 +1007,8 @@ class EnhancerKalender {
       return;
     }
     panel.__mcDone = false;
-    panel.__mcShownAt = null;
+    panel.__mcTouched = false;
+    panel.__mcStart = null;
     const f = panel.__mc;
     const root = panel.firstElementChild;
     root.removeAttribute("data-expanded");
@@ -1053,6 +1067,8 @@ class EnhancerKalender {
       f.calendar.value = preset.calendar.id;
       f.calendar.dispatchEvent(new w.Event("change", { bubbles: true }));
     }
+    // Ausgangsstand nach allem Vorbelegen
+    panel.__mcStart = quickFieldState(f);
     // Das Fenster ist 380 px breit. Thunderbird schiebt es am Bildschirmrand
     // nicht zurück, sondern drückt es zusammen (rechts abgeschnitten) – daher
     // selbst so weit nach links rücken, dass es ganz ins Fenster und auf den

@@ -1309,9 +1309,13 @@ class EnhancerOberflaeche {
       let listRight;
       if (listRect.width > 1) {
         listRight = listRect.right;
-        this.lastListRight = listRight - (folderRect?.right || 0); // Breite der Mailliste merken
+        // Breite der Mailliste merken – nicht, solange das Fenster noch aufgeht: Beim Laden ist die Liste kurz zu breit;
+        // öffnete es danach die Kontoübersicht (ohne Liste), blieben die Knöpfe je nach Zeitpunkt 190 px zu weit rechts
+        if (!top.__mcBarStart) {
+          this.lastListRight = listRight - (folderRect?.right || 0);
+        }
       } else {
-        listRight = (folderRect?.right || 0) + (this.lastListRight ?? 0);
+        listRight = (folderRect?.right || 0) + (this.lastListRight ?? Services.prefs.getIntPref(LIST_WIDTH_PREF, LIST_WIDTH_DEFAULT));
       }
       const browserLeft = rectOf(browserEl).left;
       const paneRight = browserLeft + listRight;

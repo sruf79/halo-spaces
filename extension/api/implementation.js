@@ -3440,6 +3440,89 @@ function hookComposeRows(win, cleanups) {
   });
 }
 
+// Adressbuch: Regel für doppelte Kontakte (Zusammenführen in der Liste und
+// Mitlöschen). Gleichnamige Kontakte sind nur dann derselbe Mensch, wenn sie
+// – beide mit E-Mail – dieselbe E-Mail haben, sonst nur bei einer gemeinsamen
+// Telefonnummer. Zwei verschiedene Personen gleichen Namens ohne E-Mail
+// (verschiedene Nummern) galten früher als einer: die zweite war unsichtbar und
+// wurde beim Löschen der ersten mitgelöscht.
+// Telefonnummer zum Vergleich: nur Ziffern; ab 8 Ziffern zählen die letzten 8
+// (+43 660 …, 0043 660 … und 0660 … sind gleich), kürzere nur ganz gleich
+function phoneKey(text) {
+  const digits = String(text || "").replace(/\D/g, "");
+  return digits.length < 3 ? "" : digits.length > 8 ? digits.slice(-8) : digits;
+}
+// a, b: { name, email, phones } (phones: Liste von phoneKey-Werten, darf ein
+// Getter sein – gelesen wird sie erst, wenn Name gleich und eine E-Mail fehlt)
+function sameContact(a, b) {
+  if (!a?.name || a.name != b?.name) {
+    return false;
+  }
+  if (a.email && b.email) {
+    return a.email == b.email;
+  }
+  const mine = new Set((a.phones || []).filter(Boolean));
+  return mine.size > 0 && (b.phones || []).some(p => p && mine.has(p));
+}
+// Teilt Kontakte in Gruppen desselben Menschen (Liste von Index-Listen in der
+// Reihenfolge der Eingabe; null-Einträge stehen allein). Zwei Durchgänge, damit
+// die Sortierung nicht entscheidet: erst nach E-Mail, dann Kontakte ohne E-Mail
+// über die Nummer. Passt ein Kontakt ohne E-Mail zu mehr als einer Gruppe, bleibt
+// er allein; Kontakte ohne E-Mail untereinander nur, wenn er mit jedem der Gruppe
+// eine Nummer teilt (keine Ketten über verschiedene Nummern)
+function contactClusters(entries) {
+  const clusters = [];
+  const byName = new Map();
+  entries.forEach((e, i) => {
+    if (!e?.name) {
+      clusters.push([i]);
+      return;
+    }
+    const list = byName.get(e.name) || [];
+    byName.set(e.name, list);
+    list.push(i);
+  });
+  for (const list of byName.values()) {
+    const groups = [];
+    const byMail = new Map();
+    const without = [];
+    for (const i of list) {
+      const mail = entries[i].email;
+      if (!mail) {
+        without.push(i);
+        continue;
+      }
+      if (!byMail.has(mail)) {
+        byMail.set(mail, []);
+        groups.push(byMail.get(mail));
+      }
+      byMail.get(mail).push(i);
+    }
+    const mailGroups = [...groups];
+    const loose = [];
+    for (const i of without) {
+      const e = entries[i];
+      const hits = mailGroups.filter(g => g.some(j => sameContact(e, entries[j])));
+      if (hits.length == 1) {
+        hits[0].push(i);
+      } else if (!hits.length) {
+        const fits = loose.filter(g => g.every(j => sameContact(e, entries[j])));
+        if (fits.length == 1) {
+          fits[0].push(i);
+        } else {
+          const g = [i];
+          loose.push(g);
+          groups.push(g);
+        }
+      } else {
+        groups.push([i]);
+      }
+    }
+    clusters.push(...groups);
+  }
+  return clusters.map(g => g.sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
+}
+
 // Kontakte am ⊕ der Empfängerzeile (Board „Kontakte auswählen in einem
 // schwebenden Fenster“, Maintainer 3.12.2026 auf die Empfehlung A: „ja“): ein
 // schwebendes Fenster wie das des Mac statt der Tabelle in der Seitenleiste.
@@ -5674,6 +5757,10 @@ var confirmDeleteList = async (win, kind, text) => {
     tr(kind == "delete" ? "Delete" : "Unsubscribe"), null, kind == "both" ? tr("Delete") : null, null, false);
   return result.getProperty("buttonNumClicked");
 };
+// Rückfrage „Kontakt löschen“ mit mitgelöschten Dubletten (eigene Funktion:
+// der Test ersetzt sie, Marionette schlösse den Dialog selbst); true = löschen
+var confirmDeleteContacts = async (win, title, text) =>
+  Services.prompt.confirmEx(win, title, text, Ci.nsIPromptService.STD_YES_NO_BUTTONS, null, null, null, null, {}) === 0;
 // Zustand einer Aufgabe über den Standard-Status (RFC 5545): 0 offen, 1 in
 // Arbeit, 2 erledigt. Prozentwerte anderer Programme zählen beim Lesen mit
 // (auch NEEDS-ACTION mit 30 % ist „in Arbeit“)
@@ -12337,11 +12424,28 @@ class CardEnhancer {
 
     // Adressbuch: doppelte Kontakte zusammenführen (nur in der Anzeige – an den
     // Kontakten in Google/iCloud ändert sich nichts). Gleich ist, was denselben
-    // Namen hat und dieselbe E-Mail-Adresse oder bei einem von beiden keine.
+    // Namen hat und – beide mit E-Mail – dieselbe E-Mail, sonst eine gemeinsame
+    // Telefonnummer (Regel: sameContact, contactClusters).
     // Von mehreren gleichen bleibt der vollständigste Eintrag stehen.
     // Ein-/ausschalten im Darstellungsmenü der Kontaktliste.
     const DEDUPE_PREF = "extensions.mailcards.hideDuplicateContacts";
-    // Name und E-Mail, nach denen zusammengeführt wird (null: Liste oder Zeile ohne Namen, bleibt stehen)
+    // Telefonnummern einer Karte (vCard „tel“, sonst die alten Felder)
+    const cardPhones = card => {
+      let list = [];
+      try {
+        list = (card.vCardProperties?.getAllValues?.("tel") || []).map(v => String(v).replace(/^tel:/i, ""));
+      } catch {} // gewollt: Karte ohne vCard, dann die Felder
+      if (!list.length) {
+        for (const k of ["HomePhone", "WorkPhone", "CellularNumber", "FaxNumber", "PagerNumber"]) {
+          try {
+            list.push(card.getProperty(k, ""));
+          } catch {} // gewollt: Feld fehlt
+        }
+      }
+      return list.map(phoneKey).filter(Boolean);
+    };
+    // Name, E-Mail und (erst bei Bedarf gelesen) Nummern, nach denen zusammengeführt
+    // wird (null: Liste oder Zeile ohne Namen, bleibt stehen)
     const dupKey = row => {
       const norm = t => (t || "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
       const card = row?.card;
@@ -12355,10 +12459,19 @@ class CardEnhancer {
       } catch {} // gewollt: Zeile ohne Text, Name kommt aus der Karte
       const name = norm(shown) || norm(card.displayName) ||
         norm(`${card.firstName || ""} ${card.lastName || ""}`);
-      return name ? { name, email: norm(card.primaryEmail) } : null;
+      if (!name) {
+        return null;
+      }
+      let phones = null;
+      return {
+        name,
+        email: norm(card.primaryEmail),
+        get phones() {
+          return (phones ??= cardPhones(card));
+        },
+      };
     };
-    // gleich wie in dedupeRows: derselbe Name, dieselbe E-Mail oder bei einem keine
-    const isDuplicate = (a, b) => a.name == b.name && (!a.email || !b.email || a.email == b.email);
+    const isDuplicate = (a, b) => sameContact(a, b);
     const dedupeRows = rows => {
       const score = card => {
         let n = 0;
@@ -12369,49 +12482,61 @@ class CardEnhancer {
         const photo = card.photoURL || "";
         return n + (/^(data|file|moz-icon):/.test(photo) ? 6 : photo ? 1 : 0);
       };
-      const groups = new Map(); // Name → Liste von Clustern { email, best, rows }
+      const keys = rows.map(dupKey);
       const keep = new Set();
-      for (const row of rows) {
-        const key = dupKey(row);
-        if (!key) {
-          keep.add(row);
+      for (const idx of contactClusters(keys)) {
+        const c = idx.map(i => rows[i]);
+        if (!keys[idx[0]]) {
+          keep.add(c[0]);
           continue;
         }
-        const { name, email } = key;
-        const clusters = groups.get(name) || [];
-        groups.set(name, clusters);
-        let cluster = clusters.find(c => !email || !c.email || c.email == email);
-        if (!cluster) {
-          cluster = { email, best: row, rows: [row] };
-          clusters.push(cluster);
-          continue;
-        }
-        cluster.rows.push(row);
-        if (!cluster.email && email) {
-          cluster.email = email;
-        }
-        if (score(row.card) > score(cluster.best.card)) {
-          cluster.best = row;
-        }
-      }
-      for (const clusters of groups.values()) {
-        for (const c of clusters) {
-          keep.add(c.best);
-          // welcher Eintrag stehen bleibt (Auswahl beim Zusammenführen übertragen);
-          // alle Zeilen des Kontakts (c.rows enthält auch die ausgeblendeten aus
-          // __mcHidden) merkt sich der verbliebene Eintrag – zum Löschen der Dubletten
-          for (const r of c.rows) {
-            r.mcBest = c.best;
-            if (r != c.best) {
-              delete r.mcCluster;
-            }
+        let best = c[0];
+        for (const r of c) {
+          if (score(r.card) > score(best.card)) {
+            best = r;
           }
-          c.best.mcCluster = c.rows;
-          // in welchen Adressbüchern es diesen Kontakt gibt (für die Labels)
-          c.best.mcSources = [...new Set(c.rows.map(r => r.directory?.dirName).filter(Boolean))];
         }
+        keep.add(best);
+        // welcher Eintrag stehen bleibt (Auswahl beim Zusammenführen übertragen);
+        // alle Zeilen des Kontakts (c enthält auch die ausgeblendeten aus
+        // __mcHidden) merkt sich der verbliebene Eintrag – zum Löschen der Dubletten
+        for (const r of c) {
+          r.mcBest = best;
+          if (r != best) {
+            delete r.mcCluster;
+          }
+        }
+        best.mcCluster = c;
+        // in welchen Adressbüchern es diesen Kontakt gibt (für die Labels)
+        best.mcSources = [...new Set(c.map(r => r.directory?.dirName).filter(Boolean))];
       }
       return rows.filter(r => keep.has(r));
+    };
+    // Karten, die das Löschen der gewählten Zeilen mitlöscht (ausgeblendete
+    // Dubletten): nur aus beschreibbaren Büchern, in einer Verteilerliste nur
+    // deren Mitglieder, Verteilerlisten selbst nie. Dieselbe Liste nennt die
+    // Rückfrage und löscht deleteSelectedCards
+    const dupExtras = (view, indices) => {
+      const extra = new Map();
+      const list = view?.directory?.isMailList ? view.directory : null;
+      for (const i of indices || []) {
+        const row = view?._rowMap?.[i];
+        for (const r of row?.mcCluster || []) {
+          const card = r.card;
+          if (r == row || !card || card.isMailList) {
+            continue;
+          }
+          try {
+            const dir = list || MailServices.ab.getDirectoryFromUID(card.directoryUID);
+            if (dir && !dir.readOnly && dir.hasCard(card)) {
+              extra.set(`${card.directoryUID}\n${card.UID}`, card);
+            }
+          } catch (e) {
+            log("dedupe delete collect error", e);
+          }
+        }
+      }
+      return [...extra.values()];
     };
     const hookDedupe = cw => {
       const restorers = { push: fn => this.addWinRestorer(cw, fn) };
@@ -12581,18 +12706,16 @@ class CardEnhancer {
       const origDelete = Adapter.prototype.deleteSelectedCards;
       if (typeof origDelete == "function") {
         Adapter.prototype.deleteSelectedCards = function (...args) {
-          const extra = [];
-          try {
-            for (const i of this._tree?.selectedIndices || []) {
-              const row = this._rowMap?.[i];
-              for (const r of row?.mcCluster || []) {
-                if (r != row && r.card && !r.card.isMailList) {
-                  extra.push(r.card);
-                }
-              }
+          // von der Rückfrage festgehalten (genannt und gelöscht ist dasselbe),
+          // sonst jetzt gesammelt
+          let extra = this.__mcDeleteExtra;
+          if (!extra) {
+            try {
+              extra = dupExtras(this, this._tree?.selectedIndices);
+            } catch (e) {
+              extra = [];
+              log("dedupe delete collect error", e);
             }
-          } catch (e) {
-            log("dedupe delete collect error", e);
           }
           const result = origDelete.apply(this, args);
           const list = this.directory?.isMailList ? this.directory : null;
@@ -12609,6 +12732,74 @@ class CardEnhancer {
           }
           return result;
         };
+      }
+      // Rückfrage nennt die mitgelöschten Dubletten (Thunderbirds Rückfrage nannte
+      // nur die gewählten Kontakte, ein Rückgängig gibt es nicht). Ohne Dubletten
+      // bleibt es bei Thunderbirds Rückfrage
+      const cardsPane = cw.cardsPane;
+      if (cardsPane && typeof cardsPane.deleteSelected == "function" && !cardsPane.__mcDupDelete) {
+        const origAsk = cardsPane.deleteSelected;
+        cardsPane.deleteSelected = async function (...args) {
+          const cardsList = this.cardsList;
+          const view = cardsList?.view;
+          let extra = [];
+          try {
+            if (Services.prefs.getBoolPref(DEDUPE_PREF, true) && this._canModifySelected?.()) {
+              extra = dupExtras(view, cardsList.selectedIndices);
+            }
+          } catch (e) {
+            log("dedupe delete ask error", e);
+          }
+          if (!extra.length) {
+            return origAsk.apply(this, args);
+          }
+          // Titel und Frage wie bei Thunderbird, dazu ein Satz mit der Zahl
+          const picked = cardsList.selectedIndices.map(i => view.getCardFromRow(i));
+          const lists = picked.filter(c => c.isMailList);
+          const contacts = picked.filter(c => !c.isMailList);
+          const count = picked.length;
+          const dir = view.directory;
+          let action;
+          let name;
+          let listName;
+          if (lists.length && contacts.length) {
+            action = "delete-mixed";
+          } else if (lists.length) {
+            action = "delete-lists";
+            name = lists[0].displayName;
+          } else {
+            name = contacts[0].generateName(Services.prefs.getIntPref("mail.addr_book.lastnamefirst", 0));
+            action = dir?.isMailList ? "remove-contacts" : "delete-contacts";
+            listName = dir?.isMailList ? dir.dirName : undefined;
+          }
+          const which = /-contacts$/.test(action) ? `${action}-${count > 1 ? "multi" : "single"}` : action;
+          const [title, message] = await cw.document.l10n.formatValues([
+            { id: `about-addressbook-confirm-${action}-title`, args: { count } },
+            { id: `about-addressbook-confirm-${which}`, args: { count, name, list: listName } },
+          ]);
+          const n = extra.length;
+          const remove = !!dir?.isMailList;
+          const more = n == 1
+            ? tr(remove ? "One duplicate of this selection will also be removed from the list." : "One duplicate of this selection will also be deleted.")
+            : tr(remove ? "{n} duplicates of this selection will also be removed from the list." : "{n} duplicates of this selection will also be deleted.",
+              { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
+          if (!(await confirmDeleteContacts(cw, title, `${message}\n\n${more}`))) {
+            return;
+          }
+          const indexAfterDelete = cardsList.currentIndex;
+          view.__mcDeleteExtra = extra;
+          try {
+            view.deleteSelectedCards();
+          } finally {
+            delete view.__mcDeleteExtra;
+          }
+          cardsList.currentIndex = Math.min(indexAfterDelete, view.rowCount - 1);
+        };
+        cardsPane.__mcDupDelete = true;
+        restorers.push(() => {
+          cardsPane.deleteSelected = origAsk;
+          delete cardsPane.__mcDupDelete;
+        });
       }
       Adapter.prototype.__mcDedupe = true;
       restorers.push(() => {

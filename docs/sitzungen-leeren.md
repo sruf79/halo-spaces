@@ -38,8 +38,8 @@ Der letzte Weg im Einzelnen: Statt des Servers `claude remote-control` läuft je
 | Datei | Aufgabe |
 |---|---|
 | `tests/mac-remote-control.sh` | neue Startart `HALO_RC_ART=tmux` (Standard bleibt `server`): eigener tmux-Server `halo-<Name>`, das Skript bleibt als Aufpasser im Vordergrund und merkt sich das Gespräch in `~/halo-nacht/sitzung-<Name>.id` |
-| `tests/sitzungen-leeren.sh` | entscheidet alle 30 Minuten je Sitzung und tippt `/clear`; ohne `--scharf` nur Trockenlauf |
-| `tests/at.halo-spaces.sitzungen-leeren.plist` | Vorlage für den Dienst, als Trockenlauf |
+| `tests/sitzungen-leeren.sh` | entscheidet alle 30 Minuten je Sitzung und tippt `/clear`; ohne `--scharf` nur Trockenlauf (der Dienst läuft seit 12.12.2026 mit `--scharf`) |
+| `tests/at.halo-spaces.sitzungen-leeren.plist` | Vorlage für den Dienst (seit 12.12.2026 mit `--scharf`) |
 | `tests/sitzungen_leeren_test.zsh` | Prüfung mit Probedaten, ohne Claude und ohne tmux |
 
 **Fenster für alle Sitzungen (Maintainer 12.12.2026, „ja“ auf „Deine 00:00-Regel gilt für alle Sitzungen … ohne Probenächte, gleich scharf?“):** täglich 00:00 bis 01:15 (Wiener Zeit), für neon-board, designer, director, orga, comms, inspector und neon gleich; höchstens ein Leeren je Tag und Sitzung (Marke `leeren-<Name>.heute`). Die Fenster 07:00 bis 09:00 und bis 12:00 bzw. samstags 16:00 entfallen.

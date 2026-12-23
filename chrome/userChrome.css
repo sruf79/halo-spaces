@@ -23047,6 +23047,9 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
    zeichnet das System. Die Variablen brauchen !important, sonst gelten
    Thunderbirds Panel-Regeln */
 #mcQuickPanel {
+  /* Platz für den Rand um die Form mit Spitze (Haarlinie), erbt auch das
+     Popover „Custom…“; die Erweiterung rechnet ihn beim Setzen ein */
+  --mc-rim: 1px;
   --panel-background-color: var(--mt-popover-bg) !important;
   --panel-border-radius: var(--mt-popover-radius) !important;
   --panel-padding: 0 !important;
@@ -23056,6 +23059,13 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 
 #mcQuickPanel::part(content) {
   border-width: var(--mt-hairline) !important;
+}
+
+/* Windows und Linux: dazu der weiche Schatten */
+@media not (-moz-platform: macos) {
+  #mcQuickPanel {
+    --mc-rim: 8px;
+  }
 }
 
 /* Datumsauswahl der Datumsfelder (Schnellfenster): ein Popover in derselben
@@ -23111,7 +23121,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
    ins Fenster über. Den Schatten zeichnet unter macOS das System aus der
    Form, sonst ein Schatten auf der Form statt Thunderbirds Rechteck. Die
    Spitze blendet mit dem Fenster ein (kein eigenes Ein- oder Nachmessen) */
-#mcQuickPanel[mc-tip] {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip] {
   appearance: none !important;
   background: transparent !important;
   --panel-background-color: transparent !important;
@@ -23121,76 +23131,80 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 
 /* Rahmen ohne Rand und ohne Zuschnitt: extension/parts.css */
 
+/* (gilt auch für das Popover „Custom…“, #mcAlertCustom) */
 /* Rand um Karte und Spitze zusammen: vier um eine Haarlinie versetzte
    Schatten ohne Unschärfe zeichnen die Umrisslinie der ganzen Form */
-#mcQuickPanel[mc-tip] .mc-qc {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip] > :is(.mc-qc, .mc-qa) {
   --mc-tip-rim: drop-shadow(var(--mt-hairline) 0 0 var(--mt-popover-border)) drop-shadow(calc(-1 * var(--mt-hairline)) 0 0 var(--mt-popover-border))
                 drop-shadow(0 var(--mt-hairline) 0 var(--mt-popover-border)) drop-shadow(0 calc(-1 * var(--mt-hairline)) 0 var(--mt-popover-border));
   position: relative !important;
   border-radius: var(--mt-popover-radius) !important;
   background: var(--mt-popover-bg) !important;
   filter: var(--mc-tip-rim) !important;
+  /* rundum Platz für den Rand: außerhalb der Karte schneidet das Fenster ab
+     (auf der Seite der Spitze 9 px, siehe unten) */
+  margin: var(--mc-rim) !important;
 }
 
 @media not (-moz-platform: macos) {
-  #mcQuickPanel[mc-tip] .mc-qc {
+  :is(#mcQuickPanel, #mcAlertCustom)[mc-tip] > :is(.mc-qc, .mc-qa) {
     filter: var(--mc-tip-rim) drop-shadow(0 0 4px rgba(0, 0, 0, 0.2)) !important;
   }
 }
 
-#mcQuickPanel[mc-tip="start"] .mc-qc {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip="start"] > :is(.mc-qc, .mc-qa) {
   margin-inline-start: 9px !important;
 }
 
-#mcQuickPanel[mc-tip="end"] .mc-qc {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip="end"] > :is(.mc-qc, .mc-qa) {
   margin-inline-end: 9px !important;
 }
 
-#mcQuickPanel[mc-tip="top"] .mc-qc {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip="top"] > :is(.mc-qc, .mc-qa) {
   margin-block-start: 9px !important;
 }
 
-#mcQuickPanel[mc-tip="bottom"] .mc-qc {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip="bottom"] > :is(.mc-qc, .mc-qa) {
   margin-block-end: 9px !important;
 }
 
 /* Spitze 9 px hoch und 24 px breit samt Ansatz: Flanken aus einem weichen
    Bogen an der Kante, gerade Seiten, gerundete Spitze; das Feld reicht 1 px
    in die Karte, die Kante der Karte liegt bei 9 px */
-#mcQuickPanel[mc-tip] .mc-qc::before {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip] > :is(.mc-qc, .mc-qa)::before {
   content: "" !important;
   position: absolute !important;
   background: var(--mt-popover-bg) !important;
 }
 
-#mcQuickPanel:is([mc-tip="start"], [mc-tip="end"]) .mc-qc::before {
+:is(#mcQuickPanel, #mcAlertCustom):is([mc-tip="start"], [mc-tip="end"]) > :is(.mc-qc, .mc-qa)::before {
   top: calc(var(--mc-tip-y, 50%) - 12px) !important;
   width: 10px !important;
   height: 24px !important;
 }
 
-#mcQuickPanel:is([mc-tip="top"], [mc-tip="bottom"]) .mc-qc::before {
+:is(#mcQuickPanel, #mcAlertCustom):is([mc-tip="top"], [mc-tip="bottom"]) > :is(.mc-qc, .mc-qa)::before {
   left: calc(var(--mc-tip-x, 50%) - 12px) !important;
   width: 24px !important;
   height: 10px !important;
 }
 
-#mcQuickPanel[mc-tip="start"] .mc-qc::before {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip="start"] > :is(.mc-qc, .mc-qa)::before {
   left: -9px !important;
   clip-path: path("M10 0 L9 0 C9 3 8.2 4.6 6 6.4 L1.4 10.2 Q-0.6 12 1.4 13.8 L6 17.6 C8.2 19.4 9 21 9 24 L10 24 Z") !important;
 }
 
-#mcQuickPanel[mc-tip="end"] .mc-qc::before {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip="end"] > :is(.mc-qc, .mc-qa)::before {
   right: -9px !important;
   clip-path: path("M0 0 L1 0 C1 3 1.8 4.6 4 6.4 L8.6 10.2 Q10.6 12 8.6 13.8 L4 17.6 C1.8 19.4 1 21 1 24 L0 24 Z") !important;
 }
 
-#mcQuickPanel[mc-tip="top"] .mc-qc::before {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip="top"] > :is(.mc-qc, .mc-qa)::before {
   top: -9px !important;
   clip-path: path("M0 10 L0 9 C3 9 4.6 8.2 6.4 6 L10.2 1.4 Q12 -0.6 13.8 1.4 L17.6 6 C19.4 8.2 21 9 24 9 L24 10 Z") !important;
 }
 
-#mcQuickPanel[mc-tip="bottom"] .mc-qc::before {
+:is(#mcQuickPanel, #mcAlertCustom)[mc-tip="bottom"] > :is(.mc-qc, .mc-qa)::before {
   bottom: -9px !important;
   clip-path: path("M0 0 L0 1 C3 1 4.6 1.8 6.4 4 L10.2 8.6 Q12 10.6 13.8 8.6 L17.6 4 C19.4 1.8 21 1 24 1 L24 0 Z") !important;
 }

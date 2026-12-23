@@ -11197,6 +11197,8 @@ CAL_CHECK_JS = COMPOSE_CHECK_JS + r"""
   // (Schnellfenster mit „Delete“ schließen: einfaches Schließen legt dort an)
   const shutPop = async p => { if (p && p.state != "closed") { p.__mcDiscard ? p.__mcDiscard() : p.hidePopup(); await till(() => p.state == "closed", 2000); } };
   const partOf = p => p?.shadowRoot?.querySelector('[part~="content"]');
+  // (--mc-tip-x/-y zählen ab der Karte, das Schnellfenster hat um sie herum Platz für den Rand)
+  const cardTop = q => q.querySelector(".mc-qc").getBoundingClientRect().top - q.getBoundingClientRect().top;
   const today = () => { const t = cal.dtz.now(); t.isDate = true; return t; };"""
 
 
@@ -11626,6 +11628,110 @@ def calendar_checks(m, results):
         ok = not res.get("old") and all(good(k) for k in keys) and all(abs(e.get("diff", 99)) <= 1 and 0 <= e.get("gap", -9) <= 8 for e in exp)
         return ok, f"{res}"
     check("Schnellfenster am „+“: Today-Pane öffnet es direkt (Aufgaben: Task), Spitze vor dem Öffnen genau auf der Knopfmitte (auch Symbolleiste, aufgeklappt, am Bildschirmrand), eine Form mit dem Fenster", quick_tip_plus, results)
+
+    def quick_rim():
+        # Rand rundum (Board TRoTg Punkt 3): das Fenster ist auf jeder Seite mindestens --mc-rim größer als die Karte
+        # (sonst schneidet es die Haarlinie ab), bei Spitze links, rechts, oben und unten, zu und aufgeklappt; „Custom…“
+        # der Erinnerung hat dieselbe Form mit Spitze auf die Zeile „Alert“. Mit HALO_SHOTS (nur Mac) Bildschirmfotos
+        shots = os.environ.get("HALO_SHOTS", "") if sys.platform == "darwin" else ""
+        res = m.js(CAL_CHECK_JS + r"""
+          const SHOTS = %s, DARK = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const sx = w.screenX, sy = w.screenY, sw = w.outerWidth, sh = w.outerHeight;
+          const out = { visibility: d.visibilityState, cases: {} };
+          const qp0 = () => d.getElementById("mcQuickPanel");
+          const bild = async (name, ...pops) => {
+            if (!SHOTS) return;
+            await ruhig(400);
+            const rs = pops.map(x => x.getOuterScreenRect());
+            const x0 = Math.min(...rs.map(r => r.left)) - 24, y0 = Math.min(...rs.map(r => r.top)) - 24;
+            const x1 = Math.max(...rs.map(r => r.left + r.width)) + 24, y1 = Math.max(...rs.map(r => r.top + r.height)) + 24;
+            const path = `${SHOTS}/schnellfenster-rand-${name}-${DARK ? "dunkel" : "hell"}.png`;
+            try { await Subprocess.call({ command: "/usr/sbin/screencapture", arguments: ["-x", "-R", [x0, y0, x1 - x0, y1 - y0].map(Math.round).join(","), path] })
+                    .then(pr => pr.wait()); } catch (e) { return; }
+            (out.bilder ||= []).push(path);
+          };
+          // Rand: kleinster Abstand Karte–Fensterrand; Spitze: Mitte in Bildschirmkoordinaten gegen das Ziel
+          const look = (pop, target) => {
+            const card = pop.querySelector(":scope > .mc-qc, :scope > .mc-qa"), p = pop.getBoundingClientRect(), o = pop.getOuterScreenRect(), c = card.getBoundingClientRect();
+            const bc = csOf(card, "::before"), side = pop.getAttribute("mc-tip"), across = side == "top" || side == "bottom";
+            const margins = [c.left - p.left, p.right - c.right, c.top - p.top, p.bottom - c.bottom].map(v => Math.round(v * 10) / 10);
+            const mid = across ? o.left + (c.left - p.left) + parseFloat(bc.left) + parseFloat(bc.width) / 2
+              : o.top + (c.top - p.top) + parseFloat(bc.top) + parseFloat(bc.height) / 2;
+            const t = target();
+            return { side, margins, want: parseFloat(csOf(pop).getPropertyValue("--mc-rim")) || 1,
+                     diff: Math.round((mid - (across ? t.x : t.y)) * 10) / 10, tip: bc.clipPath.startsWith("path("),
+                     rim: (csOf(card).filter.match(/drop-shadow/g) || []).length };
+          };
+          const inMain = el => () => { const r = el.getBoundingClientRect(), o = el.ownerDocument.defaultView;
+            return { x: o.mozInnerScreenX + r.left + r.width / 2, y: o.mozInnerScreenY + r.top + r.height / 2 }; };
+          const inQuick = el => () => { const q = qp0(), o = q.getOuterScreenRect(), p = q.getBoundingClientRect(), r = el.getBoundingClientRect();
+            return { x: o.left + (r.left - p.left) + r.width / 2, y: o.top + (r.top - p.top) + r.height / 2 }; };
+          const opened = async () => { const q = await till(() => qp0()?.state == "open" && qp0(), 4000); await ruhig(500); return q; };
+          const measure = async (name, open, target) => {
+            open();
+            const q = await opened();
+            if (!q) return;
+            out.cases[name] = look(q, target);
+            await bild(`${name}-zu`, q);
+            q.querySelector(".mc-qc-summary").click(); await ruhig(700);
+            out.cases[`${name}-auf`] = look(q, target);
+            await bild(`${name}-auf`, q);
+          };
+          const closeQuick = async () => { await shutPop(qp0()); await ruhig(300); };
+          try {
+            w.moveTo(w.screen.availLeft, w.screen.availTop); await groesse(Math.min(1500, w.screen.availWidth), 900, 900);
+            await toCalendar(); w.switchToView?.("month"); await ruhig(1200);
+            const cells = [...d.querySelectorAll("calendar-month-day-box")].filter(vis);
+            // ein Tag links (Spitze am Anfang) und einer rechts (Spitze am Ende) in der zweiten Zeile
+            for (const [name, cell] of [["spitze-links", cells[8]], ["spitze-rechts", cells[12]]]) {
+              if (!cell) continue;
+              const r = cell.getBoundingClientRect();
+              g.__mcQuickArgs = { w, cell, start: cell.date ? new Date(cell.date.year, cell.date.month, cell.date.day) : new Date(),
+                rect: { left: w.mozInnerScreenX + r.left, top: w.mozInnerScreenY + r.top, width: r.width, height: r.height } };
+              await measure(name, () => Cu.evalInSandbox("enhancer.openQuickCreate(__mcQuickArgs.w, 'event', null, { start: __mcQuickArgs.start, allDay: true, at: { x: __mcQuickArgs.rect.left, y: __mcQuickArgs.rect.top, rect: __mcQuickArgs.rect, cell: __mcQuickArgs.cell } })", g),
+                () => inMain(cell.querySelector(".mc-qc-ghost"))());
+              await closeQuick();
+            }
+            const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(vis);
+            const bar = li.querySelector("button") || li;
+            await measure("spitze-oben", () => bar.click(), inMain(bar));
+            // „Custom…“ bei der Erinnerung: eigenes Popover mit Spitze auf die Zeile
+            const q = qp0(), f = q.__mc, ac = q.__mcAlertCustomParts;
+            f.alert.value = "CUSTOM"; f.alert.dispatchEvent(new w.Event("change", { bubbles: true }));
+            if (await till(() => ac.panel.state == "open", 3000)) {
+              await ruhig(500);
+              const c = look(ac.panel, inQuick(f.alert));
+              const top = ac.panel.getOuterScreenRect().top;
+              c.facing = c.side == "top" ? top >= inQuick(f.alert)().y : top < inQuick(f.alert)().y;
+              out.custom = c;
+              await bild("custom", q, ac.panel);
+              ac.panel.hidePopup(); await till(() => ac.panel.state == "closed", 2000);
+            }
+            await closeQuick();
+            await toMail();
+            if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(900); }
+            const nb = d.getElementById("mcTodayNew");
+            await measure("spitze-unten", () => nb.click(), inMain(nb));
+          } finally {
+            await closeQuick();
+            w.moveTo(sx, sy); await groesse(sw, sh, 800, { lage: [sx, sy] });
+          }
+          return out;""" % (json.dumps(shots), ADDON_ID))
+        for b in (res or {}).get("bilder", []):
+            print(f"Bild {b}", flush=True)
+        cases, custom = res.get("cases") or {}, res.get("custom") or {}
+        sides = {"spitze-links": "start", "spitze-rechts": "end", "spitze-oben": "top", "spitze-unten": "bottom"}
+        if (len(cases) < 8 or not custom) and res.get("visibility") == "hidden":
+            return True, f"Testfenster verdeckt – übersprungen {res}"
+        good = lambda c, side: (c.get("side") == side and min(c.get("margins") or [0]) >= c.get("want", 1) - 0.05
+                                and c.get("tip") and c.get("rim", 0) >= 4 and abs(c.get("diff", 99)) <= 1)
+        ok = (all(good(cases.get(n + z) or {}, side) for n, side in sides.items() for z in ("", "-auf"))
+              and custom.get("facing") and good(custom, custom.get("side") if custom.get("side") in ("top", "bottom") else "top"))
+        return ok, f"{res}"
+    check("Schnellfenster: Rand rundum geschlossen (Spitze links, rechts, oben, unten), „Custom…“ der Erinnerung mit Spitze auf die Zeile", quick_rim, results)
 
     def event_dialog():
         # Termin-Dialog: Schrift 13 px (Beschriftungen, Felder, Beschreibung in der Systemschrift), Abstand Beschriftung–Feld;
@@ -14910,7 +15016,7 @@ def calendar_checks(m, results):
           const tipY = parseFloat(qp?.style.getPropertyValue("--mc-tip-y"));
           out.month = { ghost: !!ghost, text: ghost?.textContent, bg: ghost && w.getComputedStyle(ghost).backgroundColor, tip: qp?.getAttribute("mc-tip"),
             color: (() => { const e = d.createElement("div"); e.style.color = testCalendar()?.getProperty("color"); d.documentElement.append(e); const c = w.getComputedStyle(e).color; e.remove(); return c; })(),
-            tipOff: gr && o ? Math.round(o.y + tipY - (w.mozInnerScreenY + gr.top + gr.height / 2)) : null,
+            tipOff: gr && o ? Math.round(o.y + cardTop(qp) + tipY - (w.mozInnerScreenY + gr.top + gr.height / 2)) : null,
             gapX: gr && o ? Math.round(qp.getAttribute("mc-tip") == "start" ? o.x - (w.mozInnerScreenX + gr.right) : (w.mozInnerScreenX + gr.left) - (o.x + o.width)) : null };
           const f = qp.__mc;
           f.title.value = "Halo Mittag"; f.title.dispatchEvent(new w.Event("input", { bubbles: true })); await ruhig(200);
@@ -14988,7 +15094,7 @@ def calendar_checks(m, results):
             const gh = cell.querySelector(".mc-qc-ghost"), gr = gh?.getBoundingClientRect(), o = qp?.getOuterScreenRect();
             const tipY = parseFloat(qp?.style.getPropertyValue("--mc-tip-y"));
             const res = { open: !!qp, n: frames.length, above: frames.filter(f => f.top < f.adBottom - 1).length, first: frames[0], last: frames.at(-1),
-                          tipOff: gr && o ? Math.round(o.y + tipY - (w.mozInnerScreenY + gr.top + gr.height / 2)) : null };
+                          tipOff: gr && o ? Math.round(o.y + cardTop(qp) + tipY - (w.mozInnerScreenY + gr.top + gr.height / 2)) : null };
             await shutPop(qp); await ruhig(300);
             res.afterCancel = !!cell.querySelector(".mc-qc-ghost");
             return res;
@@ -21144,7 +21250,7 @@ def run_checks(m, version, profile, results):
                             radius: w.getComputedStyle(ac.panel).getPropertyValue("--panel-border-radius").trim(),
                             // (mit Spitze am „+“ zeichnet die Karte .mc-qc Fläche und Rundung, das Panel ist durchsichtig)
                             quickRadius: p.hasAttribute("mc-tip") ? w.getComputedStyle(p.querySelector(".mc-qc")).borderTopLeftRadius : w.getComputedStyle(p).getPropertyValue("--panel-border-radius").trim(),
-                            bg: norm(w.getComputedStyle(ac.panel).getPropertyValue("--panel-background-color").trim()),
+                            bg: ac.panel.hasAttribute("mc-tip") ? w.getComputedStyle(ac.root).backgroundColor : norm(w.getComputedStyle(ac.panel).getPropertyValue("--panel-background-color").trim()),
                             quickBg: p.hasAttribute("mc-tip") ? w.getComputedStyle(p.querySelector(".mc-qc")).backgroundColor : norm(w.getComputedStyle(p).getPropertyValue("--panel-background-color").trim()) };
             out.units = [...ac.unit.children].map(o => o.localName == "hr" ? "—" : o.value);
             out.unitLabels = [...ac.unit.options].map(o => o.textContent);

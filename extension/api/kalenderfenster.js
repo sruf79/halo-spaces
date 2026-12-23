@@ -55,6 +55,9 @@ class EnhancerKalender {
       return node;
     };
     const pad = n => String(n).padStart(2, "0");
+    // Platz um die Karte mit Spitze (--mc-rim, CSS): das Fenster ist rundum so
+    // viel größer, --mc-tip-x/-y zählen ab der Karte
+    const rimOf = () => parseFloat(w.getComputedStyle(panel).getPropertyValue("--mc-rim")) || 0;
     const dateValue = dt => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
     const timeValue = dt => `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
     const parse = (dateStr, timeStr) => {
@@ -464,6 +467,29 @@ class EnhancerKalender {
         syncKind();
       };
       let acDone = false;
+      // Spitze auf die Mitte des Auslösers („Alert“): oben, wenn das Popover
+      // darunter steht, sonst unten. Die Seite steht schon vor dem Öffnen fest;
+      // nach dem Öffnen (und wenn Gecko es verschiebt) aus der echten Lage
+      const aimAlertTip = () => {
+        // (in Bildschirmkoordinaten: unter Windows hat das Popup eigene)
+        const q = panel.getOuterScreenRect(), p = panel.getBoundingClientRect(), a = f.alert.getBoundingClientRect();
+        const left = q.left + (a.left - p.left), top = q.top + (a.top - p.top);
+        const rim = rimOf();
+        let below, acLeft;
+        if (acPanel.state == "open") {
+          const o = acPanel.getOuterScreenRect();
+          below = o.top + o.height / 2 > top + a.height / 2;
+          acLeft = o.left + rim;
+        } else {
+          below = top + a.height + (acPanel.__mcHeight || 130) <= w.screen.availTop + w.screen.availHeight;
+          acLeft = left;
+        }
+        const width = ac.root.getBoundingClientRect().width || 248;
+        acPanel.setAttribute("mc-tip", below ? "top" : "bottom");
+        acPanel.style.setProperty("--mc-tip-x", `${Math.round(Math.max(32, Math.min(width - 32, left + a.width / 2 - acLeft)))}px`);
+        return below;
+      };
+      acPanel.addEventListener("popuppositioned", event => event.target == acPanel && acPanel.state == "open" && aimAlertTip());
       const openAlertCustom = () => {
         if (panel.state != "open" || acPanel.state == "open" || acPanel.state == "showing") {
           return;
@@ -473,7 +499,8 @@ class EnhancerKalender {
         // Pfeil auf die Zeile „Alert“ (dafür die Zeilen aufgeklappt), das Popover
         // darunter bzw. darüber, wo kein Platz ist
         root.toggleAttribute("data-expanded", true);
-        acPanel.openPopup(f.alert, "after_start", 0, 0, false, false);
+        const below = aimAlertTip();
+        acPanel.openPopup(f.alert, below ? "after_start" : "before_start", -rimOf(), 0, false, false);
       };
       panel.__mcAlertCustom = openAlertCustom;
       const okAlertCustom = () => {
@@ -510,6 +537,10 @@ class EnhancerKalender {
         }
       });
       acPanel.addEventListener("popupshown", event => {
+        if (event.target == acPanel) {
+          acPanel.__mcHeight = acPanel.getOuterScreenRect().height || acPanel.__mcHeight;
+          aimAlertTip();
+        }
         if (event.target == acPanel && kind() == "rel") {
           ac.num.focus();
           ac.num.select();
@@ -1123,7 +1154,8 @@ class EnhancerKalender {
         const bottom = Math.min(winT + w.innerHeight, scrT + w.screen.availHeight) - 8;
         const toRight = ghost ? toRightOfCell : cell.left + cell.width / 2 < winL + w.innerWidth / 2;
         // (mit Spitze: das Panel ist um sie breiter und berührt den Termin fast)
-        const pw = ghost ? PANEL_W + TIP : PANEL_W;
+        const rim = ghost ? rimOf() : 0;
+        const pw = ghost ? PANEL_W + TIP + rim : PANEL_W;
         const gap = ghost ? 2 : 6;
         const x = toRight ? cell.left + cell.width + gap : cell.left - gap - pw;
         const y = cell.top + cell.height / 2 - height / 2;
@@ -1134,7 +1166,7 @@ class EnhancerKalender {
         };
         // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt: die
         // 24 px breite Spitze samt weichem Ansatz bleibt neben den runden Ecken)
-        placed.tip = Math.round(Math.max(TIP_EDGE, Math.min(height - TIP_EDGE, cell.top + cell.height / 2 - placed.y)));
+        placed.tip = Math.round(Math.max(TIP_EDGE, Math.min(height - 2 * rim - TIP_EDGE, cell.top + cell.height / 2 - placed.y - rim)));
         return placed;
       };
       // Höhe erst nach dem Öffnen bekannt: mit der Höhe vom letzten Mal öffnen
@@ -1229,12 +1261,14 @@ class EnhancerKalender {
       const lo = Math.max(8, w.screen.availLeft - w.mozInnerScreenX + 8);
       const right = Math.min(w.innerWidth, screenRight - w.mozInnerScreenX) - 8;
       const mid = r.left + r.width / 2;
-      const left = Math.round(right - lo >= PANEL_W ? Math.max(lo, Math.min(mid - PANEL_W / 2, right - PANEL_W)) : lo);
+      const rim = rimOf();
+      const pw = PANEL_W + 2 * rim;
+      const left = Math.round(right - lo >= pw ? Math.max(lo, Math.min(mid - pw / 2, right - pw)) : lo);
       // (Gecko rundet den Versatz zum Knopf auf ganze Pixel: die Spitze vom
       // tatsächlichen linken Rand aus rechnen, nicht vom gewünschten)
       const off = Math.round(left - r.left);
       panel.setAttribute("mc-tip", below ? "top" : "bottom");
-      panel.style.setProperty("--mc-tip-x", `${Math.max(TIP_EDGE, Math.min(PANEL_W - TIP_EDGE, mid - Math.round(r.left + off)))}px`);
+      panel.style.setProperty("--mc-tip-x", `${Math.max(TIP_EDGE, Math.min(PANEL_W - TIP_EDGE, mid - Math.round(r.left + off) - rim))}px`);
       panel.openPopup(target, below ? "after_start" : "before_start", off, below ? 4 : -4);
     } else {
       panel.openPopup(null, "", Math.round(w.innerWidth / 2 - 190), 80, false, false);

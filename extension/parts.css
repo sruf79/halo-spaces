@@ -89,7 +89,8 @@ dialog::part(dialog-button) {
    (die Mitte der Spitze ist ab der Kante der Karte gerechnet), ohne Zuschnitt
    und ohne Thunderbirds rechteckigen Schatten, damit der Schatten der Form
    Platz hat */
-#mcQuickPanel[mc-tip]::part(content) {
+#mcQuickPanel[mc-tip]::part(content),
+#mcAlertCustom[mc-tip]::part(content) {
   border-width: 0 !important;
   overflow: visible !important;
   box-shadow: none !important;

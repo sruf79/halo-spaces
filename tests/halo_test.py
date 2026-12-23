@@ -29816,8 +29816,11 @@ Neu
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
           const other = MailServices.ab.getDirectory("jsaddrbook://history.sqlite");
+          // gleicher Mensch: gleiche E-Mail, die Karte ohne E-Mail teilt eine Nummer mit ihr
+          // (ohne E-Mail und ohne gemeinsame Nummer gilt sie seit der Regel sameContact nicht als Dublette)
           const add = (dir, name, mail) => { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
-            c.displayName = name; c.primaryEmail = mail; return dir.addCard(c); };
+            c.displayName = name; c.primaryEmail = mail; if (name == "Dupli Kat") c.setProperty("CellularNumber", "+43 660 5550101");
+            return dir.addCard(c); };
           const NAME = "Dupli Kat";
           const count = () => MailServices.ab.directories.reduce((n, d) => n + d.childCards.filter(c => c.displayName == NAME).length, 0);
           const cards = [add(book, NAME, "dupli@example.invalid"), add(other, NAME, "dupli@example.invalid"),
@@ -29853,6 +29856,63 @@ Neu
               and res.get("rebuilt") == 0 and res.get("ella"))
         return ok, f"{res}"
     check("Adressbuch: Löschen eines zusammengeführten Kontakts löscht auch seine Dubletten, sie kommen nach dem Neuaufbau nicht wieder", ab_dedupe_delete, results)
+
+    def ab_dedupe_namesake():
+        # Zwei verschiedene Personen gleichen Namens ohne E-Mail (verschiedene Nummern)
+        # galten als Dublette: die zweite war unsichtbar und wurde beim Löschen der
+        # ersten mitgelöscht, ohne dass die Rückfrage es sagte (kein Rückgängig).
+        # Erwartet: beide stehen in der Liste, Löschen des einen lässt den anderen;
+        # echte Dubletten (gleiche Nummer mit/ohne Landesvorwahl) bleiben ein Eintrag,
+        # die Rückfrage nennt die Zahl der mitgelöschten, Abbrechen löscht nichts
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          const add = (name, mail, tel) => { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+            c.displayName = name; c.primaryEmail = mail; c.setProperty("CellularNumber", tel); return book.addCard(c); };
+          const T = "Thomas Namensvetter", P = "Paula Paarig";
+          const count = name => book.childCards.filter(c => c.displayName == name).length;
+          add(T, "", "+43 660 1110001"); add(T, "", "+43 660 2220002");
+          add(P, "", "+43 660 3330003"); add(P, "paula@example.invalid", "0660 333 00 03");
+          """ + OPEN_BOOKS_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global;
+          const out = { tab: !!cw, hook: !!cw?.cardsPane?.__mcDupDelete };
+          try {
+            cw.cardsPane.displayBook(null);
+            const list = cw.document.getElementById("cards");
+            const rows = () => [...Array(list.view.rowCount).keys()];
+            const shown = name => rows().filter(i => list.view.getCardFromRow(i)?.displayName == name).length;
+            const pick = name => { list.selectedIndex = rows().find(i => list.view.getCardFromRow(i)?.displayName == name); };
+            await until(() => shown(P) == 1 && shown(T) >= 1, 5000); await ruhig(500);
+            out.rowsT = shown(T); out.rowsP = shown(P);
+            // einen der beiden Thomas löschen: der andere bleibt
+            pick(T); await ruhig(300);
+            list.view.deleteSelectedCards(); await ruhig(800);
+            out.leftT = count(T);
+            // echte Dublette: Rückfrage (ersetzt) nennt eine mitgelöschte, Abbrechen löscht nichts
+            if (out.hook) {
+              pick(P); await ruhig(300);
+              Cu.evalInSandbox("globalThis.__mcRealAsk = confirmDeleteContacts; globalThis.__mcAsked = []; globalThis.__mcSay = false; confirmDeleteContacts = async (win, title, text) => { __mcAsked.push({ title, text, one: tr('One duplicate of this selection will also be deleted.') }); return __mcSay; };", g);
+              try {
+                await cw.cardsPane.deleteSelected(); await ruhig(500);
+                out.cancelP = count(P);
+                Cu.evalInSandbox("__mcSay = true;", g);
+                await cw.cardsPane.deleteSelected(); await ruhig(800);
+                out.asked = JSON.parse(Cu.evalInSandbox("JSON.stringify(__mcAsked)", g));
+              } finally { Cu.evalInSandbox("confirmDeleteContacts = globalThis.__mcRealAsk;", g); }
+              out.leftP = count(P);
+            }
+          } finally {
+            book.deleteCards(book.childCards.filter(c => c.displayName == T || c.displayName == P)); await ruhig(300);
+            tm.closeTab(abTab); await toMail();
+          }
+          return out;""".replace("__ADDON__", ADDON_ID))
+        asked = res.get("asked") or []
+        ok = (res.get("tab") and res.get("hook") and res.get("rowsT") == 2 and res.get("rowsP") == 1 and res.get("leftT") == 1
+              and res.get("cancelP") == 2 and res.get("leftP") == 0 and len(asked) == 2
+              and all(a.get("one") and a["text"].endswith(a["one"]) and a.get("title") for a in asked))
+        return ok, f"{res}"
+    check("Adressbuch: gleichnamige Personen ohne gemeinsame E-Mail oder Nummer stehen beide in der Liste, Löschen nimmt nur die gewählte; die Rückfrage nennt mitgelöschte Dubletten", ab_dedupe_namesake, results)
 
     def ab_dedupe_new_contact():
         # Thunderbird fügt neue Kontakte ohne Sortieren in die Liste ein, die

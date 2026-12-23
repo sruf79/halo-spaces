@@ -11294,7 +11294,7 @@ CAL_CHECK_JS = COMPOSE_CHECK_JS + r"""
   const shutPop = async p => { if (p && p.state != "closed") { p.__mcDiscard ? p.__mcDiscard() : p.hidePopup(); await till(() => p.state == "closed", 2000); } };
   const partOf = p => p?.shadowRoot?.querySelector('[part~="content"]');
   // (--mc-tip-x/-y zählen ab der Karte, das Schnellfenster hat um sie herum Platz für den Rand)
-  const cardTop = q => q.querySelector(".mc-qc").getBoundingClientRect().top - q.getBoundingClientRect().top;
+  const qcTop = q => q.querySelector(".mc-qc").getBoundingClientRect().top - q.getBoundingClientRect().top;
   const today = () => { const t = cal.dtz.now(); t.isDate = true; return t; };"""
 
 
@@ -15093,7 +15093,7 @@ def calendar_checks(m, results):
           const tipY = parseFloat(qp?.style.getPropertyValue("--mc-tip-y"));
           out.month = { ghost: !!ghost, text: ghost?.textContent, bg: ghost && w.getComputedStyle(ghost).backgroundColor, tip: qp?.getAttribute("mc-tip"),
             color: (() => { const e = d.createElement("div"); e.style.color = testCalendar()?.getProperty("color"); d.documentElement.append(e); const c = w.getComputedStyle(e).color; e.remove(); return c; })(),
-            tipOff: gr && o ? Math.round(o.y + cardTop(qp) + tipY - (w.mozInnerScreenY + gr.top + gr.height / 2)) : null,
+            tipOff: gr && o ? Math.round(o.y + qcTop(qp) + tipY - (w.mozInnerScreenY + gr.top + gr.height / 2)) : null,
             gapX: gr && o ? Math.round(qp.getAttribute("mc-tip") == "start" ? o.x - (w.mozInnerScreenX + gr.right) : (w.mozInnerScreenX + gr.left) - (o.x + o.width)) : null };
           const f = qp.__mc;
           f.title.value = "Halo Mittag"; f.title.dispatchEvent(new w.Event("input", { bubbles: true })); await ruhig(200);
@@ -15171,7 +15171,7 @@ def calendar_checks(m, results):
             const gh = cell.querySelector(".mc-qc-ghost"), gr = gh?.getBoundingClientRect(), o = qp?.getOuterScreenRect();
             const tipY = parseFloat(qp?.style.getPropertyValue("--mc-tip-y"));
             const res = { open: !!qp, n: frames.length, above: frames.filter(f => f.top < f.adBottom - 1).length, first: frames[0], last: frames.at(-1),
-                          tipOff: gr && o ? Math.round(o.y + cardTop(qp) + tipY - (w.mozInnerScreenY + gr.top + gr.height / 2)) : null };
+                          tipOff: gr && o ? Math.round(o.y + qcTop(qp) + tipY - (w.mozInnerScreenY + gr.top + gr.height / 2)) : null };
             await shutPop(qp); await ruhig(300);
             res.afterCancel = !!cell.querySelector(".mc-qc-ghost");
             return res;

@@ -3167,6 +3167,10 @@ def scrollbar_checks(m, results):
           const stelle = wert => { g.__haloLesen ||= R.einstellung; R.einstellung = wert ? () => wert : g.__haloLesen; Services.obs.notifyObservers(null, "mac_app_activate"); };
         """ % ADDON_ID
         messen = r"""
+          // Sprung nach oben: die Leiste blendet erst im nächsten Bild ein (Scroll-Ereignis), daher bis dahin warten, sonst
+          // gilt „Leiste aus“ schon vor dem Einblenden (unter Windows belegt, Lauf 51322503227: danach aktiv, Greifzone 0px)
+          const oben = async () => { if (!sc.scrollTop) return; let s = false; sc.addEventListener("scroll", () => (s = true), { once: true });
+            sc.scrollTop = 0; await until(() => s, 1500); await until(() => leiste().hasAttribute("active"), 500); };
           const zustand = async () => { await bis(() => !a3.document.documentElement.classList.contains("mc-bar-wins"), "Greifzone der Trennlinie wieder frei", 4000); await ruhig(600); const l = lage(), s = await spalten(), karte = sc.querySelector(".card-container");
             return { ...l, ...s, inhalt: [sc.clientWidth, Math.round(karte.getBoundingClientRect().right)],
                      griff: stil(teil("thumb")).pointerEvents, zone: a3.getComputedStyle(a3.document.querySelector('hr[is="pane-splitter"][resize-direction="horizontal"]'), "::before").insetInlineStart }; };
@@ -3174,7 +3178,7 @@ def scrollbar_checks(m, results):
         try:
             res = m.js(SCROLL_JS + setzen + messen + r"""
               const out = { gelesen: R.einstellung() };
-              stelle("WhenScrolling"); sc.scrollTop = 0; await bis(() => !leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 0, "Leiste aus", 5000);
+              stelle("WhenScrolling"); await oben(); await bis(() => !leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 0, "Leiste aus", 5000);
               out.scrollen = await zustand();
               stelle("Always"); out.immer = await zustand();
               // Mailtext: eine danach geöffnete lange Mail zeigt den Griff ohne Scrollen (Spalten 8 bis 3 von rechts)
@@ -3206,7 +3210,7 @@ def scrollbar_checks(m, results):
             res["gezogen"] = m.js(SCROLL_JS + "await until(() => sc.scrollTop > 100, 1500); return Math.round(sc.scrollTop);")
             m.pointer([{"type": "pointerMove", "duration": 0, "x": x - 300, "y": y, "origin": "viewport"}])
             res.update(m.js(SCROLL_JS + setzen + messen + r"""
-              stelle("WhenScrolling"); sc.scrollTop = 0; await bis(() => !leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 0, "Leiste wieder aus", 5000);
+              stelle("WhenScrolling"); await oben(); await bis(() => !leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 0, "Leiste wieder aus", 5000);
               return { wieder: await zustand() };"""))
         finally:
             m.js(setzen + "stelle(null); return 1;")

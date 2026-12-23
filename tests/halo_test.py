@@ -3615,7 +3615,9 @@ def reading_checks(m, results):
               and (res.get("ausNachher") or [0, 0, 0, 0])[3] > 100
               and (res.get("filter") or [""])[:2] == [" ", True])
         return ok, str(res)
-    check("Mail: Leertaste in der Mailliste blendet die ausgeblendete Leseansicht ein, blättert je Druck eine sichtbare Höhe und springt am Ende zur nächsten Mail der Liste (nicht zur nächsten ungelesenen), gleich wie sortiert", space_key, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Mail: Leertaste in der Mailliste blendet die ausgeblendete Leseansicht ein, blättert je Druck eine sichtbare Höhe und springt am Ende zur nächsten Mail der Liste (nicht zur nächsten ungelesenen), gleich wie sortiert", space_key, results,
+          nach="Mail: F8 bzw. Ansicht > Layout > Nachrichtenvorschau klappt die Leseansicht zu, die Mailliste nimmt die ganze Breite, erneut F8 bringt sie in alter Breite zurück (GitHub #81)")
 
     def space_conversation():
         # Leertaste bei Konversationen (Karten): vorher sprang sie sofort weiter, weil sie die verdeckte Einzelansicht bzw.
@@ -7804,7 +7806,9 @@ def compose_checks(m, results):
           } finally { await closeCompose(cw); }""")
         ok = bool(res.get("open")) and res.get("qs") == 3 and res["gapEmpty"] == 0 and res["gapText"] > 5 and res["sent"]
         return ok, f"{res}"
-    check("Verfassen: Antwort auf eine Weiterleitung zeigt je Ebene einen durchgehenden Zitatbalken", compose_reply_quote_bars, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Verfassen: Antwort auf eine Weiterleitung zeigt je Ebene einen durchgehenden Zitatbalken", compose_reply_quote_bars, results,
+          nach="Verfassen wie Apple Mail: Symbole mittig, Senden rund rechts, „Aa“ für die Formatleiste, Bezeichnungen links, Absender-Menü mit 24-px-Zeilen; Weiterleitung mit Apple-Kopf; Anhänge als Kacheln")
 
     def compose_identity_dots():
         # Kontopunkt vor dem Absender (GitHub #74): 8-px-Punkt, 7 px bis zur Adresse, in derselben Farbe wie der Punkt
@@ -7907,7 +7911,9 @@ def compose_checks(m, results):
           } finally { await closeCompose(cw); }""")
         ok = res.get("open") and res.get("clean") is False and res.get("typed") is True and res.get("rebuilt") and res.get("modified") is True
         return ok, f"{res}"
-    check("Weiterleiten: vor dem Umbau des Weiterleitungskopfs Getipptes bleibt „geändert“ (Rückfrage beim Schließen)", forward_keeps_typing, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Weiterleiten: vor dem Umbau des Weiterleitungskopfs Getipptes bleibt „geändert“ (Rückfrage beim Schließen)", forward_keeps_typing, results,
+          nach="Verfassen: Kontopunkt vor dem Absender und vor jeder Adresse im Menü, 8 px, 7 px bis zur Adresse, Farbe wie in der Ordnerliste (auch ohne gesetzte Kontofarbe); Lokale Ordner ohne Punkt, Adressen bündig (GitHub #74)")
 
     def compose_family():
         # Knopf-Familie im Verfassen-Fenster: Senden einziger leuchtender Knopf (Systemfarbe mit Verlauf und Licht), Maus

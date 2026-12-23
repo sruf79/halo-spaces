@@ -34110,6 +34110,9 @@ Neu
           await bis(() => caps().length == 1, "Kapsel im Suchfeld", 6000);
           out.showAll = { mode: tm.currentTabInfo.mode.name, term: bar.value, caps: caps() };
           await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig", 10000); await ruhig(800);
+          // Name in der Kapsel ganz lesbar (maß früher die schon gestauchte Kapsel, das Feld blieb dann zu schmal)
+          const wort = bar.shadowRoot.querySelector("#mc-caps .mc-cap-v");
+          out.kapsel = { text: wort.scrollWidth, platz: wort.clientWidth, feld: Math.round(bar.getBoundingClientRect().width) };
           out.showAll.hits = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).join();
           // Klick auf „Karte drei“: dieselbe Suche, genau diese Mail gewählt
           cw = await openCard();
@@ -34142,6 +34145,7 @@ Neu
               and not nr.get("sameRow") and wd.get("cols") == 2 and wd.get("sameRow") and wd.get("colW", 0) >= 374
               and wd.get("notesFull") and wd.get("recentFull")
               and res.get("showAll") == {"mode": "mail3PaneTab", "term": "", "caps": ["|Rita Recent"], "hits": "kk-4,kk-3,kk-2,kk-1"}
+              and 0 < (res.get("kapsel") or {}).get("text", 0) <= (res.get("kapsel") or {}).get("platz", 0)
               and res.get("capsClick") == ["|Rita Recent"]
               and res.get("selected") == "kk-3@example.invalid")
         return ok, f"{res}"

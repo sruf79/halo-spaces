@@ -33828,7 +33828,11 @@ Neu
         # verschwindet wieder. Antwortet der Index langsam, bleibt die Liste bis dahin leer; scheitert die Abfrage, endet die
         # Suche ohne Treffer; ist er abgeschaltet, fehlen Zeile und Menüpunkt. (Andere Prüfungen haben eigene Mails mit
         # Anhang: verglichen werden nur die eigenen, „an-…“, der leere Zustand mit allen Zeilen.)
-        res = m.js(r"""
+        # (viele Suchen nacheinander, rund 28 s auf einem freien Rechner: mehr als 30 s Skriptzeit, sonst bricht sie auf einem
+        # belegten ab und ihr Rest stört die Prüfungen danach)
+        m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+        try:
+            res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const { GlodaMsgIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/IndexMsg.sys.mjs");
           const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
@@ -33950,6 +33954,8 @@ Neu
             for (const f of [A, B]) f.parent.propagateDelete(f, true);
           }
           return out;""".replace("ADDON", ADDON_ID))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
         only = lambda key, want: res.get(key) == [want, want, ""]
         slow = res.get("slow") or {}
         ok = (res.get("kinds") == "subject,body,attachment,recent" and res.get("text") == "Attachment name contains:rech"

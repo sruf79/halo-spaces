@@ -36373,6 +36373,26 @@ Neu
         return ok, f"{res}"
     check("Einstellungen minimalistisch: Abhängiges erst bei Bedarf, keine leere Überschrift (GitHub #58), ohne die am 17.11.2026 entfernten Optionen, Fehlerbehebung mit Offline-Kopie, Knopf „Reset“ für die Reihenfolge der Bereiche und Protokoll, Gruppen „Appearance & Spaces“ (Lichtschein, Design ohne Flackern), Mail, Calendar, Fifth space zuerst, Wahl des fünften Platzes mit Adresse erst bei Website, Ort fürs Wetter als Auswahlmenü mit Zustand, Einzelheiten im ⓘ, Fehlerbehebung eingeklappt", options_minimal, results)
 
+    def pref_discard_to():
+        # Ziel beim Wischen: gespeichert und geprüft, aber noch ohne Zeile (kommt mit dem Wischen)
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const ext = ExtensionParent.GlobalManager.getExtension("%s"), g = ext.experimentAPIManager.global;
+          const api = Cu.evalInSandbox("mailCards.prototype.getAPI({})", g).mailCards;
+          const P = "extensions.mailcards.discardTo", has = () => Services.prefs.prefHasUserValue(P);
+          const read = async () => [(await api.getSettings()).discardTo, Cu.evalInSandbox("discardTo()", g), has()];
+          const out = { start: await read() };
+          try {
+            await api.setSetting("discardTo", "trash"); out.trash = await read();
+            out.bad = await api.setSetting("discardTo", "delete").then(() => false, () => true); out.kept = await read();
+            await api.setSetting("discardTo", "archive"); out.back = await read();
+          } finally { Services.prefs.clearUserPref(P); }
+          return out;''' % ADDON_ID)
+        ok = res == {"start": ["archive", "archive", False], "trash": ["trash", "trash", True], "bad": True,
+                     "kept": ["trash", "trash", True], "back": ["archive", "archive", False]}
+        return ok, f"{res}"
+    check("Einstellungen: Ziel verworfener Nachrichten ist ohne Wahl „Archive“, „Trash“ wird gespeichert, andere Werte werden abgelehnt, der Standard hinterlässt nichts im Profil", pref_discard_to, results)
+
     def pref_chat_more():
         # Einstellungen: Kategorie „Chat & More“ (deutsch „Chat & mehr“): Thunderbirds Chat-Einstellungen nur bei „Chat“ auf dem
         # fünften Platz, sonst darunter ein Hinweis, was der Platz zeigt; die Wahl selbst steht seit 20.11.2026 in den

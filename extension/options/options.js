@@ -6,7 +6,7 @@ const api = browser.mailCards;
 
 // Texte aus der zentralen Tabelle der Erweiterung (getTranslations)
 let TABLE = {};
-const t = english => TABLE[english] ?? english;
+const t = english => TABLE[english] ?? english.split("|")[0]; // „Text|Zusammenhang“ wie tr()
 
 function el(tag, props = {}, ...kids) {
   const node = document.createElement(tag);

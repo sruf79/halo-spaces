@@ -18955,6 +18955,7 @@ const SETTINGS = {
   darkMessages: ["mail.dark-reader.enabled", "bool", true],
   undoSend: [UNDO_SEND_PREF, "int", 10],
   followUp: [FOLLOWUP_PREF, "bool", true],
+  discardTo: [DISCARD_PREF, "string", "archive"],
   weather: [WEATHER_PREF, "bool", false],
   weatherPlace: [WEATHER_PLACE_PREF, "string", ""],
   fifthSpace: [FIFTH_PREF, "string", "chat"],
@@ -19071,6 +19072,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           const [pref, type, def] = spec;
           // fünfter Bereich: nur bekannte Werte, Adresse nur http(s)
           if (key == "fifthSpace" && !FIFTH_CHOICES.includes(value)) throw new Error("not a choice");
+          if (key == "discardTo" && value !== null && !DISCARD_CHOICES.includes(value)) throw new Error("not a choice");
           if (key == "fifthSpaceUrl") {
             const url = FifthSpace.normalizeURL(value);
             if (url === null) throw new Error("not a web address");

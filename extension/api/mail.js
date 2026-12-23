@@ -866,6 +866,16 @@ const Remind = {
   },
 };
 
+// Ziel beim Wischen nach links („Move discarded messages into“); die Zeile in den
+// Einstellungen kommt mit dem Wischen. Ein unbekannter Wert gilt wie der Standard
+// „archive“: nie versehentlich löschen. Entf-Taste und Löschknopf betrifft das nicht.
+const DISCARD_PREF = "extensions.mailcards.discardTo";
+const DISCARD_CHOICES = ["archive", "trash"];
+function discardTo() {
+  const value = Services.prefs.getStringPref(DISCARD_PREF, "archive");
+  return DISCARD_CHOICES.includes(value) ? value : "archive";
+}
+
 // ---------- Nachfassen (wie „Follow Up“ in Apple Mail) ----------
 // Eigene Mails, auf die nach 3 Tagen (bis 14) noch keine Antwort kam, zeigt
 // halo.spaces als Hinweis über dem Posteingang: „Keine Antwort: „Betreff“ an

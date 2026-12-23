@@ -12395,6 +12395,8 @@ def calendar_checks(m, results):
         # dlg.setTimeout auf; die ESR wirft dabei NS_ERROR_NOT_INITIALIZED (kalenderfenster.js) in die Fehlerkonsole (CI esr,
         # während einer Today-Pane-Prüfung, die calendar.week.start umstellt), neuere Fassungen schlucken es still. Darum
         # zählt die Prüfung die Aufrufe von setTimeout am Fenster ab dem Schließen (muss 0 sein, in jeder Fassung).
+        # Ebenso ein geschlossenes zweites Hauptfenster: sein Mini-Kalender hört weiter auf den Wochenbeginn und meldete
+        # „monthchange“ an die Terminliste der Today-Pane (CI esr: 3 Fenster einer früheren Prüfung × 6 Umstellungen)
         # Nachgestellt: nach dem Schließen (sofort, nach dem Abbau, später) eine Beschriftung ändern, Wochenbeginn umstellen
         res = m.js(CAL_CHECK_JS + r"""
           for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
@@ -12405,8 +12407,14 @@ def calendar_checks(m, results):
           const errs = [], out = { errs };
           const lis = { observe: msg => { try { if (msg instanceof Ci.nsIScriptError && !(msg.flags & Ci.nsIScriptError.warningFlag)
             && /kalenderfenster\.js/.test(msg.sourceName || "")) errs.push(`${String(msg.errorMessage).slice(0, 120)} (${msg.lineNumber})`); } catch {} } };
-          let dw = null;
+          let dw = null, nw = null;
           try {
+            nw = w.openDialog("chrome://messenger/content/messenger.xhtml", "_blank", "chrome,all,dialog=no");
+            await bis(() => nw.document?.getElementById("agenda")?.__mcFollow, "Today-Pane im zweiten Hauptfenster", 15000);
+            // (nur Aufrufe aus kalenderfenster.js nach dem Schließen)
+            out.haupt = 0; const nwOrig = nw.setTimeout;
+            nw.setTimeout = function (...a) { if (nw.closed && /kalenderfenster\.js/.test(new Error().stack)) out.haupt++; return nwOrig.apply(this, a); };
+            nw.close(); await bis(() => nw.closed, "zweites Hauptfenster zu", 5000); w.focus();
             await toCalendar(); w.modifyEventWithDialog(saved, true);
             dw = await winUrl("calendar-event-dialog"); if (!dw) throw new Error("Termin-Dialog nicht offen");
             out.tidy = !!(await till(() => dw.__mcTidy, 8000));
@@ -12429,12 +12437,13 @@ def calendar_checks(m, results):
           } finally {
             try { Services.console.unregisterListener(lis); } catch {}
             if (wsWas === null) Services.prefs.clearUserPref(PREF); else Services.prefs.setIntPref(PREF, wsWas);
+            if (nw && !nw.closed) { nw.close(); await till(() => nw.closed, 4000); }
             if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
             try { await c.deleteItem(saved); } catch {}
           }
           return out;""")
         ok = (res.get("tidy") is True and res.get("label") is True and res.get("before") == "Halo vorher"
-              and res.get("calls") == [] and res.get("errs") == [])
+              and res.get("calls") == [] and res.get("haupt") == 0 and res.get("errs") == [])
         return ok, f"{res}"
     check("Termin-Dialog: nach dem Schließen keine Fehler aus dem Beobachter der Beschriftungen (NS_ERROR_NOT_INITIALIZED)",
           event_dialog_closed_quiet, results)

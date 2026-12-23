@@ -1376,6 +1376,11 @@ class EnhancerKalender {
     // das Monatsende hinaus; beim Scrollen dorthin wandert der graue Kreis auf
     // die blassen Tage des Folgemonats, der Monat des Mini-Kalenders bleibt)
     const onMmMonth = () => {
+      // geschlossenes Hauptfenster: sein Mini-Kalender hört weiter auf den Wochenbeginn und meldet dabei
+      // „monthchange“ – das Fenster nicht mehr aufrufen (die ESR wirft NS_ERROR_NOT_INITIALIZED)
+      if (w.closed) {
+        return;
+      }
       w.setTimeout(() => {
         const y = Number(mm.getAttribute("year"));
         const m = Number(mm.getAttribute("month"));

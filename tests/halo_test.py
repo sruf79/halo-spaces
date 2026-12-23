@@ -34995,6 +34995,32 @@ Neu
         return ok, f"{res}"
     check("Einstellungen: Arbeitstage, Chat-Vorschau (dunkel „Dark“), Schlagwörter lesbar, Knöpfe, Update-Chronik, Ports, schmales Fenster, Schriftgröße, Kryptographie-Module", settings_details, results)
 
+    def settings_last_pane_again():
+        # Öffnen die Einstellungen mit der zuletzt gezeigten Kategorie (hier Chat) und wählt man eine andere, führt ein
+        # Aufruf von außen (Menü, „Chat“ → Einstellungen) wieder dorthin. Vorher hielt halo.spaces ihn 30 s lang für
+        # Thunderbirds verspäteten Startaufruf und überging ihn: die Seite blieb stehen (Linux-CI: Chat-Vorschau ohne Maße)
+        res = m.js(r"""
+          const out = {}, da = pw => { const r = pw?.document.getElementById("previewBox")?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; };
+          for (const t of tm.tabInfo.filter(t => t.mode.name == "preferencesTab")) tm.closeTab(t);
+          Services.xulStore.setValue("about:preferences", "paneDeck", "lastSelected", "paneChat");
+          tm.openTab("preferencesTab", {});
+          const pw = await bis(() => { const x = tm.currentTabInfo.browser?.contentWindow; return x?.gotoPref?.__mcOrig && x; }, "Kategorien von halo.spaces", 10000);
+          try {
+            await bis(() => da(pw), "Chat als zuletzt gezeigte Kategorie", 5000);
+            out.start = pw.gLastCategory.category;
+            pw.document.getElementById("category-compose").click();
+            await bis(() => pw.document.getElementById("editButton")?.getBoundingClientRect().width > 0 && !da(pw), "Verfassen gewählt", 5000);
+            w.openPreferencesTab("paneChat");
+            out.wieder = !!(await until(() => da(pw), 3000));
+            out.wahl = pw.document.getElementById("categories").selectedItem?.value;
+          } finally {
+            tm.closeTab(tm.currentTabInfo);
+            Services.xulStore.setValue("about:preferences", "paneDeck", "lastSelected", "paneGeneral");
+          }
+          return out;""")
+        return res == {"start": "paneChat", "wieder": True, "wahl": "paneChat"}, f"{res}"
+    check("Einstellungen: zuletzt gezeigte Kategorie lässt sich nach der Wahl einer anderen gleich wieder von außen aufrufen (nicht als verspäteter Startaufruf übergangen)", settings_last_pane_again, results)
+
     def account_pages():
         # Kontoeinstellungen: „Add-ons and Themes“ einzeilig, Seiten dunkel in --mt-window, Überschrift mit 12 px
         # Abstand zur ersten Karte, Junk ohne doppelten Kartenabstand und mit niedrigen Adressbuch-Zeilen, deren

@@ -1305,6 +1305,12 @@ function hookPrefCategories(cw, restorers = null) {
   // übergangen (sonst waren Suchfeld und Treffer wieder weg)
   const origGoto = cw.gotoPref;
   const startPane = categories.selectedItem?.value || "paneGeneral";
+  // Als verspäteter Startaufruf kommt nur noch die Startseite in Frage, die beim Öffnen verlangt wurde: die zuletzt
+  // gezeigte hat Thunderbird schon aufgerufen, wenn sie hier gewählt ist (gLastCategory). Wer sie danach verlangt
+  // (z. B. ein Menü), will wirklich dorthin – vorher blieb die Seite in den ersten 30 s auf der alten Kategorie
+  const wantedPane = cw.browsingContext?.topChromeWindow?.document.getElementById("tabmail")?.tabInfo
+    .find(t => t.browser?.contentWindow == cw)?.paneID;
+  const startDone = cw.gLastCategory?.category == startPane && wantedPane != startPane;
   const opened = Date.now();
   // Auswahl in der Seitenleiste (Klick, Tasten): Thunderbird ruft gotoPref
   // mitten in ihrem „select“ auf – das ist immer gewollt. Der verspätete
@@ -1324,7 +1330,7 @@ function hookPrefCategories(cw, restorers = null) {
   if (typeof origGoto == "function") {
     cw.gotoPref = function (category, ...rest) {
       const late = !inSelect && !skipped && ((userPane && userPane != startPane) || searching()) &&
-        Date.now() - opened < 30000 && (category == startPane || category == "paneGeneral");
+        Date.now() - opened < 30000 && ((category == startPane && !startDone) || category == "paneGeneral");
       if (late) {
         skipped = true;
         // (für den automatischen Test: der echte verspätete Aufruf kam schon)

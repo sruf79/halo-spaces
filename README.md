@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3570">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3580">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -220,6 +220,20 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.58.0
+
+- **Search**: find messages by the name of an attachment, with the new row "Attachment name contains" in the suggestions and an "Attachment" capsule; the part you typed now stands out in the suggestions
+- **Search**: when the window is narrow, the search field grows out of the magnifier in one smooth movement and stays open while a search is running; closed, it is a round button that no longer slides under its neighbour
+- **Conversations**: the space bar now pages through a whole conversation before it moves on, always to the next message in the list; Shift + space pages back
+- **Zoom**: pinching and ⌘ + mouse wheel (Ctrl on Windows and Linux) are handled in a new way and also apply to conversations
+- **Contact photos on the Mac**: contacts without a thumbnail show their full photo instead of initials (GitHub #89)
+- **Message window on the Mac**: a message in its own window can be moved by the empty area of its button row
+- **Calendar**: in the month view a mouse wheel scrolls just as far as you turn it and stays there, instead of jumping a whole week
+- **Calendar**: the event window shares the design of the invitation and quick event windows, with even rows and aligned text
+- **Outlook import**: the summary tells you how many attachments and folders could not be read, Bcc recipients are kept, and the status bar is empty again afterwards
+- **Settings**: opening a page from a menu right after switching to another page now works every time
+- **Help menu**: the "halo.spaces" entry has no icon anymore, like the entries around it
 
 ## What's new in 3.57.0
 

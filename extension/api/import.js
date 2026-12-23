@@ -911,6 +911,23 @@ const PstImport = {
       return job;
     } finally {
       this.running = null;
+      this.flushStatus();
+    }
+  },
+  // Statusleiste der Hauptfenster leeren: Thunderbird zeigt jede Meldung mindestens 750 ms und stellt bis zu zehn
+  // weitere in eine Schlange; der Import ist schneller, die Leiste nannte sonst noch Sekunden lang den vorigen Ordner,
+  // auch nach dem Ende
+  flushStatus() {
+    for (const w of Services.wm.getEnumerator("mail:3pane")) {
+      try {
+        const fb = w.MsgStatusFeedback;
+        if (Array.isArray(fb?._statusQueue)) {
+          fb._statusQueue.length = 0;
+          fb.showStatusString("");
+        }
+      } catch (e) {
+        log("pst status error", String(e).slice(0, 160));
+      }
     }
   },
   // Kurz an die Oberfläche abgeben (der Assistent bleibt bedienbar). Über einen Zeitgeber, der an keinem Fenster
@@ -967,6 +984,7 @@ const PstImport = {
       job.folders++;
       const have = new Set(ArchiveAccount.messages(dest).map(h => h.messageId));
       let mine = 0, failed = 0;
+      this.flushStatus();
       status(tr("Importing {folder}…", { folder: f.name }));
       progress(f, { state: "busy", copied: 0, total: f.count });
       for (const d of this.list(f)) {
@@ -1361,6 +1379,7 @@ PstImport.hookWizard = function (cw) {
     };
     bar.value = 0;
     desc.textContent = "";
+    desc.hidden = false;
     const status = text => {
       desc.textContent = text;
       if (text == tr("Importing {folder}…", { folder: tr("Contacts") })) {
@@ -1417,7 +1436,9 @@ PstImport.hookWizard = function (cw) {
       lines.push(tr("Not copied: {list}", { list: [...new Set(job?.failed || [state.source.name])].join(", ") }));
     }
     report.textContent = lines.join(" ");
-    desc.textContent = tr(job?.stop ? "Import stopped." : "Import finished.");
+    // (der Bericht beginnt selbst mit „Import finished.“ bzw. „Import stopped.“)
+    desc.textContent = "";
+    desc.hidden = true;
     pane.dataset.result = job?.stop ? "stopped" : job && !job.failed.length && !lostAtts && !lostFolders ? "done" : "failed";
     pane.classList.add("complete");
     close();

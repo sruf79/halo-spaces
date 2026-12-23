@@ -19126,8 +19126,25 @@ def run_checks(m, version, profile, results):
             doc.querySelector("#tabPane-halopst .before-progress").click();
             await until(() => pane.classList.contains("complete"), 30000);
             out.wiz.end = { result: pane.dataset.result, report: doc.querySelector(".mc-pst-report")?.textContent,
+              head: doc.querySelector("#halopst-summary .progressPaneDesc")?.getBoundingClientRect().height,
               finish: vis(doc.querySelector("#tabPane-halopst .progressFinish.primary")), bar: doc.querySelector("#halopst-summary progress")?.value };
             cw.close();
+          }
+          // Statusleiste nach einem Import mit vielen Kopien: binnen einer Anzeigedauer leer und bleibt es (vorher
+          // liefen Thunderbirds Meldungen „Copying messages to …“ noch sekundenlang aus der Warteschlange nach)
+          const big = { name: "Halo PST-Status", mail: ["Eins", "Zwei"].map((name, n) => ({ name, count: 30, depth: 0, path: [name],
+            items: Array.from({ length: 30 }, (_, k) => mk(1 + (k %% 28), { messageId: `pst-status-${n}-${k}@example.invalid` })) })) };
+          const bar = () => w.document.getElementById("statusText").value;
+          const fb = w.MsgStatusFeedback, show = fb.showStatusString, seen = [];
+          fb.showStatusString = function (t) { t && seen.push(t); return show.call(this, t); };
+          try {
+            const job = await w.__mcPstImport(big);
+            await until(() => !bar() && !fb._statusQueue.length, 2000);
+            out.status = { copied: job?.copied, seen: seen.length, text: bar(), queue: fb._statusQueue.length };
+            await ruhig(1000); out.status.later = bar();
+          } finally {
+            fb.showStatusString = show;
+            try { local.propagateDelete(local.getChildNamed("Halo PST-Status"), true); } catch {}
           }
           // echte Datei (nur von Hand mit HALO_PST): Anzahl je Ordner wie in der Datei
           const real = %s;
@@ -19159,12 +19176,15 @@ def run_checks(m, version, profile, results):
               and (wiz.get("sum") or {}).get("dest", "").endswith("/Halo PST-Probe") and (wiz.get("sum") or {}).get("list") == ["4 messages in 3 folders"]
               and (wiz.get("sum") or {}).get("confirm") and (wiz.get("sum") or {}).get("start")
               and end.get("result") == "done" and end.get("finish") and end.get("bar") == 1
-              and "4 messages were already there" in (end.get("report") or ""))
+              and "4 messages were already there" in (end.get("report") or "")
+              and (end.get("report") or "").count("Import finished.") == 1 and end.get("head") == 0)
+        st = res.get("status") or {}
+        ok = ok and st.get("copied") == 60 and st.get("text") == "" and st.get("later") == "" and st.get("queue") == 0
         if real:
             r = res.get("real") or {}
             ok = ok and r.get("folders") and all(c == d for _, c, d in r["folders"]) and not r.get("failed")
         return ok, f"{res}"
-    check("Import: Outlook-PST – Mails als Kopie in Lokale Ordner mit Ordnerbaum, Betreff, gelesen/markiert und Anhang, zweiter Import ohne Duplikate, im Import-Assistenten eigene Quelle mit Ordnern, Anzahl und Häkchen, Ziel, Abschluss; Menü File ohne eigenen PST-Punkt", pst_import_mail, results)
+    check("Import: Outlook-PST – Mails als Kopie in Lokale Ordner mit Ordnerbaum, Betreff, gelesen/markiert und Anhang, zweiter Import ohne Duplikate, im Import-Assistenten eigene Quelle mit Ordnern, Anzahl und Häkchen, Ziel, Abschluss (Text nur einmal), Statusleiste danach leer; Menü File ohne eigenen PST-Punkt", pst_import_mail, results)
 
     def pst_import_lost():
         # Outlook-Datendatei importieren: was in der Datei nicht lesbar war (Anhänge, Unterordner), nennt der Abschluss im

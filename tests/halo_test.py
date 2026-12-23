@@ -7305,7 +7305,8 @@ def compose_checks(m, results):
               cw.resizeTo(100, 700); await till(() => cw.innerWidth <= out.min, 3000); await ruhig(700);
               out.kleinste = cw.innerWidth;
               for (const breite of [out.min, 300, 450, 600]) {
-                cw.resizeTo(breite, 700); await till(() => cw.innerWidth == breite, 3000); await ruhig(700);
+                // resizeTo setzt die Außenbreite: unter Windows liegen 16 px Fensterrand dazwischen (Lauf 51322503227: 434 statt 450)
+                cw.resizeTo(breite + cw.outerWidth - cw.innerWidth, 700); await till(() => cw.innerWidth == breite, 3000); await ruhig(700);
                 const R = e => e.getBoundingClientRect(), o = { w: cw.innerWidth, bad: [] };
                 const bb = cd.querySelector("#titlebar .titlebar-buttonbox"), box = cd.getElementById("mcComposeWinButtons");
                 // Sperrflächen: Ampel, ≡, Fensterknöpfe, Senden-Gruppe
@@ -7344,7 +7345,10 @@ def compose_checks(m, results):
               const menue = async () => { more().doCommand(); return await till(() => { const p = cd.getElementById("mcComposeOverflowMenu"); return p?.state == "open" && p; }, 3000); };
               let menu = await menue();
               out.menue = menu ? [...menu.children].map(i => i.getAttribute("mc-item")).filter(Boolean) : [];
-              out.unter = ["FontFaceSelect", "AbsoluteFontSizeButton"].map(id => menu?.querySelector(`:scope > menu[mc-item="${id}"] > menupopup`)?.children.length || 0);
+              // Schrift und Größe: im Menü als Untermenü; unter Windows (Mindestbreite 310 wegen ≡ und Fensterknöpfen in der
+              // Kapselzeile) hat die Formatleiste darunter Platz für sie, dann stehen sie ganz sichtbar in der Leiste (-1)
+              out.unter = ["FontFaceSelect", "AbsoluteFontSizeButton"].map(id => { const sub = menu?.querySelector(`:scope > menu[mc-item="${id}"] > menupopup`), e = cd.getElementById(id);
+                return sub ? sub.children.length : e && vis(e) && !e.hasAttribute("mc-squeezed") && e.getBoundingClientRect().right <= cw.innerWidth + 0.5 ? -1 : 0; });
               const hits = [];
               for (const id of ["spellingButton", "button-save", "button-address", "button-attach"]) {
                 const b = cd.getElementById(id), i = menu?.querySelector(`:scope > [mc-item="${id}"]`);
@@ -7363,7 +7367,7 @@ def compose_checks(m, results):
         ok = (res.get("kleinste") == res.get("min") and len(res.get("breiten", [])) == 4
               and all(not o.get("bad") for o in res["breiten"]) and res["breiten"][0].get("more")
               and {"spellingButton", "button-save"} <= set(res.get("menue", [])) and res.get("hits") == erwartet and len(erwartet) >= 3
-              and res.get("kontakte") is True and all(n > 3 for n in res.get("unter", [0])))
+              and res.get("kontakte") is True and all(n > 3 or (n == -1 and res.get("os") == "WINNT") for n in res.get("unter", [0])))
         return ok, f"{res}"
     check("Verfassen schmal: Mindestbreite wie das Vorbild, bei ihr, 300, 450 und 600 keine Kapsel halb oder unter Ampel bzw. Fensterknöpfen, Formatleiste einzeilig, » löst die ausgeblendeten Funktionen aus", compose_narrow, results)
 

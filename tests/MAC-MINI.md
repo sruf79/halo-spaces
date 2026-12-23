@@ -386,6 +386,8 @@ nennen. Eine eigene Funktion `haloapple` gibt es nicht.
 
 ## 11. Windows-VM (Parallels)
 
+Quelle für den Ablauf der VM-Läufe („Frische VM“, Windows-VM): `docs/testrechner.md`; dieser Abschnitt beschreibt die Einrichtung.
+
 Auf dem Mini läuft Parallels Desktop **Pro** (für `prlctl`/`prlsrvctl`; die
 Standard-Ausgabe hat keine Befehlszeile) mit einer Windows-11-VM (ARM, Enterprise).
 `tests/halo_test.py --vm` testet darin wie unter macOS: frisches Profil,
@@ -783,6 +785,8 @@ also nicht. Deshalb:
 
 ## 13. Nachtlauf
 
+Quelle für den Ablauf des Nachtlaufs: `docs/testrechner.md` (Nachtlauf in „Testrechner“); dieser Abschnitt beschreibt die Einrichtung auf dem Mini, bei Abweichung gilt `docs/testrechner.md`.
+
 Jede Nacht um 01:30 arbeitet Claude Code auf dem Mini offene Einträge der
 Aufgabenliste ab (Bugs vor Features) und veröffentlicht danach selbst nach
 `AGENTS.md`, Abschnitt „Release“. Auftrag: `tests/nachtlauf-auftrag.md`,
@@ -944,6 +948,8 @@ nur lesend gegen GitHub; läuft in der Doku-Prüfung).
   `~/Library/LaunchAgents/` löschen.
 
 ## 14. CI-Wächter
+
+Quelle für den Ablauf: `docs/testrechner.md`; dieser Abschnitt beschreibt die Einrichtung auf dem Mini.
 
 Alle 15 Minuten sieht `tests/ci-waechter.sh` (LaunchAgent
 `at.halo-spaces.ci-waechter`, ohne Claude, nur `gh`) nach abgeschlossenen

@@ -58,7 +58,7 @@
   /* Kachelspalte eine Stufe höher als die Ordner (Variante B, Maintainer 23.11.2026): eigener, hellerer
      Grund und ein leiser Schatten nach rechts auf die Ordner, dunkel dazu eine helle Kante innen am
      rechten Rand; innen leiser als außen (bleibt schwächer als der Schatten der Seitenleiste) */
-  --mt-tiles-bg: #E3E3E3;
+  --mt-tiles-bg: #FFFFFF;
   --mt-tiles-shadow: 2px 0 6px -1px rgba(0, 0, 0, 0.08);
   /* (derselbe Schatten innen am linken Rand der schwebenden Flächen über und unter der Seitenleiste: sie
      liegen als Kinder der Bereiche-Leiste über deren Schatten und deckten ihn sonst ab, der Schatten brach an
@@ -446,7 +446,7 @@
     --mt-window: #1E1E1E;
     --mt-conv-bg: #141416;
     --mt-sidebar: #232323;
-    --mt-tiles-bg: #202020;
+    --mt-tiles-bg: #2A2A2A;
     --mt-tiles-shadow: 2px 0 8px rgba(0, 0, 0, 0.25), inset -1px 0 0 rgba(255, 255, 255, 0.06);
     --mt-tiles-shadow-in: inset 2px 0 8px rgba(0, 0, 0, 0.25);
     --mt-day-off: #242424;
@@ -691,8 +691,6 @@ unified-toolbar,
   background:
     linear-gradient(var(--mt-pane-line), var(--mt-pane-line))
       right top / calc(100% - var(--mc-status-side, 0px)) var(--mt-hairline) no-repeat,
-    /* (Grund der Glasröhre: Übergang ab dem Fensterrand, die Zeile beginnt rechts der Bereiche-Leiste) */
-    var(--mt-side-verlauf) calc(0px - var(--spaces-total-width)) 0 / clamp(0px, calc(var(--mc-status-side, 0px) * 1000), 240px) 100% no-repeat,
     linear-gradient(
       to right,
       var(--mt-sidebar) 0 var(--mc-status-side, 0px),
@@ -973,8 +971,6 @@ global-search-bar {
     ),
     linear-gradient(to right, var(--mt-area-shadow))
       var(--mc-list-right, -10px) 0 / clamp(0px, calc((var(--mc-list-right, -10px) + 10px) * 100), var(--mt-area-shadow-w)) 100% no-repeat,
-    /* (Grund der Glasröhre: Übergang ab dem Fensterrand, die Zeile beginnt rechts der Bereiche-Leiste) */
-    var(--mt-side-verlauf) calc(0px - var(--spaces-total-width)) 0 / clamp(0px, calc(var(--mc-sidebar-right, 0px) * 1000), 240px) 100% no-repeat,
     linear-gradient(
       to right,
       var(--mt-sidebar) var(--mc-sidebar-right, 0px),
@@ -1013,6 +1009,10 @@ global-search-bar {
       calc(var(--mc-area-x) - 2px) 0 / 1px 100% no-repeat,
     linear-gradient(to right, var(--mt-area-shadow))
       100% 0 / clamp(0px, var(--mc-area-x), var(--mt-area-shadow-w)) 100% no-repeat !important;
+}
+
+#spacesToolbar .spaces-toolbar-button {
+  border-radius: 10px !important;
 }
 
 #status-bar {
@@ -1094,8 +1094,6 @@ global-search-bar {
       right top / calc(100% - var(--mc-sidebar-right, 0px)) var(--mt-hairline) no-repeat,
     /* die Linie auf dem letzten Punkt der Seitenleiste wie in Toolbar-Zeile und
        Ordnerliste (lag 1 px weiter rechts, dort beginnt der Schatten) */
-    /* (Grund der Glasröhre: Übergang ab dem Fensterrand, die Zeile beginnt rechts der Bereiche-Leiste) */
-    var(--mt-side-verlauf) calc(0px - var(--spaces-total-width)) 0 / clamp(0px, calc(var(--mc-sidebar-right, 0px) * 1000), 240px) 100% no-repeat,
     linear-gradient(
       to right,
       var(--mt-sidebar) 0 calc(var(--mc-sidebar-right, 0px) - 1px),
@@ -4677,7 +4675,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 /* Trennlinie der Leiste von ganz oben bis unten (border-inline-end unten),
    auch neben Ampel bzw. ≡ */
 #spacesToolbar:not([hidden], [mc-float], [mc-ruht]) {
-  padding-top: 55px !important;
+  padding-top: 52px !important;
 }
 
 @media (-moz-platform: macos) {
@@ -4834,7 +4832,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   overflow: visible !important;
   border-start-start-radius: var(--mt-float-radius) !important;
   border-end-start-radius: var(--mt-float-radius) !important;
-  box-shadow: inset 1px 0 0 var(--mt-float-rim) !important;
+  box-shadow: inset 1px 0 0 var(--mt-float-rim), var(--mt-tiles-shadow) !important;
 }
 
 /* Thunderbird rückt den Inhalt neben eine sichtbare Bereiche-Leiste (Regel
@@ -4865,8 +4863,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 /* Ampel (Mac) bzw. ≡ (Windows, Linux) oben in der Leiste wie eingeblendet:
    Kacheln auf derselben Höhe */
 #spacesToolbar[mc-float] {
-  padding-top: calc(55px - var(--mt-float-inset)) !important;
-  padding-bottom: calc(11px - var(--mt-float-inset)) !important;
+  padding-top: calc(52px - var(--mt-float-inset)) !important;
 }
 
 #spacesToolbar[mc-float]::after,
@@ -4875,9 +4872,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   position: absolute;
   inset-inline-start: calc(100% + 1px);
   width: var(--mc-float-w, 0px);
-  /* (Grund der Glasröhre: der Übergang zählt ab dem Fensterrand, die Fläche beginnt 3 + 89 px rechts davon) */
-  background: var(--mt-side-verlauf) calc(-89px - var(--mt-float-inset)) 0 / 240px 100% no-repeat, var(--mt-sidebar);
-  box-shadow: var(--mt-float-shadow), inset -1px 0 0 var(--mt-float-rim);
+  background: var(--mt-sidebar);
+  box-shadow: var(--mt-float-shadow), inset -1px 0 0 var(--mt-float-rim), var(--mt-tiles-shadow-in);
   pointer-events: auto;
 }
 
@@ -4914,7 +4910,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   max-width: var(--mc-float-w) !important;
   margin: 0 !important;
   overflow: hidden !important;
-  background: var(--mt-side-verlauf) calc(-89px - var(--mt-float-inset)) 0 / 240px 100% no-repeat, var(--mt-sidebar) !important;
+  background: var(--mt-sidebar) !important;
   /* ohne die Linie der eingeblendeten Leiste (--mt-sidebar-border): sonst stand
      die helle Innenkante neben der Toolbar-Zeile ganz außen (Flächen ::after und
      ::before der Bereiche-Leiste), daneben aber einen Punkt weiter innen vor
@@ -4926,54 +4922,242 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   clip-path: inset(var(--mc-float-ct) -40px var(--mc-float-cb) 0) !important;
 }
 
-/* Glasröhre (Board …UDeEA, Stand 23.12.2026; Maintainer 22.12.2026 Übergang Ü3 und Ring R3 im Gespräch mit dem
-   designer bestätigt, 23.12.2026 zur Lichtform: „der lichtkegel sollte oben und unten nicht so weit gehen, das sieht
-   unnatürlich aus bei einer beleuchtung die von einem kreis kommt“, „es soll doch weiterhin innerhalb der glasröhre
-   bleiben“, „mir gefällt k1 besser“; Zahlen vom designer aus der Zeichnung, Fassung 23). Ersetzt Kacheln, Lichtschiene
-   B6 und Lichtkegel: in der Ordnerliste liegt keine Farbe mehr. Eine Röhre aus Glas in der Spalte, 48 px breit, 20 px
-   vom Fensterrand, oben 55 px, unten 11 px, Rundung 24 px; so viele gleich hohe Abschnitte wie sichtbare Bereiche
-   (die Knöpfe). Lage des aktiven Kreises nur aus Anzahl und Platz (--mt-r-n, --mt-r-i, implementation.js), kein Messen.
-   Eingeblendet und schwebend gleich, alle Maße zum Fensterrand */
-
-/* Grund der Spalte: reines Grau am Fensterrand, weich in den Ton der Seitenleiste, zu Ende 240 px vom Fensterrand.
-   Anteil des Spaltentons 50 % + 50 % × cos(180° × x / 240), alle 10 px eine Stufe. Jede Fläche zwischen 0 und 240 px
-   (Spalte, Seitenleisten, Toolbar-Zeile, Statusleiste, schwebende Flächen) legt dasselbe Bild um ihren Abstand zum
-   Fensterrand verschoben unter (sonst eine Linie zwischen Röhre und Ordnerliste) */
+/* Lichtschiene B6 und Lichtkegel in der Spacefarbe (Maintainer 6.12.2026: „ok variante b6 machen wir, solange dann die
+   lichtintensität der seitenleiste bei jeder kachel insgesamt gleich bleibt“, „lichtkegel fällt zwar weg aber farbiges
+   licht als gestalterisches design-element bleibt.“; Kegel 12 % ohne Neigung mit Ausgleich, 10.12.2026: „ja“).
+   Schiene neu (Board …Ssu-M, Maintainer 18.12.2026: „die trennleiste der sidebar wird nur noch angezeigt wo sie blau ist,
+   die blaue farbe des neonkerns wird also schwächer und verschwindet dann nach oben hin ganz. zusätzlich deaktivieren wir
+   das leuchten der aktiven kachel.“, „dann sind wir uns einig, ich folge deiner empfehlung, und der eintrag kommt aufs
+   board.“; Vorschau Fassung 25): zwischen Kachelspalte und Seitenleiste keine Linie und kein grauer Schatten mehr, nur der
+   Tonunterschied; nur auf Höhe der aktiven Kachel eine Lichtlinie: Kern in der Spacefarbe (hell 1,5 px mit dem
+   Kontrastanteil, dunkel 1 px), dazu ein weiches Leuchten 24 px breit beidseitig (Mitte dunkel 33 %, nach 6 px 13 %; hell
+   24 % / 8 %), voll auf der ganzen Kachelhöhe, oben und unten je 24 px weich auslaufend. Zwischen Linie und Kachel ein
+   Schein, der von der Linie ausgeht und zur Kachel hin auf 0 ausklingt (dunkel 36 / 19 / 6 / 0 %, hell 27 / 13 / 4 /
+   0 %), Enden 22 px weich (Leuchten und Schein 60 % der Werte vom 18.12., Maintainer 19.12.2026: „die mischung bitte“,
+   Board …S9x4Y); dunkel dazu ein feiner heller Saum an der rechten Kante der Kachel. Hell der Schein und das
+   Leuchten im „tiefen Schein“ (dieselbe Farbe etwas dunkler bei gleicher Sättigung, --c-tief je Kachel). Kegel: Kern
+   120 × 113 px am linken Rand der Seitenleiste, Hauptlicht 230 × 219 px, Mitte 80 px vom Rand, genau auf der Mitte der
+   Kachel, Stärke 12 % (Einstellungen 7,3 % hell, 6,7 % dunkel); am Fensterrand läuft er auf der anderen Seite länger aus.
+   Einstellungen (mc-glow="hauch"): alle Space-Farben nur entlang der Einstellungs-Kachel, Kegel dicht um die Mitte. Lage,
+   Profil und Farben setzt implementation.js (mc-glow, mc-seite); hier nur Anstrich und Stärken. Eingeblendet und
+   schwebend gleich */
 :root {
-  --mt-side-verlauf: linear-gradient(to right,
-    var(--mt-tiles-bg) 0px,
-    color-mix(in srgb, var(--mt-tiles-bg) 99.6%, var(--mt-sidebar)) 10px,
-    color-mix(in srgb, var(--mt-tiles-bg) 98.3%, var(--mt-sidebar)) 20px,
-    color-mix(in srgb, var(--mt-tiles-bg) 96.2%, var(--mt-sidebar)) 30px,
-    color-mix(in srgb, var(--mt-tiles-bg) 93.3%, var(--mt-sidebar)) 40px,
-    color-mix(in srgb, var(--mt-tiles-bg) 89.7%, var(--mt-sidebar)) 50px,
-    color-mix(in srgb, var(--mt-tiles-bg) 85.4%, var(--mt-sidebar)) 60px,
-    color-mix(in srgb, var(--mt-tiles-bg) 80.4%, var(--mt-sidebar)) 70px,
-    color-mix(in srgb, var(--mt-tiles-bg) 75.0%, var(--mt-sidebar)) 80px,
-    color-mix(in srgb, var(--mt-tiles-bg) 69.1%, var(--mt-sidebar)) 90px,
-    color-mix(in srgb, var(--mt-tiles-bg) 62.9%, var(--mt-sidebar)) 100px,
-    color-mix(in srgb, var(--mt-tiles-bg) 56.5%, var(--mt-sidebar)) 110px,
-    color-mix(in srgb, var(--mt-tiles-bg) 50.0%, var(--mt-sidebar)) 120px,
-    color-mix(in srgb, var(--mt-tiles-bg) 43.5%, var(--mt-sidebar)) 130px,
-    color-mix(in srgb, var(--mt-tiles-bg) 37.1%, var(--mt-sidebar)) 140px,
-    color-mix(in srgb, var(--mt-tiles-bg) 30.9%, var(--mt-sidebar)) 150px,
-    color-mix(in srgb, var(--mt-tiles-bg) 25.0%, var(--mt-sidebar)) 160px,
-    color-mix(in srgb, var(--mt-tiles-bg) 19.6%, var(--mt-sidebar)) 170px,
-    color-mix(in srgb, var(--mt-tiles-bg) 14.6%, var(--mt-sidebar)) 180px,
-    color-mix(in srgb, var(--mt-tiles-bg) 10.3%, var(--mt-sidebar)) 190px,
-    color-mix(in srgb, var(--mt-tiles-bg) 6.7%, var(--mt-sidebar)) 200px,
-    color-mix(in srgb, var(--mt-tiles-bg) 3.8%, var(--mt-sidebar)) 210px,
-    color-mix(in srgb, var(--mt-tiles-bg) 1.7%, var(--mt-sidebar)) 220px,
-    color-mix(in srgb, var(--mt-tiles-bg) 0.4%, var(--mt-sidebar)) 230px,
-    var(--mt-sidebar) 240px);
+  --mt-glow-g: 12%;
+  --mt-glow-g-hauch: 7.3%;
+  /* (Leuchten: Deckkraft in der Mitte der Linie und 3, 6, 9 px daneben, 12 px daneben 0, als Ersatz für die 2 px
+     Weichzeichnung der Vorschau mit einer Zwischenstufe; Schein: an der Linie, nach 4 und 10 px, an der Kachelkante 0) */
+  --mt-b6-l0: 0.24;
+  --mt-b6-l3: 0.156;
+  --mt-b6-l6: 0.084;
+  --mt-b6-l9: 0.03;
+  --mt-b6-s0: 0.27;
+  --mt-b6-s4: 0.132;
+  --mt-b6-s10: 0.042;
+  --mt-b6-kern: 1;
+  /* (Leuchten und Schein: Deckkraft der Ebene 0,6, die Maske trägt die Werte geteilt durch 0,6; so bleibt Luft für
+     Faktoren je Farbe bis 1,66, die Deckkraft einer Ebene endet bei 1) */
+  --mt-b6-basis: 0.6;
+  --mt-b6-kern-x: 87.5px;
+  --mt-b6-kern-w: 1.5px;
 }
 
-/* Seitenleisten der Bereiche beginnen 89 px rechts des Fensterrands (schwebend: Regel .mc-float-pane) */
-:is(#folderPane, #calSidebar, #listPaneBox, #booksPane, #pref-category-box, #accountTreeBox, #sidebar):not(.mc-float-pane):not(#mc-nie) {
-  background: var(--mt-side-verlauf) -89px 0 / 240px 100% no-repeat, var(--mt-sidebar) !important;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-glow-g-hauch: 6.7%;
+    --mt-b6-l0: 0.33;
+    --mt-b6-l3: 0.216;
+    --mt-b6-l6: 0.132;
+    --mt-b6-l9: 0.048;
+    --mt-b6-s0: 0.36;
+    --mt-b6-s4: 0.192;
+    --mt-b6-s10: 0.06;
+    --mt-b6-kern-x: 88px;
+    --mt-b6-kern-w: 1px;
+  }
 }
 
-/* Kachelspalte neben ihrer Seitenleiste (mc-seite): keine Linie und kein Schatten, der Übergang läuft durch */
+/* (Gleiches Licht für jede Farbe, Maintainer 6.12.2026: „ja gleich viel licht soll auch zwischen den farben gelten.“:
+   Faktor je Spacefarbe auf alle Ebenen der Schiene, gemessen als Farbabstand zum Grund am Bild, hell und dunkel) */
+#spacesToolbar .spaces-toolbar-button {
+  --mt-b6-k: 1;
+  /* (dazu je Element ein eigener Faktor: Kern; Leuchten beidseitig der Linie; Schein zwischen Linie und Kachel) */
+  --mt-b6-k-kern: 1;
+  --mt-b6-k-schein: 1;
+  --mt-b6-k-spalte: 1;
+  /* (Kegel mit eigenem Faktor, wo die Spacefarbe auf dem Grund der Seitenleiste schwächer wirkt als in der Schiene;
+     an der Kachel gesetzt, sonst erbte sie den Wert der Leiste) */
+  --mt-kegel-k: 1;
+}
+
+/* (Kegel je Farbe unverändert seit dem Abgleich vom 13.12.2026; Schiene dunkel mit einem Faktor je Farbe auf alle
+   Ebenen, am Bild abgeglichen 18.12.2026) */
+@media (prefers-color-scheme: dark) {
+  #spacesToolbar #mailButton { --mt-kegel-k: 1.1; --mt-b6-k: 1.07; }
+  #spacesToolbar #addressBookButton { --mt-kegel-k: 0.97; --mt-b6-k: 0.92; --mt-b6-k-kern: 0.97; }
+  #spacesToolbar #calendarButton { --mt-kegel-k: 0.86; --mt-b6-k: 0.82; --mt-b6-k-kern: 0.91; }
+  #spacesToolbar #tasksButton { --mt-kegel-k: 1.03; --mt-b6-k: 0.93; --mt-b6-k-kern: 0.97; }
+  #spacesToolbar #chatButton { --mt-kegel-k: 1.08; --mt-b6-k: 1.07; }
+}
+
+/* (tiefer Schein hell: oklch Helligkeit −0,09, Buntheit ×1,08 aus der P3-Fassung, einmal ausgerechnet und fest
+   hinterlegt statt im Programm berechnet, damit er in jeder Version gleich aussieht) */
+@media not (prefers-color-scheme: dark) {
+  #spacesToolbar #mailButton { --c-tief: color(display-p3 0 0.393 0.913); }
+  #spacesToolbar #addressBookButton { --c-tief: color(display-p3 0 0.616 0.169); }
+  #spacesToolbar #calendarButton { --c-tief: color(display-p3 0.898 0.406 0); }
+  #spacesToolbar #tasksButton { --c-tief: color(display-p3 0.897 0 0.359); }
+  #spacesToolbar #chatButton { --c-tief: color(display-p3 0.586 0.152 0.778); }
+  #spacesToolbar #mailButton { --mt-kegel-k: 1.02; }
+  #spacesToolbar #addressBookButton { --mt-kegel-k: 1.05; }
+  #spacesToolbar #calendarButton { --mt-kegel-k: 1.3; }
+  #spacesToolbar #tasksButton { --mt-kegel-k: 0.86; }
+  #spacesToolbar #chatButton { --mt-kegel-k: 1.1; }
+  /* (gleiches Licht je Farbe hell, am Bild abgeglichen 18.12.2026: Kern an der Linie, Leuchten in den ersten 8 px der
+     Seitenleiste, Schein zwischen Linie und Kachel wie das Leuchten; der Kern deckt hell schon voll, darum bei den
+     kräftigen Farben etwas weniger statt beim Kalender mehr) */
+  #spacesToolbar #mailButton { --mt-b6-k-kern: 0.78; --mt-b6-k-schein: 1; --mt-b6-k-spalte: 1; }
+  #spacesToolbar #addressBookButton { --mt-b6-k-kern: 0.92; --mt-b6-k-schein: 1.06; --mt-b6-k-spalte: 1.05; }
+  #spacesToolbar #calendarButton { --mt-b6-k-kern: 1; --mt-b6-k-schein: 1.34; --mt-b6-k-spalte: 1.3; }
+  #spacesToolbar #tasksButton { --mt-b6-k-kern: 0.6; --mt-b6-k-schein: 0.8; --mt-b6-k-spalte: 0.88; }
+  #spacesToolbar #chatButton { --mt-b6-k-kern: 0.78; --mt-b6-k-schein: 0.86; --mt-b6-k-spalte: 0.87; }
+  /* (Kern hell mit einem Anteil der Kontrastfassung derselben Farbe, so klein wie möglich, höchstens 40 % (Entscheid
+     designer 15.12.2026, Board …O6lHg): Mail und Chat 15 %, Kontakte und Kalender 40 %, Aufgaben keiner) */
+  #spacesToolbar #mailButton { --c-kern: color-mix(in oklab, var(--c) 85%, #0040DD); }
+  #spacesToolbar #addressBookButton { --c-kern: color-mix(in oklab, var(--c) 60%, #248A3D); }
+  #spacesToolbar #calendarButton { --c-kern: color-mix(in oklab, var(--c) 60%, #C93400); }
+  #spacesToolbar #chatButton { --c-kern: color-mix(in oklab, var(--c) 85%, #8944AB); }
+}
+
+/* Kegel: obere und untere Hälfte als eigene Ebenen mit eigener Höhe (--mt-glow-ku, --mt-glow-kl), Mitte auf
+   --mt-glow-ly in der jeweiligen Fläche (Seitenleiste bzw. Flächen der Bereiche-Leiste darüber und darunter) */
+:is(#folderPane, #calSidebar, #listPaneBox, #booksPane, #pref-category-box)[mc-glow],
+#spacesToolbar[mc-glow]::after,
+#spacesToolbar[mc-glow]::before {
+  --mt-glow-gk: calc(var(--mt-glow-g) * var(--mt-kegel-k, var(--mt-b6-k, 1)));
+  --mt-glow-img:
+    radial-gradient(120px calc(113px * var(--mt-glow-ku, 1)) at 0 100%,
+      color-mix(in srgb, var(--mt-glow-c) var(--mt-glow-gk), transparent) 0%,
+      color-mix(in srgb, var(--mt-glow-c) calc(var(--mt-glow-gk) * 0.4), transparent) 45%,
+      transparent 100%),
+    radial-gradient(230px calc(219px * var(--mt-glow-ku, 1)) at 80px 100%,
+      color-mix(in srgb, var(--mt-glow-c) calc(var(--mt-glow-gk) * 0.7), transparent) 0%,
+      color-mix(in srgb, var(--mt-glow-c) calc(var(--mt-glow-gk) * 0.38), transparent) 35%,
+      color-mix(in srgb, var(--mt-glow-c) calc(var(--mt-glow-gk) * 0.12), transparent) 65%,
+      transparent 100%),
+    radial-gradient(120px calc(113px * var(--mt-glow-kl, 1)) at 0 0,
+      color-mix(in srgb, var(--mt-glow-c) var(--mt-glow-gk), transparent) 0%,
+      color-mix(in srgb, var(--mt-glow-c) calc(var(--mt-glow-gk) * 0.4), transparent) 45%,
+      transparent 100%),
+    radial-gradient(230px calc(219px * var(--mt-glow-kl, 1)) at 80px 0,
+      color-mix(in srgb, var(--mt-glow-c) calc(var(--mt-glow-gk) * 0.7), transparent) 0%,
+      color-mix(in srgb, var(--mt-glow-c) calc(var(--mt-glow-gk) * 0.38), transparent) 35%,
+      color-mix(in srgb, var(--mt-glow-c) calc(var(--mt-glow-gk) * 0.12), transparent) 65%,
+      transparent 100%);
+  --mt-glow-size: 100% max(0px, var(--mt-glow-ly)), 100% max(0px, var(--mt-glow-ly)),
+    100% max(0px, calc(100% - var(--mt-glow-ly))), 100% max(0px, calc(100% - var(--mt-glow-ly)));
+  --mt-glow-pos: 0 0, 0 0, 0 100%, 0 100%;
+}
+
+:is(#folderPane, #calSidebar, #listPaneBox, #booksPane, #pref-category-box)[mc-glow] {
+  --mt-glow-ly: var(--mt-glow-y);
+}
+
+/* (Hauch: --mt-glow-img in Schwarz ist die Maske, Deckkraft wie die Stärke; vor den Werten im style-Attribut) */
+:is(#pref-category-box, #spacesToolbar)[mc-glow="hauch"] {
+  --mt-glow-c: black !important;
+  --mt-glow-g: var(--mt-glow-g-hauch) !important;
+}
+
+:is(#folderPane, #calSidebar, #listPaneBox, #booksPane)[mc-glow][mc-glow][mc-glow] {
+  background-image: var(--mt-glow-img) !important;
+  background-size: var(--mt-glow-size) !important;
+  background-position: var(--mt-glow-pos) !important;
+  background-repeat: no-repeat !important;
+}
+
+/* Liegt die aktive Kachel nah am oberen oder unteren Ende der Seitenleiste (Mail: Kopf der
+   Ordnerliste beginnt erst unter der Toolbar), läuft der Kegel über der Seitenleiste weiter statt
+   an ihrer Kante abzubrechen: Flächen links neben der Bereiche-Leiste, so breit wie die Seitenleiste;
+   schwebend sind das die vorhandenen Flächen über und unter der Leiste */
+#spacesToolbar[mc-glow]:not([mc-float]) {
+  overflow: visible !important;
+}
+
+#spacesToolbar[mc-glow]:not([mc-float])::after,
+#spacesToolbar[mc-glow]:not([mc-float])::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(100% + 1px);
+  width: var(--mt-glow-w, 0px);
+  pointer-events: none;
+}
+
+#spacesToolbar[mc-glow]:not([mc-float])::after {
+  top: 0;
+  height: var(--mt-glow-top, 0px);
+}
+
+#spacesToolbar[mc-glow]:not([mc-float])::before {
+  bottom: 0;
+  height: var(--mt-glow-bottom, 0px);
+  --mt-glow-ly: calc(var(--mt-glow-y) - var(--mt-glow-h) + var(--mt-glow-bottom, 0px));
+}
+
+/* (schwebend: Höhe der Fläche unten wie in „Seitenleiste wie Dia 3/4“) */
+#spacesToolbar[mc-glow][mc-float]::before {
+  --mt-glow-ly: calc(var(--mt-glow-y) - var(--mt-glow-h) + var(--mc-float-bottom, 0px) + min(var(--mc-float-bottom, 0px), 1px) * 12);
+}
+
+#spacesToolbar[mc-glow]::after {
+  --mt-glow-ly: var(--mt-glow-y);
+}
+
+#spacesToolbar[mc-glow]::after,
+#spacesToolbar[mc-glow]::before {
+  background-image: var(--mt-glow-img) !important;
+  background-size: var(--mt-glow-size) !important;
+  background-position: var(--mt-glow-pos) !important;
+  background-repeat: no-repeat !important;
+}
+
+#spacesToolbar[mc-glow="hauch"]:not([mc-float])::after,
+#spacesToolbar[mc-glow="hauch"]:not([mc-float])::before {
+  background-size: 100% 100% !important;
+  background-position: 0 0 !important;
+  mask-image: var(--mt-glow-img);
+  mask-size: var(--mt-glow-size);
+  mask-position: var(--mt-glow-pos);
+  mask-repeat: no-repeat;
+}
+
+#spacesToolbar[mc-glow="hauch"]:not([mc-float])::after {
+  background-image: var(--mt-glow-paint-oben) !important;
+}
+
+#spacesToolbar[mc-glow="hauch"]:not([mc-float])::before {
+  background-image: var(--mt-glow-paint-unten) !important;
+}
+
+/* (schwebend sind die Flächen darüber und darunter Teil der Seitenleiste mit Grund, Schatten und Radius; eine
+   Maske nähme sie mit weg. Dort trägt der Kegel die Farbe des Verlaufs in der Mitte der jeweiligen Fläche,
+   von implementation.js gesetzt; die Flächen sind nur wenige Pixel hoch) */
+#spacesToolbar[mc-glow="hauch"][mc-float]::after {
+  --mt-glow-c: var(--mt-glow-c-oben) !important;
+}
+
+#spacesToolbar[mc-glow="hauch"][mc-float]::before {
+  --mt-glow-c: var(--mt-glow-c-unten) !important;
+}
+
+/* Kachelspalte neben ihrer Seitenleiste (mc-seite, Board …Ssu-M, 18.12.2026): keine Linie und kein grauer Schatten, auch
+   mit Schalter aus, nur der Tonunterschied; die Seitenleiste reicht bis an die Kachelspalte (der Punkt der Linie trägt
+   ihren Grund). Ohne Seitenleiste (Webseite, Erweiterung) bleibt die Kante zwischen Bereichen. Schwebend ebenso, dort
+   bleiben Schatten und helle Innenkante der schwebenden Leiste */
+#spacesToolbar[mc-seite] {
+  border-inline-end-color: var(--mt-sidebar) !important;
+  box-shadow: none !important;
+}
+
 #spacesToolbar[mc-seite][mc-float] {
   box-shadow: inset 1px 0 0 var(--mt-float-rim) !important;
 }
@@ -4983,226 +5167,67 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   box-shadow: var(--mt-float-shadow), inset -1px 0 0 var(--mt-float-rim);
 }
 
-/* Röhre (Kind der Bereiche-Leiste, von implementation.js angelegt, unter den Knöpfen über dem Grund). Glas waagrecht im
-   Verlauf, Lichteinfall oben und unten (Weiß, 54 px weich auf null), kein Schatten; Lichtrichtung wie bei den Kapseln */
-#spacesToolbar > .mc-roehre {
-  --mt-r-glas: linear-gradient(to right, #EFEFF2, #F5F5F7 28%, #F7F7F9 50%, #F5F5F7 72%, #EFEFF2);
-  --mt-r-oben: 0.8;
-  --mt-r-unten: 0.28;
-  --mt-r-kante: 1.25px;
-  --mt-r-kante-oben: #FFFFFF;
-  --mt-r-kante-unten: rgba(255, 255, 255, 0.8);
-  --mt-r-rand: rgba(38, 38, 44, 0.34);
+/* Ebenen der Schiene (Kinder der Bereiche-Leiste, von implementation.js angelegt; x ab der linken Kante der Leiste:
+   Kacheln 20–68 px, Punkt der Linie bei 88 px, Seitenleiste ab 89 px). Der Schein liegt unter den Kacheln (z-index -1
+   über dem Grund der Leiste), Leuchten und Kern über den Flächen der schwebenden Leiste */
+#spacesToolbar > .mc-b6 {
+  display: none;
+}
+
+#spacesToolbar[mc-glow] > .mc-b6 {
+  display: block;
   position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+#spacesToolbar[mc-glow] > .mc-b6 > div {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  background: var(--mt-b6-paint);
+  opacity: calc(var(--mt-b6-a, 1) * var(--mt-b6-k, 1) * var(--mt-b6-ke, 1));
+}
+
+/* Schein zwischen Linie und Kachel: von der Linie (88 px) bis an die Kachelkante (68 px) auf 0, mit dem Profil der Kachel
+   und 22 px weichen Enden */
+#spacesToolbar[mc-glow] > .mc-b6 > .mc-b6-schein {
+  left: 68px;
+  width: 20px;
   z-index: -1;
-  left: 20px;
-  width: 48px;
-  top: 55px;
-  bottom: 11px;
-  border-radius: 24px;
-  pointer-events: none;
-  background:
-    linear-gradient(to bottom, rgba(255, 255, 255, calc(var(--mt-r-oben) * 1)) 0, rgba(255, 255, 255, calc(var(--mt-r-oben) * 0.85)) 8px,
-      rgba(255, 255, 255, calc(var(--mt-r-oben) * 0.57)) 18px, rgba(255, 255, 255, calc(var(--mt-r-oben) * 0.27)) 30px,
-      rgba(255, 255, 255, calc(var(--mt-r-oben) * 0.09)) 42px, rgba(255, 255, 255, 0) 54px) top / 100% 54px no-repeat,
-    linear-gradient(to top, rgba(255, 255, 255, calc(var(--mt-r-unten) * 1)) 0, rgba(255, 255, 255, calc(var(--mt-r-unten) * 0.85)) 8px,
-      rgba(255, 255, 255, calc(var(--mt-r-unten) * 0.57)) 18px, rgba(255, 255, 255, calc(var(--mt-r-unten) * 0.27)) 30px,
-      rgba(255, 255, 255, calc(var(--mt-r-unten) * 0.09)) 42px, rgba(255, 255, 255, 0) 54px) bottom / 100% 54px no-repeat,
-    var(--mt-r-glas);
+  --mt-b6-a: var(--mt-b6-basis);
+  --mt-b6-ke: var(--mt-b6-k-spalte, 1);
+  mask-image: linear-gradient(to left, rgba(0, 0, 0, calc(var(--mt-b6-s0) / var(--mt-b6-basis))) 0, rgba(0, 0, 0, calc(var(--mt-b6-s4) / var(--mt-b6-basis))) 4px,
+      rgba(0, 0, 0, calc(var(--mt-b6-s10) / var(--mt-b6-basis))) 10px, transparent 20px),
+    var(--mt-b6-prof-s);
+  mask-composite: intersect;
 }
 
-/* (schwebend steht die Röhre genau wie eingeblendet: die Leiste beginnt 3 px weiter innen und tiefer) */
-#spacesToolbar[mc-float] > .mc-roehre {
-  left: calc(20px - var(--mt-float-inset));
-  top: calc(55px - var(--mt-float-inset));
-  bottom: calc(11px - var(--mt-float-inset));
+/* Leuchten 24 px breit, mittig auf dem Punkt der Linie (88,5 px), mit dem Profil */
+#spacesToolbar[mc-glow] > .mc-b6 > .mc-b6-leuchten {
+  left: 76.5px;
+  width: 24px;
+  --mt-b6-a: var(--mt-b6-basis);
+  --mt-b6-ke: var(--mt-b6-k-schein, 1);
+  mask-image: linear-gradient(to right, transparent 0, rgba(0, 0, 0, calc(var(--mt-b6-l9) / var(--mt-b6-basis))) 3px,
+      rgba(0, 0, 0, calc(var(--mt-b6-l6) / var(--mt-b6-basis))) 6px, rgba(0, 0, 0, calc(var(--mt-b6-l3) / var(--mt-b6-basis))) 9px,
+      rgba(0, 0, 0, calc(var(--mt-b6-l0) / var(--mt-b6-basis))) 12px, rgba(0, 0, 0, calc(var(--mt-b6-l3) / var(--mt-b6-basis))) 15px,
+      rgba(0, 0, 0, calc(var(--mt-b6-l6) / var(--mt-b6-basis))) 18px, rgba(0, 0, 0, calc(var(--mt-b6-l9) / var(--mt-b6-basis))) 21px, transparent 24px),
+    var(--mt-b6-prof);
+  mask-composite: intersect;
 }
 
-@media (prefers-color-scheme: dark) {
-  #spacesToolbar > .mc-roehre {
-    --mt-r-glas: linear-gradient(to right, #272729, #2D2D2F 28%, #303032 50%, #2D2D2F 72%, #272729);
-    --mt-r-oben: 0.105;
-    --mt-r-unten: 0.032;
-    --mt-r-kante: 0.75px;
-    --mt-r-kante-oben: rgba(255, 255, 255, 0.46);
-    --mt-r-kante-unten: rgba(255, 255, 255, 0.3);
-    --mt-r-rand: #111112;
-  }
+/* Kern in der Spacefarbe (hell mit dem Kontrastanteil --c-kern), mit dem Profil */
+#spacesToolbar[mc-glow] > .mc-b6 > .mc-b6-kern {
+  left: var(--mt-b6-kern-x);
+  width: var(--mt-b6-kern-w);
+  background: var(--mt-b6-core);
+  --mt-b6-a: var(--mt-b6-kern);
+  --mt-b6-ke: var(--mt-b6-k-kern, 1);
+  mask-image: var(--mt-b6-prof);
 }
 
-/* Lichtkante innen an beiden Enden, nach 26 px weg */
-#spacesToolbar > .mc-roehre::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 var(--mt-r-kante) 0 var(--mt-r-kante-oben), inset 0 calc(0px - var(--mt-r-kante)) 0 var(--mt-r-kante-unten);
-  mask-image: linear-gradient(to bottom, black 0, transparent 26px, transparent calc(100% - 26px), black 100%);
-}
-
-/* Haarlinie außen 0,5 px, an den Enden auf 40 % (über dem Licht: nichts tritt aus der Röhre) */
-#spacesToolbar > .mc-roehre::after {
-  content: "";
-  position: absolute;
-  inset: -0.5px;
-  border: 0.5px solid var(--mt-r-rand);
-  border-radius: 24.5px;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.4) 0, black 54px, black calc(100% - 54px), rgba(0, 0, 0, 0.4) 100%);
-}
-
-/* Inneres der Röhre: schneidet Licht und Scheine des Kreises an der Glaswand ab */
-#spacesToolbar > .mc-roehre > .mc-roehre-glas {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  overflow: hidden;
-  --mt-r-m: calc(100% * (var(--mt-r-i, 0) + 0.5) / var(--mt-r-n, 1));
-}
-
-#spacesToolbar > .mc-roehre:not([mc-bereich]) > .mc-roehre-glas {
-  display: none;
-}
-
-/* Aktiver Kreis: 38 px (höchstens Abschnittshöhe − 4 px), mittig im Abschnitt; hell weiß mit Ring 2 px, dunkel Weiß 8 %
-   mit Ring 1,5 px; Scheine außen nah und weit, Schein innen (Abschnitt 6) */
-#spacesToolbar > .mc-roehre .mc-roehre-ring {
-  position: absolute;
-  left: 50%;
-  top: var(--mt-r-m);
-  height: min(38px, calc(100% / var(--mt-r-n, 1) - 4px));
-  aspect-ratio: 1;
-  translate: -50% -50%;
-  box-sizing: border-box;
-  border-radius: 50%;
-  /* (Ring als Innenschatten statt Rand: ein Rand von 1,5 px wird auf ganze Bildpunkte gerundet) */
-  --mt-r-ringw: 2px;
-  background: #FFFFFF;
-  box-shadow: inset 0 0 0 var(--mt-r-ringw) var(--mt-r-ring),
-    0 0 4px 2.5px color-mix(in srgb, var(--c) var(--mt-r-nah), transparent),
-    0 0 14px 5px color-mix(in srgb, var(--mt-r-licht) var(--mt-r-weit), transparent),
-    inset 0 0 6px color-mix(in srgb, var(--mt-r-licht) 32%, transparent);
-}
-
-@media (prefers-color-scheme: dark) {
-  #spacesToolbar > .mc-roehre .mc-roehre-ring {
-    --mt-r-ringw: 1.5px;
-    --mt-r-ring: color-mix(in srgb, var(--c) 62%, white);
-    background: rgba(255, 255, 255, 0.08);
-    box-shadow: inset 0 0 0 var(--mt-r-ringw) var(--mt-r-ring),
-      0 0 5px 2px var(--c),
-      0 0 15px 4px color-mix(in srgb, var(--c) 55%, transparent),
-      inset 0 0 7px color-mix(in srgb, var(--c) 60%, transparent);
-  }
-}
-
-/* Licht im Glas – austauschbar. Ein kurzer, kreisrunder Schein um den aktiven Kreis, r = Abstand zur Kreismitte: von
-   19 bis 36 px Deckung = Stärke × (1 − x² × (3 − 2x))^1,7, x = (r − 19) / 17; innerhalb von 18 px gleichmäßig (hell
-   unter der weißen Fläche, dunkel Space-Farbe in eigener Stärke je Bereich). Über dem Glas, unter Kreis und Symbol,
-   links und rechts an der Glaswand abgeschnitten, ohne zusätzliches Abblenden (Board …UDeEA Abschnitt 5, Stand
-   23.12.2026). Eine spätere Lichtform ersetzt nur diesen Block */
-#spacesToolbar > .mc-roehre .mc-roehre-licht {
-  position: absolute;
-  left: 50%;
-  top: var(--mt-r-m);
-  width: 72px;
-  height: 72px;
-  translate: -50% -50%;
-  pointer-events: none;
-  background: radial-gradient(circle closest-side,
-      color-mix(in srgb, var(--mt-r-licht) var(--mt-r-innen, var(--mt-r-s)), transparent) 0px,
-      color-mix(in srgb, var(--mt-r-licht) var(--mt-r-innen, var(--mt-r-s)), transparent) 18px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 1.0), transparent) 19px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.983), transparent) 20px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.936), transparent) 21px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.864), transparent) 22px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.774), transparent) 23px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.672), transparent) 24px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.564), transparent) 25px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.457), transparent) 26px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.355), transparent) 27px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.263), transparent) 28px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.184), transparent) 29px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.119), transparent) 30px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.07), transparent) 31px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.035), transparent) 32px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.014), transparent) 33px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.004), transparent) 34px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.0), transparent) 35px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.0), transparent) 36px);
-}
-
-/* „Sidebar glow“ aus: der Ring bleibt, sein Schein und das Licht im Glas entfallen */
-#spacesToolbar[mc-glow-aus] > .mc-roehre .mc-roehre-licht {
-  display: none;
-}
-
-#spacesToolbar[mc-glow-aus] > .mc-roehre .mc-roehre-ring {
-  box-shadow: inset 0 0 0 var(--mt-r-ringw) var(--mt-r-ring);
-}
-/* (Ende Licht im Glas) */
-
-/* Farben je Bereich, einzeln abgestimmt (keine gemeinsame Rechenregel, Abschnitt 4 und 6): Ring und Licht hell,
-   Stärke des Lichts hell und dunkel, Scheine des Kreises hell (nah in der Space-Farbe, weit in der Lichtfarbe); dunkel
-   ist die Lichtfarbe die Space-Farbe, dazu der Anteil im Kreis. Im fünften Platz (Webseite, Erweiterung) gelten die
-   Werte des Chats */
-.mc-roehre[mc-bereich="mailButton"] { --c: color(display-p3 0.039 0.518 1); --mt-r-ring: #2F96FF; --mt-r-licht: #3DA5FF; --mt-r-s: 60%; --mt-r-nah: 50%; --mt-r-weit: 46%; }
-.mc-roehre[mc-bereich="addressBookButton"] { --c: color(display-p3 0.188 0.722 0.314); --mt-r-ring: #24BF52; --mt-r-licht: #3BE36F; --mt-r-s: 62%; --mt-r-nah: 52%; --mt-r-weit: 46%; }
-.mc-roehre[mc-bereich="calendarButton"] { --c: color(display-p3 1 0.541 0); --mt-r-ring: #FF8D16; --mt-r-licht: #FFA84A; --mt-r-s: 66%; --mt-r-nah: 52%; --mt-r-weit: 48%; }
-.mc-roehre[mc-bereich="tasksButton"] { --c: color(display-p3 1 0.176 0.471); --mt-r-ring: #FF509A; --mt-r-licht: #FF7AB3; --mt-r-s: 63%; --mt-r-nah: 44%; --mt-r-weit: 44%; }
-.mc-roehre[mc-bereich="chatButton"] { --c: color(display-p3 0.686 0.322 0.871); --mt-r-ring: #BC6DF2; --mt-r-licht: #C684FA; --mt-r-s: 62%; --mt-r-nah: 44%; --mt-r-weit: 44%; }
-.mc-roehre[mc-bereich="settingsButton"] { --c: #8E8E93; --mt-r-ring: #9197A3; --mt-r-licht: #B4C1D6; --mt-r-s: 74%; --mt-r-nah: 42%; --mt-r-weit: 50%; }
-
-@media (prefers-color-scheme: dark) {
-  .mc-roehre[mc-bereich="mailButton"] { --c: #0A84FF; --mt-r-s: 64%; --mt-r-innen: 43%; }
-  .mc-roehre[mc-bereich="addressBookButton"] { --c: #30B850; --mt-r-s: 60%; --mt-r-innen: 41%; }
-  .mc-roehre[mc-bereich="calendarButton"] { --c: #FF8A00; --mt-r-s: 58%; --mt-r-innen: 39%; }
-  .mc-roehre[mc-bereich="tasksButton"] { --c: #FF2D78; --mt-r-s: 61%; --mt-r-innen: 41%; }
-  .mc-roehre[mc-bereich="chatButton"] { --c: #AF52DE; --mt-r-s: 62%; --mt-r-innen: 42%; }
-  .mc-roehre[mc-bereich="settingsButton"] { --c: #8E8E93; --mt-r-s: 63%; --mt-r-innen: 43%; }
-
-  .mc-roehre[mc-bereich] {
-    --mt-r-licht: var(--c);
-  }
-}
-
-/* „Kontrast erhöhen“: Ring 2 px in der Textfarbe, kein Licht; erzwungene Farben: Ring 2 px in Highlight, kein Licht,
-   Röhre mit 1 px Rand in ButtonText, Symbole in ButtonText (designer 22.12.2026) */
-@media (prefers-contrast: more) {
-  #spacesToolbar > .mc-roehre .mc-roehre-licht {
-    display: none;
-  }
-
-  #spacesToolbar > .mc-roehre .mc-roehre-ring {
-    box-shadow: inset 0 0 0 2px var(--mt-text) !important;
-  }
-}
-
-@media (forced-colors: active) {
-  #spacesToolbar > .mc-roehre {
-    background: Canvas;
-    border: 1px solid ButtonText;
-  }
-
-  #spacesToolbar > .mc-roehre::before,
-  #spacesToolbar > .mc-roehre::after,
-  #spacesToolbar > .mc-roehre .mc-roehre-licht {
-    display: none;
-  }
-
-  #spacesToolbar > .mc-roehre .mc-roehre-ring {
-    background: Canvas !important;
-    box-shadow: none !important;
-    border: 2px solid Highlight !important;
-  }
-
-  #spacesToolbar .spaces-toolbar-button {
-    color: ButtonText !important;
-  }
-
-  #spacesToolbar .spaces-toolbar-button:focus-visible::before {
-    outline-color: ButtonText;
-  }
-}
 #unifiedToolbar {
   position: static !important;
 }
@@ -5405,45 +5430,30 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 }
 
 /* Bereiche: Leiste am linken Rand und Bereiche-Menü */
-/* Leistenbreite 89 px: 88 px Spalte + 1 px Kante; breit genug, dass die Ampel (bis 74 px) ganz links der Kante liegt.
-   Thunderbird rückt den übrigen Inhalt um genau diesen Wert ein. Beim Ein-/Ausblenden animiert die Erweiterung
-   --mc-spaces-w zwischen 0 und 89 px. */
+/* Bereiche-Leiste wie die Toolbar-Kapseln: senkrechte graue Kapseln mit gleich
+   großen 40-px-Knöpfen und demselben Trennstrich (hier waagerecht) */
+/* Leistenbreite 89 px: 88 px Fläche (20 + 48 + 20, Kacheln mit gleichem Rand
+   links und rechts) + 1 px Linie; breit genug, dass die Ampel (bis 74 px) ganz
+   links der Linie liegt. Thunderbird rückt den übrigen Inhalt um genau diesen
+   Wert ein. Beim Ein-/Ausblenden animiert die Erweiterung --mc-spaces-w
+   zwischen 0 und 89 px. */
 :root,
 :root[uidensity] {
   --spaces-total-width: var(--mc-spaces-w, 89px) !important;
 }
 
-/* Spalte der Glasröhre (Board …UDeEA): Grund im Übergang vom Fensterrand bis 240 px in den Ton der Seitenleiste
-   (--mt-side-verlauf), keine Fläche je Bereich, kein Kantenschatten; die Kante bleibt als Fläche des Übergangs stehen
-   (durchsichtig), damit die Breite gleich bleibt. Abschnitte: oben 55 px, unten 11 px, die Knöpfe teilen die Höhe
-   dazwischen gleich und reichen über die ganze Breite (Klickfläche = Abschnitt) */
 #spacesToolbar {
-  background: var(--mt-side-verlauf) 0 0 / 240px 100% no-repeat, var(--mt-sidebar) !important;
-  box-shadow: none !important;
-  padding: 8px 0 11px !important;
+  background: var(--mt-tiles-bg) !important;
+  /* leiser Schatten auf die Ordner (Kachelspalte höher, Variante B) */
+  box-shadow: var(--mt-tiles-shadow) !important;
+  padding: 8px 20px !important;
   inline-size: 89px !important;
   /* während der Animation schiebt sich die Leiste von links herein */
   transform: translateX(calc(var(--spaces-total-width) - 89px)) !important;
   box-sizing: border-box !important;
   gap: 0 !important;
-  border-inline-end: 1px solid transparent !important;
+  border-inline-end: 1px solid var(--mt-sidebar-border) !important;
   /* Thunderbirds eigene Positionierung (fest, volle Fensterhöhe) bleibt */
-}
-
-/* schwebend: der Übergang zählt ab dem Fensterrand, die Leiste beginnt 3 px rechts davon */
-#spacesToolbar[mc-float] {
-  background-position: calc(0px - var(--mt-float-inset)) 0, 0 0 !important;
-}
-
-/* Webseite oder Erweiterung im fünften Platz (keine Seitenleiste, kein mc-seite): Kante und leiser Schatten zwischen
-   zwei Bereichen bleiben nur dort (designer 22.12.2026) */
-#spacesToolbar:not([mc-seite]) {
-  border-inline-end-color: var(--mt-sidebar-border) !important;
-  box-shadow: var(--mt-tiles-shadow) !important;
-}
-
-#spacesToolbar[mc-float]:not([mc-seite]) {
-  box-shadow: inset 1px 0 0 var(--mt-float-rim), var(--mt-tiles-shadow) !important;
 }
 
 /* keine Kapsel – alle Knöpfe bekommen gleich viel Höhe (Container auflösen) */
@@ -5457,38 +5467,37 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   max-height: none !important;
 }
 
-/* Knopf = Abschnitt der Röhre: 88 px breit, ohne Fläche, Rand und Schatten; Symbol 24 px in der Mitte. Der Kreis um das
-   aktive Symbol liegt in der Röhre (.mc-roehre-ring), Überfahren, Drücken und Fokus zeichnet ::before im Kreis */
+/* Bereiche in dezenten Farben wie Post-it-Haftmarker: jedes Segment leicht
+   getönt, Symbol in der Bereichsfarbe; der aktuelle Bereich mit gefülltem
+   Symbol, etwas kräftigerer Fläche und leisem Schatten (leicht angehoben) */
 #spacesToolbar .spaces-toolbar-button {
   --c: #8E8E93;
   position: relative !important;
-  align-self: stretch !important;
-  width: 88px !important;
+  align-self: center !important;
+  width: 48px !important;
   height: auto !important;
-  min-height: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
+  min-height: 44px !important;
+  margin: 3px 0 !important;
+  /* (passive Kacheln aus getöntem Glas: die Glasfläche liegt im Inhaltsfeld, links und rechts 1,25 px, oben 1 px,
+     unten 2 px eingerückt; gilt auch für die aktive Kachel, damit das Symbol beim Wechsel nicht springt) */
+  padding: 1px 1.25px 2px !important;
   border: none !important;
-  border-radius: 0 !important;
-  background: none !important;
-  box-shadow: none !important;
-  outline: none !important;
+  border-radius: 12px !important;
+  background-color: color-mix(in srgb, var(--c) var(--mt-tile-idle), transparent) !important;
+  /* passive Kacheln aus getöntem Glas: Farbe aus der Glasdicke, darin die leere Glasfläche (Werte unten) */
+  background-image: var(--mt-tile-glass-kante), var(--mt-tile-glass), linear-gradient(var(--mt-tiles-bg), var(--mt-tiles-bg)), var(--mt-tile-dicke) !important;
+  background-origin: content-box, content-box, content-box, border-box !important;
+  background-clip: content-box, content-box, content-box, border-box !important;
+  box-shadow: var(--mt-tile-idle-shadow) !important;
   color: color-mix(in srgb, var(--c) 70%, #3a3a3c) !important;
   justify-content: center !important;
   align-items: center !important;
 }
 
-/* schwebend: Klickfläche von der Leistenkante bis 85 px vom Fensterrand, damit Symbol und Kreis wie eingeblendet 44 px
-   vom Fensterrand stehen (designer 22.12.2026) */
-#spacesToolbar[mc-float] .spaces-toolbar-button {
-  align-self: flex-start !important;
-  width: calc(88px - 2 * var(--mt-float-inset)) !important;
-}
-
+/* (das Inhaltsfeld liegt mit 1 px oben und 2 px unten 0,5 px über der Mitte der Kachel: 1 px Rand oben am Symbol
+   rückt es wieder genau in die Mitte) */
 #spacesToolbar .spaces-toolbar-button > img {
-  position: relative;
-  z-index: 1;
-  margin: 0 !important;
+  margin-top: 1px !important;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -5505,8 +5514,8 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 #spacesToolbar #chatButton { --c: #AF52DE; }
 #spacesToolbar #settingsButton { --c: #8E8E93; }
 
-/* (hell in der P3-Fassung, leuchtender wie im Dunkeln, Variante C, Maintainer 17.11.2026: „ja c ist gut“;
-   Einstellungen bleiben Grau; Bildschirme ohne großen Farbraum zeigen den nächsten sRGB-Wert) */
+/* (hell in der P3-Fassung, leuchtender wie im Dunkeln, Variante C, Maintainer 17.11.2026: „ja c ist gut“; Kachel
+   und Schein, Einstellungen bleiben Grau; Bildschirme ohne großen Farbraum zeigen den nächsten sRGB-Wert) */
 @media not (prefers-color-scheme: dark) {
   #spacesToolbar #mailButton { --c: color(display-p3 0.039 0.518 1); }
   #spacesToolbar #addressBookButton { --c: color(display-p3 0.188 0.722 0.314); }
@@ -5515,126 +5524,33 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   #spacesToolbar #chatButton { --c: color(display-p3 0.686 0.322 0.871); }
 }
 
-/* Kreis im Knopf (gleiche Mitte wie der Kreis in der Röhre): Überfahren und Drücken ändern nur den Kreis, Aktivität
-   wird immer heller (Board …UDeEA, Abschnitt 7). Passive Knöpfe haben keinen Kreis, erst beim Überfahren; beim
-   aktiven liegt nur das Innenlicht über dem Kreis der Röhre */
-#spacesToolbar .spaces-toolbar-button::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  height: min(38px, calc(100% - 4px));
-  aspect-ratio: 1;
-  translate: -50% -50%;
-  box-sizing: border-box;
-  border-radius: 50%;
-  pointer-events: none;
-  opacity: 0;
-  /* (kurz überblenden wie die übrigen Knöpfe, „Bewegung reduzieren“ nimmt es weg) */
-  transition: opacity 120ms ease-out, background-color 120ms ease-out, box-shadow 120ms ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  #spacesToolbar .spaces-toolbar-button::before {
-    transition: none;
-  }
-}
-
-#spacesToolbar .spaces-toolbar-button:is(:hover, :focus-visible, [mc-dragging])::before {
-  opacity: 1;
-}
-
-@media not (prefers-color-scheme: dark) {
-  #spacesToolbar .spaces-toolbar-button:hover::before {
-    background: #FFFFFF;
-    box-shadow: inset 0 0 0 0.75px color-mix(in srgb, var(--c) 20%, transparent),
-      inset 0 0 8px color-mix(in srgb, var(--c) 26%, transparent);
-  }
-
-  #spacesToolbar .spaces-toolbar-button:hover {
-    color: var(--c) !important;
-  }
-
-  #spacesToolbar .spaces-toolbar-button:hover:active::before {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 46%, transparent),
-      inset 0 0 11px color-mix(in srgb, var(--c) 52%, transparent);
-  }
-
-  #spacesToolbar .spaces-toolbar-button:hover:active {
-    color: color-mix(in srgb, var(--c) 84%, white) !important;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  #spacesToolbar .spaces-toolbar-button:hover::before {
-    background: linear-gradient(rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.10)),
-      color-mix(in srgb, var(--c) 20%, transparent);
-  }
-
-  #spacesToolbar .spaces-toolbar-button:hover {
-    color: color-mix(in srgb, color-mix(in srgb, var(--c) 75%, #f5f5f7) 86%, white) !important;
-  }
-
-  #spacesToolbar .spaces-toolbar-button:hover:active::before {
-    background: linear-gradient(rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.17)),
-      color-mix(in srgb, var(--c) 46%, transparent);
-    box-shadow: inset 0 0 7px color-mix(in srgb, var(--c) 45%, transparent);
-  }
-
-  #spacesToolbar .spaces-toolbar-button:hover:active {
-    color: color-mix(in srgb, color-mix(in srgb, var(--c) 75%, #f5f5f7) 66%, white) !important;
-  }
-}
-
-/* (der aktive Kreis liegt schon in der Röhre: hell keine zweite weiße Fläche darüber, nur Innenrand und Innenlicht) */
-#spacesToolbar .spaces-toolbar-button.current:hover::before {
-  background: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  #spacesToolbar .spaces-toolbar-button.current:hover::before {
-    background: linear-gradient(rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.10));
-  }
-
-  #spacesToolbar .spaces-toolbar-button.current:hover:active::before {
-    background: linear-gradient(rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.17));
-  }
-}
-
-/* Tastaturfokus: Ring um den Kreis, nie auf dem Ring: 2 px stark, 3 px Abstand zum 38-px-Kreis (designer 22.12.2026) */
-#spacesToolbar .spaces-toolbar-button:focus-visible::before {
-  outline: 2px solid AccentColor;
-  outline-offset: 3px;
-}
-
-/* Update liegt bereit: kleiner roter Punkt rechts oben am Kreis der Einstellungen, abgesetzt mit einem Ring in der
-   Farbe des Glases */
+/* Update liegt bereit: kleiner roter Punkt außen an der Ecke oben rechts der
+   Einstellungen-Kachel (Kachel selbst unverändert), abgesetzt mit einem Ring
+   in der Farbe der Leiste */
 #spacesToolbar #settingsButton[mc-update]::after {
   content: "";
   position: absolute;
-  z-index: 2;
-  left: calc(50% + 13px - 7px);
-  top: calc(50% - 13px - 7px);
+  top: -3px;
+  right: -3px;
   width: 14px;
   height: 14px;
   box-sizing: border-box;
   border-radius: 50%;
   background: #FF3B30;
-  box-shadow: 0 0 0 2px #F7F7F9;
+  box-shadow: 0 0 0 2px var(--mt-tiles-bg);
   pointer-events: none;
 }
 
 @media (prefers-color-scheme: dark) {
   #spacesToolbar #settingsButton[mc-update]::after {
     background: #FF453A;
-    box-shadow: 0 0 0 2px #303032;
   }
 }
 
 /* Fünfter Bereich (Erweiterung: mc-fifth = chat | addon | web | none): ohne
    Chat rücken die übrigen Knöpfe gleichmäßig zusammen; als Ersatz behält der
    Platz Farbe und Knopf des Chats, das Symbol ist immer einfarbig in der
-   Bereichsfarbe wie alle Symbole: das Leistensymbol der Erweiterung als Maske,
+   Bereichsfarbe wie alle Kacheln: das Leistensymbol der Erweiterung als Maske,
    bei einer Webseite das halo-Symbol (Globus). Im Tab einer Erweiterung keine Today-Pane
    (1:1), bei einer Webseite wie in den übrigen Bereichen */
 :root[mc-fifth="none"] :is(#chatButton, #spacesPopupButtonChat),
@@ -5657,42 +5573,195 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   display: none !important;
 }
 
-/* beim Ziehen wandert das Symbol mit seinem Kreis (::before in den Farben des aktiven Kreises), die Röhre bleibt stehen;
-   der Kreis in der Röhre ruht so lange (Board …UDeEA, Abschnitt 8) */
-#spacesToolbar .spaces-toolbar-button.current[mc-dragging]::before {
-  background: #FFFFFF;
-  box-shadow: inset 0 0 0 2px var(--c);
+/* beim Ziehen: grauer Umriss, über den übrigen Knöpfen */
+#spacesToolbar .spaces-toolbar-button[mc-dragging] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mt-text) 28%, transparent) !important;
+}
+
+/* Aktive Kachel als Lichtquelle (Zielbild d2h, Maintainer 14.11.2026: „d2h ist jetzt zielbild.“): Fläche in der
+   Spacefarbe, hell gleichmäßig 34 %, dunkel mit leisem Restverlauf 36 % links bis 44 % rechts (Grundfläche als
+   Hintergrundfarbe, damit der Wechsel zwischen aktiv und inaktiv weich überblendet statt kurz aufzublitzen); feine Kante rundum
+   1 px (28 % hell, 35 % dunkel), rechts 1 px kräftiger (55 % / 60 %) mit weichem Saum; Lichtkante oben, leiser
+   Schatten unten; gerichteter Lichthof nur nach rechts zur Seitenleiste. Gilt unabhängig vom Lichtschein
+   (der Schalter ändert die Kachel nicht), eingeblendet und schwebend gleich. Inaktive Kacheln 8 % („bezüglich
+   punkt 2 folge ich der empfehlung mit 8%.“). Der Ersatz-Bereich auf dem Platz des Chats wie alle Kacheln.
+   Hell und dunkel gleich plastisch und leuchtend (Variante A, Maintainer 20.11.2026: „Variante A bitte auf die liste“):
+   hell mit Verlauf (oben Weiß 14 %, unten satter in der Spacefarbe), dunkel Fläche 42 %, kräftigerer Verlauf,
+   Lichtkante 28 % und leiser farbiger Hof rundum wie hell */
+:root {
+  /* (inaktive Kacheln H8, Maintainer 6.12.2026: „aktive kachel strahlt nach aussen, inaktive leicht nach innen“,
+     „ja deine empfehlung ist gut“: Fläche = Grund der Kachelspalte ohne Tönung, vorher 8 %; die Röhre steht an der
+     Kachel, weil sie var(--c) braucht) */
+  --mt-tile-idle: 0%;
+  /* (hell leuchtend statt pastellig, Variante C, Maintainer 17.11.2026: „ja c ist gut“; vorher Fläche 34 %, Kante
+     28 / 55 %, Saum 30 %, Hof 40 %, weißer Glanz .26, Lichtkante .7; dazu ein farbiger Hof rundum) */
+  --mt-tile-face: 54%;
+  --mt-tile-face-lift: 0%;
+  /* (Rand der aktiven Kachel hell schärfer, Variante A, Maintainer 11.12.2026: „variante a bitte.“: Kante in
+     tieferer Spacefarbe --c-rand, rundum 85 % statt 50 %, rechts 100 % statt 80 %, dazu ein heller Spalt
+     zwischen Kachel und Hof; dunkel unverändert) */
+  --mt-tile-edge: 85%;
+  --mt-tile-edge-r: 100%;
+  --mt-tile-gap: 0 0 0 1px rgba(255, 255, 255, 0.8);
+  --mt-tile-seam: 50%;
+  --mt-tile-top: rgba(255, 255, 255, 0.35);
+  --mt-tile-drop: 0 1px 1.5px rgba(0, 0, 0, 0.14), 0 2px 4px rgba(0, 0, 0, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
-  #spacesToolbar .spaces-toolbar-button.current[mc-dragging]::before {
-    background: rgba(255, 255, 255, 0.08);
-    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 62%, white);
+  :root {
+    --mt-tile-face: 42%;
+    /* über 42 % gelegt ergibt rechts rund 49 % */
+    --mt-tile-face-lift: 12.5%;
+    --mt-tile-edge: 35%;
+    --mt-tile-edge-r: 60%;
+    --mt-tile-gap: 0 0 0 1px transparent;
+    --mt-tile-seam: 35%;
+    --mt-tile-top: rgba(255, 255, 255, 0.28);
+    --mt-tile-drop: 0 2px 4px rgba(0, 0, 0, 0.6);
   }
 }
 
-#spacesToolbar:has(.spaces-toolbar-button.current[mc-dragging]) > .mc-roehre .mc-roehre-glas {
-  visibility: hidden;
+/* (heller Spalt Kalender hell 0,81 statt 0,80: vor dem hellen orangen Hof lag er unter ESR eine Stufe zu knapp,
+   designer 12.12.2026) */
+@media not (prefers-color-scheme: dark) {
+  #spacesToolbar #calendarButton {
+    --mt-tile-gap: 0 0 0 1px rgba(255, 255, 255, 0.81);
+  }
 }
 
-/* Symbole der Leiste, aktiv wie passiv: hell immer als Umriss, dunkel immer gefüllt (Board …UDeEA, Stand 23.12.2026;
-   die Form zeigt nicht mehr, welcher Bereich aktiv ist, das zeigen Kreis und Licht). Das Bereiche-Menü behält das
-   gefüllte Symbol am aktiven Eintrag; Webseite oder Erweiterung im fünften Platz behalten ihr eigenes Bild */
-#spacesPopupButtonMail.current > .menu-icon { mask-image: url("resource://mailcards/icons/envelope-fill.svg") !important; }
-#spacesPopupButtonAddressBook.current > .menu-icon { mask-image: url("resource://mailcards/icons/contacts-fill.svg") !important; }
-#spacesPopupButtonCalendar.current > .menu-icon { mask-image: url("resource://mailcards/icons/calendar-fill.svg") !important; }
-#spacesPopupButtonTasks.current > .menu-icon { mask-image: url("resource://mailcards/icons/tasks-fill.svg") !important; }
-:root:not([mc-fifth="addon"], [mc-fifth="web"]) #spacesPopupButtonChat.current > .menu-icon { mask-image: url("resource://mailcards/icons/chat-fill.svg") !important; }
-#spacesPopupButtonSettings.current > .menu-icon { mask-image: url("resource://mailcards/icons/settings-fill.svg") !important; }
+/* Passive Kacheln aus getöntem Glas (Board …Sx_iA, Fassung 31, Maintainer 18.12.2026: „ja perfekt“; löst H8 ab, die
+   Röhre glomm nach innen, die passiven Kacheln trugen also eigenes Licht; Licht kommt jetzt nur von der Neonlinie).
+   Die Kachel ist ein Körper aus getöntem Glas: die Außenform trägt einen senkrechten Verlauf in der Spacefarbe (hell
+   22 % oben, 48,5 % bei 70 % der Höhe, 75 % unten; Kalender hell 30 / 57,5 / 85 %; dunkel 25 / 47,5 / 70 %), darin
+   liegt die Glasfläche (Inhaltsfeld, links und rechts 1,25 px, oben 1 px, unten 2 px eingerückt): der Farbrand ist
+   oben dünn und blass, unten dicker und satter. Die Glasfläche wie bei H8 (Grund der Kachelspalte, hell Weiß bis 30 %,
+   unten Schwarz 4,5 %; dunkel Weiß 6 % oben, klar ab 55 %, unten Schwarz 10 %) mit Lichtkante innen oben (hell Weiß,
+   dunkel Weiß 12 %), keine Farbe in der Fläche (V5), kein Leuchten nach außen; Kontaktschatten wie die Kapseln.
+   Die vier leeren Innenschatten halten die Liste Stelle für Stelle passend zu der der aktiven Kachel (vier innen, dann
+   außen), damit der Wechsel weich überblendet statt umzuspringen */
+#spacesToolbar .spaces-toolbar-button {
+  --mt-tile-dicke-a: 22%;
+  --mt-tile-dicke-b: 48.5%;
+  --mt-tile-dicke-c: 75%;
+  --mt-tile-dicke: linear-gradient(to bottom, color-mix(in srgb, var(--c) var(--mt-tile-dicke-a), transparent),
+    color-mix(in srgb, var(--c) var(--mt-tile-dicke-b), transparent) 70%, color-mix(in srgb, var(--c) var(--mt-tile-dicke-c), transparent));
+  --mt-tile-glass-kante: linear-gradient(to bottom, #FFFFFF 1px, transparent 1px);
+  --mt-tile-glass: linear-gradient(to bottom, #FFFFFF, #FFFFFF 30%, rgba(0, 0, 0, 0.045));
+  --mt-tile-idle-shadow: inset 0 0 0 transparent, inset 0 0 0 transparent, inset 0 0 0 transparent, inset 0 0 0 transparent,
+    0 0.5px 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 1px rgba(0, 0, 0, 0.07), 0 1px 1.5px rgba(0, 0, 0, 0.09);
+}
+
+/* (Kalender hell kräftiger: Orange auf Weiß wirkt sonst am schwächsten, wie schon bei H8) */
+@media not (prefers-color-scheme: dark) {
+  #spacesToolbar #calendarButton {
+    --mt-tile-dicke-a: 30%;
+    --mt-tile-dicke-b: 57.5%;
+    --mt-tile-dicke-c: 85%;
+  }
+}
 
 @media (prefers-color-scheme: dark) {
-  #spacesToolbar #mailButton > img { mask-image: url("resource://mailcards/icons/envelope-fill.svg") !important; }
-  #spacesToolbar #addressBookButton > img { mask-image: url("resource://mailcards/icons/contacts-fill.svg") !important; }
-  #spacesToolbar #calendarButton > img { mask-image: url("resource://mailcards/icons/calendar-fill.svg") !important; }
-  #spacesToolbar #tasksButton > img { mask-image: url("resource://mailcards/icons/tasks-fill.svg") !important; }
-  :root:not([mc-fifth="addon"], [mc-fifth="web"]) #spacesToolbar #chatButton > img { mask-image: url("resource://mailcards/icons/chat-fill.svg") !important; }
-  #spacesToolbar #settingsButton > img { mask-image: url("resource://mailcards/icons/settings-fill.svg") !important; }
+  #spacesToolbar .spaces-toolbar-button {
+    --mt-tile-dicke-a: 25%;
+    --mt-tile-dicke-b: 47.5%;
+    --mt-tile-dicke-c: 70%;
+    --mt-tile-glass-kante: linear-gradient(to bottom, rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+    --mt-tile-glass: linear-gradient(to bottom, rgba(255, 255, 255, 0.06), transparent 55%, rgba(0, 0, 0, 0.1));
+    --mt-tile-idle-shadow: inset 0 0 0 transparent, inset 0 0 0 transparent, inset 0 0 0 transparent, inset 0 0 0 transparent,
+      0 1px 2px rgba(0, 0, 0, 0.35);
+  }
 }
+
+/* (Randfarbe der aktiven Kachel hell: dieselbe Farbe tiefer, Blau Richtung Marine, die übrigen neutral abgedunkelt) */
+@media not (prefers-color-scheme: dark) {
+  #spacesToolbar .spaces-toolbar-button {
+    --c-rand: color-mix(in oklab, var(--c), black 25%);
+  }
+
+  #spacesToolbar #mailButton {
+    --c-rand: color-mix(in oklab, var(--c), #001a55 32%);
+  }
+}
+
+/* Aktive Kachel ohne eigenen Hof (Board …Ssu-M, Maintainer 18.12.2026: „zusätzlich deaktivieren wir das leuchten der
+   aktiven kachel.“): kein Leuchten rundum und keins nach rechts, Fläche, Kante und gefülltes Symbol bleiben; das Licht
+   zur Seitenleiste kommt allein aus der Lichtschiene. Dunkel mit Licht ein feiner heller Saum an der rechten Kante, wo
+   die Schiene auf die Kachel scheint (Vorschau Fassung 25: hell in der Spacefarbe 75 %, nach 3 px ausgelaufen) */
+#spacesToolbar .spaces-toolbar-button.current {
+  --mt-tile-naht: inset -2px 0 3px -1px color-mix(in srgb, var(--c) var(--mt-tile-seam), transparent);
+  --mt-tile-naht-unten: 0 0 0 transparent;
+}
+
+/* Mit Licht steht der Saum an vierter Stelle der Innenschatten (über dem farbigen Saum der Kante, Stelle für Stelle
+   passend zur inaktiven Kachel, damit der Wechsel weich überblendet) und der farbige Saum rückt darunter ans Ende */
+#spacesToolbar[mc-glow] .spaces-toolbar-button.current {
+  --mt-tile-naht-unten: var(--mt-tile-naht);
+}
+
+/* (Fassung 29, Maintainer 18.12.2026: „ja fassung 29 mit den beschlossenen änderungen für dunkel/hell an su-M geben“):
+   hell innen vor der blauen Kante ein Glanz von der Neonlinie, Blassweiß rgb(235,246,255) 90 % am Rand, 45 % nach 2 px,
+   0 nach 6 px; dunkel der helle Saum rgb(160,210,255) innen −2 px 0 2px 70 %. Beide als Innenschatten der Kachelform,
+   damit sie oben und unten gleich der Rundung folgen und erst auf deren letzten Pixeln ausblenden. Nur mit Licht */
+@media not (prefers-color-scheme: dark) {
+  #spacesToolbar[mc-glow] .spaces-toolbar-button.current {
+    --mt-tile-saum: inset -3px 0 4px rgba(235, 246, 255, 0.95);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  #spacesToolbar[mc-glow] .spaces-toolbar-button.current {
+    --mt-tile-saum: inset -2px 0 2px rgba(160, 210, 255, 0.7);
+  }
+}
+
+/* Tastaturfokus auf einer Kachel: dicker Ring mit Abstand außen, klar anders als die Röhre */
+#spacesToolbar .spaces-toolbar-button:focus-visible {
+  outline: 2px solid AccentColor !important;
+  outline-offset: 2px !important;
+}
+
+/* Verlauf über der Fläche: hell zur Spacefarbe hin, darum an der Kachel (var(--c) gilt erst dort) */
+#spacesToolbar .spaces-toolbar-button.current {
+  --mt-tile-gloss: linear-gradient(to bottom, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%, color-mix(in srgb, var(--c) 24%, transparent));
+}
+
+@media (prefers-color-scheme: dark) {
+  #spacesToolbar .spaces-toolbar-button.current {
+    --mt-tile-gloss: linear-gradient(to bottom, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, 0.14));
+  }
+}
+
+#spacesToolbar .spaces-toolbar-button.current {
+  /* über den Nachbarn: der farbige Hof fällt oben und unten gleich auf deren Ränder, statt dass die Lichtkante
+     der Kachel darunter ihn als harte Linie abschneidet (Variante A, 23.11.2026); ohne !important, damit der
+     gezogene Knopf (style.zIndex 2) darüber liegt */
+  z-index: 1;
+  background-color: color-mix(in srgb, var(--c) var(--mt-tile-face), transparent) !important;
+  background-image: var(--mt-tile-gloss), linear-gradient(to right, transparent, color-mix(in srgb, var(--c) var(--mt-tile-face-lift), transparent)) !important;
+  background-origin: padding-box !important;
+  background-clip: border-box !important;
+  /* (Kante unten 2 px statt 1 px, der Rundung folgend, Board …Sx_iA: die Kante seitlich und unten als ein um 1 px
+     nach oben versetzter Ring mit 1 px Ausdehnung, oben 0 px; die obere Zeile der Kante zuletzt in der Liste, damit
+     die Stellen davor zu denen der passiven Kachel passen) */
+  box-shadow: inset 0 1px 0 var(--mt-tile-top),
+    inset 0 -1px 0 1px color-mix(in srgb, var(--c-rand, var(--c)) var(--mt-tile-edge), transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--c-rand, var(--c)) var(--mt-tile-edge-r), transparent),
+    var(--mt-tile-saum, var(--mt-tile-naht)),
+    var(--mt-tile-drop),
+    var(--mt-tile-gap),
+    var(--mt-tile-naht-unten),
+    inset 0 1px 0 color-mix(in srgb, var(--c-rand, var(--c)) var(--mt-tile-edge), transparent) !important;
+}
+
+/* aktiver Bereich: gefülltes Symbol (Aussparungen echt transparent) */
+:is(#mailButton, #spacesPopupButtonMail).current > :is(img, .menu-icon) { mask-image: url("resource://mailcards/icons/envelope-fill.svg") !important; }
+:is(#addressBookButton, #spacesPopupButtonAddressBook).current > :is(img, .menu-icon) { mask-image: url("resource://mailcards/icons/contacts-fill.svg") !important; }
+:is(#calendarButton, #spacesPopupButtonCalendar).current > :is(img, .menu-icon) { mask-image: url("resource://mailcards/icons/calendar-fill.svg") !important; }
+:is(#tasksButton, #spacesPopupButtonTasks).current > :is(img, .menu-icon) { mask-image: url("resource://mailcards/icons/tasks-fill.svg") !important; }
+:root:not([mc-fifth="addon"], [mc-fifth="web"]) :is(#chatButton, #spacesPopupButtonChat).current > :is(img, .menu-icon) { mask-image: url("resource://mailcards/icons/chat-fill.svg") !important; }
+:is(#settingsButton, #spacesPopupButtonSettings).current > :is(img, .menu-icon) { mask-image: url("resource://mailcards/icons/settings-fill.svg") !important; }
+
 /* „Leiste ausblenden“ sitzt nicht in der Leiste: der Seitenleisten-Knopf
    schaltet Bereiche-Leiste und linke Leiste gemeinsam */
 #spacesToolbar #collapseButton,
@@ -8799,8 +8868,6 @@ menuseparator[mc-tidy-hidden] {
       var(--mt-sidebar-border) calc(var(--mc-side-right, 0px) - 1px) var(--mc-side-right, 0px),
       transparent var(--mc-side-right, 0px)
     ),
-    /* (Grund der Glasröhre: Übergang ab dem Fensterrand, die Zeile beginnt rechts der Bereiche-Leiste) */
-    var(--mt-side-verlauf) calc(0px - var(--spaces-total-width)) 0 / clamp(0px, calc(var(--mc-side-right, 0px) * 1000), 240px) 100% no-repeat,
     linear-gradient(
       to right,
       var(--mt-sidebar) var(--mc-side-right, 0px),
@@ -8827,8 +8894,6 @@ menuseparator[mc-tidy-hidden] {
       var(--mt-sidebar-border) calc(var(--mc-side-right, 0px) - 1px) var(--mc-side-right, 0px),
       transparent var(--mc-side-right, 0px)
     ),
-    /* (Grund der Glasröhre: Übergang ab dem Fensterrand, die Zeile beginnt rechts der Bereiche-Leiste) */
-    var(--mt-side-verlauf) calc(0px - var(--spaces-total-width)) 0 / clamp(0px, calc(var(--mc-side-right, 0px) * 1000), 240px) 100% no-repeat,
     linear-gradient(
       to right,
       var(--mt-sidebar) var(--mc-side-right, 0px),
@@ -13263,6 +13328,32 @@ splitter.splitter:has(+ .conv-bottom) {
   background: linear-gradient(to right, var(--mt-area-shadow));
   z-index: 11;
   pointer-events: none;
+}
+
+/* Lichtschein in den Einstellungen als leiser Mehrfarb-Hauch (Maintainer 14.11.2026, „ja mehrfarb hauch
+   passt“): Farbverlauf der Space-Farben (--mt-glow-paint), Form und Stärke als Maske (--mt-glow-img, Werte im
+   Abschnitt „Lichtschein in der Spacefarbe“ in userChrome.css); eigene Fläche unter den Kategorien, weil die
+   Seitenleiste ihren Grund behält */
+#pref-category-box[mc-glow="hauch"]:not(.mc-float-pane) {
+  position: relative !important;
+}
+
+#pref-category-box[mc-glow="hauch"] {
+  isolation: isolate !important;
+}
+
+#pref-category-box[mc-glow="hauch"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--mt-glow-paint);
+  background-repeat: no-repeat;
+  mask-image: var(--mt-glow-img);
+  mask-size: var(--mt-glow-size);
+  mask-position: var(--mt-glow-pos);
+  mask-repeat: no-repeat;
 }
 
 #categories {

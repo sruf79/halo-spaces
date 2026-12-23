@@ -79,6 +79,8 @@ class EnhancerOberflaeche {
       input { padding-inline: clamp(30px, calc(78px - 100%), 38px) clamp(0px, calc(100% - 40px), 10px) !important; }
       /* (als Lupe ohne ×, es stünde rechts neben dem Feld; --mc-search-lock siehe lockSearch) */
       input::-moz-search-clear-button { inline-size: clamp(0px, calc((var(--mc-search-lock, 999px) - 40px) * 999), 22px) !important; }
+      /* (beim Gleiten blendet das × mit der Feldbreite ein, --mc-search-x siehe glideSearch) */
+      input::-moz-search-clear-button { opacity: var(--mc-search-x, 1) !important; }
       div { inset-inline-start: 30px !important; inset-inline-end: 10px !important; }
       ${ellipsis}
       :host([mc-growing]) input:focus-visible {

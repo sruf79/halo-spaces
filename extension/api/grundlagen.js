@@ -1884,6 +1884,15 @@ function glideSearch(win, change, relayout, ms) {
   // das Feld deckt zu, was unter ihm weicht (erstes Stück einer Kapsel liegt sonst höher)
   search.style.setProperty("z-index", "3", "important");
   bar?.toggleAttribute("mc-growing", grows);
+  // Das × des Felds (Text oder Kapsel) kommt erst mit dem Platz: solange das Feld kaum breiter als die Lupe ist,
+  // stünde es in voller Größe über ihr. Es blendet zwischen 60 px Feldbreite und der Endbreite (höchstens 160 px)
+  // ein, beim Schrumpfen umgekehrt aus; das Feld wächst stufenlos, also das × auch
+  const barTo = bar ? bar.getBoundingClientRect().width : 0;
+  const crossAt = p => {
+    const width = barTo + extra * (1 - p);
+    const full = Math.min(160, Math.max(barTo, barTo + extra));
+    return full <= 61 ? 0 : Math.min(1, Math.max(0, (width - 60) / (full - 60)));
+  };
   const show = p => {
     for (const m of moves) {
       const { x, opacity } = glideAt(m, p);
@@ -1893,6 +1902,7 @@ function glideSearch(win, change, relayout, ms) {
     search.style.setProperty("--mc-search-extra", `${(extra * (1 - p)).toFixed(2)}px`);
     // der Fokusring und mit ihm der helle Grund kommen erst gegen Ende
     bar?.style.setProperty("--mc-search-ring", `${Math.round(Math.max(0, p - 0.8) * 500)}%`);
+    bar?.style.setProperty("--mc-search-x", crossAt(p).toFixed(3));
     for (const v of vars) {
       v.el.style.setProperty(v.name, `${(v.start + (v.end - v.start) * p).toFixed(2)}px`);
     }
@@ -1917,6 +1927,7 @@ function glideSearch(win, change, relayout, ms) {
     search.style.removeProperty("z-index");
     bar?.removeAttribute("mc-growing");
     bar?.style.removeProperty("--mc-search-ring");
+    bar?.style.removeProperty("--mc-search-x");
     for (const v of vars) {
       v.el.style.setProperty(v.name, `${v.end}px`);
     }

@@ -20839,8 +20839,14 @@ def run_checks(m, version, profile, results):
         # Suchfeld als Lupe: Öffnen und Schließen sind eine Bewegung. Bild für Bild im festen Takt: das Feld wächst nach links,
         # sein rechtes Ende steht; weichende Knöpfe blenden aus und wandern dabei nie von „»“ weg; alles Übrige gleitet; das letzte
         # Bild steht schon an der Endlage. Zurück ebenso, danach alles wie vorher. Läuft eine Suche, bleibt das Feld ohne Fokus
-        # offen. „Bewegung reduzieren“: sofort am Ende, kein Zwischenstand
+        # offen. „Bewegung reduzieren“: sofort am Ende, kein Zwischenstand. Wächst das Feld durch eine Kapsel aus der Lupe, kommt
+        # sein × erst mit dem Platz: in keinem Bild sichtbar über der Lupe (stand im zweiten Bild in voller Größe darüber,
+        # Abnahme 23.12.2026), es blendet ein statt aufzuspringen. Mit HALO_BILDFOLGE die Bildfolge davon als lupe-kapsel-*.png
+        bildfolge = os.environ.get("HALO_BILDFOLGE")
         res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global);
+          const BILDER = __BILDFOLGE__;
           const a3 = await toMail(), P = "ui.prefersReducedMotion";
           const motion = Services.prefs.prefHasUserValue(P) ? Services.prefs.getIntPref(P) : null;
           Services.prefs.setIntPref(P, 0);
@@ -20856,7 +20862,17 @@ def run_checks(m, version, profile, results):
           const st = () => ({ offen: li.hasAttribute("mc-search-open"), lupe: c.hasAttribute("mc-search-lupe"), ...bild(),
             rest: [...c.children].filter(x => x.style.transform || x.style.opacity || x.hasAttribute("data-mc-vanish")).length + (li.style.getPropertyValue("--mc-search-extra") ? 1 : 0) });
           const weg = () => a3.document.getElementById("threadTree").focus();
-          const film = async tun => { const bilder = [bild()]; tun(); await wait(20); await imTakt(600, () => bilder.push(bild())); await ruhig(500); bilder.push(bild()); return bilder; };
+          // (die Uhr steht schon beim Auslösen: liefe sie bis imTakt() frei, konnte ein langsames erstes Bild bis 50 ms Weg
+          // machen und das Feld scheinbar springen)
+          const film = async (tun, mess = bild) => { const bilder = [mess()]; w.windowUtils.advanceTimeAndRefresh(0);
+            try { tun(); await wait(20); } catch (e) { w.windowUtils.restoreNormalRefresh(); throw e; }
+            await imTakt(600, () => bilder.push(mess())); await ruhig(500); bilder.push(mess()); return bilder; };
+          // × der Kapsel: Deckkraft (0, wenn es keinen Platz hat) und Abstand seiner linken Kante zur rechten Kante der Lupe
+          const kreuz = () => { const x = bar.shadowRoot.getElementById("mc-caps-clear"), lu = bar.shadowRoot.querySelector("#search-button").getBoundingClientRect();
+            const r = x?.getBoundingClientRect(), cs = x && getComputedStyle(x);
+            return { b: rund(bar.getBoundingClientRect().width), sicht: r && cs.display != "none" && cs.visibility != "hidden" && r.width >= 1 ? rund(parseFloat(cs.opacity) * 100) / 100 : 0,
+              abstand: r ? rund(r.left - lu.right) : null }; };
+          const kapsel = an => enh.setSearchFilters(w, an ? [{ kind: "subject", value: "kolibri" }] : [], "");
           const out = {};
           try {
             weg(); let b = Math.min(1900, w.screen.availWidth);
@@ -20865,6 +20881,27 @@ def run_checks(m, version, profile, results):
             out.breite = b; out.verdeckt = w.document.hidden; out.zu = st();
             out.auf = await film(() => inp.focus()); out.offen = st();
             out.ab = await film(weg); out.wiederZu = st();
+            // Kapsel ohne Fokus: das Feld wächst aus der Lupe, das × kommt erst mit dem Platz
+            out.kapsel = await film(() => kapsel(true), kreuz); await ruhig(1500);
+            kapsel(false); weg(); await ruhig(900); out.kapselWeg = st();
+            if (BILDER) {
+              // Bildfolge für die Abnahme: dieselbe Bewegung, Bild für Bild angehalten (die Uhr steht während der Aufnahme)
+              const wu = w.windowUtils, ov = d.getElementById("mcToolbarOverflow"), tp = d.getElementById("mcTodayToggle");
+              const knopf = c.querySelector(':scope > li[item-id="get-messages"]') || c.firstElementChild;
+              const L = Math.max(0, knopf.getBoundingClientRect().left - 8), R = Math.min(w.innerWidth, (tp?.getBoundingClientRect().width ? tp : li).getBoundingClientRect().right + 12);
+              const T = c.getBoundingClientRect().top - 6, H = c.getBoundingClientRect().height + 12, rect = new w.DOMRect(L, T, R - L, H);
+              const schuss = async () => w.browsingContext.currentWindowGlobal.drawSnapshot(rect, 2, w.matchMedia("(prefers-color-scheme: dark)").matches ? "#1e1e1e" : "white");
+              const bilder = [];
+              wu.advanceTimeAndRefresh(0);
+              try { bilder.push(await schuss()); kapsel(true);
+                for (let i = 1; i <= 18; i++) { wu.advanceTimeAndRefresh(BILD_MS); bilder.push(await schuss()); }
+              } finally { wu.restoreNormalRefresh(); }
+              await ruhig(600); bilder.push(await schuss());
+              const can = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); can.width = bilder[0].width; can.height = bilder[0].height * bilder.length;
+              bilder.forEach((bm, i) => can.getContext("2d").drawImage(bm, 0, i * bilder[0].height));
+              out.film = can.toDataURL("image/png"); out.dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches;
+              kapsel(false); weg(); await ruhig(900);
+            }
             // laufende Suche: Feld bleibt ohne Fokus offen, geleert wird es wieder die Lupe
             inp.focus(); await ruhig(800); inp.value = "kolibri"; weg(); await ruhig(800); out.sucht = st();
             inp.value = ""; inp.focus(); await ruhig(300); weg(); await ruhig(800); out.geleert = st();
@@ -20872,13 +20909,18 @@ def run_checks(m, version, profile, results):
             inp.focus(); out.sofort = { ...st(), laeuft: !!w.__mcSearchGliding };
             weg(); await ruhig(500);
           } finally {
-            inp.value = ""; weg();
+            inp.value = ""; kapsel(false); weg();
             if (motion === null) Services.prefs.clearUserPref(P); else Services.prefs.setIntPref(P, motion);
             await ruhig(600);
             if (opened) { tpCmd.doCommand(); await ruhig(800); }
             await groesse(1500, 900, 800);
           }
-          return out;""")
+          return out;""".replace("__ADDON__", ADDON_ID).replace("__BILDFOLGE__", "true" if bildfolge else "false"))
+        if bildfolge and res.get("film"):
+            os.makedirs(bildfolge, exist_ok=True)
+            with open(os.path.join(bildfolge, f"lupe-kapsel-{'dunkel' if res.get('dunkel') else 'hell'}.png"), "wb") as fh:
+                fh.write(base64.b64decode(res.pop("film").split(",", 1)[1]))
+        res.pop("film", None)
         zu, offen = res.get("zu") or {}, res.get("offen") or {}
         fehler = []
         def pruefe(name, bilder, richtung):
@@ -20912,14 +20954,22 @@ def run_checks(m, version, profile, results):
         pruefe("zu", res["ab"], -1)
         # die Fläche bleibt beim Wachsen sichtbar: der helle Fokusgrund kommt erst mit dem Ring, nicht im ersten Bild
         if res["auf"] and any(x["g"] == res["auf"][-1]["g"] for x in res["auf"][:4]): fehler.append("auf: Feld ohne Fläche")
+        # × der Kapsel beim Wachsen: nie sichtbar über der Lupe, blendet ein (kein Sprung von 0 auf voll), am Ende ganz da
+        kf = res.get("kapsel") or []
+        if not kf or kf[-1]["b"] - kf[0]["b"] < 60: fehler.append(f"kapsel: Feld wächst nicht ({[x['b'] for x in kf]})")
+        else:
+            ueber = [x for x in kf if x["sicht"] > 0.05 and (x["abstand"] is None or x["abstand"] < 2)]
+            if ueber: fehler.append(f"kapsel: × über der Lupe {ueber[:3]}")
+            if kf[-1]["sicht"] < 0.99: fehler.append(f"kapsel: × fehlt am Ende {kf[-1]}")
+            if max((y["sicht"] - x["sicht"] for x, y in zip(kf, kf[1:])), default=0) > 0.6: fehler.append(f"kapsel: × springt auf {[x['sicht'] for x in kf]}")
         weicht = [k for k in zu.get("o", {}) if k not in offen.get("o", {})]
         gleich = lambda z: not z.get("offen") and z.get("lupe") and abs(z["b"] - zu["b"]) <= 1 and z["o"].keys() == zu["o"].keys() \
             and all(abs(z["o"][k][0] - v[0]) <= 1 for k, v in zu["o"].items()) and not z.get("rest")
         ok = (not fehler and zu.get("lupe") and offen.get("offen") and not offen.get("rest") and bool(weicht) and "mcToolbarOverflow" in offen["o"]
-              and gleich(res["wiederZu"]) and res["sucht"]["offen"] and res["sucht"]["b"] >= offen["b"] - 1 and gleich(res["geleert"])
+              and gleich(res["wiederZu"]) and gleich(res["kapselWeg"]) and res["sucht"]["offen"] and res["sucht"]["b"] >= offen["b"] - 1 and gleich(res["geleert"])
               and not res["sofort"]["laeuft"] and not res["sofort"]["rest"] and abs(res["sofort"]["b"] - offen["b"]) <= 1)
-        kurz = {k: res.get(k) for k in ("breite", "zu", "offen", "wiederZu", "sucht", "geleert", "sofort")}
-        return ok, f"{fehler} weicht {weicht} {kurz} Breiten auf {[x['b'] for x in res['auf']]} zu {[x['b'] for x in res['ab']]}"
+        kurz = {k: res.get(k) for k in ("breite", "zu", "offen", "wiederZu", "sucht", "geleert", "kapselWeg", "sofort")}
+        return ok, f"{fehler} weicht {weicht} {kurz} Breiten auf {[x['b'] for x in res['auf']]} zu {[x['b'] for x in res['ab']]} × kapsel {[(x['b'], x['sicht'], x['abstand']) for x in res.get('kapsel') or []]}"
     check("Toolbar: Suchfeld wächst aus der Lupe in einer Bewegung nach links, weichende Knöpfe wandern dabei zu „»“ und blenden aus, zurück genauso; "
           "bei laufender Suche bleibt es offen, bei reduzierter Bewegung ohne Übergang", search_lupe_glides, results)
 

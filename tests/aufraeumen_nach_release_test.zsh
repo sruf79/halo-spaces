@@ -85,6 +85,8 @@ jq -n --arg S $S --arg A $A '{items: [
  {id: "PVTI_rsf", status: "In Progress", title: "Mail: Rest Fehlschlag", body: "committet (\($A))"},
  {id: "PVTI_ab2", status: "In Progress", title: "Optik: Abnahme nötig", body: "committet (\($A))"},
  {id: "PVTI_zu", status: "In Progress", title: "Mail: zurück", body: "committet auf pruef/z"},
+ {id: "PVTI_t", status: "Todo", title: "Tests: flackert beta 1/4", body: "x"},
+ {id: "PVTI_px", status: "Todo", title: "Optik: Maß 30/24 px", body: "x"},
  {id: "PVTI_kein", status: "Todo", title: "Mail: kein Zweifel", body: "nicht in der Stand-Datei"}
 ]}' > $T/board.json
 print -r -- "PVTI_rst12	entscheid	2026-11-20	offener Rest oder offene Frage in der Notiz	${A[1,7]}	Mail: mit Rest" > $T/stand.tsv
@@ -119,6 +121,8 @@ print -l -- \
   $'erledigt\t#14\t'$Y$'\tNebenzweig' \
   $'erledigt\t#15\t'$B$'\tgeändert' \
   $'erledigt\t#16\tdeadbeefcafe\tkein Commit' \
+  $'erledigt\tPVTI_t\t'$A$'\tCI-Kennung beta 1/4 ist keine Reihe' \
+  $'erledigt\tPVTI_px\t'$A$'\tMaß 30/24 px ist keine Reihe' \
   $'erledigt\tPVTI_abn\t'$A$'\tdarf nicht schließen (Abnahme steht aus)' \
   $'rest\tPVTI_rst12\t'$A$'\tAufwand: 3 · Modell: Sonnet\tDunkelmodus fehlt noch' \
   $'rest\tPVTI_rsx\t'$A$'\tAufwand: 99\tx' \
@@ -140,6 +144,10 @@ lauf() { zsh $HIER/aufraeumen-nach-release.zsh "$@" 2>&1 }
 zeile() { print -r -- $aus | grep -q -- "$1" }
 heute=$(TZ=Europe/Vienna date +%F)
 
+# --- Reihen-Erkennung identisch mit tests/board-nach-release.zsh (Regex und Funktion, Zeilen ohne Kommentar) ---
+reihe_text() { sed -n '/^REIHE = re.compile/,/^    return None/p' $1 | sed 's/   #.*//' }
+pruefe "Reihe: Muster und Funktion gleich wie in board-nach-release.zsh" '[[ -n $(reihe_text $HIER/board-nach-release.zsh) && "$(reihe_text $HIER/board-nach-release.zsh)" == "$(reihe_text $HIER/aufraeumen-nach-release.zsh)" ]]'
+
 # --- Probe: zählt, ruft kein Claude, schreibt nichts ---
 aus=$(lauf --probe 1.1.0); rc=$?
 pruefe "Probe: Exitcode 0" '(( rc == 0 ))'
@@ -147,7 +155,7 @@ pruefe "Probe: offene Einträge und Issues" 'zeile "^würde prüfen: PVTI_a \[To
 pruefe "Probe: ohne Wartet auf OK, Pausiert, Wartet bewusst bis; offene Abnahme ist Kandidat (Urteil „abnahme“, nie „erledigt“)" '! zeile PVTI_ok && ! zeile PVTI_pau && ! zeile PVTI_bew && zeile "^würde prüfen: PVTI_abn "'
 pruefe "Probe: nur Einträge der Stand-Datei (Art entscheid), nicht alle offenen (M1)" '! zeile PVTI_kein'
 pruefe "Probe: Zweifel aus der Stand-Datei als Pflicht mit Grund" 'zeile "^würde prüfen: PVTI_rst12 \[In Progress\] Mail: mit Rest (Pflicht: offener Rest oder offene Frage in der Notiz)"'
-pruefe "Probe: Summe mit Release-Bereich" 'zeile "Probe gegen v1.0.0..v1.1.0, 15 Board-Einträge und 7 offene Issues würden geprüft"'
+pruefe "Probe: Summe mit Release-Bereich" 'zeile "Probe gegen v1.0.0..v1.1.0, 17 Board-Einträge und 7 offene Issues würden geprüft"'
 # „Abnahme: Rest offen“ nach „zur Abnahme“ beendet die Abnahme wie „Abnahme: Mangel“ (director 3.12.2026)
 cp $T/board.json $T/board.sic
 jq --arg A ${A[1,7]} '.items += [
@@ -165,7 +173,7 @@ pruefe "Probe: nur offene Issues, ohne Pull Requests (gh issue list --state open
 
 # --- echter Lauf ---
 aus=$(lauf 1.1.0); rc=$?
-pruefe "Lauf: Exitcode 1 (ein Schreibvorgang gescheitert: „neu“ für den Rest), an neon" '(( rc == 1 )) && zeile "TROCKEN: an_neon .*PVTI_rsf neu (Rest)"'
+pruefe "Lauf: Exitcode 1 (ein Schreibvorgang gescheitert: „neu“ für den Rest), an neon" '(( rc == 1 )) && zeile "TROCKEN: an_neon .*PVTI_rsf neu (Rest).*--hintergrund 1.1.0"'
 pruefe "Claude: Opus, auto, eigene Sitzung" 'grep -q -- "-p --model opus --session-id [0-9a-f-]* --permission-mode auto" $T/claude.args'
 pruefe "Claude: in der Arbeitskopie am Release-Stand" '[[ $(<$T/claude.pwd) == $T/wt/v1.1.0-* && ! -e $(<$T/claude.pwd)/x.txt ]]'
 pruefe "Claude: Prompt mit Bereich, CI, Einträgen, Issues und Auftrag" 'grep -q "^Release-Bereich: v1.0.0..v1.1.0" $T/claude.prompt && grep -q "^Release-CI: grün" $T/claude.prompt && grep -q "^- PVTI_a | Todo | Mail: Fehler A | Pflicht: Zweifel$" $T/claude.prompt && grep -q "^- PVTI_rst12 | In Progress | Mail: mit Rest | Pflicht: offener Rest" $T/claude.prompt && grep -q "^- #13 | Wunsch mit Tab" $T/claude.prompt && grep -q "Auftrag „Aufräumen nach dem Release“" $T/claude.prompt'
@@ -173,7 +181,8 @@ pruefe "Board erledigt: Notiz mit Version und Beleg, dann Done mit Hash" 'grep -
 pruefe "Board erledigt, früheres Release: „erledigt bis“" 'grep -q "^notiz PVTI_s erledigt bis v1.1.0 (in v1.0.0) ($S)" $T/folge.log && grep -q "^status PVTI_s done $S" $T/folge.log'
 pruefe "Board: abgenommener Design-Eintrag schließt" 'grep -q "^status PVTI_abg done $A" $T/folge.log'
 pruefe "Board: nicht geschlossen (nach dem Release, Nebenzweig, Reihe, geändert, nicht verlangt)" '! grep -q "PVTI_x\|PVTI_y\|PVTI_r \|PVTI_g\|PVTI_ok\|PVTI_o " $T/folge.log'   # (PVTI_r mit Leerzeichen: PVTI_rst12 und PVTI_rsf sind eigene Fälle)
-pruefe "Board: nur vier Done (drei erledigt, einer mit Rest neu)" '[[ $(grep -c "^status .* done" $T/folge.log) == 4 ]]'
+pruefe "Board: nur sechs Done (fünf erledigt, einer mit Rest neu)" '[[ $(grep -c "^status .* done" $T/folge.log) == 6 ]]'
+pruefe "Reihe wie board-nach-release.zsh: „Tests: …“ und Maße (30/24 px) sind nie Reihen, schließen" 'grep -q "^status PVTI_t done $A" $T/folge.log && grep -q "^status PVTI_px done $A" $T/folge.log && ! grep -q "PVTI_t .*Reihe n/m\|PVTI_px .*Reihe n/m" $T/berichte/2026-11-21-aufraeumen-v1.1.0.md'
 pruefe "Board: offene Abnahme nie erledigt (vom Skript abgelehnt)" '! grep -q PVTI_abn $T/folge.log'
 pruefe "rest: neuer Eintrag „<Titel> (Rest)“ mit Rest-Text, Verweis und Aufwandszeile, alter Eintrag Notiz und Done" 'grep -q "^neu feature Mail: mit Rest (Rest) Dunkelmodus fehlt noch" $T/folge.log && grep -q "^Überholt durch / Ersetzt: rst12$" $T/folge.log && grep -q "^Aufwand: 3 · Modell: Sonnet$" $T/folge.log && grep -q "^notiz PVTI_rst12 erledigt in v1.1.0 ($A); Rest weitergeführt als abc12 " $T/folge.log && grep -q "^status PVTI_rst12 done $A" $T/folge.log'
 pruefe "rest: ungültige Aufwandszeile → nichts angelegt, nichts geschlossen" '! grep -q "PVTI_rsx\|Rest ohne Aufwand" $T/folge.log'
@@ -186,7 +195,7 @@ pruefe "Issue erledigt: fester Text mit Version des Release" 'grep -qx "close #1
 pruefe "Issue erledigt, früheres Release: Fixed in 1.0.0" 'grep -q "^close #11 completed Fixed in 1.0.0\." $T/folge.log'
 pruefe "Issue: nicht geschlossen (nach dem Release, Nebenzweig, neuer Kommentar, kein Commit)" '! grep -q "close #1[2456]" $T/folge.log'
 pruefe "nie unerwartete gh-Aufrufe (kein Kommentar ohne Schließen, keine PRs)" '! grep -q UNERWARTET $T/folge.log'
-pruefe "Summe („offen“ bei Board-Einträgen zählt als „Board ohne Urteil“)" 'zeile "Board geschlossen 3, Issues geschlossen 2, an den Maintainer 2, offen 0, ausgelassen 0, vom Skript abgelehnt 10, ohne Ergebnis 0, Rest neu 1, zur Abnahme 1, zurück auf Todo 1, Board ohne Urteil 1, nicht geschrieben 1"'
+pruefe "Summe („offen“ bei Board-Einträgen zählt als „Board ohne Urteil“)" 'zeile "Board geschlossen 5, Issues geschlossen 2, an den Maintainer 2, offen 0, ausgelassen 0, vom Skript abgelehnt 10, ohne Ergebnis 0, Rest neu 1, zur Abnahme 1, zurück auf Todo 1, Board ohne Urteil 1, nicht geschrieben 1"'
 B=$T/berichte/2026-11-21-aufraeumen-v1.1.0.md
 pruefe "Bericht mit Kopf, Ergebnis und Gründen der Ablehnung" 'grep -q "^# Aufräumen nach Release v1.1.0" $B && grep -q "^## Ergebnis (Skript)" $B && grep -q "PVTI_x .*nicht auf main und im Release" $B && grep -q "PVTI_r .*Reihe n/m" $B && grep -q "PVTI_g .*seit der Prüfung geändert" $B && grep -q "#15 .*seit der Prüfung geändert" $B'
 pruefe "Arbeitskopie und Sperre entfernt" '[[ $(git -C $R worktree list | wc -l) -eq 1 && ! -e $T/nacht/aufraeumen-release.lock.d ]]'
@@ -204,12 +213,32 @@ pruefe "Zweitlauf: Exitcode 0, nichts doppelt geschlossen" '(( rc == 0 )) && [[ 
 aus=$(HALO_AUF_MODELL=sonnet lauf 1.1.0)
 pruefe "Modell: Sonnet wird zu Opus" 'grep -q -- "--model opus" $T/claude.args'
 
+# --- Neuestes Release (Maintainer 23.12.2026): nach dem Warten das neueste prüfen, am Ende nachsehen, ob eines hinzukam ---
+# (a) Während des Wartens erscheint v1.3.0: Prüfung gegen v1.3.0 statt v1.1.0; Zeitraum v1.2.0..v1.3.0
+git -C $R tag v1.2.0 main; rm -f $T/claude.args
+( sleep 1; git -C $R tag v1.3.0 main ) &
+aus=$(AUF_WARTEN_MAX=0.0005 HALO_AUF_FREI="CI-Lauf auf dem GitHub-Runner" lauf 1.1.0); rc=$?
+wait
+pruefe "Neuestes Release nach dem Warten: Prompt mit v1.2.0..v1.3.0 statt v1.1.0" 'grep -q "^Release-Bereich: v1.2.0..v1.3.0" $T/claude.prompt && grep -q "v1.3.0\b" $T/nacht/aufraeumen-nach-release.log && grep -q "neueres Release v1.3.0 erschienen" $T/nacht/aufraeumen-nach-release.log'
+pruefe "Neuestes Release: kein Folge-Lauf, wenn nichts Neueres erschienen ist" '! zeile "Durchgang dafür gestartet"'
+pruefe "Neuestes Release: Bericht und Ergebnisdatei tragen v1.3.0" '[[ -e $T/berichte/2026-11-21-aufraeumen-v1.3.0.md ]]'
+# (b) Während der Claude-Runde erscheint v1.4.0: am Ende startet der Durchgang dafür (abgekoppelt)
+git -C $R tag -d v1.2.0 v1.3.0 >/dev/null
+cp $T/board.json $T/board.vor; rm -f $T/claude-hook $T/nacht/aufraeumen-v1.4.0.out
+print "git -C $R tag v1.4.0 main" > $T/claude-hook
+aus=$(lauf 1.1.0); rc=$?
+pruefe "Am Ende nachgesehen: neueres Release v1.4.0 erschienen, Durchgang dafür gestartet" 'zeile "neueres Release v1.4.0 erschienen, Durchgang dafür gestartet" && grep -q "inzwischen neueres Release v1.4.0" $T/nacht/aufraeumen-nach-release.log'
+for i in {1..100}; do grep -q "Aufräumen nach Release v1.4.0: [Bk]" $T/nacht/aufraeumen-v1.4.0.out 2>/dev/null && ! pgrep -f "aufraeumen-nach-release.zsh.* 1.4.0" >/dev/null && break; sleep 0.2; done   # (Warten auf den abgekoppelten Folge-Lauf)
+pruefe "Folge-Lauf für v1.4.0 hat gelaufen (Sperre frei, Ausgabe da)" 'grep -q "Aufräumen nach Release v1.4.0:" $T/nacht/aufraeumen-v1.4.0.out && [[ ! -e $T/nacht/aufraeumen-release.lock.d ]]'
+rm -f $T/claude-hook; git -C $R tag -d v1.4.0 >/dev/null
+
 # --- Warten: Uhrzeit, Kontingent (AUF_WARTEN_MAX=0: gleich entscheiden) ---
 rm -f $T/claude.args
 aus=$(AUF_WARTEN_MAX=0 HALO_AUF_UHR=0300 lauf 1.1.0)
 pruefe "Nachtzeit: nicht begonnen" 'zeile "nicht begonnen (außerhalb 09:00–23:00" && [[ ! -e $T/claude.args ]]'
+pruefe "24 Stunden Warten ohne Prüfung: Meldung an neon mit Nachhol-Befehl" 'zeile "TROCKEN: an_neon .*Warten ohne Prüfung.*Nachholen mit: zsh tests/aufraeumen-nach-release.zsh --hintergrund 1.1.0"'
 aus=$(HALO_AUF_KONTINGENT="Woche 99 % (Zurücksetzen 01:00), 5 Stunden 20 %, Status allowed" lauf 1.1.0); rc=$?
-pruefe "Wochenlimit: aufs nächste Release verschoben, kein Claude" '(( rc == 0 )) && zeile "aufs nächste Release verschoben" && [[ ! -e $T/claude.args ]]'
+pruefe "Wochenlimit: aufs nächste Release verschoben, kein Claude, keine Meldung (Wochenlimit bleibt)" '(( rc == 0 )) && zeile "aufs nächste Release verschoben" && [[ ! -e $T/claude.args ]] && ! zeile an_neon'
 aus=$(AUF_WARTEN_MAX=0 HALO_AUF_KONTINGENT="Woche 40 % (Zurücksetzen 01:00), 5 Stunden 90 %, Status allowed" lauf 1.1.0)
 pruefe "5-Stunden-Fenster voll: nicht begonnen" 'zeile "nicht begonnen (Kontingent: 5-Stunden-Fenster 90 %" && [[ ! -e $T/claude.args ]]'
 aus=$(AUF_WARTEN_MAX=0 HALO_AUF_SOLL=20 lauf 1.1.0)
@@ -225,7 +254,7 @@ pruefe "neon dauerhaft belegt: läuft trotzdem (keine Testläufe)" '(( rc == 0 )
 rm -f $T/claude.args
 print -r -- "release-aufraeumen 2999-12-31T00:00+01:00 Probe" > $T/pausen.txt
 aus=$(lauf 1.1.0); rc=$?
-pruefe "Pause release-aufraeumen: nichts getan" '(( rc == 0 )) && zeile "pausiert" && [[ ! -e $T/claude.args ]]'
+pruefe "Pause release-aufraeumen: nichts getan, keine Meldung (Pause bleibt)" '(( rc == 0 )) && zeile "pausiert" && [[ ! -e $T/claude.args ]] && ! zeile an_neon'
 rm -f $T/pausen.txt
 mkdir -p $T/nacht/aufraeumen-release.lock.d; print $$ > $T/nacht/aufraeumen-release.lock.d/pid
 aus=$(lauf 1.1.0)
@@ -245,13 +274,13 @@ rm -f $T/gh-kaputt
 # --- Claude ohne Ergebnis ---
 mv $T/antwort $T/antwort.weg; : > $T/folge.log
 aus=$(lauf 1.1.0); rc=$?
-pruefe "Claude ohne Ergebnis: Exitcode 1, nichts geschrieben, an neon" '(( rc == 1 )) && [[ ! -s $T/folge.log ]] && zeile "TROCKEN: an_neon .*Claude ohne Ergebnis"'
+pruefe "Claude ohne Ergebnis: Exitcode 1, nichts geschrieben, an neon" '(( rc == 1 )) && [[ ! -s $T/folge.log ]] && zeile "TROCKEN: an_neon .*Claude ohne Ergebnis.*--hintergrund 1.1.0"'
 mv $T/antwort.weg $T/antwort
 
 # --- Board nicht lesbar ---
 rm -f $T/claude.args; mv $T/board.json $T/board.weg
 aus=$(lauf 1.1.0); rc=$?
-pruefe "Board nicht lesbar: Exitcode 1, kein Claude, an neon" '(( rc == 1 )) && [[ ! -e $T/claude.args ]] && zeile "TROCKEN: an_neon .*Board nicht lesbar"'
+pruefe "Board nicht lesbar: Exitcode 1, kein Claude, an neon" '(( rc == 1 )) && [[ ! -e $T/claude.args ]] && zeile "TROCKEN: an_neon .*Board nicht lesbar.*--hintergrund 1.1.0"'
 aus=$(lauf --probe 1.1.0); rc=$?
 pruefe "Board nicht lesbar, Probe: keine Meldung an neon" '(( rc == 1 )) && ! zeile an_neon'
 mv $T/board.weg $T/board.json

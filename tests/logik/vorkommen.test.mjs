@@ -152,3 +152,11 @@ test("Diesen und folgende: entsteht beim Speichern kein Stapel, wird nichts ange
   assert.equal(log.tx.length, 0, "kein doTransaction(\"add\") ohne Stapel");
   assert.equal(log.commit.length, 0);
 });
+
+test("Wiederholung einer Aufgabe nur mit Fälligkeit: Start wird auf die Fälligkeit gesetzt, sonst nichts", () => {
+  const { repeatStartFix } = lade();
+  assert.equal(repeatStartFix(false, true), "copyDue");
+  assert.equal(repeatStartFix(true, true), "ok");
+  assert.equal(repeatStartFix(true, false), "ok");
+  assert.equal(repeatStartFix(false, false), "ok");
+});

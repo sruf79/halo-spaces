@@ -6233,6 +6233,14 @@ function datelessFix(recurring, isOccurrence, hasStart, hasDue) {
   return isOccurrence ? "refuse" : "drop";
 }
 
+// Wiederholung einer Aufgabe nur mit Fälligkeit: Thunderbird gibt jedem Vorkommen das Datum
+// als Start und eine eigene Fälligkeit nur bei Start und Fälligkeit; ohne Start bliebe die
+// erste Fälligkeit an allen Vorkommen (alle überfällig). "copyDue": Start auf die Fälligkeit
+// setzen (wie Thunderbirds Fenster), sonst "ok"
+function repeatStartFix(hasStart, hasDue) {
+  return !hasStart && hasDue ? "copyDue" : "ok";
+}
+
 // Änderungen an derselben Aufgabe nacheinander speichern: Bis ein langsamer Server
 // geantwortet hat, zeigt die Liste noch den alten Stand; eine zweite Änderung auf dieser
 // Grundlage nähme die erste zurück (oder löste eine falsche Konfliktfrage aus). Je Aufgabe
@@ -7174,6 +7182,9 @@ function hookTaskInfo(win, restorers, solo = null) {
         { label: tr("Never"), type: "radio", checked: !curType, run: () => save(it => (it.recurrenceInfo = null), null, { series: true }) },
         ...Object.entries(RULES).map(([type, label]) => ({ label: tr(label), type: "radio", checked: curType == type, disabled: !base,
           run: () => save(it => {
+            if (repeatStartFix(!!it.entryDate?.isValid, !!it.dueDate?.isValid) == "copyDue") {
+              it.entryDate = it.dueDate.clone();
+            }
             const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
             const ri = new CalRecurrenceInfo(it);
             ri.appendRecurrenceItem(cal.createRecurrenceRule(`RRULE:FREQ=${type}`));

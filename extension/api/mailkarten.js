@@ -27,6 +27,177 @@ function conversationRoot(view, i) {
   }
 }
 
+// Gemerkte Ergebnisse je Ansicht der Mailliste (Doppelte, neueste Mail einer
+// zugeklappten Unterhaltung): fillRow fragt für jede Karte, ohne Merkliste
+// liefe jede Karte einer langen Unterhaltung bis zu deren Anfang bzw. durch
+// alle ihre Mails. Verworfen, sobald sich Zeilenzahl, Sortierung oder Ansicht
+// ändern; memo ist eine WeakMap je Ansicht (null: nichts merken)
+const ROW_DUMMY = 0x20000000; // Überschrift einer Gruppe („Grouped by Sort“)
+function rowMemoFor(memo, view) {
+  if (!memo || !view) {
+    return null;
+  }
+  let key;
+  try {
+    key = `${view.rowCount}|${view.sortType}|${view.sortOrder}|${view.viewFlags}`;
+  } catch {
+    return null; // gewollt: Ansicht im Abbau, dann ohne Merkliste
+  }
+  let m = memo.get(view);
+  if (!m || m.key !== key || m.segs.size > 20000 || m.latest.size > 20000) {
+    m = { key, segs: new Map(), latest: new Map() };
+    memo.set(view, m);
+  }
+  return m;
+}
+
+// Abschnitt einer Unterhaltung um Zeile i: von ihrem Anfang (Ebene 0; nach
+// einer Gruppenüberschrift die Zeile danach) bis vor die nächste Ebene 0 bzw.
+// Überschrift, mit den Message-IDs aller Zeilen; einmal gelesen gilt er für
+// jede seiner Zeilen. null: zu lang, dann ohne Merkliste
+function conversationSegment(view, i, m) {
+  const known = m.segs.get(i);
+  if (known) {
+    return known;
+  }
+  const dummy = k => !!(view.getFlagsAt(k) & ROW_DUMMY);
+  let start = i, root = -1;
+  for (;;) {
+    if (i - start > 10000) {
+      return null;
+    }
+    if (dummy(start)) {
+      start++;
+      break;
+    }
+    if (!view.getLevel(start)) {
+      root = start;
+      break;
+    }
+    if (start == 0) {
+      break;
+    }
+    start--;
+  }
+  let end = i + 1;
+  const count = view.rowCount;
+  while (end < count && end - start <= 10000 && !dummy(end) && view.getLevel(end) > 0) {
+    end++;
+  }
+  const seg = { start, root, ids: [], byId: new Map() };
+  for (let k = start; k < end; k++) {
+    const id = view.getMsgHdrAt(k)?.messageId || "";
+    seg.ids.push(id);
+    if (id) {
+      if (!seg.byId.has(id)) {
+        seg.byId.set(id, []);
+      }
+      seg.byId.get(id).push(k);
+    }
+  }
+  for (let k = start; k < end; k++) {
+    m.segs.set(k, seg);
+  }
+  return seg;
+}
+
+// Doppelte ohne Merkliste: in der Konversation rückwärts bis zu ihrem Anfang
+// (Ebene 0); eine eigenständige Kopie (Ebene 0) mit dem Anfang der vorigen
+// Konversation vergleichen (gleiches Datum, steht direkt davor) – höchstens
+// 500 Zeilen
+function duplicateScan(view, index, top, id) {
+  for (let i = index - 1; i >= 0 && index - i <= 500; i--) {
+    try {
+      if (view.getFlagsAt(i) & ROW_DUMMY) {
+        return false;
+      }
+      const root = !view.getLevel(i);
+      if ((!top || root) && view.getMsgHdrAt(i)?.messageId == id) {
+        return true;
+      }
+      if (root) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+// Weitere Kopie derselben Mail an Zeile index (gleiches Ergebnis wie
+// duplicateScan, aber je Unterhaltung einmal gelesen)
+function isDuplicateAt(view, index, memo) {
+  let hdr, top;
+  try {
+    top = !view?.getLevel(index);
+    hdr = view.getMsgHdrAt(index);
+    if (!hdr?.messageId || index < 1 || view.getFlagsAt(index) & ROW_DUMMY) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  const id = hdr.messageId;
+  const m = rowMemoFor(memo, view);
+  if (!m) {
+    return duplicateScan(view, index, top, id);
+  }
+  try {
+    const at = top ? index - 1 : index;
+    if (top && view.getFlagsAt(at) & ROW_DUMMY) {
+      return false;
+    }
+    // stimmt die gemerkte Zeile (bzw. der Anfang) nicht mehr, neu lesen
+    const valid = seg => seg && (top || seg.ids[index - seg.start] === id) && (seg.root < 0 || view.getMsgHdrAt(seg.root)?.messageId == seg.ids[0]);
+    let seg = conversationSegment(view, at, m);
+    if (!valid(seg)) {
+      m.segs.clear();
+      m.latest.clear();
+      seg = conversationSegment(view, at, m);
+      if (!valid(seg)) {
+        return duplicateScan(view, index, top, id);
+      }
+    }
+    if (top) {
+      return seg.root >= 0 && index - seg.root <= 500 && seg.ids[0] == id;
+    }
+    // letzte frühere Zeile mit derselben Message-ID, höchstens 500 Zeilen zurück
+    const same = seg.byId.get(id) || [];
+    let prev = -1;
+    for (const k of same) {
+      if (k < index) {
+        prev = k;
+      }
+    }
+    return prev >= 0 && index - prev <= 500;
+  } catch {
+    return false;
+  }
+}
+
+// Neueste Mail der zugeklappten Unterhaltung an Zeile index (hdr: ihre erste
+// Mail); gemerkt, solange Zeile und Zahl der Mails gleich bleiben
+function latestInThread(view, index, hdr, memo) {
+  const thread = view.getThreadContainingIndex(index);
+  const n = thread.numChildren;
+  const m = rowMemoFor(memo, view);
+  const key = hdr.messageId || hdr.messageKey;
+  const hit = m?.latest.get(index);
+  if (hit && hit.key === key && hit.n === n) {
+    return hit.hdr;
+  }
+  let latest = hdr;
+  for (let i = 0; i < n; i++) {
+    const child = thread.getChildHdrAt(i);
+    if (child && child.date > latest.date) {
+      latest = child;
+    }
+  }
+  m?.latest.set(index, { key, n, hdr: latest });
+  return latest;
+}
+
 // Mail, auf die Antworten, Weiterleiten, „Als neue Nachricht bearbeiten“ und
 // „Umleiten“ bei einer zugeklappten Konversation wirken (wie Apple Mail):
 // die gewählte bzw. neueste Karte der Leseansicht; hat das Kontextmenü die
@@ -1856,42 +2027,7 @@ class EnhancerMailkarten {
   }
 
   isDuplicateRow(row) {
-    const view = row.view;
-    const index = row._index;
-    let hdr, top;
-    try {
-      top = !view?.getLevel(index);
-      hdr = view.getMsgHdrAt(index);
-    } catch {
-      return false;
-    }
-    // Überschrift einer Gruppe („Grouped by Sort“): liefert die erste Mail der
-    // Gruppe – sie ist keine Kopie und darf auch nicht als Vergleich dienen
-    const DUMMY = 0x20000000;
-    const dummy = i => !!(view.getFlagsAt(i) & DUMMY);
-    if (!hdr?.messageId || index < 1 || dummy(index)) {
-      return false;
-    }
-    // in der Konversation rückwärts bis zu ihrem Anfang (Ebene 0); eine
-    // eigenständige Kopie (Ebene 0) mit dem Anfang der vorigen Konversation
-    // vergleichen (gleiches Datum, steht direkt davor) – höchstens 500 Zeilen
-    for (let i = index - 1; i >= 0 && index - i <= 500; i--) {
-      try {
-        if (dummy(i)) {
-          return false;
-        }
-        const root = !view.getLevel(i);
-        if ((!top || root) && view.getMsgHdrAt(i)?.messageId == hdr.messageId) {
-          return true;
-        }
-        if (root) {
-          return false;
-        }
-      } catch {
-        return false;
-      }
-    }
-    return false;
+    return isDuplicateAt(row.view, row._index, (this._rowMemo ??= new WeakMap()));
   }
 
   // Unterhaltung (Variante A2, Maintainer 1.12.2026): an der ersten Karte
@@ -1961,15 +2097,7 @@ class EnhancerMailkarten {
       return hdr;
     }
     try {
-      const thread = row.view.getThreadContainingIndex(row._index);
-      let latest = hdr;
-      for (let i = 0; i < thread.numChildren; i++) {
-        const child = thread.getChildHdrAt(i);
-        if (child && child.date > latest.date) {
-          latest = child;
-        }
-      }
-      return latest;
+      return latestInThread(row.view, row._index, hdr, (this._rowMemo ??= new WeakMap()));
     } catch {
       return hdr;
     }

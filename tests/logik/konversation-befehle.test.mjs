@@ -128,9 +128,10 @@ function leseansicht(cc, extra = {}) {
     document: { getElementById: id => (id == "messagePane" ? pane : id == "mailContext" ? ctx : null) },
     addEventListener() {},
     gDBView: { getSelectedMsgHdrs: () => [{ folder: {}, date: 1 }] },
+    ...extra.win,
   };
   // echte Enhancer-Methoden (hookCardCommands …), nur Restorer und neue Mails ohne Wirkung
-  const enhancer = { __proto__: CardEnhancer.prototype, addWinRestorer() {}, hookConversationArrivals: () => () => {}, ...extra };
+  const enhancer = { __proto__: CardEnhancer.prototype, addWinRestorer() {}, hookConversationArrivals: () => () => {}, ...extra.enhancer };
   CardEnhancer.prototype.hookConversation.call(enhancer, win);
   const conv = pane.__mcConversation;
   const box = { isConnected: true, classList: klassen(), cards: [] };
@@ -212,7 +213,7 @@ test("Konversation: Mail der Karte nur über das Rechtsklick-Menü der Mailansic
 test("Konversation: Klick auf eine Karte frischt den Stern-Knopf auf und die Menüleiste sieht ihre Mail", () => {
   const sterne = [];
   const cc = { doCommand() {}, isCommandEnabled: () => true };
-  const { conv, box, win } = leseansicht(cc, { updateStarButton: w => sterne.push(w) });
+  const { conv, box, win } = leseansicht(cc, { enhancer: { updateStarButton: w => sterne.push(w) } });
   assert.equal(cardHdrOf(win), null);
   conv.select(box.cards[2]);
   assert.equal(sterne.length, 1);
@@ -272,4 +273,45 @@ test("Konversation: Doppelklick auf einen Entwurf der Liste bearbeitet die Zeile
   assert.deepEqual(anListe, ["cmd_editDraftMsg", "cmd_newMsgFromTemplate"]);
   // ohne Ereignis aus der Liste (Menüleiste, Rechtsklick-Menü der Karte) wirkt der Befehl auf die Karte
   assert.equal(cc.isCommandEnabled("cmd_newMsgFromTemplate"), false);
+});
+
+// Schlagwort-Menü der Menüleiste: nur die Mailansicht des vorderen Tabs setzt die Häkchen nach ihrer Karte
+const { frontMailView } = lade();
+
+test("Konversation: vorderer Mail-Tab bzw. eigenes Fenster ohne Tabs", () => {
+  const ansicht = {}, andere = {};
+  const mitTabs = vorn => ({ document: { getElementById: id => (id == "tabmail" ? { currentAbout3Pane: vorn } : null) } });
+  ansicht.top = mitTabs(ansicht);
+  assert.equal(frontMailView(ansicht), true);
+  ansicht.top = mitTabs(andere);
+  assert.equal(frontMailView(ansicht), false);
+  ansicht.top = { document: { getElementById: () => null } };
+  assert.equal(frontMailView(ansicht), true);
+});
+
+test("Konversation: Schlagwort-Menü im Hauptfenster richtet nur der vordere Tab nach seiner Karte", () => {
+  for (const vorn of [true, false]) {
+    const hoerer = [];
+    const tabs = {};
+    const top = {
+      document: { getElementById: id => (id == "tabmail" ? tabs : null), querySelectorAll: () => [] },
+      addEventListener: (type, fn) => type == "popupshowing" && hoerer.push(fn),
+      removeEventListener() {},
+    };
+    const cc = { doCommand() {}, isCommandEnabled: () => true };
+    const { conv, box, win } = leseansicht(cc, { win: { top } });
+    tabs.currentAbout3Pane = vorn ? win : {};
+    let gelesen = 0;
+    box.cards[1].__mcHdr.getStringProperty = () => {
+      gelesen++;
+      return "";
+    };
+    conv.select(box.cards[1]);
+    const menue = { querySelector: () => ({}), querySelectorAll: () => [] };
+    for (const fn of hoerer) {
+      fn({ target: menue });
+    }
+    assert.equal(hoerer.length > 0, true);
+    assert.equal(gelesen > 0, vorn, vorn ? "vorderer Tab setzt die Häkchen" : "Tab im Hintergrund lässt das Menü in Ruhe");
+  }
 });

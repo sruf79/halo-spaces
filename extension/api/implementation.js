@@ -6419,6 +6419,48 @@ function hookTaskSeriesGuard(win, restorers) {
   });
 }
 
+// Bedienung ohne Maus in den Aufgaben-Details: Eingabe- oder Leertaste ohne
+// Zusatztaste wirkt wie der Klick (wie ein Knopf)
+function keyActivates(event) {
+  return (event.key == "Enter" || event.key == " ") && !event.altKey && !event.ctrlKey && !event.metaKey &&
+    !event.shiftKey && !event.isComposing;
+}
+// Element als Tab-Station mit Namen; on=false nimmt die Station wieder weg (nur lesbare Aufgabe)
+function keyStation(node, on, name = "") {
+  if (!node) {
+    return;
+  }
+  if (!on) {
+    for (const a of ["tabindex", "role", "aria-label"]) {
+      node.removeAttribute(a);
+    }
+    return;
+  }
+  node.setAttribute("tabindex", "0");
+  node.setAttribute("role", "button");
+  if (name) {
+    node.setAttribute("aria-label", name);
+  } else {
+    node.removeAttribute("aria-label");
+  }
+}
+// Taste an einer Station: nur auf ihr selbst (nicht aus einem Feld darin) und nur,
+// solange sie Station ist; dann wie der Klick, ohne dass die Aufgabenliste die Taste bekommt
+function keyStationPress(event, node, fn) {
+  if (event.target != node || !node.hasAttribute("tabindex") || !keyActivates(event)) {
+    return false;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  fn();
+  return true;
+}
+// Fokus verloren: nach dem Entfernen eines Felds steht er auf dem Dokument selbst
+function focusLost(doc) {
+  const a = doc.activeElement;
+  return !a || a == doc.body || a == doc.documentElement || !a.isConnected;
+}
+
 function hookTaskInfo(win, restorers, solo = null) {
   const doc = win.document;
   const tree = solo ? solo.tree : doc.getElementById("calendar-task-tree");
@@ -6599,6 +6641,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     const canEdit = writable(item);
     bar.toggleAttribute("data-readonly", !canEdit);
     num.toggleAttribute("data-readonly", !canEdit);
+    // (Zahl zum Eintippen auch per Tastatur, Name wie der Strich)
+    keyStation(num, canEdit, tr("Progress"));
   };
   // Streifen, Strich und Zahl an die Karte (Titel samt Notiz) legen
   const place = () => {
@@ -6689,6 +6733,11 @@ function hookTaskInfo(win, restorers, solo = null) {
   bar.addEventListener("keydown", onBarKey);
   bar.addEventListener("contextmenu", onBarMenu);
   num.addEventListener("click", onNum);
+  const onNumKey = event => keyStationPress(event, num, () => {
+    focusAfter = "num";
+    onNum();
+  });
+  num.addEventListener("keydown", onNumKey);
   const headRO = new win.ResizeObserver(() => place());
   for (const e of [detailsEl, cardBox, frame]) {
     e && headRO.observe(e);
@@ -6703,6 +6752,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     const item = tree.currentTask;
     if (!item) {
       box.replaceChildren();
+      keyStation(titleCell, false);
       place();
       return;
     }
@@ -6759,6 +6809,9 @@ function hookTaskInfo(win, restorers, solo = null) {
       ]),
     );
     wire(item);
+    keyStation(titleCell, writable(item));
+    // (die Zeilen sind neu gebaut: Fokus zurück auf die zuletzt bediente)
+    refocus();
     sizeNote();
     place();
   };
@@ -6908,7 +6961,13 @@ function hookTaskInfo(win, restorers, solo = null) {
       menu.append(mi);
     }
     doc.getElementById("mainPopupSet")?.append(menu) ?? doc.documentElement.append(menu);
-    menu.addEventListener("popuphidden", event => event.target == menu && menu.remove(), { once: true });
+    menu.addEventListener("popuphidden", event => {
+      if (event.target == menu) {
+        menu.remove();
+        // (Esc schließt nur das Menü; danach steht der Fokus wieder auf der Zeile)
+        win.setTimeout(refocus, 0);
+      }
+    }, { once: true });
     menu.openPopup(anchor, "after_end", 0, 2, false, false);
   };
   // Textfeld an Stelle eines Werts (Enter oder Verlassen speichert, Esc bricht ab)
@@ -6934,6 +6993,8 @@ function hookTaskInfo(win, restorers, solo = null) {
         host.replaceChildren(...old);
       }
       settle(job);
+      // (erst nach dem Speichern: done ist gesetzt, ein weiteres blur speichert nicht noch einmal)
+      refocus();
     };
     // (Prozentzahl nicht: sie speichert in die gewählte Aufgabe, ein Wechsel darf sie nicht mitnehmen)
     if (track) {
@@ -6978,6 +7039,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     box.setAttribute("data-editable", "");
     const rowOf = icon => box.querySelector(`.mc-ti-row[data-icon="${icon}"]`);
     const valueOf = r => r?.querySelector(".mc-ti-value");
+    // Name der Station aus Bezeichnung und Wert („Due: Tomorrow“)
+    const rowName = r => [".mc-ti-label", ".mc-ti-value"].map(s => r.querySelector(s)?.textContent.trim()).filter(Boolean).join(": ");
     const on = (icon, fn) => {
       const r = rowOf(icon);
       if (r) {
@@ -6987,6 +7050,12 @@ function hookTaskInfo(win, restorers, solo = null) {
             fn(r, valueOf(r));
           }
         });
+        // ohne Maus: Tab-Station, Eingabe- oder Leertaste wie der Klick
+        keyStation(r, true, rowName(r));
+        r.addEventListener("keydown", event => keyStationPress(event, r, () => {
+          focusAfter = icon;
+          fn(r, valueOf(r));
+        }));
       }
     };
     // Start/Fällig: Datum (und Uhrzeit) zum Eintippen wie im Termin-Dialog, der
@@ -7052,6 +7121,7 @@ function hookTaskInfo(win, restorers, solo = null) {
           v.replaceChildren(...old);
         }
         settle(job);
+        refocus();
       };
       // (auch das offene Datum bleibt stehen, wenn inzwischen eine vorige Änderung gespeichert ist)
       editing = { input: wrap, hashId: item.hashId, alive: () => !done && wrap.isConnected, flush: () => finish(true) };
@@ -7136,13 +7206,17 @@ function hookTaskInfo(win, restorers, solo = null) {
     // Rechtsklick bietet „Remove“; „Add Link…“ hängt eine Webseite an wie der Dialog
     for (const r of box.querySelectorAll('.mc-ti-row[data-icon="attach"]')) {
       r.setAttribute("data-edit", "");
-      r.addEventListener("click", () => {
+      const openAttach = () => {
         try {
           openTaskLink(r.dataset.uri);
         } catch (e) {
           log("task attachment open error", e);
         }
-      });
+      };
+      r.addEventListener("click", openAttach);
+      // (Kontextmenü-Taste öffnet „Remove“ über dasselbe contextmenu-Ereignis)
+      keyStation(r, true, r.querySelector(".mc-ti-label")?.textContent.trim() || r.dataset.uri);
+      r.addEventListener("keydown", event => keyStationPress(event, r, openAttach));
       r.addEventListener("contextmenu", event => {
         event.preventDefault();
         openMenu(r, [{ label: tr("Remove"), run: () => save(it => {
@@ -7263,6 +7337,32 @@ function hookTaskInfo(win, restorers, solo = null) {
     editText(titleCell, item.title || "", text => text.trim() && save(it => (it.title = text.trim()), null, { target: item }));
   };
   titleCell?.addEventListener("click", onTitle);
+  // ohne Maus: Station nur bei beschreibbarer Aufgabe (render), Taste wie der Klick
+  const onTitleKey = event => keyStationPress(event, titleCell, () => {
+    focusAfter = "title";
+    onTitle();
+  });
+  titleCell?.addEventListener("keydown", onTitleKey);
+  // Fokus zurück auf die zuletzt per Tastatur bediente Station (Zeile, Titel, Zahl): nach
+  // Enter oder Esc im Feld, nach dem Menü und nach dem Neuzeichnen, nur wenn er sonst verloren
+  // wäre; steht er inzwischen woanders, ist die Bedienung vorbei
+  let focusAfter = null;
+  const stationOf = key => (key == "title" ? titleCell : key == "num" ? num :
+    box.querySelector(`.mc-ti-row[data-edit][data-icon="${key}"]`));
+  function refocus() {
+    if (!focusAfter) {
+      return;
+    }
+    const node = stationOf(focusAfter);
+    if (focusLost(doc)) {
+      if (node?.hasAttribute("tabindex") && node.isConnected) {
+        node.focus();
+      }
+      focusAfter = null;
+    } else if (!node?.contains(doc.activeElement)) {
+      focusAfter = null;
+    }
+  }
   // (neue Aufgabe ohne Dialog: Titel gleich zum Eintippen, siehe createTaskDirect)
   win.__mcEditTaskTitle = onTitle;
   // Notiz: Klick macht den Text bearbeitbar, Verlassen speichert ihn. Mit
@@ -7324,6 +7424,17 @@ function hookTaskInfo(win, restorers, solo = null) {
   const FORMATTED = "b, i, u, strong, em, a, ul, ol, h1, h2, h3, h4, blockquote, pre, font, span[style], p[style], div[style]";
   const onNoteKey = event => {
     const ndoc = frame.contentDocument;
+    // ohne Maus: die Notiz ist über ihr Dokument eine Tab-Station, die Eingabetaste
+    // macht sie bearbeitbar wie der Klick (Links behalten ihre eigene Taste)
+    if (ndoc?.designMode != "on" && event.key == "Enter" && keyActivates(event) && !event.target?.closest?.("a")) {
+      const item = tree.currentTask;
+      if (item && writable(item)) {
+        event.preventDefault();
+        event.stopPropagation();
+        onNoteClick(null);
+        return;
+      }
+    }
     const accel = IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     const cmd = { b: "bold", i: "italic", u: "underline" }[event.key.toLowerCase()];
     if (ndoc?.designMode == "on" && accel && !event.altKey && !event.shiftKey && cmd) {
@@ -7655,6 +7766,9 @@ function hookTaskInfo(win, restorers, solo = null) {
     editing = null;
     pending = false;
     titleCell?.removeEventListener("click", onTitle);
+    titleCell?.removeEventListener("keydown", onTitleKey);
+    keyStation(titleCell, false);
+    focusAfter = null;
     if (win.__mcEditTaskTitle === onTitle) {
       delete win.__mcEditTaskTitle;
     }

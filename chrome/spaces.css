@@ -2738,6 +2738,21 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   color: var(--mt-text);
 }
 
+/* ohne Maus: Fokusring wie am Fortschrittsstrich (Zeilen, Titel, Prozentzahl) */
+#mcTaskInfo .mc-ti-row[data-edit]:focus-visible,
+:root[mc-task-info] #calendar-task-details-title[tabindex]:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+/* (die Zahl hat keinen Innenabstand: Ring außen) */
+#mcTaskProgNum[tabindex]:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 #mcTaskInfo .mc-ti-input,
 :root[mc-task-info] #calendar-task-details-title .mc-ti-input {
   min-width: 0;

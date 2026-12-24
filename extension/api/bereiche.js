@@ -664,6 +664,11 @@ const FifthSpace = {
   url() {
     return this.normalizeURL(Services.prefs.getStringPref(FIFTH_URL_PREF, "")) || "";
   },
+  // Inhalts-Tab, der entsteht, während die Website vorn ist: kommt nur dann von der Seite (und geht an den
+  // Standardbrowser), wenn er eine Webadresse öffnet; about:, chrome: usw. sind Thunderbirds eigene Seiten
+  fromPage(params) {
+    return /^https?:/i.test(String(params?.url ?? ""));
+  },
   // erlaubt sind nur Bereiche fremder Erweiterungen (Thunderbirds spaces-API)
   addonSpaces(w) {
     return (w?.gSpacesToolbar?.spaces || []).filter(s => s.isExtensionSpace && s.button)
@@ -1132,11 +1137,13 @@ const FifthSpace = {
     tm.registerTabMonitor(monitor);
     // target=_blank gilt als noopener (kein Opener): ein Inhalts-Tab, der entsteht, während der Webseiten-Tab
     // aktiv ist, kommt von dessen Seite
+    // (nur Webadressen: Thunderbirds eigene Seiten aus dem Menü, etwa Informationen zur Fehlerbehebung, Importieren,
+    // Add-ons oder Konten, sind auch Inhalts-Tabs und blieben sonst nicht offen)
     const openTab = wrapFn(tm, "openTab", originalOpenTab => function(mode, params, ...rest) {
       const from = tm.currentTabInfo;
       const tab = originalOpenTab.call(this, mode, params, ...rest);
       if (tab && mode == "contentTab" && from?.__mcFifth && tab != from && !tab.__mcFifth && !params?.duplicate
-          && !tab.__mcFifthChild) {
+          && !tab.__mcFifthChild && FifthSpace.fromPage(params)) {
         tab.__mcFifthChild = true;
         w.setTimeout(() => forward(tab), 0);
       }

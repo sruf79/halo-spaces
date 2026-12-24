@@ -1118,6 +1118,9 @@ function hookMultiweekBuffer(mv, restorers) {
   // Suche) zeigt seinen Monat mit der Woche des Ersten oben, der Tag bleibt
   // gewählt; „vergangene Wochen“ (calendar.previousweeks.inview) zählt nicht
   // mehr. Scrollen rückt weiter wochenweise (__mcWeekNav, shift)
+  // Bei zwei bis vier Wochen (GitHub #94) steht stattdessen die Woche des
+  // Tages oben (monthDayOnTop); die Pfeile geben den Ersten und zeigen so
+  // weiter die Woche des Ersten oben
   const prevWeeks = () => Services.prefs.getIntPref("calendar.previousweeks.inview", 0);
   proto.goToDay = function (date) {
     if (!date || this.__mcWeekNav) {
@@ -1125,7 +1128,9 @@ function hookMultiweekBuffer(mv, restorers) {
     }
     const day = this.timezone ? date.getInTimezone(this.timezone) : date.clone();
     const first = day.clone();
-    first.day = 1;
+    if (!monthDayOnTop(this.weeksInView || Services.prefs.getIntPref("calendar.weeks.inview", MONTH_WEEKS))) {
+      first.day = 1;
+    }
     // Thunderbird zieht die vergangenen Wochen ab – hier wieder dazu
     first.day += 7 * prevWeeks();
     orig.goToDay.call(this, first);
@@ -1437,6 +1442,13 @@ function hookMultiweekBuffer(mv, restorers) {
 // switchCalendarView). Sichtbar sechs Wochen wie Apple Kalender (nur die Vorgabe –
 // eine eigene Einstellung bleibt)
 const MONTH_WEEKS = 6;
+// Monat mit zwei bis vier sichtbaren Wochen (GitHub #94, ändert Variante A vom
+// 17.11.2026 nur dafür): ein Tag von außen zeigt seine Woche oben statt der
+// Woche des Monatsersten, sonst läge er oft außerhalb des Bildes; ab fünf
+// Wochen bleibt die Woche des Ersten oben
+function monthDayOnTop(weeks) {
+  return weeks >= 2 && weeks <= 4;
+}
 // Thunderbirds Vorgabe vor der ersten Änderung (mehrere Fenster)
 let monthWeeksDefault = null;
 function hookMonthIsMultiweek(win, restorers) {

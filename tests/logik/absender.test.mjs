@@ -139,3 +139,33 @@ test("Speicher je Adresse: Map auf die Grenze gekürzt, älteste zuerst", () => 
   assert.equal(m.size, 500);
   assert.ok(!m.has("a99") && m.has("a100") && m.has("a599"));
 });
+
+test("Absenderbild: localOnly holt nichts aus dem Netz und merkt kein leeres Ergebnis", async () => {
+  const { AvatarResolver } = lade();
+  const neu = (eintrag) => {
+    const r = Object.create(AvatarResolver.prototype);
+    r.getWindow = () => ({});
+    r.byEmail = new Map();
+    r.pending = new Map();
+    r.domainPending = new Map();
+    r.aufrufe = 0;
+    r.cache = { loaded: Promise.resolve(), get: () => eintrag, set() {} };
+    r.fromAddressBook = async () => null;
+    r.normalize = async (s) => s;
+    r.bimi = async () => { r.aufrufe++; return null; };
+    r.siteIcon = async () => { r.aufrufe++; return null; };
+    return r;
+  };
+  // (a) ohne Speicher-Treffer: kein Abruf, null; danach ohne Schalter wird abgerufen
+  const a = neu(undefined);
+  assert.equal(await a.resolve("x@firma-beispiel.at", { localOnly: true }), null);
+  assert.equal(a.aufrufe, 0);
+  assert.equal(a.byEmail.has("x@firma-beispiel.at"), false);
+  await a.resolve("x@firma-beispiel.at");
+  assert.ok(a.aufrufe > 0);
+  // (b) mit Speicher-Treffer: Logo, kein Abruf
+  const b = neu({ src: "data:logo", n: 5, source: "Seite" });
+  const r = await b.resolve("x@firma-beispiel.at", { localOnly: true });
+  assert.equal(r?.src, "data:logo");
+  assert.equal(b.aufrufe, 0);
+});

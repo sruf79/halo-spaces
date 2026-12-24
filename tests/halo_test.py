@@ -9496,6 +9496,55 @@ def dialog_checks(m, results):
         return ok, f"{res}"
     check("Einstellungen: Unterdialoge nach einem Muster – Panel Radius 18 mit 20 px Rand, Überschrift links 17 px halbfett, Schrift 13 px, Listen und Tabellen als graue Karte (Kopf 30 px grau, Zeilen 28 px, Auswahl grau), Häkchen-Gruppen als Karte, Hilfetext grau, ein Hauptknopf, kein sichtbarer Größengriff", pref_subdialogs, results)
 
+    def pref_subdialog_fields():
+        # Unterdialoge Schriften, Schlagwort, Kategorie: Formularfelder auf grauen Karten (Fläche --mt-control), Felder
+        # darauf hell (--mt-window) mit Haarlinie, Beschriftungen grau; in Schriften Beschriftungen an einer rechten Kante
+        # und die zwei Häkchen als Karte mit 38-px-Zeilen. Vorher: Felder ohne Karte, Beschriftung in Textfarbe
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          tm.switchToTab(0); await ruhig(300);
+          w.openPreferencesTab("paneGeneral");
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("preferencesContainer") && tm.currentTabInfo.browser.contentWindow.gPrivacyPane, "Einstellungen-Tab geladen", 10000);
+          const tab = tm.currentTabInfo, cw = tab.browser.contentWindow, cd = cw.document, out = {};
+          const open = async (url, probe, arg) => { cw.gSubDialog.open(url, { features: "resizable=no" }, arg);
+            const fr = await bis(() => [...cd.querySelectorAll(".dialogFrame")].find(f => f.contentDocument?.readyState == "complete" && f.contentDocument.documentElement.hasAttribute("mc-pref-dialog") && f.contentDocument.getElementById(probe)?.getBoundingClientRect().height), probe + " offen mit Muster", 8000);
+            await bis(() => fr.contentDocument.l10n ? fr.contentDocument.l10n.ready : true, "Übersetzung fertig", 5000);
+            await ruhig(500); return fr; };
+          const zu = async () => { cw.gSubDialog._topDialog?.close(); await bis(() => ![...cd.querySelectorAll(".dialogFrame")].some(f => f.getBoundingClientRect().height > 30), "Dialog zu", 3000); await ruhig(300); };
+          const bg = e => csOf(e).backgroundColor;
+          const fld = e => { const s = csOf(e); return [s.backgroundColor, s.borderTopWidth, s.borderTopLeftRadius]; };
+          try {
+            let fr = await open("chrome://messenger/content/preferences/fonts.xhtml", "selectLangs", {}), fd = fr.contentDocument;
+            const fs = fd.querySelector("dialog > fieldset"), first = fs.querySelector(":scope > hbox"), grp = fd.getElementById("font-chooser-group"), min = fs.querySelector(":scope > hbox:last-child");
+            out.fonts = { control: colorOf(fd, "var(--mt-control)", "backgroundColor"), window: colorOf(fd, "var(--mt-window)", "backgroundColor"),
+              secondary: colorOf(fd, "var(--mt-text-secondary)"),
+              cards: [bg(first), bg(grp), bg(min)], radius: [csOf(first).borderTopLeftRadius, csOf(grp).borderTopLeftRadius, csOf(grp).borderBottomLeftRadius, csOf(min).borderTopLeftRadius, csOf(min).borderBottomLeftRadius],
+              field: fld(fd.getElementById("sizeVar")), label: csOf(grp.querySelector("label")).color,
+              edges: [first.querySelector("label"), grp.querySelector("label"), min.querySelector("label")].map(l => Math.round(l.getBoundingClientRect().right)),
+              checks: [...fd.querySelectorAll("dialog > fieldset ~ fieldset > hbox")].map(h => [bg(h), Math.round(h.getBoundingClientRect().height)]),
+              text: [...fd.querySelectorAll("label")].map(l => l.textContent.trim()).filter(Boolean) };
+            await zu();
+            fr = await open("chrome://messenger/content/newTagDialog.xhtml", "name", { result: false, okCallback() {} }); fd = fr.contentDocument;
+            const box = fd.getElementById("nameLabel").parentElement;
+            out.tag = { card: [bg(box), csOf(box).borderTopLeftRadius], field: fld(fd.getElementById("name")), label: csOf(fd.getElementById("nameLabel")).color, text: fd.getElementById("nameLabel").textContent.trim() };
+            await zu();
+            fr = await open("chrome://calendar/content/preferences/editCategory.xhtml", "categoryName", { title: "New Category", category: "", color: null }); fd = fr.contentDocument;
+            const row = fd.getElementById("colorSelectRow");
+            out.cat = { card: [bg(row), csOf(row).borderTopLeftRadius], label: csOf(fd.getElementById("categoryNameLabel")).color, text: fd.getElementById("categoryNameLabel").textContent.trim() };
+            await zu();
+          } finally { tm.closeTab(tab); await ruhig(300); }
+          return out;""")
+        f, t, c = res["fonts"], res["tag"], res["cat"]
+        ok = all(same_color(x, f["control"]) for x in f["cards"])
+        ok = ok and f["radius"] == ["12px", "12px", "0px", "0px", "12px"]
+        ok = ok and same_color(f["field"][0], f["window"]) and f["field"][1] != "0px" and f["field"][2] == "7px"
+        ok = ok and same_color(f["label"], f["secondary"]) and max(f["edges"]) - min(f["edges"]) <= 1
+        ok = ok and len(f["checks"]) == 2 and all(same_color(x[0], f["control"]) and x[1] >= 38 for x in f["checks"])
+        ok = ok and same_color(t["card"][0], f["control"]) and t["card"][1] == "12px" and same_color(t["field"][0], f["window"]) and t["field"][1] != "0px" \
+            and same_color(t["label"], f["secondary"])
+        ok = ok and same_color(c["card"][0], f["control"]) and c["card"][1] == "12px" and same_color(c["label"], f["secondary"])
+        return ok, f"{res}"
+    check("Einstellungen: Unterdialoge Schriften, Schlagwort, Kategorie – Formularfelder auf grauen Karten (Zeichensatz allein, Schriftfelder samt Mindestgröße als eine Karte, zwei Häkchen als Zeilen mit 38 px), Felder hell mit Haarlinie, Beschriftungen grau an einer rechten Kante", pref_subdialog_fields, results)
+
     def expert_shot(out, name):
         # mit HALO_SHOTS Bilder der Expertenseiten (Testprofil, keine echten Daten)
         png = out.pop("png", None)

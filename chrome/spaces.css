@@ -9262,6 +9262,171 @@ wizardpage label[id$=".text"] {
   margin-inline: 0 !important;
 }
 
+/* ==== Unterdialoge: Formularfelder auf grauen Karten (Schriften, Schlagwort,
+   Kategorie) ====
+   Karten: Schriften drei (Zeichensatz allein; Schriftfelder samt Mindestgröße
+   als eine Karte aus zwei Elementen; die zwei Häkchen als Zeilen), Schlagwort
+   und Kategorie je eine. Felder auf einer Karte hell mit Haarlinie (--mt-window,
+   Radius 7 px, 30 px); Beschriftungen grau. Die Feldregel gilt für jede Karte
+   mit der Auswahl unten und ist für weitere Dialoge erweiterbar. */
+:root[mc-pref-dialog] :is(#font-chooser-group, dialog > box:has(> #nameLabel)) menulist,
+:root[mc-pref-dialog] menulist:is(#selectLangs, #minSize) {
+  background-color: var(--mt-window) !important;
+  border: var(--mt-hairline, 1px) solid var(--mt-pane-line) !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  min-height: var(--mt-field-h, 30px) !important;
+  box-shadow: none !important;
+}
+
+:root[mc-pref-dialog] #font-chooser-group menulist:is(:hover, [open="true"]):not([disabled]),
+:root[mc-pref-dialog] menulist:is(#selectLangs, #minSize):is(:hover, [open="true"]):not([disabled]) {
+  background-image: linear-gradient(var(--mt-control-hover), var(--mt-control-hover)) !important;
+}
+
+:root[mc-pref-dialog] :is(#font-chooser-group, dialog > box:has(> #nameLabel)) menulist[disabled],
+:root[mc-pref-dialog] menulist:is(#selectLangs, #minSize)[disabled] {
+  opacity: 0.55 !important;
+}
+
+:root[mc-pref-dialog] dialog > box:has(> #nameLabel) input[type="text"] {
+  background-color: var(--mt-window) !important;
+  border: var(--mt-hairline, 1px) solid var(--mt-pane-line) !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  min-height: var(--mt-field-h, 30px) !important;
+  box-shadow: none !important;
+  appearance: none !important;
+}
+
+:root[mc-pref-dialog] :is(#fontsTitle, #nameLabel, #colorLabel, #categoryNameLabel, label[control="minSize"]),
+:root[mc-pref-dialog] #font-chooser-group label {
+  color: var(--mt-text-secondary) !important;
+}
+
+/* Karten */
+:root[mc-pref-dialog] dialog > fieldset:first-of-type {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 0 12px !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > separator {
+  display: none !important;
+}
+
+:root[mc-pref-dialog] :is(
+  dialog > fieldset:first-of-type > hbox:first-child,
+  dialog > fieldset:first-of-type > #font-chooser-group,
+  dialog > fieldset:first-of-type > hbox:last-child,
+  dialog > box:has(> #nameLabel),
+  #editCategory > #colorSelectRow
+) {
+  background-color: var(--mt-control) !important;
+  padding: 10px 12px !important;
+  box-sizing: border-box !important;
+}
+
+:root[mc-pref-dialog] :is(dialog > fieldset:first-of-type > hbox:first-child, dialog > box:has(> #nameLabel), #editCategory > #colorSelectRow) {
+  border-radius: var(--mt-radius-card, 12px) !important;
+}
+
+/* Schriftfelder und Mindestgröße: eine Karte aus zwei Elementen */
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > #font-chooser-group {
+  border-radius: var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) 0 0 !important;
+  padding-block-end: 4px !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child {
+  border-radius: 0 0 var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) !important;
+  margin-block-start: -12px !important;
+  padding-block-start: 4px !important;
+  justify-content: flex-start !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child > spacer {
+  display: none !important;
+}
+
+/* Beschriftungen an derselben rechten Kante, 8 px vor dem Feld */
+:root[mc-pref-dialog] :is(dialog > fieldset:first-of-type > hbox:first-child, #font-chooser-group) > hbox[pack="end"] {
+  min-width: 150px !important;
+  margin-inline-end: 8px !important;
+  justify-content: flex-end !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child > hbox[pack="end"] {
+  align-items: center !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child label[control="minSize"] {
+  min-width: 150px !important;
+  margin-inline: 0 8px !important;
+  text-align: end !important;
+}
+
+/* Schlagwort: Beschriftung rechtsbündig, Abstand 8 px */
+:root[mc-pref-dialog] dialog > box:has(> #nameLabel) {
+  column-gap: 8px !important;
+  row-gap: 8px !important;
+}
+
+:root[mc-pref-dialog] dialog > box:has(> #nameLabel) > :is(#nameLabel, hbox:has(> #colorLabel)) {
+  justify-self: end !important;
+}
+
+/* Kategorie: Farbzeile als Karte, Häkchen ohne eigene Fläche */
+:root[mc-pref-dialog] #editCategory > #colorSelectRow > checkbox {
+  background: transparent !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+}
+
+/* Häkchen der Schriftrechte: je Zeile 38 px, als dritte Karte */
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset {
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > legend {
+  margin: 0 0 6px 8px !important;
+  padding: 0 !important;
+  font-size: calc(12px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+  color: var(--mt-text-secondary) !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child) {
+  min-height: 38px !important;
+  align-items: center !important;
+  padding-inline: 12px !important;
+  background-color: var(--mt-control) !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child) > checkbox {
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child):first-of-type {
+  border-radius: var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) 0 0 !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child):last-of-type {
+  border-radius: 0 0 var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child) + hbox:has(> checkbox:only-child) {
+  background-image: linear-gradient(var(--mt-separator), var(--mt-separator)) !important;
+  background-repeat: no-repeat !important;
+  background-position: 38px 0 !important;
+  background-size: calc(100% - 50px) var(--mt-hairline, 1px) !important;
+}
+/* ==== Ende Unterdialoge: Formularfelder ==== */
+
 /* Knöpfe 30 px wie in allen Dialogen; Listenaktionen bleiben graue
    Textknöpfe links, rechts steht ein Hauptknopf: „Close“ bei Passwörtern
    und Cookies (der einzige Knopf rechts), „Save Changes“ bei den Ausnahmen */

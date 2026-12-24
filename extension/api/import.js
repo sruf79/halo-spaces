@@ -1999,7 +1999,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
     const list = el("div", "folders");
     const table = el("table");
     list.append(table);
-    const note = el("p", "note", tr("The copy goes to Local Folders and stays when you remove the account. Trash, Spam and Drafts are left out."));
+    const note = el("p", "note", tr("The copy goes to Local Folders. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out."));
     const cancel = el("button", "capsule");
     const start = el("button", "capsule primary");
     cancel.append(el("span", "label", tr("Cancel")));
@@ -2040,7 +2040,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
           });
         }
       }
-      note.textContent = tr("The copy goes to Local Folders and stays when you remove the account. Trash, Spam and Drafts are left out.") +
+      note.textContent = tr("The copy goes to Local Folders. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.") +
         (extras.length ? ` ${tr("Contacts and calendars of the account go to a local address book and calendar.")}` : "");
       const total = plan.reduce((a, p) => a + p.count, 0), size = plan.reduce((a, p) => a + p.size, 0);
       const free = ArchiveAccount.freeSpace();
@@ -2092,6 +2092,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         return;
       }
       phase = "running";
+      const startTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       pickAccount.disabled = true;
       start.disabled = true;
       cancel.querySelector(".label").textContent = tr("Stop");
@@ -2112,7 +2113,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         lines.push(tr("Not copied: {list}", { list: [...new Set(job.failed)].join(", ") }));
       }
       summary.textContent = lines.join(" ");
-      note.textContent = tr("The archive is in Local Folders under {target}. It stays when you remove the account.", { target: ArchiveAccount.targetName(current) });
+      note.textContent = tr("The archive is in Local Folders under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { target: ArchiveAccount.targetName(current), time: startTime });
       cancel.hidden = true;
       start.disabled = false;
       start.querySelector(".label").textContent = tr("Done");

@@ -190,13 +190,20 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
       }
     },
   };
+  const konto = { serverURI: "entwuerfe" };
+  context.MailServices.accounts.allServers = [konto];
+  const kontoWeg = () => { // Konto samt Ordnern entfernt
+    context.MailServices.accounts.allServers = [];
+    context.MailServices.folderLookup.getFolderForURL = () => null;
+    SendLater.draftFolders = async () => [];
+  };
   // Thunderbird neu gestartet: Fenster weg, Stand nur noch aus dem Profil
   const neustart = () => {
     win.closed = true;
     context.Services.wm.getEnumerator = () => [];
     Object.assign(SendLater, { jobs: null, busy: false, copiesCleared: false });
   };
-  return { SendLater, context, win, kopf, horcher, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang, lokal, lage, neustart };
+  return { SendLater, context, win, kopf, horcher, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang, lokal, lage, neustart, kontoWeg };
 }
 const byteText = b => String.fromCharCode(...b);
 
@@ -351,6 +358,40 @@ test("Später senden: Datei fehlt – Entwurf bleibt, ein einziger Hinweis; auf 
   b.entwuerfe.lege("fremd@x", "Entwurf", { "x-halo-scheduled": `${Date.now() - 1000} anderswo` });
   await b.SendLater.check();
   assert.deepEqual([b.gesendet.length, b.entwuerfe.mails.length, b.hinweise.length], [0, 1, 0]);
+});
+
+test("Später senden: Konto samt Entwurf entfernt – zur Sendezeit liegt die Mail mit einem Hinweis in den lokalen Entwürfen; vorher gelöschter Entwurf heißt weiter abgesagt", async () => {
+  const w = await geplant({}, -60000);
+  w.kontoWeg();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise.length, w.dateien.size], [0, 2]); // Zeit noch nicht da
+  w.SendLater.jobs.get("plan-1").at = Date.now() - 1;
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet.length], [[FERTIG], 1, 0, 0]);
+  // abgesagt, danach Konto entfernt und neu gestartet: kein Hinweis
+  const b = await geplant({}, -60000);
+  b.entwuerfe.mails.length = 0;
+  await b.SendLater.check();
+  b.kontoWeg();
+  b.neustart();
+  (await b.SendLater.loadJobs()).get("plan-1").at = Date.now() - 1;
+  await b.SendLater.check(true);
+  assert.deepEqual([b.lokal.mails.length, b.hinweise.length, b.gesendet.length], [0, 0, 0]);
+  // nur nicht erreichbar oder Löschen widerrufen: nicht abgesagt
+  const c = await geplant({}, 1000);
+  c.SendLater.refresh = async () => false;
+  await c.SendLater.check();
+  assert.equal(!!c.SendLater.jobs.get("plan-1").gone, false);
+  const [entwurf] = c.entwuerfe.mails.splice(0);
+  c.SendLater.refresh = async () => true;
+  await c.SendLater.check();
+  assert.equal(c.SendLater.jobs.get("plan-1").gone, true);
+  c.job.at = Date.now() + 60000;
+  entwurf.setStringProperty("x-halo-scheduled", `${c.job.at} plan-1`);
+  c.entwuerfe.mails.push(entwurf);
+  await c.SendLater.check();
+  assert.equal(!!c.SendLater.jobs.get("plan-1").gone, false);
 });
 
 test("Später senden: kennt Thunderbird die Kopfzeile noch nicht, zählt die Message-ID des Entwurfs", async () => {

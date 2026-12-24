@@ -1843,6 +1843,14 @@ function hookLooseTabs(w, restorers = null) {
   });
 }
 
+// Esc gehört der Webseite (fünfter Bereich „Website“, Add-on-Seiten, andere Inhalts-Tabs mit Seite im eigenen Prozess):
+// Tasten aus der Seite kommen zuerst im Hauptfenster an, die Seite sieht sie erst danach (Kennzeichen
+// isWaitingReplyFromRemoteContent bzw. die Antwort isReplyEventFromRemoteContent). Ein Esc, das dort nur ein Feld,
+// eine Auswahl oder ein Seitenfenster schließen soll, darf den Tab nicht schließen (Eingetipptes wäre weg)
+function escapeBelongsToPage(event, tab) {
+  return !!(event?.isWaitingReplyFromRemoteContent || event?.isReplyEventFromRemoteContent || tab?.browser?.isRemoteBrowser);
+}
+
 // Mailliste nur als Karten (Maintainer 25.11.2026, Tabellenansicht in Mail
 // und Adressbuch gestrichen: „fassung 2 und auch addressbuch. ich folge hierbei
 // deinen empfehlungen.“): Ansicht immer Karten (mail.threadpane.listview 0),
@@ -15867,6 +15875,10 @@ class CardEnhancer {
       const tabmail = w.document.getElementById("tabmail");
       const tab = tabmail?.currentTabInfo;
       if (!tab || MAIL_MODES.has(tab.mode?.name) || tabmail.tabInfo.length < 2) {
+        return;
+      }
+      // Webseite im Tab: Esc geht an die Seite, der Tab bleibt
+      if (escapeBelongsToPage(event, tab)) {
         return;
       }
       // Konto einrichten nicht versehentlich mit Esc verwerfen

@@ -117,6 +117,18 @@ test("Archiv: Urteil je Ordner – alles bestätigt ergibt „✓“", () => {
   assert.equal(v.reason, null);
 });
 
+test("Archiv: nur bei IMAP bestätigt das Laden des Ordners den Stand vom Server, Exchange bekommt kein „✓“", () => {
+  const { ArchiveAccount: A } = lade();
+  assert.equal(A.loadConfirms("imap"), true);
+  for (const type of ["ews", "graph", "owl", "none", "rss", ""]) {
+    assert.equal(A.loadConfirms(type), false, type);
+  }
+  const v = A.verdict({ ...voll, refreshed: "unconfirmed", server: null });
+  assert.equal(v.ok, false);
+  assert.equal(v.reason, "not-refreshed");
+  assert.equal(A.reasonText(v.reason), "server state not confirmed");
+});
+
 test("Archiv: unvollständig geladene Mails (Merkmal Partial) und zu kleine Kopien werden gezählt", () => {
   const { ArchiveAccount: A } = lade();
   const P = 0x400;

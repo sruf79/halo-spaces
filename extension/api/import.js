@@ -1547,11 +1547,19 @@ const ArchiveAccount = {
   // Kopfzeilen des Ordners auf den Stand des Servers bringen (IMAP, Exchange und alle übrigen außer POP3,
   // das run() einmal je Konto abruft). Ergebnis: { refreshed, server }
   // refreshed: "yes" – Abruf bestätigt; "no" – 60 s lang nichts vorangegangen oder Abruf gescheitert;
-  // "unsupported" – der Ordner lässt sich nicht abrufen. Nur "yes" erlaubt ein „✓“ (verdict)
+  // "unsupported" – der Ordner lässt sich nicht abrufen; "unconfirmed" – abgerufen, aber die Kontoart bestätigt den Stand
+  // nicht (loadConfirms). Nur "yes" erlaubt ein „✓“ (verdict)
   // server: Zahl der Mails, die der Server zuletzt gemeldet hat (nur IMAP), sonst null
+  // Bestätigt „FolderLoaded“ den Stand vom Server? Nur bei IMAP (dort zusätzlich die Zahl am Server). Exchange (ews, graph,
+  // Owl) und Unbekanntes: nicht am echten Konto gemessen, ob die Meldung erst nach dem Abgleich kommt; bis dahin wird
+  // kopiert, der Ordner bekommt aber kein „✓“
+  loadConfirms(type) {
+    return type == "imap";
+  },
   update(folder) {
     const { setTimeout, clearTimeout } = this.timers();
     const imap = folder.server.type == "imap";
+    const confirms = this.loadConfirms(folder.server.type);
     return new Promise(resolve => {
       // (Ordner ohne eigene Mails wie „[Gmail]“ lassen sich nicht abrufen und sind leer vollständig)
       if (imap && folder.getFlag(Ci.nsMsgFolderFlags.ImapNoselect)) {
@@ -1561,7 +1569,7 @@ const ArchiveAccount = {
       const listener = {
         onFolderEvent(f, event) {
           if (f == folder && event == "FolderLoaded") {
-            done(true);
+            loaded();
           }
         },
       };
@@ -1587,6 +1595,7 @@ const ArchiveAccount = {
         MailServices.mailSession.RemoveFolderListener(listener);
         resolve({ refreshed: state || (complete ? "yes" : "no"), server: complete ? serverTotal() : null });
       };
+      const loaded = () => confirms ? done(true) : done(false, "unconfirmed");
       // Zahl der Kopfzeilen beobachten: bei großen Ordnern kommen sie noch lange nach dem Ende des Abrufs.
       // Ohne „FolderLoaded“ ist der Ordner erst fertig, wenn danach 3 s nichts mehr dazukam
       const count = () => {
@@ -1604,7 +1613,7 @@ const ArchiveAccount = {
           changed = Date.now();
         }
         if (ended && Date.now() - Math.max(ended, changed) >= 3000) {
-          done(true);
+          loaded();
         } else if (Date.now() - changed >= 60000) {
           done(false);
         } else {
@@ -1613,8 +1622,8 @@ const ArchiveAccount = {
       };
       t = setTimeout(tick, 250);
       MailServices.mailSession.AddFolderListener(listener, Ci.nsIFolderListener.event);
-      // Exchange (ews, graph, Owl) und alles Unbekannte: Abruf wie beim Öffnen des Ordners, fertig mit „FolderLoaded“.
-      // Vorher wurde hier gar nicht abgerufen und die lokal bekannte Liste (auch leer) bekam ein „✓“
+      // Exchange (ews, graph, Owl) und alles Unbekannte: Abruf wie beim Öffnen des Ordners, fertig mit „FolderLoaded“,
+      // ohne „✓“ (loadConfirms). Vorher wurde hier gar nicht abgerufen und die lokal bekannte Liste (auch leer) bekam ein „✓“
       if (!imap) {
         try {
           folder.updateFolder(null);
@@ -1726,7 +1735,7 @@ const ArchiveAccount = {
     return n;
   },
   // Urteil je Ordner: „✓“ (ok) nur, wenn alles bestätigt ist; sonst genau ein Grund, der erste in dieser Reihenfolge.
-  // f: readable (Liste lesbar), refreshed ("yes" | "no" | "offline" | "unsupported"), server (Zahl am Server oder null),
+  // f: readable (Liste lesbar), refreshed ("yes" | "no" | "offline" | "unsupported" | "unconfirmed"), server (Zahl am Server oder null),
   // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped
   verdict(f) {
     const reason = !f.readable ? "unreadable"

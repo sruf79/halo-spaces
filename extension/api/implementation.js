@@ -3774,37 +3774,47 @@ function contactClusters(entries) {
   }
   return clusters.map(g => g.sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
 }
+// Welche Fassung eines doppelten Kontakts stehen bleibt: Einträge { writable, score };
+// ein beschreibbarer hat Vorrang (nur er lässt sich bearbeiten und löschen), unter
+// gleichen entscheidet die höhere Feldzahl, bei Gleichstand der erste. Gibt den Index zurück
+function bestContact(items) {
+  let best = 0;
+  for (let i = 1; i < items.length; i++) {
+    const a = items[i], b = items[best];
+    if (!!a.writable != !!b.writable ? a.writable : a.score > b.score) {
+      best = i;
+    }
+  }
+  return best;
+}
 
 // Kontakte am ⊕ der Empfängerzeile (Board „Kontakte auswählen in einem
 // schwebenden Fenster“, Maintainer 3.12.2026 auf die Empfehlung A: „ja“): ein
 // schwebendes Fenster wie das des Mac statt der Tabelle in der Seitenleiste.
 // Reine Logik für die rechte Spalte: Suche über Name und Adressen, Sortierung
 // nach Namen, Gruppen nach dem Anfangsbuchstaben (Umlaute beim Grundbuchstaben,
-// Ziffern und Zeichen unter „#“ am Ende), dieselbe Adresse aus zwei
-// Adressbüchern nur einmal (der Eintrag mit Namen gewinnt). Einträge:
+// Ziffern und Zeichen unter „#“ am Ende), derselbe Eintrag aus zwei
+// Adressbüchern nur einmal, ein namenloser Doppel weicht dem mit Namen; zwei Namen zur selben Adresse bleiben beide. Einträge:
 // { name, email, emails: [], … } – email leer heißt nicht wählbar
 function contactPickerGroups(entries, query = "", locale = undefined) {
   const q = String(query || "").trim().toLowerCase();
   const hit = e => !q || e.name.toLowerCase().includes(q) || (e.emails || [e.email]).some(a => a && a.toLowerCase().includes(q));
-  const seen = new Map();
-  const list = [];
+  const seen = new Set();
+  let list = [];
   for (const e of entries) {
     if (!hit(e)) {
       continue;
     }
-    const key = e.email ? "@" + e.email.toLowerCase() : "#" + e.name.toLowerCase();
-    const prev = seen.get(key);
-    if (prev) {
-      // ohne eigenen Namen (nur die Adresse) weicht dem Eintrag mit Namen
-      if (prev.name == prev.email && e.name != e.email) {
-        list[list.indexOf(prev)] = e;
-        seen.set(key, e);
-      }
-      continue;
+    // zwei Kontakte mit verschiedenen Namen und derselben Adresse bleiben beide stehen
+    const key = e.email ? "@" + e.email.toLowerCase() + "|" + e.name.toLowerCase() : "#" + e.name.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      list.push(e);
     }
-    seen.set(key, e);
-    list.push(e);
   }
+  // ohne eigenen Namen (nur die Adresse) weicht jedem Eintrag mit Namen und derselben Adresse
+  const named = new Set(list.filter(e => e.email && e.name.toLowerCase() != e.email.toLowerCase()).map(e => e.email.toLowerCase()));
+  list = list.filter(e => !e.email || e.name.toLowerCase() != e.email.toLowerCase() || !named.has(e.email.toLowerCase()));
   const letter = e => {
     const c = e.name.normalize("NFD").replace(/[̀-ͯ]/g, "").charAt(0).toUpperCase();
     return /\p{L}/u.test(c) ? c : "#";
@@ -13305,12 +13315,7 @@ class CardEnhancer {
           keep.add(c[0]);
           continue;
         }
-        let best = c[0];
-        for (const r of c) {
-          if (score(r.card) > score(best.card)) {
-            best = r;
-          }
-        }
+        const best = c[bestContact(c.map(r => ({ writable: !r.directory?.readOnly, score: score(r.card) })))];
         keep.add(best);
         // welcher Eintrag stehen bleibt (Auswahl beim Zusammenführen übertragen);
         // alle Zeilen des Kontakts (c enthält auch die ausgeblendeten aus

@@ -46,6 +46,20 @@ test("Konversation: ohne Karte im Blickfeld nie fertig (dann zeigt sie die Höch
   assert.equal(conversationReady([{ top: 900, fitted: true }], 800), false);
 });
 
+test("Konversation: Karten laden der Reihe nach, zuerst im Blickfeld, die übrigen erst, wenn sie zu sehen ist", () => {
+  const { conversationNext } = lade();
+  const view = { top: 0, bottom: 300 };
+  const reihe = [[0, 100], [100, 200], [200, 320], [320, 440]].map(([top, bottom], nr) => ({ nr, top, bottom, wanted: true }));
+  const nrn = (...a) => [...conversationNext(...a)].map(c => c.nr);
+  assert.deepEqual(nrn(reihe, view, 2, false), [0, 1]);
+  assert.deepEqual(nrn(reihe, view, 9, false), [0, 1, 2]);
+  assert.deepEqual(nrn(reihe, view, 9, true), [0, 1, 2, 3]);
+  assert.deepEqual(nrn(reihe, view, 0, true), []);
+  assert.deepEqual(nrn(reihe, view, -1, true), []);
+  // schon geladene oder zu weit entfernte zählen nicht; über dem Blickfeld erst nach dem Sichtbaren
+  assert.deepEqual(nrn(reihe.map(c => ({ ...c, wanted: c.nr != 1 })), { top: 150, bottom: 300 }, 2, true), [2, 0]);
+});
+
 // Mails einer langen Konversation, neueste zuerst; same über die Nummer (in Thunderbird über Ordner und Schlüssel)
 const faden = n => Array.from({ length: n }, (_, i) => ({ nr: n - i }));
 const gleich = (a, b) => a.nr == b.nr;

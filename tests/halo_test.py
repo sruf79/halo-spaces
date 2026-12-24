@@ -20282,7 +20282,7 @@ def run_checks(m, version, profile, results):
             out.p2 = { checked: gewaehlt(hw, "weather-group"), focus: hd.activeElement == zeile(hw, "weather-group", "off"), back: !$("back").classList.contains("off") && $("back").tabIndex == 0,
                        secondary: hw.getComputedStyle($("secondary")).visibility, weather: $("page-weather").dataset.weather,
                        rows: [...hd.querySelectorAll("#weather-group .row .name")].map(e => e.textContent) };
-            // Pfeil: am Mac mit eigener Titelzeile neben den Fensterknöpfen, sonst im Fuß links in der Zeile der Punkte
+            // Pfeil: auf allen Systemen im Fuß links in der Zeile der Punkte
             await until(() => hw.getComputedStyle($("back")).opacity == "1", 3000);
             const br = $("back").getBoundingClientRect(), dr = hd.querySelector(".dots").getBoundingClientRect();
             out.arrow0 = { titlebar: hd.documentElement.hasAttribute("mc-titlebar"), left: Math.round(br.left), w: Math.round(br.width), h: Math.round(br.height),
@@ -20352,8 +20352,9 @@ def run_checks(m, version, profile, results):
             return False, f"{res}"
         p2, nn, ar, sg, el, ct, p3, bad, wb, gl = (res.get(k) or {} for k in ("p2", "notNow", "arrow", "suggest", "escList", "city", "p3", "bad", "web", "glow"))
         a0 = res.get("arrow0") or {}
-        arrow_ok = (a0.get("left") == 74 and not a0.get("inFoot")) if a0.get("titlebar") else (
-            a0.get("inFoot") and a0.get("left") == 28 and a0.get("w") == 28 and a0.get("h") == 28 and abs(a0.get("bottom", 0) - 91) <= 1 and a0.get("mid", 9) <= 1)
+        # auf allen Systemen gleich (Maintainer 24.12.2026): im Fuß links in der Zeile der Punkte
+        arrow_ok = (a0.get("inFoot") and a0.get("left") == 28 and a0.get("w") == 28 and a0.get("h") == 28
+                    and abs(a0.get("bottom", 0) - 91) <= 1 and a0.get("mid", 9) <= 1)
         ok = (res.get("enter") and arrow_ok and a0.get("dotsMid", 9) <= 1 and p2.get("checked") == "off" and p2.get("focus") and p2.get("back") and p2.get("secondary") == "hidden"
               and p2.get("weather") == "off" and p2.get("rows") == ["My Location", "City …", "Not now"]
               and res.get("p3") and nn.get("fetches") == 0 and nn.get("on") is False and res.get("backOk")

@@ -7692,6 +7692,29 @@ ul[is="customization-palette"] .preview-label {
   color: var(--mt-text-secondary) !important;
 }
 
+/* Häkchen „Show Today Pane button“ (GitHub #92) in der Gruppe mit „Button
+   Style“: rechts daneben mit 20 px Abstand (8 px Lücke der Gruppe + 12 px),
+   Schrift wie „Button Style“; reicht die Breite nicht, bricht es in derselben
+   Gruppe in eine zweite Zeile um, nie abgeschnitten */
+#customizationFooter > div:has(> #mcTodayBtnLabel) {
+  flex-wrap: wrap !important;
+  row-gap: 6px !important;
+  min-inline-size: 0 !important;
+}
+
+#mcTodayBtnLabel {
+  display: inline-flex !important;
+  align-items: center !important;
+  margin-inline-start: 12px !important;
+  white-space: nowrap !important;
+  color: var(--mt-text-secondary) !important;
+}
+
+#mcTodayBtnCheck:focus-visible {
+  outline: none !important;
+  box-shadow: var(--mt-focus-ring) !important;
+}
+
 #unifiedToolbarCustomizationUnsavedChanges {
   color: var(--mt-text-secondary) !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
@@ -14372,6 +14395,7 @@ checkbox > .checkbox-check,
 radio > .radio-check,
 #paneDeck input:is([type="checkbox"], [type="radio"]):not(.toggle-button),
 #mcQuickPanel input[type="checkbox"],
+#mcTodayBtnCheck,
 #folderPickerTree input[type="checkbox"] {
   appearance: none !important;
   box-sizing: border-box !important;
@@ -14388,6 +14412,7 @@ radio > .radio-check,
 checkbox > .checkbox-check,
 #paneDeck input[type="checkbox"]:not(.toggle-button),
 #mcQuickPanel input[type="checkbox"],
+#mcTodayBtnCheck,
 #folderPickerTree input[type="checkbox"] {
   border-radius: 4px !important;
 }
@@ -14418,6 +14443,7 @@ radio > .radio-check,
 checkbox[checked] > .checkbox-check,
 #paneDeck input[type="checkbox"]:not(.toggle-button):checked,
 #mcQuickPanel input[type="checkbox"]:checked,
+#mcTodayBtnCheck:checked,
 #folderPickerTree input[type="checkbox"]:checked {
   border-color: transparent !important;
   background: var(--mt-accent) url("resource://mailcards/icons/check-box-12.svg") center / 12px no-repeat !important;
@@ -22864,7 +22890,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   /* --mc-tp-room statt --mc-tp-w: ändert sich nur am Anfang/Ende der
      Ein-/Ausblend-Animation – sonst berechnet Thunderbirds Toolbar mitten in
      der Bewegung ihre Anordnung neu (ein sichtbarer Hänger) */
-  padding-inline-end: max(60px, calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px - var(--mc-row-tail, 0px))) !important;
+  padding-inline-end: max(var(--mc-tp-btn-room, 60px), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px - var(--mc-row-tail, 0px))) !important;
 }
 
 /* Add-on-Hinweis (Puzzle, nach „Add-on aus Datei installieren“): nicht am
@@ -22872,7 +22898,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
    links neben dem Platz des Today-Knopfs; die Knopfleiste macht ihm Platz
    (GitHub #43) */
 :root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbar:has(> #notification-popup-box:not([hidden]) > [showing]) > #unifiedToolbarContent {
-  padding-inline-end: calc(max(60px, calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px - var(--mc-row-tail, 0px))) + 44px) !important;
+  padding-inline-end: calc(max(var(--mc-tp-btn-room, 60px), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px - var(--mc-row-tail, 0px))) + 44px) !important;
 }
 
 :root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #notification-popup-box {
@@ -22881,7 +22907,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   top: 50% !important;
   transform: translateY(-50%) !important;
   /* rechts der Knopfleiste (ihr Innenabstand ohne den Zusatz oben), mit 2 px Luft */
-  inset-inline-end: calc(max(calc(60px + var(--mc-row-tail, 0px)), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px)) + 2px) !important;
+  inset-inline-end: calc(max(calc(var(--mc-tp-btn-room, 60px) + var(--mc-row-tail, 0px)), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px)) + 2px) !important;
   margin: 0 !important;
   width: 40px !important;
   height: 38px !important;
@@ -23152,6 +23178,20 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 :root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-slide] > #mcTodayToggle {
   inset-inline-end: max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px))),
                         calc(var(--mc-tp-w, 0px) - var(--mc-tp-full, 0px) + max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px))), calc(var(--mc-tp-full, 0px) - 50px)))) !important;
+}
+
+/* Today-Pane-Knopf abgeschaltet (Häkchen „Show Today Pane button“ im Fenster
+   „Customize Toolbar“, GitHub #92): fehlt in allen Bereichen, bei offener und
+   geschlossener Today-Pane. Er bleibt im Dokument, das Tastenkürzel klickt
+   ihn weiter. Bei geschlossener Pane rückt das letzte Element an seinen
+   Platz (12 px zum Rand bzw. zu den Fensterknöpfen); bei offener bewegt sich
+   nichts. Doppelte Kennung: schlägt die Regeln oben samt Gleiten */
+:root[mc-no-today-btn] {
+  --mc-tp-btn-room: 12px;
+}
+
+:root[mc-no-today-btn] #unifiedToolbarContainer > #mcTodayToggle#mcTodayToggle {
+  display: none !important;
 }
 
 #mcTodayNew:hover {

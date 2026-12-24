@@ -1990,6 +1990,24 @@ function rowTail(doc) {
   return Math.max(0, Math.round(row.right - content.right));
 }
 
+// Platz rechts der Knopfleiste für den Today-Pane-Knopf (12 + 40 + 8 px);
+// ist er abgeschaltet (mc-no-today-btn, GitHub #92), nur der Rand von 12 px,
+// dieselben Zahlen wie --mc-tp-btn-room in spaces.css
+function todayBtnRoom(doc) {
+  return doc?.documentElement?.hasAttribute("mc-no-today-btn") ? 12 : 60;
+}
+
+// Zustand der Knöpfe im Fenster „Customize Toolbar“ mit dem Häkchen „Show
+// Today Pane button“ (GitHub #92): Thunderbirds eigenes Urteil (ungesicherte
+// Änderungen an Knöpfen oder Knopfdarstellung, alle Leisten im Standard,
+// Änderungen in anderen Bereichen) plus das Häkchen. Es gilt für alle
+// Bereiche: geändert macht „Save“ bedienbar und zeigt den Hinweis auf
+// ungesicherte Änderungen, aus (Standard ist an) macht „Restore Default“ bedienbar
+function customizeButtons({ unsaved, isDefault, otherUnsaved, checked, saved }) {
+  const changed = checked != saved;
+  return { saveDisabled: !(unsaved || changed), resetDisabled: isDefault && checked, hintHidden: !(otherUnsaved || changed) };
+}
+
 // minimal: nur die Pillen, die bei Platzmangel nie weichen (KEEP_PILLS), der
 // Überlauf-Knopf und das Suchfeld in seiner kleinsten sinnvollen Breite – für
 // Ziehgrenzen
@@ -2003,7 +2021,7 @@ function toolbarNeed(doc, minimal = false, searchMin = 160) {
   // der Knopfleiste steht (≡-Menü, Fensterknöpfe – das Padding ist darum
   // kleiner, siehe --mc-row-tail)
   const pad = parseFloat(win.getComputedStyle(content).paddingInlineEnd) || 0;
-  let need = 10 + Math.max(pad, 60) + rowTail(doc) + 12 + (minimal ? OVERFLOW_W : 0);
+  let need = 10 + Math.max(pad, todayBtnRoom(doc)) + rowTail(doc) + 12 + (minimal ? OVERFLOW_W : 0);
   let afterFirst = false;
   for (const li of content.children) {
     const id = li.getAttribute("item-id");
@@ -2912,10 +2930,13 @@ const ToolbarStart = {
   // wofür eine gemerkte Anordnung gilt: Fensterbreite, Bereiche-Leiste, Breite der Today-Pane
   key(top) {
     const pane = top.document.getElementById("today-pane-panel");
-    return { width: top.innerWidth, side: !top.gSpacesToolbar?.isHidden, today: Math.round(pane?.getBoundingClientRect().width || 0) };
+    // btn: Today-Pane-Knopf gezeigt (GitHub #92), ohne ihn rückt das letzte Element nach rechts
+    return { width: top.innerWidth, side: !top.gSpacesToolbar?.isHidden, today: Math.round(pane?.getBoundingClientRect().width || 0),
+      btn: !top.document.documentElement?.hasAttribute("mc-no-today-btn") };
   },
   sameKey(a, b) {
-    return a.width == b.width && a.side == b.side && Math.abs(a.today - b.today) <= 1;
+    // (gemerkte Stellen älterer Fassungen ohne btn galten mit Knopf)
+    return a.width == b.width && a.side == b.side && Math.abs(a.today - b.today) <= 1 && (a.btn ?? true) == (b.btn ?? true);
   },
 
   // Anordnung der Leiste lesen und setzen

@@ -122,3 +122,39 @@ test("Fensterknöpfe links: Platz für ≡, Seitenleisten-Knopf und Toolbar (Git
   // B = 130: ≡ bei 138 px, Seitenleisten-Knopf bei 190 px
   assert.deepEqual({ ...topLeftReserve(130) }, { reserveWith: 102, reserveWithout: 190, flowWith: 0, flowWithout: 190 });
 });
+
+// Toolbar-Zeile ohne Knöpfe: nur Ränder und Platz rechts; aus = Merkmal mc-no-today-btn am Wurzelelement
+function leereZeile(aus) {
+  const content = { children: [] };
+  const win = { getComputedStyle: () => ({ paddingInlineEnd: "0px" }) };
+  return {
+    defaultView: win,
+    documentElement: { hasAttribute: n => aus && n == "mc-no-today-btn" },
+    getElementById: id => (id == "unifiedToolbarContent" ? content : null),
+  };
+}
+
+test("Today-Pane-Knopf abgeschaltet: rechts nur 12 px statt 60 px Platz, auch im Bedarf der Toolbar (GitHub #92)", () => {
+  const { todayBtnRoom, toolbarNeed } = lade({ os: "Darwin" });
+  assert.equal(todayBtnRoom(leereZeile(false)), 60);
+  assert.equal(todayBtnRoom(leereZeile(true)), 12);
+  // 10 + Platz rechts + 12 (Mac ohne Fensterknöpfe)
+  assert.equal(toolbarNeed(leereZeile(false)), 82);
+  assert.equal(toolbarNeed(leereZeile(true)), 34);
+});
+
+test("Customize Toolbar: Häkchen „Show Today Pane button“ macht Save, Restore Default und Hinweis bedienbar wie eine Änderung an Knöpfen (GitHub #92)", () => {
+  const { customizeButtons } = lade();
+  const ruhig = { unsaved: false, isDefault: true, otherUnsaved: false, checked: true, saved: true };
+  // nichts geändert, alles im Standard: wie Thunderbird
+  assert.deepEqual({ ...customizeButtons(ruhig) }, { saveDisabled: true, resetDisabled: true, hintHidden: true });
+  // Häkchen aus (gespeichert an): Save bedienbar, Hinweis sichtbar, Restore Default bedienbar
+  assert.deepEqual({ ...customizeButtons({ ...ruhig, checked: false }) }, { saveDisabled: false, resetDisabled: false, hintHidden: false });
+  // gespeichert aus, unverändert: nichts zu sichern, aber Abweichung vom Standard
+  assert.deepEqual({ ...customizeButtons({ ...ruhig, checked: false, saved: false }) }, { saveDisabled: true, resetDisabled: false, hintHidden: true });
+  // gespeichert aus, wieder an (z. B. Restore Default): zu sichern
+  assert.deepEqual({ ...customizeButtons({ ...ruhig, saved: false }) }, { saveDisabled: false, resetDisabled: true, hintHidden: false });
+  // Thunderbirds eigenes Urteil bleibt: Änderung an Knöpfen, Leiste nicht im Standard, andere Bereiche
+  assert.deepEqual({ ...customizeButtons({ ...ruhig, unsaved: true, isDefault: false, otherUnsaved: true }) },
+    { saveDisabled: false, resetDisabled: false, hintHidden: false });
+});

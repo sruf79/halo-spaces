@@ -1127,6 +1127,136 @@ class EnhancerOberflaeche {
     });
   }
 
+  // Häkchen „Show Today Pane button“ im Fenster „Customize Toolbar“ (GitHub
+  // #92, Vorgabe designer 24.12.2026): in der Gruppe mit „Button Style“, gilt
+  // für alle Bereiche, Standard an. Wie die übrigen Angaben des Fensters: eine
+  // Änderung macht „Save“ bedienbar, übernommen wird mit „Save“, „Cancel“
+  // verwirft, „Restore Default“ setzt es auf an. Der Knopf selbst bleibt ein
+  // eigener Knopf an seinem festen Platz (keine Zeile in der Auswahl)
+  hookTodayBtnCheck(top) {
+    const ce = top?.customElements;
+    if (!ce || top.__mcTodayBtnHook) {
+      return;
+    }
+    top.__mcTodayBtnHook = true;
+    const self = this;
+    ce.whenDefined("unified-toolbar-customization").then(() => {
+      const proto = ce.get("unified-toolbar-customization").prototype;
+      if (proto.__mcTodayBtn) {
+        return;
+      }
+      const orig = proto.toggle;
+      proto.__mcTodayBtn = orig;
+      // toggle(true) läuft bei jedem Öffnen (Thunderbird liest dabei seine
+      // Angaben neu ein); danach das Häkchen einsetzen bzw. auf den
+      // gespeicherten Wert stellen, auch nach „Cancel“
+      proto.toggle = function (visible) {
+        const result = orig.call(this, visible);
+        if (visible) {
+          try {
+            self.attachTodayBtnCheck(top, this);
+          } catch (e) {
+            log("today button check error", e);
+          }
+        }
+        return result;
+      };
+      self.addWinRestorer(top, () => {
+        proto.toggle = orig;
+        delete proto.__mcTodayBtn;
+        delete top.__mcTodayBtnHook;
+        // beim Abschalten verschwindet das Häkchen, die Wahl bleibt gespeichert
+        for (const cust of top.document.querySelectorAll("unified-toolbar-customization")) {
+          cust.__mcTodayBtnOff?.();
+        }
+      });
+    });
+  }
+
+  attachTodayBtnCheck(top, cust) {
+    const d = top.document;
+    const form = cust.querySelector("form");
+    const select = cust.querySelector("#buttonStyle");
+    const save = cust.querySelector('button[type="submit"]');
+    const reset = cust.querySelector('button[type="reset"]');
+    const hint = d.getElementById("unifiedToolbarCustomizationUnsavedChanges");
+    if (!form || !select || !save || !reset) {
+      return;
+    }
+    const saved = () => Services.prefs.getBoolPref(TODAY_BTN_PREF, true);
+    let box = cust.querySelector("#mcTodayBtnCheck");
+    if (!box) {
+      const XHTML = "http://www.w3.org/1999/xhtml";
+      const label = d.createElementNS(XHTML, "label");
+      label.id = "mcTodayBtnLabel";
+      box = d.createElementNS(XHTML, "input");
+      box.type = "checkbox";
+      box.id = "mcTodayBtnCheck";
+      // „Restore Default“ setzt das Formular zurück: dann wieder an
+      box.defaultChecked = true;
+      label.append(box, d.createTextNode(tr("Show Today Pane button")));
+      select.after(label);
+      const { BUTTON_STYLE_MAP, BUTTON_STYLE_PREF } = ChromeUtils.importESModule("resource:///modules/ButtonStyle.mjs");
+      // Thunderbird schaltet „Save“, „Restore Default“ und den Hinweis auf
+      // ungesicherte Änderungen in privaten Funktionen und überschreibt dabei
+      // jede fremde Freigabe bei der nächsten Änderung an Knöpfen. Darum hier
+      // dasselbe Urteil aus den öffentlichen Angaben der Leisten, dazu das
+      // Häkchen, und nach jeder Änderung durch Thunderbird erneut angewandt
+      // (geschrieben wird nur ein abweichender Wert, also keine Schleife)
+      const update = () => {
+        const panes = [...cust.querySelectorAll("unified-toolbar-customization-pane")];
+        if (!box.isConnected || panes.some(p => typeof p.hasChanges != "boolean" || typeof p.matchesDefaultState != "boolean")) {
+          return; // Thunderbird hat die Leisten umgebaut: sein eigenes Urteil gilt
+        }
+        const want = customizeButtons({
+          unsaved: panes.some(p => p.hasChanges) || select.value != BUTTON_STYLE_MAP[Services.prefs.getIntPref(BUTTON_STYLE_PREF, 0)],
+          isDefault: panes.every(p => p.matchesDefaultState),
+          otherUnsaved: panes.some(p => p.hidden && p.hasChanges),
+          checked: box.checked,
+          saved: saved(),
+        });
+        if (save.disabled != want.saveDisabled) {
+          save.disabled = want.saveDisabled;
+        }
+        if (reset.disabled != want.resetDisabled) {
+          reset.disabled = want.resetDisabled;
+        }
+        if (hint && hint.hidden != want.hintHidden) {
+          hint.hidden = want.hintHidden;
+        }
+      };
+      const mo = new top.MutationObserver(update);
+      mo.observe(save, { attributes: true, attributeFilter: ["disabled"] });
+      mo.observe(reset, { attributes: true, attributeFilter: ["disabled"] });
+      if (hint) {
+        mo.observe(hint, { attributes: true, attributeFilter: ["hidden"] });
+      }
+      box.addEventListener("change", update);
+      // Zurücksetzen: das Formular stellt das Häkchen erst nach diesem
+      // Ereignis auf an, daher eine Aufgabe später neu bewerten
+      const onReset = () => top.setTimeout(update, 0);
+      // Speichern: Thunderbirds eigenes Speichern läuft daneben unverändert
+      const onSubmit = () => {
+        if (box.checked != saved()) {
+          Services.prefs.setBoolPref(TODAY_BTN_PREF, box.checked);
+        }
+      };
+      form.addEventListener("reset", onReset);
+      form.addEventListener("submit", onSubmit);
+      cust.__mcUpdateTodayBtn = update;
+      cust.__mcTodayBtnOff = () => {
+        mo.disconnect();
+        form.removeEventListener("reset", onReset);
+        form.removeEventListener("submit", onSubmit);
+        label.remove();
+        delete cust.__mcUpdateTodayBtn;
+        delete cust.__mcTodayBtnOff;
+      };
+    }
+    box.checked = saved();
+    cust.__mcUpdateTodayBtn?.();
+  }
+
   // Mailkopf mit eigenen Antworten-Knöpfen (mc-standalone): im eigenen
   // Fenster immer, im Mailbereich nur, wenn die Toolbar keine hat
   replyInToolbar() {

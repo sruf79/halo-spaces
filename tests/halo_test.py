@@ -42110,6 +42110,66 @@ Neu
           "erhöhen); erzwungene Farben: Symbole und Fokusring in ButtonText, Röhre 48 px; keine Kante beim Öffnen der Einstellungen",
           sidebar_roehre_umsortieren, results)
 
+    def sidebar_knopf_symbol():
+        # Seitenleisten-Knopf (Board …UDebM): Symbol zeigt Röhre und Ordnerliste: Fenster mit runden Ecken als Umriss,
+        # links die schmale, gefüllte Röhre, rechts oben zwei Querstriche; dasselbe Symbol in „Leiste zeigen“ im
+        # Bereiche-Menü. In echter Größe sind Röhre und Querstrich getrennt (in der Zeile des ersten Querstrichs zwischen
+        # beiden ein hellerer Punkt), hell und dunkel, eingeblendet und ausgeblendet (schwebend erreichbar).
+        # Mit HALO_SHOTS Bilder des Knopfs (seitenleistenknopf-<Zustand>-hell|dunkel.png, echt und 4fach)
+        bilder = "true" if os.environ.get("HALO_SHOTS") else "false"
+        mess = r"""
+          const b = d.getElementById("spacesPinnedButton"), ic = b.querySelector(".toolbarbutton-icon");
+          await ruhig(400); await takt(2);
+          const r = ic.getBoundingClientRect(), dpr = w.devicePixelRatio;
+          const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), dpr, "white");
+          const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+          const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0);
+          const s = bm.width / 24;
+          // Zeile des ersten Querstrichs (y 9,2 im 24er-Raster): Röhre 6,5–9,2, Lücke bis 10,7, Strich ab 10,7
+          const zeile = [...Array(bm.width).keys()].map(x => { const p = ctx.getImageData(x, Math.round(9.2 * s - 0.5), 1, 1).data; return Math.round((p[0] + p[1] + p[2]) / 3); });
+          const minIn = (a, z) => Math.min(...zeile.slice(Math.floor(a * s), Math.ceil(z * s)));
+          const maxIn = (a, z) => Math.max(...zeile.slice(Math.floor(a * s), Math.ceil(z * s)));
+          const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches, voll = dunkel ? maxIn : minIn, leer = dunkel ? minIn : maxIn;
+          const roehre = voll(6.5, 9.2), luecke = leer(9.2, 10.9), strich = voll(10.9, 14.5);
+          const groß = async (f) => { const b2 = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left - 9, r.top - 8, r.width + 18, r.height + 16), f, "white");
+            const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c2.width = b2.width; c2.height = b2.height; c2.getContext("2d").drawImage(b2, 0, 0);
+            return c2.toDataURL("image/png").split(",")[1]; };
+          const maske = getComputedStyle(ic).maskImage;
+          const reveal = d.getElementById("spacesPopupButtonReveal")?.querySelector(".menu-icon");
+          return { maske: /rect x=.?.?3\.75/.test(decodeURIComponent(maske)) && /fill=.?.?%23000|fill=.?.?#000/.test(maske + decodeURIComponent(maske)),
+            menu: reveal ? getComputedStyle(reveal).maskImage == maske : null, w: r.width, dpr, roehre, luecke, strich,
+            dark: w.matchMedia("(prefers-color-scheme: dark)").matches, hidden: w.gSpacesToolbar.isHidden,
+            shot: BILDER ? await groß(dpr) : null, shot4: BILDER ? await groß(4) : null };""".replace("BILDER", bilder)
+        out = {}
+        try:
+            out["ein"] = m.js(roehre_ein_js + mess)
+            out["aus"] = m.js("""d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);""" + mess)
+        finally:
+            m.js(roehre_ein_js + " return 1;")
+        shots = {}
+        for k, v in out.items():
+            if isinstance(v, dict):
+                shots[k] = v.pop("shot", None); shots[k + "-4fach"] = v.pop("shot4", None)
+        save_shots(shots, "seitenleistenknopf", bool((out.get("ein") or {}).get("dark")))
+        bad = []
+        for k, v in out.items():
+            if not v.get("maske"):
+                bad.append(f"{k}: Symbol nicht das neue")
+            if v.get("menu") is False:
+                bad.append(f"{k}: Menü „Leiste zeigen“ mit anderem Symbol")
+            if abs(v.get("w", 0) - 22) > 0.5:
+                bad.append(f"{k}: Symbol {v.get('w')} px statt 22")
+            # Röhre und Querstrich dunkler (hell) bzw. heller (dunkel) als die Lücke dazwischen, um mindestens 20 Stufen
+            r_, l_, s_ = v.get("roehre", 0), v.get("luecke", 0), v.get("strich", 0)
+            getrennt = (min(r_, s_) - l_ >= 20) if v.get("dark") else (l_ - max(r_, s_) >= 20)
+            if not getrennt:
+                bad.append(f"{k}: Röhre und Querstrich nicht getrennt ({v.get('roehre')}, {v.get('luecke')}, {v.get('strich')})")
+        return not bad, f"abweichend: {bad} {out}"
+    check("Seitenleisten-Knopf: neues Symbol (Fenster mit Röhre und zwei Querstrichen, 22 px), Röhre und Querstrich in echter "
+          "Größe getrennt, gleiches Symbol bei „Leiste zeigen“ im Bereiche-Menü; eingeblendet und ausgeblendet",
+          sidebar_knopf_symbol, results)
+
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem
         # Ausblenden über den Knopf (neben den Fensterknöpfen), nicht über ihnen (3.26.0, Adressbuch und Mail; vorher blieb der

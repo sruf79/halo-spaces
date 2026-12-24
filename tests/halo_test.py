@@ -42414,8 +42414,11 @@ Neu
               await toMail(); await fertig().catch(() => {}); await ruhig(500);
               // Umlenken: Lauf zu den Aufgaben bei 40 % anhalten, dann Kalender: erstes Bild gleich dem Stand
               w.__mcRoehreLaufHalt = 0.4; await wechsel("tasksButton"); await bild(); await bild();
-              const vor = L(); await wechsel("calendarButton"); const nach = L();
-              o.umlenken = { vor: vor?.th, nach: nach?.th, z: nach?.z, soll: idx("calendarButton") };
+              // (Stand vor dem Umlenken als Kopie; der Lauf ändert sein Stand-Objekt im Bild sonst unter den Füßen. Danach Haken auf 0
+              // und ein Bild warten: erst dann ist der NEUE Plan gerechnet, vorher steht noch der übernommene alte Stand.)
+              const kopie = s => s && { z: s.z, th: [...s.th], X: s.X.map(e => [...e]), Y: s.Y.map(e => [...e]) };
+              const vor = kopie(L()); await wechsel("calendarButton"); w.__mcRoehreLaufHalt = 0; await bild(); const nach = kopie(L());
+              o.umlenken = { vor: vor?.th, nach: nach?.th, z: nach?.z, soll: idx("calendarButton"), vorX: vor?.X, nachX: nach?.X, vorY: vor?.Y, nachY: nach?.Y };
               await fertig(); o.umgelenkt = await kreis(false);
               return o;""".replace("BILDER", bilder))
             out["aus"] = m.js(roehre_kreis_js + hilfen + r"""
@@ -42497,7 +42500,13 @@ Neu
         if abs((a.get("weit") or 0) - 785) > 0.5:
             bad.append(f"Mail zu Settings {a.get('weit')} ms")
         u = a.get("umlenken") or {}
-        if u.get("z") != u.get("soll") or not u.get("vor") or not u.get("nach") or max(abs(x - y) for x, y in zip(u["vor"], u["nach"])) > 0.5:
+        def _licht_diff(v, n):
+            # Licht (X) bzw. Fläche (Y): Paare [Abschnitt, Wert]; fehlender Abschnitt zählt 0
+            dv, dn = {k: x for k, x in v or []}, {k: x for k, x in n or []}
+            return max([abs(dv.get(k, 0) - dn.get(k, 0)) for k in set(dv) | set(dn)] or [0])
+        if u.get("z") != u.get("soll") or not u.get("vor") or not u.get("nach") or max(abs(x - y) for x, y in zip(u["vor"], u["nach"])) > 0.5 \
+                or u.get("vorX") is None or u.get("nachX") is None or u.get("vorY") is None or u.get("nachY") is None \
+                or _licht_diff(u.get("vorX"), u.get("nachX")) > 0.05 or _licht_diff(u.get("vorY"), u.get("nachY")) > 0.05:
             bad.append(f"Umlenken mit Sprung {u}")
         if (a.get("umgelenkt") or {}).get("bereich") != "calendarButton":
             bad.append(f"nach dem Umlenken {(a.get('umgelenkt') or {}).get('bereich')}")

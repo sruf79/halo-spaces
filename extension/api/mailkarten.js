@@ -670,6 +670,10 @@ class EnhancerMailkarten {
   // „account:<Schlüssel>“ ein Konto mit allen Ordnern (dessen Wurzel), „folder“
   // das Postfach, aus dem gesucht wurde
   searchBase(a3) {
+    // die Suche gehört einer anderen Mail-Ansicht: hier begänne sie in allen Postfächern
+    if (!this.ownsSearch(a3)) {
+      return null;
+    }
     // Suche aus einem Kontakt („Search“ am Kontakt): immer alle Postfächer
     if (this.searchAllMailboxes) {
       return null;
@@ -777,42 +781,106 @@ class EnhancerMailkarten {
     }
   }
 
+  // Mail-Ansicht (Tab bzw. Fenster), in der gesucht wird: Begriff, Eingrenzungen, Bereich und Suchordner gibt es nur
+  // einmal, sie gelten nur dort. Gemerkt ist die Kennung, nicht die Ansicht selbst (sonst bliebe ein geschlossener Tab
+  // im Speicher). null ohne Suche; ist die Ansicht inzwischen geschlossen, endet die Suche
+  searchView() {
+    if (!this.searchViewId) {
+      return null;
+    }
+    for (const w of Services.wm.getEnumerator("mail:3pane")) {
+      for (const tab of w.document.getElementById("tabmail")?.tabInfo || []) {
+        const bc = tab.mode?.name == "mail3PaneTab" ? tab.chromeBrowser?.browsingContext : null;
+        if (bc?.id == this.searchViewId) {
+          return { top: w, a3: tab.chromeBrowser.contentWindow };
+        }
+      }
+    }
+    this.forgetSearch();
+    return null;
+  }
+
+  // sucht diese Mail-Ansicht (ohne laufende Suche: jede darf)
+  ownsSearch(a3) {
+    return !this.searchView() || a3?.browsingContext?.id == this.searchViewId;
+  }
+
+  // Eingrenzungen im Suchfeld dieses Fensters (vorderer Mail-Tab)
+  searchFiltersIn(w) {
+    return this.ownsSearch(w.document.getElementById("tabmail")?.currentAbout3Pane) ? this.mailSearchFilters || [] : [];
+  }
+
+  // neue Suche in dieser Mail-Ansicht: die in einer anderen endet dort wie mit geleertem Feld (nur ein Suchordner)
+  takeSearch(a3) {
+    const old = this.ownsSearch(a3) ? null : this.searchView();
+    if (old) {
+      this.endSearch(old.top, old.a3);
+      if (old.top.document.getElementById("tabmail").currentAbout3Pane == old.a3) {
+        old.top.clearTimeout(old.top.__mcMailSearchTimer);
+        this.closeSearchSuggest(old.top);
+        this.searchFieldBar(old.top)?.overrideSearchTerm?.("");
+        this.renderSearchCaps(old.top);
+        old.top.__mcSearchSettle?.();
+      }
+    }
+    this.searchViewId = a3.browsingContext.id;
+  }
+
+  forgetSearch() {
+    this.cancelAttachmentQuery?.();
+    this.searchAttach = null;
+    this.searchViewId = null;
+    this.mailSearchTerm = "";
+    this.mailSearchFilters = [];
+    this.searchAllMailboxes = false;
+    this.searchScopeKey = "all";
+    this.searchRun = null;
+  }
+
+  // Suche beenden und zum Ordner davor zurück
+  endSearch(top, a3) {
+    this.forgetSearch();
+    a3.document.documentElement.removeAttribute("mc-search-stage");
+    a3.document.documentElement.removeAttribute("mc-search-gloda");
+    if (this.isSearchFolder(a3.gFolder)) {
+      let back = null;
+      try {
+        back = this.searchPrevURI && MailServices.folderLookup.getFolderForURL(this.searchPrevURI);
+      } catch {} // gewollt: vorheriger Ordner nicht mehr da, dann zurück zum Standardkonto
+      back ??= MailServices.accounts.defaultAccount?.incomingServer?.rootFolder
+        ?.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+      if (back) {
+        a3.displayFolder(back.URI);
+      }
+    }
+    this.updateListHeader(top);
+  }
+
   // Suchfeld oben in der Mail: Treffer aus allen Postfächern in der
   // Kartenliste; leeres Feld kehrt zum vorherigen Ordner zurück
-  mailSearch(top, text) {
-    const a3 = top.document.getElementById("tabmail")?.currentAbout3Pane;
+  mailSearch(top, text, a3 = top.document.getElementById("tabmail")?.currentAbout3Pane) {
     if (!a3?.displayFolder) {
       return;
     }
     const term = (text || "").trim();
-    let folder = this.searchFolder(false);
+    if (!this.ownsSearch(a3)) {
+      // leeres Feld neben einer Suche in einer anderen Ansicht: hier gibt es nichts zu beenden
+      if (!term) {
+        return;
+      }
+      this.takeSearch(a3);
+    }
+    const folder = this.searchFolder(false);
     // Eingrenzungen (Kapseln im Suchfeld) allein sind auch eine Suche
     const filters = searchFilterSpecs(this.mailSearchFilters);
     // Index-Abfrage der vorigen Suche nicht weiterlaufen lassen
     this.cancelAttachmentQuery?.();
     this.searchAttach = null;
     if (!term && !filters.length) {
-      this.mailSearchTerm = "";
-      this.mailSearchFilters = [];
-      this.searchAllMailboxes = false;
-      this.searchScopeKey = "all";
-      this.searchRun = null;
-      a3.document.documentElement.removeAttribute("mc-search-stage");
-      a3.document.documentElement.removeAttribute("mc-search-gloda");
-      if (folder && this.isSearchFolder(a3.gFolder)) {
-        let back = null;
-        try {
-          back = this.searchPrevURI && MailServices.folderLookup.getFolderForURL(this.searchPrevURI);
-        } catch {} // gewollt: vorheriger Ordner nicht mehr da, dann zurück zum Standardkonto
-        back ??= MailServices.accounts.defaultAccount?.incomingServer?.rootFolder
-          ?.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
-        if (back) {
-          a3.displayFolder(back.URI);
-        }
-      }
-      this.updateListHeader(top);
+      this.endSearch(top, a3);
       return;
     }
+    this.searchViewId = a3.browsingContext.id;
     // wie Apple Mail zuerst der fertige Index: Thunderbirds Gloda kennt
     // Betreff, Personen und Text der indizierten Mails – seine Treffer stehen
     // sofort in der Liste, die Ordnersuche bestätigt sie im Hintergrund und
@@ -874,6 +942,7 @@ class EnhancerMailkarten {
     // nach dem Tabwechsel: der Wechsel setzt das Suchfeld auf den Begriff des
     // Bereichs zurück (syncSearchForTab)
     top.setTimeout(() => {
+      this.takeSearch(tm.currentAbout3Pane);
       this.searchAllMailboxes = true;
       this.searchFieldBar(top)?.overrideSearchTerm?.("");
       this.closeSearchSuggest(top);

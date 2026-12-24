@@ -2181,11 +2181,12 @@ class EnhancerMailliste {
       if (self.isSearchFolder(win.gFolder)) {
         self.searchGroupView(win);
       }
-      if ((self.mailSearchTerm || self.mailSearchFilters?.length) && win.gFolder && !self.isSearchFolder(win.gFolder)) {
+      // (nur in der Mail-Ansicht der Suche, nicht in einem anderen Tab oder Fenster)
+      if ((self.mailSearchTerm || self.mailSearchFilters?.length) && win.gFolder && !self.isSearchFolder(win.gFolder) && self.ownsSearch(win)) {
         self.searchAllMailboxes = false; // Suche aus dem Kontakt: jetzt im gewählten Ordner
         self.searchScopeKey = "folder"; // (Bereich „Search“: das neu gewählte Postfach)
         self.searchPrevURI = win.gFolder.URI;
-        self.mailSearch(top, self.mailSearchTerm);
+        self.mailSearch(top, self.mailSearchTerm, win);
       }
       top.__mcSearchPlaceholder?.();
     };

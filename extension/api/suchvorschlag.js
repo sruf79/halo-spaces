@@ -294,7 +294,13 @@ class EnhancerSuchvorschlag {
   // Eingrenzungen der Mail-Suche setzen: Kapseln neu zeichnen und mit dem
   // Text im Feld neu suchen
   setSearchFilters(w, filters, text) {
-    this.mailSearchFilters = filters;
+    const a3 = w.document.getElementById("tabmail")?.currentAbout3Pane;
+    if (filters.length && a3) {
+      this.takeSearch(a3);
+    }
+    if (this.ownsSearch(a3)) {
+      this.mailSearchFilters = filters;
+    }
     // (Kapseln ändern die Breite des Felds: dieselbe Bewegung wie beim Öffnen)
     if (w.__mcSearchGlide) {
       w.__mcSearchGlide(() => this.renderSearchCaps(w));
@@ -326,7 +332,7 @@ class EnhancerSuchvorschlag {
     }
     const X = "http://www.w3.org/1999/xhtml";
     const d = w.document;
-    const filters = w.__mcSearchMode == "mail3PaneTab" ? this.mailSearchFilters || [] : [];
+    const filters = w.__mcSearchMode == "mail3PaneTab" ? this.searchFiltersIn(w) : [];
     // unverändert: nichts anfassen (läuft auch im Sekundentakt von markTab)
     const sig = JSON.stringify(filters);
     let box = root.getElementById("mc-caps");
@@ -441,7 +447,7 @@ class EnhancerSuchvorschlag {
 
   openSearchCapMenu(w, cap, index) {
     const d = w.document;
-    const filter = (this.mailSearchFilters || [])[index];
+    const filter = this.searchFiltersIn(w)[index];
     if (!filter) {
       return;
     }
@@ -465,7 +471,7 @@ class EnhancerSuchvorschlag {
         item.setAttribute("checked", "true");
       }
       item.addEventListener("command", () => {
-        const filters = [...(this.mailSearchFilters || [])];
+        const filters = [...this.searchFiltersIn(w)];
         if (filters[index] === filter) {
           filters[index] = { ...filter, ...c.set };
           this.setSearchFilters(w, filters);
@@ -615,12 +621,12 @@ class EnhancerSuchvorschlag {
       if (row.kind == "recent") {
         field.value = row.value;
         this.rememberSearch(row.value);
-        this.setSearchFilters(w, this.mailSearchFilters || [], row.value);
+        this.setSearchFilters(w, this.searchFiltersIn(w), row.value);
         return;
       }
       const filter = row.kind == "person" ? { kind: "person", field: "from", value: row.value, name: row.name, addresses: row.addresses } : { kind: row.kind, value: row.value };
       field.value = "";
-      this.setSearchFilters(w, [...(this.mailSearchFilters || []), filter], "");
+      this.setSearchFilters(w, [...this.searchFiltersIn(w), filter], "");
     };
     st.apply = apply;
 
@@ -651,14 +657,14 @@ class EnhancerSuchvorschlag {
         if (open) {
           this.closeSearchSuggest(w);
           stop();
-        } else if (!input()?.value && this.mailSearchFilters?.length) {
+        } else if (!input()?.value && this.searchFiltersIn(w).length) {
           this.setSearchFilters(w, [], "");
           stop();
         }
-      } else if (e.key == "Backspace" && this.mailSearchFilters?.length) {
+      } else if (e.key == "Backspace" && this.searchFiltersIn(w).length) {
         const field = input();
         if (field && field.selectionStart == 0 && field.selectionEnd == 0) {
-          this.setSearchFilters(w, this.mailSearchFilters.slice(0, -1));
+          this.setSearchFilters(w, this.searchFiltersIn(w).slice(0, -1));
           stop();
         }
       }

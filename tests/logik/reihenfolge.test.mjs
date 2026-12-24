@@ -26,3 +26,18 @@ test("SpacesOrder: Einstellungen nach oben gespeichert und gelesen; zurück an d
   SpacesOrder.save(STD);
   assert.equal(prefs.has(P), false);
 });
+
+test("SpacesOrder.visibleButtons: ⌘n zählt nur sichtbare Bereiche (Chat bei „Nothing“ nur per Stilblatt ausgeblendet; Board …UxPXI)", () => {
+  const { SpacesOrder } = lade();
+  const el = (h, hidden = false) => ({ hidden, getBoundingClientRect: () => ({ height: h }) });
+  const alle = { chatButton: el(0), settingsButton: el(30), mailButton: el(30), addressBookButton: el(30), calendarButton: el(30), tasksButton: el(30) };
+  const d = { getElementById: id => alle[id] };
+  const ids = SpacesOrder.visibleButtons(d);
+  assert.equal(ids.length, 5);
+  assert.equal(ids[4], d.getElementById("settingsButton"));
+  SpacesOrder.save(["settingsButton", "mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton"]);
+  assert.equal(SpacesOrder.visibleButtons(d)[0], d.getElementById("settingsButton"));
+  const e2 = { getElementById: id => (id == "mailButton" ? el(30, true) : el(30)) };
+  assert.equal(SpacesOrder.visibleButtons(e2).includes(undefined), false);
+  assert.equal(SpacesOrder.visibleButtons(e2).length, 5);
+});

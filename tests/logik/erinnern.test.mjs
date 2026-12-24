@@ -73,10 +73,14 @@ test("Erinnern: lehnt der Server das Zurückschieben länger als einen Tag ab, g
   const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
   context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
   context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
-  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 25 * 3600e3, back: inbox.URI, folder: remind.URI, subject: "A" }]));
+  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 26 * 3600e3, tried: Date.now() - 25 * 3600e3, back: inbox.URI, folder: remind.URI, subject: "A" }]));
   const mitteilungen = [];
   Remind.notify = e => mitteilungen.push(e.id);
   Remind.move = async () => false;
+  await Remind.check();
+  // seit dem Start erst kurz versucht: noch nicht aufgeben
+  assert.equal(JSON.parse(prefs.get(PREF)).length, 1);
+  Remind.failing.forEach((t, k) => Remind.failing.set(k, t - 11 * 60e3));
   await Remind.check();
   assert.deepEqual(JSON.parse(prefs.get(PREF)), []);
   assert.deepEqual(mitteilungen, []);
@@ -107,6 +111,45 @@ test("Erinnern: nur für Mails, die man verschieben kann – Kontextmenü und Me
   assert.equal(Remind.canRemind([mail(F.Templates)]), false);
   assert.equal(Remind.canRemind([mail(0, "nntp")]), false);
   assert.equal(Remind.canRemind([{ folder: null }]), false);
+});
+
+test("Erinnern: war Thunderbird tagelang zu, kommt die Mail trotzdem zurück, auch wenn sie erst abgerufen werden muss und das Netz noch fehlt", async () => {
+  const { Remind, prefs, context } = lade();
+  const msgs = [];
+  const remind = ordner("Remind Me", msgs), inbox = ordner("INBOX");
+  let abgerufen = 0;
+  remind.updateFolder = () => abgerufen++;
+  const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
+  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
+  context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
+  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 3 * 24 * 3600e3, back: inbox.URI, folder: remind.URI, subject: "A" }]));
+  Remind.notify = () => {};
+  const list = () => JSON.parse(prefs.get(PREF));
+  await Remind.check();
+  assert.deepEqual([list().length, abgerufen], [1, 1]);
+  // jetzt bekannt, der Server lehnt noch ab, dann klappt es
+  msgs.push({ messageId: "a@x" });
+  let netz = false;
+  Remind.move = async () => netz;
+  await Remind.check();
+  assert.equal(list().length, 1);
+  netz = true;
+  await Remind.check();
+  assert.deepEqual(list(), []);
+});
+
+test("Erinnern: zwei Erinnerungen kurz hintereinander, während der Ordner erst angelegt wird – beide bleiben", async () => {
+  const { Remind, prefs } = lade();
+  const inbox = ordner("INBOX"), remind = ordner("Remind Me");
+  let angelegt;
+  const warten = new Promise(r => { angelegt = r; });
+  Remind.folderFor = async () => (await warten, remind);
+  Remind.move = async () => true;
+  const mail = id => ({ messageId: id, folder: inbox, mime2DecodedSubject: id });
+  const beide = [Remind.remind([mail("a@x")], new Date(5000)), Remind.remind([mail("b@x")], new Date(6000))];
+  angelegt();
+  await Promise.all(beide);
+  assert.deepEqual(JSON.parse(prefs.get(PREF)).map(e => e.id), ["a@x", "b@x"]);
 });
 
 // Prüfzeitgeber von Erinnern und Später senden: als Modul-Zeitgeber, nicht am

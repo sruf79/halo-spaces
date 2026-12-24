@@ -854,7 +854,8 @@ class EnhancerMailliste {
     // umrandeten Karte hier lösen; danach wirken die Befehle wieder auf die Auswahl der Liste
     const tree = win.threadTree;
     const unlock = e => {
-      if (conv.gesperrt && e.button == 0 && e.target?.closest?.("tr")) {
+      // (nur Mailzeilen wie Thunderbird selbst, nicht der Spaltenkopf der Tabellenansicht)
+      if (conv.gesperrt && e.button == 0 && e.target?.closest?.('tr[is^="thread-"]')) {
         conv.gesperrt = false;
         conv.refreshToolbar();
         win.top?.goUpdateCommand?.("cmd_delete");

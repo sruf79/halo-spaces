@@ -365,8 +365,6 @@ class EnhancerHaloFenster {
     for (const e of doc.querySelectorAll("[data-l10n-en]")) {
       e.textContent = tr(e.dataset.l10nEn);
     }
-    $("back").setAttribute("aria-label", tr("Back"));
-    $("back").title = tr("Back");
     $("city-input").placeholder = tr("e.g. Vienna");
     $("city-input").setAttribute("aria-label", tr("City …"));
     $("web-input").placeholder = tr("e.g. calendar.example.com");
@@ -415,7 +413,7 @@ class EnhancerHaloFenster {
 
     const pages = [...doc.querySelectorAll(".page")];
     const dots = [...doc.querySelectorAll(".dots i")];
-    const back = $("back"), primary = $("primary"), secondary = $("secondary");
+    const primary = $("primary"), secondary = $("secondary");
     let page = 0;
 
     // Auswahl als radiogroup: eine Tab-Station je Gruppe, Pfeiltasten wählen,
@@ -767,7 +765,7 @@ class EnhancerHaloFenster {
       root.style.setProperty("--mt-picture-h", "112px");
       let over = 0;
       for (const p of pages.slice(1)) {
-        const last = p.id == "page-weather" ? status : p.querySelector(".group");
+        const last = p.id == "page-weather" ? status : p.id == "page-glow" ? $("open-settings") : p.querySelector(".group");
         const bottom = last.offsetTop + last.offsetHeight;
         over = Math.max(over, bottom - p.clientHeight);
       }
@@ -776,22 +774,31 @@ class EnhancerHaloFenster {
     fitPictures();
     doc.fonts?.ready.then(() => !hw.closed && fitPictures());
 
-    // Blättern: Inhalt gleitet 28 px und blendet über (welcome.css), Punkte
-    // und Hauptknopf bleiben stehen; unsichtbare Seiten sind inert
+    // Klicksperre 0,5 s nur für die Maus (Doppelklick): „Skip“ nach dem
+    // Wechsel von Seite 2 auf 1, „Done“ nach dem Wechsel auf Seite 4 – sonst
+    // schlösse der zweite Klick das Fenster. Tastatur (detail 0) nie gesperrt
+    const lock = { el: null, until: 0 };
+    const locked = (e, el) => e.detail > 0 && lock.el == el && Date.now() < lock.until;
+
+    // Blättern: Inhalt gleitet 28 px und blendet über (welcome.css), Punkte,
+    // Hauptknopf und der graue Text darunter bleiben stehen; unsichtbare
+    // Seiten sind inert
     const show = (n, focus = true) => {
+      const from = page;
       page = n;
+      if ((from == 1 && n == 0) || (from == 2 && n == 3)) {
+        lock.el = n == 0 ? secondary : primary;
+        lock.until = Date.now() + 500;
+      }
       pages.forEach((p, i) => {
         p.classList.toggle("current", i == n);
         p.classList.toggle("before", i < n);
         p.inert = i != n;
       });
       dots.forEach((d, i) => d.classList.toggle("on", i == n));
-      back.classList.toggle("off", n == 0);
-      back.tabIndex = n == 0 ? -1 : 0;
       primary.textContent = tr(n == 3 ? "Done" : "Continue");
-      secondary.textContent = n == 0 ? tr("Skip") : n == 3 ? tr("Open Settings") : "";
-      secondary.classList.toggle("blank", n == 1 || n == 2);
-      secondary.tabIndex = n == 1 || n == 2 ? -1 : 0;
+      // grau unter dem Hauptknopf: Seite 1 „Skip“, Seite 2 bis 4 „Back“
+      secondary.textContent = tr(n == 0 ? "Skip" : "Back");
       root.dataset.page = String(n);
       if (n == 2) {
         fillAddons();
@@ -826,16 +833,22 @@ class EnhancerHaloFenster {
         busy = false;
       }
     };
-    primary.addEventListener("click", next);
-    back.addEventListener("click", () => page > 0 && show(page - 1));
-    secondary.addEventListener("click", () => {
+    primary.addEventListener("click", e => !locked(e, primary) && next());
+    secondary.addEventListener("click", e => {
+      if (locked(e, secondary)) {
+        return;
+      }
       if (page == 0) {
         // Skip: schließt, alle Vorgaben (und getroffene Wahlen) bleiben
         hw.close();
-      } else if (page == 3) {
-        api.openSettings();
-        hw.close();
+      } else {
+        show(page - 1);
       }
+    });
+    // Seite 4: „Open Settings“ mittig unter der Auswahl
+    $("open-settings").addEventListener("click", () => {
+      api.openSettings();
+      hw.close();
     });
     // Tastatur: Escape schließt (zuerst die Ortsvorschläge), Return = Continue
     // (im Eingabefeld übernimmt Return zuerst die Eingabe, Knöpfe tun ihr Eigenes)

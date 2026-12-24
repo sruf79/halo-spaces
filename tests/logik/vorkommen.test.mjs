@@ -111,3 +111,42 @@ test("Diesen und folgende: ist Thunderbirds Stapel von außen nicht sichtbar, ö
   assert.equal(log.modify[0].prompt, false);
   assert.equal(log.tx.length, 0);
 });
+
+test("Diesen und folgende: mit Stapel legt Speichern genau einen neuen Teil an und kürzt die alte Serie genau einmal", async () => {
+  const { win, occ, parent, split, log } = folgendeFenster();
+  win.modifyEventWithDialog(occ);
+  assert.equal(log.modify.length, 0);
+  assert.equal(log.dialog.length, 1);
+  assert.equal(log.dialog[0].item, split.tail);
+  const neu = { teil: "neu" };
+  await log.dialog[0].onSave(neu, parent.calendar, null, null);
+  assert.deepEqual(log.tx.map(t => t.action), ["add"]);
+  assert.equal(log.tx[0].item, neu);
+  assert.equal(log.commit.length, 1);
+  assert.equal(log.commit[0].args[0], split.head);
+  assert.equal(log.commit[0].args[2], parent);
+  // nochmals Speichern ohne Schließen ändert nur noch den neuen Teil
+  await log.dialog[0].onSave(neu, parent.calendar, neu, null);
+  assert.deepEqual(log.tx.map(t => t.action), ["add", "modify"]);
+  assert.equal(log.commit.length, 1);
+});
+
+test("Diesen und folgende: fehlt Beginnen oder Beenden des Stapels, öffnet sich die ganze Serie und nichts wird angelegt", () => {
+  for (const fehlt of [{ start: false }, { end: false }]) {
+    const { win, occ, parent, log } = folgendeFenster(fehlt);
+    win.modifyEventWithDialog(occ);
+    assert.equal(log.dialog.length, 0, JSON.stringify(fehlt));
+    assert.equal(log.modify.length, 1);
+    assert.equal(log.modify[0].item, parent);
+    assert.equal(log.tx.length, 0);
+  }
+});
+
+test("Diesen und folgende: entsteht beim Speichern kein Stapel, wird nichts angelegt und die alte Serie bleibt ungekürzt", () => {
+  const { win, occ, log } = folgendeFenster({ stapelBeimStart: false });
+  win.modifyEventWithDialog(occ);
+  assert.equal(log.dialog.length, 1);
+  assert.throws(() => log.dialog[0].onSave({ teil: "neu" }, { id: "k1" }, null, null));
+  assert.equal(log.tx.length, 0, "kein doTransaction(\"add\") ohne Stapel");
+  assert.equal(log.commit.length, 0);
+});

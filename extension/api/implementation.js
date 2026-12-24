@@ -12623,12 +12623,13 @@ class CardEnhancer {
     w.addEventListener("resize", update);
     // Fenster nie breiter als der Bildschirm (z. B. nach Doppelklick auf die
     // Titelleiste): auf die verfügbare Breite zurück und ganz ins Bild.
-    // Nicht unter Linux: unter Wayland zählt outerWidth den Schatten der
+    // Nur am Mac: unter Linux zählt outerWidth unter Wayland den Schatten der
     // Fensterdekoration mit (+48 px), w.screen ist nicht sicher der Bildschirm
-    // des Fensters, und Tiling-Fenstermanager setzen die Größe selbst
+    // des Fensters, und Tiling-Fenstermanager setzen die Größe selbst; unter
+    // Windows sprang ein über zwei Bildschirme gezogenes Fenster zurück
     let fitLater = null;
     const fitScreen = () => {
-      if (Services.appinfo.OS == "Linux") {
+      if (Services.appinfo.OS != "Darwin") {
         return;
       }
       w.clearTimeout(fitLater);

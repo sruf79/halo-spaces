@@ -1433,9 +1433,9 @@ PstImport.hookWizard = function (cw) {
     const picked = state.source.mail.filter(f => w.folders.includes(f.path.join("\u0000")));
     const c = counts();
     sumList.replaceChildren(...[
-      w.mail ? tr("{n} messages in {f} folders", { n: picked.reduce((a, f) => a + (f.count || 0), 0), f: picked.length }) : null,
-      w.contacts ? tr("{n} contacts", { n: c.contacts }) : null,
-      w.calendar ? tr("{n} events and tasks", { n: c.calendar }) : null].filter(Boolean).map(t => el("li", null, t)));
+      w.mail ? trn("{n} message in {folders}", "{n} messages in {folders}", picked.reduce((a, f) => a + (f.count || 0), 0), { folders: foldersText(picked.length) }) : null,
+      w.contacts ? trn("{n} contact", "{n} contacts", c.contacts) : null,
+      w.calendar ? trn("{n} event or task", "{n} events and tasks", c.calendar) : null].filter(Boolean).map(t => el("li", null, t)));
     note.textContent = [w.mail ? tr("The messages are copied to Local Folders under {target}. The Outlook data file stays unchanged.", { target }) : null,
       w.contacts || w.calendar ? tr("Contacts go to a new address book, events and tasks to a new calendar, both named {name}.", { name: state.source.name }) : null]
       .filter(Boolean).join(" ");
@@ -1497,17 +1497,17 @@ PstImport.hookWizard = function (cw) {
     stopBtn.hidden = true;
     const lines = [tr(job?.stop ? "Import stopped." : "Import finished.")];
     if (job && w.mail) {
-      lines.push(tr("{n} messages imported in {f} folders.", { n: job.copied, f: job.folders }));
-      job.skipped && lines.push(tr("{n} messages were already there.", { n: job.skipped }));
+      lines.push(trn("{n} message imported in {folders}.", "{n} messages imported in {folders}.", job.copied, { folders: foldersText(job.folders, "into") }));
+      job.skipped && lines.push(trn("{n} message was already there.", "{n} messages were already there.", job.skipped));
     }
     if (job && w.contacts && job.book) {
-      lines.push(tr("{n} contacts added to the address book {name}.", { n: job.contacts.added, name: state.source.name }));
-      job.contacts.skipped && lines.push(tr("{n} contacts were already there.", { n: job.contacts.skipped }));
+      lines.push(trn("{n} contact added to the address book {name}.", "{n} contacts added to the address book {name}.", job.contacts.added, { name: state.source.name }));
+      job.contacts.skipped && lines.push(trn("{n} contact was already there.", "{n} contacts were already there.", job.contacts.skipped));
       job.contacts.failed && job.failed.push(tr("Contacts"));
     }
     if (job && w.calendar && job.calendar) {
-      lines.push(tr("{n} events and tasks added to the calendar {name}.", { n: job.events.added, name: state.source.name }));
-      job.events.skipped && lines.push(tr("{n} events and tasks were already there.", { n: job.events.skipped }));
+      lines.push(trn("{n} event or task added to the calendar {name}.", "{n} events and tasks added to the calendar {name}.", job.events.added, { name: state.source.name }));
+      job.events.skipped && lines.push(trn("{n} event or task was already there.", "{n} events and tasks were already there.", job.events.skipped));
       job.events.failed && job.failed.push(tr("Calendar"));
     }
     // was in der Kopie fehlt, weil es in der Datei nicht lesbar war
@@ -1929,12 +1929,12 @@ const ArchiveAccount = {
     const ok = !job.stop && !job.error && !bad.length;
     const lines = [ok ? tr("Archived completely.") : job.stop ? tr("Archiving stopped. The archive is incomplete.") :
       tr("Archived incompletely. Don't remove the account yet.")];
-    lines.push(tr("{n} messages copied in {f} folders.", { n: job.copied || 0, f: job.folders || 0 }));
+    lines.push(trn("{n} message copied in {folders}.", "{n} messages copied in {folders}.", job.copied || 0, { folders: foldersText(job.folders || 0) }));
     if (job.contacts || job.events) {
-      lines.push(tr("{n} contacts and {e} events copied.", { n: job.contacts || 0, e: job.events || 0 }));
+      lines.push(tr("{a} and {b} copied.", { a: trn("{n} contact", "{n} contacts", job.contacts || 0), b: trn("{n} event", "{n} events", job.events || 0) }));
     }
     if (job.skipped) {
-      lines.push(tr("{n} messages were already archived.", { n: job.skipped }));
+      lines.push(trn("{n} message was already archived.", "{n} messages were already archived.", job.skipped));
     }
     if (job.uncopyable) {
       lines.push(tr("{n} messages could not be copied.", { n: job.uncopyable }));
@@ -2402,7 +2402,7 @@ const ArchiveAccount = {
               probe: job.copyBroken,
               done: n => {
                 mine = base + n;
-                status(tr("Archiving {folder}… {n} messages", { folder: sub.prettyName, n: job.copied + n }));
+                status(trn("Archiving {folder}… {n} message", "Archiving {folder}… {n} messages", job.copied + n, { folder: sub.prettyName }));
                 progress(sub, { state: "busy", copied: skipped + mine, total: hdrs.length });
               },
             });
@@ -2569,7 +2569,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         ArchiveAccount.archiveCount(current), need > known);
       const free = ArchiveAccount.freeSpace();
       const roomy = ArchiveAccount.enoughSpace(size, free);
-      summary.textContent = [tr("{n} messages in {f} folders", { n: total, f: plan.length }),
+      summary.textContent = [trn("{n} message in {folders}", "{n} messages in {folders}", total, { folders: foldersText(plan.length) }),
         size ? tr("about {size}", { size: mb(size) }) : null,
         free != null ? tr("{size} free", { size: mb(free) }) : null,
         roomy ? null : tr("Not enough free space for the copy.")].filter(Boolean).join(" · ");

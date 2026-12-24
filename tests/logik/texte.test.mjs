@@ -182,3 +182,59 @@ test("Texte: jeder deutsche Schlüssel kommt wörtlich in einer Datei unter exte
   });
   assert.deepEqual(unbenutzt, [], "Schlüssel ohne Fundstelle im Code");
 });
+test("Texte: bei der Zahl 1 Einzahl, bei 2 Mehrzahl (Import, Archiv, „+1 weitere“) in DE/FR/ES/IT", () => {
+  // je Sprache: Mehrzahlwörter, die bei 1 nicht vorkommen dürfen
+  const mehrzahl = { de: /Nachrichten|Mails|Ordnern|Kontakte|Termine/, fr: /messages|dossiers|contacts|événements|autres|importés|copiés|archivés|présents/,
+    es: /mensajes|carpetas|contactos|eventos|importados|copiados|archivados|destacados/, it: /messaggi|cartelle|contatti|eventi|importati|copiati|archiviati|speciali|altri/ };
+  // ganze Wörter (sonst trifft „messaggi“ auch „messaggio“)
+  for (const k of Object.keys(mehrzahl)) {
+    mehrzahl[k] = new RegExp(`(?<!\\p{L})(?:${mehrzahl[k].source})(?!\\p{L})`, "u");
+  }
+  const locale = { de: "de-DE", fr: "fr-FR", es: "es-ES", it: "it-IT" };
+  const faelle = x => [
+    n => x.trn("{n} message imported in {folders}.", "{n} messages imported in {folders}.", n, { folders: x.foldersText(n, "into") }),
+    n => x.trn("{n} message copied in {folders}.", "{n} messages copied in {folders}.", n, { folders: x.foldersText(n) }),
+    n => x.trn("{n} message in {folders}", "{n} messages in {folders}", n, { folders: x.foldersText(n) }),
+    n => x.trn("{n} contact", "{n} contacts", n),
+    n => x.trn("{n} event or task", "{n} events and tasks", n),
+    n => x.trn("{n} message was already there.", "{n} messages were already there.", n),
+    n => x.trn("{n} contact was already there.", "{n} contacts were already there.", n),
+    n => x.trn("{n} event or task was already there.", "{n} events and tasks were already there.", n),
+    n => x.trn("{n} contact added to the address book {name}.", "{n} contacts added to the address book {name}.", n, { name: "X" }),
+    n => x.trn("{n} event or task added to the calendar {name}.", "{n} events and tasks added to the calendar {name}.", n, { name: "X" }),
+    n => x.trn("{n} message was already archived.", "{n} messages were already archived.", n),
+    n => x.trn("Archiving {folder}… {n} message", "Archiving {folder}… {n} messages", n, { folder: "X" }),
+    n => x.trn("Downloading {n} starred message from {folder}.", "Downloading {n} starred messages from {folder}.", n, { folder: "X" }),
+    n => x.trn("+{n} more|one", "+{n} more", n),
+    n => x.tr("{a} and {b} copied.", { a: x.trn("{n} contact", "{n} contacts", n), b: x.trn("{n} event", "{n} events", n) }),
+  ];
+  for (const lang of Object.keys(locale)) {
+    const x = lade({ locale: locale[lang] });
+    faelle(x).forEach((f, i) => {
+      const eins = f(1), zwei = f(2);
+      // Fall 14 (zwei Dinge zusammen) darf im Partizip Mehrzahl tragen
+      i === 14 || assert.ok(!mehrzahl[lang].test(eins), `${lang} Fall ${i}: Mehrzahl bei 1: „${eins}“`);
+      assert.ok(!/\{\w+\}/.test(eins + zwei), `${lang} Fall ${i}: offener Platzhalter`);
+      assert.notEqual(eins, zwei, `${lang} Fall ${i}: gleich bei 1 und 2`);
+      assert.match(eins, /1/, `${lang} Fall ${i}: Zahl fehlt bei 1`);
+    });
+    assert.match(x.foldersText(1), /^1 /);
+    assert.match(x.foldersText(3, "into"), /^3 /);
+  }
+  const de = lade({ locale: "de-DE" });
+  assert.equal(de.trn("{n} message imported in {folders}.", "{n} messages imported in {folders}.", 1, { folders: de.foldersText(1, "into") }), "1 Nachricht in 1 Ordner importiert.");
+  assert.equal(de.trn("{n} message copied in {folders}.", "{n} messages copied in {folders}.", 12, { folders: de.foldersText(1) }), "12 Nachrichten in 1 Ordner kopiert.");
+  assert.equal(de.trn("{n} message copied in {folders}.", "{n} messages copied in {folders}.", 12, { folders: de.foldersText(3) }), "12 Nachrichten in 3 Ordnern kopiert.");
+  assert.equal(de.tr("{a} and {b} copied.", { a: "1 Kontakt", b: "1 Termin" }), "1 Kontakt und 1 Termin kopiert.");
+  assert.equal(lade({ locale: "fr-FR" }).trn("+{n} more|one", "+{n} more", 1), "+1 autre");
+  assert.equal(lade({ locale: "it-IT" }).trn("+{n} more|one", "+{n} more", 1), "+1 altro");
+});
+
+test("Texte: Code benutzt für Zahlsätze trn(), keine alten Zwei-Zahlen-Texte mehr", () => {
+  const x = lade();
+  for (const alt of ["{n} messages imported in {f} folders.", "{n} messages in {f} folders", "{n} messages copied in {f} folders.", "{n} contacts and {e} events copied."]) {
+    for (const lang of ["DE", "FR", "ES", "IT"]) {
+      assert.ok(!(alt in x[lang]), `${lang}: alter Schlüssel „${alt}“ noch da`);
+    }
+  }
+});

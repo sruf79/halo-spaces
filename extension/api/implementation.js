@@ -164,6 +164,17 @@ function reminderOffsetText(seconds) {
   return n == 1 ? tr(`1 ${unit} ${dir}`) : tr(`{n} ${unit}s ${dir}`, { n });
 }
 
+// Einzahl bei der Zahl 1, sonst Mehrzahl: trn("{n} contact", "{n} contacts", 1)
+function trn(one, many, n, vars = null) {
+  return tr(Number(n) == 1 ? one : many, { n, ...vars });
+}
+
+// „1 Ordner“ / „3 Ordnern“: eigener Text, damit Sätze mit zwei Zahlen nicht vier Fassungen brauchen;
+// kind: „in“ (Übersicht, kopiert) oder „into“ (importiert)
+function foldersText(f, kind = "in") {
+  return trn(`{f} folder|${kind}`, `{f} folders|${kind}`, f, { f });
+}
+
 const STYLE_ID = "mail-cards-style";
 const TOOLBAR_PREF = "extensions.mailcards.toolbarApplied";
 const PREVIEW_PREF = "extensions.mailcards.previewLines";
@@ -11973,7 +11984,7 @@ function addPrefTools(doc, restorers) {
           }
           const r = downloadStarredForOffline(pane());
           note.textContent = r.queued
-            ? tr("Downloading {n} starred messages from {folder}.", { n: r.queued, folder: r.folder })
+            ? trn("Downloading {n} starred message from {folder}.", "Downloading {n} starred messages from {folder}.", r.queued, { folder: r.folder })
             : r.already
               ? tr("All starred messages in {folder} are already available offline.", { folder: r.folder })
               : tr("No starred messages in {folder}.", { folder: r.folder });
@@ -20241,7 +20252,7 @@ class CardEnhancer {
           box.setAttribute("mc-has-more", "true");
           // nur bei neuem Text setzen – sonst ersetzt Gecko den Textknoten, der
           // Beobachter unten meldet das, und update() liefe in jedem Bild erneut
-          const label = tr("+{n} more", { n: hidden });
+          const label = trn("+{n} more|one", "+{n} more", hidden);
           if (more.textContent != label) {
             more.textContent = label;
           }

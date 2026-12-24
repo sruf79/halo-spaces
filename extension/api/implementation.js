@@ -17192,7 +17192,12 @@ class CardEnhancer {
       titleText.textContent = tr("Today");
       const weatherIcon = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
       weatherIcon.id = "mcTodayWeather";
-      title.append(titleText, weatherIcon);
+      weatherIcon.setAttribute("role", "img");
+      // Temperatur neben dem Symbol (füllt Weather.show)
+      const weatherTemp = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
+      weatherTemp.className = "mc-today-temp";
+      weatherTemp.setAttribute("aria-hidden", "true");
+      title.append(titleText, weatherIcon, weatherTemp);
       const agendaList = d.getElementById("agenda");
       if (agendaList?.parentNode) {
         agendaList.before(title);

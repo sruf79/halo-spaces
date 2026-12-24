@@ -22607,6 +22607,9 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   gap: 7px;
   min-width: 0;
   max-width: calc(100% - 24px);
+  /* so hoch wie das Symbol, auch ohne: beim Ein- und Ausschalten des Wetters
+     verschiebt sich nichts */
+  min-height: 20px;
   /* Abstand zur Linie darüber 10 px, zur Karte darunter deren 8 px */
   padding-top: 10px;
   font-size: var(--mt-cal-heading-size, calc(15px * var(--mt-font-scale, 1)));
@@ -22632,6 +22635,22 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   height: 20px;
   background-color: #FF9500;
   mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.8%22 stroke-linecap=%22round%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%224%22/%3E%3Cpath d=%22M12 2.8v2.2M12 19v2.2M2.8 12h2.2M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M5.5 18.5l1.6-1.6M16.9 7.1l1.6-1.6%22/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Temperatur rechts neben dem Symbol: Schriftgröße wie „Today“, normal und
+   grau; 6 px zum Symbol (7 px Lücke des Titels minus 1). Bleibt bei wenig
+   Platz ganz, dann kürzt „Today“ */
+#mcTodayTitle > .mc-today-temp {
+  -moz-window-dragging: no-drag;
+  flex: none;
+  margin-inline-start: -1px;
+  font-weight: 400;
+  color: var(--mt-text-secondary);
+  white-space: nowrap;
+}
+
+#mcTodayTitle > .mc-today-temp:empty {
+  display: none;
 }
 
 /* Symbol nur mit eingeschaltetem Wetter (ohne Daten bleibt die Sonne mit Hinweis) */

@@ -13958,7 +13958,7 @@ def calendar_checks(m, results):
             Cu.evalInSandbox(`regionLocale = () => "en-US"; Weather.show();`, g);
             out.city.tipUS = icon?.getAttribute("title");
             Cu.evalInSandbox(`regionLocale = () => "de-AT"; Weather.show();`, g);
-            // unter null: echtes Minus (U+2212) im Tooltip und unter „Place“, Tooltip weiter ohne Ort
+            // unter null: Bindestrich (U+002D) im Tooltip und unter „Place“, Tooltip weiter ohne Ort
             Cu.evalInSandbox("globalThis.__mcTemp = -1.2;", g);
             await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g)); await ruhig(200);
             out.minus = { iconTip: icon?.getAttribute("title"), status: (await api.getSettings()).weatherStatus };
@@ -13998,7 +13998,7 @@ def calendar_checks(m, results):
         ok = (res["start"] == {"attr": None, "setting": False, "icon": False} and c.get("icon") is True and l.get("icon") is True and o.get("icon") is False
               and c.get("attr") == "rain" and c.get("tip") == "Go to Today" and c.get("iconTip") == "12 °C, Rain" and c.get("status") == "Wien, Österreich · 12 °C, Rain"
               and c.get("tipUS") == "54 °F, Rain"
-              and res.get("minus") == {"iconTip": "\u22121 °C, Rain", "status": "Wien, Österreich · \u22121 °C, Rain"}
+              and res.get("minus") == {"iconTip": "-1 °C, Rain", "status": "Wien, Österreich · -1 °C, Rain"}
               and "weather/rain.svg" in c.get("mask", "") and any("latitude=48.21&longitude=16.37" in u for u in urls)
               and l.get("attr") is None and l.get("status") == "Location access is off." and l.get("tone") == "warn"
               and l.get("link") is (sys.platform in ("darwin", "win32")) and l.get("iconTip") == l.get("status")
@@ -14007,7 +14007,102 @@ def calendar_checks(m, results):
               and res.get("notfound") == {"first": "City not found", "again": "City not found", "attr": None, "forecast": False}
               and o.get("attr") is None and o.get("tip") == "Go to Today" and o.get("iconTip") is None)
         return ok, f"{res}"
-    check("Today-Pane: Wetter (Option) – Stadt → Symbol, Temperatur (Region USA in Fahrenheit, unter null mit echtem Minus) und Zustand im Tooltip des Symbols ohne Ort (Ort nur unter „Place“; Titel: „Go to Today“), unbekannter Ort bleibt „City not found“ auch beim nächsten Abruf, Standort verweigert → Hinweis mit Link (auch im Tooltip), gewählte Orte im Menü, Standortdienst antwortet, aus → kein Symbol neben dem Titel", today_weather, results)
+    check("Today-Pane: Wetter (Option) – Stadt → Symbol, Temperatur (Region USA in Fahrenheit, unter null mit Bindestrich) und Zustand im Tooltip des Symbols ohne Ort (Ort nur unter „Place“; Titel: „Go to Today“), unbekannter Ort bleibt „City not found“ auch beim nächsten Abruf, Standort verweigert → Hinweis mit Link (auch im Tooltip), gewählte Orte im Menü, Standortdienst antwortet, aus → kein Symbol neben dem Titel", today_weather, results)
+
+    def today_temperature():
+        # Temperatur neben dem Wettersymbol („Today ☁ 7°“): mit Daten, ohne Daten, ausgeschaltet, ohne Temperatur,
+        # große Schrift, langes Wort; die Zeile bleibt gleich hoch. Open-Meteo nachgestellt (kein Netz).
+        # Mit HALO_SHOTS Bilder der Zeile
+        res = m.js(CAL_CHECK_JS + r"""
+          const SHOT = %s;
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const api = Cu.evalInSandbox("mailCards.prototype.getAPI({})", g).mailCards;
+          await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
+          await ruhig(800);
+          const title = d.getElementById("mcTodayTitle");
+          const out = { cases: {}, shots: {} };
+          Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout;
+            fetchWithTimeout = async (win, url) => {
+              if (globalThis.__mcDown) throw new Error("kein Netz (Attrappe)");
+              const current = { weather_code: 3, is_day: 1 };
+              if (globalThis.__mcTemp !== null) current.temperature_2m = globalThis.__mcTemp;
+              const body = url.includes("geocoding") ? { results: [{ name: "Wien", country: "Österreich", latitude: 48.20849, longitude: 16.37208 }] } : { current };
+              return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };
+            globalThis.__mcRealRegion = regionLocale; regionLocale = () => "de-AT"; globalThis.__mcTemp = 7;`, g);
+          const refresh = async () => { await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g)); await ruhig(300); };
+          const R = e => e.getBoundingClientRect(), shown = e => !!e && w.getComputedStyle(e).display != "none" && R(e).width > 0;
+          const measure = async name => {
+            await ruhig(200);
+            const tt = title.querySelector(".mc-tt-text"), icon = d.getElementById("mcTodayWeather"), temp = title.querySelector(".mc-today-temp");
+            const r = R(title), a = R(tt), o = { h: r.height, top: r.top, agenda: R(d.getElementById("agenda")).top, icon: shown(icon), temp: shown(temp) ? temp.textContent : null };
+            o.iconLabel = icon.getAttribute("aria-label"); o.iconRole = icon.getAttribute("role"); o.iconTip = icon.getAttribute("title");
+            o.cut = tt.scrollWidth > tt.clientWidth;
+            if (shown(temp)) {
+              const i = R(icon), t = R(temp), cs = w.getComputedStyle(temp), ref = w.getComputedStyle(title);
+              const probe = d.createElementNS("http://www.w3.org/1999/xhtml", "span"); probe.style.color = "var(--mt-text-secondary)"; title.parentNode.append(probe);
+              o.look = { gapIcon: i.left - a.right, gapTemp: t.left - i.right, center: (a.left + t.right) / 2 - (r.left + r.width / 2),
+                         inside: t.right <= r.right + 0.5 && temp.scrollWidth <= temp.clientWidth && Math.abs(i.width - 20) < 0.5,
+                         size: cs.fontSize == ref.fontSize, weight: cs.fontWeight, color: cs.color == w.getComputedStyle(probe).color,
+                         hidden: temp.getAttribute("aria-hidden"), tip: temp.getAttribute("title"),
+                         hit: d.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2) == temp };
+              probe.remove();
+            }
+            out.cases[name] = o;
+            if (SHOT) {
+              const p = R(d.getElementById("today-pane-panel")), cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(p.left, r.top - 4, p.width, r.height + 14), 3, "white");
+              cv.width = bm.width; cv.height = bm.height; cv.getContext("2d").drawImage(bm, 0, 0);
+              out.shots[name] = cv.toDataURL("image/png").split(",")[1];
+            }
+          };
+          let word = null;
+          try {
+            Services.prefs.clearUserPref("mail.uifontsize");
+            await api.setSetting("weather", false); await ruhig(400); await measure("aus");
+            // eingeschaltet, noch keine Daten: Sonne ohne Zahl
+            erwartet(/kein Netz \(Attrappe\)/);
+            Cu.evalInSandbox("globalThis.__mcDown = true;", g);
+            await api.setSetting("weatherPlace", "Wien"); await api.setSetting("weather", true); await refresh(); await measure("ohne-daten");
+            Cu.evalInSandbox("globalThis.__mcDown = false;", g);
+            for (const [name, v] of [["7", 7.2], ["minus12", -12.4], ["0", -0.4], ["102", 102], ["ohne-temperatur", null]]) {
+              Cu.evalInSandbox(`globalThis.__mcTemp = ${v};`, g); await refresh(); await measure(name);
+            }
+            // große Schrift (Thunderbirds Schriftgröße), auch mit langem Wort: „Today“ kürzt, Symbol und Zahl bleiben
+            Cu.evalInSandbox("globalThis.__mcTemp = -12;", g); await refresh();
+            Services.prefs.setIntPref("mail.uifontsize", UIFontSize.MAX_VALUE); await ruhig(1500);
+            await measure("gross");
+            const tt = title.querySelector(".mc-tt-text"); word = tt.textContent; tt.textContent = "Aujourd’hui, heute, vandaag, oggi";
+            await measure("langes-wort"); tt.textContent = word; word = null;
+            await api.setSetting("weather", false); await ruhig(400); await measure("gross-aus");
+          } finally {
+            if (word !== null) title.querySelector(".mc-tt-text").textContent = word;
+            Services.prefs.clearUserPref("mail.uifontsize");
+            Cu.evalInSandbox("fetchWithTimeout = __mcRealFetch; regionLocale = __mcRealRegion; delete globalThis.__mcTemp; delete globalThis.__mcDown;", g);
+            for (const p of ["weather", "weatherPlace", "weatherState"]) Services.prefs.clearUserPref("extensions.mailcards." + p);
+            await ruhig(1200);
+          }
+          return out;""" % ("true" if os.environ.get("HALO_SHOTS") else "false", ADDON_ID))
+        save_shots(res.pop("shots", None), "temperatur", m.js('return Services.wm.getMostRecentWindow("mail:3pane").matchMedia("(prefers-color-scheme: dark)").matches;'))
+        c = res.get("cases") or {}
+        want = {"aus": None, "ohne-daten": None, "7": "7°", "minus12": "-12°", "0": "0°", "102": "102°", "ohne-temperatur": None,
+                "gross": "-12°", "langes-wort": "-12°", "gross-aus": None}
+        def look_ok(n, o):
+            l = o.get("look") or {}
+            return (abs(l.get("gapTemp", 0) - 6) <= 0.6 and abs(l.get("gapIcon", 0) - 7) <= 0.6 and abs(l.get("center", 9)) <= 1
+                    and l.get("inside") and l.get("size") and l.get("weight") == "400" and l.get("color") and l.get("hidden") == "true"
+                    and l.get("hit") and l.get("tip") == o.get("iconTip") == o.get("iconLabel") and o.get("iconRole") == "img")
+        normal = [c.get(n) or {} for n in ("aus", "ohne-daten", "7", "minus12", "0", "102", "ohne-temperatur")]
+        big = [c.get(n) or {} for n in ("gross", "langes-wort", "gross-aus")]
+        ok = (set(c) == set(want) and all(c[n].get("temp") == t for n, t in want.items())
+              and all(look_ok(n, c[n]) for n, t in want.items() if t)
+              and all(c[n].get("icon") is (n not in ("aus", "gross-aus")) for n in want)
+              and all(len({round(o.get(k, -1), 1) for o in group}) == 1 for group in (normal, big) for k in ("h", "top", "agenda"))
+              and c["langes-wort"].get("cut") is True and c["7"].get("cut") is False
+              and c["minus12"].get("iconTip") == "-12 °C, Cloudy" and c["aus"].get("iconLabel") is None)
+        return ok, f"{res}"
+    check("Today-Pane: Temperatur neben dem Wettersymbol – 7°, -12°, 0° und 102° mit Daten, ohne Daten, ohne Temperatur und ausgeschaltet keine Zahl; Zeilenhöhe in allen Fällen gleich, grau und normal stark, 6 px Abstand, derselbe Hinweis wie am Symbol, vorgelesen nur einmal; bei großer Schrift und langem Wort kürzt nur „Today“", today_temperature, results)
 
     def agenda_days():
         # Today-Pane: Tagesspalte (ca. 38 px) eines Tags mit nur einem Eintrag ragte bis auf 2–6 px an den nächsten Tag

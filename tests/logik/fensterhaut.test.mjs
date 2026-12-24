@@ -13,3 +13,8 @@ test("Toolbar-Zeile: no-drag für Listenkopf und Today-Knöpfe ohne Plattform-Ei
   assert.match(css.slice(i, i + 200), /-moz-window-dragging: no-drag !important/);
   assert.doesNotMatch(css.slice(Math.max(0, i - 400), i), /@media \(-moz-platform: windows\) \{\s*$/);
 });
+
+test("Fenster auf Bildschirmbreite zurück nur am Mac", () => {
+  const f = impl.slice(impl.indexOf("const fitScreen = () => {"));
+  assert.match(f.slice(0, 120), /Services\.appinfo\.OS != "Darwin"/);
+});

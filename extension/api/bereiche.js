@@ -557,6 +557,13 @@ const SpacesOrder = {
     return this.current().map(id => d.getElementById(id))
       .filter(b => b && !b.hidden && b.getBoundingClientRect().height > 0);
   },
+  // Knöpfe für ⌘1 bis ⌘5: nicht hidden und nicht per Stilblatt ausgeblendet (Chat bei „Nothing“). Bewusst ohne
+  // Höhenprüfung: bei ausgeblendeter Bereiche-Leiste haben die Knöpfe Höhe 0, ⌘1 bis ⌘5 sollen dort weiter gehen (Board …UxPXI)
+  keyButtons(d) {
+    const w = d.defaultView;
+    return this.current().map(id => d.getElementById(id))
+      .filter(b => b && !b.hidden && w.getComputedStyle(b).display != "none");
+  },
   current() {
     const saved = Services.prefs.getStringPref(SPACES_ORDER_PREF, "").split(",").filter(id => this.IDS.includes(id));
     return [...new Set([...saved, ...this.IDS])];

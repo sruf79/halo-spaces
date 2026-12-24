@@ -18667,7 +18667,7 @@ class CardEnhancer {
       for (const [k, n] of keys) {
         const fallback = k.getAttribute("oncommand");
         const fn = event => {
-          const b = SpacesOrder.visibleButtons(d)[n];
+          const b = SpacesOrder.keyButtons(d)[n];
           if (b) {
             w.focus();
             b.click();

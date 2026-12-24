@@ -7057,8 +7057,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       r.setAttribute("data-edit", "");
       r.addEventListener("click", () => {
         try {
-          Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
-            .loadURI(Services.io.newURI(r.dataset.uri));
+          openTaskLink(r.dataset.uri);
         } catch (e) {
           log("task attachment open error", e);
         }
@@ -7742,6 +7741,18 @@ async function addTaskWindowFont(main, nw) {
   }
 }
 
+// Adresse aus einer Aufgabe öffnen: Webseiten im Standardbrowser (loadURI tut ohne Herkunft seit Thunderbird 140
+// nichts, GitHub #56). Alles andere bleibt ohne Herkunft: die Aufgabe kann aus einem fremden Kalender stammen
+function openTaskLink(url) {
+  const main = Services.wm.getMostRecentWindow("mail:3pane");
+  if (/^https?:/i.test(url) && typeof main?.openLinkExternally == "function") {
+    main.openLinkExternally(url);
+    return;
+  }
+  Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
+    .loadURI(Services.io.newURI(url));
+}
+
 async function openTaskWindow(main, item) {
   const key = `${item.calendar?.id}:${item.hashId}`;
   const open = TASK_WINDOWS.get(key);
@@ -7852,8 +7863,7 @@ async function openTaskWindow(main, item) {
             event.preventDefault();
             if (event.isTrusted && frame.contentDocument.designMode != "on") {
               try {
-                Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
-                  .loadURI(Services.io.newURI(a.getAttribute("href")));
+                openTaskLink(a.getAttribute("href"));
               } catch {}
             }
           });

@@ -40,7 +40,7 @@ Ein schönes, farbiges Design für Thunderbird. Klare Ordnung für Mail, Kalende
 
 <b>Überall</b>
 <ul>
-<li>Farbige Bereiche für Mail, Kontakte, Kalender, Aufgaben und Chat, alle mit denselben Kanten bei Toolbar und Seitenleiste; per Ziehen in eigener Reihenfolge, ⌘1 bis ⌘5 folgen ihr</li>
+<li>Farbige Bereiche für Mail, Kontakte, Kalender, Aufgaben und Chat in einer schlanken Glasröhre, der aktive mit Neonring; per Ziehen in eigener Reihenfolge, ⌘1 bis ⌘5 folgen ihr</li>
 <li>Hell und dunkel folgen dem System, die Akzentfarbe folgt macOS</li>
 <li>Keine Scrollbalken – Scrollen geht weiterhin mit Mausrad, Trackpad und Tastatur</li>
 <li>Gemeinsames Adressbuch: Doppelte zusammengeführt, Kontobezeichnungen in den Kontofarben, Karten nur mit Name oder Firma; Kontaktfotos mit rundem Ausschnitt und Zoom-Regler</li>

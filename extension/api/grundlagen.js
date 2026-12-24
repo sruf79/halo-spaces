@@ -2417,9 +2417,7 @@ function calendarNote(calendar) {
   if (!/\u26A0\uFE0F?\s*$/.test(name) || !/(^|\.)icloud\.com$/i.test(host)) {
     return null;
   }
-  return Services.locale.appLocaleAsBCP47.startsWith("de")
-    ? "iCloud markiert diese Liste mit ⚠️: Sie wurde in der Erinnerungen-App aktualisiert und wird nicht mehr über CalDAV abgeglichen – neue Erinnerungen erscheinen hier nicht."
-    : "iCloud marks this list with ⚠️: it was upgraded in the Reminders app and no longer syncs over CalDAV – new reminders won't appear here.";
+  return tr("iCloud marks this list with ⚠️: it was upgraded in the Reminders app and no longer syncs over CalDAV – new reminders won't appear here.");
 }
 
 // Kanten für die Toolbar-Zeile nur dort setzen, wo sie gebraucht werden:

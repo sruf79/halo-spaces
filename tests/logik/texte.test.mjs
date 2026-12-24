@@ -50,3 +50,14 @@ test("Texte: „None|priority“, „None|lines“ und „New List|tasks“ habe
   assert.equal(en.tr("New List|tasks"), "New List");
   assert.equal(lade({ locale: "it-IT" }).tr("None"), "Nessuno");
 });
+
+test("Texte: „Version {v}“ und der iCloud-Listenhinweis sind in allen vier Sprachen übersetzt, calendarNote ohne Sprachweiche", () => {
+  const liste = { name: "Einkauf ⚠️", uri: { host: "p01-caldav.icloud.com" } };
+  for (const [loc, version, teil] of [["de-DE", "Version 3.1", "Erinnerungen-App"], ["fr-FR", "Version 3.1", "app Rappels"], ["es-ES", "Versión 3.1", "app Recordatorios"], ["it-IT", "Versione 3.1", "app Promemoria"], ["en-US", "Version 3.1", "Reminders app"]]) {
+    const x = lade({ locale: loc });
+    assert.equal(x.tr("Version {v}", { v: "3.1" }), version);
+    assert.ok(x.calendarNote(liste).includes(teil), `${loc}: iCloud-Hinweis`);
+  }
+  const x = lade({ locale: "fr-FR" });
+  assert.equal(x.calendarNote({ name: "Einkauf", uri: { host: "p01-caldav.icloud.com" } }), null);
+});

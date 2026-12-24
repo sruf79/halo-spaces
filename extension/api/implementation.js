@@ -7745,7 +7745,8 @@ async function openTaskWindow(main, item) {
       const done = !task.isCompleted;
       saveTaskChange(nw, task, stageChange(done ? 2 : 0)).catch(e => log("task complete error", e));
     });
-    complete.addEventListener("click", event => event.button == 0 && complete.doCommand?.());
+    // (kein eigener Klick-Lauscher: der Klick löst „command“ schon selbst aus, mit doCommand()
+    // dazu lief jede Änderung zweimal – die zweite schrieb noch, als das Fenster schon fertig aussah)
     // Änderungen von außen (auch die eigenen) zeigen: neuer Stand bzw. Fenster zu bei gelöschter Aufgabe
     const observer = {
       QueryInterface: ChromeUtils.generateQI(["calIObserver"]),

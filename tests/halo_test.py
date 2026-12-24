@@ -18887,6 +18887,56 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: { {n: [g[2][-200:] for g in sent(n)] for n in ('gleich', 'vorbei')} }"
         check("Testkonto: Später senden – geplante Mail bearbeiten: Sendezeit steht im Fenster und bleibt nach Sichern und Schließen, hinaus geht einmal der neue Text; ist die Zeit vorbei, kommt eine Rückfrage", send_later_edit, results)
 
+        def send_later_fails():
+            # Lässt sich die Mail nicht planen (Anhang inzwischen gelöscht, kein Empfänger, Rückfrage zum fehlenden Betreff
+            # abgebrochen), bleibt das Fenster offen und nichts wird abgelegt. Thunderbirds eigene Meldungen schließt der Test
+            m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+            before = len(servers.smtp.sent)
+            res = {}
+            try:
+                for fall in ("anhang", "empfaenger", "betreff"):
+                    res[fall] = m.js(later_compose % (ADDON_ID, key) + r"""
+                      const fall = "%s", titel = fall == "betreff" ? "" : "Halo Scheitern " + fall;
+                      const cw = await openCompose(titel);
+                      if (fall == "empfaenger") { for (const p of cw.document.querySelectorAll("mail-address-pill")) p.remove(); cw.onRecipientsChanged(true); }
+                      if (fall == "anhang") {
+                        const file = Services.dirsvc.get("TmpD", Ci.nsIFile); file.append("halo-anhang.txt"); file.createUnique(0, 0o600);
+                        const a = Cc["@mozilla.org/messengercompose/attachment;1"].createInstance(Ci.nsIMsgAttachment);
+                        a.url = Services.io.newFileURI(file).spec; a.name = "halo-anhang.txt";
+                        await cw.AddAttachments([a]); file.remove(false);
+                      }
+                      const dateien = SL.jobs?.size || 0, hinweise = [], notify = SL.notify, dialoge = [];
+                      SL.notify = t => hinweise.push(t);
+                      erwartet(/send later error/);
+                      const schliesse = sub => sub.addEventListener("load", () => { const dl = sub.document.getElementById("commonDialog");
+                        if (dl) sub.setTimeout(() => { dialoge.push(sub.document.getElementById("infoBody")?.textContent || ""); dl.cancelDialog(); }, 100); }, { once: true });
+                      const obs = (sub, topic) => topic == "domwindowopened" && schliesse(sub);
+                      Services.ww.registerNotification(obs);
+                      const out = {};
+                      try {
+                        let ergebnis;
+                        SL.schedule(cw, new Date(Date.now() + 3600000)).then(r => ergebnis = r);
+                        await bis(() => {
+                          for (const f of cw.document.querySelectorAll(".dialogFrame")) {
+                            const dl = f.contentDocument?.getElementById("commonDialog");
+                            if (dl) { dialoge.push(f.contentDocument.getElementById("infoBody")?.textContent || ""); dl.cancelDialog(); }
+                          }
+                          return ergebnis !== undefined; }, "Planen beendet", 60000);
+                        Object.assign(out, { ergebnis, offen: !cw.closed, hinweise: hinweise.length, dialoge: dialoge.length, dateien: (SL.jobs?.size || 0) - dateien, post: SL.outbox().getTotalMessages(false) });
+                      } finally { Services.ww.unregisterNotification(obs); SL.notify = notify; }
+                      await ruhig(1000); try { drafts.updateFolder(null); } catch {}; await wait(1000);
+                      out.entwurf = [...drafts.msgDatabase.enumerateMessages()].filter(h => SL.scheduledAt(h)).length;
+                      cw.gContentChanged = false; cw.close();
+                      return out;""" % fall)
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + 'for (const f of ["anhang", "empfaenger"]) await cleanup("Halo Scheitern " + f); return true;')
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = (all(r_["ergebnis"] is False and r_["offen"] and r_["dateien"] == 0 and r_["post"] == 0 and r_["entwurf"] == 0 for r_ in res.values())
+                  and res["anhang"]["hinweise"] == 1 and res["empfaenger"]["hinweise"] == 1 and res["betreff"]["hinweise"] == 0
+                  and res["betreff"]["dialoge"] == 1 and len(servers.smtp.sent) == before)
+            return ok, f"{res}"
+        check("Testkonto: Später senden – lässt sich die Mail nicht planen, bleibt das Fenster offen und nichts wird abgelegt", send_later_fails, results)
+
         def scheduled_open():
             # „Send Later“ in den Favoriten: Doppelklick öffnet den Entwurf zum Bearbeiten (nicht zum Lesen) mit der Identität seines Kontos;
             # solange er offen ist, geht er auch zur Sendezeit nicht hinaus (sonst käme er mit „Senden“ dort zweimal an), danach schon

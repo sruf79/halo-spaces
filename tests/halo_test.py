@@ -42038,7 +42038,8 @@ Neu
               const block = t.indexOf("@media (forced-colors: active) {\n  #spacesToolbar .spaces-toolbar-button,\n");
               const inhalt = block < 0 ? "" : t.slice(block, t.indexOf("\n}\n", block));
               const roehre = t.slice(t.indexOf("@media (forced-colors: active) {\n  #spacesToolbar > .mc-roehre {"));
-              return { block, hover: t.lastIndexOf("#spacesToolbar .spaces-toolbar-button:hover:active {"), fokus: t.lastIndexOf("outline: 2px solid AccentColor;"),
+              return { block, hover: t.lastIndexOf("  #spacesToolbar .spaces-toolbar-button:hover:active {\n    color: color-mix("),
+                fokus: t.lastIndexOf("#spacesToolbar .spaces-toolbar-button:focus-visible::before {\n  outline: 2px solid AccentColor;"),
                 hoverAbgedeckt: /:hover:active\s*\{\s*color: ButtonText !important/.test(inhalt), maske: /forced-color-adjust: none;\s*background-color: ButtonText/.test(inhalt),
                 fokusText: /focus-visible::before \{\s*outline-color: ButtonText/.test(inhalt),
                 rohrRand: /box-sizing: border-box;\s*background: Canvas;\s*border: 1px solid ButtonText/.test(roehre.slice(0, 200)) };""")
@@ -42090,7 +42091,8 @@ Neu
                 di = min(math.dist(p, r["ringFarbe"]) for p in r["innen"])
                 if not da + 25 < di:
                     bad.append(f"{k}: Ring nicht außen (20 px {r['aussen']}, 16 px {r['innen']}, Ring {r['ringFarbe']})")
-        if "inset" in (ruh.get("schatten") or "inset"):
+        # (erster Schatten = Ring: außen, ohne inset; die übrigen sind Scheine)
+        if not re.match(r"^(rgb|color)\([^)]*\) 0px 0px 0px (2|1\.5)px,", ruh.get("schatten") or ""):
             bad.append(f"Ring als Innenschatten: {ruh.get('schatten')}")
         ko = res.get("kontrast") or {}
         if "inset" in (ko.get("schatten") or "inset") or "0px 0px 0px 2px" not in (ko.get("schatten") or ""):
@@ -42450,6 +42452,25 @@ Neu
     check("Seitenleiste: Glasröhre läuft beim Wechsel als Lichtlinie zum neuen Bereich (Inhalt sofort, Linie erst nach dem alten "
           "Kreis, 685 / 785 ms, Umlenken ohne Sprung, sichtbare Reihenfolge), kein Lauf beim Umsortieren, bei Bewegung reduzieren, "
           "Kontrast erhöhen und mit „Color glow“ aus; schwebend gleich", sidebar_roehre_lauf, results)
+
+    def sidebar_roehre_haarlinie():
+        # Haarlinie der Glasröhre (Board …UV9Yc, designer 24.12.2026): auf Bildschirmen mit einfacher Auflösung (unter 1,5
+        # Bildpunkte je Pixel) mit halber Deckung (hell 0,18 statt 0,34, dunkel #111112 mit halber Deckung), auf Retina wie
+        # gezeichnet. Die Auflösung wird über layout.css.devPixelsPerPx gestellt
+        res = m.js(roehre_ein_js + r"""
+          const P = "layout.css.devPixelsPerPx", alt = Services.prefs.prefHasUserValue(P) ? Services.prefs.getStringPref(P) : null, o = {};
+          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"); return { dpr: w.devicePixelRatio, rand: getComputedStyle(box, "::after").borderTopColor,
+            dark: w.matchMedia("(prefers-color-scheme: dark)").matches }; };
+          try {
+            for (const f of ["1.0", "2.0"]) { Services.prefs.setStringPref(P, f); await bis(() => w.devicePixelRatio == +f, "Auflösung " + f, 5000); await ruhig(500); o[f] = lies(); }
+          } finally { if (alt == null) Services.prefs.clearUserPref(P); else Services.prefs.setStringPref(P, alt); await ruhig(800); }
+          return o;""")
+        dark = (res.get("1.0") or {}).get("dark")
+        soll = {"1.0": "rgba(17, 17, 18, 0.5)" if dark else "rgba(38, 38, 44, 0.18)", "2.0": "rgb(17, 17, 18)" if dark else "rgba(38, 38, 44, 0.34)"}
+        ok = all((res.get(k) or {}).get("rand") == v for k, v in soll.items())
+        return ok, f"soll {soll}, ist {res}"
+    check("Seitenleiste: Haarlinie der Glasröhre auf Bildschirmen mit einfacher Auflösung mit halber Deckung, auf Retina wie gezeichnet",
+          sidebar_roehre_haarlinie, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

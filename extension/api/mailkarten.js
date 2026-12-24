@@ -75,6 +75,14 @@ function cardCommandTarget({ stack, menuOpen, menuCard, overridden, selectedCard
   return gesperrt ? "gesperrt" : null;
 }
 
+// Steht die Umleitung der Mailbefehle auf Karten? Nur mit Thunderbirds
+// Befehlsverteiler der Mailansicht (commandController mit doCommand und
+// isCommandEnabled); sonst darf keine Karte Rahmen oder Kontextmenü-Ziel
+// werden, denn Löschen, Archivieren, Verschieben träfen die Auswahl der Liste
+function commandRedirectReady(cc) {
+  return !!cc && typeof cc.doCommand == "function" && typeof cc.isCommandEnabled == "function";
+}
+
 class EnhancerMailkarten {
   // Stylesheet der Kartenansicht samt Höhe der Vorschau
   cardStyle() {

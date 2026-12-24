@@ -2189,11 +2189,45 @@ const AlarmAlerts = {
     let job = null;
     try {
       job = this.service.dismissAlarm(item, alarm);
+      this.rearm(item, alarm);
     } catch (e) {
       log("alarm dismiss error", String(e).slice(0, 120));
     }
     // Kalender mit Offline-Kopie melden den Fehler erst nach der Antwort: zwei Sekunden Nachlauf
     Promise.resolve(job).catch(e => log("alarm dismiss error", String(e).slice(0, 120))).finally(() => setTimeout(done, 2000));
+  },
+  // dismissAlarm nimmt alle Zeitgeber des Termins weg und stellt die späteren nur wieder, wenn das Speichern gelingt:
+  // bei schreibgeschützten Kalendern nie, bei abgelehntem Speichern auch nicht. Die noch ausstehenden Erinnerungen
+  // hier gleich selbst stellen; gelingt das Speichern, ersetzt Thunderbird sie durch seine eigenen (gleiche Schlüssel)
+  rearm(item, fired) {
+    try {
+      const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+      const service = this.service.wrappedJSObject;
+      for (const alarm of item.getAlarms()) {
+        // die eben gemeldete nicht: ein Zeitgeber kann Bruchteile zu früh feuern, sie käme sonst gleich noch einmal
+        if (alarm.action != "DISPLAY" || alarm.icalString == fired.icalString) {
+          continue;
+        }
+        let at = cal.alarms.calculateAlarmDate(item, alarm);
+        if (!at) {
+          continue;
+        }
+        if (at.isDate) {
+          at = at.getInTimezone(service.timezone);
+          at.isDate = false;
+        }
+        const now = cal.dtz.now();
+        if (at.timezone.isFloating) {
+          now.timezone = cal.dtz.floating;
+        }
+        // später als der Suchbereich (einige Stunden): das holt Thunderbirds nächste Suche
+        if (at.compare(now) > 0 && service.mRangeEnd && at.compare(service.mRangeEnd) <= 0) {
+          service.addTimer(item, alarm, at.subtractDate(now).inSeconds * 1000);
+        }
+      }
+    } catch (e) {
+      log("alarm rearm error", String(e).slice(0, 120));
+    }
   },
   // Thunderbirds Fehlerfenster (calendar-error-prompt) zu einem Schreibfehler, den das eigene Speichern ausgelöst
   // hat: nach dem Laden schließen (erst dann vergisst Thunderbird die Meldung wieder und zeigt die nächste gleiche)

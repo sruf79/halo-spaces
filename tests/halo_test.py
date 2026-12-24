@@ -35306,6 +35306,58 @@ Neu
         return ok, f"{res}"
     check("Kalender: lehnt der Kalender das Speichern einer gemeldeten Erinnerung ab, kommt kein Fehlerfenster von selbst; bei einer Änderung des Nutzers zeigt Thunderbird es weiter", calendar_alarm_write_error, results)
 
+    def calendar_alarm_second():
+        # Termin mit zwei Erinnerungen (15 und 5 Minuten vorher) in einem schreibgeschützten Kalender und in einem, der das
+        # Speichern ablehnt: nach der ersten Mitteilung muss die zweite noch kommen (vorher nahm das „erledigt“ ihren
+        # Zeitgeber mit). Statt Minuten zu warten, wird der gestellte Zeitgeber selbst ausgelöst.
+        res = m.js(r'''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+          const AA = Cu.evalInSandbox("AlarmAlerts", g);
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const svc = Cc["@mozilla.org/calendar/alarm-service;1"].getService(Ci.calIAlarmService).wrappedJSObject;
+          const out = {};
+          erwartet(/alarm dismiss failed, error window closed|Failed to dismiss alarm|Halo: Schreiben abgelehnt/);
+          for (const art of ["schreibgeschützt", "abgelehnt", "beschreibbar"]) {
+            const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://"));
+            c.name = "Halo Zweimal " + art; cal.manager.registerCalendar(c);
+            const raw = c.wrappedJSObject || c;
+            const shown = [];
+            try {
+              AA.alerts = { showAlertWithCallbacks: n => shown.push(n.title), showAlert: n => shown.push(n.title) };
+              const e = new CalEvent(); e.title = "Halo Zweimal"; e.calendar = c;
+              const s = cal.dtz.now(); s.minute += 40; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
+              for (const min of [-15, -5]) { const al = new CalAlarm(); al.related = Ci.calIAlarm.ALARM_RELATED_START;
+                const off = cal.createDuration(); off.minutes = min; al.offset = off; al.action = "DISPLAY"; e.addAlarm(al); }
+              const saved = await c.addItem(e);
+              const timers = () => svc.mTimerMap[c.id]?.[saved.hashId] || {};
+              await bis(() => Object.keys(timers()).length == 2, "beide Erinnerungen gestellt", 5000);
+              if (art == "schreibgeschützt") { c.readOnly = true; }
+              if (art == "abgelehnt") { raw.modifyItem = async function () {
+                this.notifyError(Ci.calIErrors.MODIFICATION_FAILED, "Server Replied with 400");
+                throw Components.Exception("Halo: Schreiben abgelehnt", Cr.NS_ERROR_FAILURE); }; }
+              const [first, second] = saved.getAlarms();
+              // die erste ist fällig
+              const t1 = timers()[first.icalString];
+              t1.callback.notify(t1); t1.cancel();
+              await bis(() => !AA.writing.size, "eigenes Speichern abgeschlossen", 6000);
+              const left = Object.keys(timers()).filter(k => k == second.icalString).length;
+              const t2 = timers()[second.icalString];
+              if (t2) { t2.callback.notify(t2); t2.cancel(); }
+              await bis(() => !AA.writing.size, "eigenes Speichern abgeschlossen", 6000);
+              out[art] = [left, shown.length, Object.keys(timers()).length];
+            } finally {
+              AA.alerts = null; delete raw.modifyItem; c.readOnly = false;
+              cal.manager.removeCalendar(c);
+              for (const x of [...Services.wm.getEnumerator(null)]) if (String(x.location?.href).includes("calendar-error-prompt")) x.close();
+            }
+          }
+          return out;''')
+        # nach beiden: gestellt ist höchstens noch die erste (sie liegt hier in der Zukunft, nur die Attrappe löste sie aus)
+        ok = all((res.get(a) or [0, 0])[:2] == [1, 2] for a in ("schreibgeschützt", "abgelehnt", "beschreibbar"))
+        return ok, f"{res}"
+    check("Kalender: bei zwei Erinnerungen kommt auch die zweite, wenn der Kalender schreibgeschützt ist oder das Speichern ablehnt", calendar_alarm_second, results)
+
     def calendar_alarm_write_error_missed():
         # Wie oben, aber auf dem Weg beim Öffnen von Thunderbird: eine während der Pause verpasste Erinnerung (Termin
         # läuft noch) meldet Thunderbirds Erinnerungsdienst selbst, sobald er den Kalender lädt; halo.spaces zeigt sie

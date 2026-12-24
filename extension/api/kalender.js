@@ -1449,6 +1449,16 @@ const MONTH_WEEKS = 6;
 function monthDayOnTop(weeks) {
   return weeks >= 2 && weeks <= 4;
 }
+// Monatsansicht „+N more“: welche Einträge eines Tages gekürzt werden. bottoms
+// sind die Unterkanten der Einträge, limit die des sichtbaren Bereichs; ragt
+// einer hinaus, fallen alle weg, die in die letzten 18 px (Platz für die Zeile
+// „+N more“) reichen. Liefert die Nummern der gekürzten Einträge
+function monthMoreCut(bottoms, limit) {
+  if (!bottoms.some(b => b > limit + 1)) {
+    return [];
+  }
+  return bottoms.flatMap((b, i) => (b > limit - 18 ? [i] : []));
+}
 // Thunderbirds Vorgabe vor der ersten Änderung (mehrere Fenster)
 let monthWeeksDefault = null;
 function hookMonthIsMultiweek(win, restorers) {

@@ -10008,7 +10008,8 @@ function listInfoDialog(dw) {
 // bleibt stehen. Hauptfenster (Mail, Verfassen, Nachricht) nicht
 const EDGE_RESET_SKIP = new Set(["mail:3pane", "msgcompose", "mail:messageWindow", "mail:addressbook", "mail:extensionPopup"]);
 function dialogEdgeReset(win, url) {
-  if (!win || win.__mcEdgeReset || win.parent != win || !url.startsWith("chrome://") || !win.opener) {
+  // das Zurücksetzen gibt es nur am Mac (Windows und Linux dehnen nicht per Doppelklick aus)
+  if (Services.appinfo.OS != "Darwin" || !win || win.__mcEdgeReset || win.parent != win || !url.startsWith("chrome://") || !win.opener) {
     return;
   }
   win.__mcEdgeReset = true;

@@ -3753,10 +3753,17 @@ function splitSeries(parent, rid) {
 
 // Serie parent so, wie sie jetzt im Kalender steht, und ihr Teil vor rid. Zwischen Rückfrage, Dialog und Speichern
 // kann sie sich geändert haben (eine gemeldete Erinnerung wird als erledigt in die Serie geschrieben); mit dem alten
-// Stand lehnt der Kalender das Kürzen ab, und die alte Serie liefe neben der neuen weiter
+// Stand lehnt der Kalender das Kürzen ab, und die alte Serie liefe neben der neuen weiter.
+// Scheitert das Nachlesen, wird mit dem bekannten Stand gekürzt (wie bei einer nicht mehr gefundenen Serie):
+// sonst wäre der neue Teil schon angelegt und die alte Serie liefe ungekürzt weiter
 async function currentHead(parent, rid, split) {
-  const now = await parent.calendar.getItem(parent.id);
-  const head = now && splitSeries(now, rid)?.head;
+  let head = null, now = null;
+  try {
+    now = await parent.calendar.getItem(parent.id);
+    head = now && splitSeries(now, rid)?.head;
+  } catch (e) {
+    log("series reread error", String(e).slice(0, 160));
+  }
   return head ? { head, old: now } : { head: split.head, old: parent };
 }
 

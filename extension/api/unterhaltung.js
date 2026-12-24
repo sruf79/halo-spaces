@@ -849,7 +849,14 @@ class ConversationCards {
 
   // angeklickte Karte wird die gewählte: Rahmen und Ziel der Toolbar-Befehle
   select(card) {
-    if (!card?.isConnected || card.classList.contains("mc-selected")) {
+    if (!card?.isConnected) {
+      return;
+    }
+    // ohne Umleitung der Mailbefehle (hookCardCommands, hookController) kein Rahmen
+    if (this.cardsSelectable === false) {
+      return;
+    }
+    if (card.classList.contains("mc-selected")) {
       return;
     }
     // eine einzelne Mail wird nie umrandet, der Rand nach Klick gilt nur in

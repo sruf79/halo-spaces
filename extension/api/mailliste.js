@@ -181,7 +181,7 @@ class EnhancerMailliste {
     conv.menuCard = null;
     conv.menuOpen = false;
     function menuCard() {
-      return conv.menuOpen && conv.menuCard?.isConnected && !conv.menuCard.closest(".mc-stack") ? conv.menuCard : null;
+      return conv.cardsSelectable !== false && conv.menuOpen && conv.menuCard?.isConnected && !conv.menuCard.closest(".mc-stack") ? conv.menuCard : null;
     }
     const TAG_KEYS = Array.from({ length: 9 }, (_, n) => `cmd_tag${n + 1}`);
     const CARD_DO = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_copyMessage",
@@ -583,9 +583,13 @@ class EnhancerMailliste {
         delete ctxPopup.__mcCardHdr;
       });
     }
+    // Ergebnis: steht die Umleitung an diesem Verteiler? (ohne sie keine Kartenwahl)
     const hookController = (cc, answerCard, restore = true) => {
-      if (!cc || cc.__mcConv) {
-        return;
+      if (!commandRedirectReady(cc)) {
+        return false;
+      }
+      if (cc.__mcConv) {
+        return true;
       }
       const isOn = cc.isCommandEnabled, doIt = cc.doCommand;
       cc.__mcConv = true;
@@ -615,6 +619,7 @@ class EnhancerMailliste {
           delete cc.__mcConv;
         });
       }
+      return true;
     };
     return { menuCard, hookController };
   }
@@ -667,7 +672,13 @@ class EnhancerMailliste {
       listHdrs: () => [...(win.gDBView?.getSelectedMsgHdrs() || [])],
     });
     menuCard = cards.menuCard;
-    cards.hookController(cc, command => command == "cmd_replylist" ? listTarget() : target());
+    // ohne Umleitung keine Kartenwahl (Rahmen, Kontextmenü-Ziel): sonst träfe ein Befehl still die
+    // Auswahl der Liste statt der umrandeten Karte. Maßgeblich ist der Verteiler der Mailansicht (Tasten,
+    // Symbol- und Menüleiste), nicht die der Karten bzw. der Ansicht darunter
+    conv.cardsSelectable = cards.hookController(cc, command => command == "cmd_replylist" ? listTarget() : target());
+    if (!conv.cardsSelectable) {
+      log("conversation: no command redirect, cards not selectable");
+    }
     // Liegt der Fokus in einer Mailansicht (Thunderbirds Ansicht unter den Karten
     // oder eine Karte, nach Klick hinein), nimmt die Toolbar deren eigene
     // Befehle: sie antworteten auf die in der Liste gewählte Mail. Auch dort
@@ -923,7 +934,11 @@ class EnhancerMailliste {
       const selected = conv.box?.isConnected ? conv.box.querySelector(".mc-conv-card.mc-selected") : null;
       return command != "cmd_replylist" && (cards.menuCard() || (isDraft(selected?.__mcHdr) ? selected : null));
     };
-    cards.hookController(mwin.commandController, answerCard);
+    // (wie in der Leseansicht: ohne Umleitung keine Kartenwahl, die Knöpfe oben wirken dann auf die geöffnete Mail)
+    conv.cardsSelectable = cards.hookController(mwin.commandController, answerCard);
+    if (!conv.cardsSelectable) {
+      log("conversation window: no command redirect, cards not selectable");
+    }
     conv.onCardWindow = cw => cards.hookController(cw.commandController, answerCard, false);
     const orig = mwin.displayMessage;
     const wrapped = function (uri, ...rest) {

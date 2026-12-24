@@ -101,3 +101,89 @@ test("Konversation: Entwürfe stehen immer dabei und belegen keinen der Plätze"
   assert.deepEqual([...r.shown].map(m => m.date), [200, 100, 90, 80, 1]);
   assert.equal(r.rest.length, 2);
 });
+
+// Ohne Umleitung der Mailbefehle (Befehlsverteiler der Mailansicht fehlt oder ist
+// unvollständig) darf keine Karte Rahmen oder Kontextmenü-Ziel werden: ein Entf
+// träfe sonst still die Auswahl der Liste
+const { commandRedirectReady, CardEnhancer } = lade();
+
+test("Konversation: Umleitung steht nur mit doCommand und isCommandEnabled", () => {
+  assert.equal(commandRedirectReady({ doCommand() {}, isCommandEnabled() {} }), true);
+  assert.equal(commandRedirectReady(undefined), false);
+  assert.equal(commandRedirectReady({ isCommandEnabled() {} }), false);
+  assert.equal(commandRedirectReady({ doCommand() {} }), false);
+  assert.equal(commandRedirectReady({ doCommand: 1, isCommandEnabled() {} }), false);
+});
+
+// kleine Attrappe der Leseansicht: Fenster, Leseansicht, Box mit drei Karten
+function klassen() {
+  const s = new Set();
+  return { add: c => s.add(c), remove: c => s.delete(c), contains: c => s.has(c) };
+}
+function leseansicht(cc) {
+  const pane = { displayMessage() {}, displayMessages() {}, classList: klassen() };
+  const win = {
+    commandController: cc,
+    document: { getElementById: id => (id == "messagePane" ? pane : null) },
+    addEventListener() {},
+    gDBView: { getSelectedMsgHdrs: () => [{ folder: {}, date: 1 }] },
+  };
+  // echte Enhancer-Methoden (hookCardCommands …), nur Restorer und neue Mails ohne Wirkung
+  const enhancer = { __proto__: CardEnhancer.prototype, addWinRestorer() {}, hookConversationArrivals: () => () => {} };
+  CardEnhancer.prototype.hookConversation.call(enhancer, win);
+  const conv = pane.__mcConversation;
+  const box = { isConnected: true, classList: klassen(), cards: [] };
+  box.querySelectorAll = sel => (sel.includes("mc-selected") ? box.cards.filter(c => c.classList.contains("mc-selected")) : box.cards);
+  box.querySelector = sel => box.querySelectorAll(sel)[0] || null;
+  for (let i = 0; i < 3; i++) {
+    const markiert = [], geloescht = [];
+    const folder = {
+      markMessagesFlagged: (h, v) => markiert.push([h, v]),
+      deleteMessages: h => geloescht.push(...h),
+      canDeleteMessages: true,
+    };
+    const hdr = { date: i, isFlagged: false, folder };
+    const card = { isConnected: true, parentNode: box, classList: klassen(), __mcHdr: hdr, markiert, geloescht };
+    card.remove = () => {
+      box.cards = box.cards.filter(c => c != card);
+    };
+    box.cards.push(card);
+  }
+  conv.box = box;
+  return { conv, box, hook: CardEnhancer.prototype.hookCardCommands.bind(enhancer, win, conv, { owner: win, listHdrs: () => [] }) };
+}
+
+test("Konversation: mit Verteiler wird die Karte umrandet, Stern und Löschen gehen an sie, nie an die Liste", () => {
+  const anListe = [];
+  const cc = { doCommand: c => anListe.push(c), isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc);
+  assert.equal(conv.cardsSelectable, true);
+  const alt = box.cards[0];
+  conv.select(alt);
+  assert.equal(alt.classList.contains("mc-selected"), true);
+  cc.doCommand("cmd_markAsFlagged");
+  assert.equal(alt.markiert.length, 1);
+  assert.equal(alt.markiert[0][0][0], alt.__mcHdr);
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(alt.geloescht, [alt.__mcHdr]);
+  assert.deepEqual(anListe, []);
+  // danach gesperrt: ein zweites Entf tut nichts, auch nicht an der Liste
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(anListe, []);
+  assert.equal(box.cards.some(c => c.geloescht.length && c != alt), false);
+});
+
+test("Konversation: ohne Verteiler oder mit unvollständigem bleibt jede Karte ohne Rahmen und Kontextmenü-Ziel", () => {
+  for (const cc of [undefined, { isCommandEnabled: () => true }, { doCommand() {} }]) {
+    const { conv, box, hook } = leseansicht(cc);
+    conv.select(box.cards[0]);
+    assert.equal(box.cards.some(c => c.classList.contains("mc-selected")), false);
+    assert.equal(conv.cardsSelectable, false);
+    // auch ein gemerktes Rechtsklick-Ziel gilt nicht
+    const { menuCard, hookController } = hook();
+    assert.equal(hookController(cc, () => null), false);
+    conv.menuOpen = true;
+    conv.menuCard = box.cards[1];
+    assert.equal(menuCard(), null);
+  }
+});

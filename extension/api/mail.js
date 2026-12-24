@@ -172,6 +172,10 @@ const UndoSend = {
 // schiebt fällige Mails in den Postausgang, Thunderbird sendet sie dann.
 // Läuft Thunderbird zur Zeit nicht, geht die Mail beim nächsten Start hinaus.
 const SEND_AT = "x-halo-send-at";
+const SEND_PROOF = "extensions.mailcards.sendLaterProof";
+// Entwurf ohne Nachweis: Hinweis erst 15 Minuten nach der Sendezeit (ein zweiter
+// Rechner mit einer früheren Fassung sendet ihn bis dahin selbst)
+const SEND_ALT_GRACE = 15 * 60 * 1000;
 // Postausgang im Hintergrund senden wie Thunderbird selbst: dessen
 // automatischer Weg (nsMsgSendLater, Zeitgeber nach „Nachricht im Postausgang
 // abgelegt“) überspringt Mails mit dem Flag „Queued“, also die mit
@@ -208,6 +212,53 @@ const SendLater = {
     const have = Services.prefs.getCharPref("mailnews.customDBHeaders", "").toLowerCase().split(/\s+/).filter(Boolean);
     if (!have.includes(SEND_AT)) {
       Services.prefs.setCharPref("mailnews.customDBHeaders", [...have, SEND_AT].join(" "));
+    }
+    return have.includes(SEND_AT); // true: halo.spaces lief in diesem Profil schon
+  },
+  // Nachweis: gesendet wird nur, was dieses Thunderbird geplant hat (Message-IDs in ids).
+  // Entwürfe aus früheren Fassungen (ohne Nachweis) werden beim ersten Start nach dem
+  // Update je Entwurfsordner einmal erfasst (altPending, "all" bis zur ersten Runde),
+  // nur mit eigenem Absender; was später mit der Kopfzeile auftaucht, geht nie hinaus.
+  // told: schon gemeldet oder gesendet, kein (weiterer) Hinweis
+  proof() {
+    try {
+      const p = JSON.parse(Services.prefs.getStringPref(SEND_PROOF, ""));
+      if (p && Array.isArray(p.ids)) {
+        return { ids: p.ids, told: Array.isArray(p.told) ? p.told : [], altPending: p.altPending == "all" || Array.isArray(p.altPending) ? p.altPending : [] };
+      }
+    } catch {} // gewollt: fehlt oder kaputt, wie neu
+    return null;
+  },
+  saveProof(p) {
+    Services.prefs.setStringPref(SEND_PROOF, JSON.stringify({ ids: p.ids.slice(-500), told: p.told.slice(-500), altPending: p.altPending }));
+  },
+  remember(messageId) {
+    const id = String(messageId || "").trim().replace(/^<|>$/g, "");
+    if (id) {
+      const p = this.proof() || { ids: [], told: [], altPending: [] };
+      this.saveProof({ ...p, ids: [...p.ids.filter(x => x != id), id] });
+    }
+  },
+  // eigener Absender: Adresse im From eines Entwurfs gehört zu einer eigenen Identität
+  ownSender(author, own) {
+    const m = /<([^<>]+)>\s*$/.exec(author || "");
+    const addr = (m ? m[1] : author || "").trim().toLowerCase();
+    return !!addr && own.has(addr);
+  },
+  ownAddresses() {
+    return new Set([...MailServices.accounts.allIdentities].map(i => (i.email || "").toLowerCase()).filter(Boolean));
+  },
+  // Hinweis für einen Entwurf mit Sendezeit, der ohne Nachweis liegen bleibt
+  tellNotSent(hdr) {
+    try {
+      const alerts = Cc["@mozilla.org/alerts-service;1"].getService(Ci.nsIAlertsService);
+      const alert = Cc["@mozilla.org/alert-notification;1"].createInstance(Ci.nsIAlertNotification);
+      alert.init("halo-sendlater-" + hdr.messageId, "", tr("Send Later"),
+        tr("“{s}” was not sent. It is in Drafts: open it and send it again.", { s: hdr.mime2DecodedSubject || tr("(no subject)") }),
+        false, "", null, null, null, null, false, false);
+      alerts.showAlert(alert, null);
+    } catch (e) {
+      log("send later notice error", e);
     }
   },
   // im Verfassen-Fenster: Pfeil mit Menü neben „Senden“
@@ -295,6 +346,8 @@ const SendLater = {
       for (let i = 0; i < 100 && win.gSaveOperationInProgress; i++) {
         await new Promise(r => win.setTimeout(r, 100));
       }
+      // Nachweis: Thunderbird gibt jedem Speichern eine neue Message-ID und trägt sie in compFields ein
+      this.remember(win.gMsgCompose.compFields.messageId);
       win.close();
       this.check(true);
     } catch (e) {
@@ -302,7 +355,11 @@ const SendLater = {
     }
   },
   start() {
-    this.ensureHeaderIndexed();
+    const before = this.ensureHeaderIndexed();
+    if (!this.proof()) {
+      // erster Start mit Nachweis: nach einem Update die vorhandenen Entwürfe erfassen, nach einer Neuinstallation keine
+      this.saveProof({ ids: [], told: [], altPending: before ? "all" : [] });
+    }
     const win = Services.wm.getMostRecentWindow("mail:3pane");
     if (this.timer) {
       return;
@@ -347,15 +404,26 @@ const SendLater = {
       return;
     }
     this.busy = true;
+    let proof = null, before = "", ids, told;
     try {
       const now = Date.now();
       const open = this.openDrafts();
+      const folders = await this.draftFolders();
+      proof = this.proof() || { ids: [], told: [], altPending: [] };
+      before = JSON.stringify(proof);
+      if (proof.altPending == "all") {
+        proof.altPending = folders.map(f => f.URI);
+      }
+      ids = new Set(proof.ids);
+      told = new Set(proof.told);
       let moved = 0;
-      for (const folder of await this.draftFolders()) {
-        if (update && folder.server?.type == "imap") {
+      for (const folder of folders) {
+        let fresh = folder.server?.type != "imap";
+        if (update && !fresh) {
           try {
             folder.updateFolder(null);
             await new Promise(r => setTimeout(r, 1500));
+            fresh = true;
           } catch {} // gewollt: offline bzw. Server antwortet nicht, lokaler Stand reicht
         }
         let db;
@@ -364,13 +432,32 @@ const SendLater = {
         } catch {
           continue;
         }
+        const pending = proof.altPending.includes(folder.URI);
+        if (pending && fresh) {
+          // einmal erfassen: Entwürfe aus früheren Fassungen mit eigenem Absender
+          const own = this.ownAddresses();
+          for (const hdr of db.enumerateMessages()) {
+            if (this.scheduledAt(hdr) && hdr.messageId && !told.has(hdr.messageId) && this.ownSender(hdr.author, own)) {
+              ids.add(hdr.messageId);
+            }
+          }
+          proof.altPending = proof.altPending.filter(u => u != folder.URI);
+        }
         const due = [];
         for (const hdr of db.enumerateMessages()) {
           const at = this.scheduledAt(hdr);
           // gerade zum Bearbeiten geöffnet: nicht unter der Hand senden, sonst ginge sie mit „Senden“ dort
           // ein zweites Mal hinaus; nach dem Schließen nimmt die nächste Runde sie
-          if (at && at <= now && !(open.size && open.has(folder.getUriForMsg(hdr)))) {
+          if (!at || at > now || open.size && open.has(folder.getUriForMsg(hdr))) {
+            continue;
+          }
+          if (ids.has(hdr.messageId)) {
             due.push(hdr);
+          } else if (!(pending && !fresh) && !told.has(hdr.messageId) && now - at >= SEND_ALT_GRACE) {
+            // ohne Nachweis: geht nie hinaus, einmal Hinweis, eigenes Merkmal weg, Entwurf bleibt
+            told.add(hdr.messageId);
+            hdr.setStringProperty(SEND_AT, "");
+            this.tellNotSent(hdr);
           }
         }
         if (!due.length) {
@@ -386,9 +473,15 @@ const SendLater = {
         // schreiben und erst danach den Entwurf löschen.
         const done = [];
         for (const hdr of due) {
+          // eine Planung, eine Mail: eine Kopie desselben Entwurfs (gleiche Message-ID) geht nicht zusätzlich hinaus
+          if (!ids.has(hdr.messageId)) {
+            continue;
+          }
           try {
             if (await this.queueWithoutHeader(hdr, outbox)) {
               done.push(hdr);
+              ids.delete(hdr.messageId);
+              told.add(hdr.messageId);
               // gleich als erledigt vermerken: scheitert das Löschen unten, ginge die Mail sonst in der nächsten Runde erneut
               hdr.setStringProperty(SEND_AT, "");
             }
@@ -411,6 +504,12 @@ const SendLater = {
     } catch (e) {
       log("send later check error", e);
     } finally {
+      if (proof && ids) {
+        const after = { ...proof, ids: [...ids], told: [...told] };
+        if (JSON.stringify(after) != before) {
+          this.saveProof(after);
+        }
+      }
       this.busy = false;
       enhancer?.countScheduled(); // Zeile „Send Later“ in den Favoriten
     }

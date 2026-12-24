@@ -2734,8 +2734,9 @@ function fitWideMessage(target) {
     if (!mdoc.__mcFitHooked) {
       mdoc.__mcFitHooked = true;
       // (Fensterbreite, Today-Pane, Seitenleiste – und nachgeladene Bilder)
-      new win.ResizeObserver(() => win.requestAnimationFrame(apply)).observe(mdoc.documentElement);
-      mdoc.addEventListener("load", () => win.requestAnimationFrame(apply), true);
+      const schedule = coalesceFrame(cb => win.requestAnimationFrame(cb), apply);
+      new win.ResizeObserver(schedule).observe(mdoc.documentElement);
+      mdoc.addEventListener("load", schedule, true);
     }
   } catch (e) {
     log("fit message error", String(e).slice(0, 120));

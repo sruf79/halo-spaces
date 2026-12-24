@@ -12285,6 +12285,16 @@ class CardEnhancer {
       if (!li || li.hasAttribute("mc-search-open") || !li.parentNode?.hasAttribute("mc-search-lupe") || !searchOpens(w.document)) {
         return;
       }
+      // schwebt die Seitenleiste (⌘K, während sie offen ist), steht die Leiste oben still und das Feld bliebe 40 px
+      // schmal, auch danach: erst sie wegschicken, floatCleanup öffnet das Feld dann über settleSearch
+      if (w.__mcSideFloat) {
+        // (der Fokusring kommt erst mit dem Wachsen, sonst blitzte er so lange um die Lupe auf)
+        const bar = li.querySelector("global-search-bar");
+        bar?.setAttribute("mc-growing", "");
+        bar?.style.setProperty("--mc-search-ring", "0%");
+        w.__mcSideFloatEnd?.();
+        return;
+      }
       glideSearch(w, () => li.setAttribute("mc-search-open", ""), relayoutToolbar, 250);
       // (die Lupe ist ein Knopf im Feld – der Klick soll ins Textfeld führen)
       const input = searchInputOf(li);
@@ -12296,12 +12306,18 @@ class CardEnhancer {
     // Lupe öffnen, wenn ohne Klick eine Suche beginnt („Mails von …“ einer
     // Kontaktkarte, Rückkehr in die Mail mit laufender Suche)
     // (erst nach dem Fokuswechsel: innerhalb des Felds wandert er nur)
-    const settleSearch = () => w.setTimeout(() => {
+    // afterFloat: die schwebende Seitenleiste ist weg, der Fokus kam schon vorher ins Feld
+    const settleSearch = (afterFloat = false) => w.setTimeout(() => {
       const li = w.document.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]');
-      if (!li) {
+      if (!li || w.__mcSideFloat) {
         return;
       }
-      const open = li.hasAttribute("mc-search-open"), busy = searchBusy(li);
+      if (afterFloat) {
+        const bar = li.querySelector("global-search-bar");
+        bar?.removeAttribute("mc-growing");
+        bar?.style.removeProperty("--mc-search-ring");
+      }
+      const open = li.hasAttribute("mc-search-open"), busy = searchBusy(li) || afterFloat && li.matches(":focus-within");
       if (open && !busy && !li.matches(":focus-within")) {
         glideSearch(w, () => li.removeAttribute("mc-search-open"), relayoutToolbar, 200);
       } else if (!open && busy && li.parentNode.hasAttribute("mc-search-lupe") && searchOpens(w.document)) {
@@ -16095,6 +16111,8 @@ class CardEnhancer {
         FLOAT_VARS.forEach(p => f.el.style.removeProperty(p));
       }
       w.__mcSideFloat = false;
+      // Suchfeld nachholen, das inzwischen den Fokus bekam oder verlor
+      w.__mcSearchSettle?.(true);
     };
     const floatAnimate = show => {
       const f = float;
@@ -16551,10 +16569,12 @@ class CardEnhancer {
       sideFloat.place();
       // für die Prüfungen
       w.__mcSideFloatState = () => float?.state || "off";
+      w.__mcSideFloatEnd = floatEnd;
       this.restorers.push(() => {
         delete sideFloat.end;
         delete sideFloat.place;
         delete w.__mcSideFloatState;
+        delete w.__mcSideFloatEnd;
       });
     };
 

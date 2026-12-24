@@ -433,9 +433,16 @@ test("Archiv: lässt sich ein Zielordner nicht anlegen, stehen auch alle seine U
 test("Archiv: Platzbedarf schätzt bei IMAP ohne lokale Größe nach Mailzahl, Start gesperrt bei zu wenig Platz", () => {
   const { ArchiveAccount: A } = lade();
   // Ordner meldet 0 Byte: mindestens 100 KB je Mail
-  assert.equal(A.needBytes(1000, 0), 100e6);
+  assert.equal(A.needBytes(1000, 0, "imap"), 100e6);
   // größere gemeldete Größe gilt
-  assert.equal(A.needBytes(10, 5e8), 5e8);
+  assert.equal(A.needBytes(10, 5e8, "imap"), 5e8);
+  // POP3: gemeldete Größe stimmt; IMAP mit bekannter Größe ebenso
+  assert.equal(A.needBytes(100000, 1e9, "pop3"), 1e9);
+  assert.equal(A.needBytes(100000, 1e9, "imap"), 1e9);
+  // Bedarf minus vorhandenes Archiv: 30 GB/30 GB -> 0, 30 GB/0 -> 30 GB, nie unter 0
+  assert.equal(A.missingBytes(30e9, 30e9), 0);
+  assert.equal(A.missingBytes(30e9, 0), 30e9);
+  assert.equal(A.missingBytes(1e9, 5e9), 0);
   // frei < Bedarf + Reserve: gesperrt; genug: frei; unbekannt: nicht sperren
   assert.equal(A.enoughSpace(1e9, 1.2e9), false);
   assert.equal(A.enoughSpace(1e9, 1.6e9), true);

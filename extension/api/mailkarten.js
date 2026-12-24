@@ -2529,6 +2529,9 @@ class EnhancerMailkarten {
             max: 0,
             truncate: true,
             followRedirects: false,
+            // Verteiler im eigenen Netz: kam die Antwort, hat der Server die
+            // Abmeldung erhalten, dann kein Abbruch mit „blocked address“
+            nurErgebnis: true,
           });
           if (!res.ok) {
             throw new Error(`status ${res.status}`);

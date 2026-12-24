@@ -60,3 +60,10 @@ test("fetchWithTimeout: Port 8443 nur mit eigenesNetz bis zum Kanal", async () =
   await assert.rejects(x.fetchWithTimeout(null, "https://a.example.org:8443/f.jpg"), /blocked url/);
   await assert.rejects(x.fetchWithTimeout(null, "https://a.example.org:8443/f.jpg", { eigenesNetz: true }), /kanal/);
 });
+
+test("nurErgebnis (Ein-Klick-Abmeldung): private Gegenstelle gilt als Ergebnis statt Abbruch", () => {
+  const { gegenstelleUrteil: g } = lade();
+  assert.equal(g("10.0.0.7", { nurErgebnis: true }), "ergebnis");
+  assert.equal(g("10.0.0.7"), "abbruch");
+  assert.equal(g("8.8.8.8", { nurErgebnis: true }), "ok");
+});

@@ -470,9 +470,13 @@ function isPrivateAddress(text) {
 }
 
 // Was tun, wenn die Gegenstelle eine private Adresse hat? "ok" (keine Prüfung:
-// leer, eigenes Netz) oder "abbruch"
-function gegenstelleUrteil(remote, { eigenesNetz = false } = {}) {
-  return eigenesNetz || !remote || !isPrivateAddress(remote) ? "ok" : "abbruch";
+// leer, eigenes Netz), "abbruch" oder "ergebnis" (nurErgebnis: der Server hat die
+// Anfrage schon erhalten, die Antwort wird als Ergebnis gewertet, ihr Inhalt nie gelesen)
+function gegenstelleUrteil(remote, { eigenesNetz = false, nurErgebnis = false } = {}) {
+  if (eigenesNetz || !remote || !isPrivateAddress(remote)) {
+    return "ok";
+  }
+  return nurErgebnis ? "ergebnis" : "abbruch";
 }
 
 // Zeitüberschreitungen zählen: dann kein „kein Logo“ merken (nur langsames Netz)
@@ -484,7 +488,7 @@ let fetchTimeouts = 0;
 // Zeitlimit und Größengrenze (max Bytes) gelten für die ganze Antwort, danach
 // wird abgebrochen; mit truncate liefert eine längere Antwort nur ihren Anfang.
 // Ergebnis wie bei fetch: ok, status, url, headers.get(), text(), arrayBuffer()
-function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null, max = 2 * 1024 * 1024, truncate = false, followRedirects = true, eigenesNetz = false } = {}) {
+function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null, max = 2 * 1024 * 1024, truncate = false, followRedirects = true, eigenesNetz = false, nurErgebnis = false } = {}) {
   return new Promise((resolve, reject) => {
     if (!isPublicHttps(url, eigenesNetz)) {
       reject(new Error("blocked url"));
@@ -598,9 +602,15 @@ function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null,
               remote = request.QueryInterface(Ci.nsIHttpChannelInternal).remoteAddress;
             }
           } catch {} // gewollt: Kanal ohne diese Angaben, dann keine Prüfung
-          const urteil = gegenstelleUrteil(remote, { eigenesNetz });
+          const urteil = gegenstelleUrteil(remote, { eigenesNetz, nurErgebnis });
           if (urteil == "abbruch") {
             fail(new Error("blocked address"));
+          } else if (urteil == "ergebnis") {
+            // Verteiler im eigenen Netz: die Anfrage ist angekommen, nichts lesen
+            finish(request);
+            try {
+              request.cancel(Cr.NS_BINDING_ABORTED);
+            } catch {} // gewollt: Anfrage schon beendet
           }
         },
         onDataAvailable(request, stream, offset, count) {

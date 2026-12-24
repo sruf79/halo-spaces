@@ -8615,10 +8615,11 @@ def dialog_checks(m, results):
         # Balken 6 px in Systemfarbe auf --mt-control-hover (designer 22. und 24.12.2026)
         res = m.js(COMPOSE_CHECK_JS + r"""
           tm.switchToTab(0); await ruhig(300);
-          w.openPreferencesTab("panePrivacy");
-          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("preferencesContainer") && tm.currentTabInfo.browser.contentWindow.gSubDialog, "Einstellungen-Tab geladen", 10000);
+          w.openPreferencesTab("paneGeneral");
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("preferencesContainer") && tm.currentTabInfo.browser.contentWindow.gPrivacyPane, "Einstellungen-Tab geladen", 10000);
           const tab = tm.currentTabInfo, cw = tab.browser.contentWindow, cd = cw.document, out = {};
           try {
+            cw.gotoPref("panePrivacy"); await ruhig(800);
             cw.gSubDialog.open("chrome://mozapps/content/preferences/changemp.xhtml", { features: "resizable=no" });
             const fr = await bis(() => [...cd.querySelectorAll(".dialogFrame")].find(f => f.contentDocument?.readyState == "complete" && f.contentDocument.documentElement.hasAttribute("mc-pref-dialog") && f.contentDocument.getElementById("pw1")?.getBoundingClientRect().height), "Hauptpasswort offen mit Muster", 8000);
             const fd = fr.contentDocument;

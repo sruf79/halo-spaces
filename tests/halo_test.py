@@ -23604,7 +23604,8 @@ def run_checks(m, version, profile, results):
         only = {
             "Kalender": ('set(f.calendar, [...f.calendar.options].find(o => o.value != f.calendar.value).value); return f.calendar.selectedOptions[0].textContent;',
                          lambda a, v: a["cal"] == v),
-            "Uhrzeit": ('set(f.startTime, "05:00"); return 5;', lambda a, v: a["hour"] == v),
+            # (nicht die vorbelegte nächste volle Stunde: zwischen 4 und 5 Uhr wäre 05:00 keine Eingabe)
+            "Uhrzeit": ('const h = f.startTime.value.startsWith("05") ? 6 : 5; set(f.startTime, `0${h}:00`); return h;', lambda a, v: a["hour"] == v),
             "Ort": ('f.location.value = "Halo Ort"; return "Halo Ort";', lambda a, v: a["loc"] == v),
             "Notiz": ('f.notes.value = "https://example.org"; return "https://example.org";', lambda a, v: a["notes"] == v),
             "Ganztägig": ('set(f.allDay, !f.allDay.checked); return 1;', lambda a, v: True),

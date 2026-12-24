@@ -956,7 +956,7 @@ const PstImport = {
     const key = f => f.path.join("\u0000");
     const needed = f => !chosen || chosen.has(key(f)) || [...chosen].some(k => k.startsWith(`${key(f)}\u0000`));
     const local = this.localRoot();
-    const target = await ArchiveAccount.child(local, this.folderName(source.name), win);
+    const target = await ArchiveAccount.child(local, this.folderName(source.name));
     if (!target) {
       job.failed.push(source.name);
       return;
@@ -971,7 +971,7 @@ const PstImport = {
         continue;
       }
       const parent = f.path.length > 1 ? dests.get(f.path.slice(0, -1).join("\u0000")) : target;
-      const dest = parent && await ArchiveAccount.child(parent, this.folderName(f.name), win);
+      const dest = parent && await ArchiveAccount.child(parent, this.folderName(f.name));
       if (!dest) {
         job.failed.push(f.name);
         progress(f, { state: "failed", copied: 0, total: f.count });
@@ -1522,29 +1522,34 @@ const ArchiveAccount = {
   targetName(server) {
     return tr("{name} (Archive)", { name: server.prettyName });
   },
+  // Zeitgeber, die an keinem Fenster hängen: wird das Hauptfenster geschlossen, feuern seine nie mehr, das
+  // Archivieren hinge und bliebe für die Sitzung gesperrt (wie PstImport.pause)
+  timers() {
+    return ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+  },
   // Ordner sicher anlegen (Lokale Ordner legen sofort an; kurz warten, bis er da ist)
-  async child(parent, name, win) {
+  async child(parent, name) {
     let f = parent.getChildNamed?.(name) || null;
     if (!f) {
       try {
         parent.createSubfolder(name, null);
       } catch {}
+      const { setTimeout } = this.timers();
       for (let i = 0; i < 50 && !f; i++) {
         f = parent.getChildNamed?.(name) || null;
         if (!f) {
-          await new Promise(r => win.setTimeout(r, 100));
+          await new Promise(r => setTimeout(r, 100));
         }
       }
     }
     return f;
   },
-  // IMAP: Kopfzeilen des Ordners auf den Stand des Servers bringen (fertig,
-  // wenn Thunderbird „FolderLoaded“ meldet)
-  // Ergebnis: true, wenn der Ordner vollständig vom Server gelesen ist; false bei
-  // Zeitüberschreitung (60 s) oder gescheitertem Abruf – dann ist der Stand der
-  // Quelle unvollständig und der Ordner gilt als nicht kopiert, statt mit einer
-  // Teilliste „✓“ zu zeigen
-  update(folder, win) {
+  // IMAP: Kopfzeilen des Ordners auf den Stand des Servers bringen
+  // Ergebnis: true, wenn der Ordner vollständig vom Server gelesen ist; false, wenn 60 s lang nichts
+  // voranging oder der Abruf scheitert – dann ist der Stand der Quelle unvollständig und der Ordner gilt
+  // als nicht kopiert, statt mit einer Teilliste „✓“ zu zeigen
+  update(folder) {
+    const { setTimeout, clearTimeout } = this.timers();
     return new Promise(resolve => {
       // (Ordner ohne eigene Mails wie „[Gmail]“ lassen sich nicht abrufen und sind leer vollständig)
       if (folder.server.type != "imap" || folder.getFlag(Ci.nsMsgFolderFlags.ImapNoselect)) {
@@ -1558,17 +1563,41 @@ const ArchiveAccount = {
           }
         },
       };
-      let finished = false;
+      let finished = false, t = null;
       const done = complete => {
         if (finished) {
           return;
         }
         finished = true;
-        win.clearTimeout(t);
+        clearTimeout(t);
         MailServices.mailSession.RemoveFolderListener(listener);
         resolve(complete);
       };
-      const t = win.setTimeout(() => done(false), 60000);
+      // Zahl der Kopfzeilen beobachten: bei großen Ordnern kommen sie noch lange nach dem Ende des Abrufs.
+      // Ohne „FolderLoaded“ ist der Ordner erst fertig, wenn danach 3 s nichts mehr dazukam
+      const count = () => {
+        try {
+          return folder.getTotalMessages(false);
+        } catch {
+          return 0;
+        }
+      };
+      let known = count(), changed = Date.now(), ended = 0;
+      const tick = () => {
+        const now = count();
+        if (now != known) {
+          known = now;
+          changed = Date.now();
+        }
+        if (ended && Date.now() - Math.max(ended, changed) >= 3000) {
+          done(true);
+        } else if (Date.now() - changed >= 60000) {
+          done(false);
+        } else {
+          t = setTimeout(tick, 250);
+        }
+      };
+      t = setTimeout(tick, 250);
       MailServices.mailSession.AddFolderListener(listener, Ci.nsIFolderListener.event);
       // zusätzlich das Ende des Abrufs selbst: „FolderLoaded“ kam manchmal nicht
       // (etwa wenn Thunderbird den Ordner gerade selbst abrief), dann wartete das
@@ -1582,9 +1611,8 @@ const ArchiveAccount = {
               return;
             }
             // Das Ende des Abrufs kommt vor den Kopfzeilen im Ordner (gemessen in der ESR 153: 50 bis 600 ms davor, die
-            // erste Runde sah dann einen leeren Posteingang und kopierte nichts): auf „FolderLoaded“ warten, höchstens
-            // 3 s, denn die Meldung bleibt manchmal aus
-            win.setTimeout(() => done(true), 3000);
+            // erste Runde sah dann einen leeren Posteingang und kopierte nichts): tick wartet auf Ruhe
+            ended = Date.now();
           },
         });
       } catch {
@@ -1610,6 +1638,25 @@ const ArchiveAccount = {
       const k = key(x);
       if (!seen.has(k)) {
         seen.add(k);
+        fresh.push(x);
+      }
+    }
+    return { fresh, known: source.length - fresh.length };
+  },
+  // Mails: was im Archiv noch fehlt, nach Anzahl je Schlüssel – zwei Mails mit derselben Message-ID (direkt
+  // und über einen Verteiler) sind zwei Fassungen, beide kommen ins Archiv
+  missing(source, existing, key) {
+    const left = new Map();
+    for (const x of existing) {
+      const k = key(x);
+      left.set(k, (left.get(k) || 0) + 1);
+    }
+    const fresh = [];
+    for (const x of source) {
+      const k = key(x);
+      if (left.get(k) > 0) {
+        left.set(k, left.get(k) - 1);
+      } else {
         fresh.push(x);
       }
     }
@@ -1810,7 +1857,7 @@ const ArchiveAccount = {
     try {
       // Lokale Ordner wie beim PST-Import (in einem Profil nur mit Konten legt Thunderbird sie erst bei Bedarf an)
       const local = PstImport.localRoot();
-      const target = await this.child(local, this.targetName(server), win);
+      const target = await this.child(local, this.targetName(server));
       if (!target) {
         job.failed.push(this.targetName(server));
         return job;
@@ -1823,7 +1870,7 @@ const ArchiveAccount = {
           if (sub.getFlag(this.SKIP) || sub.flags & this.SKIP) {
             continue;
           }
-          const dest = await this.child(destParent, sub.name, win);
+          const dest = await this.child(destParent, sub.name);
           if (!dest) {
             job.failed.push(sub.prettyName);
             continue;
@@ -1831,30 +1878,46 @@ const ArchiveAccount = {
           job.folders++;
           status(tr("Archiving {folder}…", { folder: sub.prettyName }));
           progress(sub, { state: "busy", copied: 0 });
-          const complete = await this.update(sub, win);
-          const hdrs = this.messages(sub);
-          // nur Mails, deren Message-ID im Archivordner noch fehlt
-          const { fresh, known } = this.newOnly(hdrs, this.messages(dest), h => this.msgKey(h));
-          job.skipped += known;
-          let mine = 0, failed = !complete;
+          const complete = await this.update(sub);
+          let hdrs = this.messages(sub);
+          const key = h => this.msgKey(h);
+          let mine = 0, skipped = 0, failed = !complete;
           if (failed) {
             job.failed.push(sub.prettyName);
           }
-          for (let i = 0; i < fresh.length && !job.stop; i += 100) {
-            const part = fresh.slice(i, i + 100);
-            if (await this.copy(sub, part, dest, win)) {
-              job.copied += part.length;
-              mine += part.length;
-            } else {
-              failed || job.failed.push(sub.prettyName);
-              failed = true;
+          // Kamen während des Kopierens noch Kopfzeilen dazu, auch sie kopieren (höchstens drei Runden)
+          for (let round = 0; round < 3; round++) {
+            // nur Mails, die im Archivordner noch fehlen
+            const { fresh, known } = this.missing(hdrs, this.messages(dest), key);
+            if (!round) {
+              job.skipped += skipped = known;
+            }
+            let broken = false;
+            for (let i = 0; i < fresh.length && !job.stop; i += 100) {
+              const part = fresh.slice(i, i + 100);
+              if (await this.copy(sub, part, dest, win)) {
+                job.copied += part.length;
+                mine += part.length;
+              } else {
+                failed || job.failed.push(sub.prettyName);
+                failed = broken = true;
+                break;
+              }
+              status(tr("Archiving {folder}… {n} messages", { folder: sub.prettyName, n: job.copied }));
+              progress(sub, { state: "busy", copied: skipped + mine, total: hdrs.length });
+            }
+            const now = this.messages(sub);
+            if (broken || job.stop || now.length <= hdrs.length) {
               break;
             }
-            status(tr("Archiving {folder}… {n} messages", { folder: sub.prettyName, n: job.copied }));
-            progress(sub, { state: "busy", copied: known + mine, total: hdrs.length });
+            hdrs = now;
           }
           // Abschluss: wie viele Mails der Quelle jetzt im Archiv liegen
-          const archived = hdrs.length - this.newOnly(hdrs, this.messages(dest), h => this.msgKey(h)).fresh.length;
+          const archived = hdrs.length - this.missing(hdrs, this.messages(dest), key).fresh.length;
+          if (archived < hdrs.length && !failed && !job.stop) {
+            job.failed.push(sub.prettyName);
+            failed = true;
+          }
           job.done.push({ folder: sub, dest, source: hdrs.length });
           progress(sub, { state: failed ? "failed" : job.stop ? "stopped" : "done", copied: mine, total: hdrs.length, archived });
           await walk(sub, dest);

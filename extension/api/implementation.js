@@ -8104,17 +8104,48 @@ function hookTaskCards(win, restorers) {
     row.append(el("div", "mc-tc-body mc-tc-new-text", tr("New Task")));
     return row;
   };
-  const startNewTask = row => {
-    const calendar = win.getSelectedCalendar?.();
-    if (!calendar || calendar.readOnly || editing) {
+  // vom Kalender abgelehnte neue Aufgabe: Hinweis, und der Titel steht wieder in
+  // der Zeile, wenn sie noch leer offen ist; sonst holt ihn „Edit“ dorthin zurück
+  // (ohne Zeile, z. B. in der Tabelle oder in Mail: ins Schnellfenster)
+  const newTaskRejected = (row, task, calendar) => {
+    const input = editing == row ? row.querySelector("input") : null;
+    if (input && !input.value) {
+      input.value = task.title;
+      row.__mcRetry = { title: task.title, id: task.id };
+      row.__mcFailed = showSaveFailed(win, task.title, calendar);
       return;
     }
+    showSaveFailed(win, task.title, calendar, () => {
+      const next = list.checkVisibility() ? list.querySelector(".mc-tc-new:not([data-editing])") : null;
+      if (next && startNewTask(next, { title: task.title, id: task.id })) {
+        return true;
+      }
+      if (!enhancer) {
+        return false;
+      }
+      enhancer.openQuickCreate(win, "task", null, null, { values: { title: task.title, calendar: calendar.id }, uid: task.id });
+      return true;
+    });
+  };
+  const startNewTask = (row, again = null) => {
+    const calendar = win.getSelectedCalendar?.();
+    if (!calendar || calendar.readOnly || editing) {
+      return false;
+    }
     const input = el("input", "mc-tc-new-input");
+    input.value = again?.title || "";
+    row.__mcRetry = again;
     input.setAttribute("aria-label", tr("New Task"));
     row.querySelector(".mc-tc-body").replaceChildren(input);
     row.setAttribute("data-editing", "");
     editing = row;
+    const settled = () => {
+      row.__mcFailed?.();
+      row.__mcFailed = null;
+      row.__mcRetry = null;
+    };
     const stop = () => {
+      settled();
       editing = null;
       schedule();
     };
@@ -8139,6 +8170,8 @@ function hookTaskCards(win, restorers) {
         const task = new CalTodo();
         task.title = title;
         task.calendar = calendar;
+        // (derselbe Titel noch einmal: dieselbe Kennung, siehe Schnellfenster)
+        task.id = row.__mcRetry?.title == title ? row.__mcRetry.id : cal.getUUID();
         // in „Today“ bzw. „Scheduled“ fällig heute – sonst verschwände sie gleich aus der Ansicht
         const key = Services.prefs.getCharPref("extensions.mailcards.taskList", "all");
         if (key == "today" || key == "scheduled") {
@@ -8150,10 +8183,16 @@ function hookTaskCards(win, restorers) {
         } else if (key == "archived") {
           task.setProperty(TASK_ARCHIVED_PROP, "1");
         }
-        win.doTransaction("add", task, calendar, null, null);
+        win.doTransaction("add", task, calendar, null, null).catch(e => {
+          log("new task error", String(e).slice(0, 160));
+          if (!win.closed && list.isConnected && !Services.startup.shuttingDown) {
+            newTaskRejected(row, task, calendar);
+          }
+        });
       } catch (e) {
         log("new task error", e);
       }
+      settled();
       input.value = "";
     });
     input.addEventListener("blur", () => win.setTimeout(() => {
@@ -8166,6 +8205,7 @@ function hookTaskCards(win, restorers) {
       }
     }, 0));
     input.focus();
+    return true;
   };
   const schedule = () => {
     if (!pending) {
@@ -8332,6 +8372,7 @@ function hookTaskCards(win, restorers) {
   schedule();
   restorers?.push(() => {
     toggleCmd?.removeEventListener("command", onToggle, true);
+    saveFailedNotes.forEach(remove => remove());
     win.removeEventListener("popupshowing", onMenuShowing, true);
     if (editPlace) {
       const [parent, next, l10n] = editPlace;

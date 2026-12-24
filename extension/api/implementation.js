@@ -10859,8 +10859,22 @@ function hideSearchEnginePref(doc, restorers) {
   });
 }
 
+// Hauptfenster, in dem die Einstellungsseite liegt (nicht das zuletzt benutzte: bei zwei
+// Hauptfenstern wirkten die Karten sonst im falschen oder, nach dessen Schließen, in keinem
+// Fenster); wird bei jedem Klick neu bestimmt, ersatzweise das zuletzt benutzte
+function prefMailWin(doc) {
+  let top = null;
+  try {
+    top = doc.defaultView?.browsingContext?.topChromeWindow;
+  } catch {}
+  if (top && !top.closed && top.document?.documentElement?.getAttribute("windowtype") == "mail:3pane") {
+    return top;
+  }
+  return Services.wm.getMostRecentWindow("mail:3pane");
+}
+
 function addPrefTools(doc, restorers) {
-  const mailWin = Services.wm.getMostRecentWindow("mail:3pane");
+  const mailWin = prefMailWin(doc);
   const deck = doc.getElementById("paneDeck");
   if (!mailWin || !deck) {
     return;
@@ -10878,7 +10892,7 @@ function addPrefTools(doc, restorers) {
     });
   }
   const X = "http://www.w3.org/1999/xhtml";
-  const item = id => mailWin.document.getElementById(id);
+  const item = id => prefMailWin(doc).document.getElementById(id);
   const label = id => (item(id)?.getAttribute("label") || "").replace(/…$/, "") + (item(id)?.getAttribute("label")?.endsWith("…") ? "…" : "");
   for (const [id, pane, before, legendText, rows] of PREF_TOOLS) {
     if (doc.getElementById(id)) {
@@ -10928,7 +10942,7 @@ function addPrefTools(doc, restorers) {
         // nicht anbietet (kein Ordner gewählt, offline) – wie im Menü
         const b = doc.createElementNS(X, "button");
         b.textContent = label(row.button);
-        const pane = () => mailWin.gTabmail?.tabInfo.find(t => t.mode?.name == "mail3PaneTab")?.chromeBrowser?.contentWindow;
+        const pane = () => prefMailWin(doc).gTabmail?.tabInfo.find(t => t.mode?.name == "mail3PaneTab")?.chromeBrowser?.contentWindow;
         const ctl = () => pane()?.commandController;
         const able = () => {
           try {
@@ -10969,7 +10983,7 @@ function addPrefTools(doc, restorers) {
         // Thunderbird setzt „checked“ meist als leeres Attribut (toggleAttribute),
         // bei Einträgen mit command= am Befehl
         const checked = el => {
-          const src = (el?.getAttribute("command") && mailWin.document.getElementById(el.getAttribute("command"))) || el;
+          const src = (el?.getAttribute("command") && prefMailWin(doc).document.getElementById(el.getAttribute("command"))) || el;
           return !!src?.hasAttribute("checked") && src.getAttribute("checked") != "false";
         };
         const sync = () => (box.checked = row.pref
@@ -10981,9 +10995,9 @@ function addPrefTools(doc, restorers) {
             // über die Einstellung: Thunderbirds Befehl (Zoom) ist im
             // Einstellungs-Tab je nach Version gesperrt und bliebe ohne Wirkung
             Services.prefs.setBoolPref(row.pref, box.checked != !!row.invert);
-          } else if (row.call && typeof mailWin[row.call] == "function") {
+          } else if (row.call && typeof prefMailWin(doc)[row.call] == "function") {
             try {
-              mailWin[row.call]();
+              prefMailWin(doc)[row.call]();
             } catch (e) {
               // umgeschaltet ist schon; nur das Neuzeichnen der (noch nie gezeigten) Kalenderansicht scheitert
               log("pref tool", row.call, String(e).slice(0, 120));
@@ -10991,7 +11005,7 @@ function addPrefTools(doc, restorers) {
           } else {
             item(row.toggle)?.doCommand();
           }
-          mailWin.setTimeout(sync, 50);
+          prefMailWin(doc).setTimeout(sync, 50);
         });
         card.addEventListener("focusin", sync);
         lab.append(box, " ", label(row.toggle));

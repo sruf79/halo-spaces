@@ -181,6 +181,22 @@ class RequestMemo {
   }
 }
 
+// Mehrere Auslöser bis zum nächsten Bild ergeben einen Durchlauf von fn (fitWideMessage: je geladenem Bild
+// sonst ein eigener Durchlauf mit zwei Neuberechnungen der ganzen Mail)
+function coalesceFrame(raf, fn) {
+  let queued = false;
+  return () => {
+    if (queued) {
+      return;
+    }
+    queued = true;
+    raf(() => {
+      queued = false;
+      fn();
+    });
+  };
+}
+
 // Schlüssel einer Mail in der Merkliste der Vorschau-Anfragen
 function previewKey(hdr) {
   return `${hdr.folder?.URI}#${hdr.messageKey}`;

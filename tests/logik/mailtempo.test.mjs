@@ -44,3 +44,20 @@ test("Vorschau-Merkliste: Eintrag weg nach beendeter Anfrage mit Text, ohne Text
   assert.equal(m.size, 5000);
   assert.ok(!m.has("id0") && m.has("id11999"), "ältester Eintrag fällt zuerst");
 });
+
+test("Breite Mail: 20 gleichzeitig geladene Bilder ergeben höchstens 2 Durchläufe, später Ausgelöstes läuft wieder", () => {
+  const { coalesceFrame } = lade();
+  let rahmen = [];
+  let lauf = 0;
+  const schedule = coalesceFrame(cb => rahmen.push(cb), () => lauf++);
+  for (let i = 0; i < 20; i++) {
+    schedule();
+  }
+  assert.equal(rahmen.length, 1);
+  rahmen.shift()();
+  assert.ok(lauf <= 2 && lauf == 1);
+  schedule();
+  assert.equal(rahmen.length, 1);
+  rahmen.shift()();
+  assert.equal(lauf, 2);
+});

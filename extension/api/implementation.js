@@ -1971,7 +1971,7 @@ function savedUserPrefs() {
     return {}; // gewollt: noch nichts gemerkt (oder unlesbar)
   }
 }
-function rememberUserPref(name) {
+function rememberUserPref(name, behalten = false) {
   const saved = savedUserPrefs();
   if (name in saved) return;
   const soll = HALO_FIXED_PREFS[name];
@@ -1979,7 +1979,7 @@ function rememberUserPref(name) {
   try {
     if (Services.prefs.prefHasUserValue(name)) v = fixedPrefValue(name, soll);
   } catch {} // gewollt: Wert anderen Typs, dann Thunderbirds Vorgabe zurück
-  saved[name] = v === soll ? null : v;
+  saved[name] = v === soll && !behalten ? null : v;
   Services.prefs.setStringPref(SAVED_USER_PREFS, JSON.stringify(saved));
 }
 function restoreUserPrefs() {
@@ -1997,12 +1997,13 @@ function restoreUserPrefs() {
   Services.prefs.clearUserPref(SAVED_USER_PREFS);
 }
 // beim Start (und nach einem Test) wieder umstellen; steht dabei schon der Wert von halo.spaces da (von einer älteren
-// Fassung umgestellt), wird „keiner gesetzt“ gemerkt, sonst gäbe es beim Abschalten nichts zurückzustellen
-function holdUserPrefs() {
+// Fassung umgestellt), wird „keiner gesetzt“ gemerkt, sonst gäbe es beim Abschalten nichts zurückzustellen;
+// nur bei echter Erstinstallation (noch keine halo-Einstellung im Profil) gilt ein gleicher Wert als Wert des Nutzers
+function holdUserPrefs(firstInstall = false) {
   userPrefsReleased = false;
   for (const [name, soll] of Object.entries(HALO_FIXED_PREFS)) {
     try {
-      if (Services.prefs.prefHasUserValue(name) && fixedPrefValue(name, soll) === soll) rememberUserPref(name);
+      if (Services.prefs.prefHasUserValue(name) && fixedPrefValue(name, soll) === soll) rememberUserPref(name, firstInstall);
     } catch {} // gewollt: Wert anderen Typs, stellt die Angleichung gleich danach um und merkt ihn dabei
   }
 }
@@ -11175,7 +11176,7 @@ class CardEnhancer {
     Services.prefs.addObserver(CONTACT_PHOTOS_PREF, photosObs);
     this.restorers.push(() => Services.prefs.removeObserver(CONTACT_PHOTOS_PREF, photosObs));
     // Mailliste nur als Karten, vertikal – beim Start bestehende Profile umstellen
-    holdUserPrefs();
+    holdUserPrefs(firstInstall);
     syncListView();
     syncTitlebar();
     const titleObs = { observe: () => Services.tm.dispatchToMainThread(syncTitlebar) };

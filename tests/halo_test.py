@@ -19515,6 +19515,62 @@ def server_checks(m, results):
             return ok, f"{res} offen gesendet: {len(sent('offen'))} {offen[:700]!r} geheim gesendet: {len(sent('geheim'))} {raw[:700]!r}"
         check("Testkonto: Später senden im Konto mit OpenPGP-Schlüssel – Mails kommen an wie mit „Senden“, Signatur gültig", send_later_openpgp, results)
 
+        def send_later_edit():
+            # Geplante Mail öffnen, ändern, sichern, schließen: sie bleibt mit derselben Zeit geplant und geht mit dem neuen Text hinaus,
+            # genau einmal. Ist die Zeit beim Schließen vorbei, fragt halo.spaces; „Senden“ schickt sie sofort und nur einmal
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            sent = lambda n: [g for g in servers.smtp.sent[before:] if f"Halo Umplanen {n}" in g[2]]
+            res = {}
+            try:
+                for fall in ("gleich", "vorbei"):
+                    res[fall] = m.js(later_compose % (ADDON_ID, key) + r"""
+                      const fall = "%s", titel = "Halo Umplanen " + fall, out = {};
+                      const neu = await openCompose(titel);
+                      const at = Date.now() + (fall == "gleich" ? 25000 : 12000);
+                      SL.schedule(neu, new Date(at)); await bis(() => neu.closed, "geplant", 20000);
+                      const hdr = await findDraft(titel); await bis(() => !SL.busy, "keine Runde läuft", 10000);
+                      out.geplant = SL.scheduledAt(hdr) == at;
+                      MailServices.compose.OpenComposeWindow(null, hdr, drafts.getUriForMsg(hdr), Ci.nsIMsgCompType.Draft, Ci.nsIMsgCompFormat.Default, ident, null, null);
+                      const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                      await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000);
+                      const leiste = await until(() => cw.document.querySelector('notification-message[value="mcSendLater"]'), 4000);
+                      out.leiste = leiste ? (leiste.shadowRoot?.textContent || "") + leiste.textContent + (leiste.message || "") : null;
+                      await ruhig(1000);
+                      const text = cw.document.getElementById("messageEditor").contentDocument.body;
+                      text.append("Neuer Text."); cw.gContentChanged = true;
+                      await cw.SaveAsDraft(); await bis(() => !cw.gSaveOperationInProgress && !cw.gWindowLocked, "gesichert", 10000);
+                      const gesichert = await bis(() => { try { drafts.updateFolder(null); } catch {}; return [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == titel && SL.scheduledAt(h) && !(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted)); }, "gesicherter Entwurf mit Sendezeit", 8000).catch(() => null);
+                      out.gesichert = !!gesichert && SL.scheduledAt(gesichert) == at;
+                      if (fall == "vorbei") {
+                        const frage = SL.askPassed; out.fragen = 0; SL.askPassed = async () => { out.fragen++; return "send"; };
+                        await bis(() => Date.now() > at, "Sendezeit vorbei", 15000);
+                        try { cw.goDoCommand("cmd_close"); out.zu = !!(await until(() => cw.closed, 20000)); } finally { if (frage) SL.askPassed = frage; else delete SL.askPassed; }
+                      } else {
+                        cw.goDoCommand("cmd_close"); out.zu = !!(await until(() => cw.closed, 20000));
+                        out.rest = at - Date.now();
+                        await bis(() => Date.now() >= at, "Sendezeit erreicht", 26000);
+                      }
+                      await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(true);
+                      out.dateien = SL.jobs?.size;
+                      return out;""" % fall)
+                    for _ in range(40):
+                        if sent(fall):
+                            break
+                        time.sleep(0.5)
+                # 5 s ohne weitere Mail belegen, dass nichts ein zweites Mal hinausgeht (feste Wartezeit: es soll nichts geschehen)
+                m.js(later_compose % (ADDON_ID, key) + 'await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(true); return true;')
+                time.sleep(5)
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + 'await cleanup("Halo Umplanen vorbei"); return true;')
+                m.js(later_compose % (ADDON_ID, key) + 'await cleanup("Halo Umplanen gleich"); return true;')
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = (all(r_.get("geplant") and r_.get("gesichert") and r_.get("zu") and "Send Later" in (r_.get("leiste") or "") and r_.get("dateien") == 0 for r_ in res.values())
+                  and res["vorbei"].get("fragen") == 1
+                  and all(len(sent(n)) == 1 and "Neuer Text." in sent(n)[0][2] and "x-halo-" not in sent(n)[0][2].lower() for n in ("gleich", "vorbei")))
+            return ok, f"{res} gesendet: { {n: [g[2][-200:] for g in sent(n)] for n in ('gleich', 'vorbei')} }"
+        check("Testkonto: Später senden – geplante Mail bearbeiten: Sendezeit steht im Fenster und bleibt nach Sichern und Schließen, hinaus geht einmal der neue Text; ist die Zeit vorbei, kommt eine Rückfrage", send_later_edit, results)
+
         def scheduled_open():
             # „Send Later“ in den Favoriten: Doppelklick öffnet den Entwurf zum Bearbeiten (nicht zum Lesen) mit der Identität seines Kontos;
             # solange er offen ist, geht er auch zur Sendezeit nicht hinaus (sonst käme er mit „Senden“ dort zweimal an), danach schon

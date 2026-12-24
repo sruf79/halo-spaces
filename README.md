@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3590">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3600">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -220,6 +220,15 @@ in **Settings → halo.spaces** (including the light and motion in the glass tub
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.60.0
+
+- **Sidebar**: the space tiles are now one slim glass tube with all your spaces in it; a neon ring in the color of the space marks the active one, with a short soft light in the glass around it. The light line and the light cone next to the folder list are gone
+- **Sidebar**: when you switch spaces, the ring closes to a point, a line of light runs through the tube to the new space, and the ring opens there. The new space itself opens right away. The motion is off when your system is set to reduce motion
+- **Settings**: "Sidebar glow" is now called "Color glow" and turns off both the light and the motion; your choice is kept
+- **Sidebar**: the button that shows and hides the sidebar has a new symbol
+- **Sidebar**: Settings can now be moved by dragging like the other spaces; the Spaces menu and ⌘1 to ⌘5 follow the order
+- **Welcome**: the window after installing now has four short pages instead of one long one
 
 ## What's new in 3.59.0
 

@@ -504,6 +504,9 @@ class EnhancerHaloFenster {
     const start = api.weather();
     let weatherDone = start.on ? (start.place ? "city" : "here") : "off";
     let placeDone = start.on ? start.place : "";
+    // nach einem Fehlschlag (Ort nicht gefunden, Ortung nicht möglich) gilt
+    // auch gespeichert wieder die letzte gelungene Wahl
+    const keepWeather = () => weatherDone == "off" ? api.setWeather(false) : api.setWeather(true, weatherDone == "city" ? placeDone : "");
     const showWeather = v => {
       weatherPage.dataset.weather = v == "off" ? "off" : "on";
     };
@@ -534,11 +537,22 @@ class EnhancerHaloFenster {
         status.textContent = "";
         await api.setWeather(false);
       } else if (v == "here") {
-        weatherDone = "here";
-        placeDone = "";
         status.classList.remove("bad");
         status.textContent = tr("Locating …");
-        weatherResult(await api.setWeather(true, ""));
+        const r = await api.setWeather(true, "");
+        // inzwischen anders gewählt: diese Wahl gilt
+        if (weather.value != "here") {
+          return;
+        }
+        if (r.ok) {
+          weatherDone = "here";
+          placeDone = "";
+        } else {
+          keepWeather();
+        }
+        if (!hw.closed) {
+          weatherResult(r);
+        }
       } else {
         cityInput.value = placeDone;
         cityInput.focus();
@@ -565,6 +579,9 @@ class EnhancerHaloFenster {
       status.classList.remove("bad");
       status.textContent = tr("Searching …");
       const r = await api.setWeather(true, text);
+      if (!r.ok && weather.value == "city") {
+        keepWeather();
+      }
       if (hw.closed) {
         return false;
       }

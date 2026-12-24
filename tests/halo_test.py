@@ -4889,6 +4889,87 @@ def reading_checks(m, results):
         return ok, f"falsch: {falsch}; {res}"
     check("Leseansicht: Entwurf in der Konversation ist als „Draft“ gekennzeichnet und nie Ziel einer Antwort (ohne Auswahl, gewählt, eigenes Fenster); neu gespeichert oder gelöscht folgt die Karte", conversation_drafts, results)
 
+    def conversation_card_more_commands():
+        # Konversation: auch Schlagwörter, Stern, Gelesen, Spam, Speichern, Drucken, Öffnen und Regel anlegen wirken auf die
+        # umrandete Karte bzw. die Karte unter dem Zeiger, die in der Liste gewählte Mail bleibt unberührt; das
+        # Rechtsklick-Menü zeigt Häkchen und Punkte nach dem Stand der Karte. Speichern, Drucken, Öffnen und Regel sind
+        # Attrappen
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("KrEingang"), gesendet = folder("KrGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Weitere", "halo-kr-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Weitere", "halo-kr-2", "halo-kr-1", 50);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 1, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 2);
+          const a3 = await openFolder(eingang);
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          const calls = [], echt = { save: w.SaveAsFile, print: w.PrintUtils.startPrintWindow, filter: w.MsgFilters, open: MailUtils.displayMessages };
+          const wer = uri => uri.split("#").pop();
+          w.SaveAsFile = uris => calls.push("speichern " + uris.map(wer));
+          w.PrintUtils.startPrintWindow = bc => calls.push("drucken " + (bc == karte(a3, "halo-kr-2")?.querySelector(".mc-conv-browser").contentWindow.getMessagePaneBrowser().browsingContext ? "karte" : "anderes"));
+          w.MsgFilters = (email, f) => calls.push(`regel ${email} ${f.name}`);
+          MailUtils.displayMessages = hdrs => calls.push("öffnen " + hdrs.map(kurzId));
+          const out = {};
+          try {
+            await choose(a3, "halo-kr-1", ["halo-kr-1", "halo-kr-2"]);
+            const cc = a3.commandController, k = hdr(gesendet, "halo-kr-2"), l = hdr(eingang, "halo-kr-1");
+            const stand = h => [h.getStringProperty("keywords"), h.isFlagged, h.isRead, h.getStringProperty("junkscore") == "100"].join("|");
+            k.folder.markMessagesRead([k], true); l.folder.markMessagesRead([l], true); await ruhig(300);
+            const listeVorher = stand(l);
+            karte(a3, "halo-kr-2").dispatchEvent(new a3.MouseEvent("click", { bubbles: true })); await ruhig(300);
+            out.frei = ["cmd_tag", "cmd_tag1", "cmd_removeTags", "cmd_markAsFlagged", "cmd_markAsUnread", "cmd_markAsJunk", "cmd_saveAsFile", "cmd_print", "cmd_openMessage", "cmd_createFilterFromMenu"].filter(c => !cc.isCommandEnabled(c));
+            cc.doCommand("cmd_tag1"); cc.doCommand("cmd_toggleTag", { target: { value: "$label2" } }); cc.doCommand("cmd_markAsFlagged"); cc.doCommand("cmd_markAsUnread"); await ruhig(400);
+            out.karte = stand(k);
+            // Rechtsklick-Menü: auf der Karte mit Schlagwort und auf der anderen
+            const ctx = a3.document.getElementById("mailContext");
+            const menue = async id => {
+              const cw = karte(a3, id).querySelector(".mc-conv-browser").contentDocument.getElementById("messagepane").contentWindow;
+              const r = cw.document.body.getBoundingClientRect();
+              if (cw.synthesizeMouseEvent) cw.synthesizeMouseEvent("contextmenu", r.left + 20, r.top + 10, { button: 2, buttons: 2, clickCount: 1 }, {});
+              else cw.windowUtils.sendMouseEvent("contextmenu", r.left + 20, r.top + 10, 2, 1, 0);
+              await until(() => ctx.state == "open", 3000); await ruhig(300);
+              const d = a3.document, sichtbar = i => { const el = d.getElementById(i); return !!el && !el.hidden; };
+              const res = { haken: [...d.querySelectorAll("#mailContext-tagpopup > menuitem[checked]")].map(i => i.getAttribute("value")).join(),
+                stern: !!d.getElementById("mailContext-markFlagged")?.hasAttribute("checked"), gelesen: sichtbar("mailContext-markRead"), ungelesen: sichtbar("mailContext-markUnread"), tags: sichtbar("mailContext-tags") };
+              ctx.hidePopup(); await until(() => ctx.state == "closed", 3000); await ruhig(300);
+              return res;
+            };
+            out.menueKarte = await menue("halo-kr-2");
+            out.menueAndere = await menue("halo-kr-1");
+            cc.doCommand("cmd_removeTags"); cc.doCommand("cmd_toggleRead"); cc.doCommand("cmd_markAsFlagged"); await ruhig(400);
+            out.zurueck = stand(k);
+            cc.doCommand("cmd_saveAsFile"); cc.doCommand("cmd_print"); cc.doCommand("cmd_openMessage"); cc.doCommand("cmd_createFilterFromMenu");
+            // Doppelklick in der Liste öffnet weiter die Zeile
+            cc.doCommand("cmd_openMessage", { target: a3.threadTree.getRowAtIndex(a3.threadTree.selectedIndex), button: 0 });
+            out.aufrufe = calls.splice(0).map(x => x.replace(" " + k.messageKey, " karte"));
+            cc.doCommand("cmd_markAsJunk"); await ruhig(500);
+            const jetzt = [root.getChildNamed("KrGesendet"), ...["Junk", "Spam"].filter(n => root.containsChildNamed(n)).map(n => root.getChildNamed(n))].flatMap(f => [...f.messages]).find(h => kurzId(h) == "halo-kr-2");
+            out.spam = jetzt?.getStringProperty("junkscore");
+            out.liste = stand(hdr(eingang, "halo-kr-1")) == listeVorher;
+          } finally {
+            w.SaveAsFile = echt.save; w.PrintUtils.startPrintWindow = echt.print; w.MsgFilters = echt.filter; MailUtils.displayMessages = echt.open;
+            // der Spamfilter hat eine Mail gelernt: vergessen, sonst gelten spätere Testmails als Spam
+            Cc["@mozilla.org/messenger/filter-plugin;1?name=bayesianfilter"].getService(Ci.nsIJunkMailPlugin).resetTrainingData();
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        soll = {"frei": [], "karte": "$label1 $label2|true|false|false",
+                "menueKarte": {"haken": "$label1,$label2", "stern": True, "gelesen": True, "ungelesen": False, "tags": True},
+                "menueAndere": {"haken": "", "stern": False, "gelesen": False, "ungelesen": True, "tags": True},
+                "zurueck": "|false|true|false",
+                "aufrufe": ["speichern karte", "drucken karte", "öffnen halo-kr-2", "regel halo@example.invalid KrGesendet", "öffnen halo-kr-1"],
+                "spam": "100", "liste": True}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: Schlagwörter, Stern, Gelesen, Spam, Speichern, Drucken, Öffnen und Regel wirken in der Konversation auf die umrandete Karte bzw. die Karte unter dem Zeiger, nicht auf die Mail der Liste", conversation_card_more_commands, results)
+
     def single_mail_no_frame():
         # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da
         # erscheint nach einem klick auf den mail-content kein blauer rahmen“): eine einzelne Mail bekommt nie einen

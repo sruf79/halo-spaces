@@ -10911,7 +10911,7 @@ class CardEnhancer {
     this.searchPausers = new Set(); // je Mailansicht: laufende Suche beim Scrollen anhalten (hookSearchPause)
     this.restorers = [];
     this.winRestorers = new WeakMap();
-    this.requested = new Set();
+    this.requested = new RequestMemo();
     this.pendingPreview = new Map();
     this.previewTimer = null;
     this.fullQueue = [];

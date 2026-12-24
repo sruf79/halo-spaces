@@ -24,3 +24,23 @@ test("Mailliste: Datumsformatierer werden gemerkt (höchstens 2 bei 100 Aufrufen
   appleListDate(at(22), jetzt);
   assert.equal(angelegt, vorher + 2);
 });
+
+test("Vorschau-Merkliste: Eintrag weg nach beendeter Anfrage mit Text, ohne Text frei nach der Wartezeit, Obergrenze 5000", () => {
+  const { RequestMemo, previewKey } = lade();
+  assert.equal(previewKey({ folder: { URI: "imap://x/INBOX" }, messageKey: 7 }), "imap://x/INBOX#7");
+  const m = new RequestMemo();
+  m.add("a");
+  assert.ok(m.has("a"), "laufende Anfrage bleibt vermerkt");
+  m.done("a", true);
+  assert.ok(!m.has("a") && m.size == 0, "mit Text: Eintrag weg");
+  m.add("b");
+  m.done("b", false, 1000);
+  assert.ok(m.has("b", 1000 + 9 * 60 * 1000), "ohne Text: bis zur Wartezeit gesperrt");
+  assert.ok(!m.has("b", 1000 + 10 * 60 * 1000), "nach 10 Minuten wieder frei");
+  assert.equal(m.size, 0);
+  for (let i = 0; i < 12000; i++) {
+    m.add(`id${i}`);
+  }
+  assert.equal(m.size, 5000);
+  assert.ok(!m.has("id0") && m.has("id11999"), "ältester Eintrag fällt zuerst");
+});

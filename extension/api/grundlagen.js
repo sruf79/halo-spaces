@@ -135,6 +135,57 @@ function orgDomain(domain) {
     : lastTwo;
 }
 
+// Merkliste der Vorschau-Anfragen (mailkarten.js requestPreview): ein Eintrag steht nur, solange die Anfrage läuft.
+// Endet sie mit Text, verschwindet er; endet sie ohne Text, bleibt er für die Wartezeit (retryMs) stehen und gibt
+// die Mail danach wieder frei. Obergrenze: ältester Eintrag zuerst weg.
+class RequestMemo {
+  constructor(max = 5000, retryMs = 10 * 60 * 1000) {
+    this.max = max;
+    this.retryMs = retryMs;
+    this.map = new Map();
+  }
+
+  get size() {
+    return this.map.size;
+  }
+
+  has(id, now = Date.now()) {
+    const e = this.map.get(id);
+    if (!e) {
+      return false;
+    }
+    if (e.failedAt && now - e.failedAt >= this.retryMs) {
+      this.map.delete(id);
+      return false;
+    }
+    return true;
+  }
+
+  add(id) {
+    this.map.delete(id);
+    this.map.set(id, {});
+    while (this.map.size > this.max) {
+      this.map.delete(this.map.keys().next().value);
+    }
+  }
+
+  done(id, gotText, now = Date.now()) {
+    if (!this.map.has(id)) {
+      return;
+    }
+    if (gotText) {
+      this.map.delete(id);
+    } else {
+      this.map.set(id, { failedAt: now });
+    }
+  }
+}
+
+// Schlüssel einer Mail in der Merkliste der Vorschau-Anfragen
+function previewKey(hdr) {
+  return `${hdr.folder?.URI}#${hdr.messageKey}`;
+}
+
 // Datum in der Mailliste immer mit Uhrzeit: „Heute, 14:32“, „Gestern, 14:32“,
 // davor das ganze Datum (17.10.2026, 14:32) – kein Wochentag.
 // Formatiert wie der Mailkopf: Thunderbirds eigener Formatierer ohne Sprache

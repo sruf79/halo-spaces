@@ -2726,6 +2726,12 @@ class EnhancerMailkarten {
       // inzwischen gelöschte/verschobene Mails auslassen (Löschen gleich nach
       // dem Öffnen des Ordners) – deren Schlüssel kennt der Ordner nicht mehr
       const hdrs = all.filter(h => msgStillInFolder(h));
+      // gelöscht/verschoben: Anfrage beendet
+      for (const h of all) {
+        if (!hdrs.includes(h)) {
+          this.requested.done(previewKey(h), true);
+        }
+      }
       if (!hdrs.length) {
         continue;
       }
@@ -2736,6 +2742,8 @@ class EnhancerMailkarten {
         for (const hdr of hdrs) {
           if (!cleanPreview(hdr.getStringProperty("preview"))) {
             this.fullQueue.push(hdr);
+          } else {
+            this.requested.done(previewKey(hdr), true);
           }
         }
         this.pumpFull();
@@ -2779,6 +2787,7 @@ class EnhancerMailkarten {
     while (this.fullActive < 2 && this.fullQueue.length) {
       const hdr = this.fullQueue.shift();
       if (cleanPreview(hdr.getStringProperty("preview")) || !msgStillInFolder(hdr)) {
+        this.requested.done(previewKey(hdr), true);
         continue;
       }
       this.fullActive++;
@@ -2789,6 +2798,8 @@ class EnhancerMailkarten {
         }
         done = true;
         this.fullActive--;
+        // Anfrage beendet: mit Text frei, ohne Text (Fehlschlag, Zeitablauf) erst nach der Wartezeit
+        this.requested.done(previewKey(hdr), !!cleanPreview(hdr.getStringProperty("preview")));
         this.refreshPreviews();
         this.pumpFull();
       };

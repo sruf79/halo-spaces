@@ -57,3 +57,13 @@ test("Eigene Werte: inzwischen anders eingestellter Wert bleibt", () => {
   h.restoreUserPrefs();
   assert.equal(h.prefs.get("calendar.event.defaultlength"), 90);
 });
+
+test("Eigene Werte: bei Erstinstallation bleibt ein schon gleicher Wert des Nutzers (Layout vertikal, Löschen ohne Rückfrage) erhalten", () => {
+  const h = lade({ prefs: { "mail.pane_config.dynamic": 2, "calendar.item.promptDelete": false } });
+  h.holdUserPrefs(true); // Erstinstallation
+  h.syncListView();
+  h.syncCalendarDefaults();
+  h.restoreUserPrefs();
+  assert.equal(h.prefs.get("mail.pane_config.dynamic"), 2, "Layout bleibt vertikal");
+  assert.equal(h.prefs.get("calendar.item.promptDelete"), false, "Löschen ohne Rückfrage bleibt");
+});

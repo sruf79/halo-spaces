@@ -1343,9 +1343,29 @@ class EnhancerMailkarten {
   }
 
   startMailSearch(top, a3, folder, run, hits) {
-    const term = run.term;
     try {
       folder ??= this.searchFolder(true);
+      if (folder) {
+        this.startMailSearchIn(top, a3, folder, run, hits);
+      } else {
+        // „Lokale Ordner“ stehen noch nicht bereit (oder der Suchordner ist weg): kein Fehler von halo, der Lauf endet
+        // wie bei leerem Begriff; ohne Ordner würfe Thunderbird „this.virtualFolder is null“
+        debugLog("search: kein Suchordner");
+        if (this.searchRun === run) {
+          this.searchRun = null;
+        }
+        a3.document.documentElement.removeAttribute("mc-search-stage");
+        a3.document.documentElement.removeAttribute("mc-search-gloda");
+      }
+    } catch (e) {
+      log("mail search error", e);
+    }
+    this.updateListHeader(top);
+  }
+
+  startMailSearchIn(top, a3, folder, run, hits) {
+    const term = run.term;
+    {
       const { VirtualFolderHelper } = ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs");
       const wrapper = VirtualFolderHelper.wrapVirtualFolder(folder);
       if (a3.gFolder && !this.isSearchFolder(a3.gFolder)) {
@@ -1410,10 +1430,7 @@ class EnhancerMailkarten {
         }
       }
       this.clearSearchSelection(a3);
-    } catch (e) {
-      log("mail search error", e);
     }
-    this.updateListHeader(top);
   }
 
   // Neuer Begriff oder Bereich: keine Mail gewählt, rechts „No Message

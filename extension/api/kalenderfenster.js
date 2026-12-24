@@ -343,7 +343,6 @@ class EnhancerKalender {
       const customOption = select => select.querySelector('option[value="CUSTOM"]');
       const resetCustom = () => {
         panel.__mcRecurrence = null;
-        panel.__mcAlarms = null;
         panel.__mcAlertSpec = null;
         customOption(f.repeat).textContent = tr("Custom…");
         customOption(f.alert).textContent = tr("Custom…");
@@ -637,7 +636,6 @@ class EnhancerKalender {
           f.alert.value = preset;
         } else {
           panel.__mcAlertSpec = spec;
-          panel.__mcAlarms = [alarmOf(spec)];
           customOption(f.alert).textContent = shortForm(spec);
           f.alert.value = "CUSTOM";
         }
@@ -648,7 +646,6 @@ class EnhancerKalender {
       };
       function resetAlertCustom() {
         panel.__mcAlertSpec = null;
-        panel.__mcAlarms = null;
         customOption(f.alert).textContent = tr("Custom…");
       }
       ac.ok.addEventListener("click", okAlertCustom);
@@ -1042,9 +1039,12 @@ class EnhancerKalender {
         if (f.privacy.value != "PUBLIC" && !f.privacy.disabled) {
           item.setProperty("CLASS", f.privacy.value);
         }
-        if (!plain && f.alert.value == "CUSTOM" && panel.__mcAlarms) {
-          for (const alarm of panel.__mcAlarms) {
-            item.addAlarm(alarm.clone());
+        if (!plain && f.alert.value == "CUSTOM" && panel.__mcAlertSpec) {
+          // erst jetzt aus der Wahl bauen: wer nach OK auf Task umschaltet, bekommt
+          // die Erinnerung an der Fälligkeit statt am (fehlenden) Beginn
+          const spec = panel.__mcAlertSpec;
+          if (spec.kind == "date" || state.mode == "event" || item.dueDate) {
+            item.addAlarm(alarmOf(spec));
           }
         } else if (!plain && f.alert.value && f.alert.value != "CUSTOM" && (state.mode == "event" || item.dueDate)) {
           const alarm = new CalAlarm();

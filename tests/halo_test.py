@@ -23936,6 +23936,56 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Schnellfenster: Erinnerung „Custom…“ als Popover mit Pfeil an der Zeile, Zahl und Einheit, on date mit Monatskalender, Kurzform in der Zeile", quick_alert_custom, results)
 
+    def quick_alert_custom_task():
+        # Eigene Erinnerung „20 minutes before“ im Modus Event wählen, danach auf Task umschalten: die gespeicherte Aufgabe
+        # hat die Erinnerung an der Fälligkeit (related END, -PT20M), nicht am Beginn, den eine Aufgabe aus dem
+        # Schnellfenster nicht hat (früher blieb die beim OK fertig gebaute Erinnerung am Beginn hängen)
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          await toCalendar();
+          enh.openQuickCreate(w, "event");
+          const p = d.getElementById("mcQuickPanel"), f = p.__mc, ac = p.__mcAlertCustomParts;
+          await until(() => p.state == "open", 3000);
+          const setCal = () => { f.calendar.value = testCalendar().id; f.calendar.dispatchEvent(new w.Event("change")); };
+          const pick = (s, v) => { s.value = v; s.dispatchEvent(new w.Event("change", { bubbles: true })); };
+          const find = async t => { for (let i = 0; i < 40; i++) { const x = (await items(t))[0]; if (x) return x; await wait(100); } return null; };
+          const out = {};
+          try {
+            setCal();
+            f.title.value = "Halo Erinnerung Task"; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+            f.summary.click(); await ruhig(300);
+            pick(f.alert, "CUSTOM");
+            out.opened = !!(await until(() => ac.panel.state == "open", 3000));
+            ac.num.value = "20"; ac.num.dispatchEvent(new w.Event("input", { bubbles: true }));
+            pick(ac.unit, "M-");
+            ac.ok.click(); await until(() => ac.panel.state == "closed", 3000);
+            out.chosen = [f.alert.value, f.alert.selectedOptions[0]?.textContent];
+            f.segTask.click(); await ruhig(300);
+            setCal();
+            // Fälligkeit morgen, damit die Erinnerung nicht während der Prüfung fällig wird (siehe quick_checks)
+            const morgen = new Date(Date.now() + 864e5), zwei = n => String(n).padStart(2, "0");
+            pick(f.dueDate, `${morgen.getFullYear()}-${zwei(morgen.getMonth() + 1)}-${zwei(morgen.getDate())}`);
+            out.mode = [f.segTask.hasAttribute("selected"), f.hasDue.checked, f.alert.value];
+            p.hidePopup();
+            const td = await find("Halo Erinnerung Task");
+            await until(() => p.state == "closed", 3000);
+            const al = td?.getAlarms() || [];
+            out.task = td ? { due: !!td.dueDate, n: al.length, end: al[0]?.related == Ci.calIAlarm.ALARM_RELATED_END,
+                              offset: al[0]?.offset?.icalString || null } : null;
+          } finally {
+            if (ac.panel.state == "open") ac.panel.hidePopup();
+            if (p.state == "open") p.__mcDiscard();
+            await ruhig(300);
+            for (const x of await items("Halo Erinnerung Task")) { try { await x.calendar.deleteItem(x); } catch {} }
+          }
+          return out;''' % ADDON_ID)
+        task = (res or {}).get("task") or {}
+        ok = (res.get("opened") and res.get("chosen") == ["CUSTOM", "20 minutes before"] and res.get("mode") == [True, True, "CUSTOM"]
+              and task.get("due") and task.get("n") == 1 and task.get("end") and task.get("offset") == "-PT20M")
+        return ok, f"{res}"
+    check("Schnellfenster: eigene Erinnerung nach dem Umschalten auf Task an der Fälligkeit", quick_alert_custom_task, results)
+
     def natural_rules():
         # parseNatural direkt über das Experiment-Modul, „jetzt“ = Di 20.10.2026 15:00
         res = m.js('''

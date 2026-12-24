@@ -845,6 +845,8 @@ class ConversationCards {
     for (const b of this.win.top?.document.querySelectorAll("#unifiedToolbarContent button[is='mail-tab-button']") || []) {
       b.onCommandContextChange?.();
     }
+    // (Stern-Knopf, hookCardCommands)
+    this.onRefresh?.();
   }
 
   // angeklickte Karte wird die gewählte: Rahmen und Ziel der Toolbar-Befehle

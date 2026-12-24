@@ -83,6 +83,22 @@ function commandRedirectReady(cc) {
   return !!cc && typeof cc.doCommand == "function" && typeof cc.isCommandEnabled == "function";
 }
 
+// Mail der Karte, auf die die Mailbefehle dieser Mailansicht gerade wirken; null = Auswahl der Liste.
+// Einzige Quelle: mailContext.__mcCardHdr (mailliste.js, hookCardCommands)
+function cardHdrOf(mailWin) {
+  try {
+    return mailWin?.document.getElementById("mailContext")?.__mcCardHdr?.() || null;
+  } catch {
+    return null; // gewollt: Ansicht schon geschlossen
+  }
+}
+
+// Mails, deren Stand Rechtsklick-Menü, Menüleiste „Message“ und Stern-Knopf zeigen: die Karte, auf die die
+// Befehle wirken, sonst die Auswahl der Liste
+function cardStateHdrs(cardHdr, listHdrs) {
+  return cardHdr ? [cardHdr] : listHdrs || [];
+}
+
 class EnhancerMailkarten {
   // Stylesheet der Kartenansicht samt Höhe der Vorschau
   cardStyle() {

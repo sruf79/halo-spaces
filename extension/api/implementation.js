@@ -5316,6 +5316,9 @@ function hookMenubar(win, restorers) {
       return [];
     }
   };
+  // Konversation mit umrandeter Karte: Menüleiste „Message“ zeigt deren Mail (wie das Kontextmenü der Karte);
+  // null = kein Kartenziel, die Auswahl der Liste gilt
+  const cardHdr = () => (tab()?.mode?.name == "mail3PaneTab" ? cardHdrOf(a3()) : null);
 
   // eigene Untermenüs
   const msgMenu = make("menu", "mcViewMessageMenu", "Message");
@@ -5335,7 +5338,7 @@ function hookMenubar(win, restorers) {
     remindPopup.replaceChildren(...Remind.choices().map(([label, when]) => {
       const it = doc.createXULElement("menuitem");
       it.setAttribute("label", `${tr(label)} (${fmt.format(when)})`);
-      it.addEventListener("command", () => Remind.remind(selected(), when).catch(e => log("remind error", e)));
+      it.addEventListener("command", () => !cardHdr() && Remind.remind(selected(), when).catch(e => log("remind error", e)));
       return it;
     }));
   });
@@ -5693,7 +5696,8 @@ function hookMenubar(win, restorers) {
       copyLink.disabled = !selected()[0]?.messageId;
     }
     if (popup.id == "messageMenuPopup") {
-      const hdrs = selected();
+      const onCard = cardHdr();
+      const hdrs = cardStateHdrs(onCard, selected());
       const unread = hdrs.some(h => !h.isRead);
       const junk = hdrs.length == 1 && hdrs[0].getStringProperty("junkscore") == Ci.nsIJunkMailPlugin.IS_SPAM_SCORE;
       const set = (id, on) => {
@@ -5716,7 +5720,8 @@ function hookMenubar(win, restorers) {
         star.removeAttribute("type");
         star.setAttribute("label", tr(hdrs[0]?.isFlagged ? "Remove Star" : "Star"));
       }
-      remind.disabled = !Remind.canRemind(hdrs);
+      // „Erinnern“ hat für eine einzelne Karte keinen Weg (im Kontextmenü der Karte ausgeblendet): grau, nie die Liste
+      remind.disabled = !!onCard || !Remind.canRemind(hdrs);
       getMail.disabled = false;
     }
     // aktiver Bereich mit Häkchen (wie das aktive Fenster im Fenster-Menü)

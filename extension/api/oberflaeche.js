@@ -535,7 +535,10 @@ class EnhancerOberflaeche {
     }
     let starred = false;
     try {
-      starred = !!w.document.getElementById("tabmail")?.currentTabInfo?.message?.isFlagged;
+      const tab = w.document.getElementById("tabmail")?.currentTabInfo;
+      // Konversation mit umrandeter Karte: deren Stern, nicht der der Listen-Mail (der Befehl wirkt auf die Karte)
+      const onCard = tab?.mode?.name == "mail3PaneTab" ? cardHdrOf(tab.chromeBrowser?.contentWindow) : null;
+      starred = !!cardStateHdrs(onCard, tab?.message ? [tab.message] : [])[0]?.isFlagged;
     } catch {} // gewollt: kein Tab oder keine Nachricht, nicht markiert
     li.toggleAttribute("mc-starred", starred);
   }
@@ -1980,10 +1983,7 @@ class EnhancerOberflaeche {
         hdrs = [...(win.gDBView?.getSelectedMsgHdrs() || [])];
       } catch {} // gewollt: ohne Mailliste (z. B. Kontextmenü eines Ordners) gibt es keine gewählten Mails
       // Konversation: gilt das Menü einer Karte, zählt deren Mail (mailliste.js)
-      const cardHdr = popup.__mcCardHdr?.();
-      if (cardHdr) {
-        hdrs = [cardHdr];
-      }
+      hdrs = cardStateHdrs(popup.__mcCardHdr?.(), hdrs);
       const first = hdrs[0];
       const unread = hdrs.some(h => !h.isRead);
       const junk = first?.getStringProperty("junkscore") == Ci.nsIJunkMailPlugin.IS_SPAM_SCORE && hdrs.length == 1;

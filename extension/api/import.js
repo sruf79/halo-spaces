@@ -982,7 +982,7 @@ const PstImport = {
         continue;
       }
       job.folders++;
-      const have = new Set(ArchiveAccount.messages(dest).map(h => h.messageId));
+      const have = new Set((ArchiveAccount.messages(dest) || []).map(h => h.messageId));
       let mine = 0, failed = 0;
       this.flushStatus();
       status(tr("Importing {folder}…", { folder: f.name }));
@@ -1544,16 +1544,18 @@ const ArchiveAccount = {
     }
     return f;
   },
-  // IMAP: Kopfzeilen des Ordners auf den Stand des Servers bringen
-  // Ergebnis: true, wenn der Ordner vollständig vom Server gelesen ist; false, wenn 60 s lang nichts
-  // voranging oder der Abruf scheitert – dann ist der Stand der Quelle unvollständig und der Ordner gilt
-  // als nicht kopiert, statt mit einer Teilliste „✓“ zu zeigen
+  // Kopfzeilen des Ordners auf den Stand des Servers bringen (IMAP, Exchange und alle übrigen außer POP3,
+  // das run() einmal je Konto abruft). Ergebnis: { refreshed, server }
+  // refreshed: "yes" – Abruf bestätigt; "no" – 60 s lang nichts vorangegangen oder Abruf gescheitert;
+  // "unsupported" – der Ordner lässt sich nicht abrufen. Nur "yes" erlaubt ein „✓“ (verdict)
+  // server: Zahl der Mails, die der Server zuletzt gemeldet hat (nur IMAP), sonst null
   update(folder) {
     const { setTimeout, clearTimeout } = this.timers();
+    const imap = folder.server.type == "imap";
     return new Promise(resolve => {
       // (Ordner ohne eigene Mails wie „[Gmail]“ lassen sich nicht abrufen und sind leer vollständig)
-      if (folder.server.type != "imap" || folder.getFlag(Ci.nsMsgFolderFlags.ImapNoselect)) {
-        resolve(true);
+      if (imap && folder.getFlag(Ci.nsMsgFolderFlags.ImapNoselect)) {
+        resolve({ refreshed: "yes", server: null });
         return;
       }
       const listener = {
@@ -1564,14 +1566,26 @@ const ArchiveAccount = {
         },
       };
       let finished = false, t = null;
-      const done = complete => {
+      // Zahl am Server: Eigenschaft der IMAP-Ordner, gesetzt beim Abruf (nicht lesbar: null, dann entscheidet die lokale Liste)
+      const serverTotal = () => {
+        if (!imap) {
+          return null;
+        }
+        try {
+          const n = folder.QueryInterface(Ci.nsIMsgImapMailFolder).serverTotal;
+          return Number.isFinite(n) && n >= 0 ? n : null;
+        } catch {
+          return null;
+        }
+      };
+      const done = (complete, state) => {
         if (finished) {
           return;
         }
         finished = true;
         clearTimeout(t);
         MailServices.mailSession.RemoveFolderListener(listener);
-        resolve(complete);
+        resolve({ refreshed: state || (complete ? "yes" : "no"), server: complete ? serverTotal() : null });
       };
       // Zahl der Kopfzeilen beobachten: bei großen Ordnern kommen sie noch lange nach dem Ende des Abrufs.
       // Ohne „FolderLoaded“ ist der Ordner erst fertig, wenn danach 3 s nichts mehr dazukam
@@ -1599,6 +1613,16 @@ const ArchiveAccount = {
       };
       t = setTimeout(tick, 250);
       MailServices.mailSession.AddFolderListener(listener, Ci.nsIFolderListener.event);
+      // Exchange (ews, graph, Owl) und alles Unbekannte: Abruf wie beim Öffnen des Ordners, fertig mit „FolderLoaded“.
+      // Vorher wurde hier gar nicht abgerufen und die lokal bekannte Liste (auch leer) bekam ein „✓“
+      if (!imap) {
+        try {
+          folder.updateFolder(null);
+        } catch {
+          done(false, "unsupported");
+        }
+        return;
+      }
       // zusätzlich das Ende des Abrufs selbst: „FolderLoaded“ kam manchmal nicht
       // (etwa wenn Thunderbird den Ordner gerade selbst abrief), dann wartete das
       // Archivieren 60 s an einem Ordner und der Assistent stand so lange auf „…“
@@ -1661,6 +1685,139 @@ const ArchiveAccount = {
       }
     }
     return { fresh, known: source.length - fresh.length };
+  },
+  // Kopie gilt als zu klein, wenn sie unter diesem Anteil der Quelle liegt. 0 = aus: die Schwelle wird erst nach einer
+  // Messung am echten Konto (Größe Quelle/Kopie) gesetzt, bis dahin zählt keine Kopie als zu klein
+  SHORT_RATIO: 0,
+  // Zahl der Mails mit Merkmal flag (Partial: POP3 hat nur den Anfang geladen, der Rest liegt am Server)
+  partialCount(hdrs, flag) {
+    let n = 0;
+    for (const h of hdrs) {
+      (Number(h?.flags) & flag) && n++;
+    }
+    return n;
+  },
+  // Zahl der Kopien im Archiv, die deutlich kleiner sind als ihre Quelle (abgeschnitten); Zuordnung über den Schlüssel
+  shortCopies(source, dest, key, ratio = this.SHORT_RATIO) {
+    if (!(ratio > 0)) {
+      return 0;
+    }
+    const sizes = new Map();
+    for (const x of dest) {
+      const k = key(x);
+      sizes.set(k, Math.max(sizes.get(k) || 0, Number(x?.messageSize) || 0));
+    }
+    let n = 0;
+    for (const x of source) {
+      const want = Number(x?.messageSize) || 0, have = sizes.get(key(x));
+      if (want > 0 && have != null && have < want * ratio) {
+        n++;
+      }
+    }
+    return n;
+  },
+  // Urteil je Ordner: „✓“ (ok) nur, wenn alles bestätigt ist; sonst genau ein Grund, der erste in dieser Reihenfolge.
+  // f: readable (Liste lesbar), refreshed ("yes" | "no" | "offline" | "unsupported"), server (Zahl am Server oder null),
+  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped
+  verdict(f) {
+    const reason = !f.readable ? "unreadable"
+      : f.refreshed != "yes" ? "not-refreshed"
+      : f.server != null && f.source < f.server ? "count-mismatch"
+      : f.copyFailed ? "copy-failed"
+      : f.archived < f.source ? "missing"
+      : f.partial > 0 ? "partial"
+      : f.short > 0 ? "short"
+      : f.stopped ? "stopped"
+      : null;
+    return { ok: !reason, reason };
+  },
+  // kurzer Grund für Zeile und Abschluss
+  reasonText(reason) {
+    return tr({
+      "unreadable": "not readable",
+      "not-refreshed": "server state not confirmed",
+      "count-mismatch": "not all loaded from the server",
+      "copy-failed": "copy failed",
+      "missing": "not all in the archive",
+      "partial": "incomplete messages",
+      "short": "truncated copies",
+      "stopped": "stopped",
+    }[reason] || "not copied");
+  },
+  // Abschluss des Assistenten: vollständig, unvollständig, gestoppt oder offline. Der Satz, dass das Archiv das Entfernen
+  // des Kontos übersteht, steht nur, wenn jeder geplante Ordner (planned: { name, URI }) und jede Kontakt-/Kalenderzeile
+  // ein „✓“ hat, kein Stopp und kein Fehler. Ergebnis: { ok, lines, note }
+  summary(job, planned = [], time = "") {
+    const target = job.name || "";
+    if (job.offline) {
+      return { ok: false, lines: [tr("Thunderbird is offline. Go online and start again.")], note: null };
+    }
+    const results = job.results || [];
+    const seen = new Set(results.map(r => r.URI));
+    const bad = [...results.filter(r => !r.ok),
+      ...planned.filter(p => !seen.has(p.URI)).map(p => ({ name: p.name, reason: "not-copied" })),
+      // (job.failed nennt auch die Ordner aus results; hier nur, was dort nicht steht, z. B. das Archiv selbst)
+      ...(job.failed || []).filter(name => !results.some(r => r.name == name)).map(name => ({ name, reason: "not-copied" }))];
+    const ok = !job.stop && !job.error && !bad.length;
+    const lines = [ok ? tr("Archived completely.") : job.stop ? tr("Archiving stopped. The archive is incomplete.") :
+      tr("Archived incompletely. Don't remove the account yet.")];
+    lines.push(tr("{n} messages copied in {f} folders.", { n: job.copied || 0, f: job.folders || 0 }));
+    if (job.contacts || job.events) {
+      lines.push(tr("{n} contacts and {e} events copied.", { n: job.contacts || 0, e: job.events || 0 }));
+    }
+    if (job.skipped) {
+      lines.push(tr("{n} messages were already archived.", { n: job.skipped }));
+    }
+    if (bad.length) {
+      const list = [...new Set(bad.map(b => `${b.name} (${this.reasonText(b.reason)})`))];
+      lines.push(tr(list.length == 1 ? "Incomplete: {list}" : "{n} incomplete: {list}", { n: list.length, list: list.join(", ") }));
+    }
+    if (job.error) {
+      lines.push(tr("Error: {message}", { message: job.error }));
+    }
+    const note = ok ? tr("The archive is in Local Folders under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { target, time }) :
+      tr("What was copied is in Local Folders under {target}. Don't remove the account yet.", { target });
+    return { ok, lines, note };
+  },
+  // POP3: vor dem Lauf „Nachrichten abrufen“ für das Konto und auf das Ende warten (noch nicht abgeholte Mails lagen sonst
+  // nur am Server). Ergebnis "yes" oder "no" (Fehler, keine Antwort in 10 Minuten)
+  fetchPop(server, win) {
+    const { setTimeout, clearTimeout } = this.timers();
+    return new Promise(resolve => {
+      let t = null, finished = false;
+      const done = state => {
+        if (!finished) {
+          finished = true;
+          clearTimeout(t);
+          resolve(state);
+        }
+      };
+      // („Stopp“ wirkt auch hier; ohne Antwort gilt der Abruf nach 10 Minuten als gescheitert)
+      const until = Date.now() + 600000;
+      const tick = () => {
+        if (this.running?.stop || Date.now() > until) {
+          done("no");
+        } else {
+          t = setTimeout(tick, 500);
+        }
+      };
+      t = setTimeout(tick, 500);
+      try {
+        const inbox = server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+        if (!inbox) {
+          done("no");
+          return;
+        }
+        server.getNewMessages(inbox, win?.msgWindow || null, {
+          QueryInterface: ChromeUtils.generateQI(["nsIUrlListener"]),
+          OnStartRunningUrl() {},
+          OnStopRunningUrl: (url, exitCode) => done(Components.isSuccessCode(exitCode) ? "yes" : "no"),
+        });
+      } catch (e) {
+        log("archive pop3", e);
+        done("no");
+      }
+    });
   },
   // Wer ist das Konto: E-Mail-Adressen (klein), Benutzername, Identitäten
   who(server) {
@@ -1764,12 +1921,13 @@ const ArchiveAccount = {
         return;
       }
       progress(x, { state: "busy", copied: 0 });
-      let total = 0, copied = 0, failed = false, archived = 0;
+      let total = 0, copied = 0, failed = false, archived = 0, read = false;
       try {
         if (x.kind == "contacts") {
           book ||= this.targetBook(server);
           const src = this.cards(x.source);
           total = src.length;
+          read = true;
           const { fresh } = this.newOnly(src, this.cards(book), c => c.UID);
           for (const card of fresh) {
             book.addCard(card);
@@ -1781,6 +1939,7 @@ const ArchiveAccount = {
           calendar ||= this.targetCalendar(server);
           const src = await this.events(x.source, true);
           total = src.length;
+          read = true;
           const { fresh } = this.newOnly(src, await this.events(calendar), i => i.id);
           for (const item of fresh) {
             if (job.stop) {
@@ -1794,12 +1953,18 @@ const ArchiveAccount = {
         }
       } catch (e) {
         log("archive extras", e);
-        job.failed.push(x.name);
         failed = true;
       }
-      progress(x, { state: failed ? "failed" : job.stop ? "stopped" : "done", copied, total, archived });
+      // (Kontakte und Termine kommen aus Thunderbirds lokalem Stand; ein Abruf vom Server gehört nicht zu diesem Lauf)
+      const v = this.verdict({ readable: read, refreshed: "yes", server: null, source: total, archived, partial: 0, short: 0,
+        copyFailed: failed, stopped: job.stop });
+      job.results.push({ name: x.name, URI: x.URI, ok: v.ok, reason: v.reason });
+      v.ok || job.failed.push(x.name);
+      progress(x, { state: v.ok ? "done" : job.stop ? "stopped" : "failed", copied, total, archived, ok: v.ok, reason: v.reason });
     }
   },
+  // Mails des Ordners; null, wenn die Ordner-Datenbank nicht lesbar ist (fehlender oder beschädigter Index) –
+  // das ist ein Fehler, kein leerer Ordner (sonst „0 ✓“)
   messages(folder) {
     try {
       return [...folder.msgDatabase.enumerateMessages()];
@@ -1807,7 +1972,7 @@ const ArchiveAccount = {
       try {
         return [...folder.messages];
       } catch {
-        return [];
+        return null;
       }
     }
   },
@@ -1852,16 +2017,29 @@ const ArchiveAccount = {
     if (this.running) {
       return null;
     }
-    const job = { stop: false, folders: 0, copied: 0, skipped: 0, contacts: 0, events: 0, failed: [], done: [] };
+    const job = { stop: false, folders: 0, copied: 0, skipped: 0, contacts: 0, events: 0, failed: [], done: [], results: [] };
     this.running = job;
     try {
-      // Lokale Ordner wie beim PST-Import (in einem Profil nur mit Konten legt Thunderbird sie erst bei Bedarf an)
-      const local = PstImport.localRoot();
-      const target = await this.child(local, this.targetName(server));
-      if (!target) {
-        job.failed.push(this.targetName(server));
+      job.name = this.targetName(server);
+      // Offline fragt Thunderbird den Server nicht; ein „✓“ hieße dann nichts – gar nicht erst beginnen
+      if (Services.io.offline) {
+        job.offline = true;
         return job;
       }
+      // Lokale Ordner wie beim PST-Import (in einem Profil nur mit Konten legt Thunderbird sie erst bei Bedarf an)
+      const local = PstImport.localRoot();
+      const target = await this.child(local, job.name);
+      if (!target) {
+        job.failed.push(job.name);
+        return job;
+      }
+      // POP3: einmal je Konto neue Mails abholen; der Stand gilt für alle Ordner des Kontos
+      let pop = null;
+      if (server.type == "pop3") {
+        status(tr("Getting new messages…"));
+        pop = await this.fetchPop(server, win);
+      }
+      const key = h => this.msgKey(h);
       const walk = async (src, destParent) => {
         for (const sub of src.subFolders) {
           if (job.stop) {
@@ -1872,54 +2050,55 @@ const ArchiveAccount = {
           }
           const dest = await this.child(destParent, sub.name);
           if (!dest) {
+            job.results.push({ name: sub.prettyName, URI: sub.URI, ok: false, reason: "not-copied" });
             job.failed.push(sub.prettyName);
+            progress(sub, { state: "failed", copied: 0, total: 0, archived: 0, ok: false, reason: "not-copied" });
             continue;
           }
           job.folders++;
           status(tr("Archiving {folder}…", { folder: sub.prettyName }));
           progress(sub, { state: "busy", copied: 0 });
-          const complete = await this.update(sub);
+          const st = pop ? { refreshed: pop, server: null } : await this.update(sub);
           let hdrs = this.messages(sub);
-          const key = h => this.msgKey(h);
-          let mine = 0, skipped = 0, failed = !complete;
-          if (failed) {
-            job.failed.push(sub.prettyName);
-          }
+          const readable = hdrs != null;
+          hdrs ||= [];
+          let mine = 0, skipped = 0, copyFailed = false;
           // Kamen während des Kopierens noch Kopfzeilen dazu, auch sie kopieren (höchstens drei Runden)
-          for (let round = 0; round < 3; round++) {
+          for (let round = 0; round < 3 && readable; round++) {
             // nur Mails, die im Archivordner noch fehlen
-            const { fresh, known } = this.missing(hdrs, this.messages(dest), key);
+            const { fresh, known } = this.missing(hdrs, this.messages(dest) || [], key);
             if (!round) {
               job.skipped += skipped = known;
             }
-            let broken = false;
             for (let i = 0; i < fresh.length && !job.stop; i += 100) {
               const part = fresh.slice(i, i + 100);
               if (await this.copy(sub, part, dest, win)) {
                 job.copied += part.length;
                 mine += part.length;
               } else {
-                failed || job.failed.push(sub.prettyName);
-                failed = broken = true;
+                copyFailed = true;
                 break;
               }
               status(tr("Archiving {folder}… {n} messages", { folder: sub.prettyName, n: job.copied }));
               progress(sub, { state: "busy", copied: skipped + mine, total: hdrs.length });
             }
-            const now = this.messages(sub);
-            if (broken || job.stop || now.length <= hdrs.length) {
+            const now = this.messages(sub) || hdrs;
+            if (copyFailed || job.stop || now.length <= hdrs.length) {
               break;
             }
             hdrs = now;
           }
-          // Abschluss: wie viele Mails der Quelle jetzt im Archiv liegen
-          const archived = hdrs.length - this.missing(hdrs, this.messages(dest), key).fresh.length;
-          if (archived < hdrs.length && !failed && !job.stop) {
-            job.failed.push(sub.prettyName);
-            failed = true;
-          }
+          // Abschluss: wie viele Mails der Quelle jetzt im Archiv liegen, und ob der Stand bestätigt ist
+          const inDest = this.messages(dest) || [];
+          const archived = hdrs.length - this.missing(hdrs, inDest, key).fresh.length;
+          const v = this.verdict({ readable, refreshed: st.refreshed, server: st.server, source: hdrs.length, archived,
+            partial: this.partialCount(hdrs, Ci.nsMsgMessageFlags.Partial), short: this.shortCopies(hdrs, inDest, key),
+            copyFailed, stopped: job.stop });
+          job.results.push({ name: sub.prettyName, URI: sub.URI, ok: v.ok, reason: v.reason });
+          v.ok || job.failed.push(sub.prettyName);
           job.done.push({ folder: sub, dest, source: hdrs.length });
-          progress(sub, { state: failed ? "failed" : job.stop ? "stopped" : "done", copied: mine, total: hdrs.length, archived });
+          progress(sub, { state: v.ok ? "done" : job.stop ? "stopped" : "failed", copied: mine, total: hdrs.length, archived,
+            server: st.server, ok: v.ok, reason: v.reason });
           await walk(sub, dest);
         }
       };
@@ -2020,7 +2199,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         name.style.paddingInlineStart = `${12 + p.depth * 14}px`;
         const num = el("td", "num", String(p.count));
         tr0.append(name, num);
-        rows.set(p.folder.URI, { tr: tr0, num, count: p.count });
+        rows.set(p.folder.URI, { tr: tr0, num, count: p.count, name: p.name });
         return tr0;
       }));
       // Kontakte und Kalender des Kontos als eigene Zeilen (Termine zählt der Kalender später)
@@ -2031,7 +2210,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         const num = el("td", "num", x.count == null ? "…" : String(x.count));
         tr0.append(el("td", "name", x.name), num);
         table.append(tr0);
-        rows.set(x.URI, { tr: tr0, num, count: x.count });
+        rows.set(x.URI, { tr: tr0, num, count: x.count, name: x.name });
         if (x.count == null) {
           ArchiveAccount.events(x.source).then(list => {
             if (!gone() && num.textContent == "…") {
@@ -2068,10 +2247,12 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         r.num.textContent = st.total ? `${st.copied} / ${st.total}` : "…";
         r.tr.scrollIntoView({ block: "nearest" });
       } else if (st.archived != null) {
-        // Abschluss: Quelle und Archiv nebeneinander
-        // (nicht vollständig gelesen: kein „✓“, auch wenn die bekannte Teilliste ganz im Archiv liegt)
-        r.num.textContent = st.state != "failed" && st.archived >= st.total ? `${st.total} ✓` : `${st.archived} / ${st.total}`;
-        if (st.archived < st.total && st.state == "done") {
+        // Abschluss: „✓“ nur mit bestätigtem Urteil (ArchiveAccount.verdict); sonst Archiv / Quelle (bzw. Zahl am Server,
+        // wenn sie größer ist) und der Grund
+        const of = Math.max(st.total || 0, st.server || 0);
+        r.num.textContent = st.ok ? `${st.total} ✓` : `${st.archived} / ${of} · ${ArchiveAccount.reasonText(st.reason)}`;
+        r.tr.title = st.ok ? "" : ArchiveAccount.reasonText(st.reason);
+        if (!st.ok && st.state == "done") {
           r.tr.dataset.state = "failed";
         }
       }
@@ -2096,24 +2277,30 @@ ArchiveAccount.openWizard = function (mailWin, server) {
       pickAccount.disabled = true;
       start.disabled = true;
       cancel.querySelector(".label").textContent = tr("Stop");
+      const planned = [...rows].map(([URI, r]) => ({ URI, name: r.name }));
       const job = await ArchiveAccount.run(current, mailWin, text => !gone() && (summary.textContent = text), progress);
       phase = "finished";
       if (gone() || !job) {
         return;
       }
-      const lines = [tr(job.stop ? "Archiving stopped." : "Archiving finished."),
-        tr("{n} messages copied in {f} folders.", { n: job.copied, f: job.folders })];
-      if (job.contacts || job.events) {
-        lines.push(tr("{n} contacts and {e} events copied.", { n: job.contacts, e: job.events }));
+      const end = ArchiveAccount.summary(job, planned, startTime);
+      summary.textContent = end.lines.join(" ");
+      if (job.offline) {
+        // nichts begonnen: nach dem Wechsel auf „online“ erneut starten
+        phase = "overview";
+        pickAccount.disabled = false;
+        start.disabled = false;
+        cancel.querySelector(".label").textContent = tr("Cancel");
+        return;
       }
-      if (job.skipped) {
-        lines.push(tr("{n} messages were already archived.", { n: job.skipped }));
+      // Zeilen ohne Ergebnis (gestoppt, Fehler, Zielordner nicht anlegbar) nicht mit ihrer Zahl stehen lassen
+      for (const r of rows.values()) {
+        if (!["done", "failed", "stopped"].includes(r.tr.dataset.state)) {
+          r.tr.dataset.state = "failed";
+          r.num.textContent = ArchiveAccount.reasonText("not-copied");
+        }
       }
-      if (job.failed.length) {
-        lines.push(tr("Not copied: {list}", { list: [...new Set(job.failed)].join(", ") }));
-      }
-      summary.textContent = lines.join(" ");
-      note.textContent = tr("The archive is in Local Folders under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { target: ArchiveAccount.targetName(current), time: startTime });
+      note.textContent = end.note;
       cancel.hidden = true;
       start.disabled = false;
       start.querySelector(".label").textContent = tr("Done");

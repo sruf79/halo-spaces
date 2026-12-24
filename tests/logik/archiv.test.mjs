@@ -65,3 +65,117 @@ test("Archiv: Mails fehlen nach Anzahl je Schlüssel – zwei Fassungen einer Me
   assert.equal(r.known, 2);
   assert.equal(A.missing([m("a"), m("a")], [m("a"), m("a")], key).fresh.length, 0);
 });
+
+// „✓“ nur nach bestätigtem Stand: Liste lesbar, Abruf vom Server bestätigt, Zahl am Server = lokale Zahl = Zahl im Archiv,
+// keine unvollständige Mail. Vorher hieß „✓“ nur: was Thunderbird gerade lokal kennt, liegt im Archiv
+const voll = { readable: true, refreshed: "yes", server: 3, source: 3, archived: 3, partial: 0, short: 0, copyFailed: false, stopped: false };
+
+test("Archiv: Urteil je Ordner – nicht lesbare Quelle ist kein leerer Ordner", () => {
+  const { ArchiveAccount: A } = lade();
+  const v = A.verdict({ ...voll, readable: false, server: null, source: 0, archived: 0 });
+  assert.equal(v.ok, false);
+  assert.equal(v.reason, "unreadable");
+});
+
+test("Archiv: Urteil je Ordner – ohne bestätigten Abruf vom Server kein „✓“ (Exchange, Offline, Zeitgrenze)", () => {
+  const { ArchiveAccount: A } = lade();
+  for (const refreshed of ["no", "unsupported", "offline"]) {
+    const v = A.verdict({ ...voll, refreshed, server: null });
+    assert.equal(v.ok, false, refreshed);
+    assert.equal(v.reason, "not-refreshed", refreshed);
+  }
+});
+
+test("Archiv: Urteil je Ordner – weniger lokal als am Server gemeldet ist unvollständig", () => {
+  const { ArchiveAccount: A } = lade();
+  const v = A.verdict({ ...voll, server: 1200, source: 800, archived: 800 });
+  assert.equal(v.ok, false);
+  assert.equal(v.reason, "count-mismatch");
+  // ohne Zahl vom Server (POP3, Ordner ohne eigene Mails) entscheidet die lokale Liste
+  assert.equal(A.verdict({ ...voll, server: null }).ok, true);
+});
+
+test("Archiv: Urteil je Ordner – unvollständig geladene Mails, zu kleine Kopien, Kopierfehler, Fehlendes, Stopp", () => {
+  const { ArchiveAccount: A } = lade();
+  assert.equal(A.verdict({ ...voll, partial: 2 }).reason, "partial");
+  assert.equal(A.verdict({ ...voll, short: 1 }).reason, "short");
+  assert.equal(A.verdict({ ...voll, copyFailed: true }).reason, "copy-failed");
+  assert.equal(A.verdict({ ...voll, archived: 2 }).reason, "missing");
+  assert.equal(A.verdict({ ...voll, stopped: true }).reason, "stopped");
+  for (const x of [{ partial: 2 }, { short: 1 }, { copyFailed: true }, { archived: 2 }, { stopped: true }]) {
+    assert.equal(A.verdict({ ...voll, ...x }).ok, false, JSON.stringify(x));
+  }
+  // Reihenfolge: der erste Grund zählt
+  assert.equal(A.verdict({ ...voll, readable: false, refreshed: "no", partial: 1 }).reason, "unreadable");
+  assert.equal(A.verdict({ ...voll, refreshed: "no", server: 9, partial: 1 }).reason, "not-refreshed");
+});
+
+test("Archiv: Urteil je Ordner – alles bestätigt ergibt „✓“", () => {
+  const { ArchiveAccount: A } = lade();
+  const v = A.verdict(voll);
+  assert.equal(v.ok, true);
+  assert.equal(v.reason, null);
+});
+
+test("Archiv: unvollständig geladene Mails (Merkmal Partial) und zu kleine Kopien werden gezählt", () => {
+  const { ArchiveAccount: A } = lade();
+  const P = 0x400;
+  assert.equal(A.partialCount([{ flags: 0 }, { flags: P }, { flags: P | 1 }], P), 2);
+  assert.equal(A.partialCount([], P), 0);
+  const key = h => A.msgKey(h);
+  const src = [{ messageId: "a", messageSize: 1000 }, { messageId: "b", messageSize: 1000 }, { messageId: "c", messageSize: 0 }];
+  const dest = [{ messageId: "<a>", messageSize: 1000 }, { messageId: "b", messageSize: 400 }, { messageId: "c", messageSize: 0 }];
+  assert.equal(A.shortCopies(src, dest, key, 0.9), 1);
+  // ohne Schwelle (noch nicht am echten Konto gemessen) zählt nichts als zu klein
+  assert.equal(A.shortCopies(src, dest, key, 0), 0);
+});
+
+test("Archiv: Ordner mit nicht lesbarer Datenbank liefert null statt einer leeren Liste", () => {
+  const { ArchiveAccount: A } = lade();
+  const kaputt = { get msgDatabase() { throw new Error("NS_ERROR_FILE_CORRUPTED"); }, get messages() { throw new Error("x"); } };
+  assert.equal(A.messages(kaputt), null);
+  const leer = { msgDatabase: { enumerateMessages: () => [] } };
+  eq(A.messages(leer), []);
+});
+
+const ordner = (name, ok, reason = null) => ({ name, URI: `imap://x/${name}`, ok, reason });
+const job = over => ({ stop: false, folders: 2, copied: 5, skipped: 0, contacts: 0, events: 0, failed: [], name: "Halo (Archive)",
+  results: [ordner("INBOX", true), ordner("Sent", true)], ...over });
+
+for (const locale of ["en-US", "de"]) {
+  test(`Archiv: Abschluss sagt nur bei allen Ordnern „✓“, dass das Archiv das Entfernen des Kontos übersteht (${locale})`, () => {
+    const { ArchiveAccount: A, tr } = lade({ locale });
+    const uhr = "10:15";
+    const bleibt = tr("The archive is in Local Folders under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { target: "Halo (Archive)", time: uhr });
+    // der Erfolgssatz ist übersetzt (kein Rückfall auf Englisch, Falle aus dem Zusammenführen mit dem Hinweis)
+    if (locale == "de") {
+      assert.ok(bleibt.includes("10:15") && !bleibt.startsWith("The archive is"), bleibt);
+    }
+    const fertig = [tr("Archived completely."), "finished", "abgeschlossen"];
+    const text = s => [...s.lines, s.note || ""].join(" ");
+    const planned = [{ name: "INBOX", URI: "imap://x/INBOX" }, { name: "Sent", URI: "imap://x/Sent" }];
+    const gut = A.summary(job(), planned, uhr);
+    assert.equal(gut.ok, true);
+    assert.ok(text(gut).includes(bleibt), text(gut));
+    assert.ok(text(gut).includes(fertig[0]));
+    const faelle = {
+      "ein Ordner nicht bestätigt": job({ results: [ordner("INBOX", true), ordner("Sent", false, "not-refreshed")] }),
+      "ein Ordner ohne Ergebnis": job({ results: [ordner("INBOX", true)] }),
+      gestoppt: job({ stop: true }),
+      "unerwarteter Fehler": job({ error: "kaputt", failed: ["Halo (Archive)"] }),
+      offline: job({ offline: true, results: [] }),
+    };
+    for (const [fall, j] of Object.entries(faelle)) {
+      const s = A.summary(j, planned, uhr);
+      assert.equal(s.ok, false, fall);
+      for (const verboten of [bleibt, ...fertig]) {
+        assert.ok(!text(s).includes(verboten), `${fall}: ${text(s)}`);
+      }
+    }
+    // betroffener Ordner samt Grund steht im Abschluss, der Fehler auch
+    const s = A.summary(faelle["ein Ordner nicht bestätigt"], planned);
+    assert.ok(text(s).includes("Sent") && text(s).includes(tr("server state not confirmed")), text(s));
+    assert.ok(text(A.summary(faelle["ein Ordner ohne Ergebnis"], planned)).includes("Sent"));
+    assert.ok(text(A.summary(faelle["unerwarteter Fehler"], planned)).includes("kaputt"));
+  });
+}

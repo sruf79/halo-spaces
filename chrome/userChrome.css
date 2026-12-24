@@ -5063,8 +5063,10 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   display: none;
 }
 
-/* Aktiver Kreis: 38 px (höchstens Abschnittshöhe − 4 px), mittig im Abschnitt; hell weiß mit Ring 2 px, dunkel Weiß 8 %
-   mit Ring 1,5 px; Scheine außen nah und weit, Schein innen (Abschnitt 6) */
+/* Aktiver Kreis: Fläche 38 px (höchstens Abschnittshöhe − 4 px), mittig im Abschnitt; hell weiß mit Ring 2 px, dunkel
+   Weiß 8 % mit Ring 1,5 px, der Ring außen um die Fläche (Außenmaß 42 / 41 px, Linienmitte 20 / 19,75 px; designer
+   24.12.2026, Board …UV9Yc); Scheine außen nah und weit, Schein innen (Abschnitt 6). Beim Ziehen wandert der Kreis
+   samt Licht mit seinem Symbol (--mt-r-dy, gesetzt in implementation.js hookSpacesOrder) */
 #spacesToolbar > .mc-roehre .mc-roehre-ring {
   position: absolute;
   left: 50%;
@@ -5074,10 +5076,12 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   translate: -50% -50%;
   box-sizing: border-box;
   border-radius: 50%;
-  /* (Ring als Innenschatten statt Rand: ein Rand von 1,5 px wird auf ganze Bildpunkte gerundet) */
+  transform: translateY(var(--mt-r-dy, 0px));
+  transition: transform var(--mt-r-dt, 0ms) ease;
+  /* (Ring als Schatten statt Rand: ein Rand von 1,5 px wird auf ganze Bildpunkte gerundet) */
   --mt-r-ringw: 2px;
   background: #FFFFFF;
-  box-shadow: inset 0 0 0 var(--mt-r-ringw) var(--mt-r-ring),
+  box-shadow: 0 0 0 var(--mt-r-ringw) var(--mt-r-ring),
     0 0 4px 2.5px color-mix(in srgb, var(--c) var(--mt-r-nah), transparent),
     0 0 14px 5px color-mix(in srgb, var(--mt-r-licht) var(--mt-r-weit), transparent),
     inset 0 0 6px color-mix(in srgb, var(--mt-r-licht) 32%, transparent);
@@ -5088,7 +5092,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     --mt-r-ringw: 1.5px;
     --mt-r-ring: color-mix(in srgb, var(--c) 62%, white);
     background: rgba(255, 255, 255, 0.08);
-    box-shadow: inset 0 0 0 var(--mt-r-ringw) var(--mt-r-ring),
+    box-shadow: 0 0 0 var(--mt-r-ringw) var(--mt-r-ring),
       0 0 5px 2px var(--c),
       0 0 15px 4px color-mix(in srgb, var(--c) 55%, transparent),
       inset 0 0 7px color-mix(in srgb, var(--c) 60%, transparent);
@@ -5107,6 +5111,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   width: 72px;
   height: 72px;
   translate: -50% -50%;
+  transform: translateY(var(--mt-r-dy, 0px));
+  transition: transform var(--mt-r-dt, 0ms) ease;
   pointer-events: none;
   background: radial-gradient(circle closest-side,
       color-mix(in srgb, var(--mt-r-licht) var(--mt-r-innen, var(--mt-r-s)), transparent) 0px,
@@ -5137,7 +5143,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 }
 
 #spacesToolbar[mc-glow-aus] > .mc-roehre .mc-roehre-ring {
-  box-shadow: inset 0 0 0 var(--mt-r-ringw) var(--mt-r-ring);
+  box-shadow: 0 0 0 var(--mt-r-ringw) var(--mt-r-ring);
 }
 /* (Ende Licht im Glas) */
 
@@ -5166,19 +5172,22 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 }
 
 /* „Kontrast erhöhen“: Ring 2 px in der Textfarbe, kein Licht; erzwungene Farben: Ring 2 px in Highlight, kein Licht,
-   Röhre mit 1 px Rand in ButtonText, Symbole in ButtonText (designer 22.12.2026) */
+   Röhre mit 1 px Rand in ButtonText (innerhalb der 48 px), Symbole und Fokusring in ButtonText (designer 22.12.2026;
+   Symbole und Fokusring im Block nach den Regeln für Überfahren und Fokus, sonst gewinnen diese). Der Ring liegt immer
+   außen um die 38-px-Fläche */
 @media (prefers-contrast: more) {
   #spacesToolbar > .mc-roehre .mc-roehre-licht {
     display: none;
   }
 
   #spacesToolbar > .mc-roehre .mc-roehre-ring {
-    box-shadow: inset 0 0 0 2px var(--mt-text) !important;
+    box-shadow: 0 0 0 2px var(--mt-text) !important;
   }
 }
 
 @media (forced-colors: active) {
   #spacesToolbar > .mc-roehre {
+    box-sizing: border-box;
     background: Canvas;
     border: 1px solid ButtonText;
   }
@@ -5192,15 +5201,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   #spacesToolbar > .mc-roehre .mc-roehre-ring {
     background: Canvas !important;
     box-shadow: none !important;
-    border: 2px solid Highlight !important;
-  }
-
-  #spacesToolbar .spaces-toolbar-button {
-    color: ButtonText !important;
-  }
-
-  #spacesToolbar .spaces-toolbar-button:focus-visible::before {
-    outline-color: ButtonText;
+    outline: 2px solid Highlight !important;
   }
 }
 #unifiedToolbar {
@@ -5607,6 +5608,27 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   outline-offset: 3px;
 }
 
+/* Erzwungene Farben (Kontrastdesign unter Windows): Symbole in jedem Zustand in ButtonText, auch beim Überfahren und
+   Drücken; die Maske zeigt die Hintergrundfarbe, die das System sonst durch Canvas ersetzt. Fokusring in ButtonText,
+   nicht in der Art Farbe des Rings (Highlight). Steht hinter den Grundregeln, damit es bei gleicher Stärke gewinnt
+   (Board …UV9Yc) */
+@media (forced-colors: active) {
+  #spacesToolbar .spaces-toolbar-button,
+  #spacesToolbar .spaces-toolbar-button:hover,
+  #spacesToolbar .spaces-toolbar-button:hover:active {
+    color: ButtonText !important;
+  }
+
+  #spacesToolbar .spaces-toolbar-button > img {
+    forced-color-adjust: none;
+    background-color: ButtonText !important;
+  }
+
+  #spacesToolbar .spaces-toolbar-button:focus-visible::before {
+    outline-color: ButtonText;
+  }
+}
+
 /* Update liegt bereit: kleiner roter Punkt rechts oben am Kreis der Einstellungen, abgesetzt mit einem Ring in der
    Farbe des Glases */
 #spacesToolbar #settingsButton[mc-update]::after {
@@ -5657,23 +5679,9 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   display: none !important;
 }
 
-/* beim Ziehen wandert das Symbol mit seinem Kreis (::before in den Farben des aktiven Kreises), die Röhre bleibt stehen;
-   der Kreis in der Röhre ruht so lange (Board …UDeEA, Abschnitt 8) */
-#spacesToolbar .spaces-toolbar-button.current[mc-dragging]::before {
-  background: #FFFFFF;
-  box-shadow: inset 0 0 0 2px var(--c);
-}
-
-@media (prefers-color-scheme: dark) {
-  #spacesToolbar .spaces-toolbar-button.current[mc-dragging]::before {
-    background: rgba(255, 255, 255, 0.08);
-    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 62%, white);
-  }
-}
-
-#spacesToolbar:has(.spaces-toolbar-button.current[mc-dragging]) > .mc-roehre .mc-roehre-glas {
-  visibility: hidden;
-}
+/* beim Ziehen wandert das Symbol mit seinem Kreis, die Röhre bleibt stehen: der Kreis der Röhre folgt dem aktiven
+   Symbol mit Ringfarbe, Schein und Licht, ob es selbst gezogen wird oder ausweicht (--mt-r-dy, Board …UDeEA
+   Abschnitt 8, …UV9Yc) */
 
 /* Symbole der Leiste, aktiv wie passiv: hell immer als Umriss, dunkel immer gefüllt (Board …UDeEA, Stand 23.12.2026;
    die Form zeigt nicht mehr, welcher Bereich aktiv ist, das zeigen Kreis und Licht). Das Bereiche-Menü behält das

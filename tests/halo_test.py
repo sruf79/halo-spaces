@@ -41930,6 +41930,186 @@ Neu
     check("Seitenleiste: Überfahren und Drücken ändern nur den Kreis (innen heller), außerhalb bleibt jeder Punkt gleich",
           sidebar_roehre_hover, results)
 
+    # gemeinsame Messung des Kreises der Glasröhre für die Prüfungen zu Teil 2 (Board …UV9Yc, …O6lJk, …UD8pw): Mitte von
+    # Ring und Licht, Mitte des aktiven Symbols (samt Verschiebung beim Ziehen), Bildpunkte auf dem Ring außen (20 px)
+    # und auf der Fläche innen (16 px); mit kreis(true) ein Bild der Spalte
+    roehre_kreis_js = r"""
+      const kreis = async (shot) => {
+        const bar = d.getElementById("spacesToolbar"), box = bar.querySelector(":scope > .mc-roehre");
+        const ring = box?.querySelector(".mc-roehre-ring"), licht = box?.querySelector(".mc-roehre-licht");
+        const cur = bar.querySelector(".spaces-toolbar-button.current");
+        const M = e => { const r = e.getBoundingClientRect(); return [Math.round((r.left + r.width / 2) * 2) / 2, Math.round((r.top + r.height / 2) * 2) / 2]; };
+        await takt(2);
+        const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
+        const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+        const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0);
+        const px = (x, y) => [...ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data].slice(0, 3);
+        const [rx, ry] = ring ? M(ring) : [0, 0];
+        const sw = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
+        const farbe = c => { sw.clearRect(0, 0, 1, 1); sw.fillStyle = "#000"; sw.fillStyle = c; sw.fillRect(0, 0, 1, 1); return [...sw.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        const cs = ring && getComputedStyle(ring);
+        const out = { bereich: box?.getAttribute("mc-bereich"), cur: cur?.id, ring: ring && M(ring), licht: licht && M(licht), sym: cur && M(cur.querySelector("img")),
+          glas: box && getComputedStyle(box.querySelector(".mc-roehre-glas")).visibility, schatten: cs?.boxShadow, ringFarbe: cs && farbe(cs.getPropertyValue("--mt-r-ring").trim()),
+          aussen: ring && [px(rx, ry + 19.5), px(rx, ry - 20), px(rx - 19.6, ry), px(rx + 19.6, ry)], innen: ring && [px(rx, ry + 16), px(rx, ry - 16)],
+          float: bar.hasAttribute("mc-float"), dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+        if (shot) { const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c2.width = 340; c2.height = bm.height;
+          c2.getContext("2d").drawImage(bm, 0, 0, 340, bm.height, 0, 0, 340, bm.height); out.shot = c2.toDataURL("image/png").split(",")[1]; }
+        return out;
+      };"""
+
+    def roehre_maus(x, y=420):
+        m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"},
+                                                        "actions": [{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}]}]})
+        m.cmd("WebDriver:ReleaseActions", {})
+
+    roehre_ein_js = """await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+      await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); }
+      await ruhig(400);"""
+
+    def sidebar_roehre_umsortieren():
+        # Glasröhre Teil 2 (Board …UV9Yc): (a) nach dem Umsortieren per Ziehen, auch später als 30 s nach dem Start (dann
+        # setzt kein Zeitgeber die Lage mehr nach), stehen Ring und Licht am aktiven Symbol, im neuen Platz; ebenso nach
+        # „Reihenfolge zurücksetzen“ und schwebend; (b) während des Ziehens wandert der Kreis mit dem aktiven Symbol, ob es
+        # ausweicht oder selbst gezogen wird, mit Ringfarbe, Schein und Licht (kein Ausblenden, kein Farbwechsel);
+        # (c) der Ring liegt außen um die 38-px-Fläche (Linienmitte 20 px hell, 19,75 px dunkel), auch bei „Kontrast
+        # erhöhen“; (d) erzwungene Farben: Symbole in jedem Zustand und Fokusring in ButtonText (Regeln hinter den
+        # Grundregeln), Röhre mit Rand innerhalb der 48 px, Ring als Umriss außen; (e) die Kante neben der Röhre fehlt in
+        # den Bereichen mit Seitenleiste sofort, nicht erst, wenn die Seitenleiste geladen ist.
+        # Mit HALO_SHOTS Bilder (roehre-teil2-umsortiert-<Zustand>-hell|dunkel.png)
+        bilder = "true" if os.environ.get("HALO_SHOTS") else "false"
+        res = m.js(roehre_kreis_js + roehre_ein_js + r"""
+          await groesse(1300, 800, 800); await ruhig(300);
+          // (feste Wartezeit mit Grund: in den ersten 30 s nach dem Einhängen setzt ein Zeitgeber die Lage jede Sekunde neu
+          // und überdeckt den Fehler; die Prüfung misst danach)
+          const rest = 35000 - w.performance.now(); if (rest > 0) await wait(rest);
+          await ruhig(500);
+          const SHOT = BILDER, out = {};
+          const top = id => d.getElementById(id).getBoundingClientRect().top;
+          const ziehen = async (id, slots) => {
+            const b = d.getElementById(id), r = b.getBoundingClientRect(), slot = top("addressBookButton") - top("mailButton");
+            const x = r.left + r.width / 2, y0 = r.top + r.height / 2, y1 = y0 + slots * slot + Math.sign(slots) * 4;
+            const ev = (type, y) => b.dispatchEvent(new w.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 9, isPrimary: true, button: 0, buttons: type == "pointerup" ? 0 : 1, clientX: x, clientY: y }));
+            ev("pointerdown", y0);
+            for (let i = 1; i <= 10; i++) { ev("pointermove", y0 + (y1 - y0) * i / 10); await wait(20); }
+            await ruhig(400);
+            const waehrend = await kreis(SHOT);
+            ev("pointerup", y1); await ruhig(700);
+            return waehrend;
+          };
+          out.ruhend = await kreis(false);
+          try {
+            // Kalender über Mail (aktiv) ziehen: Mail weicht nach unten aus, der Kreis geht mit
+            out.ausweichen = await ziehen("calendarButton", -2);
+            out.danach = await kreis(SHOT);
+            out.platz = [...d.querySelectorAll("#spacesToolbar .spaces-toolbar-button")].filter(b => b.offsetHeight > 0)
+              .sort((a, b) => a.offsetTop - b.offsetTop).map(b => b.id).indexOf("mailButton");
+            // Mail selbst einen Platz nach unten ziehen
+            out.selbst = await ziehen("mailButton", 1);
+            out.danach2 = await kreis(false);
+            // schwebend in derselben Reihenfolge
+            d.getElementById("spacesPinnedButton").click();
+            await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+            await ruhig(400);
+          } catch (e) { out.fehler = String(e); }
+          return out;""".replace("BILDER", bilder))
+        try:
+            roehre_maus(400); roehre_maus(1)
+            res["schwebend"] = m.js(roehre_kreis_js + """try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(300);
+              return await kreis(BILDER);""".replace("BILDER", bilder))
+            roehre_maus(700)
+            res["zurueck"] = m.js(roehre_kreis_js + r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+              d.getElementById("spacesPinnedButton").click();
+              await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000);
+              await ruhig(400);
+              // „Reihenfolge zurücksetzen“ (wie der Knopf in den Einstellungen: Einstellung leeren)
+              Services.prefs.clearUserPref("extensions.mailcards.spacesOrder"); await ruhig(600);
+              return await kreis(false);""")
+            # „Kontrast erhöhen“ (über ui.useAccessibilityTheme): Ring 2 px außen in der Textfarbe; erzwungene Farben am Text
+            # des Stilblatts (unter macOS nicht einschaltbar) und, falls die Abfrage dabei greift, am Element
+            res["kontrast"] = m.js(r"""
+              Services.prefs.setIntPref("ui.useAccessibilityTheme", 1);
+              try { await bis(() => w.matchMedia("(prefers-contrast: more)").matches, "Kontrast erhöhen aktiv", 3000); await ruhig(500);
+                const box = d.querySelector("#spacesToolbar > .mc-roehre"), ring = box.querySelector(".mc-roehre-ring");
+                const forced = w.matchMedia("(forced-colors: active)").matches;
+                return { schatten: getComputedStyle(ring).boxShadow, forced, breite: box.getBoundingClientRect().width,
+                  umriss: forced ? [getComputedStyle(ring).outlineStyle, getComputedStyle(ring).outlineWidth] : null };
+              } finally { Services.prefs.clearUserPref("ui.useAccessibilityTheme"); await bis(() => !w.matchMedia("(prefers-contrast: more)").matches, "Kontrast wieder normal", 3000); await ruhig(500); }""")
+            res["css"] = m.js(r"""const t = await (await fetch("resource://mailcards/theme.css")).text();
+              const block = t.indexOf("@media (forced-colors: active) {\n  #spacesToolbar .spaces-toolbar-button,\n");
+              const inhalt = block < 0 ? "" : t.slice(block, t.indexOf("\n}\n", block));
+              const roehre = t.slice(t.indexOf("@media (forced-colors: active) {\n  #spacesToolbar > .mc-roehre {"));
+              return { block, hover: t.lastIndexOf("#spacesToolbar .spaces-toolbar-button:hover:active {"), fokus: t.lastIndexOf("outline: 2px solid AccentColor;"),
+                hoverAbgedeckt: /:hover:active\s*\{\s*color: ButtonText !important/.test(inhalt), maske: /forced-color-adjust: none;\s*background-color: ButtonText/.test(inhalt),
+                fokusText: /focus-visible::before \{\s*outline-color: ButtonText/.test(inhalt),
+                rohrRand: /box-sizing: border-box;\s*background: Canvas;\s*border: 1px solid ButtonText/.test(roehre.slice(0, 200)) };""")
+            # Kante neben der Röhre beim Öffnen der Einstellungen: mc-seite fällt im Wechsel nie weg (vorher fehlte es, bis
+            # die Seitenleiste der Einstellungen geladen war)
+            res["seite"] = m.js(r"""const bar = d.getElementById("spacesToolbar"), weg = [];
+              const mo = new w.MutationObserver(() => { if (!bar.hasAttribute("mc-seite")) weg.push(tm.currentTabInfo?.mode?.name); });
+              mo.observe(bar, { attributes: true, attributeFilter: ["mc-seite"] });
+              d.getElementById("settingsButton").click();
+              await bis(() => tm.currentTabInfo.mode.name == "preferencesTab", "Einstellungen offen", 5000);
+              await ruhig(800); const spaeter = bar.hasAttribute("mc-seite"); mo.disconnect();
+              tm.closeTab(tm.currentTabInfo); await toMail(); await ruhig(400);
+              return { weg, spaeter };""")
+        finally:
+            m.js("""Services.prefs.clearUserPref("extensions.mailcards.spacesOrder"); Services.prefs.clearUserPref("ui.useAccessibilityTheme");
+              """ + roehre_ein_js + " return 1;")
+        shots = {k: res[k].pop("shot", None) for k in ("ausweichen", "danach", "selbst", "schwebend") if isinstance(res.get(k), dict)}
+        save_shots(shots, "roehre-teil2-umsortiert", bool((res.get("danach") or {}).get("dark")))
+        import math
+        bad = []
+        if res.get("fehler"):
+            bad.append(res["fehler"])
+        for k in ("ausweichen", "danach", "selbst", "danach2", "schwebend", "zurueck"):
+            r = res.get(k)
+            if not isinstance(r, dict) or not r.get("ring") or not r.get("sym"):
+                bad.append(f"{k}: keine Messung"); continue
+            if r.get("bereich") != "mailButton" or r.get("cur") != "mailButton":
+                bad.append(f"{k}: Bereich {r.get('bereich')} / aktiv {r.get('cur')}")
+            if math.dist(r["ring"], r["sym"]) > 1:
+                bad.append(f"{k}: Ring {r['ring']} statt am Symbol {r['sym']}")
+            if r.get("licht") and math.dist(r["licht"], r["ring"]) > 1:
+                bad.append(f"{k}: Licht {r['licht']} statt am Ring {r['ring']}")
+            if r.get("glas") != "visible":
+                bad.append(f"{k}: Kreis ausgeblendet ({r.get('glas')})")
+        if res.get("platz") != 1:
+            bad.append(f"Mail auf Platz {res.get('platz')} statt 1")
+        ruh = res.get("ruhend") or {}
+        for k in ("ausweichen", "selbst"):
+            r = res.get(k) or {}
+            if r.get("schatten") != ruh.get("schatten"):
+                bad.append(f"{k}: Ring/Schein beim Ziehen {r.get('schatten')} statt {ruh.get('schatten')}")
+        if not (res.get("schwebend") or {}).get("float"):
+            bad.append("nicht schwebend")
+        # Ring außen: auf 19,5–20 px nah an der Ringfarbe, auf 16 px (Fläche) deutlich weiter weg
+        for k in ("danach", "schwebend"):
+            r = res.get(k) or {}
+            if r.get("aussen") and r.get("ringFarbe"):
+                da = max(math.dist(p, r["ringFarbe"]) for p in r["aussen"])
+                di = min(math.dist(p, r["ringFarbe"]) for p in r["innen"])
+                if not da + 25 < di:
+                    bad.append(f"{k}: Ring nicht außen (20 px {r['aussen']}, 16 px {r['innen']}, Ring {r['ringFarbe']})")
+        if "inset" in (ruh.get("schatten") or "inset"):
+            bad.append(f"Ring als Innenschatten: {ruh.get('schatten')}")
+        ko = res.get("kontrast") or {}
+        if "inset" in (ko.get("schatten") or "inset") or "0px 0px 0px 2px" not in (ko.get("schatten") or ""):
+            bad.append(f"Kontrast: Ring {ko.get('schatten')}")
+        if ko.get("forced") and (ko.get("umriss") != ["solid", "2px"] or abs(ko.get("breite", 0) - 48) > 0.5):
+            bad.append(f"erzwungene Farben: Ring {ko.get('umriss')} Röhre {ko.get('breite')}")
+        c = res.get("css") or {}
+        if not (c.get("block", -1) > max(c.get("hover", 0), c.get("fokus", 0)) and c.get("hoverAbgedeckt") and c.get("maske")
+                and c.get("fokusText") and c.get("rohrRand")):
+            bad.append(f"erzwungene Farben im Stilblatt: {c}")
+        se = res.get("seite") or {}
+        if se.get("weg") or not se.get("spaeter"):
+            bad.append(f"Kante neben der Röhre beim Öffnen der Einstellungen: {se}")
+        return not bad, f"abweichend: {bad} {res}"
+    check("Seitenleiste: Glasröhre nach dem Umsortieren (auch nach 30 s, schwebend, nach dem Zurücksetzen) mit Ring und Licht am "
+          "aktiven Symbol, beim Ziehen wandert der Kreis mit Farbe, Schein und Licht; Ring außen um die Fläche (auch Kontrast "
+          "erhöhen); erzwungene Farben: Symbole und Fokusring in ButtonText, Röhre 48 px; keine Kante beim Öffnen der Einstellungen",
+          sidebar_roehre_umsortieren, results)
+
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem
         # Ausblenden über den Knopf (neben den Fensterknöpfen), nicht über ihnen (3.26.0, Adressbuch und Mail; vorher blieb der

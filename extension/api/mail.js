@@ -1073,13 +1073,17 @@ const FollowUp = {
     }
   },
   // Nachfrage auf die eigene gesendete Mail: Absender ist die Identität, mit
-  // der sie ging (wie Thunderbirds „Allen antworten“), nicht das Standardkonto
+  // der sie ging, nicht das Standardkonto. Zuerst die Identität mit genau der
+  // Absender-Adresse der Mail unter allen Konten (Alias eines Kontos; Gesendet
+  // in Lokalen Ordnern oder im Ordner eines anderen Kontos), sonst wie
+  // Thunderbirds „Allen antworten“
   reply(hdr, msgWindow) {
     const uri = hdr.folder.getUriForMsg(hdr);
     let identity = null;
     try {
       const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
-      [identity] = MailUtils.getIdentityForHeader(hdr, Ci.nsIMsgCompType.ReplyAll);
+      const [eigene, treffer] = MailUtils.getBestIdentity(MailServices.accounts.allIdentities, hdr.mime2DecodedAuthor || hdr.author);
+      [identity] = treffer && eigene ? [eigene] : MailUtils.getIdentityForHeader(hdr, Ci.nsIMsgCompType.ReplyAll);
     } catch (e) {
       log("follow up identity", e);
     }

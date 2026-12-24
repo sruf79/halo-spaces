@@ -389,7 +389,8 @@ h2 .disclosure[aria-expanded="true"]::after {
 }
 
 .suggest button:hover,
-.suggest button:focus-visible {
+.suggest button:focus-visible,
+.suggest button[aria-selected="true"] {
   background: var(--accent);
   color: AccentColorText;
   outline: none;

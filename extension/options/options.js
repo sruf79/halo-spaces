@@ -104,10 +104,26 @@ function updateDependent(animate = true) {
   }
 }
 
+// Auswahl in der Vorschlagsliste per Pfeiltasten: -1 = keine; ohne Umlauf, am Rand bleibt sie stehen
+function nextSuggestion(current, delta, count) {
+  if (!count) return -1;
+  if (current < 0) return delta > 0 ? 0 : count - 1;
+  return Math.max(0, Math.min(count - 1, current + delta));
+}
+
 // Vorschläge beim Tippen des Orts (wie in der Begrüßung)
 function placeSuggestions(input, onPick) {
   const list = el("div", { class: "suggest", role: "listbox", hidden: true });
-  let timer = null, seq = 0;
+  let timer = null, seq = 0, active = -1;
+  const mark = index => {
+    active = index;
+    [...list.children].forEach((b, i) => {
+      b.setAttribute("aria-selected", String(i == index));
+      if (i == index) b.scrollIntoView({ block: "nearest" });
+    });
+    if (index >= 0) input.setAttribute("aria-activedescendant", list.children[index].id);
+    else input.removeAttribute("aria-activedescendant");
+  };
   input.addEventListener("input", () => {
     clearTimeout(timer);
     const text = input.value.trim();
@@ -122,8 +138,8 @@ function placeSuggestions(input, onPick) {
         hits = await api.searchPlaces(text);
       } catch {}
       if (mine != seq) return;
-      list.replaceChildren(...hits.map(p => {
-        const b = el("button", { type: "button", role: "option", textContent: p.label });
+      list.replaceChildren(...hits.map((p, i) => {
+        const b = el("button", { type: "button", role: "option", id: `place-hit-${i}`, tabIndex: -1, textContent: p.label });
         b.addEventListener("mousedown", e => e.preventDefault());
         b.addEventListener("click", () => {
           list.hidden = true;
@@ -133,11 +149,26 @@ function placeSuggestions(input, onPick) {
         return b;
       }));
       list.hidden = !hits.length;
+      mark(-1);
     }, 250);
   });
   input.addEventListener("blur", () => setTimeout(() => (list.hidden = true), 150));
   input.addEventListener("keydown", e => {
-    if (e.key == "Escape") list.hidden = true;
+    if (list.hidden || !list.children.length) return;
+    if (e.key == "ArrowDown" || e.key == "ArrowUp") {
+      e.preventDefault();
+      mark(nextSuggestion(active, e.key == "ArrowDown" ? 1 : -1, list.children.length));
+    } else if (e.key == "Enter") {
+      // gewählter Vorschlag, sonst der erste
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      list.children[Math.max(active, 0)].click();
+    } else if (e.key == "Escape") {
+      // schließt nur die Liste, das Feld bleibt
+      e.stopImmediatePropagation();
+      list.hidden = true;
+      mark(-1);
+    }
   });
   return list;
 }
@@ -312,8 +343,6 @@ async function render() {
           if (e.key == "Escape") {
             closeSearch();
             menu.value = menu.__last;
-          } else if (e.key == "Enter") {
-            list.querySelector("button")?.click();
           }
         });
         input.addEventListener("blur", () => setTimeout(() => {

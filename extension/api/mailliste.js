@@ -988,8 +988,9 @@ class EnhancerMailliste {
       log("conversation window: no command redirect, cards not selectable");
     }
     conv.onCardWindow = cw => cards.hookController(cw.commandController, answerCard, false);
-    const orig = mwin.displayMessage;
-    const wrapped = function (uri, ...rest) {
+    // über wrapFn: das Abschalten ohne Neustart bringt Thunderbirds displayMessage in jeder Reihenfolge zurück, auch
+    // unter oder über der Hülle der Einladungsleiste (hookImipReset); eine fremde Hülle obenauf bleibt
+    const { outer: wrapped, restore } = wrapFn(mwin, "displayMessage", orig => function (uri, ...rest) {
       // Klick auf eine Karte: die Mailansicht darunter folgt, die Karten bleiben
       if (conv.syncing) {
         return orig.call(this, uri, ...rest);
@@ -1003,14 +1004,9 @@ class EnhancerMailliste {
         conv.show(conv.hdrFromURI(uri));
       }
       return result;
-    };
-    wrapped.__mcConv = true;
-    mwin.displayMessage = wrapped;
-    this.addWinRestorer(top, () => {
-      if (mwin.displayMessage === wrapped) {
-        mwin.displayMessage = orig;
-      }
     });
+    wrapped.__mcConv = true;
+    this.addWinRestorer(top, restore);
     // Mail schon angezeigt (Fenster war schneller): gleich nachholen
     if (mwin.gMessage) {
       conv.show(mwin.gMessage);

@@ -2,6 +2,7 @@
 // Aufräumens Thunderbirds eigene Funktion wieder ein, fremde Hüllen obenauf bleiben
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { lade } from "./lader.mjs";
 
 const { wrapFn } = lade();
@@ -115,4 +116,55 @@ test("Umhüllung: Termin-Rückfrage (hookFollowingOccurrences) unter einer zweit
   restorers.splice(0).forEach(r => r());
   assert.equal(win.modifyEventWithDialog, tb);
   assert.equal(win.__mcFollowing, undefined);
+});
+
+// Nachricht im eigenen Fenster: Konversations-Hülle (hookWindowConversation, Kennzeichen __mcConv) und Hülle der
+// Einladungsleiste (hookImipReset) übereinander; nach dem Abschalten gilt wieder Thunderbirds displayMessage
+function mailfenster() {
+  const x = lade();
+  const P = vm.runInContext("CardEnhancer.prototype", x.context);
+  const tb = function (uri) {
+    return `tb:${uri}`;
+  };
+  const conv = { syncing: false, hide() {}, enabled: () => false, show() {}, hdrFromURI: () => null };
+  const stack = { __mcConversation: conv, classList: { add() {}, remove() {} } };
+  const browser = { id: "messageBrowser", parentNode: stack };
+  const mwin = { frameElement: browser, displayMessage: tb };
+  mwin.top = mwin;
+  const restorers = [];
+  const halo = { addWinRestorer: (w, fn) => restorers.push(fn) };
+  return {
+    tb, mwin, restorers,
+    fenster: () => P.hookWindowConversation.call(halo, mwin),
+    imip: () => restorers.push(P.hookImipReset.call(halo, mwin)),
+  };
+}
+
+for (const [name, anlegen] of [["Konversation unten", ["fenster", "imip"]], ["Konversation oben", ["imip", "fenster"]]]) {
+  for (const umgekehrt of [false, true]) {
+    test(`Umhüllung: displayMessage im Mailfenster (${name}, Aufräumen ${umgekehrt ? "umgekehrt" : "in Anlege-Reihenfolge"}) – Kennzeichen außen, danach Thunderbirds Funktion`, () => {
+      const m = mailfenster();
+      anlegen.forEach(a => m[a]());
+      assert.equal(m.mwin.displayMessage.__mcConv, true, "Kennzeichen __mcConv fehlt an der äußeren Funktion");
+      m.fenster(); // zweiter Aufruf legt keine weitere Hülle an
+      assert.equal(m.restorers.length, 2);
+      assert.equal(m.mwin.displayMessage("a"), "tb:a");
+      (umgekehrt ? m.restorers.reverse() : m.restorers).forEach(r => r());
+      assert.equal(m.mwin.displayMessage, m.tb);
+    });
+  }
+}
+
+test("Umhüllung: displayMessage im Mailfenster – fremde Hülle obenauf bleibt, Aufruf erreicht Thunderbird", () => {
+  const m = mailfenster();
+  m.fenster();
+  m.imip();
+  const halo = m.mwin.displayMessage;
+  const fremd = function (uri) {
+    return halo.call(this, uri);
+  };
+  m.mwin.displayMessage = fremd;
+  m.restorers.forEach(r => r());
+  assert.equal(m.mwin.displayMessage, fremd);
+  assert.equal(m.mwin.displayMessage("b"), "tb:b");
 });

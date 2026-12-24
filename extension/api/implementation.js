@@ -16442,7 +16442,9 @@ class CardEnhancer {
       }
       const tab = d.getElementById("tabmail")?.currentTabInfo;
       const mode = tab?.mode?.name;
-      const seite = GLOW_MODES.has(mode) && !!sidebarFor(tab)[0];
+      // (diese sechs Bereiche haben neben der Spalte immer eine Seitenleiste; nicht warten, bis sie geladen ist, sonst
+      // stand beim ersten Öffnen von Einstellungen oder Adressbuch kurz Kante und Schatten neben der Röhre, Board …UV9Yc)
+      const seite = GLOW_MODES.has(mode);
       if (bar.hasAttribute("mc-seite") != seite) {
         bar.toggleAttribute("mc-seite", seite);
       }
@@ -16955,6 +16957,15 @@ class CardEnhancer {
       const visible = () => SpacesOrder.current().map(id => d.getElementById(id))
         .filter(b => b && !b.hidden && b.getBoundingClientRect().height > 0);
       let drag = null;
+      // Der Kreis der Röhre (Ring und Licht) wandert mit dem aktiven Symbol, ob es gezogen wird oder ausweicht: gleiche
+      // Verschiebung, gleiche Dauer (Board …UDeEA Abschnitt 8, …UV9Yc)
+      const ringFolgt = (b, dy, ms) => {
+        const box = bar.querySelector(":scope > .mc-roehre");
+        if (box && b?.classList.contains("current")) {
+          box.style.setProperty("--mt-r-dt", `${ms}ms`);
+          box.style.setProperty("--mt-r-dy", `${dy}px`);
+        }
+      };
       const clearMotion = () => {
         for (const b of visible()) {
           b.style.removeProperty("transform");
@@ -16962,6 +16973,9 @@ class CardEnhancer {
           b.style.removeProperty("z-index");
           b.removeAttribute("mc-dragging");
         }
+        const box = bar.querySelector(":scope > .mc-roehre");
+        box?.style.removeProperty("--mt-r-dy");
+        box?.style.removeProperty("--mt-r-dt");
       };
       const finish = (cancel) => {
         const g = drag;
@@ -16975,20 +16989,26 @@ class CardEnhancer {
         // gezogenen Knopf in den Ziel-Platz gleiten lassen, dann übernehmen
         g.button.style.transition = `transform ${ms}ms ease`;
         g.button.style.transform = `translateY(${g.tops[target] - g.tops[g.from]}px)`;
+        ringFolgt(g.button, g.tops[target] - g.tops[g.from], ms);
         if (cancel) {
           for (const b of g.list) {
             if (b != g.button) {
               b.style.transform = "";
+              ringFolgt(b, 0, ms);
             }
           }
         }
         w.setTimeout(() => {
-          clearMotion();
           if (!cancel && g.to != g.from) {
             const ids = g.list.map(b => b.id);
             ids.splice(g.to, 0, ids.splice(g.from, 1)[0]);
             SpacesOrder.save(ids);
+            // neue Reihenfolge und Lage des Kreises im selben Bild wie das Ende der Bewegung: nichts springt, und der
+            // Kreis steht danach am aktiven Symbol (der Beobachter der Leiste sieht das style-Attribut nicht, Board …UV9Yc)
+            SpacesOrder.apply(w);
+            updateGlow();
           }
+          clearMotion();
         }, ms + 20);
         // der Klick nach dem Ziehen öffnet den Bereich nicht
         const swallow = event => {
@@ -17068,7 +17088,9 @@ class CardEnhancer {
             offset = g.tops[i + 1] - g.tops[i];
           }
           b.style.transform = offset ? `translateY(${offset}px)` : "";
+          ringFolgt(b, offset, motionMs(180));
         });
+        ringFolgt(g.button, shift, 0);
       };
       const onUp = event => {
         if (drag && event.pointerId == drag.id) {
@@ -17115,7 +17137,11 @@ class CardEnhancer {
       }
       // geänderte Reihenfolge (auch aus einem anderen Fenster oder den
       // Einstellungen) und fünfter Bereich: neu anwenden
-      const obs = () => w.setTimeout(() => SpacesOrder.apply(w), 0);
+      // (danach steht der Kreis der Röhre am aktiven Symbol: Zurücksetzen, zweites Fenster, Board …UV9Yc)
+      const obs = () => w.setTimeout(() => {
+        SpacesOrder.apply(w);
+        updateGlow();
+      }, 0);
       Services.prefs.addObserver(SPACES_ORDER_PREF, obs);
       Services.prefs.addObserver(FIFTH_PREF, obs);
       const unobserve = () => {

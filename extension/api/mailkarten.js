@@ -53,9 +53,15 @@ function threadCommandTarget({ count, numSelected, overridden, card, hdrs }) {
 // Thunderbird. Ist die Zielkarte genau die eine in der Liste gewählte Mail, ebenso
 // (Folgemail und Rückgängig wie gewohnt). gesperrt: die umrandete Karte wurde
 // eben gelöscht, archiviert bzw. verschoben – bis zur nächsten Wahl wirken die
-// Befehle auf gar nichts (sonst träfe ein zweites Entf die Liste).
+// Befehle auf gar nichts (sonst träfe ein zweites Entf die Liste). menuGone: das
+// offene Kontextmenü wurde über einer Karte geöffnet, die inzwischen verschwunden
+// ist (Entwurf neu gespeichert, gesendet, gelöscht) – dann tut kein Befehl etwas,
+// denn Thunderbirds Menü hängt an der Auswahl der Liste.
 // Ergebnis: Karte, „gesperrt“ oder null (Thunderbird wie bisher)
-function cardCommandTarget({ stack, menuOpen, menuCard, overridden, selectedCard, gesperrt, listHdrs }) {
+function cardCommandTarget({ stack, menuOpen, menuCard, menuGone, overridden, selectedCard, gesperrt, listHdrs }) {
+  if (menuGone) {
+    return "gesperrt";
+  }
   if (stack) {
     return null;
   }

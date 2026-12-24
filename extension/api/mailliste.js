@@ -202,12 +202,15 @@ class EnhancerMailliste {
         return null;
       }
       const box = conv.box;
-      if (!box?.isConnected) {
+      // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist: kein Befehl tut etwas
+      // (auch wenn die ganze Konversation weg ist), sonst träfe er die Auswahl der Liste
+      const menuGone = !!(conv.menuOpen && conv.menuCard && !conv.menuCard.isConnected);
+      if (!box?.isConnected && !menuGone) {
         return null;
       }
-      const selectedCard = box.querySelector(".mc-conv-card.mc-selected"), onCard = menuCard();
+      const selectedCard = box?.isConnected ? box.querySelector(".mc-conv-card.mc-selected") : null, onCard = menuCard();
       // (häufigster Fall ohne Rahmen: die Auswahl der Liste gar nicht erst abfragen)
-      if (!selectedCard && !onCard && !conv.gesperrt) {
+      if (!selectedCard && !onCard && !conv.gesperrt && !menuGone) {
         return null;
       }
       let listHdrs = [];
@@ -215,15 +218,16 @@ class EnhancerMailliste {
         listHdrs = ownHdrs();
       } catch {} // gewollt: ohne Ansicht keine gewählten Mails
       const t = cardCommandTarget({
-        stack: box.classList.contains("mc-stack"),
+        stack: !!box?.classList.contains("mc-stack"),
         menuOpen: conv.menuOpen,
         menuCard: onCard,
+        menuGone,
         overridden: !!win.mailContextMenu?.selectionIsOverridden,
         selectedCard,
         gesperrt: !!conv.gesperrt,
         listHdrs,
       });
-      return t == "gesperrt" && !CARD_GONE.has(command) ? null : t;
+      return t == "gesperrt" && !CARD_GONE.has(command) && !menuGone ? null : t;
     };
     const lastTarget = () => {
       try {

@@ -88,3 +88,56 @@ test("Natürlich: „29.2.“ ohne Jahr im Jahr vor einem Schaltjahr → 29. Feb
     assert.equal(r.title, "Schalttag 29.2.");
   }
 });
+
+test("Natürlich: Uhrzeit ohne Datum gilt am angeklickten Tag, ein Datum im Text geht vor und zählt ab heute", () => {
+  const TAG = new Date(2026, 10, 26, 11, 0); // angeklickter Tag in drei Wochen
+  const a = parseNatural("Zahnarzt 10 Uhr", NOW, TAG);
+  assert.equal(a.title, "Zahnarzt");
+  assert.equal(a.start.getTime(), at(26, 10));
+  assert.equal(a.end.getTime(), at(26, 11));
+  assert.equal(parseNatural("Workshop von 10 bis 12", NOW, TAG).start.getTime(), at(26, 10));
+  const g = parseNatural("Urlaub ganztägig", NOW, TAG);
+  assert.equal(g.allDay, true);
+  assert.equal(g.start.getTime(), at(26, 0));
+  assert.equal(parseNatural("Zahnarzt morgen 10 Uhr", NOW, TAG).start.getTime(), at(6, 10));
+  assert.equal(parseNatural("Zahnarzt Freitag 10 Uhr", NOW, TAG).start.getTime(), at(6, 10));
+  assert.equal(parseNatural("Zahnarzt heute 18 Uhr", NOW, TAG).start.getTime(), at(5, 18));
+  assert.equal(parseNatural("Zahnarzt 10 Uhr", NOW).start.getTime(), at(5, 10)); // ohne Tag: heute
+});
+
+test("Natürlich: ein Zahlenbereich ist nur mit „von/um“, „:“, am/pm oder „Uhr“ eine Uhrzeit", () => {
+  for (const text of ["Kapitel 3-4 lesen", "10-12 Personen einladen", "Besprechung 9-5", "Urlaub 3.10-5.10", "Version 1.10-2.00", "Gruppe 2 bis 4"]) {
+    const r = parseNatural(text, NOW);
+    assert.equal(r.title, text);
+    assert.equal(r.start, undefined, text);
+  }
+  const zeit = text => {
+    const r = parseNatural(text, NOW);
+    return [r.title, r.start?.getTime(), r.end?.getTime()];
+  };
+  assert.deepEqual(zeit("Lesen 3-4 Uhr"), ["Lesen", at(5, 3), at(5, 4)]);
+  assert.deepEqual(zeit("Lesen um 3-4"), ["Lesen", at(5, 3), at(5, 4)]);
+  assert.deepEqual(zeit("Lesen 10:30-12"), ["Lesen", at(5, 10, 30), at(5, 12)]);
+  assert.deepEqual(zeit("Lesen 10-12:30"), ["Lesen", at(5, 10), at(5, 12, 30)]);
+  assert.deepEqual(zeit("Call 2-4pm"), ["Call", at(5, 14), at(5, 16)]);
+  assert.deepEqual(zeit("Lesen 10.30-12.00 Uhr"), ["Lesen", at(5, 10, 30), at(5, 12)]);
+  // der erste Bereich ohne Angabe bleibt im Titel, der zweite gilt
+  assert.deepEqual(zeit("Seite 3-4 von 10-12 Uhr"), ["Seite 3-4", at(5, 10), at(5, 12)]);
+  assert.deepEqual(zeit("10-12 Personen um 18 Uhr"), ["10-12 Personen", at(5, 18), at(5, 19)]);
+});
+
+test("Natürlich: Vorname „Jan“, „April“, „August“ vor einer Uhrzeit ist kein Monat", () => {
+  const zeit = text => {
+    const r = parseNatural(text, NOW);
+    return [r.title, r.start?.getTime(), r.allDay];
+  };
+  assert.deepEqual(zeit("Meeting mit Jan 10 Uhr"), ["Meeting mit Jan", at(5, 10), false]);
+  assert.deepEqual(zeit("Lunch with April 12:30"), ["Lunch with April", at(5, 12, 30), false]);
+  assert.deepEqual(zeit("Lunch with April 2pm"), ["Lunch with April", at(5, 14), false]);
+  assert.deepEqual(zeit("Treffen August 10-12 Uhr"), ["Treffen August", at(5, 10), false]);
+  // Datum bleibt Datum
+  assert.deepEqual(zeit("Lunch Nov 17"), ["Lunch", at(17, 0), true]);
+  assert.deepEqual(zeit("Lunch Nov 17 14:00"), ["Lunch", at(17, 14), false]);
+  assert.deepEqual(zeit("Lunch Nov 17 10 Uhr"), ["Lunch", at(17, 10), false]);
+  assert.deepEqual(zeit("Lunch November 17th, 2026"), ["Lunch", at(17, 0), true]);
+});

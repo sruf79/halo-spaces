@@ -24,6 +24,26 @@ function quickFieldState(f) {
     .map(k => (f[k].type == "checkbox" ? f[k].checked : String(f[k].value).trim())));
 }
 
+// Titel, sobald Datum oder Uhrzeit von Hand geändert sind: Zeitangaben im Text
+// gelten dann nicht mehr, nur die schon übernommene bleibt draußen. last: Text
+// und Erkennung (parseNatural) davor, parse: Erkennung für den jetzigen Text
+function quickTitle(text, last, parse) {
+  const now = text.trim();
+  if (!last?.parsed?.start) {
+    return now;
+  }
+  // nur angehängt: erkannter Titel und das Angehängte, wie getippt
+  const before = last.text.trim();
+  const added = now.startsWith(before) ? now.slice(before.length) : null;
+  if (added != null && /^(?:$|[\s,;!?])/.test(added)) {
+    return (last.parsed.title + added).trim();
+  }
+  // sonst die Zeitangabe nur weglassen, wenn es noch dieselbe ist
+  const r = parse(now);
+  const key = p => JSON.stringify([p.start, p.end, p.allDay, p.duration]);
+  return r.start && key(r) == key(last.parsed) ? r.title : now;
+}
+
 class EnhancerKalender {
   // ---------------------------------------------------------------------------
   // Schnellfenster „Neuer Termin / Neue Aufgabe“ wie in Apple Kalender: ein
@@ -755,13 +775,18 @@ class EnhancerKalender {
       for (const input of [f.startTime, f.endTime, f.dueTime]) {
         textField(input, "time");
       }
+      // (Uhrzeit ohne Datum: am angeklickten Tag, nicht heute)
+      const readTitle = text => parseNatural(text, new Date(), panel.__mcDefaults.start);
+      const titleNow = () => (panel.__mcManualTime
+        ? quickTitle(f.title.value, panel.__mcParsed, readTitle)
+        : (panel.__mcParsed?.parsed.title ?? f.title.value).trim());
       const applyNatural = () => {
         if (panel.__mcManualTime) {
           return;
         }
-        const r = parseNatural(f.title.value);
+        const r = readTitle(f.title.value);
         const def = panel.__mcDefaults;
-        panel.__mcParsed = r.start ? r : null;
+        panel.__mcParsed = r.start ? { text: f.title.value, parsed: r } : null;
         let start = r.start || def.start;
         let end = r.end || (r.allDay ? start : plusMinutes(start, 60));
         // nur Tag und Dauer erkannt: Uhrzeit wie vorbelegt, Ende nach der Dauer
@@ -796,7 +821,7 @@ class EnhancerKalender {
       f.title.addEventListener("input", () => {
         const name = panel.__mcGhost?.querySelector(".mc-ghost-title");
         if (name) {
-          name.textContent = (panel.__mcParsed?.title || f.title.value).trim() || tr("New Event");
+          name.textContent = titleNow() || tr("New Event");
         }
       });
       // zu (Klick daneben, Esc, Eingabetaste im Titel): wie Apple Kalender
@@ -875,7 +900,7 @@ class EnhancerKalender {
         let item;
         if (state.mode == "task") {
           item = new CalTodo();
-          item.title = (panel.__mcParsed?.title || f.title.value).trim() || tr("New Task");
+          item.title = titleNow() || tr("New Task");
           if (f.hasDue.checked) {
             const due = parse(f.dueDate.value, f.dueTime.value);
             if (due) {
@@ -884,7 +909,7 @@ class EnhancerKalender {
           }
         } else {
           item = new CalEvent();
-          item.title = (panel.__mcParsed?.title || f.title.value).trim() || tr("New Event");
+          item.title = titleNow() || tr("New Event");
           let s = when(f.startDate, f.startTime, f.allDay.checked ? "00:00" : f.startTime.value) || new Date();
           let e = when(f.endDate, f.endTime, f.allDay.checked ? "00:00" : f.endTime.value);
           if (f.allDay.checked) {

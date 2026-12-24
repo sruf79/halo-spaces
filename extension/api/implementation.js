@@ -148,6 +148,17 @@ function tr(english, vars = null) {
   return vars ? text.replace(/\{(\w+)\}/g, (all, key) => (key in vars ? String(vars[key]) : all)) : text;
 }
 
+// Erinnerung als Abstand zum Termin: negativ „before“, positiv „after“, 0 „At time“
+function reminderOffsetText(seconds) {
+  const mins = Math.round(Math.abs(seconds) / 60);
+  if (mins == 0) {
+    return tr("At time");
+  }
+  const dir = seconds < 0 ? "before" : "after";
+  const [n, unit] = mins % 1440 == 0 ? [mins / 1440, "day"] : mins % 60 == 0 ? [mins / 60, "hour"] : [mins, "minute"];
+  return n == 1 ? tr(`1 ${unit} ${dir}`) : tr(`{n} ${unit}s ${dir}`, { n });
+}
+
 const STYLE_ID = "mail-cards-style";
 const TOOLBAR_PREF = "extensions.mailcards.toolbarApplied";
 const PREVIEW_PREF = "extensions.mailcards.previewLines";
@@ -6482,12 +6493,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       const date = when(alarm.alarmDate);
       return date ? date.text : tr("Custom");
     }
-    const mins = Math.round(Math.abs(offset.inSeconds) / 60);
-    if (mins == 0) {
-      return tr("At time");
-    }
-    const [n, unit] = mins % 1440 == 0 ? [mins / 1440, "day"] : mins % 60 == 0 ? [mins / 60, "hour"] : [mins, "minute"];
-    return n == 1 ? tr(`1 ${unit} before`) : tr(`{n} ${unit}s before`, { n });
+    return reminderOffsetText(offset.inSeconds);
   };
   const group = (title, rows) => {
     const shown = rows.filter(Boolean);

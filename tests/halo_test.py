@@ -5048,6 +5048,49 @@ def reading_checks(m, results):
         return not falsch, f"falsch: {falsch}; {res}"
     check("Nachrichtenfenster: Konversation – Rechtsklick auf eine nicht umrandete Karte wirkt auf diese Mail (Antworten, Löschen), nicht auf die gezeigte", conversation_window_card_commands, results)
 
+    def conversation_hover_delete_then_key():
+        # Konversation: nach dem Löschen der umrandeten Karte über ihren Knopf am Zeiger tut Entf nichts – vorher traf
+        # es wieder die in der Liste gewählte Mail
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("KhEingang"), gesendet = folder("KhGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Kh", "halo-kh-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Kh", "halo-kh-2", "halo-kh-1", 60);
+            add(gesendet, ich, anna, "Re: Halo Kh", "halo-kh-3", "halo-kh-1", 30);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 2, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 3);
+          const a3 = await openFolder(eingang);
+          const alle = ["halo-kh-1", "halo-kh-2", "halo-kh-3"];
+          const out = {};
+          try {
+            await choose(a3, "halo-kh-1", alle);
+            const cc = a3.commandController;
+            karte(a3, "halo-kh-2").dispatchEvent(new a3.MouseEvent("click", { bubbles: true })); await ruhig(300);
+            const cdoc = () => karte(a3, "halo-kh-2")?.querySelector(".mc-conv-browser")?.contentDocument;
+            const knopf = await until(() => cdoc()?.querySelector("#mcHoverActions .mc-hover-delete"), 8000);
+            out.knopf = !!knopf;
+            knopf?.click();
+            await until(() => !ids(gesendet).includes("halo-kh-2"), 4000); await ruhig(600);
+            out.karten = karten(a3);
+            out.grau = !cc.isCommandEnabled("cmd_deleteMessage");
+            cc.doCommand("cmd_deleteMessage"); a3.goDoCommand("cmd_delete"); await ruhig(1000);
+            out.eingang = ids(eingang); out.gesendet = ids(gesendet);
+          } finally {
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        soll = {"knopf": True, "karten": ["halo-kh-3", "halo-kh-1"], "grau": True, "eingang": ["halo-kh-1"], "gesendet": ["halo-kh-3"]}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: nach dem Löschen der umrandeten Karte über ihren Knopf trifft Entf nicht die Mail der Liste", conversation_hover_delete_then_key, results)
+
     def single_mail_no_frame():
         # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da
         # erscheint nach einem klick auf den mail-content kein blauer rahmen“): eine einzelne Mail bekommt nie einen

@@ -58,10 +58,10 @@ function aufbauZeile(row, antwort) {
   };
   const el = (tag, props = {}) => ({ tagName: tag.toUpperCase(), handlers: {}, textContent: "", ...props,
     addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); } });
-  const f = new Function("settings", "api", "el", "t", "flash", "updateDependent", "setTimeout", "clearTimeout",
+  const f = new Function("settings", "api", "el", "t", "flash", "updateDependent", "setTimeout", "clearTimeout", "window",
     `${teil}\n${zeige}\n${ablauf}\nreturn { saveRow, urlField };`);
   const { saveRow, urlField } = f(settings, api, el, s => s, b => blinken.push(b), () => {},
-    fn => uhren.push(fn), () => uhren.splice(0));
+    fn => uhren.push(fn), () => uhren.splice(0), { addEventListener() {} });
   const badge = {};
   let control;
   const save = saveRow(row, badge, () => control);

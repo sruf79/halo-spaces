@@ -24,3 +24,21 @@ test("Gmail: „Markiert“ unter „[Gmail]“ weiter ausgeblendet, gleichnamig
   }
   assert.equal(gmailFolderHidden({ name: "Projekte", inGmailBox: false, messages: 0, hasSubFolders: false }), false);
 });
+
+test("Gmail: einmal ausgeblendet erscheint die Zeile wieder, sobald Mails oder Unterordner dazukommen (kein Neustart)", () => {
+  const { gmailRowHide } = lade();
+  const li = { hide: false };
+  const setAttr = (el, name, on) => {
+    assert.equal(name, "data-mc-hide");
+    el.hide = !!on;
+  };
+  const leer = { name: "Notizen", inGmailBox: false, messages: 0, hasSubFolders: false };
+  assert.equal(gmailRowHide(li, leer, setAttr), true);
+  assert.equal(li.hide, true);
+  assert.equal(gmailRowHide(li, { ...leer, messages: 1 }, setAttr), false);
+  assert.equal(li.hide, false);
+  gmailRowHide(li, leer, setAttr);
+  assert.equal(li.hide, true);
+  gmailRowHide(li, { ...leer, hasSubFolders: true }, setAttr);
+  assert.equal(li.hide, false);
+});

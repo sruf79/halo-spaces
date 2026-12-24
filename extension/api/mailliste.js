@@ -58,6 +58,14 @@ function gmailFolderHidden({ name, inGmailBox, messages, hasSubFolders }) {
   return /^(Notes|Notizen)$/i.test(name) && !hasSubFolders && !(messages > 0);
 }
 
+// setzt das Merkmal „ausgeblendet“ einer Gmail-Zeile in beide Richtungen (sonst bliebe ein einmal ausgeblendeter Ordner
+// bis zum Neustart weg, auch wenn später Mails oder Unterordner dazukommen); liefert, ob die Zeile ausgeblendet ist
+function gmailRowHide(li, params, setAttr) {
+  const hidden = gmailFolderHidden(params);
+  setAttr(li, "data-mc-hide", hidden);
+  return hidden;
+}
+
 class EnhancerMailliste {
   // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextMailRow): ausgeblendete Leseansicht einblenden, je
   // Druck genau eine sichtbare Höhe blättern, am Ende die nächste Mail der Liste. In der Einfangphase vor Thunderbirds
@@ -2606,8 +2614,7 @@ class EnhancerMailliste {
           try {
             messages = folder.getTotalMessages(false);
           } catch {} // gewollt: ohne Zählung gilt der Ordner als leer
-          if (gmailFolderHidden({ name: folder.name, inGmailBox, messages, hasSubFolders: !!folder.hasSubFolders })) {
-            setAttr(li, "data-mc-hide", true);
+          if (gmailRowHide(li, { name: folder.name, inGmailBox, messages, hasSubFolders: !!folder.hasSubFolders }, setAttr)) {
             continue;
           }
           if (/^(Wichtig|Important)$/i.test(folder.name)) {

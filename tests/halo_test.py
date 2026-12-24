@@ -42334,7 +42334,13 @@ Neu
                 } catch (e) { return { error: String(e?.message || e), ms: Date.now() - t }; }
               };
               try {
-                return { redirect: await run("/umleitung"), follow: await run("/weiter"), auth: await run("/anmelden"),
+                // Name zeigt auf eine private Adresse (127.0.0.1): Abbruch, sobald die Gegenstelle bekannt ist
+                const priv = await run("/ziel");
+                // lokaler Testserver auf 127.0.0.1 mit Zufallsport: Port- und Adressprüfung nur für die folgenden Läufe umgehen
+                Cu.evalInSandbox(`globalThis.__mcOrigPub = isPublicHttps; globalThis.__mcOrigPriv = isPrivateAddress;
+                  isPublicHttps = u => __mcOrigPub(String(u).replace(":${PORT}", ""));
+                  isPrivateAddress = a => (a == "127.0.0.1" || a == "::1") ? false : __mcOrigPriv(a);`, g);
+                return { priv, redirect: await run("/umleitung"), follow: await run("/weiter"), auth: await run("/anmelden"),
                          endless: await run("/endlos", { max: 512 * 1024 }), head: await run("/endlos", { max: 200000, truncate: true }),
                          stall: await run("/stumm"),
                          post: await run("/abmelden", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -42342,13 +42348,15 @@ Neu
                          postRedirect: await run("/abmelden-umleitung", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
                                                         body: "List-Unsubscribe=One-Click", max: 0, truncate: true, followRedirects: false }) };
               } finally {
+                Cu.evalInSandbox("if (globalThis.__mcOrigPub) { isPublicHttps = __mcOrigPub; isPrivateAddress = __mcOrigPriv; }", g);
                 co.clearValidityOverride(HOST, PORT, {});
                 Services.prefs.clearUserPref("network.dns.localDomains");
               }''' % (json.dumps(host), port, ADDON_ID, json.dumps(der)))
         finally:
             close()
         res["device"], res["posts"] = hits, posts
-        ok = (res["redirect"].get("error") == "blocked redirect" and not hits
+        ok = (res["priv"].get("error") == "blocked address"
+              and res["redirect"].get("error") == "blocked redirect" and not hits
               and res["follow"].get("ok") and res["follow"].get("url", "").endswith("/ziel") and res["follow"].get("text") == "Grüße"
               and res["auth"].get("status") == 401
               and res["endless"].get("error") == "too large" and res["head"].get("len") == 200000
@@ -42371,6 +42379,12 @@ Neu
               const cert = Cc["@mozilla.org/security/x509certdb;1"].getService(Ci.nsIX509CertDB).constructX509FromBase64(%s);
               Cc["@mozilla.org/security/certoverride;1"].getService(Ci.nsICertOverrideService).rememberValidityOverride(HOST, PORT, {}, cert, true);
               Services.prefs.setStringPref("network.dns.localDomains", HOST);
+              // lokaler Testserver auf 127.0.0.1 mit Zufallsport: Port- und Adressprüfung nur hier umgehen
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              Cu.evalInSandbox(`globalThis.__mcOrigPub = isPublicHttps; globalThis.__mcOrigPriv = isPrivateAddress;
+                isPublicHttps = u => __mcOrigPub(String(u).replace(":${PORT}", ""));
+                isPrivateAddress = a => (a == "127.0.0.1" || a == "::1") ? false : __mcOrigPriv(a);`, g);
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const root = MailServices.accounts.localFoldersServer.rootFolder;
               if (!root.containsChildNamed("Abbestellt")) { root.createSubfolder("Abbestellt", null); await bis(() => root.containsChildNamed("Abbestellt"), "Ordner Abbestellt angelegt", 3000); await ruhig(800); }
@@ -42381,7 +42395,7 @@ Neu
               a3.threadTree.selectedIndex = 0; await ruhig(1800);
               await until(() => a3.messageBrowser.contentDocument.querySelector("#mcListBanner .mc-lb-unsub"), 4000);
               a3.messageBrowser.contentDocument.querySelector("#mcListBanner .mc-lb-unsub").click();
-              return 1;""" % (json.dumps(host), port, json.dumps(der)))
+              return 1;""" % (json.dumps(host), port, json.dumps(der), ADDON_ID))
             for _ in range(20):
                 try:
                     m.cmd("WebDriver:AcceptAlert", {})
@@ -42398,7 +42412,10 @@ Neu
               out.pref = Services.prefs.getStringPref("extensions.mailcards.unsubscribedLists", "");
               Services.prefs.clearUserPref("extensions.mailcards.unsubscribedLists");
               Services.prefs.clearUserPref("network.dns.localDomains");
-              return out;""")
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              Cu.evalInSandbox("if (globalThis.__mcOrigPub) { isPublicHttps = __mcOrigPub; isPrivateAddress = __mcOrigPriv; }",
+                ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+              return out;""" % ADDON_ID)
         finally:
             close()
         res["posts"] = posts

@@ -425,6 +425,10 @@ function isPublicHttps(url) {
     if (u.scheme != "https") {
       return false;
     }
+    // nur der Standardport (-1 = keiner angegeben)
+    if (u.port != -1 && u.port != 443) {
+      return false;
+    }
     const host = u.host.toLowerCase();
     return !(host == "localhost" || host.endsWith(".local") || host.endsWith(".localhost") ||
       /\.(invalid|example|test|onion)$/.test(host) || host.endsWith(".example.com") ||
@@ -433,6 +437,34 @@ function isPublicHttps(url) {
   } catch {
     return false;
   }
+}
+
+// Private, lokale oder reservierte Adresse (Text einer IPv4- oder IPv6-Adresse)?
+// Unlesbares gilt als privat. IPv4 in IPv6 (::ffff:a.b.c.d) zählt wie die IPv4-Adresse.
+function isPrivateAddress(text) {
+  let a = String(text || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  const mapped = a.match(/^(?:0*:){2,5}ffff:(.+)$/) || a.match(/^::ffff:(.+)$/);
+  if (mapped) {
+    a = mapped[1];
+    const hex = a.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hex) {
+      const hi = parseInt(hex[1], 16), lo = parseInt(hex[2], 16);
+      a = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+    }
+  }
+  const v4 = a.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [x, y] = [Number(v4[1]), Number(v4[2])];
+    if (v4.slice(1).some(n => Number(n) > 255)) {
+      return true;
+    }
+    return x == 10 || x == 127 || x == 0 || (x == 172 && y >= 16 && y <= 31) || (x == 192 && y == 168) ||
+      (x == 169 && y == 254) || (x == 100 && y >= 64 && y <= 127);
+  }
+  if (a.includes(":") && /^[0-9a-f:]+$/.test(a)) {
+    return a == "::1" || a == "::" || /^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a);
+  }
+  return true;
 }
 
 // Zeitüberschreitungen zählen: dann kein „kein Logo“ merken (nur langsames Netz)
@@ -550,6 +582,17 @@ function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null,
         QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
         onStartRequest(request) {
           current = request;
+          // Gegenstelle ansehen: zeigt der Name auf eine private Adresse, abbrechen
+          // (über einen Proxy ist die Gegenstelle der Proxy, dann keine Prüfung)
+          let remote = "";
+          try {
+            if (!request.QueryInterface(Ci.nsIProxiedChannel).proxyInfo) {
+              remote = request.QueryInterface(Ci.nsIHttpChannelInternal).remoteAddress;
+            }
+          } catch {} // gewollt: Kanal ohne diese Angaben, dann keine Prüfung
+          if (remote && isPrivateAddress(remote)) {
+            fail(new Error("blocked address"));
+          }
         },
         onDataAvailable(request, stream, offset, count) {
           const input = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);

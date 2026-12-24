@@ -17664,6 +17664,48 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Aufgaben: Due entfernen bei einer Serie (alle Vorkommen) lässt eine einzelne Aufgabe ohne Datum, eine beschädigte Serie ohne Datum lässt die Liste der übrigen Aufgaben stehen", tasks_series_no_date, results)
 
+    def tasks_repeat_due_only():
+        # Aufgaben: „Repeat“ bei einer Aufgabe nur mit Fälligkeit setzt den Start auf die Fälligkeit (wie Thunderbirds Fenster);
+        # das zweite Vorkommen hat dann eine eigene Fälligkeit eine Woche später statt der ersten
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 600);
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const c = testCalendar();
+          const t = new CalTodo(); t.title = "Halo Wiederholung Faellig"; t.calendar = c;
+          const due = cal.dtz.now(); due.day += 2; due.hour = 16; due.minute = 0; due.second = 0; t.dueDate = due;
+          let saved = await c.addItem(t);
+          const fresh = async () => (saved = await c.getItem(saved.id));
+          const out = {};
+          try {
+            tm.openTab("tasks", {}); await ruhig(800);
+            w.taskViewUpdate?.("all"); await bis(() => d.querySelector("#mcTaskCards .mc-tc-title"), "Aufgabenkarte", 6000); await ruhig(800);
+            const tree = d.getElementById("calendar-task-tree"), info = () => d.getElementById("mcTaskInfo");
+            const pick = async () => { await bis(() => (tree.mTaskArray || []).some(x => x.title == "Halo Wiederholung Faellig"), "Aufgabe in der Liste", 6000);
+              tree.view.selection.select(tree.mTaskArray.findIndex(x => x.title == "Halo Wiederholung Faellig"));
+              await bis(() => info()?.querySelector(".mc-ti-row") && d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Wiederholung Faellig"), "Details", 6000); await ruhig(300); };
+            const row = icon => info().querySelector(`.mc-ti-row[data-icon="${icon}"]`);
+            await pick();
+            out.startBefore = !!saved.entryDate;
+            row("repeat").querySelector(".mc-ti-value").click();
+            const mp = await until(() => d.getElementById("mcTaskInfoMenu"), 3000);
+            const mi = mp && [...mp.querySelectorAll("menuitem")].find(x => x.getAttribute("label") == "Every week");
+            mi?.doCommand(); mp?.hidePopup(); await ruhig(600);
+            for (let k = 0; k < 5000; k += 100) { const x = await fresh(); if (x.recurrenceInfo) break; await wait(100); }
+            const x = await fresh();
+            out.rec = !!x.recurrenceInfo; out.start = !!x.entryDate;
+            out.startIsDue = !!(x.entryDate && x.dueDate && x.entryDate.compare(x.dueDate) == 0);
+            const occ = x.recurrenceInfo ? x.recurrenceInfo.getOccurrences(x.entryDate || x.dueDate, null, 2) : [];
+            const d0 = occ[0]?.dueDate, d1 = occ[1]?.dueDate;
+            out.diffDays = d0 && d1 ? Math.round((d1.nativeTime - d0.nativeTime) / 86400000000) : null;
+          } finally {
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+            try { await c.deleteItem(await c.getItem(saved.id)); } catch {}
+          }
+          return out;""")
+        ok = res.get("startBefore") is False and res.get("rec") and res.get("startIsDue") and res.get("diffDays") == 7
+        return ok, f"{res}"
+    check("Aufgaben: Repeat bei einer Aufgabe nur mit Fälligkeit setzt den Start auf die Fälligkeit, das zweite Vorkommen hat eine eigene Fälligkeit eine Woche später", tasks_repeat_due_only, results)
+
     def tasks_new_list_sort():
         # Aufgaben 4/5 wie Apple Erinnerungen: unter den Listen „⊕ New List“ (ohne Darüberfahren, nur im Bereich Aufgaben,
         # mit dem Abschnitt eingeklappt) – Klick, Name tippen, Enter legt eine lokale Liste an und wählt sie, Esc verwirft;

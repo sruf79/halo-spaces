@@ -2188,7 +2188,8 @@ const AlarmAlerts = {
     this.writing.set(name, (this.writing.get(name) || 0) + 1);
     let job = null;
     try {
-      job = this.service.dismissAlarm(item, alarm);
+      // direkt am JS-Objekt: über die Schnittstelle (calIOperation) käme das Promise nicht an, die Antwort ginge verloren
+      job = (this.service.wrappedJSObject || this.service).dismissAlarm(item, alarm);
       this.rearm(item, alarm);
     } catch (e) {
       log("alarm dismiss error", String(e).slice(0, 120));

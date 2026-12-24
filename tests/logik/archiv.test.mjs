@@ -142,7 +142,7 @@ test("Archiv: unvollständig geladene Mails (Merkmal Partial) und zu kleine Kopi
   assert.equal(A.shortCopies(src, dest, key, 0), 0);
 });
 
-test("Archiv: unvollständige Mails werden nicht kopiert, eine unvollständige Kopie im Archiv gilt nicht als vorhanden", () => {
+test("Archiv: unvollständige Mails werden einmal mitkopiert, zählen aber nie als archiviert; eine unvollständige Kopie im Archiv gilt nicht als vorhanden", () => {
   const { ArchiveAccount: A } = lade();
   const P = 0x400;
   const key = h => A.msgKey(h);
@@ -156,12 +156,53 @@ test("Archiv: unvollständige Mails werden nicht kopiert, eine unvollständige K
   const s = A.compare([{ messageId: "a", flags: 0 }], [{ messageId: "a", flags: P }, { messageId: "a", flags: 0 }], key, P);
   assert.equal(s.fresh.length, 0);
   assert.equal(A.verdict({ ...voll, source: 1, archived: s.archived, partial: s.partial }).ok, true);
-  // unvollständig geladene Mail in der Quelle: nicht kopieren, nur zählen, Grund „unvollständige Nachrichten“
+  // unvollständig geladene Mail in der Quelle: mitkopieren, aber zählen, Grund „unvollständige Nachrichten“
   const t = A.compare([{ messageId: "a", flags: P }, { messageId: "b", flags: 0 }], [], key, P);
-  eq(t.fresh.map(key), ["b"]);
+  eq(t.fresh.map(key), ["a", "b"]);
   assert.equal(t.partial, 1);
-  assert.equal(A.verdict({ ...voll, source: 2, archived: t.archived + 1, partial: t.partial }).reason, "partial");
-  assert.equal(A.verdict({ ...voll, source: 2, archived: t.archived, partial: t.partial }).reason, "partial");
+  assert.equal(t.archived, 0);
+  // nach dem Kopieren: b ganz im Archiv, a nur als Stummel → weiter „partial“, kein „✓“
+  const t2 = A.compare([{ messageId: "a", flags: P }, { messageId: "b", flags: 0 }], [{ messageId: "a", flags: P }, { messageId: "b", flags: 0 }], key, P);
+  assert.equal(t2.fresh.length, 0);
+  assert.equal(t2.archived, 1);
+  assert.equal(t2.partial, 1);
+  assert.equal(A.verdict({ ...voll, source: 2, archived: t2.archived, partial: t2.partial }).reason, "partial");
+});
+
+test("Archiv: Stummel einer am Server gelöschten POP3-Mail kommt ins Archiv, ohne je „✓“ zu bringen", () => {
+  const { ArchiveAccount: A } = lade();
+  const P = 0x400;
+  const key = h => A.msgKey(h);
+  const voll = { readable: true, refreshed: "yes", server: null, short: 0, copyFailed: false, stopped: false };
+  const urteil = (src, r) => A.verdict({ ...voll, source: src.length, archived: r.archived, partial: r.partial });
+  // erster Lauf: Quelle {a Partial}, Archiv leer → a wird kopiert, Urteil „partial“
+  const q = [{ messageId: "a", flags: P }];
+  const r1 = A.compare(q, [], key, P);
+  eq(r1.fresh.map(key), ["a"]);
+  assert.equal(r1.archived, 0);
+  assert.equal(urteil(q, r1).reason, "partial");
+  // zweiter Lauf: Archiv hat den Stummel → nichts kopiert, weiter „partial“
+  const r2 = A.compare(q, [{ messageId: "<a>", flags: P }], key, P);
+  assert.equal(r2.fresh.length, 0);
+  assert.equal(r2.known, 1);
+  assert.equal(urteil(q, r2).reason, "partial");
+  // Quelle {a ganz}, Archiv {a Partial} → a wird kopiert, danach „✓“
+  const g = [{ messageId: "a", flags: 0 }];
+  eq(A.compare(g, [{ messageId: "a", flags: P }], key, P).fresh.map(key), ["a"]);
+  const r3 = A.compare(g, [{ messageId: "a", flags: P }, { messageId: "a", flags: 0 }], key, P);
+  assert.equal(r3.fresh.length, 0);
+  assert.equal(urteil(g, r3).ok, true);
+  // Quelle {a Partial}, Archiv {a ganz} (Rest im Archiv nachgeladen) → nichts kopiert, „✓“
+  const r4 = A.compare(q, [{ messageId: "a", flags: 0 }], key, P);
+  assert.equal(r4.fresh.length, 0);
+  assert.equal(r4.partial, 0);
+  assert.equal(urteil(q, r4).ok, true);
+  // eine ganze Kopie im Archiv deckt nicht zugleich die ganze und den Stummel derselben ID
+  const r5 = A.compare([{ messageId: "a", flags: 0 }, { messageId: "a", flags: P }], [{ messageId: "a", flags: 0 }], key, P);
+  eq(r5.fresh.map(key), ["a"]);
+  assert.equal(r5.fresh[0].flags, P);
+  assert.equal(r5.partial, 1);
+  assert.equal(urteil([1, 2], r5).reason, "partial");
 });
 
 test("Archiv: Ordner mit nicht lesbarer Datenbank liefert null statt einer leeren Liste", () => {

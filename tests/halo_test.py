@@ -27863,8 +27863,9 @@ def run_checks(m, version, profile, results):
                                 spacer = min((k for f in fr for k in f["e"] if k.startswith("top:[spacer]@")), key=lambda k: int(k.rsplit("@", 1)[1]), default="")
                                 passt = lambda k: (mac and "titlebar-buttonbox." in k) or k == spacer or any(x in k for x in knoepfe)
                                 # Bildreihe (Zeit, Leiste [links, Breite], Element [links, oben, Breite, Höhe, Deckkraft], Zeichen der
-                                # laufenden Bewegung, Variablen der Zeile): was im Sprungbild woher kommt
-                                reihe = lambda k, von, bis: str([(round(f["t"]), f["kern"], f["e"].get(k), f["flags"], f.get("vars"), (f.get("bar") or {}).get("--mc-chat-search-max")) for f in fr[max(0, von):bis]])
+                                # laufenden Bewegung, Variablen der Zeile, im Chat dazu die Teile der Zeile): was im Sprungbild woher kommt
+                                reihe = lambda k, von, bis: str([(round(f["t"]), f["kern"], f["e"].get(k), f["flags"], f.get("vars"), (f.get("bar") or {}).get("--mc-chat-search-max"))
+                                                                 + ((f["zeile"],) if f.get("zeile") else ()) for f in fr[max(0, von):bis]])
                                 for k, v in a["ruck"].items():
                                     gross = v["gross"]
                                     if modus == "mail" and k != spacer:
@@ -27879,7 +27880,11 @@ def run_checks(m, version, profile, results):
                                                    + f"; Bewegung Bild {a['i0']}–{a['i1']}; Bilder " + reihe(k, b0 - 4, b0 + 3))
                                 for k, v in a["ende"].items():
                                     if passt(k) and max(x[1] for x in v) > 1.5:
-                                        bad.append(f"{lage}: {k} nach dem Ende noch {max(x[1] for x in v)} px")
+                                        # (v: Bild nach dem Ende, größte Änderung, Änderung [links, oben, Breite, Höhe]; Reihe von zwei Bildern
+                                        # vor dem Ende bis zwei nach dem größten Sprung, dazu der Ruhezustand)
+                                        n_ende = max(v, key=lambda x: x[1])[0]
+                                        bad.append(f"{lage}: {k} nach dem Ende noch {max(x[1] for x in v)} px; Sprünge {v[:4]}; Bewegung Bild {a['i0']}–{a['i1']}; Bilder "
+                                                   + reihe(k, a["i1"] - 2, min(a["i1"] + n_ende + 3, len(fr) - 1)) + "; Ruhe " + reihe(k, len(fr) - 1, len(fr)))
                                 # Mail: Abstand von „Verfassen“ zu „Antworten“ im letzten Bild der Bewegung schon am Endwert – die
                                 # Vorabrechnung des Endzustands sagte im schmalen Fenster 49 statt 69 px voraus (ein Durchgang statt
                                 # zwei), die Knöpfe liefen der Seitenleiste voraus und sprangen am Ende 20 px zurück.

@@ -601,8 +601,13 @@ class EnhancerMailliste {
         return true;
       }
       const isOn = cc.isCommandEnabled, doIt = cc.doCommand;
+      // läuft gerade ein Befehl einer Zeile der Liste (Thunderbird fragt dabei selbst isCommandEnabled)
+      let listRow = false;
       cc.__mcConv = true;
       cc.isCommandEnabled = function (command, ...rest) {
+        if (listRow) {
+          return isOn.call(this, command, ...rest);
+        }
         const t = cardTarget(command);
         if (t) {
           return cardEnabled(command, t);
@@ -612,9 +617,17 @@ class EnhancerMailliste {
         return card ? !(ANSWER_CMDS.has(command) && isDraft(card.__mcHdr)) : isOn.call(this, command, ...rest);
       };
       cc.doCommand = function (command, ...rest) {
-        // Doppelklick und Eingabetaste in der Liste öffnen die Zeile, nicht die Karte
-        const fromList = command == "cmd_openMessage" && rest[0]?.target?.closest?.("#threadTree");
-        const t = !fromList && cardTarget(command);
+        // Doppelklick und Eingabetaste in der Liste öffnen bzw. bearbeiten die Zeile (auch einen Entwurf), nie
+        // die umrandete Karte: sonst würde ein anderer Entwurf bearbeitet und gesendet
+        if (listRowCommand(command, rest[0]?.target)) {
+          listRow = true;
+          try {
+            return doIt.call(this, command, ...rest);
+          } finally {
+            listRow = false;
+          }
+        }
+        const t = cardTarget(command);
         if (t) {
           return cardRun(command, t, rest);
         }

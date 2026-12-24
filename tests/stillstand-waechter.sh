@@ -165,4 +165,89 @@ for k in $SCHLUESSEL; do
 done
 if (( $#NEU )); then print -rl -- $NEU > $ZUSTAND.neu; else : > $ZUSTAND.neu; fi
 mv $ZUSTAND.neu $ZUSTAND
-print "Stillstands-Wächter: $#SCHLUESSEL Bauten geprüft${STILL:+ (Schweigefenster)}"
+
+# Schleife baut nicht (Maintainer 24.12.2026, Ausfall: „Der Stillstands-Wächter meldet neon und director einmal, wenn die
+# Schleife tagsüber 30 Minuten keine Bau-Runde beginnt und keinen erlaubten Grund nennt (Kontingent, 5-Stunden-Fenster, Mac
+# belegt, Pause, Nachtlauf, Abend).“). Eigene Schwelle neben 45/90 Minuten oben; die Schleife lebt dabei (Puls läuft weiter),
+# darum fing die Prüfung oben den Vorfall nicht (Puls „warten … vorige Runde kürzer als eine Minute“ zählte als Fortschritt).
+# Nur bei lebender Schleife, tagsüber TAG_AB+30 Min. bis LETZTER_BEGINN (tests/lauf.conf 06:30 und 21:15; Abend und Nacht nie).
+# Gelesen werden die Puls-Zeilen von heute (Tab: ISO-Zeit, Schritt, „wartet bis“, PID, Text). Zeitpunkt „zuletzt in Ordnung“ =
+# das Späteste aus: TAG_AB heute; Beginn einer Bau-Runde (Schritt runde-bauen, runde-rot, runde-rot-zweig: Claude gestartet)
+# oder einer Pflicht (pflicht-*); Wartezeile (warten, ohne-claude) mit erlaubtem Grund, bis zu ihrem „wartet bis“; „jetzt“,
+# wenn die letzte Puls-Zeile eine laufende Runde (runde-* mit lebender PID, auch eine lange Abnahme), eine Pflicht oder der
+# Board-Durchgang ist und jünger als SCHLEIFE_RUNDE_MAX Minuten. Erlaubte Gründe, wie sie heute im Puls stehen
+# (~/halo-nacht/lauf.puls, ~/halo-nacht/2026-12-24-lauf.log „Wartezeit ohne Claude bis … (<Grund>)“):
+#   Kontingent        „nichts wählbar (frei <n>)“ nur mit n ≤ 0; „Limit“
+#   5-Stunden-Fenster „5-Stunden-Fenster“
+#   Mac belegt        „Bau wartet auf den Mac: CI-Lauf auf dem GitHub-Runner“, „… Gruppe unterwegs nach main (gruppe.lock)“ u. a.
+#   Pause             „pausiert bis …“
+#   Nachtlauf         „Nachtlauf läuft noch (lauf.lock)“, „nur Tag (NUR_TAG=ja)“
+#   Abend             „nach 21:15 keine neue Gruppe“, „Ruhezeit bis …“
+# Nicht erlaubt (zählt wie kein Grund): „vorige Runde kürzer als eine Minute“ (so stand die Schleife am 24.12. von 08:46 bis
+# 09:45), „Gruppe ohne Ergebnis“, „nichts wählbar (frei <n>)“ mit n > 0 und jeder unbekannte Grund. Meldung an neon und director
+# je einmal je Strecke (Zustand ~/halo-nacht/stillstand-waechter.schleife: Beginn der Strecke, neon gemeldet, director gemeldet);
+# eine nicht zugestellte Meldung wiederholt der nächste Lauf; nach einer Bau-Runde oder einem erlaubten Grund wieder scharf.
+SB_ZUSTAND=$NACHT/stillstand-waechter.schleife
+SB_GRENZE=$(( ${HALO_ST_SB_MIN:-30} * 60 ))
+SB_TAG_AB=${HALO_ST_TAG_AB:-0630} SB_ABEND=${HALO_ST_ABEND:-2115}
+erlaubt() {   # <Text der Wartezeile>: 0 = erlaubter Grund
+  setopt localoptions extendedglob
+  local t=${1#TROCKEN }
+  case $t in
+    5-Stunden-Fenster*|Bau\ wartet\ auf\ den\ Mac*|pausiert*|Nachtlauf\ läuft\ noch*|nur\ Tag*|Ruhezeit*|Limit*) return 0 ;;
+    nach\ [0-9][0-9]:[0-9][0-9]\ keine\ neue\ Gruppe*) return 0 ;;
+    (#b)nichts\ wählbar\ \(frei\ (-#[0-9]##)*) (( match[1] <= 0 )) ;;
+    *) return 1 ;;
+  esac
+}
+schleife_baut_nicht() {   # setzt SB_OK (Epoche „zuletzt in Ordnung“) und SB_LETZT (letzte Puls-Zeile, gekürzt)
+  local heute z pz ps pwb ppid ptext pe we ab
+  strftime -s heute '%Y-%m-%d' $JETZT
+  ab=$(date -j -r $JETZT -v${SB_TAG_AB[1,2]}H -v${SB_TAG_AB[3,4]}M -v0S +%s)
+  SB_OK=$ab SB_LETZT=
+  while IFS=$'\t' read -r pz ps pwb ppid ptext; do
+    [[ $pz == $heute* ]] || continue
+    pe=$(date -j -f '%Y-%m-%dT%H:%M:%S%z' "$pz" +%s 2>/dev/null); [[ $pe == <-> ]] || continue
+    SB_LETZT="$ps: ${ptext[1,100]}"
+    case $ps in
+      runde-bauen|runde-rot|runde-rot-zweig|pflicht-*) (( pe > SB_OK )) && SB_OK=$pe ;;
+      warten|ohne-claude)
+        erlaubt "$ptext" || continue
+        we=$pe
+        if [[ $pwb == [0-2][0-9]:[0-5][0-9] ]]; then
+          we=$(date -j -r $pe -v${pwb%%:*}H -v${pwb##*:}M -v0S +%s 2>/dev/null)
+          [[ $we == <-> ]] || we=$pe
+          (( we < pe )) && (( we += 86400 ))
+        fi
+        (( we > JETZT )) && we=$JETZT
+        (( we > SB_OK )) && SB_OK=$we ;;
+    esac
+  done < <(tail -400 $PULS 2>/dev/null)
+  # letzte Zeile: laufende Runde, Pflicht oder Board-Durchgang (die Schleife arbeitet, keine Strecke)
+  IFS=$'\t' read -r pz ps pwb ppid ptext <<< "$(tail -1 $PULS 2>/dev/null)"
+  pe=$(date -j -f '%Y-%m-%dT%H:%M:%S%z' "$pz" +%s 2>/dev/null)
+  if [[ $pe == <-> ]] && (( JETZT - pe < ${SCHLEIFE_RUNDE_MAX:-135} * 60 )); then
+    if [[ $ps == runde-* && $ppid == <-> ]] && kill -0 $ppid 2>/dev/null; then SB_OK=$JETZT
+    elif [[ $ps == (pflicht-*|board-durchgang) ]]; then SB_OK=$JETZT; fi
+  fi
+  (( JETZT - SB_OK >= SB_GRENZE ))
+}
+SB_NEU=
+# vor TAG_AB liegt „zuletzt in Ordnung“ (mindestens TAG_AB heute) in der Zukunft: keine Meldung vor TAG_AB + 30 Minuten
+if [[ -n $S_PID && -z $STILL && -r $PULS ]] && (( HM < 10#$SB_ABEND )) && schleife_baut_nicht; then
+  sb_ab= sb_n=0 sb_d=0; [[ -r $SB_ZUSTAND ]] && read -r sb_ab sb_n sb_d < $SB_ZUSTAND
+  [[ $sb_ab == $SB_OK ]] || { sb_n=0 sb_d=0 }
+  strftime -s hm '%H:%M' $SB_OK
+  txt="INFO Stillstands-Wächter: Schleife beginnt seit $(( (JETZT - SB_OK) / 60 )) Minuten keine Bau-Runde (seit $hm) und nennt keinen erlaubten Grund (Kontingent, 5-Stunden-Fenster, Mac belegt, Pause, Nachtlauf, Abend); zuletzt im Puls: ${SB_LETZT:-nichts}"
+  if [[ $sb_n != 1 ]]; then
+    if melden neon "$txt"; then sb_n=1; else print -r -- "$(date '+%F %T') MELDUNG NEON FEHLGESCHLAGEN Schleife-baut-nicht" >> $LOG; fi
+  fi
+  if [[ $sb_d != 1 ]]; then
+    if melden director "$txt"; then sb_d=1; else print -r -- "$(date '+%F %T') MELDUNG DIRECTOR FEHLGESCHLAGEN Schleife-baut-nicht" >> $LOG; fi
+  fi
+  print -r -- "$SB_OK ${sb_n:-0} ${sb_d:-0}" > $SB_ZUSTAND
+  SB_NEU=" (Schleife baut nicht seit $hm)"
+else
+  rm -f $SB_ZUSTAND
+fi
+print "Stillstands-Wächter: $#SCHLUESSEL Bauten geprüft${STILL:+ (Schweigefenster)}$SB_NEU"

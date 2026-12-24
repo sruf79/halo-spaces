@@ -732,5 +732,11 @@ neon („Bau … steht seit … Minuten“), 90 Minuten → zusätzlich an direc
 gibt. Zustand: `~/halo-nacht/stillstand-waechter.zustand` (Schlüssel, letzter Fortschritt, Stufe 1, Stufe 2), Lauf-Marke
 `stillstand-waechter.lauf` (Epoche; der Morgenbrief meldet einen Lauf, der über 45 Minuten alt ist). Schweigt 23:30–01:15 Wiener
 Zeit. Die Agentenliste von Claude ist ohne Claude nicht lesbar und wird nicht ausgewertet. Meldeweg: `an_neon()`
-(`HALO_PUSH_TROCKEN=1` sendet nichts). Prüfen: `zsh tests/stillstand-waechter_test.zsh`. Das Einschalten (Kopie nach
+(`HALO_PUSH_TROCKEN=1` sendet nichts). **Schleife baut nicht** (Maintainer 24.12.2026, eigene Schwelle neben 45/90 Minuten): lebt
+die Schleife und beginnt sie tagsüber (ab 06:30, vor 21:15) 30 Minuten lang keine Bau-Runde (Puls `runde-bauen`, `runde-rot`,
+`runde-rot-zweig`; Pflichten zählen mit) und nennt im Puls keinen erlaubten Grund (Kontingent: `nichts wählbar (frei n)` mit n ≤ 0 oder
+`Limit`; `5-Stunden-Fenster`; `Bau wartet auf den Mac: …`; `pausiert …`; `Nachtlauf läuft noch (lauf.lock)`, `nur Tag`; `nach 21:15
+keine neue Gruppe`, `Ruhezeit`), geht je Strecke eine INFO an neon und director. „vorige Runde kürzer als eine Minute“, „Gruppe ohne
+Ergebnis“, `frei n` mit n > 0 und unbekannte Gründe zählen nicht; eine laufende Runde (lebende PID) ist kein Alarm. Zustand
+`~/halo-nacht/stillstand-waechter.schleife`. Prüfen: `zsh tests/stillstand-waechter_test.zsh`. Das Einschalten (Kopie nach
 `~/.config/halo-spaces`, LaunchAgent) ist Klasse C; der Satz des Maintainers dazu steht nicht in `ENTSCHEIDUNGEN.md` (Frage an den director).

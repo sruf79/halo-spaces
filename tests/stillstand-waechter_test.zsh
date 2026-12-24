@@ -126,4 +126,57 @@ pruefe "im Schweigefenster wird trotzdem die Lauf-Marke geschrieben" '[[ $(<$NAC
 lauf $(nacht '2026-12-15 01:15') >/dev/null
 pruefe "Gegenprobe: ab 01:15 wird der stehengebliebene Bau gemeldet" '[[ $(zahl "^neon") == 1 && $(zahl "^director") == 1 ]]'
 
+# --- Schleife baut nicht (Maintainer 24.12.2026): 30 Minuten ohne Bau-Runde und ohne erlaubten Grund → neon und director einmal ---
+schleife() { print -r -- "$$ $(ps -o lstart= -p $$)" > $NACHT/schleife.lock }   # lebende Schleife (PID des Tests)
+pz() {   # <Minute> <Schritt> <wartet bis: Minute oder -> <PID oder -> <Text>
+  local wb=-; [[ $3 != - ]] && wb=$(TZ=Europe/Vienna date -r $(min $3) +%H:%M)
+  print -r -- "$(TZ=Europe/Vienna date -r $(min $1) '+%FT%T%z')	$2	$wb	$4	$5" >> $NACHT/lauf.puls
+}
+sb() { zahl "^$1.*Schleife beginnt seit" }
+neu; schleife
+pz -20 runde-bauen 100 999999 "Modell opus"; pz -12 runde abnahme; pz -11 runde-abnahme 50 999998 abnahme-je-lauf.zsh
+pz -10 warten 0 - "vorige Runde kürzer als eine Minute"; pz 0 runde - - "Phase tag"; pz 1 runde-abnahme 60 999997 abnahme-je-lauf.zsh
+pz 2 warten 15 - "vorige Runde kürzer als eine Minute"
+lauf 5 >/dev/null
+pruefe "Vorfall nachgestellt: 25 Minuten nach der letzten Bau-Runde noch keine Meldung" '[[ $(sb neon) == 0 && $(sb director) == 0 ]]'
+lauf 12 >/dev/null
+pruefe "32 Minuten ohne Bau-Runde, nur „vorige Runde kürzer als eine Minute“: je eine Meldung an neon und director" '[[ $(sb neon) == 1 && $(sb director) == 1 ]]'
+pruefe "Meldung nennt Beginn der Strecke und die letzte Puls-Zeile" 'grep -q "^neon.*seit 11:40).*zuletzt im Puls: warten: vorige Runde kürzer als eine Minute" $T/gemeldet.txt'
+pz 15 warten 30 - "vorige Runde kürzer als eine Minute"; lauf 27 >/dev/null; lauf 42 >/dev/null
+pruefe "Gegenprobe: dieselbe Strecke meldet nicht noch einmal" '[[ $(sb neon) == 1 && $(sb director) == 1 ]]'
+pz 45 runde-bauen 145 999996 "Modell opus"; lauf 50 >/dev/null
+pruefe "Bau-Runde begonnen: keine Meldung, Zustand gelöscht (wieder scharf)" '[[ $(sb neon) == 1 && ! -e $NACHT/stillstand-waechter.schleife ]]'
+pz 47 warten 60 - "Gruppe ohne Ergebnis"; pz 60 warten 75 - "vorige Runde kürzer als eine Minute"; lauf 77 >/dev/null
+pruefe "neue Strecke („Gruppe ohne Ergebnis“ ist kein erlaubter Grund): zweite Meldung an beide" '[[ $(sb neon) == 2 && $(sb director) == 2 ]]'
+
+neu; schleife
+for m in -60 -45 -30 -15 0; do pz $m warten $(( m + 15 )) - "Bau wartet auf den Mac: CI-Lauf auf dem GitHub-Runner"; done
+lauf 10 >/dev/null
+pruefe "erlaubt: Mac belegt seit 70 Minuten, keine Meldung" '[[ ! -e $T/gemeldet.txt ]]'
+neu; schleife; pz -50 warten 10 - "5-Stunden-Fenster"; lauf 30 >/dev/null
+pruefe "erlaubt: 5-Stunden-Fenster bis 12:10, um 12:30 keine Meldung „baut nicht“" '[[ $(sb neon) == 0 && $(sb director) == 0 ]]'
+lauf 45 >/dev/null
+pruefe "Gegenprobe: 35 Minuten nach dem Ende der Wartezeit ohne weiteren Grund: Meldung" '[[ $(sb neon) == 1 ]]'
+for g in "pausiert bis 2026-12-14T14:00 – Probe" "Nachtlauf läuft noch (lauf.lock)" "nach 21:15 keine neue Gruppe" "nichts wählbar (frei 0)" "nichts wählbar (frei -3)" "Limit"; do
+  neu; schleife; for m in -45 -30 -15 0; do pz $m warten $(( m + 15 )) - "$g"; done; lauf 10 >/dev/null
+  pruefe "erlaubt: „$g“, keine Meldung" '[[ ! -e $T/gemeldet.txt ]]'
+done
+for g in "nichts wählbar (frei 47)" "ein neuer unbekannter Grund"; do
+  neu; schleife; for m in -45 -30 -15 0; do pz $m warten $(( m + 15 )) - "$g"; done; lauf 10 >/dev/null
+  pruefe "nicht erlaubt: „$g“, Meldung an neon und director" '[[ $(sb neon) == 1 && $(sb director) == 1 ]]'
+done
+neu; schleife; pz -100 runde-bauen 20 $$ "Modell opus"; lauf 0 >/dev/null
+pruefe "lange laufende Bau-Runde (PID lebt, 100 Minuten): keine Meldung" '[[ ! -e $T/gemeldet.txt ]]'
+neu; schleife; pz -50 runde-abnahme 20 $$ abnahme-je-lauf.zsh; lauf 0 >/dev/null
+pruefe "laufende Abnahme (PID lebt, 50 Minuten): keine Meldung" '[[ ! -e $T/gemeldet.txt ]]'
+neu; for m in -45 -30 -15 0; do pz $m warten $(( m + 15 )) - "vorige Runde kürzer als eine Minute"; done; lauf 10 >/dev/null
+pruefe "Schleife lebt nicht (kein schleife.lock): keine Meldung „baut nicht“" '[[ $(sb neon) == 0 ]]'
+neu; schleife; for m in 545 560 575 590; do pz $m warten $(( m + 15 )) - "vorige Runde kürzer als eine Minute"; done; lauf 600 >/dev/null
+pruefe "Abend (22:00): keine Meldung" '[[ ! -e $T/gemeldet.txt ]]'
+neu; schleife; : > $T/melden-geht-nicht
+for m in -45 -30 -15 0; do pz $m warten $(( m + 15 )) - "vorige Runde kürzer als eine Minute"; done; lauf 10 >/dev/null
+pruefe "Meldeweg scheitert: Fehlerzeile, nichts als gemeldet vermerkt" 'grep -q "MELDUNG NEON FEHLGESCHLAGEN Schleife-baut-nicht" $NACHT/stillstand-waechter.log && [[ ! -e $T/gemeldet.txt ]]'
+rm $T/melden-geht-nicht; lauf 12 >/dev/null; lauf 14 >/dev/null
+pruefe "Meldeweg wieder da: je genau eine Meldung nachgeholt" '[[ $(sb neon) == 1 && $(sb director) == 1 ]]'
+
 exit $FEHLER

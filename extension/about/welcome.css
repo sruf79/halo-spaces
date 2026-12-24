@@ -721,7 +721,8 @@ h2 {
   box-shadow: 0 0 0 0.5px var(--mt-hairline);
 }
 
-.addon-pick:focus-within {
+/* Ring nur mit der Tastatur, nicht nach einem Mausklick */
+.addon-pick:has(select:focus-visible) {
   outline: 2px solid var(--mt-accent);
   outline-offset: 1px;
 }

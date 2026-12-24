@@ -29,6 +29,10 @@ const CONVERSATION_MAX = 30;
 const QUICK_REPLY_PREF = "extensions.mailcards.quickReply";
 // so lange wartet die Konversation höchstens auf ihre sichtbaren Karten, bevor sie erscheint
 const CONVERSATION_READY_MS = 500;
+// so viele Karten laden zugleich, bis die Konversation erscheint bzw. danach: jede ist eine ganze Mailansicht, alle auf
+// einmal wurden erst gemeinsam fertig
+const CONVERSATION_PARALLEL = 2;
+const CONVERSATION_PARALLEL_SHOWN = 4;
 
 // Entwurf: liegt in einem Entwürfe-Ordner (oder darunter). Er steht in der
 // Konversation, gekennzeichnet, ist aber nie Ziel einer Antwort
@@ -61,6 +65,15 @@ function conversationTarget(cards, isSelected = c => c.classList.contains("mc-se
 function conversationReady(cards, bottom) {
   const visible = (cards || []).filter(c => c.top < bottom);
   return visible.length > 0 && visible.every(c => c.fitted);
+}
+
+// Karten, die jetzt laden dürfen (cards in der Reihenfolge der Ansicht: top, bottom, wanted = in der Nähe und noch
+// nicht geladen; free = freie Plätze): zuerst die im Blickfeld (view), die übrigen nur, wenn die Konversation schon
+// zu sehen ist (shown)
+function conversationNext(cards, view, free, shown) {
+  const wanted = cards.filter(c => c.wanted);
+  const visible = wanted.filter(c => c.top < view.bottom && c.bottom > view.top);
+  return [...visible, ...(shown ? wanted.filter(c => !visible.includes(c)) : [])].slice(0, Math.max(0, free));
 }
 
 // dieselbe Mail: gleicher Ordner und Schlüssel (Suchindex und Ordner liefern für
@@ -370,6 +383,42 @@ class ConversationCards {
     clearTimeout(this.readyTimer);
     box.classList.remove("mc-conv-loading");
     this.reveal();
+    this.loadNext();
+  }
+
+  // wartende Karten laden, höchstens CONVERSATION_PARALLEL(_SHOWN) zugleich: erst die im Blickfeld, und solange die
+  // Konversation noch unsichtbar ist, nur diese. Vorher luden alle leeren (noch kleinen) Karten der Umgebung auf
+  // einmal, bis zu 14 Mailansichten; keine war nach der Höchstzeit fertig. Den Platz gibt eine Karte frei, sobald sie
+  // vermessen ist, spätestens nach CONVERSATION_READY_MS (Mail kommt langsam vom Server)
+  loadNext() {
+    const box = this.box, wanted = this.wanted;
+    if (!box?.isConnected || !wanted?.size) {
+      return;
+    }
+    const all = [...box.querySelectorAll(".mc-conv-card")];
+    const shown = !box.classList.contains("mc-conv-loading");
+    const free = (shown ? CONVERSATION_PARALLEL_SHOWN : CONVERSATION_PARALLEL) - all.filter(c => c.__mcBusy).length;
+    if (free <= 0) {
+      return;
+    }
+    const cards = all.map(card => {
+      const { top, bottom } = card.getBoundingClientRect();
+      return { card, top, bottom, wanted: wanted.has(card) };
+    });
+    for (const { card } of conversationNext(cards, box.getBoundingClientRect(), free, shown)) {
+      wanted.delete(card);
+      card.__mcBusy = true;
+      this.win.setTimeout(() => this.loaded(card), CONVERSATION_READY_MS);
+      this.loadCard(card);
+    }
+  }
+
+  // Karte vermessen (oder zu langsam): ihr Platz ist frei für die nächste
+  loaded(card) {
+    if (card.__mcBusy) {
+      card.__mcBusy = false;
+      this.loadNext();
+    }
   }
 
   // Karte, auf die Antworten und Weiterleiten der Toolbar und des
@@ -447,16 +496,20 @@ class ConversationCards {
     });
     this.refreshToolbar();
     hookZoomWheel(box, () => MAIL_ZOOM, (z, event) => this.zoomCards(box, z, event));
-    // Karten erst laden, wenn sie in die Nähe kommen (lange Konversationen)
+    // Karten erst laden, wenn sie in die Nähe kommen (lange Konversationen), der Reihe nach (loadNext); die
+    // ersten gleich, ohne die Meldung des Beobachters abzuwarten
+    const wanted = this.wanted = new Set(cards.slice(0, CONVERSATION_PARALLEL));
     this.observer = new win.IntersectionObserver(entries => {
       for (const entry of entries) {
         if (entry.isIntersecting) {
           this.observer.unobserve(entry.target);
-          this.loadCard(entry.target);
+          wanted.add(entry.target);
         }
       }
+      this.loadNext();
     }, { root: box, rootMargin: "800px 0px" });
-    cards.forEach(card => this.observer.observe(card));
+    cards.filter(card => !wanted.has(card)).forEach(card => this.observer.observe(card));
+    this.loadNext();
     // beim Öffnen steht die Ansicht oben bei der obersten Mail, auch wenn die
     // in der Liste gewählte Mail weiter unten liegt (z. B. Posteingang, die
     // neueren Antworten in Gesendet) – Maintainer 10.12.2026. Vorher richtete
@@ -898,6 +951,7 @@ class ConversationCards {
         if (card.__mcShown && loaded && !card.__mcFitted) {
           card.__mcFitted = true;
           this.checkReady();
+          this.loaded(card);
         }
       } catch {} // gewollt: Seite schon geschlossen, nächste Messung folgt
     };

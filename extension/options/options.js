@@ -95,17 +95,27 @@ function urlField(row, id, save) {
   const input = el("input", { id, type: "url", value: settings[row.key] || "", placeholder: row.placeholder || "", spellcheck: false, class: "place" });
   const status = el("span", { class: "hint status" });
   let timer = null;
-  input.addEventListener("input", () => {
+  let offen = false; // getippt, noch nicht gespeichert
+  const speichern = async () => {
     clearTimeout(timer);
-    timer = setTimeout(async () => {
-      try {
-        await save(input.value.trim());
-        status.textContent = "";
-      } catch {
-        status.textContent = t("Not a valid web address");
-      }
-    }, 800);
+    if (!offen) return;
+    offen = false;
+    try {
+      await save(input.value.trim());
+      status.textContent = "";
+    } catch {
+      status.textContent = t("Not a valid web address");
+    }
+  };
+  input.addEventListener("input", () => {
+    offen = true;
+    clearTimeout(timer);
+    timer = setTimeout(speichern, 800);
   });
+  // Verlassen des Felds und Schließen der Seite (⌘W, Fenster zu, Beenden) speichern sofort,
+  // sonst ginge eine Adresse verloren, die kürzer als die Tipp-Pause vorher getippt wurde
+  input.addEventListener("change", speichern);
+  window.addEventListener("pagehide", speichern);
   return { input, status };
 }
 

@@ -59,6 +59,12 @@ test("Konversation: Zielkarte ist die eine gewählte Mail der Liste → Thunderb
   assert.equal(cardCommandTarget({ menuOpen: true, menuCard: kA, listHdrs: [anna] }), null);
 });
 
+test("Konversation: Kontextmenü einer verschwundenen Karte sperrt alle Befehle, auch im Stapel und ohne Rahmen", () => {
+  assert.equal(cardCommandTarget({ menuOpen: true, menuGone: true, listHdrs: [anna] }), "gesperrt");
+  assert.equal(cardCommandTarget({ menuOpen: true, menuGone: true, selectedCard: kB, listHdrs: [anna] }), "gesperrt");
+  assert.equal(cardCommandTarget({ menuOpen: true, menuGone: true, stack: true, listHdrs: [anna, antwort] }), "gesperrt");
+});
+
 test("Konversation: nach dem Löschen der umrandeten Karte wirkt nichts, bis wieder gewählt wird", () => {
   assert.equal(cardCommandTarget({ gesperrt: true, listHdrs: [anna] }), "gesperrt");
   assert.equal(cardCommandTarget({ gesperrt: true, selectedCard: kB, listHdrs: [anna] }), kB);
@@ -334,6 +340,37 @@ test("Konversation: Klick auf eine Zeile der Liste löst die Sperre nach dem Lö
   assert.equal(conv.gesperrt, true);
   klicks.forEach(fn => fn({ button: 0, target: zeile }));
   assert.equal(conv.gesperrt, false);
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(anListe, ["cmd_deleteMessage"]);
+});
+
+// Rechtsklick auf eine Karte, die bei offenem Menü verschwindet (Entwurf neu gespeichert, gesendet, gelöscht):
+// „Löschen“ im Menü darf nie die Auswahl der Liste treffen
+test("Konversation: verschwindet die Karte bei offenem Rechtsklick-Menü, tut kein Befehl etwas", () => {
+  const anListe = [];
+  const cc = { doCommand: c => anListe.push(c), isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc);
+  const k = box.cards[1];
+  conv.menuOpen = true;
+  conv.menuCard = k;
+  // die Karte wird ersetzt bzw. entfernt, das Menü ist noch offen
+  k.remove();
+  k.isConnected = false;
+  for (const c of ["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_markAsFlagged", "cmd_markAsRead"]) {
+    assert.equal(cc.isCommandEnabled(c), false, c);
+    cc.doCommand(c);
+  }
+  assert.deepEqual(anListe, []);
+  assert.deepEqual(k.geloescht, []);
+  assert.equal(box.cards.some(c => c.geloescht.length || c.markiert.length), false);
+  // auch wenn die ganze Konversation inzwischen weg ist
+  box.isConnected = false;
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(anListe, []);
+  // Menü zu: wieder Thunderbird wie bisher
+  conv.menuOpen = false;
+  conv.menuCard = null;
+  box.isConnected = true;
   cc.doCommand("cmd_deleteMessage");
   assert.deepEqual(anListe, ["cmd_deleteMessage"]);
 });

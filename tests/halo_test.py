@@ -14046,6 +14046,17 @@ def calendar_checks(m, results):
             await api.setSetting("weatherPlace", ""); await ruhig(300);
             await api.setSetting("weather", false); await ruhig(300);
             out.off = { attr: title.dataset.weather || null, tip: title.getAttribute("title"), iconTip: d.getElementById("mcTodayWeather")?.getAttribute("title") ?? null, icon: shown() };
+            // Ortung scheitert: ohne Wunsch (force) nicht von selbst wiederholen, auch nicht nach 30 Minuten
+            Cu.evalInSandbox(`globalThis.__mcLoc = 0; Weather.locate = async () => { __mcLoc++; return { error: "unavailable" }; };`, g);
+            Services.prefs.clearUserPref("extensions.mailcards.weatherState");
+            for (let i = 0; i < 10; i++) {
+              const sv = JSON.parse(Services.prefs.getStringPref("extensions.mailcards.weatherState", "{}"));
+              if (sv.time) { sv.time -= 31 * 60 * 1000; Services.prefs.setStringPref("extensions.mailcards.weatherState", JSON.stringify(sv)); }
+              await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh()", g));
+            }
+            const locAuto = Cu.evalInSandbox("__mcLoc", g);
+            await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g));
+            out.locCalls = { auto: locAuto, afterForce: Cu.evalInSandbox("__mcLoc", g) };
             // Thunderbirds Standortdienst (Windows/Linux, Rückfall): antwortet statt ewig zu warten wie navigator.geolocation im Fenster
             Cu.evalInSandbox("Weather.locate = __mcRealLocate;", g);
             const t0 = Date.now();
@@ -14067,6 +14078,7 @@ def calendar_checks(m, results):
               and l.get("link") is (sys.platform in ("darwin", "win32")) and l.get("iconTip") == l.get("status")
               and (res.get("recent") or [None])[0] == "Graz, Österreich" and res.get("okTone") == "ok" and "Graz" in (res.get("okStatus") or "")
               and (res.get("realLocate") or {}).get("answered") is True
+              and res.get("locCalls") == {"auto": 1, "afterForce": 2}
               and res.get("notfound") == {"first": "City not found", "again": "City not found", "attr": None, "forecast": False}
               and o.get("attr") is None and o.get("tip") == "Go to Today" and o.get("iconTip") is None)
         return ok, f"{res}"

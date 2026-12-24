@@ -15814,6 +15814,51 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: Umschalter oben zeigt die offene Ansicht (Klick, Menübefehl, Neustart, „+n more“ öffnet den Tag)", view_toggle, results)
 
+    def month_more_passes():
+        # Board UxbPc: „+N more“ in drei Durchgängen (alle Tage zurücksetzen, alle messen, alle setzen) statt je Tag
+        # abwechselnd ändern und messen. Zählt Arbeit statt Zeit: je Durchlauf höchstens zwei synchrone Neuberechnungen
+        # (nsIReflowObserver) bei fünf übervollen Tagen (vorher eine je Tag); Ergebnis gleich: Zahl in „+N more“ = Zahl der
+        # gekürzten Einträge, kein sichtbarer Eintrag ragt über den Tag hinaus, ein zweiter Durchlauf ändert nichts
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar(); w.switchToView("month"); await ruhig(800);
+          const mv0 = d.getElementById("month-view"), mv = mv0.wrappedJSObject || mv0;
+          const out = {}; const added = []; const c = testCalendar();
+          let zaehlen = false, forced = 0;
+          const obs = { QueryInterface: ChromeUtils.generateQI(["nsIReflowObserver", "nsISupportsWeakReference"]),
+            reflow() { if (zaehlen) forced++; }, reflowInterruptible() {} };
+          try {
+            for (const off of [2, 3, 9, 16, 17]) {
+              const day = w.currentView().rangeStartDate.clone(); day.day += off; day.isDate = false;
+              for (let i = 0; i < 12; i++) { const ev = new CalEvent(); ev.title = `Halo Mehr ${off} ${i}`; const a = day.clone(); a.hour = 7 + i; a.minute = 0;
+                ev.startDate = a; const b = a.clone(); b.minute = 30; ev.endDate = b; added.push(await c.addItem(ev)); }
+            }
+            await bis(() => mv0.querySelectorAll(".mc-more").length >= 5, "fünf „+N more“", 8000); await ruhig(800);
+            const stand = () => [...mv0.querySelectorAll("calendar-month-day-box")].filter(b => b.querySelector(":scope > .mc-more")).map(b => {
+              const list = b.querySelector(".calendar-month-day-box-list"), lr = (list.closest(".calendar-month-day-box-scroll") || list).getBoundingClientRect();
+              const items = [...list.children], cut = items.filter(i => i.hasAttribute("data-mc-cut")).length;
+              const shown = items.filter(i => !i.hasAttribute("data-mc-cut"));
+              return { cut, label: b.querySelector(":scope > .mc-more").textContent, fits: shown.every(i => i.getBoundingClientRect().bottom <= lr.bottom + 1) };
+            });
+            out.vorher = stand();
+            const up = mv.__mcMoreUpdate || mv0.__mcMoreUpdate;
+            out.hook = typeof up;
+            w.docShell.addWeakReflowObserver(obs);
+            zaehlen = true; forced = 0;
+            try { up(); } finally { zaehlen = false; }
+            out.forced = forced;
+            out.nachher = stand();
+          } finally {
+            try { w.docShell.removeWeakReflowObserver(obs); } catch {}
+            for (const it of added) try { await c.deleteItem(it); } catch {}
+            d.getElementById("calendar_week-view_command").doCommand(); await ruhig(400);
+          }
+          return out;""")
+        v, n = res.get("vorher") or [], res.get("nachher") or []
+        ok = (res.get("hook") == "function" and len(v) >= 5 and v == n and 0 <= res.get("forced", 99) <= 2
+              and all(x["cut"] > 0 and x["label"] == f"+{x['cut']} more" and x["fits"] for x in n))
+        return ok, f"{res}"
+    check("Kalender: Monatsansicht berechnet „+N more“ in drei Durchgängen (höchstens zwei Neuberechnungen je Durchlauf bei fünf übervollen Tagen, Ergebnis gleich)", month_more_passes, results)
+
     def multiweek_park():
         # „Ein-/Ausblenden ruckelt umso stärker, je mehr Inhalt“ (17.11.2026): die Puffer-Wochen über und unter dem
         # Bild (drei Viertel aller Tage) wurden mit jedem Bild der Bewegung neu umbrochen – gemessen 10 statt 6 ms Arbeit

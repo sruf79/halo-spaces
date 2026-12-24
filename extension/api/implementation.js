@@ -18177,27 +18177,36 @@ class CardEnhancer {
       };
       let zoom = setZoom(parseFloat(Services.prefs.getStringPref(ZOOM_PREF, "1")) || 1);
       let pending = false;
+      // in drei Durchgängen (Board UxbPc): erst alle Tage zurücksetzen, dann alle
+      // messen, dann alle Merkmale und Texte setzen – abwechselnd Ändern und
+      // Messen je Tag zwang Gecko zu einer Neuberechnung des Layouts je Tag;
+      // so höchstens eine beim Messen und eine fürs nächste Bild
       const update = () => {
         pending = false;
+        const days = [];
         for (const box of mv.querySelectorAll("calendar-month-day-box")) {
           const list = box.querySelector(".calendar-month-day-box-list");
-          let more = box.querySelector(":scope > .mc-more");
-          if (!list) {
-            continue;
+          if (list) {
+            days.push({ box, list, items: [...list.children] });
           }
-          // ab Thunderbird 159 steckt die Liste in einem eigenen Rollbereich
-          // (.calendar-month-day-box-scroll) und ist selbst so hoch wie alle
-          // Termine – gemessen wird am sichtbaren Bereich
-          const lr = (list.closest(".calendar-month-day-box-scroll") || list).getBoundingClientRect();
-          const items = [...list.children];
-          // Platz für die Zeile „+N weitere“ freihalten, sobald etwas fehlt
+        }
+        // 1. zurücksetzen (nur schreiben)
+        for (const { items } of days) {
           for (const i of items) {
             i.removeAttribute("data-mc-cut");
           }
-          let cut = [];
-          if (items.some(i => i.getBoundingClientRect().bottom > lr.bottom + 1)) {
-            cut = items.filter(i => i.getBoundingClientRect().bottom > lr.bottom - 18);
-          }
+        }
+        // 2. messen (nur lesen). Ab Thunderbird 159 steckt die Liste in einem
+        // eigenen Rollbereich (.calendar-month-day-box-scroll) und ist selbst
+        // so hoch wie alle Termine – gemessen wird am sichtbaren Bereich
+        for (const day of days) {
+          const lr = (day.list.closest(".calendar-month-day-box-scroll") || day.list).getBoundingClientRect();
+          day.cut = monthMoreCut(day.items.map(i => i.getBoundingClientRect().bottom), lr.bottom).map(n => day.items[n]);
+        }
+        // 3. setzen (nur schreiben); Platz für die Zeile „+N weitere“ ist beim
+        // Messen schon freigehalten
+        for (const { box, cut } of days) {
+          let more = box.querySelector(":scope > .mc-more");
           const hidden = cut.length;
           for (const i of cut) {
             i.setAttribute("data-mc-cut", "true");
@@ -18232,6 +18241,8 @@ class CardEnhancer {
           }
         }
       };
+      // für die Prüfung (Zahl der Neuberechnungen je Durchlauf)
+      mv.__mcMoreUpdate = update;
       // nur messen, wenn der Kalender vorne ist – sonst liefe das bei jeder
       // Größenänderung (z. B. Ein-/Ausblend-Animation in der Mail) mit
       let dirty = false;
@@ -18347,6 +18358,7 @@ class CardEnhancer {
         mv.style.removeProperty("--mc-month-zoom");
         mv.removeAttribute("mc-zoomed");
         delete mv.__mcMore;
+        delete mv.__mcMoreUpdate;
       });
       schedule();
     };

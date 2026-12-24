@@ -504,7 +504,13 @@ class EnhancerMailliste {
         }
       };
       win.addEventListener("popupshowing", onTagMenu);
-      win.top?.addEventListener("popupshowing", onTagMenu);
+      // (das Hauptfenster überlebt den Tab: ohne Abmelden hielte es ihn nach dem Schließen im Speicher)
+      const top = win.top;
+      const offTop = () => top?.removeEventListener("popupshowing", onTagMenu);
+      if (top && top != win) {
+        top.addEventListener("popupshowing", onTagMenu);
+        win.addEventListener("unload", offTop, { once: true });
+      }
       // nach Thunderbirds Aufbau: Punkte ohne Befehl, die an der Liste hängen, für eine Kartenmail ausblenden
       const onShown = e => {
         const t = e.target == ctxPopup && cardTarget("cmd_deleteMessage");
@@ -569,7 +575,8 @@ class EnhancerMailliste {
         }
         win.removeEventListener("popupshowing", onShowing, true);
         win.removeEventListener("popupshowing", onTagMenu);
-        win.top?.removeEventListener("popupshowing", onTagMenu);
+        win.removeEventListener("unload", offTop);
+        offTop();
         ctxPopup.removeEventListener("popupshowing", onShown);
         ctxPopup.removeEventListener("popuphidden", onHidden);
         delete ctxPopup.__mcCardMenu;

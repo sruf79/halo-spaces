@@ -16650,29 +16650,39 @@ addon-card .addon-inline-options {
    rund wie die übrigen Hinweise: die gelbe Fläche im Schatten-DOM hat fest
    4 px Radius und einen eigenen Schatten – der Rand der Leiste schneidet sie
    auf deren 12 px zu */
-#compose-notification-bottom notification-message {
+:is(#compose-notification-bottom, #messenger-notification-bottom) notification-message {
   --message-bar-border-radius: 12px !important;
   overflow: clip !important;
-}
-
-#compose-notification-bottom .notificationbox-stack {
+  /* deckend: das Grau malt die Fläche im Schatten-DOM, hier noch einmal
+     verdoppelte es sich */
   background-color: var(--mt-window) !important;
 }
 
-/* Warnungen unten (z. B. „Schlüssel läuft in 30 Tagen ab“) ruhig wie die
-   übrigen Hinweise: graue Fläche, Warnsymbol in Orange statt gelber Leiste */
-#compose-notification-bottom notification-message[type="warning"] {
+:is(#compose-notification-bottom, #messenger-notification-bottom) .notificationbox-stack {
+  background-color: var(--mt-window) !important;
+}
+
+/* … und vor der Fläche der Seitenleiste, deren Kante sonst durch den Text ging */
+#messenger-notification-bottom .notificationbox-stack {
+  position: relative !important;
+  z-index: 1 !important;
+}
+
+/* Warnungen unten (Verfassen: „Schlüssel läuft in 30 Tagen ab“; Hauptfenster:
+   „… couldn’t be saved …“) ruhig wie die übrigen Hinweise: graue Fläche,
+   Warnsymbol in Orange statt gelber Leiste */
+:is(#compose-notification-bottom, #messenger-notification-bottom) notification-message[type="warning"] {
   --message-bar-background-color: var(--mt-control) !important;
   --message-bar-text-color: var(--mt-text) !important;
   --message-bar-icon-color: var(--mt-star) !important;
 }
 
-#compose-notification-bottom notification-message[type="warning"] :is(button, toolbarbutton).notification-button {
+:is(#compose-notification-bottom, #messenger-notification-bottom) notification-message[type="warning"] :is(button, toolbarbutton).notification-button {
   background: var(--mt-window) !important;
   color: var(--mt-text) !important;
 }
 
-#compose-notification-bottom notification-message[type="warning"] moz-button.notification-button {
+:is(#compose-notification-bottom, #messenger-notification-bottom) notification-message[type="warning"] moz-button.notification-button {
   --button-background-color: var(--mt-window) !important;
   --button-background-color-ghost: var(--mt-window) !important;
   --button-background-color-hover: var(--mt-window) !important;

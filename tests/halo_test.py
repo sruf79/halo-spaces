@@ -22969,6 +22969,15 @@ def run_checks(m, version, profile, results):
             await zu();
             await bis(() => ids.length == 2 && notes().length == 1 && editBtn(notes()[0]), "Hinweis mit Edit", 5000); await ruhig(400);
             out.second = { state: qp.state, edit: editBtn(notes()[0]).getAttribute("label") || editBtn(notes()[0]).textContent };
+            // ruhige Fläche wie die übrigen Hinweise, keine gelbe Leiste (Warnung hell: rgb(255, 241, 96); deren 4 px Radius schneidet der Hinweis auf 12 px zu)
+            const nt = notes()[0], sh = nt.shadowRoot, probe = d.createElementNS("http://www.w3.org/1999/xhtml", "div");
+            probe.style.cssText = "position: fixed; background-color: var(--mt-control); color: var(--mt-text)"; d.documentElement.append(probe);
+            const flaeche = [...sh.querySelectorAll("*")].map(e => getComputedStyle(e)).filter(cs => cs.display != "none" && cs.backgroundColor != "rgba(0, 0, 0, 0)" && cs.borderTopLeftRadius != "0px")[0];
+            const soll = getComputedStyle(probe), p2 = probe.cloneNode(); p2.style.backgroundColor = "var(--mt-window)"; d.documentElement.append(p2);
+            const fenster = getComputedStyle(p2);
+            out.look = { grund: flaeche?.backgroundColor, soll: soll.backgroundColor, text: flaeche?.color, textSoll: soll.color,
+              radius: getComputedStyle(nt).borderTopLeftRadius, schnitt: getComputedStyle(nt).overflowX, deckt: getComputedStyle(nt).backgroundColor, fenster: fenster.backgroundColor };
+            probe.remove(); p2.remove();
             await druecken(notes()[0]); await offen();
             out.again = JSON.stringify(stand(f)) == JSON.stringify(vorher);
             set(f.calendar, testCalendar().id);
@@ -22997,13 +23006,13 @@ def run_checks(m, version, profile, results):
             cal.manager.unregisterCalendar(c);
           }
           return out;''' % ADDON_ID)
-        a, b, s, u = (res.get(k) or {} for k in ("first", "second", "saved", "busy"))
-        ok = (a.get("same") and a["stand"]["loc"] == "Wien" and a["stand"]["cal"] == "Halo Ablehner" and "“Halo Ablehnung”" in a.get("text", "")
+        a, b, s, u, g = (res.get(k) or {} for k in ("first", "second", "saved", "busy", "look"))
+        ok = (a.get("same") and g.get("grund") == g.get("soll") and g.get("text") == g.get("textSoll") and g.get("radius") == "12px" and g.get("schnitt") == "clip" and g.get("deckt") == g.get("fenster") and a["stand"]["loc"] == "Wien" and a["stand"]["cal"] == "Halo Ablehner" and "“Halo Ablehnung”" in a.get("text", "")
               and "Halo Ablehner" in a["text"] and not a.get("edit") and b.get("state") == "closed" and (b.get("edit") or "").strip() == "Edit" and res.get("again")
               and s == {"n": 1, "hour": 11, "loc": "Wien", "rule": True, "alarms": 1, "id": True}
               and u.get("title") == "Halo Danach" and u.get("state") == "open" and "Halo Spaet" in u.get("text", "") and res.get("end") == {"notes": 0, "tries": 3})
         return ok, f"{res}"
-    check("Schnellfenster: lehnt der Kalender den Termin ab, erscheint ein Hinweis und die Eingabe ist wieder da (zweites Mal über „Edit“), anderer Kalender legt genau einen an", quick_rejected, results)
+    check("Schnellfenster: lehnt der Kalender den Termin ab, erscheint ein ruhiger Hinweis (keine gelbe Leiste) und die Eingabe ist wieder da (zweites Mal über „Edit“), anderer Kalender legt genau einen an", quick_rejected, results)
 
     def new_task_rejected():
         # wie oben für „New Task“ unter den Aufgaben (Karten und Kanban): Hinweis, der Titel steht wieder in der Zeile; nach

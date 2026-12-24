@@ -489,7 +489,7 @@ const Weather = {
         // Nach einem Ortungsfehler nicht von selbst wiederholen (sonst alle
         // 30 Minuten eine Anfrage an den Standortdienst); neu geortet wird nur
         // auf Wunsch (force: Einstellungen, Info-Fenster, Wetter ein)
-        if (!force && !st.for && (st.status == "denied" || st.status == "unavailable")) {
+        if (!force && !st.for && st.lat == null && (st.status == "denied" || st.status == "unavailable")) {
           this.show();
           return;
         }
@@ -497,6 +497,11 @@ const Weather = {
         // Koordinaten gelten ohne Zeitgrenze), das Wetter dazu alle 30 Minuten
         const fresh = !force && !st.for && st.lat != null && st.locTime;
         where = fresh ? { lat: st.lat, lon: st.lon, locTime: st.locTime } : await this.locate(win);
+        // Ortung gescheitert, aber ein Standort gespeichert: mit ihm weiter
+        // abrufen (keine zusätzliche Ortung von selbst)
+        if (where.error && !st.for && st.lat != null) {
+          where = { lat: st.lat, lon: st.lon, locTime: st.locTime };
+        }
         where.locTime ||= Date.now();
         if (where.error) {
           if (latest()) this.save({ ...st, for: wanted, status: where.error, time: Date.now(), kind: null, place: null });

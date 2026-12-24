@@ -52,3 +52,39 @@ test("Wetter: kurze Temperatur für die Today-Pane – nur Zahl mit Gradzeichen,
   assert.equal(Weather.tempShort(null, "de-AT"), "");
   assert.equal(Weather.tempShort(undefined, "de-AT"), "");
 });
+
+// Ortungsfehler mit gespeichertem Standort: Wetter läuft mit den Koordinaten weiter
+async function lauf(zustand) {
+  const x = lade();
+  const W = x.Weather;
+  let gespeichert = zustand;
+  let ortungen = 0;
+  x.context.Services.wm.getMostRecentWindow = () => ({});
+  x.context.Services.prefs.getBoolPref = () => true;
+  W.enabled = () => true;
+  W.state = () => gespeichert;
+  W.save = s => { gespeichert = s; };
+  W.show = () => {};
+  W.recent = () => [];
+  W.locate = async () => { ortungen++; return { error: "unavailable" }; };
+  x.context.fetchWithTimeout = async () => ({
+    ok: true, status: 200,
+    text: async () => JSON.stringify({ current: { weather_code: 0, is_day: 1, temperature_2m: 5 }, timezone: "Europe/Vienna" }),
+  });
+  await W.refresh(true);
+  await W.refresh();
+  return { st: gespeichert, ortungen };
+}
+
+test("Wetter: Ortungsfehler mit gespeicherten Koordinaten, Abruf läuft weiter, Ortung nur einmal", async () => {
+  const r = await lauf({ for: "", lat: 48.2, lon: 16.37, locTime: 1, status: "ok", time: 1 });
+  assert.equal(r.st.status, "ok");
+  assert.equal(r.st.lat, 48.2);
+  assert.equal(r.ortungen, 1);
+});
+
+test("Wetter: Ortungsfehler ohne Koordinaten bleibt Fehler, kein Wiederholen", async () => {
+  const r = await lauf({ for: "", status: "unavailable", time: 1 });
+  assert.equal(r.st.status, "unavailable");
+  assert.equal(r.ortungen, 1);
+});

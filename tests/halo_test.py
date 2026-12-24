@@ -291,6 +291,21 @@ FRUEH = None  # Frühmeldung: Datei, in die jede FEHLER-Zeile sofort kommt (frue
 FRUEH_ART = ""  # „<System> hell|dunkel“ vor jeder Zeile der Frühmeldung
 
 
+# Messstellen am Ring der Glasröhre (Prüfung zum Umsortieren, roehre_kreis_js; Logik-Test tests/logik/ring-mess.test.mjs):
+# Gecko zeichnet den Kasten des Rings mit auf Bildpunkte gerundeten Kanten (wie roehreMitten in implementation.js), der
+# Ring (Breite rw) liegt außen darum. Gemessen wird je Seite der Bildpunkt, dessen Mitte auf der Linienmitte des
+# gezeichneten Rings liegt, innen 16 px von dessen Mitte. Früher: feste 20 / 19,5 px von der auf halbe px gerundeten
+# Mitte; lag die Mitte knapp unter einem halben Bildpunkt (z. B. 237,3, Windows 1:1), traf die obere Stelle die Fläche.
+# r: getBoundingClientRect des Rings, dpr: Bildpunkte je px; Ergebnis ganze px im Bild mit Maßstab 1
+RING_MESS_JS = r"""
+      const ringMess = (r, rw, dpr) => {
+        const k = v => Math.round(v * dpr) / dpr, z = v => Math.round(v - 0.5);
+        const o = k(r.top), u = k(r.bottom), l = k(r.left), re = k(r.right), cx = (l + re) / 2, cy = (o + u) / 2;
+        return { aussen: [[z(cx), z(u + rw / 2)], [z(cx), z(o - rw / 2)], [z(l - rw / 2), z(cy)], [z(re + rw / 2), z(cy)]],
+          innen: [[z(cx), z(cy + 16)], [z(cx), z(cy - 16)]] };
+      };"""
+
+
 FRAMES_WARN = os.environ.get("HALO_FRAMES_WARN") == "1"
 FRAME_CHECK = re.compile(r"flüssig|verlorene Bilder|Bildzeit|ohne Ruck|ruckelfrei", re.I)
 
@@ -42411,8 +42426,8 @@ Neu
 
     # gemeinsame Messung des Kreises der Glasröhre für die Prüfungen zu Teil 2 (Board …UV9Yc, …O6lJk, …UD8pw): Mitte von
     # Ring und Licht, Mitte des aktiven Symbols (samt Verschiebung beim Ziehen), Bildpunkte auf dem Ring außen (20 px)
-    # und auf der Fläche innen (16 px); mit kreis(true) ein Bild der Spalte
-    roehre_kreis_js = r"""
+    # und auf der Fläche innen (16 px; Messstellen an den gerundeten Kanten, RING_MESS_JS); mit kreis(true) ein Bild der Spalte
+    roehre_kreis_js = RING_MESS_JS + r"""
       const kreis = async (shot) => {
         const bar = d.getElementById("spacesToolbar"), box = bar.querySelector(":scope > .mc-roehre");
         const ring = box?.querySelector(".mc-roehre-ring"), licht = box?.querySelector(".mc-roehre-licht");
@@ -42427,9 +42442,10 @@ Neu
         const sw = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
         const farbe = c => { sw.clearRect(0, 0, 1, 1); sw.fillStyle = "#000"; sw.fillStyle = c; sw.fillRect(0, 0, 1, 1); return [...sw.getImageData(0, 0, 1, 1).data].slice(0, 3); };
         const cs = ring && getComputedStyle(ring);
+        const mess = ring && ringMess(ring.getBoundingClientRect(), parseFloat(cs.getPropertyValue("--mt-r-ringw")) || 2, w.devicePixelRatio || 1);
         const out = { bereich: box?.getAttribute("mc-bereich"), cur: cur?.id, ring: ring && M(ring), licht: licht && M(licht), sym: cur && M(cur.querySelector("img")),
           glas: box && getComputedStyle(box.querySelector(".mc-roehre-glas")).visibility, schatten: cs?.boxShadow, ringFarbe: cs && farbe(cs.getPropertyValue("--mt-r-ring").trim()),
-          aussen: ring && [px(rx, ry + 19.5), px(rx, ry - 20), px(rx - 19.6, ry), px(rx + 19.6, ry)], innen: ring && [px(rx, ry + 16), px(rx, ry - 16)],
+          aussen: ring && mess.aussen.map(([x, y]) => px(x, y)), innen: ring && mess.innen.map(([x, y]) => px(x, y)),
           float: bar.hasAttribute("mc-float"), dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
         if (shot) { const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c2.width = 340; c2.height = bm.height;
           c2.getContext("2d").drawImage(bm, 0, 0, 340, bm.height, 0, 0, 340, bm.height); out.shot = c2.toDataURL("image/png").split(",")[1]; }
@@ -42562,7 +42578,8 @@ Neu
                 bad.append(f"{k}: Ring/Schein beim Ziehen {r.get('schatten')} statt {ruh.get('schatten')}")
         if not (res.get("schwebend") or {}).get("float"):
             bad.append("nicht schwebend")
-        # Ring außen: auf 19,5–20 px nah an der Ringfarbe, auf 16 px (Fläche) deutlich weiter weg
+        # Ring außen: auf der Linienmitte des gezeichneten Rings (19–21 px, RING_MESS_JS) nah an der Ringfarbe, auf 16 px
+        # (Fläche) deutlich weiter weg
         for k in ("danach", "schwebend"):
             r = res.get(k) or {}
             if r.get("aussen") and r.get("ringFarbe"):

@@ -64,6 +64,8 @@ const UndoSend = {
   hold(win, msgType) {
     const ms = this.delay() * 1000;
     this.setVisible(win, false);
+    // während der Wartezeit nichts automatisch speichern: sonst läge beim Senden ein Speichern dazwischen
+    win.clearTimeout(win.gAutoSaveTimeout);
     const entry = { msgType, until: Date.now() + ms };
     entry.timer = win.setTimeout(() => this.send(win), ms);
     this.pending.set(win, entry);
@@ -91,17 +93,64 @@ const UndoSend = {
       this.sending.delete(win);
     }
   },
+  // Thunderbird zeigt das Fenster bei einem Fehler nicht selbst wieder: das geschieht hier, auch schon für jeden
+  // Dialog, den es währenddessen öffnet (er hinge sonst an einem unsichtbaren Fenster)
   async complete(win, msgType) {
-    win.__mcSendNow = true;
+    const show = () => this.setVisible(win, true);
+    // Meldungen als Kasten im Fenster („dialogopen“) oder als eigenes Fenster
+    const dialogs = { observe: (w, topic) => topic == "domwindowopened" && w.opener == win && show() };
     try {
-      await win.CompleteGenericSendMessage(msgType);
+      win.addEventListener("dialogopen", show, true);
+      Services.ww.registerNotification(dialogs);
+      // ein laufendes Speichern abwarten (Thunderbird prüft das beim automatischen Speichern selbst); dauert es,
+      // zeigt sich das Fenster
+      for (let i = 0; win.gSaveOperationInProgress && !win.closed; i++) {
+        if (i == 100) {
+          show();
+        }
+        await new Promise(r => setTimeout(r, 100));
+      }
+      if (!win.closed) {
+        this.restoreHeaders(win);
+        win.__mcSendNow = true;
+        await win.CompleteGenericSendMessage(msgType);
+      }
     } catch (e) {
       log("undo send error", e);
-      this.setVisible(win, true);
     } finally {
       win.__mcSendNow = false;
+      Services.ww.unregisterNotification(dialogs);
+      win.removeEventListener("dialogopen", show, true);
+    }
+    // Thunderbird fängt Fehler selbst ab: offen heißt nicht gesendet
+    if (!win.closed) {
+      show();
+      this.restartAutoSave(win);
+      win.focus();
     }
     return win.closed;
+  },
+  // Mit OpenPGP leert der erste (angehaltene) Durchgang Betreff und Bezüge der fertigen Mail, der zweite nähme die
+  // leeren Werte als Original: vorher zurückholen
+  restoreHeaders(win) {
+    const fields = win.gMsgCompose?.compFields;
+    if (!fields) {
+      return;
+    }
+    const subject = win.document.getElementById("msgSubject");
+    if (subject) {
+      fields.subject = subject.value;
+    }
+    const references = fields.composeSecure?.wrappedJSObject?.originalReferences;
+    if (!fields.references && references) {
+      fields.references = references;
+    }
+  },
+  restartAutoSave(win) {
+    if (win.gAutoSaveInterval) {
+      win.clearTimeout(win.gAutoSaveTimeout);
+      win.gAutoSaveTimeout = win.setTimeout(win.AutoSave, win.gAutoSaveInterval);
+    }
   },
   undo(win) {
     const entry = this.pending.get(win);
@@ -112,6 +161,8 @@ const UndoSend = {
     this.pending.delete(win);
     this.render();
     if (!win.closed) {
+      this.restoreHeaders(win);
+      this.restartAutoSave(win);
       this.setVisible(win, true);
       win.focus();
     }
@@ -140,7 +191,7 @@ const UndoSend = {
         if (this.quitting) {
           // noch einmal Beenden, während eine Mail hinausgeht: Fenster zeigen, Thunderbird fragt
           // selbst „warten oder beenden“ (sonst ließe es sich bei hängendem Server nicht beenden)
-          const busy = [...this.sending.keys()].filter(w => !w.closed && w.gSendOperationInProgress);
+          const busy = [...this.sending.keys()].filter(w => !w.closed && (w.gSendOperationInProgress || w.gSaveOperationInProgress));
           if (busy.length) {
             busy.forEach(w => this.setVisible(w, true));
             return;

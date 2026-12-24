@@ -183,6 +183,8 @@ class EnhancerMailliste {
     function menuCard() {
       return conv.cardsSelectable !== false && conv.menuOpen && conv.menuCard?.isConnected && !conv.menuCard.closest(".mc-stack") ? conv.menuCard : null;
     }
+    // Stern-Knopf der Symbolleiste folgt der Wahl einer Karte (sonst zeigte er bis zur nächsten Änderung die Listen-Mail)
+    conv.onRefresh = () => self.updateStarButton(win.browsingContext?.topChromeWindow);
     const TAG_KEYS = Array.from({ length: 9 }, (_, n) => `cmd_tag${n + 1}`);
     const CARD_DO = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_copyMessage",
       "cmd_moveToFolderAgain", "cmd_markAsRead", "cmd_markAsUnread", "cmd_toggleRead", "cmd_markAsFlagged",

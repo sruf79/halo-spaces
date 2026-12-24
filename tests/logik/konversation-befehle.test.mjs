@@ -120,16 +120,17 @@ function klassen() {
   const s = new Set();
   return { add: c => s.add(c), remove: c => s.delete(c), contains: c => s.has(c) };
 }
-function leseansicht(cc) {
+function leseansicht(cc, extra = {}) {
   const pane = { displayMessage() {}, displayMessages() {}, classList: klassen() };
+  const ctx = { addEventListener() {} };
   const win = {
     commandController: cc,
-    document: { getElementById: id => (id == "messagePane" ? pane : null) },
+    document: { getElementById: id => (id == "messagePane" ? pane : id == "mailContext" ? ctx : null) },
     addEventListener() {},
     gDBView: { getSelectedMsgHdrs: () => [{ folder: {}, date: 1 }] },
   };
   // echte Enhancer-Methoden (hookCardCommands …), nur Restorer und neue Mails ohne Wirkung
-  const enhancer = { __proto__: CardEnhancer.prototype, addWinRestorer() {}, hookConversationArrivals: () => () => {} };
+  const enhancer = { __proto__: CardEnhancer.prototype, addWinRestorer() {}, hookConversationArrivals: () => () => {}, ...extra };
   CardEnhancer.prototype.hookConversation.call(enhancer, win);
   const conv = pane.__mcConversation;
   const box = { isConnected: true, classList: klassen(), cards: [] };
@@ -150,7 +151,7 @@ function leseansicht(cc) {
     box.cards.push(card);
   }
   conv.box = box;
-  return { conv, box, hook: CardEnhancer.prototype.hookCardCommands.bind(enhancer, win, conv, { owner: win, listHdrs: () => [] }) };
+  return { conv, box, win, hook: CardEnhancer.prototype.hookCardCommands.bind(enhancer, win, conv, { owner: win, listHdrs: () => [] }) };
 }
 
 test("Konversation: mit Verteiler wird die Karte umrandet, Stern und Löschen gehen an sie, nie an die Liste", () => {
@@ -186,4 +187,37 @@ test("Konversation: ohne Verteiler oder mit unvollständigem bleibt jede Karte o
     conv.menuCard = box.cards[1];
     assert.equal(menuCard(), null);
   }
+});
+
+// Menüleiste „Message“, Rechtsklick-Menü und Stern-Knopf zeigen die Mail der Karte, auf die die Befehle wirken
+const { cardHdrOf, cardStateHdrs } = lade();
+const a = x => Array.from(x); // (Liste aus dem Ladebereich hat einen anderen Prototyp)
+
+test("Konversation: Stand von Menü und Stern-Knopf nach der Karte, sonst nach der Liste", () => {
+  assert.deepEqual(a(cardStateHdrs(anna, [antwort])), [anna]);
+  assert.deepEqual(a(cardStateHdrs(null, [antwort])), [antwort]);
+  assert.deepEqual(a(cardStateHdrs(null, undefined)), []);
+});
+
+test("Konversation: Mail der Karte nur über das Rechtsklick-Menü der Mailansicht, ohne Ansicht nichts", () => {
+  const ansicht = hdr => ({ document: { getElementById: id => (id == "mailContext" ? { __mcCardHdr: () => hdr } : null) } });
+  assert.equal(cardHdrOf(ansicht(anna)), anna);
+  assert.equal(cardHdrOf(ansicht(null)), null);
+  assert.equal(cardHdrOf(null), null);
+  assert.equal(cardHdrOf({ document: { getElementById() {
+    throw new Error("geschlossen");
+  } } }), null);
+});
+
+test("Konversation: Klick auf eine Karte frischt den Stern-Knopf auf und die Menüleiste sieht ihre Mail", () => {
+  const sterne = [];
+  const cc = { doCommand() {}, isCommandEnabled: () => true };
+  const { conv, box, win } = leseansicht(cc, { updateStarButton: w => sterne.push(w) });
+  assert.equal(cardHdrOf(win), null);
+  conv.select(box.cards[2]);
+  assert.equal(sterne.length, 1);
+  assert.equal(cardHdrOf(win), box.cards[2].__mcHdr);
+  // nach dem Löschen der umrandeten Karte wieder die Liste
+  cc.doCommand("cmd_deleteMessage");
+  assert.equal(cardHdrOf(win), null);
 });

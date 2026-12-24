@@ -19646,6 +19646,52 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – nicht vollständig gelesene Ordner (Abruf gescheitert) und nicht lesbare Kalender stehen unter „Nicht kopiert“ statt „✓“", archive_incomplete_source, results)
 
+        def archive_large_folder():
+            # Konto lokal archivieren: bei großen, neuen Ordnern kommen die Kopfzeilen noch lange nach dem Ende des Abrufs,
+            # nach 3 s galt der Ordner als vollständig („✓“ trotz Teilliste). Dazu: wird das Hauptfenster geschlossen,
+            # feuern seine Zeitgeber nie mehr und das Archivieren hing; von zwei Mails mit derselben Message-ID wurde nur
+            # eine kopiert und beide als archiviert gezählt. Attrappen: ein Ordner, dessen Zahl nach dem Ende des Abrufs
+            # weiter wächst (ohne „FolderLoaded“), ein Fenster mit toten Zeitgebern, ein Ordner mit doppelter Message-ID
+            res = m.js(r"""
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const AA = Cu.evalInSandbox("ArchiveAccount", g);
+              const tot = { setTimeout: () => 0, clearTimeout() {} };
+              const out = {};
+              let n = 10, beginn = 0;
+              const gross = { server: { type: "imap" }, getFlag: () => false,
+                getTotalMessages: () => n,
+                QueryInterface: () => ({ updateFolderWithListener: (win, l) => { beginn = Date.now(); l.OnStopRunningUrl(null, Cr.NS_OK);
+                  for (const [ms, zahl] of [[1000, 20], [3500, 30], [6000, 40]]) w.setTimeout(() => (n = zahl), ms); } }) };
+              out.gross = await Promise.race([AA.update(gross, w), wait(15000).then(() => "haengt")]);
+              out.zahl = n;
+              const heil = { server: { type: "imap" }, getFlag: () => false,
+                QueryInterface: () => ({ updateFolderWithListener: (win, l) => l.OnStopRunningUrl(null, Cr.NS_OK) }) };
+              out.ohneFenster = await Promise.race([AA.update(heil, tot), wait(6000).then(() => "haengt")]);
+              out.anlegen = await (async () => { let k = 0; const p = { getChildNamed: () => (++k > 3 ? "da" : null), createSubfolder() {} };
+                return Promise.race([AA.child(p, "x", tot), wait(2000).then(() => "haengt")]); })();
+              // ganzer Lauf mit zwei Fassungen derselben Message-ID
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const server = MailServices.accounts.getAccount("%s").incomingServer;
+              const inbox = server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+              const orig = { update: AA.update, messages: AA.messages, copy: AA.copy };
+              const ablage = new Map();
+              AA.update = async () => true;
+              AA.messages = f => f == inbox ? [{ messageId: "zwei@example.invalid" }, { messageId: "zwei@example.invalid" }]
+                : f.parent && f.name == inbox.name ? ablage.get(f.URI) || [] : [];
+              AA.copy = async (src, hdrs, dest) => { ablage.set(dest.URI, [...(ablage.get(dest.URI) || []), ...hdrs]); return true; };
+              try {
+                const job = await Promise.race([AA.run(server, tot), wait(5000).then(() => null)]);
+                out.doppelt = job ? { kopiert: job.copied, failed: job.failed } : null;
+                const zweit = await Promise.race([AA.run(server, tot), wait(3000).then(() => null)]);
+                out.nochmal = zweit && { kopiert: zweit.copied, skipped: zweit.skipped };
+              } finally { Object.assign(AA, orig); }
+              return out;""" % (ADDON_ID, key))
+            ok = (res.get("gross") is True and res.get("zahl") == 40 and res.get("ohneFenster") is True and res.get("anlegen") == "da"
+                  and res.get("doppelt") == {"kopiert": 2, "failed": []} and res.get("nochmal") == {"kopiert": 0, "skipped": 2})
+            return ok, f"{res}"
+        check("Testkonto: Konto lokal archivieren – große Ordner gelten erst als gelesen, wenn keine Kopfzeilen mehr kommen; ohne Hauptfenster hängt nichts; zwei Mails mit gleicher Message-ID kommen beide ins Archiv", archive_large_folder, results)
+
         def send_error():
             # Server lehnt ab → halo.spaces meldet den Fehler als Dialog mit „Postausgang zeigen“ (statt nur in der
             # Aktivitätsanzeige). Der Dialog selbst unterbräche Marionette – mitgeschnitten wird sein Aufruf. (Unter Windows

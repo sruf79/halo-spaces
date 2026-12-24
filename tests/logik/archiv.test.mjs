@@ -54,3 +54,14 @@ test("Archiv: Kontakte und Termine nur Neues über die UID", () => {
   eq(r.fresh.map(c => c.UID), ["1", "3"]);
   assert.equal(r.known, 1);
 });
+
+test("Archiv: Mails fehlen nach Anzahl je Schlüssel – zwei Fassungen einer Message-ID kommen beide", () => {
+  const { ArchiveAccount: A } = lade();
+  const m = id => ({ messageId: id });
+  const key = h => A.msgKey(h);
+  eq(A.missing([m("a"), m("a"), m("f")], [], key).fresh.map(key), ["a", "a", "f"]);
+  const r = A.missing([m("a"), m("a"), m("b")], [m("<a>"), m("b")], key);
+  eq(r.fresh.map(key), ["a"]);
+  assert.equal(r.known, 2);
+  assert.equal(A.missing([m("a"), m("a")], [m("a"), m("a")], key).fresh.length, 0);
+});

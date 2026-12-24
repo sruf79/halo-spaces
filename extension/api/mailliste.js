@@ -162,48 +162,13 @@ class EnhancerMailliste {
     }
   }
 
-  // Leseansicht: ganze Konversation als Karten (ConversationCards) über
-  // Thunderbirds Anzeige von Einzelmail bzw. Faden-Zusammenfassung
-  hookConversation(win) {
+  // Konversation (Leseansicht: about:3pane, eigenes Fenster: dessen about:message): Befehle der Tasten,
+  // der Symbol- und Menüleiste und des Rechtsklick-Menüs wirken auf die umrandete Karte bzw. die unter
+  // dem Zeiger. listHdrs: die Mails, auf die Thunderbird selbst wirken würde. Ergebnis: menuCard() und
+  // hookController(commandController, answerCard(Befehl), restore) für Antworten und Weiterleiten
+  hookCardCommands(win, conv, { owner, listHdrs: ownHdrs }) {
     const self = this;
-    const pane = win.document.getElementById("messagePane");
-    if (!pane || pane.__mcConv === HOOK_OWNER || typeof pane.displayMessage != "function") {
-      return;
-    }
-    // (Reste einer älteren Fassung entfernen)
-    win.document.getElementById("mcConversation")?.remove();
-    pane.__mcConversation?.hide();
-    delete pane.displayMessage;
-    delete pane.displayMessages;
-    delete pane.clearAll;
-    delete pane.displayWebPage;
-    pane.__mcConv = HOOK_OWNER;
-    const conv = new ConversationCards(win, pane);
-    pane.__mcConversation = conv;
-    const unhookArrivals = this.hookConversationArrivals(win, conv);
-    // zugeklappter Faden: Thunderbird graut Antworten und Weiterleiten aus
-    // bzw. blendet sie im Kontextmenü aus (mehrere Mails gewählt) – wie Apple
-    // Mail wirken sie auf die neueste bzw. gewählte Mail der Konversation; ebenso
-    // bei einer einzelnen gewählten Mail, deren Konversation als Karten steht
-    // (keine Karte gewählt: die neueste, nicht die ältere Mail aus der Liste)
-    const cc = win.commandController;
-    const CONV_CMDS = new Set(["cmd_reply", "cmd_replySender", "cmd_replyall", "cmd_replylist", "cmd_forward", "cmd_forwardInline",
-      "cmd_forwardAttachment", "cmd_editAsNew", "cmd_redirect"]);
-    const target = () => {
-      const view = win.gDBView;
-      let hdrs = [];
-      try {
-        hdrs = [...(view?.getSelectedMsgHdrs() || [])];
-      } catch {} // gewollt: ohne Ansicht keine gewählten Mails
-      return threadCommandTarget({
-        count: view?.selection?.count ?? 0,
-        numSelected: view?.numSelected ?? 0,
-        overridden: !!win.mailContextMenu?.selectionIsOverridden,
-        card: menuCard() || conv.threadTarget(),
-        hdrs,
-      });
-    };
-    const listTarget = () => menuCard() || (conv.thread || conv.copies ? conv.threadTarget() : null);
+    const CONV_CMDS = new Set([...ANSWER_CMDS, "cmd_editAsNew"]);
     // Löschen, Umschalt+Entf, Archivieren, Verschieben, Kopieren, Gelesen, Stern,
     // Schlagwörter, Spam, Speichern, Drucken, Öffnen und Regel anlegen wirken auf die umrandete Karte bzw. die Karte unter dem Rechtsklick, nicht
     // auf die Auswahl der Liste (die Karte kann aus „Gesendet“ stammen, der Faden
@@ -245,7 +210,7 @@ class EnhancerMailliste {
       }
       let listHdrs = [];
       try {
-        listHdrs = [...(win.gDBView?.getSelectedMsgHdrs() || [])];
+        listHdrs = ownHdrs();
       } catch {} // gewollt: ohne Ansicht keine gewählten Mails
       const t = cardCommandTarget({
         stack: box.classList.contains("mc-stack"),
@@ -598,7 +563,7 @@ class EnhancerMailliste {
       win.addEventListener("popupshowing", onShowing, true);
       ctxPopup.addEventListener("popupshowing", onShown);
       ctxPopup.addEventListener("popuphidden", onHidden);
-      this.addWinRestorer(win, () => {
+      this.addWinRestorer(owner, () => {
         if (typeof openMenu == "function") {
           win.openContextMenu = openMenu;
         }
@@ -611,7 +576,10 @@ class EnhancerMailliste {
         delete ctxPopup.__mcCardHdr;
       });
     }
-    if (cc && !cc.__mcConv) {
+    const hookController = (cc, answerCard, restore = true) => {
+      if (!cc || cc.__mcConv) {
+        return;
+      }
       const isOn = cc.isCommandEnabled, doIt = cc.doCommand;
       cc.__mcConv = true;
       cc.isCommandEnabled = function (command, ...rest) {
@@ -619,69 +587,87 @@ class EnhancerMailliste {
         if (t) {
           return cardEnabled(command, t);
         }
-        // „Reply to List“ wie bisher nur mit Karten eines zugeklappten Fadens (ohne sie kein Listenkopf bekannt;
-        // bei einer einzelnen gewählten Mail prüft Thunderbird selbst, ob sie von einer Liste kommt)
-        const to = CONV_CMDS.has(command) && (command == "cmd_replylist" ? listTarget() : target());
-        if (to) {
-          return !(ANSWER_CMDS.has(command) && isDraft(to.__mcHdr));
-        }
-        return isOn.call(this, command, ...rest);
+        // Antworten und Weiterleiten nie auf einen Entwurf
+        const card = CONV_CMDS.has(command) && answerCard(command);
+        return card ? !(ANSWER_CMDS.has(command) && isDraft(card.__mcHdr)) : isOn.call(this, command, ...rest);
       };
       cc.doCommand = function (command, ...rest) {
+        // Doppelklick und Eingabetaste in der Liste öffnen die Zeile, nicht die Karte
         const fromList = command == "cmd_openMessage" && rest[0]?.target?.closest?.("#threadTree");
         const t = !fromList && cardTarget(command);
         if (t) {
           return cardRun(command, t, rest);
         }
-        const card = CONV_CMDS.has(command) && (command == "cmd_replylist" ? listTarget() : target());
-        if (card) {
-          return self.cardAction({}, card, command);
-        }
-        return doIt.call(this, command, ...rest);
+        const card = CONV_CMDS.has(command) && answerCard(command);
+        return card ? self.cardAction({}, card, command) : doIt.call(this, command, ...rest);
       };
-      this.addWinRestorer(win, () => {
-        cc.isCommandEnabled = isOn;
-        cc.doCommand = doIt;
-        delete cc.__mcConv;
-      });
+      if (restore) {
+        this.addWinRestorer(owner, () => {
+          cc.isCommandEnabled = isOn;
+          cc.doCommand = doIt;
+          delete cc.__mcConv;
+        });
+      }
+    };
+    return { menuCard, hookController };
+  }
+
+  // Leseansicht: ganze Konversation als Karten (ConversationCards) über
+  // Thunderbirds Anzeige von Einzelmail bzw. Faden-Zusammenfassung
+  hookConversation(win) {
+    const self = this;
+    const pane = win.document.getElementById("messagePane");
+    if (!pane || pane.__mcConv === HOOK_OWNER || typeof pane.displayMessage != "function") {
+      return;
     }
+    // (Reste einer älteren Fassung entfernen)
+    win.document.getElementById("mcConversation")?.remove();
+    pane.__mcConversation?.hide();
+    delete pane.displayMessage;
+    delete pane.displayMessages;
+    delete pane.clearAll;
+    delete pane.displayWebPage;
+    pane.__mcConv = HOOK_OWNER;
+    const conv = new ConversationCards(win, pane);
+    pane.__mcConversation = conv;
+    const unhookArrivals = this.hookConversationArrivals(win, conv);
+    // zugeklappter Faden: Thunderbird graut Antworten und Weiterleiten aus
+    // bzw. blendet sie im Kontextmenü aus (mehrere Mails gewählt) – wie Apple
+    // Mail wirken sie auf die neueste bzw. gewählte Mail der Konversation; ebenso
+    // bei einer einzelnen gewählten Mail, deren Konversation als Karten steht
+    // (keine Karte gewählt: die neueste, nicht die ältere Mail aus der Liste)
+    const cc = win.commandController;
+    let menuCard = () => null;
+    const target = () => {
+      const view = win.gDBView;
+      let hdrs = [];
+      try {
+        hdrs = [...(view?.getSelectedMsgHdrs() || [])];
+      } catch {} // gewollt: ohne Ansicht keine gewählten Mails
+      return threadCommandTarget({
+        count: view?.selection?.count ?? 0,
+        numSelected: view?.numSelected ?? 0,
+        overridden: !!win.mailContextMenu?.selectionIsOverridden,
+        card: menuCard() || conv.threadTarget(),
+        hdrs,
+      });
+    };
+    const listTarget = () => menuCard() || (conv.thread || conv.copies ? conv.threadTarget() : null);
+    // Befehle und Rechtsklick-Menü auf die Karten lenken; Antworten und Weiterleiten auf die
+    // angeklickte bzw. neueste Karte
+    const cards = this.hookCardCommands(win, conv, {
+      owner: win,
+      listHdrs: () => [...(win.gDBView?.getSelectedMsgHdrs() || [])],
+    });
+    menuCard = cards.menuCard;
+    cards.hookController(cc, command => command == "cmd_replylist" ? listTarget() : target());
     // Liegt der Fokus in einer Mailansicht (Thunderbirds Ansicht unter den Karten
     // oder eine Karte, nach Klick hinein), nimmt die Toolbar deren eigene
     // Befehle: sie antworteten auf die in der Liste gewählte Mail. Auch dort
     // auf die angeklickte bzw. neueste Karte lenken (Board Qywmk)
     // (Karten verschwinden samt Mailansicht: nur Thunderbirds eigene Ansicht bekommt einen Restorer)
-    const hookMessageWindow = (cw, restore = true) => {
-      const mc = cw?.commandController;
-      if (!mc || mc.__mcConv) {
-        return;
-      }
-      const isOn = mc.isCommandEnabled, doIt = mc.doCommand;
-      mc.__mcConv = true;
-      const card = command => CONV_CMDS.has(command) && command != "cmd_replylist" && (menuCard() || conv.threadTarget());
-      mc.isCommandEnabled = function (command, ...rest) {
-        const ct = cardTarget(command);
-        if (ct) {
-          return cardEnabled(command, ct);
-        }
-        const to = card(command);
-        return to ? !(ANSWER_CMDS.has(command) && isDraft(to.__mcHdr)) : isOn.call(this, command, ...rest);
-      };
-      mc.doCommand = function (command, ...rest) {
-        const ct = cardTarget(command);
-        if (ct) {
-          return cardRun(command, ct, rest);
-        }
-        const t = card(command);
-        return t ? self.cardAction({}, t, command) : doIt.call(this, command, ...rest);
-      };
-      if (restore) {
-        this.addWinRestorer(win, () => {
-          mc.isCommandEnabled = isOn;
-          mc.doCommand = doIt;
-          delete mc.__mcConv;
-        });
-      }
-    };
+    const hookMessageWindow = (cw, restore = true) => cards.hookController(cw?.commandController,
+      command => command != "cmd_replylist" && (menuCard() || conv.threadTarget()), restore);
     conv.onCardWindow = cw => hookMessageWindow(cw, false);
     const one = pane.displayMessage, many = pane.displayMessages;
     // Thunderbird leert die Leseansicht auch ohne displayMessage (Ordnerwechsel:
@@ -883,32 +869,6 @@ class EnhancerMailliste {
     return off;
   }
 
-  // eigenes Fenster: ist die gewählte Karte ein Entwurf, sind Antworten,
-  // Weiterleiten und Umleiten gesperrt (cw: Mailansicht des Fensters bzw. einer Karte)
-  blockDraftAnswers(cw, conv, top, restore = true) {
-    const mc = cw?.commandController;
-    if (!mc || mc.__mcDraft) {
-      return;
-    }
-    const isOn = mc.isCommandEnabled, doIt = mc.doCommand;
-    const blocked = command => ANSWER_CMDS.has(command) && conv.box?.isConnected &&
-      isDraft(conv.box.querySelector(".mc-conv-card.mc-selected")?.__mcHdr);
-    mc.__mcDraft = true;
-    mc.isCommandEnabled = function (command, ...rest) {
-      return blocked(command) ? false : isOn.call(this, command, ...rest);
-    };
-    mc.doCommand = function (command, ...rest) {
-      return blocked(command) ? undefined : doIt.call(this, command, ...rest);
-    };
-    if (restore) {
-      this.addWinRestorer(top, () => {
-        mc.isCommandEnabled = isOn;
-        mc.doCommand = doIt;
-        delete mc.__mcDraft;
-      });
-    }
-  }
-
   // Nachricht im eigenen Fenster (Doppelklick, auch auf eine zugeklappte
   // Konversation): wie in der Leseansicht die ganze Konversation als Karten,
   // über Thunderbirds Einzelansicht; deren Knopfzeile oben bleibt frei und
@@ -926,8 +886,6 @@ class EnhancerMailliste {
       conv = new ConversationCards(top, stack, { browser });
       stack.__mcConversation = conv;
       stack.classList.add("mc-conv-window");
-      // ein gewählter Entwurf (die Mailansicht darunter zeigt ihn dann) wird nicht beantwortet
-      conv.onCardWindow = cw => this.blockDraftAnswers(cw, conv, top, false);
       // die Knopfzeile hat erst nach dem Laden der Mail ihren Platz
       const fit = () => conv.fitWindowTop();
       browser.addEventListener("MsgLoaded", fit, true);
@@ -943,7 +901,23 @@ class EnhancerMailliste {
         delete stack.__mcConversation;
       });
     }
-    this.blockDraftAnswers(mwin, conv, top);
+    // Befehle und Rechtsklick-Menü wie in der Leseansicht auf die Karten; Thunderbird selbst wirkt auf die
+    // Mail der Ansicht darunter (nach Klick auf eine Karte deren Mail)
+    const cards = this.hookCardCommands(mwin, conv, {
+      owner: top,
+      listHdrs: () => {
+        const shown = mwin.gMessage;
+        const card = [...(conv.box?.querySelectorAll(".mc-conv-card") || [])].find(c => sameMail(c.__mcHdr, shown));
+        return shown ? [card ? card.__mcHdr : shown] : [];
+      },
+    });
+    // Antworten: die Karte unter dem Rechtsklick; ein gewählter Entwurf wird nicht beantwortet
+    const answerCard = command => {
+      const selected = conv.box?.isConnected ? conv.box.querySelector(".mc-conv-card.mc-selected") : null;
+      return command != "cmd_replylist" && (cards.menuCard() || (isDraft(selected?.__mcHdr) ? selected : null));
+    };
+    cards.hookController(mwin.commandController, answerCard);
+    conv.onCardWindow = cw => cards.hookController(cw.commandController, answerCard, false);
     const orig = mwin.displayMessage;
     const wrapped = function (uri, ...rest) {
       // Klick auf eine Karte: die Mailansicht darunter folgt, die Karten bleiben

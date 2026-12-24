@@ -8,23 +8,61 @@
 
 "use strict";
 
-var { ExtensionCommon } = ChromeUtils.importESModule(
-  "resource://gre/modules/ExtensionCommon.sys.mjs"
-);
-var { MailServices } = ChromeUtils.importESModule(
-  "resource:///modules/MailServices.sys.mjs"
-);
-var { DNS } = ChromeUtils.importESModule("resource:///modules/DNS.sys.mjs");
-var { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
-var { MsgHdrToMimeMessage } = ChromeUtils.importESModule(
-  "resource:///modules/gloda/MimeMessage.sys.mjs"
-);
-var { ExtensionSupport } = ChromeUtils.importESModule(
-  "resource:///modules/ExtensionSupport.sys.mjs"
-);
-var { setTimeout, clearTimeout, setInterval, clearInterval } = ChromeUtils.importESModule(
-  "resource://gre/modules/Timer.sys.mjs"
-);
+// Module von Thunderbird: erste Adresse, die es gibt (zieht ein Modul um,
+// kommt die neue Adresse vorn dazu; keine Adresse raten). Scheitern alle,
+// wirft der letzte Fehler.
+function importFirst(urls) {
+  let last = null;
+  for (const url of urls) {
+    try {
+      return ChromeUtils.importESModule(url);
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last || new Error("no module address");
+}
+// Module, die nur einzelne Stellen brauchen, erst beim ersten Gebrauch laden:
+// fehlt eines, trifft der Fehler nur diese Stelle, nicht das Laden der ganzen
+// Datei. Zuweisen von außen (Logik-Tests, Prüfungen) ersetzt den Abruf.
+const lazyModuleFailed = new Set();
+function lazyModule(name, urls, target = globalThis) {
+  const set = value => {
+    Object.defineProperty(target, name, { value, writable: true, configurable: true, enumerable: true });
+  };
+  Object.defineProperty(target, name, {
+    configurable: true,
+    enumerable: true,
+    get() {
+      let value;
+      try {
+        value = importFirst(urls)[name];
+      } catch (e) {
+        // Protokoll je Name nur einmal; beim nächsten Gebrauch neuer Versuch
+        if (!lazyModuleFailed.has(name)) {
+          lazyModuleFailed.add(name);
+          if (typeof log == "function") {
+            log("module error", name, e);
+          }
+        }
+        throw e;
+      }
+      set(value);
+      return value;
+    },
+    set,
+  });
+}
+
+var { ExtensionCommon } = importFirst(["resource://gre/modules/ExtensionCommon.sys.mjs"]);
+var { MailServices } = importFirst(["resource:///modules/MailServices.sys.mjs"]);
+lazyModule("DNS", ["resource:///modules/DNS.sys.mjs"]);
+lazyModule("NetUtil", ["resource://gre/modules/NetUtil.sys.mjs"]);
+lazyModule("MsgHdrToMimeMessage", ["resource:///modules/gloda/MimeMessage.sys.mjs"]);
+var { ExtensionSupport } = importFirst(["resource:///modules/ExtensionSupport.sys.mjs"]);
+var { setTimeout, clearTimeout, setInterval, clearInterval } = importFirst([
+  "resource://gre/modules/Timer.sys.mjs",
+]);
 
 // ---------------------------------------------------------------------------
 // Teile der Experiment-API in eigenen Dateien neben dieser (api/…): in

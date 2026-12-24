@@ -410,6 +410,29 @@ function hookMultiweekScroll(mv, win, B) {
     }
     vis = k;
   };
+  // Wochenzeilen, die beim Weiterrücken um weeks herausfallen, vorher ans andere Ende der benutzten Zeilen: Thunderbird
+  // vergibt die Tage der Reihe nach, die bleibenden Wochen bekommen so ihr bisheriges Datum (setDate kehrt dann sofort
+  // zurück), neu datiert werden nur die neuen Wochen (bei 11 Wochen 77 statt 210 Tage). Ohne diesen Schritt bleibt es
+  // richtig, nur teurer (Thunderbird setzt ohnehin jedes Datum neu)
+  const rotate = weeks => {
+    const body = mv.monthbody;
+    const rows = body ? [...body.children] : [];
+    let n = rows.findIndex(r => r.hasAttribute("hidden"));
+    n = n < 0 ? rows.length : n;
+    if (!weeks || Math.abs(weeks) >= n || rows.slice(n).some(r => !r.hasAttribute("hidden"))) {
+      return;
+    }
+    if (weeks > 0) {
+      const ref = rows[n] || null;
+      for (const row of rows.slice(0, weeks)) {
+        body.insertBefore(row, ref);
+      }
+    } else {
+      for (const row of rows.slice(n + weeks, n)) {
+        body.insertBefore(row, rows[0]);
+      }
+    }
+  };
   // um ganze Wochen gegen die Mitte des geladenen Bereichs weiterrücken
   // (Thunderbird baut den Bereich neu); wie moveView, aber vom geladenen
   // statt vom schon weitergerückten sichtbaren Bereich aus
@@ -433,6 +456,7 @@ function hookMultiweekScroll(mv, win, B) {
       // wochenweise (nicht zum Monatsanfang wie goToDay von außen)
       mv.__mcWeekNav = true;
       try {
+        rotate(weeks);
         mv.goToDay(date);
       } finally {
         mv.__mcWeekNav = false;
@@ -737,7 +761,11 @@ function hookMultiweekScroll(mv, win, B) {
   };
   // nach jedem Neuaufbau (Pfeile, „Heute“, Zoom) wieder an der Wochengrenze
   mv.__mcScrollApply = () => {
-    rowCache = 0;
+    // (nicht beim Weiterrücken durch das Scrollen: die Wochenhöhe bleibt dabei gleich, das Messen erzwang mitten im
+    // Bild des Neuaufbaus eine zweite Neuberechnung des ganzen Rasters; Größenänderungen misst der ResizeObserver)
+    if (!shifting) {
+      rowCache = 0;
+    }
     months();
     if (!anim) {
       apply();
@@ -846,7 +874,7 @@ function hookMultiweekBuffer(mv, restorers) {
       }
     });
   };
-  const saved = ["relayout", "setDateRange", "goToDay", "moveView", "findDayBoxForDate", "addItems", "clearItems", "doRemoveItem", "removeItemsFromCalendar"].map(name => [name, Object.hasOwn(proto, name), proto[name]]);
+  const saved = ["relayout", "adjustWeekdayLength", "setDateRange", "goToDay", "moveView", "findDayBoxForDate", "addItems", "clearItems", "doRemoveItem", "removeItemsFromCalendar"].map(name => [name, Object.hasOwn(proto, name), proto[name]]);
   const orig = Object.fromEntries(saved.map(([name, , fn]) => [name, fn]));
   // gewählter Tag in einer Zeile, die Thunderbird beim Neuaufbau geleert hat
   // (Puffer-Zeilen): seine Auswahl zeigte sonst ins Leere
@@ -1048,6 +1076,11 @@ function hookMultiweekBuffer(mv, restorers) {
       Promise.resolve().then(run);
     }
     return r;
+  };
+  // Weiterrücken beim Scrollen (shift, __mcWeekNav): die Breite der Ansicht bleibt gleich, Thunderbirds Prüfung der
+  // Wochentagsnamen las clientWidth und erzwang mitten im Bild des Neuaufbaus eine Neuberechnung des ganzen Rasters
+  proto.adjustWeekdayLength = function (...args) {
+    return this.__mcWeekNav ? undefined : orig.adjustWeekdayLength.apply(this, args);
   };
   proto.setDateRange = function (startDate, endDate) {
     ensureRows(this);

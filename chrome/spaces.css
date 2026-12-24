@@ -289,6 +289,14 @@
   outline: none;
 }
 
+/* Tastaturfokus auf der Liste: Rahmen um die gewählte Zeile wie bei den Unterpunkten
+   der Einstellungen (nur bei :focus-visible, nicht nach Mausklick) */
+#mcTaskLists .mc-tl-list:focus-visible .mc-tl-row.selected,
+#mcTaskLists .mc-tl-list:has(.mc-tl-row:focus-visible) .mc-tl-row.selected {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
+}
+
 #mcTaskLists .mc-tl-row {
   display: flex;
   align-items: center;
@@ -17350,6 +17358,10 @@ tooltip#itemTooltip > .mc-title-tip {
   border: var(--mt-hairline) solid var(--mt-pane-line);
   border-radius: 6px;
   outline: none;
+}
+.mc-rules-list:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
 }
 .mc-rule {
   display: flex;

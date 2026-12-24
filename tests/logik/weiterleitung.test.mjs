@@ -9,7 +9,7 @@ import { lade } from "./lader.mjs";
 const text = data => ({ nodeType: 3, data });
 const el = (localName, extra = {}) => ({ nodeType: 1, localName, ...extra });
 
-function fenster(kinder) {
+function fenster(kinder, art = 4) {
   const box = {
     childNodes: kinder,
     querySelector: () => null, // ohne Kopftabelle: nur die Textzeilen zählen
@@ -21,6 +21,7 @@ function fenster(kinder) {
       GetCurrentEditorElement: () => ({ contentDocument: { body } }),
       GetCurrentEditor: () => ({ resetModificationCount() {} }),
       gMsgCompose: compose,
+      gComposeType: art, // 4 = Weiterleiten im Text, 1 = Antwort, 5 = Entwurf
     },
     kinder,
   };
@@ -48,4 +49,20 @@ test("Weiterleitung: Trennzeile im Zitat bleibt auch ohne Kopftabelle und Leerze
   const { win, kinder } = fenster([text("\n"), text("Begin forwarded message:"), text("\n"), text("-----Original Message-----")]);
   appleForwardHeader(win);
   assert.equal(kinder[3].data, "-----Original Message-----");
+});
+
+test("Weiterleitung: Antwort auf eine weitergeleitete Mail lässt das Zitat unverändert", () => {
+  const { appleForwardHeader } = lade();
+  const { win, kinder } = fenster([el("br"), text("-------- Forwarded Message --------\n"), el("table"), text("Hallo")], 1);
+  assert.equal(appleForwardHeader(win), true);
+  assert.equal(kinder[1].data, "-------- Forwarded Message --------\n");
+});
+
+test("Weiterleitung: Entwurf und Vorlage lassen den Block unverändert", () => {
+  const { appleForwardHeader } = lade();
+  for (const art of [5, 7]) {
+    const { win, kinder } = fenster([text("-------- Forwarded Message --------\n")], art);
+    assert.equal(appleForwardHeader(win), true);
+    assert.equal(kinder[0].data, "-------- Forwarded Message --------\n");
+  }
 });

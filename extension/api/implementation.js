@@ -4255,12 +4255,26 @@ function hookComposeIdentityDots(win, cleanups) {
 // false: noch kein Weiterleitungstext da (später erneut versuchen)
 const appleForwardDone = new WeakSet();
 
+// nsIMsgCompType.ForwardInline (New 0, Reply 1, ReplyAll 2, ForwardAsAttachment 3, ForwardInline 4)
+const COMPOSE_FORWARD_INLINE = 4;
+
 function appleForwardHeader(win) {
   try {
+    // Art des Fensters noch nicht gesetzt: später erneut versuchen
+    if (win.gComposeType == null) {
+      return false;
+    }
+    // nur „Weiterleiten im Text“: in Antwort, Entwurf, Vorlage und „Als neu bearbeiten“ bleibt das Zitat unverändert
+    if (win.gComposeType != COMPOSE_FORWARD_INLINE) {
+      return true;
+    }
     const body = win.GetCurrentEditorElement?.()?.contentDocument?.body;
     const box = body?.querySelector(".moz-forward-container");
     if (!box) {
       return false;
+    }
+    if (box.closest?.("blockquote")) {
+      return true;
     }
     if (appleForwardDone.has(box)) {
       return true;

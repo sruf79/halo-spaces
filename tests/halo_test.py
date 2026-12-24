@@ -2046,6 +2046,33 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Option „Ungelesene hinterlegen“ tönt ungelesene Karten zart in Akzentfarbe (Standard aus)", unread_tint, results)
 
+    def table_unread_dot():
+        # Tabellenansicht ab Thunderbird 162 (Board Urxek): Der Ungelesen-Punkt kommt über --unread-indicator-fill/-stroke
+        # (vorher nur --thread-pane-unread-*, in 162/163 blieb er grün), und ungelesene Zeilen haben keine eigene hellere
+        # Fläche (--color-surface-raised). Die Tabellenansicht ist gestrichen (die Erweiterung stellt sie auf Karten um);
+        # darum eine Probezeile mit Thunderbirds Attributen (tree-view-table-body > table-layout, data-properties unread)
+        # unter #threadTree: dieselben Selektoren wie in Thunderbirds threadPane.css, gelesen gleich ungelesen, Punktfarbe
+        # aus dem Akzent gerechnet (nicht fest; Thunderbird 162/163 nennt die Fläche nicht mehr halb durchsichtig).
+        # Hell und dunkel: läuft mit --dark entsprechend. Ohne die Änderung rot unter 162/163, unter 153 grün.
+        res = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); await ruhig(500);
+          const tree = ad.getElementById("threadTree");
+          const body = ad.createElement("div"); body.setAttribute("is", "tree-view-table-body");
+          const row = props => { const r = ad.createElement("tr"); r.className = "table-layout"; r.setAttribute("data-properties", props); body.append(r); return r; };
+          const unread = row("unread"), read = row("read");
+          const probe = ad.createElement("span"); body.append(probe);
+          tree.append(body);
+          try {
+            await ruhig(300);
+            const col = v => { probe.style.color = `var(${v})`; return cs(probe).color; };
+            return { accent: accent, fill: col("--unread-indicator-fill"), stroke: col("--unread-indicator-stroke"),
+                     unread: cs(unread).backgroundColor, read: cs(read).backgroundColor };
+          } finally { body.remove(); }""")
+        ok = (same_color(res["fill"], res["accent"]) and same_color(res["stroke"], res["accent"])
+              and same_color(res["unread"], res["read"]) and rgba_alpha(res["unread"]) == 0)
+        return ok, f"{res}"
+    check("Mailliste: Tabellenansicht (ab Thunderbird 162) zeigt den Ungelesen-Punkt in Akzentfarbe, ungelesene Zeilen ohne eigene hellere Fläche", table_unread_dot, results)
+
     def preview_while_scrolling():
         # Suchergebnisse aus vielen Ordnern (IMAP ohne gespeicherte Vorschau): kein Nachladen während die Liste scrollt –
         # erst danach; Scrollen bleibt im normalen Bildtakt

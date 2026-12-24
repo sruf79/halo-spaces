@@ -32551,7 +32551,8 @@ Neu
         # Kanban-Ansicht im schmalen Fenster: alle drei Spalten gleich breit (mindestens 240 px) und ganz zu sehen –
         # das Fenster wird nicht schmaler als die drei Spalten (vorher lief „Completed“ rechts aus dem Bild)
         res = m.js(CAL_CHECK_JS + r"""
-          const out = {};
+          const out = {}, tpCmd = d.getElementById("calendar_toggle_todaypane_command");
+          let auf = false;
           const size = async W => { const before = w.outerWidth; w.resizeTo(W, 900);
             if (before != W) await until(() => w.outerWidth != before, 1500);
             await stabil(() => [w.outerWidth, w.innerWidth], 3000); await ruhig(400); };
@@ -32566,8 +32567,9 @@ Neu
               const tp = d.getElementById("today-pane-panel"), tr = tp?.getBoundingClientRect();
               return { window: w.outerWidth, inner: w.innerWidth, cards: [Math.round(lr.left), Math.round(lr.right)],
                 end: Math.round(tr?.width > 0 && tp.checkVisibility() ? tr.left : w.innerWidth),
+                over: ["mcTaskCards", "calendarDisplayBox"].map(i => { const e = d.getElementById(i); return e.scrollWidth - e.clientWidth; }),
                 cols: [...d.getElementById("mcTaskCards").querySelectorAll(".mc-tb-col")].map(c => { const r = c.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }) }; };
-            out.wide = measure();
+            out.wide = measure(); out.bild = w.screen.availWidth;
             await size(600);
             out.narrow = measure();
             // Fenster schon schmal, erst dann Aufgaben als Kanban öffnen (beim Maintainer weiter nur die halbe
@@ -32578,7 +32580,16 @@ Neu
             await bis(() => d.getElementById("mcTaskCards").querySelectorAll(".mc-tb-col").length == 3, "drei Spalten", 6000).catch(() => {});
             await stabil(() => [w.outerWidth, w.innerWidth], 3000); await ruhig(400);
             out.later = measure();
+            // Today-Pane daneben, Fenster am kleinsten: die Tafel läuft nicht über. Fehlte 1 px (die Kante zwischen Tafel und
+            // Today-Pane), stand mit „Scrollbalken einblenden: Immer“ eine waagrechte Leiste in voller Länge (Abnahme
+            // 23.12.2026). Auch eine um 1 px zu kleine Mindestbreite des Fensters wird nachgezogen
+            if (!w.TodayPane.isVisible) { auf = true; tpCmd.doCommand(); await ruhig(1500); }
+            await size(600); out.pane = measure();
+            const root = d.documentElement, soll = parseFloat(root.style.minWidth);
+            root.style.minWidth = `${soll - 1}px`; await size(1500); await size(600);
+            out.nachgezogen = { ...measure(), min: [soll, parseFloat(root.style.minWidth)] };
           } finally {
+            if (auf) { tpCmd.doCommand(); await ruhig(800); }
             Services.prefs.clearUserPref("extensions.mailcards.taskView");
             for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
             await groesse(1500, 900, 800); await toMail();
@@ -32589,9 +32600,12 @@ Neu
             widths = [c[1] for c in cols]
             return (len(cols) == 3 and min(widths) >= 239 and max(widths) - min(widths) <= 1
                     and cols[-1][0] + cols[-1][1] <= min(n["inner"], n["end"], n["cards"][1]) + 1)
-        ok = ganz(res.get("narrow", {})) and ganz(res.get("later", {}))
+        # nichts läuft über, außer das Fenster ist schon so breit wie der Bildschirm (dort nicht zu verhindern)
+        frei = lambda n: n.get("over") == [0, 0] or n.get("inner", 0) >= res.get("bild", 0) - 2
+        ok = (ganz(res.get("narrow", {})) and ganz(res.get("later", {}))
+              and all(frei(res.get(k) or {}) for k in ("narrow", "later", "pane", "nachgezogen")))
         return ok, f"{res}"
-    check("Aufgaben: Kanban-Spalten im schmalen Fenster gleich breit und alle drei ganz zu sehen (Fenster nicht schmaler als die Spalten, auch wenn es vor dem Öffnen schon schmal war)", task_board_min_width, results)
+    check("Aufgaben: Kanban-Spalten im schmalen Fenster gleich breit und alle drei ganz zu sehen (Fenster nicht schmaler als die Spalten, auch wenn es vor dem Öffnen schon schmal war), nichts läuft über, auch nicht um 1 px neben der Today-Pane", task_board_min_width, results)
 
     def view_switch_grows_window():
         # Wechsel der Ansicht bei schmalem Fenster am rechten Bildschirmrand (Aufgaben Liste → Kanban, Kalender Tag → Monat):

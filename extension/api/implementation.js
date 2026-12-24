@@ -11433,7 +11433,12 @@ class CardEnhancer {
           const cs = w.getComputedStyle(list);
           const pad = cs.boxSizing == "border-box" ? 0 : (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
           const tp = d.getElementById("today-pane-panel");
-          const end = shown(tp) ? tp.getBoundingClientRect().left : w.innerWidth;
+          // (rechts endet der Platz an der Innenkante des Bereichs: neben der
+          // Today-Pane liegt noch die 1-px-Kante, ohne sie liefe die Tafel um
+          // 1 px über, bei „Scrollbalken einblenden: Immer“ mit eigener Leiste)
+          const area = d.getElementById("calendarDisplayBox");
+          const end = Math.min(shown(tp) ? tp.getBoundingClientRect().left : w.innerWidth,
+            shown(area) ? area.getBoundingClientRect().left + area.clientLeft + area.clientWidth : Infinity);
           const watch = [list, tp].filter(Boolean);
           return { width: end - list.getBoundingClientRect().left, min: (parseFloat(cs.minWidth) || 0) + pad, watch, overflow: true };
         }
@@ -11508,7 +11513,9 @@ class CardEnhancer {
           value = Math.min(value, Math.max(800, screenWidth - (w.outerWidth - w.innerWidth)));
         }
         // nur bei echter Änderung schreiben (jedes Setzen gestaltet das Fenster neu)
-        if (Math.abs((parseFloat(root.style.minWidth) || 0) - value) >= 2) {
+        // (Kanban: schon 1 px zu wenig ließe die Tafel überlaufen)
+        const less = value - (parseFloat(root.style.minWidth) || 0);
+        if (Math.abs(less) >= 2 || overflow && less > 0) {
           root.style.minWidth = `${value}px`;
         }
         if (value > w.innerWidth + 1) {

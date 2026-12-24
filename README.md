@@ -173,9 +173,9 @@ The search field sits top right:
 
 ### Your spaces, your order
 
-<img src="screenshots/welcome.png" alt="Welcome window: weather, colours and what to show instead of Chat" width="38%" align="right">
+<img src="screenshots/welcome.png" alt="Welcome window: choosing what goes in the fifth space" width="38%" align="right">
 
-- **Drag** a space up or down in the spaces bar to reorder it, the others move out of the way; ⌘1 to ⌘5 follow your order
+- **Drag** a space up or down in the glass tube to reorder it, Settings included, the others move out of the way; ⌘1 to ⌘5 follow your order
 - Don't use Chat? Replace it with **the space of another add-on**, for example your favourite chat or notes add-on, or with **a website** you keep open all day, or with nothing at all
 - A short **welcome** after installing asks three questions, one per page: weather, the fifth space and colours. Everything else just works
 - Options sit where they belong (preview lines in the View menu, birthdays in the calendar list); the rest is in **Settings → halo.spaces**, found by the settings search

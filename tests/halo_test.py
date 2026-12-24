@@ -21847,11 +21847,11 @@ def run_checks(m, version, profile, results):
           const f = x => x ? `${p(x.getDate())}.${p(x.getMonth() + 1)}.${x.getFullYear()} ${p(x.getHours())}:${p(x.getMinutes())}` : "-";
           const out = {};
           for (const t of ["Lunch für 2h um 12 Uhr", "Workshop für 1.5h morgen um 10 Uhr", "Meeting 14:00 für 2h", "Arzt Freitag morgen 8 Uhr",
-                           "Arzt morgen 8 Uhr", "Termin 1.3.25", "Call 11-1pm", "Call 2-4pm", "Party 22-2 Uhr", "Arbeit 9-5",
+                           "Arzt morgen 8 Uhr", "Termin 1.3.25", "Call 11-1pm", "Call 2-4pm", "Party 22-2 Uhr", "Arbeit 9-5", "Arbeit 9-5 Uhr",
                            "Schicht 18-7 Uhr", "Standup 11-12am", "Gottesdienst Karfreitag morgen 10 Uhr", "Party 11-1am", "Party 10-2am",
                            "Meeting morgen für 2h", "Lunch next Thursday", "Lunch Thursday", "Essen nächsten Freitag 19 Uhr"]) {
             const r = parse(t, new Date(2026, 9, 20, 15, 0));
-            out[t] = `${r.title} | ${f(r.start)} – ${f(r.end)}` + (!r.end && !r.allDay ? ` | ohne Uhrzeit, ${r.duration} min` : "");
+            out[t] = `${r.title} | ${f(r.start)} – ${f(r.end)}` + (r.start && !r.end && !r.allDay ? ` | ohne Uhrzeit, ${r.duration} min` : "");
           }
           return out;''' % ADDON_ID)
         expected = {
@@ -21864,7 +21864,8 @@ def run_checks(m, version, profile, results):
             "Call 11-1pm": "Call | 20.10.2026 11:00 – 20.10.2026 13:00",
             "Call 2-4pm": "Call | 20.10.2026 14:00 – 20.10.2026 16:00",
             "Party 22-2 Uhr": "Party | 20.10.2026 22:00 – 21.10.2026 02:00",
-            "Arbeit 9-5": "Arbeit | 20.10.2026 09:00 – 20.10.2026 17:00",
+            "Arbeit 9-5": "Arbeit 9-5 | - – -",  # ohne „Uhr“ keine Uhrzeit („Kapitel 3-4 lesen“)
+            "Arbeit 9-5 Uhr": "Arbeit | 20.10.2026 09:00 – 20.10.2026 17:00",
             "Schicht 18-7 Uhr": "Schicht | 20.10.2026 18:00 – 21.10.2026 07:00",
             "Standup 11-12am": "Standup | 20.10.2026 11:00 – 20.10.2026 12:00",
             "Gottesdienst Karfreitag morgen 10 Uhr": "Gottesdienst Karfreitag | 21.10.2026 10:00 – 21.10.2026 11:00",
@@ -21880,6 +21881,71 @@ def run_checks(m, version, profile, results):
         bad = [f"„{k}“ → {res.get(k)}" for k, v in expected.items() if res.get(k) != v]
         return not bad, "; ".join(bad) or f"{len(expected)} Eingaben richtig (Dauer, Dauer ohne Uhrzeit, „Freitag morgen“, „Karfreitag morgen“, Jahr „25“, am/pm, „12am“, „11-1am“, über Mitternacht, „next Thursday“)"
     check("Schnellfenster: Dauer, Wochentag mit „morgen“, zweistelliges Jahr, Zeiträume", natural_rules, results)
+
+    def quick_picked_day():
+        # Uhrzeit im Titel ohne Datum gilt am angeklickten Tag (früher heute), auch beim gewählten ganzen Tag der Monatsansicht;
+        # „Kapitel 3-4“ ist keine Uhrzeit; nach einer Änderung des Datums von Hand bleibt eine Ergänzung des Titels erhalten
+        # (früher wurde der vorher erkannte Titel gespeichert), je Termin und Aufgabe
+        res = m.js(CAL_CHECK_JS + r'''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          await toCalendar();
+          const zwei = n => String(n).padStart(2, "0"), iso = t => `${t.getFullYear()}-${zwei(t.getMonth() + 1)}-${zwei(t.getDate())}`;
+          const jetzt = new Date(), tag = new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate() + 21);
+          const out = {}, made = [];
+          let qp;
+          // (bis() fragt nur einmal, wenn die Bedingung selbst auf den Kalender wartet)
+          const gefunden = async (fn, was) => { for (let i = 0; i < 100; i++) { const x = await fn(); if (x) return x; await wait(50); } throw new Error(`nicht gefunden: ${was}`); };
+          const type = (f, t) => { f.title.value = t; f.title.dispatchEvent(new w.Event("input", { bubbles: true })); };
+          const open = async (mode, preset) => {
+            enh.openQuickCreate(w, mode, null, preset);
+            qp = await bis(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, "Schnellfenster offen", 4000);
+            const f = qp.__mc; f.calendar.value = testCalendar().id; f.calendar.dispatchEvent(new w.Event("change")); return f;
+          };
+          const save = async muster => {
+            qp.hidePopup();
+            const all = () => testCalendar().getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null);
+            const it = await gefunden(async () => (await all()).find(i => i.title.startsWith(muster)), muster);
+            await bis(() => qp.state == "closed", "Schnellfenster zu", 3000);
+            made.push(it);
+            const s = it.startDate || it.dueDate;
+            return [it.title, s ? `${s.year}-${zwei(s.month + 1)}-${zwei(s.day)}` : null, s ? s.isDate ? "ganztägig" : `${zwei(s.hour)}:${zwei(s.minute)}` : null];
+          };
+          try {
+            let f = await open("event", { start: tag, allDay: true });
+            type(f, "Halo Tagwahl 10 Uhr"); out.month = await save("Halo Tagwahl");
+            f = await open("event", { start: new Date(tag.getFullYear(), tag.getMonth(), tag.getDate(), 15, 0), allDay: false });
+            type(f, "Halo Kapitel 3-4 lesen"); out.range = await save("Halo Kapitel");
+            for (const mode of ["event", "task"]) {
+              f = await open(mode, { start: tag, allDay: false });
+              const name = mode == "event" ? "Halo Zusatz" : "Halo Todozusatz";
+              type(f, `${name} 10 Uhr`);
+              // Datum von Hand: Klick auf einen Tag im kleinen Monatskalender
+              await bis(() => d.activeElement == f.title, "Titel im Fokus", 3000);
+              f.summary.click();
+              const input = mode == "event" ? f.startDate : f.dueDate;
+              const box = await bis(() => { const b = input.parentNode.querySelector(".mc-date-edit"); return vis(b) && b; }, "Datumsfeld", 3000);
+              const mini = [...d.querySelectorAll(".mc-date-panel")].find(x => x.__mcFor == box);
+              box.querySelector('[data-seg="d"]').dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+              await bis(() => mini.state == "open", "Monatskalender offen", 3000);
+              const andere = tag.getDate() == 18 ? "17" : "18";
+              [...mini.querySelectorAll(".mc-mini-day:not([othermonth])")].find(x => x.textContent == andere)
+                .dispatchEvent(new w.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+              await bis(() => mini.state == "closed" && input.value.endsWith(andere), "Tag übernommen", 3000);
+              type(f, `${name} 10 Uhr Dr. Huber`);
+              out[mode] = [...await save(name), iso(new Date(tag.getFullYear(), tag.getMonth(), Number(andere)))];
+            }
+            out.want = iso(tag);
+          } finally {
+            await shutPop(qp);
+            for (const it of made) try { await testCalendar().deleteItem(it); } catch {}
+          }
+          return out;''' % ADDON_ID)
+        ev, td = res.get("event") or [None] * 4, res.get("task") or [None] * 4
+        ok = (res.get("month") == ["Halo Tagwahl", res["want"], "10:00"] and res.get("range") == ["Halo Kapitel 3-4 lesen", res["want"], "15:00"]
+              and ev[:3] == ["Halo Zusatz Dr. Huber", ev[3], "10:00"] and td[:3] == ["Halo Todozusatz Dr. Huber", td[3], "10:00"])
+        return ok, f"{res}"
+    check("Schnellfenster: Uhrzeit im Titel gilt am angeklickten Tag, „3-4“ ist keine Uhrzeit, Ergänzung im Titel bleibt nach geändertem Datum (Termin und Aufgabe)", quick_picked_day, results)
 
     def quick_late_allday():
         # Doppelklick auf einen Tag um 23:15: der Termin bleibt an diesem Tag

@@ -3041,6 +3041,10 @@ def maillist_checks(m, results):
           await ruhig(400);
           const tf = d.getElementById("accountHubEmailConfigFoundTemplate"), te = d.getElementById("accountHubEmailExchangeTypeTemplate");
           if (!tf || !te) return { open: true, vorlage: false };
+          // das Element wird sonst erst mit der Exchange-Ansicht definiert
+          if (!w.customElements.get("account-hub-radio-card-large")) {
+            try { await w.eval('import("chrome://messenger/content/accountcreation/content/widgets/account-hub-radio-card-large.mjs")'); } catch (e) { return { open: true, import: String(e) }; }
+          }
           const box = d.createElement("div");
           box.append(tf.content.cloneNode(true), te.content.cloneNode(true));
           dl.append(box);

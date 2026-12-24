@@ -1374,6 +1374,11 @@ function hookPrefCategories(cw, restorers = null) {
         const browserEl = embedPage(host, pane.src);
         overlays.set(pane.value, browserEl);
         detach.push(attachSubnav(subs, browserEl, pane.src));
+        if (pane.src == "about:accountsettings") {
+          const topWin = host.ownerDocument.defaultView;
+          detach.push(watchAccountPage(browserEl, topWin,
+            () => topWin.document.getElementById("tabmail")?.currentTabInfo?.browser?.contentWindow == cw));
+        }
         mark();
       }
     };
@@ -1533,6 +1538,8 @@ function hookPrefCategories(cw, restorers = null) {
     }
     categories.selectedItem?.toggleAttribute("mc-folded", folded);
     place();
+    // wieder gezeigte Kontoeinstellungen lesen einen fremd geänderten Stand neu
+    accountPageFreshen(overlays.get("paneMcAccounts"));
   }
   // erneuter Klick auf die schon gewählte Kategorie klappt ihre Unterpunkte
   // auf bzw. zu (Kontoeinstellungen, Add-ons) – wie Ordner im Finder
@@ -10253,6 +10260,147 @@ function embedPage(host, src) {
   }, true);
   host.append(browserEl);
   return browserEl;
+}
+
+// Kontoeinstellungen nur einmal: Thunderbird hält die Felder der gezeigten
+// Konto-Seite im Formular und schreibt beim Verlassen der Seite und bei jeder
+// Änderung alle zurück, die vom gespeicherten Wert abweichen. Eine zweite, ältere
+// Seite (Thunderbirds eigener Tab neben der eingebetteten, ein zweites Fenster)
+// überschrieb so neuere Werte mit alten, z. B. die Signatur.
+// accountPageReload liest die gezeigte Seite neu aus den Einstellungen, ohne das
+// alte Formular zu speichern (ohne laufendes Konto speichert Thunderbird nichts,
+// ohne laufende Seite lädt es die gewählte neu); mit Konto (server) bzw.
+// Unterseite wählt sie diese wie Thunderbirds MsgAccountManager
+function accountPageReload(aw, server = null, page = null) {
+  if (typeof aw?.onAccountTreeSelect != "function") {
+    return false;
+  }
+  aw.accountArray = {};
+  aw.currentAccount = aw.currentPageId = null;
+  aw.pendingAccount = aw.pendingPageId = null;
+  aw.__mcStale = false;
+  if (server || page) {
+    aw.selectServer?.(server, page);
+  }
+  // (hat die Wahl die Seite schon angestoßen, nicht ein zweites Mal)
+  if (!aw.pendingPageId) {
+    aw.onAccountTreeSelect();
+  }
+  return true;
+}
+
+// eingebettete Kontoeinstellungen eines Hauptfensters samt ihrem Einstellungs-Tab
+function embeddedAccountPage(win) {
+  const doc = win?.document;
+  const browserEl = [...(doc?.querySelectorAll("browser.mc-embed-page") || [])]
+    .find(b => String(b.currentURI?.spec || "").startsWith("about:accountsettings"));
+  const aw = browserEl?.contentWindow;
+  if (typeof aw?.onAccountTreeSelect != "function") {
+    return null;
+  }
+  const tab = doc.getElementById("tabmail")?.tabInfo
+    .find(t => t.mode?.name == "preferencesTab" && t.browser?.parentNode == browserEl.parentNode);
+  return tab ? { browserEl, aw, tab } : null;
+}
+
+// Thunderbirds Wege zu den Kontoeinstellungen (Rechtsklick auf ein Konto ›
+// Einstellungen, Menüs, Verweise aus Konto-Assistent und Schlüsselverwaltung)
+// suchen eine offene Seite nur unter den Tabs und öffneten neben der
+// eingebetteten eine zweite: Ist eine eingebettet, führen sie dorthin (Konto und
+// Unterseite wie verlangt), sonst bleibt es bei Thunderbirds Weg
+function accountManagerVia(orig) {
+  const via = function (selectPage = null, server = null) {
+    const win = Services.wm.getMostRecentWindow("mail:3pane");
+    const found = embeddedAccountPage(win);
+    if (!found) {
+      return orig.apply(this, arguments);
+    }
+    const tabmail = win.document.getElementById("tabmail");
+    win.focus();
+    // (Thunderbird nimmt ohne Konto das des gewählten Ordners)
+    accountPageReload(found.aw, server || tabmail.currentAbout3Pane?.gFolder?.server || null, selectPage);
+    tabmail.switchToTab(found.tab);
+    const pw = found.tab.browser?.contentWindow;
+    if (pw?.document?.getElementById("categories")?.selectedItem?.value != "paneMcAccounts") {
+      pw?.gotoPref?.("paneMcAccounts");
+    }
+    return Promise.resolve();
+  };
+  via.__mcOrig = orig;
+  return via;
+}
+
+// Eingebettete Kontoeinstellungen frisch halten: Ändert jemand anderes Werte der
+// Konten (zweite Seite, Ordnerliste, anderes Fenster), gilt die Seite als
+// veraltet; sobald sie wieder gezeigt wird (Kategorie, Tab, Fenster), liest sie
+// den Stand neu, bevor sie etwas speichert. Eigenes Speichern zählt nicht
+const ACCOUNT_PREF_BRANCHES = ["mail.account.", "mail.identity.", "mail.server.", "mail.smtpserver."];
+function accountPageFreshen(browserEl) {
+  const aw = browserEl?.contentWindow;
+  if (!browserEl || browserEl.hidden || !aw?.__mcStale || aw.__mcSaving) {
+    return false;
+  }
+  return accountPageReload(aw);
+}
+function watchAccountPage(browserEl, topWin, isShown) {
+  const guard = () => {
+    const aw = browserEl.contentWindow;
+    const orig = aw?.onAccept;
+    if (typeof orig != "function" || orig.__mcOrig) {
+      return;
+    }
+    aw.onAccept = function (...args) {
+      aw.__mcSaving = true;
+      try {
+        return orig.apply(this, args);
+      } finally {
+        aw.__mcSaving = false;
+      }
+    };
+    aw.onAccept.__mcOrig = orig;
+  };
+  browserEl.addEventListener("load", guard, true);
+  const observer = {
+    observe() {
+      const aw = browserEl.contentWindow;
+      if (aw && !aw.__mcSaving) {
+        aw.__mcStale = true;
+      }
+    },
+  };
+  for (const branch of ACCOUNT_PREF_BRANCHES) {
+    Services.prefs.addObserver(branch, observer);
+  }
+  const again = () => {
+    if (isShown()) {
+      accountPageFreshen(browserEl);
+    }
+  };
+  const tabs = topWin?.document.getElementById("tabmail")?.tabContainer;
+  tabs?.addEventListener("TabSelect", again);
+  topWin?.addEventListener("activate", again);
+  // Thunderbirds eigene Konten-Seite in diesem Fenster wäre die zweite: schließen
+  // (sie hat jede Änderung schon gespeichert)
+  const tabmail = topWin?.document.getElementById("tabmail");
+  for (const t of [...(tabmail?.tabInfo || [])]) {
+    if (t.mode?.name == "contentTab" && String(t.browser?.currentURI?.spec || "").startsWith("about:accountsettings")) {
+      tabmail.closeTab(t);
+    }
+  }
+  if (topWin && typeof topWin.MsgAccountManager == "function" && !topWin.MsgAccountManager.__mcOrig) {
+    topWin.MsgAccountManager = accountManagerVia(topWin.MsgAccountManager);
+  }
+  return () => {
+    browserEl.removeEventListener("load", guard, true);
+    for (const branch of ACCOUNT_PREF_BRANCHES) {
+      Services.prefs.removeObserver(branch, observer);
+    }
+    tabs?.removeEventListener("TabSelect", again);
+    topWin?.removeEventListener("activate", again);
+    if (topWin?.MsgAccountManager?.__mcOrig) {
+      topWin.MsgAccountManager = topWin.MsgAccountManager.__mcOrig;
+    }
+  };
 }
 
 // Unterpunkte der eingebetteten Seite (Konten mit ihren Seiten bzw.

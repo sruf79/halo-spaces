@@ -64,3 +64,18 @@ test("Aufgaben: Absagen behält den Prozentwert unter 100", () => {
   setTaskCancelled(b);
   assert.deepEqual(stand(b), ["CANCELLED", 0, null]);
 });
+
+test("Aufgaben: nur die sichtbare Erinnerung ersetzen, auch zweimal vom selben Stand", () => {
+  const { swapAlarm, alarmKey } = lade();
+  const al = min => ({ action: "DISPLAY", related: 1, offset: { inSeconds: -min * 60 } });
+  const A = al(60), X = al(1440), shown = alarmKey(A);
+  const min = list => Array.from(list, a => -a.offset.inSeconds / 60);
+  assert.deepEqual(min(swapAlarm([A, X], shown, [], al(5))), [5, 1440]);
+  assert.deepEqual(min(swapAlarm([A, X], shown, [], null)), [1440]);
+  // zweite Wahl: die erste ist gespeichert, ist gescheitert, hat entfernt
+  assert.deepEqual(min(swapAlarm([al(5), X], shown, [alarmKey(al(5))], al(15))), [15, 1440]);
+  assert.deepEqual(min(swapAlarm([A, X], shown, [alarmKey(al(5))], al(15))), [15, 1440]);
+  assert.deepEqual(min(swapAlarm([X], shown, [null], al(30))), [30, 1440]);
+  // Wahl gleich einer weiteren: nicht doppelt
+  assert.deepEqual(min(swapAlarm([A, X], shown, [], al(1440))), [1440]);
+});

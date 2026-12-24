@@ -6096,6 +6096,30 @@ function saveTaskChange(win, task, change) {
   });
 }
 
+// Erinnerung am Inhalt wiedererkennen (Aktion, Bezug, Abstand bzw. fester Zeitpunkt)
+const alarmKey = a => [a.action, a.related, a.offset ? a.offset.inSeconds : a.alarmDate?.icalString].join("|");
+
+// Nur die sichtbare Erinnerung ersetzen (next null: entfernen), die übrigen bleiben. shown ist die beim Öffnen
+// des Menüs sichtbare, chosen die seither aus diesem Stand gewählten (null: entfernt) – so ergibt eine zweite
+// Wahl auf demselben alten Stand keine doppelte. Die neue steht an der Stelle der alten, bleibt also sichtbar
+function swapAlarm(alarms, shown, chosen, next) {
+  let at = -1;
+  for (const want of [shown, ...[...chosen].reverse()]) {
+    if (want == null) {
+      break;
+    }
+    at = alarms.findIndex(a => alarmKey(a) == want);
+    if (at >= 0) {
+      break;
+    }
+  }
+  const rest = alarms.filter((a, i) => i != at && !(next && alarmKey(a) == alarmKey(next)));
+  if (next) {
+    rest.splice(Math.max(at, 0), 0, next);
+  }
+  return rest;
+}
+
 // Zustand (setTaskStage) als Änderung für saveTaskChange
 const stageChange = k => old => {
   if (!old) {
@@ -6684,6 +6708,8 @@ function hookTaskInfo(win, restorers, solo = null) {
   const RULES = { DAILY: "Every day", WEEKLY: "Every week", MONTHLY: "Every month", YEARLY: "Every year" };
   const ALARMS = [[0, "At time"], [5, "5 minutes before"], [15, "15 minutes before"], [30, "30 minutes before"],
     [60, "1 hour before"], [1440, "1 day before"]];
+  // je gezeigtem Stand: die daraus gewählten Erinnerungen (swapAlarm)
+  const alarmChoices = new WeakMap();
   const wire = item => {
     if (!writable(item)) {
       box.removeAttribute("data-editable");
@@ -6913,8 +6939,17 @@ function hookTaskInfo(win, restorers, solo = null) {
     on("bell", r => {
       const alarm = item.getAlarms()[0];
       const mins = alarm?.offset ? Math.round(Math.abs(alarm.offset.inSeconds) / 60) : alarm ? -1 : null;
+      // (nur die sichtbare ändern; weitere, etwa aus anderen Programmen, bleiben)
+      const shown = alarm ? alarmKey(alarm) : null;
+      const chosen = alarmChoices.get(item) || alarmChoices.set(item, []).get(item);
+      const swap = (it, next) => {
+        const list = swapAlarm(it.getAlarms(), shown, chosen, next);
+        chosen.push(next ? alarmKey(next) : null);
+        it.clearAlarms();
+        list.forEach(a => it.addAlarm(a));
+      };
       openMenu(r, [
-        { label: tr("None"), type: "radio", checked: mins == null, run: () => save(it => it.clearAlarms()) },
+        { label: tr("None"), type: "radio", checked: mins == null, run: () => save(it => swap(it, null)) },
         ...ALARMS.map(([n, label]) => ({ label: tr(label), type: "radio", checked: mins == n, disabled: !base,
           run: () => save(it => {
             const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
@@ -6924,8 +6959,7 @@ function hookTaskInfo(win, restorers, solo = null) {
             const d = cal.createDuration();
             d.inSeconds = -n * 60;
             a.offset = d;
-            it.clearAlarms();
-            it.addAlarm(a);
+            swap(it, a);
           }) })),
       ]);
     });

@@ -1109,6 +1109,28 @@ mac_belegt() {
   BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt
 }
 
+# urteil_da <abnahme|ursache> <Ausgabedatei> – lieferte die Abnahme bzw. Ursachensuche mindestens ein Urteil? (Rückgabe 0 = ja)
+# Maintainer 24.12.2026 (Ausfall): „In der Schleife zählt eine Abnahme oder Ursachensuche ohne Urteil als nichts getan, sie baut
+# weiter.“ Urteil heißt bei der Abnahme abgenommen, Mangel, Rest offen oder an den Maintainer (Schlusszeile von
+# tests/abnahme-je-lauf.zsh), bei der Ursachensuche gefunden oder ohne Befund (Schlusszeile von tests/ursachensuche.zsh).
+# Ausgelassen, ohne Ergebnis, verschoben, läuft schon, Fehler oder fehlende Schlusszeile: kein Urteil.
+urteil_da() {
+  setopt localoptions extendedglob
+  local z a b c d
+  case $1 in
+    abnahme)
+      z=$(grep -m1 '^Abnahme je Lauf: abgenommen ' $2 2>/dev/null)
+      [[ $z == (#b)*abgenommen\ (<->),\ Mangel\ (<->),\ Rest\ offen\ (<->),\ an\ den\ Maintainer\ (<->)* ]] || return 1
+      a=$match[1] b=$match[2] c=$match[3] d=$match[4]
+      (( a + b + c + d > 0 )) ;;
+    ursache)
+      z=$(grep -m1 '^Ursachensuche: gefunden ' $2 2>/dev/null)
+      [[ $z == (#b)*gefunden\ (<->),\ ohne\ Befund\ (<->)* ]] || return 1
+      (( match[1] + match[2] > 0 )) ;;
+    *) return 1 ;;
+  esac
+}
+
 # mac_testet [<Nacht-Ordner>] [<Warteschlange>] – läuft oder steht auf dem Mac ein Testlauf an? Gibt den Grund aus (Rückgabe
 # 0 = ja, die Bau-Runde wartet; 1 = frei). Maintainer 22.12.2026: „Die Schleife beginnt eine Bau-Runde erst, wenn auf dem Mac
 # kein Testlauf läuft oder ansteht. Das ersetzt im Bauplan vom 20.12. das gleichzeitige Bauen und Testen.“ (ENTSCHEIDUNGEN.md)

@@ -1763,14 +1763,13 @@ function hookLooseTabs(w, restorers = null) {
     return;
   }
   w.__mcLooseTabs = true;
-  const original = tm.openTab;
-  tm.openTab = function(mode, params, ...rest) {
+  const openTab = wrapFn(tm, "openTab", original => function(mode, params, ...rest) {
     const tab = original.call(this, mode, params, ...rest);
     if (tab && mode == "contentTab" && params?.duplicate) {
       tab.__mcByAddon = true; // (nur tabs.create setzt duplicate)
     }
     return tab;
-  };
+  });
   const KEEP = /^about:accountsetup/;
   const spec = tab => tab.browser?.currentURI?.spec || "";
   // Add-on-Seiten (addons.thunderbird.net, addons.mozilla.org und alle mit
@@ -1839,12 +1838,7 @@ function hookLooseTabs(w, restorers = null) {
   tm.registerTabMonitor(monitor);
   restorers?.push(() => {
     tm.unregisterTabMonitor(monitor);
-    if (tm.openTab != original) {
-      delete tm.openTab; // (eigene Eigenschaft – die des Elements gilt wieder)
-      if (tm.openTab != original) {
-        tm.openTab = original;
-      }
-    }
+    openTab.restore(); // (tote Hüllen ab, fremde bleiben; die Funktion des Elements gilt wieder)
     delete w.__mcLooseTabs;
   });
 }
@@ -7671,7 +7665,7 @@ function hookTaskOpen(win, restorers) {
   if (typeof orig != "function" || orig.__mcTaskWindow) {
     return;
   }
-  const wrapped = function (item, ...rest) {
+  const { outer: wrapped, restore } = wrapFn(win, "modifyEventWithDialog", () => function (item, ...rest) {
     let task = false;
     try {
       task = !!item && item instanceof Ci.calITodo && !rest[2];
@@ -7681,14 +7675,9 @@ function hookTaskOpen(win, restorers) {
       return undefined;
     }
     return orig.call(this, item, ...rest);
-  };
-  wrapped.__mcTaskWindow = true;
-  win.modifyEventWithDialog = wrapped;
-  restorers.push(() => {
-    if (win.modifyEventWithDialog === wrapped) {
-      win.modifyEventWithDialog = orig;
-    }
   });
+  wrapped.__mcTaskWindow = true;
+  restorers.push(restore);
   // Neue Aufgabe (5d/5d): ohne Bearbeiten-Dialog – sie entsteht sofort und steht
   // gewählt in der Detailspalte mit dem Titel zum Eintippen bzw. außerhalb des
   // Aufgaben-Space im eigenen Aufgabenfenster. (__mcOrig: alter Dialog, nur noch

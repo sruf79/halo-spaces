@@ -82,6 +82,44 @@ function log(...parts) {
 // Hilfsfunktionen
 // ---------------------------------------------------------------------------
 
+// Umhüllt obj[name] mit make(orig) so, dass das Aufräumen in jeder Reihenfolge
+// wieder Thunderbirds Funktion einsetzt: restore() schaltet die eigene Hülle tot
+// (sie reicht nur noch an orig durch) und nimmt tote halo-Hüllen obenauf ab, bis
+// eine lebende oder fremde Funktion kommt. Liegt eine fremde Hülle obenauf, bleibt
+// sie stehen. War die Funktion keine eigene Eigenschaft (Funktion der Klasse, z. B.
+// tabmail.openTab), wird die eigene Eigenschaft gelöscht.
+function wrapFn(obj, name, make) {
+  const own = Object.prototype.hasOwnProperty.call(obj, name);
+  const orig = obj[name];
+  const inner = make(orig);
+  const outer = function (...args) {
+    return outer.__mcDead ? orig.apply(this, args) : inner.apply(this, args);
+  };
+  outer.__mcWrapFn = true;
+  outer.__mcOrig = orig;
+  outer.__mcOwn = own;
+  obj[name] = outer;
+  const restore = () => {
+    outer.__mcDead = true;
+    let top = obj[name], below = null;
+    while (top?.__mcWrapFn && top.__mcDead) {
+      below = top;
+      top = top.__mcOrig;
+    }
+    if (!below) {
+      return; // lebende oder fremde Hülle obenauf: die eigene reicht nur noch durch
+    }
+    if (!below.__mcOwn) {
+      delete obj[name];
+      if (obj[name] === top) {
+        return;
+      }
+    }
+    obj[name] = top;
+  };
+  return { outer, restore };
+}
+
 function orgDomain(domain) {
   // Thunderbirds Liste der Domain-Endungen (co.uk, com.pl, co.kr …)
   try {

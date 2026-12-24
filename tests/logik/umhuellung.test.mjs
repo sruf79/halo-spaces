@@ -132,7 +132,8 @@ function mailfenster() {
   const mwin = { frameElement: browser, displayMessage: tb };
   mwin.top = mwin;
   const restorers = [];
-  const halo = { addWinRestorer: (w, fn) => restorers.push(fn) };
+  // Kartenbefehle (hookCardCommands aus der Konversation) sind hier nicht Gegenstand: Attrappe ohne eigene Hülle
+  const halo = { addWinRestorer: (w, fn) => restorers.push(fn), hookCardCommands: () => ({ hookController: () => true, menuCard: () => null }) };
   return {
     tb, mwin, restorers,
     fenster: () => P.hookWindowConversation.call(halo, mwin),

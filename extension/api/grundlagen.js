@@ -1317,6 +1317,21 @@ class AvatarResolver {
     if (this.byEmail.has(email)) {
       return Promise.resolve(this.byEmail.get(email));
     }
+    if (hint.localOnly && !this.pending.has(email)) {
+      // Nur Adressbuch und Speicher, kein Netzabruf (Terminfenster): Treffer merken, ein leeres Ergebnis nicht,
+      // sonst bekäme dieselbe Adresse danach in der Mailliste kein Logo mehr
+      return this._resolve(email, hint)
+        .catch(e => {
+          log("avatar error", email, e);
+          return null;
+        })
+        .then(result => {
+          if (result) {
+            this.byEmail.set(email, result);
+          }
+          return result;
+        });
+    }
     if (!this.pending.has(email)) {
       const p = this._resolve(email, hint)
         .catch(e => {
@@ -1349,14 +1364,14 @@ class AvatarResolver {
       debugLog("avatar", email, "Initialen (Freemail)");
       return null;
     }
-    let logo = await this.domainLogo(domain, org);
+    let logo = await this.domainLogo(domain, org, !!hint.localOnly);
     let used = org;
     // Versand über fremde Dienste (z. B. brave.discoursemail.com): Die Marke
     // steckt dann oft nur in der Message-ID (…@community.brave.app). Nur
     // nutzen, wenn ihr Name auch im Absender vorkommt – sonst kämen Logos von
     // Versanddiensten wie Amazon SES oder Mailchimp.
     const idHost = ((hint.messageId || "").split("@")[1] || "").replace(/[>\s]/g, "").toLowerCase();
-    if (!logo && idHost && idHost.includes(".")) {
+    if (!logo && !hint.localOnly && idHost && idHost.includes(".")) {
       // von der Basisdomain aufwärts: community.brave.app → brave.app
       // (brave.app steht selbst in der Liste der Domain-Endungen)
       const sender = `${hint.name || ""} ${domain}`.toLowerCase();
@@ -1560,7 +1575,7 @@ class AvatarResolver {
     }
   }
 
-  async domainLogo(domain, org) {
+  async domainLogo(domain, org, localOnly = false) {
     if (!Services.prefs.getBoolPref(SENDER_LOGOS_PREF, true)) {
       return null;
     }
@@ -1590,6 +1605,9 @@ class AvatarResolver {
         return { src, small: false, source: cached.source };
       }
       return { src: cached.src, small: false, source: cached.source };
+    }
+    if (localOnly) {
+      return null;
     }
     if (!this.domainPending.has(key)) {
       const p = (async () => {

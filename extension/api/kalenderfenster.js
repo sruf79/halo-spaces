@@ -2866,7 +2866,7 @@ class EnhancerKalender {
           }
           lab.insertBefore(av, lab.firstChild);
           // Foto bzw. Logo in derselben Reihenfolge wie in der Mailliste
-          this.avatars?.resolve(mail, { name }).then(r => {
+          this.avatars?.resolve(mail, { name, localOnly: true }).then(r => {
             if (r?.src && av.isConnected) {
               const img = el("img");
               img.alt = "";

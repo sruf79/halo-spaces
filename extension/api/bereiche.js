@@ -553,6 +553,12 @@ const SpacesOrder = {
     chatButton: "spacesPopupButtonChat",
     settingsButton: "spacesPopupButtonSettings",
   },
+  // Sichtbare Bereichsknöpfe in Reihenfolge der Leiste (ohne hidden und ohne Knöpfe, die nur das Stilblatt
+  // ausblendet, z. B. Chat bei „Nothing“): gleiche Auswahl für Ziehen und ⌘1 bis ⌘5 (Board …UxPXI)
+  visibleButtons(d) {
+    return this.current().map(id => d.getElementById(id))
+      .filter(b => b && !b.hidden && b.getBoundingClientRect().height > 0);
+  },
   current() {
     const saved = Services.prefs.getStringPref(SPACES_ORDER_PREF, "").split(",").filter(id => this.IDS.includes(id));
     return [...new Set([...saved, ...this.IDS])];

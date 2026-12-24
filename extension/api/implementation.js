@@ -18500,8 +18500,7 @@ class CardEnhancer {
       preload.style.cssText = "position: fixed; left: -10px; top: -10px; width: 1px; height: 1px; visibility: hidden; pointer-events: none; mask-image: " +
         ["envelope", "contacts", "calendar", "tasks", "chat", "settings"].map(n => `url("resource://mailcards/icons/${n}-fill.svg")`).join(", ");
       d.documentElement.append(preload);
-      const visible = () => SpacesOrder.current().map(id => d.getElementById(id))
-        .filter(b => b && !b.hidden && b.getBoundingClientRect().height > 0);
+      const visible = () => SpacesOrder.visibleButtons(d);
       let drag = null;
       // Der Kreis der Röhre (Ring und Licht) wandert mit dem aktiven Symbol, ob es gezogen wird oder ausweicht: gleiche
       // Verschiebung, gleiche Dauer (Board …UDeEA Abschnitt 8, …UV9Yc)
@@ -18668,7 +18667,7 @@ class CardEnhancer {
       for (const [k, n] of keys) {
         const fallback = k.getAttribute("oncommand");
         const fn = event => {
-          const b = SpacesOrder.current().map(id => d.getElementById(id)).filter(e => e && !e.hidden)[n];
+          const b = SpacesOrder.visibleButtons(d)[n];
           if (b) {
             w.focus();
             b.click();

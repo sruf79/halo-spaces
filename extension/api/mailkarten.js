@@ -2290,7 +2290,16 @@ class EnhancerMailkarten {
     if (typeof top?.ComposeMessage == "function") {
       top.ComposeMessage(type, Ci.nsIMsgCompFormat.Default, hdr.folder, [uri]);
     } else {
-      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, Ci.nsIMsgCompFormat.Default, null, null, msgWindow);
+      // ohne Hauptfenster die Identität der Mail selbst mitgeben, sonst
+      // nähme das Verfassen-Fenster das Standardkonto
+      let identity = null;
+      try {
+        const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+        [identity] = MailUtils.getIdentityForHeader(hdr, type);
+      } catch (e) {
+        debugLog("card action identity", String(e).slice(0, 120));
+      }
+      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, Ci.nsIMsgCompFormat.Default, identity || null, null, msgWindow);
     }
   }
 

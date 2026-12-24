@@ -3858,6 +3858,15 @@ function hookOccurrencePrompt(win, restorers) {
   });
 }
 
+// „Diesen und folgende“ legt den neuen Teil und das Kürzen der alten Serie in einem Stapel an;
+// fehlt Thunderbirds Stapel (andere Version), würde nur angelegt und die alte Serie liefe weiter
+function seriesBatchAvailable(win) {
+  return typeof win?.startBatchTransaction == "function" && typeof win?.endBatchTransaction == "function";
+}
+function seriesBatchStarted(win) {
+  return typeof win?.gCalBatchTransaction?.commit == "function";
+}
+
 function hookFollowingOccurrences(win, restorers) {
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
   const { CalModifyTransaction } = ChromeUtils.importESModule("resource:///modules/CalTransactionManager.sys.mjs");
@@ -3923,6 +3932,10 @@ function hookFollowingOccurrences(win, restorers) {
     }
     const parent = occ.parentItem;
     const split = answer == 2 ? splitSeries(parent, occ.recurrenceId) : null;
+    if (answer == 2 && split && !seriesBatchAvailable(win)) {
+      log("following: no batch transaction, opening whole series");
+      return origModify.call(this, parent, false, initialDate);
+    }
     if (answer == 3 || (answer == 2 && !split)) {
       return origModify.call(this, parent, false, initialDate);
     }
@@ -3938,9 +3951,14 @@ function hookFollowingOccurrences(win, restorers) {
       if (added) {
         return win.doTransaction("modify", newItem, calendar, originalItem, listener, extResponse);
       }
-      added = true;
       win.startBatchTransaction();
       const batch = win.gCalBatchTransaction;
+      if (!seriesBatchStarted(win)) {
+        win.endBatchTransaction();
+        log("following: no batch after start, nothing added");
+        throw new Error("no batch transaction");
+      }
+      added = true;
       let adding;
       try {
         adding = win.doTransaction("add", newItem, calendar, null, listener, extResponse);

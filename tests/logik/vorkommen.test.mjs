@@ -36,3 +36,15 @@ test("Serie ohne Datum: Wiederholung fällt mit dem letzten Datum weg, ein Vorko
   assert.equal(datelessFix(true, true, true, false), "ok");
   assert.equal(datelessFix(false, false, false, false), "ok");
 });
+
+test("Diesen und folgende: ohne Thunderbirds Stapel wird nichts angelegt (sonst stünde die Serie doppelt)", () => {
+  const { seriesBatchAvailable, seriesBatchStarted } = lade();
+  const f = () => {};
+  assert.equal(seriesBatchAvailable({ startBatchTransaction: f, endBatchTransaction: f }), true);
+  assert.equal(seriesBatchAvailable({ startBatchTransaction: f }), false);
+  assert.equal(seriesBatchAvailable({}), false);
+  assert.equal(seriesBatchAvailable(null), false);
+  assert.equal(seriesBatchStarted({ gCalBatchTransaction: { commit: f } }), true);
+  assert.equal(seriesBatchStarted({ gCalBatchTransaction: {} }), false);
+  assert.equal(seriesBatchStarted({ gCalBatchTransaction: null }), false);
+});

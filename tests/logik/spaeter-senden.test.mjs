@@ -1,7 +1,15 @@
 // Später senden (SendLater, extension/api/mail.js): die interne Kopfzeile geht nicht an die Empfänger
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { lade } from "./lader.mjs";
+
+// Uhr des Prüflings um ms vorstellen (Date.now im Kontext von mail.js)
+const uhrVor = (context, ms) => {
+  const D = vm.runInContext("Date", context);
+  const echt = D.now.bind(D);
+  D.now = () => echt() + ms;
+};
 
 test("Später senden: X-Halo-Send-At und Thunderbirds Ablagezeilen fallen aus dem Kopfteil, der Rumpf bleibt unverändert", () => {
   const { SendLater } = lade();
@@ -680,7 +688,7 @@ test("Später senden: nach dem Update erfasste Alt-Entwürfe mit eigenem Absende
   assert.deepEqual(gesendet(x), ["eigen@example.invalid"]);
 });
 
-test("Später senden: ein IMAP-Entwurfsordner wird erst erfasst, wenn er frisch vom Server gelesen ist; bis dahin geht nichts hinaus und kommt kein Hinweis; danach frischt jede Runde ihn von selbst auf (Start ohne Netz)", async () => {
+test("Später senden: ein IMAP-Entwurfsordner wird erst erfasst, wenn er frisch vom Server gelesen ist; bis dahin geht nichts hinaus und kommt kein Hinweis; danach frischt eine spätere Runde ihn von selbst auf (Start ohne Netz, höchstens alle 10 Minuten)", async () => {
   const alt = entwurf("alt@example.invalid", Date.now() - VIERTEL - 1000);
   const x = pruefling(() => {}, [alt], { ids: [], told: [], altPending: "all" });
   let gefragt = 0, frisch = false;
@@ -689,11 +697,38 @@ test("Später senden: ein IMAP-Entwurfsordner wird erst erfasst, wenn er frisch 
   assert.deepEqual([gesendet(x), x.hinweise, gefragt], [[], [], 1]);
   assert.equal(JSON.stringify(x.SendLater.proof().altPending), JSON.stringify(["imap://halo@example.invalid/Drafts"]));
   frisch = true;
+  uhrVor(x.context, 10 * 60 * 1000);
   await x.SendLater.check(false); // Zeitgeber-Runde ohne update: der vorgemerkte Ordner wird trotzdem aufgefrischt
   assert.deepEqual([gesendet(x), x.hinweise, gefragt], [["alt@example.invalid"], [], 2]);
   assert.equal(JSON.stringify(x.SendLater.proof().altPending), "[]");
   await x.SendLater.check(false); // erfasst, nichts mehr fällig: kein weiteres Auffrischen
   assert.equal(gefragt, 2);
+});
+
+test("Später senden: ein nicht erreichbarer, noch nicht erfasster Entwurfsordner wird nach der Startrunde höchstens alle 10 Minuten abgefragt und hält die Rettung eines Auftrags aus einem entfernten Konto nicht auf", async () => {
+  const w = await geplant();
+  w.kontoWeg();
+  // darin ein Alt-Entwurf, über der Wartezeit: noch nicht erfasst, also auch kein Hinweis „nicht gesendet“
+  const alt = entwurf("alt@example.invalid", Date.now() - VIERTEL - 1000);
+  const tot = { URI: "imap://tot@example.invalid/Drafts", server: { type: "imap" }, msgDatabase: { enumerateMessages: () => [alt] } };
+  w.SendLater.draftFolders = async () => [tot];
+  w.SendLater.saveProof({ ids: [], told: [], altPending: [tot.URI] });
+  let gefragt = 0;
+  w.SendLater.refresh = async f => {
+    assert.equal(f, tot);
+    gefragt++;
+    return false; // Konto antwortet nie (Passwort abgelaufen, nur über VPN)
+  };
+  await w.SendLater.check(true); // Startrunde
+  for (let i = 0; i < 10; i++) {
+    await w.SendLater.check(); // Zeitgeber-Runden, je 30 Sekunden
+  }
+  assert.equal(gefragt, 1);
+  assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet.length], [[FERTIG], 1, 0, 0]);
+  uhrVor(w.context, 10 * 60 * 1000);
+  await w.SendLater.check(); // zehn Minuten später: nächster Versuch, der Ordner bleibt vorgemerkt
+  assert.equal(gefragt, 2);
+  assert.equal(JSON.stringify(w.SendLater.proof().altPending), JSON.stringify([tot.URI]));
 });
 
 test("Später senden: zwei Entwürfe zu einer Planung (kopiert, gleiche Message-ID) – genau eine Mail im Postausgang", async () => {

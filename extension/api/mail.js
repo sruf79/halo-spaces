@@ -327,6 +327,9 @@ const SEND_PROOF = "extensions.mailcards.sendLaterProof";
 // Entwurf ohne Nachweis: Hinweis erst 15 Minuten nach der Sendezeit (ein zweiter
 // Rechner mit einer früheren Fassung sendet ihn bis dahin selbst)
 const SEND_ALT_GRACE = 15 * 60 * 1000;
+// noch nicht erfasster Entwurfsordner: außer in der Startrunde höchstens so oft vom Server holen (Konto, das nie
+// antwortet, hielte sonst jede Runde bis zu einer Minute auf)
+const SEND_ALT_RETRY = 10 * 60 * 1000;
 // Postausgang im Hintergrund senden wie Thunderbird selbst: dessen
 // automatischer Weg (nsMsgSendLater, Zeitgeber nach „Nachricht im Postausgang
 // abgelegt“) überspringt Mails mit dem Flag „Queued“, also die mit
@@ -346,6 +349,8 @@ const SendLater = {
   // stale: Entwurf seither geändert, die abgelegte Mail ist veraltet und geht nie hinaus,
   // gone: Entwurf im noch vorhandenen Konto gelöscht, die Planung ist abgesagt }
   jobs: null,
+  // noch nicht erfasste Entwurfsordner: Adresse → Zeit des letzten Abrufs zum Erfassen (nur in dieser Fassung)
+  altAsked: new Map(),
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
   // lässt den gesendeten Entwurf mit diesem Merkmal stehen
   scheduledAt(hdr) {
@@ -1079,19 +1084,31 @@ const SendLater = {
         // Maßgeblich ist der Stand auf dem Server: am Handy gelöscht heißt nicht senden. Ohne frischen Stand
         // (keine Verbindung) in dieser Runde nichts senden, die nächste versucht es wieder
         const imap = folder.server?.type == "imap";
-        // noch nicht erfasster Ordner: in jeder Runde auffrischen, bis er erfasst ist (auch nach einem Start ohne Netz)
+        // noch nicht erfasster Ordner: auffrischen, bis er erfasst ist (auch nach einem Start ohne Netz), außer in der
+        // Startrunde höchstens alle 10 Minuten
         const pending = !!proof && proof.altPending.includes(folder.URI);
-        const ask = imap && (update || pending || this.dueIn(folder, null, ids).length > 0);
+        const needed = imap && (update || this.dueIn(folder, null, ids).length > 0);
+        const retry = imap && pending && Date.now() - (this.altAsked.get(folder.URI) || 0) >= SEND_ALT_RETRY;
+        const ask = needed || retry;
+        if (ask && pending) {
+          this.altAsked.set(folder.URI, Date.now());
+        }
         if (ask && !(await this.refresh(folder))) {
-          complete = reached = false;
+          complete = false;
+          // nur zum Erfassen gefragt und kein Auftrag in diesem Ordner: hält „Konto samt Entwurf entfernt“ nicht auf
+          if (needed || [...jobs.values()].some(j => j.folder == folder.URI)) {
+            reached = false;
+          }
           continue;
         }
-        // (lokaler Ordner sofort; IMAP hier nur nach geglücktem Abruf)
-        if (pending && this.capture(folder, ids, told)) {
+        // (lokaler Ordner sofort; IMAP nur nach geglücktem Abruf in dieser Runde)
+        const captured = !pending || ((!imap || ask) && this.capture(folder, ids, told));
+        if (pending && captured) {
           proof.altPending = proof.altPending.filter(u => u != folder.URI);
         }
         const unproven = [];
-        const due = this.dueIn(folder, seen, ids, proof ? unproven : null);
+        // (noch nicht erfasst: kein Hinweis „nicht gesendet“, die Entwürfe bekommen vielleicht noch den Nachweis)
+        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null);
         for (const hdr of unproven) {
           // ohne Nachweis: geht nie hinaus; einmal Hinweis, eigenes Merkmal weg, Entwurf bleibt. Ohne Hauptfenster
           // gilt er als noch nicht gemeldet und kommt in einer späteren Runde wieder dran

@@ -11763,6 +11763,21 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   color: var(--mt-text);
 }
 
+/* ohne Maus: Fokusring wie am Fortschrittsstrich (Zeilen, Titel, Prozentzahl) */
+#mcTaskInfo .mc-ti-row[data-edit]:focus-visible,
+:root[mc-task-info] #calendar-task-details-title[tabindex]:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+/* (die Zahl hat keinen Innenabstand: Ring außen) */
+#mcTaskProgNum[tabindex]:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 #mcTaskInfo .mc-ti-input,
 :root[mc-task-info] #calendar-task-details-title .mc-ti-input {
   min-width: 0;
@@ -17904,6 +17919,13 @@ wizardpage label[id$=".text"] {
   min-height: 0 !important;
 }
 
+/* Einstellungen: Unterdialoge, Leerflächen (Newsgruppen): der Abstandhalter vor dem
+   Schlusssatz der Seite „done“ schob ihn ans Ende der Seitenhöhe; der Trenner davor
+   bleibt als Abstand */
+#AccountWizard #done spacer[flex] {
+  display: none !important;
+}
+
 /* Assistenten unter Windows: Thunderbird stellt Cancel dort rechts neben
    Next/Finish (wizard.js, Aufbau für Windows); wie unter Linux vor Back,
    damit der Hauptknopf ganz rechts steht (Schatten-DOM der <wizard>, daher
@@ -18271,6 +18293,171 @@ wizardpage label[id$=".text"] {
   color: var(--mt-text-secondary) !important;
   margin-inline: 0 !important;
 }
+
+/* ==== Unterdialoge: Formularfelder auf grauen Karten (Schriften, Schlagwort,
+   Kategorie) ====
+   Karten: Schriften drei (Zeichensatz allein; Schriftfelder samt Mindestgröße
+   als eine Karte aus zwei Elementen; die zwei Häkchen als Zeilen), Schlagwort
+   und Kategorie je eine. Felder auf einer Karte hell mit Haarlinie (--mt-window,
+   Radius 7 px, 30 px); Beschriftungen grau. Die Feldregel gilt für jede Karte
+   mit der Auswahl unten und ist für weitere Dialoge erweiterbar. */
+:root[mc-pref-dialog] :is(#font-chooser-group, dialog > box:has(> #nameLabel)) menulist,
+:root[mc-pref-dialog] menulist:is(#selectLangs, #minSize) {
+  background-color: var(--mt-window) !important;
+  border: var(--mt-hairline, 1px) solid var(--mt-pane-line) !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  min-height: var(--mt-field-h, 30px) !important;
+  box-shadow: none !important;
+}
+
+:root[mc-pref-dialog] #font-chooser-group menulist:is(:hover, [open="true"]):not([disabled]),
+:root[mc-pref-dialog] menulist:is(#selectLangs, #minSize):is(:hover, [open="true"]):not([disabled]) {
+  background-image: linear-gradient(var(--mt-control-hover), var(--mt-control-hover)) !important;
+}
+
+:root[mc-pref-dialog] :is(#font-chooser-group, dialog > box:has(> #nameLabel)) menulist[disabled],
+:root[mc-pref-dialog] menulist:is(#selectLangs, #minSize)[disabled] {
+  opacity: 0.55 !important;
+}
+
+:root[mc-pref-dialog] dialog > box:has(> #nameLabel) input[type="text"] {
+  background-color: var(--mt-window) !important;
+  border: var(--mt-hairline, 1px) solid var(--mt-pane-line) !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  min-height: var(--mt-field-h, 30px) !important;
+  box-shadow: none !important;
+  appearance: none !important;
+}
+
+:root[mc-pref-dialog] :is(#fontsTitle, #nameLabel, #colorLabel, #categoryNameLabel, label[control="minSize"]),
+:root[mc-pref-dialog] #font-chooser-group label {
+  color: var(--mt-text-secondary) !important;
+}
+
+/* Karten */
+:root[mc-pref-dialog] dialog > fieldset:first-of-type {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 0 12px !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > separator {
+  display: none !important;
+}
+
+:root[mc-pref-dialog] :is(
+  dialog > fieldset:first-of-type > hbox:first-child,
+  dialog > fieldset:first-of-type > #font-chooser-group,
+  dialog > fieldset:first-of-type > hbox:last-child,
+  dialog > box:has(> #nameLabel),
+  #editCategory > #colorSelectRow
+) {
+  background-color: var(--mt-control) !important;
+  padding: 10px 12px !important;
+  box-sizing: border-box !important;
+}
+
+:root[mc-pref-dialog] :is(dialog > fieldset:first-of-type > hbox:first-child, dialog > box:has(> #nameLabel), #editCategory > #colorSelectRow) {
+  border-radius: var(--mt-radius-card, 12px) !important;
+}
+
+/* Schriftfelder und Mindestgröße: eine Karte aus zwei Elementen */
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > #font-chooser-group {
+  border-radius: var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) 0 0 !important;
+  padding-block-end: 4px !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child {
+  border-radius: 0 0 var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) !important;
+  margin-block-start: -12px !important;
+  padding-block-start: 4px !important;
+  justify-content: flex-start !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child > spacer {
+  display: none !important;
+}
+
+/* Beschriftungen an derselben rechten Kante, 8 px vor dem Feld */
+:root[mc-pref-dialog] :is(dialog > fieldset:first-of-type > hbox:first-child, #font-chooser-group) > hbox[pack="end"] {
+  min-width: 150px !important;
+  margin-inline-end: 8px !important;
+  justify-content: flex-end !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child > hbox[pack="end"] {
+  align-items: center !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child label[control="minSize"] {
+  min-width: 150px !important;
+  margin-inline: 0 8px !important;
+  text-align: end !important;
+}
+
+/* Schlagwort: Beschriftung rechtsbündig, Abstand 8 px */
+:root[mc-pref-dialog] dialog > box:has(> #nameLabel) {
+  column-gap: 8px !important;
+  row-gap: 8px !important;
+}
+
+:root[mc-pref-dialog] dialog > box:has(> #nameLabel) > :is(#nameLabel, hbox:has(> #colorLabel)) {
+  justify-self: end !important;
+}
+
+/* Kategorie: Farbzeile als Karte, Häkchen ohne eigene Fläche */
+:root[mc-pref-dialog] #editCategory > #colorSelectRow > checkbox {
+  background: transparent !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+}
+
+/* Häkchen der Schriftrechte: je Zeile 38 px, als dritte Karte */
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset {
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > legend {
+  margin: 0 0 6px 8px !important;
+  padding: 0 !important;
+  font-size: calc(12px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+  color: var(--mt-text-secondary) !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child) {
+  min-height: 38px !important;
+  align-items: center !important;
+  padding-inline: 12px !important;
+  background-color: var(--mt-control) !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child) > checkbox {
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child):first-of-type {
+  border-radius: var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) 0 0 !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child):last-of-type {
+  border-radius: 0 0 var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child) + hbox:has(> checkbox:only-child) {
+  background-image: linear-gradient(var(--mt-separator), var(--mt-separator)) !important;
+  background-repeat: no-repeat !important;
+  background-position: 38px 0 !important;
+  background-size: calc(100% - 50px) var(--mt-hairline, 1px) !important;
+}
+/* ==== Ende Unterdialoge: Formularfelder ==== */
 
 /* Knöpfe 30 px wie in allen Dialogen; Listenaktionen bleiben graue
    Textknöpfe links, rechts steht ein Hauptknopf: „Close“ bei Passwörtern
@@ -20169,6 +20356,88 @@ dialog.account-hub-dialog .account-hub-protocol-select-card .account-hub-protoco
 
 dialog.account-hub-dialog .account-hub-protocol-select-card.recommended .account-hub-protocol-select-card-content {
   padding-block-start: 28px !important;
+}
+
+/* Fund-Seite (IMAP, POP3, Exchange …) und Exchange-Karten im Konto-Assistenten:
+   wie die Kontoart-Karten graue Karten Radius 12, die gewählte nur mit Ring in
+   der Systemfarbe, kein blauer Titelbalken; Serverangaben rechts als graue Karte
+   ohne Rand. Das label der Exchange-Karte liegt im eigenen Schatten-Baum und
+   geht nur ohne Vorfahren; „gewählt“ kommt als Variable vom Element herein.
+   Versteckte Zeilen (hidden) bleiben versteckt, daher kein display hier. */
+dialog.account-hub-dialog .config-option {
+  border: none !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  box-shadow: none !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .config-option.selected {
+  box-shadow: inset 0 0 0 2px var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .config-option :is(.config-title, .config-text) {
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .config-option .config-title {
+  font-weight: 600 !important;
+}
+
+dialog.account-hub-dialog .config-option .config-text {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .config-option input[type="radio"] {
+  border-color: var(--mt-text-secondary) !important;
+}
+
+dialog.account-hub-dialog .config-option input[type="radio"]:checked {
+  border-width: 1px !important;
+  border-color: var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .config-option input[type="radio"]::before {
+  box-shadow: inset 1em 1em var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .config-option .badge {
+  background: var(--mt-control-hover) !important;
+  color: var(--mt-text-secondary) !important;
+  box-shadow: none !important;
+  font-size: calc(10px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .form-selection {
+  border: none !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  box-shadow: none !important;
+}
+
+dialog.account-hub-dialog account-hub-radio-card-large[aria-checked="true"] {
+  --mc-card-ring: var(--mt-accent);
+}
+
+dialog.account-hub-dialog account-hub-radio-card-large > [slot="title"] {
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+}
+
+dialog.account-hub-dialog account-hub-radio-card-large > [slot="description"] {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+label:has(> .title-line > slot[name="tag"]) {
+  border: none !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  box-shadow: inset 0 0 0 2px var(--mc-card-ring, transparent) !important;
 }
 
 dialog.account-hub-dialog fieldset {
@@ -26151,7 +26420,28 @@ tooltip#itemTooltip > .mc-title-tip {
 }
 .mc-rules-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+#mcRuleLog {
+  margin-inline-start: auto;
+}
+.mc-rules-say {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* Reihenfolge per Ziehen: Einfügemarke wie beim Umsortieren der Konten */
+.mc-rule {
+  user-select: none;
+}
+.mc-rule[mc-drop="before"] {
+  box-shadow: inset 0 2px 0 AccentColor;
+}
+.mc-rule[mc-drop="after"] {
+  box-shadow: inset 0 -2px 0 AccentColor;
 }
 
 /* Kalender-Suche wie Apple Kalender: Treffer im rechten Bereich neben der

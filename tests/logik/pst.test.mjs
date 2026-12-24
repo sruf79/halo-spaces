@@ -199,6 +199,52 @@ test("PST: Termin als VEVENT – mit Uhrzeit in UTC, ganztägig als Datum mit En
   assert.equal(P.vevent({ uid: "u4", summary: "x", start: null }), "");
 });
 
+test("PST: ganztägige Termine, Geburtstage und Aufgaben auch in Zeitzonen ab UTC+13 und bei UTC−12 am richtigen Tag", () => {
+  const vorher = process.env.TZ;
+  try {
+    // Neuseeland im Sommer (UTC+13): Mitternacht am 8.12. ist 11:00 UTC am 7.12.
+    process.env.TZ = "Pacific/Auckland";
+    const nz = new Date(Date.UTC(2026, 11, 7, 11));
+    assert.equal(P.day(nz), "20261208");
+    assert.ok(P.vevent({ uid: "nz", summary: "Feiertag", allDay: true, start: nz, end: new Date(Date.UTC(2026, 11, 8, 11)) })
+      .includes("\r\nDTSTART;VALUE=DATE:20261208\r\nDTEND;VALUE=DATE:20261209\r\n"));
+    assert.ok(P.vcard({ emails: ["x@example.invalid"], birthday: new Date(Date.UTC(1980, 4, 3, 12)) }).includes("\r\nBDAY;VALUE=DATE:19800504\r\n"));
+    assert.ok(P.vtodo({ uid: "t", summary: "x", due: nz }).includes("\r\nDUE;VALUE=DATE:20261208\r\n"));
+    // Mitternacht UTC bleibt auch in Neuseeland derselbe Tag
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 8))), "20261208");
+    // Kiribati (UTC+14), Baker Island (UTC−12)
+    process.env.TZ = "Pacific/Kiritimati";
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 7, 10))), "20261208");
+    process.env.TZ = "Etc/GMT+12";
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 8, 12))), "20261208");
+    // Wien: Mitternacht Ortszeit und Mitternacht UTC wie bisher
+    process.env.TZ = "Europe/Vienna";
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 7, 23))), "20261208");
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 8))), "20261208");
+  } finally {
+    if (vorher === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = vorher;
+    }
+  }
+});
+
+test("PST: Zielordner heißt nie wie ein Sonderordner der Lokalen Ordner (Datei „Trash.pst“), sonst derselbe wie beim ersten Import", () => {
+  const lokal = [{ names: ["Trash", "Papierkorb"], special: true }, { names: ["Unsent Messages", "Postausgang"], special: true },
+    { names: ["Archiv 2025"], special: false }, { names: ["Trash (Outlook)"], special: false }];
+  assert.equal(P.targetName("Trash", lokal), "Trash (Outlook)");
+  assert.equal(P.targetName("trash", lokal), "trash (Outlook)");
+  assert.equal(P.targetName("Papierkorb", lokal), "Papierkorb (Outlook)");
+  assert.equal(P.targetName("Unsent Messages", lokal), "Unsent Messages (Outlook)");
+  // ein gewöhnlicher Ordner gleichen Namens ist der eigene vom ersten Import
+  assert.equal(P.targetName("Archiv 2025", lokal), "Archiv 2025");
+  assert.equal(P.targetName("Archiv/2026", lokal), "Archiv-2026");
+  // auch der Ausweichname ist belegt: weiterzählen
+  assert.equal(P.targetName("Trash", [...lokal, { names: ["trash (outlook)"], special: true }]), "Trash (Outlook 2)");
+  assert.equal(P.targetName("", []), "Outlook");
+});
+
 // Outlook-Struktur eines Serientermins ([MS-OXOCAL] 2.2.1.44.5) aus Einzelwerten; Tage als „YYYYMMDD“
 const minuten = tag => (Date.UTC(+tag.slice(0, 4), +tag.slice(4, 6) - 1, +tag.slice(6, 8)) + 11644473600000) / 60000;
 function serie({ freq, type, period, spec = [], endType = 0x2023, count = 10, firstDow = 1, deleted = [], modified = [], start, end = null,

@@ -50,3 +50,24 @@ test("Website-Tab merkt sich seine Adresse: neue Adresse öffnet die neue Seite,
   assert.equal(FifthSpace.staleTab({ mode: "chat" }, tab(undefined)), false);
   assert.equal(FifthSpace.staleTab(web(B), { mode: { name: "mail3PaneTab" } }), false);
 });
+
+test("Website-Tab wird nach dem Neustart wiedererkannt, auch wenn die Seite weitergeleitet hat", () => {
+  const { FifthSpace } = lade();
+  const url = "https://notion.so/"; // (eingetragen „notion.so“, die Seite leitet auf www.notion.so weiter)
+  // vor dem Beenden: markierter Tab, gelandet auf www.notion.so
+  const vorher = { mode: { name: "contentTab" }, __mcFifth: url, browser: { currentURI: { host: "www.notion.so" } } };
+  const gemerkt = JSON.parse(JSON.stringify(FifthSpace.persist(vorher)));
+  assert.deepEqual(gemerkt, { url });
+  // andere Tabs merken nichts (Thunderbird speichert dann keinen Wert)
+  assert.equal(FifthSpace.persist({ mode: { name: "contentTab" }, browser: {} }), null);
+  // nach dem Neustart: neuer Tab ohne Markierung, Seite auf anderem Rechnernamen
+  const nachher = { mode: { name: "contentTab" }, browser: { currentURI: { host: "www.notion.so" } } };
+  const target = { mode: "web", url, title: "notion.so" };
+  assert.equal(FifthSpace.isTarget(null, target, nachher), false);
+  assert.equal(FifthSpace.restore(nachher, gemerkt), true);
+  assert.equal(FifthSpace.isTarget(null, target, nachher), true);
+  assert.equal(FifthSpace.staleTab(target, nachher), false);
+  // ungültiger oder fehlender Wert, anderer Tab-Typ: keine Markierung
+  assert.equal(FifthSpace.restore({ mode: { name: "contentTab" } }, null), false);
+  assert.equal(FifthSpace.restore({ mode: { name: "mail3PaneTab" } }, gemerkt), false);
+});

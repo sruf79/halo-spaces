@@ -539,8 +539,11 @@ const PstImport = {
           for (const [bit, kind] of [[1, "s"], [2, 4], [4, 4], [8, 4], [16, "s"], [32, 4], [64, 4], [128, 4], [256, 4]]) {
             if (flags & bit) {
               if (kind == "s") {
+                // erst lesen, dann vorschieben: „pos += u16()“ verlöre den
+                // Vorschub des Lesens (pos wird vor dem Aufruf gemerkt)
                 u16();
-                pos += u16();
+                const len = u16();
+                pos += len;
               } else {
                 pos += kind;
               }

@@ -2127,6 +2127,15 @@ const ArchiveAccount = {
     walk(server.rootFolder, 0, []);
     return out;
   },
+  // geschätzter Platzbedarf: gemeldete Größe, mindestens aber 100 KB je Mail (bei IMAP ohne lokal
+  // gespeicherte Mails meldet der Ordner 0 oder zu wenig)
+  needBytes(count, size) {
+    return Math.max(Number(size) || 0, (Number(count) || 0) * 100000);
+  },
+  // reicht der freie Platz (null: unbekannt, dann nicht sperren) für Bedarf plus Reserve (500 MB)?
+  enoughSpace(bedarf, frei, reserve = 500e6) {
+    return frei == null || !Number.isFinite(Number(frei)) || Number(frei) >= (Number(bedarf) || 0) + reserve;
+  },
   // freier Platz dort, wo Lokale Ordner liegen (null: unbekannt)
   freeSpace() {
     try {
@@ -2376,12 +2385,15 @@ ArchiveAccount.openWizard = function (mailWin, server) {
       }
       note.textContent = tr("The copy goes to Local Folders. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.") +
         (extras.length ? ` ${tr("Contacts and calendars of the account go to a local address book and calendar.")}` : "");
-      const total = plan.reduce((a, p) => a + p.count, 0), size = plan.reduce((a, p) => a + p.size, 0);
+      const total = plan.reduce((a, p) => a + p.count, 0);
+      const size = plan.reduce((a, p) => a + ArchiveAccount.needBytes(p.count, p.size), 0);
       const free = ArchiveAccount.freeSpace();
+      const roomy = ArchiveAccount.enoughSpace(size, free);
       summary.textContent = [tr("{n} messages in {f} folders", { n: total, f: plan.length }),
         size ? tr("about {size}", { size: mb(size) }) : null,
-        free != null ? tr("{size} free", { size: mb(free) }) : null].filter(Boolean).join(" · ");
-      start.disabled = !plan.length && !extras.length;
+        free != null ? tr("{size} free", { size: mb(free) }) : null,
+        roomy ? null : tr("Not enough free space for the copy.")].filter(Boolean).join(" · ");
+      start.disabled = (!plan.length && !extras.length) || !roomy;
     };
     pickAccount.addEventListener("change", () => {
       current = servers.find(sv => sv.key == pickAccount.value) || current;

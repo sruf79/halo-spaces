@@ -111,6 +111,11 @@ function uiLanguage() {
 function regionLocale() {
   return Services.locale.regionalPrefsLocales?.[0] || Services.locale.appLocaleAsBCP47;
 }
+// Uhrzeit wie in der Mailliste: Kurzform des Systems (12/24 Stunden, Stellenzahl)
+// make: liefert den Formatierer zu Optionen (Logik-Tests)
+function systemTime(d, make = opts => new Services.intl.DateTimeFormat(undefined, opts)) {
+  return make({ timeStyle: "short" }).format(d);
+}
 // Kurzes Datum zum Anzeigen und Eintippen in Reihenfolge und mit Trennzeichen
 // des Systems (macOS: Sprache & Region → Datumsformat, z. B. 26.11.2026 auch
 // bei englischem Thunderbird mit Region, deren Sprache 26/11/2026 schreibt);
@@ -5451,7 +5456,8 @@ function hookMenubar(win, restorers) {
   const remind = make("menu", "mcMailRemindMenu", "Remind Me");
   const remindPopup = make("menupopup", "mcMailRemindPopup");
   remind.append(remindPopup);
-  const fmt = new Intl.DateTimeFormat(regionLocale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const wd = new Intl.DateTimeFormat(regionLocale(), { weekday: "short" });
+  const fmt = { format: d => `${wd.format(d)}, ${systemTime(d)}` };
   remindPopup.addEventListener("popupshowing", event => {
     if (event.target != remindPopup) {
       return;
@@ -6563,7 +6569,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   const locale = regionLocale();
   const fmtDay = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
   const fmtDayYear = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
-  const fmtTime = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+  const fmtTime = { format: d => systemTime(d) };
   const rel = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   // „Today, 16:00“, „Tomorrow“, „3 Nov“ – wie die Karten der Liste
@@ -8262,7 +8268,7 @@ function hookTaskCards(win, restorers) {
   const locale = regionLocale();
   const fmtDay = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
   const fmtDayYear = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
-  const fmtTime = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+  const fmtTime = { format: d => systemTime(d) };
   const rel = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   // Fälligkeit wie in Apple Erinnerungen: „Heute, 14:00“, „Morgen“, „3. Nov.“
@@ -14106,7 +14112,7 @@ class CardEnhancer {
         const now = new cw.Date();
         const loc = Services.locale.appLocaleAsBCP47;
         if (t.toDateString() == now.toDateString()) {
-          return `${tr("Today")}, ${t.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit" })}`;
+          return tr("Today, {time}", { time: systemTime(t) });
         }
         // ältere Jahre mit Jahr statt Wochentag
         return t.toLocaleDateString(loc, t.getFullYear() == now.getFullYear() ? { weekday: "short", month: "short", day: "numeric" }

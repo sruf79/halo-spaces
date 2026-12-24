@@ -232,7 +232,7 @@ const SendLater = {
       it.addEventListener("command", fn);
       return it;
     };
-    const fmt = new Intl.DateTimeFormat(regionLocale(), { hour: "2-digit", minute: "2-digit" });
+    const fmt = { format: d => systemTime(d) };
     popup.addEventListener("popupshowing", event => {
       if (event.target != popup) {
         return;
@@ -836,7 +836,8 @@ const Remind = {
     const inner = doc.createXULElement("menupopup");
     menu.append(inner);
     mark.after(menu);
-    const fmt = new Intl.DateTimeFormat(regionLocale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const wd = new Intl.DateTimeFormat(regionLocale(), { weekday: "short" });
+    const fmt = { format: d => `${wd.format(d)}, ${systemTime(d)}` };
     inner.addEventListener("popupshowing", event => {
       if (event.target != inner) {
         return;

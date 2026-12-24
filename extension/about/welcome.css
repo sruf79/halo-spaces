@@ -169,12 +169,15 @@ h2 {
   font-size: 21px;
   line-height: 1.25;
   font-weight: 700;
+  /* ausgeglichen umbrechen: kein einzelnes Wort in der zweiten Zeile */
+  text-wrap: balance;
 }
 
 .sub {
   margin: 0 auto 16px;
   max-width: 310px;
   color: var(--mt-text-secondary);
+  text-wrap: balance;
 }
 
 /* ungültige Eingabe: der Hinweis ersetzt den Untertitel (gleiche Größe) */

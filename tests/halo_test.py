@@ -27862,6 +27862,9 @@ def run_checks(m, version, profile, results):
                                 # der zweite in Mail folgt der Nachrichtenliste, eigener Weg), Knöpfe des Bereichs
                                 spacer = min((k for f in fr for k in f["e"] if k.startswith("top:[spacer]@")), key=lambda k: int(k.rsplit("@", 1)[1]), default="")
                                 passt = lambda k: (mac and "titlebar-buttonbox." in k) or k == spacer or any(x in k for x in knoepfe)
+                                # Bildreihe (Zeit, Leiste [links, Breite], Element [links, oben, Breite, Höhe, Deckkraft], Zeichen der
+                                # laufenden Bewegung, Variablen der Zeile): was im Sprungbild woher kommt
+                                reihe = lambda k, von, bis: str([(round(f["t"]), f["kern"], f["e"].get(k), f["flags"], f.get("vars"), (f.get("bar") or {}).get("--mc-chat-search-max")) for f in fr[max(0, von):bis]])
                                 for k, v in a["ruck"].items():
                                     gross = v["gross"]
                                     if modus == "mail" and k != spacer:
@@ -27871,13 +27874,9 @@ def run_checks(m, version, profile, results):
                                         gross = [g for g in gross if sicht(g[0])]
                                     if passt(k) and gross:
                                         b0 = gross[0][0]
-                                        bad.append(f"{lage}: {k} springt {gross[0][1]:.0f} px (Breite {gross[0][2]:.0f}, oben {gross[0][3]:.0f} px) in Bild {b0} (Kante höchstens {a['kante']} px"
+                                        bad.append(f"{lage}: {k} springt {gross[0][1]:.0f} px (Breite {gross[0][2]:.0f}, oben {gross[0][3]:.0f} px) in Bild {b0} (Kante dort {a['schritte'][b0 - a['i0']]}, höchstens {a['kante']} px"
                                                    + (f", Weg {a['weg'][k]} × Kante" if k in a.get("weg", {}) else "") + ")"
-                                                   # Bildreihe (Zeit, Leiste [links, Breite], Element [links, oben, Breite, Höhe, Deckkraft], Zeichen
-                                                   # der laufenden Bewegung, Variablen der Zeile): was im Sprungbild woher kommt
-                                                   + f"; Bewegung Bild {a['i0']}–{a['i1']}; Bilder "
-                                                   + str([(round(f["t"]), f["kern"], f["e"].get(k), f["flags"], f.get("vars"), (f.get("bar") or {}).get("--mc-chat-search-max"))
-                                                          for f in fr[max(0, b0 - 4):b0 + 3]]))
+                                                   + f"; Bewegung Bild {a['i0']}–{a['i1']}; Bilder " + reihe(k, b0 - 4, b0 + 3))
                                 for k, v in a["ende"].items():
                                     if passt(k) and max(x[1] for x in v) > 1.5:
                                         bad.append(f"{lage}: {k} nach dem Ende noch {max(x[1] for x in v)} px")

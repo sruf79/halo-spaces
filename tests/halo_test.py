@@ -22251,6 +22251,51 @@ def run_checks(m, version, profile, results):
     check("Toolbar: Suchfeld wächst aus der Lupe in einer Bewegung nach links, weichende Knöpfe wandern dabei zu „»“ und blenden aus, zurück genauso; "
           "bei laufender Suche bleibt es offen, bei reduzierter Bewegung ohne Übergang", search_lupe_glides, results)
 
+    def search_lupe_float():
+        # Schwebt die Seitenleiste und bekommt die Lupe den Fokus (⌘K), geht die Seitenleiste weg und das Feld wächst; vorher
+        # blieb es 40 px schmal (auch noch, nachdem die Seitenleiste weg war), man tippte unsichtbar hinein. Ohne Fokus
+        # wieder die Lupe; kommt dabei keine schwebende Seitenleiste zustande, sagt das die Prüfung (kein stilles Grün)
+        def zeiger(x):
+            m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                       {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+        VOR = r"""
+          const a3 = await toMail(), c = d.getElementById("unifiedToolbarContent"), li = c.querySelector(':scope > li[item-id="search-bar"]');
+          const bar = li.querySelector("global-search-bar"), inp = bar.shadowRoot.querySelector("input");
+          const st = () => ({ b: Math.round(bar.getBoundingClientRect().width), lupe: c.hasAttribute("mc-search-lupe"), offen: li.hasAttribute("mc-search-open"), schwebt: w.__mcSideFloatState?.() });
+        """
+        res = {}
+        try:
+            res["vor"] = m.js(VOR + r"""
+              const tp = d.getElementById("calendar_toggle_todaypane_command"); w.__testTp = !w.TodayPane.isVisible; if (w.__testTp) { tp.doCommand(); await ruhig(1500); }
+              const sp = a3.paneLayout.folderPaneSplitter;
+              if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && sp.isCollapsed && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste aus", 3000);
+              a3.document.getElementById("threadTree").focus();
+              let b = Math.min(1700, w.screen.availWidth); await groesse(b, 900, 1500);
+              while (b > 820 && !(c.hasAttribute("mc-search-lupe") && bar.getBoundingClientRect().width < 42)) { b -= 30; await groesse(b, 900, 800); }
+              return st();""")
+            zeiger(1)
+            res["auf"] = m.js(VOR + r"""
+              await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); await ruhig(400);
+              // (solange die Seitenleiste weggeht, bleibt die Lupe wie in Ruhe: der helle Fokusgrund mit dem Ring kommt erst mit dem Wachsen)
+              const vorher = st(), grund = () => getComputedStyle(inp).backgroundColor, g = [grund()]; inp.focus(); g.push(grund());
+              try { await bis(() => w.__mcSideFloatState() == "off" && bar.getBoundingClientRect().width > 100, "Feld offen", 3000); } catch {}
+              await ruhig(500); g.push(grund()); return { vorher, nachher: st(), g, fokus: li.matches(":focus-within") };""")
+            zeiger(900)
+            res["zu"] = m.js(VOR + r"""a3.document.getElementById("threadTree").focus();
+              try { await bis(() => bar.getBoundingClientRect().width < 42, "wieder Lupe", 3000); } catch {} await ruhig(400); return st();""")
+        finally:
+            zeiger(900)
+            m.js(VOR + r"""a3.document.getElementById("threadTree").focus(); if (w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await ruhig(900); if (w.__testTp) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(800); } delete w.__testTp;
+              await groesse(1500, 900, 800); return 1;""")
+        a, z = res["auf"], res["zu"]
+        ok = (res["vor"]["b"] < 42 and a["vorher"]["schwebt"] == "on" and a["vorher"]["b"] < 42 and a["fokus"] and a["nachher"]["schwebt"] == "off"
+              and [x.startswith("rgb(") for x in a["g"]] == [False, False, True]  # (deckend erst mit dem Ring)
+              and a["nachher"]["offen"] and a["nachher"]["b"] > 100 and z["b"] < 42 and not z["offen"])
+        return ok, f"{res}"
+    check("Toolbar: Suchfeld wächst auch bei schwebender Seitenleiste aus der Lupe, sie geht dabei weg", search_lupe_float, results)
+
     def toolbar_overflow():
         # Symbolleisten-Überlauf wie Apple Mail (alle Bereiche): im schmalen Fenster mit Today-Pane ist das Suchfeld nur noch die
         # Lupe, Pillen weichen ganz (nie einzelne Knöpfe daraus, nichts ragt aus der Zeile), direkt links neben dem Suchfeld steht

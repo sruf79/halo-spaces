@@ -21,3 +21,15 @@ test("Eigenes Fenster ist kein Hauptfenster oder schon zu: ersatzweise das zulet
     assert.ok(r);
   }
 });
+
+// Ohne Hauptfenster (alle zu) tun die Zugriffe der Karten nichts, statt zu werfen (Nachbesserung R3)
+test("kein Hauptfenster: Zugriffe liefern nichts und werfen nicht", () => {
+  const { prefMailItem, prefMailRun, prefMailLater, context } = lade();
+  context.Services.wm.getMostRecentWindow = () => null;
+  let lief = false;
+  const doc = { defaultView: { browsingContext: { topChromeWindow: null }, setTimeout: fn => (lief = fn) } };
+  assert.equal(prefMailItem(doc, "x"), null);
+  assert.equal(prefMailRun(doc, "toggleWorkdaysOnly"), false);
+  prefMailLater(doc, () => {}, 50);
+  assert.ok(lief, "Verzögerung läuft über die Seite, nicht das Hauptfenster");
+});

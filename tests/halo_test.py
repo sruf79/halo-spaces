@@ -19200,6 +19200,59 @@ def server_checks(m, results):
             return ok, f"{res} nach Rückgängig gesendet: {after_undo} {res2} danach gesendet: {len(got)}"
         check("Testkonto: Senden rückgängig – Fenster weg, Hinweis unten, rückgängig holt es zurück, danach gesendet", undo_send, results)
 
+        def undo_send_fails():
+            # Senden scheitert nach der Wartezeit (Anhang inzwischen gelöscht; Thunderbird fängt das selbst ab und meldet
+            # es in einem Dialog): das Fenster ist schon beim Dialog wieder da, bleibt offen und speichert wieder
+            # automatisch, am Server kommt nichts an
+            before = len(servers.smtp.sent)
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const acc = MailServices.accounts.getAccount("%s");
+              Services.prefs.setIntPref("extensions.mailcards.undoSend", 3);
+              const datei = PathUtils.join(PathUtils.profileDir, "halo-anhang-probe.txt");
+              await IOUtils.writeUTF8(datei, "Anhang");
+              const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+              const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+              fields.to = "ziel@example.invalid"; fields.subject = "Halo Fehlschlagprobe"; fields.body = "Mit Anhang.";
+              const anhang = Cc["@mozilla.org/messengercompose/attachment;1"].createInstance(Ci.nsIMsgAttachment);
+              const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+              f.initWithPath(datei);
+              anhang.url = Services.io.newFileURI(f).spec; anhang.name = "halo-anhang-probe.txt";
+              fields.addAttachment(anhang);
+              params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = acc.defaultIdentity;
+              MailServices.compose.OpenComposeWindowWithParams(null, params);
+              const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+              const out = {};
+              try {
+                await bis(() => cw.gLoadingComplete && cw.__mcUndoSend, "Verfassen-Fenster fertig geladen", 8000); await ruhig(1500);
+                // Meldung als Kasten im Verfassen-Fenster, sonst als eigenes Fenster
+                const dialoge = () => [...[...cw.document.querySelectorAll("browser")].map(b => b.contentDocument),
+                  ...[...Services.wm.getEnumerator(null)].filter(x => x.opener == cw).map(x => x.document)]
+                  .filter(x => x?.URL.includes("commonDialog") && x.readyState == "complete").map(x => x.querySelector("dialog"));
+                cw.goDoCommand("cmd_sendNow");
+                await until(() => d.getElementById("mcUndoSend"), 4000);
+                await until(() => cw.document.hidden, 1200);
+                out.versteckt = cw.document.hidden;
+                await IOUtils.remove(datei);
+                const dlg = await until(() => dialoge()[0], 15000);
+                out.dialog = !!dlg;
+                await until(() => !cw.document.hidden, 3000);
+                out.beimDialog = !cw.document.hidden;
+                for (const x of dialoge()) x.acceptDialog();
+                await until(() => !dialoge().length && !cw.gSendOperationInProgress && !cw.gWindowLocked, 5000);
+                await ruhig(500);
+                Object.assign(out, { offen: !cw.closed, sichtbar: !cw.document.hidden, betreff: cw.document.getElementById("msgSubject").value,
+                  speichert: !cw.gAutoSaveInterval || !!cw.gAutoSaveTimeout, leiste: !!d.getElementById("mcUndoSend") });
+              } finally {
+                Services.prefs.clearUserPref("extensions.mailcards.undoSend");
+                if (!cw.closed) cw.close();
+              }
+              return out;""" % key)
+            ok = (res.get("dialog") and res.get("beimDialog") and res.get("offen") and res.get("sichtbar") and res.get("speichert")
+                  and res.get("betreff") == "Halo Fehlschlagprobe" and not res.get("leiste") and len(servers.smtp.sent) == before)
+            return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
+        check("Testkonto: Senden rückgängig – scheitert das Senden, ist das Verfassen-Fenster wieder da", undo_send_fails, results)
+
         def undo_send_quit():
             # Beenden in der Wartezeit: halo kommt vor Thunderbirds Frage „Speichern?“ dran, auch bei einem Fenster, das nach
             # dem ersten „Senden rückgängig“ der Sitzung geöffnet wurde; die Mail geht hinaus, danach wird das Beenden neu
@@ -19514,6 +19567,59 @@ def server_checks(m, results):
                   and not re.search(r"^x-(halo|enigmail)", offen + raw, re.M | re.I))
             return ok, f"{res} offen gesendet: {len(sent('offen'))} {offen[:700]!r} geheim gesendet: {len(sent('geheim'))} {raw[:700]!r}"
         check("Testkonto: Später senden im Konto mit OpenPGP-Schlüssel – Mails kommen an wie mit „Senden“, Signatur gültig", send_later_openpgp, results)
+
+        def undo_send_openpgp():
+            # „Senden rückgängig“ mit OpenPGP: der angehaltene erste Durchgang leert den Betreff der fertigen Mail,
+            # nach der Wartezeit muss er trotzdem (verschlüsselt) mit hinaus
+            before = len(servers.smtp.sent)
+            an = "halo-pgp-warten@example.invalid"
+            got = lambda: [g for g in servers.smtp.sent[before:] if an in " ".join(g[1])]
+            res = {}
+            try:
+                res = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const { RNP } = ChromeUtils.importESModule("chrome://openpgp/content/modules/RNP.sys.mjs");
+                  const { EnigmailKeyRing } = ChromeUtils.importESModule("chrome://openpgp/content/modules/keyRing.sys.mjs");
+                  const { PgpSqliteDb2 } = ChromeUtils.importESModule("chrome://openpgp/content/modules/sqliteDb.sys.mjs");
+                  w.__mcPgpAlt = { key: ident.getUnicharAttribute("openpgp_key_id"), policy: ident.getIntAttribute("encryptionpolicy"), sign: ident.signMail };
+                  await RNP.init();
+                  const eigen = await RNP.genKey(`Halo Test <${ident.email}>`, "ECC", 0, 30, ""), fremd = await RNP.genKey("Halo Ziel <%s>", "ECC", 0, 30, "");
+                  EnigmailKeyRing.clearCache();
+                  for (const k of [eigen, fremd]) await PgpSqliteDb2.acceptAsPersonalKey(EnigmailKeyRing.getKeyById(k).fpr);
+                  ident.setUnicharAttribute("openpgp_key_id", EnigmailKeyRing.getKeyById(eigen).keyId);
+                  ident.setIntAttribute("encryptionpolicy", 2); ident.signMail = true;
+                  Services.prefs.setIntPref("extensions.mailcards.undoSend", 3);
+                  const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                  const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                  fields.to = "%s"; fields.subject = "Halo Schloss warten"; fields.body = "Plantext warten.";
+                  params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = ident;
+                  MailServices.compose.OpenComposeWindowWithParams(null, params);
+                  const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                  await bis(() => cw.gLoadingComplete && cw.__mcUndoSend && !!cw.gSendEncrypted && !!cw.gSendSigned, "Verfassen-Fenster fertig geladen", 10000); await ruhig(1500);
+                  cw.goDoCommand("cmd_sendNow");
+                  const gehalten = !!(await until(() => d.getElementById("mcUndoSend"), 8000));
+                  return { gehalten, zu: !!(await until(() => cw.closed, 30000)) };""" % (an, an))
+                for _ in range(40):
+                    if got():
+                        break
+                    time.sleep(0.5)
+                raw = got()[0][2] if got() else ""
+                block = re.search(r"-----BEGIN PGP MESSAGE-----.*?-----END PGP MESSAGE-----", raw, re.S)
+                if block:
+                    res["inhalt"] = m.js(r"""
+                      const { RNP } = ChromeUtils.importESModule("chrome://openpgp/content/modules/RNP.sys.mjs");
+                      const r = await RNP.decrypt(%s, { fromAddr: "halo@example.invalid", maxOutputLength: 100000, noOutput: false, uiFlags: 0, msgDate: new Date() });
+                      return { text: (r.decryptedData || "").includes("Plantext warten."), betreff: (r.decryptedData || "").includes("Halo Schloss warten") };""" % json.dumps(block.group(0)))
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + r"""
+                  Services.prefs.clearUserPref("extensions.mailcards.undoSend");
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) x.close();
+                  const alt = w.__mcPgpAlt; delete w.__mcPgpAlt;
+                  if (alt) { ident.setUnicharAttribute("openpgp_key_id", alt.key); ident.setIntAttribute("encryptionpolicy", alt.policy); ident.signMail = alt.sign; }
+                  return await cleanup("Halo Schloss");""")
+            i_ = res.get("inhalt") or {}
+            ok = bool(res.get("gehalten") and res.get("zu") and len(got()) == 1 and i_.get("text") and i_.get("betreff"))
+            return ok, f"{res} gesendet: {len(got())}"
+        check("Testkonto: Senden rückgängig mit OpenPGP – nach der Wartezeit kommt die verschlüsselte Mail mit Betreff an", undo_send_openpgp, results)
 
         def send_later_edit():
             # Geplante Mail öffnen, ändern, sichern, schließen: sie bleibt mit derselben Zeit geplant und geht mit dem neuen Text hinaus,

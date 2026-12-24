@@ -6172,7 +6172,7 @@ function hookTaskArchive(win, restorers) {
   // Taste A wie im Mail-Bereich (ohne Umschalt- und Befehlstasten)
   const tree = doc.getElementById("calendar-task-tree");
   const onKey = event => {
-    if (event.key != "a" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat) {
+    if (!isArchiveKey(event)) {
       return;
     }
     const tasks = tree.selectedTasks || [];
@@ -6424,6 +6424,12 @@ function hookTaskSeriesGuard(win, restorers) {
 function keyActivates(event) {
   return (event.key == "Enter" || event.key == " ") && !event.altKey && !event.ctrlKey && !event.metaKey &&
     !event.shiftKey && !event.isComposing;
+}
+// Taste A (auch mit Feststelltaste, dann liefert die Taste „A“) archiviert; mit Umschalt-,
+// Befehls-, Wahl- oder Steuerungstaste und bei Wiederholung nicht
+function isArchiveKey(event) {
+  return String(event.key).toLowerCase() == "a" && !event.metaKey && !event.ctrlKey && !event.altKey &&
+    !event.shiftKey && !event.repeat;
 }
 // Element als Tab-Station mit Namen; on=false nimmt die Station wieder weg (nur lesbare Aufgabe)
 function keyStation(node, on, name = "") {

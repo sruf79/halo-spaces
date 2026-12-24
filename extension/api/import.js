@@ -1214,6 +1214,13 @@ PstImport.tidyWizard = function (cw) {
 // wie Thunderbirds eigene Importe, damit das Design der übrigen Schritte gilt.
 // Der Assistent kennt seine Steuerung nur als let/const im Fensterskript:
 // import-bruecke.js holt sie per loadSubScript in dasselbe Fenster
+// Schritt-Knöpfe oben (1, 2 …) sperren, solange ein Import läuft und danach bis zum Neustart des
+// Assistenten: ein Wechsel ließe den Import unsichtbar weiterlaufen und die Datei verwaisen
+PstImport.lockSteps = function (doc) {
+  for (const b of doc.getElementById("stepNav")?.querySelectorAll("button") || []) {
+    b.disabled = true;
+  }
+};
 PstImport.hookWizard = function (cw) {
   const doc = cw.document;
   const sources = doc.getElementById("start-sources");
@@ -1410,6 +1417,7 @@ PstImport.hookWizard = function (cw) {
     state.running = true;
     pane.classList.add("progress");
     backBtn.disabled = true;
+    PstImport.lockSteps(doc);
     stopBtn.hidden = false;
     // Fortschritt über alle gewählten Teile (Mails je Nachricht, Kontakte und Kalender je Teil)
     const picked = state.source.mail.filter(f => w.folders.includes(f.path.join("\u0000")));

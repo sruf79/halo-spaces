@@ -13204,6 +13204,8 @@ class CardEnhancer {
         }
       };
       rowVar("--mc-caption-w", `${captionWidth(d)}px`);
+      // Fensterknöpfe links (Linux): ≡, Seitenleisten-Knopf und Toolbar halten ihren Platz frei (GitHub #92)
+      syncCaptionStart(d);
       // Minikalender der Today-Pane so breit wie der in der Kalenderleiste
       const calMm = d.getElementById("calMinimonth");
       if (calMm?.offsetWidth) {
@@ -13268,6 +13270,7 @@ class CardEnhancer {
         w.resizeBy(w.__mcMinWidth - w.innerWidth, 0);
       }
     };
+    this.restorers.push(() => clearCaptionStart(w.document));
     this.restorers.push(() => {
       if (w.__mcMinWidth) {
         w.document.documentElement.style.removeProperty("min-width");
@@ -18298,6 +18301,7 @@ class CardEnhancer {
         // sonst rechts neben dem Knopf einen grauen Streifen stehen)
         row.toggleAttribute("data-mc-tp-none", width <= 0);
         setVar(row, "--mc-caption-w", `${caption}px`);
+        syncCaptionStart(d);
         const tail = rowTail(d);
         setVar(row, "--mc-row-tail", `${tail}px`);
       };

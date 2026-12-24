@@ -811,13 +811,17 @@ class EnhancerOberflaeche {
     const menubar = Services.appinfo.OS == "Darwin" ? null : d.getElementById("toolbar-menubar");
     const row = d.getElementById("unifiedToolbarContainer");
     // Platz für die Ampel (Mac) bzw. ≡ (Windows, Linux) (--mc-tl-reserve) wechselt von 12 auf 84 px, sobald die
-    // Bereiche-Leiste weg ist – mitführen, sonst springt der Seitenleisten-Knopf am Ende um 72 px
+    // Bereiche-Leiste weg ist – mitführen, sonst springt der Seitenleisten-Knopf am Ende um 72 px. Bei
+    // Fensterknöpfen links (Linux) liegen beide Endwerte weiter rechts (topLeftReserve, GitHub #92)
+    const ends = topLeftReserve(d.documentElement.hasAttribute("mc-caption-start")
+      ? parseFloat(d.documentElement.style.getPropertyValue("--mc-cap-b")) || 0 : 0);
     const set = v => {
       const px = `${v}px`;
       if (row) {
-        row.style.setProperty("--mc-tl-reserve", `${Math.round(12 + 72 * (1 - v / FULL))}px`);
+        const t = 1 - v / FULL;
+        row.style.setProperty("--mc-tl-reserve", `${Math.round(ends.reserveWith + (ends.reserveWithout - ends.reserveWith) * t)}px`);
         // ebenso der Platz der Ampel-Fläche im Fluss der Zeile (84 → 0 px, userChrome.css --mc-tl-flow)
-        row.style.setProperty("--mc-tl-flow", `${Math.round(84 * (1 - v / FULL))}px`);
+        row.style.setProperty("--mc-tl-flow", `${Math.round(ends.flowWith + (ends.flowWithout - ends.flowWith) * t)}px`);
       }
       bar?.style.setProperty("--spaces-total-width", px);
       menubar?.style.setProperty("--spaces-total-width", px);

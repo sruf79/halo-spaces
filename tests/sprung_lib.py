@@ -39,9 +39,22 @@ S.sammle = (modus) => {
   // Kalender: auch das Raster selbst (erste zwei Tagesspalten der Monats- bzw. Wochenansicht, Ansichtsrahmen)
   if (modus == "calendar") add(d, "cal", null, "#month-view calendar-month-day-box:nth-child(-n+2), #week-view calendar-event-column:nth-child(-n+2), #view-box, #calendar-view-box", 100000);
   const kern = S.kern(modus);
-  S.liste = list; S.kernEl = kern;
+  S.liste = list; S.kernEl = kern; S.modus = modus;
   S.kernRahmen = (() => { try { const win = kern.ownerDocument.defaultView; return win != w ? win.browsingContext?.embedderElement : null; } catch { return null; } })();
   return list.map(x => x.key);
+};
+// Chat, nur für die Meldung (selten springt dort ein Abstandhalter am Ende um 90 px, Ursache offen): Lage und Breite der
+// Toolbar-Zeile, ihres Inhalts, jedes sichtbaren Abstandhalters, des Suchfelds und der Chat-Knöpfe, die Werte der Zeile
+// und ob die Bereiche-Leiste ruht
+S.zeile = () => {
+  const row = d.getElementById("unifiedToolbarContainer"), inhalt = d.getElementById("unifiedToolbarContent");
+  const lb = el => { const r = el?.getBoundingClientRect(); return r?.width ? [Math.round(r.left * 10) / 10, Math.round(r.width * 10) / 10] : null; };
+  const z = { zeile: lb(row), inhalt: lb(inhalt), suche: lb(inhalt?.querySelector(':scope > li[item-id="search-bar"]')), chat: lb(d.getElementById("chat-view-toolbox")),
+              halter: [...(inhalt?.querySelectorAll(':scope > li[item-id="spacer"]') || [])].map(lb).filter(Boolean), inline: row?.style.inlineSize || "",
+              ruht: !!d.getElementById("spacesToolbar")?.hasAttribute("mc-ruht") };
+  const cs = row && w.getComputedStyle(row);
+  for (const n of ["--mc-tab-offset", "--mc-chat-search-max", "--mc-tl-flow", "--mc-tl-reserve"]) z[n] = cs?.getPropertyValue(n).trim() || "";
+  return z;
 };
 S.mess = () => {
   const f = { t: Math.round(performance.now() * 100) / 100, e: {} };
@@ -62,6 +75,7 @@ S.mess = () => {
     const st = d.getElementById("unifiedToolbarContainer").style; f.bar = {}; for (let i = 0; i < st.length; i++) { const n = st[i]; if (n.startsWith("--mc-")) f.bar[n] = st.getPropertyValue(n); }
     const ta = d.getElementById("task-actions-toolbar")?.style; if (ta) f.bar["ta:--mc-ta-left"] = ta.getPropertyValue("--mc-ta-left"); } catch {}
   f.spacesHidden = !!w.gSpacesToolbar?.isHidden;
+  if (S.modus == "chat") f.zeile = S.zeile();
   return f;
 };
 S.start = () => {

@@ -9070,6 +9070,40 @@ function cleanupAfterUninstall() {
   return reverted;
 }
 
+// Beobachter für das Entfernen: bleibt nach dem Abschalten angemeldet (sonst bliebe nach „erst abschalten, dann
+// entfernen“ alles von halo.spaces zurück), räumt nach der Deinstallation auf und meldet sich dann selbst ab;
+// bricht der Nutzer ab oder schaltet wieder ein, wird er zurückgenommen
+function uninstallWatcher(AddonManager, id, cleanup) {
+  let listener = null;
+  const disarm = () => {
+    if (listener) AddonManager.removeAddonListener(listener);
+    listener = null;
+  };
+  return {
+    get armed() {
+      return !!listener;
+    },
+    arm(addon) {
+      if (addon.id != id || listener) return;
+      listener = {
+        onUninstalled: a => {
+          if (a.id == id) {
+            disarm();
+            cleanup();
+          }
+        },
+        onEnabled: a => {
+          if (a.id == id) disarm();
+        },
+        onOperationCancelled: a => {
+          if (a.id == id && !(a.pendingOperations & AddonManager.PENDING_UNINSTALL)) disarm();
+        },
+      };
+      AddonManager.addAddonListener(listener);
+    },
+  };
+}
+
 // Adressbuch: „Collected Addresses“ (automatisch gesammelte Empfänger) nicht
 // in der Seitenleiste – Apple Kontakte kennt so etwas nicht (Apple Mail führt
 // sie getrennt als „Frühere Empfänger“). Das Adressbuch selbst bleibt, die

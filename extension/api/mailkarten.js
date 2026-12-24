@@ -1838,29 +1838,14 @@ class EnhancerMailkarten {
     // geschieht – „Entfernen“ in den Add-ons lässt sich noch rückgängig
     // machen. Der Beobachter bleibt dafür über das Abschalten hinaus
     // angemeldet und meldet sich danach selbst ab
-    let pendingUninstall = null;
-    const uninstalling = addon => {
+    // (auch nach dem Abschalten: wer erst abschaltet und dann entfernt, soll nichts von halo.spaces zurücklassen;
+    // wieder einschalten nimmt den Beobachter zurück)
+    const watcher = uninstallWatcher(AddonManager, "mail-cards@sebastian.local", cleanupAfterUninstall);
+    const disabling = addon => {
       goodbye(addon);
-      if (addon.id != "mail-cards@sebastian.local" || pendingUninstall) {
-        return;
-      }
-      pendingUninstall = {
-        onUninstalled: a => {
-          if (a.id == addon.id) {
-            AddonManager.removeAddonListener(pendingUninstall);
-            cleanupAfterUninstall();
-          }
-        },
-        onOperationCancelled: a => {
-          if (a.id == addon.id && !(a.pendingOperations & AddonManager.PENDING_UNINSTALL)) {
-            AddonManager.removeAddonListener(pendingUninstall);
-            pendingUninstall = null;
-          }
-        },
-      };
-      AddonManager.addAddonListener(pendingUninstall);
+      watcher.arm(addon);
     };
-    const addonListener = { onDisabling: goodbye, onUninstalling: uninstalling };
+    const addonListener = { onDisabling: disabling, onUninstalling: disabling };
     AddonManager.addAddonListener(addonListener);
     this.restorers.push(() => {
       clearTimeout(timer);

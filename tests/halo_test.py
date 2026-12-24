@@ -11851,6 +11851,34 @@ def menu_checks(m, results):
         return ok, f"{res}"
     check("Menüleiste: sieben feste Menüs wie die Apple-Apps, Einträge je Menü, Bereiche im Fenster-Menü (aktiver mit Häkchen), Kalender-Ansichten außerhalb des Kalenders ausgegraut", menubar_layout, results)
 
+    def menubar_fifth_name():
+        # Fenster-Menü (nur macOS): der Eintrag des fünften Bereichs trägt dessen Namen (Website/Erweiterung),
+        # bei „keiner“ ist er ausgeblendet, bei „Chat“ heißt er wieder „Chat“
+        res = m.js(r"""
+          const pop = d.getElementById("windowPopup");
+          if (!pop) return { mac: false };
+          const btn = d.getElementById("chatButton"), root = d.documentElement;
+          const oldTitle = btn.title, oldMode = root.getAttribute("mc-fifth");
+          const lies = async () => { pop.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
+            const x = pop.querySelector("#mcWinChat"); const r = x.hidden ? null : x.getAttribute("label");
+            pop.dispatchEvent(new w.Event("popuphiding", { bubbles: true })); return r; };
+          const out = { mac: true };
+          try {
+            await toMail();
+            btn.title = "Wetter X"; root.setAttribute("mc-fifth", "web"); out.web = await lies();
+            root.setAttribute("mc-fifth", "none"); out.none = await lies();
+            root.removeAttribute("mc-fifth"); out.chat = await lies();
+          } finally {
+            btn.title = oldTitle;
+            if (oldMode == null) root.removeAttribute("mc-fifth"); else root.setAttribute("mc-fifth", oldMode);
+          }
+          return out;""")
+        if res.get("mac") is False:
+            return True, "nur macOS"
+        ok = res.get("web") == "Wetter X" and res.get("none") is None and res.get("chat") == "Chat"
+        return ok, f"{res}"
+    check("Fenster-Menü: der Eintrag des fünften Bereichs trägt dessen Namen, bei „keiner“ ausgeblendet, bei Chat „Chat“", menubar_fifth_name, results)
+
     def menubar_view_layout():
         # View › Layout (darin „Message Pane“, Kürzel F8) und „Preview Lines“ stehen im Mail-Space sichtbar und bedienbar
         # direkt nach „Folder List“; außerhalb von Mail ausgegraut. Bis 3.43.4 fehlten beide (ausgeblendet, nur F8 und

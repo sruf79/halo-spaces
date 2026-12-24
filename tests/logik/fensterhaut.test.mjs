@@ -18,3 +18,8 @@ test("Fenster auf Bildschirmbreite zurück nur am Mac", () => {
   const f = impl.slice(impl.indexOf("const fitScreen = () => {"));
   assert.match(f.slice(0, 120), /Services\.appinfo\.OS != "Darwin"/);
 });
+
+test("Dialog-Kantenreset nur am Mac", () => {
+  const d = impl.slice(impl.indexOf("function dialogEdgeReset("));
+  assert.match(d.slice(0, 300), /Services\.appinfo\.OS != "Darwin"/);
+});

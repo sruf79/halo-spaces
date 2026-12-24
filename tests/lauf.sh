@@ -499,7 +499,10 @@ skript_runde() {   # <Art> <Minuten> <Ausgabedatei> <Befehl …> – setzt RUNDE
   print -r -- "$RUNDE_NR"$'\t'"$PHASE"$'\t'"$art"$'\t'"$(hm $t0)"$'\t'"$(hm)"$'\t'"$RUNDE_RC${TROCKEN:+ trocken}" >> $RUNDEN
   log "$art ($RUNDE_RC): $(tail -3 $out | tr '\n' ' ' | cut -c1-300)"
 }
-ursache() {   # 0 = Runde gemacht (ein Eintrag „Fehlgeschlagen“ untersucht, W7)
+# Nur eine Runde mit Urteil zählt als getan (urteil_da in lauf-hilfen.zsh; Maintainer 24.12.2026, Ausfall: eine Abnahme, die
+# denselben Eintrag immer wieder ausließ, hielt mit „abnahme && continue“ die Bau-Runde eine Stunde lang auf). Ohne Urteil
+# (ausgelassen, ohne Ergebnis, läuft schon, Fehler) Rückgabe 1: die Runde fällt zur Bau-Runde durch.
+ursache() {   # 0 = Runde mit Urteil (ein Eintrag „Fehlgeschlagen“ untersucht: gefunden oder ohne Befund, W7)
   local us=$T/ursachensuche.zsh fv=$T/fehlversuch.zsh k s=ursache-$(hm | tr -d :)
   (( FREI > 0 )) || return 1
   [[ -r $us && -r $fv ]] || { log "Ursachensuche: ${us:t} oder ${fv:t} fehlt (Teile 5–7) – übersprungen"; return 1 }
@@ -513,9 +516,12 @@ ursache() {   # 0 = Runde gemacht (ein Eintrag „Fehlgeschlagen“ untersucht, 
     skript_runde ursache 25 $PFX-$s.txt zsh $us 1
   fi
   { print "Ursachensuche $(hm): ${k//$'\t'/ – }"; tail -5 $PFX-$s.txt } >> $(abschnitt $s)
-  return 0
+  [[ -n $TROCKEN ]] && return 0
+  urteil_da ursache $PFX-$s.txt && return 0
+  log "Ursachensuche ohne Urteil – zählt als nichts getan, weiter zur Bau-Runde"
+  return 1
 }
-abnahme() {   # 0 = Runde gemacht; einziger Abnahme-Weg: tests/abnahme-je-lauf.zsh (Kandidaten, Mac, frei, Board selbst)
+abnahme() {   # 0 = Runde mit Urteil; einziger Abnahme-Weg: tests/abnahme-je-lauf.zsh (Kandidaten, Mac, frei, Board selbst)
   local abj=$T/abnahme-je-lauf.zsh s=abnahme-$(hm | tr -d :) z
   (( FREI > 0 )) || return 1
   [[ -r $abj ]] || { log "Abnahme: ${abj:t} fehlt (Teile 5–7) – übersprungen"; return 1 }
@@ -527,9 +533,12 @@ abnahme() {   # 0 = Runde gemacht; einziger Abnahme-Weg: tests/abnahme-je-lauf.z
   z=$(grep -m1 '^Abnahme je Lauf: ' $PFX-$s.txt)
   # nichts getan (keine Kandidaten, verschoben) oder Fehler (Board nicht lesbar) → nächster Schritt
   [[ $z == 'Abnahme je Lauf: '(keine|verschoben)* ]] && return 1
-  (( RUNDE_RC == 0 )) || return 1
+  [[ -n $TROCKEN ]] && { (( RUNDE_RC == 0 )) || return 1; return 0 }
   { print "Abnahme je Lauf $(hm):"; tail -8 $PFX-$s.txt } >> $(abschnitt $s)
-  return 0
+  # ohne Urteil (nur ausgelassen, ohne Ergebnis, läuft schon, Fehler): nichts getan, weiter zur Bau-Runde
+  urteil_da abnahme $PFX-$s.txt && return 0
+  log "Abnahme ohne Urteil – zählt als nichts getan, weiter zur Bau-Runde"
+  return 1
 }
 
 # ======================= Schritt 4: frei messen =======================
@@ -819,8 +828,8 @@ while true; do
   rot && continue                            # 2
   FENSTER_BIS=
   puls frei; frei_messen                     # 4 (vor 3: Abnahme nur bei frei > 0)
-  ursache && continue                        # 3a Ursachensuche (Fehlgeschlagen)
-  abnahme && continue                        # 3b Abnahme je Lauf
+  ursache && continue                        # 3a Ursachensuche (Fehlgeschlagen); ohne Urteil weiter
+  abnahme && continue                        # 3b Abnahme je Lauf; ohne Urteil weiter zur Bau-Runde
   if [[ $PHASE == abend ]]; then
     ohne_claude "nach $K[LETZTER_BEGINN] keine neue Gruppe"
   elif [[ -n $FENSTER_BIS ]] && (( FENSTER_BIS > $(jetzt) )); then

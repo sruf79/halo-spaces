@@ -74,6 +74,41 @@ function showValue(control, value) {
     if (control.selectedIndex < 0) control.selectedIndex = 0;
   } else if (control.tagName == "INPUT") control.value = value ?? "";
 }
+// Speichern einer Zeile: Schalter und Auswahlen zeigen danach den gespeicherten Stand (gesperrte
+// Vorgabe, Fehler). Textfelder (Adresse) fasst das Speichern nie an: die Erweiterung liefert den
+// bereinigten Wert, der nie gleich dem Getippten ist, und man tippt womöglich gerade weiter;
+// ohne Fehler gilt das als gespeichert, settings bekommt den gelieferten Wert
+function saveRow(row, badge, getControl) {
+  const textField = row.type == "url";
+  return async value => {
+    const res = await applySetting(settings, (k, v) => api.setSetting(k, v), row.key, value);
+    const control = getControl();
+    if (control && !res.ok && !textField) showValue(control, res.value);
+    if (res.error) throw res.error;
+    if (res.ok || textField) flash(badge);
+    updateDependent();
+  };
+}
+
+// Adressfeld (fünfter Bereich): speichert nach einer Tipp-Pause von 0,8 s, ohne das Feld zu ändern
+function urlField(row, id, save) {
+  const input = el("input", { id, type: "url", value: settings[row.key] || "", placeholder: row.placeholder || "", spellcheck: false, class: "place" });
+  const status = el("span", { class: "hint status" });
+  let timer = null;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      try {
+        await save(input.value.trim());
+        status.textContent = "";
+      } catch {
+        status.textContent = t("Not a valid web address");
+      }
+    }, 800);
+  });
+  return { input, status };
+}
+
 // Fokus kehrt zurück (z. B. von einer zweiten offenen Seite): Schalter und Auswahlen neu lesen
 async function syncFromStore() {
   let fresh;
@@ -233,14 +268,7 @@ async function render() {
         label.after(el("span", { class: "info", title: row.info, "aria-label": row.info, role: "img", textContent: "ⓘ" }));
       }
       let control;
-      const save = async value => {
-        const res = await applySetting(settings, (k, v) => api.setSetting(k, v), row.key, value);
-        // Anzeige folgt dem gespeicherten Stand, nicht dem Wunsch
-        if (control && !res.ok) showValue(control, res.value);
-        if (res.error) throw res.error;
-        if (res.ok) flash(badge);
-        updateDependent();
-      };
+      const save = saveRow(row, badge, () => control);
       if (row.type == "select") {
         // feste Auswahl (options) oder Liste von der Erweiterung (choices: [{ value, label }])
         const list = row.choices ? settings[row.choices] || [] : row.options.map(o => ({ value: o,
@@ -358,20 +386,7 @@ async function render() {
         text.append(status);
         control = el("span", { class: "place-box" }, menu, input, list);
       } else if (row.type == "url") {
-        const input = el("input", { id, type: "url", value: settings[row.key] || "", placeholder: row.placeholder || "", spellcheck: false, class: "place" });
-        const status = el("span", { class: "hint status" });
-        let timer = null;
-        input.addEventListener("input", () => {
-          clearTimeout(timer);
-          timer = setTimeout(async () => {
-            try {
-              await save(input.value.trim());
-              status.textContent = "";
-            } catch {
-              status.textContent = t("Not a valid web address");
-            }
-          }, 800);
-        });
+        const { input, status } = urlField(row, id, save);
         text.append(status);
         control = input;
       } else if (row.type == "textarea") {

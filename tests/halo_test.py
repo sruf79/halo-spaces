@@ -14409,6 +14409,73 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: Vorkommen einer Serie „… und alle zukünftigen“ löschen bzw. bearbeiten teilt die Serie wie Apple Kalender (Zahl der Wiederholungen bleibt, alte Serie bleibt bei abgelehntem Anlegen), Einladungen anderer Organisatoren nicht", occurrence_following, results)
 
+    def occurrence_following_alarm():
+        # „… und alle zukünftigen“, während die Erinnerung der Serie kommt: halo.spaces schreibt sie als erledigt in die
+        # Serie, der Stand vom Öffnen ist dann alt. Vorher lehnte der lokale Kalender das Kürzen ab, die alte Serie lief
+        # neben der neuen weiter (jeder künftige Termin doppelt), beim Löschen blieb die Serie unverändert.
+        res = m.js(CAL_CHECK_JS + r"""
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const AA = Cu.evalInSandbox("AlarmAlerts", ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global);
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const c = testCalendar();
+          const mk = async title => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = cal.dtz.now(); s.day -= 3; s.hour = 10; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1;
+            e.startDate = s; e.endDate = en; e.recurrenceInfo = new CalRecurrenceInfo(e);
+            e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=10"));
+            const al = new CalAlarm(); al.related = Ci.calIAlarm.ALARM_RELATED_START; const off = cal.createDuration(); off.minutes = -10;
+            al.offset = off; al.action = "DISPLAY"; e.addAlarm(al); return c.addItem(e); };
+          const occAt = (it, n) => { const r = it.startDate.clone(); r.day += n; return it.recurrenceInfo.getOccurrenceFor(r); };
+          const count = it => { const e = it.startDate.clone(); e.day += 60; return it.recurrenceInfo.getOccurrenceDates(it.startDate, e, 50).length; };
+          const all = async () => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => /^Halo Mahnt/.test(i.title));
+          // die Erinnerung kommt (Attrappe statt Wartezeit): halo.spaces meldet sie und speichert sie als erledigt
+          const remind = async (it, out) => { const now = await c.getItem(it.id), occ = occAt(now, 5), gen = now.generation;
+            AA.onAlarm(occ, occ.getAlarms()[0]);
+            for (let t = 0; t < 100 && (await c.getItem(it.id)).generation == gen; t++) await wait(50);
+            out.push((await c.getItem(it.id)).generation > gen); };
+          const press = b => (b.doCommand ? b.doCommand() : b.click());
+          const prompt = async () => { const pw = await occWin(); if (!pw) return null; await ruhig(600);
+            return { pw, b: pw.document.getElementById("accept-allfollowing-button") }; };
+          const out = { acked: [] };
+          let pw = null, dw = null;
+          try {
+            AA.alerts = { showAlertWithCallbacks() {}, showAlert() {} };
+            await toCalendar(); w.switchToView("week"); await ruhig(800);
+            // Bearbeiten: Erinnerung kommt, während der Dialog offen ist
+            const b = await mk("Halo Mahnt Bearbeiten");
+            later(() => w.modifyEventWithDialog(occAt(b, 5), true));
+            let p = await prompt(); if (!p) return { prompt: "edit" };
+            pw = p.pw; press(p.b); await till(() => pw.closed, 4000);
+            dw = await winUrl("calendar-event-dialog"); if (!dw) return { dialog: false };
+            const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+              return f?.document.readyState == "complete" && f.document.getElementById("item-title") && f.gStartTime && f; }, 8000);
+            await ruhig(600);
+            await remind(b, out.acked);
+            iw.document.getElementById("item-title").value = "Halo Mahnt Neu";
+            iw.onCommandSave(false);
+            for (let t = 0; t < 60 && count(await c.getItem(b.id)) == 10; t++) await wait(100);
+            const n = (await all()).filter(i => i.title == "Halo Mahnt Neu");
+            out.edit = [count(await c.getItem(b.id)), n.length, n[0] ? count(n[0]) : 0];
+            if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
+            // Löschen: Erinnerung kommt, während die Rückfrage offen ist
+            const d2 = await mk("Halo Mahnt Loeschen");
+            later(() => w.calendarViewController.deleteOccurrences([occAt(d2, 5)], false, false));
+            p = await prompt(); if (!p) return { ...out, prompt: "delete" };
+            pw = p.pw; await remind(d2, out.acked); press(p.b); await till(() => pw.closed, 4000);
+            for (let t = 0; t < 60 && count(await c.getItem(d2.id)) == 10; t++) await wait(100);
+            out.del = count(await c.getItem(d2.id));
+          } finally {
+            AA.alerts = null;
+            for (const x of [pw, dw]) if (x && !x.closed) { x.close(); await till(() => x.closed, 4000); }
+            await ruhig(300);
+            for (const x of await all()) { try { await c.deleteItem(x); } catch {} }
+          }
+          return out;""")
+        ok = res.get("acked") == [True, True] and res.get("edit") == [5, 1, 5] and res.get("del") == 5
+        return ok, f"{res}"
+    check("Kalender: „… und alle zukünftigen“ teilt die Serie auch, wenn währenddessen ihre Erinnerung kommt", occurrence_following_alarm, results)
+
     def quick_segment():
         # Schnellfenster: gewähltes Segment („Termin“/„Aufgabe“) heller als die Spur – dunkel früher dunkler (#1E1E1E)
         res = m.js(CAL_CHECK_JS + r"""

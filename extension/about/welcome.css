@@ -124,75 +124,6 @@ select {
   padding-inline-start: 9px;
 }
 
-/* Zurück: auf allen Systemen im Fuß links in der Zeile der Punkte
-   (Maintainer 24.12.2026: „ich möchte ein konsistentes design für alle
-   betriebssyteme“; designer: Klickfläche 28 × 28, linke Kante 28 px, untere
-   Kante 91 px über dem unteren Rand). Auf Seite 1 blendet er aus (0,2 s)
-   und ist nicht erreichbar */
-.back {
-  position: absolute;
-  z-index: 2;
-  padding: 0;
-  border: 0;
-  background: none;
-  display: grid;
-  place-items: center;
-  -moz-window-dragging: no-drag;
-  transition: opacity 0.2s;
-}
-
-.back.off {
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.2s, visibility 0s linear 0.2s;
-}
-
-.back svg {
-  position: relative;
-  width: 10px;
-  height: 16px;
-  fill: none;
-  stroke: var(--mt-text-secondary);
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-footer .back {
-  left: 0;
-  bottom: 77px;
-  width: 28px;
-  height: 28px;
-  border-radius: 14px;
-}
-
-/* Überfahren: runde Fläche 24 px, Textfarbe mit 7 % (gedrückt 13 %), Pfeil
-   in der vollen Textfarbe; Fokusring innen an der Kante (sonst berührt er
-   den Hauptknopf) */
-footer .back::before {
-  content: "";
-  position: absolute;
-  inset: 2px;
-  border-radius: 12px;
-}
-
-footer .back:hover::before {
-  background: color-mix(in srgb, var(--mt-text) 7%, transparent);
-}
-
-footer .back:hover:active::before {
-  background: color-mix(in srgb, var(--mt-text) 13%, transparent);
-}
-
-footer .back:hover svg {
-  stroke: var(--mt-text);
-}
-
-footer .back:focus-visible {
-  outline-offset: -2px;
-}
-
-
 /* Seiten: übereinander, nur Verschiebung und Deckkraft (0,36 s, 28 px) */
 .page {
   position: absolute;
@@ -219,8 +150,6 @@ footer .back:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .back,
-  .back.off,
   .page,
   .today .sun,
   .today .temp {
@@ -254,7 +183,8 @@ h2 {
   color: var(--mt-bad);
 }
 
-#page-fifth .sub {
+#page-fifth .sub,
+#page-glow .sub {
   margin-bottom: 12px;
 }
 
@@ -878,7 +808,8 @@ h2 {
   color: var(--mt-accent);
 }
 
-/* unten: Punkte, Hauptknopf, grauer Text (Skip bzw. Open Settings) */
+/* unten: Punkte, Hauptknopf über die ganze Breite, darunter grau „Skip“
+   (Seite 1) bzw. „Back“ (Seite 2 bis 4) an derselben Stelle (Fassung 12) */
 footer {
   position: absolute;
   left: 28px;
@@ -934,10 +865,28 @@ footer {
   padding: 0 12px;
   border: 0;
   background: none;
+  min-width: 104px;
+  border-radius: 16px;
   font-size: 13px;
+  font-weight: 400;
+  text-decoration: none;
   color: var(--mt-text-secondary);
 }
 
-.secondary.blank {
-  visibility: hidden;
+.secondary:hover {
+  color: var(--mt-text);
+}
+
+.secondary:hover:active {
+  color: color-mix(in srgb, var(--mt-text) 60%, transparent);
+}
+
+/* Fokusring nach innen, sonst berührt er den blauen Knopf (4 px Abstand) */
+.secondary:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Seite 4: „Open Settings“ mittig direkt unter der Auswahl (Fassung 12, Lage A) */
+.settings-link {
+  margin-top: 6px;
 }

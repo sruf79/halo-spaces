@@ -19583,7 +19583,7 @@ def run_checks(m, version, profile, results):
                         logo: Math.round(cur?.querySelector(".logo")?.getBoundingClientRect().height || 0),
                         version: /Version|\d+\.\d+\.\d+/.test(hd.body.textContent),
                         size: [hw.innerWidth, hw.innerHeight], titlebar: hd.documentElement.hasAttribute("mc-titlebar"),
-                        back: !hd.getElementById("back").classList.contains("off") || hd.getElementById("back").tabIndex != -1, primary: hd.getElementById("primary").textContent,
+                        back: !!hd.getElementById("back"), primary: hd.getElementById("primary").textContent,
                         secondary: hd.getElementById("secondary").textContent, dots: [...hd.querySelectorAll(".dots i")].map(i => i.classList.contains("on") ? 1 : 0).join(""),
                         inert: [...hd.querySelectorAll(".page")].map(p => p.inert ? 1 : 0).join(""),
                         shown: Services.prefs.getBoolPref(P + "welcomeShown", false), note: Services.prefs.getBoolPref(P + "platformNoteShown", false),
@@ -20168,7 +20168,7 @@ def run_checks(m, version, profile, results):
         const d = hw.document, out = [];
         for (const p of d.querySelectorAll(".page")) {
           const pr = p.getBoundingClientRect();
-          for (const e of p.querySelectorAll(".picture, .logo, h1, h2, .sub, .notes:not([hidden]), .group, .status")) {
+          for (const e of p.querySelectorAll(".picture, .logo, h1, h2, .sub, .notes:not([hidden]), .group, .status, .settings-link")) {
             const r = e.getBoundingClientRect();
             if (r.top < pr.top - 1 || r.bottom > pr.bottom + 1) out.push(`${p.id} ${e.className || e.tagName} ${Math.round(r.top)}–${Math.round(r.bottom)} / ${Math.round(pr.top)}–${Math.round(pr.bottom)}`);
           }
@@ -20205,21 +20205,21 @@ def run_checks(m, version, profile, results):
             const size = () => sizes.add(hw.innerWidth + "x" + hw.innerHeight);
             const fetches = () => Cu.evalInSandbox("__mcFetches", g);
             size(); out.dashes = hd.body.textContent.includes(" – ");
+            out.skipPos = (r => [Math.round(r.left + r.width / 2), Math.round(r.top), Math.round(r.height)])($("secondary").getBoundingClientRect());
+            out.primary0 = (r => [Math.round(r.left + r.width / 2), Math.round(r.top), Math.round(r.height)])($("primary").getBoundingClientRect());
             // Seite 1 → 2 mit Return
             taste(hw, hd.body, "Enter"); out.enter = await seite(hw, 1); size();
-            out.p2 = { checked: gewaehlt(hw, "weather-group"), focus: hd.activeElement == zeile(hw, "weather-group", "off"), back: !$("back").classList.contains("off") && $("back").tabIndex == 0,
+            out.p2 = { checked: gewaehlt(hw, "weather-group"), focus: hd.activeElement == zeile(hw, "weather-group", "off"),
                        secondary: hw.getComputedStyle($("secondary")).visibility, weather: $("page-weather").dataset.weather,
                        rows: [...hd.querySelectorAll("#weather-group .row .name")].map(e => e.textContent) };
-            // Pfeil: auf allen Systemen im Fuß links in der Zeile der Punkte
-            await until(() => hw.getComputedStyle($("back")).opacity == "1", 3000);
-            const br = $("back").getBoundingClientRect(), dr = hd.querySelector(".dots").getBoundingClientRect();
-            out.arrow0 = { titlebar: hd.documentElement.hasAttribute("mc-titlebar"), left: Math.round(br.left), w: Math.round(br.width), h: Math.round(br.height),
-                           bottom: Math.round(hw.innerHeight - br.bottom), mid: Math.round(Math.abs((br.top + br.bottom) / 2 - (dr.top + dr.bottom) / 2)),
-                           inFoot: !!$("back").closest("footer"), dotsMid: Math.round(Math.abs((dr.left + dr.right) / 2 - hw.innerWidth / 2)) };
+            // „Back“ grau mittig unter dem Hauptknopf, genau dort, wo auf Seite 1 „Skip“ stand (Fassung 12, alle Systeme gleich)
+            const lage = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top), Math.round(r.height)]; };
+            out.backPos = { text: $("secondary").textContent, pos: lage($("secondary")), skipPos: out.skipPos, arrow: !!$("back"),
+                            primary: lage($("primary")), primary0: out.primary0 };
             // „Not now“ und weiter: keine Anfrage nach außen
             $("primary").click(); out.p3 = await seite(hw, 2); size();
             out.notNow = { fetches: fetches(), on: Services.prefs.getBoolPref(P + "weather", false) };
-            $("back").click(); out.backOk = await seite(hw, 1);
+            $("secondary").click(); out.backOk = await seite(hw, 1);
             // Pfeil hoch: „City …“ gewählt, Feld in der Zeile mit Fokus
             taste(hw, zeile(hw, "weather-group", "off"), "ArrowUp"); await ruhig(200);
             const city = $("city-input");
@@ -20252,6 +20252,9 @@ def run_checks(m, version, profile, results):
             out.web = { mode: Services.prefs.getStringPref(P + "fifthSpace", ""), url: Services.prefs.getStringPref(P + "fifthSpaceUrl", ""), page: hd.documentElement.dataset.page };
             taste(hw, hd.body, "Enter"); out.p4 = await seite(hw, 3); size();
             // Seite 4: Vorauswahl = Sidebar glow (an), wirkt sofort
+            const gr = $("glow-group").getBoundingClientRect(), sr2 = $("open-settings").getBoundingClientRect(), fr = hd.querySelector("footer").getBoundingClientRect();
+            out.settings = { text: $("open-settings").textContent, below: sr2.top >= gr.bottom && sr2.top - gr.bottom <= 10,
+                             mid: Math.abs((sr2.left + sr2.right) / 2 - (gr.left + gr.right) / 2) <= 1, aboveFoot: sr2.bottom <= fr.top };
             out.glow = { checked: gewaehlt(hw, "glow-group"), primary: $("primary").textContent, secondary: $("secondary").textContent,
                          rows: [...hd.querySelectorAll("#glow-group .row .name")].map(e => e.textContent) };
             zeile(hw, "glow-group", "no").click(); await ruhig(100);
@@ -20279,11 +20282,11 @@ def run_checks(m, version, profile, results):
         if res.get("window") is False:
             return False, f"{res}"
         p2, nn, ar, sg, el, ct, p3, bad, wb, gl = (res.get(k) or {} for k in ("p2", "notNow", "arrow", "suggest", "escList", "city", "p3", "bad", "web", "glow"))
-        a0 = res.get("arrow0") or {}
-        # auf allen Systemen gleich (Maintainer 24.12.2026): im Fuß links in der Zeile der Punkte
-        arrow_ok = (a0.get("inFoot") and a0.get("left") == 28 and a0.get("w") == 28 and a0.get("h") == 28
-                    and abs(a0.get("bottom", 0) - 91) <= 1 and a0.get("mid", 9) <= 1)
-        ok = (res.get("enter") and arrow_ok and a0.get("dotsMid", 9) <= 1 and p2.get("checked") == "off" and p2.get("focus") and p2.get("back") and p2.get("secondary") == "hidden"
+        bp, st2 = res.get("backPos") or {}, res.get("settings") or {}
+        # Back an der Stelle von Skip, Hauptknopf überall gleich; kein Pfeil (Fassung 12, alle Systeme gleich)
+        back_ok = (bp.get("text") == "Back" and bp.get("pos") == bp.get("skipPos") and not bp.get("arrow") and bp.get("primary") == bp.get("primary0")
+                   and st2.get("text") == "Open Settings" and st2.get("below") and st2.get("mid") and st2.get("aboveFoot"))
+        ok = (res.get("enter") and back_ok and p2.get("checked") == "off" and p2.get("focus") and p2.get("secondary") == "visible"
               and p2.get("weather") == "off" and p2.get("rows") == ["My Location", "City …", "Not now"]
               and res.get("p3") and nn.get("fetches") == 0 and nn.get("on") is False and res.get("backOk")
               and ar.get("checked") == "city" and ar.get("field") and ar.get("focus") and ar.get("inRow")
@@ -20293,13 +20296,48 @@ def run_checks(m, version, profile, results):
               and res.get("p3b") and p3.get("checked") == "chat" and p3.get("title") == "What goes in the fifth space?"
               and bad.get("page") == "2" and bad.get("text") == "Not a valid web address" and bad.get("bad") and bad.get("sameH") and bad.get("mode") == "chat"
               and res.get("hintGone") and wb.get("mode") == "web" and wb.get("url") == "https://kalender.example.com/" and wb.get("page") == "2"
-              and res.get("p4") and gl.get("checked") == "yes" and gl.get("primary") == "Done" and gl.get("secondary") == "Open Settings"
+              and res.get("p4") and gl.get("checked") == "yes" and gl.get("primary") == "Done" and gl.get("secondary") == "Back"
               and gl.get("rows") == ["Yes, let it glow", "No, keep it clean"] and gl.get("no") is False and gl.get("yes") is True
               and "0.36s" in (res.get("motion") or "") and res.get("reduced") == "0s"
               and len(res.get("sizes") or []) == 1 and not res.get("dashes") and not res.get("endDashes") and res.get("escClosed"))
         return ok, f"{res}"
     check("Begrüßung Schritt für Schritt: vier Seiten gleich groß, Tastatur, „Not now“ ohne Anfrage, Stadt mit Vorschlägen über dem Inhalt, "
           "ungültige Webseite hält die Seite (Hinweis statt Untertitel), Farben sofort, „Bewegung reduzieren“", welcome_steps, results)
+
+    def welcome_double_click():
+        # Begrüßung: Klicksperre 0,5 s nur für die Maus – Doppelklick auf „Back“ auf Seite 2 landet auf Seite 1 und schließt
+        # das Fenster nicht (der zweite Klick träfe „Skip“), Doppelklick auf „Continue“ auf Seite 3 landet auf Seite 4 und
+        # schließt nicht (der zweite träfe „Done“); mit der Tastatur (Klick ohne Mausdruck) nie gesperrt
+        res = m.js(WELCOME_HILFEN + r"""
+          const out = {};
+          try {
+            const hw = await oeffne();
+            if (!hw) return { window: false };
+            const hd = hw.document, $ = id => hd.getElementById(id);
+            const maus = el => el.dispatchEvent(new hw.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+            const doppel = el => { maus(el); el.dispatchEvent(new hw.MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 })); };
+            $("primary").click(); await seite(hw, 1);
+            doppel($("secondary")); await ruhig(200);
+            out.back = { open: !!welcomeWin() && !hw.closed, page: hd.documentElement.dataset.page };
+            await ruhig(600);
+            $("primary").click(); await seite(hw, 1); $("primary").click(); await seite(hw, 2);
+            doppel($("primary")); await ruhig(200);
+            out.cont = { open: !!welcomeWin() && !hw.closed, page: hd.documentElement.dataset.page };
+            // Tastatur: Klick ohne Mausdruck (detail 0) gleich nach dem Wechsel wirkt
+            $("secondary").click(); await seite(hw, 2); $("primary").click(); await ruhig(100);
+            out.keyboard = { page: hd.documentElement.dataset.page };
+            $("primary").click();
+            out.keyboard.closed = !!(await until(() => !welcomeWin(), 3000));
+          } finally {
+            welcomeWin()?.close();
+          }
+          return out;""")
+        if res.get("window") is False:
+            return False, f"{res}"
+        b, c, k = (res.get(x) or {} for x in ("back", "cont", "keyboard"))
+        ok = (b.get("open") and b.get("page") == "0" and c.get("open") and c.get("page") == "3" and k.get("page") == "3" and k.get("closed"))
+        return ok, f"{res}"
+    check("Begrüßung: Doppelklick auf „Back“ (Seite 2) bzw. „Continue“ (Seite 3) schließt das Fenster nicht (Klicksperre 0,5 s nur für die Maus)", welcome_double_click, results)
 
     def welcome_addons():
         # Begrüßung, Zeile „Add-on“ auf Seite 3 mit 0, 1 und 3 Bereichen fremder Add-ons (beim Betreten der Seite neu

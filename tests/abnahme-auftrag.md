@@ -54,8 +54,10 @@ Urteil (genau eines je Eintrag)
   designers).
 - maintainer: eine Geschmacksfrage, die weder Vorlage noch Regel entscheidet. Eine Frage in einem Satz, die sich mit
   „ja“ oder „nein“ eindeutig beantworten lässt (Lehre des Designers vom 18.11.2026). Kommt in den Morgenbrief.
-- ausgelassen: nicht prüfbar (Grund, z. B. neon dauerhaft belegt, Vorlage fehlt, Commit nicht im Release). Wird
-  beim nächsten Abnahme-Lauf erneut versucht. Halb fertige Einträge sind prüfbar: Urteil „rest“, nicht „ausgelassen“.
+- ausgelassen: nicht prüfbar (Grund, z. B. neon dauerhaft belegt, Vorlage fehlt, Commit nicht im Release). Das Skript
+  meldet den Grund einmal dem director und prüft den Eintrag erst wieder, wenn sein Text am Board geändert ist oder am
+  nächsten Tag (Maintainer 24.12.2026); nenne den Grund daher so, dass er sich am Eintrag beheben lässt (z. B. welcher
+  Hash falsch ist). Halb fertige Einträge sind prüfbar: Urteil „rest“, nicht „ausgelassen“.
 Im Zweifel nicht „abgenommen“. Ein Mangel braucht einen Messwert oder eine zitierte Regel, sonst „maintainer“ oder
 „ausgelassen“. Die Wörter „zur Abnahme“ und in Mangel und Rest „abgenommen“ nicht verwenden (das Skript läse sie als Markierung).
 

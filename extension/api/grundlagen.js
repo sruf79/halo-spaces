@@ -1328,6 +1328,7 @@ class AvatarResolver {
         .then(result => {
           if (result) {
             this.byEmail.set(email, result);
+            mapBegrenzen(this.byEmail, LOGO_MAX_ANZAHL);
           }
           return result;
         });

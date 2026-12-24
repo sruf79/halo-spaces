@@ -507,8 +507,9 @@ class EnhancerMailliste {
         }
         TagMenus.placeIcons(popup);
       };
+      // (das Menü der Menüleiste hört jede Mailansicht im Hauptfenster: nur die des vorderen Tabs richtet es)
       const onTagMenu = e => {
-        if (e.target.querySelector?.(":scope > menuitem.mc-tag-item")) {
+        if (frontMailView(win) && e.target.querySelector?.(":scope > menuitem.mc-tag-item")) {
           syncTags(e.target);
         }
       };

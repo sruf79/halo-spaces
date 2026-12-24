@@ -91,6 +91,13 @@ function listRowCommand(command, target) {
   return LIST_ROW_CMDS.has(command) && !!target?.closest?.("#threadTree");
 }
 
+// Mailansicht im vorderen Mail-Tab (bzw. eigenes Fenster, das hat keine Tabs): nur sie richtet die Menüs der
+// Menüleiste nach ihrer Karte (sonst zeigte das Schlagwort-Menü die Karte eines Tabs im Hintergrund)
+function frontMailView(win) {
+  const tabs = win?.top?.document?.getElementById("tabmail");
+  return !tabs || tabs.currentAbout3Pane == win;
+}
+
 // Mail der Karte, auf die die Mailbefehle dieser Mailansicht gerade wirken; null = Auswahl der Liste.
 // Einzige Quelle: mailContext.__mcCardHdr (mailliste.js, hookCardCommands)
 function cardHdrOf(mailWin) {

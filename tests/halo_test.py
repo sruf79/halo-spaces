@@ -15957,6 +15957,59 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: „Month“ ist die stufenlose Mehrwochen-Ansicht (Umschalter Day | Week | Month, Monatsanfang oben, Pfeile je Monat, Today, Minikalender, Menü, gemerkte Ansicht, sechs Wochen, Einstellungen)", month_is_multiweek, results)
 
+    def month_few_weeks_day_on_top():
+        # GitHub #94 (Board Uvuaw, ändert Variante A vom 17.11.2026 nur für zwei bis vier Wochen): ein Tag von außen
+        # (Minikalender/goToDate, goToDay wie Suche und Öffnen, „Today“) zeigt bei 2–4 Wochen seine Woche oben und ist
+        # gewählt; ab fünf Wochen (auch Vorgabe sechs) bleibt die Woche des Monatsersten oben; Pfeile springen um einen
+        # Monat mit der Woche des Ersten oben; „vergangene Wochen“ zählt nicht; Wochenbeginn Sonntag und Montag
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar();
+          const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
+          const iso = dt => dt ? `${dt.year}-${dt.month + 1}-${dt.day}` : null;
+          const P = Services.prefs;
+          const merk = k => P.prefHasUserValue(k) ? P.getIntPref(k) : null;
+          const zurueck = (k, v) => v === null ? P.clearUserPref(k) : P.setIntPref(k, v);
+          const was = { weeks: merk("calendar.weeks.inview"), start: merk("calendar.week.start"), prev: merk("calendar.previousweeks.inview") };
+          const tag = s => { const t = cal.createDateTime(s); t.isDate = true; return t; };
+          const wk = dt => iso(cal.weekInfoService.getStartOfWeek(dt));
+          const first = dt => { const c = dt.clone(); c.day = 1; return c; };
+          const oben = (n, dt) => n <= 4 ? wk(dt) : wk(first(dt));
+          const out = {};
+          try {
+            d.getElementById("calTabMonth").click(); await ruhig(800);
+            P.setIntPref("calendar.previousweeks.inview", 1);
+            for (const start of [0, 1]) {
+              P.setIntPref("calendar.week.start", start); await ruhig(400);
+              for (const n of [2, 3, 4, 5, 6]) {
+                P.setIntPref("calendar.weeks.inview", n);
+                await bis(() => mv.weeksInView == n, n + " Wochen", 4000); await ruhig(500);
+                const r = {};
+                w.goToDate(tag("20270128")); await ruhig(700);
+                r.mini = [iso(mv.rangeStartDate) == oben(n, tag("20270128")), iso(mv.selectedDay) == "2027-1-28"];
+                mv.goToDay(tag("20270130")); await ruhig(700);
+                r.go = [iso(mv.rangeStartDate) == oben(n, tag("20270130")), iso(mv.selectedDay) == "2027-1-30"];
+                d.getElementById("nextViewButton").click(); await ruhig(700);
+                r.next = iso(mv.rangeStartDate) == wk(tag("20270201"));
+                d.getElementById("previousViewButton").click(); await ruhig(700);
+                r.prev = iso(mv.rangeStartDate) == wk(tag("20270101"));
+                d.getElementById("calendar_view_today_command").doCommand(); await ruhig(700);
+                const heute = cal.dtz.now(); heute.isDate = true;
+                r.today = [iso(mv.rangeStartDate) == oben(n, heute), iso(mv.selectedDay) == iso(heute)];
+                out[start + ":" + n] = r;
+              }
+            }
+          } finally {
+            zurueck("calendar.weeks.inview", was.weeks); zurueck("calendar.week.start", was.start); zurueck("calendar.previousweeks.inview", was.prev);
+            await ruhig(500);
+            d.getElementById("calendar_week-view_command").doCommand(); await ruhig(400);
+          }
+          return out;""")
+        gut = lambda r: (isinstance(r, dict) and r.get("mini") == [True, True] and r.get("go") == [True, True]
+                         and r.get("next") is True and r.get("prev") is True and r.get("today") == [True, True])
+        ok = len(res) == 10 and all(gut(r) for r in res.values())
+        return ok, f"{res}"
+    check("Kalender: Month mit zwei bis vier Wochen zeigt die Woche des gewählten Tages oben (Minikalender, goToDay, Today), ab fünf Wochen die Woche des Ersten; Pfeile je Monat; Wochenbeginn Sonntag und Montag (GitHub #94)", month_few_weeks_day_on_top, results)
+
     def cal_prefs_fixed():
         # Einstellungen › Kalender: „Events and Tasks“ und „New Calendar Event Dialog (EXPERIMENTAL)“ entfallen
         # (Maintainer 19.12.2026, Board TD-zQ); Termin 60 Minuten, Aufgaben ohne Start/Fälligkeit, nicht im Tab,

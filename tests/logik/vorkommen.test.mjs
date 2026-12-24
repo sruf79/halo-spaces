@@ -72,6 +72,8 @@ function folgendeFenster({ start = true, end = true, stapel = true, stapelBeimSt
   ctx.splitSeries = () => split;
   const calendar = { id: "k1" };
   const parent = { calendar };
+  // wie Thunderbirds calICalendar.getItem (Promise); currentHead liest die Serie vor dem Kürzen frisch
+  calendar.getItem = async () => parent;
   const occ = { isEvent: () => true, parentItem: parent, recurrenceId: {}, calendar };
   const log = { modify: [], dialog: [], tx: [], commit: [] };
   const batch = { commit: t => (log.commit.push(t), Promise.resolve()) };

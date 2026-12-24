@@ -23,6 +23,7 @@ const UNDO_SEND_PREF = "extensions.mailcards.undoSend";
 const UNDO_SEND_CHOICES = [0, 10, 20, 30];
 const UndoSend = {
   pending: new Map(), // Verfassen-Fenster → { msgType, timer, until }
+  sending: new Map(), // Verfassen-Fenster → { msgType, run }, solange Thunderbird die Mail verschickt
   delay() {
     return Math.max(0, Services.prefs.getIntPref(UNDO_SEND_PREF, 10));
   },
@@ -42,6 +43,9 @@ const UndoSend = {
       this.hold(win, msgType);
     };
     win.addEventListener("compose-send-message", onSend, true);
+    // neues Fenster während einer Wartezeit: halo bleibt beim Beenden zuerst dran (nach dem Laden, dann hat
+    // Thunderbird den Beobachter des Fensters angemeldet)
+    win.setTimeout(() => this.pending.size && this.observeQuit(), 0);
     // (Merkmal mit weg: sonst hängte sich die neue Fassung nach einem Update ohne Neustart in ein offenes
     // Verfassen-Fenster nicht mehr ein, die Mail ging dort ohne Wartezeit hinaus)
     cleanups?.add(() => {
@@ -66,26 +70,38 @@ const UndoSend = {
     this.observeQuit();
     this.render();
   },
+  // true, wenn die Mail draußen ist: Thunderbird fängt Fehler selbst ab und kehrt normal zurück, schließt das
+  // Fenster aber nur nach Erfolg
   async send(win) {
     const entry = this.pending.get(win);
     if (!entry) {
-      return;
+      return this.sending.get(win)?.run;
     }
     win.clearTimeout(entry.timer);
     this.pending.delete(win);
     this.render();
     if (win.closed) {
-      return;
+      return true;
     }
+    const run = this.complete(win, entry.msgType);
+    this.sending.set(win, { msgType: entry.msgType, run });
+    try {
+      return await run;
+    } finally {
+      this.sending.delete(win);
+    }
+  },
+  async complete(win, msgType) {
     win.__mcSendNow = true;
     try {
-      await win.CompleteGenericSendMessage(entry.msgType);
+      await win.CompleteGenericSendMessage(msgType);
     } catch (e) {
       log("undo send error", e);
       this.setVisible(win, true);
     } finally {
       win.__mcSendNow = false;
     }
+    return win.closed;
   },
   undo(win) {
     const entry = this.pending.get(win);
@@ -100,14 +116,19 @@ const UndoSend = {
       win.focus();
     }
   },
-  // Thunderbird wird beendet: wartende Mails jetzt senden, danach beenden
+  // Thunderbird wird beendet: wartende Mails jetzt senden, danach beenden. Der zuletzt angemeldete Beobachter kommt
+  // zuerst dran, deshalb bei jedem Halten neu anmelden: sonst fragt Thunderbird vorher für das unsichtbare Fenster
+  // „Speichern?“, legt die Mail in die Entwürfe und schließt es, und sie geht nie hinaus
   observeQuit() {
     if (this.quitObserver) {
+      Services.obs.removeObserver(this.quitObserver, "quit-application-requested");
+      Services.obs.addObserver(this.quitObserver, "quit-application-requested");
       return;
     }
     this.quitObserver = {
-      observe: async (subject, topic, data) => {
-        if (!this.pending.size) {
+      observe: (subject, topic, data) => {
+        // eigene zweite Anfrage (quitAfterSend): die übrigen Fenster dürfen jetzt fragen
+        if (this.quitAsking || (!this.quitting && !this.pending.size && !this.sending.size)) {
           return;
         }
         // hat schon jemand das Beenden abgebrochen, nichts tun (die Mail
@@ -116,11 +137,19 @@ const UndoSend = {
         if (cancel.data) {
           return;
         }
+        if (this.quitting) {
+          // noch einmal Beenden, während eine Mail hinausgeht: Fenster zeigen, Thunderbird fragt
+          // selbst „warten oder beenden“ (sonst ließe es sich bei hängendem Server nicht beenden)
+          const busy = [...this.sending.keys()].filter(w => !w.closed && w.gSendOperationInProgress);
+          if (busy.length) {
+            busy.forEach(w => this.setVisible(w, true));
+            return;
+          }
+          cancel.data = true;
+          return;
+        }
         cancel.data = true;
-        // Neustart (Update installieren) bleibt ein Neustart
-        const mode = Ci.nsIAppStartup.eAttemptQuit | (data == "restart" ? Ci.nsIAppStartup.eRestart : 0);
-        await Promise.all([...this.pending.keys()].map(w => this.send(w)));
-        Services.tm.dispatchToMainThread(() => Services.startup.quit(mode));
+        this.quitAfterSend(data);
       },
     };
     Services.obs.addObserver(this.quitObserver, "quit-application-requested");
@@ -131,6 +160,63 @@ const UndoSend = {
         this.send(w);
       }
     });
+  },
+  // alle wartenden Mails senden, dann das Beenden mit denselben Angaben neu anfragen: andere offene Verfassen-Fenster
+  // fragen nach dem Speichern, und nur wenn niemand abbricht, wird beendet. Scheitert ein Senden, bleibt Thunderbird
+  // offen und zeigt das Fenster
+  async quitAfterSend(data) {
+    this.quitting = true;
+    try {
+      let background = false;
+      while (this.pending.size || this.sending.size) {
+        const waiting = new Map([...this.sending, ...this.pending]);
+        background ||= [...waiting.values()].some(e => e.msgType == Ci.nsIMsgCompDeliverMode.Background);
+        const wins = [...waiting.keys()];
+        const sent = await Promise.all(wins.map(w => this.send(w)));
+        const failed = wins.filter((w, i) => !sent[i]);
+        if (failed.length) {
+          failed.forEach(w => this.setVisible(w, true));
+          failed[0].focus();
+          return;
+        }
+      }
+      if (background) {
+        await this.outboxSent();
+      }
+      // nicht mitten in der ersten Anfrage
+      await new Promise(r => Services.tm.dispatchToMainThread(r));
+      const cancel = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
+      cancel.data = false;
+      this.quitAsking = true;
+      Services.obs.notifyObservers(cancel, "quit-application-requested", data);
+      // (Fragen der Fenster laufen verschachtelt: inzwischen kann eine neue Mail warten)
+      if (!cancel.data && !this.pending.size && !this.sending.size) {
+        // Neustart (Update installieren) bleibt ein Neustart
+        Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | (data == "restart" ? Ci.nsIAppStartup.eRestart : 0));
+      }
+    } catch (e) {
+      log("undo send quit error", e);
+    } finally {
+      this.quitting = this.quitAsking = false;
+    }
+  },
+  // „Im Hintergrund senden“ legt die Mail nur in den Postausgang, Thunderbird verschickt sie erst 1 s später –
+  // Beenden bräche das ab. Höchstens 3 s auf den Beginn und 10 s insgesamt warten; läuft der Versand dann noch,
+  // wartet Thunderbird beim Beenden selbst darauf
+  async outboxSent() {
+    const outbox = SendLater.outbox();
+    const later = Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater);
+    sendOutboxInBackground();
+    const start = Date.now();
+    let begun = false;
+    while (Date.now() - start < (begun ? 10000 : 3000)) {
+      const busy = later.sendingMessages;
+      if (!busy && (begun || !outbox?.getTotalMessages(false))) {
+        return;
+      }
+      begun ||= busy;
+      await new Promise(r => setTimeout(r, 50));
+    }
   },
   // Hinweis unten im Hauptfenster: „Wird gesendet … Senden rückgängig“
   render() {

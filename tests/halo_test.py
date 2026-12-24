@@ -33664,6 +33664,44 @@ Neu
         return ok, f"{res}"
     check("Aufgaben: Aufgabe in eigenem Fenster (Doppelklick, Enter, ⌘O, Edit Task) mit derselben Ansicht wie die Detailspalte, oben Complete und „…“ (macOS in der Zeile der Fensterknöpfe, ohne Titelleiste), Bearbeiten, zweites Öffnen holt es nach vorn, Löschen schließt es", task_window, results)
 
+    def task_links():
+        # Aufgabenfenster: Klick auf einen Link-Anhang und auf einen Link in der Beschreibung öffnet die Adresse im
+        # Standardbrowser (loadURI ohne Herkunft tat nichts). Andere Schemata aus einer Aufgabe gehen nicht diesen Weg
+        res = m.js(CAL_CHECK_JS + r"""
+          const out = {}, opened = [];
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalAttachment } = ChromeUtils.importESModule("resource:///modules/CalAttachment.sys.mjs");
+          const todo = new CalTodo(); todo.title = "Halo Linkaufgabe"; todo.calendar = c; todo.descriptionText = "https://example.org/notiz";
+          const a = new CalAttachment(); a.uri = Services.io.newURI("https://example.org/plan.pdf"); todo.addAttachment(a);
+          const saved = await c.addItem(todo);
+          const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+          const orig = w.openLinkExternally;
+          w.openLinkExternally = url => { opened.push(String(url)); };
+          try {
+            w.modifyEventWithDialog(saved, true);
+            const nw = await bis(() => wins()[0], "Aufgabenfenster", 6000), nd = nw.document;
+            const row = await bis(() => nd.querySelector('#mcTaskInfo .mc-ti-row[data-icon="attach"][data-uri]'), "Anhang-Zeile", 6000);
+            const frame = nd.getElementById("calendar-task-details-description");
+            const link = await bis(() => frame.contentDocument?.querySelector("a[href]"), "Link in der Beschreibung", 6000);
+            await ruhig(600);
+            row.click(); await until(() => opened.length == 1, 2000); out.anhang = [...opened]; opened.length = 0;
+            // echter Mausklick (der Link wirkt nur bei Klicks des Nutzers)
+            const r = link.getBoundingClientRect(), fw = frame.contentWindow, x = r.left + 10, y = r.top + r.height / 2;
+            for (const [type, buttons] of [["mousedown", 1], ["mouseup", 0]]) {
+              if (fw.synthesizeMouseEvent) fw.synthesizeMouseEvent(type, x, y, { button: 0, buttons, clickCount: 1 }, {});
+              else fw.windowUtils.sendMouseEvent(type, x, y, 0, 1, 0);
+            }
+            await until(() => opened.length == 1, 2000); out.notiz = [...opened];
+          } finally {
+            w.openLinkExternally = orig;
+            for (const x of wins()) x.close();
+            for (const x of await items("Halo Linkaufgabe")) { try { await c.deleteItem(x); } catch {} }
+          }
+          return out;""")
+        return res == {"anhang": ["https://example.org/plan.pdf"], "notiz": ["https://example.org/notiz"]}, f"{res}"
+    check("Aufgaben: Klick auf einen Link-Anhang und auf einen Link in der Beschreibung öffnet die Adresse im Browser", task_links, results)
+
     def task_detail_fields():
         # Aufgaben (neue Detailansicht 5d/5d): die Detailspalte kann, was der alte Bearbeiten-Dialog konnte – All Day als
         # Schalter, Status mit Datum („Completed On“), Beschreibung mit Formatierung (Leiste unter der Notiz, als HTML

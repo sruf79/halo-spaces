@@ -4970,6 +4970,84 @@ def reading_checks(m, results):
         return not falsch, f"falsch: {falsch}; {res}"
     check("Leseansicht: Schlagwörter, Stern, Gelesen, Spam, Speichern, Drucken, Öffnen und Regel wirken in der Konversation auf die umrandete Karte bzw. die Karte unter dem Zeiger, nicht auf die Mail der Liste", conversation_card_more_commands, results)
 
+    def conversation_window_card_commands():
+        # eigenes Mailfenster: Rechtsklick auf eine nicht umrandete Karte wirkt auf diese Mail („Löschen“ nur sie,
+        # „Antworten“ auf sie), nicht auf die Mail, die das Fenster zeigt. Mail-Tab: ohne Konversationskarten
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("KfEingang"), gesendet = folder("KfGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Kf", "halo-kf-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Kf", "halo-kf-2", "halo-kf-1", 60);
+            add(gesendet, ich, anna, "Re: Halo Kf", "halo-kf-3", "halo-kf-1", 30);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 2, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 3);
+          const a3 = await openFolder(eingang);
+          const alle = ["halo-kf-1", "halo-kf-2", "halo-kf-3"];
+          const sent = [], compose = w.ComposeMessage;
+          w.ComposeMessage = (type, format, f, uris) => sent.push(f.name + " " + [...uris].map(u => u.split("#").pop()));
+          const out = {};
+          const wins = () => [...Services.wm.getEnumerator("mail:messageWindow")];
+          try {
+            for (const x of wins()) x.close();
+            await choose(a3, "halo-kf-1", alle);
+            a3.threadTree.getRowAtIndex(a3.threadTree.selectedIndex).dispatchEvent(new a3.MouseEvent("dblclick", { bubbles: true, button: 0, detail: 2 }));
+            const mw = await until(() => wins().find(x => x.document.readyState == "complete"), 8000);
+            const wk = () => [...(mw?.document.querySelectorAll("#mcConversation .mc-conv-card") || [])];
+            const kurz = () => wk().map(c => c.dataset.messageId.split("@")[0]);
+            await until(() => wk().length == 3 && wk().every(c => c.__mcFitted), 10000); await ruhig(600);
+            out.karten = kurz();
+            const mb = mw.document.getElementById("messageBrowser"), md = () => mb.contentDocument, ctx = md().getElementById("mailContext");
+            const rechts = async id => {
+              const cw = wk().find(c => c.dataset.messageId.startsWith(id)).querySelector(".mc-conv-browser").contentDocument.getElementById("messagepane").contentWindow;
+              const r = cw.document.body.getBoundingClientRect();
+              if (cw.synthesizeMouseEvent) cw.synthesizeMouseEvent("contextmenu", r.left + 20, r.top + 10, { button: 2, buttons: 2, clickCount: 1 }, {});
+              else cw.windowUtils.sendMouseEvent("contextmenu", r.left + 20, r.top + 10, 2, 1, 0);
+              await until(() => ctx.state == "open", 3000); await ruhig(300);
+              return ctx.state;
+            };
+            out.menue = await rechts("halo-kf-3");
+            const antworten = ["mailContext-replySender", "navContext-reply"].map(i => md().getElementById(i)).find(el => el && !el.hidden && el.getBoundingClientRect().height);
+            out.punkte = [...md().querySelectorAll("#mailContext menuitem")].filter(el => el.getBoundingClientRect().height).map(el => el.id);
+            const k3 = hdr(gesendet, "halo-kf-3").messageKey;
+            if (ctx.state == "open" && antworten) ctx.activateItem(antworten);
+            await until(() => sent.length, 3000);
+            out.antwort = sent.splice(0).join() == "KfGesendet " + k3;
+            ctx.hidePopup?.(); await until(() => ctx.state == "closed", 3000); await ruhig(300);
+            out.menue2 = await rechts("halo-kf-2");
+            out.umrandet = mw.document.querySelectorAll(".mc-conv-card.mc-selected").length;
+            const del = md().getElementById("navContext-delete");
+            if (ctx.state == "open") ctx.activateItem(del);
+            await until(() => !ids(gesendet).includes("halo-kf-2") || !ids(eingang).length, 4000); await ruhig(600);
+            out.eingang = ids(eingang); out.gesendet = ids(gesendet);
+            out.danach = kurz();
+          } finally {
+            for (const x of wins()) x.close();
+            w.ComposeMessage = compose;
+            await ruhig(600);
+          }
+          const tabs = w.document.getElementById("tabmail");
+          const h = hdr(eingang, "halo-kf-1");
+          if (h) {
+            const tab = tabs.openTab("mailMessageTab", { messageURI: h.folder.getUriForMsg(h), background: false });
+            await until(() => tab.chromeBrowser?.contentWindow?.gMessage, 6000); await ruhig(1200);
+            out.tabKarten = tab.chromeBrowser.contentDocument.querySelectorAll(".mc-conv-card").length + w.document.querySelectorAll("#messageBrowser .mc-conv-card").length;
+            tabs.closeTab(tab); await ruhig(600);
+          }
+          await closeFolder(await toMail());
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        soll = {"karten": ["halo-kf-3", "halo-kf-2", "halo-kf-1"], "menue": "open", "antwort": True, "menue2": "open", "umrandet": 0,
+                "eingang": ["halo-kf-1"], "gesendet": ["halo-kf-3"], "danach": ["halo-kf-3", "halo-kf-1"], "tabKarten": 0}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Nachrichtenfenster: Konversation – Rechtsklick auf eine nicht umrandete Karte wirkt auf diese Mail (Antworten, Löschen), nicht auf die gezeigte", conversation_window_card_commands, results)
+
     def single_mail_no_frame():
         # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da
         # erscheint nach einem klick auf den mail-content kein blauer rahmen“): eine einzelne Mail bekommt nie einen

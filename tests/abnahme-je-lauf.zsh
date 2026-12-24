@@ -29,13 +29,18 @@
 #   rest        → Notiz „Abnahme: Rest offen – …“, Zeile in ~/halo-aufgaben/abnahme-rest.md (Morgenbrief), Status In Progress
 #                 (der Rest ist der nächste Schritt; kein Fehlversuch, der geprüfte Teil hielt)
 #   maintainer  → Zeile in ~/halo-aufgaben/abnahme-maintainer.md (Morgenbrief, [handeln]), Status „Wartet auf OK“ (NF 10)
-#   ausgelassen → nichts (nächster Lauf versucht es erneut)
+#   ausgelassen → Zeile in ~/halo-nacht/abnahme-ausgelassen.txt (id, Datum, Hash des Eintragstexts, gemeldet 0/1) und einmal
+#                 je Auslassung INFO an den director mit dem Grund; der Eintrag ist erst wieder Kandidat, wenn sein Text am
+#                 Board geändert ist (anderer Hash) oder ab dem nächsten Kalendertag (Maintainer 24.12.2026, Ausfall: am
+#                 Eintrag stand ein falscher Commit, jede Runde der Schleife prüfte ihn vergeblich neu); eine nicht
+#                 zugestellte Meldung versucht der nächste Lauf erneut
 # Nie Done, nie Code, nie Push. Board nicht lesbar: nichts tun, Exitcode 1. Ein Lauf zur Zeit (~/halo-nacht/abnahme-lauf.lock.d).
 # Protokoll ~/halo-nacht/abnahme-je-lauf.log, Bericht ~/halo-berichte/<datum>-abnahme-lauf.md.
 # Zum Proben: HALO_REPO, HALO_ABJ_BOARD (statt „zsh tests/board.sh“), HALO_ABJ_FV (statt „zsh tests/fehlversuch.zsh“),
 # HALO_ABJ_CLAUDE (statt „claude“), HALO_ABJ_NACHT, HALO_ABJ_BERICHTE, HALO_ABJ_FRAGEN, HALO_ABJ_REST, HALO_ABJ_WT,
 # HALO_ABJ_GRUEN (grüne main-Stände, durch Leerzeichen getrennt, statt gh), HALO_ABJ_MAC (frei | <Grund>),
-# HALO_ABJ_KONTINGENT (Zeile wie kontingent.sh).
+# HALO_ABJ_KONTINGENT (Zeile wie kontingent.sh), HALO_ABJ_MELDEN (Befehl „<Text>“ statt an_neon an den director, 0 = zugestellt),
+# HALO_ABJ_HEUTE (Datum JJJJ-MM-TT statt heute).
 emulate -L zsh
 setopt pipe_fail extendedglob
 HIER=${0:A:h} NAME=${0:t}
@@ -48,6 +53,8 @@ BERICHTE=${HALO_ABJ_BERICHTE:-$HOME/halo-berichte}
 FRAGEN=${HALO_ABJ_FRAGEN:-$HOME/halo-aufgaben/abnahme-maintainer.md}
 REST=${HALO_ABJ_REST:-$HOME/halo-aufgaben/abnahme-rest.md}
 GEFRAGT=$NACHT/abnahme-gefragt.txt
+AUSGELASSEN=$NACHT/abnahme-ausgelassen.txt   # <id>\t<Datum>\t<Hash des Texts>\t<gemeldet 0|1>\t<Grund>
+HEUTE_AUS=${HALO_ABJ_HEUTE:-$(TZ=Europe/Vienna date +%F)}
 GEDAECHTNIS=$NACHT/abnahme-gedaechtnis.md
 WT_BASIS=${HALO_ABJ_WT:-$HOME/halo-abnahme}
 LOG=$NACHT/abnahme-je-lauf.log
@@ -94,9 +101,18 @@ kandidaten() {   # <Ausgabe>
   "${BOARD_CMD[@]}" export > $T/board.json 2>$T/board.err || ende "Board nicht lesbar ($(head -c 200 $T/board.err | tr '\n' ' ')), nichts getan" 1
   jq -e '.items | type == "array"' $T/board.json >/dev/null 2>&1 || ende "Board nicht lesbar (Export ohne items), nichts getan" 1
   : > $1.haenger
-  python3 -I - $T/board.json $MAIN $GEFRAGT "$GRUEN" $1.haenger > $1 <<'PY' || ende "Auswertung gescheitert, nichts getan" 1
+  : > $1.zurueck
+  python3 -I - $T/board.json $MAIN $GEFRAGT "$GRUEN" $1.haenger $AUSGELASSEN $HEUTE_AUS $1.zurueck > $1 <<'PY' || ende "Auswertung gescheitert, nichts getan" 1
 import hashlib, json, re, subprocess, sys
-board, main, gefragt_f, gruen, haenger_f = sys.argv[1:6]
+board, main, gefragt_f, gruen, haenger_f, ausgel_f, heute, zurueck_f = sys.argv[1:9]
+ausgel = {}   # id → Hash des Texts bei der Auslassung heute
+try:
+    for z in open(ausgel_f, encoding="utf-8"):
+        f = z.rstrip("\n").split("\t")
+        if len(f) >= 3 and f[1] == heute: ausgel[f[0]] = f[2]
+except OSError: pass
+zurueck = open(zurueck_f, "w", encoding="utf-8")
+def texthash(t): return hashlib.sha1(t.encode("utf-8")).hexdigest()[:12]
 haenger = open(haenger_f, "w", encoding="utf-8")
 gruen = [g for g in gruen.split() if g]
 items = json.load(open(board, encoding="utf-8"))["items"]
@@ -162,7 +178,10 @@ for it in items:
     if nicht or not hashes: continue
     schl = hashlib.sha1(schl_abs.encode("utf-8")).hexdigest()[:12]
     if "%s %s" % (iid, schl) in gefragt: continue
-    print("\t".join(x.replace("\t", " ").replace("\n", " ") for x in (iid, titel, ",".join(dict.fromkeys(hashes)), schl)))
+    th = texthash(titel + "\n" + body)
+    if ausgel.get(iid) == th:   # heute ausgelassen, Text seither unverändert: erst nach Änderung oder morgen
+        zurueck.write(iid + "\n"); continue
+    print("\t".join(x.replace("\t", " ").replace("\n", " ") for x in (iid, titel, ",".join(dict.fromkeys(hashes)), schl, th)))
 PY
 }
 kandidaten $T/kand
@@ -179,10 +198,32 @@ while IFS=$'\t' read -r id titel; do
   fi
 done < $T/kand.haenger
 (( HAENGER || HAENGER_FEHL )) && log "Hänger: $HAENGER zurückgesetzt, $HAENGER_FEHL gescheitert"
-typeset -i N=$(grep -c . $T/kand)
-(( N )) || ende "keine Design-Einträge zur Abnahme (Wartet auf Prüfung, grün auf main)"
+# Auslassungen: noch nicht zugestellte Meldungen an den director nachholen (nur heutige, ältere Zeilen fallen weg)
+ausgelassen_melden() {
+  [[ -n $PROBE || ! -s $AUSGELASSEN ]] && return 0
+  local id d h g grund neu=$T/ausgelassen.neu
+  : > $neu
+  while IFS=$'\t' read -r id d h g grund; do
+    [[ -n $id && $d == $HEUTE_AUS ]] || continue
+    if [[ $g != 1 ]]; then
+      if abj_melden "INFO [abnahme] Abnahme je Lauf: Eintrag $id ausgelassen: $grund. Er wird erst wieder geprüft, wenn sein Text am Board geändert ist (z. B. Hash berichtigt) oder ab morgen."; then
+        g=1; log "Auslassung $id dem director gemeldet"
+      else log "Auslassung $id: Meldung an den director gescheitert, nächster Lauf versucht es erneut"; fi
+    fi
+    print -r -- "$id"$'\t'"$d"$'\t'"$h"$'\t'"$g"$'\t'"$grund" >> $neu
+  done < $AUSGELASSEN
+  mv -f $neu $AUSGELASSEN
+}
+abj_melden() {   # <Text>: 0 = zugestellt
+  if [[ -n $HALO_ABJ_MELDEN ]]; then ${=HALO_ABJ_MELDEN} "$1"; return; fi
+  HALO_NEON_SITZUNG=director an_neon "$1" abnahme-je-lauf >/dev/null 2>&1
+}
+ausgelassen_melden
+typeset -i N=$(grep -c . $T/kand) ZURUECK=$(grep -c . $T/kand.zurueck)
+(( ZURUECK )) && log "zurückgestellt (heute ausgelassen, Text unverändert): $(tr '\n' ' ' < $T/kand.zurueck)"
+(( N )) || ende "keine Design-Einträge zur Abnahme (Wartet auf Prüfung, grün auf main)$( (( ZURUECK )) && print -rn -- ", $ZURUECK heute ausgelassen und zurückgestellt")"
 if [[ -n $PROBE ]]; then
-  while IFS=$'\t' read -r id titel hashes schl; do print -r -- "würde prüfen: $id $titel ($hashes)"; done < $T/kand
+  while IFS=$'\t' read -r id titel hashes schl th; do print -r -- "würde prüfen: $id $titel ($hashes)"; done < $T/kand
   ende "Probe, $N Einträge würden geprüft"
 fi
 
@@ -233,7 +274,7 @@ Ergebnisdatei: $ERGEBNIS
 Bericht (anhängen): $BERICHT
 Gedächtnis: $GEDAECHTNIS
 Einträge (id, Titel, Commits):
-$(while IFS=$'\t' read -r id titel hashes schl; do print -r -- "- $id | $titel | $hashes"; done < $T/kand)
+$(while IFS=$'\t' read -r id titel hashes schl th; do print -r -- "- $id | $titel | $hashes"; done < $T/kand)
 
 $(<$HIER/abnahme-auftrag.md)"
 SID=$(uuidgen | tr A-Z a-z)
@@ -251,8 +292,8 @@ fi
 
 # --- Ergebnis ins Board (Board neu lesen: nur Einträge, die noch Kandidat sind) ---
 kandidaten $T/kand2
-typeset -A OFFEN TITEL SCHL HAT_MANGEL ERLEDIGT
-while IFS=$'\t' read -r id titel hashes schl; do OFFEN[$id]=1 TITEL[$id]=$titel SCHL[$id]=$schl; done < $T/kand2
+typeset -A OFFEN TITEL SCHL TH HAT_MANGEL ERLEDIGT
+while IFS=$'\t' read -r id titel hashes schl th; do OFFEN[$id]=1 TITEL[$id]=$titel SCHL[$id]=$schl TH[$id]=$th; done < $T/kand2
 typeset -i ABG=0 MAN=0 RST=0 FRA=0 AUSG=0 FEHL=0
 typeset -a ZEILEN
 schreibe() { "${BOARD_CMD[@]}" "$@" >/dev/null 2>&1 || { FEHL+=1; log "board.sh $1 $2 gescheitert"; return 1 } }
@@ -292,10 +333,15 @@ while IFS=$'\t' read -r art id text; do
       print -r -- "$id $SCHL[$id]" >> $GEFRAGT
       schreibe status $id ok
       FRA+=1; ZEILEN+=("an den Maintainer: $TITEL[$id] – $text") ;;
-    ausgelassen) AUSG+=1; ZEILEN+=("ausgelassen: $TITEL[$id] – $(saeubern "$text" 200)") ;;
+    ausgelassen)   # merken (Text-Hash) und einmal dem director melden; nicht mehr am selben Tag bei unverändertem Text
+      text=$(saeubern "$text" 300)
+      { grep -v "^$id"$'\t' $AUSGELASSEN 2>/dev/null; print -r -- "$id"$'\t'"$HEUTE_AUS"$'\t'"$TH[$id]"$'\t'"0"$'\t'"$text" } > $T/ausg.neu \
+        && mv -f $T/ausg.neu $AUSGELASSEN
+      AUSG+=1; ZEILEN+=("ausgelassen: $TITEL[$id] – ${text[1,200]}") ;;
     *) ERLEDIGT[$id]=; log "unbekannte Ergebniszeile: $art $id" ;;
   esac
 done < $ERGEBNIS
+ausgelassen_melden
 SUMME="abgenommen $ABG, Mangel $MAN, Rest offen $RST, an den Maintainer $FRA, ausgelassen $AUSG, ohne Ergebnis $(( ${#OFFEN} - ${#${(@)ERLEDIGT:#}} ))"
 (( FEHL )) && SUMME+=", nicht geschrieben $FEHL"
 {

@@ -319,7 +319,8 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
      Aufwandszeile, sonst Morgenbrief und Entscheidung des directors (kritische sofort an den director).
      Ab Bau Teil 5: jede Runde der Tagesroutine und jeder Nachtlauf nimmt zuerst Design-Einträge „Wartet auf Prüfung“ ab, deren
      Commit grün auf main ist (ein Opus-Unteragent für alle Treffer, nur bei Treffern und freiem Mac, nicht bei freiem Kontingent
-     ≤ 0; ersetzt die Abnahme nach jedem Release vom 20.11.); ein Eintrag „Wartet auf Prüfung“ ohne Testlauf seit über 2 Tagen wird zuerst getestet.
+     ≤ 0; ersetzt die Abnahme nach jedem Release vom 20.11.); einen ausgelassenen Eintrag prüft sie erst wieder, wenn sein Text
+     am Board geändert ist oder am nächsten Tag, den Grund meldet sie einmal dem director (Maintainer 24.12.2026); ein Eintrag „Wartet auf Prüfung“ ohne Testlauf seit über 2 Tagen wird zuerst getestet.
   9. Arbeit ohne Claude (früher Sparmodus-Arbeit): Tests, Flacker-Wiederholung, Bildvergleich, Messungen, wann immer der Testrechner
      frei ist. Vorrang am Testrechner: Release und CI der Nacht, Gruppentest, Abnahme, dann Arbeit ohne Claude; Läufe ohne Claude über
      30 Minuten nur nachts und in den Randzeiten.

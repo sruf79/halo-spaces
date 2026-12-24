@@ -3987,7 +3987,7 @@ function hookFollowingOccurrences(win, restorers) {
     win.openEventDialog(split.tail, parent.calendar, "modify", onSave, initialDate);
     return undefined;
   };
-  win.modifyEventWithDialog = modify;
+  const following = wrapFn(win, "modifyEventWithDialog", () => modify);
 
   const origDelete = ctrl.deleteOccurrences;
   ctrl.deleteOccurrences = function (items, useParent, noConfirm, ...rest) {
@@ -4015,9 +4015,7 @@ function hookFollowingOccurrences(win, restorers) {
     return undefined;
   };
   restorers.push(() => {
-    if (win.modifyEventWithDialog === modify) {
-      win.modifyEventWithDialog = origModify;
-    }
+    following.restore();
     ctrl.deleteOccurrences = origDelete;
     delete win.__mcFollowing;
   });

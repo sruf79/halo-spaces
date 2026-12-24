@@ -2251,6 +2251,15 @@ const roehreCo = t => (t = roehreKl(t), 0.5 - 0.5 * Math.cos(Math.PI * t));
 const roehreHer = (x, m) => m * (x ** 3 - 2 * x * x + x) + 3 * x * x - 2 * x ** 3 + m * (x ** 3 - x * x);
 // plan: aus dem jetzigen Stand (Stück th = [Ende, Spitze], Licht X und Fläche Y je Abschnitt als Map 0…1, Schweif c)
 // zum Ziel z; liefert die Dauer D und f(p) für p = 0…1 mit { X, th, c, F (Länge des Schweifs), Y, gs (Schein der Linie) }
+// Hat der Tab eine Seitenleiste neben der Röhre? Die sechs Bereiche immer; Add-ons und Kontoeinstellungen als eigener Tab
+// (contentTab) auch, nicht aber im fünften Platz (Board …UziIk)
+function hasSidePane(mode, spec, fifth) {
+  if (["mail3PaneTab", "calendar", "tasks", "chat", "addressBookTab", "preferencesTab"].includes(mode)) {
+    return true;
+  }
+  return mode == "contentTab" && !fifth && (spec.startsWith("about:addons") || spec.startsWith("about:accountsettings"));
+}
+
 function roehrePlan([t, h], z, X0, c0, Y0, P0) {
   const A0 = ROEHRE_A0, T1 = 240, TL = 125, TB = 320, LL = 38, kl = roehreKl;
   const zt = z * P0, zh = zt + A0, ab = zt >= h - 0.01, auf = zh <= t + 0.01;
@@ -16590,7 +16599,13 @@ class CardEnhancer {
       );
       w.document.documentElement.setAttribute("mc-tab", mode || "");
       markImportTab();
-      w.setTimeout(markImportTab, 400); // Adresse des neuen Tabs steht evtl. erst später
+      // (Glasröhre: Add-ons und Kontoeinstellungen als eigener Tab haben eine Seitenleiste; beim ersten Öffnen steht die
+      // Adresse noch auf about:blank, darum nach dem Laden noch einmal, Board …UziIk)
+      this.sideEdgeUpdaters?.forEach(fn => fn());
+      w.setTimeout(() => {
+        markImportTab();
+        this.sideEdgeUpdaters?.forEach(fn => fn());
+      }, 400); // Adresse des neuen Tabs steht evtl. erst später
       markSearch();
       if (mode == "calendar") {
         w.document.getElementById("month-view")?.__mcMoreRefresh?.();
@@ -17664,7 +17679,6 @@ class CardEnhancer {
     // Anzahl und Platz (--mt-r-n, --mt-r-i), die Farben aus dem Bereich (mc-bereich); nichts wird je Bild gemessen oder
     // geschrieben. Der Beobachter ruft direkt auf, damit der Kreis im selben Bild wie die Klasse „current“ wechselt.
     // Ohne Seitenleiste (Webseite, Erweiterung) bleibt die Kante zwischen den Bereichen (mc-seite fehlt)
-    const GLOW_MODES = new Set(["mail3PaneTab", "calendar", "tasks", "chat", "addressBookTab", "preferencesTab"]);
     const XHTML = "http://www.w3.org/1999/xhtml";
     const roehreEbenen = bar => {
       // (Ebenen der Lichtschiene einer älteren Fassung entfernen)
@@ -17940,7 +17954,7 @@ class CardEnhancer {
       const mode = tab?.mode?.name;
       // (diese sechs Bereiche haben neben der Spalte immer eine Seitenleiste; nicht warten, bis sie geladen ist, sonst
       // stand beim ersten Öffnen von Einstellungen oder Adressbuch kurz Kante und Schatten neben der Röhre, Board …UV9Yc)
-      const seite = GLOW_MODES.has(mode);
+      const seite = hasSidePane(mode, tab?.browser?.currentURI?.spec || "", !!(tab?.__mcFifth || tab?.__mcFifthChild));
       if (bar.hasAttribute("mc-seite") != seite) {
         bar.toggleAttribute("mc-seite", seite);
       }

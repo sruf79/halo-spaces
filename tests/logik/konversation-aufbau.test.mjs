@@ -155,3 +155,33 @@ test("Konversation: ohne „automatisch als gelesen markieren“ liest auch der 
   ConversationCards.prototype.markCardRead.call({}, card);
   assert.deepEqual(gelesen, []);
 });
+
+// Mail-Tab im Hintergrund: Thunderbird lässt die Mailansicht mit Liste dort sichtbar (document.hidden falsch), eine
+// neu eingetroffene Antwort darf trotzdem nicht ungesehen gelesen werden; der Tab kommt nach vorn: neu prüfen
+test("Konversation: im Mail-Tab im Hintergrund gilt das Fenster nicht als aktiv, ohne Tab wie bisher", () => {
+  const { ConversationCards, context } = lade();
+  const top = { document: {} };
+  context.Services.focus.activeWindow = top;
+  const aktiv = win => ConversationCards.prototype.windowActive.call({ win });
+  const ansicht = tab => ({ top, document: { hidden: false }, ...(tab ? { tabOrWindow: tab } : {}) });
+  assert.equal(aktiv(ansicht({ selected: false })), false);
+  assert.equal(aktiv(ansicht({ selected: true })), true);
+  assert.equal(aktiv(ansicht(null)), true);
+  // eigenes Fenster: tabOrWindow ist das Fenster selbst (kein „selected“)
+  assert.equal(aktiv(ansicht(top)), true);
+  // sonst wie bisher: anderes Programm vorn bzw. Ansicht unsichtbar
+  context.Services.focus.activeWindow = {};
+  assert.equal(aktiv(ansicht({ selected: true })), false);
+  context.Services.focus.activeWindow = top;
+  assert.equal(aktiv({ top, document: { hidden: true } }), false);
+});
+
+test("Konversation: wechselt der Mail-Tab nach vorn, wird neu geprüft, ob Karten im Bild sind", () => {
+  const { ConversationCards } = lade();
+  const tabHoerer = [];
+  const top = { addEventListener() {}, document: { addEventListener: (type, fn) => tabHoerer.push(type) } };
+  const win = { top, AbortController, document: { addEventListener() {} } };
+  const conv = { __proto__: ConversationCards.prototype, win };
+  conv.watchSeen({ addEventListener() {} });
+  assert.deepEqual(tabHoerer, ["TabSelect"]);
+});

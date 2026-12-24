@@ -446,8 +446,13 @@ class ConversationCards {
     return !!this.selectedHdr && sameMail(hdr, this.selectedHdr);
   }
 
-  // Fenster aktiv und Konversation nicht in einem Tab im Hintergrund
+  // Fenster aktiv und Konversation nicht in einem Tab im Hintergrund. Thunderbird schaltet beim Tabwechsel die
+  // Mailansicht mit Liste nicht unsichtbar (document.hidden bleibt falsch); es prüft selbst den Tab
+  // (tabOrWindow.selected, aboutMessage.js). Das eigene Fenster hat keinen Tab und bleibt wie bisher
   windowActive() {
+    if (this.win.tabOrWindow?.selected === false) {
+      return false;
+    }
     return !this.win.document.hidden && Services.focus.activeWindow == this.win.top;
   }
 
@@ -508,6 +513,10 @@ class ConversationCards {
     box.addEventListener("scroll", again, { passive: true, signal: ctl.signal });
     this.win.top?.addEventListener("activate", again, { signal: ctl.signal });
     this.win.document.addEventListener("visibilitychange", again, { signal: ctl.signal });
+    // Tab kommt nach vorn (Thunderbird meldet es nur so, siehe windowActive)
+    if (this.win.top && this.win.top != this.win) {
+      this.win.top.document?.addEventListener("TabSelect", again, { signal: ctl.signal });
+    }
   }
 
   // Karte, auf die Antworten und Weiterleiten der Toolbar und des

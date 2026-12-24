@@ -597,18 +597,25 @@ class EnhancerMailliste {
         delete ctxPopup.__mcCardHdr;
       });
     }
-    // Ergebnis: steht die Umleitung an diesem Verteiler? (ohne sie keine Kartenwahl)
+    // Ergebnis: steht die Umleitung an diesem Verteiler? (ohne sie keine Kartenwahl). Kennzeichen je Aufruf von
+    // hookCardCommands: ein fremdes (stehen geblieben nach fehlgeschlagenem Abschalten vor einem Update) gehört
+    // zu toten Karten und gilt nicht als Umleitung
+    const mark = {};
     const hookController = (cc, answerCard, restore = true) => {
       if (!commandRedirectReady(cc)) {
         return false;
       }
-      if (cc.__mcConv) {
+      if (cc.__mcConv === mark) {
         return true;
+      }
+      if (cc.__mcConv) {
+        log("conversation: foreign command redirect, cards not selectable");
+        return false;
       }
       const isOn = cc.isCommandEnabled, doIt = cc.doCommand;
       // läuft gerade ein Befehl einer Zeile der Liste (Thunderbird fragt dabei selbst isCommandEnabled)
       let listRow = false;
-      cc.__mcConv = true;
+      cc.__mcConv = mark;
       cc.isCommandEnabled = function (command, ...rest) {
         if (listRow) {
           return isOn.call(this, command, ...rest);

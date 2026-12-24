@@ -374,3 +374,19 @@ test("Konversation: verschwindet die Karte bei offenem Rechtsklick-Menü, tut ke
   cc.doCommand("cmd_deleteMessage");
   assert.deepEqual(anListe, ["cmd_deleteMessage"]);
 });
+
+// Kennzeichen einer fremden Umleitung (stehen geblieben nach fehlgeschlagenem Abschalten) gilt nicht als stehende
+test("Konversation: fremdes Kennzeichen am Befehlsverteiler macht die Karten nicht wählbar", () => {
+  const anListe = [];
+  const cc = { doCommand: c => anListe.push(c), isCommandEnabled: () => true, __mcConv: true };
+  const { conv, box, hook } = leseansicht(cc);
+  assert.equal(conv.cardsSelectable, false);
+  conv.select(box.cards[0]);
+  assert.equal(box.cards.some(c => c.classList.contains("mc-selected")), false);
+  // ein zweiter Aufbau derselben Ansicht hängt nicht doppelt ein, sein eigenes Kennzeichen gilt
+  const { hookController } = hook();
+  const eigen = { doCommand() {}, isCommandEnabled: () => true };
+  assert.equal(hookController(eigen, () => null), true);
+  assert.equal(hookController(eigen, () => null), true);
+  assert.equal(hookController(cc, () => null), false);
+});

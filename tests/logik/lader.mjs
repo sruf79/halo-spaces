@@ -21,7 +21,7 @@ export const OFFEN = ["Thanks", "TRANSLATIONS", "DE", "FR", "ES", "IT", "tr", "p
   "UndoSend", "SendLater", "TagMenus", "Remind", "FollowUp", "Weather", "SpacesOrder", "FifthSpace",
   "PstFs", "PstImport", "ArchiveAccount", "hookArchiveAccount", "overflowPills", "headerPills", "searchLack", "glideAt",
   "hookMultiweekScroll", "hookMultiweekBuffer", "appleEventLayout", "hookDateTimePickers", "EMOJI_RULES",
-  "calDayKey", "calSearchMatch", "calSearchGroups", "occurrenceScope", "shiftSeriesTime", "datelessFix", "findCode",
+  "calDayKey", "calSearchMatch", "calSearchGroups", "occurrenceScope", "shiftSeriesTime", "datelessFix", "queueTaskSave", "TASK_SAVES", "currentTaskState", "saveTaskChange", "findCode",
   "log", "LogoCache", "MacPhotos", "AvatarResolver", "EarlyTheme", "ToolbarStart", "ThemeSheet", "cropSvg", "paneShortcut", "paneShortcutBlocked", "accessCuesHidden", "keyboardCuesFromMask", "accessCuesStep", "bildAnteil", "bildFarbe", "recentMailPick", "recentMailFolders", "kachelMessen", "kachelAnteil", "manifestIcons", "LOGO_MISS_V", "BILD_MAX_MS", "animiere", "syncListView", "conversationRoot", "threadCommandTarget", "cardCommandTarget", "conversationTarget", "conversationReady", "conversationPick", "conversationSlot", "spaceAction", "nextMailRow", "mailZoomStep", "sideGrowWatch", "contactPickerGroups", "contactPickerEntry", "phoneKey", "sameContact", "contactClusters", "leistenImmer", "SETTINGS", "discardTo", "taskStage", "setTaskStage", "setTaskCancelled", "quickFieldState"];
 
 // Attrappe: Funktion (aufrufbar, konstruierbar) hinter einem Proxy

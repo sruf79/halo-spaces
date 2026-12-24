@@ -262,6 +262,8 @@ const UndoSend = {
 // ihn löscht. Jede halbe Minute kommen fällige Mails in den Postausgang,
 // Thunderbird sendet sie dann. Läuft Thunderbird zur Zeit nicht, geht die Mail
 // beim nächsten Start hinaus, immer nur von dem Rechner, der sie geplant hat.
+// Zum Bearbeiten geöffnet bleibt eine Mail geplant (SendLater.edit): beim
+// Schließen nach Änderungen wird sie mit derselben Zeit neu gebaut.
 // X-Halo-Send-At tragen nur noch Entwürfe aus früheren Fassungen (ohne Datei,
 // der Entwurf selbst geht hinaus); neu geschrieben wird sie nie: ein zweiter
 // Rechner mit einer früheren Fassung sendete den Entwurf sonst zusätzlich.
@@ -284,7 +286,8 @@ function sendOutboxInBackground() {
 }
 const SendLater = {
   timer: null,
-  // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, origURIs, disposition }
+  // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, origURIs, disposition,
+  // stale: Entwurf seither geändert, die abgelegte Mail ist veraltet und geht nie hinaus }
   jobs: null,
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
   // lässt den gesendeten Entwurf mit diesem Merkmal stehen
@@ -367,13 +370,15 @@ const SendLater = {
     const P = Services.prompt;
     P.asyncAlert(win.browsingContext.top, P.MODAL_TYPE_WINDOW, tr("Send Later"), text).catch(e => log("send later notice error", e));
   },
-  // Adressen der Entwürfe, die gerade in einem Verfassen-Fenster offen sind
+  // Entwürfe, die gerade in einem Verfassen-Fenster offen sind: ihre Adressen und die Kennungen geplanter Mails
+  // (beim Speichern wechselt die Adresse, beim Planen fehlt sie kurz)
   openDrafts() {
     const out = new Set();
     for (const win of Services.wm.getEnumerator("msgcompose")) {
-      const id = win.gMsgCompose?.compFields?.draftId;
-      if (id) {
-        out.add(id);
+      for (const id of [win.gMsgCompose?.compFields?.draftId, win.__mcScheduling, win.__mcPlanning, win.__mcPlan?.job?.id]) {
+        if (id) {
+          out.add(id);
+        }
       }
     }
     return out;
@@ -425,6 +430,145 @@ const SendLater = {
       popup.replaceChildren(...items);
     });
     cleanups?.add(() => btn.remove());
+    this.edit(win, cleanups).catch(e => log("send later edit error", e));
+  },
+  // Verfassen-Fenster mit einer geplanten Mail: sie bleibt geplant, mit derselben Zeit. win.__mcPlan = { at, job }
+  // (job null: Entwurf aus einer früheren Fassung oder auf einem anderen Rechner geplant, dieser übernimmt sie mit
+  // der ersten Änderung). Jedes Speichern behält die Sendezeit und merkt die abgelegte Mail als veraltet vor
+  async edit(win, cleanups) {
+    while (!win.closed && !(win.gMsgCompose && win.gLoadingComplete)) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const draftId = !win.closed && win.gMsgCompose.type == Ci.nsIMsgCompType.Draft && win.gMsgCompose.compFields.draftId;
+    if (!draftId || win.__mcPlan) {
+      return;
+    }
+    await this.loadJobs();
+    const hdr = this.draftHdr(draftId);
+    const job = hdr && this.jobFor(hdr);
+    const at = job?.at || (hdr ? this.scheduledAt(hdr) : 0);
+    if (!at || win.closed) {
+      return;
+    }
+    win.__mcPlan = { at, job };
+    const { GenericSendMessage, ComposeCanClose } = win;
+    win.GenericSendMessage = msgType => this.onSaveOrSend(win, msgType, GenericSendMessage);
+    win.ComposeCanClose = () => this.canClose(win, ComposeCanClose);
+    const onSent = () => {
+      const plan = win.__mcPlan;
+      if (plan && !win.__mcScheduling) {
+        win.__mcPlan = null;
+        if (plan.job) {
+          this.dropJob(plan.job).catch(e => log("send later cleanup error", e));
+        }
+      }
+    };
+    // Änderungen gespeichert, aber nicht neu geplant („Nicht speichern“ nach dem automatischen Speichern): gleich
+    // Bescheid geben statt erst zur Sendezeit
+    const onUnload = () => {
+      if (win.__mcPlan?.job?.stale) {
+        setTimeout(() => this.check(), 1000);
+      }
+    };
+    win.addEventListener("aftersend", onSent);
+    win.addEventListener("unload", onUnload);
+    cleanups?.add(() => {
+      win.removeEventListener("aftersend", onSent);
+      win.removeEventListener("unload", onUnload);
+      if (!win.closed) {
+        Object.assign(win, { GenericSendMessage, ComposeCanClose, __mcPlan: null });
+      }
+    });
+    const bar = win.gComposeNotification;
+    await bar?.appendNotification("mcSendLater", {
+      label: `${tr("Send Later")}: ${appleListDate(at, new Date(), true)}`,
+      priority: bar.PRIORITY_INFO_LOW,
+    }, []);
+  },
+  // jedes Speichern und Senden im Fenster einer geplanten Mail (an Stelle von Thunderbirds GenericSendMessage)
+  async onSaveOrSend(win, msgType, original) {
+    const plan = win.__mcPlan;
+    if (!plan || win.__mcScheduling) {
+      return original(msgType);
+    }
+    const { SaveAsDraft, AutoSaveAsDraft } = Ci.nsIMsgCompDeliverMode;
+    const fields = win.gMsgCompose.compFields;
+    if (msgType != SaveAsDraft && msgType != AutoSaveAsDraft) {
+      fields.deleteHeader("X-Halo-Scheduled"); // geht nicht an die Empfänger und in keine Vorlage
+      return original(msgType);
+    }
+    if (win.gCloseWindowAfterSave) {
+      // „Speichern“ in der Rückfrage beim Schließen: mit derselben Zeit neu planen, das speichert den Entwurf mit
+      win.gCloseWindowAfterSave = false;
+      return this.replan(win);
+    }
+    // zuerst vormerken, dann speichern: der alte Text geht auch nach einem Absturz nicht mehr hinaus
+    plan.job = { ...(plan.job || { id: Services.uuid.generateUUID().toString().slice(1, -1), at: plan.at, messageId: "", folder: "" }), stale: true };
+    await this.saveJob(plan.job);
+    fields.setHeader("X-Halo-Scheduled", `${plan.at} ${plan.job.id}`);
+    const result = await original(msgType);
+    const draft = await this.findById(MailServices.folderLookup.getFolderForURL(win.gMsgCompose?.savedFolderURI || ""), fields.messageId, 4);
+    // (inzwischen gesendet oder neu geplant: nichts mehr festzuhalten)
+    if (draft && win.__mcPlan == plan && this.jobs.has(plan.job.id)) {
+      draft.setStringProperty(SCHEDULED, `${plan.at} ${plan.job.id}`);
+      Object.assign(plan.job, { messageId: draft.messageId, folder: draft.folder.URI });
+      await this.saveJob(plan.job);
+    }
+    return result;
+  },
+  // Schließen und Beenden (an Stelle von Thunderbirds ComposeCanClose). Ist alles gespeichert, aber noch nicht neu
+  // geplant, jetzt neu planen; das Fenster schließt danach selbst
+  canClose(win, original) {
+    const plan = win.__mcPlan;
+    if (win.__mcScheduling) {
+      return false;
+    }
+    // (sonst fragt Thunderbird; „Nicht speichern“ verwirft, was im Fenster steht)
+    const unsaved = win.gContentChanged || win.gMsgCompose?.bodyModified || win.gAutoSaveKickedIn || win.gReceiptOptionChanged || win.gDSNOptionChanged;
+    if (!original()) {
+      return false;
+    }
+    if (plan?.job?.stale && !unsaved) {
+      this.replan(win).catch(e => log("send later replan error", e));
+      return false;
+    }
+    return true;
+  },
+  // geänderte Mail mit derselben Zeit neu planen; ist die Zeit vorbei, zuerst fragen
+  async replan(win) {
+    const plan = win.__mcPlan;
+    if (plan.at > Date.now()) {
+      return this.schedule(win, new Date(plan.at));
+    }
+    if (win.__mcAsking) {
+      return false;
+    }
+    win.__mcAsking = true;
+    const answer = await this.askPassed(win).finally(() => {
+      win.__mcAsking = false;
+    });
+    if (answer == "send") {
+      win.goDoCommand("cmd_sendButton");
+    } else if (answer == "save") {
+      // gewöhnlicher Entwurf ohne Sendezeit
+      win.__mcPlan = null;
+      win.gMsgCompose.compFields.deleteHeader("X-Halo-Scheduled");
+      if (plan.job) {
+        await this.dropJob(plan.job);
+      }
+      win.gCloseWindowAfterSave = true;
+      await win.GenericSendMessage(Ci.nsIMsgCompDeliverMode.AutoSaveAsDraft);
+    }
+    return false;
+  },
+  // „Jetzt senden“, „Speichern“ (als Entwurf) oder Abbrechen (eigene Funktion: der Test ersetzt sie, Marionette
+  // schlösse den Dialog selbst)
+  async askPassed(win) {
+    const P = Services.prompt;
+    const flags = P.BUTTON_POS_0 * P.BUTTON_TITLE_IS_STRING + P.BUTTON_POS_1 * P.BUTTON_TITLE_CANCEL + P.BUTTON_POS_2 * P.BUTTON_TITLE_SAVE;
+    const result = await P.asyncConfirmEx(win.browsingContext.top, P.MODAL_TYPE_WINDOW, tr("Send Later"),
+      tr("The scheduled time has passed. Send this message now?"), flags, tr("Send Now"), null, null, null, false);
+    return ["send", "", "save"][result.getProperty("buttonNumClicked")] || "";
   },
   // eigene Zeit: kleines Popover mit Datum und Uhrzeit
   askTime(win, anchor) {
@@ -511,7 +655,7 @@ const SendLater = {
     if (win.__mcScheduling) {
       return false;
     }
-    win.__mcScheduling = true;
+    win.__mcScheduling = win.gMsgCompose.compFields.draftId || true; // (Adresse des bisherigen Entwurfs für openDrafts)
     const { Later, SaveAsDraft } = Ci.nsIMsgCompDeliverMode;
     const autosave = win.gAutoSaveTimeout;
     win.clearTimeout(autosave);
@@ -528,6 +672,7 @@ const SendLater = {
     };
     win.addEventListener("DOMWindowClose", keepOpen);
     win.addEventListener("compose-prepare-message-completed", onPrepared);
+    const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
     let job = null, queued = null, done = false;
     try {
       this.ensureHeaderIndexed();
@@ -565,6 +710,7 @@ const SendLater = {
         origURIs: queued.getStringProperty("origURIs"),
         disposition: queued.getStringProperty("queuedDisposition") || before?.getStringProperty("queuedDisposition") || "",
       };
+      win.__mcPlanning = job.id;
       await this.saveJob(job, raw);
       // 2. Entwurf zum Ansehen und Bearbeiten, so wie vor dem Senden (dort angehängter eigener Schlüssel und
       // festgelegtes Format wieder weg)
@@ -589,16 +735,18 @@ const SendLater = {
       if (queued) {
         queued.folder.deleteMessages([queued], null, true, false, null, false);
       }
-      if (!done && job) {
-        await this.dropJob(job);
+      const drop = done ? previous : job;
+      if (drop) {
+        await this.dropJob(drop);
       }
     } catch (e) {
       log("send later cleanup error", e);
     }
     win.removeEventListener("DOMWindowClose", keepOpen);
     win.removeEventListener("compose-prepare-message-completed", onPrepared);
-    win.__mcScheduling = false;
+    win.__mcScheduling = win.__mcPlanning = null;
     if (done) {
+      win.__mcPlan = null;
       win.close();
       this.check(true);
       return true;
@@ -774,8 +922,8 @@ const SendLater = {
         continue; // auf einem anderen Rechner geplant, nur der hat die fertige Mail
       }
       // gerade zum Bearbeiten geöffnet: nicht unter der Hand senden, sonst ginge sie mit „Senden“ dort
-      // ein zweites Mal hinaus; nach dem Schließen nimmt die nächste Runde sie
-      if (at <= now && !(open.size && open.has(folder.getUriForMsg(hdr)))) {
+      // ein zweites Mal hinaus; nach dem Schließen nimmt die nächste Runde sie. Veraltete sofort, für den Hinweis
+      if ((at <= now || job?.stale) && !(open.size && (open.has(job?.id) || open.has(folder.getUriForMsg(hdr))))) {
         due.push(hdr);
       }
     }
@@ -855,9 +1003,9 @@ const SendLater = {
     const head = this.head(raw);
     return head.replace(/^date:.*(\r?\n[ \t].*)*/im, `Date: ${date}`) + raw.slice(head.length);
   },
-  // geplante Mail dieses Rechners in den Postausgang; null: die fertige Mail fehlt
+  // geplante Mail dieses Rechners in den Postausgang; null: die fertige Mail fehlt oder ist älter als der Entwurf
   async queueJob(job, outbox) {
-    const raw = await this.readJob(job);
+    const raw = job.stale ? null : await this.readJob(job);
     return raw === null ? null : this.queueRaw(this.withDate(raw, job.at), outbox, job);
   },
   // Entwurf aus einer früheren Fassung: er selbst geht hinaus, ohne die eigenen Kopfzeilen. null: aus dem Entwurf

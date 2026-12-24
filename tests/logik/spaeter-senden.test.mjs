@@ -82,7 +82,8 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
   const { SendLater, context } = lade();
   context.Services.io.offline = false;
   Object.assign(context.Ci.nsMsgMessageFlags, { Expunged: 0x8, IMAPDeleted: 0x200000 });
-  context.Ci.nsIMsgCompDeliverMode = { Now: 0, Later: 1, SaveAsDraft: 4 };
+  context.Ci.nsIMsgCompDeliverMode = { Now: 0, Later: 1, SaveAsDraft: 4, AutoSaveAsDraft: 9 };
+  context.Ci.nsIMsgCompType = { New: 0, Draft: 9 };
   let kennung = 0;
   context.Services.uuid.generateUUID = () => ({ toString: () => `{plan-${++kennung}}` });
   const ablauf = [], dateien = new Map(), gesendet = [], hinweise = [];
@@ -170,11 +171,15 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
       ablauf.push(`entwurf nur Text: ${fields.forcePlainText}`);
       fields.messageId = "<entwurf@x>";
       if (panne != "entwurf") {
-        entwuerfe.lege("entwurf@x", "Entwurf", { "x-halo-scheduled": kopf.get("x-halo-scheduled") });
+        // wie Thunderbird: der neue Entwurf ersetzt den bisherigen
+        entwuerfe.mails.length = 0;
+        fields.messageId = `<entwurf${kennung}@x>`;
+        const h = entwuerfe.lege(`entwurf${kennung}@x`, "Entwurf", { "x-halo-scheduled": kopf.get("x-halo-scheduled") });
+        fields.draftId = entwuerfe.getUriForMsg(h);
       }
     },
   };
-  return { SendLater, context, win, kopf, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang };
+  return { SendLater, context, win, kopf, horcher, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang };
 }
 const byteText = b => String.fromCharCode(...b);
 
@@ -185,7 +190,7 @@ test("Später senden: Planen nimmt die fertige Mail von Thunderbirds Sendeweg, l
   assert.deepEqual(w.ablauf, ["empfaenger", "senden", "schliessen gehalten", "datei", "entwurf nur Text: false", "loeschen postausgang true", "zu"]);
   assert.equal(byteText(w.dateien.get("/p/halo-spaces/send-later/plan-1.eml")), FERTIG);
   const job = JSON.parse(w.dateien.get("/p/halo-spaces/send-later/plan-1.json"));
-  assert.deepEqual([job.at, job.messageId, job.folder, job.origURIs, job.disposition], [at, "entwurf@x", "entwuerfe", "mail#1", "replied"]);
+  assert.deepEqual([job.at, job.messageId, job.folder, job.origURIs, job.disposition], [at, "entwurf1@x", "entwuerfe", "mail#1", "replied"]);
   assert.equal(w.kopf.has("x-halo-send-at"), false); // eine frühere Fassung auf einem zweiten Rechner sendete sonst den Entwurf
   assert.equal(w.SendLater.scheduledAt(w.entwuerfe.mails[0]), at);
   assert.deepEqual([w.hinweise, w.gesendet], [[], []]);
@@ -312,6 +317,127 @@ test("Später senden: Entwurf aus einer früheren Fassung geht weiter hinaus, ei
     await w.SendLater.check();
     await w.SendLater.check();
     assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length], [1, 1, 1]);
+  }
+});
+
+// geplante Mail (in einer Minute fällig) zum Bearbeiten öffnen; rest: Zeit bis zur Sendezeit
+async function geoeffnet(rest = 60000, entwurf = null) {
+  const alt = await geplant({}, -rest);
+  if (entwurf) {
+    alt.entwuerfe.mails.length = 0;
+    alt.SendLater.jobs.clear();
+    alt.dateien.clear();
+    alt.entwuerfe.lege("entwurf1@x", "Subject: a\r\n\r\nalt\r\n", entwurf(alt.job.at));
+  }
+  const { win } = alt, leiste = [], befehle = [], fragen = [];
+  Object.assign(win, {
+    closed: false, gLoadingComplete: true, gContentChanged: false, goDoCommand: b => befehle.push(b),
+    gComposeNotification: { appendNotification: async (id, { label }) => leiste.push(label) },
+    ComposeCanClose: () => true,
+  });
+  win.gMsgCompose.type = 9;
+  win.gMsgCompose.compFields.draftId = "entwuerfe#entwurf1@x";
+  alt.SendLater.draftHdr = uri => alt.entwuerfe.mails.find(m => alt.entwuerfe.getUriForMsg(m) == uri) || null;
+  alt.context.Services.wm.getEnumerator = () => (win.closed ? [] : [win]);
+  alt.ablauf.length = 0;
+  await alt.SendLater.edit(win, null);
+  const ruhe = async () => {
+    for (let i = 0; i < 30; i++) {
+      await new Promise(r => setTimeout(r, 1));
+    }
+  };
+  // wie Thunderbird: Schließen fragt zuerst ComposeCanClose
+  const schliesse = async () => {
+    if (win.ComposeCanClose()) {
+      win.close();
+    }
+    await ruhe();
+  };
+  return { ...alt, leiste, befehle, fragen, schliesse, ruhe };
+}
+
+test("Später senden, Bearbeiten: öffnen zeigt die Sendezeit; unverändert geschlossen bleibt alles, wie es war", async () => {
+  const w = await geoeffnet();
+  assert.equal(w.leiste.length, 1);
+  assert.match(w.leiste[0], /^Send Later: /);
+  await w.schliesse();
+  assert.deepEqual([w.ablauf, w.win.closed, w.SendLater.jobs.get("plan-1").stale], [["zu"], true, undefined]);
+  w.job.at = Date.now() - 1;
+  w.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", `${w.job.at} plan-1`);
+  await w.SendLater.check();
+  assert.equal(w.gesendet.length, 1);
+});
+
+for (const weg of ["Sichern, dann Schließen", "Speichern in der Rückfrage beim Schließen"]) {
+  test(`Später senden, Bearbeiten: geändert (${weg}) wird mit derselben Zeit neu geplant, der alte Text geht nie hinaus`, async () => {
+    const w = await geoeffnet();
+    const at = w.job.at;
+    if (weg.startsWith("Sichern")) {
+      await w.win.GenericSendMessage(4);
+      assert.equal(w.SendLater.scheduledAt(w.entwuerfe.mails[0]), at); // auch das automatische Speichern behält die Zeit
+      assert.equal(w.SendLater.jobs.get("plan-1").stale, true);
+      await w.schliesse();
+    } else {
+      w.win.gCloseWindowAfterSave = true;
+      await w.win.GenericSendMessage(9);
+      await w.ruhe();
+    }
+    assert.equal(w.win.closed, true);
+    assert.deepEqual([...w.SendLater.jobs.values()].map(j => [j.id, j.at, !!j.stale]), [["plan-2", at, false]]);
+    assert.deepEqual([...w.dateien.keys()].sort(), ["/p/halo-spaces/send-later/plan-2.eml", "/p/halo-spaces/send-later/plan-2.json"]);
+    assert.deepEqual([w.entwuerfe.mails.length, w.SendLater.scheduledAt(w.entwuerfe.mails[0])], [1, at]);
+  });
+}
+
+test("Später senden, Bearbeiten: gespeichert, aber nicht neu geplant (Absturz, „Nicht speichern“) – Hinweis statt altem Text", async () => {
+  const w = await geoeffnet();
+  await w.win.GenericSendMessage(9);
+  await w.SendLater.check();
+  assert.equal(w.hinweise.length, 0); // noch offen
+  w.win.closed = true;
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.entwuerfe.mails.length, w.SendLater.jobs.size], [0, 1, 1, 0]);
+});
+
+test("Später senden, Bearbeiten: Zeit vorbei – fragt vor dem Senden; Abbrechen lässt offen, Speichern macht einen gewöhnlichen Entwurf", async () => {
+  for (const antwort of ["send", "", "save"]) {
+    const w = await geoeffnet(-5);
+    w.SendLater.askPassed = async () => {
+      w.fragen.push(1);
+      return antwort;
+    };
+    await w.win.GenericSendMessage(4);
+    await w.schliesse();
+    await w.SendLater.check();
+    assert.deepEqual([w.fragen.length, w.gesendet.length, w.befehle], [1, 0, antwort == "send" ? ["cmd_sendButton"] : []]);
+    if (antwort == "save") {
+      assert.deepEqual([w.win.gCloseWindowAfterSave, w.kopf.has("x-halo-scheduled"), w.dateien.size], [true, false, 0]);
+    } else {
+      assert.equal(w.win.closed, false);
+    }
+  }
+});
+
+test("Später senden, Bearbeiten: „Senden“ nimmt Kopfzeile und abgelegte Mail mit weg", async () => {
+  const w = await geoeffnet();
+  await w.win.GenericSendMessage(4);
+  assert.equal(w.kopf.has("x-halo-scheduled"), true);
+  await w.win.GenericSendMessage(0);
+  assert.equal(w.kopf.has("x-halo-scheduled"), false);
+  w.horcher.get("aftersend")();
+  await w.ruhe();
+  assert.deepEqual([w.SendLater.jobs.size, w.dateien.size], [0, 0]);
+});
+
+test("Später senden, Bearbeiten: Entwurf aus einer früheren Fassung oder von einem anderen Rechner – dieser übernimmt ihn unter neuer Kennung", async () => {
+  for (const kopf of [at => ({ "x-halo-send-at": String(at) }), at => ({ "x-halo-scheduled": `${at} anderswo` })]) {
+    const w = await geoeffnet(60000, kopf);
+    const at = w.job.at;
+    await w.win.GenericSendMessage(4);
+    await w.schliesse();
+    assert.deepEqual([...w.SendLater.jobs.values()].map(j => [j.id != "anderswo", j.at, !!j.stale]), [[true, at, false]]);
+    assert.equal(w.win.closed, true);
   }
 });
 

@@ -31,6 +31,7 @@ import time
 import traceback
 import zipfile
 import zlib
+from email.utils import parsedate_to_datetime
 
 ADDON_ID = "mail-cards@sebastian.local"
 PORT = 2839
@@ -19258,7 +19259,7 @@ def server_checks(m, results):
 
         def send_later():
             # Später senden: Pfeil neben „Senden“ mit „Morgen …“ und „Später senden …“; geplante Mail liegt als Entwurf mit
-            # X-Halo-Send-At, wird zur Zeit in den Postausgang geschoben und gesendet (Zeit hier: in 3 s)
+            # X-Halo-Scheduled, wird zur Zeit in den Postausgang geschoben und gesendet (Zeit hier: in 3 s)
             before = len(servers.smtp.sent)
             res = m.js(r"""
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -19290,10 +19291,11 @@ def server_checks(m, results):
               let found = null;
               for (let t = 0; t < 30 && !found; t++) { try { drafts.updateFolder(null); } catch {}; await wait(300);
                 found = [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Spaeter"); }
-              out.draft = found ? { at: !!Number(found.getStringProperty("x-halo-send-at")) } : null;
+              out.draft = found ? { at: SL.scheduledAt(found) > 0 } : null;
               // Zeit soll vergehen: bis 500 ms nach dem geplanten Zeitpunkt (wie früher mindestens; die feste Pause von
               // 3,5 s lief erst nach dem Schließen und der Suche nach dem Entwurf an)
               await wait(Math.max(0, due + 500 - Date.now()));
+              await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
               await SL.check(true);
               Services.prefs.clearUserPref("extensions.mailcards.undoSend");
               return out;""" % (ADDON_ID, key))
@@ -19303,11 +19305,11 @@ def server_checks(m, results):
                 time.sleep(0.5)
             got = [g for g in servers.smtp.sent[before:] if "Halo Spaeter" in g[2]]
             # die interne Kopfzeile darf nicht an die Empfänger gehen (Thunderbirds Postausgang entfernt sie nicht)
-            leak = [g for g in got if "x-halo-send-at" in g[2].lower()]
+            leak = [g for g in got if "x-halo-" in g[2].lower()]
             ok = (res.get("button") and len(res.get("menu", [])) >= 3 and res["menu"][0] == "Send Now" and res["menu"][-1] == "Send Later …"
                   and res.get("closed") and res.get("draft") == {"at": True} and len(got) == 1 and not leak
                   and "Kommt gleich." in got[0][2])
-            return ok, f"{res} gesendet: {len(got)} mit X-Halo-Send-At: {len(leak)}"
+            return ok, f"{res} gesendet: {len(got)} mit interner Kopfzeile: {len(leak)}"
         check("Testkonto: Später senden – Menü am Senden-Knopf, geplante Mail als Entwurf, zur Zeit gesendet ohne interne Kopfzeile", send_later, results)
 
         later_compose = r"""
@@ -19363,8 +19365,9 @@ def server_checks(m, results):
                   SL.schedule(cw, new Date(Date.now() + 3000));
                   const out = { closed: !!(await until(() => cw.closed, 20000)) };
                   const found = await findDraft("Halo Mehrfach");
-                  out.draft = found ? { at: !!Number(found.getStringProperty("x-halo-send-at")) } : null;
-                  await bis(() => Date.now() >= Number(found?.getStringProperty("x-halo-send-at")), "Sendezeit erreicht", 6000);
+                  out.draft = found ? { at: SL.scheduledAt(found) > 0 } : null;
+                  const at = SL.scheduledAt(found); await bis(() => Date.now() >= at, "Sendezeit erreicht", 6000);
+                  await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
                   await SL.check(true);
                   return out;""")
                 for _ in range(40):
@@ -19378,13 +19381,139 @@ def server_checks(m, results):
                   await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
                   await SL.check(true);
                   const h = [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Mehrfach");
-                  return h ? { imapDeleted: !!(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted), at: h.getStringProperty("x-halo-send-at") } : null;""")
+                  return h ? { imapDeleted: !!(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted), at: SL.scheduledAt(h) } : null;""")
                 time.sleep(6)
             finally:
                 m.js(later_compose % (ADDON_ID, key) + 'return await cleanup("Halo Mehrfach");')
             ok = res.get("closed") and res.get("draft") == {"at": True} and first == 1 and len(sent()) == 1
             return ok, f"{res} nach der ersten Runde gesendet: {first}, Entwurf danach {res2}, insgesamt gesendet: {len(sent())}"
         check("Testkonto: Später senden mit IMAP „nur als gelöscht markieren“ – die Mail geht genau einmal hinaus, nicht in jeder Runde erneut", send_later_imap_deleted, results)
+
+        def send_later_like_send():
+            # Geplante Mail geht hinaus wie mit „Senden“: Verteilerliste durch ihre Mitglieder ersetzt, fertig getippter, noch nicht
+            # übernommener Empfänger dabei, „nur Text“ und Lesebestätigung wie gewählt, Datum = geplante Zeit, nichts Internes
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Liste" in g[2]]
+            try:
+                res = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const book = MailServices.ab.getDirectoryFromId(MailServices.ab.newAddressBook("Halo Planung", "", Ci.nsIAbManager.JS_DIRECTORY_TYPE));
+                  w.__mcPlanBook = book.URI;
+                  const list = Cc["@mozilla.org/addressbook/directoryproperty;1"].createInstance(Ci.nsIAbDirectory);
+                  list.isMailList = true; list.dirName = "Halo Verteiler"; const liste = book.addMailList(list);
+                  for (const n of ["eins", "zwei"]) { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+                    c.displayName = "Halo " + n; c.primaryEmail = n + "@example.invalid"; liste.addCard(c); }
+                  Services.prefs.setIntPref("extensions.mailcards.undoSend", 0);
+                  const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                  const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                  fields.to = "Halo Verteiler <Halo Verteiler>"; fields.subject = "Halo Liste"; fields.body = "<p>Mit <b>fett</b>.</p>";
+                  params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.HTML; params.composeFields = fields; params.identity = ident;
+                  MailServices.compose.OpenComposeWindowWithParams(null, params);
+                  const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                  await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000); await ruhig(1500);
+                  cw.gMsgCompose.compFields.returnReceipt = true; cw.gMsgCompose.compFields.receiptHeaderType = 0;
+                  cw.gMsgCompose.compFields.deliveryFormat = Ci.nsIMsgCompSendFormat.PlainText;
+                  cw.document.getElementById("toAddrInput").value = "getippt@example.invalid";
+                  const at = Math.floor(Date.now() / 1000) * 1000 + 6000;
+                  SL.schedule(cw, new Date(at));
+                  const out = { at, closed: !!(await until(() => cw.closed, 20000)) };
+                  const found = await findDraft("Halo Liste");
+                  out.draft = found ? { at: SL.scheduledAt(found) } : null;
+                  const outbox = SL.outbox(); out.wartend = [...outbox.msgDatabase.enumerateMessages()].length;
+                  await bis(() => Date.now() >= at, "Sendezeit erreicht", 8000);
+                  await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
+                  await SL.check(true);
+                  return out;""")
+                for _ in range(40):
+                    if sent():
+                        break
+                    time.sleep(0.5)
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + r"""
+                  if (w.__mcPlanBook) { MailServices.ab.deleteAddressBook(w.__mcPlanBook); delete w.__mcPlanBook; }
+                  return await cleanup("Halo Liste");""")
+            got = sent()
+            raw = got[0][2] if got else ""
+            head = raw.split("\r\n\r\n", 1)[0].lower()
+            rcpt = sorted(re.sub(r"^.*<|>.*$", "", x) for x in got[0][1]) if got else []
+            datum = re.search(r"^date: (.*)$", head, re.M)
+            datum = parsedate_to_datetime(datum.group(1).strip()).timestamp() * 1000 if datum else 0
+            ok = (res.get("closed") and res.get("draft") == {"at": res.get("at")} and res.get("wartend") == 0 and len(got) == 1
+                  and rcpt == ["eins@example.invalid", "getippt@example.invalid", "zwei@example.invalid"]
+                  and "disposition-notification-to:" in head and "text/plain" in head and "x-halo" not in head and datum == res.get("at"))
+            return ok, f"{res} gesendet: {len(got)} an {rcpt}, Datum {datum}, Kopf: {head[:900]}"
+        check("Testkonto: Später senden – geplante Mail geht hinaus wie mit „Senden“ (Verteilerliste, getippter Empfänger, Format, Lesebestätigung), Datum ist die geplante Zeit", send_later_like_send, results)
+
+        def send_later_openpgp():
+            # Konto mit OpenPGP-Schlüssel: geplante Mails kommen an wie mit „Senden“, gewöhnliche wie verschlüsselte, unabhängig davon,
+            # wie der Entwurf abgelegt ist
+            m.cmd("WebDriver:SetTimeouts", {"script": 120000})
+            before = len(servers.smtp.sent)
+            sent = lambda n: [g for g in servers.smtp.sent[before:] if f"halo-pgp-{n}@example.invalid" in " ".join(g[1])]
+            res = {}
+            try:
+                for name in ("offen", "geheim"):
+                    res[name] = m.js(later_compose % (ADDON_ID, key) + r"""
+                      const { RNP } = ChromeUtils.importESModule("chrome://openpgp/content/modules/RNP.sys.mjs");
+                      const { EnigmailKeyRing } = ChromeUtils.importESModule("chrome://openpgp/content/modules/keyRing.sys.mjs");
+                      const { PgpSqliteDb2 } = ChromeUtils.importESModule("chrome://openpgp/content/modules/sqliteDb.sys.mjs");
+                      const name = "%s", geheim = name == "geheim", an = `halo-pgp-${name}@example.invalid`;
+                      w.__mcPgpAlt ??= { key: ident.getUnicharAttribute("openpgp_key_id"), policy: ident.getIntAttribute("encryptionpolicy"), drafts: ident.autoEncryptDrafts, sign: ident.signMail };
+                      await RNP.init();
+                      const eigen = await RNP.genKey(`Halo Test <${ident.email}>`, "ECC", 0, 30, ""), fremd = await RNP.genKey(`Halo Ziel <${an}>`, "ECC", 0, 30, "");
+                      EnigmailKeyRing.clearCache();
+                      for (const k of [eigen, fremd]) await PgpSqliteDb2.acceptAsPersonalKey(EnigmailKeyRing.getKeyById(k).fpr);
+                      ident.setUnicharAttribute("openpgp_key_id", EnigmailKeyRing.getKeyById(eigen).keyId);
+                      ident.setIntAttribute("encryptionpolicy", geheim ? 2 : 0); ident.signMail = geheim; ident.autoEncryptDrafts = !geheim;
+                      Services.prefs.setIntPref("extensions.mailcards.undoSend", 0);
+                      const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                      const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                      fields.to = an; fields.subject = "Halo Schloss " + name; fields.body = "Plantext " + name + ".";
+                      params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = ident;
+                      MailServices.compose.OpenComposeWindowWithParams(null, params);
+                      const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                      await bis(() => cw.gLoadingComplete && !!cw.gSendEncrypted == geheim && !!cw.gSendSigned == geheim, "Verfassen-Fenster fertig geladen", 10000); await ruhig(1500);
+                      const at = Date.now() + 5000;
+                      SL.schedule(cw, new Date(at));
+                      const out = { closed: !!(await until(() => cw.closed, 30000)) };
+                      const alle = () => [...drafts.msgDatabase.enumerateMessages()].filter(h => SL.scheduledAt(h));
+                      for (let t = 0; t < 30 && !alle().length; t++) { try { drafts.updateFolder(null); } catch {}; await wait(300); }
+                      const h = alle()[0];
+                      const text = h ? await SL.readRaw(h) : "";
+                      out.draft = { da: !!h, verschluesselt: /multipart\/encrypted/i.test(text), betreff: /^Subject: (.*)$/m.exec(text)?.[1].trim() };
+                      await bis(() => Date.now() >= at, "Sendezeit erreicht", 8000);
+                      await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
+                      await SL.check(true);
+                      return out;""" % name)
+                    for _ in range(40):
+                        if sent(name):
+                            break
+                        time.sleep(0.5)
+                raw = sent("geheim")[0][2] if sent("geheim") else ""
+                block = re.search(r"-----BEGIN PGP MESSAGE-----.*?-----END PGP MESSAGE-----", raw, re.S)
+                if block:
+                    res["inhalt"] = m.js(r"""
+                      const { RNP } = ChromeUtils.importESModule("chrome://openpgp/content/modules/RNP.sys.mjs");
+                      const datum = %s;
+                      const r = await RNP.decrypt(%s, { fromAddr: %s, maxOutputLength: 100000, noOutput: false, uiFlags: 0, msgDate: new Date(datum) });
+                      return { text: (r.decryptedData || "").includes("Plantext geheim."), betreff: (r.decryptedData || "").includes("Halo Schloss geheim"), signiert: !!(r.statusFlags & 1), flags: r.statusFlags };""" % (
+                        json.dumps((re.search(r"^Date: (.*)$", raw, re.M) or [0, ""])[1].strip()), json.dumps(block.group(0)), json.dumps("halo@example.invalid")))
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + r"""
+                  const alt = w.__mcPgpAlt; delete w.__mcPgpAlt;
+                  if (alt) { ident.setUnicharAttribute("openpgp_key_id", alt.key); ident.setIntAttribute("encryptionpolicy", alt.policy); ident.autoEncryptDrafts = alt.drafts; ident.signMail = alt.sign; }
+                  const rest = [...drafts.msgDatabase.enumerateMessages()].filter(h => /^(Halo Schloss|\.\.\.)/.test(h.mime2DecodedSubject));
+                  if (rest.length) drafts.deleteMessages(rest, null, true, false, null, false);
+                  return await cleanup("Halo Schloss");""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            offen = sent("offen")[0][2] if sent("offen") else ""
+            i_ = res.get("inhalt") or {}
+            ok = (all(res[n]["closed"] and res[n]["draft"]["da"] and len(sent(n)) == 1 for n in ("offen", "geheim"))
+                  and "Plantext offen." in offen and "multipart/encrypted" not in offen and "Subject: Halo Schloss offen" in offen
+                  and "multipart/encrypted" in raw and "Plantext" not in raw and i_.get("text") and i_.get("betreff") and i_.get("signiert")
+                  and res["offen"]["draft"]["verschluesselt"] and res["geheim"]["draft"]["betreff"] == "Halo Schloss geheim"
+                  and not re.search(r"^x-(halo|enigmail)", offen + raw, re.M | re.I))
+            return ok, f"{res} offen gesendet: {len(sent('offen'))} {offen[:700]!r} geheim gesendet: {len(sent('geheim'))} {raw[:700]!r}"
+        check("Testkonto: Später senden im Konto mit OpenPGP-Schlüssel – Mails kommen an wie mit „Senden“, Signatur gültig", send_later_openpgp, results)
 
         def scheduled_open():
             # „Send Later“ in den Favoriten: Doppelklick öffnet den Entwurf zum Bearbeiten (nicht zum Lesen) mit der Identität seines Kontos;

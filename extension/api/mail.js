@@ -252,12 +252,23 @@ const UndoSend = {
 
 // ---------- Später senden (wie Apple Mail) ----------
 // Pfeil neben „Senden“ im Verfassen-Fenster: „Heute 21:00“, „Morgen 8:00“
-// oder eine eigene Zeit. Die Mail wird als Entwurf mit der Kopfzeile
-// X-Halo-Send-At gespeichert (in der Datenbank über mailnews.customDBHeaders
-// lesbar); halo.spaces sieht jede halbe Minute in den Entwürfen nach und
-// schiebt fällige Mails in den Postausgang, Thunderbird sendet sie dann.
-// Läuft Thunderbird zur Zeit nicht, geht die Mail beim nächsten Start hinaus.
+// oder eine eigene Zeit. Beim Planen baut Thunderbird die fertige Mail auf
+// seinem echten Sendeweg („Später senden“ in den Postausgang, mit allen
+// Rückfragen, Verteilerlisten, Format, Signatur und Verschlüsselung);
+// halo.spaces legt sie als Datei im Profil ab (<Profil>/halo-spaces/send-later)
+// und nimmt sie wieder aus dem Postausgang. Sichtbar bleibt ein Entwurf mit der
+// Kopfzeile X-Halo-Scheduled „<Zeit> <Kennung>“ (in der Datenbank über
+// mailnews.customDBHeaders lesbar): zum Bearbeiten, und als Absage, wenn man
+// ihn löscht. Jede halbe Minute kommen fällige Mails in den Postausgang,
+// Thunderbird sendet sie dann. Läuft Thunderbird zur Zeit nicht, geht die Mail
+// beim nächsten Start hinaus, immer nur von dem Rechner, der sie geplant hat.
+// X-Halo-Send-At tragen nur noch Entwürfe aus früheren Fassungen (ohne Datei,
+// der Entwurf selbst geht hinaus); neu geschrieben wird sie nie: ein zweiter
+// Rechner mit einer früheren Fassung sendete den Entwurf sonst zusätzlich.
 const SEND_AT = "x-halo-send-at";
+const SCHEDULED = "x-halo-scheduled";
+// Datei ohne Entwurf (Planung abgesagt): so lange nach der Sendezeit aufheben
+const SEND_LATER_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 // Postausgang im Hintergrund senden wie Thunderbird selbst: dessen
 // automatischer Weg (nsMsgSendLater, Zeitgeber nach „Nachricht im Postausgang
 // abgelegt“) überspringt Mails mit dem Flag „Queued“, also die mit
@@ -273,11 +284,88 @@ function sendOutboxInBackground() {
 }
 const SendLater = {
   timer: null,
+  // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, origURIs, disposition }
+  jobs: null,
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
   // lässt den gesendeten Entwurf mit diesem Merkmal stehen
   scheduledAt(hdr) {
-    const at = Number(hdr.getStringProperty(SEND_AT));
+    const at = Number(hdr.getStringProperty(SEND_AT)) || parseInt(hdr.getStringProperty(SCHEDULED), 10);
     return at > 0 && !(hdr.flags & (Ci.nsMsgMessageFlags.Expunged | Ci.nsMsgMessageFlags.IMAPDeleted)) ? at : 0;
+  },
+  // Entwurf ist keine geplante Mail mehr (gesendet oder gescheitert)
+  unmark(hdr) {
+    hdr.setStringProperty(SEND_AT, "");
+    hdr.setStringProperty(SCHEDULED, "");
+  },
+  // geplante Mail dieses Rechners zu einem Entwurf. Auch über die Message-ID: die eigene Kopfzeile kennt
+  // Thunderbird bei einer schon offenen IMAP-Verbindung erst nach dem nächsten Start
+  jobFor(hdr) {
+    const id = hdr.getStringProperty(SCHEDULED).split(" ")[1];
+    return this.jobs?.get(id) || [...(this.jobs?.values() || [])].find(j => j.messageId && j.messageId == hdr.messageId) || null;
+  },
+  // ---- Ablage der fertigen Mails: je geplante Mail <Kennung>.eml und <Kennung>.json
+  path(id, ext) {
+    return PathUtils.join(PathUtils.profileDir, "halo-spaces", "send-later", `${id}.${ext}`);
+  },
+  async loadJobs() {
+    if (this.jobs) {
+      return this.jobs;
+    }
+    const jobs = new Map();
+    const dir = PathUtils.parent(this.path("x", "eml"));
+    if (await IOUtils.exists(dir)) {
+      for (const file of await IOUtils.getChildren(dir)) {
+        if (file.endsWith(".json")) {
+          try {
+            const job = await IOUtils.readJSON(file);
+            jobs.set(job.id, job);
+          } catch (e) {
+            log("send later job error", e);
+          }
+        }
+      }
+    }
+    // (zwei gleichzeitige erste Aufrufe: der frühere Stand gilt)
+    this.jobs ??= jobs;
+    return this.jobs;
+  },
+  async saveJob(job, raw = null) {
+    await this.loadJobs();
+    await IOUtils.makeDirectory(PathUtils.parent(this.path(job.id, "eml")), { createAncestors: true, ignoreExisting: true });
+    if (raw !== null) {
+      const eml = this.path(job.id, "eml");
+      await IOUtils.write(eml, Uint8Array.from(raw, c => c.charCodeAt(0)), { tmpPath: `${eml}.tmp`, flush: true });
+    }
+    const json = this.path(job.id, "json");
+    await IOUtils.writeJSON(json, job, { tmpPath: `${json}.tmp`, flush: true });
+    this.jobs.set(job.id, job);
+  },
+  async dropJob(job) {
+    this.jobs?.delete(job.id);
+    for (const ext of ["eml", "json"]) {
+      await IOUtils.remove(this.path(job.id, ext), { ignoreAbsent: true });
+    }
+  },
+  // fertige Mail als Byte-String, null: Datei fehlt
+  async readJob(job) {
+    const eml = this.path(job.id, "eml");
+    if (!(await IOUtils.exists(eml))) {
+      return null;
+    }
+    const bytes = await IOUtils.read(eml);
+    const parts = [];
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      parts.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
+    }
+    return parts.join("");
+  },
+  // Hinweis als Karte im Fenster (eigene Funktion: der Test ersetzt sie, Marionette schlösse den Dialog selbst)
+  notify(text, win = Services.wm.getMostRecentWindow("mail:3pane")) {
+    if (!win || win.closed) {
+      return;
+    }
+    const P = Services.prompt;
+    P.asyncAlert(win.browsingContext.top, P.MODAL_TYPE_WINDOW, tr("Send Later"), text).catch(e => log("send later notice error", e));
   },
   // Adressen der Entwürfe, die gerade in einem Verfassen-Fenster offen sind
   openDrafts() {
@@ -292,8 +380,9 @@ const SendLater = {
   },
   ensureHeaderIndexed() {
     const have = Services.prefs.getCharPref("mailnews.customDBHeaders", "").toLowerCase().split(/\s+/).filter(Boolean);
-    if (!have.includes(SEND_AT)) {
-      Services.prefs.setCharPref("mailnews.customDBHeaders", [...have, SEND_AT].join(" "));
+    const missing = [SEND_AT, SCHEDULED].filter(h => !have.includes(h));
+    if (missing.length) {
+      Services.prefs.setCharPref("mailnews.customDBHeaders", [...have, ...missing].join(" "));
     }
   },
   // im Verfassen-Fenster: Pfeil mit Menü neben „Senden“
@@ -374,17 +463,165 @@ const SendLater = {
     input.value = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T${pad(t.getHours())}:00`;
     panel.openPopup(anchor, "after_end", 0, 4);
   },
-  async schedule(win, when) {
-    try {
-      win.gMsgCompose.compFields.setHeader("X-Halo-Send-At", String(when.getTime()));
-      await win.GenericSendMessage(Ci.nsIMsgCompDeliverMode.SaveAsDraft);
-      for (let i = 0; i < 100 && win.gSaveOperationInProgress; i++) {
-        await new Promise(r => win.setTimeout(r, 100));
+  // ein Schritt auf Thunderbirds eigenem Weg (Senden bzw. Speichern). Thunderbird fängt Fehler selbst ab und
+  // kehrt normal zurück; ob es geklappt hat, zeigt erst die Mail im Zielordner. Bewusst ohne Zeitgrenze
+  // (langsamer Server): das Fenster bleibt währenddessen offen
+  async step(win, msgType) {
+    const idle = async () => {
+      while (!win.closed && (win.gSaveOperationInProgress || win.gSendOperationInProgress)) {
+        await new Promise(r => setTimeout(r, 50));
       }
-      win.close();
-      this.check(true);
+    };
+    await idle(); // läuft gerade das automatische Speichern, zuerst dessen Ende
+    await win.GenericSendMessage(msgType);
+    await idle();
+  },
+  // Mail mit dieser Message-ID in einem Ordner; IMAP zeigt eine eben abgelegte teils erst nach dem nächsten Abgleich
+  async findById(folder, messageId, tries = 1) {
+    const id = String(messageId || "").trim().replace(/^<|>$/g, "");
+    for (let i = 0; id && folder && i < tries; i++) {
+      if (i) {
+        await this.refresh(folder);
+      }
+      const hdr = folder.msgDatabase?.getMsgHdrForMessageID(id);
+      if (hdr) {
+        return hdr;
+      }
+    }
+    return null;
+  },
+  // Ordner vom Server auffrischen und das Ende abwarten; false: kein frischer Stand (offline, Fehler)
+  refresh(folder) {
+    return ArchiveAccount.update(folder, { setTimeout, clearTimeout });
+  },
+  // Postausgang, in den Thunderbirds „Später senden“ schreibt
+  laterFolder() {
+    try {
+      const uri = Services.prefs.getCharPref("mail.default_sendlater_uri", "");
+      const folder = uri && MailServices.folderLookup.getFolderForURL(uri);
+      if (folder) {
+        return folder;
+      }
+    } catch {} // gewollt: Einstellung unbrauchbar, der Postausgang der Lokalen Ordner
+    return this.outbox();
+  },
+  // Planen; true nur, wenn fertige Mail und Entwurf nachweislich abgelegt sind. Sonst bleibt das Fenster mit
+  // allem Geschriebenen offen
+  async schedule(win, when) {
+    if (win.__mcScheduling) {
+      return false;
+    }
+    win.__mcScheduling = true;
+    const { Later, SaveAsDraft } = Ci.nsIMsgCompDeliverMode;
+    const autosave = win.gAutoSaveTimeout;
+    win.clearTimeout(autosave);
+    // nach dem Senden schließt Thunderbird das Fenster selbst, gebraucht wird es noch für den Entwurf
+    const keepOpen = event => {
+      if (event.target == win || event.target == win.document) {
+        event.preventDefault();
+      }
+    };
+    // Rückfragen vor dem Senden (Adresse, Betreff, Anhang) hat Thunderbird schon selbst gezeigt
+    let asked = false;
+    const onPrepared = event => {
+      asked ||= !!event.detail?.exception;
+    };
+    win.addEventListener("DOMWindowClose", keepOpen);
+    win.addEventListener("compose-prepare-message-completed", onPrepared);
+    let job = null, queued = null, done = false;
+    try {
+      this.ensureHeaderIndexed();
+      await win.pillifyRecipients(); // getippte Adressen übernehmen wie vor jedem Senden
+      win.updateSendLock();
+      if (win.gWindowLocked || win.gSendLocked || win.gNumUploadingAttachments) {
+        throw new Error("sending not possible now");
+      }
+      const fields = win.gMsgCompose.compFields;
+      const { forcePlainText, useMultipartAlternative, draftId } = fields;
+      const before = draftId ? this.draftHdr(draftId) : null;
+      fields.deleteHeader("X-Halo-Send-At");
+      fields.deleteHeader("X-Halo-Scheduled");
+      // 1. fertige Mail. Der bisherige Entwurf bleibt, bis der neue liegt (Thunderbird löschte ihn hier schon)
+      fields.draftId = "";
+      try {
+        await this.step(win, Later);
+      } finally {
+        fields.draftId = draftId;
+      }
+      queued = await this.findById(this.laterFolder(), fields.messageId);
+      if (!queued) {
+        throw new Error("message not built");
+      }
+      const raw = this.stripHeader(await this.readRaw(queued));
+      if (!/\n\r?\n/.test(raw)) {
+        throw new Error("message not readable");
+      }
+      job = {
+        id: Services.uuid.generateUUID().toString().slice(1, -1),
+        at: when.getTime(),
+        messageId: "",
+        folder: "",
+        // Antwort oder Weiterleitung: Thunderbird kennzeichnet damit nach dem Senden das Original
+        origURIs: queued.getStringProperty("origURIs"),
+        disposition: queued.getStringProperty("queuedDisposition") || before?.getStringProperty("queuedDisposition") || "",
+      };
+      await this.saveJob(job, raw);
+      // 2. Entwurf zum Ansehen und Bearbeiten, so wie vor dem Senden (dort angehängter eigener Schlüssel und
+      // festgelegtes Format wieder weg)
+      win.Enigmail?.msg?.removeAttachedKey?.();
+      Object.assign(fields, { forcePlainText, useMultipartAlternative });
+      fields.setHeader("X-Halo-Scheduled", `${job.at} ${job.id}`);
+      await this.step(win, SaveAsDraft);
+      const draft = await this.findById(MailServices.folderLookup.getFolderForURL(win.gMsgCompose.savedFolderURI), fields.messageId, 4);
+      if (!draft || draft.messageId == queued.messageId && draft.folder == queued.folder) {
+        throw new Error("draft not saved");
+      }
+      draft.setStringProperty(SCHEDULED, `${job.at} ${job.id}`);
+      job.messageId = draft.messageId;
+      job.folder = draft.folder.URI;
+      await this.saveJob(job);
+      done = true;
     } catch (e) {
       log("send later error", e);
+    }
+    // endgültig löschen: im Papierkorb läge sonst die fertige Mail samt Blindkopie-Empfängern
+    try {
+      if (queued) {
+        queued.folder.deleteMessages([queued], null, true, false, null, false);
+      }
+      if (!done && job) {
+        await this.dropJob(job);
+      }
+    } catch (e) {
+      log("send later cleanup error", e);
+    }
+    win.removeEventListener("DOMWindowClose", keepOpen);
+    win.removeEventListener("compose-prepare-message-completed", onPrepared);
+    win.__mcScheduling = false;
+    if (done) {
+      win.close();
+      this.check(true);
+      return true;
+    }
+    if (!win.closed) {
+      // (sonst ginge die Kopfzeile bei „Senden“ mit an die Empfänger)
+      win.gMsgCompose.compFields.deleteHeader("X-Halo-Scheduled");
+      win.gContentChanged = true; // beim Schließen wieder nach dem Speichern fragen
+      if (autosave) {
+        win.gAutoSaveTimeout = win.setTimeout(win.AutoSave, win.gAutoSaveInterval);
+      }
+      if (!asked) {
+        this.notify(tr("This message could not be scheduled. It is still open and has not been sent."), win);
+      }
+    }
+    return false;
+  },
+  // Kopf eines Entwurfs aus seiner Adresse (compFields.draftId), null: gibt es nicht mehr
+  draftHdr(uri) {
+    try {
+      return MailServices.messageServiceFromURI(uri).messageURIToMsgHdr(uri);
+    } catch {
+      return null;
     }
   },
   start() {
@@ -427,38 +664,32 @@ const SendLater = {
     } catch {} // gewollt: ohne „Lokale Ordner“
     return [...out];
   },
-  // fällige Entwürfe in den Postausgang, dann senden; update: Ordner vom Server auffrischen
+  // fällige Mails in den Postausgang, dann senden; update: Ordner in jedem Fall vom Server auffrischen
   async check(update = false) {
     if (this.busy || Services.io.offline) {
       return;
     }
     this.busy = true;
     try {
-      const now = Date.now();
-      const open = this.openDrafts();
-      let moved = 0;
-      for (const folder of await this.draftFolders()) {
-        if (update && folder.server?.type == "imap") {
-          try {
-            folder.updateFolder(null);
-            await new Promise(r => setTimeout(r, 1500));
-          } catch {} // gewollt: offline bzw. Server antwortet nicht, lokaler Stand reicht
+      const jobs = await this.loadJobs();
+      const folders = new Set(await this.draftFolders());
+      for (const job of jobs.values()) {
+        const folder = job.folder && MailServices.folderLookup.getFolderForURL(job.folder);
+        if (folder) {
+          folders.add(folder);
         }
-        let db;
-        try {
-          db = folder.msgDatabase;
-        } catch {
+      }
+      const seen = new Set(); // geplante Mails, deren Entwurf noch liegt
+      let complete = update; // alle Ordner frisch gelesen
+      let moved = 0;
+      for (const folder of folders) {
+        // Maßgeblich ist der Stand auf dem Server: am Handy gelöscht heißt nicht senden. Ohne frischen Stand
+        // (keine Verbindung) in dieser Runde nichts senden, die nächste versucht es wieder
+        if (folder.server?.type == "imap" && (update || this.dueIn(folder).length) && !(await this.refresh(folder))) {
+          complete = false;
           continue;
         }
-        const due = [];
-        for (const hdr of db.enumerateMessages()) {
-          const at = this.scheduledAt(hdr);
-          // gerade zum Bearbeiten geöffnet: nicht unter der Hand senden, sonst ginge sie mit „Senden“ dort
-          // ein zweites Mal hinaus; nach dem Schließen nimmt die nächste Runde sie
-          if (at && at <= now && !(open.size && open.has(folder.getUriForMsg(hdr)))) {
-            due.push(hdr);
-          }
-        }
+        const due = this.dueIn(folder, seen);
         if (!due.length) {
           continue;
         }
@@ -466,17 +697,25 @@ const SendLater = {
         if (!outbox) {
           break;
         }
-        // Nicht unverändert verschieben: Thunderbirds Postausgang (nsMsgSendLater)
-        // entfernt beim Senden nur seine eigenen Kopfzeilen, X-Halo-Send-At ginge
-        // mit an die Empfänger. Deshalb jede Mail ohne sie in den Postausgang
-        // schreiben und erst danach den Entwurf löschen.
         const done = [];
         for (const hdr of due) {
           try {
-            if (await this.queueWithoutHeader(hdr, outbox)) {
+            const job = this.jobFor(hdr);
+            const result = job ? await this.queueJob(job, outbox) : await this.queueWithoutHeader(hdr, outbox);
+            if (result === null) {
+              // nicht so zu senden, wie sie gedacht war: Entwurf bleibt, einmal Bescheid geben
+              this.unmark(hdr);
+              if (job) {
+                await this.dropJob(job);
+              }
+              this.notify(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
+            } else if (result) {
               done.push(hdr);
               // gleich als erledigt vermerken: scheitert das Löschen unten, ginge die Mail sonst in der nächsten Runde erneut
-              hdr.setStringProperty(SEND_AT, "");
+              this.unmark(hdr);
+              if (job) {
+                await this.dropJob(job);
+              }
             }
           } catch (e) {
             log("send later queue error", e);
@@ -491,6 +730,14 @@ const SendLater = {
         }
         moved += done.length;
       }
+      if (complete) {
+        // Entwurf gelöscht: abgesagt. Die Datei noch einige Tage aufheben
+        for (const job of [...jobs.values()]) {
+          if (!seen.has(job.id) && job.at + SEND_LATER_KEEP_MS < Date.now()) {
+            await this.dropJob(job);
+          }
+        }
+      }
       if (moved) {
         sendOutboxInBackground();
       }
@@ -500,6 +747,39 @@ const SendLater = {
       this.busy = false;
       enhancer?.countScheduled(); // Zeile „Send Later“ in den Favoriten
     }
+  },
+  // fällige Entwürfe eines Ordners; seen sammelt die Kennungen aller noch vorhandenen geplanten Mails
+  dueIn(folder, seen = null) {
+    let db;
+    try {
+      db = folder.msgDatabase;
+    } catch {
+      return [];
+    }
+    const now = Date.now();
+    const open = this.openDrafts();
+    const due = [];
+    for (const hdr of db.enumerateMessages()) {
+      const job = this.jobFor(hdr);
+      if (job && !this.scheduledAt(hdr) && !hdr.getStringProperty(SCHEDULED)) {
+        hdr.setStringProperty(SCHEDULED, `${job.at} ${job.id}`); // Kopfzeile noch nicht in der Datenbank
+      }
+      const at = this.scheduledAt(hdr);
+      if (!at) {
+        continue;
+      }
+      if (job) {
+        seen?.add(job.id);
+      } else if (hdr.getStringProperty(SCHEDULED)) {
+        continue; // auf einem anderen Rechner geplant, nur der hat die fertige Mail
+      }
+      // gerade zum Bearbeiten geöffnet: nicht unter der Hand senden, sonst ginge sie mit „Senden“ dort
+      // ein zweites Mal hinaus; nach dem Schließen nimmt die nächste Runde sie
+      if (at <= now && !(open.size && open.has(folder.getUriForMsg(hdr)))) {
+        due.push(hdr);
+      }
+    }
+    return due;
   },
   // Rohtext einer Mail als Byte-String (auch IMAP-Entwürfe, Thunderbird holt sie)
   readRaw(hdr) {
@@ -524,7 +804,7 @@ const SendLater = {
       }, null, null, false, "", false);
     });
   },
-  // Kopfteil ohne X-Halo-Send-At (samt Folgezeilen) und ohne Thunderbirds
+  // Kopfteil ohne die eigenen Kopfzeilen (samt Folgezeilen) und ohne Thunderbirds
   // Ablagezeilen (Umschlag „From “, X-Mozilla-Status), die neu gesetzt werden
   stripHeader(raw) {
     // Kopfteil samt Zeilenende der letzten Kopfzeile, Rumpf ab der Leerzeile
@@ -541,18 +821,59 @@ const SendLater = {
         }
         continue;
       }
-      drop = !out.length && line.startsWith("From ") || /^(x-halo-send-at|x-mozilla-status2?)\s*:/i.test(line);
+      drop = !out.length && line.startsWith("From ") || /^(x-halo-send-at|x-halo-scheduled|x-enigmail-draft-status|x-mozilla-status2?)\s*:/i.test(line);
       if (!drop) {
         out.push(line);
       }
     }
     return out.join("") + body;
   },
-  // eine fällige Mail ohne die eigene Kopfzeile in den Postausgang (wie
-  // Thunderbirds Senden im Hintergrund: Umschlag, ohne Flag „Queued“ – das
-  // tragen nur mit „Später senden“ zurückgehaltene Mails, die liegen bleiben)
+  head(raw) {
+    const gap = /\r?\n\r?\n/.exec(raw);
+    return gap ? raw.slice(0, gap.index) : raw;
+  },
+  // signiert oder verschlüsselt (S/MIME, PGP/MIME, PGP im Text)
+  sealed(raw) {
+    return /^content-type:\s*(multipart\/(signed|encrypted)|application\/(x-)?pkcs7-mime)/im.test(this.head(raw)) ||
+      /^-----BEGIN PGP /m.test(raw);
+  },
+  // Empfänger sehen die geplante Uhrzeit, nicht die des Planens. Signierte und verschlüsselte Mails bleiben
+  // unverändert: weicht das Datum von der Signatur ab, gilt sie als ungültig
+  withDate(raw, at) {
+    if (this.sealed(raw)) {
+      return raw;
+    }
+    const t = new Date(at);
+    const pad = n => String(n).padStart(2, "0");
+    let date = t.toUTCString().replace("GMT", "+0000");
+    if (!Services.prefs.getBoolPref("mail.sanitize_date_header", false)) {
+      // Ortszeit mit Abstand zur Weltzeit wie Thunderbird
+      const off = -t.getTimezoneOffset();
+      const zone = `${off < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(off) / 60))}${pad(Math.abs(off) % 60)}`;
+      date = new Date(at + off * 60000).toUTCString().replace("GMT", zone);
+    }
+    const head = this.head(raw);
+    return head.replace(/^date:.*(\r?\n[ \t].*)*/im, `Date: ${date}`) + raw.slice(head.length);
+  },
+  // geplante Mail dieses Rechners in den Postausgang; null: die fertige Mail fehlt
+  async queueJob(job, outbox) {
+    const raw = await this.readJob(job);
+    return raw === null ? null : this.queueRaw(this.withDate(raw, job.at), outbox, job);
+  },
+  // Entwurf aus einer früheren Fassung: er selbst geht hinaus, ohne die eigenen Kopfzeilen. null: aus dem Entwurf
+  // allein nicht so zu senden, wie die Mail gedacht war
   async queueWithoutHeader(hdr, outbox) {
-    const raw = this.stripHeader(await this.readRaw(hdr));
+    const raw = await this.readRaw(hdr);
+    const head = this.head(raw);
+    if (/^content-type:\s*multipart\/encrypted/im.test(head) || /^x-enigmail-draft-status:\s*N(2|.2)/im.test(head)) {
+      return null;
+    }
+    return this.queueRaw(this.stripHeader(raw), outbox);
+  },
+  // Rohtext in den Postausgang (wie Thunderbirds Senden im Hintergrund:
+  // Umschlag, ohne Flag „Queued“ – das tragen nur mit „Später senden“
+  // zurückgehaltene Mails, die liegen bleiben)
+  async queueRaw(raw, outbox, job = null) {
     if (!/\n\r?\n/.test(raw)) {
       return false; // kein vollständiger Kopfteil gelesen, Entwurf bleibt
     }
@@ -578,6 +899,11 @@ const SendLater = {
           onStopCopy: status => resolve(Components.isSuccessCode(status)),
         }, null);
       });
+      if (ok && job?.origURIs) {
+        const hdr = await this.findById(outbox, /^message-id:\s*(<[^>]*>)/im.exec(this.head(raw))?.[1]);
+        hdr?.setStringProperty("origURIs", job.origURIs);
+        hdr?.setStringProperty("queuedDisposition", job.disposition);
+      }
       return ok;
     } finally {
       try {

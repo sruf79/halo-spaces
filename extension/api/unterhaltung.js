@@ -67,6 +67,15 @@ function conversationReady(cards, bottom) {
   return visible.length > 0 && visible.every(c => c.fitted);
 }
 
+// Karte gilt als gesehen (erst dann gelesen, wie Apple Mail): von ihr steht die
+// Hälfte bzw. mindestens 120 px im Bild der Konversation (bei einem niedrigen
+// Bild dessen halbe Höhe); eine Karte ohne Höhe (noch nicht vermessen) nie
+function cardSeen(top, bottom, viewTop, viewBottom) {
+  const height = bottom - top;
+  const overlap = Math.min(bottom, viewBottom) - Math.max(top, viewTop);
+  return height > 0 && overlap > 0 && overlap >= Math.min(120, height / 2, (viewBottom - viewTop) / 2);
+}
+
 // Karten, die jetzt laden dürfen (cards in der Reihenfolge der Ansicht: top, bottom, wanted = in der Nähe und noch
 // nicht geladen; free = freie Plätze): zuerst die im Blickfeld (view), die übrigen nur, wenn die Konversation schon
 // zu sehen ist (shown)
@@ -255,6 +264,8 @@ class ConversationCards {
     this.gesperrt = false;
     this.shown = null;
     this.copies = null;
+    this.selectedHdr = null;
+    this.seenAbort?.abort();
     clearTimeout(this.readyTimer);
     if (this.box) {
       this.observer?.disconnect();
@@ -384,6 +395,7 @@ class ConversationCards {
     box.classList.remove("mc-conv-loading");
     this.reveal();
     this.loadNext();
+    this.scheduleSeen();
   }
 
   // wartende Karten laden, höchstens CONVERSATION_PARALLEL(_SHOWN) zugleich: erst die im Blickfeld, und solange die
@@ -421,6 +433,76 @@ class ConversationCards {
     }
   }
 
+  // die in der Liste gewählte Mail: Thunderbirds Ansicht unter den Karten
+  // markiert sie wie bisher, ihre Karte darf es darum auch selbst
+  isSelectedHdr(hdr) {
+    return !!this.selectedHdr && sameMail(hdr, this.selectedHdr);
+  }
+
+  // Fenster aktiv und Konversation nicht in einem Tab im Hintergrund
+  windowActive() {
+    return !this.win.document.hidden && Services.focus.activeWindow == this.win.top;
+  }
+
+  // Lesen wie Apple Mail: eine Karte wird erst gelesen, wenn sie bei aktivem
+  // Fenster im Bild war (cardSeen) oder angeklickt wurde; Thunderbird markierte
+  // jede geladene Karte (auch die rund 800 px außerhalb des Bildes und eine neu
+  // eingetroffene Antwort) sofort. Ohne „automatisch als gelesen markieren“ nie
+  markCardRead(card) {
+    if (!card || card.__mcSeen || !Services.prefs.getBoolPref("mailnews.mark_message_read.auto", true)) {
+      return;
+    }
+    card.__mcSeen = true;
+    const hdr = card.__mcHdr;
+    if (hdr?.folder && !hdr.isRead) {
+      try {
+        hdr.folder.markMessagesRead([hdr], true);
+      } catch (e) {
+        log("conversation mark read error", e);
+      }
+    }
+  }
+
+  markSeen() {
+    const box = this.box;
+    if (!box?.isConnected || box.classList.contains("mc-conv-loading") || !this.windowActive()) {
+      return;
+    }
+    const view = box.getBoundingClientRect();
+    for (const card of box.querySelectorAll(".mc-conv-card")) {
+      if (!card.__mcShown || card.__mcSeen) {
+        continue;
+      }
+      const r = card.getBoundingClientRect();
+      if (cardSeen(r.top, r.bottom, view.top, view.bottom)) {
+        this.markCardRead(card);
+      }
+    }
+  }
+
+  // höchstens einmal je Bildaufbau prüfen (Scrollen, Vermessen, Laden)
+  scheduleSeen() {
+    if (this.seenFrame) {
+      return;
+    }
+    this.seenFrame = this.win.requestAnimationFrame(() => {
+      this.seenFrame = 0;
+      this.markSeen();
+    });
+  }
+
+  // Anlässe, bei denen Karten ins Bild kommen, ohne dass gescrollt wird:
+  // Fenster wird aktiv, Tab kommt nach vorn; je Konversation neu angemeldet
+  watchSeen(box) {
+    this.seenAbort?.abort();
+    const ctl = new this.win.AbortController();
+    this.seenAbort = ctl;
+    const again = () => this.scheduleSeen();
+    box.addEventListener("scroll", again, { passive: true, signal: ctl.signal });
+    this.win.top?.addEventListener("activate", again, { signal: ctl.signal });
+    this.win.document.addEventListener("visibilitychange", again, { signal: ctl.signal });
+  }
+
   // Karte, auf die Antworten und Weiterleiten der Toolbar und des
   // Kontextmenüs wirken: die angeklickte, sonst die neueste Mail der
   // Konversation (beim Öffnen ist keine gewählt, Board Qywmk) – auch bei einer
@@ -438,6 +520,7 @@ class ConversationCards {
   render(messages, selected, { rest = [], indexed, thread }) {
     const win = this.win, doc = win.document;
     this.thread = !!thread;
+    this.selectedHdr = selected;
     const X = "http://www.w3.org/1999/xhtml";
     this.observer?.disconnect();
     this.retire(this.box);
@@ -483,6 +566,7 @@ class ConversationCards {
     this.placeMore(box);
     this.pane.append(box);
     this.box = box;
+    this.watchSeen(box);
     clearTimeout(this.readyTimer);
     this.readyTimer = setTimeout(() => this.ready(box, "zeit"), CONVERSATION_READY_MS);
     this.fitWindowTop();
@@ -836,6 +920,9 @@ class ConversationCards {
     box.append(pile);
     this.pane.append(box);
     this.box = box;
+    // mehrere markiert: Thunderbird zeigt keine davon, die oberste wird gelesen, sobald sie im Bild ist
+    this.selectedHdr = null;
+    this.watchSeen(box);
     this.loadCard(card);
   }
 
@@ -854,6 +941,8 @@ class ConversationCards {
     if (!card?.isConnected) {
       return;
     }
+    // angeklickt heißt gelesen, auch wenn die Karte kaum im Bild ist (auch ohne Rahmen)
+    this.markCardRead(card);
     // ohne Umleitung der Mailbefehle (hookCardCommands, hookController) kein Rahmen
     if (this.cardsSelectable === false) {
       return;
@@ -962,6 +1051,8 @@ class ConversationCards {
           this.checkReady();
           this.loaded(card);
         }
+        // Höhe geändert: die Karte kann dadurch ins Bild gekommen sein
+        this.scheduleSeen();
       } catch {} // gewollt: Seite schon geschlossen, nächste Messung folgt
     };
     card.__mcFit = fit;
@@ -986,6 +1077,13 @@ class ConversationCards {
       if (this.browser && !cw.tabOrWindow) {
         cw.tabOrWindow = this.win;
       }
+      // Thunderbird markiert jede geladene Mail gelesen (autoMarkAsRead nach dem
+      // Mailtext und beim Sichtbarwerden des Fensters); in den Karten
+      // entscheidet stattdessen markSeen, die in der Liste gewählte Mail wie bisher
+      if (!this.isSelectedHdr(hdr)) {
+        card.__mcWasUnread = !hdr.isRead;
+        cw.autoMarkAsRead = () => this.scheduleSeen();
+      }
       try {
         cw.displayMessage(hdr.folder.getUriForMsg(hdr), this.win.gViewWrapper);
       } catch (e) {
@@ -1001,6 +1099,20 @@ class ConversationCards {
     }
     browserEl.addEventListener("MsgLoaded", () => {
       card.__mcShown = true;
+      // Sicherheitsnetz: hat das Laden selbst die Mail gelesen gemacht (IMAP holt
+      // eine nicht offline gespeicherte Mail ohne PEEK, der Server setzt \Seen),
+      // bevor die Karte im Bild war: zurücknehmen; nur beim ersten Laden
+      if (card.__mcWasUnread) {
+        card.__mcWasUnread = false;
+        if (!card.__mcSeen && hdr.isRead && hdr.folder) {
+          try {
+            hdr.folder.markMessagesRead([hdr], false);
+          } catch (e) {
+            log("conversation keep unread error", e);
+          }
+        }
+      }
+      this.scheduleSeen();
       decorateAttachments(browserEl.contentDocument);
       decorateInvitation(browserEl.contentDocument);
       const mp0 = browserEl.contentDocument?.getElementById("messagepane");

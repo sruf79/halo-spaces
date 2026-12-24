@@ -221,3 +221,20 @@ test("Konversation: Klick auf eine Karte frischt den Stern-Knopf auf und die Men
   cc.doCommand("cmd_deleteMessage");
   assert.equal(cardHdrOf(win), null);
 });
+
+test("Konversation: von Hand auf ungelesen gesetzte Karte liest das Blättern nie wieder", () => {
+  const cc = { doCommand() {}, isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc);
+  const k = box.cards[1];
+  k.querySelector = () => null;
+  k.closest = () => null;
+  k.__mcHdr.isRead = true;
+  const gesetzt = [];
+  k.__mcHdr.folder.markMessagesRead = (h, v) => gesetzt.push(v);
+  // Rechtsklick auf die (noch nicht gesehene) Karte, „Als ungelesen markieren“
+  conv.menuOpen = true;
+  conv.menuCard = k;
+  cc.doCommand("cmd_markAsUnread");
+  assert.deepEqual(gesetzt, [false]);
+  assert.equal(k.__mcSeen, true);
+});

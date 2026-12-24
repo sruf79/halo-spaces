@@ -209,14 +209,27 @@ function previewKey(hdr) {
 // stand in der Liste „12:49 AM“ neben „00:49“ im Kopf
 // planned: Sendezeit einer geplanten Mail – nur dort heißt der nächste Tag „Morgen, 08:00“
 // Die beiden Formatierer werden einmal angelegt und gemerkt (je Karte neu anzulegen kostete beim Scrollen);
-// verworfen werden sie bei geänderter Sprache/Region, geänderter Zeitzone und spätestens beim Tageswechsel.
+// verworfen werden sie bei geänderter Sprache/Region, geänderter Zeitzone und spätestens beim Tageswechsel;
+// eine Umstellung von 12/24 Stunden im System meldet Thunderbird nicht: höchstens alle 30 Sekunden prüft ein frischer
+// Formatierer, ob die Stundenform noch dieselbe ist (sonst blieb die alte Form bis Mitternacht).
 let listDateFormats = null;
+const LIST_CYCLE_CHECK_MS = 30000;
 function listDateFormatters() {
+  const nowMs = Date.now();
+  if (listDateFormats && nowMs - listDateFormats.checked >= LIST_CYCLE_CHECK_MS) {
+    const cycle = new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).resolvedOptions?.().hourCycle;
+    if (cycle !== listDateFormats.cycle) {
+      listDateFormats = null;
+    } else {
+      listDateFormats.checked = nowMs;
+    }
+  }
   const loc = Services.locale;
   const key = [String(loc?.appLocaleAsBCP47 ?? ""), String(loc?.regionalPrefsLocales?.join?.(",") ?? ""), new Date().getTimezoneOffset(), new Date().toDateString()].join("|");
   if (listDateFormats?.key != key) {
     const make = opts => new Services.intl.DateTimeFormat(undefined, opts);
-    listDateFormats = { key, time: make({ timeStyle: "short" }), date: make({ dateStyle: "medium" }) };
+    const time = make({ timeStyle: "short" });
+    listDateFormats = { key, time, date: make({ dateStyle: "medium" }), cycle: time.resolvedOptions?.().hourCycle, checked: nowMs };
   }
   return listDateFormats;
 }

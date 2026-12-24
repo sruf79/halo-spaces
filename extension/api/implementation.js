@@ -5307,7 +5307,7 @@ function hookTaskLists(win, restorers) {
   newRow.id = "mcNewList";
   newRow.setAttribute("role", "button");
   newRow.tabIndex = 0;
-  const newIdle = [el("span", "mc-nl-plus"), el("span", "mc-nl-name", tr("New List"))];
+  const newIdle = [el("span", "mc-nl-plus"), el("span", "mc-nl-name", tr("New List|tasks"))];
   newRow.append(...newIdle);
   const LIST_COLORS = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#007AFF", "#5856D6", "#AF52DE", "#A2845E"];
   const startNewList = () => {
@@ -5324,8 +5324,8 @@ function hookTaskLists(win, restorers) {
     const dot = el("span", "mc-nl-dot");
     dot.style.background = color;
     const input = el("input", "mc-nl-input");
-    input.value = tr("New List");
-    input.setAttribute("aria-label", tr("New List"));
+    input.value = tr("New List|tasks");
+    input.setAttribute("aria-label", tr("New List|tasks"));
     newRow.replaceChildren(dot, input);
     newRow.setAttribute("data-editing", "");
     let done = false;
@@ -5396,7 +5396,7 @@ function hookTaskLists(win, restorers) {
   const ctx = doc.getElementById("list-calendars-context-menu");
   const ctxNew = doc.createXULElement("menuitem");
   ctxNew.id = "mcListContextNew";
-  ctxNew.setAttribute("label", tr("New List"));
+  ctxNew.setAttribute("label", tr("New List|tasks"));
   ctxNew.addEventListener("command", () => win.setTimeout(startNewList, 0));
   doc.getElementById("list-calendars-context-new")?.before(ctxNew);
   const deleteList = async calendar => {
@@ -7169,7 +7169,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       ]),
       ...group(null, [
         row("repeat", "Repeat", repeatText(item)),
-        row("bell", "Reminder", reminderText(item)),
+        row("bell", "Alert", reminderText(item)),
       ]),
       ...group("Organisation", [
         row("list", "List", [listDot, item.calendar?.name || ""]),
@@ -7701,7 +7701,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     });
     on("lock", r => openMenu(r, [["PUBLIC", "Public"], ["PRIVATE", "Private"], ["CONFIDENTIAL", "Confidential"]].map(([v, label]) =>
       ({ label: tr(label), type: "radio", checked: (item.privacy || "PUBLIC") == v, run: () => save(it => (it.privacy = v)) }))));
-    on("star", r => openMenu(r, [[0, "None"], [1, "High"], [5, "Medium"], [9, "Low"]].map(([v, label]) => {
+    on("star", r => openMenu(r, [[0, "None|priority"], [1, "High"], [5, "Medium"], [9, "Low"]].map(([v, label]) => {
       const cur = item.priority >= 1 && item.priority <= 4 ? 1 : item.priority == 5 ? 5 : item.priority >= 6 ? 9 : 0;
       return { label: tr(label), type: "radio", checked: cur == v, run: () => save(it => (it.priority = v)) };
     })));
@@ -16243,7 +16243,7 @@ class CardEnhancer {
         return;
       }
       const values = [0, 1, 2, 3, 4];
-      const label = n => (n == 0 ? tr("None") : n == 1 ? tr("1 Line") : tr("{n} Lines", { n }));
+      const label = n => (n == 0 ? tr("None|lines") : n == 1 ? tr("1 Line") : tr("{n} Lines", { n }));
       const current = () => Math.max(0, Math.min(4, Services.prefs.getIntPref(PREVIEW_PREF, 1)));
       const choose = n => {
         if (n == 1) {

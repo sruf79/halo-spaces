@@ -37,3 +37,16 @@ test("Texte: tr() übersetzt und setzt Platzhalter ein, unbekannte Texte bleiben
   const en = lade({ locale: "en-US" });
   assert.equal(en.tr("New List"), "New List");
 });
+
+test("Texte: „None|priority“, „None|lines“ und „New List|tasks“ haben das richtige Geschlecht, Englisch ohne Zusatz", () => {
+  for (const [loc, keine, liste] of [["es-ES", "Ninguna", "Nueva lista"], ["it-IT", "Nessuna", "Nuovo elenco"], ["fr-FR", "Aucune", "Nouvelle liste"], ["de-DE", "Keine", "Neue Liste"]]) {
+    const x = lade({ locale: loc });
+    assert.equal(x.tr("None|priority"), keine);
+    assert.equal(x.tr("None|lines"), keine);
+    assert.equal(x.tr("New List|tasks"), liste);
+  }
+  const en = lade({ locale: "en-US" });
+  assert.equal(en.tr("None|priority"), "None");
+  assert.equal(en.tr("New List|tasks"), "New List");
+  assert.equal(lade({ locale: "it-IT" }).tr("None"), "Nessuno");
+});

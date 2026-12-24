@@ -19,6 +19,22 @@
 const HALO_PAGE = "resource://mailcards/about/halo.html";
 const WELCOME_PAGE = "resource://mailcards/about/welcome.html";
 
+// Begrüßung, Texte der Seiten 3 und 4 (Element → englischer Schlüssel, die
+// Übersetzungen in texte.js). Änderungswünsche an diesen Seiten nur hier und
+// in welcome-bilder.js (Bilder)
+const WELCOME_TEXTS = {
+  "fifth-title": "What goes in the fifth space?",
+  "fifth-sub": "Chat, a website you use often, or nothing.",
+  "fifth-chat": "Chat",
+  "fifth-web": "Website …",
+  "fifth-addon": "Add-on",
+  "fifth-none": "Nothing",
+  "glow-title": "Do you like colors?",
+  "glow-sub": "The active space glows softly in the sidebar.",
+  "glow-yes": "Yes, let it glow",
+  "glow-no": "No, keep it clean",
+};
+
 class EnhancerHaloFenster {
   // Feedback: neue Mail an die Feedback-Adresse, mit Versionen zum Nachvollziehen
   async sendFeedback() {
@@ -261,6 +277,37 @@ class EnhancerHaloFenster {
                  iconDark: s?.getPropertyValue("--webextension-toolbar-image-dark") || "" };
       }),
       fifthAddonChoice: () => FifthSpace.addonChoice(mainWin())?.name || "",
+      // Symbol eines Add-ons als data:-Adresse (die Seite hat keine Rechte, Bilder
+      // anderer Erweiterungen zu laden); { icon, iconDark }, leer ohne Symbol
+      fifthAddonIcon: async name => {
+        const a = api.fifthAddons().find(x => x.name == name);
+        const read = async css => {
+          const url = /url\(["']?([^"')]+)["']?\)/.exec(css || "")?.[1];
+          if (!url) {
+            return "";
+          }
+          try {
+            return await new Promise(resolve => {
+              const channel = NetUtil.newChannel({ uri: url, loadUsingSystemPrincipal: true });
+              NetUtil.asyncFetch(channel, (stream, status) => {
+                try {
+                  if (!Components.isSuccessCode(status)) {
+                    resolve("");
+                    return;
+                  }
+                  const bytes = NetUtil.readInputStreamToString(stream, stream.available());
+                  resolve(`data:${channel.contentType || "image/png"};base64,${w.btoa(bytes)}`);
+                } catch {
+                  resolve("");
+                }
+              });
+            });
+          } catch {
+            return ""; // gewollt: ohne lesbares Symbol das Ersatzsymbol
+          }
+        };
+        return a ? { icon: await read(a.icon), iconDark: await read(a.iconDark) } : { icon: "", iconDark: "" };
+      },
       setFifthSpace: (mode, extra = "") => {
         if (mode == "web") {
           const url = FifthSpace.normalizeURL(extra);
@@ -309,6 +356,12 @@ class EnhancerHaloFenster {
       return e;
     };
     root.lang = uiLanguage();
+    for (const [id, en] of Object.entries(WELCOME_TEXTS)) {
+      const e = $(id);
+      if (e) {
+        e.dataset.l10nEn = en;
+      }
+    }
     for (const e of doc.querySelectorAll("[data-l10n-en]")) {
       e.textContent = tr(e.dataset.l10nEn);
     }
@@ -598,9 +651,32 @@ class EnhancerHaloFenster {
     if (fifthDone == "addon" && !addons.length) {
       fifthDone = "none";
     }
+    // Bild auf Seite 3: am fünften Platz das Symbol der Auswahl, bei einem
+    // Add-on dessen Symbol (einfarbig wie in der Seitenleiste), ohne Symbol
+    // das Ersatzsymbol (welcome-bilder.js, welcome.css)
+    let iconFor = null;
+    const addonIcon = async name => {
+      if (iconFor == name) {
+        return;
+      }
+      iconFor = name;
+      const { icon, iconDark } = name ? await api.fifthAddonIcon(name) : { icon: "", iconDark: "" };
+      if (hw.closed || iconFor != name) {
+        return;
+      }
+      for (const [prop, url] of [["--mt-addon-icon", icon], ["--mt-addon-icon-dunkel", iconDark]]) {
+        if (url) {
+          fifthPage.style.setProperty(prop, `url("${url}")`);
+        } else {
+          fifthPage.style.removeProperty(prop);
+        }
+      }
+      fifthPage.dataset.addonIcon = icon ? "1" : "0";
+    };
     const showFifth = v => {
       fifthPage.dataset.fifth = v;
       fifthPage.dataset.addon = v == "addon" ? shownAddon : "";
+      addonIcon(shownAddon);
     };
     const fifth = radios($("fifth-group"), fifthDone, v => {
       showFifth(v);

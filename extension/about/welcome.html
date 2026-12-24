@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="welcome.css">
 <!-- vor dem ersten Bild: am Mac ohne Titelleiste des Systems (welcome-kopf.js) -->
 <script src="welcome-kopf.js"></script>
+<script src="welcome-bilder.js" defer></script>
 </head>
 <body>
   <!-- Begrüßung nach der Erstinstallation (Variante D): vier Seiten in einem
@@ -40,16 +41,17 @@
     <button class="link" id="location-settings" type="button" data-l10n-en="Open System Settings" hidden></button>
   </section>
 
+  <!-- Seite 3 und 4: Texte aus WELCOME_TEXTS (halofenster.js), Bilder aus
+       welcome-bilder.js – Änderungen nur dort -->
   <section class="page" id="page-fifth" data-page="2">
-    <!-- Bild: Teil B (Glasröhre) -->
     <div class="picture" id="picture-fifth"></div>
-    <h2 data-l10n-en="What goes in the fifth space?"></h2>
-    <p class="sub" data-sub data-l10n-en="Chat, a website you use often, or nothing."></p>
+    <h2 id="fifth-title"></h2>
+    <p class="sub" data-sub id="fifth-sub"></p>
     <div class="group" role="radiogroup" id="fifth-group">
-      <div class="row" role="radio" data-value="chat"><span class="name" data-l10n-en="Chat"></span><span class="check" aria-hidden="true"></span></div>
-      <div class="row" role="radio" data-value="web"><span class="name" data-l10n-en="Website …"></span><input class="field" id="web-input" type="text" spellcheck="false" hidden><span class="check" aria-hidden="true"></span></div>
+      <div class="row" role="radio" data-value="chat"><span class="name" id="fifth-chat"></span><span class="check" aria-hidden="true"></span></div>
+      <div class="row" role="radio" data-value="web"><span class="name" id="fifth-web"></span><input class="field" id="web-input" type="text" spellcheck="false" hidden><span class="check" aria-hidden="true"></span></div>
       <div class="row" role="radio" data-value="addon">
-        <span class="name" data-l10n-en="Add-on"></span>
+        <span class="name" id="fifth-addon"></span>
         <span class="addon-name" id="addon-name"></span>
         <span class="addon-pick" id="addon-pick" hidden>
           <span class="addon-label" id="addon-label"></span>
@@ -58,18 +60,17 @@
         </span>
         <span class="check" aria-hidden="true"></span>
       </div>
-      <div class="row" role="radio" data-value="none"><span class="name" data-l10n-en="Nothing"></span><span class="check" aria-hidden="true"></span></div>
+      <div class="row" role="radio" data-value="none"><span class="name" id="fifth-none"></span><span class="check" aria-hidden="true"></span></div>
     </div>
   </section>
 
   <section class="page" id="page-glow" data-page="3">
-    <!-- Bild: Teil B (Glasröhre) -->
     <div class="picture" id="picture-glow"></div>
-    <h2 data-l10n-en="Do you like colors?"></h2>
-    <p class="sub" data-sub data-l10n-en="The active space glows softly in the sidebar."></p>
+    <h2 id="glow-title"></h2>
+    <p class="sub" data-sub id="glow-sub"></p>
     <div class="group" role="radiogroup" id="glow-group">
-      <div class="row" role="radio" data-value="yes"><span class="name" data-l10n-en="Yes, let it glow"></span><span class="check" aria-hidden="true"></span></div>
-      <div class="row" role="radio" data-value="no"><span class="name" data-l10n-en="No, keep it clean"></span><span class="check" aria-hidden="true"></span></div>
+      <div class="row" role="radio" data-value="yes"><span class="name" id="glow-yes"></span><span class="check" aria-hidden="true"></span></div>
+      <div class="row" role="radio" data-value="no"><span class="name" id="glow-no"></span><span class="check" aria-hidden="true"></span></div>
     </div>
   </section>
 

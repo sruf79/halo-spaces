@@ -340,6 +340,329 @@ h2 {
   width: 70%;
 }
 
+/* ==== Bilder Seite 3 und 4: Glasröhre (Zeichnung des designers, Fassung 9,
+   24.12.2026; Aufbau in welcome-bilder.js, Farben dort in der Tabelle) ==== */
+.k3,
+.k4 {
+  position: absolute;
+  inset: 0;
+}
+
+.k3 {
+  background: #e9e9eb;
+}
+
+/* Röhre liegend (Seite 3): sechs Plätze zu 48 px, mittig; Licht von oben */
+.rq {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 288px;
+  height: 48px;
+  margin: -24px 0 0 -144px;
+  border-radius: 24px;
+  overflow: hidden;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.46) 9px, rgba(255, 255, 255, 0.12) 19px, rgba(255, 255, 255, 0) 26px, rgba(255, 255, 255, 0) 38px, rgba(255, 255, 255, 0.28)), linear-gradient(to bottom, #f1f1f4, #f6f6f8 45%, #efeff2);
+}
+
+.rq-rand,
+.rs4 {
+  position: absolute;
+  pointer-events: none;
+  border: 0.5px solid rgba(38, 38, 44, 0.34);
+}
+
+.rq-rand {
+  left: 50%;
+  top: 50%;
+  width: 289px;
+  height: 49px;
+  margin: -24.5px 0 0 -144.5px;
+  border-radius: 24.5px;
+}
+
+/* Lichtkante unter dem Schein, damit sie ihn nicht durchschneidet */
+.rq::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 24px;
+  box-shadow: inset 0 1.25px 0 rgba(255, 255, 255, 0.95), inset 0 -1.25px 0 rgba(255, 255, 255, 0.6);
+}
+
+/* ein Platz: Symbol 24 px, aktiv mit Licht im Glas (.lt) und Kreis mit Ring
+   außen (.kr); Farben je Bereich aus welcome-bilder.js */
+.pl {
+  --s: var(--s-hell);
+  --l: var(--l-hell);
+  --rg: var(--rg-hell);
+  --st: var(--st-hell);
+  --in: var(--in-hell);
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  color: var(--s);
+}
+
+.pl svg,
+.pl .s-addon {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 0.2s ease;
+}
+
+.pl svg.dunkel {
+  display: none;
+}
+
+.lt {
+  position: absolute;
+  left: -12px;
+  top: -12px;
+  width: 72px;
+  height: 72px;
+  background: radial-gradient(circle closest-side,color-mix(in srgb,var(--l) var(--in),transparent) 0px,color-mix(in srgb,var(--l) var(--in),transparent) 18px,color-mix(in srgb,var(--l) calc(var(--st)*1.0),transparent) 19px,color-mix(in srgb,var(--l) calc(var(--st)*.983),transparent) 20px,color-mix(in srgb,var(--l) calc(var(--st)*.936),transparent) 21px,color-mix(in srgb,var(--l) calc(var(--st)*.864),transparent) 22px,color-mix(in srgb,var(--l) calc(var(--st)*.774),transparent) 23px,color-mix(in srgb,var(--l) calc(var(--st)*.672),transparent) 24px,color-mix(in srgb,var(--l) calc(var(--st)*.564),transparent) 25px,color-mix(in srgb,var(--l) calc(var(--st)*.457),transparent) 26px,color-mix(in srgb,var(--l) calc(var(--st)*.355),transparent) 27px,color-mix(in srgb,var(--l) calc(var(--st)*.263),transparent) 28px,color-mix(in srgb,var(--l) calc(var(--st)*.184),transparent) 29px,color-mix(in srgb,var(--l) calc(var(--st)*.119),transparent) 30px,color-mix(in srgb,var(--l) calc(var(--st)*.07),transparent) 31px,color-mix(in srgb,var(--l) calc(var(--st)*.035),transparent) 32px,color-mix(in srgb,var(--l) calc(var(--st)*.014),transparent) 33px,color-mix(in srgb,var(--l) calc(var(--st)*.004),transparent) 34px,color-mix(in srgb,var(--l) calc(var(--st)*0),transparent) 35px,color-mix(in srgb,var(--l) calc(var(--st)*0),transparent) 36px);
+  transition: opacity 0.2s ease;
+}
+
+.kr {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--rg);
+  transition: opacity 0.2s ease;
+}
+
+.kr::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 4px 2.5px color-mix(in srgb, var(--c) var(--na), transparent), 0 0 14px 5px color-mix(in srgb, var(--l) var(--we), transparent), inset 0 0 6px color-mix(in srgb, var(--l) 32%, transparent);
+  transition: opacity 0.2s ease;
+}
+
+.kr::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--rg);
+}
+
+/* fünfter Platz: alle Symbole liegen übereinander und blenden (0,2 s), nichts
+   verschiebt sich; „Nothing“: Kreis, Schein und Licht blenden aus */
+.p5 svg,
+.p5 .s-addon {
+  opacity: 0;
+}
+
+.p5 .s-addon {
+  stroke: none;
+  background: currentColor;
+  mask: var(--mt-addon-icon) center / contain no-repeat;
+}
+
+#page-fifth[data-fifth="chat"] .p5 .s-chat,
+#page-fifth[data-fifth="web"] .p5 .s-web,
+#page-fifth[data-fifth="addon"][data-addon-icon="1"] .p5 .s-addon,
+#page-fifth[data-fifth="addon"]:not([data-addon-icon="1"]) .p5 .s-ersatz {
+  opacity: 1;
+}
+
+#page-fifth[data-fifth="none"] .p5 .lt,
+#page-fifth[data-fifth="none"] .p5 .kr {
+  opacity: 0;
+}
+
+/* Ausschnitt der Seitenleiste (Seite 4): Röhre steht, oben beginnend, unten
+   vom Bildrand abgeschnitten; „No“: nur der Ring, Schein und Licht blenden aus */
+.k4 {
+  background:linear-gradient(to right,color-mix(in srgb,#E3E3E3 100.0%,#F9F9FA) 0px,color-mix(in srgb,#E3E3E3 98.3%,#F9F9FA) 20px,color-mix(in srgb,#E3E3E3 93.3%,#F9F9FA) 40px,color-mix(in srgb,#E3E3E3 85.4%,#F9F9FA) 60px,color-mix(in srgb,#E3E3E3 75.0%,#F9F9FA) 80px,color-mix(in srgb,#E3E3E3 62.9%,#F9F9FA) 100px,color-mix(in srgb,#E3E3E3 50.0%,#F9F9FA) 120px,color-mix(in srgb,#E3E3E3 37.1%,#F9F9FA) 140px,color-mix(in srgb,#E3E3E3 25.0%,#F9F9FA) 160px,color-mix(in srgb,#E3E3E3 14.6%,#F9F9FA) 180px,color-mix(in srgb,#E3E3E3 6.7%,#F9F9FA) 200px,color-mix(in srgb,#E3E3E3 1.7%,#F9F9FA) 220px,color-mix(in srgb,#E3E3E3 0.0%,#F9F9FA) 240px);
+  overflow: hidden;
+}
+
+.rt,
+.rt-kante {
+  position: absolute;
+  left: 20px;
+  top: 12px;
+  width: 48px;
+  height: 300px;
+  border-radius: 24px;
+}
+
+.rt {
+  overflow: hidden;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.8) 0px, rgba(255, 255, 255, 0.68) 8px, rgba(255, 255, 255, 0.456) 18px, rgba(255, 255, 255, 0.216) 30px, rgba(255, 255, 255, 0.072) 42px, rgba(255, 255, 255, 0) 54px), linear-gradient(to right, #efeff2, #f5f5f7 28%, #f7f7f9 50%, #f5f5f7 72%, #efeff2);
+}
+
+.rt-kante {
+  box-shadow: inset 0 1.25px 0 #fff;
+  mask-image: linear-gradient(to bottom, #000, transparent 26px);
+}
+
+.rs4 {
+  left: 19.5px;
+  top: 11.5px;
+  width: 49px;
+  height: 301px;
+  border-radius: 24.5px;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.4), #000 54px);
+}
+
+.k4 .ls {
+  position: absolute;
+  left: 86px;
+  top: 0;
+  bottom: 0;
+  width: 140px;
+  padding-left: 8px;
+  overflow: hidden;
+}
+
+.k4 .ls u {
+  position: absolute;
+  left: 8px;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.1);
+}
+
+.k4 .ls u.w {
+  left: 0;
+  width: 130px;
+  height: 24px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.075);
+}
+
+.k4 .in {
+  position: absolute;
+  left: 236px;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: #fff;
+  border-left: 1px solid #e3e3e5;
+}
+
+.k4 .in u {
+  position: absolute;
+  left: 14px;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+#page-glow[data-glow="no"] .k4 .lt,
+#page-glow[data-glow="no"] .k4 .kr::before {
+  opacity: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .k3 {
+    background: #1f1f20;
+  }
+
+  .rq {
+    background: linear-gradient(to bottom, rgba(255, 255, 255, 0.105), rgba(255, 255, 255, 0.06) 9px, rgba(255, 255, 255, 0.016) 19px, rgba(255, 255, 255, 0) 26px, rgba(255, 255, 255, 0) 38px, rgba(255, 255, 255, 0.032)), linear-gradient(to bottom, #29292b, #303032 45%, #28282a);
+  }
+
+  .rq-rand,
+  .rs4 {
+    border-color: #0c0c0d;
+  }
+
+  .rq::before {
+    box-shadow: inset 0 0.75px 0 rgba(255, 255, 255, 0.34), inset 0 -0.75px 0 rgba(255, 255, 255, 0.16);
+  }
+
+  .pl {
+    --s: var(--s-dunkel);
+    --l: var(--l-dunkel);
+    --rg: var(--rg-dunkel);
+    --st: var(--st-dunkel);
+    --in: var(--in-dunkel);
+  }
+
+  .pl svg.hell {
+    display: none;
+  }
+
+  .pl svg.dunkel {
+    display: block;
+  }
+
+  .kr {
+    background: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 0 0 1.5px var(--rg);
+  }
+
+  .kr::after {
+    box-shadow: 0 0 0 1.5px var(--rg);
+  }
+
+  .kr::before {
+    box-shadow: 0 0 5px 2px var(--l), 0 0 15px 4px color-mix(in srgb, var(--l) 55%, transparent), inset 0 0 7px color-mix(in srgb, var(--l) 60%, transparent);
+  }
+
+  .p5 .s-addon {
+    mask-image: var(--mt-addon-icon-dunkel, var(--mt-addon-icon));
+  }
+
+  .k4 {
+    background:linear-gradient(to right,color-mix(in srgb,#202020 100.0%,#232323) 0px,color-mix(in srgb,#202020 98.3%,#232323) 20px,color-mix(in srgb,#202020 93.3%,#232323) 40px,color-mix(in srgb,#202020 85.4%,#232323) 60px,color-mix(in srgb,#202020 75.0%,#232323) 80px,color-mix(in srgb,#202020 62.9%,#232323) 100px,color-mix(in srgb,#202020 50.0%,#232323) 120px,color-mix(in srgb,#202020 37.1%,#232323) 140px,color-mix(in srgb,#202020 25.0%,#232323) 160px,color-mix(in srgb,#202020 14.6%,#232323) 180px,color-mix(in srgb,#202020 6.7%,#232323) 200px,color-mix(in srgb,#202020 1.7%,#232323) 220px,color-mix(in srgb,#202020 0.0%,#232323) 240px);
+  }
+
+  .rt {
+    background: linear-gradient(to bottom, rgba(255, 255, 255, 0.105) 0px, rgba(255, 255, 255, 0.089) 8px, rgba(255, 255, 255, 0.06) 18px, rgba(255, 255, 255, 0.028) 30px, rgba(255, 255, 255, 0.009) 42px, rgba(255, 255, 255, 0) 54px), linear-gradient(to right, #272729, #2d2d2f 28%, #303032 50%, #2d2d2f 72%, #272729);
+  }
+
+  .rt-kante {
+    box-shadow: inset 0 0.75px 0 rgba(255, 255, 255, 0.46);
+  }
+
+  .k4 .ls u {
+    background: rgba(255, 255, 255, 0.13);
+  }
+
+  .k4 .ls u.w {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .k4 .in {
+    background: #1e1e1e;
+    border-color: #3a3a3a;
+  }
+
+  .k4 .in u {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl svg,
+  .pl .s-addon,
+  .lt,
+  .kr,
+  .kr::before {
+    transition: none;
+  }
+}
+
 /* Auswahl: eine graue Gruppe, Zeilen 42 px, Haarlinien mit 14 px Einzug,
    gewählte Zeile mit Häkchen in der Systemfarbe; ganze Zeile klickbar */
 .group {

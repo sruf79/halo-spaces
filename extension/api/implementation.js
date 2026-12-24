@@ -1940,10 +1940,39 @@ function roehrePlan([t, h], z, X0, c0, Y0, P0) {
       F: y < 0 && n > A0 * 0.9 ? 24 : 48, Y: misch1(Y0, roehreCo(kl(x / Math.max(1, D1))), roehreCo((y - D2) / T1)), gs: 1 };
   } };
 }
-// Weg-Maß x (Halbmesser 20) in Länge auf dem gezeichneten Weg mit Halbmesser rr und Abschnittshöhe a
-function roehreWeg(x, P0, a, rr) {
-  const HK = Math.PI * rr, PL = HK + a - 2 * rr, i = Math.floor(x / P0 + 1e-9), f = x - i * P0;
-  return i * PL + (f <= ROEHRE_A0 ? f / ROEHRE_A0 * HK : HK + (f - ROEHRE_A0) / (P0 - ROEHRE_A0) * (PL - HK));
+// Weg-Maß x (Halbmesser 20) in Länge auf dem gezeichneten Weg mit Halbmesser rr und Abschnittshöhe a; d: Versatz der
+// Kreismitten nach unten (px, je Kreis), der Weg zwischen zwei Kreisen wird um den Unterschied länger oder kürzer;
+// HK: Länge eines Halbkreises, wie er gezeichnet ist (Vieleck, roehreHalbkreis)
+function roehreWeg(x, P0, a, rr, d = null, HK = Math.PI * rr) {
+  const PL = HK + a - 2 * rr, i = Math.floor(x / P0 + 1e-9), f = x - i * P0;
+  const w = i * PL + (f <= ROEHRE_A0 ? f / ROEHRE_A0 * HK : HK + (f - ROEHRE_A0) / (P0 - ROEHRE_A0) * (PL - HK));
+  if (!d) {
+    return w;
+  }
+  const di = d[i] ?? 0, dn = d[i + 1] ?? di;
+  return w + di - (d[0] ?? 0) + (f <= ROEHRE_A0 ? 0 : (f - ROEHRE_A0) / (P0 - ROEHRE_A0) * (dn - di));
+}
+// Halbkreis als Vieleck aus N Sehnen (Abweichung vom Kreis bei N = 32 unter 0,03 px): Gecko misst Striche auf Bögen an
+// einer gröberen Näherung, der Strich lief am unteren Punkt eines Kreises bis zu 1,5 px in die folgende Linie und
+// stand unten am Ring als Punkt über; auf geraden Stücken stimmen die Längen genau. Ergebnis { d, laenge } für einen
+// Halbkreis von oben (m − rr) nach unten (m + rr), seite −1 links, +1 rechts
+function roehreHalbkreis(m, rr, seite, N = 32) {
+  const pk = [];
+  for (let k = 1; k <= N; k++) {
+    const t = k * Math.PI / N;
+    pk.push(`L${(24 + seite * rr * Math.sin(t)).toFixed(3)} ${(m - rr * Math.cos(t)).toFixed(3)}`);
+  }
+  return { d: pk.join(""), laenge: 2 * N * rr * Math.sin(Math.PI / (2 * N)) };
+}
+// Kreismitten wie der Ring auf ganze Bildpunkte: Gecko zeichnet den Ring (Schatten um einen Kasten von 2R) mit auf
+// Bildpunkte gerundeten Kanten; die Linie ohne Rundung lag bei halber Mitte einen halben Punkt höher, unten am Ring stand
+// bei einfacher Auflösung ein Punkt über. top: Oberkante der Röhre im Fenster, dpr: Bildpunkte je px; Ergebnis je Kreis
+// der Versatz nach unten
+function roehreMitten(n, a, top, R, dpr) {
+  return Array.from({ length: n }, (_, i) => {
+    const c = top + (i + 0.5) * a;
+    return (Math.round((c - R) * dpr) + Math.round((c + R) * dpr)) / (2 * dpr) - c;
+  });
 }
 // Anteil des Kreises j, der vom Stück th schon bzw. noch steht (0 bis 1, oben 0, unten 1)
 function roehreKreisTeil([t, h], j, P0) {
@@ -16598,7 +16627,7 @@ class CardEnhancer {
     };
     // Wege links und rechts um jeden Kreis (Halbmesser rr), dazwischen die Mittellinie; Farbverlauf senkrecht über die
     // ganze Röhre aus den Ringfarben der Bereiche in sichtbarer Reihenfolge (gemischt in OKLCH)
-    const laufBau = (box, ids, a, rr, H) => {
+    const laufBau = (box, ids, a, rr, H, dm) => {
       const glas = box.querySelector(":scope > .mc-roehre-glas");
       glas.querySelector(":scope > .mc-roehre-lauf")?.remove();
       const d = w.document, mk = (n, at = {}) => {
@@ -16613,11 +16642,11 @@ class CardEnhancer {
       const lg = mk("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: "0", y1: "0", x2: "0", y2: `${H}` });
       const farbe = k => `var(--mt-r-ring-${ids[k]})`;
       ids.forEach((_, i) => {
-        const m = (i + 0.5) * a;
+        const m = (i + 0.5) * a + dm[i];
         const stops = [[m - rr, farbe(i)], [m + rr, farbe(i)]];
         if (i < ids.length - 1) {
           for (const t of [0.2, 0.4, 0.6, 0.8]) {
-            stops.push([m + rr + (a - 2 * rr) * t, `color-mix(in oklch, ${farbe(i)} ${Math.round((1 - t) * 100)}%, ${farbe(i + 1)})`]);
+            stops.push([m + rr + (a + dm[i + 1] - dm[i] - 2 * rr) * t, `color-mix(in oklch, ${farbe(i)} ${Math.round((1 - t) * 100)}%, ${farbe(i + 1)})`]);
           }
         }
         for (const [y, c] of stops) {
@@ -16630,8 +16659,8 @@ class CardEnhancer {
       defs.append(lg);
       svg.append(defs);
       const weg = f => ids.map((_, i) => {
-        const m = (i + 0.5) * a;
-        return `${i ? "L" : "M"}24 ${m - rr}A${rr} ${rr} 0 0 ${f} 24 ${m + rr}`;
+        const m = (i + 0.5) * a + dm[i];
+        return `${i ? "L" : "M"}24 ${(m - rr).toFixed(3)}${roehreHalbkreis(m, rr, f ? 1 : -1).d}`;
       }).join("");
       const gruppen = ["sch", "lin"].map(k => {
         const g = mk("g", { class: `mc-rl-${k}` });
@@ -16697,7 +16726,8 @@ class CardEnhancer {
         licht.style.maskComposite = masken.length > 1 ? "intersect" : "add";
       }
       // Linie und Bogen als Komet (Stück th auf dem Weg), Schein der Linie hell 50 %, dunkel 75 %
-      const lw = roehreWeg(s.th[0], P0, a.a, rr), lh = roehreWeg(s.th[1], P0, a.a, rr);
+      const hk = roehreHalbkreis(0, rr, 1).laenge;
+      const lw = roehreWeg(s.th[0], P0, a.a, rr, a.dm, hk), lh = roehreWeg(s.th[1], P0, a.a, rr, a.dm, hk);
       const schichten = roehreKomet(lw, lh, s.c, s.F);
       a.gruppen.forEach(({ g, pfade }, k) => {
         if (!k) {
@@ -16735,6 +16765,9 @@ class CardEnhancer {
       const n = tiles.length, H = box.clientHeight, a = H / n;
       const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches, rr = dunkel ? 19.75 : 20;
       const ids = tiles.map(b => b.id), P0 = ROEHRE_A0 + a - 40;
+      // (Kreismitten wie der Ring auf ganze Bildpunkte; Kasten des Rings wie im Stil: min(38 px, Abschnitt − 4 px))
+      const glasTop = box.querySelector(":scope > .mc-roehre-glas")?.getBoundingClientRect().top ?? 0;
+      const dm = roehreMitten(n, a, glasTop, Math.min(38, a - 4) / 2, w.devicePixelRatio || 1);
       const alt = lauf.akt;
       // (neues Ziel mitten im Lauf: vom jetzigen Stück, Licht und Schein aus weiter, ohne Sprung)
       const stand = alt?.stand || { th: [von * P0, von * P0 + ROEHRE_A0], X: new Map([[von, 1]]), Y: new Map([[von, 1]]), c: 0 };
@@ -16743,7 +16776,7 @@ class CardEnhancer {
       }
       const plan = roehrePlan(stand.th, z, stand.X, stand.c, stand.Y, P0);
       const akt = { z, zielId: ids[z], ids, P0, a, rr, dunkel, plan, stand, t0: null, p: 0, ro: alt?.ro,
-        gruppen: alt && alt.ids.join() == ids.join() && alt.H == H ? alt.gruppen : laufBau(box, ids, a, rr, H), H };
+        dm, gruppen: alt && alt.ids.join() == ids.join() && alt.H == H && alt.dm.join() == dm.join() ? alt.gruppen : laufBau(box, ids, a, rr, H, dm), H };
       if (!akt.ro) {
         // Größenänderung der Röhre: sofort am Ziel
         let erst = true;

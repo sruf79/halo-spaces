@@ -42525,6 +42525,80 @@ Neu
           "Kreis, 685 / 785 ms, Umlenken ohne Sprung, sichtbare Reihenfolge), kein Lauf beim Umsortieren, bei Bewegung reduzieren, "
           "Kontrast erhöhen und mit „Color glow“ aus; schwebend gleich", sidebar_roehre_lauf, results)
 
+    def sidebar_roehre_lauf_ringende():
+        # Glasröhre, Lauf (Board …UD8pw, designer 24.12.2026): um einen ganz stehenden Kreis (Anfang des Laufs am alten,
+        # gegen Ende am neuen Kreis) deckt sich die Lichtlinie mit dem ruhenden Ring; vorher stand bei einfacher Auflösung
+        # unten am Ring ein Punkt von 1 px über (Gecko misst Striche auf Bögen an einer gröberen Näherung, der Strich lief
+        # bis zu 1,5 px in die folgende Linie; jetzt Halbkreise als Vieleck mit genauer Länge, Mitten wie der Ring auf
+        # ganzen Bildpunkten). Gemessen am unteren Rand (Summe RGB): „punkt“ = wie viel die Mitte dunkler (dunkel: heller)
+        # ist als 2 bis 3 px daneben, höchstens 12 (dunkel 24) mehr als am ruhenden Ring (vorher hell 34 und 65, dunkel 28
+        # und 51 mehr; jetzt 0 bis 1, dunkel 17 bis 19); unter dem Ring die mittleren Bildpunkte wie am ruhenden Ring
+        # (≤ 30); die Linie ist dabei gezeichnet (linke Seite ohne Linie anders)
+        res = m.js(roehre_ein_js + r"""
+          await groesse(1300, 800, 800); await ruhig(300);
+          // (feste Wartezeit mit Grund: in den ersten Sekunden nach dem Einhängen gibt es absichtlich keinen Lauf)
+          const rest = 8000 - w.performance.now(); if (rest > 0) await wait(rest);
+          const L = () => w.__mcRoehreLauf?.(), box = () => d.querySelector("#spacesToolbar > .mc-roehre");
+          const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          const lage = () => { const r = box().querySelector(".mc-roehre-ring").getBoundingClientRect();
+            return { cx: Math.round(r.left + r.width / 2), yb: Math.round(r.bottom) + 1, yl: Math.round(r.top + r.height / 2) }; };
+          const mess = async ({ cx, yb, yl }) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0);
+            const lum = (x, y) => { const p = ctx.getImageData(x, y, 1, 1).data; return p[0] + p[1] + p[2]; };
+            let punkt = 0;
+            for (let y = yb - 3; y <= yb + 3; y++) {
+              const nb = (lum(cx - 3, y) + lum(cx + 2, y)) / 2, c = dunkel ? Math.max(lum(cx - 1, y), lum(cx, y)) : Math.min(lum(cx - 1, y), lum(cx, y));
+              punkt = Math.max(punkt, dunkel ? c - nb : nb - c);
+            }
+            const unten = [1, 2, 3].flatMap(k => [lum(cx - 1, yb + k), lum(cx, yb + k)]);
+            const seite = [...Array(5).keys()].map(k => lum(cx - 23 + k, yl));
+            return { punkt: Math.round(punkt), unten, seite }; };
+          const ruhe = async () => { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000).catch(() => {}); await ruhig(400); return mess(lage()); };
+          const o = { dpr: w.devicePixelRatio, dunkel };
+          try {
+            await toMail(); const ruheMail = await ruhe();
+            for (const p of [0, 0.88]) {
+              await toMail(); await ruhe();
+              w.__mcRoehreLaufHalt = p; d.getElementById("addressBookButton").click(); await takt(3);
+              const lauf = !!L(), svg = box().querySelector(".mc-roehre-lauf"), pos = lage();
+              const mit = await mess(pos);
+              svg.style.visibility = "hidden"; await takt(2);
+              const ohne = await mess(pos); svg.style.visibility = "";
+              const r = p ? await ruhe() : ruheMail;
+              o[p] = { lauf, punkt: mit.punkt, ruhePunkt: r.punkt,
+                unten: Math.max(...mit.unten.map((v, i) => Math.abs(v - r.unten[i]))),
+                linie: Math.max(...mit.seite.map((v, i) => Math.abs(v - ohne.seite[i]))) };
+            }
+          } finally { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000).catch(() => {}); await toMail(); await ruhig(300); }
+          return o;""")
+        dunkel = bool(res.get("dunkel"))
+        grenze = 24 if dunkel else 12
+        ok = all((lambda v: v.get("lauf") and v.get("punkt", 999) <= v.get("ruhePunkt", 0) + grenze and v.get("unten", 999) <= 30
+                  and v.get("linie", 0) >= 30)(res.get(k) or {}) for k in ("0", "0.88"))
+        return ok, f"Punkt ≤ ruhend + {grenze}, unter dem Ring gegen ruhenden Ring ≤ 30, Linie gezeichnet (≥ 30): {res}"
+    check("Seitenleiste: Lichtlinie der Glasröhre deckt sich um einen stehenden Kreis mit dem ruhenden Ring (kein Punkt unten am Ring)",
+          sidebar_roehre_lauf_ringende, results)
+
+    def sidebar_roehre_haarlinie():
+        # Haarlinie der Glasröhre (Board …UV9Yc, designer 24.12.2026): auf Bildschirmen mit einfacher Auflösung (unter 1,5
+        # Bildpunkte je Pixel) mit halber Deckung (hell 0,18 statt 0,34, dunkel #111112 mit halber Deckung), auf Retina wie
+        # gezeichnet. Die Auflösung wird über layout.css.devPixelsPerPx gestellt
+        res = m.js(roehre_ein_js + r"""
+          const P = "layout.css.devPixelsPerPx", alt = Services.prefs.prefHasUserValue(P) ? Services.prefs.getStringPref(P) : null, o = {};
+          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"); return { dpr: w.devicePixelRatio, rand: getComputedStyle(box, "::after").borderTopColor,
+            dark: w.matchMedia("(prefers-color-scheme: dark)").matches }; };
+          try {
+            for (const f of ["1.0", "2.0"]) { Services.prefs.setStringPref(P, f); await bis(() => w.devicePixelRatio == +f, "Auflösung " + f, 5000); await ruhig(500); o[f] = lies(); }
+          } finally { if (alt == null) Services.prefs.clearUserPref(P); else Services.prefs.setStringPref(P, alt); await ruhig(800); }
+          return o;""")
+        dark = (res.get("1.0") or {}).get("dark")
+        soll = {"1.0": "rgba(17, 17, 18, 0.5)" if dark else "rgba(38, 38, 44, 0.18)", "2.0": "rgb(17, 17, 18)" if dark else "rgba(38, 38, 44, 0.34)"}
+        ok = all((res.get(k) or {}).get("rand") == v for k, v in soll.items())
+        return ok, f"soll {soll}, ist {res}"
+    check("Seitenleiste: Haarlinie der Glasröhre auf Bildschirmen mit einfacher Auflösung mit halber Deckung, auf Retina wie gezeichnet",
+          sidebar_roehre_haarlinie, results)
+
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem
         # Ausblenden über den Knopf (neben den Fensterknöpfen), nicht über ihnen (3.26.0, Adressbuch und Mail; vorher blieb der

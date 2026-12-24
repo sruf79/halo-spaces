@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { roehrePlan, roehreWeg, roehreKreisTeil, roehreScheinW, roehreKeil, roehreFront, roehreKomet, ROEHRE_A0 } = lade();
+const { roehrePlan, roehreWeg, roehreKreisTeil, roehreScheinW, roehreKeil, roehreFront, roehreKomet, roehreMitten, roehreHalbkreis, ROEHRE_A0 } = lade();
 const A0 = ROEHRE_A0, a = 120, P0 = A0 + a - 40;
 const ruhend = z => [z * P0, z * P0 + A0];
 const plan = (von, nach) => roehrePlan(ruhend(von), nach, new Map([[von, 1]]), 0, new Map([[von, 1]]), P0);
@@ -108,6 +108,31 @@ test("Komet: ohne Schweif eine volle Schicht; mit Schweif nach unten hinten leis
   nah(k[13].A, 48);
   // Gesamtdeckung am Kopf: 1 − Π(1 − o) = 1
   nah(1 - k.reduce((p, s) => p * (1 - s.o), 1), 1, 1e-9);
+});
+
+test("Kreismitten wie der Ring auf ganze Bildpunkte; der Weg folgt dem Versatz", () => {
+  // Abschnitt 122,333 px, Röhre ab 55: Mitte des zweiten Kreises 238,5 → Ring 220 bis 258, Mitte 239
+  const d = roehreMitten(6, 122 + 1 / 3, 55, 19, 1);
+  nah(d[1], 0.5);
+  assert.ok(d.every(x => Math.abs(x) <= 0.5));
+  // Retina: halbe Bildpunkte bleiben
+  assert.ok(roehreMitten(6, 122 + 1 / 3, 55, 19, 2).every(x => Math.abs(x) <= 0.25 + 1e-9));
+  // ohne Versatz wie bisher; mit Versatz: Kreis i um d[i] − d[0] verschoben, Linie dazwischen gleitend
+  const rr = 20, dd = [0.25, 0.5, -0.5];
+  nah(roehreWeg(P0 + 10, P0, a, rr, null), roehreWeg(P0 + 10, P0, a, rr));
+  nah(roehreWeg(P0 + 10, P0, a, rr, dd), roehreWeg(P0 + 10, P0, a, rr) + 0.25);
+  nah(roehreWeg(P0 + A0, P0, a, rr, dd), roehreWeg(P0 + A0, P0, a, rr) + 0.25);
+  nah(roehreWeg(2 * P0 - 1e-6, P0, a, rr, dd), roehreWeg(2 * P0 - 1e-6, P0, a, rr) - 0.75, 1e-4);
+  nah(roehreWeg(2 * P0, P0, a, rr, dd), roehreWeg(2 * P0, P0, a, rr) - 0.75);
+});
+
+test("Halbkreis als Vieleck: endet unten genau auf dem Punkt, Länge der Sehnen knapp unter π·r, Abweichung vom Kreis unter 0,03 px", () => {
+  const h = roehreHalbkreis(100, 20, 1);
+  assert.ok(h.d.endsWith("L24.000 120.000"));
+  assert.ok(h.laenge < Math.PI * 20 && Math.PI * 20 - h.laenge < 0.03);
+  assert.ok(20 * (1 - Math.cos(Math.PI / 64)) < 0.03);
+  assert.ok(roehreHalbkreis(100, 20, -1).d.startsWith("L"));
+  assert.match(roehreHalbkreis(100, 20, -1).d, /^L2[0-3]\./);
 });
 
 test("Schalter heißt „Color glow“, übersetzt in allen Sprachen (interner Schlüssel sidebarGlow bleibt)", () => {

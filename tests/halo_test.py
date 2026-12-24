@@ -20311,7 +20311,8 @@ def run_checks(m, version, profile, results):
           const KEYS = ["fifthSpace", "fifthSpaceUrl", "fifthSpaceAddon"];
           for (const k of KEYS) Services.prefs.clearUserPref(P + k);
           Cu.evalInSandbox(`globalThis.__mcRealSpaces = FifthSpace.addonSpaces; globalThis.__mcFake = [];
-            FifthSpace.addonSpaces = () => __mcFake.map(n => ({ name: n, title: n + " Space", space: {} }));`, g);
+            // (Ersatz-Bereiche mit Knopf: die Seitenleiste blendet bei der Wahl deren Knöpfe aus)
+            FifthSpace.addonSpaces = () => __mcFake.map(n => ({ name: n, title: n + " Space", space: { button: { title: "", setAttribute() {}, removeAttribute() {}, querySelector: () => null }, tabInSpace: () => false } }));`, g);
           const fake = list => Cu.evalInSandbox(`__mcFake = ${JSON.stringify(list)};`, g);
           const out = {};
           try {
@@ -20368,7 +20369,7 @@ def run_checks(m, version, profile, results):
           const KEYS = ["fifthSpace", "fifthSpaceUrl", "fifthSpaceAddon", "sidebarGlow"];
           for (const k of KEYS) Services.prefs.clearUserPref(P + k);
           Cu.evalInSandbox(`globalThis.__mcRealSpaces = FifthSpace.addonSpaces;
-            FifthSpace.addonSpaces = () => [{ name: "Notes", title: "Notes Space", space: {} }];`, g);
+            FifthSpace.addonSpaces = () => [{ name: "Notes", title: "Notes Space", space: { button: { title: "", setAttribute() {}, removeAttribute() {}, querySelector: () => null }, tabInSpace: () => false } }];`, g);
           const out = {};
           try {
             const hw = await oeffne();

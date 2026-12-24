@@ -315,3 +315,25 @@ test("Konversation: Schlagwort-Menü im Hauptfenster richtet nur der vordere Tab
     assert.equal(gelesen > 0, vorn, vorn ? "vorderer Tab setzt die Häkchen" : "Tab im Hintergrund lässt das Menü in Ruhe");
   }
 });
+
+// nach dem Löschen der umrandeten Karte: Klick auf die Zeile der Liste ist wieder eine Wahl
+test("Konversation: Klick auf eine Zeile der Liste löst die Sperre nach dem Löschen der umrandeten Karte", () => {
+  const klicks = [], anListe = [];
+  const threadTree = { addEventListener: (type, fn) => type == "click" && klicks.push(fn), removeEventListener() {} };
+  const cc = { doCommand: c => anListe.push(c), isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc, { win: { threadTree } });
+  conv.select(box.cards[0]);
+  cc.doCommand("cmd_deleteMessage");
+  assert.equal(conv.gesperrt, true);
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(anListe, []);
+  // rechte Taste bzw. Klick außerhalb einer Zeile lösen nichts
+  const zeile = { closest: sel => (sel == "tr" ? {} : null) };
+  klicks.forEach(fn => fn({ button: 2, target: zeile }));
+  klicks.forEach(fn => fn({ button: 0, target: { closest: () => null } }));
+  assert.equal(conv.gesperrt, true);
+  klicks.forEach(fn => fn({ button: 0, target: zeile }));
+  assert.equal(conv.gesperrt, false);
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(anListe, ["cmd_deleteMessage"]);
+});

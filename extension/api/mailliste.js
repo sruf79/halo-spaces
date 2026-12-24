@@ -838,7 +838,20 @@ class EnhancerMailliste {
       }
       return result;
     };
+    // Klick auf eine Mail der Liste ist wieder eine Wahl (Vorgabe designer 23.12.2026), auch auf die schon gewählte
+    // Zeile: Thunderbird zeigt sie dann nicht neu an (kein displayMessage), darum die Sperre nach dem Löschen der
+    // umrandeten Karte hier lösen; danach wirken die Befehle wieder auf die Auswahl der Liste
+    const tree = win.threadTree;
+    const unlock = e => {
+      if (conv.gesperrt && e.button == 0 && e.target?.closest?.("tr")) {
+        conv.gesperrt = false;
+        conv.refreshToolbar();
+        win.top?.goUpdateCommand?.("cmd_delete");
+      }
+    };
+    tree?.addEventListener("click", unlock);
     this.addWinRestorer(win, () => {
+      tree?.removeEventListener("click", unlock);
       unhookArrivals();
       conv.hide();
       delete pane.displayMessage;

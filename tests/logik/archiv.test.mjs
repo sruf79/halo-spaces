@@ -130,6 +130,28 @@ test("Archiv: unvollständig geladene Mails (Merkmal Partial) und zu kleine Kopi
   assert.equal(A.shortCopies(src, dest, key, 0), 0);
 });
 
+test("Archiv: unvollständige Mails werden nicht kopiert, eine unvollständige Kopie im Archiv gilt nicht als vorhanden", () => {
+  const { ArchiveAccount: A } = lade();
+  const P = 0x400;
+  const key = h => A.msgKey(h);
+  const voll = { readable: true, refreshed: "yes", server: null, short: 0, copyFailed: false, stopped: false };
+  // früherer Lauf hat den Stummel von a kopiert, a ist inzwischen ganz geladen: a wird nachkopiert, kein „✓“ vorher
+  const r = A.compare([{ messageId: "a", flags: 0 }], [{ messageId: "<a>", flags: P }], key, P);
+  eq(r.fresh.map(key), ["a"]);
+  assert.equal(r.archived, 0);
+  assert.equal(A.verdict({ ...voll, source: 1, archived: r.archived, partial: r.partial }).reason, "missing");
+  // ist die ganze Kopie dazugekommen, gilt a als archiviert
+  const s = A.compare([{ messageId: "a", flags: 0 }], [{ messageId: "a", flags: P }, { messageId: "a", flags: 0 }], key, P);
+  assert.equal(s.fresh.length, 0);
+  assert.equal(A.verdict({ ...voll, source: 1, archived: s.archived, partial: s.partial }).ok, true);
+  // unvollständig geladene Mail in der Quelle: nicht kopieren, nur zählen, Grund „unvollständige Nachrichten“
+  const t = A.compare([{ messageId: "a", flags: P }, { messageId: "b", flags: 0 }], [], key, P);
+  eq(t.fresh.map(key), ["b"]);
+  assert.equal(t.partial, 1);
+  assert.equal(A.verdict({ ...voll, source: 2, archived: t.archived + 1, partial: t.partial }).reason, "partial");
+  assert.equal(A.verdict({ ...voll, source: 2, archived: t.archived, partial: t.partial }).reason, "partial");
+});
+
 test("Archiv: Ordner mit nicht lesbarer Datenbank liefert null statt einer leeren Liste", () => {
   const { ArchiveAccount: A } = lade();
   const kaputt = { get msgDatabase() { throw new Error("NS_ERROR_FILE_CORRUPTED"); }, get messages() { throw new Error("x"); } };

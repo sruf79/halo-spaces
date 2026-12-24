@@ -1686,6 +1686,15 @@ const ArchiveAccount = {
     }
     return { fresh, known: source.length - fresh.length };
   },
+  // Vergleich Quelle/Archiv mit Merkmal flag (Partial): unvollständig geladene Mails der Quelle werden nicht kopiert, nur
+  // gezählt (partial); unvollständige Kopien im Archiv zählen nicht als vorhanden, damit die später ganz geladene Mail
+  // nachkopiert wird. archived: vollständige Mails der Quelle mit vollständiger Kopie im Archiv
+  compare(source, dest, key, flag) {
+    const whole = x => !(Number(x?.flags) & flag);
+    const complete = source.filter(whole);
+    const { fresh, known } = this.missing(complete, dest.filter(whole), key);
+    return { fresh, known, partial: source.length - complete.length, archived: complete.length - fresh.length };
+  },
   // Kopie gilt als zu klein, wenn sie unter diesem Anteil der Quelle liegt. 0 = aus: die Schwelle wird erst nach einer
   // Messung am echten Konto (Größe Quelle/Kopie) gesetzt, bis dahin zählt keine Kopie als zu klein
   SHORT_RATIO: 0,
@@ -1724,8 +1733,8 @@ const ArchiveAccount = {
       : f.refreshed != "yes" ? "not-refreshed"
       : f.server != null && f.source < f.server ? "count-mismatch"
       : f.copyFailed ? "copy-failed"
-      : f.archived < f.source ? "missing"
       : f.partial > 0 ? "partial"
+      : f.archived < f.source ? "missing"
       : f.short > 0 ? "short"
       : f.stopped ? "stopped"
       : null;
@@ -2066,7 +2075,7 @@ const ArchiveAccount = {
           // Kamen während des Kopierens noch Kopfzeilen dazu, auch sie kopieren (höchstens drei Runden)
           for (let round = 0; round < 3 && readable; round++) {
             // nur Mails, die im Archivordner noch fehlen
-            const { fresh, known } = this.missing(hdrs, this.messages(dest) || [], key);
+            const { fresh, known } = this.compare(hdrs, this.messages(dest) || [], key, Ci.nsMsgMessageFlags.Partial);
             if (!round) {
               job.skipped += skipped = known;
             }
@@ -2090,9 +2099,9 @@ const ArchiveAccount = {
           }
           // Abschluss: wie viele Mails der Quelle jetzt im Archiv liegen, und ob der Stand bestätigt ist
           const inDest = this.messages(dest) || [];
-          const archived = hdrs.length - this.missing(hdrs, inDest, key).fresh.length;
+          const { archived, partial } = this.compare(hdrs, inDest, key, Ci.nsMsgMessageFlags.Partial);
           const v = this.verdict({ readable, refreshed: st.refreshed, server: st.server, source: hdrs.length, archived,
-            partial: this.partialCount(hdrs, Ci.nsMsgMessageFlags.Partial), short: this.shortCopies(hdrs, inDest, key),
+            partial, short: this.shortCopies(hdrs, inDest, key),
             copyFailed, stopped: job.stop });
           job.results.push({ name: sub.prettyName, URI: sub.URI, ok: v.ok, reason: v.reason });
           v.ok || job.failed.push(sub.prettyName);

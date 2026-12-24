@@ -27,20 +27,28 @@ function debugLog(...parts) {
   }
 }
 
+// Zeile des Protokolls; ohne ausführliches Protokoll ohne Mail- und Ordneradressen
+function logLine(parts, detailed) {
+  let text = parts
+    // Fehler aus anderen Bereichen sind kein „instanceof Error“ – an message erkennen
+    .map(p => (p && typeof p == "object" && typeof p.message == "string"
+      ? `${p.name || "Error"}: ${p.message}${p.stack ? ` @ ${String(p.stack).split("\n")[0]}` : ""}`
+      : typeof p == "string" ? p : JSON.stringify(p)))
+    .join(" ");
+  if (!detailed) {
+    // Ordner- und Kontoadressen zuerst (sie enthalten „%40“ oder „@“)
+    text = text
+      .replace(/\b(imap|mailbox|pop3|news|nntp|owl|ews|rss|jmap|smtp|moz-abmdbdirectory|jsaddrbook):\/\/[^\s"']+/gi, "<ordner>")
+      .replace(/[^\s"'<>(),;:]+@[^\s"'<>(),;]+\.[a-z]{2,}/gi, "<adresse>");
+  }
+  return new Date().toISOString() + " " + text + "\n";
+}
+
 function log(...parts) {
   if (++logged > 2000) {
     return;
   }
-  const line =
-    new Date().toISOString() +
-    " " +
-    parts
-      // Fehler aus anderen Bereichen sind kein „instanceof Error“ – an message erkennen
-      .map(p => (p && typeof p == "object" && typeof p.message == "string"
-        ? `${p.name || "Error"}: ${p.message}${p.stack ? ` @ ${String(p.stack).split("\n")[0]}` : ""}`
-        : typeof p == "string" ? p : JSON.stringify(p)))
-      .join(" ") +
-    "\n";
+  const line = logLine(parts, Services.prefs.getBoolPref("extensions.mailcards.debug", false));
   logChain = logChain
     .then(async () => {
       try {

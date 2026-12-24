@@ -761,7 +761,8 @@ function ruleLists() {
         out.push({ server, list: server.rootFolder.getEditableFilterList(null) });
       }
     } catch (e) {
-      log("rule list", server?.prettyName, e);
+      debugLog("rule list", server?.prettyName);
+      log("rule list", e);
     }
   }
   return out;

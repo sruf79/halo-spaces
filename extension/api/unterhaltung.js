@@ -30,12 +30,29 @@ const QUICK_REPLY_PREF = "extensions.mailcards.quickReply";
 // so lange wartet die Konversation höchstens auf ihre sichtbaren Karten, bevor sie erscheint
 const CONVERSATION_READY_MS = 500;
 
+// Entwurf: liegt in einem Entwürfe-Ordner (oder darunter). Er steht in der
+// Konversation, gekennzeichnet, ist aber nie Ziel einer Antwort
+function isDraft(hdr) {
+  try {
+    return !!hdr?.folder?.isSpecialFolder(Ci.nsMsgFolderFlags.Drafts, true);
+  } catch {
+    return false; // gewollt: Ordner ohne diese Auskunft
+  }
+}
+
+// Befehle, die eine Mail beantworten oder an andere weitergeben – auf einen Entwurf gehen sie nie
+const ANSWER_CMDS = new Set(["cmd_reply", "cmd_replySender", "cmd_replyall", "cmd_replylist", "cmd_forward", "cmd_forwardInline",
+  "cmd_forwardAttachment", "cmd_redirect"]);
+
 // Ziel von Antworten und Weiterleiten in der Konversation: die angeklickte
-// Karte, sonst die neueste Mail (beim Öffnen ist keine Karte gewählt, Board
-// Qywmk); nur Karten mit Ordner
-function conversationTarget(cards, isSelected = c => c.classList.contains("mc-selected")) {
+// Karte, sonst die neueste Mail, die kein Entwurf ist (beim Öffnen ist keine
+// Karte gewählt, Board Qywmk); nur Karten mit Ordner. Ein angeklickter Entwurf
+// (und eine Konversation nur aus Entwürfen) bleibt das Ziel – die Antwort-
+// Befehle sind dann gesperrt
+function conversationTarget(cards, isSelected = c => c.classList.contains("mc-selected"), draft = isDraft) {
   const list = (cards || []).filter(c => c?.__mcHdr?.folder);
-  return list.find(isSelected) || list.reduce((a, b) => (!a || b.__mcHdr.date > a.__mcHdr.date ? b : a), null);
+  const newest = some => some.reduce((a, b) => (!a || b.__mcHdr.date > a.__mcHdr.date ? b : a), null);
+  return list.find(isSelected) || newest(list.filter(c => !draft(c.__mcHdr))) || newest(list);
 }
 
 // Konversation fertig zum Zeigen: jede Karte, die im Blickfeld beginnt (oberer
@@ -53,14 +70,17 @@ function sameMail(a, b) {
 }
 
 // lange Konversation (sorted: neueste zuerst): shown sind die neuesten max Mails
-// und immer die gewählte (als letzte, wenn sie älter ist), rest die übrigen
-function conversationPick(sorted, hdr, max, same = sameMail) {
-  const shown = sorted.slice(0, max), rest = sorted.slice(max);
+// und immer die gewählte (als letzte, wenn sie älter ist), rest die übrigen.
+// Entwürfe stehen immer dabei und belegen keinen der max Plätze
+function conversationPick(sorted, hdr, max, same = sameMail, draft = isDraft) {
+  const extra = sorted.filter(m => draft(m) && !same(m, hdr));
+  const mails = sorted.filter(m => !extra.includes(m));
+  const shown = mails.slice(0, max), rest = mails.slice(max);
   const i = rest.findIndex(m => same(m, hdr));
   if (i >= 0) {
     shown.push(...rest.splice(i, 1));
   }
-  return { shown, rest };
+  return { shown: extra.length ? [...shown, ...extra].sort((a, b) => b.date - a.date) : shown, rest };
 }
 
 // Platz in den Karten (dates in der Reihenfolge der Ansicht) für eine Mail bzw. für den Knopf vor den älteren Mails,
@@ -139,7 +159,7 @@ class ConversationCards {
     // gleiche Mail in mehreren Ordnern (Gmail „Alle Nachrichten“, Gesendet) nur
     // einmal – lieber nicht aus Papierkorb/Spam, die gewählte Mail behält ihren Ordner
     const F = Ci.nsMsgFolderFlags;
-    const rank = m => (sameMail(m, hdr) ? -1 : m.folder?.getFlag(F.Trash) || m.folder?.getFlag(F.Junk) ? 2 :
+    const rank = m => (sameMail(m, hdr) ? -1 : m.folder?.getFlag(F.Trash) || m.folder?.getFlag(F.Junk) ? 2 : isDraft(m) ? 1.5 :
       m.folder?.getFlag(F.Archive) || /all mail|alle nachrichten/i.test(m.folder?.name || "") ? 1 : 0);
     const byId = new Map();
     for (const m of list) {
@@ -481,6 +501,7 @@ class ConversationCards {
         own.has((MailServices.headerParser.parseDecodedHeader(m.mime2DecodedAuthor || m.author)[0]?.email || "").toLowerCase());
     } catch {} // gewollt: Absender nicht lesbar – als fremde Mail zeigen
     card.classList.toggle("mc-own", mine);
+    card.classList.toggle("mc-draft", isDraft(m));
     card.dataset.messageId = m.messageId;
     card.__mcHdr = m;
     return card;
@@ -606,6 +627,25 @@ class ConversationCards {
     }
   }
 
+  // gelöschte oder weggelegte Entwürfe: ihre Karte verschwindet (Thunderbird
+  // ersetzt einen Entwurf beim erneuten Speichern und löscht ihn nach dem Senden)
+  draftsGone(hdrs) {
+    const box = this.box;
+    if (!box?.isConnected || box.classList.contains("mc-stack")) {
+      return;
+    }
+    const cards = [...box.querySelectorAll(":scope > .mc-conv-card.mc-draft")].filter(c => hdrs.some(h => sameMail(c.__mcHdr, h)));
+    if (!cards.length) {
+      return;
+    }
+    for (const card of cards) {
+      this.observer?.unobserve(card);
+      card.remove();
+    }
+    updateConversationCount(box);
+    this.refreshToolbar();
+  }
+
   // gehört die Mail zu dieser Konversation: sie verweist auf eine ihrer Mails
   // (References, In-Reply-To) oder steht im selben Faden desselben Ordners
   // rest: noch nicht gezeigte Mails (box.__mcRest), nur ihre Message-IDs zählen
@@ -639,9 +679,11 @@ class ConversationCards {
       const cards = [...box.querySelectorAll(".mc-conv-card")];
       // gesendete Mail: ihre Kopie in Gesendet ersetzt die Karte der Kopie im
       // Postausgang (die Thunderbird nach dem Senden löscht; ein gelöschter Kopf
-      // liest sich ohne Message-ID, darum die beim Anlegen gemerkte)
+      // liest sich ohne Message-ID, darum die beim Anlegen gemerkte). Ebenso
+      // ersetzt die neue Fassung bzw. die gesendete Mail die Karte ihres Entwurfs
       const queued = !hdr.folder?.getFlag(F.Queue) &&
-        cards.find(c => c.dataset.messageId == hdr.messageId && c.__mcHdr?.folder?.getFlag(F.Queue));
+        cards.find(c => c.dataset.messageId == hdr.messageId && !sameMail(c.__mcHdr, hdr) &&
+          (c.__mcHdr?.folder?.getFlag(F.Queue) || c.classList.contains("mc-draft")));
       if (queued) {
         const card = this.makeCard(hdr);
         card.classList.toggle("mc-selected", queued.classList.contains("mc-selected"));

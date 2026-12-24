@@ -42,7 +42,7 @@ function threadCommandTarget({ count, numSelected, overridden, card, hdrs }) {
   if (count != 1 || !(numSelected > 1)) {
     return null;
   }
-  const newest = (hdrs || []).filter(h => h?.folder).reduce((a, b) => (!a || b.date > a.date ? b : a), null);
+  const newest = (hdrs || []).filter(h => h?.folder && !isDraft(h)).reduce((a, b) => (!a || b.date > a.date ? b : a), null);
   return newest ? { __mcHdr: newest } : null;
 }
 
@@ -2100,13 +2100,16 @@ class EnhancerMailkarten {
     };
     const sep = doc.createElementNS(X, "span");
     sep.className = "mc-hover-sep";
-    box.append(
-      act("mc-hover-delete", tr("Delete"), "cmd_deleteMessage"),
-      sep,
-      act("mc-hover-reply", tr("Reply"), "cmd_reply"),
-      act("mc-hover-replyall", tr("Reply All"), "cmd_replyall"),
-      act("mc-hover-forward", tr("Forward"), "cmd_forward"),
-    );
+    // ein Entwurf wird nicht beantwortet: nur Löschen
+    box.append(act("mc-hover-delete", tr("Delete"), "cmd_deleteMessage"));
+    if (!card?.classList.contains("mc-draft")) {
+      box.append(
+        sep,
+        act("mc-hover-reply", tr("Reply"), "cmd_reply"),
+        act("mc-hover-replyall", tr("Reply All"), "cmd_replyall"),
+        act("mc-hover-forward", tr("Forward"), "cmd_forward"),
+      );
+    }
     header.append(box);
     // ausgegraut, was gerade nicht geht (z. B. ohne Identität kein Antworten)
     const update = () => {
@@ -2136,7 +2139,7 @@ class EnhancerMailkarten {
   // legt nur sie in den Papierkorb (mit Rückgängig) und nimmt die Karte weg
   cardAction(win, card, command) {
     const hdr = win.gMessage || card.__mcHdr;
-    if (!hdr?.folder) {
+    if (!hdr?.folder || (ANSWER_CMDS.has(command) && isDraft(hdr))) {
       return;
     }
     const top = Services.wm.getMostRecentWindow("mail:3pane");
@@ -2271,6 +2274,18 @@ class EnhancerMailkarten {
       header.append(meta);
     }
     this.keepDateInMeta(doc);
+    // Entwurf in der Konversation: Hinweis vor dem Ordner, damit er nicht wie gesendet aussieht
+    let draft = meta.querySelector(".mc-hdr-draft");
+    if (doc.documentElement.hasAttribute("mc-conv-card") && isDraft(hdr)) {
+      if (!draft) {
+        draft = doc.createElementNS(X, "span");
+        draft.className = "mc-hdr-draft";
+        meta.prepend(draft);
+      }
+      draft.textContent = tr("Draft");
+    } else {
+      draft?.remove();
+    }
     const folderEl = meta.querySelector(".mc-hdr-folder");
     let title = "";
     try {

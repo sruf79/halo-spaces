@@ -445,8 +445,9 @@ class EnhancerMailliste {
         }
         // „Reply to List“ wie bisher nur mit Karten eines zugeklappten Fadens (ohne sie kein Listenkopf bekannt;
         // bei einer einzelnen gewählten Mail prüft Thunderbird selbst, ob sie von einer Liste kommt)
-        if (CONV_CMDS.has(command) && (command == "cmd_replylist" ? listTarget() : target())) {
-          return true;
+        const to = CONV_CMDS.has(command) && (command == "cmd_replylist" ? listTarget() : target());
+        if (to) {
+          return !(ANSWER_CMDS.has(command) && isDraft(to.__mcHdr));
         }
         return isOn.call(this, command, ...rest);
       };
@@ -485,7 +486,8 @@ class EnhancerMailliste {
         if (ct) {
           return cardEnabled(command, ct);
         }
-        return card(command) ? true : isOn.call(this, command, ...rest);
+        const to = card(command);
+        return to ? !(ANSWER_CMDS.has(command) && isDraft(to.__mcHdr)) : isOn.call(this, command, ...rest);
       };
       mc.doCommand = function (command, ...rest) {
         const ct = cardTarget(command);
@@ -671,6 +673,11 @@ class EnhancerMailliste {
       // nach der Kopie in Gesendet): Karte der Postausgangs-Kopie ersetzen
       msgsDeleted: hdrs => {
         gone([...hdrs]);
+        try {
+          conv.draftsGone([...hdrs]);
+        } catch (e) {
+          log("conversation draft error", e);
+        }
         const queued = [...hdrs].filter(h => h?.folder?.getFlag(Ci.nsMsgFolderFlags.Queue));
         if (!queued.length) {
           return;
@@ -699,6 +706,32 @@ class EnhancerMailliste {
     return off;
   }
 
+  // eigenes Fenster: ist die gewählte Karte ein Entwurf, sind Antworten,
+  // Weiterleiten und Umleiten gesperrt (cw: Mailansicht des Fensters bzw. einer Karte)
+  blockDraftAnswers(cw, conv, top, restore = true) {
+    const mc = cw?.commandController;
+    if (!mc || mc.__mcDraft) {
+      return;
+    }
+    const isOn = mc.isCommandEnabled, doIt = mc.doCommand;
+    const blocked = command => ANSWER_CMDS.has(command) && conv.box?.isConnected &&
+      isDraft(conv.box.querySelector(".mc-conv-card.mc-selected")?.__mcHdr);
+    mc.__mcDraft = true;
+    mc.isCommandEnabled = function (command, ...rest) {
+      return blocked(command) ? false : isOn.call(this, command, ...rest);
+    };
+    mc.doCommand = function (command, ...rest) {
+      return blocked(command) ? undefined : doIt.call(this, command, ...rest);
+    };
+    if (restore) {
+      this.addWinRestorer(top, () => {
+        mc.isCommandEnabled = isOn;
+        mc.doCommand = doIt;
+        delete mc.__mcDraft;
+      });
+    }
+  }
+
   // Nachricht im eigenen Fenster (Doppelklick, auch auf eine zugeklappte
   // Konversation): wie in der Leseansicht die ganze Konversation als Karten,
   // über Thunderbirds Einzelansicht; deren Knopfzeile oben bleibt frei und
@@ -716,6 +749,8 @@ class EnhancerMailliste {
       conv = new ConversationCards(top, stack, { browser });
       stack.__mcConversation = conv;
       stack.classList.add("mc-conv-window");
+      // ein gewählter Entwurf (die Mailansicht darunter zeigt ihn dann) wird nicht beantwortet
+      conv.onCardWindow = cw => this.blockDraftAnswers(cw, conv, top, false);
       // die Knopfzeile hat erst nach dem Laden der Mail ihren Platz
       const fit = () => conv.fitWindowTop();
       browser.addEventListener("MsgLoaded", fit, true);
@@ -731,6 +766,7 @@ class EnhancerMailliste {
         delete stack.__mcConversation;
       });
     }
+    this.blockDraftAnswers(mwin, conv, top);
     const orig = mwin.displayMessage;
     const wrapped = function (uri, ...rest) {
       // Klick auf eine Karte: die Mailansicht darunter folgt, die Karten bleiben

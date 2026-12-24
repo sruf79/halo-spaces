@@ -1261,6 +1261,61 @@ def signale_abfangen():
         signal.signal(signal.SIGHUP, signal_beenden)
 
 
+# Helfer für die Prüfungen der Konversationsbefehle (Testmails in Lokale Ordner, Suchindex, Karten)
+KONV_JS = r"""
+  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+  const { GlodaMsgIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/IndexMsg.sys.mjs");
+  const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
+  const BILDER = __BILDFOLGE__;
+  const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
+  if (!acc.identities.length) { const id = MailServices.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); }
+  const root = MailServices.accounts.localFoldersServer.rootFolder;
+  const folder = (name, flag) => { if (!root.containsChildNamed(name)) root.createSubfolder(name, null); const f = root.getChildNamed(name); if (flag) f.setFlag(flag); return f; };
+  const mail = (from, to, subject, id, refs, minutesAgo) => unescape(encodeURIComponent([`From: ${from}`, `To: ${to}`, `Subject: ${subject}`,
+    `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+    ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+    "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text von ${from.split(" ")[0]}.\n`.repeat(3), ""].join("\r\n")));
+  const anna = "Anna Beispiel <anna@example.invalid>", ich = "Halo Test <halo@example.invalid>";
+  const kurzId = h => h.messageId.split("@")[0];
+  const hdr = (f, id) => [...f.messages].find(h => kurzId(h) == id);
+  const ids = f => [...f.messages].map(kurzId).sort();
+  // Suchindex: bis die erste Mail eine Konversation aus n Mails kennt
+  const index = async (folders, n) => {
+    GlodaMsgIndexer.indexMessages(folders.flatMap(f => [...f.messages]).map(h => [h.folder, h.messageKey]));
+    const first = [...folders[0].messages][0];
+    let ok = false;
+    for (let i = 0; i < 300 && !ok; i++) { ok = await new Promise(r => Gloda.getMessageCollectionForHeader(first, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {},
+        onQueryCompleted: c => { const conv = c.items[0]?.conversation; if (!conv) return r(false);
+          conv.getMessagesCollection({ onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: q => r(q.items.filter(x => x.folderMessage).length >= n) }); } }));
+      if (!ok) await wait(100); }
+    return ok;
+  };
+  let threaded;
+  const openFolder = async f => {
+    const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 1, "Ordner " + f.name, 6000); await ruhig(600);
+    threaded = a3.gViewWrapper.showThreaded; a3.gViewWrapper.showUnthreaded = true; await ruhig(400);
+    return a3;
+  };
+  const closeFolder = async a3 => { a3.threadTree.selectedIndex = -1; await ruhig(300); a3.gViewWrapper.showThreaded = threaded; await ruhig(300); };
+  const box = a3 => a3.document.getElementById("mcConversation");
+  const karten = a3 => [...(box(a3)?.querySelectorAll(".mc-conv-card") || [])].map(c => c.dataset.messageId.split("@")[0]);
+  const karte = (a3, id) => [...(box(a3)?.querySelectorAll(".mc-conv-card") || [])].find(c => c.dataset.messageId.split("@")[0] == id);
+  // Mail in der Liste wählen, bis alle genannten Karten stehen (der Suchindex kann nach dem Start länger brauchen)
+  const choose = async (a3, id, cards) => {
+    for (let n = 0; n < 6; n++) {
+      a3.threadTree.selectedIndex = -1; await ruhig(200);
+      a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId.split("@")[0] == id) ?? -1;
+      if (await until(() => cards.every(c => karte(a3, c)) && box(a3).dataset.mcReady, 8000)) break;
+    }
+    await ruhig(500);
+  };
+  const bild = async a3 => { const p = a3.document.getElementById("messagePane"), r = p.getBoundingClientRect();
+    const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(r.left, r.top, r.width, r.height), 2, "white");
+    const cv = a3.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+    cv.getContext("2d").drawImage(bm, 0, 0); return cv.toDataURL("image/png"); };
+"""
+
+
 def main():
     global LAST_END, CHECK_M, KONSOLE_DUNKEL, KONSOLE_VERGLEICH, VERGLEICH_AUS, AUFRAEUMEN, FRUEH, FRUEH_ART
     signale_abfangen()
@@ -4721,6 +4776,104 @@ def reading_checks(m, results):
           }
           return out;""")
     check("Leseansicht: Löschen, Umschalt+Entf, Verschieben und Rechtsklick-Menü in der Konversation wirken auf die umrandete Karte bzw. die Karte unter dem Zeiger, nicht auf die Mail der Liste; nach dem Löschen der umrandeten Karte wirkt ein zweites Entf auf nichts", conversation_card_commands, results)
+
+    def conversation_drafts():
+        # Konversation: ein gespeicherter Entwurf ist als „Draft“ gekennzeichnet (nur Löschen am Zeiger) und wird nie Ziel
+        # einer Antwort, obwohl er die neueste Mail ist: ohne gewählte Karte gehen Antworten und Weiterleiten auf die
+        # empfangene Mail; ist der Entwurf gewählt, sind sie gesperrt (Symbolleiste, Karte, eigenes Fenster). Neu
+        # gespeichert ersetzt die neue Fassung seine Karte, gelöscht verschwindet sie. ComposeMessage ist eine Attrappe.
+        # HALO_BILDFOLGE=<Ordner>: Bild der Konversation für die Abnahme (nie ins Repo)
+        bildfolge = os.environ.get("HALO_BILDFOLGE")
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("EwEingang"), entwuerfe = folder("EwEntwuerfe", Ci.nsMsgFolderFlags.Drafts);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Entwurf", "halo-ew-1", null, 100);
+            add(entwuerfe, ich, anna, "Re: Halo Entwurf", "halo-ew-2", "halo-ew-1", 50);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && entwuerfe.getTotalMessages(false) >= 1, "Testmails", 5000);
+          }
+          await index([eingang, entwuerfe], 2);
+          const a3 = await openFolder(eingang);
+          const sent = [], compose = w.ComposeMessage;
+          w.ComposeMessage = (type, format, f, uris) => { sent.push([...uris].map(u => u.split("#").pop()).join()); };
+          const out = {};
+          try {
+            await choose(a3, "halo-ew-1", ["halo-ew-1", "halo-ew-2"]);
+            out.karten = karten(a3);
+            const d = karte(a3, "halo-ew-2"), cdoc = () => d?.querySelector(".mc-conv-browser")?.contentDocument;
+            await until(() => d.__mcFitted && cdoc().querySelector(".mc-hdr-draft"), 8000); await ruhig(400);
+            const label = cdoc()?.querySelector(".mc-hdr-draft");
+            out.klasse = d.classList.contains("mc-draft");
+            out.hinweis = label?.textContent;
+            out.sichtbar = !!label && label.getBoundingClientRect().width > 0;
+            out.andere = !karte(a3, "halo-ew-1").querySelector(".mc-conv-browser").contentDocument.querySelector(".mc-hdr-draft");
+            out.knoepfe = [...(cdoc()?.querySelectorAll("#mcHoverActions button") || [])].map(b => b.dataset.command);
+            if (BILDER) out.png = await bild(a3);
+            const cc = a3.commandController;
+            // ohne Rahmen: Antworten und Weiterleiten auf die empfangene Mail, nicht auf den neueren Entwurf
+            a3.commandController.doCommand("cmd_reply"); a3.commandController.doCommand("cmd_forward");
+            out.ohne = sent.splice(0).map(x => x == String(hdr(eingang, "halo-ew-1").messageKey) ? "empfangen" : "entwurf");
+            // Entwurf gewählt: gesperrt, auch mit dem Fokus in seiner Karte
+            d.dispatchEvent(new a3.MouseEvent("click", { bubbles: true })); await ruhig(300);
+            out.gesperrt = ["cmd_reply", "cmd_replyall", "cmd_forward", "cmd_redirect"].filter(c => !cc.isCommandEnabled(c)).length;
+            const kc = d.querySelector(".mc-conv-browser").contentWindow.commandController;
+            out.karteGesperrt = !kc.isCommandEnabled("cmd_reply");
+            cc.doCommand("cmd_reply"); cc.doCommand("cmd_forward"); kc.doCommand("cmd_reply");
+            out.nichts = sent.splice(0).length;
+            // Gegenprobe: empfangene Karte gewählt
+            karte(a3, "halo-ew-1").dispatchEvent(new a3.MouseEvent("click", { bubbles: true })); await ruhig(300);
+            cc.doCommand("cmd_reply"); out.gegenprobe = sent.splice(0).length;
+            // neu gespeichert: neue Fassung dazu, alte gelöscht – eine Karte, weiter Entwurf
+            const alt = hdr(entwuerfe, "halo-ew-2");
+            add(entwuerfe, ich, anna, "Re: Halo Entwurf", "halo-ew-2", "halo-ew-1", 5);
+            await until(() => entwuerfe.getTotalMessages(false) >= 2, 5000);
+            entwuerfe.deleteMessages([alt], null, true, false, null, false);
+            await until(() => entwuerfe.getTotalMessages(false) == 1 && karten(a3).length == 2, 5000); await ruhig(600);
+            out.neu = karten(a3);
+            out.neuEntwurf = karte(a3, "halo-ew-2")?.classList.contains("mc-draft") && karte(a3, "halo-ew-2").__mcHdr.messageKey != alt.messageKey;
+            // eigenes Fenster: gewählter Entwurf wird nicht beantwortet (die neue Fassung muss dafür im Suchindex sein)
+            await index([eingang, entwuerfe], 2);
+            await choose(a3, "halo-ew-1", ["halo-ew-1", "halo-ew-2"]);
+            a3.threadTree.getRowAtIndex(a3.threadTree.selectedIndex).dispatchEvent(new a3.MouseEvent("dblclick", { bubbles: true, button: 0, detail: 2 }));
+            const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+            try {
+              const wk = () => [...(mw?.document.querySelectorAll("#mcConversation .mc-conv-card") || [])];
+              await until(() => wk().length == 2 && wk().every(c => c.__mcFitted), 10000); await ruhig(500);
+              const wc = mw.document.getElementById("messageBrowser").contentWindow.commandController;
+              out.fensterKarten = wk().length;
+              out.fensterVorher = wc.isCommandEnabled("cmd_reply");
+              wk().find(c => c.classList.contains("mc-draft"))?.dispatchEvent(new mw.MouseEvent("click", { bubbles: true })); await ruhig(800);
+              out.fensterGesperrt = !wc.isCommandEnabled("cmd_reply") && !wc.isCommandEnabled("cmd_forward");
+            } finally {
+              mw?.close(); await ruhig(600);
+            }
+            // gelöscht (nach dem Senden oder verworfen): Karte weg
+            entwuerfe.deleteMessages([hdr(entwuerfe, "halo-ew-2")], null, true, false, null, false);
+            await until(() => karten(a3).length < 2, 5000); await ruhig(300);
+            out.weg = karten(a3);
+          } finally {
+            w.ComposeMessage = compose;
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "true" if bildfolge else "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        png = res.pop("png", None)
+        if bildfolge and png:
+            os.makedirs(bildfolge, exist_ok=True)
+            dunkel = "dunkel" if m.js("return w.matchMedia('(prefers-color-scheme: dark)').matches;") else "hell"
+            with open(os.path.join(bildfolge, f"{dunkel}-entwurf.png"), "wb") as fh:
+                fh.write(base64.b64decode(png.split(",", 1)[1]))
+        soll = {"karten": ["halo-ew-2", "halo-ew-1"], "klasse": True, "hinweis": "Draft", "sichtbar": True, "andere": True,
+                "knoepfe": ["cmd_deleteMessage"], "ohne": ["empfangen", "empfangen"], "gesperrt": 4, "karteGesperrt": True, "nichts": 0,
+                "gegenprobe": 1, "neu": ["halo-ew-2", "halo-ew-1"], "neuEntwurf": True, "fensterKarten": 2, "fensterVorher": True, "fensterGesperrt": True}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        ok = not falsch and res.get("weg") in ([], ["halo-ew-1"])
+        return ok, f"falsch: {falsch}; {res}"
+    check("Leseansicht: Entwurf in der Konversation ist als „Draft“ gekennzeichnet und nie Ziel einer Antwort (ohne Auswahl, gewählt, eigenes Fenster); neu gespeichert oder gelöscht folgt die Karte", conversation_drafts, results)
 
     def single_mail_no_frame():
         # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da

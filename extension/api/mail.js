@@ -805,9 +805,15 @@ const SendLater = {
     win.addEventListener("DOMWindowClose", keepOpen);
     win.addEventListener("compose-prepare-message-completed", onPrepared);
     const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
+    const wasValid = previous && !previous.stale;
     let job = null, queued = null, done = false;
     try {
       this.ensureHeaderIndexed();
+      // scheitert das neue Planen, geht die bisherige Fassung nicht mit altem Text oder zur alten Zeit hinaus
+      if (wasValid) {
+        previous.stale = true;
+        await this.saveJob(previous);
+      }
       await win.pillifyRecipients(); // getippte Adressen übernehmen wie vor jedem Senden
       win.updateSendLock();
       if (win.gWindowLocked || win.gSendLocked || win.gNumUploadingAttachments) {
@@ -871,6 +877,10 @@ const SendLater = {
     try {
       if (queued) {
         await this.dropCopy(queued.messageId);
+      }
+      if (wasValid && !done && asked) {
+        delete previous.stale; // vom Nutzer abgebrochen: es bleibt bei der bisherigen Planung
+        await this.saveJob(previous);
       }
       const drop = done ? previous : job;
       if (drop) {

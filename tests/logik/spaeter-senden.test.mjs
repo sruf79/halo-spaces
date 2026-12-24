@@ -467,6 +467,36 @@ test("Später senden, Bearbeiten: gespeichert, aber nicht neu geplant (Absturz, 
   assert.deepEqual([w.gesendet.length, w.hinweise.length, w.entwuerfe.mails.length, w.SendLater.jobs.size], [0, 1, 1, 0]);
 });
 
+for (const [weg, plane] of [
+  ["„Speichern“ in der Rückfrage beim Schließen", w => { w.win.gCloseWindowAfterSave = true; return w.win.GenericSendMessage(9); }],
+  ["andere Zeit im Menü", w => w.SendLater.schedule(w.win, new Date(Date.now() + 7200000))],
+]) {
+  test(`Später senden, Bearbeiten: scheitert das neue Planen (${weg}), geht der alte Text nicht mehr hinaus, es kommt ein Hinweis`, async () => {
+    for (const panne of ["senden", "datei", "entwurf"]) {
+      const w = await geoeffnet();
+      w.lage.panne = panne;
+      await plane(w);
+      assert.deepEqual([w.win.closed, w.hinweise.length], [false, 1]);
+      w.lage.panne = "";
+      w.neustart(); // Absturz oder „Nicht speichern“
+      const [job] = (await w.SendLater.loadJobs()).values();
+      job.at = Date.now() - 1; // Sendezeit erreicht
+      w.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", `${job.at} ${job.id}`);
+      await w.SendLater.check();
+      await w.SendLater.check();
+      assert.deepEqual([w.gesendet.length, w.hinweise.length, w.entwuerfe.mails.length], [0, 2, 1]);
+    }
+  });
+}
+
+test("Später senden, Bearbeiten: bricht der Nutzer das neue Planen in Thunderbirds Rückfrage ab, bleibt die bisherige Planung gültig", async () => {
+  const w = await geoeffnet();
+  w.lage.panne = "abbruch";
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 7200000)), false);
+  w.neustart();
+  assert.deepEqual([...(await w.SendLater.loadJobs()).values()].map(j => [j.id, !!j.stale]), [["plan-1", false]]);
+});
+
 test("Später senden, Bearbeiten: Zeit vorbei – fragt vor dem Senden; Abbrechen lässt offen, Speichern macht einen gewöhnlichen Entwurf", async () => {
   for (const antwort of ["send", "", "save"]) {
     const w = await geoeffnet(-5);

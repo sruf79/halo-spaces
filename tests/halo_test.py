@@ -3876,6 +3876,8 @@ def reading_checks(m, results):
           }
           if (a3.gFolder?.URI != lk.URI) { a3.displayFolder(lk.URI); await bis(() => a3.gFolder?.URI == lk.URI && a3.gDBView?.rowCount > 0, "Ordner LeerKonv", 6000); }
           if (!a3.paneLayout?.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await bis(() => a3.paneLayout?.messagePaneVisible, "Leseansicht an", 3000); }
+          // nach einer Prüfung mit Verfassen-Fenster ist das Hauptfenster nicht aktiv, die Tasten kämen nicht bei der Liste an
+          if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 4000); }
           const T = Ci.nsMsgViewSortType, O = Ci.nsMsgViewSortOrder;
           const v = () => a3.gDBView, subj = k => k < 0 ? "" : v().getMsgHdrAt(k).mime2DecodedSubject;
           const idx = s => { for (let k = 0; k < v().rowCount; k++) if (subj(k) == s) return k; return -1; };

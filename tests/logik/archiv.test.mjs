@@ -213,6 +213,25 @@ test("Archiv: Ordner mit nicht lesbarer Datenbank liefert null statt einer leere
   eq(A.messages(leer), []);
 });
 
+test("Archiv: nicht lesbares Adressbuch meldet null und ist „nicht lesbar“, kein „0 ✓“; nicht lesbares Ziel wird nicht befüllt", async () => {
+  const { ArchiveAccount: A } = lade();
+  const kaputtes = () => ({ added: 0, addCard() { this.added++; }, get childCards() { throw new Error("NS_ERROR_FILE_CORRUPTED"); } });
+  const kaputt = kaputtes();
+  assert.equal(A.cards(kaputt), null);
+  eq(A.cards({ childCards: [{ UID: "1", isMailList: false }, { UID: "2", isMailList: true }] }).map(c => c.UID), ["1"]);
+  const gut = { childCards: [{ UID: "1" }], added: 0, addCard() { this.added++; } };
+  for (const [quelle, ziel] of [[kaputtes(), gut], [gut, kaputtes()]]) {
+    A.extras = () => [{ kind: "contacts", source: quelle, URI: "ab:x", name: "Kontakte" }];
+    A.targetBook = () => ziel;
+    const j = { stop: false, contacts: 0, events: 0, failed: [], results: [] };
+    await A.runExtras({}, j, () => {});
+    assert.equal(j.results[0].ok, false);
+    assert.equal(j.results[0].reason, "unreadable");
+    assert.equal(j.contacts, 0);
+    assert.equal(ziel.added, 0);
+  }
+});
+
 const ordner = (name, ok, reason = null) => ({ name, URI: `imap://x/${name}`, ok, reason });
 const job = over => ({ stop: false, folders: 2, copied: 5, skipped: 0, contacts: 0, events: 0, failed: [], name: "Halo (Archive)",
   results: [ordner("INBOX", true), ordner("Sent", true)], ...over });

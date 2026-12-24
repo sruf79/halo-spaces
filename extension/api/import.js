@@ -1903,16 +1903,17 @@ const ArchiveAccount = {
   extras(server) {
     return [
       ...this.books(server).map(d => ({ kind: "contacts", source: d, URI: `ab:${d.UID}`,
-        name: tr("{name} (Contacts)", { name: d.dirName }), count: this.cards(d).length })),
+        name: tr("{name} (Contacts)", { name: d.dirName }), count: (this.cards(d) || []).length })),
       ...this.calendars(server).map(c => ({ kind: "calendar", source: c, URI: `cal:${c.id}`,
         name: tr("{name} (Calendar)", { name: c.name }), count: null })),
     ];
   },
+  // Karten des Adressbuchs; null, wenn es sich nicht lesen lässt (wie messages: ein Fehler, keine leere Quelle, sonst „0 ✓“)
   cards(dir) {
     try {
       return dir.childCards.filter(c => !c.isMailList);
     } catch {
-      return [];
+      return null;
     }
   },
   // strict: ein nicht lesbarer Kalender (z. B. CalDAV-Server nicht erreichbar)
@@ -1964,15 +1965,18 @@ const ArchiveAccount = {
         if (x.kind == "contacts") {
           book ||= this.targetBook(server);
           const src = this.cards(x.source);
-          total = src.length;
-          read = true;
-          const { fresh } = this.newOnly(src, this.cards(book), c => c.UID);
-          for (const card of fresh) {
-            book.addCard(card);
-            copied++;
+          const have = src && this.cards(book);
+          if (src && have) {
+            total = src.length;
+            read = true;
+            const { fresh } = this.newOnly(src, have, c => c.UID);
+            for (const card of fresh) {
+              book.addCard(card);
+              copied++;
+            }
+            job.contacts += copied;
+            archived = total - this.newOnly(src, this.cards(book) || [], c => c.UID).fresh.length;
           }
-          job.contacts += copied;
-          archived = total - this.newOnly(src, this.cards(book), c => c.UID).fresh.length;
         } else {
           calendar ||= this.targetCalendar(server);
           const src = await this.events(x.source, true);
@@ -2098,13 +2102,19 @@ const ArchiveAccount = {
           progress(sub, { state: "busy", copied: 0 });
           const st = pop ? { refreshed: pop, server: null } : await this.update(sub);
           let hdrs = this.messages(sub);
-          const readable = hdrs != null;
+          // Archivordner nicht lesbar: nichts kopieren (sonst käme alles ein zweites Mal hinein), Urteil „nicht lesbar“
+          let readable = hdrs != null && this.messages(dest) != null;
           hdrs ||= [];
           let mine = 0, skipped = 0, copyFailed = false;
           // Kamen während des Kopierens noch Kopfzeilen dazu, auch sie kopieren (höchstens drei Runden)
           for (let round = 0; round < 3 && readable; round++) {
             // nur Mails, die im Archivordner noch fehlen
-            const { fresh, known } = this.compare(hdrs, this.messages(dest) || [], key, Ci.nsMsgMessageFlags.Partial);
+            const have = this.messages(dest);
+            if (!have) {
+              readable = false;
+              break;
+            }
+            const { fresh, known } = this.compare(hdrs, have, key, Ci.nsMsgMessageFlags.Partial);
             if (!round) {
               job.skipped += skipped = known;
             }
@@ -2127,7 +2137,9 @@ const ArchiveAccount = {
             hdrs = now;
           }
           // Abschluss: wie viele Mails der Quelle jetzt im Archiv liegen, und ob der Stand bestätigt ist
-          const inDest = this.messages(dest) || [];
+          const destNow = this.messages(dest);
+          readable &&= destNow != null;
+          const inDest = destNow || [];
           const { archived, partial } = this.compare(hdrs, inDest, key, Ci.nsMsgMessageFlags.Partial);
           const v = this.verdict({ readable, refreshed: st.refreshed, server: st.server, source: hdrs.length, archived,
             partial, short: this.shortCopies(hdrs, inDest, key),

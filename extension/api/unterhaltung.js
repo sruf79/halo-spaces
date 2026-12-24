@@ -267,12 +267,19 @@ class ConversationCards {
     this.selectedHdr = null;
     this.seenAbort?.abort();
     clearTimeout(this.readyTimer);
+    // war eine Karte umrandet, zeigte der Stern-Knopf ihren Stern (er wird bei Wahl in der Liste schon vor dem
+    // Entfernen der Karten aufgefrischt): danach neu, sonst bliebe er bei zugeklapptem Faden, Mehrfachauswahl
+    // und leerer Auswahl beim Stand der alten Karte
+    const hadSelected = !!this.box?.querySelector(".mc-conv-card.mc-selected");
     if (this.box) {
       this.observer?.disconnect();
       this.retire(this.box);
       this.box = null;
     }
     this.reveal();
+    if (hadSelected) {
+      this.onRefresh?.();
+    }
   }
 
   // Karten entfernen. Eine Mailansicht (about:message), die noch lädt, darf

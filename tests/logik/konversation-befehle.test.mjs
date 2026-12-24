@@ -392,3 +392,24 @@ test("Konversation: fremdes Kennzeichen am Befehlsverteiler macht die Karten nic
   assert.equal(hookController(eigen, () => null), true);
   assert.equal(hookController(cc, () => null), false);
 });
+
+// Stern-Knopf nach Wechsel der Auswahl in der Liste: nicht beim Stand der vorher umrandeten Karte stehen bleiben
+test("Konversation: verschwinden die Karten samt umrandeter, frischt sich der Stern-Knopf noch einmal auf", () => {
+  const sterne = [];
+  const cc = { doCommand() {}, isCommandEnabled: () => true };
+  const { conv, box, win } = leseansicht(cc, { enhancer: { updateStarButton: w => sterne.push(w) } });
+  const alle = box.querySelectorAll;
+  box.querySelectorAll = sel => (sel.startsWith("browser") ? [] : alle(sel));
+  box.remove = () => {
+    box.isConnected = false;
+  };
+  conv.select(box.cards[0]);
+  assert.equal(sterne.length, 1);
+  assert.equal(cardHdrOf(win), box.cards[0].__mcHdr);
+  conv.hide();
+  assert.equal(sterne.length, 2);
+  assert.equal(cardHdrOf(win), null);
+  // ohne umrandete Karte kein zusätzliches Auffrischen
+  conv.hide();
+  assert.equal(sterne.length, 2);
+});

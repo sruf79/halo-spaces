@@ -47,6 +47,17 @@ function nextMailRow(rows, cur, isMail) {
   return -1;
 }
 
+// Gmail-Ordner direkt unter dem Konto oder unter „[Gmail]“, die die Ordnerliste wie Apple Mail ausblendet: Gmails eigenes
+// „Markiert“ (liegt immer unter „[Gmail]“; ein gleichnamiges eigenes Label direkt unter dem Konto bleibt sichtbar) und
+// die Notizen-Ablage „Notes“/„Notizen“, aber nur, solange sie leer ist und keine Unterordner hat – ein eigenes Label
+// dieses Namens mit Mails oder Unterlabels bleibt sichtbar (tests/logik/ordnerliste.test.mjs)
+function gmailFolderHidden({ name, inGmailBox, messages, hasSubFolders }) {
+  if (inGmailBox && /^(Markiert|Mit Stern|Starred)$/i.test(name)) {
+    return true;
+  }
+  return /^(Notes|Notizen)$/i.test(name) && !hasSubFolders && !(messages > 0);
+}
+
 class EnhancerMailliste {
   // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextMailRow): ausgeblendete Leseansicht einblenden, je
   // Druck genau eine sichtbare Höhe blättern, am Ende die nächste Mail der Liste. In der Einfangphase vor Thunderbirds
@@ -2589,10 +2600,13 @@ class EnhancerMailliste {
         const gmail = /^imap:\/\/[^/]*@?imap\.(gmail|googlemail)\.com\//i.test(li.uri || "");
         const directChild = folder?.parent && (folder.parent.isServer || /^\[(Gmail|Google Mail)\]$/.test(folder.parent.name));
         if (gmail && directChild && !roleOf(folder)) {
-          // Gmails eigener Ordner „Markiert“ liegt immer unter „[Gmail]“; ein
-          // gleichnamiges eigenes Label direkt unter dem Konto bleibt sichtbar
+          // („Notes“ nur leer und ohne Unterordner, gmailFolderHidden)
           const inGmailBox = /^\[(Gmail|Google Mail)\]$/.test(folder.parent.name || "");
-          if ((inGmailBox && /^(Markiert|Mit Stern|Starred)$/i.test(folder.name)) || /^(Notes|Notizen)$/i.test(folder.name)) {
+          let messages = 0;
+          try {
+            messages = folder.getTotalMessages(false);
+          } catch {} // gewollt: ohne Zählung gilt der Ordner als leer
+          if (gmailFolderHidden({ name: folder.name, inGmailBox, messages, hasSubFolders: !!folder.hasSubFolders })) {
             setAttr(li, "data-mc-hide", true);
             continue;
           }

@@ -15,6 +15,11 @@
 // TRANSLATIONS eintragen.
 // ---------------------------------------------------------------------------
 const DE = {
+  "Hour": "Stunde",
+  "Minute": "Minute",
+  "Day": "Tag",
+  "Year": "Jahr",
+  "AM/PM": "Vormittag/Nachmittag",
   "One duplicate of this selection will also be deleted.": "Eine Dublette dieser Auswahl wird mitgelöscht.",
   "{n} duplicates of this selection will also be deleted.": "{n} Dubletten dieser Auswahl werden mitgelöscht.",
   "One duplicate of this selection will also be removed from the list.": "Eine Dublette dieser Auswahl wird ebenfalls aus der Liste entfernt.",
@@ -681,6 +686,11 @@ const DE = {
   "No, keep it clean": "Nein, lieber schlicht"
 };
 const FR = {
+  "Hour": "Heure",
+  "Minute": "Minute",
+  "Day": "Jour",
+  "Year": "Année",
+  "AM/PM": "AM/PM",
   "One duplicate of this selection will also be deleted.": "Un doublon de cette sélection sera aussi supprimé.",
   "{n} duplicates of this selection will also be deleted.": "{n} doublons de cette sélection seront aussi supprimés.",
   "One duplicate of this selection will also be removed from the list.": "Un doublon de cette sélection sera aussi retiré de la liste.",
@@ -1346,6 +1356,11 @@ const FR = {
   "No, keep it clean": "Non, en toute sobriété"
 };
 const ES = {
+  "Hour": "Hora",
+  "Minute": "Minuto",
+  "Day": "Día",
+  "Year": "Año",
+  "AM/PM": "a. m./p. m.",
   "One duplicate of this selection will also be deleted.": "También se eliminará un duplicado de esta selección.",
   "{n} duplicates of this selection will also be deleted.": "También se eliminarán {n} duplicados de esta selección.",
   "One duplicate of this selection will also be removed from the list.": "También se quitará de la lista un duplicado de esta selección.",
@@ -2011,6 +2026,11 @@ const ES = {
   "No, keep it clean": "No, mejor sencillo"
 };
 const IT = {
+  "Hour": "Ora",
+  "Minute": "Minuto",
+  "Day": "Giorno",
+  "Year": "Anno",
+  "AM/PM": "AM/PM",
   "One duplicate of this selection will also be deleted.": "Verrà eliminato anche un duplicato di questa selezione.",
   "{n} duplicates of this selection will also be deleted.": "Verranno eliminati anche {n} duplicati di questa selezione.",
   "One duplicate of this selection will also be removed from the list.": "Verrà rimosso dall’elenco anche un duplicato di questa selezione.",

@@ -2077,6 +2077,7 @@ const FollowUp = {
     if (!bar) {
       bar = doc.createElementNS(X, "div");
       bar.id = "mcFollowUp";
+      bar.setAttribute("role", "status");
       const text = doc.createElementNS(X, "span");
       text.className = "mc-fu-text";
       const go = doc.createElementNS(X, "button");
@@ -2280,6 +2281,7 @@ function decorateCode(target) {
     const X = "http://www.w3.org/1999/xhtml";
     const banner = doc.createElementNS(X, "div");
     banner.id = "mcCodeBanner";
+    banner.setAttribute("role", "status");
     banner.dataset.mcFor = hdr.messageId;
     const text = doc.createElementNS(X, "span");
     text.className = "mc-lb-text";

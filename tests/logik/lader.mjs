@@ -16,7 +16,7 @@ const teil = name => fileURLToPath(new URL(`../../extension/api/${name}`, import
 // ausgewählte innere Namen von implementation.js
 export const OFFEN = ["Thanks", "TRANSLATIONS", "DE", "FR", "ES", "IT", "tr", "parseNatural", "quickTitle", "TASK_LISTS", "taskListFilter", "TASK_ARCHIVED_PROP", "isTaskArchived", "taskInList", "archiveAction",
   "DONATE_URL", "THANKS_UPDATE_DAY_PREF", "UpdateNote", "MULTIWEEK_BUFFER_WEEKS", "listDeleteText", "msgStillInFolder", "rowGone",
-  "timeTypeDigit", "timeStep", "durationText", "endFromTime", "dateTypeDigit", "dateFinish", "systemDateFormat", "dateStep", "monthWeeks", "daysInMonth", "mapsUrl", "openMaps", "mapsService", "mapsServices", "mapsAppExists", "MAPS_NAMES",
+  "timeTypeDigit", "timeStep", "segAria", "durationText", "endFromTime", "dateTypeDigit", "dateFinish", "systemDateFormat", "dateStep", "monthWeeks", "daysInMonth", "mapsUrl", "openMaps", "mapsService", "mapsServices", "mapsAppExists", "MAPS_NAMES",
   "initialsFor", "decodeEntities", "stripHtml", "cleanPreview", "searchDate", "hitRanges", "markRanges", "searchSuggestRows", "searchMatchSplit", "searchRecentAdd", "searchFilterSpecs", "searchGroupTerms", "searchContactFilter", "searchCapText", "searchAttachMatch", "searchAttachLike", "emojiFor", "resetEmojiRules", "isTextSymbol", "senderLabel", "orgDomain", "appleListDate",
   "UndoSend", "SendLater", "TagMenus", "Remind", "FollowUp", "Weather", "SpacesOrder", "FifthSpace", "escapeBelongsToPage",
   "PstFs", "PstImport", "ArchiveAccount", "hookArchiveAccount", "overflowPills", "headerPills", "searchLack", "glideAt",

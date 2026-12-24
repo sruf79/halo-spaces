@@ -45,6 +45,14 @@ function quickTitle(text, last, parse) {
   return r.start && key(r) == key(last.parsed) ? r.title : now;
 }
 
+// Die Felder des Schnellfensters gelten in Thunderbirds Zeitzone, gerechnet wird
+// mit Date in der des Rechners: Date mit denselben Feldern wie das
+// Thunderbird-Datum dt (schon in der gewünschten Zone) – nicht derselbe
+// Zeitpunkt, der zeigte bei abweichender Zone eine andere Uhrzeit
+function wallDate(dt) {
+  return new Date(dt.year, dt.month, dt.day, dt.hour || 0, dt.minute || 0, dt.second || 0);
+}
+
 // Neuer Termin bzw. neue Aufgabe vom Kalender abgelehnt (z. B. Schreibrecht auf
 // dem Server entzogen; Thunderbird sagt bei Kalendern mit Zwischenspeicher
 // nichts): Hinweis unten im Hauptfenster. edit (wenn die Eingabe nicht schon
@@ -155,6 +163,8 @@ class EnhancerKalender {
       const x = di.__mcExact;
       return x && dateValue(x) == di.value && timeValue(x) == time ? x : parse(di.value, time);
     };
+    // jetzt, nach der Uhr in Thunderbirds Zeitzone (Vorbelegung, „morgen“)
+    const zoneNow = () => wallDate(cal.dtz.jsDateToDateTime(new Date()).getInTimezone(cal.dtz.defaultTimezone));
     const fmtDate = systemDateFormat();
     // wie die Zeitfelder (timeSegEdit) nach dem Uhrzeitformat des Systems,
     // sonst zu „02:00 PM“ und aufgeklappt „14:00“
@@ -858,7 +868,7 @@ class EnhancerKalender {
         textField(input, "time");
       }
       // (Uhrzeit ohne Datum: am angeklickten Tag, nicht heute)
-      const readTitle = text => parseNatural(text, new Date(), panel.__mcDefaults.start);
+      const readTitle = text => parseNatural(text, zoneNow(), panel.__mcDefaults.start);
       const titleNow = () => (panel.__mcManualTime
         ? quickTitle(f.title.value, panel.__mcParsed, readTitle)
         : (panel.__mcParsed?.parsed.title ?? f.title.value).trim());
@@ -1174,7 +1184,7 @@ class EnhancerKalender {
     f.privacy.value = "PUBLIC";
     // Tag: in der Today-Pane der dort gewählte Tag, sonst heute; Beginn zur
     // nächsten vollen Stunde, eine Stunde lang
-    const now = new Date();
+    const now = zoneNow();
     let day = now;
     try {
       const ts = w.TodayPane?.start;

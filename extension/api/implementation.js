@@ -18796,7 +18796,7 @@ class CardEnhancer {
           let start = null;
           let allDay = !!forceAllday;
           if (startTime) {
-            start = cal.dtz.dateTimeToJsDate(startTime.isDate ? startTime : startTime.getInTimezone(cal.dtz.defaultTimezone));
+            start = wallDate(startTime.isDate ? startTime : startTime.getInTimezone(cal.dtz.defaultTimezone));
             allDay ||= startTime.isDate;
           } else {
             // Monat: der angeklickte Tag, wie bei Apple ein ganztägiger Termin
@@ -18834,7 +18834,7 @@ class CardEnhancer {
             let start = null;
             const picked = timed ? at.dateTime || view?.selectedDateTime : null;
             if (picked && !picked.isDate) {
-              start = cal.dtz.dateTimeToJsDate(picked.getInTimezone(cal.dtz.defaultTimezone));
+              start = wallDate(picked.getInTimezone(cal.dtz.defaultTimezone));
               start.setMinutes(Math.floor(start.getMinutes() / 15) * 15, 0, 0);
             } else {
               const day = at.cell.date || view?.selectedDay;

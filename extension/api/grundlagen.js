@@ -970,8 +970,9 @@ const MacPhotos = {
     this.running = true;
     const t0 = Date.now();
     const dir = this.folder();
-    const script = PathUtils.join(PathUtils.tempDir, "mail-cards-contact-photos.js");
+    let script = null;
     try {
+      script = await IOUtils.createUniqueFile(PathUtils.tempDir, "mail-cards-contact-photos.js", 0o600);
       await IOUtils.makeDirectory(dir, { ignoreExisting: true });
       await IOUtils.writeUTF8(script, MAC_PHOTOS_SCRIPT);
       const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
@@ -996,7 +997,9 @@ const MacPhotos = {
       log("mac photos sync error", String(e).slice(0, 200));
     } finally {
       this.running = false;
-      await IOUtils.remove(script).catch(() => {});
+      if (script) {
+        await IOUtils.remove(script).catch(() => {});
+      }
     }
   },
 };

@@ -134,6 +134,10 @@ test("PST: feste Kennungen – gleiche Eingabe gleiche ID, andere Eingabe andere
   assert.match(P.hash("x"), /^[0-9a-f]{16}$/);
   assert.match(P.uuid("x"), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.equal(P.bare("<abc@x>"), "abc@x");
+  // kein eingeschleuster Kopf durch Zeilenumbruch oder Leerraum in der Message-ID
+  assert.equal(P.bare("<a@b>\r\nX-Test: 1"), "a@b");
+  assert.equal(P.bare(" <a@b> "), "a@b");
+  assert.equal(P.bare(""), "");
   assert.equal(P.email("/O=EX/CN=X", " <a@b.c> "), "a@b.c");
   assert.equal(P.email("kein"), "");
 });

@@ -101,3 +101,24 @@ test("Fensterknöpfe: Breite nur, wenn sie am Ende der Zeile stehen (GitHub #92)
   assert.equal(unter("Linux", { links: false, rtl: true }), 75);
   assert.equal(unter("Linux", { ohneKnoepfe: true }), 0);
 });
+
+test("Fensterknöpfe links: Breite B nur, wenn sie am Anfang der Zeile stehen (GitHub #92)", () => {
+  const unter = (os, opt) => lade({ os }).captionLead(kaptionDoc(opt));
+  assert.equal(unter("Darwin", { links: true }), 0);
+  assert.equal(unter("Linux", { links: true }), 75);
+  assert.equal(unter("Linux", { links: true, breite: 130 }), 130);
+  assert.equal(unter("Linux", { links: true, rtl: true }), 75);
+  assert.equal(unter("Linux", { links: false }), 0);
+  assert.equal(unter("Linux", { links: false, rtl: true }), 0);
+  assert.equal(unter("Linux", { ohneKnoepfe: true }), 0);
+});
+
+test("Fensterknöpfe links: Platz für ≡, Seitenleisten-Knopf und Toolbar (GitHub #92)", () => {
+  const { topLeftReserve } = lade({ os: "Linux" });
+  // Knöpfe rechts oder Mac: die festen Werte aus userChrome.css
+  assert.deepEqual({ ...topLeftReserve(0) }, { reserveWith: 12, reserveWithout: 84, flowWith: 0, flowWithout: 84 });
+  // B = 75: ≡ bei 96 px, Seitenleisten-Knopf ausgeblendet bei 148 px (mit Bereiche-Leiste 148 − 88)
+  assert.deepEqual({ ...topLeftReserve(75) }, { reserveWith: 60, reserveWithout: 148, flowWith: 0, flowWithout: 148 });
+  // B = 130: ≡ bei 138 px, Seitenleisten-Knopf bei 190 px
+  assert.deepEqual({ ...topLeftReserve(130) }, { reserveWith: 102, reserveWithout: 190, flowWith: 0, flowWithout: 190 });
+});

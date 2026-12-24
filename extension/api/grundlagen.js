@@ -1897,19 +1897,82 @@ function setVar(el, name, value) {
 // Platz, den die Toolbar rechts der Mailliste braucht: alle Knöpfe in
 // natürlicher Breite, das Suchfeld mit 333 px, der kleinste Abstand nach
 // „Verfassen“ (12 px), der Rand rechts und 6 px Einzug an der Listenkante
-// Breite der Fensterknöpfe rechts in der Toolbar-Zeile (Windows/Linux:
-// Minimieren, Maximieren, Schließen; auf dem Mac 0)
-function captionWidth(doc) {
+// Knopfkasten der Fensterknöpfe in der Toolbar-Zeile und ob er am Anfang der
+// Zeile steht (Linux mit Fensterknöpfen links; Thunderbird dreht die Zeile dann
+// um) – die einzige Stelle, die die Lage ermittelt (captionWidth, captionLead)
+function captionBox(doc) {
   if (Services.appinfo.OS == "Darwin") {
-    return 0; // auf dem Mac sitzen sie links (Ampel)
+    return null; // auf dem Mac sitzen sie links (Ampel)
   }
   const row = rectOf(doc.getElementById("unifiedToolbarContainer"));
   const box = rectOf(doc.querySelector("#unifiedToolbarContainer .titlebar-buttonbox-container"));
   if (!row?.width || !box?.width) {
-    return 0;
+    return null;
   }
+  return { width: Math.round(box.width), lead: box.left + box.width / 2 <= row.left + row.width / 2 };
+}
+
+// Breite der Fensterknöpfe rechts in der Toolbar-Zeile (Windows/Linux:
+// Minimieren, Maximieren, Schließen; auf dem Mac 0)
+function captionWidth(doc) {
+  const cap = captionBox(doc);
   // Knöpfe am Anfang der Zeile (Linux, Fensterknöpfe links) nehmen am Ende keinen Platz weg
-  return box.left + box.width / 2 > row.left + row.width / 2 ? Math.round(box.width) : 0;
+  return cap && !cap.lead ? cap.width : 0;
+}
+
+// Rechte Kante der Fensterknöpfe ab Fensterrand (in Schreibrichtung), wenn sie
+// am Anfang der Zeile stehen, sonst 0 (GitHub #92). Gemeldet wird die Breite:
+// userChrome.css setzt den Kasten dann fest an den Fensterrand
+// (:root[mc-caption-start]), seine rechte Kante ist dort genau die Breite –
+// so hängt der Wert nicht davon ab, ob schon vor oder nach dem Festsetzen
+// gemessen wird
+function captionLead(doc) {
+  const cap = captionBox(doc);
+  return cap?.lead ? cap.width : 0;
+}
+
+// Platz links oben bei Fensterknöpfen links (Vorgabe designer 23.12.2026 am
+// Eintrag zu GitHub #92): ≡ bei L = max(96, B + 8) ab Fensterrand, der
+// Seitenleisten-Knopf nie links von L + 52 (12 px Luft nach ≡, 40 px breit),
+// Toolbar und Listenkopf rücken um dieselbe Breite mit. Werte ab Anfang der
+// Toolbar-Zeile, die mit Bereiche-Leiste erst bei 88 px beginnt. Dieselben
+// Zahlen stehen in userChrome.css unter :root[mc-caption-start]; ohne Knöpfe
+// links (B = 0) die festen Werte von dort (12/84 bzw. 0/84 px). Für das
+// Gleiten der Bereiche-Leiste (oberflaeche.js), das die Endwerte mitführt
+function topLeftReserve(capB) {
+  if (!(capB > 0)) {
+    return { reserveWith: 12, reserveWithout: 84, flowWith: 0, flowWithout: 84 };
+  }
+  const reach = Math.max(96, capB + 8) + 52;
+  return { reserveWith: Math.max(12, reach - 88), reserveWithout: reach, flowWith: 0, flowWithout: reach };
+}
+
+// Merkmal mc-caption-start und --mc-cap-b (B) am Wurzelelement nachführen;
+// nur bei geändertem Wert schreiben (jede Änderung dort lässt Thunderbird das
+// ganze Fenster neu durchrechnen; der Wert wechselt nur mit der Einstellung
+// des Desktops)
+function syncCaptionStart(doc) {
+  const root = doc?.documentElement;
+  if (!root) {
+    return;
+  }
+  const b = captionLead(doc);
+  if (b > 0) {
+    setVar(root, "--mc-cap-b", `${b}px`);
+    if (!root.hasAttribute("mc-caption-start")) {
+      root.setAttribute("mc-caption-start", "true");
+    }
+  } else {
+    clearCaptionStart(doc);
+  }
+}
+
+function clearCaptionStart(doc) {
+  const root = doc?.documentElement;
+  if (root?.hasAttribute("mc-caption-start")) {
+    root.removeAttribute("mc-caption-start");
+  }
+  root?.style.removeProperty("--mc-cap-b");
 }
 
 // Platz rechts neben der Knopfleiste in der Toolbar-Zeile (Windows/Linux:

@@ -4865,6 +4865,59 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   }
 }
 
+/* Fensterknöpfe links (Linux, z. B. KDE/GNOME mit Knöpfen links; GitHub #92,
+   Vorgabe designer 23.12.2026 am Eintrag): Thunderbird stellt sie dann an den
+   Anfang der Toolbar-Zeile, wo sonst ≡ und der Seitenleisten-Knopf stehen.
+   Die Erweiterung setzt mc-caption-start und --mc-cap-b (Breite B der
+   Knopfgruppe, grundlagen.js captionLead) nur in diesem Fall – Knöpfe rechts,
+   Mac, Systemtitelleiste und Vollbild bleiben unverändert.
+   - Fensterknöpfe fest links oben an der Stelle der Ampel, Mitte 26 px unter
+     der Oberkante der Zeile wie ≡, gleich mit eingeblendeter, ausgeblendeter
+     und schwebender Seitenleiste, darüber anklickbar (z-index über deren 30)
+   - ≡ bei L = max(96 px, B + 8 px): 96 px liegt 8 px rechts der Trennlinie der
+     Bereiche-Leiste (88 px)
+   - Seitenleisten-Knopf nie links von L + 52 px (12 px Luft nach ≡); die Zeile
+     beginnt mit Bereiche-Leiste erst bei 88 px, darum dort 88 px weniger
+   - Toolbar (--mc-tl-flow) und Listenkopf (--mc-tl-header) rücken um dieselbe
+     Breite mit; das Gleiten der Bereiche-Leiste führt dieselben Endwerte mit
+     (grundlagen.js topLeftReserve, dieselben Zahlen) */
+@media not (-moz-platform: macos) {
+  :root[mc-caption-start] {
+    --mc-eq-l: max(96px, calc(var(--mc-cap-b, 0px) + 8px));
+    --mc-tl-reserve: calc(var(--mc-eq-l) + 52px);
+    --mc-tl-flow: calc(var(--mc-eq-l) + 52px);
+  }
+
+  :root[mc-caption-start] #spacesToolbar:not([hidden], [mc-float], [mc-ruht]) ~ #navigation-toolbox #unifiedToolbarContainer {
+    --mc-tl-reserve: max(12px, calc(var(--mc-eq-l) + 52px - 88px));
+    --mc-tl-flow: 0px;
+  }
+
+  /* (an der Zeile, damit der Wert dem Platz des Seitenleisten-Knopfs auch
+     während des Gleitens folgt – dort steht --mc-tl-reserve an der Zeile) */
+  :root[mc-caption-start] #unifiedToolbarContainer {
+    --mc-tl-header: max(136px, calc(var(--mc-tl-reserve) + 52px));
+  }
+
+  :root[mc-caption-start] #spacesToolbar + #button-appmenu {
+    inset-inline-start: var(--mc-eq-l) !important;
+  }
+
+  :root[mc-caption-start] #unifiedToolbarContainer .titlebar-buttonbox-container {
+    position: fixed !important;
+    z-index: 31 !important;
+    top: 26px !important;
+    inset-inline-start: 0 !important;
+    margin: 0 !important;
+    transform: translateY(-50%) !important;
+  }
+
+  /* eingeblendete Menüleiste: rückt wie ≡ um ihre Höhe */
+  :root[mc-caption-start] #navigation-toolbox:has(#toolbar-menubar:not([autohide][inactive="true"])) #unifiedToolbarContainer .titlebar-buttonbox-container {
+    top: calc(var(--mt-menubar-h) + 26px) !important;
+  }
+}
+
 /* Seitenleiste wie Dia 3/4: ausgeblendet schwebt sie beim Zeigen an den
    linken Fensterrand über dem Inhalt ein (Werte an Dia gemessen). Drei Teile
    bilden eine Fläche: die Bereiche-Leiste (Hauptfenster) mit den Flächen über

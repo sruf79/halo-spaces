@@ -2,6 +2,7 @@
 // ganzes Fenster ab (Module erst beim Gebrauch, erste Adresse, die es gibt)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 
 test("Module: importFirst nimmt die erste Adresse, die es gibt; scheitern alle, wirft der letzte Fehler", () => {
@@ -63,4 +64,36 @@ test("Module: DNS, NetUtil und MsgHdrToMimeMessage liefern denselben Wert wie ei
   // Logik-Tests und Prüfungen dürfen sie ersetzen
   x.context.DNS = { txt: async () => ["v=BIMI1"] };
   assert.equal(typeof x.context.DNS.txt, "function");
+});
+
+test("Schritte: dritter Schritt wirft → alle anderen laufen, Protokoll nennt den Namen genau einmal bei zwei Durchläufen", () => {
+  const x = lade();
+  const gelaufen = [];
+  const protokoll = [];
+  const schritte = ["eins", "zwei", "drei", "vier", "fünf"].map(name => [name, () => {
+    gelaufen.push(name);
+    if (name == "drei") throw new Error("kaputt");
+  }]);
+  const seen = new Set();
+  const melde = (...teile) => protokoll.push(teile);
+  assert.equal(x.runSteps(schritte, "scan", seen, melde), 1);
+  assert.equal(x.runSteps(schritte, "scan", seen, melde), 1);
+  assert.deepEqual(gelaufen, ["eins", "zwei", "drei", "vier", "fünf", "eins", "zwei", "drei", "vier", "fünf"]);
+  assert.equal(protokoll.length, 1);
+  assert.equal(protokoll[0][0], "scan step error");
+  assert.equal(protokoll[0][1], "drei");
+  assert.match(protokoll[0][2].message, /kaputt/);
+  // ohne seen: jeder Durchlauf meldet
+  x.runSteps(schritte, "start", null, melde);
+  assert.equal(protokoll.length, 2);
+  assert.equal(protokoll[1][0], "start step error");
+});
+
+test("Schritte: scan jedes Fensters läuft über runSteps, nicht als eine Kette", () => {
+  const datei = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
+  assert.match(datei, /const scan = \(\) => runSteps\(scanSteps, "scan", scanSeen\);/);
+  const liste = datei.slice(datei.indexOf("const scanSteps = ["), datei.indexOf("const scan = () => runSteps("));
+  for (const name of ["styleSearch", "markTab", "hookEscape", "hookMarkTags", "updateStarButton", "3pane tabs"]) {
+    assert.ok(liste.includes(`["${name}"`), `Schritt ${name} fehlt in scanSteps`);
+  }
 });

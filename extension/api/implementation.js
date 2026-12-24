@@ -54,6 +54,27 @@ function lazyModule(name, urls, target = globalThis) {
   });
 }
 
+// Schritte einzeln absichern: ein werfender Schritt hält die übrigen nicht
+// auf. steps = [[Name, Funktion], …] in ihrer Reihenfolge; jeder Fehler gibt
+// eine Protokollzeile mit dem Namen des Schritts, je Name in `seen` nur einmal
+// (wiederholte Durchläufe füllen sonst das Protokoll). Gibt die Zahl der
+// Fehler zurück.
+function runSteps(steps, label, seen = null, report = (...parts) => log(...parts)) {
+  let failed = 0;
+  for (const [name, step] of steps) {
+    try {
+      step();
+    } catch (e) {
+      failed++;
+      if (!seen?.has(name)) {
+        seen?.add(name);
+        report(`${label} step error`, name, e);
+      }
+    }
+  }
+  return failed;
+}
+
 var { ExtensionCommon } = importFirst(["resource://gre/modules/ExtensionCommon.sys.mjs"]);
 var { MailServices } = importFirst(["resource:///modules/MailServices.sys.mjs"]);
 lazyModule("DNS", ["resource:///modules/DNS.sys.mjs"]);
@@ -19450,55 +19471,64 @@ class CardEnhancer {
       });
     };
 
-    const scan = () => {
-      this.styleSearch(w); // vor markTab, damit der Platzhalter des Bereichs gleich gilt
-      markTab();
-      decorateAgenda();
-      hookMonthView();
-      hookMultiweekBuffer(w.document.getElementById("multiweek-view"), this.restorers);
-      hookMonthIsMultiweek(w, this.restorers);
-      hookMultidayZoom();
-      hookNewButton();
-      hookCalendarNotes();
-      hookCalendarEmoji();
-      hookItemTooltip();
-      hookTaskPlaceholders();
-      hookTasksEmpty();
-      hookCalendarDoubleClick();
-      hideUnifinderOnce();
-      hookTaskHint();
-      hookTaskDescription();
-      hookTitle();
-      labelToday();
-      hookTodayPaneHeader();
-      hookEscape();
-      hookSidebarButton();
-      hookSidebarKey();
-      hookTodayKey();
-      hookSpacesToggle();
-      hookSideFloat();
-      hookGlow();
-      hookMarkTags();
-      UpdateNote.hook(w, this.restorers);
-      FifthSpace.attach(w, this.restorers);
-      hookLooseTabs(w, this.restorers);
-      hookTodayToggle();
-      hookSplitterReset(w.document);
-      hookListHeader();
-      hookChatNicklist();
-      hookSpacesOrder();
-      this.updateListHeader(w);
-      hookStarButton();
-      this.updateStarButton(w);
-      const tabmail = w.document.getElementById("tabmail");
-      for (const tab of tabmail?.tabInfo || []) {
-        const cw = tab.chromeBrowser?.contentWindow;
-        if (cw && cw.location?.href == "about:3pane") {
-          hookSplitterReset(cw.document);
-          this.patch(cw, 0);
+    // Schritte eines Durchlaufs, jeder einzeln abgesichert (runSteps): ein
+    // werfender Schritt hält weder die übrigen noch die Wiederholung und den
+    // Tab-Beobachter dieses Fensters auf; Protokoll je Schritt einmal je Fenster
+    const scanSeen = new Set();
+    const scanSteps = [
+      ["styleSearch", () => this.styleSearch(w)], // vor markTab, damit der Platzhalter des Bereichs gleich gilt
+      ["markTab", markTab],
+      ["decorateAgenda", decorateAgenda],
+      ["hookMonthView", hookMonthView],
+      ["hookMultiweekBuffer", () => hookMultiweekBuffer(w.document.getElementById("multiweek-view"), this.restorers)],
+      ["hookMonthIsMultiweek", () => hookMonthIsMultiweek(w, this.restorers)],
+      ["hookMultidayZoom", hookMultidayZoom],
+      ["hookNewButton", hookNewButton],
+      ["hookCalendarNotes", hookCalendarNotes],
+      ["hookCalendarEmoji", hookCalendarEmoji],
+      ["hookItemTooltip", hookItemTooltip],
+      ["hookTaskPlaceholders", hookTaskPlaceholders],
+      ["hookTasksEmpty", hookTasksEmpty],
+      ["hookCalendarDoubleClick", hookCalendarDoubleClick],
+      ["hideUnifinderOnce", hideUnifinderOnce],
+      ["hookTaskHint", hookTaskHint],
+      ["hookTaskDescription", hookTaskDescription],
+      ["hookTitle", hookTitle],
+      ["labelToday", labelToday],
+      ["hookTodayPaneHeader", hookTodayPaneHeader],
+      ["hookEscape", hookEscape],
+      ["hookSidebarButton", hookSidebarButton],
+      ["hookSidebarKey", hookSidebarKey],
+      ["hookTodayKey", hookTodayKey],
+      ["hookSpacesToggle", hookSpacesToggle],
+      ["hookSideFloat", hookSideFloat],
+      ["hookGlow", hookGlow],
+      ["hookMarkTags", hookMarkTags],
+      ["UpdateNote.hook", () => UpdateNote.hook(w, this.restorers)],
+      ["FifthSpace.attach", () => FifthSpace.attach(w, this.restorers)],
+      ["hookLooseTabs", () => hookLooseTabs(w, this.restorers)],
+      ["hookTodayToggle", hookTodayToggle],
+      ["hookSplitterReset", () => hookSplitterReset(w.document)],
+      ["hookListHeader", hookListHeader],
+      ["hookChatNicklist", hookChatNicklist],
+      ["hookSpacesOrder", hookSpacesOrder],
+      ["updateListHeader", () => this.updateListHeader(w)],
+      ["hookStarButton", hookStarButton],
+      ["updateStarButton", () => this.updateStarButton(w)],
+      ["3pane tabs", () => {
+        const tabmail = w.document.getElementById("tabmail");
+        for (const tab of tabmail?.tabInfo || []) {
+          const cw = tab.chromeBrowser?.contentWindow;
+          if (cw && cw.location?.href == "about:3pane") {
+            runSteps([
+              ["tab hookSplitterReset", () => hookSplitterReset(cw.document)],
+              ["tab patch", () => this.patch(cw, 0)],
+            ], "scan", scanSeen);
+          }
         }
-      }
-    };
+      }],
+    ];
+    const scan = () => runSteps(scanSteps, "scan", scanSeen);
     // Nach stop() (Deaktivieren, Update ohne Neustart) dürfen verspätete Zeitgeber nichts mehr neu einhängen
     let stopped = false;
     this.restorers.push(() => {

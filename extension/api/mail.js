@@ -1277,7 +1277,12 @@ const Remind = {
     const name = tr("Remind Me");
     const get = () => (root.containsChildNamed(name) ? root.getChildNamed(name) : null);
     if (!get()) {
-      root.createSubfolder(name, null);
+      try {
+        root.createSubfolder(name, null);
+      } catch (e) {
+        // zweite Erinnerung, während der Ordner gerade angelegt wird
+        log("remind folder", e);
+      }
       for (let i = 0; i < 50 && !get(); i++) {
         await new Promise(r => setTimeout(r, 100));
       }
@@ -1300,11 +1305,16 @@ const Remind = {
     });
   },
   async remind(hdrs, when) {
+    const dests = [];
+    for (const hdr of hdrs) {
+      dests.push(await this.folderFor(hdr));
+    }
+    // Liste erst nach dem Warten lesen und ohne Pause speichern: eine zweite Erinnerung dazwischen ginge sonst verloren
     const before = this.list();
     const list = before.filter(e => !hdrs.some(h => h.messageId == e.id));
     const bySrc = new Map();
-    for (const hdr of hdrs) {
-      const dest = await this.folderFor(hdr);
+    for (const [i, hdr] of hdrs.entries()) {
+      const dest = dests[i];
       if (!dest) {
         continue;
       }
@@ -1313,7 +1323,7 @@ const Remind = {
         // (sonst fiel die Erinnerung weg und die Mail kam nie zurück)
         const prev = before.find(e => e.id == hdr.messageId);
         if (prev) {
-          list.push({ ...prev, at: when.getTime() });
+          list.push({ ...prev, at: when.getTime(), tried: undefined });
         }
         continue;
       }
@@ -1363,6 +1373,8 @@ const Remind = {
       // dazukommen, bleiben so erhalten
       const key = e => `${e.id}\n${e.at}`;
       const done = new Set();
+      const tried = new Map(); // erster vergeblicher Versuch, wird mitgespeichert
+      this.failing ??= new Map(); // erster vergeblicher Versuch seit dem Start
       for (const e of due) {
         let folder, back;
         try {
@@ -1370,8 +1382,20 @@ const Remind = {
           back = MailServices.folderLookup.getFolderForURL(e.back);
         } catch {} // gewollt: Ordner gibt es nicht mehr, Eintrag fällt weg
         // höchstens einen Tag lang weiter versuchen (Mail noch nicht da bzw.
-        // Zurückschieben vom Server abgelehnt), danach aufgeben
-        const giveUp = now - e.at >= 24 * 60 * 60 * 1000;
+        // Zurückschieben vom Server abgelehnt), danach aufgeben. Der Tag zählt
+        // ab dem ersten Versuch, nicht ab der Fälligkeit (Thunderbird war
+        // vielleicht tagelang zu), und nach einem Start gibt es erst einmal
+        // zehn Minuten (Netz, Abruf des Ordners)
+        const since = this.failing.get(key(e)) ?? now;
+        const giveUp = now - (e.tried ?? now) >= 24 * 60 * 60 * 1000 && now - since >= 10 * 60 * 1000;
+        const failed = () => {
+          if (giveUp) {
+            done.add(key(e));
+            return;
+          }
+          this.failing.set(key(e), since);
+          tried.set(key(e), e.tried ?? now);
+        };
         const hdr = folder?.msgDatabase?.getMsgHdrForMessageID(e.id);
         if (!hdr || !back) {
           // noch nicht da: bei IMAP ohne Offline-Synchronisierung kennt die
@@ -1388,9 +1412,7 @@ const Remind = {
               }
             }
           }
-          if (giveUp) {
-            done.add(key(e));
-          }
+          failed();
           continue;
         }
         // zurück: ungelesen wie eine neue Mail (vorher markieren – der Server
@@ -1401,15 +1423,13 @@ const Remind = {
           // vom Server abgelehnt: Eintrag bleibt, die nächste Prüfung versucht
           // es wieder (höchstens einen Tag lang, siehe oben)
           log("remind move failed", e.back);
-          if (giveUp) {
-            done.add(key(e));
-          }
+          failed();
           continue;
         }
         done.add(key(e));
         this.notify(e);
       }
-      this.save(this.list().filter(e => !done.has(key(e))));
+      this.save(this.list().filter(e => !done.has(key(e))).map(e => (tried.has(key(e)) ? { ...e, tried: tried.get(key(e)) } : e)));
     } catch (err) {
       log("remind check error", err);
     } finally {

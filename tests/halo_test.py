@@ -18307,6 +18307,63 @@ def server_checks(m, results):
             return ok, f"{res} nach Rückgängig gesendet: {after_undo} {res2} danach gesendet: {len(got)}"
         check("Testkonto: Senden rückgängig – Fenster weg, Hinweis unten, rückgängig holt es zurück, danach gesendet", undo_send, results)
 
+        def undo_send_quit():
+            # Beenden in der Wartezeit: halo kommt vor Thunderbirds Frage „Speichern?“ dran, auch bei einem Fenster, das nach
+            # dem ersten „Senden rückgängig“ der Sitzung geöffnet wurde; die Mail geht hinaus, danach wird das Beenden neu
+            # angefragt. Nichts geht wirklich hinaus: Senden ist eine zählende Attrappe, und ein Beobachter der Prüfung lehnt
+            # jede Anfrage ab, bevor beendet würde
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const acc = MailServices.accounts.getAccount("%s");
+              const FRAGE = "quit-application-requested";
+              const out = { anfragen: [] };
+              const bremse = { observe: (s, t, data) => { out.anfragen.push([data || "", s.QueryInterface(Ci.nsISupportsPRBool).data]); s.data = true; } };
+              const offen = [];
+              const oeffnen = async name => {
+                const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                fields.to = "ziel@example.invalid"; fields.subject = name; fields.body = "Nie senden.";
+                params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = acc.defaultIdentity;
+                MailServices.compose.OpenComposeWindowWithParams(null, params);
+                const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !offen.includes(x) && x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                offen.push(cw);
+                await bis(() => cw.gLoadingComplete && cw.__mcUndoSend, "Verfassen-Fenster fertig geladen", 8000);
+                const z = { gesendet: 0, gefragt: 0 };
+                cw.CompleteGenericSendMessage = async msgType => {
+                  const e = new cw.CustomEvent("compose-send-message", { cancelable: true, detail: { msgType } });
+                  cw.dispatchEvent(e);
+                  if (!e.defaultPrevented) { z.gesendet++; cw.close(); }
+                };
+                cw.ComposeCanClose = () => { z.gefragt++; return false; };
+                return { cw, z };
+              };
+              Services.prefs.setIntPref("extensions.mailcards.undoSend", 30);
+              // vor den Fenstern anmelden: der zuletzt angemeldete Beobachter kommt zuerst dran, die Bremse also nach ihnen und halo
+              Services.obs.addObserver(bremse, FRAGE);
+              try {
+                const a = await oeffnen("Halo Beendenprobe 1");
+                a.cw.CompleteGenericSendMessage(Ci.nsIMsgCompDeliverMode.Now);
+                (await until(() => d.getElementById("mcUndoSend"), 4000)).querySelector(".mc-us-undo").click();
+                const b = await oeffnen("Halo Beendenprobe 2");
+                b.cw.CompleteGenericSendMessage(Ci.nsIMsgCompDeliverMode.Now);
+                await until(() => d.getElementById("mcUndoSend"), 4000);
+                a.cw.ComposeCanClose = () => { a.z.gefragt++; return true; };
+                const frage = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
+                frage.data = false;
+                Services.obs.notifyObservers(frage, FRAGE, "restart");
+                await until(() => out.anfragen.length > 1, 3000);
+                Object.assign(out, { abgelehnt: frage.data, a: a.z, b: b.z, bZu: b.cw.closed });
+              } finally {
+                Services.obs.removeObserver(bremse, FRAGE);
+                Services.prefs.clearUserPref("extensions.mailcards.undoSend");
+                for (const cw of offen) { if (!cw.closed) cw.close(); }
+              }
+              return out;""" % key)
+            ok = (res.get("abgelehnt") and res.get("anfragen") == [["restart", True], ["restart", False]]
+                  and res.get("b") == {"gesendet": 1, "gefragt": 0} and res.get("bZu") and res.get("a") == {"gesendet": 0, "gefragt": 1})
+            return ok, f"{res}"
+        check("Testkonto: Beenden während „Senden rückgängig“ – Mail geht ohne „Speichern?“ für das unsichtbare Fenster hinaus, danach fragen die anderen offenen Fenster", undo_send_quit, results)
+
         def send_later():
             # Später senden: Pfeil neben „Senden“ mit „Morgen …“ und „Später senden …“; geplante Mail liegt als Entwurf mit
             # X-Halo-Send-At, wird zur Zeit in den Postausgang geschoben und gesendet (Zeit hier: in 3 s)

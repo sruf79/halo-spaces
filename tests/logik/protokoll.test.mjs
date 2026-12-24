@@ -21,3 +21,9 @@ test("Protokoll: mit Schalter bleibt alles", () => {
   assert.ok(z.includes("x@y.example"));
   assert.ok(z.includes("imap://u%40y.example@host/INBOX"));
 });
+
+test("Protokoll: Nachrichten-Adressen (…-message://) auch ohne Punkt im Servernamen", () => {
+  const { logLine } = lade();
+  const z = logLine(["open", "imap-message://u%40y.example@server/INBOX#1", "mailbox-message://nobody@Local%20Folders/Inbox#2"], false);
+  assert.ok(!z.includes("@") && !z.includes("-message://"));
+});

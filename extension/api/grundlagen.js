@@ -21,6 +21,9 @@ let logChain = Promise.resolve();
 let logged = 0;
 // Beim Entfernen schreibt nichts mehr ins Protokoll (sonst legt ein später laufender Schreibvorgang die Datei wieder an)
 let logOff = false;
+// Alte Protokolle (aus Versionen, die Adressen mitschrieben) einmal leeren, wenn
+// „Detailed log“ aus ist; Merker in den Einstellungen
+let logAltlastGeprueft = false;
 // Ausführliche Einträge (z. B. Absenderadressen beim Bild-Auflösen) nur mit
 // extensions.mailcards.debug = true – Fehler werden immer protokolliert
 function debugLog(...parts) {
@@ -40,7 +43,7 @@ function logLine(parts, detailed) {
   if (!detailed) {
     // Ordner- und Kontoadressen zuerst (sie enthalten „%40“ oder „@“)
     text = text
-      .replace(/\b(imap|mailbox|pop3|news|nntp|owl|ews|rss|jmap|smtp|moz-abmdbdirectory|jsaddrbook):\/\/[^\s"']+/gi, "<ordner>")
+      .replace(/\b(imap|mailbox|pop3|news|nntp|owl|ews|rss|jmap|smtp|moz-abmdbdirectory|jsaddrbook)(-message)?:\/\/[^\s"']+/gi, "<ordner>")
       .replace(/[^\s"'<>(),;:]+@[^\s"'<>(),;]+\.[a-z]{2,}/gi, "<adresse>");
   }
   return new Date().toISOString() + " " + text + "\n";
@@ -50,9 +53,23 @@ function log(...parts) {
   if (logOff || ++logged > 2000) {
     return;
   }
-  const line = logLine(parts, Services.prefs.getBoolPref("extensions.mailcards.debug", false));
+  const detailed = Services.prefs.getBoolPref("extensions.mailcards.debug", false);
+  const line = logLine(parts, detailed);
+  let altlastLeeren = false;
+  if (!logAltlastGeprueft) {
+    logAltlastGeprueft = true;
+    if (!detailed && !Services.prefs.getBoolPref("extensions.mailcards.logBereinigt", false)) {
+      Services.prefs.setBoolPref("extensions.mailcards.logBereinigt", true);
+      altlastLeeren = true;
+    }
+  }
   logChain = logChain
     .then(async () => {
+      if (altlastLeeren) {
+        try {
+          await IOUtils.remove(LOG_PATH);
+        } catch {} // gewollt: Protokoll fehlt schon
+      }
       try {
         const info = await IOUtils.stat(LOG_PATH);
         if (info.size > 200 * 1024) {

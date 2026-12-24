@@ -728,6 +728,20 @@ const FifthSpace = {
     }
     return target.mode != "web" || (tab.__mcFifth !== true && tab.__mcFifth !== target.url);
   },
+  // Markierung übersteht den Neustart: Thunderbird stellt Inhalts-Tabs wieder her und reicht je Tab-Wächter den
+  // gemerkten Wert durch (onTabPersist/onTabRestored). Ohne sie galt eine Seite, die auf einem anderen Rechnernamen
+  // gelandet war (notion.so → www.notion.so), als lose Seite (eigenes Fenster oder doppelter Tab), und Links der
+  // Seite gingen nicht mehr an den Standardbrowser
+  persist(tab) {
+    return typeof tab?.__mcFifth == "string" && tab.__mcFifth ? { url: tab.__mcFifth } : null;
+  },
+  restore(tab, state) {
+    if (tab?.mode?.name == "contentTab" && typeof state?.url == "string" && state.url) {
+      tab.__mcFifth = state.url;
+      return true;
+    }
+    return false;
+  },
   open(w, target) {
     const tm = w.document.getElementById("tabmail");
     if (target.mode == "addon") {
@@ -1149,8 +1163,13 @@ const FifthSpace = {
         tab.__mcFifthChild = true;
         w.setTimeout(() => forward(tab), 0);
       },
-      onTabPersist() {},
-      onTabRestored() {},
+      onTabPersist: tab => this.persist(tab),
+      onTabRestored: (tab, state) => {
+        // (Thunderbird ruft dann onTabOpened nicht auf); gilt die Einstellung inzwischen anders: schließen
+        if (this.restore(tab, state) && this.staleTab(this.target(w), tab)) {
+          w.setTimeout(() => tm.tabInfo.includes(tab) && tm.closeTab(tab), 0);
+        }
+      },
       onTabClosing() {},
       // (beim Wechsel ZUM fünften Bereich „current“ gleich im selben Schritt setzen, nicht erst später: Thunderbird nimmt dem
       // alten Knopf es sofort weg, sonst war kurz kein Knopf aktiv und die Lichtlinie der Glasröhre entfiel. Beim Wechsel

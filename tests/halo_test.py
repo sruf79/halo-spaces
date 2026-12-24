@@ -20436,7 +20436,7 @@ def run_checks(m, version, profile, results):
                                      mode: Services.prefs.getStringPref(P + "fifthSpace", "chat"), addon: Services.prefs.getStringPref(P + "fifthSpaceAddon", "") });
             $("primary").click(); await seite(hw, 1); $("primary").click(); await seite(hw, 2);
             out.none = zustand(); row().click(); await ruhig(100); out.noneClick = zustand();
-            fake(["Notes"]); $("back").click(); await seite(hw, 1); $("primary").click(); await seite(hw, 2);
+            fake(["Notes"]); $("secondary").click(); await seite(hw, 1); $("primary").click(); await seite(hw, 2);
             out.one = zustand(); row().click(); await ruhig(100); out.oneClick = zustand();
             const nr = $("addon-name").getBoundingClientRect(), cr = row().querySelector(".check").getBoundingClientRect();
             out.room = cr.left - nr.right >= 8;

@@ -20376,6 +20376,75 @@ def run_checks(m, version, profile, results):
     check("Begrüßung Schritt für Schritt: vier Seiten gleich groß, Tastatur, „Not now“ ohne Anfrage, Stadt mit Vorschlägen über dem Inhalt, "
           "ungültige Webseite hält die Seite (Hinweis statt Untertitel), Farben sofort, „Bewegung reduzieren“", welcome_steps, results)
 
+    def welcome_weather_failed():
+        # Begrüßung Seite 2: nach einem Fehlschlag gilt auch gespeichert die letzte gelungene Wahl („Not now“) –
+        # A: Stadt ohne Treffer, Feld leeren, Continue; B: „My Location“ ohne Ortung, Continue mit leerem Feld;
+        # C: Stadt ohne Treffer, dann Escape. Jedes Mal Wetter aus, Ort leer, danach keine Anfrage und keine Ortung mehr
+        res = m.js(WELCOME_HILFEN + r"""
+          const P = "extensions.mailcards.";
+          const KEYS = ["weather", "weatherPlace", "weatherState"];
+          for (const k of KEYS) Services.prefs.clearUserPref(P + k);
+          Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout; globalThis.__mcFetches = 0;
+            globalThis.__mcRealLocate = Weather.locate; globalThis.__mcLocates = 0;
+            Weather.locate = async () => { __mcLocates++; return { error: "unavailable" }; };
+            fetchWithTimeout = async (win, url) => { __mcFetches++;
+              const body = url.includes("geocoding") ? { results: [] } : { current: { weather_code: 1, is_day: 1, temperature_2m: 12.3 } };
+              return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };`, g);
+          const out = {};
+          try {
+            let hw = await oeffne();
+            if (!hw) return { window: false };
+            let hd = hw.document;
+            const $ = id => hd.getElementById(id);
+            const zaehler = () => ({ fetches: Cu.evalInSandbox("__mcFetches", g), locates: Cu.evalInSandbox("__mcLocates", g) });
+            const gespeichert = () => ({ on: Services.prefs.getBoolPref(P + "weather", false), place: Services.prefs.getStringPref(P + "weatherPlace", "") });
+            const tippfehler = async () => {
+              zeile(hw, "weather-group", "city").click(); await ruhig(200);
+              $("city-input").value = "Xyzzyq";
+              $("primary").click();
+              await until(() => $("page-weather").querySelector("[data-sub].bad"), 3000); await ruhig(300);
+            };
+            $("primary").click(); await seite(hw, 1);
+            // A: Stadt ohne Treffer → Seite bleibt mit Hinweis; Feld leeren, Continue
+            await tippfehler();
+            out.aHint = { page: hd.documentElement.dataset.page, ...gespeichert() };
+            $("city-input").value = ""; $("primary").click(); await seite(hw, 2); await ruhig(300);
+            let z = zaehler(); await ruhig(500);
+            out.a = { checked: gewaehlt(hw, "weather-group"), ...gespeichert(), still: JSON.stringify(z) == JSON.stringify(zaehler()) };
+            // B: „My Location“, Ortung nicht möglich → Feld „City …“ leer; Continue
+            $("secondary").click(); await seite(hw, 1);
+            zeile(hw, "weather-group", "here").click();
+            await until(() => gewaehlt(hw, "weather-group") == "city", 3000); await ruhig(300);
+            out.bShown = { checked: gewaehlt(hw, "weather-group"), field: !$("city-input").hidden, locates: zaehler().locates };
+            $("primary").click(); await seite(hw, 2); await ruhig(300);
+            z = zaehler(); await ruhig(500);
+            out.b = { checked: gewaehlt(hw, "weather-group"), ...gespeichert(), still: JSON.stringify(z) == JSON.stringify(zaehler()) };
+            // C: Stadt ohne Treffer, dann Escape schließt
+            $("secondary").click(); await seite(hw, 1);
+            await tippfehler();
+            taste(hw, hd.body, "Escape");
+            out.cClosed = !!(await until(() => !welcomeWin(), 3000)); await ruhig(300);
+            z = zaehler(); await ruhig(500);
+            out.c = { ...gespeichert(), still: JSON.stringify(z) == JSON.stringify(zaehler()) };
+          } finally {
+            Cu.evalInSandbox("fetchWithTimeout = __mcRealFetch; Weather.locate = __mcRealLocate;", g);
+            welcomeWin()?.close();
+            for (const k of KEYS) Services.prefs.clearUserPref(P + k);
+          }
+          return out;""")
+        if res.get("window") is False:
+            return False, f"{res}"
+        ah, a, bs, b, c = (res.get(k) or {} for k in ("aHint", "a", "bShown", "b", "c"))
+        aus = lambda x: x.get("on") is False and x.get("place") == "" and x.get("still")
+        ok = (ah.get("page") == "1" and ah.get("on") is False
+              and a.get("checked") == "off" and aus(a)
+              and bs.get("checked") == "city" and bs.get("field") and (bs.get("locates") or 0) >= 1
+              and b.get("checked") == "off" and aus(b)
+              and res.get("cClosed") and aus(c))
+        return ok, f"{res}"
+    check("Begrüßung: Stadt ohne Treffer oder „My Location“ ohne Ortung, dann Continue mit leerem Feld oder Escape – Wetter bleibt aus "
+          "wie angezeigt, keine weitere Anfrage und Ortung", welcome_weather_failed, results)
+
     def welcome_double_click():
         # Begrüßung: Klicksperre 0,5 s nur für die Maus – Doppelklick auf „Back“ auf Seite 2 landet auf Seite 1 und schließt
         # das Fenster nicht (der zweite Klick träfe „Skip“), Doppelklick auf „Continue“ auf Seite 3 landet auf Seite 4 und

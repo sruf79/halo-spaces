@@ -3256,6 +3256,27 @@ function calSearchGroups(entries, today, tomorrow) {
   return groups;
 }
 
+// Nächste Zeile der Trefferliste per Tastatur: Pfeil nach unten/oben, Pos1/Ende;
+// ohne gewählte Zeile (index < 0) beginnt Pfeil nach unten oben, Pfeil nach oben unten
+function calSearchStep(count, index, key) {
+  if (count <= 0) {
+    return -1;
+  }
+  if (key == "Home") {
+    return 0;
+  }
+  if (key == "End") {
+    return count - 1;
+  }
+  if (key == "ArrowDown") {
+    return index < 0 ? 0 : Math.min(index + 1, count - 1);
+  }
+  if (key == "ArrowUp") {
+    return index < 0 ? count - 1 : Math.max(index - 1, 0);
+  }
+  return index;
+}
+
 const CalSearch = {
   // Zustand je Fenster: Suchbegriff, geladene Termine, Beobachter
   state(w) {
@@ -3279,6 +3300,7 @@ const CalSearch = {
     const list = d.createElementNS(X, "div");
     list.className = "mc-cal-search-list";
     list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", tr("Search Calendar"));
     const empty = d.createElementNS(X, "div");
     empty.className = "mc-cal-search-empty";
     empty.textContent = tr("No Results");
@@ -3294,24 +3316,76 @@ const CalSearch = {
     });
     panel.addEventListener("dblclick", event => {
       const item = rowOf(event)?.__mcItem;
-      if (!item) {
-        return;
-      }
-      try {
-        if (Services.prefs.getBoolPref("calendar.events.defaultActionEdit", true)) {
-          w.modifyEventWithDialog(item, true);
-        } else {
-          w.openEventDialogForViewing(item);
-        }
-      } catch (e) {
-        log("cal search open error", e);
+      if (item) {
+        this.open(w, item);
       }
     });
+    // Tastatur: Pfeile wählen, Eingabetaste öffnet, Escape zurück ins Suchfeld
+    panel.addEventListener("keydown", event => {
+      const rows = [...panel.querySelectorAll(".mc-cal-search-row")];
+      const row = rowOf(event);
+      if (event.key == "Escape") {
+        event.preventDefault();
+        this.searchField(w)?.focus();
+      } else if (event.key == "Enter" && row?.__mcItem) {
+        event.preventDefault();
+        this.open(w, row.__mcItem);
+      } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+        event.preventDefault();
+        const next = rows[calSearchStep(rows.length, rows.indexOf(row), event.key)];
+        if (next) {
+          this.focusRow(w, next);
+        }
+      }
+    });
+    // aus dem Suchfeld mit Pfeil nach unten in die Liste
+    if (!w.__mcCalSearchKey) {
+      w.__mcCalSearchKey = event => {
+        if (event.key != "ArrowDown" || panel.hidden || !event.target?.closest?.("global-search-bar")) {
+          return;
+        }
+        const row = panel.querySelector(".mc-cal-search-row[selected]") || panel.querySelector(".mc-cal-search-row");
+        if (row) {
+          event.preventDefault();
+          event.stopPropagation();
+          this.focusRow(w, row);
+        }
+      };
+      w.document.addEventListener("keydown", w.__mcCalSearchKey, true);
+    }
     return panel;
+  },
+
+  searchField(w) {
+    return w.document.querySelector("global-search-bar");
+  },
+
+  // Zeile fokussieren und wählen (Vorleser: aria-selected)
+  focusRow(w, row) {
+    row.focus();
+    row.scrollIntoView?.({ block: "nearest" });
+    this.select(w, row);
+  },
+
+  // Termin öffnen wie der Doppelklick
+  open(w, item) {
+    try {
+      if (Services.prefs.getBoolPref("calendar.events.defaultActionEdit", true)) {
+        w.modifyEventWithDialog(item, true);
+      } else {
+        w.openEventDialogForViewing(item);
+      }
+    } catch (e) {
+      log("cal search open error", e);
+    }
   },
 
   // Bereich samt Zustand entfernen (Erweiterung beendet)
   remove(w) {
+    if (w.__mcCalSearchKey) {
+      w.document.removeEventListener("keydown", w.__mcCalSearchKey, true);
+      delete w.__mcCalSearchKey;
+    }
     this.unwatch(w);
     w.document.getElementById("mc-cal-search")?.remove();
     w.document.documentElement.removeAttribute("mc-cal-searching");
@@ -3323,8 +3397,10 @@ const CalSearch = {
     const item = row.__mcItem;
     for (const other of w.document.querySelectorAll("#mc-cal-search .mc-cal-search-row[selected]")) {
       other.removeAttribute("selected");
+      other.setAttribute("aria-selected", "false");
     }
     row.setAttribute("selected", "");
+    row.setAttribute("aria-selected", "true");
     this.state(w).selected = item.hashId;
     try {
       const view = w.currentView();
@@ -3541,6 +3617,7 @@ const CalSearch = {
       for (const e of g.items) {
         const row = el("mc-cal-search-row");
         row.setAttribute("role", "option");
+        row.setAttribute("tabindex", "-1");
         row.__mcItem = e.item;
         const icon = el("mc-cal-search-icon");
         icon.style.setProperty("--mc-cal-color", e.item.calendar?.getProperty("color") || "#007AFF");
@@ -3552,8 +3629,11 @@ const CalSearch = {
             time = "";
           }
         }
+        row.setAttribute("aria-label", `${e.item.title || ""}, ${time}`);
         row.append(icon, el("mc-cal-search-title", e.item.title || ""), el("mc-cal-search-time", time));
-        row.toggleAttribute("selected", !!st.selected && e.item.hashId == st.selected);
+        const isSel = !!st.selected && e.item.hashId == st.selected;
+        row.toggleAttribute("selected", isSel);
+        row.setAttribute("aria-selected", String(isSel));
         group.append(row);
       }
       out.push(group);

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { calDayKey, calSearchMatch, calSearchGroups } = lade();
+const { calDayKey, calSearchMatch, calSearchGroups, calSearchStep } = lade();
 // (Felder aus dem Lader stammen aus einem anderen Kontext – als JSON vergleichen)
 const n = x => JSON.parse(JSON.stringify(x));
 
@@ -39,4 +39,16 @@ test("Kalender-Suche: nach Tagen gruppiert, ganztägig zuerst, Today immer dabei
   assert.deepEqual(n(calSearchGroups([{ key: 20250101, allDay: true, time: 0 }], today, tomorrow)).map(g => g.kind), ["date", "today"]);
   // Treffer heute: keine zweite Today-Gruppe
   assert.deepEqual(n(calSearchGroups([{ key: today, allDay: false, time: 1 }], today, tomorrow)).map(g => [g.kind, g.items.length]), [["today", 1]]);
+});
+
+test("Kalender-Suche: Tastatur wählt Zeilen mit Pfeilen, Pos1 und Ende, bleibt an den Rändern", () => {
+  assert.equal(calSearchStep(3, -1, "ArrowDown"), 0);
+  assert.equal(calSearchStep(3, -1, "ArrowUp"), 2);
+  assert.equal(calSearchStep(3, 0, "ArrowDown"), 1);
+  assert.equal(calSearchStep(3, 2, "ArrowDown"), 2);
+  assert.equal(calSearchStep(3, 0, "ArrowUp"), 0);
+  assert.equal(calSearchStep(3, 1, "End"), 2);
+  assert.equal(calSearchStep(3, 1, "Home"), 0);
+  assert.equal(calSearchStep(0, -1, "ArrowDown"), -1);
+  assert.equal(calSearchStep(3, 1, "x"), 1);
 });

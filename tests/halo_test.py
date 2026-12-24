@@ -42110,7 +42110,8 @@ Neu
               const block = t.indexOf("@media (forced-colors: active) {\n  #spacesToolbar .spaces-toolbar-button,\n");
               const inhalt = block < 0 ? "" : t.slice(block, t.indexOf("\n}\n", block));
               const roehre = t.slice(t.indexOf("@media (forced-colors: active) {\n  #spacesToolbar > .mc-roehre {"));
-              return { block, hover: t.lastIndexOf("#spacesToolbar .spaces-toolbar-button:hover:active {"), fokus: t.lastIndexOf("outline: 2px solid AccentColor;"),
+              return { block, hover: t.lastIndexOf("  #spacesToolbar .spaces-toolbar-button:hover:active {\n    color: color-mix("),
+                fokus: t.lastIndexOf("#spacesToolbar .spaces-toolbar-button:focus-visible::before {\n  outline: 2px solid AccentColor;"),
                 hoverAbgedeckt: /:hover:active\s*\{\s*color: ButtonText !important/.test(inhalt), maske: /forced-color-adjust: none;\s*background-color: ButtonText/.test(inhalt),
                 fokusText: /focus-visible::before \{\s*outline-color: ButtonText/.test(inhalt),
                 rohrRand: /box-sizing: border-box;\s*background: Canvas;\s*border: 1px solid ButtonText/.test(roehre.slice(0, 200)) };""")
@@ -42162,7 +42163,8 @@ Neu
                 di = min(math.dist(p, r["ringFarbe"]) for p in r["innen"])
                 if not da + 25 < di:
                     bad.append(f"{k}: Ring nicht außen (20 px {r['aussen']}, 16 px {r['innen']}, Ring {r['ringFarbe']})")
-        if "inset" in (ruh.get("schatten") or "inset"):
+        # (erster Schatten = Ring: außen, ohne inset; die übrigen sind Scheine)
+        if not re.match(r"^(rgb|color)\([^)]*\) 0px 0px 0px (2|1\.5)px,", ruh.get("schatten") or ""):
             bad.append(f"Ring als Innenschatten: {ruh.get('schatten')}")
         ko = res.get("kontrast") or {}
         if "inset" in (ko.get("schatten") or "inset") or "0px 0px 0px 2px" not in (ko.get("schatten") or ""):

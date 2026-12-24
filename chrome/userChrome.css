@@ -5030,6 +5030,20 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   }
 }
 
+/* Bildschirme mit einfacher Auflösung (unter 1,5 Bildpunkte je Pixel): die halbe Haarlinie wird auf einen ganzen Pixel
+   gerundet und wirkt doppelt so stark, dort mit halber Deckung (designer 24.12.2026, Board …UV9Yc); Retina bleibt */
+@media (max-resolution: 1.49dppx) {
+  #spacesToolbar > .mc-roehre {
+    --mt-r-rand: rgba(38, 38, 44, 0.18);
+  }
+}
+
+@media (max-resolution: 1.49dppx) and (prefers-color-scheme: dark) {
+  #spacesToolbar > .mc-roehre {
+    --mt-r-rand: rgba(17, 17, 18, 0.5);
+  }
+}
+
 /* Lichtkante innen an beiden Enden, nach 26 px weg */
 #spacesToolbar > .mc-roehre::before {
   content: "";

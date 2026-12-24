@@ -235,6 +235,26 @@ test("Texte: Code benutzt für Zahlsätze trn(), keine alten Zwei-Zahlen-Texte m
   for (const alt of ["{n} messages imported in {f} folders.", "{n} messages in {f} folders", "{n} messages copied in {f} folders.", "{n} contacts and {e} events copied."]) {
     for (const lang of ["DE", "FR", "ES", "IT"]) {
       assert.ok(!(alt in x[lang]), `${lang}: alter Schlüssel „${alt}“ noch da`);
+      }
+    }
+  });
+
+test("Texte: Import- und Archivtexte nennen den Namen aus localFoldersName() („Auf meinem Mac“, in anderen Sprachen Thunderbirds Namen)", () => {
+  const SCHLUESSEL = ["The messages are copied to {local} under {target}. The Outlook data file stays unchanged.",
+    "The copy goes to {local}. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.",
+    "The archive is in {local} under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.",
+    "The copy is in {local} under {target}, as of {time}. Not included: Trash, Junk, Drafts, Templates, Outbox and unsubscribed folders. Don't remove the account yet."];
+  for (const [loc, os, name] of [["de-DE", "Darwin", "Auf meinem Mac"], ["de-DE", "WINNT", "Auf diesem Computer"], ["en-US", "Darwin", "On My Mac"], ["fr-FR", "Darwin", "Dossiers locaux"], ["es-ES", "Darwin", "Carpetas locales"], ["it-IT", "Darwin", "Cartelle locali"]]) {
+    const x = lade({ locale: loc, os });
+    x.context.MailServices = { accounts: { localFoldersServer: { prettyName: name } } };
+    assert.equal(x.localFoldersName(), name);
+    for (const k of SCHLUESSEL) {
+      // ohne Übersetzung zeigte tr() still den englischen Text
+      const tab = { de: "DE", fr: "FR", es: "ES", it: "IT" }[loc.slice(0, 2)];
+      assert.ok(!tab || k in x[tab], `${loc}: Schlüssel fehlt: ${k}`);
+      const text = x.tr(k, { local: x.localFoldersName(), target: "Z", account: "A", time: "9:00" });
+      assert.ok(text.includes(name), `${loc}/${os}: ${text}`);
+      assert.ok(!/Lokale Ordner|Local Folders|lokalen Ordner|Dossiers locaux|Carpetas locales|Cartelle locali/.test(text.replace(name, "")), `${loc}: fester Name im Text: ${text}`);
     }
   }
 });

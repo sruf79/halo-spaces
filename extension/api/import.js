@@ -1426,7 +1426,7 @@ PstImport.hookWizard = function (cw) {
     let local = "Local Folders";
     try {
       const server = MailServices.accounts.localFoldersServer;
-      local = server?.prettyName || local;
+      local = localFoldersName();
       target = PstImport.targetName(state.source.name, PstImport.topFolders(server?.rootFolder));
     } catch {}
     dest.textContent = `${local}/${target}`;
@@ -1436,7 +1436,7 @@ PstImport.hookWizard = function (cw) {
       w.mail ? trn("{n} message in {folders}", "{n} messages in {folders}", picked.reduce((a, f) => a + (f.count || 0), 0), { folders: foldersText(picked.length) }) : null,
       w.contacts ? trn("{n} contact", "{n} contacts", c.contacts) : null,
       w.calendar ? trn("{n} event or task", "{n} events and tasks", c.calendar) : null].filter(Boolean).map(t => el("li", null, t)));
-    note.textContent = [w.mail ? tr("The messages are copied to Local Folders under {target}. The Outlook data file stays unchanged.", { target }) : null,
+    note.textContent = [w.mail ? tr("The messages are copied to {local} under {target}. The Outlook data file stays unchanged.", { local, target }) : null,
       w.contacts || w.calendar ? tr("Contacts go to a new address book, events and tasks to a new calendar, both named {name}.", { name: state.source.name }) : null]
       .filter(Boolean).join(" ");
     report.textContent = "";
@@ -1946,8 +1946,8 @@ const ArchiveAccount = {
     if (job.error) {
       lines.push(tr("Error: {message}", { message: job.error }));
     }
-    const note = ok ? tr("The archive is in Local Folders under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { target, time }) :
-      tr("The copy is in Local Folders under {target}, as of {time}. Not included: Trash, Junk, Drafts, Templates, Outbox and unsubscribed folders. Don't remove the account yet.", { target, time });
+    const note = ok ? tr("The archive is in {local} under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { local: localFoldersName(), target, time }) :
+      tr("The copy is in {local} under {target}, as of {time}. Not included: Trash, Junk, Drafts, Templates, Outbox and unsubscribed folders. Don't remove the account yet.", { local: localFoldersName(), target, time });
     return { ok, lines, note };
   },
   // POP3: vor dem Lauf „Nachrichten abrufen“ für das Konto und auf das Ende warten (noch nicht abgeholte Mails lagen sonst
@@ -2518,7 +2518,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
     const list = el("div", "folders");
     const table = el("table");
     list.append(table);
-    const note = el("p", "note", tr("The copy goes to Local Folders. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out."));
+    const note = el("p", "note", tr("The copy goes to {local}. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.", { local: localFoldersName() }));
     const cancel = el("button", "capsule");
     const start = el("button", "capsule primary");
     cancel.append(el("span", "label", tr("Cancel")));
@@ -2559,7 +2559,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
           });
         }
       }
-      note.textContent = tr("The copy goes to Local Folders. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.") +
+      note.textContent = tr("The copy goes to {local}. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.", { local: localFoldersName() }) +
         (extras.length ? ` ${tr("Contacts and calendars of the account go to a local address book and calendar.")}` : "");
       const total = plan.reduce((a, p) => a + p.count, 0);
       const need = plan.reduce((a, p) => a + ArchiveAccount.needBytes(p.count, p.size, current.type), 0);

@@ -21484,6 +21484,29 @@ def schrift_checks(m, results):
         return ok, f"{res}"
     check("Schrift: Aufgabenfenster unter Windows und Linux in Inter ohne Sicherheitsmeldung zur Schrift; die leere Trägerseite der Hintergrundseiten bekommt kein Design", schrift_aufgabenfenster, results)
 
+    def aufgabenfenster_inhaltsrahmen():
+        # Der Rahmen der Beschreibung im eigenen Aufgabenfenster zeigt fremden Text (Einladungen, Abos): wie in
+        # Thunderbird ein Inhaltsrahmen (type="content"), nie mit Programmrechten
+        res = m.js(SCHRIFT_JS + r"""
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const TASK = "Halo Inhaltsrahmen Aufgabe", c = testCalendar();
+          let t = (await items(TASK))[0];
+          if (!t) { const x = new CalTodo(); x.title = TASK; x.calendar = c; t = await c.addItem(x); }
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const nw = await Cu.evalInSandbox("openTaskWindow", g)(w, t);
+          const out = {};
+          try {
+            const frame = await bis(() => nw?.document?.getElementById("calendar-task-details-description"), "Beschreibungsrahmen", 8000);
+            out.type = frame.getAttribute("type");
+            await bis(() => frame.contentDocument?.readyState == "complete", "Rahmen geladen", 5000);
+            out.system = frame.contentDocument.nodePrincipal.isSystemPrincipal;
+          } finally { nw?.close(); await ruhig(300); }
+          return out;""" % ADDON_ID)
+        ok = res.get("type") == "content" and res.get("system") is False
+        return ok, f"{res}"
+    check("Aufgabenfenster: Beschreibung ist Inhaltsrahmen (type content, nicht Systemrechte)", aufgabenfenster_inhaltsrahmen, results)
+
 
 def run_checks(m, version, profile, results):
     global SCREEN_W

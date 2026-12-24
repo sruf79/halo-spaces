@@ -41,3 +41,16 @@ test("SpacesOrder.visibleButtons: ⌘n zählt nur sichtbare Bereiche (Chat bei �
   assert.equal(SpacesOrder.visibleButtons(e2).includes(undefined), false);
   assert.equal(SpacesOrder.visibleButtons(e2).length, 5);
 });
+
+test("SpacesOrder.keyButtons: ⌘n überspringt per Stilblatt ausgeblendeten Chat, zählt aber Knöpfe der ausgeblendeten Leiste (Höhe 0) mit (Board …UxPXI)", () => {
+  const { SpacesOrder } = lade();
+  const el = (display, hidden = false) => ({ hidden, display, getBoundingClientRect: () => ({ height: 0 }) });
+  const mk = alle => ({ defaultView: { getComputedStyle: b => ({ display: b.display }) }, getElementById: id => alle[id] });
+  const alle = { mailButton: el("flex"), addressBookButton: el("flex"), calendarButton: el("flex"), tasksButton: el("flex"), chatButton: el("none"), settingsButton: el("flex") };
+  const d = mk(alle);
+  const k = SpacesOrder.keyButtons(d);
+  assert.equal(k.length, 5);
+  assert.equal(k[4], alle.settingsButton);
+  assert.equal(k[2], alle.calendarButton);
+  assert.equal(SpacesOrder.keyButtons(mk({ ...alle, mailButton: el("flex", true) })).length, 4);
+});

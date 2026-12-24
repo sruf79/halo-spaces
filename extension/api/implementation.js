@@ -8053,6 +8053,8 @@ async function openTaskWindow(main, item) {
     details.append(actionsBox, detailsBox);
     const wrapper = xul("hbox", "calendar-task-details-description-wrapper");
     const frame = html("iframe", "calendar-task-details-description");
+    // Inhaltsrahmen wie in Thunderbird (fremder Beschreibungstext, keine Programmrechte); vor dem Einhängen setzen
+    frame.setAttribute("type", "content");
     wrapper.append(frame);
     container.append(details, wrapper);
     body.append(container);

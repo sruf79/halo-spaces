@@ -17064,6 +17064,71 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Aufgaben: Werte direkt in der Detailspalte ändern (Menüs, Felder, Datum zum Eintippen mit sofort offenem Monatskalender und „Remove“), sofort gespeichert; Fortschritt im Kopf (Strich, Zahl, Pfeiltasten), Titel linksbündig; Kopfkarte scrollt mit", tasks_info_edit, results)
 
+    def task_alarms_keep():
+        # Aufgaben: Aufgabe mit zwei Erinnerungen (aus einem anderen Programm): in der Detailspalte ändert sich nur die
+        # sichtbare, „None“ entfernt nur sie; zwei Wahlen vor der Antwort des Servers ergeben keine doppelte
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const c = testCalendar(), raw = c.wrappedJSObject || c, orig = raw.modifyItem;
+          const spaeter = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          let tor = Promise.resolve(), auf = () => {}, rufe = 0;
+          raw.modifyItem = async function (n, o) { rufe++; await tor; return orig.call(this, n, o); };
+          const out = {}, ids = [];
+          const mk = async title => { const t = new CalTodo(); t.title = title; t.calendar = c; const due = cal.dtz.now(); due.day += 3; due.hour = 15; due.minute = 0; due.second = 0; t.dueDate = due;
+            for (const min of [60, 1440]) { const al = new CalAlarm(); al.action = "DISPLAY"; al.related = Ci.calIAlarm.ALARM_RELATED_END; const off = cal.createDuration(); off.inSeconds = -min * 60; al.offset = off; t.addAlarm(al); }
+            const id = (await c.addItem(t)).id; ids.push(id); return id; };
+          const mins = async id => (await c.getItem(id)).getAlarms().map(a => -a.offset.inSeconds / 60);
+          const soll = async (id, want) => { await spaeter(async () => String(await mins(id)) == String(want)); return mins(id); };
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+            w.taskViewUpdate?.("all"); await ruhig(600);
+            const tree = d.getElementById("calendar-task-tree"), cell = d.getElementById("calendar-task-details-title");
+            const row = () => d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="bell"]');
+            const waehle = async (id, title) => {
+              await bis(() => (tree.mTaskArray || []).some(x => x.id == id), "Aufgabe in der Liste", 6000);
+              tree.view.selection.clearSelection();
+              tree.view.selection.select(tree.mTaskArray.findIndex(x => x.id == id));
+              await bis(() => tree.currentTask?.id == id && cell.textContent.includes(title) && row(), "Details", 6000); await ruhig(300);
+            };
+            const menue = async label => {
+              row().querySelector(".mc-ti-value").click();
+              const mp = await bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü Erinnerung", 3000);
+              [...mp.children].find(x => x.getAttribute("label") == label).doCommand(); mp.hidePopup();
+              await ruhig(200);
+            };
+            const a = await mk("Halo Wecker A"); await waehle(a, "Halo Wecker A");
+            await menue("5 minutes before");
+            out.neu = await soll(a, [5, 1440]);
+            await bis(() => row().textContent.includes("5 minutes before"), "neue Erinnerung gezeigt", 4000).catch(() => {});
+            out.gezeigt = row().querySelector(".mc-ti-value").textContent;
+            await menue("None");
+            out.ohne = await soll(a, [1440]);
+            const b = await mk("Halo Wecker B"); await waehle(b, "Halo Wecker B");
+            rufe = 0; tor = new Promise(r => (auf = r));
+            await menue("5 minutes before"); await bis(() => rufe == 1, "erste Änderung beim Server", 3000);
+            await menue("15 minutes before"); auf();
+            out.schnell = await soll(b, [15, 1440]);
+            const k = await mk("Halo Wecker C"); await waehle(k, "Halo Wecker C");
+            rufe = 0; tor = new Promise(r => (auf = r));
+            await menue("None"); await bis(() => rufe == 1, "erste Änderung beim Server", 3000);
+            await menue("30 minutes before"); auf();
+            out.ohneDann = await soll(k, [30, 1440]);
+          } finally {
+            auf(); await ruhig(300);
+            delete raw.modifyItem; if (raw.modifyItem != orig) raw.modifyItem = orig;
+            d.getElementById("mcTaskInfoMenu")?.hidePopup();
+            for (const id of ids) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        ok = (res.get("neu") == [5, 1440] and res.get("gezeigt") == "5 minutes before" and res.get("ohne") == [1440]
+              and res.get("schnell") == [15, 1440] and res.get("ohneDann") == [30, 1440])
+        return ok, f"{res}"
+    check("Aufgaben: Ändern der sichtbaren Erinnerung lässt die weiteren stehen, „None“ entfernt nur sie, zwei schnelle Wahlen ergeben keine doppelte", task_alarms_keep, results)
+
     def tasks_series_no_date():
         # Aufgaben: „Remove“ beim letzten Datum einer Serie (alle Vorkommen) lässt eine einzelne Aufgabe ohne Datum zurück;
         # eine schon beschädigte Serie (Wiederholung ohne Start und Fälligkeit) lässt die übrigen Aufgaben der Liste stehen

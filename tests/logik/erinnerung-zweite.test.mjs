@@ -8,12 +8,16 @@ import { lade } from "./lader.mjs";
 const { AlarmAlerts: AA } = lade();
 
 // Termin mit Erinnerungen in ms ab jetzt; dismissAlarm tut nichts (wie ein schreibgeschützter Kalender)
-function aufbau(abstaende, { geloescht = false } = {}) {
+function aufbau(abstaende, { geloescht = false, serie = null } = {}) {
   const jetzt = Date.now();
   const calendar = { name: "Halo", getProperty: () => false, getItem: async () => (geloescht ? null : item) };
   const alarms = abstaende.map((ms, i) => ({ action: "DISPLAY", icalString: `ALARM-${i}`, at: jetzt + ms }));
   const item = { hashId: `termin-${Math.random()}`, id: "t", title: "Halo Zweimal", status: "CONFIRMED", calendar,
-    recurrenceId: null, getAlarms: () => alarms, getProperty: () => "" };
+    recurrenceId: serie ? { clone() { return { second: 0 }; }, compare: () => 0 } : null, isCompleted: false,
+    getAlarms: () => alarms, getProperty: () => "" };
+  if (serie) {
+    item.recurrenceInfo = { getOccurrenceFor: () => item, getExceptionFor: () => null, getOccurrences: () => serie.vorkommen(item) };
+  }
   const gezeigt = [], erledigt = [];
   AA.stop();
   AA.observer = {};
@@ -109,5 +113,19 @@ test("Erinnerungen: weit entfernte oder vergangene Erinnerungen bekommen keinen 
     assert.equal(AA.seen.size, 0);
   } finally {
     ende();
+  }
+});
+
+test("Erinnerungen: gelöschtes Serien-Vorkommen oder erledigte Aufgabe: keine zweite Mitteilung", async () => {
+  for (const art of ["gelöscht", "besteht", "erledigt"]) {
+    const { item, alarms, gezeigt } = aufbau([-10, 5000], art == "erledigt" ? {} : { serie: { vorkommen: it => (art == "besteht" ? [it] : []) } });
+    try {
+      AA.onAlarm(item, alarms[0]);
+      if (art == "erledigt") { item.isCompleted = true; }
+      await ablaufen(item, alarms[1]);
+      assert.equal(gezeigt.length, art == "besteht" ? 2 : 1, art);
+    } finally {
+      ende();
+    }
   }
 });

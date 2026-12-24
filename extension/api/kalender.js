@@ -2281,9 +2281,27 @@ const AlarmAlerts = {
     }
     let fresh = await calendar.getItem(item.id);
     if (fresh && item.recurrenceId) {
-      fresh = fresh.recurrenceInfo?.getOccurrenceFor(item.recurrenceId) || null;
+      const info = fresh.recurrenceInfo;
+      const rid = item.recurrenceId;
+      // getOccurrenceFor liefert auch für gelöschte Tage ein Vorkommen: nur melden, wenn es noch besteht
+      // (Ausnahme für diesen Tag oder Treffer im Bereich von einer Sekunde)
+      let besteht = false;
+      try {
+        if (info?.getExceptionFor?.(rid)) {
+          besteht = true;
+        } else if (info) {
+          const ende = rid.clone();
+          ende.second += 1;
+          besteht = (info.getOccurrences(rid, ende, 1) || []).some(o => !o.recurrenceId || o.recurrenceId.compare(rid) == 0);
+        }
+      } catch (e) {
+        log("alarm occurrence check error", String(e).slice(0, 120));
+        besteht = true;
+      }
+      fresh = besteht ? info.getOccurrenceFor(rid) || null : null;
     }
-    if (!fresh || fresh.status == "CANCELLED" || this.seen.has(key)) {
+    // erledigte Aufgaben melden nicht (wie Thunderbird)
+    if (!fresh || fresh.status == "CANCELLED" || fresh.isCompleted || this.seen.has(key)) {
       return;
     }
     const same = fresh.getAlarms().find(a => a.action == "DISPLAY" && a.icalString == alarm.icalString);

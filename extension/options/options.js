@@ -50,6 +50,49 @@ function slide(node, show) {
 }
 
 let settings = {};
+// Wert speichern und den Stand zurückgeben, den die Erweiterung wirklich hat:
+// setSetting liefert den gelesenen Wert (eine gesperrte Vorgabe bleibt, wie sie war);
+// bei einem Fehler bleibt der bisherige Wert stehen. ok = genau der gewünschte Wert gilt
+async function applySetting(store, call, key, value) {
+  let result;
+  try {
+    result = await call(key, value);
+  } catch (error) {
+    return { ok: false, value: store[key], error };
+  }
+  const shown = result === undefined ? value : result;
+  store[key] = shown;
+  return { ok: shown === value, value: shown };
+}
+
+// Bedienteile je Schlüssel, damit eine offene Seite beim Zurückkehren neu liest
+const controls = {};
+function showValue(control, value) {
+  if (control.type == "checkbox") control.checked = !!value;
+  else if (control.tagName == "SELECT") {
+    control.value = String(value);
+    if (control.selectedIndex < 0) control.selectedIndex = 0;
+  } else if (control.tagName == "INPUT") control.value = value ?? "";
+}
+// Fokus kehrt zurück (z. B. von einer zweiten offenen Seite): Schalter und Auswahlen neu lesen
+async function syncFromStore() {
+  let fresh;
+  try {
+    fresh = await api.getSettings();
+  } catch {
+    return;
+  }
+  for (const [key, control] of Object.entries(controls)) {
+    if (!(key in fresh) || !control.isConnected || document.activeElement == control) continue;
+    settings[key] = fresh[key];
+    control.disabled = !!fresh.locked?.[key];
+    showValue(control, fresh[key]);
+  }
+  settings.locked = fresh.locked;
+  updateDependent(false);
+}
+window.addEventListener("focus", syncFromStore);
+
 // Zeilen mit showIf: sichtbar nur, wenn die Option davor passt
 const dependent = [];
 function updateDependent(animate = true) {
@@ -135,6 +178,7 @@ async function render() {
   const main = document.getElementById("settings");
   main.replaceChildren();
   dependent.length = 0;
+  for (const k of Object.keys(controls)) delete controls[k];
   // eingebettet als Kategorie in Thunderbirds Einstellungen: wie die übrigen
   // Kategorien – jeder Abschnitt mit großer Überschrift über seiner Karte
   // (wie „General“, „Language & Fonts“ …), links mit festem Abstand
@@ -157,13 +201,15 @@ async function render() {
       if (row.info) {
         label.after(el("span", { class: "info", title: row.info, "aria-label": row.info, role: "img", textContent: "ⓘ" }));
       }
+      let control;
       const save = async value => {
-        await api.setSetting(row.key, value);
-        settings[row.key] = value;
-        flash(badge);
+        const res = await applySetting(settings, (k, v) => api.setSetting(k, v), row.key, value);
+        // Anzeige folgt dem gespeicherten Stand, nicht dem Wunsch
+        if (control && !res.ok) showValue(control, res.value);
+        if (res.error) throw res.error;
+        if (res.ok) flash(badge);
         updateDependent();
       };
-      let control;
       if (row.type == "select") {
         // feste Auswahl (options) oder Liste von der Erweiterung (choices: [{ value, label }])
         const list = row.choices ? settings[row.choices] || [] : row.options.map(o => ({ value: o,
@@ -183,7 +229,7 @@ async function render() {
           }
         }
         const numeric = typeof (row.options || [])[0] == "number";
-        control.addEventListener("change", () => save(numeric ? Number(control.value) : control.value));
+        control.addEventListener("change", () => save(numeric ? Number(control.value) : control.value).catch(() => {}));
       } else if (row.type == "place") {
         // Ort fürs Wetter wie in den Systemeinstellungen: Auswahlmenü mit
         // „➤ Current Location“, den zuletzt gewählten Orten und „Choose City…“
@@ -327,8 +373,11 @@ async function render() {
         });
       } else {
         control = el("input", { id, type: "checkbox", class: "switch", checked: !!settings[row.key], role: "switch" });
-        control.addEventListener("change", () => save(control.checked));
+        control.addEventListener("change", () => save(control.checked).catch(() => {}));
       }
+      // gesperrte Einstellung (Richtlinie): ausgegraut
+      if (settings.locked?.[row.key] && control.tagName != "SPAN") control.disabled = true;
+      if (row.type != "place" && row.type != "action") controls[row.key] = control;
       const node = el("div", { class: "row", id: `row-${row.key}` }, text, control);
       section.append(node);
       if (row.showIf) dependent.push({ row, node });

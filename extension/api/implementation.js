@@ -20339,8 +20339,13 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
         },
         async getSettings() {
           const out = { mac: Services.appinfo.OS == "Darwin", german: Services.locale.appLocaleAsBCP47.startsWith("de"), ...settingNeeds() };
+          // gesperrte Vorgaben (Richtlinie): die Seite zeigt sie ausgegraut
+          out.locked = {};
           for (const [key, spec] of Object.entries(SETTINGS)) {
             out[key] = readSetting(spec);
+            try {
+              if (Services.prefs.prefIsLocked(spec[0])) out.locked[key] = true;
+            } catch {}
           }
           out.spacesOrderCustom = SpacesOrder.isCustom();
           out.thanksDue = Thanks.due();

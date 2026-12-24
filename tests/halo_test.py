@@ -9843,6 +9843,53 @@ def dialog_checks(m, results):
           "neben der Hilfe und je Beschriftung eine Zeile (Thunderbird-Profil und Outlook-Datendatei), davor nur „Continue“; "
           "Text beider Karten 14 px vom Kartenrand", import_wizard_confirm, results)
 
+    def import_tab_stays_while_busy():
+        # Laufender Import: Bereichswechsel und Esc schlossen den Tab „Importieren“ (hookLooseTabs, onEscape), der Import
+        # hörte ohne Meldung auf (Outlook-Datei: unload hält PstImport an). Solange die Fortschrittsseite steht
+        # (Thunderbirds showProgress() setzt .progress am tabPane), bleibt der Tab; „Importieren“ führt zu ihm zurück.
+        # Gegenprobe: ohne laufenden Import schließt Esc den Tab wie gewohnt (zeigt, dass die echte Taste ankommt)
+        def esc():
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "tasten", "actions": [
+                {"type": "keyDown", "value": ""}, {"type": "keyUp", "value": ""}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        res = m.js(r"""
+          await toMail(); await ruhig(300); const out = {};
+          const findT = () => tm.tabInfo.find(x => x.browser?.currentURI?.spec?.startsWith("about:import"));
+          w.toImport(); let t = await bis(findT, "Tab about:import", 6000);
+          const pane = await bis(() => t.browser.contentDocument?.getElementById("tabPane-start"), "Startseite", 8000);
+          await ruhig(300);
+          pane.classList.add("progress");  // wie Thunderbirds showProgress() während eines Imports
+          tm.switchToTab(0);
+          await wait(800);  // „bleibt offen“: Zeit für ein (falsches) Schließen nach dem Wechsel
+          out.afterSwitch = !!findT() && findT() == t;
+          w.toImport(); await bis(() => tm.currentTabInfo == findT(), "zurück im Import-Tab", 4000).catch(() => {});
+          out.back = tm.currentTabInfo == t;
+          const cw = t.browser.contentWindow;
+          t.browser.focus(); cw?.focus(); cw?.document.activeElement?.blur(); await ruhig(200);
+          return out;""")
+        esc()
+        res.update(m.js(r"""
+          await wait(800);  // „bleibt offen“: Zeit für ein (falsches) Schließen mit Esc
+          const findT = () => tm.tabInfo.find(x => x.browser?.currentURI?.spec?.startsWith("about:import"));
+          const t = findT(); const out = { afterEsc: !!t && tm.currentTabInfo == t };
+          if (t) {
+            t.browser.contentDocument?.getElementById("tabPane-start")?.classList.remove("progress");
+            if (tm.currentTabInfo != t) tm.switchToTab(t);
+            const cw = t.browser.contentWindow;
+            t.browser.focus(); cw?.focus(); cw?.document.activeElement?.blur(); await ruhig(200);
+          }
+          return out;"""))
+        esc()
+        res.update(m.js(r"""
+          const findT = () => tm.tabInfo.find(x => x.browser?.currentURI?.spec?.startsWith("about:import"));
+          const out = { control: (await until(() => !findT(), 3000)) ? "zu" : "offen" };
+          if (findT()) tm.closeTab(findT());
+          await toMail(); return out;"""))
+        ok = res.get("afterSwitch") and res.get("back") and res.get("afterEsc") and res.get("control") == "zu"
+        return ok, f"{res}"
+    check("Import: laufender Import im Tab „Importieren“ übersteht Bereichswechsel und Esc, ohne Import schließt Esc den Tab wie gewohnt",
+          import_tab_stays_while_busy, results)
+
     def dark_window_surfaces():
         # Dunkel: Fensterflächen einheitlich #1E1E1E wie macOS – Mail-Hauptfenster (Liste, Leseansicht), Kalender,
         # Dialog, halo.spaces-Fenster und Mailtext; nicht #18181B (Thunderbird) bzw. #282828 (-moz-Dialog) oder #1E1E20

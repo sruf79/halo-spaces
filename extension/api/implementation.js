@@ -1768,6 +1768,22 @@ function restoreAddonMenuOrder() {
 //   in die Mail es nicht abbricht.
 // Tabs, die Add-ons gezielt öffnen (tabs.create), bleiben unberührt – deren
 // Abläufe warten auf genau diesen Tab
+// Läuft im Tab „Importieren“ (about:import) gerade ein Import? Thunderbirds
+// eigene Importe (Profil, Adressbuch, Kalender, Export) zeigen dann ihre
+// Fortschrittsseite (.tabPane.progress, bis „complete“), die Outlook-Datei
+// (PST) läuft über PstImport.running. Solange bleibt der Tab offen: beim
+// Bereichswechsel und mit Esc hörte der Import sonst ohne Meldung auf
+function importBusy(tab) {
+  try {
+    if (!/^about:import/.test(tab?.browser?.currentURI?.spec || "")) {
+      return false;
+    }
+    return !!PstImport.running || !!tab.browser.contentDocument?.querySelector(".tabPane.progress:not(.complete)");
+  } catch {
+    return false;
+  }
+}
+
 function hookLooseTabs(w, restorers = null) {
   const tm = w.document.getElementById("tabmail");
   if (!tm?.registerTabMonitor || !w.gSpacesToolbar || w.__mcLooseTabs) {
@@ -1835,7 +1851,7 @@ function hookLooseTabs(w, restorers = null) {
     onTabRestored() {},
     onTabClosing() {},
     onTabSwitched(newTab, oldTab) {
-      if (!loose(oldTab) || loose(newTab) || KEEP.test(spec(oldTab))) {
+      if (!loose(oldTab) || loose(newTab) || KEEP.test(spec(oldTab)) || importBusy(oldTab)) {
         return;
       }
       // (nach dem Wechsel schließen, nicht mitten darin)
@@ -16068,6 +16084,10 @@ class CardEnhancer {
       }
       // Konto einrichten nicht versehentlich mit Esc verwerfen
       if (/^about:accountsetup/.test(tab.browser?.currentURI?.spec || "")) {
+        return;
+      }
+      // laufenden Import nicht mit Esc abbrechen (der Tab hielte ihn an)
+      if (importBusy(tab)) {
         return;
       }
       // Text in einem Eingabefeld: Esc leert zuerst nur das Feld

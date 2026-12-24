@@ -333,10 +333,12 @@ test("Konversation: Klick auf eine Zeile der Liste löst die Sperre nach dem Lö
   assert.equal(conv.gesperrt, true);
   cc.doCommand("cmd_deleteMessage");
   assert.deepEqual(anListe, []);
-  // rechte Taste bzw. Klick außerhalb einer Zeile lösen nichts
-  const zeile = { closest: sel => (sel == "tr" ? {} : null) };
+  // rechte Taste, Klick außerhalb einer Zeile bzw. auf den Spaltenkopf (auch eine Tabellenzeile) lösen nichts
+  const zeile = { closest: sel => (sel == "tr" || sel == 'tr[is^="thread-"]' ? {} : null) };
+  const kopf = { closest: sel => (sel == "tr" ? {} : null) };
   klicks.forEach(fn => fn({ button: 2, target: zeile }));
   klicks.forEach(fn => fn({ button: 0, target: { closest: () => null } }));
+  klicks.forEach(fn => fn({ button: 0, target: kopf }));
   assert.equal(conv.gesperrt, true);
   klicks.forEach(fn => fn({ button: 0, target: zeile }));
   assert.equal(conv.gesperrt, false);

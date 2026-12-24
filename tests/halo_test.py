@@ -34955,6 +34955,90 @@ Neu
         return ok, f"{res}"
     check("Suche: alle Postfächer, Datum, Trefferzahl, Markierung, zurück zum Ordner", mail_search, results)
 
+    def mail_search_one_view():
+        # Suche und Eingrenzungen gelten nur in der Mail-Ansicht, in der gesucht wurde: vorher startete ein Ordnerklick
+        # in einem zweiten Mail-Tab oder Fenster dort dieselbe Suche und änderte den Bereich der ersten. Je für Tab und
+        # Fenster: Ordnerwechsel nebenan zeigt den Ordner (Feld leer, keine Kapsel), die erste Suche behält Treffer, Bereich,
+        # Text und Kapsel. Eine eigene Suche nebenan beendet die erste (es gibt nur einen Suchordner), die Kapsel der ersten
+        # gilt für sie nicht; ist die Ansicht mit der Suche geschlossen, läuft die Suche nicht im anderen Fenster weiter
+        # (je Fall ein eigener Aufruf, jeder bleibt so auch auf langsamen Rechnern unter der Zeitgrenze)
+        res = {fall: m.js(r"""
+          const FALL = "%s";
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const mail = (n, subject) => `From: Shop <shop@example.invalid>\r\nTo: Halo <h@example.invalid>\r\nSubject: ${subject}\r\nDate: 1 Oct 2026 10:0${n}:00 +0200\r\nMessage-ID: <halo-eine-${n}@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nText\r\n`;
+          const ordner = async (name, mails) => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name, 4000); }
+            const f = root.getChildNamed(name); if (!f.getTotalMessages(false)) { const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder); mails.forEach(x => lf.addMessage(mail(...x)));
+              await bis(() => f.getTotalMessages(false) >= mails.length, "Mails in " + name, 5000); } return f; };
+          const A = await ordner("EineSucheA", [[1, "Kasuarix eins"], [2, "Kasuarix zwei"], [3, "Anderes"]]);
+          const B = await ordner("EineSucheB", [[4, "Kasuarix drei"], [5, "Numbatix vier"]]);
+          const C = await ordner("EineSucheC", [[6, "Kasuarix fuenf"], [7, "Weiteres"], [8, "Noch eins"], [9, "Und eins"]]);
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const halo = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const bar = x => x.document.querySelector("#unifiedToolbarContent global-search-bar");
+          const feld = x => bar(x)?.shadowRoot?.querySelector("input")?.value ?? null;
+          const kapseln = x => bar(x)?.shadowRoot?.querySelectorAll(".mc-cap").length ?? 0;
+          const suche = (x, text) => { bar(x).overrideSearchTerm?.(text); bar(x).dispatchEvent(new x.CustomEvent("search", { detail: text, cancelable: true })); };
+          const fertig = a => !a.document.documentElement.hasAttribute("mc-search-stage") && !a.gViewWrapper?.searching;
+          const betreffe = a => [...Array(a.gDBView?.rowCount || 0).keys()].map(i => a.gDBView.getMsgHdrAt(i).mime2DecodedSubject).sort().join();
+          const inSuche = a => !!a.gFolder && ![A.URI, B.URI, C.URI].includes(a.gFolder.URI);
+          const zeige = async (a, f) => { a.displayFolder(f.URI); await bis(() => a.gFolder && a.gDBView, "Ordner " + f.name, 6000); };
+          const treffer = a => inSuche(a) && fertig(a) && betreffe(a);
+          const a1 = await toMail(); await zeige(a1, A); await ruhig(500);
+          const eine = async (oeffnen, nachVorn, schliessen) => {
+            const out = {};
+            await nachVorn(true); await zeige(a1, A);
+            // Text und Kapsel (Betreff)
+            bar(w).overrideSearchTerm("kasuarix"); w.__haloEine = true;
+            Cu.evalInSandbox(`{ const x = Services.wm.getEnumerator("mail:3pane"); for (const h of x) if (h.__haloEine) enhancer.setSearchFilters(h, [{ kind: "subject", value: "kasuarix" }], "kasuarix"); }`, halo); delete w.__haloEine;
+            await until(() => (treffer(a1) || "").includes("Kasuarix fuenf"), 8000); await ruhig(600);
+            out.vorher = betreffe(a1);
+            const [x2, a2] = await oeffnen(); await nachVorn(false); await ruhig(800);
+            out.feld2 = [feld(x2), kapseln(x2)];
+            // Ordnerwechsel nebenan
+            await zeige(a2, C); await until(() => inSuche(a2), 1500); await ruhig(600);
+            out.ordner2 = a2.gFolder?.name; out.zeilen2 = a2.gDBView?.rowCount;
+            await nachVorn(true); await ruhig(600);
+            out.nachher = betreffe(a1); out.sucht1 = inSuche(a1); out.feld1 = [feld(w), kapseln(w)];
+            // eigene Suche nebenan: die erste endet, ihr Feld ist leer
+            await nachVorn(false); await ruhig(400); suche(x2, "numbatix");
+            await until(() => treffer(a2) == "Numbatix vier", 8000);
+            out.eigene = [inSuche(a2), betreffe(a2)];
+            await nachVorn(true); await until(() => a1.gFolder?.URI == A.URI && !feld(w), 3000); out.erste = [a1.gFolder?.name, feld(w), kapseln(w)];
+            await nachVorn(false); await ruhig(400); out.zweite = [inSuche(a2), betreffe(a2), feld(x2)];
+            // Ansicht mit der Suche geschlossen: Ordnerwechsel nebenan startet nichts
+            await schliessen(); await nachVorn(true); await zeige(a1, C); await until(() => inSuche(a1), 1500); await ruhig(400);
+            out.zu = [a1.gFolder?.name, feld(w)];
+            await zeige(a1, A); await ruhig(400);
+            return out; };
+          let res = null;
+          let tab = null, win2 = null;
+          try {
+            if (FALL == "tab") res = await eine(async () => { const vor = new Set(tm.tabInfo); tm.openTab("mail3PaneTab", { folderURI: B.URI, background: false });
+                tab = await bis(() => tm.tabInfo.find(t => !vor.has(t) && t.mode.name == "mail3PaneTab"), "zweiter Mail-Tab", 8000);
+                return [w, await bis(() => (c => c?.document.documentElement && c.document.__mcPatched && c.gFolder && c.gDBView ? c : null)(tab.chromeBrowser?.contentWindow), "Mail-Ansicht im Tab", 10000)]; },
+              async erste => { tm.switchToTab(erste ? 0 : tm.tabInfo.indexOf(tab)); await ruhig(500); },
+              async () => { tm.closeTab(tab); await bis(() => !tm.tabInfo.includes(tab), "Tab zu", 5000); tab = null; });
+            else res = await eine(async () => { const vor = new Set(Services.wm.getEnumerator("mail:3pane")); w.MsgOpenNewWindowForFolder(B.URI, -1);
+                win2 = await bis(() => [...Services.wm.getEnumerator("mail:3pane")].find(x => !vor.has(x)), "zweites Fenster", 10000);
+                const a2 = await bis(() => { const c = win2.document.getElementById("tabmail")?.currentAbout3Pane; return c?.document.__mcPatched && c.gFolder && c.gDBView && bar(win2)?.shadowRoot && win2.__mcSearchMode ? c : null; }, "Mail-Ansicht im Fenster", 15000);
+                return [win2, a2]; },
+              async () => {},
+              async () => { win2.close(); await bis(() => win2.closed, "Fenster zu", 5000); win2 = null; await ruhig(500); });
+          } finally {
+            if (tab) tm.closeTab(tab); if (win2) win2.close();
+            tm.switchToTab(0); await ruhig(400); suche(w, ""); await until(() => !inSuche(a1), 3000); await ruhig(400);
+          }
+          return res;""" % (fall, ADDON_ID)) for fall in ("tab", "fenster")}
+        soll = {"feld2": ["", 0], "ordner2": "EineSucheC", "zeilen2": 4, "sucht1": True, "feld1": ["kasuarix", 1],
+                "eigene": [True, "Numbatix vier"], "erste": ["EineSucheA", "", 0], "zweite": [True, "Numbatix vier", "numbatix"],
+                "zu": ["EineSucheC", ""]}
+        falsch = {k: {f: r.get(f) for f, v in soll.items() if r.get(f) != v} for k, r in res.items()}
+        ok = not any(falsch.values()) and all("Kasuarix fuenf" in r["vorher"] and r["vorher"] == r["nachher"] for r in res.values())
+        return ok, f"falsch: {falsch}; {res}"
+    check("Suche: gilt nur in dem Tab und Fenster, in dem gesucht wurde (Ordnerwechsel nebenan zeigt den Ordner, die Treffer bleiben; eigene Suche nebenan beendet die erste)", mail_search_one_view, results)
+
     def mail_search_address():
         # Suche nach einer Adresse, die in der Karte nicht steht: wie Apple Mail ist der angezeigte Name des Absenders
         # ganz gelb, Wort für Wort (die Lücke bleibt frei); ein Wort aus dem Betreff markiert weiter nur das Wort

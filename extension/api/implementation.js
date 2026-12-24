@@ -14888,7 +14888,7 @@ class CardEnhancer {
       // Mail: alle Postfächer (Suchordner), Tippen sucht kurz verzögert
       mail3PaneTab: {
         label: "Search All Mailboxes",
-        input: () => ({ value: this.mailSearchTerm || "" }),
+        input: () => ({ value: (this.ownsSearch(w.document.getElementById("tabmail")?.currentAbout3Pane) && this.mailSearchTerm) || "" }),
         mail: true,
       },
       preferencesTab: {

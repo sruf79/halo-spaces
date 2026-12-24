@@ -569,7 +569,7 @@ class EnhancerHaloFenster {
     // wieder; ungültig = Seite bleibt stehen. Ergebnis: weiter möglich?
     const applyCity = async () => {
       const text = cityInput.value.trim();
-      hideSuggest();
+      stopSuggest();
       if (!text) {
         weather.mark(weatherDone);
         showWeather(weatherDone);
@@ -601,6 +601,13 @@ class EnhancerHaloFenster {
     // Vorschläge beim Tippen, als Liste über dem Inhalt unter der Zeile; ein
     // Klick übernimmt den Ort samt Koordinaten
     let timer = null, seq = 0;
+    // Liste zu und keine mehr aufklappen (Ort übernommen, Seite verlassen):
+    // wartender Zeitgeber und laufende Suche verfallen
+    const stopSuggest = () => {
+      hw.clearTimeout(timer);
+      seq++;
+      hideSuggest();
+    };
     const placeSuggest = () => {
       const row = cityInput.closest(".row"), box = $("weather-group");
       suggest.style.top = `${box.offsetTop + row.offsetTop + row.offsetHeight + 2}px`;
@@ -821,6 +828,9 @@ class EnhancerHaloFenster {
       // grau unter dem Hauptknopf: Seite 1 „Skip“, Seite 2 bis 4 „Back“
       secondary.textContent = tr(n == 0 ? "Skip" : "Back");
       root.dataset.page = String(n);
+      if (from == 1 && n != 1) {
+        stopSuggest();
+      }
       if (n == 2) {
         fillAddons();
       }

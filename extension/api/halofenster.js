@@ -747,7 +747,8 @@ class EnhancerHaloFenster {
       addonLabel.textContent = addons.find(a => a.name == shownAddon)?.title || "";
       fifth.pick("addon");
     });
-    addonSelect.addEventListener("keydown", e => e.stopPropagation());
+    // Return, Leertaste und Pfeile bleiben beim Menü; Escape schließt wie sonst
+    addonSelect.addEventListener("keydown", e => e.key != "Escape" && e.stopPropagation());
     fillAddons();
     webInput.hidden = fifthDone != "web";
     webInput.value = fifthDone == "web" ? api.fifthUrl() : "";

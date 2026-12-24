@@ -2119,19 +2119,40 @@ function syncSkipFocus(content) {
       li.removeAttribute("mc-skip-focus");
     }
   }
-  const lost = items.filter(li => gone(li) && li.tabIndex == 0);
-  if (!lost.length) {
-    return;
-  }
+  // (Thunderbird nimmt dem Eintrag tabindex sofort wieder weg und reicht es an den Knopf weiter: Tab-Platz am Knopf suchen)
+  const stop = li => !!li.querySelector('.live-content button[tabindex="0"]');
+  const lost = items.filter(li => gone(li) && stop(li));
   for (const li of lost) {
     li.tabIndex = -1;
   }
-  if (!items.some(li => !gone(li) && li.tabIndex == 0)) {
-    const target = items.find(li => !gone(li) && !li.classList.contains("skip-focus") && !li.hasAttribute("disabled"));
-    if (target) {
-      target.tabIndex = 0;
+  tabStopEnsure(items.filter(li => !gone(li)), lost.length > 0);
+}
+
+// Hat kein sichtbarer Eintrag mehr einen Tab-Platz (nur nach Verlust nötig), bekommt ihn der erste sichtbare ohne
+// skip-focus mit bedienbarem Knopf
+function tabStopEnsure(visible, lostOne) {
+  const stop = li => !!li.querySelector('.live-content button[tabindex="0"]');
+  if (!lostOne || visible.some(stop)) {
+    return;
+  }
+  const target = visible.find(li => !li.classList.contains("skip-focus") && !li.hasAttribute("disabled") && li.querySelector(".live-content button"));
+  if (target) {
+    target.tabIndex = 0;
+  }
+}
+
+// Halo abgeschaltet: keine Marke und kein skip-focus von uns bleibt zurück, auch nicht am ausgeblendeten Eintrag
+function clearSkipFocus(content) {
+  const items = [...content.querySelectorAll('li[is="customizable-element"]')];
+  let had = false;
+  for (const li of items) {
+    if (li.hasAttribute("mc-skip-focus")) {
+      had = true;
+      li.classList.remove("skip-focus");
+      li.removeAttribute("mc-skip-focus");
     }
   }
+  tabStopEnsure(items.filter(li => !li.hidden && li.id != OVERFLOW_ID), had);
 }
 
 function squeezeToolbar(doc, fits) {
@@ -2526,6 +2547,10 @@ function openOverflowMenu(doc, button) {
 
 function removeOverflowButton(doc) {
   squeezeToolbar(doc, () => true);
+  const content = doc.getElementById("unifiedToolbarContent");
+  if (content) {
+    clearSkipFocus(content);
+  }
   doc.getElementById(OVERFLOW_ID)?.remove();
   doc.getElementById("mcToolbarOverflowMenu")?.remove();
 }

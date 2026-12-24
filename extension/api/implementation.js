@@ -4452,6 +4452,41 @@ const CARD_WINDOWS = [
   "chrome://messenger/content/chat/imAccountWizard.xhtml",
 ];
 
+// OpenPGP-Schlüsselassistent im Unterdialog: nach jedem Wechsel der Seite oder Warnung (hidden/collapsed)
+// den Rahmen auf 1 px stellen und Thunderbirds resizeVertically() neu messen lassen, damit das Fenster
+// auch schrumpfen kann; ohne Unterdialog (Schlüssel-Manager) bleibt alles Thunderbirds sizeToContent
+function keyWizardFitHeight(win) {
+  const top = win.arguments?.[0]?.gSubDialog?._topDialog;
+  if (!top?.resizeVertically || !top._frame) {
+    return;
+  }
+  let busy = false;
+  const fit = () => {
+    if (busy || win.closed) {
+      return;
+    }
+    busy = true;
+    try {
+      top._frame.style.height = "1px";
+      top._overlay?.style.removeProperty("--subdialog-inner-height");
+      if (top._box) {
+        top._box.style.minHeight = "";
+      }
+      top.resizeVertically();
+    } catch (e) {
+      log("keyWizard fit error", String(e).slice(0, 120));
+    }
+    // die Änderungen des eigenen Messens nicht erneut auswerten
+    win.setTimeout(() => {
+      busy = false;
+    }, 0);
+  };
+  const obs = new win.MutationObserver(() => win.setTimeout(fit, 0));
+  obs.observe(win.document.documentElement, { subtree: true, attributes: true, attributeFilter: ["hidden", "collapsed"] });
+  win.addEventListener("unload", () => obs.disconnect(), { once: true });
+  win.setTimeout(fit, 200);
+}
+
 function cardWindow(win) {
   if (Services.appinfo.OS != "Darwin") {
     return;
@@ -11492,6 +11527,19 @@ class CardEnhancer {
             const cw = doc.defaultView;
             cw.addEventListener("DOMContentLoaded", () => cardWindow(cw), { once: true });
             cw.addEventListener("load", () => dialogExtraLeft(cw), { once: true });
+          }
+          // OpenPGP-Schlüssel erzeugen als Unterdialog der Kontoeinstellungen: Thunderbird misst die Höhe an
+          // body.scrollHeight und kann nur wachsen, nach „Go back“ bliebe Leerfläche über den Knöpfen;
+          // darum den Rahmen vor dem Messen klein stellen (aus dem Schlüssel-Manager gibt es keinen Unterdialog)
+          if (url.startsWith("chrome://openpgp/content/ui/keyWizard.xhtml") && doc.defaultView) {
+            const cw = doc.defaultView;
+            cw.addEventListener("load", () => {
+              try {
+                keyWizardFitHeight(cw);
+              } catch (e) {
+                log("keyWizard fit error", String(e).slice(0, 120));
+              }
+            }, { once: true });
           }
           // OpenPGP-Schlüssel erzeugen unter Windows: Cancel vor dem Hauptknopf wie unter macOS und Linux
           if (url.startsWith("chrome://openpgp/content/ui/keyWizard.xhtml") && doc.defaultView && Services.appinfo.OS == "WINNT") {

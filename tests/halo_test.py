@@ -41065,6 +41065,8 @@ Neu
               wz.advance(); await ruhig(400); await settle(ww);
               if (wz.currentPage == page) break;
             }
+            // Leerfläche: der Abstandhalter vor dem Schlusssatz der Seite „done“ ist ausgeblendet
+            if (name == "news") { const sp = ww.document.querySelector("#done spacer"); out.newsSpacer = sp ? ww.getComputedStyle(sp).display : "fehlt"; }
             ww.close(); await ruhig(400);
           }
           // Neuer Kalender (Dialog): Auswahl Lokal/Netz, dann die Seite für einen lokalen Kalender
@@ -41130,6 +41132,8 @@ Neu
             ok = ok and isinstance(pages, list) and len(pages) >= 2 and all(page_ok(p) for p in pages)
             # Cancel links, Go Back neben dem Hauptknopf rechts (macOS; unter Linux und Windows bleibt Thunderbirds Reihenfolge der Assistenten)
             ok = ok and min(p["gap"] for p in pages) <= 32 and (res.get("os") != "Darwin" or all(p["buttons"][0]["t"] == "Cancel" and p["buttons"][0]["l"] < 60 for p in pages))
+        # Newsgruppen: kein Abstandhalter, der den Schlusssatz ans Ende der Seitenhöhe schiebt (fehlt der Knoten, ist es auch gut)
+        ok = ok and res.get("newsSpacer") in ("none", "fehlt")
         cal = res.get("cal")
         ok = ok and isinstance(cal, list) and len(cal) == 3 and all(page_ok(p) for p in cal)
         ok = ok and all(p["order"][0] == "cancel" and p["order"][-1] == "accept" for p in cal) and min(p["gap"] for p in cal) <= 32 \

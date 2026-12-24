@@ -17202,3 +17202,75 @@ tooltip#itemTooltip > .mc-title-tip {
   color: var(--mt-cal-search-empty);
   font-size: calc(18px * var(--mt-font-scale, 1));
 }
+
+/* ==== Einstellungen, Unterdialog Hauptpasswort: eine graue Karte um die drei
+   Felder und den Qualitätsbalken (Thunderbird hat dafür keine gemeinsame
+   Hülle, die Karte entsteht aus Abschnitten gleichen Grunds: erster oben,
+   Balken unten gerundet). Beschriftung über dem Feld, grau; Felder hell mit
+   Haarlinie; Balken nur in Systemfarbe, 6 px, ohne Stufen (designer 22. und
+   24.12.2026). Regeln gelten für moz-input-password und für gewöhnliche
+   Felder (Mindestversion 153) ==== */
+:root[mc-pref-dialog] #changemp > description {
+  color: var(--mt-text-secondary) !important;
+  line-height: 18px !important;
+  margin-inline: 0 !important;
+}
+
+:root[mc-pref-dialog] #changemp .container {
+  background-color: var(--mt-control) !important;
+  margin: 0 !important;
+  padding: 10px 12px 0 !important;
+}
+
+:root[mc-pref-dialog] #changemp #oldpw-container:not([hidden]) {
+  border-start-start-radius: var(--mt-radius-card, 12px) !important;
+  border-start-end-radius: var(--mt-radius-card, 12px) !important;
+}
+
+:root[mc-pref-dialog] #changemp :is(moz-input-password, moz-input-text) {
+  color: var(--mt-text-secondary) !important;
+  --input-background-color: var(--mt-window);
+  --input-border: var(--mt-hairline, 1px) solid var(--mt-pane-line);
+  --input-border-radius: 7px;
+  --input-min-height: 30px;
+  --input-text-color: var(--mt-text);
+  font-size: 13px !important;
+}
+
+:root[mc-pref-dialog] #changemp :is(input:is([type="password"], [type="text"])) {
+  background-color: var(--mt-window) !important;
+  border: var(--mt-hairline, 1px) solid var(--mt-pane-line) !important;
+  border-radius: 7px !important;
+  min-height: 30px !important;
+}
+
+:root[mc-pref-dialog] #changemp label[for="pwmeter"] {
+  background-color: var(--mt-control) !important;
+  color: var(--mt-text-secondary) !important;
+  font-size: 13px !important;
+  margin: 0 !important;
+  padding: 12px 12px 6px !important;
+}
+
+:root[mc-pref-dialog] #changemp #pwmeter {
+  appearance: none !important;
+  -moz-appearance: none !important;
+  background-color: var(--mt-control-hover) !important;
+  border: none !important;
+  border-radius: 3px !important;
+  box-sizing: border-box !important;
+  height: 6px !important;
+  margin: 0 12px 24px !important;
+  /* Rand der Karte um den Balken: Kontur in Kartenfarbe, folgt der Rundung */
+  outline: 12px solid var(--mt-control) !important;
+  outline-offset: 0 !important;
+  width: calc(100% - 24px) !important;
+}
+
+:root[mc-pref-dialog] #changemp #pwmeter::-moz-progress-bar {
+  appearance: none !important;
+  -moz-appearance: none !important;
+  background-color: var(--mt-accent) !important;
+  border-radius: 3px !important;
+}
+/* ==== Ende Hauptpasswort ==== */

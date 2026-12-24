@@ -1453,6 +1453,9 @@ function hookPrefLabelColons(cw, restorers = null) {
 const FIELD_SEL = 'input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), menulist, select:not([multiple], [size]), textarea, search-textbox';
 const colonDocs = new Set();
 function colonLabelText(el) {
+  if (el.localName == "moz-input-password" || el.localName == "moz-input-text") {
+    return ["label", el.getAttribute("label")];
+  }
   if (el.localName == "checkbox" || el.localName == "radio") {
     return ["label", el.getAttribute("label")];
   }
@@ -1465,6 +1468,9 @@ function colonLabelText(el) {
   return [null, null];
 }
 function isFieldLabel(el) {
+  if (el.localName == "moz-input-password" || el.localName == "moz-input-text") {
+    return true;
+  }
   const doc = el.ownerDocument;
   const isField = e => !!e && (e.matches(FIELD_SEL) || !!e.firstElementChild?.matches(FIELD_SEL));
   const shown = e => !e.hidden && !e.hasAttribute("hidden") && e.ownerDocument.defaultView?.getComputedStyle(e)?.display != "none";
@@ -1499,7 +1505,7 @@ function isFieldLabel(el) {
   return isField(next);
 }
 function fixFieldColons(doc, changed) {
-  for (const el of doc.querySelectorAll("label, th, checkbox, radio")) {
+  for (const el of doc.querySelectorAll("label, th, checkbox, radio, moz-input-password, moz-input-text")) {
     if (el.closest("menupopup, menulist, tree, richlistitem, #MsgHeadersToolbar") ||
         (el.localName == "label" && el.parentElement?.closest("checkbox, radio"))) {
       continue;
@@ -10758,7 +10764,7 @@ class CardEnhancer {
           if (url.startsWith("chrome://calendar/content/calendar-error-prompt.xhtml") && doc.defaultView && AlarmAlerts.quietWriteError(doc.defaultView)) {
             return;
           }
-          if (!/^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(addressbook|preferences|addons|accountsettings|accountsetup|message|3pane))/.test(url)) {
+          if (!/^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|chrome:\/\/mozapps\/content\/preferences\/changemp\.xhtml|about:(addressbook|preferences|addons|accountsettings|accountsetup|message|3pane))/.test(url)) {
             return;
           }
           const win = doc.defaultView;
@@ -10767,7 +10773,7 @@ class CardEnhancer {
           }
           // Beschriftungen ohne Doppelpunkt in Fenstern, Dialogen und Einstellungen
           // (nicht Hauptfenster, Mailansicht, Adressbuch und Verfassen-Fenster)
-          if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(preferences|accountsettings))/.test(url) &&
+          if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|chrome:\/\/mozapps\/content\/preferences\/changemp\.xhtml|about:(preferences|accountsettings))/.test(url) &&
               !/^chrome:\/\/messenger\/content\/(messenger|messageWindow|messengercompose\/messengercompose)\.xhtml/.test(url)) {
             win.addEventListener("DOMContentLoaded", () => hookFieldColons(win), { once: true });
           }

@@ -27,3 +27,36 @@ test("isPrivateAddress: private Bereiche gesperrt, öffentliche frei", () => {
     assert.equal(p(a), false, a);
   }
 });
+
+// Kontaktfotos aus dem eigenen Adressbuch (Schalter eigenesNetz): Port und Gegenstelle frei
+function mitUri(x) {
+  x.context.Services.io.newURI = url => {
+    const u = new URL(url);
+    return { scheme: u.protocol.slice(0, -1), host: u.hostname, port: u.port ? Number(u.port) : -1 };
+  };
+}
+
+test("eigenesNetz: Port 8443 frei, nur mit Schalter; http und Namen bleiben gesperrt", () => {
+  const x = lade();
+  mitUri(x);
+  assert.equal(x.isPublicHttps("https://a.example.org:8443/f.jpg", true), true);
+  assert.equal(x.isPublicHttps("https://a.example.org:8443/f.jpg"), false);
+  assert.equal(x.isPublicHttps("http://a.example.org/f.jpg", true), false);
+  assert.equal(x.isPublicHttps("https://nas.lan:8443/f.jpg", true), false);
+});
+
+test("eigenesNetz: private Gegenstelle nur mit Schalter zugelassen", () => {
+  const { gegenstelleUrteil: g } = lade();
+  assert.equal(g("192.168.1.5"), "abbruch");
+  assert.equal(g("192.168.1.5", { eigenesNetz: true }), "ok");
+  assert.equal(g("8.8.8.8"), "ok");
+  assert.equal(g(""), "ok");
+});
+
+test("fetchWithTimeout: Port 8443 nur mit eigenesNetz bis zum Kanal", async () => {
+  const x = lade();
+  mitUri(x);
+  x.context.NetUtil = { newChannel: () => { throw new Error("kanal"); } };
+  await assert.rejects(x.fetchWithTimeout(null, "https://a.example.org:8443/f.jpg"), /blocked url/);
+  await assert.rejects(x.fetchWithTimeout(null, "https://a.example.org:8443/f.jpg", { eigenesNetz: true }), /kanal/);
+});

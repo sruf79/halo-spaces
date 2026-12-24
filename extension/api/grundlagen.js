@@ -417,7 +417,9 @@ function readHeader(hdr, name) {
 // Nur öffentliche https-Adressen – Absender bestimmen die Adresse (BIMI,
 // Kontaktfotos), damit darf kein Zugriff auf lokale Geräte oder Firmennetze
 // ausgelöst werden
-function isPublicHttps(url) {
+// eigenesNetz: nur für Adressen aus dem eigenen Adressbuch (Foto-Verweise): der
+// Port ist dann frei; Absender-Adressen bleiben auf 443 beschränkt
+function isPublicHttps(url, eigenesNetz = false) {
   try {
     // nsIURI statt URL: URL gibt es im Experiment-Kontext nicht (new URL
     // warf, damit galt jede Adresse als gesperrt und es kamen keine Logos)
@@ -426,7 +428,7 @@ function isPublicHttps(url) {
       return false;
     }
     // nur der Standardport (-1 = keiner angegeben)
-    if (u.port != -1 && u.port != 443) {
+    if (!eigenesNetz && u.port != -1 && u.port != 443) {
       return false;
     }
     const host = u.host.toLowerCase();
@@ -467,6 +469,12 @@ function isPrivateAddress(text) {
   return true;
 }
 
+// Was tun, wenn die Gegenstelle eine private Adresse hat? "ok" (keine Prüfung:
+// leer, eigenes Netz) oder "abbruch"
+function gegenstelleUrteil(remote, { eigenesNetz = false } = {}) {
+  return eigenesNetz || !remote || !isPrivateAddress(remote) ? "ok" : "abbruch";
+}
+
 // Zeitüberschreitungen zählen: dann kein „kein Logo“ merken (nur langsames Netz)
 let fetchTimeouts = 0;
 
@@ -476,9 +484,9 @@ let fetchTimeouts = 0;
 // Zeitlimit und Größengrenze (max Bytes) gelten für die ganze Antwort, danach
 // wird abgebrochen; mit truncate liefert eine längere Antwort nur ihren Anfang.
 // Ergebnis wie bei fetch: ok, status, url, headers.get(), text(), arrayBuffer()
-function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null, max = 2 * 1024 * 1024, truncate = false, followRedirects = true } = {}) {
+function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null, max = 2 * 1024 * 1024, truncate = false, followRedirects = true, eigenesNetz = false } = {}) {
   return new Promise((resolve, reject) => {
-    if (!isPublicHttps(url)) {
+    if (!isPublicHttps(url, eigenesNetz)) {
       reject(new Error("blocked url"));
       return;
     }
@@ -568,7 +576,7 @@ function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null,
           return;
         }
         // das Ziel muss ebenfalls öffentlich sein – sonst gar nicht erst verbinden
-        if (!isPublicHttps(newChannel.URI.spec)) {
+        if (!isPublicHttps(newChannel.URI.spec, eigenesNetz)) {
           callback.onRedirectVerifyCallback(Cr.NS_ERROR_ABORT);
           fail(new Error("blocked redirect"));
           return;
@@ -590,7 +598,8 @@ function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null,
               remote = request.QueryInterface(Ci.nsIHttpChannelInternal).remoteAddress;
             }
           } catch {} // gewollt: Kanal ohne diese Angaben, dann keine Prüfung
-          if (remote && isPrivateAddress(remote)) {
+          const urteil = gegenstelleUrteil(remote, { eigenesNetz });
+          if (urteil == "abbruch") {
             fail(new Error("blocked address"));
           }
         },
@@ -1356,7 +1365,7 @@ class AvatarResolver {
       return null;
     }
     try {
-      const res = await fetchWithTimeout(win, url);
+      const res = await fetchWithTimeout(win, url, { eigenesNetz: true });
       const type = (res.headers.get("content-type") || "").split(";")[0].trim();
       // Anmeldeseiten (iCloud: 401 mit HTML) sind kein Foto – dann Initialen
       if (!res.ok || !type.startsWith("image/")) {

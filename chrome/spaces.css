@@ -15017,6 +15017,13 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   font-size: calc(12px * var(--mt-font-scale, 1)) !important;
 }
 
+/* Entwurf in der Konversation: rotes „Entwurf“ vor dem Ordner (wie Apple Mail), sonst sähe er wie gesendet aus */
+#mcHdrMeta .mc-hdr-draft {
+  color: var(--mt-red) !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+}
+
 #mcHdrMeta .mc-hdr-folder {
   display: inline-flex !important;
   align-items: center !important;

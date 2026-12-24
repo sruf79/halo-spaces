@@ -19,3 +19,13 @@ test("Esc in einer Webseite (Website-Bereich, Add-on-Seite) gehört der Seite un
   assert.equal(escapeBelongsToPage({ key: "Escape" }, calendar), false);
   assert.equal(escapeBelongsToPage({ key: "Escape" }, null), false);
 });
+
+test("Website vorn: nur Webadressen gelten als von der Seite geöffnet, Thunderbirds eigene Seiten bleiben offen", () => {
+  const { FifthSpace } = lade();
+  assert.equal(FifthSpace.fromPage({ url: "https://example.org/x" }), true);
+  assert.equal(FifthSpace.fromPage({ url: "HTTP://example.org" }), true);
+  for (const url of ["about:support", "about:import", "about:addons", "about:accountsetup", "chrome://messenger/content/am-main.xhtml", ""]) {
+    assert.equal(FifthSpace.fromPage({ url }), false, url);
+  }
+  assert.equal(FifthSpace.fromPage(undefined), false);
+});

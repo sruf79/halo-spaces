@@ -3859,9 +3859,12 @@ function hookOccurrencePrompt(win, restorers) {
 }
 
 // „Diesen und folgende“ legt den neuen Teil und das Kürzen der alten Serie in einem Stapel an;
-// fehlt Thunderbirds Stapel (andere Version), würde nur angelegt und die alte Serie liefe weiter
+// fehlt Thunderbirds Stapel (andere Version), würde nur angelegt und die alte Serie liefe weiter.
+// Schon vor dem Dialog prüfen, auch ob der Stapel von außen sichtbar ist (calendar-item-editing.js
+// legt ihn mit var an); sonst schlüge erst das Speichern fehl und die Eingabe ginge verloren
 function seriesBatchAvailable(win) {
-  return typeof win?.startBatchTransaction == "function" && typeof win?.endBatchTransaction == "function";
+  return typeof win?.startBatchTransaction == "function" && typeof win?.endBatchTransaction == "function" &&
+    "gCalBatchTransaction" in win;
 }
 function seriesBatchStarted(win) {
   return typeof win?.gCalBatchTransaction?.commit == "function";

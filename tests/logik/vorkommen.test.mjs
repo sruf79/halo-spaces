@@ -40,11 +40,74 @@ test("Serie ohne Datum: Wiederholung fällt mit dem letzten Datum weg, ein Vorko
 test("Diesen und folgende: ohne Thunderbirds Stapel wird nichts angelegt (sonst stünde die Serie doppelt)", () => {
   const { seriesBatchAvailable, seriesBatchStarted } = lade();
   const f = () => {};
-  assert.equal(seriesBatchAvailable({ startBatchTransaction: f, endBatchTransaction: f }), true);
+  assert.equal(seriesBatchAvailable({ startBatchTransaction: f, endBatchTransaction: f, gCalBatchTransaction: null }), true);
+  assert.equal(seriesBatchAvailable({ startBatchTransaction: f, endBatchTransaction: f }), false);
   assert.equal(seriesBatchAvailable({ startBatchTransaction: f }), false);
   assert.equal(seriesBatchAvailable({}), false);
   assert.equal(seriesBatchAvailable(null), false);
   assert.equal(seriesBatchStarted({ gCalBatchTransaction: { commit: f } }), true);
   assert.equal(seriesBatchStarted({ gCalBatchTransaction: {} }), false);
   assert.equal(seriesBatchStarted({ gCalBatchTransaction: null }), false);
+});
+
+// Ablauf von „Diesen und folgende“ an einem Attrappen-Fenster: Rückfrage und Teilen der Serie
+// sind ersetzt, alles andere (Prüfungen vor dem Dialog, Speichern) läuft wie in Thunderbird
+function folgendeFenster({ start = true, end = true, stapel = true, stapelBeimStart = true } = {}) {
+  const x = lade();
+  const ctx = x.context;
+  const calUtils = {
+    acl: { isCalendarWritable: () => true, userCanModifyItem: () => true },
+    item: { findWindow: () => null },
+  };
+  class CalModifyTransaction {
+    constructor(...args) {
+      this.args = args;
+    }
+  }
+  ctx.ChromeUtils.importESModule = name =>
+    String(name).includes("calUtils") ? { cal: calUtils } :
+      String(name).includes("CalTransactionManager") ? { CalModifyTransaction } : {};
+  ctx.askOccurrenceFollowing = () => 2;
+  const split = { head: { teil: "head" }, tail: { teil: "tail" } };
+  ctx.splitSeries = () => split;
+  const calendar = { id: "k1" };
+  const parent = { calendar };
+  const occ = { isEvent: () => true, parentItem: parent, recurrenceId: {}, calendar };
+  const log = { modify: [], dialog: [], tx: [], commit: [] };
+  const batch = { commit: t => (log.commit.push(t), Promise.resolve()) };
+  const win = {
+    calendarViewController: { deleteOccurrences() {} },
+    modifyEventWithDialog: (item, prompt) => log.modify.push({ item, prompt }),
+    openEventDialog: (item, cal, mode, onSave) => log.dialog.push({ item, mode, onSave }),
+    doTransaction: (action, item) => (log.tx.push({ action, item }), Promise.resolve()),
+  };
+  if (start) {
+    win.startBatchTransaction = () => {
+      if (stapelBeimStart) {
+        win.gCalBatchTransaction = batch;
+      }
+    };
+  }
+  if (end) {
+    win.endBatchTransaction = () => {
+      if (stapel) {
+        win.gCalBatchTransaction = null;
+      }
+    };
+  }
+  if (stapel) {
+    win.gCalBatchTransaction = null;
+  }
+  x.hookFollowingOccurrences(win, []);
+  return { win, occ, parent, split, log };
+}
+
+test("Diesen und folgende: ist Thunderbirds Stapel von außen nicht sichtbar, öffnet sich sofort die ganze Serie statt des Dialogs", () => {
+  const { win, occ, parent, log } = folgendeFenster({ stapel: false });
+  win.modifyEventWithDialog(occ);
+  assert.equal(log.dialog.length, 0, "kein Dialog, dessen Speichern scheitern würde");
+  assert.equal(log.modify.length, 1);
+  assert.equal(log.modify[0].item, parent);
+  assert.equal(log.modify[0].prompt, false);
+  assert.equal(log.tx.length, 0);
 });

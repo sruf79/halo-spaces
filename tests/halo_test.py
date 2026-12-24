@@ -21947,6 +21947,150 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Schnellfenster: Uhrzeit im Titel gilt am angeklickten Tag, „3-4“ ist keine Uhrzeit, Ergänzung im Titel bleibt nach geändertem Datum (Termin und Aufgabe)", quick_picked_day, results)
 
+    def quick_rejected():
+        # Der Kalender lehnt einen neuen Termin ab, ohne selbst etwas zu zeigen (wie CalDAV mit Zwischenspeicher bei
+        # entzogenem Schreibrecht): früher war die Eingabe ohne Meldung weg. Jetzt Hinweis unten im Fenster, und das
+        # Schnellfenster ist mit allem Eingegebenen wieder offen; beim zweiten Mal nur der Hinweis mit „Edit“ (kein Kreis),
+        # „Edit“ holt es zurück; in einem anderen Kalender entsteht genau ein Termin mit derselben Kennung, der Hinweis ist
+        # weg. Ist inzwischen ein anderes Schnellfenster offen, bleibt dessen Eingabe. Gegenprobe: Erfolg ohne Hinweis
+        res = m.js(CAL_CHECK_JS + r'''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          erwartet(/quick create add error|Halo Test: abgelehnt/);
+          await toCalendar();
+          const c = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://")); c.name = "Halo Ablehner"; cal.manager.registerCalendar(c);
+          const raw = c.wrappedJSObject || c, ids = [];
+          let warten = null;
+          raw.addItem = async item => { ids.push(item.id); await warten; throw Components.Exception("Halo Test: abgelehnt", Cr.NS_ERROR_FAILURE); };
+          const notes = () => [...d.querySelectorAll("#messenger-notification-bottom notification-message")].filter(n => /^mc-save-failed/.test(n.getAttribute("value")));
+          const text = n => n.label || n.messageText?.textContent || n.shadowRoot?.textContent || "";
+          const editBtn = n => n.buttonContainer?.querySelector(".notification-button") || n.querySelector(".notification-button");
+          const set = (input, v) => { if (typeof v == "boolean") input.checked = v; else input.value = v; input.dispatchEvent(new w.Event("change", { bubbles: true })); };
+          const title = (f, t) => { f.title.value = t; f.title.dispatchEvent(new w.Event("input", { bubbles: true })); };
+          const offen = async () => bis(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, "Schnellfenster offen", 5000);
+          const zu = async () => { qp.hidePopup(); await bis(() => qp.state == "closed", "Schnellfenster zu", 4000); };
+          const stand = f => ({ title: f.title.value, start: f.startDate.value + " " + f.startTime.value, end: f.endTime.value, loc: f.location.value, notes: f.notes.value,
+            repeat: f.repeat.value, alert: f.alert.value, cal: cal.manager.getCalendarById(f.calendar.value)?.name });
+          const druecken = async n => { const b = await bis(() => { const x = editBtn(n); return x && !x.disabled && x; }, "Knopf Edit bereit", 5000); b.click(); };
+          const morgen = new Date(); morgen.setDate(morgen.getDate() + 1); morgen.setHours(9, 0, 0, 0);
+          const out = {}, made = [];
+          const all = async t => (await testCalendar().getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == t);
+          // (bis() fragt nur einmal, wenn die Bedingung selbst auf den Kalender wartet)
+          const gefunden = async t => { for (let i = 0; i < 100; i++) { const x = (await all(t))[0]; if (x) return x; await wait(50); } throw new Error(`nicht angelegt: ${t}`); };
+          let qp;
+          try {
+            enh.openQuickCreate(w, "event", null, { start: morgen, allDay: false });
+            qp = await offen(); let f = qp.__mc;
+            set(f.calendar, c.id);
+            title(f, "Halo Ablehnung 11 Uhr"); f.location.value = "Wien"; f.notes.value = "Unterlagen";
+            set(f.repeat, "WEEKLY"); set(f.alert, "PT15M");
+            const vorher = stand(f);
+            qp.hidePopup();
+            await bis(() => notes().length == 1, "Hinweis nach der Ablehnung", 5000);
+            await offen();
+            out.first = { same: JSON.stringify(stand(f)) == JSON.stringify(vorher), stand: stand(f), text: text(notes()[0]), edit: !!editBtn(notes()[0]) };
+            // unverändert geschlossen: noch ein Versuch, dann nur der Hinweis mit „Edit“
+            await zu();
+            await bis(() => ids.length == 2 && notes().length == 1 && editBtn(notes()[0]), "Hinweis mit Edit", 5000); await ruhig(400);
+            out.second = { state: qp.state, edit: editBtn(notes()[0]).getAttribute("label") || editBtn(notes()[0]).textContent };
+            await druecken(notes()[0]); await offen();
+            out.again = JSON.stringify(stand(f)) == JSON.stringify(vorher);
+            set(f.calendar, testCalendar().id);
+            await zu();
+            const it = await gefunden("Halo Ablehnung"); made.push(it);
+            await bis(() => !notes().length, "Hinweis weg", 4000);
+            out.saved = { n: (await all("Halo Ablehnung")).length, hour: it.startDate.hour, loc: it.getProperty("LOCATION"), rule: !!it.recurrenceInfo, alarms: it.getAlarms().length,
+              id: ids.length == 2 && ids.every(i => i && i == it.id) };
+            // Antwort kommt erst, wenn schon ein anderes Schnellfenster offen ist
+            let weiter; warten = new Promise(r => (weiter = r));
+            enh.openQuickCreate(w, "event"); await offen(); set(f.calendar, c.id); title(f, "Halo Spaet"); await zu();
+            enh.openQuickCreate(w, "event"); await offen(); set(f.calendar, testCalendar().id); title(f, "Halo Danach");
+            weiter(); warten = null;
+            await bis(() => notes().length == 1, "später Hinweis", 5000); await ruhig(300);
+            out.busy = { title: f.title.value, state: qp.state, text: text(notes()[0]) };
+            await druecken(notes()[0]);
+            await bis(() => qp.state == "open" && f.title.value == "Halo Spaet", "späte Eingabe zurück", 5000);
+            made.push(await gefunden("Halo Danach"));
+            // „Delete“ verwirft; Gegenprobe oben: „Halo Danach“ ohne Hinweis
+            qp.__mcDiscard(); await bis(() => qp.state == "closed", "Schnellfenster zu", 4000); await ruhig(300);
+            out.end = { notes: notes().length, tries: ids.length };
+          } finally {
+            await shutPop(qp);
+            for (const n of notes()) n.remove();
+            for (const it of made) try { await testCalendar().deleteItem(it); } catch {}
+            cal.manager.unregisterCalendar(c);
+          }
+          return out;''' % ADDON_ID)
+        a, b, s, u = (res.get(k) or {} for k in ("first", "second", "saved", "busy"))
+        ok = (a.get("same") and a["stand"]["loc"] == "Wien" and a["stand"]["cal"] == "Halo Ablehner" and "“Halo Ablehnung”" in a.get("text", "")
+              and "Halo Ablehner" in a["text"] and not a.get("edit") and b.get("state") == "closed" and (b.get("edit") or "").strip() == "Edit" and res.get("again")
+              and s == {"n": 1, "hour": 11, "loc": "Wien", "rule": True, "alarms": 1, "id": True}
+              and u.get("title") == "Halo Danach" and u.get("state") == "open" and "Halo Spaet" in u.get("text", "") and res.get("end") == {"notes": 0, "tries": 3})
+        return ok, f"{res}"
+    check("Schnellfenster: lehnt der Kalender den Termin ab, erscheint ein Hinweis und die Eingabe ist wieder da (zweites Mal über „Edit“), anderer Kalender legt genau einen an", quick_rejected, results)
+
+    def new_task_rejected():
+        # wie oben für „New Task“ unter den Aufgaben (Karten und Kanban): Hinweis, der Titel steht wieder in der Zeile; nach
+        # dem Verlassen der Zeile holt ihn „Edit“ dorthin zurück; nimmt der Kalender wieder an, entsteht genau eine Aufgabe
+        res = m.js(r'''
+          erwartet(/new task error|Halo Test: abgelehnt/);
+          await toCalendar();
+          const c = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://")); c.name = "Halo Ablehner"; cal.manager.registerCalendar(c);
+          const raw = c.wrappedJSObject || c, orig = raw.addItem, ids = [];
+          raw.addItem = async item => { ids.push(item.id); throw Components.Exception("Halo Test: abgelehnt", Cr.NS_ERROR_FAILURE); };
+          const notes = () => [...d.querySelectorAll("#messenger-notification-bottom notification-message")].filter(n => /^mc-save-failed/.test(n.getAttribute("value")));
+          const editBtn = n => n.buttonContainer?.querySelector(".notification-button") || n.querySelector(".notification-button");
+          const vorher = w.getSelectedCalendar?.()?.id, liste = Services.prefs.getCharPref("extensions.mailcards.taskList", "all"),
+            sicht = Services.prefs.getCharPref("extensions.mailcards.taskView", "list");
+          const waehle = async id => { const li = await bis(() => d.querySelector(`#calendar-list > li[calendar-id="${id}"]`), "Liste in der Seitenleiste", 4000);
+            li.click(); await bis(() => w.getSelectedCalendar()?.id == id, "Liste gewählt", 4000); };
+          const out = {};
+          try {
+            tm.openTab("tasks", {}); await ruhig(1000);
+            Services.prefs.setCharPref("extensions.mailcards.taskList", "all");
+            await waehle(c.id);
+            const enter = i => i.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            const feld = () => d.querySelector("#mcTaskCards .mc-tc-new input");
+            for (const view of ["list", "board"]) {
+              Services.prefs.setCharPref("extensions.mailcards.taskView", view);
+              await bis(() => d.documentElement.hasAttribute("mc-task-board") == (view == "board"), `Ansicht ${view}`, 4000);
+              const row = await bis(() => { const r = d.querySelector(view == "board" ? "#mcTaskCards .mc-tb-col .mc-tc-new" : "#mcTaskCards > .mc-tc-new"); return r?.getBoundingClientRect().width && r; }, "Zeile New Task", 4000);
+              row.dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, button: 0 }));
+              const input = await bis(feld, "Eingabefeld", 3000);
+              ids.length = 0;
+              input.value = `Halo Abgelehnt ${view}`; enter(input);
+              await bis(() => notes().length == 1, "Hinweis", 5000);
+              const o = (out[view] = { back: feld()?.value, edit: !!editBtn(notes()[0]) });
+              // Zeile verlassen: noch ein Versuch, danach nur der Hinweis mit „Edit“
+              input.blur();
+              await bis(() => ids.length == 2 && notes().length == 1 && editBtn(notes()[0]) && !feld(), "Hinweis mit Edit", 5000);
+              const btn = await bis(() => { const b = editBtn(notes()[0]); return b && !b.disabled && b; }, "Knopf bereit", 5000);
+              btn.click();
+              o.again = (await bis(feld, "Zeile wieder offen", 4000)).value;
+              const ablehnen = raw.addItem;
+              raw.addItem = function (item) { ids.push(item.id); return orig.call(this, item); };
+              enter(feld());
+              const da = async () => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == `Halo Abgelehnt ${view}`);
+              for (let i = 0; i < 100 && !(await da()).length; i++) await wait(50); await ruhig(400);
+              o.n = (await da()).length; o.sameId = ids.length == 3 && new Set(ids).size == 1; o.notes = notes().length;
+              raw.addItem = ablehnen;
+              feld()?.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+              await bis(() => !feld(), "Zeile zu", 3000);
+            }
+          } finally {
+            for (const n of notes()) n.remove();
+            Services.prefs.setCharPref("extensions.mailcards.taskView", sicht); Services.prefs.setCharPref("extensions.mailcards.taskList", liste);
+            if (vorher) await waehle(vorher).catch(() => {});
+            // (die Aufgabenliste zeigte sie sonst auch ohne den Kalender weiter)
+            for (const x of await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)) await c.deleteItem(x);
+            cal.manager.unregisterCalendar(c);
+            await toMail();
+          }
+          return out;''')
+        ok = all(res.get(v) == {"back": f"Halo Abgelehnt {v}", "edit": False, "again": f"Halo Abgelehnt {v}", "n": 1, "sameId": True, "notes": 0} for v in ("list", "board"))
+        return ok, f"{res}"
+    check("Aufgaben: lehnt der Kalender eine neue Aufgabe ab, erscheint ein Hinweis und der Titel steht wieder in der Zeile (Karten und Kanban)", new_task_rejected, results)
+
     def quick_late_allday():
         # Doppelklick auf einen Tag um 23:15: der Termin bleibt an diesem Tag
         # (Uhrzeit im Experiment-Modul kurz auf 23:15 gestellt)

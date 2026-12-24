@@ -18,9 +18,10 @@
 // gleich wie beim Öffnen = nichts eingegeben, beim Schließen verworfen. Ein
 // neues Feld im Schnellfenster gehört hierher, sonst ginge seine Eingabe
 // verloren (tests/logik/schnellfenster.test.mjs)
+const QUICK_FIELDS = ["title", "location", "notes", "allDay", "startDate", "startTime", "endDate", "endTime",
+  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "calendar"];
 function quickFieldState(f) {
-  return JSON.stringify(["title", "location", "notes", "allDay", "startDate", "startTime", "endDate", "endTime",
-    "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "calendar"]
+  return JSON.stringify(QUICK_FIELDS
     .map(k => (f[k].type == "checkbox" ? f[k].checked : String(f[k].value).trim())));
 }
 
@@ -44,6 +45,44 @@ function quickTitle(text, last, parse) {
   return r.start && key(r) == key(last.parsed) ? r.title : now;
 }
 
+// Neuer Termin bzw. neue Aufgabe vom Kalender abgelehnt (z. B. Schreibrecht auf
+// dem Server entzogen; Thunderbird sagt bei Kalendern mit Zwischenspeicher
+// nichts): Hinweis unten im Hauptfenster. edit (wenn die Eingabe nicht schon
+// wieder offen ist): Knopf „Edit“, er holt sie zurück; gibt er false zurück,
+// bleibt der Hinweis stehen. Ergebnis: Funktion, die den Hinweis entfernt
+let saveFailedCount = 0;
+const saveFailedNotes = new Set();
+function showSaveFailed(w, title, calendar, edit = null) {
+  const box = w.specialTabs.msgNotificationBar;
+  let gone = false, note = null;
+  const remove = () => {
+    gone = true;
+    saveFailedNotes.delete(remove);
+    if (note?.isConnected && !w.closed) {
+      box.removeNotification(note, true);
+    }
+  };
+  saveFailedNotes.add(remove);
+  const buttons = edit ? [{ label: tr("Edit"), accessKey: "", callback: () => {
+    if (edit() !== false) {
+      remove();
+    }
+    return true; // (entfernt ist er schon, ohne Animation)
+  } }] : [];
+  // (je Ablehnung ein eigener Hinweis: jeder hält seine Eingabe)
+  Promise.resolve(box.appendNotification(`mc-save-failed-${++saveFailedCount}`, {
+    label: tr("“{title}” couldn’t be saved to “{calendar}”.", { title, calendar: calendar.name }),
+    priority: box.PRIORITY_WARNING_HIGH,
+    eventCallback: what => what == "removed" && saveFailedNotes.delete(remove),
+  }, buttons)).then(n => {
+    note = n;
+    if (gone) {
+      box.removeNotification(note, true);
+    }
+  }).catch(e => log("save failed note error", String(e).slice(0, 160)));
+  return remove;
+}
+
 class EnhancerKalender {
   // ---------------------------------------------------------------------------
   // Schnellfenster „Neuer Termin / Neue Aufgabe“ wie in Apple Kalender: ein
@@ -54,7 +93,8 @@ class EnhancerKalender {
   // eigene Transaktion (damit „Rückgängig“ funktioniert).
   // ---------------------------------------------------------------------------
   // preset (Doppelklick im Kalender): { start: Date, allDay, at: {x, y} (Bildschirm), calendar }
-  openQuickCreate(w, mode = "event", anchor = null, preset = null) {
+  // restore: abgelehnte Eingabe wieder zeigen (panel.__mcEntered bzw. nur { values: { title } })
+  openQuickCreate(w, mode = "event", anchor = null, preset = null, restore = null) {
     const d = w.document;
     const X = "http://www.w3.org/1999/xhtml";
     let cal, CalEvent, CalTodo, CalAlarm, CalRecurrenceInfo;
@@ -195,6 +235,7 @@ class EnhancerKalender {
         // (beim Entladen nichts mehr anlegen)
         panel.__mcDone = true;
         panel.remove();
+        saveFailedNotes.forEach(remove => remove());
       });
 
       // --- Verhalten ---
@@ -302,6 +343,47 @@ class EnhancerKalender {
         panel.__mcAlertCustomParts?.panel.hidePopup();
       };
       panel.__mcResetCustom = resetCustom;
+      // Alles Eingegebene festhalten und wieder einsetzen (abgelehnter Termin):
+      // das Fenster kann bis zur Antwort des Servers schon neu benutzt sein
+      const entered = () => ({
+        mode: state.mode,
+        values: Object.fromEntries(QUICK_FIELDS.map(k => [k, f[k].type == "checkbox" ? f[k].checked : f[k].value])),
+        exact: [f.startDate.__mcExact, f.endDate.__mcExact],
+        custom: [f.repeat, f.alert].map(x => customOption(x).textContent),
+        state: Object.fromEntries(["__mcRecurrence", "__mcAlarms", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults"].map(k => [k, panel[k]])),
+        attributes: ["data-expanded", "data-allday", "data-due"].filter(a => root.hasAttribute(a)),
+        opened: panel.__mcOpened,
+        uid: panel.__mcUid || cal.getUUID(),
+      });
+      panel.__mcRestore = from => {
+        const values = from.values;
+        // (Kalender zuerst: von ihm hängt ab, welche Sichtbarkeit es gibt)
+        if ([...f.calendar.options].some(o => o.value == values.calendar)) {
+          f.calendar.value = values.calendar;
+          updateColor();
+          updatePrivacy();
+        }
+        for (const k of QUICK_FIELDS.filter(x => x in values && x != "calendar")) {
+          f[k][f[k].type == "checkbox" ? "checked" : "value"] = values[k];
+        }
+        if (from.state) {
+          Object.assign(panel, from.state);
+          [f.startDate.__mcExact, f.endDate.__mcExact] = from.exact;
+          [f.repeat, f.alert].forEach((x, i) => {
+            customOption(x).textContent = from.custom[i];
+            lastChoice.set(x, x.value);
+          });
+          from.attributes.forEach(a => root.toggleAttribute(a, true));
+          panel.__mcSetLastStart(when(f.startDate, f.startTime));
+          updateSummary();
+        } else {
+          panel.__mcApplyNatural();
+        }
+        panel.__mcUid = from.uid;
+        panel.__mcRetry = true;
+        // (gilt als Eingabe: Schließen speichert wieder)
+        panel.__mcTouched = true;
+      };
       const modal = (url, args) => {
         // das Fenster bleibt offen, während der Dialog den Fokus hat
         panel.setAttribute("noautohide", "true");
@@ -780,6 +862,7 @@ class EnhancerKalender {
       const titleNow = () => (panel.__mcManualTime
         ? quickTitle(f.title.value, panel.__mcParsed, readTitle)
         : (panel.__mcParsed?.parsed.title ?? f.title.value).trim());
+      panel.__mcTitleNow = titleNow;
       const applyNatural = () => {
         if (panel.__mcManualTime) {
           return;
@@ -835,6 +918,9 @@ class EnhancerKalender {
           return;
         }
         const untouched = !panel.__mcTouched && quickFieldState(f) == panel.__mcStart;
+        // (Hinweis zur wieder geöffneten Eingabe: mit ihr weg, ein neuer Versuch meldet sich selbst)
+        panel.__mcFailed?.();
+        panel.__mcFailed = null;
         if (!panel.__mcDone && !untouched) {
           save();
         }
@@ -968,16 +1054,50 @@ class EnhancerKalender {
         if (!calendar) {
           return;
         }
-        let added;
-        panel.__mcAdding = new Promise(resolve => (added = resolve));
+        const input = entered();
+        const retry = panel.__mcRetry;
+        const tab = w.document.getElementById("tabmail")?.currentTabInfo;
+        // eigene Kennung: hat der Server den Termin trotz Fehler doch
+        // angenommen, entsteht beim nächsten Versuch kein zweiter
+        item.id = input.uid;
+        let added, failed = false;
+        const adding = new Promise(resolve => (added = resolve));
+        panel.__mcAdding = adding;
         try {
           await w.doTransaction("add", item, calendar, null, null);
         } catch (e) {
           log("quick create add error", String(e).slice(0, 160));
+          failed = true;
         } finally {
           added();
-          panel.__mcAdding = null;
+          if (panel.__mcAdding == adding) {
+            panel.__mcAdding = null;
+          }
         }
+        if (failed && panel.isConnected && !w.closed && !Services.startup.shuttingDown) {
+          rejected(item.title, calendar, input, retry, tab);
+        }
+      };
+      // Abgelehnt: melden und die Eingabe zurückgeben. Beim ersten Mal gleich
+      // wieder öffnen, sonst über „Edit“ im Hinweis: beim zweiten Mal (kein Kreis
+      // aus Schließen, Ablehnen und Öffnen), in anderem Tab oder Fenster, bei
+      // schon wieder benutztem Schnellfenster und bei Servern ohne
+      // Zwischenspeicher (dort öffnet Thunderbird selbst ein Fehlerfenster, das
+      // das Schnellfenster gleich wieder schlösse)
+      const rejected = (title, calendar, input, retry, tab) => {
+        const reopen = () => {
+          const { anchor: at, preset: from } = input.opened;
+          this.openQuickCreate(w, input.mode, at?.isConnected ? at : null, from, input);
+        };
+        const active = Services.focus.activeWindow;
+        const here = (!active || active == w) && w.document.getElementById("tabmail")?.currentTabInfo == tab;
+        const ownDialog = calendar.type == "caldav" && !calendar.getProperty("cache.enabled");
+        if (retry || !here || ownDialog || panel.state != "closed") {
+          showSaveFailed(w, title, calendar, reopen);
+          return;
+        }
+        reopen();
+        panel.__mcFailed = showSaveFailed(w, title, calendar);
       };
       // Teilnehmer: vorerst Thunderbirds großes Fenster mit allem Eingegebenen
       // (dort angelegt, hier nicht noch einmal)
@@ -1022,7 +1142,7 @@ class EnhancerKalender {
       const again = event => {
         if (event.target == panel) {
           panel.removeEventListener("popuphidden", again);
-          this.openQuickCreate(w, mode, anchor, preset);
+          this.openQuickCreate(w, mode, anchor, preset, restore);
         }
       };
       panel.addEventListener("popuphidden", again);
@@ -1032,6 +1152,9 @@ class EnhancerKalender {
       return;
     }
     panel.__mcDone = false;
+    panel.__mcOpened = { anchor, preset };
+    panel.__mcUid = null;
+    panel.__mcRetry = false;
     panel.__mcTouched = false;
     panel.__mcStart = null;
     const f = panel.__mc;
@@ -1092,6 +1215,9 @@ class EnhancerKalender {
       f.calendar.value = preset.calendar.id;
       f.calendar.dispatchEvent(new w.Event("change", { bubbles: true }));
     }
+    if (restore) {
+      panel.__mcRestore(restore);
+    }
     // Ausgangsstand nach allem Vorbelegen
     panel.__mcStart = quickFieldState(f);
     // Das Fenster ist 380 px breit. Thunderbird schiebt es am Bildschirmrand
@@ -1116,7 +1242,7 @@ class EnhancerKalender {
         li.className = "mc-qc-ghost";
         const name = gd.createElementNS(X, "span");
         name.className = "mc-ghost-title";
-        name.textContent = tr("New Event");
+        name.textContent = panel.__mcTitleNow() || tr("New Event");
         li.append(name);
         const start = f.startDate.value ? when(f.startDate, f.startTime) : null;
         if (start && !f.allDay.checked) {

@@ -20,11 +20,11 @@ test("Wetter: ausdrückliche Wahl im Gebietsschema (-u-mu-) geht der Region vor"
   assert.equal(Weather.tempUnit("de-AT-u-ca-gregory-mu-fahrenhe"), "F");
 });
 
-test("Wetter: Temperatur gerundet mit Einheit, unter null mit echtem Minus (U+2212), ohne Wert leer", () => {
+test("Wetter: Temperatur gerundet mit Einheit, unter null mit Bindestrich (U+002D), ohne Wert leer", () => {
   assert.equal(Weather.tempText(12.3, "de-AT"), "12 °C");
   assert.equal(Weather.tempText(12.3, "en-US"), "54 °F");
-  assert.equal(Weather.tempText(-40, "en-US"), "\u221240 °F");
-  assert.equal(Weather.tempText(-1.2, "de-AT"), "\u22121 °C");
+  assert.equal(Weather.tempText(-40, "en-US"), "-40 °F");
+  assert.equal(Weather.tempText(-1.2, "de-AT"), "-1 °C");
   assert.equal(Weather.tempText(-0.4, "de-AT"), "0 °C");
   assert.equal(Weather.tempText(0, "en-US"), "32 °F");
   assert.equal(Weather.tempText(null, "en-US"), "");
@@ -41,4 +41,14 @@ test("Wetter: Ort geht der Systemregion vor (en-US-Oberfläche, Ort in Österrei
   assert.equal(Weather.tempUnit("en-US", ""), "F");
   assert.equal(Weather.tempUnit("de-AT", ""), "C");
   assert.equal(Weather.tempUnit("en-US-u-mu-celsius", "America/New_York"), "C");
+});
+
+test("Wetter: kurze Temperatur für die Today-Pane – nur Zahl mit Gradzeichen, ohne Wert leer", () => {
+  assert.equal(Weather.tempShort(7.2, "de-AT"), "7°");
+  assert.equal(Weather.tempShort(-12.4, "de-AT"), "-12°");
+  assert.equal(Weather.tempShort(-0.4, "de-AT"), "0°");
+  assert.equal(Weather.tempShort(38.9, "en-US"), "102°");
+  assert.equal(Weather.tempShort(12.3, "en-US", "Europe/Vienna"), "12°");
+  assert.equal(Weather.tempShort(null, "de-AT"), "");
+  assert.equal(Weather.tempShort(undefined, "de-AT"), "");
 });

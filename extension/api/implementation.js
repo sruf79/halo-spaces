@@ -6431,6 +6431,22 @@ function isArchiveKey(event) {
   return String(event.key).toLowerCase() == "a" && !event.metaKey && !event.ctrlKey && !event.altKey &&
     !event.shiftKey && !event.repeat;
 }
+// Befehlstaste im Aufgabenfenster: "close" (⌘W, bleibt auch beim Tippen), "duplicate" (⌘D, nicht
+// beim Tippen in Titel oder Notiz: inField), "open" (⌘O, nicht im eigenen Fenster) oder null
+function taskWindowKey(event, { solo, mac, inField }) {
+  if (event.altKey || event.shiftKey ||
+    !(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) {
+    return null;
+  }
+  const key = String(event.key).toLowerCase();
+  if (solo && key == "w") {
+    return "close";
+  }
+  if (key == "d") {
+    return inField ? null : "duplicate";
+  }
+  return key == "o" && !solo ? "open" : null;
+}
 // Element als Tab-Station mit Namen; on=false nimmt die Station wieder weg (nur lesbare Aufgabe)
 function keyStation(node, on, name = "") {
   if (!node) {
@@ -7681,19 +7697,22 @@ function hookTaskInfo(win, restorers, solo = null) {
   moreBtn.addEventListener("command", openMore);
   // ⌘D und ⌘O in der Aufgabenliste (wie im „…“-Menü angezeigt)
   const onKey = event => {
-    if (doc.documentElement.getAttribute("mc-tab") != "tasks" || event.altKey || event.shiftKey ||
-      !(IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) ||
+    if (doc.documentElement.getAttribute("mc-tab") != "tasks" ||
       (!solo && !(event.target == tree || event.target.closest?.("#calendar-task-tree, #mcTaskCards"))) || !tree.currentTask) {
       return;
     }
-    const key = event.key.toLowerCase();
-    if (solo && key == "w") {
+    // Tippen in Titel oder Notiz (die Notiz ist ein Rahmen mit designMode)
+    const t = event.target;
+    const inField = !!(t && (/^(input|textarea)$/i.test(t.localName || "") || t.isContentEditable ||
+      t.ownerDocument?.designMode == "on"));
+    const aktion = taskWindowKey(event, { solo, mac: IS_MAC, inField });
+    if (aktion == "close") {
       event.preventDefault();
       win.close();
-    } else if (key == "d" || (key == "o" && !solo)) {
+    } else if (aktion == "duplicate" || aktion == "open") {
       event.preventDefault();
       event.stopPropagation();
-      (key == "d" ? duplicateTask : openTask)();
+      (aktion == "duplicate" ? duplicateTask : openTask)();
     }
   };
   win.addEventListener("keydown", onKey, true);

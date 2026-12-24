@@ -967,6 +967,10 @@ const FifthSpace = {
       let right = Math.min(row.right, br.right) - 12;
       if (tg?.width && tg.left < right + 12) {
         right = tg.left - 12;
+      } else if (!tg?.width) {
+        // ohne Today-Knopf (abgeschaltet, GitHub #92): 12 px vor den
+        // Fensterknöpfen von Windows/Linux bzw. dem Fensterrand
+        right = Math.min(right, row.right - 12 - Math.max(captionWidth(d), rowTail(d)));
       }
       const st = tab.root.style;
       st.setProperty("--mc-web-top", `${Math.round(row.top)}px`);
@@ -1215,6 +1219,14 @@ const FifthSpace = {
     };
     const mo = addons ? new w.MutationObserver(later) : null;
     mo?.observe(addons, { childList: true });
+    // Today-Knopf ein- oder abgeschaltet (GitHub #92): die Adresszeile nutzt
+    // den Platz gleich, ohne Neustart (die Seite selbst ändert ihre Größe nicht)
+    const moBtn = new w.MutationObserver(() => {
+      if (webTabs.has(tm.currentTabInfo)) {
+        placeWeb(tm.currentTabInfo);
+      }
+    });
+    moBtn.observe(root, { attributes: true, attributeFilter: ["mc-no-today-btn"] });
     const prefs = [FIFTH_PREF, FIFTH_ADDON_PREF, FIFTH_URL_PREF];
     const obs = { observe: later };
     prefs.forEach(p => Services.prefs.addObserver(p, obs));
@@ -1229,6 +1241,7 @@ const FifthSpace = {
       openTab.restore(); // (tote Hüllen ab, fremde bleiben; die Funktion des Elements gilt wieder)
       scheme.removeEventListener("change", onScheme);
       mo?.disconnect();
+      moBtn.disconnect();
       unobserve();
       w.removeEventListener("unload", unobserve);
       reset();

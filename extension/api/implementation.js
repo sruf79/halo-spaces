@@ -169,6 +169,9 @@ const TOOLBAR_PREF = "extensions.mailcards.toolbarApplied";
 const PREVIEW_PREF = "extensions.mailcards.previewLines";
 // Lichtschein und gefärbte Trennlinie in der Seitenleiste (Maintainer 13.11.2026), Standard an
 const GLOW_PREF = "extensions.mailcards.sidebarGlow";
+// Today-Pane-Knopf oben rechts zeigen (Häkchen im Fenster „Customize Toolbar“,
+// GitHub #92), Standard an; aus setzt mc-no-today-btn am Wurzelelement
+const TODAY_BTN_PREF = "extensions.mailcards.todayButton";
 // Filter über der Mailliste wie Apple Mail: Klick schaltet ihn ein, Halten
 // oder Rechtsklick wählt die Bedingungen (alle müssen zutreffen); Schlüssel
 // sind Thunderbirds Schnellfilter, Standard „Ungelesen“
@@ -17991,6 +17994,39 @@ class CardEnhancer {
       updateGlow();
     };
 
+    // Today-Pane-Knopf abschaltbar (Häkchen „Show Today Pane button“ im
+    // Fenster „Customize Toolbar“, GitHub #92): Merkmal mc-no-today-btn am
+    // Wurzelelement, beim Einrichten des Fensters und bei jeder Änderung der
+    // Einstellung (auch aus einem anderen Hauptfenster); danach Toolbar neu
+    // anordnen, damit Suchfeld und Knöpfe den Platz gleich nutzen
+    const hookTodayBtnPref = () => {
+      if (w.__mcTodayBtnObs) {
+        return;
+      }
+      const root = w.document.documentElement;
+      const sync = () => {
+        const off = !Services.prefs.getBoolPref(TODAY_BTN_PREF, true);
+        if (root.hasAttribute("mc-no-today-btn") == off) {
+          return;
+        }
+        root.toggleAttribute("mc-no-today-btn", off);
+        this.sideEdgeUpdaters?.forEach(fn => fn());
+      };
+      const obs = { observe: sync };
+      w.__mcTodayBtnObs = obs;
+      Services.prefs.addObserver(TODAY_BTN_PREF, obs);
+      // geschlossenes Hauptfenster: gleich austragen, nicht erst beim Deaktivieren
+      const unobserve = () => Services.prefs.removeObserver(TODAY_BTN_PREF, obs);
+      w.addEventListener("unload", unobserve, { once: true });
+      this.restorers.push(() => {
+        unobserve();
+        w.removeEventListener("unload", unobserve);
+        root.removeAttribute("mc-no-today-btn");
+        delete w.__mcTodayBtnObs;
+      });
+      sync();
+    };
+
     // Today-Pane ein-/ausblenden: Knopf unten rechts (Gegenstück zum
     // Bereiche-Knopf unten links) statt des ✕ oben in der Today-Pane
 
@@ -20281,6 +20317,7 @@ class CardEnhancer {
       ["UpdateNote.hook", () => UpdateNote.hook(w, this.restorers)],
       ["FifthSpace.attach", () => FifthSpace.attach(w, this.restorers)],
       ["hookLooseTabs", () => hookLooseTabs(w, this.restorers)],
+      ["hookTodayBtnPref", hookTodayBtnPref],
       ["hookTodayToggle", hookTodayToggle],
       ["hookSplitterReset", () => hookSplitterReset(w.document)],
       ["hookListHeader", hookListHeader],

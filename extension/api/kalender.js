@@ -2193,19 +2193,25 @@ const AlarmAlerts = {
     } catch (e) {
       log("alarm dismiss error", String(e).slice(0, 120));
     }
-    // Kalender mit Offline-Kopie melden den Fehler erst nach der Antwort: zwei Sekunden Nachlauf
-    Promise.resolve(job).catch(e => log("alarm dismiss error", String(e).slice(0, 120))).finally(() => setTimeout(done, 2000));
+    // Kalender mit Offline-Kopie melden den Fehler erst nach der Antwort: zwei Sekunden Nachlauf. Thunderbird 153
+    // nimmt die Zeitgeber bei abgelehntem Speichern erst nach der Antwort weg, darum danach noch einmal stellen
+    Promise.resolve(job).catch(e => log("alarm dismiss error", String(e).slice(0, 120))).finally(() => {
+      this.rearm(item, alarm);
+      setTimeout(done, 2000);
+    });
   },
   // dismissAlarm nimmt alle Zeitgeber des Termins weg und stellt die späteren nur wieder, wenn das Speichern gelingt:
   // bei schreibgeschützten Kalendern nie, bei abgelehntem Speichern auch nicht. Die noch ausstehenden Erinnerungen
-  // hier gleich selbst stellen; gelingt das Speichern, ersetzt Thunderbird sie durch seine eigenen (gleiche Schlüssel)
+  // hier selbst stellen; gelingt das Speichern, ersetzt Thunderbird sie durch seine eigenen (gleiche Schlüssel).
+  // Steht für eine Erinnerung schon ein Zeitgeber, bleibt er: addTimer hielte den alten sonst ungelöscht weiter am Laufen
   rearm(item, fired) {
     try {
       const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
       const service = this.service.wrappedJSObject;
+      const set = service.mTimerMap?.[item.calendar.id]?.[item.hashId] || {};
       for (const alarm of item.getAlarms()) {
         // die eben gemeldete nicht: ein Zeitgeber kann Bruchteile zu früh feuern, sie käme sonst gleich noch einmal
-        if (alarm.action != "DISPLAY" || alarm.icalString == fired.icalString) {
+        if (alarm.action != "DISPLAY" || alarm.icalString == fired.icalString || set[alarm.icalString]) {
           continue;
         }
         let at = cal.alarms.calculateAlarmDate(item, alarm);

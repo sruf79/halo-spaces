@@ -163,12 +163,26 @@ function isDuplicateAt(view, index, memo) {
       return seg.root >= 0 && index - seg.root <= 500 && seg.ids[0] == id;
     }
     // letzte frühere Zeile mit derselben Message-ID, höchstens 500 Zeilen zurück
-    const same = seg.byId.get(id) || [];
-    let prev = -1;
-    for (const k of same) {
-      if (k < index) {
-        prev = k;
+    const earlier = s => {
+      let prev = -1;
+      for (const k of s.byId.get(id) || []) {
+        if (k < index) {
+          prev = k;
+        }
       }
+      return prev;
+    };
+    let prev = earlier(seg);
+    // die gemerkte frühere Kopie an ihrer Zeile nachprüfen (Änderung unterhalb
+    // des geladenen Ausschnitts bei gleicher Zeilenzahl), sonst neu lesen
+    if (prev >= 0 && view.getMsgHdrAt(prev)?.messageId != id) {
+      m.segs.clear();
+      m.latest.clear();
+      seg = conversationSegment(view, at, m);
+      if (!valid(seg)) {
+        return duplicateScan(view, index, top, id);
+      }
+      prev = earlier(seg);
     }
     return prev >= 0 && index - prev <= 500;
   } catch {

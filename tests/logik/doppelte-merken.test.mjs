@@ -152,3 +152,13 @@ test("Zugeklappte Unterhaltung: neueste Mail gemerkt, neu gesucht bei anderer Za
   // ohne Merkliste wie vorher
   assert.equal(latestInThread(v, 4, erste, null).messageId, "neu");
 });
+
+test("Doppelte: verschwundene frühere Kopie bei gleicher Zeilenzahl und gleichem Anfang blendet die verbliebene Kopie nicht aus", () => {
+  const v = ansicht([{ id: "r", level: 0 }, { id: "x", level: 1 }, { id: "b", level: 1 }, { id: "x", level: 1 }]);
+  const memo = new WeakMap();
+  assert.equal(isDuplicateAt(v, 3, memo), true);
+  // erste Kopie gelöscht, neue Antwort vor der zweiten Kopie: Zeilenzahl, Anfang und Zeile 3 gleich
+  v.zeilen = [{ id: "r", level: 0 }, { id: "b", level: 1 }, { id: "neu", level: 1 }, { id: "x", level: 1 }];
+  assert.equal(isDuplicateAt(v, 3, memo), false);
+  assert.equal(isDuplicateAt(v, 2, memo), false);
+});

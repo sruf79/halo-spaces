@@ -1903,7 +1903,13 @@ function captionWidth(doc) {
   if (Services.appinfo.OS == "Darwin") {
     return 0; // auf dem Mac sitzen sie links (Ampel)
   }
-  return Math.round(doc.querySelector("#unifiedToolbarContainer .titlebar-buttonbox-container")?.getBoundingClientRect().width || 0);
+  const row = rectOf(doc.getElementById("unifiedToolbarContainer"));
+  const box = rectOf(doc.querySelector("#unifiedToolbarContainer .titlebar-buttonbox-container"));
+  if (!row?.width || !box?.width) {
+    return 0;
+  }
+  // Knöpfe am Anfang der Zeile (Linux, Fensterknöpfe links) nehmen am Ende keinen Platz weg
+  return box.left + box.width / 2 > row.left + row.width / 2 ? Math.round(box.width) : 0;
 }
 
 // Platz rechts neben der Knopfleiste in der Toolbar-Zeile (Windows/Linux:

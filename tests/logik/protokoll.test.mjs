@@ -27,3 +27,29 @@ test("Protokoll: Nachrichten-Adressen (…-message://) auch ohne Punkt im Server
   const z = logLine(["open", "imap-message://u%40y.example@server/INBOX#1", "mailbox-message://nobody@Local%20Folders/Inbox#2"], false);
   assert.ok(!z.includes("@") && !z.includes("-message://"));
 });
+
+// Altlast leeren: einmal bei ausgeschaltetem „Detailed log“, bei eingeschaltetem später nachgeholt
+async function logge(x, entfernt) {
+  x.context.PathUtils = { join: (...t) => t.join("/"), profileDir: "p" };
+  x.context.IOUtils = {
+    remove: async () => { entfernt.push(1); },
+    stat: async () => ({ size: 1 }),
+    writeUTF8: async () => {},
+  };
+  x.log("zeile");
+  await new Promise(r => setTimeout(r, 20));
+}
+
+test("Protokoll: Altlast wird einmal geleert, mit „Detailed log“ erst nachgeholt, wenn er aus ist", async () => {
+  const entfernt = [];
+  const x = lade({ prefs: { "extensions.mailcards.debug": true } });
+  await logge(x, entfernt);
+  assert.equal(entfernt.length, 0);
+  assert.equal(x.prefs.has("extensions.mailcards.logBereinigt"), false);
+  x.prefs.set("extensions.mailcards.debug", false);
+  await logge(x, entfernt);
+  assert.equal(entfernt.length, 1);
+  assert.equal(x.prefs.get("extensions.mailcards.logBereinigt"), true);
+  await logge(x, entfernt);
+  assert.equal(entfernt.length, 1);
+});

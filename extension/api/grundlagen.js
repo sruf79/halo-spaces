@@ -22,8 +22,8 @@ let logged = 0;
 // Beim Entfernen schreibt nichts mehr ins Protokoll (sonst legt ein später laufender Schreibvorgang die Datei wieder an)
 let logOff = false;
 // Alte Protokolle (aus Versionen, die Adressen mitschrieben) einmal leeren, wenn
-// „Detailed log“ aus ist; Merker in den Einstellungen
-let logAltlastGeprueft = false;
+// „Detailed log“ aus ist; Merker in den Einstellungen (bei „Detailed log“ an wird
+// es nachgeholt, sobald der Schalter aus ist)
 // Ausführliche Einträge (z. B. Absenderadressen beim Bild-Auflösen) nur mit
 // extensions.mailcards.debug = true – Fehler werden immer protokolliert
 function debugLog(...parts) {
@@ -56,12 +56,9 @@ function log(...parts) {
   const detailed = Services.prefs.getBoolPref("extensions.mailcards.debug", false);
   const line = logLine(parts, detailed);
   let altlastLeeren = false;
-  if (!logAltlastGeprueft) {
-    logAltlastGeprueft = true;
-    if (!detailed && !Services.prefs.getBoolPref("extensions.mailcards.logBereinigt", false)) {
-      Services.prefs.setBoolPref("extensions.mailcards.logBereinigt", true);
-      altlastLeeren = true;
-    }
+  if (!detailed && !Services.prefs.getBoolPref("extensions.mailcards.logBereinigt", false)) {
+    Services.prefs.setBoolPref("extensions.mailcards.logBereinigt", true);
+    altlastLeeren = true;
   }
   logChain = logChain
     .then(async () => {

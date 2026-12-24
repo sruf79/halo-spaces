@@ -5540,6 +5540,55 @@ def reading_checks(m, results):
               and abs(r.get("versatz", 99)) <= 2 and r.get("neueGeladen") is True and r.get("umrandet") is True
               and r.get("imOrdner") == "1,2,3,4,6,39,41,42" and abs(r.get("altObenVersatz", 99)) <= 2)
         return ok, f"falsch: {falsch}; {res}"
+    def conversation_loads_in_turn():
+        # Jede Karte ist eine ganze Mailansicht. Leere Karten sind niedrig: früher luden alle in der Umgebung auf einmal (14
+        # von 15), keine war zur Höchstzeit fertig, und die Konversation erschien spät und leer. Soll: bis sie erscheint,
+        # laden höchstens zwei zugleich, und nur solche, die im Blickfeld beginnen; danach laden die in der Nähe, ohne
+        # Zutun, auch beim Blättern bis zur letzten Mail. Gezählt wird, nicht gestoppt (unabhängig vom Rechner)
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder, N = 15;
+          if (!root.containsChildNamed("KonvReihe")) { root.createSubfolder("KonvReihe", null); await bis(() => root.containsChildNamed("KonvReihe"), "Ordner KonvReihe", 4000); }
+          const f = root.getChildNamed("KonvReihe");
+          if (!f.getTotalMessages(false)) { const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            for (let k = 1; k <= N; k++) lf.addMessage(["From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>", `Subject: ${k > 1 ? "Re: " : ""}Halo Reihe`,
+              `Date: ${new Date(Date.now() - (N - k + 1) * 3600000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <halo-reihe-${k}@example.invalid>`,
+              ...(k > 1 ? ["In-Reply-To: <halo-reihe-1@example.invalid>", "References: <halo-reihe-1@example.invalid>"] : []),
+              "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Mail ${k} der Reihe.\n`.repeat(20), ""].join("\r\n"));
+            await bis(() => f.getTotalMessages(false) >= N, "Testmails KonvReihe", 8000); }
+          await groesse(1500, 900);
+          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount > 0, "Ordner KonvReihe", 6000);
+          a3.gViewWrapper.showUnthreaded = true; await ruhig(600); a3.threadTree.selectedIndex = -1; await ruhig(400);
+          const pane = a3.document.getElementById("messagePane"), box = () => a3.document.querySelector("#mcConversation:not(.mc-stack)");
+          const karten = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])], geladen = () => karten().filter(c => c.querySelector("browser"));
+          const out = { zugleich: 0, ausserhalb: 0, vorher: 0 };
+          // bei jeder neuen Mailansicht, solange die Konversation unsichtbar ist: wie viele laden, beginnt die neue im Blickfeld
+          const mo = new a3.MutationObserver(rs => { if (!box()?.classList.contains("mc-conv-loading")) return;
+            const neu = rs.flatMap(r => [...r.addedNodes]).filter(n => n.classList?.contains("mc-conv-browser") && box().contains(n));
+            if (!neu.length) return;
+            const unten = box().getBoundingClientRect().bottom; out.vorher = geladen().length;
+            out.zugleich = Math.max(out.zugleich, geladen().filter(c => !c.__mcFitted).length);
+            out.ausserhalb += neu.filter(n => n.parentNode.getBoundingClientRect().top >= unten).length; });
+          mo.observe(pane, { childList: true, subtree: true });
+          try {
+            a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == `halo-reihe-${N}@example.invalid`);
+            await bis(() => box() && !box().classList.contains("mc-conv-loading"), "Konversation zu sehen", 8000);
+          } finally { mo.disconnect(); }
+          out.karten = karten().length;
+          // danach: alles, was im Blickfeld oder knapp darunter liegt, lädt ohne Zutun
+          const nah = () => { const b = box().getBoundingClientRect(); return karten().filter(c => { const r = c.getBoundingClientRect(); return r.top < b.bottom + 400 && r.bottom > b.top; }); };
+          out.nah = !!(await until(() => nah().every(c => c.__mcFitted), 8000));
+          out.geladen = geladen().length;
+          // bis ans Ende blättern
+          for (let i = 0; i < 60; i++) { const b = box(); if (b.scrollTop + b.clientHeight >= b.scrollHeight - 2 && nah().every(c => c.__mcFitted)) break; b.scrollTop += b.clientHeight; await until(() => nah().every(c => c.__mcFitted), 4000); }
+          const letzte = karten().at(-1); out.letzte = !!letzte?.__mcFitted && letzte.querySelector("browser").contentWindow.gMessage?.messageId == "halo-reihe-1@example.invalid";
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        ok = (res["karten"] == 15 and 1 <= res["zugleich"] <= 2 and res["ausserhalb"] == 0 and res["nah"] and res["letzte"])
+        return ok, f"{res}"
+    check("Leseansicht: Konversation lädt ihre Karten der Reihe nach (bis sie erscheint höchstens zwei zugleich, nur im Blickfeld), danach die in der Nähe und beim Blättern bis zur letzten", conversation_loads_in_turn, results)
+
     check("Leseansicht: Konversation mit mehr als 30 Mails zeigt die neuesten 30 und immer die gewählte, ein Knopf an der Lücke holt die nächsten älteren (Ansicht bleibt stehen, Zahl zählt alle, gelöschte und neue Mails stimmen), beide Reihenfolgen; bis 30 Mails kein Knopf", conversation_long, results)
 
     def conversation_web_page():

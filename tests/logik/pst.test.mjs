@@ -252,6 +252,15 @@ test("PST: Serientermine – Regel aus der Outlook-Struktur (täglich, Werktage,
   assert.deepEqual(n(P.recur(b.slice(0, b.length - 10)).exdays), []);
 });
 
+test("PST: Serie mit mehreren geänderten Terminen (Betreff, Ort) – kein geänderter Termin bleibt als gelöscht stehen", () => {
+  // Wochenbesprechung Mo und Mi, drei Termine auf den Folgetag verschoben (einer mit anderem Betreff), ein Tag wirklich gelöscht;
+  // die Liste der geänderten Termine nennt die neuen Tage, die gelöschten Tage die ursprünglichen
+  const s = P.recur(serie({ freq: 0x200b, type: 1, period: 1, spec: [0b0001010], endType: 0x2022, count: 10, start: "20261102", startMin: 540, endMin: 630,
+    deleted: ["20261104", "20261109", "20261111", "20261116"], modified: ["20261105", "20261112", "20261117"],
+    exceptions: [{ alt: "20261104", neu: "20261105", betreff: "Raum 2" }, { alt: "20261111", neu: "20261112" }, { alt: "20261116", neu: "20261117", betreff: "Anderer Raum" }] }));
+  assert.deepEqual(n(s.exdays), ["20261109"]);
+});
+
 test("PST: Serientermin als VEVENT – Ortszeit mit Zone, UNTIL in UTC, EXDATE; ganztägig als Datum", () => {
   const recur = { rule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO", day: "20261026", startMin: 540, endMin: 630, count: 0, until: "20261130", exdays: ["20261109"] };
   const L = P.vevent({ uid: "s1", summary: "Jour fixe", start: new Date(Date.UTC(2026, 9, 26, 8)), recur, tzid: "Europe/Vienna" }).split("\r\n");

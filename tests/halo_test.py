@@ -5030,6 +5030,212 @@ def reading_checks(m, results):
         return not falsch, f"falsch: {falsch}; {res}"
     check("Leseansicht: Schlagwörter, Stern, Gelesen, Spam, Speichern, Drucken, Öffnen und Regel wirken in der Konversation auf die umrandete Karte bzw. die Karte unter dem Zeiger, nicht auf die Mail der Liste", conversation_card_more_commands, results)
 
+    def conversation_menubar_star():
+        # Konversation, umrandet ist eine Karte, die nicht die Listen-Mail ist: Menüleiste „Message“ und Stern-Knopf zeigen
+        # den Stand der Karte, „Remind Me“ ist grau und ein direkt ausgelöster Punkt seines Untermenüs lässt die Listen-Mail
+        # liegen (vorher zeigten Menü und Knopf die Listen-Mail und „Remind Me“ verschob sie); nach dem Aufheben der Auswahl
+        # zeigt der Stern-Knopf nicht mehr den Stern der alten Karte
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("MsEingang"), gesendet = folder("MsGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Menueleiste", "halo-ms-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Menueleiste", "halo-ms-2", "halo-ms-1", 50);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 1, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 2);
+          const a3 = await openFolder(eingang);
+          const d = w.document, li = d.querySelector('#unifiedToolbarContent > li[item-id="mark-as"]');
+          // die Menüleiste unter Windows/Linux blendet sich bei „popupshowing“ ein: danach wieder wie vorher
+          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const pref = "extensions.mailcards.reminders", erinnerungen = Services.prefs.getStringPref(pref, "");
+          const out = { knopf: !!li };
+          try {
+            const k = hdr(gesendet, "halo-ms-2"), l = hdr(eingang, "halo-ms-1");
+            k.folder.markMessagesFlagged([k], true); l.folder.markMessagesFlagged([l], false); await ruhig(300);
+            await choose(a3, "halo-ms-1", ["halo-ms-1", "halo-ms-2"]);
+            out.vorher = !!li?.hasAttribute("mc-starred");
+            const c = karte(a3, "halo-ms-2");
+            c.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+            await until(() => c.classList.contains("mc-selected") && li?.hasAttribute("mc-starred"), 3000); await ruhig(300);
+            out.umrandet = c.classList.contains("mc-selected");
+            out.knopfKarte = !!li?.hasAttribute("mc-starred");
+            const p = d.getElementById("messageMenuPopup");
+            p.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
+            out.sternText = d.getElementById("markFlaggedMenuItem")?.getAttribute("label");
+            out.erinnernGrau = !!d.getElementById("mcMailRemindMenu")?.disabled;
+            const rp = d.getElementById("mcMailRemindPopup");
+            rp?.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(200);
+            const punkt = rp?.querySelector("menuitem");
+            out.punkt = !!punkt;
+            punkt?.dispatchEvent(new w.Event("command", { bubbles: true }));
+            // feste Pause: „Remind Me“ verschöbe die Mail im Hintergrund, es darf keines kommen
+            await ruhig(1500);
+            out.listeDa = ids(eingang).includes("halo-ms-1");
+            out.erinnerungGleich = Services.prefs.getStringPref(pref, "") == erinnerungen;
+            rp?.dispatchEvent(new w.Event("popuphiding", { bubbles: true }));
+            p.dispatchEvent(new w.Event("popuphiding", { bubbles: true }));
+            // Auswahl der Liste aufheben: die Karten gehen, der Stern-Knopf folgt der leeren Auswahl
+            a3.threadTree.selectedIndex = -1;
+            await until(() => !box(a3) && !li?.hasAttribute("mc-starred"), 3000); await ruhig(300);
+            out.knopfLeer = !li?.hasAttribute("mc-starred");
+          } finally {
+            if (inactive != null) tbm.setAttribute("inactive", inactive);
+            Services.prefs.setStringPref(pref, erinnerungen);
+            for (const h of [...eingang.messages, ...gesendet.messages]) h.folder.markMessagesFlagged([h], false);
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        res = res or {}
+        soll = {"knopf": True, "vorher": False, "umrandet": True, "knopfKarte": True, "sternText": "Remove Star",
+                "erinnernGrau": True, "punkt": True, "listeDa": True, "erinnerungGleich": True, "knopfLeer": True}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Konversation: Menüleiste „Message“ und Stern-Knopf zeigen den Stand der umrandeten Karte, „Remind Me“ ist dann grau und trifft nie die Mail der Liste; ohne Auswahl zeigt der Stern-Knopf nicht mehr die alte Karte", conversation_menubar_star, results)
+
+    def conversation_draft_list_row():
+        # Ordner „Entwürfe“, zwei Entwürfe einer Konversation, die Karte des zweiten umrandet: Doppelklick und Eingabetaste
+        # auf die Zeile des ersten bearbeiten den ersten (vorher den Entwurf der umrandeten Karte, der dann womöglich
+        # gesendet wurde); „Edit Draft“ ohne Ereignis aus der Liste bleibt bei der Karte. ComposeMessage ist eine Attrappe
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("DzEingang"), entwuerfe = folder("DzEntwuerfe", Ci.nsMsgFolderFlags.Drafts);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Zwei Entwuerfe", "halo-dz-1", null, 100);
+            add(entwuerfe, ich, anna, "Re: Halo Zwei Entwuerfe", "halo-dz-2", "halo-dz-1", 50);
+            add(entwuerfe, ich, anna, "Re: Halo Zwei Entwuerfe", "halo-dz-3", "halo-dz-1", 30);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && entwuerfe.getTotalMessages(false) >= 2, "Testmails", 5000);
+          }
+          await index([eingang, entwuerfe], 3);
+          const a3 = await openFolder(entwuerfe);
+          const sent = [], compose = w.ComposeMessage;
+          w.ComposeMessage = (type, format, f, uris) => { sent.push([...uris].map(u => u.split("#").pop()).join()); };
+          const out = {};
+          try {
+            await choose(a3, "halo-dz-2", ["halo-dz-1", "halo-dz-2", "halo-dz-3"]);
+            out.karten = karten(a3).sort();
+            const zweiter = karte(a3, "halo-dz-3");
+            zweiter?.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+            await until(() => zweiter?.classList.contains("mc-selected"), 3000); await ruhig(300);
+            out.umrandet = !!zweiter?.classList.contains("mc-selected");
+            const erster = String(hdr(entwuerfe, "halo-dz-2").messageKey), anderer = String(hdr(entwuerfe, "halo-dz-3").messageKey);
+            const wer = x => (x == erster ? "erster" : x == anderer ? "zweiter" : x);
+            const zeile = () => a3.threadTree.getRowAtIndex(a3.threadTree.selectedIndex);
+            out.zeile = a3.gDBView.hdrForFirstSelectedMessage?.messageId.split("@")[0];
+            zeile().dispatchEvent(new a3.MouseEvent("dblclick", { bubbles: true, button: 0, detail: 2 }));
+            await until(() => sent.length, 3000); await ruhig(300);
+            out.doppelklick = sent.splice(0).map(wer);
+            zeile().dispatchEvent(new a3.KeyboardEvent("keypress", { key: "Enter", bubbles: true }));
+            await until(() => sent.length, 3000); await ruhig(300);
+            out.eingabe = sent.splice(0).map(wer);
+            out.nochUmrandet = !!zweiter?.classList.contains("mc-selected");
+            // Gegenprobe: ohne Ereignis aus der Liste (Menüleiste) bearbeitet „Edit Draft“ den Entwurf der umrandeten Karte
+            a3.commandController.doCommand("cmd_editDraftMsg");
+            await until(() => sent.length, 3000); await ruhig(300);
+            out.menue = sent.splice(0).map(wer);
+          } finally {
+            w.ComposeMessage = compose;
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        res = res or {}
+        soll = {"karten": ["halo-dz-1", "halo-dz-2", "halo-dz-3"], "umrandet": True, "zeile": "halo-dz-2",
+                "doppelklick": ["erster"], "eingabe": ["erster"], "nochUmrandet": True, "menue": ["zweiter"]}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Konversation: Doppelklick und Eingabetaste auf einen Entwurf der Liste bearbeiten diesen, nicht den Entwurf der umrandeten Karte", conversation_draft_list_row, results)
+
+    def conversation_two_tabs():
+        # Zwei Mail-Tabs, im ersten eine Karte mit Schlagwort umrandet: das Schlagwort-Menü der Menüleiste zeigt im zweiten
+        # Tab den Stand von dessen Mail (vorher die Häkchen der Karte im Hintergrund, ein Klick setzte dann falsch), im
+        # ersten wieder den der Karte. Eine neue Antwort im Faden des hinteren Tabs bleibt ungelesen, bis der Tab nach vorn
+        # kommt (Thunderbird schaltet die Mailansicht mit Liste dort nicht unsichtbar)
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("TbEingang"), gesendet = folder("TbGesendet", Ci.nsMsgFolderFlags.SentMail), andere = folder("TbAndere");
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Zwei Tabs", "halo-tb-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Zwei Tabs", "halo-tb-2", "halo-tb-1", 50);
+            add(andere, anna, ich, "Halo Anderer Tab", "halo-tb-x", null, 40);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 1 && andere.getTotalMessages(false) >= 1, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 2);
+          const a3 = await openFolder(eingang);
+          const d = w.document, tm = d.getElementById("tabmail"), erster = tm.currentTabInfo, vorher = new Set(tm.tabInfo);
+          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const neuId = "halo-tb-n" + Date.now().toString(36);
+          const k = hdr(gesendet, "halo-tb-2"), x = hdr(andere, "halo-tb-x");
+          const out = {};
+          let tab2 = null;
+          try {
+            k.folder.addKeywordsToMessages([k], "$label1"); x.folder.removeKeywordsFromMessages([x], "$label1"); await ruhig(300);
+            await choose(a3, "halo-tb-1", ["halo-tb-1", "halo-tb-2"]);
+            const c = karte(a3, "halo-tb-2");
+            c.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+            await until(() => c.classList.contains("mc-selected"), 3000); await ruhig(300);
+            out.umrandet = c.classList.contains("mc-selected");
+            tm.openTab("mail3PaneTab", { folderURI: andere.URI, background: false });
+            tab2 = await bis(() => tm.tabInfo.find(t => !vorher.has(t) && t.mode.name == "mail3PaneTab"), "zweiter Mail-Tab", 8000);
+            const b3 = await bis(() => (cd => cd?.readyState == "complete" && cd.__mcPatched ? cd.defaultView : null)(tab2.chromeBrowser?.contentDocument), "Mailansicht im zweiten Tab", 10000);
+            await bis(() => b3.gFolder?.URI == andere.URI && b3.gDBView?.rowCount >= 1, "Ordner TbAndere", 6000);
+            b3.threadTree.selectedIndex = 0;
+            await until(() => tab2.message?.messageId?.startsWith("halo-tb-x"), 4000); await ruhig(500);
+            out.zweiterVorn = tm.currentTabInfo == tab2 && tab2.message?.messageId?.split("@")[0];
+            const tp = d.getElementById("tagMenu-tagpopup");
+            const haken = async () => {
+              tp.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
+              const r = [...tp.querySelectorAll(":scope > menuitem.mc-tag-item[checked]")].map(i => i.getAttribute("value")).join();
+              tp.dispatchEvent(new w.Event("popuphiding", { bubbles: true }));
+              return r;
+            };
+            out.hakenZweiter = await haken();
+            // neue Antwort in den Faden des hinteren Tabs (oben, also im Bild der Konversation dort)
+            w.focus(); out.aktiv = !!(await until(() => Services.focus.activeWindow == w, 3000));
+            add(eingang, anna, ich, "Re: Halo Zwei Tabs", neuId, "halo-tb-2", 0);
+            await until(() => karte(a3, neuId), 6000);
+            // feste Pause: Laden und Vermessen der neuen Karte abwarten, sie darf dabei nicht gelesen werden
+            await ruhig(1500);
+            const neu = () => hdr(eingang, neuId);
+            out.neuKarte = !!karte(a3, neuId);
+            out.neuHinten = neu() ? !!neu().isRead : null;
+            tm.switchToTab(erster);
+            await until(() => neu()?.isRead, 5000); await ruhig(300);
+            out.neuVorn = neu() ? !!neu().isRead : null;
+            // Gegenprobe: der erste Tab ist vorn, das Menü zeigt das Schlagwort der umrandeten Karte
+            out.hakenErster = await haken();
+          } finally {
+            if (inactive != null) tbm.setAttribute("inactive", inactive);
+            if (tab2 && tm.tabInfo.includes(tab2)) { tm.closeTab(tab2); await ruhig(400); }
+            if (tm.tabInfo.includes(erster)) tm.switchToTab(erster);
+            k.folder.removeKeywordsFromMessages([k], "$label1");
+            const weg = [...eingang.messages].filter(h => h.messageId.startsWith("halo-tb-n"));
+            if (weg.length) eingang.deleteMessages(weg, null, true, false, null, false);
+            await ruhig(300);
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        res = res or {}
+        soll = {"umrandet": True, "zweiterVorn": "halo-tb-x", "hakenZweiter": "", "aktiv": True, "neuKarte": True,
+                "neuHinten": False, "neuVorn": True, "hakenErster": "$label1"}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Konversation: zwei Mail-Tabs: das Schlagwort-Menü der Menüleiste zeigt den Stand des vorderen Tabs, eine neue Antwort im Faden des hinteren bleibt ungelesen, bis er nach vorn kommt", conversation_two_tabs, results)
+
     def conversation_window_card_commands():
         # eigenes Mailfenster: Rechtsklick auf eine nicht umrandete Karte wirkt auf diese Mail („Löschen“ nur sie,
         # „Antworten“ auf sie), nicht auf die Mail, die das Fenster zeigt. Mail-Tab: ohne Konversationskarten

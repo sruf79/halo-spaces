@@ -2539,6 +2539,39 @@ body:has(> #accountCentral),
   font-size: inherit !important;
 }
 
+/* Endung nie geteilt; passt der Name nicht (mc-long, attNameFitter), wird nur er gekürzt und sie steht dahinter */
+#attachmentList .attachmentItem .mc-att-title > .attachmentcell-name {
+  unicode-bidi: isolate;
+}
+
+#attachmentList .attachmentItem .mc-att-title > .attachmentcell-extension {
+  white-space: nowrap !important;
+  unicode-bidi: isolate;
+}
+
+#attachmentList .attachmentItem .mc-att-title[mc-long] {
+  display: flex;
+  align-items: flex-end;
+}
+
+#attachmentList .attachmentItem .mc-att-title[mc-long] > .attachmentcell-name {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden !important;
+  min-width: 0;
+}
+
+/* (Thunderbirds Ränder oben und unten machten die Zeilen höher als zwei) */
+#attachmentList .attachmentItem .mc-att-title[mc-long] > :is(.attachmentcell-name, .attachmentcell-extension) {
+  margin-block: 0 !important;
+  padding-block: 0 !important;
+}
+
+#attachmentList .attachmentItem .mc-att-title[mc-long] > .attachmentcell-extension {
+  flex: none;
+}
+
 /* Größe nur im Tooltip (decorateAttachments), Thunderbird braucht das Element */
 #attachmentList .attachmentItem .mc-att-text > .attachmentcell-size {
   display: none !important;
@@ -16580,6 +16613,33 @@ addon-card .addon-inline-options {
   white-space: normal !important;
   overflow: visible !important;
   font-size: inherit !important;
+}
+
+/* Endung nie geteilt; passt der Name nicht (mc-long, attNameFitter), wird nur er gekürzt und sie steht dahinter */
+#attachmentBucket > .attachmentItem > .mc-att-title > .attachmentcell-name {
+  unicode-bidi: isolate;
+}
+
+#attachmentBucket > .attachmentItem > .mc-att-title > .attachmentcell-extension {
+  white-space: nowrap !important;
+  unicode-bidi: isolate;
+}
+
+#attachmentBucket > .attachmentItem > .mc-att-title[mc-long] {
+  display: flex;
+  align-items: flex-end;
+}
+
+#attachmentBucket > .attachmentItem > .mc-att-title[mc-long] > .attachmentcell-name {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden !important;
+  min-width: 0;
+}
+
+#attachmentBucket > .attachmentItem > .mc-att-title[mc-long] > .attachmentcell-extension {
+  flex: none;
 }
 
 #attachmentBucket > .attachmentItem > .attachmentcell-size {

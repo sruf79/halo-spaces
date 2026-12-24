@@ -2324,6 +2324,29 @@ function onStop(win, fn) {
   win.addEventListener("unload", drop, { once: true });
 }
 
+// Anhang-Kachel: passt der Name nicht in zwei Zeilen, wird nur er gekürzt und die Endung steht dahinter
+// ([mc-long]), damit sie immer ganz zu sehen ist. Neu gemessen wird bei neuem Namen und sobald die Kachel
+// sichtbar wird bzw. sich ihre Größe ändert
+function attNameFitter(win) {
+  const measure = title => {
+    title.removeAttribute("mc-long");
+    const ext = title.querySelector(".attachmentcell-extension");
+    if (ext?.textContent && title.clientHeight && title.scrollHeight > title.clientHeight + 1) {
+      title.setAttribute("mc-long", "");
+    }
+  };
+  const sizes = new win.ResizeObserver(entries => entries.forEach(e => measure(e.target)));
+  return {
+    fit(title) {
+      if (title) {
+        sizes.observe(title);
+        measure(title);
+      }
+    },
+    stop: () => sizes.disconnect(),
+  };
+}
+
 // Die Liste baut Thunderbird erst nach „MsgLoaded“ fertig – daher über einen
 // Beobachter der Liste
 function decorateAttachments(target) {
@@ -2336,6 +2359,7 @@ function decorateAttachments(target) {
       return;
     }
     list.__mcDecorated = true;
+    const names = attNameFitter(win);
     const update = () => {
       const items = [...list.querySelectorAll(":scope > .attachmentItem")];
       for (const item of items) {
@@ -2404,6 +2428,7 @@ function decorateAttachments(target) {
         if (item.getAttribute("tooltiptext") != tip) {
           item.setAttribute("tooltiptext", tip);
         }
+        names.fit(item.querySelector(".mc-att-title"));
       }
     };
     // Dateisymbol in 32 px statt 16 (scharf statt vergrößert); Thunderbird
@@ -2459,6 +2484,7 @@ function decorateAttachments(target) {
     }
     onStop(win, () => {
       watchers.forEach(([obs]) => obs.disconnect());
+      names.stop();
       for (const item of list.querySelectorAll(":scope > .attachmentItem")) {
         item.querySelector(":scope > .mc-att-save")?.remove();
         const text = item.querySelector(":scope > .mc-att-text");
@@ -3174,6 +3200,7 @@ function hookComposeApple(win, cleanups) {
   };
   // Name und Endung in einen Block (Name bis zwei Zeilen) und die Größe nur im Tooltip „Name (Größe)“, wie die
   // Anhang-Kachel der Leseansicht (E16)
+  const names = attNameFitter(win);
   const tiles = () => {
     for (const item of bucket?.querySelectorAll(":scope > .attachmentItem") || []) {
       const name = item.querySelector(":scope > .attachmentcell-name");
@@ -3190,6 +3217,7 @@ function hookComposeApple(win, cleanups) {
       if (full && item.getAttribute("tooltiptext") != tip) {
         item.setAttribute("tooltiptext", tip);
       }
+      names.fit(item.querySelector(":scope > .mc-att-title"));
     }
   };
   const tileObserver = bucket ? new win.MutationObserver(tiles) : null;
@@ -3228,6 +3256,7 @@ function hookComposeApple(win, cleanups) {
   cleanups?.add(() => {
     iconObserver?.disconnect();
     tileObserver?.disconnect();
+    names.stop();
     subject?.removeEventListener("keydown", onSubjectTab);
     Services.prefs.removeObserver(COMPOSE_FORMAT_PREF, prefObs);
     toggle.remove();

@@ -7627,6 +7627,33 @@ addon-card .addon-inline-options {
   font-size: inherit !important;
 }
 
+/* Endung nie geteilt; passt der Name nicht (mc-long, attNameFitter), wird nur er gekürzt und sie steht dahinter */
+#attachmentBucket > .attachmentItem > .mc-att-title > .attachmentcell-name {
+  unicode-bidi: isolate;
+}
+
+#attachmentBucket > .attachmentItem > .mc-att-title > .attachmentcell-extension {
+  white-space: nowrap !important;
+  unicode-bidi: isolate;
+}
+
+#attachmentBucket > .attachmentItem > .mc-att-title[mc-long] {
+  display: flex;
+  align-items: flex-end;
+}
+
+#attachmentBucket > .attachmentItem > .mc-att-title[mc-long] > .attachmentcell-name {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden !important;
+  min-width: 0;
+}
+
+#attachmentBucket > .attachmentItem > .mc-att-title[mc-long] > .attachmentcell-extension {
+  flex: none;
+}
+
 #attachmentBucket > .attachmentItem > .attachmentcell-size {
   display: none !important;
 }

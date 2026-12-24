@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>A modern, colorful revamp of Thunderbird:</b><br>
-  dimensional glass surfaces, a neon glow on the active space, and clean design and powerful features for Mail, Calendar, Contacts, Tasks and Chat.
+  all your spaces in one glass tube, a neon ring around the active one, and clean design and powerful features for Mail, Calendar, Contacts, Tasks and Chat.
 </p>
 
 <p align="center">
@@ -65,7 +65,7 @@ verification and sign-in codes appear above the message with a Copy button.
 </p>
 
 - **Light and dark** follow macOS, the **accent colour** follows your system
-- **Coloured spaces** on the left: Mail, Contacts, Calendar, Tasks and Chat, all with the same toolbar and sidebar edges; the tiles are tinted glass, and a light rail in the colour of the space marks the active one (can be turned off)
+- **Coloured spaces** on the left: Mail, Contacts, Calendar, Tasks and Chat sit in one slim glass tube, all with the same toolbar and sidebar edges. A neon ring in the colour of the space marks the active one, and when you switch, a line of light runs through the tube to the next space. "Color glow" in Settings turns off the light and the motion, the ring stays
 - Its **own icons** throughout: toolbar, folders, menus
 - **Scrollbars only while you scroll**, as a slim capsule that fades out
 - Sidebars **slide** in and out: hide the sidebar with its button or ⌃⌘S; when hidden, rest the pointer at the left edge and it floats in; drag a divider all the way to close it, double-click it to reset
@@ -177,7 +177,7 @@ The search field sits top right:
 
 - **Drag** a space up or down in the spaces bar to reorder it, the others move out of the way; ⌘1 to ⌘5 follow your order
 - Don't use Chat? Replace it with **the space of another add-on**, for example your favourite chat or notes add-on, or with **a website** you keep open all day, or with nothing at all
-- A short **welcome** after installing asks about weather, colours and Chat, everything else just works
+- A short **welcome** after installing asks three questions, one per page: weather, the fifth space and colours. Everything else just works
 - Options sit where they belong (preview lines in the View menu, birthdays in the calendar list); the rest is in **Settings → halo.spaces**, found by the settings search
 
 <br clear="right">
@@ -216,7 +216,7 @@ No `userChrome.css` is needed. An older copy of this theme in your profile's
 Options that belong to a view are set right there: preview lines under
 **View → Preview Lines**, contact photos and the Collected Addresses book in
 the contact list's **…** menu, and the Birthdays calendar with its checkbox in the calendar list. Everything else is
-in **Settings → halo.spaces** (including the glow of the active space under "Sidebar glow"; also via **Help → halo.spaces → Settings…**).
+in **Settings → halo.spaces** (including the light and motion in the glass tube under "Color glow"; also via **Help → halo.spaces → Settings…**).
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------

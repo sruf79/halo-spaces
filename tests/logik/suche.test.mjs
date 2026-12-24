@@ -245,3 +245,13 @@ test("Mail-Suche: Kapseln ohne Maus (Pfeil zum Feldanfang wählt, Menü, Lösche
   assert.deepEqual(k({ rtl: true }, "ArrowLeft"), { cap: -1, action: null, stop: false });
   assert.deepEqual(k({ rtl: true, cap: 2 }, "ArrowLeft"), { cap: -1, action: null, stop: true });
 });
+
+test("Suchvorschläge: Umschalt+Pfeil bleibt beim Feld, Pfeil ohne Umschalt wählt in der offenen Liste", () => {
+  const { suggestArrowKey } = lade();
+  assert.equal(suggestArrowKey({ key: "ArrowDown", shiftKey: true }, true), null);
+  assert.equal(suggestArrowKey({ key: "ArrowUp", shiftKey: true }, true), null);
+  assert.equal(suggestArrowKey({ key: "ArrowDown", shiftKey: false }, true), "down");
+  assert.equal(suggestArrowKey({ key: "ArrowUp", shiftKey: false }, true), "up");
+  assert.equal(suggestArrowKey({ key: "ArrowDown", shiftKey: false }, false), null);
+  assert.equal(suggestArrowKey({ key: "a", shiftKey: false }, true), null);
+});

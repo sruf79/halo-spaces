@@ -40823,6 +40823,90 @@ Neu
         return ok, f"{res}"
     check("Einstellungen: Regeln wie Apple Mail – Kategorie nach Composition, alle Regeln aller Konten mit Konto, Häkchen schaltet ein/aus, Mail → Rules… öffnet die Seite", pref_rules_pane, results)
 
+    def pref_rules_reorder():
+        # Regeln-Seite: Reihenfolge per Ziehen (nur im eigenen Konto, Häkchen startet kein Ziehen), per Alt+Pfeil (Pfeil allein
+        # wählt nur), Kontextmenü mit Move Up/Down (an den Enden grau), „Show Log“ öffnet das Protokoll des Kontos
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const local = MailServices.accounts.localFoldersServer;
+          const srv = MailServices.accounts.createIncomingServer("nobody", "halo-reihe.invalid", "none");
+          srv.prettyName = "Halo Reihenkonto";
+          const acc = MailServices.accounts.createAccount(); acc.incomingServer = srv;
+          const made = [];
+          const addRule = (server, name) => { const l = server.rootFolder.getEditableFilterList(null), f = l.createFilter(name);
+            f.enabled = true; l.insertFilterAt(l.filterCount, f); l.saveToDefaultFile(); made.push([l, f]); return l; };
+          for (const n of ["Halo Reihe 1", "Halo Reihe 2", "Halo Reihe 3"]) addRule(local, n);
+          addRule(srv, "Halo Reihe X");
+          const names = server => { const l = server.rootFolder.getEditableFilterList(null), o = []; for (let i = 0; i < l.filterCount; i++) o.push(l.getFilterAt(i).filterName); return o.filter(n => /^Halo Reihe/.test(n)).join(","); };
+          const out = {};
+          try {
+        """ + PREFS_OPEN_JS + r"""
+            await pick("paneMcRules", 800);
+            const list = await until(() => pd.getElementById("mcRulesList"), 3000);
+            const row = n => [...pd.querySelectorAll("#mcRulesList .mc-rule")].find(r => r.querySelector(".mc-rule-name").textContent == "Halo Reihe " + n);
+            const ev = (t, type, y, extra = {}) => t.dispatchEvent(new pw.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: list.getBoundingClientRect().left + 40, clientY: y, ...extra }));
+            const drag = async (from, to, after) => {
+              const a = row(from), b = row(to), rb = b.getBoundingClientRect(), ra = a.getBoundingClientRect();
+              const y = after ? rb.bottom - 2 : rb.top + 2;
+              ev(a, "mousedown", ra.top + 6); ev(pd, "mousemove", ra.top + 14); ev(pd, "mousemove", y);
+              out["marke_" + from + to] = b.getAttribute("mc-drop");
+              ev(pd, "mouseup", y); await ruhig(400);
+            };
+            await drag("3", "1", false);
+            out.hoch = names(local);
+            await drag("3", "2", true);
+            out.runter = names(local);
+            await drag("1", "X", false);
+            out.fremd = names(local) + "|" + names(srv);
+            // Häkchen: Klick schaltet, Ziehen startet nicht
+            const cb = row("2").querySelector("input"), rc = cb.getBoundingClientRect();
+            ev(cb, "mousedown", rc.top + 2); ev(pd, "mousemove", rc.top + 40); ev(pd, "mouseup", rc.top + 40); await ruhig(200);
+            out.haken = names(local);
+            // Alt+Pfeil
+            row("1").dispatchEvent(new pw.MouseEvent("mousedown", { bubbles: true, button: 0 })); ev(pd, "mouseup", 0); await ruhig(200);
+            const key = (k, alt) => list.dispatchEvent(new pw.KeyboardEvent("keydown", { key: k, altKey: alt, bubbles: true, cancelable: true }));
+            key("ArrowUp", false); await ruhig(200);
+            out.pfeil = names(local);
+            row("3").dispatchEvent(new pw.MouseEvent("mousedown", { bubbles: true, button: 0 })); ev(pd, "mouseup", 0); await ruhig(200);
+            key("ArrowUp", true); await ruhig(300);
+            out.alt = names(local);
+            // Kontextmenü: Move Up/Down grau an den Enden
+            const ctx = pd.getElementById("mcRuleContextMenu");
+            const first = [...pd.querySelectorAll("#mcRulesList .mc-rule")][0];
+            first.dispatchEvent(new pw.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 50, clientY: 50, screenX: 60, screenY: 120 })); await ruhig(500);
+            out.ctxFirst = ["mcRuleCtxEdit", "mcRuleCtxUp", "mcRuleCtxDown"].map(id => pd.getElementById(id).disabled);
+            ctx.hidePopup(); await ruhig(200);
+            out.ctxLabels = [...ctx.querySelectorAll("menuitem")].map(i => i.getAttribute("label"));
+            // Protokoll: zwei Konten → Menü, Wahl öffnet das Fenster des Kontos
+            const logBtn = pd.getElementById("mcRuleLog");
+            out.logDisabled = logBtn.disabled; out.logText = logBtn.textContent;
+            logBtn.click(); await ruhig(400);
+            const it = [...pd.querySelectorAll("#mcRuleAddMenu menuitem")].find(i => i.getAttribute("label") == "Halo Reihenkonto");
+            out.logItems = [...pd.querySelectorAll("#mcRuleAddMenu menuitem")].length;
+            it?.doCommand(); pd.getElementById("mcRuleAddMenu").hidePopup();
+            const logWin = await until(() => { for (const w of Services.wm.getEnumerator(null)) if (w.location.href.includes("viewLog.xhtml")) return w; return null; }, 6000);
+            await ruhig(800);
+            out.logTitle = logWin?.document.title;
+            logWin?.close();
+          } finally {
+            for (const [l, f] of made) { try { l.removeFilter(f); l.saveToDefaultFile(); } catch {} }
+            try { MailServices.accounts.removeAccount(acc); } catch {}
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        ok = (res.get("hoch") == "Halo Reihe 3,Halo Reihe 1,Halo Reihe 2" and res.get("marke_31") == "before"
+              and res.get("runter") == "Halo Reihe 1,Halo Reihe 2,Halo Reihe 3" and res.get("marke_32") == "after"
+              and res.get("fremd") == "Halo Reihe 1,Halo Reihe 2,Halo Reihe 3|Halo Reihe X" and not res.get("marke_1X")
+              and res.get("haken") == res.get("runter") and res.get("pfeil") == res.get("runter")
+              and res.get("alt") == "Halo Reihe 1,Halo Reihe 3,Halo Reihe 2"
+              and res.get("ctxFirst") == [False, True, False]
+              and res.get("ctxLabels") == ["Edit", "Duplicate", "Move Up", "Move Down", "Remove"]
+              and res.get("logDisabled") is False and res.get("logText") == "Show Log" and res.get("logItems") == 2
+              and res.get("logTitle") == "Rule Log: Halo Reihenkonto")
+        return ok, f"{res}"
+    check("Einstellungen: Regeln – Reihenfolge per Ziehen und Alt+Pfeil (nur im eigenen Konto), Kontextmenü Move Up/Down, „Show Log“ öffnet das Protokoll des Kontos", pref_rules_reorder, results)
+
     def pref_embedded_subnav():
         # keine zweite graue Leiste: Konten (mit Seiten des gewählten Kontos) bzw. Extensions/Themes … als eingerückte
         # Unterpunkte der Kategorie, nur bei gewählter Kategorie; Klick wählt in der Seite, „Konto hinzufügen“ öffnet das Menü

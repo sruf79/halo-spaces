@@ -843,6 +843,9 @@ function ruleLists() {
   return out;
 }
 
+// Titel des nächsten Protokollfensters (gesetzt vor dem Öffnen, angewendet im Fenster-Hook)
+let ruleLogTitle = "";
+
 function buildRulesPane(cw, box) {
   const doc = cw.document;
   const X = "http://www.w3.org/1999/xhtml";
@@ -873,10 +876,17 @@ function buildRulesPane(cw, box) {
   const edit = btn("mcRuleEdit", tr("Edit"));
   const dup = btn("mcRuleDuplicate", tr("Duplicate"));
   const del = btn("mcRuleRemove", tr("Remove"));
+  const logBtn = btn("mcRuleLog", tr("Show Log"));
   const menu = doc.createXULElement("menupopup");
   menu.id = "mcRuleAddMenu";
-  wrap.append(head, list, bar);
-  box.append(wrap, menu);
+  const ctx = doc.createXULElement("menupopup");
+  ctx.id = "mcRuleContextMenu";
+  // Vorleseprogramme: neuer Platz nach dem Verschieben
+  const say = el("div", "mc-rules-say");
+  say.setAttribute("role", "status");
+  say.setAttribute("aria-live", "polite");
+  wrap.append(head, list, bar, say);
+  box.append(wrap, menu, ctx);
   let selected = null; // { list, filter }
   const mailWin = () => Services.wm.getMostRecentWindow("mail:3pane");
   const save = l => {
@@ -899,6 +909,7 @@ function buildRulesPane(cw, box) {
       b.disabled = !selected;
     }
     add.disabled = !ruleLists().length;
+    logBtn.disabled = !ruleLists().length;
   };
   const select = row => {
     for (const r of list.children) {
@@ -910,6 +921,7 @@ function buildRulesPane(cw, box) {
   };
   const fill = () => {
     const keep = selected?.filter;
+    const scroll = list.scrollTop;
     list.replaceChildren();
     selected = null;
     const lists = ruleLists();
@@ -938,7 +950,12 @@ function buildRulesPane(cw, box) {
           text.append(el("div", "mc-rule-account", server.prettyName));
         }
         row.append(check, text);
-        row.addEventListener("mousedown", () => select(row));
+        row.addEventListener("mousedown", e => {
+          select(row);
+          if (e.button == 0 && e.target != check) {
+            startDrag(row, e);
+          }
+        });
         row.addEventListener("dblclick", e => {
           if (e.target != check) {
             editRule();
@@ -953,8 +970,117 @@ function buildRulesPane(cw, box) {
     if (!list.children.length) {
       list.append(el("div", "mc-rules-empty", tr("No Rules")));
     }
+    list.scrollTop = scroll;
     sync();
   };
+  // Reihenfolge: Thunderbird führt die Regeln je Konto in Listenreihenfolge aus.
+  // `to` ist die Einfügestelle 0..Anzahl in der Liste des Kontos vor dem Entfernen
+  const moveRule = (sel, to) => {
+    const { list: l, filter } = sel;
+    const from = indexOf(l, filter);
+    if (from < 0 || to == from || to == from + 1 || to < 0 || to > l.filterCount) {
+      return false;
+    }
+    l.removeFilter(filter);
+    l.insertFilterAt(to > from ? to - 1 : to, filter);
+    save(l);
+    fill();
+    const n = indexOf(l, filter) + 1;
+    say.textContent = tr("{name}, {n} of {total}", { name: filter.filterName, n, total: l.filterCount });
+    list.querySelector(".mc-rule[selected]")?.scrollIntoView({ block: "nearest" });
+    return true;
+  };
+  const stepRule = dir => {
+    if (!selected) {
+      return;
+    }
+    const i = indexOf(selected.list, selected.filter);
+    const j = i + dir;
+    if (j >= 0 && j < selected.list.filterCount) {
+      moveRule(selected, dir > 0 ? j + 1 : j);
+    }
+  };
+  // Ziehen der ganzen Zeile (außer Häkchen): Einfügelinie nur im eigenen Konto
+  let drag = null;
+  const dropTarget = e => {
+    const rows = [...list.querySelectorAll(".mc-rule")].filter(r => r.__mcRule.list == drag.row.__mcRule.list);
+    if (!rows.length) {
+      return null;
+    }
+    const lr = list.getBoundingClientRect();
+    if (e.clientX < lr.left || e.clientX > lr.right) {
+      return null;
+    }
+    for (const r of rows) {
+      const b = r.getBoundingClientRect();
+      if (e.clientY >= b.top && e.clientY < b.bottom) {
+        const after = e.clientY > b.top + b.height / 2;
+        const at = indexOf(r.__mcRule.list, r.__mcRule.filter) + (after ? 1 : 0);
+        return { row: r, after, at };
+      }
+    }
+    return null;
+  };
+  const endDrag = apply => {
+    if (!drag) {
+      return;
+    }
+    const d = drag;
+    drag = null;
+    cw.clearInterval(d.timer);
+    doc.removeEventListener("mousemove", d.move, true);
+    doc.removeEventListener("mouseup", d.up, true);
+    doc.removeEventListener("keydown", d.key, true);
+    list.querySelector(".mc-rule[mc-drop]")?.removeAttribute("mc-drop");
+    d.row.removeAttribute("mc-dragging");
+    if (apply && d.active && d.target && d.target.at != d.from && d.target.at != d.from + 1) {
+      moveRule(d.row.__mcRule, d.target.at);
+    }
+  };
+  function startDrag(row, e0) {
+    endDrag(false);
+    const d = {
+      row, active: false, target: null, y: e0.clientY, from: indexOf(row.__mcRule.list, row.__mcRule.filter),
+    };
+    drag = d;
+    d.move = e => {
+      d.y = e.clientY;
+      if (!d.active) {
+        if (Math.abs(e.clientY - e0.clientY) < 4) {
+          return;
+        }
+        d.active = true;
+        row.setAttribute("mc-dragging", "");
+      }
+      list.querySelector(".mc-rule[mc-drop]")?.removeAttribute("mc-drop");
+      const t = dropTarget(e);
+      d.target = t && t.at != d.from && t.at != d.from + 1 ? t : null;
+      d.target?.row.setAttribute("mc-drop", d.target.after ? "after" : "before");
+    };
+    d.up = () => endDrag(true);
+    d.key = e => {
+      if (e.key == "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        endDrag(false);
+      }
+    };
+    // am oberen und unteren Rand rollt die Liste mit
+    d.timer = cw.setInterval(() => {
+      if (!d.active) {
+        return;
+      }
+      const lr = list.getBoundingClientRect();
+      if (d.y < lr.top + 20) {
+        list.scrollTop -= 12;
+      } else if (d.y > lr.bottom - 20) {
+        list.scrollTop += 12;
+      }
+    }, 30);
+    doc.addEventListener("mousemove", d.move, true);
+    doc.addEventListener("mouseup", d.up, true);
+    doc.addEventListener("keydown", d.key, true);
+  }
   // Thunderbirds Editor (modal): args.refresh nach OK – der Editor schreibt
   // nicht selbst auf die Platte
   const editor = (l, args) => {
@@ -991,9 +1117,65 @@ function buildRulesPane(cw, box) {
     menu.openPopup(add, "after_start");
   });
   edit.addEventListener("click", editRule);
-  dup.addEventListener("click", () => {
+  const duplicateRule = () => {
     if (selected) {
       editor(selected.list, { copiedFilter: selected.filter, filterPosition: indexOf(selected.list, selected.filter) + 1 });
+    }
+  };
+  dup.addEventListener("click", duplicateRule);
+  // Protokoll: Thunderbirds Fenster (nicht sperrend) mit der Regelliste des Kontos
+  const showLog = (l, server, many) => {
+    ruleLogTitle = many ? tr("Rule Log: {name}", { name: server.prettyName }) : tr("Rule Log");
+    mailWin()?.openDialog("chrome://messenger/content/viewLog.xhtml", "",
+      "chrome,modeless,titlebar,resizable,centerscreen", { filterList: l });
+  };
+  logBtn.addEventListener("click", () => {
+    const lists = ruleLists();
+    if (lists.length == 1) {
+      showLog(lists[0].list, lists[0].server, false);
+      return;
+    }
+    menu.replaceChildren();
+    for (const { server, list: l } of lists) {
+      const item = doc.createXULElement("menuitem");
+      item.setAttribute("label", server.prettyName);
+      item.addEventListener("command", () => showLog(l, server, true));
+      menu.append(item);
+    }
+    menu.openPopup(logBtn, "after_start");
+  });
+  // Kontextmenü der Zeile: Edit, Duplicate | Move Up, Move Down | Remove
+  const ctxItem = (label, fn, id) => {
+    const item = doc.createXULElement("menuitem");
+    item.setAttribute("label", tr(label));
+    item.id = id;
+    item.addEventListener("command", fn);
+    ctx.append(item);
+    return item;
+  };
+  ctxItem("Edit", () => editRule(), "mcRuleCtxEdit");
+  ctxItem("Duplicate", duplicateRule, "mcRuleCtxDuplicate");
+  ctx.append(doc.createXULElement("menuseparator"));
+  const ctxUp = ctxItem("Move Up", () => stepRule(-1), "mcRuleCtxUp");
+  const ctxDown = ctxItem("Move Down", () => stepRule(1), "mcRuleCtxDown");
+  ctx.append(doc.createXULElement("menuseparator"));
+  ctxItem("Remove", () => del.click(), "mcRuleCtxRemove");
+  ctx.addEventListener("popupshowing", () => {
+    const i = selected ? indexOf(selected.list, selected.filter) : -1;
+    ctxUp.disabled = i <= 0;
+    ctxDown.disabled = i < 0 || i >= selected.list.filterCount - 1;
+  });
+  list.addEventListener("contextmenu", e => {
+    const row = e.target.closest?.(".mc-rule") || list.querySelector(".mc-rule[selected]");
+    if (!row) {
+      return;
+    }
+    e.preventDefault();
+    select(row);
+    if (e.button == 2 || e.screenX || e.screenY) {
+      ctx.openPopupAtScreen(e.screenX, e.screenY, true);
+    } else {
+      ctx.openPopup(row, "after_start", 0, 0, true);
     }
   });
   del.addEventListener("click", () => {
@@ -1013,7 +1195,10 @@ function buildRulesPane(cw, box) {
   list.addEventListener("keydown", e => {
     const rows = [...list.querySelectorAll(".mc-rule")];
     const i = rows.findIndex(r => r.hasAttribute("selected"));
-    if (e.key == "ArrowDown" || e.key == "ArrowUp") {
+    if ((e.key == "ArrowDown" || e.key == "ArrowUp") && e.altKey) {
+      e.preventDefault();
+      stepRule(e.key == "ArrowDown" ? 1 : -1);
+    } else if (e.key == "ArrowDown" || e.key == "ArrowUp") {
       e.preventDefault();
       select(rows[Math.max(0, Math.min(rows.length - 1, i + (e.key == "ArrowDown" ? 1 : -1)))] || null);
     } else if (e.key == "Enter") {
@@ -11484,6 +11669,16 @@ class CardEnhancer {
           if (url.startsWith("chrome://calendar/content/calendar-event-dialog-attendees.xhtml") && doc.defaultView) {
             const aw = doc.defaultView;
             aw.addEventListener("load", () => aw.setTimeout(() => hookDateTimePickers(aw), 0), { once: true });
+          }
+          // Protokoll der Regeln aus den Einstellungen: Titel „Rule Log“ (bzw. mit Konto)
+          if (url.startsWith("chrome://messenger/content/viewLog.xhtml") && doc.defaultView && ruleLogTitle) {
+            const lw = doc.defaultView;
+            const logTitle = ruleLogTitle;
+            ruleLogTitle = "";
+            lw.addEventListener("DOMContentLoaded", () => {
+              lw.document.querySelector("title")?.removeAttribute("data-l10n-id");
+              lw.document.title = logTitle;
+            }, { once: true });
           }
           // Filterliste und Filter-Editor heißen wie in Apple Mail „Rules“ bzw. „Rule“ (Titel unter Windows/Linux sichtbar)
           const ruleTitle = url.startsWith("chrome://messenger/content/FilterListDialog.xhtml") ? "Rules"

@@ -827,6 +827,10 @@ const RULES_PANE = "paneMcRules";
 // über Thunderbirds Regel-Editor. Thunderbird führt Regeln je Konto: eine neue
 // Regel kommt ins Konto der gewählten Regel bzw. (mehrere Konten) ins
 // gewählte aus dem Menü des Knopfs
+// Bearbeiten und Duplizieren nur für lesbare Regeln, wie Thunderbirds Filterfenster
+function ruleEditable(sel) {
+  return !!sel && !sel.filter?.unparseable;
+}
 function ruleLists() {
   const out = [];
   // (Reihenfolge der Konten wie in Thunderbird)
@@ -905,9 +909,8 @@ function buildRulesPane(cw, box) {
     return -1;
   };
   const sync = () => {
-    for (const b of [edit, dup, del]) {
-      b.disabled = !selected;
-    }
+    del.disabled = !selected;
+    edit.disabled = dup.disabled = !ruleEditable(selected);
     add.disabled = !ruleLists().length;
     logBtn.disabled = !ruleLists().length;
   };
@@ -1097,7 +1100,7 @@ function buildRulesPane(cw, box) {
   };
   const newRule = l => editor(l, { filterPosition: l.filterCount });
   function editRule() {
-    if (selected) {
+    if (ruleEditable(selected)) {
       editor(selected.list, { filter: selected.filter });
     }
   }
@@ -1118,7 +1121,7 @@ function buildRulesPane(cw, box) {
   });
   edit.addEventListener("click", editRule);
   const duplicateRule = () => {
-    if (selected) {
+    if (ruleEditable(selected)) {
       editor(selected.list, { copiedFilter: selected.filter, filterPosition: indexOf(selected.list, selected.filter) + 1 });
     }
   };
@@ -1153,14 +1156,15 @@ function buildRulesPane(cw, box) {
     ctx.append(item);
     return item;
   };
-  ctxItem("Edit", () => editRule(), "mcRuleCtxEdit");
-  ctxItem("Duplicate", duplicateRule, "mcRuleCtxDuplicate");
+  const ctxEdit = ctxItem("Edit", () => editRule(), "mcRuleCtxEdit");
+  const ctxDup = ctxItem("Duplicate", duplicateRule, "mcRuleCtxDuplicate");
   ctx.append(doc.createXULElement("menuseparator"));
   const ctxUp = ctxItem("Move Up", () => stepRule(-1), "mcRuleCtxUp");
   const ctxDown = ctxItem("Move Down", () => stepRule(1), "mcRuleCtxDown");
   ctx.append(doc.createXULElement("menuseparator"));
   ctxItem("Remove", () => del.click(), "mcRuleCtxRemove");
   ctx.addEventListener("popupshowing", () => {
+    ctxEdit.disabled = ctxDup.disabled = !ruleEditable(selected);
     const i = selected ? indexOf(selected.list, selected.filter) : -1;
     ctxUp.disabled = i <= 0;
     ctxDown.disabled = i < 0 || i >= selected.list.filterCount - 1;

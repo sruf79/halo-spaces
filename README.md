@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3580">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3590">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -220,6 +220,23 @@ in **Settings → halo.spaces** (including the glow of the active space under "S
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.59.0
+
+- **Conversations**: Delete, Shift + Delete, Archive, Move, Copy, Read and Star now act on the card you selected, and the right-click menu on the card under the pointer, instead of the message selected in the list; commands that cannot be applied safely to a single card are greyed out, and pressing Delete again after deleting a card does nothing until you select something
+- **Address book**: two people with the same name are only treated as duplicates if they share an email address or, when one of them has none, a phone number; deleting one no longer deletes the other, and the confirmation tells you how many duplicates are deleted along. Contacts with the same name where one has only an email address and the other only a phone number now appear separately
+- **Tasks**: what you type in the title, notes, location or URL stays in place when the task is synced or changed elsewhere in the meantime; closing the task window right after typing still saves
+- **Tasks**: removing the last date of a repeating task leaves a single task without a date, and a series already damaged this way no longer hides the other tasks in the list
+- **Tasks**: open tasks are saved with a valid status, and the percentage of tasks in progress or cancelled is kept
+- **Calendar**: closing the quick event window without entering anything no longer creates an empty event or task; its time is shown in your system's format in both sizes
+- **Calendar**: the quick event window has a closed border all around, and its tip points exactly at the button, also at the edge of the screen; the custom reminder popover now has a tip as well
+- **Today Pane**: the event list sits flush with the edges, without a double line
+- **Sidebar**: the selected row is grey in every space, and the first row sits at the same height everywhere
+- **Scroll bars**: the handle is a flat, even grey; on the Mac, with "Show scroll bars: Always", the bar stays visible with its track
+- **Search**: when the field grows out of the magnifier, the × appears only once there is room for it
+- **Toolbar**: buttons are in the right place from the start when Thunderbird opens on the account overview
+- **Composing**: in a narrow window with Thunderbird 153, subject, sender and recipients stay inside the window
+- **Add-ons and account settings**: buttons and tabs have the same height as everywhere else
 
 ## What's new in 3.58.0
 

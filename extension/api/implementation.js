@@ -20096,6 +20096,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
   }
 
   onShutdown(isAppShutdown) {
+    enhancer?.avatars?.cache?.flush();
     if (isAppShutdown) {
       return;
     }

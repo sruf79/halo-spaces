@@ -19580,6 +19580,53 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
         check("Testkonto: Später senden – endet Thunderbird mitten im Planen, bleibt keine Kopie im Postausgang, eigene Mails dort bleiben, und ohne Entwurf liegt die Mail mit Hinweis in den Entwürfen", send_later_crash, results)
 
+        def send_later_account_gone():
+            # Konto samt Entwürfen entfernt: Zur Sendezeit liegt die geplante Mail mit einem Hinweis in den lokalen Entwürfen, statt
+            # still nie hinauszugehen; war ihr Entwurf vorher gelöscht (abgesagt), bleibt es still. Andere Konten laufen weiter
+            before = len(servers.smtp.sent)
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const SL = Cu.evalInSandbox("SendLater", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+              const A = MailServices.accounts, wurzel = A.localFoldersServer.rootFolder, out = {}, hinweise = [], notify = SL.notify;
+              const lokal = () => wurzel.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts), eigener = !lokal();
+              const da = () => lokal() ? [...lokal().msgDatabase.enumerateMessages()].filter(h => /^Halo Konto/.test(h.mime2DecodedSubject)) : [];
+              const runde = async () => { await bis(() => !SL.busy, "keine Runde läuft", 20000); await SL.check(); };
+              const server = A.createIncomingServer("weg", "halo-weg.invalid", "pop3"), acc = A.createAccount();
+              server.QueryInterface(Ci.nsIPop3IncomingServer); server.loginAtStartUp = false; server.doBiff = false; acc.incomingServer = server;
+              SL.notify = t => hinweise.push(t);
+              try {
+                const root = server.rootFolder.QueryInterface(Ci.nsIMsgLocalMailFolder);
+                const box = root.containsChildNamed("Drafts") ? root.getChildNamed("Drafts") : root.createLocalSubfolder("Drafts");
+                box.setFlag(Ci.nsMsgFolderFlags.Drafts);
+                const at = Date.now() + 3600000, jobs = {};
+                for (const n of ["bleibt", "abgesagt"]) {
+                  const roh = ["From: Halo Weg <weg@example.invalid>", "To: ziel@example.invalid", "Subject: Halo Konto " + n, "Date: Thu, 24 Dec 2026 08:00:00 +0100",
+                    `Message-ID: <halo-konto-${n}@example.invalid>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8"];
+                  jobs[n] = { id: "halo-" + n, at, messageId: `halo-konto-${n}@example.invalid`, folder: box.URI, origURIs: "", disposition: "" };
+                  await SL.saveJob(jobs[n], [...roh, "", "Probe.", ""].join("\r\n"));
+                  box.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage([...roh, `X-Halo-Scheduled: ${at} halo-${n}`, "", "Probe.", ""].join("\r\n"));
+                }
+                await runde();
+                box.deleteMessages([await SL.findById(box, jobs.abgesagt.messageId)], null, true, false, null, false);
+                await runde();
+                A.removeAccount(acc, true); await ruhig(500);
+                await runde(); out.vorher = [hinweise.length, da().length, SL.jobs.size];
+                for (const j of SL.jobs.values()) j.at = Date.now() - 1000;
+                await runde(); await runde();
+                out.danach = da().map(h => h.mime2DecodedSubject); out.hinweise = hinweise.length; out.jobs = [...SL.jobs.keys()];
+              } finally {
+                SL.notify = notify;
+                if (A.accounts.includes(acc)) A.removeAccount(acc, true);
+                for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                if (da().length) lokal().deleteMessages(da(), null, true, false, null, false);
+                if (eigener && lokal()) wurzel.propagateDelete(lokal(), true); // erst hier angelegt
+              }
+              return out;""" % ADDON_ID)
+            ok = res == {"vorher": [0, 0, 2], "danach": ["Halo Konto bleibt"], "hinweise": 1, "jobs": ["halo-abgesagt"]} and len(servers.smtp.sent) == before
+            return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
+        check("Testkonto: Später senden – ist das Konto samt Entwurf entfernt, liegt die Mail zur Sendezeit mit Hinweis in den lokalen Entwürfen, eine abgesagte nicht", send_later_account_gone, results)
+
         def scheduled_open():
             # „Send Later“ in den Favoriten: Doppelklick öffnet den Entwurf zum Bearbeiten (nicht zum Lesen) mit der Identität seines Kontos;
             # solange er offen ist, geht er auch zur Sendezeit nicht hinaus (sonst käme er mit „Senden“ dort zweimal an), danach schon

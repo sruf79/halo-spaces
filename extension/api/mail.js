@@ -338,7 +338,8 @@ function sendOutboxInBackground() {
 const SendLater = {
   timer: null,
   // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, origURIs, disposition,
-  // stale: Entwurf seither geändert, die abgelegte Mail ist veraltet und geht nie hinaus }
+  // stale: Entwurf seither geändert, die abgelegte Mail ist veraltet und geht nie hinaus,
+  // gone: Entwurf im noch vorhandenen Konto gelöscht, die Planung ist abgesagt }
   jobs: null,
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
   // lässt den gesendeten Entwurf mit diesem Merkmal stehen
@@ -980,6 +981,7 @@ const SendLater = {
       }
       const seen = new Set(); // geplante Mails, deren Entwurf noch liegt
       let complete = update; // alle Ordner frisch gelesen
+      let reached = true; // kein Abruf gescheitert
       let moved = 0;
       for (const folder of folders) {
         // Maßgeblich ist der Stand auf dem Server: am Handy gelöscht heißt nicht senden. Ohne frischen Stand
@@ -987,7 +989,7 @@ const SendLater = {
         const imap = folder.server?.type == "imap";
         const ask = imap && (update || this.dueIn(folder).length > 0);
         if (ask && !(await this.refresh(folder))) {
-          complete = false;
+          complete = reached = false;
           continue;
         }
         const due = this.dueIn(folder, seen);
@@ -1031,6 +1033,26 @@ const SendLater = {
           }
         }
         moved += done.length;
+      }
+      if (reached) {
+        // Konto samt Entwurf entfernt: nicht abgesagt, zur Sendezeit Bescheid geben. War der Entwurf schon vorher
+        // gelöscht, ist sie abgesagt; das wird festgehalten, solange es das Konto noch gibt
+        const servers = [...MailServices.accounts.allServers].map(s => s.serverURI);
+        const open = this.openDrafts();
+        for (const job of [...jobs.values()]) {
+          if (jobs.get(job.id) != job || !job.messageId || job.stale || open.has(job.id)) {
+            continue;
+          }
+          const gone = !seen.has(job.id);
+          if (servers.some(uri => job.folder == uri || job.folder.startsWith(`${uri}/`))) {
+            if (gone != !!job.gone) {
+              job.gone = gone;
+              await this.saveJob(job);
+            }
+          } else if (gone && !job.gone && job.at <= Date.now()) {
+            await this.rescue(job);
+          }
+        }
       }
       if (complete) {
         // Thunderbird endete zwischen Ablage und Entwurf: es gibt nur noch die Datei

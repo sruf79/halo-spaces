@@ -1,0 +1,635 @@
+/* halo.spaces – Begrüßung nach der Erstinstallation (Variante D, Maintainer
+   22.12.2026): ein Fenster 400 × 536 px (am Mac mit 32 px Titelzeile, unter
+   Windows und Linux Inhalt 504 px), vier Seiten übereinander, unten Punkte,
+   „Continue“/„Done“ als einziger Hauptknopf. Eigene Seiten laden das Design
+   nicht (ThemeSheet), die Werte des Hauptknopfs (--mt-primary-*) stehen
+   deshalb hier noch einmal (wie in userChrome.css, Knopf-Familie) */
+:root {
+  --mt-accent: AccentColor;
+  --mt-window: #ffffff;
+  --mt-group: #f4f4f6;
+  --mt-text: #1d1d1f;
+  --mt-text-secondary: #6e6e73;
+  --mt-gray: #8e8e93;
+  --mt-hairline: rgba(0, 0, 0, 0.09);
+  --mt-field: #ffffff;
+  --mt-menu: #ffffff;
+  --mt-bad: #d70015;
+  --mt-picture-h: 112px;
+  --mt-primary-top: rgba(255, 255, 255, 0.62);
+  --mt-primary-halo: 40%;
+  --mt-primary-drop: 0 1px 1px rgba(0, 0, 0, 0.14), 0 3px 5px -3px rgba(0, 0, 0, 0.32);
+  --mt-primary-bottom: color-mix(in srgb, var(--mt-accent) 62%, #000);
+  --mt-primary-image: radial-gradient(120% 70% at 50% 0%, rgba(255, 255, 255, 0.28), transparent 60%), linear-gradient(to bottom, color-mix(in srgb, var(--mt-accent) 82%, #fff), var(--mt-accent) 50%, color-mix(in srgb, var(--mt-accent) 85%, #000));
+  --mt-primary-shadow: inset 0 1px 0 var(--mt-primary-top), inset 0 -1px 0 var(--mt-primary-bottom), inset 0 0 0 0.5px color-mix(in srgb, var(--mt-accent) 65%, #000), var(--mt-primary-drop), 0 7px 12px -6px color-mix(in srgb, var(--mt-accent) var(--mt-primary-halo), transparent);
+  --mt-primary-press: color-mix(in srgb, var(--mt-accent) 86%, #000);
+  --mt-primary-press-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 0 0 0.5px color-mix(in srgb, var(--mt-accent) 60%, #000);
+  /* Kopf: am Mac die Titelzeile 32 px (ohne Titelleiste des Systems), sonst 0
+     (Titelleiste des Systems, Inhalt 504 px). Lage des Pfeils unter Windows
+     und Linux: neue Festlegung des designers steht aus (24.12.2026) */
+  --mt-head: 0px;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-window: #262628;
+    --mt-group: #323234;
+    --mt-text: #f5f5f7;
+    --mt-text-secondary: #a1a1a6;
+    --mt-hairline: rgba(255, 255, 255, 0.1);
+    --mt-field: #4a4a4d;
+    --mt-menu: #3a3a3c;
+    --mt-bad: #ff6961;
+    --mt-primary-top: rgba(255, 255, 255, 0.4);
+    --mt-primary-drop: 0 1px 1px rgba(0, 0, 0, 0.5), 0 3px 6px -2px rgba(0, 0, 0, 0.6);
+    --mt-primary-bottom: color-mix(in srgb, var(--mt-accent) 55%, #000);
+  }
+}
+
+/* Schrift wie im Info-Fenster: am Mac die Systemschrift, sonst Inter */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("../vendor/inter/InterVariable.woff2") format("woff2");
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* größere Oberflächenschrift: alles wächst mit (zoom an der Wurzel), das
+   Fenster einmal beim Öffnen um denselben Faktor (halofenster.js) */
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--mt-window);
+  color: var(--mt-text);
+  font: 14px/1.4 -apple-system, "SF Pro Text", "Inter", system-ui, "Helvetica Neue", sans-serif;
+  -moz-user-select: none;
+  user-select: none;
+  text-align: center;
+}
+
+body {
+  position: relative;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--mt-accent);
+  outline-offset: 2px;
+}
+
+/* Titelzeile (nur am Mac ohne Systemtitelleiste): zum Ziehen, links die
+   Fensterknöpfe (Platzhalter .mc-card-buttons, window-buttons.css) */
+.titlebar {
+  display: none;
+}
+
+:root[mc-titlebar] {
+  --mt-head: 32px;
+}
+
+:root[mc-titlebar] .titlebar {
+  display: block;
+  position: absolute;
+  inset: 0 0 auto;
+  height: 32px;
+  -moz-window-dragging: drag;
+}
+
+.mc-card-buttons {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  padding-inline-start: 9px;
+}
+
+/* Zurück: am Mac neben den Fensterknöpfen (Titelzeile, vor der Auswahl);
+   unter Windows und Linux im Fuß links in der Zeile der Punkte (designer
+   24.12.2026: Klickfläche 28 × 28, linke Kante 28 px, Mitte 105 px über dem
+   unteren Rand). Auf Seite 1 blendet er aus (0,2 s) und ist nicht erreichbar */
+.back {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+  -moz-window-dragging: no-drag;
+  transition: opacity 0.2s;
+}
+
+.back.off {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s, visibility 0s linear 0.2s;
+}
+
+.back svg {
+  position: relative;
+  width: 10px;
+  height: 16px;
+  fill: none;
+  stroke: var(--mt-text-secondary);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:root[mc-titlebar] .back {
+  left: 74px;
+  top: 3px;
+  width: 28px;
+  height: 26px;
+  border-radius: 13px;
+}
+
+:root[mc-titlebar] .back svg {
+  stroke-width: 2;
+}
+
+:root[mc-titlebar] .back:hover {
+  background: var(--mt-hairline);
+}
+
+footer .back {
+  left: 0;
+  bottom: 77px;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+}
+
+/* Überfahren: runde Fläche 24 px, Textfarbe mit 7 % (gedrückt 13 %), Pfeil
+   in der vollen Textfarbe; Fokusring innen an der Kante (sonst berührt er
+   den Hauptknopf) */
+footer .back::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 12px;
+}
+
+footer .back:hover::before {
+  background: color-mix(in srgb, var(--mt-text) 7%, transparent);
+}
+
+footer .back:hover:active::before {
+  background: color-mix(in srgb, var(--mt-text) 13%, transparent);
+}
+
+footer .back:hover svg {
+  stroke: var(--mt-text);
+}
+
+footer .back:focus-visible {
+  outline-offset: -2px;
+}
+
+
+/* Seiten: übereinander, nur Verschiebung und Deckkraft (0,36 s, 28 px) */
+.page {
+  position: absolute;
+  top: var(--mt-head);
+  left: 28px;
+  right: 28px;
+  bottom: 126px;
+  opacity: 0;
+  transform: translateX(28px);
+  transition: opacity 0.22s ease, transform 0.36s cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+}
+
+.page.before {
+  transform: translateX(-28px);
+}
+
+.page.current {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  /* über dem Fuß: die Ortsvorschläge dürfen über Punkte und Knopf reichen */
+  z-index: 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .back,
+  .back.off,
+  .page,
+  .today .sun,
+  .today .temp {
+    transition: none;
+  }
+}
+
+.logo {
+  display: block;
+  width: 128px;
+  height: 128px;
+  margin: 66px auto 22px;
+}
+
+h1,
+h2 {
+  margin: 0 0 6px;
+  font-size: 21px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.sub {
+  margin: 0 auto 16px;
+  max-width: 310px;
+  color: var(--mt-text-secondary);
+}
+
+/* ungültige Eingabe: der Hinweis ersetzt den Untertitel (gleiche Größe) */
+.sub.bad {
+  color: var(--mt-bad);
+}
+
+#page-fifth .sub {
+  margin-bottom: 12px;
+}
+
+.notes {
+  margin: -4px auto 0;
+  max-width: 310px;
+  font-size: 12px;
+  color: var(--mt-text-secondary);
+}
+
+.notes span {
+  display: block;
+}
+
+.notes span + span {
+  margin-top: 4px;
+}
+
+/* kleines Bild über der Frage (darf von 112 bis 72 px schrumpfen, Seite 2
+   bis 4 gleich hoch: --mt-picture-h setzt halofenster.js) */
+.picture {
+  position: relative;
+  height: var(--mt-picture-h);
+  margin: 8px 0 16px;
+  border-radius: 12px;
+  background: var(--mt-group);
+  overflow: hidden;
+}
+
+/* Seite 2: Titel der Today Pane mit bzw. ohne Wettersymbol */
+.today {
+  position: absolute;
+  left: 50%;
+  top: calc(26px - (112px - var(--mt-picture-h)) / 2);
+  transform: translateX(-50%);
+  width: 240px;
+  height: 110px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--mt-window);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+  text-align: start;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.today .sun {
+  width: 20px;
+  height: 20px;
+  margin-inline-start: 7px;
+  vertical-align: -4px;
+  fill: #ffb800;
+  stroke: #ffb800;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+/* „22°“ wie im Today Pane: grau, 6 px neben der Sonne (designer 24.12.2026) */
+.today .temp {
+  margin-inline-start: 6px;
+  color: var(--mt-text-secondary);
+  font-weight: 400;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+#page-weather[data-weather="on"] .today .temp,
+#page-weather[data-weather="on"] .today .sun {
+  opacity: 1;
+}
+
+.today s {
+  display: block;
+  height: 7px;
+  margin-top: 14px;
+  border-radius: 4px;
+  background: var(--mt-hairline);
+}
+
+.today s.short {
+  width: 70%;
+}
+
+/* Auswahl: eine graue Gruppe, Zeilen 42 px, Haarlinien mit 14 px Einzug,
+   gewählte Zeile mit Häkchen in der Systemfarbe; ganze Zeile klickbar */
+.group {
+  position: relative;
+  border-radius: 12px;
+  background: var(--mt-group);
+  text-align: start;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 14px;
+  cursor: default;
+}
+
+.row + .row::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 0;
+  height: 1px;
+  background: var(--mt-hairline);
+}
+
+.row:focus-visible {
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+
+.row .name {
+  flex: none;
+  white-space: nowrap;
+}
+
+.row .check {
+  flex: none;
+  width: 12px;
+  height: 10px;
+  margin-inline-start: auto;
+  opacity: 0;
+  background: var(--mt-accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath d='M1.2 5.3 4.4 8.4 10.8 1.6' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.row[aria-checked="true"] .check {
+  opacity: 1;
+}
+
+.row[aria-disabled="true"] {
+  color: var(--mt-gray);
+}
+
+.row[aria-disabled="true"] .check {
+  display: none;
+}
+
+/* Eingabe in der Zeile („City …“, „Website …“) */
+.field {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 170px;
+  height: 26px;
+  margin-inline-start: 12px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--mt-field);
+  box-shadow: 0 0 0 1px var(--mt-hairline);
+  -moz-user-select: text;
+  user-select: text;
+}
+
+.field + .check {
+  margin-inline-start: 10px;
+}
+
+.row .field:not([hidden]) ~ .check {
+  margin-inline-start: auto;
+}
+
+/* Zeile Add-on: rechts der Name (eines) bzw. Name mit Pfeilpaar und echtem
+   Auswahlmenü darüber (mehrere); der Platz fürs Häkchen bleibt frei */
+.addon-name {
+  margin-inline-start: auto;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mt-text-secondary);
+}
+
+.row[aria-disabled="true"] .addon-name {
+  color: var(--mt-gray);
+}
+
+.addon-name:empty {
+  display: none;
+}
+
+.addon-name + .addon-pick[hidden] + .check,
+.addon-pick:not([hidden]) + .check {
+  margin-inline-start: 10px;
+}
+
+.addon-name:empty + .addon-pick[hidden] + .check {
+  margin-inline-start: auto;
+}
+
+.addon-pick {
+  position: relative;
+  margin-inline-start: auto;
+  height: 28px;
+  max-width: 200px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px 0 11px;
+  border-radius: 14px;
+}
+
+.addon-pick:hover {
+  background: var(--mt-field);
+  box-shadow: 0 0 0 0.5px var(--mt-hairline);
+}
+
+.addon-pick:focus-within {
+  outline: 2px solid var(--mt-accent);
+  outline-offset: 1px;
+}
+
+.addon-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.addon-pick svg {
+  flex: none;
+  width: 8px;
+  height: 14px;
+  fill: none;
+  stroke: var(--mt-text-secondary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.addon-pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: default;
+}
+
+/* Ortsvorschläge: als Liste über dem Inhalt unter der Zeile „City …“ */
+.suggest {
+  position: absolute;
+  z-index: 3;
+  left: 8px;
+  right: 8px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--mt-menu);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2), 0 8px 24px rgba(0, 0, 0, 0.24);
+  text-align: start;
+}
+
+.suggestion {
+  display: block;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.suggestion:hover,
+.suggestion:focus-visible,
+.suggestion.active {
+  background: var(--mt-accent);
+  color: AccentColorText;
+  outline: none;
+}
+
+/* „Locating …“, Fehler und „Open System Settings“ klein und grau unter der Gruppe */
+.status {
+  margin: 8px 14px 0;
+  min-height: 16px;
+  font-size: 12px;
+  color: var(--mt-text-secondary);
+}
+
+.status.bad {
+  color: var(--mt-bad);
+}
+
+.link {
+  border: 0;
+  background: none;
+  padding: 2px 6px;
+  font-size: 12px;
+  color: var(--mt-accent);
+}
+
+/* unten: Punkte, Hauptknopf, grauer Text (Skip bzw. Open Settings) */
+footer {
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  bottom: 14px;
+  z-index: 2;
+}
+
+.dots {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+
+.dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mt-gray);
+  opacity: 0.35;
+  transition: opacity 0.2s;
+}
+
+.dots i.on {
+  opacity: 1;
+}
+
+.primary {
+  display: block;
+  width: 100%;
+  height: 38px;
+  border: 0;
+  border-radius: 19px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  background-image: var(--mt-primary-image);
+  background-color: var(--mt-accent);
+  box-shadow: var(--mt-primary-shadow);
+}
+
+.primary:hover:active {
+  background-image: none;
+  background-color: var(--mt-primary-press);
+  box-shadow: var(--mt-primary-press-shadow);
+}
+
+.secondary {
+  display: block;
+  margin: 4px auto 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: var(--mt-text-secondary);
+}
+
+.secondary.blank {
+  visibility: hidden;
+}

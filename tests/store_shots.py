@@ -256,17 +256,14 @@ SHOTS = [
       const list = ab.document.getElementById("cards");
       for (let i = 0; i < (list?.view?.rowCount || 0); i++) { if (list.view.getCardFromRow(i)?.displayName == "Mia Johnson") { list.selectedIndex = i; break; } }
       await wait(2000);"""),
-    # Begrüßung nach der Installation: Wetter und Chat (Ersatz durch Bereich eines Add-ons oder Webseite)
+    # Begrüßung nach der Installation: Seite 1 (Variante D, eigene Seite welcome.html)
     ("welcome", r"""
       const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
       const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
       Cu.evalInSandbox(`enhancer.openHaloWindow(Services.wm.getMostRecentWindow("mail:3pane"), { welcome: true });`, g);
-      const sw = await until(() => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html")
-        && x.document.getElementById("fifth")), 8000);
-      await wait(800);
-      const btn = (sec, text) => [...sw.document.querySelectorAll(`#${sec} button`)].find(b => b.textContent == text);
-      btn("weather", "Yes")?.click(); await wait(900);
-      btn("fifth", "No")?.click(); await wait(900);"""),
+      const sw = await until(() => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/welcome.html")
+        && x.document.documentElement.dataset.page == "0"), 8000);
+      await wait(1200);"""),
 ]
 # nur Bilder des Hauptfensters bekommen eine Store-Fassung
 NO_STORE = {"welcome"}
@@ -526,17 +523,14 @@ SCENES = {
       const list = ab.document.getElementById("cards");
       for (let i = 0; i < (list?.view?.rowCount || 0); i++) { if (list.view.getCardFromRow(i)?.displayName == "Mia Johnson") { list.selectedIndex = i; break; } }
       await ruhig(2000);"""),
-    # Begrüßung nach der Installation: Wetter und Chat (Ersatz durch Bereich eines Add-ons oder Webseite)
+    # Begrüßung nach der Installation: Seite 1 (Variante D, eigene Seite welcome.html)
     "welcome": ("welcome.png", "other", r"""
       const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
       const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
       Cu.evalInSandbox(`enhancer.openHaloWindow(Services.wm.getMostRecentWindow("mail:3pane"), { welcome: true });`, g);
-      const sw = await bis(() => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html")
-        && x.document.getElementById("fifth")), "Begrüßung offen", 8000);
-      await ruhig(800);
-      const btn = (sec, text) => [...sw.document.querySelectorAll(`#${sec} button`)].find(b => b.textContent == text);
-      btn("weather", "Yes")?.click(); await ruhig(900);
-      btn("fifth", "No")?.click(); await ruhig(900);
+      const sw = await bis(() => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/welcome.html")
+        && x.document.documentElement.dataset.page == "0"), "Begrüßung offen", 8000);
+      await ruhig(1200);
       w.__shotWin = sw;"""),
 }
 README_ORDER = ["mail-inbox", "sender-pictures", "mail-dark", "today-pane", "search", "calendar", "quick-event", "tasks",

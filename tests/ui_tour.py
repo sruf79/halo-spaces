@@ -1379,10 +1379,10 @@ SURFACES = [
     S("addons-werkzeuge-menue", "addons", "zustand", "Add-ons: Zahnrad-Menü (Updates, Add-on aus Datei installieren, Tastenkombinationen …)",
       'w.openAddonsMgr("addons://list/extension"); await wait(3000); const ad = tabDoc(); const b = ad.querySelector("addon-page-header .page-options-menu .more-options-button");'
       ' if (!b) throw new Error("Knopf fehlt"); b.click(); await wait(900); if (!ad.getElementById("page-options-panel-list")?.open) throw new Error("Menü ging nicht auf");'),
-    S("halo-begruessung", "addons", "fenster", "Begrüßung nach der Installation mit Wetter-Frage (halo.spaces)",
+    S("halo-begruessung", "addons", "fenster", "Begrüßung nach der Installation, Seite 1 (halo.spaces)",
       'const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");'
       ' const g = ExtensionParent.GlobalManager.getExtension("' + ht.ADDON_ID + '").experimentAPIManager.global;'
-      ' await toMail(); Cu.evalInSandbox("enhancer", g).openHaloWindow(w, { welcome: true });', cap="window", win="halo.html"),
+      ' await toMail(); Cu.evalInSandbox("enhancer", g).openHaloWindow(w, { welcome: true });', cap="window", win="welcome.html"),
     S("halo-info", "addons", "fenster", "Hilfe → halo.spaces … (Info-Fenster)",
       'await toMail(); d.getElementById("mcHaloSpaces").doCommand();', cap="window", win="halo.html"),
 

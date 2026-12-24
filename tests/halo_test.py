@@ -19635,30 +19635,47 @@ def run_checks(m, version, profile, results):
           await ruhig(300); return true;""")
 
     def welcome():
-        # Erstinstallation (frisches Profil): einmal die Begrüßung im Info-Fenster – was halo.spaces ändert, wo die
-        # Einstellungen liegen; Windows/Linux mit dem Plattform-Hinweis im selben Fenster. Theme bleibt „System“
+        # Erstinstallation (frisches Profil): einmal die Begrüßung (Variante D, eigene Seite welcome.html) – Seite 1 mit
+        # Logo, „Welcome to halo.spaces“ und dem Spruch, keine Versionsnummer, „Skip“ unter dem Hauptknopf; Windows/Linux
+        # mit dem Plattform-Hinweis grau unter dem Spruch. Fenster 400 × 536 (Mac mit Titelzeile) bzw. Inhalt 400 × 504.
+        # „Skip“ schließt und ändert keine Einstellung. Theme bleibt „System“
         res = m.js(r"""
-          const hw = await until(() => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html")
-                                                                               && x.document.documentElement.classList.contains("welcome")), 15000);
+          const welcomeWin = () => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/welcome.html"));
+          const hw = await until(() => { const x = welcomeWin(); return x?.document.documentElement.dataset.page == "0" && x; }, 15000);
           const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
           const theme = (await AddonManager.getAddonsByTypes(["theme"])).find(a => a.isActive)?.id;
           if (!hw) return { window: false, theme, shown: Services.prefs.getBoolPref("extensions.mailcards.welcomeShown", false) };
-          await ruhig(400); const hd = hw.document, vis = id => { const e = hd.getElementById(id); return !!e && e.getBoundingClientRect().height > 0; };
-          const out = { window: true, theme, title: hd.querySelector("h1").textContent, lines: hd.querySelectorAll("#platform-note .line").length,
-                        text: hd.getElementById("platform-note").textContent, buttons: ["settings", "close", "update", "feedback", "donate"].filter(vis),
-                        overflow: hd.documentElement.scrollHeight - hw.innerHeight, shown: Services.prefs.getBoolPref("extensions.mailcards.welcomeShown", false),
-                        note: Services.prefs.getBoolPref("extensions.mailcards.platformNoteShown", false),
-                        windows: [...Services.wm.getEnumerator(null)].filter(x => x.location?.href.startsWith("resource://mailcards/about/halo.html")).length };
-          hd.getElementById("close").click(); await ruhig(400);
-          out.closed = ![...Services.wm.getEnumerator(null)].some(x => x.location?.href.startsWith("resource://mailcards/about/halo.html"));
+          await ruhig(400);
+          const hd = hw.document, P = "extensions.mailcards.";
+          const prefs = () => ["weather", "weatherPlace", "fifthSpace", "fifthSpaceUrl", "fifthSpaceAddon", "sidebarGlow"]
+            .map(k => Services.prefs.prefHasUserValue(P + k) ? k + "=" + Services.prefs.getStringPref(P + k, "") + Services.prefs.getBoolPref(P + k, false) : k).join(",");
+          const cur = hd.querySelector(".page.current");
+          const out = { window: true, theme, page: cur?.id, title: cur?.querySelector("h1")?.textContent, sub: cur?.querySelector(".sub")?.textContent,
+                        notes: hd.getElementById("notes").hidden ? "" : hd.getElementById("notes").textContent,
+                        logo: Math.round(cur?.querySelector(".logo")?.getBoundingClientRect().height || 0),
+                        version: /Version|\d+\.\d+\.\d+/.test(hd.body.textContent),
+                        size: [hw.innerWidth, hw.innerHeight], titlebar: hd.documentElement.hasAttribute("mc-titlebar"),
+                        back: !hd.getElementById("back").classList.contains("off") || hd.getElementById("back").tabIndex != -1, primary: hd.getElementById("primary").textContent,
+                        secondary: hd.getElementById("secondary").textContent, dots: [...hd.querySelectorAll(".dots i")].map(i => i.classList.contains("on") ? 1 : 0).join(""),
+                        inert: [...hd.querySelectorAll(".page")].map(p => p.inert ? 1 : 0).join(""),
+                        shown: Services.prefs.getBoolPref(P + "welcomeShown", false), note: Services.prefs.getBoolPref(P + "platformNoteShown", false),
+                        windows: [...Services.wm.getEnumerator(null)].filter(x => /^resource:\/\/mailcards\/about\/(halo|welcome)\.html/.test(x.location?.href)).length,
+                        prefs: prefs() };
+          hd.getElementById("secondary").click();
+          out.closed = !!(await until(() => !welcomeWin(), 3000));
+          out.prefsAfter = prefs();
           return out;""")
         mac = sys.platform == "darwin"
-        ok = (res["window"] and res["title"] == "Welcome to halo.spaces" and "calm and tidy." in res["text"] and " – " not in res["text"]
-              and res["buttons"] == ["settings", "close"] and res["overflow"] <= 0 and res["shown"] and res["windows"] == 1
-              and res["lines"] == (1 if mac else 2) and ("made for macOS" in res["text"]) != mac and res["note"] != mac
-              and res["theme"] == "default-theme@mozilla.org" and "follow your system" not in res["text"] and res["closed"])
+        want = [400, 536 if res.get("titlebar") else 504]
+        ok = (res["window"] and res["page"] == "page-welcome" and res["title"] == "Welcome to halo.spaces"
+              and res["sub"] == "Your Thunderbird, now modern and colorful." and res["logo"] == 128 and not res["version"]
+              and res["size"] == want and (not res["titlebar"] or mac)
+              and not res["back"] and res["primary"] == "Continue" and res["secondary"] == "Skip" and res["dots"] == "1000"
+              and res["inert"] == "0111" and res["shown"] and res["windows"] == 1
+              and ("made for macOS" in res["notes"]) != mac and res["note"] != mac and "follow your system" not in res["notes"]
+              and res["theme"] == "default-theme@mozilla.org" and res["closed"] and res["prefs"] == res["prefsAfter"])
         return ok, f"{res}"
-    check("Begrüßung: einmal nach der Erstinstallation (kurz, Win/Linux mit Plattform-Hinweis), Theme bleibt System", welcome, results)
+    check("Begrüßung: einmal nach der Erstinstallation – Seite 1 mit Logo und Spruch, ohne Version, Fenster 400 × 536 (Mac) bzw. Inhalt 400 × 504, Win/Linux mit Plattform-Hinweis; Skip ändert nichts, Theme bleibt System", welcome, results)
 
     def selector_guard():
         # Selektor-Wächter (Anlass GitHub-Issue #15, Thunderbird 159): die Elemente von Thunderbird, an denen
@@ -20197,111 +20214,271 @@ def run_checks(m, version, profile, results):
     check("Symbolleiste (Mail): Knöpfe stehen beim Öffnen des Fensters sofort richtig – ohne gemerkte Stelle erst eingeblendet, wenn sie "
           "feststeht, nie ein sichtbarer Sprung; ohne Messung erscheinen sie von selbst", toolbar_start_place, results)
 
+    # Begrüßung (Variante D): gemeinsame Hilfen – Fenster öffnen, auf eine Seite warten (Übergang zu Ende, nicht auf
+    # Zeit: verdeckte Fenster drosseln Übergänge stark), Tasten, abgeschnittene Inhalte
+    WELCOME_HILFEN = r"""
+      const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+      const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+      const welcomeWin = () => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/welcome.html"));
+      const oeffne = async () => {
+        welcomeWin()?.close(); await until(() => !welcomeWin(), 3000);
+        Cu.evalInSandbox(`enhancer.openHaloWindow(Services.wm.getMostRecentWindow("mail:3pane"), { welcome: true });`, g);
+        const hw = await until(() => { const x = welcomeWin(); return x?.document.documentElement.dataset.page == "0" && x; }, 8000);
+        if (hw) await seite(hw, 0);
+        return hw;
+      };
+      const seite = async (hw, n) => {
+        const ok = await until(() => { const p = hw.document.querySelectorAll(".page")[n], cs = p && hw.getComputedStyle(p);
+          return hw.document.documentElement.dataset.page == String(n) && cs.opacity == "1" && cs.transform == "none"; }, 6000);
+        await ruhig(100); return !!ok;
+      };
+      const taste = (hw, el, key) => el.dispatchEvent(new hw.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      const gewaehlt = (hw, gruppe) => [...hw.document.querySelectorAll(`#${gruppe} .row`)].find(r => r.getAttribute("aria-checked") == "true")?.dataset.value;
+      const zeile = (hw, gruppe, wert) => hw.document.querySelector(`#${gruppe} .row[data-value="${wert}"]`);
+      // abgeschnitten: Teile einer Seite über ihren Rand (oben/unten), Texte breiter als ihr Platz, Fuß außerhalb des Fensters
+      const abgeschnitten = hw => {
+        const d = hw.document, out = [];
+        for (const p of d.querySelectorAll(".page")) {
+          const pr = p.getBoundingClientRect();
+          for (const e of p.querySelectorAll(".picture, .logo, h1, h2, .sub, .notes:not([hidden]), .group, .status")) {
+            const r = e.getBoundingClientRect();
+            if (r.top < pr.top - 1 || r.bottom > pr.bottom + 1) out.push(`${p.id} ${e.className || e.tagName} ${Math.round(r.top)}–${Math.round(r.bottom)} / ${Math.round(pr.top)}–${Math.round(pr.bottom)}`);
+          }
+          for (const e of p.querySelectorAll("h1, h2, .sub, .row, .row .name, .addon-name")) {
+            if (e.scrollWidth > e.clientWidth + 1 && hw.getComputedStyle(e).textOverflow != "ellipsis") out.push(`${p.id} ${e.className || e.tagName} breit ${e.scrollWidth}/${e.clientWidth}`);
+          }
+        }
+        const f = d.querySelector("footer").getBoundingClientRect();
+        if (f.bottom > hw.innerHeight + 1 || f.right > hw.innerWidth + 1) out.push(`Fuß ${Math.round(f.bottom)}/${hw.innerHeight}`);
+        return out;
+      };
+    """ % ADDON_ID
+
     def welcome_steps():
-        # Begrüßung schrittweise (KISS): Wetter und Chat erst nur Ja/Nein; Ja beim Wetter bzw. Nein beim Chat lässt die
-        # Einzelheiten aufgleiten und das Fenster wächst mit; Stadt mit Vorschlägen beim Tippen; keine Gedankenstriche
-        res = m.js(r"""
-          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
-          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
-          const halo = () => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html"));
-          halo()?.close(); await ruhig(300);
-          Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout;
-            fetchWithTimeout = async (win, url) => {
+        # Begrüßung Schritt für Schritt: vier Seiten gleich groß; Return = Continue, Pfeiltasten wählen in der Gruppe,
+        # Fokus auf der neuen Seite; „Not now“ (Vorauswahl) löst keine Anfrage aus; „City …“ mit Eingabe in der Zeile und
+        # Vorschlägen als Liste über dem Inhalt, Escape schließt zuerst die Liste; Pfeil zurück; „Website …“ ungültig: Seite
+        # bleibt, der Hinweis ersetzt den Untertitel ohne Sprung; Return im Feld übernimmt die Eingabe; Farben schaltet
+        # Sidebar glow sofort; „Bewegung reduzieren“: nur Wechsel; Escape schließt; keine Gedankenstriche
+        res = m.js(WELCOME_HILFEN + r"""
+          const P = "extensions.mailcards.";
+          const KEYS = ["weather", "weatherPlace", "weatherState", "fifthSpace", "fifthSpaceUrl", "fifthSpaceAddon", "sidebarGlow"];
+          for (const k of KEYS) Services.prefs.clearUserPref(P + k);
+          Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout; globalThis.__mcFetches = 0;
+            fetchWithTimeout = async (win, url) => { __mcFetches++;
               const body = url.includes("geocoding") ? { results: [{ name: "Wien", country: "Österreich", latitude: 48.20849, longitude: 16.37208 }] }
                 : { current: { weather_code: 1, is_day: 1, temperature_2m: 12.3 } };
-              return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };
-            enhancer.openHaloWindow(Services.wm.getMostRecentWindow("mail:3pane"), { welcome: true });`, g);
+              return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };`, g);
           const out = {};
           try {
-            const hw = await until(() => { const x = halo(); return x?.document.getElementById("fifth") && x; }, 8000);
+            const hw = await oeffne();
             if (!hw) return { window: false };
-            await ruhig(600);
-            const hd = hw.document, P = "extensions.mailcards.";
-            const btn = (sec, text) => [...hd.querySelectorAll(`#${sec} button`)].find(b => b.textContent == text);
-            const isOpen = sec => hd.querySelector(`#${sec} .more`).classList.contains("open") && hd.querySelector(`#${sec} .more`).getBoundingClientRect().height > 10;
-            const shut = sec => hd.querySelector(`#${sec} .more`).getBoundingClientRect().height < 1;
-            const fits = () => hd.documentElement.scrollHeight - hw.innerHeight <= 1;
-            out.start = { h: hw.innerHeight, weatherShut: shut("weather"), fifthShut: shut("fifth"), dashes: hd.body.textContent.includes(" – "),
-                          chatChosen: btn("fifth", "Yes")?.classList.contains("chosen") };
-            // auf den Endzustand warten statt fest 700 ms: gilt die Begrüßung als verdeckt (visibilityState hidden, auf dem
-            // Testrechner nach dem Ein- oder Zuklappen), laufen Übergänge und requestAnimationFrame stark gedrosselt
-            const done = (f, h0) => until(() => f() && fits() && (h0 == null || hw.innerHeight != h0), 10000).then(() => ruhig(200));
-            btn("weather", "Yes").click(); await done(() => isOpen("weather"), out.start.h);
-            out.weatherYes = { open: isOpen("weather"), h: hw.innerHeight, fits: fits() };
-            btn("weather", "City …").click(); await ruhig(300);
-            const input = hd.querySelector("#weather .city input"); input.value = "Wi"; input.dispatchEvent(new hw.Event("input"));
-            await until(() => hd.querySelector("#weather .suggest:not([hidden]) .suggestion"), 3000); await ruhig(300);
-            const sug = [...hd.querySelectorAll("#weather .suggestion")];
-            out.suggest = { labels: sug.map(b => b.textContent), fits: fits() };
-            sug[0]?.click(); await ruhig(800);
-            out.chosen = { on: Services.prefs.getBoolPref(P + "weather", false), place: Services.prefs.getStringPref(P + "weatherPlace", ""),
-                           status: hd.querySelector("#weather .status").textContent };
-            const hOpen = hw.innerHeight; btn("weather", "No").click(); await done(() => shut("weather"), hOpen);
-            out.weatherNo = { shut: shut("weather"), on: Services.prefs.getBoolPref(P + "weather", false), h: hw.innerHeight, fits: fits() };
-            btn("fifth", "No").click(); await done(() => isOpen("fifth"));
-            out.chatNo = { open: isOpen("fifth"), mode: Services.prefs.getStringPref(P + "fifthSpace", "chat"),
-                           nothing: btn("fifth", "Nothing")?.classList.contains("chosen"), choices: [...hd.querySelectorAll("#fifth .choices:not(.yesno) button")].map(b => b.textContent), fits: fits() };
-            btn("fifth", "Website …").click(); await ruhig(300);
-            const url = hd.querySelector("#fifth .city input"); url.value = "kalender.example.com"; btn("fifth", "OK").click(); await ruhig(300);
-            out.web = { mode: Services.prefs.getStringPref(P + "fifthSpace", ""), url: Services.prefs.getStringPref(P + "fifthSpaceUrl", "") };
-            btn("fifth", "Yes").click(); await done(() => shut("fifth"));
-            out.chatYes = { shut: shut("fifth"), mode: Services.prefs.getStringPref(P + "fifthSpace", "chat"), fits: fits() };
+            const hd = hw.document, $ = id => hd.getElementById(id), sizes = new Set();
+            const size = () => sizes.add(hw.innerWidth + "x" + hw.innerHeight);
+            const fetches = () => Cu.evalInSandbox("__mcFetches", g);
+            size(); out.dashes = hd.body.textContent.includes(" – ");
+            // Seite 1 → 2 mit Return
+            taste(hw, hd.body, "Enter"); out.enter = await seite(hw, 1); size();
+            out.p2 = { checked: gewaehlt(hw, "weather-group"), focus: hd.activeElement == zeile(hw, "weather-group", "off"), back: !$("back").classList.contains("off") && $("back").tabIndex == 0,
+                       secondary: hw.getComputedStyle($("secondary")).visibility, weather: $("page-weather").dataset.weather,
+                       rows: [...hd.querySelectorAll("#weather-group .row .name")].map(e => e.textContent) };
+            // Pfeil: am Mac mit eigener Titelzeile neben den Fensterknöpfen, sonst im Fuß links in der Zeile der Punkte
+            await until(() => hw.getComputedStyle($("back")).opacity == "1", 3000);
+            const br = $("back").getBoundingClientRect(), dr = hd.querySelector(".dots").getBoundingClientRect();
+            out.arrow0 = { titlebar: hd.documentElement.hasAttribute("mc-titlebar"), left: Math.round(br.left), w: Math.round(br.width), h: Math.round(br.height),
+                           bottom: Math.round(hw.innerHeight - br.bottom), mid: Math.round(Math.abs((br.top + br.bottom) / 2 - (dr.top + dr.bottom) / 2)),
+                           inFoot: !!$("back").closest("footer"), dotsMid: Math.round(Math.abs((dr.left + dr.right) / 2 - hw.innerWidth / 2)) };
+            // „Not now“ und weiter: keine Anfrage nach außen
+            $("primary").click(); out.p3 = await seite(hw, 2); size();
+            out.notNow = { fetches: fetches(), on: Services.prefs.getBoolPref(P + "weather", false) };
+            $("back").click(); out.backOk = await seite(hw, 1);
+            // Pfeil hoch: „City …“ gewählt, Feld in der Zeile mit Fokus
+            taste(hw, zeile(hw, "weather-group", "off"), "ArrowUp"); await ruhig(200);
+            const city = $("city-input");
+            out.arrow = { checked: gewaehlt(hw, "weather-group"), field: !city.hidden && city.getBoundingClientRect().height > 0, focus: hd.activeElement == city,
+                          inRow: zeile(hw, "weather-group", "city").contains(city) };
+            const tippe = async text => { city.value = text; city.dispatchEvent(new hw.Event("input"));
+              return !!(await until(() => !$("suggest").hidden && $("suggest").querySelector(".suggestion"), 3000)); };
+            out.sug1 = await tippe("Wi");
+            const sr = $("suggest").getBoundingClientRect(), mid = hd.elementFromPoint(sr.left + sr.width / 2, sr.top + 14);
+            out.suggest = { labels: [...hd.querySelectorAll(".suggestion")].map(b => b.textContent), inWin: sr.bottom <= hw.innerHeight && sr.top > city.getBoundingClientRect().bottom - 1,
+                            onTop: !!mid?.closest(".suggest") };
+            taste(hw, city, "Escape"); await ruhig(200);
+            out.escList = { hidden: $("suggest").hidden, open: !!welcomeWin() };
+            await tippe("Wi"); hd.querySelector(".suggestion").click();
+            await until(() => Services.prefs.getStringPref(P + "weatherPlace", "") == "Wien, Österreich", 3000); await ruhig(300);
+            out.city = { on: Services.prefs.getBoolPref(P + "weather", false), place: Services.prefs.getStringPref(P + "weatherPlace", ""),
+                         weather: $("page-weather").dataset.weather, checked: gewaehlt(hw, "weather-group") };
+            $("primary").click(); out.p3b = await seite(hw, 2); size();
+            // Seite 3: Vorauswahl Chat, „Website …“ ungültig → Seite bleibt, Hinweis statt Untertitel (gleiche Höhe)
+            const sub = hd.querySelector("#page-fifth .sub"), subH = sub.getBoundingClientRect().height;
+            out.p3 = { checked: gewaehlt(hw, "fifth-group"), title: hd.querySelector("#page-fifth h2").textContent };
+            zeile(hw, "fifth-group", "web").click(); await ruhig(200);
+            const web = $("web-input"); web.value = "kein text"; web.dispatchEvent(new hw.Event("input"));
+            $("primary").click(); await ruhig(500);
+            out.bad = { page: hd.documentElement.dataset.page, text: sub.textContent, bad: sub.classList.contains("bad"), sameH: Math.abs(sub.getBoundingClientRect().height - subH) < 1,
+                        mode: Services.prefs.getStringPref(P + "fifthSpace", "chat") };
+            web.value = "kalender.example.com"; web.dispatchEvent(new hw.Event("input"));
+            out.hintGone = !sub.classList.contains("bad") && sub.textContent == "Chat, a website you use often, or nothing.";
+            taste(hw, web, "Enter"); await ruhig(200);
+            out.web = { mode: Services.prefs.getStringPref(P + "fifthSpace", ""), url: Services.prefs.getStringPref(P + "fifthSpaceUrl", ""), page: hd.documentElement.dataset.page };
+            taste(hw, hd.body, "Enter"); out.p4 = await seite(hw, 3); size();
+            // Seite 4: Vorauswahl = Sidebar glow (an), wirkt sofort
+            out.glow = { checked: gewaehlt(hw, "glow-group"), primary: $("primary").textContent, secondary: $("secondary").textContent,
+                         rows: [...hd.querySelectorAll("#glow-group .row .name")].map(e => e.textContent) };
+            zeile(hw, "glow-group", "no").click(); await ruhig(100);
+            out.glow.no = Services.prefs.getBoolPref(P + "sidebarGlow", true);
+            taste(hw, zeile(hw, "glow-group", "no"), "ArrowUp"); await ruhig(100);
+            out.glow.yes = Services.prefs.getBoolPref(P + "sidebarGlow", false);
+            // Bewegung: 0,36 s Verschiebung, bei „Bewegung reduzieren“ nur Wechsel
+            const dauer = () => hw.getComputedStyle(hd.querySelector(".page")).transitionDuration;
+            out.motion = dauer();
+            Services.prefs.setIntPref("ui.prefersReducedMotion", 1);
+            await until(() => dauer() == "0s", 3000);
+            out.reduced = dauer();
+            Services.prefs.clearUserPref("ui.prefersReducedMotion");
+            out.sizes = [...sizes];
             out.endDashes = hd.body.textContent.includes(" – ");
-            hw.close();
+            taste(hw, hd.body, "Escape");
+            out.escClosed = !!(await until(() => !welcomeWin(), 3000));
           } finally {
+            Services.prefs.clearUserPref("ui.prefersReducedMotion");
             Cu.evalInSandbox("fetchWithTimeout = __mcRealFetch;", g);
-            for (const p of ["weather", "weatherPlace", "weatherState", "fifthSpace", "fifthSpaceUrl"]) Services.prefs.clearUserPref("extensions.mailcards." + p);
+            welcomeWin()?.close();
+            for (const k of KEYS) Services.prefs.clearUserPref(P + k);
           }
-          return out;""" % ADDON_ID)
+          return out;""")
         if res.get("window") is False:
             return False, f"{res}"
-        st, wy, sg, ch, wn, cn, wb, cy = (res.get(k) or {} for k in ("start", "weatherYes", "suggest", "chosen", "weatherNo", "chatNo", "web", "chatYes"))
-        ok = (st.get("weatherShut") and st.get("fifthShut") and not st.get("dashes") and st.get("chatChosen")
-              and wy.get("open") and wy.get("h", 0) > st.get("h", 0) and wy.get("fits")
-              and sg.get("labels") == ["Wien, Österreich"] and ch.get("on") and ch.get("place") == "Wien, Österreich" and "Wien" in (ch.get("status") or "")
-              and wn.get("shut") and not wn.get("on") and wn.get("h", 999) < wy.get("h", 0) and wn.get("fits")
-              and cn.get("open") and cn.get("mode") == "none" and cn.get("nothing") and cn.get("choices") == ["Website …", "Add-on", "Nothing"]
-              and wb.get("mode") == "web" and wb.get("url") == "https://kalender.example.com/"
-              and cy.get("shut") and cy.get("mode") == "chat" and not res.get("endDashes"))
+        p2, nn, ar, sg, el, ct, p3, bad, wb, gl = (res.get(k) or {} for k in ("p2", "notNow", "arrow", "suggest", "escList", "city", "p3", "bad", "web", "glow"))
+        a0 = res.get("arrow0") or {}
+        arrow_ok = (a0.get("left") == 74 and not a0.get("inFoot")) if a0.get("titlebar") else (
+            a0.get("inFoot") and a0.get("left") == 28 and a0.get("w") == 28 and a0.get("h") == 28 and abs(a0.get("bottom", 0) - 91) <= 1 and a0.get("mid", 9) <= 1)
+        ok = (res.get("enter") and arrow_ok and a0.get("dotsMid", 9) <= 1 and p2.get("checked") == "off" and p2.get("focus") and p2.get("back") and p2.get("secondary") == "hidden"
+              and p2.get("weather") == "off" and p2.get("rows") == ["My Location", "City …", "Not now"]
+              and res.get("p3") and nn.get("fetches") == 0 and nn.get("on") is False and res.get("backOk")
+              and ar.get("checked") == "city" and ar.get("field") and ar.get("focus") and ar.get("inRow")
+              and res.get("sug1") and sg.get("labels") == ["Wien, Österreich"] and sg.get("inWin") and sg.get("onTop")
+              and el.get("hidden") and el.get("open")
+              and ct.get("on") and ct.get("place") == "Wien, Österreich" and ct.get("weather") == "on" and ct.get("checked") == "city"
+              and res.get("p3b") and p3.get("checked") == "chat" and p3.get("title") == "What goes in the fifth space?"
+              and bad.get("page") == "2" and bad.get("text") == "Not a valid web address" and bad.get("bad") and bad.get("sameH") and bad.get("mode") == "chat"
+              and res.get("hintGone") and wb.get("mode") == "web" and wb.get("url") == "https://kalender.example.com/" and wb.get("page") == "2"
+              and res.get("p4") and gl.get("checked") == "yes" and gl.get("primary") == "Done" and gl.get("secondary") == "Open Settings"
+              and gl.get("rows") == ["Yes, let it glow", "No, keep it clean"] and gl.get("no") is False and gl.get("yes") is True
+              and "0.36s" in (res.get("motion") or "") and res.get("reduced") == "0s"
+              and len(res.get("sizes") or []) == 1 and not res.get("dashes") and not res.get("endDashes") and res.get("escClosed"))
         return ok, f"{res}"
-    check("Begrüßung schrittweise: Wetter und Chat erst Ja/Nein, Einzelheiten gleiten auf, Fenster wächst mit; Stadt mit Vorschlägen", welcome_steps, results)
+    check("Begrüßung Schritt für Schritt: vier Seiten gleich groß, Tastatur, „Not now“ ohne Anfrage, Stadt mit Vorschlägen über dem Inhalt, "
+          "ungültige Webseite hält die Seite (Hinweis statt Untertitel), Farben sofort, „Bewegung reduzieren“", welcome_steps, results)
 
-    def welcome_glow():
-        # Begrüßung: Frage „Do you like colors?“ (Yes/No) schaltet Sidebar glow sofort; Vorauswahl = aktueller Wert
-        res = m.js(r"""
-          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
-          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
-          const halo = () => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html"));
-          halo()?.close(); await ruhig(300);
-          const P = "extensions.mailcards.sidebarGlow";
-          Services.prefs.clearUserPref(P);
-          Cu.evalInSandbox(`enhancer.openHaloWindow(Services.wm.getMostRecentWindow("mail:3pane"), { welcome: true });`, g);
+    def welcome_addons():
+        # Begrüßung, Zeile „Add-on“ auf Seite 3 mit 0, 1 und 3 Bereichen fremder Add-ons (beim Betreten der Seite neu
+        # gelesen): keines = grau, nicht wählbar, „None available“; eines = Name grau rechts, Klick wählt es; mehrere = Name
+        # mit Pfeilpaar und echtem Auswahlmenü (per Tab erreichbar), eine Wahl im Menü wählt zugleich die Zeile.
+        # Angezeigt wird das gespeicherte Add-on; der Platz fürs Häkchen bleibt frei
+        res = m.js(WELCOME_HILFEN + r"""
+          const P = "extensions.mailcards.";
+          const KEYS = ["fifthSpace", "fifthSpaceUrl", "fifthSpaceAddon"];
+          for (const k of KEYS) Services.prefs.clearUserPref(P + k);
+          Cu.evalInSandbox(`globalThis.__mcRealSpaces = FifthSpace.addonSpaces; globalThis.__mcFake = [];
+            FifthSpace.addonSpaces = () => __mcFake.map(n => ({ name: n, title: n + " Space", space: {} }));`, g);
+          const fake = list => Cu.evalInSandbox(`__mcFake = ${JSON.stringify(list)};`, g);
           const out = {};
           try {
-            const hw = await until(() => { const x = halo(); return x?.document.getElementById("glow") && x; }, 8000);
+            let hw = await oeffne();
             if (!hw) return { window: false };
-            await ruhig(600);
-            const hd = hw.document;
-            const btn = text => [...hd.querySelectorAll("#glow button")].find(b => b.textContent == text);
-            out.question = hd.querySelector("#glow .q").textContent;
-            out.start = { yes: btn("Yes")?.classList.contains("chosen"), pref: Services.prefs.getBoolPref(P, true) };
-            btn("No").click(); await ruhig(200);
-            out.no = { chosen: btn("No").classList.contains("chosen"), pref: Services.prefs.getBoolPref(P, true) };
-            btn("Yes").click(); await ruhig(200);
-            out.yes = { chosen: btn("Yes").classList.contains("chosen"), pref: Services.prefs.getBoolPref(P, false) };
-            out.fits = hd.documentElement.scrollHeight - hw.innerHeight <= 1;
+            let hd = hw.document;
+            const $ = id => hd.getElementById(id), row = () => zeile(hw, "fifth-group", "addon");
+            const zustand = () => ({ disabled: row().getAttribute("aria-disabled"), name: $("addon-name").textContent,
+                                     pick: !$("addon-pick").hidden, label: $("addon-label").textContent, options: $("addon-select").options.length,
+                                     tab: $("addon-select").tabIndex, checked: gewaehlt(hw, "fifth-group"),
+                                     mode: Services.prefs.getStringPref(P + "fifthSpace", "chat"), addon: Services.prefs.getStringPref(P + "fifthSpaceAddon", "") });
+            $("primary").click(); await seite(hw, 1); $("primary").click(); await seite(hw, 2);
+            out.none = zustand(); row().click(); await ruhig(100); out.noneClick = zustand();
+            fake(["Notes"]); $("back").click(); await seite(hw, 1); $("primary").click(); await seite(hw, 2);
+            out.one = zustand(); row().click(); await ruhig(100); out.oneClick = zustand();
+            const nr = $("addon-name").getBoundingClientRect(), cr = row().querySelector(".check").getBoundingClientRect();
+            out.room = cr.left - nr.right >= 8;
+            // mehrere: angezeigt wird das gespeicherte Add-on (neu geöffnet)
+            zeile(hw, "fifth-group", "chat").click();
+            Services.prefs.setStringPref(P + "fifthSpaceAddon", "Passwords");
+            fake(["Notes", "Passwords", "Boards"]);
+            hw = await oeffne(); hd = hw.document;
+            $("primary").click(); await seite(hw, 1); $("primary").click(); await seite(hw, 2);
+            out.three = zustand();
+            const sel = $("addon-select"); sel.value = "Boards"; sel.dispatchEvent(new hw.Event("change", { bubbles: true })); await ruhig(100);
+            out.threePick = zustand();
+            out.overflow = abgeschnitten(hw);
             hw.close();
           } finally {
-            Services.prefs.clearUserPref(P);
+            Cu.evalInSandbox("FifthSpace.addonSpaces = __mcRealSpaces;", g);
+            welcomeWin()?.close();
+            for (const k of KEYS) Services.prefs.clearUserPref(P + k);
           }
-          return out;""" % ADDON_ID)
+          return out;""")
         if res.get("window") is False:
             return False, f"{res}"
-        st, no, yes = (res.get(k) or {} for k in ("start", "no", "yes"))
-        ok = (res.get("question") == "Do you like colors?" and st.get("yes") and st.get("pref") is True
-              and no.get("chosen") and no.get("pref") is False and yes.get("chosen") and yes.get("pref") is True and res.get("fits"))
+        n0, n0c, n1, n1c, n3, n3p = (res.get(k) or {} for k in ("none", "noneClick", "one", "oneClick", "three", "threePick"))
+        ok = (n0.get("disabled") == "true" and n0.get("name") == "None available" and not n0.get("pick") and n0c.get("checked") == "chat" and n0c.get("mode") == "chat"
+              and n1.get("disabled") == "false" and n1.get("name") == "Notes Space" and not n1.get("pick")
+              and n1c.get("checked") == "addon" and n1c.get("mode") == "addon" and n1c.get("addon") == "Notes" and res.get("room")
+              and n3.get("pick") and n3.get("name") == "" and n3.get("options") == 3 and n3.get("label") == "Passwords Space" and n3.get("tab") == 0
+              and n3p.get("checked") == "addon" and n3p.get("mode") == "addon" and n3p.get("addon") == "Boards" and n3p.get("label") == "Boards Space"
+              and res.get("overflow") == [])
         return ok, f"{res}"
-    check("Begrüßung: Frage „Do you like colors?“ schaltet Sidebar glow sofort (Vorauswahl = aktueller Wert)", welcome_glow, results)
+    check("Begrüßung: Zeile „Add-on“ mit keinem (None available), einem (Klick wählt) und mehreren Bereichen (Auswahlmenü wählt die Zeile)", welcome_addons, results)
+
+    def welcome_languages():
+        # Begrüßung in allen Sprachen (en, de, fr, es, it) und mit größter Oberflächenschrift: nichts abgeschnitten,
+        # Fenster gleich groß (bei größerer Schrift einmal mit dem Faktor), Bilder auf Seite 2 bis 4 gleich hoch
+        # zwischen 72 und 112 px
+        res = m.js(WELCOME_HILFEN + r"""
+          const out = {};
+          const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
+          Cu.evalInSandbox("globalThis.__mcLang = uiLanguage;", g);
+          const messe = async () => {
+            const hw = await oeffne();
+            if (!hw) return { window: false };
+            const hd = hw.document;
+            const pics = [...hd.querySelectorAll(".picture")].map(p => Math.round(parseFloat(hw.getComputedStyle(p).height)));
+            const r = { size: [hw.innerWidth, hw.innerHeight], zoom: hd.documentElement.style.zoom || "1", pics, cut: abgeschnitten(hw),
+                        title: hd.querySelector("#page-welcome h1").textContent };
+            hw.close(); await until(() => !welcomeWin(), 3000);
+            return r;
+          };
+          try {
+            for (const lang of ["en", "de", "fr", "es", "it"]) {
+              Cu.evalInSandbox(`uiLanguage = () => "${lang}";`, g);
+              out[lang] = await messe();
+            }
+            Cu.evalInSandbox("uiLanguage = __mcLang;", g);
+            Services.prefs.setIntPref("mail.uifontsize", UIFontSize.MAX_VALUE);
+            out.scale = Cu.evalInSandbox("fontScale()", g);
+            out.gross = await messe();
+          } finally {
+            Cu.evalInSandbox("uiLanguage = __mcLang;", g);
+            Services.prefs.clearUserPref("mail.uifontsize");
+            welcomeWin()?.close();
+          }
+          return out;""")
+        langs = ["en", "de", "fr", "es", "it", "gross"]
+        ok = all(res.get(k, {}).get("window") is not False for k in langs)
+        base = (res.get("en") or {}).get("size")
+        for k in langs:
+            r = res.get(k) or {}
+            pics = r.get("pics") or []
+            ok = ok and r.get("cut") == [] and len(pics) == 3 and len(set(pics)) == 1 and 72 <= pics[0] <= 112
+            if k != "gross":
+                ok = ok and r.get("size") == base
+        z = float((res.get("gross") or {}).get("zoom") or 1)
+        gs = (res.get("gross") or {}).get("size") or [0, 0]
+        # größere Schrift: nur wo Thunderbird einen Faktor kennt (ohne Systemgröße bleibt er 1)
+        if (res.get("scale") or 1) > 1:
+            ok = ok and base and z > 1 and abs(gs[0] - round(base[0] * z)) <= 1 and abs(gs[1] - round(base[1] * z)) <= 1
+        ok = ok and (res.get("de") or {}).get("title") == "Willkommen bei halo.spaces"
+        return ok, f"{res}"
+    check("Begrüßung: nichts abgeschnitten in en, de, fr, es, it und mit größter Schrift (Fenster einmal mit dem Faktor), Bilder auf Seite 2 bis 4 gleich hoch (72 bis 112 px)", welcome_languages, results)
 
 
     # Vorbereitung: Fenstergröße, Testkalender, Fenster ohne Dialoge

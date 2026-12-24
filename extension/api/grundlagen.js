@@ -1061,12 +1061,27 @@ const MacPhotos = {
 // und ohne Web-App-Manifest gesucht)
 const LOGO_MISS_V = 3;
 
+// Grenzen des Logo-Speichers: höchstens 500 Logos, je Logo höchstens 64 KB (Länge des Bildtexts); die am längsten
+// ungenutzten fallen heraus. Geschrieben wird höchstens einmal je Minute und beim Beenden.
+const LOGO_MAX_ANZAHL = 500;
+const LOGO_MAX_BYTES = 64 * 1024;
+const LOGO_SCHREIB_ABSTAND = 60 * 1000;
+
+// Eine Map auf höchstens `max` Einträge kürzen: die ältesten (zuerst eingefügten) fallen heraus
+function mapBegrenzen(map, max) {
+  while (map.size > max) {
+    map.delete(map.keys().next().value);
+  }
+}
+
 class LogoCache {
   constructor() {
     this.path = PathUtils.join(PathUtils.profileDir, CACHE_FILE);
     this.entries = {};
     this.loaded = this.load();
     this.saveTimer = null;
+    this.lastSave = 0;
+    this.dirty = false;
     this.closed = false;
     LogoCache.open.add(this);
   }
@@ -1081,6 +1096,38 @@ class LogoCache {
     LogoCache.open.delete(this);
   }
 
+  jetzt() {
+    return Date.now();
+  }
+
+  plane(fn, ms) {
+    return setTimeout(fn, ms);
+  }
+
+  abgelaufen(e) {
+    return !e || !e.t || this.jetzt() - e.t > (e.src ? HIT_TTL : MISS_TTL) || (!e.src && e.v !== LOGO_MISS_V);
+  }
+
+  // Abgelaufenes entfernen und auf die Obergrenze kürzen (die am längsten ungenutzten zuerst); true, wenn etwas fiel
+  aufraeumen() {
+    let dropped = 0;
+    for (const [domain, e] of Object.entries(this.entries)) {
+      if (this.abgelaufen(e) || (e.src && String(e.src).length > LOGO_MAX_BYTES)) {
+        delete this.entries[domain];
+        dropped++;
+      }
+    }
+    const keys = Object.keys(this.entries);
+    if (keys.length > LOGO_MAX_ANZAHL) {
+      keys.sort((x, y) => (this.entries[x].u || this.entries[x].t) - (this.entries[y].u || this.entries[y].t));
+      for (const k of keys.slice(0, keys.length - LOGO_MAX_ANZAHL)) {
+        delete this.entries[k];
+        dropped++;
+      }
+    }
+    return dropped > 0;
+  }
+
   async load() {
     try {
       this.entries = await IOUtils.readJSON(this.path);
@@ -1088,14 +1135,7 @@ class LogoCache {
       this.entries = {};
     }
     // Abgelaufenes entfernen – sonst wächst die Datei mit jedem Absender
-    let dropped = 0;
-    for (const [domain, e] of Object.entries(this.entries)) {
-      if (!e || !e.t || Date.now() - e.t > (e.src ? HIT_TTL : MISS_TTL) || (!e.src && e.v !== LOGO_MISS_V)) {
-        delete this.entries[domain];
-        dropped++;
-      }
-    }
-    if (dropped) {
+    if (this.aufraeumen()) {
       this.scheduleSave();
     }
   }
@@ -1105,36 +1145,68 @@ class LogoCache {
     if (!e) {
       return undefined;
     }
-    // „kein Logo“ aus älteren Versionen verwerfen (LOGO_MISS_V)
-    if (!e.src && e.v !== LOGO_MISS_V) {
+    if (this.abgelaufen(e)) {
+      // abgelaufen (auch „kein Logo“ aus älteren Versionen, LOGO_MISS_V): auch im Betrieb entfernen
+      delete this.entries[domain];
+      this.scheduleSave();
       return undefined;
     }
-    const ttl = e.src ? HIT_TTL : MISS_TTL;
-    return Date.now() - e.t < ttl ? e : undefined;
+    e.u = this.jetzt(); // zuletzt genutzt; schreibt nicht von selbst
+    return e;
   }
 
   set(domain, value) {
-    this.entries[domain] = { ...value, t: Date.now() };
+    if (value?.src && String(value.src).length > LOGO_MAX_BYTES) {
+      return; // zu groß: nicht merken
+    }
+    this.entries[domain] = { ...value, t: this.jetzt(), u: this.jetzt() };
+    this.aufraeumen();
     this.scheduleSave();
   }
 
-  scheduleSave() {
-    if (this.closed || this.saveTimer) {
+  async schreiben() {
+    // nach dem Entfernen (close) nichts mehr schreiben, auch nicht aus flush() beim Beenden
+    if (this.closed) {
       return;
     }
-    this.saveTimer = setTimeout(async () => {
+    this.dirty = false;
+    this.lastSave = this.jetzt();
+    try {
+      await IOUtils.writeJSON(this.path, this.entries, {
+        tmpPath: this.path + ".tmp",
+      });
+    } catch (e) {
+      log("cache save failed", e);
+    }
+  }
+
+  scheduleSave() {
+    if (this.closed) {
+      return;
+    }
+    this.dirty = true;
+    if (this.saveTimer) {
+      return;
+    }
+    const warte = Math.max(2000, LOGO_SCHREIB_ABSTAND - (this.jetzt() - this.lastSave));
+    this.saveTimer = this.plane(async () => {
       this.saveTimer = null;
       if (this.closed) {
         return;
       }
-      try {
-        await IOUtils.writeJSON(this.path, this.entries, {
-          tmpPath: this.path + ".tmp",
-        });
-      } catch (e) {
-        log("cache save failed", e);
-      }
-    }, 2000);
+      await this.schreiben();
+    }, warte);
+  }
+
+  // Beim Beenden: Ausstehendes sofort schreiben
+  async flush() {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (this.dirty) {
+      await this.schreiben();
+    }
   }
 }
 
@@ -1253,6 +1325,7 @@ class AvatarResolver {
         })
         .then(result => {
           this.byEmail.set(email, result);
+          mapBegrenzen(this.byEmail, LOGO_MAX_ANZAHL);
           this.pending.delete(email);
           return result;
         });

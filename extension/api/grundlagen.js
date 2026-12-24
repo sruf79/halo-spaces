@@ -1430,12 +1430,9 @@ class AvatarResolver {
         }
         let found = null;
         const timeoutsBefore = fetchTimeouts;
-        for (const d of new Set([domain, org])) {
-          found = await this.bimi(win, d);
-          if (found) {
-            break;
-          }
-        }
+        // Nur die Hauptdomain: eine vom Absender frei gewählte Unterdomain darf das Gerät nie verlassen
+        // (weder DNS-Frage noch Abruf), sonst verrät der Abruf, dass seine Mail gezeigt wurde
+        found = await this.bimi(win, org);
         if (!found) {
           found = await this.siteIcon(win, org);
         }

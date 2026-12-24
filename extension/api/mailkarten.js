@@ -83,6 +83,14 @@ function commandRedirectReady(cc) {
   return !!cc && typeof cc.doCommand == "function" && typeof cc.isCommandEnabled == "function";
 }
 
+// Doppelklick bzw. Eingabetaste auf eine Zeile der Liste (Thunderbird: Öffnen, im Ordner „Entwürfe“ Entwurf
+// bearbeiten, bei Vorlagen neue Nachricht aus der Vorlage) gilt der Zeile, nie der umrandeten Karte; target: Ziel
+// des Ereignisses. „Edit Draft“ im Rechtsklick-Menü einer Karte bleibt bei der Karte (Ziel ist kein Listenelement)
+const LIST_ROW_CMDS = new Set(["cmd_openMessage", "cmd_editDraftMsg", "cmd_newMsgFromTemplate"]);
+function listRowCommand(command, target) {
+  return LIST_ROW_CMDS.has(command) && !!target?.closest?.("#threadTree");
+}
+
 // Mail der Karte, auf die die Mailbefehle dieser Mailansicht gerade wirken; null = Auswahl der Liste.
 // Einzige Quelle: mailContext.__mcCardHdr (mailliste.js, hookCardCommands)
 function cardHdrOf(mailWin) {

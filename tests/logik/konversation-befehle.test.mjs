@@ -238,3 +238,38 @@ test("Konversation: von Hand auf ungelesen gesetzte Karte liest das Blättern ni
   assert.deepEqual(gesetzt, [false]);
   assert.equal(k.__mcSeen, true);
 });
+
+// Doppelklick bzw. Eingabetaste auf eine Zeile der Liste gilt der Zeile, nie der umrandeten Karte (falscher Entwurf)
+const { listRowCommand } = lade();
+const inListe = { closest: sel => (sel == "#threadTree" ? {} : null) }, imMenue = { closest: () => null };
+
+test("Konversation: Öffnen, Entwurf bearbeiten und Vorlage aus der Liste gelten der Zeile", () => {
+  for (const c of ["cmd_openMessage", "cmd_editDraftMsg", "cmd_newMsgFromTemplate"]) {
+    assert.equal(listRowCommand(c, inListe), true);
+    assert.equal(listRowCommand(c, imMenue), false);
+    assert.equal(listRowCommand(c, undefined), false);
+  }
+  assert.equal(listRowCommand("cmd_deleteMessage", inListe), false);
+});
+
+test("Konversation: Doppelklick auf einen Entwurf der Liste bearbeitet die Zeile, nicht den Entwurf der umrandeten Karte", () => {
+  const anListe = [];
+  // wie Thunderbird: doCommand fragt vorher selbst isCommandEnabled
+  const cc = {
+    isCommandEnabled: () => true,
+    doCommand(c) {
+      if (this.isCommandEnabled(c)) {
+        anListe.push(c);
+      }
+    },
+  };
+  const { conv, box } = leseansicht(cc);
+  const k = box.cards[0];
+  k.__mcHdr.folder.isSpecialFolder = () => true; // Entwurf
+  conv.select(k);
+  cc.doCommand("cmd_editDraftMsg", { target: inListe });
+  cc.doCommand("cmd_newMsgFromTemplate", { target: inListe });
+  assert.deepEqual(anListe, ["cmd_editDraftMsg", "cmd_newMsgFromTemplate"]);
+  // ohne Ereignis aus der Liste (Menüleiste, Rechtsklick-Menü der Karte) wirkt der Befehl auf die Karte
+  assert.equal(cc.isCommandEnabled("cmd_newMsgFromTemplate"), false);
+});

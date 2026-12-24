@@ -141,15 +141,28 @@ function orgDomain(domain) {
 // nimmt die Regionaleinstellungen des Systems (auch 12/24 Stunden) – sonst
 // stand in der Liste „12:49 AM“ neben „00:49“ im Kopf
 // planned: Sendezeit einer geplanten Mail – nur dort heißt der nächste Tag „Morgen, 08:00“
+// Die beiden Formatierer werden einmal angelegt und gemerkt (je Karte neu anzulegen kostete beim Scrollen);
+// verworfen werden sie bei geänderter Sprache/Region, geänderter Zeitzone und spätestens beim Tageswechsel.
+let listDateFormats = null;
+function listDateFormatters() {
+  const loc = Services.locale;
+  const key = [String(loc?.appLocaleAsBCP47 ?? ""), String(loc?.regionalPrefsLocales?.join?.(",") ?? ""), new Date().getTimezoneOffset(), new Date().toDateString()].join("|");
+  if (listDateFormats?.key != key) {
+    const make = opts => new Services.intl.DateTimeFormat(undefined, opts);
+    listDateFormats = { key, time: make({ timeStyle: "short" }), date: make({ dateStyle: "medium" }) };
+  }
+  return listDateFormats;
+}
+
 function appleListDate(ms, now = new Date(), planned = false) {
-  const fmt = opts => new Services.intl.DateTimeFormat(undefined, opts);
+  const formats = listDateFormatters();
   const d = new Date(ms);
   const startOfDay = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((startOfDay(now) - startOfDay(d)) / 86400000);
   // immer mit Uhrzeit: „Heute, 14:32“, „Gestern, 14:32“, sonst „17.10.2026,
   // 14:32“ – Datum in der Zukunft (falsche Uhr beim Absender, Spam „oben
   // halten“) zeigt das ganze Datum
-  const time = fmt({ timeStyle: "short" }).format(d);
+  const time = formats.time.format(d);
   if (days == 0) {
     return tr("Today, {time}", { time });
   }
@@ -162,7 +175,7 @@ function appleListDate(ms, now = new Date(), planned = false) {
   // „mittel“ ist das ganze Datum im Muster des Systems (17.10.2026); Datum
   // und Uhrzeit getrennt formatiert und mit Komma verbunden – zusammen
   // setzt Englisch „at“ dazwischen („17.10.2026 at 14:32“)
-  return `${fmt({ dateStyle: "medium" }).format(d)}, ${time}`;
+  return `${formats.date.format(d)}, ${time}`;
 }
 
 // Absender ohne eigenen Namen (nur die Adresse, oft auch als Name

@@ -3208,7 +3208,12 @@ def scrollbar_checks(m, results):
               // Thunderbird blendet die Leiste beim Laden kurz ein (unter Linux belegt: aktiv, nach 0,4 s Ausblenden weg):
               // erst danach messen, sonst zählt das Aufblitzen als stehende Leiste bzw. fehlt am Mac der Beleg, dass sie bleibt
               { const mw = () => mp().contentWindow, sbar = () => teile(mp().contentDocument.documentElement).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical"));
-                await bis(() => { const s = sbar(); return s && !s.hasAttribute("active") && ["0", "1"].includes(mw().getComputedStyle(s).opacity); }, "Aufblitzen beim Laden vorbei", 5000); await ruhig(300); }
+                // Ruhestand heißt am Mac ganz sichtbar, sonst ganz unsichtbar, und zwar 1 s lang ohne Unterbrechung: „nicht aktiv“
+                // gilt schon vor dem ersten Einblenden (Deckkraft 0) und 3 bis 33 ms lang zu Beginn des Ausblendens (noch Deckkraft
+                // 1; beides am Mac gemessen), das Bild zeigte dann den Griff (vermutlich so unter Windows, Lauf 51475174068)
+                const ruhe = Services.appinfo.OS == "Darwin" ? "1" : "0"; let seit = 0;
+                await bis(() => { const s = sbar(); if (!s || s.hasAttribute("active") || mw().getComputedStyle(s).opacity != ruhe) { seit = 0; return false; }
+                  seit ||= Date.now(); return Date.now() - seit >= 1000; }, "Aufblitzen beim Laden vorbei", 8000); }
               // (ab 2 px unter der Oberkante: in der Beta liegt dort die Trennlinie unter dem Kopf, sie wäre sonst der Grund)
               { const b = mp().getBoundingClientRect(), mb = a3.messageBrowser.getBoundingClientRect();
                 const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(off.left + mb.left + b.right - 16, off.top + mb.top + b.top + 2, 16, 200), 1, "white");

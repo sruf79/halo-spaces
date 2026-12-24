@@ -476,7 +476,12 @@ const Weather = {
         }
         where.place = null;
       }
-      const lat = Math.round(where.lat * 100) / 100, lon = Math.round(where.lon * 100) / 100;
+      // während der Ortung oder Ortssuche ausgeschaltet: kein Abruf mehr
+      if (!this.enabled()) {
+        this.show();
+        return;
+      }
+      const lat =Math.round(where.lat * 100) / 100, lon = Math.round(where.lon * 100) / 100;
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=weather_code,is_day,temperature_2m&timezone=auto`;
       const res = await fetchWithTimeout(win, url, { max: 64 * 1024 });
       const body = JSON.parse(await res.text());

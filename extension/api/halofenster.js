@@ -249,12 +249,16 @@ class EnhancerHaloFenster {
       // Wetter in der Today-Pane (dieselben Prefs wie die Einstellungsseite);
       // Ergebnis als Zeile: Ort/Temperatur oder Hinweis
       weather: () => ({ on: Services.prefs.getBoolPref(WEATHER_PREF, false), place: Services.prefs.getStringPref(WEATHER_PLACE_PREF, "") }),
+      // (aus: zuerst ausschalten, dann den Ort leeren; ein leerer Ort bei noch
+      // eingeschaltetem Wetter hieße „My Location“ und weckte die Ortung)
       setWeather: async (on, place = "") => {
-        Services.prefs.setStringPref(WEATHER_PLACE_PREF, place);
-        Services.prefs.setBoolPref(WEATHER_PREF, on);
         if (!on) {
+          Services.prefs.setBoolPref(WEATHER_PREF, false);
+          Services.prefs.setStringPref(WEATHER_PLACE_PREF, "");
           return { ok: true, text: "" };
         }
+        Services.prefs.setStringPref(WEATHER_PLACE_PREF, place);
+        Services.prefs.setBoolPref(WEATHER_PREF, true);
         await Weather.refresh(true);
         return weatherResult();
       },

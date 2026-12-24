@@ -33533,6 +33533,195 @@ Neu
         return ok, f"{res}"
     check("Aufgaben: eigenes Aufgabenfenster – Abgleich während des Tippens im Titel lässt das Getippte stehen; Tippen und sofort schließen speichert die Eingabe", task_window_edit_sync, results)
 
+    def task_quick_changes():
+        # Zwei schnelle Änderungen an einer Aufgabe, während der Server die erste noch nicht beantwortet hat (Attrappe: modifyItem
+        # des Testkalenders wartet auf Freigabe): vorher nahm die zweite den alten Stand und die erste oder sie selbst ging verloren.
+        # Auch: offenes Datum bleibt beim Eintreffen der ersten Antwort stehen, erste scheitert, Liste gewechselt, Fenster und Kanban
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const c = testCalendar(), raw = c.wrappedJSObject || c, orig = raw.modifyItem;
+          const zwei = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://")); zwei.name = "Halo Zweite Liste";
+          cal.manager.registerCalendar(zwei);
+          const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+          const spaeter = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          // Server: jede Änderung wartet auf die Freigabe; „ablehnen“ lässt die nächste scheitern
+          let tor = Promise.resolve(), auf = () => {}, ablehnen = false, rufe = 0;
+          const halt = () => { rufe = 0; tor = new Promise(r => (auf = r)); };
+          raw.modifyItem = async function (n, o) {
+            rufe++;
+            const nein = ablehnen; ablehnen = false;
+            await tor;
+            if (nein) throw Components.Exception("Halo: Server lehnt ab", Cr.NS_ERROR_FAILURE);
+            return orig.call(this, n, o);
+          };
+          // (abgelehnte Änderungen vermerkt halo.spaces im Protokoll; hier absichtlich ausgelöst)
+          erwartet(/task (info save|complete|board move) error|Halo: Server lehnt ab/);
+          const out = {}, ids = [];
+          const mk = async title => { const t = new CalTodo(); t.title = title; t.calendar = c; const due = cal.dtz.now(); due.day += 2; due.hour = 15; due.minute = 0; due.second = 0; t.dueDate = due;
+            const id = (await c.addItem(t)).id; ids.push(id); return id; };
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+            w.taskViewUpdate?.("all"); await ruhig(600);
+            const tree = d.getElementById("calendar-task-tree"), cell = d.getElementById("calendar-task-details-title");
+            const row = icon => d.querySelector(`#mcTaskInfo .mc-ti-row[data-icon="${icon}"]`);
+            const waehle = async (id, title) => {
+              await bis(() => (tree.mTaskArray || []).some(x => x.id == id), "Aufgabe in der Liste", 6000);
+              tree.view.selection.clearSelection();
+              tree.view.selection.select(tree.mTaskArray.findIndex(x => x.id == id));
+              await bis(() => tree.currentTask?.id == id && cell.textContent.includes(title) && row("star") && row("clock"), "Details", 6000); await ruhig(300);
+            };
+            const titel = async (text, dd = d) => {
+              const z = dd.getElementById("calendar-task-details-title"); z.click();
+              const inp = await bis(() => z.querySelector("input.mc-ti-input"), "Titelfeld", 3000);
+              inp.value = text; inp.dispatchEvent(new dd.defaultView.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+              await bis(() => rufe == 1, "erste Änderung beim Server", 3000);
+            };
+            const menue = async (icon, label) => {
+              row(icon).querySelector(".mc-ti-value").click();
+              const mp = await bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü " + icon, 3000);
+              [...mp.children].find(x => x.getAttribute("label") == label).doCommand(); mp.hidePopup();
+            };
+            // a) Titel, dann Priorität, beide vor der ersten Antwort
+            const a = await mk("Halo Schnell A"); await waehle(a, "Halo Schnell A");
+            halt(); await titel("Halo Schnell A neu"); await menue("star", "High"); await ruhig(300);
+            out.aZugleich = rufe; auf();
+            out.a = !!(await spaeter(async () => { const x = await c.getItem(a); return x.title == "Halo Schnell A neu" && x.priority == 1; }));
+            // b) Titel, dann Fälligkeit offen, während die Antwort eintrifft
+            const b = await mk("Halo Schnell B"); await waehle(b, "Halo Schnell B");
+            halt(); await titel("Halo Schnell B neu");
+            row("clock").querySelector(".mc-ti-value").click();
+            const feld = await bis(() => row("clock").querySelector(".mc-ti-dates"), "Datumsfeld", 3000);
+            auf(); await spaeter(async () => (await c.getItem(b)).title == "Halo Schnell B neu"); await ruhig(600);
+            out.bOffen = feld.isConnected;
+            const te = feld.querySelector(".mc-time-edit");
+            te?.dispatchEvent(new w.WheelEvent("wheel", { deltaY: -40, deltaMode: 0, bubbles: true, cancelable: true }));
+            te?.querySelector(".mc-time-seg").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            const uhr = x => { const j = cal.dtz.dateTimeToJsDate(x.dueDate.getInTimezone(cal.dtz.defaultTimezone)); return [j.getHours(), j.getMinutes()].join(":"); };
+            out.b = out.bOffen && !!(await spaeter(async () => { const x = await c.getItem(b); return x.title == "Halo Schnell B neu" && uhr(x) != "15:0"; }));
+            for (const p of d.querySelectorAll("panel.mc-date-panel")) p.hidePopup();
+            // c) die erste lehnt der Server ab: die zweite kommt trotzdem an
+            const k = await mk("Halo Schnell C"); await waehle(k, "Halo Schnell C");
+            halt(); ablehnen = true; await titel("Halo Schnell C neu"); await menue("star", "Low"); await ruhig(300); auf();
+            out.c = !!(await spaeter(async () => (await c.getItem(k)).priority == 9));
+            out.cTitel = (await c.getItem(k)).title;
+            // d) Titel, dann andere Liste, dann Priorität
+            const e = await mk("Halo Schnell D"); await waehle(e, "Halo Schnell D");
+            halt(); await titel("Halo Schnell D neu"); await menue("list", "Halo Zweite Liste"); await menue("star", "Medium"); await ruhig(300); auf();
+            out.d = !!(await spaeter(async () => { const x = await zwei.getItem(e); return x?.title == "Halo Schnell D neu" && x.priority == 5; }));
+            // (über die Datenbank: getItem liefert aus Thunderbirds Zwischenspeicher, in den ein Neuaufbau der Liste während des Löschens den Eintrag zurückholt)
+            out.dWeg = !(await items("Halo Schnell D neu")).length;
+            // e) eigenes Fenster: Titel, dann „Complete“; danach Titel im Fenster und Karte im Kanban nach „In Progress“
+            const f = await mk("Halo Schnell E");
+            w.modifyEventWithDialog(await c.getItem(f), true);
+            const nw = await bis(() => wins()[0], "Aufgabenfenster", 6000), nd = nw.document;
+            await bis(() => nd.querySelector("#mcTaskInfo .mc-ti-row") && nd.getElementById("calendar-task-details-title")?.textContent, "Ansicht gefüllt", 6000); await ruhig(400);
+            halt(); await titel("Halo Schnell E neu", nd); nd.getElementById("task-actions-markcompleted").click(); await ruhig(300); auf();
+            out.e = !!(await spaeter(async () => { const x = await c.getItem(f); return x.title == "Halo Schnell E neu" && x.isCompleted; }));
+            out.eGezeigt = !!(await until(() => nd.getElementById("calendar-task-details-title").textContent == "Halo Schnell E neu" && !nd.querySelector("#calendar-task-details-title input"), 4000));
+            if (!out.eGezeigt) return out;
+            w.focus(); Services.prefs.setCharPref("extensions.mailcards.taskView", "board");
+            const list = d.getElementById("mcTaskCards");
+            const karte = () => [...list.querySelectorAll(".mc-tb-col .mc-tc[data-index]")].find(x => x.__mcTask?.id == f);
+            await bis(karte, "Karte im Kanban", 6000); await ruhig(400);
+            halt(); await titel("Halo Schnell E zuletzt", nd);
+            const k0 = karte(), r0 = k0.getBoundingClientRect(), r1 = list.querySelectorAll(".mc-tb-col")[1].getBoundingClientRect();
+            const ev = (type, x, y, t = w) => t.dispatchEvent(new w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y, view: w }));
+            ev("mousedown", r0.left + 60, r0.top + 10, k0.querySelector(".mc-tc-title")); ev("mousemove", r0.left + 70, r0.top + 14);
+            ev("mousemove", r1.left + r1.width / 2, r1.top + r1.height / 2); ev("mouseup", r1.left + r1.width / 2, r1.top + r1.height / 2);
+            await ruhig(300); auf();
+            out.f = !!(await spaeter(async () => { const x = await c.getItem(f); return x.title == "Halo Schnell E zuletzt" && x.percentComplete == 50; }));
+          } finally {
+            auf(); await ruhig(300);
+            delete raw.modifyItem; if (raw.modifyItem != orig) raw.modifyItem = orig;
+            for (const x of wins()) x.close();
+            d.getElementById("mcTaskInfoMenu")?.hidePopup();
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            for (const id of ids) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+            cal.manager.unregisterCalendar(zwei);
+          }
+          return out;""")
+        ok = (res.get("aZugleich") == 1 and res.get("a") and res.get("bOffen") and res.get("b") and res.get("c")
+              and res.get("cTitel") == "Halo Schnell C" and res.get("d") and res.get("dWeg") and res.get("e") and res.get("f"))
+        return ok, f"{res}"
+    check("Aufgaben: zwei schnelle Änderungen bei langsamem Server bleiben beide (Titel und Priorität, offenes Datum, erste abgelehnt, andere Liste, eigenes Fenster mit Complete, Kanban)", task_quick_changes, results)
+
+    def task_quick_series():
+        # Serie: Start für alle verschoben bzw. „All Day“ für alle eingeschaltet, gleich danach (Server antwortet noch nicht)
+        # Priorität nur für das gezeigte Vorkommen: die Verschiebung bleibt, und die Ausnahme sitzt am verschobenen Vorkommen
+        # (sonst käme sie als zusätzliches Vorkommen an einem Tag bzw. zu einer Uhrzeit außerhalb der Serie dazu)
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          for (let x = occNow(); x; x = occNow()) { x.close(); await till(() => x.closed, 4000); }
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const c = testCalendar(), raw = c.wrappedJSObject || c, orig = raw.modifyItem, out = {};
+          const antwort = async all => { const pw = await occWin(6000); if (!pw) return false;
+            await bis(() => pw.document.getElementById("accept-parent-button")?.label, "Knöpfe beschriftet", 4000);
+            pw.document.getElementById(all ? "accept-parent-button" : "accept-occurrence-button").doCommand(); await till(() => pw.closed, 4000); return true; };
+          const lauf = async art => {
+            let auf = () => {}, rufe = 0; const tor = new Promise(r => (auf = r)), o = {};
+            const t = new CalTodo(); t.title = "Halo Schnell Serie " + art; t.calendar = c;
+            const start = cal.dtz.now(); start.day -= 1; start.hour = 9; start.minute = 0; start.second = 0; t.entryDate = start;
+            const ri = new CalRecurrenceInfo(t); ri.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=WEEKLY")); t.recurrenceInfo = ri;
+            const saved = await c.addItem(t);
+            const von = start.clone(); von.day -= 1; const bisDann = start.clone(); bisDann.day += 30;
+            const zahl = x => x.recurrenceInfo.getOccurrences(von, bisDann, 0).length, ohne = zahl(saved);
+            raw.modifyItem = async function (n, alt) { rufe++; await tor; return orig.call(this, n, alt); };
+            try {
+              const tree = d.getElementById("calendar-task-tree");
+              const row = icon => d.querySelector(`#mcTaskInfo .mc-ti-row[data-icon="${icon}"]`);
+              await bis(() => (tree.mTaskArray || []).some(x => x.id == saved.id), "Vorkommen in der Liste", 6000);
+              tree.view.selection.clearSelection();
+              tree.view.selection.select(tree.mTaskArray.findIndex(x => x.id == saved.id));
+              await bis(() => tree.currentTask?.id == saved.id && d.getElementById("calendar-task-details-title")?.textContent.includes(t.title) && row("calendar") && row("star"), "Details", 6000); await ruhig(300);
+              o.vorkommen = !!tree.currentTask.recurrenceId;
+              if (art == "Zeit") {
+                row("calendar").querySelector(".mc-ti-value").click();
+                const feld = await bis(() => row("calendar").querySelector(".mc-ti-dates .mc-time-edit"), "Uhrzeit", 3000);
+                feld.dispatchEvent(new w.WheelEvent("wheel", { deltaY: -40, deltaMode: 0, bubbles: true, cancelable: true }));
+                later(() => feld.querySelector(".mc-time-seg").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+              } else {
+                later(() => row("sun").querySelector("input").click());
+              }
+              o.alle = await antwort(true);
+              await bis(() => rufe == 1, "Serie beim Server", 3000);
+              row("star").querySelector(".mc-ti-value").click();
+              const mp = await bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü Priority", 3000);
+              later(() => { [...mp.children].find(x => x.getAttribute("label") == "High").doCommand(); mp.hidePopup(); });
+              o.eines = await antwort(false);
+              await ruhig(300); auf();
+              let p; for (let i = 0; i < 100; i++) { p = await c.getItem(saved.id); if (p.recurrenceInfo?.getExceptionIds().length) break; await takt(50); }
+              const ex = p.recurrenceInfo.getExceptionIds(), e0 = ex.length ? p.recurrenceInfo.getExceptionFor(ex[0]) : null;
+              o.verschoben = art == "Zeit" ? !p.entryDate.isDate && p.entryDate.hour == 10 : p.entryDate.isDate;
+              o.ausnahmen = ex.length; o.gleichViele = zahl(p) == ohne;
+              o.prio = [p.priority, e0?.priority];
+              o.start = !!e0 && e0.entryDate.isDate == p.entryDate.isDate && e0.entryDate.compare(ex[0]) == 0;
+            } finally {
+              auf(); await ruhig(300);
+              delete raw.modifyItem; if (raw.modifyItem != orig) raw.modifyItem = orig;
+              for (let x = occNow(); x; x = occNow()) { x.close(); await till(() => x.closed, 4000); }
+              for (const x of d.querySelectorAll("panel.mc-date-panel")) x.hidePopup();
+              try { const it = await c.getItem(saved.id); if (it) await c.deleteItem(it); } catch {}
+            }
+            return o;
+          };
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+            w.taskViewUpdate("mcTasks-all"); await ruhig(600);
+            out.Zeit = await lauf("Zeit"); out.Tag = await lauf("Tag");
+          } finally {
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        soll = {"vorkommen": True, "alle": True, "eines": True, "verschoben": True, "ausnahmen": 1, "gleichViele": True, "prio": [0, 1], "start": True}
+        ok = res.get("Zeit") == soll and res.get("Tag") == soll
+        return ok, f"{res}"
+    check("Aufgaben: Serie für alle verschieben oder ganztägig machen und gleich danach nur ein Vorkommen ändern (langsamer Server) – beides bleibt, die Ausnahme sitzt am verschobenen Vorkommen", task_quick_series, results)
+
     def task_bar_cancel():
         # Rechtsklick auf den Fortschrittsstrich, „Cancelled“: auch eine erledigte Aufgabe wird abgesagt (vorher blieb sie
         # über Erledigt-Datum und 100 % erledigt, nur der Status wechselte unsichtbar)

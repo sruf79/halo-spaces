@@ -6166,6 +6166,125 @@ function datelessFix(recurring, isOccurrence, hasStart, hasDue) {
   return isOccurrence ? "refuse" : "drop";
 }
 
+// Änderungen an derselben Aufgabe nacheinander speichern: Bis ein langsamer Server
+// geantwortet hat, zeigt die Liste noch den alten Stand; eine zweite Änderung auf dieser
+// Grundlage nähme die erste zurück (oder löste eine falsche Konfliktfrage aus). Je Aufgabe
+// (id, für alle Fenster und Listen gemeinsam) eine Kette mit dem Kalender, in dem sie
+// zuletzt lag – „Move to List“ kann noch laufen
+const TASK_SAVES = new Map();
+// so lange wartet die nächste Änderung höchstens auf eine Antwort des Servers
+const TASK_SAVE_WAIT_MS = 30000;
+
+// job(calendar, waited) läuft, sobald die vorige Änderung fertig, gescheitert oder
+// waitMs ohne Antwort ist; gibt er einen Kalender zurück, liegt die Aufgabe ab dann dort.
+// Rückgabe: Versprechen dieses Auftrags (auch sein Fehler)
+function queueTaskSave(id, calendar, job, waitMs = TASK_SAVE_WAIT_MS) {
+  const chain = TASK_SAVES.get(id) || { calendar, tail: null };
+  const waited = !!chain.tail;
+  let timer = null;
+  const run = async () => {
+    const moved = await job(chain.calendar, waited);
+    if (moved) {
+      chain.calendar = moved;
+    }
+  };
+  // (die Frist zählt ab dem Beginn des Auftrags, nicht ab dem Einreihen)
+  let giveUp;
+  const expired = new Promise(resolve => (giveUp = resolve));
+  const start = () => {
+    timer = setTimeout(giveUp, waitMs);
+    return run();
+  };
+  const done = waited ? chain.tail.then(start) : start();
+  const tail = Promise.race([done.catch(() => {}), expired]).then(() => {
+    clearTimeout(timer);
+    if (chain.tail == tail) {
+      TASK_SAVES.delete(id);
+    }
+  });
+  chain.tail = tail;
+  TASK_SAVES.set(id, chain);
+  return done;
+}
+
+// Frischer Stand einer Aufgabe aus ihrem Kalender; null, wenn sie inzwischen gelöscht ist.
+// Vorkommen einer Serie: dasselbe Vorkommen der frischen Serie (wurde die Serie seither
+// verschoben, um dieselbe Spanne wie Thunderbirds Ausnahmen); ist aus der Serie eine
+// einzelne Aufgabe geworden, diese
+async function currentTaskState(task, calendar) {
+  const fresh = await calendar.getItem(task.id);
+  if (!fresh || !task.recurrenceId || !fresh.recurrenceInfo) {
+    return fresh || null;
+  }
+  const info = fresh.recurrenceInfo;
+  let rid = task.recurrenceId;
+  const from = task.parentItem?.recurrenceStartDate, to = fresh.recurrenceStartDate;
+  if (from && to && from.isDate != to.isDate) {
+    // (ganztägig ein- oder ausgeschaltet: ganze Tage zählen, Uhrzeit der Serie)
+    const day = dt => {
+      const x = dt.clone();
+      x.isDate = true;
+      return x;
+    };
+    rid = day(rid.isDate ? rid : rid.getInTimezone(from.timezone));
+    rid.addDuration(day(to).subtractDate(day(from)));
+    if (!to.isDate) {
+      rid.isDate = false;
+      rid.timezone = to.timezone;
+      rid.hour = to.hour;
+      rid.minute = to.minute;
+      rid.second = to.second;
+    }
+  } else if (from && to && from.compare(to) != 0) {
+    // (gerechnet wie Thunderbirds onStartDateChange, damit vorhandene Ausnahmen passen)
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    const diff = to.getInTimezone(cal.dtz.UTC).subtractDate(from.getInTimezone(cal.dtz.UTC));
+    rid = (rid.isDate ? rid : rid.getInTimezone(to.timezone)).clone();
+    rid.addDuration(diff);
+  }
+  if (info.getRecurrenceItems().some(x => x.isNegative && x.date?.compare(rid) == 0)) {
+    return null;
+  }
+  return info.getOccurrenceFor(rid) || null;
+}
+
+// Eine Änderung an einer Aufgabe speichern: der Reihe nach und immer auf dem frischen Stand.
+// change(stand) gibt { item, old, calendar } für Thunderbirds Transaktion oder null (nichts
+// zu speichern); stand ist null, wenn die Aufgabe inzwischen gelöscht ist
+function saveTaskChange(win, task, change) {
+  // (gleich merken: das Aufgabenfenster kann schon zu sein, wenn der Auftrag an die Reihe kommt)
+  const commit = win.doTransaction;
+  return queueTaskSave(task.id, task.calendar, async (calendar, waited) => {
+    let state;
+    try {
+      state = await currentTaskState(task, calendar);
+    } catch (e) {
+      // (nicht lesbar: der gezeigte Stand – nur, wenn keine eigene Änderung davor lag, die er nicht kennt)
+      if (waited) {
+        throw e;
+      }
+      log("task fresh state error", e);
+      state = task;
+    }
+    const next = change(state);
+    if (!next) {
+      return null;
+    }
+    await commit("modify", next.item, next.calendar, next.old, null);
+    return next.calendar;
+  });
+}
+
+// Zustand (setTaskStage) als Änderung für saveTaskChange
+const stageChange = k => old => {
+  if (!old) {
+    return null;
+  }
+  const item = old.clone();
+  setTaskStage(item, k);
+  return { item, old, calendar: item.calendar };
+};
+
 // Schon beschädigte Serien (Wiederholung ohne Datum) vertragen: bricht Thunderbirds
 // Ausdehnung der Vorkommen ab, zeigt die Liste die Aufgabe unausgedehnt als einzelne,
 // statt dass alle Aufgaben des Kalenders fehlen
@@ -6557,21 +6676,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     openOccurrencePrompt(win, rv);
     return occurrenceScope(rv.value);
   };
-  // Frischer Stand einer Aufgabe aus ihrem Kalender (Vorkommen einer Serie: das
-  // Vorkommen der frischen Serie); null, wenn sie inzwischen gelöscht ist
-  const freshTask = async task => {
-    try {
-      const fresh = await task.calendar?.getItem(task.id);
-      if (!fresh) {
-        return null;
-      }
-      return task.recurrenceId ? fresh.recurrenceInfo?.getOccurrenceFor(task.recurrenceId) || null : fresh;
-    } catch (e) {
-      log("task info fresh error", e);
-      return null;
-    }
-  };
-  // Offene Eingabe (Titel, Ort, URL, Notiz): { hashId, alive(), flush() }. Solange sie
+  // Offene Eingabe (Titel, Ort, URL, Notiz, Datum): { hashId, alive(), flush() }. Solange sie
   // offen ist, zeichnet ein Abgleich derselben Aufgabe nichts neu (pending), sonst wäre
   // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe
   let editing = null;
@@ -6625,50 +6730,52 @@ function hookTaskInfo(win, restorers, solo = null) {
   // target: die Aufgabe, deren Feld bearbeitet wurde – gespeichert wird beim
   // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann
   const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
-    // (dann ihr aktueller Stand aus der Liste, falls sie seit dem Öffnen gespeichert wurde)
-    const sel = tree.currentTask;
-    let cur = target && sel?.hashId != target.hashId ? tree.mTaskArray?.find(x => x.hashId == target.hashId) || null : sel;
-    if (target && !cur) {
-      // (nicht mehr in der Liste – z. B. anderswo erledigt und ausgeblendet: frischer Stand aus dem
-      // Kalender, sonst schriebe der gemerkte alte Stand die fremde Änderung zurück; gelöscht: nichts)
-      cur = await freshTask(target);
-      if (!cur) {
-        return;
-      }
-    }
+    const shown = target || tree.currentTask;
     let scope = series ? "series" : "occurrence";
-    if (!series && !occurrence && cur && cur.parentItem && cur.parentItem != cur && writable(cur)) {
-      scope = askOccurrence(cur, "edit");
+    if (!series && !occurrence && shown && shown.parentItem && shown.parentItem != shown && writable(shown)) {
+      scope = askOccurrence(shown, "edit");
       if (!scope) {
         reshow();
         return;
       }
     }
-    const old = scope == "series" ? cur?.parentItem : cur;
-    if (!old || !writable(old)) {
+    if (!shown || !writable(shown)) {
       return;
     }
-    const item = old.clone();
-    mutate(item);
-    if (shift && scope == "series" && old != cur) {
-      const ms = shiftSeriesTime(wall(old[shift]), wall(cur[shift]), wall(item[shift]));
-      item[shift] = ms == null ? null : fromWall(ms, !!(old[shift]?.isValid ? old[shift] : item[shift]).isDate);
-    }
-    // eine Wiederholung braucht ein Datum: fällt das letzte weg, bleibt die Serie als einzelne Aufgabe
-    const fix = datelessFix(!!(item.recurrenceInfo || item.parentItem?.recurrenceInfo), !!item.parentItem && item.parentItem != item,
-      !!item.entryDate?.isValid, !!item.dueDate?.isValid);
-    if (fix == "refuse") {
-      reshow();
-      return;
-    }
-    if (fix == "drop") {
-      item.recurrenceInfo = null;
-    }
+    // (der gezeigte Stand bestimmt nur, welche Aufgabe gemeint ist; geändert wird der frische,
+    // sonst nähme die Änderung eine fremde oder die eigene vorige zurück)
+    let refused = false;
     try {
-      await win.doTransaction("modify", item, calendar || item.calendar, old, null);
+      await saveTaskChange(win, shown, cur => {
+        const old = scope == "series" ? cur?.parentItem : cur;
+        if (!old || !writable(old)) {
+          refused = true;
+          return null;
+        }
+        const item = old.clone();
+        mutate(item);
+        if (shift && scope == "series" && old != cur) {
+          const ms = shiftSeriesTime(wall(old[shift]), wall(cur[shift]), wall(item[shift]));
+          item[shift] = ms == null ? null : fromWall(ms, !!(old[shift]?.isValid ? old[shift] : item[shift]).isDate);
+        }
+        // eine Wiederholung braucht ein Datum: fällt das letzte weg, bleibt die Serie als einzelne Aufgabe
+        const fix = datelessFix(!!(item.recurrenceInfo || item.parentItem?.recurrenceInfo), !!item.parentItem && item.parentItem != item,
+          !!item.entryDate?.isValid, !!item.dueDate?.isValid);
+        if (fix == "refuse") {
+          refused = true;
+          return null;
+        }
+        if (fix == "drop") {
+          item.recurrenceInfo = null;
+        }
+        return { item, old, calendar: calendar || item.calendar };
+      });
     } catch (e) {
       log("task info save error", e);
       throw e;
+    }
+    if (refused) {
+      reshow();
     }
   };
   let menu = null;
@@ -6823,17 +6930,24 @@ function hookTaskInfo(win, restorers, solo = null) {
           return;
         }
         done = true;
+        if (editing?.input == wrap) {
+          editing = null;
+        }
         edit.commit();
         mini.panel.hidePopup();
         mini.panel.remove();
+        let job = null;
         if (keep && value.getTime() !== before) {
           const dt = cal.dtz.jsDateToDateTime(value, cal.dtz.defaultTimezone);
           dt.isDate = isDate;
-          save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
+          job = save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
         } else {
           v.replaceChildren(...old);
         }
+        settle(job);
       };
+      // (auch das offene Datum bleibt stehen, wenn inzwischen eine vorige Änderung gespeichert ist)
+      editing = { input: wrap, hashId: item.hashId, alive: () => !done && wrap.isConnected, flush: () => finish(true) };
       wrap.addEventListener("keydown", event => {
         if (event.key == "Enter") {
           event.preventDefault();
@@ -6853,9 +6967,12 @@ function hookTaskInfo(win, restorers, solo = null) {
         b.addEventListener("mousedown", event => event.preventDefault());
         b.addEventListener("click", () => {
           done = true;
+          if (editing?.input == wrap) {
+            editing = null;
+          }
           mini.panel.hidePopup();
           mini.panel.remove();
-          save(it => (it[prop] = null), null, { shift: prop });
+          settle(save(it => (it[prop] = null), null, { shift: prop, target: item }));
         });
         parts.push(b);
       }
@@ -7003,7 +7120,8 @@ function hookTaskInfo(win, restorers, solo = null) {
       openMenu(r, cats.map(c => ({ label: c, type: "checkbox", checked: has.has(c),
         run: () => save(it => {
           const next = new Set(it.getCategories());
-          next.has(c) ? next.delete(c) : next.add(c);
+          // (nach dem gezeigten Häkchen: der frische Stand kann die vorige Änderung schon enthalten)
+          has.has(c) ? next.delete(c) : next.add(c);
           it.setCategories([...next]);
         }) })));
     });
@@ -7731,9 +7849,7 @@ async function openTaskWindow(main, item) {
     complete.addEventListener("command", () => {
       const task = solo.tree.currentTask;
       const done = !task.isCompleted;
-      const copy = task.clone();
-      setTaskStage(copy, done ? 2 : 0);
-      nw.doTransaction("modify", copy, copy.calendar, task, null).catch(e => log("task complete error", e));
+      saveTaskChange(nw, task, stageChange(done ? 2 : 0)).catch(e => log("task complete error", e));
     });
     complete.addEventListener("click", event => event.button == 0 && complete.doCommand?.());
     // Änderungen von außen (auch die eigenen) zeigen: neuer Stand bzw. Fenster zu bei gelöschter Aufgabe
@@ -8024,10 +8140,8 @@ function hookTaskCards(win, restorers) {
     } catch {
       return;
     }
-    const item = task.clone();
-    setTaskStage(item, k);
     try {
-      await win.doTransaction("modify", item, item.calendar, task, null);
+      await saveTaskChange(win, task, stageChange(k));
     } catch (e) {
       log("task board move error", e);
     }

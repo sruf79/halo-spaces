@@ -42170,6 +42170,123 @@ Neu
           "Größe getrennt, gleiches Symbol bei „Leiste zeigen“ im Bereiche-Menü; eingeblendet und ausgeblendet",
           sidebar_knopf_symbol, results)
 
+    def spaces_settings_order():
+        # Einstellungen per Ziehen verschiebbar wie die übrigen Bereiche (Board …O6lJk): nach oben ziehen (die übrigen weichen
+        # aus), Reihenfolge gemerkt und nach neuem Start der Erweiterung erhalten, Bereiche-Menü in derselben Reihenfolge
+        # (Trenner vor den Einstellungen nur, wenn sie zuletzt stehen), Kreis und Licht am verschobenen Symbol, ⌘1 öffnet
+        # den Bereich an erster Stelle (also die Einstellungen), schwebend gleiche Reihenfolge; zurückziehen und Zurücksetzen
+        # stellen sie nach unten. Mit HALO_SHOTS Bilder (roehre-teil2-einstellungen-<Zustand>-hell|dunkel.png)
+        bilder = "true" if os.environ.get("HALO_SHOTS") else "false"
+        hilfen = r"""
+          const vis = () => [...d.querySelectorAll("#spacesToolbar .spaces-toolbar-button")].filter(b => b.offsetHeight > 0)
+            .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(b => b.id);
+          const menu = () => { const p = d.getElementById("spacesButtonMenuPopup"), sep = d.getElementById("spacesPopupSettingsSeparator");
+            const ids = ["spacesPopupButtonMail", "spacesPopupButtonAddressBook", "spacesPopupButtonCalendar", "spacesPopupButtonTasks", "spacesPopupButtonChat", "spacesPopupButtonSettings"];
+            const kids = [...p.children];
+            return { ids: kids.map(c => c.id).filter(id => ids.includes(id)), sepHidden: !!sep?.hidden,
+              sepVorSettings: kids.indexOf(sep) == kids.indexOf(d.getElementById("spacesPopupButtonSettings")) - 1 }; };
+          const ziehen = async (id, slots) => {
+            const b = d.getElementById(id), r = b.getBoundingClientRect();
+            const slot = d.getElementById("addressBookButton").getBoundingClientRect().top - d.getElementById("mailButton").getBoundingClientRect().top;
+            const x = r.left + r.width / 2, y0 = r.top + r.height / 2, y1 = y0 + slots * Math.abs(slot) + Math.sign(slots) * 4;
+            const ev = (type, y) => b.dispatchEvent(new w.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 11, isPrimary: true, button: 0, buttons: type == "pointerup" ? 0 : 1, clientX: x, clientY: y }));
+            ev("pointerdown", y0);
+            for (let i = 1; i <= 12; i++) { ev("pointermove", y0 + (y1 - y0) * i / 12); await wait(20); }
+            await ruhig(400);
+            const waehrend = { dragging: b.hasAttribute("mc-dragging"), ausweichen: d.getElementById("mailButton").style.transform };
+            ev("pointerup", y1); await ruhig(700);
+            return waehrend;
+          };"""
+        out = {}
+        try:
+            out["a"] = m.js(roehre_kreis_js + roehre_ein_js + hilfen + r"""
+              await groesse(1300, 800, 800); await ruhig(300);
+              const o = { vorher: vis(), menuVorher: menu() };
+              o.waehrend = await ziehen("settingsButton", -(vis().indexOf("settingsButton")));
+              o.nachher = vis(); o.pref = Services.prefs.getStringPref("extensions.mailcards.spacesOrder", ""); o.menu = menu();
+              o.ein = await kreis(BILDER);
+              // Kreis am verschobenen Symbol, wenn die Einstellungen aktiv sind
+              d.getElementById("settingsButton").click();
+              await bis(() => tm.currentTabInfo.mode.name == "preferencesTab", "Einstellungen offen", 5000); await ruhig(800);
+              o.aktiv = await kreis(BILDER);
+              tm.closeTab(tm.currentTabInfo); await toMail(); await ruhig(500);
+              // ⌘1: der Bereich an erster Stelle
+              const press = async n => { d.getElementById(n == 1 ? "key_mail" : "key_selectTab" + n).dispatchEvent(new w.Event("command", { bubbles: true })); await ruhig(800); return tm.currentTabInfo.mode.name; };
+              o.taste = [await press(1), await press(2)];
+              if (tm.tabInfo.some(t => t.mode.name == "preferencesTab")) tm.closeTab(tm.tabInfo.find(t => t.mode.name == "preferencesTab"));
+              await toMail(); await ruhig(400);
+              return o;""".replace("BILDER", bilder))
+            # neuer Start der Erweiterung (wie nach einem Update): Reihenfolge bleibt
+            out["neustart"] = m.js(ENH_JS + hilfen + r"""
+              enh.stop(); await ruhig(400);
+              Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
+              await bis(() => d.getElementById("spacesToolbar").__mcOrder && d.querySelector("#spacesToolbar > .mc-roehre"), "wieder eingehängt", 8000);
+              await ruhig(800); return { vis: vis(), menu: menu() };""")
+            m.js("""d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(400); return 1;""")
+            roehre_maus(400); roehre_maus(1)
+            out["schwebend"] = m.js(roehre_kreis_js + hilfen + """try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(300);
+              return Object.assign(await kreis(BILDER), { vis: vis() });""".replace("BILDER", bilder))
+            roehre_maus(700)
+            out["zurueck"] = m.js(roehre_kreis_js + hilfen + r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+              """ + roehre_ein_js + r"""
+              await ziehen("settingsButton", vis().length - 1);
+              const o = { vis: vis(), pref: Services.prefs.prefHasUserValue("extensions.mailcards.spacesOrder"), menu: menu() };
+              // Zurücksetzen aus eigener Reihenfolge mit Einstellungen in der Mitte
+              Services.prefs.setStringPref("extensions.mailcards.spacesOrder", "mailButton,settingsButton,addressBookButton,calendarButton,tasksButton,chatButton"); await ruhig(600);
+              o.mitte = vis(); o.menuMitte = menu();
+              Services.prefs.clearUserPref("extensions.mailcards.spacesOrder"); await ruhig(600);
+              o.reset = vis(); o.menuReset = menu();
+              return o;""")
+        finally:
+            m.js("""Services.prefs.clearUserPref("extensions.mailcards.spacesOrder");""" + roehre_ein_js + " return 1;")
+        shots = {k: out[k].pop("shot", None) for k in ("schwebend",) if isinstance(out.get(k), dict)}
+        a = out.get("a") or {}
+        for k in ("ein", "aktiv"):
+            if isinstance(a.get(k), dict):
+                shots[k] = a[k].pop("shot", None)
+        save_shots(shots, "roehre-teil2-einstellungen", bool((a.get("ein") or {}).get("dark")))
+        import math
+        std = ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton", "settingsButton"]
+        oben = ["settingsButton"] + std[:-1]
+        mstd = ["spacesPopupButtonMail", "spacesPopupButtonAddressBook", "spacesPopupButtonCalendar", "spacesPopupButtonTasks", "spacesPopupButtonChat", "spacesPopupButtonSettings"]
+        moben = [mstd[-1]] + mstd[:-1]
+        bad = []
+        if a.get("vorher") != std or (a.get("menuVorher") or {}).get("ids") != mstd or (a.get("menuVorher") or {}).get("sepHidden"):
+            bad.append(f"Ausgang {a.get('vorher')} {a.get('menuVorher')}")
+        w_ = a.get("waehrend") or {}
+        if not w_.get("dragging") or "translateY" not in (w_.get("ausweichen") or ""):
+            bad.append(f"beim Ziehen {w_}")
+        if a.get("nachher") != oben or not (a.get("pref") or "").startswith("settingsButton,mailButton"):
+            bad.append(f"nach dem Ziehen {a.get('nachher')} / {a.get('pref')}")
+        if (a.get("menu") or {}).get("ids") != moben or not (a.get("menu") or {}).get("sepHidden"):
+            bad.append(f"Menü {a.get('menu')}")
+        ak = a.get("aktiv") or {}
+        if ak.get("bereich") != "settingsButton" or not ak.get("ring") or not ak.get("sym") or math.dist(ak["ring"], ak["sym"]) > 1:
+            bad.append(f"Kreis an den Einstellungen {ak.get('bereich')} {ak.get('ring')} {ak.get('sym')}")
+        if a.get("taste") != ["preferencesTab", "mail3PaneTab"]:
+            bad.append(f"⌘1/⌘2 {a.get('taste')}")
+        ne = out.get("neustart") or {}
+        if ne.get("vis") != oben or (ne.get("menu") or {}).get("ids") != moben:
+            bad.append(f"nach neuem Start {ne}")
+        sc = out.get("schwebend") or {}
+        if not sc.get("float") or sc.get("vis") != oben or not sc.get("ring") or math.dist(sc["ring"], sc.get("sym") or [0, 0]) > 1:
+            bad.append(f"schwebend {sc.get('float')} {sc.get('vis')} {sc.get('ring')} {sc.get('sym')}")
+        z = out.get("zurueck") or {}
+        if z.get("vis") != std or z.get("pref") or (z.get("menu") or {}).get("ids") != mstd or (z.get("menu") or {}).get("sepHidden") \
+                or not (z.get("menu") or {}).get("sepVorSettings"):
+            bad.append(f"zurückgezogen {z.get('vis')} {z.get('pref')} {z.get('menu')}")
+        if z.get("mitte") != ["mailButton", "settingsButton"] + std[1:-1] or not (z.get("menuMitte") or {}).get("sepHidden"):
+            bad.append(f"Einstellungen in der Mitte {z.get('mitte')} {z.get('menuMitte')}")
+        if z.get("reset") != std or (z.get("menuReset") or {}).get("ids") != mstd or (z.get("menuReset") or {}).get("sepHidden") \
+                or not (z.get("menuReset") or {}).get("sepVorSettings"):
+            bad.append(f"Zurücksetzen {z.get('reset')} {z.get('menuReset')}")
+        return not bad, f"abweichend: {bad} {out}"
+    check("Bereiche-Leiste: Einstellungen per Ziehen verschiebbar wie die übrigen Bereiche, gemerkt (auch nach neuem Start), im "
+          "Menü in derselben Reihenfolge, Kreis am verschobenen Symbol, ⌘1 öffnet den ersten Platz, schwebend gleich, zurück und "
+          "Zurücksetzen stellen sie nach unten", spaces_settings_order, results)
+
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem
         # Ausblenden über den Knopf (neben den Fensterknöpfen), nicht über ihnen (3.26.0, Adressbuch und Mail; vorher blieb der

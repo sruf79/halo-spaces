@@ -16935,7 +16935,8 @@ class CardEnhancer {
     // Klick öffnet den Bereich weiter), die übrigen Knöpfe weichen animiert
     // aus, Loslassen speichert (SPACES_ORDER_PREF), Esc bricht ab. Die
     // Reihenfolge setzt CSS order (die Container sind display: contents),
-    // Thunderbirds Aufbau bleibt; Einstellungen bleibt unten fest
+    // Thunderbirds Aufbau bleibt; auch die Einstellungen lassen sich
+    // verschieben (Board …O6lJk), ohne eigene Wahl stehen sie unten
     const hookSpacesOrder = () => {
       const d = w.document;
       const bar = d.getElementById("spacesToolbar");
@@ -17027,7 +17028,7 @@ class CardEnhancer {
       };
       const onDown = event => {
         const button = event.target.closest?.(".spaces-toolbar-button");
-        if (event.button != 0 || !button || button.id == "settingsButton" || !SpacesOrder.IDS.includes(button.id) || w.__mcSpacesAnimating) {
+        if (event.button != 0 || !button || !SpacesOrder.IDS.includes(button.id) || w.__mcSpacesAnimating) {
           return;
         }
         const list = visible();

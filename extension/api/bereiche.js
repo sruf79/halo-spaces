@@ -499,16 +499,18 @@ const Weather = {
 
 // Reihenfolge der Bereiche in der Leiste (per Ziehen geändert, siehe
 // hookSpacesOrder): Liste der Knopf-IDs; ohne Eintrag Thunderbirds Reihenfolge.
-// Gilt auch für das Bereiche-Menü bei ausgeblendeter Leiste
+// Gilt auch für das Bereiche-Menü bei ausgeblendeter Leiste. Die Einstellungen lassen sich wie die übrigen Bereiche
+// verschieben (Board …O6lJk); ohne gespeicherte Wahl stehen sie unten
 const SPACES_ORDER_PREF = "extensions.mailcards.spacesOrder";
 const SpacesOrder = {
-  IDS: ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton"],
+  IDS: ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton", "settingsButton"],
   MENU: {
     mailButton: "spacesPopupButtonMail",
     addressBookButton: "spacesPopupButtonAddressBook",
     calendarButton: "spacesPopupButtonCalendar",
     tasksButton: "spacesPopupButtonTasks",
     chatButton: "spacesPopupButtonChat",
+    settingsButton: "spacesPopupButtonSettings",
   },
   current() {
     const saved = Services.prefs.getStringPref(SPACES_ORDER_PREF, "").split(",").filter(id => this.IDS.includes(id));
@@ -526,7 +528,9 @@ const SpacesOrder = {
     }
   },
   // Bereiche-Menü: Einträge umstellen (order wirkt im Menü nicht); die
-  // übrigen Einträge (Einstellungen, Leiste zeigen) bleiben dahinter
+  // übrigen Einträge (Bereiche anderer Add-ons, Leiste zeigen) bleiben
+  // dahinter. Der Trenner vor den Einstellungen steht nur, solange sie die
+  // letzten sind, sonst ist er ausgeblendet
   sortMenu(d, ids) {
     const items = ids.map(id => d.getElementById(this.MENU[id])).filter(Boolean);
     const parent = items[0]?.parentNode;
@@ -538,9 +542,19 @@ const SpacesOrder = {
     for (const item of items) {
       parent.insertBefore(item, anchor);
     }
+    const sep = d.getElementById("spacesPopupSettingsSeparator");
+    const settings = d.getElementById(this.MENU.settingsButton);
+    if (sep?.parentNode == parent && settings?.parentNode == parent) {
+      const last = ids[ids.length - 1] == "settingsButton";
+      if (last) {
+        parent.insertBefore(sep, settings);
+      }
+      sep.hidden = !last;
+    }
   },
   // negative order: vor allem anderen in der Leiste (Bereiche anderer
-  // Add-ons, Einstellungen bleiben danach)
+  // Add-ons bleiben danach); stehen die Einstellungen zuletzt, behalten sie
+  // ihren Platz hinter den Bereichen anderer Add-ons (kein order)
   apply(w) {
     const d = w?.document;
     const root = d?.documentElement;
@@ -548,7 +562,14 @@ const SpacesOrder = {
       return;
     }
     const ids = this.current();
-    ids.forEach((id, i) => d.getElementById(id)?.style.setProperty("order", String(i - ids.length)));
+    ids.forEach((id, i) => {
+      const b = d.getElementById(id);
+      if (id == "settingsButton" && i == ids.length - 1) {
+        b?.style.removeProperty("order");
+      } else {
+        b?.style.setProperty("order", String(i - ids.length));
+      }
+    });
     this.sortMenu(d, ids);
     root.toggleAttribute("mc-spaces-order", this.isCustom());
   },

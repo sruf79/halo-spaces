@@ -238,6 +238,14 @@ function searchCapText(filter) {
 // Leertaste und Pfeil runter öffnen ihr Menü, Rück- und Entfernen-Taste löschen
 // genau sie, Esc hebt die Wahl auf, jede andere Taste ebenso (und geht ans Feld)
 const SEARCH_CAP_MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "OS", "AltGraph"]);
+// Pfeiltaste in der Vorschlagsliste: "down", "up" oder null. Mit Umschalttaste bleibt der Pfeil beim Feld (Text
+// markieren), die Liste nimmt ihn nicht. Reine Funktion, siehe tests/logik/suche.test.mjs
+function suggestArrowKey(e, open) {
+  if (!open || e.shiftKey) {
+    return null;
+  }
+  return e.key == "ArrowDown" ? "down" : e.key == "ArrowUp" ? "up" : null;
+}
 function searchCapKey(s, key) {
   const count = Math.max(0, Number(s?.count) || 0);
   let cap = Number.isInteger(s?.cap) && s.cap >= 0 && s.cap < count ? s.cap : -1;
@@ -766,10 +774,11 @@ class EnhancerSuchvorschlag {
         return;
       }
       const open = st.rows.length > 0;
-      if (open && (e.key == "ArrowDown" || e.key == "ArrowUp")) {
+      const arrow = suggestArrowKey(e, open);
+      if (arrow) {
         const n = st.rows.length;
         // (nach der letzten Zeile wieder keine Wahl: ↩ sucht dann normal)
-        const next = e.key == "ArrowDown" ? (st.index + 2) % (n + 1) - 1 : (st.index + n + 1) % (n + 1) - 1;
+        const next = arrow == "down" ? (st.index + 2) % (n + 1) - 1 : (st.index + n + 1) % (n + 1) - 1;
         select(next);
         stop();
       } else if (e.key == "Enter") {

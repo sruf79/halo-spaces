@@ -978,28 +978,45 @@ const SendLater = {
       return null;
     }
   },
-  start() {
-    const before = this.ensureHeaderIndexed();
-    if (!this.proof()) {
-      // erster Start mit Nachweis: nach einem Update die vorhandenen Entwürfe erfassen, nach einer Neuinstallation keine
-      this.saveProof({ ids: [], told: [], altPending: before ? "all" : [] });
+  // Zeitgeber dieser Fassung: retry (Warten auf das Hauptfenster), first (erste Runde), timer (alle 30 s). Alle drei
+  // werden beim Abbau gestoppt; sonst liefe nach einem Update ohne Neustart ein zweiter Prüfer mit eigener
+  // Auftragsliste weiter und könnte dieselbe Mail ein zweites Mal ablegen
+  retry: null,
+  first: null,
+  hooked: false,
+  start(again = false) {
+    if (!again) {
+      const before = this.ensureHeaderIndexed();
+      if (!this.proof()) {
+        // erster Start mit Nachweis: nach einem Update die vorhandenen Entwürfe erfassen, nach einer Neuinstallation keine
+        this.saveProof({ ids: [], told: [], altPending: before ? "all" : [] });
+      }
     }
-    const win = Services.wm.getMostRecentWindow("mail:3pane");
-    if (this.timer) {
+    if (this.timer || this.retry && !again) {
       return;
     }
-    if (!win) {
-      setTimeout(() => this.start(), 3000); // Hauptfenster noch nicht offen
+    this.retry = null;
+    if (!enhancer) {
+      return; // inzwischen abgebaut: kein Prüfer einer beendeten Fassung
+    }
+    if (!this.hooked) {
+      this.hooked = true;
+      enhancer.restorers.push(() => {
+        clearTimeout(this.retry);
+        clearTimeout(this.first);
+        clearInterval(this.timer);
+        this.timer = this.retry = this.first = null;
+        this.hooked = false;
+      });
+    }
+    if (!Services.wm.getMostRecentWindow("mail:3pane")) {
+      this.retry = setTimeout(() => this.start(true), 3000); // Hauptfenster noch nicht offen
       return;
     }
     // Modul-Zeitgeber: ein Fenster-Zeitgeber endete mit diesem Hauptfenster,
     // auch wenn ein anderes offen bleibt – und start() setzte ihn nie wieder auf
     this.timer = setInterval(() => this.check(), 30 * 1000);
-    setTimeout(() => this.check(true), 5000);
-    enhancer?.restorers.push(() => {
-      clearInterval(this.timer);
-      this.timer = null;
-    });
+    this.first = setTimeout(() => this.check(true), 5000);
   },
   async draftFolders() {
     const out = new Set();
@@ -1599,22 +1616,35 @@ const Remind = {
       await this.move(src, group, dest);
     }
   },
-  start() {
-    const win = Services.wm.getMostRecentWindow("mail:3pane");
-    if (this.timer) {
+  // Zeitgeber wie bei SendLater.start: alle drei werden beim Abbau gestoppt
+  retry: null,
+  first: null,
+  hooked: false,
+  start(again = false) {
+    if (this.timer || this.retry && !again) {
       return;
     }
-    if (!win) {
-      setTimeout(() => this.start(), 3000);
+    this.retry = null;
+    if (!enhancer) {
+      return; // inzwischen abgebaut
+    }
+    if (!this.hooked) {
+      this.hooked = true;
+      enhancer.restorers.push(() => {
+        clearTimeout(this.retry);
+        clearTimeout(this.first);
+        clearInterval(this.timer);
+        this.timer = this.retry = this.first = null;
+        this.hooked = false;
+      });
+    }
+    if (!Services.wm.getMostRecentWindow("mail:3pane")) {
+      this.retry = setTimeout(() => this.start(true), 3000);
       return;
     }
     // Modul-Zeitgeber (wie bei SendLater.start)
     this.timer = setInterval(() => this.check(), 30 * 1000);
-    setTimeout(() => this.check(), 6000);
-    enhancer?.restorers.push(() => {
-      clearInterval(this.timer);
-      this.timer = null;
-    });
+    this.first = setTimeout(() => this.check(), 6000);
   },
   async check() {
     if (this.busy) {

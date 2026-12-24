@@ -167,8 +167,47 @@ for (const name of ["Remind", "SendLater"]) {
     x.context.setTimeout = () => (modul.push("setTimeout"), 1);
     x.context.clearInterval = () => {};
     obj.ensureHeaderIndexed = () => {};
+    x.context.enhancer = { restorers: [] }; // Erweiterung läuft
     obj.start();
     assert.deepEqual(fenster, []);
     assert.ok(modul.includes("setInterval"));
+  });
+
+  // Update ohne Neustart: startet die alte Fassung noch ohne Hauptfenster und wird dann abgebaut, darf ihr
+  // Warten auf das Fenster keinen zweiten Prüfer mehr anlegen (zwei Prüfer könnten dieselbe Mail zweimal ablegen)
+  test(`${name}: nach dem Abbau startet kein Prüfer mehr, auch nicht aus dem Warten auf das Hauptfenster`, () => {
+    const x = lade();
+    const obj = x[name];
+    const wecker = new Map();
+    let nr = 0, laufend = 0;
+    x.context.setTimeout = f => (wecker.set(++nr, f), nr);
+    x.context.clearTimeout = id => wecker.delete(id);
+    x.context.setInterval = () => (laufend++, ++nr);
+    x.context.clearInterval = id => id && laufend--;
+    obj.ensureHeaderIndexed = () => {};
+    obj.check = () => assert.fail("check nach dem Abbau");
+    let win = null;
+    x.context.Services.wm.getMostRecentWindow = () => win;
+    const enhancer = { restorers: [] };
+    x.context.enhancer = enhancer;
+    obj.start(); // noch kein Hauptfenster: wartet
+    assert.equal(wecker.size, 1);
+    for (const r of enhancer.restorers.splice(0)) {
+      r(); // Abbau
+    }
+    x.context.enhancer = null;
+    win = {};
+    for (const f of [...wecker.values()]) {
+      f();
+    }
+    assert.deepEqual([wecker.size, laufend], [0, 0]);
+    // neue Fassung startet: genau ein Prüfer, beim nächsten Abbau wieder keiner
+    const neu = { restorers: [] };
+    x.context.enhancer = neu;
+    obj.start();
+    obj.start();
+    assert.deepEqual([laufend, wecker.size, neu.restorers.length], [1, 1, 1]);
+    neu.restorers.splice(0).forEach(r => r());
+    assert.deepEqual([laufend, wecker.size], [0, 0]);
   });
 }

@@ -202,7 +202,7 @@ class EnhancerHaloFenster {
         }
         return true;
       },
-      // Begrüßung: „Do you like colors?“ schaltet Sidebar glow
+      // Begrüßung: „Do you like colors?“ schaltet Color glow
       glow: () => Services.prefs.getBoolPref(GLOW_PREF, true),
       setGlow: on => Services.prefs.setBoolPref(GLOW_PREF, on),
       // Systemeinstellung der Ortung (macOS, Windows; Linux: kein einheitlicher Ort)
@@ -409,7 +409,7 @@ class EnhancerHaloFenster {
     settingsBtn.addEventListener("click", () => api.openURL(api.locationSettingsURL));
   }
 
-  // Farben: Ja/Nein schaltet „Sidebar glow“ (dieselbe Pref wie die Einstellungsseite),
+  // Farben: Ja/Nein schaltet „Color glow“ (dieselbe Pref wie die Einstellungsseite),
   // wirkt sofort; Vorauswahl = aktueller Wert
   wireWelcomeGlow(hw, api) {
     const doc = hw.document;

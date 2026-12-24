@@ -5151,7 +5151,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
       color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.0), transparent) 36px);
 }
 
-/* „Sidebar glow“ aus: der Ring bleibt, sein Schein und das Licht im Glas entfallen */
+/* „Color glow“ aus: der Ring bleibt, sein Schein und das Licht im Glas entfallen (und der Lauf, implementation.js) */
 #spacesToolbar[mc-glow-aus] > .mc-roehre .mc-roehre-licht {
   display: none;
 }
@@ -5161,28 +5161,140 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 }
 /* (Ende Licht im Glas) */
 
+/* Lauf zwischen zwei Bereichen (mc-lauf, Board …UD8pw, Fassung 23): Ring und Linie zeichnet das SVG
+   .mc-roehre-lauf als Komet; am Kreis bleiben die Scheine (wachsen mit --mt-r-w, ab 60 % stehendem Ring), die
+   Fläche (.mc-roehre-flaeche, --mt-r-fl) und das Licht mit seiner Front (Maske aus implementation.js). Außerhalb des
+   Laufs gibt es weder Fläche noch SVG */
+#spacesToolbar > .mc-roehre .mc-roehre-flaeche {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: var(--mt-r-m);
+  height: min(38px, calc(100% / var(--mt-r-n, 1) - 4px));
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: #FFFFFF;
+  opacity: var(--mt-r-fl, 0);
+}
+
+#spacesToolbar > .mc-roehre[mc-lauf] .mc-roehre-flaeche {
+  display: block;
+}
+
+#spacesToolbar > .mc-roehre[mc-lauf] .mc-roehre-ring {
+  background: none;
+  opacity: var(--mt-r-op, 0);
+  box-shadow: 0 0 calc(4px * var(--mt-r-w, 0)) calc(2.5px * var(--mt-r-w, 0)) color-mix(in srgb, var(--c) var(--mt-r-nah), transparent),
+    0 0 calc(14px * var(--mt-r-w, 0)) calc(5px * var(--mt-r-w, 0)) color-mix(in srgb, var(--mt-r-licht) var(--mt-r-weit), transparent),
+    inset 0 0 calc(6px * var(--mt-r-w, 0)) color-mix(in srgb, var(--mt-r-licht) 32%, transparent);
+}
+
+#spacesToolbar > .mc-roehre .mc-roehre-lauf {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+#spacesToolbar > .mc-roehre[mc-lauf] .mc-roehre-lauf {
+  display: block;
+}
+
+#spacesToolbar > .mc-roehre .mc-roehre-lauf path {
+  fill: none;
+  stroke-linecap: round;
+}
+
+#spacesToolbar > .mc-roehre .mc-roehre-lauf .mc-rl-sch {
+  filter: blur(3.5px);
+}
+
+@media (prefers-color-scheme: dark) {
+  #spacesToolbar > .mc-roehre .mc-roehre-flaeche {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  #spacesToolbar > .mc-roehre[mc-lauf] .mc-roehre-ring {
+    box-shadow: 0 0 calc(5px * var(--mt-r-w, 0)) calc(2px * var(--mt-r-w, 0)) var(--c),
+      0 0 calc(15px * var(--mt-r-w, 0)) calc(4px * var(--mt-r-w, 0)) color-mix(in srgb, var(--c) 55%, transparent),
+      inset 0 0 calc(7px * var(--mt-r-w, 0)) color-mix(in srgb, var(--c) 60%, transparent);
+  }
+}
+
+/* (der Überfahr-Kreis am Ziel bleibt stehen, bis der neue Kreis ihn ablöst, und blendet aus, wie dieser wächst) */
+@media not (prefers-color-scheme: dark) {
+  #spacesToolbar[mc-lauf] .spaces-toolbar-button.current:hover::before {
+    background: #FFFFFF;
+    opacity: calc(1 - var(--mt-r-neu, 1));
+  }
+}
+
 /* Farben je Bereich, einzeln abgestimmt (keine gemeinsame Rechenregel, Abschnitt 4 und 6): Ring und Licht hell,
    Stärke des Lichts hell und dunkel, Scheine des Kreises hell (nah in der Space-Farbe, weit in der Lichtfarbe); dunkel
    ist die Lichtfarbe die Space-Farbe, dazu der Anteil im Kreis. Im fünften Platz (Webseite, Erweiterung) gelten die
    Werte des Chats */
-.mc-roehre[mc-bereich="mailButton"] { --c: color(display-p3 0.039 0.518 1); --mt-r-ring: #2F96FF; --mt-r-licht: #3DA5FF; --mt-r-s: 60%; --mt-r-nah: 50%; --mt-r-weit: 46%; }
-.mc-roehre[mc-bereich="addressBookButton"] { --c: color(display-p3 0.188 0.722 0.314); --mt-r-ring: #24BF52; --mt-r-licht: #3BE36F; --mt-r-s: 62%; --mt-r-nah: 52%; --mt-r-weit: 46%; }
-.mc-roehre[mc-bereich="calendarButton"] { --c: color(display-p3 1 0.541 0); --mt-r-ring: #FF8D16; --mt-r-licht: #FFA84A; --mt-r-s: 66%; --mt-r-nah: 52%; --mt-r-weit: 48%; }
-.mc-roehre[mc-bereich="tasksButton"] { --c: color(display-p3 1 0.176 0.471); --mt-r-ring: #FF509A; --mt-r-licht: #FF7AB3; --mt-r-s: 63%; --mt-r-nah: 44%; --mt-r-weit: 44%; }
-.mc-roehre[mc-bereich="chatButton"] { --c: color(display-p3 0.686 0.322 0.871); --mt-r-ring: #BC6DF2; --mt-r-licht: #C684FA; --mt-r-s: 62%; --mt-r-nah: 44%; --mt-r-weit: 44%; }
-.mc-roehre[mc-bereich="settingsButton"] { --c: #8E8E93; --mt-r-ring: #9197A3; --mt-r-licht: #B4C1D6; --mt-r-s: 74%; --mt-r-nah: 42%; --mt-r-weit: 50%; }
+/* (Ring-, Licht- und Space-Farbe aller Bereiche zugleich an der Röhre: die Linie des Laufs braucht sie nebeneinander;
+   die Regeln je Bereich lesen nur daraus, Board …UD8pw. Während des Laufs zeigt .mc-roehre-glas mit mc-anzeige den
+   Bereich, an dem gerade etwas steht) */
+#spacesToolbar > .mc-roehre {
+  --mt-r-c-mailButton: color(display-p3 0.039 0.518 1);
+  --mt-r-ring-mailButton: #2F96FF;
+  --mt-r-licht-mailButton: #3DA5FF;
+  --mt-r-c-addressBookButton: color(display-p3 0.188 0.722 0.314);
+  --mt-r-ring-addressBookButton: #24BF52;
+  --mt-r-licht-addressBookButton: #3BE36F;
+  --mt-r-c-calendarButton: color(display-p3 1 0.541 0);
+  --mt-r-ring-calendarButton: #FF8D16;
+  --mt-r-licht-calendarButton: #FFA84A;
+  --mt-r-c-tasksButton: color(display-p3 1 0.176 0.471);
+  --mt-r-ring-tasksButton: #FF509A;
+  --mt-r-licht-tasksButton: #FF7AB3;
+  --mt-r-c-chatButton: color(display-p3 0.686 0.322 0.871);
+  --mt-r-ring-chatButton: #BC6DF2;
+  --mt-r-licht-chatButton: #C684FA;
+  --mt-r-c-settingsButton: #8E8E93;
+  --mt-r-ring-settingsButton: #9197A3;
+  --mt-r-licht-settingsButton: #B4C1D6;
+}
+
+.mc-roehre[mc-bereich="mailButton"], .mc-roehre-glas[mc-anzeige="mailButton"] { --c: var(--mt-r-c-mailButton); --mt-r-ring: var(--mt-r-ring-mailButton); --mt-r-licht: var(--mt-r-licht-mailButton); --mt-r-s: 60%; --mt-r-nah: 50%; --mt-r-weit: 46%; }
+.mc-roehre[mc-bereich="addressBookButton"], .mc-roehre-glas[mc-anzeige="addressBookButton"] { --c: var(--mt-r-c-addressBookButton); --mt-r-ring: var(--mt-r-ring-addressBookButton); --mt-r-licht: var(--mt-r-licht-addressBookButton); --mt-r-s: 62%; --mt-r-nah: 52%; --mt-r-weit: 46%; }
+.mc-roehre[mc-bereich="calendarButton"], .mc-roehre-glas[mc-anzeige="calendarButton"] { --c: var(--mt-r-c-calendarButton); --mt-r-ring: var(--mt-r-ring-calendarButton); --mt-r-licht: var(--mt-r-licht-calendarButton); --mt-r-s: 66%; --mt-r-nah: 52%; --mt-r-weit: 48%; }
+.mc-roehre[mc-bereich="tasksButton"], .mc-roehre-glas[mc-anzeige="tasksButton"] { --c: var(--mt-r-c-tasksButton); --mt-r-ring: var(--mt-r-ring-tasksButton); --mt-r-licht: var(--mt-r-licht-tasksButton); --mt-r-s: 63%; --mt-r-nah: 44%; --mt-r-weit: 44%; }
+.mc-roehre[mc-bereich="chatButton"], .mc-roehre-glas[mc-anzeige="chatButton"] { --c: var(--mt-r-c-chatButton); --mt-r-ring: var(--mt-r-ring-chatButton); --mt-r-licht: var(--mt-r-licht-chatButton); --mt-r-s: 62%; --mt-r-nah: 44%; --mt-r-weit: 44%; }
+.mc-roehre[mc-bereich="settingsButton"], .mc-roehre-glas[mc-anzeige="settingsButton"] { --c: var(--mt-r-c-settingsButton); --mt-r-ring: var(--mt-r-ring-settingsButton); --mt-r-licht: var(--mt-r-licht-settingsButton); --mt-r-s: 74%; --mt-r-nah: 42%; --mt-r-weit: 50%; }
 
 @media (prefers-color-scheme: dark) {
-  .mc-roehre[mc-bereich="mailButton"] { --c: #0A84FF; --mt-r-s: 64%; --mt-r-innen: 43%; }
-  .mc-roehre[mc-bereich="addressBookButton"] { --c: #30B850; --mt-r-s: 60%; --mt-r-innen: 41%; }
-  .mc-roehre[mc-bereich="calendarButton"] { --c: #FF8A00; --mt-r-s: 58%; --mt-r-innen: 39%; }
-  .mc-roehre[mc-bereich="tasksButton"] { --c: #FF2D78; --mt-r-s: 61%; --mt-r-innen: 41%; }
-  .mc-roehre[mc-bereich="chatButton"] { --c: #AF52DE; --mt-r-s: 62%; --mt-r-innen: 42%; }
-  .mc-roehre[mc-bereich="settingsButton"] { --c: #8E8E93; --mt-r-s: 63%; --mt-r-innen: 43%; }
-
-  .mc-roehre[mc-bereich] {
-    --mt-r-licht: var(--c);
+  #spacesToolbar > .mc-roehre {
+    --mt-r-c-mailButton: #0A84FF;
+    --mt-r-ring-mailButton: color-mix(in srgb, var(--mt-r-c-mailButton) 62%, white);
+    --mt-r-licht-mailButton: var(--mt-r-c-mailButton);
+    --mt-r-c-addressBookButton: #30B850;
+    --mt-r-ring-addressBookButton: color-mix(in srgb, var(--mt-r-c-addressBookButton) 62%, white);
+    --mt-r-licht-addressBookButton: var(--mt-r-c-addressBookButton);
+    --mt-r-c-calendarButton: #FF8A00;
+    --mt-r-ring-calendarButton: color-mix(in srgb, var(--mt-r-c-calendarButton) 62%, white);
+    --mt-r-licht-calendarButton: var(--mt-r-c-calendarButton);
+    --mt-r-c-tasksButton: #FF2D78;
+    --mt-r-ring-tasksButton: color-mix(in srgb, var(--mt-r-c-tasksButton) 62%, white);
+    --mt-r-licht-tasksButton: var(--mt-r-c-tasksButton);
+    --mt-r-c-chatButton: #AF52DE;
+    --mt-r-ring-chatButton: color-mix(in srgb, var(--mt-r-c-chatButton) 62%, white);
+    --mt-r-licht-chatButton: var(--mt-r-c-chatButton);
+    --mt-r-c-settingsButton: #8E8E93;
+    --mt-r-ring-settingsButton: color-mix(in srgb, var(--mt-r-c-settingsButton) 62%, white);
+    --mt-r-licht-settingsButton: var(--mt-r-c-settingsButton);
   }
+
+  .mc-roehre[mc-bereich="mailButton"], .mc-roehre-glas[mc-anzeige="mailButton"] { --mt-r-s: 64%; --mt-r-innen: 43%; }
+  .mc-roehre[mc-bereich="addressBookButton"], .mc-roehre-glas[mc-anzeige="addressBookButton"] { --mt-r-s: 60%; --mt-r-innen: 41%; }
+  .mc-roehre[mc-bereich="calendarButton"], .mc-roehre-glas[mc-anzeige="calendarButton"] { --mt-r-s: 58%; --mt-r-innen: 39%; }
+  .mc-roehre[mc-bereich="tasksButton"], .mc-roehre-glas[mc-anzeige="tasksButton"] { --mt-r-s: 61%; --mt-r-innen: 41%; }
+  .mc-roehre[mc-bereich="chatButton"], .mc-roehre-glas[mc-anzeige="chatButton"] { --mt-r-s: 62%; --mt-r-innen: 42%; }
+  .mc-roehre[mc-bereich="settingsButton"], .mc-roehre-glas[mc-anzeige="settingsButton"] { --mt-r-s: 63%; --mt-r-innen: 43%; }
 }
 
 /* „Kontrast erhöhen“: Ring 2 px in der Textfarbe, kein Licht; erzwungene Farben: Ring 2 px in Highlight, kein Licht,

@@ -2044,15 +2044,20 @@ const ArchiveAccount = {
   // copy(part) → true/false; stop() bricht vor dem nächsten Päckchen ab; done(n) nach jedem Päckchen mit der Zahl
   // bisher kopierter Mails. pending(part) → die Mails des Päckchens, die im Ziel noch fehlen (Ziel neu gelesen; null:
   // Ziel nicht lesbar); was vor dem Abbruch schon angekommen ist, zählt als kopiert und wird nicht ein zweites Mal kopiert.
-  // Liefert pending null, bricht der Ordner ab (aborted, Rest nicht versucht und nicht als nicht kopierbar gezählt).
+  // Abbruch des Ordners (aborted, Rest nicht versucht und nicht als nicht kopierbar gezählt): nach maxFails gescheiterten
+  // Einzelversuchen in Folge, wenn offline() wahr ist, wenn pending null liefert, oder mit probe schon nach dem ersten
+  // gescheiterten Päckchen (nach einem abgebrochenen Ordner beginnen die folgenden nur mit einem Päckchen).
   // Ergebnis: { copied, failed: [nicht kopierbare Mails], aborted }
-  async copyBatched(items, copy, { size = 100, stop = () => false, done = () => {}, pending = null } = {}) {
-    let copied = 0, aborted = false;
+  async copyBatched(items, copy, { size = 100, stop = () => false, done = () => {}, pending = null,
+    offline = () => false, maxFails = 10, probe = false } = {}) {
+    let copied = 0, streak = 0, aborted = false;
     const failed = [];
     for (let i = 0; i < items.length && !stop() && !aborted; i += size) {
       const part = items.slice(i, i + size);
       if (await copy(part)) {
         copied += part.length;
+        streak = 0;
+        probe = false;
         done(copied);
         continue;
       }
@@ -2063,8 +2068,11 @@ const ArchiveAccount = {
         break;
       }
       copied += part.length - left.length;
-      if (part.length == 1 && left.length) {
+      if (probe || offline()) {
+        aborted = true;
+      } else if (part.length == 1 && left.length) {
         failed.push(part[0]);
+        ++streak >= maxFails && (aborted = true);
       } else {
         for (const one of left) {
           if (stop()) {
@@ -2072,8 +2080,13 @@ const ArchiveAccount = {
           }
           if (await copy([one])) {
             copied++;
+            streak = 0;
           } else {
             failed.push(one);
+            if (++streak >= maxFails || offline()) {
+              aborted = true;
+              break;
+            }
           }
         }
       }
@@ -2200,6 +2213,8 @@ const ArchiveAccount = {
                 const want = new Set(this.compare(hdrs, now, key, Ci.nsMsgMessageFlags.Partial).fresh);
                 return part.filter(x => want.has(x));
               },
+              offline: () => Services.io.offline,
+              probe: job.copyBroken,
               done: n => {
                 mine = base + n;
                 status(tr("Archiving {folder}… {n} messages", { folder: sub.prettyName, n: job.copied + n }));
@@ -2213,8 +2228,13 @@ const ArchiveAccount = {
               job.uncopyable += r.failed.length;
               copyFailed = true;
             }
-            // Ordner abgebrochen (Ziel nicht mehr lesbar): Grund „Kopieren gescheitert“
-            r.aborted && (copyFailed = true);
+            // Ordner abgebrochen (Netz weg, Platte voll …): Grund „Kopieren gescheitert“, die folgenden Ordner beginnen
+            // nur mit einem Päckchen; klappt eines wieder, wird normal weiterkopiert
+            if (r.aborted) {
+              copyFailed = job.copyBroken = true;
+            } else if (r.copied) {
+              job.copyBroken = false;
+            }
             const now = this.messages(sub) || hdrs;
             if (copyFailed || job.stop || now.length <= hdrs.length) {
               break;

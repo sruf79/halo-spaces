@@ -370,6 +370,40 @@ test("Archiv: nach einem gescheiterten Päckchen wird das Ziel neu gelesen, scho
   assert.equal(z.copied, 0);
 });
 
+test("Archiv: scheitern zehn Einzelversuche in Folge oder ist Thunderbird offline, bricht der Ordner ab", async () => {
+  const { ArchiveAccount: A } = lade();
+  const mails = Array.from({ length: 300 }, (_, i) => i);
+  // Netz weg ab Mail 30: jede weitere Kopie scheitert
+  let versuche = 0;
+  const copy = async part => (versuche++, part.every(m => m < 30));
+  const r = await A.copyBatched(mails, copy, { size: 100 });
+  assert.equal(r.aborted, true);
+  assert.equal(r.copied, 30);
+  // gezählt werden nur die wirklich versuchten Mails, nicht der ungeprüfte Rest
+  eq(r.failed, Array.from({ length: 10 }, (_, i) => 30 + i));
+  assert.equal(versuche, 1 + 30 + 10);
+  // ein Erfolg dazwischen setzt die Folge zurück
+  const lose = new Set([5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17]);
+  const l = await A.copyBatched(mails.slice(0, 100), async part => !part.some(m => lose.has(m)), { size: 100 });
+  assert.equal(l.aborted, false);
+  assert.equal(l.failed.length, 12);
+  // offline: keine Einzelversuche, Ordner abgebrochen
+  let einzeln = 0;
+  const o = await A.copyBatched(mails, async part => (part.length == 1 && einzeln++, false), { size: 100, offline: () => true });
+  assert.equal(o.aborted, true);
+  assert.equal(einzeln, 0);
+  assert.equal(o.failed.length, 0);
+  // nach einem abgebrochenen Ordner (probe): nur ein Päckchen, dann Abbruch; klappt es, wird normal weiterkopiert
+  versuche = 0;
+  const p = await A.copyBatched(mails, async () => (versuche++, false), { size: 100, probe: true });
+  assert.equal(p.aborted, true);
+  assert.equal(versuche, 1);
+  assert.equal(p.failed.length, 0);
+  const q = await A.copyBatched(mails, async part => part.length == 100 ? part[0] == 0 : true, { size: 100, probe: true });
+  assert.equal(q.aborted, false);
+  assert.equal(q.copied, 300);
+});
+
 test("Archiv: lässt sich ein Zielordner nicht anlegen, stehen auch alle seine Unterordner in „Nicht kopiert“", async () => {
   const { ArchiveAccount: A, PstImport, context } = lade();
   const f = (name, subs = [], flags = 0) => ({ name, prettyName: name, URI: `imap://x/${name}`, flags, subFolders: subs,

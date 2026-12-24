@@ -23684,6 +23684,116 @@ def run_checks(m, version, profile, results):
     check("Schnellfenster für alle Wege: Rechtsklick › New Event öffnet es an der Stelle (vorläufiger Termin, kein großes Fenster), "
           "zu „Add Alert, Repeat or Show As“, aufgeklappt mit Privacy; Schließen legt an, „Delete“ verwirft", quick_ways, results)
 
+    def quick_zone():
+        # Eigene Zeitzone in Thunderbird (Settings › Calendar), abweichend vom Rechner: Doppelklick und Rechtsklick ›
+        # „New Event“ auf 10:00 zeigen und speichern 10:00 dieser Zone am angeklickten Tag (früher die Uhrzeit des
+        # Rechners zum selben Zeitpunkt), auch an Tagen mit Zeitumstellung (Zone 14.3.2027, Europa 28.3.2027) und mit
+        # Uhrzeit im Titel; ganztägig (Monat) bleibt der angeklickte Tag, „+“ beginnt zur nächsten vollen Stunde der Zone.
+        # „system“: mit der Vorgabe „Zeitzone des Systems“ dasselbe
+        cases = []
+        def pointer(x, y, button):
+            down = [{"type": "pointerDown", "button": button}, {"type": "pointerUp", "button": button}]
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}] + down
+                      + ([{"type": "pause", "duration": 80}] + down if button == 0 else []))
+        def read(title):
+            # angezeigt und (nach dem Schließen) gespeichert, beides in Thunderbirds Zeitzone
+            return m.js(r'''
+              const p = await until(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, 5000) || d.getElementById("mcQuickPanel");
+              if (p?.state != "open") return { state: p?.state || "fehlt" };
+              const f = p.__mc, all = f.allDay.checked;
+              const shown = all ? f.startDate.value : `${f.startDate.value} ${f.startTime.value}-${f.endTime.value}`;
+              f.calendar.value = testCalendar().id; f.calendar.dispatchEvent(new w.Event("change"));
+              f.title.value = %s; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+              const typed = all ? f.startDate.value : `${f.startDate.value} ${f.startTime.value}-${f.endTime.value}`;
+              p.hidePopup();
+              let it = null;
+              for (let i = 0; i < 40 && !it; i++) { it = (await items("Halo Zone"))[0]; if (!it) await wait(100); }
+              await until(() => p.state == "closed", 3000);
+              const pad = n => String(n).padStart(2, "0");
+              const at = dt => { const x = dt.isDate ? dt : dt.getInTimezone(cal.dtz.defaultTimezone);
+                return [`${x.year}-${pad(x.month + 1)}-${pad(x.day)}`, `${pad(x.hour)}:${pad(x.minute)}`]; };
+              const saved = !it ? null : it.startDate.isDate ? at(it.startDate)[0] : `${at(it.startDate).join(" ")}-${at(it.endDate)[1]}`;
+              for (const x of await items("Halo Zone")) { try { await x.calendar.deleteItem(x); } catch {} }
+              return { shown, typed, saved };''' % json.dumps(title))
+        def timed(zone, view, day, button, title="Halo Zone"):
+            x, y, date = m.js(r'''
+              for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+              await toCalendar(); w.switchToView(%s); await Promise.race([w.currentView().ready, wait(4000)]);
+              w.currentView().goToDay(cal.createDateTime(%s)); await ruhig(1200);
+              const day = %s;
+              const col = [...d.querySelectorAll(`#${w.currentView().id} calendar-event-column`)].find(c => c.getBoundingClientRect().width
+                && c.date && c.date.year * 10000 + (c.date.month + 1) * 100 + c.date.day == Number(day));
+              const lbl = [...d.querySelectorAll(`#${w.currentView().id} .multiday-timebar-time`)].find(l => /^\s*(10[:.]00|10:00\s*AM)\s*$/i.test(l.textContent));
+              lbl.scrollIntoView({ block: "center" }); await ruhig(500);
+              const r = col.getBoundingClientRect();
+              return [Math.round(r.left + r.width / 2), Math.round(lbl.getBoundingClientRect().top + 8),
+                      `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`];''' % (json.dumps(view), json.dumps(day), json.dumps(day)))
+            time.sleep(1.0)
+            pointer(x, y, button)
+            if button == 2:
+                m.js(r"""const menu = d.getElementById("calendar-view-context-menu");
+                  await until(() => menu.state == "open", 3000); await ruhig(200);
+                  const it = d.getElementById("calendar-view-context-menu-newevent");
+                  if (menu.state == "open" && menu.activateItem) menu.activateItem(it); else it.doCommand();
+                  await until(() => menu.state == "closed", 2000); if (menu.state != "closed") menu.hidePopup(); return 1;""")
+            r = read(title)
+            want = f"{date} 10:00-11:00"
+            cases.append((f"{zone} {view} {day} {'Rechtsklick' if button else 'Doppelklick'} {title}",
+                          r.get("saved") == want and r.get("typed") == want and (r.get("shown") == want), r))
+        def month(zone, day):
+            # (Ganztags-Weg: der angeklickte Tag, Doppelklick auf freie Fläche der Tageszelle)
+            x, y = m.js(r'''
+              await toCalendar(); w.switchToView("month"); await Promise.race([w.currentView().ready, wait(4000)]);
+              w.currentView().goToDay(cal.createDateTime(%s)); await ruhig(1200);
+              const box = [...d.querySelectorAll("#month-view calendar-month-day-box")].find(b => b.date
+                && b.date.year * 10000 + (b.date.month + 1) * 100 + b.date.day == Number(%s));
+              const r = box.getBoundingClientRect();
+              return [Math.round(r.left + r.width / 2), Math.round(r.bottom - 8)];''' % (json.dumps(day), json.dumps(day)))
+            time.sleep(1.0)
+            pointer(x, y, 0)
+            r = read("Halo Zone")
+            want = f"{day[:4]}-{day[4:6]}-{day[6:]}"
+            cases.append((f"{zone} Monat {day}", r.get("saved") == want and r.get("shown") == want, r))
+        def plus(zone):
+            want = m.js(r'''await toCalendar(); w.switchToView("week"); await ruhig(600);
+              const now = cal.dtz.now().getInTimezone(cal.dtz.defaultTimezone);
+              const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width);
+              li.querySelector("button").click();
+              const pad = n => String(n).padStart(2, "0");
+              now.minute = 0; now.hour += 1;
+              return `${now.year}-${pad(now.month + 1)}-${pad(now.day)} ${pad(now.hour)}:00`;''')
+            r = read("Halo Zone")
+            cases.append((f"{zone} „+“ {want}", (r.get("saved") or "").startswith(want) and (r.get("shown") or "").startswith(want), r))
+        before = m.js("""return [Services.prefs.getBoolPref("calendar.timezone.useSystemTimezone"),
+          Services.prefs.prefHasUserValue("calendar.timezone.local") ? Services.prefs.getStringPref("calendar.timezone.local") : null];""")
+        try:
+            # eine Zone hinter und eine vor der des Rechners (Europa bzw. UTC in der CI), dann die Vorgabe
+            for zone in ("America/New_York", "Asia/Tokyo", "system"):
+                m.js(r'''const z = %s;
+                  if (z != "system") Services.prefs.setStringPref("calendar.timezone.local", z);
+                  Services.prefs.setBoolPref("calendar.timezone.useSystemTimezone", z == "system");
+                  await until(() => z == "system" || cal.dtz.defaultTimezone.tzid == z, 4000); await ruhig(1200); return 1;''' % json.dumps(zone))
+                timed(zone, "week", "20270310", 0)
+                timed(zone, "day", "20270310", 0)
+                timed(zone, "week", "20270310", 2)
+                if zone == "America/New_York":
+                    timed(zone, "week", "20270314", 0)
+                    timed(zone, "week", "20270310", 0, "Halo Zone 10:00")
+                timed(zone, "week", "20270328", 2)
+                month(zone, "20270310")
+                plus(zone)
+        finally:
+            m.js(r'''const [sys, local] = %s;
+              Services.prefs.setBoolPref("calendar.timezone.useSystemTimezone", sys);
+              if (local === null) Services.prefs.clearUserPref("calendar.timezone.local");
+              else Services.prefs.setStringPref("calendar.timezone.local", local);
+              for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+              await toCalendar(); w.switchToView("week"); await ruhig(600); w.currentView().goToDay(cal.dtz.now()); await ruhig(600); return 1;''' % json.dumps(before))
+        bad = [(n, r) for n, ok, r in cases if not ok]
+        return bool(cases) and not bad, f"{len(cases) - len(bad)}/{len(cases)} richtig; falsch: {bad}"
+    check("Schnellfenster: mit eigener Zeitzone in Thunderbird zeigen und speichern Doppelklick, Rechtsklick › New Event, "
+          "Monat und „+“ die Uhrzeit dieser Zone am angeklickten Tag (auch Tage mit Zeitumstellung); Vorgabe Systemzone unverändert", quick_zone, results)
+
     # Schnellfenster öffnen (Auslöser), auf einem Weg schließen und zählen, was in den Kalendern dazukam
     quick_js = r"""
       const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");

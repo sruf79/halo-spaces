@@ -8,5 +8,7 @@ const { leistenImmer } = lade();
 test("Scrollleiste: stehend nur am Mac mit „Immer“", () => {
   assert.equal(leistenImmer("Darwin", "Always"), true);
   for (const e of ["Automatic", "WhenScrolling", null]) assert.equal(leistenImmer("Darwin", e), false);
-  for (const os of ["WINNT", "Linux"]) assert.equal(leistenImmer(os, "Always"), false);
+  assert.equal(leistenImmer("WINNT", "Always"), true);
+  assert.equal(leistenImmer("WINNT", null), false);
+  assert.equal(leistenImmer("Linux", "Always"), false);
 });

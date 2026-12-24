@@ -2102,11 +2102,51 @@ function overflowPills(ids) {
   return [...foreign, ...SQUEEZE_PILLS.map(pill => pill.filter(id => ids.includes(id))).filter(pill => pill.length)];
 }
 
+// Thunderbirds Pfeiltasten in der Symbolleiste kennen weder mc-squeezed noch hidden: der Fokus lief auf unsichtbare
+// Knöpfe, der sichtbare verlor seinen Tab-Platz. Darum bekommen ausgeblendete Einträge skip-focus (Marke
+// mc-skip-focus, damit Thunderbirds eigenes skip-focus bei Abstandhalter und Suchfeld bleibt)
+function syncSkipFocus(content) {
+  const items = [...content.querySelectorAll('li[is="customizable-element"]')].filter(li => li.id != OVERFLOW_ID);
+  const gone = li => li.hidden || li.hasAttribute("mc-squeezed");
+  for (const li of items) {
+    if (gone(li)) {
+      if (!li.classList.contains("skip-focus")) {
+        li.classList.add("skip-focus");
+        li.setAttribute("mc-skip-focus", "");
+      }
+    } else if (li.hasAttribute("mc-skip-focus")) {
+      li.classList.remove("skip-focus");
+      li.removeAttribute("mc-skip-focus");
+    }
+  }
+  const lost = items.filter(li => gone(li) && li.tabIndex == 0);
+  if (!lost.length) {
+    return;
+  }
+  for (const li of lost) {
+    li.tabIndex = -1;
+  }
+  if (!items.some(li => !gone(li) && li.tabIndex == 0)) {
+    const target = items.find(li => !gone(li) && !li.classList.contains("skip-focus") && !li.hasAttribute("disabled"));
+    if (target) {
+      target.tabIndex = 0;
+    }
+  }
+}
+
 function squeezeToolbar(doc, fits) {
   const content = doc.getElementById("unifiedToolbarContent");
   if (!content) {
     return;
   }
+  try {
+    squeezeToolbarCore(doc, content, fits);
+  } finally {
+    syncSkipFocus(content);
+  }
+}
+
+function squeezeToolbarCore(doc, content, fits) {
   for (const li of content.querySelectorAll(":scope > li[mc-squeezed]")) {
     li.removeAttribute("mc-squeezed");
   }
@@ -2966,6 +3006,7 @@ const ToolbarStart = {
       }
     }
     overflowButton(top.document, content).toggleAttribute("mc-squeezed", !place.away.length);
+    syncSkipFocus(content);
     content.toggleAttribute("mc-no-lead", !!place.noLead);
     const search = this.searchOf(content);
     lockSearch(content, search, !!place.lupe);

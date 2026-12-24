@@ -23395,6 +23395,45 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Toolbar: Mailliste breiter ziehen blendet nur so viele Knöpfe aus wie nötig, die Suche bleibt klein und zeigt dann nur die Lupe", toolbar_wider_list, results)
 
+    def toolbar_arrows_skip_squeezed():
+        # Pfeiltasten in der Symbolleiste bleiben nicht an eingeklappten Knöpfen hängen: Thunderbird kennt mc-squeezed nicht,
+        # der Fokus lief auf einen unsichtbaren Knopf und der sichtbare verlor seinen Tab-Platz. Eingeklappte Einträge tragen
+        # skip-focus (mit Marke mc-skip-focus); Abstandhalter und Suchfeld behalten Thunderbirds eigenes skip-focus
+        res = m.js(r"""
+          await toMail();
+          await groesse(1000, 800, 1800);
+          const content = () => d.getElementById("unifiedToolbarContent");
+          const lis = () => [...content().querySelectorAll('li[is="customizable-element"]')].filter(l => l.id != "mcToolbarOverflow");
+          const gone = l => l.hidden || l.hasAttribute("mc-squeezed");
+          const vis = () => lis().filter(l => !gone(l) && !l.classList.contains("skip-focus") && !l.hasAttribute("disabled"));
+          const out = { ok: true, why: [] };
+          const bad = why => { out.ok = false; out.why.push(why); };
+          const ov = d.getElementById("mcToolbarOverflow");
+          if (!ov || ov.hasAttribute("mc-squeezed")) bad("kein Überlauf-Knopf (Fenster nicht schmal genug)");
+          const spacer = lis().find(l => l.getAttribute("item-id") == "spacer");
+          const spacerSkip = !!spacer && spacer.classList.contains("skip-focus");
+          const fail = lis().filter(l => gone(l) && !l.classList.contains("skip-focus")).map(l => l.getAttribute("item-id"));
+          if (fail.length) bad("ausgeblendet ohne skip-focus: " + fail);
+          const first = vis()[0];
+          first.focus();
+          for (let i = 0; i <= vis().length; i++) {
+            const act = d.activeElement?.closest?.('li[is="customizable-element"]');
+            if (act) act.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", code: "ArrowRight", bubbles: true, cancelable: true }));
+            await ruhig(100);
+            const now = d.activeElement?.closest?.('li[is="customizable-element"]');
+            if (now && gone(now)) bad("Fokus auf eingeklapptem Knopf " + now.getAttribute("item-id"));
+          }
+          const zero = lis().filter(l => !gone(l) && l.tabIndex == 0);
+          if (zero.length != 1) bad("sichtbare Einträge mit tabIndex 0: " + zero.length);
+          await groesse(1500, 900, 800);
+          await ruhig(800);
+          const marked = lis().filter(l => l.hasAttribute("mc-skip-focus")).map(l => l.getAttribute("item-id"));
+          if (marked.length) bad("Marke nach breitem Fenster noch da: " + marked);
+          if (spacer && spacerSkip && !spacer.classList.contains("skip-focus")) bad("Abstandhalter verlor skip-focus");
+          return out;""")
+        return bool(res.get("ok")), f"{res}"
+    check("Toolbar: Pfeiltasten überspringen eingeklappte Knöpfe, ein sichtbarer Eintrag bleibt per Tab erreichbar, Abstandhalter behalten skip-focus", toolbar_arrows_skip_squeezed, results)
+
     def search_lupe_opens():
         # Suchfeld als Lupe (schmales Fenster mit Today-Pane, Pillen im Menü „»“): ein Klick auf die Lupe öffnet es wie in
         # Apple Mail auf Lupe + Platzhalter mit dem Textfeld im Fokus, dafür weichen weitere Pillen; leer verlassen ist es

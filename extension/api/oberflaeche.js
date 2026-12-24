@@ -38,6 +38,24 @@ const ladeCtypes = (importieren = ChromeUtils.importESModule.bind(ChromeUtils)) 
   throw fehler;
 };
 
+// Symbolleiste anpassen: Bereiche, deren Anordnung der Nutzer bewusst als Thunderbirds Standard
+// gespeichert hat (Thunderbird legt sie nicht ab, sie sähen aus wie „nie angepasst“); die Liste
+// steht in TOOLBAR_CHOSEN_PREF (Bereichsnamen, Komma getrennt)
+const TOOLBAR_CHOSEN_PREF = "extensions.mailcards.toolbarChosen";
+const toolbarGewaehlt = (liste, bereich) => String(liste || "").split(",").includes(bereich);
+// neue Liste nach dem Speichern: bereiche = [[Name, gleicht Thunderbirds Standard], …]
+const toolbarMerker = (liste, bereiche) => {
+  const namen = new Set(String(liste || "").split(",").filter(Boolean));
+  for (const [name, standard] of bereiche) {
+    if (standard) {
+      namen.add(name);
+    } else {
+      namen.delete(name);
+    }
+  }
+  return [...namen].join(",");
+};
+
 const Rollbalken = {
   // Systemeinstellung des Macs (AppleShowScrollBars: "Always", "Automatic",
   // "WhenScrolling"), null ohne Eintrag und auf anderen Systemen. Nur lesend;
@@ -1038,7 +1056,7 @@ class EnhancerOberflaeche {
       };
       for (const space of ["mail", ...Object.keys(SPACE_TOOLBARS)]) {
         const stored = state[space];
-        if (!stored || isTbDefault(space, stored)) {
+        if ((!stored || isTbDefault(space, stored)) && !toolbarGewaehlt(Services.prefs.getStringPref(TOOLBAR_CHOSEN_PREF, ""), space)) {
           const ids = this.haloToolbar(space);
           if (ids) {
             state[space] = [...ids, ...(stored || []).filter(id => id.startsWith(EXTENSION_PREFIX) && !ids.includes(id))];
@@ -1052,6 +1070,27 @@ class EnhancerOberflaeche {
     } catch (e) {
       log("toolbar error", e);
     }
+  }
+
+  // Speichern in der Anpassung: Bereiche, die Thunderbirds Standard gleichen, in
+  // TOOLBAR_CHOSEN_PREF merken (fillToolbarDefaults lässt sie dann stehen). Der
+  // Hörer sitzt in der Einfang-Phase am Formular und läuft vor Thunderbirds Speichern
+  hookToolbarSave(pane) {
+    const cust = pane.closest("unified-toolbar-customization");
+    const form = cust?.querySelector("form");
+    if (!form || form.__mcSaveHook) {
+      return;
+    }
+    form.__mcSaveHook = true;
+    form.addEventListener("submit", () => {
+      try {
+        const bereiche = [...cust.querySelectorAll("unified-toolbar-customization-pane")]
+          .map(p => [p.getAttribute("space"), p.matchesDefaultState]);
+        Services.prefs.setStringPref(TOOLBAR_CHOSEN_PREF, toolbarMerker(Services.prefs.getStringPref(TOOLBAR_CHOSEN_PREF, ""), bereiche));
+      } catch (e) {
+        log("toolbar save error", e);
+      }
+    }, true);
   }
 
   // „Zurücksetzen“ in der Anpassung zeigt gleich die halo.spaces-Anordnung
@@ -1098,6 +1137,11 @@ class EnhancerOberflaeche {
       const origInit = proto.initialize;
       proto.initialize = function (...args) {
         const result = origInit.apply(this, args);
+        try {
+          self.hookToolbarSave(this);
+        } catch (e) {
+          log("toolbar save hook error", e);
+        }
         try {
           const sr = this.shadowRoot?.querySelector("search-bar.palette-search")?.shadowRoot;
           if (sr && !sr.getElementById("mail-cards-search")) {

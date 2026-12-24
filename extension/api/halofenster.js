@@ -335,7 +335,8 @@ class EnhancerHaloFenster {
       $("notes").hidden = false;
     }
 
-    // Größe: am Mac ohne Titelleiste des Systems 536 px mit Titelzeile; greift
+    // Größe: am Mac ohne Titelleiste des Systems 536 px mit Titelzeile (nur
+    // zum Ziehen und für die Fensterknöpfe, der Pfeil steht überall im Fuß); greift
     // customtitlebar nicht (welcome-kopf.js), bleibt die Titelleiste und der
     // Inhalt wird 504 px hoch wie unter Windows und Linux. Größere
     // Oberflächenschrift: einmal beim Öffnen mit dem Faktor (welcome.css zoom)
@@ -352,11 +353,6 @@ class EnhancerHaloFenster {
     }
     // (nie größer als der Bildschirm: sonst schnitte er das Fenster ab)
     const high = root.hasAttribute("mc-titlebar") ? 536 : 504;
-    // Windows, Linux (und Mac ohne eigene Titelzeile): der Pfeil gehört in den
-    // Fuß, links in die Zeile der Punkte; Tab-Reihenfolge Auswahl, Pfeil, Hauptknopf
-    if (!root.hasAttribute("mc-titlebar")) {
-      doc.querySelector("footer").prepend($("back"));
-    }
     const scale = Math.max(1, Math.min(fontScale(), (hw.screen.availWidth - 40) / 400, (hw.screen.availHeight - 60) / high));
     root.style.zoom = String(scale);
     const size = { w: Math.round(400 * scale), h: Math.round(high * scale) };

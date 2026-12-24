@@ -124,10 +124,11 @@ select {
   padding-inline-start: 9px;
 }
 
-/* Zurück: am Mac neben den Fensterknöpfen (Titelzeile, vor der Auswahl);
-   unter Windows und Linux im Fuß links in der Zeile der Punkte (designer
-   24.12.2026: Klickfläche 28 × 28, linke Kante 28 px, Mitte 105 px über dem
-   unteren Rand). Auf Seite 1 blendet er aus (0,2 s) und ist nicht erreichbar */
+/* Zurück: auf allen Systemen im Fuß links in der Zeile der Punkte
+   (Maintainer 24.12.2026: „ich möchte ein konsistentes design für alle
+   betriebssyteme“; designer: Klickfläche 28 × 28, linke Kante 28 px, untere
+   Kante 91 px über dem unteren Rand). Auf Seite 1 blendet er aus (0,2 s)
+   und ist nicht erreichbar */
 .back {
   position: absolute;
   z-index: 2;
@@ -155,22 +156,6 @@ select {
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-:root[mc-titlebar] .back {
-  left: 74px;
-  top: 3px;
-  width: 28px;
-  height: 26px;
-  border-radius: 13px;
-}
-
-:root[mc-titlebar] .back svg {
-  stroke-width: 2;
-}
-
-:root[mc-titlebar] .back:hover {
-  background: var(--mt-hairline);
 }
 
 footer .back {

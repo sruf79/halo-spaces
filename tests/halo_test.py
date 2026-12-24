@@ -2966,7 +2966,7 @@ def maillist_checks(m, results):
             karten: karten.map(k => { const l = lab(k); return l ? { bg: cs(l).backgroundColor, radius: cs(l).borderTopLeftRadius, rand: cs(l).borderTopWidth, ring: cs(l).boxShadow } : null; }) };
           box.remove(); dl.close(); await ruhig(500);
           return out;""")
-        if not res.get("open") or res.get("vorlage") is False:
+        if not res.get("open") or "gewaehlt" not in res:
             return False, f"{res}"
         g, fr, sv, ka = res["gewaehlt"], res["frei"], res.get("server"), res["karten"]
         ctl, acc = res["ctl"], res["acc"]

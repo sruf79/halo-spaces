@@ -9096,7 +9096,8 @@ function uninstallWatcher(AddonManager, id, cleanup) {
           if (a.id == id) disarm();
         },
         onOperationCancelled: a => {
-          if (a.id == id && !(a.pendingOperations & AddonManager.PENDING_UNINSTALL)) disarm();
+          // nur wenn das Add-on wieder aktiv ist; im abgeschalteten Zustand bleibt der Beobachter scharf
+          if (a.id == id && a.isActive && !(a.pendingOperations & AddonManager.PENDING_UNINSTALL)) disarm();
         },
       };
       AddonManager.addAddonListener(listener);

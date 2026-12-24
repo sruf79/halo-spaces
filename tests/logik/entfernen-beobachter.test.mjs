@@ -42,7 +42,20 @@ test("Entfernen: wieder einschalten, Abbruch und fremde Add-ons räumen nichts a
   m.melde("onEnabled", { id: ID });
   assert.equal(m.liste.size, 0);
   w.arm({ id: ID });
-  m.melde("onOperationCancelled", { id: ID, pendingOperations: 0 });
+  m.melde("onOperationCancelled", { id: ID, isActive: true, pendingOperations: 0 });
   assert.equal(m.liste.size, 0);
   assert.equal(aufgeraeumt, 0);
+});
+
+test("Entfernen: abgebrochen, aber nicht aktiv, bleibt scharf und räumt bei erneutem Entfernen auf", () => {
+  const h = lade();
+  const m = manager();
+  let aufgeraeumt = 0;
+  const w = h.uninstallWatcher(m, ID, () => aufgeraeumt++);
+  w.arm({ id: ID });
+  m.melde("onOperationCancelled", { id: ID, isActive: false, pendingOperations: 0 });
+  assert.equal(m.liste.size, 1);
+  m.melde("onUninstalled", { id: ID });
+  assert.equal(aufgeraeumt, 1);
+  assert.equal(m.liste.size, 0);
 });

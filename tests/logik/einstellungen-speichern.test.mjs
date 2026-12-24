@@ -130,3 +130,13 @@ test("Schalter: gesperrte Vorgabe dreht ihn auf den gespeicherten Stand zurück,
   assert.equal(schalter.checked, true);
   assert.deepEqual(t2.blinken, [t2.badge]);
 });
+
+test("Seite: gesperrte Schalter, Auswahlen und Felder sind ausgegraut (halbe Deckkraft, ohne Farbangabe je Modus)", () => {
+  const css = readFileSync(new URL("../../extension/options/options.css", import.meta.url), "utf8");
+  const regel = css.match(/((?:^[^\n{}]*:disabled[^\n{}]*(?:,\n|\s))+)\{([^}]*)\}/m);
+  assert.ok(regel, "keine :disabled-Regel in options.css");
+  for (const teil of [".switch:disabled", "select:disabled", "input:disabled"]) {
+    assert.ok(regel[1].split(/,\s*/).map(s => s.trim()).includes(teil), `${teil} fehlt`);
+  }
+  assert.match(regel[2], /opacity:\s*0\.5/);
+});

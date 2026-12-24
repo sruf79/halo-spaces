@@ -7,13 +7,25 @@ import { lade } from "./lader.mjs";
 
 const { AlarmAlerts: AA } = lade();
 
+// Vorkommens-Kennung als Attrappe: Zeitpunkte haben nur einen Zählwert, die erste addDuration-Änderung eines Klons
+// (Anfang, „minus“) setzt -1, die zweite (Ende, „plus“) +1; reines Datum liest „second += 1“ nie (wie Thunderbird)
+function rid(ganztaegig = false) {
+  let n = 0;
+  const r = { isDate: ganztaegig, t: 0, compare: () => 0,
+    clone() {
+      const c = { isDate: ganztaegig, t: 0, set second(v) { if (!ganztaegig) { c.t = v; } }, addDuration() { c.t = n++ == 0 ? -1 : 1; } };
+      return c;
+    } };
+  return r;
+}
+
 // Termin mit Erinnerungen in ms ab jetzt; dismissAlarm tut nichts (wie ein schreibgeschützter Kalender)
 function aufbau(abstaende, { geloescht = false, serie = null } = {}) {
   const jetzt = Date.now();
   const calendar = { name: "Halo", getProperty: () => false, getItem: async () => (geloescht ? null : item) };
   const alarms = abstaende.map((ms, i) => ({ action: "DISPLAY", icalString: `ALARM-${i}`, at: jetzt + ms }));
   const item = { hashId: `termin-${Math.random()}`, id: "t", title: "Halo Zweimal", status: "CONFIRMED", calendar,
-    recurrenceId: serie ? { clone() { return { second: 0 }; }, compare: () => 0 } : null, isCompleted: false,
+    recurrenceId: serie ? rid(serie.ganztaegig) : null, isCompleted: false,
     getAlarms: () => alarms, getProperty: () => "" };
   if (serie) {
     item.recurrenceInfo = { getOccurrenceFor: () => item, getExceptionFor: () => null, getOccurrences: () => serie.vorkommen(item) };
@@ -124,6 +136,29 @@ test("Erinnerungen: gelöschtes Serien-Vorkommen oder erledigte Aufgabe: keine z
       if (art == "erledigt") { item.isCompleted = true; }
       await ablaufen(item, alarms[1]);
       assert.equal(gezeigt.length, art == "besteht" ? 2 : 1, art);
+    } finally {
+      ende();
+    }
+  }
+});
+
+// Thunderbird findet bei Anfang = Ende nichts und bei Höchstzahl 1 ein fremdes, überlappendes Vorkommen:
+// die Prüfung muss einen echten Bereich um das Vorkommen ohne Höchstzahl abfragen
+test("Erinnerungen: ganztägiges oder überlapptes Serien-Vorkommen besteht: auch die zweite Mitteilung kommt", async () => {
+  for (const art of ["ganztägig", "überlappt"]) {
+    const ganz = art == "ganztägig";
+    const vorkommen = (it, von, bis, max) => {
+      const echt = [it];
+      const fremd = { recurrenceId: { compare: () => 1 } };
+      if (von === bis || von.t >= 0 || bis.t <= 0) { return []; } // Anfang = Ende oder kein Spielraum: nichts
+      return max == 1 ? [fremd] : [fremd, ...echt];
+    };
+    const { item, alarms, gezeigt } = aufbau([-10, 5000], { serie: { ganztaegig: ganz, vorkommen: () => [] } });
+    item.recurrenceInfo.getOccurrences = (von, bis, max) => vorkommen(item, von, bis, max);
+    try {
+      AA.onAlarm(item, alarms[0]);
+      await ablaufen(item, alarms[1]);
+      assert.equal(gezeigt.length, 2, art);
     } finally {
       ende();
     }

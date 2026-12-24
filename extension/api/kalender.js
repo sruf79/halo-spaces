@@ -2290,9 +2290,14 @@ const AlarmAlerts = {
         if (info?.getExceptionFor?.(rid)) {
           besteht = true;
         } else if (info) {
-          const ende = rid.clone();
-          ende.second += 1;
-          besteht = (info.getOccurrences(rid, ende, 1) || []).some(o => !o.recurrenceId || o.recurrenceId.compare(rid) == 0);
+          // Bereich eine Sekunde (ganztägig: einen Tag) vor bis nach dem Vorkommen, ohne Höchstzahl: bei reinem Datum
+          // wirkt „second += 1“ nicht, bei Anfang = Ende und bei Höchstzahl 1 findet Thunderbird das Vorkommen nicht
+          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          const von = rid.clone();
+          const bis = rid.clone();
+          von.addDuration(cal.createDuration(rid.isDate ? "-P1D" : "-PT1S"));
+          bis.addDuration(cal.createDuration(rid.isDate ? "P1D" : "PT1S"));
+          besteht = (info.getOccurrences(von, bis, 0) || []).some(o => o.recurrenceId && o.recurrenceId.compare(rid) == 0);
         }
       } catch (e) {
         log("alarm occurrence check error", String(e).slice(0, 120));

@@ -685,9 +685,41 @@ const SendLater = {
     }
     return null;
   },
-  // Ordner vom Server auffrischen und das Ende abwarten; false: kein frischer Stand (offline, Fehler)
+  // Ordner vom Server auffrischen und das Ende abwarten; false: kein frischer Stand (Server nicht erreichbar, Fehler).
+  // Es zählt nur das Ergebnis des Abrufs: „FolderLoaded“ meldet Thunderbird auch, wenn der Abruf gerade scheitert
   refresh(folder) {
-    return ArchiveAccount.update(folder, { setTimeout, clearTimeout });
+    if (folder.server.type != "imap" || folder.getFlag(Ci.nsMsgFolderFlags.ImapNoselect)) {
+      return Promise.resolve(true);
+    }
+    return new Promise(resolve => {
+      let finished = false, again = null;
+      const done = fresh => {
+        if (!finished) {
+          finished = true;
+          clearTimeout(again);
+          clearTimeout(limit);
+          resolve(fresh);
+        }
+      };
+      const limit = setTimeout(() => done(false), 60000);
+      const listener = {
+        OnStartRunningUrl() {},
+        OnStopRunningUrl: (url, exitCode) => done(Components.isSuccessCode(exitCode)),
+      };
+      // läuft für den Ordner schon ein Abruf, übergeht Thunderbird die Bitte ohne jede Meldung: wiederholen
+      const ask = () => {
+        if (finished) {
+          return;
+        }
+        again = setTimeout(ask, 2000);
+        try {
+          folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, listener);
+        } catch (e) {
+          log("send later refresh error", e);
+        }
+      };
+      ask();
+    });
   },
   // Postausgang, in den Thunderbirds „Später senden“ schreibt
   laterFolder() {
@@ -884,12 +916,15 @@ const SendLater = {
       for (const folder of folders) {
         // Maßgeblich ist der Stand auf dem Server: am Handy gelöscht heißt nicht senden. Ohne frischen Stand
         // (keine Verbindung) in dieser Runde nichts senden, die nächste versucht es wieder
-        if (folder.server?.type == "imap" && (update || this.dueIn(folder).length) && !(await this.refresh(folder))) {
+        const imap = folder.server?.type == "imap";
+        const ask = imap && (update || this.dueIn(folder).length > 0);
+        if (ask && !(await this.refresh(folder))) {
           complete = false;
           continue;
         }
         const due = this.dueIn(folder, seen);
-        if (!due.length) {
+        // (erst eben fällig geworden, noch nicht aufgefrischt: die nächste Runde)
+        if (!due.length || imap && !ask) {
           continue;
         }
         const outbox = this.outbox();

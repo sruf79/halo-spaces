@@ -19677,6 +19677,49 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: { {n: [g[2][-200:] for g in sent(n)] for n in ('gleich', 'vorbei')} }"
         check("Testkonto: Später senden – geplante Mail bearbeiten: Sendezeit steht im Fenster und bleibt nach Sichern und Schließen, hinaus geht einmal der neue Text; ist die Zeit vorbei, kommt eine Rückfrage", send_later_edit, results)
 
+        def send_later_stale():
+            # Maßgeblich ist der Server: am anderen Gerät gelöscht (Thunderbirds Stand kennt den Entwurf noch) heißt nicht senden,
+            # ohne erreichbaren Server wird gewartet. Beides in der gewöhnlichen 30-s-Runde, mit echtem Abruf
+            m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Fern" in g[2]]
+            res = {}
+            faellig = r"""
+              const h = [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Fern");
+              const job = h && SL.jobFor(h);
+              const runde = async () => { await bis(() => !SL.busy, "keine Runde läuft", 90000); await SL.check(); };
+              const stand = () => ({ lokal: [...drafts.msgDatabase.enumerateMessages()].some(x => x.mime2DecodedSubject == "Halo Fern"), job: !!job && SL.jobs.has(job.id), post: SL.outbox().getTotalMessages(false) });
+            """
+            try:
+                res["plan"] = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const cw = await openCompose("Halo Fern");
+                  SL.schedule(cw, new Date(Date.now() + 3600000));
+                  const zu = !!(await until(() => cw.closed, 20000));
+                  await findDraft("Halo Fern"); await bis(() => !SL.busy, "keine Runde läuft", 10000);
+                  return { zu };""")
+                servers.imap.down = True
+                res["ohne"] = m.js(later_compose % (ADDON_ID, key) + faellig + r"""
+                  job.at = Date.now() - 1000; h.setStringProperty("x-halo-scheduled", `${job.at} ${job.id}`);
+                  await runde(); return stand();""")
+                res["ohneGesendet"] = len(sent())
+                with servers.imap.lock:
+                    box = servers.imap.boxes["Drafts"]
+                    box.messages = [x for x in box.messages if b"Halo Fern" not in x.raw]
+                servers.imap.down = False
+                res["weg"] = m.js(later_compose % (ADDON_ID, key) + faellig + r"""
+                  await runde(); await runde(); return stand();""")
+                time.sleep(5)  # feste Wartezeit: es soll nichts geschehen
+            finally:
+                servers.imap.down = False
+                m.js(later_compose % (ADDON_ID, key) + r"""
+                  for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                  return await cleanup("Halo Fern");""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = (res["plan"]["zu"] and res["ohne"] == {"lokal": True, "job": True, "post": 0} and res["ohneGesendet"] == 0
+                  and res["weg"] == {"lokal": False, "job": True, "post": 0} and not sent())
+            return ok, f"{res} gesendet: {len(sent())}"
+        check("Testkonto: Später senden – am Server gelöschter Entwurf wird nicht gesendet, ohne erreichbaren Server wird gewartet", send_later_stale, results)
+
         def send_later_fails():
             # Lässt sich die Mail nicht planen (Anhang inzwischen gelöscht, kein Empfänger, Rückfrage zum fehlenden Betreff
             # abgebrochen), bleibt das Fenster offen und nichts wird abgelegt. Thunderbirds eigene Meldungen schließt der Test

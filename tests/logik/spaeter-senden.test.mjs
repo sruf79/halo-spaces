@@ -456,3 +456,44 @@ test("Sendezeit in der Karte: heute, morgen, sonst ganzes Datum; „Morgen“ nu
     assert.equal(text(21, true), text(21));
   }
 });
+
+// Nachbau eines IMAP-Ordners für SendLater.refresh(): antworten() bekommt den Zuhörer jeder Bitte um Abruf
+function imapOrdner(antworten) {
+  const { SendLater, context } = lade();
+  Object.assign(context, { Components: { isSuccessCode: code => code == 0 }, setTimeout, clearTimeout });
+  let bitten = 0;
+  const folder = {
+    server: { type: "imap" }, getFlag: () => false, QueryInterface: () => folder,
+    updateFolderWithListener: (_, horcher) => antworten(horcher, ++bitten),
+  };
+  return { SendLater, context, folder, bitten: () => bitten };
+}
+
+test("Später senden: scheitert der Abruf, ist der Stand nicht frisch, auch wenn Thunderbird vorher „FolderLoaded“ meldet", async () => {
+  let ordnerHorcher;
+  const w = imapOrdner(horcher => setTimeout(() => {
+    ordnerHorcher?.onFolderEvent(w.folder, "FolderLoaded");
+    horcher.OnStopRunningUrl(null, 0x80470002);
+  }, 1));
+  w.context.MailServices.mailSession = { AddFolderListener: h => { ordnerHorcher = h; }, RemoveFolderListener() {} };
+  assert.equal(await w.SendLater.refresh(w.folder), false);
+});
+
+test("Später senden: läuft schon ein Abruf und Thunderbird übergeht die Bitte, wird erneut gefragt", { timeout: 20000 }, async () => {
+  const w = imapOrdner((horcher, n) => n > 1 && setTimeout(() => horcher.OnStopRunningUrl(null, 0), 1));
+  assert.equal(await w.SendLater.refresh(w.folder), true);
+  assert.equal(w.bitten(), 2);
+});
+
+test("Später senden: eine erst während der Runde fällig gewordene Mail geht nicht ohne frischen Stand hinaus", async () => {
+  const { SendLater, eingestellt } = pruefling(() => {});
+  let aufrufe = 0, frisch = 0;
+  SendLater.refresh = async () => { frisch++; return true; };
+  const dueIn = SendLater.dueIn.bind(SendLater);
+  // erster Blick: noch nichts fällig; zweiter: die Sendezeit ist eben erreicht
+  SendLater.dueIn = (folder, seen) => (++aufrufe == 1 ? [] : dueIn(folder, seen));
+  await SendLater.check();
+  assert.deepEqual([frisch, eingestellt.length], [0, 0]);
+  await SendLater.check();
+  assert.deepEqual([frisch, eingestellt.length], [1, 1]);
+});

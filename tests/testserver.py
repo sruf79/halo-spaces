@@ -141,6 +141,7 @@ class IMAPStore:
             self.boxes[name] = Mailbox(name)
         self.boxes["Projekte"].subscribed = False  # für den Abonnieren-Dialog
         self.fail_login = False
+        self.down = False  # Server nicht erreichbar: jede Verbindung wird ohne Antwort getrennt
         self.log = []  # empfangene Befehle (zur Fehlersuche)
 
     def add(self, box, raw, flags=()):
@@ -179,10 +180,12 @@ def _imap_handler(store):
 
         def handle(self):
             self.box = None
+            if store.down:
+                return
             self.out("* OK [CAPABILITY IMAP4rev1 IDLE NAMESPACE UIDPLUS ID ENABLE AUTH=PLAIN] halo.test IMAP Testserver bereit")
             while True:
                 line = self.read_command()
-                if line is None:
+                if line is None or store.down:
                     return
                 if not line.strip():
                     continue

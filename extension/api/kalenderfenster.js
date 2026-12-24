@@ -14,6 +14,17 @@
 
 "use strict";
 
+// Grenzen, in die das Schnellfenster passen muss (Bildschirmkoordinaten). Unter Linux nur das
+// Fenster selbst: unter Wayland beginnt die Fensterlage bei 0, der Bildschirm (screen.availLeft)
+// nicht, und auf einem zweiten Bildschirm landete das Fenster weit weg
+function quickBounds(w, os) {
+  if (os == "Linux") {
+    return { left: w.mozInnerScreenX, top: w.mozInnerScreenY, width: w.innerWidth, height: w.innerHeight };
+  }
+  const s = w.screen;
+  return { left: s.availLeft, top: s.availTop, width: s.availWidth, height: s.availHeight };
+}
+
 // Alle Eingaben des Schnellfensters als ein Text (nur die sichtbaren Werte):
 // gleich wie beim Öffnen = nichts eingegeben, beim Schließen verworfen. Ein
 // neues Feld im Schnellfenster gehört hierher, sonst ginge seine Eingabe
@@ -1237,7 +1248,8 @@ class EnhancerKalender {
     const PANEL_W = 380;
     // Mitte der Spitze mindestens so weit vom Rand: Rundung 20 + halbe Breite 12
     const TIP_EDGE = 32;
-    const screenRight = w.screen.availLeft + w.screen.availWidth;
+    const bounds = quickBounds(w, Services.appinfo.OS);
+    const screenRight = bounds.left + bounds.width;
     panel.__mcPlaced = null;
     // wie Apple Kalender: Doppelklick legt sofort sichtbar einen vorläufigen
     // Termin „New Event“ im Tag an (in der Farbe des Kalenders, kein echter
@@ -1323,12 +1335,12 @@ class EnhancerKalender {
       const place = height => {
         const winL = w.mozInnerScreenX;
         const winT = w.mozInnerScreenY;
-        const scrL = w.screen.availLeft;
-        const scrT = w.screen.availTop;
+        const scrL = bounds.left;
+        const scrT = bounds.top;
         const left = Math.max(winL, scrL) + 8;
-        const right = Math.min(winL + w.innerWidth, scrL + w.screen.availWidth) - 8;
+        const right = Math.min(winL + w.innerWidth, scrL + bounds.width) - 8;
         const top = Math.max(winT, scrT) + 8;
-        const bottom = Math.min(winT + w.innerHeight, scrT + w.screen.availHeight) - 8;
+        const bottom = Math.min(winT + w.innerHeight, scrT + bounds.height) - 8;
         const toRight = ghost ? toRightOfCell : cell.left + cell.width / 2 < winL + w.innerWidth / 2;
         // (mit Spitze: das Panel ist um sie breiter und berührt den Termin fast)
         const rim = ghost ? rimOf() : 0;
@@ -1337,8 +1349,8 @@ class EnhancerKalender {
         const x = toRight ? cell.left + cell.width + gap : cell.left - gap - pw;
         const y = cell.top + cell.height / 2 - height / 2;
         const placed = {
-          x: Math.round(right - left >= pw ? fit(x, pw, left, right) : fit(x, pw, scrL + 8, scrL + w.screen.availWidth - 8)),
-          y: Math.round(bottom - top >= height ? fit(y, height, top, bottom) : fit(y, height, scrT + 8, scrT + w.screen.availHeight - 8)),
+          x: Math.round(right - left >= pw ? fit(x, pw, left, right) : fit(x, pw, scrL + 8, scrL + bounds.width - 8)),
+          y: Math.round(bottom - top >= height ? fit(y, height, top, bottom) : fit(y, height, scrT + 8, scrT + bounds.height - 8)),
           side: toRight ? "right" : "left",
         };
         // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt: die
@@ -1424,7 +1436,7 @@ class EnhancerKalender {
       panel.openPopupAtScreen(at.x, at.y, false);
     } else if (preset?.at) {
       // an der Mausposition, etwas nach rechts unten versetzt
-      const x = Math.max(w.screen.availLeft + 8, Math.min(preset.at.x + 8, screenRight - PANEL_W - 8));
+      const x = Math.max(bounds.left + 8, Math.min(preset.at.x + 8, screenRight - PANEL_W - 8));
       panel.openPopupAtScreen(x, preset.at.y + 8, false);
     } else if (anchor) {
       // am „+“ (Symbolleiste, Today-Pane): Fenster mittig über bzw. unter dem
@@ -1435,7 +1447,7 @@ class EnhancerKalender {
       const target = anchor.querySelector?.("button") || anchor;
       const r = target.getBoundingClientRect();
       const below = r.top < w.innerHeight / 2;
-      const lo = Math.max(8, w.screen.availLeft - w.mozInnerScreenX + 8);
+      const lo = Math.max(8, bounds.left - w.mozInnerScreenX + 8);
       const right = Math.min(w.innerWidth, screenRight - w.mozInnerScreenX) - 8;
       const mid = r.left + r.width / 2;
       const rim = rimOf();
@@ -1445,7 +1457,7 @@ class EnhancerKalender {
       // um --mc-rim ein und die Spitze stieß an ihre Grenze neben der Ecke).
       // Das Fenster selbst bleibt 1 px innerhalb des Bildschirms: reicht es bis
       // an den Rand oder darüber, setzt Gecko es unter Linux neu an den Knopf
-      const pLo = Math.max(lo - rim, Math.ceil(w.screen.availLeft - w.mozInnerScreenX) + 1);
+      const pLo = Math.max(lo - rim, Math.ceil(bounds.left - w.mozInnerScreenX) + 1);
       const pHi = Math.min(right + rim, Math.floor(screenRight - w.mozInnerScreenX) - 1);
       const left = Math.round(pHi - pLo >= pw ? Math.max(pLo, Math.min(mid - pw / 2, pHi - pw)) : pLo);
       // (Gecko rundet den Versatz zum Knopf auf ganze Pixel: die Spitze vom

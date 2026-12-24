@@ -70,3 +70,13 @@ test("Schnellfenster: Uhrzeit aus den Feldern der Zone in Thunderbird, nicht vom
   // ganzer Tag ohne Uhrzeit bleibt derselbe Tag
   assert.deepEqual(felder(wallDate({ year: 2027, month: 2, day: 14 })), [2027, 3, 14, 0, 0]);
 });
+
+test("Schnellfenster: unter Linux nur am Fenster begrenzen, sonst am Bildschirm", () => {
+  const { quickBounds } = lade();
+  // Wayland, zweiter Bildschirm: Fensterlage ab 0, Bildschirm beginnt bei 1920
+  const w = { mozInnerScreenX: 100, mozInnerScreenY: 50, innerWidth: 1200, innerHeight: 800,
+    screen: { availLeft: 1920, availTop: 0, availWidth: 1920, availHeight: 1080 } };
+  assert.deepEqual({ ...quickBounds(w, "Linux") }, { left: 100, top: 50, width: 1200, height: 800 });
+  assert.deepEqual({ ...quickBounds(w, "Darwin") }, { left: 1920, top: 0, width: 1920, height: 1080 });
+  assert.deepEqual({ ...quickBounds(w, "WINNT") }, { left: 1920, top: 0, width: 1920, height: 1080 });
+});

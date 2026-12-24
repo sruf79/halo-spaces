@@ -134,7 +134,7 @@ pz() {   # <Minute> <Schritt> <wartet bis: Minute oder -> <PID oder -> <Text>
 }
 sb() { zahl "^$1.*Schleife beginnt seit" }
 neu; schleife
-pz -20 runde-bauen 100 999999 "Modell opus"; pz -12 runde abnahme; pz -11 runde-abnahme 50 999998 abnahme-je-lauf.zsh
+pz -21 runde-bauen 100 999999 "Modell opus"; pz -20 runde - - "Phase tag"; pz -12 runde abnahme; pz -11 runde-abnahme 50 999998 abnahme-je-lauf.zsh
 pz -10 warten 0 - "vorige Runde kürzer als eine Minute"; pz 0 runde - - "Phase tag"; pz 1 runde-abnahme 60 999997 abnahme-je-lauf.zsh
 pz 2 warten 15 - "vorige Runde kürzer als eine Minute"
 lauf 5 >/dev/null
@@ -148,6 +148,11 @@ pz 45 runde-bauen 145 999996 "Modell opus"; lauf 50 >/dev/null
 pruefe "Bau-Runde begonnen: keine Meldung, Zustand gelöscht (wieder scharf)" '[[ $(sb neon) == 1 && ! -e $NACHT/stillstand-waechter.schleife ]]'
 pz 47 warten 60 - "Gruppe ohne Ergebnis"; pz 60 warten 75 - "vorige Runde kürzer als eine Minute"; lauf 77 >/dev/null
 pruefe "neue Strecke („Gruppe ohne Ergebnis“ ist kein erlaubter Grund): zweite Meldung an beide" '[[ $(sb neon) == 2 && $(sb director) == 2 ]]'
+
+neu; schleife; pz -55 runde-bauen 65 999995 "Modell opus"; pz 0 warten 15 - "Gruppe ohne Ergebnis"; lauf 1 >/dev/null
+pruefe "lange Runde (55 Min.), dann Gruppe ohne Ergebnis: keine Meldung „baut nicht“" '[[ $(sb neon) == 0 && $(sb director) == 0 ]]'
+lauf 31 >/dev/null
+pruefe "Gegenprobe: 31 Minuten nach dem Ende der Runde ohne weiteren Grund: Meldung" '[[ $(sb neon) == 1 && $(sb director) == 1 ]]'
 
 neu; schleife
 for m in -60 -45 -30 -15 0; do pz $m warten $(( m + 15 )) - "Bau wartet auf den Mac: CI-Lauf auf dem GitHub-Runner"; done

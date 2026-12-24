@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { calDayKey, calSearchMatch, calSearchGroups, calSearchStep } = lade();
+const { calDayKey, calSearchMatch, calSearchGroups, calSearchStep, calSearchKeyApplies } = lade();
 // (Felder aus dem Lader stammen aus einem anderen Kontext – als JSON vergleichen)
 const n = x => JSON.parse(JSON.stringify(x));
 
@@ -51,4 +51,14 @@ test("Kalender-Suche: Tastatur wählt Zeilen mit Pfeilen, Pos1 und Ende, bleibt 
   assert.equal(calSearchStep(3, 1, "Home"), 0);
   assert.equal(calSearchStep(0, -1, "ArrowDown"), -1);
   assert.equal(calSearchStep(3, 1, "x"), 1);
+});
+
+test("Kalender-Suche: Pfeil nach unten im Suchfeld greift nur im Kalender-Tab, nicht in Mail und anderen Bereichen", () => {
+  assert.equal(calSearchKeyApplies("calendar", "ArrowDown", false, true), true);
+  assert.equal(calSearchKeyApplies("mail3PaneTab", "ArrowDown", false, true), false);
+  assert.equal(calSearchKeyApplies("addressBookTab", "ArrowDown", false, true), false);
+  assert.equal(calSearchKeyApplies("tasks", "ArrowDown", false, true), false);
+  assert.equal(calSearchKeyApplies("calendar", "ArrowDown", true, true), false);
+  assert.equal(calSearchKeyApplies("calendar", "ArrowDown", false, false), false);
+  assert.equal(calSearchKeyApplies("calendar", "ArrowUp", false, true), false);
 });

@@ -8699,6 +8699,9 @@ function cleanupAfterUninstall() {
       log("uninstall toolbar error", e);
     }
   }
+  // Protokollzeile vor dem Löschen; danach schreibt nichts mehr ins Protokoll
+  log("deinstalliert: Einstellungen aufgeräumt");
+  logOff = true;
   Services.prefs.getBranch("extensions.mailcards.").deleteBranch("");
   // (ein noch ausstehender Zeitgeber eines Fensters schrieb danach die
   // gemerkte Breite der Seitenleiste neu – kurz darauf noch einmal aufräumen,
@@ -8709,10 +8712,20 @@ function cleanupAfterUninstall() {
     later(async () => {
       if (!(await AddonManager.getAddonByID("mail-cards@sebastian.local"))) {
         Services.prefs.clearUserPref("extensions.mailcards.sidebarWidth");
+        // Dateien von halo.spaces im Profil entfernen: Logo-Speicher, Protokoll, Kopien der Kontaktfotos
+        for (const c of [...LogoCache.open]) {
+          c.close();
+        }
+        await logChain.catch(() => {});
+        for (const path of [LOG_PATH, PathUtils.join(PathUtils.profileDir, CACHE_FILE), PathUtils.join(PathUtils.profileDir, CACHE_FILE + ".tmp")]) {
+          await IOUtils.remove(path, { ignoreAbsent: true }).catch(() => {});
+        }
+        await IOUtils.remove(MacPhotos.folder(), { recursive: true, ignoreAbsent: true }).catch(() => {});
+      } else {
+        logOff = false; // wieder installiert: Protokoll läuft weiter
       }
     }, 2000);
   } catch {} // gewollt: beim Entfernen nur Aufräumen, Fehler ändern nichts
-  log("deinstalliert: Einstellungen aufgeräumt");
   return reverted;
 }
 

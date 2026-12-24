@@ -19,6 +19,8 @@
 const LOG_PATH = PathUtils.join(PathUtils.profileDir, "mail-cards-debug.log");
 let logChain = Promise.resolve();
 let logged = 0;
+// Beim Entfernen schreibt nichts mehr ins Protokoll (sonst legt ein später laufender Schreibvorgang die Datei wieder an)
+let logOff = false;
 // Ausführliche Einträge (z. B. Absenderadressen beim Bild-Auflösen) nur mit
 // extensions.mailcards.debug = true – Fehler werden immer protokolliert
 function debugLog(...parts) {
@@ -45,7 +47,7 @@ function logLine(parts, detailed) {
 }
 
 function log(...parts) {
-  if (++logged > 2000) {
+  if (logOff || ++logged > 2000) {
     return;
   }
   const line = logLine(parts, Services.prefs.getBoolPref("extensions.mailcards.debug", false));
@@ -996,6 +998,18 @@ class LogoCache {
     this.entries = {};
     this.loaded = this.load();
     this.saveTimer = null;
+    this.closed = false;
+    LogoCache.open.add(this);
+  }
+
+  // Beim Entfernen: Zeitgeber anhalten und nicht mehr speichern, damit die Datei nicht wieder entsteht
+  close() {
+    this.closed = true;
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    LogoCache.open.delete(this);
   }
 
   async load() {
@@ -1036,11 +1050,14 @@ class LogoCache {
   }
 
   scheduleSave() {
-    if (this.saveTimer) {
+    if (this.closed || this.saveTimer) {
       return;
     }
     this.saveTimer = setTimeout(async () => {
       this.saveTimer = null;
+      if (this.closed) {
+        return;
+      }
       try {
         await IOUtils.writeJSON(this.path, this.entries, {
           tmpPath: this.path + ".tmp",
@@ -1051,6 +1068,8 @@ class LogoCache {
     }, 2000);
   }
 }
+
+LogoCache.open = new Set();
 
 // ---------------------------------------------------------------------------
 // Absenderbilder

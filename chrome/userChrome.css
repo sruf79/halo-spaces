@@ -2199,6 +2199,14 @@ hr[is="pane-splitter"]::after {
 #threadTree {
   --thread-pane-unread-fill: var(--mt-accent) !important;
   --thread-pane-unread-stroke: var(--mt-accent) !important;
+  --unread-indicator-fill: var(--mt-accent) !important;
+  --unread-indicator-stroke: var(--mt-accent) !important;
+}
+
+/* Tabellenansicht ab Thunderbird 162: ungelesene Zeilen ohne eigene hellere
+   Fläche (bei „Tint unread messages“ gewinnt unread-tint.css mit !important) */
+#threadTree [is="tree-view-table-body"] > tr.table-layout[data-properties~="unread"]:not(.selected, .current, :hover, :focus, :focus-within) {
+  background-color: transparent;
 }
 
 /* Zusammenfassung mehrerer Mails: Ungelesen-Punkt in Akzentfarbe statt Grün */

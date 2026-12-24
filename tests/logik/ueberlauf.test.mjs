@@ -73,3 +73,31 @@ test("Überlauf: Knopfzeile im Fenster einer Mail – Add-ons zuerst, dann recht
     [["addon-b"], ["addon-a"], ["hdrTrashButton"], ["hdrSmartReplyButton"]]);
   assert.deepEqual(j(headerPills([])), []);
 });
+
+// Today-Knopf und Suchfeld: Breite der Fensterknöpfe nur melden, wenn sie am Ende der Zeile stehen (GitHub #92)
+function kaptionDoc({ links, breite = 75, rtl = false, ohneKnoepfe = false }) {
+  const W = 1200;
+  const rect = (left, width) => ({ left, right: left + width, width, top: 0, bottom: 40, y: 0, height: 40 });
+  const zeile = rect(0, W);
+  const box = ohneKnoepfe ? rect(0, 0) : links ? rect(0, breite) : rect(W - breite, breite);
+  // bei Schreibrichtung rechts nach links liegt die Geometrie gespiegelt
+  const spiegel = r => (rtl ? rect(W - r.right, r.width) : r);
+  const doc = {
+    __mcRtl: rtl,
+    documentElement: { clientWidth: W },
+  };
+  const el = r => ({ ownerDocument: doc, getBoundingClientRect: () => spiegel(r) });
+  doc.getElementById = () => el(zeile);
+  doc.querySelector = () => el(box);
+  return doc;
+}
+
+test("Fensterknöpfe: Breite nur, wenn sie am Ende der Zeile stehen (GitHub #92)", () => {
+  const unter = (os, opt) => lade({ os }).captionWidth(kaptionDoc(opt));
+  assert.equal(unter("Darwin", { links: false }), 0);
+  assert.equal(unter("Linux", { links: false }), 75);
+  assert.equal(unter("Linux", { links: true }), 0);
+  assert.equal(unter("Linux", { links: true, rtl: true }), 0);
+  assert.equal(unter("Linux", { links: false, rtl: true }), 75);
+  assert.equal(unter("Linux", { ohneKnoepfe: true }), 0);
+});

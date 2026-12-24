@@ -4268,12 +4268,20 @@ function appleForwardHeader(win) {
     appleForwardDone.add(box);
     const compose = win.gMsgCompose;
     const wasModified = compose?.bodyModified;
-    // Zeile „-------- Forwarded Message --------“
+    // Zeile „-------- Forwarded Message --------“: nur die erste Textzeile vor der Kopftabelle (davor stehen
+    // höchstens Zeilenumbrüche). Ein wieder geöffneter Entwurf hat sie schon ersetzt; eine spätere Zeile
+    // „-----Original Message-----“ im Zitat bleibt dann unverändert
     for (const node of box.childNodes) {
-      if (node.nodeType == 3 && /^\s*-{3,}.*-{3,}\s*$/.test(node.data)) {
-        node.data = tr("Begin forwarded message:");
+      if (node.nodeType == 1 && node.localName != "br") {
         break;
       }
+      if (node.nodeType != 3 || !node.data.trim()) {
+        continue;
+      }
+      if (/^\s*-{3,}.*-{3,}\s*$/.test(node.data)) {
+        node.data = tr("Begin forwarded message:");
+      }
+      break;
     }
     const table = box.querySelector(":scope > table.moz-email-headers-table");
     if (table) {

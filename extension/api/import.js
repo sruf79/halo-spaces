@@ -2185,9 +2185,36 @@ const ArchiveAccount = {
     const b = Number(size) || 0;
     return type == "imap" && (b <= 0 || b < n * 2000) ? Math.max(b, n * 100000) : b;
   },
-  // Bedarf für das, was im Archiv noch fehlt: schon vorhandenes Archiv (Größe auf der Platte) abziehen, nie unter 0
-  missingBytes(bedarf, archiv) {
-    return Math.max(0, (Number(bedarf) || 0) - (Number(archiv) || 0));
+  // Bedarf für das, was im Archiv noch fehlt: der kleinere Wert aus (a) Bedarf minus Größe des vorhandenen Archivs und
+  // (b) Bedarf mal Anteil der fehlenden Mails (alle minus archivierte); nie unter 0. Ohne Zahlen gilt nur (a), denn bei
+  // geschätzter Größe (IMAP ohne lokale Mails) passt die echte Archivgröße nicht zur Schätzung je Mail
+  missingBytes(bedarf, archiv, alle, archiviert) {
+    const b = Number(bedarf) || 0;
+    const a = Math.max(0, b - (Number(archiv) || 0));
+    const n = Number(alle) || 0;
+    if (!n || archiviert == null) {
+      return a;
+    }
+    return Math.min(a, b * Math.max(0, n - (Number(archiviert) || 0)) / n);
+  },
+  // Zahl der Mails im vorhandenen Archiv des Kontos (0, wenn es keines gibt)
+  archiveCount(server) {
+    try {
+      const f = MailServices.accounts.localFoldersServer.rootFolder.getChildNamed(this.targetName(server));
+      let sum = 0;
+      const walk = x => {
+        sum += Number(x.getTotalMessages(false)) || 0;
+        for (const sub of x.subFolders || []) {
+          walk(sub);
+        }
+      };
+      if (f) {
+        walk(f);
+      }
+      return sum;
+    } catch {
+      return 0;
+    }
   },
   // Größe des vorhandenen Archivs des Kontos unter Lokale Ordner (0, wenn es keines gibt)
   archiveBytes(server) {
@@ -2463,7 +2490,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         (extras.length ? ` ${tr("Contacts and calendars of the account go to a local address book and calendar.")}` : "");
       const total = plan.reduce((a, p) => a + p.count, 0);
       const size = ArchiveAccount.missingBytes(plan.reduce((a, p) => a + ArchiveAccount.needBytes(p.count, p.size, current.type), 0),
-        ArchiveAccount.archiveBytes(current));
+        ArchiveAccount.archiveBytes(current), total, ArchiveAccount.archiveCount(current));
       const free = ArchiveAccount.freeSpace();
       const roomy = ArchiveAccount.enoughSpace(size, free);
       summary.textContent = [tr("{n} messages in {f} folders", { n: total, f: plan.length }),

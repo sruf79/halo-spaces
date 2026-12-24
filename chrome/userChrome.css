@@ -1333,6 +1333,17 @@ body.layout-wide {
   padding-inline-start: 24px !important;
 }
 
+/* Tastaturfokus auf einer Zeile des Abschnitts (Pfeiltasten): Rahmen
+   wie bei den Unterpunkten der Einstellungen; die gewählte bleibt grau */
+#folderTree li.mc-search-row:focus-visible {
+  outline: none;
+}
+
+#folderTree li.mc-search-row:focus-visible > .container {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
+}
+
 #folderTree > li[data-mode="smart"] > ul > li > ul > li > .container {
   /* ohne Symbol fällt auch dessen Abstand weg: 9 px weniger, damit der
      Punkt bei 77 steht */

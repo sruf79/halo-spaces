@@ -1306,14 +1306,19 @@ class EnhancerMailkarten {
         this.setSearchScope(top, row.dataset.mcScope);
       });
     }
+    this.hookSearchSectionKeys(tree, top);
     if (tree.firstElementChild != section) {
       tree.prepend(section);
     }
     section.__mcSig = sig;
     const list = section.querySelector(":scope > ul");
+    // lag der Tastaturfokus im Abschnitt, steht er danach auf der gewählten Zeile
+    const hadFocus = section.contains(doc.activeElement);
     list.replaceChildren(...rows.map(r => {
       const li = doc.createElement("li");
       li.className = "unselectable mc-search-row";
+      li.tabIndex = -1;
+      li.setAttribute("role", "option");
       li.dataset.mcScope = r.key;
       if (r.type) {
         li.dataset.folderType = r.type;
@@ -1340,6 +1345,53 @@ class EnhancerMailkarten {
       li.append(box);
       return li;
     }));
+    if (hadFocus) {
+      list.querySelector(":scope > li[mc-current]")?.focus();
+    }
+  }
+
+  // Abschnitt „Search“ ohne Maus: Thunderbirds Pfeiltasten übergehen die Zeilen
+  // (keine Ordner). Pfeil hoch auf der ersten Ordnerzeile führt auf die letzte
+  // Zeile des Abschnitts, darin Pfeil hoch/runter, von der letzten Zeile Pfeil
+  // runter zurück in die Ordnerliste; Eingabe- oder Leertaste wählt den Bereich
+  // (einmal je Ordnerliste; der Abschnitt wird je Suche neu angelegt)
+  hookSearchSectionKeys(tree, top) {
+    if (tree.__mcSearchKeys) {
+      return;
+    }
+    const onKey = event => {
+      const section = tree.querySelector(':scope > li[data-mode="mc-search"]');
+      if (!section || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+        return;
+      }
+      const rows = [...section.querySelectorAll(":scope > ul > li.mc-search-row")];
+      const at = rows.indexOf(event.target);
+      let next = null;
+      if (at < 0) {
+        // Fokus auf der Ordnerliste selbst: nur von der ersten Ordnerzeile weiter nach oben
+        if (event.target != tree || event.key != "ArrowUp" || !rows.length || !(tree.selectedIndex <= 0)) {
+          return;
+        }
+        next = rows.at(-1);
+      } else if (event.key == "ArrowUp") {
+        next = rows[Math.max(0, at - 1)];
+      } else if (event.key == "ArrowDown") {
+        next = rows[at + 1] || tree;
+      } else if (event.key == "Enter" || event.key == " ") {
+        this.setSearchScope(top, rows[at].dataset.mcScope);
+      } else {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      next?.focus();
+    };
+    tree.__mcSearchKeys = true;
+    tree.addEventListener("keydown", onKey, true);
+    this.addWinRestorer(tree.ownerGlobal, () => {
+      tree.removeEventListener("keydown", onKey, true);
+      delete tree.__mcSearchKeys;
+    });
   }
 
   startMailSearch(top, a3, folder, run, hits) {

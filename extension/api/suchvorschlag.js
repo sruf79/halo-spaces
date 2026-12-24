@@ -6,7 +6,7 @@
  * (Personen, „Subject contains“, „Message contains“, „Attachment name
  * contains“, frühere Suchen) und die gewählten Eingrenzungen als graue Kapseln im Feld. Reine Hilfen stehen oben
  * (searchSuggestRows, searchMatchSplit, searchRecentAdd, searchFilterSpecs, searchGroupTerms,
- * searchContactFilter, searchCapText, searchAttachMatch,
+ * searchContactFilter, searchCapText, searchCapKey, searchAttachMatch,
  * searchAttachLike), die
  * Oberfläche in der Klasse EnhancerSuchvorschlag; implementation.js übernimmt
  * deren Methoden auf CardEnhancer.prototype.
@@ -229,6 +229,51 @@ function searchCapText(filter) {
   return { label: SEARCH_FILTER_KINDS[filter?.kind]?.label || "", value: filter?.value || "" };
 }
 
+// Kapseln ohne Maus: der Fokus bleibt im Feld, eine Kapsel ist „gewählt“
+// (Index, −1 = keine). s: { cap, count (Kapseln), caret0 (Schreibmarke am
+// Anfang ohne Auswahl), rtl, mod (Strg/⌘/Alt gedrückt) }, key wie
+// KeyboardEvent.key. Ergebnis { cap, action: null | "menu" | "remove", stop
+// (Taste nicht weitergeben) }. Pfeil zum Feldanfang wählt die Kapsel davor (erst
+// die letzte), Pfeil zurück die nächste bzw. wieder das Feld; Eingabe-,
+// Leertaste und Pfeil runter öffnen ihr Menü, Rück- und Entfernen-Taste löschen
+// genau sie, Esc hebt die Wahl auf, jede andere Taste ebenso (und geht ans Feld)
+const SEARCH_CAP_MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "OS", "AltGraph"]);
+function searchCapKey(s, key) {
+  const count = Math.max(0, Number(s?.count) || 0);
+  let cap = Number.isInteger(s?.cap) && s.cap >= 0 && s.cap < count ? s.cap : -1;
+  const none = { cap, action: null, stop: false };
+  if (!count || SEARCH_CAP_MODIFIERS.has(key)) {
+    return { ...none, cap: count ? cap : -1 };
+  }
+  if (s.mod) {
+    return none.cap < 0 ? none : { cap: -1, action: null, stop: false };
+  }
+  const back = s.rtl ? "ArrowRight" : "ArrowLeft";
+  const fwd = s.rtl ? "ArrowLeft" : "ArrowRight";
+  if (key == back) {
+    if (cap >= 0) {
+      return { cap: Math.max(0, cap - 1), action: null, stop: true };
+    }
+    return s.caret0 ? { cap: count - 1, action: null, stop: true } : none;
+  }
+  if (cap < 0) {
+    return none;
+  }
+  if (key == fwd) {
+    return { cap: cap + 1 < count ? cap + 1 : -1, action: null, stop: true };
+  }
+  if (key == "Enter" || key == " " || key == "ArrowDown") {
+    return { cap, action: "menu", stop: true };
+  }
+  if (key == "Backspace" || key == "Delete") {
+    return { cap, action: "remove", stop: true };
+  }
+  if (key == "Escape") {
+    return { cap: -1, action: null, stop: true };
+  }
+  return { cap: -1, action: null, stop: false };
+}
+
 class EnhancerSuchvorschlag {
   searchRecentList() {
     try {
@@ -355,6 +400,9 @@ class EnhancerSuchvorschlag {
           font-size: calc(12px * var(--mt-font-scale, 1)); line-height: 20px; white-space: nowrap; cursor: default; }
         .mc-cap-k { color: var(--mt-text-secondary); flex: none; }
         .mc-cap-v { color: var(--mt-text); overflow: hidden; text-overflow: ellipsis; max-inline-size: 150px; }
+        /* ohne Maus gewählte Kapsel (searchCapKey): in der Akzentfarbe */
+        .mc-cap[data-sel] { background-color: AccentColor; }
+        .mc-cap[data-sel] :is(.mc-cap-k, .mc-cap-v) { color: AccentColorText; }
         #mc-caps-clear { position: absolute; inset-block: 0; inset-inline-end: 4px; inline-size: 22px; block-size: 22px; margin-block: auto;
           display: none; z-index: 1; background: url("resource://mailcards/icons/clear-field.svg") center / 16px no-repeat; -moz-context-properties: fill, stroke;
           fill: color-mix(in srgb, currentColor 50%, Field); stroke: Field; }
@@ -402,6 +450,7 @@ class EnhancerSuchvorschlag {
         clear.remove();
         style.remove();
         bar.removeAttribute("mc-caps");
+        this.searchFieldInput(w)?.removeAttribute("aria-activedescendant");
         bar.style.removeProperty("--mc-caps-w");
         delete bar.__mcCapsWidth;
         delete bar.__mcCapsFollow;
@@ -415,7 +464,10 @@ class EnhancerSuchvorschlag {
       cap.className = "mc-cap";
       cap.dataset.i = i;
       cap.dataset.kind = f.kind;
+      cap.id = `mc-cap-${i}`;
       cap.setAttribute("role", "button");
+      // Vorleser: Art und Wert
+      cap.setAttribute("aria-label", label ? `${tr(label)} ${value}` : value);
       if (label) {
         const k = d.createElementNS(X, "span");
         k.className = "mc-cap-k";
@@ -429,6 +481,7 @@ class EnhancerSuchvorschlag {
       return cap;
     }));
     bar.toggleAttribute("mc-caps", filters.length > 0);
+    this.markSearchCap(w);
     // natürliche Breite messen, sonst misst man die im schmalen Feld gestauchten Kapseln
     box.style.maxInlineSize = "none";
     box.style.inlineSize = "max-content";
@@ -445,7 +498,28 @@ class EnhancerSuchvorschlag {
     bar.__mcCapsFollow();
   }
 
-  openSearchCapMenu(w, cap, index) {
+  // gewählte Kapsel (Tastatur, searchCapKey) zeigen und Vorlesern nennen; eine
+  // Wahl hinter der letzten Kapsel verfällt
+  markSearchCap(w) {
+    const st = w.__mcSearchSuggest;
+    const root = this.searchFieldBar(w)?.shadowRoot;
+    const caps = root ? [...root.querySelectorAll("#mc-caps > .mc-cap")] : [];
+    if (st && !(st.cap < caps.length)) {
+      st.cap = -1;
+    }
+    const sel = st?.cap ?? -1;
+    caps.forEach((cap, i) => cap.toggleAttribute("data-sel", i == sel));
+    const input = this.searchFieldInput(w);
+    if (sel >= 0 && caps[sel]) {
+      input?.setAttribute("aria-activedescendant", caps[sel].id);
+    } else {
+      input?.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  // event: Tastendruck, der das Menü öffnet (dann ist der erste Punkt gewählt
+  // und das Feld bekommt danach den Fokus zurück)
+  openSearchCapMenu(w, cap, index, event = null) {
     const d = w.document;
     const filter = this.searchFiltersIn(w)[index];
     if (!filter) {
@@ -479,7 +553,14 @@ class EnhancerSuchvorschlag {
       });
       return item;
     }));
-    popup.openPopup(cap, "after_start", 0, 4);
+    if (event) {
+      popup.addEventListener("popuphidden", e => {
+        if (e.target == popup) {
+          this.searchFieldInput(w)?.focus();
+        }
+      }, { once: true });
+    }
+    popup.openPopup(cap, "after_start", 0, 4, false, false, event);
   }
 
   closeSearchSuggest(w) {
@@ -514,7 +595,7 @@ class EnhancerSuchvorschlag {
     list.className = "mc-sg-list";
     panel.append(list);
     (d.getElementById("mainPopupSet") || d.documentElement).append(panel);
-    const st = (w.__mcSearchSuggest = { panel, rows: [], index: -1, token: 0 });
+    const st = (w.__mcSearchSuggest = { panel, rows: [], index: -1, token: 0, cap: -1 });
     const inMail = () => w.__mcSearchMode == "mail3PaneTab";
     const input = () => bar.shadowRoot.querySelector("input");
     const ICONS = { person: "user", subject: "mail", body: "file", attachment: "attachment", recent: "search" };
@@ -634,16 +715,57 @@ class EnhancerSuchvorschlag {
     };
     st.apply = apply;
 
-    const onInput = () => update();
+    // Wahl einer Kapsel ändern (Tastatur); die Vorschläge schließen dabei
+    const pickCap = cap => {
+      if (cap != st.cap) {
+        st.cap = cap;
+        if (cap >= 0) {
+          this.closeSearchSuggest(w);
+        }
+        this.markSearchCap(w);
+      }
+    };
+    const onInput = () => {
+      pickCap(-1);
+      update();
+    };
     const onKey = e => {
-      if (!inMail() || e.ctrlKey || e.metaKey || e.altKey) {
+      if (!inMail()) {
         return;
       }
-      const open = st.rows.length > 0;
       const stop = () => {
         e.preventDefault();
         e.stopPropagation();
       };
+      // Kapseln ohne Maus (searchCapKey)
+      const field = input();
+      const caps = searchCapKey({
+        cap: st.cap,
+        count: this.mailSearchFilters?.length || 0,
+        caret0: !!field && field.selectionStart == 0 && field.selectionEnd == 0,
+        rtl: w.getComputedStyle(bar).direction == "rtl",
+        mod: e.ctrlKey || e.metaKey || e.altKey,
+      }, e.key);
+      if (caps.action == "remove") {
+        pickCap(-1);
+        this.setSearchFilters(w, this.mailSearchFilters.filter((f, i) => i != caps.cap));
+      } else {
+        pickCap(caps.cap);
+        if (caps.action == "menu") {
+          const cap = bar.shadowRoot.getElementById(`mc-cap-${caps.cap}`);
+          if (cap) {
+            this.openSearchCapMenu(w, cap, caps.cap, e);
+          }
+        }
+      }
+      if (caps.stop) {
+        stop();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      const open = st.rows.length > 0;
       if (open && (e.key == "ArrowDown" || e.key == "ArrowUp")) {
         const n = st.rows.length;
         // (nach der letzten Zeile wieder keine Wahl: ↩ sucht dann normal)
@@ -673,7 +795,10 @@ class EnhancerSuchvorschlag {
         }
       }
     };
-    const onBlur = () => this.closeSearchSuggest(w);
+    const onBlur = () => {
+      pickCap(-1);
+      this.closeSearchSuggest(w);
+    };
     const onDown = e => e.preventDefault(); // Fokus bleibt im Feld
     const onClick = e => {
       const row = e.target.closest?.(".mc-sg-row");

@@ -210,3 +210,38 @@ test("Vorschlagsmenü: getippter Teil – Wortanfang zuerst, sonst erste Fundste
   assert.equal(teile("Vera Suchfeld", "zweit"), null);
   assert.equal(teile("Vera", "  "), null);
 });
+
+test("Mail-Suche: Kapseln ohne Maus (Pfeil zum Feldanfang wählt, Menü, Löschen, Abwahl, rechts nach links)", () => {
+  const { searchCapKey } = lade();
+  const k = (s, key) => ({ ...searchCapKey({ count: 3, caret0: true, rtl: false, mod: false, cap: -1, ...s }, key) });
+  // Pfeil links am Feldanfang: zuerst die letzte Kapsel, dann weiter nach vorn, an der ersten bleibt es
+  assert.deepEqual(k({}, "ArrowLeft"), { cap: 2, action: null, stop: true });
+  assert.deepEqual(k({ cap: 2 }, "ArrowLeft"), { cap: 1, action: null, stop: true });
+  assert.deepEqual(k({ cap: 0 }, "ArrowLeft"), { cap: 0, action: null, stop: true });
+  // Schreibmarke nicht am Anfang oder keine Kapsel: Taste gehört dem Feld
+  assert.deepEqual(k({ caret0: false }, "ArrowLeft"), { cap: -1, action: null, stop: false });
+  assert.deepEqual(k({ count: 0 }, "ArrowLeft"), { cap: -1, action: null, stop: false });
+  // Pfeil rechts: nächste Kapsel, nach der letzten zurück ins Feld; ohne Wahl nichts
+  assert.deepEqual(k({ cap: 1 }, "ArrowRight"), { cap: 2, action: null, stop: true });
+  assert.deepEqual(k({ cap: 2 }, "ArrowRight"), { cap: -1, action: null, stop: true });
+  assert.deepEqual(k({}, "ArrowRight"), { cap: -1, action: null, stop: false });
+  // Menü der gewählten Kapsel: Eingabe-, Leertaste, Pfeil runter; ohne Wahl nicht
+  for (const key of ["Enter", " ", "ArrowDown"]) {
+    assert.deepEqual(k({ cap: 1 }, key), { cap: 1, action: "menu", stop: true }, key);
+    assert.deepEqual(k({}, key), { cap: -1, action: null, stop: false }, key);
+  }
+  // Rücktaste löscht genau die gewählte Kapsel
+  assert.deepEqual(k({ cap: 0 }, "Backspace"), { cap: 0, action: "remove", stop: true });
+  assert.deepEqual(k({}, "Backspace"), { cap: -1, action: null, stop: false });
+  // Esc hebt die Wahl auf; Tippen ebenso und geht ans Feld; Umschalt allein lässt sie stehen
+  assert.deepEqual(k({ cap: 1 }, "Escape"), { cap: -1, action: null, stop: true });
+  assert.deepEqual(k({ cap: 1 }, "a"), { cap: -1, action: null, stop: false });
+  assert.deepEqual(k({ cap: 1 }, "Shift"), { cap: 1, action: null, stop: false });
+  assert.deepEqual(k({ cap: 1, mod: true }, "ArrowLeft"), { cap: -1, action: null, stop: false });
+  // veraltete Wahl hinter der letzten Kapsel zählt als keine
+  assert.deepEqual(k({ cap: 5, count: 2 }, "ArrowLeft"), { cap: 1, action: null, stop: true });
+  // rechts nach links: die Pfeile tauschen
+  assert.deepEqual(k({ rtl: true }, "ArrowRight"), { cap: 2, action: null, stop: true });
+  assert.deepEqual(k({ rtl: true }, "ArrowLeft"), { cap: -1, action: null, stop: false });
+  assert.deepEqual(k({ rtl: true, cap: 2 }, "ArrowLeft"), { cap: -1, action: null, stop: true });
+});

@@ -26138,6 +26138,8 @@ def run_checks(m, version, profile, results):
           } finally {
             for (const n of P.getChildList(B)) P.clearUserPref(n);
             for (const [n, v] of Object.entries(saved)) write(n, v);
+            // (das Aufräumen stellte die eigenen Werte zurück; die laufende Erweiterung stellt wieder um)
+            for (const f of ["holdUserPrefs", "syncCalendarDefaults", "syncListView", "syncTitlebar"]) Cu.evalInSandbox(f, g)();
             storeState(state);
             // Thunderbird die Kartenhöhe neu berechnen lassen (das Löschen und Zurückschreiben aller Werte im laufenden
             // Betrieb ließ sie sonst bei der Höhe für drei Zeilen; bei einer echten Deinstallation läuft halo.spaces nicht mehr)
@@ -26181,6 +26183,8 @@ def run_checks(m, version, profile, results):
           } finally {
             P.clearUserPref(B + "testNeuinstallation");
             for (const [n, v] of Object.entries(saved)) write(n, v);
+            // (wie oben: die laufende Erweiterung stellt wieder um)
+            for (const f of ["holdUserPrefs", "syncCalendarDefaults", "syncListView", "syncTitlebar"]) Cu.evalInSandbox(f, g)();
             storeState(state);
             // (wie oben: Thunderbird die Kartenhöhe neu berechnen lassen)
             const rows = P.getIntPref(TB[0], 3);
@@ -26222,6 +26226,41 @@ def run_checks(m, version, profile, results):
           return out;''' % ADDON_ID)
         return res["kept"][0] and res["kept"][1] and res["kept"][2], f"{res}"
     check("Deinstallieren: Logo-Speicher, Protokoll und Foto-Ordner bleiben, wenn halo.spaces gleich wieder installiert ist", uninstall_keeps_files_when_reinstalled, results)
+
+    def restore_user_prefs():
+        # Abschalten und Entfernen stellen die eigenen Werte zurück: halo.spaces merkt sich vor der ersten Änderung
+        # fest gestellter Thunderbird-Einstellungen den Wert des Nutzers (Löschen mit Rückfrage, Terminlänge) und setzt
+        # ihn zurück; danach stellt es nichts mehr um. Vorher blieb nach dem Entfernen Löschen ohne Rückfrage.
+        # Aufgerufen wird das Zurückstellen direkt; alle Werte werden davor gesichert und danach wiederhergestellt
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const P = Services.prefs, SAVED = "extensions.mailcards.savedUserPrefs";
+          const DEL = "calendar.item.promptDelete", LEN = "calendar.event.defaultlength";
+          const read = name => { const t = P.getPrefType(name); return !P.prefHasUserValue(name) ? undefined
+            : t == P.PREF_INT ? P.getIntPref(name) : t == P.PREF_BOOL ? P.getBoolPref(name) : P.getStringPref(name); };
+          const write = (name, v) => v === undefined ? P.clearUserPref(name) : typeof v == "number" ? P.setIntPref(name, v)
+            : typeof v == "boolean" ? P.setBoolPref(name, v) : P.setStringPref(name, v);
+          const saved = Object.fromEntries([SAVED, DEL, LEN].map(n => [n, read(n)]));
+          const out = {};
+          try {
+            P.clearUserPref(SAVED);
+            // der Nutzer hatte eigene Werte: halo.spaces stellt sofort um und merkt sie sich
+            P.setBoolPref(DEL, true); P.setIntPref(LEN, 45);
+            out.fixed = [read(DEL), read(LEN)];
+            Cu.evalInSandbox("restoreUserPrefs", g)();
+            await ruhig(300);
+            out.back = [read(DEL), read(LEN)];
+            out.savedLeft = P.prefHasUserValue(SAVED);
+          } finally {
+            Cu.evalInSandbox("holdUserPrefs", g)();
+            write(DEL, saved[DEL]); write(LEN, saved[LEN]); write(SAVED, saved[SAVED]);
+            Cu.evalInSandbox("syncCalendarDefaults", g)();
+          }
+          return out;''' % ADDON_ID)
+        ok = res["fixed"] == [False, 60] and res["back"] == [True, 45] and not res["savedLeft"]
+        return ok, f"{res}"
+    check("Abschalten/Entfernen: eigene Werte zurück (Löschen mit Rückfrage, Terminlänge), danach stellt halo.spaces nichts mehr um", restore_user_prefs, results)
 
     def account_dot_rename():
         # Farbpunkt vor dem Kontonamen: neue und umbenannte Konten bekommen ihn

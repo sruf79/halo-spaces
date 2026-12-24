@@ -19507,14 +19507,18 @@ def server_checks(m, results):
                         await bis(() => {
                           for (const f of cw.document.querySelectorAll(".dialogFrame")) {
                             const dl = f.contentDocument?.getElementById("commonDialog");
-                            if (dl) { dialoge.push(f.contentDocument.getElementById("infoBody")?.textContent || ""); dl.cancelDialog(); }
+                            // erst wenn der Dialog fertig geladen ist: vorher gibt es seine Knöpfe noch nicht
+                            if (dl?._buttons && f.contentDocument.readyState == "complete") { dialoge.push(f.contentDocument.getElementById("infoBody")?.textContent || ""); dl.cancelDialog(); }
                           }
                           return ergebnis !== undefined; }, "Planen beendet", 60000);
                         Object.assign(out, { ergebnis, offen: !cw.closed, hinweise: hinweise.length, dialoge: dialoge.length, dateien: (SL.jobs?.size || 0) - dateien, post: SL.outbox().getTotalMessages(false) });
-                      } finally { Services.ww.unregisterNotification(obs); SL.notify = notify; }
-                      await ruhig(1000); try { drafts.updateFolder(null); } catch {}; await wait(1000);
-                      out.entwurf = [...drafts.msgDatabase.enumerateMessages()].filter(h => SL.scheduledAt(h)).length;
-                      cw.gContentChanged = false; cw.close();
+                        await ruhig(1000); try { drafts.updateFolder(null); } catch {}; await wait(1000);
+                        out.entwurf = [...drafts.msgDatabase.enumerateMessages()].filter(h => SL.scheduledAt(h)).length;
+                      } finally {
+                        Services.ww.unregisterNotification(obs); SL.notify = notify;
+                        // auch nach einem Fehler schließen, sonst scheitern die Prüfungen danach am offenen Fenster
+                        cw.gContentChanged = false; cw.close();
+                      }
                       return out;""" % fall)
             finally:
                 m.js(later_compose % (ADDON_ID, key) + 'for (const f of ["anhang", "empfaenger"]) await cleanup("Halo Scheitern " + f); return true;')

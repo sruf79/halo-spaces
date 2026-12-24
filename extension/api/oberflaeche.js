@@ -64,6 +64,16 @@ const toolbarHakenAb = (top, wegnehmen) => {
   delete top.__mcResetHook;
 };
 
+// Meldet einen Fenster-Helfer an, auch wenn derselbe Name noch von einem früheren Start (ohne Neustart,
+// z. B. nach Update oder Neuaufbau) belegt ist: erst abmelden (tut nichts, wenn nicht angemeldet), dann anmelden,
+// sodass nach jedem Start die Adresse der laufenden Version gilt. Fehler beim Anmelden wirft sie weiter.
+const registerActorFresh = (chromeUtils, name, options) => {
+  try {
+    chromeUtils.unregisterWindowActor(name);
+  } catch {} // gewollt: nicht angemeldet, nichts zu tun
+  chromeUtils.registerWindowActor(name, options);
+};
+
 const Rollbalken = {
   // Systemeinstellung des Macs (AppleShowScrollBars: "Always", "Automatic",
   // "WhenScrolling"), null ohne Eintrag und auf anderen Systemen. Nur lesend;
@@ -2042,7 +2052,7 @@ class EnhancerOberflaeche {
         sss.loadAndRegisterSheet(src, sss.USER_SHEET);
       }
       try {
-        ChromeUtils.registerWindowActor("McViewSource", {
+        registerActorFresh(ChromeUtils, "McViewSource", {
           child: { esModuleURI: `resource://mailcards/viewsource-child.mjs?v=${extensionVersion}`, events: { DOMContentLoaded: {} } },
           messageManagerGroups: ["browsers"],
         });

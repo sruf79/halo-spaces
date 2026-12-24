@@ -11326,6 +11326,88 @@ dialog.account-hub-dialog .account-hub-protocol-select-card.recommended .account
   padding-block-start: 28px !important;
 }
 
+/* Fund-Seite (IMAP, POP3, Exchange …) und Exchange-Karten im Konto-Assistenten:
+   wie die Kontoart-Karten graue Karten Radius 12, die gewählte nur mit Ring in
+   der Systemfarbe, kein blauer Titelbalken; Serverangaben rechts als graue Karte
+   ohne Rand. Das label der Exchange-Karte liegt im eigenen Schatten-Baum und
+   geht nur ohne Vorfahren; „gewählt“ kommt als Variable vom Element herein.
+   Versteckte Zeilen (hidden) bleiben versteckt, daher kein display hier. */
+dialog.account-hub-dialog .config-option {
+  border: none !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  box-shadow: none !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .config-option.selected {
+  box-shadow: inset 0 0 0 2px var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .config-option :is(.config-title, .config-text) {
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .config-option .config-title {
+  font-weight: 600 !important;
+}
+
+dialog.account-hub-dialog .config-option .config-text {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .config-option input[type="radio"] {
+  border-color: var(--mt-text-secondary) !important;
+}
+
+dialog.account-hub-dialog .config-option input[type="radio"]:checked {
+  border-width: 1px !important;
+  border-color: var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .config-option input[type="radio"]::before {
+  box-shadow: inset 1em 1em var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .config-option .badge {
+  background: var(--mt-control-hover) !important;
+  color: var(--mt-text-secondary) !important;
+  box-shadow: none !important;
+  font-size: calc(10px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .form-selection {
+  border: none !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  box-shadow: none !important;
+}
+
+dialog.account-hub-dialog account-hub-radio-card-large[aria-checked="true"] {
+  --mc-card-ring: var(--mt-accent);
+}
+
+dialog.account-hub-dialog account-hub-radio-card-large > [slot="title"] {
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+}
+
+dialog.account-hub-dialog account-hub-radio-card-large > [slot="description"] {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+label:has(> .title-line > slot[name="tag"]) {
+  border: none !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  box-shadow: inset 0 0 0 2px var(--mc-card-ring, transparent) !important;
+}
+
 dialog.account-hub-dialog fieldset {
   min-inline-size: 0 !important;
 }

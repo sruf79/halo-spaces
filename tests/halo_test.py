@@ -3026,6 +3026,54 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Account Hub: ruhiges Panel (Radius 18, ohne Leuchtrand), Überschrift links 17 px halbfett, Beschriftung grau vor dem Feld ohne Stern, Felder 30 px, Continue gesperrt flach, Verweise links neben den Knöpfen, Adressbuch als graue Liste mit Pfeil", account_hub_design, results)
 
+    def account_hub_fund_karten():
+        # Fund-Seite und Exchange-Karten im Konto-Assistenten: graue Karten
+        # Radius 12 wie die Kontoart-Karten, gewählt nur Ring in der
+        # Systemfarbe ohne blauen Titelbalken, Serverangaben graue Karte ohne
+        # Rand; Vorlagen werden im offenen Hub erzeugt (kein Netz nötig)
+        res = m.js(r"""
+          await toMail();
+          const hub = () => [...d.querySelectorAll("account-hub-container")].map(c => c.shadowRoot?.querySelector("dialog")).find(x => x?.open);
+          const cs = (e, p) => w.getComputedStyle(e, p || null);
+          w.openAccountHub("MAIL");
+          const dl = await until(hub, 8000);
+          if (!dl) return { open: false };
+          await ruhig(400);
+          const tf = d.getElementById("accountHubEmailConfigFoundTemplate"), te = d.getElementById("accountHubEmailExchangeTypeTemplate");
+          if (!tf || !te) return { open: true, vorlage: false };
+          const box = d.createElement("div");
+          box.append(tf.content.cloneNode(true), te.content.cloneNode(true));
+          dl.append(box);
+          const imap = box.querySelector("#imap"), pop = box.querySelector("#pop3");
+          imap.classList.add("selected");
+          const karten = [...box.querySelectorAll("account-hub-radio-card-large")];
+          karten[0].setAttribute("aria-checked", "true");
+          await ruhig(300);
+          const sel = box.querySelector(".form-selection");
+          const lab = k => k.shadowRoot?.querySelector("label");
+          const farbe = n => { const e = d.createElement("div"); e.style.color = `var(${n})`; dl.append(e); const c = cs(e).color; e.remove(); return c; };
+          const out = { open: true,
+            ctl: farbe("--mt-control"), acc: farbe("--mt-accent"),
+            gewaehlt: { bg: cs(imap).backgroundColor, radius: cs(imap).borderTopLeftRadius, rand: cs(imap).borderTopWidth, ring: cs(imap).boxShadow, titel: cs(imap.querySelector(".config-title")).backgroundColor },
+            frei: { bg: cs(pop).backgroundColor, radius: cs(pop).borderTopLeftRadius, ring: cs(pop).boxShadow },
+            server: sel ? { rand: cs(sel).borderTopWidth, radius: cs(sel).borderTopLeftRadius } : null,
+            karten: karten.map(k => { const l = lab(k); return l ? { bg: cs(l).backgroundColor, radius: cs(l).borderTopLeftRadius, rand: cs(l).borderTopWidth, ring: cs(l).boxShadow } : null; }) };
+          box.remove(); dl.close(); await ruhig(500);
+          return out;""")
+        if not res.get("open") or res.get("vorlage") is False:
+            return False, f"{res}"
+        g, fr, sv, ka = res["gewaehlt"], res["frei"], res.get("server"), res["karten"]
+        ctl, acc = res["ctl"], res["acc"]
+        ok = (g["bg"] == ctl and g["radius"] == "12px" and g["rand"] == "0px" and acc in g["ring"] and "inset" in g["ring"]
+              and g["titel"] in ("rgba(0, 0, 0, 0)", "transparent")
+              and fr["bg"] == ctl and fr["radius"] == "12px" and acc not in fr["ring"]
+              and (sv is None or (sv["rand"] == "0px" and sv["radius"] == "12px"))
+              and len(ka) == 2 and all(k for k in ka)
+              and all(k["bg"] == ctl and k["radius"] == "12px" and k["rand"] == "0px" for k in ka)
+              and acc in ka[0]["ring"] and acc not in ka[1]["ring"])
+        return ok, f"{res}"
+    check("Account Hub: Fund-Seite und Exchange-Karten als graue Karten Radius 12, gewählt nur mit Ring in der Systemfarbe ohne blauen Titelbalken, Serverangaben graue Karte ohne Rand", account_hub_fund_karten, results)
+
     # aufräumen: Testmails endgültig löschen (sonst fänden spätere Prüfungen wie
     # die Suche sie mit), Gesendet-Merkmal wieder entfernen
     m.js(MAILLIST_JS + r"""

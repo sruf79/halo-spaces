@@ -56,6 +56,14 @@ const toolbarMerker = (liste, bereiche) => {
   return [...namen].join(",");
 };
 
+// Aufräumen des Haken am „Zurücksetzen“ (hookToolbarReset): merkt „abgebrochen“, nimmt den Haken
+// weg, falls schon eingehängt, und löscht den Merker am Fenster
+const toolbarHakenAb = (top, wegnehmen) => {
+  wegnehmen.abgebrochen = true;
+  wegnehmen.fn?.();
+  delete top.__mcResetHook;
+};
+
 const Rollbalken = {
   // Systemeinstellung des Macs (AppleShowScrollBars: "Always", "Automatic",
   // "WhenScrolling"), null ohne Eintrag und auf anderen Systemen. Nur lesend;
@@ -1102,7 +1110,17 @@ class EnhancerOberflaeche {
     }
     top.__mcResetHook = true;
     const self = this;
+    // Aufräumer sofort anmelden: Thunderbird lädt das Anpassen-Fenster erst beim
+    // ersten Öffnen, das Warten unten kann also lange offen sein und nach dem
+    // Abschalten noch ablaufen (dann nichts mehr einhängen)
+    const wegnehmen = { fn: null };
+    self.addWinRestorer(top, () => {
+      toolbarHakenAb(top, wegnehmen);
+    });
     ce.whenDefined("unified-toolbar-customization-pane").then(() => {
+      if (wegnehmen.abgebrochen) {
+        return;
+      }
       const proto = ce.get("unified-toolbar-customization-pane").prototype;
       if (proto.__mcReset) {
         return;
@@ -1159,15 +1177,14 @@ class EnhancerOberflaeche {
         }
         return result;
       };
-      self.addWinRestorer(top, () => {
+      wegnehmen.fn = () => {
         proto.reset = orig;
         proto.initialize = origInit;
         for (const pane of top.document.querySelectorAll("unified-toolbar-customization-pane")) {
           pane.shadowRoot?.querySelector("search-bar.palette-search")?.shadowRoot?.getElementById("mail-cards-search")?.remove();
         }
         delete proto.__mcReset;
-        delete top.__mcResetHook;
-      });
+      };
     });
   }
 

@@ -17,15 +17,30 @@
 // volle Breite der Bereiche-Leiste (CSS-Pixel, wie --mc-spaces-w)
 const SPALTE_VOLL = 89;
 
-// Bleiben die Scrollleisten stehen? Nur am Mac mit „Scrollbalken einblenden:
-// Immer“; „Automatisch“ (auch mit Maus) und „Beim Scrollen“ nicht
-const leistenImmer = (os, einstellung) => os == "Darwin" && einstellung == "Always";
+// Bleiben die Scrollleisten stehen? Am Mac mit „Scrollbalken einblenden:
+// Immer“ und unter Windows mit „Bildlaufleisten immer anzeigen“; „Automatisch“
+// (auch mit Maus) und „Beim Scrollen“ nicht. Linux: kein Weg zum Lesen, daher nie
+const leistenImmer = (os, einstellung) => (os == "Darwin" || os == "WINNT") && einstellung == "Always";
 
 const Rollbalken = {
   // Systemeinstellung des Macs (AppleShowScrollBars: "Always", "Automatic",
   // "WhenScrolling"), null ohne Eintrag und auf anderen Systemen. Nur lesend;
   // Thunderbird selbst verrät nur die Darstellung, nicht die Wahl
   einstellung() {
+    if (Services.appinfo.OS == "WINNT") {
+      // „Bildlaufleisten immer anzeigen“: DynamicScrollbars = 0 (Vorgabe 1)
+      try {
+        const key = Cc["@mozilla.org/windows-registry-key;1"].createInstance(Ci.nsIWindowsRegKey);
+        key.open(key.ROOT_KEY_CURRENT_USER, "Control Panel\\Accessibility", key.ACCESS_READ);
+        try {
+          return key.readIntValue("DynamicScrollbars") === 0 ? "Always" : null;
+        } finally {
+          key.close();
+        }
+      } catch {
+        return null; // gewollt: Wert fehlt, dann wie Windows ab Werk (Leisten blenden aus)
+      }
+    }
     if (Services.appinfo.OS != "Darwin") {
       return null;
     }
@@ -1690,7 +1705,7 @@ class EnhancerOberflaeche {
         log("scrollbar pref error", pref, String(e).slice(0, 120));
       }
     }
-    // Am Mac „Scrollbalken einblenden: Immer“: dieselbe Leiste bleibt stehen.
+    // Am Mac „Scrollbalken einblenden: Immer“, unter Windows „Bildlaufleisten immer anzeigen“: dieselbe Leiste bleibt stehen.
     // Neu gelesen bei Wechsel der Darstellung und wenn Thunderbird wieder nach
     // vorn kommt (dazwischen liegen die Systemeinstellungen)
     const immer = Services.io.newURI(`resource://mailcards/scrollbar-always.css?v=${extensionVersion}`);

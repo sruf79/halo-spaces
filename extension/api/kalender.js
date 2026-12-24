@@ -3256,6 +3256,12 @@ function calSearchGroups(entries, today, tomorrow) {
   return groups;
 }
 
+// Greift der Pfeil nach unten im Suchfeld in die Kalender-Trefferliste? Nur mit Kalender-Tab vorn,
+// sonst gehört die Taste der Suche des jeweiligen Bereichs (Vorschläge der Mail-Suche)
+function calSearchKeyApplies(tabMode, key, panelHidden, inSearchBar) {
+  return key == "ArrowDown" && tabMode == "calendar" && !panelHidden && !!inSearchBar;
+}
+
 // Nächste Zeile der Trefferliste per Tastatur: Pfeil nach unten/oben, Pos1/Ende;
 // ohne gewählte Zeile (index < 0) beginnt Pfeil nach unten oben, Pfeil nach oben unten
 function calSearchStep(count, index, key) {
@@ -3341,7 +3347,8 @@ const CalSearch = {
     // aus dem Suchfeld mit Pfeil nach unten in die Liste
     if (!w.__mcCalSearchKey) {
       w.__mcCalSearchKey = event => {
-        if (event.key != "ArrowDown" || panel.hidden || !event.target?.closest?.("global-search-bar")) {
+        const tabMode = w.document.getElementById("tabmail")?.currentTabInfo?.mode?.name;
+        if (!calSearchKeyApplies(tabMode, event.key, panel.hidden, event.target?.closest?.("global-search-bar"))) {
           return;
         }
         const row = panel.querySelector(".mc-cal-search-row[selected]") || panel.querySelector(".mc-cal-search-row");

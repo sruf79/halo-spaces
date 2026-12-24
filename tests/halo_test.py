@@ -5039,6 +5039,108 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: Konversation verschwindet beim Ordnerwechsel ohne neue Auswahl", conversation_folder_switch, results)
 
+    def conversation_long():
+        # Konversation mit mehr als 30 Mails: gezeigt werden die neuesten 30 und immer die in der Liste gewählte Mail
+        # (vorher fehlte sie ohne Hinweis); an der Lücke steht ein Knopf, der die nächsten 30 holt. Faden aus 70 Mails
+        # (die älteste gewählt), in beiden Reihenfolgen; Löschen der umrandeten Karte und einer noch nicht gezeigten Mail,
+        # neue Antwort. Gegenprobe: genau 30 Mails – kein Knopf; 31 mit der ältesten gewählt – 31 Karten, kein Knopf
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const folder = async name => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name, 4000); } return root.getChildNamed(name); };
+          const mail = (p, k, minutesAgo) => unescape(encodeURIComponent(["From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>",
+            `Subject: ${k > 1 ? "Re: " : ""}Halo ${p}`, `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`,
+            `Message-ID: <halo-${p}-${k}@example.invalid>`, ...(k > 1 ? [`In-Reply-To: <halo-${p}-1@example.invalid>`, `References: <halo-${p}-1@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Mail ${k} der Konversation.\n`.repeat(6), ""].join("\r\n")));
+          const a3 = await toMail(), T = Ci.nsMsgViewSortType;
+          const fill = async (name, p, n) => { const f = await folder(name);
+            if (!f.getTotalMessages(false)) { const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+              for (let k = 1; k <= n; k++) lf.addMessage(mail(p, k, (n - k + 1) * 60));
+              await bis(() => f.getTotalMessages(false) >= n, "Testmails " + name, 8000); }
+            return f; };
+          const open = async f => { a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount > 0, "Ordner " + f.name, 6000); a3.gViewWrapper.showUnthreaded = true; await ruhig(400); };
+          const box = () => a3.document.querySelector("#mcConversation:not(.mc-stack)");
+          const cards = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])];
+          const nr = c => Number(c.dataset.messageId.split("@")[0].split("-").at(-1));
+          const more = () => box()?.querySelector("button.mc-conv-more-button");
+          // Reihenfolge der Kinder: Nummern der Mails, „+“ für den Knopf
+          const folge = () => [...(box()?.querySelectorAll(".mc-conv-card, .mc-conv-more") || [])].map(e => e.classList.contains("mc-conv-more") ? "+" : nr(e));
+          const kurz = l => { const r = []; for (const x of l) { const p = r.at(-1); if (p && x != "+" && p[1] != "+" && Math.abs(x - p[1]) == 1 && (p[0] == p[1] || Math.sign(x - p[1]) == Math.sign(p[1] - p[0]))) p[1] = x; else r.push([x, x]); }
+            return r.map(([a, b]) => a == b ? String(a) : `${a}..${b}`).join(" "); };
+          const zahl = () => box()?.querySelector(".mc-conv-count")?.textContent.match(/\d+/)?.[0];
+          const stand = () => ({ folge: kurz(folge()), knopf: more()?.textContent.trim() ?? null, zahl: zahl() });
+          const choose = async id => { a3.threadTree.selectedIndex = -1; await ruhig(200);
+            a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == `halo-${id}@example.invalid`);
+            await bis(() => box() && !box().classList.contains("mc-conv-loading"), "Konversation " + id, 8000); await ruhig(300); };
+          const out = {}, NEU = "extensions.mailcards.conversationNewestFirst";
+          const lang = await fill("KlLang", "kl", 70), dreissig = await fill("KlDreissig", "kd", 30), ein = await fill("KlEinunddreissig", "ke", 31);
+          try {
+            await open(dreissig); await choose("kd-1"); out.dreissig = stand();
+            await open(ein); await choose("ke-1"); out.einunddreissigAlt = stand();
+            await choose("ke-31"); out.einunddreissigNeu = stand();
+            await open(lang); await choose("kl-1"); out.auf = stand();
+            out.oben = box().scrollTop; out.rahmen = box().querySelectorAll(".mc-selected").length;
+            out.geladen = box().querySelectorAll("browser").length;
+            if (!more()) return out;
+            // Knopf in die Mitte holen, Klick: die Karte davor bleibt stehen, die neuen folgen darunter
+            const mitte = async el => { for (let i = 0; i < 12; i++) { const b = box().getBoundingClientRect(), r = el().getBoundingClientRect(), d = r.top - (b.top + b.height / 2);
+              if (Math.abs(d) < 60) break; box().scrollTop += d; await ruhig(250); } await stabil(() => Math.round(el().getBoundingClientRect().top)); };
+            await mitte(more);
+            const davor = cards().find(c => nr(c) == 41), y0 = davor.getBoundingClientRect().bottom;
+            more().click(); out.versatz = Math.round(davor.getBoundingClientRect().bottom - y0);
+            out.nachKlick = stand();
+            const neue = cards().find(c => nr(c) == 40);
+            out.neueGeladen = !!(await until(() => neue.__mcFitted, 6000)) && neue.querySelector("browser").contentWindow.gMessage?.messageId == "halo-kl-40@example.invalid";
+            // noch nicht gezeigte Mail wird gelöscht: verschwindet aus dem Rest
+            lang.deleteMessages([[...lang.messages].find(h => h.messageId == "halo-kl-5@example.invalid")], null, false, false, null, false);
+            await until(() => zahl() == "69", 4000); out.restGeloescht = stand();
+            // umrandete Karte löschen: nur sie, die Zahl zählt den Rest weiter mit
+            // (nicht die in der Liste gewählte: deren Löschen wählt die nächste Zeile und baut neu auf)
+            const alt = cards().find(c => nr(c) == 40); alt.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+            out.umrandet = alt.classList.contains("mc-selected");
+            a3.commandController.doCommand("cmd_deleteMessage");
+            await until(() => !cards().some(c => nr(c) == 40), 4000); out.karteGeloescht = stand();
+            await until(() => ![...lang.messages].some(h => h.messageId == "halo-kl-40@example.invalid"), 4000);
+            out.imOrdner = [...lang.messages].map(h => h.messageId.match(/-(\d+)@/)[1]).map(Number).filter(k => k <= 6 || (k > 38 && k < 43)).sort((a, b) => a - b).join();
+            // neue Antwort: oben, Rest und Knopf bleiben
+            if (![...lang.messages].some(h => h.messageId == "halo-kl-71@example.invalid")) lang.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("kl", 71, 1));
+            await until(() => cards().some(c => nr(c) == 71), 4000); out.neueAntwort = stand();
+            more()?.click(); out.alle = stand();
+            // älteste oben: gewählte Mail zuerst, dann der Knopf, dann die neuesten 30; der Klick lässt die Karte darunter stehen
+            Services.prefs.setBoolPref(NEU, false);
+            await choose("kl-2"); out.altOben = stand();
+            await mitte(more);
+            const danach = cards().find(c => nr(c) == 42), y1 = danach.getBoundingClientRect().top;
+            more().click(); await until(() => cards().find(c => nr(c) == 41)?.__mcFitted, 6000); await ruhig(600);
+            out.altObenVersatz = Math.round(danach.getBoundingClientRect().top - y1);
+            out.altObenKlick = stand();
+          } finally {
+            Services.prefs.clearUserPref(NEU);
+            a3.threadTree.selectedIndex = -1; await ruhig(200);
+          }
+          return out;""")
+        r = res or {}
+        k30, k8 = "Show 30 Earlier Messages", "Show 8 Earlier Messages"
+        soll = {
+            "dreissig": {"folge": "30..1", "knopf": None, "zahl": "30"},
+            "einunddreissigAlt": {"folge": "31..1", "knopf": None, "zahl": "31"},
+            "einunddreissigNeu": {"folge": "31..2 +", "knopf": "Show 1 Earlier Message", "zahl": "31"},
+            "auf": {"folge": "70..41 + 1", "knopf": k30, "zahl": "70"},
+            "nachKlick": {"folge": "70..11 + 1", "knopf": "Show 9 Earlier Messages", "zahl": "70"},
+            "restGeloescht": {"folge": "70..11 + 1", "knopf": k8, "zahl": "69"},
+            "karteGeloescht": {"folge": "70..41 39..11 + 1", "knopf": k8, "zahl": "68"},
+            "neueAntwort": {"folge": "71..41 39..11 + 1", "knopf": k8, "zahl": "69"},
+            "alle": {"folge": "71..41 39..6 4..1", "knopf": None, "zahl": "69"},
+            "altOben": {"folge": "2 + 42..71", "knopf": k30, "zahl": "69"},
+            "altObenKlick": {"folge": "2 + 11..39 41..71", "knopf": k8, "zahl": "69"},
+        }
+        falsch = {k: r.get(k) for k, v in soll.items() if r.get(k) != v}
+        ok = (not falsch and r.get("oben") == 0 and r.get("rahmen") == 0 and r.get("geladen", 99) < 25
+              and abs(r.get("versatz", 99)) <= 2 and r.get("neueGeladen") is True and r.get("umrandet") is True
+              and r.get("imOrdner") == "1,2,3,4,6,39,41,42" and abs(r.get("altObenVersatz", 99)) <= 2)
+        return ok, f"falsch: {falsch}; {res}"
+    check("Leseansicht: Konversation mit mehr als 30 Mails zeigt die neuesten 30 und immer die gewählte, ein Knopf an der Lücke holt die nächsten älteren (Ansicht bleibt stehen, Zahl zählt alle, gelöschte und neue Mails stimmen), beide Reihenfolgen; bis 30 Mails kein Knopf", conversation_long, results)
+
     def conversation_web_page():
         # Webseite in der Leseansicht (Thunderbird: messagePane.displayWebPage, etwa die Startseite oder ein Link aus
         # einem RSS-Feed): die Karten der vorher gezeigten Konversation dürfen nicht über der Seite stehen bleiben

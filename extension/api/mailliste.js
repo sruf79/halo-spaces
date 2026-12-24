@@ -361,10 +361,7 @@ class EnhancerMailliste {
         }
         const box = t.parentNode;
         t.remove();
-        const count = box?.querySelector(".mc-conv-count");
-        if (count) {
-          count.textContent = tr("{n} messages", { n: box.querySelectorAll(".mc-conv-card").length });
-        }
+        updateConversationCount(box);
       }
       conv.refreshToolbar();
       win.top?.goUpdateCommand?.("cmd_delete");
@@ -651,6 +648,14 @@ class EnhancerMailliste {
   // an die angezeigte Konversation weitergeben (ConversationCards.arrived);
   // liefert die Abmeldung
   hookConversationArrivals(win, conv) {
+    // gelöschte bzw. verschobene Mails, die die Konversation noch nicht zeigt
+    const gone = (hdrs, moved) => {
+      try {
+        conv.restGone(hdrs, moved);
+      } catch (e) {
+        log("conversation rest error", e);
+      }
+    };
     const listener = {
       msgAdded: hdr => {
         // erst nach Thunderbirds eigener Verarbeitung (Liste, Faden)
@@ -665,6 +670,7 @@ class EnhancerMailliste {
       // Mail aus dem Postausgang gesendet (Thunderbird löscht sie dort erst
       // nach der Kopie in Gesendet): Karte der Postausgangs-Kopie ersetzen
       msgsDeleted: hdrs => {
+        gone([...hdrs]);
         const queued = [...hdrs].filter(h => h?.folder?.getFlag(Ci.nsMsgFolderFlags.Queue));
         if (!queued.length) {
           return;
@@ -675,8 +681,13 @@ class EnhancerMailliste {
           log("conversation outbox error", e);
         }
       },
+      msgsMoveCopyCompleted: (isMove, from, dest, to) => {
+        if (isMove) {
+          gone([...from], [...(to || [])]);
+        }
+      },
     };
-    MailServices.mfn.addListener(listener, MailServices.mfn.msgAdded | MailServices.mfn.msgsDeleted);
+    MailServices.mfn.addListener(listener, MailServices.mfn.msgAdded | MailServices.mfn.msgsDeleted | MailServices.mfn.msgsMoveCopyCompleted);
     let on = true;
     const off = () => {
       if (on) {

@@ -2147,11 +2147,7 @@ class EnhancerMailkarten {
       hdr.folder.deleteMessages([hdr], msgWindow, false, false, null, true);
       const box = card.parentNode;
       card.remove();
-      const n = box?.querySelectorAll(".mc-conv-card").length || 0;
-      const count = box?.querySelector(".mc-conv-count");
-      if (count) {
-        count.textContent = tr("{n} messages", { n });
-      }
+      updateConversationCount(box);
       return;
     }
     const type = command == "cmd_reply" || command == "cmd_replySender" ? T.ReplyToSender

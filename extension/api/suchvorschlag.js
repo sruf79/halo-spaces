@@ -522,7 +522,10 @@ class EnhancerSuchvorschlag {
 
     const select = index => {
       st.index = index;
-      [...list.children].forEach((row, i) => row.toggleAttribute("selected", i == index));
+      [...list.children].forEach((row, i) => {
+        row.toggleAttribute("selected", i == index);
+        row.setAttribute("aria-selected", i == index ? "true" : "false");
+      });
     };
     const draw = () => {
       list.replaceChildren(...st.rows.map((r, i) => {
@@ -531,6 +534,7 @@ class EnhancerSuchvorschlag {
         row.dataset.kind = r.kind;
         row.dataset.i = i;
         row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", i == st.index ? "true" : "false");
         const icon = d.createElementNS(X, "img");
         icon.className = "mc-sg-icon";
         icon.src = `resource://mailcards/icons/${ICONS[r.kind]}.svg`;

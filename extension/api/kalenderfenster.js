@@ -199,7 +199,7 @@ class EnhancerKalender {
       f.title = el("input", { class: "mc-qc-title", type: "text" });
       f.line1 = el("div", { class: "mc-qc-line1" });
       f.line2 = el("div", { class: "mc-qc-line2" });
-      f.summary = el("div", { class: "mc-qc-summary", tabindex: "0" }, f.line1, f.line2);
+      f.summary = el("div", { class: "mc-qc-summary", tabindex: "0", role: "button", "aria-expanded": "false" }, f.line1, f.line2);
       f.allDay = el("input", { type: "checkbox" });
       f.startDate = el("input", { type: "date" });
       f.startTime = el("input", { type: "time" });
@@ -632,6 +632,7 @@ class EnhancerKalender {
         // Pfeil auf die Zeile „Alert“ (dafür die Zeilen aufgeklappt), das Popover
         // darunter bzw. darüber, wo kein Platz ist
         root.toggleAttribute("data-expanded", true);
+        f.summary.setAttribute("aria-expanded", "true");
         const below = aimAlertTip();
         acPanel.openPopup(f.alert, below ? "after_start" : "before_start", -rimOf(), 0, false, false);
       };
@@ -699,6 +700,8 @@ class EnhancerKalender {
         root.dataset.mode = m;
         f.segEvent.toggleAttribute("selected", m == "event");
         f.segTask.toggleAttribute("selected", m == "task");
+        f.segEvent.setAttribute("aria-pressed", m == "event" ? "true" : "false");
+        f.segTask.setAttribute("aria-pressed", m == "task" ? "true" : "false");
         f.title.placeholder = m == "task" ? tr("New Task") : tr("New Event");
         fillCalendars();
         updateSummary();
@@ -725,6 +728,7 @@ class EnhancerKalender {
       f.segTask.addEventListener("click", () => setMode("task"));
       const expand = () => {
         root.toggleAttribute("data-expanded", true);
+        f.summary.setAttribute("aria-expanded", "true");
       };
       f.summary.addEventListener("click", expand);
       f.summary.addEventListener("keydown", e => (e.key == "Enter" || e.key == " ") && expand());
@@ -1181,6 +1185,7 @@ class EnhancerKalender {
     const f = panel.__mc;
     const root = panel.firstElementChild;
     root.removeAttribute("data-expanded");
+    f.summary.setAttribute("aria-expanded", "false");
     root.removeAttribute("data-allday");
     root.removeAttribute("data-due");
     f.title.value = "";

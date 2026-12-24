@@ -1783,6 +1783,25 @@ function timeTypeDigit(seg, buf, digit, [h, m], h12 = false) {
   return timeTypeDigit(seg, "", digit, [h, m], h12);
 }
 
+// Name und Grenzen eines Teilfelds für Vorleser (Rolle spinbutton); Schlüssel
+// sind englisch, tr() übersetzt beim Setzen
+function segAria(kind, seg) {
+  const t = {
+    time: { h: ["Hour", 0, 23], m: ["Minute", 0, 59], ap: ["AM/PM", 0, 1] },
+    date: { d: ["Day", 1, 31], m: ["Month", 1, 12], y: ["Year", 1, 9999] },
+  }[kind][seg];
+  return t ? { label: t[0], min: t[1], max: t[2] } : null;
+}
+
+function ariaSeg(el, kind, seg) {
+  const a = segAria(kind, seg);
+  if (a) {
+    el.setAttribute("aria-label", tr(a.label));
+    el.setAttribute("aria-valuemin", a.min);
+    el.setAttribute("aria-valuemax", a.max);
+  }
+}
+
 // Pfeil hoch/runter: nur das gewählte Feld ändert sich (Minuten 59 → 00 ohne
 // die Stunde), AM/PM wechselt die Tageshälfte
 function timeStep(seg, [h, m], dir) {
@@ -1814,6 +1833,7 @@ function timeSegEdit(win, io) {
       el.dataset.seg = seg;
       el.tabIndex = 0;
       el.setAttribute("role", "spinbutton");
+      ariaSeg(el, "time", seg);
       segs.push(el);
     } else {
       el.className = "mc-time-sep";
@@ -2535,6 +2555,7 @@ function inlineDateEdit(win, io) {
       el.dataset.seg = seg;
       el.tabIndex = 0;
       el.setAttribute("role", "spinbutton");
+      ariaSeg(el, "date", seg);
       segs.push(el);
     } else {
       el.className = "mc-time-sep";
@@ -2561,6 +2582,10 @@ function inlineDateEdit(win, io) {
       }
       if (el.dataset.seg) {
         el.setAttribute("aria-valuetext", el.textContent);
+        const n = parseInt(el.textContent, 10);
+        if (Number.isInteger(n)) {
+          el.setAttribute("aria-valuenow", n);
+        }
       }
     });
   };

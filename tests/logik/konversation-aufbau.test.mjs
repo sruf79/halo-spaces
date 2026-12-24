@@ -45,3 +45,45 @@ test("Konversation: ohne Karte im Blickfeld nie fertig (dann zeigt sie die Höch
   assert.equal(conversationReady([], 800), false);
   assert.equal(conversationReady([{ top: 900, fitted: true }], 800), false);
 });
+
+// Mails einer langen Konversation, neueste zuerst; same über die Nummer (in Thunderbird über Ordner und Schlüssel)
+const faden = n => Array.from({ length: n }, (_, i) => ({ nr: n - i }));
+const gleich = (a, b) => a.nr == b.nr;
+const nummern = list => list.map(m => m.nr);
+
+test("Konversation: die neuesten 30 und immer die gewählte Mail, der Rest bleibt für den Knopf", () => {
+  const { conversationPick } = lade();
+  for (const [n, gewaehlt, gezeigt, rest] of [[30, 1, 30, 0], [31, 1, 31, 0], [31, 31, 30, 1], [45, 1, 31, 14], [100, 40, 31, 69], [100, 71, 30, 70]]) {
+    const r = conversationPick(faden(n), { nr: gewaehlt }, 30, gleich);
+    assert.equal(r.shown.length, gezeigt, `${n} Mails, ${gewaehlt} gewählt: gezeigt`);
+    assert.equal(r.rest.length, rest, `${n} Mails, ${gewaehlt} gewählt: Rest`);
+    assert.ok(nummern(r.shown).includes(gewaehlt), `${n} Mails: gewählte Mail ${gewaehlt} dabei`);
+    // nichts doppelt, nichts verloren, beide Teile neueste zuerst
+    assert.deepEqual([...nummern(r.shown), ...nummern(r.rest)].sort((a, b) => b - a), nummern(faden(n)));
+    for (const teil of [r.shown, r.rest]) {
+      assert.deepEqual(nummern(teil), nummern(teil).sort((a, b) => b - a));
+    }
+  }
+});
+
+test("Konversation: gewählte Mail zählt auch als anderes Objekt derselben Mail (Ordner und Schlüssel)", () => {
+  const { conversationPick } = lade();
+  const kopf = (uri, messageKey) => ({ folder: { URI: uri }, messageKey });
+  const mails = [kopf("a", 3), kopf("b", 1), kopf("a", 1)];
+  const r = conversationPick(mails, kopf("a", 1), 1);
+  assert.deepEqual([...r.shown], [mails[0], mails[2]]);
+  assert.deepEqual([...r.rest], [mails[1]]);
+});
+
+test("Konversation: Platz nachgeladener Mails und des Knopfs in beiden Reihenfolgen", () => {
+  const { conversationSlot } = lade();
+  // neueste oben: hinter die jüngeren, vor die ältere gewählte Mail
+  assert.equal(conversationSlot([90, 80, 10], 50, true), 2);
+  assert.equal(conversationSlot([90, 80], 50, true), -1);
+  // älteste oben: hinter die gewählte ältere Mail, vor die jüngeren
+  assert.equal(conversationSlot([10, 80, 90], 50, false), 1);
+  assert.equal(conversationSlot([80, 90], 50, false), 0);
+  // gleiches Datum: die nachgeladene gilt als älter
+  assert.equal(conversationSlot([90, 50, 10], 50, true), 2);
+  assert.equal(conversationSlot([10, 50, 90], 50, false), 1);
+});

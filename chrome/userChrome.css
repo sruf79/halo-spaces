@@ -8731,6 +8731,40 @@ message-pane.mc-conv-pending > :is(#messageBrowser, #multiMessageBrowser) {
   color: var(--mt-text-secondary);
 }
 
+/* lange Konversation: Knopf in der Lücke vor den noch nicht gezeigten älteren
+   Mails, mittig in eigener Zeile, Textknopf der Knopf-Familie; die Haarlinie
+   steht wie zwischen zwei Mails darüber und darunter */
+#mcConversation > .mc-conv-more {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: 14px var(--mt-mail-rand);
+}
+
+#mcConversation .mc-conv-more-button {
+  appearance: none !important;
+  height: var(--mt-btn-h, 30px) !important;
+  margin: 0 !important;
+  padding: 0 16px !important;
+  border: none !important;
+  border-radius: var(--mt-radius-capsule, 999px) !important;
+  background-color: var(--mt-control) !important;
+  box-shadow: var(--mt-btn-lite-shadow, none) !important;
+  color: var(--mt-text) !important;
+  font: inherit !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 500 !important;
+}
+
+#mcConversation .mc-conv-more-button:hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+#mcConversation .mc-conv-more-button:hover:active {
+  background-color: var(--mt-btn-press) !important;
+  box-shadow: var(--mt-btn-press-in) !important;
+}
+
 #mcConversation .mc-conv-card {
   position: relative;
   min-height: 120px;
@@ -8750,7 +8784,8 @@ message-pane.mc-conv-pending > :is(#messageBrowser, #multiMessageBrowser) {
   box-shadow: none;
 }
 
-#mcConversation > .mc-conv-card + .mc-conv-card::before {
+#mcConversation > .mc-conv-card + :is(.mc-conv-card, .mc-conv-more)::before,
+#mcConversation > .mc-conv-more + .mc-conv-card::before {
   content: "";
   position: absolute;
   z-index: 1;
@@ -8776,7 +8811,7 @@ message-pane.mc-conv-pending > :is(#messageBrowser, #multiMessageBrowser) {
 }
 
 #mcConversation > .mc-conv-card.mc-selected::before,
-#mcConversation > .mc-conv-card.mc-selected + .mc-conv-card::before {
+#mcConversation > .mc-conv-card.mc-selected + :is(.mc-conv-card, .mc-conv-more)::before {
   display: none;
 }
 

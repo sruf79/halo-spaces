@@ -172,7 +172,7 @@ mv $ZUSTAND.neu $ZUSTAND
 # darum fing die Prüfung oben den Vorfall nicht (Puls „warten … vorige Runde kürzer als eine Minute“ zählte als Fortschritt).
 # Nur bei lebender Schleife, tagsüber TAG_AB+30 Min. bis LETZTER_BEGINN (tests/lauf.conf 06:30 und 21:15; Abend und Nacht nie).
 # Gelesen werden die Puls-Zeilen von heute (Tab: ISO-Zeit, Schritt, „wartet bis“, PID, Text). Zeitpunkt „zuletzt in Ordnung“ =
-# das Späteste aus: TAG_AB heute; Beginn einer Bau-Runde (Schritt runde-bauen, runde-rot, runde-rot-zweig: Claude gestartet)
+# das Späteste aus: TAG_AB heute; Beginn und Ende (Zeit der Folgezeile) einer Bau-Runde (Schritt runde-bauen, runde-rot, runde-rot-zweig: Claude gestartet)
 # oder einer Pflicht (pflicht-*); Wartezeile (warten, ohne-claude) mit erlaubtem Grund, bis zu ihrem „wartet bis“; „jetzt“,
 # wenn die letzte Puls-Zeile eine laufende Runde (runde-* mit lebender PID, auch eine lange Abnahme), eine Pflicht oder der
 # Board-Durchgang ist und jünger als SCHLEIFE_RUNDE_MAX Minuten. Erlaubte Gründe, wie sie heute im Puls stehen
@@ -201,7 +201,7 @@ erlaubt() {   # <Text der Wartezeile>: 0 = erlaubter Grund
   esac
 }
 schleife_baut_nicht() {   # setzt SB_OK (Epoche „zuletzt in Ordnung“) und SB_LETZT (letzte Puls-Zeile, gekürzt)
-  local heute z pz ps pwb ppid ptext pe we ab
+  local heute z pz ps pwb ppid ptext pe we ab nach=
   strftime -s heute '%Y-%m-%d' $JETZT
   ab=$(date -j -r $JETZT -v${SB_TAG_AB[1,2]}H -v${SB_TAG_AB[3,4]}M -v0S +%s)
   SB_OK=$ab SB_LETZT=
@@ -209,8 +209,11 @@ schleife_baut_nicht() {   # setzt SB_OK (Epoche „zuletzt in Ordnung“) und SB
     [[ $pz == $heute* ]] || continue
     pe=$(date -j -f '%Y-%m-%dT%H:%M:%S%z' "$pz" +%s 2>/dev/null); [[ $pe == <-> ]] || continue
     SB_LETZT="$ps: ${ptext[1,100]}"
+    # Ende der Bau-Runde bzw. Pflicht = Zeit der Folgezeile; sonst hieße eine lange Runde mit anschließendem nicht erlaubtem
+    # Grund „seit Rundenbeginn keine Bau-Runde“ (Fable-Gegenlesen 24.12.2026 M1, Fall 22.12. 11:45–12:40)
+    [[ -n $nach ]] && { (( pe > SB_OK )) && SB_OK=$pe; nach= }
     case $ps in
-      runde-bauen|runde-rot|runde-rot-zweig|pflicht-*) (( pe > SB_OK )) && SB_OK=$pe ;;
+      runde-bauen|runde-rot|runde-rot-zweig|pflicht-*) (( pe > SB_OK )) && SB_OK=$pe; nach=1 ;;
       warten|ohne-claude)
         erlaubt "$ptext" || continue
         we=$pe

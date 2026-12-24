@@ -2084,7 +2084,7 @@ const IT = {
   "Apply Rules": "Applica regole",
   "Create Rule from Message…": "Crea regola dal messaggio…",
   "Rules…": "Regole…",
-  "New List…": "Nuova lista…",
+  "New List…": "Nuovo elenco…",
   "Show All Lists": "Mostra tutti gli elenchi",
   "Add Online List…": "Aggiungi elenco online…",
   "Show List Info": "Mostra info elenco",

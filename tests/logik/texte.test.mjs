@@ -61,3 +61,9 @@ test("Texte: „Version {v}“ und der iCloud-Listenhinweis sind in allen vier S
   const x = lade({ locale: "fr-FR" });
   assert.equal(x.calendarNote({ name: "Einkauf", uri: { host: "p01-caldav.icloud.com" } }), null);
 });
+
+test("Texte: „New List…“ im Menü Ablage heißt auf Italienisch „Nuovo elenco…“ wie in den Aufgaben, Englisch bleibt", () => {
+  assert.equal(lade({ locale: "it-IT" }).tr("New List…"), "Nuovo elenco…");
+  assert.equal(lade({ locale: "fr-FR" }).tr("New List…"), "Nouvelle liste…");
+  assert.equal(lade({ locale: "en-US" }).tr("New List…"), "New List…");
+});

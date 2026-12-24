@@ -14535,6 +14535,78 @@ def calendar_checks(m, results):
     if sys.platform == "darwin" and mw_many.get("res"):
         check("Kalender: Mehrwochen-Ansicht scrollen – viele Termine über 40 Wochen ohne Ruckeln (kein Bild über vier Bildwechsel)", multiweek_many_smooth, results)
 
+    def multiweek_shift_work():
+        # Flackern der Prüfung darüber (Board 24.12.2026): das Bild mit dem Neuaufbau beim Scrollen dauerte allein 3 bis 4
+        # Bildwechsel – Thunderbird datierte alle geladenen Tage neu (30 Wochen statt der 11 neuen) und das Raster wurde
+        # mitten im Bild zweimal neu berechnet (Wochentagsnamen messen, Wochenhöhe messen). Zählt Arbeit statt Zeit, auf
+        # jedem Rechner gleich: je Neuaufbau keine erzwungene Neuberechnung (nsIReflowObserver, nur synchrone) und nur
+        # die neuen Wochen neu datiert; vorwärts und rückwärts, danach Tage lückenlos in Reihe, Termin an jedem Tag
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
+          const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
+          const out = { shifts: [] }; let added = null;
+          const frame = () => new Promise(r => w.requestAnimationFrame(r));
+          let inGo = false, forced = 0;
+          const obs = { QueryInterface: ChromeUtils.generateQI(["nsIReflowObserver", "nsISupportsWeakReference"]),
+            reflow() { if (inGo) forced++; }, reflowInterruptible() {} };
+          const mo = new w.MutationObserver(() => {});
+          try {
+            const s = mv.rangeStartDate.clone(); s.day -= 7 * 60;
+            const ymd = `${s.year}${String(s.month + 1).padStart(2, "0")}${String(s.day).padStart(2, "0")}`;
+            const ev = new CalEvent();
+            ev.icalString = ["BEGIN:VEVENT", "UID:halo-neuaufbau@test", "SUMMARY:Halo Neuaufbau", `DTSTART:${ymd}T090000`, `DTEND:${ymd}T100000`,
+                             "RRULE:FREQ=DAILY", "END:VEVENT"].join("\r\n");
+            added = await testCalendar().addItem(ev);
+            await bis(() => !mv.__mcQueue && mv.querySelectorAll("calendar-month-day-box-item").length >= 7 * 20, "Termin eingetragen", 10000); await ruhig(600);
+            w.docShell.addWeakReflowObserver(obs);
+            mo.observe(mv.monthbody, { subtree: true, attributes: true, attributeFilter: ["day"] });
+            const go0 = mv.goToDay;
+            mv.goToDay = function (...a) {
+              const nav = !!this.__mcWeekNav, before = this.mStartDate?.nativeTime;
+              mo.takeRecords(); forced = 0; inGo = nav;
+              try { return go0.apply(this, a); } finally {
+                inGo = false;
+                const dated = new Set(mo.takeRecords().map(r => r.target).filter(t => t.localName == "calendar-month-day-box")).size;
+                if (nav) out.shifts.push({ weeks: Math.round((this.mStartDate.nativeTime - before) / (7 * 864e8)), dated, forced });
+              }
+            };
+            const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
+            const target = mv.monthbody.querySelector("calendar-month-day-box");
+            for (const dir of [1, -1]) {
+              for (let i = 0; i < 120; i++) {
+                target.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: dir * rowH / 3, deltaMode: 0 }));
+                await frame();
+              }
+              await bis(() => Math.abs(mv.__mcScrollPos()) < 6.5 * rowH, "Neuaufbau nach dem Scrollen", 8000);
+              await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Häppchen fertig", 8000); await ruhig(400);
+            }
+            // Tage in Reihe (Datum je Zelle einen Tag weiter, Rasterzeilen steigend), jeder geladene Tag mit dem Termin
+            const boxes = mv.mDateBoxes || [];
+            const dom = [...mv.monthbody.querySelectorAll("tr:not([hidden]) calendar-month-day-box")];
+            out.days = boxes.length;
+            out.order = dom.length == boxes.length && dom.every((b, k) => b == boxes[k]);
+            // (nativeTime in µs; ein Tag ±1 Stunde wegen der Zeitumstellung)
+            out.consecutive = boxes.every((b, k) => !k || Math.abs(b.mDate.nativeTime - boxes[k - 1].mDate.nativeTime - 864e8) <= 36e8);
+            const grid = dom.map(b => parseInt(b.style.gridRow));
+            out.grid = grid.every((g, k) => !k || g == grid[k - 1] || g == grid[k - 1] + 1);
+            out.attr = boxes.every(b => +b.getAttribute("day") == b.mDate.day && +b.getAttribute("month") == b.mDate.month + 1);
+            out.missing = boxes.filter(b => ![...b.querySelectorAll("calendar-month-day-box-item")].some(i => i.occurrence?.title == "Halo Neuaufbau")).length;
+          } finally {
+            delete mv.goToDay;
+            mo.disconnect();
+            try { w.docShell.removeWeakReflowObserver(obs); } catch {}
+            if (added) try { await testCalendar().deleteItem(added); } catch {}
+            w.switchToView("week"); await ruhig(400);
+          }
+          return out;""")
+        sh = res.get("shifts") or []
+        fw, bw = [x for x in sh if x["weeks"] > 0], [x for x in sh if x["weeks"] < 0]
+        ok = (len(fw) >= 3 and len(bw) >= 3 and all(x["forced"] == 0 and 0 < x["dated"] <= 7 * abs(x["weeks"]) for x in sh)
+              and res.get("days", 0) >= 7 * 20 and res.get("order") and res.get("consecutive") and res.get("grid") and res.get("attr")
+              and res.get("missing") == 0)
+        return ok, f"{res}"
+    check("Kalender: Mehrwochen-Ansicht scrollen – Neuaufbau beim Scrollen ohne erzwungene Neuberechnung, nur die neuen Wochen neu datiert, vorwärts und rückwärts, Tage danach lückenlos mit Terminen", multiweek_shift_work, results)
+
     def multiweek_preload():
         # Rückmeldung 17.11.2026 („das nachladen dauert noch immer zu lange, wenn man ein paar monate in die vergangenheit
         # scrollt“): Thunderbird leert bei jedem Neuaufbau alle Tage und fragt die Kalender neu ab, die neuen Puffer-Wochen

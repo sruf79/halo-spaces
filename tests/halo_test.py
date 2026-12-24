@@ -20358,6 +20358,78 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Begrüßung: Zeile „Add-on“ mit keinem (None available), einem (Klick wählt) und mehreren Bereichen (Auswahlmenü wählt die Zeile)", welcome_addons, results)
 
+    def welcome_pictures():
+        # Begrüßung, Bilder in der Form der Glasröhre (Zeichnung des designers 24.12.2026): Seite 3 Röhre quer, 288 × 48,
+        # sechs Plätze, am fünften Kreis mit Licht und das Symbol der Auswahl (Chat, Website, Add-on ohne Symbol =
+        # Ersatzsymbol), „Nothing“ blendet Kreis und Licht aus, nichts verschiebt sich; Seite 4 Röhre stehend, Mail aktiv,
+        # „No“ blendet Schein und Licht aus, der Ring bleibt; hell als Umriss, dunkel gefüllt; „Bewegung reduzieren“: sofort
+        res = m.js(WELCOME_HILFEN + r"""
+          const P = "extensions.mailcards.";
+          const KEYS = ["fifthSpace", "fifthSpaceUrl", "fifthSpaceAddon", "sidebarGlow"];
+          for (const k of KEYS) Services.prefs.clearUserPref(P + k);
+          Cu.evalInSandbox(`globalThis.__mcRealSpaces = FifthSpace.addonSpaces;
+            FifthSpace.addonSpaces = () => [{ name: "Notes", title: "Notes Space", space: {} }];`, g);
+          const out = {};
+          try {
+            const hw = await oeffne();
+            if (!hw) return { window: false };
+            const hd = hw.document, $ = id => hd.getElementById(id);
+            const dark = hw.matchMedia("(prefers-color-scheme: dark)").matches;
+            const sichtbar = sel => [...hd.querySelectorAll(sel)].filter(e => hw.getComputedStyle(e).display != "none" && hw.getComputedStyle(e).opacity == "1")
+              .map(e => e.getAttribute("class"));
+            const ruhig2 = () => ruhig(450); // Überblenden 0,2 s (verdeckte Fenster gedrosselt: großzügig)
+            $("primary").click(); await seite(hw, 1); $("primary").click(); await seite(hw, 2);
+            const rq = hd.querySelector("#picture-fifth .rq")?.getBoundingClientRect(), pic = $("picture-fifth").getBoundingClientRect();
+            const p5 = () => { const r = hd.querySelector("#picture-fifth .p5").getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; };
+            out.p3 = { rq: rq && [Math.round(rq.width), Math.round(rq.height)], places: hd.querySelectorAll("#picture-fifth .pl").length,
+                       centered: rq && Math.abs((rq.left + rq.right) / 2 - (pic.left + pic.right) / 2) <= 1 && Math.abs((rq.top + rq.bottom) / 2 - (pic.top + pic.bottom) / 2) <= 1,
+                       pos: p5() };
+            await ruhig2();
+            const zustand = () => ({ sym: sichtbar("#picture-fifth .p5 svg, #picture-fifth .p5 .s-addon"),
+                                     kreis: hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 .kr")).opacity,
+                                     licht: hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 .lt")).opacity, pos: p5() });
+            out.chat = zustand();
+            zeile(hw, "fifth-group", "web").click(); await ruhig2(); out.web = zustand();
+            zeile(hw, "fifth-group", "addon").click(); await ruhig2(); out.addon = zustand();
+            zeile(hw, "fifth-group", "none").click(); await ruhig2(); out.none = zustand();
+            out.others = sichtbar("#picture-fifth .pl:not(.p5) svg").length;
+            $("primary").click(); await seite(hw, 3);
+            const k4 = () => ({ licht: hw.getComputedStyle(hd.querySelector("#picture-glow .lt")).opacity,
+                                schein: hw.getComputedStyle(hd.querySelector("#picture-glow .kr"), "::before").opacity,
+                                ring: hw.getComputedStyle(hd.querySelector("#picture-glow .kr")).opacity,
+                                mail: (() => { const r = hd.querySelector("#picture-glow .kr").getBoundingClientRect(), p = $("picture-glow").getBoundingClientRect();
+                                               return [Math.round(r.left - p.left + 19), Math.round(r.top - p.top + 19)]; })() });
+            await ruhig2(); out.yes = k4();
+            zeile(hw, "glow-group", "no").click(); await ruhig2(); out.no = k4();
+            out.dark = dark;
+            out.motion = hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 svg")).transitionDuration;
+            Services.prefs.setIntPref("ui.prefersReducedMotion", 1);
+            await until(() => hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 svg")).transitionDuration == "0s", 3000);
+            out.reduced = hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 svg")).transitionDuration;
+            hw.close();
+          } finally {
+            Services.prefs.clearUserPref("ui.prefersReducedMotion");
+            Cu.evalInSandbox("FifthSpace.addonSpaces = __mcRealSpaces;", g);
+            welcomeWin()?.close();
+            for (const k of KEYS) Services.prefs.clearUserPref(P + k);
+          }
+          return out;""")
+        if res.get("window") is False:
+            return False, f"{res}"
+        p3, ch, wb, ad, no = (res.get(k) or {} for k in ("p3", "chat", "web", "addon", "none"))
+        y, n = res.get("yes") or {}, res.get("no") or {}
+        art = "dunkel" if res.get("dark") else "hell"
+        ok = (p3.get("rq") == [288, 48] and p3.get("places") == 6 and p3.get("centered")
+              and ch.get("sym") == [f"{art} s-chat"] and ch.get("kreis") == "1" and ch.get("licht") == "1"
+              and wb.get("sym") == ["s-web"] and ad.get("sym") == ["s-ersatz"]
+              and no.get("sym") == [] and no.get("kreis") == "0" and no.get("licht") == "0"
+              and all(x.get("pos") == p3.get("pos") for x in (ch, wb, ad, no)) and res.get("others") == 5
+              and y.get("licht") == "1" and y.get("schein") == "1" and y.get("ring") == "1" and y.get("mail") == [44, 37]
+              and n.get("licht") == "0" and n.get("schein") == "0" and n.get("ring") == "1" and n.get("mail") == y.get("mail")
+              and res.get("motion") == "0.2s" and res.get("reduced") == "0s")
+        return ok, f"{res}"
+    check("Begrüßung: Bilder Seite 3 und 4 mit der Glasröhre folgen der Auswahl (Symbol am fünften Platz, Nothing ohne Kreis, Licht an/aus), ohne Verschieben", welcome_pictures, results)
+
     def welcome_languages():
         # Begrüßung in allen Sprachen (en, de, fr, es, it) und mit größter Oberflächenschrift: nichts abgeschnitten,
         # Fenster gleich groß (bei größerer Schrift einmal mit dem Faktor), Bilder auf Seite 2 bis 4 gleich hoch

@@ -5861,6 +5861,72 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: neu eingegangene Mail erscheint in der gewählten Konversation, Einzelmail wird mit Antwort zur Konversation, kein Ordner-Hinweis bei eingeschalteter Suche", conversation_arrival, results)
 
+    def conversation_read_when_seen():
+        # Thunderbird markierte jede geladene Karte sofort als gelesen – auch Karten außerhalb des Bildes (sie laden im
+        # Umkreis von 800 px) und eine neu eingetroffene Antwort, die man nie gesehen hat; der Zähler der Ordnerliste
+        # zeigte sie nie. Erwartet wie Apple Mail: gelesen wird eine Karte erst, wenn sie bei aktivem Fenster im Bild
+        # war; die in der Liste gewählte Mail wie bisher
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KonvLesen")) root.createSubfolder("KonvLesen", null);
+          const f = root.getChildNamed("KonvLesen");
+          await ruhig(600);
+          const a3 = await toMail();
+          const pane = a3.document.getElementById("messagePane");
+          // die neueste Mail länger als die Leseansicht: die nächste Karte beginnt unter dem Bild, lädt aber im Umkreis
+          const lines = Math.ceil((pane.getBoundingClientRect().height + 200) / 14);
+          const run = "les" + Date.now().toString(36);
+          const mail = (subject, id, refs, minutesAgo, n = 1) => unescape(encodeURIComponent(["From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>",
+            `Subject: ${subject}`, `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${run}-${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${run}-${refs}@example.invalid>`, `References: <${run}-${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", ...Array.from({ length: n }, (_, i) => `Zeile ${i + 1} von ${id}.`), ""].join("\r\n")));
+          const add = (...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          add("Halo Lesen", "k1", null, 30); add("Re: Halo Lesen", "k2", "k1", 20); add("Re: Halo Lesen", "k3", "k2", 10, lines);
+          const find = id => [...f.messages].find(h => h.messageId == `${run}-${id}@example.invalid`);
+          await bis(() => ["k1", "k2", "k3"].every(find), "Testmails", 5000);
+          f.markMessagesRead([...f.messages], false);
+          a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 1, "Ordner KonvLesen", 6000); await ruhig(600);
+          a3.gViewWrapper.showThreaded = true; a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(500);
+          w.focus(); const aktiv = !!(await until(() => Services.focus.activeWindow == w, 3000));
+          const box = () => a3.document.getElementById("mcConversation");
+          const card = id => box()?.querySelector(`.mc-conv-card[data-message-id="${run}-${id}@example.invalid"]`);
+          const read = () => Object.fromEntries(["k1", "k2", "k3", "k4"].map(id => [id, find(id) ? !!find(id).isRead : null]));
+          const imBild = id => { const c = card(id)?.getBoundingClientRect(), b = box()?.getBoundingClientRect();
+            return c && b ? Math.round(Math.min(c.bottom, b.bottom) - Math.max(c.top, b.top)) : null; };
+          const out = { aktiv };
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          a3.threadTree.selectedIndex = a3.gDBView.findIndexOfMsgHdr(find("k3"), true);
+          await until(() => box() && !box().classList.contains("mc-conv-loading") && card("k2")?.__mcShown, 8000);
+          // nach dem Laden der Karten nichts mehr nachkommen lassen (vorher markierte gerade das Laden)
+          await ruhig(1200);
+          out.start = { read: read(), k2geladen: !!card("k2")?.__mcShown, k2imBild: imBild("k2") };
+          // nach unten scrollen: die älteren Karten kommen ins Bild und werden gelesen
+          box().scrollTop = box().scrollHeight;
+          await until(() => find("k2").isRead && find("k1").isRead, 4000); await ruhig(300);
+          out.unten = { read: read() };
+          // neue Antwort trifft ein, während oben (neueste) nicht im Bild ist: bleibt ungelesen, Zähler zählt sie
+          const vorher = f.getNumUnread(false);
+          add("Re: Halo Lesen", "k4", "k3", 0);
+          await until(() => card("k4")?.__mcShown, 6000); await ruhig(1200);
+          out.neu = { read: read(), karte: !!card("k4"), k4imBild: imBild("k4"), unreadPlus: f.getNumUnread(false) - vorher };
+          // wieder nach oben: jetzt im Bild, gelesen
+          box().scrollTop = 0;
+          await until(() => find("k4")?.isRead, 4000); await ruhig(300);
+          out.oben = { read: read() };
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          f.deleteMessages([...f.messages].filter(h => h.messageId.includes(run)), null, true, false, null, false); await ruhig(400);
+          return out;""")
+        s, u, n, o = (res.get(k) or {} for k in ("start", "unten", "neu", "oben"))
+        ok = (res.get("aktiv") is True
+              and s.get("k2geladen") is True and (s.get("k2imBild") or 0) <= 0
+              and s.get("read") == {"k1": False, "k2": False, "k3": True, "k4": None}
+              and u.get("read") == {"k1": True, "k2": True, "k3": True, "k4": None}
+              and n.get("karte") is True and (n.get("k4imBild") or 0) <= 0 and (n.get("read") or {}).get("k4") is False and n.get("unreadPlus") == 1
+              and (o.get("read") or {}).get("k4") is True)
+        return ok, f"{res}"
+    check("Konversation: Karten werden erst gelesen, wenn sie bei aktivem Fenster im Bild waren (auch eine neu eingetroffene Antwort, Zähler zählt sie), die gewählte Mail wie bisher", conversation_read_when_seen, results)
+
     def conversation_arrival_all_inboxes():
         # wie conversation_arrival, aber im Sammelordner „All Inboxes“ (Mehrordner-Ansicht), Liste nach Datum, neueste
         # zuerst: eine Antwort kommt in die gewählte, zugeklappte Konversation. Erwartet: die Karte erscheint, die

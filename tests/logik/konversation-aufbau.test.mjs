@@ -101,3 +101,57 @@ test("Konversation: Platz nachgeladener Mails und des Knopfs in beiden Reihenfol
   assert.equal(conversationSlot([90, 50, 10], 50, true), 2);
   assert.equal(conversationSlot([10, 50, 90], 50, false), 1);
 });
+
+// Mail: Konversation liest eine Karte erst, wenn sie im Bild war (wie Apple Mail; vorher galt jede geladene Karte,
+// auch außerhalb des Bildes, sofort als gelesen)
+const { cardSeen } = lade();
+
+test("Konversation: Karte ganz oder zur Hälfte im Bild gilt als gesehen", () => {
+  assert.equal(cardSeen(10, 300, 0, 800), true);
+  assert.equal(cardSeen(-100, 100, 0, 800), true);
+});
+
+test("Konversation: Karte außerhalb des Bildes (im Ladeumkreis darunter oder darüber) gilt nicht als gesehen", () => {
+  assert.equal(cardSeen(900, 1400, 0, 800), false);
+  assert.equal(cardSeen(800, 1400, 0, 800), false);
+  assert.equal(cardSeen(-600, -10, 0, 800), false);
+});
+
+test("Konversation: nur ein Streifen einer hohen Karte unten im Bild reicht erst ab 120 px", () => {
+  assert.equal(cardSeen(760, 2000, 0, 800), false);
+  assert.equal(cardSeen(680, 2000, 0, 800), true);
+});
+
+test("Konversation: Karte ohne Höhe (noch nicht vermessen) nie gesehen, niedriges Bild zur Hälfte", () => {
+  assert.equal(cardSeen(100, 100, 0, 800), false);
+  assert.equal(cardSeen(0, 1000, 0, 100), true);
+  assert.equal(cardSeen(60, 1000, 0, 100), false);
+});
+
+test("Konversation: die in der Liste gewählte Mail wird auch als anderes Objekt erkannt (Ordner und Schlüssel)", () => {
+  const { ConversationCards } = lade();
+  const kopf = (uri, messageKey) => ({ folder: { URI: uri }, messageKey });
+  const ist = (sel, hdr) => ConversationCards.prototype.isSelectedHdr.call({ selectedHdr: sel }, hdr);
+  assert.equal(ist(kopf("a", 1), kopf("a", 1)), true);
+  assert.equal(ist(kopf("a", 1), kopf("b", 1)), false);
+  assert.equal(ist(null, kopf("a", 1)), false);
+});
+
+test("Konversation: angeklickt heißt gelesen, einmal je Karte, auch wenn sie keinen Rahmen bekommt", () => {
+  const { ConversationCards } = lade();
+  const gelesen = [];
+  const card = { isConnected: true, __mcHdr: { isRead: false, folder: { markMessagesRead: (h, v) => gelesen.push(v) } } };
+  const conv = { __proto__: ConversationCards.prototype, cardsSelectable: false };
+  conv.select(card);
+  conv.select(card);
+  assert.deepEqual(gelesen, [true]);
+  assert.equal(card.__mcSeen, true);
+});
+
+test("Konversation: ohne „automatisch als gelesen markieren“ liest auch der Klick nicht", () => {
+  const { ConversationCards } = lade({ prefs: { "mailnews.mark_message_read.auto": false } });
+  const gelesen = [];
+  const card = { isConnected: true, __mcHdr: { isRead: false, folder: { markMessagesRead: (h, v) => gelesen.push(v) } } };
+  ConversationCards.prototype.markCardRead.call({}, card);
+  assert.deepEqual(gelesen, []);
+});

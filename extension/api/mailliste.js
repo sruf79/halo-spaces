@@ -370,7 +370,14 @@ class EnhancerMailliste {
             // sonst setzte der Lesezeitgeber der Karte die Mail gleich wieder auf gelesen
             win.commandController?._clearReadTimer?.();
             cardWindow(t)?.commandController?._clearReadTimer?.();
-            f.markMessagesRead([hdr], command == "cmd_toggleRead" ? !hdr.isRead : command == "cmd_markAsRead");
+            {
+              const read = command == "cmd_toggleRead" ? !hdr.isRead : command == "cmd_markAsRead";
+              // von Hand auf ungelesen: das Blättern liest die Karte danach nie wieder (unterhaltung.js, markSeen)
+              if (!read) {
+                t.__mcSeen = true;
+              }
+              f.markMessagesRead([hdr], read);
+            }
             break;
           case "cmd_markAsFlagged":
             f.markMessagesFlagged([hdr], !hdr.isFlagged);

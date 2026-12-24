@@ -18837,11 +18837,11 @@ class CardEnhancer {
       } catch {} // gewollt: Fenster schließt sich schon
     }
     TASK_WINDOWS.clear();
-    // offenes Info-Fenster schließen: es überlebt sonst ein Update ohne Neustart mit der alten Seite und dem
-    // alten Code, und „halo.spaces“ im Menü holt nur dieses Fenster nach vorn (mit 3.26.0 fehlte so
-    // „Recommend“ bis zum Neustart)
+    // offenes Info-Fenster und offene Begrüßung schließen: sie überleben sonst ein Update ohne Neustart mit
+    // der alten Seite und dem alten Code, und „halo.spaces“ im Menü holt nur dieses Fenster nach vorn (mit
+    // 3.26.0 fehlte so „Recommend“ bis zum Neustart)
     for (const win of [...Services.wm.getEnumerator(null)]) {
-      if (win.location?.href.startsWith("resource://mailcards/about/halo.html") && !win.closed) {
+      if ([HALO_PAGE, WELCOME_PAGE].some(url => win.location?.href.startsWith(url)) && !win.closed) {
         try {
           win.close();
         } catch {} // gewollt: Fenster schließt sich schon

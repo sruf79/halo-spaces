@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>halo.spaces</title>
+<link rel="stylesheet" href="welcome.css">
+<!-- vor dem ersten Bild: am Mac ohne Titelleiste des Systems (welcome-kopf.js) -->
+<script src="welcome-kopf.js"></script>
+</head>
+<body>
+  <!-- Begrüßung nach der Erstinstallation (Variante D): vier Seiten in einem
+       Fenster gleicher Größe. Texte, Auswahl und Knöpfe verbindet die
+       Erweiterung (halofenster.js, wireWelcomeWindow); die Seite selbst hat
+       keine Sonderrechte -->
+  <div class="titlebar"></div>
+  <button id="back" class="back off" type="button" tabindex="-1">
+    <svg viewBox="0 0 10 16" aria-hidden="true"><path d="M7.5 2.5 2 8l5.5 5.5"/></svg>
+  </button>
+
+  <section class="page" id="page-welcome" data-page="0">
+    <img class="logo" src="icon.svg" alt="">
+    <h1 data-l10n-en="Welcome to halo.spaces"></h1>
+    <p class="sub" data-l10n-en="Your Thunderbird, now modern and colorful."></p>
+    <div class="notes" id="notes" hidden></div>
+  </section>
+
+  <section class="page" id="page-weather" data-page="1">
+    <div class="picture" id="picture-weather">
+      <div class="today">
+        <span class="today-title"><span data-l10n-en="Today"></span><svg class="sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6"/><path d="M10 2v1.6M10 16.4V18M2 10h1.6M16.4 10H18M4.3 4.3l1.2 1.2M14.5 14.5l1.2 1.2M4.3 15.7l1.2-1.2M14.5 5.5l1.2-1.2"/></svg><span class="temp">22°</span></span>
+        <s></s><s class="short"></s>
+      </div>
+    </div>
+    <h2 data-l10n-en="Weather in the Today Pane?"></h2>
+    <p class="sub" data-sub data-l10n-en="A small symbol next to the title. Weather comes from open-meteo.com."></p>
+    <div class="group" role="radiogroup" id="weather-group">
+      <div class="row" role="radio" data-value="here"><span class="name" data-l10n-en="My Location"></span><span class="check" aria-hidden="true"></span></div>
+      <div class="row" role="radio" data-value="city"><span class="name" data-l10n-en="City …"></span><input class="field" id="city-input" type="text" spellcheck="false" hidden><span class="check" aria-hidden="true"></span></div>
+      <div class="row" role="radio" data-value="off"><span class="name" data-l10n-en="Not now"></span><span class="check" aria-hidden="true"></span></div>
+    </div>
+    <div class="suggest" id="suggest" role="listbox" hidden></div>
+    <p class="status" id="weather-status"></p>
+    <button class="link" id="location-settings" type="button" data-l10n-en="Open System Settings" hidden></button>
+  </section>
+
+  <section class="page" id="page-fifth" data-page="2">
+    <!-- Bild: Teil B (Glasröhre) -->
+    <div class="picture" id="picture-fifth"></div>
+    <h2 data-l10n-en="What goes in the fifth space?"></h2>
+    <p class="sub" data-sub data-l10n-en="Chat, a website you use often, or nothing."></p>
+    <div class="group" role="radiogroup" id="fifth-group">
+      <div class="row" role="radio" data-value="chat"><span class="name" data-l10n-en="Chat"></span><span class="check" aria-hidden="true"></span></div>
+      <div class="row" role="radio" data-value="web"><span class="name" data-l10n-en="Website …"></span><input class="field" id="web-input" type="text" spellcheck="false" hidden><span class="check" aria-hidden="true"></span></div>
+      <div class="row" role="radio" data-value="addon">
+        <span class="name" data-l10n-en="Add-on"></span>
+        <span class="addon-name" id="addon-name"></span>
+        <span class="addon-pick" id="addon-pick" hidden>
+          <span class="addon-label" id="addon-label"></span>
+          <svg viewBox="0 0 8 14" aria-hidden="true"><path d="M1.2 5 4 2.2 6.8 5M1.2 9 4 11.8 6.8 9"/></svg>
+          <select id="addon-select"></select>
+        </span>
+        <span class="check" aria-hidden="true"></span>
+      </div>
+      <div class="row" role="radio" data-value="none"><span class="name" data-l10n-en="Nothing"></span><span class="check" aria-hidden="true"></span></div>
+    </div>
+  </section>
+
+  <section class="page" id="page-glow" data-page="3">
+    <!-- Bild: Teil B (Glasröhre) -->
+    <div class="picture" id="picture-glow"></div>
+    <h2 data-l10n-en="Do you like colors?"></h2>
+    <p class="sub" data-sub data-l10n-en="The active space glows softly in the sidebar."></p>
+    <div class="group" role="radiogroup" id="glow-group">
+      <div class="row" role="radio" data-value="yes"><span class="name" data-l10n-en="Yes, let it glow"></span><span class="check" aria-hidden="true"></span></div>
+      <div class="row" role="radio" data-value="no"><span class="name" data-l10n-en="No, keep it clean"></span><span class="check" aria-hidden="true"></span></div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <button id="primary" class="primary" type="button"></button>
+    <button id="secondary" class="secondary" type="button"></button>
+  </footer>
+</body>
+</html>

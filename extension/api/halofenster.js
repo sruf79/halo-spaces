@@ -2,7 +2,7 @@
  *
  * Methoden von CardEnhancer, ausgelagert aus implementation.js: Rückmeldung
  * (sendFeedback), Updates (autoUpdate, findUpdate), Info- und
- * Willkommensfenster (openHaloWindow, welcomeStep, wireHaloWindow …) und „Allen
+ * Willkommensfenster (openHaloWindow, openWelcomeWindow, wireHaloWindow …) und „Allen
  * antworten“ (alwaysReplyAll). Sie stehen hier in der Klasse
  * EnhancerHaloFenster; implementation.js lädt diese Datei mit loadPart() direkt
  * nach CardEnhancer und hängt die Methoden unverändert an
@@ -12,6 +12,12 @@
  */
 
 "use strict";
+
+// Info-Fenster (Help-Menü) und Begrüßung nach der Erstinstallation: zwei eigene
+// Seiten. Alles, was nach diesen Fenstern sucht (Fenster öffnen, Update-Weg),
+// kennt beide (implementation.js schließt sie bei einem Update)
+const HALO_PAGE = "resource://mailcards/about/halo.html";
+const WELCOME_PAGE = "resource://mailcards/about/welcome.html";
 
 class EnhancerHaloFenster {
   // Feedback: neue Mail an die Feedback-Adresse, mit Versionen zum Nachvollziehen
@@ -139,9 +145,13 @@ class EnhancerHaloFenster {
     });
   }
 
-  // Info-Fenster „Halo Spaces“ (Help-Menü): Version, Updates, Feedback, Spenden
+  // Info-Fenster „Halo Spaces“ (Help-Menü): Version, Updates, Feedback, Spenden.
+  // { welcome: true } öffnet stattdessen die Begrüßung (eigene Seite welcome.html)
   async openHaloWindow(w, { platformNote = false, welcome = false, themeSwitched = false } = {}) {
-    const open = [...Services.wm.getEnumerator(null)].find(win => win.location?.href.startsWith("resource://mailcards/about/halo.html"));
+    if (welcome) {
+      return this.openWelcomeWindow(w, { platformNote, themeSwitched });
+    }
+    const open = [...Services.wm.getEnumerator(null)].find(win => win.location?.href.startsWith(HALO_PAGE));
     if (open) {
       open.focus();
       return;
@@ -157,13 +167,72 @@ class EnhancerHaloFenster {
       checkUpdate: () => this.findUpdate(),
       mac: Services.appinfo.OS == "Darwin",
       platformNote,
-      welcome,
-      themeSwitched,
       openSettings: () => openHaloSettings(w),
       sendFeedback: () => this.sendFeedback(),
       recommend: () => this.recommend(),
-      // Begrüßung: Wetter in der Today-Pane gleich einrichten (dieselben Prefs
-      // wie die Einstellungsseite); Ergebnis als Zeile: Ort/Temperatur oder Hinweis
+      // PayPal bzw. Buy Me a Coffee im Standardbrowser öffnen; erst das gilt
+      // als erledigte Erinnerung (das Aufklappen allein nicht)
+      donate: provider => Thanks.open(w, provider),
+    };
+    const hw = w.openDialog("resource://mailcards/about/halo.html", "halo-spaces",
+      `chrome,dialog=yes,centerscreen,resizable=no,width=360,height=${395 + (platformNote ? 64 : 0)}`);
+    this.closeWithMain(w, hw);
+    this.whenLoaded(w, hw, HALO_PAGE, "version", () => this.wireHaloWindow(hw, api));
+  }
+
+  // schließt mit dem Hauptfenster – sonst lief Thunderbird unter Windows und
+  // Linux nach dem Schließen des Hauptfensters weiter, solange das kleine
+  // Fenster (oft dahinter) offen war
+  closeWithMain(w, hw) {
+    const main = w.document?.documentElement.getAttribute("windowtype") == "mail:3pane" ? w : Services.wm.getMostRecentWindow("mail:3pane");
+    main?.addEventListener("unload", () => {
+      if (!hw.closed) {
+        hw.close();
+      }
+    }, { once: true });
+  }
+
+  // erst lädt das Fenster about:blank, dann unsere Seite – darauf warten
+  whenLoaded(w, hw, url, marker, wire) {
+    let tries = 0;
+    const step = () => {
+      if (hw.closed || tries++ > 100) {
+        return;
+      }
+      const doc = hw.document;
+      if (doc?.documentURI?.startsWith(url) && doc.readyState == "complete" && doc.getElementById(marker)) {
+        wire();
+      } else {
+        w.setTimeout(step, 30);
+      }
+    };
+    w.setTimeout(step, 30);
+  }
+
+  // Begrüßung nach der Erstinstallation (Variante D, Maintainer 22.12.2026):
+  // ein Fenster 400 × 536 px mit vier Seiten. Am Mac zählt die Titelzeile mit
+  // (ohne Titelleiste des Systems), unter Windows und Linux ist der Inhalt
+  // 504 px hoch, die Titelleiste des Systems kommt dazu
+  async openWelcomeWindow(w, { platformNote = false, themeSwitched = false } = {}) {
+    const open = [...Services.wm.getEnumerator(null)].find(win => win.location?.href.startsWith(WELCOME_PAGE));
+    if (open) {
+      open.focus();
+      return;
+    }
+    const mainWin = () => Services.wm.getMostRecentWindow("mail:3pane");
+    const weatherResult = () => {
+      const st = Weather.state(), ws = Weather.status();
+      return { ok: ws.tone == "ok", status: st.status, text: ws.text };
+    };
+    const api = {
+      version: extensionVersion,
+      mac: Services.appinfo.OS == "Darwin",
+      platformNote,
+      themeSwitched,
+      openSettings: () => openHaloSettings(w),
+      // Wetter in der Today-Pane (dieselben Prefs wie die Einstellungsseite);
+      // Ergebnis als Zeile: Ort/Temperatur oder Hinweis
+      weather: () => ({ on: Services.prefs.getBoolPref(WEATHER_PREF, false), place: Services.prefs.getStringPref(WEATHER_PLACE_PREF, "") }),
       setWeather: async (on, place = "") => {
         Services.prefs.setStringPref(WEATHER_PLACE_PREF, place);
         Services.prefs.setBoolPref(WEATHER_PREF, on);
@@ -171,20 +240,27 @@ class EnhancerHaloFenster {
           return { ok: true, text: "" };
         }
         await Weather.refresh(true);
-        const st = Weather.state(), ws = Weather.status();
-        return { ok: ws.tone == "ok", status: st.status, text: ws.text };
+        return weatherResult();
       },
-      // Begrüßung: Ortsvorschläge beim Tippen und gewählter Ort (mit Koordinaten)
+      // Ortsvorschläge beim Tippen und gewählter Ort (mit Koordinaten)
       searchPlaces: text => Weather.search(w, text),
       choosePlace: async place => {
         await Weather.choose(place);
         Services.prefs.setBoolPref(WEATHER_PREF, true);
         await Weather.refresh(true);
-        const st = Weather.state(), ws = Weather.status();
-        return { ok: ws.tone == "ok", status: st.status, text: ws.text };
+        return weatherResult();
       },
-      // Begrüßung: fünfter Bereich (dieselben Prefs wie die Einstellungsseite)
-      fifthAddons: () => FifthSpace.addonSpaces(Services.wm.getMostRecentWindow("mail:3pane")),
+      // fünfter Bereich (dieselben Prefs wie die Einstellungsseite); Add-ons
+      // mit eigenem Bereich samt Symbol (Leistensymbol hell und dunkel)
+      fifthMode: () => FifthSpace.mode(),
+      fifthUrl: () => Services.prefs.getStringPref(FIFTH_URL_PREF, ""),
+      fifthAddons: () => FifthSpace.addonSpaces(mainWin()).map(a => {
+        const s = a.space.button?.querySelector("img")?.style;
+        return { name: a.name, title: a.title,
+                 icon: s?.getPropertyValue("--webextension-toolbar-image") || "",
+                 iconDark: s?.getPropertyValue("--webextension-toolbar-image-dark") || "" };
+      }),
+      fifthAddonChoice: () => FifthSpace.addonChoice(mainWin())?.name || "",
       setFifthSpace: (mode, extra = "") => {
         if (mode == "web") {
           const url = FifthSpace.normalizeURL(extra);
@@ -202,179 +278,271 @@ class EnhancerHaloFenster {
         }
         return true;
       },
-      // Begrüßung: „Do you like colors?“ schaltet Sidebar glow
+      // „Do you like colors?“ schaltet Sidebar glow
       glow: () => Services.prefs.getBoolPref(GLOW_PREF, true),
       setGlow: on => Services.prefs.setBoolPref(GLOW_PREF, on),
       // Systemeinstellung der Ortung (macOS, Windows; Linux: kein einheitlicher Ort)
       locationSettingsURL: LOCATION_SETTINGS_URL,
       openURL: url => Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
         .loadURI(Services.io.newURI(url), Services.scriptSecurityManager.getSystemPrincipal()),
-      // PayPal bzw. Buy Me a Coffee im Standardbrowser öffnen; erst das gilt
-      // als erledigte Erinnerung (das Aufklappen allein nicht)
-      donate: provider => Thanks.open(w, provider),
     };
-    const hw = w.openDialog("resource://mailcards/about/halo.html", "halo-spaces",
-      `chrome,dialog=yes,centerscreen,resizable=no,width=360,height=${395 + (platformNote ? 64 : 0)}`);
-    // schließt mit dem Hauptfenster – sonst lief Thunderbird unter Windows und
-    // Linux nach dem Schließen des Hauptfensters weiter, solange dieses
-    // kleine Fenster (oft dahinter) offen war
-    const main = w.document?.documentElement.getAttribute("windowtype") == "mail:3pane" ? w : Services.wm.getMostRecentWindow("mail:3pane");
-    main?.addEventListener("unload", () => {
-      if (!hw.closed) {
-        hw.close();
-      }
-    }, { once: true });
-    // erst lädt das Fenster about:blank, dann unsere Seite – darauf warten
-    let tries = 0;
-    const wire = () => {
-      if (hw.closed || tries++ > 100) {
-        return;
-      }
-      const doc = hw.document;
-      if (doc?.documentURI?.startsWith("resource://mailcards/about/halo.html") && doc.readyState == "complete" && doc.getElementById("version")) {
-        this.wireHaloWindow(hw, api);
-      } else {
-        w.setTimeout(wire, 30);
-      }
-    };
-    w.setTimeout(wire, 30);
+    const hw = w.openDialog("resource://mailcards/about/welcome.html", "halo-welcome",
+      `chrome,dialog=yes,centerscreen,resizable=no,width=400,height=${api.mac ? 536 : 504}`);
+    this.closeWithMain(w, hw);
+    this.whenLoaded(w, hw, WELCOME_PAGE, "primary", () => this.wireWelcomeWindow(hw, api));
   }
 
-  // Begrüßung, so wenig auf einmal wie möglich (KISS): je Frage erst Ja/Nein;
-  // erst nach dem Klick gleiten die Einzelheiten ein, das Fenster wächst sanft
-  // mit. Gemeinsamer Aufbau für Wetter und Chat
-  welcomeStep(hw, { id, question, yes, no, chosen }) {
+  // Begrüßung verbinden: Texte, vier Seiten mit je einer Auswahl, Blättern,
+  // Tastatur. Jede Wahl wirkt sofort; „Skip“ schließt und lässt alles, wie es ist
+  wireWelcomeWindow(hw, api) {
     const doc = hw.document;
+    const root = doc.documentElement;
+    const $ = id => doc.getElementById(id);
     const el = (tag, cls, text) => {
       const e = doc.createElement(tag);
-      if (cls) e.className = cls;
-      if (text != null) e.textContent = text;
+      if (cls) {
+        e.className = cls;
+      }
+      if (text != null) {
+        e.textContent = text;
+      }
       return e;
     };
-    const box = el("section", "weather");
-    box.id = id;
-    const head = el("div", "ask");
-    head.append(el("p", "q", question));
-    const choices = el("div", "choices yesno");
-    const yesBtn = el("button", "capsule", tr("Yes"));
-    const noBtn = el("button", "capsule", tr("No"));
-    choices.append(yesBtn, noBtn);
-    head.append(choices);
-    // aufklappbarer Teil (Höhe über das Raster, Fenster folgt Bild für Bild)
-    const more = el("div", "more");
-    const inner = el("div", "more-inner");
-    more.append(inner);
-    box.append(head, more);
-    const fit = () => {
-      const body = doc.body, style = hw.getComputedStyle(body);
-      const need = Math.ceil([...body.children].filter(e => !e.hidden).reduce((h, e) => Math.max(h, e.getBoundingClientRect().bottom), 0)
-        + parseFloat(style.paddingBottom));
-      if (Math.abs(need - hw.innerHeight) >= 1) {
-        hw.resizeBy(0, need - hw.innerHeight);
-      }
-    };
-    const follow = () => {
-      const end = Date.now() + 420;
-      const step = () => {
-        fit();
-        if (Date.now() < end && !hw.closed) {
-          hw.requestAnimationFrame(step);
-        }
-      };
-      hw.requestAnimationFrame(step);
-    };
-    const pick = (group, button) => {
-      for (const b of group.children) {
-        b.classList.toggle("chosen", b == button);
-      }
-    };
-    const open = show => {
-      more.classList.toggle("open", show);
-      follow();
-    };
-    if (chosen) {
-      pick(choices, chosen == "yes" ? yesBtn : noBtn);
+    root.lang = uiLanguage();
+    for (const e of doc.querySelectorAll("[data-l10n-en]")) {
+      e.textContent = tr(e.dataset.l10nEn);
     }
-    yesBtn.addEventListener("click", () => {
-      pick(choices, yesBtn);
-      yes?.();
-    });
-    noBtn.addEventListener("click", () => {
-      pick(choices, noBtn);
-      no?.();
-    });
-    return { box, inner, el, open, pick, follow };
-  }
+    $("back").setAttribute("aria-label", tr("Back"));
+    $("back").title = tr("Back");
+    $("city-input").placeholder = tr("e.g. Vienna");
+    $("city-input").setAttribute("aria-label", tr("City …"));
+    $("web-input").placeholder = tr("e.g. calendar.example.com");
+    $("web-input").setAttribute("aria-label", tr("Website …"));
+    $("addon-select").setAttribute("aria-label", tr("Add-on"));
+    // Logo mit Versionsnummer laden (sonst zeigt Thunderbird nach einem Update
+    // noch das zwischengespeicherte alte); es wechselt selbst hell/dunkel
+    doc.querySelector(".logo").src = `icon.svg?v=${api.version}`;
+    // Seite 1: grau unter dem Spruch, wenn nötig
+    const lines = [];
+    if (api.themeSwitched) {
+      lines.push(tr("Light and dark now follow your system."));
+    }
+    if (api.platformNote) {
+      lines.push(tr("halo.spaces is made for macOS. On Windows and Linux it is still being tested. If something looks odd, we'd love a quick note!"));
+    }
+    if (lines.length) {
+      $("notes").replaceChildren(...lines.map(text => el("span", "", text)));
+      $("notes").hidden = false;
+    }
 
-  // Wetter: Ja → „Mein Standort“ oder „Stadt …“ (Vorschläge beim Tippen); Nein → aus
-  wireWelcomeWeather(hw, api) {
-    const doc = hw.document;
-    const note = doc.getElementById("platform-note");
-    if (!note || doc.getElementById("weather")) {
-      return;
-    }
-    let step = null;
-    step = this.welcomeStep(hw, {
-      id: "weather",
-      question: tr("Weather in the Today Pane?"),
-      yes: () => step.open(true),
-      no: async () => {
-        step.open(false);
-        await api.setWeather(false);
-      },
-    });
-    const { inner, el, pick, follow } = step;
-    const hint = el("p", "small", tr("The symbol next to the title then shows the weather. Asks open-meteo.com about every 30 minutes."));
-    const choices = el("div", "choices");
-    const here = el("button", "capsule", tr("My Location"));
-    const city = el("button", "capsule", tr("City …"));
-    choices.append(here, city);
-    const cityRow = el("div", "city");
-    cityRow.hidden = true;
-    const input = el("input");
-    input.type = "text";
-    input.placeholder = tr("e.g. Vienna");
-    input.spellcheck = false;
-    cityRow.append(input);
-    const list = el("div", "suggest");
-    list.hidden = true;
-    const status = el("p", "small status");
-    const settingsBtn = el("button", "capsule", tr("Open System Settings"));
-    settingsBtn.hidden = true;
-    inner.append(hint, choices, cityRow, list, status, settingsBtn);
-    note.after(step.box);
-    const result = r => {
-      status.textContent = r.text;
-      status.classList.toggle("bad", !r.ok);
-      settingsBtn.hidden = !(r.status == "denied" && api.locationSettingsURL);
-      if (!r.ok) {
-        cityRow.hidden = false;
-        pick(choices, city);
+    // Größe: am Mac ohne Titelleiste des Systems 536 px mit Titelzeile; greift
+    // customtitlebar nicht (welcome-kopf.js), bleibt die Titelleiste und der
+    // Inhalt wird 504 px hoch wie unter Windows und Linux. Größere
+    // Oberflächenschrift: einmal beim Öffnen mit dem Faktor (welcome.css zoom)
+    if (api.mac && root.getAttribute("customtitlebar") == "true" && hw.outerHeight - hw.innerHeight < 8) {
+      root.setAttribute("mc-titlebar", "");
+      const box = el("div", "mc-card-buttons");
+      box.append(el("div", "mc-card-buttonbox"));
+      try {
+        hw.windowUtils.loadSheetUsingURIString(`resource://mailcards/window-buttons.css?v=${extensionVersion}`, hw.windowUtils.AGENT_SHEET);
+      } catch (e) {
+        log("welcome window buttons", e);
       }
-      follow();
+      doc.querySelector(".titlebar").append(box);
+    }
+    // (nie größer als der Bildschirm: sonst schnitte er das Fenster ab)
+    const high = root.hasAttribute("mc-titlebar") ? 536 : 504;
+    // Windows, Linux (und Mac ohne eigene Titelzeile): der Pfeil gehört in den
+    // Fuß, links in die Zeile der Punkte; Tab-Reihenfolge Auswahl, Pfeil, Hauptknopf
+    if (!root.hasAttribute("mc-titlebar")) {
+      doc.querySelector("footer").prepend($("back"));
+    }
+    const scale = Math.max(1, Math.min(fontScale(), (hw.screen.availWidth - 40) / 400, (hw.screen.availHeight - 60) / high));
+    root.style.zoom = String(scale);
+    const size = { w: Math.round(400 * scale), h: Math.round(high * scale) };
+    if (hw.innerWidth != size.w || hw.innerHeight != size.h) {
+      hw.resizeBy(size.w - hw.innerWidth, size.h - hw.innerHeight);
+    }
+
+    const pages = [...doc.querySelectorAll(".page")];
+    const dots = [...doc.querySelectorAll(".dots i")];
+    const back = $("back"), primary = $("primary"), secondary = $("secondary");
+    let page = 0;
+
+    // Auswahl als radiogroup: eine Tab-Station je Gruppe, Pfeiltasten wählen,
+    // Leertaste wählt, ganze Zeile klickbar
+    const radios = (box, value, onPick) => {
+      const rows = [...box.querySelectorAll(".row")];
+      const enabled = () => rows.filter(r => r.getAttribute("aria-disabled") != "true");
+      const g = {
+        value,
+        mark(v) {
+          g.value = v;
+          for (const r of rows) {
+            const on = r.dataset.value == v;
+            r.setAttribute("aria-checked", String(on));
+          }
+          const focusRow = rows.find(r => r.dataset.value == v && r.getAttribute("aria-disabled") != "true") || enabled()[0];
+          for (const r of rows) {
+            r.tabIndex = r == focusRow ? 0 : -1;
+          }
+        },
+        pick(v) {
+          const row = rows.find(r => r.dataset.value == v);
+          if (!row || row.getAttribute("aria-disabled") == "true") {
+            return;
+          }
+          g.mark(v);
+          onPick(v);
+        },
+        focus() {
+          rows.find(r => r.tabIndex == 0)?.focus();
+        },
+      };
+      for (const r of rows) {
+        r.addEventListener("click", e => {
+          // Eingabefeld und Auswahlmenü in der Zeile wählen selbst
+          if (e.target.closest("input, select")) {
+            return;
+          }
+          g.pick(r.dataset.value);
+        });
+        r.addEventListener("keydown", e => {
+          if (e.target != r) {
+            return;
+          }
+          const list = enabled(), i = list.indexOf(r);
+          let to = null;
+          if (e.key == "ArrowDown" || e.key == "ArrowRight") {
+            to = list[(i + 1) % list.length];
+          } else if (e.key == "ArrowUp" || e.key == "ArrowLeft") {
+            to = list[(i - 1 + list.length) % list.length];
+          } else if (e.key == " ") {
+            e.preventDefault();
+            g.pick(r.dataset.value);
+            return;
+          }
+          if (to) {
+            e.preventDefault();
+            g.pick(to.dataset.value);
+            // „City …“/„Website …“ legen den Fokus ins Feld; sonst die Zeile
+            if (!to.querySelector("input:not([hidden])") || doc.activeElement == r) {
+              to.focus();
+            }
+          }
+        });
+      }
+      g.mark(value);
+      return g;
     };
-    here.addEventListener("click", async () => {
-      pick(choices, here);
-      cityRow.hidden = true;
-      list.hidden = true;
-      status.textContent = tr("Locating …");
-      follow();
-      result(await api.setWeather(true, ""));
+
+    // ungültige Eingabe: der Hinweis ersetzt den Untertitel der Seite (gleiche
+    // Größe, kein Sprung), bis weitergetippt wird
+    const hint = (pageEl, text) => {
+      const sub = pageEl.querySelector("[data-sub]");
+      if (text && !sub.classList.contains("bad")) {
+        sub.style.minHeight = `${sub.offsetHeight}px`;
+      }
+      sub.textContent = text || tr(sub.dataset.l10nEn);
+      sub.classList.toggle("bad", !!text);
+      if (!text) {
+        sub.style.removeProperty("min-height");
+      }
+    };
+
+    // Seite 2: Wetter. Vorauswahl „Not now“ (ohne Wahl keine Anfrage nach außen)
+    const weatherPage = $("page-weather");
+    const cityInput = $("city-input"), suggest = $("suggest"), status = $("weather-status");
+    const settingsLink = $("location-settings");
+    const start = api.weather();
+    let weatherDone = start.on ? (start.place ? "city" : "here") : "off";
+    let placeDone = start.on ? start.place : "";
+    const showWeather = v => {
+      weatherPage.dataset.weather = v == "off" ? "off" : "on";
+    };
+    const hideSuggest = () => {
+      suggest.hidden = true;
+      suggest.replaceChildren();
+    };
+    const weatherResult = r => {
+      status.textContent = r.text || "";
+      status.classList.toggle("bad", !r.ok);
+      settingsLink.hidden = !(r.status == "denied" && api.locationSettingsURL);
+      if (!r.ok && weather.value == "here") {
+        weather.mark("city");
+        cityInput.hidden = false;
+      }
+    };
+    const weather = radios($("weather-group"), weatherDone, async v => {
+      showWeather(v);
+      hint(weatherPage, "");
+      cityInput.hidden = v != "city";
+      if (v != "city") {
+        hideSuggest();
+      }
+      settingsLink.hidden = true;
+      if (v == "off") {
+        weatherDone = "off";
+        placeDone = "";
+        status.textContent = "";
+        await api.setWeather(false);
+      } else if (v == "here") {
+        weatherDone = "here";
+        placeDone = "";
+        status.classList.remove("bad");
+        status.textContent = tr("Locating …");
+        weatherResult(await api.setWeather(true, ""));
+      } else {
+        cityInput.value = placeDone;
+        cityInput.focus();
+      }
     });
-    city.addEventListener("click", () => {
-      pick(choices, city);
-      cityRow.hidden = false;
-      input.focus();
-      follow();
-    });
-    // Vorschläge beim Tippen; ein Klick übernimmt den Ort samt Koordinaten
+    showWeather(weatherDone);
+    cityInput.hidden = weatherDone != "city";
+    cityInput.value = placeDone;
+    // Ort übernehmen (Return im Feld, Continue): leer = vorige Wahl gilt
+    // wieder; ungültig = Seite bleibt stehen. Ergebnis: weiter möglich?
+    const applyCity = async () => {
+      const text = cityInput.value.trim();
+      hideSuggest();
+      if (!text) {
+        weather.mark(weatherDone);
+        showWeather(weatherDone);
+        cityInput.hidden = weatherDone != "city";
+        cityInput.value = placeDone;
+        return true;
+      }
+      if (weatherDone == "city" && text == placeDone) {
+        return true;
+      }
+      status.classList.remove("bad");
+      status.textContent = tr("Searching …");
+      const r = await api.setWeather(true, text);
+      if (hw.closed) {
+        return false;
+      }
+      status.textContent = r.ok ? r.text || "" : "";
+      if (!r.ok) {
+        hint(weatherPage, r.text || tr("No place found"));
+        return false;
+      }
+      weatherDone = "city";
+      placeDone = text;
+      return true;
+    };
+    // Vorschläge beim Tippen, als Liste über dem Inhalt unter der Zeile; ein
+    // Klick übernimmt den Ort samt Koordinaten
     let timer = null, seq = 0;
-    input.addEventListener("input", () => {
+    const placeSuggest = () => {
+      const row = cityInput.closest(".row"), box = $("weather-group");
+      suggest.style.top = `${box.offsetTop + row.offsetTop + row.offsetHeight + 2}px`;
+    };
+    cityInput.addEventListener("input", () => {
+      hint(weatherPage, "");
       hw.clearTimeout(timer);
-      const text = input.value.trim();
+      const text = cityInput.value.trim();
       if (text.length < 2) {
-        list.hidden = true;
-        follow();
+        hideSuggest();
         return;
       }
       timer = hw.setTimeout(async () => {
@@ -383,131 +551,240 @@ class EnhancerHaloFenster {
         if (mine != seq || hw.closed) {
           return;
         }
-        list.replaceChildren(...hits.map(p => {
+        suggest.replaceChildren(...hits.slice(0, 5).map(p => {
           const b = el("button", "suggestion", p.label);
+          b.type = "button";
+          b.setAttribute("role", "option");
           b.addEventListener("click", async () => {
-            input.value = p.label;
-            list.hidden = true;
+            cityInput.value = p.label;
+            hideSuggest();
+            status.classList.remove("bad");
             status.textContent = tr("Searching …");
-            follow();
-            result(await api.choosePlace(p));
+            const r = await api.choosePlace(p);
+            weatherDone = "city";
+            placeDone = p.label;
+            weatherResult(r);
+          });
+          b.addEventListener("keydown", e => {
+            const all = [...suggest.children], i = all.indexOf(b);
+            if (e.key == "ArrowDown" || e.key == "ArrowUp") {
+              e.preventDefault();
+              const to = all[i + (e.key == "ArrowDown" ? 1 : -1)];
+              (to || cityInput).focus();
+            }
           });
           return b;
         }));
-        list.hidden = !hits.length;
-        follow();
+        placeSuggest();
+        suggest.hidden = !hits.length;
       }, 250);
     });
-    input.addEventListener("keydown", async e => {
-      if (e.key == "Enter" && input.value.trim()) {
-        list.hidden = true;
-        status.textContent = tr("Searching …");
-        follow();
-        result(await api.setWeather(true, input.value.trim()));
+    cityInput.addEventListener("keydown", async e => {
+      if (e.key == "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        await applyCity();
+      } else if (e.key == "ArrowDown" && !suggest.hidden) {
+        e.preventDefault();
+        suggest.firstElementChild?.focus();
       }
     });
-    settingsBtn.addEventListener("click", () => api.openURL(api.locationSettingsURL));
-  }
+    settingsLink.addEventListener("click", () => api.openURL(api.locationSettingsURL));
 
-  // Farben: Ja/Nein schaltet „Sidebar glow“ (dieselbe Pref wie die Einstellungsseite),
-  // wirkt sofort; Vorauswahl = aktueller Wert
-  wireWelcomeGlow(hw, api) {
-    const doc = hw.document;
-    const after = doc.getElementById("fifth") || doc.getElementById("weather") || doc.getElementById("platform-note");
-    if (!after || doc.getElementById("glow")) {
-      return;
+    // Seite 3: fünfter Bereich. Vorauswahl aus dem gespeicherten Wert
+    const fifthPage = $("page-fifth");
+    const webInput = $("web-input");
+    const addonRow = fifthPage.querySelector('.row[data-value="addon"]');
+    const addonName = $("addon-name"), addonPick = $("addon-pick"), addonLabel = $("addon-label"), addonSelect = $("addon-select");
+    let addons = api.fifthAddons();
+    let shownAddon = api.fifthAddonChoice() || addons[0]?.name || "";
+    let fifthDone = api.fifthMode();
+    if (fifthDone == "addon" && !addons.length) {
+      fifthDone = "none";
     }
-    const step = this.welcomeStep(hw, {
-      id: "glow",
-      question: tr("Do you like colors?"),
-      chosen: api.glow() ? "yes" : "no",
-      yes: () => api.setGlow(true),
-      no: () => api.setGlow(false),
-    });
-    step.inner.append(step.el("p", "small", tr("The active space glows softly in the sidebar. You can change this later in Settings.")));
-    after.after(step.box);
-    step.open(true);
-  }
-
-  // Chat: Ja (vorgewählt, wie bisher) → Chat bleibt; Nein → stattdessen Webseite,
-  // Erweiterung (nur wenn eine einen eigenen Bereich mitbringt) oder nichts
-  wireWelcomeFifth(hw, api) {
-    const doc = hw.document;
-    const after = doc.getElementById("weather") || doc.getElementById("platform-note");
-    if (!after || doc.getElementById("fifth")) {
-      return;
-    }
-    const addons = api.fifthAddons();
-    let step = null, status = null;
-    step = this.welcomeStep(hw, {
-      id: "fifth",
-      question: tr("Do you use Chat?"),
-      chosen: "yes",
-      yes: () => {
-        api.setFifthSpace("chat");
-        step.open(false);
-      },
-      no: () => {
-        api.setFifthSpace("none");
-        step.pick(choices, nothing);
-        webRow.hidden = true;
-        status.textContent = "";
-        step.open(true);
-      },
-    });
-    const { inner, el, pick, follow } = step;
-    const hint = el("p", "small", tr("Instead in its place:"));
-    const choices = el("div", "choices");
-    const web = el("button", "capsule", tr("Website …"));
-    const addon = el("button", "capsule", tr("Add-on"));
-    const nothing = el("button", "capsule", tr("Nothing"));
-    if (!addons.length) {
-      addon.disabled = true;
-      addon.title = tr("No add-on with its own space installed");
-    }
-    choices.append(web, addon, nothing);
-    const webRow = el("div", "city");
-    webRow.hidden = true;
-    const input = el("input");
-    input.type = "url";
-    input.placeholder = tr("e.g. calendar.example.com");
-    input.spellcheck = false;
-    const ok = el("button", "capsule", tr("OK"));
-    webRow.append(input, ok);
-    status = el("p", "small status");
-    inner.append(hint, choices, webRow, status);
-    after.after(step.box);
-    nothing.addEventListener("click", () => {
-      pick(choices, nothing);
-      webRow.hidden = true;
-      status.textContent = "";
-      api.setFifthSpace("none");
-      follow();
-    });
-    addon.addEventListener("click", () => {
-      pick(choices, addon);
-      webRow.hidden = true;
-      // die erste Erweiterung mit eigenem Bereich; weitere zur Wahl in den Einstellungen
-      api.setFifthSpace("addon", addons[0].name);
-      status.textContent = addons[0].title;
-      status.classList.remove("bad");
-      follow();
-    });
-    web.addEventListener("click", () => {
-      pick(choices, web);
-      webRow.hidden = false;
-      status.textContent = "";
-      input.focus();
-      follow();
-    });
-    const useWeb = () => {
-      const fine = api.setFifthSpace("web", input.value);
-      status.textContent = fine ? tr("Saved") : tr("Not a valid web address");
-      status.classList.toggle("bad", !fine);
-      follow();
+    const showFifth = v => {
+      fifthPage.dataset.fifth = v;
+      fifthPage.dataset.addon = v == "addon" ? shownAddon : "";
     };
-    ok.addEventListener("click", useWeb);
-    input.addEventListener("keydown", e => e.key == "Enter" && useWeb());
+    const fifth = radios($("fifth-group"), fifthDone, v => {
+      showFifth(v);
+      hint(fifthPage, "");
+      webInput.hidden = v != "web";
+      if (v == "web") {
+        webInput.value = fifthDone == "web" ? api.fifthUrl() : webInput.value;
+        webInput.focus();
+        return;
+      }
+      fifthDone = v;
+      api.setFifthSpace(v, v == "addon" ? shownAddon : "");
+    });
+    // Zeile Add-on: keines (grau, „None available“), eines (Name grau, Klick
+    // wählt), mehrere (Name mit Pfeilpaar, echtes Auswahlmenü darüber). Beim
+    // Betreten der Seite neu gelesen: Add-ons melden ihren Bereich evtl. spät
+    const fillAddons = () => {
+      addons = api.fifthAddons();
+      if (!addons.some(a => a.name == shownAddon)) {
+        shownAddon = api.fifthAddonChoice() || addons[0]?.name || "";
+      }
+      const shown = addons.find(a => a.name == shownAddon);
+      addonRow.setAttribute("aria-disabled", String(!addons.length));
+      addonName.textContent = !addons.length ? tr("None available") : addons.length == 1 ? addons[0].title : "";
+      addonPick.hidden = addons.length < 2;
+      addonSelect.replaceChildren(...addons.map(a => {
+        const o = el("option", "", a.title);
+        o.value = a.name;
+        o.selected = a.name == shownAddon;
+        return o;
+      }));
+      addonSelect.tabIndex = addons.length > 1 ? 0 : -1;
+      addonLabel.textContent = shown?.title || "";
+      if (!addons.length && fifth.value == "addon") {
+        fifth.pick("none");
+      }
+      fifth.mark(fifth.value);
+      showFifth(fifth.value);
+    };
+    addonSelect.addEventListener("change", () => {
+      shownAddon = addonSelect.value;
+      addonLabel.textContent = addons.find(a => a.name == shownAddon)?.title || "";
+      fifth.pick("addon");
+    });
+    addonSelect.addEventListener("keydown", e => e.stopPropagation());
+    fillAddons();
+    webInput.hidden = fifthDone != "web";
+    webInput.value = fifthDone == "web" ? api.fifthUrl() : "";
+    showFifth(fifthDone);
+    // Webseite übernehmen (Return im Feld, Continue): leer = vorige Wahl gilt
+    // wieder; ungültig = Seite bleibt stehen
+    const applyWeb = () => {
+      const text = webInput.value.trim();
+      if (!text) {
+        fifth.mark(fifthDone);
+        showFifth(fifthDone);
+        webInput.hidden = fifthDone != "web";
+        webInput.value = fifthDone == "web" ? api.fifthUrl() : "";
+        return true;
+      }
+      if (!api.setFifthSpace("web", text)) {
+        hint(fifthPage, tr("Not a valid web address"));
+        return false;
+      }
+      fifthDone = "web";
+      return true;
+    };
+    webInput.addEventListener("input", () => hint(fifthPage, ""));
+    webInput.addEventListener("keydown", e => {
+      if (e.key == "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        applyWeb();
+      }
+    });
+
+    // Seite 4: Farben. Vorauswahl = heutiger Wert von Sidebar glow
+    const glowPage = $("page-glow");
+    const glow = radios($("glow-group"), api.glow() ? "yes" : "no", v => {
+      glowPage.dataset.glow = v;
+      api.setGlow(v == "yes");
+    });
+    glowPage.dataset.glow = glow.value;
+
+    // Bilder auf Seite 2 bis 4 gleich hoch: 112 px, so weit nötig bis 72 px
+    // kleiner (längere Übersetzungen dürfen umbrechen, nichts wird abgeschnitten)
+    const fitPictures = () => {
+      root.style.setProperty("--mt-picture-h", "112px");
+      let over = 0;
+      for (const p of pages.slice(1)) {
+        const last = p.id == "page-weather" ? status : p.querySelector(".group");
+        const bottom = last.offsetTop + last.offsetHeight;
+        over = Math.max(over, bottom - p.clientHeight);
+      }
+      root.style.setProperty("--mt-picture-h", `${Math.max(72, Math.min(112, 112 - Math.ceil(over)))}px`);
+    };
+    fitPictures();
+    doc.fonts?.ready.then(() => !hw.closed && fitPictures());
+
+    // Blättern: Inhalt gleitet 28 px und blendet über (welcome.css), Punkte
+    // und Hauptknopf bleiben stehen; unsichtbare Seiten sind inert
+    const show = (n, focus = true) => {
+      page = n;
+      pages.forEach((p, i) => {
+        p.classList.toggle("current", i == n);
+        p.classList.toggle("before", i < n);
+        p.inert = i != n;
+      });
+      dots.forEach((d, i) => d.classList.toggle("on", i == n));
+      back.classList.toggle("off", n == 0);
+      back.tabIndex = n == 0 ? -1 : 0;
+      primary.textContent = tr(n == 3 ? "Done" : "Continue");
+      secondary.textContent = n == 0 ? tr("Skip") : n == 3 ? tr("Open Settings") : "";
+      secondary.classList.toggle("blank", n == 1 || n == 2);
+      secondary.tabIndex = n == 1 || n == 2 ? -1 : 0;
+      root.dataset.page = String(n);
+      if (n == 2) {
+        fillAddons();
+      }
+      if (focus) {
+        if (n == 0) {
+          primary.focus();
+        } else {
+          [weather, fifth, glow][n - 1].focus();
+        }
+      }
+    };
+    let busy = false;
+    const next = async () => {
+      if (busy) {
+        return;
+      }
+      busy = true;
+      try {
+        if (page == 1 && weather.value == "city" && !(await applyCity())) {
+          return;
+        }
+        if (page == 2 && fifth.value == "web" && !applyWeb()) {
+          return;
+        }
+        if (page == 3) {
+          hw.close();
+          return;
+        }
+        show(page + 1);
+      } finally {
+        busy = false;
+      }
+    };
+    primary.addEventListener("click", next);
+    back.addEventListener("click", () => page > 0 && show(page - 1));
+    secondary.addEventListener("click", () => {
+      if (page == 0) {
+        // Skip: schließt, alle Vorgaben (und getroffene Wahlen) bleiben
+        hw.close();
+      } else if (page == 3) {
+        api.openSettings();
+        hw.close();
+      }
+    });
+    // Tastatur: Escape schließt (zuerst die Ortsvorschläge), Return = Continue
+    // (im Eingabefeld übernimmt Return zuerst die Eingabe, Knöpfe tun ihr Eigenes)
+    hw.addEventListener("keydown", e => {
+      if (e.defaultPrevented) {
+        return;
+      }
+      if (e.key == "Escape") {
+        e.preventDefault();
+        if (!suggest.hidden) {
+          hideSuggest();
+          cityInput.focus();
+        } else {
+          hw.close();
+        }
+      } else if (e.key == "Enter" && !e.target.closest?.("button, select, input")) {
+        e.preventDefault();
+        next();
+      }
+    });
+    show(0);
   }
 
   // Fenster einer geöffneten Mail wie im Vorbild: immer Antworten, Allen
@@ -545,15 +822,9 @@ class EnhancerHaloFenster {
       el.textContent = tr(el.dataset.l10nEn);
     }
     $("version").textContent = `Version ${api.version}`;
-    // einmalig nach der Erstinstallation: Begrüßung; Windows/Linux: Hinweis zur Plattform
+    // Windows/Linux ohne Begrüßung: Hinweis zur Plattform (sonst steht er in der Begrüßung)
     const note = $("platform-note");
     const lines = [];
-    if (api.welcome) {
-      lines.push(tr("Thunderbird now looks calm and tidy."));
-      if (api.themeSwitched) {
-        lines.push(tr("Light and dark now follow your system."));
-      }
-    }
     if (api.platformNote) {
       lines.push(tr("halo.spaces is made for macOS. On Windows and Linux it is still being tested. If something looks odd, we'd love a quick note!"));
     }
@@ -566,20 +837,6 @@ class EnhancerHaloFenster {
       }));
       note.hidden = false;
     }
-    if (api.welcome) {
-      this.wireWelcomeWeather(hw, api);
-      this.wireWelcomeFifth(hw, api);
-      this.wireWelcomeGlow(hw, api);
-    }
-    if (api.welcome) {
-      // Begrüßung: nur „Einstellungen öffnen“ (hervorgehoben) und „Weiter“
-      doc.documentElement.classList.add("welcome");
-      doc.querySelector("h1").textContent = tr("Welcome to halo.spaces");
-      $("settings").querySelector(".label").textContent = tr("Open Settings");
-      $("close").hidden = false;
-      $("close").addEventListener("click", () => hw.close());
-    }
-
     const button = $("update");
     const label = button.querySelector(".label");
     const status = $("update-status");
@@ -691,7 +948,7 @@ class EnhancerHaloFenster {
       });
     }
     // fällig: gleich offen (ohne Gleiten); die Höhe folgt unten mit dem Inhalt
-    const openAtStart = !api.welcome && Thanks.due();
+    const openAtStart = Thanks.due();
     if (openAtStart) {
       fold.classList.add("instant", "open");
       fold.inert = false;
@@ -740,13 +997,9 @@ class EnhancerHaloFenster {
       icon.src = `icon.svg?v=${api.version}`;
     }
     // Windows/Linux: die feste Höhe passt zu den Schriftmaßen von macOS –
-    // mit anderen Systemschriften wäre das Fenster sonst scrollbar.
-    // Begrüßung: Höhe genau nach dem Inhalt (Text je nach Sprache)
-    if (!api.mac || api.welcome || openAtStart) {
-      const body = doc.body, style = hw.getComputedStyle(body);
-      const need = api.welcome
-        ? Math.ceil([...body.children].filter(e => !e.hidden).reduce((h, e) => Math.max(h, e.getBoundingClientRect().bottom), 0) + parseFloat(style.paddingBottom))
-        : doc.documentElement.scrollHeight;
+    // mit anderen Systemschriften wäre das Fenster sonst scrollbar
+    if (!api.mac || openAtStart) {
+      const need = doc.documentElement.scrollHeight;
       const extra = need - hw.innerHeight;
       // Windows mit 125/150 % Zoom: das Fenster landet auf ganzen Gerätepixeln
       // und kann um Bruchteile zu niedrig sein – dann wäre es scrollbar.
@@ -758,7 +1011,7 @@ class EnhancerHaloFenster {
           hw.resizeBy(0, short);
         }
       };
-      if (extra != 0 && (extra > 0 || api.welcome)) {
+      if (extra > 0) {
         hw.addEventListener("resize", () => hw.setTimeout(settle, 0), { once: true });
         hw.resizeBy(0, extra);
       } else {

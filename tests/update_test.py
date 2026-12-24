@@ -78,7 +78,8 @@ STATE_JS = r"""
   return { version: addon?.version, active: addon?.isActive, prefs,
            toolbar: Services.prefs.getStringPref("mail.unifiedtoolbar.state", ""),
            chat: !!chat && !chat.hidden && chat.getBoundingClientRect().width > 0,
-           welcome: [...Services.wm.getEnumerator(null)].filter(x => x.location?.href.startsWith("resource://mailcards/about/halo.html")).length,
+           // Info-Fenster und Begrüßung (eigene Seite welcome.html) – sonst zählte die Prüfung die Begrüßung nicht mehr
+           welcome: [...Services.wm.getEnumerator(null)].filter(x => /^resource:\/\/mailcards\/about\/(halo|welcome)\.html/.test(x.location?.href)).length,
            css: css ? css.split("\n").slice(0, 3).join(" ").slice(0, 160) : null,
            themed: !!w.document.documentElement.getAttribute("mc-tab") };
 """
@@ -464,7 +465,7 @@ def deferred_run(args, start_xpi, target, results):
         proc, m = start(args.tb, profile, args.port)
         m.js(r"""
           await wait(2000);
-          for (const x of [...Services.wm.getEnumerator(null)]) if (x.location?.href.startsWith("resource://mailcards/about/halo.html")) x.close();
+          for (const x of [...Services.wm.getEnumerator(null)]) if (/^resource:\/\/mailcards\/about\/(halo|welcome)\.html/.test(x.location?.href)) x.close();
           Services.prefs.setBoolPref("extensions.mailcards.earlyTheme", true);
           await wait(1500); return 1;""")
         # earlyTheme wirkt erst ab dem nächsten Start: wie beim Nutzer, der die Option schon länger an hat
@@ -556,7 +557,7 @@ def main():
         proc, m = start(args.tb, profile, args.port)
         before = m.js(r"""
           await wait(2000);
-          for (const x of [...Services.wm.getEnumerator(null)]) if (x.location?.href.startsWith("resource://mailcards/about/halo.html")) x.close();
+          for (const x of [...Services.wm.getEnumerator(null)]) if (/^resource:\/\/mailcards\/about\/(halo|welcome)\.html/.test(x.location?.href)) x.close();
           const userPrefs = """ + json.dumps({**USER_PREFS, **REMOVED_PREFS}) + r""";
           for (const [k, v] of Object.entries(userPrefs)) {
             if (typeof v == "boolean") Services.prefs.setBoolPref(k, v);

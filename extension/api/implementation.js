@@ -6164,6 +6164,14 @@ function hookMenubar(win, restorers) {
     for (const x of spaces) {
       const button = $(x.dataset.space);
       x.hidden = !button || button.hidden;
+      if (x.dataset.space == "chatButton") {
+        // fünfter Bereich: bei „keiner“ ausblenden, bei Website/Erweiterung deren Name
+        const mode = doc.documentElement.getAttribute("mc-fifth");
+        if (mode == "none") {
+          x.hidden = true;
+        }
+        x.setAttribute("label", ["addon", "web"].includes(mode) && button?.title ? button.title : tr("Chat"));
+      }
       if (button?.classList.contains("current")) {
         x.setAttribute("checked", "true");
       } else {

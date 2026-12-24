@@ -22,7 +22,7 @@
 var SECTIONS = t => [
   [t("Appearance & Spaces"), [
     // (Name ohne Erklärzeile, Maintainer 10.12.2026 über den Designer, Variante A)
-    { key: "sidebarGlow", label: t("Sidebar glow") },
+    { key: "sidebarGlow", label: t("Color glow") },
     { key: "earlyTheme", label: t("Design without flicker at start"),
       hint: t("From the next start."), info: t("Writes a userChrome.css into your profile.") },
   ]],

@@ -41770,7 +41770,7 @@ Neu
         # farbig gegen Schalter aus), nichts tritt aus der Röhre (3 px daneben gleich wie Schalter aus); (d) Grund der Spalte
         # und der Seitenleiste im Übergang 50 % + 50 % × cos(180° × x / 240) vom Spalten- zum Seitenleistenton (±3), keine
         # Farbe in der Ordnerliste; (e) Symbole hell als Umriss, dunkel gefüllt, aktiv wie passiv; (f) alle sechs Bereiche,
-        # fünfter Bereich aus (fünf Abschnitte), niedriges Fenster; Schalter „Sidebar glow“ Standard an, Suche findet ihn.
+        # fünfter Bereich aus (fünf Abschnitte), niedriges Fenster; Schalter „Color glow“ Standard an, Suche findet ihn.
         # Mit HALO_SHOTS Bilder der Spalte (roehre-<Zustand>-hell|dunkel.png)
         import math
         def act(steps):
@@ -41843,7 +41843,7 @@ Neu
         bad = []
         if out.get("default") != [False, True]:
             bad.append("Standard")
-        if "Sidebar glow" not in (out.get("search") or []):
+        if "Color glow" not in (out.get("search") or []):
             bad.append("Suche")
         for k, r in out.items():
             if not isinstance(r, dict):
@@ -41897,7 +41897,7 @@ Neu
     check("Seitenleiste: Glasröhre 20 px vom Fensterrand, 48 px breit, oben 55 / unten 11 px, gleiche Abschnitte, aktiver Kreis 38 px mit "
           "Ring (hell 2, dunkel 1,5 px), Licht im Glas nur um den Kreis und nur in der Röhre, Grund im Übergang bis 240 px ohne Farbe in "
           "der Liste, Symbole hell Umriss und dunkel gefüllt; alle sechs Bereiche, fünf Abschnitte, niedriges Fenster, schwebend "
-          "gleich; Schalter „Sidebar glow“ nimmt nur das Licht, Standard an, Suche findet ihn", sidebar_roehre, results)
+          "gleich; Schalter „Color glow“ nimmt nur das Licht, Standard an, Suche findet ihn", sidebar_roehre, results)
 
     def sidebar_roehre_hover():
         # Überfahren und Drücken (Board …UDeEA, Abschnitt 7): es ändert sich nur etwas im Kreis, und Aktivität wird immer
@@ -42286,6 +42286,170 @@ Neu
     check("Bereiche-Leiste: Einstellungen per Ziehen verschiebbar wie die übrigen Bereiche, gemerkt (auch nach neuem Start), im "
           "Menü in derselben Reihenfolge, Kreis am verschobenen Symbol, ⌘1 öffnet den ersten Platz, schwebend gleich, zurück und "
           "Zurücksetzen stellen sie nach unten", spaces_settings_order, results)
+
+    def sidebar_roehre_lauf():
+        # Glasröhre: Lauf zwischen zwei Bereichen (Board …UD8pw, Fassung 23): (a) der Inhalt rechts wechselt sofort, der
+        # Lauf hält über einen Haken bei festen Anteilen (sieben Einzelbilder wie in der Abnahme: aktiv, geht zurück, fast
+        # nur Punkt, Linie, Kreis halb, Kreis fast zu, fertig); die Linie läuft erst, wenn vom alten Kreis nur der Punkt
+        # da ist; angezeigt wird erst der alte, dann der neue Bereich; zwischen den Kreisen leuchtet unterwegs die Linie;
+        # danach Ring und Licht am Ziel; (b) Dauer 685 ms zum Nachbarn, 785 ms von Mail zu Settings, nach Umsortieren
+        # nach der sichtbaren Reihenfolge; (c) neues Ziel mitten im Lauf ohne Sprung; (d) kein Lauf beim Umsortieren, bei
+        # „Bewegung reduzieren“, „Kontrast erhöhen“ und mit Schalter „Color glow“ aus (wieder an: läuft ohne Neustart);
+        # (e) schwebend läuft er gleich. Mit HALO_SHOTS Bilder (roehre-teil2-lauf-<Zustand>-hell|dunkel.png)
+        bilder = "true" if os.environ.get("HALO_SHOTS") else "false"
+        hilfen = r"""
+          const bild = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+          const L = () => w.__mcRoehreLauf?.();
+          const box = () => d.querySelector("#spacesToolbar > .mc-roehre"), glas = () => box().querySelector(".mc-roehre-glas");
+          const wechsel = async id => { d.getElementById(id).click(); await null; await null; };
+          const fertig = async () => { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000); await ruhig(300); };
+          const idx = id => [...d.querySelectorAll("#spacesToolbar .spaces-toolbar-button")].filter(b => b.offsetHeight > 0)
+            .sort((a, b) => a.offsetTop - b.offsetTop).map(b => b.id).indexOf(id);
+          // Bildpunkte auf der Mittellinie zwischen zwei Kreisen (x = Mitte der Röhre)
+          const linie = async (von, nach) => { const r = box().getBoundingClientRect(), n = +getComputedStyle(box()).getPropertyValue("--mt-r-n");
+            const a = r.height / n, y0 = r.top + (Math.min(von, nach) + 0.5) * a + 22, y1 = r.top + (Math.max(von, nach) + 0.5) * a - 22;
+            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0); const x = r.left + r.width / 2, out = [];
+            for (let y = y0; y <= y1; y += 2) out.push([...ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data].slice(0, 3));
+            return out; };"""
+        out = {}
+        try:
+            out["a"] = m.js(roehre_kreis_js + roehre_ein_js + hilfen + r"""
+              await groesse(1300, 800, 800); await ruhig(300);
+              // (feste Wartezeit mit Grund: in den ersten Sekunden nach dem Einhängen gibt es absichtlich keinen Lauf)
+              const rest = 8000 - w.performance.now(); if (rest > 0) await wait(rest);
+              const o = { bilder: {}, linieRuhe: await linie(0, 1) };
+              w.__mcRoehreLaufHalt = 0;
+              await wechsel("addressBookButton");
+              o.sofort = [tm.currentTabInfo.mode.name, !!L(), box().getAttribute("mc-bereich")];
+              o.lauf = L() && { D: L().D, P0: L().P0 };
+              for (const p of [0, 0.17, 0.29, 0.44, 0.64, 0.77, 0.88]) {
+                w.__mcRoehreLaufHalt = p; await bild();
+                const s = L();
+                o.bilder[p] = { th: s?.th, anzeige: glas().getAttribute("mc-anzeige"), lauf: box().hasAttribute("mc-lauf"), punkte: p == 0.44 ? await linie(0, 1) : null,
+                  shot: BILDER ? (await kreis(true)).shot : null };
+              }
+              await fertig();
+              o.ziel = await kreis(BILDER);
+              o.ende = [box().hasAttribute("mc-lauf"), glas().hasAttribute("mc-anzeige")];
+              // Mail → Settings: 785 ms
+              await toMail(); await ruhig(500);
+              w.__mcRoehreLaufHalt = 0.5; await wechsel("settingsButton"); o.weit = L()?.D; await fertig();
+              const pt = tm.tabInfo.find(t => t.mode.name == "preferencesTab"); if (pt) tm.closeTab(pt);
+              await toMail(); await fertig().catch(() => {}); await ruhig(500);
+              // Umlenken: Lauf zu den Aufgaben bei 40 % anhalten, dann Kalender: erstes Bild gleich dem Stand
+              w.__mcRoehreLaufHalt = 0.4; await wechsel("tasksButton"); await bild(); await bild();
+              const vor = L(); await wechsel("calendarButton"); const nach = L();
+              o.umlenken = { vor: vor?.th, nach: nach?.th, z: nach?.z, soll: idx("calendarButton") };
+              await fertig(); o.umgelenkt = await kreis(false);
+              return o;""".replace("BILDER", bilder))
+            out["aus"] = m.js(roehre_kreis_js + hilfen + r"""
+              const o = {};
+              const ohne = async (setzen, loesen, id) => { await setzen(); await ruhig(300); await wechsel(id); const da = !!L(); await bild(); const k = await kreis(false);
+                await loesen(); await ruhig(300); await fertig().catch(() => {}); return { lauf: da, k }; };
+              await toMail(); await ruhig(400);
+              o.reduziert = await ohne(() => Services.prefs.setIntPref("ui.prefersReducedMotion", 1), () => Services.prefs.clearUserPref("ui.prefersReducedMotion"), "calendarButton");
+              o.kontrast = await ohne(() => Services.prefs.setIntPref("ui.useAccessibilityTheme", 1), () => Services.prefs.clearUserPref("ui.useAccessibilityTheme"), "mailButton");
+              o.schalter = await ohne(() => Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false), () => Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"), "calendarButton");
+              await ruhig(300); w.__mcRoehreLaufHalt = 0.3; await wechsel("mailButton"); o.wiederAn = !!L(); await fertig();
+              // Umsortieren: kein Lauf; danach zählt der Lauf die sichtbare Reihenfolge (Kalender oben, Mail an zweiter Stelle)
+              Services.prefs.setStringPref("extensions.mailcards.spacesOrder", "calendarButton,mailButton,addressBookButton,tasksButton,chatButton,settingsButton");
+              await ruhig(50); o.umsortiert = !!L(); await ruhig(500);
+              w.__mcRoehreLaufHalt = 0.5; await wechsel("calendarButton"); o.nachUmsortieren = L() && { D: L().D, z: L().z }; await fertig();
+              o.nachUmsortierenKreis = await kreis(false);
+              Services.prefs.clearUserPref("extensions.mailcards.spacesOrder"); await ruhig(500);
+              await toMail(); await ruhig(400);
+              return o;""")
+            # schwebend: Leiste ausgeblendet, schwebend geöffnet, Wechsel in der schwebenden Leiste
+            m.js("""d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(400); return 1;""")
+            roehre_maus(400); roehre_maus(1)
+            out["schwebend"] = m.js(roehre_kreis_js + hilfen + r"""
+              try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(300);
+              const o = { an: w.__mcSideFloatState?.() };
+              w.__mcRoehreLaufHalt = 0.44; await wechsel("addressBookButton"); await bild();
+              o.lauf = !!L(); o.state = w.__mcSideFloatState?.(); o.float = d.getElementById("spacesToolbar").hasAttribute("mc-float");
+              o.bild = await kreis(BILDER); o.punkte = await linie(0, 1);
+              await fertig(); o.ziel = await kreis(false);
+              return o;""".replace("BILDER", bilder))
+            roehre_maus(700)
+        finally:
+            m.js("""w.__mcRoehreLaufHalt = undefined; Services.prefs.clearUserPref("ui.prefersReducedMotion"); Services.prefs.clearUserPref("ui.useAccessibilityTheme");
+              Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"); Services.prefs.clearUserPref("extensions.mailcards.spacesOrder");
+              try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+              const pt = tm.tabInfo.find(t => t.mode.name == "preferencesTab"); if (pt) tm.closeTab(pt);""" + roehre_ein_js + " return 1;")
+        a = out.get("a") or {}
+        shots = {}
+        for p, b in (a.get("bilder") or {}).items():
+            shots[f"{int(float(p) * 100):02d}"] = b.pop("shot", None)
+        if isinstance(a.get("ziel"), dict):
+            shots["100"] = a["ziel"].pop("shot", None)
+        sw = out.get("schwebend") or {}
+        if isinstance(sw.get("bild"), dict):
+            shots["schwebend-44"] = sw["bild"].pop("shot", None)
+        save_shots(shots, "roehre-teil2-lauf", bool((a.get("ziel") or {}).get("dark")))
+        import math
+        A0 = math.pi * 20
+        bad = []
+        if a.get("sofort") != ["addressBookTab", True, "addressBookButton"]:
+            bad.append(f"Wechsel nicht sofort oder ohne Lauf: {a.get('sofort')}")
+        if abs(((a.get("lauf") or {}).get("D") or 0) - 685) > 0.5:
+            bad.append(f"Dauer zum Nachbarn {a.get('lauf')}")
+        P0 = (a.get("lauf") or {}).get("P0") or 0
+        anz = []
+        for p, b in sorted((a.get("bilder") or {}).items(), key=lambda kv: float(kv[0])):
+            th = b.get("th") or [0, 0]
+            anz.append(b.get("anzeige"))
+            if not b.get("lauf"):
+                bad.append(f"{p}: kein Lauf")
+            # Linie erst, wenn vom alten Kreis nur der Punkt da ist: solange das Ende vor dem unteren Punkt liegt, bleibt
+            # die Spitze dort
+            if th[0] < A0 - 0.01 and th[1] > A0 + 0.01:
+                bad.append(f"{p}: Linie läuft vor dem Ende des alten Kreises {th}")
+        if anz[:2] != ["mailButton", "mailButton"] or anz[-1] != "addressBookButton":
+            bad.append(f"angezeigter Bereich {anz}")
+        th44 = ((a.get("bilder") or {}).get("0.44") or {}).get("th") or [0, 0]
+        if not (A0 < th44[1] <= P0 + 0.01):
+            bad.append(f"bei 44 % keine Linie zwischen den Kreisen {th44}")
+        punkte = ((a.get("bilder") or {}).get("0.44") or {}).get("punkte") or []
+        ruhe = a.get("linieRuhe") or []
+        if not punkte or max((math.dist(p, q) for p, q in zip(punkte, ruhe)), default=0) < 30:
+            bad.append("bei 44 % leuchtet zwischen den Kreisen nichts")
+        z = a.get("ziel") or {}
+        if z.get("bereich") != "addressBookButton" or not z.get("ring") or math.dist(z["ring"], z.get("sym") or [0, 0]) > 1 or a.get("ende") != [False, False]:
+            bad.append(f"nach dem Lauf {z.get('bereich')} {z.get('ring')} {z.get('sym')} {a.get('ende')}")
+        if abs((a.get("weit") or 0) - 785) > 0.5:
+            bad.append(f"Mail zu Settings {a.get('weit')} ms")
+        u = a.get("umlenken") or {}
+        if u.get("z") != u.get("soll") or not u.get("vor") or not u.get("nach") or max(abs(x - y) for x, y in zip(u["vor"], u["nach"])) > 0.5:
+            bad.append(f"Umlenken mit Sprung {u}")
+        if (a.get("umgelenkt") or {}).get("bereich") != "calendarButton":
+            bad.append(f"nach dem Umlenken {(a.get('umgelenkt') or {}).get('bereich')}")
+        o = out.get("aus") or {}
+        for k, ziel in (("reduziert", "calendarButton"), ("kontrast", "mailButton"), ("schalter", "calendarButton")):
+            v = o.get(k) or {}
+            kk = v.get("k") or {}
+            if v.get("lauf") or kk.get("bereich") != ziel or not kk.get("ring") or math.dist(kk["ring"], kk.get("sym") or [0, 0]) > 1:
+                bad.append(f"{k}: Lauf {v.get('lauf')} Kreis {kk.get('bereich')} {kk.get('ring')} {kk.get('sym')}")
+        if not o.get("wiederAn"):
+            bad.append("Schalter wieder an: kein Lauf")
+        if o.get("umsortiert"):
+            bad.append("Lauf beim Umsortieren")
+        nu = o.get("nachUmsortieren") or {}
+        if nu.get("z") != 0 or abs((nu.get("D") or 0) - 685) > 0.5 or (o.get("nachUmsortierenKreis") or {}).get("bereich") != "calendarButton":
+            bad.append(f"nach Umsortieren {nu} {(o.get('nachUmsortierenKreis') or {}).get('bereich')}")
+        if sw.get("an") != "on" or not sw.get("float"):
+            bad.append(f"schwebend nicht geöffnet {sw.get('an')} {sw.get('float')}")
+        elif sw.get("state") == "on" and not sw.get("lauf"):
+            bad.append("schwebend kein Lauf")
+        elif sw.get("lauf") and max((math.dist(p, q) for p, q in zip(sw.get("punkte") or [], ruhe)), default=0) < 30:
+            bad.append("schwebend bei 44 % keine Linie")
+        return not bad, f"abweichend: {bad} {out}"
+    check("Seitenleiste: Glasröhre läuft beim Wechsel als Lichtlinie zum neuen Bereich (Inhalt sofort, Linie erst nach dem alten "
+          "Kreis, 685 / 785 ms, Umlenken ohne Sprung, sichtbare Reihenfolge), kein Lauf beim Umsortieren, bei Bewegung reduzieren, "
+          "Kontrast erhöhen und mit „Color glow“ aus; schwebend gleich", sidebar_roehre_lauf, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

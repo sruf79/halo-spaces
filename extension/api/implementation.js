@@ -1878,6 +1878,127 @@ function motionMs(ms) {
   return ms;
 }
 
+// Glasröhre, Lauf zwischen zwei Bereichen (Board …UD8pw, Fassung 23 des designers, Zeichnung roehre23.py plan() und mal8()):
+// Kreis und Licht gehen bis auf einen Punkt zurück, eine Lichtlinie läuft auf der Ringlinie und der Mittellinie der
+// Röhre zum neuen Symbol, dort wachsen Kreis und Licht wieder. Reine Rechnung ohne Fenster (Logik-Tests):
+// Weg-Maß x in px bei Halbmesser 20: Abschnitt i belegt [i·P0, i·P0 + A0] auf dem Halbkreis (oben 0, unten A0, links und
+// rechts gleich), danach die Gerade bis zum nächsten Kreis; P0 = A0 + Abschnittshöhe − 40. Ein ruhender Kreis z ist das
+// Stück [z·P0, z·P0 + A0]. Zeiten in ms: Kreis zurück 240, Linie 125 (+25 je weiterem Bereich), Licht wächst 320
+const ROEHRE_A0 = Math.PI * 20;
+const roehreKl = x => Math.min(1, Math.max(0, x));
+const roehreSs = t => (t = roehreKl(t), t * t * (3 - 2 * t));
+const roehreCo = t => (t = roehreKl(t), 0.5 - 0.5 * Math.cos(Math.PI * t));
+// (Hermite-Kurve: Anfang und Ende mit der Steigung m, damit die Linie so schnell ankommt, wie der Kreis wächst)
+const roehreHer = (x, m) => m * (x ** 3 - 2 * x * x + x) + 3 * x * x - 2 * x ** 3 + m * (x ** 3 - x * x);
+// plan: aus dem jetzigen Stand (Stück th = [Ende, Spitze], Licht X und Fläche Y je Abschnitt als Map 0…1, Schweif c)
+// zum Ziel z; liefert die Dauer D und f(p) für p = 0…1 mit { X, th, c, F (Länge des Schweifs), Y, gs (Schein der Linie) }
+function roehrePlan([t, h], z, X0, c0, Y0, P0) {
+  const A0 = ROEHRE_A0, T1 = 240, TL = 125, TB = 320, LL = 38, kl = roehreKl;
+  const zt = z * P0, zh = zt + A0, ab = zt >= h - 0.01, auf = zh <= t + 0.01;
+  const misch1 = (M0, aus, an) => {
+    const M = new Map();
+    for (const [i, s] of M0) {
+      if (i != z) {
+        M.set(i, s * (1 - aus));
+      }
+    }
+    const s0 = M0.get(z) || 0;
+    M.set(z, s0 + (1 - s0) * an);
+    return M;
+  };
+  if (!ab && !auf) {
+    // (Ziel liegt im jetzigen Stück, etwa beim Umlenken zurück: von dort aus zum vollen Kreis)
+    const f1 = 1 - (h - t) / A0, D1 = T1 * Math.sqrt(kl(f1)), D = D1 + TB;
+    return { D, f: p => {
+      const x = p * D, q = D1 ? 1 - (1 - kl(x / D1)) ** 2 : 1;
+      return { X: misch1(X0, kl(x / 240), kl(x / D)), th: [t + (zt - t) * q, h + (zh - h) * q], c: c0 * (1 - q), F: 48, Y: misch1(Y0, q, q), gs: 1 };
+    } };
+  }
+  const n = h - t, D1 = T1 * Math.sqrt(kl(n / A0)), von = ab ? h : t, bis = ab ? zt : zh, W = Math.abs(bis - von), v0 = 2 * A0 / T1;
+  const D2 = W < 1 ? 0 : Math.min((W + LL) / v0 * 1.2, TL + 25 * Math.max(0, (W - P0 + A0) / P0));
+  const lag = D2 * Math.min(0.34, LL / (W + LL)), D = D1 + D2 + TB, m = W ? v0 * (D2 - lag) / W : 1, ziel = ab ? 1 : -1;
+  return { D, f: p => {
+    const x = p * D, q1 = D1 ? kl(x / D1) ** 2 : +(x >= 0), y = x - D1;
+    const weg = e => von + (bis - von) * (D2 ? roehreHer(kl(e / (D2 - lag)), Math.min(1.6, m)) : 1);
+    const vorn = weg(y), hinten = weg(y - lag), g = 1 - (1 - kl((y - D2) / T1)) ** 2;
+    let a, b;
+    if (ab) {
+      a = q1 < 1 ? t + n * q1 : hinten;
+      b = y > D2 ? zt + A0 * g : vorn;
+      if (y > D2) {
+        a = zt;
+      }
+    } else {
+      b = q1 < 1 ? h - n * q1 : hinten;
+      a = y > D2 ? zh - A0 * g : vorn;
+      if (y > D2) {
+        b = zh;
+      }
+    }
+    return { X: misch1(X0, kl(x / Math.max(1, D1)), kl((y - D2) / TB)), th: [a, b],
+      c: y >= D2 ? 0 : x < 0 ? c0 : c0 + (ziel - c0) * roehreSs(x / Math.max(40, D1 * 0.8)),
+      F: y < 0 && n > A0 * 0.9 ? 24 : 48, Y: misch1(Y0, roehreCo(kl(x / Math.max(1, D1))), roehreCo((y - D2) / T1)), gs: 1 };
+  } };
+}
+// Weg-Maß x (Halbmesser 20) in Länge auf dem gezeichneten Weg mit Halbmesser rr und Abschnittshöhe a
+function roehreWeg(x, P0, a, rr) {
+  const HK = Math.PI * rr, PL = HK + a - 2 * rr, i = Math.floor(x / P0 + 1e-9), f = x - i * P0;
+  return i * PL + (f <= ROEHRE_A0 ? f / ROEHRE_A0 * HK : HK + (f - ROEHRE_A0) / (P0 - ROEHRE_A0) * (PL - HK));
+}
+// Anteil des Kreises j, der vom Stück th schon bzw. noch steht (0 bis 1, oben 0, unten 1)
+function roehreKreisTeil([t, h], j, P0) {
+  return [roehreKl((t - j * P0) / ROEHRE_A0), roehreKl((h - j * P0) / ROEHRE_A0)];
+}
+// Scheine des Rings am Kreis i: erst ab 60 % stehendem Ring, mit dem Licht (Zeichnung mal8, w)
+function roehreScheinW(th, i, s, P0) {
+  const [fa, fb] = roehreKreisTeil(th, i, P0);
+  return roehreSs(s * 2.2) * roehreSs((fb - fa - 0.6) / 0.4);
+}
+// Winkelausschnitt des Lichts (nur dort, wo der Ring steht, Ende 70° weich, links und rechts gleich): Stufen
+// [Winkel ab oben im Uhrzeigersinn, Deckung] von 0 bis 360°, oder null bei vollem Kreis
+function roehreKeil(fa, fb) {
+  if (fb - fa >= 0.9999) {
+    return null;
+  }
+  const so = 70, kl = roehreKl;
+  let st;
+  if (fa < 0.0001) {
+    const e = fb * (180 + so);
+    st = [[0, 1], [Math.max(0, e - so), 1], [Math.max(0, e - so / 2), 0.5], [e, 0]];
+  } else {
+    const e = 180 - (1 - fa) * (180 + so);
+    st = [[e, 0], [Math.min(180, e + so / 2), 0.5], [Math.min(180, e + so), 1], [180, 1]];
+  }
+  const o = st.map(([a, x]) => [Math.max(0, Math.min(180, a)), x]);
+  if (fa < 0.0001 && st[3][0] > 180) {
+    for (let i = 1; i < 4; i++) {
+      o[i] = [Math.min(180, st[i][0]), st[i][0] > 180 ? 1 - kl((180 - (st[3][0] - so)) / so) : st[i][1]];
+    }
+  }
+  if (fa >= 0.0001 && st[0][0] < 0) {
+    for (let i = 0; i < 3; i++) {
+      o[i] = [Math.max(0, st[i][0]), st[i][0] < 0 ? kl(-st[0][0] / so) : st[i][1]];
+    }
+  }
+  return [...o, ...o.map(([a, x]) => [360 - a, x]).reverse()];
+}
+// Lichtfront (rund nach außen): Halbmesser f und weicher Rand w zur Stärke s; voll bis f − w
+function roehreFront(s) {
+  return { f: 20 + 50 * s ** 1.6, w: 8 + 26 * s };
+}
+// Komet: Schichten (von lang nach kurz) mit Deckung o, Breitenfaktor, Anfang A und Ende B auf dem Weg; hinten über die
+// letzten F px Deckung y^1,5 und Breite 55 % auf 100 %
+function roehreKomet(a, b, c, F0, schichten = 14) {
+  const k = Math.abs(c), F = Math.min(b - a, F0), out = [];
+  let v = 0;
+  for (let i = 0; i < schichten; i++) {
+    const y = i / (schichten - 1), zz = 1 - k + k * y ** 1.5, o = v > 0.9999 ? 0 : 1 - (1 - zz) / (1 - v), wl = F * y * (k ? 1 : 0);
+    out.push({ o, breite: 1 - 0.45 * k * (1 - y), A: c > 0 ? a + wl : a, B: c < 0 ? b - wl : b });
+    v = zz;
+  }
+  return out;
+}
+
 // Anteil der Bewegung, den ein Bild weiterrückt: die Zeit seit dem vorigen Bild, höchstens aber BILD_MAX_MS. Ein
 // einzelnes überlanges Bild (der Rechner hängt, Speicher wird aufgeräumt, die Ansicht baut sich nach dem Klick erst
 // auf) hält die Bewegung so nur an, statt sie zu verschlucken: ohne die Grenze war eine Bewegung von 250 ms nach
@@ -16413,14 +16534,20 @@ class CardEnhancer {
         box.className = "mc-roehre";
         const glas = w.document.createElementNS(XHTML, "div");
         glas.className = "mc-roehre-glas";
-        // (Licht im Glas unter dem Kreis; eine spätere Lichtform tauscht nur .mc-roehre-licht und seinen CSS-Block)
-        for (const k of ["licht", "ring"]) {
+        // (Licht im Glas unter dem Kreis; eine spätere Lichtform tauscht nur .mc-roehre-licht und seinen CSS-Block;
+        // die Fläche zeigt sich nur während des Laufs, sonst zeichnet der Ring sie selbst)
+        for (const k of ["licht", "flaeche", "ring"]) {
           const e = w.document.createElementNS(XHTML, "div");
           e.className = `mc-roehre-${k}`;
           glas.append(e);
         }
         box.append(glas);
         bar.prepend(box);
+      } else if (!box.querySelector(".mc-roehre-flaeche")) {
+        // (Röhre einer Fassung ohne Fläche, etwa nach einem Update ohne Neustart)
+        const e = w.document.createElementNS(XHTML, "div");
+        e.className = "mc-roehre-flaeche";
+        box.querySelector(".mc-roehre-ring")?.before(e);
       }
       return box;
     };
@@ -16429,13 +16556,237 @@ class CardEnhancer {
         el.style.setProperty(k, v);
       }
     };
+    // Lauf zwischen zwei Bereichen (Board …UD8pw; Rechnung in roehrePlan): der Zielzustand an .mc-roehre wechselt sofort
+    // wie bisher (Inhalt rechts wartet nie), für die Dauer des Laufs zeigt .mc-roehre-glas eigene Lage und eigenen
+    // Bereich (mc-anzeige, --mt-r-i), die Linie zeichnet ein SVG in der Röhre. Kein Lauf beim Start, beim Umsortieren,
+    // bei geänderter Zahl der Bereiche, ein- oder ausfahrender oder ausgeblendeter Leiste, Ziehen, Schalter „Color glow“
+    // aus, „Bewegung reduzieren“, „Kontrast erhöhen“, erzwungenen Farben, verdecktem Fenster und Abschnitten unter 42 px;
+    // ein laufender Lauf endet dann sofort am Ziel. Fortschritt nach Uhrzeit ab dem ersten Bild nach dem Wechsel.
+    // Für die Prüfungen: w.__mcRoehreLaufHalt = Anteil (0…1) hält den Lauf dort an, w.__mcRoehreLauf() liefert den Stand
+    const SVGNS = "http://www.w3.org/2000/svg";
+    const lauf = { vor: null, akt: null, ab: Date.now() + 3000 };
+    const laufMedien = ["(prefers-reduced-motion: reduce)", "(prefers-contrast: more)", "(forced-colors: active)"];
+    const laufErlaubt = (box, n) => Services.prefs.getBoolPref(GLOW_PREF, true)
+      && !laufMedien.some(q => w.matchMedia(q).matches)
+      && Date.now() >= lauf.ab && !w.document.hidden
+      && !columnBusy() && (!columnHidden() || w.__mcSideFloatState?.() == "on")
+      && !w.__mcSideDrag && !box.parentNode?.querySelector(".spaces-toolbar-button[mc-dragging]")
+      && box.clientHeight / Math.max(1, n) >= 42;
+    const laufEnde = box => {
+      const a = lauf.akt;
+      if (!a) {
+        return;
+      }
+      lauf.akt = null;
+      w.cancelAnimationFrame(a.raf);
+      a.ro?.disconnect();
+      const glas = box.querySelector(":scope > .mc-roehre-glas");
+      box.removeAttribute("mc-lauf");
+      box.parentNode?.removeAttribute("mc-lauf");
+      box.parentNode?.style.removeProperty("--mt-r-neu");
+      for (const k of ["--mt-r-w", "--mt-r-op", "--mt-r-fl"]) {
+        box.style.removeProperty(k);
+      }
+      if (glas) {
+        glas.removeAttribute("mc-anzeige");
+        glas.style.removeProperty("--mt-r-i");
+        const licht = glas.querySelector(".mc-roehre-licht");
+        licht?.style.removeProperty("mask-image");
+        licht?.style.removeProperty("mask-composite");
+        licht?.style.removeProperty("opacity");
+      }
+    };
+    // Wege links und rechts um jeden Kreis (Halbmesser rr), dazwischen die Mittellinie; Farbverlauf senkrecht über die
+    // ganze Röhre aus den Ringfarben der Bereiche in sichtbarer Reihenfolge (gemischt in OKLCH)
+    const laufBau = (box, ids, a, rr, H) => {
+      const glas = box.querySelector(":scope > .mc-roehre-glas");
+      glas.querySelector(":scope > .mc-roehre-lauf")?.remove();
+      const d = w.document, mk = (n, at = {}) => {
+        const e = d.createElementNS(SVGNS, n);
+        for (const [k, v] of Object.entries(at)) {
+          e.setAttribute(k, v);
+        }
+        return e;
+      };
+      const svg = mk("svg", { class: "mc-roehre-lauf", width: "48", height: `${H}`, viewBox: `0 0 48 ${H}`, "aria-hidden": "true" });
+      const id = `mcRoehreVerlauf${Math.random().toString(36).slice(2, 8)}`;
+      const lg = mk("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: "0", y1: "0", x2: "0", y2: `${H}` });
+      const farbe = k => `var(--mt-r-ring-${ids[k]})`;
+      ids.forEach((_, i) => {
+        const m = (i + 0.5) * a;
+        const stops = [[m - rr, farbe(i)], [m + rr, farbe(i)]];
+        if (i < ids.length - 1) {
+          for (const t of [0.2, 0.4, 0.6, 0.8]) {
+            stops.push([m + rr + (a - 2 * rr) * t, `color-mix(in oklch, ${farbe(i)} ${Math.round((1 - t) * 100)}%, ${farbe(i + 1)})`]);
+          }
+        }
+        for (const [y, c] of stops) {
+          const s = mk("stop", { offset: `${Math.max(0, Math.min(1, y / H))}` });
+          s.style.stopColor = c;
+          lg.append(s);
+        }
+      });
+      const defs = mk("defs");
+      defs.append(lg);
+      svg.append(defs);
+      const weg = f => ids.map((_, i) => {
+        const m = (i + 0.5) * a;
+        return `${i ? "L" : "M"}24 ${m - rr}A${rr} ${rr} 0 0 ${f} 24 ${m + rr}`;
+      }).join("");
+      const gruppen = ["sch", "lin"].map(k => {
+        const g = mk("g", { class: `mc-rl-${k}` });
+        const pfade = [];
+        for (let i = 0; i < 14; i++) {
+          for (const f of [0, 1]) {
+            const p = mk("path", { d: weg(f), stroke: `url(#${id})` });
+            g.append(p);
+            pfade.push([i, p]);
+          }
+        }
+        svg.append(g);
+        return { g, pfade };
+      });
+      glas.append(svg);
+      return gruppen;
+    };
+    const laufZeichne = (box, a) => {
+      const s = a.stand, { P0, rr, ids, dunkel } = a;
+      const glas = box.querySelector(":scope > .mc-roehre-glas");
+      // Scheine je Kreis (w), Fläche (Y), Licht (X); angezeigt wird der Kreis, an dem gerade etwas steht
+      const werte = ids.map((_, i) => {
+        const x = s.X.get(i) || 0;
+        return { x, w: roehreScheinW(s.th, i, x, P0), y: s.Y.get(i) || 0 };
+      });
+      let gs = 1, j = a.z, best = -1;
+      werte.forEach((v, i) => {
+        if (v.w > 0) {
+          gs = Math.min(gs, 1 - v.w);
+        }
+        const m = Math.max(v.x, v.w, v.y);
+        if (m > best + 1e-9) {
+          best = m;
+          j = i;
+        }
+      });
+      const v = werte[j];
+      setStyle(glas, "--mt-r-i", `${j}`);
+      if (glas.getAttribute("mc-anzeige") != ids[j]) {
+        glas.setAttribute("mc-anzeige", ids[j]);
+      }
+      box.style.setProperty("--mt-r-w", v.w.toFixed(4));
+      box.style.setProperty("--mt-r-op", roehreSs(v.w * 2).toFixed(4));
+      box.style.setProperty("--mt-r-fl", v.y.toFixed(4));
+      box.parentNode?.style.setProperty("--mt-r-neu", (s.Y.get(a.z) || 0).toFixed(4));
+      // Licht: Front rund nach außen, nur dort, wo der Ring steht (Winkelausschnitt, solange nur ein Licht brennt)
+      const licht = glas.querySelector(".mc-roehre-licht");
+      if (licht) {
+        licht.style.opacity = v.x > 0 ? "1" : "0";
+        const masken = [];
+        if (werte.filter(e => e.x > 0).length == 1) {
+          const [fa, fb] = roehreKreisTeil(s.th, j, P0);
+          const keil = roehreKeil(fa, fb);
+          if (keil) {
+            masken.push(`conic-gradient(from 0deg at 50% 50%, ${keil.map(([g, o]) => `rgba(0, 0, 0, ${o.toFixed(3)}) ${g.toFixed(2)}deg`).join(", ")})`);
+          }
+        }
+        if (v.x < 1) {
+          const { f, w: wr } = roehreFront(v.x);
+          masken.push(`radial-gradient(circle at 50% 50%, #000 ${Math.max(0, f - wr).toFixed(2)}px, rgba(0, 0, 0, 0.82) ${(f - wr * 0.72).toFixed(2)}px, rgba(0, 0, 0, 0.18) ${(f - wr * 0.28).toFixed(2)}px, transparent ${f.toFixed(2)}px)`);
+        }
+        licht.style.maskImage = masken.join(", ") || "none";
+        licht.style.maskComposite = masken.length > 1 ? "intersect" : "add";
+      }
+      // Linie und Bogen als Komet (Stück th auf dem Weg), Schein der Linie hell 50 %, dunkel 75 %
+      const lw = roehreWeg(s.th[0], P0, a.a, rr), lh = roehreWeg(s.th[1], P0, a.a, rr);
+      const schichten = roehreKomet(lw, lh, s.c, s.F);
+      a.gruppen.forEach(({ g, pfade }, k) => {
+        if (!k) {
+          g.style.opacity = (gs * (dunkel ? 0.75 : 0.5)).toFixed(4);
+        }
+        for (const [i, p] of pfade) {
+          const e = schichten[i];
+          p.style.strokeOpacity = e.o.toFixed(4);
+          p.style.strokeWidth = `${((k ? (dunkel ? 1.5 : 2) : 7) * e.breite).toFixed(3)}px`;
+          p.style.strokeDasharray = `${Math.max(0.01, e.B - e.A).toFixed(3)} 9999`;
+          p.style.strokeDashoffset = `${(-e.A).toFixed(3)}`;
+        }
+      });
+    };
+    const laufBild = (box, ts) => {
+      const a = lauf.akt;
+      if (!a || !box.isConnected) {
+        return;
+      }
+      const halt = typeof w.__mcRoehreLaufHalt == "number" ? roehreKl(w.__mcRoehreLaufHalt) : null;
+      if (halt != null) {
+        a.t0 = ts - halt * a.plan.D;
+      }
+      a.t0 ??= ts;
+      a.p = halt ?? Math.min(1, (ts - a.t0) / a.plan.D);
+      a.stand = a.plan.f(a.p);
+      laufZeichne(box, a);
+      if (a.p < 1 || halt != null) {
+        a.raf = w.requestAnimationFrame(t => laufBild(box, t));
+      } else {
+        laufEnde(box);
+      }
+    };
+    const laufStart = (box, tiles, von, z) => {
+      const n = tiles.length, H = box.clientHeight, a = H / n;
+      const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches, rr = dunkel ? 19.75 : 20;
+      const ids = tiles.map(b => b.id), P0 = ROEHRE_A0 + a - 40;
+      const alt = lauf.akt;
+      // (neues Ziel mitten im Lauf: vom jetzigen Stück, Licht und Schein aus weiter, ohne Sprung)
+      const stand = alt?.stand || { th: [von * P0, von * P0 + ROEHRE_A0], X: new Map([[von, 1]]), Y: new Map([[von, 1]]), c: 0 };
+      if (alt) {
+        w.cancelAnimationFrame(alt.raf);
+      }
+      const plan = roehrePlan(stand.th, z, stand.X, stand.c, stand.Y, P0);
+      const akt = { z, zielId: ids[z], ids, P0, a, rr, dunkel, plan, stand, t0: null, p: 0, ro: alt?.ro,
+        gruppen: alt && alt.ids.join() == ids.join() && alt.H == H ? alt.gruppen : laufBau(box, ids, a, rr, H), H };
+      if (!akt.ro) {
+        // Größenänderung der Röhre: sofort am Ziel
+        let erst = true;
+        akt.ro = new w.ResizeObserver(() => {
+          if (erst) {
+            erst = false;
+            return;
+          }
+          laufEnde(box);
+        });
+        akt.ro.observe(box);
+      }
+      lauf.akt = akt;
+      box.setAttribute("mc-lauf", "true");
+      box.parentNode?.setAttribute("mc-lauf", "true");
+      // (erstes Bild gleich dem jetzigen Stand, damit nichts springt)
+      laufZeichne(box, akt);
+      akt.raf = w.requestAnimationFrame(t => laufBild(box, t));
+    };
+    // aus updateGlow: Liste der sichtbaren Knöpfe und Platz des aktiven; startet, lenkt um oder beendet den Lauf
+    const laufWechsel = (box, tiles, i) => {
+      const ids = tiles.map(b => b.id).join();
+      const vor = lauf.vor;
+      lauf.vor = { ids, i, id: i >= 0 ? tiles[i].id : null };
+      if (lauf.akt) {
+        if (vor?.ids != ids || i < 0 || !laufErlaubt(box, tiles.length)) {
+          laufEnde(box);
+        } else if (tiles[i].id != lauf.akt.zielId) {
+          laufStart(box, tiles, lauf.akt.z, i);
+        }
+      } else if (vor && vor.ids == ids && vor.i >= 0 && i >= 0 && vor.id != tiles[i].id && laufErlaubt(box, tiles.length)) {
+        laufStart(box, tiles, vor.i, i);
+      }
+    };
+    w.__mcRoehreLauf = () => lauf.akt ? { z: lauf.akt.z, p: lauf.akt.p, th: lauf.akt.stand.th, D: lauf.akt.plan.D,
+      X: [...lauf.akt.stand.X], Y: [...lauf.akt.stand.Y], P0: lauf.akt.P0 } : null;
     const updateGlow = () => {
       const d = w.document;
       const bar = d.getElementById("spacesToolbar");
       if (!bar) {
         return;
       }
-      // Schalter „Sidebar glow“ aus: Ring bleibt, sein Schein und das Licht im Glas entfallen (mc-glow-aus)
+      // Schalter „Color glow“ aus: Ring bleibt, sein Schein, das Licht im Glas und der Lauf entfallen (mc-glow-aus)
       const glowOn = Services.prefs.getBoolPref(GLOW_PREF, true);
       if (bar.hasAttribute("mc-glow-aus") == glowOn) {
         bar.toggleAttribute("mc-glow-aus", !glowOn);
@@ -16454,6 +16805,7 @@ class CardEnhancer {
         .sort((a, b) => a.offsetTop - b.offsetTop);
       const i = tiles.findIndex(b => b.classList.contains("current"));
       setStyle(box, "--mt-r-n", `${Math.max(1, tiles.length)}`);
+      laufWechsel(box, tiles, i);
       if (i < 0) {
         box.removeAttribute("mc-bereich");
         return;
@@ -16473,6 +16825,9 @@ class CardEnhancer {
         moRoot.observe(w.document.documentElement, { attributes: true, attributeFilter: ["mc-fifth"] });
         bar.__mcGlowMo = mo;
         Services.prefs.addObserver(GLOW_PREF, updateGlow);
+        // (Bewegung reduzieren, Kontrast erhöhen, erzwungene Farben: ein laufender Lauf endet sofort am Ziel)
+        const medien = laufMedien.map(q => w.matchMedia(q));
+        medien.forEach(mq => mq.addEventListener("change", updateGlow));
         this.sideEdgeUpdaters ??= new Set();
         this.sideEdgeUpdaters.add(updateGlow);
         // geschlossenes Hauptfenster: Beobachter gleich austragen (nicht erst beim Deaktivieren)
@@ -16484,6 +16839,12 @@ class CardEnhancer {
         this.restorers.push(() => {
           mo.disconnect();
           moRoot.disconnect();
+          medien.forEach(mq => mq.removeEventListener("change", updateGlow));
+          const box = bar.querySelector(":scope > .mc-roehre");
+          if (box) {
+            laufEnde(box);
+          }
+          delete w.__mcRoehreLauf;
           unglow();
           w.removeEventListener("unload", unglow);
           delete bar.__mcGlowMo;

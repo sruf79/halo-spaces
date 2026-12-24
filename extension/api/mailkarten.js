@@ -2149,8 +2149,14 @@ class EnhancerMailkarten {
     if (command == "cmd_deleteMessage") {
       hdr.folder.deleteMessages([hdr], msgWindow, false, false, null, true);
       const box = card.parentNode;
+      // war die Karte umrandet, träfe ein folgendes Entf sonst die Mail der Liste: bis zur nächsten Wahl nichts
+      const conv = box?.parentNode?.__mcConversation;
+      if (conv && card.classList.contains("mc-selected")) {
+        conv.gesperrt = true;
+      }
       card.remove();
       updateConversationCount(box);
+      conv?.refreshToolbar();
       return;
     }
     const type = command == "cmd_reply" || command == "cmd_replySender" ? T.ReplyToSender

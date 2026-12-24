@@ -192,17 +192,47 @@ test("Archiv: Stummel einer am Server gelöschten POP3-Mail kommt ins Archiv, oh
   const r3 = A.compare(g, [{ messageId: "a", flags: P }, { messageId: "a", flags: 0 }], key, P);
   assert.equal(r3.fresh.length, 0);
   assert.equal(urteil(g, r3).ok, true);
-  // Quelle {a Partial}, Archiv {a ganz} (Rest im Archiv nachgeladen) → nichts kopiert, „✓“
+  // Quelle {a Partial}, Archiv {a ohne Merkmal} → nichts kopiert, aber weiter „partial“, nie „✓“ (die Kopie kann das
+  // Merkmal beim Kopieren verloren haben)
   const r4 = A.compare(q, [{ messageId: "a", flags: 0 }], key, P);
   assert.equal(r4.fresh.length, 0);
-  assert.equal(r4.partial, 0);
-  assert.equal(urteil(q, r4).ok, true);
+  assert.equal(r4.partial, 1);
+  assert.equal(r4.archived, 0);
+  assert.equal(urteil(q, r4).reason, "partial");
   // eine ganze Kopie im Archiv deckt nicht zugleich die ganze und den Stummel derselben ID
   const r5 = A.compare([{ messageId: "a", flags: 0 }, { messageId: "a", flags: P }], [{ messageId: "a", flags: 0 }], key, P);
   eq(r5.fresh.map(key), ["a"]);
   assert.equal(r5.fresh[0].flags, P);
   assert.equal(r5.partial, 1);
   assert.equal(urteil([1, 2], r5).reason, "partial");
+});
+
+test("Archiv: ein POP3-Stummel zählt nie als archiviert, auch wenn seine Kopie das Merkmal „Partial“ verloren hat", () => {
+  const { ArchiveAccount: A } = lade();
+  const P = 0x400;
+  const key = h => A.msgKey(h);
+  const voll = { readable: true, refreshed: "yes", server: null, short: 0, copyFailed: false, stopped: false };
+  const urteil = (n, r) => A.verdict({ ...voll, source: n, archived: r.archived, partial: r.partial });
+  // erster Lauf kopiert den Stummel, die Kopie trägt danach kein Merkmal mehr: zweiter Lauf kopiert nichts, kein „✓“
+  const q = [{ messageId: "a", flags: P }, { messageId: "b", flags: 0 }];
+  const r1 = A.compare(q, [], key, P);
+  eq(r1.fresh.map(key), ["a", "b"]);
+  const r2 = A.compare(q, [{ messageId: "a", flags: 0 }, { messageId: "b", flags: 0 }], key, P);
+  assert.equal(r2.fresh.length, 0);
+  assert.equal(r2.known, 2);
+  assert.equal(r2.partial, 1);
+  assert.equal(r2.archived, 1);
+  assert.equal(urteil(2, r2).ok, false);
+  assert.equal(urteil(2, r2).reason, "partial");
+  // zwei Stummel gleicher ID, eine Kopie ohne Merkmal und eine mit: nichts kopiert, beide partial
+  const r3 = A.compare([{ messageId: "a", flags: P }, { messageId: "a", flags: P }], [{ messageId: "a", flags: 0 }, { messageId: "a", flags: P }], key, P);
+  assert.equal(r3.fresh.length, 0);
+  assert.equal(r3.partial, 2);
+  assert.equal(r3.archived, 0);
+  // eine Kopie gleicher ID reicht nur für einen Stummel, der zweite wird kopiert
+  const r4 = A.compare([{ messageId: "a", flags: P }, { messageId: "a", flags: P }], [{ messageId: "a", flags: 0 }], key, P);
+  assert.equal(r4.fresh.length, 1);
+  assert.equal(r4.partial, 2);
 });
 
 test("Archiv: Ordner mit nicht lesbarer Datenbank liefert null statt einer leeren Liste", () => {

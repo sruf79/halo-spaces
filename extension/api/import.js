@@ -1699,10 +1699,11 @@ const ArchiveAccount = {
   },
   // Vergleich Quelle/Archiv mit Merkmal flag (Partial). Ganze Mails der Quelle gegen ganze Kopien im Archiv; eine
   // unvollständige Kopie zählt für sie nicht, damit die später ganz geladene Mail nachkopiert wird. Unvollständig geladene
-  // Mails der Quelle: mit ganzer Kopie im Archiv (übrig nach den ganzen) gelten sie als archiviert; sonst gegen
-  // unvollständige Kopien abgleichen und, wenn keine da ist, einmal mitkopieren (liegt die Mail am Server nicht mehr, ist
-  // der Stummel alles, was es gibt), aber nie als archiviert werten: sie zählen als partial.
-  // archived: Mails der Quelle mit ganzer Kopie im Archiv
+  // Mails der Quelle zählen immer als partial, nie als archiviert, egal welches Merkmal ihre Kopie im Archiv trägt (ob eine
+  // Kopie das Merkmal behält, ist nicht gemessen). Für das Kopieren werden sie gegen jede übrige Kopie gleicher ID
+  // abgeglichen (mit oder ohne Merkmal) und, wenn keine da ist, einmal mitkopiert (liegt die Mail am Server nicht mehr, ist
+  // der Stummel alles, was es gibt).
+  // archived: ganze Mails der Quelle mit ganzer Kopie im Archiv
   compare(source, dest, key, flag) {
     const whole = x => !(Number(x?.flags) & flag);
     const complete = source.filter(whole), stubs = source.filter(x => !whole(x));
@@ -1716,15 +1717,18 @@ const ArchiveAccount = {
       const k = key(x);
       left.get(k) > 0 ? left.set(k, left.get(k) - 1) : wholeFresh.push(x);
     }
+    for (const x of dest.filter(x => !whole(x))) {
+      const k = key(x);
+      left.set(k, (left.get(k) || 0) + 1);
+    }
     for (const x of stubs) {
       const k = key(x);
       left.get(k) > 0 ? left.set(k, left.get(k) - 1) : open.push(x);
     }
-    const stubFresh = this.missing(open, dest.filter(x => !whole(x)), key).fresh;
-    const copy = new Set([...wholeFresh, ...stubFresh]);
+    const copy = new Set([...wholeFresh, ...open]);
     const fresh = source.filter(x => copy.has(x));
-    return { fresh, known: source.length - fresh.length, partial: open.length,
-      archived: source.length - wholeFresh.length - open.length };
+    return { fresh, known: source.length - fresh.length, partial: stubs.length,
+      archived: complete.length - wholeFresh.length };
   },
   // Kopie gilt als zu klein, wenn sie unter diesem Anteil der Quelle liegt. 0 = aus: die Schwelle wird erst nach einer
   // Messung am echten Konto (Größe Quelle/Kopie) gesetzt, bis dahin zählt keine Kopie als zu klein

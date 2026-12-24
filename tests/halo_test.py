@@ -3509,7 +3509,9 @@ def reading_checks(m, results):
           const longName = "Ladung zu einem bestimmten Termin mit sehr langem Namen für die Kachel.txt";
           list.setAttachmentName(rows[2], longName); await ruhig(200);
           const lt = rows[2].querySelector(".mc-att-title"), lh = parseFloat(cs(lt).lineHeight);
-          out.long = { lines: r1(lt.getBoundingClientRect().height / lh), clipped: lt.scrollHeight > lt.clientHeight + 1, h: r1(rows[2].getBoundingClientRect().height) };
+          // (gekürzt wird der Name, die Endung bleibt dahinter stehen)
+          const ln = lt.querySelector(".attachmentcell-name");
+          out.long = { lines: r1(lt.getBoundingClientRect().height / lh), clipped: ln.scrollHeight > ln.clientHeight + 1, h: r1(rows[2].getBoundingClientRect().height) };
           list.setAttachmentName(rows[2], "Notizen.txt"); await ruhig(100);
           // „Save All“ endet am rechten Rand der rechten Kachelspalte, die Anzahl steht links
           const saveAll = doc.getElementById("attachmentSaveAllMultiple");
@@ -3570,6 +3572,62 @@ def reading_checks(m, results):
               and sg.get("menu") == 4 and sg.get("ctx") == "attachmentItemContext")
         return ok, f"{res}"
     check("Anhänge: Liste offen, alle Dateien ganz sichtbar (auch im niedrigen Fenster), Chevron klappt ruhig zu und auf, alles bündig 16 px vom Rand, Kacheln wie Apple Mail (Symbol, Name zweizeilig, Größe nur im Tooltip, runder Sichern-Knopf, Akzent beim Überfahren), „Save All“ bündig mit der rechten Kachelspalte, ein Anhang ohne Kopfzeile", attachments_layout, results)
+
+    def attachments_ending():
+        # Anhang-Kachel (Leseansicht und Verfassen): ein gekürzter Name zeigt seine Endung immer ganz, auch nach vielen
+        # (auch nicht zusammenfallenden) Leerzeichen; ein kurzer Name bleibt wie bisher
+        namen = ["Rechnung 2026 Dezember Kundennummer 48213.pdf          .html",
+                 "Bericht.pdf" + "\u00a0" * 90 + ".jpeg", "Notizen.txt"]
+        messen = r"""
+          const messen = (item, win) => {
+            const title = item.querySelector(".mc-att-title"), name = title.querySelector(".attachmentcell-name"), ext = title.querySelector(".attachmentcell-extension");
+            const t = title.getBoundingClientRect(), k = item.getBoundingClientRect(), rects = [...ext.getClientRects()], r = rects[0];
+            return { ext: ext.textContent, zeilen: rects.length,
+              ganz: !!r && r.width > 4 && [t, k].every(b => r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5),
+              hoch: Math.round(t.height / parseFloat(win.getComputedStyle(title).lineHeight) * 10) / 10,
+              gekuerzt: name.clientHeight > 0 && name.scrollHeight > name.clientHeight + 1, kurz: title.hasAttribute("mc-long") };
+          };
+          const bild = async (win, el, doc) => { const R = el.getBoundingClientRect();
+            const bm = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(R.left, R.top, R.width, R.height), 2, "white");
+            const cv = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); return cv.toDataURL("image/png").split(",")[1]; };
+        """
+        res = m.js(READING_JS + messen + r"""
+          const NAMEN = %s, out = {};
+          await showMail("Halo Jetzt");
+          const doc = await showMail("Halo Anhänge"), mw = doc.defaultView;
+          const view = doc.getElementById("attachmentView"), list = doc.getElementById("attachmentList");
+          await until(() => list.querySelectorAll(".attachmentItem .mc-att-save").length == 3, 4000);
+          const rows = [...list.querySelectorAll(".attachmentItem")], alt = rows.map(i => i.getAttribute("name"));
+          try {
+            rows.forEach((i, n) => list.setAttachmentName(i, NAMEN[n])); await ruhig(400);
+            out.kacheln = rows.map(i => messen(i, mw));
+            out.png = await bild(mw, view, doc);
+            // zurück zu kurzen Namen: wieder wie vorher
+            rows.forEach((i, n) => list.setAttachmentName(i, alt[n])); await ruhig(400);
+            out.wieder = rows.map(i => messen(i, mw).kurz);
+          } finally { rows.forEach((i, n) => list.setAttachmentName(i, alt[n])); }
+          return out;""" % json.dumps(namen))
+        cw = m.js(COMPOSE_CHECK_JS + messen + r"""
+          const NAMEN = %s;
+          return await withCompose({}, async (cw, cd) => {
+            const atts = [];
+            for (const [i, n] of NAMEN.entries()) { const path = PathUtils.join(PathUtils.profileDir, `halo-endung-${i}.txt`);
+              if (!await IOUtils.exists(path)) await IOUtils.writeUTF8(path, "Erfundene Testdatei\n");
+              const a = Cc["@mozilla.org/messengercompose/attachment;1"].createInstance(Ci.nsIMsgAttachment); a.url = PathUtils.toFileURI(path); a.name = n; a.size = 40345; atts.push(a); }
+            cw.AddAttachments(atts);
+            if (!await till(() => cw.gAttachmentBucket?.itemCount >= 3, 5000)) return { attached: false };
+            await ruhig(1200);
+            const items = [...cd.querySelectorAll("#attachmentBucket > .attachmentItem")];
+            return { attached: true, kacheln: items.map(i => messen(i, cw)), png: await bild(cw, cd.getElementById("attachmentBucket"), cd) }; });""" % json.dumps(namen))
+        dark = m.js("return window.matchMedia('(prefers-color-scheme: dark)').matches;")
+        save_shots({"lesen": res.pop("png", None), "verfassen": cw.pop("png", None)}, "anhang-name", dark)
+        def gut(k):
+            return (len(k) == 3 and [x["ext"] for x in k] == [".html", ".jpeg", ".txt"] and all(x["ganz"] and x["zeilen"] == 1 and x["hoch"] <= 2.2 for x in k)
+                    and k[1]["gekuerzt"] and not k[2]["kurz"])
+        ok = gut(res.get("kacheln") or []) and res.get("wieder") == [False] * 3 and gut(cw.get("kacheln") or [])
+        return ok, f"Lesen {res} Verfassen {cw}"
+    check("Anhänge: gekürzter Name zeigt die Endung immer ganz, auch nach vielen Leerzeichen (Leseansicht und Verfassen)", attachments_ending, results)
 
     def attachments_line():
         # Haarlinie über den Anhängen durchgehend von 16 px links bis 16 px rechts, bei einem und bei mehreren

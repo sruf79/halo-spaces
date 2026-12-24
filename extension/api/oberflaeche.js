@@ -22,6 +22,22 @@ const SPALTE_VOLL = 89;
 // (auch mit Maus) und „Beim Scrollen“ nicht. Linux: kein Weg zum Lesen, daher nie
 const leistenImmer = (os, einstellung) => (os == "Darwin" || os == "WINNT") && einstellung == "Always";
 
+// ctypes-Modul laden: Thunderbird 163 hat es nach moz-src:/// verschoben, 153 und
+// 161 haben es noch unter resource://. Beide Adressen der Reihe nach; erst wenn
+// beide fehlen, wird der letzte Fehler geworfen
+const ladeCtypes = (importieren = ChromeUtils.importESModule.bind(ChromeUtils)) => {
+  const adressen = ["moz-src:///toolkit/components/ctypes/ctypes.sys.mjs", "resource://gre/modules/ctypes.sys.mjs"];
+  let fehler;
+  for (const adresse of adressen) {
+    try {
+      return importieren(adresse);
+    } catch (e) {
+      fehler = e;
+    }
+  }
+  throw fehler;
+};
+
 const Rollbalken = {
   // Systemeinstellung des Macs (AppleShowScrollBars: "Always", "Automatic",
   // "WhenScrolling"), null ohne Eintrag und auf anderen Systemen. Nur lesend;
@@ -44,7 +60,7 @@ const Rollbalken = {
     if (Services.appinfo.OS != "Darwin") {
       return null;
     }
-    const { ctypes } = ChromeUtils.importESModule("resource://gre/modules/ctypes.sys.mjs");
+    const { ctypes } = ladeCtypes();
     const cf = ctypes.open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
     try {
       const ref = ctypes.voidptr_t, abi = ctypes.default_abi, UTF8 = 0x08000100;

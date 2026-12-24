@@ -15,25 +15,34 @@ test("Später senden: gefaltete Kopfzeile fällt samt Folgezeile weg, Groß- und
   assert.equal(SendLater.stripHeader("To: a@x\nx-halo-send-at:\n 1795000000000\nSubject: b\n\nRumpf"), "To: a@x\nSubject: b\n\nRumpf");
 });
 
-// Nachbau eines Entwurfsordners für SendLater.check(): ein fälliger Entwurf, Postausgang und Löschen als Attrappe
-function pruefling(loeschen) {
-  const { SendLater, context } = lade();
+// Entwurf mit Kopfzeile X-Halo-Send-At (at: Sendezeit) als Attrappe
+function entwurf(messageId, at, author = "Halo Test <halo@example.invalid>") {
+  const props = { "x-halo-send-at": String(at) };
+  return { flags: 0, messageId, author, mime2DecodedSubject: `Betreff ${messageId}`, getStringProperty: k => props[k] ?? "", setStringProperty: (k, v) => { props[k] = v; } };
+}
+
+// Nachbau von Entwurfsordnern für SendLater.check(): Postausgang, Löschen und Hinweis als Attrappe; nachweis:
+// Stand des Nachweises vorab (Message-IDs, die dieses Thunderbird geplant hat, und noch zu erfassende Ordner)
+function pruefling(loeschen, hdrs = [entwurf("a@example.invalid", Date.now() - 1000)], nachweis = { ids: ["a@example.invalid"], told: [], altPending: [] }) {
+  const { SendLater, context } = lade({ prefs: nachweis ? { "extensions.mailcards.sendLaterProof": JSON.stringify(nachweis) } : {} });
   context.Services.io.offline = false;
   context.Ci.nsMsgMessageFlags.Expunged = 0x8;
   context.Ci.nsMsgMessageFlags.IMAPDeleted = 0x200000;
-  const props = { "x-halo-send-at": String(Date.now() - 1000) };
-  const hdr = { flags: 0, getStringProperty: k => props[k] ?? "", setStringProperty: (k, v) => { props[k] = v; } };
-  const folder = { server: { type: "imap" }, msgDatabase: { enumerateMessages: () => [hdr] }, deleteMessages: msgs => loeschen(msgs) };
-  const eingestellt = [];
+  const inhalt = [...hdrs];
+  const folder = { URI: "imap://halo@example.invalid/Drafts", server: { type: "imap" }, msgDatabase: { enumerateMessages: () => [...inhalt] },
+    deleteMessages: msgs => loeschen(msgs, inhalt) };
+  const eingestellt = [], hinweise = [];
   SendLater.draftFolders = async () => [folder];
   SendLater.outbox = () => ({});
   SendLater.refresh = async () => true;
   SendLater.jobs = new Map();
+  SendLater.ownAddresses = () => new Set(["halo@example.invalid"]);
+  SendLater.tellNotSent = h => hinweise.push(h.messageId);
   SendLater.queueWithoutHeader = async h => {
     eingestellt.push(h);
     return true;
   };
-  return { SendLater, eingestellt };
+  return { SendLater, eingestellt, hinweise, inhalt, context };
 }
 
 test("Später senden: IMAP „nur als gelöscht markieren“ – ein gesendeter Entwurf mit Merkmal IMAPDeleted geht in der nächsten Runde nicht erneut hinaus", async () => {
@@ -413,9 +422,12 @@ test("Später senden: scheitert das Löschen des Entwurfs, geht die abgelegte Ma
   assert.equal(w.gesendet.length, 1);
 });
 
-test("Später senden: Entwurf aus einer früheren Fassung geht weiter hinaus, einer, aus dem sich die Mail nicht wie gedacht senden lässt, nicht", async () => {
+test("Später senden: Entwurf aus einer früheren Fassung mit Nachweis geht weiter hinaus, einer, aus dem sich die Mail nicht wie gedacht senden lässt, nicht", async () => {
   const w = werkstatt();
-  const alt = raw => w.entwuerfe.lege("alt@x", raw, { "x-halo-send-at": String(Date.now() - 1000) });
+  // Voraussetzung: Nachweis auf diesem Rechner (beim Update erfasst), je Entwurf eine eigene Message-ID
+  w.SendLater.saveProof({ ids: ["alt1@x", "alt2@x", "alt3@x"], told: [], altPending: [] });
+  let n = 0;
+  const alt = raw => w.entwuerfe.lege(`alt${++n}@x`, raw, { "x-halo-send-at": String(Date.now() - 1000) });
   alt("Subject: a\r\nX-Halo-Send-At: 1\r\nX-Enigmail-Draft-Status: N11220\r\n\r\nText\r\n");
   await w.SendLater.check();
   assert.deepEqual([w.gesendet, w.entwuerfe.mails.length], [["Subject: a\r\n\r\nText\r\n"], 0]);
@@ -629,9 +641,226 @@ test("Später senden: eine erst während der Runde fällig gewordene Mail geht n
   SendLater.refresh = async () => { frisch++; return true; };
   const dueIn = SendLater.dueIn.bind(SendLater);
   // erster Blick: noch nichts fällig; zweiter: die Sendezeit ist eben erreicht
-  SendLater.dueIn = (folder, seen) => (++aufrufe == 1 ? [] : dueIn(folder, seen));
+  SendLater.dueIn = (...a) => (++aufrufe == 1 ? [] : dueIn(...a));
   await SendLater.check();
   assert.deepEqual([frisch, eingestellt.length], [0, 0]);
   await SendLater.check();
   assert.deepEqual([frisch, eingestellt.length], [1, 1]);
+});
+
+// Sicherheit: früher ging jede Mail im Entwurfsordner mit X-Halo-Send-At und vergangener Zeit hinaus, auch eine
+// von außen hineingelegte (anderes Gerät, Server). Jetzt nur mit Nachweis auf diesem Rechner
+const VIERTEL = 15 * 60 * 1000;
+const gesendet = x => x.eingestellt.map(h => h.messageId);
+
+test("Später senden: ein Entwurf mit der Kopfzeile, der nach dem Erfassen auftaucht, geht nie hinaus; nach 15 Minuten genau ein Hinweis, der Entwurf bleibt", async () => {
+  const fremd = entwurf("fremd@example.invalid", Date.now() - 1000);
+  const x = pruefling(() => {}, [fremd], { ids: [], told: [], altPending: [] });
+  await x.SendLater.check(true);
+  assert.deepEqual([gesendet(x), x.hinweise], [[], []]); // vor der Wartezeit still (ein zweiter Rechner sendet vielleicht selbst)
+  fremd.setStringProperty("x-halo-send-at", String(Date.now() - VIERTEL - 1000));
+  await x.SendLater.check(true);
+  await x.SendLater.check(true);
+  assert.deepEqual([gesendet(x), x.hinweise, x.inhalt.length], [[], ["fremd@example.invalid"], 1]);
+  assert.equal(x.SendLater.scheduledAt(fremd), 0); // nicht mehr als geplant gezählt
+});
+
+test("Später senden: nach dem Update erfasste Alt-Entwürfe mit eigenem Absender gehen hinaus, mit fremdem Absender nicht", async () => {
+  const eigen = entwurf("eigen@example.invalid", Date.now() - 1000);
+  const anders = entwurf("anders@example.invalid", Date.now() - VIERTEL - 1000, "Mallory <mallory@example.invalid>");
+  const x = pruefling(() => {}, [eigen, anders], { ids: [], told: [], altPending: "all" });
+  await x.SendLater.check(true);
+  await x.SendLater.check(true);
+  assert.deepEqual(gesendet(x), ["eigen@example.invalid"]);
+  assert.deepEqual(x.hinweise, ["anders@example.invalid"]);
+  // ein danach hinzugekommener Alt-Entwurf, auch mit eigenem Absender, wird nicht mehr erfasst
+  const spaeter = entwurf("spaeter@example.invalid", Date.now() - 1000);
+  x.inhalt.push(spaeter);
+  await x.SendLater.check(true);
+  assert.deepEqual(gesendet(x), ["eigen@example.invalid"]);
+});
+
+test("Später senden: ein IMAP-Entwurfsordner wird erst erfasst, wenn er frisch vom Server gelesen ist; bis dahin geht nichts hinaus und kommt kein Hinweis; danach frischt jede Runde ihn von selbst auf (Start ohne Netz)", async () => {
+  const alt = entwurf("alt@example.invalid", Date.now() - VIERTEL - 1000);
+  const x = pruefling(() => {}, [alt], { ids: [], told: [], altPending: "all" });
+  let gefragt = 0, frisch = false;
+  x.SendLater.refresh = async () => { gefragt++; return frisch; };
+  await x.SendLater.check(true); // Runde nach dem Start: Server antwortet nicht
+  assert.deepEqual([gesendet(x), x.hinweise, gefragt], [[], [], 1]);
+  assert.equal(JSON.stringify(x.SendLater.proof().altPending), JSON.stringify(["imap://halo@example.invalid/Drafts"]));
+  frisch = true;
+  await x.SendLater.check(false); // Zeitgeber-Runde ohne update: der vorgemerkte Ordner wird trotzdem aufgefrischt
+  assert.deepEqual([gesendet(x), x.hinweise, gefragt], [["alt@example.invalid"], [], 2]);
+  assert.equal(JSON.stringify(x.SendLater.proof().altPending), "[]");
+  await x.SendLater.check(false); // erfasst, nichts mehr fällig: kein weiteres Auffrischen
+  assert.equal(gefragt, 2);
+});
+
+test("Später senden: zwei Entwürfe zu einer Planung (kopiert, gleiche Message-ID) – genau eine Mail im Postausgang", async () => {
+  const at = Date.now() - 1000;
+  const x = pruefling(() => {}, [entwurf("a@example.invalid", at), entwurf("a@example.invalid", at)]);
+  await x.SendLater.check();
+  await x.SendLater.check();
+  assert.equal(x.eingestellt.length, 1);
+  assert.deepEqual(x.hinweise, []);
+});
+
+test("Später senden: erster Start nach einem Update erfasst die vorhandenen Entwürfe, eine Neuinstallation keine", () => {
+  for (const [vorher, soll] of [["", []], ["x-other x-halo-send-at", "all"]]) {
+    const { SendLater, context } = lade({ prefs: { "mailnews.customDBHeaders": vorher } });
+    context.Services.wm.getMostRecentWindow = () => null;
+    context.setTimeout = () => 1;
+    SendLater.start();
+    // JSON: Felder aus dem Kontext des Prüflings (eigene Array-Vorlage)
+    assert.equal(JSON.stringify(SendLater.proof()), JSON.stringify({ ids: [], told: [], altPending: soll }));
+  }
+});
+
+test("Später senden: eigener Absender nur mit der Adresse einer eigenen Identität", () => {
+  const { SendLater } = lade();
+  const own = new Set(["halo@example.invalid"]);
+  assert.deepEqual(["Halo <HALO@example.invalid>", "halo@example.invalid", "Mallory <mallory@example.invalid>", "\"halo@example.invalid\" <mallory@example.invalid>", ""]
+    .map(a => SendLater.ownSender(a, own)), [true, true, false, false, false]);
+});
+
+// Zusammenführung Neubau und Nachweis: Aufträge des Neubaus fragen den Nachweis nie, Entwürfe aus früheren Fassungen
+// gehen nur mit ihm hinaus
+const altEntwurf = (w, messageId, at = Date.now() - 1000, props = {}) =>
+  w.entwuerfe.lege(messageId, `Message-ID: <${messageId}>\r\nSubject: alt\r\n\r\nText\r\n`, { "x-halo-send-at": String(at), ...props });
+
+test("Später senden: neu geplante Mail geht mit leerem Nachweis und ganz ohne Einstellung hinaus", async () => {
+  for (const nachweis of [{ ids: [], told: [], altPending: [] }, null]) {
+    const w = await geplant();
+    if (nachweis) {
+      w.SendLater.saveProof(nachweis);
+    } else {
+      w.context.Services.prefs.clearUserPref("extensions.mailcards.sendLaterProof");
+    }
+    await w.SendLater.check();
+    assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.dateien.size], [1, 0, 0]);
+  }
+});
+
+test("Später senden: im selben Ordner geht der Auftrag und der Alt-Entwurf mit Nachweis hinaus, fremde Alt-Entwürfe nicht", async () => {
+  const w = await geplant();
+  w.SendLater.saveProof({ ids: ["eigen@x"], told: [], altPending: [] });
+  altEntwurf(w, "fremd1@x");
+  altEntwurf(w, "eigen@x");
+  altEntwurf(w, "fremd2@x");
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.equal(w.gesendet.length, 2);
+  assert.ok(w.gesendet.some(r => r.includes("<fertig@x>")));
+  assert.ok(w.gesendet.some(r => r.includes("<eigen@x>")));
+  assert.deepEqual(w.entwuerfe.mails.map(m => m.messageId).sort(), ["fremd1@x", "fremd2@x"]);
+  const p = w.SendLater.proof();
+  assert.deepEqual([[...p.ids], [...p.told]], [[], ["eigen@x"]]);
+});
+
+test("Später senden: Planen schreibt keinen Nachweis und schließt das Fenster genau einmal", async () => {
+  const w = werkstatt();
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), true);
+  while (w.SendLater.busy) {
+    await new Promise(r => setTimeout(r, 1));
+  }
+  assert.equal(w.context.Services.prefs.prefHasUserValue("extensions.mailcards.sendLaterProof"), false);
+  assert.equal(w.ablauf.filter(a => a == "zu").length, 1);
+});
+
+test("Später senden: „Offline arbeiten“ in der ersten Runde lässt den Nachweis unberührt", async () => {
+  const x = pruefling(() => {}, [entwurf("alt@example.invalid", Date.now() - 1000)], { ids: [], told: [], altPending: "all" });
+  x.context.Services.io.offline = true;
+  await x.SendLater.check(true);
+  assert.equal(x.SendLater.proof().altPending, "all");
+  assert.deepEqual(gesendet(x), []);
+});
+
+test("Später senden: liefert die erste Runde keinen Entwurfsordner, bleibt „all“ vorgemerkt, ein Auftrag geht trotzdem hinaus", async () => {
+  const w = await geplant();
+  w.SendLater.saveProof({ ids: [], told: [], altPending: "all" });
+  w.SendLater.draftFolders = async () => [];
+  await w.SendLater.check(true);
+  assert.equal(w.gesendet.length, 1);
+  assert.equal(w.SendLater.proof().altPending, "all");
+});
+
+test("Später senden: fremder Entwurf mit Kennung eines anderen Rechners und X-Halo-Send-At wird beim Erfassen übergangen, nie gesendet, kein Hinweis", async () => {
+  const w = werkstatt();
+  w.SendLater.ownAddresses = () => new Set(["halo@example.invalid"]);
+  w.SendLater.saveProof({ ids: [], told: [], altPending: ["entwuerfe"] });
+  const at = Date.now() - 20 * 60 * 1000;
+  const h = altEntwurf(w, "anderswo@x", at, { "x-halo-scheduled": `${at} unbekannt` });
+  h.author = "Halo <halo@example.invalid>";
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.entwuerfe.mails.length], [0, 0, 1]);
+  assert.deepEqual([...w.SendLater.proof().ids], []);
+});
+
+test("Später senden: zwei Entwürfe zu einem Auftrag – genau eine Mail, der zweite bleibt als gewöhnlicher Entwurf", async () => {
+  const w = await geplant();
+  const [erster] = w.entwuerfe.mails;
+  const zweiter = w.entwuerfe.lege("kopie@x", "Entwurf", { "x-halo-scheduled": erster.getStringProperty("x-halo-scheduled") });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.equal(w.gesendet.length, 1);
+  assert.deepEqual(w.entwuerfe.mails, [zweiter]);
+  assert.equal(w.SendLater.scheduledAt(zweiter), 0);
+});
+
+test("Später senden: ohne Hauptfenster geht der Hinweis für einen Entwurf ohne Nachweis nicht verloren", async () => {
+  const fremd = entwurf("fremd@example.invalid", Date.now() - VIERTEL - 1000);
+  const x = pruefling(() => {}, [fremd], { ids: [], told: [], altPending: [] });
+  let fenster = false;
+  x.SendLater.tellNotSent = h => fenster && x.hinweise.push(h.messageId) > 0;
+  await x.SendLater.check();
+  assert.deepEqual([x.hinweise, x.SendLater.proof().told.length, x.SendLater.scheduledAt(fremd) > 0], [[], 0, true]);
+  fenster = true;
+  await x.SendLater.check();
+  await x.SendLater.check();
+  assert.deepEqual([x.hinweise, gesendet(x)], [["fremd@example.invalid"], []]);
+});
+
+test("Später senden: Nachweis aus der Zwischenfassung gilt weiter, danach ist die Message-ID gemeldet statt nachgewiesen", async () => {
+  const x = pruefling(() => {}, [entwurf("x@example.invalid", Date.now() - 1000)], { ids: ["x@example.invalid"], told: [], altPending: [] });
+  await x.SendLater.check();
+  const p = x.SendLater.proof();
+  assert.deepEqual([gesendet(x), [...p.ids], [...p.told]], [["x@example.invalid"], [], ["x@example.invalid"]]);
+});
+
+test("Später senden: zurück und wieder vor – unter alt Geplantes ohne Nachweis geht nie, ein drei Tage überfälliger Auftrag geht in der ersten frischen Runde", async () => {
+  const w = await geplant({}, 3 * 24 * 60 * 60 * 1000);
+  w.SendLater.ownAddresses = () => new Set(["halo@example.invalid"]);
+  w.SendLater.saveProof({ ids: [], told: [], altPending: [] });
+  const h = altEntwurf(w, "unteralt@x", Date.now() - VIERTEL - 1000);
+  h.author = "halo@example.invalid";
+  w.SendLater.tellNotSent = hdr => w.hinweise.push(hdr.messageId) > 0;
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual(w.gesendet.map(r => /<fertig@x>/.test(r)), [true]);
+  assert.deepEqual([w.hinweise, w.entwuerfe.mails.map(m => m.messageId)], [["unteralt@x"], ["unteralt@x"]]);
+});
+
+test("Später senden: Ruhezustand ohne Netz – überfälliger Auftrag und Alt-Entwurf mit Nachweis gehen erst mit frischem Stand hinaus, genau einmal", async () => {
+  const w = await geplant();
+  w.SendLater.saveProof({ ids: ["alt@x"], told: [], altPending: [] });
+  altEntwurf(w, "alt@x");
+  let runde = 0;
+  w.SendLater.refresh = async () => ++runde >= 3;
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.equal(w.gesendet.length, 0);
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.equal(w.gesendet.length, 2);
+});
+
+test("Später senden: verschlüsselter Alt-Entwurf mit Nachweis – nicht gesendet, über zwei Runden genau ein Hinweis, Message-ID gemeldet", async () => {
+  const w = werkstatt();
+  w.SendLater.saveProof({ ids: ["geheim@x"], told: [], altPending: [] });
+  w.entwuerfe.lege("geheim@x", "Content-Type: multipart/encrypted;\r\n protocol=x\r\n\r\nGeheim\r\n", { "x-halo-send-at": String(Date.now() - 1000) });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  const p = w.SendLater.proof();
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.entwuerfe.mails.length, [...p.ids], [...p.told]], [0, 1, 1, [], ["geheim@x"]]);
 });

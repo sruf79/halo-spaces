@@ -19876,11 +19876,15 @@ def server_checks(m, results):
             res = m.js(READING_JS + PLANUNG_JS + r"""
               const id = MailServices.accounts.getAccount("%s").defaultIdentity;
               const alt = SL.draftFolders, k1 = await ordner("Halo Planung 1"), k2 = await ordner("Halo Planung 2"), out = {}, raus = [], echt = SL.queueWithoutHeader;
+              const stand = Services.prefs.getStringPref("extensions.mailcards.sendLaterProof", "");
               SL.draftFolders = async () => [k1, k2]; SL.queueWithoutHeader = async h => { raus.push(h.mime2DecodedSubject); return false; };
               const fenster = () => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose);
               try {
                 k2.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage([`From: <${id.email}>`, `X-Identity-Key: ${id.key}`, "To: anna@example.invalid", "Subject: Halo Plan offen", `Date: ${rfc(new Date())}`,
                   "Message-ID: <halo-plan-offen@example.invalid>", `X-Halo-Send-At: ${um(1, 8)}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Erfundener Entwurf.", ""].join("\r\n"));
+                // Entwurf aus einer früheren Fassung, beim Update erfasst (Nachweis), sonst ginge er nie hinaus
+                const nachweis = SL.proof() || { ids: [], told: [], altPending: [] };
+                SL.saveProof({ ...nachweis, ids: [...nachweis.ids, "halo-plan-offen@example.invalid"] });
                 await bis(() => shown() && EN.scheduledCount == 1, "Zeile „Send Later“", 6000);
                 await zeige(row().uri); await bis(() => a3.gDBView.rowCount == 1, "geplante Mail in der Liste", 6000);
                 const hdr = a3.gDBView.getMsgHdrAt(0); a3.threadTree.selectedIndex = 0; await ruhig(500);
@@ -19894,11 +19898,47 @@ def server_checks(m, results):
               } finally {
                 for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
                 await aufraeumen(alt, k1, k2); SL.queueWithoutHeader = echt;
+                Services.prefs.setStringPref("extensions.mailcards.sendLaterProof", stand);
               }
               return out;""" % key)
             ok = res.get("offen") == {"entwurf": True, "selbe": True, "identitaet": True} and res.get("waehrend") == [] and res.get("danach") is True
             return ok, f"{res}"
         check("Testkonto: „Send Later“ öffnet die geplante Mail zum Bearbeiten, solange sie offen ist, wird sie nicht gesendet", scheduled_open, results)
+
+        def scheduled_without_proof():
+            # Sicherheit: früher ging jeder Entwurf mit X-Halo-Send-At und vergangener Zeit hinaus, auch ein von außen
+            # hineingelegter. Jetzt nur, was dieses Thunderbird geplant oder beim Update erfasst hat. Gegenprobe: ein beim
+            # Erfassen schon vorhandener Alt-Entwurf mit eigenem Absender geht hinaus; danach dazugekommen: bleibt liegen,
+            # nach 15 Minuten über der Sendezeit genau ein Hinweis, nichts im Postausgang
+            res = m.js(READING_JS + PLANUNG_JS + r"""
+              const id = MailServices.accounts.getAccount("%s").defaultIdentity;
+              const alt = SL.draftFolders, k1 = await ordner("Halo Planung 1"), out = {}, raus = [], hinweise = [];
+              const echt = SL.queueWithoutHeader, echtHinweis = SL.tellNotSent, stand = Services.prefs.getStringPref("extensions.mailcards.sendLaterProof", "");
+              SL.draftFolders = async () => [k1]; SL.queueWithoutHeader = async h => { raus.push(h.mime2DecodedSubject); return false; };
+              SL.tellNotSent = h => hinweise.push(h.mime2DecodedSubject);
+              const lege = (subject, at) => k1.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage([`From: <${id.email}>`, "To: anna@example.invalid", `Subject: ${subject}`,
+                `Date: ${rfc(new Date())}`, `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, `X-Halo-Send-At: ${at}`, "MIME-Version: 1.0",
+                "Content-Type: text/plain; charset=UTF-8", "", "Erfundener Entwurf.", ""].join("\r\n"));
+              const finde = subject => [...k1.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == subject);
+              try {
+                lege("Halo Erfasst", Date.now() - 1000);
+                await bis(() => finde("Halo Erfasst"), "Alt-Entwurf im Ordner", 6000);
+                SL.saveProof({ ...(SL.proof() || { ids: [], told: [] }), altPending: [k1.URI] }); // erster Start nach dem Update
+                await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(true); out.erfasst = [...new Set(raus)]; // auch der 30-s-Zeitgeber kann sie schon genommen haben
+                lege("Halo Fremd", Date.now() - 16 * 60 * 1000);
+                await bis(() => finde("Halo Fremd"), "neuer Entwurf im Ordner", 6000);
+                await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(true);
+                await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(true);
+                out.raus = raus.filter(s => s == "Halo Fremd").length; out.hinweise = [...hinweise]; out.bleibt = !!finde("Halo Fremd");
+              } finally {
+                SL.queueWithoutHeader = echt; SL.tellNotSent = echtHinweis;
+                Services.prefs.setStringPref("extensions.mailcards.sendLaterProof", stand);
+                await aufraeumen(alt, k1);
+              }
+              return out;""" % key)
+            ok = res.get("erfasst") == ["Halo Erfasst"] and res.get("raus") == 0 and res.get("hinweise") == ["Halo Fremd"] and res.get("bleibt") is True
+            return ok, f"{res}"
+        check("Testkonto: Später senden – ein Entwurf mit Sendezeit ohne Nachweis geht nicht hinaus, ein Hinweis, er bleibt; erfasster Alt-Entwurf geht", scheduled_without_proof, results)
 
         def outbox_held():
             # Thunderbirds „Später senden“ (Datei-Menü, Postausgang) hält die Mail zurück; halo.spaces sendet im Hintergrund

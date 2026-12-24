@@ -322,6 +322,11 @@ const SEND_AT = "x-halo-send-at";
 const SCHEDULED = "x-halo-scheduled";
 // Datei ohne Entwurf (Planung abgesagt): so lange nach der Sendezeit aufheben
 const SEND_LATER_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+// Nachweis für Entwürfe aus früheren Fassungen (nur X-Halo-Send-At, kein Auftrag)
+const SEND_PROOF = "extensions.mailcards.sendLaterProof";
+// Entwurf ohne Nachweis: Hinweis erst 15 Minuten nach der Sendezeit (ein zweiter
+// Rechner mit einer früheren Fassung sendet ihn bis dahin selbst)
+const SEND_ALT_GRACE = 15 * 60 * 1000;
 // Postausgang im Hintergrund senden wie Thunderbird selbst: dessen
 // automatischer Weg (nsMsgSendLater, Zeitgeber nach „Nachricht im Postausgang
 // abgelegt“) überspringt Mails mit dem Flag „Queued“, also die mit
@@ -414,13 +419,15 @@ const SendLater = {
     }
     return parts.join("");
   },
-  // Hinweis als Karte im Fenster (eigene Funktion: der Test ersetzt sie, Marionette schlösse den Dialog selbst)
+  // Hinweis als Karte im Fenster (eigene Funktion: der Test ersetzt sie, Marionette schlösse den Dialog selbst).
+  // false: kein Hauptfenster, nichts gezeigt
   notify(text, win = Services.wm.getMostRecentWindow("mail:3pane")) {
     if (!win || win.closed) {
-      return;
+      return false;
     }
     const P = Services.prompt;
     P.asyncAlert(win.browsingContext.top, P.MODAL_TYPE_WINDOW, tr("Send Later"), text).catch(e => log("send later notice error", e));
+    return true;
   },
   // Entwürfe, die gerade in einem Verfassen-Fenster offen sind: ihre Adressen und die Kennungen geplanter Mails
   // (beim Speichern wechselt die Adresse, beim Planen fehlt sie kurz)
@@ -441,6 +448,57 @@ const SendLater = {
     if (missing.length) {
       Services.prefs.setCharPref("mailnews.customDBHeaders", [...have, ...missing].join(" "));
     }
+    return have.includes(SEND_AT); // true: halo.spaces lief in diesem Profil schon
+  },
+  // Nachweis (nur für Entwürfe aus früheren Fassungen: X-Halo-Send-At, kein Auftrag): gesendet wird ein solcher
+  // Entwurf nur, wenn seine Message-ID in ids steht. Erfasst wird beim ersten Start nach dem Update je Entwurfsordner
+  // einmal (altPending, "all" bis zur ersten Runde), nur mit eigenem Absender; was später mit der Kopfzeile
+  // auftaucht, geht nie hinaus. told: schon gemeldet oder gesendet, kein (weiterer) Hinweis
+  proof() {
+    try {
+      const p = JSON.parse(Services.prefs.getStringPref(SEND_PROOF, ""));
+      if (p && Array.isArray(p.ids)) {
+        return { ids: p.ids, told: Array.isArray(p.told) ? p.told : [], altPending: p.altPending == "all" || Array.isArray(p.altPending) ? p.altPending : [] };
+      }
+    } catch {} // gewollt: fehlt oder kaputt, wie neu
+    return null;
+  },
+  saveProof(p) {
+    Services.prefs.setStringPref(SEND_PROOF, JSON.stringify({ ids: p.ids.slice(-500), told: p.told.slice(-500), altPending: p.altPending }));
+  },
+  // eigener Absender: Adresse im From eines Entwurfs gehört zu einer eigenen Identität
+  ownSender(author, own) {
+    const m = /<([^<>]+)>\s*$/.exec(author || "");
+    const addr = (m ? m[1] : author || "").trim().toLowerCase();
+    return !!addr && own.has(addr);
+  },
+  ownAddresses() {
+    return new Set([...MailServices.accounts.allIdentities].map(i => (i.email || "").toLowerCase()).filter(Boolean));
+  },
+  // Hinweis für einen Entwurf mit Sendezeit, der ohne Nachweis liegen bleibt; false: nicht gezeigt
+  tellNotSent(hdr) {
+    return this.notify(tr("“{s}” was not sent. It is in Drafts: open it and send it again.", { s: hdr.mime2DecodedSubject || tr("(no subject)") }));
+  },
+  // Entwurf aus einer früheren Fassung: nur X-Halo-Send-At, keine Kennung, kein Auftrag. Sendezeit, sonst 0
+  altAt(hdr) {
+    return !hdr.getStringProperty(SCHEDULED) && Number(hdr.getStringProperty(SEND_AT)) > 0 && !this.jobFor(hdr) ? this.scheduledAt(hdr) : 0;
+  },
+  // einmal je Entwurfsordner nach dem Update: Entwürfe aus früheren Fassungen mit eigenem Absender bekommen den
+  // Nachweis. false: Ordner nicht lesbar, bleibt vorgemerkt
+  capture(folder, ids, told) {
+    let db;
+    try {
+      db = folder.msgDatabase;
+    } catch {
+      return false;
+    }
+    const own = this.ownAddresses();
+    for (const hdr of db.enumerateMessages()) {
+      if (this.altAt(hdr) && hdr.messageId && !told.has(hdr.messageId) && this.ownSender(hdr.author, own)) {
+        ids.add(hdr.messageId);
+      }
+    }
+    return true;
   },
   // im Verfassen-Fenster: Pfeil mit Menü neben „Senden“
   hook(win, cleanups) {
@@ -921,7 +979,11 @@ const SendLater = {
     }
   },
   start() {
-    this.ensureHeaderIndexed();
+    const before = this.ensureHeaderIndexed();
+    if (!this.proof()) {
+      // erster Start mit Nachweis: nach einem Update die vorhandenen Entwürfe erfassen, nach einer Neuinstallation keine
+      this.saveProof({ ids: [], told: [], altPending: before ? "all" : [] });
+    }
     const win = Services.wm.getMostRecentWindow("mail:3pane");
     if (this.timer) {
       return;
@@ -966,19 +1028,32 @@ const SendLater = {
       return;
     }
     this.busy = true;
+    let proof = null, before = "", ids = null, told = null;
     try {
       await this.clearCopies().catch(e => log("send later copy error", e));
       if (Services.io.offline) {
         return;
       }
       const jobs = await this.loadJobs();
-      const folders = new Set(await this.draftFolders());
+      const drafts = await this.draftFolders();
+      const folders = new Set(drafts);
       for (const job of jobs.values()) {
         const folder = job.folder && MailServices.folderLookup.getFolderForURL(job.folder);
         if (folder) {
           folders.add(folder);
         }
       }
+      // Nachweis: nur für Entwürfe aus früheren Fassungen (X-Halo-Send-At ohne Auftrag). Aufträge fragen ihn nie
+      proof = this.proof() || { ids: [], told: [], altPending: [] };
+      before = JSON.stringify(proof);
+      if (proof.altPending == "all" && drafts.length) {
+        proof.altPending = drafts.map(f => f.URI);
+      }
+      if (!Array.isArray(proof.altPending)) {
+        proof = null; // Entwurfsordner noch nicht bekannt: in dieser Runde nur Aufträge, die nächste Runde wieder
+      }
+      ids = new Set(proof?.ids);
+      told = new Set(proof?.told);
       const seen = new Set(); // geplante Mails, deren Entwurf noch liegt
       let complete = update; // alle Ordner frisch gelesen
       let reached = true; // kein Abruf gescheitert
@@ -987,12 +1062,27 @@ const SendLater = {
         // Maßgeblich ist der Stand auf dem Server: am Handy gelöscht heißt nicht senden. Ohne frischen Stand
         // (keine Verbindung) in dieser Runde nichts senden, die nächste versucht es wieder
         const imap = folder.server?.type == "imap";
-        const ask = imap && (update || this.dueIn(folder).length > 0);
+        // noch nicht erfasster Ordner: in jeder Runde auffrischen, bis er erfasst ist (auch nach einem Start ohne Netz)
+        const pending = !!proof && proof.altPending.includes(folder.URI);
+        const ask = imap && (update || pending || this.dueIn(folder, null, ids).length > 0);
         if (ask && !(await this.refresh(folder))) {
           complete = reached = false;
           continue;
         }
-        const due = this.dueIn(folder, seen);
+        // (lokaler Ordner sofort; IMAP hier nur nach geglücktem Abruf)
+        if (pending && this.capture(folder, ids, told)) {
+          proof.altPending = proof.altPending.filter(u => u != folder.URI);
+        }
+        const unproven = [];
+        const due = this.dueIn(folder, seen, ids, proof ? unproven : null);
+        for (const hdr of unproven) {
+          // ohne Nachweis: geht nie hinaus; einmal Hinweis, eigenes Merkmal weg, Entwurf bleibt. Ohne Hauptfenster
+          // gilt er als noch nicht gemeldet und kommt in einer späteren Runde wieder dran
+          if (!told.has(hdr.messageId) && this.tellNotSent(hdr)) {
+            told.add(hdr.messageId);
+            hdr.setStringProperty(SEND_AT, "");
+          }
+        }
         // (erst eben fällig geworden, noch nicht aufgefrischt: die nächste Runde)
         if (!due.length || imap && !ask) {
           continue;
@@ -1005,21 +1095,34 @@ const SendLater = {
         for (const hdr of due) {
           try {
             const job = this.jobFor(hdr);
-            const result = job ? await this.queueJob(job, outbox) : await this.queueWithoutHeader(hdr, outbox);
-            if (result === null) {
-              // nicht so zu senden, wie sie gedacht war: Entwurf bleibt, einmal Bescheid geben
-              this.unmark(hdr);
-              if (job) {
-                await this.dropJob(job);
+            if (!job) {
+              if (hdr.getStringProperty(SCHEDULED)) {
+                // zweiter Entwurf zu einem Auftrag, der in dieser Runde schon hinausging: bleibt als gewöhnlicher Entwurf
+                this.unmark(hdr);
+                continue;
               }
-              this.notify(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
-            } else if (result) {
-              done.push(hdr);
+              // Entwurf aus einer früheren Fassung: nur mit Nachweis, und je Nachweis eine Mail (eine Kopie mit
+              // gleicher Message-ID geht nicht zusätzlich hinaus)
+              if (!ids.has(hdr.messageId)) {
+                continue;
+              }
+            }
+            const result = job ? await this.queueJob(job, outbox) : await this.queueWithoutHeader(hdr, outbox);
+            if (result === null || result) {
               // gleich als erledigt vermerken: scheitert das Löschen unten, ginge die Mail sonst in der nächsten Runde erneut
               this.unmark(hdr);
               if (job) {
                 await this.dropJob(job);
+              } else {
+                ids.delete(hdr.messageId);
+                told.add(hdr.messageId);
               }
+            }
+            if (result === null) {
+              // nicht so zu senden, wie sie gedacht war: Entwurf bleibt, einmal Bescheid geben
+              this.notify(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
+            } else if (result) {
+              done.push(hdr);
             }
           } catch (e) {
             log("send later queue error", e);
@@ -1075,12 +1178,20 @@ const SendLater = {
     } catch (e) {
       log("send later check error", e);
     } finally {
+      if (proof) {
+        const after = { ...proof, ids: [...ids], told: [...told] };
+        if (JSON.stringify(after) != before) {
+          this.saveProof(after);
+        }
+      }
       this.busy = false;
       enhancer?.countScheduled(); // Zeile „Send Later“ in den Favoriten
     }
   },
-  // fällige Entwürfe eines Ordners; seen sammelt die Kennungen aller noch vorhandenen geplanten Mails
-  dueIn(folder, seen = null) {
+  // fällige Entwürfe eines Ordners; seen sammelt die Kennungen aller noch vorhandenen geplanten Mails. ids: Nachweis
+  // für Entwürfe aus früheren Fassungen (ohne ihn ist keiner fällig); unproven sammelt die ohne Nachweis, die
+  // 15 Minuten über der Sendezeit liegen
+  dueIn(folder, seen = null, ids = null, unproven = null) {
     let db;
     try {
       db = folder.msgDatabase;
@@ -1099,14 +1210,21 @@ const SendLater = {
       if (!at) {
         continue;
       }
+      const isOpen = open.size && (open.has(job?.id) || open.has(folder.getUriForMsg(hdr)));
       if (job) {
         seen?.add(job.id);
       } else if (hdr.getStringProperty(SCHEDULED)) {
         continue; // auf einem anderen Rechner geplant, nur der hat die fertige Mail
+      } else if (!ids?.has(hdr.messageId)) {
+        // Entwurf aus einer früheren Fassung ohne Nachweis auf diesem Rechner: geht nie hinaus
+        if (unproven && !isOpen && now - at >= SEND_ALT_GRACE) {
+          unproven.push(hdr);
+        }
+        continue;
       }
       // gerade zum Bearbeiten geöffnet: nicht unter der Hand senden, sonst ginge sie mit „Senden“ dort
       // ein zweites Mal hinaus; nach dem Schließen nimmt die nächste Runde sie. Veraltete sofort, für den Hinweis
-      if ((at <= now || job?.stale) && !(open.size && (open.has(job?.id) || open.has(folder.getUriForMsg(hdr))))) {
+      if ((at <= now || job?.stale) && !isOpen) {
         due.push(hdr);
       }
     }

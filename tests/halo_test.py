@@ -35263,6 +35263,40 @@ Neu
         return ok, f"{res}"
     check("Aufgaben: Serie für alle verschieben oder ganztägig machen und gleich danach nur ein Vorkommen ändern (langsamer Server) – beides bleibt, die Ausnahme sitzt am verschobenen Vorkommen", task_quick_series, results)
 
+    def task_window_dup_typing():
+        # Eigenes Aufgabenfenster: ⌘D (am Mac, sonst Strg+D) dupliziert nicht, während im Titelfeld getippt wird;
+        # außerhalb eines Felds dupliziert es weiter.
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const t = new CalTodo(); t.title = "Halo Fenster Dup"; t.calendar = c;
+          const id = (await c.addItem(t)).id;
+          const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+          const alle = async () => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_TYPE_TODO, 0, null, null)).filter(i => i.title == "Halo Fenster Dup");
+          const mac = Services.appinfo.OS == "Darwin";
+          const out = {};
+          try {
+            w.modifyEventWithDialog(await c.getItem(id), true);
+            const nw = await bis(() => wins()[0], "Aufgabenfenster", 6000);
+            const nd = nw.document;
+            await bis(() => nd.querySelector("#mcTaskInfo .mc-ti-row") && nd.getElementById("calendar-task-details-title")?.textContent, "Ansicht gefüllt", 6000);
+            await ruhig(400);
+            nd.getElementById("calendar-task-details-title").click();
+            const inp = await bis(() => nd.querySelector("#calendar-task-details-title input.mc-ti-input"), "Titelfeld", 3000);
+            const dup = ziel => ziel.dispatchEvent(new nw.KeyboardEvent("keydown", { key: "d", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+            dup(inp); await ruhig(1200);
+            out.imFeld = (await alle()).length;
+            dup(nd.documentElement);
+            out.ausserhalb = (await until(async () => (await alle()).length == 2, 4000)) ? 2 : (await alle()).length;
+          } finally {
+            for (const x of wins()) x.close();
+            for (const i of await alle()) { try { await c.deleteItem(i); } catch {} }
+          }
+          return out;""")
+        ok = res.get("imFeld") == 1 and res.get("ausserhalb") == 2
+        return ok, f"{res}"
+    check("Aufgaben: eigenes Aufgabenfenster – ⌘D dupliziert nicht, solange im Titelfeld getippt wird, außerhalb eines Felds weiter", task_window_dup_typing, results)
+
     def task_bar_cancel():
         # Rechtsklick auf den Fortschrittsstrich, „Cancelled“: auch eine erledigte Aufgabe wird abgesagt (vorher blieb sie
         # über Erledigt-Datum und 100 % erledigt, nur der Status wechselte unsichtbar)

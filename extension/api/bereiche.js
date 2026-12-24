@@ -708,8 +708,9 @@ const FifthSpace = {
       if (tab.mode?.name != "contentTab") {
         return false;
       }
+      // markierter Tab: nur für die Adresse, mit der er geöffnet wurde (true: aus einer älteren Fassung)
       if (tab.__mcFifth) {
-        return true;
+        return tab.__mcFifth === true || tab.__mcFifth === target.url;
       }
       try {
         return tab.browser?.currentURI?.host == Services.io.newURI(target.url).host;
@@ -718,6 +719,14 @@ const FifthSpace = {
       }
     }
     return false;
+  },
+  // markierter Website-Tab, der nicht mehr zur Einstellung passt (andere Adresse, Chat, Erweiterung, keiner):
+  // wird geschlossen, statt unsichtbar weiterzulaufen
+  staleTab(target, tab) {
+    if (!tab?.__mcFifth) {
+      return false;
+    }
+    return target.mode != "web" || (tab.__mcFifth !== true && tab.__mcFifth !== target.url);
   },
   open(w, target) {
     const tm = w.document.getElementById("tabmail");
@@ -733,7 +742,7 @@ const FifthSpace = {
     // wie eine App: keine Adressleiste; Links auf andere Seiten öffnen im Standardbrowser
     const tab = tm.openTab("contentTab", { url: target.url, linkHandler: "single-site", background: false });
     if (tab) {
-      tab.__mcFifth = true;
+      tab.__mcFifth = target.url; // (Markierung merkt sich die Adresse)
       // (openTab schaltete schon um, bevor der Tab als fünfter Bereich galt: Knopf gleich nachziehen)
       w.__mcFifthSync?.();
     }
@@ -1031,6 +1040,13 @@ const FifthSpace = {
     };
     const apply = () => {
       target = this.target(w);
+      // andere Adresse oder Wahl: die alte Seite schließen (die Tab-Leiste ist ausgeblendet, sie liefe sonst
+      // unsichtbar weiter, angemeldet und mit Tönen)
+      for (const t of [...tm.tabInfo]) {
+        if (this.staleTab(target, t)) {
+          tm.closeTab(t);
+        }
+      }
       reset();
       root.setAttribute("mc-fifth", target.mode);
       const mi = item();

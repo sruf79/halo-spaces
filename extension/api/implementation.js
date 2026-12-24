@@ -1896,7 +1896,9 @@ const PANE_PREF = "mail.pane_config.dynamic";
 // (mail.tabs.drawInTitlebar false) wird beim Start und bei jeder Änderung auf ausgeblendet zurückgesetzt
 const TITLEBAR_PREF = "mail.tabs.drawInTitlebar";
 function syncTitlebar() {
+  if (userPrefsReleased) return;
   if (!Services.prefs.getBoolPref(TITLEBAR_PREF, true)) {
+    rememberUserPref(TITLEBAR_PREF);
     Services.prefs.clearUserPref(TITLEBAR_PREF);
     if (!Services.prefs.getBoolPref(TITLEBAR_PREF, true)) {
       Services.prefs.setBoolPref(TITLEBAR_PREF, true);
@@ -1904,13 +1906,16 @@ function syncTitlebar() {
   }
 }
 function syncListView() {
+  if (userPrefsReleased) return;
   if (Services.prefs.getIntPref(LISTVIEW_PREF, 0) != 0) {
+    rememberUserPref(LISTVIEW_PREF);
     Services.prefs.clearUserPref(LISTVIEW_PREF);
     if (Services.prefs.getIntPref(LISTVIEW_PREF, 0) != 0) {
       Services.prefs.setIntPref(LISTVIEW_PREF, 0); // Vorgabe des Programms ist nicht Karten
     }
   }
   if (Services.prefs.getIntPref(PANE_PREF, 0) != 2) {
+    rememberUserPref(PANE_PREF);
     Services.prefs.setIntPref(PANE_PREF, 2);
   }
 }
@@ -1930,15 +1935,75 @@ const CAL_FIXED_PREFS = {
   "calendar.dialogs.new.enabled": false,
 };
 function syncCalendarDefaults() {
-  const p = Services.prefs;
+  if (userPrefsReleased) return;
   for (const [name, soll] of Object.entries(CAL_FIXED_PREFS)) {
-    if (typeof soll == "number") {
-      if (p.getIntPref(name, -1) !== soll) p.setIntPref(name, soll);
-    } else if (typeof soll == "string") {
-      if (p.getStringPref(name, "") !== soll) p.setStringPref(name, soll);
-    } else if (p.getBoolPref(name, !soll) !== soll) {
-      p.setBoolPref(name, soll);
+    if (fixedPrefValue(name, soll) !== soll) {
+      rememberUserPref(name);
+      writePrefValue(name, soll);
     }
+  }
+}
+
+// Werte des Nutzers zurück beim Abschalten und Entfernen: vor der ersten Änderung einer fest gestellten
+// Thunderbird-Einstellung (Kalender, Mailansicht, Titelleiste) merkt sich halo.spaces deren Wert
+// (null = keiner gesetzt); beim Abschalten und Entfernen kommt er zurück, solange dort noch der Wert von
+// halo.spaces steht. Ein gemerkter Wert gleich dem von halo.spaces gilt als keiner: so stellten ältere
+// Fassungen um, ohne sich etwas zu merken (sonst bliebe z. B. Löschen ohne Rückfrage nach dem Entfernen)
+const SAVED_USER_PREFS = "extensions.mailcards.savedUserPrefs";
+const HALO_FIXED_PREFS = { ...CAL_FIXED_PREFS, [LISTVIEW_PREF]: 0, [PANE_PREF]: 2, [TITLEBAR_PREF]: true };
+// nach dem Zurückstellen stellt halo.spaces nichts mehr um (die Beobachter laufen bis zum Abschalten weiter)
+let userPrefsReleased = false;
+function fixedPrefValue(name, soll) {
+  const p = Services.prefs;
+  return typeof soll == "number" ? p.getIntPref(name, -1)
+    : typeof soll == "string" ? p.getStringPref(name, "") : p.getBoolPref(name, !soll);
+}
+function writePrefValue(name, v) {
+  const p = Services.prefs;
+  if (typeof v == "number") p.setIntPref(name, v);
+  else if (typeof v == "string") p.setStringPref(name, v);
+  else p.setBoolPref(name, v);
+}
+function savedUserPrefs() {
+  try {
+    return JSON.parse(Services.prefs.getStringPref(SAVED_USER_PREFS, "")) || {};
+  } catch {
+    return {}; // gewollt: noch nichts gemerkt (oder unlesbar)
+  }
+}
+function rememberUserPref(name) {
+  const saved = savedUserPrefs();
+  if (name in saved) return;
+  const soll = HALO_FIXED_PREFS[name];
+  let v = null;
+  try {
+    if (Services.prefs.prefHasUserValue(name)) v = fixedPrefValue(name, soll);
+  } catch {} // gewollt: Wert anderen Typs, dann Thunderbirds Vorgabe zurück
+  saved[name] = v === soll ? null : v;
+  Services.prefs.setStringPref(SAVED_USER_PREFS, JSON.stringify(saved));
+}
+function restoreUserPrefs() {
+  userPrefsReleased = true;
+  for (const [name, v] of Object.entries(savedUserPrefs())) {
+    const soll = HALO_FIXED_PREFS[name];
+    try {
+      if (soll === undefined || fixedPrefValue(name, soll) !== soll) continue; // inzwischen anders eingestellt
+      if (v === null) Services.prefs.clearUserPref(name);
+      else writePrefValue(name, v);
+    } catch (e) {
+      log("restore user pref error", name, e);
+    }
+  }
+  Services.prefs.clearUserPref(SAVED_USER_PREFS);
+}
+// beim Start (und nach einem Test) wieder umstellen; steht dabei schon der Wert von halo.spaces da (von einer älteren
+// Fassung umgestellt), wird „keiner gesetzt“ gemerkt, sonst gäbe es beim Abschalten nichts zurückzustellen
+function holdUserPrefs() {
+  userPrefsReleased = false;
+  for (const [name, soll] of Object.entries(HALO_FIXED_PREFS)) {
+    try {
+      if (Services.prefs.prefHasUserValue(name) && fixedPrefValue(name, soll) === soll) rememberUserPref(name);
+    } catch {} // gewollt: Wert anderen Typs, stellt die Angleichung gleich danach um und merkt ihn dabei
   }
 }
 
@@ -8973,6 +9038,7 @@ function cleanupAfterUninstall() {
       log("uninstall toolbar error", e);
     }
   }
+  restoreUserPrefs(); // (schon beim Entfernen geschehen; hier für den Fall ohne diese Meldung)
   // Protokollzeile vor dem Löschen; danach schreibt nichts mehr ins Protokoll
   log("deinstalliert: Einstellungen aufgeräumt");
   logOff = true;
@@ -11109,6 +11175,7 @@ class CardEnhancer {
     Services.prefs.addObserver(CONTACT_PHOTOS_PREF, photosObs);
     this.restorers.push(() => Services.prefs.removeObserver(CONTACT_PHOTOS_PREF, photosObs));
     // Mailliste nur als Karten, vertikal – beim Start bestehende Profile umstellen
+    holdUserPrefs();
     syncListView();
     syncTitlebar();
     const titleObs = { observe: () => Services.tm.dispatchToMainThread(syncTitlebar) };

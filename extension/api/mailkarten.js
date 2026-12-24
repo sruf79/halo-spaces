@@ -1829,6 +1829,7 @@ class EnhancerMailkarten {
         this.removeBirthdayCalendar();
         this.removeSearchFolder();
         restorePersonalBookName();
+        restoreUserPrefs();
         EarlyTheme.remove().catch(e => log("early theme remove error", e));
         ToolbarStart.forget();
       }

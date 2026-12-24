@@ -731,6 +731,47 @@ test("Später senden: ein nicht erreichbarer, noch nicht erfasster Entwurfsordne
   assert.equal(JSON.stringify(w.SendLater.proof().altPending), JSON.stringify([tot.URI]));
 });
 
+// Update ohne Neustart: eine Runde der alten Fassung wartet gerade auf den Server, die neue Fassung beginnt ihre eigene
+test("Später senden: eine beim Abbau laufende Runde legt danach nichts mehr ab und schreibt keinen Nachweis; die neu gestartete Fassung sendet jede Mail genau einmal", async () => {
+  const w = await geplant();
+  w.SendLater.saveProof({ ids: ["alt@x"], told: [], altPending: [] });
+  altEntwurf(w, "alt@x");
+  const enhancer = { restorers: [], countScheduled() {} };
+  w.context.enhancer = enhancer; // Erweiterung läuft
+  w.context.Services.wm.getMostRecentWindow = () => null; // (Prüfer wartet nur auf das Hauptfenster)
+  w.SendLater.start();
+  const neu = { restorers: [], countScheduled() {} };
+  try {
+  let weiter = null, gefragt = 0;
+  w.SendLater.refresh = () => {
+    // erster Abruf hängt bis nach dem Abbau, jeder weitere antwortet sofort
+    return ++gefragt == 1 ? new Promise(r => { weiter = r; }) : Promise.resolve(true);
+  };
+    const runde = w.SendLater.check(true);
+    while (!weiter) {
+      await new Promise(r => setTimeout(r, 1));
+    }
+    enhancer.restorers.splice(0).forEach(r => r()); // Abbau
+    w.context.enhancer = null;
+    weiter(true); // der Server antwortet erst jetzt
+    await runde;
+    const vorher = w.context.Services.prefs.getStringPref("extensions.mailcards.sendLaterProof");
+    await w.SendLater.check(true); // z. B. aus einem Planen der alten Fassung: tut nichts mehr
+    assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.dateien.size, gefragt], [0, 2, 2, 1]);
+    assert.equal(w.context.Services.prefs.getStringPref("extensions.mailcards.sendLaterProof"), vorher);
+    assert.deepEqual([...w.SendLater.proof().ids], ["alt@x"]);
+    // neue Fassung (hier dasselbe Objekt, wie beim Umbau über die Fehlerbehebungs-Schalter): genau eine Mail je Entwurf
+    w.context.enhancer = neu;
+    w.SendLater.start();
+    await w.SendLater.check(true);
+    await w.SendLater.check(true);
+    assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.dateien.size], [2, 0, 0]);
+  } finally {
+    // (Warten auf das Hauptfenster beenden, sonst liefe der Test nie aus)
+    [...enhancer.restorers.splice(0), ...neu.restorers.splice(0)].forEach(r => r());
+  }
+});
+
 test("Später senden: zwei Entwürfe zu einer Planung (kopiert, gleiche Message-ID) – genau eine Mail im Postausgang", async () => {
   const at = Date.now() - 1000;
   const x = pruefling(() => {}, [entwurf("a@example.invalid", at), entwurf("a@example.invalid", at)]);

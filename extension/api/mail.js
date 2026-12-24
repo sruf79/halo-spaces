@@ -989,6 +989,10 @@ const SendLater = {
   retry: null,
   first: null,
   hooked: false,
+  // Abbau: gen zählt hoch, eine gerade laufende Runde legt danach nichts mehr ab (die neue Fassung liest Aufträge und
+  // Nachweis selbst); ended: diese Fassung ist abgebaut, bis start() sie wieder aufnimmt
+  gen: 0,
+  ended: false,
   start(again = false) {
     if (!again) {
       const before = this.ensureHeaderIndexed();
@@ -1004,9 +1008,12 @@ const SendLater = {
     if (!enhancer) {
       return; // inzwischen abgebaut: kein Prüfer einer beendeten Fassung
     }
+    this.ended = false;
     if (!this.hooked) {
       this.hooked = true;
       enhancer.restorers.push(() => {
+        this.gen++;
+        this.ended = true;
         clearTimeout(this.retry);
         clearTimeout(this.first);
         clearInterval(this.timer);
@@ -1046,18 +1053,24 @@ const SendLater = {
   },
   // fällige Mails in den Postausgang, dann senden; update: Ordner in jedem Fall vom Server auffrischen
   async check(update = false) {
-    if (this.busy) {
+    if (this.busy || this.ended) {
       return;
     }
     this.busy = true;
-    let proof = null, before = "", ids = null, told = null;
+    // nach jedem Warten: inzwischen abgebaut (Update ohne Neustart), dann nichts mehr ablegen
+    const gen = this.gen;
+    const stopped = () => this.gen != gen;
+    let proof = null, before = "", ids = null, told = null, altSent = false;
     try {
       await this.clearCopies().catch(e => log("send later copy error", e));
-      if (Services.io.offline) {
+      if (Services.io.offline || stopped()) {
         return;
       }
       const jobs = await this.loadJobs();
       const drafts = await this.draftFolders();
+      if (stopped()) {
+        return;
+      }
       const folders = new Set(drafts);
       for (const job of jobs.values()) {
         const folder = job.folder && MailServices.folderLookup.getFolderForURL(job.folder);
@@ -1081,6 +1094,9 @@ const SendLater = {
       let reached = true; // kein Abruf gescheitert
       let moved = 0;
       for (const folder of folders) {
+        if (stopped()) {
+          break;
+        }
         // Maßgeblich ist der Stand auf dem Server: am Handy gelöscht heißt nicht senden. Ohne frischen Stand
         // (keine Verbindung) in dieser Runde nichts senden, die nächste versucht es wieder
         const imap = folder.server?.type == "imap";
@@ -1100,6 +1116,9 @@ const SendLater = {
             reached = false;
           }
           continue;
+        }
+        if (stopped()) {
+          break;
         }
         // (lokaler Ordner sofort; IMAP nur nach geglücktem Abruf in dieser Runde)
         const captured = !pending || ((!imap || ask) && this.capture(folder, ids, told));
@@ -1127,6 +1146,9 @@ const SendLater = {
         }
         const done = [];
         for (const hdr of due) {
+          if (stopped()) {
+            break; // schon Abgelegtes wird unten noch gelöscht
+          }
           try {
             const job = this.jobFor(hdr);
             if (!job) {
@@ -1141,7 +1163,8 @@ const SendLater = {
                 continue;
               }
             }
-            const result = job ? await this.queueJob(job, outbox) : await this.queueWithoutHeader(hdr, outbox);
+            const alive = () => !stopped();
+            const result = job ? await this.queueJob(job, outbox, alive) : await this.queueWithoutHeader(hdr, outbox, alive);
             if (result === null || result) {
               // gleich als erledigt vermerken: scheitert das Löschen unten, ginge die Mail sonst in der nächsten Runde erneut
               this.unmark(hdr);
@@ -1150,6 +1173,7 @@ const SendLater = {
               } else {
                 ids.delete(hdr.messageId);
                 told.add(hdr.messageId);
+                altSent = true;
               }
             }
             if (result === null) {
@@ -1171,12 +1195,15 @@ const SendLater = {
         }
         moved += done.length;
       }
-      if (reached) {
+      if (reached && !stopped()) {
         // Konto samt Entwurf entfernt: nicht abgesagt, zur Sendezeit Bescheid geben. War der Entwurf schon vorher
         // gelöscht, ist sie abgesagt; das wird festgehalten, solange es das Konto noch gibt
         const servers = [...MailServices.accounts.allServers].map(s => s.serverURI);
         const open = this.openDrafts();
         for (const job of [...jobs.values()]) {
+          if (stopped()) {
+            break;
+          }
           if (jobs.get(job.id) != job || !job.messageId || job.stale || open.has(job.id)) {
             continue;
           }
@@ -1191,16 +1218,22 @@ const SendLater = {
           }
         }
       }
-      if (complete) {
+      if (complete && !stopped()) {
         // Thunderbird endete zwischen Ablage und Entwurf: es gibt nur noch die Datei
         const open = this.openDrafts();
         for (const job of [...jobs.values()]) {
+          if (stopped()) {
+            break;
+          }
           if (!job.messageId && !job.stale && !seen.has(job.id) && !open.has(job.id)) {
             await this.rescue(job);
           }
         }
         // Entwurf gelöscht: abgesagt. Die Datei noch einige Tage aufheben
         for (const job of [...jobs.values()]) {
+          if (stopped()) {
+            break;
+          }
           if (!seen.has(job.id) && job.at + SEND_LATER_KEEP_MS < Date.now()) {
             await this.dropJob(job);
           }
@@ -1212,7 +1245,8 @@ const SendLater = {
     } catch (e) {
       log("send later check error", e);
     } finally {
-      if (proof) {
+      // abgebaut: Nachweis nur noch für hier schon Abgelegtes schreiben, sonst gilt der Stand der neuen Fassung
+      if (proof && (!stopped() || altSent)) {
         const after = { ...proof, ids: [...ids], told: [...told] };
         if (JSON.stringify(after) != before) {
           this.saveProof(after);
@@ -1339,14 +1373,21 @@ const SendLater = {
     return head.replace(/^date:.*(\r?\n[ \t].*)*/im, `Date: ${date}`) + raw.slice(head.length);
   },
   // geplante Mail dieses Rechners in den Postausgang; null: die fertige Mail fehlt oder ist älter als der Entwurf
-  async queueJob(job, outbox) {
+  // alive: false, sobald diese Fassung abgebaut ist; dann nichts ablegen (false: Entwurf bleibt)
+  async queueJob(job, outbox, alive = () => true) {
     const raw = job.stale ? null : await this.readJob(job);
+    if (!alive()) {
+      return false;
+    }
     return raw === null ? null : this.queueRaw(this.withDate(raw, job.at), outbox, job);
   },
   // Entwurf aus einer früheren Fassung: er selbst geht hinaus, ohne die eigenen Kopfzeilen. null: aus dem Entwurf
   // allein nicht so zu senden, wie die Mail gedacht war
-  async queueWithoutHeader(hdr, outbox) {
+  async queueWithoutHeader(hdr, outbox, alive = () => true) {
     const raw = await this.readRaw(hdr);
+    if (!alive()) {
+      return false;
+    }
     const head = this.head(raw);
     if (/^content-type:\s*multipart\/encrypted/im.test(head) || /^x-enigmail-draft-status:\s*N(2|.2)/im.test(head)) {
       return null;

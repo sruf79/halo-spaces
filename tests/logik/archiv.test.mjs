@@ -339,6 +339,37 @@ test("Archiv: scheitert ein Päckchen, werden seine Mails einzeln versucht, nich
   assert.ok(s.lines.includes("2 messages could not be copied."), s.lines.join(" | "));
 });
 
+test("Archiv: nach einem gescheiterten Päckchen wird das Ziel neu gelesen, schon Angekommenes nicht doppelt kopiert", async () => {
+  const { ArchiveAccount: A } = lade();
+  const mails = Array.from({ length: 100 }, (_, i) => i);
+  const ziel = [];
+  // Attrappe: legt vom Päckchen die Mails vor der 50. (Index 49) ab und scheitert dann an ihr
+  const copy = async part => {
+    for (const m of part) {
+      if (m == 49) {
+        return false;
+      }
+      ziel.push(m);
+    }
+    return true;
+  };
+  const pending = part => part.filter(m => !ziel.includes(m));
+  const r = await A.copyBatched(mails, copy, { size: 100, pending });
+  assert.equal(ziel.length, 99);
+  assert.equal(new Set(ziel).size, 99);
+  assert.equal(r.copied, 99);
+  eq(r.failed, [49]);
+  assert.equal(r.aborted, false);
+  // Ziel nicht mehr lesbar: keine Einzelversuche (sonst Doppelte), Ordner abgebrochen, nichts als nicht kopierbar gezählt
+  ziel.length = 0;
+  let einzeln = 0;
+  const z = await A.copyBatched(mails, async part => (part.length == 1 && einzeln++, copy(part)), { size: 100, pending: () => null });
+  assert.equal(einzeln, 0);
+  assert.equal(z.aborted, true);
+  assert.equal(z.failed.length, 0);
+  assert.equal(z.copied, 0);
+});
+
 test("Archiv: lässt sich ein Zielordner nicht anlegen, stehen auch alle seine Unterordner in „Nicht kopiert“", async () => {
   const { ArchiveAccount: A, PstImport, context } = lade();
   const f = (name, subs = [], flags = 0) => ({ name, prettyName: name, URI: `imap://x/${name}`, flags, subFolders: subs,

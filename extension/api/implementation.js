@@ -5328,8 +5328,13 @@ function hookTaskLists(win, restorers) {
       }
       done = true;
       const name = input.value.trim();
+      // Fokus nur zurückgeben, wenn er im Feld stand (nicht nach Klick woandershin)
+      const hadFocus = doc.activeElement == input;
       newRow.replaceChildren(...newIdle);
       newRow.removeAttribute("data-editing");
+      if (hadFocus) {
+        list.focus();
+      }
       if (!keep || !name) {
         return;
       }
@@ -5438,8 +5443,12 @@ function hookTaskLists(win, restorers) {
       }
       done = true;
       const name = input.value.trim();
+      const hadFocus = doc.activeElement == input;
       input.remove();
       label.hidden = false;
+      if (hadFocus) {
+        list.focus();
+      }
       if (keep && name && name != calendar.name) {
         try {
           calendar.name = name;
@@ -8871,6 +8880,10 @@ function hookTaskCards(win, restorers) {
     const stop = () => {
       settled();
       editing = null;
+      // Fokus zurück auf die Liste, die die Pfeiltasten annimmt, nur wenn er im Feld stand
+      if (doc.activeElement == input) {
+        tree.focus();
+      }
       schedule();
     };
     input.addEventListener("keydown", event => {

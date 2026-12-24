@@ -2260,6 +2260,11 @@ function hasSidePane(mode, spec, fifth) {
   return mode == "contentTab" && !fifth && (spec.startsWith("about:addons") || spec.startsWith("about:accountsettings"));
 }
 
+// Muss die Kante nach dem Laden dieser Seite nachgezogen werden? (beim ersten Öffnen steht die Adresse noch auf about:blank)
+function kanteNachLaden(url) {
+  return url.startsWith("about:addons") || url.startsWith("about:accountsettings");
+}
+
 function roehrePlan([t, h], z, X0, c0, Y0, P0) {
   const A0 = ROEHRE_A0, T1 = 240, TL = 125, TB = 320, LL = 38, kl = roehreKl;
   const zt = z * P0, zh = zt + A0, ab = zt >= h - 0.01, auf = zh <= t + 0.01;
@@ -11916,6 +11921,15 @@ class CardEnhancer {
               lw.addEventListener("DOMContentLoaded", () => listInfoDialog(lw), { once: true });
             }
           }
+          // Glasröhre: Add-ons und Kontoeinstellungen als eigener Tab: nach dem Laden die Kante des Hauptfensters nachziehen
+          if (kanteNachLaden(url) && doc.defaultView) {
+            const kw = doc.defaultView;
+            kw.addEventListener("load", () => {
+              try {
+                kw.browsingContext?.topChromeWindow?.__mcSideEdgeNow?.();
+              } catch {}
+            }, { once: true });
+          }
           // Import-Assistent: Outlook-Datendatei (PST) als eigene Quelle
           if (url.startsWith("about:import") && doc.defaultView) {
             const iw = doc.defaultView;
@@ -16530,6 +16544,7 @@ class CardEnhancer {
       w.document.documentElement.toggleAttribute("mc-import", spec.startsWith("about:import"));
     };
     w.__mcMarkImportTab = markImportTab;
+    w.__mcSideEdgeNow = () => this.sideEdgeUpdaters?.forEach(fn => fn());
     const markTab = () => {
       hookSearchForwarding();
       hookSuggestWidth();
@@ -20407,7 +20422,7 @@ class CardEnhancer {
     w.addEventListener("unload", () => this.mainWindows.delete(w), { once: true });
     this.restorers.push(() => w.document.documentElement.removeAttribute("mc-mail"));
     this.restorers.push(() => w.document.documentElement.removeAttribute("mc-tab"));
-    this.restorers.push(() => { w.document.documentElement.removeAttribute("mc-import"); delete w.__mcMarkImportTab; });
+    this.restorers.push(() => { w.document.documentElement.removeAttribute("mc-import"); delete w.__mcMarkImportTab; delete w.__mcSideEdgeNow; });
     this.restorers.push(() => w.clearInterval(interval));
   }
 

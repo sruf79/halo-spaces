@@ -33604,6 +33604,7 @@ Neu
           const saved = await c.addItem(todo);
           const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
           const dialogs = () => [...Services.wm.getEnumerator(null)].filter(x => /calendar-event-dialog|calendar-summary-dialog/.test(x.location.href)).length;
+          let modObs = null;
           try {
             out.hooked = !!w.modifyEventWithDialog.__mcTaskWindow;
             w.modifyEventWithDialog(saved, true);
@@ -33631,13 +33632,21 @@ Neu
             const inp = await bis(() => nd.querySelector("#calendar-task-details-title input"), "Titelfeld", 3000);
             inp.value = "Halo Fenster neu"; inp.dispatchEvent(new nw.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
             out.renamed = await until(() => nd.title == "Halo Fenster neu" && nd.getElementById("calendar-task-details-title").textContent == "Halo Fenster neu", 4000);
-            // Complete
+            // Complete (ein Klick speichert genau einmal: ein zweites, überflüssiges Speichern lief noch, während das
+            // Fenster schon den neuen Stand zeigte, und die Aufgabe fehlte so lange im Kalender)
+            let mods = 0;
+            modObs = { QueryInterface: ChromeUtils.generateQI(["calIObserver"]), onStartBatch() {}, onEndBatch() {}, onLoad() {}, onAddItem() {}, onError() {},
+              onPropertyChanged() {}, onPropertyDeleting() {}, onDeleteItem() {}, onModifyItem(item) { if (item.id == saved.id) mods++; } };
+            c.addObserver(modObs);
             nd.getElementById("task-actions-markcompleted").click();
             out.done = await until(() => nd.getElementById("task-actions-markcompleted").hasAttribute("data-done") && nd.getElementById("mcTaskProgNum").textContent.startsWith("100"), 4000);
             nd.getElementById("task-actions-markcompleted").click();
             out.undone = await until(() => !nd.getElementById("task-actions-markcompleted").hasAttribute("data-done"), 4000);
             // wieder offen: gespeichert ist ein erlaubter Status, nie STATUS:NONE
             out.undoneStatus = (await items("Halo Fenster neu"))[0]?.status;
+            // (feste Pause: ein überflüssiges weiteres Speichern hätte kein Zeichen, auf das sich warten ließe)
+            await wait(1000); out.mods = mods;
+            c.removeObserver(modObs); modObs = null;
             // „…“: Menü ohne „Open in New Window“, Delete Task schließt das Fenster
             Services.prefs.setBoolPref("calendar.item.promptDelete", false);
             nd.getElementById("mcTaskMore").click();
@@ -33648,6 +33657,7 @@ Neu
             out.left = (await items("Halo Fenster neu")).length;
           } finally {
             Services.prefs.clearUserPref("calendar.item.promptDelete");
+            if (modObs) c.removeObserver(modObs);
             for (const x of wins()) x.close();
             for (const t of [...await items("Halo Fensteraufgabe"), ...await items("Halo Fenster neu")]) { try { await c.deleteItem(t); } catch {} }
           }
@@ -33659,7 +33669,7 @@ Neu
               # Knöpfe oben über der Kopfkarte, nicht darin (vorher griff die Lage der Toolbar-Zeile des Hauptfensters)
               and bool(res.get("card")) and cb["t"] + cb["h"] <= res["card"]["t"] and mb["t"] + mb["h"] <= res["card"]["t"] and cb["t"] >= 0 and mb["l"] + mb["w"] >= res["inner"][0] - 30
               and (not res.get("mac") or res.get("titlebar", 99) <= 2) and res.get("icon", [None, False])[1]
-              and pr and pr["h"] >= 20 and not res.get("dialogs") and res.get("count") == 1 and res.get("renamed") and res.get("done") and res.get("undone") and res.get("undoneStatus") == "NEEDS-ACTION"
+              and pr and pr["h"] >= 20 and not res.get("dialogs") and res.get("count") == 1 and res.get("renamed") and res.get("done") and res.get("undone") and res.get("undoneStatus") == "NEEDS-ACTION" and res.get("mods") == 2
               and res.get("menu") == ["Duplicate", "Move to List", "-", "Delete Task"] and res.get("closed") and not res.get("left"))
         return ok, f"{res}"
     check("Aufgaben: Aufgabe in eigenem Fenster (Doppelklick, Enter, ⌘O, Edit Task) mit derselben Ansicht wie die Detailspalte, oben Complete und „…“ (macOS in der Zeile der Fensterknöpfe, ohne Titelleiste), Bearbeiten, zweites Öffnen holt es nach vorn, Löschen schließt es", task_window, results)

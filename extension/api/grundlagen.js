@@ -836,7 +836,7 @@ function blockNativeSplitter(event) {
 
 // Fotos aus der macOS-Kontakte-App. iCloud liefert Kontaktfotos nur als Link,
 // der eine iCloud-Web-Anmeldung verlangt – die Kontakte-App hat sie aber lokal.
-// Ein Hilfsskript (eigener Prozess, nur lesend) legt stündlich Vorschaubilder
+// Ein Hilfsskript (eigener Prozess, nur lesend) legt beim Start und alle 6 Stunden Vorschaubilder
 // und eine Zuordnungsliste (E-Mail, Name) im Profilordner „mail-cards-photos“
 // ab. An den Kontakten selbst ändert sich nichts.
 const MAC_PHOTOS_PREF = "extensions.mailcards.macContactPhotos";
@@ -867,6 +867,7 @@ function run(argv) {
     $.CNContactEmailAddressesKey, $.CNContactGivenNameKey, $.CNContactFamilyNameKey, $.CNContactOrganizationNameKey]);
   const req = $.CNContactFetchRequest.alloc.initWithKeysToFetch(keys);
   const out = [];
+  let geaendert = 0;
   store.enumerateContactsWithFetchRequestErrorUsingBlock(req, null, function (c, stop) {
     if (!c.imageDataAvailable) return;
     // Kontakte ohne Vorschaubild (z. B. Google/CardDAV) liefern ein nil-Objekt, das "!data" passiert:
@@ -881,7 +882,12 @@ function run(argv) {
         data = klein(voll.imageData);
       }
       if (data.isNil() || Number(data.length) == 0) return;
-      if (!data.writeToFileAtomically(dir + "/" + file, true)) return;
+      // nur schreiben, wenn sich der Inhalt geändert hat (sonst bleibt die Datei und der Bilder-Speicher unberührt)
+      const alt = $.NSData.dataWithContentsOfFile(dir + "/" + file);
+      if (alt.isNil() || !alt.isEqualToData(data)) {
+        if (!data.writeToFileAtomically(dir + "/" + file, true)) return;
+        geaendert = 1;
+      }
     } catch (e) {
       return;
     }
@@ -893,8 +899,14 @@ function run(argv) {
       n: (String(ObjC.unwrap(c.givenName) || "") + " " + String(ObjC.unwrap(c.familyName) || "")).trim(),
       o: String(ObjC.unwrap(c.organizationName) || "") });
   });
-  $(JSON.stringify(out)).writeToFileAtomicallyEncodingError(dir + "/index.json", true, $.NSUTF8StringEncoding, null);
-  return String(out.length);
+  const neu = JSON.stringify(out);
+  const altIndex = $.NSString.stringWithContentsOfFileEncodingError(dir + "/index.json", $.NSUTF8StringEncoding, null);
+  if (altIndex.isNil() || String(ObjC.unwrap(altIndex)) != neu) {
+    $(neu).writeToFileAtomicallyEncodingError(dir + "/index.json", true, $.NSUTF8StringEncoding, null);
+    geaendert = 1;
+  }
+  // erste Zahl: Fotos, zweite: 1 = Liste oder ein Foto hat sich geändert
+  return out.length + " " + geaendert;
 }`;
 
 const MacPhotos = {
@@ -982,7 +994,9 @@ const MacPhotos = {
       const { exitCode } = await proc.wait();
       clearTimeout(killer);
       log("mac photos sync", { ms: Date.now() - t0, exitCode, photos: out.trim(), err: err.trim().slice(0, 160) });
-      if (exitCode == 0) {
+      // unverändert: nichts neu laden und die Absenderbilder behalten
+      const geaendert = out.trim().split(" ")[1] != "0";
+      if (exitCode == 0 && (geaendert || this.version == 0)) {
         await this.load();
         // Dateien von Kontakten, die es nicht mehr gibt, entfernen
         const keep = new Set([...this.byEmail.values(), ...this.byName.values()]);

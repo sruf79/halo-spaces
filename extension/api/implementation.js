@@ -11261,7 +11261,13 @@ class CardEnhancer {
     const onPhotos = () => this.avatars.byEmail.clear(); // neue Fotos beim nächsten Anzeigen nutzen
     MacPhotos.listeners.add(onPhotos);
     const t1 = setTimeout(() => MacPhotos.sync(), 20000);
-    const t2 = setInterval(() => MacPhotos.sync(), 3600 * 1000);
+    // alle 6 Stunden, nicht bei verdeckten Fenstern
+    const t2 = setInterval(() => {
+      const sichtbar = [...Services.wm.getEnumerator("mail:3pane")].some(w => !w.document.hidden);
+      if (sichtbar) {
+        MacPhotos.sync();
+      }
+    }, 6 * 3600 * 1000);
     this.restorers.push(() => {
       clearTimeout(t1);
       clearInterval(t2);

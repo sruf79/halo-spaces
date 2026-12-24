@@ -1,6 +1,7 @@
 // Protokolldatei: ohne „Detailed log“ keine Mail- und Ordneradressen
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { lade } from "./lader.mjs";
 
 const fehler = { name: "Error", message: "kein Zugriff auf imap://u%40y.example@host/INBOX" };
@@ -52,4 +53,13 @@ test("Protokoll: Altlast wird einmal geleert, mit „Detailed log“ erst nachge
   assert.equal(x.prefs.get("extensions.mailcards.logBereinigt"), true);
   await logge(x, entfernt);
   assert.equal(entfernt.length, 1);
+});
+
+test("Protokoll: nach dem Entfernen (logOff) setzt log keinen Merker und schreibt nichts", async () => {
+  const entfernt = [];
+  const x = lade();
+  vm.runInContext("logOff = true", x.context);
+  await logge(x, entfernt);
+  assert.equal(entfernt.length, 0);
+  assert.equal(x.prefs.has("extensions.mailcards.logBereinigt"), false);
 });

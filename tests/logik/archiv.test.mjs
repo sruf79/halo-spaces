@@ -273,3 +273,64 @@ for (const locale of ["en-US", "de"]) {
     assert.ok(text(A.summary(faelle["unerwarteter Fehler"], planned)).includes("kaputt"));
   });
 }
+
+test("Archiv: scheitert ein Päckchen, werden seine Mails einzeln versucht, nicht kopierbare übersprungen und der Rest weiterkopiert", async () => {
+  const { ArchiveAccount: A } = lade();
+  const mails = Array.from({ length: 250 }, (_, i) => i);
+  // Mail 0 (an erster Stelle) und Mail 120 liefert der Server nicht aus
+  const kaputt = new Set([0, 120]);
+  const kopiert = [];
+  const copy = async part => {
+    if (part.some(m => kaputt.has(m))) {
+      return false;
+    }
+    kopiert.push(...part);
+    return true;
+  };
+  const r = await A.copyBatched(mails, copy, { size: 100 });
+  assert.equal(r.copied, 248);
+  eq(r.failed, [0, 120]);
+  assert.equal(kopiert.length, 248);
+  assert.ok(kopiert.includes(249) && kopiert.includes(1) && kopiert.includes(121));
+  // alles gut: ein Aufruf je Päckchen, nichts gescheitert
+  let aufrufe = 0;
+  const gut = await A.copyBatched(mails, async () => (aufrufe++, true), { size: 100 });
+  assert.equal(gut.copied, 250);
+  assert.equal(gut.failed.length, 0);
+  assert.equal(aufrufe, 3);
+  // Stopp wirkt auch mitten in den Einzelversuchen
+  let n = 0;
+  const halt = await A.copyBatched(mails, async part => part.length == 1 ? (n++, true) : false, { size: 100, stop: () => n >= 5 });
+  assert.equal(halt.copied, 5);
+  // Abschluss nennt die Zahl nicht kopierbarer Mails
+  const s = A.summary({ stop: false, folders: 1, copied: 248, uncopyable: 2, failed: ["INBOX"], name: "Halo (Archive)",
+    results: [{ name: "INBOX", URI: "imap://x/INBOX", ok: false, reason: "copy-failed" }] });
+  assert.equal(s.ok, false);
+  assert.ok(s.lines.includes("2 messages could not be copied."), s.lines.join(" | "));
+});
+
+test("Archiv: lässt sich ein Zielordner nicht anlegen, stehen auch alle seine Unterordner in „Nicht kopiert“", async () => {
+  const { ArchiveAccount: A, PstImport, context } = lade();
+  const f = (name, subs = [], flags = 0) => ({ name, prettyName: name, URI: `imap://x/${name}`, flags, subFolders: subs,
+    getFlag: () => !!flags, getTotalMessages: () => 0, msgDatabase: { enumerateMessages: () => [] }, messages: [] });
+  const tief = f("Projekte/2024/Q1"), papierkorb = f("Projekte/Trash", [], 1);
+  const projekte = f("Projekte", [f("Projekte/2024", [tief]), papierkorb]);
+  const inbox = f("INBOX");
+  eq(A.below(projekte).map(x => x.name), ["Projekte/2024", "Projekte/2024/Q1"]);
+  // ganzer Lauf: Zielordner für „Projekte“ lässt sich nicht anlegen
+  const server = { type: "imap", prettyName: "Halo", rootFolder: f("root", [inbox, projekte]) };
+  A.SKIP = 1;
+  A.targetName = () => "Halo (Archive)";
+  A.child = async (parent, name) => name == "Projekte" ? null : f(`ziel/${name}`);
+  A.update = async () => ({ refreshed: "yes", server: 0 });
+  A.runExtras = async () => {};
+  context.Services.io.offline = false;
+  PstImport.localRoot = () => f("Lokale Ordner");
+  const zeilen = new Map();
+  const job = await A.run(server, null, () => {}, (x, p) => zeilen.set(x.name, p.state));
+  const nicht = job.results.filter(r => !r.ok).map(r => r.name);
+  eq(nicht, ["Projekte", "Projekte/2024", "Projekte/2024/Q1"]);
+  assert.equal(zeilen.get("Projekte/2024/Q1"), "failed");
+  assert.ok(!nicht.includes("Projekte/Trash"));
+  assert.equal(job.results.find(r => r.name == "INBOX").ok, true);
+});

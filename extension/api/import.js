@@ -1533,7 +1533,9 @@ const ArchiveAccount = {
     if (!f) {
       try {
         parent.createSubfolder(name, null);
-      } catch {}
+      } catch (e) {
+        log("archive folder", name, e);
+      }
       const { setTimeout } = this.timers();
       for (let i = 0; i < 50 && !f; i++) {
         f = parent.getChildNamed?.(name) || null;
@@ -1806,6 +1808,9 @@ const ArchiveAccount = {
     if (job.skipped) {
       lines.push(tr("{n} messages were already archived.", { n: job.skipped }));
     }
+    if (job.uncopyable) {
+      lines.push(tr("{n} messages could not be copied.", { n: job.uncopyable }));
+    }
     if (bad.length) {
       const list = [...new Set(bad.map(b => `${b.name} (${this.reasonText(b.reason)})`))];
       lines.push(tr(list.length == 1 ? "Incomplete: {list}" : "{n} incomplete: {list}", { n: list.length, list: list.join(", ") }));
@@ -2030,6 +2035,51 @@ const ArchiveAccount = {
       }, null, false);
     });
   },
+  // Mails in Päckchen kopieren; scheitert ein Päckchen, jede seiner Mails einzeln versuchen, die nicht kopierbaren
+  // überspringen und weiterkopieren (sonst bräche der Ordner bei jedem Lauf an derselben Mail ab).
+  // copy(part) → true/false; stop() bricht vor dem nächsten Päckchen ab; done(n) nach jedem Päckchen mit der Zahl
+  // bisher kopierter Mails. Ergebnis: { copied, failed: [nicht kopierbare Mails] }
+  async copyBatched(items, copy, { size = 100, stop = () => false, done = () => {} } = {}) {
+    let copied = 0;
+    const failed = [];
+    for (let i = 0; i < items.length && !stop(); i += size) {
+      const part = items.slice(i, i + size);
+      if (await copy(part)) {
+        copied += part.length;
+      } else if (part.length == 1) {
+        failed.push(part[0]);
+      } else {
+        for (const one of part) {
+          if (stop()) {
+            break;
+          }
+          if (await copy([one])) {
+            copied++;
+          } else {
+            failed.push(one);
+          }
+        }
+      }
+      done(copied);
+    }
+    return { copied, failed };
+  },
+  // alle zu archivierenden Unterordner unter folder (ohne Papierkorb, Spam …), z. B. eines Ordners, dessen
+  // Zielordner sich nicht anlegen ließ: jeder wird als „nicht kopiert“ gemeldet statt still ausgelassen
+  below(folder) {
+    const out = [];
+    const walk = f => {
+      for (const sub of f.subFolders || []) {
+        if (sub.getFlag(this.SKIP) || sub.flags & this.SKIP) {
+          continue;
+        }
+        out.push(sub);
+        walk(sub);
+      }
+    };
+    walk(folder);
+    return out;
+  },
   // zu archivierende Ordner (ohne Papierkorb, Spam, Entwürfe …) mit Pfad und Tiefe
   plan(server) {
     const out = [];
@@ -2059,7 +2109,7 @@ const ArchiveAccount = {
     if (this.running) {
       return null;
     }
-    const job = { stop: false, folders: 0, copied: 0, skipped: 0, contacts: 0, events: 0, failed: [], done: [], results: [] };
+    const job = { stop: false, folders: 0, copied: 0, skipped: 0, uncopyable: 0, contacts: 0, events: 0, failed: [], done: [], results: [] };
     this.running = job;
     try {
       job.name = this.targetName(server);
@@ -2092,9 +2142,12 @@ const ArchiveAccount = {
           }
           const dest = await this.child(destParent, sub.name);
           if (!dest) {
-            job.results.push({ name: sub.prettyName, URI: sub.URI, ok: false, reason: "not-copied" });
-            job.failed.push(sub.prettyName);
-            progress(sub, { state: "failed", copied: 0, total: 0, archived: 0, ok: false, reason: "not-copied" });
+            // Ordner und alle seine Unterordner (die ohne Ziel nicht besucht werden) als „nicht kopiert“ melden
+            for (const f of [sub, ...this.below(sub)]) {
+              job.results.push({ name: f.prettyName, URI: f.URI, ok: false, reason: "not-copied" });
+              job.failed.push(f.prettyName);
+              progress(f, { state: "failed", copied: 0, total: 0, archived: 0, ok: false, reason: "not-copied" });
+            }
             continue;
           }
           job.folders++;
@@ -2118,17 +2171,21 @@ const ArchiveAccount = {
             if (!round) {
               job.skipped += skipped = known;
             }
-            for (let i = 0; i < fresh.length && !job.stop; i += 100) {
-              const part = fresh.slice(i, i + 100);
-              if (await this.copy(sub, part, dest, win)) {
-                job.copied += part.length;
-                mine += part.length;
-              } else {
-                copyFailed = true;
-                break;
-              }
-              status(tr("Archiving {folder}… {n} messages", { folder: sub.prettyName, n: job.copied }));
-              progress(sub, { state: "busy", copied: skipped + mine, total: hdrs.length });
+            const base = mine;
+            const r = await this.copyBatched(fresh, part => this.copy(sub, part, dest, win), {
+              stop: () => job.stop,
+              done: n => {
+                mine = base + n;
+                status(tr("Archiving {folder}… {n} messages", { folder: sub.prettyName, n: job.copied + n }));
+                progress(sub, { state: "busy", copied: skipped + mine, total: hdrs.length });
+              },
+            });
+            job.copied += r.copied;
+            mine = base + r.copied;
+            // nicht kopierbare Mails: gezählt und gemeldet, der Rest des Ordners ist trotzdem kopiert
+            if (r.failed.length) {
+              job.uncopyable += r.failed.length;
+              copyFailed = true;
             }
             const now = this.messages(sub) || hdrs;
             if (copyFailed || job.stop || now.length <= hdrs.length) {

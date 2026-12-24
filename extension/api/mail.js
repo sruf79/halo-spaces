@@ -2051,6 +2051,19 @@ const FollowUp = {
       this.listener = null;
     }
   },
+  // Nachfrage auf die eigene gesendete Mail: Absender ist die Identität, mit
+  // der sie ging (wie Thunderbirds „Allen antworten“), nicht das Standardkonto
+  reply(hdr, msgWindow) {
+    const uri = hdr.folder.getUriForMsg(hdr);
+    let identity = null;
+    try {
+      const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+      [identity] = MailUtils.getIdentityForHeader(hdr, Ci.nsIMsgCompType.ReplyAll);
+    } catch (e) {
+      log("follow up identity", e);
+    }
+    MailServices.compose.OpenComposeWindow(null, hdr, uri, Ci.nsIMsgCompType.ReplyAll, Ci.nsIMsgCompFormat.Default, identity || null, null, msgWindow);
+  },
   // Hinweis über der Mailliste, nur im Posteingang bzw. allen Posteingängen
   render(a3) {
     const doc = a3?.document;
@@ -2105,8 +2118,7 @@ const FollowUp = {
         return;
       }
       try {
-        const uri = hdr.folder.getUriForMsg(hdr);
-        MailServices.compose.OpenComposeWindow(null, hdr, uri, Ci.nsIMsgCompType.ReplyAll, Ci.nsIMsgCompFormat.Default, null, null, a3.msgWindow);
+        this.reply(hdr, a3.msgWindow);
       } catch (e) {
         log("follow up error", e);
         this.invalidate();

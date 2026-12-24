@@ -19774,6 +19774,55 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Später senden – lässt sich die Mail nicht planen, bleibt das Fenster offen und nichts wird abgelegt", send_later_fails, results)
 
+        def send_later_crash():
+            # Endet Thunderbird mitten im Planen: Während der Entwurf gespeichert wird, liegt keine Kopie mehr im Postausgang. Eine
+            # doch liegengebliebene verschwindet beim nächsten Start, eine selbst zurückgehaltene Mail des Nutzers bleibt; gibt es
+            # nur die abgelegte Mail und keinen Entwurf, liegt sie danach mit Hinweis in den lokalen Entwürfen. Gesendet wird nichts
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            try:
+                res = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const out = {}, hinweise = [], notify = SL.notify, step = SL.step, box = SL.outbox();
+                  const eigener = !MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts);
+                  const post = () => [...box.msgDatabase.enumerateMessages()].map(h => h.mime2DecodedSubject);
+                  const lokal = () => MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts);
+                  const gerettet = () => lokal() ? [...lokal().msgDatabase.enumerateMessages()].filter(h => h.mime2DecodedSubject == "Halo Absturz") : [];
+                  const neustart = async () => { await bis(() => !SL.busy, "keine Runde läuft", 20000); SL.jobs = null; SL.copiesCleared = false; };
+                  SL.notify = t => hinweise.push(t);
+                  try {
+                    const cw = await openCompose("Halo Absturz");
+                    SL.step = function (win, art) { if (art == Ci.nsIMsgCompDeliverMode.SaveAsDraft) out.beimEntwurf = post(); return step.call(this, win, art); };
+                    SL.schedule(cw, new Date(Date.now() + 3600000)); out.zu = !!(await until(() => cw.closed, 20000)); SL.step = step;
+                    await findDraft("Halo Absturz"); await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                    const job = [...SL.jobs.values()][0], raw = await SL.readJob(job);
+                    const zurueckhalten = async text => { await SL.queueRaw(text, box);
+                      (await SL.findById(box, /^message-id:\s*(<[^>]*>)/im.exec(text)[1])).orFlags(Ci.nsMsgMessageFlags.Queued); };
+                    await zurueckhalten(raw);
+                    await zurueckhalten(raw.replace(/^message-id:.*$/im, "Message-ID: <halo-selbst@example.invalid>").replace("Halo Absturz", "Halo Selbst"));
+                    out.vorher = post().sort();
+                    await neustart(); await SL.check(true);
+                    out.nachher = post(); out.geplant = SL.jobs.size; out.still = hinweise.length;
+                    await SL.dropJob([...SL.jobs.values()][0]);
+                    await SL.saveJob({ id: "halo-rest", at: Date.now() + 3600000, messageId: "", folder: "" }, raw);
+                    await neustart(); await SL.check(true); await SL.check(true);
+                    out.gerettet = gerettet().length; out.text = out.gerettet ? (await SL.readRaw(gerettet()[0])).includes("Probe.") : false;
+                    out.hinweise = hinweise.length; out.rest = SL.jobs.size;
+                  } finally {
+                    SL.step = step; SL.notify = notify;
+                    for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                    const weg = [...box.msgDatabase.enumerateMessages()]; if (weg.length) box.deleteMessages(weg, null, true, false, null, false);
+                    if (gerettet().length) lokal().deleteMessages(gerettet(), null, true, false, null, false);
+                    if (eigener && lokal()) lokal().parent.propagateDelete(lokal(), true); // erst hier angelegt
+                  }
+                  return out;""")
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + 'return await cleanup("Halo Absturz");')
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = res == {"beimEntwurf": [], "zu": True, "vorher": ["Halo Absturz", "Halo Selbst"], "nachher": ["Halo Selbst"], "geplant": 1, "still": 0,
+                         "gerettet": 1, "text": True, "hinweise": 1, "rest": 0} and len(servers.smtp.sent) == before
+            return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
+        check("Testkonto: Später senden – endet Thunderbird mitten im Planen, bleibt keine Kopie im Postausgang, eigene Mails dort bleiben, und ohne Entwurf liegt die Mail mit Hinweis in den Entwürfen", send_later_crash, results)
+
         def scheduled_open():
             # „Send Later“ in den Favoriten: Doppelklick öffnet den Entwurf zum Bearbeiten (nicht zum Lesen) mit der Identität seines Kontos;
             # solange er offen ist, geht er auch zur Sendezeit nicht hinaus (sonst käme er mit „Senden“ dort zweimal an), danach schon

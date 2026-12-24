@@ -3483,6 +3483,15 @@ function splitSeries(parent, rid) {
   return { head, tail };
 }
 
+// Serie parent so, wie sie jetzt im Kalender steht, und ihr Teil vor rid. Zwischen Rückfrage, Dialog und Speichern
+// kann sie sich geändert haben (eine gemeldete Erinnerung wird als erledigt in die Serie geschrieben); mit dem alten
+// Stand lehnt der Kalender das Kürzen ab, und die alte Serie liefe neben der neuen weiter
+async function currentHead(parent, rid, split) {
+  const now = await parent.calendar.getItem(parent.id);
+  const head = now && splitSeries(now, rid)?.head;
+  return head ? { head, old: now } : { head: split.head, old: parent };
+}
+
 // Thunderbirds Rückfrage mit eingeblendetem „… und alle zukünftigen“; Antwort
 // 0 Abbrechen, 1 nur dieses, 2 dieses und alle zukünftigen, 3 alle
 function askOccurrenceFollowing(win, item, action) {
@@ -3781,12 +3790,13 @@ function hookFollowingOccurrences(win, restorers) {
       }
       return adding.then(
         // (wechselt der Kalender, zieht der alte Teil mit um: sonst bliebe er im alten Kalender zurück, der Termin wäre doppelt)
-        () => {
+        async () => {
+          const { head, old } = await currentHead(parent, occ.recurrenceId, split);
           const target = calendar?.id && calendar.id != parent.calendar.id ? calendar : parent.calendar;
           if (target != parent.calendar) {
-            split.head.calendar = target;
+            head.calendar = target;
           }
-          return batch.commit(new CalModifyTransaction(split.head, target, parent, null));
+          return batch.commit(new CalModifyTransaction(head, target, old, null));
         },
         e => {
           added = false;
@@ -3818,7 +3828,9 @@ function hookFollowingOccurrences(win, restorers) {
       return origDelete.call(this, [occ], true, true, ...rest);
     }
     if (split) {
-      win.doTransaction("modify", split.head, parent.calendar, parent, null);
+      currentHead(parent, occ.recurrenceId, split)
+        .then(({ head, old }) => win.doTransaction("modify", head, parent.calendar, old, null))
+        .catch(e => log("series delete following error", String(e).slice(0, 160)));
     }
     return undefined;
   };

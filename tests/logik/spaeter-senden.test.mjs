@@ -81,7 +81,10 @@ const FERTIG = "Message-ID: <fertig@x>\r\nDate: Tue, 22 Dec 2026 10:00:00 +0100\
 function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
   const { SendLater, context } = lade();
   context.Services.io.offline = false;
-  Object.assign(context.Ci.nsMsgMessageFlags, { Expunged: 0x8, IMAPDeleted: 0x200000 });
+  Object.assign(context.Ci.nsMsgMessageFlags, { Expunged: 0x8, Queued: 0x800, IMAPDeleted: 0x200000 });
+  context.Ci.nsMsgFolderFlags.Drafts = 0x400;
+  const lage = { panne }; // im Test umzustellen
+  Object.assign(context, { setTimeout, clearTimeout });
   context.Ci.nsIMsgCompDeliverMode = { Now: 0, Later: 1, SaveAsDraft: 4, AutoSaveAsDraft: 9 };
   context.Ci.nsIMsgCompType = { New: 0, Draft: 9 };
   let kennung = 0;
@@ -93,7 +96,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
     getChildren: async d => [...dateien.keys()].filter(k => k.startsWith(d + "/")),
     makeDirectory: async () => {},
     write: async (f, b) => {
-      if (panne == "datei") {
+      if (lage.panne == "datei") {
         throw new Error("NS_ERROR_FILE_NO_DEVICE_SPACE");
       }
       ablauf.push("datei");
@@ -124,14 +127,19 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
     };
     return f;
   };
-  const entwuerfe = ordner("entwuerfe", typ), postausgang = ordner("postausgang", "none");
+  const entwuerfe = ordner("entwuerfe", typ), postausgang = ordner("postausgang", "none"), lokal = ordner("lokal", "none");
+  SendLater.localFolder = flag => (flag == 0x400 ? lokal : null);
   SendLater.draftFolders = async () => [entwuerfe];
   SendLater.outbox = SendLater.laterFolder = () => postausgang;
   SendLater.refresh = async () => true;
   SendLater.readRaw = async h => h.raw;
   SendLater.notify = text => hinweise.push(text);
-  SendLater.queueRaw = async raw => {
-    gesendet.push(raw);
+  SendLater.queueRaw = async (raw, ziel) => {
+    if (ziel == lokal) {
+      lokal.lege("lokal@x", raw);
+    } else {
+      gesendet.push(raw);
+    }
     return true;
   };
   context.MailServices.folderLookup = { getFolderForURL: uri => (uri == "entwuerfe" ? entwuerfe : null) };
@@ -154,23 +162,26 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
     async GenericSendMessage(modus) {
       if (modus == 1) {
         ablauf.push("senden");
-        if (panne == "abbruch") {
+        if (lage.panne == "abbruch") {
           horcher.get("compose-prepare-message-completed")?.({ detail: { exception: new Error("Send aborted by the user") } });
           return;
         }
-        if (panne == "senden") {
+        if (lage.panne == "senden") {
           return;
         }
         fields.messageId = "<fertig@x>";
         fields.forcePlainText = true;
-        postausgang.lege("fertig@x", "X-Mozilla-Status: 0800\r\n" + fertig, { origURIs: "mail#1", queuedDisposition: "replied" });
+        postausgang.lege("fertig@x", "X-Mozilla-Status: 0800\r\n" + fertig, { origURIs: "mail#1", queuedDisposition: "replied" }).flags = 0x800;
         win.gContentChanged = false;
         win.close();
         return;
       }
       ablauf.push(`entwurf nur Text: ${fields.forcePlainText}`);
+      if (lage.panne == "absturz") {
+        await new Promise(() => {}); // Thunderbird endet, während der Entwurf gespeichert wird
+      }
       fields.messageId = "<entwurf@x>";
-      if (panne != "entwurf") {
+      if (lage.panne != "entwurf") {
         // wie Thunderbird: der neue Entwurf ersetzt den bisherigen
         entwuerfe.mails.length = 0;
         fields.messageId = `<entwurf${kennung}@x>`;
@@ -179,7 +190,13 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
       }
     },
   };
-  return { SendLater, context, win, kopf, horcher, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang };
+  // Thunderbird neu gestartet: Fenster weg, Stand nur noch aus dem Profil
+  const neustart = () => {
+    win.closed = true;
+    context.Services.wm.getEnumerator = () => [];
+    Object.assign(SendLater, { jobs: null, busy: false, copiesCleared: false });
+  };
+  return { SendLater, context, win, kopf, horcher, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang, lokal, lage, neustart };
 }
 const byteText = b => String.fromCharCode(...b);
 
@@ -187,7 +204,7 @@ test("Später senden: Planen nimmt die fertige Mail von Thunderbirds Sendeweg, l
   const w = werkstatt();
   const at = Date.now() + 3600000;
   assert.equal(await w.SendLater.schedule(w.win, new Date(at)), true);
-  assert.deepEqual(w.ablauf, ["empfaenger", "senden", "schliessen gehalten", "datei", "entwurf nur Text: false", "loeschen postausgang true", "zu"]);
+  assert.deepEqual(w.ablauf, ["empfaenger", "senden", "schliessen gehalten", "datei", "loeschen postausgang true", "entwurf nur Text: false", "zu"]);
   assert.equal(byteText(w.dateien.get("/p/halo-spaces/send-later/plan-1.eml")), FERTIG);
   const job = JSON.parse(w.dateien.get("/p/halo-spaces/send-later/plan-1.json"));
   assert.deepEqual([job.at, job.messageId, job.folder, job.origURIs, job.disposition], [at, "entwurf1@x", "entwuerfe", "mail#1", "replied"]);
@@ -210,6 +227,56 @@ for (const [panne, hinweis] of [["senden", 1], ["datei", 1], ["entwurf", 1], ["a
     assert.deepEqual(w.gesendet, []);
   });
 }
+
+test("Später senden: endet Thunderbird, während der Entwurf gespeichert wird, liegt nichts mehr im Postausgang; die Mail liegt danach mit Hinweis in den Entwürfen", async () => {
+  const w = werkstatt({ panne: "absturz" });
+  w.SendLater.schedule(w.win, new Date(Date.now() + 1000));
+  for (let i = 0; i < 100 && !w.ablauf.includes("entwurf nur Text: false"); i++) {
+    await new Promise(r => setTimeout(r, 1));
+  }
+  assert.equal(w.postausgang.mails.length, 0);
+  w.neustart();
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet], [[FERTIG], 1, 0, []]);
+});
+
+test("Später senden: ist der Postausgang gerade beschäftigt, wird das Löschen der Kopie wiederholt; bleibt sie liegen, ist nichts geplant", async () => {
+  const w = werkstatt();
+  const loesche = w.postausgang.deleteMessages;
+  let versuche = 0;
+  w.postausgang.deleteMessages = (...a) => {
+    if (!versuche++) {
+      throw new Error("NS_MSG_FOLDER_BUSY");
+    }
+    loesche(...a);
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+  assert.deepEqual([versuche, w.postausgang.mails.length], [2, 0]);
+  const b = werkstatt();
+  b.context.setTimeout = f => setTimeout(f, 0);
+  b.postausgang.deleteMessages = () => {}; // wie Thunderbird: kein Fehler, aber nichts gelöscht
+  assert.equal(await b.SendLater.schedule(b.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([b.win.closed, b.entwuerfe.mails.length, b.dateien.size, b.hinweise.length], [false, 0, 0, 1]);
+});
+
+test("Später senden: nach einem Absturz liegengebliebene Kopie wird beim Start entfernt, eigene Mails des Nutzers im Postausgang bleiben", async () => {
+  const w = await geplant({}, -60000);
+  const lege = (id, raw, flags) => { w.postausgang.lege(id, "X-Mozilla-Status: 0800\r\n" + raw, {}).flags = flags; };
+  lege("fertig@x", FERTIG, 0x800);
+  lege("eigene@x", FERTIG.replace("fertig@x", "eigene@x"), 0x800);
+  w.neustart();
+  await w.SendLater.check();
+  assert.deepEqual([w.postausgang.mails.map(m => m.messageId), w.SendLater.jobs.size, w.gesendet.length], [["eigene@x"], 1, 0]);
+  // gleiche Message-ID, aber anderer Text oder nicht zurückgehalten: nicht unsere Kopie
+  for (const [raw, flags] of [[FERTIG.replace("Hallo", "Anders"), 0x800], [FERTIG, 0]]) {
+    w.postausgang.mails.length = 0;
+    lege("fertig@x", raw, flags);
+    w.neustart();
+    await w.SendLater.check();
+    assert.equal(w.postausgang.mails.length, 1);
+  }
+});
 
 test("Später senden: ohne Empfänger, bei gesperrtem Fenster oder laufendem Hochladen wird nicht geplant", async () => {
   for (const sperre of [{ gSendLocked: true }, { gWindowLocked: true }, { gNumUploadingAttachments: 1 }]) {

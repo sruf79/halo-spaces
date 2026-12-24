@@ -732,6 +732,55 @@ const SendLater = {
     } catch {} // gewollt: Einstellung unbrauchbar, der Postausgang der Lokalen Ordner
     return this.outbox();
   },
+  // Kopie einer fertigen Mail aus dem Postausgang nehmen und nachsehen, ob sie weg ist (der Ordner kann gerade
+  // beschäftigt sein). Endgültig: im Papierkorb läge sonst die fertige Mail samt Blindkopie-Empfängern
+  async dropCopy(messageId) {
+    const find = () => this.findById(this.laterFolder(), messageId);
+    let hdr = await find();
+    for (let i = 0; hdr && i < 20; i++) {
+      if (i) {
+        await new Promise(r => setTimeout(r, 250));
+      }
+      try {
+        hdr.folder.deleteMessages([hdr], null, true, false, null, false);
+      } catch (e) {
+        log("send later copy error", e);
+      }
+      hdr = await find();
+    }
+    return !hdr;
+  },
+  // einmal nach dem Start: endete Thunderbird mitten im Planen, kann die Kopie noch im Postausgang liegen. Weg darf
+  // nur, was zurückgehalten ist und Byte für Byte einer abgelegten Mail gleicht; alles andere hat der Nutzer
+  // selbst dorthin gelegt
+  copiesCleared: false,
+  async clearCopies() {
+    const db = !this.copiesCleared && this.laterFolder()?.msgDatabase;
+    if (!db) {
+      return;
+    }
+    const held = [...db.enumerateMessages()].filter(h => h.flags & Ci.nsMsgMessageFlags.Queued);
+    const open = this.openDrafts();
+    let cleared = true;
+    for (const job of held.length ? [...(await this.loadJobs()).values()] : []) {
+      const raw = open.has(job.id) ? null : await this.readJob(job);
+      const id = raw && /^message-id:\s*<([^>]*)>/im.exec(this.head(raw))?.[1];
+      const copy = id && held.find(h => h.messageId == id);
+      if (copy && this.stripHeader(await this.readRaw(copy)) == raw) {
+        cleared = await this.dropCopy(id) && cleared;
+      }
+    }
+    this.copiesCleared = cleared;
+  },
+  // abgelegte Mail als gewöhnlichen Entwurf in die Lokalen Ordner, mit Hinweis
+  async rescue(job) {
+    const raw = await this.readJob(job);
+    const drafts = raw !== null && this.localFolder(Ci.nsMsgFolderFlags.Drafts, "Drafts");
+    if (drafts && await this.queueRaw(raw, drafts)) {
+      await this.dropJob(job);
+      this.notify(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
+    }
+  },
   // Planen; true nur, wenn fertige Mail und Entwurf nachweislich abgelegt sind. Sonst bleibt das Fenster mit
   // allem Geschriebenen offen
   async schedule(win, when) {
@@ -795,6 +844,12 @@ const SendLater = {
       };
       win.__mcPlanning = job.id;
       await this.saveJob(job, raw);
+      // Kopie im Postausgang gleich wieder weg, nicht erst nach dem Entwurf (langsamer Server): endete Thunderbird
+      // dazwischen, böte es beim nächsten Start an, sie zu senden, und zur geplanten Zeit ginge die Mail erneut hinaus
+      if (!(await this.dropCopy(fields.messageId))) {
+        throw new Error("copy still in outbox");
+      }
+      queued = null;
       // 2. Entwurf zum Ansehen und Bearbeiten, so wie vor dem Senden (dort angehängter eigener Schlüssel und
       // festgelegtes Format wieder weg)
       win.Enigmail?.msg?.removeAttachedKey?.();
@@ -802,7 +857,7 @@ const SendLater = {
       fields.setHeader("X-Halo-Scheduled", `${job.at} ${job.id}`);
       await this.step(win, SaveAsDraft);
       const draft = await this.findById(MailServices.folderLookup.getFolderForURL(win.gMsgCompose.savedFolderURI), fields.messageId, 4);
-      if (!draft || draft.messageId == queued.messageId && draft.folder == queued.folder) {
+      if (!draft) {
         throw new Error("draft not saved");
       }
       draft.setStringProperty(SCHEDULED, `${job.at} ${job.id}`);
@@ -813,10 +868,9 @@ const SendLater = {
     } catch (e) {
       log("send later error", e);
     }
-    // endgültig löschen: im Papierkorb läge sonst die fertige Mail samt Blindkopie-Empfängern
     try {
       if (queued) {
-        queued.folder.deleteMessages([queued], null, true, false, null, false);
+        await this.dropCopy(queued.messageId);
       }
       const drop = done ? previous : job;
       if (drop) {
@@ -897,11 +951,15 @@ const SendLater = {
   },
   // fällige Mails in den Postausgang, dann senden; update: Ordner in jedem Fall vom Server auffrischen
   async check(update = false) {
-    if (this.busy || Services.io.offline) {
+    if (this.busy) {
       return;
     }
     this.busy = true;
     try {
+      await this.clearCopies().catch(e => log("send later copy error", e));
+      if (Services.io.offline) {
+        return;
+      }
       const jobs = await this.loadJobs();
       const folders = new Set(await this.draftFolders());
       for (const job of jobs.values()) {
@@ -965,6 +1023,13 @@ const SendLater = {
         moved += done.length;
       }
       if (complete) {
+        // Thunderbird endete zwischen Ablage und Entwurf: es gibt nur noch die Datei
+        const open = this.openDrafts();
+        for (const job of [...jobs.values()]) {
+          if (!job.messageId && !job.stale && !seen.has(job.id) && !open.has(job.id)) {
+            await this.rescue(job);
+          }
+        }
         // Entwurf gelöscht: abgesagt. Die Datei noch einige Tage aufheben
         for (const job of [...jobs.values()]) {
           if (!seen.has(job.id) && job.at + SEND_LATER_KEEP_MS < Date.now()) {
@@ -1146,13 +1211,23 @@ const SendLater = {
     }
   },
   outbox() {
-    const root = MailServices.accounts.localFoldersServer?.rootFolder;
-    let box = root?.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
-    if (!box && root) {
+    return this.localFolder(Ci.nsMsgFolderFlags.Queue, "Unsent Messages");
+  },
+  // Ordner der Lokalen Ordner mit diesem Merkmal, fehlt er, wird er angelegt
+  localFolder(flag, name) {
+    let root;
+    try {
+      root = MailServices.accounts.localFoldersServer.rootFolder;
+    } catch {
+      return null; // gewollt: noch kein Konto eingerichtet
+    }
+    let box = root.getFolderWithFlags(flag);
+    if (!box) {
       try {
-        box = root.createLocalSubfolder("Unsent Messages");
-        box.setFlag(Ci.nsMsgFolderFlags.Queue);
-      } catch {} // Kandidat fürs Protokoll: Postausgang lässt sich nicht anlegen
+        box = root.containsChildNamed(name) ? root.getChildNamed(name)
+          : root.QueryInterface(Ci.nsIMsgLocalMailFolder).createLocalSubfolder(name);
+        box.setFlag(flag);
+      } catch {} // Kandidat fürs Protokoll: Ordner lässt sich nicht anlegen
     }
     return box;
   },

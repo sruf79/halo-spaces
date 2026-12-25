@@ -23977,12 +23977,35 @@ def run_checks(m, version, profile, results):
           const f = panel().__mc;
           const shown = [f.startTime, f.endTime].map(i => i.nextElementSibling.textContent);
           const line = f.line1.textContent;
+          const dates = [f.startDate.value, f.endDate.value];
           f.segTask.click(); f.segEvent.click(); f.segTask.click(); await ruhig(200);
           panel().hidePopup(); await bis(() => panel().state == "closed", "zu", 4000);
-          return { line, shown };""")
+          return { line, shown, dates };""")
         added = quick_added(False)
-        same = " – ".join(clock["shown"]) in clock["line"]
-        return not bad and not added and same, f"angelegt {bad} {added}, Uhrzeit {clock}, Klick selbst geschlossen: {real}"
+
+        # „+“ zwischen 22 und 23 Uhr schlägt 23:00–00:00 vor, also über Mitternacht: dann stehen beide Tage in der Zeile
+        # (Datum Zeit – Datum Zeit), sonst ein Tag (Datum Zeit – Zeit); die Prüfung kennt beide Formen
+        def zeile_passt(c):
+            t0, t1 = c["shown"]
+            if c["dates"][0] == c["dates"][1]:
+                return f"{t0} – {t1}" in c["line"]
+            mm = re.fullmatch(r"(\S.*?) " + re.escape(t0) + " – (\\S.*?) " + re.escape(t1), c["line"])
+            return bool(mm) and mm.group(1) != mm.group(2)
+        same = zeile_passt(clock)
+        # fester Fall unabhängig von der Uhrzeit des Laufs: 23:00 bis 00:00 am Folgetag (mit „Delete“ verworfen, nichts angelegt)
+        quick_open("plus")
+        mitternacht = m.js(quick_js + r"""
+          const f = panel().__mc;
+          const set = (i, v) => { i.value = v; i.dispatchEvent(new w.Event("change", { bubbles: true })); };
+          set(f.startDate, "2026-11-12"); set(f.startTime, "23:00"); set(f.endDate, "2026-11-13"); set(f.endTime, "00:00");
+          await ruhig(300);
+          const out = { line: f.line1.textContent, shown: [f.startTime, f.endTime].map(i => i.nextElementSibling.textContent), dates: [f.startDate.value, f.endDate.value] };
+          f.del.click(); await bis(() => panel().state == "closed", "zu", 4000);
+          return out;""")
+        added2 = quick_added(False)
+        same2 = mitternacht["dates"] == ["2026-11-12", "2026-11-13"] and zeile_passt(mitternacht)
+        return (not bad and not added and not added2 and same and same2,
+                f"angelegt {bad} {added} {added2}, Uhrzeit {clock}, über Mitternacht {mitternacht}, Klick selbst geschlossen: {real}")
     check("Schnellfenster ohne Eingabe: Escape, Klick daneben und „+“ legen nichts an, Uhrzeit zu wie aufgeklappt", quick_empty, results)
 
     def quick_entered():

@@ -4852,7 +4852,8 @@ def reading_checks(m, results):
         finally:
             m.cmd("WebDriver:SetTimeouts", {"script": 30000})
         r = res or {}
-        ok = (r.get("umrandet1") is True and r.get("nachEntf") == {"eingang": ["halo-kb-1", "halo-kb-3"], "gesendet": ["halo-kb-4", "halo-kb-5"], "ziel": []}
+        ok = (r.get("umrandet1") is True and r.get("archivFehler") == {"meldungen": 1, "karteDa": True, "gesendet": True, "umrandet": True}
+              and r.get("nachEntf") == {"eingang": ["halo-kb-1", "halo-kb-3"], "gesendet": ["halo-kb-4", "halo-kb-5"], "ziel": []}
               and r.get("grau") is True and r.get("nachZweitemEntf") == r.get("nachEntf")
               and r.get("umrandet2") is True and r.get("nachVerschieben") == {"eingang": ["halo-kb-1", "halo-kb-3"], "gesendet": ["halo-kb-5"], "ziel": ["halo-kb-4"]}
               and r.get("umrandetVorMenue") == 0 and r.get("menueLoeschen") is True
@@ -4923,6 +4924,26 @@ def reading_checks(m, results):
             out.vorher = stand();
             // 1. Klick auf die erste eigene Antwort, Entf in der Karte
             out.umrandet1 = await klick("halo-kb-2");
+            // 0. Archivieren scheitert (Archivierer lehnt ab): Karte bleibt, Meldung erscheint (ihr Dialog unterbräche
+            // Marionette, darum mitgeschnitten), Mail bleibt im Ordner
+            {
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global;
+              const enh = Cu.evalInSandbox("enhancer", g);
+              const MA = ChromeUtils.importESModule("resource:///modules/MessageArchiver.sys.mjs").MessageArchiver;
+              const origAr = MA.prototype.archiveMessages, origCan = MA.canArchive, origErr = enh.showArchiveError;
+              const meldungen = [];
+              MA.prototype.archiveMessages = async () => { throw Object.assign(new Error("Archivordner fehlt"), { result: Cr.NS_MSG_ERROR_FOLDER_MISSING }); };
+              MA.canArchive = () => true;
+              enh.showArchiveError = async (win, e) => { meldungen.push(e?.result); };
+              try {
+                kartenCC("halo-kb-2")?.doCommand("cmd_archive");
+                await until(() => meldungen.length, 3000); await ruhig(500);
+              } finally {
+                MA.prototype.archiveMessages = origAr; MA.canArchive = origCan; enh.showArchiveError = origErr;
+              }
+              out.archivFehler = { meldungen: meldungen.length, karteDa: !!karte("halo-kb-2"), gesendet: ids(gesendet).includes("halo-kb-2"), umrandet: !!karte("halo-kb-2")?.classList.contains("mc-selected") };
+            }
             kartenCC("halo-kb-2")?.doCommand("cmd_delete");
             await until(() => !ids(gesendet).includes("halo-kb-2") || !ids(eingang).includes("halo-kb-1"), 3000); await ruhig(500);
             out.nachEntf = stand();
@@ -4966,7 +4987,7 @@ def reading_checks(m, results):
             a3.threadTree.selectedIndex = -1; await ruhig(300);
             a3.gViewWrapper.showThreaded = threaded; await ruhig(300);
           }
-          return out;""")
+          return out;""".replace("__ADDON__", ADDON_ID))
     check("Leseansicht: Löschen, Umschalt+Entf, Verschieben und Rechtsklick-Menü in der Konversation wirken auf die umrandete Karte bzw. die Karte unter dem Zeiger, nicht auf die Mail der Liste; nach dem Löschen der umrandeten Karte wirkt ein zweites Entf auf nichts", conversation_card_commands, results)
 
     def conversation_drafts():

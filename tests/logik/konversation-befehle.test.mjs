@@ -246,6 +246,39 @@ test("Konversation: von Hand auf ungelesen gesetzte Karte liest das Blättern ni
   assert.equal(k.__mcSeen, true);
 });
 
+// „Als gelesen markieren“ während die Karten laden: das Sicherheitsnetz nimmt es nicht zurück (Nachtrag zu Uxqe4)
+test("Konversation: von Hand gelesen bleibt gelesen, auch wenn die Karte noch lädt (Karte und Liste)", () => {
+  // Befehl auf der Karte
+  const cc = { doCommand() {}, isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc);
+  const k = box.cards[1];
+  k.querySelector = () => null;
+  k.closest = () => null;
+  k.__mcHdr.isRead = false;
+  k.__mcWasUnread = true;
+  k.__mcHdr.folder.markMessagesRead = (h, v) => { k.__mcHdr.isRead = v; };
+  conv.menuOpen = true;
+  conv.menuCard = k;
+  cc.doCommand("cmd_markAsRead");
+  assert.equal(k.__mcHdr.isRead, true);
+  assert.equal(k.__mcWasUnread, false);
+  // Befehl der Liste (kein Rahmen, kein Kartenmenü): nur die Karte, die er gelesen macht
+  const anListe = [];
+  let erste = null;
+  const cc2 = { doCommand: c => { anListe.push(c); erste.__mcHdr.isRead = true; }, isCommandEnabled: () => true };
+  const zwei = leseansicht(cc2);
+  const [a, b] = zwei.box.cards;
+  erste = a;
+  for (const x of [a, b]) {
+    x.__mcHdr.isRead = false;
+    x.__mcWasUnread = true;
+  }
+  cc2.doCommand("cmd_markThreadAsRead");
+  assert.deepEqual(anListe, ["cmd_markThreadAsRead"]);
+  assert.equal(a.__mcWasUnread, false);
+  assert.equal(b.__mcWasUnread, true);
+});
+
 // Doppelklick bzw. Eingabetaste auf eine Zeile der Liste gilt der Zeile, nie der umrandeten Karte (falscher Entwurf)
 const { listRowCommand } = lade();
 const inListe = { closest: sel => (sel == "#threadTree" ? {} : null) }, imMenue = { closest: () => null };

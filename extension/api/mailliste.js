@@ -218,6 +218,8 @@ class EnhancerMailliste {
       "cmd_markAsJunk", "cmd_markAsNotJunk"]);
     // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist
     const menuGoneNow = () => !!(conv.menuOpen && conv.menuCard && !conv.menuCard.isConnected);
+    // Lesebefehle, die ohne Kartenziel an Thunderbird gehen (Liste, Faden, Ordner)
+    const READ_CMDS = new Set(["cmd_markAsRead", "cmd_toggleRead", "cmd_markThreadAsRead", "cmd_markReadByDate", "cmd_markAllRead"]);
     const cardTarget = command => {
       if (!CARD_DO.has(command) && !CARD_OFF.has(command)) {
         return null;
@@ -401,6 +403,8 @@ class EnhancerMailliste {
               if (!read) {
                 t.__mcSeen = true;
               }
+              // von Hand gesetzt gilt: das Sicherheitsnetz beim Laden (unterhaltung.js, MsgLoaded) nimmt es nicht zurück
+              t.__mcWasUnread = false;
               f.markMessagesRead([hdr], read);
             }
             break;
@@ -672,7 +676,10 @@ class EnhancerMailliste {
           return undefined; // Karte des Menüs ist weg: nichts tun
         }
         const card = CONV_CMDS.has(command) && answerCard(command);
-        return card ? self.cardAction({}, card, command) : doIt.call(this, command, ...rest);
+        if (card) {
+          return self.cardAction({}, card, command);
+        }
+        return READ_CMDS.has(command) && conv.userReads ? conv.userReads(() => doIt.call(this, command, ...rest)) : doIt.call(this, command, ...rest);
       };
       if (restore) {
         this.addWinRestorer(owner, () => {

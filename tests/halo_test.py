@@ -33481,10 +33481,13 @@ Neu
     check("Info-Fenster: „Install version …“ bleibt beim Darüberfahren blau, setzt das zurückgestellte Update gleich fort, meldet „Installed“ und schließt sich", info_install_now, results)
 
     def donate():
-        # „Say Thanks“ im Info-Fenster klappt darunter eine Fläche mit PayPal und Buy Me a Coffee auf (Maintainer 24.11.2026,
-        # Vorgaben im Board-Eintrag): Grund wie die Hinweise, Radius 14, Innenabstand 12, Satz 12 px mittig je Satz eine
-        # Zeile, zwei gleich breite Kapseln 38 px mit 10 px Abstand (links PayPal), Logos geladen; Fenster wächst mit und
-        # bleibt ohne Scrollen; ein Anbieter öffnet seine Seite (Aufruf abgefangen) und klappt zu, Escape klappt nur zu
+        # „Say Thanks“ im Info-Fenster wächst zur Fläche mit PayPal und Buy Me a Coffee (Maintainer 15.12.2026 „ja variante e
+        # ist gut.“, ENTSCHEIDUNGEN.md; löst „Klappt unter dem Knopf auf“ vom 24.11.2026 ab; Zeichnung
+        # ~/halo-designer/entwurf-info-fenster Variante E, designer 23.12.2026): Rahmen #donate-grow 196 px, Radius 19, Grund
+        # wie die übrigen Knöpfe, Kopf 38 px ohne eigenen Grund, die Fläche direkt darunter im Rahmen (Innenabstand 0/12/12),
+        # Satz 12 px mittig als ein Absatz, PayPal über Buy Me a Coffee, je 172 × 34 mit 6 px Abstand, Logos geladen; Fenster
+        # wächst um genau die Höhe der Fläche und bleibt ohne Scrollen; ein Anbieter öffnet seine Seite (Aufruf abgefangen) und
+        # klappt zu, Escape klappt nur zu
         # mit HALO_SHOTS Bilder des Fensters (zu und offen)
         shot_js = ("const SHOT = %s; const snap = async (win, el) => { if (!SHOT) return null; const b = el?.getBoundingClientRect(); "
                    "const rect = b ? new win.DOMRect(b.left - 20 + win.scrollX, b.top - 50 + win.scrollY, b.width + 40, b.height + 70) : new win.DOMRect(0, 0, win.innerWidth, win.innerHeight); "
@@ -33512,7 +33515,13 @@ Neu
             const [pp, bmc] = [fd.getElementById("pay-paypal"), fd.getElementById("pay-bmc")];
             const logo = b => { const i = b.querySelector("img"); return { ok: i.complete && i.naturalWidth > 0, h: Math.round(r(i).height), src: (i.currentSrc || "").split("/").pop() }; };
             const last = fd.querySelector("main").lastElementChild;
-            pay = { grew: hw.innerHeight - h0, overflow: fd.documentElement.scrollHeight - hw.innerHeight, room: Math.round(hw.innerHeight - r(last).bottom),
+            const grow = fd.getElementById("donate-grow"), feedback = fd.getElementById("feedback");
+            pay = { grew: hw.innerHeight - h0, foldH: Math.round(r(fold).height),
+              grow: grow ? { w: Math.round(r(grow).width), radius: cs(grow).borderTopLeftRadius, bgSame: cs(grow).backgroundColor == cs(feedback).backgroundColor,
+                             giveBg: cs(give).backgroundColor, giveH: Math.round(r(give).height), inside: [give.parentElement?.id, fold.parentElement?.id] } : null,
+              padB: cs(box).paddingBottom, padX: [cs(box).paddingLeft, cs(box).paddingRight],
+              ws: [r(pp).width, r(bmc).width].map(Math.round), vgap: Math.round(r(bmc).top - r(pp).bottom), above: r(pp).bottom <= r(bmc).top,
+              left: Math.abs(r(pp).left - r(bmc).left), overflow: fd.documentElement.scrollHeight - hw.innerHeight, room: Math.round(hw.innerHeight - r(last).bottom),
               below: Math.round(r(fold).top - r(give).bottom), radius: cs(box).borderTopLeftRadius, pad: cs(box).paddingTop, bg: cs(box).backgroundColor,
               say: { size: cs(say).fontSize, align: cs(say).textAlign, lines: say.children.length },
               h: [r(pp).height, r(bmc).height].map(Math.round), w: Math.abs(r(pp).width - r(bmc).width), gap: Math.round(r(bmc).left - r(pp).right),
@@ -33558,13 +33567,18 @@ Neu
         pay = res.get("pay") or {}
         dark = pay.get("dark")
         lg = pay.get("logos") or [{}, {}]
+        gr = pay.get("grow") or {}
         fold_ok = (res.get("foldStart") == {"open": False, "h": 0, "inert": True}
-                   and 100 <= (pay.get("grew") or 0) <= 135 and pay.get("overflow") is not None and pay["overflow"] <= 0
-                   and 16 <= (pay.get("room") or 0) <= 22 and 6 <= (pay.get("below") or 0) <= 10
-                   and pay.get("radius") == "14px" and pay.get("pad") == "12px"
-                   and pay.get("bg") == ("rgba(255, 255, 255, 0.05)" if dark else "rgba(0, 0, 0, 0.035)")
-                   and pay.get("say") == {"size": "12px", "align": "center", "lines": 2}
-                   and pay.get("h") == [38, 38] and pay.get("w", 9) <= 1 and pay.get("gap") == 10 and pay.get("order")
+                   and 120 <= (pay.get("grew") or 0) <= 180 and abs((pay.get("grew") or 0) - (pay.get("foldH") or -9)) <= 1
+                   and pay.get("overflow") is not None and pay["overflow"] <= 0
+                   and 16 <= (pay.get("room") or 0) <= 22 and abs(pay.get("below", 9)) <= 1
+                   and gr.get("w") == 196 and gr.get("radius") == "19px" and gr.get("bgSame") and rgba_alpha(gr.get("giveBg") or "rgb(0, 0, 0)") == 0
+                   and gr.get("giveH") == 38 and gr.get("inside") == ["donate-grow", "donate-grow"]
+                   and pay.get("pad") == "0px" and pay.get("padB") == "12px" and pay.get("padX") == ["12px", "12px"]
+                   and rgba_alpha(pay.get("bg") or "rgb(0, 0, 0)") == 0
+                   and pay.get("say") == {"size": "12px", "align": "center", "lines": 0}
+                   and pay.get("h") == [34, 34] and pay.get("ws") == [172, 172] and pay.get("w", 9) <= 1
+                   and pay.get("vgap") == 6 and pay.get("above") and pay.get("left", 9) <= 1
                    and pay.get("ppBg") == "rgb(255, 255, 255)" and pay.get("bmcBg") == ("rgb(33, 33, 33)" if dark else "rgb(255, 255, 255)")
                    and lg[0].get("ok") and lg[1].get("ok") and lg[0].get("h") == 19 and lg[1].get("h") == (22 if dark else 21)
                    and lg[0].get("src") == "paypal-color.svg" and lg[1].get("src") == ("bmc-logo-dunkel.png" if dark else "bmc-full-logo.svg")
@@ -33602,7 +33616,7 @@ Neu
             trans.init(null); trans.addDataFlavor("text/plain");
             Services.clipboard.getData(trans, Services.clipboard.kGlobalClipboard, null);
             const data = {}; trans.getTransferData("text/plain", data);
-            out.fallback = { label: label(), green: btn ? hw.getComputedStyle(btn).color : null, text: data.value?.QueryInterface(Ci.nsISupportsString).data || "",
+            out.fallback = { label: label(), title: btn?.title, green: btn ? hw.getComputedStyle(btn).color : null, text: data.value?.QueryInterface(Ci.nsISupportsString).data || "",
                              compose: open().length, back: !!(await until(() => label() == "Recommend" && !btn.classList.contains("copied"), 5000)) };
             try { if (hw && !Cu.isDeadWrapper(hw) && !hw.closed) hw.close(); } catch {}
             const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
@@ -33610,7 +33624,9 @@ Neu
           }
           const had = new Set(open());
           const hw = await haloWin(), btn = hw?.document.getElementById("recommend");
+          // (Variante E, Maintainer 15.12.2026: „Say Thanks“ und seine Fläche liegen im Rahmen #donate-grow direkt vor „Recommend“)
           Object.assign(out, { before: btn?.querySelector(".label")?.textContent, capsule: btn?.classList.contains("capsule"), afterDonate: [btn?.previousElementSibling?.id, btn?.previousElementSibling?.previousElementSibling?.id].join(" "),
+                               grown: ["donate", "thanks-fold"].map(id => hw?.document.getElementById(id)?.parentElement?.id),
                                overflow: hw ? hw.document.documentElement.scrollHeight - hw.innerHeight : null });
           btn?.click();
           const cw = await until(() => open().find(x => !had.has(x) && x.document.readyState == "complete" && x.gMsgCompose && x.GetCurrentEditor?.()), 12000);
@@ -33630,12 +33646,13 @@ Neu
         fb = res.get("fallback")
         if fb is not None:
             rgb = [int(x) for x in re.findall(r"\d+", fb.get("green") or "")[:3]]
-            fb_ok = (fb.get("label") == "Text with link copied ✓" and len(rgb) == 3 and rgb[1] > rgb[0] + 40 and rgb[1] > rgb[2] + 40
+            # kurzer Text im Knopf, der volle als Tooltip (designer 23.12.2026: Knöpfe 196 px, Texte kürzen, nie umbrechen)
+            fb_ok = (fb.get("label") == "Link copied ✓" and fb.get("title") == "Text with link copied ✓" and len(rgb) == 3 and rgb[1] > rgb[0] + 40 and rgb[1] > rgb[2] + 40
                      and fb.get("text", "").endswith(link) and "Apple" not in fb.get("text", "") and fb.get("compose") == 0 and fb.get("back"))
         else:
             fb_ok = True
         text = (res.get("text") or "").strip()
-        return (fb_ok and res.get("before") == "Recommend" and res.get("capsule") and res.get("afterDonate") == "thanks-fold donate"
+        return (fb_ok and res.get("before") == "Recommend" and res.get("capsule") and res.get("afterDonate") == "donate-grow feedback" and res.get("grown") == ["donate-grow", "donate-grow"]
                 and res.get("compose") and res.get("haloClosed") and res.get("subject") == "halo.spaces for Thunderbird" and res.get("to") == 0
                 and text.endswith(link) and "Apple" not in text
                 and res.get("overflow") is not None and res["overflow"] <= 0), f"{res}"
@@ -33684,8 +33701,10 @@ Neu
             const hw = await bis(() => { const x = halo(); return x?.document.getElementById("version")?.textContent && x; }, "Info-Fenster offen", 8000);
             await ruhig(300);
             const btn = hw.document.getElementById("donate");
-            // fällig: Dampf steigt von selbst aus der Tasse (Knopf wie im Comment Ranker)
-            out.ring = { due: btn.classList.contains("due"), shadow: hw.getComputedStyle(btn).boxShadow, coffee: btn.classList.contains("coffee-btn"),
+            // fällig: Dampf steigt von selbst aus der Tasse; der Knopf ist grau ohne goldenen Ring, Schatten wie die übrigen
+            // Knöpfe (Maintainer 15.12.2026, Variante E, löst den goldenen Ring vom 5.11.2026 ab)
+            out.ring = { due: btn.classList.contains("due"), shadow: hw.getComputedStyle(btn).boxShadow,
+                         ref: hw.getComputedStyle(hw.document.getElementById("feedback")).boxShadow, coffee: btn.classList.contains("coffee-btn"),
                          wisps: btn.querySelectorAll(".cb-steam .cb-wisp").length, steam: hw.getComputedStyle(btn.querySelector(".cb-steam") || btn).opacity };
             // fällig: das Fenster öffnet gleich mit aufgeklappter Fläche (PayPal, Buy Me a Coffee), ohne zu scrollen
             const fold = hw.document.getElementById("thanks-fold"), isOpen = () => fold.classList.contains("open");
@@ -33719,7 +33738,7 @@ Neu
               and res.get("plan") == [14, 35, 67, 114, 185, 291, 451, 690, 1049, 1414]
               and dm == {"due": True, "eintrag": [None, False, False]}
               and res.get("withUpdate") == {"due": False} and res.get("sameDay") is False
-              and ring.get("due") and ring.get("shadow") not in (None, "", "none") and ring.get("coffee") and ring.get("wisps") == 5 and float(ring.get("steam") or 0) >= 0.9
+              and ring.get("due") and ring.get("shadow") is not None and ring.get("shadow") == ring.get("ref") and "230, 170, 0" not in ring.get("shadow") and ring.get("coffee") and ring.get("wisps") == 5 and float(ring.get("steam") or 0) >= 0.9
               and after.get("count") == 1 and after.get("due") is False and after.get("ring") is False
               and after.get("opened") == 2
               and after.get("url", "").startswith("https://buymeacoffee.com/diversion?") and after.get("url2") == "https://paypal.me/neoskycat"
@@ -33769,7 +33788,13 @@ Neu
               // je Satz eine Zeile (sonst bricht der Text je nach Breite irgendwo um)
               lines: [...row.querySelectorAll(".hint > span")].map(e => [e.textContent, ow.getComputedStyle(e).display]), img: !!img && img.complete && img.naturalWidth > 0,
               due: btn.classList.contains("due"), shadow: ow.getComputedStyle(btn).boxShadow,
-              // Knopf wie im Comment Ranker: Kapsel mit goldenem Ring, Tasse mit Dampf (fällig: Dampf sichtbar)
+              // grauer Knopf wie jeder andere der Seite, ohne goldenen Ring, mit Tasse und Dampf (fällig: Dampf sichtbar;
+              // Maintainer 15.12.2026, Variante E: „in den Einstellungen wird nur der Knopf grau“, löst den goldenen Ring
+              // vom 5.11.2026 ab); Vergleich mit einem frischen Knopf an derselben Stelle
+              ref: (() => { const p = od.createElement("button"); p.type = "button"; p.textContent = "Say Thanks"; btn.parentElement.append(p);
+                            const c = ow.getComputedStyle(p), v = { sh: c.boxShadow, bg: c.backgroundColor, h: Math.round(p.getBoundingClientRect().height), radius: parseFloat(c.borderTopLeftRadius) };
+                            p.remove(); return v; })(),
+              bg: ow.getComputedStyle(btn).backgroundColor,
               coffee: { cls: btn.classList.contains("coffee-btn"), radius: parseFloat(ow.getComputedStyle(btn).borderTopLeftRadius), h: Math.round(btn.getBoundingClientRect().height),
                         gold: /230, 170, 0/.test(ow.getComputedStyle(btn).boxShadow), wisps: btn.querySelectorAll(".cb-wisp").length,
                         steam: ow.getComputedStyle(btn.querySelector(".cb-steam") || btn).opacity } };
@@ -33818,7 +33843,8 @@ Neu
         counts = {k: len(re.findall(r'^\s*"' + re.escape(k) + r'":', src, re.M)) for k in keys}
         ok = (res.get("last") and res.get("head") == "Support halo.spaces" and res.get("label") == "Do you like halo.spaces?"
               and res.get("text") == "Say Thanks" and res.get("img")
-              and res.get("lines") == [["halo.spaces is free and made in spare time.", "block"], ["A coffee helps keep it going.", "block"]] and res.get("due") and res.get("shadow") not in (None, "", "none")
+              and res.get("lines") == [["halo.spaces is free and made in spare time.", "block"], ["A coffee helps keep it going.", "block"]] and res.get("due")
+              and res.get("shadow") is not None and res.get("shadow") == (res.get("ref") or {}).get("sh") and res.get("bg") == (res.get("ref") or {}).get("bg")
               and res.get("after") == {"thanked": ["paypal"], "due": False, "open": False} and all(c == 4 for c in counts.values())
               and res.get("closed") == {"open": False, "vis": "hidden", "inert": True}
               and (lambda p: p.get("vis") == "visible" and p.get("opacity") == "1" and 8 <= p.get("gapTop", 0) <= 12 and abs(p.get("arrow", 9)) <= 2
@@ -33826,7 +33852,8 @@ Neu
                    and p.get("h") == [32, 32] and p.get("gap") == 10 and p.get("order") and p.get("inside") and not p.get("text")
                    and p.get("logos") and p.get("room", -1) >= 0 and p.get("thanked") == 0 and p.get("due"))(res.get("pop") or {})
               and res.get("esc") is False and res.get("outside") is False and res.get("again") is False
-              and res.get("coffee") == {"cls": True, "radius": 999, "h": 32, "gold": True, "wisps": 5, "steam": "1"} and res.get("afterSteam") == "0")
+              and res.get("coffee") == {"cls": True, "radius": 999, "h": (res.get("ref") or {}).get("h", -1), "gold": False, "wisps": 5, "steam": "1"}
+              and (res.get("ref") or {}).get("radius") == 999 and res.get("afterSteam") == "0")
         return ok, f"{res}, Übersetzungen {counts}"
     check("Einstellungen: ganz unten „Do you like halo.spaces?“ mit „Say Thanks“ wie im Comment Ranker (goldener Ring, Tasse mit Dampf – von selbst nur bei fälliger Erinnerung), je Satz eine Zeile, übersetzt; "
           "Klick öffnet eine Sprechblase mit PayPal und Buy Me a Coffee (Spitze zum Knopf), zu mit Escape, Klick daneben oder erneutem Klick", thanks_settings, results)

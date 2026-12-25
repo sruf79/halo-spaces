@@ -29194,16 +29194,24 @@ def run_checks(m, version, profile, results):
         # (228 px). Beim Wechsel in den Kalender wird sie nicht erneut gesetzt – vorher schrieb der Abgleich bei jedem
         # Bereichswechsel und in den ersten 30 s jede Sekunde dieselbe Breite und stieß jedes Mal dreimal das Nachmessen
         # der Toolbar an (ruhig() wartete deshalb oft bis zur Höchstzeit)
+        # (die gemeinsame Breite setzt die Prüfung selbst auf 206 px: sonst hing sie am Startwert im frischen Profil – leer
+        # (Ersatzwert 206) oder 240 –, und bei leerem Wert verglich sie „206px“ mit „0px“ und war rot; danach der alte Wert zurück)
         res = m.js(r"""
-          await toCalendar(); await toMail();
-          const el = d.getElementById("calSidebar"); const writes = [];
-          const mo = new w.MutationObserver(rs => { for (const r of rs) writes.push(r.attributeName); });
-          mo.observe(el, { attributes: true, attributeFilter: ["width", "style"] });
-          await toCalendar(); await wait(1200); mo.disconnect();  // (fest: über den verzögerten Abgleich nach 400 ms hinaus)
-          return { writes, style: el.style.getPropertyValue("width"), breit: Math.round(el.getBoundingClientRect().width),
-            pref: Services.prefs.getIntPref("extensions.mailcards.sidebarWidth", 0) };""")
-        m.js("await toMail(); return 1;")
-        ok = not res["writes"] and res["style"] == f"{res['pref']}px"
+          const WP = "extensions.mailcards.sidebarWidth", gesetzt = Services.prefs.prefHasUserValue(WP), alt = Services.prefs.getIntPref(WP, 0);
+          try {
+            Services.prefs.setIntPref(WP, 206);
+            await toCalendar(); await toMail(); await ruhig(500);
+            const el = d.getElementById("calSidebar"); const writes = [];
+            const mo = new w.MutationObserver(rs => { for (const r of rs) writes.push(r.attributeName); });
+            mo.observe(el, { attributes: true, attributeFilter: ["width", "style"] });
+            await toCalendar(); await wait(1200); mo.disconnect();  // (fest: über den verzögerten Abgleich nach 400 ms hinaus)
+            return { writes, style: el.style.getPropertyValue("width"), breit: Math.round(el.getBoundingClientRect().width),
+              pref: Services.prefs.getIntPref(WP, 0) };
+          } finally {
+            if (gesetzt) Services.prefs.setIntPref(WP, alt); else Services.prefs.clearUserPref(WP);
+            await toMail();
+          }""")
+        ok = not res["writes"] and res["pref"] == 206 and res["style"] == "206px" and res["breit"] > 206
         return ok, f"{res}"
     check("Kalender: Seitenleiste mit Mindestbreite bekommt die gemeinsame Breite nicht bei jedem Wechsel erneut (kein ständiges Nachmessen der Toolbar)", cal_width_no_reapply, results)
 

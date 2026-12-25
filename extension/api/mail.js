@@ -1410,6 +1410,11 @@ const SendLater = {
     }
     return due;
   },
+  // Werte nach dem Empfänger: bis Thunderbird 161 mit Platz für das Nachrichtenfenster, ab 162 ohne
+  // (Nachrichtenfenster, Rückmelder, umwandeln, Zusatz zur Adresse, nur lokal)
+  streamTail() {
+    return "nsIMsgWindow" in Ci ? [null, null, false, "", false] : [null, false, "", false];
+  },
   // Rohtext einer Mail als Byte-String (auch IMAP-Entwürfe, Thunderbird holt sie)
   readRaw(hdr) {
     const uri = hdr.folder.getUriForMsg(hdr);
@@ -1430,7 +1435,7 @@ const SendLater = {
             reject(new Error(`stream 0x${(status >>> 0).toString(16)}`));
           }
         },
-      }, null, null, false, "", false);
+      }, ...this.streamTail());
     });
   },
   // Kopfteil ohne die eigenen Kopfzeilen (samt Folgezeilen) und ohne Thunderbirds

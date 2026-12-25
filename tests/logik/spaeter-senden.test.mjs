@@ -1220,3 +1220,10 @@ test("Später senden: ist die Message-ID eines Entwurfs ohne Nachweis schon geme
   await x.SendLater.check();
   assert.deepEqual([x.hinweise, kopie.getStringProperty("x-halo-send-at")], [[], ""]);
 });
+
+test("Später senden: streamMessage bekommt ab Thunderbird 162 (ohne nsIMsgWindow) einen Wert weniger", () => {
+  const { SendLater, context } = lade();
+  assert.deepEqual([...SendLater.streamTail()], [null, false, "", false]);
+  context.Ci.nsIMsgWindow = {}; // Thunderbird bis 161: die Schnittstelle gibt es noch
+  assert.deepEqual([...SendLater.streamTail()], [null, null, false, "", false]);
+});

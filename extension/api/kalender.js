@@ -3708,6 +3708,14 @@ function untilBefore(rid) {
   return u;
 }
 
+// Gibt es vor dem Vorkommen at ein früheres der Serie? Thunderbirds Abfrage sieht ein früheres Vorkommen nicht,
+// das vor den Serienbeginn oder hinter at verschoben wurde (es zählt dort mit seinem neuen Beginn). Geänderte
+// Vorkommen stehen aber mit ihrem ursprünglichen Platz in getExceptionIds; gelöschte stehen dort nicht
+function occurrenceBefore(info, start, at) {
+  return info.getOccurrenceDates(start, at, 0).some(d => d.compare(at) < 0)
+    || info.getExceptionIds().some(id => id.compare(at) < 0);
+}
+
 // Serie parent am Vorkommen rid teilen. Rückgabe { head, tail }: head = Kopie der
 // Serie, die vor rid endet (Regeln mit Zahl oder späterem Ende enden vor rid,
 // spätere Zusatztermine und geänderte Vorkommen fallen weg); tail = neue Serie ab
@@ -3723,7 +3731,7 @@ function splitSeries(parent, rid) {
   }
   const at = rid.getInTimezone(start.timezone);
   at.isDate = start.isDate;
-  if (!info.getOccurrenceDates(start, at, 0).some(d => d.compare(at) < 0)) {
+  if (!occurrenceBefore(info, start, at)) {
     return null;
   }
   const until = untilBefore(at);

@@ -160,3 +160,18 @@ test("Wiederholung einer Aufgabe nur mit Fälligkeit: Start wird auf die Fällig
   assert.equal(repeatStartFix(true, false), "ok");
   assert.equal(repeatStartFix(false, false), "ok");
 });
+
+test("Delete All Future Events: ein vor den Serienbeginn verschobenes erstes Vorkommen zählt als früheres Vorkommen", () => {
+  const { occurrenceBefore } = lade();
+  const zeit = t => ({ compare: o => t - o.t, t });
+  const at = zeit(10);
+  const info = (occ, ids) => ({ getOccurrenceDates: () => occ.map(zeit), getExceptionIds: () => ids.map(zeit) });
+  // unverschobenes früheres Vorkommen
+  assert.equal(occurrenceBefore(info([4, 10], []), null, at), true);
+  // keines im Zeitraum, aber ein geändertes mit Platz davor
+  assert.equal(occurrenceBefore(info([10], [4]), null, at), true);
+  // geändertes Vorkommen mit Platz am oder nach at
+  assert.equal(occurrenceBefore(info([10], [10, 17]), null, at), false);
+  // nichts
+  assert.equal(occurrenceBefore(info([10], []), null, at), false);
+});

@@ -332,6 +332,8 @@ const SEND_ALT_GRACE = 15 * 60 * 1000;
 // noch nicht erfasster Entwurfsordner: außer in der Startrunde höchstens so oft vom Server holen (Konto, das nie
 // antwortet, hielte sonst jede Runde bis zu einer Minute auf)
 const SEND_ALT_RETRY = 10 * 60 * 1000;
+// Kopieren in den Postausgang: nach so langer Wartezeit ohne Abschluss gilt er als offen (Sperre der Runde frei)
+const SEND_COPY_LIMIT_MS = 60 * 1000;
 // Postausgang im Hintergrund senden wie Thunderbird selbst: dessen
 // automatischer Weg (nsMsgSendLater, Zeitgeber nach „Nachricht im Postausgang
 // abgelegt“) überspringt Mails mit dem Flag „Queued“, also die mit
@@ -353,6 +355,8 @@ const SendLater = {
   jobs: null,
   // noch nicht erfasste Entwurfsordner: Adresse → Zeit des letzten Abrufs zum Erfassen (nur in dieser Fassung)
   altAsked: new Map(),
+  // Kennungen ohne Auftrag, deren Auftragsdatei in diesem Programmlauf schon einmal nachgelesen wurde
+  reread: new Set(),
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
   // lässt den gesendeten Entwurf mit diesem Merkmal stehen
   scheduledAt(hdr) {
@@ -490,6 +494,27 @@ const SendLater = {
   altAt(hdr) {
     return !hdr.getStringProperty(SCHEDULED) && Number(hdr.getStringProperty(SEND_AT)) > 0 && !this.jobFor(hdr) ? this.scheduledAt(hdr) : 0;
   },
+  // Message-IDs mit Nachweis und noch nicht erfasste Ordner; je Stand der Einstellung nur einmal zerlegt
+  proofIndex() {
+    const text = Services.prefs.getStringPref(SEND_PROOF, "");
+    if (this.proofText !== text) {
+      const p = this.proof();
+      this.proofText = text;
+      this.proofSeen = { ids: new Set(p?.ids), pending: p ? p.altPending : "all" };
+    }
+    return this.proofSeen;
+  },
+  // Sendezeit für die Anzeige: nur wenn die Mail von hier (Auftrag, Nachweis) oder von einem anderen Rechner
+  // (Kennung) wirklich hinausgeht. Entwurf aus einer früheren Fassung ohne Nachweis: 0, außer sein Ordner ist
+  // noch nicht erfasst (dann bekommt er den Nachweis vielleicht noch)
+  plannedAt(hdr) {
+    const at = this.scheduledAt(hdr);
+    if (!at || !this.altAt(hdr)) {
+      return at;
+    }
+    const { ids, pending } = this.proofIndex();
+    return ids.has(hdr.messageId) || pending == "all" || pending.includes(hdr.folder?.URI) ? at : 0;
+  },
   // einmal je Entwurfsordner nach dem Update: Entwürfe aus früheren Fassungen mit eigenem Absender bekommen den
   // Nachweis. false: Ordner nicht lesbar, bleibt vorgemerkt
   capture(folder, ids, told) {
@@ -550,8 +575,8 @@ const SendLater = {
     this.edit(win, cleanups).catch(e => log("send later edit error", e));
   },
   // Verfassen-Fenster mit einer geplanten Mail: sie bleibt geplant, mit derselben Zeit. win.__mcPlan = { at, job }
-  // (job null: Entwurf aus einer früheren Fassung oder auf einem anderen Rechner geplant, dieser übernimmt sie mit
-  // der ersten Änderung). Jedes Speichern behält die Sendezeit und merkt die abgelegte Mail als veraltet vor
+  // (job null: Entwurf aus einer früheren Fassung mit Nachweis oder auf einem anderen Rechner geplant, dieser übernimmt
+  // sie mit der ersten Änderung; ein Entwurf aus einer früheren Fassung ohne Nachweis gilt als gewöhnlicher Entwurf). Jedes Speichern behält die Sendezeit und merkt die abgelegte Mail als veraltet vor
   async edit(win, cleanups) {
     while (!win.closed && !(win.gMsgCompose && win.gLoadingComplete)) {
       await new Promise(r => setTimeout(r, 100));
@@ -563,7 +588,7 @@ const SendLater = {
     await this.loadJobs();
     const hdr = this.draftHdr(draftId);
     const job = hdr && this.jobFor(hdr);
-    const at = job?.at || (hdr ? this.scheduledAt(hdr) : 0);
+    const at = job?.at || (hdr ? this.plannedAt(hdr) : 0);
     if (!at || win.closed) {
       return;
     }
@@ -798,12 +823,16 @@ const SendLater = {
     } catch {} // gewollt: Einstellung unbrauchbar, der Postausgang der Lokalen Ordner
     return this.outbox();
   },
-  // Kopie einer fertigen Mail aus dem Postausgang nehmen und nachsehen, ob sie weg ist (der Ordner kann gerade
-  // beschäftigt sein). Endgültig: im Papierkorb läge sonst die fertige Mail samt Blindkopie-Empfängern
-  async dropCopy(messageId) {
-    const find = () => this.findById(this.laterFolder(), messageId);
-    let hdr = await find();
-    for (let i = 0; hdr && i < 20; i++) {
+  // genau diese Kopie einer fertigen Mail aus dem Postausgang nehmen und nachsehen, ob sie weg ist (der Ordner kann
+  // gerade beschäftigt sein). Nachgesehen wird über ihren Schlüssel, nicht über die Message-ID: eine andere Mail mit
+  // derselben Message-ID (vom Nutzer selbst abgelegt) bleibt. Endgültig: im Papierkorb läge sonst die fertige Mail
+  // samt Blindkopie-Empfängern
+  async dropHdr(hdr) {
+    const there = () => {
+      const db = hdr.folder?.msgDatabase;
+      return !db || db.containsKey(hdr.messageKey);
+    };
+    for (let i = 0; i < 20 && there(); i++) {
       if (i) {
         await new Promise(r => setTimeout(r, 250));
       }
@@ -812,14 +841,19 @@ const SendLater = {
       } catch (e) {
         log("send later copy error", e);
       }
-      hdr = await find();
     }
-    return !hdr;
+    return !there();
   },
-  // einmal nach dem Start: endete Thunderbird mitten im Planen, kann die Kopie noch im Postausgang liegen. Weg darf
-  // nur, was zurückgehalten ist und Byte für Byte einer abgelegten Mail gleicht; alles andere hat der Nutzer
-  // selbst dorthin gelegt
+  // Kopien aus dem Postausgang nehmen: nach dem Start (endete Thunderbird mitten im Planen, kann die Kopie noch dort
+  // liegen) und in jeder Runde, solange ein Merker eines gescheiterten Planens liegt (job.copy). Weg darf nur, was
+  // zurückgehalten ist und Byte für Byte einer abgelegten Mail gleicht, und nur genau diese Mail; alles andere hat der
+  // Nutzer selbst dorthin gelegt
   copiesCleared: false,
+  // Zielordner + Message-ID → "wait" (Abschluss des Kopierens steht aus) | Kennung des Auftrags bzw. true (verspätet
+  // geglückt) | false (verspätet gescheitert)
+  hung: new Map(),
+  // Kopieren in den Postausgang: danach gilt der Abschluss als offen
+  copyLimit: SEND_COPY_LIMIT_MS,
   async clearCopies() {
     const db = !this.copiesCleared && this.laterFolder()?.msgDatabase;
     if (!db) {
@@ -828,15 +862,26 @@ const SendLater = {
     const held = [...db.enumerateMessages()].filter(h => h.flags & Ci.nsMsgMessageFlags.Queued);
     const open = this.openDrafts();
     let cleared = true;
-    for (const job of held.length ? [...(await this.loadJobs()).values()] : []) {
-      const raw = open.has(job.id) ? null : await this.readJob(job);
+    for (const job of [...(await this.loadJobs()).values()]) {
+      if (open.has(job.id) || !held.length && !job.copy) {
+        cleared &&= !job.copy;
+        continue;
+      }
+      const raw = await this.readJob(job);
       const id = raw && /^message-id:\s*<([^>]*)>/im.exec(this.head(raw))?.[1];
-      const copy = id && held.find(h => h.messageId == id);
-      if (copy && this.stripHeader(await this.readRaw(copy)) == raw) {
-        cleared = await this.dropCopy(id) && cleared;
+      let gone = true;
+      for (const h of id ? held.filter(h => h.messageId == id) : []) {
+        if (this.stripHeader(await this.readRaw(h)) == raw) {
+          gone = await this.dropHdr(h) && gone;
+        }
+      }
+      cleared &&= gone;
+      if (gone && job.copy && this.jobs?.get(job.id) == job) {
+        await this.dropJob(job); // Kopie weg (oder vom Nutzer selbst gelöscht bzw. gesendet): Merker weg
       }
     }
-    this.copiesCleared = cleared;
+    // (entstand während dieses Durchgangs ein Merker, den er nicht mehr gesehen hat: nächste Runde wieder)
+    this.copiesCleared = cleared && ![...(this.jobs?.values() || [])].some(j => j.copy);
   },
   // abgelegte Mail als gewöhnlichen Entwurf in die Lokalen Ordner, mit Hinweis
   async rescue(job) {
@@ -872,7 +917,7 @@ const SendLater = {
     win.addEventListener("compose-prepare-message-completed", onPrepared);
     const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
     const wasValid = previous && !previous.stale;
-    let job = null, queued = null, done = false;
+    let job = null, queued = null, done = false, left = false, kept = false; // left: Kopie liegt noch im Postausgang, kept: dazu liegt ein Merker
     try {
       this.ensureHeaderIndexed();
       // scheitert das neue Planen, geht die bisherige Fassung nicht mit altem Text oder zur alten Zeit hinaus
@@ -888,9 +933,28 @@ const SendLater = {
       const fields = win.gMsgCompose.compFields;
       const { forcePlainText, useMultipartAlternative, draftId } = fields;
       const before = draftId ? this.draftHdr(draftId) : null;
+      // liegt zu dieser Mail noch der Merker eines gescheiterten Planens (Thunderbird behält die Message-ID je Fenster),
+      // erst dessen Kopie weg; sonst gingen alte und neue Fassung mit „Senden“ im Postausgang hinaus
+      const mid = String(fields.messageId || "").trim().replace(/^<|>$/g, "");
+      const marked = async () => !!mid && [...(await this.loadJobs()).values()].some(j => j.copy == mid);
+      if (await marked()) {
+        this.copiesCleared = false;
+        await this.clearCopies();
+        if (await marked()) {
+          left = kept = true;
+          throw new Error("earlier copy still in outbox");
+        }
+      }
       fields.deleteHeader("X-Halo-Send-At");
       fields.deleteHeader("X-Halo-Scheduled");
       // 1. fertige Mail. Der bisherige Entwurf bleibt, bis der neue liegt (Thunderbird löschte ihn hier schon)
+      // (Postausgang vor dem Bau nicht lesbar: wie bisher weiter, Thunderbird öffnet ihn beim Bau selbst)
+      let known = new Set();
+      try {
+        known = new Set([...(this.laterFolder()?.msgDatabase?.enumerateMessages() || [])].map(h => h.messageKey));
+      } catch (e) {
+        log("send later outbox not readable before build", e);
+      }
       fields.draftId = "";
       try {
         await this.step(win, Later);
@@ -898,6 +962,11 @@ const SendLater = {
         fields.draftId = draftId;
       }
       queued = await this.findById(this.laterFolder(), fields.messageId);
+      if (queued && known.has(queued.messageKey)) {
+        // lag schon vorher dort (gleiche Message-ID, etwa vom Nutzer selbst abgelegt): die eben gebaute nehmen
+        const id = queued.messageId;
+        queued = [...this.laterFolder().msgDatabase.enumerateMessages()].find(h => h.messageId == id && !known.has(h.messageKey)) || null;
+      }
       if (!queued) {
         throw new Error("message not built");
       }
@@ -918,7 +987,7 @@ const SendLater = {
       await this.saveJob(job, raw);
       // Kopie im Postausgang gleich wieder weg, nicht erst nach dem Entwurf (langsamer Server): endete Thunderbird
       // dazwischen, böte es beim nächsten Start an, sie zu senden, und zur geplanten Zeit ginge die Mail erneut hinaus
-      if (!(await this.dropCopy(fields.messageId))) {
+      if (!(await this.dropHdr(queued))) {
         throw new Error("copy still in outbox");
       }
       queued = null;
@@ -942,14 +1011,26 @@ const SendLater = {
     }
     try {
       if (queued) {
-        await this.dropCopy(queued.messageId);
+        left = !(await this.dropHdr(queued).catch(() => false));
       }
       if (wasValid && !done && asked) {
         delete previous.stale; // vom Nutzer abgebrochen: es bleibt bei der bisherigen Planung
         await this.saveJob(previous);
       }
       const drop = done ? previous : job;
-      if (drop) {
+      if (left && job && this.jobs?.get(job.id) == job) {
+        // Kopie nicht wegzubekommen: Auftrag samt Datei als Merker behalten (geht nie hinaus); clearCopies nimmt die
+        // Kopie in den nächsten Runden und beim Start heraus und löscht ihn dann
+        job.stale = true;
+        this.copiesCleared = false;
+        try {
+          job.copy = queued.messageId || true;
+        } catch {
+          job.copy = true; // (dann sperrt neu planen nicht, geräumt wird trotzdem)
+        }
+        await this.saveJob(job);
+        kept = true;
+      } else if (drop) {
         await this.dropJob(drop);
       }
     } catch (e) {
@@ -971,7 +1052,11 @@ const SendLater = {
       if (autosave) {
         win.gAutoSaveTimeout = win.setTimeout(win.AutoSave, win.gAutoSaveInterval);
       }
-      if (!asked) {
+      if (left && kept) {
+        this.notify(tr("This message could not be scheduled and is still open. A copy remains in the Outbox and will be removed automatically. Until then, do not send anything from the Outbox."), win);
+      } else if (left) {
+        this.notify(tr("This message could not be scheduled and is still open. A copy remains in the Outbox. Please delete it there before sending anything from the Outbox."), win);
+      } else if (!asked) {
         this.notify(tr("This message could not be scheduled. It is still open and has not been sent."), win);
       }
     }
@@ -1092,6 +1177,7 @@ const SendLater = {
       ids = new Set(proof?.ids);
       told = new Set(proof?.told);
       const seen = new Set(); // geplante Mails, deren Entwurf noch liegt
+      const strangers = new Map(); // Kennungen ohne Auftrag hier → ihr Entwurf (Kopfzeile)
       let complete = update; // alle Ordner frisch gelesen
       let reached = true; // kein Abruf gescheitert
       let moved = 0;
@@ -1129,11 +1215,13 @@ const SendLater = {
         }
         const unproven = [];
         // (noch nicht erfasst: kein Hinweis „nicht gesendet“, die Entwürfe bekommen vielleicht noch den Nachweis)
-        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null);
+        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null, strangers);
         for (const hdr of unproven) {
           // ohne Nachweis: geht nie hinaus; einmal Hinweis, eigenes Merkmal weg, Entwurf bleibt. Ohne Hauptfenster
           // gilt er als noch nicht gemeldet und kommt in einer späteren Runde wieder dran
-          if (!told.has(hdr.messageId) && this.tellNotSent(hdr)) {
+          if (told.has(hdr.messageId)) {
+            hdr.setStringProperty(SEND_AT, ""); // Kopie einer schon gemeldeten oder gesendeten Mail: nur das Merkmal weg
+          } else if (this.tellNotSent(hdr)) {
             told.add(hdr.messageId);
             hdr.setStringProperty(SEND_AT, "");
           }
@@ -1236,9 +1324,40 @@ const SendLater = {
           if (stopped()) {
             break;
           }
-          if (!seen.has(job.id) && job.at + SEND_LATER_KEEP_MS < Date.now()) {
+          if (!seen.has(job.id) && !job.copy && job.at + SEND_LATER_KEEP_MS < Date.now()) {
             await this.dropJob(job);
           }
+        }
+      }
+      // Kennung ohne Auftrag: einmal je Kennung die Auftragsdatei nachlesen. Beim Update ohne Neustart hat die alte
+      // Fassung sie geschrieben, nachdem diese Fassung ihre Liste schon gelesen hatte; die nächste Runde sendet dann.
+      // Bewusst nach den beiden Blöcken oben („Konto samt Entwurf entfernt“ und „es gibt nur noch die Datei“): stünde
+      // der Auftrag früher in jobs, hielte der Block „es gibt nur noch die Datei“ ihn für einen Auftrag ohne Entwurf
+      // und legte die Mail als gewöhnlichen Entwurf ab
+      for (const [id, hdr] of strangers) {
+        if (stopped()) {
+          break;
+        }
+        // Prüfung der Kennung ist Pflicht: sie stammt aus einer Kopfzeile und wird Teil eines Dateipfads
+        if (this.reread.has(id) || jobs.has(id) || !/^[0-9a-f-]{36}$/i.test(id)) {
+          continue;
+        }
+        this.reread.add(id);
+        try {
+          const file = this.path(id, "json");
+          if (await IOUtils.exists(file)) {
+            const job = await IOUtils.readJSON(file);
+            if (job?.id === id && !jobs.has(id)) {
+              // erste Form der alten Fassung ohne Message-ID: den Entwurf eintragen, sonst hielte eine spätere Absage
+              // (Entwurf gelöscht) ihn für einen Auftrag ohne Entwurf
+              if (!job.messageId) {
+                Object.assign(job, { messageId: hdr.messageId, folder: hdr.folder?.URI || "" });
+              }
+              jobs.set(id, job);
+            }
+          }
+        } catch (e) {
+          log("send later job error", e);
         }
       }
       if (moved) {
@@ -1260,8 +1379,8 @@ const SendLater = {
   },
   // fällige Entwürfe eines Ordners; seen sammelt die Kennungen aller noch vorhandenen geplanten Mails. ids: Nachweis
   // für Entwürfe aus früheren Fassungen (ohne ihn ist keiner fällig); unproven sammelt die ohne Nachweis, die
-  // 15 Minuten über der Sendezeit liegen
-  dueIn(folder, seen = null, ids = null, unproven = null) {
+  // 15 Minuten über der Sendezeit liegen; strangers sammelt Kennung → Entwurf für Kennungen ohne Auftrag hier
+  dueIn(folder, seen = null, ids = null, unproven = null, strangers = null) {
     let db;
     try {
       db = folder.msgDatabase;
@@ -1284,6 +1403,7 @@ const SendLater = {
       if (job) {
         seen?.add(job.id);
       } else if (hdr.getStringProperty(SCHEDULED)) {
+        strangers?.set(hdr.getStringProperty(SCHEDULED).split(" ")[1] || "", hdr);
         continue; // auf einem anderen Rechner geplant, nur der hat die fertige Mail
       } else if (!ids?.has(hdr.messageId)) {
         // Entwurf aus einer früheren Fassung ohne Nachweis auf diesem Rechner: geht nie hinaus
@@ -1299,6 +1419,11 @@ const SendLater = {
       }
     }
     return due;
+  },
+  // Werte nach dem Empfänger: bis Thunderbird 161 mit Platz für das Nachrichtenfenster, ab 162 ohne
+  // (Nachrichtenfenster, Rückmelder, umwandeln, Zusatz zur Adresse, nur lokal)
+  streamTail() {
+    return "nsIMsgWindow" in Ci ? [null, null, false, "", false] : [null, false, "", false];
   },
   // Rohtext einer Mail als Byte-String (auch IMAP-Entwürfe, Thunderbird holt sie)
   readRaw(hdr) {
@@ -1320,7 +1445,7 @@ const SendLater = {
             reject(new Error(`stream 0x${(status >>> 0).toString(16)}`));
           }
         },
-      }, null, null, false, "", false);
+      }, ...this.streamTail());
     });
   },
   // Kopfteil ohne die eigenen Kopfzeilen (samt Folgezeilen) und ohne Thunderbirds
@@ -1398,43 +1523,104 @@ const SendLater = {
   },
   // Rohtext in den Postausgang (wie Thunderbirds Senden im Hintergrund:
   // Umschlag, ohne Flag „Queued“ – das tragen nur mit „Später senden“
-  // zurückgehaltene Mails, die liegen bleiben)
+  // zurückgehaltene Mails, die liegen bleiben).
+  // true: liegt im Ziel; false: nicht abgelegt; undefined: Abschluss des Kopierens offen (nichts anfassen, nicht
+  // neu ablegen, die nächste Runde fragt wieder)
   async queueRaw(raw, outbox, job = null) {
     if (!/\n\r?\n/.test(raw)) {
       return false; // kein vollständiger Kopfteil gelesen, Entwurf bleibt
+    }
+    const mid = /^message-id:\s*(<[^>]*>)/im.exec(this.head(raw))?.[1] || "";
+    const key = `${outbox.URI} ${mid || raw}`;
+    const tag = async () => {
+      if (job?.origURIs) {
+        const hdr = await this.findById(outbox, mid);
+        hdr?.setStringProperty("origURIs", job.origURIs);
+        hdr?.setStringProperty("queuedDisposition", job.disposition);
+      }
+      return true;
+    };
+    // früherer Versuch ohne Abschluss: warten; verspätet geglückt: erledigt; verspätet gescheitert: neu.
+    // „Verspätet geglückt“ gilt nur für denselben Auftrag (Kennung): ist die Mail inzwischen geändert oder neu geplant
+    // (neuer Auftrag, gleiche Message-ID), ist die angekommene Kopie die alte Fassung; die neue wird dann abgelegt
+    const earlier = this.hung.get(key);
+    if (earlier == "wait") {
+      return undefined;
+    }
+    this.hung.delete(key);
+    const other = !!earlier && earlier !== true && earlier !== job?.id;
+    if (earlier && !other) {
+      return tag();
+    }
+    // liegt schon im Postausgang (nach Neustart oder Update mitten im Kopieren): nicht noch einmal. Nur dort: in den
+    // Entwürfen der Lokalen Ordner (rescue) kann unter derselben Message-ID ein älterer Text liegen, die fertige
+    // Fassung darf dann nicht verloren gehen
+    const id = mid.replace(/^<|>$/g, "");
+    if (!other && id && outbox.getFlag(Ci.nsMsgFolderFlags.Queue) &&
+        [...(outbox.msgDatabase?.enumerateMessages() || [])].some(h => h.messageId == id && !(h.flags & Ci.nsMsgMessageFlags.Queued))) {
+      log("send later already in target", id);
+      return tag();
+    }
+    // hängt gerade ein anderes Kopieren in diesen Ordner: nichts dazulegen
+    if ([...this.hung].some(([k, v]) => v == "wait" && k.startsWith(`${outbox.URI} `))) {
+      return undefined;
     }
     const date = new Date().toUTCString();
     const data = `From - ${date}\r\nX-Mozilla-Status: 0000\r\nX-Mozilla-Status2: 00000000\r\n` + raw;
     const file = Services.dirsvc.get("TmpD", Ci.nsIFile);
     file.append("halo-sendlater.eml");
     file.createUnique(Ci.nsIFile.NORMAL_FILE_TYPE, 0o600);
+    const remove = () => {
+      try {
+        file.remove(false);
+      } catch {} // gewollt: Datei schon entfernt
+    };
+    let late = false;
     try {
       const os = Cc["@mozilla.org/network/file-output-stream;1"].createInstance(Ci.nsIFileOutputStream);
       os.init(file, -1, 0o600, 0);
       os.write(data, data.length);
       os.close();
-      const ok = await new Promise(resolve => {
-        MailServices.copy.copyFileMessage(file, outbox, null, false, 0, "", {
-          QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
-          onStartCopy() {},
-          onProgress() {},
-          setMessageKey() {},
-          getMessageId() {
-            return null;
-          },
-          onStopCopy: status => resolve(Components.isSuccessCode(status)),
-        }, null);
+      const ok = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          late = true;
+          this.hung.set(key, "wait");
+          log("send later copy timeout", outbox.URI);
+          resolve(undefined);
+        }, this.copyLimit);
+        try {
+          MailServices.copy.copyFileMessage(file, outbox, null, false, 0, "", {
+            QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+            onStartCopy() {},
+            onProgress() {},
+            setMessageKey() {},
+            getMessageId() {
+              return null;
+            },
+            onStopCopy: status => {
+              clearTimeout(timer);
+              const good = Components.isSuccessCode(status);
+              if (!late) {
+                resolve(good);
+                return;
+              }
+              // verspäteter Abschluss: Ergebnis merken, Datei jetzt weg, gleich die nächste Runde
+              this.hung.set(key, good && (job?.id || true));
+              remove();
+              log("send later copy late", good);
+              this.check().catch(e => log("send later late check", e));
+            },
+          }, null);
+        } catch (e) {
+          clearTimeout(timer); // gar nicht begonnen: kein Merker, Fehler wie bisher weiterreichen
+          reject(e);
+        }
       });
-      if (ok && job?.origURIs) {
-        const hdr = await this.findById(outbox, /^message-id:\s*(<[^>]*>)/im.exec(this.head(raw))?.[1]);
-        hdr?.setStringProperty("origURIs", job.origURIs);
-        hdr?.setStringProperty("queuedDisposition", job.disposition);
-      }
-      return ok;
+      return ok ? tag() : ok;
     } finally {
-      try {
-        file.remove(false);
-      } catch {} // gewollt: Datei schon entfernt
+      if (!late) {
+        remove(); // nach dem Zeitlimit bleibt die Datei, bis das Kopieren endet
+      }
     }
   },
   outbox() {
@@ -1626,20 +1812,43 @@ const Remind = {
     }
     return get();
   },
-  move(src, hdrs, dest) {
+  // true: verschoben, false: vom Dienst abgelehnt oder Wurf, null: kein Rückruf innerhalb des Zeitlimits
+  move(src, hdrs, dest, limit = 60 * 1000) {
     return new Promise(resolve => {
-      MailServices.copy.copyMessages(src, hdrs, dest, true, {
-        QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
-        onStartCopy() {},
-        onProgress() {},
-        setMessageKey() {},
-        getMessageId() {
-          return null;
-        },
-        // Erfolg melden: ein abgelehntes Verschieben darf die Erinnerung nicht löschen
-        onStopCopy: status => resolve(Components.isSuccessCode(status)),
-      }, null, false);
+      let over = false;
+      const end = ok => {
+        if (!over) {
+          over = true;
+          clearTimeout(timer);
+          resolve(ok);
+        }
+      };
+      // ohne Rückruf des Kopierdiensts gilt das Verschieben als nicht entschieden (sonst bliebe busy für immer gesetzt)
+      const timer = setTimeout(() => {
+        log("remind move timeout", dest?.URI);
+        end(null);
+      }, limit);
+      try {
+        MailServices.copy.copyMessages(src, hdrs, dest, true, {
+          QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+          onStartCopy() {},
+          onProgress() {},
+          setMessageKey() {},
+          getMessageId() {
+            return null;
+          },
+          // Erfolg melden: ein abgelehntes Verschieben darf die Erinnerung nicht löschen
+          onStopCopy: status => end(Components.isSuccessCode(status)),
+        }, null, false);
+      } catch (err) {
+        log("remind move error", err);
+        end(false);
+      }
     });
+  },
+  // ein Eintrag gehört zu einer Kopie: Message-ID und Ordner „Erinnern“ ihres Kontos
+  same(e, id, folderURI) {
+    return e.id == id && e.folder == folderURI;
   },
   async remind(hdrs, when) {
     const dests = [];
@@ -1648,19 +1857,21 @@ const Remind = {
     }
     // Liste erst nach dem Warten lesen und ohne Pause speichern: eine zweite Erinnerung dazwischen ginge sonst verloren
     const before = this.list();
-    const list = before.filter(e => !hdrs.some(h => h.messageId == e.id));
+    const list = before.filter(e => !hdrs.some((h, i) => dests[i] && this.same(e, h.messageId, dests[i].URI)));
     const bySrc = new Map();
+    const failed = []; // Betreffs der Mails, die sich nicht zurücklegen ließen
     for (const [i, hdr] of hdrs.entries()) {
       const dest = dests[i];
       if (!dest) {
+        failed.push({ id: hdr.messageId, subject: hdr.mime2DecodedSubject || "" });
         continue;
       }
       if (dest == hdr.folder) {
         // liegt schon im Ordner „Erinnern“: nur die Zeit neu, Herkunft bleibt
         // (sonst fiel die Erinnerung weg und die Mail kam nie zurück)
-        const prev = before.find(e => e.id == hdr.messageId);
+        const prev = before.find(e => this.same(e, hdr.messageId, dest.URI));
         if (prev) {
-          list.push({ ...prev, at: when.getTime(), tried: undefined });
+          list.push({ ...prev, at: when.getTime(), tried: undefined, told: undefined });
         }
         continue;
       }
@@ -1673,7 +1884,19 @@ const Remind = {
     }
     this.save(list);
     for (const { src, dest, hdrs: group } of bySrc.values()) {
-      await this.move(src, group, dest);
+      // Message-ID und Betreff vorher lesen: nach dem Verschieben sind die Köpfe ungültig
+      const mails = group.map(h => ({ id: h.messageId, subject: h.mime2DecodedSubject || "" }));
+      // nur bei echter Ablehnung streichen: bei null (Zeitlimit) kann das Verschieben noch gelingen,
+      // dann läge die Mail ohne Eintrag in „Erinnern“
+      if ((await this.move(src, group, dest)) === false) {
+        // Liste frisch lesen, wie in check
+        const ids = new Set(mails.map(m => m.id));
+        this.save(this.list().filter(e => !(ids.has(e.id) && e.folder == dest.URI && e.at == when.getTime())));
+        failed.push(...mails);
+      }
+    }
+    for (const m of failed) {
+      this.notify(m, tr("Reminder Not Set"));
     }
   },
   // Zeitgeber wie bei SendLater.start: alle drei werden beim Abbau gestoppt
@@ -1707,12 +1930,23 @@ const Remind = {
     this.first = setTimeout(() => this.check(), 6000);
   },
   async check() {
+    // auch während eines laufenden Durchlaufs zählen: eine Lücke über fünf Minuten ist ein Ruhezustand
+    const beat = Date.now();
+    if (beat - (this.beat ?? beat) > 5 * 60 * 1000) {
+      this.slept = true;
+    }
+    this.beat = beat;
     if (this.busy) {
       return;
     }
     this.busy = true;
     try {
       const now = Date.now();
+      // nach einem Ruhezustand: wie nach einem Start erst wieder zehn Minuten Zeit
+      if (this.slept) {
+        this.slept = false;
+        this.failing?.clear();
+      }
       const list = this.list();
       const due = list.filter(e => e.at <= now);
       if (!due.length) {
@@ -1721,16 +1955,17 @@ const Remind = {
       // erledigte bzw. aufgegebene Einträge; gespeichert wird am Ende auf den
       // dann aktuellen Stand – Erinnerungen, die während des Zurückholens
       // dazukommen, bleiben so erhalten
-      const key = e => `${e.id}\n${e.at}`;
+      const key = e => `${e.id}\n${e.at}\n${e.folder}`;
       const done = new Set();
       const tried = new Map(); // erster vergeblicher Versuch, wird mitgespeichert
+      const told = new Set(); // Mitteilung schon gezeigt, obwohl die Mail nicht zurückkam
       this.failing ??= new Map(); // erster vergeblicher Versuch seit dem Start
       for (const e of due) {
         let folder, back;
         try {
           folder = MailServices.folderLookup.getFolderForURL(e.folder);
           back = MailServices.folderLookup.getFolderForURL(e.back);
-        } catch {} // gewollt: Ordner gibt es nicht mehr, Eintrag fällt weg
+        } catch {} // gewollt: Ordner gibt es nicht mehr: Ersatzziel bzw. Mitteilung unten
         // höchstens einen Tag lang weiter versuchen (Mail noch nicht da bzw.
         // Zurückschieben vom Server abgelehnt), danach aufgeben. Der Tag zählt
         // ab dem ersten Versuch, nicht ab der Fälligkeit (Thunderbird war
@@ -1746,51 +1981,80 @@ const Remind = {
           this.failing.set(key(e), since);
           tried.set(key(e), e.tried ?? now);
         };
-        const hdr = folder?.msgDatabase?.getMsgHdrForMessageID(e.id);
-        if (!hdr || !back) {
-          // noch nicht da: bei IMAP ohne Offline-Synchronisierung kennt die
-          // Datenbank des Ordners die Mail erst nach einem Abruf – den Ordner
-          // darum abrufen, je Ordner höchstens alle 5 Minuten
-          if (folder && back && !giveUp) {
-            const last = (this.fetched ??= new Map()).get(e.folder) || 0;
-            if (now - last >= 5 * 60 * 1000) {
-              this.fetched.set(e.folder, now);
-              try {
-                folder.updateFolder(null);
-              } catch (err) {
-                log("remind fetch error", err);
-              }
+        try {
+          const hdr = folder?.msgDatabase?.getMsgHdrForMessageID(e.id);
+          // das Fehlen hält seit zehn Minuten an (nicht nur kurz nach dem Start, Netz, Abruf)
+          const waited = now - since >= 10 * 60 * 1000;
+          // Herkunftsordner umbenannt, verschoben oder gelöscht: Posteingang des Kontos
+          let dest = back;
+          if (!dest && hdr && waited) {
+            try {
+              dest = folder.server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+            } catch {} // gewollt: Konto ohne Posteingang
+            if (dest == folder) {
+              dest = null;
             }
           }
+          if (!hdr || !dest) {
+            // noch nicht da: bei IMAP ohne Offline-Synchronisierung kennt die
+            // Datenbank des Ordners die Mail erst nach einem Abruf – den Ordner
+            // darum abrufen, je Ordner höchstens alle 5 Minuten
+            if (folder && !hdr && !giveUp) {
+              const last = (this.fetched ??= new Map()).get(e.folder) || 0;
+              if (now - last >= 5 * 60 * 1000) {
+                this.fetched.set(e.folder, now);
+                try {
+                  folder.updateFolder(null);
+                } catch (err) {
+                  log("remind fetch error", err);
+                }
+              }
+            }
+            // Ordner „Erinnern“, Mail oder Ziel nicht zu finden: wenigstens die Mitteilung, einmal
+            if (waited && !e.told) {
+              this.notify(e);
+              told.add(key(e));
+            }
+            failed();
+            continue;
+          }
+          // zurück: ungelesen wie eine neue Mail (vorher markieren – der Server
+          // übernimmt die Markierung beim Kopieren)
+          folder.markMessagesRead([hdr], false);
+          await new Promise(r => setTimeout(r, 500));
+          if (!(await this.move(folder, [hdr], dest))) {
+            // vom Server abgelehnt: Eintrag bleibt, die nächste Prüfung versucht
+            // es wieder (höchstens einen Tag lang, siehe oben)
+            log("remind move failed", dest.URI);
+            failed();
+            continue;
+          }
+          done.add(key(e));
+          if (!e.told) {
+            this.notify(e);
+          }
+        } catch (err) {
+          // ein kaputter Eintrag (Ordner ohne lesbare Übersicht) darf die späteren nicht aufhalten
+          log("remind entry error", err);
           failed();
-          continue;
         }
-        // zurück: ungelesen wie eine neue Mail (vorher markieren – der Server
-        // übernimmt die Markierung beim Kopieren)
-        folder.markMessagesRead([hdr], false);
-        await new Promise(r => setTimeout(r, 500));
-        if (!(await this.move(folder, [hdr], back))) {
-          // vom Server abgelehnt: Eintrag bleibt, die nächste Prüfung versucht
-          // es wieder (höchstens einen Tag lang, siehe oben)
-          log("remind move failed", e.back);
-          failed();
-          continue;
-        }
-        done.add(key(e));
-        this.notify(e);
       }
-      this.save(this.list().filter(e => !done.has(key(e))).map(e => (tried.has(key(e)) ? { ...e, tried: tried.get(key(e)) } : e)));
+      this.save(this.list().filter(e => !done.has(key(e))).map(e => ({
+        ...e,
+        ...(tried.has(key(e)) ? { tried: tried.get(key(e)) } : {}),
+        ...(told.has(key(e)) ? { told: true } : {}),
+      })));
     } catch (err) {
       log("remind check error", err);
     } finally {
       this.busy = false;
     }
   },
-  notify(entry) {
+  notify(entry, title = tr("Reminder")) {
     try {
       const alerts = Cc["@mozilla.org/alerts-service;1"].getService(Ci.nsIAlertsService);
       const alert = Cc["@mozilla.org/alert-notification;1"].createInstance(Ci.nsIAlertNotification);
-      alert.init("halo-remind-" + entry.id, "", tr("Reminder"), entry.subject || tr("(no subject)"), false, "", null, null, null, null, false, false);
+      alert.init("halo-remind-" + entry.id, "", title, entry.subject || tr("(no subject)"), false, "", null, null, null, null, false, false);
       alerts.showAlert(alert, null);
     } catch (e) {
       debugLog("remind alert", String(e).slice(0, 120));
@@ -1801,7 +2065,9 @@ const Remind = {
   canRemind(hdrs) {
     const F = Ci.nsMsgFolderFlags;
     const list = [...(hdrs || [])];
-    return list.length > 0 && !list.some(h => !h.folder || h.folder.isSpecialFolder(F.Drafts | F.Queue | F.Templates, true) || h.folder.server?.type == "nntp");
+    // === false, nicht „!…“: Ordner ohne dieses Feld gelten als erlaubt
+    return list.length > 0 && !list.some(h => !h.folder || h.folder.canDeleteMessages === false ||
+      h.folder.isSpecialFolder(F.Drafts | F.Queue | F.Templates, true) || h.folder.server?.type == "nntp");
   },
   // Kontextmenü der Mailliste: Untermenü „Erinnern“ nach „Markieren“
   hookMenu(doc) {

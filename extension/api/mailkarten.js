@@ -688,7 +688,7 @@ class EnhancerMailkarten {
   // Sendezeit (ms), wenn diese Mail wirklich hinausginge – im Papierkorb oder in
   // anderen Ordnern trägt sie die Kopfzeile noch, SendLater sieht dort aber nicht nach
   scheduledTime(hdr) {
-    const at = SendLater.scheduledAt(hdr);
+    const at = SendLater.plannedAt(hdr);
     return at && this.scheduledScope?.some(f => f == hdr.folder) ? at : 0;
   }
 
@@ -698,7 +698,7 @@ class EnhancerMailkarten {
   // weg; nach einem Update bekommt der schon angemeldete die neue Funktion
   scheduledTerm() {
     const id = "halo.spaces@sendLater";
-    const match = hdr => !!hdr && SendLater.scheduledAt(hdr) > 0;
+    const match = hdr => !!hdr && SendLater.plannedAt(hdr) > 0;
     const known = MailServices.filters.getCustomTerm(id)?.wrappedJSObject;
     if (known) {
       known.mcMatch = match;
@@ -830,7 +830,7 @@ class EnhancerMailkarten {
         for (const folder of scope) {
           try {
             for (const hdr of folder.msgDatabase.enumerateMessages()) {
-              count += SendLater.scheduledAt(hdr) ? 1 : 0;
+              count += SendLater.plannedAt(hdr) ? 1 : 0;
             }
           } catch {} // gewollt: Ordner noch ohne Datenbank, die nächste Runde sieht wieder nach
         }

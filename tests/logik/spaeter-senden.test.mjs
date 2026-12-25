@@ -124,11 +124,13 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
     readJSON: async f => JSON.parse(dateien.get(f)),
     remove: async f => dateien.delete(f),
   };
+  let schluessel = 0; // messageKey wie in Thunderbird: je Mail eindeutig
   const ordner = (URI, server) => {
     const mails = [];
     const f = {
       URI, server: { type: server }, mails,
-      msgDatabase: { enumerateMessages: () => [...mails], getMsgHdrForMessageID: id => mails.find(m => m.messageId == id) || null },
+      msgDatabase: { enumerateMessages: () => [...mails], getMsgHdrForMessageID: id => mails.find(m => m.messageId == id) || null,
+        containsKey: k => mails.some(m => m.messageKey == k) },
       getUriForMsg: h => `${URI}#${h.messageId}`,
       deleteMessages: (msgs, _w, endgueltig) => {
         ablauf.push(`loeschen ${URI} ${endgueltig}`);
@@ -137,7 +139,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
         }
       },
       lege: (messageId, raw, props = {}) => {
-        const h = { messageId, raw, flags: 0, folder: f, getStringProperty: k => props[k] ?? "", setStringProperty: (k, v) => { props[k] = v; } };
+        const h = { messageId, messageKey: ++schluessel, raw, flags: 0, folder: f, getStringProperty: k => props[k] ?? "", setStringProperty: (k, v) => { props[k] = v; } };
         mails.push(h);
         return h;
       },
@@ -265,7 +267,7 @@ test("Später senden: endet Thunderbird, während der Entwurf gespeichert wird, 
   assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet], [[FERTIG], 1, 0, []]);
 });
 
-test("Später senden: ist der Postausgang gerade beschäftigt, wird das Löschen der Kopie wiederholt; bleibt sie liegen, ist nichts geplant", async () => {
+test("Später senden: ist der Postausgang gerade beschäftigt, wird das Löschen der Kopie wiederholt; bleibt sie liegen, ist nichts geplant, der Auftrag bleibt als Merker", async () => {
   const w = werkstatt();
   const loesche = w.postausgang.deleteMessages;
   let versuche = 0;
@@ -277,11 +279,144 @@ test("Später senden: ist der Postausgang gerade beschäftigt, wird das Löschen
   };
   assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
   assert.deepEqual([versuche, w.postausgang.mails.length], [2, 0]);
-  const b = werkstatt();
-  b.context.setTimeout = f => setTimeout(f, 0);
-  b.postausgang.deleteMessages = () => {}; // wie Thunderbird: kein Fehler, aber nichts gelöscht
-  assert.equal(await b.SendLater.schedule(b.win, new Date(Date.now() + 60000)), false);
-  assert.deepEqual([b.win.closed, b.entwuerfe.mails.length, b.dateien.size, b.hinweise.length], [false, 0, 0, 1]);
+  const b = await gescheitert();
+  assert.deepEqual([b.win.closed, b.entwuerfe.mails.length, b.postausgang.mails.length, b.hinweise], [false, 0, 1, [HINWEIS_KOPIE]]);
+  // Merker: geht nie hinaus (stale), merkt sich die Kopie (copy), Datei zum Vergleich bleibt
+  assert.deepEqual([...b.SendLater.jobs.values()].map(j => [j.stale, j.copy, j.messageId]), [[true, "fertig@x", ""]]);
+  assert.deepEqual([...b.dateien.keys()].sort(), ["/p/halo-spaces/send-later/plan-1.eml", "/p/halo-spaces/send-later/plan-1.json"]);
+  await b.SendLater.check(true);
+  assert.deepEqual([b.gesendet, b.lokal.mails.length, b.postausgang.mails.length, b.SendLater.jobs.size], [[], 0, 1, 1]);
+});
+
+// Kopie im Postausgang nicht zu löschen (lage.fest: wie Thunderbird kein Fehler, aber nichts gelöscht); Planen scheitert
+const HINWEIS_KOPIE = "This message could not be scheduled and is still open. A copy remains in the Outbox and will be removed automatically. Until then, do not send anything from the Outbox.";
+const HINWEIS_OHNE_MERKER = "This message could not be scheduled and is still open. A copy remains in the Outbox. Please delete it there before sending anything from the Outbox.";
+async function gescheitert(w = werkstatt()) {
+  w.context.setTimeout = f => setTimeout(f, 0);
+  const loesche = w.postausgang.deleteMessages;
+  w.geloescht = []; // Message-ID und Text jeder tatsächlich gelöschten Mail
+  w.postausgang.deleteMessages = (msgs, ...rest) => {
+    if (w.lage.vorLoeschen) {
+      w.lage.vorLoeschen(msgs);
+    }
+    if (!w.lage.fest) {
+      w.geloescht.push(...msgs.map(m => m.raw));
+      loesche(msgs, ...rest);
+    }
+  };
+  w.lage.fest = true;
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  return w;
+}
+const legeKopie = (w, id, raw, flags = 0x800) => {
+  w.postausgang.lege(id, "X-Mozilla-Status: 0800\r\n" + raw, {}).flags = flags;
+};
+
+test("Später senden: Merker einer liegengebliebenen Kopie – lässt sich die Kopie wieder löschen, räumt die nächste Runde Kopie und Merker weg, nichts geht hinaus", async () => {
+  const w = await gescheitert();
+  w.lage.fest = false;
+  await w.SendLater.check();
+  assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size, w.dateien.size, w.gesendet, w.hinweise.length], [0, 0, 0, [], 1]);
+});
+
+test("Später senden: Merker einer liegengebliebenen Kopie – nach dem Neustart räumt die erste Runde Kopie und Merker weg, ohne Entwurf und ohne Hinweis", async () => {
+  const w = await gescheitert();
+  w.lage.fest = false;
+  w.neustart();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.postausgang.mails.length, w.dateien.size, w.lokal.mails.length, w.gesendet, w.hinweise.length], [0, 0, 0, [], 1]);
+});
+
+test("Später senden: Merker räumt nur seine eigene Kopie; fremde Mails und eine mit gleicher Message-ID, aber anderem Text bleiben", async () => {
+  const anders = FERTIG.replace("Hallo", "Anders");
+  const fremd = FERTIG.replace("fertig@x", "fremd@x");
+  const w = await gescheitert();
+  legeKopie(w, "fremd@x", fremd);
+  legeKopie(w, "fertig@x", anders);
+  w.lage.fest = false;
+  await w.SendLater.check();
+  assert.deepEqual(w.postausgang.mails.map(m => m.raw.slice(24)), [fremd, anders]);
+  assert.deepEqual([w.geloescht.length, w.SendLater.jobs.size, w.dateien.size], [1, 0, 0]);
+  // Kopie schon weg (vom Nutzer gelöscht): nur der Merker fällt, sonst wird nichts gelöscht
+  const v = await gescheitert();
+  v.postausgang.mails.length = 0;
+  legeKopie(v, "fremd@x", fremd);
+  legeKopie(v, "fertig@x", anders);
+  v.lage.fest = false;
+  await v.SendLater.check();
+  assert.deepEqual([v.postausgang.mails.length, v.geloescht, v.SendLater.jobs.size, v.dateien.size], [2, [], 0, 0]);
+});
+
+test("Später senden: liegt der Merker und ist die Kopie nicht zu löschen, wird im selben Fenster nicht neu geplant; ist sie weg, klappt es", async () => {
+  const w = await gescheitert();
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size, w.ablauf.filter(a => a == "senden").length, w.hinweise.at(-1), w.win.closed],
+    [1, 1, 1, HINWEIS_KOPIE, false]);
+  w.lage.fest = false;
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+  const jobs = [...w.SendLater.jobs.values()];
+  assert.deepEqual([w.postausgang.mails.length, jobs.length, !!jobs[0].stale, !!jobs[0].copy, w.win.closed], [0, 1, false, false, true]);
+});
+
+test("Später senden: ein Merker, dessen Sendezeit über 7 Tage zurückliegt, bleibt, solange die Kopie liegt", async () => {
+  const w = await gescheitert();
+  w.SendLater.jobs.get("plan-1").at = Date.now() - 8 * 24 * 60 * 60 * 1000;
+  await w.SendLater.check(true);
+  assert.deepEqual([w.SendLater.jobs.size, w.dateien.size, w.postausgang.mails.length, w.gesendet], [1, 2, 1, []]);
+});
+
+test("Später senden: legt der Nutzer, während der Merker seine Kopie löscht, dieselbe Mail selbst in den Postausgang, bleibt seine Mail", async () => {
+  const w = await gescheitert();
+  const eigene = FERTIG.replace(/^Date: .*$/m, "Date: Tue, 22 Dec 2026 10:05:00 +0100");
+  let erster = true;
+  w.lage.fest = false;
+  w.lage.vorLoeschen = () => {
+    if (erster) { // erster Versuch: Ordner beschäftigt, inzwischen kommt die Mail des Nutzers dazu
+      erster = false;
+      legeKopie(w, "fertig@x", eigene);
+      throw new Error("NS_MSG_FOLDER_BUSY");
+    }
+  };
+  await w.SendLater.check();
+  assert.deepEqual([w.postausgang.mails.map(m => m.raw.slice(24)), w.SendLater.jobs.size, w.dateien.size], [[eigene], 0, 0]);
+});
+
+test("Später senden: liegt im Postausgang eine Kopie ohne Merker, wird trotzdem geplant (die neue Fassung), ohne Hinweis auf automatisches Entfernen", async () => {
+  const w = werkstatt();
+  const alt = FERTIG.replace("Hallo", "Alt");
+  legeKopie(w, "fertig@x", alt);
+  w.win.gMsgCompose.compFields.messageId = "<fertig@x>";
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+  assert.equal(w.hinweise.includes(HINWEIS_KOPIE), false);
+  assert.equal(byteText(w.dateien.get("/p/halo-spaces/send-later/plan-1.eml")), FERTIG);
+  assert.deepEqual(w.postausgang.mails.map(m => m.raw.slice(24)), [alt]); // die vorhandene Mail wird nicht angefasst
+});
+
+test("Später senden: entsteht ein Merker, während clearCopies gerade läuft, räumt die nächste Runde trotzdem", async () => {
+  const w = werkstatt();
+  w.context.setTimeout = f => setTimeout(f, 0);
+  const echt = w.SendLater.loadJobs;
+  let frei, erster = true;
+  const tor = new Promise(r => { frei = r; });
+  w.SendLater.loadJobs = async function () {
+    const jobs = await echt.call(this);
+    if (erster) { // Auftragsliste gelesen, dann wartet der Durchgang
+      erster = false;
+      const stand = new Map(jobs);
+      await tor;
+      return stand;
+    }
+    return jobs;
+  };
+  const lauf = w.SendLater.clearCopies();
+  await new Promise(r => setTimeout(r, 5));
+  await gescheitert(w);
+  frei();
+  await lauf;
+  assert.equal(w.SendLater.copiesCleared, false);
+  w.lage.fest = false;
+  await w.SendLater.check();
+  assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size, w.dateien.size], [0, 0, 0]);
 });
 
 test("Später senden: nach einem Absturz liegengebliebene Kopie wird beim Start entfernt, eigene Mails des Nutzers im Postausgang bleiben", async () => {
@@ -449,7 +584,7 @@ test("Später senden: Entwurf aus einer früheren Fassung mit Nachweis geht weit
 });
 
 // geplante Mail (in einer Minute fällig) zum Bearbeiten öffnen; rest: Zeit bis zur Sendezeit
-async function geoeffnet(rest = 60000, entwurf = null) {
+async function geoeffnet(rest = 60000, entwurf = null, vorher = null) {
   const alt = await geplant({}, -rest);
   if (entwurf) {
     alt.entwuerfe.mails.length = 0;
@@ -468,6 +603,7 @@ async function geoeffnet(rest = 60000, entwurf = null) {
   alt.SendLater.draftHdr = uri => alt.entwuerfe.mails.find(m => alt.entwuerfe.getUriForMsg(m) == uri) || null;
   alt.context.Services.wm.getEnumerator = () => (win.closed ? [] : [win]);
   alt.ablauf.length = 0;
+  vorher?.(alt);
   await alt.SendLater.edit(win, null);
   const ruhe = async () => {
     for (let i = 0; i < 30; i++) {
@@ -597,6 +733,14 @@ test("Später senden, Bearbeiten: Entwurf aus einer früheren Fassung oder von e
     assert.deepEqual([...w.SendLater.jobs.values()].map(j => [j.id != "anderswo", j.at, !!j.stale]), [[true, at, false]]);
     assert.equal(w.win.closed, true);
   }
+});
+
+test("Später senden, Bearbeiten: Entwurf aus einer früheren Fassung ohne Nachweis (Ordner erfasst) zeigt keine Leiste, mit Nachweis schon", async () => {
+  const kopf = at => ({ "x-halo-send-at": String(at) });
+  const ohne = await geoeffnet(60000, kopf, w => w.SendLater.saveProof({ ids: [], told: [], altPending: [] }));
+  assert.deepEqual([ohne.leiste.length, ohne.win.__mcPlan ?? null, ohne.win.GenericSendMessage.toString().includes("onSaveOrSend")], [0, null, false]);
+  const mit = await geoeffnet(60000, kopf, w => w.SendLater.saveProof({ ids: ["entwurf1@x"], told: [], altPending: [] }));
+  assert.equal(mit.leiste.length, 1);
 });
 
 test("Sendezeit in der Karte: heute, morgen, sonst ganzes Datum; „Morgen“ nur bei geplanten Mails", () => {
@@ -939,4 +1083,281 @@ test("Später senden: verschlüsselter Alt-Entwurf mit Nachweis – nicht gesend
   await w.SendLater.check();
   const p = w.SendLater.proof();
   assert.deepEqual([w.gesendet.length, w.hinweise.length, w.entwuerfe.mails.length, [...p.ids], [...p.told]], [0, 1, 1, [], ["geheim@x"]]);
+});
+
+test("Später senden: lässt sich der Postausgang vor dem Bau nicht lesen, wird trotzdem geplant", async () => {
+  const w = werkstatt();
+  const lesen = w.postausgang.msgDatabase.enumerateMessages;
+  let erster = true;
+  w.postausgang.msgDatabase.enumerateMessages = () => {
+    if (erster) {
+      erster = false;
+      throw new Error("NS_ERROR_NOT_INITIALIZED");
+    }
+    return lesen();
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+  assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size, w.win.closed], [0, 1, true]);
+});
+
+test("Später senden: scheitert das Planen, und die Kopie ist nicht zu löschen, ohne dass ein Merker entsteht, heißt der Hinweis, sie selbst zu löschen", async () => {
+  const w = werkstatt();
+  w.context.setTimeout = f => setTimeout(f, 0);
+  w.postausgang.deleteMessages = () => {}; // Kopie bleibt liegen
+  w.SendLater.readRaw = async () => {
+    throw new Error("message not readable"); // scheitert vor dem Merker
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([w.postausgang.mails.length, (w.SendLater.jobs?.size ?? 0), w.dateien.size, w.hinweise, w.win.closed], [1, 0, 0, [HINWEIS_OHNE_MERKER], false]);
+});
+
+test("Später senden: baut Thunderbird still nichts und liegt schon eine eigene Mail mit gleicher Message-ID im Postausgang, ist nichts geplant und seine Mail unberührt", async () => {
+  const w = werkstatt();
+  const eigene = FERTIG.replace("Hallo", "Eigene");
+  legeKopie(w, "fertig@x", eigene);
+  w.win.gMsgCompose.compFields.messageId = "<fertig@x>";
+  w.lage.panne = "senden"; // GenericSendMessage kehrt zurück, ohne etwas abzulegen
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([w.postausgang.mails.map(m => m.raw.slice(24)), w.SendLater.jobs.size, w.dateien.size, w.win.closed, w.gesendet], [[eigene], 0, 0, false, []]);
+});
+
+// Entwurf mit Kennung (X-Halo-Scheduled: „<Zeit> <Kennung>“) ohne Auftrag hier, wie nach einem Update ohne Neustart
+const KENNUNG = "0123abcd-0123-4abc-8def-0123456789ab";
+function mitKennung(messageId, at, kennung) {
+  const hdr = entwurf(messageId, at);
+  hdr.setStringProperty("x-halo-send-at", "");
+  hdr.setStringProperty("x-halo-scheduled", `${at} ${kennung}`);
+  return hdr;
+}
+function ohneAuftrag(kennung, datei, messageId = "k@example.invalid") {
+  const p = pruefling((msgs, inhalt) => msgs.forEach(h => inhalt.splice(inhalt.indexOf(h), 1)), [mitKennung(messageId, Date.now() - 1000, kennung)], null);
+  const gefragt = [], gesendet = [];
+  p.context.IOUtils.exists = async f => (gefragt.push(f), true);
+  p.context.IOUtils.readJSON = async () => datei;
+  p.context.IOUtils.remove = async () => {};
+  p.SendLater.queueJob = async job => (gesendet.push(job.id), true);
+  return { ...p, gefragt, gesendet };
+}
+
+test("Später senden: Kennung ohne Auftrag (Update ohne Neustart): die Auftragsdatei wird einmal nachgelesen, die nächste Runde sendet genau einmal", async () => {
+  const { SendLater, gesendet, gefragt } = ohneAuftrag(KENNUNG, { id: KENNUNG, at: Date.now() - 1000, messageId: "", folder: "" });
+  await SendLater.check();
+  assert.deepEqual([gesendet.length, SendLater.jobs.has(KENNUNG), SendLater.jobs.get(KENNUNG)?.messageId, gefragt.length], [0, true, "k@example.invalid", 1]);
+  await SendLater.check();
+  assert.equal(gesendet.length, 1);
+  await SendLater.check();
+  assert.deepEqual([gesendet.length, gefragt.length], [1, 1]);
+});
+
+test("Später senden: Kennung ohne Auftrag und ohne Message-ID im Entwurf, frischer Stand (check(true)): kein rescue in derselben Runde, die zweite Runde sendet genau einmal", async () => {
+  const { SendLater, gesendet } = ohneAuftrag(KENNUNG, { id: KENNUNG, at: Date.now() - 1000, messageId: "", folder: "" }, "");
+  const gerettet = [];
+  SendLater.rescue = async job => gerettet.push(job.id);
+  await SendLater.check(true);
+  assert.deepEqual([gerettet.length, gesendet.length, SendLater.jobs.has(KENNUNG)], [0, 0, true]);
+  await SendLater.check(true);
+  assert.deepEqual([gerettet.length, gesendet.length], [0, 1]);
+});
+
+test("Später senden: eine Kennung, die kein Dateiname dieser Form ist, wird nie nachgelesen", async () => {
+  const { SendLater, gesendet, gefragt } = ohneAuftrag("../../prefs", { id: "../../prefs", at: 1 });
+  await SendLater.check();
+  await SendLater.check();
+  assert.deepEqual([gefragt.length, gesendet.length, SendLater.jobs.size], [0, 0, 0]);
+});
+
+test("Später senden: liefert die gelesene Datei eine andere Kennung, entsteht kein Auftrag", async () => {
+  const { SendLater, gesendet } = ohneAuftrag(KENNUNG, { id: "fremd", at: Date.now() - 1000 });
+  await SendLater.check();
+  await SendLater.check();
+  assert.deepEqual([gesendet.length, SendLater.jobs.size], [0, 0]);
+});
+
+// Anzeige geplanter Mails (plannedAt): ein Entwurf aus einer früheren Fassung ohne Nachweis gilt als gewöhnlicher Entwurf
+function anzeige(nachweis) {
+  const { SendLater, context } = lade({ prefs: nachweis ? { "extensions.mailcards.sendLaterProof": JSON.stringify(nachweis) } : {} });
+  context.Ci.nsMsgMessageFlags.Expunged = 0x8;
+  context.Ci.nsMsgMessageFlags.IMAPDeleted = 0x200000;
+  SendLater.jobs = new Map();
+  const ordner = { URI: "imap://halo@example.invalid/Drafts" };
+  const kopf = (id, props) => ({ flags: 0, messageId: id, folder: ordner, getStringProperty: k => props[k] ?? "" });
+  return { SendLater, context, ordner, kopf };
+}
+
+test("Später senden, Anzeige: Entwurf aus einer früheren Fassung ohne Nachweis zeigt keine Sendezeit, mit Nachweis oder noch nicht erfasstem Ordner schon", () => {
+  const AT = String(Date.now() + 60000);
+  const ohne = anzeige({ ids: [], told: [], altPending: [] });
+  const alt = ohne.kopf("alt@x", { "x-halo-send-at": AT });
+  assert.equal(ohne.SendLater.plannedAt(alt), 0);
+  assert.equal(ohne.SendLater.plannedAt(ohne.kopf("keins@x", {})), 0);
+  const mit = anzeige({ ids: ["alt@x"], told: [], altPending: [] });
+  assert.equal(mit.SendLater.plannedAt(mit.kopf("alt@x", { "x-halo-send-at": AT })), Number(AT));
+  const offen = anzeige({ ids: [], told: [], altPending: ["imap://halo@example.invalid/Drafts"] });
+  assert.equal(offen.SendLater.plannedAt(offen.kopf("alt@x", { "x-halo-send-at": AT })), Number(AT));
+  const neu = anzeige(null); // noch kein Nachweis gespeichert: alle Ordner noch zu erfassen
+  assert.equal(neu.SendLater.plannedAt(neu.kopf("alt@x", { "x-halo-send-at": AT })), Number(AT));
+  // Kennung ohne Auftrag (anderer Rechner) und Entwurf mit Auftrag bleiben geplant
+  assert.equal(ohne.SendLater.plannedAt(ohne.kopf("k@x", { "x-halo-scheduled": `${AT} ${KENNUNG}` })), Number(AT));
+  ohne.SendLater.jobs.set(KENNUNG, { id: KENNUNG, at: Number(AT), messageId: "j@x" });
+  assert.equal(ohne.SendLater.plannedAt(ohne.kopf("j@x", { "x-halo-send-at": AT })), Number(AT));
+  // Nachweis wird je Stand der Einstellung nur einmal zerlegt und folgt einer Änderung
+  ohne.SendLater.saveProof({ ids: ["alt@x"], told: [], altPending: [] });
+  assert.equal(ohne.SendLater.plannedAt(alt), Number(AT));
+});
+
+test("Später senden, Anzeige: Karte und Zähler der Zeile „Send Later“ übergehen den Entwurf ohne Nachweis", async () => {
+  const AT = String(Date.now() + 60000);
+  const x = anzeige({ ids: [], told: [], altPending: [] });
+  const alt = x.kopf("alt@x", { "x-halo-send-at": AT });
+  const karten = vm.runInContext("EnhancerMailkarten.prototype", x.context);
+  karten.scheduledScope = [x.ordner];
+  assert.equal(karten.scheduledTime(alt), 0);
+  x.SendLater.saveProof({ ids: ["alt@x"], told: [], altPending: [] });
+  assert.equal(karten.scheduledTime(alt), Number(AT));
+  // Zähler: ein Ordner aus zwei Entwürfen, einer mit, einer ohne Nachweis
+  const ohne = x.kopf("ohne@x", { "x-halo-send-at": AT });
+  x.ordner.msgDatabase = { enumerateMessages: () => [alt, ohne] };
+  x.SendLater.draftFolders = async () => [x.ordner];
+  const zaehler = Object.create(karten);
+  zaehler.refreshScheduledFolders = zaehler.updateScheduledFolders = () => {};
+  await zaehler.countScheduled().catch(() => {});
+  assert.equal(zaehler.scheduledCount, 1);
+});
+
+test("Später senden: ist die Message-ID eines Entwurfs ohne Nachweis schon gemeldet, verliert die Kopie nur das Merkmal, ohne neuen Hinweis", async () => {
+  const kopie = entwurf("fremd@example.invalid", Date.now() - VIERTEL - 20 * 60000);
+  const x = pruefling(() => {}, [kopie], { ids: [], told: ["fremd@example.invalid"], altPending: [] });
+  await x.SendLater.check();
+  assert.deepEqual([x.hinweise, kopie.getStringProperty("x-halo-send-at")], [[], ""]);
+});
+
+test("Später senden: streamMessage bekommt ab Thunderbird 162 (ohne nsIMsgWindow) einen Wert weniger", () => {
+  const { SendLater, context } = lade();
+  assert.deepEqual([...SendLater.streamTail()], [null, false, "", false]);
+  context.Ci.nsIMsgWindow = {}; // Thunderbird bis 161: die Schnittstelle gibt es noch
+  assert.deepEqual([...SendLater.streamTail()], [null, null, false, "", false]);
+});
+
+// ---- queueRaw mit Attrappe des Kopierdiensts: der Abschluss (onStopCopy) kommt nie, verspätet oder sofort
+const MAIL = "Message-ID: <kopie@x>\r\nSubject: a\r\n\r\nText\r\n";
+function kopierer(art = "sofort") {
+  const { SendLater, context } = lade();
+  const dateien = new Set(), aufrufe = [], mails = [];
+  const ziel = (URI, queue) => ({
+    URI, mails, getFlag: () => queue, msgDatabase: { enumerateMessages: () => [...mails] },
+  });
+  const postausgang = ziel("mailbox://nobody@Local%20Folders/Unsent%20Messages", true);
+  const entwuerfe = ziel("mailbox://nobody@Local%20Folders/Drafts", false);
+  let nummer = 0;
+  Object.assign(context, { Components: { isSuccessCode: code => code == 0 }, setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout });
+  Object.assign(context.Ci, { nsIFile: { NORMAL_FILE_TYPE: 0 }, nsMsgFolderFlags: { Queue: 0x800 }, nsMsgMessageFlags: { Queued: 0x10000 } });
+  context.Ci.nsMsgFolderFlags.Queue = 0x800;
+  context.Cc = { "@mozilla.org/network/file-output-stream;1": { createInstance: () => ({ init() {}, write() {}, close() {} }) } };
+  context.ChromeUtils.generateQI = () => ({});
+  context.Services.dirsvc.get = () => {
+    const name = `datei${++nummer}`;
+    return { append() {}, createUnique() { dateien.add(name); }, remove() { dateien.delete(name); } };
+  };
+  const abschluesse = [];
+  context.MailServices.copy.copyFileMessage = (datei, folder, _a, _b, _c, _d, hoerer) => {
+    aufrufe.push(folder.URI);
+    abschluesse.push(status => {
+      if (status == 0) {
+        folder.mails.push({ messageId: "kopie@x", flags: 0 });
+      }
+      hoerer.onStopCopy(status);
+    });
+    if (art == "sofort") {
+      abschluesse.pop()(0);
+    }
+  };
+  SendLater.copyLimit = 20;
+  SendLater.findById = async () => null;
+  const laeufe = [];
+  SendLater.check = async () => laeufe.push("check");
+  return { SendLater, aufrufe, mails, dateien, abschluesse, postausgang, entwuerfe, laeufe };
+}
+const warte = ms => new Promise(r => setTimeout(r, ms));
+
+test("Später senden, Kopieren: kommt der Abschluss nie, endet queueRaw nach dem Zeitlimit mit „offen“; weder ein zweiter Versuch noch eine zweite Mail in denselben Ordner", async () => {
+  const k = kopierer("nie");
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), undefined);
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), undefined);
+  assert.equal(await k.SendLater.queueRaw(MAIL.replace("kopie@x", "andere@x"), k.postausgang), undefined);
+  assert.deepEqual([k.aufrufe.length, k.mails.length], [1, 0]);
+  assert.equal(k.dateien.size, 1); // Zwischendatei bleibt, bis das Kopieren endet
+});
+
+test("Später senden, Kopieren: verspätet geglückt – Zwischendatei weg, nächste Runde sofort, die Mail gilt als abgelegt und wird nicht noch einmal kopiert", async () => {
+  const k = kopierer("spaet");
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), undefined);
+  k.abschluesse[0](0);
+  assert.deepEqual([k.dateien.size, k.laeufe], [0, ["check"]]);
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), true);
+  assert.equal(k.aufrufe.length, 1);
+});
+
+test("Später senden, Kopieren: verspätet geglückt gilt nur für denselben Auftrag (Kennung, auch als neu geladenes Objekt); ein anderer Auftrag gleicher Message-ID wird kopiert; ohne Auftrag wie bisher", async () => {
+  const k = kopierer("spaet");
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang, { id: "A" }), undefined);
+  k.abschluesse[0](0);
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang, { id: "A" }), true); // neu geladenes Objekt, gleiche Kennung
+  assert.equal(k.aufrufe.length, 1);
+  // danach ein anderer Auftrag B mit gleicher Message-ID (Merker war mit dem Abruf verbraucht, daher neu aufbauen)
+  const m = kopierer("spaet");
+  assert.equal(await m.SendLater.queueRaw(MAIL, m.postausgang, { id: "A" }), undefined);
+  m.abschluesse[0](0);
+  const b = m.SendLater.queueRaw(MAIL, m.postausgang, { id: "B" });
+  await warte(1);
+  m.abschluesse[1]?.(0);
+  assert.equal(await b, true);
+  assert.equal(m.aufrufe.length, 2);
+  // ohne Auftrag wie bisher
+  const o = kopierer("spaet");
+  assert.equal(await o.SendLater.queueRaw(MAIL, o.postausgang), undefined);
+  o.abschluesse[0](0);
+  assert.equal(await o.SendLater.queueRaw(MAIL, o.postausgang), true);
+  assert.equal(o.aufrufe.length, 1);
+});
+
+test("Später senden, Kopieren: verspätet gescheitert – die nächste Runde kopiert neu, dann liegt genau eine Mail im Ziel", async () => {
+  const k = kopierer("spaet");
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), undefined);
+  k.abschluesse[0](1);
+  assert.equal(k.dateien.size, 0);
+  const zweiter = k.SendLater.queueRaw(MAIL, k.postausgang);
+  await warte(1);
+  k.abschluesse[1](0);
+  assert.equal(await zweiter, true);
+  assert.deepEqual([k.aufrufe.length, k.mails.length], [2, 1]);
+});
+
+test("Später senden, Kopieren: im Normalfall sofort true und Zwischendatei weg; liegt die Mail schon im Postausgang, wird nichts kopiert", async () => {
+  const k = kopierer("sofort");
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), true);
+  assert.deepEqual([k.aufrufe.length, k.dateien.size, k.mails.length], [1, 0, 1]);
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), true); // liegt schon
+  assert.deepEqual([k.aufrufe.length, k.mails.length], [1, 1]);
+});
+
+test("Später senden, Kopieren: eine nur zurückgehaltene Mail gleicher Message-ID zählt nicht als „liegt schon“", async () => {
+  const k = kopierer("sofort");
+  k.mails.push({ messageId: "kopie@x", flags: 0x10000 });
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), true);
+  assert.deepEqual([k.aufrufe.length, k.mails.length], [1, 2]);
+});
+
+test("Später senden, Kopieren: in den Entwürfen (Retten) zählt eine Mail gleicher Message-ID nicht als „liegt schon“, die fertige Fassung wird abgelegt", async () => {
+  const k = kopierer("sofort");
+  k.mails.push({ messageId: "kopie@x", flags: 0 }); // älterer Entwurf derselben Mail
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.entwuerfe), true);
+  assert.equal(k.aufrufe.length, 1);
+});
+
+test("Später senden, Kopieren: hängt der Abschluss beim Retten, bleibt der Auftrag liegen, ohne Hinweis und ohne zweiten Kopierversuch", async () => {
+  const k = kopierer("nie");
+  assert.equal(await k.SendLater.rescue.call(Object.assign(Object.create(k.SendLater), {
+    readJob: async () => MAIL, localFolder: () => k.entwuerfe, dropJob: async () => { throw new Error("Auftrag darf nicht fallen"); }, notify: () => { throw new Error("kein Hinweis"); },
+  }), { id: "j" }), undefined);
+  assert.equal(k.aufrufe.length, 1);
 });

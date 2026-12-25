@@ -2315,14 +2315,35 @@ body:has(> #accountCentral),
   margin-inline: var(--mt-mail-rand) !important;
 }
 
-/* Helle Mail im dunklen Fenster (Schalter im Mailkopf, Thunderbird zeigt die Mail
-   dann ohne Dunkelumfärbung): die weiße Fläche behält Lage und Breite, der Inhalt
-   bekommt innen --mt-mail-rand Abstand als weißer Rahmen (Rand liegt im Feld, die
-   Mail bleibt unverändert) */
+/* Helle Mail im dunklen Fenster (Schalter im Mailkopf oder „Show with Light
+   Background“, Merkmal data-mc-light setzt hookDarkSwitch im selben Bild wie den
+   Farbwechsel): die ganze Fläche unter dem Mailkopf ist weiß; der Rand links und
+   rechts wird zur weißen Kante gleicher Breite, der Text behält Lage und Breite.
+   Der Glasrand über der hellen Mail ist ebenfalls weiß */
 @media (prefers-color-scheme: dark) {
-  body:has(#disableDarkReader:checked) #messagepanebox #messagepane {
-    border: var(--mt-mail-rand) solid #FFFFFF !important;
+  #messagepanebox[data-mc-light] #messagepane {
+    margin-inline: 0 !important;
+    border-inline: var(--mt-mail-rand) solid #FFFFFF !important;
   }
+
+  #messagepanebox[data-mc-light] {
+    --mc-glass-bg: #FFFFFF;
+  }
+}
+
+/* Tippfläche des Schalters hell/dunkel im Mailkopf unsichtbar je Seite 6 px
+   größer (Fingerbedienung); an der Beschriftung, das Häkchen nutzt ::after
+   schon für sein Symbol */
+#darkReaderToggle .toggle-label {
+  position: relative !important;
+  z-index: 0;
+}
+
+#darkReaderToggle .toggle-label::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  z-index: -1;
 }
 
 #messageHeader {

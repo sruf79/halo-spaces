@@ -1901,3 +1901,18 @@ for (const typ of ["none", "imap"]) {
     assert.deepEqual([w.hinweise, w.gesendet.length], [[], 1]);
   });
 }
+
+test("Später senden: Entwurfsordner gelöscht oder umbenannt, Konto noch da – genau ein Hinweis „nicht mehr geplant“, nichts im Postausgang, danach ruht der Zeitgeber statt alle 30 s eine volle Runde", async () => {
+  const w = await geplant({}, -60000);
+  w.context.MailServices.folderLookup.getFolderForURL = () => null; // Ordner weg, das Konto (allServers) bleibt
+  w.SendLater.draftFolders = async () => [];
+  const vor = stellbar(w.context);
+  w.SendLater.touch(w.entwuerfe);
+  assert.equal(await takt(w.SendLater, vor()), true);
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
+  await takt(w.SendLater, vor(30000)); // Runde für die eigenen Änderungen (Auftrag gespeichert)
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
+});

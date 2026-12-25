@@ -1452,10 +1452,13 @@ const SendLater = {
       let again = false, touched = update;
       const info = { next: Infinity, held: false, touched: false };
       const folders = new Set(drafts);
+      const missing = new Set(); // Ordner von Aufträgen, die es nicht mehr gibt (gelöscht, umbenannt; Adressen)
       for (const job of jobs.values()) {
         const folder = job.folder && MailServices.folderLookup.getFolderForURL(job.folder);
         if (folder) {
           folders.add(folder);
+        } else if (job.folder) {
+          missing.add(job.folder);
         }
       }
       // Nachweis: nur für Entwürfe aus früheren Fassungen (X-Halo-Send-At ohne Auftrag). Aufträge fragen ihn nie
@@ -1694,8 +1697,10 @@ const SendLater = {
             }
             // verschwunden, ohne dass es hier geschah (anderes Gerät, Webmail, am Server ersetzt): einmal Bescheid geben,
             // aber nur mit frischem Stand und nicht, wenn ein zweiter Rechner mit halo den Entwurf übernommen hat
+            // (Ordner gelöscht oder umbenannt, Konto noch da und kein Abruf gescheitert: gilt wie frisch gelesen,
+            // sonst wartete jede Runde auf einen Ordner, den es nicht mehr gibt)
             if (gone && job.lost && !job.here && !job.told) {
-              if (fresh.has(job.folder)) {
+              if (fresh.has(job.folder) || missing.has(job.folder)) {
                 delete job.lost;
                 const subject = job.subject ?? "";
                 const taken = [...strangers.values()].some(h => h.folder?.URI == job.folder && (h.mime2DecodedSubject || "") == subject);

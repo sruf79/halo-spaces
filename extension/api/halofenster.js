@@ -191,7 +191,7 @@ class EnhancerHaloFenster {
       donate: provider => Thanks.open(w, provider),
     };
     const hw = w.openDialog("resource://mailcards/about/halo.html", "halo-spaces",
-      `chrome,dialog=yes,centerscreen,resizable=no,width=360,height=${395 + (platformNote ? 64 : 0)}`);
+      `chrome,dialog=yes,centerscreen,resizable=no,width=280,height=${395 + (platformNote ? 64 : 0)}`);
     this.closeWithMain(w, hw);
     this.whenLoaded(w, hw, HALO_PAGE, "version", () => this.wireHaloWindow(hw, api));
   }
@@ -973,18 +973,42 @@ class EnhancerHaloFenster {
     const button = $("update");
     const label = button.querySelector(".label");
     const status = $("update-status");
+    // Knopf 196 px (UOfiM): kurzer Text im Knopf, der volle als Tooltip und für die Sprachausgabe
+    const show = (short, full = "") => {
+      label.textContent = short;
+      if (full && full != short) {
+        button.title = full;
+        button.setAttribute("aria-label", full);
+      } else {
+        button.removeAttribute("title");
+        button.removeAttribute("aria-label");
+      }
+    };
+    const rest = () => {
+      status.textContent = "";
+      show(tr("Check for Updates|button"), tr("Check for Updates"));
+    };
+    // „No connection“ und „Installation failed“ stehen 3 s, dann wieder der normale Text
+    let back = null;
+    const brief = (short, full) => {
+      show(short, full);
+      hw.clearTimeout(back);
+      back = hw.setTimeout(() => !hw.closed && rest(), 3000);
+    };
+    rest();
     let install = null;
     button.addEventListener("click", async () => {
+      hw.clearTimeout(back);
       if (install) {
         button.disabled = true;
-        label.textContent = tr("Installing …");
+        show(tr("Installing …"));
         try {
           await install(true);
-          label.textContent = tr("Installed. Active in a moment.");
+          show(tr("Installed ✓"), tr("Installed. Active in a moment."));
           // die alte Version wird gleich entladen – ihr Fenster mit ihr
           hw.setTimeout(() => hw.close(), 1500);
         } catch {
-          label.textContent = tr("Installation failed");
+          brief(tr("Installation failed|short"), tr("Installation failed"));
           button.disabled = false;
         }
         button.classList.remove("available");
@@ -992,18 +1016,18 @@ class EnhancerHaloFenster {
         return;
       }
       button.disabled = true;
-      label.textContent = tr("Checking for updates …");
       status.textContent = "";
+      show(tr("Checking …"), tr("Checking for updates …"));
       const result = await api.checkUpdate();
       button.disabled = false;
       if (result.available) {
         install = result.install;
         button.classList.add("available");
-        label.textContent = tr("Install version {v}", { v: result.version });
+        show(tr("Install version {v}", { v: result.version }));
       } else if (result.error) {
-        label.textContent = tr("No connection. Try again.");
+        brief(tr("No connection"), tr("No connection. Try again."));
       } else {
-        label.textContent = tr("halo.spaces is up to date");
+        show(tr("Up to date"), tr("halo.spaces is up to date"));
         status.textContent = "✓";
       }
     });
@@ -1017,26 +1041,22 @@ class EnhancerHaloFenster {
       hw.close();
     });
     $("feedback").addEventListener("click", feedback);
-    // Erinnerung fällig: Ring um „Danke sagen“, bis geklickt (auch wenn sie
-    // währenddessen anderswo erledigt wird)
+    // Erinnerung fällig: Dampf über der Tasse läuft von selbst, bis geklickt
+    // (auch wenn sie währenddessen anderswo erledigt wird)
     const donate = $("donate");
     const ring = () => !hw.closed && donate.classList.toggle("due", Thanks.due());
     ring();
     Thanks.listeners.add(ring);
     hw.addEventListener("unload", () => Thanks.listeners.delete(ring), { once: true });
-    // Klick auf „Say Thanks“ klappt darunter die Fläche mit PayPal und Buy Me
-    // a Coffee auf bzw. wieder zu (auch Escape); ein Anbieter öffnet seine
+    // Klick auf „Say Thanks“ lässt den Knopf zur Fläche mit PayPal und Buy Me
+    // a Coffee wachsen bzw. wieder schrumpfen (auch Escape); ein Anbieter öffnet seine
     // Seite und klappt zu. Das Fenster wächst und schrumpft Bild für Bild mit
     // (wie die Fragen der Begrüßung). Ist die Erinnerung fällig, öffnet das
     // Fenster gleich mit offener Fläche
     const fold = $("thanks-fold");
     const say = $("thanks-say");
-    say.replaceChildren(...tr("halo.spaces will always be free. If you like it, I’d appreciate a small contribution.")
-      .split(/(?<=[.!?])\s+/).map(text => {
-        const line = doc.createElement("span");
-        line.textContent = text;
-        return line;
-      }));
+    // ein Absatz, bricht im 172 px schmalen Feld von selbst um (UOfiM)
+    say.textContent = tr("halo.spaces will always be free. If you like it, I’d appreciate a small contribution.");
     const mainEl = doc.querySelector("main");
     let follow = null;
     const setFold = show => {
@@ -1114,12 +1134,14 @@ class EnhancerHaloFenster {
       } catch (e) {
         log("recommend copy failed", String(e));
       }
-      recLabel.textContent = ok ? tr("Text with link copied ✓") : tr("Copying not possible");
+      recLabel.textContent = ok ? tr("Link copied ✓") : tr("Copying not possible");
+      recommend.title = ok ? tr("Text with link copied ✓") : "";
       recommend.classList.toggle("copied", ok);
       recommend.classList.toggle("failed", !ok);
       hw.clearTimeout(recTimer);
       recTimer = hw.setTimeout(() => {
         recLabel.textContent = tr("Recommend");
+        recommend.removeAttribute("title");
         recommend.classList.remove("copied", "failed");
       }, 2500);
     });

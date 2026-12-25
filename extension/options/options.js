@@ -453,9 +453,8 @@ async function render() {
       main.append(el("h2", { textContent: title }), section);
     }
   }
-  // ganz unten: „Danke sagen“ (Ring, solange die Erinnerung fällig ist, siehe
-  // Thanks in implementation.js)
-  // Knopf wie im Comment Ranker: goldener Ring, Tasse mit Dampf (coffee-button.js)
+  // ganz unten: „Danke sagen“, grauer Knopf mit Tasse und Dampf (coffee-button.js);
+  // Erinnerung fällig: Dampf läuft (Thanks in implementation.js)
   const thanks = coffeeButton(el("button", { type: "button", id: "s-thanks", class: settings.thanksDue ? "thanks due" : "thanks" }),
     t("Say Thanks"), "../about/coffee.svg");
   // Klick öffnet unter dem Knopf eine Sprechblase mit PayPal und Buy Me a

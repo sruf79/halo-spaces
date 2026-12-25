@@ -67,3 +67,34 @@ test("Texte: „New List…“ im Menü Ablage heißt auf Italienisch „Nuovo e
   assert.equal(lade({ locale: "fr-FR" }).tr("New List…"), "Nouvelle liste…");
   assert.equal(lade({ locale: "en-US" }).tr("New List…"), "New List…");
 });
+
+// Info-Fenster mit Knöpfen von 196 px (UOfiM): kurze Knopftexte, der volle Text bleibt als Tooltip
+const KNOPF_NEU = ["Check for Updates|button", "Checking …", "Up to date", "No connection", "Installed ✓", "Installation failed|short", "Link copied ✓"];
+
+test("Texte: die kurzen Knopftexte des Info-Fensters sind in allen vier Sprachen übersetzt, Englisch ohne Zusatz", () => {
+  const x = lade();
+  for (const lang of ["DE", "FR", "ES", "IT"]) {
+    const fehlt = KNOPF_NEU.filter(k => !(k in x[lang]));
+    assert.deepEqual(fehlt, [], `${lang}: fehlende Knopftexte`);
+  }
+  const en = lade({ locale: "en-US" });
+  assert.equal(en.tr("Check for Updates|button"), "Check for Updates");
+  assert.equal(en.tr("Installation failed|short"), "Installation failed");
+  assert.equal(lade({ locale: "de-DE" }).tr("Installation failed|short"), "Nicht installiert");
+});
+
+// grobe Wache: alles, was im Knopf des Info-Fensters stehen kann, höchstens 24 Zeichen
+// („Install version {v}“ bewusst nicht, das misst die Geräteprüfung)
+const KNOPF_ALLE = [...KNOPF_NEU, "Settings…", "Send Feedback", "Say Thanks", "Recommend", "Installing …", "Copying not possible"];
+
+test("Texte: Knopftexte des Info-Fensters sind in allen fünf Sprachen höchstens 24 Zeichen lang", () => {
+  for (const [loc, tab] of [["en-US", null], ["de-DE", "DE"], ["fr-FR", "FR"], ["es-ES", "ES"], ["it-IT", "IT"]]) {
+    const x = lade({ locale: loc });
+    for (const k of KNOPF_ALLE) {
+      // ohne Übersetzung zeigte tr() still den englischen Text: das zählt hier als Fehler
+      assert.ok(!tab || k in x[tab], `${loc}: „${k}“ fehlt`);
+      const text = x.tr(k);
+      assert.ok([...text].length <= 24, `${loc}: „${text}“ (${k}) ist länger als 24 Zeichen`);
+    }
+  }
+});

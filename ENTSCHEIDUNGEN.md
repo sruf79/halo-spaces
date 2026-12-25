@@ -645,3 +645,7 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 22.12.2026: Begrüßung Variante D (nachgetragen 24.12.2026 mit dem Bau, UOwdM)
 
 - **Begrüßung Schritt für Schritt** (Maintainer 22.12.2026, Gesprächskanal designer; Board JFWEI, design-vorgaben.md E21 Nachtrag): „ich möchte bitte den welcome-screen optisch anpassen. der ist mir momentan zu chaotisch“; „entweder wir ändern die anordnung der buttons oder wir machen einzelne popups a la "onboarding"“; auf die Vorschau C/D: „ja variante d gefällt mir“; „und bitte statt "plain" das wort "clean" nutzen“; zum neuen Spruch: „ja der spruch passt“; zur Zeile Add-on mit drei Fällen und „None available“: „ja“.
+
+## 15.12.2026: Say Thanks grau, wachsende Kapsel (nachgetragen 25.12.2026 mit dem Bau, UOfiM)
+
+- **Say Thanks grau, wachsende Kapsel** (Maintainer 15.12.2026, Board UOfiM, Zeichnung `~/halo-designer/entwurf-info-fenster/` Variante E): „ja variante e ist gut.“ Dazu designer 23.12.2026 (Antworten am Eintrag) zu den kurzen Knopftexten und zum Hover-Ton. Löst für das Info-Fenster den goldenen Knopf vom 5.11.2026 und „Klappt unter dem Knopf auf“ vom 24.11.2026 ab; in den Einstellungen wird nur der Knopf grau. Zitat aus dem Bauplan `2026-12-25-fable-bauplaene-13.md` Nr. 3 übernommen, nicht selbst am Board nachgelesen.

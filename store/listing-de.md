@@ -55,6 +55,6 @@ Ein schönes, farbiges Design für Thunderbird. Klare Ordnung für Mail, Kalende
 Gemacht für macOS. Windows und Linux funktionieren, dort sehen Fensterknöpfe und einige Abstände anders aus.
 
 
-halo.spaces ist kostenlos. Wer Danke sagen will, kann mir einen Kaffee spendieren: <a href="https://buymeacoffee.com/diversion">buymeacoffee.com/diversion</a>
+halo.spaces ist kostenlos. Wer Danke sagen will, kann das über PayPal tun oder mir einen Kaffee spendieren: <a href="https://paypal.me/neoskycat">paypal.me/neoskycat</a> · <a href="https://buymeacoffee.com/diversion">buymeacoffee.com/diversion</a>
 
 Quellcode, Fehlermeldungen und Versionshinweise: <a href="https://github.com/sruf79/halo-spaces">github.com/sruf79/halo-spaces</a>

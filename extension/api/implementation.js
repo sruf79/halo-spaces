@@ -11001,13 +11001,27 @@ class CardEnhancer {
             doc.defaultView.setTimeout(() => root.removeAttribute("mc-footer-wait"), 8000);
             // eigene Kategorien und Gruppen (halo.spaces, Konten, Hinweis unter „Chat & More“) nach dem Aufbau der
             // Seite noch einmal einhängen: der Abgleich beim Tabwechsel läuft nur bis 1,5 s danach – baute Thunderbird
-            // die Seite langsamer auf (gemessen auf der Windows-VM), fehlten sie, bis man den Tab wechselte
+            // die Seite langsamer auf (gemessen auf der Windows-VM), fehlten sie, bis man den Tab wechselte.
+            // Erst nach Thunderbirds eigener Startauswahl: Das Laden endet oft, bevor Thunderbird die Startkategorie
+            // gewählt hat (paneSelected, danach im nächsten Takt der verlangte Bereich über selectPrefPane). Liefen die
+            // Kategorien davor an, galt die zuletzt gezeigte eigene Kategorie noch als Start (xulStore lastSelected), und
+            // der verspätete Aufruf sprang danach auf General zurück – auch über eine eben getroffene Wahl hinweg
             const pw = doc.defaultView;
             pw.addEventListener("load", () => {
-              try {
-                pw.browsingContext?.topChromeWindow?.__mcStyleContentPages?.();
-              } catch (e) {
-                log("preferences load error", e);
+              const top = pw.browsingContext?.topChromeWindow;
+              const browserEl = pw.browsingContext?.embedderElement;
+              // (eigener Takt im Hauptfenster: nach dem dort schon geplanten selectPrefPane des Tabs)
+              const run = () => top?.setTimeout(() => {
+                try {
+                  top.__mcStyleContentPages?.();
+                } catch (e) {
+                  log("preferences load error", e);
+                }
+              });
+              if (!browserEl || pw.document.getElementById("paneDeck")?.hasAttribute("lastSelected")) {
+                run();
+              } else {
+                browserEl.addEventListener("paneSelected", run, { once: true });
               }
             }, { once: true });
           }

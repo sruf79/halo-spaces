@@ -2226,6 +2226,14 @@ function squeezeToolbarCore(doc, content, fits) {
   }
 }
 
+// Breite des offenen Suchfelds: 160 px, mit Kapseln bis 333 px, nie mehr als
+// sein Text (fit) – auch das Maß, auf das es sich in Kalender und Chat öffnet
+// (reine Funktion, siehe tests/logik/ueberlauf.test.mjs)
+function searchOpenWidth(fit, caps = false) {
+  const most = caps ? 333 : 160;
+  return Math.min(most, fit || most);
+}
+
 // Wie viele px fehlen dem Suchfeld (0 = genug Platz)? Zu genügt alles über
 // der Lupe (40 px) bzw. die festgehaltene Lupe. Per Klick geöffnet
 // (mc-search-open) braucht es Lupe + Platzhalter (160 px bzw.
@@ -2236,8 +2244,7 @@ function squeezeToolbarCore(doc, content, fits) {
 // höchstens 333 px), sonst ist die Kapsel auf zwei Buchstaben gekürzt
 function searchLack(width, open, lupe, fit, caps = false) {
   if (open) {
-    const most = caps ? 333 : 160;
-    return Math.max(0, Math.min(most, fit || most) - 1 - width);
+    return Math.max(0, searchOpenWidth(fit, caps) - 1 - width);
   }
   return lupe || width > 41 ? 0 : 42 - width;
 }
@@ -2263,9 +2270,11 @@ function searchBusy(li) {
   return !!(li && (searchInputOf(li)?.value?.trim() || li.querySelector("global-search-bar[mc-caps]")));
 }
 
-// Öffnet sich die Lupe in diesem Bereich? Im Kalender und im Chat begrenzt die
-// Umschaltung bzw. die Chat-Leiste die Breite des Suchfelds, dort brächte das
-// Weichen der Pillen ihm keinen Platz
+// Öffnet sich die Lupe in diesem Bereich durch weichende Pillen? Im Kalender
+// und im Chat begrenzt die Umschaltung bzw. die Chat-Leiste die Breite des
+// Suchfelds, dort brächte das Weichen der Pillen ihm keinen Platz: dort öffnet
+// es sich, wenn es schmaler als searchOpenWidth ist, und die Knöpfe links
+// daneben blenden aus (mc-search-wide, Urb0c)
 function searchOpens(doc) {
   return !["calendar", "chat"].includes(doc.documentElement.getAttribute("mc-tab"));
 }

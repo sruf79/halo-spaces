@@ -265,7 +265,7 @@ async function render() {
   if (pending) {
     main.append(updateRow(pending));
   }
-  for (const [title, rows, opts = {}] of SECTIONS(t)) {
+  for (const [title, rows, opts = {}] of SECTIONS(t, settings.mac)) {
     const section = el("section");
     for (const row of rows) {
       if ((row.mac && !settings.mac) || (row.notMac && settings.mac) || (row.needs && !settings[row.needs])) continue;

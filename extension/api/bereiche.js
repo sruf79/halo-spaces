@@ -573,6 +573,17 @@ const SpacesOrder = {
   isCustom() {
     return this.current().join() != this.IDS.join();
   },
+  // Alt+Pfeil auf dem Symbol: neue Reihenfolge der sichtbaren Bereiche mit dem Bereich id um einen Platz verschoben,
+  // am Rand oder bei unbekanntem Bereich null (Board …U7Hbw)
+  step(ids, id, key) {
+    const from = ids.indexOf(id), to = from + (key == "ArrowDown" ? 1 : key == "ArrowUp" ? -1 : 0);
+    if (from < 0 || to == from || to < 0 || to >= ids.length) {
+      return null;
+    }
+    const out = [...ids];
+    out.splice(to, 0, out.splice(from, 1)[0]);
+    return out;
+  },
   save(ids) {
     const clean = [...new Set([...ids.filter(id => this.IDS.includes(id)), ...this.IDS])];
     if (clean.join() == this.IDS.join()) {

@@ -120,3 +120,9 @@ test("Texte: Priorität und Kategorie im Schnellfenster sind in allen vier Sprac
   assert.equal(lade({ locale: "it-IT" }).tr("None|category"), "Nessuna");
   assert.equal(lade({ locale: "de-DE" }).tr("High priority"), "Hohe Priorität");
 });
+
+test("Texte: „Custom“ (Wiederholung, Erinnerung) heißt deutsch „Benutzerdefiniert“, nicht „Eigene“ (Board …U7A88)", () => {
+  assert.equal(lade({ locale: "de-DE" }).tr("Custom"), "Benutzerdefiniert");
+  assert.equal(lade({ locale: "de-DE" }).tr("Custom…"), "Benutzerdefiniert…");
+  assert.equal(lade({ locale: "en-US" }).tr("Custom"), "Custom");
+});

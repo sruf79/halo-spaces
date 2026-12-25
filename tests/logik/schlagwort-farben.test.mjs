@@ -38,11 +38,18 @@ test("Schlagwörter: Einstellungen (spaces.css) mit denselben Anzeigefarben wie 
   for (const [hex, [hell, dunkelWert]] of Object.entries(TAG_DISPLAY_COLORS)) {
     const n = parseInt(hex.slice(1), 16);
     const rgb = `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
-    const regel = wert => `#tagList > richlistitem:not([selected])[style*="color: ${rgb}"] { color: ${wert} !important; }`;
+    // die Regel sitzt am Symbol selbst: der Wert ist die angezeigte Farbe
+    const regel = wert => `#tagList > richlistitem:not([selected])[style*="color: ${rgb}"]::before { background-color: ${wert} !important; }`;
     const a = css.indexOf(regel(hell)), b = css.indexOf(regel(dunkelWert), dunkel);
     assert.ok(a > 0 && a < dunkel, `hell ${hex}`);
     assert.ok(b > dunkel, `dunkel ${hex}`);
   }
+  // Symbol in der reinen Farbe (eigene Farben: currentColor), Name in der normalen Schriftfarbe, nirgends gemischt
+  const block = css.slice(css.indexOf("/* Schlagwortliste"), css.indexOf("/* Schlagwort-Schild im Mailkopf"));
+  assert.match(block, /#tagList > richlistitem::before \{[^}]*background-color: currentColor !important;/);
+  assert.match(block, /#tagList > richlistitem > label \{\s*color: var\(--mt-text\) !important;/);
+  assert.doesNotMatch(css.split("\n").filter(z => z.includes("#tagList")).join("\n") + block, /color-mix/);
+  assert.doesNotMatch(block, /richlistitem[^{]*\{ color: #/);
 });
 
 test("Schlagwörter: Schild im Mailkopf, fünf Grundfarben wie in der Tabelle des designers (höchstens 1 je Kanal daneben), Kontrast und Grauton", () => {

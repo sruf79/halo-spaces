@@ -14702,39 +14702,62 @@ splitter.splitter:has(+ .conv-bottom) {
   overflow: hidden !important;
 }
 
-/* Schlagwortliste: Namen wie in der Mailliste abgedunkelt (hell) bzw.
-   aufgehellt (dunkel) – die Grundfarben (Orange, Blau) sind sonst kaum
-   lesbar; currentColor ist die Farbe des Eintrags */
-#tagList > richlistitem:not([selected]) > label {
-  color: color-mix(in srgb, currentColor 60%, black) !important;
-}
+/* Schlagwortliste (Soll des designers 25.12.2026, tag-liste-und-linie.md): vor dem
+   Namen das Symbol der Mailliste (Thunderbirds Form wie extension/icons/tag-liste.svg,
+   14 px, einfarbig ohne Rand, 8 px Abstand) in der reinen Farbe des Schlagworts; der
+   Name in der normalen Schriftfarbe, keine Mischung. about:preferences lädt Bilder nur
+   aus chrome: und data:, und context-fill gilt nicht für data:, darum Maske plus
+   Fläche. Eigene Farben: currentColor ist die Farbe, die Thunderbird als
+   style="color: …" an den Eintrag schreibt; ohne Farbe sekundärer Text. Blau
+   ausgewählte Zeile (Thunderbird färbt die Auswahl hier immer blau): Symbol und Name
+   in der Auswahl-Schriftfarbe. Hoher Kontrast: Thunderbird unverändert, kein Symbol */
+@media not (forced-colors: active) {
+  #tagList > richlistitem::before {
+    content: "" !important;
+    flex: none !important;
+    align-self: center !important;
+    inline-size: 14px !important;
+    block-size: 14px !important;
+    margin-inline-end: 8px !important;
+    background-color: currentColor !important;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2012%2012%22%3E%3Cpath%20fill-rule=%22evenodd%22%20d=%22M6-.004a1.2%201.2%200%200%200-.844.35l-4.81%204.81a1.202%201.202%200%200%200%200%201.688l4.81%204.81a1.202%201.202%200%200%200%201.688%200l4.789-4.79c.416-.372.37-.911.367-1.063V1.19A1.2%201.2%200%200%200%2010.808%200%201272.319%201272.319%200%200%201%206-.005zM9%201.85a1.15%201.15%200%201%200%200%202.3%201.15%201.15%200%200%200%200-2.3Z%22/%3E%3C/svg%3E") center / 14px 14px no-repeat !important;
+  }
 
-@media (prefers-color-scheme: dark) {
-  #tagList > richlistitem:not([selected]) > label {
-    color: color-mix(in srgb, currentColor 55%, white) !important;
+  #tagList > richlistitem > label {
+    color: var(--mt-text) !important;
+  }
+
+  #tagList > richlistitem:not([style*="color"])::before {
+    background-color: var(--mt-text-secondary) !important;
+  }
+
+  #tagList > richlistitem[selected]::before {
+    background-color: var(--mt-selection-text) !important;
+  }
+
+  #tagList > richlistitem[selected] > label {
+    color: var(--mt-selection-text) !important;
   }
 }
 
-/* die fünf Grundfarben in den Anzeigefarben der Mailliste (Soll des designers
-   25.12.2026, Maintainer „ja“; gleiche Werte wie TAG_DISPLAY_COLORS in
+/* die fünf Grundfarben am Symbol in den Anzeigefarben der Mailliste (Soll des
+   designers 25.12.2026, Maintainer „ja“; gleiche Werte wie TAG_DISPLAY_COLORS in
    extension/api/mail.js, tests/logik/schlagwort-farben.test.mjs). Thunderbird
-   schreibt die Farbe als style="color: rgb(…)" an den Eintrag; die Anzeigefarbe
-   ersetzt sie dort, der Name mischt sie wie oben (pur wären Orange, Rot, Grün
-   und Lila auf Weiß unter 4,5:1) */
+   schreibt seine Grundfarbe als style="color: rgb(…)" an den Eintrag */
 @media not (forced-colors: active) {
-  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"] { color: #FF3B30 !important; }
-  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"] { color: #E07F00 !important; }
-  #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"] { color: #28A046 !important; }
-  #tagList > richlistitem:not([selected])[style*="color: rgb(51, 51, 255)"] { color: #5856D6 !important; }
-  #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"] { color: #AF52DE !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"]::before { background-color: #FF3B30 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"]::before { background-color: #E07F00 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"]::before { background-color: #28A046 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(51, 51, 255)"]::before { background-color: #5856D6 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"]::before { background-color: #AF52DE !important; }
 }
 
 @media (not (forced-colors: active)) and (prefers-color-scheme: dark) {
-  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"] { color: #FF453A !important; }
-  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"] { color: #FF9F0A !important; }
-  #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"] { color: #30D158 !important; }
-  #tagList > richlistitem:not([selected])[style*="color: rgb(51, 51, 255)"] { color: #7D7AFF !important; }
-  #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"] { color: #BF5AF2 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"]::before { background-color: #FF453A !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"]::before { background-color: #FF9F0A !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"]::before { background-color: #30D158 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(51, 51, 255)"]::before { background-color: #7D7AFF !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"]::before { background-color: #BF5AF2 !important; }
 }
 
 /* Schlagwort-Schild im Mailkopf (Soll des designers 25.12.2026, tag-schild-mailkopf.md): zarte Fläche in der

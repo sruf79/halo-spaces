@@ -414,7 +414,8 @@ button.accent {
   color: #fff;
 }
 
-/* „Danke sagen“: Knopf wie im Comment Ranker, siehe ../about/coffee-button.css */
+/* „Danke sagen“: grauer Knopf mit Tasse und Dampf (coffee-button.js); Erinnerung fällig: Dampf
+   läuft, siehe ../about/coffee-button.css */
 
 .row .hint.sentences > span {
   display: block;

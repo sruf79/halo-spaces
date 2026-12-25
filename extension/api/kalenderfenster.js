@@ -89,17 +89,19 @@ function quickWallTime(dt, value, use) {
 
 // Eigene Wiederholung „bis Datum“: Thunderbird merkt das Ende als festen Zeitpunkt (gewählter Tag mit der Uhrzeit des
 // damaligen Beginns). Wird die Uhrzeit des Beginns danach später gestellt, läge das Ende vor dem letzten Termin und
-// er fiele weg – darum gilt das Ende am Tag des Datums mit der Uhrzeit des Beginns, wie er beim Anlegen steht
-function quickSerieEnde(info, start) {
-  if (!info || !start || start.isDate) {
+// er fiele weg – darum gilt das Ende am Tag des Datums mit der Uhrzeit des Beginns, wie er beim Anlegen steht; auch nach
+// dem Umschalten von „All Day“ hat das Ende dieselbe Art wie der Beginn (reines Datum bzw. Zeitpunkt)
+// zone: Zone, in der das Ende gewählt wurde (bei ganztägigen Terminen steht sie nicht im Beginn)
+function quickSerieEnde(info, start, zone = start?.timezone) {
+  if (!info || !start) {
     return info;
   }
   for (const r of info.getRecurrenceItems()) {
-    if (r.isFinite && !r.isByCount && r.untilDate && !r.untilDate.isDate) {
-      const u = r.untilDate.getInTimezone(start.timezone);
-      u.hour = start.hour;
-      u.minute = start.minute;
-      u.second = start.second;
+    if (r.isFinite && !r.isByCount && r.untilDate) {
+      const bis = r.untilDate.isDate ? r.untilDate : r.untilDate.getInTimezone(zone);
+      const u = start.clone();
+      u.resetTo(bis.year, bis.month, bis.day, start.hour, start.minute, start.second, start.timezone);
+      u.isDate = start.isDate; // gleiche Art wie der Beginn: Datum bzw. Zeitpunkt
       r.untilDate = u;
     }
   }
@@ -1327,7 +1329,7 @@ class EnhancerKalender {
           if (!plain && f.repeat.value == "CUSTOM" && panel.__mcRecurrence) {
             const info = panel.__mcRecurrence.clone();
             info.item = item;
-            quickSerieEnde(info, item.startDate);
+            quickSerieEnde(info, item.startDate, (root.hasAttribute("data-tz") && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone);
             item.recurrenceInfo = info;
           } else if (!plain && f.repeat.value && f.repeat.value != "CUSTOM") {
             const info = new CalRecurrenceInfo(item);

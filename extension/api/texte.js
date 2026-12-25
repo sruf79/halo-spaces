@@ -15,6 +15,7 @@
 // TRANSLATIONS eintragen.
 // ---------------------------------------------------------------------------
 const DE = {
+  "“{s}” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.": "„{s}“ wurde noch nicht gesendet, weil ihr Entwurfsordner nicht lesbar ist. Öffne den Ordner, damit Thunderbird ihn reparieren kann; danach wird die Nachricht gesendet.",
   "“{s}” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.": "„{s}“ ist nicht mehr geplant und wird nicht gesendet. Der Entwurf wurde geändert, verschoben oder gelöscht, vielleicht auf einem anderen Gerät. Liegt er noch in den Entwürfen: öffnen und neu planen.",
   "You are offline.": "Du bist offline.",
   "No internet connection.": "Keine Internetverbindung.",
@@ -718,6 +719,7 @@ const DE = {
   "No, keep it clean": "Nein, lieber schlicht"
 };
 const FR = {
+  "“{s}” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.": "« {s} » n’a pas encore été envoyé, car son dossier Brouillons est illisible. Ouvrez le dossier pour que Thunderbird le répare ; le message sera ensuite envoyé.",
   "“{s}” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.": "« {s} » n’est plus programmé et ne sera pas envoyé. Son brouillon a été modifié, déplacé ou supprimé, peut-être sur un autre appareil. S’il se trouve encore dans les brouillons, ouvrez-le et programmez-le de nouveau.",
   "You are offline.": "Vous êtes hors ligne.",
   "No internet connection.": "Aucune connexion Internet.",
@@ -1419,6 +1421,7 @@ const FR = {
   "No, keep it clean": "Non, en toute sobriété"
 };
 const ES = {
+  "“{s}” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.": "«{s}» aún no se ha enviado porque no se puede leer su carpeta de borradores. Abre la carpeta para que Thunderbird la repare; después se enviará el mensaje.",
   "“{s}” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.": "«{s}» ya no está programado y no se enviará. Su borrador se ha modificado, movido o eliminado, quizá en otro dispositivo. Si sigue en Borradores, ábrelo y vuelve a programarlo.",
   "You are offline.": "Estás sin conexión.",
   "No internet connection.": "No hay conexión a Internet.",
@@ -2120,6 +2123,7 @@ const ES = {
   "No, keep it clean": "No, mejor sencillo"
 };
 const IT = {
+  "“{s}” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.": "«{s}» non è ancora stato inviato perché la sua cartella Bozze non è leggibile. Apri la cartella perché Thunderbird la ripari; poi il messaggio verrà inviato.",
   "“{s}” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.": "«{s}» non è più programmato e non verrà inviato. La bozza è stata modificata, spostata o eliminata, forse su un altro dispositivo. Se si trova ancora nelle bozze, aprila e programmala di nuovo.",
   "You are offline.": "Sei offline.",
   "No internet connection.": "Nessuna connessione a Internet.",

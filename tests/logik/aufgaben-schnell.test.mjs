@@ -1,6 +1,7 @@
 // Aufgaben: zwei schnelle Änderungen bei langsamem Server – jede baut auf dem Stand der vorigen auf
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 
 const { queueTaskSave, saveTaskChange, archiveTasks, currentTaskState, TASK_SAVES, context } = lade();
@@ -158,4 +159,9 @@ test("Aufgaben: Archivieren lässt die Erinnerung unberührt, Zurückholen best�
   assert.equal(c.daten.get("a").alarmLastAck, undefined, "Archivieren ändert die Erinnerung nicht");
   assert.equal(await archiveTasks(win, [c.daten.get("a")], false), 1);
   assert.ok(c.daten.get("a").alarmLastAck, "Zurückholen setzt alarmLastAck (Verpasstes wird nicht nachgeholt)");
+});
+
+test("Aufgaben: Zurückholen bestätigt den wirklichen Zeitpunkt, nicht die örtliche Uhrzeit als UTC (U13bA)", () => {
+  const q = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
+  assert.ok(q.includes("copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date());"));
 });

@@ -6749,8 +6749,9 @@ async function archiveTasks(win, tasks, on) {
         } else {
           copy.deleteProperty(TASK_ARCHIVED_PROP);
           // (U13bA) Verpasstes nicht nachholen: alles bis jetzt gilt als bestätigt, Künftiges meldet sich wieder
+          // (ohne Zone als zweiten Wert: sonst nähme Thunderbird die örtliche Uhrzeit wörtlich als UTC)
           const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
-          copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date(), cal.dtz.UTC);
+          copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date());
         }
         return { item: copy, old: cur, calendar: copy.calendar };
       };

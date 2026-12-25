@@ -30116,7 +30116,9 @@ def run_checks(m, version, profile, results):
             out.ohneSchrift = zustand();
             Services.prefs.clearUserPref(PREF_SCHRIFT); await bild(cw); await ruhig(300);
             // Gegenprobe HTML-Mail: Rand der Seite und Zitat wie bisher, Absenderbild an derselben Stelle
-            const h = await waehle("Textmail HTML", c => c.querySelector("blockquote")); await ruhig(600);
+            // (fertig erst mit dem Zitat der HTML-Mail: gMessage wechselt sofort, das Dokument der Textmail mit ihren
+            // Zitaten steht noch, bis die HTML-Mail geladen ist, und wäre danach ein totes Objekt)
+            const h = await waehle("Textmail HTML", c => c.querySelector(".moz-text-html blockquote")); await ruhig(600);
             const hw = h.cd.defaultView, hk = h.md.getElementById("messageHeader"), hav = h.md.querySelector("#messageHeader .recipient-avatar.mc-hdr-avatar");
             out.html = { body: hw.getComputedStyle(h.cd.body).marginLeft, vor: hw.getComputedStyle(h.cd.querySelector("blockquote"), "::before").content,
                          bild: hav ? Math.round((hav.getBoundingClientRect().left - hk.getBoundingClientRect().left) * 10) / 10 : null };

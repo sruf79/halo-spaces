@@ -8928,6 +8928,7 @@ function hookTaskCards(win, restorers) {
         due: task.dueDate?.isValid ? new Date(task.dueDate.year, task.dueDate.month, task.dueDate.day) : null,
         priority: task.priority || 0,
         archived: isTaskArchived(task),
+        inProgress: task.status == "IN-PROCESS",
       };
       enhancer.openQuickCreate(win, "task", null, null,
         { values: { title: task.title, calendar: calendar.id }, uid: task.id, literal: true, keep });

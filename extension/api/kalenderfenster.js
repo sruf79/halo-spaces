@@ -329,7 +329,7 @@ class EnhancerKalender {
             root.toggleAttribute("data-due", true);
           }
           const due = f.hasDue.checked ? parse(f.dueDate.value, f.dueTime.value) : null;
-          f.line1.textContent = due ? `${tr("Due")} ${fmtDate.format(due)} ${fmtTime.format(due)}` : tr("No Due Date");
+          f.line1.textContent = due ? `${tr("Due")} ${fmtDate.format(due)}${f.dueTime.value ? ` ${fmtTime.format(due)}` : ""}` : tr("No Due Date");
           f.line2.textContent = f.alert.value ? chosen(f.alert) : tr("Add Due Date or Alert");
           return;
         }
@@ -412,6 +412,8 @@ class EnhancerKalender {
         } else if (from.literal) {
           // abgelehnte Aufgabe aus der Zeile „New Task“: Titel wie getippt, keine Zeiterkennung
           panel.__mcParsed = null;
+          // (keine Zeiterkennung mehr in diesem Fenster: sie nähme beim Weitertippen die übernommene Fälligkeit wieder weg)
+          panel.__mcManualTime = true;
           panel.__mcKeep = from.keep || null;
           if (from.keep?.due) {
             f.hasDue.checked = true;
@@ -419,6 +421,7 @@ class EnhancerKalender {
             f.dueDate.value = dateValue(from.keep.due);
             f.dueTime.value = "";
           }
+          updateSummary();
         } else {
           panel.__mcApplyNatural();
         }
@@ -1044,6 +1047,9 @@ class EnhancerKalender {
           }
           if (panel.__mcKeep?.archived) {
             item.setProperty("X-HALO-ARCHIVED", "1");
+          }
+          if (panel.__mcKeep?.inProgress) {
+            setTaskStage(item, 1); // wie die Zeile „New Task“ in „In Progress“ (implementation.js)
           }
         } else {
           item = new CalEvent();

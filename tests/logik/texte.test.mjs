@@ -126,3 +126,11 @@ test("Texte: „Custom“ (Wiederholung, Erinnerung) heißt deutsch „Benutzerd
   assert.equal(lade({ locale: "de-DE" }).tr("Custom…"), "Benutzerdefiniert…");
   assert.equal(lade({ locale: "en-US" }).tr("Custom"), "Custom");
 });
+
+test("UxmvM: „Reminder Not Set“ nach designer 25.12.2026", () => {
+  const x = lade();
+  assert.equal(x.DE["Reminder Not Set"], "Erinnerung nicht gesetzt");
+  assert.equal(x.FR["Reminder Not Set"], "Rappel non défini");
+  assert.equal(x.ES["Reminder Not Set"], "Recordatorio no establecido");
+  assert.equal(x.IT["Reminder Not Set"], "Promemoria non impostato");
+});

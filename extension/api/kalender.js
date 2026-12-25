@@ -1937,6 +1937,7 @@ function timeSegEdit(win, io) {
         pending = null;
         write(r.value);
       }
+      wishAt = stamp();
       if (r.next && segs[i + 1]) {
         pick(segs[i + 1]);
       }
@@ -2148,29 +2149,35 @@ function clampDate([y, m, d]) {
 // Tippen einer Ziffer in Tag („d“), Monat („m“) oder Jahr („y“): neuer Wert,
 // Zwischenstand (Ziffern, auf deren Rest gewartet wird) und ob es zum
 // nächsten Feld weitergeht – wie bei macOS-Datumsfeldern. Ein angefangenes
-// Jahr (1–3 Ziffern) steht roh im Wert; dateFinish macht daraus ein Jahr
-function dateTypeDigit(seg, buf, digit, [y, m, d]) {
+// Jahr (1–3 Ziffern) steht roh im Wert; dateFinish macht daraus ein Jahr.
+// wish: der zuletzt getippte Tag (1–31), auch wenn ihn der Monat von eben nicht
+// hat („31“ im November: gezeigt 30, gewünscht 31) – Monat und Jahr danach
+// rechnen mit ihm, sonst würde aus „31122026“ der 30.12. bzw. 11.02.
+function dateTypeDigit(seg, buf, digit, [y, m, d], wish = 0) {
   const digits = buf + digit, n = Number(digits), k = Number(digit);
+  const day = wish || d;
   if (seg == "y") {
     if (digits.length >= 4) {
-      return { value: clampDate([Number(digits.slice(-4)), m, d]), buf: "", next: true };
+      return { value: clampDate([Number(digits.slice(-4)), m, day]), buf: "", next: true, wish };
     }
-    return { value: [n, m, d], buf: digits, next: false };
+    return { value: [n, m, day], buf: digits, next: false, wish };
   }
-  const max = seg == "d" ? daysInMonth(y, m) : 12;
-  const put = v => clampDate(seg == "d" ? [y, m, v] : [y, v - 1, d]);
+  // Tag: beim Tippen immer bis 31 (der Monat kommt bei „Tag vorn“ erst danach)
+  const max = seg == "d" ? 31 : 12;
+  const put = v => clampDate(seg == "d" ? [y, m, v] : [y, v - 1, day]);
+  const keep = v => (seg == "d" ? v : wish);
   if (digits.length == 1) {
     if (k * 10 > max) {
-      return { value: put(k), buf: "", next: true };
+      return { value: put(k), buf: "", next: true, wish: keep(k) };
     }
     // „0“ allein ist kein Tag/Monat: erst mit der zweiten Ziffer
-    return { value: k ? put(k) : [y, m, d], buf: digits, next: false };
+    return { value: k ? put(k) : [y, m, d], buf: digits, next: false, wish: k ? keep(k) : wish };
   }
   if (n >= 1 && n <= max) {
-    return { value: put(n), buf: "", next: true };
+    return { value: put(n), buf: "", next: true, wish: keep(n) };
   }
   // zweite Ziffer passt nicht (z. B. „35“): sie beginnt neu
-  return dateTypeDigit(seg, "", digit, [y, m, d]);
+  return dateTypeDigit(seg, "", digit, [y, m, d], wish);
 }
 
 // angefangenes Jahr übernehmen: zweistellig wie Thunderbird als 20xx
@@ -2568,6 +2575,10 @@ function inlineDateEdit(win, io) {
     return isDate(t) ? [t.getFullYear(), t.getMonth(), t.getDate()] : null;
   };
   let buf = "", pending = null, typing = null;
+  // gewünschter Tag (dateTypeDigit) und der Stand des Feldes, zu dem er gehört: ändert
+  // etwas anderes das Datum (Monatskalender, Pfeiltasten, Thunderbird), gilt er nicht mehr
+  let wish = 0, wishAt = "";
+  const stamp = () => (triple() || []).join("-");
   const render = (value = triple()) => {
     if (!value) {
       return;
@@ -2660,8 +2671,9 @@ function inlineDateEdit(win, io) {
     const seg = el.dataset.seg, i = segs.indexOf(el);
     let handled = true;
     if (/^[0-9]$/.test(event.key)) {
-      const r = dateTypeDigit(seg, buf, event.key, pending || value);
+      const r = dateTypeDigit(seg, buf, event.key, pending || value, wishAt == stamp() ? wish : 0);
       buf = r.buf;
+      wish = r.wish;
       if (r.buf) {
         pending = r.value;
         typing = { seg, buf };
@@ -2677,6 +2689,7 @@ function inlineDateEdit(win, io) {
     } else if (event.key == "ArrowUp" || event.key == "ArrowDown") {
       commit();
       buf = "";
+      wish = 0;
       write(dateStep(seg, triple(), event.key == "ArrowUp" ? 1 : -1));
     } else if (event.key == "ArrowLeft" || event.key == "ArrowRight") {
       pick(segs[i + (event.key == "ArrowRight" ? 1 : -1)]);
@@ -2684,6 +2697,7 @@ function inlineDateEdit(win, io) {
       pending = null;
       typing = null;
       buf = "";
+      wish = 0;
       render();
     } else {
       // Eingabe, Tab o. ä.: Angefangenes übernehmen

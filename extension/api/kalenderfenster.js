@@ -87,6 +87,25 @@ function quickWallTime(dt, value, use) {
   return dt;
 }
 
+// Eigene Wiederholung „bis Datum“: Thunderbird merkt das Ende als festen Zeitpunkt (gewählter Tag mit der Uhrzeit des
+// damaligen Beginns). Wird die Uhrzeit des Beginns danach später gestellt, läge das Ende vor dem letzten Termin und
+// er fiele weg – darum gilt das Ende am Tag des Datums mit der Uhrzeit des Beginns, wie er beim Anlegen steht
+function quickSerieEnde(info, start) {
+  if (!info || !start || start.isDate) {
+    return info;
+  }
+  for (const r of info.getRecurrenceItems()) {
+    if (r.isFinite && !r.isByCount && r.untilDate && !r.untilDate.isDate) {
+      const u = r.untilDate.getInTimezone(start.timezone);
+      u.hour = start.hour;
+      u.minute = start.minute;
+      u.second = start.second;
+      r.untilDate = u;
+    }
+  }
+  return info;
+}
+
 // Kategorien im Schnellfenster: wie viele der Kalender kann (ohne Angabe beliebig viele, 0 = keine)
 function quickCatLimit(max) {
   return max === null || max === undefined ? Infinity : Math.max(0, +max || 0);
@@ -1308,6 +1327,7 @@ class EnhancerKalender {
           if (!plain && f.repeat.value == "CUSTOM" && panel.__mcRecurrence) {
             const info = panel.__mcRecurrence.clone();
             info.item = item;
+            quickSerieEnde(info, item.startDate);
             item.recurrenceInfo = info;
           } else if (!plain && f.repeat.value && f.repeat.value != "CUSTOM") {
             const info = new CalRecurrenceInfo(item);

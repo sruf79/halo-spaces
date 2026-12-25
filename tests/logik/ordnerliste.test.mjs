@@ -84,3 +84,23 @@ test("Ordnerliste Tasten: Zeilen außerhalb des Gangs bleiben erhalten, nicht an
   const root = { children: [a, b] };
   assert.deepEqual(Array.from(folderDrawnOrder(root, [fremd, b]), r => r.name), ["B", "Fremd"]);
 });
+
+test("Ordnerliste Abschnitte: Taste klappt zu und wieder auf, Einstellung wird geändert", () => {
+  const { collapsedModesToggled } = lade();
+  assert.deepEqual(Array.from(collapsedModesToggled(["smart"], "tags", false)), ["smart", "tags"]);
+  assert.deepEqual(Array.from(collapsedModesToggled(["smart", "tags"], "smart", true)), ["tags"]);
+  assert.deepEqual(Array.from(collapsedModesToggled([], "smart", false)), ["smart"]);
+});
+
+test("Ordnerliste Abschnitte: Eingabe- und Leertaste auf dem Pfeil lösen aus, Pfeiltasten nicht", () => {
+  const { keyStation, keyStationPress } = lade();
+  const attrs = {};
+  const tw = { hasAttribute: a => a in attrs, setAttribute: (a, v) => (attrs[a] = v), removeAttribute: a => delete attrs[a] };
+  keyStation(tw, true, "Collapse Section");
+  let n = 0;
+  const taste = key => ({ key, target: tw, preventDefault() {}, stopPropagation() {} });
+  assert.equal(keyStationPress(taste("Enter"), tw, () => n++), true);
+  assert.equal(keyStationPress(taste(" "), tw, () => n++), true);
+  assert.equal(keyStationPress(taste("ArrowDown"), tw, () => n++), false);
+  assert.equal(n, 2);
+});

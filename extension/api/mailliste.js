@@ -98,6 +98,15 @@ function folderDrawnOrder(root, rows) {
   return out.concat([...keep]); // was der Gang nicht fand, hinten an (nichts geht verloren)
 }
 
+// Liste der eingeklappten Abschnitte nach dem Umschalten von `mode`: war er eingeklappt, fällt er heraus, sonst kommt er dazu
+function collapsedModesToggled(collapsed, mode, wasCollapsed) {
+  const zu = collapsed.filter(m => m != mode);
+  if (!wasCollapsed) {
+    zu.push(mode);
+  }
+  return zu;
+}
+
 class EnhancerMailliste {
   // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextMailRow): ausgeblendete Leseansicht einblenden, je
   // Druck genau eine sichtbare Höhe blättern, am Ende die nächste Mail der Liste. In der Einfangphase vor Thunderbirds
@@ -2492,8 +2501,18 @@ class EnhancerMailliste {
           tw.append(img);
           head.prepend(tw);
         }
-        setAttr(head.parentElement, "mc-collapsed", zu.includes(head.parentElement.dataset.mode));
+        const closed = zu.includes(head.parentElement.dataset.mode);
+        setAttr(head.parentElement, "mc-collapsed", closed);
+        // Tab-Station mit Namen und Zustand: Eingabe- oder Leertaste klappt den Abschnitt auf und zu
+        const tw = head.querySelector(":scope > .mc-mode-twisty");
+        keyStation(tw, true, tr(closed ? "Expand Section" : "Collapse Section"));
+        tw.setAttribute("aria-expanded", closed ? "false" : "true");
       }
+    };
+    const toggleMode = li => {
+      Services.prefs.setStringPref(COLLAPSED_PREF,
+        collapsedModesToggled(collapsedModes(), li.dataset.mode, li.hasAttribute("mc-collapsed")).join(","));
+      modeTwisties();
     };
     const onModeClick = event => {
       const head = event.target.closest?.(".mode-container");
@@ -2501,14 +2520,18 @@ class EnhancerMailliste {
       if (!li || li.parentElement !== tree || event.button != 0 || event.target.closest(".mode-button")) {
         return;
       }
-      const zu = collapsedModes().filter(m => m != li.dataset.mode);
-      if (!li.hasAttribute("mc-collapsed")) {
-        zu.push(li.dataset.mode);
-      }
-      Services.prefs.setStringPref(COLLAPSED_PREF, zu.join(","));
-      modeTwisties();
+      toggleMode(li);
     };
     tree.addEventListener("click", onModeClick);
+    // Taste auf dem Pfeil selbst (vor Thunderbirds Listentasten, in der Einfangphase)
+    const onModeKey = event => {
+      const tw = event.target.closest?.(".mc-mode-twisty");
+      const li = tw?.closest("li[data-mode]");
+      if (li && li.parentElement === tree) {
+        keyStationPress(event, tw, () => toggleMode(li));
+      }
+    };
+    tree.addEventListener("keydown", onModeKey, true);
     // Pfeiltasten überspringen die Zeilen eingeklappter Abschnitte wie bei
     // eingeklappten Konten und ausgeblendete Zeilen (die gewählte Zeile bleibt erreichbar)
     let rowsGetter = null;
@@ -2841,6 +2864,7 @@ class EnhancerMailliste {
         }
       }
       tree.removeEventListener("click", onModeClick);
+      tree.removeEventListener("keydown", onModeKey, true);
       delete tree.rows;
       tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());
       // (nur den eigenen Getter zurücknehmen – hat eine neuere Version schon übernommen, bleibt deren)

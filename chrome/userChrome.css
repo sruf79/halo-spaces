@@ -1378,6 +1378,13 @@ body.layout-wide {
   align-items: center !important;
 }
 
+/* Tastaturfokus auf dem Pfeil (Tab, Eingabe- oder Leertaste klappt): Fokusring in Akzentfarbe */
+#folderTree .mc-mode-twisty:focus-visible {
+  outline: 2px solid AccentColor !important;
+  outline-offset: -1px !important;
+  border-radius: 4px !important;
+}
+
 #folderTree > li[mc-collapsed] > .mode-container .twisty-icon {
   transform: rotate(-90deg) !important;
 }

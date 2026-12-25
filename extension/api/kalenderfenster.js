@@ -64,6 +64,23 @@ function wallDate(dt) {
   return new Date(dt.year, dt.month, dt.day, dt.hour || 0, dt.minute || 0, dt.second || 0);
 }
 
+// Today-Pane: welcher Termin von heute soll sichtbar sein (UOovA, designer 23.12.2026)? Der laufende, sonst der
+// nächste, sonst (alles vorbei) der letzte mit Uhrzeit; ganztägige zählen nicht. list: Termine von heute in der
+// Reihenfolge der Liste als { allDay, end } (end in ms); Rückgabe: Stelle in list oder -1 (nur ganztägige, keine)
+function agendaNowIndex(list, now) {
+  let last = -1;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].allDay) {
+      continue;
+    }
+    if (list[i].end > now) {
+      return i;
+    }
+    last = i;
+  }
+  return last;
+}
+
 // Vor welchem Eintrag einer Tagesliste der vorläufige Termin steht: vor dem ersten mit Uhrzeit,
 // der nicht als Leiste in einer Spur liegt (mehrtägige stehen oben, auch mit Uhrzeit)
 function ghostBefore(items) {
@@ -1516,6 +1533,7 @@ class EnhancerKalender {
   // hinaus, sonst sah man am Monatsletzten für morgen und die nächsten Tage
   // nichts (Datumsreihe 47384835726: Silvester, Schalttag, Monatsende)
   hookAgendaMonthRange(w) {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
     // (beim Start ist TodayPane.agenda manchmal noch nicht gesetzt – dann
     // blieb die Liste bei Thunderbirds 14 Tagen ab heute)
     const agenda = w.TodayPane?.agenda || w.document.getElementById("agenda");
@@ -1549,15 +1567,50 @@ class EnhancerKalender {
       const key = agenda.__mcAnchor ? dayKey(agenda.__mcAnchor) : "";
       return [...agenda.querySelectorAll(":scope > li.agenda-listitem")].find(li => (li.dateString || "").slice(0, 8) >= key);
     };
+    // Heute gewählt: Der laufende (sonst nächste, sonst letzte) Termin mit Uhrzeit muss ganz zu sehen sein. Liegt er
+    // mit der ersten Zeile von heute oben nicht ganz in der oberen Hälfte der Liste, rückt er selbst nach oben,
+    // AGENDA_GAP unter den Rand (dort blendet der Schatten ein). Welcher Termin das ist, wird nur neu bestimmt, wenn
+    // seine Zeile fort ist (Nachladen) oder ausdrücklich neu gestellt wird („Heute“, Tageswahl): Die Liste springt
+    // nicht von selbst weiter, nur weil ein Termin endet
+    const AGENDA_GAP = 12;
+    let nowRow = null;
+    const anchorSpot = fresh => {
+      const first = anchorRow();
+      const key = agenda.__mcAnchor ? dayKey(agenda.__mcAnchor) : "";
+      const today = dayKey(cal.dtz.now()); // Thunderbirds Zeitzone, wie die Zeilen
+      if (!first || key != today || (first.dateString || "").slice(0, 8) != today) {
+        nowRow = null;
+        return { row: first, gap: 0 };
+      }
+      if (fresh || !nowRow?.isConnected) {
+        const rows = [...agenda.querySelectorAll(":scope > li.agenda-listitem")].filter(li => (li.dateString || "").slice(0, 8) == today && li.item);
+        const ms = dt => {
+          try {
+            return cal.dtz.dateTimeToJsDate(dt).getTime();
+          } catch {
+            return 0; // gewollt: Zeile ohne lesbares Ende zählt als vorbei
+          }
+        };
+        const at = agendaNowIndex(rows.map(li => ({ allDay: !!li.item.startDate?.isDate, end: ms(li.item.endDate || li.item.startDate) })), Date.now());
+        nowRow = at < 0 ? null : rows[at];
+      }
+      if (!nowRow || nowRow == first) {
+        return { row: first, gap: 0 };
+      }
+      const inHalf = nowRow.getBoundingClientRect().bottom - first.getBoundingClientRect().top <= agenda.clientHeight / 2;
+      return inHalf ? { row: first, gap: 0 } : { row: nowRow, gap: AGENDA_GAP };
+    };
     // vergangener Monat (‹): ans Ende, die letzten Termine zuerst sichtbar,
     // Älteres darüber (Entscheidung des Maintainers vom 5.11.2026)
-    const scrollToAnchor = () => {
-      const row = agenda.__mcAtEnd ? null : anchorRow();
-      agenda.scrollTop = row ? agenda.scrollTop + row.getBoundingClientRect().top - agenda.getBoundingClientRect().top : agenda.scrollHeight;
+    const scrollToAnchor = (fresh = false) => {
+      const { row, gap } = agenda.__mcAtEnd ? { row: null, gap: 0 } : anchorSpot(fresh);
+      const to = row ? agenda.scrollTop + row.getBoundingClientRect().top - agenda.getBoundingClientRect().top - gap : agenda.scrollHeight;
+      // (gebrochene Scrollwege unter Windows/Linux: auf zwei Stellen)
+      agenda.scrollTop = Math.max(0, Math.round(to * 100) / 100);
     };
     agenda.__mcScrollToAnchor = () => {
       pinned = true;
-      scrollToAnchor();
+      scrollToAnchor(true);
     };
     const unpin = () => (pinned = false);
     const pinEvents = ["wheel", "pointerdown", "keydown", "touchstart"];
@@ -1688,7 +1741,7 @@ class EnhancerKalender {
       }
       const row = this.__mcAtEnd ? null : anchorRow();
       this.selectedIndex = row ? Math.max(0, this.rows.indexOf(row)) : this.__mcAtEnd ? Math.max(0, this.rows.length - 1) : 0;
-      scrollToAnchor();
+      scrollToAnchor(true);
     };
     try {
       w.TodayPane.updatePeriod();

@@ -250,6 +250,16 @@ nw_merken() {   # <id> <Art> <Grund> <Titel> – Zeile setzen oder ersetzen, Beg
   { awk -F'\t' -v i=$1 -v a=$2 '!($1 == i && $2 == a)' $NW 2>/dev/null
     print -r -- "$1"$'\t'"$2"$'\t'"$seit"$'\t'"${3//$'\t'/ }"$'\t'"${4//$'\t'/ }"$'\t'"${gem:--}" } > $NW.neu && mv -f $NW.neu $NW
 }
+nw_melden() {   # Einträge über 3 Tage in der Liste: einmal je Eintrag eine INFO an den director (Teil D)
+  [[ -z $TROCKEN && -s $NW ]] || return 0
+  local t=$(jetzt) z
+  z=$(awk -F'\t' -v t=$t '$3 ~ /^[0-9]+$/ && t - $3 > 3 * 86400 && $6 == "-" { printf "%s%s (%s: %s)", (n++ ? "; " : ""), substr($1, length($1) - 4), $2, $4 }' $NW)
+  [[ -n $z ]] || return 0
+  awk -F'\t' -v OFS='\t' -v t=$t '$3 ~ /^[0-9]+$/ && t - $3 > 3 * 86400 && $6 == "-" { $6 = t } { print }' $NW > $NW.neu && mv -f $NW.neu $NW
+  log "nicht wählbar über 3 Tage, an director: ${z[1,300]}"
+  HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Seit über 3 Tagen nicht wählbar: ${z[1,1500]}. Liste $NW; die Sperre löst sich mit dem nächsten Status, dem Commit auf main, nach 14 Tagen bzw. wenn der Zusatz „wartet auf“ am Board fällt." lauf >/dev/null 2>&1
+  return 0
+}
 
 # ======================= Schritt 1: Pflichten =======================
 letzte_version() { git -C $REPO describe --tags --abbrev=0 --match 'v[0-9]*' origin/main 2>/dev/null | sed 's/^v//' }
@@ -712,6 +722,13 @@ rueckgaben_auswerten() {   # <Ergebnisdatei>
   done
   return 0
 }
+leer_melden() {   # drei Bau-Runden ohne Ergebnis in Folge: einmal am Tag an den director (Teil D)
+  local m=$NACHT/$TAG.lauf-leer-gemeldet
+  [[ -n $TROCKEN || -e $m ]] && return 0
+  : > $m
+  HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Drei Bau-Runden ohne Ergebnis in Folge (zuletzt Gruppe „$GRUPPE_NAME“); die Schleife wartet bis zum nächsten Takt. Gründe in den Ergebnisdateien $PFX-gruppe-*.erg." lauf >/dev/null 2>&1
+  return 0
+}
 gruppe_status() {   # <Tag> <Nr> <Status> <Text> – Zeile in der Gruppen-Datei des Tags ersetzen
   local f=$NACHT/$1-lauf-gruppen.tsv
   [[ -r $f ]] || return 0
@@ -837,15 +854,16 @@ board_durchgang_tag() {
 }
 
 # ======================= Hauptschleife =======================
-ITER=0 RUNDE_T0=
+ITER=0 RUNDE_T0= LEER_FOLGE=0 LEER_SOFORT=
 while true; do
   (( ++ITER > 1 )) && [[ -n $EINMAL ]] && break
   dateien_setzen
   [[ -n $SIM_ENDE ]] && (( $(jetzt) >= SIM_ENDE )) && { log "Probe beendet (--bis)"; break }
   # Mindestdauer: war die vorige Runde kürzer als eine Minute und hat sie nicht selbst gewartet (schnelles Scheitern von
-  # Ursachensuche, Abnahme, Arbeitskopie), bis zum nächsten Takt warten statt im Sekundentakt zu kreisen (Fable A9)
-  [[ -n $RUNDE_T0 && -z $GEWARTET ]] && (( $(jetzt) - RUNDE_T0 < 60 )) && { warten_bis $(viertelstunde) "vorige Runde kürzer als eine Minute"; dateien_setzen }
-  RUNDE_T0=$(jetzt) GEWARTET=
+  # Ursachensuche, Abnahme, Arbeitskopie), bis zum nächsten Takt warten statt im Sekundentakt zu kreisen (Fable A9); nicht nach
+  # einer leeren Bau-Runde vor dem Zähler (Teil D, LEER_SOFORT)
+  [[ -n $RUNDE_T0 && -z $GEWARTET && -z $LEER_SOFORT ]] && (( $(jetzt) - RUNDE_T0 < 60 )) && { warten_bis $(viertelstunde) "vorige Runde kürzer als eine Minute"; dateien_setzen }
+  RUNDE_T0=$(jetzt) GEWARTET= LEER_SOFORT=
   # Ruhe: Tagesbericht, dann enden (scharf) bzw. bis START warten (Trockenlauf)
   if [[ $PHASE == ruhe ]]; then
     if (( $(jetzt) >= $(uhr $K[RUHE_AB]) )) && ! erledigt tagesbericht; then
@@ -869,6 +887,7 @@ while true; do
   board_durchgang_tag                        # täglich, einmal (nur Tagphase)
   puls runde - - "Phase $PHASE"
   nach_main                                  # Ergebnis der letzten Gruppe, nächste nach main
+  nw_melden                                  # über 3 Tage nicht wählbar → einmal an den director
   pflichten                                  # 1
   rot && continue                            # 2
   FENSTER_BIS=
@@ -885,8 +904,15 @@ while true; do
   elif puls waehlen - - "frei $FREI" && gruppe_waehlen; then   # 5 (bei frei ≤ 0 wählt das Skript nur Vorzug und kritische Fehler, W2)
     gruppe_bauen                             # 6
     nach_main                                # 7
-    # Gruppe ohne Ergebnis (alle Karten „zurück“, nichts gebaut): nicht sofort dieselbe Auswahl noch einmal, sondern bis zum nächsten Takt warten
-    [[ -z $TROCKEN && $(tail -1 $GRUPPEN 2>/dev/null | cut -f4) == leer ]] && warten_bis $(viertelstunde) "Gruppe ohne Ergebnis"
+    # Gruppe ohne Ergebnis (alle Karten „zurück“, nichts gebaut): sofort die nächste Wahl (Fable 25.12.2026 Teil D; die Gewählten
+    # stehen für den Tag in --ohne, dieselbe Auswahl kommt nicht wieder); nach drei leeren Runden in Folge bis zum nächsten Takt
+    # warten und einmal am Tag dem director melden
+    if [[ -z $TROCKEN && $(tail -1 $GRUPPEN 2>/dev/null | cut -f4) == leer ]]; then
+      if (( ++LEER_FOLGE >= 3 )); then
+        LEER_FOLGE=0; leer_melden
+        warten_bis $(viertelstunde) "drei Gruppen ohne Ergebnis in Folge"
+      else LEER_SOFORT=1; log "Gruppe ohne Ergebnis ($LEER_FOLGE in Folge) – sofort die nächste Wahl"; fi
+    elif [[ -z $TROCKEN ]]; then LEER_FOLGE=0; fi
   else
     ohne_claude "nichts wählbar (frei $FREI)"   # 8
   fi

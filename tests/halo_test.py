@@ -19665,6 +19665,36 @@ def server_checks(m, results):
         check("Seitenleisten: erste Zeile in Kalender, Aufgaben, Einstellungen, Adressbuch und Mail ohne Favourites mit der Mitte 23 px unter der Kante wie „Favourites“ in der Mail, "
               "Auswahl in allen Seitenleisten grau mit und ohne Fokus in der Liste, ohne Rahmen", sidebar_start_focus, results)
 
+        def sidebar_row_density():
+            # Zeilenhöhe aller linken Leisten folgt der Dichte wie in der Mail: Compact 24, Default 32, Touch 38 (±0,5)
+            res = m.js(r"""
+              const out = {}, dens = Services.prefs.getIntPref("mail.uidensity", 1);
+              const hoch = e => { const r = e?.getBoundingClientRect(); return r?.height ? Math.round(r.height * 10) / 10 : null; };
+              const orte = {
+                kalender: [async () => { await toCalendar(); }, () => hoch(d.querySelector("#calendar-list > li"))],
+                aufgaben: [async () => { tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks", "Aufgaben", 8000); }, () => hoch(d.querySelector("#mcTaskLists .mc-tl-row"))],
+                adressbuch: [async () => { tm.openTab("addressBookTab", {}); await bis(() => tm.currentTabInfo?.browser?.contentDocument?.querySelector("#books .bookRow-container"), "Adressbuch", 8000); },
+                             () => hoch(tm.currentTabInfo.browser.contentDocument.querySelector("#books .bookRow-container"))],
+                einstellungen: [async () => { w.openPreferencesTab(); await bis(() => tm.currentTabInfo?.mode?.name == "preferencesTab", "Einstellungen", 8000);
+                                 await bis(() => tm.currentTabInfo.browser.contentDocument?.querySelector("#categories > richlistitem.category"), "Kategorien", 8000); },
+                                () => hoch(tm.currentTabInfo.browser.contentDocument.querySelector("#categories > richlistitem.category"))],
+              };
+              try {
+                for (const [n, v] of [["kompakt", 0], ["normal", 1], ["touch", 2]]) {
+                  Services.prefs.setIntPref("mail.uidensity", v); await ruhig(600);
+                  for (const [ort, [oeffnen, messen]] of Object.entries(orte)) { await oeffnen(); await ruhig(800); out[n + "/" + ort] = messen(); }
+                }
+              } finally {
+                Services.prefs.setIntPref("mail.uidensity", dens);
+                for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+                await toMail(); await ruhig(400);
+              }
+              return out;""")
+            soll = {"kompakt": 24, "normal": 32, "touch": 38}
+            bad = [f"{k}: {v}" for k, v in res.items() if v is None or abs(v - soll[k.split("/")[0]]) > 0.5]
+            return not bad and len(res) == 12, "; ".join(bad) or f"{res}"
+        check("Seitenleisten: Zeilenhöhe in Kalender, Aufgaben, Adressbuch und Einstellungen folgt der Dichte (Compact 24, Default 32, Touch 38)", sidebar_row_density, results)
+
         def local_hidden():
             # wie Apple Mail: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind (es gibt ein anderes Konto);
             # liegt dort etwas, ist es wieder da

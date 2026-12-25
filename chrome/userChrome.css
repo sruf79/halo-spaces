@@ -1271,11 +1271,13 @@ body.layout-wide {
    Kante (x = 16 in jeder Dichte; vor dem Namen hält Thunderbird 12 px frei),
    über jedem außer dem ersten mehr Luft als darunter */
 :root[uidensity="compact"] {
+  --mt-side-row: 24px;
   --mt-section-h: 20px;
   --mt-section-gap: 8px;
 }
 
 :root[uidensity="touch"] {
+  --mt-side-row: 38px;
   --mt-section-h: 26px;
   --mt-section-gap: 12px;
 }
@@ -9692,9 +9694,9 @@ menuseparator[mc-tidy-hidden] {
 
 :root[mc-tab="tasks"] #mcTaskLists {
   display: block;
-  /* erste Zeile (32 px) mit der Mitte 23 px unter der Kante wie „Favourites“
-     in der Mail */
-  padding: 7px 8px 2px;
+  /* erste Zeile mit der Mitte 23 px unter der Kante wie „Favourites“
+     in der Mail (32 px: 7, Compact 24: 11, Touch 38: 4) */
+  padding: calc(23px - var(--mt-side-row) / 2) 8px 2px;
 }
 
 :root[mc-tab="tasks"] :is(#minimonth-pane, #task-filter-pane),
@@ -13645,9 +13647,9 @@ search-bar {
   margin: 0 !important;
 }
 
-/* Zeilen wie in den übrigen Seitenleisten: 32 px, Name 13 px, gewählt halbfett */
+/* Zeilen wie in den übrigen Seitenleisten: Höhe der Dichte, Name 13 px, gewählt halbfett */
 #contactlistbox > richlistitem {
-  min-height: 32px !important;
+  min-height: var(--mt-side-row) !important;
   border-radius: var(--mt-radius-row) !important;
 }
 
@@ -13978,9 +13980,9 @@ splitter.splitter:has(+ .conv-bottom) {
 #pref-category-box {
   background: var(--mt-sidebar) !important;
   border-inline-end: 1px solid var(--mt-sidebar-border) !important;
-  /* erster Eintrag (32 px) mit der Mitte 23 px unter der Kante wie
-     „Favourites“ in der Mail */
-  padding-top: 7px !important;
+  /* erster Eintrag mit der Mitte 23 px unter der Kante wie „Favourites“ in
+     der Mail (32 px: 7, Compact 24: 11, Touch 38: 4) */
+  padding-top: calc(23px - var(--mt-side-row) / 2) !important;
 }
 
 /* Die Kategorien liegen über den Einstellungen: Schatten der Kante
@@ -27142,5 +27144,21 @@ tooltip#itemTooltip > .mc-title-tip {
   justify-content: center;
   color: var(--mt-cal-search-empty);
   font-size: calc(18px * var(--mt-font-scale, 1));
+}
+
+/* Compact (Zeile 24 px): gefüllte Symbole 18 statt 22 px, mittig im 22er-Feld
+   (Liniensymbole und Kästchen bleiben); „Enable“ höchstens 18 px hoch */
+:root[uidensity="compact"] #mcTaskLists .mc-tl-icon,
+:root[uidensity="compact"] #categories .category-icon,
+:root[uidensity="compact"] .sidebar-footer-list .sidebar-footer-icon {
+  width: 18px !important;
+  height: 18px !important;
+  margin: 2px !important;
+  padding: 2.5px !important;
+}
+
+:root[uidensity="compact"] #calendar-list > li > button.calendar-enable-button {
+  max-height: 18px !important;
+  padding-block: 0 !important;
 }
 /* ==== Ende Bereiche ==== */

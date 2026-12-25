@@ -382,6 +382,11 @@ class EnhancerOberflaeche {
     // Breite der Ansicht am Anfang (mit der Bereiche-Leiste ändert sie sich)
     const gridStart = column ? grid.getBoundingClientRect().width : 0;
     const grow = () => (column ? grid.getBoundingClientRect().width - gridStart : 0);
+    // Fortschritt der Animation (0 → 1); steht vor msgAt und listAt, die ihn lesen
+    let k = 0;
+    // Breite der Mailliste vor dem Animieren: im vertikalen Layout bleibt sie stehen
+    const threadPane = ab.document.getElementById("threadPane");
+    const listStart = threadPane?.getBoundingClientRect().width || 0;
     // Leseansicht für den aktuellen Fortschritt k und die aktuelle Breite der
     // Ansicht setzen. Mit der Bereiche-Leiste ruft auch deren Animation das in
     // jedem ihrer Bilder auf: sie startet ein Bild früher und läuft im
@@ -391,6 +396,24 @@ class EnhancerOberflaeche {
       const from = msgStart - msgExtra;
       const to = parseFloat(endMsgProp);
       return (Number.isFinite(to) ? from + (to - from) * curve(k) : msgStart + (endMsg - msgStart) * curve(k) - msgExtra) + dazu;
+    };
+    // Liste begrenzt (spaces.css hält sie mit max-width auf dem Platz): Ihre Endbreite weicht von der
+    // Anfangsbreite ab. Dann je Bild mitführen wie die Today-Pane (--mt-list-hold), sonst sprang sie
+    // (421 → 460 px), während Ordnerliste und Mail gleiten. Die Variable teilen sich Seitenleiste und Today-Pane:
+    // Wer sie zuerst hält, führt und räumt sie weg (__mcListHold am Element)
+    const listGlide = vertical && threadPane && listStart > 0 && listEnd > 0 && Math.abs(listEnd - listStart) >= 1;
+    const listAt = () => {
+      if (!listGlide || (threadPane.__mcListHold && threadPane.__mcListHold != "side")) {
+        return;
+      }
+      threadPane.__mcListHold = "side";
+      threadPane.style.setProperty("--mt-list-hold", `${(listStart + (listEnd - listStart) * curve(k)).toFixed(2)}px`);
+    };
+    const listFree = () => {
+      if (threadPane?.__mcListHold == "side") {
+        delete threadPane.__mcListHold;
+        threadPane.style.removeProperty("--mt-list-hold");
+      }
     };
     const top = column && vertical ? ab.browsingContext?.topChromeWindow : null;
     // spalte: Breite, die die Bereiche-Leiste gerade gesetzt hat. Was sie weniger braucht, wird die Ansicht breiter – das
@@ -416,6 +439,7 @@ class EnhancerOberflaeche {
         }
       }
       grid.style.setProperty(msgProp, `${Math.max(0, msgAt(dazu))}px`);
+      listAt();
     };
     if (top) {
       top.__mcColumnFollow = follow;
@@ -428,15 +452,11 @@ class EnhancerOberflaeche {
       }
     };
     let relocked = false;
-    // Breite der Mailliste vor dem Animieren: im vertikalen Layout bleibt sie stehen
-    const threadPane = ab.document.getElementById("threadPane");
-    const listStart = threadPane?.getBoundingClientRect().width || 0;
     ab.__mcAnimating = true;
     // Die Uhr läuft erst ab dem ersten gezeichneten Bild: beim Einblenden baut
     // Thunderbird die Ordnerliste zuerst neu auf, das würde sonst den Anfang
     // der Bewegung verschlucken und sie ruckartig starten lassen.
     // (Takt, Umkehr bei erneutem Klick und Bildablauf: der gemeinsame animiere())
-    let k = 0;
     let anim = null;
     ab.__mcReverse = () => anim?.umkehren();
     // Breite der Ordnerliste und der Leseansicht für den Fortschritt k setzen
@@ -453,6 +473,7 @@ class EnhancerOberflaeche {
         // Rastervariable, damit das letzte Bild genau dem Endwert entspricht (unter
         // Windows ändert sich unterwegs der Zuschlag für die Bildlaufleiste)
         grid.style.setProperty(msgProp, `${Math.max(0, msgAt())}px`);
+        listAt();
       }
     };
     // sichtbarer Fortschritt 0 → 1 vom Anfang zum Ende (für Werte der Toolbar, die mitgleiten)
@@ -485,6 +506,7 @@ class EnhancerOberflaeche {
       ab.__mcMidEnde?.();
       delete ab.__mcMidEnde;
       unfollow();
+      listFree();
       inner.forEach(el => (el.style.minWidth = ""));
       pane.style.overflow = "";
       pane.style.minWidth = "";

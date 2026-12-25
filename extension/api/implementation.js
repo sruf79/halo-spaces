@@ -6633,6 +6633,15 @@ function occurrenceScope(answer) {
   return answer == 1 ? "occurrence" : answer == 3 ? "series" : null;
 }
 
+// Umfang einer Änderung in den Aufgaben-Details: "series", "occurrence" oder "ask" (Rückfrage).
+// closing: das Fenster schließt gerade – dann nie fragen, nur dieses Vorkommen speichern
+function saveScope(series, occurrence, closing, isOccurrence) {
+  if (series) {
+    return "series";
+  }
+  return occurrence || closing || !isOccurrence ? "occurrence" : "ask";
+}
+
 // Datum der Serie, wenn bei „Alle Vorkommen“ das Datum eines Vorkommens geändert
 // wurde (Wanduhrzeiten in ms): wie Apple um dieselbe Spanne verschoben statt auf
 // den Tag des Vorkommens gesetzt; entfernt bleibt entfernt, fehlte es (bei der
@@ -7277,6 +7286,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   // offen ist, zeichnet ein Abgleich derselben Aufgabe nichts neu (pending), sonst wäre
   // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe
   let editing = null;
+  let closing = false; // (das eigene Fenster schließt gerade: keine Rückfrage mehr, nur dieses Vorkommen)
   let pending = false;
   const editOpen = () => {
     if (editing && !editing.alive()) {
@@ -7328,8 +7338,9 @@ function hookTaskInfo(win, restorers, solo = null) {
   // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann
   const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
     const shown = target || tree.currentTask;
-    let scope = series ? "series" : "occurrence";
-    if (!series && !occurrence && shown && shown.parentItem && shown.parentItem != shown && writable(shown)) {
+    let scope = saveScope(series, occurrence, closing,
+      !!(shown && shown.parentItem && shown.parentItem != shown && writable(shown)));
+    if (scope == "ask") {
       scope = askOccurrence(shown, "edit");
       if (!scope) {
         reshow();
@@ -8198,6 +8209,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     // Tippen und gleich schließen (⌘W, roter Knopf): offene Eingabe noch speichern – der
     // Zeitgeber nach dem Verlassen des Felds liefe im geschlossenen Fenster nicht mehr
     win.addEventListener("unload", () => {
+      closing = true;
       try {
         editOpen()?.flush();
       } catch (e) {

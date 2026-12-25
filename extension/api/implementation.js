@@ -7025,7 +7025,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       text += ", " + fmtTime.format(js);
     }
     // „überfällig“ bleibt am wirklichen Zeitpunkt
-    return { text, past: dt.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(dt) < new Date() };
+    return { text, past: dt.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(dt.getInTimezone(cal.dtz.defaultTimezone)) < new Date() };
   };
   // Wiederholung kurz wie Apple („Every week“) statt Thunderbirds ganzem Satz
   const repeatText = item => {
@@ -8769,7 +8769,7 @@ function hookTaskCards(win, restorers) {
       return null;
     }
     const days = Math.round((dayStart(zoneDate(cal, due)) - dayStart(zoneNow(cal))) / 86400000);
-    return { text, overdue: !task.isCompleted && (due.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(due) < new Date()) };
+    return { text, overdue: !task.isCompleted && (due.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(due.getInTimezone(cal.dtz.defaultTimezone)) < new Date()) };
   };
   const color = calendar => {
     try {

@@ -41727,7 +41727,12 @@ Neu
             // (erste Regel der Lokalen Ordner, nicht die erste Zeile: neue Konten stehen vor den Lokalen Ordnern, oben stünde
             // dann „Halo Reihe X“ als einzige Regel ihres Kontos mit beiden Pfeilen grau)
             const first = row("1");
+            // (Hauptfenster vorn: im Volllauf war die Prüfung mit allen drei Einträgen frei rot, in der Wiederholung im
+            // frischen Profil grün – vermutlich ging das Menü bei einem anderen Fenster vorn nicht auf und popupshowing lief
+            // nicht; ctxState hält fest, ob es offen war)
+            w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
             first.dispatchEvent(new pw.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 50, clientY: 50, screenX: 60, screenY: 120 })); await ruhig(500);
+            out.ctxState = ctx.state;
             out.ctxFirst = ["mcRuleCtxEdit", "mcRuleCtxUp", "mcRuleCtxDown"].map(id => pd.getElementById(id).disabled);
             ctx.hidePopup(); await ruhig(200);
             out.ctxLabels = [...ctx.querySelectorAll("menuitem")].map(i => i.getAttribute("label"));

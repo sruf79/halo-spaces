@@ -6493,6 +6493,11 @@ treecol[sortDirection="descending"] > .treecol-sortdirection {
   font-weight: 600;
 }
 
+#mcContactPicker .mc-cp-book:focus-visible {
+  box-shadow: var(--mt-focus-ring);
+  outline: none;
+}
+
 #mcContactPicker :is(.mc-cp-group, .mc-cp-letter) {
   font-size: calc(11px * var(--mt-font-scale, 1));
   font-weight: 600;

@@ -42343,12 +42343,13 @@ Neu
                 } catch (e) { return { error: String(e?.message || e), ms: Date.now() - t }; }
               };
               try {
-                // Name zeigt auf eine private Adresse (127.0.0.1): Abbruch, sobald die Gegenstelle bekannt ist
-                const priv = await run("/ziel");
-                // lokaler Testserver auf 127.0.0.1 mit Zufallsport: Port- und Adressprüfung nur für die folgenden Läufe umgehen
+                // lokaler Testserver mit Zufallsport: die Portprüfung wird für alle Läufe umgangen, sonst käme schon vorher „blocked url“
                 Cu.evalInSandbox(`globalThis.__mcOrigPub = isPublicHttps; globalThis.__mcOrigPriv = isPrivateAddress;
-                  isPublicHttps = u => __mcOrigPub(String(u).replace(":${PORT}", ""));
-                  isPrivateAddress = a => (a == "127.0.0.1" || a == "::1") ? false : __mcOrigPriv(a);`, g);
+                  isPublicHttps = u => __mcOrigPub(String(u).replace(":${PORT}", ""));`, g);
+                // Name zeigt auf eine private Adresse (127.0.0.1): Abbruch, sobald die Gegenstelle bekannt ist (Adressprüfung scharf)
+                const priv = await run("/ziel");
+                // Adressprüfung nur für die folgenden Läufe umgehen
+                Cu.evalInSandbox(`isPrivateAddress = a => (a == "127.0.0.1" || a == "::1") ? false : __mcOrigPriv(a);`, g);
                 return { priv, redirect: await run("/umleitung"), follow: await run("/weiter"), auth: await run("/anmelden"),
                          endless: await run("/endlos", { max: 512 * 1024 }), head: await run("/endlos", { max: 200000, truncate: true }),
                          stall: await run("/stumm"),

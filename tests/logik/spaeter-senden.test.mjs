@@ -205,6 +205,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
         entwuerfe.mails.length = 0;
         fields.messageId = `<entwurf${kennung}@x>`;
         const h = entwuerfe.lege(`entwurf${kennung}@x`, "Entwurf", { "x-halo-scheduled": kopf.get("x-halo-scheduled") });
+        h.mime2DecodedSubject = "Halo Plan";
         fields.draftId = entwuerfe.getUriForMsg(h);
       }
     },
@@ -1600,4 +1601,285 @@ test("Später senden, Kopieren: hängt der Abschluss beim Retten, bleibt der Auf
     readJob: async () => MAIL, localFolder: () => k.entwuerfe, dropJob: async () => { throw new Error("Auftrag darf nicht fallen"); }, notify: () => { throw new Error("kein Hinweis"); },
   }), { id: "j" }), undefined);
   assert.equal(k.aufrufe.length, 1);
+});
+
+// ---- Zeitgeber (tick): gelesen wird nur nach Änderungen, zu fälligen Zeiten und alle 10 Minuten zur Sicherheit
+// Uhr des Prüflings verstellbar; liefert die neue Zeit (Date.now im Kontext von mail.js)
+const stellbar = context => {
+  const D = vm.runInContext("Date", context);
+  const echt = D.now.bind(D);
+  let plus = 0;
+  D.now = () => echt() + plus;
+  return (ms = 0) => {
+    plus += ms;
+    return D.now();
+  };
+};
+// Durchläufe durch einen Ordner zählen
+const durchlaeufe = folder => {
+  const db = folder.msgDatabase, echt = db.enumerateMessages;
+  let n = 0;
+  db.enumerateMessages = () => {
+    n++;
+    return echt();
+  };
+  return () => n;
+};
+const rundeFertig = async S => {
+  while (S.busy) {
+    await new Promise(r => setTimeout(r, 1));
+  }
+};
+// eine Runde des Zeitgebers zur Zeit now; true: es wurde gelesen
+const takt = async (S, now) => {
+  const gelesen = S.tick(now);
+  await rundeFertig(S);
+  return gelesen;
+};
+
+test("Später senden, Zeitgeber: ohne geplante Mail liest der erste tick jeden Entwurfsordner einmal, zehn weitere über 5 Minuten nicht mehr, nach 10 Minuten einmal zur Sicherheit", async () => {
+  const w = werkstatt();
+  const vor = stellbar(w.context), n = durchlaeufe(w.entwuerfe);
+  assert.equal(await takt(w.SendLater, vor()), true);
+  assert.equal(n(), 1);
+  const ruhe = [];
+  for (let i = 0; i < 10; i++) {
+    ruhe.push(await takt(w.SendLater, vor(30000)));
+  }
+  assert.deepEqual([n(), ruhe.filter(Boolean).length], [1, 0]);
+  assert.equal(await takt(w.SendLater, vor(5 * 60000 + 1000)), true);
+  assert.equal(n(), 2);
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+});
+
+test("Später senden, Zeitgeber: geplante Mail – vor der Sendezeit ruht er, zur Sendezeit geht sie genau einmal; danach eine Runde für die eigenen Änderungen, dann Ruhe", async () => {
+  const w = await geplant({}, -60000);
+  const vor = stellbar(w.context), n = durchlaeufe(w.entwuerfe);
+  w.SendLater.touch(w.entwuerfe); // Meldung des Ordners, in dem der Auftrag seinen Entwurf hat
+  assert.equal(await takt(w.SendLater, vor()), true);
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+  assert.equal(w.gesendet.length, 0);
+  assert.equal(await takt(w.SendLater, vor(31000)), true);
+  assert.equal(w.gesendet.length, 1);
+  await takt(w.SendLater, vor(30000));
+  const bisher = n();
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+  assert.deepEqual([w.gesendet.length, n()], [1, bisher]);
+});
+
+test("Später senden, Zeitgeber: Planen, Absagen (saveJob, dropJob), check(true) während einer Runde und Meldungen eines Entwurfsordners lassen den nächsten tick lesen; fremde Ordner nicht", async () => {
+  const w = werkstatt();
+  const vor = stellbar(w.context);
+  await takt(w.SendLater, vor());
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+  w.SendLater.touch({ URI: "anderswo", isSpecialFolder: () => false });
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+  w.SendLater.touch({ URI: "irgendwo/Drafts", isSpecialFolder: flag => flag == w.context.Ci.nsMsgFolderFlags.Drafts });
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+  await w.SendLater.saveJob({ id: "j", at: Date.now() + 3600000, messageId: "j@x", folder: "entwuerfe" });
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+  await w.SendLater.dropJob({ id: "j" });
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+  // eine Bitte um eine volle Runde, während eine läuft, geht nicht verloren
+  w.SendLater.busy = true;
+  await w.SendLater.check(true);
+  w.SendLater.busy = false;
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+});
+
+test("Später senden, Zeitgeber: fälliger Entwurf im Verfassen-Fenster offen – jeder tick liest, nach dem Schließen geht er hinaus", async () => {
+  const w = await geplant();
+  const vor = stellbar(w.context);
+  w.SendLater.openDrafts = () => new Set(["plan-1"]);
+  w.SendLater.touch(w.entwuerfe);
+  assert.equal(await takt(w.SendLater, vor()), true);
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+  assert.equal(w.gesendet.length, 0);
+  w.SendLater.openDrafts = () => new Set();
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+  assert.equal(w.gesendet.length, 1);
+});
+
+test("Später senden, Zeitgeber: Entwurf ohne Nachweis – vor Ablauf der 15 Minuten ruht er, danach genau ein Hinweis", async () => {
+  const x = pruefling(() => {}, [entwurf("fremd@example.invalid", Date.now() - 1000)], { ids: [], told: [], altPending: [] });
+  x.SendLater.laterFolder = () => ({ msgDatabase: { enumerateMessages: () => [] } });
+  const vor = stellbar(x.context);
+  assert.equal(await takt(x.SendLater, vor()), true);
+  assert.equal(await takt(x.SendLater, vor(9 * 60000)), false);
+  assert.deepEqual(x.hinweise, []);
+  assert.equal(await takt(x.SendLater, vor(7 * 60000)), true);
+  assert.deepEqual([x.hinweise, x.eingestellt.length], [["fremd@example.invalid"], 0]);
+});
+
+test("Später senden, Zeitgeber: scheitert der Abruf bei fälliger Mail, versucht es der nächste tick wieder; ein nachgelesener Auftrag geht in der nächsten Runde", async () => {
+  const w = await geplant();
+  const vor = stellbar(w.context);
+  w.SendLater.refresh = async () => false;
+  w.SendLater.touch(w.entwuerfe);
+  assert.equal(await takt(w.SendLater, vor()), true);
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+  assert.equal(w.gesendet.length, 0);
+  w.SendLater.refresh = async () => true;
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+  assert.equal(w.gesendet.length, 1);
+  // Kennung ohne Auftrag (Update ohne Neustart): nach dem Nachlesen sofort die nächste Runde
+  const b = await geplant();
+  const vorB = stellbar(b.context);
+  b.SendLater.jobs.delete("plan-1");
+  const kennung = "0123abcd-0123-4abc-8def-0123456789ab";
+  b.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", `${b.job.at} ${kennung}`);
+  b.dateien.set(`/p/halo-spaces/send-later/${kennung}.json`, JSON.stringify({ ...b.job, id: kennung }));
+  b.dateien.set(`/p/halo-spaces/send-later/${kennung}.eml`, b.dateien.get("/p/halo-spaces/send-later/plan-1.eml"));
+  await b.SendLater.check(); // gewöhnliche Runde: liest die Datei nach
+  assert.equal(b.gesendet.length, 0);
+  assert.equal(await takt(b.SendLater, vorB(30000)), true);
+  assert.equal(b.gesendet.length, 1);
+});
+
+test("Später senden, Zeitgeber: zurückgestellte Uhr, offenes Kopieren und liegengebliebene Kopie lassen ihn nicht ruhen", async () => {
+  const w = werkstatt();
+  const vor = stellbar(w.context);
+  await takt(w.SendLater, vor());
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+  assert.equal(await takt(w.SendLater, vor(-11 * 60000)), true);
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+  w.SendLater.hung.set("postausgang <x@x>", "wait");
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+  w.SendLater.hung.clear();
+  w.SendLater.copiesCleared = false;
+  w.SendLater.clearCopies = async () => {}; // Kopie lässt sich nicht entfernen
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+  assert.equal(await takt(w.SendLater, vor(30000)), true);
+});
+
+test("Später senden, Zeitgeber: die Zeile „Send Later“ wird nach einer Runde ohne Änderung nicht neu gezählt, nach dem Senden einmal", async () => {
+  const w = await geplant();
+  const vor = stellbar(w.context);
+  let gezaehlt = 0;
+  w.context.enhancer = { restorers: [], countScheduled: () => gezaehlt++ };
+  try {
+    w.SendLater.touch(w.entwuerfe);
+    assert.equal(await takt(w.SendLater, vor()), true);
+    assert.deepEqual([w.gesendet.length, gezaehlt], [1, 1]);
+    await takt(w.SendLater, vor(30000)); // Runde nach den eigenen Änderungen
+    await takt(w.SendLater, vor(11 * 60000)); // Sicherheitsrunde
+    assert.equal(gezaehlt, 1);
+    await w.SendLater.check(true); // volle Runde (Start, nach dem Planen): zählt
+    assert.equal(gezaehlt, 2);
+  } finally {
+    w.context.enhancer = null;
+  }
+});
+
+test("Später senden, Zeitgeber: start() hängt den Zeitgeber an tick und einen Ordner-Lauscher an, der Abbau nimmt beides weg und beginnt neu", async () => {
+  const w = werkstatt();
+  const lauscher = [];
+  w.context.MailServices.mailSession = { AddFolderListener: l => lauscher.push(l), RemoveFolderListener: l => lauscher.splice(lauscher.indexOf(l), 1) };
+  const enhancer = { restorers: [], countScheduled() {} };
+  w.context.enhancer = enhancer;
+  w.context.Services.wm.getMostRecentWindow = () => ({});
+  const intervalle = [];
+  Object.assign(w.context, { setInterval: f => { intervalle.push(f); return 1; }, clearInterval() {}, setTimeout: () => 2, clearTimeout() {} });
+  try {
+    w.SendLater.start();
+    assert.equal(lauscher.length, 1);
+    let getickt = 0;
+    w.SendLater.tick = () => getickt++;
+    intervalle[0]();
+    assert.equal(getickt, 1);
+    w.SendLater.dirty = false;
+    lauscher[0].onMessageAdded({ URI: "x", isSpecialFolder: () => true });
+    assert.equal(w.SendLater.dirty, true);
+    w.SendLater.dirty = false;
+    lauscher[0].onFolderPropertyFlagChanged({ folder: { URI: "x", isSpecialFolder: () => true } }, "Flags", 0, w.context.Ci.nsMsgMessageFlags.IMAPDeleted);
+    assert.equal(w.SendLater.dirty, true);
+    w.SendLater.nextDue = 5;
+    w.SendLater.dirty = false;
+    enhancer.restorers.splice(0).forEach(r => r());
+    assert.deepEqual([lauscher.length, w.SendLater.dirty, w.SendLater.nextDue], [0, true, 0]);
+  } finally {
+    enhancer.restorers.splice(0).forEach(r => r());
+    w.context.enhancer = null;
+  }
+});
+
+// ---- geplante Mail nicht mehr geplant: Entwurf verschwindet, ohne dass es in diesem Thunderbird geschah
+const NICHT_MEHR = "“Halo Plan” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.";
+
+for (const typ of ["imap", "none"]) {
+  test(`Später senden: Entwurf von außen ersetzt (neue Message-ID, ohne Kopfzeile; ${typ}) – ein einziger Hinweis mit Betreff, nichts im Postausgang, auch nach drei Runden und einem Neustart`, async () => {
+    const w = await geplant({ typ }, -60000);
+    assert.equal(w.job.subject, "Halo Plan");
+    const [alt] = w.entwuerfe.mails.splice(0);
+    const neu = w.entwuerfe.lege("anderswo@x", "Subject: Halo Plan\r\n\r\nam Handy geändert\r\n");
+    neu.mime2DecodedSubject = alt.mime2DecodedSubject;
+    for (let i = 0; i < 3; i++) {
+      await w.SendLater.check();
+    }
+    w.neustart();
+    await w.SendLater.check();
+    w.job.at = Date.now() - 1000; // auch zur Sendezeit nichts
+    await w.SendLater.check(true);
+    assert.deepEqual([w.hinweise, w.gesendet, w.postausgang.mails.length, w.entwuerfe.mails], [[NICHT_MEHR], [], 0, [neu]]);
+  });
+}
+
+test("Später senden: Entwurf hier verschoben oder in einem lokalen Ordner gelöscht (Lauscher gemeldet) – kein Hinweis; ein Löschen, das IMAP meldet, gilt als anderswo", async () => {
+  const w = await geplant({}, -60000);
+  const [alt] = w.entwuerfe.mails.splice(0);
+  w.SendLater.goneHere([alt], true); // verschoben (auch IMAP „in den Papierkorb“)
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet, w.SendLater.jobs.get("plan-1").gone], [[], [], true]);
+  const l = await geplant({ typ: "none" }, -60000);
+  const [lokal] = l.entwuerfe.mails.splice(0);
+  l.SendLater.goneHere([lokal], false);
+  await l.SendLater.check();
+  await l.SendLater.check(true);
+  assert.deepEqual([l.hinweise, l.gesendet], [[], []]);
+  const i = await geplant({}, -60000);
+  const [imap] = i.entwuerfe.mails.splice(0);
+  i.SendLater.goneHere([imap], false); // IMAP meldet so auch das Verschwinden am Server
+  await i.SendLater.check();
+  await i.SendLater.check();
+  assert.deepEqual(i.hinweise, [NICHT_MEHR]);
+});
+
+test("Später senden: hat ein zweiter Rechner mit halo den Entwurf übernommen (gleicher Betreff, fremde Kennung), kommt kein Hinweis; eine schon vor dem Update abgesagte Planung bleibt still", async () => {
+  const w = await geplant({}, -60000);
+  w.entwuerfe.mails.splice(0);
+  const neu = w.entwuerfe.lege("zweiter@x", "Subject: Halo Plan\r\n\r\nText\r\n", { "x-halo-scheduled": `${w.job.at} 0123abcd-0123-4abc-8def-0123456789ab` });
+  neu.mime2DecodedSubject = "Halo Plan";
+  await w.SendLater.check();
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet], [[], []]);
+  // abgesagt in einer früheren Fassung (gone ohne lost): kein Hinweis nach dem Update
+  const a = await geplant({}, -60000);
+  a.entwuerfe.mails.splice(0);
+  a.job.gone = true;
+  await a.SendLater.saveJob(a.job);
+  await a.SendLater.check(true);
+  await a.SendLater.check(true);
+  assert.deepEqual(a.hinweise, []);
+});
+
+test("Später senden: taucht der Entwurf nach dem Hinweis wieder auf, ist die Mail wieder geplant und geht hinaus; ein zweites Verschwinden bringt keinen zweiten Hinweis", async () => {
+  const w = await geplant({ typ: "none" }, -60000);
+  const [alt] = w.entwuerfe.mails.splice(0);
+  await w.SendLater.check();
+  assert.equal(w.hinweise.length, 1);
+  w.entwuerfe.mails.push(alt);
+  await w.SendLater.check();
+  assert.deepEqual([!!w.SendLater.jobs.get("plan-1").gone, w.SendLater.jobs.get("plan-1").told], [false, true]);
+  w.entwuerfe.mails.splice(0);
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.equal(w.hinweise.length, 1);
+  w.entwuerfe.mails.push(alt);
+  w.job.at = Date.now() - 1000;
+  alt.setStringProperty("x-halo-scheduled", `${w.job.at} plan-1`);
+  await w.SendLater.check();
+  assert.equal(w.gesendet.length, 1);
 });

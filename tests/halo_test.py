@@ -3071,7 +3071,7 @@ def maillist_checks(m, results):
           const sel = box.querySelector(".form-selection");
           const lab = k => k.shadowRoot?.querySelector("label");
           const farbe = n => { const e = d.createElement("div"); e.style.color = `var(${n})`; dl.append(e); const c = cs(e).color; e.remove(); return c; };
-          const out = { open: true, ohneKarten,
+          const out = { open: true, ohneKarten, haupt: parseInt(Services.appinfo.version, 10),
             ctl: farbe("--mt-control"), acc: farbe("--mt-accent"),
             gewaehlt: { bg: cs(imap).backgroundColor, radius: cs(imap).borderTopLeftRadius, rand: cs(imap).borderTopWidth, ring: cs(imap).boxShadow, titel: cs(imap.querySelector(".config-title")).backgroundColor },
             frei: { bg: cs(pop).backgroundColor, radius: cs(pop).borderTopLeftRadius, ring: cs(pop).boxShadow },
@@ -3088,8 +3088,9 @@ def maillist_checks(m, results):
               and g["titel"] in ("rgba(0, 0, 0, 0)", "transparent")
               and fr["bg"] == ctl and fr["radius"] == "12px" and acc not in fr["ring"]
               and (sv is None or (sv["rand"] == "0px" and sv["radius"] == "12px"))
-              # (Exchange-Karten nur, wo die Version sie hat; ohne sie liefert die leere Vorlage keine einzige Karte)
-              and ((res.get("ohneKarten") and ka == [])
+              # (Exchange-Karten fehlen nur vor Thunderbird 162: ESR 153.9 hat eine leere Vorlage und keinen Baustein
+              # account-hub-radio-card-large.mjs, 162 und 163 haben beides; ab 162 sind fehlende Karten rot)
+              and ((res.get("ohneKarten") and ka == [] and 0 < res.get("haupt", 0) < 162)
                    or (not res.get("ohneKarten") and len(ka) == 2 and all(k for k in ka)
                        and all(k["bg"] == ctl and k["radius"] == "12px" and k["rand"] == "0px" for k in ka)
                        and acc in ka[0]["ring"] and acc not in ka[1]["ring"])))

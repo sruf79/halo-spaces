@@ -1694,6 +1694,7 @@ KREIS_JS = r"""
   const kreisDiff = (a, b, x, y) => { const i = (y * a.w + x) * 4; return Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 1] - b.d[i + 1]) + Math.abs(a.d[i + 2] - b.d[i + 2]); };
   const kreisCss = "data:text/css," + encodeURIComponent("#unifiedToolbarContent .button-icon, #composeToolbar2 .toolbarbutton-icon, #spacesPinnedButton .toolbarbutton-icon, "
     + "#mcListHeader .mc-lh-tools > button::before { opacity: 0 !important; } * { transition: none !important; }");
+  const kreisOhneDruckKreis = "data:text/css," + encodeURIComponent(":root { --mt-cap-down-dot: transparent !important; }");
   const kreis = async (win, kapsel, symbol, sperren) => {
     const wu = win.windowUtils, k = kapsel.getBoundingClientRect(), s = symbol.getBoundingClientRect();
     const R = { left: s.left - 4, top: k.top - 6, width: s.width + 8, height: k.height + 12 };
@@ -1710,12 +1711,22 @@ KREIS_JS = r"""
       const g0 = zeilen[0] / kreisK, g1 = (zeilen[zeilen.length - 1] + 1) / kreisK;
       const cx = Math.round((s.left + s.width / 2 - R.left) * kreisK);
       for (const [st, cls] of [["maus", [":hover"]], ["gedrueckt", [":hover", ":active"]]]) {
-        await lock(cls, true); const bild = await kreisBild(win, R); await lock(cls, false);
+        await lock(cls, true); const bild = await kreisBild(win, R);
+        // Kapseln, die gedrückt als Ganzes hell werden und wachsen (Maintainer 22.12.2026, designer Antwort 7: Kreis gedrückt
+        // blasser mit --mt-cap-down-dot): verglichen wird dann mit derselben gedrückten Kapsel ohne Kreis, sonst wäre der
+        // „Kreis“ die ganze Kapsel; wo --mt-cap-down-dot nicht malt (z. B. Verfassen), bleibt die Ruhe der Vergleich
+        let basis = leer, vergleich = "ruhe";
+        if (st == "gedrueckt") {
+          wu.loadSheetUsingURIString(kreisOhneDruckKreis, wu.AUTHOR_SHEET); await ruhig(250);
+          let ohne; try { ohne = await kreisBild(win, R); } finally { wu.removeSheetUsingURIString(kreisOhneDruckKreis, wu.AUTHOR_SHEET); await ruhig(250); }
+          for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, ohne, cx, y) >= 12) { basis = ohne; vergleich = "gedrückt ohne Kreis"; break; }
+        }
+        await lock(cls, false);
         // Kreis: senkrecht durch die Mitte des Symbols, alles sichtbar Veränderte (auch der feine Schatten)
-        const ys = []; for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, leer, cx, y) >= 12) ys.push(y);
-        if (!ys.length) { out[st] = { keinKreis: true }; continue; }
+        const ys = []; for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, basis, cx, y) >= 12) ys.push(y);
+        if (!ys.length) { out[st] = { keinKreis: true, vergleich }; continue; }
         const k0 = ys[0] / kreisK, k1 = (ys[ys.length - 1] + 1) / kreisK, r2 = v => Math.round(v * 100) / 100;
-        out[st] = { oben: r2(g0 - k0), unten: r2(k1 - g1), mitte: r2((k0 + k1) / 2 - (g0 + g1) / 2), kreis: [r2(k0 - 6), r2(k1 - 6)], glyphe: [r2(g0 - 6), r2(g1 - 6)] };
+        out[st] = { oben: r2(g0 - k0), unten: r2(k1 - g1), mitte: r2((k0 + k1) / 2 - (g0 + g1) / 2), kreis: [r2(k0 - 6), r2(k1 - 6)], glyphe: [r2(g0 - 6), r2(g1 - 6)], vergleich };
       }
     } finally { wu.removeSheetUsingURIString(kreisCss, wu.AUTHOR_SHEET); await ruhig(250); }
     return out; };"""
@@ -10898,12 +10909,15 @@ def folder_checks(m, results):
             out.panel = [csOf(form).backgroundColor, colorOf(d, "var(--mt-sheet)", "backgroundColor"), px(csOf(form).borderTopLeftRadius), csOf(form).boxShadow != "none"];
             const h = d.getElementById("customizationHeading");
             out.titel = [px(csOf(h).fontSize), csOf(h).fontWeight, Math.round(Math.abs((h.getBoundingClientRect().left + h.getBoundingClientRect().right) / 2 - (form.getBoundingClientRect().left + form.getBoundingClientRect().right) / 2))];
-            // Ansichtswahl: Spur grau, gewähltes Segment hell, übrige ohne Fläche, kein Strich (::before)
+            // Ansichtswahl wie der Kalender-Umschalter (Kapseln als ein Stück, Vorgaben des designers vom 25.12.2026):
+            // plastische Spur (Fläche je Stück, Kante, Lichtlinie und Schatten einmal rundum), gewähltes Segment grau
+            // mit innerem Schatten, übrige ohne Fläche, kein Strich (::before)
             const tabs = d.getElementById("customizationTabs");
-            out.spur = [csOf(tabs).backgroundColor, colorOf(d, "var(--mt-control)", "backgroundColor"), px(csOf(tabs).borderTopLeftRadius) >= box(tabs)[3] / 2 - 0.5];
+            out.spur = [csOf(tabs).backgroundImage, csOf(tabs).boxShadow, px(csOf(tabs).borderTopLeftRadius) >= box(tabs)[3] / 2 - 0.5];
             out.segmente = [...tabs.querySelectorAll("unified-toolbar-tab")].map(t => { const b = t.shadowRoot.querySelector("button");
-              return [b.getAttribute("aria-selected") == "true", csOf(b).backgroundColor, px(box(b)[3]), csOf(b, "::before").display]; });
-            out.hell = colorOf(d, "var(--mt-segment-selected)", "backgroundColor");
+              return [b.getAttribute("aria-selected") == "true", csOf(b).backgroundColor, px(box(b)[3]), csOf(b, "::before").display, csOf(b).boxShadow]; });
+            // (gewählt wie #viewToggle .calview-toggle-item[aria-selected="true"] in spaces.css)
+            out.hell = colorOf(d, "color-mix(in srgb, var(--mt-text) 10%, transparent)", "backgroundColor");
             // Vorschauleiste der Mail
             const pane = cust.querySelector('unified-toolbar-customization-pane[space="mail"]'), sr = pane.shadowRoot;
             const t = sr.querySelector(".toolbar-target");
@@ -10965,8 +10979,11 @@ def folder_checks(m, results):
         if not (same_color(p[0], p[1]) and p[2] == 18 and p[3]): bad.append("panel")
         if res.get("titel", [0])[0] != 13 or res["titel"][1] != "600" or res["titel"][2] > 2: bad.append("titel")
         sp = res.get("spur") or ["", "", False]
-        if not (same_color(sp[0], sp[1]) and sp[2]): bad.append("spur")
-        if len(segs) < 5 or len(sel) != 1 or not same_color(sel[0][1], res.get("hell")) or any(x[1] != "rgba(0, 0, 0, 0)" for x in segs if not x[0]) \
+        sp_sh = visible_shadow(sp[1])
+        if not (sp[0].count("linear-gradient") >= 2 and sp_sh.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", sp_sh)) == 4 and sp[2]):
+            bad.append("spur")
+        if len(segs) < 5 or len(sel) != 1 or not same_color(sel[0][1], res.get("hell")) or "inset" not in sel[0][4] \
+                or any(x[1] != "rgba(0, 0, 0, 0)" for x in segs if not x[0]) \
                 or any(x[2] != 26 or x[3] != "none" for x in segs): bad.append("segmente")
         le = res.get("leiste") or [1, "", ""]
         if le[0] != 0 or not same_color(le[1], le[2]): bad.append("leiste")
@@ -19119,6 +19136,28 @@ def rgba_alpha(c):
     return float(v[3]) if len(v) > 3 else 1.0
 
 
+def visible_shadow(sh):
+    """box-shadow ohne die ganz durchsichtigen Schatten (Farbe mit Deckkraft 0), „none“, wenn keiner bleibt.
+
+    Die Kapseln tragen in Ruhe zusätzlich durchsichtige Schatten, damit Ruhe und gedrückt gleich viele Schatten haben
+    und überblenden (Maintainer 22.12.2026, designer Antworten 7–9); sichtbar ist nur, was hier bleibt."""
+    import re
+    if not sh or sh == "none":
+        return "none"
+    teile, tiefe, start = [], 0, 0
+    for i, ch in enumerate(sh):
+        if ch == "(":
+            tiefe += 1
+        elif ch == ")":
+            tiefe -= 1
+        elif ch == "," and tiefe == 0:
+            teile.append(sh[start:i].strip()); start = i + 1
+    teile.append(sh[start:].strip())
+    farbe = lambda t: (re.findall(r"(?:rgba?|color)\([^()]*\)", t) or [None])[0]
+    bleibt = [t for t in teile if t and (farbe(t) is None or rgba_alpha(farbe(t)) > 0)]
+    return ", ".join(bleibt) if bleibt else "none"
+
+
 def luminance(c):
     """Relative Luminanz (WCAG) aus rgb()/rgba()/color(srgb …)."""
     import re
@@ -27251,7 +27290,8 @@ def run_checks(m, version, profile, results):
             const rep = li("write-message"), mv = li("move-to");
             out.restDot = dot(rep);
             await lockH(rep, true); out.hover = dot(rep); out.hoverBtn = cs(rep.querySelector("button")).backgroundImage.slice(0, 16); await lockH(rep, false);
-            await lockH(rep, true, true); out.press = dot(rep); await lockH(rep, false, true);
+            await lockH(rep, true, true); out.press = dot(rep); out.pressBtn = cs(rep.querySelector("button")).backgroundImage.slice(0, 16);
+            out.pressLi = cs(rep).boxShadow; out.pressOver = cs(li("get-messages"), "::before").boxShadow; await lockH(rep, false, true);
             await lockH(mv, true); out.move = { ...dot(mv), liW: Math.round(mv.getBoundingClientRect().width), btn: cs(mv.querySelector("button")).backgroundColor }; await lockH(mv, false);
             // ohne gewählte Mail: Antworten-Kapsel gesperrt und flach, Verfassen bleibt plastisch
             const a3 = await toMail(); a3.threadTree.selectedIndex = -1;
@@ -27268,12 +27308,15 @@ def run_checks(m, version, profile, results):
         if res.get("missing"):
             return False, f"Toolbar-Knöpfe fehlen {res}"
         rest, off = res["rest"], res["off"]
-        # Fläche: zwei Verläufe (Glanz über Grundfarbe), am Stück kein Schatten; ganze Kapsel: zwei innere, zwei äußere
+        # Fläche: zwei Verläufe (Glanz über Grundfarbe), am Stück kein Schatten; ganze Kapsel: zwei innere, zwei äußere.
+        # Gezählt wird, was sichtbar ist: in Ruhe liegen zusätzlich durchsichtige Schatten, damit Ruhe und gedrückt
+        # überblenden (Maintainer 22.12.2026, designer Antworten 7–9)
         face = lambda o: o["img"].count("linear-gradient") == 2 and rgba_alpha(o["bg"]) == 0
-        whole = lambda sh: sh.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", sh)) == 4
+        whole = lambda sh: (lambda v: v.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", v)) == 4)(visible_shadow(sh))
         mid = res.get("mid")
-        ok_rest = (all(face(o) for o in rest.values()) and (mid is None or (face(mid) and mid["sh"] == "none")) and rest["get-messages"]["sh"] == "none"
-                   and rest["write-message"]["sh"] == "none" and whole(rest["move-to"]["sh"]))
+        ok_rest = (all(face(o) for o in rest.values()) and (mid is None or (face(mid) and visible_shadow(mid["sh"]) == "none"))
+                   and visible_shadow(rest["get-messages"]["sh"]) == "none" and visible_shadow(rest["write-message"]["sh"]) == "none"
+                   and whole(rest["move-to"]["sh"]))
         ov = res.get("over") or {}
         # (eine gesperrte Kapsel ist flach, ihre Auflage ohne Schatten; Abrufen | Verfassen ist immer bereit)
         ok_over = (set(ov) == {"get-messages", "reply", "archive"} and not ov["get-messages"]["off"]
@@ -27292,8 +27335,14 @@ def run_checks(m, version, profile, results):
         ok_top = bool(top) and ((aplus_px(top) and all(aplus_px(oth.get(k)) for k in ("pin", "tools"))) if top.get("dark")
                                 else top["lite"] - top["edge"] >= 20)
         h, pr, mv, rd = res["hover"], res["press"], res["move"], res["restDot"]
+        # gedrückt (Maintainer 22.12.2026 „ja passt“, designer Antwort 7, Eintrag in den Vorgaben vom 25.12.2026): Kreis ohne
+        # Licht und ohne inneren Schatten, blasser als Verlauf am Knopf; die ganze Kapsel hell (deckender Schleier je Stück)
+        # mit feinem Rand und 1 px gewachsen an der Auflage
+        ok_press = (pr["sh"] == "none" and str(res.get("pressBtn", "")).startswith("radial-gradient")
+                    and "999px inset" in visible_shadow(res.get("pressLi"))
+                    and bool(re.search(r"0px 0px 0px 1px(?! inset)", visible_shadow(res.get("pressOver")))))
         ok_hover = (rd["op"] == "0" and h["op"] == "1" and h["w"] == "32px" and h["h"] == "32px" and "inset" in h["sh"] and h["sh"].count("rgba") >= 2
-                    and res["hoverBtn"].startswith("radial-gradient") and "inset" in pr["sh"] and pr["sh"].count("rgba") == 1
+                    and res["hoverBtn"].startswith("radial-gradient") and ok_press
                     and mv["op"] == "1" and mv["w"] == f"{mv['liW'] - 6}px" and mv["h"] == "32px" and rgba_alpha(mv["bg"]) > 0 and rgba_alpha(mv["btn"]) == 0)
         ok_off = (off["reply"]["img"] == "none" and off["reply"]["sh"] == "none" and same_color(off["reply"]["bg"], res["control"])
                   and off["replyOver"] == "none" and face(off["write"]))
@@ -27426,7 +27475,7 @@ def run_checks(m, version, profile, results):
             on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c); await ruhig(150); };
           const states = async (els, read) => { const out = { rest: look(els[0]) };
             await lock(els, true); out.hover = read(); out.hoverBox = look(els[0]); await lock(els, false);
-            await lock(els, true, true); out.press = read(); await lock(els, false, true); return out; };
+            await lock(els, true, true); out.press = read(); out.pressBox = look(els[0]); await lock(els, false, true); return out; };
           const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
           const out = {};
           const oldW = w.outerWidth, oldH = w.outerHeight;
@@ -27484,18 +27533,27 @@ def run_checks(m, version, profile, results):
         plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 2 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
         aplus = lambda o: o["img"].count("linear-gradient") == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
-        def circle(st, wpx="32px", hpx="32px", rest_ok=None):
-            # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht
+        def circle(st, wpx="32px", hpx="32px", rest_ok=None, hell=False):
+            # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht. Seitenleisten-
+            # und Today-Knopf und „+“ im Listenkopf werden gedrückt als Ganzes hell (Maintainer 22.12.2026 „ja passt“,
+            # designer Antwort 7, Vorgaben vom 25.12.2026): Kreis dann blasser ohne Licht und ohne inneren Schatten, der
+            # Knopf mit deckendem Schleier und feinem Rand 1 px außen
             h, p = st["hover"], st["press"]
+            if hell:
+                box = visible_shadow((st.get("pressBox") or {}).get("sh"))
+                gedrueckt = (p["sh"] == "none" and rgba_alpha(p["bg"]) > 0 and "999px inset" in box
+                             and bool(re.search(r"0px 0px 0px 1px(?! inset)", box)))
+            else:
+                gedrueckt = "inset" in p["sh"] and not lite(p["sh"])
             return ((rest_ok or plastic)(st["rest"]) and st["hoverBox"] == st["rest"] and h["op"] == "1" and (wpx is None or h["w"] == wpx) and h["h"] == hpx
-                    and lite(h["sh"]) and "inset" in p["sh"] and not lite(p["sh"]))
+                    and lite(h["sh"]) and gedrueckt)
         r = res
         # dunkel A+ (Wunsch des Maintainers über designer, 9.12.2026): Seitenleisten-Knopf mit der Fläche der Kapseln
         # (zwei Verläufe) und Innenkante rundum #707073 statt des Verlaufs mit hellem Strich oben
         ok = {
-            "pin": circle(r["pin"], rest_ok=aplus if r.get("dark") else None),
-            "adressbuch": circle(r["abPlus"]),
-            "today": r["today"] is None or circle(r["today"]),
+            "pin": circle(r["pin"], rest_ok=aplus if r.get("dark") else None, hell=True),
+            "adressbuch": circle(r["abPlus"], hell=True),
+            "today": r["today"] is None or circle(r["today"], hell=True),
             "kalender": (plastic(r["cal"]["toggle"]) and plastic(r["cal"]["group"]) and "inset" in r["cal"]["sel"]["sh"]
                          and lite(r["cal"]["other"]["hover"]["sh"]) and "inset" in r["cal"]["other"]["press"]["sh"] and not lite(r["cal"]["other"]["press"]["sh"])
                          and lite(r["cal"]["next"]["hover"]["sh"]) and r["cal"]["next"]["hover"]["w"] == "32px"

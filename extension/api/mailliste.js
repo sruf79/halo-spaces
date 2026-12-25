@@ -2019,6 +2019,11 @@ class EnhancerMailliste {
     };
     safely("mail context", () => this.hookMailContext(doc));
     safely("folder context", () => hookFolderContextExtras(doc.defaultView, { push: fn => this.addWinRestorer(doc.defaultView, fn) }));
+    safely("touch menu", () => {
+      const restorers = { push: fn => this.addWinRestorer(doc.defaultView, fn) };
+      hookTouchMenu(win.threadTree, restorers);
+      hookTouchMenu(win.folderTree, restorers);
+    });
     safely("archive account", () => hookArchiveAccount(doc.defaultView, { push: fn => this.addWinRestorer(doc.defaultView, fn) }));
     safely("dialog box", () => shareDialogBox(win, { push: fn => this.addWinRestorer(win, fn) }));
     safely("view choice", () => this.hookViewChoice(doc));

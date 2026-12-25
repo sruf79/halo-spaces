@@ -34729,8 +34729,9 @@ Neu
     check("Dialogfenster ohne Titelleiste (macOS): Ampel bleibt – Platzhalter der Fensterknöpfe in Termin, Termin-Details, Aufgabenfenster und Ordner-Eigenschaften, links oben mittig im Streifen bzw. in der Zeile der Symbolleiste", card_window_buttons, results)
 
     def task_view_choice():
-        # Aufgaben wie die Mailliste: „Listenansicht“ (Details rechts, nur Erledigt/Titel/Fälligkeit) oder „Tabellenansicht“
-        # (alle Spalten, Details unten) im Filtermenü; im schmalen Fenster Details auch in der Liste unten
+        # Aufgaben wie die Mailliste: Kartenansicht (Details rechts, nur Erledigt/Titel/Fälligkeit) oder Kanban im Filtermenü;
+        # die Tabellenansicht ist gestrichen – ein gespeichertes „table“ zeigt die Kartenansicht und wird beim Aufbau des
+        # Menüs gelöscht; im schmalen Fenster Details auch in der Liste unten
         res = m.js(r"""
           await groesse(1500, 900, 400);
           const c = testCalendar();
@@ -34752,7 +34753,12 @@ Neu
           btn.click(); await until(() => popup.state == "open", 2000); await ruhig(200);
           out.menu = [...popup.children].map(i => i.localName == "menuseparator" ? "-" : i.dataset.view || i.getAttribute("label"));
           popup.hidePopup(); await ruhig(200);
-          await pick("table"); out.table = { cols: cols(), ...geo(), side: d.documentElement.hasAttribute("mc-task-side") };
+          // gespeichertes „table“ (früherer Stand): das Menü zeigt „Card View“ gewählt und löscht den Wert
+          Services.prefs.setCharPref("extensions.mailcards.taskView", "table");
+          btn.click(); await until(() => popup.state == "open", 2000); await ruhig(200);
+          out.table = { checked: [...popup.querySelectorAll("menuitem[checked='true']")].map(i => i.dataset.view),
+                        pref: Services.prefs.getCharPref("extensions.mailcards.taskView", "gelöscht") };
+          popup.hidePopup(); await ruhig(200);
           await pick("list"); out.list = { cols: cols(), ...geo(), side: d.documentElement.hasAttribute("mc-task-side") };
           // schmal: eine offene Today-Pane hielte die Mindestbreite des Fensters über 820 px (gemessen 1319 px innen),
           // dann käme die schmale Lage nie zustande – Pane vorher zu, danach wieder wie vorher
@@ -34761,22 +34767,23 @@ Neu
           await tp(false);
           await groesse(820, 900, 900);
           const boxW = Math.round(tree.parentElement.getBoundingClientRect().width);
-          out.narrow = { boxW, side: d.documentElement.hasAttribute("mc-task-side"), ...geo(), iw: w.innerWidth, tp: tpWas };
+          // (Grenze wie im Code: Liste 280 + Knopfzeile der Details (--mc-task-details-min) + 10, höchstens 760 –
+          // unter Linux lag die Fläche bei 740 px, die Details blieben dort zu Recht daneben)
+          const dmin = parseFloat(d.documentElement.style.getPropertyValue("--mc-task-details-min")) || 360;
+          out.narrow = { boxW, side: d.documentElement.hasAttribute("mc-task-side"), limit: Math.min(760, 280 + dmin + 10), ...geo(), iw: w.innerWidth, tp: tpWas };
           await groesse(1500, 900, 900); out.wideAgain = d.documentElement.hasAttribute("mc-task-side");
           await tp(tpWas);
-          await pick("table"); out.tableAgain = cols();
-          await pick(out.start);
+          await pick(out.start == "table" ? "list" : out.start);
           try { await c.deleteItem(saved); } catch {}
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           return out;""")
         t, l, n = res["table"], res["list"], res["narrow"]
-        ok = (res["menu"] == ["list", "table", "board", "-", "Sort By"]
-              and not t["side"] and t["below"] and "priority" in t["cols"]
+        ok = (res["menu"] == ["list", "board", "-", "Sort By"]
+              and t["checked"] == ["list"] and t["pref"] == "gelöscht"
               and l["side"] and l["right"] and l["cols"] == ["completed", "title", "dueDate"] and l["detW"] >= 300
-              and (n["side"] == (n["boxW"] >= 760)) and (n["side"] or n["below"]) and res["wideAgain"]
-              and res["tableAgain"] == t["cols"])
+              and (n["side"] == (n["boxW"] >= n["limit"])) and (n["side"] or n["below"]) and res["wideAgain"])
         return ok, f"{res}"
-    check("Aufgaben: Kartenansicht mit Details rechts, Tabellenansicht wie bisher, Wahl über „…“ im Listenkopf, schmal Details unten", task_view_choice, results)
+    check("Aufgaben: Kartenansicht mit Details rechts oder Kanban über „…“ im Listenkopf, keine Tabellenansicht mehr (gespeichertes „table“ zeigt Karten und wird gelöscht), schmal Details unten", task_view_choice, results)
 
     def task_board():
         # Kanban-Ansicht der Aufgaben (Entscheidung 9.11.2026): „Kanban View“ im „…“ neben Karten/Tabelle; drei Spalten
@@ -36213,14 +36220,14 @@ Neu
 
     def tasks_details():
         # Aufgaben: Beschreibung im Detailbereich in Systemschrift 13 px ohne Body-Rand, dunkel hell lesbar (früher schwarz
-        # auf #1E1E1E); Spaltenköpfe ohne zweiten Strich aus tree.css; Menüteil von „Erledigt“ als schmaler Pfeil;
-        # überfällige Aufgaben rot (--mt-red), Auswahl mit Fokus ohne eckiges Fokusrechteck
+        # auf #1E1E1E); Menüteil von „Erledigt“ als schmaler Pfeil; überfällige Aufgaben rot (--mt-red) auf der Karte.
+        # (Spaltenköpfe, Fokusrechteck und rote Zeile in Thunderbirds Tabelle entfallen mit der Tabellenansicht)
         res = m.js(CAL_CHECK_JS + r'''
           w.resizeTo(1500, 900);
           const c = testCalendar(); const leftover = await leftoverTodos();
-          // Thunderbirds Liste selbst ist nur in der Tabellenansicht zu sehen (Kartenansicht: eigene Karten)
+          // (Thunderbirds Baum bleibt in der Kartenansicht unsichtbar und trägt die Auswahl)
           const viewBefore = Services.prefs.getCharPref("extensions.mailcards.taskView", "");
-          Services.prefs.setCharPref("extensions.mailcards.taskView", "table");
+          Services.prefs.setCharPref("extensions.mailcards.taskView", "list");
           tm.openTab("tasks", {}); await ruhig(1500);
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const tree = d.getElementById("calendar-task-tree");
@@ -36228,13 +36235,6 @@ Neu
           const due = cal.dtz.now(); due.day -= 2; todo.dueDate = due;
           todo.setProperty("DESCRIPTION", "Halo Notiz"); const saved = await c.addItem(todo);
           const out = { dark };
-          // Bildpunkte aus dem Fenster (Bäume malen Zeilen als Pseudo-Elemente – nur so prüfbar)
-          const pixels = async r => { const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-            cv.width = Math.round(r.width); cv.height = Math.round(r.height); const ctx = cv.getContext("2d");
-            try { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), 1, "white"); ctx.drawImage(bm, 0, 0); }
-            catch { ctx.drawWindow(w, r.left, r.top, r.width, r.height, "white"); }
-            const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
-            return (x, y) => { const i = (Math.round(y) * cv.width + Math.round(x)) * 4; return [data[i], data[i + 1], data[i + 2]]; }; };
           try {
             const row = await till(() => { for (let i = 0; i < tree.mTreeView.rowCount; i++) if (tree.mTreeView.getItemAtIndex?.(i)?.title == "Halo Detailaufgabe" || tree.getTaskAtRow?.(i)?.title == "Halo Detailaufgabe") return i + 1; return 0; }, 6000) - 1;
             out.row = row;
@@ -36243,11 +36243,6 @@ Neu
             const frame = d.getElementById("calendar-task-details-description");
             const b = await till(() => { const x = frame.contentDocument?.body; return x && /Halo Notiz/.test(x.textContent) && x; }, 4000);
             if (b) { const cs = frame.contentWindow.getComputedStyle(b); out.desc = { font: cs.fontSize, margin: cs.marginTop, family: cs.fontFamily, color: cs.color }; }
-            // Spaltenköpfe
-            out.heads = [...d.querySelectorAll("#calendar-task-tree > treecols > treecol")].filter(vis).map(t => csOf(t).boxShadow);
-            const pick = d.querySelector("#calendar-task-tree .tree-columnpicker-button");
-            out.picker = pick ? csOf(pick).boxShadow : null;
-            out.headLine = [csOf(d.querySelector("#calendar-task-tree > treecols")).borderBottomColor, csOf(d.documentElement).getPropertyValue("--mt-pane-line").trim()];
             out.red = csOf(d.documentElement).getPropertyValue("--mt-red").trim();
             // „Erledigt“: Menüteil schmal, Pfeil als Maske
             const cap = d.getElementById("task-actions-markcompleted");
@@ -36256,25 +36251,11 @@ Neu
             if (dm && vis(dm)) { const a = cap.getBoundingClientRect(), r = dm.getBoundingClientRect();
               out.marker = { w: Math.round(r.width * 10) / 10, mask: csOf(dm, "::after").maskImage.slice(0, 12), gap: Math.round((a.right - r.right) * 10) / 10,
                             dy: Math.round(((r.top + r.bottom) - (a.top + a.bottom)) / 2 * 10) / 10, line: csOf(dm, "::before").width, lineH: csOf(dm, "::before").height }; }
-            // ausgewählt mit Fokus: Zeilenrand links wie die Zeilenfläche daneben (kein Fokusrechteck)
-            const tc = tree.querySelector("treechildren"), tr = tc.getBoundingClientRect(), rh = tree.rowHeight || 40;
-            const top = tr.top + (row - tree.getFirstVisibleRow()) * rh;
-            w.focus(); await till(() => Services.focus.activeWindow == w, 3000); tree.focus(); await ruhig(400);
-            out.focused = Services.focus.activeWindow == w && (d.activeElement == tree || tree.contains(d.activeElement));
-            out.rule = /treechildren::-moz-tree-row\(current, focus\)\s*\{\s*outline: none !important/.test(await (await fetch(`resource://mailcards/theme.css`)).text());
-            // ohne den Schatten der Seitenleiste auf der Liste (gewollt, E43; eigene Prüfung „Fenster: Kanten zwischen
-            // Bereichen …“): sein Verlauf über den linken 18 px sähe sonst wie ein Rand aus
-            const ohneSchatten = d.createElementNS("http://www.w3.org/1999/xhtml", "style");
-            ohneSchatten.textContent = "#calendarDisplayBox::before { display: none !important; }";
-            d.documentElement.append(ohneSchatten);
-            let px1;
-            try { await ruhig(150); px1 = await pixels({ left: tr.left, top, width: 12, height: rh }); } finally { ohneSchatten.remove(); }
-            out.edge = [px1(0, rh / 2), px1(4, rh / 2), px1(6, 0), px1(6, 3)];
-            // ohne Auswahl: Text der überfälligen Zeile rot
-            tree.mTreeView.selection.clearSelection(); await ruhig(600);
-            const px2 = await pixels({ left: tr.left, top, width: Math.min(tr.width, 700), height: rh });
-            let redPx = 0; for (let x = 0; x < Math.min(tr.width, 700); x++) for (let y = 4; y < rh - 4; y++) { const [r, g, bb] = px2(x, y); if (r > 200 && g < 120 && bb < 120) redPx++; }
-            out.redPx = redPx;
+            // überfällig: Fälligkeit auf der Karte in Rot
+            const due = await till(() => d.querySelector("#mcTaskCards .mc-tc-due[data-overdue]"), 4000);
+            out.dueColor = due ? csOf(due).color : null;
+            const probe = d.createElement("div"); probe.style.color = "var(--mt-red)"; d.documentElement.append(probe);
+            out.redColor = csOf(probe).color; probe.remove();
           } finally {
             try { await c.deleteItem(saved); } catch {}
             if (viewBefore) Services.prefs.setCharPref("extensions.mailcards.taskView", viewBefore); else Services.prefs.clearUserPref("extensions.mailcards.taskView");
@@ -36286,18 +36267,13 @@ Neu
         fam = desc.get("family", "")
         ok_desc = (desc.get("font") == "13px" and desc.get("margin") == "0px" and ("-apple-system" in fam or "system-ui" in fam)
                    and same_color(desc.get("color", ""), "rgb(245, 245, 247)" if res["dark"] else "rgb(29, 29, 31)"))
-        ok_head = (len(res["heads"]) >= 3 and all(s == "none" for s in res["heads"]) and res.get("picker") in (None, "none")
-                   and same_color(res["headLine"][0], res["headLine"][1]))
         # „Erledigt“ als geteilter Knopf wie „Markieren“ in der Mail: Haken | Trennstrich | 28 px Pfeil am rechten Rand
         ok_marker = bool(mk) and mk["w"] == 28 and mk["mask"].startswith("url(") and abs(mk["gap"]) <= 1 and abs(mk["dy"]) <= 1.5 and mk["line"] == "1px" and mk.get("lineH") == "20px"
-        e = res.get("edge") or []
-        diff = lambda a, b: max(abs(x - y) for x, y in zip(a, b))
-        # Rand nur mit fokussiertem Fenster sichtbar (parallele Läufe nehmen den Fokus) – sonst nur die Regel prüfen
-        ok_focus = res.get("rule") and (not res.get("focused") or (len(e) == 4 and diff(e[0], e[1]) <= 12 and diff(e[2], e[3]) <= 12))
-        ok_red = res.get("red", "").upper() == ("#FF6961" if res["dark"] else "#FF3B30") and res.get("redPx", 0) >= 10
-        ok = ok_desc and ok_head and ok_marker and ok_focus and ok_red
-        return ok, f"desc={ok_desc} kopf={ok_head} pfeil={ok_marker} fokus={ok_focus} rot={ok_red} {res}"
-    check("Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, Spaltenköpfe ohne zweiten Strich, „Erledigt“ als geteilter Knopf, überfällig rot, kein Fokusrechteck", tasks_details, results)
+        ok_red = (res.get("red", "").upper() == ("#FF6961" if res["dark"] else "#FF3B30")
+                  and bool(res.get("dueColor")) and same_color(res["dueColor"], res["redColor"]))
+        ok = ok_desc and ok_marker and ok_red
+        return ok, f"desc={ok_desc} pfeil={ok_marker} rot={ok_red} {res}"
+    check("Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, „Erledigt“ als geteilter Knopf, überfällig rot auf der Karte", tasks_details, results)
 
     def tasks_cap_hover():
         # „Complete“ ist ein geteilter Knopf (Haken | Pfeil): beim Überfahren des Pfeils bekommt nur der Pfeilteil eine
@@ -36306,7 +36282,7 @@ Neu
           w.resizeTo(1500, 900);
           const c = testCalendar();
           const viewBefore = Services.prefs.getCharPref("extensions.mailcards.taskView", "");
-          Services.prefs.setCharPref("extensions.mailcards.taskView", "table");
+          Services.prefs.setCharPref("extensions.mailcards.taskView", "list");
           tm.openTab("tasks", {}); await ruhig(1500);
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const tree = d.getElementById("calendar-task-tree");
@@ -36345,11 +36321,11 @@ Neu
               and bool(r) and r["main"].startswith("radial-gradient") and not r["dm"].startswith("radial-gradient")
               and out.get("menu") in ("open", "showing"))
         return ok, f"{res} {out}"
-    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Tabellenansicht, Aufgabe gewählt, Fenster aktiv);
+    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Kartenansicht, Aufgabe gewählt, Fenster aktiv);
     # im Teil 2/2 des geteilten Linux-Tests ohne sie war unter ESR der Pfeil von „Complete“ gesperrt (disabled, Menü blieb zu;
     # CI 29.11.2026, Läufe 46246707375 und 46249211367), im vollen Lauf nie – darum im Teil jener Prüfung
     check("Aufgaben: „Complete“ mit Pfeil – beim Überfahren bekommt nur der Teil unter der Maus eine Fläche", tasks_cap_hover, results,
-          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, Spaltenköpfe ohne zweiten Strich, „Erledigt“ als geteilter Knopf, überfällig rot, kein Fokusrechteck")
+          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, „Erledigt“ als geteilter Knopf, überfällig rot auf der Karte")
 
     def tasks_actions_in_row():
         # Kartenansicht, Aufgabe per Mausklick gewählt: die Knöpfe „Complete“, „In eigenem Fenster öffnen“ und „…“ stehen
@@ -36404,11 +36380,11 @@ Neu
         ok = (ids == ["task-actions-markcompleted", "mcTaskOpenWindow", "mcTaskMore"] and in_row and between
               and out.get("auf") == "open" and out.get("zu") in ("closed", "hiding"))
         return ok, f"zeile={in_row} zwischen={between} {out}"
-    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Tabellenansicht, Aufgabe gewählt, Fenster aktiv);
+    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Kartenansicht, Aufgabe gewählt, Fenster aktiv);
     # im Teil 2/2 des geteilten Linux-Tests ohne sie war unter ESR der Pfeil von „Complete“ gesperrt (disabled, Menü blieb zu;
     # CI 29.11.2026, Läufe 46246707375 und 46249211367), im vollen Lauf nie – darum im Teil jener Prüfung
     check("Aufgaben: Knöpfe der gewählten Aufgabe oben in der Toolbar-Zeile zwischen „+“ und Suchfeld, Pfeil von „Complete“ öffnet und schließt das Menü", tasks_actions_in_row, results,
-          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, Spaltenköpfe ohne zweiten Strich, „Erledigt“ als geteilter Knopf, überfällig rot, kein Fokusrechteck")
+          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, „Erledigt“ als geteilter Knopf, überfällig rot auf der Karte")
 
     def task_cards():
         # Kartenansicht der Aufgaben nach Entwurf I (Entscheidung 6.11.2026): Menü heißt „Card View“; je Karte links der
@@ -36496,8 +36472,12 @@ Neu
             if (popup) popup.dataset.kind = "view";
             popup?.dispatchEvent(new w.Event("popupshowing"));
             out.menu = popup ? [...popup.querySelectorAll("menuitem[data-view]")].map(i => i.getAttribute("label")) : null;
-            Services.prefs.setCharPref("extensions.mailcards.taskView", "table"); await ruhig(600);
-            out.table = { cards: list.getBoundingClientRect().height > 0, tree: tree.getBoundingClientRect().height > 50 };
+            // gespeichertes „table“ (früherer Stand): die Karten bleiben, das Menü zeigt „Card View“ gewählt, der Wert ist danach gelöscht
+            Services.prefs.setCharPref("extensions.mailcards.taskView", "table");
+            popup?.dispatchEvent(new w.Event("popupshowing")); await ruhig(600);
+            out.table = { cards: list.getBoundingClientRect().height > 0, tree: tree.getBoundingClientRect().height > 50,
+                          checked: popup ? [...popup.querySelectorAll("menuitem[checked='true']")].map(i => i.dataset.view) : null,
+                          pref: Services.prefs.getCharPref("extensions.mailcards.taskView", "gelöscht") };
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.taskView"); w.taskViewUpdate("throughcurrent");
             for (const it of [saved, savedLate]) { try { await c.deleteItem(await c.getItem(it.id) || it); } catch {} }
@@ -36523,10 +36503,10 @@ Neu
               and same_color(sl.get("titleColor", ""), sl.get("text", ""))
               and res.get("completed") and dn.get("step") == "100" and dn.get("pct") == "100 %" and dn.get("fillH") == dn.get("barH") and same_color(dn.get("fill", ""), dn.get("want", ""))
               and (res.get("menu") or [None])[0] == "Card View"
-              and res.get("table") == {"cards": False, "tree": True} and res.get("menuDup") == [] and res.get("menuN", 0) >= 4
+              and res.get("table") == {"cards": True, "tree": False, "checked": ["list"], "pref": "gelöscht"} and res.get("menuDup") == [] and res.get("menuN", 0) >= 4
               and res.get("menuFirst") == "Edit Task…" and not res.get("openTask") and res.get("edited") == "Halo Kartenaufgabe")
         return ok, f"{res}"
-    check("Aufgaben: Kartenansicht nach Entwurf I (Streifen der Liste links, Titel, Fortschrittsstrich rechts mit „n %“, Datum/Ort/Beschreibung/Kategorien darunter, kein Kreis, Auswahl als Rahmen), Kontextmenü mit „Edit Task…“ ganz oben, Tabelle zeigt Thunderbirds Liste", task_cards, results)
+    check("Aufgaben: Kartenansicht nach Entwurf I (Streifen der Liste links, Titel, Fortschrittsstrich rechts mit „n %“, Datum/Ort/Beschreibung/Kategorien darunter, kein Kreis, Auswahl als Rahmen), Kontextmenü mit „Edit Task…“ ganz oben, gespeichertes „table“ zeigt Karten und wird gelöscht", task_cards, results)
 
     def hit_look_ok(look, sel=True):
         # Treffer-Markierung wie die Vorlage (Mail- und Aufgaben-Karten gleich): deckend #F4F0C1, dunkel #686748, Radius 0,
@@ -36850,9 +36830,9 @@ Neu
     check("Aufgaben: „…“ über der Aufgabe mit Duplicate, Move to List, Open in New Window, Delete Task (rot); ⌘D dupliziert, ⌘O und Fenster-Knopf öffnen die Aufgabe", task_more_menu, results)
 
     def tables_like_mail():
-        # Tabellenansicht der Aufgaben nach den Tabellenmaßen (--mt-table-*: Schrift, Zeilen- und Kopfhöhe, jede zweite
-        # Zeile getönt), Kopf in leiser Schrift auf Fensterfarbe. Mail und Adressbuch haben keine Tabelle mehr
-        # (Maintainer 25.11.2026); die Maße sind die der früheren Mail-Tabelle (docs/design-vorgaben.md Abschnitt 4)
+        # Tabellenmaße (--mt-table-*: Schrift, Zeilen- und Kopfhöhe, Tönung) bleiben als Variablen definiert. Mail, Adressbuch
+        # (Maintainer 25.11.2026) und Aufgaben haben keine Tabelle mehr; die Maße sind die der früheren Mail-Tabelle
+        # (docs/design-vorgaben.md Abschnitt 4)
         res = m.js(MAILLIST_JS + r"""
           const out = {};
           const R = el => Math.round(el.getBoundingClientRect().height);
@@ -36860,61 +36840,18 @@ Neu
           out.vars = ["--mt-table-font", "--mt-table-row-h", "--mt-table-head-h", "--mt-table-stripe"].map(v => rootCs.getPropertyValue(v).trim());
           const probe = (v, prop) => { const e = d.createElement("div"); e.style[prop] = v; d.documentElement.append(e); const c = w.getComputedStyle(e)[prop]; e.remove(); return c; };
           out.mail = { headBg: probe("var(--mt-window)", "backgroundColor"), headColor: probe("var(--mt-text-tertiary)", "color") };
-          // Aufgaben (Tabellenansicht)
-          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
-          const c = testCalendar(), saved = [];
-          for (const t of ["Halo Tabelle 1", "Halo Tabelle 2", "Halo Tabelle 3"]) { const x = new CalTodo(); x.title = t; x.calendar = c; saved.push(await c.addItem(x)); }
-          tm.openTab("tasks", {}); await ruhig(1500);
-          const tree = d.getElementById("calendar-task-tree");
-          const btn = d.querySelector("#mcListHeader .mc-lh-more"), popup = d.getElementById("mcTaskFilterPopup");
-          // (unter Linux/xvfb ohne Fenstermanager geht das Menü teils nicht ganz auf – dann über die Einstellung;
-          // activateItem auf einem nicht offenen Menü kehrte dort nie zurück)
-          const pick = async view => { btn.click(); const opened = await until(() => popup.state == "open", 2000); await ruhig(200);
-            const it = popup.querySelector(`menuitem[data-view="${view}"]`);
-            if (opened && it) it.doCommand(); else Services.prefs.setCharPref("extensions.mailcards.taskView", view);
-            await ruhig(600); popup.hidePopup(); await ruhig(200); };
-          const start = Services.prefs.getCharPref("extensions.mailcards.taskView", "list");
-          const pixels = async r => { const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-            cv.width = Math.round(r.width); cv.height = Math.round(r.height); const ctx = cv.getContext("2d");
-            try { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), 1, "white"); ctx.drawImage(bm, 0, 0); }
-            catch { ctx.drawWindow(w, r.left, r.top, r.width, r.height, "white"); }
-            const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
-            return (x, y) => { const i = (Math.round(y) * cv.width + Math.round(x)) * 4; return [data[i], data[i + 1], data[i + 2]]; }; };
-          try {
-            await pick("table");
-            await until(() => tree.mTreeView.rowCount >= 3, 4000);
-            tree.mTreeView.selection.clearSelection(); tree.scrollToRow?.(0); await ruhig(600);
-            const col = [...tree.querySelectorAll("treecol")].find(t => t.getClientRects().length && t.getAttribute("itemproperty") == "title");
-            const tc = tree.querySelector("treechildren").getBoundingClientRect(), rh = tree.rowHeight;
-            const first = tree.getFirstVisibleRow();
-            // Zeilenfarbe rechts in der Zeile (kein Text), je eine gerade und eine ungerade Zeile
-            const px = await pixels({ left: tc.right - 30, top: tc.top, width: 20, height: rh * 2 });
-            const at = row => px(10, (row - first) * rh + rh / 2);
-            out.tasks = { list: d.documentElement.hasAttribute("mc-task-list"), rowH: rh, headFont: csOf(col).fontSize, headH: R(col),
-              headColor: csOf(col).color, even: at(first % 2 ? first + 1 : first), odd: at(first % 2 ? first : first + 1), first };
-          } finally {
-            await pick(start);
-            for (const x of saved) { try { await c.deleteItem(x); } catch {} }
-            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
-          }
+          // (die Tabelle der Aufgaben ist mit der Tabellenansicht gestrichen; die Maße bleiben als Variablen,
+          // --mt-table-stripe tönt noch die Zeilen der Kartenliste)
           return out;""".replace("csOf(", "w.getComputedStyle("))
-        mail, t = res.get("mail") or {}, res.get("tasks") or {}
+        mail = res.get("mail") or {}
         font, rowh, headh, stripe = (res.get("vars") or [""] * 4)
         # --mt-table-font ist „calc(13px * var(--mt-font-scale, 1))“ – bei Standardschrift gilt die Pixelzahl
         font = (re.search(r"[\d.]+px", font or "") or [""])[0]
-        if not (mail and t):
+        if not mail:
             return False, f"{res}"
-        rgb = lambda c: [float(x) for x in re.findall(r"[\d.]+", c)]
-        # erwartete Farbe der ungeraden Aufgabenzeile: Fensterfarbe mit der Tönung darüber
-        win, st = rgb(mail["headBg"]), rgb(stripe)
-        want = [st[i] * st[3] + win[i] * (1 - st[3]) for i in range(3)] if len(st) == 4 and len(win) >= 3 else None
-        ok_vars = font == "13px" and rowh == "28px" and headh == "30px"
-        ok_tasks = (not t["list"] and t["rowH"] == int(rowh.rstrip("px") or 0) and t["headFont"] == font and abs(t["headH"] - int(headh.rstrip("px") or 0)) <= 1
-                    and same_color(t["headColor"], mail["headColor"]) and want is not None
-                    and max(abs(a - b) for a, b in zip(t["odd"], want)) <= 3 and max(abs(a - b) for a, b in zip(t["even"], win)) <= 3)
-        ok = ok_vars and ok_tasks
-        return ok, f"maße={ok_vars} aufgaben={ok_tasks} erwartet={want} {res}"
-    check("Bereiche: Tabelle der Aufgaben nach den Tabellenmaßen (Schrift 13 px, Zeile 28 px, Kopf 30 px, getönte Zeilen, Kopf leise auf Fensterfarbe)", tables_like_mail, results)
+        ok_vars = font == "13px" and rowh == "28px" and headh == "30px" and bool(stripe)
+        return ok_vars, f"maße={ok_vars} {res}"
+    check("Bereiche: Maße der früheren Tabellen (Schrift 13 px, Zeile 28 px, Kopf 30 px, Tönung) bleiben als Variablen des Designs", tables_like_mail, results)
 
     def tasks_list_states():
         # erledigte Aufgaben aufrecht (Thunderbird: kursiv) mit Kreis in der Systemakzentfarbe statt fest #007AFF;

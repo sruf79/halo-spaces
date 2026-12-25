@@ -5269,9 +5269,15 @@ const TASK_LIST_MAX = 640;
 // „board“: Kanban-Ansicht – Karten in Spalten nach Fortschritt (0 %, 1–99 %,
 // 100 %), ohne Detailspalte (Details über das eigene Fenster); Entscheidung des
 // Maintainers vom 9.11.2026
+// Die Tabellenansicht ist gestrichen: ein gespeichertes „table“ gilt als
+// Kartenansicht und wird dabei einmal gelöscht (intern bleibt applyTaskView mit
+// „table“ für den Weg beim Abschalten, der Thunderbirds eigene Ansicht zurückholt)
 function taskView() {
   const v = Services.prefs.getCharPref(TASK_VIEW_PREF, "list");
-  return v == "table" || v == "board" ? v : "list";
+  if (v == "table") {
+    Services.prefs.clearUserPref(TASK_VIEW_PREF);
+  }
+  return v == "board" ? v : "list";
 }
 
 function applyTaskView(win, mode = taskView()) {
@@ -17229,7 +17235,7 @@ class CardEnhancer {
         }
         if (popup.dataset.kind == "view") {
           // „list“ bleibt der gespeicherte Wert (Kompatibilität), heißt aber wie in der Mail „Kartenansicht“
-          popup.replaceChildren(...[["list", "Card View"], ["table", "Table View"], ["board", "Kanban View"]].map(([key, label]) => {
+          popup.replaceChildren(...[["list", "Card View"], ["board", "Kanban View"]].map(([key, label]) => {
             const item = d.createXULElement("menuitem");
             item.setAttribute("type", "radio");
             item.setAttribute("name", "mctaskview");

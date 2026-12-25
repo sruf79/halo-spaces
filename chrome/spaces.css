@@ -2407,64 +2407,6 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   white-space: nowrap;
 }
 
-/* Tabellenansicht der Aufgaben (Erweiterung: ohne mc-task-list) wie die
-   Mail-Tabelle: Zeilen 28 px mit feiner Trennlinie, jede zweite Zeile leicht
-   getönt, Spaltenkopf 30 px in 13 px, Auswahl mit Fokus in Akzentfarbe
-   (Schrift, Kreis und Priorität in Akzentkontrast). Die Listenansicht bleibt
-   luftig wie Apple Erinnerungen, die Aufgaben der Today-Pane
-   (.calendar-task-tree) bleiben, wie sie sind. */
-:root:not([mc-task-list]) #calendar-task-tree > treecols {
-  min-height: var(--mt-table-head-h) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree > treecols > :is(treecol, treecolpicker) {
-  min-height: var(--mt-table-head-h) !important;
-  font-size: var(--mt-table-font) !important;
-  font-weight: 400 !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-row {
-  height: var(--mt-table-row-h) !important;
-  min-height: var(--mt-table-row-h) !important;
-  border-bottom: 1px solid var(--mt-separator) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-row(odd) {
-  background-color: var(--mt-table-stripe) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-row(hover) {
-  background-color: var(--mt-control) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-row(selected) {
-  background-color: var(--mt-selected-unfocused) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-row(selected, focus) {
-  background-color: var(--mt-accent) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-cell-text(selected, focus) {
-  color: var(--mt-accent-text) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree > treechildren::-moz-tree-image(calendar-task-tree-col-completed, selected, focus) {
-  list-style-image: url("resource://mailcards/icons/task-open.svg") !important;
-  -moz-context-properties: stroke !important;
-  stroke: var(--mt-accent-text) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree > treechildren::-moz-tree-image(calendar-task-tree-col-completed, completed, selected, focus) {
-  list-style-image: url("resource://mailcards/icons/task-done.svg") !important;
-  fill: var(--mt-accent-text) !important;
-  stroke: var(--mt-accent) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree > treechildren::-moz-tree-image(calendar-task-tree-col-priority, highpriority, selected, focus) {
-  stroke: var(--mt-accent-text) !important;
-}
-
 /* Detailbereich unten: helle Fläche, Titel groß, Angaben in leiser Schrift */
 /* ohne Auswahl blendet Thunderbird nur die Details aus, den Teiler nicht
    (calendar-task-view.js: displayElement(…) && displayElement(splitter, …)

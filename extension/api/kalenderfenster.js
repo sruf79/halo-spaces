@@ -30,7 +30,7 @@ function quickBounds(w, os) {
 // neues Feld im Schnellfenster gehört hierher, sonst ginge seine Eingabe
 // verloren (tests/logik/schnellfenster.test.mjs)
 const QUICK_FIELDS = ["title", "location", "notes", "allDay", "startDate", "startTime", "endDate", "endTime",
-  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "calendar"];
+  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "priority", "calendar"];
 function quickFieldState(f) {
   return JSON.stringify(QUICK_FIELDS
     .map(k => (f[k].type == "checkbox" ? f[k].checked : String(f[k].value).trim())));
@@ -253,6 +253,8 @@ class EnhancerKalender {
       f.showAs = el("select", {}, ...options([["OPAQUE", tr("Busy")], ["TRANSPARENT", tr("Free")]]));
       // Sichtbarkeit aus Thunderbirds großem Fenster (CLASS), aufgeklappt unter „Show As“
       f.privacy = el("select", {}, ...options([["PUBLIC", tr("Public")], ["PRIVATE", tr("Private")], ["CONFIDENTIAL", tr("Confidential")]]));
+      // Priorität aus Thunderbirds großem Fenster (PRIORITY 0/9/5/1), nur bei Aufgaben
+      f.priority = el("select", {}, ...options([["0", tr("None|priority")], ["9", tr("Low")], ["5", tr("Medium")], ["1", tr("High")]]));
       const row = (label, cls, ...ctrls) => el("div", { class: `mc-qc-row ${cls || ""}` }, el("label", {}, label), el("div", { class: "mc-qc-ctrl" }, ...ctrls));
       f.details = el("div", { class: "mc-qc-details" },
         row(tr("All Day"), "mc-ev", f.allDay),
@@ -263,6 +265,7 @@ class EnhancerKalender {
         row(tr("Alert"), "", f.alert),
         row(tr("Show As"), "mc-ev", f.showAs),
         row(tr("Privacy"), "", f.privacy),
+        row(tr("Priority"), "mc-td", f.priority),
       );
       f.time = el("div", { class: "mc-qc-time mc-qc-card" }, f.summary, f.details);
       f.main = el("div", { class: "mc-qc-main" }, el("div", { class: "mc-qc-card mc-qc-titlecard" }, f.title), f.time);
@@ -333,6 +336,10 @@ class EnhancerKalender {
           f.privacy.value = "PUBLIC";
         }
         f.privacy.disabled = !supported;
+        f.priority.disabled = c?.getProperty("capabilities.priority.supported") === false;
+        if (f.priority.disabled) {
+          f.priority.value = "0";
+        }
       };
       const updateColor = () => {
         root.style.setProperty("--mc-qc-color", color(selectedCalendar()));
@@ -369,6 +376,10 @@ class EnhancerKalender {
         }
         if (f.privacy.value != "PUBLIC") {
           set.push(chosen(f.privacy));
+        }
+        // Priorität nur bei Aufgaben und nur, wenn eine gewählt ist
+        if (state.mode == "task" && f.priority.value != "0") {
+          set.push({ 1: tr("High priority"), 5: tr("Medium priority"), 9: tr("Low priority") }[f.priority.value]);
         }
         f.line2.textContent = set.length ? set.join(" · ") : tr("Add Alert, Repeat or Show As");
       };
@@ -432,6 +443,9 @@ class EnhancerKalender {
           // (keine Zeiterkennung mehr in diesem Fenster: sie nähme beim Weitertippen die übernommene Fälligkeit wieder weg)
           panel.__mcManualTime = true;
           panel.__mcKeep = from.keep || null;
+          // übernommene Priorität (Thunderbird: 1–4 hoch, 5 mittel, 6–9 niedrig) steht im Feld und lässt sich ändern
+          const prio = from.keep?.priority || 0;
+          f.priority.value = prio ? (prio < 5 ? "1" : prio == 5 ? "5" : "9") : "0";
           if (from.keep?.due) {
             f.hasDue.checked = true;
             root.toggleAttribute("data-due", true);
@@ -806,7 +820,7 @@ class EnhancerKalender {
       });
       f.calendar.addEventListener("change", updateColor);
       f.calendar.addEventListener("change", updatePrivacy);
-      for (const input of [f.showAs, f.privacy]) {
+      for (const input of [f.showAs, f.privacy, f.priority]) {
         input.addEventListener("change", updateSummary);
       }
 
@@ -1059,8 +1073,8 @@ class EnhancerKalender {
               item.dueDate = toCal(due, !!panel.__mcKeep?.due && !f.dueTime.value);
             }
           }
-          if (panel.__mcKeep?.priority) {
-            item.priority = panel.__mcKeep.priority;
+          if (+f.priority.value && !f.priority.disabled) {
+            item.priority = +f.priority.value;
           }
           if (panel.__mcKeep?.archived) {
             item.setProperty("X-HALO-ARCHIVED", "1");
@@ -1252,6 +1266,7 @@ class EnhancerKalender {
     panel.__mcResetCustom?.();
     f.showAs.value = "OPAQUE";
     f.privacy.value = "PUBLIC";
+    f.priority.value = "0";
     // Tag: in der Today-Pane der dort gewählte Tag, sonst heute; Beginn zur
     // nächsten vollen Stunde, eine Stunde lang
     const now = zoneNow();

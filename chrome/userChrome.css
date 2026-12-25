@@ -7985,12 +7985,53 @@ ul[is="customization-palette"] .preview-label {
 #activityManager ul.activityview {
   flex: 0 1 auto !important;
   border: none !important;
-  border-radius: 12px !important;
+  background-color: transparent !important;
+}
+
+/* Fenster „Activity“ wie Apple Mail: Laufendes (mc-run, setzt hookActivityWindow) ohne Fläche über den beendeten
+   Zeilen, die zusammen die graue Karte bilden (mc-card, oben mc-top, unten mc-bottom) */
+#activityManager ul#activityView {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+#activityManager ul#activityView > li {
+  flex: none !important;
+}
+
+#activityManager ul#activityView > li[mc-run] {
+  order: -1 !important;
+}
+
+#activityManager ul#activityView > li[mc-card] {
   background-color: var(--mt-control) !important;
 }
 
-#activityManager ul.activityview:empty {
-  background-color: transparent !important;
+#activityManager ul#activityView > li[mc-top] {
+  border-start-start-radius: 12px !important;
+  border-start-end-radius: 12px !important;
+}
+
+#activityManager ul#activityView > li[mc-bottom] {
+  border-end-start-radius: 12px !important;
+  border-end-end-radius: 12px !important;
+}
+
+/* leer: nur „No activity“, mittig, in der leisesten Textfarbe */
+#activityManager ul#activityView:empty {
+  flex: 1 1 auto !important;
+  justify-content: center !important;
+  align-items: center !important;
+}
+
+#activityManager ul#activityView:empty::after {
+  content: attr(mc-empty) !important;
+  color: var(--mt-text-tertiary, var(--mt-text-secondary)) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+#activityManager #activityContainer:not([mc-clearable]) #clearListButton {
+  display: none !important;
 }
 
 /* Gruppen (mehrere Vorgänge eines Kontos): Überschrift klein und grau, ihre
@@ -7998,6 +8039,11 @@ ul[is="customization-palette"] .preview-label {
 #activityManager li.activitygroup > ul.activityview {
   border-radius: 0 !important;
   background-color: transparent !important;
+}
+
+/* Gruppenüberschrift nur über Beendetem (designer 23.12.2026) */
+#activityManager li.activitygroup[mc-run] > h2.contextDisplayText {
+  display: none !important;
 }
 
 #activityManager h2.contextDisplayText {
@@ -8015,8 +8061,9 @@ ul[is="customization-palette"] .preview-label {
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
 }
 
-/* feine Linie zwischen den Zeilen, ab der Schrift */
-#activityManager li:is(.activityitem, .activitygroup) + li:is(.activityitem, .activitygroup) {
+/* feine Linie zwischen den Zeilen, ab der Schrift (oberste Karte ohne; Laufendes eigene Linie unten) */
+#activityManager li.activitygroup li.activityitem + li.activityitem:not([mc-run]),
+#activityManager ul#activityView > li[mc-card]:not([mc-top]) {
   background-image: linear-gradient(var(--mt-separator), var(--mt-separator)) !important;
   background-repeat: no-repeat !important;
   background-position: 56px 0 !important;
@@ -8069,6 +8116,81 @@ ul[is="customization-palette"] .preview-label {
 #activityManager li.activityitem > .progressmeter {
   block-size: 4px !important;
   margin-block: 4px !important;
+}
+
+/* laufende Zeile (49 hoch): Text ab 32, Balken 8 hoch ab 147 bei 300 Breite, Linie von 20 bis 280; ohne Symbol */
+#activityManager li.activityitem[mc-run] {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) clamp(100px, 33.3vw, 160px) !important;
+  column-gap: 0 !important;
+  align-items: center !important;
+  min-block-size: 49px !important;
+  box-sizing: border-box !important;
+  padding: 0 33px 0 12px !important;
+  background-image: linear-gradient(var(--mt-act-line, #D2D2D2), var(--mt-act-line, #D2D2D2)) !important;
+  background-repeat: no-repeat !important;
+  background-position: 0 100% !important;
+  background-size: 100% var(--mt-hairline) !important;
+}
+
+#activityManager li.activitygroup li.activityitem[mc-run] {
+  padding-inline-start: 0 !important;
+}
+
+#activityManager li.activityitem[mc-run] > img {
+  display: none !important;
+}
+
+#activityManager li.activityitem[mc-run] > .displayText {
+  grid-column: 1 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  padding-inline-end: 8px !important;
+}
+
+#activityManager li.activityitem[mc-run] > .progressmeter {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  block-size: 8px !important;
+  margin: 0 !important;
+  appearance: none !important;
+  border: none !important;
+  border-radius: 999px !important;
+  background-color: var(--mt-control-hover) !important;
+  overflow: hidden !important;
+}
+
+#activityManager li.activityitem[mc-run] > .progressmeter::-moz-progress-bar {
+  appearance: none !important;
+  border-radius: 999px !important;
+  background-color: AccentColor !important;
+}
+
+#activityManager:-moz-window-inactive li.activityitem[mc-run] > .progressmeter::-moz-progress-bar {
+  background-color: #AAAAAA !important;
+}
+
+/* Status („Paused“ …) nur, wenn vorhanden, in der zweiten Zeile unter dem Text */
+#activityManager li.activityitem[mc-run] > .statusText {
+  grid-column: 1 / -1 !important;
+  grid-row: 2 !important;
+  padding-block-end: 6px !important;
+}
+
+#activityManager li.activityitem[mc-run] > .statusText:empty {
+  display: none !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  #activityManager { --mt-act-line: var(--mt-separator); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #activityManager li.activityitem[mc-run] > .progressmeter:indeterminate::-moz-progress-bar {
+    animation: none !important;
+  }
 }
 
 #activityManager #clearListButton {

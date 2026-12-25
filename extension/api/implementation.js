@@ -1797,6 +1797,72 @@ function fixFieldColons(doc, changed) {
     }
   }
 }
+// Aktivitätsfenster wie Apple Mail „Activity“: Titel, erste Größe 300 × 165 (nur ohne gemerkte Größe), Laufendes
+// über Beendetem, leerer Zustand, „Clear List“ nur mit Beendetem; dazu der Balken-Fehler von Thunderbird
+// (onProgressChanged nimmt den ersten Balken des Fensters statt den eigenen). Aussehen: userChrome.css „Aktivitäten“
+function hookActivityWindow(win) {
+  const url = "chrome://messenger/content/activity.xhtml";
+  const root = win.document.documentElement;
+  if (root && !Services.xulStore.hasValue(url, "activityManager", "width")) {
+    root.setAttribute("width", "300");
+    root.setAttribute("height", "165");
+  }
+  win.addEventListener("DOMContentLoaded", () => {
+    const doc = win.document;
+    doc.querySelector("title")?.removeAttribute("data-l10n-id");
+    doc.title = tr("Activity");
+    const view = doc.getElementById("activityView");
+    if (!view) {
+      return;
+    }
+    view.setAttribute("mc-empty", tr("No activity"));
+    const meterOf = li => li.querySelector(":scope > progress.progressmeter");
+    const running = li => !!(meterOf(li) && !meterOf(li).hidden);
+    const tidy = () => {
+      for (const li of view.querySelectorAll("li[is='activity-process-item']")) {
+        const meter = meterOf(li);
+        if (meter && !li.__mcFixed) {
+          li.__mcFixed = true;
+          li.activityListener.onProgressChanged = (act, statusText, done, total) => {
+            if (total == 0) {
+              meter.removeAttribute("value");
+            } else {
+              meter.value = (100.0 * done) / total;
+            }
+            li.statusText = statusText;
+          };
+          li.activityListener.onProgressChanged(li.activity, li.activity.lastStatusText, li.activity.workUnitComplete,
+            li.activity.totalWorkUnits);
+        }
+        const text = li.querySelector(".displayText");
+        if (text) {
+          text.title = text.textContent;
+        }
+      }
+      for (const li of view.querySelectorAll("li.activityitem")) {
+        li.toggleAttribute("mc-run", running(li));
+      }
+      const cards = [];
+      for (const li of [...view.children].filter(c => c.localName == "li")) {
+        const run = li.classList.contains("activitygroup") ? [...li.querySelectorAll("li.activityitem")].some(running) : running(li);
+        li.toggleAttribute("mc-run", run);
+        li.toggleAttribute("mc-card", !run);
+        li.removeAttribute("mc-top");
+        li.removeAttribute("mc-bottom");
+        if (!run) {
+          cards.push(li);
+        }
+      }
+      cards[0]?.setAttribute("mc-top", "");
+      cards.at(-1)?.setAttribute("mc-bottom", "");
+      doc.getElementById("activityContainer")?.toggleAttribute("mc-clearable",
+        [...view.querySelectorAll("li.activityitem")].some(li => !running(li)));
+    };
+    new win.MutationObserver(tidy).observe(view, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    tidy();
+  }, { once: true });
+}
+
 function hookFieldColons(win) {
   const doc = win.document;
   if (!doc?.documentElement || doc.__mcFieldColons) {
@@ -12516,6 +12582,9 @@ class CardEnhancer {
               title?.removeAttribute("data-l10n-id");
               fw.document.title = tr(ruleTitle);
             }, { once: true });
+          }
+          if (url.startsWith("chrome://messenger/content/activity.xhtml") && doc.defaultView) {
+            hookActivityWindow(doc.defaultView);
           }
           // Eigenschaften eines Kalenders aus dem Bereich Aufgaben: „List Info“
           if (url.startsWith("chrome://calendar/content/calendar-properties-dialog.xhtml") && doc.defaultView) {

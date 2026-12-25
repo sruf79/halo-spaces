@@ -10436,7 +10436,8 @@ def dialog_checks(m, results):
             await bis(() => ad.querySelectorAll("li.activityitem").length >= 2, "zwei Zeilen", 4000); await ruhig(600);
             const cs = e => aw.getComputedStyle(e), R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
             const list = ad.getElementById("activityView"), rows = [...ad.querySelectorAll("li.activityitem")], btn = ad.getElementById("clearListButton");
-            out.list = { radius: cs(list).borderTopLeftRadius, bg: cs(list).backgroundColor, border: cs(list).borderBottomWidth, rect: R(list) };
+            // die graue Karte bilden seit „Activity“ die beendeten Zeilen (oberste mit Radius 12), die Liste selbst ist ohne Fläche
+            out.list = { radius: cs(rows[0]).borderTopLeftRadius, bg: cs(rows[0]).backgroundColor, border: cs(list).borderBottomWidth, rect: R(list), listBg: cs(list).backgroundColor };
             out.rows = rows.map(li => { const img = li.querySelector("img"), ic = cs(img);
               return { img: ic.content.includes("resource://mailcards/icons/") ? ic.content.split("/").pop().replace(/[")]/g, "") : ic.content, box: R(img).slice(2),
                        imgBg: ic.backgroundColor, status: cs(li.querySelector(".statusText")).color, time: cs(li.querySelector(".dateTime")).color,
@@ -10452,7 +10453,7 @@ def dialog_checks(m, results):
           return out;""")
         rows = res.get("rows") or []
         ok = (res["list"]["radius"] == "12px" and same_color(res["list"]["bg"], res["control"]) and res["list"]["border"] == "0px"
-              and len(rows) == 2 and sorted(r["img"] for r in rows) == ["cloud-download.svg", "trash.svg"]
+              and rgba_alpha(res["list"]["listBg"]) == 0 and len(rows) == 2 and sorted(r["img"] for r in rows) == ["cloud-download.svg", "trash.svg"]
               and all(r["box"] == [32, 32] and same_color(r["imgBg"], res["hover"]) and same_color(r["status"], res["secondary"])
                       and same_color(r["time"], res["secondary"]) for r in rows)
               and [r["line"] for r in rows] == [False, True] and res["list"]["rect"][0] == 20
@@ -10460,6 +10461,49 @@ def dialog_checks(m, results):
               and same_color(res["btn"]["bg"], res["control"]) and rgba_alpha(res["emptyBg"]) == 0)
         return ok, f"{res}"
     check("Aktivitäten: graue Liste (Radius 12) mit halo-Symbolen im grauen Quadrat, Zeit und Konto grau, feine Linie zwischen den Zeilen; „Clear List“ grauer Textknopf unten links mit 20 px Rand", activity_list, results)
+
+    def activity_running():
+        # Fenster „Activity“ wie Apple Mail: Titel, laufender Vorgang ohne Symbol (49 hoch, Balken 8 hoch, Text ab 12 in der Karte
+        # = 32 im Fenster), zwei Vorgänge zeigen je den eigenen Wert (Thunderbird setzte immer den Wert am ersten Balken),
+        # Laufendes steht über Beendetem, leer zeigt den Text ohne „Clear List“. Vorgänge ohne Netz angelegt
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const am = Cc["@mozilla.org/activity-manager;1"].getService(Ci.nsIActivityManager);
+          const leeren = () => { am.cleanUp(); for (const a of am.getActivities()) { try { am.removeActivity(a.id); } catch {} } };
+          leeren();
+          const ids = [], procs = [];
+          const mk = (text, done) => { const p = Cc["@mozilla.org/activity-process;1"].createInstance(Ci.nsIActivityProcess);
+            p.init(text, null); p.state = Ci.nsIActivityProcess.STATE_INPROGRESS; ids.push(am.addActivity(p)); p.setProgress("", done, 100); procs.push(p); };
+          const e = Cc["@mozilla.org/activity-event;1"].createInstance(Ci.nsIActivityEvent);
+          e.init("Deleted 6 messages from Inbox", null, "Local Folders", Date.now(), Date.now()); e.iconClass = "deleteMail"; ids.push(am.addActivity(e));
+          mk("Synchronizing folder A", 20); mk("Synchronizing folder B", 70);
+          later(() => w.openActivityMgr());
+          const aw = await winUrl("activity.xhtml"); if (!aw) throw new Error("Aktivitäten nicht offen");
+          const ad = aw.document, out = {};
+          try {
+            await bis(() => ad.querySelectorAll("li.activityitem[mc-run]").length >= 2, "zwei laufende Zeilen", 4000); await ruhig(600);
+            const cs = (x, p) => aw.getComputedStyle(x, p), R = x => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+            const run = [...ad.querySelectorAll("li.activityitem[mc-run]")];
+            out.title = ad.title;
+            out.rows = run.map(li => ({ h: R(li)[3], img: cs(li.querySelector("img")).display, meterH: R(li.querySelector("progress"))[3],
+                                        textLeft: R(li.querySelector(".displayText"))[0] - R(li)[0], value: Math.round(li.querySelector("progress").value) }));
+            out.values = out.rows.map(r => r.value).sort((x, y) => x - y);
+            const done = ad.querySelector("li.activityitem:not([mc-run])");
+            out.runningFirst = !!done && R(run[0])[1] < R(done)[1] && R(run[1])[1] < R(done)[1];
+            out.clearShown = cs(ad.getElementById("clearListButton")).display != "none";
+            for (const id of ids) { try { am.removeActivity(id); } catch {} }
+            leeren();
+            await bis(() => !ad.querySelector("li.activityitem"), "Liste leer", 3000); await ruhig(300);
+            out.emptyText = cs(ad.getElementById("activityView"), "::after").content; out.clearEmpty = cs(ad.getElementById("clearListButton")).display;
+          } finally { for (const id of ids) { try { am.removeActivity(id); } catch {} } await shut(aw); }
+          return out;""")
+        rows = res.get("rows") or []
+        ok = (res.get("title") in ("Activity", "Aktivität", "Activité", "Actividad", "Attività") and len(rows) == 2
+              and all(abs(r["h"] - 49) <= 1 and r["img"] == "none" and r["meterH"] == 8 and abs(r["textLeft"] - 12) <= 1 for r in rows)
+              and res["values"] == [20, 70] and res["runningFirst"] and res["clearShown"]
+              and any(t in res["emptyText"] for t in ("No activity", "Keine Aktivität", "Aucune activité", "Sin actividad", "Nessuna attività"))
+              and res["clearEmpty"] == "none")
+        return ok, f"{res}"
+    check("Aktivitäten: laufende Vorgänge ohne Symbol (49 hoch, Balken 8 hoch), je eigener Wert, über Beendetem; leer mit Text und ohne „Clear List“", activity_running, results)
 
 
 FOLDER_JS = r"""

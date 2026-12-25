@@ -684,6 +684,7 @@ class ConversationCards {
       const now = keep.text != null && t ? t.top + keep.text * z : anchor.getBoundingClientRect().top + (keep.head ?? 0);
       box.scrollTop += now - y;
     }
+    showMailZoom(box, z);
   }
 
   // Karte einer Mail (noch leer, loadCard füllt sie); eigene Mail: in einem

@@ -48,3 +48,11 @@ test("Zoom: der Punkt unter dem Zeiger bleibt beim Zoomen stehen", () => {
   // am linken Rand bleibt der Stand
   assert.equal(zoomScrollKeep(40, 0, 1.25, 2), 40);
 });
+
+test("Zoom: die eingeblendete Stufe steht in ganzen Prozent im Zahlenformat der Sprache", () => {
+  const { zoomPercentText } = lade();
+  assert.equal(zoomPercentText(1.25, "en-US"), "125%");
+  assert.equal(zoomPercentText(1.254, "de-DE"), "125 %");
+  assert.equal(zoomPercentText(0.5, "fr-FR").replace(/\D/g, ""), "50");
+  assert.equal(zoomPercentText(1, "de-DE"), "100 %");
+});

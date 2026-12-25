@@ -7385,6 +7385,54 @@ unified-toolbar {
   font-weight: 600;
 }
 
+/* ---------- Zoomstufe der Mailansicht ----------
+   (#mcZoomInfo, setzt die Erweiterung beim Zoomen): Kapsel mit nur der Zahl,
+   waagrecht mittig 12 px unter der Oberkante des Mailtexts bzw. der
+   Konversation; Fläche, Kante und Schatten wie „Senden rückgängig“, gleich
+   breite Ziffern (zittert beim stufenlosen Zoomen nicht). Nur Deckkraft:
+   0,12 s ein, 0,25 s aus; Klicks und Scrollen gehen hindurch */
+#mcZoomInfo {
+  position: fixed;
+  z-index: 20;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  min-width: 64px;
+  padding: 0 14px;
+  border-radius: var(--mt-radius-capsule, 999px);
+  background: var(--mt-tooltip-bg, var(--mt-window));
+  box-shadow: 0 0 0 0.5px var(--mt-tooltip-border, rgba(0, 0, 0, 0.15)), 0 6px 20px rgba(0, 0, 0, 0.18);
+  font: 600 calc(13px * var(--mt-font-scale, 1)) var(--mt-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--mt-text);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 250ms ease-out;
+}
+
+#mcZoomInfo[mc-show] {
+  opacity: 1;
+  transition-duration: 120ms;
+}
+
+#mcZoomInfo .mc-zi-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #mcZoomInfo {
+    transition: none;
+  }
+}
+
 /* ---------- Toolbar anpassen ----------
    Thunderbird blendet dabei nur die eigene Toolbar, Bereiche-Leiste und
    Fensterinhalt aus und lässt die Zeile auf 22 px schrumpfen – unsere

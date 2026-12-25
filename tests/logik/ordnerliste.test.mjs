@@ -131,3 +131,72 @@ test("Ordnerliste Abschnitte: Eingabe- und Leertaste auf dem Pfeil lösen aus, P
   assert.equal(keyStationPress(taste("ArrowDown"), tw, () => n++), false);
   assert.equal(n, 2);
 });
+
+// Pfeil rechts/links: Zeilen-Attrappe mit Eltern-Kette (classList, querySelector, contains, parentNode.closest)
+function seitenZeile(name, { eltern = null, offen = false, kinder = [] } = {}) {
+  const z = {
+    name, kinder, eltern,
+    classList: { contains: c => (c == "children" && kinder.length > 0) || (c == "collapsed" && kinder.length > 0 && !offen) },
+    querySelector: () => (kinder.length ? kinder[0] : null),
+    contains: r => kinder.some(k => k == r || k.contains(r)),
+    parentNode: { closest: () => eltern },
+  };
+  return z;
+}
+
+test("Ordnerliste Pfeil rechts: erstes Kind ausgeblendet, das zweite sichtbare wird gewählt", () => {
+  const { folderSideTarget } = lade();
+  const k1 = seitenZeile("k1"), k2 = seitenZeile("k2");
+  const lokal = seitenZeile("Lokal", { offen: true, kinder: [k1, k2] });
+  assert.equal(folderSideTarget([lokal, k2], lokal, true), k2);
+});
+
+test("Ordnerliste Pfeil rechts: erstes Kind sichtbar, zugeklappt oder ohne Kinder lässt Thunderbird machen", () => {
+  const { folderSideTarget } = lade();
+  const k1 = seitenZeile("k1"), k2 = seitenZeile("k2");
+  const offen = seitenZeile("Offen", { offen: true, kinder: [k1, k2] });
+  assert.equal(folderSideTarget([offen, k1, k2], offen, true), undefined);
+  const zu = seitenZeile("Zu", { offen: false, kinder: [k1, k2] });
+  assert.equal(folderSideTarget([zu], zu, true), undefined);
+  assert.equal(folderSideTarget([k1], k1, true), undefined);
+});
+
+test("Ordnerliste Pfeil rechts: erstes Kind sichtbar, aber ein anderes Kind steht gezeichnet davor, dieses wird gewählt", () => {
+  const { folderSideTarget } = lade();
+  const k1 = seitenZeile("k1"), k2 = seitenZeile("k2");
+  const lokal = seitenZeile("Lokal", { offen: true, kinder: [k1, k2] });
+  assert.equal(folderSideTarget([lokal, k2, k1], lokal, true), k2);
+});
+
+test("Ordnerliste Pfeil rechts: alle Kinder ausgeblendet, nichts wird gewählt", () => {
+  const { folderSideTarget } = lade();
+  const k1 = seitenZeile("k1"), k2 = seitenZeile("k2");
+  const lokal = seitenZeile("Lokal", { offen: true, kinder: [k1, k2] });
+  assert.equal(folderSideTarget([lokal], lokal, true), null);
+});
+
+test("Ordnerliste Pfeil links: ausgeblendete Elternzeile wird übersprungen, das Konto gewählt", () => {
+  const { folderSideTarget } = lade();
+  const konto = seitenZeile("Konto");
+  const gmail = seitenZeile("[Gmail]", { eltern: konto });
+  const wichtig = seitenZeile("Wichtig", { eltern: gmail });
+  assert.equal(folderSideTarget([konto, wichtig], wichtig, false), konto);
+});
+
+test("Ordnerliste Pfeil links: sichtbare Elternzeile, offene Zeile mit Kindern lässt Thunderbird machen", () => {
+  const { folderSideTarget } = lade();
+  const konto = seitenZeile("Konto");
+  const ordner = seitenZeile("Ordner", { eltern: konto });
+  assert.equal(folderSideTarget([konto, ordner], ordner, false), undefined);
+  const sub = seitenZeile("Sub");
+  const mitKind = seitenZeile("MitKind", { eltern: konto, offen: true, kinder: [sub] });
+  assert.equal(folderSideTarget([mitKind], mitKind, false), undefined);
+});
+
+test("Ordnerliste Pfeil links: keine sichtbare Zeile darüber, nichts wird gewählt", () => {
+  const { folderSideTarget } = lade();
+  const konto = seitenZeile("Konto");
+  const gmail = seitenZeile("[Gmail]", { eltern: konto });
+  const wichtig = seitenZeile("Wichtig", { eltern: gmail });
+  assert.equal(folderSideTarget([wichtig], wichtig, false), null);
+});

@@ -510,8 +510,8 @@ const Weather = {
         }
         where.place = null;
       }
-      // während der Ortung oder Ortssuche ausgeschaltet: kein Abruf mehr
-      if (!this.enabled()) {
+      // während der Ortung oder Ortssuche ausgeschaltet oder neu gewählt: kein Abruf mehr
+      if (!this.enabled() || !latest()) {
         this.show();
         return;
       }

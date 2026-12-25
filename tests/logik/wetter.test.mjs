@@ -88,3 +88,36 @@ test("Wetter: Ortungsfehler ohne Koordinaten bleibt Fehler, kein Wiederholen", a
   assert.equal(r.st.status, "unavailable");
   assert.equal(r.ortungen, 1);
 });
+
+test("Wetter: überholte Ortung sendet keinen Abruf mehr (neuere Wahl gilt)", async () => {
+  const x = lade();
+  const W = x.Weather;
+  let gespeichert = { for: "", status: "ok", time: 1 };
+  const abrufe = [];
+  x.context.Services.wm.getMostRecentWindow = () => ({});
+  x.context.Services.prefs.getBoolPref = () => true;
+  W.enabled = () => true;
+  W.state = () => gespeichert;
+  W.save = s => { gespeichert = s; };
+  W.show = () => {};
+  W.recent = () => [];
+  let frei;
+  let aufruf = 0;
+  W.locate = () => {
+    aufruf++;
+    if (aufruf == 1) {
+      return new Promise(r => { frei = r; });
+    }
+    return Promise.resolve({ lat: 1, lon: 2 });
+  };
+  x.context.fetchWithTimeout = async (win, url) => {
+    abrufe.push(url);
+    return { ok: true, status: 200, text: async () => JSON.stringify({ current: { weather_code: 0, is_day: 1, temperature_2m: 5 }, timezone: "Europe/Vienna" }) };
+  };
+  const alt = W.refresh(true);
+  await W.refresh(true);
+  frei({ lat: 40, lon: 40 });
+  await alt;
+  assert.equal(abrufe.length, 1);
+  assert.ok(abrufe[0].includes("latitude=1&"));
+});

@@ -527,12 +527,13 @@ class EnhancerHaloFenster {
         cityInput.hidden = false;
       }
     };
+    let locating = 0; // laufende „My Location“-Anfragen dieser Seite
     const weather = radios($("weather-group"), weatherDone, async v => {
       showWeather(v);
       hint(weatherPage, "");
       cityInput.hidden = v != "city";
       if (v != "city") {
-        hideSuggest();
+        stopSuggest(); // auch wartenden Zeitgeber und laufende Suche verwerfen (sonst klappt die Liste unter „Not now“ auf)
       }
       settingsLink.hidden = true;
       if (v == "off") {
@@ -543,7 +544,13 @@ class EnhancerHaloFenster {
       } else if (v == "here") {
         status.classList.remove("bad");
         status.textContent = tr("Locating …");
-        const r = await api.setWeather(true, "");
+        locating++;
+        let r;
+        try {
+          r = await api.setWeather(true, "");
+        } finally {
+          locating--;
+        }
         // inzwischen anders gewählt: diese Wahl gilt
         if (weather.value != "here") {
           return;
@@ -558,6 +565,11 @@ class EnhancerHaloFenster {
           weatherResult(r);
         }
       } else {
+        // „City …“ während „Locating …“: bis eine Stadt übernommen ist, gilt auch gespeichert wieder die letzte
+        // gelungene Wahl (sonst bliebe „Wetter an mit Standort“ stehen, obwohl die Seite etwas anderes zeigt)
+        if (locating) {
+          keepWeather();
+        }
         cityInput.value = placeDone;
         cityInput.focus();
       }
@@ -631,6 +643,10 @@ class EnhancerHaloFenster {
           b.type = "button";
           b.setAttribute("role", "option");
           b.addEventListener("click", async () => {
+            if (weather.value != "city") {
+              stopSuggest();
+              return;
+            }
             cityInput.value = p.label;
             hideSuggest();
             status.classList.remove("bad");

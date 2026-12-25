@@ -63,6 +63,13 @@ test("Ordnerliste Tasten: eine gewählte, ausgeblendete Zeile bleibt erreichbar"
   assert.deepEqual(folderKeyRows([a, b]).map(r => r.name), ["Inbox", "Leer"]);
 });
 
+test("Ordnerliste Tasten: Thunderbirds gewählte Zeile ohne Klasse „selected“ (neu eingefügt, ausgeblendet) bleibt in rows", () => {
+  const { folderKeyRows } = lade();
+  const a = zeile("Inbox"), such = zeile("Suchordner", { zu: true });
+  assert.deepEqual(folderKeyRows([a, such], such).map(r => r.name), ["Inbox", "Suchordner"]);
+  assert.deepEqual(folderKeyRows([a, such], null).map(r => r.name), ["Inbox"]);
+});
+
 test("Ordnerliste Tasten: aufgelöste Zeile („[Gmail]“) fällt heraus, ihre Unterzeile bleibt, gewählt bleibt sie erreichbar", () => {
   const { folderKeyRows } = lade();
   const g = zeile("[Gmail]", { aufgeloest: true }), sub = zeile("Wichtig");

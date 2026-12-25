@@ -1694,6 +1694,7 @@ KREIS_JS = r"""
   const kreisDiff = (a, b, x, y) => { const i = (y * a.w + x) * 4; return Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 1] - b.d[i + 1]) + Math.abs(a.d[i + 2] - b.d[i + 2]); };
   const kreisCss = "data:text/css," + encodeURIComponent("#unifiedToolbarContent .button-icon, #composeToolbar2 .toolbarbutton-icon, #spacesPinnedButton .toolbarbutton-icon, "
     + "#mcListHeader .mc-lh-tools > button::before { opacity: 0 !important; } * { transition: none !important; }");
+  const kreisOhneDruckKreis = "data:text/css," + encodeURIComponent(":root { --mt-cap-down-dot: transparent !important; }");
   const kreis = async (win, kapsel, symbol, sperren) => {
     const wu = win.windowUtils, k = kapsel.getBoundingClientRect(), s = symbol.getBoundingClientRect();
     const R = { left: s.left - 4, top: k.top - 6, width: s.width + 8, height: k.height + 12 };
@@ -1710,12 +1711,22 @@ KREIS_JS = r"""
       const g0 = zeilen[0] / kreisK, g1 = (zeilen[zeilen.length - 1] + 1) / kreisK;
       const cx = Math.round((s.left + s.width / 2 - R.left) * kreisK);
       for (const [st, cls] of [["maus", [":hover"]], ["gedrueckt", [":hover", ":active"]]]) {
-        await lock(cls, true); const bild = await kreisBild(win, R); await lock(cls, false);
+        await lock(cls, true); const bild = await kreisBild(win, R);
+        // Kapseln, die gedrückt als Ganzes hell werden und wachsen (Maintainer 22.12.2026, designer Antwort 7: Kreis gedrückt
+        // blasser mit --mt-cap-down-dot): verglichen wird dann mit derselben gedrückten Kapsel ohne Kreis, sonst wäre der
+        // „Kreis“ die ganze Kapsel; wo --mt-cap-down-dot nicht malt (z. B. Verfassen), bleibt die Ruhe der Vergleich
+        let basis = leer, vergleich = "ruhe";
+        if (st == "gedrueckt") {
+          wu.loadSheetUsingURIString(kreisOhneDruckKreis, wu.AUTHOR_SHEET); await ruhig(250);
+          let ohne; try { ohne = await kreisBild(win, R); } finally { wu.removeSheetUsingURIString(kreisOhneDruckKreis, wu.AUTHOR_SHEET); await ruhig(250); }
+          for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, ohne, cx, y) >= 12) { basis = ohne; vergleich = "gedrückt ohne Kreis"; break; }
+        }
+        await lock(cls, false);
         // Kreis: senkrecht durch die Mitte des Symbols, alles sichtbar Veränderte (auch der feine Schatten)
-        const ys = []; for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, leer, cx, y) >= 12) ys.push(y);
-        if (!ys.length) { out[st] = { keinKreis: true }; continue; }
+        const ys = []; for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, basis, cx, y) >= 12) ys.push(y);
+        if (!ys.length) { out[st] = { keinKreis: true, vergleich }; continue; }
         const k0 = ys[0] / kreisK, k1 = (ys[ys.length - 1] + 1) / kreisK, r2 = v => Math.round(v * 100) / 100;
-        out[st] = { oben: r2(g0 - k0), unten: r2(k1 - g1), mitte: r2((k0 + k1) / 2 - (g0 + g1) / 2), kreis: [r2(k0 - 6), r2(k1 - 6)], glyphe: [r2(g0 - 6), r2(g1 - 6)] };
+        out[st] = { oben: r2(g0 - k0), unten: r2(k1 - g1), mitte: r2((k0 + k1) / 2 - (g0 + g1) / 2), kreis: [r2(k0 - 6), r2(k1 - 6)], glyphe: [r2(g0 - 6), r2(g1 - 6)], vergleich };
       }
     } finally { wu.removeSheetUsingURIString(kreisCss, wu.AUTHOR_SHEET); await ruhig(250); }
     return out; };"""
@@ -3210,9 +3221,11 @@ PLANUNG_JS = r"""
           const row = () => tree.querySelector('li[data-mode="smart"] > ul > li[data-mc-scheduled]');
           const shown = () => !!row() && vis(row());
           const um = (tage, stunde) => { const t = new Date(); t.setDate(t.getDate() + tage); t.setHours(stunde, 0, 0, 0); return t.getTime(); };
+          // geplant wie von der heutigen Fassung (X-Halo-Scheduled „<Zeit> <Kennung>“); ein Entwurf nur mit X-Halo-Send-At
+          // stammt aus einer früheren Fassung und gilt ohne Nachweis nicht als geplant (eigene Prüfungen unter „Testkonto“)
           const entwurf = (o, subject, at, alter = 1) => o.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(["From: Halo Test <halo@example.invalid>",
             "To: Anna Beispiel <anna@example.invalid>", `Subject: ${subject}`, `Date: ${rfc(new Date(Date.now() - alter * 86400000))}`,
-            `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, ...(at ? [`X-Halo-Send-At: ${at}`] : []), "MIME-Version: 1.0",
+            `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, ...(at ? [`X-Halo-Scheduled: ${at} halo-${subject.replace(/\W/g, "")}`] : []), "MIME-Version: 1.0",
             "Content-Type: text/plain; charset=UTF-8", "", "Erfundener Entwurf.", ""].join("\r\n"));
           const liste = () => [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i).mime2DecodedSubject);
           const karte = subject => [...a3.threadTree.querySelectorAll('tr[is="thread-card"]')].find(r => vis(r) && r.querySelector(".subject")?.textContent.includes(subject));
@@ -6748,6 +6761,10 @@ def reading_checks(m, results):
           const tree = a3.document.getElementById("folderTree");
           const row = () => tree.querySelector('li[data-mode="smart"] li[data-mc-starred]');
           const shown = () => !!row() && vis(row());
+          // Favoriten schaltet halo.spaces erst mit einem Posteingang ein (mit --only und in der Wiederholung gibt es hier
+          // noch keinen; ohne Favoriten stünde „Starred“ im eigenen Abschnitt), wie in der Prüfung zu „Send Later“
+          const modi = a3.folderPane.activeModes; if (!modi.includes("smart")) { a3.folderPane.activeModes = ["smart", ...modi]; await ruhig(500); }
+          try {
           for (const h of [...f.messages]) if (h.isFlagged) f.markMessagesFlagged([h], false);
           await ruhig(1500);
           const out = { before: shown() };
@@ -6766,7 +6783,10 @@ def reading_checks(m, results):
           // im Bereich „Alle Ordner“ taucht der Suchordner nie auf
           out.hiddenInAll = [...tree.querySelectorAll('li[data-mode="all"] li')].filter(li => /halo\.spaces starred/.test(li.uri || "") && vis(li)).length;
           a3.displayFolder(f.URI); await ruhig(800);
-          return out;""")
+          return out;
+          } finally {
+            if (!modi.includes("smart")) { a3.folderPane.activeModes = modi; await ruhig(300); }
+          }""")
         fl, v = res.get("flagged") or {}, res.get("view") or {}
         ok = (res.get("before") is False and fl.get("shown") and fl.get("name") in ("Starred", "Markiert")
               and v.get("rows") == 1 and v.get("subject") == "Halo Kontakt" and res.get("after") is False and res.get("hiddenInAll") == 0)
@@ -9534,7 +9554,10 @@ def dialog_checks(m, results):
         res = m.js(COMPOSE_CHECK_JS + r"""
           tm.switchToTab(0); await ruhig(300);
           w.openPreferencesTab("paneGeneral");
-          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("preferencesContainer") && tm.currentTabInfo.browser.contentWindow.gPrivacyPane, "Einstellungen-Tab geladen", 10000);
+          // (gSubDialog ist ein Lazy-Getter, der #dialogTemplate beim ersten Zugriff einmal liest; die Vorlage steht am
+          // Ende von preferences.xhtml, gPrivacyPane schon in der Mitte: erst nach dem ganzen Dokument öffnen, sonst
+          // bleibt die Vorlage null und open() bricht mit „template is null“ ab)
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.readyState == "complete" && tm.currentTabInfo.browser.contentDocument.getElementById("dialogTemplate") && tm.currentTabInfo.browser.contentWindow.gPrivacyPane, "Einstellungen-Tab geladen", 10000);
           const tab = tm.currentTabInfo, cw = tab.browser.contentWindow, cd = cw.document, out = {};
           const look = f => { const s = csOf(f); return [Math.round(f.getBoundingClientRect().height), s.borderTopLeftRadius, s.borderTopWidth, s.backgroundColor, s.boxShadow, s.backgroundImage != "none"]; };
           try {
@@ -9575,7 +9598,10 @@ def dialog_checks(m, results):
         res = m.js(COMPOSE_CHECK_JS + r"""
           tm.switchToTab(0); await ruhig(300);
           w.openPreferencesTab("paneGeneral");
-          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("preferencesContainer") && tm.currentTabInfo.browser.contentWindow.gPrivacyPane, "Einstellungen-Tab geladen", 10000);
+          // (gSubDialog ist ein Lazy-Getter, der #dialogTemplate beim ersten Zugriff einmal liest; die Vorlage steht am
+          // Ende von preferences.xhtml, gPrivacyPane schon in der Mitte: erst nach dem ganzen Dokument öffnen, sonst
+          // bleibt die Vorlage null und open() bricht mit „template is null“ ab)
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.readyState == "complete" && tm.currentTabInfo.browser.contentDocument.getElementById("dialogTemplate") && tm.currentTabInfo.browser.contentWindow.gPrivacyPane, "Einstellungen-Tab geladen", 10000);
           const tab = tm.currentTabInfo, cw = tab.browser.contentWindow, cd = cw.document, out = {};
           const px = v => Math.round(parseFloat(v) * 10) / 10;
           const open = async (fn, probe) => { fn();
@@ -9685,7 +9711,10 @@ def dialog_checks(m, results):
         res = m.js(COMPOSE_CHECK_JS + r"""
           tm.switchToTab(0); await ruhig(300);
           w.openPreferencesTab("paneGeneral");
-          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("preferencesContainer") && tm.currentTabInfo.browser.contentWindow.gPrivacyPane, "Einstellungen-Tab geladen", 10000);
+          // (gSubDialog ist ein Lazy-Getter, der #dialogTemplate beim ersten Zugriff einmal liest; die Vorlage steht am
+          // Ende von preferences.xhtml, gPrivacyPane schon in der Mitte: erst nach dem ganzen Dokument öffnen, sonst
+          // bleibt die Vorlage null und open() bricht mit „template is null“ ab)
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.readyState == "complete" && tm.currentTabInfo.browser.contentDocument.getElementById("dialogTemplate") && tm.currentTabInfo.browser.contentWindow.gPrivacyPane, "Einstellungen-Tab geladen", 10000);
           const tab = tm.currentTabInfo, cw = tab.browser.contentWindow, cd = cw.document, out = {};
           const open = async (url, probe, arg) => { cw.gSubDialog.open(url, { features: "resizable=no" }, arg);
             const fr = await bis(() => [...cd.querySelectorAll(".dialogFrame")].find(f => f.contentDocument?.readyState == "complete" && f.contentDocument.documentElement.hasAttribute("mc-pref-dialog") && f.contentDocument.getElementById(probe)?.getBoundingClientRect().height), probe + " offen mit Muster", 8000);
@@ -11044,12 +11073,15 @@ def folder_checks(m, results):
             out.panel = [csOf(form).backgroundColor, colorOf(d, "var(--mt-sheet)", "backgroundColor"), px(csOf(form).borderTopLeftRadius), csOf(form).boxShadow != "none"];
             const h = d.getElementById("customizationHeading");
             out.titel = [px(csOf(h).fontSize), csOf(h).fontWeight, Math.round(Math.abs((h.getBoundingClientRect().left + h.getBoundingClientRect().right) / 2 - (form.getBoundingClientRect().left + form.getBoundingClientRect().right) / 2))];
-            // Ansichtswahl: Spur grau, gewähltes Segment hell, übrige ohne Fläche, kein Strich (::before)
+            // Ansichtswahl wie der Kalender-Umschalter (Kapseln als ein Stück, Vorgaben des designers vom 25.12.2026):
+            // plastische Spur (Fläche je Stück, Kante, Lichtlinie und Schatten einmal rundum), gewähltes Segment grau
+            // mit innerem Schatten, übrige ohne Fläche, kein Strich (::before)
             const tabs = d.getElementById("customizationTabs");
-            out.spur = [csOf(tabs).backgroundColor, colorOf(d, "var(--mt-control)", "backgroundColor"), px(csOf(tabs).borderTopLeftRadius) >= box(tabs)[3] / 2 - 0.5];
+            out.spur = [csOf(tabs).backgroundImage, csOf(tabs).boxShadow, px(csOf(tabs).borderTopLeftRadius) >= box(tabs)[3] / 2 - 0.5];
             out.segmente = [...tabs.querySelectorAll("unified-toolbar-tab")].map(t => { const b = t.shadowRoot.querySelector("button");
-              return [b.getAttribute("aria-selected") == "true", csOf(b).backgroundColor, px(box(b)[3]), csOf(b, "::before").display]; });
-            out.hell = colorOf(d, "var(--mt-segment-selected)", "backgroundColor");
+              return [b.getAttribute("aria-selected") == "true", csOf(b).backgroundColor, px(box(b)[3]), csOf(b, "::before").display, csOf(b).boxShadow]; });
+            // (gewählt wie #viewToggle .calview-toggle-item[aria-selected="true"] in spaces.css)
+            out.hell = colorOf(d, "color-mix(in srgb, var(--mt-text) 10%, transparent)", "backgroundColor");
             // Vorschauleiste der Mail
             const pane = cust.querySelector('unified-toolbar-customization-pane[space="mail"]'), sr = pane.shadowRoot;
             const t = sr.querySelector(".toolbar-target");
@@ -11111,8 +11143,11 @@ def folder_checks(m, results):
         if not (same_color(p[0], p[1]) and p[2] == 18 and p[3]): bad.append("panel")
         if res.get("titel", [0])[0] != 13 or res["titel"][1] != "600" or res["titel"][2] > 2: bad.append("titel")
         sp = res.get("spur") or ["", "", False]
-        if not (same_color(sp[0], sp[1]) and sp[2]): bad.append("spur")
-        if len(segs) < 5 or len(sel) != 1 or not same_color(sel[0][1], res.get("hell")) or any(x[1] != "rgba(0, 0, 0, 0)" for x in segs if not x[0]) \
+        sp_sh = visible_shadow(sp[1])
+        if not (sp[0].count("linear-gradient") >= 2 and sp_sh.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", sp_sh)) == 4 and sp[2]):
+            bad.append("spur")
+        if len(segs) < 5 or len(sel) != 1 or not same_color(sel[0][1], res.get("hell")) or "inset" not in sel[0][4] \
+                or any(x[1] != "rgba(0, 0, 0, 0)" for x in segs if not x[0]) \
                 or any(x[2] != 26 or x[3] != "none" for x in segs): bad.append("segmente")
         le = res.get("leiste") or [1, "", ""]
         if le[0] != 0 or not same_color(le[1], le[2]): bad.append("leiste")
@@ -19265,6 +19300,28 @@ def rgba_alpha(c):
     return float(v[3]) if len(v) > 3 else 1.0
 
 
+def visible_shadow(sh):
+    """box-shadow ohne die ganz durchsichtigen Schatten (Farbe mit Deckkraft 0), „none“, wenn keiner bleibt.
+
+    Die Kapseln tragen in Ruhe zusätzlich durchsichtige Schatten, damit Ruhe und gedrückt gleich viele Schatten haben
+    und überblenden (Maintainer 22.12.2026, designer Antworten 7–9); sichtbar ist nur, was hier bleibt."""
+    import re
+    if not sh or sh == "none":
+        return "none"
+    teile, tiefe, start = [], 0, 0
+    for i, ch in enumerate(sh):
+        if ch == "(":
+            tiefe += 1
+        elif ch == ")":
+            tiefe -= 1
+        elif ch == "," and tiefe == 0:
+            teile.append(sh[start:i].strip()); start = i + 1
+    teile.append(sh[start:].strip())
+    farbe = lambda t: (re.findall(r"(?:rgba?|color)\([^()]*\)", t) or [None])[0]
+    bleibt = [t for t in teile if t and (farbe(t) is None or rgba_alpha(farbe(t)) > 0)]
+    return ", ".join(bleibt) if bleibt else "none"
+
+
 def luminance(c):
     """Relative Luminanz (WCAG) aus rgb()/rgba()/color(srgb …)."""
     import re
@@ -21351,7 +21408,7 @@ def server_checks(m, results):
               const kal = { getItemsAsArray: async () => { throw new Error("halo-Test: Server nicht erreichbar"); } };
               out.kalStreng = await AA.events(kal, true).then(() => "leer", () => "fehler");
               // 3) ganzer Lauf, jeder Abruf scheitert
-              const orig = AA.update; AA.update = async () => false;
+              const orig = AA.update; AA.update = async () => ({ refreshed: "no", server: null });
               try {
                 const job = await Promise.race([w.__mcArchiveAccount(server), wait(60000).then(() => null)]);
                 const ordner = job ? job.done.map(x => x.folder.prettyName) : [];
@@ -21359,7 +21416,8 @@ def server_checks(m, results):
               } finally { AA.update = orig; }
               return out;""" % (ADDON_ID, key))
             l = res.get("lauf") or {}
-            ok = (res.get("abruf") is False and res.get("heil") is True and res.get("kalStreng") == "fehler"
+            ok = (res.get("abruf") == {"refreshed": "no", "server": None} and res.get("heil") == {"refreshed": "yes", "server": None}
+                  and res.get("kalStreng") == "fehler"
                   and l.get("ende") and l.get("ordner", 0) > 0 and l.get("nichtKopiert") == l.get("ordner"))
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – nicht vollständig gelesene Ordner (Abruf gescheitert) und nicht lesbare Kalender stehen unter „Nicht kopiert“ statt „✓“", archive_incomplete_source, results)
@@ -21394,7 +21452,7 @@ def server_checks(m, results):
               const inbox = server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
               const orig = { update: AA.update, messages: AA.messages, copy: AA.copy };
               const ablage = new Map();
-              AA.update = async () => true;
+              AA.update = async () => ({ refreshed: "yes", server: null });
               AA.messages = f => f == inbox ? [{ messageId: "zwei@example.invalid" }, { messageId: "zwei@example.invalid" }]
                 : f.parent && f.name == inbox.name ? ablage.get(f.URI) || [] : [];
               AA.copy = async (src, hdrs, dest) => { ablage.set(dest.URI, [...(ablage.get(dest.URI) || []), ...hdrs]); return true; };
@@ -21405,7 +21463,8 @@ def server_checks(m, results):
                 out.nochmal = zweit && { kopiert: zweit.copied, skipped: zweit.skipped };
               } finally { Object.assign(AA, orig); }
               return out;""" % (ADDON_ID, key))
-            ok = (res.get("gross") is True and res.get("zahl") == 40 and res.get("ohneFenster") is True and res.get("anlegen") == "da"
+            ok = (res.get("gross") == {"refreshed": "yes", "server": None} and res.get("zahl") == 40
+                  and res.get("ohneFenster") == {"refreshed": "yes", "server": None} and res.get("anlegen") == "da"
                   and res.get("doppelt") == {"kopiert": 2, "failed": []} and res.get("nochmal") == {"kopiert": 0, "skipped": 2})
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – große Ordner gelten erst als gelesen, wenn keine Kopfzeilen mehr kommen; ohne Hauptfenster hängt nichts; zwei Mails mit gleicher Message-ID kommen beide ins Archiv", archive_large_folder, results)
@@ -21564,11 +21623,18 @@ def server_checks(m, results):
                            circles: nicks.filter(i => i.dataset.mcInitial && parseFloat(cs(i, "::before").width) == 22 && cs(i, "::before").borderTopLeftRadius != "0px").length,
                            box: box && { radius: parseFloat(cs(box).borderTopLeftRadius), border: parseFloat(cs(box).borderTopWidth) } };
               // Chat-Leiste mit Konto plastisch wie die Kapseln der übrigen Spaces; unter der Maus Kreis bzw. Kapsel 3 px
-              // innen mit Lichtkante, gedrückt ohne Licht (18.11.2026)
+              // innen mit Lichtkante, gedrückt ohne Licht (18.11.2026). Kapseln C „Neu 2“ (Maintainer 8.12.2026, Vorgaben
+              // vom 25.12.2026 „regelpunkte-kapseln“): je Stück nur die Fläche, Kante, Lichtlinie und Schatten einmal über die
+              // ganze Kapsel; bei „Join Chat | Accounts“ zeichnet sie die Auflage ::before am ersten Stück über beide
               out.bar = {};
               for (const id of ["button-add-buddy", "button-join-chat"]) {
                 const b = d.getElementById(id); if (!b) continue;
                 const one = { dis: b.disabled, img: cs(b).backgroundImage.split("linear-gradient").length - 1, sh: cs(b).boxShadow };
+                if (id == "button-join-chat") {
+                  const acc2 = d.getElementById("button-chat-accounts"), bf = cs(b, "::before");
+                  one.over = { sh: bf.boxShadow, w: parseFloat(bf.width), want: Math.round((b.getBoundingClientRect().width + (acc2?.getBoundingClientRect().width || 0)) * 10) / 10,
+                               accSh: acc2 ? cs(acc2).boxShadow : "fehlt", accImg: acc2 ? cs(acc2).backgroundImage.split("linear-gradient").length - 1 : -1 };
+                }
                 InspectorUtils.addPseudoClassLock(b, ":hover"); await ruhig(150);
                 const a = cs(b, "::after"); Object.assign(one, { hOp: a.opacity, hSh: a.boxShadow, hW: parseFloat(a.width), bW: b.getBoundingClientRect().width, hImg: cs(b).backgroundImage.split("linear-gradient").length - 1 });
                 InspectorUtils.addPseudoClassLock(b, ":active"); await ruhig(150); one.pSh = cs(b, "::after").boxShadow;
@@ -21596,11 +21662,22 @@ def server_checks(m, results):
             ok = (ok and lk.get("side") and lk.get("nicks", 0) >= 1 and lk.get("circles") == lk.get("nicks")
                   and (lk.get("box") or {}).get("radius", 99) <= 8 and (lk.get("box") or {}).get("border", 0) > 0)
             bar = res2.get("bar") or {}
-            def plastic_btn(o, wpx):
-                return (bool(o) and not o["dis"] and o["img"] >= 3 and o["hImg"] == o["img"] and "inset" in o["sh"] and o["hOp"] == "1"
+            # Fläche je Stück: zwei Verläufe (--mt-cap-face, Glanz über Grundfarbe), unter der Maus dieselbe; ganze Kapsel
+            # (--mt-cap-whole): zwei innere, zwei äußere sichtbare Schatten, einmal je Kapsel (wie die Mail-Symbolleiste)
+            whole = lambda sh: (lambda v: v.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", v)) == 4)(visible_shadow(sh))
+            def plastic_btn(o, wpx, geteilt=False):
+                if not o:
+                    return False
+                if geteilt:
+                    ov = o.get("over") or {}
+                    kapsel = (visible_shadow(o["sh"]) == "none" and whole(ov.get("sh")) and abs((ov.get("w") or 0) - (ov.get("want") or -9)) <= 1
+                              and visible_shadow(ov.get("accSh")) == "none" and ov.get("accImg") == 2)
+                else:
+                    kapsel = whole(o["sh"])
+                return (not o["dis"] and o["img"] == 2 and o["hImg"] == o["img"] and kapsel and o["hOp"] == "1"
                         and o["hSh"].startswith("rgba(255, 255, 255") and "inset" in o["pSh"] and not o["pSh"].startswith("rgba(255, 255, 255")
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
-            ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32)
+            ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32, geteilt=True)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"
         check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste mit und ohne Fokus, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; Titel an x = 16, Pfeil rechts leise sichtbar, Symbol 44 und Name 77 wie Mail und Adressbuch), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
 
@@ -26658,6 +26735,9 @@ def run_checks(m, version, profile, results):
             out.kept = [await IOUtils.exists(logo), await IOUtils.exists(dir), await IOUtils.exists(logPath)];
           } finally {
             for (const [n, v] of Object.entries(saved)) write(n, v);
+            // (wie oben: das Aufräumen stellte die eigenen Werte zurück und gab die festen Einstellungen frei; ohne
+            // holdUserPrefs stellte halo.spaces bis zum Ende des Teils nichts mehr um, z. B. Kalender › Löschen mit Rückfrage)
+            for (const f of ["holdUserPrefs", "syncCalendarDefaults", "syncListView", "syncTitlebar"]) Cu.evalInSandbox(f, g)();
             storeState(state);
             // (wie oben: Thunderbird die Kartenhöhe neu berechnen lassen)
             const rows = P.getIntPref(TB[0], 3);
@@ -27427,7 +27507,8 @@ def run_checks(m, version, profile, results):
             const rep = li("write-message"), mv = li("move-to");
             out.restDot = dot(rep);
             await lockH(rep, true); out.hover = dot(rep); out.hoverBtn = cs(rep.querySelector("button")).backgroundImage.slice(0, 16); await lockH(rep, false);
-            await lockH(rep, true, true); out.press = dot(rep); await lockH(rep, false, true);
+            await lockH(rep, true, true); out.press = dot(rep); out.pressBtn = cs(rep.querySelector("button")).backgroundImage.slice(0, 16);
+            out.pressLi = cs(rep).boxShadow; out.pressOver = cs(li("get-messages"), "::before").boxShadow; await lockH(rep, false, true);
             await lockH(mv, true); out.move = { ...dot(mv), liW: Math.round(mv.getBoundingClientRect().width), btn: cs(mv.querySelector("button")).backgroundColor }; await lockH(mv, false);
             // ohne gewählte Mail: Antworten-Kapsel gesperrt und flach, Verfassen bleibt plastisch
             const a3 = await toMail(); a3.threadTree.selectedIndex = -1;
@@ -27444,12 +27525,15 @@ def run_checks(m, version, profile, results):
         if res.get("missing"):
             return False, f"Toolbar-Knöpfe fehlen {res}"
         rest, off = res["rest"], res["off"]
-        # Fläche: zwei Verläufe (Glanz über Grundfarbe), am Stück kein Schatten; ganze Kapsel: zwei innere, zwei äußere
+        # Fläche: zwei Verläufe (Glanz über Grundfarbe), am Stück kein Schatten; ganze Kapsel: zwei innere, zwei äußere.
+        # Gezählt wird, was sichtbar ist: in Ruhe liegen zusätzlich durchsichtige Schatten, damit Ruhe und gedrückt
+        # überblenden (Maintainer 22.12.2026, designer Antworten 7–9)
         face = lambda o: o["img"].count("linear-gradient") == 2 and rgba_alpha(o["bg"]) == 0
-        whole = lambda sh: sh.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", sh)) == 4
+        whole = lambda sh: (lambda v: v.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", v)) == 4)(visible_shadow(sh))
         mid = res.get("mid")
-        ok_rest = (all(face(o) for o in rest.values()) and (mid is None or (face(mid) and mid["sh"] == "none")) and rest["get-messages"]["sh"] == "none"
-                   and rest["write-message"]["sh"] == "none" and whole(rest["move-to"]["sh"]))
+        ok_rest = (all(face(o) for o in rest.values()) and (mid is None or (face(mid) and visible_shadow(mid["sh"]) == "none"))
+                   and visible_shadow(rest["get-messages"]["sh"]) == "none" and visible_shadow(rest["write-message"]["sh"]) == "none"
+                   and whole(rest["move-to"]["sh"]))
         ov = res.get("over") or {}
         # (eine gesperrte Kapsel ist flach, ihre Auflage ohne Schatten; Abrufen | Verfassen ist immer bereit)
         ok_over = (set(ov) == {"get-messages", "reply", "archive"} and not ov["get-messages"]["off"]
@@ -27468,8 +27552,14 @@ def run_checks(m, version, profile, results):
         ok_top = bool(top) and ((aplus_px(top) and all(aplus_px(oth.get(k)) for k in ("pin", "tools"))) if top.get("dark")
                                 else top["lite"] - top["edge"] >= 20)
         h, pr, mv, rd = res["hover"], res["press"], res["move"], res["restDot"]
+        # gedrückt (Maintainer 22.12.2026 „ja passt“, designer Antwort 7, Eintrag in den Vorgaben vom 25.12.2026): Kreis ohne
+        # Licht und ohne inneren Schatten, blasser als Verlauf am Knopf; die ganze Kapsel hell (deckender Schleier je Stück)
+        # mit feinem Rand und 1 px gewachsen an der Auflage
+        ok_press = (pr["sh"] == "none" and str(res.get("pressBtn", "")).startswith("radial-gradient")
+                    and "999px inset" in visible_shadow(res.get("pressLi"))
+                    and bool(re.search(r"0px 0px 0px 1px(?! inset)", visible_shadow(res.get("pressOver")))))
         ok_hover = (rd["op"] == "0" and h["op"] == "1" and h["w"] == "32px" and h["h"] == "32px" and "inset" in h["sh"] and h["sh"].count("rgba") >= 2
-                    and res["hoverBtn"].startswith("radial-gradient") and "inset" in pr["sh"] and pr["sh"].count("rgba") == 1
+                    and res["hoverBtn"].startswith("radial-gradient") and ok_press
                     and mv["op"] == "1" and mv["w"] == f"{mv['liW'] - 6}px" and mv["h"] == "32px" and rgba_alpha(mv["bg"]) > 0 and rgba_alpha(mv["btn"]) == 0)
         ok_off = (off["reply"]["img"] == "none" and off["reply"]["sh"] == "none" and same_color(off["reply"]["bg"], res["control"])
                   and off["replyOver"] == "none" and face(off["write"]))
@@ -27602,7 +27692,7 @@ def run_checks(m, version, profile, results):
             on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c); await ruhig(150); };
           const states = async (els, read) => { const out = { rest: look(els[0]) };
             await lock(els, true); out.hover = read(); out.hoverBox = look(els[0]); await lock(els, false);
-            await lock(els, true, true); out.press = read(); await lock(els, false, true); return out; };
+            await lock(els, true, true); out.press = read(); out.pressBox = look(els[0]); await lock(els, false, true); return out; };
           const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
           const out = {};
           const oldW = w.outerWidth, oldH = w.outerHeight;
@@ -27660,18 +27750,27 @@ def run_checks(m, version, profile, results):
         plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 2 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
         aplus = lambda o: o["img"].count("linear-gradient") == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
-        def circle(st, wpx="32px", hpx="32px", rest_ok=None):
-            # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht
+        def circle(st, wpx="32px", hpx="32px", rest_ok=None, hell=False):
+            # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht. Seitenleisten-
+            # und Today-Knopf und „+“ im Listenkopf werden gedrückt als Ganzes hell (Maintainer 22.12.2026 „ja passt“,
+            # designer Antwort 7, Vorgaben vom 25.12.2026): Kreis dann blasser ohne Licht und ohne inneren Schatten, der
+            # Knopf mit deckendem Schleier und feinem Rand 1 px außen
             h, p = st["hover"], st["press"]
+            if hell:
+                box = visible_shadow((st.get("pressBox") or {}).get("sh"))
+                gedrueckt = (p["sh"] == "none" and rgba_alpha(p["bg"]) > 0 and "999px inset" in box
+                             and bool(re.search(r"0px 0px 0px 1px(?! inset)", box)))
+            else:
+                gedrueckt = "inset" in p["sh"] and not lite(p["sh"])
             return ((rest_ok or plastic)(st["rest"]) and st["hoverBox"] == st["rest"] and h["op"] == "1" and (wpx is None or h["w"] == wpx) and h["h"] == hpx
-                    and lite(h["sh"]) and "inset" in p["sh"] and not lite(p["sh"]))
+                    and lite(h["sh"]) and gedrueckt)
         r = res
         # dunkel A+ (Wunsch des Maintainers über designer, 9.12.2026): Seitenleisten-Knopf mit der Fläche der Kapseln
         # (zwei Verläufe) und Innenkante rundum #707073 statt des Verlaufs mit hellem Strich oben
         ok = {
-            "pin": circle(r["pin"], rest_ok=aplus if r.get("dark") else None),
-            "adressbuch": circle(r["abPlus"]),
-            "today": r["today"] is None or circle(r["today"]),
+            "pin": circle(r["pin"], rest_ok=aplus if r.get("dark") else None, hell=True),
+            "adressbuch": circle(r["abPlus"], hell=True),
+            "today": r["today"] is None or circle(r["today"], hell=True),
             "kalender": (plastic(r["cal"]["toggle"]) and plastic(r["cal"]["group"]) and "inset" in r["cal"]["sel"]["sh"]
                          and lite(r["cal"]["other"]["hover"]["sh"]) and "inset" in r["cal"]["other"]["press"]["sh"] and not lite(r["cal"]["other"]["press"]["sh"])
                          and lite(r["cal"]["next"]["hover"]["sh"]) and r["cal"]["next"]["hover"]["w"] == "32px"
@@ -33599,10 +33698,13 @@ Neu
     check("Info-Fenster: „Install version …“ bleibt beim Darüberfahren blau, setzt das zurückgestellte Update gleich fort, meldet „Installed“ und schließt sich", info_install_now, results)
 
     def donate():
-        # „Say Thanks“ im Info-Fenster klappt darunter eine Fläche mit PayPal und Buy Me a Coffee auf (Maintainer 24.11.2026,
-        # Vorgaben im Board-Eintrag): Grund wie die Hinweise, Radius 14, Innenabstand 12, Satz 12 px mittig je Satz eine
-        # Zeile, zwei gleich breite Kapseln 38 px mit 10 px Abstand (links PayPal), Logos geladen; Fenster wächst mit und
-        # bleibt ohne Scrollen; ein Anbieter öffnet seine Seite (Aufruf abgefangen) und klappt zu, Escape klappt nur zu
+        # „Say Thanks“ im Info-Fenster wächst zur Fläche mit PayPal und Buy Me a Coffee (Maintainer 15.12.2026 „ja variante e
+        # ist gut.“, ENTSCHEIDUNGEN.md; löst „Klappt unter dem Knopf auf“ vom 24.11.2026 ab; Zeichnung
+        # ~/halo-designer/entwurf-info-fenster Variante E, designer 23.12.2026): Rahmen #donate-grow 196 px, Radius 19, Grund
+        # wie die übrigen Knöpfe, Kopf 38 px ohne eigenen Grund, die Fläche direkt darunter im Rahmen (Innenabstand 0/12/12),
+        # Satz 12 px mittig als ein Absatz, PayPal über Buy Me a Coffee, je 172 × 34 mit 6 px Abstand, Logos geladen; Fenster
+        # wächst um genau die Höhe der Fläche und bleibt ohne Scrollen; ein Anbieter öffnet seine Seite (Aufruf abgefangen) und
+        # klappt zu, Escape klappt nur zu
         # mit HALO_SHOTS Bilder des Fensters (zu und offen)
         shot_js = ("const SHOT = %s; const snap = async (win, el) => { if (!SHOT) return null; const b = el?.getBoundingClientRect(); "
                    "const rect = b ? new win.DOMRect(b.left - 20 + win.scrollX, b.top - 50 + win.scrollY, b.width + 40, b.height + 70) : new win.DOMRect(0, 0, win.innerWidth, win.innerHeight); "
@@ -33630,7 +33732,13 @@ Neu
             const [pp, bmc] = [fd.getElementById("pay-paypal"), fd.getElementById("pay-bmc")];
             const logo = b => { const i = b.querySelector("img"); return { ok: i.complete && i.naturalWidth > 0, h: Math.round(r(i).height), src: (i.currentSrc || "").split("/").pop() }; };
             const last = fd.querySelector("main").lastElementChild;
-            pay = { grew: hw.innerHeight - h0, overflow: fd.documentElement.scrollHeight - hw.innerHeight, room: Math.round(hw.innerHeight - r(last).bottom),
+            const grow = fd.getElementById("donate-grow"), feedback = fd.getElementById("feedback");
+            pay = { grew: hw.innerHeight - h0, foldH: Math.round(r(fold).height),
+              grow: grow ? { w: Math.round(r(grow).width), radius: cs(grow).borderTopLeftRadius, bgSame: cs(grow).backgroundColor == cs(feedback).backgroundColor,
+                             giveBg: cs(give).backgroundColor, giveH: Math.round(r(give).height), inside: [give.parentElement?.id, fold.parentElement?.id] } : null,
+              padB: cs(box).paddingBottom, padX: [cs(box).paddingLeft, cs(box).paddingRight],
+              ws: [r(pp).width, r(bmc).width].map(Math.round), vgap: Math.round(r(bmc).top - r(pp).bottom), above: r(pp).bottom <= r(bmc).top,
+              left: Math.abs(r(pp).left - r(bmc).left), overflow: fd.documentElement.scrollHeight - hw.innerHeight, room: Math.round(hw.innerHeight - r(last).bottom),
               below: Math.round(r(fold).top - r(give).bottom), radius: cs(box).borderTopLeftRadius, pad: cs(box).paddingTop, bg: cs(box).backgroundColor,
               say: { size: cs(say).fontSize, align: cs(say).textAlign, lines: say.children.length },
               h: [r(pp).height, r(bmc).height].map(Math.round), w: Math.abs(r(pp).width - r(bmc).width), gap: Math.round(r(bmc).left - r(pp).right),
@@ -33676,13 +33784,18 @@ Neu
         pay = res.get("pay") or {}
         dark = pay.get("dark")
         lg = pay.get("logos") or [{}, {}]
+        gr = pay.get("grow") or {}
         fold_ok = (res.get("foldStart") == {"open": False, "h": 0, "inert": True}
-                   and 100 <= (pay.get("grew") or 0) <= 135 and pay.get("overflow") is not None and pay["overflow"] <= 0
-                   and 16 <= (pay.get("room") or 0) <= 22 and 6 <= (pay.get("below") or 0) <= 10
-                   and pay.get("radius") == "14px" and pay.get("pad") == "12px"
-                   and pay.get("bg") == ("rgba(255, 255, 255, 0.05)" if dark else "rgba(0, 0, 0, 0.035)")
-                   and pay.get("say") == {"size": "12px", "align": "center", "lines": 2}
-                   and pay.get("h") == [38, 38] and pay.get("w", 9) <= 1 and pay.get("gap") == 10 and pay.get("order")
+                   and 120 <= (pay.get("grew") or 0) <= 180 and abs((pay.get("grew") or 0) - (pay.get("foldH") or -9)) <= 1
+                   and pay.get("overflow") is not None and pay["overflow"] <= 0
+                   and 16 <= (pay.get("room") or 0) <= 22 and abs(pay.get("below", 9)) <= 1
+                   and gr.get("w") == 196 and gr.get("radius") == "19px" and gr.get("bgSame") and rgba_alpha(gr.get("giveBg") or "rgb(0, 0, 0)") == 0
+                   and gr.get("giveH") == 38 and gr.get("inside") == ["donate-grow", "donate-grow"]
+                   and pay.get("pad") == "0px" and pay.get("padB") == "12px" and pay.get("padX") == ["12px", "12px"]
+                   and rgba_alpha(pay.get("bg") or "rgb(0, 0, 0)") == 0
+                   and pay.get("say") == {"size": "12px", "align": "center", "lines": 0}
+                   and pay.get("h") == [34, 34] and pay.get("ws") == [172, 172] and pay.get("w", 9) <= 1
+                   and pay.get("vgap") == 6 and pay.get("above") and pay.get("left", 9) <= 1
                    and pay.get("ppBg") == "rgb(255, 255, 255)" and pay.get("bmcBg") == ("rgb(33, 33, 33)" if dark else "rgb(255, 255, 255)")
                    and lg[0].get("ok") and lg[1].get("ok") and lg[0].get("h") == 19 and lg[1].get("h") == (22 if dark else 21)
                    and lg[0].get("src") == "paypal-color.svg" and lg[1].get("src") == ("bmc-logo-dunkel.png" if dark else "bmc-full-logo.svg")
@@ -33720,7 +33833,7 @@ Neu
             trans.init(null); trans.addDataFlavor("text/plain");
             Services.clipboard.getData(trans, Services.clipboard.kGlobalClipboard, null);
             const data = {}; trans.getTransferData("text/plain", data);
-            out.fallback = { label: label(), green: btn ? hw.getComputedStyle(btn).color : null, text: data.value?.QueryInterface(Ci.nsISupportsString).data || "",
+            out.fallback = { label: label(), title: btn?.title, green: btn ? hw.getComputedStyle(btn).color : null, text: data.value?.QueryInterface(Ci.nsISupportsString).data || "",
                              compose: open().length, back: !!(await until(() => label() == "Recommend" && !btn.classList.contains("copied"), 5000)) };
             try { if (hw && !Cu.isDeadWrapper(hw) && !hw.closed) hw.close(); } catch {}
             const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
@@ -33728,7 +33841,9 @@ Neu
           }
           const had = new Set(open());
           const hw = await haloWin(), btn = hw?.document.getElementById("recommend");
+          // (Variante E, Maintainer 15.12.2026: „Say Thanks“ und seine Fläche liegen im Rahmen #donate-grow direkt vor „Recommend“)
           Object.assign(out, { before: btn?.querySelector(".label")?.textContent, capsule: btn?.classList.contains("capsule"), afterDonate: [btn?.previousElementSibling?.id, btn?.previousElementSibling?.previousElementSibling?.id].join(" "),
+                               grown: ["donate", "thanks-fold"].map(id => hw?.document.getElementById(id)?.parentElement?.id),
                                overflow: hw ? hw.document.documentElement.scrollHeight - hw.innerHeight : null });
           btn?.click();
           const cw = await until(() => open().find(x => !had.has(x) && x.document.readyState == "complete" && x.gMsgCompose && x.GetCurrentEditor?.()), 12000);
@@ -33748,12 +33863,13 @@ Neu
         fb = res.get("fallback")
         if fb is not None:
             rgb = [int(x) for x in re.findall(r"\d+", fb.get("green") or "")[:3]]
-            fb_ok = (fb.get("label") == "Text with link copied ✓" and len(rgb) == 3 and rgb[1] > rgb[0] + 40 and rgb[1] > rgb[2] + 40
+            # kurzer Text im Knopf, der volle als Tooltip (designer 23.12.2026: Knöpfe 196 px, Texte kürzen, nie umbrechen)
+            fb_ok = (fb.get("label") == "Link copied ✓" and fb.get("title") == "Text with link copied ✓" and len(rgb) == 3 and rgb[1] > rgb[0] + 40 and rgb[1] > rgb[2] + 40
                      and fb.get("text", "").endswith(link) and "Apple" not in fb.get("text", "") and fb.get("compose") == 0 and fb.get("back"))
         else:
             fb_ok = True
         text = (res.get("text") or "").strip()
-        return (fb_ok and res.get("before") == "Recommend" and res.get("capsule") and res.get("afterDonate") == "thanks-fold donate"
+        return (fb_ok and res.get("before") == "Recommend" and res.get("capsule") and res.get("afterDonate") == "donate-grow feedback" and res.get("grown") == ["donate-grow", "donate-grow"]
                 and res.get("compose") and res.get("haloClosed") and res.get("subject") == "halo.spaces for Thunderbird" and res.get("to") == 0
                 and text.endswith(link) and "Apple" not in text
                 and res.get("overflow") is not None and res["overflow"] <= 0), f"{res}"
@@ -33802,8 +33918,10 @@ Neu
             const hw = await bis(() => { const x = halo(); return x?.document.getElementById("version")?.textContent && x; }, "Info-Fenster offen", 8000);
             await ruhig(300);
             const btn = hw.document.getElementById("donate");
-            // fällig: Dampf steigt von selbst aus der Tasse (Knopf wie im Comment Ranker)
-            out.ring = { due: btn.classList.contains("due"), shadow: hw.getComputedStyle(btn).boxShadow, coffee: btn.classList.contains("coffee-btn"),
+            // fällig: Dampf steigt von selbst aus der Tasse; der Knopf ist grau ohne goldenen Ring, Schatten wie die übrigen
+            // Knöpfe (Maintainer 15.12.2026, Variante E, löst den goldenen Ring vom 5.11.2026 ab)
+            out.ring = { due: btn.classList.contains("due"), shadow: hw.getComputedStyle(btn).boxShadow,
+                         ref: hw.getComputedStyle(hw.document.getElementById("feedback")).boxShadow, coffee: btn.classList.contains("coffee-btn"),
                          wisps: btn.querySelectorAll(".cb-steam .cb-wisp").length, steam: hw.getComputedStyle(btn.querySelector(".cb-steam") || btn).opacity };
             // fällig: das Fenster öffnet gleich mit aufgeklappter Fläche (PayPal, Buy Me a Coffee), ohne zu scrollen
             const fold = hw.document.getElementById("thanks-fold"), isOpen = () => fold.classList.contains("open");
@@ -33837,7 +33955,7 @@ Neu
               and res.get("plan") == [14, 35, 67, 114, 185, 291, 451, 690, 1049, 1414]
               and dm == {"due": True, "eintrag": [None, False, False]}
               and res.get("withUpdate") == {"due": False} and res.get("sameDay") is False
-              and ring.get("due") and ring.get("shadow") not in (None, "", "none") and ring.get("coffee") and ring.get("wisps") == 5 and float(ring.get("steam") or 0) >= 0.9
+              and ring.get("due") and ring.get("shadow") is not None and ring.get("shadow") == ring.get("ref") and "230, 170, 0" not in ring.get("shadow") and ring.get("coffee") and ring.get("wisps") == 5 and float(ring.get("steam") or 0) >= 0.9
               and after.get("count") == 1 and after.get("due") is False and after.get("ring") is False
               and after.get("opened") == 2
               and after.get("url", "").startswith("https://buymeacoffee.com/diversion?") and after.get("url2") == "https://paypal.me/neoskycat"
@@ -33887,7 +34005,13 @@ Neu
               // je Satz eine Zeile (sonst bricht der Text je nach Breite irgendwo um)
               lines: [...row.querySelectorAll(".hint > span")].map(e => [e.textContent, ow.getComputedStyle(e).display]), img: !!img && img.complete && img.naturalWidth > 0,
               due: btn.classList.contains("due"), shadow: ow.getComputedStyle(btn).boxShadow,
-              // Knopf wie im Comment Ranker: Kapsel mit goldenem Ring, Tasse mit Dampf (fällig: Dampf sichtbar)
+              // grauer Knopf wie jeder andere der Seite, ohne goldenen Ring, mit Tasse und Dampf (fällig: Dampf sichtbar;
+              // Maintainer 15.12.2026, Variante E: „in den Einstellungen wird nur der Knopf grau“, löst den goldenen Ring
+              // vom 5.11.2026 ab); Vergleich mit einem frischen Knopf an derselben Stelle
+              ref: (() => { const p = od.createElement("button"); p.type = "button"; p.textContent = "Say Thanks"; btn.parentElement.append(p);
+                            const c = ow.getComputedStyle(p), v = { sh: c.boxShadow, bg: c.backgroundColor, h: Math.round(p.getBoundingClientRect().height), radius: parseFloat(c.borderTopLeftRadius) };
+                            p.remove(); return v; })(),
+              bg: ow.getComputedStyle(btn).backgroundColor,
               coffee: { cls: btn.classList.contains("coffee-btn"), radius: parseFloat(ow.getComputedStyle(btn).borderTopLeftRadius), h: Math.round(btn.getBoundingClientRect().height),
                         gold: /230, 170, 0/.test(ow.getComputedStyle(btn).boxShadow), wisps: btn.querySelectorAll(".cb-wisp").length,
                         steam: ow.getComputedStyle(btn.querySelector(".cb-steam") || btn).opacity } };
@@ -33936,7 +34060,8 @@ Neu
         counts = {k: len(re.findall(r'^\s*"' + re.escape(k) + r'":', src, re.M)) for k in keys}
         ok = (res.get("last") and res.get("head") == "Support halo.spaces" and res.get("label") == "Do you like halo.spaces?"
               and res.get("text") == "Say Thanks" and res.get("img")
-              and res.get("lines") == [["halo.spaces is free and made in spare time.", "block"], ["A coffee helps keep it going.", "block"]] and res.get("due") and res.get("shadow") not in (None, "", "none")
+              and res.get("lines") == [["halo.spaces is free and made in spare time.", "block"], ["A coffee helps keep it going.", "block"]] and res.get("due")
+              and res.get("shadow") is not None and res.get("shadow") == (res.get("ref") or {}).get("sh") and res.get("bg") == (res.get("ref") or {}).get("bg")
               and res.get("after") == {"thanked": ["paypal"], "due": False, "open": False} and all(c == 4 for c in counts.values())
               and res.get("closed") == {"open": False, "vis": "hidden", "inert": True}
               and (lambda p: p.get("vis") == "visible" and p.get("opacity") == "1" and 8 <= p.get("gapTop", 0) <= 12 and abs(p.get("arrow", 9)) <= 2
@@ -33944,7 +34069,8 @@ Neu
                    and p.get("h") == [32, 32] and p.get("gap") == 10 and p.get("order") and p.get("inside") and not p.get("text")
                    and p.get("logos") and p.get("room", -1) >= 0 and p.get("thanked") == 0 and p.get("due"))(res.get("pop") or {})
               and res.get("esc") is False and res.get("outside") is False and res.get("again") is False
-              and res.get("coffee") == {"cls": True, "radius": 999, "h": 32, "gold": True, "wisps": 5, "steam": "1"} and res.get("afterSteam") == "0")
+              and res.get("coffee") == {"cls": True, "radius": 999, "h": (res.get("ref") or {}).get("h", -1), "gold": False, "wisps": 5, "steam": "1"}
+              and (res.get("ref") or {}).get("radius") == 999 and res.get("afterSteam") == "0")
         return ok, f"{res}, Übersetzungen {counts}"
     check("Einstellungen: ganz unten „Do you like halo.spaces?“ mit „Say Thanks“ wie im Comment Ranker (goldener Ring, Tasse mit Dampf – von selbst nur bei fälliger Erinnerung), je Satz eine Zeile, übersetzt; "
           "Klick öffnet eine Sprechblase mit PayPal und Buy Me a Coffee (Spitze zum Knopf), zu mit Escape, Klick daneben oder erneutem Klick", thanks_settings, results)
@@ -41753,7 +41879,12 @@ Neu
             // (erste Regel der Lokalen Ordner, nicht die erste Zeile: neue Konten stehen vor den Lokalen Ordnern, oben stünde
             // dann „Halo Reihe X“ als einzige Regel ihres Kontos mit beiden Pfeilen grau)
             const first = row("1");
+            // (Hauptfenster vorn: im Volllauf war die Prüfung mit allen drei Einträgen frei rot, in der Wiederholung im
+            // frischen Profil grün – vermutlich ging das Menü bei einem anderen Fenster vorn nicht auf und popupshowing lief
+            // nicht; ctxState hält fest, ob es offen war)
+            w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
             first.dispatchEvent(new pw.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 50, clientY: 50, screenX: 60, screenY: 120 })); await ruhig(500);
+            out.ctxState = ctx.state;
             out.ctxFirst = ["mcRuleCtxEdit", "mcRuleCtxUp", "mcRuleCtxDown"].map(id => pd.getElementById(id).disabled);
             ctx.hidePopup(); await ruhig(200);
             out.ctxLabels = [...ctx.querySelectorAll("menuitem")].map(i => i.getAttribute("label"));

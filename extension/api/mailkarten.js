@@ -2480,7 +2480,10 @@ class EnhancerMailkarten {
       conv?.refreshToolbar();
       return;
     }
-    const type = command == "cmd_reply" || command == "cmd_replySender" ? T.ReplyToSender
+    // „Reply“ geht in einer Newsgroup an die Gruppe, wie Thunderbirds cmd_reply (mailCommon.js); „Reply to Sender“ bleibt privat
+    const news = command == "cmd_reply" && !!(hdr.folder.flags & Ci.nsMsgFolderFlags.Newsgroup);
+    const type = news ? T.ReplyToGroup
+      : command == "cmd_reply" || command == "cmd_replySender" ? T.ReplyToSender
       : command == "cmd_replyall" ? T.ReplyAll
       : command == "cmd_editAsNew" ? T.EditAsNew
       : command == "cmd_redirect" ? T.Redirect

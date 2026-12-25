@@ -56,3 +56,19 @@ test("Kartenknopf Löschen: zweiter Wert von deleteMessages ist in der neuen Fas
   assert.equal(werte.length, 1);
   assert.equal(werte[0][1], true);
 });
+
+test("Kartenknopf Reply: in einer Newsgroup an die Gruppe, sonst und bei Reply to Sender an den Absender", () => {
+  const FALL = [["cmd_reply", 0x4, 7], ["cmd_reply", 0, 6], ["cmd_replySender", 0x4, 6]];
+  for (const [befehl, flags, erwartet] of FALL) {
+    const { context, aufrufe, typen } = composeAufbau();
+    typen.nsIMsgCompType.ReplyToGroup = 7;
+    context.Ci = { ...typen, nsMsgFolderFlags: { Newsgroup: 0x4 } };
+    context.ChromeUtils.importESModule = () => ({ MailUtils: { getIdentityForHeader: () => [null, null], getBestIdentity: () => [null, null] } });
+    const h = hdr();
+    h.folder.flags = flags;
+    const karten = vm.runInContext("EnhancerMailkarten.prototype", context);
+    karten.cardAction({ gMessage: h }, {}, befehl);
+    assert.equal(aufrufe.length, 1, befehl);
+    assert.equal(aufrufe[0][3], erwartet, `${befehl} flags ${flags}`);
+  }
+});
